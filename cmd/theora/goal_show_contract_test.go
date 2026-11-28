@@ -21,42 +21,42 @@ func caseGoalShowPrintsCard(t *testing.T) {
 	dir, s := projectStore(t)
 	ctx := contractContext(t)
 	for _, body := range []string{
-		`{"id":"other","title":"선행","spec":"other spec","tasks":[{"id":"x","title":"선행 작업","spec":"x spec","touches":["x.txt"]}]}`,
-		`{"id":"z-source","title":"관련 자료","spec":"context spec","tasks":[{"id":"a","title":"자료 작업","spec":"a spec","touches":["context.txt"]}]}`,
-		`{"id":"g","title":"저장한 Goal","summary":"결과 요약","related_goals":["z-source","other"],"spec":"Goal 본문","design":"# 설계\n\"<내용>\"\n\n","tasks":[{"id":"z","title":"첫 작업","spec":"첫 본문","deps":["other/x"],"touches":["z.txt"],"allowed":["z.txt"],"brief":{"how":"기존 경계 사용","why":"필요한 이유","what":"바꿀 동작"}},{"id":"a","title":"둘째 작업","spec":"둘째 본문","deps":["z","other/x"],"touches":["a.txt"]}]}`,
-		`{"id":"downstream","title":"후행","spec":"downstream spec","tasks":[{"id":"a","title":"후행 작업","spec":"a spec","deps":["g/z"],"touches":["d.txt"]}]}`,
+		`{"title":"선행","spec":"other spec","tasks":[{"title":"선행 작업","spec":"x spec","touches":["x.txt"]}]}`,
+		`{"title":"관련 자료","spec":"context spec","tasks":[{"title":"자료 작업","spec":"a spec","touches":["context.txt"]}]}`,
+		`{"title":"저장한 Goal","summary":"결과 요약","related_goals":["G-2","G-1"],"spec":"Goal 본문","design":"# 설계\n\"<내용>\"\n\n","tasks":[{"title":"첫 작업","spec":"첫 본문","deps":["G-1/T-1"],"touches":["z.txt"],"allowed":["z.txt"],"brief":{"how":"기존 경계 사용","why":"필요한 이유","what":"바꿀 동작"}},{"title":"둘째 작업","spec":"둘째 본문","deps":["1","G-1/T-1"],"touches":["a.txt"]}]}`,
+		`{"title":"후행","spec":"downstream spec","tasks":[{"title":"후행 작업","spec":"a spec","deps":["G-3/T-3"],"touches":["d.txt"]}]}`,
 	} {
-		goal, tasks, edges, err := graph.ParseGoalSpec([]byte(body))
+		goal, tasks, edges, err := graph.ParseNewGoalSpec([]byte(body))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+		if _, _, err := s.RegisterGoal(ctx, goal, tasks, edges); err != nil {
 			t.Fatal(err)
 		}
 	}
 	before := projectDBImage(t, dir)
-	goal, err := s.Goal(ctx, "g")
+	goal, err := s.Goal(ctx, "G-3")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var output string
-	for _, arg := range []string{"g", goalNumbers(dir).Label(goal.Seq)} {
+	for _, arg := range []string{"G-3", "g-3", goalNumbers(dir).Label(goal.Seq)} {
 		code, out, stderr := invoke(t, t.TempDir(), "goal", "show", arg, "--project", dir)
 		if code != 0 || stderr != "" {
 			t.Fatalf("show %s: %d %q %s", arg, code, out, stderr)
 		}
 		if output != "" && output != out {
-			t.Fatal("slug and number produced different cards", output, out)
+			t.Fatal("different forms produced different cards", output, out)
 		}
 		output = out
 	}
 	checkShownGoal(t, s, goal, output)
 	checkShownDesign(t, dir, s)
 	for _, args := range [][]string{
-		{"goal", "show", "missing"}, {"goal", "show", store.DesignGoal},
-		{"goal", "show"}, {"goal", "show", "g", "extra"}, {"goal", "show", "g", "--raw"},
+		{"goal", "show", "missing"}, {"goal", "show", "G-99"}, {"goal", "show", store.DesignGoal},
+		{"goal", "show"}, {"goal", "show", "G-3", "extra"}, {"goal", "show", "G-3", "--raw"},
 		{"goal", "show", "missing", "--design"}, {"goal", "show", store.DesignGoal, "--design"},
-		{"goal", "show", "--design"}, {"goal", "show", "g", "extra", "--design"},
+		{"goal", "show", "--design"}, {"goal", "show", "G-3", "extra", "--design"},
 		{"status", "--design"}, {"goal", "update", "patch.json", "--design"},
 	} {
 		code, out, stderr := invoke(t, dir, args...)
@@ -70,15 +70,15 @@ func caseGoalShowPrintsCard(t *testing.T) {
 	t.Run("defect_of", func(t *testing.T) { caseGoalShowDefectOf(t, dir, s) })
 	t.Run("TaskChecks", func(t *testing.T) { caseGoalShowTaskChecks(t, dir, s) })
 	t.Run("RelatedGoalsCleared", func(t *testing.T) {
-		if _, err := s.UpdateGoal(ctx, []byte(`{"id":"g","goal":{"related_goals":[]}}`), "human"); err != nil {
+		if _, err := s.UpdateGoal(ctx, []byte(`{"id":"G-3","goal":{"related_goals":[]}}`), "human"); err != nil {
 			t.Fatal(err)
 		}
 		before := projectDBImage(t, dir)
-		code, out, stderr := invoke(t, dir, "goal", "show", "g")
+		code, out, stderr := invoke(t, dir, "goal", "show", "G-3")
 		if code != 0 || stderr != "" {
 			t.Fatal("show cleared related_goals", code, out, stderr)
 		}
-		stored, err := s.Goal(ctx, "g")
+		stored, err := s.Goal(ctx, "G-3")
 		if err != nil || stored.RelatedGoals == nil || len(stored.RelatedGoals) != 0 {
 			t.Fatal("cleared related_goals", stored, err)
 		}
@@ -91,7 +91,7 @@ func caseGoalShowPrintsCard(t *testing.T) {
 
 func checkShownDesign(t *testing.T, dir string, s *store.Store) {
 	t.Helper()
-	for _, id := range []string{"g", "other"} {
+	for _, id := range []string{"G-3", "G-1"} {
 		goal, err := s.Goal(contractContext(t), id)
 		if err != nil {
 			t.Fatal(err)
@@ -137,7 +137,7 @@ func checkShownGoal(t *testing.T, s *store.Store, stored graph.Goal, output stri
 	if len(tasks) != len(rows) || len(tasks) != 3 {
 		t.Fatal("stored Tasks missing", tasks, rows)
 	}
-	wantDeps := map[string][]string{"z": {"other/x"}, "a": {"other/x", "z"}, "goal-review": {"a", "z"}}
+	wantDeps := map[string][]string{"T-3": {"G-1/T-1"}, "T-4": {"G-1/T-1", "T-3"}, "T-5": {"T-3", "T-4"}}
 	for i, task := range tasks {
 		checkShownTask(t, task, rows[i], wire.Tasks[i], wantDeps[task.ID])
 	}
@@ -164,10 +164,10 @@ func checkShownGoalMetadata(t *testing.T, stored graph.Goal, output string, rela
 
 func caseGoalShowDefectOf(t *testing.T, dir string, s *store.Store) {
 	db := compareDB(t, dir)
-	compareSQL(t, db, "UPDATE tasks SET status='done' WHERE goal_id='other' AND id='x'")
+	compareSQL(t, db, "UPDATE tasks SET status='done' WHERE goal_id='G-1' AND id='T-1'")
 	ctx := contractContext(t)
-	for _, value := range []string{"other/x", ""} {
-		patch, err := json.Marshal(map[string]any{"id": "g", "goal": map[string]string{"defect_of": value}})
+	for _, value := range []string{"G-1/T-1", ""} {
+		patch, err := json.Marshal(map[string]any{"id": "G-3", "goal": map[string]string{"defect_of": value}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,11 +175,11 @@ func caseGoalShowDefectOf(t *testing.T, dir string, s *store.Store) {
 			t.Fatal(err)
 		}
 		before := projectDBImage(t, dir)
-		code, out, stderr := invoke(t, dir, "goal", "show", "g")
+		code, out, stderr := invoke(t, dir, "goal", "show", "G-3")
 		if code != 0 || stderr != "" {
 			t.Fatal("show defect_of", code, out, stderr)
 		}
-		goal, err := s.Goal(ctx, "g")
+		goal, err := s.Goal(ctx, "G-3")
 		if err != nil || goal.DefectOf != value {
 			t.Fatal("stored defect_of", goal, err)
 		}
@@ -192,16 +192,16 @@ func caseGoalShowDefectOf(t *testing.T, dir string, s *store.Store) {
 
 func caseGoalShowTaskChecks(t *testing.T, dir string, s *store.Store) {
 	for _, checks := range []string{`[["go","test","./core/graph","-run","TestTaskChecks"],["node","line one\nline two", "한글 <값>"]]`, `[["go","` + strings.Repeat("<", 4094) + `"]]`, `[]`} {
-		patch := `{"id":"g","update":[{"id":"z","checks":` + checks + `}]}`
+		patch := `{"id":"G-3","update":[{"id":"T-3","checks":` + checks + `}]}`
 		if _, err := s.UpdateGoal(contractContext(t), []byte(patch), "human"); err != nil {
 			t.Fatal(err)
 		}
 		before := projectDBImage(t, dir)
-		code, out, stderr := invoke(t, dir, "goal", "show", "g")
+		code, out, stderr := invoke(t, dir, "goal", "show", "G-3")
 		if code != 0 || stderr != "" {
 			t.Fatal("show checks", code, out, stderr)
 		}
-		goal, err := s.Goal(contractContext(t), "g")
+		goal, err := s.Goal(contractContext(t), "G-3")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -245,7 +245,7 @@ func caseGoalShowReadOnly(t *testing.T) {
 	t.Run("missing database", func(t *testing.T) {
 		dir := t.TempDir()
 		configProject(t, dir)
-		code, out, stderr := invoke(t, dir, "goal", "show", "g")
+		code, out, stderr := invoke(t, dir, "goal", "show", "G-1")
 		if code != 1 || out != "" || stderr == "" {
 			t.Fatalf("missing DB: %d %q %s", code, out, stderr)
 		}
@@ -256,23 +256,23 @@ func caseGoalShowReadOnly(t *testing.T) {
 	t.Run("related_goals schema", func(t *testing.T) {
 		dir, s := projectStore(t)
 		ctx := contractContext(t)
-		for _, id := range []string{"other", "g"} {
-			goal := graph.Goal{ID: id, Title: id, Spec: "Goal"}
-			if id == "g" {
-				goal.RelatedGoals = []string{"other"}
+		for i, title := range []string{"other", "g"} {
+			goal := graph.Goal{Title: title, Spec: "Goal"}
+			if i == 1 {
+				goal.RelatedGoals = []string{"G-1"}
 			}
-			if err := s.AddGoal(ctx, goal, []graph.Task{{GoalID: id, ID: "a", Title: "Task", Spec: "Work", Touches: []string{"a.txt"}, Status: graph.ReadyStatus}}, nil); err != nil {
+			if _, _, err := s.RegisterGoal(ctx, goal, []graph.Task{{Title: "Task", Spec: "Work", Touches: []string{"a.txt"}, Status: graph.ReadyStatus}}, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
 		before := projectDBImage(t, dir)
-		code, out, stderr := invoke(t, dir, "goal", "show", "g")
+		code, out, stderr := invoke(t, dir, "goal", "show", "G-2")
 		var wire map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(out), &wire); err != nil || code != 0 || stderr != "" {
 			t.Fatal("read related_goals", code, out, stderr, err)
 		}
 		var related []string
-		if err := json.Unmarshal(wire["related_goals"], &related); err != nil || !reflect.DeepEqual(related, []string{"other"}) {
+		if err := json.Unmarshal(wire["related_goals"], &related); err != nil || !reflect.DeepEqual(related, []string{"G-1"}) {
 			t.Fatal("wrong related_goals", related, err)
 		}
 		if after := projectDBImage(t, dir); before != after {
@@ -296,7 +296,7 @@ func caseGoalShowReadOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := projectDBRows(t, db, "SELECT name FROM sqlite_master ORDER BY name")
-		code, out, stderr := invoke(t, dir, "goal", "show", "g")
+		code, out, stderr := invoke(t, dir, "goal", "show", "G-1")
 		if code != 1 || out != "" || !strings.Contains(stderr, "DB 초기화 필요") {
 			t.Fatalf("unsupported schema: %d %q %s", code, out, stderr)
 		}

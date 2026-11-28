@@ -1,6 +1,6 @@
 import { expect, test } from './test';
 
-const taskPath = '/task/theora-uicheck-board/board-states';
+const taskPath = '/task/G-1/T-1';
 
 test('opens fixture Task log and expands real tool output and model usage with keyboard and click', async ({ page }) => {
   await page.goto(taskPath);

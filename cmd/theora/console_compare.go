@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,7 +41,7 @@ func consoleCompareWriteRoutes() []consoleRoute {
 }
 
 func compareReportPath(path, prefix string) bool {
-	return strings.HasPrefix(path, prefix) && regexp.MustCompile(`^[a-z0-9-]{1,24}$`).MatchString(strings.TrimPrefix(path, prefix))
+	return strings.HasPrefix(path, prefix) && graph.ValidGoalID(strings.TrimPrefix(path, prefix))
 }
 
 func consoleCompareAPI(r *http.Request, s *store.Store, project string, now time.Time) (any, error, int) {
@@ -187,19 +186,15 @@ func (c *consoleControl) compareAdd(ctx context.Context, data []byte, target con
 	// The compare Goal is stored in the requested project, so registration wakes that project, not the console's.
 	registered := cfg
 	registered.Project.Path = target.Path
-	code, err := addComparePlan(ctx, target.Store, plan, data, registered, io.Discard, target.Wake, catalog, slog.Default())
+	goalID, code, err := addComparePlan(ctx, target.Store, plan, data, registered, io.Discard, target.Wake, catalog, slog.Default())
 	if err != nil {
 		return nil, compareAddCode(code, err), err
 	}
-	return consoleRow{"goal": "theora-compare-" + plan.ID, "pairs": len(plan.Tasks), "tasks": len(plan.Tasks) * len(plan.Arms)}, 200, nil
+	return consoleRow{"goal": goalID, "pairs": len(plan.Tasks), "tasks": len(plan.Tasks) * len(plan.Arms)}, 200, nil
 }
 
 func compareAddCode(code int, err error) int {
-	var duplicate *compareIDError
 	var constraint interface{ Code() int }
-	if errors.As(err, &duplicate) {
-		return 409
-	}
 	if errors.As(err, &constraint) && (constraint.Code() == 1555 || constraint.Code() == 2067) {
 		return 409
 	}

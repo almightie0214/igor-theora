@@ -183,7 +183,7 @@ func assertLessonsUsage(t *testing.T, f *fixture, a *attemptState, errorText str
 	defer db.Close()
 	var count, correct int
 	var recorded string
-	err = db.QueryRow(`SELECT COUNT(*),SUM(stage='lessons' AND goal_id='g1' AND task_id=? AND run_id=? AND provider='typesafe' AND model='jev-test' AND input=99),COALESCE(MAX(status),'') FROM usage WHERE kind='judge'`, a.task.ID, a.runID).Scan(&count, &correct, &recorded)
+	err = db.QueryRow(`SELECT COUNT(*),SUM(stage='lessons' AND goal_id='G-1' AND task_id=? AND run_id=? AND provider='typesafe' AND model='jev-test' AND input=99),COALESCE(MAX(status),'') FROM usage WHERE kind='judge'`, a.task.ID, a.runID).Scan(&count, &correct, &recorded)
 	failed := errorText != "" && errorText != "judge omitted or returned invalid answer"
 	if err != nil || count != 1 || correct != 1 || (recorded == "failed") != failed {
 		t.Fatalf("usage count=%d correct=%d error=%q err=%v", count, correct, recorded, err)
@@ -222,7 +222,7 @@ func caseLessonsPickFallback(t *testing.T) {
 				t.Fatalf("body runes=%d note=%+v", utf8.RuneCountInString(a.lessons), note.Given)
 			}
 			log := f.log.String()
-			if strings.Count(log, `"msg":"lessons judge skipped"`) != 1 || !strings.Contains(log, `"level":"WARN"`) || !strings.Contains(log, `"task":"g1/t1"`) || !strings.Contains(log, fmt.Sprintf(`"run":%d`, a.runID)) || !strings.Contains(log, `"reason":"`+reason+`"`) {
+			if strings.Count(log, `"msg":"lessons judge skipped"`) != 1 || !strings.Contains(log, `"level":"WARN"`) || !strings.Contains(log, `"task":"G-1/T-1"`) || !strings.Contains(log, fmt.Sprintf(`"run":%d`, a.runID)) || !strings.Contains(log, `"reason":"`+reason+`"`) {
 				t.Fatalf("fallback WARN: %s", log)
 			}
 			if judge != nil {
@@ -277,7 +277,7 @@ func newLessonsPick(t *testing.T, j Judge, body string) (*fixture, *attemptState
 		f.deps.Judge = &judgeChoice{Judge: j, settings: config.Judge{Provider: "typesafe", Model: "jev-test"}}
 	}
 	f.e = New(f.deps)
-	task := f.task("t1")
+	task := f.task("T-1")
 	task.Attempt = 1
 	a := f.e.newAttempt(task, nil)
 	a.base = f.base
@@ -322,7 +322,7 @@ func seedReviewerLessonFiles(f *fixture) {
 	f.write(".theora/lessons/digest.md", "<!-- theora-lessons through=12 -->\n# Lessons\nIMPLEMENTER_ONLY")
 	f.write(".theora/lessons/g1.pairs.md", "## L1.0\n- file: t1.txt:1\nIMPLEMENTER_PAIR\n")
 	f.write(".theora/lessons/reviewer/digest.md", "<!-- theora-lessons through=20 -->\n"+reviewerIntro)
-	f.write(".theora/lessons/reviewer/pairs.md", "## D7\n- task: g1/t1\n- files: [\"t1.txt\"]\n- summary: REVIEWER_PAIR\n")
+	f.write(".theora/lessons/reviewer/pairs.md", "## D7\n- task: G-1/T-1\n- files: [\"t1.txt\"]\n- summary: REVIEWER_PAIR\n")
 	f.write(".theora/lessons/reviewer/log", "D7\n")
 }
 
@@ -364,7 +364,7 @@ func bubblecheckReviewerLessonRequests(t *testing.T) {
 		seen[id] = true
 		runs := f.runs(id)
 		stage := "review"
-		if id == "goal-review" {
+		if id == "T-3" {
 			stage = "goal_review"
 		}
 		run := runsAt(runs, stage)[0]
@@ -372,11 +372,11 @@ func bubblecheckReviewerLessonRequests(t *testing.T) {
 		if !strings.HasSuffix(req.Instructions, "\n\n"+note.Text) || !strings.HasPrefix(note.Text, reviewerIntro) || note.Given.Digest != "20" {
 			t.Fatalf("review instructions/note differ: %q %+v", req.Instructions, note)
 		}
-		if strings.Contains(req.Instructions, "IMPLEMENTER_") || strings.Contains(note.Text, "REVIEWER_PAIR") != (id != "t2") {
+		if strings.Contains(req.Instructions, "IMPLEMENTER_") || strings.Contains(note.Text, "REVIEWER_PAIR") != (id != "T-2") {
 			t.Fatalf("cross-role or unrelated lessons entered %s: %q", id, note.Text)
 		}
 	}
-	if len(seen) != 3 || !seen["goal-review"] || !seen["t1"] || !seen["t2"] {
+	if len(seen) != 3 || !seen["T-3"] || !seen["T-1"] || !seen["T-2"] {
 		t.Fatalf("missing reviewer request: %v", seen)
 	}
 }
@@ -555,13 +555,13 @@ func bubblecheckSharedPickOnly(t *testing.T) {
 	f.write(".theora/shared-lessons/digest.md", "<!-- theora-lessons through=160 -->\n"+sharedPickIntro+"\n\n"+sharedPickBlock("A", 10, "project:a")+"\n\n"+sharedPickBlock("B", 20, "project:b"))
 	f.done()
 	f.waitJobs()
-	note := lessonsEvent(t, f, runsAt(f.runs("t1"), "prepare")[0].ID)
+	note := lessonsEvent(t, f, runsAt(f.runs("T-1"), "prepare")[0].ID)
 	want := sharedPickIntro + "\n\n" + pickBlock("A", 10, "")
 	if note.Text != want || note.Given.SharedDigest != "160" || !reflect.DeepEqual(note.Given.SharedTypes, []string{"A"}) || !reflect.DeepEqual(note.Given.Types, []string{"shared/A"}) {
 		t.Fatalf("shared-only note: %+v text=%q", note.Given, note.Text)
 	}
 	checkLessonQuestions(t, j, "shared/A", "shared/B")
-	checkSharedNoteFields(t, f, runsAt(f.runs("t1"), "prepare")[0].ID)
+	checkSharedNoteFields(t, f, runsAt(f.runs("T-1"), "prepare")[0].ID)
 	f.provider.mu.Lock()
 	defer f.provider.mu.Unlock()
 	seen := false
@@ -711,10 +711,10 @@ func bubblecheckSharedPickSnapshot(t *testing.T) {
 	f.write(".theora/shared-lessons/digest.md", "<!-- theora-lessons through=160 -->\n"+sharedPickIntro+"\n\n"+sharedPickBlock("fixed", 1, "project:b"))
 	note := prepareLessonsPick(t, f, a)
 	seedLessonsRestart(t, f, a, false)
-	executionSQL(t, f, `UPDATE tasks SET attempt=?,status='running',execution_selected=1 WHERE goal_id='g1' AND id='t1'`, a.task.Attempt)
+	executionSQL(t, f, `UPDATE tasks SET attempt=?,status='running',execution_selected=1 WHERE goal_id='G-1' AND id='T-1'`, a.task.Attempt)
 	f.write(".theora/shared-lessons/digest.md", "<!-- theora-lessons through=180 -->\n"+sharedPickIntro+"\n\n"+sharedPickBlock("changed", 1, "project:b"))
 	var delivered []string
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		delivered = append(delivered, req.Instructions)
 		return response(toolCall("submit", map[string]any{"summary": "done", "tests_run": []string{}})), nil
 	})
@@ -740,7 +740,7 @@ func bubblecheckSharedPickSnapshot(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(delivered) != 3 || !reflect.DeepEqual(lessonsEvent(t, f, runsAt(f.runs("t1"), "prepare")[0].ID), note) {
+	if len(delivered) != 3 || !reflect.DeepEqual(lessonsEvent(t, f, runsAt(f.runs("T-1"), "prepare")[0].ID), note) {
 		t.Fatalf("implement requests=%d or prepare note changed", len(delivered))
 	}
 	for _, instructions := range delivered {
@@ -825,12 +825,12 @@ func bubblecheckSharedReviewerLessons(t *testing.T) {
 			t.Fatalf("shared role or file isolation failed in %s/%s: %q logs=%s", id, req.Model, req.Instructions, f.log.String())
 		}
 	}
-	for _, id := range []string{"t1/implementer", "t1/reviewer", "t2/reviewer", "goal-review/reviewer"} {
+	for _, id := range []string{"T-1/implementer", "T-1/reviewer", "T-2/reviewer", "T-3/reviewer"} {
 		if !seen[id] {
 			t.Fatalf("missing request %s: %v", id, seen)
 		}
 	}
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	for _, roleStage := range [][2]string{{"reviewer", "design_review"}, {"cause", "review"}} {
 		a.stage = roleStage[1]
 		if got := f.e.agentSpec(f.ctx, a, roleStage[0]).Lessons; got != "" {

@@ -24,7 +24,7 @@ func caseConsoleProjectData(t *testing.T) {
 	for i, s := range []*store.Store{sa, sb} {
 		seedProjectBoard(t, s, i+1)
 	}
-	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Prefix: "OT"}, {Path: a, Prefix: "G"}})
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Prefix: "OT"}})
 
 	writeTestFile(t, filepath.Join(b, ".theora", "data", "run.state"), "invalid")
 	writeTestFile(t, projectConfigPath(b), "invalid")
@@ -63,12 +63,12 @@ func checkProjectPendingInputs(t *testing.T) {
 	question := consoleHumanQuestion(t, s, ref)
 	designOK(t, s.Tell(t.Context(), ref, "answer <untranslated>", "human"))
 	designOK(t, s.Tell(t.Context(), ref, "next instruction", "human"))
-	_, err := s.SelectExecution(t.Context(), store.ExecutionRequest{Scope: "task", Action: "start", Target: "g/t"})
+	_, err := s.SelectExecution(t.Context(), store.ExecutionRequest{Scope: "task", Action: "start", Target: "G-1/T-1"})
 	designOK(t, err)
 	id := seedRun(t, s, "implement", 1)
 	for _, delivered := range []bool{false, true} {
 		var detail consoleRow
-		decodeProjectJSON(t, consoleGet(t, s, project, "/api/task/g/t"), &detail)
+		decodeProjectJSON(t, consoleGet(t, s, project, "/api/task/G-1/T-1"), &detail)
 		inputs := detail["pending_inputs"].([]any)
 		want := 2
 		if delivered {
@@ -131,7 +131,7 @@ func checkProjectChatPendingInput(t *testing.T) {
 	designOK(t, s.AnswerDesignTurnThen(t.Context(), turn.ID, run, "accepted", meta, at, nil))
 
 	var detail consoleRow
-	decodeProjectJSON(t, consoleGet(t, s, project, "/api/task/g/t"), &detail)
+	decodeProjectJSON(t, consoleGet(t, s, project, "/api/task/G-1/T-1"), &detail)
 	input := detail["pending_inputs"].([]any)[0].(map[string]any)
 	compareEqual(t, []any{input["body"], input["source_turn"]}, []any{"designer interp", float64(turn.ID)})
 	entries := input["source"].(map[string]any)["entries"].([]any)
@@ -158,7 +158,7 @@ func checkProjectHumanQuestions(t *testing.T) {
 	questions := consoleHumanScope(t, sa, a)
 	foreign := consoleHumanScope(t, sb, b)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Beta"}})
-	designOK(t, sa.Tell(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"}, "first answer", "human"))
+	designOK(t, sa.Tell(t.Context(), graph.TaskRef{GoalID: "G-1", ID: "T-1"}, "first answer", "human"))
 	sources := consoleProjectSources(a).Sources
 	for growth := range 2 {
 		if growth > 0 {
@@ -190,7 +190,7 @@ func checkProjectHumanRows(t *testing.T, rows []consoleRow, source string, want 
 			continue
 		}
 		questions := row["human_questions"].([]any)
-		if row["goal"] == "g" && row["id"] == "t" {
+		if row["goal"] == "G-1" && row["id"] == "T-1" {
 			found = true
 			compareEqual(t, len(questions), len(want))
 			for i, seq := range want {
@@ -198,7 +198,7 @@ func checkProjectHumanRows(t *testing.T, rows []consoleRow, source string, want 
 				compareEqual(t, []any{question["seq"], question["summary"], question["instruction"], question["reason"]}, []any{float64(seq), "choose path", "select this", "human only"})
 			}
 		}
-		if row["goal"] == "noise" && row["id"] == "empty" {
+		if row["goal"] == "G-2" && row["id"] == "T-4" {
 			empty = true
 			compareEqual(t, len(questions), 0)
 			compareEqual(t, row["status"], "ready")
@@ -224,8 +224,9 @@ func checkProjectDonePrefix(t *testing.T) {
 				entries = append(entries, projectEntry{Name: "target", Path: project, Prefix: tc.prefix})
 			}
 			writeConsoleSourceRegistry(t, home, entries)
-			compareEqual(t, s.AddGoal(context.Background(), graph.Goal{ID: "g", Title: "Title"}, []graph.Task{{GoalID: "g", ID: "t", Title: "Task", Status: graph.ReadyStatus}}, nil), nil)
-			finishProjectTask(t, s, "g", "t", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+			_, _, err := s.RegisterGoal(context.Background(), graph.Goal{Title: "Title", Spec: "s"}, []graph.Task{{Title: "Task", Spec: "s", Touches: []string{"t.txt"}, Status: graph.ReadyStatus}}, nil)
+			compareEqual(t, err, nil)
+			finishProjectTask(t, s, "G-1", "T-1", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 			var done struct {
 				Options []consoleRow `json:"goal_options"`
 			}
@@ -249,15 +250,15 @@ func checkProjectIssueNumber(t *testing.T) {
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 		run := seedRun(t, s, "merge", 1)
 		if s == sa {
-			written, err := s.SetGoalIssueIfMissing(ctx, "g", 7)
+			written, err := s.SetGoalIssueIfMissing(ctx, "G-1", 7)
 			compareEqual(t, []any{written, err}, []any{true, nil})
-			compareEqual(t, s.SetIssueClosed(ctx, "g", -1), nil)
+			compareEqual(t, s.SetIssueClosed(ctx, "G-1", -1), nil)
 		}
 		compareEqual(t, s.FinishRun(ctx, run, "succeeded", "", "", at), nil)
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})
 	}
 	checkProjectIssueWarning(t, sa, a, 7)
-	compareEqual(t, sa.SetIssueClosed(ctx, "g", 1), nil)
+	compareEqual(t, sa.SetIssueClosed(ctx, "G-1", 1), nil)
 	checkProjectIssueWarning(t, sa, a, 0)
 }
 
@@ -272,7 +273,7 @@ func checkProjectIssueWarning(t *testing.T, sa *store.Store, a string, number in
 		decodeProjectJSON(t, consoleGet(t, sa, a, tc.path), &data)
 		count := 0
 		for _, goal := range data.Goals {
-			if goal["id"] != "g" {
+			if goal["id"] != "G-1" {
 				continue
 			}
 			want := float64(number)
@@ -290,7 +291,7 @@ func checkProjectBoardFilter(t *testing.T, sa *store.Store, a, id string) {
 	var filtered struct{ Matches []consoleRow }
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-search?project="+id+"&q=needle-board"), &filtered)
 	compareEqual(t, len(filtered.Matches), 1)
-	compareEqual(t, []any{filtered.Matches[0]["project"], filtered.Matches[0]["goal"], filtered.Matches[0]["before"]}, []any{id, "g", []any{"old/t"}})
+	compareEqual(t, []any{filtered.Matches[0]["project"], filtered.Matches[0]["goal"], filtered.Matches[0]["before"]}, []any{id, "G-2", []any{"G-1/T-1"}})
 }
 
 func checkProjectBoardSources(t *testing.T, s *store.Store, project string, sources []consoleProjectSource) {
@@ -307,26 +308,27 @@ func checkProjectBoardSources(t *testing.T, s *store.Store, project string, sour
 		compareEqual(t, len(fields), 2)
 		compareEqual(t, []any{fields["goals"] != nil, fields["execution"] != nil, len(board.Goals), len(board.Execution), board.Execution[source.ID]["available"]}, []any{true, true, 1, 1, true})
 		checkProjectGoalOrigins(t, board.Goals, source.ID)
-		compareEqual(t, board.Goals[0]["id"], "g")
+		compareEqual(t, board.Goals[0]["id"], "G-2")
 		checkProjectFinishedHeads(t, s, project, source.ID)
 	}
 	var snapshot consoleData
 	decodeProjectJSON(t, consoleGet(t, s, project, "/api/snapshot"), &snapshot)
 	compareEqual(t, snapshot.Counts, map[string]int{"ready": 1, "pending": 1, "blocked": 0, "running": 0, "done": 2})
-	compareEqual(t, []any{snapshot.Tasks[0]["goal"], snapshot.Tasks[0]["id"], snapshot.Tasks[0]["depth"]}, []any{"g", "t", float64(1)})
+	compareEqual(t, []any{snapshot.Tasks[0]["goal"], snapshot.Tasks[0]["id"], snapshot.Tasks[0]["depth"]}, []any{"G-2", "T-2", float64(1)})
 	compareEqual(t, len(snapshot.GraphTasks), 2)
 	graphKeys := map[string]bool{}
 	for _, row := range snapshot.GraphTasks {
 		graphKeys[row["goal"].(string)+"/"+row["id"].(string)] = true
 	}
-	compareEqual(t, graphKeys, map[string]bool{"old/t": true, "g/done": true})
+	compareEqual(t, graphKeys, map[string]bool{"G-1/T-1": true, "G-2/T-3": true})
 }
 
 func checkProjectFinishedDone(t *testing.T) {
 	testHome(t)
 	project, s := projectStore(t)
-	designOK(t, s.AddGoal(t.Context(), graph.Goal{ID: "done", Title: "Finished", Summary: "Finished summary"}, []graph.Task{{GoalID: "done", ID: "t", Status: graph.ReadyStatus}}, nil))
-	finishProjectTask(t, s, "done", "t", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	_, _, err := s.RegisterGoal(t.Context(), graph.Goal{Title: "Finished", Summary: "Finished summary", Spec: "s"}, []graph.Task{{Title: "t", Spec: "s", Touches: []string{"t.txt"}, Status: graph.ReadyStatus}}, nil)
+	designOK(t, err)
+	finishProjectTask(t, s, "G-1", "T-1", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	source := consoleProjectSources(project).Sources[0].ID
 	for _, suffix := range []string{"", "&finished=1", "&finished=1&summary=1"} {
 		var data consoleProjectData
@@ -336,7 +338,7 @@ func checkProjectFinishedDone(t *testing.T) {
 			continue
 		}
 		compareEqual(t, len(data.Goals), 1)
-		compareEqual(t, []any{data.Goals[0]["id"], data.Goals[0]["status"]}, []any{"done", "done"})
+		compareEqual(t, []any{data.Goals[0]["id"], data.Goals[0]["status"]}, []any{"G-1", "done"})
 		_, summary := data.Goals[0]["summary"]
 		compareEqual(t, summary, strings.Contains(suffix, "summary"))
 	}
@@ -366,13 +368,13 @@ func checkProjectFinishedHeads(t *testing.T, s *store.Store, project, source str
 				compareEqual(t, goal["summary"], "Summary "+id)
 			}
 		}
-		compareEqual(t, seen, map[string]bool{"old": true, "closed": true})
+		compareEqual(t, seen, map[string]bool{"G-1": true, "G-3": true})
 	}
-	for _, id := range []string{"g", "closed"} {
+	for _, pair := range [][2]string{{"G-2", "T-2"}, {"G-3", "T-5"}} {
 		var task consoleRow
-		decodeProjectJSON(t, consoleGet(t, s, project, "/api/task/"+id+"/t?project="+source), &task)
+		decodeProjectJSON(t, consoleGet(t, s, project, "/api/task/"+pair[0]+"/"+pair[1]+"?project="+source), &task)
 		compareEqual(t, task["brief"], nil)
-		compareEqual(t, task["goal_summary"], "Summary "+id)
+		compareEqual(t, task["goal_summary"], "Summary "+pair[0])
 	}
 }
 
@@ -393,16 +395,17 @@ func checkProjectListShape(t *testing.T, raw string) {
 func checkProjectBoardUnpaged(t *testing.T, s *store.Store, project string) {
 	tasks := []graph.Task{}
 	for i := 0; i < 60; i++ {
-		tasks = append(tasks, graph.Task{GoalID: "large", ID: fmt.Sprintf("t%02d", i), Title: "unpaged", Status: graph.ReadyStatus})
+		tasks = append(tasks, graph.Task{ID: fmt.Sprint(i + 1), Title: "unpaged", Spec: "s", Touches: []string{fmt.Sprintf("t%02d.txt", i)}, Status: graph.ReadyStatus})
 	}
-	if err := s.AddGoal(context.Background(), graph.Goal{ID: "large", Title: "Large"}, tasks, nil); err != nil {
+	created, _, err := s.RegisterGoal(context.Background(), graph.Goal{Title: "Large", Spec: "s"}, tasks, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	var snapshot consoleData
 	decodeProjectJSON(t, consoleGet(t, s, project, "/api/snapshot"), &snapshot)
 	count := 0
 	for _, row := range snapshot.Tasks {
-		if row["goal"] == "large" && row["title"] == "unpaged" {
+		if row["goal"] == created.ID && row["title"] == "unpaged" {
 			count++
 		}
 	}
@@ -410,7 +413,7 @@ func checkProjectBoardUnpaged(t *testing.T, s *store.Store, project string) {
 	var search struct{ Matches []consoleRow }
 	decodeProjectJSON(t, consoleGet(t, s, project, "/api/project-search?q=unpaged"), &search)
 	compareEqual(t, len(search.Matches), 60)
-	if _, err := s.CloseGoal(context.Background(), "large", "fixture complete", "human"); err != nil {
+	if _, err := s.CloseGoal(context.Background(), created.ID, "fixture complete", "human"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -433,11 +436,11 @@ func checkProjectClosedDone(t *testing.T, sa *store.Store, a string) {
 		query          string
 		total, options int
 	}{
-		{"goal=" + source + "/g&goal=" + source + "/closed", 2, 4},
-		{"goal=" + source + "/closed&goal=" + source + "/closed", 1, 4},
-		{"goal=" + source + "/closed&q=finished", 0, 2},
-		{"goal=" + source + "/gone", 0, 4},
-		{"goal=" + source + "/g&project=" + source, 1, 2},
+		{"goal=" + source + "/G-2&goal=" + source + "/G-3", 2, 4},
+		{"goal=" + source + "/G-3&goal=" + source + "/G-3", 1, 4},
+		{"goal=" + source + "/G-3&q=finished", 0, 2},
+		{"goal=" + source + "/G-99", 0, 4},
+		{"goal=" + source + "/G-2&project=" + source, 1, 2},
 	} {
 		decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?view=tasks&"+tc.query), &done)
 		compareEqual(t, []any{tc.query, done.Total, len(done.Rows), len(done.Options)}, []any{tc.query, tc.total, tc.total, tc.options})
@@ -517,7 +520,7 @@ func checkProjectProjectionFailure(t *testing.T, home, a, b string, sa *store.St
 	sources := consoleProjectSources(a).Sources
 	db, err := sql.Open("sqlite", filepath.Join(b, ".theora", "data", "core.sqlite3"))
 	compareEqual(t, err, nil)
-	_, err = db.Exec("UPDATE tasks SET touches='invalid' WHERE goal_id='g' AND id='t'")
+	_, err = db.Exec("UPDATE tasks SET touches='invalid' WHERE goal_id='G-2' AND id='T-2'")
 	compareEqual(t, err, nil)
 	compareEqual(t, db.Close(), nil)
 	var list consoleProjectData
@@ -587,31 +590,35 @@ func finishProjectTask(t *testing.T, s *store.Store, goal, id string, at time.Ti
 
 func seedProjectBoard(t *testing.T, s *store.Store, variant int) {
 	ctx := context.Background()
-	for _, goal := range []string{"old", "g", "closed"} {
-		tasks := []graph.Task{{GoalID: goal, ID: "t", Title: "Task", Spec: "spec", Status: graph.ReadyStatus}}
+	for i, name := range []string{"old", "g", "closed"} {
+		goalID := fmt.Sprintf("G-%d", i+1)
+		tasks := []graph.Task{{ID: "1", Title: "Task", Spec: "spec", Touches: []string{"t.txt"}, Status: graph.ReadyStatus}}
 		var edges []graph.Edge
-		if goal == "g" {
+		if name == "g" {
 			tasks[0].Title = "Same Task needle-board"
-			tasks = append(tasks, graph.Task{GoalID: goal, ID: "done", Title: "finished", Status: graph.ReadyStatus})
-			edges = []graph.Edge{{GoalID: "g", FromGoal: "old", From: "t", To: "t"}}
+			tasks = append(tasks, graph.Task{ID: "2", Title: "finished", Spec: "spec", Touches: []string{"d.txt"}, Status: graph.ReadyStatus})
+			edges = []graph.Edge{{FromGoal: "G-1", From: "T-1", To: "1"}}
 			if variant == 2 {
 				tasks[0].Status = graph.Pending
 			}
 		}
-		if goal == "closed" {
-			tasks = append(tasks, graph.Task{GoalID: goal, ID: "left", Title: "remaining", Status: graph.ReadyStatus})
+		if name == "closed" {
+			tasks[0].Title = "closed task"
+			tasks = append(tasks, graph.Task{ID: "2", Title: "remaining", Spec: "spec", Touches: []string{"l.txt"}, Status: graph.ReadyStatus})
 		}
-		compareEqual(t, s.AddGoal(ctx, graph.Goal{ID: goal, Title: "Same Goal", Summary: "Summary " + goal}, tasks, edges), nil)
-		if goal != "old" {
-			id := "t"
-			if goal == "g" {
-				id = "done"
+		created, createdTasks, err := s.RegisterGoal(ctx, graph.Goal{Title: "Same Goal", Summary: "Summary " + goalID, Spec: "spec"}, tasks, edges)
+		compareEqual(t, err, nil)
+		compareEqual(t, created.ID, goalID)
+		if name != "old" {
+			taskID := createdTasks[0].ID
+			if name == "g" {
+				taskID = createdTasks[1].ID
 			}
-			finishProjectTask(t, s, goal, id, time.Date(2026, 1, variant, 10, 0, 0, 0, time.UTC))
+			finishProjectTask(t, s, created.ID, taskID, time.Date(2026, 1, variant, 10, 0, 0, 0, time.UTC))
 		}
 	}
-	_, err := s.CloseGoal(ctx, "old", "closed source", "human")
+	_, err := s.CloseGoal(ctx, "G-1", "closed source", "human")
 	compareEqual(t, err, nil)
-	_, err = s.CloseGoal(ctx, "closed", "remaining work", "human")
+	_, err = s.CloseGoal(ctx, "G-3", "remaining work", "human")
 	compareEqual(t, err, nil)
 }

@@ -20,10 +20,10 @@ func TestModelTurn(t *testing.T) {
 		name string
 		sql  string
 	}{
-		{"stopped", `UPDATE tasks SET execution_selected=0 WHERE goal_id='g' AND id='a'`},
-		{"stale_generation", `UPDATE tasks SET command_generation=2 WHERE goal_id='g' AND id='a'`},
-		{"wrong_attempt", `UPDATE tasks SET attempt=2 WHERE goal_id='g' AND id='a'`},
-		{"closed", `UPDATE tasks SET status='blocked',blocked_reason='closed' WHERE goal_id='g' AND id='a'`},
+		{"stopped", `UPDATE tasks SET execution_selected=0 WHERE goal_id='G-1' AND id='T-1'`},
+		{"stale_generation", `UPDATE tasks SET command_generation=2 WHERE goal_id='G-1' AND id='T-1'`},
+		{"wrong_attempt", `UPDATE tasks SET attempt=2 WHERE goal_id='G-1' AND id='T-1'`},
+		{"closed", `UPDATE tasks SET status='blocked',blocked_reason='closed' WHERE goal_id='G-1' AND id='T-1'`},
 		{"succeeded_source", `UPDATE runs SET status='succeeded',failure=NULL WHERE stage='capture'`},
 		{"open_source", `UPDATE runs SET status='running',failure=NULL WHERE stage='capture'`},
 		{"child_source", `UPDATE runs SET parent_run=id WHERE stage='capture'`},
@@ -68,7 +68,7 @@ func modelTurnFixture(t *testing.T) (*Store, graph.TaskRef, ModelTurn, time.Time
 	s := newStore(t)
 	ref := addTasks(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=1,command_generation=1 WHERE goal_id='g' AND id='a'`); err != nil {
+	if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=1,command_generation=1 WHERE goal_id='G-1' AND id='T-1'`); err != nil {
 		t.Fatal(err)
 	}
 	run := actionRun(t, s, ref, "capture", graph.EmptyCandidate)
@@ -82,7 +82,7 @@ func checkModelTurnHistory(t *testing.T) {
 			ctx := context.Background()
 			s, ref, plan, at := modelTurnFixture(t)
 			if name == "comparison" {
-				if _, err := s.db.Exec(`UPDATE tasks SET compare='{}' WHERE goal_id='g' AND id='a'`); err != nil {
+				if _, err := s.db.Exec(`UPDATE tasks SET compare='{}' WHERE goal_id='G-1' AND id='T-1'`); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -184,7 +184,7 @@ func checkModelTurnReopen(t *testing.T) {
 	}
 	ref := addTasks(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=1,command_generation=1 WHERE goal_id='g' AND id='a'`); err != nil {
+	if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=1,command_generation=1 WHERE goal_id='G-1' AND id='T-1'`); err != nil {
 		t.Fatal(err)
 	}
 	id := actionRun(t, s, ref, "capture", graph.EmptyCandidate)
@@ -213,7 +213,7 @@ func checkModelTurnReopen(t *testing.T) {
 		t.Fatalf("completed application retry after reset: %v", err)
 	}
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=1,command_generation=3 WHERE goal_id='g' AND id='a'`); err != nil {
+	if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=1,command_generation=3 WHERE goal_id='G-1' AND id='T-1'`); err != nil {
 		t.Fatal(err)
 	}
 	plan.SourceRun, plan.Generation = actionRun(t, s, ref, "capture", graph.EmptyCandidate), 3
@@ -244,7 +244,7 @@ func checkModelTurnSplit(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertModelTurn(t, s, ref, 2, &plan1, "split before reopen")
-	small := graph.TaskRef{GoalID: ref.GoalID, ID: "small"}
+	small := graph.TaskRef{GoalID: ref.GoalID, ID: "T-6"}
 	moveTask(t, s, small, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, small, graph.Event{Kind: graph.AttemptMerged, Commit: "c1"})
 	moveTask(t, s, ref, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
@@ -253,7 +253,7 @@ func checkModelTurnSplit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='a'`); err != nil {
+	if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=1 WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID); err != nil {
 		t.Fatal(err)
 	}
 	plan2 := ModelTurn{SourceRun: actionRun(t, s, ref, "capture", graph.EmptyCandidate), Attempt: 2, Generation: exec.Generation, BasisProvider: "p", BasisModel: "m2"}
@@ -300,7 +300,7 @@ func recordSplitDecision(t *testing.T, s *Store, ref graph.TaskRef, source int64
 		t.Fatal(err)
 	}
 	value := advisorValue{RequestID: event.SourceRun, Verdict: "split", CallID: "split-turn", Reason: "smaller", Instruction: "keep"}
-	value.Split = json.RawMessage(`{"tasks":[{"id":"small","title":"Small","spec":"extract","touches":["core/a.go"],"allowed":["core/"]}],"integration_spec":"Integrate children."}`)
+	value.Split = json.RawMessage(`{"tasks":[{"title":"Small","spec":"extract","touches":["core/a.go"],"allowed":["core/"]}],"integration_spec":"Integrate children."}`)
 	data, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)

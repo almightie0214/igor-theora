@@ -16,7 +16,7 @@ func (f *fixture) commitNamed(files map[string]string, summary string) string {
 	for name, body := range files {
 		f.write(name, body)
 	}
-	id, err := f.git.Capture(f.ctx, f.dir, gitops.Message{Summary: summary, Task: "g1/t1", Attempt: 1, Round: 1})
+	id, err := f.git.Capture(f.ctx, f.dir, gitops.Message{Summary: summary, Task: "G-1/T-1", Attempt: 1, Round: 1})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func (f *fixture) orphanCommit(files map[string]string) string {
 }
 
 func (f *fixture) captureTree(path string) string {
-	id, err := f.git.Capture(f.ctx, path, gitops.Message{Summary: "Implementer commit", Task: "g1/t1", Attempt: 1, Round: 1})
+	id, err := f.git.Capture(f.ctx, path, gitops.Message{Summary: "Implementer commit", Task: "G-1/T-1", Attempt: 1, Round: 1})
 	if err != nil {
 		f.t.Error(err)
 	}

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -183,10 +184,15 @@ func usageWorkKey(key, text string) bool {
 	if len(parts) != count || !usageSourceID(parts[0]) {
 		return false
 	}
-	for _, id := range parts[1:] {
-		if id == "" || len(id) > 40 || id[0] == '-' || strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
-			return false
+	reserved := store.ReservedGoal(parts[1])
+	if !reserved && !graph.ValidGoalID(parts[1]) {
+		return false
+	}
+	if key == "task" {
+		if reserved {
+			return parts[2] == parts[1]
 		}
+		return graph.ValidTaskID(parts[2])
 	}
 	return true
 }

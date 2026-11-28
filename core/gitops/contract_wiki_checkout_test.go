@@ -44,7 +44,7 @@ func checkWikiCheckoutBytes(t *testing.T) {
 				}
 			}
 			put(t, path, "docs/wiki/index.md", "Index\nUpdated\n")
-			commit := wikiCommit(t, r, path, base, 1, "g")
+			commit := wikiCommit(t, r, path, base, 1, "G-1")
 			after := committedWiki(t, r, commit)
 			for name := range protected {
 				if !reflect.DeepEqual(after[name], at[name]) {
@@ -88,7 +88,7 @@ func checkWikiRenamedPage(t *testing.T) {
 			gitTest(t, path, "checkout", "--detach", base)
 			librarian := strings.Replace(original, "Knowledge line A.", "Librarian changed.", 1)
 			put(t, path, source, librarian)
-			commit := wikiCommit(t, r, path, base, 1, "g")
+			commit := wikiCommit(t, r, path, base, 1, "G-1")
 			line := "Knowledge line P."
 			if conflict {
 				line = "Knowledge line A."

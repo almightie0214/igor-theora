@@ -45,7 +45,7 @@ func TestBrowserRoles(t *testing.T) {
 					project = t.TempDir() // No Theora documents, module or project settings.
 				}
 				f.e.deps.ProjectPath, f.e.deps.TheoraRules = project, !external
-				a := f.e.newAttempt(f.task("t1"), nil)
+				a := f.e.newAttempt(f.task("T-1"), nil)
 				a.stage = tc.stage
 				if tc.done {
 					a.task.Status = graph.Done
@@ -139,7 +139,7 @@ func checkBrowserLookSharing(t *testing.T) {
 	}
 	reviewer := f.e.roleSpec(f.ctx, a, "reviewer", f.e.settings())
 	for name, want := range map[string]codex.Image{first: parentImage, second: laneImage} {
-		data, err := os.ReadFile(filepath.Join(WebCacheDir(f.dir, "g1", "t1"), "look", name))
+		data, err := os.ReadFile(filepath.Join(WebCacheDir(f.dir, "G-1", "T-1"), "look", name))
 		if err != nil || !bytes.Equal(data, want.Data) {
 			t.Fatalf("stored evidence %s: %v", name, err)
 		}
@@ -158,7 +158,7 @@ func checkBrowserLookSharing(t *testing.T) {
 
 func checkBrowserLookRejected(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	spec := f.e.roleSpec(f.ctx, a, "implementer", f.e.settings())
 	image := browserRoleImage(t, 1)
 	for _, args := range []agent.LookRequest{
@@ -180,7 +180,7 @@ func checkBrowserLookRejected(t *testing.T) {
 	if _, _, err := spec.Look(f.ctx, agent.LookRequest{Evidence: name}); err == nil {
 		t.Fatal("opened invalid stored image")
 	}
-	if err := f.e.removeTaskWebCache("g1", "t1"); err != nil {
+	if err := f.e.removeTaskWebCache("G-1", "T-1"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := spec.Look(f.ctx, agent.LookRequest{Image: &image}); err == nil {
@@ -212,7 +212,7 @@ func checkBrowserLookRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := f.e.roleSpec(f.ctx, a, "reviewer", f.e.settings())
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if !browserRequestTool(req, "browser") || !browserRequestTool(req, "look") {
 			t.Error("reviewer provider request lacks browser or look")
 		}
@@ -231,7 +231,7 @@ func checkBrowserLookRequest(t *testing.T) {
 		return passReview(), nil
 	})
 	result, err := agent.Run(f.ctx, spec)
-	if err != nil || result.Review == nil || f.provider.count("t1/reviewer") != 2 {
+	if err != nil || result.Review == nil || f.provider.count("T-1/reviewer") != 2 {
 		t.Fatalf("reviewer look run: %+v %v", result, err)
 	}
 }
@@ -239,10 +239,10 @@ func checkBrowserLookRequest(t *testing.T) {
 func checkBrowserCacheFailure(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := laneAttempt(t, f)
-	if err := os.RemoveAll(WebCacheDir(f.dir, "g1", "t1")); err != nil {
+	if err := os.RemoveAll(WebCacheDir(f.dir, "G-1", "T-1")); err != nil {
 		t.Fatal(err)
 	}
-	f.write(filepath.Join(".theora", "web", "g1", "t1"), "not a directory")
+	f.write(filepath.Join(".theora", "web", "G-1", "T-1"), "not a directory")
 	for _, spec := range []agent.Spec{
 		f.e.roleSpec(f.ctx, a, "implementer", f.e.settings()),
 		f.e.laneSpec(f.ctx, a, &laneState{index: 1, runID: a.runID + 1}, []agent.Lane{{Brief: "Implement task"}}, f.e.settings()),
@@ -280,10 +280,10 @@ func checkBrowserProfilesAbsent(t *testing.T) {
 
 func checkBrowserLookDone(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	spec := f.e.roleSpec(f.ctx, a, "implementer", f.e.settings())
 	saveBrowserRoleImage(t, f.ctx, spec, browserRoleImage(t, 1), 1)
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if !browserRequestTool(req, "browser") || !browserRequestTool(req, "look") {
 			t.Error("implementer provider request lacks browser or look")
 		}

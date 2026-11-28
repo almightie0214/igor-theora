@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
@@ -84,15 +85,12 @@ func goalRevert(ctx context.Context, s *store.Store, project, goalArg string, ou
 	if err != nil {
 		return 2, err
 	}
-	if _, err := s.Goal(ctx, card.ID); err == nil {
-		return 2, taskCommandMessage{cause: &goalExistsError{id: card.ID}, text: fmt.Sprintf(lang.Text(lang.Current(), "되돌림 Goal이 이미 있습니다: %s"), card.ID)}
-	} else if !errors.Is(err, store.ErrGoalNotFound) {
+	if existing, found, err := s.RevertGoal(ctx, id); err != nil {
 		return 1, err
+	} else if found {
+		return 2, taskCommandMessage{cause: &goalExistsError{id: existing}, text: fmt.Sprintf(lang.Text(lang.Current(), "되돌림 Goal이 이미 있습니다: %s"), existing)}
 	}
-	if err := s.AddGoal(ctx, card, parsed, edges); err != nil {
-		return 1, err
-	}
-	created, err := s.Goal(ctx, card.ID)
+	created, _, err := s.RegisterGoal(ctx, card, parsed, edges)
 	if err != nil {
 		return 1, err
 	}
@@ -100,7 +98,7 @@ func goalRevert(ctx context.Context, s *store.Store, project, goalArg string, ou
 	if _, err := fmt.Fprintln(out, label); err != nil {
 		return 1, err
 	}
-	if err := actions.start(card.ID); err != nil {
+	if err := actions.start(created.ID); err != nil {
 		return 1, fmt.Errorf(lang.Text(lang.Current(), "되돌림 Goal %s 등록됨; 시작 요청 실패: %w"), label, err)
 	}
 	return 0, nil
@@ -223,18 +221,18 @@ func revertCard(project string, target graph.Goal, landings []revertLanding, dep
 	entries := []map[string]any{}
 	for i, landing := range landings {
 		touches, _ := graph.GoalReviewPaths([]graph.Task{{Touches: landing.files}})
-		entry := map[string]any{"id": fmt.Sprintf("t%d", landing.task.Seq), "title": lang.Text(language, "Task 되돌리기"), "touches": touches,
+		entry := map[string]any{"title": lang.Text(language, "Task 되돌리기"), "touches": touches,
 			"spec": fmt.Sprintf(lang.Text(language, "대상 Task: T-%d · %s/%s\n범위: %s..%s\n\n엔진이 되돌림 commit을 worktree에 두었다. 바꿀 것이 없으면 바로 submit한다. 충돌 round가 열리면 되돌림과 그 뒤 main 변경의 의도를 함께 지켜 풀고 되돌림 밖의 변경을 더하지 않는다. 전체 검사는 gate가 한다."), landing.task.Seq, landing.task.GoalID, landing.task.ID, landing.from, landing.to)}
 		if i > 0 {
-			entry["deps"] = []string{fmt.Sprintf("t%d", landings[i-1].task.Seq)}
+			entry["deps"] = []string{strconv.Itoa(i)}
 		}
 		entries = append(entries, entry)
 	}
-	data, err := json.Marshal(map[string]any{"id": fmt.Sprintf("revert-%d", target.Seq), "title": lang.Text(language, "Goal 되돌리기"), "spec": spec, "tasks": entries})
+	data, err := json.Marshal(map[string]any{"title": lang.Text(language, "Goal 되돌리기"), "spec": spec, "tasks": entries})
 	if err != nil {
 		return graph.Goal{}, nil, nil, err
 	}
-	goal, tasks, edges, err := graph.ParseGoalSpec(data)
+	goal, tasks, edges, err := graph.ParseNewGoalSpec(data)
 	if err != nil {
 		return graph.Goal{}, nil, nil, err
 	}

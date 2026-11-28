@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -131,10 +132,10 @@ func consoleDecisionFilters(values url.Values) (store.DecisionQuery, error) {
 		}
 		query.Page = page
 	}
-	if text, ok := values["goal"]; ok && !consoleDecisionSlug(text[0]) {
+	if text, ok := values["goal"]; ok && !graph.ValidGoalID(text[0]) {
 		return query, consoleInvalid("invalid decision goal")
 	}
-	if text, ok := values["task"]; ok && !consoleDecisionSlug(text[0]) {
+	if text, ok := values["task"]; ok && !graph.ValidTaskID(text[0]) {
 		return query, consoleInvalid("invalid decision task")
 	}
 	if values.Get("task") != "" && values.Get("goal") == "" {
@@ -154,21 +155,6 @@ func consoleDecisionVerdict(text string) bool {
 	default:
 		return false
 	}
-}
-
-// graph.validID is unexported. This is the same registration slug, stricter than taskReference's split.
-func consoleDecisionSlug(id string) bool {
-	if len(id) < 1 || len(id) > 40 || id[0] == '-' {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
-		if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' {
-			continue
-		}
-		return false
-	}
-	return true
 }
 
 func consoleDecisionPage(text string) (int, error) {

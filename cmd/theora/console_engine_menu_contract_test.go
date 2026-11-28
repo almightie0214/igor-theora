@@ -242,7 +242,7 @@ func caseConsoleSwitchHeldObservation(t *testing.T) {
 	for _, mode := range []string{"running", "restarting", "stopped", "cleared"} {
 		t.Run(mode, func(t *testing.T) {
 			readyConsoleExecution(t, b)
-			writeTestFile(t, statePath, `{"switch_held":["g/a"]}`)
+			writeTestFile(t, statePath, `{"switch_held":["G-1/T-1"]}`)
 			switch mode {
 			case "restarting":
 				designOK(t, os.Remove(runtimePath(root, "execution.json")))
@@ -286,7 +286,7 @@ func checkConsoleSwitchWaits(t *testing.T, rows []consoleRow, project string, en
 	t.Helper()
 	found := false
 	for _, row := range rows {
-		target := row["goal"] == "g" && row["id"] == "a" && (project == "" || row["project"] == project)
+		target := row["goal"] == "G-1" && row["id"] == "T-1" && (project == "" || row["project"] == project)
 		found = found || target
 		value, exists := row["switch_wait"]
 		if want := enabled && target; exists != want || want && value != true {
@@ -310,14 +310,14 @@ func caseConsoleComparison(t *testing.T) {
 	}
 	beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
 	for _, action := range []string{"start", "stop"} {
-		out := consolePost(h, "/run/goal?project="+id, `{"goal":"g","action":"`+action+`"}`)
+		out := consolePost(h, "/run/goal?project="+id, `{"goal":"G-1","action":"`+action+`"}`)
 		if out.Code != 409 || !strings.Contains(out.Body.String(), "/execution") || wakes != 0 || projectDBImage(t, b) != beforeB {
 			t.Fatal(action, out.Code, out.Body, wakes)
 		}
 	}
 	for _, action := range []string{"start", "stop"} {
-		out := consolePost(h, "/run/goal?project="+id, `{"goal":"theora-compare-test","action":"`+action+`"}`)
-		goal, err := sb.Goal(t.Context(), "theora-compare-test")
+		out := consolePost(h, "/run/goal?project="+id, `{"goal":"G-4","action":"`+action+`"}`)
+		goal, err := sb.Goal(t.Context(), "G-4")
 		if out.Code != 200 || err != nil || goal.Stopped != (action == "stop") {
 			t.Fatal(action, out.Code, out.Body, goal, err)
 		}

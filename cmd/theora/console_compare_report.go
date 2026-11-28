@@ -11,9 +11,12 @@ import (
 )
 
 func consoleCompareReport(ctx context.Context, s *store.Store, id string, now time.Time) (consoleRow, error) {
-	goal, err := s.Goal(ctx, "theora-compare-"+id)
+	goal, err := s.Goal(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if !goal.Compare {
+		return nil, store.ErrGoalNotFound
 	}
 	created, err := s.GoalCreatedAt(ctx, goal.ID)
 	if err != nil {
@@ -51,7 +54,7 @@ func consoleCompareReport(ctx context.Context, s *store.Store, id string, now ti
 		names = append(names, arm["name"].(string))
 	}
 	summary := compareSummaries(names, ledger)
-	return consoleRow{"id": id, "goal": goal.ID, "goal_seq": goal.Seq, "created_at": created, "stopped": goal.Stopped, "arms": index.arms, "tasks": index.counts, "summary": summary, "grader": compareRoleRow(index.grader), "paired": comparePaired(index, latest), "pairs": pairs, "pairs_total": len(pairs)}, nil
+	return consoleRow{"id": goal.ID, "goal": goal.ID, "goal_seq": goal.Seq, "title": goal.Title, "created_at": created, "stopped": goal.Stopped, "arms": index.arms, "tasks": index.counts, "summary": summary, "grader": compareRoleRow(index.grader), "paired": comparePaired(index, latest), "pairs": pairs, "pairs_total": len(pairs)}, nil
 }
 
 func compareReportTasks(ctx context.Context, s *store.Store, index compareTaskIndex, latest map[string]store.AttemptRow) ([]consoleRow, error) {

@@ -18,8 +18,8 @@ import route from './route';
 const documentConstructor = window.Document;
 beforeAll(() => Object.defineProperty(window, 'Document', { configurable: true, value: DOMDocument }));
 afterAll(() => Object.defineProperty(window, 'Document', { configurable: true, value: documentConstructor }));
-export const task = (id = 't', extra: Partial<BoardTask> = {}): BoardTask => ({
-  id, goal: 'g', project: 'A', title: `Task ${id}`, seq: 1, status: 'ready', attempt: 2, round: 3, human_questions: [], pending_inputs: [], ...extra,
+export const task = (id = 'T-1', extra: Partial<BoardTask> = {}): BoardTask => ({
+  id, goal: 'G-7', project: 'A', title: `Task ${id}`, seq: 1, status: 'ready', attempt: 2, round: 3, human_questions: [], pending_inputs: [], ...extra,
 });
 export function language(code = 'ko') {
   const english: Record<string, string> = { 'Task 보드': 'Task board', '시작': 'Start', '대기': 'Waiting', '진행': 'Progress', '동작': 'Actions',
@@ -95,10 +95,10 @@ export function fixture(tasks: readonly BoardTask[] | null = defaultTasks(), opt
 }
 function ScreenOnly() { return <BoardScreen address={useAddress()} />; }
 export function defaultTasks() {
-  return ['active', 'paused', 'blocked', 'ready', 'pending', 'done', 'closed'].map((id, seq) => task(id, {
-    seq: seq + 1, goal_seq: 7, goal_title: 'Column Goal',
-    status: id === 'active' ? 'ready' : id === 'closed' ? 'blocked' : id as BoardTask['status'], closed: id === 'closed',
-    execution: { selected: id === 'active', active: id === 'active' },
-    blocked_reason: id === 'blocked' ? 'choose branch\nsecond line' : '', deps: id === 'pending' ? ['ready'] : [],
+  return (['active', 'paused', 'blocked', 'ready', 'pending', 'done', 'closed'] as const).map((kind, seq) => task(`T-${seq + 1}`, {
+    title: `Task ${kind}`, seq: seq + 1, goal_seq: 7, goal_title: 'Column Goal',
+    status: kind === 'active' ? 'ready' : kind === 'closed' ? 'blocked' : kind, closed: kind === 'closed',
+    execution: { selected: kind === 'active', active: kind === 'active' },
+    blocked_reason: kind === 'blocked' ? 'choose branch\nsecond line' : '', deps: kind === 'pending' ? ['T-4'] : [],
   }));
 }

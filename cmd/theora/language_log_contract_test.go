@@ -71,7 +71,7 @@ func checkLanguageLogAPI(t *testing.T) {
 		}
 	}
 	var rows []struct{ Events []consoleRow }
-	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &rows); err != nil {
+	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/G-1/T-1")), &rows); err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) != 1 || len(rows[0].Events) != len(cases) {
@@ -89,7 +89,7 @@ func checkLanguageLogAPI(t *testing.T) {
 			t.Fatal(err)
 		}
 		logNoKorean(t, string(data))
-		logNoKorean(t, consoleGet(t, s, dir, fmt.Sprintf("/api/log/g/t?event=%.0f", event["seq"])))
+		logNoKorean(t, consoleGet(t, s, dir, fmt.Sprintf("/api/log/G-1/T-1?event=%.0f", event["seq"])))
 	}
 	if rows[0].Events[1]["usage"] != "Input 10 · hit 50.0% · reuse 50% · output 2" || rows[0].Events[2]["usage"] != "Input — · hit — · reuse — · output —" || !strings.Contains(fmt.Sprint(rows[0].Events[2]["usage_title"]), "Provision unknown") {
 		t.Fatal("cache display translation", rows)
@@ -108,7 +108,7 @@ func logScreenRoleLog(t *testing.T, home string, s *store.Store, dir string, eve
 		t.Fatal("screen role summary missing", events[14:])
 	}
 	designOK(t, lang.Save(home, "ko"))
-	korean := consoleGet(t, s, dir, "/api/log/g/t")
+	korean := consoleGet(t, s, dir, "/api/log/G-1/T-1")
 	for _, want := range []string{"\"text\":\"설계자: \""} {
 		if !strings.Contains(korean, want) {
 			t.Fatal("Korean log summary missing", want, korean)

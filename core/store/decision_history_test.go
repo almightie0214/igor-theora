@@ -53,7 +53,7 @@ func checkDecisionHistoryLinks(t *testing.T) {
 	decisionSourceRecord(t, s, run, "indirect response", first.Seq, 0)
 	lane := advisorSourceLane(t, s, run, at)
 	second := decisionSourceRecord(t, s, lane, "lane response", d.Seq, 0)
-	decisionSourceRecord(t, s, decisionViewRun(t, s, graph.TaskRef{GoalID: "g", ID: "b"}, 1, 0), "other task", 0, 0)
+	decisionSourceRecord(t, s, decisionViewRun(t, s, graph.TaskRef{GoalID: "G-1", ID: "T-2"}, 1, 0), "other task", 0, 0)
 	designError(t, s.FinishRun(ctx, run, "failed", graph.GateFailed, "", at), nil)
 	// This contract reads prior attempts independently of failure-choice execution.
 	_, err := s.db.Exec(`UPDATE tasks SET status='ready',attempt=attempt+1 WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
@@ -222,7 +222,7 @@ func checkDecisionHistoryDisplay(t *testing.T) {
 		`UPDATE design_turns SET delivery='queued' WHERE task_question_seq IS NOT NULL`,
 		`UPDATE design_turns SET kind='' WHERE task_question_seq IS NOT NULL`,
 		`UPDATE design_chats SET goal_id=NULL`,
-		`UPDATE design_chats SET goal_id='other' WHERE goal_id='g'`,
+		`UPDATE design_chats SET goal_id='G-2' WHERE goal_id='G-1'`,
 	} {
 		s := newStore(t)
 		ref, run, d := decisionHistoryStart(t, s)

@@ -47,7 +47,7 @@ func checkConsoleLogChecksAndStopped(t *testing.T) {
 	if err := s.SetRunProgress(context.Background(), review, progress); err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.LastRun(context.Background(), graph.TaskRef{GoalID: "g", ID: "t"}, "review")
+	run, err := s.LastRun(context.Background(), graph.TaskRef{GoalID: "G-1", ID: "T-1"}, "review")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func checkConsoleLogChecksAndStopped(t *testing.T) {
 	if err := s.SetRunProgress(context.Background(), review, ""); err != nil {
 		t.Fatal(err)
 	}
-	run, err = s.LastRun(context.Background(), graph.TaskRef{GoalID: "g", ID: "t"}, "review")
+	run, err = s.LastRun(context.Background(), graph.TaskRef{GoalID: "G-1", ID: "T-1"}, "review")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func finishLogRun(t *testing.T, s *store.Store, id int64, status string) {
 
 func foldedLog(t *testing.T, s *store.Store, dir, query string) []foldedLogRow {
 	var rows []foldedLogRow
-	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t"+query)), &rows); err != nil {
+	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/G-1/T-1"+query)), &rows); err != nil {
 		t.Fatal(err)
 	}
 	var check func([]foldedLogRow)
@@ -227,7 +227,7 @@ func foldedRunIDs(rows []foldedLogRow) []int64 {
 }
 
 func startLogRun(t *testing.T, s *store.Store, attempt, round int, stage, worktree string) int64 {
-	id, err := s.StartRun(context.Background(), store.Run{GoalID: "g", TaskID: "t", Attempt: attempt, Round: round, Stage: stage, Worktree: worktree, StartedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)})
+	id, err := s.StartRun(context.Background(), store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: attempt, Round: round, Stage: stage, Worktree: worktree, StartedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)})
 	if err != nil {
 		t.Fatal(err)
 	}

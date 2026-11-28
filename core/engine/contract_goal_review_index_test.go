@@ -31,7 +31,7 @@ func seedIndexedGoalTasks(t *testing.T, count int, withDecisions func(int) bool,
 	t.Helper()
 	tasks := make([]graph.Task, count)
 	for i := range count {
-		id := fmt.Sprintf("t%02d", i+1)
+		id := graph.TaskID(i + 1)
 		tasks[i] = graph.Task{ID: id, Touches: []string{fmt.Sprintf("pkg%02d/", i+1)}, Allowed: []string{fmt.Sprintf("pkg%02d/", i+1)}}
 	}
 	f := newFixture(t, tasks, nil, readTables...)
@@ -41,9 +41,9 @@ func seedIndexedGoalTasks(t *testing.T, count int, withDecisions func(int) bool,
 	ranges := make(map[string]agent.DiffRange, count)
 	prev := f.base
 	for i := range count {
-		id := fmt.Sprintf("t%02d", i+1)
+		id := graph.TaskID(i + 1)
 		spec := fmt.Sprintf("TASK_SPEC_BODY_MARKER_%s %s", id, longSpec)
-		scopeSQL(t, f, "UPDATE tasks SET title=?, spec=? WHERE goal_id='g1' AND id=?", fmt.Sprintf("Task %02d title", i+1), spec, id)
+		scopeSQL(t, f, "UPDATE tasks SET title=?, spec=? WHERE goal_id='G-1' AND id=?", fmt.Sprintf("Task %02d title", i+1), spec, id)
 		files := map[string]string{
 			fmt.Sprintf("pkg%02d/a.go", i+1): fmt.Sprintf("package pkg%02d\n", i+1),
 			fmt.Sprintf("pkg%02d/b.go", i+1): fmt.Sprintf("package pkg%02d\n", i+1),
@@ -65,7 +65,7 @@ func seedIndexedTaskDone(t *testing.T, f *fixture, taskID, from, to string, hasD
 	implID := writeMissedRun(f, taskID, 1, "implement", "succeeded", "", `{"summary":"done"}`)
 	if hasDecision {
 		d := store.Decision{
-			RunID: implID, Goal: "g1", Task: taskID, Attempt: 1, Round: 1, CallID: "dec-" + taskID,
+			RunID: implID, Goal: "G-1", Task: taskID, Attempt: 1, Round: 1, CallID: "dec-" + taskID,
 			Situation: "DECISION_BODY_MARKER_" + taskID + " " + longDecision,
 			Choice:    "DECISION_CHOICE_MARKER_" + taskID + " " + longDecision,
 			Reason:    "DECISION_REASON_MARKER_" + taskID + " " + longDecision,
@@ -73,8 +73,8 @@ func seedIndexedTaskDone(t *testing.T, f *fixture, taskID, from, to string, hasD
 		if _, err := f.db.RecordDecision(f.ctx, d, f.clock.Now()); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.e.withDecisionLock(f.ctx, graph.TaskRef{GoalID: "g1", ID: taskID}, func() error {
-			_, err := f.e.publishDecisions(f.ctx, graph.TaskRef{GoalID: "g1", ID: taskID})
+		if err := f.e.withDecisionLock(f.ctx, graph.TaskRef{GoalID: "G-1", ID: taskID}, func() error {
+			_, err := f.e.publishDecisions(f.ctx, graph.TaskRef{GoalID: "G-1", ID: taskID})
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -104,7 +104,7 @@ func checkGoalReviewIndex80Tasks(t *testing.T) {
 	var goalPacket, fixReviewPacket string
 	var implRound1, implRound2 codex.Request
 	reviewRound := 0
-	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-81/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		text := req.Items[0].Text
 		if strings.Contains(text, "# Goal review\n") {
 			goalPacket = text
@@ -125,7 +125,7 @@ func checkGoalReviewIndex80Tasks(t *testing.T) {
 		}
 		return passPacketReview(req), nil
 	})
-	f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-81/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			implRound1 = req
 		} else {
@@ -140,7 +140,7 @@ func checkGoalReviewIndex80Tasks(t *testing.T) {
 			}),
 		), nil
 	})
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-81")
 	f.done()
 	assert80TaskIndexPacket(t, f, goalPacket, ranges, "reviewer", false)
 	assert80TaskIndexPacket(t, f, fixReviewPacket, ranges, "reviewer", true)
@@ -181,14 +181,14 @@ func assert80TaskIndexPacket(t *testing.T, f *fixture, packet string, ranges map
 			t.Fatalf("reviewer packet instructed implementer git diff command")
 		}
 	}
-	indexPath := filepath.Join(f.dir, ".theora", "goal-review", "g1", "index.md")
-	t01Dec := filepath.Join(f.dir, ".theora", "decisions", "g1", "t01.md")
-	t80Dec := filepath.Join(f.dir, ".theora", "decisions", "g1", "t80.md")
-	r1, r80 := ranges["t01"], ranges["t80"]
+	indexPath := filepath.Join(f.dir, ".theora", "goal-review", "G-1", "index.md")
+	t01Dec := filepath.Join(f.dir, ".theora", "decisions", "G-1", "T-1.md")
+	t80Dec := filepath.Join(f.dir, ".theora", "decisions", "G-1", "T-80.md")
+	r1, r80 := ranges["T-1"], ranges["T-80"]
 	requireText(t, packet,
 		"# Task index", "# How to inspect", "read_file", indexPath,
-		fmt.Sprintf("- t01 %s..%s | Task 01 title | files: 3 | decisions: %s", r1.From, r1.To, t01Dec),
-		fmt.Sprintf("- t80 %s..%s | Task 80 title | files: 3\n", r80.From, r80.To),
+		fmt.Sprintf("- T-1 %s..%s | Task 01 title | files: 3 | decisions: %s", r1.From, r1.To, t01Dec),
+		fmt.Sprintf("- T-80 %s..%s | Task 80 title | files: 3\n", r80.From, r80.To),
 	)
 	if strings.Contains(packet, t80Dec) {
 		t.Fatalf("task without decisions listed decision path: %s", t80Dec)
@@ -197,7 +197,7 @@ func assert80TaskIndexPacket(t *testing.T, f *fixture, packet string, ranges map
 	if err != nil {
 		t.Fatalf("read published index file: %v", err)
 	}
-	requireText(t, string(data), "# Changed files", "pkg01/a.go", "pkg80/c.go", "TASK_SPEC_BODY_MARKER_t01", "TASK_SPEC_BODY_MARKER_t80")
+	requireText(t, string(data), "# Changed files", "pkg01/a.go", "pkg80/c.go", "TASK_SPEC_BODY_MARKER_T-1", "TASK_SPEC_BODY_MARKER_T-80")
 }
 
 func assertNoRoundEvidenceDuplication(t *testing.T, round1, round2 codex.Request) {
@@ -235,17 +235,17 @@ func checkGoalReviewChainOverflow(t *testing.T) {
 	setChain520k(f)
 	// Exceeds 520k compaction low-water (~135,200 runes at 1.3) while fitting the 1M primary.
 	updateGoalDesign(t, f, strings.Repeat("설", 140000))
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.until(func() bool {
-		runs := runsAt(f.runs("goal-review"), "goal_review")
+		runs := runsAt(f.runs("T-3"), "goal_review")
 		return len(runs) == 2 && runs[1].Status == "failed"
 	})
 	f.waitJobs()
-	runs := runsAt(f.runs("goal-review"), "goal_review")
+	runs := runsAt(f.runs("T-3"), "goal_review")
 	if len(runs) != 2 || runs[0].Failure != graph.ContextOverflow || runs[1].Failure != graph.ContextOverflow {
 		t.Fatalf("chain overflow runs = %+v", runs)
 	}
-	if calls := f.provider.count("goal-review/reviewer"); calls != 0 {
+	if calls := f.provider.count("T-3/reviewer"); calls != 0 {
 		t.Fatalf("overflow called reviewer %d times, want 0", calls)
 	}
 	requireText(t, runs[0].Result, `"error"`, "520000")
@@ -267,17 +267,17 @@ func checkGoalReviewFixedPromptDeduction(t *testing.T) {
 		t.Fatal("fixture assumption broken: design must fit raw 520k window before fixed-prompt deduction")
 	}
 	updateGoalDesign(t, f, design)
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.until(func() bool {
-		runs := runsAt(f.runs("goal-review"), "goal_review")
+		runs := runsAt(f.runs("T-3"), "goal_review")
 		return len(runs) == 2 && runs[1].Status == "failed"
 	})
 	f.waitJobs()
-	runs := runsAt(f.runs("goal-review"), "goal_review")
+	runs := runsAt(f.runs("T-3"), "goal_review")
 	if len(runs) != 2 || runs[0].Failure != graph.ContextOverflow || runs[1].Failure != graph.ContextOverflow {
 		t.Fatalf("fixed-prompt deduction overflow runs = %+v", runs)
 	}
-	if calls := f.provider.count("goal-review/reviewer"); calls != 0 {
+	if calls := f.provider.count("T-3/reviewer"); calls != 0 {
 		t.Fatalf("overflow after fixed-prompt deduction called reviewer %d times, want 0", calls)
 	}
 	requireText(t, runs[0].Result, `"error"`, "item window", "520000")
@@ -297,24 +297,24 @@ func checkGoalReviewInLimitCompacts(t *testing.T) {
 	if compactions != 1 || !sawCheckpoint {
 		t.Fatalf("in-limit spec did not survive compaction: compactions=%d checkpoint=%t", compactions, sawCheckpoint)
 	}
-	f.provider.set("goal-review/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return passReview(), nil
 	})
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.done()
-	runs := runsAt(f.runs("goal-review"), "goal_review")
-	if len(runs) != 1 || runs[0].Status != "succeeded" || f.task("goal-review").Status != graph.Done {
-		t.Fatalf("in-limit engine goal_review failed: runs=%+v task=%+v", runs, f.task("goal-review"))
+	runs := runsAt(f.runs("T-3"), "goal_review")
+	if len(runs) != 1 || runs[0].Status != "succeeded" || f.task("T-3").Status != graph.Done {
+		t.Fatalf("in-limit engine goal_review failed: runs=%+v task=%+v", runs, f.task("T-3"))
 	}
 }
 
 func buildGoalReviewSpecForTest(t *testing.T, f *fixture) (*attemptState, agent.Spec) {
 	t.Helper()
-	goal, err := f.db.Goal(f.ctx, "g1")
+	goal, err := f.db.Goal(f.ctx, "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	reviewTask := f.task("goal-review")
+	reviewTask := f.task("T-3")
 	packet, merges, err := f.e.goalReviewPacket(f.ctx, goal, reviewTask, f.head())
 	if err != nil {
 		t.Fatal(err)
@@ -332,7 +332,7 @@ func buildGoalReviewSpecForTest(t *testing.T, f *fixture) (*attemptState, agent.
 
 func runGoalReviewCompactionCheck(t *testing.T, f *fixture, spec agent.Spec) (int, bool) {
 	t.Helper()
-	indexPath := filepath.Join(f.dir, ".theora", "goal-review", "g1", "index.md")
+	indexPath := filepath.Join(f.dir, ".theora", "goal-review", "G-1", "index.md")
 	turns, compactions, sawCheckpoint := 0, 0, false
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if !agent.CheckpointRequest(req) {
@@ -341,7 +341,7 @@ func runGoalReviewCompactionCheck(t *testing.T, f *fixture, spec agent.Spec) (in
 		compactions++
 		return response(codex.Item{Kind: "message", Role: "assistant", Text: `{"decisions":[],"open_findings":[],"blockers":[],"remaining_work":[],"notes":["compacted"]}`}), nil
 	})
-	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		turns++
 		switch turns {
 		case 1:
@@ -377,13 +377,13 @@ func runGoalReviewCompactionCheck(t *testing.T, f *fixture, spec agent.Spec) (in
 
 func runInitialGoalReviewForFix(t *testing.T, f *fixture) {
 	t.Helper()
-	f.provider.set("goal-review/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return goalFileFindings("pkg01/a.go"), nil
 	})
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.until(func() bool { return f.e.goalReview != nil })
 	f.waitJobs()
-	runs := runsAt(f.runs("goal-review"), "goal_review")
+	runs := runsAt(f.runs("T-3"), "goal_review")
 	if len(runs) != 1 || runs[0].Status != "succeeded" {
 		t.Fatalf("initial goal_review = %+v", runs)
 	}
@@ -394,19 +394,19 @@ func checkGoalFixImplementOverflow(t *testing.T) {
 	setChain520k(f)
 	runInitialGoalReviewForFix(t, f)
 	// Make goal design exceed 520k low-water before fix implement runs.
-	scopeSQL(t, f, "UPDATE goals SET design=? WHERE id='g1'", strings.Repeat("구", 140000))
-	f.transition("goal-review", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("goal-review"), nil)
+	scopeSQL(t, f, "UPDATE goals SET design=? WHERE id='G-1'", strings.Repeat("구", 140000))
+	f.transition("T-3", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-3"), nil)
 	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
 	err := f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) })
 	if failure(err) != graph.ContextOverflow {
 		t.Fatalf("goal fix implement overflow = %v, want context_overflow", err)
 	}
 	designOK(t, f.e.closeStage(f.ctx, a, err, ""))
-	if calls := f.provider.count("goal-review/implementer"); calls != 0 {
+	if calls := f.provider.count("T-3/implementer"); calls != 0 {
 		t.Fatalf("overflow called implementer %d times, want 0", calls)
 	}
-	runs := runsAt(f.runs("goal-review"), "implement")
+	runs := runsAt(f.runs("T-3"), "implement")
 	if len(runs) != 1 || runs[0].Failure != graph.ContextOverflow {
 		t.Fatalf("implement overflow run = %+v", runs)
 	}
@@ -417,21 +417,21 @@ func checkGoalFixReviewOverflow(t *testing.T) {
 	f, _ := seedIndexedGoalTasks(t, 2, func(int) bool { return false })
 	setChain520k(f)
 	runInitialGoalReviewForFix(t, f)
-	f.transition("goal-review", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("goal-review"), nil)
+	f.transition("T-3", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-3"), nil)
 	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
 	a.submit = &agent.Submit{Summary: strings.Repeat("요", 140000), TestsRun: []string{}}
 	a.candidate = a.base
-	beforeCalls := f.provider.count("goal-review/reviewer")
+	beforeCalls := f.provider.count("T-3/reviewer")
 	err := f.e.stage(f.ctx, a, "review", func() error { return f.e.review(f.ctx, a) })
 	if failure(err) != graph.ContextOverflow {
 		t.Fatalf("goal fix review overflow = %v, want context_overflow", err)
 	}
 	designOK(t, f.e.closeStage(f.ctx, a, err, ""))
-	if calls := f.provider.count("goal-review/reviewer"); calls != beforeCalls {
+	if calls := f.provider.count("T-3/reviewer"); calls != beforeCalls {
 		t.Fatalf("overflow called fix reviewer %d extra times, want 0", calls-beforeCalls)
 	}
-	runs := runsAt(f.runs("goal-review"), "review")
+	runs := runsAt(f.runs("T-3"), "review")
 	if len(runs) != 1 || runs[0].Failure != graph.ContextOverflow {
 		t.Fatalf("fix review overflow run = %+v", runs)
 	}
@@ -443,8 +443,8 @@ func checkGoalFixImplementFixedPromptDeduction(t *testing.T) {
 	setChain520k(f)
 	f.write(filepath.Join(".theora", "roles", "implementer", "agent.md"), strings.Repeat("Follow the implementer contract. ", 1200))
 	runInitialGoalReviewForFix(t, f)
-	f.transition("goal-review", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("goal-review"), nil)
+	f.transition("T-3", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-3"), nil)
 	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
 	designOK(t, f.e.goalFixInput(f.ctx, a))
 	unbound := f.e.agentSpec(f.ctx, a, "implementer")
@@ -466,17 +466,17 @@ func checkGoalFixImplementFixedPromptDeduction(t *testing.T) {
 	if agent.CompactionFits(target, itemBound, agent.AgentDefaultCharsPerToken) || !agent.CompactionFits(target, itemUnbound, agent.AgentDefaultCharsPerToken) {
 		t.Fatalf("gap assumption broken: target=%d bound=%d unbound=%d", target, itemBound, itemUnbound)
 	}
-	scopeSQL(t, f, "UPDATE goals SET design=? WHERE id='g1'", strings.Repeat("구", target-protBound+1))
+	scopeSQL(t, f, "UPDATE goals SET design=? WHERE id='G-1'", strings.Repeat("구", target-protBound+1))
 	a.packet.GoalDesign = strings.Repeat("구", target-protBound+1)
 	err = f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) })
 	if failure(err) != graph.ContextOverflow {
 		t.Fatalf("implementer fixed-prompt gap overflow = %v, want context_overflow", err)
 	}
 	designOK(t, f.e.closeStage(f.ctx, a, err, ""))
-	if calls := f.provider.count("goal-review/implementer"); calls != 0 {
+	if calls := f.provider.count("T-3/implementer"); calls != 0 {
 		t.Fatalf("overflow called implementer %d times, want 0", calls)
 	}
-	runs := runsAt(f.runs("goal-review"), "implement")
+	runs := runsAt(f.runs("T-3"), "implement")
 	if len(runs) != 1 || runs[0].Failure != graph.ContextOverflow {
 		t.Fatalf("implementer fixed-prompt overflow run = %+v", runs)
 	}
@@ -497,7 +497,7 @@ func runImplementerCompactionCheck(t *testing.T, f *fixture, a *attemptState, sp
 	q.bindProducers(&spec)
 	f.e.bindAnswerWait(&spec, a, q)
 	spec.Worktree, spec.Sink = "", nil
-	indexPath := filepath.Join(f.dir, ".theora", "goal-review", "g1", "index.md")
+	indexPath := filepath.Join(f.dir, ".theora", "goal-review", "G-1", "index.md")
 	turns, compactions, sawCheckpoint := 0, 0, false
 	f.provider.set("/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if !agent.CheckpointRequest(req) {
@@ -506,7 +506,7 @@ func runImplementerCompactionCheck(t *testing.T, f *fixture, a *attemptState, sp
 		compactions++
 		return response(codex.Item{Kind: "message", Role: "assistant", Text: `{"decisions":[],"open_findings":[],"blockers":[],"remaining_work":[],"notes":["impl compacted"]}`}), nil
 	})
-	f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		turns++
 		switch turns {
 		case 1:
@@ -541,7 +541,7 @@ func runImplementerCompactionCheck(t *testing.T, f *fixture, a *attemptState, sp
 
 func seedCapturedTaskAsset(t *testing.T, f *fixture, taskID string) {
 	t.Helper()
-	base := filepath.Join(f.dir, ".theora", "agent-assets", "g1", taskID, "a1")
+	base := filepath.Join(f.dir, ".theora", "agent-assets", "G-1", taskID, "a1")
 	rel := "skills/implementer/fixture-only/SKILL.md"
 	body := []byte("---\nname: fixture-only\ndescription: fixture\n---\nbody\n")
 	if err := os.MkdirAll(filepath.Dir(filepath.Join(base, filepath.FromSlash(rel))), 0o755); err != nil {
@@ -567,7 +567,7 @@ func seedCapturedTaskAsset(t *testing.T, f *fixture, taskID string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runID, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: taskID, Attempt: 1, Round: 1, Stage: "capture", StartedAt: f.clock.Now()})
+	runID, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: taskID, Attempt: 1, Round: 1, Stage: "capture", StartedAt: f.clock.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -578,27 +578,27 @@ func seedCapturedTaskAsset(t *testing.T, f *fixture, taskID string) {
 
 func checkGoalFixRestartImplementerGuide(t *testing.T) {
 	f, _ := seedIndexedGoalTasks(t, 2, func(int) bool { return false })
-	seedCapturedTaskAsset(t, f, "t01")
-	f.provider.set("goal-review/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	seedCapturedTaskAsset(t, f, "T-1")
+	f.provider.set("T-3/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return goalFileFindings("pkg01/a.go"), nil
 	})
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.until(func() bool { return f.e.goalReview != nil })
 	f.waitJobs()
-	f.provider.set("goal-review/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return response(
 			toolCall("write_file", map[string]any{"path": "pkg01/a.go", "content": "package pkg01 // round 1 fix\n"}),
 			toolCall("submit", map[string]any{"summary": "Round 1 fix", "tests_run": []string{}, "dispositions": []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "initial check"}}}),
 		), nil
 	})
-	f.transition("goal-review", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("goal-review"), nil)
+	f.transition("T-3", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-3"), nil)
 	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
 	designOK(t, f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) }))
 	designOK(t, f.e.stage(f.ctx, a, "capture", func() error { return f.e.captureCandidate(f.ctx, a) }))
 	// Simulate process restart after capture so resume enters at capture with a.conversation == nil.
 	f.e = New(f.e.deps)
-	resumed, err := f.e.resume(f.ctx, f.task("goal-review"))
+	resumed, err := f.e.resume(f.ctx, f.task("T-3"))
 	if err != nil || resumed == nil || resumed.entry != "capture" || resumed.conversation != nil {
 		t.Fatalf("unexpected capture resume state: %+v %v", resumed, err)
 	}
@@ -607,15 +607,15 @@ func checkGoalFixRestartImplementerGuide(t *testing.T) {
 	}
 	var round2Packet string
 	reviewCalls := 0
-	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		reviewCalls++
 		if reviewCalls == 1 {
-			requireText(t, req.Items[0].Text, "# Goal review evidence", "`diff` 도구", "# Asset manifest: t01")
+			requireText(t, req.Items[0].Text, "# Goal review evidence", "`diff` 도구", "# Asset manifest: T-1")
 			return rejectReview(1), nil
 		}
 		return passPacketReview(req), nil
 	})
-	f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		round2Packet = req.Items[0].Text
 		return response(
 			toolCall("write_file", map[string]any{"path": "pkg01/a.go", "content": "package pkg01 // round 2 fix\n"}),
@@ -624,7 +624,7 @@ func checkGoalFixRestartImplementerGuide(t *testing.T) {
 	})
 	designOK(t, f.e.rounds(f.ctx, resumed))
 	requireText(t, round2Packet, "# Goal review evidence", "`run` 도구", `["git","diff","<from>..<to>"]`)
-	for _, forbidden := range []string{"`diff` 도구", "# Asset manifest: t01"} {
+	for _, forbidden := range []string{"`diff` 도구", "# Asset manifest: T-1"} {
 		if strings.Contains(round2Packet, forbidden) {
 			t.Fatalf("round 2 implementer after capture restart inherited reviewer evidence %q", forbidden)
 		}
@@ -633,7 +633,7 @@ func checkGoalFixRestartImplementerGuide(t *testing.T) {
 
 func updateGoalDesign(t *testing.T, f *fixture, design string) {
 	t.Helper()
-	raw, err := json.Marshal(map[string]any{"id": "g1", "goal": map[string]any{"design": design}})
+	raw, err := json.Marshal(map[string]any{"id": "G-1", "goal": map[string]any{"design": design}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -644,9 +644,9 @@ func updateGoalDesign(t *testing.T, f *fixture, design string) {
 
 func checkGoalReviewDiffAuthorization(t *testing.T) {
 	f, ranges := seedIndexedGoalTasks(t, 2, func(int) bool { return false })
-	t1Span := ranges["t01"]
+	t1Span := ranges["T-1"]
 	var sawGoalDiff, sawFixDiff bool
-	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		isGoal := strings.Contains(req.Items[0].Text, "# Goal review\n")
 		if len(req.Items) == 1 {
 			good := toolCall("diff", map[string]any{"from": t1Span.From, "to": t1Span.To})
@@ -669,7 +669,7 @@ func checkGoalReviewDiffAuthorization(t *testing.T) {
 		sawFixDiff = true
 		return passPacketReview(req), nil
 	})
-	f.provider.set("goal-review/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return response(
 			toolCall("write_file", map[string]any{"path": "pkg01/a.go", "content": "package pkg01 // diff test\n"}),
 			toolCall("submit", map[string]any{
@@ -679,7 +679,7 @@ func checkGoalReviewDiffAuthorization(t *testing.T) {
 			}),
 		), nil
 	})
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.done()
 	if !sawGoalDiff || !sawFixDiff {
 		t.Fatalf("did not verify both diff authorizations: goal=%t fix=%t", sawGoalDiff, sawFixDiff)
@@ -699,11 +699,11 @@ func checkGoalReviewIndexPerformance(t *testing.T) {
 	f, _ := seedIndexedGoalTasks(t, 20, func(int) bool { return true }, "decisions")
 	readCounts := installReadCounters(t, f, "decisions")
 	beforeGit := len(f.calls("ChangedFiles"))
-	goal, err := f.db.Goal(f.ctx, "g1")
+	goal, err := f.db.Goal(f.ctx, "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	reviewTask := f.task("goal-review")
+	reviewTask := f.task("T-21")
 	packet, merges, err := f.e.goalReviewPacket(f.ctx, goal, reviewTask, f.head())
 	if err != nil {
 		t.Fatal(err)

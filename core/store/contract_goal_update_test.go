@@ -51,11 +51,11 @@ func checkGoalUpdateChangesSpecs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	currentGoal, err := s.Goal(ctx, "g")
+	currentGoal, err := s.Goal(ctx, "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := `{"id":"g","goal":{"title":"new goal","spec":"new goal spec","summary":"new summary"},"update":[{"id":"a","title":"new first","spec":"new first spec"}]}`
+	data := `{"id":"G-1","goal":{"title":"new goal","spec":"new goal spec","summary":"new summary"},"update":[{"id":"T-1","title":"new first","spec":"new first spec"}]}`
 	count, err := s.UpdateGoal(ctx, []byte(data), "human")
 	if err != nil || count != 2 {
 		t.Fatalf("update: count=%d err=%v", count, err)
@@ -64,7 +64,7 @@ func checkGoalUpdateChangesSpecs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nextGoal, err := s.Goal(ctx, "g")
+	nextGoal, err := s.Goal(ctx, "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,9 +91,9 @@ func checkGoalUpdateAddsPrerequisiteToOpenTask(t *testing.T) {
 			s := newStore(t)
 			ctx := context.Background()
 			a := seedUpdateGoal(t, s)
-			b := graph.TaskRef{GoalID: "g", ID: "b"}
+			b := graph.TaskRef{GoalID: "G-1", ID: "T-2"}
 			if blocked {
-				if _, err := s.CloseGoal(ctx, "g", "needs prior work", "human"); err != nil {
+				if _, err := s.CloseGoal(ctx, "G-1", "needs prior work", "human"); err != nil {
 					t.Fatal(err)
 				}
 				if err := s.Reopen(ctx, a, "human"); err != nil {
@@ -105,7 +105,7 @@ func checkGoalUpdateAddsPrerequisiteToOpenTask(t *testing.T) {
 				t.Fatal(err)
 			}
 			run := actionRun(t, s, b, "implement", "")
-			data := `{"id":"g","update":[{"id":"b","add_deps":["p"]}],"add":[{"id":"p","title":"prior work","spec":"prior spec","touches":["core/store/"]}]}`
+			data := `{"id":"G-1","update":[{"id":"T-2","add_deps":["1"]}],"add":[{"title":"prior work","spec":"prior spec","touches":["core/store/"]}]}`
 			count, err := s.UpdateGoal(ctx, []byte(data), "human")
 			if err != nil || count != 3 {
 				t.Fatalf("add prerequisite: count=%d err=%v", count, err)
@@ -114,10 +114,10 @@ func checkGoalUpdateAddsPrerequisiteToOpenTask(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(before, after) {
 				t.Fatalf("update changed lifecycle/reason: before=%+v after=%+v err=%v", before, after, err)
 			}
-			checkPrerequisiteAction(t, s, run, []string{"a"}, []string{"a", "p"})
+			checkPrerequisiteAction(t, s, run, []string{"T-1"}, []string{"T-1", "T-4"})
 			t.Run("unchanged", func(t *testing.T) {
 				snapshot := goalUpdateSnapshot(t, s)
-				if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"b","add_deps":["p"]}]}`), "human"); err != nil || count != 0 || snapshot != goalUpdateSnapshot(t, s) {
+				if count, err := s.UpdateGoal(ctx, []byte(`{"id":"G-1","update":[{"id":"T-2","add_deps":["T-4"]}]}`), "human"); err != nil || count != 0 || snapshot != goalUpdateSnapshot(t, s) {
 					t.Fatalf("prerequisite no-op: count=%d err=%v", count, err)
 				}
 			})
@@ -133,7 +133,7 @@ func checkGoalUpdateAddsPrerequisiteToOpenTask(t *testing.T) {
 				}
 			}
 			checkPrerequisiteReady(t, s, b, false)
-			p := graph.TaskRef{GoalID: "g", ID: "p"}
+			p := graph.TaskRef{GoalID: "G-1", ID: "T-4"}
 			moveTask(t, s, p, graph.Event{Kind: graph.AttemptStarted})
 			moveTask(t, s, p, graph.Event{Kind: graph.AttemptMerged, Commit: "p-commit"})
 			checkPrerequisiteReady(t, s, b, true)
@@ -149,21 +149,21 @@ func checkGoalUpdateAddsTask(t *testing.T) {
 			base := strings.ReplaceAll(updateOriginal, `"spec":"first spec"`, `"spec":"first spec","allowed":["core/","cmd/theora/"]`)
 			base = strings.ReplaceAll(base, `"spec":"second spec"`, `"spec":"second spec","allowed":["core/"]`)
 			seedTaskAddition(t, s, base)
-			review, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "goal-review"})
+			review, err := s.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-3"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			// Omitted allowed on old Tasks keeps stored values; the review's stale file scope is ignored on this addition.
-			data := `{"id":"g","add":[` + updateAdded + `]}`
+			data := `{"id":"G-1","add":[` + updateAdded + `]}`
 			if includeEdge {
-				data = `{"id":"g","add":[` + updateAdded + `],"update":[{"id":"goal-review","touches":["core/store/"]}]}`
+				data = `{"id":"G-1","add":[` + updateAdded + `],"update":[{"id":"T-3","touches":["core/store/"]}]}`
 			}
 			count, err := s.UpdateGoal(ctx, []byte(data), "human")
 			if err != nil || count != 2 {
 				t.Fatalf("addition: count=%d err=%v", count, err)
 			}
 			checkAddedTask(t, s, review.Seq+1)
-			checkAddedReviewEdges(t, s, "a", "b", "c")
+			checkAddedReviewEdges(t, s, "G-1", "T-1", "T-2", "T-4")
 			checkAdditionReady(t, s)
 		})
 	}
@@ -174,17 +174,17 @@ func checkGoalUpdateAddsGoalReview(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	s := newStore(t)
-	addGoalText(t, s, `{"id":"g","title":"G","spec":"s","tasks":[{"id":"a","title":"A","spec":"t","touches":["core/"]}]}`)
-	if _, err := s.Task(context.Background(), graph.TaskRef{GoalID: "g", ID: "goal-review"}); err == nil {
-		t.Fatal("a single-Task Goal must not carry a goal-review Task")
+	addGoalText(t, s, `{"title":"G","spec":"s","tasks":[{"title":"A","spec":"t","touches":["core/"]}]}`)
+	if tasks, err := s.Tasks(context.Background(), "G-1"); err != nil || len(tasks) != 1 || tasks[0].GoalReview {
+		t.Fatalf("a single-Task Goal must not carry a goal-review Task: %+v %v", tasks, err)
 	}
 	// extendGoalReview creates the first goal-review, so this is where its title is fixed.
-	if count, err := s.UpdateGoal(context.Background(), []byte(`{"id":"g","add":[{"id":"b","title":"B","spec":"t","touches":["core/"]}]}`), "human"); err != nil || count != 2 {
+	if count, err := s.UpdateGoal(context.Background(), []byte(`{"id":"G-1","add":[{"title":"B","spec":"t","touches":["core/"]}]}`), "human"); err != nil || count != 2 {
 		t.Fatalf("addition: %d %v", count, err)
 	}
-	review, err := s.Task(context.Background(), graph.TaskRef{GoalID: "g", ID: "goal-review"})
-	if err != nil || review.Title != "Goal 최종 검토" {
-		t.Fatalf("new goal-review title = %q, %v", review.Title, err)
+	review, err := s.Task(context.Background(), graph.TaskRef{GoalID: "G-1", ID: "T-3"})
+	if err != nil || !review.GoalReview || review.Title != "Goal 최종 검토" {
+		t.Fatalf("new goal-review = %+v, %v", review, err)
 	}
 }
 
@@ -199,7 +199,7 @@ func checkTaskBriefAndAllowedUpdates(t *testing.T) {
 	first := `{"why":"왜","what":"무엇","how":"어떻게"}`
 	next := `{"why":"다른 이유","what":"무엇","how":"어떻게"}`
 	input := func(fields string) []byte {
-		return []byte(`{"id":"g","title":"G","spec":"goal","tasks":[{"id":"a","title":"A","spec":"task","touches":["core/"]` + fields + `}]}`)
+		return []byte(`{"title":"G","spec":"goal","tasks":[{"title":"A","spec":"task","touches":["core/"]` + fields + `}]}`)
 	}
 	goal, tasks, edges, err := graph.ParseGoalSpec(input(`,"brief":` + first + `,"allowed":["core/"]`))
 	if err != nil {
@@ -225,7 +225,7 @@ func checkTaskBriefAndAllowedUpdates(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a"`+tc.fields+`}]}`), "human")
+			count, err := s.UpdateGoal(ctx, []byte(`{"id":"G-1","update":[{"id":"T-1"`+tc.fields+`}]}`), "human")
 			if tc.rule != "" {
 				var se *graph.SpecError
 				if !errors.As(err, &se) || se.Rule != tc.rule {
@@ -247,12 +247,12 @@ func checkTaskBriefAndAllowedUpdates(t *testing.T) {
 			assertTaskBriefPaths(t, s, tc.brief, tc.allowed)
 		})
 	}
-	data := `{"id":"g","update":[{"id":"a","spec":"new spec","touches":["core/"]}]}`
+	data := `{"id":"G-1","update":[{"id":"T-1","spec":"new spec","touches":["core/"]}]}`
 	if count, err := s.UpdateGoal(ctx, []byte(data), "human"); err != nil || count != 1 {
 		t.Fatalf("spec edit: count=%d err=%v", count, err)
 	}
 	assertTaskBriefPaths(t, s, first, []string{"core/"})
-	ref := graph.TaskRef{GoalID: "g", ID: "a"}
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "commit"})
 	if _, err := s.UpdateGoal(ctx, []byte(strings.Replace(data, `"touches":["core/"]`, `"touches":["core/"],"brief":null,"allowed":[]`, 1)), "human"); err == nil {
@@ -283,7 +283,7 @@ func checkGoalUpdateKeepsBriefWhenMissing(t *testing.T) {
 		}
 		assertTaskBrief(t, s, tc.want)
 	}
-	data := []byte(`{"id":"g","update":[{"id":"a","title":"changed","spec":"new spec"}]}`)
+	data := []byte(`{"id":"G-1","update":[{"id":"T-1","title":"changed","spec":"new spec"}]}`)
 	if count, err := s.UpdateGoal(context.Background(), data, "human"); err != nil || count != 1 {
 		t.Fatalf("title update: %d %v", count, err)
 	}
@@ -297,11 +297,11 @@ func checkGoalUpdateKeepsBriefWhenMissing(t *testing.T) {
 func checkGoalUpdateRollsBackWriteFailure(t *testing.T) {
 	s := newStore(t)
 	seedUpdateGoal(t, s)
-	if _, err := s.db.Exec(`CREATE TRIGGER fail_task_update BEFORE UPDATE OF spec ON tasks WHEN NEW.id='b' BEGIN SELECT RAISE(ABORT,'write failed'); END`); err != nil {
+	if _, err := s.db.Exec(`CREATE TRIGGER fail_task_update BEFORE UPDATE OF spec ON tasks WHEN NEW.id='T-2' BEGIN SELECT RAISE(ABORT,'write failed'); END`); err != nil {
 		t.Fatal(err)
 	}
 	before := goalUpdateSnapshot(t, s)
-	data := `{"id":"g","goal":{"spec":"new goal spec"},"update":[{"id":"a","spec":"new first spec"},{"id":"b","spec":"new second spec"}]}`
+	data := `{"id":"G-1","goal":{"spec":"new goal spec"},"update":[{"id":"T-1","spec":"new first spec"},{"id":"T-2","spec":"new second spec"}]}`
 	count, err := s.UpdateGoal(context.Background(), []byte(data), "human")
 	if err == nil || count != 0 || before != goalUpdateSnapshot(t, s) {
 		t.Fatalf("write failure partially applied: count=%d err=%v", count, err)
@@ -320,8 +320,8 @@ func checkGoalUpdateRecordsChangedBefore(t *testing.T) {
 	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
 		t.Fatal(err)
 	}
-	run := actionRun(t, s, graph.TaskRef{GoalID: "g", ID: "a"}, "implement", "")
-	edited := `{"id":"g","goal":{"design":"# design\nchanged line\nsecond line\n"},"update":[{"id":"a","spec":"changed first spec"}]}`
+	run := actionRun(t, s, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, "implement", "")
+	edited := `{"id":"G-1","goal":{"design":"# design\nchanged line\nsecond line\n"},"update":[{"id":"T-1","spec":"changed first spec"}]}`
 	if count, err := s.UpdateGoal(ctx, []byte(edited), "human"); err != nil || count != 2 {
 		t.Fatalf("update: count=%d err=%v", count, err)
 	}
@@ -358,15 +358,15 @@ func checkGoalPatchKeepsOmittedFields(t *testing.T) {
 	base := strings.Replace(updateOriginal, `"spec":"first spec"`, `"spec":"first spec","brief":`+brief, 1)
 	base = strings.Replace(base, `"summary":"original summary"`, `"summary":"original summary","design":"saved design"`, 1)
 	seedTaskAddition(t, s, base)
-	before, err := s.Tasks(ctx, "g")
+	before, err := s.Tasks(ctx, "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a","allowed":["docs/"],"touches":["docs/new.go"]}]}`), "human")
+	count, err := s.UpdateGoal(ctx, []byte(`{"id":"G-1","update":[{"id":"T-1","allowed":["docs/"],"touches":["docs/new.go"]}]}`), "human")
 	if err != nil || count != 1 {
 		t.Fatalf("scope patch: %d %v", count, err)
 	}
-	after, err := s.Tasks(ctx, "g")
+	after, err := s.Tasks(ctx, "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,8 +374,8 @@ func checkGoalPatchKeepsOmittedFields(t *testing.T) {
 	if !reflect.DeepEqual(before, after) {
 		t.Fatalf("omitted task fields changed: before=%+v after=%+v", before, after)
 	}
-	count, err = s.UpdateGoal(ctx, []byte(`{"id":"g","goal":{"summary":"changed"}}`), "human")
-	goal, readErr := s.Goal(ctx, "g")
+	count, err = s.UpdateGoal(ctx, []byte(`{"id":"G-1","goal":{"summary":"changed"}}`), "human")
+	goal, readErr := s.Goal(ctx, "G-1")
 	if err != nil || count != 1 || readErr != nil || goal.Design != "saved design" || goal.Spec != "goal spec" || goal.Title != "goal" || goal.Summary != "changed" {
 		t.Fatalf("goal patch: %d %+v %v %v", count, goal, err, readErr)
 	}
@@ -386,25 +386,25 @@ func checkGoalPatchKeepsStoredBrief(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	brief := `{ "why": "<table>", "what": "what", "how": "how" }`
-	addGoalText(t, s, `{"id":"g","title":"G","summary":"first","spec":"goal","tasks":[
-		{"id":"a","title":"A","spec":"task","touches":["core/"],"brief":`+brief+`},
-		{"id":"b","title":"B","spec":"task","touches":["core/"],"brief":`+brief+`}]}`)
-	ref := graph.TaskRef{GoalID: "g", ID: "a"}
+	addGoalText(t, s, `{"title":"G","summary":"first","spec":"goal","tasks":[
+		{"title":"A","spec":"task","touches":["core/"],"brief":`+brief+`},
+		{"title":"B","spec":"task","touches":["core/"],"brief":`+brief+`}]}`)
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "done"})
-	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","goal":{"summary":"second"}}`), "human"); err != nil || count != 1 {
+	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"G-1","goal":{"summary":"second"}}`), "human"); err != nil || count != 1 {
 		t.Fatalf("goal edit with stored brief: %d %v", count, err)
 	}
-	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"b","spec":"changed"}]}`), "human"); err != nil || count != 1 {
+	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"G-1","update":[{"id":"T-2","spec":"changed"}]}`), "human"); err != nil || count != 1 {
 		t.Fatalf("task edit with stored brief: %d %v", count, err)
 	}
 	snapshot := goalUpdateSnapshot(t, s)
-	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a","brief":`+brief+`}]}`), "human"); err != nil || count != 0 || snapshot != goalUpdateSnapshot(t, s) {
+	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"G-1","update":[{"id":"T-1","brief":`+brief+`}]}`), "human"); err != nil || count != 0 || snapshot != goalUpdateSnapshot(t, s) {
 		t.Fatalf("identical done brief: %d %v", count, err)
 	}
-	for _, id := range []string{"a", "b"} {
+	for _, id := range []string{"T-1", "T-2"} {
 		var stored string
-		if err := s.db.QueryRow("SELECT brief FROM tasks WHERE goal_id='g' AND id=?", id).Scan(&stored); err != nil || stored != brief {
+		if err := s.db.QueryRow("SELECT brief FROM tasks WHERE goal_id='G-1' AND id=?", id).Scan(&stored); err != nil || stored != brief {
 			t.Fatalf("stored brief %s = %q, %v", id, stored, err)
 		}
 	}
@@ -412,11 +412,11 @@ func checkGoalPatchKeepsStoredBrief(t *testing.T) {
 
 func checkGoalPatchDoneNoop(t *testing.T, s *Store) {
 	ctx := context.Background()
-	ref := graph.TaskRef{GoalID: "g", ID: "a"}
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "done"})
 	snapshot := goalUpdateSnapshot(t, s)
-	count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a","spec":"first spec"}]}`), "human")
+	count, err := s.UpdateGoal(ctx, []byte(`{"id":"G-1","update":[{"id":"T-1","spec":"first spec"}]}`), "human")
 	if err != nil || count != 0 || snapshot != goalUpdateSnapshot(t, s) {
 		t.Fatalf("done no-op: %d %v", count, err)
 	}
@@ -424,32 +424,32 @@ func checkGoalPatchDoneNoop(t *testing.T, s *Store) {
 
 func checkGoalPatchRefusals(t *testing.T) {
 	for _, tc := range []struct{ name, data, rule, path string }{
-		{"existing", `{"add":[{"id":"a","title":"a","spec":"s","touches":["core/"]}]}`, "task_exists", "$.add[0].id"},
-		{"unregistered", `{"update":[{"id":"absent","spec":"s"}]}`, "task_unregistered", "$.update[0].id"},
-		{"duplicate update", `{"update":[{"id":"a"},{"id":"a"}]}`, "task_duplicate", "$.update[1].id"},
-		{"duplicate add", `{"add":[{"id":"c","title":"c","spec":"s","touches":["core/"]},{"id":"c","title":"c","spec":"s","touches":["core/"]}]}`, "task_duplicate", "$.add[1].id"},
-		{"duplicate across", `{"add":[{"id":"c","title":"c","spec":"s","touches":["core/"]}],"update":[{"id":"c"}]}`, "task_duplicate", "$.update[0].id"},
+		{"add with id", `{"add":[{"id":"T-1","title":"a","spec":"s","touches":["core/"]}]}`, "id", "$.add[0].id"},
+		{"unregistered", `{"update":[{"id":"T-99","spec":"s"}]}`, "task_unregistered", "$.update[0].id"},
+		{"duplicate update", `{"update":[{"id":"T-1"},{"id":"T-1"}]}`, "task_duplicate", "$.update[1].id"},
+		{"add self dep", `{"add":[{"title":"c","spec":"s","touches":["core/"],"deps":["1"]}]}`, "self_dependency", "$.add[0].deps[0]"},
+		{"add out of range", `{"add":[{"title":"c","spec":"s","touches":["core/"],"deps":["2"]}]}`, "missing_dependency", "$.add[0].deps[0]"},
 		{"unknown top", `{"tasks":[]}`, "unknown_key", "$.tasks"},
 		{"unknown goal", `{"goal":{"other":"s"}}`, "unknown_key", "$.goal.other"},
-		{"unknown update", `{"update":[{"id":"a","deps":[]}]}`, "unknown_key", "$.update[0].deps"},
-		{"unknown add", `{"add":[{"id":"c","other":1}]}`, "unknown_key", "$.add[0].other"},
-		{"empty touches", `{"update":[{"id":"a","touches":[]}]}`, "touches_required", "$.update[0].touches"},
-		{"scope containment", `{"update":[{"id":"a","allowed":["docs/"]}]}`, "touches_outside_allowed", "$.update[0].touches[0]"},
-		{"deps format", `{"update":[{"id":"b","add_deps":["g/a"]}]}`, "deps_format", "$.update[0].add_deps[0]"},
-		{"drop format", `{"update":[{"id":"b","drop_deps":["g/a"]}]}`, "deps_format", "$.update[0].drop_deps[0]"},
-		{"drop type", `{"update":[{"id":"b","drop_deps":"a"}]}`, "json_type", "$.update[0].drop_deps"},
-		{"drop null", `{"update":[{"id":"b","drop_deps":null}]}`, "json_type", "$.update[0].drop_deps"},
-		{"add drop overlap", `{"update":[{"id":"b","add_deps":["a"],"drop_deps":["a"]}]}`, "deps_format", "$.update[0].drop_deps[0]"},
-		{"done deps", `{"add":[{"id":"c","title":"c","spec":"s","touches":["core/"]}],"update":[{"id":"a","add_deps":["c"]}]}`, "deps_changed", "$.update[0].add_deps"},
-		{"review deps", `{"update":[{"id":"goal-review","add_deps":["other/t"]}]}`, "deps_changed", "$.update[0].add_deps"},
-		{"missing cross", `{"update":[{"id":"b","add_deps":["other/t"]}]}`, "missing_dependency", "$.update[0].add_deps[0]"},
-		{"missing local", `{"update":[{"id":"b","add_deps":["absent"]}]}`, "missing_dependency", "$.update[0].add_deps[0]"},
-		{"mixed dep position", `{"update":[{"id":"b","add_deps":["a","absent"]}]}`, "missing_dependency", "$.update[0].add_deps[1]"},
-		{"mixed cross position", `{"update":[{"id":"b","add_deps":["a","other/t"]}]}`, "missing_dependency", "$.update[0].add_deps[1]"},
-		{"added cycle", `{"add":[{"id":"c","title":"c","spec":"s","touches":["core/"],"deps":["d"]},{"id":"d","title":"d","spec":"s","touches":["core/"],"deps":["c"]}]}`, "cycle", "$.add[0].deps"},
-		{"stored cycle", `{"add":[{"id":"c","title":"c","spec":"s","touches":["core/"],"deps":["b"]}],"update":[{"id":"b","add_deps":["c"]}]}`, "cycle", "$.update[0].add_deps"},
-		{"done", `{"update":[{"id":"a","spec":"different"}]}`, "done_task_changed", "$.update[0]"},
-		{"review started", `{"add":[{"id":"c","title":"c","spec":"s","touches":["core/"]}]}`, "review_started", "$.add"},
+		{"unknown update", `{"update":[{"id":"T-1","deps":[]}]}`, "unknown_key", "$.update[0].deps"},
+		{"unknown add", `{"add":[{"other":1}]}`, "unknown_key", "$.add[0].other"},
+		{"empty touches", `{"update":[{"id":"T-1","touches":[]}]}`, "touches_required", "$.update[0].touches"},
+		{"scope containment", `{"update":[{"id":"T-1","allowed":["docs/"]}]}`, "touches_outside_allowed", "$.update[0].touches[0]"},
+		{"deps format", `{"update":[{"id":"T-2","add_deps":["G-1/T-1"]}]}`, "deps_format", "$.update[0].add_deps[0]"},
+		{"drop format", `{"update":[{"id":"T-2","drop_deps":["G-1/T-1"]}]}`, "deps_format", "$.update[0].drop_deps[0]"},
+		{"drop type", `{"update":[{"id":"T-2","drop_deps":"T-1"}]}`, "json_type", "$.update[0].drop_deps"},
+		{"drop null", `{"update":[{"id":"T-2","drop_deps":null}]}`, "json_type", "$.update[0].drop_deps"},
+		{"add drop overlap", `{"update":[{"id":"T-2","add_deps":["T-1"],"drop_deps":["T-1"]}]}`, "deps_format", "$.update[0].drop_deps[0]"},
+		{"done deps", `{"add":[{"title":"c","spec":"s","touches":["core/"]}],"update":[{"id":"T-1","add_deps":["1"]}]}`, "deps_changed", "$.update[0].add_deps"},
+		{"review deps", `{"update":[{"id":"T-3","add_deps":["G-2/T-4"]}]}`, "deps_changed", "$.update[0].add_deps"},
+		{"missing cross", `{"update":[{"id":"T-2","add_deps":["G-9/T-9"]}]}`, "missing_dependency", "$.update[0].add_deps[0]"},
+		{"missing local", `{"update":[{"id":"T-2","add_deps":["T-99"]}]}`, "missing_dependency", "$.update[0].add_deps[0]"},
+		{"mixed dep position", `{"update":[{"id":"T-2","add_deps":["T-1","T-99"]}]}`, "missing_dependency", "$.update[0].add_deps[1]"},
+		{"mixed cross position", `{"update":[{"id":"T-2","add_deps":["T-1","G-9/T-9"]}]}`, "missing_dependency", "$.update[0].add_deps[1]"},
+		{"added cycle", `{"add":[{"title":"c","spec":"s","touches":["core/"],"deps":["2"]},{"title":"d","spec":"s","touches":["core/"],"deps":["1"]}]}`, "cycle", "$.add[0].deps"},
+		{"stored cycle", `{"add":[{"title":"c","spec":"s","touches":["core/"],"deps":["T-2"]}],"update":[{"id":"T-2","add_deps":["1"]}]}`, "cycle", "$.update[0].add_deps"},
+		{"done", `{"update":[{"id":"T-1","spec":"different"}]}`, "done_task_changed", "$.update[0]"},
+		{"review started", `{"add":[{"title":"c","spec":"s","touches":["core/"]}]}`, "review_started", "$.add"},
 		{"design fixed", `{"goal":{"design":"different"}}`, "design_fixed", "$.goal.design"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -461,15 +461,15 @@ func checkGoalPatchRefusals(t *testing.T) {
 			}
 			if tc.name == "review started" || tc.name == "design fixed" {
 				if _, err := s.db.Exec(`INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at)
-					VALUES('g','goal-review',0,0,'goal_review','running','2026-01-01T00:00:00Z')`); err != nil {
+					VALUES('G-1','T-3',0,0,'goal_review','running','2026-01-01T00:00:00Z')`); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if tc.name == "review deps" {
-				addGoalText(t, s, `{"id":"other","title":"O","spec":"s","tasks":[{"id":"t","title":"T","spec":"s","touches":["core/"]}]}`)
+				addGoalText(t, s, `{"title":"O","spec":"s","tasks":[{"title":"T","spec":"s","touches":["core/"]}]}`)
 			}
 			before := goalUpdateSnapshot(t, s)
-			data := `{"id":"g",` + strings.TrimPrefix(tc.data, "{")
+			data := `{"id":"G-1",` + strings.TrimPrefix(tc.data, "{")
 			count, err := s.UpdateGoal(context.Background(), []byte(data), "human")
 			var se *graph.SpecError
 			if !errors.As(err, &se) || se.Rule != tc.rule || se.Path != tc.path || count != 0 || before != goalUpdateSnapshot(t, s) {
@@ -480,30 +480,30 @@ func checkGoalPatchRefusals(t *testing.T) {
 }
 
 func checkAdditionReady(t *testing.T, s *Store) {
-	if ids := additionReady(t, s); !reflect.DeepEqual(ids, []string{"a"}) {
+	if ids := additionReady(t, s); !reflect.DeepEqual(ids, []string{"T-1"}) {
 		t.Fatalf("before dependencies: %v", ids)
 	}
-	ref := graph.TaskRef{GoalID: "g", ID: "a"}
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "a-commit"})
-	if ids := additionReady(t, s); !reflect.DeepEqual(ids, []string{"b"}) {
+	if ids := additionReady(t, s); !reflect.DeepEqual(ids, []string{"T-2"}) {
 		t.Fatalf("after first dependency: %v", ids)
 	}
-	ref.ID = "b"
+	ref.ID = "T-2"
 	moveTask(t, s, ref, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "b-commit"})
-	if ids := additionReady(t, s); !reflect.DeepEqual(ids, []string{"c"}) {
+	if ids := additionReady(t, s); !reflect.DeepEqual(ids, []string{"T-4"}) {
 		t.Fatalf("new task must precede review: %v", ids)
 	}
 }
 
 func additionReady(t *testing.T, s *Store) []string {
-	tasks, err := s.Tasks(context.Background(), "g")
+	tasks, err := s.Tasks(context.Background(), "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	edges, err := s.Edges(context.Background(), "g")
+	edges, err := s.Edges(context.Background(), "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -514,14 +514,25 @@ func additionReady(t *testing.T, s *Store) []string {
 	return ids
 }
 
-func checkAddedReviewEdges(t *testing.T, s *Store, ids ...string) {
-	edges, err := s.Edges(context.Background(), "g")
+func checkAddedReviewEdges(t *testing.T, s *Store, goalID string, ids ...string) {
+	tasks, err := s.Tasks(context.Background(), goalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewID := ""
+	for _, task := range tasks {
+		if task.GoalReview {
+			reviewID = task.ID
+			break
+		}
+	}
+	edges, err := s.Edges(context.Background(), goalID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var sources []string
 	for _, edge := range edges {
-		if edge.To == "goal-review" {
+		if edge.To == reviewID {
 			sources = append(sources, edge.From)
 		}
 	}
@@ -532,16 +543,16 @@ func checkAddedReviewEdges(t *testing.T, s *Store, ids ...string) {
 
 func checkAddedTask(t *testing.T, s *Store, seq int) {
 	ctx := context.Background()
-	added, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "c"})
+	added, err := s.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-4"})
 	if err != nil || added.Status != graph.Pending || added.Attempt != 0 || added.Seq != seq {
 		t.Fatalf("new task: %+v %v", added, err)
 	}
-	review, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "goal-review"})
+	review, err := s.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-3"})
 	if err != nil || !reflect.DeepEqual(review.Touches, []string{"cmd/theora/", "core/store/", "docs/new.go"}) || !reflect.DeepEqual(review.Allowed, []string{"cmd/theora/", "core/", "docs/new.go"}) {
 		t.Fatalf("review scope: %+v %v", review, err)
 	}
 	var runs, notes int
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM runs WHERE task_id='c'").Scan(&runs); err != nil {
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM runs WHERE task_id='T-4'").Scan(&runs); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.db.QueryRow("SELECT COUNT(*) FROM events").Scan(&notes); err != nil || runs != 0 || notes != 0 {
@@ -549,14 +560,14 @@ func checkAddedTask(t *testing.T, s *Store, seq int) {
 	}
 }
 
-const updateAdded = `{"id":"c","title":"added","spec":"added spec","touches":["docs/new.go"],"allowed":["docs/new.go"],"deps":["b"]}`
+const updateAdded = `{"title":"added","spec":"added spec","touches":["docs/new.go"],"allowed":["docs/new.go"],"deps":["T-2"]}`
 
 func briefPatchJSON(brief string) []byte {
 	field := ""
 	if brief != "" {
 		field = `,"brief":` + brief
 	}
-	return []byte(`{"id":"g","update":[{"id":"a"` + field + `}]}`)
+	return []byte(`{"id":"G-1","update":[{"id":"T-1"` + field + `}]}`)
 }
 
 func seedTaskAddition(t *testing.T, s *Store, data string) {
@@ -626,15 +637,15 @@ func checkPrerequisiteAction(t *testing.T, s *Store, run int64, before, after []
 
 func assertTaskBrief(t *testing.T, s *Store, want string) {
 	ctx := context.Background()
-	task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "a"})
+	task, err := s.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	if err != nil || task.Brief != want {
 		t.Fatalf("task brief = %q, %v; want %q", task.Brief, err, want)
 	}
 	var stored string
-	if err := s.db.QueryRow("SELECT brief FROM tasks WHERE goal_id='g' AND id='a'").Scan(&stored); err != nil || stored != want {
+	if err := s.db.QueryRow("SELECT brief FROM tasks WHERE goal_id='G-1' AND id='T-1'").Scan(&stored); err != nil || stored != want {
 		t.Fatalf("stored = %q, %v", stored, err)
 	}
-	tasks, err := s.Tasks(ctx, "g")
+	tasks, err := s.Tasks(ctx, "G-1")
 	if err != nil || len(tasks) != 1 || tasks[0].Brief != want {
 		t.Fatalf("tasks = %+v, %v", tasks, err)
 	}
@@ -650,7 +661,7 @@ func checkTaskChecks(t *testing.T) {
 	first := `[ ["go", "test", "./core/store", "<원문>&"] ]`
 	next := `[ ["go", "test", "./core/graph"] ]`
 	seedTaskAddition(t, s, strings.Replace(updateOriginal, `"spec":"first spec"`, `"spec":"first spec","checks":`+first, 1))
-	ref := graph.TaskRef{GoalID: "g", ID: "a"}
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	assertTaskChecks(t, s, ref, first)
 	run := actionRun(t, s, ref, "implement", "")
 	for _, tc := range []struct {
@@ -664,7 +675,7 @@ func checkTaskChecks(t *testing.T) {
 		{"set again", `,"checks":` + first, first, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a"`+tc.fields+`}]}`), "human")
+			count, err := s.UpdateGoal(ctx, []byte(`{"id":"G-1","update":[{"id":"T-1"`+tc.fields+`}]}`), "human")
 			if err != nil || count != tc.count {
 				t.Fatalf("update: %d %v; want %d", count, err, tc.count)
 			}
@@ -673,27 +684,27 @@ func checkTaskChecks(t *testing.T) {
 	}
 	checkTaskChecksNote(t, s, run, first, next)
 	before := goalUpdateSnapshot(t, s)
-	if _, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a","spec":"bad","checks":null}]}`), "human"); err == nil || before != goalUpdateSnapshot(t, s) {
+	if _, err := s.UpdateGoal(ctx, []byte(`{"id":"G-1","update":[{"id":"T-1","spec":"bad","checks":null}]}`), "human"); err == nil || before != goalUpdateSnapshot(t, s) {
 		t.Fatalf("invalid checks partially applied: %v", err)
 	}
-	count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","add":[{"id":"c","title":"C","spec":"new","touches":["core/"],"checks":`+next+`}]}`), "human")
+	count, err := s.UpdateGoal(ctx, []byte(`{"id":"G-1","add":[{"title":"C","spec":"new","touches":["core/"],"checks":`+next+`}]}`), "human")
 	if err != nil || count != 2 {
 		t.Fatalf("addition: %d %v", count, err)
 	}
-	assertTaskChecks(t, s, graph.TaskRef{GoalID: "g", ID: "c"}, next)
+	assertTaskChecks(t, s, graph.TaskRef{GoalID: "G-1", ID: "T-4"}, next)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "done"})
 	before = goalUpdateSnapshot(t, s)
 	for _, raw := range []string{first, `[["go","test","./core/store","<원문>&"]]`} {
-		count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a","checks":`+raw+`}]}`), "human")
+		count, err := s.UpdateGoal(ctx, []byte(`{"id":"G-1","update":[{"id":"T-1","checks":`+raw+`}]}`), "human")
 		if err != nil || count != 0 || before != goalUpdateSnapshot(t, s) {
 			t.Fatalf("same done checks: %d %v", count, err)
 		}
 	}
-	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","update":[{"id":"a","checks":`+next+`}]}`), "human"); err == nil || count != 0 || before != goalUpdateSnapshot(t, s) {
+	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"G-1","update":[{"id":"T-1","checks":`+next+`}]}`), "human"); err == nil || count != 0 || before != goalUpdateSnapshot(t, s) {
 		t.Fatalf("done checks changed: %d %v", count, err)
 	}
-	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"g","goal":{"summary":"other edit"}}`), "human"); err != nil || count != 1 {
+	if count, err := s.UpdateGoal(ctx, []byte(`{"id":"G-1","goal":{"summary":"other edit"}}`), "human"); err != nil || count != 1 {
 		t.Fatalf("unrelated done edit: %d %v", count, err)
 	}
 	assertTaskChecks(t, s, ref, first)
@@ -761,7 +772,7 @@ func briefGoalJSON(brief string) []byte {
 	if brief != "" {
 		field = `,"brief":` + brief
 	}
-	return []byte(`{"id":"g","title":"G","spec":"goal","tasks":[{"id":"a","title":"A","spec":"task","touches":["core/"]` + field + `}]}`)
+	return []byte(`{"title":"G","spec":"goal","tasks":[{"title":"A","spec":"task","touches":["core/"]` + field + `}]}`)
 }
 
 func addBriefGoal(t *testing.T, s *Store, brief string) {
@@ -776,12 +787,12 @@ func addBriefGoal(t *testing.T, s *Store, brief string) {
 
 func assertTaskBriefPaths(t *testing.T, s *Store, brief string, allowed []string) {
 	assertTaskBrief(t, s, brief)
-	task, err := s.Task(context.Background(), graph.TaskRef{GoalID: "g", ID: "a"})
+	task, err := s.Task(context.Background(), graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	if err != nil || !slices.Equal(task.Allowed, allowed) {
 		t.Fatalf("task=%+v err=%v; want allowed %v", task, err, allowed)
 	}
 	var raw string
-	if err := s.db.QueryRow("SELECT allowed FROM tasks WHERE goal_id='g' AND id='a'").Scan(&raw); err != nil {
+	if err := s.db.QueryRow("SELECT allowed FROM tasks WHERE goal_id='G-1' AND id='T-1'").Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	want := "[]"

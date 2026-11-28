@@ -42,7 +42,7 @@ func TestLogAttemptEnd(t *testing.T) {
 		args []string
 		ends int
 	}{{nil, 3}, {[]string{"--run", "2", "--attempt", "1"}, 1}, {[]string{"--raw"}, 0}, {[]string{"--run", "4"}, 0}} {
-		code, text, stderr := invoke(t, dir, append([]string{"log", "g/t"}, tc.args...)...)
+		code, text, stderr := invoke(t, dir, append([]string{"log", "G-1/T-1"}, tc.args...)...)
 		if code != 0 || stderr != "" || strings.Count(text, "attempt_end loop=") != tc.ends {
 			t.Fatalf("log %v: %d %q %s", tc.args, code, text, stderr)
 		}
@@ -75,7 +75,7 @@ func caseLogAssemblesRequestRefs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	code, text, stderr := invoke(t, dir, "log", "g/t")
+	code, text, stderr := invoke(t, dir, "log", "G-1/T-1")
 	if code != 0 || stderr != "" || strings.Contains(text, `"Append"`) || strings.Contains(text, `"Keep"`) {
 		t.Fatalf("assembled log: %d %q %s", code, text, stderr)
 	}
@@ -113,12 +113,12 @@ func caseLogInterleavesMergeAndGateEvents(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"chronological", nil, "run 1 g/t/a1/merge [running]\n2026-01-02T03:04:05Z note { \"phase\": \"start\" }\nrun 2 g/t/a1/gate-r1 [running]\n2026-01-02T03:04:06Z tool_result {\"gate\":\"passed\"}\nrun 1 g/t/a1/merge [running]\n2026-01-02T03:04:06Z note {\"phase\":\"complete\"}\n"},
-		{"raw", []string{"--raw"}, "run 1 g/t/a1/merge [running]\n{ \"phase\": \"start\" }\nrun 2 g/t/a1/gate-r1 [running]\n{\"gate\":\"passed\"}\nrun 1 g/t/a1/merge [running]\n{\"phase\":\"complete\"}\n"},
-		{"selected", []string{"--run", "1", "--attempt", "1"}, "run 1 g/t/a1/merge [running]\n2026-01-02T03:04:05Z note { \"phase\": \"start\" }\n2026-01-02T03:04:06Z note {\"phase\":\"complete\"}\n"},
+		{"chronological", nil, "run 1 G-1/T-1/a1/merge [running]\n2026-01-02T03:04:05Z note { \"phase\": \"start\" }\nrun 2 G-1/T-1/a1/gate-r1 [running]\n2026-01-02T03:04:06Z tool_result {\"gate\":\"passed\"}\nrun 1 G-1/T-1/a1/merge [running]\n2026-01-02T03:04:06Z note {\"phase\":\"complete\"}\n"},
+		{"raw", []string{"--raw"}, "run 1 G-1/T-1/a1/merge [running]\n{ \"phase\": \"start\" }\nrun 2 G-1/T-1/a1/gate-r1 [running]\n{\"gate\":\"passed\"}\nrun 1 G-1/T-1/a1/merge [running]\n{\"phase\":\"complete\"}\n"},
+		{"selected", []string{"--run", "1", "--attempt", "1"}, "run 1 G-1/T-1/a1/merge [running]\n2026-01-02T03:04:05Z note { \"phase\": \"start\" }\n2026-01-02T03:04:06Z note {\"phase\":\"complete\"}\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, out, stderr := invoke(t, dir, append([]string{"log", "g/t"}, tc.args...)...)
+			code, out, stderr := invoke(t, dir, append([]string{"log", "G-1/T-1"}, tc.args...)...)
 			if code != 0 || out != tc.want || stderr != "" {
 				t.Fatalf("log: %d %q %s; want %q", code, out, stderr, tc.want)
 			}
@@ -134,11 +134,11 @@ func caseLogRejectsInvalidRequestRefs(t *testing.T) {
 	if err := s.AppendEvent(context.Background(), id, "model_request", `{"Keep":20,"Append":[]}`, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	code, _, stderr := invoke(t, dir, "log", "g/t")
+	code, _, stderr := invoke(t, dir, "log", "G-1/T-1")
 	if code == 0 || !strings.Contains(stderr, "Keep 20") {
 		t.Fatalf("invalid references accepted: %d %s", code, stderr)
 	}
-	code, text, stderr := invoke(t, dir, "log", "g/t", "--raw")
+	code, text, stderr := invoke(t, dir, "log", "G-1/T-1", "--raw")
 	if code != 0 || stderr != "" || !strings.Contains(text, `{"Keep":20,"Append":[]}`) {
 		t.Fatalf("raw should not assemble: %d %q %s", code, text, stderr)
 	}
@@ -148,11 +148,11 @@ func caseStatusHidesFinishedGoals(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	ctx := context.Background()
-	for _, id := range []string{"finished", "closed", "active"} {
-		addSeqGoal(t, s, `{"id":"`+id+`","title":"Goal","spec":"spec","tasks":[{"id":"t","title":"Task","spec":"spec","touches":["t.txt"]}]}`)
+	for _, title := range []string{"finished", "closed", "active"} {
+		addSeqGoal(t, s, `{"title":"`+title+`","spec":"spec","tasks":[{"title":"Task","spec":"spec","touches":["t.txt"]}]}`)
 	}
-	finishWaitsTask(t, s, graph.TaskRef{GoalID: "finished", ID: "t"})
-	if _, err := s.CloseGoal(ctx, "closed", "stop", "human"); err != nil {
+	finishWaitsTask(t, s, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
+	if _, err := s.CloseGoal(ctx, "G-2", "stop", "human"); err != nil {
 		t.Fatal(err)
 	}
 	for _, all := range []bool{false, true} {
@@ -167,14 +167,14 @@ func caseUsageOutput(t *testing.T) {
 	dir, s := projectStore(t)
 	ctx := context.Background()
 	for _, spec := range []string{
-		`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]},{"id":"z","title":"task","spec":"spec","touches":["z.txt"]}]}`,
-		`{"id":"h","title":"goal","spec":"spec","tasks":[{"id":"u","title":"task","spec":"spec","touches":["u.txt"]}]}`,
+		`{"title":"goal","spec":"spec","tasks":[{"title":"task","spec":"spec","touches":["t.txt"]},{"title":"task","spec":"spec","touches":["z.txt"]}]}`,
+		`{"title":"goal","spec":"spec","tasks":[{"title":"task","spec":"spec","touches":["u.txt"]}]}`,
 	} {
-		goal, tasks, edges, err := graph.ParseGoalSpec([]byte(spec))
+		goal, tasks, edges, err := graph.ParseNewGoalSpec([]byte(spec))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+		if _, _, err := s.RegisterGoal(ctx, goal, tasks, edges); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -183,10 +183,10 @@ func caseUsageOutput(t *testing.T) {
 		goal, task, status string
 		usage              store.Usage
 	}{
-		{"g", "t", "succeeded", store.Usage{Input: 10, CachedInput: 6, Output: 3}},
-		{"g", "z", "failed", store.Usage{Input: 20, CachedInput: 8, Output: 4}},
-		{"g", "z", "running", store.Usage{}},
-		{"h", "u", "succeeded", store.Usage{Input: 5, CachedInput: 2, Output: 1}},
+		{"G-1", "T-1", "succeeded", store.Usage{Input: 10, CachedInput: 6, Output: 3}},
+		{"G-1", "T-2", "failed", store.Usage{Input: 20, CachedInput: 8, Output: 4}},
+		{"G-1", "T-2", "running", store.Usage{}},
+		{"G-2", "T-4", "succeeded", store.Usage{Input: 5, CachedInput: 2, Output: 1}},
 	} {
 		id, err := s.StartRun(ctx, store.Run{GoalID: run.goal, TaskID: run.task, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 		if err != nil {
@@ -208,8 +208,8 @@ func caseUsageOutput(t *testing.T) {
 		args []string
 		want []string
 	}{
-		{"goals", nil, []string{"ID RUNS FAILED INPUT CACHED OUTPUT", "g 3 1 30 14 7", "h 1 0 5 2 1", "TOTAL 4 1 35 16 8"}},
-		{"tasks", []string{"g"}, []string{"ID RUNS FAILED INPUT CACHED OUTPUT", "goal-review 0 0 0 0 0", "t 1 0 10 6 3", "z 2 1 20 8 4", "TOTAL 3 1 30 14 7"}},
+		{"goals", nil, []string{"ID RUNS FAILED INPUT CACHED OUTPUT", "G-1 3 1 30 14 7", "G-2 1 0 5 2 1", "TOTAL 4 1 35 16 8"}},
+		{"tasks", []string{"G-1"}, []string{"ID RUNS FAILED INPUT CACHED OUTPUT", "T-1 1 0 10 6 3", "T-2 2 1 20 8 4", "T-3 0 0 0 0 0", "TOTAL 3 1 30 14 7"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, text, stderr := invoke(t, t.TempDir(), append([]string{"usage", "--project", dir}, tc.args...)...)
@@ -240,8 +240,8 @@ func appendUsageRow(t *testing.T, s *store.Store, runID int64, at time.Time, usa
 }
 
 func assertRawRequests(t *testing.T, dir string, s *store.Store, id int64, payloads []string) {
-	code, out, stderr := invoke(t, dir, "log", "g/t", "--raw")
-	wantRaw := "run 1 g/t/a1/implement-r1 [running]\n" + strings.Join(payloads, "\n") + "\n"
+	code, out, stderr := invoke(t, dir, "log", "G-1/T-1", "--raw")
+	wantRaw := "run 1 G-1/T-1/a1/implement-r1 [running]\n" + strings.Join(payloads, "\n") + "\n"
 	if code != 0 || out != wantRaw || stderr != "" {
 		t.Fatalf("raw requests changed: %d %q %s", code, out, stderr)
 	}
@@ -277,11 +277,11 @@ func assertRequestDeltas(t *testing.T, lines []string, prefix string, deltas [][
 
 func checkStatusAllDone(t *testing.T, s *store.Store) {
 	ctx := context.Background()
-	if err := s.Reopen(ctx, graph.TaskRef{GoalID: "closed", ID: "t"}, "human"); err != nil {
+	if err := s.Reopen(ctx, graph.TaskRef{GoalID: "G-2", ID: "T-2"}, "human"); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"closed", "active"} {
-		finishWaitsTask(t, s, graph.TaskRef{GoalID: id, ID: "t"})
+	for _, ref := range []graph.TaskRef{{GoalID: "G-2", ID: "T-2"}, {GoalID: "G-3", ID: "T-3"}} {
+		finishWaitsTask(t, s, ref)
 	}
 	var out bytes.Buffer
 	if err := statusOutput(ctx, s, nil, &out); err != nil || !strings.Contains(out.String(), "진행 중인 Goal 없음\n숨긴 Goal: done 3 (--all)") || strings.Contains(out.String(), "MERGED_COMMIT") {
@@ -290,25 +290,25 @@ func checkStatusAllDone(t *testing.T, s *store.Store) {
 }
 
 func checkStatusFinishedSelection(t *testing.T, dir string) {
-	code, text, stderr := invoke(t, dir, "status", "finished")
-	if code != 0 || stderr != "" || !strings.Contains(text, "finished/t") || strings.Contains(text, "숨긴 Goal:") {
+	code, text, stderr := invoke(t, dir, "status", "G-1")
+	if code != 0 || stderr != "" || !strings.Contains(text, "T-1") || !strings.Contains(text, "finished") || strings.Contains(text, "숨긴 Goal:") {
 		t.Fatal(code, text, stderr)
 	}
 }
 
-func checkStatusGoalRows(t *testing.T, text, id string, visible bool) {
-	if strings.Contains(text, id+"/t") != visible {
-		t.Fatalf("visible=%v id=%s: %s", visible, id, text)
+func checkStatusGoalRows(t *testing.T, text, goalID, title, taskID string, visible bool) {
+	if strings.Contains(text, taskID) != visible {
+		t.Fatalf("visible=%v task=%s: %s", visible, taskID, text)
 	}
 	found := false
 	for _, line := range strings.Split(text, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) > 1 && strings.HasPrefix(fields[0], "G-") && fields[1] == id {
+		if len(fields) > 1 && fields[0] == goalID && fields[1] == title {
 			found = true
 		}
 	}
 	if found != visible {
-		t.Fatalf("Goal visible=%v id=%s: %s", visible, id, text)
+		t.Fatalf("Goal visible=%v id=%s: %s", visible, goalID, text)
 	}
 }
 
@@ -321,8 +321,12 @@ func checkStatusGoalView(t *testing.T, dir string, all bool) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("CLI all=%v: %d %q %s", all, code, text, stderr)
 	}
-	for _, id := range []string{"finished", "closed", "active"} {
-		checkStatusGoalRows(t, text, id, all || id == "active")
+	for _, row := range []struct{ goalID, title, taskID string }{
+		{"G-1", "finished", "T-1"},
+		{"G-2", "closed", "T-2"},
+		{"G-3", "active", "T-3"},
+	} {
+		checkStatusGoalRows(t, text, row.goalID, row.title, row.taskID, all || row.title == "active")
 	}
 	if all && strings.Contains(text, "숨긴 Goal:") || !all && !strings.Contains(text, "숨긴 Goal: done 1 · closed 1 (--all)") {
 		t.Fatal(text)
@@ -383,12 +387,13 @@ func (f listReadFixture) counts() map[string]int64 {
 func caseConsoleSearchDefinitions(t *testing.T) {
 	testHome(t)
 	f := newListReadFixture(t)
-	designOK(t, f.s.AddGoal(t.Context(), graph.Goal{ID: "source"}, []graph.Task{
-		{GoalID: "source", ID: "one", Title: "First", Spec: "body-only-needle", Status: graph.ReadyStatus},
-	}, nil))
-	compareRun(t, f.s, "one", "implement", 1, 1, strings.Repeat("a", 40), "succeeded")
-	compareRun(t, f.s, "one", "merge", 1, 1, strings.Repeat("b", 40), "succeeded")
-	finishWaitsTask(t, f.s, graph.TaskRef{GoalID: "source", ID: "one"})
+	_, _, err := f.s.RegisterGoal(t.Context(), graph.Goal{Title: "source", Spec: "s"}, []graph.Task{
+		{Title: "First", Spec: "body-only-needle", Touches: []string{"a.txt"}, Status: graph.ReadyStatus},
+	}, nil)
+	designOK(t, err)
+	compareRun(t, f.s, "T-1", "implement", 1, 1, strings.Repeat("a", 40), "succeeded")
+	compareRun(t, f.s, "T-1", "merge", 1, 1, strings.Repeat("b", 40), "succeeded")
+	finishWaitsTask(t, f.s, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	f.install(t)
 	for _, path := range []string{"/api/project-done", "/api/project-done?view=tasks", "/api/done", "/api/compare/candidates"} {
 		t.Run(path, func(t *testing.T) {
@@ -429,7 +434,7 @@ func caseStatusReads(t *testing.T) {
 				got[all] = f.counts()
 				t.Logf("goals=%d all=%t reads=%v", n, all, got[all])
 				checkStatusRunningStage(t, out.String())
-				if !strings.Contains(out.String(), "waits a") || strings.Contains(out.String(), "finished/t") != all {
+				if !strings.Contains(out.String(), "waits T-1") || strings.Contains(out.String(), "finished") != all {
 					t.Fatal("fixture did not exercise waiting, stage, and hidden Goal", out.String())
 				}
 				for table, count := range got[all] {
@@ -451,7 +456,7 @@ func checkStatusRunningStage(t *testing.T, text string) {
 	t.Helper()
 	for _, line := range strings.Split(text, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) > 3 && fields[1] == "g0/a" {
+		if len(fields) > 3 && fields[0] == "T-1" && fields[1] == "Running" {
 			compareEqual(t, fields[len(fields)-3:], []string{"review", "-", "-"})
 			return
 		}
@@ -463,25 +468,26 @@ func seedStatusReadGoals(t *testing.T, s *store.Store, n int) {
 	t.Helper()
 	ctx := t.Context()
 	for i := range n {
-		id := fmt.Sprintf("g%d", i)
 		tasks := []graph.Task{
-			{GoalID: id, ID: "a", Title: "Running", Status: graph.ReadyStatus},
-			{GoalID: id, ID: "b", Title: "Waiting", Status: graph.Pending},
-			{GoalID: id, ID: "z", Title: "Done", Status: graph.ReadyStatus},
+			{ID: "1", Title: "Running", Spec: "s", Touches: []string{"a.txt"}, Status: graph.ReadyStatus},
+			{ID: "2", Title: "Waiting", Spec: "s", Touches: []string{"b.txt"}, Status: graph.Pending},
+			{ID: "3", Title: "Done", Spec: "s", Touches: []string{"z.txt"}, Status: graph.ReadyStatus},
 		}
-		designOK(t, s.AddGoal(ctx, graph.Goal{ID: id}, tasks, []graph.Edge{{GoalID: id, From: "a", To: "b"}}))
-		consoleTransition(t, s, graph.TaskRef{GoalID: id, ID: "a"}, graph.Event{Kind: graph.AttemptStarted})
-		finishWaitsTask(t, s, graph.TaskRef{GoalID: id, ID: "z"})
+		goal, created, err := s.RegisterGoal(ctx, graph.Goal{Title: fmt.Sprintf("g%d", i), Spec: "s"}, tasks, []graph.Edge{{From: "1", To: "2"}})
+		designOK(t, err)
+		consoleTransition(t, s, graph.TaskRef{GoalID: goal.ID, ID: created[0].ID}, graph.Event{Kind: graph.AttemptStarted})
+		finishWaitsTask(t, s, graph.TaskRef{GoalID: goal.ID, ID: created[2].ID})
 		for _, stage := range []string{"implement", "review", "capture"} {
-			run, err := s.StartRun(ctx, store.Run{GoalID: id, TaskID: "a", Attempt: 1, Stage: stage, StartedAt: compareAt(1)})
+			run, err := s.StartRun(ctx, store.Run{GoalID: goal.ID, TaskID: created[0].ID, Attempt: 1, Stage: stage, StartedAt: compareAt(1)})
 			designOK(t, err)
 			if stage == "capture" {
 				designOK(t, s.FinishRun(ctx, run, "succeeded", "", "finished", compareAt(2)))
 			}
 		}
 	}
-	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "finished"}, []graph.Task{{GoalID: "finished", ID: "t", Status: graph.ReadyStatus}}, nil))
-	finishWaitsTask(t, s, graph.TaskRef{GoalID: "finished", ID: "t"})
+	fin, created, err := s.RegisterGoal(ctx, graph.Goal{Title: "finished", Spec: "s"}, []graph.Task{{Title: "DoneTask", Spec: "s", Touches: []string{"t.txt"}, Status: graph.ReadyStatus}}, nil)
+	designOK(t, err)
+	finishWaitsTask(t, s, graph.TaskRef{GoalID: fin.ID, ID: created[0].ID})
 }
 
 func caseStatusObservations(t *testing.T) {
@@ -493,11 +499,11 @@ func caseStatusObservations(t *testing.T) {
 	homeState := filepath.Join(root, ".theora", "data", "run.state")
 	localState := filepath.Join(dir, ".theora", "data", "run.state")
 	writeTestFile(t, homeState, `{"auth_paused":{"provider":"codex"},"setup_needed":["reviewer"],"judge_unauthorized":true,"binary_revision":"","parent":{},"rebuild":{},"writer_pid":0,"empty":[],"absent":null}`)
-	writeTestFile(t, localState, `{"push_failed":{"error":"publish failed"},"switch_held":["g/t"]}`)
-	for _, args := range [][]string{nil, {"--all"}, {"g"}} {
+	writeTestFile(t, localState, `{"push_failed":{"error":"publish failed"},"switch_held":["G-1/T-1"]}`)
+	for _, args := range [][]string{nil, {"--all"}, {"G-1"}} {
 		code, text, stderr := invoke(t, dir, append([]string{"status"}, args...)...)
-		want := "auth_paused: {\"provider\":\"codex\"}\njudge_unauthorized: true\npush_failed: {\"error\":\"publish failed\"}\nsetup_needed: [\"reviewer\"]\nswitch_held: [\"g/t\"]\nNO"
-		if code != 0 || stderr != "" || !strings.Contains(text, want) || !strings.Contains(text, "g/t") {
+		want := "auth_paused: {\"provider\":\"codex\"}\njudge_unauthorized: true\npush_failed: {\"error\":\"publish failed\"}\nsetup_needed: [\"reviewer\"]\nswitch_held: [\"G-1/T-1\"]\nNO"
+		if code != 0 || stderr != "" || !strings.Contains(text, want) || !strings.Contains(text, "T-1") {
 			t.Fatal(code, text, stderr)
 		}
 		lines := strings.Split(text, "\n")
@@ -520,18 +526,18 @@ func TestStatusGoalReviewStopped(t *testing.T) {
 	testHome(t)
 	ctx := t.Context()
 	dir, s := projectStore(t)
-	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "g", Title: "Goal", Spec: "s"}, []graph.Task{
-		{GoalID: "g", ID: "t1", Title: "T1", Spec: "s", Status: graph.ReadyStatus},
-		{GoalID: "g", ID: "goal-review", Title: "Goal 최종 검토", Spec: "s", Status: graph.Pending, GoalReview: true},
-	}, []graph.Edge{{GoalID: "g", From: "t1", To: "goal-review"}}))
-	finishWaitsTask(t, s, graph.TaskRef{GoalID: "g", ID: "t1"})
-	consoleTransition(t, s, graph.TaskRef{GoalID: "g", ID: "goal-review"}, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "G-1", Title: "Goal", Spec: "s"}, []graph.Task{
+		{GoalID: "G-1", ID: "T-1", Title: "T1", Spec: "s", Status: graph.ReadyStatus},
+		{GoalID: "G-1", ID: "T-2", Title: "Goal 최종 검토", Spec: "s", Status: graph.Pending, GoalReview: true},
+	}, []graph.Edge{{GoalID: "G-1", From: "T-1", To: "T-2"}}))
+	finishWaitsTask(t, s, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
+	consoleTransition(t, s, graph.TaskRef{GoalID: "G-1", ID: "T-2"}, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	ctrl, err := s.ExecutionControl(ctx)
 	designOK(t, err)
-	_, err = s.SelectExecution(ctx, store.ExecutionRequest{Scope: "task", Action: "start", Target: "g/goal-review", ExpectedGeneration: ctrl.Generation})
+	_, err = s.SelectExecution(ctx, store.ExecutionRequest{Scope: "task", Action: "start", Target: "G-1/T-2", ExpectedGeneration: ctrl.Generation})
 	designOK(t, err)
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	run1, _, err := s.StartGoalReviewRun(ctx, "g", "goal-review", store.DesignHash(""), at)
+	run1, _, err := s.StartGoalReviewRun(ctx, "G-1", "T-2", store.DesignHash(""), at)
 	designOK(t, err)
 	designOK(t, s.FinishRun(ctx, run1, "failed", graph.CompactionFailed, `{}`, at.Add(time.Second)))
 	designOK(t, s.RecordGoalReviewStopNotice(ctx, run1, at.Add(2*time.Second)))
@@ -544,7 +550,7 @@ func TestStatusGoalReviewStopped(t *testing.T) {
 	}
 
 	// Starting a new goal_review run clears the stale stopped reason while running and after completion without a new notice.
-	run2, _, err := s.StartGoalReviewRun(ctx, "g", "goal-review", store.DesignHash(""), at.Add(3*time.Second))
+	run2, _, err := s.StartGoalReviewRun(ctx, "G-1", "T-2", store.DesignHash(""), at.Add(3*time.Second))
 	designOK(t, err)
 	out.Reset()
 	designOK(t, statusOutput(ctx, s, nil, &out, dir))
@@ -566,7 +572,7 @@ func TestStatusGoalReviewStopped(t *testing.T) {
 	if !strings.Contains(out.String(), want2) {
 		t.Fatalf("status missing latest stopped reason %q:\n%s", want2, out.String())
 	}
-	designOK(t, s.CompleteReviewedTask(ctx, "g", "goal-review", "abc123456789", at.Add(6*time.Second)))
+	designOK(t, s.CompleteReviewedTask(ctx, "G-1", "T-2", "abc123456789", at.Add(6*time.Second)))
 	out.Reset()
 	designOK(t, statusOutputAll(ctx, s, nil, true, &out, dir))
 	if strings.Contains(out.String(), "goal_review stopped:") {
@@ -581,7 +587,7 @@ func checkStatusMergeLock(t *testing.T, s *store.Store, dir string) {
 	for _, tc := range []struct {
 		name, state, want string
 	}{
-		{"task holder", fmt.Sprintf(`{"merge_lock":{"holder":"g/t1","run":42,"since":%q}}`, since), "병합 잠금: g/t1 run 42 1분"},
+		{"task holder", fmt.Sprintf(`{"merge_lock":{"holder":"G-1/T-1","run":42,"since":%q}}`, since), "병합 잠금: G-1/T-1 run 42 1분"},
 		{"wiki holder", fmt.Sprintf(`{"merge_lock":{"holder":"wiki","run":7,"since":%q}}`, since), "병합 잠금: wiki run 7 1분"},
 		{"lessons holder", fmt.Sprintf(`{"merge_lock":{"holder":"lessons","since":%q}}`, since), "병합 잠금: lessons 1분"},
 	} {

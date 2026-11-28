@@ -20,7 +20,7 @@ async function fillPlan() {
   await user.click(await screen.findByRole('button', { name: '비교 만들기' }));
   const dialog = screen.getByRole('dialog', { name: '비교 만들기' });
   const arms = within(dialog).getAllByRole('region', { name: /^arm / });
-  await user.clear(within(dialog).getByLabelText('id')); await user.type(within(dialog).getByLabelText('id'), 'sample');
+  await user.clear(within(dialog).getByLabelText('제목')); await user.type(within(dialog).getByLabelText('제목'), '샘플 비교');
   await pick(dialog, '심판', 'claude/grade');
   for (const arm of arms) await pick(arm, '구현자', 'codex/impl');
   await user.click(await within(dialog).findByRole('checkbox', { name: /Original task/ }));
@@ -38,14 +38,14 @@ it('registers grader, implementers, optional reviewer, Fast, tools and contract 
   await user.keyboard('{Escape}'); expect(screen.getByRole('dialog')).toBe(dialog);
   expect(within(dialog).getByRole('button', { name: '취소' }).hasAttribute('disabled')).toBe(true);
   expect(calls.filter(call => call.method === 'POST')).toEqual([{ path: '/compare/add?project=B', method: 'POST', body: {
-    id: 'sample', grader: [{ provider: 'claude', model: 'grade', effort: 'high', service_tier: 'default' }],
+    title: '샘플 비교', grader: [{ provider: 'claude', model: 'grade', effort: 'high', service_tier: 'default' }],
     arms: { a: { implementer: [{ provider: 'codex', model: 'impl', effort: 'high', service_tier: 'priority' }],
       reviewer: [{ provider: 'claude', model: 'review', effort: 'high', service_tier: 'default' }], without: ['delegate'], contracts: 'experiments/contracts' },
-    b: { implementer: [{ provider: 'codex', model: 'impl', effort: 'high', service_tier: '' }] } }, tasks: ['original/one'],
+    b: { implementer: [{ provider: 'codex', model: 'impl', effort: 'high', service_tier: '' }] } }, tasks: ['G-9/T-2'],
   } }]);
-  await act(async () => response.resolve(Response.json({})));
+  await act(async () => response.resolve(Response.json({ goal: 'G-12' })));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(window.location.pathname + window.location.search).toBe('/compare/report/sample?project=B');
+  expect(window.location.pathname + window.location.search).toBe('/compare/report/G-12?project=B');
 });
 
 it('validates required choices, duplicate arms and Task selection without posting; optional reviewer can be cleared', async () => {
@@ -63,11 +63,12 @@ it('validates required choices, duplicate arms and Task selection without postin
   await submit(); expect(screen.getByRole('alert').textContent).toContain('arm 이름이 중복됩니다.');
   expect(calls.filter(call => call.method === 'POST')).toHaveLength(0);
   await user.clear(name); await user.type(name, 'b');
-  const id = within(dialog).getByRole('textbox', { name: 'id' }) as HTMLInputElement;
-  const original = id.value;
-  await user.clear(id); await user.type(id, 'INVALID'); await submit();
-  expect(id.validity.patternMismatch).toBe(true); expect(calls.filter(call => call.method === 'POST')).toHaveLength(0);
-  await user.clear(id); await user.type(id, original);
+  const title = within(dialog).getByRole('textbox', { name: '제목' }) as HTMLInputElement;
+  const original = title.value;
+  await user.clear(title); await user.type(title, '   '); await submit();
+  expect(screen.getByRole('alert').textContent).toContain('제목은 줄바꿈 없이 1~40자로 입력하세요.');
+  expect(calls.filter(call => call.method === 'POST')).toHaveLength(0);
+  await user.clear(title); await user.type(title, original);
   await pick(arms[0], '리뷰어', 'claude/review');
   await user.click(within(arms[0]).getByRole('button', { name: '실행 설정 리뷰어 사용' }));
   await submit();
@@ -156,7 +157,7 @@ it.each([2, 3])('retries only the failed candidate page %s and preserves success
   // Already-succeeded candidate pages are not reloaded on a clean Activity return.
   expect(calls).toHaveLength(beforeReturn);
   expect(screen.getByRole('button', { name: /심판/, expanded: false })).toBeTruthy();
-  expect(screen.getByRole('textbox', { name: 'id' })).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: '제목' })).toBeTruthy();
   expect((screen.getByRole('checkbox', { name: /Page 1/ }) as HTMLInputElement).checked).toBe(true);
 });
 

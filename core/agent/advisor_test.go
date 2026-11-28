@@ -22,7 +22,7 @@ func advisorSpec(t *testing.T, kind string, replies ...codex.Response) (Spec, *q
 }
 
 // validSplitAdvice is a failure submission the advisor contract accepts.
-const validSplitAdvice = `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["source"]}],"integration_spec":"integrate the original outcome"}}`
+const validSplitAdvice = `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"title":"t","spec":"s","touches":["source"]}],"integration_spec":"integrate the original outcome"}}`
 
 func checkAdvisorTools(t *testing.T) {
 	s, p := advisorSpec(t, "decision", response(
@@ -85,7 +85,7 @@ func checkAdvisorSubmission(t *testing.T) {
 		{"decision", `{"request_id":7,"verdict":"redirect","instruction":"use existing owner"}`},
 		{"question", `{"request_id":7,"verdict":"answer","summary":"existing rule applies","instruction":"use existing owner"}`},
 		{"question", `{"request_id":7,"verdict":"human","category":"login","need":"credentials absent","recommendation":"log in","reason":"requires human credentials"}`},
-		{"failure", `{"request_id":7,"verdict":"split","reason":"separate concerns","instruction":"add a prerequisite","split":{"tasks":[{"id":"first","title":"Extract boundary","spec":"Keep the original tests","deps":[],"touches":["core/source.go"],"allowed":["core/"],"checks":[],"brief":{"why":"source boundary","what":"extract source","how":"reuse owner"}}],"integration_spec":"Integrate while keeping the original outcome"}}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"separate concerns","instruction":"add a prerequisite","split":{"tasks":[{"title":"Extract boundary","spec":"Keep the original tests","deps":[],"touches":["core/source.go"],"allowed":["core/"],"checks":[],"brief":{"why":"source boundary","what":"extract source","how":"reuse owner"}}],"integration_spec":"Integrate while keeping the original outcome"}}`},
 	} {
 		t.Run(tc.kind+tc.raw, func(t *testing.T) {
 			submission := call("submit_advice", tc.raw)
@@ -155,10 +155,11 @@ func checkAdvisorRejectedSubmissions(t *testing.T) {
 		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":[]}`},
 		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[],"integration_spec":"i"}}`},
 		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{}],"integration_spec":"i"}}`},
-		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["a"]}],"integration_spec":" "}}`},
-		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":[null]}],"integration_spec":"i"}}`},
-		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["a"],"deps":"a"}],"integration_spec":"i"}}`},
-		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["a"],"goal":"other"}],"integration_spec":"i"}}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"id":"a","title":"t","spec":"s","touches":["a"]}],"integration_spec":"i"}}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"title":"t","spec":"s","touches":["a"]}],"integration_spec":" "}}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"title":"t","spec":"s","touches":[null]}],"integration_spec":"i"}}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"title":"t","spec":"s","touches":["a"],"deps":"a"}],"integration_spec":"i"}}`},
+		{"failure", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{"tasks":[{"title":"t","spec":"s","touches":["a"],"goal":"other"}],"integration_spec":"i"}}`},
 		{"failure", `{"request_id":7,"verdict":"continue","reason":"r","instruction":"i"}`},
 		{"failure", `{"request_id":7,"verdict":"human","category":"outcome","need":"n","reason":"r","recommendation":"x"}`},
 		{"decision", `{"request_id":7,"verdict":"split","reason":"r","instruction":"i","split":{}}`},

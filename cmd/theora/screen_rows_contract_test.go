@@ -60,7 +60,7 @@ func checkScreenTaskInputLog(t *testing.T) {
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	question := consoleHumanQuestion(t, s, ref)
-	_, err := s.SelectExecution(t.Context(), store.ExecutionRequest{Scope: "task", Action: "start", Target: "g/t"})
+	_, err := s.SelectExecution(t.Context(), store.ExecutionRequest{Scope: "task", Action: "start", Target: "G-1/T-1"})
 	designOK(t, err)
 	run := seedRun(t, s, "implement", 1)
 	signals := screenSignals(t.Context(), project)
@@ -82,7 +82,7 @@ func checkScreenTaskInputLog(t *testing.T) {
 	compareEqual(t, len(runs), 1)
 	wire := runs[0].(map[string]any)["events"].([]any)[0].(map[string]any)
 	var httpRuns []struct{ Events []consoleRow }
-	decodeProjectJSON(t, consoleGet(t, s, project, "/api/log/g/t?run="+fmt.Sprint(run)), &httpRuns)
+	decodeProjectJSON(t, consoleGet(t, s, project, "/api/log/G-1/T-1?run="+fmt.Sprint(run)), &httpRuns)
 	compareEqual(t, len(httpRuns), 1)
 	for _, key := range []string{"label", "text", "inputs", "more"} {
 		compareEqual(t, wire[key], httpRuns[0].Events[0][key])
@@ -96,16 +96,18 @@ func checkScreenFirstRows(t *testing.T) {
 	testHome(t)
 	project, s := projectStore(t)
 	ctx := t.Context()
-	for _, goal := range []string{"done", "closed"} {
-		tasks := []graph.Task{{GoalID: goal, ID: "a", Title: "First", Status: graph.ReadyStatus}, {GoalID: goal, ID: "z", Title: "Last", Status: graph.ReadyStatus}}
-		designOK(t, s.AddGoal(ctx, graph.Goal{ID: goal, Title: goal}, tasks, nil))
+	for _, title := range []string{"done", "closed"} {
+		tasks := []graph.Task{{ID: "1", Title: "First", Spec: "s", Touches: []string{"a.txt"}, Status: graph.ReadyStatus}, {ID: "2", Title: "Last", Spec: "s", Touches: []string{"z.txt"}, Status: graph.ReadyStatus}}
+		_, _, err := s.RegisterGoal(ctx, graph.Goal{Title: title, Spec: "s"}, tasks, nil)
+		designOK(t, err)
 	}
 	db := compareDB(t, project)
-	compareSQL(t, db, "UPDATE tasks SET status='done',merged_commit='abc' WHERE goal_id='done'")
-	_, err := s.CloseGoal(ctx, "closed", "retired", "human")
+	compareSQL(t, db, "UPDATE tasks SET status='done',merged_commit='abc' WHERE goal_id='G-1'")
+	_, err := s.CloseGoal(ctx, "G-2", "retired", "human")
 	designOK(t, err)
-	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "open", Title: "Open"}, []graph.Task{{GoalID: "open", ID: "t", Title: "Current", Status: graph.ReadyStatus}}, []graph.Edge{{GoalID: "open", FromGoal: "done", From: "a", To: "t"}}))
-	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "empty", Title: "No tasks"}, nil, nil))
+	_, _, err = s.RegisterGoal(ctx, graph.Goal{Title: "Open", Spec: "s"}, []graph.Task{{ID: "1", Title: "Current", Spec: "s", Touches: []string{"t.txt"}, Status: graph.ReadyStatus}}, []graph.Edge{{FromGoal: "G-1", From: "T-1", To: "1"}})
+	designOK(t, err)
+	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "G-4", Title: "No tasks"}, nil, nil))
 	var snapshot map[string]any
 	decodeProjectJSON(t, consoleGet(t, s, project, "/api/snapshot"), &snapshot)
 	checkFirstScreenSnapshot(t, snapshot)
@@ -121,15 +123,15 @@ func checkScreenFirstRows(t *testing.T) {
 
 func checkScreenFinishedRevision(t *testing.T, signals *consoleSignals, events <-chan screenWire, project, rev string) {
 	db := compareDB(t, project)
-	compareSQL(t, db, "UPDATE tasks SET title='Changed open Task' WHERE goal_id='open'")
+	compareSQL(t, db, "UPDATE tasks SET title='Changed open Task' WHERE goal_id='G-3'")
 	signals.change(project, []string{"tasks"})
 	openRows := screenFind(t, screenBatch(t, events), "rows").data
 	compareEqual(t, openRows["finished"], nil)
 	for _, sql := range []string{
-		"UPDATE goals SET title='Changed finished' WHERE id='done'",
-		"UPDATE goals SET summary='Changed summary' WHERE id='closed'",
-		"UPDATE goals SET issue=42 WHERE id='done'",
-		"UPDATE tasks SET status='done',merged_commit='abc' WHERE goal_id='open'",
+		"UPDATE goals SET title='Changed finished' WHERE id='G-1'",
+		"UPDATE goals SET summary='Changed summary' WHERE id='G-2'",
+		"UPDATE goals SET issue=42 WHERE id='G-1'",
+		"UPDATE tasks SET status='done',merged_commit='abc' WHERE goal_id='G-3'",
 	} {
 		compareSQL(t, db, sql)
 		signals.change(project, []string{"tasks", "goals"})
@@ -140,7 +142,7 @@ func checkScreenFinishedRevision(t *testing.T, signals *consoleSignals, events <
 		}
 		rev = finished["rev"].(string)
 	}
-	compareSQL(t, db, "UPDATE tasks SET title='Only task title' WHERE goal_id='done'")
+	compareSQL(t, db, "UPDATE tasks SET title='Only task title' WHERE goal_id='G-1'")
 	signals.change(project, []string{"tasks"})
 	for _, row := range screenBatch(t, events) {
 		if row.event == "rows" && row.data["finished"] != nil {
@@ -158,7 +160,7 @@ func checkFirstScreenSnapshot(t *testing.T, view map[string]any) {
 	graphRows := view["graph_tasks"].([]any)
 	compareEqual(t, len(graphRows), 1)
 	predecessor := graphRows[0].(map[string]any)
-	compareEqual(t, []any{predecessor["goal"], predecessor["id"]}, []any{"done", "a"})
+	compareEqual(t, []any{predecessor["goal"], predecessor["id"]}, []any{"G-1", "T-1"})
 	keys := map[string]bool{}
 	for _, field := range []string{"tasks", "graph_tasks"} {
 		for _, raw := range view[field].([]any) {
@@ -166,11 +168,11 @@ func checkFirstScreenSnapshot(t *testing.T, view map[string]any) {
 			keys[row["goal"].(string)+"/"+row["id"].(string)] = true
 		}
 	}
-	compareEqual(t, keys, map[string]bool{"open/t": true, "done/a": true})
+	compareEqual(t, keys, map[string]bool{"G-3/T-7": true, "G-1/T-1": true})
 	goals := view["goals"].([]any)
 	compareEqual(t, len(goals), 1)
 	goal := goals[0].(map[string]any)
-	compareEqual(t, []any{goal["id"], goal["first_task"], goal["status"]}, []any{"open", "t", "open"})
+	compareEqual(t, []any{goal["id"], goal["first_task"], goal["status"]}, []any{"G-3", "T-7", "open"})
 	finished := view["finished"].(map[string]any)
 	compareEqual(t, []any{finished["goals"], finished["done"], finished["total"], len(finished)}, []any{float64(3), float64(3), float64(6), 4})
 	if rev, ok := finished["rev"].(string); !ok || len(rev) != 64 {
@@ -197,7 +199,7 @@ func checkScreenHumanQuestions(t *testing.T) {
 		compareEqual(t, row["project"], sources[i].ID)
 		checkScreenHumanInbox(t, row["snapshot"].(map[string]any), sources[i], [][3]int64{qa, qb}[i][1:])
 	}
-	out := projectRequest(designFresh(a, sa), "POST", "/task/tell?project="+sources[1].ID, "application/x-www-form-urlencoded", "task=g%2Ft&text=first+answer")
+	out := projectRequest(designFresh(a, sa), "POST", "/task/tell?project="+sources[1].ID, "application/x-www-form-urlencoded", "task=G-1%2FT-1&text=first+answer")
 	designStatus(t, out, 200, "")
 	signals.change(b, []string{"events", "task_inputs"})
 	changed := screenFind(t, screenBatch(t, events), "rows").data
@@ -206,7 +208,7 @@ func checkScreenHumanQuestions(t *testing.T) {
 	tasks := changed["tasks"].([]any)
 	compareEqual(t, len(tasks), 1)
 	task := tasks[0].(map[string]any)
-	compareEqual(t, []any{task["goal"], task["id"]}, []any{"g", "t"})
+	compareEqual(t, []any{task["goal"], task["id"]}, []any{"G-1", "T-1"})
 	questions := task["human_questions"].([]any)
 	compareEqual(t, len(questions), 1)
 	compareEqual(t, questions[0].(map[string]any)["seq"], float64(qb[1]))
@@ -230,9 +232,9 @@ func checkScreenHumanInbox(t *testing.T, data map[string]any, source consoleProj
 		row := raw.(map[string]any)
 		compareEqual(t, []any{row["kind"], row["project"], row["project_name"]}, []any{"human_question", source.ID, source.Name})
 		seq := int64(row["question_seq"].(float64))
-		goal, task := "g", "t"
+		goal, task := "G-1", "T-1"
 		if seq == want[len(want)-1] {
-			goal, task = "noise", "early"
+			goal, task = "G-2", "T-2"
 		}
 		compareEqual(t, []any{row["goal"], row["task"], row["text"], row["instruction"], row["reason"]}, []any{goal, task, nil, nil, nil})
 		if row["chat"] == nil || row["title"] == "" {
@@ -247,10 +249,10 @@ func checkScreenHumanInbox(t *testing.T, data map[string]any, source consoleProj
 
 func caseScreenRemovedKeys(t *testing.T) {
 	testHome(t)
-	old := consoleRow{"tasks": []consoleRow{{"goal": "g", "id": "a"}, {"goal": "g", "id": "b"}}, "goals": []consoleRow{{"id": "g"}}}
-	next := consoleRow{"tasks": []consoleRow{{"goal": "g", "id": "b"}}, "goals": []consoleRow{}}
+	old := consoleRow{"tasks": []consoleRow{{"goal": "G-1", "id": "T-1"}, {"goal": "G-1", "id": "T-2"}}, "goals": []consoleRow{{"id": "G-1"}}}
+	next := consoleRow{"tasks": []consoleRow{{"goal": "G-1", "id": "T-2"}}, "goals": []consoleRow{}}
 	got := screenRows(old, next)
-	want := consoleRow{"removed": consoleRow{"tasks": []consoleRow{{"goal": "g", "id": "a"}}, "goals": []consoleRow{{"goal": nil, "id": "g"}}}}
+	want := consoleRow{"removed": consoleRow{"tasks": []consoleRow{{"goal": "G-1", "id": "T-1"}}, "goals": []consoleRow{{"goal": nil, "id": "G-1"}}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%+v", got)
 	}
@@ -260,8 +262,8 @@ func caseScreenRowsOnlyChanged(t *testing.T) {
 	t.Run("ListRows", checkScreenListRead)
 	testHome(t)
 	project, s := projectStore(t)
-	tasks := []graph.Task{{GoalID: "g", ID: "a", Status: graph.ReadyStatus}, {GoalID: "g", ID: "b", Status: graph.ReadyStatus}}
-	if err := s.AddGoal(t.Context(), graph.Goal{ID: "g"}, tasks, nil); err != nil {
+	tasks := []graph.Task{{ID: "1", Title: "a", Spec: "s", Touches: []string{"a.txt"}, Status: graph.ReadyStatus}, {ID: "2", Title: "b", Spec: "s", Touches: []string{"b.txt"}, Status: graph.ReadyStatus}}
+	if _, _, err := s.RegisterGoal(t.Context(), graph.Goal{Title: "g", Spec: "s"}, tasks, nil); err != nil {
 		t.Fatal(err)
 	}
 	signals := screenSignals(t.Context(), project)
@@ -269,15 +271,15 @@ func caseScreenRowsOnlyChanged(t *testing.T) {
 	if event := nextScreen(t, events); event.event != "base" {
 		t.Fatal(event)
 	}
-	if _, err := s.StartRun(t.Context(), store.Run{GoalID: "g", TaskID: "a", Attempt: 1, Round: 1, Stage: "implement", StartedAt: time.Now()}); err != nil {
+	if _, err := s.StartRun(t.Context(), store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Round: 1, Stage: "implement", StartedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	transitionTask(t, s, graph.TaskRef{GoalID: "g", ID: "a"}, graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, graph.Event{Kind: graph.AttemptStarted})
 	signals.hub.commit(filepath.Join(project, ".theora", "data", "core.sqlite3"), []string{"tasks"})
 	batch := screenBatch(t, events)
 	rows := screenFind(t, batch, "rows").data
 	changed := rows["tasks"].([]any)
-	if len(changed) != 1 || changed[0].(map[string]any)["id"] != "a" {
+	if len(changed) != 1 || changed[0].(map[string]any)["id"] != "T-1" {
 		t.Fatal(rows)
 	}
 	counts := rows["counts"].(map[string]any)
@@ -353,7 +355,7 @@ func caseScreenBoardReuse(t *testing.T) {
 			before := src.last.data["tasks"].([]consoleRow)[0]["title"]
 			// No commit notice: only a board rebuild can observe this row change.
 			db := compareDB(t, project)
-			compareSQL(t, db, "UPDATE tasks SET title='Changed' WHERE goal_id='g' AND id='t'")
+			compareSQL(t, db, "UPDATE tasks SET title='Changed' WHERE goal_id='G-1' AND id='T-1'")
 			now := time.Now().UTC()
 			switch tc.day {
 			case "day":
@@ -483,7 +485,7 @@ func checkScreenListRead(t *testing.T) {
 	compareEqual(t, len(search["matches"].([]any)), 0)
 	spec := strings.Repeat("long body\n", 10000) + "body-only-needle changed-body"
 	db := compareDB(t, project)
-	compareSQL(t, db, "UPDATE tasks SET spec=? WHERE goal_id='source' AND id='one'", spec)
+	compareSQL(t, db, "UPDATE tasks SET spec=? WHERE goal_id='G-1' AND id='T-1'", spec)
 	signals.change(project, []string{"tasks"})
 	batch := screenBatch(t, events)
 	for _, message := range batch {
@@ -496,7 +498,7 @@ func checkScreenListRead(t *testing.T) {
 	checkListDetails(t, s, project, spec)
 	decodeProjectJSON(t, consoleGet(t, s, project, "/api/project-search?q=changed-body"), &search)
 	compareEqual(t, len(search["matches"].([]any)), 1)
-	compareSQL(t, db, "UPDATE tasks SET title='Changed' WHERE goal_id='source'")
+	compareSQL(t, db, "UPDATE tasks SET title='Changed' WHERE goal_id='G-1'")
 	signals.change(project, []string{"tasks"})
 	rows := screenFind(t, screenBatch(t, events), "rows").data
 	want = listTaskMetadata(t, s)
@@ -519,8 +521,8 @@ func TestScreenSourceRepoReuse(t *testing.T) {
 	originGit(t, repo, "config", "branch.main.remote", "origin")
 	originGit(t, repo, "config", "branch.main.merge", "refs/heads/main")
 	originGit(t, repo, "update-ref", "refs/remotes/origin/main", originGit(t, repo, "rev-parse", "HEAD"))
-	goal := graph.Goal{ID: "g", Title: "title", Spec: "spec", Issue: 9}
-	designOK(t, s.AddGoal(t.Context(), goal, []graph.Task{{GoalID: "g", ID: "t", Title: "task", Spec: "spec", Status: graph.ReadyStatus}}, nil))
+	goal := graph.Goal{ID: "G-1", Title: "title", Spec: "spec", Issue: 9}
+	designOK(t, s.AddGoal(t.Context(), goal, []graph.Task{{GoalID: "G-1", ID: "T-1", Title: "task", Spec: "spec", Status: graph.ReadyStatus}}, nil))
 	signals := screenSignals(t.Context(), dir)
 	events := openScreen(t, signals, dir, "")
 	base := awaitSignal(t, events)
@@ -530,7 +532,7 @@ func TestScreenSourceRepoReuse(t *testing.T) {
 	originGit(t, repo, "remote", "set-url", "origin", "https://github.com/team/changed.git")
 	// A board rebuild in an ordinary batch still uses the last connection's URL.
 	db := compareDB(t, dir)
-	compareSQL(t, db, "UPDATE goals SET title='Changed' WHERE id='g'")
+	compareSQL(t, db, "UPDATE goals SET title='Changed' WHERE id='G-1'")
 	signals.change(dir, []string{"goals"})
 	rows := screenFind(t, screenBatch(t, events), "rows")
 	compareEqual(t, rows.data["goals"].([]any)[0].(map[string]any)["title"], "Changed")
@@ -729,7 +731,7 @@ func caseScreenEngineFailure(t *testing.T) {
 	}
 	path := filepath.Join(b, ".theora", "data", "run.state")
 	writeTestFile(t, path, "invalid")
-	if _, err := sb.UpdateGoal(t.Context(), []byte(`{"id":"g","update":[{"id":"t","title":"B changed while engine unreadable"}]}`), "human"); err != nil {
+	if _, err := sb.UpdateGoal(t.Context(), []byte(`{"id":"G-1","update":[{"id":"T-1","title":"B changed while engine unreadable"}]}`), "human"); err != nil {
 		t.Fatal(err)
 	}
 	signals.change(b, []string{"run.state", "tasks"})
@@ -744,7 +746,7 @@ func caseScreenEngineFailure(t *testing.T) {
 	}
 	again := nextScreen(t, openScreen(t, signals, a, "?project="+bid+","+cid))
 	checkScreenEngineBase(t, again, bid)
-	if _, err := sc.UpdateGoal(t.Context(), []byte(`{"id":"g","update":[{"id":"t","title":"C still updates"}]}`), "human"); err != nil {
+	if _, err := sc.UpdateGoal(t.Context(), []byte(`{"id":"G-1","update":[{"id":"T-1","title":"C still updates"}]}`), "human"); err != nil {
 		t.Fatal(err)
 	}
 	signals.change(c, []string{"tasks"})

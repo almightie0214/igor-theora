@@ -22,10 +22,10 @@ it('distinguishes first read, failure, partial zero, confirmed zero and stale ro
   await act(async () => requests.calls[2].reply(result('needle', [])));
   await screen.findByText('일치하는 Task가 없습니다.');
   act(() => f.store.tables({ project: 'A', tables: ['tasks'] })); await waitFor(() => expect(requests.calls).toHaveLength(4));
-  await act(async () => requests.calls[3].reply(result('needle', [task()]))); await screen.findByText('Task t');
+  await act(async () => requests.calls[3].reply(result('needle', [task()]))); await screen.findByText('Task T-1');
   const table = screen.getByRole('grid');
   act(() => f.store.tables({ project: 'A', tables: ['task_edges'] })); await waitFor(() => expect(requests.calls).toHaveLength(5));
   expect(screen.getByText('새로고침 중')).toBeTruthy(); expect(screen.getByRole('grid')).toBe(table);
   await act(async () => requests.calls[4].reply({ error: 'refresh failure' }, 500));
-  expect(screen.getByText(/마지막 확인/).closest('[role="alert"]')?.textContent).toContain('refresh failure'); expect(screen.getByText('Task t')).toBeTruthy();
+  expect(screen.getByText(/마지막 확인/).closest('[role="alert"]')?.textContent).toContain('refresh failure'); expect(screen.getByText('Task T-1')).toBeTruthy();
 });

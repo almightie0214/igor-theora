@@ -56,11 +56,11 @@ it('does not render unchanged GraphScreen Goals/nodes after SSE and search re-re
   await waitFor(() => expect(store.nodeReads.size).toBe(12));
   const before = new Map(store.nodeReads);
   await act(async () => store.rows({ source: 'A', tasks: [
-    { id: 'b', goal: 'g', seq: 2, title: 'Updated title', status: 'done', links: ['a'], waits: [], execution: { selected: true } },
+    { id: 'T-2', goal: 'G-1', seq: 2, title: 'Updated title', status: 'done', links: ['T-1'], waits: [], execution: { selected: true } },
   ] }));
   await waitFor(() => expect(requests.calls).toHaveLength(2));
   await act(async () => replySearch(requests, 1, store));
-  const changed = '["A","g"]:' + key('b');
+  const changed = '["A","G-1"]:' + key('T-2');
   expect(store.nodeReads.get(changed)).toBeGreaterThan(before.get(changed)!);
   for (const [identity, count] of before) {
     if (identity !== changed) expect(store.nodeReads.get(identity), identity).toBe(count);

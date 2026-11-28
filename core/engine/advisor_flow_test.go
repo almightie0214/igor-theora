@@ -50,10 +50,10 @@ func checkAdvisorProducerBit(t *testing.T) { synctest.Test(t, bubblecheckAdvisor
 
 func bubblecheckAdvisorProducerBit(t *testing.T) {
 	f := flowFixture(t)
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return advisorReply(flowRequestID(req), "ok"), nil
 	})
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		hasQuestion := false
 		for _, tool := range req.Tools {
 			hasQuestion = hasQuestion || tool.Name == "ask_reviewer"
@@ -88,11 +88,11 @@ func checkAdvisorQuestionFlow(t *testing.T) { synctest.Test(t, bubblecheckAdviso
 func bubblecheckAdvisorQuestionFlow(t *testing.T) {
 	f := flowFixture(t)
 	seedHumanHistory(t, f)
-	if err := f.db.Tell(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "첫 실행 전 방향 지시 원문", "human"); err != nil {
+	if err := f.db.Tell(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, "첫 실행 전 방향 지시 원문", "human"); err != nil {
 		t.Fatal(err)
 	}
 	entered, release := make(chan struct{}), make(chan struct{})
-	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, requestText(req), "첫 실행 전 방향 지시 원문")
 		close(entered)
 		select {
@@ -102,7 +102,7 @@ func bubblecheckAdvisorQuestionFlow(t *testing.T) {
 		}
 		return advisorReply(flowRequestID(req), "answer"), nil
 	})
-	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
 			return response(toolCall("ask_reviewer", map[string]any{"question": "구현 질문 원문", "context": "다른 작업은 계속할 수 있다"})), nil
@@ -114,7 +114,7 @@ func bubblecheckAdvisorQuestionFlow(t *testing.T) {
 			}
 			return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": "답 전에 진행"})), nil
 		case 2:
-			data, err := os.ReadFile(filepath.Join(f.dir, ".theora", "worktrees", "g1--t1--a1", "t1.txt"))
+			data, err := os.ReadFile(filepath.Join(f.dir, ".theora", "worktrees", "G-1--T-1--a1", "t1.txt"))
 			if err != nil || string(data) != "답 전에 진행" {
 				t.Errorf("parent did not work before answer: %s %v", data, err)
 			}
@@ -143,7 +143,7 @@ func checkAdvisorRedirectFlow(t *testing.T) { synctest.Test(t, bubblecheckAdviso
 func bubblecheckAdvisorRedirectFlow(t *testing.T) {
 	f := flowFixture(t)
 	seedHumanHistory(t, f)
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if id := flowRequestID(req); id != 0 {
 			verdict := "redirect"
 			if strings.Contains(req.Items[0].Text, "지시를 거절하는 근거") {
@@ -154,7 +154,7 @@ func bubblecheckAdvisorRedirectFlow(t *testing.T) {
 		requireText(t, requestText(req), "# Advisor history", `"verdict":"redirect"`, "소유 writer에서 처리한다", "지시를 거절하는 근거")
 		return passReview(), nil
 	})
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(flowDecision("원래 방향")), nil
 		}
@@ -172,7 +172,7 @@ func bubblecheckAdvisorRedirectFlow(t *testing.T) {
 		return writeSubmit("t1.txt", "원래 방향 유지"), nil
 	})
 	f.done()
-	if len(runsAt(f.runs("t1"), "review")) != 1 {
+	if len(runsAt(f.runs("T-1"), "review")) != 1 {
 		t.Fatal("advisor became a review finding")
 	}
 }
@@ -181,10 +181,10 @@ func checkAdvisorFailureHistory(t *testing.T) { synctest.Test(t, bubblecheckAdvi
 
 func bubblecheckAdvisorFailureHistory(t *testing.T) {
 	f := flowFixture(t)
-	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return codex.Response{}, codex.ErrProviderUnavailable
 	})
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("ask_reviewer", map[string]any{"question": "실패한 질문 원문"})), nil
 		}
@@ -206,7 +206,7 @@ func bubblecheckAdvisorSourceGap(t *testing.T) {
 	f := flowFixture(t)
 	a := laneAttempt(t, f)
 	scopeSQL(t, f, "CREATE TRIGGER stop_advisor BEFORE INSERT ON runs WHEN NEW.stage='advisor' BEGIN SELECT RAISE(ABORT,'request interrupted'); END")
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(flowDecision("중단")), nil
 	})
 	if err := f.e.implement(f.ctx, a); err == nil {
@@ -217,7 +217,7 @@ func bubblecheckAdvisorSourceGap(t *testing.T) {
 		t.Fatal("wrong interruption boundary", decisions, err)
 	}
 	scopeSQL(t, f, "DROP TRIGGER stop_advisor")
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if id := flowRequestID(req); id != 0 {
 			return advisorReply(id, "redirect"), nil
 		}
@@ -226,10 +226,10 @@ func bubblecheckAdvisorSourceGap(t *testing.T) {
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if children := laneRows(t, f, a.runID); len(children) != 0 || f.provider.count("t1/reviewer") != 0 {
+	if children := laneRows(t, f, a.runID); len(children) != 0 || f.provider.count("T-1/reviewer") != 0 {
 		t.Fatal("reset executed a parentless request", children)
 	}
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return writeSubmit("t1.txt", "재진입 뒤 판단 합류"), nil
 	})
 	f.done()
@@ -238,7 +238,7 @@ func bubblecheckAdvisorSourceGap(t *testing.T) {
 		t.Fatal("parent did not complete missing request", children)
 	}
 	inputs, err := f.db.TaskInputHistory(f.ctx, ref(a.task))
-	if err != nil || len(inputs) != 1 || f.provider.count("t1/reviewer") != 2 {
+	if err != nil || len(inputs) != 1 || f.provider.count("T-1/reviewer") != 2 {
 		t.Fatal("source/result duplicated", inputs, err)
 	}
 }
@@ -249,10 +249,10 @@ func bubblecheckAdvisorHumanSubmit(t *testing.T) {
 	f := flowFixture(t)
 	entered := make(chan time.Duration, 10)
 	f.e.deps.Clock = answerClock{f.clock, entered}
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return advisorReply(flowRequestID(req), "human"), nil
 	})
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("ask_reviewer", map[string]any{"question": "사용자 결과 선택"})), nil
 		}
@@ -262,14 +262,14 @@ func bubblecheckAdvisorHumanSubmit(t *testing.T) {
 	if d := awaitSignal(t, f.waitCtx, entered); d != 20*time.Minute {
 		t.Fatal(d)
 	}
-	job := f.e.active[taskKey{"g1", "t1"}]
+	job := f.e.active[taskKey{"G-1", "T-1"}]
 	f.clock.advance(20 * time.Minute)
 	awaitAttempt(f, job)
 	f.tick()
-	if task := f.task("t1"); task.Status != graph.Paused || task.PauseReason != graph.AnswerWait {
+	if task := f.task("T-1"); task.Status != graph.Paused || task.PauseReason != graph.AnswerWait {
 		t.Fatal("submit bypassed human wait", task)
 	}
-	if len(runsAt(f.runs("t1"), "capture")) != 0 {
+	if len(runsAt(f.runs("T-1"), "capture")) != 0 {
 		t.Fatal("unanswered submit was captured")
 	}
 }
@@ -285,12 +285,12 @@ func checkAdvisorLaneRow(t *testing.T, fail bool) {
 	if fail {
 		scopeSQL(t, f, "CREATE TRIGGER fail_advisor_finish BEFORE UPDATE ON runs WHEN OLD.stage='advisor' BEGIN SELECT RAISE(ABORT,'advisor finish failed'); END")
 	}
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return advisorReply(flowRequestID(req), "redirect"), nil
 	})
 	laneCalls := 0
 	parentSaw := false
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if laneRequestIndex(req) != 0 {
 			laneCalls++
 			if laneCalls == 1 {

@@ -15,7 +15,7 @@ func checkTaskInputWait(t *testing.T) {
 	ref := addTasks(t, s)
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	ctx := context.Background()
-	if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='a'`); err != nil {
+	if _, err := s.db.Exec(`UPDATE tasks SET execution_selected=1 WHERE goal_id='G-1' AND id='T-1'`); err != nil {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 1, 1, 0, 0, 0, 123, time.UTC)

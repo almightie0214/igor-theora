@@ -38,7 +38,7 @@ func TestReadURLRoles(t *testing.T) {
 	} {
 		t.Run(tc.name, parallelFixtureBubble(func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
-			a := f.e.newAttempt(f.task("t1"), nil)
+			a := f.e.newAttempt(f.task("T-1"), nil)
 			a.stage = tc.stage
 			if tc.done {
 				a.task.Status = graph.Done
@@ -46,9 +46,9 @@ func TestReadURLRoles(t *testing.T) {
 			if tc.noTask {
 				a.task.ID = ""
 			}
-			dir := WebCacheDir(f.dir, "g1", "t1")
+			dir := WebCacheDir(f.dir, "G-1", "T-1")
 			if tc.blockedDir {
-				f.write(filepath.Join(".theora", "web", "g1", "t1"), "not a directory")
+				f.write(filepath.Join(".theora", "web", "G-1", "T-1"), "not a directory")
 			}
 			spec := f.e.roleSpec(f.ctx, a, tc.role, f.e.settings())
 			if spec.Web != nil {
@@ -83,7 +83,7 @@ func requireReadURLDeny(t *testing.T, spec agent.Spec) {
 
 func requireReadURLAccess(t *testing.T, f *fixture, spec agent.Spec, task string) {
 	t.Helper()
-	want := WebCacheDir(f.dir, "g1", task)
+	want := WebCacheDir(f.dir, "G-1", task)
 	if spec.Web == nil {
 		t.Fatal("missing web access")
 	}
@@ -108,11 +108,11 @@ func checkReadURLSharedAccess(t *testing.T) {
 		{"reviewer", "goal_review"}, {"advisor", "advisor"}, {"cause", "cause"},
 	} {
 		a.stage = tc.stage
-		if err := os.RemoveAll(WebCacheDir(f.dir, "g1", "t1")); err != nil {
+		if err := os.RemoveAll(WebCacheDir(f.dir, "G-1", "T-1")); err != nil {
 			t.Fatal(err)
 		}
 		spec := f.e.roleSpec(f.ctx, a, tc.role, f.e.settings())
-		requireReadURLAccess(t, f, spec, "t1")
+		requireReadURLAccess(t, f, spec, "T-1")
 	}
 	a.stage = "implement"
 	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.LanesGoal, TaskID: store.LanesTask, ParentRun: a.runID, Stage: "implement", Attempt: 1, StartedAt: f.clock.Now()})
@@ -120,17 +120,17 @@ func checkReadURLSharedAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	lane := &laneState{index: 1, runID: id, paths: []string{"t1.txt"}}
-	if err := os.RemoveAll(WebCacheDir(f.dir, "g1", "t1")); err != nil {
+	if err := os.RemoveAll(WebCacheDir(f.dir, "G-1", "T-1")); err != nil {
 		t.Fatal(err)
 	}
 	spec := f.e.laneSpec(f.ctx, a, lane, []agent.Lane{{Paths: lane.paths, Brief: "Implement task"}}, f.e.settings())
 	if !spec.Lane {
 		t.Fatal("lane spec lost lane identity")
 	}
-	requireReadURLAccess(t, f, spec, "t1")
+	requireReadURLAccess(t, f, spec, "T-1")
 	// A later attempt and another Task still use this Engine's flight owner.
 	a.task.Attempt++
-	requireReadURLAccess(t, f, f.e.roleSpec(f.ctx, a, "reviewer", f.e.settings()), "t1")
+	requireReadURLAccess(t, f, f.e.roleSpec(f.ctx, a, "reviewer", f.e.settings()), "T-1")
 	a.task.ID = "another-task"
 	requireReadURLAccess(t, f, f.e.roleSpec(f.ctx, a, "implementer", f.e.settings()), "another-task")
 }
@@ -139,7 +139,7 @@ func checkReadURLLaneRequest(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := laneAttempt(t, f)
 	seen := make(chan bool, 1)
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		seen <- laneRequestIndex(req) == 1 && readURLToolPresent(req)
 		return writeSubmit("t1.txt", "lane edit\n"), nil
 	})
@@ -191,18 +191,18 @@ func checkReadURLGoalReviewClose(t *testing.T) {
 	git := &readURLPreparationGit{Git: f.git, entered: make(chan struct{}), release: make(chan struct{})}
 	f.e.deps.Git = git
 	seen := make(chan bool, 1)
-	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		seen <- readURLToolPresent(req)
 		return rejectReview(), nil
 	})
 	f.until(func() bool { return f.e.goalReview != nil })
 	awaitSignal(t, f.waitCtx, git.entered)
-	for _, id := range []string{"t1", "t2"} {
+	for _, id := range []string{"T-1", "T-2"} {
 		if f.task(id).Status != graph.Done {
 			t.Fatalf("review started before prerequisite %s finished", id)
 		}
 	}
-	cache := WebCacheDir(f.dir, "g1", "goal-review")
+	cache := WebCacheDir(f.dir, "G-1", "T-3")
 	if _, err := os.Stat(cache); !os.IsNotExist(err) {
 		t.Fatalf("cache created before roleSpec: %v", err)
 	}
@@ -211,10 +211,10 @@ func checkReadURLGoalReviewClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	if _, err := other.CloseGoal(f.ctx, "g1", "close during preparation", "human"); !errors.Is(err, store.ErrGoalHasRunningTask) {
+	if _, err := other.CloseGoal(f.ctx, "G-1", "close during preparation", "human"); !errors.Is(err, store.ErrGoalHasRunningTask) {
 		t.Fatalf("close did not reject open goal-review run: %v", err)
 	}
-	if task := f.task("goal-review"); task.Status != graph.ReadyStatus {
+	if task := f.task("T-3"); task.Status != graph.ReadyStatus {
 		t.Fatalf("rejected close changed task: %+v", task)
 	}
 	close(git.release)
@@ -227,20 +227,20 @@ func checkReadURLGoalReviewClose(t *testing.T) {
 
 func assertReadURLReviewClosed(t *testing.T, f *fixture, other *store.Store, cache string) {
 	t.Helper()
-	runs := f.runs("goal-review")
+	runs := f.runs("T-3")
 	if len(runs) != 1 || runs[0].Status != "succeeded" || !strings.Contains(runs[0].Result, `"verdict":"changes_requested"`) {
 		t.Fatalf("review did not finish with findings: %+v; %s", runs, f.log.String())
 	}
 	if info, err := os.Stat(cache); err != nil || !info.IsDir() {
 		t.Fatalf("review did not create cache: %v %v", info, err)
 	}
-	if task := f.task("goal-review"); task.Status != graph.ReadyStatus {
+	if task := f.task("T-3"); task.Status != graph.ReadyStatus {
 		t.Fatalf("review unexpectedly completed task: %+v", task)
 	}
-	if n, err := other.CloseGoal(f.ctx, "g1", "close after review", "human"); err != nil || n != 1 {
+	if n, err := other.CloseGoal(f.ctx, "G-1", "close after review", "human"); err != nil || n != 1 {
 		t.Fatalf("close after run completion: count=%d err=%v", n, err)
 	}
-	if err := RemoveGoalWebCache(f.dir, "g1"); err != nil {
+	if err := RemoveGoalWebCache(f.dir, "G-1"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(cache); !os.IsNotExist(err) {
@@ -249,8 +249,8 @@ func assertReadURLReviewClosed(t *testing.T, f *fixture, other *store.Store, cac
 	f.tick()
 	synctest.Wait()
 	f.tick()
-	if task := f.task("goal-review"); task.Status != graph.Blocked || len(f.runs("goal-review")) != 1 || f.provider.count("goal-review/reviewer") != 1 {
-		t.Fatalf("closed goal-review restarted: %+v %+v", task, f.runs("goal-review"))
+	if task := f.task("T-3"); task.Status != graph.Blocked || len(f.runs("T-3")) != 1 || f.provider.count("T-3/reviewer") != 1 {
+		t.Fatalf("closed goal-review restarted: %+v %+v", task, f.runs("T-3"))
 	}
 	if _, err := os.Stat(cache); !os.IsNotExist(err) {
 		t.Fatalf("tick recreated deleted cache: %v", err)

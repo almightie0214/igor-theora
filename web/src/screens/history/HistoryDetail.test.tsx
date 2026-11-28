@@ -57,7 +57,7 @@ const taskRow = (title: string) => within(screen.getByRole('grid', { name: '작�
 it('toggles foreign done rows beside the list, keeps Goal-tab button open-only, and restores row focus and scroll on close/back/forward', async () => {
   const user = userEvent.setup();
   const foreignTask: Task = {
-    project: 'B', goal: 'g', goal_seq: 2, goal_title: 'Beta Goal', id: 't', seq: 1,
+    project: 'B', goal: 'G-2', goal_seq: 2, goal_title: 'Beta Goal', id: 'T-1', seq: 1,
     title: 'Beta Task', status: 'done', attempt: 0, merged_commit: '0123456789abcdef',
     updated_at: second.updated_at,
   };
@@ -88,7 +88,7 @@ it('toggles foreign done rows beside the list, keeps Goal-tab button open-only, 
   const goalTaskBtn = await within(detail).findByRole('button', { name: /T-1 \| Beta Task/ });
   await user.click(goalTaskBtn);
   expect(screen.getByRole('region', { name: 'Task 상세' })).toBeTruthy();
-  expect(location.pathname).toBe('/task/g/t');
+  expect(location.pathname).toBe('/task/G-2/T-1');
 
   // Re-clicking the selected done row closes to the same page/search/project and restores focus and scroll.
   await user.click(row);
@@ -124,14 +124,14 @@ it('toggles foreign done rows beside the list, keeps Goal-tab button open-only, 
 it.each(['tasks', 'goals'] as const)('keeps direct off-page detail, source, full list URL, expand/close and view history for view=%s', async view => {
   const user = userEvent.setup();
   const offPage: Task = {
-    project: 'B', goal: 'off', goal_seq: 9, goal_title: 'Off-Page Goal', id: 't00', seq: 1,
+    project: 'B', goal: 'G-9', goal_seq: 9, goal_title: 'Off-Page Goal', id: 'T-10', seq: 1,
     title: 'Off-Page Task', status: 'done', attempt: 0, merged_commit: '0123456789abcdef',
     updated_at: second.updated_at,
   };
   const server = new Server();
-  server.taskDetails.set('B/off/t00', offPage);
+  server.taskDetails.set('B/G-9/T-10', offPage);
   server.data = { ...server.data, total: 52 };
-  const direct = `/task/off/t00?source=B&from=done&project=A&q=keep&view=${view}&page=2&sort=attempt&dir=asc`;
+  const direct = `/task/G-9/T-10?source=B&from=done&project=A&q=keep&view=${view}&page=2&sort=attempt&dir=asc`;
   const f = mount(direct, server);
 
   const grid = await screen.findByRole('grid', { name: '작업 이력' });
@@ -163,12 +163,12 @@ it('auto-expands the addressed Goal once on direct view=goals detail, keeps manu
   const user = userEvent.setup();
   const server = new Server();
   const betaTask: Task = {
-    project: 'B', goal: 'g', goal_seq: 2, goal_title: 'Beta Goal', id: 't00', seq: 1,
+    project: 'B', goal: 'G-2', goal_seq: 2, goal_title: 'Beta Goal', id: 'T-10', seq: 1,
     title: 'Beta Direct Task', status: 'done', attempt: 1, merged_commit: 'abcdef1234567890',
     updated_at: second.updated_at,
   };
   server.data = { ...server.data, rows: [betaTask], groups: [group(betaTask)], total: 1 };
-  const f = mount('/task/g/t00?source=B&from=done&project=B&q=keep&view=goals&sort=goal&dir=asc&page=1', server);
+  const f = mount('/task/G-2/T-10?source=B&from=done&project=B&q=keep&view=goals&sort=goal&dir=asc&page=1', server);
 
   const detail = await screen.findByRole('region', { name: 'Task 상세' });
   await within(detail).findByRole('heading', { name: 'Beta Direct Task' });

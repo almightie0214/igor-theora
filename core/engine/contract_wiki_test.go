@@ -152,7 +152,7 @@ func wikiState(t *testing.T, f *fixture) (request, failures int) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.QueryRowContext(f.waitCtx, `SELECT wiki_request,wiki_failures FROM goals WHERE id='g1'`).Scan(&request, &failures); err != nil {
+	if err := db.QueryRowContext(f.waitCtx, `SELECT wiki_request,wiki_failures FROM goals WHERE id='G-1'`).Scan(&request, &failures); err != nil {
 		t.Fatal(err)
 	}
 	return request, failures
@@ -161,17 +161,17 @@ func wikiState(t *testing.T, f *fixture) (request, failures int) {
 func wikiRequest(t *testing.T, review bool) {
 
 	tasks := oneTask()
-	last, stage := "t1", "merge"
+	last, stage := "T-1", "merge"
 	if review {
-		tasks = append(tasks, graph.Task{ID: "t2", Touches: []string{"t2.txt"}})
-		last, stage = "goal-review", "goal_review"
+		tasks = append(tasks, graph.Task{ID: "T-2", Touches: []string{"t2.txt"}})
+		last, stage = "T-3", "goal_review"
 	}
 	f := newFixture(t, tasks, nil)
 	executionSQL(t, f, `CREATE TRIGGER hold_wiki_done BEFORE UPDATE OF status ON tasks
 		WHEN NEW.id='`+last+`' AND NEW.status='done'
 		BEGIN SELECT RAISE(ABORT,'hold wiki completion'); END`)
 	waitLandingError(t, f, "hold wiki completion")
-	run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "g1", ID: last}, stage)
+	run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "G-1", ID: last}, stage)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func wikiRequest(t *testing.T, review bool) {
 		t.Fatalf("wiki request changed after completion retry: %d, failures=%d; want %d", got, failures, request)
 	}
 	pending, err := f.db.PendingWiki(f.ctx)
-	if err != nil || !reflect.DeepEqual(pending, []string{"g1"}) {
+	if err != nil || !reflect.DeepEqual(pending, []string{"G-1"}) {
 		t.Fatalf("completed goal request missing: %v %v", pending, err)
 	}
 }
@@ -220,7 +220,7 @@ func wikiAdmission(t *testing.T) {
 			case "no-request":
 				executionSQL(t, f, `UPDATE goals SET wiki_request=0`)
 			case "processed":
-				g.processed["g1"] = true
+				g.processed["G-1"] = true
 			case "publishing":
 				f.provider.set("wiki/librarian", func(context.Context, codex.Request, int) (codex.Response, error) {
 					return wikiSubmitPage(wikiIndex), nil
@@ -266,14 +266,14 @@ func wikiPackets(t *testing.T) {
 			}
 			f, g := wikiNew(t, files)
 			g.lastBase = f.base
-			f.write(".theora/lessons/g1.pairs.md", "Original review and correction pair.")
+			f.write(".theora/lessons/G-1.pairs.md", "Original review and correction pair.")
 			f.provider.set("wiki/librarian", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				runs := wikiRuns(t, f)
-				if string(wikiNotes(t, f, runs[len(runs)-1].ID)["wiki_goals"]) != `["g1"]` {
+				if string(wikiNotes(t, f, runs[len(runs)-1].ID)["wiki_goals"]) != `["G-1"]` {
 					t.Error("goals were not recorded before the librarian request")
 				}
 				packet := requestText(req)
-				requireText(t, packet, "g1", "Fixture", f.task("t1").MergedCommit, "Original review and correction pair.", "- t1.txt")
+				requireText(t, packet, "G-1", "Fixture", f.task("T-1").MergedCommit, "Original review and correction pair.", "- t1.txt")
 				if update {
 					requireText(t, packet, "모드: 갱신", "docs/wiki/topic.md", "duplicate", "missing-page", "Project index.", `docs/wiki/topic.md: missing repository path "docs/deleted.md"`)
 				} else {
@@ -287,12 +287,12 @@ func wikiPackets(t *testing.T) {
 				t.Fatalf("wiki run failed: %+v", run)
 			}
 			notes := wikiNotes(t, f, run.ID)
-			if string(notes["wiki_goals"]) != `["g1"]` || string(notes["wiki_commit"]) != `"`+strings.Repeat("a", 40)+`"` {
+			if string(notes["wiki_goals"]) != `["G-1"]` || string(notes["wiki_commit"]) != `"`+strings.Repeat("a", 40)+`"` {
 				t.Fatalf("wiki success notes: %+v", notes)
 			}
 			g.mu.Lock()
 			defer g.mu.Unlock()
-			if g.base != run.BaseCommit || !reflect.DeepEqual(g.goals, []string{"g1"}) || string(g.committed["docs/wiki/index.md"].Data) != wikiIndex {
+			if g.base != run.BaseCommit || !reflect.DeepEqual(g.goals, []string{"G-1"}) || string(g.committed["docs/wiki/index.md"].Data) != wikiIndex {
 				t.Fatalf("wrong commit inputs: %s %v %+v", g.base, g.goals, g.committed)
 			}
 			if _, err := os.Stat(filepath.Join(f.dir, ".theora", "worktrees", "wiki")); !os.IsNotExist(err) {
@@ -342,21 +342,21 @@ func bubblewikiBatch(t *testing.T) {
 	g := &wikiRunGit{Git: f.git, processed: map[string]bool{}}
 	f.deps.Git = g
 	f.write(".theora/roles/librarian/agent.md", strings.Repeat("Document current repository knowledge and reasons. ", 180))
-	f.goalID = "g2"
-	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "Second goal", Spec: "More knowledge", Design: secondDesign}, []graph.Task{{GoalID: "g2", ID: "other", Title: "Other task", Spec: "Implement other", Status: graph.Pending, Touches: []string{"other.txt"}}}, nil); err != nil {
+	f.goalID = "G-2"
+	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "G-2", Title: "Second goal", Spec: "More knowledge", Design: secondDesign}, []graph.Task{{GoalID: "G-2", ID: "T-2", Title: "Other task", Spec: "Implement other", Status: graph.Pending, Touches: []string{"t2.txt"}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.done()
 	f.waitJobs()
 	f.deps.Roles.Librarian = Role{Provider: "codex", Model: "librarian", ContextTokens: 166667}
 	f.e = New(f.deps)
-	f.write(".theora/lessons/g1.pairs.md", strings.Repeat("가", 7000))
-	f.write(".theora/lessons/g2.pairs.md", strings.Repeat("나", 7000)+"LESSON_END")
+	f.write(".theora/lessons/G-1.pairs.md", strings.Repeat("가", 7000))
+	f.write(".theora/lessons/G-2.pairs.md", strings.Repeat("나", 7000)+"LESSON_END")
 	f.provider.set("wiki/librarian", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		packet := requestText(req)
-		requireText(t, packet, "Goal g1", "Goal g2", "Second goal", f.task("other").MergedCommit)
-		_, goalSections, _ := strings.Cut(packet, "\n## Goal g1 — ")
-		first, second, _ := strings.Cut(goalSections, "\n## Goal g2 — ")
+		requireText(t, packet, "Goal G-1", "Goal G-2", "Second goal", f.task("T-2").MergedCommit)
+		_, goalSections, _ := strings.Cut(packet, "\n## Goal G-1 — ")
+		first, second, _ := strings.Cut(goalSections, "\n## Goal G-2 — ")
 		if !strings.Contains(first, "\n설계:\n"+firstDesign+"\n\n교훈:") || !strings.Contains(second, "\n설계:\n"+secondDesign+"\n\n교훈:") {
 			t.Error("each Goal section must contain its entire card design, including its last sentence")
 		}
@@ -367,12 +367,12 @@ func bubblewikiBatch(t *testing.T) {
 	})
 	f.tick()
 	run := wikiFinish(t, f)
-	if run.Status != "succeeded" || string(wikiNotes(t, f, run.ID)["wiki_goals"]) != `["g1","g2"]` || len(wikiRuns(t, f)) != 1 {
+	if run.Status != "succeeded" || string(wikiNotes(t, f, run.ID)["wiki_goals"]) != `["G-1","G-2"]` || len(wikiRuns(t, f)) != 1 {
 		t.Fatalf("requests were not batched: %+v", run)
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if !reflect.DeepEqual(g.goals, []string{"g1", "g2"}) {
+	if !reflect.DeepEqual(g.goals, []string{"G-1", "G-2"}) {
 		t.Fatalf("commit lost batched goals: %v", g.goals)
 	}
 }
@@ -396,7 +396,7 @@ func bubblewikiDropped(t *testing.T) {
 	f.e = New(f.deps)
 	f.tick()
 	second := wikiFinish(t, f)
-	if second.Status != "succeeded" || second.ID == first.ID || string(wikiNotes(t, f, second.ID)["wiki_goals"]) != `["g1"]` {
+	if second.Status != "succeeded" || second.ID == first.ID || string(wikiNotes(t, f, second.ID)["wiki_goals"]) != `["G-1"]` {
 		t.Fatalf("dropped success did not return its goals to a new run: %+v", second)
 	}
 }
@@ -474,7 +474,7 @@ func bubblewikiRepeatIdle(t *testing.T) {
 	f.waitJobs()
 	f.write(".theora/roles/librarian/agent.md", strings.Repeat("Document current repository knowledge and reasons. ", 180))
 	f.deps.Roles.Librarian = Role{Provider: "codex", Model: "librarian", ContextTokens: 166667}
-	executionSQL(t, f, `UPDATE goals SET wiki_failures=1 WHERE id='g1'`)
+	executionSQL(t, f, `UPDATE goals SET wiki_failures=1 WHERE id='G-1'`)
 	f.provider.set("wiki/librarian", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return wikiSubmitPage(wikiIndex), nil
 	})
@@ -522,7 +522,7 @@ func bubblewikiResetOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.AppendEvent(f.ctx, id, "note", `{"wiki_goals":["g1"]}`, f.clock.Now()); err != nil {
+	if err := f.db.AppendEvent(f.ctx, id, "note", `{"wiki_goals":["G-1"]}`, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.git.AddWorktree(f.ctx, f.e.wikiTree(), "", f.head()); err != nil {

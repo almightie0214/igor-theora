@@ -69,7 +69,7 @@ it('keeps successful write bodies, switches read output to results, and retries 
   expect(f.reads.some(path => path.includes('event=4'))).toBe(false);
   const held = f.hold(3); await user.click(button(/모델.*said/));
   await screen.findByText('불러오는 중…');
-  await navigate('/task/g/t?source=A&q=next');
+  await navigate('/task/G-1/T-1?source=A&q=next');
   await screen.findByText('current', { selector: 'strong' });
   await act(async () => held.resolve(Response.json({ text: 'stale' })));
   expect(screen.queryByText('stale')).toBeNull();
@@ -79,7 +79,7 @@ it('focuses a nested run address, round-trips raw text and copies the selected p
   const old = HTMLElement.prototype.scrollIntoView, calls: ScrollIntoViewOptions[] = [];
   HTMLElement.prototype.scrollIntoView = function (options) { if (typeof options === 'object') calls.push(options); };
   try {
-    const { user } = f.mount('/task/g/t?source=A&tab=task&run=11&raw=1');
+    const { user } = f.mount('/task/G-1/T-1?source=A&tab=task&run=11&raw=1');
     await screen.findByText('body 1'); expect(calls).toContainEqual({ block: 'center' });
     expect(screen.getByRole('tab', { name: '로그' }).getAttribute('aria-selected')).toBe('true');
     expect(button('원본 보기').getAttribute('aria-pressed')).toBe('false');
@@ -96,7 +96,7 @@ it('consumes run entry once, then follows the user bottom and preserves reading 
   let box: HTMLElement | undefined, entryScrolls = 0, height = 1000;
   HTMLElement.prototype.scrollIntoView = function () { entryScrolls++; if (box) box.scrollTop = 200; };
   try {
-    const { user } = f.mount('/task/g/t?source=A&run=10');
+    const { user } = f.mount('/task/G-1/T-1?source=A&run=10');
     box = region();
     Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => height });
     Object.defineProperty(box, 'clientHeight', { configurable: true, value: 200 });
@@ -112,7 +112,7 @@ it('consumes run entry once, then follows the user bottom and preserves reading 
     await act(async () => { f.store.setVisible(false); });
     const beforeResume = f.reads.length;
     await act(async () => { f.store.setVisible(true); f.reconnect(); });
-    expect(f.reads.slice(beforeResume)).toContain('/api/log/g/t?after=3&project=A');
+    expect(f.reads.slice(beforeResume)).toContain('/api/log/G-1/T-1?after=3&project=A');
     expect(entryScrolls).toBe(1); expect(box.scrollTop).toBe(123);
     height = 1300; f.push([run(10, [event(4, 'note', { text: 'still reading after resume' })])]);
     expect(box.scrollTop).toBe(123);
@@ -134,7 +134,7 @@ it('keeps pending input bodies and reading position across tables, rows, deliver
   expect(document.activeElement).toBe(kept); expect(box.scrollTop).toBe(123); expect(button('새 로그 1개')).toBeTruthy();
   expect(f.reads.filter(path => path.startsWith('/api/log/'))).toHaveLength(before);
   await user.click(input); expect(screen.getByText(/answer <script>safe/)).toBeTruthy();
-  act(() => f.store.rows({ source: 'A', tasks: [{ id: 't', goal: 'g', human_questions: [], pending_inputs: [{ ...pending, body: undefined }] }] }));
+  act(() => f.store.rows({ source: 'A', tasks: [{ id: 'T-1', goal: 'G-1', human_questions: [], pending_inputs: [{ ...pending, body: undefined }] }] }));
   expect(screen.getByText(/answer <script>safe/)).toBeTruthy();
   f.push([run(20, [event(2, 'model_request', { label: '입력', text: '입력 59 전달', inputs: [{ id: 59, kind: 'human_answer' }] })])]);
   expect(box.lastElementChild?.getAttribute('aria-label')).toBe('전달 대기');
@@ -219,18 +219,18 @@ it('loads continuation ancestors oldest first once, keeps loaded runs visible wh
   const reads = f.reads.length; f.push([run(10, [event(4, 'note', { text: 'pushed' })])]);
   expect(f.reads).toHaveLength(reads); expect(screen.getAllByText('pushed')).toHaveLength(1);
   f.reconnect(); await waitFor(() => expect(f.reads.length).toBeGreaterThan(reads));
-  expect(f.reads.slice(reads).filter(path => path.startsWith('/api/log/'))).toEqual(['/api/log/g/t?after=4&project=A']);
+  expect(f.reads.slice(reads).filter(path => path.startsWith('/api/log/'))).toEqual(['/api/log/G-1/T-1?after=4&project=A']);
   expect(f.reads.filter(path => path.includes('?run=2&'))).toHaveLength(1);
 });
 it('retries each failed continued ancestor independently without hiding other runs', async () => {
   const f = fixture([
-    run(1, [event(1, 'tool_call', { label: 'read_file', text: 'a1-prev.ts' })], { header: 'run 1 g/t/a1/implement-r1 [failed]', open: false }),
-    run(2, [event(2, 'tool_call', { label: 'read_file', text: 'a2-prev.ts' })], { header: 'run 2 g/t/a2/implement-r1 [failed]', open: false }),
+    run(1, [event(1, 'tool_call', { label: 'read_file', text: 'a1-prev.ts' })], { header: 'run 1 G-1/T-1/a1/implement-r1 [failed]', open: false }),
+    run(2, [event(2, 'tool_call', { label: 'read_file', text: 'a2-prev.ts' })], { header: 'run 2 G-1/T-1/a2/implement-r1 [failed]', open: false }),
     run(10, [event(10, 'note', { label: 'continued_from', text: '1' }), event(11, 'tool_call', { label: 'search', text: 'a1-cur.ts' })], {
-      header: 'run 10 g/t/a1/implement-r1 [succeeded]', open: false,
+      header: 'run 10 G-1/T-1/a1/implement-r1 [succeeded]', open: false,
     }),
     run(20, [event(20, 'note', { label: 'continued_from', text: '2' }), event(21, 'tool_call', { label: 'search', text: 'a2-cur.ts' })], {
-      header: 'run 20 g/t/a2/implement-r1 [running]',
+      header: 'run 20 G-1/T-1/a2/implement-r1 [running]',
     }),
   ]);
   f.missing(1, 2);
@@ -244,23 +244,23 @@ it('retries each failed continued ancestor independently without hiding other ru
   f.missing(2);
   await user.click(retries[0]);
   await screen.findByText('a1-prev.ts');
-  expect(f.reads.slice(before).filter(path => path.includes('?run='))).toEqual(['/api/log/g/t?run=1&project=A']);
+  expect(f.reads.slice(before).filter(path => path.includes('?run='))).toEqual(['/api/log/G-1/T-1?run=1&project=A']);
   expect(within(region()).getAllByRole('button', { name: '다시 시도' })).toHaveLength(1);
   expect(region().textContent).toMatch(/a1-prev\.ts.*a1-cur\.ts.*log unavailable.*a2-cur\.ts/s);
 });
 it('inserts attempt boundaries only where the attempt changes without altering run headings', async () => {
   const f = fixture([
     run(10, [event(1, 'tool_call', { label: 'read_file', text: 'a1-impl.ts' })], {
-      header: 'run 10 g/t/a1/implement-r1 [succeeded]', model: 'codex/m1', open: false,
+      header: 'run 10 G-1/T-1/a1/implement-r1 [succeeded]', model: 'codex/m1', open: false,
     }),
     run(11, [event(2, 'tool_call', { label: 'search', text: 'a1-rev.ts' })], {
-      header: 'run 11 g/t/a1/review-r1 [failed]', model: 'codex/m1', open: false,
+      header: 'run 11 G-1/T-1/a1/review-r1 [failed]', model: 'codex/m1', open: false,
     }),
     run(20, [event(3, 'model_request', { effort: 'high' }), event(4, 'tool_call', { label: 'edit_file', text: 'a2-impl.ts' })], {
-      header: 'run 20 g/t/a2/implement-r1 [succeeded]', model: 'claude/m2', open: false,
+      header: 'run 20 G-1/T-1/a2/implement-r1 [succeeded]', model: 'claude/m2', open: false,
     }),
     run(21, [event(5, 'tool_call', { label: 'run', text: 'a2-rev.ts' })], {
-      header: 'run 21 g/t/a2/review-r2 [running]', model: 'claude/m2',
+      header: 'run 21 G-1/T-1/a2/review-r2 [running]', model: 'claude/m2',
     }),
     run(30, [event(6, 'note', { text: 'a3-gate' })], {
       header: '병합 tree gate · run 30 [running]',
@@ -305,13 +305,13 @@ it('only paints affected rows, not ended top-level or nested runs, after live ap
 });
 it('records default log fixture reads and preserves explicitly injected log errors', async () => {
   const data = createDetailDataFixture({ responses: {
-    '/api/log/g/t?event=3&project=A': { kind: 'error', status: 400, body: { error: 'invalid event' } },
+    '/api/log/G-1/T-1?event=3&project=A': { kind: 'error', status: 400, body: { error: 'invalid event' } },
   } });
-  expect(await data.store.api.get('/api/log/g/t', { project: 'A' })).toEqual([]);
-  expect(await data.store.api.getText('/log/g/t', { project: 'A' })).toBe('');
-  await expect(data.store.api.get('/api/log/g/t?event=3', { project: 'A' })).rejects.toThrow('invalid event');
+  expect(await data.store.api.get('/api/log/G-1/T-1', { project: 'A' })).toEqual([]);
+  expect(await data.store.api.getText('/log/G-1/T-1', { project: 'A' })).toBe('');
+  await expect(data.store.api.get('/api/log/G-1/T-1?event=3', { project: 'A' })).rejects.toThrow('invalid event');
   expect(data.calls.map(call => call.path)).toEqual([
-    '/api/log/g/t?project=A', '/log/g/t?project=A', '/api/log/g/t?event=3&project=A',
+    '/api/log/G-1/T-1?project=A', '/log/G-1/T-1?project=A', '/api/log/G-1/T-1?event=3&project=A',
   ]);
 });
 it('does not abort an in-flight raw log read on SSE bursts and runs one follow-up round', async () => {
@@ -337,7 +337,7 @@ it('does not abort an in-flight raw log read on SSE bursts and runs one follow-u
 it('does not re-read a settled raw log on same-Task tab round-trips without SSE signals', async () => {
   const f = fixture([run(10, [event(1, 'note', { text: 'initial' })])]);
   const first = f.holdRaw(), afterSignal = f.holdRaw();
-  const { user } = f.mount('/task/g/t?source=A');
+  const { user } = f.mount('/task/G-1/T-1?source=A');
   await screen.findByText('initial');
   await user.click(button('원본 보기'));
   await waitFor(() => expect(f.rawSignals).toHaveLength(1));
@@ -360,13 +360,13 @@ it('reads raw log from the foreign source project rather than the list filter pr
   const f = fixture([run(10, [event(1, 'note', { text: 'foreign initial' })])]);
   f.store.base({ sources: [
     { project: 'A', current: true, after: 1, snapshot: { project: { id: 'A' }, tasks: [], goals: [], execution: { available: true, generation: 1 } } },
-    { project: 'B', current: false, after: 1, snapshot: { project: { id: 'B' }, tasks: [{ id: 't', goal: 'g', project: 'B', title: 'Foreign task', status: 'running' }], goals: [{ id: 'g', title: 'Foreign goal' }], execution: { available: true, generation: 1 } } },
+    { project: 'B', current: false, after: 1, snapshot: { project: { id: 'B' }, tasks: [{ id: 'T-1', goal: 'G-1', project: 'B', title: 'Foreign task', status: 'running' }], goals: [{ id: 'G-1', title: 'Foreign goal' }], execution: { available: true, generation: 1 } } },
   ] });
-  const { user } = f.mount('/task/g/t?project=A&source=B');
+  const { user } = f.mount('/task/G-1/T-1?project=A&source=B');
   await screen.findByText('foreign initial');
   await user.click(button('원본 보기'));
   await screen.findByText(/raw line 1/);
-  expect(f.reads.filter(path => path.startsWith('/log/'))).toEqual(['/log/g/t?project=B']);
+  expect(f.reads.filter(path => path.startsWith('/log/'))).toEqual(['/log/G-1/T-1?project=B']);
 });
 it('separates pending chat human original from designer interpretation, handles missing source and tell answers, and preserves expansion and focus', async () => {
   const f = fixture([run(10, [event(1, 'note', { text: 'waiting' })])]);
@@ -410,7 +410,7 @@ it('separates pending chat human original from designer interpretation, handles 
 
   // ④ Expansion, source rendering and focus survive SSE metadata-only rows.
   act(() => f.store.rows({ source: 'A', tasks: [{
-    id: 't', goal: 'g', human_questions: [],
+    id: 'T-1', goal: 'G-1', human_questions: [],
     pending_inputs: [chatInput, goneInput, tellInput].map(({ id, kind, question, at }) => ({ id, kind, question, at })),
   }] }));
   expect(chatBtn.getAttribute('aria-expanded')).toBe('true');

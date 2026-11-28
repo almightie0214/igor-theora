@@ -95,7 +95,7 @@ func checkFastForwardTask(t *testing.T) {
 	r, dir, base := repository(t)
 	ctx := context.Background()
 	path := taskTree(t, r, dir, base)
-	bound, err := r.WithBranch(ctx, "theora/g/t/a1")
+	bound, err := r.WithBranch(ctx, "theora/G-1/T-1/a1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func checkDetachedTreeShape(t *testing.T) {
 func checkBoundCapture(t *testing.T, copied *Repo, dir, base, other string) {
 	ctx := context.Background()
 	path := taskTree(t, copied, dir, base)
-	task, err := copied.WithBranch(ctx, "theora/g/t/a1")
+	task, err := copied.WithBranch(ctx, "theora/G-1/T-1/a1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,17 +240,17 @@ func checkBoundCapture(t *testing.T, copied *Repo, dir, base, other string) {
 
 func moveOwnedTree(t *testing.T, r *Repo, dir, path, base string) string {
 	ctx := context.Background()
-	if err := r.RenameBranch(ctx, "theora/g/t/a1", "theora/g/t/a2"); err != nil {
+	if err := r.RenameBranch(ctx, "theora/G-1/T-1/a1", "theora/G-1/T-1/a2"); err != nil {
 		t.Fatal(err)
 	}
-	if state, err := r.TaskMoveState(ctx, path, "theora/g/t/a2"); err != nil || state.Head != base {
+	if state, err := r.TaskMoveState(ctx, path, "theora/G-1/T-1/a2"); err != nil || state.Head != base {
 		t.Fatal("renamed branch cannot be inspected before owner update", state, err)
 	}
-	moved := filepath.Join(dir, ".theora", "worktrees", "g--t--a2")
+	moved := filepath.Join(dir, ".theora", "worktrees", "G-1--T-1--a2")
 	if err := r.MoveWorktree(ctx, path, moved); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.WriteOwner(moved, "theora/g/t/a2"); err != nil {
+	if err := r.WriteOwner(moved, "theora/G-1/T-1/a2"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.RemoveOwner(path); err != nil {
@@ -367,9 +367,9 @@ func checkChangedFileStatus(t *testing.T) {
 
 func checkTaskStateRejected(t *testing.T, r *Repo, path string) {
 	ctx := context.Background()
-	const branch = "theora/g/t/a1"
+	const branch = "theora/G-1/T-1/a1"
 	t.Run("owner-only-mismatch", func(t *testing.T) {
-		put(t, filepath.Dir(path), filepath.Base(path)+".owner", "theora/other/task/a1")
+		put(t, filepath.Dir(path), filepath.Base(path)+".owner", "theora/G-2/T-2/a1")
 		defer put(t, filepath.Dir(path), filepath.Base(path)+".owner", branch)
 		if _, err := r.TaskMoveState(ctx, path, branch); err != nil {
 			t.Fatal("fixture registration mismatch", err)

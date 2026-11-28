@@ -7,7 +7,7 @@ test('comparison opens the fixture-backed creation flow and returns keyboard foc
   await opener.click();
   const dialog = page.getByRole('dialog', { name: '비교 만들기' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('textbox', { name: 'id', exact: true })).toHaveValue(/^c\d{4}-\d+$/);
+  await expect(dialog.getByRole('textbox', { name: '제목', exact: true })).toHaveValue(/^비교 \d{2}-\d{2} #\d+$/);
   const candidates = page.waitForResponse(response => new URL(response.url()).pathname === '/api/compare/candidates'
     && new URL(response.url()).searchParams.get('q') === 'fixture');
   await dialog.getByRole('textbox', { name: '완료 Task 검색' }).fill('fixture');

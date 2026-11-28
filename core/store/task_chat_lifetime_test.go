@@ -42,10 +42,10 @@ func checkTaskChatUnfinished(t *testing.T, state string) {
 	case "deselected", "goal stopped":
 		status = "running"
 	}
-	_, err := s.db.Exec(`UPDATE tasks SET status=?,pause_reason=?,execution_selected=CASE WHEN ?='answer_wait' THEN 1 ELSE 0 END WHERE goal_id='g' AND id='a'`, status, reason, state)
+	_, err := s.db.Exec(`UPDATE tasks SET status=?,pause_reason=?,execution_selected=CASE WHEN ?='answer_wait' THEN 1 ELSE 0 END WHERE goal_id='G-1' AND id='T-1'`, status, reason, state)
 	designError(t, err, nil)
 	if state == "goal stopped" {
-		_, err = s.db.Exec(`UPDATE goals SET stopped=1 WHERE id='g'`)
+		_, err = s.db.Exec(`UPDATE goals SET stopped=1 WHERE id='G-1'`)
 		designError(t, err, nil)
 	}
 	before, turns := readDesignChat(t, s, chat)
@@ -56,13 +56,13 @@ func checkTaskChatUnfinished(t *testing.T, state string) {
 func checkGoalRoomOtherTask(t *testing.T) {
 	s := newStore(t)
 	chat, turn := taskChatWithRows(t, s)
-	_, err := s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id='g' AND id<>'b'`)
+	_, err := s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id='G-1' AND id<>'T-2'`)
 	designError(t, err, nil)
 	designError(t, s.DeleteDesignChat(t.Context(), chat), ErrGoalRoomUnfinished)
 	if _, err := s.db.Exec(`DELETE FROM design_chats WHERE id=?`, chat); err == nil || !strings.Contains(err.Error(), ErrGoalRoomUnfinished.Error()) {
 		t.Fatalf("database did not enforce the unfinished Goal rule: %v", err)
 	}
-	_, err = s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='closed: abandoned' WHERE goal_id='g' AND id='b'`)
+	_, err = s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='closed: abandoned' WHERE goal_id='G-1' AND id='T-2'`)
 	designError(t, err, nil)
 	checkDesignChatDeleted(t, s, chat, turn)
 }
@@ -93,7 +93,7 @@ func checkTaskChatFinished(t *testing.T, state string) {
 	if state == "closed" {
 		status, reason = "blocked", "closed: withdrawn"
 	}
-	_, err := s.db.Exec(`UPDATE tasks SET status=?,blocked_reason=? WHERE goal_id='g'`, status, reason)
+	_, err := s.db.Exec(`UPDATE tasks SET status=?,blocked_reason=? WHERE goal_id='G-1'`, status, reason)
 	designError(t, err, nil)
 	run := chatRun(t, s, turn, at)
 	designError(t, s.AnswerDesignTurn(ctx, turn, run, "answer", DesignTurnMeta{}, at), nil)

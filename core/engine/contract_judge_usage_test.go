@@ -65,7 +65,7 @@ func caseJudgeSettingsSnapshot(t *testing.T) {
 			}
 			f.deps.Judge = choice
 			f.e = New(f.deps)
-			a := f.e.newAttempt(f.task("t1"), nil)
+			a := f.e.newAttempt(f.task("T-1"), nil)
 			a.base = f.base
 			if err := f.e.prepareJudgeInput(f.ctx, a); err != nil {
 				t.Fatal(err)
@@ -331,7 +331,7 @@ func caseJudgeOutputUsage(t *testing.T) {
 				}}
 				f.deps.Judge = &judgeChoice{Judge: j, settings: settings}
 				f.e = New(f.deps)
-				err := f.e.judgeCall(ctx, "memory", "g1", "t1", 0, func(ctx context.Context, judge Judge, _ *config.Judge) ([]codex.RequestUsage, error) {
+				err := f.e.judgeCall(ctx, "memory", "G-1", "T-1", 0, func(ctx context.Context, judge Judge, _ *config.Judge) ([]codex.RequestUsage, error) {
 					_, usage, err := judge.Nouls(ctx, "request", []codex.JudgeQuestion{{ID: "answer"}})
 					return usage, err
 				})
@@ -361,11 +361,11 @@ func checkJudgeOutputUsage(t *testing.T, f *fixture, settings config.Judge, want
 	if err != nil || totals != (store.JudgeTotals{Today: want, Month: want, All: want}) {
 		t.Fatalf("judge totals=%+v want %+v: %v", totals, want, err)
 	}
-	for _, goal := range []string{"", "g1"} {
+	for _, goal := range []string{"", "G-1"} {
 		rows, err := f.db.JudgeUsageBy(f.ctx, goal)
-		id := "g1"
+		id := "G-1"
 		if goal != "" {
-			id = "t1"
+			id = "T-1"
 		}
 		if err != nil || len(rows) != 1 || rows[id] != want {
 			t.Fatalf("judge usage by %q=%+v want %+v: %v", goal, rows, want, err)
@@ -474,8 +474,8 @@ func checkJudgeStateReset(t *testing.T, f *fixture) {
 }
 
 func checkJudgeRows(t *testing.T, f *fixture, a *attemptState) {
-	rows, err := f.db.JudgeUsageBy(f.ctx, "g1")
-	if err != nil || rows["t1"] != (store.JudgeTotal{Requests: 4, InputTokens: 70, TypeSafeInputTokens: 70, TypeSafeRows: 4}) {
+	rows, err := f.db.JudgeUsageBy(f.ctx, "G-1")
+	if err != nil || rows["T-1"] != (store.JudgeTotal{Requests: 4, InputTokens: 70, TypeSafeInputTokens: 70, TypeSafeRows: 4}) {
 		t.Fatalf("judge rows: %+v, %v", rows, err)
 	}
 	totals, err := f.db.JudgeTotals(f.ctx, f.clock.Now())
@@ -496,8 +496,8 @@ func checkJudgeRows(t *testing.T, f *fixture, a *attemptState) {
 }
 
 func judgeNote(t *testing.T, f *fixture, a *attemptState) *relevantNote {
-	a.runID = f.runs("t1")[0].ID
-	return relevantFromEvents(relevantEvents(t, f, f.runs("t1")[0]))
+	a.runID = f.runs("T-1")[0].ID
+	return relevantFromEvents(relevantEvents(t, f, f.runs("T-1")[0]))
 }
 
 func nextJudgeSelection(f *fixture, a *attemptState) error {
@@ -553,7 +553,7 @@ func caseJudgeRequestRows(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			settings := config.Judge{Provider: "typesafe", Model: "jev-preview"}
 			f.e.deps.Judge = &judgeChoice{Judge: &testJudge{}, settings: settings}
-			err := f.e.judgeCall(f.ctx, "memory", "g1", "t1", 0, func(context.Context, Judge, *config.Judge) ([]codex.RequestUsage, error) {
+			err := f.e.judgeCall(f.ctx, "memory", "G-1", "T-1", 0, func(context.Context, Judge, *config.Judge) ([]codex.RequestUsage, error) {
 				return tc.items, tc.err
 			})
 			if !errors.Is(err, tc.err) {

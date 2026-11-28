@@ -35,7 +35,7 @@ func (waitingGate) Prepare(context.Context, string, []gate.PrepareOption, gate.O
 }
 
 func (g waitingGate) Run(ctx context.Context, path string, commands [][]string, opts gate.Options) (gate.Report, error) {
-	if filepath.Base(path) == "g1--t1--a1" {
+	if filepath.Base(path) == "G-1--T-1--a1" {
 		closeOnce(g.entered)
 		select {
 		case <-g.finish:
@@ -48,7 +48,7 @@ func (g waitingGate) Run(ctx context.Context, path string, commands [][]string, 
 
 func awaitHeld(f *fixture, id, stage string) {
 	for {
-		j := f.e.active[taskKey{"g1", id}]
+		j := f.e.active[taskKey{"G-1", id}]
 		if j == nil {
 			f.t.Fatalf("attempt %s did not start before waiting for %s", id, stage)
 		}
@@ -106,18 +106,18 @@ func bubblecaseRebuildPendingWait(t *testing.T) {
 	f.tick()
 	f.clock.advance(time.Nanosecond)
 	f.tick()
-	if capture := runsAt(f.runs("t1"), "capture"); len(capture) != 1 || capture[0].Status != "running" || len(runsAt(f.runs("t1"), "gate")) != 0 {
-		t.Fatal("preexisting capture was interrupted", f.runs("t1"))
+	if capture := runsAt(f.runs("T-1"), "capture"); len(capture) != 1 || capture[0].Status != "running" || len(runsAt(f.runs("T-1"), "gate")) != 0 {
+		t.Fatal("preexisting capture was interrupted", f.runs("T-1"))
 	}
-	capture := runsAt(f.runs("t1"), "capture")[0]
-	if got, want := readState(t, f).SwitchWaits, []workState{{Task: "g1/t1", Stage: "capture", Run: capture.ID}}; !reflect.DeepEqual(got, want) {
+	capture := runsAt(f.runs("T-1"), "capture")[0]
+	if got, want := readState(t, f).SwitchWaits, []workState{{Task: "G-1/T-1", Stage: "capture", Run: capture.ID}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("capture wait observation = %+v, want %+v", got, want)
 	}
 	close(finish)
-	awaitHeld(f, "t1", "merge")
+	awaitHeld(f, "T-1", "merge")
 	switchBuild(t, f)
 	for _, stage := range []string{"capture", "gate", "review"} {
-		if runs := runsAt(f.runs("t1"), stage); len(runs) != 1 || runs[0].Status != "succeeded" {
+		if runs := runsAt(f.runs("T-1"), stage); len(runs) != 1 || runs[0].Status != "succeeded" {
 			t.Fatal("preexisting capture did not continue through gate and review", stage, runs)
 		}
 	}
@@ -138,15 +138,15 @@ func holdReviewer(f *fixture, task string) (chan struct{}, chan struct{}) {
 }
 
 func newWaitingBuild(t *testing.T, finishImplement <-chan struct{}, paths ...string) (*fixture, chan struct{}) {
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "T-1", Touches: []string{"t1.txt"}}, {ID: "T-2", Touches: []string{"t2.txt"}}}, nil)
 	enableBuild(f)
-	reviewEntered, reviewFinish := holdReviewer(f, "t1")
+	reviewEntered, reviewFinish := holdReviewer(f, "T-1")
 	entered := make(chan struct{})
 	path := "t2.txt"
 	if len(paths) > 0 {
 		path = paths[0]
 	}
-	f.provider.set("t2/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-2/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(entered)
 		select {
 		case <-finishImplement:
@@ -254,7 +254,7 @@ func caseRebuildSwitchPoints(t *testing.T) {
 
 func checkRebuildSwitchAttemptStage(t *testing.T, stage string) {
 	tasks := oneTask()
-	target := "g1--t1--a1"
+	target := "G-1--T-1--a1"
 	if stage == "checks" {
 		tasks[0].Checks = [][]string{{"fixture", "pass"}}
 	}
@@ -266,7 +266,7 @@ func checkRebuildSwitchAttemptStage(t *testing.T, stage string) {
 	f.deps.Gate = g
 	enableBuild(f)
 	if stage == "merged-gate" {
-		f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 			if n == 0 {
 				commitBuildFile(f, "other.txt", "new main\n")
 			}
@@ -289,14 +289,14 @@ func checkRebuildSwitchAttemptStage(t *testing.T, stage string) {
 
 func assertSwitchInterruptedStage(t *testing.T, f *fixture, stage string) {
 	t.Helper()
-	if f.task("t1").Status != graph.Running {
-		t.Fatalf("%s switch did not keep task running: %+v", stage, f.task("t1"))
+	if f.task("T-1").Status != graph.Running {
+		t.Fatalf("%s switch did not keep task running: %+v", stage, f.task("T-1"))
 	}
 	switch stage {
 	case "checks":
 		assertInterruptedLastRun(t, f, "review", 1)
-		if f.provider.count("t1/reviewer") != 0 {
-			t.Fatalf("checks switch ran reviewer: %d", f.provider.count("t1/reviewer"))
+		if f.provider.count("T-1/reviewer") != 0 {
+			t.Fatalf("checks switch ran reviewer: %d", f.provider.count("T-1/reviewer"))
 		}
 	case "gate":
 		assertInterruptedLastRun(t, f, "gate", 1)
@@ -308,7 +308,7 @@ func assertSwitchInterruptedStage(t *testing.T, f *fixture, stage string) {
 
 func assertInterruptedLastRun(t *testing.T, f *fixture, stage string, wantCount int) {
 	t.Helper()
-	runs := runsAt(f.runs("t1"), stage)
+	runs := runsAt(f.runs("T-1"), stage)
 	if len(runs) != wantCount || runs[wantCount-1].Status != "interrupted" || runs[wantCount-1].Failure != graph.Interrupted {
 		t.Fatalf("%s runs = %+v, want %d ending interrupted", stage, runs, wantCount)
 	}
@@ -316,8 +316,8 @@ func assertInterruptedLastRun(t *testing.T, f *fixture, stage string, wantCount 
 
 func assertSwitchResumedFromCapture(t *testing.T, f *fixture, stage string) {
 	t.Helper()
-	runs := f.runs("t1")
-	if f.task("t1").Status != graph.Done || len(runsAt(runs, "prepare")) != 1 || len(runsAt(runs, "implement")) != 1 || len(runsAt(runs, "capture")) != 2 {
+	runs := f.runs("T-1")
+	if f.task("T-1").Status != graph.Done || len(runsAt(runs, "prepare")) != 1 || len(runsAt(runs, "implement")) != 1 || len(runsAt(runs, "capture")) != 2 {
 		t.Fatalf("%s restart did not resume from capture: %+v", stage, runs)
 	}
 	if stage == "checks" && len(runsAt(runs, "review")) != 2 {
@@ -380,7 +380,7 @@ func bubblecaseRebuildWaitWithWorkers(t *testing.T) {
 
 	f, finishGate := newWaitingBuild(t, nil)
 	close(finishGate)
-	awaitHeld(f, "t1", "merge")
+	awaitHeld(f, "T-1", "merge")
 	buildCtx, cancelBuild := context.WithCancel(f.ctx)
 	building := &buildJob{head: f.e.switching.head, cancel: cancelBuild, done: make(chan buildOutcome, 1)}
 	readCtx, cancelRead := context.WithCancel(f.ctx)
@@ -444,29 +444,29 @@ func bubblecaseRebuildHoldsFinishedImplement(t *testing.T) {
 
 	finish := make(chan struct{})
 	f, gateFinish := newWaitingBuild(t, finish)
-	f.provider.set("t2/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-2/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		t.Error("submitted implement ran again instead of resuming at capture")
 		return response(toolCall("submit", map[string]any{"summary": "continue", "tests_run": []string{}})), nil
 	})
 	close(finish)
-	awaitHeld(f, "t2", "implement")
-	first := runsAt(f.runs("t2"), "implement")[0]
-	if first.Status != "running" || len(runsAt(f.runs("t2"), "capture")) != 0 {
-		t.Fatal("completed implement opened capture", f.runs("t2"))
+	awaitHeld(f, "T-2", "implement")
+	first := runsAt(f.runs("T-2"), "implement")[0]
+	if first.Status != "running" || len(runsAt(f.runs("T-2"), "capture")) != 0 {
+		t.Fatal("completed implement opened capture", f.runs("T-2"))
 	}
 	close(gateFinish)
-	awaitHeld(f, "t1", "merge")
+	awaitHeld(f, "T-1", "merge")
 	head := f.e.switching.head
 	switchBuild(t, f)
-	if run := runsAt(f.runs("t2"), "implement")[0]; run.Status != "interrupted" {
+	if run := runsAt(f.runs("T-2"), "implement")[0]; run.Status != "interrupted" {
 		t.Fatal(run)
 	}
 	f.deps.Revision = func() string { return head }
 	f.deps.Gate = scriptGate{}
 	f.e = New(f.deps)
 	f.done()
-	impl := runsAt(f.runs("t2"), "implement")
-	captures := runsAt(f.runs("t2"), "capture")
+	impl := runsAt(f.runs("T-2"), "implement")
+	captures := runsAt(f.runs("T-2"), "capture")
 	if len(impl) != 1 || len(captures) != 1 || captures[0].Attempt != first.Attempt || captures[0].Round != first.Round || captures[0].ID <= first.ID {
 		t.Fatal("submitted implement did not resume at capture", impl, captures)
 	}
@@ -480,7 +480,7 @@ func caseRebuildMergeAfterLock(t *testing.T) {
 func bubblecaseRebuildMergeAfterLock(t *testing.T) {
 
 	f, finishGate := newWaitingBuild(t, nil)
-	j := f.e.active[taskKey{"g1", "t1"}]
+	j := f.e.active[taskKey{"G-1", "T-1"}]
 	notice := make(chan struct{}, 2)
 	wake := f.e.deps.AfterWake
 	f.e.deps.AfterWake = func() {
@@ -501,30 +501,30 @@ func bubblecaseRebuildMergeAfterLock(t *testing.T) {
 	}
 	close(finishGate)
 	awaitSignal(t, f.waitCtx, notice)
-	candidate := runsAt(f.runs("t1"), "merge")[0].CandidateCommit
+	candidate := runsAt(f.runs("T-1"), "merge")[0].CandidateCommit
 	f.e.unlockMerge()
 	synctest.Wait()
 	switchBuild(t, f)
-	first := runsAt(f.runs("t1"), "merge")[0]
+	first := runsAt(f.runs("T-1"), "merge")[0]
 	if first.Status != "interrupted" || !strings.Contains(first.Result, `"held":true`) || f.publishedHead() == candidate {
 		t.Fatal("pending merge published after locking", first)
 	}
 	heading := f.e.switching.head
 	f.deps.Revision, f.deps.Gate = func() string { return heading }, scriptGate{}
-	f.provider.set("t2/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-2/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return writeSubmit("t2.txt", "done\n"), nil
 	})
 	f.e = New(f.deps)
 	f.done()
 	// The restart repeats capture, gate and review from the recorded runs before merging again.
-	merges := runsAt(f.runs("t1"), "merge")
+	merges := runsAt(f.runs("T-1"), "merge")
 	if len(merges) != 2 || merges[1].Status != "succeeded" || merges[1].Attempt != first.Attempt || merges[1].Round != first.Round {
 		t.Fatal("restart did not merge the attempt again", merges)
 	}
-	if len(runsAt(f.runs("t1"), "gate")) != 2 || len(runsAt(f.runs("t1"), "capture")) != 2 || len(runsAt(f.runs("t1"), "review")) != 2 {
-		t.Fatal("restart skipped the gate or review of its recorded candidate", f.runs("t1"))
+	if len(runsAt(f.runs("T-1"), "gate")) != 2 || len(runsAt(f.runs("T-1"), "capture")) != 2 || len(runsAt(f.runs("T-1"), "review")) != 2 {
+		t.Fatal("restart skipped the gate or review of its recorded candidate", f.runs("T-1"))
 	}
-	if task := f.task("t1"); task.Status != graph.Done {
+	if task := f.task("T-1"); task.Status != graph.Done {
 		t.Fatalf("restart did not finish the Task: %+v", task)
 	}
 }

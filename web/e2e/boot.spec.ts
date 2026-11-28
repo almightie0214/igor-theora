@@ -58,8 +58,8 @@ test('opens the built console with fixture language and no CSP, network or conso
 
 test('preserves fixture plain-text reads and document navigation', async ({ request, page }) => {
   for (const [path, expected] of [
-    ['/log/theora-uicheck-board/board-states', '보드 행의 상태 점과 라벨을 확인했다.'],
-    ['/status', 'board-states'], ['/status/theora-uicheck-board', 'board-states'],
+    ['/log/G-1/T-1', '보드 행의 상태 점과 라벨을 확인했다.'],
+    ['/status', 'T-1'], ['/status/G-1', 'T-1'],
   ]) {
     const response = await request.get(path);
     expect(response.status(), path).toBe(200);
@@ -79,14 +79,14 @@ test('forwards browser assets, API, streams and writes to the isolated fixture',
   expect(icon.headers()['content-type']).toBe('image/png');
   const snapshot = await request.get('/api/snapshot');
   expect(snapshot.ok()).toBe(true);
-  expect(await snapshot.text()).toContain('theora-uicheck-board');
+  expect(await snapshot.text()).toContain('G-1');
   await page.goto('/');
   const base = await page.evaluate(() => new Promise<string>((resolve, reject) => {
     const stream = new EventSource('/events');
     stream.addEventListener('base', (event: MessageEvent<string>) => { stream.close(); resolve(event.data); });
     stream.onerror = () => { stream.close(); reject(new Error('Could not read fixture stream')); };
   }));
-  expect(base).toContain('theora-uicheck-board');
+  expect(base).toContain('G-1');
   if (!baseURL) throw new Error('Missing fixture origin');
   // Invalid input reaches the real write handler without changing any setting.
   const accepted = await request.post('/settings/language', { data: {}, headers: { origin: baseURL } });

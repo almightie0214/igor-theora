@@ -20,7 +20,7 @@ func TestAttemptSplit(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleTestA
 func bubbleTestAttemptSplit(t *testing.T) {
 
 	f, a, source := attemptAdviceFixture(t, "capture", graph.EmptyCandidate, "{}")
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		var id int64
 		fmt.Sscan(packetValue(req.Items[0].Text, "Request ID: "), &id)
 		return response(attemptAdviceReply(id, "split")), nil
@@ -32,7 +32,7 @@ func bubbleTestAttemptSplit(t *testing.T) {
 	if err != nil || len(decisions) != 1 {
 		t.Fatal("split decision missing", decisions, err)
 	}
-	target := filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md")
+	target := filepath.Join(f.dir, ".theora", "decisions", "G-1", "T-1.md")
 	if err := os.Remove(target); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func bubbleTestAttemptSplit(t *testing.T) {
 		t.Fatal("split applied without the complete decision projection", string(body), err)
 	}
 	after := attemptSplitSnapshot(t, f, source)
-	if after == before || f.task("t1").Status != graph.Pending {
+	if after == before || f.task("T-1").Status != graph.Pending {
 		t.Fatal("reprocessing did not apply split", after)
 	}
 	checkAttemptSplitAgain(t, f, ref(a.task), source, decisions[0].Seq, target, body)
@@ -82,7 +82,7 @@ func checkAttemptSplitAgain(t *testing.T, f *fixture, task graph.TaskRef, source
 		t.Fatal("reopened split duplicated graph or application events", again)
 	}
 	bodyAgain, err := os.ReadFile(target)
-	if err != nil || string(bodyAgain) != string(body) || f.provider.count("t1/reviewer") != 1 {
+	if err != nil || string(bodyAgain) != string(body) || f.provider.count("T-1/reviewer") != 1 {
 		t.Fatal("reprocessing changed the decision or requested judgment", string(bodyAgain), err)
 	}
 }

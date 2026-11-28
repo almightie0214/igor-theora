@@ -3,7 +3,6 @@ package graph
 import (
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -14,16 +13,17 @@ func checkGoalRelatedGoals(t *testing.T) {
 	}{
 		{"", "", "", nil},
 		{`[]`, "", "", []string{}},
-		{`["other", "` + strings.Repeat("a", 40) + `"]`, "", "", []string{"other", strings.Repeat("a", 40)}},
+		{`["G-2", "G-42"]`, "", "", []string{"G-2", "G-42"}},
 		{`null`, "json_type", "", nil},
-		{`"other"`, "json_type", "", nil},
+		{`"G-2"`, "json_type", "", nil},
 		{`[1]`, "json_type", "", nil},
 		{`[null]`, "related_goals", "[0]", nil},
-		{`["Bad"]`, "related_goals", "[0]", nil},
-		{`["` + strings.Repeat("a", 41) + `"]`, "related_goals", "[0]", nil},
-		{`["other/task"]`, "related_goals", "[0]", nil},
-		{`["g"]`, "related_goals", "[0]", nil},
-		{`["other", "other"]`, "related_goals", "[1]", nil},
+		{`["other"]`, "related_goals", "[0]", nil},
+		{`["G-0"]`, "related_goals", "[0]", nil},
+		{`["G-01"]`, "related_goals", "[0]", nil},
+		{`["G-2/T-1"]`, "related_goals", "[0]", nil},
+		{`["G-1"]`, "related_goals", "[0]", nil},
+		{`["G-2", "G-2"]`, "related_goals", "[1]", nil},
 	} {
 		t.Run(tc.raw, func(t *testing.T) {
 			field := ""
@@ -32,7 +32,7 @@ func checkGoalRelatedGoals(t *testing.T) {
 			}
 			base := specJSON(t, func(_, _ map[string]any) {})
 			goal, tasks, edges, err := ParseGoalSpec([]byte(string(base[:len(base)-1]) + field + `}`))
-			patch, patchErr := ParseGoalPatch([]byte(`{"id":"g","goal":{"title":"G"` + field + `}}`))
+			patch, patchErr := ParseGoalPatch([]byte(`{"id":"G-1","goal":{"title":"G"` + field + `}}`))
 			if tc.rule != "" {
 				assertRelatedSpecError(t, err, tc.rule, "$.related_goals"+tc.at)
 				assertRelatedSpecError(t, patchErr, tc.rule, "$.goal.related_goals"+tc.at)

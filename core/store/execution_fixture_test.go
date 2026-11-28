@@ -1,34 +1,43 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"reflect"
-	"strings"
-
-	"github.com/almightie0214/igor-theora/core/graph"
 	"path/filepath"
-
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func executionProject(t *testing.T) string { return filepath.Join(t.TempDir(), "core.sqlite3") }
 
-func addExecutionGoal(t *testing.T, s *Store, goal string, ids ...string) {
+func addExecutionGoal(t *testing.T, s *Store, count int) (string, []string) {
+	t.Helper()
 	var tasks []graph.Task
 	var edges []graph.Edge
-	for i, id := range ids {
+	for i := range count {
+		ord := fmt.Sprintf("%d", i+1)
 		status := graph.ReadyStatus
 		if i > 0 {
 			status = graph.Pending
-			edges = append(edges, graph.Edge{GoalID: goal, From: ids[i-1], To: id})
+			edges = append(edges, graph.Edge{From: fmt.Sprintf("%d", i), To: ord})
 		}
-		tasks = append(tasks, graph.Task{GoalID: goal, ID: id, Title: id, Spec: id, Status: status, Touches: []string{goal + "/" + id}})
+		tasks = append(tasks, graph.Task{ID: ord, Title: ord, Spec: ord, Status: status, Touches: []string{"pkg/" + ord}})
 	}
-	if err := s.AddGoal(context.Background(), graph.Goal{ID: goal, Title: goal, Spec: goal}, tasks, edges); err != nil {
+	created, assigned, err := s.RegisterGoal(context.Background(), graph.Goal{Title: "goal", Spec: "spec"}, tasks, edges)
+	if err != nil {
 		t.Fatal(err)
 	}
+	ids := make([]string, len(assigned))
+	for i, task := range assigned {
+		ids[i] = task.ID
+	}
+	return created.ID, ids
 }
 
 func executionState(t *testing.T, s *Store, goal, id string) TaskExecution {
@@ -72,24 +81,22 @@ func checkExecutionWakeReads(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			s, path := newExecutionStore(t)
 			ctx := context.Background()
-			for g := range row.goals {
-				ids := make([]string, row.ids)
-				for i := range ids {
-					ids[i] = fmt.Sprintf("t%02d", i)
-				}
-				addExecutionGoal(t, s, fmt.Sprintf("g%02d", g), ids...)
+			var firstTasks []graph.TaskRef
+			for range row.goals {
+				g, ids := addExecutionGoal(t, s, row.ids)
+				firstTasks = append(firstTasks, graph.TaskRef{GoalID: g, ID: ids[0]})
 			}
 			if _, err := s.db.Exec(`UPDATE tasks SET spec=goal_id||'/'||id,brief='brief',allowed='["core/"]',checks='[["go","build"]]' WHERE goal_id NOT IN ` + reservedGoals); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.SetGoalPriority(ctx, []string{"g00"}, 0); err != nil {
+			if _, err := s.SetGoalPriority(ctx, []string{"G-1"}, 0); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id='g00' AND id='t01'; UPDATE tasks SET status='blocked',blocked_reason='closed: test' WHERE goal_id='g00' AND id='t02'`); err != nil {
+			if _, err := s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id='G-1' AND id='T-2'; UPDATE tasks SET status='blocked',blocked_reason='closed: test' WHERE goal_id='G-1' AND id='T-3'`); err != nil {
 				t.Fatal(err)
 			}
 			// A reserved Goal is in neither read, while a cross-Goal dependency on it stays with its owning Goal.
-			if _, err := s.db.Exec("INSERT INTO task_edges VALUES('g00',?,?,'t00')", DesignGoal, DesignTask); err != nil {
+			if _, err := s.db.Exec("INSERT INTO task_edges VALUES('G-1',?,?,'T-1')", DesignGoal, DesignTask); err != nil {
 				t.Fatal(err)
 			}
 			fullTasks, wantEdges := concatenatedGraph(t, s)
@@ -97,7 +104,7 @@ func checkExecutionWakeReads(t *testing.T) {
 			for i, task := range fullTasks {
 				wantTasks[i] = listTask(task)
 			}
-			wantRuns := executionRunningRunsFixture(t, s, row.goals)
+			wantRuns := executionRunningRunsFixture(t, s, firstTasks)
 			statements := wrapWriterWait(t, s, path, nil, nil)
 			*statements = 0
 			tasks, edges, err := s.Graph(ctx)
@@ -120,15 +127,14 @@ func checkExecutionWakeReads(t *testing.T) {
 	}
 }
 
-func executionRunningRunsFixture(t *testing.T, s *Store, count int) []Run {
+func executionRunningRunsFixture(t *testing.T, s *Store, refs []graph.TaskRef) []Run {
 	t.Helper()
 	ctx := t.Context()
 	at := time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
 	var want []Run
-	for g := range count {
-		goal := fmt.Sprintf("g%02d", g)
+	for _, ref := range refs {
 		for _, stage := range []string{"implement", "review", "check"} {
-			run := Run{GoalID: goal, TaskID: "t00", Attempt: 2, Round: 3, Stage: stage,
+			run := Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 2, Round: 3, Stage: stage,
 				StartedAt: at, Worktree: "tree", BaseCommit: "base", CandidateCommit: "candidate", MergedCommit: "merged"}
 			id, err := s.StartRun(ctx, run)
 			if err != nil {
@@ -202,7 +208,7 @@ func checkExecutionListReads(t *testing.T, s *Store, statements *int, full []gra
 	}
 	*statements = 0
 	priorities, err := s.GoalPriorities(ctx)
-	if err != nil || *statements != 1 || !reflect.DeepEqual(priorities, map[string]int{"g00": 1}) {
+	if err != nil || *statements != 1 || !reflect.DeepEqual(priorities, map[string]int{"G-1": 1}) {
 		t.Fatalf("GoalPriorities statements=%d: %v, %+v", *statements, err, priorities)
 	}
 	checkExecutionTaskListReads(t, s, statements, full)
@@ -213,7 +219,7 @@ func checkExecutionTaskListReads(t *testing.T, s *Store, statements *int, full [
 	ctx := t.Context()
 	var want, unfinished []graph.Task
 	for _, task := range full {
-		if task.GoalID == "g00" {
+		if task.GoalID == "G-1" {
 			want = append(want, listTask(task))
 		}
 		if task.Status != graph.Done && !(task.Status == graph.Blocked && strings.HasPrefix(task.BlockedReason, "closed: ")) {
@@ -223,7 +229,7 @@ func checkExecutionTaskListReads(t *testing.T, s *Store, statements *int, full [
 		}
 	}
 	*statements = 0
-	tasks, err := s.GoalTasks(ctx, []string{"g00", DesignGoal, "unknown"})
+	tasks, err := s.GoalTasks(ctx, []string{"G-1", DesignGoal, "unknown"})
 	if err != nil || *statements != 1 || !reflect.DeepEqual(tasks, want) {
 		t.Fatalf("GoalTasks statements=%d: %v, %+v", *statements, err, tasks)
 	}
@@ -237,8 +243,8 @@ func checkExecutionTaskListReads(t *testing.T, s *Store, statements *int, full [
 func checkExecutionSpecReads(t *testing.T, s *Store, statements *int) {
 	ctx := t.Context()
 	*statements = 0
-	specs, err := s.TaskSpecs(ctx, []graph.TaskRef{{GoalID: "g00", ID: "t00"}, {GoalID: DesignGoal, ID: DesignTask}, {GoalID: "missing", ID: "t00"}})
-	if err != nil || *statements != 1 || !reflect.DeepEqual(specs, map[string]string{"g00/t00": "g00/t00"}) {
+	specs, err := s.TaskSpecs(ctx, []graph.TaskRef{{GoalID: "G-1", ID: "T-1"}, {GoalID: DesignGoal, ID: DesignTask}, {GoalID: "missing", ID: "T-1"}})
+	if err != nil || *statements != 1 || !reflect.DeepEqual(specs, map[string]string{"G-1/T-1": "G-1/T-1"}) {
 		t.Fatalf("TaskSpecs statements=%d: %v, %+v", *statements, err, specs)
 	}
 	*statements = 0
@@ -273,5 +279,8 @@ func concatenatedGraph(t *testing.T, s *Store) ([]graph.Task, []graph.Edge) {
 			}
 		}
 	}
+	slices.SortFunc(edges, func(a, b graph.Edge) int {
+		return cmp.Or(cmp.Compare(a.GoalID, b.GoalID), cmp.Compare(a.FromGoal, b.FromGoal), cmp.Compare(a.From, b.From), cmp.Compare(a.To, b.To))
+	})
 	return tasks, edges
 }

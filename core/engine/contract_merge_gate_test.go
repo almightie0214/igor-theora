@@ -80,10 +80,10 @@ func checkMergedGateRerun(t *testing.T, retryFails bool) {
 	} else {
 		f.done()
 	}
-	merges := runsAt(f.runs("t1"), "merge")
-	gates := runsAt(f.runs("t1"), "gate")
+	merges := runsAt(f.runs("T-1"), "merge")
+	gates := runsAt(f.runs("T-1"), "gate")
 	if len(merges) != 1 || len(gates) != 3 || len(g.trees) != 2 {
-		t.Fatalf("wrong merge/gate counts: %+v", f.runs("t1"))
+		t.Fatalf("wrong merge/gate counts: %+v", f.runs("T-1"))
 	}
 	checkMergedGateOutcomes(t, f, g, gates[1:], merges[0], retryFails)
 	notes := mergedNotes(t, f, merges[0])
@@ -108,7 +108,7 @@ func checkMergedGateOutcomes(t *testing.T, f *fixture, g *mergedCheck, gates []s
 		}
 		assertGateFailureItems(t, gates[1], g.failures[2])
 	} else {
-		if gates[1].Status != "succeeded" || merge.Status != "succeeded" || f.task("t1").MergedCommit != g.commits[1] {
+		if gates[1].Status != "succeeded" || merge.Status != "succeeded" || f.task("T-1").MergedCommit != g.commits[1] {
 			t.Fatalf("successful retry did not land its tree: gate=%+v merge=%+v", gates[1], merge)
 		}
 		assertGateFailureItems(t, gates[1])
@@ -127,9 +127,9 @@ func bubbleCaseMergedGateIneligible(t *testing.T) {
 
 func runMergedCheckAttempt(t *testing.T, f *fixture) {
 	t.Helper()
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("t1"), nil)
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
 	designOK(t, f.e.roundStages(f.ctx, a))
 	cause := f.e.stage(f.ctx, a, "merge", func() error { return f.e.merge(f.ctx, a) })
@@ -138,13 +138,13 @@ func runMergedCheckAttempt(t *testing.T, f *fixture) {
 
 func assertNoMergedRerun(t *testing.T, f *fixture, g *mergedCheck) {
 	runMergedCheckAttempt(t, f)
-	merges := runsAt(f.runs("t1"), "merge")
-	gates := runsAt(f.runs("t1"), "gate")
+	merges := runsAt(f.runs("T-1"), "merge")
+	gates := runsAt(f.runs("T-1"), "gate")
 	if len(merges) != 1 || len(gates) != 2 || len(g.trees) != 1 || len(mergedNotes(t, f, merges[0])) != 0 {
-		t.Fatalf("unexpected retry: %+v", f.runs("t1"))
+		t.Fatalf("unexpected retry: %+v", f.runs("T-1"))
 	}
 	if merges[0].Failure != graph.MergedGateFailed || gates[1].Failure != graph.MergedGateFailed {
-		t.Fatalf("wrong failure: %+v", f.task("t1"))
+		t.Fatalf("wrong failure: %+v", f.task("T-1"))
 	}
 	if f.branchHead("main") == g.commits[0] {
 		t.Fatal("failed tree advanced integration")
@@ -152,7 +152,7 @@ func assertNoMergedRerun(t *testing.T, f *fixture, g *mergedCheck) {
 }
 
 func assertRetryNotePresent(t *testing.T, f *fixture) error {
-	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"}, nil)
+	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "T-1"}, nil)
 	if err != nil {
 		t.Error(err)
 		return err
@@ -187,7 +187,7 @@ func mergedCheckFixture(t *testing.T, f *fixture, command gate.CommandResult, ch
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{1: command}}
 	f.e.deps.Gate = g
 
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		body := "candidate\n"
 		if changed == "go.mod" {
 			body = "module example.org/project\n\ngo 1.26\n// candidate\n"
@@ -197,7 +197,7 @@ func mergedCheckFixture(t *testing.T, f *fixture, command gate.CommandResult, ch
 		}
 		return writeSubmit(changed, body), nil
 	})
-	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		f.write("external.txt", "new head\n")
 		f.commit(nil)
 		f.moveMain("HEAD")

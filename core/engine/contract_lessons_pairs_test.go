@@ -62,7 +62,7 @@ func seedReviewerTask(f *fixture, task, from, to string) int64 {
 }
 
 func seedImplementerLessons(f *fixture) {
-	f.write(".theora/lessons/kept.pairs.md", "## L42.0\n- task: g1/t1 attempt 1\n- file: t1.txt:1\n\n")
+	f.write(".theora/lessons/kept.pairs.md", "## L42.0\n- task: G-1/T-1 attempt 1\n- file: t1.txt:1\n\n")
 	f.write(".theora/lessons/log", "L42.0\n")
 }
 
@@ -70,7 +70,7 @@ func checkImplementerLessons(t *testing.T, f *fixture) {
 	if got := lessonFile(t, f, "log"); got != "L42.0\n" {
 		t.Fatalf("implementer log changed: %q", got)
 	}
-	if got := lessonFile(t, f, "kept.pairs.md"); got != "## L42.0\n- task: g1/t1 attempt 1\n- file: t1.txt:1\n\n" {
+	if got := lessonFile(t, f, "kept.pairs.md"); got != "## L42.0\n- task: G-1/T-1 attempt 1\n- file: t1.txt:1\n\n" {
 		t.Fatalf("implementer pair changed: %q", got)
 	}
 	pairs, err := f.e.lessonPairs()
@@ -85,8 +85,8 @@ func checkReviewerResult(t *testing.T, mode string) {
 	outside := f.commit(map[string]string{"outside.txt": "not a Task\n"})
 	last := f.commit(map[string]string{"t2.txt": "last\n"})
 	f.moveMain(last)
-	passed := seedReviewerTask(f, "t1", f.base, first)
-	seedMissedTask(f, "t2", outside, last)
+	passed := seedReviewerTask(f, "T-1", f.base, first)
+	seedMissedTask(f, "T-2", outside, last)
 	seedImplementerLessons(f)
 	if mode == "write-error" {
 		f.write(".theora/lessons/reviewer", "not a directory")
@@ -102,7 +102,7 @@ func checkReviewerResult(t *testing.T, mode string) {
 		verdict, findings = "pass", findings[:1]
 	}
 	review := agent.Review{Verdict: verdict, Findings: findings, Summary: "Goal verdict", Prior: []agent.PriorFinding{}}
-	f.provider.set("goal-review/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return response(toolCall("submit_review", review)), nil
 	})
 	if mode == "busy-merge" {
@@ -120,7 +120,7 @@ func checkReviewerResult(t *testing.T, mode string) {
 		f.until(func() bool { return f.e.goalReview != nil })
 	}
 	f.waitJobs()
-	runs := f.runs("goal-review")
+	runs := f.runs("T-3")
 	if len(runs) != 1 || runs[0].Status != "succeeded" {
 		t.Fatalf("Goal verdict lost: %+v; %s", runs, f.log.String())
 	}
@@ -152,7 +152,7 @@ func (g *reviewerCleanupGit) RemoveWorktree(ctx context.Context, path, branch st
 	if err := g.Git.RemoveWorktree(ctx, path, branch); err != nil {
 		return err
 	}
-	run, err := g.f.db.LastRun(ctx, graph.TaskRef{GoalID: "g1", ID: "goal-review"}, "goal_review")
+	run, err := g.f.db.LastRun(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-3"}, "goal_review")
 	if err == nil && run.Status == "succeeded" {
 		g.cleaned <- struct{}{}
 	}
@@ -162,7 +162,7 @@ func (g *reviewerCleanupGit) RemoveWorktree(ctx context.Context, path, branch st
 func checkReviewerResultPairs(t *testing.T, f *fixture, run, passed int64, review agent.Review, missed []goalReviewMiss) {
 	first, second := fmt.Sprintf("R%d.1", run), fmt.Sprintf("R%d.2", run)
 	before := lessonFile(t, f, "reviewer/pairs.md")
-	requireText(t, before, "## "+first, "- task: g1/t1", "- file: t1.txt:9", "- missed_by: "+fmt.Sprint(passed), "- finding: "+strings.Repeat("결", 300)+"\n", "- rule: "+strings.Repeat("규", 300)+"\n", "- summary: "+strings.Repeat("검", 600)+"\n", "## "+second, "- task: g1/t2", "- missed_by: 0\n- summary: \n")
+	requireText(t, before, "## "+first, "- task: G-1/T-1", "- file: t1.txt:9", "- missed_by: "+fmt.Sprint(passed), "- finding: "+strings.Repeat("결", 300)+"\n", "- rule: "+strings.Repeat("규", 300)+"\n", "- summary: "+strings.Repeat("검", 600)+"\n", "## "+second, "- task: G-1/T-2", "- missed_by: 0\n- summary: \n")
 	if strings.Contains(before, "Later unrelated") || strings.Contains(before, "outside.txt") {
 		t.Fatal("non-source review or file included")
 	}
@@ -173,7 +173,7 @@ func checkReviewerResultPairs(t *testing.T, f *fixture, run, passed int64, revie
 	if len(f.e.curateDue) != 1 {
 		t.Fatal("recorded pairs did not notify curator")
 	}
-	f.e.recordReviewLessons(f.ctx, &attemptState{task: f.task("goal-review"), runID: run}, &review, missed)
+	f.e.recordReviewLessons(f.ctx, &attemptState{task: f.task("T-3"), runID: run}, &review, missed)
 	if lessonFile(t, f, "reviewer/pairs.md") != before || lessonFile(t, f, "reviewer/log") != log {
 		t.Fatal("duplicate R pair appended")
 	}
@@ -195,28 +195,28 @@ func checkReviewerDefect(t *testing.T, mode string) {
 	outside := f.commit(map[string]string{"outside.txt": "not in reviewed ranges\n"})
 	last := f.commit(map[string]string{"aaa.txt": "second Task\n"})
 	f.moveMain(last)
-	passed := seedReviewerTask(f, "t1", f.base, first)
-	seedReviewerTask(f, "t2", outside, last)
+	passed := seedReviewerTask(f, "T-1", f.base, first)
+	seedReviewerTask(f, "T-2", outside, last)
 	f.done()
 	clearSelection(t, f)
 	seedImplementerLessons(f)
 	if mode == "write-error" {
 		f.write(".theora/lessons/reviewer", "not a directory")
 	}
-	goal := graph.Goal{ID: "defect", Title: "Defect title", Summary: "Defect summary", Spec: "Spec first paragraph.\r\nSecond line.\r\n\r\nNot the first paragraph.", DefectOf: "g1/t1"}
+	goal := graph.Goal{Title: "Defect title", Summary: "Defect summary", Spec: "Spec first paragraph.\r\nSecond line.\r\n\r\nNot the first paragraph.", DefectOf: "G-1/T-1"}
 	if mode == "design" {
 		goal.Design = "# Design\r\n\r\nPreamble not a result.\r\n\r\n## 0. 결과\r\n\r\n" + strings.Repeat("설", 650) + "\r\n\r\nNot the first paragraph."
 	}
 	if mode == "goal-review" {
-		goal.DefectOf = "g1/goal-review"
-		passed = f.runs("goal-review")[0].ID
+		goal.DefectOf = "G-1/T-3"
+		passed = f.runs("T-3")[0].ID
 		want = append(want, "aaa.txt")
 	}
 	if mode == "updated" {
 		goal.DefectOf = ""
 	}
-	addReviewerDefect(f, goal)
-	addReviewerDefect(f, graph.Goal{ID: "theora-hidden", Title: "Reserved", Spec: "Reserved", Compare: true, DefectOf: "g1/t1"})
+	defectID := addReviewerDefect(f, goal)
+	addReviewerDefect(f, graph.Goal{Title: "Reserved", Spec: "Reserved", Compare: true, DefectOf: "G-1/T-1"})
 	if mode == "merge-lock" {
 		checkDefectMergeUnlock(t, f)
 		return
@@ -226,7 +226,7 @@ func checkReviewerDefect(t *testing.T, mode string) {
 		if _, err := os.Stat(filepath.Join(f.e.lessonsDir(), "reviewer", "log")); !os.IsNotExist(err) {
 			t.Fatalf("recorded Goal without defect_of or reserved Goal: %v", err)
 		}
-		if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"defect","goal":{"defect_of":"g1/t1"}}`), "human"); err != nil {
+		if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"`+defectID+`","goal":{"defect_of":"G-1/T-1"}}`), "human"); err != nil {
 			t.Fatal(err)
 		}
 		f.tick()
@@ -236,7 +236,7 @@ func checkReviewerDefect(t *testing.T, mode string) {
 		requireText(t, f.log.String(), "WARN", "reviewer lesson recording failed")
 		return
 	}
-	checkReviewerDefectPair(t, f, mode, passed, want)
+	checkReviewerDefectPair(t, f, defectID, mode, passed, want)
 }
 
 func checkDefectMergeUnlock(t *testing.T, f *fixture) {
@@ -269,14 +269,16 @@ func checkDefectMergeUnlock(t *testing.T, f *fixture) {
 	}
 }
 
-func addReviewerDefect(f *fixture, goal graph.Goal) {
-	if err := f.db.AddGoal(f.ctx, goal, []graph.Task{{GoalID: goal.ID, ID: "fix", Title: "Fix", Spec: "Correct defect", Status: graph.Pending, Touches: []string{"src/"}}}, nil); err != nil {
+func addReviewerDefect(f *fixture, goal graph.Goal) string {
+	created, _, err := f.db.RegisterGoal(f.ctx, goal, []graph.Task{{Title: "Fix", Spec: "Correct defect", Status: graph.Pending, Touches: []string{"src/"}}}, nil)
+	if err != nil {
 		f.t.Fatal(err)
 	}
+	return created.ID
 }
 
-func checkReviewerDefectPair(t *testing.T, f *fixture, mode string, passed int64, files []string) {
-	goal, err := f.db.Goal(f.ctx, "defect")
+func checkReviewerDefectPair(t *testing.T, f *fixture, defectID, mode string, passed int64, files []string) {
+	goal, err := f.db.Goal(f.ctx, defectID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,9 +288,9 @@ func checkReviewerDefectPair(t *testing.T, f *fixture, mode string, passed int64
 	if log != id+"\n" {
 		t.Fatalf("wrong D log: %q", log)
 	}
-	target := "g1/t1"
+	target := "G-1/T-1"
 	if mode == "goal-review" {
-		target = "g1/goal-review"
+		target = "G-1/T-3"
 	}
 	requireText(t, before, "## "+id, "- task: "+target, "- missed_by: "+fmt.Sprint(passed), "- title: Defect title", "- summary: Defect summary")
 	paragraph := "Spec first paragraph. Second line."
@@ -300,7 +302,7 @@ func checkReviewerDefectPair(t *testing.T, f *fixture, mode string, passed int64
 		t.Fatal("D includes text or files outside its source")
 	}
 	checkReviewerFiles(t, f, id, files)
-	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"defect","goal":{"defect_of":"g1/t2","summary":"Changed later"}}`), "human"); err != nil {
+	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"`+defectID+`","goal":{"defect_of":"G-1/T-2","summary":"Changed later"}}`), "human"); err != nil {
 		t.Fatal(err)
 	}
 	f.tick()

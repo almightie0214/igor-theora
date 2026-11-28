@@ -15,9 +15,9 @@ func checkTaskContextResetAbsent(t *testing.T, state string) {
 	f, chat, parent := newTaskContext(t)
 	addTaskContextQuestion(t, f, chat, parent)
 	if state == "answered" {
-		designOK(t, f.db.Tell(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "human answer", "human"))
+		designOK(t, f.db.Tell(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, "human answer", "human"))
 	} else {
-		executionSQL(t, f, `UPDATE tasks SET attempt=2 WHERE goal_id='g1' AND id='t1'`)
+		executionSQL(t, f, `UPDATE tasks SET attempt=2 WHERE goal_id='G-1' AND id='T-1'`)
 	}
 	designOK(t, f.db.ResetDesignChat(f.ctx, chat, f.clock.Now()))
 	turn := queueDesign(t, f, chat, "remember this clean fact")

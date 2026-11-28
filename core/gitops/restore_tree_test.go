@@ -80,12 +80,12 @@ func checkRestoreCommit(t *testing.T) {
 	capture(t, r, path, 1)
 	checkTreeChanges(t, r, path, source, []string{"HEAD", "file"})
 	restoreAndCheck(t, r, path, source, []string{"HEAD", "file"})
-	if head := gitTest(t, dir, "rev-parse", "refs/heads/theora/g/t/a1"); head != source {
+	if head := gitTest(t, dir, "rev-parse", "refs/heads/theora/G-1/T-1/a1"); head != source {
 		t.Fatal("task branch not restored", head)
 	}
 	// A different commit with the same tree must still restore the branch.
 	head := gitTest(t, path, "commit-tree", source+"^{tree}", "-p", source, "-m", "same tree")
-	gitTest(t, path, "update-ref", "refs/heads/theora/g/t/a1", head, source)
+	gitTest(t, path, "update-ref", "refs/heads/theora/G-1/T-1/a1", head, source)
 	restoreAndCheck(t, r, path, source, []string{"HEAD"})
 }
 
@@ -121,7 +121,7 @@ func checkRestoreBoundaries(t *testing.T) {
 
 func checkRestoreOwnership(t *testing.T, r *Repo, dir, path, source string) {
 	put(t, path, "file", "keep\n")
-	put(t, dir, ".theora/worktrees/g--t--a1.owner", "theora/g/other/a1")
+	put(t, dir, ".theora/worktrees/G-1--T-1--a1.owner", "theora/G-1/T-2/a1")
 	before := gitTest(t, path, "status", "--porcelain=v2")
 	if _, err := r.RestoreTree(context.Background(), path, source); err == nil {
 		t.Fatal("accepted mismatched owner")

@@ -8,8 +8,8 @@ test('workspace uses three live panes, a single Task expansion and an accessible
   await page.setViewportSize({ width: 1440, height: 900 });
   let releaseGoal!: () => void;
   const goalReply = new Promise<void>(resolve => { releaseGoal = resolve; });
-  await page.route('**/api/goal/theora-uicheck-board*', async route => { await goalReply; await route.continue(); });
-  await page.goto('/goal/theora-uicheck-board');
+  await page.route('**/api/goal/G-1*', async route => { await goalReply; await route.continue(); });
+  await page.goto('/goal/G-1');
   await expect(page.getByRole('region', { name: 'Goal 목록', exact: true })).toBeVisible();
   const progress = page.getByRole('region', { name: 'Goal 진행', exact: true });
   await expect(progress.getByRole('heading', { name: boardTitle, exact: true })).toBeVisible();
@@ -30,7 +30,7 @@ test('workspace uses three live panes, a single Task expansion and an accessible
   const trigger = page.getByRole('button', { name: 'Goal 메뉴', exact: true });
   await trigger.focus(); await page.keyboard.press('Enter');
   await page.getByRole('menuitem', { name: 'Goal 카드 보기' }).click();
-  await expect(page.getByRole('dialog', { name: 'Goal 카드 보기' })).toContainText('theora-uicheck-board');
+  await expect(page.getByRole('dialog', { name: 'Goal 카드 보기' })).toContainText('G-1');
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   await page.setViewportSize({ width: 1000, height: 768 });

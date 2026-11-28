@@ -188,7 +188,7 @@ func caseScreenGzipFlush(t *testing.T) {
 		}
 	}
 	designOK(t, json.Unmarshal([]byte(strings.TrimPrefix(data, "data: ")), &base))
-	if len(base.Sources) != 1 || len(base.Sources[0].Snapshot.Tasks) != 1 || base.Sources[0].Snapshot.Tasks[0]["id"] != "t" {
+	if len(base.Sources) != 1 || len(base.Sources[0].Snapshot.Tasks) != 1 || base.Sources[0].Snapshot.Tasks[0]["id"] != "T-1" {
 		t.Fatal("base Task missing", data)
 	}
 	select {

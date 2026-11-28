@@ -18,7 +18,7 @@ func caseCuratorRunReads(t *testing.T) {
 	for _, count := range []int{1, 10} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				f := newFixture(t, []graph.Task{{ID: "t1"}, {ID: "t2"}}, []graph.Edge{{From: "t1", To: "t2"}}, "runs", "events", "tasks")
+				f := newFixture(t, []graph.Task{{ID: "T-1"}, {ID: "T-2"}}, []graph.Edge{{From: "T-1", To: "T-2"}}, "runs", "events", "tasks")
 				seedCuratorHistory(t, f, count)
 				snapshot := installReadCounters(t, f, "runs", "events", "tasks")
 				last, recent, err := f.e.curatorHistory(f.ctx)
@@ -41,14 +41,16 @@ func caseCuratorRunReads(t *testing.T) {
 func seedCuratorHistory(t *testing.T, f *fixture, count int) {
 	t.Helper()
 	for i := 1; i <= count; i++ {
-		goal := fmt.Sprintf("g%d", i)
+		goal, taskID := "G-1", "T-1"
 		if i > 1 {
-			tasks := []graph.Task{{GoalID: goal, ID: "t1", Status: graph.ReadyStatus}, {GoalID: goal, ID: "t2", Status: graph.Pending}}
-			if err := f.db.AddGoal(f.ctx, graph.Goal{ID: goal}, tasks, []graph.Edge{{GoalID: goal, From: "t1", To: "t2"}}); err != nil {
+			tasks := []graph.Task{{ID: "1", Status: graph.ReadyStatus}, {ID: "2", Status: graph.Pending}}
+			created, assigned, err := f.db.RegisterGoal(f.ctx, graph.Goal{}, tasks, []graph.Edge{{From: "1", To: "2"}})
+			if err != nil {
 				t.Fatal(err)
 			}
+			goal, taskID = created.ID, assigned[0].ID
 		}
-		id, err := f.db.StartRun(f.ctx, store.Run{GoalID: goal, TaskID: "t1", Stage: "curate", StartedAt: f.clock.Now()})
+		id, err := f.db.StartRun(f.ctx, store.Run{GoalID: goal, TaskID: taskID, Stage: "curate", StartedAt: f.clock.Now()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -68,7 +70,7 @@ func caseCuratorResetRunning(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
 		var ended []store.Run
 		for _, status := range []string{"succeeded", "failed", "running"} {
-			id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "curate", StartedAt: f.clock.Now(), Worktree: "curator-tree"})
+			id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Stage: "curate", StartedAt: f.clock.Now(), Worktree: "curator-tree"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -82,14 +84,14 @@ func caseCuratorResetRunning(t *testing.T) {
 				}
 			}
 		}
-		if _, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, StartedAt: f.clock.Now()}); err != nil {
+		if _, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, StartedAt: f.clock.Now()}); err != nil {
 			t.Fatal(err)
 		}
-		ended = append(ended, f.runs("t1")[:2]...)
+		ended = append(ended, f.runs("T-1")[:2]...)
 		if err := f.e.resetCurator(f.ctx); err != nil {
 			t.Fatal(err)
 		}
-		runs := f.runs("t1")
+		runs := f.runs("T-1")
 		if len(runs) != 4 || !reflect.DeepEqual(runs[:2], ended) || runs[2].Status != "interrupted" || runs[2].Failure != graph.Interrupted || runs[2].FinishedAt.IsZero() || runs[3].Status != "running" {
 			t.Fatalf("reset changed wrong runs: %+v; ended before: %+v", runs, ended)
 		}

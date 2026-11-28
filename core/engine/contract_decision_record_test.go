@@ -34,7 +34,7 @@ func checkDecisionStorageFailure(t *testing.T, phase string) {
 	table := map[string]string{"decision": "decisions", "question": "advisor_questions", "request": "advisor_requests"}[phase]
 	scopeSQL(t, f, `CREATE TRIGGER reject_decision_write BEFORE INSERT ON `+table+`
  BEGIN SELECT RAISE(ABORT,'injected write failure'); END`)
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		if phase == "decision" {
 			return response(producerDecision("write", "", "")), nil
 		}
@@ -42,7 +42,7 @@ func checkDecisionStorageFailure(t *testing.T, phase string) {
 	})
 	err := f.e.implement(f.ctx, a)
 	assertDecisionFailure(t, err)
-	if f.provider.count("t1/implementer") != 1 {
+	if f.provider.count("T-1/implementer") != 1 {
 		t.Fatal("storage failure continued the model loop")
 	}
 	checkDecisionWriteState(t, f, a, phase)
@@ -90,7 +90,7 @@ func checkDecisionWriteState(t *testing.T, f *fixture, a *attemptState, phase st
 
 func checkQuestionRequestRetry(t *testing.T, f *fixture, a *attemptState) {
 	scopeSQL(t, f, "DROP TRIGGER reject_decision_write")
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return advisorReply(flowRequestID(req), "answer"), nil
 	})
 	spec := f.e.agentSpec(f.ctx, a, "implementer")
@@ -117,7 +117,7 @@ func checkQuestionRequestRetry(t *testing.T, f *fixture, a *attemptState) {
 		t.Fatalf("question retry duplicated/lost child: %+v", children)
 	}
 	inputs, err := f.db.TaskInputHistory(f.ctx, ref(a.task))
-	if err != nil || len(inputs) != 1 || f.provider.count("t1/reviewer") != 1 {
+	if err != nil || len(inputs) != 1 || f.provider.count("T-1/reviewer") != 1 {
 		t.Fatalf("question retry duplicated/lost result: %+v %v", inputs, err)
 	}
 }
@@ -155,7 +155,7 @@ func bubblecheckDecisionAuthors(t *testing.T) {
 	a := laneAttempt(t, f)
 	var mu sync.Mutex
 	steps := [3]int{}
-	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		i := laneRequestIndex(req)
 		mu.Lock()
 		step := steps[i]
@@ -197,7 +197,7 @@ func bubblecheckDecisionAuthors(t *testing.T) {
 	if len(owners) != 0 {
 		t.Fatalf("missing authors: %v", owners)
 	}
-	path := filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md")
+	path := filepath.Join(f.dir, ".theora", "decisions", "G-1", "T-1.md")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -219,7 +219,7 @@ func checkDecisionReset(t *testing.T) { synctest.Test(t, bubblecheckDecisionRese
 func bubblecheckDecisionReset(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := laneAttempt(t, f)
-	path := filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md")
+	path := filepath.Join(f.dir, ".theora", "decisions", "G-1", "T-1.md")
 	if err := os.MkdirAll(path, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func bubblecheckDecisionReset(t *testing.T) {
 		t.Fatalf("reset file: %s %v", data, err)
 	}
 	requireText(t, string(data), input.Situation, input.Choice, input.Reason, input.Paths[0])
-	afterReset, err := f.db.Decisions(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
+	afterReset, err := f.db.Decisions(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	if err != nil || !reflect.DeepEqual(afterReset, rows) {
 		t.Fatalf("reset events: %+v %v", afterReset, err)
 	}
@@ -264,7 +264,7 @@ func checkDecisionRetry(t *testing.T, f *fixture, spec agent.Spec, input agent.D
 	if err != nil || !bytes.Equal(data, restored) {
 		t.Fatalf("retry file: %s %v", restored, err)
 	}
-	afterRetry, err := f.db.Decisions(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
+	afterRetry, err := f.db.Decisions(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	if err != nil || !reflect.DeepEqual(afterRetry, rows) {
 		t.Fatalf("retry events: %+v %v", afterRetry, err)
 	}

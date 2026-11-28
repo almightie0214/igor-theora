@@ -128,7 +128,7 @@ func bubbleCaseGateSelectRounds(t *testing.T) {
 		}}, nil
 	}}
 	f.e.deps.Gate = g
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.worktree, a.base = f.dir, f.base
 	a.runID = 101
 	a.candidate = f.commit(map[string]string{"web/src/a.ts": "first\n", "core/a.go": "package core\n"})
@@ -219,7 +219,7 @@ func bubblecheckTaskCheckPackages(t *testing.T) {
 	first := f.commit(map[string]string{"a.go": "first\n"})
 	g := &taskCheckPackagesGate{}
 	f.e.deps.Gate = g
-	a := &attemptState{task: f.task("t1"), worktree: f.dir, base: f.base, candidate: first}
+	a := &attemptState{task: f.task("T-1"), worktree: f.dir, base: f.base, candidate: first}
 	a.task.Checks = [][]string{{"go", "test", "./check"}}
 	if _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
 		t.Fatal(err)
@@ -306,7 +306,7 @@ func bubbleCaseGateJUnitRun(t *testing.T) {
 		},
 	}
 	f.e.deps.Gate = g
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.task.Attempt, a.round = 1, 1
 	a.worktree, a.base = f.dir, f.base
 	a.candidate = f.commit(map[string]string{"web/src/app.ts": "first\n"})
@@ -342,7 +342,7 @@ func bubbleCaseGateJUnitRun(t *testing.T) {
 
 func assertStoredJUnitItem(t *testing.T, f *fixture, wantFile, wantTest string) {
 	t.Helper()
-	gates := runsAt(f.runs("t1"), "gate")
+	gates := runsAt(f.runs("T-1"), "gate")
 	if len(gates) != 1 {
 		t.Fatalf("gate runs = %d; want 1", len(gates))
 	}

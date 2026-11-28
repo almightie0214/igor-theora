@@ -168,7 +168,7 @@ func checkAnalysisFilters(t *testing.T, s *store.Store, project, id string) {
 		query       string
 		count, rows int64
 	}{
-		{"&task=" + id + "/g/t", 2, 1},
+		{"&task=" + id + "/G-1/T-1", 2, 1},
 		{"&account=codex-auth&account=codex-auth-2", 3, 2},
 		{"&project=" + id + "&account=codex-auth-2", 1, 1},
 		{"&account=gone", 0, 0},
@@ -209,44 +209,45 @@ func analysisFiles(t *testing.T, root string) map[string][32]byte {
 
 func checkAnalysisTaskTitles(t *testing.T) {
 	_, a, _, sa, sb := analysisFixture(t)
-	ref := graph.TaskRef{GoalID: "g", ID: "t"}
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	transitionTask(t, sa, ref, graph.Event{Kind: graph.AttemptStarted})
 	transitionTask(t, sa, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
-	compareEqual(t, sa.AddGoal(t.Context(), graph.Goal{ID: "unused", Title: "unused", Spec: "spec"}, []graph.Task{
-		{GoalID: "unused", ID: "t", Title: "unused task", Spec: "spec", Status: graph.ReadyStatus},
-	}, nil), nil)
+	_, _, err := sa.RegisterGoal(t.Context(), graph.Goal{Title: "unused", Spec: "spec"}, []graph.Task{
+		{Title: "unused task", Spec: "spec", Touches: []string{"u.txt"}, Status: graph.ReadyStatus},
+	}, nil)
+	compareEqual(t, err, nil)
 	used, err := sa.Task(t.Context(), ref)
 	compareEqual(t, err, nil)
 	other, err := sb.Task(t.Context(), ref)
 	compareEqual(t, err, nil)
-	unused, err := sa.Task(t.Context(), graph.TaskRef{GoalID: "unused", ID: "t"})
+	unused, err := sa.Task(t.Context(), graph.TaskRef{GoalID: "G-2", ID: "T-2"})
 	compareEqual(t, err, nil)
-	usedGoal, err := sa.Goal(t.Context(), "g")
+	usedGoal, err := sa.Goal(t.Context(), "G-1")
 	compareEqual(t, err, nil)
-	otherGoal, err := sb.Goal(t.Context(), "g")
+	otherGoal, err := sb.Goal(t.Context(), "G-1")
 	compareEqual(t, err, nil)
-	unusedGoal, err := sa.Goal(t.Context(), "unused")
+	unusedGoal, err := sa.Goal(t.Context(), "G-2")
 	compareEqual(t, err, nil)
 	for _, query := range []string{"", "&by=task", "&by=goal"} {
 		page := analysisRead(t, sa, a, analysisPath+query)
 		id := page.Sources[0].ID
 		want := map[string]store.TaskTitle{
-			page.Sources[0].ID + "/g/t": {Seq: used.Seq, Title: "task"},
-			page.Sources[1].ID + "/g/t": {Seq: other.Seq, Title: "task"},
+			page.Sources[0].ID + "/G-1/T-1": {Seq: used.Seq, Title: "task"},
+			page.Sources[1].ID + "/G-1/T-1": {Seq: other.Seq, Title: "task"},
 		}
 		compareEqual(t, page.Tasks, want)
 		compareEqual(t, page.Goals, map[string]store.GoalTitle{
-			page.Sources[0].ID + "/g": {Seq: usedGoal.Seq, Title: "goal"},
-			page.Sources[1].ID + "/g": {Seq: otherGoal.Seq, Title: "goal"},
+			page.Sources[0].ID + "/G-1": {Seq: usedGoal.Seq, Title: "goal"},
+			page.Sources[1].ID + "/G-1": {Seq: otherGoal.Seq, Title: "goal"},
 		})
 		// A selected Task keeps its label even when the current time range has no usage.
 		path := strings.Replace(analysisPath, "from=2026-01-01", "from=2026-01-03", 1)
-		page = analysisRead(t, sa, a, path+"&task="+id+"/unused/t")
-		compareEqual(t, page.Tasks, map[string]store.TaskTitle{id + "/unused/t": {Seq: unused.Seq, Title: "unused task"}})
-		compareEqual(t, page.Goals, map[string]store.GoalTitle{id + "/unused": {Seq: unusedGoal.Seq, Title: "unused"}})
+		page = analysisRead(t, sa, a, path+"&task="+id+"/G-2/T-2")
+		compareEqual(t, page.Tasks, map[string]store.TaskTitle{id + "/G-2/T-2": {Seq: unused.Seq, Title: "unused task"}})
+		compareEqual(t, page.Goals, map[string]store.GoalTitle{id + "/G-2": {Seq: unusedGoal.Seq, Title: "unused"}})
 		compareEqual(t, page.Total.Coverage.Total, int64(0))
-		page = analysisRead(t, sa, a, path+query+"&goal="+id+"/unused&goal="+id+"/missing")
-		compareEqual(t, page.Goals, map[string]store.GoalTitle{id + "/unused": {Seq: unusedGoal.Seq, Title: "unused"}})
+		page = analysisRead(t, sa, a, path+query+"&goal="+id+"/G-2&goal="+id+"/G-99")
+		compareEqual(t, page.Goals, map[string]store.GoalTitle{id + "/G-2": {Seq: unusedGoal.Seq, Title: "unused"}})
 		compareEqual(t, len(page.Tasks), 0)
 	}
 }
@@ -333,10 +334,11 @@ func analysisOrdinalFixture(t *testing.T) (string, *store.Store) {
 		compareEqual(t, err, nil)
 		compareEqual(t, s.AppendEvent(ctx, runs[i].ID, "model_response", string(payload), at), nil)
 	}
-	compareEqual(t, s.AddGoal(ctx, graph.Goal{ID: "h", Title: "review", Spec: "review"}, []graph.Task{{GoalID: "h", ID: "goal-review", Title: "review", Spec: "review", Status: graph.ReadyStatus, Touches: []string{"a.go"}, GoalReview: true}}, nil), nil)
-	_, err = s.SelectExecution(ctx, store.ExecutionRequest{Scope: "goal", Action: "start", Target: "h"})
+	_, _, err = s.RegisterGoal(ctx, graph.Goal{Title: "review", Spec: "review"}, []graph.Task{{Title: "review", Spec: "review", Status: graph.ReadyStatus, Touches: []string{"a.go"}, GoalReview: true}}, nil)
 	compareEqual(t, err, nil)
-	id, _, err := s.StartGoalReviewRun(ctx, "h", "goal-review", store.DesignHash(""), at)
+	_, err = s.SelectExecution(ctx, store.ExecutionRequest{Scope: "goal", Action: "start", Target: "G-2"})
+	compareEqual(t, err, nil)
+	id, _, err := s.StartGoalReviewRun(ctx, "G-2", "T-2", store.DesignHash(""), at)
 	compareEqual(t, err, nil)
 	if id == 0 {
 		t.Fatal("Goal review did not start")
@@ -348,7 +350,7 @@ func analysisOrdinalFixture(t *testing.T) (string, *store.Store) {
 	for i, run := range stored {
 		compareEqual(t, []any{run.ID, run.Attempt, run.Round, run.ParentRun}, []any{runs[i].ID, runs[i].Attempt, runs[i].Round, runs[i].ParentRun})
 	}
-	stored, err = s.Runs(ctx, graph.TaskRef{GoalID: "h", ID: "goal-review"}, nil)
+	stored, err = s.Runs(ctx, graph.TaskRef{GoalID: "G-2", ID: "T-2"}, nil)
 	compareEqual(t, err, nil)
 	compareEqual(t, len(stored), 1)
 	compareEqual(t, []int{stored[0].Attempt, stored[0].Round}, []int{0, 0})
@@ -372,16 +374,16 @@ func checkAnalysisFailures(t *testing.T) {
 	compareEqual(t, []any{page.Partial, page.Total.Coverage.Total, len(page.Errors)}, []any{true, int64(2), 2})
 	compareEqual(t, analysisFiles(t, b), before)
 	id := page.Sources[1].ID
-	used, err := sa.Task(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"})
+	used, err := sa.Task(t.Context(), graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	compareEqual(t, err, nil)
-	compareEqual(t, page.Tasks, map[string]store.TaskTitle{page.Sources[0].ID + "/g/t": {Seq: used.Seq, Title: "task"}})
-	goal, err := sa.Goal(t.Context(), "g")
+	compareEqual(t, page.Tasks, map[string]store.TaskTitle{page.Sources[0].ID + "/G-1/T-1": {Seq: used.Seq, Title: "task"}})
+	goal, err := sa.Goal(t.Context(), "G-1")
 	compareEqual(t, err, nil)
-	compareEqual(t, page.Goals, map[string]store.GoalTitle{page.Sources[0].ID + "/g": {Seq: goal.Seq, Title: "goal"}})
-	for _, query := range []string{"&project=" + id, "&goal=" + id + "/g", "&task=" + id + "/g/t"} {
+	compareEqual(t, page.Goals, map[string]store.GoalTitle{page.Sources[0].ID + "/G-1": {Seq: goal.Seq, Title: "goal"}})
+	for _, query := range []string{"&project=" + id, "&goal=" + id + "/G-1", "&task=" + id + "/G-1/T-1"} {
 		page = analysisRead(t, sa, a, analysisPath+query)
 		compareEqual(t, []any{page.Available, page.Total, string(page.Coverage)}, []any{false, (*analysisTotal)(nil), "null"})
-		_, failedTitle := page.Goals[id+"/g"]
+		_, failedTitle := page.Goals[id+"/G-1"]
 		compareEqual(t, failedTitle, false)
 	}
 	missing := t.TempDir()
@@ -528,7 +530,7 @@ func checkQuotaHTTP(t *testing.T) {
 	r := page.Relations[0]
 	compareEqual(t, []any{r.Delta, r.Tokens, r.Count, r.Ratio, r.Intervals[0].Reason}, []any{10.0, int64(1120), 1, new(10.0 / 1120), ""})
 	id := page.Sources[0].ID
-	narrow := analysisRead(t, sa, a, path+"&task="+id+"/g/t&model=model&account=codex-auth")
+	narrow := analysisRead(t, sa, a, path+"&task="+id+"/G-1/T-1&model=model&account=codex-auth")
 	r = narrow.Relations[0]
 	compareEqual(t, []any{r.Delta, r.Tokens, r.Ratio, *r.Intervals[0].Delta}, []any{10.0, int64(110), new(10.0 / 110), 10.0})
 	// The first observation is context, not a prorated period delta.

@@ -99,7 +99,7 @@ func checkTaskPostPublished(t *testing.T, s *Store, child Run, question, chat in
 	inputCount(t, s.db, `SELECT count(*) FROM runs WHERE stage='advisor' AND status='succeeded'`, 1)
 	inputCount(t, s.db, `SELECT count(*) FROM task_inputs`, 0)
 	c, turns := readDesignChat(t, s, chat)
-	checkTaskQuestionRoom(t, c, graph.TaskRef{GoalID: "g", ID: "a"})
+	checkTaskQuestionRoom(t, c, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	if len(turns) != 1 || turns[0].TaskQuestionSeq != question || turns[0].Answer != taskQuestionBody || turns[0].RunID != 0 {
 		t.Fatal("UI 없이 생성한 방·질문 상태 불일치", c, turns)
 	}
@@ -307,7 +307,7 @@ func checkTaskPostCompleteErrors(t *testing.T) {
 	for _, source := range []struct {
 		ref  graph.TaskRef
 		body string
-	}{{ref, taskQuestionBody + "changed"}, {graph.TaskRef{GoalID: ref.GoalID, ID: "b"}, taskQuestionBody}} {
+	}{{ref, taskQuestionBody + "changed"}, {graph.TaskRef{GoalID: ref.GoalID, ID: "T-2"}, taskQuestionBody}} {
 		if _, _, err := s.CompleteTaskQuestion(ctx, source.ref, question, "initial", "sandbox", source.body, at); err == nil {
 			t.Fatal("기존 표시의 본문/소유 충돌을 숨김", source)
 		}

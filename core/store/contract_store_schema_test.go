@@ -47,30 +47,30 @@ func checkPublicationColumns(t *testing.T) {
 	addTasks(t, s)
 	var request, failures, closed, noted int
 	var card string
-	if err := s.db.QueryRow(`SELECT wiki_request,wiki_failures,issue_card,issue_closed FROM goals WHERE id='g'`).Scan(&request, &failures, &card, &closed); err != nil || request != 0 || failures != 0 || card != "" || closed != 0 {
+	if err := s.db.QueryRow(`SELECT wiki_request,wiki_failures,issue_card,issue_closed FROM goals WHERE id='G-1'`).Scan(&request, &failures, &card, &closed); err != nil || request != 0 || failures != 0 || card != "" || closed != 0 {
 		t.Fatalf("publication defaults: %d %d %q %d %v", request, failures, card, closed, err)
 	}
-	if err := s.db.QueryRow(`SELECT issue_noted FROM tasks WHERE goal_id='g' AND id='a'`).Scan(&noted); err != nil || noted != 0 {
+	if err := s.db.QueryRow(`SELECT issue_noted FROM tasks WHERE goal_id='G-1' AND id='T-1'`).Scan(&noted); err != nil || noted != 0 {
 		t.Fatalf("task issue default: %d %v", noted, err)
 	}
 	for _, tc := range []struct {
 		query string
 		valid bool
 	}{
-		{"UPDATE goals SET issue_closed=-1 WHERE id='g'", true},
-		{"UPDATE goals SET issue_closed=1 WHERE id='g'", true},
-		{"UPDATE goals SET issue_closed=0 WHERE id='g'", true},
-		{"UPDATE goals SET issue_closed=-2 WHERE id='g'", false},
-		{"UPDATE goals SET issue_closed=2 WHERE id='g'", false},
-		{"UPDATE goals SET issue_closed=NULL WHERE id='g'", false},
-		{"UPDATE goals SET wiki_request=NULL WHERE id='g'", false},
-		{"UPDATE goals SET wiki_failures=NULL WHERE id='g'", false},
-		{"UPDATE goals SET issue_card=NULL WHERE id='g'", false},
-		{"UPDATE tasks SET issue_noted=1 WHERE goal_id='g'", true},
-		{"UPDATE tasks SET issue_noted=0 WHERE goal_id='g'", true},
-		{"UPDATE tasks SET issue_noted=-1 WHERE goal_id='g'", false},
-		{"UPDATE tasks SET issue_noted=2 WHERE goal_id='g'", false},
-		{"UPDATE tasks SET issue_noted=NULL WHERE goal_id='g'", false},
+		{"UPDATE goals SET issue_closed=-1 WHERE id='G-1'", true},
+		{"UPDATE goals SET issue_closed=1 WHERE id='G-1'", true},
+		{"UPDATE goals SET issue_closed=0 WHERE id='G-1'", true},
+		{"UPDATE goals SET issue_closed=-2 WHERE id='G-1'", false},
+		{"UPDATE goals SET issue_closed=2 WHERE id='G-1'", false},
+		{"UPDATE goals SET issue_closed=NULL WHERE id='G-1'", false},
+		{"UPDATE goals SET wiki_request=NULL WHERE id='G-1'", false},
+		{"UPDATE goals SET wiki_failures=NULL WHERE id='G-1'", false},
+		{"UPDATE goals SET issue_card=NULL WHERE id='G-1'", false},
+		{"UPDATE tasks SET issue_noted=1 WHERE goal_id='G-1'", true},
+		{"UPDATE tasks SET issue_noted=0 WHERE goal_id='G-1'", true},
+		{"UPDATE tasks SET issue_noted=-1 WHERE goal_id='G-1'", false},
+		{"UPDATE tasks SET issue_noted=2 WHERE goal_id='G-1'", false},
+		{"UPDATE tasks SET issue_noted=NULL WHERE goal_id='G-1'", false},
 	} {
 		if _, err := s.db.Exec(tc.query); (err == nil) != tc.valid {
 			t.Errorf("%s: %v; valid=%t", tc.query, err, tc.valid)

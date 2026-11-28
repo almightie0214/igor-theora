@@ -422,12 +422,13 @@ func checkDesignDraftCarry(t *testing.T) {
 	}
 }
 
-func startDraftCarry(t *testing.T, f *fixture, mode string) (store.DesignTurn, codex.Request, chan codex.Request) {
+func startDraftCarry(t *testing.T, f *fixture, mode string) (store.DesignTurn, codex.Request, chan codex.Request, relatedFixture) {
 	first := queueDesign(t, f, 0, "prepare draft")
 	goal := draftGoal("draft")
+	var rel relatedFixture
 	if mode == "failed compaction" {
-		seedDesignRelated(t, f, "sample")
-		goal["related_goals"] = []string{"done-src", "closed-src"}
+		rel = seedDesignRelated(t, f)
+		goal["related_goals"] = []string{rel.done, rel.closed}
 	}
 	attached := mode == "attached" || mode == "assistant block" || mode == "failed compaction"
 	const body = "draft body 原文"
@@ -452,12 +453,12 @@ func startDraftCarry(t *testing.T, f *fixture, mode string) (store.DesignTurn, c
 	if !attached {
 		last = awaitSignal(t, f.waitCtx, requests)
 	}
-	return first, last, requests
+	return first, last, requests, rel
 }
 
 func checkDesignDraftCarried(t *testing.T, mode string) {
 	f := newDesignFixture(t, nil)
-	first, last, requests := startDraftCarry(t, f, mode)
+	first, last, requests, rel := startDraftCarry(t, f, mode)
 	appendDesignSnapshot(t, f, first, last, mode)
 	next := queueDesign(t, f, first.ChatID, "continue")
 	want := "draft body 原文"
@@ -481,8 +482,8 @@ func checkDesignDraftCarried(t *testing.T, mode string) {
 	}
 	requireText(t, text, "## D-1 revision", "Candidate draft; related_goals [", "Goals\n")
 	if mode == "failed compaction" {
-		requireText(t, text, "Candidate draft; related_goals [done-src, closed-src]")
-		checkDesignRelatedOmitted(t, f, text, "done-src", "closed-src")
+		requireText(t, text, "Candidate draft; related_goals ["+rel.done+", "+rel.closed+"]")
+		checkDesignRelatedOmitted(t, f, rel, text, rel.done, rel.closed)
 	}
 	if omitted {
 		requireText(t, text, "## D-1 revision 1\n본문은 앞에 실린 그대로다")
@@ -565,18 +566,18 @@ func designReadCardText(t *testing.T, f *fixture, id string) string {
 	return text
 }
 
-func startDesignCardReads(t *testing.T, f *fixture, mode string) (store.DesignTurn, codex.Request, chan codex.Request) {
-	seedDesignRelated(t, f, "sample")
+func startDesignCardReads(t *testing.T, f *fixture, mode string) (store.DesignTurn, codex.Request, chan codex.Request, relatedFixture) {
+	rel := seedDesignRelated(t, f)
 	if mode == "quoted" || mode == "substring" || mode == "other substring" {
-		executionSQL(t, f, `UPDATE goals SET spec='prefix "foo\bar' WHERE id='closed-src'`)
+		executionSQL(t, f, `UPDATE goals SET spec='prefix "foo\bar' WHERE id=?`, rel.closed)
 	}
 	if mode == "large design" {
-		executionSQL(t, f, "UPDATE goals SET design='"+strings.Repeat("d", 100000)+"' WHERE id IN ('closed-src','done-src')")
+		executionSQL(t, f, "UPDATE goals SET design='"+strings.Repeat("d", 100000)+"' WHERE id IN (?,?)", rel.closed, rel.done)
 	}
-	a, b := designReadCardText(t, f, "closed-src"), designReadCardText(t, f, "done-src")
-	argv := []string{"theora", "goal", "show", "closed-src"}
+	a, b := designReadCardText(t, f, rel.closed), designReadCardText(t, f, rel.done)
+	argv := []string{"theora", "goal", "show", rel.closed}
 	if mode == "number" {
-		argv[3] = "G-3"
+		argv[3] = rel.closed
 	}
 	if mode == "joined" {
 		a += b
@@ -585,7 +586,7 @@ func startDesignCardReads(t *testing.T, f *fixture, mode string) (store.DesignTu
 	f.writeSettings(`{"assistant":{"mode":"sandbox","folders":[],"rules":[{"kind":"run","target":["theora","goal"],"action":"allow"},{"kind":"run","target":["theora","status"],"action":"allow"}],"detect_threshold":0.65}}`)
 	f.e.deps.ApprovedCommand = func(_ context.Context, _ string, args []string, _ gate.Options) (gate.CommandResult, error) {
 		text := a
-		if args[len(args)-1] == "done-src" {
+		if args[len(args)-1] == rel.done {
 			text = b
 		}
 		return gate.CommandResult{Stdout: []byte(text)}, nil
@@ -597,7 +598,7 @@ func startDesignCardReads(t *testing.T, f *fixture, mode string) (store.DesignTu
 		if n == 0 {
 			one := toolCall("run", map[string]any{"argv": argv})
 			one.CallID = "card-a"
-			two := toolCall("run", map[string]any{"argv": []string{"theora", "goal", "show", "done-src"}})
+			two := toolCall("run", map[string]any{"argv": []string{"theora", "goal", "show", rel.done}})
 			two.CallID = "card-b"
 			r := response(one, two)
 			r.Provider, r.Model = req.Provider, req.Model
@@ -612,10 +613,10 @@ func startDesignCardReads(t *testing.T, f *fixture, mode string) (store.DesignTu
 	if row := readDesignTurn(t, f, first); row.Answer != "cards read" || row.Error != "" {
 		t.Fatal(row)
 	}
-	return first, last, requests
+	return first, last, requests, rel
 }
 
-func designReadCardSnapshot(items []codex.Item, mode string) []codex.Item {
+func designReadCardSnapshot(items []codex.Item, mode, closed string) []codex.Item {
 	var kept []codex.Item
 	for _, item := range items {
 		if item.CallID == "card-a" {
@@ -626,11 +627,11 @@ func designReadCardSnapshot(items []codex.Item, mode string) []codex.Item {
 				case "command":
 					item.Arguments = `{"argv":["theora","status"]}`
 				case "extra argv":
-					item.Arguments = `{"argv":["theora","goal","show","closed-src","extra"]}`
+					item.Arguments = briefJSON(map[string]any{"argv": []string{"theora", "goal", "show", closed, "extra"}})
 				case "orphan":
 					item.CallID = "not-card-a"
 				case "arguments":
-					item.Arguments = briefJSON(map[string]any{"argv": []string{"theora", "goal", "show", "closed-src"}, "reason": itemsOutput(items, "card-a")})
+					item.Arguments = briefJSON(map[string]any{"argv": []string{"theora", "goal", "show", closed}, "reason": itemsOutput(items, "card-a")})
 				}
 			} else if item.Kind == "function_call_output" {
 				switch mode {
@@ -664,31 +665,31 @@ func itemsOutput(items []codex.Item, id string) string {
 
 func checkDesignReadCard(t *testing.T, mode string) {
 	f := newDesignFixture(t, nil)
-	first, last, requests := startDesignCardReads(t, f, mode)
-	last.Items = designReadCardSnapshot(last.Items, mode)
+	first, last, requests, rel := startDesignCardReads(t, f, mode)
+	last.Items = designReadCardSnapshot(last.Items, mode, rel.closed)
 	appendDesignSnapshot(t, f, first, last, "read cards")
 	switch mode {
 	case "goal changed":
-		executionSQL(t, f, "UPDATE goals SET spec='changed responsibility' WHERE id='closed-src'")
+		executionSQL(t, f, "UPDATE goals SET spec='changed responsibility' WHERE id=?", rel.closed)
 	case "task changed":
-		executionSQL(t, f, "UPDATE tasks SET spec='changed task contract' WHERE goal_id='closed-src' AND id='supply'")
+		executionSQL(t, f, "UPDATE tasks SET spec='changed task contract' WHERE goal_id=? AND id=?", rel.closed, rel.closedSupply)
 	case "swapped spec":
-		executionSQL(t, f, "UPDATE goals SET spec='responsibility-done-src' WHERE id='closed-src'")
+		executionSQL(t, f, "UPDATE goals SET spec='responsibility-done-src' WHERE id=?", rel.closed)
 	case "substring":
-		executionSQL(t, f, "UPDATE goals SET spec='foo' WHERE id='closed-src'")
+		executionSQL(t, f, "UPDATE goals SET spec='foo' WHERE id=?", rel.closed)
 	case "other substring":
-		executionSQL(t, f, "UPDATE goals SET spec='foo' WHERE id='done-src'")
+		executionSQL(t, f, "UPDATE goals SET spec='foo' WHERE id=?", rel.done)
 	}
 	next := queueDesign(t, f, first.ChatID, "draft after reading")
 	card := draftGoal("draft")
-	card["related_goals"], card["design"] = []string{"closed-src", "done-src"}, "candidate design"
+	card["related_goals"], card["design"] = []string{rel.closed, rel.done}, "candidate design"
 	_, _, err := f.db.SaveDesignTurnDraft(f.ctx, next.ChatID, next.ID, "", []byte(briefJSON(card)), f.clock.Now())
 	designOK(t, err)
 	f.tick()
 	finishDesigner(t, f)
 	req := awaitSignal(t, f.waitCtx, requests)
 	section := designRelatedSection(req.Items[len(req.Items)-1].Text, "draft")
-	checkDesignReadCardSection(t, f, section, mode)
+	checkDesignReadCardSection(t, f, rel, section, mode)
 	if row := readDesignTurn(t, f, next); row.Error != "" || row.Answer != "cards read" {
 		t.Fatal(row)
 	}
@@ -696,19 +697,19 @@ func checkDesignReadCard(t *testing.T, mode string) {
 	f.tick()
 	finishDesigner(t, f)
 	req = awaitSignal(t, f.waitCtx, requests)
-	checkDesignRelatedOmitted(t, f, designRelatedSection(req.Items[len(req.Items)-1].Text, "draft"), "closed-src", "done-src")
+	checkDesignRelatedOmitted(t, f, rel, designRelatedSection(req.Items[len(req.Items)-1].Text, "draft"), rel.closed, rel.done)
 	if row := readDesignTurn(t, f, third); row.Error != "" || row.Answer != "cards read" {
 		t.Fatal(row)
 	}
 }
 
-func checkDesignReadCardSection(t *testing.T, f *fixture, section, mode string) {
-	_, a, _ := strings.Cut(section, " closed-src (title-closed-src)")
+func checkDesignReadCardSection(t *testing.T, f *fixture, rel relatedFixture, section, mode string) {
+	_, a, _ := strings.Cut(section, " "+rel.closed+" (title-closed-src)")
 	a, _, _ = strings.Cut(a, "\nG-")
 	omitted := mode == "complete" || mode == "large design" || mode == "quoted" || mode == "number" || mode == "other substring"
-	goal, tasks, _, err := f.db.GoalCard(f.ctx, "closed-src")
+	goal, tasks, _, err := f.db.GoalCard(f.ctx, rel.closed)
 	designOK(t, err)
-	requireText(t, a, "; status closed", "summary: summary-closed-src", "design: 있음", "Task closed-src/supply blocked — supply-closed-src", "Task closed-src/consume blocked — consume-closed-src; deps [closed-src/supply, done-src/supply]", "blocked_reason: closed: user choice")
+	requireText(t, a, "; status closed", "summary: summary-closed-src", "design: 있음", "Task "+rel.closed+"/"+rel.closedSupply+" blocked — supply-closed-src", "Task "+rel.closed+"/"+rel.closedConsume+" blocked — consume-closed-src; deps ["+rel.done+"/"+rel.doneSupply+", "+rel.closed+"/"+rel.closedSupply+"]", "blocked_reason: closed: user choice")
 	if omitted {
 		if strings.Contains(a, goal.Spec) || strings.Contains(a, "supply-contract-closed-src") || strings.Count(a, designBodyUnchanged) != len(tasks)+1 {
 			t.Fatal("read card bodies were repeated", a)
@@ -719,7 +720,7 @@ func checkDesignReadCardSection(t *testing.T, f *fixture, section, mode string) 
 			requireText(t, a, task.Spec)
 		}
 	}
-	_, b, _ := strings.Cut(section, " done-src (title-done-src)")
+	_, b, _ := strings.Cut(section, " "+rel.done+" (title-done-src)")
 	if mode == "other substring" {
 		requireText(t, b, "spec:\nfoo\n", "supply-contract-done-src", "consume-contract-done-src")
 	} else {
@@ -728,17 +729,17 @@ func checkDesignReadCardSection(t *testing.T, f *fixture, section, mode string) 
 		}
 		requireText(t, b, designBodyUnchanged)
 	}
-	requireText(t, b, "summary: summary-done-src", "Task done-src/supply done")
+	requireText(t, b, "summary: summary-done-src", "Task "+rel.done+"/"+rel.doneSupply+" done")
 }
 
 func checkDesignReadCardsReview(t *testing.T) {
 	f := newDesignFixture(t, nil)
-	first, last, _ := startDesignCardReads(t, f, "complete")
+	first, last, _, rel := startDesignCardReads(t, f, "complete")
 	appendDesignSnapshot(t, f, first, last, "read cards")
 	prior, _, err := conversationFromEvents(designRunEvents(t, f, first))
 	designOK(t, err)
-	requireText(t, itemsOutput(prior.Items, "card-a"), designReadCardText(t, f, "closed-src"))
-	turn := queueDesignReview(t, f, first.ChatID, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1}, "closed-src", "done-src")
+	requireText(t, itemsOutput(prior.Items, "card-a"), designReadCardText(t, f, rel.closed))
+	turn := queueDesignReview(t, f, first.ChatID, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1}, rel.closed, rel.done)
 	requests := make(chan codex.Request, 1)
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requests <- req
@@ -747,7 +748,7 @@ func checkDesignReadCardsReview(t *testing.T) {
 	f.tick()
 	finishDesigner(t, f)
 	req := awaitSignal(t, f.waitCtx, requests)
-	checkDesignRelatedSection(t, f, designRelatedSection(req.Items[0].Text, "draft"), "closed-src", "done-src")
+	checkDesignRelatedSection(t, f, rel, designRelatedSection(req.Items[0].Text, "draft"), rel.closed, rel.done)
 	if row := readDesignTurn(t, f, turn); row.Answer == "" || row.Error != "" {
 		t.Fatal(row)
 	}
@@ -763,7 +764,7 @@ func checkDesignDraftCompaction(t *testing.T) {
 
 func checkDesignDraftCompacted(t *testing.T, restart bool) {
 	f := newDesignFixture(t, nil)
-	seedDesignRelated(t, f, "sample")
+	rel := seedDesignRelated(t, f)
 	first := queueDesign(t, f, 0, "start without draft")
 	requests := make(chan codex.Request, 8)
 	entered := make(chan struct{})
@@ -803,7 +804,7 @@ func checkDesignDraftCompacted(t *testing.T, restart bool) {
 	second := queueDesign(t, f, first.ChatID, "attach draft once")
 	card := draftGoal("draft")
 	card["design"] = "draft content before compaction"
-	card["related_goals"] = []string{"done-src", "closed-src"}
+	card["related_goals"] = []string{rel.done, rel.closed}
 	_, _, err := f.db.SaveDesignTurnDraft(f.ctx, second.ChatID, second.ID, "", []byte(briefJSON(card)), f.clock.Now())
 	designOK(t, err)
 	f.tick()
@@ -849,7 +850,7 @@ func checkDesignDraftCompacted(t *testing.T, restart bool) {
 	finishDesigner(t, f)
 	req = awaitSignal(t, f.waitCtx, requests)
 	text := req.Items[len(req.Items)-1].Text
-	requireText(t, text, "# Turn", "## D-1 revision 1", "draft content before compaction", "Candidate draft; related_goals [done-src, closed-src]", "responsibility-done-src", "responsibility-closed-src")
+	requireText(t, text, "# Turn", "## D-1 revision 1", "draft content before compaction", "Candidate draft; related_goals ["+rel.done+", "+rel.closed+"]", "responsibility-done-src", "responsibility-closed-src")
 	if chain := designChainAt(t, f, next); chain.Start != designChainAt(t, f, first).Start || chain.Prior == 0 {
 		t.Fatal("compaction lost the chat chain", chain)
 	}

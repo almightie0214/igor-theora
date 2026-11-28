@@ -22,11 +22,11 @@ func caseExecutionColdStart(t *testing.T) {
 		t.Run(fmt.Sprint(flags), func(t *testing.T) {
 			dir, s := executionTestProject(t)
 			ctx := context.Background()
-			if err := s.AddGoal(ctx, graph.Goal{ID: "other", Title: "other", Spec: "other"}, []graph.Task{{GoalID: "other", ID: "t", Title: "other", Spec: "other", Status: graph.ReadyStatus, Touches: []string{"other"}}}, nil); err != nil {
+			if _, _, err := s.RegisterGoal(ctx, graph.Goal{Title: "other", Spec: "other"}, []graph.Task{{Title: "other", Spec: "other", Status: graph.ReadyStatus, Touches: []string{"other"}}}, nil); err != nil {
 				t.Fatal(err)
 			}
 
-			seedTask(t, s)
+			second := seedTask(t, s)
 			if _, err := s.SelectExecution(ctx, store.ExecutionRequest{Action: "start", Scope: "project"}); err != nil {
 				t.Fatal(err)
 			}
@@ -48,11 +48,11 @@ func caseExecutionColdStart(t *testing.T) {
 				if err != nil || c.AutoStart || c.Generation < 3 {
 					t.Fatal(c, err)
 				}
-				for _, goal := range []string{"g", "other"} {
-					state, err := s.TaskExecution(ctx, graph.TaskRef{GoalID: goal, ID: "t"})
-					want := len(flags) > 0 && (flags[0] == "--start" || goal == "g")
+				for _, ref := range []graph.TaskRef{{GoalID: "G-1", ID: "T-1"}, second} {
+					state, err := s.TaskExecution(ctx, ref)
+					want := len(flags) > 0 && (flags[0] == "--start" || ref.GoalID == second.GoalID && ref.ID == second.ID)
 					if err != nil || state.Selected != want || state.FirstRequestOrder == 0 {
-						t.Fatal(goal, state, want, err)
+						t.Fatal(ref, state, want, err)
 					}
 				}
 				if calls == 1 {

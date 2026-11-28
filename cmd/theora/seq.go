@@ -68,22 +68,44 @@ func displayNumber(text, prefix string) (int, bool) {
 	return n, err == nil
 }
 
-func resolveGoalArg(ctx context.Context, s *store.Store, numbers goalNumberSet, text string) (string, error) {
-	language := lang.Current()
-	goal, err := s.Goal(ctx, text)
-	if err == nil {
-		return goal.ID, nil
-	}
-	if !errors.Is(err, store.ErrGoalNotFound) {
-		return "", err
-	}
-	if !regexp.MustCompile(`^[A-Za-z]{1,3}-[1-9][0-9]*$`).MatchString(text) {
-		return text, nil
-	}
-	if numbers.err != nil {
-		return "", fmt.Errorf(lang.Text(language, "Goal 번호 접두를 확인하지 못했다: %w (slug로 지정하거나 ~/.theora/projects.json을 고친다)"), numbers.err)
+var seqNumberPattern = regexp.MustCompile(`^[A-Za-z]{1,3}-[1-9][0-9]*$`)
+
+func isTaskArgFormat(text string) bool {
+	_, ok := displayNumber(text, "T")
+	return ok
+}
+
+func isGoalArgFormat(text string) bool {
+	if !seqNumberPattern.MatchString(text) {
+		return false
 	}
 	prefix, _, _ := strings.Cut(strings.ToUpper(text), "-")
+	return prefix != "T"
+}
+
+func resolveGoalArg(ctx context.Context, s *store.Store, numbers goalNumberSet, text string) (string, error) {
+	language := lang.Current()
+	if !seqNumberPattern.MatchString(text) {
+		return "", &unknownSeq{message: "unknown goal " + text}
+	}
+	prefix, _, _ := strings.Cut(strings.ToUpper(text), "-")
+	if prefix == "T" {
+		return "", &unknownSeq{message: fmt.Sprintf(lang.Text(language, "unknown goal %s (이 프로젝트의 Goal 번호는 %s-<n>)"), text, numbers.prefix)}
+	}
+	if prefix == goalDefaultPrefix {
+		seq, valid := displayNumber(text, goalDefaultPrefix)
+		if !valid {
+			return "", &unknownSeq{message: "unknown goal " + strings.ToUpper(text)}
+		}
+		goal, err := s.GoalBySeq(ctx, seq)
+		if errors.Is(err, store.ErrGoalNotFound) {
+			return "", &unknownSeq{message: "unknown goal " + strings.ToUpper(text)}
+		}
+		return goal.ID, err
+	}
+	if numbers.err != nil {
+		return "", fmt.Errorf(lang.Text(language, "Goal 번호 접두를 확인하지 못했다: %w (G-<n>으로 지정하거나 ~/.theora/projects.json을 고친다)"), numbers.err)
+	}
 	if prefix != numbers.prefix {
 		if name := numbers.others[prefix]; name != "" {
 			return "", &unknownSeq{message: fmt.Sprintf(lang.Text(language, "%s은 프로젝트 %s의 Goal 번호다 (--project로 그 프로젝트를 지정)"), text, name)}
@@ -91,6 +113,10 @@ func resolveGoalArg(ctx context.Context, s *store.Store, numbers goalNumberSet, 
 		return "", &unknownSeq{message: fmt.Sprintf(lang.Text(language, "unknown goal %s (이 프로젝트의 Goal 번호는 %s-<n>)"), text, numbers.prefix)}
 	}
 	seq, valid := displayNumber(text, numbers.prefix)
+	var (
+		goal graph.Goal
+		err  error
+	)
 	if valid {
 		goal, err = s.GoalBySeq(ctx, seq)
 	}
@@ -100,14 +126,25 @@ func resolveGoalArg(ctx context.Context, s *store.Store, numbers goalNumberSet, 
 	return goal.ID, err
 }
 
-func resolveTaskArg(ctx context.Context, s *store.Store, text string) (graph.TaskRef, error) {
-	seq, numbered := displayNumber(text, "T")
-	if !numbered {
-		return taskReference(text)
+func resolveTaskArg(ctx context.Context, s *store.Store, numbers goalNumberSet, text string) (graph.TaskRef, error) {
+	if seq, numbered := displayNumber(text, "T"); numbered {
+		task, err := s.TaskBySeq(ctx, seq)
+		if errors.Is(err, store.ErrTaskNotFound) {
+			return graph.TaskRef{}, &unknownSeq{message: fmt.Sprintf("unknown task T-%d", seq)}
+		}
+		return graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, err
 	}
-	task, err := s.TaskBySeq(ctx, seq)
-	if errors.Is(err, store.ErrTaskNotFound) {
-		return graph.TaskRef{}, &unknownSeq{message: fmt.Sprintf("unknown task T-%d", seq)}
+	goalText, taskText, ok := strings.Cut(text, "/")
+	if !ok || strings.Contains(taskText, "/") {
+		return graph.TaskRef{}, &unknownSeq{message: "expected T-<m> or <goal>/T-<m>"}
 	}
-	return graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, err
+	goalID, err := resolveGoalArg(ctx, s, numbers, goalText)
+	if err != nil {
+		return graph.TaskRef{}, err
+	}
+	taskSeq, ok := displayNumber(taskText, "T")
+	if !ok {
+		return graph.TaskRef{}, &unknownSeq{message: "unknown task " + text}
+	}
+	return graph.TaskRef{GoalID: goalID, ID: graph.TaskID(taskSeq)}, nil
 }

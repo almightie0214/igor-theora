@@ -48,26 +48,24 @@ func caseDesignListReads(t *testing.T) {
 
 func designListFixture(t *testing.T, count int) *fixture {
 	tasks := []graph.Task{
-		{ID: "visible", Touches: []string{"elsewhere/"}, Allowed: []string{"core/engine/"}},
-		{ID: "hidden", Touches: []string{"elsewhere/"}},
-		{ID: "global"}, {ID: "finished", Touches: []string{"core/engine/"}},
+		{ID: "T-1", Touches: []string{"elsewhere/"}, Allowed: []string{"core/engine/"}},
+		{ID: "T-2", Touches: []string{"elsewhere/"}},
+		{ID: "T-3"}, {ID: "T-4", Touches: []string{"core/engine/"}},
 	}
-	edges := []graph.Edge{{From: "finished", To: "visible"}, {From: "visible", To: "hidden"}}
+	edges := []graph.Edge{{From: "T-4", To: "T-1"}, {From: "T-1", To: "T-2"}}
 	f := newFixture(t, tasks, edges, "goals", "tasks", "task_edges")
-	for i := 1; i <= count; i++ {
-		id := fmt.Sprintf("g%d", i)
-		if i > 1 {
-			rows := append([]graph.Task(nil), tasks...)
-			for j := range rows {
-				rows[j].GoalID, rows[j].Title, rows[j].Spec, rows[j].Status = id, rows[j].ID, "Implement "+rows[j].ID, graph.Pending
-			}
-			deps := append([]graph.Edge(nil), edges...)
-			for j := range deps {
-				deps[j].GoalID = id
-			}
-			designOK(t, f.db.AddGoal(f.ctx, graph.Goal{ID: id, Title: "Fixture", Spec: "Goal body"}, rows, deps))
+	finishBuildTask(f, "G-1", "T-4", f.base)
+	for i := 2; i <= count; i++ {
+		rows := []graph.Task{
+			{ID: "1", Title: "T-1", Spec: "Implement T-1", Status: graph.Pending, Touches: []string{"elsewhere/"}, Allowed: []string{"core/engine/"}},
+			{ID: "2", Title: "T-2", Spec: "Implement T-2", Status: graph.Pending, Touches: []string{"elsewhere/"}},
+			{ID: "3", Title: "T-3", Spec: "Implement T-3", Status: graph.Pending},
+			{ID: "4", Title: "T-4", Spec: "Implement T-4", Status: graph.Pending, Touches: []string{"core/engine/"}},
 		}
-		finishBuildTask(f, id, "finished", f.base)
+		deps := []graph.Edge{{From: "4", To: "1"}, {From: "1", To: "2"}}
+		created, assigned, err := f.db.RegisterGoal(f.ctx, graph.Goal{Title: "Fixture", Spec: "Goal body"}, rows, deps)
+		designOK(t, err)
+		finishBuildTask(f, created.ID, assigned[3].ID, f.base)
 	}
 	return f
 }
@@ -77,21 +75,21 @@ func checkDesignListRead(t *testing.T, f *fixture, name string, count int) {
 	switch name {
 	case "review":
 		designOK(t, f.e.designReviewTasks(f.ctx, &out, []string{"core/engine/"}))
-		requireText(t, out.String(), "Implement visible", "Implement global", "deps [g1/finished]", "allowed [core/engine/]")
-		if strings.Contains(out.String(), "Implement hidden") || strings.Contains(out.String(), "Implement finished") {
+		requireText(t, out.String(), "Implement T-1", "Implement T-3", "deps [G-1/T-4]", "allowed [core/engine/]")
+		if strings.Contains(out.String(), "Implement T-2") || strings.Contains(out.String(), "Implement T-4") {
 			t.Fatal("review included a hidden or completed body", out.String())
 		}
 	case "warnings":
-		edges := []graph.Edge{{GoalID: "draft", FromGoal: "g1", From: "visible", To: "build"}, {GoalID: "draft", FromGoal: "g1", From: "missing", To: "build"}}
-		warning, err := f.e.designWarnings(f.ctx, 0, graph.Goal{ID: "draft"}, edges)
+		edges := []graph.Edge{{GoalID: "", FromGoal: "G-1", From: "T-1", To: "1"}, {GoalID: "", FromGoal: "G-1", From: "T-999", To: "1"}}
+		warning, err := f.e.designWarnings(f.ctx, 0, graph.Goal{}, edges)
 		designOK(t, err)
-		if warning != "\nwarning: dependency g1/missing is not registered" {
+		if warning != "\nwarning: dependency G-1/T-999 is not registered" {
 			t.Fatal(warning)
 		}
 	case "goals":
 		_, err := f.e.designGoals(f.ctx, &out, "#", "")
 		designOK(t, err)
-		requireText(t, out.String(), "g1 (Fixture)", fmt.Sprintf("g%d (Fixture)", count), "finished:done", "visible:pending")
+		requireText(t, out.String(), "G-1 (Fixture)", fmt.Sprintf("G-%d (Fixture)", count), "T-4:done", "T-1:pending")
 	}
 }
 
@@ -99,11 +97,11 @@ func bubbleCaseDesignReviewChanges(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
 	addReviewOpenTasks(t, f)
-	seedDesignRelated(t, f, "sample")
+	rel := seedDesignRelated(t, f)
 	chat := addReviewUserAttachment(t, f)
-	turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "register", Draft: "D-1", Revision: 1}, "done-src", "closed-src")
+	turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "register", Draft: "D-1", Revision: 1}, rel.done, rel.closed)
 	other := draftGoal("other-draft")
-	other["related_goals"] = []string{"unrelated"}
+	other["related_goals"] = []string{rel.unrelated}
 	_, _, err := f.db.SaveDesignTurnDraft(f.ctx, chat, turn.ID, "", []byte(briefJSON(other)), f.clock.Now())
 	designOK(t, err)
 	before := designWorkSnapshot(t, f)
@@ -117,7 +115,7 @@ func bubbleCaseDesignReviewChanges(t *testing.T) {
 	finishDesigner(t, f)
 	text := awaitSignal(t, f.waitCtx, packet)
 	checkReviewPacket(t, text)
-	checkDesignRelatedSection(t, f, designRelatedSection(text, "draft"), "done-src", "closed-src")
+	checkDesignRelatedSection(t, f, rel, designRelatedSection(text, "draft"), rel.done, rel.closed)
 	if designWorkSnapshot(t, f) != before {
 		t.Fatal("review context read changed registered work")
 	}
@@ -231,23 +229,23 @@ func addReviewUserAttachment(t *testing.T, f *fixture) int64 {
 
 func addReviewOpenTasks(t *testing.T, f *fixture) {
 	for i := 0; i < 42; i++ {
-		id := fmt.Sprintf("open-%d", i)
-		tasks := []graph.Task{{ID: "build", Title: "独立作業", Spec: "NONOVERLAP-SPEC", Touches: []string{"elsewhere/"}, Allowed: []string{"elsewhere/"}}}
+		title := fmt.Sprintf("open-%d", i)
+		tasks := []graph.Task{{ID: "1", Title: "独立作業", Spec: "NONOVERLAP-SPEC", Touches: []string{"elsewhere/"}, Allowed: []string{"elsewhere/"}}}
 		var edges []graph.Edge
 		if i == 1 {
 			tasks[0].Allowed, tasks[0].Spec = []string{"core/eng"}, "NAME-PREFIX-SPEC"
 		}
 		if i == 0 {
 			tasks = []graph.Task{
-				{ID: "build", Title: "競合作業", Spec: "OVERLAP-SPEC", Touches: []string{"elsewhere/"}, Allowed: []string{`core\engine\`}},
-				{ID: "global", Title: "全体作業", Spec: "EMPTY-TOUCHES-SPEC"},
+				{ID: "1", Title: "競合作業", Spec: "OVERLAP-SPEC", Touches: []string{"elsewhere/"}, Allowed: []string{`core\engine\`}},
+				{ID: "2", Title: "全体作業", Spec: "EMPTY-TOUCHES-SPEC"},
 			}
-			edges = []graph.Edge{{GoalID: id, From: "build", To: "global"}}
+			edges = []graph.Edge{{From: "1", To: "2"}}
 		}
 		for j := range tasks {
-			tasks[j].GoalID, tasks[j].Status = id, graph.Pending
+			tasks[j].Status = graph.Pending
 		}
-		designOK(t, f.db.AddGoal(f.ctx, graph.Goal{ID: id, Title: "開いているGoal", Spec: "goal"}, tasks, edges))
+		designOK(t, f.db.AddGoal(f.ctx, graph.Goal{Title: title, Spec: "goal"}, tasks, edges))
 	}
 }
 
@@ -274,7 +272,7 @@ func checkReviewPacket(t *testing.T, packet string) {
 		}
 		last = at
 	}
-	for _, text := range []string{reviewDraftText, "초안 D-1 r1, main ", "REVIEW-PROTOCOL 0절", "open-0", "open-41", "touches [elsewhere/]", `allowed [core\engine\]`, "deps [open-0/build]", "OVERLAP-SPEC", "NAME-PREFIX-SPEC", "EMPTY-TOUCHES-SPEC", "goal-review", "最初の決定", "decision.txt", "登録してください", "依頼した設計者の回答"} {
+	for _, text := range []string{reviewDraftText, "초안 D-1 r1, main ", "REVIEW-PROTOCOL 0절", "open-0", "open-41", "touches [elsewhere/]", `allowed [core\engine\]`, "deps [G-2/T-1]", "OVERLAP-SPEC", "NAME-PREFIX-SPEC", "EMPTY-TOUCHES-SPEC", "T-3", "最初の決定", "decision.txt", "登録してください", "依頼した設計者の回答"} {
 		if !strings.Contains(packet, text) {
 			t.Errorf("packet missing %q", text)
 		}
@@ -295,7 +293,7 @@ func checkReviewPacket(t *testing.T, packet string) {
 	_, card, _ := strings.Cut(packet, "# Goal card\n")
 	card, _, _ = strings.Cut(card, "\n# Open tasks")
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(card), &fields); err != nil || fields["design"] != nil || string(fields["id"]) != `"draft"` {
+	if err := json.Unmarshal([]byte(card), &fields); err != nil || fields["design"] != nil || fields["id"] != nil || string(fields["title"]) != `"draft"` {
 		t.Fatal(card, err)
 	}
 }
@@ -457,16 +455,16 @@ func caseDesignReviewPassLeaf(t *testing.T) { synctest.Test(t, bubbleCaseDesignR
 
 func bubbleCaseDesignReviewPassLeaf(t *testing.T) {
 	f := newDesignFixture(t, nil)
-	seedDesignRelated(t, f, "sample")
-	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1}, "done-src")
+	rel := seedDesignRelated(t, f)
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1}, rel.done)
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			checkReviewWidth(t, req.Items[0].Text, 1, "width: tasks 1 chain 1 start 1 review-deps 0")
-			checkDesignRelatedSection(t, f, designRelatedSection(req.Items[0].Text, "draft"), "done-src")
+			checkDesignRelatedSection(t, f, rel, designRelatedSection(req.Items[0].Text, "draft"), rel.done)
 			return designReviewResponse(), nil
 		}
 		checkReviewWidth(t, req.Items[0].Text, 2, "warning: width: tasks 3 chain 3 start 1 review-deps 0")
-		checkDesignRelatedSection(t, f, designRelatedSection(req.Items[0].Text, "draft"), "closed-src")
+		checkDesignRelatedSection(t, f, rel, designRelatedSection(req.Items[0].Text, "draft"), rel.closed)
 		requireText(t, req.Items[0].Text, "초안 D-1 r2", "# Prior findings", "revised design\nwidth: tasks 3 chain 1 start 3 review-deps 0")
 		return response(toolCall("submit_review", agent.Review{Verdict: "pass", Summary: "Verified diff", Findings: []agent.Finding{}, Prior: []agent.PriorFinding{
 			{Finding: 1, Resolved: true, Reason: "결과 수정"},
@@ -485,12 +483,12 @@ func bubbleCaseDesignReviewPassLeaf(t *testing.T) {
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		requireText(t, req.Items[0].Text, "반영한 판본은 draft_action review으로 다시 제안한다.")
 		if n == 0 {
-			checkDesignRelatedSection(t, f, designRelatedSection(req.Items[len(req.Items)-1].Text, "draft"), "done-src")
+			checkDesignRelatedSection(t, f, rel, designRelatedSection(req.Items[len(req.Items)-1].Text, "draft"), rel.done)
 			card := draftGoal("draft")
-			card["related_goals"] = []string{"closed-src"}
+			card["related_goals"] = []string{rel.closed}
 			card["tasks"] = append(card["tasks"].([]any),
-				map[string]any{"id": "second", "title": "선행을 쓴다", "spec": "build 계약을 쓴다", "deps": []string{"build"}, "touches": []string{"second.go"}},
-				map[string]any{"id": "third", "title": "후속을 쓴다", "spec": "second 계약을 쓴다", "deps": []string{"second"}, "touches": []string{"third.go"}})
+				map[string]any{"title": "선행을 쓴다", "spec": "build 계약을 쓴다", "deps": []string{"1"}, "touches": []string{"second.go"}},
+				map[string]any{"title": "후속을 쓴다", "spec": "second 계약을 쓴다", "deps": []string{"2"}, "touches": []string{"third.go"}})
 			return response(toolCall("save_draft", map[string]any{"id": "D-1", "design": "revised design\nwidth: tasks 3 chain 1 start 3 review-deps 0", "goal": card})), nil
 		}
 		return response(toolCall("reply", map[string]any{"text": "지적 1, 2를 고쳤습니다.", "draft_action": &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 2}})), nil
@@ -510,24 +508,22 @@ func bubbleCaseDesignReviewPassLeaf(t *testing.T) {
 }
 
 func caseDesignRegisteredContext(t *testing.T) {
-	for _, row := range []struct {
-		name string
-		ids  []string
-		want []string
-	}{
-		{"changed", []string{"closed-src"}, []string{"closed-src"}},
-		{"omitted", nil, []string{"done-src", "closed-src"}},
-		{"cleared", []string{}, nil},
-	} {
+	for _, name := range []string{"changed", "omitted", "cleared"} {
 		bubble := func(t *testing.T) {
 			f := newDesignFixture(t, nil)
-			seedDesignRelated(t, f, "sample")
+			rel := seedDesignRelated(t, f)
 			card := draftGoal("draft")
-			card["related_goals"] = []string{"done-src", "closed-src"}
+			card["related_goals"] = []string{rel.done, rel.closed}
 			registered := registerContextDraft(t, f, 0, card)
-			card = draftGoal("draft")
-			if row.ids != nil {
-				card["related_goals"] = row.ids
+			regDrafts, err := f.db.DesignDrafts(f.ctx, registered.ChatID)
+			designOK(t, err)
+			regID := regDrafts[0].GoalID
+			card = draftGoal(regID)
+			want := []string{rel.done, rel.closed}
+			if name == "changed" {
+				card["related_goals"], want = []string{rel.closed}, []string{rel.closed}
+			} else if name == "cleared" {
+				card["related_goals"], want = []string{}, nil
 			}
 			turn := requestDraftReview(t, f, registered.ChatID, card)
 			before := designWorkSnapshot(t, f)
@@ -538,7 +534,7 @@ func caseDesignRegisteredContext(t *testing.T) {
 			})
 			designOK(t, f.e.startDesigner(f.ctx))
 			finishDesigner(t, f)
-			checkDesignRelatedSection(t, f, designRelatedSection(awaitSignal(t, f.waitCtx, requests).Items[0].Text, "draft"), row.want...)
+			checkDesignRelatedSection(t, f, rel, designRelatedSection(awaitSignal(t, f.waitCtx, requests).Items[0].Text, regID), want...)
 			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				requests <- req
 				return designAnswer(req, "revision context read"), nil
@@ -553,17 +549,17 @@ func caseDesignRegisteredContext(t *testing.T) {
 			req := awaitSignal(t, f.waitCtx, requests)
 			text := req.Items[len(req.Items)-1].Text
 			requireText(t, text, "# Review findings", "## D-1 revision 2\n"+briefJSON(card)+"\n")
-			checkDesignRelatedSection(t, f, designRelatedSection(text, "draft"), row.want...)
+			checkDesignRelatedSection(t, f, rel, designRelatedSection(text, regID), want...)
 			drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
 			designOK(t, err)
-			if len(drafts) != 1 || drafts[0].GoalID != "draft" || drafts[0].Revision != 2 || drafts[0].RegisteredRevision != 1 || drafts[0].RegisteredRun != readDesignTurn(t, f, registered).RunID {
+			if len(drafts) != 1 || drafts[0].GoalID != regID || drafts[0].Revision != 2 || drafts[0].RegisteredRevision != 1 || drafts[0].RegisteredRun != readDesignTurn(t, f, registered).RunID {
 				t.Fatal("candidate read changed registration history", drafts)
 			}
 			if readDesignTurn(t, f, next[0]).Answer != "revision context read" || designWorkSnapshot(t, f) != before {
 				t.Fatal("revision context read changed registered work")
 			}
 		}
-		t.Run(row.name, func(t *testing.T) { synctest.Test(t, bubble) })
+		t.Run(name, func(t *testing.T) { synctest.Test(t, bubble) })
 	}
 }
 
@@ -707,7 +703,7 @@ func caseDesignReviewTable(t *testing.T) {
 				}
 			}
 			if mode == "register" {
-				requireText(t, row.Notice, "Goal draft를 등록했습니다")
+				requireText(t, row.Notice, "Goal G-2를 등록했습니다")
 			} else {
 				checkDesignReviewUnregistered(t, f, chat)
 				requireText(t, row.Notice, "r4은 등록 준비가 됐습니다")
@@ -745,10 +741,10 @@ func caseDesignRegisterPassed(t *testing.T) {
 			} else if value.Reused != passRun || runUsage(t, f, run.ID) != (store.Usage{}) || row.Answer != fmt.Sprintf("설계 검토 r1: PASS (run %d 재사용).", passRun) {
 				t.Fatal("PASS was not reused without tokens", row, run)
 			}
-			if f.provider.count("/reviewer") != wantCalls || row.Error != "" || !strings.Contains(row.Notice, "Goal draft를 등록했습니다") {
+			if f.provider.count("/reviewer") != wantCalls || row.Error != "" || !strings.Contains(row.Notice, "Goal G-2를 등록했습니다") {
 				t.Fatal(row, f.provider.count("/reviewer"))
 			}
-			goal, err := f.db.Goal(f.ctx, "draft")
+			goal, err := f.db.Goal(f.ctx, "G-2")
 			designOK(t, err)
 			if goal.Design == "" || value.Revision != revision {
 				t.Fatal(goal, value)

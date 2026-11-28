@@ -35,11 +35,11 @@ func casePrefixArguments(t *testing.T) {
 	_, project, s := prefixProject(t)
 	ref := seedTask(t, s)
 	for _, command := range []string{"status", "usage"} {
-		code, want, stderr := invoke(t, project, command, "g")
+		code, want, stderr := invoke(t, project, command, "G-1")
 		if code != 0 || stderr != "" {
 			t.Fatal(code, want, stderr)
 		}
-		for _, arg := range []string{"IT-1", "it-1"} {
+		for _, arg := range []string{"IT-1", "it-1", "g-1"} {
 			code, out, stderr := invoke(t, project, command, arg)
 			if code != 0 || out != want || stderr != "" {
 				t.Fatal(command, arg, code, out, stderr, want)
@@ -51,20 +51,16 @@ func casePrefixArguments(t *testing.T) {
 		code int
 		text string
 	}{
-		{[]string{"status", "G-1"}, 2, "IT-<n>"},
+		{[]string{"status", "T-1"}, 2, "IT-<n>"},
 		{[]string{"status", "OT-5"}, 2, "other"},
 		{[]string{"goal", "close", "OT-5", "why"}, 2, "other"},
 		{[]string{"goal", "stop", "OT-5"}, 2, "other"},
 		{[]string{"status", "IT-99"}, 2, "unknown goal IT-99"},
 		{[]string{"status", "XYZ-5"}, 2, "IT-<n>"},
 		{[]string{"status", "IT-999999999999999999999999"}, 2, "unknown goal IT-999999999999999999999999"},
+		{[]string{"status", "g"}, 2, "unknown goal g"},
 	} {
 		prefixRefusal(t, project, s, ref, tc.args, tc.code, tc.text)
-	}
-	addSeqGoal(t, s, `{"id":"it-1","title":"slug","spec":"s","tasks":[{"id":"t","title":"slug task","spec":"s","touches":["t.txt"]}]}`)
-	code, want, stderr := invoke(t, project, "status", "it-1")
-	if code != 0 || stderr != "" || !strings.Contains(want, "it-1/t") || strings.Contains(want, "g/t") {
-		t.Fatal("slug did not take precedence", code, want, stderr)
 	}
 }
 
@@ -72,21 +68,19 @@ func casePrefixRegistry(t *testing.T) {
 	testHome(t)
 	path, project, s := prefixProject(t)
 	ref := seedTask(t, s)
-	addSeqGoal(t, s, `{"id":"it-1","title":"slug","spec":"s","tasks":[{"id":"t","title":"slug task","spec":"s","touches":["t.txt"]}]}`)
 	writeTestFile(t, path, "invalid")
-	for _, args := range [][]string{{"status", "G-1"}, {"status", "IT-1"}, {"goal", "close", "G-1", "why"}} {
+	for _, args := range [][]string{{"status", "IT-1"}, {"goal", "close", "IT-1", "why"}} {
 		prefixRefusal(t, project, s, ref, args, 1, "접두를 확인하지 못했다")
 	}
-	for _, slug := range []string{"g", "it-1"} {
-		if code, out, stderr := invoke(t, project, "status", slug); code != 0 || stderr != "" || out == "" {
-			t.Fatal("slug with unreadable list", code, out, stderr)
-		}
+	if code, out, stderr := invoke(t, project, "status", "G-1"); code != 0 || stderr != "" || out == "" {
+		t.Fatal("canonical G-1 with unreadable list", code, out, stderr)
 	}
+	prefixRefusal(t, project, s, ref, []string{"status", "g"}, 2, "unknown goal g")
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	left, lo, le := invoke(t, project, "status", "G-1")
-	right, ro, re := invoke(t, project, "status", "g")
+	right, ro, re := invoke(t, project, "status", "g-1")
 	if left != 0 || right != 0 || lo != ro || le != "" || re != "" {
 		t.Fatal("missing registry", left, lo, le, right, ro, re)
 	}
@@ -112,7 +106,7 @@ func casePrefixOutputs(t *testing.T) {
 		readyConsoleExecution(t, project)
 		prefixStatus(t, project, "IT-1")
 		code, out, stderr := invoke(t, project, "goal", "stop", "IT-1")
-		if code != 0 || out != "종료 요청 (중단·정리 확인 중): goal g · 명령 세대 1\n" || stderr != "" {
+		if code != 0 || out != "종료 요청 (중단·정리 확인 중): goal G-1 · 명령 세대 1\n" || stderr != "" {
 			t.Fatal(code, out, stderr)
 		}
 	})
@@ -145,7 +139,7 @@ func prefixStatus(t *testing.T, project, label string) {
 	}
 	for _, line := range strings.Split(out, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) > 1 && fields[1] == "g" {
+		if len(fields) > 1 && fields[1] == "goal" {
 			if fields[0] != label {
 				t.Fatal("NO column", fields[0], label)
 			}

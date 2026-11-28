@@ -19,7 +19,7 @@ func checkAdvisorSourceIdentity(t *testing.T) {
 			f, a, _, _ := advisorFixture(t)
 			owner := *a
 			if test.name == "wrong decision owner" || test.name == "wrong question owner" {
-				id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "implement", StartedAt: f.clock.Now()})
+				id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Round: 1, Stage: "implement", StartedAt: f.clock.Now()})
 				if err != nil {
 					t.Fatal(err)
 				}

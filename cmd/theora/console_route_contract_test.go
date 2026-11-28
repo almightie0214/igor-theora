@@ -71,10 +71,10 @@ func checkRouteDeclarations(t *testing.T) {
 		{path: "/contract/task", method: http.MethodGet, detail: true, fetchSite: true, errorReply: func(w http.ResponseWriter, _ *http.Request, message string, status int) {
 			consoleJSON(w, consoleRow{"error": message}, nil, status)
 		}, api: func(r *http.Request, s *store.Store, _ string) (any, error, int) {
-			return consoleRouteResult(consoleTask(r.Context(), s, "g/t"))
+			return consoleRouteResult(consoleTask(r.Context(), s, "G-1/T-1"))
 		}},
 		{path: "/contract/goal", method: http.MethodGet, detail: true, api: func(r *http.Request, s *store.Store, _ string) (any, error, int) {
-			return consoleRouteResult(consoleGoal(r.Context(), s, "g"))
+			return consoleRouteResult(consoleGoal(r.Context(), s, "G-1"))
 		}},
 	}
 	h := routeHandler(t, sa, a, consoleJoinRoutes(consoleRoutes(), routes))
@@ -191,16 +191,17 @@ func checkRouteAddresses(t *testing.T) {
 		code         int
 		allow        string
 	}{
-		{"GET", "/task/g/!", 200, ""},
+		{"GET", "/task/G-1/T-1", 200, ""},
+		{"GET", "/task/g/!", 404, ""},
 		{"GET", "/task/g/", 404, ""},
 		{"GET", "/api/task/g/", 400, ""},
 		{"GET", "/api/task/g/absent", 400, ""},
 		{"GET", "/api/goal/absent", 404, ""},
 		{"GET", "/api/goal-tasks/absent", 404, ""},
 		{"GET", "/api/goal-tasks/", 404, ""},
-		{"GET", "/api/goal-tasks/g/extra", 404, ""},
-		{"GET", "/api/goal-tasks/g?unknown=1", 400, ""},
-		{"POST", "/api/goal-tasks/g", 405, "GET"},
+		{"GET", "/api/goal-tasks/G-1/extra", 404, ""},
+		{"GET", "/api/goal-tasks/G-1?unknown=1", 400, ""},
+		{"POST", "/api/goal-tasks/G-1", 405, "GET"},
 		{"GET", "/api/retro-card/", 404, ""},
 		{"GET", "/api/retro-card/R7.1/extra", 404, ""},
 		{"GET", "/api/retro-card/R7.1?unknown=1", 400, ""},
@@ -248,7 +249,7 @@ func checkRouteRetry(t *testing.T) {
 			if len(opened) <= failures {
 				return consoleRouteResult(nil, store.ErrExecutionGeneration)
 			}
-			return consoleRouteResult(consoleTask(r.Context(), s, "g/t"))
+			return consoleRouteResult(consoleTask(r.Context(), s, "G-1/T-1"))
 		}}
 		out := consoleGetRequest(routeHandler(t, sa, a, []consoleRoute{route}), route.path+"?project="+source)
 		want, calls := 200, 2
@@ -259,7 +260,7 @@ func checkRouteRetry(t *testing.T) {
 			t.Fatalf("generation failures %d: %d %s, calls %d", failures, out.Code, out.Body, len(opened))
 		}
 		for _, s := range opened {
-			if _, err := s.Task(contractContext(t), graph.TaskRef{GoalID: "g", ID: "t"}); err == nil {
+			if _, err := s.Task(contractContext(t), graph.TaskRef{GoalID: "G-1", ID: "T-1"}); err == nil {
 				t.Fatal("source Store remained open after attempt")
 			}
 		}
@@ -310,7 +311,7 @@ func checkRouteRaw(t *testing.T) {
 		designOK(t, s.FinishRun(ctx, run, "succeeded", "", "", compareAt(3)))
 	}
 	h := uiHandler(sa, a, "127.0.0.1:1234", "")
-	for _, selector := range []string{"", "g"} {
+	for _, selector := range []string{"", "G-1"} {
 		path, args := "/status", []string{}
 		if selector != "" {
 			path, args = path+"/"+selector, []string{selector}
@@ -323,12 +324,12 @@ func checkRouteRaw(t *testing.T) {
 		}
 	}
 	for i, s := range []*store.Store{sa, sb} {
-		path := "/log/g/t"
+		path := "/log/G-1/T-1"
 		if i == 1 {
 			path += "?project=" + consoleProjectSources(a).Sources[1].ID
 		}
 		var want bytes.Buffer
-		_, err := logOutput(ctx, s, arguments{values: []string{"g/t"}}, &want)
+		_, err := logOutput(ctx, s, arguments{values: []string{"G-1/T-1"}}, &want)
 		designOK(t, err)
 		out := consoleGetRequest(h, path)
 		if out.Code != 200 || out.Body.String() != want.String() || out.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
@@ -346,7 +347,7 @@ func checkRouteUsage(t *testing.T) {
 	first := seedRun(t, s, "implement", 1)
 	appendUsageRow(t, s, first, compareAt(3), store.Usage{Input: 11, Output: 3})
 	designOK(t, s.FinishRun(ctx, first, "succeeded", "", "", compareAt(3)))
-	second, err := s.StartRun(ctx, store.Run{GoalID: "fix-7-1", TaskID: "fix", Attempt: 1, Round: 1, Stage: "implement", StartedAt: compareAt(2)})
+	second, err := s.StartRun(ctx, store.Run{GoalID: "G-2", TaskID: "T-2", Attempt: 1, Round: 1, Stage: "implement", StartedAt: compareAt(2)})
 	designOK(t, err)
 	appendUsageRow(t, s, second, compareAt(3), store.Usage{Input: 23, Output: 7})
 	designOK(t, s.FinishRun(ctx, second, "succeeded", "", "", compareAt(3)))
@@ -358,11 +359,11 @@ func checkRouteUsage(t *testing.T) {
 	}{
 		{"/usage", "text/html", "text/html", "Accept", "", 200, nil},
 		{"/usage", "text/plain", "text/plain", "Accept", "", 200, nil},
-		{"/usage/g", "text/html", "text/plain", "", "", 200, []string{"g"}},
+		{"/usage/G-1", "text/html", "text/plain", "", "", 200, []string{"G-1"}},
 		{"/usage/invalid", "", "text/plain", "", "", 400, nil},
 		{"/usage", "text/html", "text/html", "Accept", "gzip", 200, nil},
 		{"/usage", "text/plain", "text/plain", "Accept", "gzip", 200, nil},
-		{"/usage/g", "text/html", "text/plain", "", "gzip", 200, []string{"g"}},
+		{"/usage/G-1", "text/html", "text/plain", "", "gzip", 200, []string{"G-1"}},
 		{"/usage/invalid", "", "text/plain", "", "gzip", 400, nil},
 	} {
 		r := httptest.NewRequest("GET", "http://localhost:1234"+tc.path, nil)
@@ -466,7 +467,7 @@ func checkRouteWritePolicies(t *testing.T) {
 	if opened == nil || opened == sa || opened == sb {
 		t.Fatal("foreign source did not own its Store")
 	}
-	if _, err := opened.Task(contractContext(t), graph.TaskRef{GoalID: "g", ID: "t"}); err == nil {
+	if _, err := opened.Task(contractContext(t), graph.TaskRef{GoalID: "G-1", ID: "T-1"}); err == nil {
 		t.Fatal("write source Store remained open after the HTTP response")
 	}
 	checkRouteWriteGuards(t, h, a, b, foreign, &wakes)
@@ -558,7 +559,7 @@ func checkRoutePreparedForm(t *testing.T) {
 	target := consoleTarget{Path: project, Store: s, Home: project}
 	wakes := 0
 	c.wakeEngine = func(string, string) { wakes++ }
-	for _, body := range []string{"goal=g&reason=closed&reason=again", "goal=g&reason=closed&extra=x"} {
+	for _, body := range []string{"goal=G-1&reason=closed&reason=again", "goal=G-1&reason=closed&extra=x"} {
 		out := runDeclaredWrite(t, c, target, "/goal/close", "application/x-www-form-urlencoded", body)
 		task, err := s.Task(contractContext(t), ref)
 		designOK(t, err)
@@ -566,7 +567,7 @@ func checkRoutePreparedForm(t *testing.T) {
 			t.Fatal(out.Code, out.Body, task, wakes)
 		}
 	}
-	out := runDeclaredWrite(t, c, target, "/goal/close", "application/x-www-form-urlencoded", "goal=g&reason=closed")
+	out := runDeclaredWrite(t, c, target, "/goal/close", "application/x-www-form-urlencoded", "goal=G-1&reason=closed")
 	task, err := s.Task(contractContext(t), ref)
 	designOK(t, err)
 	if out.Code != 200 || !strings.HasPrefix(task.BlockedReason, "closed: ") || wakes != 1 || !strings.HasPrefix(out.Header().Get("Content-Type"), "text/plain") {

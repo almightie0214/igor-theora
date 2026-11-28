@@ -15,7 +15,7 @@ func checkHumanQuestionScope(t *testing.T) {
 	s := newStore(t)
 	ref := addTasks(t, s)
 	at := time.Date(2026, 1, 1, 0, 1, 0, 0, time.UTC)
-	other := graph.TaskRef{GoalID: ref.GoalID, ID: "b"}
+	other := graph.TaskRef{GoalID: ref.GoalID, ID: "T-2"}
 	if _, err := s.db.Exec(`UPDATE tasks SET attempt=1,status='running' WHERE goal_id=? AND id=?`, other.GoalID, other.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func checkHumanQuestionScope(t *testing.T) {
 	chat, _, err := s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
 	designError(t, err, nil)
 	for _, count := range []int{24, 80} {
-		seedHumanQuestionNoise(t, s, graph.TaskRef{GoalID: ref.GoalID, ID: "goal-review"}, count)
+		seedHumanQuestionNoise(t, s, graph.TaskRef{GoalID: ref.GoalID, ID: "T-3"}, count)
 		if _, err := s.db.Exec(`ANALYZE`); err != nil {
 			t.Fatal(err)
 		}
@@ -52,7 +52,7 @@ func checkHumanQuestionScope(t *testing.T) {
 	if err := s.Tell(ctx, ref, "target answer", "human"); err != nil {
 		t.Fatal(err)
 	}
-	inputCount(t, s.db, fmt.Sprintf(`SELECT COUNT(*) FROM task_inputs WHERE goal_id='g' AND task_id='a' AND kind='human_answer' AND source_question=%d`, question), 1)
+	inputCount(t, s.db, fmt.Sprintf(`SELECT COUNT(*) FROM task_inputs WHERE goal_id='G-1' AND task_id='T-1' AND kind='human_answer' AND source_question=%d`, question), 1)
 	inputCount(t, s.db, fmt.Sprintf(`SELECT COUNT(*) FROM task_inputs WHERE source_question=%d`, otherQuestion), 0)
 	if got, err := s.AnswerWaitInput(ctx, ref); err != nil || got == 0 {
 		t.Fatal(got, err)

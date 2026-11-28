@@ -51,8 +51,8 @@ func checkPushGoalRoom(t *testing.T) {
 	chat := consoleReadyDesign(t, s)
 	_, _, err := s.RegisterReadyDesign(ctx, chat, "D-1", 1, at)
 	designOK(t, err)
-	compareSQL(t, compareDB(t, dir), `UPDATE goals SET title='Current Goal title' WHERE id='g'`)
-	ref := graph.TaskRef{GoalID: "g", ID: "t"}
+	compareSQL(t, compareDB(t, dir), `UPDATE goals SET title='Current Goal title' WHERE id='G-1'`)
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	parent, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 	designOK(t, err)

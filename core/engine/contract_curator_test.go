@@ -23,8 +23,8 @@ func newCurator(t *testing.T) *fixture {
 	f.e = New(f.deps)
 	f.e.reset = true
 
-	f.transition("t1", graph.Event{Kind: graph.Close, Reason: "digest fixture"})
-	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.transition("T-1", graph.Event{Kind: graph.Close, Reason: "digest fixture"})
+	f.provider.set("T-1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		line := packetValue(req.Items[0].Text, "New through: ")
 		n, _, _ := strings.Cut(line, " ")
 		return digestReply(digestText(n, "New digest")), nil
@@ -48,7 +48,7 @@ func seedCurator(f *fixture, count int) {
 
 		id := fmt.Sprintf("L%d.0", 1000-i)
 		fmt.Fprintln(&log, id)
-		fmt.Fprintf(&pairs, "## %s\n- task: g1/t1 attempt 1\n- file: t1.txt:1\n- finding: finding %d\n- why: missed boundary %d\n- fix: accepted fix %d\n- fixed_in: run %d\n\n", id, i, i, i, 2000+i)
+		fmt.Fprintf(&pairs, "## %s\n- task: G-1/T-1 attempt 1\n- file: t1.txt:1\n- finding: finding %d\n- why: missed boundary %d\n- fix: accepted fix %d\n- fixed_in: run %d\n\n", id, i, i, i, 2000+i)
 	}
 	f.write(".theora/lessons/g1.pairs.md", pairs.String())
 	f.write(".theora/lessons/log", log.String())
@@ -80,7 +80,7 @@ func waitCurator(t *testing.T, f *fixture) {
 }
 
 func curateRuns(t *testing.T, f *fixture) []store.Run {
-	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, nil)
+	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func caseCuratorCorrectsRejectedDigest(t *testing.T) {
 			accepted := digestText("25", "Corrected content")
 			f.write(".theora/lessons/digest.md", before)
 			seedCurator(f, 25)
-			f.provider.set("t1/curator", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+			f.provider.set("T-1/curator", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				if req.Model != f.deps.Roles.Retro.Model || !strings.HasSuffix(req.CacheKey, "/retro") || !strings.Contains(req.Instructions, "Summarize accepted pairs into the local digest.") || strings.Contains(req.Instructions, "Operational cards contract marker.") {
 					t.Error("curate did not use the retro model, role and digest contract")
 				}
@@ -116,7 +116,7 @@ func caseCuratorCorrectsRejectedDigest(t *testing.T) {
 			checkCurator(t, f)
 			waitCurator(t, f)
 			runs := curateRuns(t, f)
-			if len(runs) != 1 || runs[0].Status != "succeeded" || f.provider.count("t1/curator") != 2 || lessonFile(t, f, "digest.md") != accepted || lessonFile(t, f, "digest-5.md") != before {
+			if len(runs) != 1 || runs[0].Status != "succeeded" || f.provider.count("T-1/curator") != 2 || lessonFile(t, f, "digest.md") != accepted || lessonFile(t, f, "digest-5.md") != before {
 				t.Fatalf("corrected digest not published: %+v", runs)
 			}
 		}))
@@ -125,7 +125,7 @@ func caseCuratorCorrectsRejectedDigest(t *testing.T) {
 
 func mergeCurator(t *testing.T, f *fixture) {
 	head := f.head()
-	a := &attemptState{task: f.task("t1"), base: head, candidate: head}
+	a := &attemptState{task: f.task("T-1"), base: head, candidate: head}
 	if err := f.e.merge(f.ctx, a); err != nil || a.merged == "" {
 		t.Fatalf("merge: %v, merged=%q", err, a.merged)
 	}
@@ -140,7 +140,7 @@ func checkReviewerBatches(t *testing.T) {
 			seedImplementerLessons(f)
 			before := digestText("0", "Current reviewer digest")
 			f.write(".theora/lessons/reviewer/digest.md", before)
-			f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				packet := req.Items[0].Text
 				requireText(t, packet, "Material: reviewer", "New through: 20", before, "## "+kind+"20")
 				if strings.Contains(packet, "L42.0") {
@@ -161,7 +161,7 @@ func checkReviewerBatches(t *testing.T) {
 				t.Fatalf("reviewer digest not published: %+v; %s", runs, f.log.String())
 			}
 			checkImplementerLessons(t, f)
-			if len(runsAt(f.runs("t1"), "merge")) != 0 || f.head() != f.base {
+			if len(runsAt(f.runs("T-1"), "merge")) != 0 || f.head() != f.base {
 				t.Fatal("reviewer batches required a Task merge")
 			}
 		}))
@@ -182,7 +182,7 @@ func appendReviewerBatch(f *fixture, kind string, from, to int) {
 		if kind == "R" {
 			files = "- file: t1.txt:1"
 		}
-		text := fmt.Sprintf("## %s\n- task: g1/t1\n- missed_by: 7\n%s\n- summary: Missed defect\n\n", id, files)
+		text := fmt.Sprintf("## %s\n- task: G-1/T-1\n- missed_by: 7\n%s\n- summary: Missed defect\n\n", id, files)
 		if err := f.e.appendReviewerLesson(id, text, pairs); err != nil {
 			f.t.Fatal(err)
 		}
@@ -195,7 +195,7 @@ func checkCuratorAlternation(t *testing.T, outcome string) {
 	seedCurator(f, 20)
 	appendReviewerBatch(f, "D", 1, 20)
 	entered := make(chan struct{}, 1)
-	f.provider.set("t1/curator", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/curator", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		material := packetValue(req.Items[0].Text, "Material: ")
 		if material == "reviewer" {
 			through, _, _ := strings.Cut(packetValue(req.Items[0].Text, "New through: "), " ")
@@ -297,14 +297,14 @@ func bubblecheckCuratorMergeBuild(t *testing.T) {
 	}
 	candidate := f.commit(map[string]string{"core/change.go": "new source\n"})
 	seedCurator(f, 20)
-	f.transition("t1", graph.Event{Kind: graph.Reopen, AllDependenciesDone: true})
-	selectExecution(t, f, "task", "start", "g1/t1")
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a := &attemptState{task: f.task("t1"), base: f.base, candidate: candidate}
+	f.transition("T-1", graph.Event{Kind: graph.Reopen, AllDependenciesDone: true})
+	selectExecution(t, f, "task", "start", "G-1/T-1")
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	a := &attemptState{task: f.task("T-1"), base: f.base, candidate: candidate}
 	if err := f.e.stage(f.ctx, a, "merge", func() error { return f.e.merge(f.ctx, a) }); err != nil || a.merged != candidate {
 		t.Fatalf("merge source change: merged=%s error=%v", a.merged, err)
 	}
-	f.transition("t1", graph.Event{Kind: graph.AttemptMerged, Commit: a.merged})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptMerged, Commit: a.merged})
 	f.tick()
 	if f.e.building == nil || len(curateRuns(t, f)) != 0 || len(f.e.curateDue) != 1 {
 		t.Fatalf("merge tick opened curate before build: %+v; %s", curateRuns(t, f), f.log.String())
@@ -327,7 +327,7 @@ func bubblecheckCuratorSwitch(t *testing.T) {
 	seedCurator(f, 20)
 	entered, release := make(chan struct{}), make(chan struct{})
 	defer close(release)
-	f.provider.set("t1/curator", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/curator", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(entered)
 		select {
 		case <-release:
@@ -354,7 +354,7 @@ func caseCuratorStartsAfterRestart(t *testing.T) {
 			before := 0
 			if state == "interrupted" {
 				entered := make(chan struct{})
-				f.provider.set("t1/curator", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+				f.provider.set("T-1/curator", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 					if n > 0 {
 						return digestReply(digestText("20", "Restarted digest")), nil
 					}
@@ -399,7 +399,7 @@ func caseCuratorSkipsFailedBatch(t *testing.T) {
 
 		f := newCurator(t)
 		seedCurator(f, 20)
-		run, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "curate", StartedAt: f.clock.Now()})
+		run, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Stage: "curate", StartedAt: f.clock.Now()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -426,7 +426,7 @@ func bubblecheckCuratorFailedMaterial(t *testing.T) {
 	f := newCurator(t)
 	seedCurator(f, 20)
 	appendReviewerBatch(f, "D", 1, 20)
-	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/curator", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return codex.Response{}, fmt.Errorf("digest failed")
 		}
@@ -506,7 +506,7 @@ func bubblecaseSharedCurateProjectFirst(t *testing.T) {
 	seedSharedCurator(t, dir, "project:a", 1, 20)
 	entered, release := make(chan struct{}), make(chan struct{}, 1)
 	defer close(release)
-	f.provider.set("t1/curator", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/curator", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		material := packetValue(req.Items[0].Text, "Material: ")
 		if n > 0 {
 			if material != "shared-implementer" {
@@ -560,7 +560,7 @@ func bubblecheckSharedFailedLogEnd(t *testing.T) {
 	a, b := newSharedCurator(t, dir, "project:a"), newSharedCurator(t, dir, "project:b")
 	seedSharedCurator(t, dir, "project:a", 1, 349)
 	seedSharedCurator(t, dir, "project:b", 350, 350)
-	a.provider.set("t1/curator", func(context.Context, codex.Request, int) (codex.Response, error) {
+	a.provider.set("T-1/curator", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return codex.Response{}, fmt.Errorf("shared digest failed")
 	})
 	a.e.lessonsDue()
@@ -580,7 +580,7 @@ func bubblecheckSharedFailedLogEnd(t *testing.T) {
 	if got := len(strings.Fields(sharedPairFile(t, dir, "log"))); got != 351 {
 		t.Fatalf("append did not advance shared log: %d", got)
 	}
-	b.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	b.provider.set("T-1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, req.Items[0].Text, "Material: shared-implementer", "New through: 160")
 		return digestReply(sharedCuratorDigest(160, "project:a")), nil
 	})
@@ -604,7 +604,7 @@ func bubblecheckSharedFailedAppend(t *testing.T) {
 	seedSharedCurator(t, dir, "project:a", 1, 350)
 	entered, release := make(chan struct{}), make(chan struct{}, 1)
 	defer close(release)
-	a.provider.set("t1/curator", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+	a.provider.set("T-1/curator", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n > 0 {
 			return digestReply(sharedCuratorDigest(160, "project:a")), nil
 		}
@@ -656,7 +656,7 @@ func caseSharedCurateRotation(t *testing.T) {
 			appendReviewerBatch(f, "D", 1, 20)
 			seedSharedCurator(t, dir, "project:a", 1, 20)
 			seedSharedCurator(t, filepath.Join(dir, "reviewer"), "project:a", 1, 20)
-			run, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "curate", StartedAt: f.clock.Now()})
+			run, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Stage: "curate", StartedAt: f.clock.Now()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -667,7 +667,7 @@ func caseSharedCurateRotation(t *testing.T) {
 			if err := f.db.FinishRun(f.ctx, run, "succeeded", "", "", f.clock.Now()); err != nil {
 				t.Fatal(err)
 			}
-			f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				if got := packetValue(req.Items[0].Text, "Material: "); got != row.want {
 					t.Errorf("last %s selected %s, want %s", row.last, got, row.want)
 				}
@@ -724,7 +724,7 @@ func caseSharedDigestProjects(t *testing.T) {
 			case "key beyond through":
 				bad = sharedCuratorDigest(through, "project:a", "project:b", "project:future")
 			}
-			f.provider.set("t1/curator", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+			f.provider.set("T-1/curator", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				if n == 0 {
 					requireText(t, req.Items[0].Text, "Material: shared-implementer", "project:a/L1.0", "project:b/L20.0")
 					return digestReply(bad), nil
@@ -743,7 +743,7 @@ func caseSharedDigestProjects(t *testing.T) {
 			f.tick()
 			waitCurator(t, f)
 			assertSharedCuratorRun(t, f, 1, "succeeded", "shared-implementer", through)
-			if f.provider.count("t1/curator") != 2 || sharedPairFile(t, dir, "digest.md") != accepted {
+			if f.provider.count("T-1/curator") != 2 || sharedPairFile(t, dir, "digest.md") != accepted {
 				t.Fatal("corrected digest did not publish in the same run")
 			}
 		}))
@@ -752,13 +752,13 @@ func caseSharedDigestProjects(t *testing.T) {
 
 func caseSharedCurateTaskSource(t *testing.T) {
 	t.Parallel()
-	for _, target := range []string{"g1/t1", "invalid", "g1/absent"} {
+	for _, target := range []string{"G-1/T-1", "invalid", "G-1/absent"} {
 		t.Run(target, parallelFixtureBubble(func(t *testing.T) {
 
 			dir := t.TempDir()
 			f := newSharedCurator(t, dir, "project:a")
-			otherTask := graph.Task{GoalID: "g2", ID: "t2", Status: graph.Pending}
-			if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "Other", Spec: "Other"}, []graph.Task{otherTask}, nil); err != nil {
+			otherTask := graph.Task{GoalID: "G-2", ID: "T-2", Status: graph.Pending}
+			if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "G-2", Title: "Other", Spec: "Other"}, []graph.Task{otherTask}, nil); err != nil {
 				t.Fatal(err)
 			}
 			closed, err := graph.Next(otherTask, graph.Event{Kind: graph.Close, Reason: "digest fixture"})
@@ -768,12 +768,12 @@ func caseSharedCurateTaskSource(t *testing.T) {
 			if err := f.db.ApplyTransition(f.ctx, ref(otherTask), closed, f.clock.Now()); err != nil {
 				t.Fatal(err)
 			}
-			if target == "g1/t1" {
+			if target == "G-1/T-1" {
 				seedSharedCurator(t, dir, "project:a", 21, 21)
 			} else {
 				seedSharedCurator(t, dir, "project:a", 1, 20)
 			}
-			other := strings.ReplaceAll(sharedPairFile(t, dir, "pairs.md"), "g1/t1 attempt", "g2/t2 attempt")
+			other := strings.ReplaceAll(sharedPairFile(t, dir, "pairs.md"), "G-1/T-1 attempt", "G-2/T-2 attempt")
 			if err := os.WriteFile(filepath.Join(dir, "pairs.md"), []byte(other), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -781,12 +781,12 @@ func caseSharedCurateTaskSource(t *testing.T) {
 			seedSharedCurator(t, reviewerDir, "project:other", 1, 19)
 			seedSharedCurator(t, reviewerDir, "project:a", 20, 20)
 			pairs := sharedPairFile(t, reviewerDir, "pairs.md")
-			pairs = strings.ReplaceAll(pairs, "g1/t1 attempt", target+" attempt")
+			pairs = strings.ReplaceAll(pairs, "G-1/T-1 attempt", target+" attempt")
 			if err := os.WriteFile(filepath.Join(reviewerDir, "pairs.md"), []byte(pairs), 0600); err != nil {
 				t.Fatal(err)
 			}
-			f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-				requireText(t, req.Items[0].Text, "Material: shared-reviewer", "Target: g1/t1")
+			f.provider.set("T-1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				requireText(t, req.Items[0].Text, "Material: shared-reviewer", "Target: G-1/T-1")
 				text := sharedCuratorDigest(20, "project:a", "project:other")
 				text = strings.ReplaceAll(strings.ReplaceAll(text, "- Don't:", "- Look:"), "- Fix:", "- Where:")
 				return digestReply(text), nil
@@ -794,11 +794,11 @@ func caseSharedCurateTaskSource(t *testing.T) {
 			f.e.lessonsDue()
 			f.tick()
 			waitCurator(t, f)
-			otherRuns, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: "g2", ID: "t2"}, nil)
+			otherRuns, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: "G-2", ID: "T-2"}, nil)
 			if err != nil || len(otherRuns) != 0 {
 				t.Fatalf("selected role used the other role's Task: %+v, %v", otherRuns, err)
 			}
-			if target == "g1/t1" {
+			if target == "G-1/T-1" {
 				assertSharedCuratorRun(t, f, 1, "succeeded", "shared-reviewer", 20)
 			} else {
 				checkSharedCuratorTaskRefusal(t, f)

@@ -82,14 +82,14 @@ func readDatabaseBytes(t *testing.T, path string) []byte {
 func checkReadOnlyWrites(t *testing.T, r *Store) {
 	ctx := context.Background()
 	for _, query := range []string{
-		"INSERT INTO goals(id,title,spec,created_at) VALUES('new','new','new','now')",
+		"INSERT INTO goals(id,title,spec,seq,created_at) VALUES('G-9','new','new',9,'now')",
 		"UPDATE tasks SET title='changed'", "DELETE FROM tasks", "CREATE TABLE unwanted(id INTEGER)",
 	} {
 		if _, err := r.db.Exec(query); err == nil {
 			t.Fatalf("read connection allowed %s", query)
 		}
 	}
-	if err := r.AddGoal(ctx, graph.Goal{ID: "new", Title: "new"}, nil, nil); err == nil {
+	if err := r.AddGoal(ctx, graph.Goal{Title: "new"}, nil, nil); err == nil {
 		t.Fatal("store writer succeeded on read connection")
 	}
 	// Replaced connections must be read-only too, even if query_only is disabled.
@@ -148,10 +148,6 @@ func checkReadOnlyExisting(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := addTasks(t, s)
-	// A read must leave stored sequence numbers untouched.
-	if _, err := s.db.Exec("UPDATE tasks SET seq=NULL WHERE goal_id=? AND id<>?", ref.GoalID, ref.ID); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -355,11 +351,11 @@ func checkGoalCardUpdate(t *testing.T, query string) {
 	designError(t, err, nil)
 	defer writer.Close()
 	seedUpdateGoal(t, writer)
-	goal, err := writer.Goal(ctx, "g")
+	goal, err := writer.Goal(ctx, "G-1")
 	designError(t, err, nil)
-	tasks, err := writer.Tasks(ctx, "g")
+	tasks, err := writer.Tasks(ctx, "G-1")
 	designError(t, err, nil)
-	edges, err := writer.Edges(ctx, "g")
+	edges, err := writer.Edges(ctx, "G-1")
 	designError(t, err, nil)
 	reader, err := OpenReadOnly(path)
 	designError(t, err, nil)
@@ -367,7 +363,7 @@ func checkGoalCardUpdate(t *testing.T, query string) {
 	updated := false
 	wrapGoalCardRead(t, reader, path, query, func() {
 		updated = true
-		patch := `{"id":"g","goal":{"title":"new goal","spec":"new goal spec","summary":"new summary","design":"new design"},"update":[{"id":"a","title":"new first","spec":"new first spec","touches":["core/store/"],"allowed":["core/store/"],"brief":{"why":"new why","what":"new what","how":"new how"},"checks":[["go","test","./core/store"]]}],"add":[{"id":"c","title":"third","spec":"third spec","deps":["b"],"touches":["core/store/"]}]}`
+		patch := `{"id":"G-1","goal":{"title":"new goal","spec":"new goal spec","summary":"new summary","design":"new design"},"update":[{"id":"T-1","title":"new first","spec":"new first spec","touches":["core/store/"],"allowed":["core/store/"],"brief":{"why":"new why","what":"new what","how":"new how"},"checks":[["go","test","./core/store"]]}],"add":[{"title":"third","spec":"third spec","deps":["T-2"],"touches":["core/store/"]}]}`
 		_, err := writer.UpdateGoal(ctx, []byte(patch), "human")
 		designError(t, err, nil)
 	})
@@ -375,13 +371,13 @@ func checkGoalCardUpdate(t *testing.T, query string) {
 	if !updated {
 		t.Fatal("competing update did not run")
 	}
-	goal, err = writer.Goal(ctx, "g")
+	goal, err = writer.Goal(ctx, "G-1")
 	designError(t, err, nil)
-	tasks, err = writer.Tasks(ctx, "g")
+	tasks, err = writer.Tasks(ctx, "G-1")
 	designError(t, err, nil)
-	edges, err = writer.Edges(ctx, "g")
+	edges, err = writer.Edges(ctx, "G-1")
 	designError(t, err, nil)
-	if goal.Title != "new goal" || len(tasks) != 4 || !slices.Contains(edges, graph.Edge{GoalID: "g", FromGoal: "g", From: "c", To: "goal-review"}) {
+	if goal.Title != "new goal" || len(tasks) != 4 || !slices.Contains(edges, graph.Edge{GoalID: "G-1", FromGoal: "G-1", From: "T-4", To: "T-3"}) {
 		t.Fatalf("competing update did not persist: %+v %+v %+v", goal, tasks, edges)
 	}
 	checkGoalCardState(t, ctx, reader, goal, tasks, edges)
@@ -389,7 +385,7 @@ func checkGoalCardUpdate(t *testing.T, query string) {
 }
 
 func checkGoalCardState(t *testing.T, ctx context.Context, s *Store, wantGoal graph.Goal, wantTasks []graph.Task, wantEdges []graph.Edge) {
-	goal, tasks, edges, err := s.GoalCard(ctx, "g")
+	goal, tasks, edges, err := s.GoalCard(ctx, "G-1")
 	designError(t, err, nil)
 	slices.SortFunc(tasks, func(a, b graph.Task) int { return strings.Compare(a.ID, b.ID) })
 	if !reflect.DeepEqual(goal, wantGoal) || !reflect.DeepEqual(tasks, wantTasks) || !reflect.DeepEqual(edges, wantEdges) {
@@ -467,7 +463,7 @@ func checkGoalCardErrors(t *testing.T) {
 	ctx := context.Background()
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	_, _, _, err = reader.GoalCard(canceled, "g")
+	_, _, _, err = reader.GoalCard(canceled, "G-1")
 	designError(t, err, context.Canceled)
 	_, _, _, err = reader.GoalCard(ctx, "absent")
 	designError(t, err, ErrGoalNotFound)
@@ -475,7 +471,7 @@ func checkGoalCardErrors(t *testing.T) {
 		t.Run(table+" SQL error", func(t *testing.T) {
 			_, err := writer.db.Exec("ALTER TABLE " + table + " RENAME TO unavailable")
 			designError(t, err, nil)
-			_, _, _, err = reader.GoalCard(ctx, "g")
+			_, _, _, err = reader.GoalCard(ctx, "G-1")
 			if err == nil || !strings.Contains(err.Error(), table) {
 				t.Fatalf("SQL error hidden: %v", err)
 			}
@@ -484,12 +480,12 @@ func checkGoalCardErrors(t *testing.T) {
 			}
 			_, err = writer.db.Exec("ALTER TABLE unavailable RENAME TO " + table)
 			designError(t, err, nil)
-			_, _, _, err = reader.GoalCard(ctx, "g")
+			_, _, _, err = reader.GoalCard(ctx, "G-1")
 			designError(t, err, nil)
 		})
 	}
 	designError(t, reader.Close(), nil)
-	if _, _, _, err := reader.GoalCard(ctx, "g"); err == nil {
+	if _, _, _, err := reader.GoalCard(ctx, "G-1"); err == nil {
 		t.Fatal("closed database accepted")
 	}
 }

@@ -203,7 +203,7 @@ func validateQuestionAdvice(request *AdviceRequest, value *Advice) error {
 
 func adviceSplitSchema() map[string]any {
 	return object("tasks integration_spec", map[string]any{
-		"tasks": array(taskSchema()), "integration_spec": field("string"),
+		"tasks": array(splitTaskSchema()), "integration_spec": field("string"),
 	})
 }
 
@@ -220,7 +220,6 @@ func validateFailureAdvice(value *Advice) error {
 func validateAdviceSplit(raw json.RawMessage) error {
 	var split struct {
 		Tasks []struct {
-			ID      string     `json:"id"`
 			Title   string     `json:"title"`
 			Spec    string     `json:"spec"`
 			Deps    []string   `json:"deps"`
@@ -242,8 +241,8 @@ func validateAdviceSplit(raw json.RawMessage) error {
 		return errors.New("split requires nonempty tasks and integration_spec")
 	}
 	for _, task := range split.Tasks {
-		if strings.TrimSpace(task.ID) == "" || strings.TrimSpace(task.Title) == "" || strings.TrimSpace(task.Spec) == "" || len(task.Touches) == 0 {
-			return errors.New("split tasks require nonempty id, title, spec and touches")
+		if strings.TrimSpace(task.Title) == "" || strings.TrimSpace(task.Spec) == "" || len(task.Touches) == 0 {
+			return errors.New("split tasks require nonempty title, spec and touches")
 		}
 		for _, list := range [][]string{task.Deps, task.Touches, task.Allowed} {
 			for _, text := range list {

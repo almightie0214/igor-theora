@@ -39,9 +39,9 @@ func TestLanes(t *testing.T) {
 }
 
 func laneAttempt(t *testing.T, f *fixture) *attemptState {
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("t1"), nil)
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	if err := f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func checkLaneValidation(t *testing.T) {
 	tests[1].lanes = append(tests[1].lanes, agent.Lane{Paths: []string{"fifth"}, Brief: "brief"})
 	for _, test := range tests {
 		bubble := func(t *testing.T) {
-			f := newFixture(t, []graph.Task{{ID: "t1", Allowed: []string{"left.txt", "right.txt", "t1.txt"}}}, nil)
+			f := newFixture(t, []graph.Task{{ID: "T-1", Allowed: []string{"left.txt", "right.txt", "t1.txt"}}}, nil)
 			a := laneAttempt(t, f)
 			out, err := f.e.delegate(f.ctx, a, test.lanes, f.e.settings())
 			if err != nil || !strings.HasPrefix(out, "tool_error:") || len(laneRows(t, f, a.runID)) != 0 {
@@ -101,10 +101,10 @@ func checkLaneValidation(t *testing.T) {
 func checkLaneValidationActive(t *testing.T) { synctest.Test(t, bubbleCheckLaneValidationActive) }
 
 func bubbleCheckLaneValidationActive(t *testing.T) {
-	f := newFixture(t, []graph.Task{{ID: "t1", Allowed: []string{"left.txt", "right.txt", "t1.txt"}}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "T-1", Allowed: []string{"left.txt", "right.txt", "t1.txt"}}}, nil)
 	a := laneAttempt(t, f)
 	started := make(chan struct{}, 2)
-	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		started <- struct{}{}
 		<-ctx.Done()
 		return codex.Response{}, ctx.Err()
@@ -128,7 +128,7 @@ func bubbleCheckLaneValidationActive(t *testing.T) {
 func checkLaneTerminals(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleCheckLaneTerminals) }
 
 func bubbleCheckLaneTerminals(t *testing.T) {
-	f := newFixture(t, []graph.Task{{ID: "t1", Allowed: []string{"t1.txt"}}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "T-1", Allowed: []string{"t1.txt"}}}, nil)
 	a := laneAttempt(t, f)
 	for _, path := range []string{"left.txt", "right.txt"} {
 		if err := os.WriteFile(filepath.Join(a.worktree, path), []byte("old\n"), 0600); err != nil {
@@ -139,7 +139,7 @@ func bubbleCheckLaneTerminals(t *testing.T) {
 	parentStep := 0
 	laneSteps := [2]int{}
 	readReady := []chan struct{}{make(chan struct{}), make(chan struct{})}
-	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		index := laneRequestIndex(req)
 		if index > 0 {
 			step := laneSteps[index-1]
@@ -278,7 +278,7 @@ func assertOpenLanes(t *testing.T, f *fixture, a *attemptState) error {
 			t.Error(err)
 			return err
 		}
-		requireText(t, events[0].Payload, `"parent":`, `"index":`, `"paths":`, `"goal":"g1"`, `"task":"t1"`, laneInputs()[i].Paths[0])
+		requireText(t, events[0].Payload, `"parent":`, `"index":`, `"paths":`, `"goal":"G-1"`, `"task":"T-1"`, laneInputs()[i].Paths[0])
 	}
 	return assertParentRuns(t, f, a)
 }
@@ -351,7 +351,7 @@ func checkLaneRestart(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			a := laneAttempt(t, f)
 			step := 0
-			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				if laneRequestIndex(req) > 0 {
 					if rejected {
 						return codex.Response{}, &codex.ErrProviderRejected{Body: "lane authentication rejected"}
@@ -397,7 +397,7 @@ func checkLaneRestart(t *testing.T) {
 			if err := f.e.transition(f.ctx, a.task, out.event); err != nil {
 				t.Fatal(err)
 			}
-			if task := f.task("t1"); task.Attempt != 1 || task.Status != graph.ReadyStatus {
+			if task := f.task("T-1"); task.Attempt != 1 || task.Status != graph.ReadyStatus {
 				t.Fatal("lane failure consumed the attempt or stopped the Task", task)
 			}
 		}
@@ -413,7 +413,7 @@ func checkLaneCancel(t *testing.T) {
 			entered := make(chan struct{})
 			cancelled, leave := make(chan struct{}), make(chan struct{})
 			parentStep := 0
-			f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 				index := laneRequestIndex(req)
 				if index == 1 {
 					return writeSubmit("left.txt", "finished first"), nil
@@ -454,7 +454,7 @@ func checkLaneCancel(t *testing.T) {
 			awaitSignal(t, f.waitCtx, joining)
 			// First lane has durably finished while join waits for the second.
 			awaitSignal(t, f.waitCtx, a.lanes[0].done)
-			f.write(filepath.Join(".theora", "outputs", "g1--t1--a1", "lane-output"), "kept")
+			f.write(filepath.Join(".theora", "outputs", "G-1--T-1--a1", "lane-output"), "kept")
 			if complete {
 				close(leave)
 				if err := awaitSignal(t, f.waitCtx, done); err != nil {
@@ -512,7 +512,7 @@ func checkLaneRecordFailure(t *testing.T) {
 			a := laneAttempt(t, f)
 			scopeSQL(t, f, `CREATE TRIGGER deny_lane_finish BEFORE UPDATE OF status ON runs WHEN OLD.parent_run IS NOT NULL BEGIN SELECT RAISE(FAIL,'lane finish denied'); END`)
 			step := 0
-			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				if laneRequestIndex(req) > 0 {
 					return writeSubmit("left.txt", "lane work"), nil
 				}
@@ -562,7 +562,7 @@ func checkLaneRecordFailure(t *testing.T) {
 }
 
 func assertLaneRecordFailure(t *testing.T, f *fixture, a *attemptState, parent int64, ending string, out outcome) {
-	runs := runsAt(f.runs("t1"), "implement")
+	runs := runsAt(f.runs("T-1"), "implement")
 	if len(runs) != 1 || runs[0].ID != parent || runs[0].Status == "running" {
 		t.Fatal(runs)
 	}
@@ -676,9 +676,9 @@ func assertLaneClosing(t *testing.T, f *fixture, a *attemptState, parent int64) 
 func checkLanePublished(t *testing.T) { synctest.Test(t, bubbleCheckLanePublished) }
 
 func bubbleCheckLanePublished(t *testing.T) {
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "T-1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}}}, nil)
 	step := 0
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if index := laneRequestIndex(req); index > 0 {
 			return writeSubmit([]string{"left.txt", "right.txt"}[index-1], "lane content"), nil
 		}
@@ -694,7 +694,7 @@ func bubbleCheckLanePublished(t *testing.T) {
 			t.Fatal(path, got)
 		}
 	}
-	runs := f.runs("t1")
+	runs := f.runs("T-1")
 	for _, stage := range []string{"implement", "capture", "gate", "review", "merge"} {
 		if len(runsAt(runs, stage)) != 1 {
 			t.Fatal("lane changed stage pipeline", stage, runs)
@@ -709,7 +709,7 @@ func bubbleCheckLaneCancelAll(t *testing.T) {
 	a := laneAttempt(t, f)
 	entered := make(chan struct{}, 2)
 	step := 0
-	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if laneRequestIndex(req) > 0 {
 			entered <- struct{}{}
 			<-ctx.Done()

@@ -141,7 +141,7 @@ func roleCompareAccounts(t *testing.T) {
 	if code != 0 || err != nil {
 		t.Fatal("accountless comparison failed", code, err)
 	}
-	tasks, err := s.Tasks(context.Background(), "theora-compare-accountless")
+	tasks, err := s.Tasks(context.Background(), "G-2")
 	designOK(t, err)
 	if len(tasks) != 4 {
 		t.Fatal("comparison dropped accountless arms", tasks)

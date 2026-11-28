@@ -89,10 +89,10 @@ func designerSchemas(acceptsChoices ...bool) []codex.ToolSpec {
 }
 
 func designerGoalSchema() map[string]any {
-	return object("id title spec", map[string]any{
+	return object("title spec", map[string]any{
 		"id": field("string"), "title": field("string"), "spec": field("string"),
 		"summary": field("string"), "defect_of": field("string"),
-		"related_goals": array(field("string")), "tasks": array(taskSchema()),
+		"related_goals": array(field("string")), "tasks": array(draftTaskSchema()),
 	})
 }
 

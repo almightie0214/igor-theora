@@ -14,17 +14,18 @@ import (
 func seedListProject(t *testing.T) (string, *store.Store) {
 	testHome(t)
 	project, s := projectStore(t)
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"source","title":"Goal","spec":"goal full text","tasks":[{"id":"one","title":"First","spec":"body-only-needle","touches":["core/","docs/"]},{"id":"two","title":"Second","spec":"second body","touches":["cmd/"],"deps":["one"]}]}`))
+	goal, tasks, edges, err := graph.ParseNewGoalSpec([]byte(`{"title":"Goal","spec":"goal full text","tasks":[{"title":"First","spec":"body-only-needle","touches":["core/","docs/"]},{"title":"Second","spec":"second body","touches":["cmd/"],"deps":["1"]}]}`))
 	designOK(t, err)
 	goal.Design = "goal design text"
-	designOK(t, s.AddGoal(t.Context(), goal, tasks, edges))
-	compareRun(t, s, "one", "implement", 1, 1, strings.Repeat("a", 40), "succeeded")
-	compareRun(t, s, "one", "merge", 1, 1, strings.Repeat("b", 40), "succeeded")
-	finishProjectTask(t, s, "source", "one", compareAt(1))
-	ref := graph.TaskRef{GoalID: "source", ID: "two"}
+	_, _, err = s.RegisterGoal(t.Context(), goal, tasks, edges)
+	designOK(t, err)
+	compareRun(t, s, "T-1", "implement", 1, 1, strings.Repeat("a", 40), "succeeded")
+	compareRun(t, s, "T-1", "merge", 1, 1, strings.Repeat("b", 40), "succeeded")
+	finishProjectTask(t, s, "G-1", "T-1", compareAt(1))
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-2"}
 	transitionTask(t, s, ref, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	_, err = s.StartRun(t.Context(), store.Run{GoalID: "source", TaskID: "two", Attempt: 1, Round: 2, Stage: "review", StartedAt: compareAt(2)})
+	_, err = s.StartRun(t.Context(), store.Run{GoalID: "G-1", TaskID: "T-2", Attempt: 1, Round: 2, Stage: "review", StartedAt: compareAt(2)})
 	designOK(t, err)
 	return project, s
 }
@@ -34,12 +35,12 @@ func checkConsoleGoalScopedRead(t *testing.T) {
 	seedTask(t, s)
 	seedStatusFixGoal(t, s, "open")
 	db := compareDB(t, project)
-	compareSQL(t, db, "INSERT INTO task_edges VALUES('source','g','t','two')")
-	compareSQL(t, db, "INSERT INTO task_edges VALUES('fix-7-1','source','two','fix')")
-	paths := []string{"/api/goal/source", "/api/goal-tasks/source"}
+	compareSQL(t, db, "INSERT INTO task_edges VALUES('G-1','G-2','T-4','T-2')")
+	compareSQL(t, db, "INSERT INTO task_edges VALUES('G-3','G-1','T-2','T-5')")
+	paths := []string{"/api/goal/G-1", "/api/goal-tasks/G-1"}
 	for _, done := range []bool{false, true} {
 		if done {
-			finishProjectTask(t, s, "g", "t", compareAt(3))
+			finishProjectTask(t, s, "G-2", "T-4", compareAt(3))
 		}
 		before := map[string]string{}
 		for _, path := range paths {
@@ -47,22 +48,22 @@ func checkConsoleGoalScopedRead(t *testing.T) {
 			checkScopedGoalResponse(t, before[path], path, done)
 		}
 		checkScopedGoalMatchesSnapshot(t, s, project, before[paths[0]])
-		compareSQL(t, db, "UPDATE tasks SET touches='invalid-json' WHERE goal_id='fix-7-1'")
+		compareSQL(t, db, "UPDATE tasks SET touches='invalid-json' WHERE goal_id='G-3'")
 		if _, _, _, err := consoleTasks(t.Context(), s, ""); err == nil || !strings.Contains(err.Error(), "decode touches") {
 			t.Fatal("unrelated Task must break the full read", err)
 		}
 		for _, path := range paths {
 			compareEqual(t, consoleGet(t, s, project, path), before[path])
 		}
-		goals, rows, _, err := consoleTasks(t.Context(), s, "source")
+		goals, rows, _, err := consoleTasks(t.Context(), s, "G-1")
 		designOK(t, err)
 		compareEqual(t, []any{len(goals), len(rows)}, []any{1, 3})
-		compareSQL(t, db, "UPDATE tasks SET touches='[]' WHERE goal_id='fix-7-1'")
+		compareSQL(t, db, "UPDATE tasks SET touches='[]' WHERE goal_id='G-3'")
 	}
 	// Even an unreadable Goal definition cannot block the body-free expansion.
 	before := consoleGet(t, s, project, paths[1])
-	compareSQL(t, db, "UPDATE goals SET related_goals='invalid-json' WHERE id='source'")
-	if _, err := s.Goal(t.Context(), "source"); err == nil {
+	compareSQL(t, db, "UPDATE goals SET related_goals='invalid-json' WHERE id='G-1'")
+	if _, err := s.Goal(t.Context(), "G-1"); err == nil {
 		t.Fatal("fixture must reject a full Goal read")
 	}
 	compareEqual(t, consoleGet(t, s, project, paths[1]), before)
@@ -73,7 +74,7 @@ func checkScopedGoalMatchesSnapshot(t *testing.T, s *store.Store, project, raw s
 	designOK(t, err)
 	want := []consoleRow{}
 	for _, row := range view["tasks"].([]consoleRow) {
-		if row["goal"] == "source" {
+		if row["goal"] == "G-1" {
 			row["execution_control"] = view["execution"]
 			want = append(want, row)
 		}
@@ -86,7 +87,7 @@ func checkScopedGoalMatchesSnapshot(t *testing.T, s *store.Store, project, raw s
 func checkScopedGoalResponse(t *testing.T, raw, path string, done bool) {
 	var value map[string]any
 	decodeProjectJSON(t, raw, &value)
-	compareEqual(t, []any{value["id"], value["status"]}, []any{"source", "open"})
+	compareEqual(t, []any{value["id"], value["status"]}, []any{"G-1", "open"})
 	if strings.Contains(path, "goal-tasks") {
 		compareEqual(t, len(value), 5) // id, status, execution, tasks, source project
 		for _, key := range []string{"spec", "design", "summary", "title"} {
@@ -101,24 +102,24 @@ func checkScopedGoalResponse(t *testing.T, raw, path string, done bool) {
 	compareEqual(t, len(rows), 3)
 	for _, item := range rows {
 		row := item.(map[string]any)
-		compareEqual(t, row["goal"], "source")
+		compareEqual(t, row["goal"], "G-1")
 		compareEqual(t, row["execution_control"], value["execution"])
 		if row["execution"] == nil {
 			t.Fatal("missing Task execution", row)
 		}
-		if row["id"] == "goal-review" {
-			compareEqual(t, row["before"], []any{"one", "two"})
-			compareEqual(t, row["links"], []any{"two"})
-			compareEqual(t, row["deps"], []any{"two"})
+		if row["id"] == "T-3" {
+			compareEqual(t, row["before"], []any{"T-1", "T-2"})
+			compareEqual(t, row["links"], []any{"T-2"})
+			compareEqual(t, row["deps"], []any{"T-2"})
 		}
-		if row["id"] == "two" {
-			deps := []any{"g/t"}
+		if row["id"] == "T-2" {
+			deps := []any{"G-2/T-4"}
 			if done {
 				deps = []any{}
 			}
 			compareEqual(t, row["deps"], deps)
-			compareEqual(t, row["before"], []any{"g/t", "one"})
-			compareEqual(t, row["after"], []any{"fix-7-1/fix", "goal-review"})
+			compareEqual(t, row["before"], []any{"T-1", "G-2/T-4"})
+			compareEqual(t, row["after"], []any{"T-3", "G-3/T-5"})
 			compareEqual(t, []any{row["status"], row["stage"], row["round"]}, []any{"running", "review", float64(2)})
 		}
 	}
@@ -146,7 +147,7 @@ func checkListTasks(t *testing.T, value any, want map[string]map[string]any, sou
 			count += checkListTasks(t, item, want, source)
 		}
 	case map[string]any:
-		if value["goal"] == "source" && value["id"] != nil && value["status"] != nil {
+		if value["goal"] == "G-1" && value["id"] != nil && value["status"] != nil {
 			for _, field := range []string{"spec", "touches"} {
 				if _, ok := value[field]; ok {
 					t.Fatalf("Task %v sent %s", value["id"], field)
@@ -190,7 +191,7 @@ func checkConsoleListRead(t *testing.T) {
 	checkListDetails(t, s, project, "body-only-needle")
 	long := strings.Repeat("long body 世界\n", 10000) + "body-only-needle"
 	db := compareDB(t, project)
-	compareSQL(t, db, "UPDATE tasks SET spec=? WHERE goal_id='source' AND id='one'", long)
+	compareSQL(t, db, "UPDATE tasks SET spec=? WHERE goal_id='G-1' AND id='T-1'", long)
 	for _, path := range paths {
 		compareEqual(t, consoleGet(t, s, project, path), before[path])
 	}
@@ -203,10 +204,10 @@ func checkConsoleListRead(t *testing.T) {
 
 func checkListDetails(t *testing.T, s *store.Store, project, spec string) {
 	var task, goal, candidates, search map[string]any
-	decodeProjectJSON(t, consoleGet(t, s, project, "/api/task/source/one"), &task)
+	decodeProjectJSON(t, consoleGet(t, s, project, "/api/task/G-1/T-1"), &task)
 	compareEqual(t, task["spec"], spec)
 	compareEqual(t, task["touches"], []any{"core/", "docs/"})
-	decodeProjectJSON(t, consoleGet(t, s, project, "/api/goal/source"), &goal)
+	decodeProjectJSON(t, consoleGet(t, s, project, "/api/goal/G-1"), &goal)
 	compareEqual(t, []any{goal["spec"], goal["design"]}, []any{"goal full text", "goal design text"})
 	decodeProjectJSON(t, consoleGet(t, s, project, "/api/compare/candidates?q=body-only-needle"), &candidates)
 	rows := candidates["rows"].([]any)
@@ -215,5 +216,5 @@ func checkListDetails(t *testing.T, s *store.Store, project, spec string) {
 	decodeProjectJSON(t, consoleGet(t, s, project, "/api/project-search?q="+url.QueryEscape("body-only-needle")), &search)
 	matches := search["matches"].([]any)
 	compareEqual(t, len(matches), 1)
-	compareEqual(t, matches[0].(map[string]any)["id"], "one")
+	compareEqual(t, matches[0].(map[string]any)["id"], "T-1")
 }

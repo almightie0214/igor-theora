@@ -23,10 +23,13 @@ func TestRetroMissedMetrics(t *testing.T) {
 
 func checkRetroMissedPointers(t *testing.T) {
 	s := newStore(t)
-	retroTaskRow(t, s, "g", "work", "done", 1, `[]`)
-	retroTaskRow(t, s, "g", "other", "done", 2, `[]`)
-	retroTaskRow(t, s, "g", "goal-review", "ready", 3, `[]`)
-	if _, err := s.db.Exec(`UPDATE tasks SET merged_commit='landed' WHERE goal_id='g' AND id='work'`); err != nil {
+	retroTaskRow(t, s, "G-1", "T-1", "done", 1, `[]`)
+	retroTaskRow(t, s, "G-1", "T-2", "done", 2, `[]`)
+	retroTaskRow(t, s, "G-1", "T-3", "ready", 3, `[]`)
+	if _, err := s.db.Exec(`UPDATE tasks SET merged_commit='landed' WHERE goal_id='G-1' AND id='T-1'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE tasks SET goal_review=1 WHERE goal_id='G-1' AND id='T-3'`); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range []Run{
@@ -35,38 +38,40 @@ func checkRetroMissedPointers(t *testing.T) {
 		{Stage: "prepare", Attempt: 2},
 		{Stage: "review", Attempt: 2},
 	} {
-		r.GoalID, r.TaskID, r.StartedAt = "g", "work", retroAt(-30)
+		r.GoalID, r.TaskID, r.StartedAt = "G-1", "T-1", retroAt(-30)
 		retroRunRow(t, s, r)
 	}
-	passed := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", Attempt: 2, StartedAt: retroAt(-20)})
-	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", Attempt: 2, Status: "failed", Failure: graph.ReviewRejected, StartedAt: retroAt(-19)})
+	passed := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "review", Attempt: 2, StartedAt: retroAt(-20)})
+	retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "review", Attempt: 2, Status: "failed", Failure: graph.ReviewRejected, StartedAt: retroAt(-19)})
 	retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "review", ParentRun: passed, Attempt: 2, StartedAt: retroAt(-18)})
-	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", Attempt: 2, StartedAt: retroAt(-10), Result: `{"new":"landed"}`})
-	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", Attempt: 3, StartedAt: retroAt(-5)})
-	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", Attempt: 3, StartedAt: retroAt(-4), Result: `{"new":"other"}`})
-	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", Attempt: 3, StartedAt: retroAt(-3), Status: "failed", Result: `{"new":"landed"}`})
-	for _, row := range []struct {
-		id, defect string
-		at         int
+	retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "merge", Attempt: 2, StartedAt: retroAt(-10), Result: `{"new":"landed"}`})
+	retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "review", Attempt: 3, StartedAt: retroAt(-5)})
+	retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "merge", Attempt: 3, StartedAt: retroAt(-4), Result: `{"new":"other"}`})
+	retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "merge", Attempt: 3, StartedAt: retroAt(-3), Status: "failed", Result: `{"new":"landed"}`})
+	for i, row := range []struct {
+		title, defect string
+		at            int
 	}{
-		{"fix-first", "g/work", 0}, {"fix-last", "g/work", 599},
-		{"fix-before", "g/work", -1}, {"fix-until", "g/work", 600},
-		{"spec-change", "", 10}, {"no-review", "g/other", 10},
+		{"fix-first", "G-1/T-1", 0}, {"fix-last", "G-1/T-1", 599},
+		{"fix-before", "G-1/T-1", -1}, {"fix-until", "G-1/T-1", 600},
+		{"spec-change", "", 10}, {"no-review", "G-1/T-2", 10},
 	} {
-		if _, err := s.db.Exec(`INSERT INTO goals(id,title,spec,created_at,defect_of) VALUES(?,?,'spec',?,?)`, row.id, row.id, timestamp(retroAt(row.at)), row.defect); err != nil {
+		seq := i + 2
+		id := fmt.Sprintf("G-%d", seq)
+		if _, err := s.db.Exec(`INSERT INTO goals(id,seq,title,spec,created_at,defect_of) VALUES(?,?,?,'spec',?,?)`, id, seq, row.title, timestamp(retroAt(row.at)), row.defect); err != nil {
 			t.Fatal(err)
 		}
 	}
-	result := fmt.Sprintf(`{"missed":[{"finding":1,"task":"work","review_run":%d},{"finding":2,"task":"work","review_run":0},{"finding":3,"task":"other","review_run":0}]}`, passed)
+	result := fmt.Sprintf(`{"missed":[{"finding":1,"task":"T-1","review_run":%d},{"finding":2,"task":"T-1","review_run":0},{"finding":3,"task":"T-2","review_run":0}]}`, passed)
 	for _, end := range []int{-1, 0, 600} {
-		retroRunRow(t, s, Run{GoalID: "g", TaskID: "goal-review", Stage: "goal_review", StartedAt: retroAt(-2), FinishedAt: retroAt(end), Status: "failed", Failure: graph.ReviewRejected, Result: result})
+		retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-3", Stage: "goal_review", StartedAt: retroAt(-2), FinishedAt: retroAt(end), Status: "failed", Failure: graph.ReviewRejected, Result: result})
 	}
-	retroRunRow(t, s, Run{GoalID: "g", TaskID: "goal-review", Stage: "goal_review", Result: `{"verdict":"pass"}`})
+	retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-3", Stage: "goal_review", Result: `{"verdict":"pass"}`})
 	m := retroRead(t, s)
-	retroValue(t, m, "review_missed@g/work", 4)
-	retroIDs(t, m, "review_missed@g/work", passed)
-	retroValue(t, m, "review_missed@g/other", 2)
-	if runs := m.Values["review_missed@g/other"].Runs; len(runs) != 0 {
+	retroValue(t, m, "review_missed@G-1/T-1", 4)
+	retroIDs(t, m, "review_missed@G-1/T-1", passed)
+	retroValue(t, m, "review_missed@G-1/T-2", 2)
+	if runs := m.Values["review_missed@G-1/T-2"].Runs; len(runs) != 0 {
 		t.Fatalf("review run 0 included: %v", runs)
 	}
 }
@@ -86,16 +91,16 @@ func checkRetroMergedReview(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStore(t)
-			retroTaskRow(t, s, "g", "work", "done", 1, `[]`)
-			if _, err := s.db.Exec(`UPDATE tasks SET merged_commit='landed' WHERE goal_id='g' AND id='work'`); err != nil {
+			retroTaskRow(t, s, "G-1", "T-1", "done", 1, `[]`)
+			if _, err := s.db.Exec(`UPDATE tasks SET merged_commit='landed' WHERE goal_id='G-1' AND id='T-1'`); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.db.Exec(`INSERT INTO goals(id,title,spec,created_at,defect_of) VALUES('fix','fix','spec',?,'g/work')`, timestamp(retroAt(0))); err != nil {
+			if _, err := s.db.Exec(`INSERT INTO goals(id,seq,title,spec,created_at,defect_of) VALUES('G-2',2,'fix','spec',?,'G-1/T-1')`, timestamp(retroAt(0))); err != nil {
 				t.Fatal(err)
 			}
-			parent := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1})
+			parent := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1})
 			for _, r := range tc.runs {
-				r.GoalID, r.TaskID = "g", "work"
+				r.GoalID, r.TaskID = "G-1", "T-1"
 				if r.Attempt == 0 {
 					r.Attempt = 1
 				}
@@ -116,8 +121,8 @@ func checkRetroMergedReview(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			retroValue(t, m, "review_missed@g/work", 1)
-			if ids := m.Values["review_missed@g/work"].Runs; len(ids) != 0 {
+			retroValue(t, m, "review_missed@G-1/T-1", 1)
+			if ids := m.Values["review_missed@G-1/T-1"].Runs; len(ids) != 0 {
 				t.Fatalf("review outside merge boundary selected: %v", ids)
 			}
 		})
@@ -126,7 +131,7 @@ func checkRetroMergedReview(t *testing.T) {
 
 func checkRetroLateFindings(t *testing.T) {
 	s := newStore(t)
-	retroTaskRow(t, s, "g", "work", "ready", 1, `[]`)
+	retroTaskRow(t, s, "G-1", "T-1", "ready", 1, `[]`)
 	newFinding := `{"findings":[{"severity":"blocking"}]}`
 	var ids []int64
 	for _, row := range []struct {
@@ -143,7 +148,7 @@ func checkRetroLateFindings(t *testing.T) {
 		{Run{Attempt: 3, Round: 2, StartedAt: retroAt(-10), Result: newFinding}, false},
 	} {
 		r := row.run
-		r.GoalID, r.TaskID, r.Stage = "g", "work", "review"
+		r.GoalID, r.TaskID, r.Stage = "G-1", "T-1", "review"
 		r.Status, r.Failure = "failed", graph.ReviewRejected
 		id := retroRunRow(t, s, r)
 		if row.count {
@@ -151,8 +156,8 @@ func checkRetroLateFindings(t *testing.T) {
 		}
 	}
 	m := retroRead(t, s)
-	retroValue(t, m, "review_late@g/work", 3)
-	retroIDs(t, m, "review_late@g/work", ids...)
+	retroValue(t, m, "review_late@G-1/T-1", 3)
+	retroIDs(t, m, "review_late@G-1/T-1", ids...)
 }
 
 func checkRetroCauseAgreement(t *testing.T) {
@@ -173,7 +178,7 @@ func checkRetroCauseAgreement(t *testing.T) {
 		{"reused attempt and round", 10, []Run{{Stage: "prepare", StartedAt: retroAt(5)}, {Stage: "review", Attempt: 8, Round: 9, Result: reviewPrior}}, 0.67, true},
 		{"same timestamp review", 20, []Run{{Stage: "review", Result: reviewPrior}}, 0.67, true},
 		{"same timestamp prepare", 20, []Run{{Stage: "prepare"}, {Stage: "review", Result: reviewPrior}}, 0, false},
-		{"other task", 10, []Run{{TaskID: "other", Stage: "review", Result: reviewPrior}}, 0, false},
+		{"other task", 10, []Run{{TaskID: "T-2", Stage: "review", Result: reviewPrior}}, 0, false},
 		{"before period", -1, []Run{{Stage: "review", Result: reviewPrior}}, 0, false},
 		{"until excluded", 600, []Run{{Stage: "review", StartedAt: retroAt(601), Result: reviewPrior}}, 0, false},
 		{"since included", 0, []Run{{Stage: "review", Result: reviewPrior}}, 0.67, true},
@@ -181,14 +186,14 @@ func checkRetroCauseAgreement(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStore(t)
-			retroTaskRow(t, s, "g", "work", "ready", 1, `[]`)
-			retroTaskRow(t, s, "g", "other", "ready", 2, `[]`)
-			parent := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1})
+			retroTaskRow(t, s, "G-1", "T-1", "ready", 1, `[]`)
+			retroTaskRow(t, s, "G-1", "T-2", "ready", 2, `[]`)
+			parent := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1})
 			cause := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "review", ParentRun: parent, Attempt: 1, Round: 2, StartedAt: retroAt(tc.at), FinishedAt: retroAt(tc.at + 1), Result: causePrior})
 			for i, r := range tc.tail {
-				r.GoalID = "g"
+				r.GoalID = "G-1"
 				if r.TaskID == "" {
-					r.TaskID = "work"
+					r.TaskID = "T-1"
 				}
 				if r.StartedAt.IsZero() {
 					r.StartedAt = retroAt(20 + i)
@@ -209,15 +214,15 @@ func checkRetroCauseAgreement(t *testing.T) {
 
 func checkRetroCauseTotals(t *testing.T) {
 	s := newStore(t)
-	retroTaskRow(t, s, "g", "work", "ready", 1, `[]`)
-	parent := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement"})
+	retroTaskRow(t, s, "G-1", "T-1", "ready", 1, `[]`)
+	parent := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement"})
 	first := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "review", ParentRun: parent, StartedAt: retroAt(10), Result: `{"prior":[{"finding":1,"resolved":true},{"finding":2,"resolved":false}]}`})
 	second := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "review", ParentRun: parent, StartedAt: retroAt(11), Result: `{"prior":[{"finding":3,"resolved":false}]}`})
 	result := `{"prior":[{"finding":1,"resolved":true},{"finding":2,"resolved":false},{"finding":3,"resolved":true}]}`
-	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", StartedAt: retroAt(5), Result: result})
-	independent := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", StartedAt: retroAt(20), Result: result})
+	retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "review", StartedAt: retroAt(5), Result: result})
+	independent := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "review", StartedAt: retroAt(20), Result: result})
 	retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "review", ParentRun: independent, StartedAt: retroAt(25), Result: result})
-	retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", StartedAt: retroAt(30), Result: result})
+	retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "review", StartedAt: retroAt(30), Result: result})
 	m := retroRead(t, s)
 	retroValue(t, m, "cause_agreement", 0.67)
 	retroIDs(t, m, "cause_agreement", first, second)
@@ -246,8 +251,11 @@ func TestRetroMetrics(t *testing.T) {
 func checkRetroGateFailureItems(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	for i, goal := range []string{"a", "b", "c", "old"} {
-		retroTaskRow(t, s, goal, "work", "ready", i+1, `[]`)
+	tasks := []struct{ goal, task string }{
+		{"G-1", "T-1"}, {"G-2", "T-2"}, {"G-3", "T-3"}, {"G-4", "T-4"},
+	}
+	for i, row := range tasks {
+		retroTaskRow(t, s, row.goal, row.task, "ready", i+1, `[]`)
 	}
 	const leaf = `{"failure_items":[{"kind":"go_test","test_key":"leaf","package":"example.org/one","test":"TestParent/child"}]}`
 	const junitA = `{"failure_items":[{"kind":"junit","test_key":"ju1","file":"web/src/board.test.tsx","test":"renders board"},{"kind":"junit","test_key":"ju-outside","test":"Error: fixture"},{"kind":"junit","file":"web/src/nokey.test.tsx","test":"no key"}]}`
@@ -255,40 +263,43 @@ func checkRetroGateFailureItems(t *testing.T) {
 	const other = `{"failure_items":[{"kind":"go_test","test_key":"other","package":"example.org/two","test":"TestParent/child"},
 		{"kind":"command","package":"example.org/one","test":"TestParent/child"},{"kind":"go_package","test_key":"gopkg","package":"example.org/one","test":"[build failed]"}]}`
 	const old = `{"output":"--- FAIL: TestParent (0.00s)\n--- FAIL: TestParent/child (0.00s)\n--- FAIL: TestSummaryOnly (0.00s)"}`
-	check := retroRunRow(t, s, Run{GoalID: "a", TaskID: "work", Stage: "review", Status: "failed", Failure: graph.GateFailed, Result: leaf})
-	gate := retroRunRow(t, s, Run{GoalID: "a", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: leaf})
-	merged := retroRunRow(t, s, Run{GoalID: "b", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.MergedGateFailed, Result: leaf})
-	juRunA := retroRunRow(t, s, Run{GoalID: "a", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: junitA})
-	juRunB := retroRunRow(t, s, Run{GoalID: "b", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: junitA})
-	retroRunRow(t, s, Run{GoalID: "c", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: junitSingle})
-	retroRunRow(t, s, Run{GoalID: "c", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: other})
-	retroRunRow(t, s, Run{GoalID: "c", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.StoppedCheck, Result: leaf})
-	for _, goal := range []string{"a", "old"} {
-		retroRunRow(t, s, Run{GoalID: goal, TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: old})
+	check := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "review", Status: "failed", Failure: graph.GateFailed, Result: leaf})
+	gate := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: leaf})
+	merged := retroRunRow(t, s, Run{GoalID: "G-2", TaskID: "T-2", Stage: "gate", Status: "failed", Failure: graph.MergedGateFailed, Result: leaf})
+	juRunA := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: junitA})
+	juRunB := retroRunRow(t, s, Run{GoalID: "G-2", TaskID: "T-2", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: junitA})
+	retroRunRow(t, s, Run{GoalID: "G-3", TaskID: "T-3", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: junitSingle})
+	retroRunRow(t, s, Run{GoalID: "G-3", TaskID: "T-3", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: other})
+	retroRunRow(t, s, Run{GoalID: "G-3", TaskID: "T-3", Stage: "gate", Status: "failed", Failure: graph.StoppedCheck, Result: leaf})
+	for _, row := range tasks[:4] {
+		if row.goal != "G-1" && row.goal != "G-4" {
+			continue
+		}
+		retroRunRow(t, s, Run{GoalID: row.goal, TaskID: row.task, Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: old})
 	}
-	for i, goal := range []string{"a", "b"} {
-		result := fmt.Sprintf(`{"failure_items":[{"kind":"go_test","test_key":"raw-%d","package":"m/pkg","test":"TestX/�"}]}`, i)
-		retroRunRow(t, s, Run{GoalID: goal, TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: result})
+	for i, row := range tasks[:2] {
+		result := fmt.Sprintf(`{"failure_items":[{"kind":"go_test","test_key":"raw-%d","package":"m/pkg","test":"TestX/"}]}`, i)
+		retroRunRow(t, s, Run{GoalID: row.goal, TaskID: row.task, Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: result})
 	}
-	for i, goal := range []string{"a", "b"} {
+	for i, row := range tasks[:2] {
 		result := fmt.Sprintf(`{"failure_items":[{"kind":"junit","test_key":"ju-raw-%d","file":"web/src/a.test.tsx","test":"same display"}]}`, i)
-		retroRunRow(t, s, Run{GoalID: goal, TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: result})
+		retroRunRow(t, s, Run{GoalID: row.goal, TaskID: row.task, Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: result})
 	}
-	testA := retroRunRow(t, s, Run{GoalID: "a", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: `{"failure_items":[
+	testA := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: `{"failure_items":[
 		{"kind":"test","test_key":"tst-file","loop_key":"reason-1","file":"web/src/board.test.tsx","test":"Board > renders"},
 		{"kind":"test","test_key":"tst-pkg","loop_key":"reason-a","package":"example.org/one","test":"TestRunnerCase"},
 		{"kind":"test","test_key":"tst-bare","loop_key":"reason-x","test":"bare case"},
 		{"kind":"test","file":"web/src/nokey.test.tsx","test":"missing test key"}
 	]}`})
-	testB := retroRunRow(t, s, Run{GoalID: "b", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: `{"failure_items":[
+	testB := retroRunRow(t, s, Run{GoalID: "G-2", TaskID: "T-2", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: `{"failure_items":[
 		{"kind":"test","test_key":"tst-file","loop_key":"reason-2","file":"web/src/board.test.tsx","test":"Board > renders"},
 		{"kind":"test","test_key":"tst-pkg","loop_key":"reason-b","package":"example.org/one","test":"TestRunnerCase"},
 		{"kind":"test","test_key":"tst-bare","loop_key":"reason-y","test":"bare case"}
 	]}`})
-	retroRunRow(t, s, Run{GoalID: "c", TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: `{"failure_items":[{"kind":"test","test_key":"tst-only-c","loop_key":"reason-c","file":"web/src/only.test.tsx","test":"single goal"}]}`})
-	for i, goal := range []string{"a", "b"} {
+	retroRunRow(t, s, Run{GoalID: "G-3", TaskID: "T-3", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: `{"failure_items":[{"kind":"test","test_key":"tst-only-c","loop_key":"reason-c","file":"web/src/only.test.tsx","test":"single goal"}]}`})
+	for i, row := range tasks[:2] {
 		result := fmt.Sprintf(`{"failure_items":[{"kind":"test","test_key":"tst-raw-%d","loop_key":"same-lk","file":"web/src/a.test.tsx","test":"same display"}]}`, i)
-		retroRunRow(t, s, Run{GoalID: goal, TaskID: "work", Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: result})
+		retroRunRow(t, s, Run{GoalID: row.goal, TaskID: row.task, Stage: "gate", Status: "failed", Failure: graph.GateFailed, Result: result})
 	}
 	m := retroRead(t, s)
 	wantMetrics := map[string][]int64{
@@ -313,40 +324,36 @@ func checkRetroGateFailureItems(t *testing.T) {
 func checkRetroTaskMetrics(t *testing.T) {
 	t.Run("full history and review completion", func(t *testing.T) {
 		s := newStore(t)
-		retroTaskRow(t, s, "g", "work", "done", 1, `["core/"]`)
-		retroTaskRow(t, s, "g", "review-only", "done", 2, `["docs/"]`)
-		retroTaskRow(t, s, "g", "unfinished", "ready", 3, `["x"]`)
-		retroTaskRow(t, s, "compare-custom", "t", "done", 4, `[]`)
-		if _, err := s.db.Exec(`UPDATE goals SET compare=1 WHERE id='compare-custom'`); err != nil {
+		retroTaskRow(t, s, "G-1", "T-1", "done", 1, `["core/"]`)
+		retroTaskRow(t, s, "G-1", "T-2", "done", 2, `["docs/"]`)
+		retroTaskRow(t, s, "G-1", "T-3", "ready", 3, `["x"]`)
+		retroTaskRow(t, s, "G-2", "T-4", "done", 4, `[]`)
+		if _, err := s.db.Exec(`UPDATE goals SET compare=1 WHERE id='G-2'`); err != nil {
 			t.Fatal(err)
 		}
-		first := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", StartedAt: retroAt(-1440)})
-		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", StartedAt: retroAt(0)})
-		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", Round: 1, Status: "failed", Failure: graph.ReviewRejected, Result: `{"findings":[{"reraises":1},{"reraises":0}]}`})
-		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", Round: 3, Result: `{"findings":[{"reraises":2}]}`})
+		first := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", StartedAt: retroAt(-1440)})
+		retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", StartedAt: retroAt(0)})
+		retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "review", Round: 1, Status: "failed", Failure: graph.ReviewRejected, Result: `{"findings":[{"reraises":1},{"reraises":0}]}`})
+		retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "review", Round: 3, Result: `{"findings":[{"reraises":2}]}`})
 		for _, failure := range []graph.Failure{graph.GateFailed, graph.MergedGateFailed, graph.StoppedCheck} {
-			retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "gate", Status: "failed", Failure: failure})
+			retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "gate", Status: "failed", Failure: failure})
 		}
-		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", Status: "failed", Failure: graph.MergedGateFailed})
-		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", Status: "failed", Failure: graph.StoppedCheck})
-		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", FinishedAt: retroAt(60)})
-		last := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "merge", FinishedAt: retroAt(120)})
-		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "goal_review", FinishedAt: retroAt(300)})
-		retroRunRow(t, s, Run{GoalID: "g", TaskID: "review-only", Stage: "prepare"})
-		retroRunRow(t, s, Run{GoalID: "g", TaskID: "review-only", Stage: "goal_review", FinishedAt: retroAt(180)})
-		for _, goal := range []string{"g", "compare-custom"} {
-			task := "unfinished"
-			if goal != "g" {
-				task = "t"
-			}
-			retroRunRow(t, s, Run{GoalID: goal, TaskID: task, Stage: "merge", FinishedAt: retroAt(60)})
+		retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "merge", Status: "failed", Failure: graph.MergedGateFailed})
+		retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "merge", Status: "failed", Failure: graph.StoppedCheck})
+		retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "merge", FinishedAt: retroAt(60)})
+		last := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "merge", FinishedAt: retroAt(120)})
+		retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "goal_review", FinishedAt: retroAt(300)})
+		retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-2", Stage: "prepare"})
+		retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-2", Stage: "goal_review", FinishedAt: retroAt(180)})
+		for _, row := range []struct{ goal, task string }{{"G-1", "T-3"}, {"G-2", "T-4"}} {
+			retroRunRow(t, s, Run{GoalID: row.goal, TaskID: row.task, Stage: "merge", FinishedAt: retroAt(60)})
 		}
 		m := retroRead(t, s)
-		for key, want := range map[string]float64{"tasks_done": 2, "task_wall_h@g/work": 26, "task_wall_h@g/review-only": 3, "task_wall_h.p50": 14.5, "task_wall_h.max": 26, "implement_runs@g/work": 2, "gate_failed@g/work": 2, "review_rejected@g/work": 1, "review_rounds@g/work": 3, "review_rounds.p50": 3, "reraises@g/work": 2} {
+		for key, want := range map[string]float64{"tasks_done": 2, "task_wall_h@G-1/T-1": 26, "task_wall_h@G-1/T-2": 3, "task_wall_h.p50": 14.5, "task_wall_h.max": 26, "implement_runs@G-1/T-1": 2, "gate_failed@G-1/T-1": 2, "review_rejected@G-1/T-1": 1, "review_rounds@G-1/T-1": 3, "review_rounds.p50": 3, "reraises@G-1/T-1": 2} {
 			retroValue(t, m, key, want)
 		}
-		retroIDs(t, m, "task_wall_h@g/work", first, last)
-		if _, ok := m.Values["task_wall_h@g/unfinished"]; ok {
+		retroIDs(t, m, "task_wall_h@G-1/T-1", first, last)
+		if _, ok := m.Values["task_wall_h@G-1/T-3"]; ok {
 			t.Fatal("unfinished task counted")
 		}
 		if _, ok := m.Values["merge_failed@stopped_check"]; ok {
@@ -356,24 +363,24 @@ func checkRetroTaskMetrics(t *testing.T) {
 	t.Run("top ten and evidence cap", func(t *testing.T) {
 		s := newStore(t)
 		for i := 0; i < 12; i++ {
-			id := fmt.Sprintf("t%02d", i)
-			retroTaskRow(t, s, "g", id, "done", i+1, `["x"]`)
+			id := fmt.Sprintf("T-%d", i+1)
+			retroTaskRow(t, s, "G-1", id, "done", i+1, `["x"]`)
 			for j := 0; j < 25; j++ {
-				retroRunRow(t, s, Run{GoalID: "g", TaskID: id, Stage: "implement", StartedAt: retroAt(-60)})
+				retroRunRow(t, s, Run{GoalID: "G-1", TaskID: id, Stage: "implement", StartedAt: retroAt(-60)})
 			}
-			retroRunRow(t, s, Run{GoalID: "g", TaskID: id, Stage: "merge", FinishedAt: retroAt(60)})
+			retroRunRow(t, s, Run{GoalID: "G-1", TaskID: id, Stage: "merge", FinishedAt: retroAt(60)})
 		}
 		m := retroRead(t, s)
 		retroValue(t, m, "tasks_done", 12)
 		retroValue(t, m, "task_wall_h.p50", 2)
 		for i := 0; i < 12; i++ {
-			key := fmt.Sprintf("task_wall_h@g/t%02d", i)
+			key := fmt.Sprintf("task_wall_h@G-1/T-%d", i+1)
 			_, ok := m.Values[key]
 			if ok != (i < 10) {
 				t.Errorf("top ten: %s present=%v", key, ok)
 			}
 		}
-		ids := m.Values["implement_runs@g/t00"].Runs
+		ids := m.Values["implement_runs@G-1/T-1"].Runs
 		if len(ids) != 20 || ids[0] != 1 || ids[19] != 20 {
 			t.Fatalf("evidence cap/order: %v", ids)
 		}
@@ -394,7 +401,7 @@ func checkAttemptLedgerSplitsExecutions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStore(t)
-			retroTaskRow(t, s, "g", "work", "done", 1, `[]`)
+			retroTaskRow(t, s, "G-1", "T-1", "done", 1, `[]`)
 			if _, err := s.db.Exec("UPDATE tasks SET attempt=1"); err != nil {
 				t.Fatal(err)
 			}
@@ -406,7 +413,7 @@ func checkAttemptLedgerSplitsExecutions(t *testing.T) {
 			}
 			runs = append(runs, Run{Stage: "implement", Round: 1}, Run{Stage: "capture"}, Run{Stage: "gate"}, Run{Stage: "review"}, Run{Stage: "merge"})
 			for i, r := range runs {
-				r.GoalID, r.TaskID, r.Attempt = "g", "work", 1
+				r.GoalID, r.TaskID, r.Attempt = "G-1", "T-1", 1
 				r.StartedAt, r.FinishedAt = ledgerAt(i*60), ledgerAt((i+1)*60)
 				id := ledgerRun(t, s, r)
 				if tokens, ok := usage[i]; ok {
@@ -440,24 +447,24 @@ func checkAttemptLedgerCompareRows(t *testing.T) {
 		name, meta, want string
 		runs             []Run
 	}{
-		{"compare pass", `{"source":"original/work","arm":"a"}`, "passed", []Run{{Stage: "review", Status: "failed", Failure: graph.ReviewRejected}, {Stage: "review"}}},
-		{"last review fails", `{"source":"original/work","arm":"b"}`, "review_rejected", []Run{{Stage: "review"}, {Stage: "review", Status: "failed", Failure: graph.ReviewRejected}}},
-		{"last review running", `{"source":"original/work","arm":"b"}`, "open", []Run{{Stage: "review"}, {Stage: "review", Status: "running"}}},
-		{"last review interrupted", `{"source":"original/work","arm":"b"}`, "open", []Run{{Stage: "review"}, {Stage: "review", Status: "interrupted", Failure: graph.Interrupted}}},
-		{"pass precedes merge rule", `{"source":"original/work","arm":"a"}`, "passed", []Run{{Stage: "review"}, {Stage: "merge"}}},
-		{"compare no review", `{"source":"original/work","arm":"a"}`, "gate_failed", []Run{{Stage: "gate", Status: "failed", Failure: graph.GateFailed}}},
+		{"compare pass", `{"source":"G-9/T-9","arm":"a"}`, "passed", []Run{{Stage: "review", Status: "failed", Failure: graph.ReviewRejected}, {Stage: "review"}}},
+		{"last review fails", `{"source":"G-9/T-9","arm":"b"}`, "review_rejected", []Run{{Stage: "review"}, {Stage: "review", Status: "failed", Failure: graph.ReviewRejected}}},
+		{"last review running", `{"source":"G-9/T-9","arm":"b"}`, "open", []Run{{Stage: "review"}, {Stage: "review", Status: "running"}}},
+		{"last review interrupted", `{"source":"G-9/T-9","arm":"b"}`, "open", []Run{{Stage: "review"}, {Stage: "review", Status: "interrupted", Failure: graph.Interrupted}}},
+		{"pass precedes merge rule", `{"source":"G-9/T-9","arm":"a"}`, "passed", []Run{{Stage: "review"}, {Stage: "merge"}}},
+		{"compare no review", `{"source":"G-9/T-9","arm":"a"}`, "gate_failed", []Run{{Stage: "gate", Status: "failed", Failure: graph.GateFailed}}},
 		{"ordinary merged", "", "merged", []Run{{Stage: "review"}, {Stage: "merge"}}},
 		{"ordinary reviewed", "", "open", []Run{{Stage: "review"}}},
 		{"ordinary stopped_check", "", "open", []Run{{Stage: "gate", Status: "failed", Failure: graph.StoppedCheck}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStore(t)
-			retroTaskRow(t, s, "theora-compare-x", "work", "running", 1, `[]`)
-			if _, err := s.db.Exec("UPDATE tasks SET compare=?,attempt=1 WHERE goal_id='theora-compare-x'", tc.meta); err != nil {
+			retroTaskRow(t, s, "G-1", "T-1", "running", 1, `[]`)
+			if _, err := s.db.Exec("UPDATE tasks SET compare=?,attempt=1 WHERE goal_id='G-1'", tc.meta); err != nil {
 				t.Fatal(err)
 			}
 			for i, r := range tc.runs {
-				r.GoalID, r.TaskID, r.Attempt = "theora-compare-x", "work", 1
+				r.GoalID, r.TaskID, r.Attempt = "G-1", "T-1", 1
 				r.StartedAt, r.FinishedAt = ledgerAt(i*60), ledgerAt((i+1)*60)
 				ledgerRun(t, s, r)
 			}
@@ -509,23 +516,23 @@ func checkAttemptLedgerLaneTokens(t *testing.T) {
 
 func laneLedgerRows(t *testing.T, lanes bool) []AttemptRow {
 	s := newStore(t)
-	for i, task := range []string{"z", "a"} {
-		retroTaskRow(t, s, "g", task, "running", i+1, `[]`)
+	for i, task := range []string{"T-1", "T-2"} {
+		retroTaskRow(t, s, "G-1", task, "running", i+1, `[]`)
 	}
-	if _, err := s.db.Exec("UPDATE tasks SET attempt=1 WHERE goal_id='g'"); err != nil {
+	if _, err := s.db.Exec("UPDATE tasks SET attempt=1 WHERE goal_id='G-1'"); err != nil {
 		t.Fatal(err)
 	}
 	for i, r := range []Run{
-		{TaskID: "z", Stage: "prepare", Status: "interrupted", Failure: graph.Interrupted},
-		{TaskID: "z", Stage: "implement", Round: 1, Status: "interrupted", Failure: graph.Interrupted},
-		{TaskID: "a", Stage: "implement", Round: 1},
-		{TaskID: "z", Stage: "prepare"},
-		{TaskID: "z", Stage: "implement", Round: 2, Status: "failed", Failure: graph.GateFailed},
-		{TaskID: "z", Stage: "prepare"},
-		{TaskID: "z", Stage: "implement", Round: 1, Model: "codex/parent"},
-		{TaskID: "z", Stage: "review", Result: `{"findings":[{},{}]}`},
+		{TaskID: "T-1", Stage: "prepare", Status: "interrupted", Failure: graph.Interrupted},
+		{TaskID: "T-1", Stage: "implement", Round: 1, Status: "interrupted", Failure: graph.Interrupted},
+		{TaskID: "T-2", Stage: "implement", Round: 1},
+		{TaskID: "T-1", Stage: "prepare"},
+		{TaskID: "T-1", Stage: "implement", Round: 2, Status: "failed", Failure: graph.GateFailed},
+		{TaskID: "T-1", Stage: "prepare"},
+		{TaskID: "T-1", Stage: "implement", Round: 1, Model: "codex/parent"},
+		{TaskID: "T-1", Stage: "review", Result: `{"findings":[{},{}]}`},
 	} {
-		r.GoalID, r.Attempt = "g", 1
+		r.GoalID, r.Attempt = "G-1", 1
 		r.StartedAt, r.FinishedAt = ledgerAt(i*60), ledgerAt((i+1)*60)
 		id := ledgerRun(t, s, r)
 		tokens := map[int]Usage{1: {Input: 10, CachedInput: 5, Output: 1}, 2: {Input: 20, CachedInput: 10, Output: 2}, 4: {Input: 30, CachedInput: 15, Output: 3}, 6: {Input: 40, CachedInput: 20, Output: 4}}[i]
@@ -541,8 +548,8 @@ func laneLedgerRows(t *testing.T, lanes bool) []AttemptRow {
 			recordUsage(t, s, ledgerRun(t, s, lane), tokens, lane.FinishedAt)
 		}
 	}
-	for task, count := range map[string]int{"z": 7, "a": 1} {
-		runs, err := s.Runs(context.Background(), graph.TaskRef{GoalID: "g", ID: task}, nil)
+	for task, count := range map[string]int{"T-1": 7, "T-2": 1} {
+		runs, err := s.Runs(context.Background(), graph.TaskRef{GoalID: "G-1", ID: task}, nil)
 		if err != nil || len(runs) != count {
 			t.Fatalf("parent runs %s: %+v, %v; want %d", task, runs, err, count)
 		}
@@ -563,9 +570,9 @@ func checkGradeMeasurements(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStore(t)
-			retroTaskRow(t, s, "g", "work", "done", 1, `[]`)
-			ledgerRun(t, s, Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "implement", StartedAt: ledgerAt(0), FinishedAt: ledgerAt(60)})
-			ledgerRun(t, s, Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "merge", StartedAt: ledgerAt(60), FinishedAt: ledgerAt(120)})
+			retroTaskRow(t, s, "G-1", "T-1", "done", 1, `[]`)
+			ledgerRun(t, s, Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Stage: "implement", StartedAt: ledgerAt(0), FinishedAt: ledgerAt(60)})
+			ledgerRun(t, s, Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Stage: "merge", StartedAt: ledgerAt(60), FinishedAt: ledgerAt(120)})
 			want := ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
 			failure := graph.InternalError
 			if tc.status == "succeeded" {
@@ -574,7 +581,7 @@ func checkGradeMeasurements(t *testing.T) {
 			if tc.status == "interrupted" {
 				failure = graph.Interrupted
 			}
-			grade := Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "grade", Round: 9, Status: tc.status, Failure: failure, Result: tc.result, StartedAt: ledgerAt(300), FinishedAt: ledgerAt(400)}
+			grade := Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Stage: "grade", Round: 9, Status: tc.status, Failure: failure, Result: tc.result, StartedAt: ledgerAt(300), FinishedAt: ledgerAt(400)}
 			id := ledgerRun(t, s, grade)
 			tokens := Usage{Input: 200, CachedInput: 100, Output: 20}
 			recordUsage(t, s, id, tokens, ledgerAt(400))
@@ -593,7 +600,7 @@ func checkGradeMeasurements(t *testing.T) {
 			if err != nil || len(latest) != 0 {
 				t.Fatalf("grade entered current stage: %+v %v", latest, err)
 			}
-			usage, err := s.Usage(context.Background(), "g")
+			usage, err := s.Usage(context.Background(), "G-1")
 			if err != nil || len(usage) != 1 || usage[0].Input != 200 || usage[0].Output != 20 || usage[0].Cached != 100 {
 				t.Fatalf("grade usage missing: %+v %v", usage, err)
 			}
@@ -622,12 +629,12 @@ func checkPendingGrades(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStore(t)
-			retroTaskRow(t, s, "g", "work", tc.status, 1, `[]`)
-			if _, err := s.db.Exec("UPDATE tasks SET attempt=2,compare=? WHERE goal_id='g'", tc.meta); err != nil {
+			retroTaskRow(t, s, "G-1", "T-1", tc.status, 1, `[]`)
+			if _, err := s.db.Exec("UPDATE tasks SET attempt=2,compare=? WHERE goal_id='G-1'", tc.meta); err != nil {
 				t.Fatal(err)
 			}
 			for _, r := range tc.runs {
-				r.GoalID, r.TaskID, r.Stage = "g", "work", "grade"
+				r.GoalID, r.TaskID, r.Stage = "G-1", "T-1", "grade"
 				if r.Attempt == 0 {
 					r.Attempt = 2
 				}
@@ -643,8 +650,8 @@ func checkPendingGrades(t *testing.T) {
 
 func checkCauseLedger(t *testing.T) {
 	s := newStore(t)
-	retroTaskRow(t, s, "g", "work", "done", 1, `[]`)
-	parent := ledgerRun(t, s, Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "implement", StartedAt: ledgerAt(0), FinishedAt: ledgerAt(60)})
+	retroTaskRow(t, s, "G-1", "T-1", "done", 1, `[]`)
+	parent := ledgerRun(t, s, Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Stage: "implement", StartedAt: ledgerAt(0), FinishedAt: ledgerAt(60)})
 	want := ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
 	usage := Usage{Input: 300, CachedInput: 200, Output: 20}
 	child := ledgerRun(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, ParentRun: parent, Attempt: 1, Stage: "review", Result: `{"prior":[{"finding":1,"resolved":true},{"finding":2,"resolved":false}]}`, StartedAt: ledgerAt(200), FinishedAt: ledgerAt(900)})
@@ -657,7 +664,7 @@ func checkGradeSchema(t *testing.T) {
 	s := newStore(t)
 	ref := addTasks(t, s)
 	if _, err := s.db.Exec(`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at)
-	 VALUES(200,'g','a',2,1,'gate','running','2026-01-01T00:00:00Z'); DELETE FROM runs WHERE id=200`); err != nil {
+	 VALUES(200,?,?,2,1,'gate','running','2026-01-01T00:00:00Z'); DELETE FROM runs WHERE id=200`, ref.GoalID, ref.ID); err != nil {
 		t.Fatal(err)
 	}
 	id, err := s.StartRun(context.Background(), Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 2, Round: 1, Stage: "grade", StartedAt: ledgerAt(0)})
@@ -693,7 +700,7 @@ func checkExecutionFinished(t *testing.T) {
 	for _, status := range []string{"running", "ready", "pending", "blocked", "done"} {
 		t.Run(status, func(t *testing.T) {
 			s := newStore(t)
-			retroTaskRow(t, s, "g", "work", status, 1, `[]`)
+			retroTaskRow(t, s, "G-1", "T-1", status, 1, `[]`)
 			if _, err := s.db.Exec("UPDATE tasks SET attempt=2"); err != nil {
 				t.Fatal(err)
 			}
@@ -705,7 +712,7 @@ func checkExecutionFinished(t *testing.T) {
 				{Attempt: 2, Stage: "review", Status: "failed", Failure: graph.ReviewRejected},
 				{Attempt: 2, Stage: "implement", Round: 2, Status: "running"},
 			} {
-				r.GoalID, r.TaskID, r.StartedAt = "g", "work", ledgerAt(i*60)
+				r.GoalID, r.TaskID, r.StartedAt = "G-1", "T-1", ledgerAt(i*60)
 				ledgerRun(t, s, r)
 			}
 			rows := ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
@@ -716,11 +723,11 @@ func checkExecutionFinished(t *testing.T) {
 		})
 	}
 	s := newStore(t)
-	retroTaskRow(t, s, "g", "work", "blocked", 1, `[]`)
+	retroTaskRow(t, s, "G-1", "T-1", "blocked", 1, `[]`)
 	if _, err := s.db.Exec("UPDATE tasks SET attempt=1"); err != nil {
 		t.Fatal(err)
 	}
-	ledgerRun(t, s, Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "implement", Status: "failed", Failure: graph.Failure("needs_input")})
+	ledgerRun(t, s, Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Stage: "implement", Status: "failed", Failure: graph.Failure("needs_input")})
 	rows := ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
 	if len(rows) != 1 || !rows[0].Finished || rows[0].Outcome != "needs_input" {
 		t.Fatalf("blocked: %+v", rows)
@@ -761,11 +768,20 @@ func retroAt(minutes int) time.Time {
 	return time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC).Add(time.Duration(minutes) * time.Minute)
 }
 
-func retroTaskRow(t *testing.T, s *Store, goal, id, status string, seq int, touches string) {
-	if _, err := s.db.Exec(`INSERT INTO goals(id,title,spec,created_at) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING`, goal, goal, "spec", timestamp(retroAt(-3000))); err != nil {
+func retroTaskRow(t *testing.T, s *Store, goal, id, status string, _ int, touches string) {
+	t.Helper()
+	goalSeq, ok := graph.ParseGoalID(goal)
+	if !ok {
+		t.Fatalf("invalid goal id %q", goal)
+	}
+	taskSeq, ok := graph.ParseTaskID(id)
+	if !ok {
+		t.Fatalf("invalid task id %q", id)
+	}
+	if _, err := s.db.Exec(`INSERT INTO goals(id,seq,title,spec,created_at) VALUES(?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, goal, goalSeq, goal, "spec", timestamp(retroAt(-3000))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`INSERT INTO tasks(goal_id,id,title,spec,status,seq,created_at,updated_at,touches) VALUES(?,?,?,?,?,?,?,?,?)`, goal, id, id, "spec", status, seq+100, timestamp(retroAt(0)), timestamp(retroAt(0)), touches); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO tasks(goal_id,id,title,spec,status,seq,created_at,updated_at,touches) VALUES(?,?,?,?,?,?,?,?,?)`, goal, id, id, "spec", status, taskSeq, timestamp(retroAt(0)), timestamp(retroAt(0)), touches); err != nil {
 		t.Fatal(err)
 	}
 }

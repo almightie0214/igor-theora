@@ -50,14 +50,14 @@ func checkCheckRunReservation(t *testing.T) {
 	addSeqGoal(t, s, seqGoal("g", "a"))
 	goal, goalErr := s.GoalBySeq(ctx, 1)
 	task, taskErr := s.TaskBySeq(ctx, 1)
-	if goalErr != nil || taskErr != nil || goal.ID != "g" || task.GoalID != "g" {
+	if goalErr != nil || taskErr != nil || goal.ID != "G-1" || task.GoalID != "G-1" {
 		t.Fatalf("first human numbers changed: %+v %+v %v %v", goal, task, goalErr, taskErr)
 	}
 	checkCheckRunRepeated(t, s)
 	addSeqGoal(t, s, seqGoal("h", "b"))
 	goal, goalErr = s.GoalBySeq(ctx, 2)
 	task, taskErr = s.TaskBySeq(ctx, 2)
-	if goalErr != nil || taskErr != nil || goal.ID != "h" || task.GoalID != "h" {
+	if goalErr != nil || taskErr != nil || goal.ID != "G-2" || task.GoalID != "G-2" {
 		t.Fatalf("repeated check runs consumed numbers: %+v %+v %v %v", goal, task, goalErr, taskErr)
 	}
 }
@@ -84,7 +84,7 @@ func checkCheckRunRepeated(t *testing.T, s *Store) {
 		t.Fatalf("reserved task: %+v %v", task, err)
 	}
 	goals, err := s.Goals(ctx)
-	if err != nil || len(goals) != 1 || goals[0].ID != "g" {
+	if err != nil || len(goals) != 1 || goals[0].ID != "G-1" {
 		t.Fatalf("reserved goal visible: %+v %v", goals, err)
 	}
 }
@@ -162,7 +162,7 @@ func checkCheckNotes(t *testing.T) {
 		}
 	}
 	events, err := s.Events(ctx, id)
-	if err != nil || len(events) != 1 || events[0].Payload != `{"landing_check_request":"g"}` {
+	if err != nil || len(events) != 1 || events[0].Payload != `{"landing_check_request":"G-1"}` {
 		t.Fatalf("request notes: %+v %v", events, err)
 	}
 }
@@ -188,10 +188,10 @@ func checkCheckQueue(t *testing.T) {
 			ctx := context.Background()
 			at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
 			id := actionRun(t, s, ref, "merge", "")
-			if err := s.RequestCheck(ctx, id, "g", at); err != nil {
+			if err := s.RequestCheck(ctx, id, ref.GoalID, at); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.db.Exec("UPDATE tasks SET status=?,blocked_reason='closed' WHERE goal_id='g'", tc.status); err != nil {
+			if _, err := s.db.Exec("UPDATE tasks SET status=?,blocked_reason='closed' WHERE goal_id=?", tc.status, ref.GoalID); err != nil {
 				t.Fatal(err)
 			}
 			events, err := s.Events(ctx, id)
@@ -199,11 +199,11 @@ func checkCheckQueue(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, failure := range tc.failures {
-				checkID, err := s.StartRun(ctx, Run{GoalID: "g", TaskID: "a", Stage: "check", StartedAt: at})
+				checkID, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "check", StartedAt: at})
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := s.AppendEvent(ctx, checkID, "note", fmt.Sprintf(`{"landing_check":"g","request":%d}`, events[0].Seq), at); err != nil {
+				if err := s.AppendEvent(ctx, checkID, "note", fmt.Sprintf(`{"landing_check":"%s","request":%d}`, ref.GoalID, events[0].Seq), at); err != nil {
 					t.Fatal(err)
 				}
 				status := "failed"
@@ -221,7 +221,7 @@ func checkCheckQueue(t *testing.T) {
 			if err != nil || len(got) != tc.want {
 				t.Fatalf("pending: %+v %v; want %d", got, err, tc.want)
 			}
-			if len(got) > 0 && got[0] != (CheckRequest{Seq: events[0].Seq, RunID: id, GoalID: "g"}) {
+			if len(got) > 0 && got[0] != (CheckRequest{Seq: events[0].Seq, RunID: id, GoalID: ref.GoalID}) {
 				t.Fatalf("request identity: %+v", got)
 			}
 		})
@@ -233,22 +233,25 @@ func checkCheckOrder(t *testing.T) {
 	ctx := context.Background()
 	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
 	ids := make(map[string]int64)
-	for _, goal := range []string{"a", "z"} {
-		if err := s.AddGoal(ctx, graph.Goal{ID: goal, Title: goal, Spec: "Check order"}, []graph.Task{{GoalID: goal, ID: "task", Title: "Task", Spec: "Check order", Status: graph.Pending}}, nil); err != nil {
+	var goals []string
+	for _, title := range []string{"a", "z"} {
+		created, assigned, err := s.RegisterGoal(ctx, graph.Goal{Title: title, Spec: "Check order"}, []graph.Task{{Title: "Task", Spec: "Check order", Status: graph.Pending}}, nil)
+		if err != nil {
 			t.Fatal(err)
 		}
-		ids[goal] = actionRun(t, s, graph.TaskRef{GoalID: goal, ID: "task"}, "merge", "")
+		goals = append(goals, created.ID)
+		ids[created.ID] = actionRun(t, s, graph.TaskRef{GoalID: created.ID, ID: assigned[0].ID}, "merge", "")
 	}
-	for i, goal := range []string{"z", "a"} {
+	for i, goal := range []string{goals[1], goals[0]} {
 		if err := s.RequestCheck(ctx, ids[goal], goal, at.Add(-time.Duration(i)*time.Hour)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.db.Exec("UPDATE tasks SET status='done' WHERE goal_id IN ('a','z')"); err != nil {
+	if _, err := s.db.Exec("UPDATE tasks SET status='done' WHERE goal_id IN (?,?)", goals[0], goals[1]); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.PendingChecks(ctx)
-	if err != nil || len(got) != 2 || got[0].GoalID != "z" || got[1].GoalID != "a" || got[0].Seq >= got[1].Seq {
+	if err != nil || len(got) != 2 || got[0].GoalID != goals[1] || got[1].GoalID != goals[0] || got[0].Seq >= got[1].Seq {
 		t.Fatalf("request order must use event seq: %+v %v", got, err)
 	}
 }
@@ -259,21 +262,21 @@ func checkCheckCandidateReads(t *testing.T) {
 	ctx := context.Background()
 	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
 	id := actionRun(t, s, ref, "merge", "")
-	if _, err := s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id='g'`); err != nil {
+	if _, err := s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id='G-1'`); err != nil {
 		t.Fatal(err)
 	}
-	appendNoticeInputs(t, s, id, at, `{}`, `{"landing_check_request":null}`, `{"landing_check_request":42}`, `{"landing_check_request":[]}`, `{"landing_check_request":{}}`, ` { "landing_check_\u0072equest" : "g" } `)
-	if err := s.RequestCheck(ctx, id, "g", at); err != nil {
+	appendNoticeInputs(t, s, id, at, `{}`, `{"landing_check_request":null}`, `{"landing_check_request":42}`, `{"landing_check_request":[]}`, `{"landing_check_request":{}}`, ` { "landing_check_\u0072equest" : "G-1" } `)
+	if err := s.RequestCheck(ctx, id, "G-1", at); err != nil {
 		t.Fatal(err)
 	}
 	pending, err := s.PendingChecks(ctx)
-	if err != nil || len(pending) != 1 || pending[0].GoalID != "g" {
+	if err != nil || len(pending) != 1 || pending[0].GoalID != "G-1" {
 		t.Fatalf("escaped request and invalid types: %+v %v", pending, err)
 	}
 	request := pending[0]
 	checkID := actionRun(t, s, ref, "check", graph.InternalError)
 	for range 2 {
-		if err := s.AppendEvent(ctx, checkID, "note", fmt.Sprintf(` { "landing_\u0063heck":"g", "request":%d } `, request.Seq), at); err != nil {
+		if err := s.AppendEvent(ctx, checkID, "note", fmt.Sprintf(` { "landing_\u0063heck":"G-1", "request":%d } `, request.Seq), at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -300,18 +303,18 @@ func checkCheckCancelSelection(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	reqSeq := seedDoneCheckGoal(t, s)
-	if err := s.CheckExecution(ctx, ExecutionRequest{Scope: "goal", Action: "stop", Target: "plain"}); !errors.Is(err, ErrExecutionTargetEnded) {
+	if err := s.CheckExecution(ctx, ExecutionRequest{Scope: "goal", Action: "stop", Target: "G-2"}); !errors.Is(err, ErrExecutionTargetEnded) {
 		t.Fatalf("done goal without check: %v", err)
 	}
-	if err := s.CheckExecution(ctx, ExecutionRequest{Scope: "goal", Action: "start", Target: "g"}); !errors.Is(err, ErrExecutionTargetEnded) {
+	if err := s.CheckExecution(ctx, ExecutionRequest{Scope: "goal", Action: "start", Target: "G-1"}); !errors.Is(err, ErrExecutionTargetEnded) {
 		t.Fatalf("start done goal with check: %v", err)
 	}
-	if err := s.CheckExecution(ctx, ExecutionRequest{Scope: "goal", Action: "stop", Target: "g"}); err != nil {
+	if err := s.CheckExecution(ctx, ExecutionRequest{Scope: "goal", Action: "stop", Target: "G-1"}); err != nil {
 		t.Fatalf("check stop done goal with check: %v", err)
 	}
 	assertCheckCancelled(t, s, reqSeq, false)
 	checkCancelRollback(t, s, reqSeq)
-	gen, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "goal", Action: "stop", Target: "g"})
+	gen, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "goal", Action: "stop", Target: "G-1"})
 	if err != nil || gen != 1 {
 		t.Fatalf("select cancel = %d, %v", gen, err)
 	}
@@ -319,7 +322,7 @@ func checkCheckCancelSelection(t *testing.T) {
 	if pending, err := s.PendingChecks(ctx); err != nil || len(pending) != 0 {
 		t.Fatalf("cancelled check remained pending: %+v %v", pending, err)
 	}
-	if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "goal", Action: "stop", Target: "g", ExpectedGeneration: gen}); !errors.Is(err, ErrExecutionTargetEnded) {
+	if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "goal", Action: "stop", Target: "G-1", ExpectedGeneration: gen}); !errors.Is(err, ErrExecutionTargetEnded) {
 		t.Fatalf("repeat cancel = %v, want ErrExecutionTargetEnded", err)
 	}
 }
@@ -329,14 +332,14 @@ func seedDoneCheckGoal(t *testing.T, s *Store) int64 {
 	ref := addTasks(t, s)
 	ctx := context.Background()
 	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
-	if err := s.AddGoal(ctx, graph.Goal{ID: "plain", Title: "plain", Spec: "no check"}, []graph.Task{{GoalID: "plain", ID: "a", Status: graph.ReadyStatus}}, nil); err != nil {
+	if err := s.AddGoal(ctx, graph.Goal{Title: "plain", Spec: "no check"}, []graph.Task{{Title: "a", Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`UPDATE tasks SET status='done',merged_commit='m' WHERE goal_id IN ('g','plain')`); err != nil {
+	if _, err := s.db.Exec(`UPDATE tasks SET status='done',merged_commit='m' WHERE goal_id IN ('G-1','G-2')`); err != nil {
 		t.Fatal(err)
 	}
 	id := actionRun(t, s, ref, "merge", "")
-	if err := s.RequestCheck(ctx, id, "g", at); err != nil {
+	if err := s.RequestCheck(ctx, id, "G-1", at); err != nil {
 		t.Fatal(err)
 	}
 	pending, err := s.PendingChecks(ctx)
@@ -351,7 +354,7 @@ func checkCancelRollback(t *testing.T, s *Store, reqSeq int64) {
 	if _, err := s.db.Exec(`CREATE TRIGGER reject_cancel_gen BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'cancel rollback'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SelectExecution(context.Background(), ExecutionRequest{Scope: "goal", Action: "stop", Target: "g"}); err == nil {
+	if _, err := s.SelectExecution(context.Background(), ExecutionRequest{Scope: "goal", Action: "stop", Target: "G-1"}); err == nil {
 		t.Fatal("trigger did not roll back check cancel")
 	}
 	assertCheckCancelled(t, s, reqSeq, false)
@@ -415,16 +418,15 @@ func checkCurateReads(t *testing.T) {
 			ctx, at := t.Context(), time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
 			var want []CurateRun
 			var running []Run
-			for g := range count {
-				goal := fmt.Sprintf("g%02d", g)
-				addExecutionGoal(t, s, goal, "a")
+			for range count {
+				goal, ids := addExecutionGoal(t, s, 1)
 				for _, row := range []struct{ stage, status, note string }{
 					{"curate", "succeeded", `{"material":"reviewer","through":12}`},
 					{"curate", "running", `{"through":7}`},
 					{"curate", "failed", ""},
 					{"implement", "running", ""},
 				} {
-					run := seedCurateRun(t, s, goal, row.stage, row.status, row.note, at)
+					run := seedCurateRun(t, s, goal, ids[0], row.stage, row.status, row.note, at)
 					if row.stage == "curate" {
 						want = append([]CurateRun{{ID: run.ID, Status: row.status, Note: row.note}}, want...)
 						if row.status == "running" {
@@ -451,10 +453,10 @@ func checkCurateReads(t *testing.T) {
 	}
 }
 
-func seedCurateRun(t *testing.T, s *Store, goal, stage, status, note string, at time.Time) Run {
+func seedCurateRun(t *testing.T, s *Store, goal, taskID, stage, status, note string, at time.Time) Run {
 	t.Helper()
 	ctx := t.Context()
-	run := Run{GoalID: goal, TaskID: "a", Attempt: 1, Round: 2, Stage: stage, StartedAt: at, Worktree: "tree", BaseCommit: "base", CandidateCommit: "candidate"}
+	run := Run{GoalID: goal, TaskID: taskID, Attempt: 1, Round: 2, Stage: stage, StartedAt: at, Worktree: "tree", BaseCommit: "base", CandidateCommit: "candidate"}
 	id, err := s.StartRun(ctx, run)
 	if err != nil {
 		t.Fatal(err)
@@ -493,7 +495,7 @@ func checkRunFinishRoundTrip(t *testing.T) {
 	}{
 		{"succeeded", "", "gate"}, {"interrupted", graph.Interrupted, "gate"}, {"failed", graph.ProviderUnavailable, "gate"}, {"failed", graph.CompactionFailed, "gate"}, {"failed", graph.ConflictUnresolved, "gate"}, {"failed", graph.StoppedCheck, "gate"}, {"failed", graph.StoppedCheck, "review"}, {"failed", graph.StoppedCheck, "merge"},
 	} {
-		want := Run{GoalID: "g", TaskID: "a", Attempt: 1, Round: 1, Stage: ending.stage, StartedAt: at, Worktree: "tree", BaseCommit: "base", CandidateCommit: "candidate", MergedCommit: "merged"}
+		want := Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: ending.stage, StartedAt: at, Worktree: "tree", BaseCommit: "base", CandidateCommit: "candidate", MergedCommit: "merged"}
 		id, err := s.StartRun(ctx, want)
 		if err != nil {
 			t.Fatal(err)

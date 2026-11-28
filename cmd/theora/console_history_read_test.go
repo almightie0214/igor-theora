@@ -31,7 +31,7 @@ type historyPage struct {
 }
 
 func checkHistoryCompletionRead(t *testing.T) {
-	for _, last := range []string{"only", "goal-review"} {
+	for _, last := range []string{"T-1", "T-3"} {
 		t.Run(last, func(t *testing.T) { checkHistoryCompletionOverlap(t, last) })
 	}
 }
@@ -48,22 +48,23 @@ func historyTransition(t *testing.T, ctx context.Context, s *store.Store, goal, 
 }
 
 func seedHistoryLast(t *testing.T, ctx context.Context, s *store.Store, last string) int {
-	tasks := []graph.Task{{GoalID: "g", ID: "only", Title: "visible-work", Status: graph.ReadyStatus}}
-	if last == "goal-review" {
-		tasks = append(tasks, graph.Task{GoalID: "g", ID: "second", Title: "visible-work", Status: graph.ReadyStatus})
+	tasks := []graph.Task{{ID: "1", Title: "visible-work", Spec: "s", Touches: []string{"a.txt"}, Status: graph.ReadyStatus}}
+	if last == "T-3" {
+		tasks = append(tasks, graph.Task{ID: "2", Title: "visible-work", Spec: "s", Touches: []string{"b.txt"}, Status: graph.ReadyStatus})
 	}
-	compareEqual(t, s.AddGoal(ctx, graph.Goal{ID: "g", Title: "History"}, tasks, nil), nil)
-	if last == "goal-review" {
-		at, _ := time.Parse(time.RFC3339, historyB)
-		finishProjectTask(t, s, "g", "only", at)
-		finishProjectTask(t, s, "g", "second", at)
-		historyTransition(t, ctx, s, "g", last, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true}, historyA)
-	}
-	historyTransition(t, ctx, s, "g", last, graph.Event{Kind: graph.AttemptStarted}, historyA)
-	at, _ := time.Parse(time.RFC3339, historyA)
-	_, err := s.StartRun(ctx, store.Run{GoalID: "g", TaskID: last, Attempt: 1, Stage: "implement", StartedAt: at})
+	_, _, err := s.RegisterGoal(ctx, graph.Goal{Title: "History", Spec: "s"}, tasks, nil)
 	compareEqual(t, err, nil)
-	if last == "only" {
+	if last == "T-3" {
+		at, _ := time.Parse(time.RFC3339, historyB)
+		finishProjectTask(t, s, "G-1", "T-1", at)
+		finishProjectTask(t, s, "G-1", "T-2", at)
+		historyTransition(t, ctx, s, "G-1", last, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true}, historyA)
+	}
+	historyTransition(t, ctx, s, "G-1", last, graph.Event{Kind: graph.AttemptStarted}, historyA)
+	at, _ := time.Parse(time.RFC3339, historyA)
+	_, err = s.StartRun(ctx, store.Run{GoalID: "G-1", TaskID: last, Attempt: 1, Stage: "implement", StartedAt: at})
+	compareEqual(t, err, nil)
+	if last == "T-1" {
 		return 1
 	}
 	return 3
@@ -126,7 +127,7 @@ func checkHistoryCompletionOverlap(t *testing.T, last string) {
 	compareEqual(t, db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode), nil)
 	compareEqual(t, mode, "wal")
 	var priority int
-	compareEqual(t, db.QueryRowContext(ctx, "SELECT priority FROM goals WHERE id='g'").Scan(&priority), nil)
+	compareEqual(t, db.QueryRowContext(ctx, "SELECT priority FROM goals WHERE id='G-1'").Scan(&priority), nil)
 	compareEqual(t, priority, 0)
 	before, err := writer.ExecutionControl(ctx)
 	compareEqual(t, err, nil)
@@ -158,7 +159,7 @@ func checkHistoryCompletionOverlap(t *testing.T, last string) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	historyTransition(t, ctx, writer, "g", last, graph.Event{Kind: graph.AttemptMerged, Commit: "last-commit"}, historyC)
+	historyTransition(t, ctx, writer, "G-1", last, graph.Event{Kind: graph.AttemptMerged, Commit: "last-commit"}, historyC)
 	checkHistoryStored(t, ctx, db, last)
 	after, err := writer.ExecutionControl(ctx)
 	compareEqual(t, err, nil)
@@ -182,7 +183,7 @@ func checkHistoryCompletionOverlap(t *testing.T, last string) {
 
 func checkHistoryStored(t *testing.T, ctx context.Context, db *sql.DB, last string) {
 	var status, at, commit string
-	compareEqual(t, db.QueryRowContext(ctx, "SELECT status,updated_at,merged_commit FROM tasks WHERE goal_id='g' AND id=?", last).Scan(&status, &at, &commit), nil)
+	compareEqual(t, db.QueryRowContext(ctx, "SELECT status,updated_at,merged_commit FROM tasks WHERE goal_id='G-1' AND id=?", last).Scan(&status, &at, &commit), nil)
 	compareEqual(t, []string{status, at, commit}, []string{"done", historyC, "last-commit"})
 }
 
@@ -276,14 +277,16 @@ func checkHistoryCompletionSummary(t *testing.T) {
 	a, sa := projectStore(t)
 	b, sb := projectStore(t)
 	writeConsoleSourceRegistry(t, projectHome(t), []projectEntry{{Path: a}, {Path: b}})
-	tasks := []graph.Task{{GoalID: "g", ID: "keep", Title: "keep-visible", Status: graph.ReadyStatus}, {GoalID: "g", ID: "hidden", Title: "later-hidden", Status: graph.ReadyStatus}}
-	compareEqual(t, sa.AddGoal(ctx, graph.Goal{ID: "g", Title: "History"}, tasks, nil), nil)
+	tasks := []graph.Task{{ID: "1", Title: "keep-visible", Spec: "s", Touches: []string{"a.txt"}, Status: graph.ReadyStatus}, {ID: "2", Title: "later-hidden", Spec: "s", Touches: []string{"b.txt"}, Status: graph.ReadyStatus}}
+	_, _, err := sa.RegisterGoal(ctx, graph.Goal{Title: "History", Spec: "s"}, tasks, nil)
+	compareEqual(t, err, nil)
 	atB, _ := time.Parse(time.RFC3339, historyB)
 	atC, _ := time.Parse(time.RFC3339, historyC)
-	finishProjectTask(t, sa, "g", "keep", atB)
-	finishProjectTask(t, sa, "g", "hidden", atC)
-	compareEqual(t, sb.AddGoal(ctx, graph.Goal{ID: "g", Title: "Other"}, []graph.Task{{GoalID: "g", ID: "keep", Title: "keep-visible", Status: graph.ReadyStatus}}, nil), nil)
-	finishProjectTask(t, sb, "g", "keep", atB)
+	finishProjectTask(t, sa, "G-1", "T-1", atB)
+	finishProjectTask(t, sa, "G-1", "T-2", atC)
+	_, _, err = sb.RegisterGoal(ctx, graph.Goal{Title: "Other", Spec: "s"}, []graph.Task{{Title: "keep-visible", Spec: "s", Touches: []string{"a.txt"}, Status: graph.ReadyStatus}}, nil)
+	compareEqual(t, err, nil)
+	finishProjectTask(t, sb, "G-1", "T-1", atB)
 	var page historyPage
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?sort=completed&dir=desc"), &page)
 	compareEqual(t, len(page.Groups), 2)
@@ -292,7 +295,7 @@ func checkHistoryCompletionSummary(t *testing.T) {
 	compareEqual(t, []any{g["goal_done"], g["goal_total"], g["completed_at"], g["activity_at"]}, []any{float64(2), float64(3), "", historyC})
 	compareEqual(t, []any{other["goal_status"], other["goal_done"], other["goal_total"], other["completed_at"], other["activity_at"]}, []any{"done", float64(1), float64(1), historyB, historyB})
 	source := g["project"].(string)
-	for _, query := range []string{"q=keep-visible", "goal=" + source + "/g", "q=keep-visible&goal=" + source + "/g"} {
+	for _, query := range []string{"q=keep-visible", "goal=" + source + "/G-1", "q=keep-visible&goal=" + source + "/G-1"} {
 		var filtered historyPage
 		decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?sort=completed&dir=desc&"+query), &filtered)
 		compareEqual(t, []any{query, filtered.Groups[0]["project"]}, []any{query, source})
@@ -303,14 +306,14 @@ func checkHistoryCompletionSummary(t *testing.T) {
 	compareEqual(t, ascending.Groups[0]["project"], other["project"])
 	for _, order := range []string{"goal", "task", "attempt", "completed"} {
 		var ordered historyPage
-		decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?goal="+source+"/g&sort="+order+"&dir=asc"), &ordered)
+		decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?goal="+source+"/G-1&sort="+order+"&dir=asc"), &ordered)
 		children := ordered.Groups[0]["rows"].([]any)
-		compareEqual(t, []any{order, children[0].(map[string]any)["id"], children[1].(map[string]any)["id"]}, []any{order, "hidden", "keep"})
+		compareEqual(t, []any{order, children[0].(map[string]any)["id"], children[1].(map[string]any)["id"]}, []any{order, "T-2", "T-1"})
 	}
 	checkHistoryPageSummary(t, sa, a, source, g)
-	_, err := sa.CloseGoal(ctx, "g", "unfinished final review", "human")
+	_, err = sa.CloseGoal(ctx, "G-1", "unfinished final review", "human")
 	compareEqual(t, err, nil)
-	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?goal="+source+"/g"), &page)
+	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?goal="+source+"/G-1"), &page)
 	closed := page.Groups[0]
 	compareEqual(t, []any{closed["closed"], closed["goal_status"], closed["goal_done"], closed["goal_total"], closed["completed_at"], closed["activity_at"]}, []any{true, "closed", float64(2), float64(3), "", historyC})
 	t.Run("MissingCompletionTime", checkHistoryMissingTime)
@@ -326,16 +329,16 @@ func checkHistoryPageSummary(t *testing.T, s *store.Store, project, source strin
 	ctx := contractContext(t)
 	at, _ := time.Parse(time.RFC3339, historyA)
 	for i := 0; i < 50; i++ {
-		id := fmt.Sprintf("page-%02d", i)
-		compareEqual(t, s.AddGoal(ctx, graph.Goal{ID: id, Title: "Page"}, []graph.Task{{GoalID: id, ID: "only", Title: "page-work", Status: graph.ReadyStatus}}, nil), nil)
-		finishProjectTask(t, s, id, "only", at)
+		goal, tasks, err := s.RegisterGoal(ctx, graph.Goal{Title: fmt.Sprintf("Page %02d", i), Spec: "s"}, []graph.Task{{Title: "page-work", Spec: "s", Touches: []string{"p.txt"}, Status: graph.ReadyStatus}}, nil)
+		compareEqual(t, err, nil)
+		finishProjectTask(t, s, goal.ID, tasks[0].ID, at)
 	}
 	var page historyPage
 	decodeProjectJSON(t, consoleGet(t, s, project, "/api/project-done?project="+source+"&sort=goal&dir=desc&page=2"), &page)
 	compareEqual(t, []int{page.Total, len(page.Groups)}, []int{51, 1})
-	compareEqual(t, page.Groups[0]["goal"], "g")
+	compareEqual(t, page.Groups[0]["goal"], "G-1")
 	checkHistorySameSummary(t, want, page.Groups[0])
-	decodeProjectJSON(t, consoleGet(t, s, project, "/api/project-done?project="+source+"&goal="+url.QueryEscape(source+"/g")), &page)
+	decodeProjectJSON(t, consoleGet(t, s, project, "/api/project-done?project="+source+"&goal="+url.QueryEscape(source+"/G-1")), &page)
 	compareEqual(t, []int{page.Total, len(page.Groups)}, []int{1, 1})
 	checkHistorySameSummary(t, want, page.Groups[0])
 }
@@ -345,13 +348,13 @@ func checkHistoryMissingTime(t *testing.T) {
 	ctx := contractContext(t)
 	project, s := projectStore(t)
 	writeConsoleSourceRegistry(t, projectHome(t), []projectEntry{{Path: project}})
-	seedHistoryLast(t, ctx, s, "goal-review")
-	historyTransition(t, ctx, s, "g", "goal-review", graph.Event{Kind: graph.AttemptMerged, Commit: "last-commit"}, historyC)
+	seedHistoryLast(t, ctx, s, "T-3")
+	historyTransition(t, ctx, s, "G-1", "T-3", graph.Event{Kind: graph.AttemptMerged, Commit: "last-commit"}, historyC)
 	db, err := sql.Open("sqlite", filepath.Join(project, ".theora", "data", "core.sqlite3"))
 	compareEqual(t, err, nil)
 	defer db.Close()
 	for _, bad := range []string{"", "invalid", "0001-01-01T00:00:00Z"} {
-		_, err := db.ExecContext(ctx, "UPDATE tasks SET updated_at=? WHERE goal_id='g' AND id='only'", bad)
+		_, err := db.ExecContext(ctx, "UPDATE tasks SET updated_at=? WHERE goal_id='G-1' AND id='T-1'", bad)
 		compareEqual(t, err, nil)
 		var page historyPage
 		decodeProjectJSON(t, consoleGet(t, s, project, "/api/project-done?q=visible-work"), &page)

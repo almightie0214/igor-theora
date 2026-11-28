@@ -23,7 +23,7 @@ func bubblecaseIssueReviewFields(t *testing.T) {
 
 	f := newFixture(t, oneTask(), nil)
 	h := setIssueHost(f)
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return response(toolCall("submit_review", agent.Review{
 			Verdict: "pass", Summary: "Reviewed", Prior: []agent.PriorFinding{}, Findings: []agent.Finding{
 				{Severity: "minor", File: "follow-up.txt", Line: 1, Summary: "All fields", Reason: "First evidence", Trigger: "First situation", Fix: "First proposal"},
@@ -35,14 +35,14 @@ func bubblecaseIssueReviewFields(t *testing.T) {
 	})
 	f.done()
 	waitIssueCopy(f)
-	if task := f.task("t1"); task.Status != graph.Done || task.MergedCommit == "" || task.MergedCommit != f.remoteHead() {
+	if task := f.task("T-1"); task.Status != graph.Done || task.MergedCommit == "" || task.MergedCommit != f.remoteHead() {
 		t.Fatal("reviewed Task was not merged", task)
 	}
 	if len(h.comments) != 1 {
 		t.Fatal("expected one merge comment", h.comments)
 	}
 	comment := h.comments[0]
-	requireText(t, comment, "## Task review: g1/t1", "Verdict: pass", "1. [minor] follow-up.txt:1 — All fields\n   First evidence\n   Trigger: First situation\n   Fix: First proposal\n"+
+	requireText(t, comment, "## Task review: G-1/T-1", "Verdict: pass", "1. [minor] follow-up.txt:1 — All fields\n   First evidence\n   Trigger: First situation\n   Fix: First proposal\n"+
 		"2. [minor] follow-up.txt:2 — Trigger only\n   Second evidence\n   Trigger: Second situation\n"+
 		"3. [minor] follow-up.txt:3 — Fix only\n   Third evidence\n   Fix: Third proposal\n"+
 		"4. [minor] follow-up.txt:4 — No optional fields\n   Fourth evidence\n")
@@ -63,12 +63,12 @@ func caseIssueClosedWhenLastTaskDone(t *testing.T) {
 				}
 				f.done()
 				waitIssueCopy(f)
-				last := "t1"
+				last := "T-1"
 				if mode != "single" {
-					last = "goal-review"
+					last = "T-3"
 				}
 				if mode == "updated-review" {
-					review, added := f.task(last), f.task("t3")
+					review, added := f.task(last), f.task("T-4")
 					if review.Seq >= added.Seq || review.MergedCommit == added.MergedCommit || len(runsAt(f.runs(last), "merge")) != 1 {
 						t.Fatal("expected final review fix after later-registered Task", review, added)
 					}
@@ -101,12 +101,12 @@ func issueCloseFixture(t *testing.T, mode string) *fixture {
 	}
 	f := newFixture(t, tasks, nil)
 	if mode == "updated-review" {
-		patch := []byte(`{"id":"g1","add":[{"id":"t3","title":"Added Task","spec":"Implement t3","touches":["t3.txt"],"allowed":["t3.txt"]}]}`)
+		patch := []byte(`{"id":"G-1","add":[{"title":"Added Task","spec":"Implement T-4","touches":["t3.txt"],"allowed":["t3.txt"]}]}`)
 		if _, err := f.db.UpdateGoal(f.ctx, patch, "human"); err != nil {
 			t.Fatal(err)
 		}
 		setGoalFindings(f)
-		f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		f.provider.set("T-3/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 			return goalFixedSubmit("final review fix\n", currentRoundHasFindings(req)), nil
 		})
 	}
@@ -150,11 +150,11 @@ func caseIssueFailureDoesNotBlockMerge(t *testing.T) {
 			h.fail = op
 			f.done()
 			waitIssueCopy(f)
-			task := f.task("t1")
+			task := f.task("T-1")
 			if task.MergedCommit == "" || task.Status != graph.Done || f.remoteHead() != task.MergedCommit {
 				t.Fatal(task)
 			}
-			requireText(t, f.log.String(), `"level":"WARN"`, `"goal":"g1"`, `"event":"merge_`+op+`"`, `"exit":5`)
+			requireText(t, f.log.String(), `"level":"WARN"`, `"goal":"G-1"`, `"event":"merge_`+op+`"`, `"exit":5`)
 			if strings.Contains(f.log.String(), "secret diagnostic") {
 				t.Fatal(f.log.String())
 			}
@@ -189,7 +189,7 @@ func (h *issueHost) CommentIssue(_ context.Context, n int, path string) ([]gitop
 func (h *issueHost) CloseIssue(ctx context.Context, number int, text string) ([]gitops.CommandResult, error) {
 	h.muIssue.Lock()
 	defer h.muIssue.Unlock()
-	tasks, err := h.f.db.Tasks(ctx, "g1")
+	tasks, err := h.f.db.Tasks(ctx, "G-1")
 	if err != nil {
 		return nil, err
 	}
@@ -206,15 +206,15 @@ func (h *issueHost) CloseIssue(ctx context.Context, number int, text string) ([]
 func setIssueHost(f *fixture) *issueHost {
 	h := &issueHost{testHosting: &testHosting{f: f}}
 	f.e.deps.Hosting = h
-	goal, err := f.db.Goal(f.ctx, "g1")
+	goal, err := f.db.Goal(f.ctx, "G-1")
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	tasks, err := f.db.Tasks(f.ctx, "g1")
+	tasks, err := f.db.Tasks(f.ctx, "G-1")
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if err := f.db.SetIssueCard(f.ctx, "g1", issueHash(issueCard(goal, tasks))); err != nil {
+	if err := f.db.SetIssueCard(f.ctx, "G-1", issueHash(issueCard(goal, tasks))); err != nil {
 		f.t.Fatal(err)
 	}
 	return h
@@ -314,15 +314,15 @@ func caseIssueJobCancellation(t *testing.T) {
 	for _, timeout := range []bool{false, true} {
 		t.Run(fmt.Sprint(timeout), fixtureBubble(func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
-			goal, err := f.db.Goal(f.ctx, "g1")
+			goal, err := f.db.Goal(f.ctx, "G-1")
 			if err != nil {
 				t.Fatal(err)
 			}
-			tasks, err := f.db.Tasks(f.ctx, "g1")
+			tasks, err := f.db.Tasks(f.ctx, "G-1")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := f.db.SetIssueCard(f.ctx, "g1", issueHash(issueCard(goal, tasks))); err != nil {
+			if err := f.db.SetIssueCard(f.ctx, "G-1", issueHash(issueCard(goal, tasks))); err != nil {
 				t.Fatal(err)
 			}
 			entered := make(chan struct{})
@@ -341,7 +341,7 @@ func caseIssueJobCancellation(t *testing.T) {
 			f.done() // The collecting Tick must record done and return while EditIssue blocks.
 			awaitSignal(t, f.waitCtx, entered)
 			f.tick()
-			if f.task("t1").Status != graph.Done || !f.e.readWorkersActive() {
+			if f.task("T-1").Status != graph.Done || !f.e.readWorkersActive() {
 				t.Fatal("lost durable merge or background ownership")
 			}
 			if timeout {
@@ -350,7 +350,7 @@ func caseIssueJobCancellation(t *testing.T) {
 				if f.e.retryReady("issue") {
 					t.Fatal("timeout did not reserve retry")
 				}
-				if copy := issueCopyState(t, f); copy.Card != issueHash(issueCard(goal, tasks)) || copy.Noted["t1"] {
+				if copy := issueCopyState(t, f); copy.Card != issueHash(issueCard(goal, tasks)) || copy.Noted["T-1"] {
 					t.Fatal(copy)
 				}
 			} else if err := f.e.Leave(f.waitCtx); err != nil {
@@ -375,8 +375,8 @@ func caseIssueJobReplacement(t *testing.T) {
 		f.e.deps.Hosting = h
 		close(f.e.switchPending)
 		f.tick()
-		if calls, _ := h.snapshot(); calls != "" || f.task("t1").Status != graph.Done {
-			t.Fatal(calls, f.task("t1"))
+		if calls, _ := h.snapshot(); calls != "" || f.task("T-1").Status != graph.Done {
+			t.Fatal(calls, f.task("T-1"))
 		}
 		deps := f.e.deps
 		if err := f.e.Leave(f.waitCtx); err != nil {
@@ -388,7 +388,7 @@ func caseIssueJobReplacement(t *testing.T) {
 		if calls != "edit:9,comment:9,close:9" {
 			t.Fatal(calls)
 		}
-		requireText(t, body, "- [x] t1", "Task merged: g1/t1", "Merged into main: "+f.task("t1").MergedCommit)
+		requireText(t, body, "- [x] T-1", "Task merged: G-1/T-1", "Merged into main: "+f.task("T-1").MergedCommit)
 		before := calls
 		for range 3 {
 			f.tick()
@@ -429,7 +429,7 @@ func checkIssueJobState(t *testing.T, state string) {
 	}}
 	f.e.deps.Hosting = h
 	if state == "closed" {
-		if _, err := f.db.CloseGoal(f.ctx, "g1", "not needed", "human"); err != nil {
+		if _, err := f.db.CloseGoal(f.ctx, "G-1", "not needed", "human"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -438,7 +438,7 @@ func checkIssueJobState(t *testing.T, state string) {
 		awaitSignal(t, f.waitCtx, entered)
 		selectExecution(t, f, "project", "start", "")
 		f.done()
-		if goal, _ := f.db.Goal(f.ctx, "g1"); goal.Issue != 0 {
+		if goal, _ := f.db.Goal(f.ctx, "G-1"); goal.Issue != 0 {
 			t.Fatal("number appeared before response", goal)
 		}
 		close(release)
@@ -463,12 +463,12 @@ func checkIssueJobState(t *testing.T, state string) {
 }
 
 func checkIssueJobOutcome(t *testing.T, f *fixture, h *issueJobHost, state string, failClose *bool) {
-	goal, err := f.db.Goal(f.ctx, "g1")
+	goal, err := f.db.Goal(f.ctx, "G-1")
 	if err != nil || goal.Issue != 42 {
 		t.Fatal("created number lost", goal, err)
 	}
 	if *failClose {
-		if copy := issueCopyState(t, f); copy.Closed != -1 || !copy.Noted["t1"] {
+		if copy := issueCopyState(t, f); copy.Closed != -1 || !copy.Noted["T-1"] {
 			t.Fatal(copy)
 		}
 		deps := f.e.deps
@@ -497,7 +497,7 @@ func checkIssueJobOutcome(t *testing.T, f *fixture, h *issueJobHost, state strin
 		if state == "closed" {
 			requireText(t, body, "Closed: not needed")
 		} else {
-			requireText(t, body, "- [x] t1", "Task merged: g1/t1", "Merged into main: "+f.task("t1").MergedCommit)
+			requireText(t, body, "- [x] T-1", "Task merged: G-1/T-1", "Merged into main: "+f.task("T-1").MergedCommit)
 		}
 	}
 	for range 3 {
@@ -514,13 +514,13 @@ func caseIssueJobIsolation(t *testing.T) {
 		t.Run(failedStep, fixtureBubble(func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			f.done()
-			tasks := []graph.Task{{ID: "b", GoalID: "g2", Title: "B", Status: graph.ReadyStatus}}
-			if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "B", Issue: 10}, tasks, nil); err != nil {
+			tasks := []graph.Task{{ID: "T-2", GoalID: "G-2", Title: "B", Status: graph.ReadyStatus}}
+			if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "G-2", Title: "B", Issue: 10}, tasks, nil); err != nil {
 				t.Fatal(err)
 			}
-			scopeSQL(t, f, "UPDATE tasks SET status='done',merged_commit=? WHERE goal_id='g2'", f.task("t1").MergedCommit)
+			scopeSQL(t, f, "UPDATE tasks SET status='done',merged_commit=? WHERE goal_id='G-2'", f.task("T-1").MergedCommit)
 			if failedStep == "create" {
-				scopeSQL(t, f, "UPDATE goals SET issue=0 WHERE id='g1'")
+				scopeSQL(t, f, "UPDATE goals SET issue=0 WHERE id='G-1'")
 			}
 			failedNumber := 9
 			if failedStep == "create" {
@@ -536,7 +536,7 @@ func caseIssueJobIsolation(t *testing.T) {
 			waitIssueCopy(f)
 			calls, _ := h.snapshot()
 			requireText(t, calls, "edit:10,comment:10,close:10")
-			if copy := issueCopyState(t, f); copy.Goal.ID != "g1" {
+			if copy := issueCopyState(t, f); copy.Goal.ID != "G-1" {
 				t.Fatal("failed Goal lost", copy)
 			}
 			for range 3 {

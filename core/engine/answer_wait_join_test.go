@@ -28,7 +28,7 @@ func checkHumanLaneReport(t *testing.T, mode string) {
  BEGIN SELECT RAISE(ABORT,'lane finish failed'); END`)
 	}
 	parentStep := 0
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if laneRequestIndex(req) > 0 {
 			if mode == "failed" {
 				return codex.Response{}, codex.ErrProviderUnavailable
@@ -57,11 +57,11 @@ func checkHumanLaneReport(t *testing.T, mode string) {
 	})
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	j := f.e.active[taskKey{"g1", "t1"}]
+	j := f.e.active[taskKey{"G-1", "T-1"}]
 	if mode != "record failure" {
-		humanAnswer(t, f, "t1")
+		humanAnswer(t, f, "T-1")
 		f.done()
-		if parentStep != 3 || len(runsAt(f.runs("t1"), "implement")) != 1 {
+		if parentStep != 3 || len(runsAt(f.runs("T-1"), "implement")) != 1 {
 			t.Fatal("lane report disappeared at later submit", parentStep)
 		}
 		return
@@ -69,7 +69,7 @@ func checkHumanLaneReport(t *testing.T, mode string) {
 	f.clock.advance(20 * time.Minute)
 	out := awaitSignal(t, f.waitCtx, j.done)
 	j.done <- out
-	parent := runsAt(f.runs("t1"), "implement")[0]
+	parent := runsAt(f.runs("T-1"), "implement")[0]
 	if parent.Failure != graph.InternalError || !strings.Contains(parent.Result, "lane finish failed") {
 		t.Fatal("parent lost child record failure", parent)
 	}
@@ -78,7 +78,7 @@ func checkHumanLaneReport(t *testing.T, mode string) {
 	for _, child := range children {
 		openLane = openLane || child.Stage == "implement" && child.Status == "running"
 	}
-	if !openLane || f.task("t1").Status == graph.Paused {
+	if !openLane || f.task("T-1").Status == graph.Paused {
 		t.Fatal("fixture did not leave an unclosed child or hid its failure", children)
 	}
 }
@@ -107,7 +107,7 @@ func assertStoppedJoin(t *testing.T, f *fixture, run int64, done <-chan error, p
 		t.Fatal("stopped parent continued after child wait", err)
 	}
 	assertStoppedTaskInput(t, f, run, "late tell after join began", 1)
-	if f.provider.count("t1/implementer") != 1 {
+	if f.provider.count("T-1/implementer") != 1 {
 		t.Fatal("stop during child wait sent another request")
 	}
 }
@@ -116,7 +116,7 @@ func checkHumanJoinInput(t *testing.T, stopped bool) {
 	f, a, spec, q := advisorFixture(t)
 	request := advisorSource(t, f, a, "question", "slow reviewer")
 	release, entered, progressed := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	f.provider.set("t1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(entered)
 		select {
 		case <-ctx.Done():
@@ -138,7 +138,7 @@ func checkHumanJoinInput(t *testing.T, stopped bool) {
 	}
 	f.e.bindAnswerWait(&spec, a, q)
 	spec.CheckSubmit, spec.SubmitNotice = nil, nil
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("wait_answer", map[string]any{})), nil
 		}
@@ -152,7 +152,7 @@ func checkHumanJoinInput(t *testing.T, stopped bool) {
 	go func() { _, err := agent.Run(f.ctx, spec); done <- err }()
 	awaitSignal(t, f.waitCtx, waiting)
 	if stopped {
-		selectExecution(t, f, "task", "stop", "g1/t1")
+		selectExecution(t, f, "task", "stop", "G-1/T-1")
 	}
 	if err := f.db.Tell(f.ctx, ref(a.task), "late tell after join began", "human"); err != nil {
 		t.Fatal(err)

@@ -49,11 +49,11 @@ func caseSettingsReloadNextRunLeaf(t *testing.T) {
 }
 
 func bubbleCaseSettingsReloadNextRunLeaf(t *testing.T) {
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "T-1", Touches: []string{"t1.txt"}}, {ID: "T-2", Touches: []string{"t2.txt"}}}, nil)
 	f.e.deps.Limits.MaxParallelTasks = 1
 	entered, next, second := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	release := make(chan struct{})
-	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			entered <- struct{}{}
 			requireNoDeadline(t, f.clock, ctx, "held t1 implement request")
@@ -69,7 +69,7 @@ func bubbleCaseSettingsReloadNextRunLeaf(t *testing.T) {
 		next <- struct{}{}
 		return writeSubmit("t1.txt", "A\n"), nil
 	})
-	f.provider.set("t2/model-b", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-2/model-b", func(context.Context, codex.Request, int) (codex.Response, error) {
 		second <- struct{}{}
 		return writeSubmit("t2.txt", "B\n"), nil
 	})
@@ -80,7 +80,7 @@ func bubbleCaseSettingsReloadNextRunLeaf(t *testing.T) {
 	useSettings(f, s)
 	f.tick()
 	awaitSignal(t, f.waitCtx, second)
-	if f.task("t2").Status != graph.Running {
+	if f.task("T-2").Status != graph.Running {
 		t.Fatal("new slot not admitted")
 	}
 	logs := f.log.String()
@@ -95,12 +95,12 @@ func bubbleCaseSettingsReloadNextRunLeaf(t *testing.T) {
 	close(release)
 	awaitSignal(t, f.waitCtx, next)
 	f.done()
-	a := modelsForRun(t, f, runsAt(f.runs("t1"), "implement")[0].ID)
-	b := modelsForRun(t, f, runsAt(f.runs("t2"), "implement")[0].ID)
+	a := modelsForRun(t, f, runsAt(f.runs("T-1"), "implement")[0].ID)
+	b := modelsForRun(t, f, runsAt(f.runs("T-2"), "implement")[0].ID)
 	if !reflect.DeepEqual(a, []string{"implementer", "implementer"}) || !reflect.DeepEqual(b, []string{"model-b"}) {
 		t.Fatal(a, b)
 	}
-	if run := runsAt(f.runs("t1"), "implement")[0]; runUsage(t, f, run.ID).Input != 2000005 || runUsage(t, f, run.ID).CachedInput != 1000002 || runUsage(t, f, run.ID).Output != 1500003 {
+	if run := runsAt(f.runs("T-1"), "implement")[0]; runUsage(t, f, run.ID).Input != 2000005 || runUsage(t, f, run.ID).CachedInput != 1000002 || runUsage(t, f, run.ID).Output != 1500003 {
 		t.Fatalf("settings transition lost long-run usage: %+v", run)
 	}
 }
@@ -113,7 +113,7 @@ func bubbleCaseSettingsLaneWait(t *testing.T) {
 	selected := make(chan codex.Request, 1)
 	release := make(chan struct{})
 	f.e.afterSetupWait = func() { waiting <- struct{}{} }
-	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if laneRequestIndex(req) > 0 {
 			unexpected <- struct{}{}
 			return writeSubmit("left.txt", "wrong lane settings\n"), nil
@@ -129,7 +129,7 @@ func bubbleCaseSettingsLaneWait(t *testing.T) {
 		}
 		return writeSubmit("t1.txt", "parent snapshot\n"), nil
 	})
-	f.provider.set("t1/lane-after-setup", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/lane-after-setup", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		selected <- req
 		return writeSubmit("left.txt", "new lane settings\n"), nil
 	})
@@ -148,7 +148,7 @@ func bubbleCaseSettingsLaneWait(t *testing.T) {
 	case <-f.waitCtx.Done():
 		t.Fatal("delegate did not wait for setup", f.log.String())
 	}
-	parent := runsAt(f.runs("t1"), "implement")[0].ID
+	parent := runsAt(f.runs("T-1"), "implement")[0].ID
 	if children := laneRows(t, f, parent); len(children) != 0 {
 		t.Fatal("lane run opened before setup", children)
 	}
@@ -173,11 +173,11 @@ func bubbleCaseSettingsCauseWait(t *testing.T) {
 	entered, waiting, unexpected := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	release := make(chan struct{})
 	f.e.afterSetupWait = func() { waiting <- struct{}{} }
-	f.provider.set("t1/", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/", func(context.Context, codex.Request, int) (codex.Response, error) {
 		unexpected <- struct{}{}
 		return codex.Response{}, errors.New("unset cause model reached provider")
 	})
-	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("t1.txt", "initial\n"), nil
 		}
@@ -247,7 +247,7 @@ func bubbleCaseSettingsCauseSnapshot(t *testing.T) {
 	f.e.deps.Git = causeSnapshotGit{Git: f.e.deps.Git, entered: entered, release: release}
 	selected := make(chan codex.Request, 1)
 	for _, model := range []string{"reviewer", "changed-reviewer"} {
-		f.provider.set("t1/"+model, func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		f.provider.set("T-1/"+model, func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 			selected <- req
 			return causeReply(true), nil
 		})
@@ -320,7 +320,7 @@ func caseSettingsStageSnapshot(t *testing.T) { synctest.Test(t, bubbleCaseSettin
 
 func bubbleCaseSettingsStageSnapshot(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.task.Attempt = 1
 	a.job = &job{}
 	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
@@ -426,17 +426,17 @@ func caseSettingsUnsetOpenRun(t *testing.T) {
 }
 
 func bubbleCaseSettingsUnsetOpenRun(t *testing.T) {
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "T-1", Touches: []string{"t1.txt"}}, {ID: "T-2", Touches: []string{"t2.txt"}}}, nil)
 	f.e.deps.Limits.MaxParallelTasks = 1
 	entered := make(chan context.Context, 1)
 	release := make(chan struct{})
 	waiting, unexpected := make(chan struct{}, 1), make(chan struct{}, 1)
 	f.e.afterSetupWait = func() { waiting <- struct{}{} }
-	f.provider.set("t1/", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/", func(context.Context, codex.Request, int) (codex.Response, error) {
 		unexpected <- struct{}{}
 		return codex.Response{}, errors.New("unset model reached provider")
 	})
-	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		entered <- ctx
 		select {
 		case <-release:
@@ -452,7 +452,7 @@ func bubbleCaseSettingsUnsetOpenRun(t *testing.T) {
 	missing.Roles = Roles{}
 	useSettings(f, missing)
 	f.tick()
-	if ctx.Err() != nil || len(f.e.active) != 1 || len(f.runs("t2")) != 0 || !reflect.DeepEqual(readState(t, f).SetupNeeded, []string{"implementer", "reviewer"}) {
+	if ctx.Err() != nil || len(f.e.active) != 1 || len(f.runs("T-2")) != 0 || !reflect.DeepEqual(readState(t, f).SetupNeeded, []string{"implementer", "reviewer"}) {
 		t.Fatal("unset roles changed open run or admitted next task")
 	}
 	close(release)
@@ -463,18 +463,18 @@ func bubbleCaseSettingsUnsetOpenRun(t *testing.T) {
 	case <-f.waitCtx.Done():
 		t.Fatal("completed implement did not reach setup wait", f.log.String())
 	}
-	runs := f.runs("t1")
+	runs := f.runs("T-1")
 	// The review stage is the first successor stage that needs a model, so it stops at the setup wait before any gate.
 	if len(runsAt(runs, "review")) != 0 || len(runsAt(runs, "gate")) != 0 || runsAt(runs, "implement")[0].Status != "succeeded" || runsAt(runs, "capture")[0].Status != "succeeded" {
 		t.Fatal("open run did not finish without opening its successor", runs)
 	}
 	ready.Roles.Reviewer.Model = "review-after-setup"
-	for _, task := range []string{"t1", "t2", "goal-review"} {
+	for _, task := range []string{"T-1", "T-2", "T-3"} {
 		f.provider.set(task+"/review-after-setup", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
 	}
 	useSettings(f, ready)
 	f.done()
-	review := runsAt(f.runs("t1"), "review")
+	review := runsAt(f.runs("T-1"), "review")
 	if len(review) != 1 || !reflect.DeepEqual(modelsForRun(t, f, review[0].ID), []string{"review-after-setup"}) {
 		t.Fatal("waiting review did not use configured settings", review)
 	}

@@ -45,7 +45,7 @@ func taskInputSpec(f *fixture, a *attemptState) agent.Spec {
 }
 
 func tellTaskInput(t *testing.T, f *fixture, body string) {
-	if err := f.db.Tell(f.waitCtx, graph.TaskRef{GoalID: "g1", ID: "t1"}, body, "human"); err != nil {
+	if err := f.db.Tell(f.waitCtx, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, body, "human"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -55,7 +55,7 @@ func checkTaskInputRunning(t *testing.T) { synctest.Test(t, bubblecheckTaskInput
 func bubblecheckTaskInputRunning(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	tellTaskInput(t, f, "first")
-	_, a := seedTaskImplementRun(t, f, "t1")
+	_, a := seedTaskImplementRun(t, f, "T-1")
 	s := taskInputSpec(f, a)
 	joins := 0
 	s.Join = func(context.Context) (string, error) {
@@ -73,7 +73,7 @@ func bubblecheckTaskInputRunning(t *testing.T) {
 		}
 		return "", nil
 	}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			assertTaskInputBodies(t, req, "first")
 			tellTaskInput(t, f, "during provider")
@@ -87,8 +87,8 @@ func bubblecheckTaskInputRunning(t *testing.T) {
 		return response(toolCall("submit", map[string]any{"summary": "done", "tests_run": []string{}}), toolCall("write_file", map[string]string{"path": "ignored", "content": "bad"})), nil
 	})
 	r, err := agent.Run(f.ctx, s)
-	if err != nil || r.Kind != "submit" || f.provider.count("t1/implementer") != 3 {
-		t.Fatalf("result=%s err=%v calls=%d", r.Kind, err, f.provider.count("t1/implementer"))
+	if err != nil || r.Kind != "submit" || f.provider.count("T-1/implementer") != 3 {
+		t.Fatalf("result=%s err=%v calls=%d", r.Kind, err, f.provider.count("T-1/implementer"))
 	}
 	for _, item := range r.Conversation.Items {
 		if item.Name == "write_file" {
@@ -124,7 +124,7 @@ func assertTaskInputBodies(t *testing.T, req codex.Request, bodies ...string) {
 
 func checkTaskInputStop(t *testing.T, boundary string) {
 	f := newFixture(t, oneTask(), nil)
-	_, a := seedTaskImplementRun(t, f, "t1")
+	_, a := seedTaskImplementRun(t, f, "T-1")
 	tellTaskInput(t, f, "keep me")
 	s := taskInputSpec(f, a)
 	ctx, cancel := context.WithCancel(f.waitCtx)
@@ -145,7 +145,7 @@ func checkTaskInputStop(t *testing.T, boundary string) {
 	if boundary == "save failure" {
 		taskInputSQL(t, f, `CREATE TRIGGER input_fail BEFORE UPDATE OF delivered_run ON task_inputs BEGIN SELECT RAISE(ABORT,'input write failed'); END`)
 	}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		assertTaskInputBodies(t, req, "keep me")
 		cancel()
 		return codex.Response{}, ctx.Err()
@@ -158,7 +158,7 @@ func checkTaskInputStop(t *testing.T, boundary string) {
 	if boundary == "after send" {
 		wantCalls = 1
 	}
-	if f.provider.count("t1/implementer") != wantCalls {
+	if f.provider.count("T-1/implementer") != wantCalls {
 		t.Fatal("provider called across stop/storage boundary")
 	}
 	if boundary == "save failure" {
@@ -181,14 +181,14 @@ func continueTaskInput(t *testing.T, f *fixture, a *attemptState) {
 	}
 	f.e.deps.Store = f.db
 	// openStage continues a saved conversation (keeping delivered inputs in Prior) or starts fresh.
-	next, err := f.e.resume(f.waitCtx, f.task("t1"))
+	next, err := f.e.resume(f.waitCtx, f.task("T-1"))
 	if err != nil || next == nil || next.entry != "implement" {
 		t.Fatalf("interrupted implement restart: %+v %v", next, err)
 	}
 	if err := f.e.openStage(f.waitCtx, next, "implement"); err != nil {
 		t.Fatal(err)
 	}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		assertTaskInputBodies(t, req, "keep me")
 		return response(toolCall("submit", map[string]any{"summary": "continued", "tests_run": []string{}})), nil
 	})
@@ -202,9 +202,9 @@ func checkTaskInputStages(t *testing.T) { synctest.Test(t, bubblecheckTaskInputS
 func bubblecheckTaskInputStages(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	continueAttemptChoices(t, f)
-	_, a := seedTaskImplementRun(t, f, "t1")
+	_, a := seedTaskImplementRun(t, f, "T-1")
 	for _, stage := range []string{"gate", "review", "merge"} {
-		id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: stage, Attempt: 1, Round: 1, StartedAt: f.clock.Now()})
+		id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Stage: stage, Attempt: 1, Round: 1, StartedAt: f.clock.Now()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -213,25 +213,25 @@ func bubblecheckTaskInputStages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	f.transition("t1", graph.Event{Kind: graph.UserStopped})
+	f.transition("T-1", graph.Event{Kind: graph.UserStopped})
 	tellTaskInput(t, f, "paused")
-	if f.task("t1").Status != graph.Paused {
+	if f.task("T-1").Status != graph.Paused {
 		t.Fatal("tell changed paused state")
 	}
-	f.transition("t1", graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true})
 	if err := f.db.FinishRun(f.ctx, a.runID, "failed", "review_rejected", `{"attempt_end":{"loop":"review","evidence":[{"finding":1,"summary":"still failing"}]}}`, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	a.choiceSource = a.runID
 	designOK(t, f.e.returnAttempt(f.ctx, a).err)
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a.task = f.task("t1")
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	a.task = f.task("T-1")
 	var err error
-	a.runID, err = f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 2, Round: 1, StartedAt: f.clock.Now()})
+	a.runID, err = f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 2, Round: 1, StartedAt: f.clock.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		assertTaskInputBodies(t, req, "gate", "review", "merge", "paused")
 		return response(toolCall("submit", map[string]any{"summary": "next attempt", "tests_run": []string{}})), nil
 	})

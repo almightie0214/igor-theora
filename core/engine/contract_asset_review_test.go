@@ -42,11 +42,11 @@ func bubbleCheckAssetLaneReview(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	f := newFixture(t, []graph.Task{{ID: "t1"}, {ID: "t2"}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "T-1"}, {ID: "T-2"}}, nil)
 	a := laneAttempt(t, f)
 	var mu sync.Mutex
 	steps := [3]int{}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		index := laneRequestIndex(req)
 		mu.Lock()
 		step := steps[index]
@@ -104,13 +104,13 @@ func checkAssetLanePacket(t *testing.T, f *fixture, a *attemptState, manifest, r
 
 func checkAssetOnlyReview(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "draft", "description": "test", "body": "outside git source"}), toolCall("record_decision", map[string]any{"situation": "need tool", "choice": "make skill", "reason": "shared work"})), nil
 		}
 		return response(toolCall("submit", map[string]any{"summary": "candidate only", "tests_run": []string{}})), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			text := requestText(req)
 			_, section, ok := strings.Cut(text, "# Asset manifest\n\n")
@@ -136,8 +136,8 @@ func checkAssetOnlyReview(t *testing.T) {
 		}
 		return passReview(), nil
 	})
-	f.until(func() bool { task := f.task("t1"); return task.Status == graph.Done || task.Status == graph.Blocked })
-	task := f.task("t1")
+	f.until(func() bool { task := f.task("T-1"); return task.Status == graph.Done || task.Status == graph.Blocked })
+	task := f.task("T-1")
 	if task.Status != graph.Done || task.MergedCommit != f.base {
 		t.Fatalf("candidate-only task: %+v base=%s log=%s", task, f.base, f.log.String())
 	}
@@ -145,7 +145,7 @@ func checkAssetOnlyReview(t *testing.T) {
 
 func checkAssetChangedReview(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0, 2:
 			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "draft", "description": "test", "body": fmt.Sprintf("version-%d", n)})), nil
@@ -156,7 +156,7 @@ func checkAssetChangedReview(t *testing.T) {
 		}
 	})
 	var first string
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		text := requestText(req)
 		_, section, ok := strings.Cut(text, "# Asset manifest\n\n")
 		if !ok {
@@ -175,8 +175,8 @@ func checkAssetChangedReview(t *testing.T) {
 		}
 		return passReview(1), nil
 	})
-	f.until(func() bool { task := f.task("t1"); return task.Status == graph.Done || task.Status == graph.Blocked })
-	if task := f.task("t1"); task.Status != graph.Done || f.provider.count("t1/reviewer") != 2 {
+	f.until(func() bool { task := f.task("T-1"); return task.Status == graph.Done || task.Status == graph.Blocked })
+	if task := f.task("T-1"); task.Status != graph.Done || f.provider.count("T-1/reviewer") != 2 {
 		t.Fatalf("changed review: %+v log=%s", task, f.log.String())
 	}
 }
@@ -185,7 +185,7 @@ func checkAssetMergedPass(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{1: {Argv: []string{"fixture", "fail"}, ExitCode: 1}}}
 	f.e.deps.Gate = g
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0, 2:
 			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "draft", "description": "test", "body": fmt.Sprintf("merged-version-%d", n)})), nil
@@ -196,7 +196,7 @@ func checkAssetMergedPass(t *testing.T) {
 		}
 	})
 	var firstAsset string
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 2 {
 			if !strings.Contains(req.Items[len(req.Items)-1].Output, "merged-version-2") {
 				return codex.Response{}, fmt.Errorf("new candidate was not read")
@@ -219,7 +219,7 @@ func checkAssetMergedPass(t *testing.T) {
 		}
 		return codex.Response{}, fmt.Errorf("new candidate missing")
 	})
-	_, a := seedTaskImplementRun(t, f, "t1")
+	_, a := seedTaskImplementRun(t, f, "T-1")
 	if err := f.e.implement(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
@@ -246,8 +246,8 @@ func checkAssetMergedPass(t *testing.T) {
 	if err := f.e.roundStages(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	if a.assetDigest == manifest || f.provider.count("t1/reviewer") != 3 {
-		t.Fatalf("changed asset reused PASS: digest=%s reviewers=%d", a.assetDigest, f.provider.count("t1/reviewer"))
+	if a.assetDigest == manifest || f.provider.count("T-1/reviewer") != 3 {
+		t.Fatalf("changed asset reused PASS: digest=%s reviewers=%d", a.assetDigest, f.provider.count("T-1/reviewer"))
 	}
 }
 
@@ -270,7 +270,7 @@ func checkReviewAssetFiles(t *testing.T, root string, assets []reviewAsset) {
 
 func checkReviewAssetUpdate(t *testing.T, f *fixture, a *attemptState, previous string) {
 	step := 0
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		step++
 		if step == 1 {
 			return response(toolCall("save_tool", map[string]any{"name": "check", "description": "check", "files": []map[string]string{{"path": "source.txt", "content": "changed"}}})), nil
@@ -287,7 +287,7 @@ func checkReviewAssetUpdate(t *testing.T, f *fixture, a *attemptState, previous 
 }
 
 func checkReviewAssetTamper(t *testing.T, f *fixture, a *attemptState, first reviewAsset) {
-	file := filepath.Join(f.dir, ".theora", "agent-assets", "g1", "t1", "a1", first.Owner, "skills", first.Role, first.Name, first.Digest, first.Name+".md")
+	file := filepath.Join(f.dir, ".theora", "agent-assets", "G-1", "T-1", "a1", first.Owner, "skills", first.Role, first.Name, first.Digest, first.Name+".md")
 	if err := os.WriteFile(file, []byte("tampered"), 0600); err != nil {
 		t.Fatal(err)
 	}

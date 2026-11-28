@@ -77,15 +77,15 @@ func checkRevertsSurvivesReopen(t *testing.T) {
 	if err != nil || task.Reverts != "" {
 		t.Fatalf("original task: %+v, %v", task, err)
 	}
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(seqGoal("reverse", "t")))
+	goal, tasks, edges, err := graph.ParseNewGoalSpec([]byte(seqGoal("reverse", "t")))
 	if err != nil {
 		t.Fatal(err)
 	}
-	tasks[0].Reverts = "g/a"
+	tasks[0].Reverts = "G-1/T-1"
 	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UpdateGoal(ctx, []byte(`{"id":"reverse","update":[{"id":"t","title":"changed"}]}`), "human"); err != nil {
+	if _, err := s.UpdateGoal(ctx, []byte(`{"id":"G-2","update":[{"id":"T-4","title":"changed"}]}`), "human"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -101,29 +101,36 @@ func checkRevertsSurvivesReopen(t *testing.T) {
 
 func checkRegisteredReverts(t *testing.T, s *Store) {
 	ctx := context.Background()
-	task, err := s.Task(ctx, graph.TaskRef{GoalID: "reverse", ID: "t"})
-	if err != nil || task.Reverts != "g/a" || task.Title != "changed" {
+	task, err := s.Task(ctx, graph.TaskRef{GoalID: "G-2", ID: "T-4"})
+	if err != nil || task.Reverts != "G-1/T-1" || task.Title != "changed" {
 		t.Fatalf("revert task: %+v, %v", task, err)
 	}
-	stored, err := s.Tasks(ctx, "reverse")
+	stored, err := s.Tasks(ctx, "G-2")
 	if err != nil || len(stored) != 1 || !reflect.DeepEqual(stored[0], task) {
 		t.Fatalf("task list: %+v, %v", stored, err)
+	}
+	revID, found, err := s.RevertGoal(ctx, "G-1")
+	if err != nil || !found || revID != "G-2" {
+		t.Fatalf("RevertGoal(G-1) = (%q, %v, %v); want (G-2, true, nil)", revID, found, err)
 	}
 }
 
 func checkRevertsJSONBoundary(t *testing.T) {
-	data := `{"id":"g","title":"G","spec":"S","tasks":[{"id":"t","title":"T","spec":"S","touches":["core/"]%s}]}`
-	_, _, _, err := graph.ParseGoalSpec([]byte(fmt.Sprintf(data, `,"reverts":"other/t"`)))
+	data := `{"title":"G","spec":"S","tasks":[{"title":"T","spec":"S","touches":["core/"]%s}]}`
+	_, _, _, err := graph.ParseGoalSpec([]byte(fmt.Sprintf(data, `,"reverts":"G-2/T-1"`)))
 	var invalid *graph.SpecError
 	if !errors.As(err, &invalid) || invalid.Rule != "unknown_key" || invalid.Path != "$.tasks[0].reverts" {
 		t.Fatalf("Goal JSON reverts: %v", err)
 	}
 	s := newStore(t)
 	addGoalText(t, s, fmt.Sprintf(data, ""))
-	for _, key := range []string{"add", "update"} {
-		patch := fmt.Sprintf(`{"id":"g",%q:[{"id":"t","reverts":"other/t"}]}`, key)
+	for _, tc := range []struct{ key, body string }{
+		{"add", `{"reverts":"G-2/T-1"}`},
+		{"update", `{"id":"T-1","reverts":"G-2/T-1"}`},
+	} {
+		patch := fmt.Sprintf(`{"id":"G-1",%q:[%s]}`, tc.key, tc.body)
 		_, err := s.UpdateGoal(context.Background(), []byte(patch), "human")
-		if !errors.As(err, &invalid) || invalid.Rule != "unknown_key" || invalid.Path != "$."+key+"[0].reverts" {
+		if !errors.As(err, &invalid) || invalid.Rule != "unknown_key" || invalid.Path != "$."+tc.key+"[0].reverts" {
 			t.Fatalf("Goal patch reverts: %v", err)
 		}
 	}
@@ -136,7 +143,7 @@ func checkGraphSurvivesReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := addTasks(t, s)
-	if _, err := s.db.Exec("UPDATE goals SET design='registered design' WHERE id='g'"); err != nil {
+	if _, err := s.db.Exec("UPDATE goals SET design='registered design' WHERE id='G-1'"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -149,28 +156,28 @@ func checkGraphSurvivesReopen(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	task, err := s.Task(ctx, ref)
-	want := graph.Task{GoalID: "g", ID: "a", Title: "first", Spec: "a spec", Status: graph.ReadyStatus, Touches: []string{"core/graph/"}, ChecksRaw: "[]", Seq: 1}
+	want := graph.Task{GoalID: "G-1", ID: "T-1", Title: "first", Spec: "a spec", Status: graph.ReadyStatus, Touches: []string{"core/graph/"}, ChecksRaw: "[]", Seq: 1}
 	if err != nil || !reflect.DeepEqual(task, want) {
 		t.Fatalf("task = %+v, %v", task, err)
 	}
-	tasks, err := s.Tasks(ctx, "g")
+	tasks, err := s.Tasks(ctx, "G-1")
 	if err != nil || len(tasks) != 3 {
 		t.Fatalf("tasks: %+v %v", tasks, err)
 	}
-	edges, err := s.Edges(ctx, "g")
-	if err != nil || !reflect.DeepEqual(edges, []graph.Edge{{GoalID: "g", FromGoal: "g", From: "a", To: "b"}, {GoalID: "g", FromGoal: "g", From: "a", To: "goal-review"}, {GoalID: "g", FromGoal: "g", From: "b", To: "goal-review"}}) {
+	edges, err := s.Edges(ctx, "G-1")
+	if err != nil || !reflect.DeepEqual(edges, []graph.Edge{{GoalID: "G-1", FromGoal: "G-1", From: "T-1", To: "T-2"}, {GoalID: "G-1", FromGoal: "G-1", From: "T-1", To: "T-3"}, {GoalID: "G-1", FromGoal: "G-1", From: "T-2", To: "T-3"}}) {
 		t.Fatalf("edges: %+v %v", edges, err)
 	}
 	goals, err := s.Goals(ctx)
-	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "g", Title: "goal", Seq: 1, RelatedGoals: []string{}}}) {
+	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "G-1", Title: "goal", Seq: 1, RelatedGoals: []string{}}}) {
 		t.Fatalf("goals: %+v %v", goals, err)
 	}
 	checkRegisteredGoalDefinition(t, s)
 }
 
 func checkRegisteredGoalDefinition(t *testing.T, s *Store) {
-	goal, err := s.Goal(t.Context(), "g")
-	card, _, _, cardErr := s.GoalCard(t.Context(), "g")
+	goal, err := s.Goal(t.Context(), "G-1")
+	card, _, _, cardErr := s.GoalCard(t.Context(), "G-1")
 	if err != nil || cardErr != nil || goal.Spec != "spec" || goal.Design != "registered design" || !reflect.DeepEqual(goal, card) {
 		t.Fatalf("Goal definitions: %+v %+v %v %v", goal, card, err, cardErr)
 	}
@@ -178,11 +185,11 @@ func checkRegisteredGoalDefinition(t *testing.T, s *Store) {
 
 func checkAddGoalIsAtomic(t *testing.T) {
 	for _, bad := range []graph.Task{
-		{GoalID: "g", ID: "a", Status: graph.ReadyStatus},
-		{GoalID: "absent", ID: "b", Status: graph.ReadyStatus},
+		{GoalID: "G-1", ID: "T-1", Status: graph.ReadyStatus},
+		{GoalID: "G-99", ID: "T-2", Status: graph.ReadyStatus},
 	} {
 		s := newStore(t)
-		err := s.AddGoal(context.Background(), graph.Goal{ID: "g"}, []graph.Task{{GoalID: "g", ID: "a", Status: graph.ReadyStatus}, bad}, nil)
+		err := s.AddGoal(context.Background(), graph.Goal{ID: "G-1"}, []graph.Task{{GoalID: "G-1", ID: "T-1", Status: graph.ReadyStatus}, bad}, nil)
 		if err == nil {
 			t.Fatal("accepted invalid second task")
 		}
@@ -190,14 +197,14 @@ func checkAddGoalIsAtomic(t *testing.T) {
 		if err != nil || len(goals) != 0 {
 			t.Fatalf("partial goal: %v, %v", goals, err)
 		}
-		tasks, err := s.Tasks(context.Background(), "g")
+		tasks, err := s.Tasks(context.Background(), "G-1")
 		if err != nil || len(tasks) != 0 {
 			t.Fatalf("partial tasks: %v, %v", tasks, err)
 		}
 	}
 	s := newStore(t)
 	addTasks(t, s)
-	if err := s.AddGoal(context.Background(), graph.Goal{ID: "g", Title: "replacement"}, nil, nil); err == nil {
+	if err := s.AddGoal(context.Background(), graph.Goal{ID: "G-1", Title: "replacement"}, nil, nil); err == nil {
 		t.Fatal("duplicate goal accepted")
 	}
 	goals, err := s.Goals(context.Background())
@@ -207,11 +214,11 @@ func checkAddGoalIsAtomic(t *testing.T) {
 }
 
 func checkAddGoalRejectsUnregisteredDependency(t *testing.T) {
-	for _, dep := range []string{"absent/t1", "a/absent", "theora-briefer/brief", "theora-briefer/briefer", "theora-babysitter/babysitter"} {
+	for _, dep := range []string{"G-9/T-1", "G-1/T-9"} {
 		t.Run(dep, func(t *testing.T) {
 			s := newStore(t)
-			addGoalText(t, s, `{"id":"a","title":"A","spec":"A","tasks":[{"id":"t1","title":"T1","spec":"T1","touches":["core/store/"]}]}`)
-			data := fmt.Sprintf(`{"id":"b","title":"B","spec":"B","tasks":[{"id":"t2","title":"T2","spec":"T2","touches":["core/store/"],"deps":[%q]}]}`, dep)
+			addGoalText(t, s, `{"title":"A","spec":"A","tasks":[{"title":"T1","spec":"T1","touches":["core/store/"]}]}`)
+			data := fmt.Sprintf(`{"title":"B","spec":"B","tasks":[{"title":"T2","spec":"T2","touches":["core/store/"],"deps":[%q]}]}`, dep)
 			goal, tasks, edges, err := graph.ParseGoalSpec([]byte(data))
 			if err != nil {
 				t.Fatal(err)
@@ -227,7 +234,7 @@ func checkAddGoalRejectsUnregisteredDependency(t *testing.T) {
 					column = "id"
 				}
 				var count int
-				if err := s.db.QueryRow("SELECT count(*) FROM " + table + " WHERE " + column + "='b'").Scan(&count); err != nil || count != 0 {
+				if err := s.db.QueryRow("SELECT count(*) FROM " + table + " WHERE " + column + "='G-2'").Scan(&count); err != nil || count != 0 {
 					t.Fatalf("partial %s: %d %v", table, count, err)
 				}
 			}
@@ -246,21 +253,21 @@ func checkGoalSeqAssignedInOrder(t *testing.T) {
 	addSeqGoal(t, s, seqGoal("g", "c", "a", "b"))
 	addSeqGoal(t, s, seqGoal("h", "e", "d"))
 	before := seqState(t, s)
-	want := "-5:-5,-4:-4,-3:-3,-2:-2,-1:-1,1:g,2:h\n-5:-5/-5,-4:-4/-4,-3:-3/-3,-2:-2/-2,-1:-1/-1,1:g/c,2:g/a,3:g/b,4:g/goal-review,5:h/e,6:h/d,7:h/goal-review"
+	want := "-5:-5,-4:-4,-3:-3,-2:-2,-1:-1,1:G-1,2:G-2\n-5:-5/-5,-4:-4/-4,-3:-3/-3,-2:-2/-2,-1:-1/-1,1:G-1/T-1,2:G-1/T-2,3:G-1/T-3,4:G-1/T-4,5:G-2/T-5,6:G-2/T-6,7:G-2/T-7"
 	if before != want {
 		t.Fatalf("%s; want %s", before, want)
 	}
-	ref := graph.TaskRef{GoalID: "g", ID: "c"}
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "test"})
 	if err := s.Reopen(ctx, ref, "human"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CloseGoal(ctx, "h", "finished", "human"); err != nil {
+	if _, err := s.CloseGoal(ctx, "G-2", "finished", "human"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UpdateGoal(ctx, []byte(`{"id":"g","goal":{"title":"new title","spec":"Goal spec"}}`), "human"); err != nil {
+	if _, err := s.UpdateGoal(ctx, []byte(`{"id":"G-1","goal":{"title":"new title","spec":"Goal spec"}}`), "human"); err != nil {
 		t.Fatal(err)
 	}
 	if after := seqState(t, s); after != before {
@@ -280,7 +287,7 @@ func checkGoalSeqAssignedInOrder(t *testing.T) {
 	addSeqGoal(t, s, seqGoal("i", "t"))
 	goal, err := s.GoalBySeq(ctx, 3)
 	task, taskErr := s.TaskBySeq(ctx, 8)
-	if err != nil || taskErr != nil || goal.ID != "i" || task.GoalID != "i" {
+	if err != nil || taskErr != nil || goal.ID != "G-3" || task.GoalID != "G-3" || task.ID != "T-8" {
 		t.Fatal(goal, task, err, taskErr)
 	}
 }
@@ -325,12 +332,12 @@ func reviewGoalJSON(t *testing.T, s *Store, id, design string) []byte {
 	return data
 }
 
-func seqGoal(id string, ids ...string) string {
+func seqGoal(title string, ids ...string) string {
 	parts := []string{}
 	for _, id := range ids {
-		parts = append(parts, fmt.Sprintf(`{"id":%q,"title":%q,"spec":"s","touches":["core/store/"]}`, id, id))
+		parts = append(parts, fmt.Sprintf(`{"title":%q,"spec":"s","touches":["core/store/"]}`, id))
 	}
-	return fmt.Sprintf(`{"id":%q,"title":"short","spec":"s","tasks":[%s]}`, id, strings.Join(parts, ","))
+	return fmt.Sprintf(`{"title":%q,"spec":"s","tasks":[%s]}`, title, strings.Join(parts, ","))
 }
 
 func addSeqGoal(t *testing.T, s *Store, data string) {

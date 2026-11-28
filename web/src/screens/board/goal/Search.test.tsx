@@ -33,7 +33,7 @@ it('keeps a filtered partial search unconfirmed rather than loading or confirmed
   fixture([], { path: '/tasks?project=A&view=goals&q=spec', projects: [{ id: 'A', name: 'Alpha' }], fetch: requests.fetch });
   await waitFor(() => expect(requests.calls).toHaveLength(1));
   await act(async () => requests.calls[0].reply({ q: 'spec', matches: [task('match')],
-    goals: [{ id: 'g', project: 'A', title: 'Partial goal', status: 'open', total: 1, done: 0 }],
+    goals: [{ id: 'G-7', project: 'A', title: 'Partial goal', status: 'open', total: 1, done: 0 }],
     projects: [{ id: 'B', name: 'Beta', error: 'unavailable' }], partial: true }));
   const table = await screen.findByRole('grid', { name: 'Goal별' });
   await userEvent.click(within(table).getByRole('button', { name: '상태 필터' }));
@@ -45,7 +45,7 @@ it('keeps a filtered partial search unconfirmed rather than loading or confirmed
 });
 it('resets transient status filter and order after project selection but preserves ordinary screen round trips', async () => {
   const view = fixture([task('a')], { path: '/tasks?project=A&view=goals' });
-  act(() => view.store.rows({ source: 'A', goals: [{ id: 'g', title: 'Active goal', seq: 1, status: 'open', total: 1, done: 0 }] }));
+  act(() => view.store.rows({ source: 'A', goals: [{ id: 'G-7', title: 'Active goal', seq: 1, status: 'open', total: 1, done: 0 }] }));
   const table = await screen.findByRole('grid', { name: 'Goal별' });
   await userEvent.click(within(table).getByRole('button', { name: 'ID' }));
   await userEvent.click(screen.getByRole('button', { name: '상태 필터' }));

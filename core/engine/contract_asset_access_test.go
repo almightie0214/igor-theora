@@ -21,13 +21,13 @@ func bubbleTestAssetAccess(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	f := newFixture(t, []graph.Task{{ID: "t1"}, {ID: "t2"}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "T-1"}, {ID: "T-2"}}, nil)
 	a := laneAttempt(t, f)
 	parent := a.runID
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
 	step := 0
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		step++
 		if step == 1 {
 			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "draft", "description": "draft", "body": "owned content"})), nil
@@ -38,13 +38,13 @@ func bubbleTestAssetAccess(t *testing.T) {
 	if err := f.e.implement(ctx, a); failure(err) != graph.Interrupted {
 		t.Fatalf("interrupted author: %v", err)
 	}
-	dir := filepath.Join(f.dir, ".theora", "agent-assets", "g1", "t1", "a1", fmt.Sprint(parent), "skills", "implementer", "draft")
+	dir := filepath.Join(f.dir, ".theora", "agent-assets", "G-1", "T-1", "a1", fmt.Sprint(parent), "skills", "implementer", "draft")
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("candidate: %v %v", entries, err)
 	}
 	alias := "{assets}/skills/implementer/draft/" + entries[0].Name() + "/draft.md"
-	continued, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, Round: 2, StartedAt: f.clock.Now()})
+	continued, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 2, StartedAt: f.clock.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func bubbleTestAssetAccess(t *testing.T) {
 	continuedSpec := f.e.agentSpecWith(f.ctx, a, "implementer", f.e.settings())
 	checkAssetReadRun(t, f, continuedSpec, alias, "owned content")
 	other := *a
-	other.task.ID = "t2"
+	other.task.ID = "T-2"
 	other.runID = continued + 1
 	otherSpec := f.e.agentSpecWith(f.ctx, &other, "implementer", f.e.settings())
 	checkAssetReadRun(t, f, otherSpec, alias, "tool_error:")
@@ -69,7 +69,7 @@ func bubbleTestAssetAccess(t *testing.T) {
 
 func checkAssetReadRun(t *testing.T, f *fixture, spec agent.Spec, alias, want string) {
 	step := 0
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		step++
 		if step == 1 {
 			return response(toolCall("read_file", map[string]any{"path": alias})), nil

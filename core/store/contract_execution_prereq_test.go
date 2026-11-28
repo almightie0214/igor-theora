@@ -39,7 +39,7 @@ func checkExecutionPrerequisites(t *testing.T) {
 		checkExecutionPrerequisiteState(t, s, ref, "", false, 4)
 		// The children finish before the next admitted prepare; the stored applied
 		// split remains present but no longer owns the new execution's base.
-		for _, item := range []graph.TaskRef{{GoalID: "g", ID: "small"}, {GoalID: "g", ID: "next"}, {GoalID: "outside", ID: "parked"}, {GoalID: "outside", ID: "other"}} {
+		for _, item := range []graph.TaskRef{{GoalID: "G-2", ID: "T-6"}, {GoalID: "G-2", ID: "T-7"}, {GoalID: "G-1", ID: "T-2"}, {GoalID: "G-1", ID: "T-3"}} {
 			if _, err := s.db.Exec("UPDATE tasks SET status='done',merged_commit='child' WHERE goal_id=? AND id=?", item.GoalID, item.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -58,7 +58,7 @@ func checkExecutionPrerequisites(t *testing.T) {
 		if _, err := s.RecordAttemptAdvice(t.Context(), ref, source, designAt()); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.UpdateGoal(t.Context(), []byte(`{"id":"g","goal":{"spec":"changed"}}`), "human"); err != nil {
+		if _, err := s.UpdateGoal(t.Context(), []byte(`{"id":"G-1","goal":{"spec":"changed"}}`), "human"); err != nil {
 			t.Fatal(err)
 		}
 		checkExecutionPrerequisiteState(t, s, ref, "", false, 0)

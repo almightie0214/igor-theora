@@ -3,11 +3,10 @@ package gitops
 import (
 	"context"
 	"errors"
-	"strings"
 )
 
 func (r *Repo) FastForwardTask(ctx context.Context, worktree, commit, previous string) error {
-	if !strings.HasPrefix(r.branch, "theora/") {
+	if !validTaskBranch(r.branch) {
 		return errors.New("fast-forward requires a task branch")
 	}
 	if err := commitID(commit); err != nil {

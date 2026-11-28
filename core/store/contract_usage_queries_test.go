@@ -53,12 +53,11 @@ func checkUsageAggregatesByGoalAndTask(t *testing.T) {
 	if got, err := s.Usage(ctx, ""); err != nil || len(got) != 0 {
 		t.Fatalf("empty usage: %+v, %v", got, err)
 	}
-	// Insert in reverse order so query ordering is observable. Each goal reuses task IDs, so a cross-goal join would inflate these totals.
-	for _, goal := range []string{"z", "a"} {
-		if err := s.AddGoal(ctx, graph.Goal{ID: goal, Title: goal, Spec: "spec"}, []graph.Task{
-			{GoalID: goal, ID: "z", Title: "z", Spec: "spec", Status: graph.ReadyStatus},
-			{GoalID: goal, ID: "a", Title: "a", Spec: "spec", Status: graph.ReadyStatus},
-			{GoalID: goal, ID: "empty", Title: "empty", Spec: "spec", Status: graph.ReadyStatus},
+	for _, title := range []string{"z", "a"} {
+		if err := s.AddGoal(ctx, graph.Goal{Title: title, Spec: "spec"}, []graph.Task{
+			{Title: "z", Spec: "spec", Status: graph.ReadyStatus},
+			{Title: "a", Spec: "spec", Status: graph.ReadyStatus},
+			{Title: "empty", Spec: "spec", Status: graph.ReadyStatus},
 		}, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -70,16 +69,16 @@ func checkUsageAggregatesByGoalAndTask(t *testing.T) {
 		want []UsageRow
 	}{
 		{"", []UsageRow{
-			{ID: "a", Runs: 4, Failed: 2, Input: 21, Cached: 12, Output: 9},
-			{ID: "z", Runs: 1, Input: 20, Cached: 12, Output: 8},
+			{ID: "G-1", Runs: 1, Input: 20, Cached: 12, Output: 8},
+			{ID: "G-2", Runs: 4, Failed: 2, Input: 21, Cached: 12, Output: 9},
 		}},
-		{"a", []UsageRow{
-			{ID: "a", Runs: 1, Failed: 1, Input: 7, Cached: 4, Output: 2},
-			{ID: "empty"},
-			{ID: "goal-review"},
-			{ID: "z", Runs: 3, Failed: 1, Input: 14, Cached: 8, Output: 7},
+		{"G-2", []UsageRow{
+			{ID: "T-5", Runs: 3, Failed: 1, Input: 14, Cached: 8, Output: 7},
+			{ID: "T-6", Runs: 1, Failed: 1, Input: 7, Cached: 4, Output: 2},
+			{ID: "T-7"},
+			{ID: "T-8"},
 		}},
-		{"z", []UsageRow{{ID: "a"}, {ID: "empty"}, {ID: "goal-review"}, {ID: "z", Runs: 1, Input: 20, Cached: 12, Output: 8}}},
+		{"G-1", []UsageRow{{ID: "T-1", Runs: 1, Input: 20, Cached: 12, Output: 8}, {ID: "T-2"}, {ID: "T-3"}, {ID: "T-4"}}},
 	} {
 		got, err := s.Usage(ctx, test.goal)
 		if err != nil || !reflect.DeepEqual(got, test.want) {
@@ -94,14 +93,14 @@ func checkUsageAggregatesByGoalAndTask(t *testing.T) {
 func checkUsageStoppedCheck(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	if err := s.AddGoal(ctx, graph.Goal{ID: "g", Title: "g", Spec: "s"}, []graph.Task{
-		{GoalID: "g", ID: "a", Title: "a", Spec: "s", Status: graph.ReadyStatus},
+	if err := s.AddGoal(ctx, graph.Goal{Title: "g", Spec: "s"}, []graph.Task{
+		{Title: "a", Spec: "s", Status: graph.ReadyStatus},
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
 	for _, failure := range []graph.Failure{graph.GateFailed, graph.StoppedCheck} {
-		id, err := s.StartRun(ctx, Run{GoalID: "g", TaskID: "a", Attempt: 1, Round: 1, Stage: "gate", StartedAt: at})
+		id, err := s.StartRun(ctx, Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Round: 1, Stage: "gate", StartedAt: at})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +108,7 @@ func checkUsageStoppedCheck(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := s.Usage(ctx, "g")
+	got, err := s.Usage(ctx, "G-1")
 	if err != nil || len(got) != 1 || got[0].Runs != 2 || got[0].Failed != 1 {
 		t.Fatalf("usage with stopped_check = %+v, %v; want runs=2 failed=1", got, err)
 	}
@@ -121,11 +120,11 @@ func seedUsageAggregation(t *testing.T, s *Store, at time.Time) {
 		goal, task, status, stage string
 		usage                     Usage
 	}{
-		{"z", "z", "succeeded", "retro", Usage{Input: 20, CachedInput: 12, Output: 8}},
-		{"a", "z", "succeeded", "implement", Usage{Input: 5, CachedInput: 2, Output: 3}},
-		{"a", "a", "failed", "implement", Usage{Input: 7, CachedInput: 4, Output: 2}},
-		{"a", "z", "failed", "implement", Usage{Input: 9, CachedInput: 6, Output: 4}},
-		{"a", "z", "running", "implement", Usage{}},
+		{"G-1", "T-1", "succeeded", "retro", Usage{Input: 20, CachedInput: 12, Output: 8}},
+		{"G-2", "T-5", "succeeded", "implement", Usage{Input: 5, CachedInput: 2, Output: 3}},
+		{"G-2", "T-6", "failed", "implement", Usage{Input: 7, CachedInput: 4, Output: 2}},
+		{"G-2", "T-5", "failed", "implement", Usage{Input: 9, CachedInput: 6, Output: 4}},
+		{"G-2", "T-5", "running", "implement", Usage{}},
 	} {
 		id, err := s.StartRun(ctx, Run{GoalID: test.goal, TaskID: test.task, Attempt: 1, Round: 1, Stage: test.stage, StartedAt: at})
 		if err != nil {
@@ -190,8 +189,8 @@ func checkUsageAfterFinish(t *testing.T) {
 
 func checkFinishedUsageTotals(t *testing.T, s *Store, at time.Time) {
 	ctx := context.Background()
-	wantUsageRows(t, s, "", []UsageRow{{ID: "g", Runs: 3, Failed: 1, Input: 48, Cached: 24, Output: 12}})
-	wantUsageRows(t, s, "g", []UsageRow{{ID: "a", Runs: 3, Failed: 1, Input: 48, Cached: 24, Output: 12}, {ID: "b"}, {ID: "goal-review"}})
+	wantUsageRows(t, s, "", []UsageRow{{ID: "G-1", Runs: 3, Failed: 1, Input: 48, Cached: 24, Output: 12}})
+	wantUsageRows(t, s, "G-1", []UsageRow{{ID: "T-1", Runs: 3, Failed: 1, Input: 48, Cached: 24, Output: 12}, {ID: "T-2"}, {ID: "T-3"}})
 	rows, err := s.AttemptLedger(ctx, at, at.Add(time.Hour))
 	if err != nil || len(rows) != 1 || rows[0].Implement != (Usage{Input: 48, CachedInput: 24, Output: 12}) {
 		t.Fatalf("attempt usage: %+v %v", rows, err)
@@ -225,11 +224,11 @@ func checkUsageAttributesLaneTokens(t *testing.T) {
 		}
 		recordUsage(t, s, id, usage, at)
 	}
-	if err := s.AddGoal(ctx, graph.Goal{ID: "idle", Title: "idle", Spec: "spec"}, []graph.Task{{GoalID: "idle", ID: "t", Title: "t", Spec: "spec", Status: graph.ReadyStatus}}, nil); err != nil {
+	if err := s.AddGoal(ctx, graph.Goal{Title: "idle", Spec: "spec"}, []graph.Task{{Title: "t", Spec: "spec", Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	wantUsageRows(t, s, "", []UsageRow{{ID: "g", Runs: 1, Failed: 1, Input: 60, Cached: 34, Output: 10}, {ID: "idle"}})
-	wantUsageRows(t, s, "g", []UsageRow{{ID: "a", Runs: 1, Failed: 1, Input: 60, Cached: 34, Output: 10}, {ID: "b"}, {ID: "goal-review"}})
+	wantUsageRows(t, s, "", []UsageRow{{ID: "G-1", Runs: 1, Failed: 1, Input: 60, Cached: 34, Output: 10}, {ID: "G-2"}})
+	wantUsageRows(t, s, "G-1", []UsageRow{{ID: "T-1", Runs: 1, Failed: 1, Input: 60, Cached: 34, Output: 10}, {ID: "T-2"}, {ID: "T-3"}})
 	wantUsageRows(t, s, LanesGoal, []UsageRow{{ID: LanesTask}})
 }
 
@@ -377,5 +376,5 @@ func noticePastBrief(t *testing.T, s *Store) {
 	designError(t, err, nil)
 }
 
-const noticeBriefRows = `INSERT INTO goals(id,title,spec,created_at) VALUES('theora-briefer','Telegram briefings','Reserved for brief runs','2026-01-01T00:00:00Z') ON CONFLICT(id) DO NOTHING;
- INSERT INTO tasks(goal_id,id,title,spec,status,blocked_reason,created_at,updated_at) VALUES('theora-briefer','briefer','Telegram briefings','Reserved for brief runs','blocked','closed: reserved for brief runs','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z') ON CONFLICT(goal_id,id) DO NOTHING`
+const noticeBriefRows = `INSERT INTO goals(id,title,spec,seq,created_at) VALUES('G-11','Telegram briefings','Reserved for brief runs',11,'2026-01-01T00:00:00Z') ON CONFLICT(id) DO NOTHING;
+ INSERT INTO tasks(goal_id,id,title,spec,status,blocked_reason,seq,created_at,updated_at) VALUES('G-11','T-12','Telegram briefings','Reserved for brief runs','blocked','closed: reserved for brief runs',12,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z') ON CONFLICT(goal_id,id) DO NOTHING`

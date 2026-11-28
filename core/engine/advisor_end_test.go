@@ -19,7 +19,7 @@ func checkAttemptAdviceEnd(t *testing.T) {
 		t.Run(row.name, fixtureBubble(func(t *testing.T) {
 			f, a, source := attemptAdviceFixture(t, "capture", graph.InternalError, "{}")
 			entered, release := make(chan struct{}), make(chan struct{})
-			f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 				close(entered)
 				select {
 				case <-release:
@@ -35,9 +35,9 @@ func checkAttemptAdviceEnd(t *testing.T) {
 			awaitSignal(t, f.waitCtx, entered)
 			switch row.name {
 			case "selection":
-				scopeSQL(t, f, `UPDATE tasks SET execution_selected=0 WHERE goal_id='g1' AND id='t1'`)
+				scopeSQL(t, f, `UPDATE tasks SET execution_selected=0 WHERE goal_id='G-1' AND id='T-1'`)
 			case "generation":
-				scopeSQL(t, f, `UPDATE tasks SET command_generation=command_generation+1 WHERE goal_id='g1' AND id='t1'`)
+				scopeSQL(t, f, `UPDATE tasks SET command_generation=command_generation+1 WHERE goal_id='G-1' AND id='T-1'`)
 			default:
 				if err := os.WriteFile(filepath.Join(f.dir, ".theora", "decisions"), []byte("not a directory"), 0600); err != nil {
 					t.Fatal(err)

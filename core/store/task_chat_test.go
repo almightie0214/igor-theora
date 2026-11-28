@@ -122,7 +122,7 @@ func checkTaskQuestionSettings(t *testing.T, a, b *Store, id, run, question, fir
 
 func checkTaskQuestionOther(t *testing.T, s *Store, ref graph.TaskRef, question, chat int64, at time.Time) {
 	ctx := context.Background()
-	other := graph.TaskRef{GoalID: ref.GoalID, ID: "b"}
+	other := graph.TaskRef{GoalID: ref.GoalID, ID: "T-2"}
 	if _, _, err := s.seedTaskQuestion(ctx, other, question, "", "sandbox", taskQuestionBody, at); err == nil {
 		t.Fatal("linked a question to another task")
 	}
@@ -136,7 +136,7 @@ func checkTaskQuestionOther(t *testing.T, s *Store, ref graph.TaskRef, question,
 	if id != chat {
 		t.Fatal("two Tasks of the same Goal need one room", id, chat)
 	}
-	inputCount(t, s.db, `SELECT count(*) FROM design_chats WHERE goal_id='g'`, 1)
+	inputCount(t, s.db, `SELECT count(*) FROM design_chats WHERE goal_id='G-1'`, 1)
 	_, turns := readDesignChat(t, s, id)
 	if len(turns) != 3 || !reflect.DeepEqual(turns[0].TaskQuestionTask, ref) || !reflect.DeepEqual(turns[2].TaskQuestionTask, other) || turns[2].TaskQuestionSeq != seq {
 		t.Fatal("shared room did not retain per-question Task provenance", turns)
@@ -178,7 +178,7 @@ func checkTaskQuestionFailure(t *testing.T) {
 		body string
 	}{
 		{graph.TaskRef{}, question, "sandbox", taskQuestionBody},
-		{graph.TaskRef{GoalID: "g", ID: "b"}, question, "sandbox", taskQuestionBody},
+		{graph.TaskRef{GoalID: "G-1", ID: "T-2"}, question, "sandbox", taskQuestionBody},
 		{ref, question + 1000, "sandbox", taskQuestionBody},
 		{ref, question, "wrong", taskQuestionBody},
 		{ref, question, "sandbox", " "},
@@ -327,7 +327,7 @@ func setTaskQuestionResetState(t *testing.T, s *Store, ref graph.TaskRef, chat, 
 		_, err = s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id=? AND id=?`, ref.GoalID, ref.ID)
 	case "different goal":
 		addGoalText(t, s, seqGoal("other", "work"))
-		_, err = s.db.Exec(`UPDATE design_chats SET goal_id='other' WHERE id=?`, chat)
+		_, err = s.db.Exec(`UPDATE design_chats SET goal_id='G-2' WHERE id=?`, chat)
 	case "different kind":
 		_, err = s.db.Exec(`UPDATE design_turns SET kind='' WHERE id=?`, turn)
 	}

@@ -467,7 +467,7 @@ func checkDraftSchema(t *testing.T) {
 		}
 		checkDraftSchemaObject(t, schema, "", map[string]string{"id": "string", "design": "string", "edits": "array", "goal": "object"})
 		goal := schema.Properties["goal"]
-		checkDraftSchemaObject(t, goal, "id title spec", map[string]string{
+		checkDraftSchemaObject(t, goal, "title spec", map[string]string{
 			"id": "string", "title": "string", "summary": "string", "defect_of": "string", "related_goals": "array", "spec": "string", "tasks": "array",
 		})
 		if items := goal.Properties["related_goals"].Items; items == nil || items.Type != "string" {
@@ -477,7 +477,7 @@ func checkDraftSchema(t *testing.T) {
 		if task == nil {
 			t.Fatal("tasks items missing")
 		}
-		checkDraftSchemaObject(t, *task, "id title spec touches", map[string]string{
+		checkDraftSchemaObject(t, *task, "title spec touches", map[string]string{
 			"id": "string", "title": "string", "spec": "string", "deps": "array", "touches": "array", "allowed": "array", "checks": "array", "brief": "object",
 		})
 		for _, name := range []string{"deps", "touches", "allowed"} {

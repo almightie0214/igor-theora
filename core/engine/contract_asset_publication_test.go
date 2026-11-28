@@ -37,13 +37,13 @@ func bubbleCheckAssetPublished(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	f := newFixture(t, oneTask(), nil)
 	target := filepath.Join(home, ".theora", "skills", "implementer", "publish-test.md")
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "publish-test", "description": "publication", "body": "reviewed bytes"})), nil
 		}
 		return writeSubmit("t1.txt", "candidate"), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		if _, err := os.Stat(target); !os.IsNotExist(err) {
 			t.Errorf("candidate exposed before review: %v", err)
 		}
@@ -68,7 +68,7 @@ func bubbleCheckAssetPublished(t *testing.T) {
 func assertAssetResults(t *testing.T, f *fixture, want []string) {
 	var statuses []string
 	var request *assetRequest
-	for _, run := range f.runs("t1") {
+	for _, run := range f.runs("T-1") {
 		events, err := f.db.Events(f.ctx, run.ID)
 		if err != nil {
 			t.Fatal(err)
@@ -101,8 +101,8 @@ func assertAssetResults(t *testing.T, f *fixture, want []string) {
 }
 
 func assertAssetReviewTarget(t *testing.T, f *fixture, request *assetRequest) {
-	a := &attemptState{task: f.task("t1")}
-	if err := loadAssetCapture(a, f.runs("t1")); err != nil {
+	a := &attemptState{task: f.task("T-1")}
+	if err := loadAssetCapture(a, f.runs("T-1")); err != nil {
 		t.Fatal(err)
 	}
 	if request == nil || request.Manifest != a.assetManifest || request.Digest != a.assetDigest || request.Root != a.assetRoot {
@@ -138,8 +138,8 @@ func bubbleCheckAssetBeforeDone(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	f := newFixture(t, oneTask(), nil)
-	f.provider.set("t1/implementer", publicationScript("not yet done"))
-	task, a := seedTaskImplementRun(t, f, "t1")
+	f.provider.set("T-1/implementer", publicationScript("not yet done"))
+	task, a := seedTaskImplementRun(t, f, "T-1")
 	if err := f.e.implement(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func bubbleCheckAssetBeforeDone(t *testing.T) {
 	if err := f.e.roundStages(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	review := runsAt(f.runs("t1"), "review")
+	review := runsAt(f.runs("T-1"), "review")
 	if err := f.e.requestAssets(f.ctx, task, review[len(review)-1].ID, a.candidate); err != nil {
 		t.Fatal(err)
 	}
@@ -159,11 +159,11 @@ func bubbleCheckAssetBeforeDone(t *testing.T) {
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if f.task("t1").Status == graph.Done {
+	if f.task("T-1").Status == graph.Done {
 		t.Fatal("reset completed fixture before check")
 	}
 	f.tick()
-	if f.task("t1").Status == graph.Done {
+	if f.task("T-1").Status == graph.Done {
 		t.Fatal("fixture unexpectedly completed")
 	}
 	assertPendingAssets(t, f, 0)
@@ -187,15 +187,15 @@ func bubbleCheckAssetPendingReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := newFixture(t, oneTask(), nil)
-	f.provider.set("t1/implementer", publicationScript("pending bytes"))
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", publicationScript("pending bytes"))
+	f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		if err := os.WriteFile(parent, []byte("block"), 0600); err != nil {
 			return codex.Response{}, err
 		}
 		return passReview(), nil
 	})
 	f.done()
-	task := f.task("t1")
+	task := f.task("T-1")
 	if task.Status != graph.Done {
 		t.Fatal(task)
 	}
@@ -210,7 +210,7 @@ func bubbleCheckAssetPendingReset(t *testing.T) {
 func pendingAssetRequest(t *testing.T, f *fixture) assetRequest {
 	var req assetRequest
 	var results int
-	for _, run := range f.runs("t1") {
+	for _, run := range f.runs("T-1") {
 		events, err := f.db.Events(f.ctx, run.ID)
 		if err != nil {
 			t.Fatal(err)
@@ -311,7 +311,7 @@ func bubbleCheckAssetProjectCollision(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	first := newFixture(t, oneTask(), nil)
-	first.provider.set("t1/implementer", publicationScript("first project"))
+	first.provider.set("T-1/implementer", publicationScript("first project"))
 	first.done()
 	target := filepath.Join(os.Getenv("HOME"), ".theora", "skills", "implementer", "shared.md")
 	before, err := os.ReadFile(target)
@@ -322,8 +322,8 @@ func bubbleCheckAssetProjectCollision(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := newFixture(t, oneTask(), nil)
-	second.provider.set("t1/implementer", publicationScript("second project"))
-	second.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	second.provider.set("T-1/implementer", publicationScript("second project"))
+	second.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		if err := os.WriteFile(target, before, 0600); err != nil {
 			return codex.Response{}, err
 		}
@@ -353,13 +353,13 @@ func bubbleCheckAssetPartial(t *testing.T) {
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	home := filepath.Join(os.Getenv("HOME"), ".theora")
 	f := newFixture(t, oneTask(), nil)
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("save_skill", map[string]any{"role": "implementer", "name": "first", "description": "first", "body": "skill bytes"}), toolCall("save_tool", map[string]any{"name": "second", "description": "second", "files": []map[string]string{{"path": "source.txt", "content": "tool bytes"}}})), nil
 		}
 		return writeSubmit("t1.txt", "candidate"), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		if err := os.MkdirAll(home, 0700); err != nil {
 			return codex.Response{}, err
 		}
@@ -396,10 +396,10 @@ func bubbleCheckAssetRejected(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	prepareAttemptChoices(t, f)
 
-	f.provider.set("t1/implementer", publicationScript("rejected bytes"))
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) { return rejectReview(), nil })
+	f.provider.set("T-1/implementer", publicationScript("rejected bytes"))
+	f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) { return rejectReview(), nil })
 	f.until(func() bool {
-		reviews := runsAt(f.runs("t1"), "review")
+		reviews := runsAt(f.runs("T-1"), "review")
 		return len(reviews) != 0 && reviews[0].Failure == graph.ReviewRejected && !reviews[0].FinishedAt.IsZero()
 	})
 	target := filepath.Join(os.Getenv("HOME"), ".theora", "skills", "implementer", "shared.md")
@@ -417,7 +417,7 @@ func bubbleCheckAssetRevised(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	f := newFixture(t, oneTask(), nil)
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 || n == 2 {
 			body := "rejected bytes"
 			if n == 2 {
@@ -432,12 +432,12 @@ func bubbleCheckAssetRevised(t *testing.T) {
 		return response(toolCall("submit", args)), nil
 	})
 	var snapshots [2]*attemptState
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n > 1 {
 			return codex.Response{}, fmt.Errorf("unexpected review %d", n)
 		}
-		a := &attemptState{task: f.task("t1")}
-		if err := loadAssetCapture(a, f.runs("t1")); err != nil {
+		a := &attemptState{task: f.task("T-1")}
+		if err := loadAssetCapture(a, f.runs("T-1")); err != nil {
 			return codex.Response{}, err
 		}
 		var assets []reviewAsset
@@ -453,9 +453,9 @@ func bubbleCheckAssetRevised(t *testing.T) {
 		}
 		return passReview(1), nil
 	})
-	f.until(func() bool { task := f.task("t1"); return task.Status == graph.Done || task.Status == graph.Blocked })
-	if f.task("t1").Status != graph.Done || snapshots[0] == nil || snapshots[1] == nil {
-		t.Fatalf("revision not completed: %+v %s", f.task("t1"), f.log.String())
+	f.until(func() bool { task := f.task("T-1"); return task.Status == graph.Done || task.Status == graph.Blocked })
+	if f.task("T-1").Status != graph.Done || snapshots[0] == nil || snapshots[1] == nil {
+		t.Fatalf("revision not completed: %+v %s", f.task("T-1"), f.log.String())
 	}
 	assertAssetResults(t, f, []string{"published", "published"})
 	for path, want := range map[string]string{
@@ -491,19 +491,19 @@ func bubbleCheckAssetStopped(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
 	f := newFixture(t, oneTask(), nil)
-	f.provider.set("t1/implementer", publicationScript("stopped bytes"))
+	f.provider.set("T-1/implementer", publicationScript("stopped bytes"))
 	entered := make(chan struct{})
-	f.provider.set("t1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(entered)
 		<-ctx.Done()
 		return codex.Response{}, ctx.Err()
 	})
 	clearSelection(t, f)
-	selectExecution(t, f, "task", "start", "g1/t1")
+	selectExecution(t, f, "task", "start", "G-1/T-1")
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	selectExecution(t, f, "task", "stop", "g1/t1")
-	f.until(func() bool { return f.task("t1").Status == graph.Paused })
+	selectExecution(t, f, "task", "stop", "G-1/T-1")
+	f.until(func() bool { return f.task("T-1").Status == graph.Paused })
 	target := filepath.Join(os.Getenv("HOME"), ".theora", "skills", "implementer", "shared.md")
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatalf("stopped asset exposed: %v", err)
@@ -517,15 +517,15 @@ func checkAssetComparePublication(t *testing.T) {
 func bubbleCheckAssetComparePublication(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
-	f := newCompareFixture(t, "t1")
-	f.provider.set("t1/arm-a", publicationScript("comparison bytes"))
+	f := newCompareFixture(t, "T-1")
+	f.provider.set("T-1/arm-a", publicationScript("comparison bytes"))
 	f.done()
 	target := filepath.Join(os.Getenv("HOME"), ".theora", "skills", "implementer", "shared.md")
 	data, err := os.ReadFile(target)
 	if err != nil || !strings.Contains(string(data), "comparison bytes") {
 		t.Fatal(target, string(data), err, f.log.String())
 	}
-	if task := f.task("t1"); task.MergedCommit == "" || task.Status != graph.Done {
+	if task := f.task("T-1"); task.MergedCommit == "" || task.Status != graph.Done {
 		t.Fatal(task)
 	}
 }

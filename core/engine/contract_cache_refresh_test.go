@@ -75,7 +75,7 @@ func checkCacheSnapshot(t *testing.T) {
 func checkCacheSnapshotMode(t *testing.T, provider, mode string) {
 	f := newFixture(t, oneTask(), nil)
 	at := f.clock.Now()
-	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, Round: 1, StartedAt: at})
+	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 1, StartedAt: at})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func checkRoundCacheHistory(t *testing.T, mode string) {
 		}}
 		f.deps.Git = submitGit
 	}
-	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			close(reviewEntered)
 			select {
@@ -177,7 +177,7 @@ func checkRoundCacheHistory(t *testing.T, mode string) {
 		}
 		return passPacketReview(req), nil
 	})
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if submitGit != nil && !req.Refresh {
 			submitGit.armed.Store(true)
 		}
@@ -265,7 +265,7 @@ func checkCacheContinued(t *testing.T, record cacheObservation, mode string) {
 }
 
 func checkCacheHistoryRecords(t *testing.T, f *fixture, mode string) {
-	runs := runsAt(f.runs("t1"), "implement")
+	runs := runsAt(f.runs("T-1"), "implement")
 	if len(runs) != 2 {
 		t.Fatalf("implement runs=%+v", runs)
 	}

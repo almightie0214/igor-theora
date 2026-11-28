@@ -61,7 +61,7 @@ func checkTaskAnswerAccept(t *testing.T) {
 	defer func() { s.Close() }()
 	f := newTaskAnswer(t, s)
 	ctx, at := context.Background(), designAt()
-	other := graph.TaskRef{GoalID: f.ref.GoalID, ID: "b"}
+	other := graph.TaskRef{GoalID: f.ref.GoalID, ID: "T-2"}
 	later := goalRoomQuestion(t, s, other)
 	chat, display, err := s.seedTaskQuestion(ctx, other, later, "", "sandbox", "second task", at)
 	designError(t, err, nil)
@@ -274,9 +274,9 @@ func setInvalidTaskAnswer(t *testing.T, s *Store, f taskAnswerFixture, state str
 		"cancelled":        `UPDATE design_turns SET delivery='cancelled' WHERE id=?`,
 		"steered":          `UPDATE design_turns SET delivery='steered' WHERE id=?`,
 		"closed run":       `UPDATE runs SET status='interrupted' WHERE id=?`,
-		"done":             `UPDATE tasks SET status='done' WHERE goal_id='g' AND id='a'`,
-		"closed":           `UPDATE tasks SET status='blocked',blocked_reason='closed: end' WHERE goal_id='g' AND id='a'`,
-		"retired":          `UPDATE tasks SET attempt=2 WHERE goal_id='g' AND id='a'`,
+		"done":             `UPDATE tasks SET status='done' WHERE goal_id='G-1' AND id='T-1'`,
+		"closed":           `UPDATE tasks SET status='blocked',blocked_reason='closed: end' WHERE goal_id='G-1' AND id='T-1'`,
+		"retired":          `UPDATE tasks SET attempt=2 WHERE goal_id='G-1' AND id='T-1'`,
 	}[state]
 	if query != "" {
 		arg := f.turn
@@ -289,7 +289,7 @@ func setInvalidTaskAnswer(t *testing.T, s *Store, f taskAnswerFixture, state str
 	switch state {
 	case "other goal":
 		addGoalText(t, s, seqGoal("other", "a"))
-		f.question = goalRoomQuestion(t, s, graph.TaskRef{GoalID: "other", ID: "a"})
+		f.question = goalRoomQuestion(t, s, graph.TaskRef{GoalID: "G-2", ID: "T-4"})
 	case "wrong run":
 		f.run++
 	case "pending steer":
@@ -368,10 +368,10 @@ func checkTaskAnswerState(t *testing.T, state string) {
 	s := newStore(t)
 	f := newTaskAnswer(t, s)
 	query := map[string]string{
-		"user_stop":            `UPDATE tasks SET status='paused',pause_reason='user_stop' WHERE goal_id='g' AND id='a'`,
-		"answer_wait":          `UPDATE tasks SET status='paused',pause_reason='answer_wait',execution_selected=1 WHERE goal_id='g' AND id='a'`,
-		"deselected":           `UPDATE tasks SET execution_selected=0 WHERE goal_id='g' AND id='a'`,
-		"interrupted question": `UPDATE runs SET status='interrupted' WHERE goal_id='g' AND task_id='a' AND stage='implement'`,
+		"user_stop":            `UPDATE tasks SET status='paused',pause_reason='user_stop' WHERE goal_id='G-1' AND id='T-1'`,
+		"answer_wait":          `UPDATE tasks SET status='paused',pause_reason='answer_wait',execution_selected=1 WHERE goal_id='G-1' AND id='T-1'`,
+		"deselected":           `UPDATE tasks SET execution_selected=0 WHERE goal_id='G-1' AND id='T-1'`,
+		"interrupted question": `UPDATE runs SET status='interrupted' WHERE goal_id='G-1' AND task_id='T-1' AND stage='implement'`,
 	}[state]
 	_, err := s.db.Exec(query)
 	designError(t, err, nil)

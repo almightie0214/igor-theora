@@ -124,11 +124,11 @@ it('resolves project and Goal links inside markdown work event bodies using shel
   await user.click(screen.getByText('모델 · links'));
   await waitFor(() => expect(f.requests.calls).toHaveLength(1));
   await act(async () => f.requests.calls[0].reply({
-    text: 'theora://design/2?project=Alpha theora://goal/g-work',
+    text: 'theora://design/2?project=Alpha theora://goal/G-7',
     format: 'markdown',
   }));
   expect(screen.getByRole('link', { name: 'Alpha 대화 2' }).getAttribute('href')).toBe('/design/2?source=A');
-  await user.click(screen.getByRole('link', { name: 'Goal g-work' }));
-  expect(location.pathname).toBe('/goal/g-work');
+  await user.click(screen.getByRole('link', { name: 'Goal G-7' }));
+  expect(location.pathname).toBe('/goal/G-7');
   expect(new URLSearchParams(location.search).get('source')).toBe('B');
 });

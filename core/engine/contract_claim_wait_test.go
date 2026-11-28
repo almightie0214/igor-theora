@@ -16,24 +16,24 @@ func caseClaimsPreventStart(t *testing.T) {
 	t.Run("active owner", parallelFixtureBubble(func(t *testing.T) {
 		f, release := claimWaitFixture(t)
 		claimWaitPath(t, f)
-		addExecutionGoal(t, f, "other", controlTasks("t2"), nil)
-		entered, _ := holdVacant(f, "t2")
+		addExecutionGoal(t, f, "G-2", controlTasks("T-2"), nil)
+		entered, _ := holdVacant(f, "T-2")
 		f.tick()
-		b := reviewTask(f, "other", "t2")
+		b := reviewTask(f, "G-2", "T-2")
 		if b.Status != graph.ReadyStatus || b.Attempt != 0 {
 			t.Fatalf("claim did not keep candidate ready: %+v", b)
 		}
 		checkClaimWait(t, f, b)
 
-		j := f.e.active[taskKey{"g1", "t1"}]
+		j := f.e.active[taskKey{"G-1", "T-1"}]
 		release <- struct{}{}
 		awaitAttempt(f, j)
 		f.tick()
 		awaitSignal(t, f.waitCtx, entered)
-		if f.task("t1").Status != graph.Done || reviewTask(f, "other", "t2").Status != graph.Running {
-			t.Fatal("claim owner completion did not admit waiting Task", f.task("t1"), reviewTask(f, "other", "t2"))
+		if f.task("T-1").Status != graph.Done || reviewTask(f, "G-2", "T-2").Status != graph.Running {
+			t.Fatal("claim owner completion did not admit waiting Task", f.task("T-1"), reviewTask(f, "G-2", "T-2"))
 		}
-		if len(readState(t, f).TouchWaits["other/t2"]) != 0 {
+		if len(readState(t, f).TouchWaits["G-2/T-2"]) != 0 {
 			t.Fatal("started Task retained a claim wait", readState(t, f).TouchWaits)
 		}
 	}))
@@ -52,47 +52,47 @@ func caseSharedClaimRestart(t *testing.T) {
 
 func checkSharedClaimRestart(t *testing.T, paused bool) {
 	f := sharedClaimRestartFixture(t)
-	addExecutionGoal(t, f, "other", []graph.Task{{ID: "t3", Touches: []string{"vendor/shared.js"}, Allowed: []string{"t3.txt", "vendor/shared.js"}}}, nil)
-	setSchedulingPriority(t, f, []string{"other"})
+	addExecutionGoal(t, f, "G-2", []graph.Task{{ID: "T-4", Touches: []string{"vendor/shared.js"}, Allowed: []string{"t4.txt", "vendor/shared.js"}}}, nil)
+	setSchedulingPriority(t, f, []string{"G-2"})
 	if paused {
 		for _, event := range []graph.Event{{Kind: graph.DependenciesDone, AllDependenciesDone: true}, {Kind: graph.AttemptStarted}, {Kind: graph.UserStopped}} {
-			designOK(t, f.e.transition(f.ctx, reviewTask(f, "other", "t3"), event))
+			designOK(t, f.e.transition(f.ctx, reviewTask(f, "G-2", "T-4"), event))
 		}
 	}
-	a, releaseA := holdReviewFile(f, "t1", "t1.txt")
-	b, releaseB := holdReviewFile(f, "t2", "t2.txt")
-	c, releaseC := holdReviewFile(f, "t3", "t3.txt")
+	a, releaseA := holdReviewFile(f, "T-1", "t1.txt")
+	b, releaseB := holdReviewFile(f, "T-2", "t2.txt")
+	c, releaseC := holdReviewFile(f, "T-4", "t4.txt")
 	f.tick()
-	first := onlyClaimJob(t, f, "g1", "t1")
+	first := onlyClaimJob(t, f, "G-1", "T-1")
 	awaitSignal(t, f.waitCtx, a)
-	waiting := f.runs("t2")
+	waiting := f.runs("T-2")
 	f.tick()
-	if onlyClaimJob(t, f, "g1", "t1") != first || !reflect.DeepEqual(waiting, f.runs("t2")) {
+	if onlyClaimJob(t, f, "G-1", "T-1") != first || !reflect.DeepEqual(waiting, f.runs("T-2")) {
 		t.Fatal("running owner did not exclude other resumes and new starts", f.e.active)
 	}
-	if got := readState(t, f).TouchWaits["g1/t2"]; !reflect.DeepEqual(got, []string{"g1/t1"}) {
+	if got := readState(t, f).TouchWaits["G-1/T-2"]; !reflect.DeepEqual(got, []string{"G-1/T-1"}) {
 		t.Fatal("waiting resume did not report live owner", got)
 	}
 	close(releaseA)
 	awaitAttempt(f, first)
 	f.tick()
-	second := onlyClaimJob(t, f, "g1", "t2")
-	if f.task("t1").Status != graph.Done {
+	second := onlyClaimJob(t, f, "G-1", "T-2")
+	if f.task("T-1").Status != graph.Done {
 		t.Fatal("second owner did not resume ahead of higher-priority new start", f.e.active)
 	}
 	awaitSignal(t, f.waitCtx, b)
 	close(releaseB)
 	awaitAttempt(f, second)
 	f.tick()
-	third := onlyClaimJob(t, f, "other", "t3")
-	if f.task("t2").Status != graph.Done {
+	third := onlyClaimJob(t, f, "G-2", "T-4")
+	if f.task("T-2").Status != graph.Done {
 		t.Fatal("new start did not follow completed owners", f.e.active)
 	}
 	awaitSignal(t, f.waitCtx, c)
 	close(releaseC)
 	awaitAttempt(f, third)
 	f.done()
-	for _, id := range []string{"t1", "t2"} {
+	for _, id := range []string{"T-1", "T-2"} {
 		if task := f.task(id); task.Status != graph.Done || task.Attempt != 1 || len(task.Claims) != 0 {
 			t.Fatal("sequential resume changed attempt or retained completed claims", task)
 		}
@@ -110,15 +110,15 @@ func onlyClaimJob(t *testing.T, f *fixture, goal, id string) *job {
 
 func sharedClaimRestartFixture(t *testing.T) *fixture {
 	f := newFixture(t, []graph.Task{
-		{ID: "t1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}},
-		{ID: "t2", Touches: []string{"t2.txt"}, Allowed: []string{"t2.txt"}},
+		{ID: "T-1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}},
+		{ID: "T-2", Touches: []string{"t2.txt"}, Allowed: []string{"t2.txt"}},
 	}, nil)
 	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Judge only this request. ", 180))
 	f.write(".theora/roles/advisor/tools.md", "Read only; end with submit_advice.")
 	f.e.deps.Limits.SharedPaths = []string{"vendor/"}
 	started, ask := make(chan struct{}, 2), make(chan struct{})
 	outputs := make([]chan string, 2)
-	for i, id := range []string{"t1", "t2"} {
+	for i, id := range []string{"T-1", "T-2"} {
 		outputs[i] = make(chan string, 1)
 		f.provider.set(id+"/implementer", touchClaimScript(started, ask, outputs[i], []string{"vendor/shared.js"}))
 		f.provider.set(id+"/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -154,26 +154,26 @@ func sharedClaimRestartFixture(t *testing.T) *fixture {
 func checkJoblessClaimOwner(t *testing.T) {
 	f, _ := claimWaitFixture(t)
 	claimWaitPath(t, f)
-	first := runsAt(f.runs("t1"), "implement")[0]
-	j := f.e.active[taskKey{"g1", "t1"}]
+	first := runsAt(f.runs("T-1"), "implement")[0]
+	j := f.e.active[taskKey{"G-1", "T-1"}]
 	j.cancel()
 	awaitAttempt(f, j)
 	if err := f.e.collect(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	addExecutionGoal(t, f, "other", controlTasks("t2"), nil)
-	setSchedulingPriority(t, f, []string{"other"})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	addExecutionGoal(t, f, "G-2", controlTasks("T-2"), nil)
+	setSchedulingPriority(t, f, []string{"G-2"})
 	f.e.deps.Limits.MaxParallelTasks = 1
-	entered, _ := holdVacant(f, "t1")
+	entered, _ := holdVacant(f, "T-1")
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	b := reviewTask(f, "other", "t2")
+	b := reviewTask(f, "G-2", "T-2")
 	if b.Status != graph.ReadyStatus || b.Attempt != 0 {
 		t.Fatalf("jobless claim bypassed: %+v", b)
 	}
 	checkClaimWait(t, f, b)
-	checkContinuedAttempt(t, f, "t1", first)
+	checkContinuedAttempt(t, f, "T-1", first)
 	if len(f.e.active) != 1 {
 		t.Fatalf("jobless resume did not consume exactly one slot: %+v", f.e.active)
 	}
@@ -188,7 +188,7 @@ func caseClaimStartRace(t *testing.T) {
 		}
 		t.Run(name, parallelFixtureBubble(func(t *testing.T) {
 			f, _ := claimWaitFixture(t)
-			addExecutionGoal(t, f, "other", controlTasks("t2"), nil)
+			addExecutionGoal(t, f, "G-2", controlTasks("T-2"), nil)
 			if err := f.e.readControl(f.ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -196,22 +196,22 @@ func caseClaimStartRace(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			b := reviewTask(f, "other", "t2")
+			b := reviewTask(f, "G-2", "T-2")
 			if paused {
 				if err := f.e.transition(f.ctx, b, graph.Event{Kind: graph.AttemptStarted}); err != nil {
 					t.Fatal(err)
 				}
-				b = reviewTask(f, "other", "t2")
+				b = reviewTask(f, "G-2", "T-2")
 				if err := f.e.transition(f.ctx, b, graph.Event{Kind: graph.UserStopped}); err != nil {
 					t.Fatal(err)
 				}
-				b = reviewTask(f, "other", "t2")
+				b = reviewTask(f, "G-2", "T-2")
 			}
 			running, err := f.db.RunningTasks(f.ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := graph.Startable(ready, running, nil); len(got) != 1 || got[0].GoalID != "other" || got[0].ID != "t2" {
+			if got := graph.Startable(ready, running, nil); len(got) != 1 || got[0].GoalID != "G-2" || got[0].ID != "T-2" {
 				t.Fatalf("old admission did not select B: %+v", got)
 			}
 			claimWaitPath(t, f)
@@ -227,7 +227,7 @@ func caseClaimStartRace(t *testing.T) {
 
 func claimWaitFixture(t *testing.T) (*fixture, chan<- struct{}) {
 	f := newFixture(t, oneTask(), nil)
-	entered, release := holdVacant(f, "t1")
+	entered, release := holdVacant(f, "T-1")
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
 	return f, release
@@ -235,7 +235,7 @@ func claimWaitFixture(t *testing.T) (*fixture, chan<- struct{}) {
 
 func claimWaitPath(t *testing.T, f *fixture) {
 	t.Helper()
-	runs := runsAt(f.runs("t1"), "implement")
+	runs := runsAt(f.runs("T-1"), "implement")
 	holders, err := f.db.ClaimPaths(f.ctx, runs[len(runs)-1].ID, []string{"t2.txt"}, nil, f.clock.Now())
 	if err != nil || len(holders) != 0 {
 		t.Fatalf("uncontested claim: holders=%+v err=%v", holders, err)
@@ -258,7 +258,7 @@ func checkClaimNotStarted(t *testing.T, f *fixture, before graph.Task) {
 func checkClaimWait(t *testing.T, f *fixture, before graph.Task) {
 	t.Helper()
 	checkClaimNotStarted(t, f, before)
-	if got := readState(t, f).TouchWaits["other/t2"]; !reflect.DeepEqual(got, []string{"g1/t1"}) {
+	if got := readState(t, f).TouchWaits["G-2/T-2"]; !reflect.DeepEqual(got, []string{"G-1/T-1"}) {
 		t.Fatalf("claim owner missing in run.state touch_waits: %+v", got)
 	}
 }

@@ -73,7 +73,7 @@ func checkReviewExecutionCase(t *testing.T, mode string) {
 		designOK(t, agent.WriteRunOutput(dir, "check", "r2 full output"))
 	}
 	reading := false
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if mode == "browser output" {
 			if !reading {
 				reading = true
@@ -112,7 +112,7 @@ func checkReviewExecutionCase(t *testing.T, mode string) {
 	}
 	// The same durable rows feed a new engine's resume and review packet.
 	f.e = New(f.deps)
-	resumed, err := f.e.resume(f.ctx, f.task("t1"))
+	resumed, err := f.e.resume(f.ctx, f.task("T-1"))
 	designOK(t, err)
 	if resumed == nil {
 		t.Fatal("resume missing")
@@ -160,7 +160,7 @@ func seedCheckedSubmission(t *testing.T, f *fixture, a *attemptState, mode strin
 	if mode == "browser output" {
 		seedBrowserOutput(t, f, a, spec)
 	}
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "first\n"}), toolCall("submit", agent.Submit{Summary: "first", TestsRun: []string{ref}})), nil
 	})
 	if strings.HasPrefix(mode, "legacy") {
@@ -270,7 +270,7 @@ func checkForeignReferences(t *testing.T, f *fixture, a *attemptState, spec agen
 func runReferenceSubmits(t *testing.T, f *fixture, spec agent.Spec, invalid, valid []string) {
 	t.Helper()
 	step := 0
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if step > 0 {
 			out := req.Items[len(req.Items)-1].Output
 			if !strings.HasPrefix(out, "tool_error: submit tests_run rejected:") {

@@ -66,7 +66,7 @@ func checkReadDenySettings(t *testing.T, f *fixture, spec agent.Spec, path strin
 	t.Helper()
 	observed := false
 	step := 0
-	f.provider.set("t1/"+spec.Model, func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/"+spec.Model, func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		step++
 		if step == 1 {
 			return response(toolCall("read_file", map[string]any{"path": path})), nil
@@ -88,7 +88,7 @@ func checkReadDenyMissingHome(t *testing.T) {
 	t.Setenv("HOME", "")
 	t.Setenv("USERPROFILE", "")
 	f := newFixture(t, oneTask(), nil)
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	spec := f.e.roleSpec(f.ctx, a, "implementer", f.e.settings())
 	if !spec.OutsideReadOff || !strings.Contains(f.log.String(), `"level":"WARN"`) {
 		t.Fatalf("missing home must disable outside reads and warn: off=%v log=%s", spec.OutsideReadOff, f.log.String())

@@ -42,7 +42,7 @@ func (e *testRankVectors) Embed(ctx context.Context, texts []string, query bool)
 }
 
 func rankTestRequest() rankRequest {
-	return rankRequest{purpose: "lessons", goal: "g1", task: "t1", state: "current task state", candidates: []rankCandidate{
+	return rankRequest{purpose: "lessons", goal: "G-1", task: "T-1", state: "current task state", candidates: []rankCandidate{
 		{Question: codex.JudgeQuestion{ID: "a", Instructions: "question A", True: "yes", False: "no"}, Document: "document A"},
 		{Question: codex.JudgeQuestion{ID: "b", Instructions: "question B", True: "yes", False: "no"}, Document: "document B"},
 	}}
@@ -67,7 +67,7 @@ func caseRetrievalDecision(t *testing.T) {
 			f.e.deps.Judge = j
 			f.e.deps.Embedder = &testRetrievalEmbedder{settings: config.Retrieval{Method: "decision"}}
 			req := rankTestRequest()
-			a := f.e.newAttempt(f.task("t1"), nil)
+			a := f.e.newAttempt(f.task("T-1"), nil)
 			if err := f.e.prepareJudgeInput(f.ctx, a); err != nil {
 				t.Fatal(err)
 			}
@@ -141,7 +141,7 @@ func checkEmbeddingUsage(t *testing.T, f *fixture, provider, model, purpose stri
 	}
 	defer db.Close()
 	var rows, correct, input, nulls, failed, output, cost int
-	err = db.QueryRowContext(f.ctx, `SELECT COUNT(*),SUM(provider=? AND model=? AND stage=? AND goal_id='g1' AND task_id='t1'),COALESCE(SUM(input),0),SUM(input IS NULL),COALESCE(SUM(status='failed'),0),COUNT(output),COUNT(estimated_usd) FROM usage WHERE kind='judge'`, provider, model, purpose).Scan(&rows, &correct, &input, &nulls, &failed, &output, &cost)
+	err = db.QueryRowContext(f.ctx, `SELECT COUNT(*),SUM(provider=? AND model=? AND stage=? AND goal_id='G-1' AND task_id='T-1'),COALESCE(SUM(input),0),SUM(input IS NULL),COALESCE(SUM(status='failed'),0),COUNT(output),COUNT(estimated_usd) FROM usage WHERE kind='judge'`, provider, model, purpose).Scan(&rows, &correct, &input, &nulls, &failed, &output, &cost)
 	if err != nil || rows != requests || correct != requests || input != tokens || nulls != unknown || failed != failures || output != 0 || cost != 0 {
 		t.Fatalf("embedding usage: rows=%d correct=%d input=%d nulls=%d failed=%d output=%d cost=%d err=%v", rows, correct, input, nulls, failed, output, cost, err)
 	}

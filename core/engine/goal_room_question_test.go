@@ -13,13 +13,13 @@ import (
 )
 
 func checkGoalRoomQuestionFlow(t *testing.T) {
-	f := newDesignFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}})
+	f := newDesignFixture(t, []graph.Task{{ID: "T-1", Touches: []string{"t1.txt"}}, {ID: "T-2", Touches: []string{"t2.txt"}}})
 	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Judge only the supplied question. ", 150))
 	f.write(".theora/roles/advisor/tools.md", "Read only; end with submit_advice.")
 	f.deps.TaskChatDefaults = func(context.Context) (string, string, error) { return taskContextModel, "sandbox", nil }
 	f.e = New(f.deps)
 
-	tasks := []string{"t1", "t2"}
+	tasks := []string{"T-1", "T-2"}
 	var answers []store.TaskAnswer
 	var notices []string
 	for _, task := range tasks {

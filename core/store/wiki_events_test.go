@@ -24,12 +24,12 @@ func checkWikiRunReservation(t *testing.T) {
 	checkWikiRunRecords(t, s)
 	assertWikiSeedTask(t, s)
 	goals, err := s.Goals(ctx)
-	if err != nil || len(goals) != 1 || goals[0].ID != "g" {
+	if err != nil || len(goals) != 1 || goals[0].ID != "G-1" {
 		t.Fatalf("reserved goal visible: %+v %v", goals, err)
 	}
 	addSeqGoal(t, s, seqGoal("h", "b"))
 	goal, err := s.GoalBySeq(ctx, 2)
-	if err != nil || goal.ID != "h" {
+	if err != nil || goal.ID != "G-2" {
 		t.Fatalf("wiki runs consumed extra numbers: %+v %v", goal, err)
 	}
 }
@@ -75,14 +75,14 @@ func checkWikiQueue(t *testing.T) {
 		requested   bool
 		count, want int
 	}{
-		{"unfinished", "UPDATE tasks SET status='ready' WHERE goal_id='g'", true, 0, 0},
-		{"closed", "UPDATE tasks SET status='blocked',blocked_reason='closed' WHERE goal_id='g'", true, 0, 0},
-		{"mixed", "UPDATE tasks SET status='done' WHERE goal_id='g' AND id='a'", true, 0, 0},
-		{"no_tasks", "DELETE FROM task_edges WHERE goal_id='g'; DELETE FROM tasks WHERE goal_id='g'", true, 0, 0},
-		{"no_request", "UPDATE tasks SET status='done' WHERE goal_id='g'", false, 0, 0},
-		{"done", "UPDATE tasks SET status='done' WHERE goal_id='g'", true, 0, 1},
-		{"one_failure", "UPDATE tasks SET status='done' WHERE goal_id='g'", true, 1, 1},
-		{"two_failures", "UPDATE tasks SET status='done' WHERE goal_id='g'", true, 2, 0},
+		{"unfinished", "UPDATE tasks SET status='ready' WHERE goal_id='G-1'", true, 0, 0},
+		{"closed", "UPDATE tasks SET status='blocked',blocked_reason='closed' WHERE goal_id='G-1'", true, 0, 0},
+		{"mixed", "UPDATE tasks SET status='done' WHERE goal_id='G-1' AND id='T-1'", true, 0, 0},
+		{"no_tasks", "DELETE FROM task_edges WHERE goal_id='G-1'; DELETE FROM tasks WHERE goal_id='G-1'", true, 0, 0},
+		{"no_request", "UPDATE tasks SET status='done' WHERE goal_id='G-1'", false, 0, 0},
+		{"done", "UPDATE tasks SET status='done' WHERE goal_id='G-1'", true, 0, 1},
+		{"one_failure", "UPDATE tasks SET status='done' WHERE goal_id='G-1'", true, 1, 1},
+		{"two_failures", "UPDATE tasks SET status='done' WHERE goal_id='G-1'", true, 2, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStore(t)
@@ -106,7 +106,7 @@ func checkWikiQueue(t *testing.T) {
 				t.Fatalf("pending wiki: %+v %v; want %d", got, err, tc.want)
 			}
 			var failed int
-			if err := s.db.QueryRow("SELECT wiki_failures FROM goals WHERE id='g'").Scan(&failed); err != nil || failed != tc.count {
+			if err := s.db.QueryRow("SELECT wiki_failures FROM goals WHERE id='G-1'").Scan(&failed); err != nil || failed != tc.count {
 				t.Fatalf("wiki failure count: %d %v; want %d", failed, err, tc.count)
 			}
 		})
@@ -116,33 +116,33 @@ func checkWikiQueue(t *testing.T) {
 func checkWikiRequests(t *testing.T) {
 	s, path := newExecutionStore(t)
 	ctx := context.Background()
-	for _, goal := range []string{"z", "a"} {
+	for _, goal := range []string{"G-1", "G-2"} {
 		addSeqGoal(t, s, seqGoal(goal, "task"))
 		if err := s.RequestWiki(ctx, goal); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.RequestWiki(ctx, "z"); err != nil {
+	if err := s.RequestWiki(ctx, "G-1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec("UPDATE tasks SET status='done' WHERE goal_id IN ('a','z')"); err != nil {
+	if _, err := s.db.Exec("UPDATE tasks SET status='done' WHERE goal_id IN ('G-1','G-2')"); err != nil {
 		t.Fatal(err)
 	}
-	assertWikiPending(t, s, []string{"z", "a"})
+	assertWikiPending(t, s, []string{"G-1", "G-2"})
 	for range 2 {
-		if err := s.FailWiki(ctx, []string{"z"}); err != nil {
+		if err := s.FailWiki(ctx, []string{"G-1"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	assertWikiPending(t, s, []string{"a"})
-	if err := s.ConsumeWiki(ctx, []string{"z", "z"}); err != nil {
+	assertWikiPending(t, s, []string{"G-2"})
+	if err := s.ConsumeWiki(ctx, []string{"G-1", "G-1"}); err != nil {
 		t.Fatal(err)
 	}
 	var request, failures int
-	if err := s.db.QueryRow("SELECT wiki_request,wiki_failures FROM goals WHERE id='z'").Scan(&request, &failures); err != nil || request != 0 || failures != 0 {
+	if err := s.db.QueryRow("SELECT wiki_request,wiki_failures FROM goals WHERE id='G-1'").Scan(&request, &failures); err != nil || request != 0 || failures != 0 {
 		t.Fatalf("consumed wiki state: %d %d %v", request, failures, err)
 	}
-	if err := s.RequestWiki(ctx, "z"); err != nil {
+	if err := s.RequestWiki(ctx, "G-1"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -153,7 +153,7 @@ func checkWikiRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	assertWikiPending(t, r, []string{"a", "z"})
+	assertWikiPending(t, r, []string{"G-2", "G-1"})
 }
 
 func assertWikiPending(t *testing.T, s *Store, want []string) {

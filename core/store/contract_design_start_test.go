@@ -20,21 +20,21 @@ type designStartCase struct {
 
 func TestDesignRegistrationStart(t *testing.T) {
 	for _, tc := range []designStartCase{
-		{name: "Ready", route: "ready", selected: []string{"ready/one", "ready/two", "ready/goal-review"}},
-		{name: "Review", route: "review", selected: []string{"ready/one", "ready/two", "ready/goal-review"}},
-		{name: "CrossOff", route: "ready", cross: true, selected: []string{"prior/root", "prior/need", "ready/one", "ready/two", "ready/goal-review"}},
-		{name: "CrossOn", route: "ready", cross: true, auto: true, selected: []string{"prior/root", "prior/need", "ready/one", "ready/two", "ready/goal-review"}},
-		{name: "AddTask", route: "ready", change: "add", auto: true, selected: []string{"ready/extra"}},
-		{name: "AddWithPrerequisite", route: "ready", change: "deps", selected: []string{"ready/one", "ready/extra"}},
+		{name: "Ready", route: "ready", selected: []string{"G-1/T-1", "G-1/T-2", "G-1/T-3"}},
+		{name: "Review", route: "review", selected: []string{"G-1/T-1", "G-1/T-2", "G-1/T-3"}},
+		{name: "CrossOff", route: "ready", cross: true, selected: []string{"G-1/T-1", "G-1/T-2", "G-2/T-6", "G-2/T-7", "G-2/T-8"}},
+		{name: "CrossOn", route: "ready", cross: true, auto: true, selected: []string{"G-1/T-1", "G-1/T-2", "G-2/T-6", "G-2/T-7", "G-2/T-8"}},
+		{name: "AddTask", route: "ready", change: "add", auto: true, selected: []string{"G-1/T-4"}},
+		{name: "AddWithPrerequisite", route: "ready", change: "deps", selected: []string{"G-1/T-1", "G-1/T-4"}},
 		{name: "FieldsOnly", route: "ready", change: "fields", auto: true},
 		{name: "CLIOff", route: "cli", cross: true},
-		{name: "CLIOn", route: "cli", cross: true, auto: true, selected: []string{"ready/one", "ready/two", "ready/goal-review"}},
+		{name: "CLIOn", route: "cli", cross: true, auto: true, selected: []string{"G-2/T-6", "G-2/T-7", "G-2/T-8"}},
 		{name: "DraftChanged", route: "ready", change: "stale", failure: ErrDesignDraftChanged},
 		{name: "UpdateRefused", route: "ready", change: "refused"},
 		{name: "GenerationFull", route: "review", change: "generation", failure: ErrExecutionSequenceFull},
 		{name: "OrderFull", route: "ready", change: "order", cross: true, failure: ErrExecutionSequenceFull},
-		{name: "ReservedPredecessorReady", route: "ready", change: "reserved-dep", cross: true, selected: []string{"prior/root", "prior/need", "ready/one", "ready/two", "ready/goal-review"}},
-		{name: "ReservedPredecessorReview", route: "review", change: "reserved-dep", cross: true, selected: []string{"prior/root", "prior/need", "ready/one", "ready/two", "ready/goal-review"}},
+		{name: "ReservedPredecessorReady", route: "ready", change: "reserved-dep", cross: true, selected: []string{"G-1/T-1", "G-1/T-2", "G-3/T-7", "G-3/T-8", "G-3/T-9"}},
+		{name: "ReservedPredecessorReview", route: "review", change: "reserved-dep", cross: true, selected: []string{"G-1/T-1", "G-1/T-2", "G-3/T-7", "G-3/T-8", "G-3/T-9"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkDesignStart(t, tc) })
 	}
@@ -84,46 +84,49 @@ func readDesignStartState(t *testing.T, s *Store) designStartState {
 func designStartCard(goal, title, change string, cross bool) string {
 	deps := `[]`
 	if cross {
-		deps = `["prior/need","prior/done"]`
+		deps = `["G-1/T-2","G-1/T-3"]`
 	}
 	if change == "reserved-dep" {
-		deps = `["prior/need","prior/done","theora-sample/one"]`
+		deps = `["G-1/T-2","G-1/T-3","G-2/T-6"]`
 	}
 	firstTitle := "One"
 	if change == "refused" {
 		firstTitle = "Changed"
 	}
-	tasks := fmt.Sprintf(`{"id":"one","title":%q,"spec":"work","touches":["sample.go"],"deps":%s},{"id":"two","title":"Two","spec":"work","touches":["sample.go"],"deps":["one"]}`, firstTitle, deps)
-	if change == "add" || change == "deps" || change == "refused" {
-		extraDeps := `[]`
-		if change == "deps" {
-			extraDeps = `["one"]`
+	updating := change == "add" || change == "deps" || change == "fields" || change == "refused"
+	if updating {
+		tasks := fmt.Sprintf(`{"id":"T-1","title":%q,"spec":"work","touches":["sample.go"],"deps":%s},{"id":"T-2","title":"Two","spec":"work","touches":["sample.go"],"deps":["T-1"]}`, firstTitle, deps)
+		if change == "add" || change == "deps" || change == "refused" {
+			extraDeps := `[]`
+			if change == "deps" {
+				extraDeps = `["T-1"]`
+			}
+			tasks += fmt.Sprintf(`,{"title":"Extra","spec":"work","touches":["sample.go"],"deps":%s}`, extraDeps)
 		}
-		tasks += fmt.Sprintf(`,{"id":"extra","title":"Extra","spec":"work","touches":["sample.go"],"deps":%s}`, extraDeps)
+		return fmt.Sprintf(`{"id":%q,"title":%q,"spec":"work","tasks":[%s]}`, goal, title, tasks)
 	}
-	return fmt.Sprintf(`{"id":%q,"title":%q,"spec":"work","tasks":[%s]}`, goal, title, tasks)
+	tasks := fmt.Sprintf(`{"title":%q,"spec":"work","touches":["sample.go"],"deps":%s},{"title":"Two","spec":"work","touches":["sample.go"],"deps":["1"]}`, firstTitle, deps)
+	return fmt.Sprintf(`{"title":%q,"spec":"work","tasks":[%s]}`, title, tasks)
 }
 
 func prepareDesignStart(t *testing.T, s *Store, tc designStartCase) (string, string) {
-	goal := "ready"
-	if tc.change == "reserved" {
-		goal = "theora-sample"
-	}
+	goal := "G-1"
 	if tc.cross {
-		addGoalText(t, s, `{"id":"prior","title":"Prior","spec":"work","tasks":[{"id":"root","title":"Root","spec":"work","touches":["sample.go"]},{"id":"need","title":"Need","spec":"work","touches":["sample.go"],"deps":["root"]},{"id":"done","title":"Done","spec":"work","touches":["sample.go"]},{"id":"unrelated","title":"Other","spec":"work","touches":["sample.go"]}]}`)
-		_, err := s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id='prior' AND id='done'`)
+		addGoalText(t, s, `{"title":"Prior","spec":"work","tasks":[{"title":"Root","spec":"work","touches":["sample.go"]},{"title":"Need","spec":"work","touches":["sample.go"],"deps":["1"]},{"title":"Done","spec":"work","touches":["sample.go"]},{"title":"Other","spec":"work","touches":["sample.go"]}]}`)
+		_, err := s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id='G-1' AND id='T-3'`)
 		designError(t, err, nil)
+		goal = "G-2"
 	}
 	if tc.change == "add" || tc.change == "deps" || tc.change == "fields" || tc.change == "refused" {
-		addGoalText(t, s, designStartCard(goal, "Original", "", false))
-		_, err := s.db.Exec(`UPDATE goals SET first_request_order=4 WHERE id='ready'`)
+		addGoalText(t, s, designStartCard("", "Original", "", false))
+		_, err := s.db.Exec(`UPDATE goals SET first_request_order=4 WHERE id='G-1'`)
 		designError(t, err, nil)
 		if tc.change == "fields" {
-			_, err := s.db.Exec(`UPDATE tasks SET execution_selected=1,command_generation=3 WHERE goal_id='ready' AND id='two'`)
+			_, err := s.db.Exec(`UPDATE tasks SET execution_selected=1,command_generation=3 WHERE goal_id='G-1' AND id='T-2'`)
 			designError(t, err, nil)
 		}
 		if tc.change == "refused" {
-			_, err := s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id='ready' AND id='one'`)
+			_, err := s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id='G-1' AND id='T-1'`)
 			designError(t, err, nil)
 		}
 	}
@@ -134,13 +137,14 @@ func prepareDesignStart(t *testing.T, s *Store, tc designStartCase) (string, str
 	_, err := s.db.Exec(`UPDATE run_control SET command_generation=?,auto_start=? WHERE id=1`, generation, tc.auto)
 	designError(t, err, nil)
 	if tc.change == "order" {
-		_, err = s.db.Exec(`UPDATE goals SET first_request_order=? WHERE id='prior'`, int64(math.MaxInt64))
+		_, err = s.db.Exec(`UPDATE goals SET first_request_order=? WHERE id='G-1'`, int64(math.MaxInt64))
 		designError(t, err, nil)
 	}
 	if tc.change == "reserved-dep" {
-		if err := s.AddGoal(context.Background(), graph.Goal{ID: "theora-sample", Compare: true}, []graph.Task{{GoalID: "theora-sample", ID: "one", Status: graph.ReadyStatus}}, nil); err != nil {
+		if err := s.AddGoal(context.Background(), graph.Goal{Title: "Compare", Compare: true}, []graph.Task{{Title: "One", Status: graph.ReadyStatus}}, nil); err != nil {
 			t.Fatal(err)
 		}
+		goal = "G-3"
 	}
 	return goal, designStartCard(goal, "Registered", tc.change, tc.cross)
 }
@@ -206,7 +210,14 @@ func checkDesignStart(t *testing.T, tc designStartCase) {
 		}
 	}
 	if wantStarted {
-		_, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "task", Action: "stop", Target: goal + "/one", ExpectedGeneration: before.Generation})
+		firstTask := "T-1"
+		if tc.cross {
+			firstTask = "T-6"
+			if tc.change == "reserved-dep" {
+				firstTask = "T-7"
+			}
+		}
+		_, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "task", Action: "stop", Target: goal + "/" + firstTask, ExpectedGeneration: before.Generation})
 		designError(t, err, ErrExecutionGeneration)
 		if got := readDesignStartState(t, s); !reflect.DeepEqual(got, after) {
 			t.Fatalf("stale request changed DB: %+v", got)
@@ -217,8 +228,8 @@ func checkDesignStart(t *testing.T, tc designStartCase) {
 func checkDesignStartReservedTarget(t *testing.T, s *Store, before designStartState) {
 	ctx := context.Background()
 	for _, request := range []ExecutionRequest{
-		{Scope: "task", Action: "start", Target: "theora-sample/one", ExpectedGeneration: before.Generation},
-		{Scope: "goal", Action: "start", Target: "theora-sample", ExpectedGeneration: before.Generation},
+		{Scope: "task", Action: "start", Target: "G-2/T-6", ExpectedGeneration: before.Generation},
+		{Scope: "goal", Action: "start", Target: "G-2", ExpectedGeneration: before.Generation},
 	} {
 		designError(t, s.CheckExecution(ctx, request), graph.ErrExecutionTargetUnknown)
 		_, err := s.SelectExecution(ctx, request)
@@ -242,10 +253,14 @@ func registerDesignStart(t *testing.T, s *Store, tc designStartCase, draftID, ca
 		if tc.change == "stale" {
 			revision = 2
 		}
+		var goalID string
 		var body []byte
-		_, body, err = s.RegisterReadyDesign(ctx, chat, draftID, revision, at)
-		if err == nil && string(body) != card {
-			t.Fatalf("returned card = %s", body)
+		goalID, body, err = s.RegisterReadyDesign(ctx, chat, draftID, revision, at)
+		if err == nil {
+			g, _, _, parseErr := graph.ParseGoalSpec(body)
+			if parseErr != nil || g.ID != goalID {
+				t.Fatalf("returned card = %s (goal=%q, err=%v)", body, goalID, parseErr)
+			}
 		}
 	case "review":
 		_, started, err := s.BeginDesignReviewRegistration(ctx, chat, turn, run, 1, draftID, DesignTurnMeta{}, at)
@@ -292,17 +307,21 @@ func checkDesignStartRows(t *testing.T, tc designStartCase, before, after design
 		t.Fatalf("control = %d/%v, want %d/%v", after.Generation, after.Auto, generation, before.Auto)
 	}
 	want := before.Tasks
-	for _, id := range []string{"one", "two", "goal-review"} {
+	ids := []string{"T-1", "T-2", "T-3"}
+	if tc.cross {
+		ids = []string{"T-6", "T-7", "T-8"}
+		if tc.change == "reserved-dep" {
+			ids = []string{"T-7", "T-8", "T-9"}
+		}
+	}
+	for _, id := range ids {
 		key := goal + "/" + id
-		if _, exists := want[key]; !exists && tc.change != "reserved" {
+		if _, exists := want[key]; !exists {
 			want[key] = designStartTask{}
 		}
 	}
-	if tc.change == "reserved" {
-		want[goal+"/one"], want[goal+"/two"] = designStartTask{}, designStartTask{}
-	}
 	if tc.change == "add" || tc.change == "deps" {
-		want[goal+"/extra"] = designStartTask{}
+		want[goal+"/T-4"] = designStartTask{}
 	}
 	for _, key := range tc.selected {
 		want[key] = designStartTask{Selected: true, Generation: generation}
@@ -321,9 +340,9 @@ func checkDesignStartGoals(t *testing.T, tc designStartCase, wantGoals, after ma
 	if len(tc.selected) > 0 && order == 0 {
 		order = 1
 		if tc.cross && tc.route != "cli" {
-			prior := wantGoals["prior"]
+			prior := wantGoals["G-1"]
 			prior.Order = 1
-			wantGoals["prior"] = prior
+			wantGoals["G-1"] = prior
 			order = 2
 		}
 	}

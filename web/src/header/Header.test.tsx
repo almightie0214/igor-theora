@@ -147,11 +147,11 @@ it('counts real header scope changes across screens but not report filters, same
   };
   expect(epoch()).toBe(0); await select('Alpha'); expect(epoch()).toBe(0);
   act(() => f.store.rows({ source: 'A', counts: { running: 2 } })); expect(epoch()).toBe(0);
-  for (const path of ['/tasks?project=A&q=x', '/task/g/t?project=A&source=B&from=tasks',
+  for (const path of ['/tasks?project=A&q=x', '/task/G-1/T-1?project=A&source=B&from=tasks',
     '/settings', '/projects', '/usage?project=B', '/tasks?project=A']) {
     await go(path, { theoraSelectedProject: 'A' }); expect(epoch()).toBe(0);
   }
-  for (const path of ['/inbox', '/task/g/t?source=A&from=tasks', '/task/g/t?source=B&from=done', '/tasks?project=A']) {
+  for (const path of ['/inbox', '/task/G-1/T-1?source=A&from=tasks', '/task/G-1/T-1?source=B&from=done', '/tasks?project=A']) {
     await go(path); expect(epoch()).toBe(0);
   }
   await go('/?project=A'); await select('Beta'); expect(epoch()).toBe(1);
@@ -160,7 +160,7 @@ it('counts real header scope changes across screens but not report filters, same
   await act(async () => history.back()); await waitFor(() => expect(epoch()).toBe(5));
   await act(async () => history.forward()); await waitFor(() => expect(epoch()).toBe(6));
   await go('/decisions', { theoraSelectedProject: 'B' }); expect(epoch()).toBe(7);
-  await go('/task/g/t?from=decisions&source=A', { theoraSelectedProject: 'B' }); expect(epoch()).toBe(7);
+  await go('/task/G-1/T-1?from=decisions&source=A', { theoraSelectedProject: 'B' }); expect(epoch()).toBe(7);
   await go('/decisions', { theoraSelectedProject: 'A' }); expect(epoch()).toBe(8);
 });
 const posts = (f: ReturnType<typeof fixture>) => f.calls.filter(call => call.init.method === 'POST');
@@ -431,7 +431,7 @@ it.each(['/', '/usage', '/projects'] as const)('shows live Task counts on %s, fo
 });
 
 it('treats direct and workspace Task URLs as Goal workspace in header title, search, project filter, and counts', async () => {
-  history.replaceState({}, '', '/task/g/t?source=A&q=needle');
+  history.replaceState({}, '', '/task/G-1/T-1?source=A&q=needle');
   const f = fixture();
   await waitFor(() => expect(f.calls.some(call => call.path === '/api/projects')).toBe(true));
   act(() => {
@@ -444,7 +444,7 @@ it('treats direct and workspace Task URLs as Goal workspace in header title, sea
   expect(banner.queryByRole('searchbox', { name: '검색' })).toBeNull();
   expect(banner.getByRole('link', { name: '완료 5' })).toBeTruthy();
 
-  act(() => { history.pushState({}, '', '/task/g/t?source=A&from=tasks&q=needle'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  act(() => { history.pushState({}, '', '/task/G-1/T-1?source=A&from=tasks&q=needle'); window.dispatchEvent(new PopStateEvent('popstate')); });
   expect(banner.getByRole('heading', { name: 'Task 보드', level: 1 })).toBeTruthy();
   expect(banner.getByRole('searchbox', { name: '검색' })).toBeTruthy();
   expect(banner.getByRole('link', { name: '완료 —' })).toBeTruthy();

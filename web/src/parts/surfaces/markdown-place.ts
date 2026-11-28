@@ -19,11 +19,12 @@ function placeRoute(path: string): Place | undefined {
   if (Object.hasOwn(plain, path)) return { href: '/' + path, name: plain[path], scoped: ['tasks', 'done'].includes(path) };
   const chat = /^design\/([1-9]\d*)$/.exec(path);
   if (chat) return { href: '/' + path, name: t('대화 {0}', chat[1]), scoped: true };
-  const slug = '[a-z0-9][a-z0-9-]{0,39}', task = new RegExp('^task/(' + slug + ')/(' + slug + ')$').exec(path);
+  const goalId = 'G-[1-9]\\d*', taskId = 'T-[1-9]\\d*';
+  const task = new RegExp('^task/(' + goalId + ')/(' + taskId + ')$').exec(path);
   if (task) return { href: '/' + path, name: 'Task ' + task[2], scoped: true, task: true };
-  const goal = new RegExp('^goal/(' + slug + ')$').exec(path);
+  const goal = new RegExp('^goal/(' + goalId + ')$').exec(path);
   if (goal) return { href: '/projects', name: 'Goal ' + goal[1], scoped: true, goal: goal[1] };
-  const report = /^compare\/report\/([a-z0-9-]{1,24})$/.exec(path);
+  const report = new RegExp('^compare/report/(' + goalId + ')$').exec(path);
   if (report) return { href: '/' + path, name: t('비교 {0}', report[1]) };
   const tabs: Record<string, string> = {
     accounts: t('Provider 계정'), roles: t('Role·모델'), execution: t('실행 설정'), mcp: 'MCP',
@@ -46,7 +47,7 @@ function placeQuery(raw: string, place: Place): Map<string, string> | undefined 
   } catch { return; }
 }
 export function markdownPlace(url: string, context: MarkdownContext = {}) {
-  const parsed = /^theora:\/\/([a-z0-9/-]+)(?:\?([A-Za-z0-9/?=&%._~-]+))?$/.exec(url);
+  const parsed = /^theora:\/\/([A-Za-z0-9/-]+)(?:\?([A-Za-z0-9/?=&%._~-]+))?$/.exec(url);
   if (!parsed) return;
   const place = placeRoute(parsed[1]);
   if (!place) return;

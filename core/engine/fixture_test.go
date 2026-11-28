@@ -152,7 +152,11 @@ func (p *testProvider) Complete(ctx context.Context, req codex.Request) (result 
 	if req.Model == "reviewer" {
 		return passPacketReview(req), nil
 	}
-	return writeSubmit(id+".txt", "implemented\n"), nil
+	return writeSubmit(defaultTaskFile(id), "implemented\n"), nil
+}
+
+func defaultTaskFile(id string) string {
+	return strings.ToLower(strings.ReplaceAll(id, "-", "")) + ".txt"
 }
 
 func (p *testProvider) set(key string, f script) {
@@ -258,7 +262,7 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 	dir := t.TempDir()
 	waitCtx := testContext(t)
 	ctx, cancel := context.WithCancel(waitCtx)
-	f := &fixture{t: t, waitCtx: waitCtx, ctx: ctx, cancel: cancel, dir: dir, goalID: "g1", clock: newClock(), provider: &testProvider{scripts: map[string]script{}, counts: map[string]int{}}, log: &testLog{}, woken: make(chan struct{}, 1)}
+	f := &fixture{t: t, waitCtx: waitCtx, ctx: ctx, cancel: cancel, dir: dir, goalID: "G-1", clock: newClock(), provider: &testProvider{scripts: map[string]script{}, counts: map[string]int{}}, log: &testLog{}, woken: make(chan struct{}, 1)}
 	var err error
 	f.git, err = newFakeGit(dir, "main", fixtureFiles())
 	if err != nil {
@@ -285,15 +289,15 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 		t.Fatal(err)
 	}
 	for i := range tasks {
-		tasks[i].GoalID = "g1"
+		tasks[i].GoalID = "G-1"
 		tasks[i].Title = tasks[i].ID
 		tasks[i].Spec = "Implement " + tasks[i].ID
 		tasks[i].Status = graph.Pending
 	}
 	for i := range edges {
-		edges[i].GoalID = "g1"
+		edges[i].GoalID = "G-1"
 	}
-	if err = f.db.AddGoal(ctx, graph.Goal{ID: "g1", Title: "Fixture", Spec: "Offline task lifecycle", Issue: issue}, tasks, edges); err != nil {
+	if err = f.db.AddGoal(ctx, graph.Goal{ID: "G-1", Title: "Fixture", Spec: "Offline task lifecycle", Issue: issue}, tasks, edges); err != nil {
 		t.Fatal(err)
 	}
 	roles := filepath.Join(dir, ".theora", "roles")
@@ -353,7 +357,7 @@ func (f *fixture) setGate(commands ...[]string) {
 	f.moveMain(f.base)
 }
 
-func oneTask() []graph.Task { return []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}} }
+func oneTask() []graph.Task { return []graph.Task{{ID: "T-1", Touches: []string{"t1.txt"}}} }
 
 func (f *fixture) write(path, body string) {
 	path = filepath.Join(f.dir, path)

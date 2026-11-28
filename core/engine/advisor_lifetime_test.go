@@ -28,41 +28,41 @@ type adviceLifetime struct {
 }
 
 func checkAdvisorLifetimeRow(t *testing.T, source, mode string) {
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "T-1", Touches: []string{"t1.txt"}}, {ID: "T-2", Touches: []string{"t2.txt"}}}, nil)
 	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Judge the recorded source. ", 180))
 	f.write(".theora/roles/advisor/tools.md", "End with submit_advice.")
 	signals := adviceLifetime{first: make(chan struct{}), next: make(chan struct{}), parentReady: make(chan struct{}), release: make(chan struct{}), root: make(chan int64, 1)}
 	installLifetimeScripts(f, source, mode, signals)
 	clearSelection(t, f)
-	selectExecution(t, f, "task", "start", "g1/t1")
+	selectExecution(t, f, "task", "start", "G-1/T-1")
 	f.tick()
 	original := awaitSignal(t, f.waitCtx, signals.root)
 	awaitSignal(t, f.waitCtx, signals.parentReady)
-	job := f.e.active[taskKey{"g1", "t1"}]
+	job := f.e.active[taskKey{"G-1", "T-1"}]
 	if mode == "provider reentry" {
 		awaitAttempt(f, job)
-		f.until(func() bool { return f.task("t1").Status == graph.ReadyStatus })
+		f.until(func() bool { return f.task("T-1").Status == graph.ReadyStatus })
 		f.clock.advance(time.Minute)
 	} else {
-		selectExecution(t, f, "task", "stop", "g1/t1")
+		selectExecution(t, f, "task", "stop", "G-1/T-1")
 		f.tick()
 		awaitAttempt(f, job)
-		f.until(func() bool { return f.task("t1").Status == graph.Paused })
+		f.until(func() bool { return f.task("T-1").Status == graph.Paused })
 		if mode == "unselected reset" {
 			checkUnselectedAdvisorReset(t, f)
 		}
-		selectExecution(t, f, "task", "start", "g1/t1")
+		selectExecution(t, f, "task", "start", "G-1/T-1")
 	}
 	f.tick()
 	awaitSignal(t, f.waitCtx, signals.next)
-	selectExecution(t, f, "task", "start", "g1/t2")
-	f.until(func() bool { return f.task("t2").Status == graph.Done })
-	if f.task("t1").Status != graph.Running {
+	selectExecution(t, f, "task", "start", "G-1/T-2")
+	f.until(func() bool { return f.task("T-2").Status == graph.Done })
+	if f.task("T-1").Status != graph.Running {
 		t.Fatal("parent submitted before restored advice finished")
 	}
 	close(signals.release)
-	f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
-	if task := f.task("t1"); task.Status != graph.Done {
+	f.until(func() bool { return f.task("T-1").Status == graph.Done || f.task("T-1").Status == graph.Blocked })
+	if task := f.task("T-1"); task.Status != graph.Done {
 		t.Fatalf("parent failed after restored advice: %+v; logs=%s", task, f.log.String())
 	}
 	parent := original
@@ -77,31 +77,31 @@ func checkAdvisorLifetimeRow(t *testing.T, source, mode string) {
 	if len(children) != 2 || children[0].Status != "interrupted" || children[1].Status != "succeeded" {
 		t.Fatal("durable source did not follow its parent lifetime", children)
 	}
-	inputs, err := f.db.TaskInputHistory(f.ctx, ref(f.task("t1")))
-	if err != nil || len(inputs) != 1 || f.task("t1").Attempt != 1 {
+	inputs, err := f.db.TaskInputHistory(f.ctx, ref(f.task("T-1")))
+	if err != nil || len(inputs) != 1 || f.task("T-1").Attempt != 1 {
 		t.Fatal("lost or duplicated source result", inputs, err)
 	}
 }
 
 func checkUnselectedAdvisorReset(t *testing.T, f *fixture) {
-	before := f.provider.count("t1/reviewer")
+	before := f.provider.count("T-1/reviewer")
 	f.e = New(f.deps)
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	f.tick()
-	if f.provider.count("t1/reviewer") != before || len(f.e.active) != 0 || f.task("t1").Status != graph.Paused {
+	if f.provider.count("T-1/reviewer") != before || len(f.e.active) != 0 || f.task("T-1").Status != graph.Paused {
 		t.Fatal("unselected reset dispatched advice or parent")
 	}
 }
 
 func installLifetimeScripts(f *fixture, source, mode string, signals adviceLifetime) {
-	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		id := flowRequestID(req)
 		if id == 0 {
 			return passReview(), nil
 		}
-		execution, err := f.db.TaskExecution(ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
+		execution, err := f.db.TaskExecution(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 		if err != nil {
 			return codex.Response{}, err
 		}
@@ -127,7 +127,7 @@ func installLifetimeScripts(f *fixture, source, mode string, signals adviceLifet
 	})
 	firstRun := ""
 	parentSteps, laneSteps := 0, 0
-	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if laneRequestIndex(req) != 0 {
 			laneSteps++
 			if laneSteps == 1 {

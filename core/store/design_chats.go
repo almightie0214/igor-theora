@@ -539,10 +539,10 @@ func createDesignInputChat(ctx context.Context, tx *sql.Tx, input DesignTurnInpu
 	}
 	parts := strings.Split(input.RequestID, ":")
 	if len(parts) == 3 && parts[0] == "handover" {
-		goal, task, found := strings.Cut(parts[1], "/")
+		ref, found := graph.ParseTaskRef(parts[1])
 		run, runErr := strconv.ParseInt(parts[2], 10, 64)
-		if found && goal != "" && task != "" && !strings.Contains(task, "/") && runErr == nil && run > 0 {
-			_, err = tx.ExecContext(ctx, `INSERT INTO chat_marks(key,goal_id,task_id,at) VALUES(?,?,?,?)`, "handover-chat:"+strconv.FormatInt(chat, 10), goal, task, timestamp(at))
+		if found && runErr == nil && run > 0 {
+			_, err = tx.ExecContext(ctx, `INSERT INTO chat_marks(key,goal_id,task_id,at) VALUES(?,?,?,?)`, "handover-chat:"+strconv.FormatInt(chat, 10), ref.GoalID, ref.ID, timestamp(at))
 			if err != nil {
 				return 0, err
 			}

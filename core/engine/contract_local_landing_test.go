@@ -23,7 +23,7 @@ func bubblecaseLocalModeDirtyCheckoutDelaysAdvance(t *testing.T) {
 	g := localAdvanceGit{Git: f.git, dirty: true}
 	f.e.deps.Git = &g
 	f.done()
-	task := f.task("t1")
+	task := f.task("T-1")
 	if task.Status != graph.Done || f.remoteHead() != task.MergedCommit || f.head() != f.base {
 		t.Fatal(task)
 	}

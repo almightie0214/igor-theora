@@ -100,23 +100,24 @@ func checkConsoleGoalAdd(t *testing.T, body string, want []graph.Task) {
 	t.Setenv("PATH", t.TempDir())
 	r := consolePost(h, "/goal/add", body)
 	var response map[string]any
-	if err := json.Unmarshal(r.Body.Bytes(), &response); err != nil || r.Code != 200 {
-		t.Fatal("console registration must not include CLI width", r.Code, r.Body, err)
+	if err := json.Unmarshal(r.Body.Bytes(), &response); err != nil || r.Code != 200 || response["goal"] != "G-1" {
+		t.Fatal("console registration must return assigned goal ID without CLI width", r.Code, r.Body, err)
 	}
 	var card struct{ Design string }
 	designOK(t, json.Unmarshal([]byte(body), &card))
-	goal, err := s.Goal(context.Background(), "g")
+	goal, err := s.Goal(context.Background(), "G-1")
 	if err != nil || goal.Design != card.Design {
 		t.Fatalf("stored design: %v, bytes=%d; want %d", err, len(goal.Design), len(card.Design))
 	}
-	got, err := s.Tasks(context.Background(), "g")
+	got, err := s.Tasks(context.Background(), "G-1")
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatal(got, want, err)
 	}
-	if r := consolePost(h, "/goal/add", body); r.Code != 409 {
-		t.Fatal(r.Code, r.Body)
-	}
-	for _, bad := range []string{strings.Replace(body, `"id":"g"`, `"id":"Bad"`, 1), strings.Replace(body, `["t1"]`, `["missing"]`, 1), strings.Replace(body, `"title":"goal"`, `"title":"goal","unknown":true`, 1)} {
+	for _, bad := range []string{
+		strings.Replace(body, `"title":"goal"`, `"id":"G-9","title":"goal"`, 1),
+		strings.Replace(body, `["1"]`, `["99"]`, 1),
+		strings.Replace(body, `"title":"goal"`, `"title":"goal","unknown":true`, 1),
+	} {
 		if r := consolePost(h, "/goal/add", bad); r.Code != 400 {
 			t.Fatal(r.Code, r.Body)
 		}

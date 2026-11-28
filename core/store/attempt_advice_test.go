@@ -64,7 +64,7 @@ func checkAttemptAdviceSources(t *testing.T) {
 			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 			owner := ref
 			if row.other {
-				owner.ID = "b"
+				owner.ID = "T-2"
 			}
 			run := Run{Stage: row.stage, Attempt: row.attempt, Worktree: row.worktree}
 			if row.lane {

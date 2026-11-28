@@ -20,11 +20,11 @@ func caseHappyPathSingleTask(t *testing.T) {
 func bubbleCaseHappyPathSingleTask(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.done()
-	task := f.task("t1")
+	task := f.task("T-1")
 	if task.Attempt != 1 || task.MergedCommit == f.base || f.remoteHead() != task.MergedCommit {
 		t.Fatalf("unexpected result %+v", task)
 	}
-	runs := f.runs("t1")
+	runs := f.runs("T-1")
 	if len(runs) != 6 {
 		t.Fatalf("want six stages, got %+v", runs)
 	}
@@ -56,12 +56,12 @@ func caseDependencyOrder(t *testing.T) {
 func caseDependentBaseLeaf(t *testing.T) { synctest.Test(t, bubbleCaseDependentBaseLeaf) }
 
 func bubbleCaseDependentBaseLeaf(t *testing.T) {
-	tasks := []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}
-	f := newFixture(t, tasks, []graph.Edge{{From: "t1", To: "t2"}})
+	tasks := []graph.Task{{ID: "T-1", Touches: []string{"t1.txt"}}, {ID: "T-2", Touches: []string{"t2.txt"}}}
+	f := newFixture(t, tasks, []graph.Edge{{From: "T-1", To: "T-2"}})
 	f.done()
-	runs := runsAt(f.runs("t2"), "implement")
-	if runs[0].BaseCommit != f.task("t1").MergedCommit {
-		t.Fatalf("dependent base %s != prerequisite merge %s", runs[0].BaseCommit, f.task("t1").MergedCommit)
+	runs := runsAt(f.runs("T-2"), "implement")
+	if runs[0].BaseCommit != f.task("T-1").MergedCommit {
+		t.Fatalf("dependent base %s != prerequisite merge %s", runs[0].BaseCommit, f.task("T-1").MergedCommit)
 	}
 }
 
@@ -74,17 +74,17 @@ func testSchedulingOrder(t *testing.T) {
 		change     bool
 		want       []string
 	}{
-		{name: "longest chain before earliest request", want: []string{"long"}},
-		{name: "priority and cross goal prerequisite", priorities: []string{"high"}, want: []string{"prep", "target"}},
-		{name: "smaller rank first", priorities: []string{"high", "long"}, want: []string{"prep"}},
-		{name: "priority does not select", priorities: []string{"high"}, deselect: true, want: []string{"long"}},
-		{name: "list change at next admission", change: true, want: []string{"long", "prep", "target"}},
+		{name: "longest chain before earliest request", want: []string{"T-2"}},
+		{name: "priority and cross goal prerequisite", priorities: []string{"G-4"}, want: []string{"T-6", "T-7"}},
+		{name: "smaller rank first", priorities: []string{"G-4", "G-2"}, want: []string{"T-6"}},
+		{name: "priority does not select", priorities: []string{"G-4"}, deselect: true, want: []string{"T-2"}},
+		{name: "list change at next admission", change: true, want: []string{"T-2", "T-6", "T-7"}},
 	} {
 		bubble := func(t *testing.T) {
 			f := schedulingFixture(t)
 			if row.deselect {
-				selectExecution(t, f, "goal", "stop", "high")
-				selectExecution(t, f, "goal", "stop", "before")
+				selectExecution(t, f, "goal", "stop", "G-4")
+				selectExecution(t, f, "goal", "stop", "G-3")
 			}
 			setSchedulingPriority(t, f, row.priorities)
 			for i, id := range row.want {
@@ -102,7 +102,7 @@ func testSchedulingOrder(t *testing.T) {
 				}
 				awaitSignal(t, f.waitCtx, entered)
 				if i == 0 && row.change {
-					setSchedulingPriority(t, f, []string{"high"})
+					setSchedulingPriority(t, f, []string{"G-4"})
 				}
 				release <- struct{}{}
 				awaitAttempt(f, j)
@@ -116,10 +116,10 @@ func testSchedulingOrder(t *testing.T) {
 }
 
 func schedulingFixture(t *testing.T) *fixture {
-	f := newFixture(t, controlTasks("short"), nil)
-	addExecutionGoal(t, f, "long", controlTasks("long", "middle", "end"), []graph.Edge{{From: "long", To: "middle"}, {From: "middle", To: "end"}})
-	addExecutionGoal(t, f, "before", controlTasks("prep"), nil)
-	addExecutionGoal(t, f, "high", controlTasks("target"), []graph.Edge{{FromGoal: "before", From: "prep", To: "target"}})
+	f := newFixture(t, controlTasks("T-1"), nil)
+	addExecutionGoal(t, f, "G-2", controlTasks("T-2", "T-3", "T-4"), []graph.Edge{{From: "T-2", To: "T-3"}, {From: "T-3", To: "T-4"}})
+	addExecutionGoal(t, f, "G-3", controlTasks("T-6"), nil)
+	addExecutionGoal(t, f, "G-4", controlTasks("T-7"), []graph.Edge{{FromGoal: "G-3", From: "T-6", To: "T-7"}})
 	clearSelection(t, f)
 	selectExecution(t, f, "project", "start", "")
 	f.e.deps.Limits.MaxParallelTasks = 1
@@ -140,11 +140,11 @@ func caseTouchesPreventConcurrentStart(t *testing.T) {
 	t.Parallel()
 	for _, touches := range [][]string{{"SRC/"}, nil} {
 		bubble := func(t *testing.T) {
-			f := newFixture(t, []graph.Task{{ID: "t1", Touches: touches}, {ID: "t2", Touches: []string{"src/file.txt"}}}, nil)
+			f := newFixture(t, []graph.Task{{ID: "T-1", Touches: touches}, {ID: "T-2", Touches: []string{"src/file.txt"}}}, nil)
 			entered := make(chan struct{})
 			release := make(chan struct{})
 			defer close(release)
-			f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 				close(entered)
 				select {
 				case <-release:
@@ -156,7 +156,7 @@ func caseTouchesPreventConcurrentStart(t *testing.T) {
 			f.tick()
 			awaitSignal(t, f.waitCtx, entered)
 			f.tick()
-			if f.task("t2").Status == graph.Running || len(f.runs("t2")) != 0 {
+			if f.task("T-2").Status == graph.Running || len(f.runs("T-2")) != 0 {
 				t.Fatal("overlapping or unspecified touches started concurrently")
 			}
 			release <- struct{}{}
@@ -180,7 +180,7 @@ func holdVacant(f *fixture, id string) (<-chan context.Context, chan<- struct{})
 		entered <- ctx
 		select {
 		case <-release:
-			return writeSubmit(id+".txt", "fixed\n"), nil
+			return writeSubmit(defaultTaskFile(id), "fixed\n"), nil
 		case <-ctx.Done():
 			return codex.Response{}, ctx.Err()
 		}
@@ -208,58 +208,58 @@ func checkVacantWorker(t *testing.T, f *fixture, goal, id string, ctx context.Co
 func testVacantPriority(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleTestVacantPriority) }
 
 func bubbleTestVacantPriority(t *testing.T) {
-	f := newFixture(t, controlTasks("low"), nil)
-	addExecutionGoal(t, f, "other", controlTasks("other"), nil)
-	addExecutionGoal(t, f, "high", controlTasks("high"), nil)
+	f := newFixture(t, controlTasks("T-1"), nil)
+	addExecutionGoal(t, f, "G-2", controlTasks("T-2"), nil)
+	addExecutionGoal(t, f, "G-3", controlTasks("T-3"), nil)
 	clearSelection(t, f)
-	selectExecution(t, f, "goal", "start", "g1")
+	selectExecution(t, f, "goal", "start", "G-1")
 	f.e.deps.Limits.MaxParallelTasks = 1
-	low, release := holdVacant(f, "low")
-	high, _ := holdVacant(f, "high")
+	low, release := holdVacant(f, "T-1")
+	high, _ := holdVacant(f, "T-3")
 	f.tick()
 	ctx := awaitSignal(t, f.waitCtx, low)
-	j := f.e.active[taskKey{"g1", "low"}]
-	before, err := f.db.TaskExecution(f.ctx, graph.TaskRef{GoalID: "g1", ID: "low"})
+	j := f.e.active[taskKey{"G-1", "T-1"}]
+	before, err := f.db.TaskExecution(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	selectExecution(t, f, "goal", "start", "other")
-	selectExecution(t, f, "goal", "start", "high")
-	setSchedulingPriority(t, f, []string{"high"})
+	selectExecution(t, f, "goal", "start", "G-2")
+	selectExecution(t, f, "goal", "start", "G-3")
+	setSchedulingPriority(t, f, []string{"G-3"})
 	f.tick()
-	checkVacantWorker(t, f, "g1", "low", ctx)
-	after, err := f.db.TaskExecution(f.ctx, graph.TaskRef{GoalID: "g1", ID: "low"})
-	if err != nil || after != before || len(f.e.active) != 1 || f.provider.count("high/implementer") != 0 {
+	checkVacantWorker(t, f, "G-1", "T-1", ctx)
+	after, err := f.db.TaskExecution(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
+	if err != nil || after != before || len(f.e.active) != 1 || f.provider.count("T-3/implementer") != 0 {
 		t.Fatal("selection or occupancy changed", before, after, err)
 	}
 	release <- struct{}{}
 	awaitAttempt(f, j)
 	f.tick()
 	awaitSignal(t, f.waitCtx, high)
-	if f.task("low").Status != graph.Done || f.e.active[taskKey{"other", "other"}] != nil || len(f.e.active) != 1 {
-		t.Fatal("wrong next occupant", f.task("low"), f.e.active)
+	if f.task("T-1").Status != graph.Done || f.e.active[taskKey{"G-2", "T-2"}] != nil || len(f.e.active) != 1 {
+		t.Fatal("wrong next occupant", f.task("T-1"), f.e.active)
 	}
 }
 
 func testVacantTouches(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleTestVacantTouches) }
 
 func bubbleTestVacantTouches(t *testing.T) {
-	f := newFixture(t, controlTasks("low"), nil)
+	f := newFixture(t, controlTasks("T-1"), nil)
 	clearSelection(t, f)
-	selectExecution(t, f, "goal", "start", "g1")
-	low, _ := holdVacant(f, "low")
+	selectExecution(t, f, "goal", "start", "G-1")
+	low, _ := holdVacant(f, "T-1")
 	f.tick()
 	ctx := awaitSignal(t, f.waitCtx, low)
-	addExecutionGoal(t, f, "high", []graph.Task{{ID: "high", Touches: []string{"low.txt"}}}, nil)
-	addExecutionGoal(t, f, "free", controlTasks("free"), nil)
+	addExecutionGoal(t, f, "G-2", []graph.Task{{ID: "T-2", Touches: []string{"t1.txt"}}}, nil)
+	addExecutionGoal(t, f, "G-3", controlTasks("T-3"), nil)
 	selectExecution(t, f, "project", "start", "")
-	setSchedulingPriority(t, f, []string{"high", "free"})
-	free, _ := holdVacant(f, "free")
+	setSchedulingPriority(t, f, []string{"G-2", "G-3"})
+	free, _ := holdVacant(f, "T-3")
 	f.tick()
 	freeCtx := awaitSignal(t, f.waitCtx, free)
-	checkVacantWorker(t, f, "g1", "low", ctx)
-	checkVacantWorker(t, f, "free", "free", freeCtx)
-	if len(f.e.active) != 2 || f.e.active[taskKey{"high", "high"}] != nil || reviewTask(f, "high", "high").Attempt != 0 {
+	checkVacantWorker(t, f, "G-1", "T-1", ctx)
+	checkVacantWorker(t, f, "G-3", "T-3", freeCtx)
+	if len(f.e.active) != 2 || f.e.active[taskKey{"G-2", "T-2"}] != nil || reviewTask(f, "G-2", "T-2").Attempt != 0 {
 		t.Fatal("blocked candidate reserved slot", f.e.active)
 	}
 }
@@ -267,10 +267,10 @@ func bubbleTestVacantTouches(t *testing.T) {
 func testVacantReduced(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleTestVacantReduced) }
 
 func bubbleTestVacantReduced(t *testing.T) {
-	ids := []string{"a", "b", "c", "d"}
+	ids := []string{"T-1", "T-2", "T-3", "T-4"}
 	f := newFixture(t, controlTasks(ids...), nil)
 	clearSelection(t, f)
-	selectExecution(t, f, "goal", "start", "g1")
+	selectExecution(t, f, "goal", "start", "G-1")
 	f.e.deps.Limits.MaxParallelTasks = 4
 	contexts := make([]<-chan context.Context, 4)
 	releases := make([]chan<- struct{}, 4)
@@ -283,25 +283,25 @@ func bubbleTestVacantReduced(t *testing.T) {
 		live[i] = awaitSignal(t, f.waitCtx, contexts[i])
 	}
 	f.e.deps.Limits.MaxParallelTasks = 2
-	addExecutionGoal(t, f, "high", controlTasks("high"), nil)
-	selectExecution(t, f, "goal", "start", "high")
-	setSchedulingPriority(t, f, []string{"high"})
-	high, _ := holdVacant(f, "high")
+	addExecutionGoal(t, f, "G-2", controlTasks("T-6"), nil)
+	selectExecution(t, f, "goal", "start", "G-2")
+	setSchedulingPriority(t, f, []string{"G-2"})
+	high, _ := holdVacant(f, "T-6")
 	for n := 0; n < 3; n++ {
 		f.tick()
-		if len(f.e.active) != 4-n || f.provider.count("high/implementer") != 0 {
+		if len(f.e.active) != 4-n || f.provider.count("T-6/implementer") != 0 {
 			t.Fatal("started over limit", n, f.e.active)
 		}
 		for i := n; i < 4; i++ {
-			checkVacantWorker(t, f, "g1", ids[i], live[i])
+			checkVacantWorker(t, f, "G-1", ids[i], live[i])
 		}
-		j := f.e.active[taskKey{"g1", ids[n]}]
+		j := f.e.active[taskKey{"G-1", ids[n]}]
 		releases[n] <- struct{}{}
 		awaitAttempt(f, j)
 	}
 	f.tick()
 	awaitSignal(t, f.waitCtx, high)
-	checkVacantWorker(t, f, "g1", "d", live[3])
+	checkVacantWorker(t, f, "G-1", "T-4", live[3])
 	if len(f.e.active) != 2 {
 		t.Fatal("wrong occupancy after convergence", f.e.active)
 	}
@@ -314,7 +314,7 @@ func bubbleTestVacantFix(t *testing.T) {
 	f.setGate(gateArgs("content", "t1.txt", "fixed\n"))
 	f.e.deps.Limits.MaxParallelTasks = 1
 	entered, release := make(chan context.Context, 1), make(chan struct{}, 1)
-	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("t1.txt", "first\n"), nil
 		}
@@ -327,17 +327,17 @@ func bubbleTestVacantFix(t *testing.T) {
 		}
 	})
 	clearSelection(t, f)
-	selectExecution(t, f, "goal", "start", "g1")
+	selectExecution(t, f, "goal", "start", "G-1")
 	f.tick()
 	ctx := awaitSignal(t, f.waitCtx, entered)
-	j := f.e.active[taskKey{"g1", "t1"}]
-	addExecutionGoal(t, f, "high", controlTasks("high"), nil)
-	selectExecution(t, f, "goal", "start", "high")
-	setSchedulingPriority(t, f, []string{"high"})
-	high, _ := holdVacant(f, "high")
+	j := f.e.active[taskKey{"G-1", "T-1"}]
+	addExecutionGoal(t, f, "G-2", controlTasks("T-2"), nil)
+	selectExecution(t, f, "goal", "start", "G-2")
+	setSchedulingPriority(t, f, []string{"G-2"})
+	high, _ := holdVacant(f, "T-2")
 	f.tick()
-	checkVacantWorker(t, f, "g1", "t1", ctx)
-	impl, gates := runsAt(f.runs("t1"), "implement"), runsAt(f.runs("t1"), "gate")
+	checkVacantWorker(t, f, "G-1", "T-1", ctx)
+	impl, gates := runsAt(f.runs("T-1"), "implement"), runsAt(f.runs("T-1"), "gate")
 	if len(impl) != 2 || impl[1].Round != 2 || len(gates) != 1 || gates[0].Failure != graph.GateFailed || len(f.e.active) != 1 {
 		t.Fatal("fix state", impl, gates)
 	}
@@ -345,7 +345,7 @@ func bubbleTestVacantFix(t *testing.T) {
 	awaitAttempt(f, j)
 	f.tick()
 	awaitSignal(t, f.waitCtx, high)
-	if f.task("t1").Status != graph.Done || f.task("t1").Attempt != 1 {
-		t.Fatal("fix did not complete same attempt", f.task("t1"))
+	if f.task("T-1").Status != graph.Done || f.task("T-1").Attempt != 1 {
+		t.Fatal("fix did not complete same attempt", f.task("T-1"))
 	}
 }

@@ -27,28 +27,28 @@ func bubbletestCardRegistration(t *testing.T) {
 	f, h := newCardFixture(t)
 	cardCycle(t, f)
 	registerCardChat(t, f, "other", f.clock.Now().Add(time.Minute))
-	registerCardChat(t, f, "registered", f.clock.Now())
+	_, regGoal := registerCardChat(t, f, "registered", f.clock.Now())
 	cardCycle(t, f)
 	c := cardValue(t, f)
 	calls, _ := h.snapshot()
-	if c.Status != "adopted" || c.Goal != "registered" || c.Notified != "" || calls != "issue" {
+	if c.Status != "adopted" || c.Goal != regGoal || c.Notified != "" || calls != "issue" {
 		t.Fatal(c, calls)
 	}
-	_, err := f.db.SetGoalIssueIfMissing(f.ctx, "registered", 42)
+	_, err := f.db.SetGoalIssueIfMissing(f.ctx, regGoal, 42)
 	designOK(t, err)
 	cardCycle(t, f)
 	cardCycle(t, f)
 	c = cardValue(t, f)
 	calls, body := h.snapshot()
-	if c.Notified != "adopted" || calls != "issue,comment" || !strings.Contains(body, "Goal registered (#42)") {
+	if c.Notified != "adopted" || calls != "issue,comment" || !strings.Contains(body, "Goal "+regGoal+" (#42)") {
 		t.Fatal(c, calls, body)
 	}
 	registerCardChat(t, f, "late", f.clock.Now().Add(-time.Hour))
 	cardCycle(t, f)
-	if cardValue(t, f).Goal != "registered" {
+	if cardValue(t, f).Goal != regGoal {
 		t.Fatal("late chat replaced final adoption")
 	}
-	checkCardCompletion(t, f, h)
+	checkCardCompletion(t, f, h, regGoal)
 }
 
 func testCardDroppedRegistration(t *testing.T) { synctest.Test(t, bubbletestCardDroppedRegistration) }
@@ -71,9 +71,11 @@ func bubbletestCardDroppedRegistration(t *testing.T) {
 	}
 }
 
-func checkCardCompletion(t *testing.T, f *fixture, h *testHosting) {
+func checkCardCompletion(t *testing.T, f *fixture, h *testHosting, regGoal string) {
+	tasks, err := f.db.Tasks(f.ctx, regGoal)
+	designOK(t, err)
 	for _, event := range []graph.Event{{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: f.base}} {
-		task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: "registered", ID: "build"})
+		task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: regGoal, ID: tasks[0].ID})
 		designOK(t, err)
 		change, err := graph.Next(task, event)
 		designOK(t, err)
@@ -162,7 +164,7 @@ func newCardFixture(t *testing.T) (*fixture, *testHosting) {
 	f := newIssueFixture(t, oneTask(), nil, 0)
 	f.setGate([]string{"./fixture", "pass"})
 	// This fixture observes retro copies, not the ordinary Goal issue job.
-	designOK(t, f.db.SetIssueClosed(f.ctx, "g1", 1))
+	designOK(t, f.db.SetIssueClosed(f.ctx, "G-1", 1))
 	f.write(".theora/config/theora.json", `{}`)
 	f.writeSettings(`{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high"}},"models":{"shown":["codex:reviewer"],"capabilities":{"codex:reviewer":{"context_tokens":166667}}}}`)
 	f.e.reset = true
@@ -202,11 +204,11 @@ func cardCycle(t *testing.T, f *fixture) {
 	f.tick()
 }
 
-func registerCardChat(t *testing.T, f *fixture, goal string, at time.Time) int64 {
+func registerCardChat(t *testing.T, f *fixture, title string, at time.Time) (int64, string) {
 	// Drive the PASS path; registration is not read from per-chat columns.
 	first := queueDesign(t, f, 0, "retro 카드 R100.1를 상담하자")
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, first.ID, 0, "discussed", store.DesignTurnMeta{}, at))
-	card := draftGoal(goal)
+	card := draftGoal(title)
 	card["design"] = reviewDraftText
 	turn := requestDraftReview(t, f, first.ChatID, card)
 	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
@@ -214,15 +216,18 @@ func registerCardChat(t *testing.T, f *fixture, goal string, at time.Time) int64
 	f.clock.advance(at.Sub(original))
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
+	drafts, err := f.db.DesignDrafts(f.ctx, first.ChatID)
+	designOK(t, err)
+	goalID := drafts[0].GoalID
 	// Keep registration's Goal copy outside this retro-only hosting recorder.
-	designOK(t, f.db.SetIssueClosed(f.ctx, goal, 1))
+	designOK(t, f.db.SetIssueClosed(f.ctx, goalID, 1))
 	clearSelection(t, f)
 	f.clock.advance(original.Sub(at))
 	row := readDesignTurn(t, f, turn)
-	if !strings.Contains(row.Answer, "PASS") || !strings.Contains(row.Notice, "Goal "+goal+"를 등록했습니다") {
+	if !strings.Contains(row.Answer, "PASS") || !strings.Contains(row.Notice, "Goal "+goalID+"를 등록했습니다") {
 		t.Fatal(row)
 	}
-	return first.ChatID
+	return first.ChatID, goalID
 }
 
 type cardFailHost struct {

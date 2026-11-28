@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -104,7 +105,7 @@ func checkValidDesignLogReads(t *testing.T, f designLogFixture) {
 			t.Fatalf("%s: %d %s", tc.path, out.Code, out.Body)
 		}
 		for _, leaked := range []string{store.DesignGoal, store.DesignTask} {
-			if strings.Contains(out.Body.String(), leaked) {
+			if strings.Contains(out.Body.String(), fmt.Sprintf("%q", leaked)) {
 				t.Fatalf("%s leaked reserved key %q: %s", tc.path, leaked, out.Body)
 			}
 		}
@@ -200,7 +201,7 @@ func checkSSEDesignLog(t *testing.T, f designLogFixture) {
 		assertNoReservedKeys(t, string(raw))
 		if row["design"] == true {
 			designMsg = row
-		} else if row["goal"] == "g" && row["task"] == "t" {
+		} else if row["goal"] == "G-1" && row["task"] == "T-1" {
 			taskMsg = row
 		} else {
 			t.Fatalf("unexpected SSE log message: %s", raw)
@@ -223,7 +224,7 @@ func checkSSEDesignLog(t *testing.T, f designLogFixture) {
 func assertNoReservedKeys(t *testing.T, raw string) {
 	t.Helper()
 	for _, reserved := range []string{store.DesignGoal, store.RetroGoal, store.LanesGoal, store.CheckGoal, store.WikiGoal} {
-		if strings.Contains(raw, reserved) {
+		if strings.Contains(raw, fmt.Sprintf("%q", reserved)) {
 			t.Fatalf("SSE log leaked reserved goal %q: %s", reserved, raw)
 		}
 	}
@@ -295,14 +296,14 @@ func checkReservedUsageLocale(t *testing.T, home, project, sourceID string, s *s
 		if !gotTask.Reserved || gotTask.Seq != 0 || gotTask.Title != want {
 			t.Fatalf("%s task %s = %+v; want reserved %q", locale, tc.goal, gotTask, want)
 		}
-		if !strings.Contains(cli.String(), want) || strings.Contains(cli.String(), tc.goal) {
+		if !strings.Contains(cli.String(), want) || slices.Contains(strings.Fields(cli.String()), tc.goal) {
 			t.Fatalf("%s CLI usage output = %q; want %q without %q", locale, cli.String(), want, tc.goal)
 		}
 	}
 	var taskDetail bytes.Buffer
 	designOK(t, usageOutput(ctx, s, []string{store.DesignGoal}, &taskDetail, project))
 	want := map[string]string{"ko": "설계 대화", "en": "Design chat"}[locale]
-	if !strings.Contains(taskDetail.String(), want) || strings.Contains(taskDetail.String(), store.DesignTask) {
+	if !strings.Contains(taskDetail.String(), want) || slices.Contains(strings.Fields(taskDetail.String()), store.DesignTask) {
 		t.Fatalf("%s CLI reserved goal usage = %q; want %q without %q", locale, taskDetail.String(), want, store.DesignTask)
 	}
 }

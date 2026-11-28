@@ -13,22 +13,10 @@ import (
 )
 
 func controlTarget(target string) bool {
-	parts := strings.Split(target, "/")
-	if len(parts) > 2 {
-		return false
+	if goal, task, ok := strings.Cut(target, "/"); ok {
+		return !strings.Contains(task, "/") && isGoalArgFormat(goal) && isTaskArgFormat(task)
 	}
-	for _, part := range parts {
-		if len(part) < 1 || len(part) > 40 {
-			return false
-		}
-		for i, c := range part {
-			if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || i > 0 && c == '-' {
-				continue
-			}
-			return false
-		}
-	}
-	return true
+	return seqNumberPattern.MatchString(target)
 }
 
 func runControlCommand(ctx context.Context, a arguments, project string, out io.Writer) (code int, err error) {
@@ -44,9 +32,20 @@ func runControlCommand(ctx context.Context, a arguments, project string, out io.
 	}()
 	scope, target := "project", ""
 	if len(a.values) > 0 {
-		target, scope = a.values[0], "goal"
-		if strings.Contains(target, "/") {
-			scope = "task"
+		numbers := goalNumbers(project)
+		raw := a.values[0]
+		if strings.Contains(raw, "/") || isTaskArgFormat(raw) {
+			ref, err := resolveTaskArg(ctx, s, numbers, raw)
+			if err != nil {
+				return commandCode(err), err
+			}
+			scope, target = "task", ref.GoalID+"/"+ref.ID
+		} else {
+			id, err := resolveGoalArg(ctx, s, numbers, raw)
+			if err != nil {
+				return commandCode(err), err
+			}
+			scope, target = "goal", id
 		}
 	}
 	return executionCommand(ctx, s, project, scope, a.command, target, out)

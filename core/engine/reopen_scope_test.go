@@ -65,13 +65,13 @@ func bubblecheckReopenRoundScope(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	returnSource(t, f)
 	for round := 1; round <= 2; round++ {
-		id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: round, Stage: "capture", StartedAt: f.clock.Now()})
+		id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Round: round, Stage: "capture", StartedAt: f.clock.Now()})
 		designOK(t, err)
 		data, err := json.Marshal(map[string]any{"continue": mergedNext{Kind: "conflict_unresolved", Base: f.base, PreviousBase: f.base, Markers: []conflictMarker{{File: "t1.txt", Lines: []int{1}}}}})
 		designOK(t, err)
 		designOK(t, f.db.FinishRun(f.ctx, id, "failed", graph.ConflictUnresolved, string(data), f.clock.Now()))
 	}
-	old := f.runs("t1")
+	old := f.runs("T-1")
 	if end := conflictLoop(old[:len(old)-1], old[len(old)-1]); end == nil {
 		t.Fatal("old marker history did not loop")
 	}
@@ -88,7 +88,7 @@ func bubblecheckReopenRoundScope(t *testing.T) {
 		t.Fatalf("reopen inherited marker loop: %+v", end)
 	}
 	designOK(t, f.e.closeStage(f.ctx, a, err, ""))
-	if len(f.runs("t1")) != len(old)+1 {
+	if len(f.runs("T-1")) != len(old)+1 {
 		t.Fatal("old history removed")
 	}
 
@@ -120,7 +120,7 @@ func checkReopenSubmitScope(t *testing.T) {
 			a.findings = causeFindings()
 			a.feedback = agent.BuildRoundMessage(1, "", a.findings)
 			seen := make(chan codex.Request, 1)
-			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				seen <- req
 				return causeReply(false), nil
 			})
@@ -128,8 +128,8 @@ func checkReopenSubmitScope(t *testing.T) {
 			designOK(t, json.Unmarshal([]byte(causeSubmit("fixed").Arguments), &submit))
 			message, err := f.e.checkCause(f.ctx, a, submit, f.base)
 			designOK(t, err)
-			if !strings.HasPrefix(message, "cause check notice: round 1\n") || f.provider.count("t1/reviewer") != 1 {
-				t.Fatal("old cause or notice bypassed the fresh cause check", message, f.provider.count("t1/reviewer"))
+			if !strings.HasPrefix(message, "cause check notice: round 1\n") || f.provider.count("T-1/reviewer") != 1 {
+				t.Fatal("old cause or notice bypassed the fresh cause check", message, f.provider.count("T-1/reviewer"))
 			}
 			req := awaitSignal(t, f.waitCtx, seen)
 			if !strings.Contains(requestText(req), "# Cause check") {
@@ -145,7 +145,7 @@ func checkReopenSubmitScope(t *testing.T) {
 }
 
 func seedReopenImplement(t *testing.T, f *fixture, model, ttl string) int64 {
-	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "implement", StartedAt: f.clock.Now()})
+	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Round: 1, Stage: "implement", StartedAt: f.clock.Now()})
 	designOK(t, err)
 	appendRestartEvent(t, f, id, agent.ModelRequest, codex.Request{Provider: "codex", Model: model,
 		Items: []codex.Item{{Kind: "message", Role: "user", Text: "old execution main request"}}}, f.clock.Now())
@@ -156,18 +156,18 @@ func seedReopenImplement(t *testing.T, f *fixture, model, ttl string) int64 {
 }
 
 func startReopenScope(t *testing.T, f *fixture) *attemptState {
-	before := f.runs("t1")
+	before := f.runs("T-1")
 	events := make(map[int64][]store.Event)
 	for _, run := range before {
 		var err error
 		events[run.ID], err = f.db.Events(f.ctx, run.ID)
 		designOK(t, err)
 	}
-	f.transition("t1", graph.Event{Kind: graph.UserStopped})
-	f.transition("t1", graph.Event{Kind: graph.Close, Reason: "reconsider execution"})
-	designOK(t, f.db.Reopen(f.ctx, ref(f.task("t1")), "human"))
+	f.transition("T-1", graph.Event{Kind: graph.UserStopped})
+	f.transition("T-1", graph.Event{Kind: graph.Close, Reason: "reconsider execution"})
+	designOK(t, f.db.Reopen(f.ctx, ref(f.task("T-1")), "human"))
 	turnOpenAgain(t, f)
-	if !reflect.DeepEqual(f.runs("t1"), before) {
+	if !reflect.DeepEqual(f.runs("T-1"), before) {
 		t.Fatal("reopen rewrote old run history")
 	}
 	for id, old := range events {
@@ -177,14 +177,14 @@ func startReopenScope(t *testing.T, f *fixture) *attemptState {
 			t.Fatal("reopen rewrote old events", id, old, after)
 		}
 	}
-	state, err := f.db.TaskExecution(f.ctx, ref(f.task("t1")))
+	state, err := f.db.TaskExecution(f.ctx, ref(f.task("T-1")))
 	designOK(t, err)
-	if state.Selected || f.task("t1").Attempt != 0 {
-		t.Fatal("reopen started a new execution before explicit start", state, f.task("t1"))
+	if state.Selected || f.task("T-1").Attempt != 0 {
+		t.Fatal("reopen started a new execution before explicit start", state, f.task("T-1"))
 	}
-	selectExecution(t, f, "task", "start", "g1/t1")
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("t1"), nil)
+	selectExecution(t, f, "task", "start", "G-1/T-1")
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.base = f.base
 	if a.task.Attempt != 1 {
 		t.Fatal("explicit start did not start at attempt one", a.task)

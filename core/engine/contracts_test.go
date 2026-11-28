@@ -513,14 +513,14 @@ func bubblecaseGoalReviewFixNarrowsTouches(t *testing.T) {
 
 	f := reviewTouchesFixture(t)
 	reviewEntered, reviewRelease := make(chan struct{}, 1), make(chan struct{})
-	f.provider.set("goal-review/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if !strings.Contains(req.Items[0].Text, "# Goal review\n") {
 			return passPacketReview(req), nil
 		}
 		reviewEntered <- struct{}{}
 		select {
 		case <-reviewRelease:
-			indexPath := filepath.Join(f.dir, ".theora", "goal-review", "g1", "index.md")
+			indexPath := filepath.Join(f.dir, ".theora", "goal-review", "G-1", "index.md")
 			requireText(t, requestText(req), "# Task index", indexPath)
 			data, err := os.ReadFile(indexPath)
 			if err != nil {
@@ -533,22 +533,22 @@ func bubblecaseGoalReviewFixNarrowsTouches(t *testing.T) {
 			return codex.Response{}, ctx.Err()
 		}
 	})
-	fixEntered, fixRelease := holdReviewFile(f, "goal-review", "a/x.go")
+	fixEntered, fixRelease := holdReviewFile(f, "T-3", "a/x.go")
 	f.until(func() bool { return f.e.goalReview != nil })
 	awaitSignal(t, f.waitCtx, reviewEntered)
-	probeEntered, probeRelease := holdReviewFile(f, "probe", "a/probe.go")
-	addExecutionGoal(t, f, "probe", []graph.Task{{ID: "probe", Touches: []string{"a/x.go"}, Allowed: []string{"a/"}}}, nil)
+	probeEntered, probeRelease := holdReviewFile(f, "T-4", "a/probe.go")
+	addExecutionGoal(t, f, "G-2", []graph.Task{{ID: "T-4", Touches: []string{"a/x.go"}, Allowed: []string{"a/"}}}, nil)
 	f.tick()
 	awaitSignal(t, f.waitCtx, probeEntered)
 	close(probeRelease)
-	f.until(func() bool { return reviewTask(f, "probe", "probe").Status == graph.Done })
+	f.until(func() bool { return reviewTask(f, "G-2", "T-4").Status == graph.Done })
 
 	close(reviewRelease)
-	f.until(func() bool { return f.e.active[taskKey{"g1", "goal-review"}] != nil })
+	f.until(func() bool { return f.e.active[taskKey{"G-1", "T-3"}] != nil })
 	awaitSignal(t, f.waitCtx, fixEntered)
-	freeEntered, freeRelease := holdReviewFile(f, "free", "a/y.go")
-	for _, item := range []struct{ goal, file string }{{"busy", "a/x.go"}, {"free", "a/y.go"}} {
-		addExecutionGoal(t, f, item.goal, []graph.Task{{ID: item.goal, Touches: []string{item.file}, Allowed: []string{"a/"}}}, nil)
+	freeEntered, freeRelease := holdReviewFile(f, "T-6", "a/y.go")
+	for _, item := range []struct{ goal, task, file string }{{"G-3", "T-5", "a/x.go"}, {"G-4", "T-6", "a/y.go"}} {
+		addExecutionGoal(t, f, item.goal, []graph.Task{{ID: item.task, Touches: []string{item.file}, Allowed: []string{"a/"}}}, nil)
 	}
 	f.tick()
 	checkReviewFileAdmission(t, f)
@@ -569,10 +569,10 @@ func bubblecaseGoalReviewFixNarrowsTouches(t *testing.T) {
 }
 
 func reviewTouchesFixture(t *testing.T) *fixture {
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"a/"}, Allowed: []string{"a/"}}, {ID: "t2", Touches: []string{"a/"}, Allowed: []string{"a/"}}}, []graph.Edge{{From: "t1", To: "t2"}})
+	f := newFixture(t, []graph.Task{{ID: "T-1", Touches: []string{"a/"}, Allowed: []string{"a/"}}, {ID: "T-2", Touches: []string{"a/"}, Allowed: []string{"a/"}}}, []graph.Edge{{From: "T-1", To: "T-2"}})
 	f.deps.Limits.MaxParallelTasks = 4
 	f.e = New(f.deps)
-	for i, id := range []string{"t1", "t2"} {
+	for i, id := range []string{"T-1", "T-2"} {
 		f.provider.set(id+"/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 			return writeSubmit([]string{"a/x.go", "a/y.go"}[i], id+"\n"), nil
 		})
@@ -586,7 +586,7 @@ func holdReviewFile(f *fixture, id, file string, extra ...int) (chan struct{}, c
 		entered <- struct{}{}
 		select {
 		case <-release:
-			if id == "goal-review" {
+			if id == "T-3" {
 				result := goalFixedSubmit("fixed\n", currentRoundHasFindings(req), extra...)
 				result.Items[0] = toolCall("write_file", map[string]any{"path": file, "content": "fixed\n"})
 				return result, nil
@@ -600,12 +600,12 @@ func holdReviewFile(f *fixture, id, file string, extra ...int) (chan struct{}, c
 }
 
 func checkReviewFileAdmission(t *testing.T, f *fixture) {
-	task := f.task("goal-review")
+	task := f.task("T-3")
 	if !reflect.DeepEqual(task.Touches, []string{"a/x.go"}) || !reflect.DeepEqual(task.Allowed, []string{"a/"}) || task.Status != graph.Running {
 		t.Fatalf("fix scope/lifecycle: %+v", task)
 	}
-	if f.e.active[taskKey{"free", "free"}] == nil || f.e.active[taskKey{"busy", "busy"}] != nil || reviewTask(f, "busy", "busy").Attempt != 0 {
-		t.Fatalf("wrong admission: busy=%+v free=%+v", reviewTask(f, "busy", "busy"), reviewTask(f, "free", "free"))
+	if f.e.active[taskKey{"G-4", "T-6"}] == nil || f.e.active[taskKey{"G-3", "T-5"}] != nil || reviewTask(f, "G-3", "T-5").Attempt != 0 {
+		t.Fatalf("wrong admission: busy=%+v free=%+v", reviewTask(f, "G-3", "T-5"), reviewTask(f, "G-4", "T-6"))
 	}
 }
 
@@ -625,18 +625,18 @@ func caseGoalReviewFixTouchesUseCurrentAllowed(t *testing.T) {
 func bubblecaseGoalReviewFixTouchesUseCurrentAllowed(t *testing.T) {
 
 	f := reviewTouchesFixture(t)
-	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","update":[{"id":"t2","touches":["b/"],"allowed":["b/"]},{"id":"goal-review","allowed":["a/","b/"]}]}`), "human"); err != nil {
+	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"G-1","update":[{"id":"T-2","touches":["b/"],"allowed":["b/"]},{"id":"T-3","allowed":["a/","b/"]}]}`), "human"); err != nil {
 		t.Fatal(err)
 	}
-	f.provider.set("t2/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-2/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return writeSubmit("b/x.go", "t2\n"), nil
 	})
 	reviewEntered, reviewRelease := make(chan struct{}, 1), make(chan struct{})
-	f.provider.set("goal-review/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if !strings.Contains(req.Items[0].Text, "# Goal review\n") {
 			return passPacketReview(req), nil
 		}
-		indexPath := filepath.Join(f.dir, ".theora", "goal-review", "g1", "index.md")
+		indexPath := filepath.Join(f.dir, ".theora", "goal-review", "G-1", "index.md")
 		requireText(t, requestText(req), "# Task index", indexPath)
 		data, err := os.ReadFile(indexPath)
 		if err != nil {
@@ -652,16 +652,16 @@ func bubblecaseGoalReviewFixTouchesUseCurrentAllowed(t *testing.T) {
 			return codex.Response{}, ctx.Err()
 		}
 	})
-	fixEntered, fixRelease := holdReviewFile(f, "goal-review", "a/x.go", 2)
+	fixEntered, fixRelease := holdReviewFile(f, "T-3", "a/x.go", 2)
 	f.until(func() bool { return f.e.goalReview != nil })
 	awaitSignal(t, f.waitCtx, reviewEntered)
-	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","update":[{"id":"goal-review","allowed":["a/"]}]}`), "human"); err != nil {
+	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"G-1","update":[{"id":"T-3","allowed":["a/"]}]}`), "human"); err != nil {
 		t.Fatal(err)
 	}
 	close(reviewRelease)
-	f.until(func() bool { return f.e.active[taskKey{"g1", "goal-review"}] != nil })
+	f.until(func() bool { return f.e.active[taskKey{"G-1", "T-3"}] != nil })
 	awaitSignal(t, f.waitCtx, fixEntered)
-	task := f.task("goal-review")
+	task := f.task("T-3")
 	if !reflect.DeepEqual(task.Touches, []string{"a/x.go"}) || !reflect.DeepEqual(task.Allowed, []string{"a/"}) {
 		t.Fatalf("fix scope ignores current allowed: %+v", task)
 	}
@@ -678,7 +678,7 @@ func bubblecaseGoalReviewTouchesWriteFailure(t *testing.T) {
 
 	f := reviewTouchesFixture(t)
 	entered, release := make(chan struct{}, 2), make(chan struct{})
-	f.provider.set("goal-review/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if !strings.Contains(req.Items[0].Text, "# Goal review\n") {
 			return passPacketReview(req), nil
 		}
@@ -690,12 +690,12 @@ func bubblecaseGoalReviewTouchesWriteFailure(t *testing.T) {
 			return codex.Response{}, ctx.Err()
 		}
 	})
-	fixEntered, fixRelease := holdReviewFile(f, "goal-review", "a/x.go")
+	fixEntered, fixRelease := holdReviewFile(f, "T-3", "a/x.go")
 	f.until(func() bool { return f.e.goalReview != nil })
 	awaitSignal(t, f.waitCtx, entered)
-	before := f.task("goal-review")
+	before := f.task("T-3")
 	executionSQL(t, f, `CREATE TRIGGER reject_review_touches BEFORE UPDATE OF touches ON tasks
-		WHEN NEW.id='goal-review' BEGIN SELECT RAISE(ABORT,'reject review touches'); END`)
+		WHEN NEW.id='T-3' BEGIN SELECT RAISE(ABORT,'reject review touches'); END`)
 	close(release)
 	j := f.e.goalReview
 	err := awaitSignal(t, f.waitCtx, j.done)
@@ -703,9 +703,9 @@ func bubblecaseGoalReviewTouchesWriteFailure(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "reject review touches") {
 		t.Fatalf("touches write failure not returned: %v", err)
 	}
-	runs := f.runs("goal-review")
-	if len(runs) != 1 || runs[0].Status != "running" || runs[0].Result != "" || !reflect.DeepEqual(f.task("goal-review"), before) {
-		t.Fatalf("failed write published fix result or changed task: %+v %+v", runs, f.task("goal-review"))
+	runs := f.runs("T-3")
+	if len(runs) != 1 || runs[0].Status != "running" || runs[0].Result != "" || !reflect.DeepEqual(f.task("T-3"), before) {
+		t.Fatalf("failed write published fix result or changed task: %+v %+v", runs, f.task("T-3"))
 	}
 	executionSQL(t, f, "DROP TRIGGER reject_review_touches")
 	f.cancel()
@@ -713,10 +713,10 @@ func bubblecaseGoalReviewTouchesWriteFailure(t *testing.T) {
 	f.ctx, f.cancel = context.WithCancel(f.waitCtx)
 	t.Cleanup(f.cancel)
 	f.e = New(f.deps)
-	f.until(func() bool { return f.e.active[taskKey{"g1", "goal-review"}] != nil })
+	f.until(func() bool { return f.e.active[taskKey{"G-1", "T-3"}] != nil })
 	awaitSignal(t, f.waitCtx, fixEntered)
-	if !reflect.DeepEqual(f.task("goal-review").Touches, []string{"a/x.go"}) {
-		t.Fatal("retry lost finding-file scope", f.task("goal-review"))
+	if !reflect.DeepEqual(f.task("T-3").Touches, []string{"a/x.go"}) {
+		t.Fatal("retry lost finding-file scope", f.task("T-3"))
 	}
 	close(fixRelease)
 	f.done()
@@ -730,32 +730,32 @@ func caseGoalReviewTouchesKeepScope(t *testing.T) {
 func bubblecaseGoalReviewTouchesKeepScope(t *testing.T) {
 
 	f := reviewTouchesFixture(t)
-	before := f.task("goal-review")
+	before := f.task("T-3")
 	var many []string
 	for i := range 60 {
 		many = append(many, "a/"+strings.Repeat("x", i+1)+".go")
 	}
 	for _, files := range [][]string{nil, {"b/x.go"}, many} {
-		if err := f.db.SetGoalReviewTouches(f.ctx, "g1", "goal-review", files); err != nil {
+		if err := f.db.SetGoalReviewTouches(f.ctx, "G-1", "T-3", files); err != nil {
 			t.Fatal(err)
 		}
-		if got := f.task("goal-review"); !reflect.DeepEqual(got, before) {
+		if got := f.task("T-3"); !reflect.DeepEqual(got, before) {
 			t.Fatalf("empty/oversized scope changed task: %+v", got)
 		}
 	}
 	f.done()
-	done := f.task("goal-review")
+	done := f.task("T-3")
 	if !reflect.DeepEqual(done.Touches, before.Touches) || !reflect.DeepEqual(done.Allowed, before.Allowed) || done.Attempt != 0 {
 		t.Fatal("PASS changed registered scope or opened a fix attempt", done)
 	}
-	if err := f.db.SetGoalReviewTouches(f.ctx, "g1", "goal-review", []string{"a/z.go"}); err != nil {
+	if err := f.db.SetGoalReviewTouches(f.ctx, "G-1", "T-3", []string{"a/z.go"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.task("goal-review"); !reflect.DeepEqual(got, done) {
+	if got := f.task("T-3"); !reflect.DeepEqual(got, done) {
 		t.Fatalf("done Task changed: %+v", got)
 	}
-	ordinary := f.task("t1")
-	if err := f.db.SetGoalReviewTouches(f.ctx, "g1", "t1", []string{"a/z.go"}); err == nil || !reflect.DeepEqual(f.task("t1"), ordinary) {
+	ordinary := f.task("T-1")
+	if err := f.db.SetGoalReviewTouches(f.ctx, "G-1", "T-1", []string{"a/z.go"}); err == nil || !reflect.DeepEqual(f.task("T-1"), ordinary) {
 		t.Fatal("ordinary Task write was not rejected without effects", err)
 	}
 }
@@ -774,9 +774,9 @@ func checkSettingsReloadCompactionSnapshot(t *testing.T) {
 
 func bubbleSettingsReloadCompactionSnapshot(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.worktree = f.dir
-	a.packet.TaskID = "t1"
+	a.packet.TaskID = "T-1"
 	f.e.deps.RunIdleTimeout = 30 * time.Minute
 	opened := f.e.agentSpec(f.ctx, a, "implementer")
 	next := f.e.settings()
@@ -798,13 +798,13 @@ func bubbleSettingsReloadCompactionSnapshot(t *testing.T) {
 		t.Fatalf("idle snapshot=%v want=%v", got, want)
 	}
 	var needs []int
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		needs = append(needs, req.NeedsWindow)
 		return response(toolCall("submit", map[string]any{"summary": "done", "tests_run": []string{}})), nil
 	})
 	for _, spec := range []agent.Spec{opened, later, lane} {
 		spec.Provider, spec.Sink, spec.CheckSubmit, spec.SubmitNotice = f.provider, nil, nil, nil
-		spec.Prior = &agent.Conversation{CharsPerToken: 4, Items: []codex.Item{{Kind: "message", Role: "user", Text: "ID: t1\n"}, {Kind: "message", Role: "assistant", Text: strings.Repeat("x", 100000)}}}
+		spec.Prior = &agent.Conversation{CharsPerToken: 4, Items: []codex.Item{{Kind: "message", Role: "user", Text: "ID: T-1\n"}, {Kind: "message", Role: "assistant", Text: strings.Repeat("x", 100000)}}}
 		if result, err := agent.Run(f.ctx, spec); err != nil || result.Kind != "submit" {
 			t.Fatal(result.Kind, err)
 		}

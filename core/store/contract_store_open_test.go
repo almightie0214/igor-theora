@@ -228,14 +228,15 @@ func seedOpenRows(t *testing.T, s *Store, count, events int) {
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	tasks := make([]graph.Task, count)
 	for i := range tasks {
-		tasks[i] = graph.Task{GoalID: "g", ID: fmt.Sprintf("t%d", i+1), Title: "task", Spec: "spec", Status: graph.Pending}
+		tasks[i] = graph.Task{Title: "task", Spec: "spec", Status: graph.Pending}
 	}
-	if err := s.AddGoal(ctx, graph.Goal{ID: "g", Title: "goal", Spec: "spec"}, tasks, nil); err != nil {
+	created, assigned, err := s.RegisterGoal(ctx, graph.Goal{Title: "goal", Spec: "spec"}, tasks, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	runs := make([]int64, count)
 	for i := range runs {
-		id, err := s.StartRun(ctx, Run{GoalID: "g", TaskID: fmt.Sprintf("t%d", i+1), Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+		id, err := s.StartRun(ctx, Run{GoalID: created.ID, TaskID: assigned[i].ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -47,9 +47,9 @@ export const fixedClock = Date.parse('2026-11-18T12:00:00Z');
 
 export function makeTaskDetail(project: string, goal: string, id: string, extra: Partial<OverviewTask> = {}): OverviewTask {
   return {
-    project, goal, id, seq: id === 't' ? 1 : 2, title: `${project} ${goal}/${id} title`,
+    project, goal, id, seq: id === 'T-1' ? 1 : 2, title: `${project} ${goal}/${id} title`,
     project_name: project === 'A' ? 'Alpha' : project === 'B' ? 'Beta' : project,
-    goal_seq: goal === 'g' ? 1 : 2, goal_title: `${project} Goal ${goal}`,
+    goal_seq: goal === 'G-1' ? 1 : 2, goal_title: `${project} Goal ${goal}`,
     status: 'ready', attempt: 1, round: 2,
     spec: `SPEC_${project}_${goal}_${id}`,
     brief: { why: `WHY_${project}_${goal}_${id}`, what: `WHAT_${project}_${goal}_${id}`, how: `HOW_${project}_${goal}_${id}` },
@@ -64,10 +64,10 @@ export function makeTaskDetail(project: string, goal: string, id: string, extra:
 
 export function makeGoalDetail(project: string, id: string, extra: Partial<GoalDetail> = {}): GoalDetail {
   return {
-    project, id, seq: id === 'g' ? 1 : 2, title: `${project} Goal ${id}`,
+    project, id, seq: id === 'G-1' ? 1 : 2, title: `${project} Goal ${id}`,
     summary: `SUMMARY_${project}_${id}`, spec: `GOAL_SPEC_${project}_${id}`, design: `GOAL_DESIGN_${project}_${id}`,
     status: 'open', execution: { available: true, generation: 1 },
-    tasks: [makeTaskDetail(project, id, 't'), makeTaskDetail(project, id, 'u')],
+    tasks: [makeTaskDetail(project, id, 'T-1'), makeTaskDetail(project, id, 'T-2')],
     ...extra,
   };
 }
@@ -98,20 +98,20 @@ function defaultLogRead(path: string, method = 'GET') {
 /** Pure data & transport fixture separated from React mounting. */
 export function createDetailDataFixture(config: DetailDataConfig = {}) {
   const tasks: Record<string, OverviewTask> = {
-    'A/g/t': makeTaskDetail('A', 'g', 't', {
-      after: ['u'],
-      related: [makeTaskDetail('A', 'g', 'u')],
+    'A/G-1/T-1': makeTaskDetail('A', 'G-1', 'T-1', {
+      after: ['T-2'],
+      related: [makeTaskDetail('A', 'G-1', 'T-2')],
     }),
-    'A/g/u': makeTaskDetail('A', 'g', 'u'),
-    'B/g/t': makeTaskDetail('B', 'g', 't'),
-    'B/g/u': makeTaskDetail('B', 'g', 'u', {
+    'A/G-1/T-2': makeTaskDetail('A', 'G-1', 'T-2'),
+    'B/G-1/T-1': makeTaskDetail('B', 'G-1', 'T-1'),
+    'B/G-1/T-2': makeTaskDetail('B', 'G-1', 'T-2', {
       status: 'done', merged_commit: '1234567890abcdef', updated_at: '2026-11-18T11:55:00Z',
     }),
     ...config.tasks,
   };
   const goals: Record<string, GoalDetail> = {
-    'A/g': makeGoalDetail('A', 'g', { tasks: [tasks['A/g/t'], tasks['A/g/u']] }),
-    'B/g': makeGoalDetail('B', 'g', { tasks: [tasks['B/g/t'], tasks['B/g/u']] }),
+    'A/G-1': makeGoalDetail('A', 'G-1', { tasks: [tasks['A/G-1/T-1'], tasks['A/G-1/T-2']] }),
+    'B/G-1': makeGoalDetail('B', 'G-1', { tasks: [tasks['B/G-1/T-1'], tasks['B/G-1/T-2']] }),
     ...config.goals,
   };
   const calls: DetailCall[] = [];
@@ -160,15 +160,15 @@ export function createDetailDataFixture(config: DetailDataConfig = {}) {
     A: {
       project: { id: 'A', name: 'Alpha', prefix: 'AL' },
       execution: { available: true, generation: 1 },
-      tasks: [tasks['A/g/t'], tasks['A/g/u']],
-      goals: [{ id: 'g', seq: 1, title: 'Alpha Goal g', status: 'open' }],
+      tasks: [tasks['A/G-1/T-1'], tasks['A/G-1/T-2']],
+      goals: [{ id: 'G-1', seq: 1, title: 'Alpha Goal G-1', status: 'open' }],
       graph_tasks: [],
     },
     B: {
       project: { id: 'B', name: 'Beta', prefix: 'BE' },
       execution: { available: true, generation: 1 },
-      tasks: [tasks['B/g/t'], tasks['B/g/u']],
-      goals: [{ id: 'g', seq: 1, title: 'Beta Goal g', status: 'open' }],
+      tasks: [tasks['B/G-1/T-1'], tasks['B/G-1/T-2']],
+      goals: [{ id: 'G-1', seq: 1, title: 'Beta Goal G-1', status: 'open' }],
       graph_tasks: [],
     },
     ...config.sources,
@@ -289,7 +289,7 @@ export function createSlotProbe(name: string, sentinel: string, received: Detail
         run: address.run, decision: address.query.get('decision') ?? '',
       })}</output>
       <button type="button" onClick={() => onRawChange(!raw)}>{`${name}-toggle-raw`}</button>
-      <button type="button" onClick={() => onOpenTask({ project: 'B', goal: 'g', id: 'u' })}>{`${name}-open-b-u`}</button>
+      <button type="button" onClick={() => onOpenTask({ project: 'B', goal: 'G-1', id: 'T-2' })}>{`${name}-open-b-u`}</button>
       <button type="button" onClick={() => onNavigate('/tasks?project=A&view=goals')}>{`${name}-go-list`}</button>
     </div>;
   };
@@ -328,16 +328,16 @@ function SurfaceProgress({ lifecycle, expanded, hidePrimaryLink, onToggleExpand,
     <ul>
       <li>
         {!hidePrimaryLink && (
-          <a href="/task/g/t?project=A&source=A" onClick={follow('/task/g/t?project=A&source=A')}>T-1</a>
+          <a href="/task/G-1/T-1?project=A&source=A" onClick={follow('/task/G-1/T-1?project=A&source=A')}>T-1</a>
         )}
-        <button type="button" aria-expanded={expanded} onClick={onToggleExpand}>A g/t 펼침</button>
+        <button type="button" aria-expanded={expanded} onClick={onToggleExpand}>A G-1/T-1 펼침</button>
         <div hidden={!expanded} inert={!expanded}>
-          <a href="/task/g/t?project=A&source=A" onClick={follow('/task/g/t?project=A&source=A')}>로그 전체</a>
+          <a href="/task/G-1/T-1?project=A&source=A" onClick={follow('/task/G-1/T-1?project=A&source=A')}>로그 전체</a>
           <textarea aria-label="진행 초안" defaultValue="" />
         </div>
       </li>
       <li>
-        <a href="/task/g/u?project=A&source=A" onClick={follow('/task/g/u?project=A&source=A')}>T-2</a>
+        <a href="/task/G-1/T-2?project=A&source=A" onClick={follow('/task/G-1/T-2?project=A&source=A')}>T-2</a>
       </li>
     </ul>
   </section>;
@@ -416,7 +416,7 @@ function WorkspaceSurfaceHost({ options, preservedInitial, onBackPress, onReady 
   const displayBase = screenVisible && !(phone && listVisible) && (wide || pane === 'progress');
   const primaryVisible = displayBase && activeGoal === 'primary';
   const preservedVisible = displayBase && activeGoal === 'preserved';
-  const closeHref = `/goal/${encodeURIComponent(address.goal || 'g')}?project=${encodeURIComponent(address.project || 'A')}`;
+  const closeHref = `/goal/${encodeURIComponent(address.goal || 'G-1')}?project=${encodeURIComponent(address.project || 'A')}`;
   const now = options.now ?? fixedClock;
 
   return <>
@@ -428,7 +428,7 @@ function WorkspaceSurfaceHost({ options, preservedInitial, onBackPress, onReady 
       <WorkspaceLayout
         listVisible={listVisible}
         onBack={() => { onBackPress(); setListVisible(true); }}
-        list={<button type="button" onClick={() => setListVisible(false)}>Goal g 열기</button>}
+        list={<button type="button" onClick={() => setListVisible(false)}>Goal G-1 열기</button>}
       >
         <div className="surface-goal-slot" hidden={activeGoal !== 'primary'} inert={activeGoal !== 'primary'}>
           <ResponsivePanes
@@ -462,7 +462,7 @@ function WorkspaceSurfaceHost({ options, preservedInitial, onBackPress, onReady 
             pane={pane}
             visible={preservedVisible}
             onPaneChange={setPane}
-            onClose={() => navigate('/goal/g?project=A')}
+            onClose={() => navigate('/goal/G-1?project=A')}
             tabSlots={options.preservedTabSlots}
             registrations={options.registrations}
             now={now}

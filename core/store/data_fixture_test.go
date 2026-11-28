@@ -112,17 +112,18 @@ func goalUpdateSnapshot(t *testing.T, s *Store, tables ...string) string {
 }
 
 func seedUpdateGoal(t *testing.T, s *Store) graph.TaskRef {
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(updateOriginal))
+	goal, tasks, edges, err := graph.ParseNewGoalSpec([]byte(updateOriginal))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddGoal(context.Background(), goal, tasks, edges); err != nil {
+	created, assigned, err := s.RegisterGoal(context.Background(), goal, tasks, edges)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return graph.TaskRef{GoalID: "g", ID: "a"}
+	return graph.TaskRef{GoalID: created.ID, ID: assigned[0].ID}
 }
 
-const updateOriginal = `{"id":"g","title":"goal","summary":"original summary","spec":"goal spec","tasks":[{"id":"a","title":"first","spec":"first spec","touches":["core/store/","cmd/theora/"]},{"id":"b","title":"second","spec":"second spec","touches":["core/store/"],"deps":["a"]}]}`
+const updateOriginal = `{"title":"goal","summary":"original summary","spec":"goal spec","tasks":[{"title":"first","spec":"first spec","touches":["core/store/","cmd/theora/"]},{"title":"second","spec":"second spec","touches":["core/store/"],"deps":["1"]}]}`
 
 func runsStoreWithDefinition(t *testing.T, path, definition string) *Store {
 	db, err := sql.Open("sqlite", writerDSN(path))
@@ -138,14 +139,14 @@ func runsStoreWithDefinition(t *testing.T, path, definition string) *Store {
 }
 
 func addTasks(t *testing.T, s *Store) graph.TaskRef {
-	err := s.AddGoal(context.Background(), graph.Goal{ID: "g", Title: "goal", Spec: "spec"}, []graph.Task{
-		{GoalID: "g", ID: "a", Title: "first", Spec: "a spec", Status: graph.ReadyStatus, Touches: []string{"core/graph/"}},
-		{GoalID: "g", ID: "b", Title: "second", Spec: "b spec", Status: graph.Pending},
-	}, []graph.Edge{{GoalID: "g", From: "a", To: "b"}})
+	created, assigned, err := s.RegisterGoal(context.Background(), graph.Goal{Title: "goal", Spec: "spec"}, []graph.Task{
+		{ID: "1", Title: "first", Spec: "a spec", Status: graph.ReadyStatus, Touches: []string{"core/graph/"}},
+		{ID: "2", Title: "second", Spec: "b spec", Status: graph.Pending},
+	}, []graph.Edge{{From: "1", To: "2"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return graph.TaskRef{GoalID: "g", ID: "a"}
+	return graph.TaskRef{GoalID: created.ID, ID: assigned[0].ID}
 }
 
 func newStore(t *testing.T) *Store {

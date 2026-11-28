@@ -258,8 +258,8 @@ func checkRollupFilters(t *testing.T) {
 	}{
 		{map[string][]*string{"provider": {nil}}, 1},
 		{map[string][]*string{"provider": {}}, 0},
-		{map[string][]*string{"project": {new("p")}, "goal": {new("p/g")}, "task": {new("p/g/a")}, "stage": {new("implement")}, "attempt": {new("3")}, "round": {new("2")}, "request_kind": {new("response")}, "status": {new("completed")}, "tier": {new("fast")}, "effort": {new("high")}}, 1},
-		{map[string][]*string{"task": {new("other/g/a")}}, 0},
+		{map[string][]*string{"project": {new("p")}, "goal": {new("p/G-1")}, "task": {new("p/G-1/T-1")}, "stage": {new("implement")}, "attempt": {new("3")}, "round": {new("2")}, "request_kind": {new("response")}, "status": {new("completed")}, "tier": {new("fast")}, "effort": {new("high")}}, 1},
+		{map[string][]*string{"task": {new("other/G-1/T-1")}}, 0},
 	} {
 		q.Filters = row.filters
 		if count := readRollup(t, s, q).Total.Cache.Total; count != row.want {

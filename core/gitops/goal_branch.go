@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -37,10 +38,42 @@ func (r *Repo) RemoteHead(ctx context.Context, remote, branch string) (string, e
 	return id, nil
 }
 
+func validNumericSeq(s string) bool {
+	if len(s) == 0 || s[0] < '1' || s[0] > '9' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	n, err := strconv.Atoi(s)
+	return err == nil && n > 0
+}
+
+func validGoalID(goal string) bool {
+	rest, ok := strings.CutPrefix(goal, "G-")
+	return ok && validNumericSeq(rest)
+}
+
+func validTaskID(task string) bool {
+	rest, ok := strings.CutPrefix(task, "T-")
+	return ok && validNumericSeq(rest)
+}
+
+func validTaskBranch(branch string) bool {
+	parts := strings.Split(branch, "/")
+	if len(parts) != 4 || parts[0] != "theora" || !validGoalID(parts[1]) || !validTaskID(parts[2]) {
+		return false
+	}
+	attempt, ok := strings.CutPrefix(parts[3], "a")
+	return ok && validNumericSeq(attempt)
+}
+
 // CommitWiki names its goals in a trailer, so it validates them here.
 func designGoalID(goal string) error {
-	if goal == "" || strings.ContainsAny(goal, "/\\\\ \t\r\n") || strings.HasPrefix(goal, "-") || goal == "." || goal == ".." {
-		return errors.New("goal id")
+	if !validGoalID(goal) {
+		return errors.New("goal id must match G-<n>")
 	}
 	return nil
 }

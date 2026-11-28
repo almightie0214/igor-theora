@@ -208,8 +208,8 @@ func checkTestRerunPlan(t *testing.T) {
 }
 
 func checkPriorGateLifetime(t *testing.T) {
-	task := graph.Task{GoalID: "g1", ID: "t1", Attempt: 2}
-	key := taskKey{"g1", "t1"}
+	task := graph.Task{GoalID: "G-1", ID: "T-1", Attempt: 2}
+	key := taskKey{"G-1", "T-1"}
 	for _, tc := range []struct {
 		name            string
 		prepare         bool
@@ -244,13 +244,13 @@ func checkPriorGateLifetime(t *testing.T) {
 	}
 	e := &Engine{}
 	for i := range maxPriorGates + 1 {
-		e.keepPriorGate(&attemptState{task: graph.Task{GoalID: "g1", ID: fmt.Sprint(i)}, priorGate: &priorGate{}})
+		e.keepPriorGate(&attemptState{task: graph.Task{GoalID: "G-1", ID: fmt.Sprint(i)}, priorGate: &priorGate{}})
 	}
-	if _, first := e.priorGates[taskKey{"g1", "0"}]; len(e.priorGates) != maxPriorGates || first {
+	if _, first := e.priorGates[taskKey{"G-1", "0"}]; len(e.priorGates) != maxPriorGates || first {
 		t.Fatalf("prior gates after overflow = %d (oldest kept %t)", len(e.priorGates), first)
 	}
-	e.dropPriorGate(graph.Task{GoalID: "g1", ID: "1"})
-	if _, ok := e.priorGates[taskKey{"g1", "1"}]; ok {
+	e.dropPriorGate(graph.Task{GoalID: "G-1", ID: "1"})
+	if _, ok := e.priorGates[taskKey{"G-1", "1"}]; ok {
 		t.Fatal("finished Task kept its prior gate")
 	}
 }
@@ -259,12 +259,12 @@ func checkPriorGateLifetime(t *testing.T) {
 func checkPendingPrune(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	clearSelection(t, f)
-	f.e.priorGates = map[taskKey]*priorGate{{"g1", "t1"}: {attempt: 1}, {"g1", "running"}: {attempt: 1}}
+	f.e.priorGates = map[taskKey]*priorGate{{"G-1", "T-1"}: {attempt: 1}, {"G-1", "running"}: {attempt: 1}}
 	f.tick()
-	if _, ok := f.e.priorGates[taskKey{"g1", "t1"}]; ok || f.task("t1").Status != graph.Pending {
+	if _, ok := f.e.priorGates[taskKey{"G-1", "T-1"}]; ok || f.task("T-1").Status != graph.Pending {
 		t.Fatalf("pending Task kept its prior gate: %+v", f.e.priorGates)
 	}
-	if _, ok := f.e.priorGates[taskKey{"g1", "running"}]; !ok {
+	if _, ok := f.e.priorGates[taskKey{"G-1", "running"}]; !ok {
 		t.Fatal("prune removed a gate whose Task is not listed")
 	}
 }
@@ -423,11 +423,11 @@ func seedGraphSelect(t *testing.T, f *fixture, gateFile string, edits []graphEdi
 	t.Helper()
 	f.base = f.commit(selectFiles(gateFile))
 	f.moveMain(f.base)
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		edit := edits[min(n, len(edits)-1)]
 		return writeSubmit(edit.path, edit.body), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return passPacketReview(req), nil
 	})
 }
@@ -441,10 +441,10 @@ func checkGraphSelectRounds(t *testing.T) {
 	g := &graphGate{entered: make(chan struct{}), outcome: graphOutcome, afterFail: 4}
 	f.e.deps.Gate = g
 	clearSelection(t, f)
-	selectExecution(t, f, "task", "start", "g1/t1")
+	selectExecution(t, f, "task", "start", "G-1/T-1")
 	stopAtGate(t, f, g)
 	f.done()
-	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 {
+	if task := f.task("T-1"); task.Status != graph.Done || task.Attempt != 1 {
 		t.Fatalf("task = %+v; %s", task, f.runSummary())
 	}
 	assertSelectCalls(t, g.calls)
@@ -500,7 +500,7 @@ func assertSelectCalls(t *testing.T, calls []gate.Options) {
 
 func assertSelectPrepare(t *testing.T, f *fixture, g *graphGate) {
 	t.Helper()
-	tree, _ := f.e.taskTree(f.task("t1"), 1)
+	tree, _ := f.e.taskTree(f.task("T-1"), 1)
 	var bases []string
 	for _, call := range f.calls("AddWorktree") {
 		if strings.Contains(call, "-gate-base") {
@@ -579,7 +579,7 @@ func checkPreparedDirs(t *testing.T) {
 
 func assertSelectEvents(t *testing.T, f *fixture) {
 	t.Helper()
-	first := runsAt(f.runs("t1"), "gate")[0]
+	first := runsAt(f.runs("T-1"), "gate")[0]
 	events, err := f.db.Events(f.ctx, first.ID)
 	designOK(t, err)
 	var stages []string
@@ -647,12 +647,12 @@ func checkAllRerun(t *testing.T) {
 			g := &graphGate{entered: make(chan struct{}), outcome: tc.outcome, afterFail: tc.afterFail}
 			f.e.deps.Gate = g
 			clearSelection(t, f)
-			selectExecution(t, f, "task", "start", "g1/t1")
+			selectExecution(t, f, "task", "start", "G-1/T-1")
 			if tc.stop {
 				stopAtGate(t, f, g)
 			}
 			f.done()
-			if task := f.task("t1"); task.Status != graph.Done {
+			if task := f.task("T-1"); task.Status != graph.Done {
 				t.Fatalf("task = %+v; %s", task, f.runSummary())
 			}
 			for i, want := range tc.want {
@@ -672,12 +672,12 @@ func stopAtGate(t *testing.T, f *fixture, g *graphGate) {
 	t.Helper()
 	f.tick()
 	awaitSignal(t, f.waitCtx, g.entered)
-	j := f.e.active[taskKey{"g1", "t1"}]
-	selectExecution(t, f, "task", "stop", "g1/t1")
+	j := f.e.active[taskKey{"G-1", "T-1"}]
+	selectExecution(t, f, "task", "stop", "G-1/T-1")
 	f.tick()
 	awaitAttempt(f, j)
-	f.until(func() bool { return f.task("t1").Status == graph.Paused })
-	selectExecution(t, f, "task", "start", "g1/t1")
+	f.until(func() bool { return f.task("T-1").Status == graph.Paused })
+	selectExecution(t, f, "task", "start", "G-1/T-1")
 }
 
 // Two runs asking for the same base graph at once share one checkout, prepare and build.

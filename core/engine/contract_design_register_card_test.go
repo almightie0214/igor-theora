@@ -51,7 +51,7 @@ func checkDesignRegisterCard(t *testing.T, mode string) {
 		return
 	}
 	if mode == "register" {
-		requireText(t, row.Notice, "Goal draft를 등록했습니다")
+		requireText(t, row.Notice, "Goal G-2를 등록했습니다")
 		return
 	}
 	requireText(t, row.Answer, "설계 검토 r1: PASS. Verified diff")
@@ -94,7 +94,7 @@ func checkRecoveredRegisterCardAnswer(t *testing.T, f *fixture, turn store.Desig
 	if answer.Delivery != "done" || answer.RunID != 0 {
 		t.Fatal("recovered card required a model", answer)
 	}
-	_, err = f.db.Goal(f.ctx, "draft")
+	_, err = f.db.Goal(f.ctx, "G-2")
 	designOK(t, err)
 }
 

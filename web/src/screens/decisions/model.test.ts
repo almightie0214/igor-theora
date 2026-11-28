@@ -9,7 +9,7 @@ import type { DecisionRow, DecisionView } from './types';
 
 function makeRow(seq: string, extra: Partial<DecisionRow> = {}): DecisionRow {
   return {
-    seq, goal: 'g', task: 't', goal_title: 'Goal Title', task_title: 'Task Title',
+    seq, goal: 'G-1', task: 'T-1', goal_title: 'Goal Title', task_title: 'Task Title',
     situation: `상황 ${seq}`, choice: `선택 ${seq}`, verdict: 'ok', at: '2026-10-15T12:00:00Z',
     ...extra,
   };
@@ -92,12 +92,12 @@ describe('pagination, hrefs, chat deduplication and entry merging', () => {
   });
 
   it('builds canonical detail, run, chat and list-row links', () => {
-    const ref = { project: 'A', goal: 'g', task: 't' };
-    expect(decisionRunHref(ref, '9007199254740995')).toBe('/task/g/t?source=A&run=9007199254740995');
-    expect(decisionLinkHref(ref, '52')).toBe('/task/g/t?source=A&decision=52');
+    const ref = { project: 'A', goal: 'G-1', task: 'T-1' };
+    expect(decisionRunHref(ref, '9007199254740995')).toBe('/task/G-1/T-1?source=A&run=9007199254740995');
+    expect(decisionLinkHref(ref, '52')).toBe('/task/G-1/T-1?source=A&decision=52');
     expect(decisionChatHref('7', 'A')).toBe('/design/7?source=A');
-    expect(decisionRowHref(makeRow('51'), 'A', { search: '', page: 1 })).toBe('/task/g/t?project=A&source=A&from=decisions&decision=51');
-    expect(decisionRowHref(makeRow('51'), 'A', { search: 'needle', page: 2 })).toBe('/task/g/t?project=A&source=A&from=decisions&q=needle&page=2&decision=51');
+    expect(decisionRowHref(makeRow('51'), 'A', { search: '', page: 1 })).toBe('/task/G-1/T-1?project=A&source=A&from=decisions&decision=51');
+    expect(decisionRowHref(makeRow('51'), 'A', { search: 'needle', page: 2 })).toBe('/task/G-1/T-1?project=A&source=A&from=decisions&q=needle&page=2&decision=51');
   });
 
   it('deduplicates Goal chat link only when the same chat is linked on a human question', () => {

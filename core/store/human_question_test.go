@@ -88,12 +88,12 @@ func checkHumanQuestionListing(t *testing.T, s *Store, ref graph.TaskRef, first,
 
 func checkHumanQuestionIdentity(t *testing.T, s *Store) {
 	ctx := context.Background()
-	for _, bad := range []graph.TaskRef{{}, {GoalID: "g"}, {ID: "a"}} {
+	for _, bad := range []graph.TaskRef{{}, {GoalID: "G-1"}, {ID: "T-1"}} {
 		if _, err := s.HumanQuestions(ctx, bad); err == nil {
 			t.Fatal("accepted incomplete task", bad)
 		}
 	}
-	other := graph.TaskRef{GoalID: "g", ID: "b"}
+	other := graph.TaskRef{GoalID: "G-1", ID: "T-2"}
 	if err := s.Tell(ctx, other, "before first run", "human"); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func checkHumanQuestionIdentity(t *testing.T, s *Store) {
 func checkHumanQuestionAttempt(t *testing.T, s *Store, ref graph.TaskRef, run int64) {
 	ctx := context.Background()
 	taskWaitQuestion(t, s, run, time.Date(2026, 1, 1, 0, 2, 0, 0, time.UTC))
-	if _, err := s.db.Exec(`UPDATE tasks SET attempt=2 WHERE goal_id='g' AND id='a'`); err != nil {
+	if _, err := s.db.Exec(`UPDATE tasks SET attempt=2 WHERE goal_id='G-1' AND id='T-1'`); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.HumanQuestions(ctx, ref); err != nil || len(got) != 0 {
@@ -120,7 +120,7 @@ func checkHumanQuestionState(t *testing.T, state string) {
 	if state == "blocked" {
 		status, reason = "blocked", ""
 	}
-	if _, err := s.db.Exec(`UPDATE tasks SET status=?,pause_reason=?,blocked_reason=CASE WHEN ?='blocked' THEN 'review_rejected: limit' ELSE '' END WHERE goal_id='g' AND id='a'`, status, reason, status); err != nil {
+	if _, err := s.db.Exec(`UPDATE tasks SET status=?,pause_reason=?,blocked_reason=CASE WHEN ?='blocked' THEN 'review_rejected: limit' ELSE '' END WHERE goal_id='G-1' AND id='T-1'`, status, reason, status); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()

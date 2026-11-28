@@ -27,7 +27,7 @@ func TestAttemptBaseFetch(t *testing.T) {
 func checkAttemptBaseFetch(t *testing.T, kind string) {
 	var f *fixture
 	if kind == "compare" {
-		f = newCompareFixture(t, "t1")
+		f = newCompareFixture(t, "T-1")
 	} else {
 		f = newFixture(t, oneTask(), nil)
 	}
@@ -39,7 +39,7 @@ func checkAttemptBaseFetch(t *testing.T, kind string) {
 		if err := f.e.collect(f.ctx); err != nil {
 			t.Fatal(err)
 		}
-		if task := f.task("t1"); task.Status != graph.ReadyStatus || task.Attempt != 2 {
+		if task := f.task("T-1"); task.Status != graph.ReadyStatus || task.Attempt != 2 {
 			t.Fatal("first attempt not failed", task)
 		}
 	}
@@ -58,8 +58,8 @@ func checkAttemptBaseFetch(t *testing.T, kind string) {
 		}}
 	}
 	entered := make(chan struct{})
-	f.provider.set("t1/"+model, func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
-		rows, err := f.db.Runs(ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"}, nil)
+	f.provider.set("T-1/"+model, func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+		rows, err := f.db.Runs(ctx, graph.TaskRef{GoalID: f.goalID, ID: "T-1"}, nil)
 		runs := runsAt(rows, "implement")
 		if err != nil || len(runs) == 0 {
 			err := fmt.Errorf("implement run missing: %v", err)

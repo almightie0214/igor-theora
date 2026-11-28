@@ -28,14 +28,14 @@ func testCompareProjectionErrors(t *testing.T) {
 			if err == nil {
 				t.Fatalf("accepted %s", text)
 			}
-			if text == `{"source":"goal"}` && err.Error() != "expected <goal>/<task>" {
+			if text == `{"source":"goal"}` && err.Error() != "expected G-<n>/T-<m>" {
 				t.Fatalf("source error changed: %v", err)
 			}
 		})
 	}
 
 	_, err := indexCompareTasks([]graph.Task{
-		{Status: graph.Pending, Compare: `{"source":"goal/task","pair":1}`},
+		{Status: graph.Pending, Compare: `{"source":"G-1/T-1","pair":1}`},
 		{Status: graph.Pending, Compare: `{"pair":1,"role":[]}`},
 	})
 	if err == nil {
@@ -46,10 +46,10 @@ func testCompareProjectionErrors(t *testing.T) {
 func testCompareProjectionIndex(t *testing.T) {
 	testHome(t)
 	tasks := []graph.Task{
-		{ID: "first-z", Status: "ready", Compare: `{"source":"source/ten","pair":10,"arm":"z","role":{"Provider":"codex","Model":"old"}}`},
-		{ID: "first-a", Status: graph.Done, Compare: `{"source":"source/two","pair":2,"arm":"a","role":{"Provider":"claude","Model":"alpha","Effort":"high","ServiceTier":"default"}}`},
-		{ID: "last-z", Status: graph.Running, Compare: `{"source":"ignored-invalid","pair":10,"arm":"z","role":{"Provider":"codex","Model":"new","Effort":"low","ServiceTier":"priority"}}`},
-		{ID: "last-a", Status: graph.Blocked, Compare: `{"source":"also-ignored","pair":2,"arm":"a","role":{"Provider":"claude","Model":"last","Effort":"high","ServiceTier":"default"}}`},
+		{ID: "T-1", Status: "ready", Compare: `{"source":"G-1/T-10","pair":10,"arm":"z","role":{"Provider":"codex","Model":"old"}}`},
+		{ID: "T-2", Status: graph.Done, Compare: `{"source":"G-1/T-2","pair":2,"arm":"a","role":{"Provider":"claude","Model":"alpha","Effort":"high","ServiceTier":"default"}}`},
+		{ID: "T-3", Status: graph.Running, Compare: `{"source":"ignored-invalid","pair":10,"arm":"z","role":{"Provider":"codex","Model":"new","Effort":"low","ServiceTier":"priority"}}`},
+		{ID: "T-4", Status: graph.Blocked, Compare: `{"source":"also-ignored","pair":2,"arm":"a","role":{"Provider":"claude","Model":"last","Effort":"high","ServiceTier":"default"}}`},
 	}
 	index, err := indexCompareTasks(tasks)
 	if err != nil {
@@ -69,23 +69,23 @@ func testCompareProjectionIndex(t *testing.T) {
 		arm             string
 		positions       []int
 	}{
-		{2, "two", "also-ignored", "a", []int{1, 3}},
-		{10, "ten", "ignored-invalid", "z", []int{0, 2}},
+		{2, "T-2", "also-ignored", "a", []int{1, 3}},
+		{10, "T-10", "ignored-invalid", "z", []int{0, 2}},
 	} {
 		pair := index.pairs[i]
-		compareEqual(t, []any{pair.number, pair.source, pair.ref}, []any{want.number, "source/" + want.source, graph.TaskRef{GoalID: "source", ID: want.source}})
+		compareEqual(t, []any{pair.number, pair.source, pair.ref}, []any{want.number, "G-1/" + want.source, graph.TaskRef{GoalID: "G-1", ID: want.source}})
 		if len(pair.tasks) != 2 {
 			t.Fatalf("pair tasks: %+v", pair)
 		}
 		for j, pos := range want.positions {
 			compareEqual(t, pair.tasks[j].task, tasks[pos])
 
-			compareEqual(t, pair.tasks[j].meta.Source, []string{"source/" + want.source, want.ignored}[j])
+			compareEqual(t, pair.tasks[j].meta.Source, []string{"G-1/" + want.source, want.ignored}[j])
 			compareEqual(t, []any{pair.tasks[j].meta.Pair, pair.tasks[j].meta.Arm}, []any{want.number, want.arm})
 		}
 	}
 
-	index, err = indexCompareTasks([]graph.Task{{Status: graph.Pending, Compare: `{"source":"odd goal/task !","pair":-1}`}})
+	index, err = indexCompareTasks([]graph.Task{{Status: graph.Pending, Compare: `{"source":"G-1/T-1","pair":-1}`}})
 	if err != nil || len(index.pairs) != 1 || index.pairs[0].number != -1 || index.arms[0]["name"] != "" {
 		t.Fatalf("projection added validation: %+v, %v", index, err)
 	}
@@ -95,18 +95,18 @@ func testCompareProjectionLabels(t *testing.T) {
 	testHome(t)
 	_, s, db := consoleCompareFixture(t, "labels")
 
-	compareSQL(t, db, `UPDATE tasks SET compare=replace(compare, 'source/one', 'missing/task') WHERE goal_id='theora-compare-labels'`)
+	compareSQL(t, db, `UPDATE tasks SET compare=replace(compare, 'G-1/T-1', 'G-99/T-99') WHERE goal_id='G-2'`)
 
-	compareSQL(t, db, `UPDATE tasks SET compare=? WHERE goal_id='theora-compare-labels' AND id='p2-a'`, `{"source":"ignored-invalid","pair":1,"arm":"a","role":{"Model":"last"}}`)
-	report, err := consoleCompareReport(context.Background(), s, "labels", compareAt(100))
+	compareSQL(t, db, `UPDATE tasks SET compare=? WHERE goal_id='G-2' AND id='T-8'`, `{"source":"ignored-invalid","pair":1,"arm":"a","role":{"Model":"last"}}`)
+	report, err := consoleCompareReport(context.Background(), s, "G-2", compareAt(100))
 	if err != nil {
 		t.Fatal(err)
 	}
 	pair := report["pairs"].([]consoleRow)[0]
-	compareEqual(t, []any{pair["source"], pair["source_title"], pair["source_seq"]}, []any{"missing/task", "missing/task", nil})
-	compareEqual(t, pair["arms"].(consoleRow)["a"].(consoleRow)["task"], "p2-a")
+	compareEqual(t, []any{pair["source"], pair["source_title"], pair["source_seq"]}, []any{"G-99/T-99", "G-99/T-99", nil})
+	compareEqual(t, pair["arms"].(consoleRow)["a"].(consoleRow)["task"], "T-8")
 	compareEqual(t, report["arms"].([]consoleRow)[0]["model"], "last")
-	index, err := indexCompareTasks([]graph.Task{{Status: graph.Pending, Compare: `{"source":"source/one"}`}})
+	index, err := indexCompareTasks([]graph.Task{{Status: graph.Pending, Compare: `{"source":"G-1/T-1"}`}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,14 +120,14 @@ func testCompareProjectionLabels(t *testing.T) {
 
 func testCompareProjectionPaired(t *testing.T) {
 	index, err := indexCompareTasks([]graph.Task{
-		{ID: "a", Status: graph.Done, Compare: `{"source":"g/t","pair":1,"arm":"a"}`},
-		{ID: "b", Status: graph.Done, Compare: `{"source":"g/t","pair":1,"arm":"b"}`},
-		{ID: "c", Status: graph.Done, Compare: `{"source":"g/u","pair":2,"arm":"a"}`},
-		{ID: "d", Status: graph.Done, Compare: `{"source":"g/u","pair":2,"arm":"b"}`},
-		{ID: "e", Status: graph.Done, Compare: `{"source":"g/v","pair":3,"arm":"a"}`},
-		{ID: "f", Status: graph.Done, Compare: `{"source":"g/v","pair":3,"arm":"b"}`},
-		{ID: "g", Status: graph.Running, Compare: `{"source":"g/w","pair":4,"arm":"a"}`},
-		{ID: "h", Status: graph.Done, Compare: `{"source":"g/w","pair":4,"arm":"b"}`},
+		{ID: "a", Status: graph.Done, Compare: `{"source":"G-1/T-1","pair":1,"arm":"a"}`},
+		{ID: "b", Status: graph.Done, Compare: `{"source":"G-1/T-1","pair":1,"arm":"b"}`},
+		{ID: "c", Status: graph.Done, Compare: `{"source":"G-1/T-2","pair":2,"arm":"a"}`},
+		{ID: "d", Status: graph.Done, Compare: `{"source":"G-1/T-2","pair":2,"arm":"b"}`},
+		{ID: "e", Status: graph.Done, Compare: `{"source":"G-1/T-3","pair":3,"arm":"a"}`},
+		{ID: "f", Status: graph.Done, Compare: `{"source":"G-1/T-3","pair":3,"arm":"b"}`},
+		{ID: "g", Status: graph.Running, Compare: `{"source":"G-1/T-4","pair":4,"arm":"a"}`},
+		{ID: "h", Status: graph.Done, Compare: `{"source":"G-1/T-4","pair":4,"arm":"b"}`},
 	})
 	if err != nil {
 		t.Fatal(err)

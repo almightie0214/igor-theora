@@ -41,7 +41,7 @@ func checkSkillSelection(t *testing.T, mode string) {
 		f.deps.Judge = j
 	}
 	f.e = New(f.deps)
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.task.Spec = "implement boundary marker"
 	a.task.Attempt = 1
 	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
@@ -116,7 +116,7 @@ func checkSkillEmbedding(t *testing.T, mode string) {
 	}
 	f.deps.Embedder = embed
 	f.e = New(f.deps)
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.task.Spec, a.task.Attempt = "implement boundary marker", 1
 	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
 		t.Fatal(err)
@@ -203,7 +203,7 @@ func bubblecheckSkillCancel(t *testing.T) {
 		return nil, ctx.Err()
 	}}
 	f.e = New(f.deps)
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.task.Attempt = 1
 	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
 		t.Fatal(err)
@@ -237,7 +237,7 @@ func bubblecheckSkillLane(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Judge = passingLessonJudge()
 	f.e = New(f.deps)
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.task.Attempt = 1
 	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
 		t.Fatal(err)
@@ -267,11 +267,11 @@ func bubblecheckSkillGoalReview(t *testing.T) {
 	j := passingLessonJudge()
 	f.deps.Judge = j
 	f.e = New(f.deps)
-	a := f.e.newAttempt(f.task("t1"), nil)
-	a.task.ID, a.stage = "goal-review", "goal_review"
+	a := f.e.newAttempt(f.task("T-1"), nil)
+	a.task.ID, a.task.GoalReview, a.stage = "T-3", true, "goal_review"
 	a.task.Spec = "GOAL_REVIEW_WORK"
 	a.goalMerges = []goalReviewMerge{{Task: graph.Task{Title: "MERGED_TITLE", Spec: "MERGED_WORK"}}}
-	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, StartedAt: f.clock.Now()})
+	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, StartedAt: f.clock.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func checkSkillVersions(t *testing.T) { synctest.Test(t, bubblecheckSkillVersion
 
 func bubblecheckSkillVersions(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.task.Attempt = 1
 	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
 		t.Fatal(err)
@@ -314,7 +314,7 @@ func bubblecheckSkillRun(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Judge = skillTestJudge("ranked")
 	f.e = New(f.deps)
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.task.Attempt = 1
 	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
 		t.Fatal(err)
@@ -333,7 +333,7 @@ func bubblecheckSkillRun(t *testing.T) {
 	}
 	spec := f.e.roleSpec(f.ctx, a, "implementer", f.e.settings())
 	spec.AssetHome = home
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, step int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, step int) (codex.Response, error) {
 		if step == 0 {
 			if !strings.Contains(req.Instructions, "aa: contract") || strings.Contains(req.Instructions, "bb: home") {
 				t.Fatalf("selection: %s", req.Instructions)

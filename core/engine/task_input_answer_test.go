@@ -9,7 +9,7 @@ import (
 )
 
 func checkAnsweredInputRequest(t *testing.T, f *fixture, req codex.Request) {
-	inputs, err := f.db.TaskInputHistory(f.ctx, ref(f.task("t1")))
+	inputs, err := f.db.TaskInputHistory(f.ctx, ref(f.task("T-1")))
 	if err != nil {
 		t.Error(err)
 		return

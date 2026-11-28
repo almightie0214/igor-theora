@@ -16,17 +16,17 @@ import (
 )
 
 // One mixed-status goal and one waiting goal, so the board shows every status the questions ask about.
-const uicheckBoardSpec = `{"id":"theora-uicheck-board","title":"실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture","spec":"uicheck fixture board","tasks":[
-{"id":"board-states","title":"보드에 실행 중 행과 상태 점 라벨을 함께 보여 주는 첫 번째 Task 제목","spec":"board rows","touches":["cmd/theora/"]},
-{"id":"merged-row","title":"병합을 마친 행이 완료 상태로 보이는지 확인하는 두 번째 Task 제목","spec":"merged row","touches":["cmd/theora/"]},
-{"id":"failed-row","title":"gate 실패로 막힌 행이 실패 사유와 함께 보이는 세 번째 Task 제목","spec":"failed row","touches":["cmd/theora/"]},
-{"id":"waiting-row","title":"선행이 끝나기를 기다리는 행이 대기 상태로 보이는 네 번째 Task 제목","spec":"waiting row","touches":["cmd/theora/"],"deps":["board-states"]}]}`
+const uicheckBoardSpec = `{"title":"실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture","spec":"uicheck fixture board","tasks":[
+{"title":"보드에 실행 중 행과 상태 점 라벨을 함께 보여 주는 첫 번째 Task 제목","spec":"board rows","touches":["cmd/theora/"]},
+{"title":"병합을 마친 행이 완료 상태로 보이는지 확인하는 두 번째 Task 제목","spec":"merged row","touches":["cmd/theora/"]},
+{"title":"gate 실패로 막힌 행이 실패 사유와 함께 보이는 세 번째 Task 제목","spec":"failed row","touches":["cmd/theora/"]},
+{"title":"선행이 끝나기를 기다리는 행이 대기 상태로 보이는 네 번째 Task 제목","spec":"waiting row","touches":["cmd/theora/"],"deps":["1"]}]}`
 
-const uicheckWaitSpec = `{"id":"theora-uicheck-wait","title":"선행을 기다리는 Task만 있는 대기 Goal 화면 판정 fixture","spec":"uicheck fixture waiting goal","tasks":[
-{"id":"wait-first","title":"대기 Goal에서 시작을 기다리는 첫 번째 Task 제목","spec":"waiting task","touches":["cmd/theora/"]},
-{"id":"wait-next","title":"첫 번째 Task가 끝나기를 기다리는 두 번째 Task 제목","spec":"waiting task","touches":["cmd/theora/"],"deps":["wait-first"]}]}`
+const uicheckWaitSpec = `{"title":"선행을 기다리는 Task만 있는 대기 Goal 화면 판정 fixture","spec":"uicheck fixture waiting goal","tasks":[
+{"title":"대기 Goal에서 시작을 기다리는 첫 번째 Task 제목","spec":"waiting task","touches":["cmd/theora/"]},
+{"title":"첫 번째 Task가 끝나기를 기다리는 두 번째 Task 제목","spec":"waiting task","touches":["cmd/theora/"],"deps":["1"]}]}`
 
-const uicheckGoal = "theora-uicheck-board"
+const uicheckGoal = "G-1"
 
 type uicheckFixture struct {
 	taskPath, designPath string
@@ -61,7 +61,7 @@ func uicheckProject(dir string) (*store.Store, uicheckFixture, error) {
 func uicheckSeed(ctx context.Context, s *store.Store, project string) (uicheckFixture, error) {
 	now := time.Now()
 	for _, spec := range []string{uicheckBoardSpec, uicheckWaitSpec} {
-		goal, tasks, edges, err := graph.ParseGoalSpec([]byte(spec))
+		goal, tasks, edges, err := graph.ParseNewGoalSpec([]byte(spec))
 		if err != nil {
 			return uicheckFixture{}, err
 		}
@@ -74,23 +74,23 @@ func uicheckSeed(ctx context.Context, s *store.Store, project string) (uicheckFi
 		event graph.Event
 		at    time.Duration
 	}{
-		{graph.TaskRef{GoalID: uicheckGoal, ID: "board-states"}, graph.Event{Kind: graph.AttemptStarted}, -55 * time.Minute},
-		{graph.TaskRef{GoalID: uicheckGoal, ID: "merged-row"}, graph.Event{Kind: graph.AttemptStarted}, -2 * time.Hour},
-		{graph.TaskRef{GoalID: uicheckGoal, ID: "merged-row"}, graph.Event{Kind: graph.AttemptMerged, Commit: strings.Repeat("c", 40)}, -90 * time.Minute},
-		{graph.TaskRef{GoalID: uicheckGoal, ID: "failed-row"}, graph.Event{Kind: graph.AttemptStarted}, -80 * time.Minute},
+		{graph.TaskRef{GoalID: uicheckGoal, ID: "T-1"}, graph.Event{Kind: graph.AttemptStarted}, -55 * time.Minute},
+		{graph.TaskRef{GoalID: uicheckGoal, ID: "T-2"}, graph.Event{Kind: graph.AttemptStarted}, -2 * time.Hour},
+		{graph.TaskRef{GoalID: uicheckGoal, ID: "T-2"}, graph.Event{Kind: graph.AttemptMerged, Commit: strings.Repeat("c", 40)}, -90 * time.Minute},
+		{graph.TaskRef{GoalID: uicheckGoal, ID: "T-3"}, graph.Event{Kind: graph.AttemptStarted}, -80 * time.Minute},
 	} {
 		if err := uicheckTransition(ctx, s, step.ref, step.event, now.Add(step.at)); err != nil {
 			return uicheckFixture{}, err
 		}
 	}
-	failed, err := s.StartRun(ctx, store.Run{GoalID: uicheckGoal, TaskID: "failed-row", Attempt: 1, Round: 1, Stage: "gate", StartedAt: now.Add(-75 * time.Minute)})
+	failed, err := s.StartRun(ctx, store.Run{GoalID: uicheckGoal, TaskID: "T-3", Attempt: 1, Round: 1, Stage: "gate", StartedAt: now.Add(-75 * time.Minute)})
 	if err != nil {
 		return uicheckFixture{}, err
 	}
 	if err := s.FinishRun(ctx, failed, "failed", graph.GateFailed, `{"attempt_end":{"loop":"gate","evidence":[{"kind":"command","argv":["go","build"],"key":"fixture"}]}}`, now.Add(-70*time.Minute)); err != nil {
 		return uicheckFixture{}, err
 	}
-	run, err := uicheckRuns(ctx, s, graph.TaskRef{GoalID: uicheckGoal, ID: "board-states"}, now)
+	run, err := uicheckRuns(ctx, s, graph.TaskRef{GoalID: uicheckGoal, ID: "T-1"}, now)
 	if err != nil {
 		return uicheckFixture{}, err
 	}
@@ -102,7 +102,7 @@ func uicheckSeed(ctx context.Context, s *store.Store, project string) (uicheckFi
 		return uicheckFixture{}, err
 	}
 	return uicheckFixture{
-		taskPath:   "/task/" + uicheckGoal + "/board-states?run=" + strconv.FormatInt(run, 10),
+		taskPath:   "/task/" + uicheckGoal + "/T-1?run=" + strconv.FormatInt(run, 10),
 		designPath: "/design/" + strconv.FormatInt(chat, 10),
 	}, nil
 }

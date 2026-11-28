@@ -105,10 +105,11 @@ func checkConsoleGoalRoomScope(t *testing.T) {
 		t.Fatal("existing room rejected a new message under a broken scope default", stored, err)
 	}
 	// A Goal that has no room yet needs the scope, so it is refused and leaves no room or turn.
-	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "fresh", Title: "Fresh Goal"}, []graph.Task{{GoalID: "fresh", ID: "t", Status: graph.ReadyStatus}}, nil))
+	freshGoal, _, err := s.RegisterGoal(ctx, graph.Goal{Title: "Fresh Goal", Spec: "s"}, []graph.Task{{Title: "t", Spec: "s", Touches: []string{"t.txt"}, Status: graph.ReadyStatus}}, nil)
+	designOK(t, err)
 	var rooms, turns int
 	designOK(t, compareDB(t, dir).QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM design_chats), (SELECT COUNT(*) FROM design_turns)`).Scan(&rooms, &turns))
-	const fresh = `{"goal":"fresh","text":"New room","request_id":"fresh-reply"}`
+	fresh := fmt.Sprintf(`{"goal":%q,"text":"New room","request_id":"fresh-reply"}`, freshGoal.ID)
 	designStatus(t, consolePost(h, sendPath, fresh), 500, "config values must not be null")
 	var afterRooms, afterTurns int
 	designOK(t, compareDB(t, dir).QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM design_chats), (SELECT COUNT(*) FROM design_turns)`).Scan(&afterRooms, &afterTurns))
@@ -133,7 +134,7 @@ func checkConsoleGoalRoomPrefix(t *testing.T) {
 		t.Fatalf("fixture requires a registered prefix, got %q", prefix)
 	}
 	h := designFresh(dir, s)
-	chat, _ := consoleRoomSendResult(t, consolePost(h, "/design/send", `{"goal":"g","text":"First message","request_id":"prefix-first"}`))
+	chat, _ := consoleRoomSendResult(t, consolePost(h, "/design/send", `{"goal":"G-1","text":"First message","request_id":"prefix-first"}`))
 	goal, err := s.Goal(t.Context(), ref.GoalID)
 	designOK(t, err)
 	for _, row := range []struct {
@@ -193,19 +194,19 @@ func checkConsoleGoalRoomFirst(t *testing.T) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	h := designFresh(dir, s)
-	task := designRead(t, h, "/api/task/g/t")
+	task := designRead(t, h, "/api/task/G-1/T-1")
 	if task["goal"] != ref.GoalID || len(task["human_questions"].([]any)) != 0 {
 		t.Fatal(task)
 	}
-	designRead(t, h, "/api/goal/g")
+	designRead(t, h, "/api/goal/G-1")
 	checkConsoleRoomCount(t, h, 0)
 
-	const first = `{"goal":"g","text":"First message","request_id":"first"}`
+	const first = `{"goal":"G-1","text":"First message","request_id":"first"}`
 	chat, turn := consoleRoomSendResult(t, projectRequest(h, "POST", "/design/send", "application/json", first))
 	if gotChat, gotTurn := consoleRoomSendResult(t, projectRequest(h, "POST", "/design/send", "application/json", first)); gotChat != chat || gotTurn != turn {
 		t.Fatal("retry returned different identities", gotChat, gotTurn, chat, turn)
 	}
-	designStatus(t, consolePost(h, "/design/send", `{"goal":"g","text":"Changed message","request_id":"first"}`), 409, "")
+	designStatus(t, consolePost(h, "/design/send", `{"goal":"G-1","text":"Changed message","request_id":"first"}`), 409, "")
 	room := checkConsoleRoomCount(t, h, 1)[0].(map[string]any)
 	goal, err := s.Goal(t.Context(), ref.GoalID)
 	designOK(t, err)
@@ -235,20 +236,20 @@ func checkConsoleGoalRoomRejects(t *testing.T) {
 		query, body string
 		status      int
 	}{
-		{"", `{"chat":1,"goal":"g","text":"both"}`, 400},
-		{"", `{"chat":0,"goal":"g","text":"both"}`, 400},
+		{"", `{"chat":1,"goal":"G-1","text":"both"}`, 400},
+		{"", `{"chat":0,"goal":"G-1","text":"both"}`, 400},
 		{"", `{"goal":null,"text":"invalid goal"}`, 400},
-		{"", `{"goal":"absent","text":"missing"}`, 404},
-		{"", `{"goal":"g","source":"other","text":"foreign body"}`, 400},
-		{"?source=" + other, `{"goal":"g","text":"foreign route"}`, 400},
-		{"?project=" + other, `{"goal":"g","text":"foreign database"}`, 404},
-		{"?project=unknown", `{"goal":"g","text":"unknown source"}`, 400},
+		{"", `{"goal":"G-99","text":"missing"}`, 404},
+		{"", `{"goal":"G-1","source":"other","text":"foreign body"}`, 400},
+		{"?source=" + other, `{"goal":"G-1","text":"foreign route"}`, 400},
+		{"?project=" + other, `{"goal":"G-1","text":"foreign database"}`, 404},
+		{"?project=unknown", `{"goal":"G-1","text":"unknown source"}`, 400},
 	} {
 		designStatus(t, consolePost(h, "/design/send"+row.query, row.body), row.status, "")
 	}
 	compareSQL(t, compareDB(t, dir), `CREATE TRIGGER reject_goal_room_turn BEFORE INSERT ON design_turns
 	 WHEN NEW.text='reject turn' BEGIN SELECT RAISE(ABORT,'test rejects turn after room creation'); END`)
-	designStatus(t, consolePost(h, "/design/send", `{"goal":"g","text":"reject turn"}`), 500, "test rejects turn after room creation")
+	designStatus(t, consolePost(h, "/design/send", `{"goal":"G-1","text":"reject turn"}`), 500, "test rejects turn after room creation")
 	checkConsoleRoomCount(t, h, 0)
 }
 
@@ -279,20 +280,23 @@ func checkConsoleGoalRoomReserved(t *testing.T) {
 func checkConsoleGoalRoomDerived(t *testing.T) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
-	original, err := s.Goal(t.Context(), ref.GoalID)
-	designOK(t, err)
 	h := designFresh(dir, s)
-	for _, task := range []graph.Task{
-		{GoalID: "theora-compare-room", ID: "p1-a", Compare: `{"source":"g/t","pair":1,"arm":"a"}`, Status: graph.ReadyStatus},
-		{GoalID: fmt.Sprintf("revert-%d", original.Seq), ID: "t1", Reverts: ref.GoalID + "/" + ref.ID, Status: graph.ReadyStatus},
+	for _, tc := range []struct {
+		name    string
+		compare bool
+		task    graph.Task
+	}{
+		{"compare", true, graph.Task{Title: "arm", Spec: "s", Touches: []string{"a.txt"}, Compare: `{"source":"G-1/T-1","pair":1,"arm":"a"}`, Status: graph.ReadyStatus}},
+		{"revert", false, graph.Task{Title: "revert", Spec: "s", Touches: []string{"a.txt"}, Reverts: ref.GoalID + "/" + ref.ID, Status: graph.ReadyStatus}},
 	} {
-		t.Run(task.GoalID, func(t *testing.T) {
-			designOK(t, s.AddGoal(t.Context(), graph.Goal{ID: task.GoalID, Title: task.GoalID}, []graph.Task{task}, nil))
-			body := fmt.Sprintf(`{"goal":%q,"text":"First message","request_id":%q}`, task.GoalID, task.GoalID)
+		t.Run(tc.name, func(t *testing.T) {
+			created, _, err := s.RegisterGoal(t.Context(), graph.Goal{Title: tc.name, Spec: "s", Compare: tc.compare}, []graph.Task{tc.task}, nil)
+			designOK(t, err)
+			body := fmt.Sprintf(`{"goal":%q,"text":"First message","request_id":%q}`, created.ID, created.ID)
 			chat, turn := consoleRoomSendResult(t, consolePost(h, "/design/send", body))
 			detail := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
 			turns := detail["turns"].([]any)
-			if detail["chat"].(map[string]any)["goal"] != task.GoalID || len(turns) != 1 || turns[0].(map[string]any)["id"] != float64(turn) {
+			if detail["chat"].(map[string]any)["goal"] != created.ID || len(turns) != 1 || turns[0].(map[string]any)["id"] != float64(turn) {
 				t.Fatal(detail)
 			}
 		})
@@ -314,7 +318,7 @@ func checkConsoleGoalRoomConcurrent(t *testing.T) {
 		go func(h http.Handler, i int) {
 			arrived <- struct{}{}
 			<-release
-			body := fmt.Sprintf(`{"goal":"g","text":"Message %d","request_id":"concurrent-%d"}`, i, i)
+			body := fmt.Sprintf(`{"goal":"G-1","text":"Message %d","request_id":"concurrent-%d"}`, i, i)
 			results <- projectRequest(h, "POST", "/design/send", "application/json", body)
 		}(h, i)
 	}

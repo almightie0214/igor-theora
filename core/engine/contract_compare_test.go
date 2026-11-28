@@ -28,12 +28,12 @@ func caseCompareAttemptPinsBaseAndModel(t *testing.T) {
 func caseComparePinnedLeaf(t *testing.T) { t.Parallel(); synctest.Test(t, bubbleCaseComparePinnedLeaf) }
 
 func bubbleCaseComparePinnedLeaf(t *testing.T) {
-	f := newCompareFixture(t, "t1")
+	f := newCompareFixture(t, "T-1")
 	base := f.base
 	main := f.commit(map[string]string{"main-only.txt": "original answer\n", "theora.gate.json": gateFile(gateArgs("fail"))})
 	f.moveMain(main)
-	f.provider.set("t1/arm-a", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		run := runsAt(f.runs("t1"), "implement")[0]
+	f.provider.set("T-1/arm-a", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		run := runsAt(f.runs("T-1"), "implement")[0]
 		if req.Model != "arm-a" || run.BaseCommit != base || f.treeHead(run.Worktree) != base {
 			t.Error("opening implement lost pin", req.Model, run)
 		}
@@ -41,20 +41,20 @@ func bubbleCaseComparePinnedLeaf(t *testing.T) {
 			t.Error("main answer reached arm", err)
 		}
 		requireText(t, requestText(req), "base_commit: "+base)
-		if err := os.MkdirAll(f.e.attemptOutputs(f.task("t1"), 1), 0755); err != nil {
+		if err := os.MkdirAll(f.e.attemptOutputs(f.task("T-1"), 1), 0755); err != nil {
 			t.Error(err)
 		}
 		return writeSubmit("t1.txt", "arm answer\n"), nil
 	})
 	f.done()
-	if got := modelsForRun(t, f, runsAt(f.runs("t1"), "review")[0].ID); !reflect.DeepEqual(got, []string{"reviewer"}) {
+	if got := modelsForRun(t, f, runsAt(f.runs("T-1"), "review")[0].ID); !reflect.DeepEqual(got, []string{"reviewer"}) {
 		t.Fatal("reviewer model", got)
 	}
-	if f.provider.count("t1/implementer") != 0 {
+	if f.provider.count("T-1/implementer") != 0 {
 		t.Fatal("used configured implementer")
 	}
-	checkCompareDone(t, f, "t1", base, main)
-	task := f.task("t1")
+	checkCompareDone(t, f, "T-1", base, main)
+	task := f.task("T-1")
 	if retained, err := f.git.CompareRef(f.ctx, task.GoalID, task.ID, ""); err != nil || retained != task.MergedCommit {
 		t.Fatal("compare candidate lost after cleanup", retained, task.MergedCommit, err)
 	}
@@ -66,19 +66,19 @@ func caseCompareRefWriteFails(t *testing.T) {
 }
 
 func bubbleCaseCompareRefWriteFails(t *testing.T) {
-	f := newCompareFixture(t, "t1")
+	f := newCompareFixture(t, "T-1")
 	f.e.deps.Git = compareRefDenied{Git: f.git}
 
 	prepareAttemptChoices(t, f)
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("t1"), nil)
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	err := f.e.runAttemptStages(f.ctx, a, true)
 	designOK(t, f.e.closeStage(f.ctx, a, err, ""))
-	if task := f.task("t1"); task.MergedCommit != "" {
+	if task := f.task("T-1"); task.MergedCommit != "" {
 		t.Fatal("unretained candidate completed", task)
 	}
-	reviews := runsAt(f.runs("t1"), "review")
+	reviews := runsAt(f.runs("T-1"), "review")
 	if len(reviews) != 1 || reviews[0].Status != "failed" || !strings.Contains(reviews[0].Result, "compare ref denied") {
 		t.Fatal("ref failure was reported as review success", reviews)
 	}
@@ -96,17 +96,17 @@ func caseCompareGrade(t *testing.T) {
 	t.Run("changed-lines", func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
 	for _, verdict := range []string{"pass", "changes_requested", "minor-in-scope"} {
 		bubble := func(t *testing.T) {
-			f := newCompareFixture(t, "t1")
-			scopeSQL(t, f, "UPDATE tasks SET checks=? WHERE goal_id=? AND id='t1'", briefJSON([][]string{gateArgs("pass", "grade-check")}), f.goalID)
+			f := newCompareFixture(t, "T-1")
+			scopeSQL(t, f, "UPDATE tasks SET checks=? WHERE goal_id=? AND id='T-1'", briefJSON([][]string{gateArgs("pass", "grade-check")}), f.goalID)
 			arm := compareArmSetup(t, f)
 			meta, err := json.Marshal(arm.compare)
 			if err != nil {
 				t.Fatal(err)
 			}
-			scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='t1'", string(meta), f.goalID)
+			scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='T-1'", string(meta), f.goalID)
 			installCompareRoles(t, f, false)
 			entered, release := make(chan struct{}), make(chan struct{})
-			f.provider.set("t1/grader", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+			f.provider.set("T-1/grader", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 				if n > 0 && verdict == "minor-in-scope" {
 					requireText(t, producerOutput(req, "submit_review"), "submit_review rejected", "review scope", "blocking", "t1.txt")
 					return rejectReview(), nil
@@ -131,7 +131,7 @@ func caseCompareGrade(t *testing.T) {
 			})
 			f.done()
 			awaitSignal(t, f.waitCtx, entered)
-			before := f.task("t1")
+			before := f.task("T-1")
 			if len(f.e.active) != 0 || !f.e.readWorkersActive() || len(f.e.waitingRuns()) != 1 {
 				t.Fatal("grade did not use slot-free worker ownership", f.e.waitingRuns())
 			}
@@ -146,20 +146,20 @@ func caseCompareGrade(t *testing.T) {
 			wantVerdict := verdict
 			if verdict == "minor-in-scope" {
 				wantVerdict = "changes_requested"
-				if f.provider.count("t1/grader") != 2 {
+				if f.provider.count("T-1/grader") != 2 {
 					t.Error("grader did not correct the rejected minor")
 				}
 			}
 			checkGradeResult(t, f, wantVerdict)
-			if !reflect.DeepEqual(before, f.task("t1")) {
-				t.Fatal("grade changed arm result", before, f.task("t1"))
+			if !reflect.DeepEqual(before, f.task("T-1")) {
+				t.Fatal("grade changed arm result", before, f.task("T-1"))
 			}
 			f.e.reset = false
 			if err := f.e.Reset(f.ctx); err != nil {
 				t.Fatal(err)
 			}
 			f.tick()
-			if len(runsAt(f.runs("t1"), "grade")) != 1 {
+			if len(runsAt(f.runs("T-1"), "grade")) != 1 {
 				t.Fatal("successful grade repeated after reset")
 			}
 		}
@@ -168,7 +168,7 @@ func caseCompareGrade(t *testing.T) {
 }
 
 func checkGradeRequest(t *testing.T, f *fixture, req codex.Request) error {
-	rows, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"}, nil)
+	rows, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "T-1"}, nil)
 	runs := runsAt(rows, "grade")
 	if err != nil || len(runs) == 0 {
 		err := fmt.Errorf("grade run missing: %v", err)
@@ -176,7 +176,7 @@ func checkGradeRequest(t *testing.T, f *fixture, req codex.Request) error {
 		return err
 	}
 	run := runs[0]
-	task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"})
+	task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "T-1"})
 	if err != nil {
 		t.Error(err)
 		return err
@@ -208,7 +208,7 @@ func checkGradeRequest(t *testing.T, f *fixture, req codex.Request) error {
 }
 
 func checkGradeResult(t *testing.T, f *fixture, verdict string) {
-	grades := runsAt(f.runs("t1"), "grade")
+	grades := runsAt(f.runs("T-1"), "grade")
 	var result gradeResult
 	if len(grades) != 1 || grades[0].Status != "succeeded" || json.Unmarshal([]byte(grades[0].Result), &result) != nil || result.Verdict != verdict || result.Lines != 1 || runUsage(t, f, grades[0].ID).Output == 0 {
 		t.Fatal("grade result lost", grades, result)
@@ -220,18 +220,18 @@ func checkGradeResult(t *testing.T, f *fixture, verdict string) {
 
 func compareGradeTask(t *testing.T, f *fixture, mode string) {
 	candidate := f.commit(map[string]string{"answer.txt": "answer\n"})
-	scopeSQL(t, f, "UPDATE tasks SET status='done',attempt=1,merged_commit=? WHERE goal_id=? AND id='t1'", candidate, f.goalID)
+	scopeSQL(t, f, "UPDATE tasks SET status='done',attempt=1,merged_commit=? WHERE goal_id=? AND id='T-1'", candidate, f.goalID)
 	if mode != "missing" {
 		head := candidate
 		if mode == "different" {
 			head = f.base
 		}
-		if _, err := f.git.CompareRef(f.ctx, f.goalID, "t1", head); err != nil {
+		if _, err := f.git.CompareRef(f.ctx, f.goalID, "T-1", head); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if mode == "reset" {
-		if _, err := f.db.StartRun(f.ctx, store.Run{GoalID: f.goalID, TaskID: "t1", Attempt: 1, Round: 1, Stage: "grade", StartedAt: f.clock.Now()}); err != nil {
+		if _, err := f.db.StartRun(f.ctx, store.Run{GoalID: f.goalID, TaskID: "T-1", Attempt: 1, Round: 1, Stage: "grade", StartedAt: f.clock.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -240,10 +240,10 @@ func compareGradeTask(t *testing.T, f *fixture, mode string) {
 func caseCompareGradeFailures(t *testing.T) {
 	for _, mode := range []string{"failure", "missing", "different", "auth", "stop", "reset"} {
 		bubble := func(t *testing.T) {
-			f := newCompareFixture(t, "t1")
+			f := newCompareFixture(t, "T-1")
 			compareGradeTask(t, f, mode)
 			entered := make(chan struct{})
-			f.provider.set("t1/grader", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/grader", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 				switch mode {
 				case "auth":
 					return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "grader authentication denied"}
@@ -267,14 +267,14 @@ func caseCompareGradeFailures(t *testing.T) {
 				f.until(func() bool { return f.e.grade == nil })
 				f.tick()
 			}
-			grades := runsAt(f.runs("t1"), "grade")
+			grades := runsAt(f.runs("T-1"), "grade")
 			want := 1
 			switch mode {
 			case "failure", "reset":
 				want = 2
 			}
-			if len(grades) != want || f.task("t1").Status != graph.Done || f.task("t1").Attempt != 1 {
-				t.Fatal("grade failure changed arm or retry count", grades, f.task("t1"))
+			if len(grades) != want || f.task("T-1").Status != graph.Done || f.task("T-1").Attempt != 1 {
+				t.Fatal("grade failure changed arm or retry count", grades, f.task("T-1"))
 			}
 			if mode == "stop" && grades[0].Status != "interrupted" || mode == "reset" && (grades[0].Status != "interrupted" || grades[1].Status != "succeeded") {
 				t.Fatal("grade interruption was not retriable", grades)
@@ -290,7 +290,7 @@ func caseCompareGradeFailures(t *testing.T) {
 func caseCompareRoleRuns(t *testing.T) {
 	for _, lanes := range []bool{true, false} {
 		bubble := func(t *testing.T) {
-			f := newCompareFixture(t, "t1")
+			f := newCompareFixture(t, "T-1")
 			a := compareArmSetup(t, f)
 			if !lanes {
 				a.compare.Without = append(a.compare.Without, "delegate")
@@ -299,7 +299,7 @@ func caseCompareRoleRuns(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='t1'", string(data), f.goalID)
+			scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='T-1'", string(data), f.goalID)
 			spec := f.e.agentSpec(f.ctx, a, "implementer")
 			if (spec.Delegate != nil) != lanes {
 				t.Fatal("delegate callback does not follow arm", spec.Delegate != nil)
@@ -314,8 +314,8 @@ func caseCompareRoleRuns(t *testing.T) {
 			if err != nil || len(runsAt(rows, "implement")) != map[bool]int{true: 1, false: 0}[lanes] {
 				t.Fatal("arm lane runs", rows, err)
 			}
-			if f.provider.count("t1/reviewer") != 0 || f.task("t1").Attempt != 1 {
-				t.Fatal("arm fell back to configured reviewer", f.task("t1"))
+			if f.provider.count("T-1/reviewer") != 0 || f.task("T-1").Attempt != 1 {
+				t.Fatal("arm fell back to configured reviewer", f.task("T-1"))
 			}
 		}
 		t.Run(fmt.Sprintf("lanes-%t", lanes), func(t *testing.T) { t.Parallel(); synctest.Test(t, bubble) })
@@ -323,7 +323,7 @@ func caseCompareRoleRuns(t *testing.T) {
 }
 
 func compareArmSetup(t *testing.T, f *fixture) *attemptState {
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.compare.Reviewer = Role{Provider: "claude", Model: "arm-review", Effort: "high", ServiceTier: "default", ContextTokens: 166667,
 		Fallback: []codex.Target{{Provider: "codex", Model: "arm-fallback", ContextTokens: 166667}}}
 	a.compare.Without = []string{"search"}
@@ -340,7 +340,7 @@ func compareArmSetup(t *testing.T, f *fixture) *attemptState {
 
 func installCompareRoles(t *testing.T, f *fixture, lanes bool) {
 	step, reviews := 0, 0
-	f.provider.set("t1/arm-a", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/arm-a", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		checkCompareRequest(t, req, "implementer", false)
 		if laneRequestIndex(req) > 0 {
 			return writeSubmit("left.txt", "lane answer\n"), nil
@@ -358,7 +358,7 @@ func installCompareRoles(t *testing.T, f *fixture, lanes bool) {
 		}
 		return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "fixed\n"}), causeSubmit("fixed")), nil
 	})
-	f.provider.set("t1/arm-review", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/arm-review", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		role := "reviewer"
 		if strings.Contains(req.Items[0].Text, "# Cause check") {
 			role = "cause"
@@ -398,7 +398,7 @@ func checkCompareRequest(t *testing.T, req codex.Request, role string, search bo
 func caseCompareAuthModels(t *testing.T) {
 	for _, role := range []string{"implementer", "lane", "reviewer", "cause", "implement-finish", "review-finish"} {
 		bubble := func(t *testing.T) {
-			f := newCompareFixture(t, "t1")
+			f := newCompareFixture(t, "T-1")
 			a := laneAttempt(t, f)
 			a.compare = compareArmSetup(t, f).compare
 			model := a.compare.Role
@@ -419,7 +419,7 @@ func caseCompareAuthModels(t *testing.T) {
 				model = a.compare.Reviewer
 			}
 			finish := strings.HasSuffix(role, "-finish")
-			f.provider.set("t1/"+model.Model, func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/"+model.Model, func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 				return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "arm authentication denied"}
 			})
 			_, err := agent.Run(f.ctx, spec)
@@ -469,20 +469,20 @@ func caseCompareMetadataRejected(t *testing.T) {
 	}
 	for _, text := range texts {
 		bubble := func(t *testing.T) {
-			f := newCompareFixture(t, "t1")
-			scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='t1'", text, f.goalID)
+			f := newCompareFixture(t, "T-1")
+			scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='T-1'", text, f.goalID)
 
 			prepareAttemptChoices(t, f)
-			f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-			f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-			a := f.e.newAttempt(f.task("t1"), nil)
+			f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+			f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+			a := f.e.newAttempt(f.task("T-1"), nil)
 			err := f.e.runAttemptStages(f.ctx, a, true)
 			designOK(t, f.e.closeStage(f.ctx, a, err, ""))
-			runs := f.runs("t1")
+			runs := f.runs("T-1")
 			if len(runs) != 1 || runs[0].Stage != "prepare" || runs[0].Failure != graph.InternalError || !strings.Contains(runs[0].Result, "compare") {
 				t.Fatal("invalid compare not recorded", runs)
 			}
-			if f.provider.count("t1/implementer") != 0 || f.provider.count("t1/reviewer") != 0 {
+			if f.provider.count("T-1/implementer") != 0 || f.provider.count("T-1/reviewer") != 0 {
 				t.Fatal("invalid compare reached provider")
 			}
 		}
@@ -497,10 +497,10 @@ func caseCompareStopPausesRunningArms(t *testing.T) {
 }
 
 func bubbleCaseCompareStopPausesRunningArms(t *testing.T) {
-	f := newCompareFixture(t, "t1")
+	f := newCompareFixture(t, "T-1")
 	clearSelection(t, f)
 	entered := make(chan struct{})
-	f.provider.set("t1/arm-a", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/arm-a", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			close(entered)
 			<-ctx.Done()
@@ -514,20 +514,20 @@ func bubbleCaseCompareStopPausesRunningArms(t *testing.T) {
 	awaitSignal(t, f.waitCtx, entered)
 	setCompareStopped(t, f, true)
 	f.tick()
-	f.until(func() bool { return f.task("t1").Status == graph.Paused })
-	before := len(f.runs("t1"))
+	f.until(func() bool { return f.task("T-1").Status == graph.Paused })
+	before := len(f.runs("T-1"))
 	f.tick()
-	if f.task("t1").Status != graph.Paused || len(f.runs("t1")) != before {
-		t.Fatal("stopped comparison kept running", f.task("t1"), f.runs("t1"))
+	if f.task("T-1").Status != graph.Paused || len(f.runs("T-1")) != before {
+		t.Fatal("stopped comparison kept running", f.task("T-1"), f.runs("T-1"))
 	}
 	if _, err := f.db.CloseGoal(f.ctx, f.goalID, "paused", "human"); err != nil {
 		t.Fatal("paused comparison refused close", err)
 	}
-	executionSQL(t, f, "UPDATE tasks SET status='paused',blocked_reason=NULL WHERE goal_id=? AND id='t1'", f.goalID)
+	executionSQL(t, f, "UPDATE tasks SET status='paused',blocked_reason=NULL WHERE goal_id=? AND id='T-1'", f.goalID)
 	setCompareStopped(t, f, false)
 	f.done()
-	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 || len(runsAt(f.runs("t1"), "prepare")) != 1 {
-		t.Fatal("start did not continue the paused attempt", task, f.runs("t1"))
+	if task := f.task("T-1"); task.Status != graph.Done || task.Attempt != 1 || len(runsAt(f.runs("T-1"), "prepare")) != 1 {
+		t.Fatal("start did not continue the paused attempt", task, f.runs("T-1"))
 	}
 }
 
@@ -539,13 +539,13 @@ func setCompareStopped(t *testing.T, f *fixture, stopped bool) {
 
 func newCompareFixture(t *testing.T, ids ...string) *fixture {
 	f := newFixture(t, nil, nil)
-	f.goalID = "theora-compare-x"
+	f.goalID = "G-2"
 	for _, id := range ids {
 		f.provider.set(id+"/grader", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) { return passReview(), nil })
 	}
 	var tasks []graph.Task
 	for i, id := range ids {
-		meta := compareMeta{Source: "source/t1", Pair: i/2 + 1, Base: f.base, Arm: id,
+		meta := compareMeta{Source: "G-1/T-1", Pair: i/2 + 1, Base: f.base, Arm: id,
 			Role:     Role{Provider: "codex", Model: "arm-a", ContextTokens: 166667},
 			Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667},
 			Grader:   Role{Provider: "claude", Model: "grader", ContextTokens: 166667}}

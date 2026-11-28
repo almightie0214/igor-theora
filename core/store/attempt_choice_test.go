@@ -47,7 +47,7 @@ func checkAttemptContinue(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "choice.sqlite3")
 			s, ref := newSplitStore(t, path, false)
 			if row.compare {
-				if _, err := s.db.Exec(`UPDATE tasks SET compare='fixed arm' WHERE goal_id='g' AND id='a'`); err != nil {
+				if _, err := s.db.Exec(`UPDATE tasks SET compare='fixed arm' WHERE goal_id='G-2' AND id='T-5'`); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -119,11 +119,11 @@ func checkAttemptContinueRefusals(t *testing.T) {
 	for _, row := range []struct {
 		name, mutation string
 	}{
-		{"stop", `UPDATE tasks SET execution_selected=0 WHERE goal_id='g' AND id='a'`},
-		{"stale generation", `UPDATE tasks SET command_generation=command_generation+1 WHERE goal_id='g' AND id='a'`},
-		{"definition", `UPDATE tasks SET spec='changed' WHERE goal_id='g' AND id='a'`},
-		{"paused", `UPDATE tasks SET status='paused',pause_reason='user_stop' WHERE goal_id='g' AND id='a'`},
-		{"closed", `UPDATE tasks SET status='blocked',blocked_reason='closed: user' WHERE goal_id='g' AND id='a'`},
+		{"stop", `UPDATE tasks SET execution_selected=0 WHERE goal_id='G-2' AND id='T-5'`},
+		{"stale generation", `UPDATE tasks SET command_generation=command_generation+1 WHERE goal_id='G-2' AND id='T-5'`},
+		{"definition", `UPDATE tasks SET spec='changed' WHERE goal_id='G-2' AND id='T-5'`},
+		{"paused", `UPDATE tasks SET status='paused',pause_reason='user_stop' WHERE goal_id='G-2' AND id='T-5'`},
+		{"closed", `UPDATE tasks SET status='blocked',blocked_reason='closed: user' WHERE goal_id='G-2' AND id='T-5'`},
 		{"plan failure", `CREATE TRIGGER deny_continue BEFORE INSERT ON events WHEN json_type(NEW.payload,'$.model_turn')='object' BEGIN SELECT RAISE(ABORT,'plan failed'); END`},
 		{"transition failure", `CREATE TRIGGER deny_continue BEFORE UPDATE OF status ON tasks BEGIN SELECT RAISE(ABORT,'transition failed'); END`},
 		{"applied failure", `CREATE TRIGGER deny_continue BEFORE UPDATE OF applied_verdict ON attempt_advice BEGIN SELECT RAISE(ABORT,'applied failed'); END`},

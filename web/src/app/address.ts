@@ -1,10 +1,10 @@
 const boardViews = ['status', 'goals', 'graph'] as const;
 export type BoardView = typeof boardViews[number];
 export type ListScreen = 'tasks' | 'done' | 'decisions';
-const taskPath = /^\/task\/([^/]+)\/([^/]+)$/;
+const taskPath = /^\/task\/(G-[1-9]\d*)\/(T-[1-9]\d*)$/;
 const designPrefix = '/design/';
 const maxInt64 = '9223372036854775807';
-const reportPath = /^\/compare\/report\/([a-z0-9-]{1,24})$/;
+const reportPath = /^\/compare\/report\/(G-[1-9]\d*)$/;
 const settingsPath = /^\/settings\/(accounts|roles|execution|mcp|chat|notify|theme|gestures)$/;
 const settingsAnyPath = /^\/settings\/[^/]+$/;
 

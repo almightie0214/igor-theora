@@ -246,7 +246,7 @@ func installHomeEngine(t *testing.T) {
 	if strings.Join(snapshot.Engine["setup_needed"].([]string), ",") != strings.Join(needed, ",") {
 		t.Fatal("snapshot lost setup observation", snapshot.Engine)
 	}
-	task, err := p.deps.Store.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
+	task, err := p.deps.Store.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	if err != nil || task.Attempt != 0 {
 		t.Fatal("unset roles started a task", task, err)
 	}

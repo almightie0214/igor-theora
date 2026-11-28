@@ -11,9 +11,9 @@ import type { DonePage, Group, Task } from './types';
 
 export const projects = [{ id: 'A', name: 'Alpha', prefix: 'AL' }, { id: 'B', name: 'Beta', prefix: 'BE' }];
 export const at = '2026-01-01T01:00:00Z';
-export const first: Task = { project: 'A', goal: 'g', goal_seq: 2, goal_title: 'Alpha Goal', id: 't', seq: 1,
+export const first: Task = { project: 'A', goal: 'G-2', goal_seq: 2, goal_title: 'Alpha Goal', id: 'T-1', seq: 1,
   title: 'Implementation', status: 'done', attempt: 0, merged_commit: '', updated_at: at };
-export const second: Task = { ...first, project: 'B', goal: 'z', goal_seq: 10, goal_title: 'Beta Goal', id: 'review',
+export const second: Task = { ...first, project: 'B', goal: 'G-10', goal_seq: 10, goal_title: 'Beta Goal', id: 'T-2',
   title: 'Final review', attempt: null, merged_commit: '0123456789abcdef', updated_at: '2026-01-02T02:00:00Z' };
 export function group(task: Task, overrides: Partial<Group> = {}): Group {
   return { project: task.project, goal: task.goal, goal_seq: task.goal_seq, goal_title: task.goal_title!,
@@ -37,7 +37,7 @@ export class Server {
   data: DonePage = { projects, view: 'goals', rows: [first, second], groups: [group(first), group(second, {
     goal_status: 'done', goal_done: 1, goal_total: 1, completed_at: second.updated_at,
   })], total: 2, page: 1, goal_options: [
-    { value: 'A/g', label: 'AL-2 | Alpha Goal', count: 1 }, { value: 'B/z', label: 'BE-10 | Beta Goal', count: 1 },
+    { value: 'A/G-2', label: 'AL-2 | Alpha Goal', count: 1 }, { value: 'B/G-10', label: 'BE-10 | Beta Goal', count: 1 },
   ] };
   taskDetails = new Map<string, Task>();
   failure = '';
@@ -46,8 +46,8 @@ export class Server {
   gate?: ReturnType<typeof deferred<Response>>;
   headsGate?: ReturnType<typeof deferred<Response>>;
   tasksGate?: ReturnType<typeof deferred<Response>>;
-  heads = [{ id: 'ended', seq: 3, title: 'Ended Goal', status: 'done', done: 1, total: 1 },
-    { id: 'closed', seq: 4, title: 'Closed without done Tasks', status: 'closed', done: 0, total: 1 }];
+  heads = [{ id: 'G-3', seq: 3, title: 'Ended Goal', status: 'done', done: 1, total: 1 },
+    { id: 'G-4', seq: 4, title: 'Closed without done Tasks', status: 'closed', done: 0, total: 1 }];
   private findTask(project: string, goal: string, id: string): Task {
     const custom = this.taskDetails.get(`${project}/${goal}/${id}`);
     if (custom) return custom;
@@ -68,7 +68,7 @@ export class Server {
       return json({
         project, id: goal, seq: unique[0]?.goal_seq ?? 1, title: unique[0]?.goal_title ?? goal,
         status: 'done', summary: '', design: '', spec: '',
-        tasks: (unique.length ? unique : [this.findTask(project, goal, 't')]).map(taskDetailResponse),
+        tasks: (unique.length ? unique : [this.findTask(project, goal, 'T-1')]).map(taskDetailResponse),
       });
     }
     if (url.pathname.startsWith('/api/log/')) return json({ runs: [], after: 0 });
@@ -85,7 +85,7 @@ export class Server {
       this.taskSignals.push(init?.signal);
       if (this.tasksGate) { const gate = this.tasksGate; this.tasksGate = undefined; return gate.promise; }
       return this.taskFailure ? json({ error: 'tasks down' }, 500)
-        : json({ status: url.pathname.endsWith('/ended') ? 'done' : 'closed', tasks: [{ ...first, id: 'child', title: 'Lazy child', status: url.pathname.endsWith('/ended') ? 'done' : 'blocked' }] });
+        : json({ status: url.pathname.endsWith('/G-3') ? 'done' : 'closed', tasks: [{ ...first, id: 'T-1', title: 'Lazy child', status: url.pathname.endsWith('/G-3') ? 'done' : 'blocked' }] });
     }
     return null;
   }

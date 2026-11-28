@@ -409,7 +409,7 @@ func caseRepositoryGateRoundsLeaf(t *testing.T) { synctest.Test(t, bubbleCaseRep
 func bubbleCaseRepositoryGateRoundsLeaf(t *testing.T) {
 	g := &graphGate{outcome: repositoryOutcome}
 	f := repositoryGateFixture(t, g)
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("write_file", map[string]any{"path": "core/quiet/a.go", "content": repoFirstEdit["core/quiet/a.go"]}),
 				toolCall("write_file", map[string]any{"path": "core/changed/a.go", "content": repoFirstEdit["core/changed/a.go"]}),
@@ -418,7 +418,7 @@ func bubbleCaseRepositoryGateRoundsLeaf(t *testing.T) {
 		requireText(t, requestText(req), "test runner failed", "tests failed in call 1")
 		return writeSubmit("core/changed/a.go", repoGoFunc("changed", "Changed", "2")), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if strings.Contains(requestText(req), "reused gate run") {
 			t.Error("a gate skip audit reached the reviewer packet")
 		}
@@ -436,7 +436,7 @@ func bubbleCaseRepositoryGateRoundsLeaf(t *testing.T) {
 		!reflect.DeepEqual(after, []string{"core/changed/a.go", "core/quiet/a.go"}) {
 		t.Fatalf("second gate inputs: build=%q e2e=%q", before, after)
 	}
-	rows := runsAt(f.runs("t1"), "gate")
+	rows := runsAt(f.runs("T-1"), "gate")
 	if len(rows) != 2 || rows[0].Failure != graph.GateFailed || rows[1].Status != "succeeded" {
 		t.Fatal("gate rounds", rows)
 	}
@@ -470,7 +470,7 @@ func checkRepositorySkipAudit(t *testing.T, f *fixture, rows []store.Run) {
 func checkPreparedGateReuse(t *testing.T, mode string) {
 	g := &graphGate{outcome: repositoryOutcome}
 	f := repositoryGateFixture(t, g)
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.worktree, a.base, a.runID = f.dir, f.base, 1
 	a.candidate = f.commit(repoFirstEdit)
 	if _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err == nil {
@@ -510,7 +510,7 @@ func caseRepositoryGateBoundaries(t *testing.T) {
 func checkRepositoryGateBoundary(t *testing.T, mode string) {
 	g := &graphGate{outcome: repositoryOutcome}
 	f := repositoryGateFixture(t, g)
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.task.Attempt = 1
 	a.worktree, a.base, a.round = f.dir, f.base, 1
 	a.candidate = f.commit(repoFirstEdit)

@@ -58,7 +58,7 @@ func caseCauseCheck(t *testing.T) {
 			}
 			checks := 0
 			installCauseReview(t, f, mode, &checks)
-			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+			f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				if n == 0 {
 					return writeSubmit("t1.txt", "initial\n"), nil
 				}
@@ -80,13 +80,13 @@ func caseCauseCheck(t *testing.T) {
 				want = 0
 			}
 			children := causeChildren(t, f)
-			if checks != want || len(children) != want || f.task("t1").Attempt != 1 {
-				t.Fatalf("checks %d children %+v task %+v", checks, children, f.task("t1"))
+			if checks != want || len(children) != want || f.task("T-1").Attempt != 1 {
+				t.Fatalf("checks %d children %+v task %+v", checks, children, f.task("T-1"))
 			}
 			if want > 0 {
 				checkCauseChild(t, f, children[0], mode)
 			}
-			if mode == "unresolved" && f.provider.count("t1/implementer") != 3 {
+			if mode == "unresolved" && f.provider.count("T-1/implementer") != 3 {
 				t.Fatal("notice did not allow correction in the same round")
 			}
 		}))
@@ -95,7 +95,7 @@ func caseCauseCheck(t *testing.T) {
 
 func installCauseReview(t *testing.T, f *fixture, mode string, checks *int) {
 	reviews := 0
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		packet := req.Items[0].Text
 		if strings.Contains(packet, "# Cause check") {
 			(*checks)++
@@ -121,12 +121,12 @@ func installCauseReview(t *testing.T, f *fixture, mode string, checks *int) {
 }
 
 func checkCauseChild(t *testing.T, f *fixture, child store.Run, mode string) {
-	parents := runsAt(f.runs("t1"), "implement")
+	parents := runsAt(f.runs("T-1"), "implement")
 	if len(parents) != 2 || child.ParentRun != parents[1].ID || child.Round != 2 || child.Attempt != 1 || child.CandidateCommit == "" {
 		t.Fatalf("child metadata %+v parents %+v", child, parents)
 	}
-	captures := runsAt(f.runs("t1"), "capture")
-	if child.BaseCommit != runsAt(f.runs("t1"), "review")[0].CandidateCommit || runUsage(t, f, child.ID).Input != 5 && child.Status == "succeeded" {
+	captures := runsAt(f.runs("T-1"), "capture")
+	if child.BaseCommit != runsAt(f.runs("T-1"), "review")[0].CandidateCommit || runUsage(t, f, child.ID).Input != 5 && child.Status == "succeeded" {
 		t.Fatalf("wrong diff or usage: %+v captures %+v", child, captures)
 	}
 	checkCauseOutcome(t, f, child, mode)
@@ -215,7 +215,7 @@ func checkCauseParentLimit(t *testing.T, deadline bool) {
 	}
 	defer cancel()
 	entered := make(chan context.Context, 1)
-	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if strings.Contains(req.Items[0].Text, "# Cause check") {
 			entered <- ctx
 			<-ctx.Done()
@@ -226,7 +226,7 @@ func checkCauseParentLimit(t *testing.T, deadline bool) {
 		}
 		return response(toolCall("submit_review", agent.Review{Prior: []agent.PriorFinding{}, Verdict: "changes_requested", Summary: "Fix", Findings: causeFindings()})), nil
 	})
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("t1.txt", "initial\n"), nil
 		}
@@ -255,8 +255,8 @@ func checkCauseParentLimit(t *testing.T, deadline bool) {
 	if len(children) != 1 || children[0].Status != "interrupted" || children[0].Failure != graph.Interrupted {
 		t.Fatal("parent context did not interrupt child", children)
 	}
-	parents := runsAt(f.runs("t1"), "implement")
-	if len(parents) != 2 || parents[1].Failure != graph.Interrupted || len(runsAt(f.runs("t1"), "capture")) != 1 {
+	parents := runsAt(f.runs("T-1"), "implement")
+	if len(parents) != 2 || parents[1].Failure != graph.Interrupted || len(runsAt(f.runs("T-1"), "capture")) != 1 {
 		t.Fatal("parent submit accepted or wrong failure", parents)
 	}
 }
@@ -265,7 +265,7 @@ func caseCauseRestart(t *testing.T) {
 	f := newCauseFixture(t)
 	entered := make(chan struct{}, 2)
 	checks, reviews := 0, 0
-	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if strings.Contains(req.Items[0].Text, "# Cause check") {
 			checks++
 			if checks == 1 {
@@ -281,7 +281,7 @@ func caseCauseRestart(t *testing.T) {
 		}
 		return passReview(1, 2), nil
 	})
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("t1.txt", "initial\n"), nil
 		}
@@ -314,8 +314,8 @@ func caseCauseRestart(t *testing.T) {
 		t.Fatal("startup left child open", rows)
 	}
 	f.done()
-	if checks != 2 || len(causeChildren(t, f)) != 2 || f.task("t1").Attempt != 1 {
-		t.Fatal("restart did not recheck in same attempt", checks, f.task("t1"))
+	if checks != 2 || len(causeChildren(t, f)) != 2 || f.task("T-1").Attempt != 1 {
+		t.Fatal("restart did not recheck in same attempt", checks, f.task("T-1"))
 	}
 }
 
@@ -324,7 +324,7 @@ func caseCauseStoredResult(t *testing.T) {
 		t.Run(map[bool]string{false: "unresolved", true: "resolved"}[resolved], fixtureBubble(func(t *testing.T) {
 			f := newCauseFixture(t)
 			calls, reviews := 0, 0
-			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				if strings.Contains(req.Items[0].Text, "# Cause check") {
 					calls++
 					return causeReply(resolved), nil
@@ -336,7 +336,7 @@ func caseCauseStoredResult(t *testing.T) {
 				requireText(t, req.Items[0].Text, "First original finding", "Second original finding")
 				return passReview(1, 2), nil
 			})
-			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+			f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				if n == 0 {
 					return writeSubmit("t1.txt", "initial\n"), nil
 				}
@@ -361,24 +361,24 @@ func caseCauseStoredResult(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.done()
-			if calls != 1 || len(causeChildren(t, f)) != 1 || f.task("t1").Attempt != 1 {
-				t.Fatal("stored result lost or rejudged", calls, f.task("t1"))
+			if calls != 1 || len(causeChildren(t, f)) != 1 || f.task("T-1").Attempt != 1 {
+				t.Fatal("stored result lost or rejudged", calls, f.task("T-1"))
 			}
 			wantRequests := 4
 			if resolved {
 				wantRequests = 3
 			}
-			if f.provider.count("t1/implementer") != wantRequests {
-				t.Fatal("stored result was not delivered", f.provider.count("t1/implementer"))
+			if f.provider.count("T-1/implementer") != wantRequests {
+				t.Fatal("stored result was not delivered", f.provider.count("T-1/implementer"))
 			}
 		}))
 	}
 }
 
 func stopBeforeCauseNotice(t *testing.T, f *fixture) string {
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("t1"), nil)
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	if err := f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }); err != nil {
 		t.Fatal(err)
 	}

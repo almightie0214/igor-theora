@@ -1,10 +1,10 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 
-const goal = 'theora-uicheck-board';
+const goal = 'G-1';
 const goalTitle = '실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture';
 const taskTitle = '보드에 실행 중 행과 상태 점 라벨을 함께 보여 주는 첫 번째 Task 제목';
-const taskPath = `/task/${goal}/board-states`;
+const taskPath = `/task/${goal}/T-1`;
 const progress = (page: Page) => page.getByRole('region', { name: 'Goal 진행', exact: true });
 const detail = (page: Page) => page.getByRole('region', { name: 'Task 상세', exact: true });
 

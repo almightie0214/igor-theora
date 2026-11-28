@@ -17,7 +17,7 @@ export function useProjectForm(edit: Edit) {
   const api = useApi(), visible = useDataSelector(state => state.visible);
   const [name, setName] = useState(edit.project?.name ?? ''), edited = useRef(edit.kind !== 'add');
   const [path, setPath] = useState(edit.project?.path ?? '');
-  const [prefix, setPrefix] = useState(edit.project?.prefix || 'G');
+  const [prefix, setPrefix] = useState(edit.project?.prefix ?? '');
   const [inspect, setInspect] = useState<{ path: string; data: Inspect } | null>(null);
   const [start, setStart] = useState('init'), [clone, setClone] = useState('');
   const [choice, setChoice] = useState(''), [branch, setBranch] = useState('main');

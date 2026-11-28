@@ -18,7 +18,7 @@ func TestUsageSamples(t *testing.T) {
 }
 
 func sampleRun(t *testing.T, s *Store, parent int64, stage string, at time.Time) int64 {
-	goal, task, attempt, round := "g", "a", 3, 2
+	goal, task, attempt, round := "G-1", "T-1", 3, 2
 	if parent != 0 {
 		goal, task, attempt, round = LanesGoal, LanesTask, 1, 1
 	}
@@ -63,15 +63,15 @@ func checkSampleProjection(t *testing.T) {
 		t.Fatalf("samples: %+v", got)
 	}
 	want := []UsageSample{
-		{At: at, Goal: "g", Task: "a", Stage: "implement", Attempt: 3, Round: 2,
+		{At: at, Goal: "G-1", Task: "T-1", Stage: "implement", Attempt: 3, Round: 2,
 			RequestKind: "response", Provider: new("a"), Model: new("m"), Account: new("a-1"), Effort: new("high"), ServiceTier: new("fast"), Status: new("completed"),
 			Usage: SampleUsage{Input: new(int64(100)), CachedInput: new(int64(40)), Output: new(int64(10)), CacheWrite5m: new(int64(2)), CacheWrite1h: new(int64(3))}, PrevInput: new(int64(80))},
-		{At: at, Goal: "g", Task: "a", Stage: "implement", Attempt: 3, Round: 2,
+		{At: at, Goal: "G-1", Task: "T-1", Stage: "implement", Attempt: 3, Round: 2,
 			RequestKind: "tried", Provider: new("b"), Model: new("n"), Account: new("b-1"),
 			Usage: SampleUsage{Input: new(int64(20)), CachedInput: new(int64(4)), Output: new(int64(2))}},
-		{At: at, Goal: "g", Task: "a", Stage: "implement", Attempt: 3, Round: 2,
+		{At: at, Goal: "G-1", Task: "T-1", Stage: "implement", Attempt: 3, Round: 2,
 			RequestKind: "refresh", Provider: new("b"), Model: new("n"), Account: new("b-2"), Status: new("completed"), Usage: SampleUsage{Input: new(int64(30)), CachedInput: new(int64(10)), Output: new(int64(1))}},
-		{At: at, Goal: "g", Task: "a", Stage: "implement", Attempt: 3, Round: 2,
+		{At: at, Goal: "G-1", Task: "T-1", Stage: "implement", Attempt: 3, Round: 2,
 			RequestKind: "tried", Provider: new("b"), Model: new("n"), Account: new("b-1"), Status: new("failed"),
 			Usage: SampleUsage{Input: new(int64(7)), Output: new(int64(1))}},
 	}

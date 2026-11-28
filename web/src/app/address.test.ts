@@ -7,8 +7,9 @@ describe('legacy addresses', () => {
   it.each<[string, string | undefined]>([
     ['/', undefined], ['/?project=Alpha', undefined], ['/?view=', 'tasks'],
     ['/?view=status', 'tasks'], ['/tasks?view=goals', 'tasks'], ['/tasks?view=graph', 'tasks'],
-    ['/task/g/t?from=tasks', 'tasks'], ['/task/g/t?from=done', 'done'], ['/task/g/t?from=decisions', 'decisions'],
-    ['/task/g/t?from=other', undefined], ['/task/g/t?from=workspace', undefined], ['/task/g/t', undefined],
+    ['/task/G-1/T-2?from=tasks', 'tasks'], ['/task/G-1/T-2?from=done', 'done'], ['/task/G-1/T-2?from=decisions', 'decisions'],
+    ['/task/G-1/T-2?from=other', undefined], ['/task/G-1/T-2?from=workspace', undefined], ['/task/G-1/T-2', undefined],
+    ['/task/g/t?from=tasks', undefined],
     ['/done?view=done', 'done'], ['/decisions', 'decisions'],
     ['/projects', 'projects'], ['/usage', 'usage'], ['/usage-view?by=goal', 'usage'],
     ['/design', 'design'], ['/design/123', 'design'], ['/design/00042', 'design'], ['/design/+42', 'design'],
@@ -16,9 +17,9 @@ describe('legacy addresses', () => {
     ['/design/9223372036854775807', 'design'], ['/design/0', undefined], ['/design/+000', undefined],
     ['/design/-1', undefined], ['/design/9223372036854775808', undefined], ['/design/10000000000000000000', undefined],
     ['/design/1e2', undefined], ['/design/1%0A', undefined], ['/design/1%2F2', undefined], ['/design/%2531', undefined],
-    ['/compare', 'compare'], ['/compare/report/baseline-2', 'compare'], ['/settings', 'settings'],
+    ['/compare', 'compare'], ['/compare/report/G-2', 'compare'], ['/compare/report/baseline-2', undefined], ['/settings', 'settings'],
     ...['accounts', 'roles', 'execution', 'mcp', 'chat', 'notify', 'theme', 'gestures'].map((tab): [string, string] => [`/settings/${tab}`, 'settings']),
-    ['/settings-other', undefined], ['/task/g/t/extra', undefined], ['/task/g', undefined],
+    ['/settings-other', undefined], ['/task/G-1/T-2/extra', undefined], ['/task/G-1', undefined],
     ['/design/send', undefined], ['/compare/report/has_underscore', undefined], ['/absent', undefined],
   ])('%s resolves to %s', (path, screen) => {
     expect(read(path).legacyScreen).toBe(screen);
@@ -33,13 +34,13 @@ describe('legacy addresses', () => {
   });
 
   it.each<[string, string | undefined]>([
-    ['/task/g/t', undefined],
-    ['/task/g/t?from=', undefined],
-    ['/task/g/t?from=workspace', undefined],
-    ['/task/g/t?from=other', undefined],
-    ['/task/g/t?from=tasks', 'tasks'],
-    ['/task/g/t?from=done', 'done'],
-    ['/task/g/t?from=decisions', 'decisions'],
+    ['/task/G-1/T-2', undefined],
+    ['/task/G-1/T-2?from=', undefined],
+    ['/task/G-1/T-2?from=workspace', undefined],
+    ['/task/G-1/T-2?from=other', undefined],
+    ['/task/G-1/T-2?from=tasks', 'tasks'],
+    ['/task/G-1/T-2?from=done', 'done'],
+    ['/task/G-1/T-2?from=decisions', 'decisions'],
   ])('classifies Task list context for %s as %s', (path, expected) => {
     const address = readAddress(new URL(path, 'http://console.test'), { boardView: 'graph' });
     expect(address.list).toBe(expected);
@@ -58,23 +59,23 @@ describe('legacy addresses', () => {
     ['9223372036854775807', '9223372036854775807'], ['%34%32', '42'],
     ['0', ''], ['04', ''], ['%2B42', ''], ['9223372036854775808', ''],
   ])('reads canonical run focus IDs: %s', (query, run) => {
-    expect(read(`/task/g/t?run=${query}`).run).toBe(run);
+    expect(read(`/task/G-1/T-2?run=${query}`).run).toBe(run);
   });
 
   it('separates source, project selection and list query', () => {
     const board = read('/tasks?project=Alpha&q=work+item&view=graph&page=2');
-    const detail = read(taskHref('g/t', 'Beta', 'tasks', board.query) + '&run=42');
+    const detail = read(taskHref('G-1/T-2', 'Beta', 'tasks', board.query) + '&run=42');
     expect(detail).toMatchObject({
-      goal: 'g', taskId: 't', source: 'Beta', project: 'Alpha', search: 'work item', boardView: 'graph', page: 2, run: '42',
+      goal: 'G-1', taskId: 'T-2', source: 'Beta', project: 'Alpha', search: 'work item', boardView: 'graph', page: 2, run: '42',
     });
     expect(board.query.has('source')).toBe(false);
-    expect(read('/task/g/t?page=-3&view=wrong&run=04')).toMatchObject({ page: 1, boardView: undefined, run: '' });
-    expect(read('/task/g/t?from=tasks&page=-3&view=wrong&run=04')).toMatchObject({ page: 1, boardView: 'status', run: '' });
+    expect(read('/task/G-1/T-2?page=-3&view=wrong&run=04')).toMatchObject({ page: 1, boardView: undefined, run: '' });
+    expect(read('/task/G-1/T-2?from=tasks&page=-3&view=wrong&run=04')).toMatchObject({ page: 1, boardView: 'status', run: '' });
   });
 
   it('removes board-only query from history links', () => {
-    const history = read('/done?view=done&sort=id&dir=asc&goal=g&page=5');
-    const detail = read(taskHref('h/t', 'Beta', 'done', history.query));
+    const history = read('/done?view=done&sort=id&dir=asc&goal=G-1&page=5');
+    const detail = read(taskHref('G-2/T-3', 'Beta', 'done', history.query));
     expect(detail.legacyScreen).toBe('done');
     expect(detail.doneView).toBe('tasks');
     expect(detail.query.toString()).toBe('view=tasks&page=5&source=Beta&from=done');

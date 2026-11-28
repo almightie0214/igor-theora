@@ -10,24 +10,25 @@ import (
 
 func checkParseGoalSpecBoundaries(t *testing.T) {
 	data := specJSON(t, func(g, a map[string]any) {
-		g["id"] = strings.Repeat("g", 40)
+		delete(g, "id")
+		delete(a, "id")
 		g["title"] = strings.Repeat("가", 40)
 		a["title"] = strings.Repeat("가", 200)
 		g["spec"] = strings.Repeat("a", 65536)
 		a["touches"] = strings.Fields(strings.Repeat("core/ ", 50))
-		g["tasks"] = []any{a, map[string]any{"id": "b", "title": "B", "spec": "b", "touches": []string{"core/"}, "deps": []string{"a"}}}
+		g["tasks"] = []any{a, map[string]any{"title": "B", "spec": "b", "touches": []string{"core/"}, "deps": []string{"1"}}}
 	})
-	g, tasks, edges, err := ParseGoalSpec(data)
+	g, tasks, edges, err := ParseNewGoalSpec(data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(tasks) != 2 || tasks[0].Status != ReadyStatus || tasks[1].Status != Pending {
 		t.Fatalf("tasks: %+v", tasks)
 	}
-	if tasks[0].GoalID != g.ID || tasks[0].Attempt != 0 || len(tasks[0].Touches) != 50 {
+	if g.ID != "" || tasks[0].GoalID != "" || tasks[0].ID != "1" || tasks[1].ID != "2" || tasks[0].Attempt != 0 || len(tasks[0].Touches) != 50 {
 		t.Fatalf("task: %+v", tasks[0])
 	}
-	if !reflect.DeepEqual(edges, []Edge{{GoalID: g.ID, FromGoal: g.ID, From: "a", To: "b"}}) {
+	if !reflect.DeepEqual(edges, []Edge{{GoalID: "", FromGoal: "", From: "1", To: "2"}}) {
 		t.Fatalf("edges: %+v", edges)
 	}
 }

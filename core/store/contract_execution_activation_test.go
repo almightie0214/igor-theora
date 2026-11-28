@@ -16,10 +16,11 @@ func checkCompareSelection(t *testing.T) {
 		t.Run(fmt.Sprintf("stopped=%t", stopped), func(t *testing.T) {
 			s, path := newExecutionStore(t)
 			ctx := context.Background()
-			const goal = "theora-compare-choice"
-			if err := s.AddGoal(ctx, graph.Goal{ID: goal, Compare: true}, []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus, Compare: `{"pair":1}`}}, nil); err != nil {
+			created, assigned, err := s.RegisterGoal(ctx, graph.Goal{Compare: true}, []graph.Task{{Status: graph.ReadyStatus, Compare: `{"pair":1}`}}, nil)
+			if err != nil {
 				t.Fatal(err)
 			}
+			goal, taskID := created.ID, assigned[0].ID
 			if _, err := s.db.Exec("UPDATE run_control SET auto_start=1,command_generation=7 WHERE id=1"); err != nil {
 				t.Fatal(err)
 			}
@@ -34,14 +35,14 @@ func checkCompareSelection(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer other.Close()
-			checkExecutionSelected(t, other, goal, "a", stopped, 0)
+			checkExecutionSelected(t, other, goal, taskID, stopped, 0)
 			if _, err := other.db.Exec(`CREATE TRIGGER reject_compare BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'compare rejected'); END`); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := other.SetGoalStopped(ctx, goal, stopped); err == nil {
 				t.Fatal("selection failure ignored")
 			}
-			checkExecutionSelected(t, other, goal, "a", stopped, 0)
+			checkExecutionSelected(t, other, goal, taskID, stopped, 0)
 			checkGoalPositions(t, other, 7, map[string]int{goal: 0})
 			if _, err := other.db.Exec("DROP TRIGGER reject_compare"); err != nil {
 				t.Fatal(err)
@@ -50,7 +51,7 @@ func checkCompareSelection(t *testing.T) {
 			if err != nil || !changed {
 				t.Fatal(changed, err)
 			}
-			checkExecutionSelected(t, other, goal, "a", !stopped, 8)
+			checkExecutionSelected(t, other, goal, taskID, !stopped, 8)
 			checkGoalPositions(t, other, 8, map[string]int{goal: 0})
 			changed, err = other.SetGoalStopped(ctx, goal, stopped)
 			if err != nil || changed {
@@ -64,19 +65,19 @@ func checkCompareSelection(t *testing.T) {
 func checkExecutionParentReset(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
-	addExecutionGoal(t, s, "g", "a", "b")
+	addExecutionGoal(t, s, 2)
 	generation := executionCommand(t, s, 0, "project", "start", "")
 	if _, err := s.SetExecutionAutoStart(ctx, true, generation); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec("UPDATE tasks SET status='paused',attempt=2 WHERE id='a'"); err != nil {
+	if _, err := s.db.Exec("UPDATE tasks SET status='paused',attempt=2 WHERE id='T-1'"); err != nil {
 		t.Fatal(err)
 	}
-	before, err := s.Tasks(ctx, "g")
+	before, err := s.Tasks(ctx, "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	order := executionState(t, s, "g", "a").FirstRequestOrder
+	order := executionState(t, s, "G-1", "T-1").FirstRequestOrder
 	generation, err = s.ResetExecution(ctx)
 	if err != nil || generation != 3 {
 		t.Fatal(generation, err)
@@ -87,9 +88,8 @@ func checkExecutionParentReset(t *testing.T) {
 func checkExecutionParentResetRollback(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
-	const goal = "theora-compare-reset"
-	ref := runningResetComparison(t, s, goal)
-	before := executionState(t, s, goal, "a")
+	ref := runningResetComparison(t, s)
+	before := executionState(t, s, ref.GoalID, ref.ID)
 	if _, err := s.db.Exec("CREATE TRIGGER stop_reset BEFORE UPDATE OF auto_start ON run_control BEGIN SELECT RAISE(ABORT,'reset failure'); END"); err != nil {
 		t.Fatal(err)
 	}
@@ -103,8 +103,8 @@ func checkExecutionParentResetRollback(t *testing.T) {
 	if _, err := s.ResetExecution(ctx); err != nil {
 		t.Fatal(err)
 	}
-	state := executionState(t, s, goal, "a")
-	g, err := s.Goal(ctx, goal)
+	state := executionState(t, s, ref.GoalID, ref.ID)
+	g, err := s.Goal(ctx, ref.GoalID)
 	if err != nil || !g.Stopped || state.Selected {
 		t.Fatal("manual cold start left comparison selected", g, state, err)
 	}
@@ -129,15 +129,16 @@ func checkFailedExecutionReset(t *testing.T, s *Store, ref graph.TaskRef, before
 	}
 }
 
-func runningResetComparison(t *testing.T, s *Store, goal string) graph.TaskRef {
+func runningResetComparison(t *testing.T, s *Store) graph.TaskRef {
 	ctx := context.Background()
-	if err := s.AddGoal(ctx, graph.Goal{ID: goal}, []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus, Compare: `{"pair":1,"arm":"a"}`}}, nil); err != nil {
+	created, assigned, err := s.RegisterGoal(ctx, graph.Goal{}, []graph.Task{{Status: graph.ReadyStatus, Compare: `{"pair":1,"arm":"a"}`}}, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetGoalStopped(ctx, goal, false); err != nil {
+	if _, err := s.SetGoalStopped(ctx, created.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	ref := graph.TaskRef{GoalID: goal, ID: "a"}
+	ref := graph.TaskRef{GoalID: created.ID, ID: assigned[0].ID}
 	task, err := s.Task(ctx, ref)
 	if err != nil {
 		t.Fatal(err)
@@ -158,13 +159,13 @@ func checkExecutionReset(t *testing.T, s *Store, before []graph.Task, order int6
 	if err != nil || control.AutoStart || control.Generation != 3 {
 		t.Fatal(control, err)
 	}
-	for _, id := range []string{"a", "b", "goal-review"} {
-		state := executionState(t, s, "g", id)
+	for _, id := range []string{"T-1", "T-2", "T-3"} {
+		state := executionState(t, s, "G-1", id)
 		if state.Selected || state.Generation != 3 || state.FirstRequestOrder != order {
 			t.Fatal(id, state)
 		}
 	}
-	after, err := s.Tasks(ctx, "g")
+	after, err := s.Tasks(ctx, "G-1")
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatal("reset changed lifecycle data", before, after, err)
 	}

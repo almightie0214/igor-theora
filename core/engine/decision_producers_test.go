@@ -65,7 +65,7 @@ func producerInput(req codex.Request, kind string) (string, string) {
 
 func checkDecisionProducer(t *testing.T, mode string) {
 	f := flowFixture(t)
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if flowRequestID(req) == 0 {
 			requireText(t, requestText(req), "Source decision: D", "Source input:", "parent-response")
 			return passReview(), nil
@@ -83,7 +83,7 @@ func checkDecisionProducer(t *testing.T, mode string) {
 		return advisorReply(flowRequestID(req), verdict), nil
 	})
 	answered := false
-	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if laneRequestIndex(req) != 0 {
 			return producerLane(req), nil
 		}
@@ -107,7 +107,7 @@ func checkDecisionProducer(t *testing.T, mode string) {
 				return response(toolCall("ask_reviewer", map[string]any{"question": "이 D의 사용자 결과 선택", "context": "원래 결과 범위", "source_decision": root})), nil
 			}
 			if !answered && strings.Contains(producerOutput(req, "wait_answer"), "사람 질문 seq") {
-				if err := f.db.Tell(ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "사람이 확정한 원래 결과 유지", "human"); err != nil {
+				if err := f.db.Tell(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, "사람이 확정한 원래 결과 유지", "human"); err != nil {
 					return codex.Response{}, err
 				}
 				answered = true
@@ -176,7 +176,7 @@ func checkProducerAuthors(t *testing.T, a *attemptState, mode string, rows []sto
 }
 
 func checkProducerMaterials(t *testing.T, f *fixture, a *attemptState, source, input int64, body, mode string) {
-	data, err := os.ReadFile(filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md"))
+	data, err := os.ReadFile(filepath.Join(f.dir, ".theora", "decisions", "G-1", "T-1.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func checkRejectedReference(t *testing.T, tool string) {
 	f := flowFixture(t)
 	a := laneAttempt(t, f)
 	run, attempt, round, worktree := a.runID, a.task.Attempt, a.round, a.worktree
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		verdict := "ok"
 		if strings.Contains(req.Items[0].Text, "Kind: question") {
 			verdict = "answer"
@@ -241,13 +241,13 @@ func checkRejectedReference(t *testing.T, tool string) {
 		return advisorReply(flowRequestID(req), verdict), nil
 	})
 	var baseline []byte
-	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
 			return response(producerDecision("root", "", "")), nil
 		case 1:
 			var err error
-			baseline, err = os.ReadFile(filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md"))
+			baseline, err = os.ReadFile(filepath.Join(f.dir, ".theora", "decisions", "G-1", "T-1.md"))
 			if err != nil {
 				return codex.Response{}, err
 			}
@@ -317,7 +317,7 @@ func rejectedQuestionState(ctx context.Context, f *fixture, a *attemptState, bas
 			return fmt.Errorf("rejection stored question: %s", event.Payload)
 		}
 	}
-	data, err := os.ReadFile(filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md"))
+	data, err := os.ReadFile(filepath.Join(f.dir, ".theora", "decisions", "G-1", "T-1.md"))
 	if err != nil || string(data) != string(baseline) {
 		return fmt.Errorf("rejection changed publication: %s %v", data, err)
 	}
@@ -329,8 +329,8 @@ func checkLinkedPublication(t *testing.T) { synctest.Test(t, bubblecheckLinkedPu
 func bubblecheckLinkedPublication(t *testing.T) {
 	f := flowFixture(t)
 	a := laneAttempt(t, f)
-	path := filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md")
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	path := filepath.Join(f.dir, ".theora", "decisions", "G-1", "T-1.md")
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if producerOutput(req, "root") == "" {
 			return response(producerDecision("root", "", "")), nil
 		}
@@ -344,7 +344,7 @@ func bubblecheckLinkedPublication(t *testing.T) {
 	})
 	err := f.e.implement(f.ctx, a)
 	assertDecisionFailure(t, err)
-	if f.provider.count("t1/implementer") != 2 {
+	if f.provider.count("T-1/implementer") != 2 {
 		t.Fatalf("publication failure did not stop the callback: %v", err)
 	}
 	before, err := f.db.Decisions(f.ctx, ref(a.task))
@@ -363,7 +363,7 @@ func bubblecheckLinkedPublication(t *testing.T) {
 	}
 	requireText(t, string(data), fmt.Sprintf("Source decision: D%d", before[0].Seq))
 	call := producerDecision("linked", strconv.FormatInt(before[0].Seq, 10), "")
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 2 {
 			return response(call), nil
 		}

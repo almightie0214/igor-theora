@@ -86,7 +86,7 @@ func checkNoticeRetro(t *testing.T, home, code string) {
 	designOK(t, s.FinishRun(t.Context(), run, "succeeded", "", result, at))
 	id := fmt.Sprintf("R%d.1", run)
 	chat := noticeRegisteredChat(t, s, id, at)
-	_, err = s.CloseGoal(t.Context(), "g", "test", "human")
+	_, err = s.CloseGoal(t.Context(), "G-1", "test", "human")
 	designOK(t, err)
 	_, update, err := s.AddDesignTurn(t.Context(), 0, store.DesignTurnInput{Text: "Update the card", Model: `{"provider":"codex","model":"test","context_tokens":200000}`}, at)
 	designOK(t, err)
@@ -108,7 +108,7 @@ func checkNoticeRetro(t *testing.T, home, code string) {
 	}
 	cards, err := engine.ReadRetroCards(project, nil)
 	designOK(t, err)
-	if len(cards) != 1 || cards[0].Status != "adopted" || cards[0].Goal != "g" || cards[0].Body != provider.body {
+	if len(cards) != 1 || cards[0].Status != "adopted" || cards[0].Goal != "G-1" || cards[0].Body != provider.body {
 		t.Fatal("card body or adoption lost", cards, chat)
 	}
 	// The adopted card is hidden; reopen only this fixture to inspect the inbox reader.

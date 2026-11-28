@@ -24,14 +24,14 @@ func caseMergedGrowth(t *testing.T) {
 				}
 				g.failures[1] = gate.CommandResult{Argv: argv, ExitCode: 1, Stderr: []byte(outcome)}
 			}
-			f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+			f.provider.set("T-1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 				f.moveMain(f.commit(map[string]string{"external.txt": "moved\n"}))
 				return passReview(), nil
 			})
 			if outcome == "pass" {
-				f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
-				if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 || len(g.trees) != 1 || task.MergedCommit != g.commits[0] {
-					t.Fatalf("merged growth was not published: %+v runs=%+v", task, f.runs("t1"))
+				f.until(func() bool { return f.task("T-1").Status == graph.Done || f.task("T-1").Status == graph.Blocked })
+				if task := f.task("T-1"); task.Status != graph.Done || task.Attempt != 1 || len(g.trees) != 1 || task.MergedCommit != g.commits[0] {
+					t.Fatalf("merged growth was not published: %+v runs=%+v", task, f.runs("T-1"))
 				}
 			} else {
 				assertNoMergedRerun(t, f, g)

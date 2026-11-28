@@ -152,15 +152,15 @@ func checkAdvisorSourceOwners(t *testing.T) {
 	nestedSource := advisorNestedQuestion(t, s, nested, at)
 	sibling := advisorSourceLane(t, s, current, at)
 	fifth := advisorSourceDecision(t, s, sibling, at)
-	otherRef := graph.TaskRef{GoalID: ref.GoalID, ID: "b"}
-	if _, err := s.db.Exec(`UPDATE tasks SET attempt=1 WHERE goal_id='g' AND id='b'`); err != nil {
+	otherRef := graph.TaskRef{GoalID: ref.GoalID, ID: "T-2"}
+	if _, err := s.db.Exec(`UPDATE tasks SET attempt=1 WHERE goal_id=? AND id=?`, otherRef.GoalID, otherRef.ID); err != nil {
 		t.Fatal(err)
 	}
 	other := humanQuestionRun(t, s, otherRef, "implement", 1, at)
 	sixth := advisorSourceDecision(t, s, other, at)
 	for i := 0; i < 2; i++ {
 		if i == 1 {
-			seedHumanQuestionNoise(t, s, graph.TaskRef{GoalID: ref.GoalID, ID: "goal-review"}, 24)
+			seedHumanQuestionNoise(t, s, graph.TaskRef{GoalID: ref.GoalID, ID: "T-3"}, 24)
 		}
 		for _, row := range []struct {
 			run  int64
@@ -277,7 +277,7 @@ func checkAdvisorNestedInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seedHumanQuestionNoise(t, s, graph.TaskRef{GoalID: ref.GoalID, ID: "goal-review"}, 24)
+	seedHumanQuestionNoise(t, s, graph.TaskRef{GoalID: ref.GoalID, ID: "T-3"}, 24)
 	again, err := s.StartAdvisor(ctx, nested, source.Seq, "question", source.Payload, at)
 	if err != nil || again.ID != child.ID {
 		t.Fatal("무관 이력 뒤 요청 중복", again, err)

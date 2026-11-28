@@ -98,9 +98,9 @@ func executionTargetSet(scope string, targets []string) (map[string]bool, error)
 	wanted := make(map[string]bool, len(targets))
 	for _, target := range targets {
 		goal, id, hasTask := strings.Cut(target, "/")
-		valid := validID(goal) && !hasTask
+		valid := ValidGoalID(goal) && !hasTask
 		if scope != "goal" {
-			valid = validID(goal) && hasTask && validID(id)
+			valid = ValidGoalID(goal) && hasTask && ValidTaskID(id)
 		}
 		if !valid || wanted[target] {
 			return nil, fmt.Errorf("invalid or duplicate execution target %q in scope %q", target, scope)

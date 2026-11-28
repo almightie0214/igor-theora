@@ -21,9 +21,9 @@ func caseRebuildWaitStartsAttempt(t *testing.T) {
 func bubblecaseRebuildWaitStartsAttempt(t *testing.T) {
 
 	f := newFixture(t, twoReviewTasks(), nil)
-	selectExecution(t, f, "task", "stop", "g1/t2")
+	selectExecution(t, f, "task", "stop", "G-1/T-2")
 	enableBuild(f)
-	reviewEntered, reviewFinish := holdReviewer(f, "t1")
+	reviewEntered, reviewFinish := holdReviewer(f, "T-1")
 	f.tick()
 	awaitSignal(t, f.waitCtx, reviewEntered)
 	commitBuildFile(f, "core/change.go", "new binary\n")
@@ -33,17 +33,17 @@ func bubblecaseRebuildWaitStartsAttempt(t *testing.T) {
 	if f.e.switching == nil {
 		t.Fatal("did not enter replacement wait")
 	}
-	selectExecution(t, f, "task", "start", "g1/t2")
+	selectExecution(t, f, "task", "start", "G-1/T-2")
 	f.tick()
-	awaitHeld(f, "t2", "implement")
-	prepare, implement := runsAt(f.runs("t2"), "prepare"), runsAt(f.runs("t2"), "implement")
-	if len(prepare) != 1 || prepare[0].Status != "succeeded" || len(implement) != 1 || implement[0].Status != "running" || prepare[0].ID >= implement[0].ID || len(runsAt(f.runs("t2"), "capture")) != 0 {
-		t.Fatal("empty slot did not prepare, implement and hold before capture", f.runs("t2"))
+	awaitHeld(f, "T-2", "implement")
+	prepare, implement := runsAt(f.runs("T-2"), "prepare"), runsAt(f.runs("T-2"), "implement")
+	if len(prepare) != 1 || prepare[0].Status != "succeeded" || len(implement) != 1 || implement[0].Status != "running" || prepare[0].ID >= implement[0].ID || len(runsAt(f.runs("T-2"), "capture")) != 0 {
+		t.Fatal("empty slot did not prepare, implement and hold before capture", f.runs("T-2"))
 	}
 	close(reviewFinish)
-	awaitHeld(f, "t1", "merge")
+	awaitHeld(f, "T-1", "merge")
 	switchBuild(t, f)
-	if run := runsAt(f.runs("t2"), "implement")[0]; run.Status != "interrupted" {
+	if run := runsAt(f.runs("T-2"), "implement")[0]; run.Status != "interrupted" {
 		t.Fatal("held implementation was not recorded for the next engine", run)
 	}
 }
@@ -76,15 +76,15 @@ func caseRebuildWaitDefersJobs(t *testing.T) {
 
 func checkRebuildWaitGoal(t *testing.T, fix bool) {
 	f := newFixture(t, twoReviewTasks(), nil)
-	seedMissedTask(f, "t1", f.base, f.base)
-	seedMissedTask(f, "t2", f.base, f.base)
+	seedMissedTask(f, "T-1", f.base, f.base)
+	seedMissedTask(f, "T-2", f.base, f.base)
 	s := &testSwitch{}
 	f.e.deps.Switch = s
 	if fix {
 		setGoalFindings(f)
-		review := f.provider.scripts["goal-review/reviewer"]
+		review := f.provider.scripts["T-3/reviewer"]
 		release := make(chan struct{})
-		f.provider.set("goal-review/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		f.provider.set("T-3/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 			select {
 			case <-release:
 				return review(ctx, req, n)
@@ -104,29 +104,29 @@ func checkRebuildWaitGoal(t *testing.T, fix bool) {
 		}
 		close(release)
 		f.waitJobs()
-		f.provider.set("goal-review/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		f.provider.set("T-3/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 			return goalFixedSubmit("fixed\n", true), nil
 		})
 	}
 	s.pending = true
 	f.tick()
-	if f.e.goalReview != nil || f.e.active[taskKey{"g1", "goal-review"}] != nil || f.task("goal-review").Attempt != 0 || len(runsAt(f.runs("goal-review"), "prepare")) != 0 {
-		t.Fatal("replacement wait admitted Goal review or its fix attempt", f.runs("goal-review"))
+	if f.e.goalReview != nil || f.e.active[taskKey{"G-1", "T-3"}] != nil || f.task("T-3").Attempt != 0 || len(runsAt(f.runs("T-3"), "prepare")) != 0 {
+		t.Fatal("replacement wait admitted Goal review or its fix attempt", f.runs("T-3"))
 	}
-	if got, want := readState(t, f).SwitchHeld, []string{"g1/goal-review"}; !reflect.DeepEqual(got, want) {
+	if got, want := readState(t, f).SwitchHeld, []string{"G-1/T-3"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("Goal review held = %v, want %v", got, want)
 	}
-	selectExecution(t, f, "task", "stop", "g1/goal-review")
+	selectExecution(t, f, "task", "stop", "G-1/T-3")
 	f.tick()
 	if got := readState(t, f).SwitchHeld; len(got) != 0 {
 		t.Fatal("deselected Goal review marked held", got)
 	}
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	want := 0
 	if fix {
 		want = 1
 	}
-	if runs := runsAt(f.runs("goal-review"), "goal_review"); len(runs) != want {
+	if runs := runsAt(f.runs("T-3"), "goal_review"); len(runs) != want {
 		t.Fatal("replacement wait created a Goal review run", runs)
 	}
 	s.pending = false
@@ -139,14 +139,14 @@ func checkRebuildWaitGoal(t *testing.T, fix bool) {
 	if fix {
 		stage = "prepare"
 	}
-	if len(runsAt(f.runs("goal-review"), stage)) != 1 {
-		t.Fatal("fixture was not eligible after replacement wait ended", f.runs("goal-review"))
+	if len(runsAt(f.runs("T-3"), stage)) != 1 {
+		t.Fatal("fixture was not eligible after replacement wait ended", f.runs("T-3"))
 	}
 }
 
 func checkRebuildWaitGate(t *testing.T, paused bool) {
 	f := newFixture(t, twoReviewTasks(), nil)
-	selectExecution(t, f, "task", "stop", "g1/t2")
+	selectExecution(t, f, "task", "stop", "G-1/T-2")
 	g := waitingGate{make(chan struct{}), make(chan struct{})}
 	f.deps.Gate, f.deps.Limits.MaxParallelTasks = g, 1
 	f.e = New(f.deps)
@@ -156,22 +156,22 @@ func checkRebuildWaitGate(t *testing.T, paused bool) {
 		t.Fatal(err)
 	}
 	if paused {
-		f.transition("t1", graph.Event{Kind: graph.UserStopped})
+		f.transition("T-1", graph.Event{Kind: graph.UserStopped})
 	}
 	s := &testSwitch{pending: true}
 	f.deps.Switch, f.deps.Gate = s, scriptGate{}
 	f.e = New(f.deps)
-	selectExecution(t, f, "task", "start", "g1/t2")
+	selectExecution(t, f, "task", "start", "G-1/T-2")
 	f.tick()
-	awaitHeld(f, "t2", "implement")
-	if f.e.active[taskKey{"g1", "t1"}] != nil || len(runsAt(f.runs("t1"), "gate")) != 1 {
-		t.Fatal("replacement wait admitted a gate reentry", f.runs("t1"))
+	awaitHeld(f, "T-2", "implement")
+	if f.e.active[taskKey{"G-1", "T-1"}] != nil || len(runsAt(f.runs("T-1"), "gate")) != 1 {
+		t.Fatal("replacement wait admitted a gate reentry", f.runs("T-1"))
 	}
-	if got, want := readState(t, f).SwitchHeld, []string{"g1/t1"}; !reflect.DeepEqual(got, want) {
+	if got, want := readState(t, f).SwitchHeld, []string{"G-1/T-1"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("gate reentry held = %v, want %v", got, want)
 	}
-	if len(runsAt(f.runs("t2"), "prepare")) != 1 || len(runsAt(f.runs("t2"), "capture")) != 0 {
-		t.Fatal("deferred gate displaced a new implementation", f.runs("t2"))
+	if len(runsAt(f.runs("T-2"), "prepare")) != 1 || len(runsAt(f.runs("T-2"), "capture")) != 0 {
+		t.Fatal("deferred gate displaced a new implementation", f.runs("T-2"))
 	}
 	if err := f.e.Leave(f.ctx); err != nil {
 		t.Fatal(err)
@@ -179,9 +179,9 @@ func checkRebuildWaitGate(t *testing.T, paused bool) {
 	s.pending = false
 	f.e = New(f.deps)
 	f.done()
-	path, _ := f.e.taskTree(f.task("t1"), 1)
+	path, _ := f.e.taskTree(f.task("T-1"), 1)
 	var gates int
-	for _, run := range runsAt(f.runs("t1"), "gate") {
+	for _, run := range runsAt(f.runs("T-1"), "gate") {
 		if run.Worktree != path {
 			continue
 		}
@@ -191,7 +191,7 @@ func checkRebuildWaitGate(t *testing.T, paused bool) {
 		}
 	}
 	if gates != 2 {
-		t.Fatal("wrong number of candidate gates", f.runs("t1"))
+		t.Fatal("wrong number of candidate gates", f.runs("T-1"))
 	}
 }
 
@@ -200,7 +200,7 @@ func caseRebuildWaitDesigner(t *testing.T) { synctest.Test(t, bubblecaseRebuildW
 func bubblecaseRebuildWaitDesigner(t *testing.T) {
 	f := newDesignFixture(t, oneTask())
 	enableBuild(f)
-	reviewEntered, reviewFinish := holdReviewer(f, "t1")
+	reviewEntered, reviewFinish := holdReviewer(f, "T-1")
 	f.tick()
 	awaitSignal(t, f.waitCtx, reviewEntered)
 	commitBuildFile(f, "core/change.go", "new binary\n")
@@ -225,7 +225,7 @@ func bubblecaseRebuildWaitDesigner(t *testing.T) {
 	prior := awaitSignal(t, f.waitCtx, requests)
 	interrupted := readDesignTurn(t, f, second).RunID
 	close(reviewFinish)
-	awaitHeld(f, "t1", "merge")
+	awaitHeld(f, "T-1", "merge")
 	head := f.e.switching.head
 	switchBuild(t, f)
 	if row := readDesignTurn(t, f, second); row.Answer != "" || row.RunID != interrupted {
@@ -248,9 +248,9 @@ func bubblecaseRebuildWaitDesigner(t *testing.T) {
 
 func checkRebuildNextBuild(t *testing.T, outcome string) {
 	f := newFixture(t, oneTask(), nil)
-	addExecutionGoal(t, f, "g2", []graph.Task{{ID: "t2", Touches: []string{"core/second.go"}}}, nil)
+	addExecutionGoal(t, f, "G-2", []graph.Task{{ID: "T-2", Touches: []string{"core/second.go"}}}, nil)
 	secondStarted, finishSecond := make(chan struct{}), make(chan struct{})
-	f.provider.set("t2/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-2/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(secondStarted)
 		select {
 		case <-finishSecond:
@@ -260,7 +260,7 @@ func checkRebuildNextBuild(t *testing.T, outcome string) {
 		}
 	})
 	enableBuild(f)
-	reviewEntered, reviewFinish := holdReviewer(f, "t1")
+	reviewEntered, reviewFinish := holdReviewer(f, "T-1")
 	build := f.e.deps.BuildCommand
 	entered := make(chan string, 2)
 	finish := []chan struct{}{make(chan struct{}), make(chan struct{})}
@@ -296,10 +296,10 @@ func checkRebuildNextBuild(t *testing.T, outcome string) {
 		t.Fatal("first build used the wrong head", got, h1)
 	}
 	close(finishSecond)
-	awaitAttempt(f, f.e.active[taskKey{"g2", "t2"}])
+	awaitAttempt(f, f.e.active[taskKey{"G-2", "T-2"}])
 	f.tick()
 	h2 := f.remoteHead()
-	if task := reviewTask(f, "g2", "t2"); task.Status != graph.Done || task.MergedCommit != h2 || h2 == h1 {
+	if task := reviewTask(f, "G-2", "T-2"); task.Status != graph.Done || task.MergedCommit != h2 || h2 == h1 {
 		t.Fatal("second Task did not publish H2 during the H1 build", task, h1, h2)
 	}
 	close(finish[0])
@@ -312,7 +312,7 @@ func checkRebuildNextBuild(t *testing.T, outcome string) {
 		t.Fatalf("H2 build changed the H1 candidate: %q %v", body, err)
 	}
 	close(reviewFinish)
-	awaitHeld(f, "t1", "merge")
+	awaitHeld(f, "T-1", "merge")
 	f.tick()
 	f.e.LockSwitch()
 	safe, err := f.e.CanSwitch(f.ctx)

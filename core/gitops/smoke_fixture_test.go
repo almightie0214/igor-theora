@@ -216,17 +216,17 @@ func checkSequenceState(t *testing.T, r *Repo, path, head string) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	state, err := r.TaskState(ctx, path, "theora/g/t/a1")
+	state, err := r.TaskState(ctx, path, "theora/G-1/T-1/a1")
 	if err != nil || state.Head != head || len(state.Operations) != 1 || !strings.HasPrefix(state.Operations[0], "sequencer=") {
 		t.Fatal("unfinished sequence missed", state, err)
 	}
-	moved, err := r.TaskMoveState(ctx, path, "theora/g/t/a1")
+	moved, err := r.TaskMoveState(ctx, path, "theora/G-1/T-1/a1")
 	if err != nil || !reflect.DeepEqual(state, moved) {
 		t.Fatal("move state differs", moved, err)
 	}
 	todo := gitTest(t, path, "rev-parse", "--path-format=absolute", "--git-path", "sequencer/todo")
 	put(t, filepath.Dir(todo), filepath.Base(todo), "changed\n")
-	changed, err := r.TaskState(ctx, path, "theora/g/t/a1")
+	changed, err := r.TaskState(ctx, path, "theora/G-1/T-1/a1")
 	if err != nil || reflect.DeepEqual(state, changed) {
 		t.Fatal("sequence content change missed", changed, err)
 	}
@@ -240,7 +240,7 @@ func checkSequenceState(t *testing.T, r *Repo, path, head string) {
 }
 
 func checkTaskStateValue(t *testing.T, r *Repo, path string, want TaskState) {
-	got, err := r.TaskState(context.Background(), path, "theora/g/t/a1")
+	got, err := r.TaskState(context.Background(), path, "theora/G-1/T-1/a1")
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatal("task state", got, want, err)
 	}
@@ -384,8 +384,8 @@ func checkRevertErrors(t *testing.T, r *Repo, from, to string) {
 
 func checkRevertMainMerge(t *testing.T, r *Repo, dir, commit, later string) {
 	ctx := context.Background()
-	clean := filepath.Join(dir, ".theora", "worktrees", "g--clean--a1")
-	if err := r.AddWorktree(ctx, clean, "theora/g/clean/a1", commit); err != nil {
+	clean := filepath.Join(dir, ".theora", "worktrees", "G-1--T-2--a1")
+	if err := r.AddWorktree(ctx, clean, "theora/G-1/T-2/a1", commit); err != nil {
 		t.Fatal(err)
 	}
 	if files, err := r.MergeHead(ctx, clean, later); err != nil || len(files) != 0 {
@@ -396,8 +396,8 @@ func checkRevertMainMerge(t *testing.T, r *Repo, dir, commit, later string) {
 			t.Fatal(name, string(got), err)
 		}
 	}
-	changed := filepath.Join(dir, ".theora", "worktrees", "g--changed--a1")
-	if err := r.AddWorktree(ctx, changed, "theora/g/changed/a1", later); err != nil {
+	changed := filepath.Join(dir, ".theora", "worktrees", "G-1--T-3--a1")
+	if err := r.AddWorktree(ctx, changed, "theora/G-1/T-3/a1", later); err != nil {
 		t.Fatal(err)
 	}
 	put(t, changed, "file", "later same-line change\n")
@@ -603,7 +603,7 @@ func gateBaseTree(t *testing.T, r *Repo, dir, path, base, mode string) {
 		}
 	}
 	if mode == "wrong-owner" {
-		put(t, dir, ".theora/tmp/run-42-gate-base.owner", "theora/g/t/a1")
+		put(t, dir, ".theora/tmp/run-42-gate-base.owner", "theora/G-1/T-1/a1")
 	}
 }
 
@@ -664,15 +664,15 @@ func repository(t *testing.T) (*Repo, string, string) {
 }
 
 func taskTree(t *testing.T, r *Repo, dir, base string) string {
-	path := filepath.Join(dir, ".theora", "worktrees", "g--t--a1")
-	if err := r.AddWorktree(context.Background(), path, "theora/g/t/a1", base); err != nil {
+	path := filepath.Join(dir, ".theora", "worktrees", "G-1--T-1--a1")
+	if err := r.AddWorktree(context.Background(), path, "theora/G-1/T-1/a1", base); err != nil {
 		t.Fatal(err)
 	}
 	return path
 }
 
 func capture(t *testing.T, r *Repo, path string, round int) string {
-	commit, err := r.Capture(context.Background(), path, Message{Summary: "implement task", Task: "g/t", Attempt: 1, Round: round})
+	commit, err := r.Capture(context.Background(), path, Message{Summary: "implement task", Task: "G-1/T-1", Attempt: 1, Round: round})
 	if err != nil {
 		t.Fatal(err)
 	}

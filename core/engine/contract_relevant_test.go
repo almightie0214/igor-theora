@@ -119,7 +119,7 @@ func caseRelevantFilesNamedFallback(t *testing.T) {
 				f.deps.Judge = nil
 				f.e = New(f.deps)
 			}
-			task := f.task("t1")
+			task := f.task("T-1")
 			task.Attempt = 1
 			a := f.e.newAttempt(task, nil)
 
@@ -136,7 +136,7 @@ func caseRelevantFilesNamedFallback(t *testing.T) {
 }
 
 func checkNamedFallback(t *testing.T, f *fixture, j *testJudge, a *attemptState, paths []string, mode string) {
-	note := relevantFromEvents(relevantEvents(t, f, f.runs("t1")[0]))
+	note := relevantFromEvents(relevantEvents(t, f, f.runs("T-1")[0]))
 	want := append([]string{}, paths[:5]...)
 	wantCalls, wantWarns := 1, 1
 	if mode == "off" || mode == "too_many" {
@@ -217,7 +217,7 @@ func checkRelevantUsage(t *testing.T, mode string) {
 	f.commit(nil)
 	f.moveMain("HEAD")
 	var a *attemptState
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n > 0 {
 			return codex.Response{}, errors.New("ended without submit")
 		}
@@ -271,7 +271,7 @@ func checkRelevantUsage(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	var got *relevantUsed
-	for _, run := range f.runs("t1") {
+	for _, run := range f.runs("T-1") {
 		if run.Stage != "capture" {
 			continue
 		}
@@ -292,7 +292,7 @@ func checkRelevantUsage(t *testing.T, mode string) {
 
 func checkRelevantReadNotes(t *testing.T, f *fixture) {
 	var got [][]string
-	for _, run := range f.runs("t1") {
+	for _, run := range f.runs("T-1") {
 		if run.Stage != "implement" || run.Round != 1 {
 			continue
 		}
@@ -363,9 +363,9 @@ func checkRelevantSubmitNotes(t *testing.T) {
 }
 
 func prepareRelevant(t *testing.T, f *fixture, specs ...string) *attemptState {
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	task := f.task("t1")
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	task := f.task("T-1")
 	a := f.e.newAttempt(task, nil)
 	if len(specs) > 0 {
 		a.task.Spec = specs[0]
@@ -405,7 +405,7 @@ func relevantRetrievalFixture(t *testing.T) (*fixture, *testJudge, []string, []s
 	names[20] = paths[20] // A stronger path bonus must not influence embedding ranking.
 	f.commit(nil)
 	f.moveMain("HEAD")
-	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "review", StartedAt: f.clock.Now()})
+	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Round: 1, Stage: "review", StartedAt: f.clock.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +469,7 @@ func checkRelevantRetrieval(t *testing.T, mode string) {
 		names = names[:2]
 	}
 	a := prepareRelevant(t, f, strings.Join(names, " "))
-	note := relevantFromEvents(relevantEvents(t, f, runsAt(f.runs("t1"), "prepare")[0]))
+	note := relevantFromEvents(relevantEvents(t, f, runsAt(f.runs("T-1"), "prepare")[0]))
 	want := []string{paths[21], paths[0], paths[1], paths[2], paths[3]}
 	switch mode {
 	case "decision":

@@ -26,15 +26,15 @@ import (
 func caseCompareAddRegistersInterleavedPairs(t *testing.T) {
 	testHome(t)
 	_, s, cfg := compareFixture(t)
-	for _, tc := range []struct{ id, a, b string }{{"test", "a", "b"}, {strings.Repeat("x", 24), strings.Repeat("a", 12), strings.Repeat("b", 12)}} {
-		t.Run(tc.id, func(t *testing.T) {
-			data := comparePlanJSON(tc.id, tc.a, tc.b)
+	for i, tc := range []struct{ title, a, b string }{{"test", "a", "b"}, {strings.Repeat("x", 40), strings.Repeat("a", 12), strings.Repeat("b", 12)}} {
+		t.Run(tc.title, func(t *testing.T) {
+			data := comparePlanJSON(tc.title, tc.a, tc.b)
 			var out bytes.Buffer
 			code, err := compareRegister(context.Background(), s, data, cfg, &out)
 			if code != 0 || err != nil {
 				t.Fatalf("add: %d %v", code, err)
 			}
-			checkCompareGoal(t, s, tc.id, tc.a, tc.b, data, out.String())
+			checkCompareGoal(t, s, fmt.Sprintf("G-%d", i+2), tc.title, tc.a, tc.b, data, out.String())
 		})
 	}
 }
@@ -43,34 +43,29 @@ func caseCompareAddRejections(t *testing.T) {
 	testHome(t)
 	dir, s, cfg := compareFixture(t)
 	ctx := context.Background()
-	data := comparePlanJSON("duplicate", "a", "b")
-	if code, err := compareRegister(ctx, s, data, cfg, io.Discard); code != 0 || err != nil {
-		t.Fatalf("seed duplicate: %d %v", code, err)
-	}
-	if err := s.AddGoal(ctx, graph.Goal{ID: "theora-test", Title: "reserved", Spec: "spec"}, []graph.Task{{GoalID: "theora-test", ID: "work", Title: "work", Spec: "spec", Touches: []string{"core/"}, Status: graph.ReadyStatus}}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddGoal(ctx, graph.Goal{ID: "other", Title: "other", Spec: "spec"}, []graph.Task{{GoalID: "other", ID: "compared", Title: "compared", Spec: "spec", Touches: []string{"core/"}, Status: graph.ReadyStatus, Compare: `{"source":"source/one","arm":"a"}`}}, nil); err != nil {
+	if _, _, err := s.RegisterGoal(ctx, graph.Goal{Title: "other", Spec: "spec"}, []graph.Task{{Title: "compared", Spec: "spec", Touches: []string{"core/"}, Status: graph.ReadyStatus, Compare: `{"source":"G-1/T-1","arm":"a"}`}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	valid := string(comparePlanJSON("reject", "a", "b"))
 	for _, tc := range []struct{ name, plan, reason string }{
-		{"duplicate", string(data), "already exists"},
-		{"long id", strings.Replace(valid, `"reject"`, fmt.Sprintf("%q", strings.Repeat("x", 25)), 1), "{1,24}"},
+		{"legacy id", strings.Replace(valid, `"title":"reject"`, `"id":"reject","title":"reject"`, 1), `unknown field "id"`},
+		{"blank title", strings.Replace(valid, `"reject"`, `"   "`, 1), "1 to 40"},
+		{"long title", strings.Replace(valid, `"reject"`, fmt.Sprintf("%q", strings.Repeat("x", 41)), 1), "1 to 40"},
+		{"newline title", strings.Replace(valid, `"reject"`, `"line1\nline2"`, 1), "1 to 40"},
 		{"long arm", strings.Replace(valid, `"a":`, fmt.Sprintf("%q:", strings.Repeat("a", 13)), 1), "{1,12}"},
-		{"one arm", `{"id":"one","arms":{"a":[{"provider":"codex","model":"first","effort":"high"}]},"tasks":["source/one"]}`, "at least 2 arms"},
+		{"one arm", `{"title":"one","arms":{"a":[{"provider":"codex","model":"first","effort":"high"}]},"tasks":["G-1/T-1"]}`, "at least 2 arms"},
 		{"empty list", strings.Replace(valid, `[{"provider":"codex","model":"other","effort":"low"}]`, `[]`, 1), "must not be empty"},
 		{"duplicate model", strings.Replace(valid, `"provider":"claude","model":"second"`, `"provider":"codex","model":"first"`, 1), "duplicate"},
 		{"invalid provider", strings.Replace(valid, `"provider":"claude"`, `"provider":"bad"`, 1), "provider must be"},
 		{"unknown arm key", strings.Replace(valid, `[{"provider":"codex","model":"other","effort":"low"}]`, `[{"provider":"codex","model":"m","effort":"high","efort":"low"}]`, 1), `compare arm b: decode config: json: unknown field "efort"`},
 		{"arm window key", strings.Replace(valid, `"model":"other"`, `"context_tokens":300000,"model":"other"`, 1), `compare arm b: decode config: json: unknown field "context_tokens"`},
-		{"missing", strings.ReplaceAll(valid, "source/one", "source/missing"), "source/missing"},
-		{"unmerged", strings.ReplaceAll(valid, "source/one", "source/unmerged"), "no merged attempt"},
-		{"reserved", strings.ReplaceAll(valid, "source/one", store.DesignGoal+"/"+store.DesignTask), "reserved"},
-		{"goal review", strings.ReplaceAll(valid, "source/one", "source/goal-review"), "goal-review"},
-		{"compare", strings.ReplaceAll(valid, "source/one", "other/compared"), "compare task"},
-		{"invalid reference", strings.ReplaceAll(valid, "source/one", "bad"), "expected <goal>/<task>"},
-		{"no tasks", strings.Replace(valid, `["source/one","source/two"]`, `[]`, 1), "at least 1 task"},
+		{"missing", strings.ReplaceAll(valid, "G-1/T-1", "G-1/T-99"), "G-1/T-99"},
+		{"unmerged", strings.ReplaceAll(valid, "G-1/T-1", "G-1/T-3"), "no merged attempt"},
+		{"reserved", strings.ReplaceAll(valid, "G-1/T-1", store.DesignGoal+"/"+store.DesignTask), "expected G-<n>/T-<m>"},
+		{"goal review", strings.ReplaceAll(valid, "G-1/T-1", "G-1/T-4"), "goal-review"},
+		{"compare", strings.ReplaceAll(valid, "G-1/T-1", "G-2/T-5"), "compare task"},
+		{"invalid reference", strings.ReplaceAll(valid, "G-1/T-1", "bad"), "expected G-<n>/T-<m>"},
+		{"no tasks", strings.Replace(valid, `["G-1/T-1","G-1/T-2"]`, `[]`, 1), "at least 1 task"},
 		{"extra JSON", valid + ` {}`, "exactly one"},
 		{"missing grader", strings.Replace(valid, `"grader":[{"provider":"claude","model":"grader","effort":"high"}],`, "", 1), "compare grader"},
 		{"grader fallback overlaps", strings.Replace(valid, `"model":"grader"`, `"model":"second"`, 1), "grader overlaps"},
@@ -96,7 +91,7 @@ func caseCompareAddRejections(t *testing.T) {
 	}
 
 	path := filepath.Join(dir, "plan.json")
-	writeTestFile(t, path, `{"id":"bad","arms":{},"tasks":[]}`)
+	writeTestFile(t, path, `{"title":"bad","arms":{},"tasks":[]}`)
 	code, _, stderr := invoke(t, dir, "compare", "add", "plan.json")
 	if code != 2 || !strings.Contains(stderr, "at least 2 arms") {
 		t.Fatalf("dispatch: %d %s", code, stderr)
@@ -107,7 +102,7 @@ func caseCompareAddRejections(t *testing.T) {
 			t.Fatalf("flag %s: %d %s", flag, code, stderr)
 		}
 	}
-	if _, err := s.Goal(ctx, "theora-compare-reject"); !errors.Is(err, store.ErrGoalNotFound) {
+	if _, err := s.Goal(ctx, "G-3"); !errors.Is(err, store.ErrGoalNotFound) {
 		t.Fatalf("partial registration: %v", err)
 	}
 }
@@ -120,13 +115,13 @@ func checkCompareCopy(t *testing.T, task, original graph.Task, arm string) {
 	}
 }
 
-func checkCompareGoal(t *testing.T, s *store.Store, id, a, b string, data []byte, output string) {
+func checkCompareGoal(t *testing.T, s *store.Store, goalID, title, a, b string, data []byte, output string) {
 	ctx := context.Background()
-	goal, err := s.Goal(ctx, "theora-compare-"+id)
+	goal, err := s.Goal(ctx, goalID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual([]any{goal.Title, goal.Spec, goal.Issue, goal.Design}, []any{"비교 " + id, string(data), 0, ""}) {
+	if !reflect.DeepEqual([]any{goal.Title, goal.Spec, goal.Issue, goal.Design, goal.Compare}, []any{title, string(data), 0, "", true}) {
 		t.Fatalf("goal: %+v", goal)
 	}
 	if output != fmt.Sprintf("G-%d %s: 2쌍 4Task 등록\n", goal.Seq, goal.ID) {
@@ -137,16 +132,16 @@ func checkCompareGoal(t *testing.T, s *store.Store, id, a, b string, data []byte
 		t.Fatalf("tasks: %+v %v", tasks, err)
 	}
 	slices.SortFunc(tasks, func(a, b graph.Task) int { return a.Seq - b.Seq })
-	wantIDs := []string{"p1-" + a, "p1-" + b, "p2-" + b, "p2-" + a}
 	for i, task := range tasks {
 		arm := []string{a, b, b, a}[i]
-		sourceID := []string{"one", "one", "two", "two"}[i]
-		original, err := s.Task(ctx, graph.TaskRef{GoalID: "source", ID: sourceID})
+		sourceID := []string{"T-1", "T-1", "T-2", "T-2"}[i]
+		original, err := s.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: sourceID})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if task.ID != wantIDs[i] || task.Seq != tasks[0].Seq+i {
-			t.Fatalf("order: %+v want %s", task, wantIDs[i])
+		wantID := fmt.Sprintf("T-%d", tasks[0].Seq+i)
+		if task.ID != wantID || task.Seq != tasks[0].Seq+i {
+			t.Fatalf("order: %+v want %s", task, wantID)
 		}
 		checkCompareCopy(t, task, original, arm)
 		var meta compareTaskMeta
@@ -158,7 +153,7 @@ func checkCompareGoal(t *testing.T, s *store.Store, id, a, b string, data []byte
 			// The role takes its first entry's window; each fallback target keeps its own.
 			role = engine.Role{Provider: "codex", Model: "first", Effort: "high", ServiceTier: "default", ContextTokens: 400000, Fallback: []codex.Target{{Provider: "claude", Model: "second", Effort: "medium", ContextTokens: 200000}}}
 		}
-		want := compareTaskMeta{Source: "source/" + sourceID, Pair: i/2 + 1, Base: strings.Repeat(fmt.Sprint(i/2+1), 40), Arm: arm, Role: role, Reviewer: engine.Role{Provider: "codex", Model: "reviewer", Effort: "high", ContextTokens: 250000}, Grader: engine.Role{Provider: "claude", Model: "grader", Effort: "high", ContextTokens: 200000}}
+		want := compareTaskMeta{Source: "G-1/" + sourceID, Pair: i/2 + 1, Base: strings.Repeat(fmt.Sprint(i/2+1), 40), Arm: arm, Role: role, Reviewer: engine.Role{Provider: "codex", Model: "reviewer", Effort: "high", ContextTokens: 250000}, Grader: engine.Role{Provider: "claude", Model: "grader", Effort: "high", ContextTokens: 200000}}
 		if !reflect.DeepEqual(meta, want) {
 			t.Fatalf("meta: %+v want %+v", meta, want)
 		}
@@ -183,34 +178,34 @@ func compareFixture(t *testing.T) (string, *store.Store, config.Config) {
 	cfg.Limits.MaxParallelTasks = 2
 	cfg.Project.Path = dir
 	cfg.Roles.Reviewer = config.Role{Provider: "codex", Model: "reviewer", Effort: "high"}
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"source","title":"원 Goal","spec":"원 spec","tasks":[
-		{"id":"one","title":"원 title","spec":"원 spec 1\n그대로","touches":["core/","docs/"],"allowed":["core/","docs/"],"brief":{ "why": "왜", "what": "무엇", "how": "어떻게" },"checks":[ ["go", "test", "./core/..."] ]},
-		{"id":"two","title":"둘","spec":"원 spec 2","touches":["cmd/"],"deps":["one"]},
-		{"id":"unmerged","title":"not merged","spec":"spec","touches":["none/"]}
+	goal, tasks, edges, err := graph.ParseNewGoalSpec([]byte(`{"title":"원 Goal","spec":"원 spec","tasks":[
+		{"title":"원 title","spec":"원 spec 1\n그대로","touches":["core/","docs/"],"allowed":["core/","docs/"],"brief":{ "why": "왜", "what": "무엇", "how": "어떻게" },"checks":[ ["go", "test", "./core/..."] ]},
+		{"title":"둘","spec":"원 spec 2","touches":["cmd/"],"deps":["1"]},
+		{"title":"not merged","spec":"spec","touches":["none/"]}
 	]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddGoal(context.Background(), goal, tasks, edges); err != nil {
+	if _, _, err := s.RegisterGoal(context.Background(), goal, tasks, edges); err != nil {
 		t.Fatal(err)
 	}
-	compareRun(t, s, "one", "implement", 1, 1, strings.Repeat("1", 40), "succeeded")
-	compareRun(t, s, "one", "implement", 1, 2, strings.Repeat("8", 40), "succeeded")
-	compareRun(t, s, "one", "merge", 1, 2, strings.Repeat("9", 40), "succeeded")
+	compareRun(t, s, "T-1", "implement", 1, 1, strings.Repeat("1", 40), "succeeded")
+	compareRun(t, s, "T-1", "implement", 1, 2, strings.Repeat("8", 40), "succeeded")
+	compareRun(t, s, "T-1", "merge", 1, 2, strings.Repeat("9", 40), "succeeded")
 
-	compareRun(t, s, "one", "implement", 2, 1, strings.Repeat("7", 40), "succeeded")
-	id := compareRun(t, s, "two", "implement", 1, 1, strings.Repeat("3", 40), "failed")
+	compareRun(t, s, "T-1", "implement", 2, 1, strings.Repeat("7", 40), "succeeded")
+	id := compareRun(t, s, "T-2", "implement", 1, 1, strings.Repeat("3", 40), "failed")
 	if err := s.AppendEvent(context.Background(), id, "note", `{"action":"reopen","by":"human"}`, time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
-	compareRun(t, s, "two", "implement", 1, 1, strings.Repeat("2", 40), "succeeded")
-	compareRun(t, s, "two", "implement", 2, 1, strings.Repeat("7", 40), "succeeded")
-	compareRun(t, s, "two", "merge", 1, 1, strings.Repeat("9", 40), "succeeded")
+	compareRun(t, s, "T-2", "implement", 1, 1, strings.Repeat("2", 40), "succeeded")
+	compareRun(t, s, "T-2", "implement", 2, 1, strings.Repeat("7", 40), "succeeded")
+	compareRun(t, s, "T-2", "merge", 1, 1, strings.Repeat("9", 40), "succeeded")
 	return dir, s, cfg
 }
 
-func comparePlanJSON(id, a, b string) []byte {
-	return []byte(fmt.Sprintf(`{"id":%q,"grader":[{"provider":"claude","model":"grader","effort":"high"}],"arms":{%q:{"implementer":[{"provider":"codex","model":"first","effort":"high","service_tier":"default"},{"provider":"claude","model":"second","effort":"medium"}]},%q:{"implementer":[{"provider":"codex","model":"other","effort":"low"}]}},"tasks":["source/one","source/two"]}`, id, a, b))
+func comparePlanJSON(title, a, b string) []byte {
+	return []byte(fmt.Sprintf(`{"title":%q,"grader":[{"provider":"claude","model":"grader","effort":"high"}],"arms":{%q:{"implementer":[{"provider":"codex","model":"first","effort":"high","service_tier":"default"},{"provider":"claude","model":"second","effort":"medium"}]},%q:{"implementer":[{"provider":"codex","model":"other","effort":"low"}]}},"tasks":["G-1/T-1","G-1/T-2"]}`, title, a, b))
 }
 
 func compareRegister(ctx context.Context, s *store.Store, data []byte, cfg config.Config, out io.Writer) (int, error) {
@@ -225,7 +220,7 @@ func caseCompareArmSettings(t *testing.T) {
 	if code, err := compareRegister(contractContext(t), s, []byte(data), cfg, io.Discard); code != 0 || err != nil {
 		t.Fatalf("register %d %v", code, err)
 	}
-	task, err := s.Task(contractContext(t), graph.TaskRef{GoalID: "theora-compare-settings", ID: "p1-b"})
+	task, err := s.Task(contractContext(t), graph.TaskRef{GoalID: "G-2", ID: "T-6"})
 	designOK(t, err)
 	var meta compareTaskMeta
 	designOK(t, json.Unmarshal([]byte(task.Compare), &meta))
@@ -339,8 +334,8 @@ func caseCompareTaskFields(t *testing.T) {
 			t.Fatalf("Task.%s must be classified exactly once as copied or newly assigned", name)
 		}
 	}
-	original := graph.Task{GoalID: "source", ID: "one", Title: "title", Spec: "spec", Touches: []string{"core/"}, Allowed: []string{"core/"}, AllowedSet: true, Brief: `{ "why":"why", "what":"what", "how":"how" }`, BriefSet: true, Checks: [][]string{{"go", "test"}}, ChecksRaw: `[ ["go", "test"] ]`, Reverts: "source/older", Claims: []string{"extension/"}, ClaimRestart: true, Seq: 99, Status: graph.Done, PauseReason: graph.AnswerWait, Attempt: 3, BlockedReason: "old", MergedCommit: strings.Repeat("9", 40), Compare: "old"}
-	_, tasks, edges, err := compareCard(comparePlan{ID: "fields", Tasks: []string{"source/one"}}, []byte("plan"), []graph.Task{original}, []string{strings.Repeat("1", 40)}, map[string]compareTaskMeta{"a": {}, "b": {}})
+	original := graph.Task{GoalID: "G-1", ID: "T-1", Title: "title", Spec: "spec", Touches: []string{"core/"}, Allowed: []string{"core/"}, AllowedSet: true, Brief: `{ "why":"why", "what":"what", "how":"how" }`, BriefSet: true, Checks: [][]string{{"go", "test"}}, ChecksRaw: `[ ["go", "test"] ]`, Reverts: "G-1/T-2", Claims: []string{"extension/"}, ClaimRestart: true, Seq: 99, Status: graph.Done, PauseReason: graph.AnswerWait, Attempt: 3, BlockedReason: "old", MergedCommit: strings.Repeat("9", 40), Compare: "old"}
+	_, tasks, edges, err := compareCard(comparePlan{Title: "비교 필드", Tasks: []string{"G-1/T-1"}}, []byte("plan"), []graph.Task{original}, []string{strings.Repeat("1", 40)}, map[string]compareTaskMeta{"a": {}, "b": {}})
 	designOK(t, err)
 	if len(tasks) != 2 || len(edges) != 0 {
 		t.Fatal(tasks, edges)
@@ -360,7 +355,7 @@ func checkCompareExecutionReset(t *testing.T, task graph.Task) {
 	if len(task.Claims) != 0 || task.ClaimRestart {
 		t.Fatal("source path claims copied", task)
 	}
-	if task.GoalID != "theora-compare-fields" || task.Status != graph.ReadyStatus || task.PauseReason != "" || task.Attempt != 0 || task.BlockedReason != "" || task.MergedCommit != "" || task.Compare == "old" {
+	if task.GoalID != "" || task.Status != graph.ReadyStatus || task.PauseReason != "" || task.Attempt != 0 || task.BlockedReason != "" || task.MergedCommit != "" || task.Compare == "old" {
 		t.Fatal("source execution identity copied", task)
 	}
 }
@@ -368,7 +363,7 @@ func checkCompareExecutionReset(t *testing.T, task graph.Task) {
 func compareRun(t *testing.T, s *store.Store, task, stage string, attempt, round int, base, status string) int64 {
 	ctx := context.Background()
 	at := time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC)
-	id, err := s.StartRun(ctx, store.Run{GoalID: "source", TaskID: task, Attempt: attempt, Round: round, Stage: stage, BaseCommit: base, StartedAt: at})
+	id, err := s.StartRun(ctx, store.Run{GoalID: "G-1", TaskID: task, Attempt: attempt, Round: round, Stage: stage, BaseCommit: base, StartedAt: at})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -231,15 +231,16 @@ func caseJudgeSourceCosts(t *testing.T) {
 	testHome(t)
 	project, s := projectStore(t)
 	ctx := context.Background()
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"prices","title":"prices","spec":"p","tasks":[{"id":"work","title":"work","spec":"work","touches":["a"]}]}`))
+	goal, tasks, edges, err := graph.ParseNewGoalSpec([]byte(`{"title":"prices","spec":"p","tasks":[{"title":"work","spec":"work","touches":["a"]}]}`))
 	designOK(t, err)
-	designOK(t, s.AddGoal(ctx, goal, tasks, edges))
-	_, err = s.StartRun(ctx, store.Run{GoalID: "prices", TaskID: "work", Attempt: 1, Round: 1, Stage: "implement", StartedAt: time.Now()})
+	goal, tasks, err = s.RegisterGoal(ctx, goal, tasks, edges)
+	designOK(t, err)
+	_, err = s.StartRun(ctx, store.Run{GoalID: goal.ID, TaskID: tasks[0].ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: time.Now()})
 	designOK(t, err)
 	writeTestFile(t, settingsPath(), `{"judge":{"provider":"codex","model":"cheap"}}`)
 	for _, model := range []string{"local:text", "codex:cheap"} {
 		provider, name, _ := strings.Cut(model, ":")
-		designOK(t, s.AddJudgeCall(ctx, store.JudgeCall{At: time.Now(), Purpose: "lessons", GoalID: "prices", TaskID: "work", Provider: provider, Model: name, Input: new(int64(1000000)), Output: new(int64(9))}))
+		designOK(t, s.AddJudgeCall(ctx, store.JudgeCall{At: time.Now(), Purpose: "lessons", GoalID: goal.ID, TaskID: tasks[0].ID, Provider: provider, Model: name, Input: new(int64(1000000)), Output: new(int64(9))}))
 	}
 	settings := &config.Judge{Provider: "typesafe", Model: "text", URL: "http://localhost:9", MonthlyUSDCap: .001}
 	view, err := judgeView(ctx, s, settings, project, time.Now())
@@ -256,7 +257,7 @@ func caseJudgeSourceCosts(t *testing.T) {
 	if strings.Contains(out.String(), "$") {
 		t.Fatal("non-TypeSafe aggregate priced", out.String())
 	}
-	designOK(t, s.AddJudgeCall(ctx, store.JudgeCall{At: time.Now(), Purpose: "lessons", GoalID: "prices", TaskID: "work", Provider: "typesafe", Model: "jev-old", Input: new(int64(1000000))}))
+	designOK(t, s.AddJudgeCall(ctx, store.JudgeCall{At: time.Now(), Purpose: "lessons", GoalID: goal.ID, TaskID: tasks[0].ID, Provider: "typesafe", Model: "jev-old", Input: new(int64(1000000))}))
 	view, err = judgeView(ctx, s, settings, project, time.Now())
 	if err != nil || view["all"].(consoleRow)["cost"] != "$0.0420" {
 		t.Fatal("TypeSafe row not priced separately", view, err)

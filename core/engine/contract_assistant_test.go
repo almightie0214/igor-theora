@@ -406,7 +406,7 @@ func bubbleAssistantTurnReviewInput(t *testing.T) {
 	_, turns, err := f.db.DesignChat(f.ctx, chat)
 	designOK(t, err)
 	turn := turns[0]
-	argv := []string{"theora", "task", "tell", "g1/t1", "확인한 원인으로 다시 시도한다"}
+	argv := []string{"theora", "task", "tell", "G-1/T-1", "확인한 원인으로 다시 시도한다"}
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:

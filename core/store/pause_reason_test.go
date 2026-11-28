@@ -13,7 +13,7 @@ import (
 func checkPauseStateWriter(t *testing.T) {
 	s := newStore(t)
 	ref := addTasks(t, s)
-	executionCommand(t, s, 0, "task", "start", "g/a")
+	executionCommand(t, s, 0, "task", "start", "G-1/T-1")
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	waiting := moveTask(t, s, ref, graph.Event{Kind: graph.AnswerWaitExpired})
 	if waiting.PauseReason != graph.AnswerWait {
@@ -39,7 +39,7 @@ func checkPauseStateWriter(t *testing.T) {
 	}
 	after := moveTask(t, s, ref, graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true})
 	var stored string
-	if err := s.db.QueryRow("SELECT pause_reason FROM tasks WHERE goal_id='g' AND id='a'").Scan(&stored); err != nil || stored != "" || after.PauseReason != "" || after.Status != graph.Running || after.Attempt != waiting.Attempt {
+	if err := s.db.QueryRow("SELECT pause_reason FROM tasks WHERE goal_id='G-1' AND id='T-1'").Scan(&stored); err != nil || stored != "" || after.PauseReason != "" || after.Status != graph.Running || after.Attempt != waiting.Attempt {
 		t.Fatal("answer did not clear reason atomically", stored, after, err)
 	}
 }

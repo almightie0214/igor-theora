@@ -23,7 +23,7 @@ func caseConsoleHumanQuestions(t *testing.T) {
 			ref := seedTask(t, s)
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 			question := consoleHumanQuestion(t, s, ref)
-			compareSQL(t, compareDB(t, dir), `UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='t'`)
+			compareSQL(t, compareDB(t, dir), `UPDATE tasks SET execution_selected=1 WHERE goal_id='G-1' AND id='T-1'`)
 			consoleQuestionLink(t, s, ref, question)
 			if phase != "running" {
 				kind := graph.AnswerWaitExpired
@@ -92,7 +92,7 @@ func consoleQuestionMissingDisplay(t *testing.T) {
 // The detail exposes a link per displayed question; the board row carries only the newest link.
 func consoleQuestionProjection(t *testing.T, h http.Handler, first, latest int64, firstChat, latestChat any) {
 	t.Helper()
-	detail := designRead(t, h, "/api/task/g/t")
+	detail := designRead(t, h, "/api/task/G-1/T-1")
 	board := designRead(t, h, "/api/snapshot")["tasks"].([]any)
 	if len(board) != 1 {
 		t.Fatal(board)
@@ -115,8 +115,9 @@ func consoleQuestionProjection(t *testing.T, h http.Handler, first, latest int64
 func consoleQuestionDetailScope(t *testing.T) {
 	dir, s := projectStore(t)
 	seedTask(t, s)
-	ref := graph.TaskRef{GoalID: "other", ID: "t"}
-	designOK(t, s.AddGoal(t.Context(), graph.Goal{ID: ref.GoalID, Title: "Other Goal"}, []graph.Task{{GoalID: ref.GoalID, ID: ref.ID, Status: graph.ReadyStatus}}, nil))
+	otherGoal, otherTasks, err := s.RegisterGoal(t.Context(), graph.Goal{Title: "Other Goal", Spec: "s"}, []graph.Task{{Title: "t", Spec: "s", Touches: []string{"t.txt"}, Status: graph.ReadyStatus}}, nil)
+	designOK(t, err)
+	ref := graph.TaskRef{GoalID: otherGoal.ID, ID: otherTasks[0].ID}
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	chat := consoleQuestionLink(t, s, ref, consoleHumanQuestion(t, s, ref))
 	db := compareDB(t, dir)
@@ -125,12 +126,12 @@ func consoleQuestionDetailScope(t *testing.T) {
 	compareSQL(t, db, fmt.Sprintf(`CREATE VIEW design_chats AS SELECT id,
 	 CASE WHEN id=%d THEN json('unrelated room was read') ELSE goal_id END AS goal_id FROM test_chats`, chat))
 	h := designFresh(dir, s)
-	got := designRead(t, h, "/api/task/g/t")
+	got := designRead(t, h, "/api/task/G-1/T-1")
 	if len(got["human_questions"].([]any)) != 0 {
 		t.Fatal(got)
 	}
 	// Positive control: the other Goal's Task really reads its own room.
-	designStatus(t, projectRequest(h, "GET", "/api/task/other/t", "", ""), 500, "malformed JSON")
+	designStatus(t, projectRequest(h, "GET", "/api/task/"+ref.GoalID+"/"+ref.ID, "", ""), 500, "malformed JSON")
 }
 
 func consoleHumanQuestionAnswer(t *testing.T, s *store.Store, dir string, ref graph.TaskRef, key string) {
@@ -147,7 +148,7 @@ func consoleHumanQuestionAnswer(t *testing.T, s *store.Store, dir string, ref gr
 	if rows := consoleInboxOf(t, s, dir); len(rows) != 0 {
 		t.Fatal("dismissed question visible", rows)
 	}
-	out := projectRequest(h, "POST", "/task/tell", "application/x-www-form-urlencoded", "task=g%2Ft&text=use+this")
+	out := projectRequest(h, "POST", "/task/tell", "application/x-www-form-urlencoded", "task=G-1%2FT-1&text=use+this")
 	designStatus(t, out, 200, "")
 	open, err = s.HumanQuestions(t.Context(), ref)
 	if err != nil || len(open) != 0 {
@@ -198,14 +199,14 @@ func consoleHumanQuestionSources(t *testing.T) {
 	}
 	sources := consoleProjectSources(a).Sources
 	h := designFresh(a, sa)
-	out := projectRequest(h, "POST", "/task/tell?project="+sources[1].ID, "application/x-www-form-urlencoded", "task=g%2Ft&text=Beta+answer")
+	out := projectRequest(h, "POST", "/task/tell?project="+sources[1].ID, "application/x-www-form-urlencoded", "task=G-1%2FT-1&text=Beta+answer")
 	designStatus(t, out, 200, "")
 	for i, s := range []*store.Store{sa, sb} {
-		open, err := s.HumanQuestions(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"})
+		open, err := s.HumanQuestions(t.Context(), graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 		if err != nil || len(open) != 2-i || open[0].Seq != questions[i][i] {
 			t.Fatal("answer crossed source or skipped smallest target seq", i, open, err)
 		}
-		other, err := s.HumanQuestions(t.Context(), graph.TaskRef{GoalID: "noise", ID: "early"})
+		other, err := s.HumanQuestions(t.Context(), graph.TaskRef{GoalID: "G-2", ID: "T-2"})
 		if err != nil || len(other) != 1 || other[0].Seq != questions[i][2] {
 			t.Fatal("answer consumed another Task's smaller seq", other, err)
 		}
@@ -216,11 +217,12 @@ func consoleHumanScope(t *testing.T, s *store.Store, dir string) [3]int64 {
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	tasks := []graph.Task{}
-	for _, id := range []string{"early", "history", "empty"} {
-		tasks = append(tasks, graph.Task{GoalID: "noise", ID: id, Status: graph.ReadyStatus})
+	for i, name := range []string{"early", "history", "empty"} {
+		tasks = append(tasks, graph.Task{ID: fmt.Sprint(i + 1), Title: name, Spec: "s", Touches: []string{name + ".txt"}, Status: graph.ReadyStatus})
 	}
-	designOK(t, s.AddGoal(t.Context(), graph.Goal{ID: "noise", Title: "unrelated"}, tasks, nil))
-	other := graph.TaskRef{GoalID: "noise", ID: "early"}
+	_, _, err := s.RegisterGoal(t.Context(), graph.Goal{Title: "unrelated", Spec: "s"}, tasks, nil)
+	designOK(t, err)
+	other := graph.TaskRef{GoalID: "G-2", ID: "T-2"}
 	transitionTask(t, s, other, graph.Event{Kind: graph.AttemptStarted})
 	early := consoleHumanQuestion(t, s, other)
 	first := consoleHumanQuestion(t, s, ref)
@@ -235,7 +237,7 @@ func consoleHumanScope(t *testing.T, s *store.Store, dir string) [3]int64 {
 func consoleHumanNoise(t *testing.T, s *store.Store) {
 	ctx, at := t.Context(), time.Now()
 	for range 12 {
-		root, err := s.StartRun(ctx, store.Run{GoalID: "noise", TaskID: "history", Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+		root, err := s.StartRun(ctx, store.Run{GoalID: "G-2", TaskID: "T-3", Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
 		designOK(t, err)
 		designOK(t, s.AppendEvent(ctx, root, "note", `{"operator_action":{"action":"reopen"}}`, at))
 		child, err := s.StartRun(ctx, store.Run{GoalID: store.LanesGoal, TaskID: store.LanesTask, ParentRun: root, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
@@ -275,7 +277,7 @@ func caseInboxShowsDesignReady(t *testing.T) {
 			switch action {
 			case "register":
 				body := fmt.Sprintf(`{"chat":%d,"draft":"D-1","revision":1}`, chat)
-				designStatus(t, consolePost(h, "/design/register", body), 200, `"goal":"g"`)
+				designStatus(t, consolePost(h, "/design/register", body), 200, `"goal":"G-1"`)
 			case "revision":
 				// Advance an already reviewed draft without reopening its completed turn.
 				var revision int64
@@ -390,7 +392,7 @@ func consoleInboxAllProjects(t *testing.T) {
 	h := designFresh(a, sa)
 	body := fmt.Sprintf(`{"chat":%d,"draft":"D-1","revision":1}`, chatB)
 	out := projectRequest(h, "POST", "/design/register?project="+sources[1].ID, "application/json", body)
-	designStatus(t, out, 200, `"goal":"g"`)
+	designStatus(t, out, 200, `"goal":"G-1"`)
 	goalsA, err := sa.Goals(t.Context())
 	designOK(t, err)
 	goalsB, err := sb.Goals(t.Context())
@@ -413,7 +415,7 @@ func consoleInboxAllProjects(t *testing.T) {
 }
 
 func consoleFailRun(t *testing.T, s *store.Store, task, stage string, round int, failure graph.Failure) int64 {
-	id, err := s.StartRun(context.Background(), store.Run{GoalID: "g", TaskID: task, Attempt: 1, Round: round, Stage: stage, StartedAt: time.Now()})
+	id, err := s.StartRun(context.Background(), store.Run{GoalID: "G-1", TaskID: task, Attempt: 1, Round: round, Stage: stage, StartedAt: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}

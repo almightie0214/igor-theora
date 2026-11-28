@@ -222,7 +222,7 @@ func checkAnswerSourceErrors(t *testing.T) {
 	chatInput := completeTaskAnswer(t, s, f.turn, f.run, f.question, "해석")
 	designError(t, s.FinishRun(ctx, f.run, "succeeded", "", "", designAt()), nil)
 
-	otherRef := graph.TaskRef{GoalID: f.ref.GoalID, ID: "b"}
+	otherRef := graph.TaskRef{GoalID: f.ref.GoalID, ID: "T-2"}
 	_ = goalRoomQuestion(t, s, otherRef)
 	designError(t, s.Tell(ctx, otherRef, "직접 tell 사람 답", "human"), nil)
 	var tellAnswerID int64
@@ -240,7 +240,7 @@ func checkAnswerSourceErrors(t *testing.T) {
 		input int64
 		want  error
 	}{
-		{"other goal", "other", chatInput, ErrAnswerSourceNone},
+		{"other goal", "G-2", chatInput, ErrAnswerSourceNone},
 		{"tell human answer without source turn", f.ref.GoalID, tellAnswerID, ErrAnswerSourceNone},
 		{"plain tell input", f.ref.GoalID, tellID, ErrAnswerSourceNone},
 		{"missing input id", f.ref.GoalID, 999999, ErrAnswerSourceNone},

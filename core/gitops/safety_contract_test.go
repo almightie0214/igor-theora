@@ -137,34 +137,34 @@ func TestCompareRef(t *testing.T) {
 func checkCompareRef(t *testing.T) {
 	r, dir, base := repository(t)
 	ctx := context.Background()
-	if got, err := r.CompareRef(ctx, "goal", "task", ""); err != nil || got != "" {
+	if got, err := r.CompareRef(ctx, "G-1", "T-1", ""); err != nil || got != "" {
 		t.Fatal("absent compare ref", got, err)
 	}
 	path := taskTree(t, r, dir, base)
 	put(t, path, "answer.txt", "arm answer\n")
 	candidate := capture(t, r, path, 1)
-	ref := "refs/theora-compare/goal/task"
+	ref := "refs/theora-compare/G-1/T-1"
 	gitTest(t, dir, "update-ref", "refs/theora/main", base)
 	gitTest(t, dir, "symbolic-ref", ref, "refs/theora/main")
-	if got, err := r.CompareRef(ctx, "goal", "task", candidate); err != nil || got != candidate {
+	if got, err := r.CompareRef(ctx, "G-1", "T-1", candidate); err != nil || got != candidate {
 		t.Fatal("write compare candidate", got, err)
 	}
 	if got := gitTest(t, dir, "rev-parse", "refs/theora/main"); got != base {
 		t.Fatal("compare write followed symbolic ref into integration", got)
 	}
-	if err := r.RemoveWorktree(ctx, path, "theora/g/t/a1"); err != nil {
+	if err := r.RemoveWorktree(ctx, path, "theora/G-1/T-1/a1"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := r.CompareRef(ctx, "goal", "task", ""); err != nil || got != candidate {
+	if got, err := r.CompareRef(ctx, "G-1", "T-1", ""); err != nil || got != candidate {
 		t.Fatal("cleanup lost compare candidate", got, err)
 	}
 	if got := gitTest(t, dir, "show", ref+":answer.txt"); got != "arm answer" {
 		t.Fatal("retained wrong tree", got)
 	}
-	if _, err := r.CompareRef(ctx, "goal", "task", base); err != nil {
+	if _, err := r.CompareRef(ctx, "G-1", "T-1", base); err != nil {
 		t.Fatal("new attempt cannot replace candidate", err)
 	}
-	if got, err := r.CompareRef(ctx, "goal", "task", ""); err != nil || got != base {
+	if got, err := r.CompareRef(ctx, "G-1", "T-1", ""); err != nil || got != base {
 		t.Fatal("replacement not visible", got, err)
 	}
 	checkCompareRefInput(t, r, dir, base, candidate)
@@ -172,7 +172,7 @@ func checkCompareRef(t *testing.T) {
 
 func checkCompareRefInput(t *testing.T, r *Repo, dir, base, candidate string) {
 	ctx := context.Background()
-	for _, names := range [][2]string{{"", "task"}, {"goal", "bad..task"}, {"goal.lock", "task"}, {"goal", "bad\nname"}} {
+	for _, names := range [][2]string{{"", "T-1"}, {"G-1", "bad..task"}, {"goal", "T-1"}, {"G-1", "task"}, {"G-0", "T-1"}, {"G-1", "T-0"}, {"G-1", "bad\nname"}} {
 		for _, commit := range []string{"", candidate} {
 			if _, err := r.CompareRef(ctx, names[0], names[1], commit); err == nil {
 				t.Fatal("accepted invalid compare ref", names, commit)
@@ -180,11 +180,11 @@ func checkCompareRefInput(t *testing.T, r *Repo, dir, base, candidate string) {
 		}
 	}
 	for _, commit := range []string{"HEAD", strings.Repeat("f", 40), gitTest(t, dir, "rev-parse", base+"^{tree}")} {
-		if _, err := r.CompareRef(ctx, "goal", "task", commit); err == nil {
+		if _, err := r.CompareRef(ctx, "G-1", "T-1", commit); err == nil {
 			t.Fatal("accepted invalid candidate", commit)
 		}
 	}
-	if got, err := r.CompareRef(ctx, "goal", "task", ""); err != nil || got != base {
+	if got, err := r.CompareRef(ctx, "G-1", "T-1", ""); err != nil || got != base {
 		t.Fatal("rejected input changed compare ref", got, err)
 	}
 }

@@ -11,9 +11,9 @@ const posts = (f: ReturnType<typeof fixture>) => f.calls.filter(call => call.ini
 const executionBody = (requests: Requests, index: number) => JSON.parse(String(requests.calls[index].init.body));
 
 it.each(['status', 'goals'])('separates keyboard and pointer selection from detail navigation in the %s view, preserves rows and focus through SSE, and restores navigation outside selection mode', async view => {
-  const a = task('a', { execution: {}, seq: 1 }), b = task('b', { execution: {}, seq: 2 });
+  const a = task('T-1', { title: 'Task a', execution: {}, seq: 1 }), b = task('T-2', { title: 'Task b', execution: {}, seq: 2 });
   const f = fixture([a, b], { path: `/tasks?project=A&view=${view}` }), user = userEvent.setup();
-  if (view === 'goals') act(() => f.store.rows({ source: 'A', goals: [{ id: 'g', title: 'Goal', status: 'active' }] }));
+  if (view === 'goals') act(() => f.store.rows({ source: 'A', goals: [{ id: 'G-7', title: 'Goal', status: 'active' }] }));
   await screen.findByRole('link', { name: 'Task a' });
   const toggle = screen.getByRole('button', { name: 'Task 선택' });
   expect(toggle.getAttribute('aria-pressed')).toBe('false');
@@ -31,7 +31,7 @@ it.each(['status', 'goals'])('separates keyboard and pointer selection from deta
   expect(within(bar()).getByText('선택 2개')).toBeTruthy();
   await user.click(within(bar()).getByRole('button', { name: '시작' }));
   const dialog = screen.getByRole('dialog');
-  expect(within(dialog).getByText('A · g/a')).toBeTruthy(); expect(within(dialog).getByText('A · g/b')).toBeTruthy();
+  expect(within(dialog).getByText('A · G-7/T-1')).toBeTruthy(); expect(within(dialog).getByText('A · G-7/T-2')).toBeTruthy();
   await user.keyboard('{Escape}'); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(posts(f)).toHaveLength(0); expect(within(bar()).getByText('선택 2개')).toBeTruthy();
   await user.click(within(bar()).getByRole('button', { name: '지우기' }));
@@ -41,7 +41,7 @@ it.each(['status', 'goals'])('separates keyboard and pointer selection from deta
   expect(toggle.getAttribute('aria-pressed')).toBe('false');
   await user.click(first.querySelector('[data-board-key]')!);
   await screen.findByRole('heading', { name: 'Changed a' });
-  expect(location.pathname).toBe('/task/g/a');
+  expect(location.pathname).toBe('/task/G-7/T-1');
 });
 
 it.each(['status', 'goals'])('combines bulk selection and priority ordering through the shared command queue and SSE in %s view', async view => {
@@ -51,7 +51,7 @@ it.each(['status', 'goals'])('combines bulk selection and priority ordering thro
     const requests = new Requests(), user = userEvent.setup();
     const a = task('a', { seq: 1, execution: {} }), b = task('b', { goal: 'h', seq: 2, execution: {} });
     const f = fixture([a, b], { path: `/tasks?project=A&view=${view}`, fetch: requests.fetch });
-    const goals = [{ id: 'g', title: 'First Goal', status: 'open', seq: 1, priority: 1 },
+    const goals = [{ id: 'G-7', title: 'First Goal', status: 'open', seq: 1, priority: 1 },
       { id: 'h', title: 'Second Goal', status: 'open', seq: 2, priority: 2 }];
     act(() => f.store.rows({ source: 'A', goals }));
     await screen.findByRole('link', { name: 'Task a' });
@@ -65,19 +65,19 @@ it.each(['status', 'goals'])('combines bulk selection and priority ordering thro
     await act(async () => second.focus()); await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
     await waitFor(() => expect(requests.calls).toHaveLength(1));
     expect(requests.calls[0].path).toBe('/execution/priority?project=A');
-    expect(executionBody(requests, 0)).toEqual({ project: 'A', goals: ['h', 'g'], expected_generation: 10 });
+    expect(executionBody(requests, 0)).toEqual({ project: 'A', goals: ['h', 'G-7'], expected_generation: 10 });
     expect(within(grid).getAllByRole('row')).toEqual([second, first]);
     expect(document.activeElement).toBe(second);
     expect(within(bar()).getByText('선택 2개')).toBeTruthy();
     await user.click(within(bar()).getByRole('button', { name: '시작' }));
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A · g/a', 'A · h/b']);
+    expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A · G-7/a', 'A · h/b']);
     await user.click(within(dialog).getByRole('button', { name: '시작' }));
     expect(requests.calls).toHaveLength(1);
     await act(async () => requests.calls[0].reply({ project: 'A', accepted: true, generation: 11, control: { available: true, generation: 11 } }));
     await waitFor(() => expect(requests.calls).toHaveLength(2));
     expect(requests.calls[1].path).toBe('/execution?project=A');
-    expect(executionBody(requests, 1)).toEqual({ project: 'A', scope: 'tasks', action: 'start', targets: ['g/a', 'h/b'], expected_generation: 11 });
+    expect(executionBody(requests, 1)).toEqual({ project: 'A', scope: 'tasks', action: 'start', targets: ['G-7/a', 'h/b'], expected_generation: 11 });
     await act(async () => requests.calls[1].reply({ project: 'A', accepted: true, generation: 12, control: { available: true, generation: 12 } }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const handle = within(second).getByRole('button', { name: '순서 이동' });
@@ -115,17 +115,17 @@ it.each([
   await user.click(within(bar()).getByRole('button', { name: label }));
   const dialog = screen.getByRole('dialog'); expect(within(dialog).getByText(prompt)).toBeTruthy();
   act(() => f.store.rows({ source: 'A', tasks: [task('later', { execution: {} })] }));
-  expect(within(dialog).queryByText('A · g/later')).toBeNull();
+  expect(within(dialog).queryByText('A · G-7/later')).toBeNull();
   const confirm = within(dialog).getByRole('button', { name: label });
   await user.click(confirm); await user.click(confirm);
   await waitFor(() => expect(requests.calls).toHaveLength(1));
   expect(requests.calls[0].path).toBe('/execution?project=A');
-  expect(executionBody(requests, 0)).toEqual({ project: 'A', scope: 'tasks', action, targets: ['g/same'], expected_generation: 10 });
+  expect(executionBody(requests, 0)).toEqual({ project: 'A', scope: 'tasks', action, targets: ['G-7/same'], expected_generation: 10 });
   expect(confirm.getAttribute('aria-busy')).toBe('true');
   await act(async () => requests.calls[0].reply({ project: 'A', accepted: true, generation: 11, control: { available: true, generation: 11 } }));
   await waitFor(() => expect(requests.calls).toHaveLength(2));
   expect(requests.calls[1].path).toBe('/execution?project=B');
-  expect(executionBody(requests, 1)).toEqual({ project: 'B', scope: 'tasks', action, targets: ['g/same'], expected_generation: 10 });
+  expect(executionBody(requests, 1)).toEqual({ project: 'B', scope: 'tasks', action, targets: ['G-7/same'], expected_generation: 10 });
   await act(async () => requests.calls[1].reply({ project: 'B', accepted: false, generation: 10, error: 'busy source' }, 409));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await screen.findByText(/거부 1.*busy source/);
@@ -178,8 +178,8 @@ it.each(['status', 'goals'])('excludes internal, completed and closed Tasks and 
   const f = fixture([sameA, internal, done, closed], { path: `/tasks?view=${view}`, beta: [sameB] });
   if (view === 'goals') {
     act(() => {
-      f.store.rows({ source: 'A', goals: [{ id: 'g', title: 'Alpha Goal', status: 'open' }, { id: 'theora-wiki', compare: true, title: 'Wiki', status: 'open' }] });
-      f.store.rows({ source: 'B', goals: [{ id: 'g', title: 'Beta Goal', status: 'open' }] });
+      f.store.rows({ source: 'A', goals: [{ id: 'G-7', title: 'Alpha Goal', status: 'open' }, { id: 'theora-wiki', compare: true, title: 'Wiki', status: 'open' }] });
+      f.store.rows({ source: 'B', goals: [{ id: 'G-7', title: 'Beta Goal', status: 'open' }] });
     });
   }
   const user = userEvent.setup(); await screen.findByRole('grid');
@@ -212,14 +212,14 @@ it('routes mixed selected Tasks to separate start and stop batches, ignores stop
   await user.click(within(bar()).getByRole('button', { name: '전체' }));
   expect(within(bar()).getByText('선택 3개')).toBeTruthy();
   await user.click(within(bar()).getByRole('button', { name: '시작' }));
-  expect(within(screen.getByRole('dialog')).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A · g/idle']);
+  expect(within(screen.getByRole('dialog')).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A · G-7/idle']);
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '취소' }));
   expect(requests.calls).toHaveLength(0);
   await user.click(within(bar()).getByRole('button', { name: '일시정지' }));
-  expect(within(screen.getByRole('dialog')).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A · g/active']);
+  expect(within(screen.getByRole('dialog')).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A · G-7/active']);
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '일시정지' }));
   await waitFor(() => expect(requests.calls).toHaveLength(1));
-  expect(executionBody(requests, 0)).toEqual({ project: 'A', scope: 'tasks', action: 'stop', targets: ['g/active'], expected_generation: 10 });
+  expect(executionBody(requests, 0)).toEqual({ project: 'A', scope: 'tasks', action: 'stop', targets: ['G-7/active'], expected_generation: 10 });
   await act(async () => requests.calls[0].reply({ project: 'A', accepted: true, generation: 11, control: { available: true, generation: 11 } }));
   await user.click(screen.getByRole('button', { name: '대기 1' }));
   expect(within(bar()).getByText('선택 2개')).toBeTruthy();
@@ -237,7 +237,7 @@ it('keeps a bulk confirmation fixed to server-key search matches even after clea
     fetch: (path, init) => path.startsWith('/api/project-search')
       ? Promise.resolve(Response.json({
         q: 'spec-needle', partial: false, projects: [{ id: 'A', name: 'Alpha' }],
-        matches: [{ project: 'A', goal: 'g', id: 'matched', seq: 1, title: 'Alpha target', status: 'ready' }],
+        matches: [{ project: 'A', goal: 'G-7', id: 'matched', seq: 1, title: 'Alpha target', status: 'ready' }],
         goals: [],
       }))
       : requests.fetch(path, init),
@@ -251,7 +251,7 @@ it('keeps a bulk confirmation fixed to server-key search matches even after clea
 
   await user.click(within(bar()).getByRole('button', { name: '시작' }));
   const dialog = screen.getByRole('dialog');
-  expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A · g/matched']);
+  expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A · G-7/matched']);
 
   // Clearing the search query restores all board rows, but the opened confirmation list must not grow.
   await act(async () => {
@@ -259,12 +259,12 @@ it('keeps a bulk confirmation fixed to server-key search matches even after clea
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
   await screen.findByRole('link', { name: 'Unmatched task', hidden: true });
-  expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A · g/matched']);
+  expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A · G-7/matched']);
 
   await user.click(within(dialog).getByRole('button', { name: '시작' }));
   await waitFor(() => expect(requests.calls).toHaveLength(1));
   expect(executionBody(requests, 0)).toEqual({
-    project: 'A', scope: 'tasks', action: 'start', targets: ['g/matched'], expected_generation: 10,
+    project: 'A', scope: 'tasks', action: 'start', targets: ['G-7/matched'], expected_generation: 10,
   });
   await act(async () => requests.calls[0].reply({ project: 'A', accepted: true, generation: 11, control: { available: true, generation: 11 } }));
 });

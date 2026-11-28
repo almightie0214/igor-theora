@@ -156,9 +156,18 @@ func priorSchema() map[string]any {
 	return object("finding resolved reason", map[string]any{"finding": field("integer"), "resolved": field("boolean"), "reason": field("string")})
 }
 
-func taskSchema() map[string]any {
-	return object("id title spec touches", map[string]any{
+func draftTaskSchema() map[string]any {
+	return object("title spec touches", map[string]any{
 		"id": field("string"), "title": field("string"), "spec": field("string"),
+		"deps": array(field("string")), "touches": array(field("string")),
+		"allowed": array(field("string")), "checks": array(array(field("string"))),
+		"brief": object("why what how", map[string]any{"why": field("string"), "what": field("string"), "how": field("string")}),
+	})
+}
+
+func splitTaskSchema() map[string]any {
+	return object("title spec touches", map[string]any{
+		"title": field("string"), "spec": field("string"),
 		"deps": array(field("string")), "touches": array(field("string")),
 		"allowed": array(field("string")), "checks": array(array(field("string"))),
 		"brief": object("why what how", map[string]any{"why": field("string"), "what": field("string"), "how": field("string")}),

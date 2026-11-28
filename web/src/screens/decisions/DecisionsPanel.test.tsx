@@ -37,7 +37,7 @@ afterEach(() => { activeWidth = undefined; history.replaceState({}, '', '/'); })
 function makeDecision(seq: string | number, extra: Partial<DecisionView> = {}): DecisionView {
   const id = String(seq);
   return {
-    seq: id, project: 'A', goal: 'g', task: 't',
+    seq: id, project: 'A', goal: 'G-1', task: 'T-1',
     goal_title: 'Goal 전문', task_title: 'Task 전문',
     situation: `상황 ${id}`, choice: `선택 ${id}`, verdict: 'ok',
     at: '2026-10-15T12:00:00Z', run_id: '1', attempt: 1, round: 1,
@@ -55,13 +55,13 @@ function createFixture(path = '/decisions?project=A&page=2', width = 1440) {
     ...Array.from({ length: 50 }, (_, index) => makeDecision(102 - index)),
     makeDecision(52),
     makeDecision(51, { source_decision: '52', task_chat: '7' }),
-    makeDecision(50, { task: 'other' }),
+    makeDecision(50, { task: 'T-2' }),
   ];
   let listFailure = '';
-  const tasks = Object.fromEntries(['t', 'other'].map(id => [
-    `A/g/${id}`, makeTaskDetail('A', 'g', id, { title: `A Task ${id}` }),
+  const tasks = Object.fromEntries(['T-1', 'T-2'].map(id => [
+    `A/G-1/${id}`, makeTaskDetail('A', 'G-1', id, { title: `A Task ${id}` }),
   ]));
-  const goal = makeGoalDetail('A', 'g', { title: 'A Goal', tasks: Object.values(tasks) });
+  const goal = makeGoalDetail('A', 'G-1', { title: 'A Goal', tasks: Object.values(tasks) });
 
   const replyDecisions = (url: URL, project: string): Response => {
     if (url.pathname.startsWith('/api/decision/')) {
@@ -73,7 +73,7 @@ function createFixture(path = '/decisions?project=A&page=2', width = 1440) {
     const page = Number(url.searchParams.get('page') ?? 1);
     const task = url.searchParams.get('task') ?? '';
     const filtered = rows.filter(row => (!task || row.task === task) && (!search || `${row.situation}\n${row.choice}`.toLowerCase().includes(search)));
-    return Response.json({ project, rows: filtered.slice((page - 1) * 50, page * 50), page, total: filtered.length, goal_options: ['g'] });
+    return Response.json({ project, rows: filtered.slice((page - 1) * 50, page * 50), page, total: filtered.length, goal_options: ['G-1'] });
   };
 
   const f = readFixture(async reqPath => {
@@ -81,8 +81,8 @@ function createFixture(path = '/decisions?project=A&page=2', width = 1440) {
     const project = url.searchParams.get('project') ?? 'A';
     if (url.pathname === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }] });
     if (url.pathname === '/api/settings') return Response.json({ roles: {}, models: {} });
-    if (url.pathname === '/api/design') return Response.json({ chats: [{ id: 7, project: 'A', title: 'Goal Room', goal: 'g' }], projects: [{ id: 'A' }] });
-    if (url.pathname.startsWith('/api/design/')) return Response.json({ chat: { id: 7, project, title: 'Goal Room', goal: 'g' }, turns: [], drafts: [] });
+    if (url.pathname === '/api/design') return Response.json({ chats: [{ id: 7, project: 'A', title: 'Goal Room', goal: 'G-1' }], projects: [{ id: 'A' }] });
+    if (url.pathname.startsWith('/api/design/')) return Response.json({ chat: { id: 7, project, title: 'Goal Room', goal: 'G-1' }, turns: [], drafts: [] });
     if (url.pathname.startsWith('/api/goal/')) return Response.json(goal);
     if (url.pathname.startsWith('/api/task/')) return Response.json(tasks[`${project}/${url.pathname.slice('/api/task/'.length)}`]);
     if (url.pathname === '/api/decisions' || url.pathname.startsWith('/api/decision/')) return replyDecisions(url, project);
@@ -139,7 +139,7 @@ it('opens detail beside the decisions list, switches between decisions on the sa
 });
 
 it('keeps direct decision-detail reload and back/forward beside the decisions list', async () => {
-  const f = createFixture('/task/g/t?source=A&project=A&from=decisions&q=%EC%83%81%ED%99%A9+5&page=1&decision=51');
+  const f = createFixture('/task/G-1/T-1?source=A&project=A&from=decisions&q=%EC%83%81%ED%99%A9+5&page=1&decision=51');
   const { user } = f;
   const grid = await screen.findByRole('grid', { name: '결정' });
   const detail = await screen.findByRole('region', { name: 'Task 상세' });

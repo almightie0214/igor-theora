@@ -20,10 +20,10 @@ func TestChatMarks(t *testing.T) {
 func checkChatMarkRecords(t *testing.T) {
 	s := newStore(t)
 	ctx, at := context.Background(), designAt()
-	ref := graph.TaskRef{GoalID: "g", ID: "t"}
-	for _, key := range []string{"newchat:1:2", "delivery:1:2", "forward:src:1:2:dst", "handover:g/t:1", "handover-chat:1", "handover-told:1"} {
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
+	for _, key := range []string{"newchat:1:2", "delivery:1:2", "forward:src:1:2:dst", "handover:G-1/T-1:1", "handover-chat:1", "handover-told:1"} {
 		designError(t, s.seedChatMark(ctx, key, ref, at), nil)
-		designError(t, s.seedChatMark(ctx, key, graph.TaskRef{GoalID: "other", ID: "other"}, at.Add(time.Hour)), nil)
+		designError(t, s.seedChatMark(ctx, key, graph.TaskRef{GoalID: "G-2", ID: "T-2"}, at.Add(time.Hour)), nil)
 		checkStoredChatMark(t, s, key, ref, at)
 	}
 }
@@ -203,8 +203,8 @@ func checkChatMarkHandover(t *testing.T) {
 	designError(t, err, nil)
 	defer a.Close()
 	ctx, at := context.Background(), designAt()
-	ref := graph.TaskRef{GoalID: "g", ID: "t"}
-	key := "handover:g/t:1"
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
+	key := "handover:G-1/T-1:1"
 	file := DesignAttachment{Name: "handover.md", Mime: "text/plain", Data: []byte("reason")}
 	chat, turn, err := a.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "handover", Attachments: []DesignAttachment{file}}, at)
 	designError(t, err, nil)

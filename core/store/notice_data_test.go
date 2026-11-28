@@ -31,7 +31,7 @@ func TestNoticeDataChange(t *testing.T) {
 	designError(t, err, nil)
 	target, source, err := s.AddTopicChat(ctx, chat, turn, false, DesignTurnInput{Text: "new source", ScopeMode: "sandbox"}, at)
 	designError(t, err, nil)
-	designError(t, s.seedChatMark(ctx, "handover-chat:900", graph.TaskRef{GoalID: "written", ID: "fresh"}, at), nil)
+	designError(t, s.seedChatMark(ctx, "handover-chat:900", graph.TaskRef{GoalID: "G-20", ID: "T-21"}, at), nil)
 	designError(t, s.Close(), nil)
 	s, err = Open(path)
 	designError(t, err, nil)
@@ -51,16 +51,15 @@ func noticeDataFixture(t *testing.T, path string) ([][2]int64, string) {
 	designError(t, err, nil)
 	noticePastBrief(t, s)
 	ctx, at := context.Background(), designAt()
-	for _, key := range []string{"newchat:1:2", "forward:src:1:2:dst", "handover:g/t:1", "handover-chat:71", "handover-told:71", "delivery:71:72"} {
-		designError(t, s.seedChatMark(ctx, key, graph.TaskRef{GoalID: "g", ID: "t"}, at), nil)
+	for _, key := range []string{"newchat:1:2", "forward:src:1:2:dst", "handover:G-20/T-21:1", "handover-chat:71", "handover-told:71", "delivery:71:72"} {
+		designError(t, s.seedChatMark(ctx, key, graph.TaskRef{GoalID: "G-20", ID: "T-21"}, at), nil)
 	}
-	_, err = s.db.Exec(`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('g','kept goal','spec',20,'2026-01-01T00:00:00Z');
- INSERT INTO tasks(goal_id,id,title,spec,status,seq,created_at,updated_at) VALUES('g','t','task','spec','ready',21,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
- UPDATE goals SET seq=11 WHERE id='theora-briefer'; UPDATE tasks SET seq=12 WHERE goal_id='theora-briefer';
- INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at) VALUES(91,'theora-briefer','briefer',0,1,'design','succeeded','2026-01-01T00:00:00Z');
+	_, err = s.db.Exec(`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('G-20','kept goal','spec',20,'2026-01-01T00:00:00Z');
+ INSERT INTO tasks(goal_id,id,title,spec,status,seq,created_at,updated_at) VALUES('G-20','T-21','task','spec','ready',21,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
+ INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at) VALUES(91,'G-11','T-12',0,1,'design','succeeded','2026-01-01T00:00:00Z');
  INSERT INTO events(seq,run_id,at,kind,payload) VALUES(92,91,'2026-01-01T00:00:00Z','note','{"kept":true}');
  INSERT INTO design_chats(id,kind,title,draft,checkpoint,created_at,updated_at) VALUES(71,'telegram','kept title','kept draft','{"summary":"kept"}','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
- INSERT INTO design_turns(id,chat_id,text,request_id,created_at) VALUES(72,71,'known source','forward:src:1:2:dst','2026-01-01T00:00:00Z'),(73,71,'unknown source','newchat:8:9','2026-01-01T00:00:00Z'),(74,71,'handover','handover:g/t:1','2026-01-01T00:00:00Z');
+ INSERT INTO design_turns(id,chat_id,text,request_id,created_at) VALUES(72,71,'known source','forward:src:1:2:dst','2026-01-01T00:00:00Z'),(73,71,'unknown source','newchat:8:9','2026-01-01T00:00:00Z'),(74,71,'handover','handover:G-20/T-21:1','2026-01-01T00:00:00Z');
  INSERT INTO design_drafts(chat_id,id,seq,title,revision,body,updated_at) VALUES(71,'D-1',1,'draft',3,'kept body','2026-01-01T00:00:00Z');
  INSERT INTO design_attachments(turn_id,name,mime,size,data) VALUES(72,'kept.txt','text/plain',4,x'6b657074');
  UPDATE sqlite_sequence SET seq=150 WHERE name='design_turns'`)
@@ -89,8 +88,8 @@ func noticeDataFixture(t *testing.T, path string) ([][2]int64, string) {
 
 func checkNoticeDataMarks(t *testing.T, s *Store, sources [][2]int64) {
 	ctx := context.Background()
-	for _, key := range []string{"newchat:1:2", "forward:src:1:2:dst", "handover:g/t:1", "handover-chat:71", "handover-told:71", "delivery:71:72"} {
-		checkNoticeMarkMetadata(t, s, key, "g", "t")
+	for _, key := range []string{"newchat:1:2", "forward:src:1:2:dst", "handover:G-20/T-21:1", "handover-chat:71", "handover-told:71", "delivery:71:72"} {
+		checkNoticeMarkMetadata(t, s, key, "G-20", "T-21")
 	}
 	for _, key := range []string{"delivery:71:73", "delivery:71:75", "handover-chat:42", "handover-told:42", "newchat:0:2", "delivery:1:02"} {
 		found, err := chatMark(ctx, s.db, key)
@@ -136,7 +135,7 @@ func checkNoticeWritten(t *testing.T, s *Store, chat, turn, target, source int64
 			t.Fatal("new source changed", row, found, err)
 		}
 	}
-	checkNoticeMarkMetadata(t, s, "handover-chat:900", "written", "fresh")
+	checkNoticeMarkMetadata(t, s, "handover-chat:900", "G-20", "T-21")
 	checkNoticeMarkMetadata(t, s, fmt.Sprintf("delivery:%d:%d", target, source), "", "")
 }
 
@@ -181,8 +180,8 @@ func checkNoticeDataDeletion(t *testing.T, s *Store) {
 func noticeDataSnapshot(t *testing.T, db *sql.DB) string {
 	var out strings.Builder
 	for _, query := range []string{
-		`SELECT * FROM goals WHERE id IN ('g','theora-briefer') ORDER BY id`,
-		`SELECT * FROM tasks WHERE goal_id IN ('g','theora-briefer') ORDER BY goal_id,id`,
+		`SELECT * FROM goals WHERE id IN ('G-20','G-11') ORDER BY id`,
+		`SELECT * FROM tasks WHERE goal_id IN ('G-20','G-11') ORDER BY goal_id,id`,
 		`SELECT * FROM runs ORDER BY id`, `SELECT * FROM events ORDER BY seq`,
 		`SELECT * FROM design_chats WHERE id<=75 ORDER BY id`, `SELECT * FROM design_turns WHERE id<=154 ORDER BY id`,
 		`SELECT * FROM design_drafts ORDER BY chat_id,id`, `SELECT * FROM design_attachments ORDER BY id`,

@@ -1,7 +1,7 @@
 import { expect, test } from './test';
 
-const goal = 'theora-uicheck-board';
-const taskPath = `/task/${goal}/board-states`;
+const goal = 'G-1';
+const taskPath = `/task/${goal}/T-1`;
 
 test('opens the decisions list from navigation, filters with real server reads, clears filters and reloads', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -52,7 +52,7 @@ test('loads and reloads the Task detail decision tab beside the decisions list a
 
   const tabRead = page.waitForResponse(response => new URL(response.url()).pathname === '/api/decisions'
     && new URL(response.url()).searchParams.get('goal') === goal
-    && new URL(response.url()).searchParams.get('task') === 'board-states');
+    && new URL(response.url()).searchParams.get('task') === 'T-1');
   await detail.getByRole('tab', { name: '결정', exact: true }).click();
   expect((await tabRead).status()).toBe(200);
 
@@ -61,7 +61,7 @@ test('loads and reloads the Task detail decision tab beside the decisions list a
   await expect(panel.getByText(/마지막 확인/)).toBeVisible();
 
   const reloadRead = page.waitForResponse(response => new URL(response.url()).pathname === '/api/decisions'
-    && new URL(response.url()).searchParams.get('task') === 'board-states');
+    && new URL(response.url()).searchParams.get('task') === 'T-1');
   await panel.getByRole('button', { name: '결정 다시 읽기', exact: true }).click();
   expect((await reloadRead).status()).toBe(200);
   await expect(panel.getByText('결정 기록이 없습니다.')).toBeVisible();

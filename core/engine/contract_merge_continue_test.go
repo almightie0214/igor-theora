@@ -24,7 +24,7 @@ func caseMergedGateFailureContinuesAttempt(t *testing.T) {
 func bubblecaseMergedGateFailureContinuesAttempt(t *testing.T) {
 
 	f, g := newMergedFix(t)
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("changed/file.go", "candidate\n"), nil
 		}
@@ -35,7 +35,7 @@ func bubblecaseMergedGateFailureContinuesAttempt(t *testing.T) {
 	})
 	f.done()
 	assertMergedFixDone(t, f, g)
-	impl := runsAt(f.runs("t1"), "implement")
+	impl := runsAt(f.runs("T-1"), "implement")
 	if len(impl) != 2 || impl[1].Round != 2 || strings.Contains(impl[1].Result, "continued_from") {
 		t.Fatal("not a fresh-budget fix round")
 	}
@@ -48,7 +48,7 @@ func newMergedFix(t *testing.T) (*fixture, *mergedCheck) {
 
 func mergedFixFixture(t *testing.T, f *fixture, g *mergedCheck) (*fixture, *mergedCheck) {
 	f.deps = f.e.deps
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			f.write("external.txt", "new head\n")
 			f.commit(nil)
@@ -69,7 +69,7 @@ func mergedFixFixture(t *testing.T, f *fixture, g *mergedCheck) (*fixture, *merg
 }
 
 func mergedFixRecord(t *testing.T, f *fixture) (store.Run, *mergedNext, error) {
-	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"}, nil)
+	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "T-1"}, nil)
 	merges := runsAt(runs, "merge")
 	if err != nil || len(merges) == 0 {
 		err := fmt.Errorf("missing merge: %v", err)
@@ -90,7 +90,7 @@ func checkMergedRequest(t *testing.T, f *fixture, req codex.Request, fresh bool)
 	if err != nil {
 		return err
 	}
-	task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"})
+	task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: "T-1"})
 	if err != nil {
 		t.Error(err)
 		return err
@@ -146,9 +146,9 @@ func assertMergedFixDone(t *testing.T, f *fixture, g *mergedCheck) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runs := f.runs("t1")
-	if merge.Failure != graph.MergedGateFailed || len(g.trees) != 1 || f.task("t1").Attempt != 1 || f.task("t1").MergedCommit != next.Candidate {
-		t.Fatalf("wrong completion: %+v %+v", f.task("t1"), runs)
+	runs := f.runs("T-1")
+	if merge.Failure != graph.MergedGateFailed || len(g.trees) != 1 || f.task("T-1").Attempt != 1 || f.task("T-1").MergedCommit != next.Candidate {
+		t.Fatalf("wrong completion: %+v %+v", f.task("T-1"), runs)
 	}
 	checkMergedFixRows(t, runs, merge, next)
 	if f.parents(next.Candidate)[0] != next.Base || f.parents(next.Candidate)[1] != merge.CandidateCommit {
@@ -171,7 +171,7 @@ func checkMergedFixRows(t *testing.T, runs []store.Run, merge store.Run, next *m
 }
 
 func seedMergeReady(t *testing.T, f *fixture) *attemptState {
-	_, a := seedTaskImplementRun(t, f, "t1")
+	_, a := seedTaskImplementRun(t, f, "T-1")
 	if err := f.e.implement(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}

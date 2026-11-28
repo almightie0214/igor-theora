@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -26,7 +27,7 @@ import (
 )
 
 type comparePlan struct {
-	ID     string                     `json:"id"`
+	Title  string                     `json:"title"`
 	Arms   map[string]json.RawMessage `json:"arms"`
 	Tasks  []string                   `json:"tasks"`
 	Grader json.RawMessage            `json:"grader"`
@@ -103,8 +104,9 @@ func parseComparePlan(data []byte, cfg config.Config) (comparePlan, map[string]c
 }
 
 func validateComparePlan(plan comparePlan, cfg config.Config) (map[string]compareArm, error) {
-	if !regexp.MustCompile(`^[a-z0-9-]{1,24}$`).MatchString(plan.ID) {
-		return nil, fmt.Errorf("compare id must match [a-z0-9-]{1,24}")
+	trimmedTitle := strings.TrimSpace(plan.Title)
+	if trimmedTitle == "" || strings.ContainsAny(plan.Title, "\r\n") || utf8.RuneCountInString(trimmedTitle) > 40 {
+		return nil, fmt.Errorf("compare title must be 1 to 40 characters without line breaks")
 	}
 	if len(plan.Arms) < 2 {
 		return nil, fmt.Errorf("compare needs at least 2 arms")
@@ -197,10 +199,6 @@ func compareGrader(grader config.Role, arm compareArm) error {
 	return nil
 }
 
-type compareIDError struct{ id string }
-
-func (e *compareIDError) Error() string { return fmt.Sprintf("compare id %s already exists", e.id) }
-
 type compareInputError struct{ message string }
 
 func (e *compareInputError) Error() string { return e.message }
@@ -258,7 +256,7 @@ func compareCard(plan comparePlan, data []byte, originals []graph.Task, bases []
 			arm := names[(i+j)%len(names)]
 			title := []rune("[" + arm + "] " + task.Title)
 			title = title[:min(len(title), 200)]
-			entry := map[string]any{"id": fmt.Sprintf("p%d-%s", i+1, arm), "title": string(title), "spec": task.Spec, "touches": task.Touches}
+			entry := map[string]any{"title": string(title), "spec": task.Spec, "touches": task.Touches}
 			if len(task.Allowed) > 0 {
 				entry["allowed"] = task.Allowed
 			}
@@ -271,11 +269,11 @@ func compareCard(plan comparePlan, data []byte, originals []graph.Task, bases []
 			metas = append(metas, meta)
 		}
 	}
-	card, err := json.Marshal(map[string]any{"id": "theora-compare-" + plan.ID, "title": lang.Text(lang.Current(), "비교 ") + plan.ID, "spec": string(data), "tasks": entries})
+	card, err := json.Marshal(map[string]any{"title": strings.TrimSpace(plan.Title), "spec": string(data), "tasks": entries})
 	if err != nil {
 		return graph.Goal{}, nil, nil, err
 	}
-	goal, tasks, edges, err := graph.ParseGoalSpec(card)
+	goal, tasks, edges, err := graph.ParseNewGoalSpec(card)
 	if err != nil {
 		return goal, nil, nil, err
 	}
@@ -432,18 +430,14 @@ func addCompare(ctx context.Context, s *store.Store, data []byte, cfg config.Con
 	if err != nil {
 		return 2, err
 	}
-	return addComparePlan(ctx, s, plan, data, cfg, out, wake, catalog, logger)
+	_, code, err := addComparePlan(ctx, s, plan, data, cfg, out, wake, catalog, logger)
+	return code, err
 }
 
-func addComparePlan(ctx context.Context, s *store.Store, plan comparePlan, data []byte, cfg config.Config, out io.Writer, wake string, catalog func(config.Role) (map[string]map[string]int, error), logger *slog.Logger) (int, error) {
+func addComparePlan(ctx context.Context, s *store.Store, plan comparePlan, data []byte, cfg config.Config, out io.Writer, wake string, catalog func(config.Role) (map[string]map[string]int, error), logger *slog.Logger) (string, int, error) {
 	lists, err := validateComparePlan(plan, cfg)
 	if err != nil {
-		return 2, err
-	}
-	if _, err := s.Goal(ctx, "theora-compare-"+plan.ID); err == nil {
-		return 2, &compareIDError{id: plan.ID}
-	} else if !errors.Is(err, store.ErrGoalNotFound) {
-		return 1, err
+		return "", 2, err
 	}
 	var originals []graph.Task
 	var bases []string
@@ -452,28 +446,25 @@ func addComparePlan(ctx context.Context, s *store.Store, plan comparePlan, data 
 		if err != nil {
 			var invalid *compareInputError
 			if errors.Is(err, store.ErrTaskNotFound) || errors.As(err, &invalid) {
-				return 2, fmt.Errorf("compare source %s: %w", source, err)
+				return "", 2, fmt.Errorf("compare source %s: %w", source, err)
 			}
-			return 1, err
+			return "", 1, err
 		}
 		originals, bases = append(originals, task), append(bases, base)
 	}
 	roles, code, err := resolveCompareRoles(plan, lists, cfg, catalog, logger)
 	if err != nil {
-		return code, err
+		return "", code, err
 	}
 	goal, tasks, edges, err := compareCard(plan, data, originals, bases, roles)
 	if err != nil {
-		return 2, err
+		return "", 2, err
 	}
-	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
-		return 1, err
+	created, createdTasks, err := s.RegisterGoal(ctx, goal, tasks, edges)
+	if err != nil {
+		return "", 1, err
 	}
 	connectProjectWake(cfg.Project.Path, wake)
-	goal, err = s.Goal(ctx, goal.ID)
-	if err != nil {
-		return 1, err
-	}
-	_, err = fmt.Fprintf(out, lang.Text(lang.Current(), "%s %s: %d쌍 %dTask 등록\n"), goalNumbers(cfg.Project.Path).Label(goal.Seq), goal.ID, len(originals), len(tasks))
-	return resultCode(err), err
+	_, err = fmt.Fprintf(out, lang.Text(lang.Current(), "%s %s: %d쌍 %dTask 등록\n"), goalNumbers(cfg.Project.Path).Label(created.Seq), created.ID, len(originals), len(createdTasks))
+	return created.ID, resultCode(err), err
 }

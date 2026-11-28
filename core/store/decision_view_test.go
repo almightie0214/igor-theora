@@ -63,17 +63,17 @@ func checkDecisionViewPages(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		last = decisionViewRecord(t, s, lane, fmt.Sprint(i))
 	}
-	other := decisionViewRun(t, s, graph.TaskRef{GoalID: ref.GoalID, ID: "b"}, 1, 0)
+	other := decisionViewRun(t, s, graph.TaskRef{GoalID: ref.GoalID, ID: "T-2"}, 1, 0)
 	decisionViewRecord(t, s, other, "other-task")
-	addExecutionGoal(t, s, "another", "task")
-	decisionViewRecord(t, s, decisionViewRun(t, s, graph.TaskRef{GoalID: "another", ID: "task"}, 1, 0), "other-goal")
+	anotherGoal, anotherTasks := addExecutionGoal(t, s, 1)
+	decisionViewRecord(t, s, decisionViewRun(t, s, graph.TaskRef{GoalID: anotherGoal, ID: anotherTasks[0]}, 1, 0), "other-goal")
 	designError(t, s.AppendEvent(ctx, parent, "note", `{"message":"not a decision"}`, designAt()), nil)
-	_, err := s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id='g' AND id='a'`)
+	_, err := s.db.Exec(`UPDATE tasks SET status='done' WHERE goal_id='G-1' AND id='T-1'`)
 	designError(t, err, nil)
 	q := DecisionQuery{Goal: ref.GoalID, Task: ref.ID, Page: 1}
 	page, err := s.DecisionList(ctx, q)
 	designError(t, err, nil)
-	if page.Total != 51 || len(page.Rows) != 50 || page.Rows[0].Seq != strconv.FormatInt(last.Seq, 10) || !reflect.DeepEqual(page.GoalOptions, []string{"another", "g"}) {
+	if page.Total != 51 || len(page.Rows) != 50 || page.Rows[0].Seq != strconv.FormatInt(last.Seq, 10) || !reflect.DeepEqual(page.GoalOptions, []string{"G-1", "G-2"}) {
 		t.Fatalf("first page: %+v", page)
 	}
 	q.Page = 2
@@ -90,7 +90,7 @@ func checkDecisionViewPages(t *testing.T) {
 	}
 	v := decisionViewDetail(t, s, last)
 	gotIdentity := []any{v.Lane, v.Goal, v.Task, v.Attempt, v.Round, v.ParentRun, v.RunID, v.GoalTitle, v.TaskTitle, v.Paths}
-	wantIdentity := []any{true, "g", "a", 2, 2, strconv.FormatInt(parent, 10), strconv.FormatInt(lane, 10), "goal", "first", last.Paths}
+	wantIdentity := []any{true, "G-1", "T-1", 2, 2, strconv.FormatInt(parent, 10), strconv.FormatInt(lane, 10), "goal", "first", last.Paths}
 	if !reflect.DeepEqual(gotIdentity, wantIdentity) {
 		t.Fatal(v)
 	}
@@ -189,7 +189,7 @@ func checkDecisionViewLinks(t *testing.T) {
 	decisionViewRecord(t, s, parent, "subsequent response mentions D"+fmt.Sprint(d.Seq))
 	before := decisionViewSourceState(t, s, f.chat)
 	v := decisionViewDetail(t, s, d)
-	page, err := s.DecisionList(ctx, DecisionQuery{Goal: "g", Task: "a", Page: 1})
+	page, err := s.DecisionList(ctx, DecisionQuery{Goal: "G-1", Task: "T-1", Page: 1})
 	designError(t, err, nil)
 	if page.Total != 2 || v.TaskChat != strconv.FormatInt(f.chat, 10) || v.ResponseStatus != "unrecorded" || v.QuestionStatus != "unlinked" || v.Verdict != "redirect" || len(v.Responses) != 0 || len(v.Questions) != 0 {
 		t.Fatal(v, page)
@@ -198,7 +198,7 @@ func checkDecisionViewLinks(t *testing.T) {
 		t.Fatal("read changed canonical rows or state")
 	}
 	designError(t, s.FinishRun(ctx, f.run, "succeeded", "", "{}", at), nil)
-	_, err = s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='closed: end' WHERE goal_id='g'`)
+	_, err = s.db.Exec(`UPDATE tasks SET status='blocked',blocked_reason='closed: end' WHERE goal_id='G-1'`)
 	designError(t, err, nil)
 	designError(t, s.DeleteDesignChat(ctx, f.chat), nil)
 	if got := decisionViewDetail(t, s, d); got.TaskChat != "" || got.QuestionStatus != "unlinked" || got.Verdict != v.Verdict {
@@ -229,16 +229,16 @@ func checkDecisionViewSnapshot(t *testing.T) {
 		called = true
 		writeErr = s.FinishAdvisor(ctx, child.ID, "succeeded", "", fmt.Sprintf(`{"request_id":%d,"verdict":"ok"}`, d.Seq), at)
 		if writeErr == nil {
-			_, writeErr = s.db.Exec(`UPDATE goals SET title='new title' WHERE id='g'`)
+			_, writeErr = s.db.Exec(`UPDATE goals SET title='new title' WHERE id='G-1'`)
 		}
 		if writeErr == nil {
-			_, writeErr = s.RecordDecision(ctx, Decision{RunID: parent, Goal: "g", Task: "a", CallID: "later", Situation: "later", Choice: "later", Reason: "later", Attempt: 1, Round: 2}, at)
+			_, writeErr = s.RecordDecision(ctx, Decision{RunID: parent, Goal: "G-1", Task: "T-1", CallID: "later", Situation: "later", Choice: "later", Reason: "later", Attempt: 1, Round: 2}, at)
 		}
 	})
 	page, err := reader.DecisionList(ctx, DecisionQuery{Verdict: "running", Page: 1})
 	designError(t, err, nil)
 	designError(t, writeErr, nil)
-	if !called || page.Total != 1 || len(page.Rows) != 1 || page.Rows[0].GoalTitle != "goal" || !reflect.DeepEqual(page.GoalOptions, []string{"g"}) {
+	if !called || page.Total != 1 || len(page.Rows) != 1 || page.Rows[0].GoalTitle != "goal" || !reflect.DeepEqual(page.GoalOptions, []string{"G-1"}) {
 		t.Fatalf("mixed snapshot: %+v", page)
 	}
 	next, err := reader.DecisionList(ctx, DecisionQuery{Page: 1})
@@ -286,7 +286,7 @@ func checkDecisionViewErrors(t *testing.T) {
 			d := decisionViewRecord(t, s, parent, "valid")
 			switch source {
 			case "owner":
-				_, err := s.db.Exec(`UPDATE decisions SET task_id='b' WHERE id=?`, d.Seq)
+				_, err := s.db.Exec(`UPDATE decisions SET task_id='T-2' WHERE id=?`, d.Seq)
 				designError(t, err, nil)
 			case "metadata":
 				_, err := s.db.Exec(`UPDATE decisions SET paths='broken' WHERE id=?`, d.Seq)

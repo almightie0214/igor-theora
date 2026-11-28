@@ -19,26 +19,26 @@ func TestAttemptSplitCheck(t *testing.T) {
 		{name: "missing submit identity", alter: "call", rejected: true},
 		{name: "different request identity", alter: "request", rejected: true},
 		{name: "different stored request body", alter: "body", fault: true},
-		{name: "registered child", children: `[{"id":"before","title":"Again","spec":"replace","touches":["core/"]}]`, rejected: true},
-		{name: "local cycle", children: strings.Replace(splitChildren, "outside/parked", "a", 1), rejected: true},
-		{name: "cross Goal cycle", mutation: `INSERT INTO task_edges(goal_id,from_goal,from_task,to_task) VALUES('outside','g','a','parked')`, rejected: true},
+		{name: "child with id", children: `[{"id":"T-6","title":"Again","spec":"replace","touches":["core/"]}]`, rejected: true},
+		{name: "local cycle", children: strings.Replace(splitChildren, "G-1/T-2", "T-5", 1), rejected: true},
+		{name: "cross Goal cycle", mutation: `INSERT INTO task_edges(goal_id,from_goal,from_task,to_task) VALUES('G-1','G-2','T-5','T-2')`, rejected: true},
 		{name: "comparison", compare: true, rejected: true},
-		{name: "review started", mutation: `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at) VALUES('g','goal-review',0,0,'goal_review','running','2026-01-01T00:00:00Z')`, rejected: true},
+		{name: "review started", mutation: `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at) VALUES('G-2','T-7',0,0,'goal_review','running','2026-01-01T00:00:00Z')`, rejected: true},
 		{name: "invalid child type", children: `[{"id":42}]`, rejected: true},
-		{name: "supplied review", children: `[{"id":"goal-review"}]`, rejected: true},
-		{name: "definition changed", mutation: `UPDATE tasks SET spec='changed' WHERE goal_id='g' AND id='a'`, fault: true},
-		{name: "generation changed", mutation: `UPDATE tasks SET command_generation=command_generation+1 WHERE goal_id='g' AND id='a'`, fault: true},
-		{name: "stopped", mutation: `UPDATE tasks SET execution_selected=0 WHERE goal_id='g' AND id='a'`, fault: true},
-		{name: "paused", mutation: `UPDATE tasks SET status='paused',pause_reason='user_stop' WHERE goal_id='g' AND id='a'`, fault: true},
-		{name: "task insert error", mutation: `CREATE TRIGGER deny_split BEFORE INSERT ON tasks WHEN NEW.id='small' BEGIN SELECT RAISE(ABORT,'task is already registered'); END`, fault: true},
-		{name: "selection error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF execution_selected ON tasks WHEN NEW.id='small' BEGIN SELECT RAISE(ABORT,'selection failed'); END`, fault: true},
+		{name: "supplied review", children: `[{"id":"T-7"}]`, rejected: true},
+		{name: "definition changed", mutation: `UPDATE tasks SET spec='changed' WHERE goal_id='G-2' AND id='T-5'`, fault: true},
+		{name: "generation changed", mutation: `UPDATE tasks SET command_generation=command_generation+1 WHERE goal_id='G-2' AND id='T-5'`, fault: true},
+		{name: "stopped", mutation: `UPDATE tasks SET execution_selected=0 WHERE goal_id='G-2' AND id='T-5'`, fault: true},
+		{name: "paused", mutation: `UPDATE tasks SET status='paused',pause_reason='user_stop' WHERE goal_id='G-2' AND id='T-5'`, fault: true},
+		{name: "task insert error", mutation: `CREATE TRIGGER deny_split BEFORE INSERT ON tasks WHEN NEW.id='T-8' BEGIN SELECT RAISE(ABORT,'task is already registered'); END`, fault: true},
+		{name: "selection error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF execution_selected ON tasks WHEN NEW.id='T-8' BEGIN SELECT RAISE(ABORT,'selection failed'); END`, fault: true},
 		{name: "generation write error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'generation failed'); END`, fault: true},
 		{name: "application note error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF applied_decision ON attempt_advice BEGIN SELECT RAISE(ABORT,'note failed'); END`, fault: true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "check.sqlite3"), true)
 			if row.compare {
-				if _, err := s.db.Exec(`UPDATE tasks SET compare='fixed arm' WHERE goal_id='g' AND id='a'`); err != nil {
+				if _, err := s.db.Exec(`UPDATE tasks SET compare='fixed arm' WHERE goal_id='G-2' AND id='T-5'`); err != nil {
 					t.Fatal(err)
 				}
 			}

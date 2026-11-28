@@ -75,7 +75,7 @@ it('switches Goal/Task views, retains separate column widths and exposes full ti
   expect(location.search).toContain('view=tasks');
   expect(document.querySelectorAll('tr[data-history-goal]')).toHaveLength(0);
   const row = goalRow('Implementation');
-  expect(within(row).getByRole('link', { name: 'AL-2 · Alpha' }).getAttribute('href')).toBe('/goal/g?project=A');
+  expect(within(row).getByRole('link', { name: 'AL-2 · Alpha' }).getAttribute('href')).toBe('/goal/G-2?project=A');
   const time = row.querySelector('time')!.closest('button')!;
   await user.hover(time);
   expect((await screen.findByRole('tooltip')).textContent).toBe('2026-01-01 10:00 KST');
@@ -91,7 +91,7 @@ it('switches Goal/Task views, retains separate column widths and exposes full ti
   expect(time.textContent).toContain('2026-01-01 10:00 KST');
   expect(location.pathname).toBe('/done');
   await user.click(within(row).getByRole('link', { name: 'AL-2 · Alpha' }));
-  await screen.findByText('Workspace /goal/g');
+  await screen.findByText('Workspace /goal/G-2');
 });
 
 it('sends three-state sorts, pages and search to the server, rejects stale responses, and keeps order out of URL/storage', async () => {
@@ -139,11 +139,11 @@ it('keeps multi-Goal filtering, missing selected values, menu focus and empty-re
   const input = screen.getByRole('combobox', { name: 'Goal 필터 값 찾기' });
   await waitFor(() => expect(document.activeElement).toBe(input));
   await user.type(input, 'bEtA'); await user.keyboard('{ArrowDown}{Enter}');
-  await waitFor(() => expect(server.query().getAll('goal')).toEqual(['B/z']));
+  await waitFor(() => expect(server.query().getAll('goal')).toEqual(['B/G-10']));
   expect(server.query().get('page')).toBe('1');
   await user.clear(input); await user.type(input, 'Alpha'); await user.keyboard('{ArrowDown}{Enter}');
-  await waitFor(() => expect(new Set(server.query().getAll('goal'))).toEqual(new Set(['B/z', 'A/g'])));
-  server.data = { ...server.data, goal_options: [{ value: 'A/g', label: 'AL-2 | Alpha Goal', count: 1 }] };
+  await waitFor(() => expect(new Set(server.query().getAll('goal'))).toEqual(new Set(['B/G-10', 'A/G-2'])));
+  server.data = { ...server.data, goal_options: [{ value: 'A/G-2', label: 'AL-2 | Alpha Goal', count: 1 }] };
   await user.clear(input); act(() => store.tables({ project: 'B', tables: ['tasks'] }));
   const beta = await screen.findByRole('option', { name: /BE-10/ });
   await waitFor(() => expect(within(beta).getByText('0')).toBeTruthy());
@@ -168,7 +168,7 @@ it('keeps sort and Goal filter across non-selection screens without re-fetching,
   await user.keyboard('{ArrowDown}{Enter}{Escape}');
   await screen.findByRole('button', { name: 'ID 필터 · 1개 선택' });
   const readsBefore = server.reads().length;
-  for (const path of ['/settings', '/projects', '/compare', '/inbox', '/usage', '/task/g/t?source=A&from=tasks']) {
+  for (const path of ['/settings', '/projects', '/compare', '/inbox', '/usage', '/task/G-1/T-1?source=A&from=tasks']) {
     await act(async () => { history.pushState({}, '', path); window.dispatchEvent(new PopStateEvent('popstate')); });
     await act(async () => { history.pushState({}, '', '/done?project=A'); window.dispatchEvent(new PopStateEvent('popstate')); });
     await screen.findByText('1–2 / 2 Goal');

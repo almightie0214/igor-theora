@@ -247,7 +247,7 @@ func caseUICheckScreens(t *testing.T) {
 		questions []string
 	}{
 		{"/tasks", []string{"clipped"}},
-		{"/task/theora-uicheck-board/board-states", []string{"clipped", "selected_row_unclear"}},
+		{"/task/G-1/T-1", []string{"clipped", "selected_row_unclear"}},
 		{"/settings", []string{"clipped"}},
 		{"/design/", []string{"clipped"}},
 	} {
@@ -504,7 +504,7 @@ func checkUICheckEvidence(t *testing.T, h *uicheckHarness, kept int) {
 // A separate variant list could mark a clean capture positive on a screen the question does not judge (§14.2).
 func caseUICheckCalibratePlans(t *testing.T) {
 	testHome(t)
-	fixture := uicheckFixture{taskPath: "/task/g/t", designPath: "/design/1"}
+	fixture := uicheckFixture{taskPath: "/task/G-1/T-1", designPath: "/design/1"}
 	h := newUICheckHarness(t, "")
 	h.check.questions = []uicheckQuestion{
 		{ID: "clipped", Enabled: true, Threshold: 0.5, Variant: ".header-title{max-width:8px!important}"},
@@ -830,7 +830,7 @@ func caseUICheckServe(t *testing.T) {
 	data, err := io.ReadAll(response.Body)
 	designOK(t, response.Body.Close())
 	designOK(t, err)
-	if response.StatusCode != 200 || !strings.Contains(string(data), uicheckGoal) || !strings.Contains(string(data), "board-states") {
+	if response.StatusCode != 200 || !strings.Contains(string(data), uicheckGoal) || !strings.Contains(string(data), `"T-1"`) {
 		t.Fatalf("fixture snapshot: %d %s", response.StatusCode, data)
 	}
 	cancel()

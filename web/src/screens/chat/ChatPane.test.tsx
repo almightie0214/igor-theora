@@ -156,7 +156,7 @@ it('resolves theora:// project and Goal links across answer inline contexts and 
   f.seed('B', { project: { id: 'B', name: 'Beta' } });
   const same = 'theora://design/3';
   const answer = [
-    `${same} theora://design/2?project=alpha theora://design/3?project=Beta theora://design/2?project=Gamma theora://tasks theora://done theora://goal/g-answer`,
+    `${same} theora://design/2?project=alpha theora://design/3?project=Beta theora://design/2?project=Gamma theora://tasks theora://done theora://goal/G-1`,
     `# ${same}`,
     `- ${same}\n  - ${same}`,
     `> ${same}`,
@@ -164,12 +164,12 @@ it('resolves theora:// project and Goal links across answer inline contexts and 
     `| ${same} | other |\n| --- | --- |\n| ${same} | cell |`,
   ].join('\n\n');
   const detail = {
-    chat: { id: 1, project: 'B', title: 'B room', goal: 'g-own' },
+    chat: { id: 1, project: 'B', title: 'B room', goal: 'G-9' },
     drafts: [{
-      id: 'd1', title: '초안', revision: 1, ready: false,
+      id: 'D-1', title: '초안', revision: 1, ready: false,
       body: {
-        design: `${same} theora://design/2?project=alpha theora://goal/g-draft`,
-        tasks: [{ id: 't1', title: '작업', spec: 'theora://goal/g-spec' }],
+        design: `${same} theora://design/2?project=alpha theora://goal/G-2`,
+        tasks: [{ id: 'T-1', title: '작업', spec: 'theora://goal/G-3' }],
       },
     }],
     turns: [{ id: 10, text: '질문', answer, delivery: 'done', created_at: '2026-10-17T01:00:00Z', answered_at: '2026-10-17T01:00:05Z' }],
@@ -179,7 +179,7 @@ it('resolves theora:// project and Goal links across answer inline contexts and 
   document.addEventListener('click', follow);
   try {
     render(
-      <ChatPane target={{ kind: 'goal', goal: 'g-own', project: 'B' }} chat={detail.chat} detail={ready(detail)} active attention={false} />,
+      <ChatPane target={{ kind: 'goal', goal: 'G-9', project: 'B' }} chat={detail.chat} detail={ready(detail)} active attention={false} />,
       { wrapper: f.Wrapper },
     );
 
@@ -197,8 +197,8 @@ it('resolves theora:// project and Goal links across answer inline contexts and 
     expect([...answerNode.querySelectorAll('a')].some(a => a.getAttribute('href')?.includes('Gamma'))).toBe(false);
 
     // Clicking a Goal link in the answer opens that Goal workspace preserving source B.
-    await user.click(within(answerNode).getByRole('link', { name: 'Goal g-answer' }));
-    expect(location.pathname).toBe('/goal/g-answer');
+    await user.click(within(answerNode).getByRole('link', { name: 'Goal G-1' }));
+    expect(location.pathname).toBe('/goal/G-1');
     expect(new URLSearchParams(location.search).get('project')).toBe('A');
     expect(new URLSearchParams(location.search).get('source')).toBe('B');
 
@@ -233,8 +233,8 @@ it('resolves theora:// project and Goal links across answer inline contexts and 
     // Clicking a Goal link in the draft reader navigates and closes the modal.
     await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
     const goalDialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
-    await user.click(within(goalDialog).getByRole('link', { name: 'Goal g-draft' }));
-    expect(location.pathname).toBe('/goal/g-draft');
+    await user.click(within(goalDialog).getByRole('link', { name: 'Goal G-2' }));
+    expect(location.pathname).toBe('/goal/G-2');
     expect(new URLSearchParams(location.search).get('source')).toBe('B');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
   } finally {

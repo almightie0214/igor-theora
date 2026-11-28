@@ -26,10 +26,11 @@ function checked<T extends object>(next: T, previous?: T): T & { checkedAt: stri
 function Progress({ counts }: { counts: Counts }) {
   return <>{progress(counts.total, counts.done)}{!!counts.running && <> · <StatusIndicator status="running" /> {counts.running}</>}</>;
 }
-function CompareList({ rows, project, now }: { rows: readonly Comparison[]; project: string; now: number }) {
+function CompareList({ rows, project, projects, now }: { rows: readonly Comparison[]; project: string; projects: readonly ProjectPrefix[]; now: number }) {
   const navigate = useNavigate();
+  const label = (row: Comparison) => [goalLabel({ project, id: row.goal, seq: row.goal_seq }, projects), row.title].filter(Boolean).join(' · ');
   const columns: TableColumn<Comparison>[] = [
-    { id: 'compare', label: t('비교'), minWidth: 120, render: row => <a href={projectPath('/compare/report/' + row.id, project)}>{row.id}</a>, sortValue: row => row.id },
+    { id: 'compare', label: t('비교'), minWidth: 160, render: row => <a href={projectPath('/compare/report/' + row.goal, project)}>{label(row)}</a>, sortValue: row => row.goal_seq ?? row.goal },
     { id: 'arms', label: 'arm', minWidth: 160, render: row => row.arms.map(arm => `${arm.name} ${arm.provider}/${arm.model}`).join(' · '),
       sortValue: row => row.arms.map(arm => arm.name).join(' ') },
     { id: 'pairs', label: t('쌍'), kind: 'number', minWidth: 64, render: row => row.pairs, sortValue: row => row.pairs },
@@ -40,8 +41,8 @@ function CompareList({ rows, project, now }: { rows: readonly Comparison[]; proj
     { id: 'created', label: t('시각'), minWidth: 120, render: row => <TimeTag at={row.created_at} now={now} />, sortValue: row => row.created_at },
   ];
   return <DataTable label={t('비교 목록')} widthKey="compare-list" columns={columns} room="arms" saved={['compare', 'pairs', 'progress', 'result', 'created']}
-    onRowAction={id => navigate(projectPath('/compare/report/' + id, project))}
-    items={rows.map(row => ({ id: row.id, value: row, textValue: row.id }))} emptyState={<p>{t('비교가 없습니다.')}</p>} />;
+    onRowAction={goal => navigate(projectPath('/compare/report/' + goal, project))}
+    items={rows.map(row => ({ id: row.goal, value: row, textValue: label(row) }))} emptyState={<p>{t('비교가 없습니다.')}</p>} />;
 }
 function GoalControl({ data, project }: { data: Report; project: string }) {
   const api = useApi(), [pending, setPending] = useState<{ target: boolean; data: Report } | null>(null);
@@ -49,7 +50,7 @@ function GoalControl({ data, project }: { data: Report; project: string }) {
   const busy = !!pending;
   const action = data.stopped ? 'start' : 'stop', label = data.stopped ? t('시작') : t('일시정지');
   return <ConfirmDialog title={label} confirmLabel={label}
-    description={t('{0} 의 미완료 Task 전체를 {1}할까요?{2}', data.id, label, action === 'start' ? t(' 필요한 미완료 선행 Task도 함께 시작합니다.') : '')}
+    description={t('{0} 의 미완료 Task 전체를 {1}할까요?{2}', data.title || data.goal, label, action === 'start' ? t(' 필요한 미완료 선행 Task도 함께 시작합니다.') : '')}
     trigger={<IconButton label={busy ? (pending.target ? t('일시정지 중…') : t('시작 중…')) : label}
       icon={data.stopped ? 'play' : 'pause'} isBusy={busy} />}
     onConfirm={async () => {
@@ -62,10 +63,10 @@ function GoalControl({ data, project }: { data: Report; project: string }) {
 function ReportView({ data, project, projects, now }: { data: Report; project: string; projects: readonly ProjectPrefix[]; now: number }) {
   return <>
     <div className="compare-row"><a href={projectPath('/compare', project)}>{t('비교 목록')}</a>
-      <a href={projectPath('/goal/' + data.goal, project)}>{goalLabel({ project, id: data.goal, seq: data.goal_seq }, projects)}</a><h2>{data.id}</h2></div>
+      <a href={projectPath('/goal/' + data.goal, project)}>{goalLabel({ project, id: data.goal, seq: data.goal_seq }, projects)}</a><h2>{data.title || data.goal}</h2></div>
     <div className="compare-row"><span>{t('심판')}: {roleText(data.grader)}</span><span>{t('쌍 {0}', data.pairs_total)}</span>
       <Progress counts={data.tasks} /><TimeTag at={data.created_at} now={now} />
-      <a href={projectPath('/api/compare/report/' + data.id, project)} target="_blank" rel="noopener noreferrer">JSON</a>
+      <a href={projectPath('/api/compare/report/' + data.goal, project)} target="_blank" rel="noopener noreferrer">JSON</a>
       <GoalControl data={data} project={project} /></div>
     <ReportTables data={data} project={project} projects={projects} />
   </>;
@@ -85,11 +86,11 @@ function CompareContent({ read, report, project, projects, now, retry }: {
   read?: ReadState<CompareData>; report: string; project: string; projects: readonly ProjectPrefix[]; now: number; retry: () => void;
 }) {
   const data = read?.data;
-  const ids = data && 'compares' in data ? data.compares.map(row => row.id) : [];
+  const titles = data && 'compares' in data ? data.compares.map(row => row.title) : [];
   return <div className="compare-screen">
-    {!report && <HeaderTools create={<CreateComparison project={project} projects={projects} ids={ids} />} />}
+    {!report && <HeaderTools create={<CreateComparison project={project} projects={projects} titles={titles} />} />}
     <ReadStatus {...{ read, now, retry }} />
-    {data && ('compares' in data ? <CompareList rows={data.compares} project={project} now={now} /> : <ReportView data={data} project={project} projects={projects} now={now} />)}
+    {data && ('compares' in data ? <CompareList rows={data.compares} project={project} projects={projects} now={now} /> : <ReportView data={data} project={project} projects={projects} now={now} />)}
   </div>;
 }
 export function CompareScreen({ address }: ScreenProps) {

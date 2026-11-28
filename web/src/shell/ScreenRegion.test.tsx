@@ -88,7 +88,7 @@ async function mount(name: string, path: string) {
 it('retains the board list through legacy entry, Task selection and foreign sources, but isolates project drafts', async () => {
   const user = userEvent.setup(), f = await mount('board', '/?view=status&project=A');
   const field = screen.getByRole('textbox'); await user.type(field, 'board draft'); (field as HTMLTextAreaElement).setSelectionRange(1, 5);
-  for (const path of ['/task/g/t?from=tasks&project=A&source=A', '/task/peer/t?from=tasks&project=A&source=B', '/tasks?project=A']) {
+  for (const path of ['/task/G-1/T-1?from=tasks&project=A&source=A', '/task/G-2/T-1?from=tasks&project=A&source=B', '/tasks?project=A']) {
     await f.go(path); expect(screen.getByRole('textbox')).toBe(field); expect((field as HTMLTextAreaElement).value).toBe('board draft');
     expect((field as HTMLTextAreaElement).selectionStart).toBe(1); expect((field as HTMLTextAreaElement).selectionEnd).toBe(5);
   }
@@ -97,10 +97,10 @@ it('retains the board list through legacy entry, Task selection and foreign sour
   await f.go('/tasks?project=A'); expect(screen.getByRole('textbox')).toBe(field); expect((field as HTMLTextAreaElement).value).toBe('board draft');
 });
 it.each(['detail', 'design'])('preserves %s target and source draft isolation', async name => {
-  const user = userEvent.setup(), f = await mount(name, '/task/g/t?project=A&source=A');
+  const user = userEvent.setup(), f = await mount(name, '/task/G-1/T-1?project=A&source=A');
   const a = screen.getByRole('textbox'); await user.type(a, 'Task A');
-  await f.go('/task/g/other?project=A&source=A'); const b = screen.getByRole('textbox');
+  await f.go('/task/G-1/T-2?project=A&source=A'); const b = screen.getByRole('textbox');
   expect(b).not.toBe(a); expect((b as HTMLTextAreaElement).value).toBe(''); await user.type(b, 'Task B');
-  await f.go('/task/g/t?project=A&source=B'); expect(screen.getByRole('textbox')).not.toBe(a);
-  await f.go('/task/g/t?project=A&source=A'); expect(screen.getByRole('textbox')).toBe(a); expect((a as HTMLTextAreaElement).value).toBe('Task A');
+  await f.go('/task/G-1/T-1?project=A&source=B'); expect(screen.getByRole('textbox')).not.toBe(a);
+  await f.go('/task/G-1/T-1?project=A&source=A'); expect(screen.getByRole('textbox')).toBe(a); expect((a as HTMLTextAreaElement).value).toBe('Task A');
 });

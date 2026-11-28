@@ -88,10 +88,10 @@ func checkDesignCompareScope(t *testing.T) {
 		t.Fatal(out.Code, out.Body)
 	}
 	awaitSignal(t, wake)
-	if goals, err := sa.Goals(context.Background()); err != nil || consoleHasGoal(goals, "theora-compare-scope") {
+	if goals, err := sa.Goals(context.Background()); err != nil || consoleHasGoal(goals, "G-2") {
 		t.Fatal("comparison changed the console project", goals, err)
 	}
-	if goals, err := sb.Goals(context.Background()); err != nil || !consoleHasGoal(goals, "theora-compare-scope") {
+	if goals, err := sb.Goals(context.Background()); err != nil || !consoleHasGoal(goals, "G-2") {
 		t.Fatal("comparison did not land in the requested project", goals, err)
 	}
 }
@@ -115,7 +115,7 @@ func checkSavedCompareModels(t *testing.T) {
 	if _, code, err := c.compareAdd(context.Background(), []byte(shared), target); code != 200 || err != nil {
 		t.Fatal(code, err)
 	}
-	tasks, err := s.Tasks(context.Background(), "theora-compare-shared")
+	tasks, err := s.Tasks(context.Background(), "G-3")
 	if err != nil {
 		t.Fatal(err)
 	}

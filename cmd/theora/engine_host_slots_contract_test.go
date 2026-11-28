@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -63,7 +65,7 @@ func slotsEngineJobs(t *testing.T) {
 	}
 	close(model.exit)
 	third := hostCall(t, model.calls)
-	if !strings.Contains(third.CacheKey, "/waiting/t/a1/") {
+	if !strings.Contains(third.CacheKey, "/G-2/T-2/a1/") {
 		t.Fatal("slot return did not start the other project's waiting task", third.CacheKey)
 	}
 }
@@ -138,7 +140,9 @@ func slotsReducedLimit(t *testing.T) {
 func slotsPriority(t *testing.T) {
 	h, model := newHostFixture(t)
 	ctx := contractContext(t)
-	provider := &slotModel{model: model, held: make(chan hostRequest, 10), release: make(chan struct{})}
+	a, b := hostEntry(t, "one"), hostEntry(t, "two")
+	lowKey := fmt.Sprintf("project:%x/G-1/T-1/", sha256.Sum256([]byte(strings.ToLower(a.Path))))
+	provider := &slotModel{model: model, held: make(chan hostRequest, 10), release: make(chan struct{}), lowKey: lowKey}
 	build := h.build
 	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
 		deps, close, err := build(ctx, cfg, logger)
@@ -146,7 +150,6 @@ func slotsPriority(t *testing.T) {
 		deps.Provider = provider
 		return deps, close, err
 	}
-	a, b := hostEntry(t, "one"), hostEntry(t, "two")
 	hostSelectedTask(t, a, "low")
 	hostSelectedTask(t, b, "g")
 	hostRegistry(t, a, b)
@@ -155,7 +158,7 @@ func slotsPriority(t *testing.T) {
 	t.Cleanup(release)
 	first, second := hostHeld(t, ctx, provider.held), hostHeld(t, ctx, provider.held)
 	low, other := first, second
-	if strings.Contains(second.request.CacheKey, "/low/") {
+	if strings.Contains(second.request.CacheKey, lowKey) {
 		low, other = second, first
 	}
 	hostSelectedTask(t, a, "waiting")
@@ -163,18 +166,18 @@ func slotsPriority(t *testing.T) {
 	s, err := store.Open(filepath.Join(a.Path, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
 	defer s.Close()
-	ref := graph.TaskRef{GoalID: "low", ID: "t"}
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	before, err := s.TaskExecution(ctx, ref)
 	designOK(t, err)
 	otherStore, err := store.Open(filepath.Join(b.Path, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
 	defer otherStore.Close()
-	otherRef := graph.TaskRef{GoalID: "g", ID: "t"}
+	otherRef := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	otherBefore, err := otherStore.TaskExecution(ctx, otherRef)
 	designOK(t, err)
 	control, err := s.ExecutionControl(ctx)
 	designOK(t, err)
-	_, err = s.SetGoalPriority(ctx, []string{"high"}, control.Generation)
+	_, err = s.SetGoalPriority(ctx, []string{"G-3"}, control.Generation)
 	designOK(t, err)
 	project := h.projects[strings.ToLower(a.Path)]
 	designOK(t, project.engine.Tick(ctx))
@@ -188,7 +191,7 @@ func slotsPriority(t *testing.T) {
 	}
 	release()
 	started := hostHeld(t, ctx, provider.held)
-	if !strings.Contains(started.request.CacheKey, "/high/t/") {
+	if !strings.Contains(started.request.CacheKey, "/G-3/T-3/") {
 		t.Fatal("high priority task did not get the returned slot", started.request.CacheKey)
 	}
 	task, err := s.Task(ctx, ref)
@@ -197,7 +200,7 @@ func slotsPriority(t *testing.T) {
 		t.Fatal("natural completion did not finish the same attempt", task)
 	}
 	assertHostHeld(t, ctx, otherStore, otherRef, other.ctx, otherBefore)
-	waiting, err := s.Task(ctx, graph.TaskRef{GoalID: "waiting", ID: "t"})
+	waiting, err := s.Task(ctx, graph.TaskRef{GoalID: "G-2", ID: "T-2"})
 	designOK(t, err)
 	if waiting.Status == graph.Running || waiting.Attempt != 0 {
 		t.Fatal("lower priority candidate started first", waiting)
@@ -219,10 +222,11 @@ type slotModel struct {
 	model   *hostModel
 	held    chan hostRequest
 	release chan struct{}
+	lowKey  string
 }
 
 func (p *slotModel) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
-	if strings.Contains(req.CacheKey, "/low/t/") && strings.HasSuffix(req.CacheKey, "/reviewer") {
+	if strings.Contains(req.CacheKey, p.lowKey) && strings.HasSuffix(req.CacheKey, "/reviewer") {
 		return codex.Response{Status: "completed", Items: []codex.Item{{Kind: "function_call", Name: "submit_review", CallID: "review", Arguments: `{"verdict":"pass","findings":[],"summary":"checked","prior":[]}`}}}, nil
 	}
 	select {
@@ -230,7 +234,7 @@ func (p *slotModel) Complete(ctx context.Context, req codex.Request) (codex.Resp
 	case <-ctx.Done():
 		return codex.Response{}, ctx.Err()
 	}
-	if !strings.Contains(req.CacheKey, "/low/t/") {
+	if !strings.Contains(req.CacheKey, p.lowKey) {
 		return p.model.Complete(ctx, req)
 	}
 	select {

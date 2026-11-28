@@ -31,10 +31,10 @@ func TestWebCache(t *testing.T) {
 
 func checkWebCacheMerged(t *testing.T) {
 	f := newFixture(t, twoReviewTasks(), nil)
-	first := seedWebCache(t, f, "g1", "t1")
-	second := seedWebCache(t, f, "g1", "t2")
+	first := seedWebCache(t, f, "G-1", "T-1")
+	second := seedWebCache(t, f, "G-1", "T-2")
 	release := make(chan struct{})
-	f.provider.set("t2/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-2/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		select {
 		case <-release:
 			return writeSubmit("t2.txt", "implemented\n"), nil
@@ -42,7 +42,7 @@ func checkWebCacheMerged(t *testing.T) {
 			return codex.Response{}, ctx.Err()
 		}
 	})
-	f.until(func() bool { return f.task("t1").Status == graph.Done })
+	f.until(func() bool { return f.task("T-1").Status == graph.Done })
 	requireWebCacheAbsent(t, first)
 	requireWebCacheFile(t, second)
 	close(release)
@@ -53,9 +53,9 @@ func checkWebCacheMerged(t *testing.T) {
 
 func checkWebCacheRetry(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	dir := seedWebCache(t, f, "g1", "t1")
+	dir := seedWebCache(t, f, "G-1", "T-1")
 	entered, release := make(chan struct{}), make(chan struct{})
-	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(laneTerminal("submit")), nil
 		}
@@ -67,9 +67,9 @@ func checkWebCacheRetry(t *testing.T) {
 			return codex.Response{}, ctx.Err()
 		}
 	})
-	f.until(func() bool { task := f.task("t1"); return task.Attempt == 2 && task.Status == graph.Running })
+	f.until(func() bool { task := f.task("T-1"); return task.Attempt == 2 && task.Status == graph.Running })
 	awaitSignal(t, f.waitCtx, entered)
-	runs := runsAt(f.runs("t1"), "capture")
+	runs := runsAt(f.runs("T-1"), "capture")
 	if len(runs) != 1 || runs[0].Failure != graph.EmptyCandidate {
 		t.Fatal("first attempt did not fail at capture", runs)
 	}
@@ -80,22 +80,22 @@ func checkWebCacheRetry(t *testing.T) {
 
 func checkWebCacheReview(t *testing.T, pass bool) {
 	f := newFixture(t, twoReviewTasks(), nil)
-	dir := seedWebCache(t, f, "g1", "goal-review")
+	dir := seedWebCache(t, f, "G-1", "T-3")
 	if pass {
 		f.done()
-		if task := f.task("goal-review"); task.Attempt != 0 || task.Status != graph.Done {
+		if task := f.task("T-3"); task.Attempt != 0 || task.Status != graph.Done {
 			t.Fatal("Goal review PASS did not complete directly", task)
 		}
 		requireWebCacheAbsent(t, dir)
 		return
 	}
 	setGoalFindings(f)
-	f.provider.set("goal-review/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		<-ctx.Done()
 		return codex.Response{}, ctx.Err()
 	})
-	f.until(func() bool { return f.task("goal-review").Attempt == 1 })
-	runs := runsAt(f.runs("goal-review"), "goal_review")
+	f.until(func() bool { return f.task("T-3").Attempt == 1 })
+	runs := runsAt(f.runs("T-3"), "goal_review")
 	if len(runs) != 1 || runs[0].Status != "succeeded" || !strings.Contains(runs[0].Result, `"verdict":"changes_requested"`) {
 		t.Fatal("Goal review did not request changes", runs)
 	}
@@ -103,29 +103,29 @@ func checkWebCacheReview(t *testing.T, pass bool) {
 }
 
 func checkWebCacheReset(t *testing.T) {
-	tasks := []graph.Task{{ID: "done", Touches: []string{"done.txt"}}, {ID: "ready", Touches: []string{"ready.txt"}}, {ID: "paused", Touches: []string{"paused.txt"}}, {ID: "closed", Touches: []string{"closed.txt"}}}
+	tasks := []graph.Task{{ID: "T-1", Touches: []string{"done.txt"}}, {ID: "T-2", Touches: []string{"ready.txt"}}, {ID: "T-3", Touches: []string{"paused.txt"}}, {ID: "T-4", Touches: []string{"closed.txt"}}}
 	f := newFixture(t, tasks, nil)
-	for _, id := range []string{"done", "ready", "paused"} {
+	for _, id := range []string{"T-1", "T-2", "T-3"} {
 		f.transition(id, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	}
-	f.transition("done", graph.Event{Kind: graph.AttemptStarted})
-	f.transition("done", graph.Event{Kind: graph.AttemptMerged, Commit: f.base})
-	f.transition("paused", graph.Event{Kind: graph.AttemptStarted})
-	f.transition("paused", graph.Event{Kind: graph.UserStopped})
-	f.transition("closed", graph.Event{Kind: graph.Close, Reason: "not needed"})
-	for _, id := range []string{"done", "ready", "paused", "closed", "missing"} {
-		seedWebCache(t, f, "g1", id)
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptMerged, Commit: f.base})
+	f.transition("T-3", graph.Event{Kind: graph.AttemptStarted})
+	f.transition("T-3", graph.Event{Kind: graph.UserStopped})
+	f.transition("T-4", graph.Event{Kind: graph.Close, Reason: "not needed"})
+	for _, id := range []string{"T-1", "T-2", "T-3", "T-4", "missing"} {
+		seedWebCache(t, f, "G-1", id)
 	}
 	missingGoal := seedWebCache(t, f, "missing-goal", "missing")
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"done", "closed", "missing"} {
-		requireWebCacheAbsent(t, WebCacheDir(f.dir, "g1", id))
+	for _, id := range []string{"T-1", "T-4", "missing"} {
+		requireWebCacheAbsent(t, WebCacheDir(f.dir, "G-1", id))
 	}
 	requireWebCacheAbsent(t, filepath.Dir(missingGoal))
-	for _, id := range []string{"ready", "paused"} {
-		requireWebCacheFile(t, WebCacheDir(f.dir, "g1", id))
+	for _, id := range []string{"T-2", "T-3"} {
+		requireWebCacheFile(t, WebCacheDir(f.dir, "G-1", id))
 	}
 	// Reset is initialization, not a recurring cache walk.
 	late := seedWebCache(t, f, "missing-goal", "later")
@@ -145,14 +145,14 @@ func checkWebCacheResetAbsent(t *testing.T) {
 
 func checkWebCacheRemoveGoal(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	dir := seedWebCache(t, f, "g1", "t1")
-	other := seedWebCache(t, f, "other", "t1")
-	if err := RemoveGoalWebCache(f.dir, "g1"); err != nil {
+	dir := seedWebCache(t, f, "G-1", "T-1")
+	other := seedWebCache(t, f, "other", "T-1")
+	if err := RemoveGoalWebCache(f.dir, "G-1"); err != nil {
 		t.Fatal(err)
 	}
 	requireWebCacheAbsent(t, filepath.Dir(dir))
 	requireWebCacheFile(t, other)
-	if err := RemoveGoalWebCache(f.dir, "g1"); err != nil {
+	if err := RemoveGoalWebCache(f.dir, "G-1"); err != nil {
 		t.Fatal("absent cache removal", err)
 	}
 }

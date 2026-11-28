@@ -17,11 +17,11 @@ import (
 func caseConsoleLogEventDetail(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]},{"id":"other","title":"other","spec":"spec","touches":["other.txt"]}]}`))
+	goal, tasks, edges, err := graph.ParseNewGoalSpec([]byte(`{"title":"goal","spec":"spec","tasks":[{"title":"task","spec":"spec","touches":["t.txt"]},{"title":"other","spec":"spec","touches":["other.txt"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddGoal(context.Background(), goal, tasks, edges); err != nil {
+	if _, _, err := s.RegisterGoal(context.Background(), goal, tasks, edges); err != nil {
 		t.Fatal(err)
 	}
 	id := seedRun(t, s, "implement", 1)
@@ -55,7 +55,7 @@ func caseConsoleLogEventDetail(t *testing.T) {
 		}
 		seq := events[len(events)-1].Seq
 		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/g/t?event=%d", seq), nil))
+		handler.ServeHTTP(response, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/G-1/T-1?event=%d", seq), nil))
 		var body struct {
 			Seq                int64
 			Kind, Text, Format string
@@ -148,7 +148,7 @@ func checkConsoleBatchLog(t *testing.T, s *store.Store, id int64, handler http.H
 			continue
 		}
 		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/g/t?event=%d", seq), nil))
+		handler.ServeHTTP(response, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/G-1/T-1?event=%d", seq), nil))
 		var detail struct {
 			Text string
 			Diff json.RawMessage
@@ -161,7 +161,7 @@ func checkConsoleBatchLog(t *testing.T, s *store.Store, id int64, handler http.H
 
 func checkConsoleBatchSummary(t *testing.T, handler http.Handler, id, seq int64, want consoleRow) {
 	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/g/t?run=%d", id), nil))
+	handler.ServeHTTP(response, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/G-1/T-1?run=%d", id), nil))
 	var rows []struct{ Events []consoleRow }
 	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &rows) != nil || len(rows) != 1 {
 		t.Fatal(response.Code, response.Body.String())
@@ -209,14 +209,14 @@ func testConsoleDetailInput(t *testing.T, handler http.Handler) {
 		path string
 		code int
 	}{
-		{"/api/log/g/other?event=1", 404},
-		{"/api/log/g/t?event=999999", 404},
-		{"/api/log/g/t?event=1&after=0", 400},
-		{"/api/log/g/t?event=1&attempt=1", 400},
-		{"/api/log/g/t?event=1&run=1", 400},
-		{"/api/log/g/t?event=abc", 400},
-		{"/api/log/g/t?event=", 400},
-		{"/api/log/g/t?event=1&event=2", 400},
+		{"/api/log/G-1/T-2?event=1", 404},
+		{"/api/log/G-1/T-1?event=999999", 404},
+		{"/api/log/G-1/T-1?event=1&after=0", 400},
+		{"/api/log/G-1/T-1?event=1&attempt=1", 400},
+		{"/api/log/G-1/T-1?event=1&run=1", 400},
+		{"/api/log/G-1/T-1?event=abc", 400},
+		{"/api/log/G-1/T-1?event=", 400},
+		{"/api/log/G-1/T-1?event=1&event=2", 400},
 	}
 	for _, tc := range cases {
 		response := httptest.NewRecorder()
@@ -279,7 +279,7 @@ func checkConsoleGoalUpdateDiff(t *testing.T, s *store.Store, id int64, handler 
 				t.Fatal(err)
 			}
 			recorder := httptest.NewRecorder()
-			handler.ServeHTTP(recorder, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/g/t?event=%d", events[len(events)-1].Seq), nil))
+			handler.ServeHTTP(recorder, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/G-1/T-1?event=%d", events[len(events)-1].Seq), nil))
 			var body struct {
 				Text      string
 				DiffLines bool `json:"diff_lines"`
@@ -346,7 +346,7 @@ func checkConsoleLogModels(t *testing.T, s *store.Store, handler http.Handler) {
 			t.Fatal(err)
 		}
 		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/g/t?run=%d", id), nil))
+		handler.ServeHTTP(recorder, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/G-1/T-1?run=%d", id), nil))
 		var rows []struct {
 			Run   int64
 			Model *string

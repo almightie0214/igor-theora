@@ -44,10 +44,11 @@ it('does not autolink inside an explicit link label or code, and preserves exter
 const context = { project: 'A', projects: [{ id: 'A', name: '본체', current: true }, { id: 'B', name: 'Other' }] };
 it.each([
   ['theora://tasks', '/tasks?project=A'], ['theora://done?project=other', '/done?project=B'],
-  ['theora://task/goal/task?project=Other&run=12', '/task/goal/task?source=B&run=12'],
-  ['theora://design/123', '/design/123?source=A'], ['theora://goal/goal', '/projects'],
-  ['theora://settings/theme', '/settings/theme'], ['theora://compare/report/r-1', '/compare/report/r-1'],
-  ['theora://tasks?run=1', undefined], ['theora://task/g/t?run=0', undefined],
+  ['theora://task/G-1/T-2?project=Other&run=12', '/task/G-1/T-2?source=B&run=12'],
+  ['theora://design/123', '/design/123?source=A'], ['theora://goal/G-1', '/projects'],
+  ['theora://settings/theme', '/settings/theme'], ['theora://compare/report/G-3', '/compare/report/G-3'],
+  ['theora://task/goal/task', undefined], ['theora://goal/goal', undefined], ['theora://compare/report/r-1', undefined],
+  ['theora://tasks?run=1', undefined], ['theora://task/G-1/T-2?run=0', undefined],
   ['theora://tasks?project=missing', undefined], ['theora://tasks?project=Other&project=Other', undefined],
   ['theora://tasks?project=%xx', undefined], ['theora://unknown', undefined], ['theora://settings/unknown', undefined],
 ])('resolves local place %s with the original project/run constraints', (url, href) => {
@@ -55,9 +56,9 @@ it.each([
 });
 it('routes a Goal link through its owning screen callback, keeping native fallback when absent', async () => {
   const selections: string[] = [], user = userEvent.setup();
-  render(<Markdown text="theora://goal/goal" {...context} onGoal={(goal, source) => selections.push(source + '/' + goal)} />);
+  render(<Markdown text="theora://goal/G-1" {...context} onGoal={(goal, source) => selections.push(source + '/' + goal)} />);
   await user.click(screen.getByRole('link'));
-  expect(selections).toEqual(['A/goal']);
+  expect(selections).toEqual(['A/G-1']);
 });
 it('renders escaped pipes and supports a three-state table sort without turning text into markup', async () => {
   expect(markdownCells('| a\\|b | c |')).toEqual(['a|b', 'c']);

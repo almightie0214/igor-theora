@@ -40,13 +40,13 @@ func checkAttemptReturn(t *testing.T, state, entry string, kind graph.Failure) {
 	f, a, source := attemptAdviceFixture(t, "capture", kind, attemptReturnResult(kind))
 	seedAttemptReturn(t, f, a, source, state, entry)
 	returnReader(t, f)
-	prior, err := f.e.resume(f.ctx, f.task("t1"))
+	prior, err := f.e.resume(f.ctx, f.task("T-1"))
 	designOK(t, err)
 	if prior == nil || prior.choiceSource != source || prior.entry != "attempt_choice" {
 		t.Fatal("failure was reconstructed as implementation", prior)
 	}
-	designOK(t, f.e.start(f.ctx, ref(f.task("t1"))))
-	job := f.e.active[taskKey{"g1", "t1"}]
+	designOK(t, f.e.start(f.ctx, ref(f.task("T-1"))))
+	job := f.e.active[taskKey{"G-1", "T-1"}]
 	if job == nil {
 		t.Fatal("choice job not admitted")
 	}
@@ -67,23 +67,23 @@ func checkAttemptReturnSplit(t *testing.T) { synctest.Test(t, bubblecheckAttempt
 
 func bubblecheckAttemptReturnSplit(t *testing.T) {
 	f, a, second := splitRetryFixture(t, "id corrected")
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, requestText(req), "Kind: failure")
 		return response(attemptAdviceReply(flowRequestID(req), "split")), nil
 	})
-	prior, err := f.e.resume(f.ctx, f.task("t1"))
+	prior, err := f.e.resume(f.ctx, f.task("T-1"))
 	designOK(t, err)
 	if prior == nil || prior.choiceSource != second {
 		t.Fatal("split source was not admitted", prior)
 	}
 	designOK(t, f.e.start(f.ctx, ref(a.task)))
-	job := f.e.active[taskKey{"g1", "t1"}]
+	job := f.e.active[taskKey{"G-1", "T-1"}]
 	if job == nil {
 		t.Fatal("split job not admitted")
 	}
 	awaitAttempt(f, job)
 	designOK(t, f.e.collect(f.ctx))
-	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 3 {
+	if task := f.task("T-1"); task.Status != graph.Pending || task.Attempt != 3 {
 		t.Fatal("exhausted retry did not split", task, f.log.String())
 	}
 	if countAttemptAdvice(t, f, second, true) != 1 {
@@ -98,7 +98,7 @@ func bubblecheckAttemptReturnSplit(t *testing.T) {
 
 // openCaptureFailure records the attempt's prepare and a failed capture, as a real attempt does.
 func openCaptureFailure(t *testing.T, f *fixture) int64 {
-	task := f.task("t1")
+	task := f.task("T-1")
 	path, branch := f.e.taskTree(task, task.Attempt)
 	prepare, err := f.db.StartRun(f.ctx, store.Run{GoalID: task.GoalID, TaskID: task.ID, Attempt: task.Attempt, Round: 1, Stage: "prepare", Worktree: path, StartedAt: f.clock.Now()})
 	if err != nil {
@@ -135,7 +135,7 @@ func checkAttemptReturnExcluded(t *testing.T) {
 			if out.err == nil {
 				t.Fatal("nonconsuming source produced a choice", out)
 			}
-			if countAttemptAdvice(t, f, source, false) != 0 || f.provider.count("t1/reviewer") != 0 || f.task("t1").Attempt != 1 {
+			if countAttemptAdvice(t, f, source, false) != 0 || f.provider.count("T-1/reviewer") != 0 || f.task("T-1").Attempt != 1 {
 				t.Fatal("nonconsuming request produced a judgment")
 			}
 		}))
@@ -147,30 +147,30 @@ func seedAttemptReturn(t *testing.T, f *fixture, a *attemptState, source int64, 
 		_, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), source, f.clock.Now())
 		designOK(t, err)
 	}
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, requestText(req), "Parent run: ", "Kind: failure")
 		return response(attemptAdviceReply(flowRequestID(req), "continue")), nil
 	})
 	if entry == "paused" {
-		scopeSQL(t, f, "UPDATE tasks SET status='paused',pause_reason='user_stop' WHERE goal_id='g1' AND id='t1'")
+		scopeSQL(t, f, "UPDATE tasks SET status='paused',pause_reason='user_stop' WHERE goal_id='G-1' AND id='T-1'")
 	}
 	if entry == "ready" {
-		scopeSQL(t, f, "UPDATE tasks SET status='ready' WHERE goal_id='g1' AND id='t1'")
+		scopeSQL(t, f, "UPDATE tasks SET status='ready' WHERE goal_id='G-1' AND id='T-1'")
 	}
 }
 
 func checkRetriedChoice(t *testing.T, f *fixture, source int64) {
-	if task := f.task("t1"); task.Status != graph.ReadyStatus || task.Attempt != 2 {
+	if task := f.task("T-1"); task.Status != graph.ReadyStatus || task.Attempt != 2 {
 		t.Fatal(task)
 	}
-	if f.provider.count("t1/implementer") != 0 || f.provider.count("t1/reviewer") != 0 {
+	if f.provider.count("T-1/implementer") != 0 || f.provider.count("T-1/reviewer") != 0 {
 		t.Fatal("implementation bypass or rejudgment")
 	}
 	if countAttemptAdvice(t, f, source, true) != 1 {
 		t.Fatal("application not exactly once")
 	}
 	returnReader(t, f)
-	if pending, err := f.db.PendingAttemptChoice(f.ctx, ref(f.task("t1"))); err != nil || pending != 0 {
+	if pending, err := f.db.PendingAttemptChoice(f.ctx, ref(f.task("T-1"))); err != nil || pending != 0 {
 		t.Fatal("applied choice repeated", pending, err)
 	}
 }
@@ -190,7 +190,7 @@ func continueAttemptChoices(t *testing.T, f *fixture) {
 	designOK(t, f.e.Reset(f.ctx))
 	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Write only the smaller prerequisite tasks. ", 110))
 	f.write(".theora/roles/advisor/tools.md", "Read only; end with submit_advice.")
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if id := flowRequestID(req); id != 0 {
 			return response(attemptAdviceReply(id, "split")), nil
 		}
@@ -227,7 +227,7 @@ func checkAttemptReturnStale(t *testing.T) {
 			f, a, source := attemptAdviceFixture(t, "capture", graph.EmptyCandidate, `{}`)
 			_, err := f.db.RecordAttemptAdvice(f.ctx, ref(a.task), source, f.clock.Now())
 			designOK(t, err)
-			scopeSQL(t, f, "UPDATE tasks SET "+mutation+" WHERE goal_id='g1' AND id='t1'")
+			scopeSQL(t, f, "UPDATE tasks SET "+mutation+" WHERE goal_id='G-1' AND id='T-1'")
 			out := f.e.returnAttempt(f.ctx, &attemptState{task: a.task, choiceSource: source})
 			if mutation == "execution_selected=0" {
 				if out.err != nil || out.event.Failure != graph.Interrupted {
@@ -236,7 +236,7 @@ func checkAttemptReturnStale(t *testing.T) {
 			} else if out.err == nil {
 				t.Fatal("stale authority was accepted", out)
 			}
-			if f.provider.requestCount() != 0 || f.task("t1").Attempt != 1 {
+			if f.provider.requestCount() != 0 || f.task("T-1").Attempt != 1 {
 				t.Fatal("stale choice ran", out)
 			}
 		}))
@@ -247,21 +247,21 @@ func checkAttemptReturnProduction(t *testing.T) { synctest.Test(t, bubblecheckAt
 
 func bubblecheckAttemptReturnProduction(t *testing.T) {
 	f := flowFixture(t)
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return response(attemptAdviceReply(flowRequestID(req), "split")), nil
 	})
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(laneTerminal("submit")), nil
 	})
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	out := f.e.attempt(f.ctx, f.task("t1"), nil)
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	out := f.e.attempt(f.ctx, f.task("T-1"), nil)
 	if out.err != nil {
 		t.Fatal(out.err)
 	}
-	designOK(t, f.e.applyCompleted(f.ctx, f.task("t1"), out))
-	task := f.task("t1")
-	if task.Attempt != 2 || task.Status != graph.ReadyStatus || f.provider.count("t1/reviewer") != 0 {
+	designOK(t, f.e.applyCompleted(f.ctx, f.task("T-1"), out))
+	task := f.task("T-1")
+	if task.Attempt != 2 || task.Status != graph.ReadyStatus || f.provider.count("T-1/reviewer") != 0 {
 		t.Fatal("first exhausted failure did not retry the next attempt", task)
 	}
 	notices, err := f.db.FailureChoiceNotices(f.ctx)

@@ -84,7 +84,7 @@ func addGoalFromGit(ctx context.Context, s *store.Store, path, project string, s
 	if err != nil {
 		return 1, fmt.Errorf("read goal: %w", err)
 	}
-	goal, tasks, edges, err := graph.ParseGoalSpec(data)
+	goal, tasks, edges, err := graph.ParseNewGoalSpec(data)
 	if err != nil {
 		return 2, goalSpecErrorFromGit(ctx, project, data, err, metadata)
 	}
@@ -94,7 +94,7 @@ func addGoalFromGit(ctx context.Context, s *store.Store, path, project string, s
 		}
 		return 1, err
 	}
-	err = s.AddGoal(ctx, goal, tasks, edges)
+	created, _, err := s.RegisterGoal(ctx, goal, tasks, edges)
 	var invalid *graph.SpecError
 	if errors.As(err, &invalid) {
 		return 2, err
@@ -114,7 +114,7 @@ func addGoalFromGit(ctx context.Context, s *store.Store, path, project string, s
 		if width.Warn() {
 			prefix = "WARN "
 		}
-		fmt.Fprintf(stderr, "%sGoal %s %s\n", prefix, goal.ID, width.String())
+		fmt.Fprintf(stderr, "%sGoal %s %s\n", prefix, created.ID, width.String())
 	}
 	return resultCode(err), err
 }
@@ -193,11 +193,11 @@ func updateGoal(ctx context.Context, s *store.Store, path, project string, out i
 }
 
 func taskReference(text string) (graph.TaskRef, error) {
-	parts := strings.Split(text, "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return graph.TaskRef{}, errors.New("expected <goal>/<task>")
+	ref, ok := graph.ParseTaskRef(text)
+	if !ok {
+		return graph.TaskRef{}, errors.New("expected G-<n>/T-<m>")
 	}
-	return graph.TaskRef{GoalID: parts[0], ID: parts[1]}, nil
+	return ref, nil
 }
 
 type taskCommandMessage struct {
@@ -209,7 +209,7 @@ func (e taskCommandMessage) Error() string { return e.text }
 func (e taskCommandMessage) Unwrap() error { return e.cause }
 
 func taskCommand(ctx context.Context, s *store.Store, a arguments) (int, error) {
-	ref, err := resolveTaskArg(ctx, s, a.values[0])
+	ref, err := resolveTaskArg(ctx, s, goalNumbers(a.project), a.values[0])
 	if err != nil {
 		return 2, err
 	}

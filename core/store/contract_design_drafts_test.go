@@ -33,35 +33,34 @@ func checkDesignDraftDependencyLists(t *testing.T) {
 		name, field string
 		want        []string
 	}{
-		{"omitted", "", []string{"a", "b"}},
-		{"empty", `,"deps":[]`, []string{"a", "b"}},
-		{"nonempty", `,"deps":["b","other/t"]`, []string{"b", "other/t"}},
+		{"omitted", "", []string{"T-3", "T-4"}},
+		{"empty", `,"deps":[]`, []string{"T-3", "T-4"}},
+		{"nonempty", `,"deps":["T-4","G-1/T-1"]`, []string{"T-4", "G-1/T-1"}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s := newStore(t)
 			ctx, at := context.Background(), designAt()
-			addGoalText(t, s, `{"id":"other","title":"Other","spec":"s","tasks":[{"id":"t","title":"T","spec":"s","touches":["core/"]}]}`)
-			base := strings.Replace(readyCard, `"touches":["sample.go"]`, `"deps":["a","b"],"touches":["sample.go"]`, 1)
-			base = strings.TrimSuffix(base, "]}") + `,{"id":"a","title":"A","spec":"s","touches":["core/"]},{"id":"b","title":"B","spec":"s","touches":["core/"]}]}`
+			addGoalText(t, s, `{"title":"Other","spec":"s","tasks":[{"title":"T","spec":"s","touches":["core/"]}]}`)
+			base := strings.Replace(readyCard, `"touches":["sample.go"]`, `"deps":["2","3"],"touches":["sample.go"]`, 1)
+			base = strings.TrimSuffix(base, "]}") + `,{"title":"A","spec":"s","touches":["core/"]},{"title":"B","spec":"s","touches":["core/"]}]}`
 			addGoalText(t, s, base)
 			chat := readyDraft(t, s)
-			card := strings.Replace(readyCard, `"title":"Work"`, `"title":"Work"`+row.field, 1)
-			card = strings.TrimSuffix(card, "]}") + `,{"id":"b","title":"B","spec":"s","touches":["core/"]}]}`
+			card := fmt.Sprintf(`{"id":"G-2","title":"Ready design","spec":"design spec","tasks":[{"id":"T-2","title":"Work"%s,"spec":"work spec","touches":["sample.go"],"allowed":["sample.go"]},{"id":"T-4","title":"B","spec":"s","touches":["core/"]}]}`, row.field)
 			_, revision, err := s.seedDesignDraft(ctx, chat, "D-1", []byte(card), at)
 			designError(t, err, nil)
 			draftPass(t, s, chat, revision, "pass", "done", "")
 			goalID, _, err := s.RegisterReadyDesign(ctx, chat, "D-1", revision, at)
 			designError(t, err, nil)
-			if goalID != "ready" {
+			if goalID != "G-2" {
 				t.Fatalf("goalID = %q", goalID)
 			}
 			tx, err := s.db.BeginTx(ctx, nil)
 			designError(t, err, nil)
-			deps, err := readGoalDeps(ctx, tx, "ready")
+			deps, err := readGoalDeps(ctx, tx, "G-2")
 			designError(t, err, nil)
 			designError(t, tx.Rollback(), nil)
-			if !samePrefixes(deps["work"], row.want) || !reflect.DeepEqual(deps["goal-review"], []string{"a", "b", "work"}) {
-				t.Fatalf("registered deps: %v; want work=%v and omitted review intact", deps, row.want)
+			if !samePrefixes(deps["T-2"], row.want) || !reflect.DeepEqual(deps["T-5"], []string{"T-2", "T-3", "T-4"}) {
+				t.Fatalf("registered deps: %v; want T-2=%v and omitted review intact", deps, row.want)
 			}
 		})
 	}
@@ -133,14 +132,14 @@ func checkDesignDraftRevisions(t *testing.T, s *Store, chat int64) {
 func checkDesignDraftLinkedUpdate(t *testing.T, s *Store, chat int64, at time.Time) {
 	ctx := context.Background()
 	addGoalText(t, s, seqGoal("registered", "work"))
-	if _, err := s.db.Exec(`UPDATE design_drafts SET goal_id='registered' WHERE chat_id=? AND id='D-1'`, chat); err != nil {
+	if _, err := s.db.Exec(`UPDATE design_drafts SET goal_id='G-1' WHERE chat_id=? AND id='D-1'`, chat); err != nil {
 		t.Fatal(err)
 	}
 	_, revision, err := s.seedDesignDraft(ctx, chat, "D-1", []byte(`{"title":"edited"}`), at)
 	designError(t, err, nil)
 	drafts, err := s.DesignDrafts(ctx, chat)
 	designError(t, err, nil)
-	if revision != 4 || drafts[0].GoalID != "registered" || drafts[1].GoalID != "" || string(drafts[0].Body) != `{"title":"edited"}` {
+	if revision != 4 || drafts[0].GoalID != "G-1" || drafts[1].GoalID != "" || string(drafts[0].Body) != `{"title":"edited"}` {
 		t.Fatalf("draft links = %+v", drafts)
 	}
 }
@@ -177,7 +176,7 @@ func checkDesignDraftAfterRegistration(t *testing.T, s *Store, chat int64, at ti
 	}
 }
 
-const readyCard = `{"id":"ready","title":"Ready design","spec":"design spec","tasks":[{"id":"work","title":"Work","spec":"work spec","touches":["sample.go"],"allowed":["sample.go"]}]}`
+const readyCard = `{"title":"Ready design","spec":"design spec","tasks":[{"title":"Work","spec":"work spec","touches":["sample.go"],"allowed":["sample.go"]}]}`
 
 func draftPass(t *testing.T, s *Store, chat, revision int64, verdict, delivery, failure string) int64 {
 	result := fmt.Sprintf(`{"draft":"D-1","revision":%d,"review":{"verdict":%q}}`, revision, verdict)
@@ -277,23 +276,24 @@ func checkReadyRegistration(t *testing.T, s *Store, chat, passRun int64) {
 	}
 	goalID, card, err := s.RegisterReadyDesign(ctx, chat, "D-1", 1, at)
 	designError(t, err, nil)
-	if goalID != "ready" || string(card) != readyCard {
-		t.Fatal(goalID, string(card))
+	parsedGoal, parsedTasks, _, parseErr := graph.ParseGoalSpec(card)
+	if goalID != "G-1" || parseErr != nil || parsedGoal.ID != "G-1" || len(parsedTasks) != 1 || parsedTasks[0].ID != "T-1" {
+		t.Fatal(goalID, string(card), parseErr)
 	}
 	var title string
-	designError(t, s.db.QueryRow(`SELECT title FROM goals WHERE id='ready'`).Scan(&title), nil)
+	designError(t, s.db.QueryRow(`SELECT title FROM goals WHERE id='G-1'`).Scan(&title), nil)
 	if title != "Ready design" {
 		t.Fatal(title)
 	}
 	var answer, notice string
 	var unread int
 	designError(t, s.db.QueryRow(`SELECT answer,notice,unread FROM design_turns WHERE chat_id=? AND kind='review' AND run_id=?`, chat, passRun).Scan(&answer, &notice, &unread), nil)
-	if answer != "PASS" || notice != "Goal ready를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)." || unread != 0 {
+	if answer != "PASS" || notice != "Goal G-1를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)." || unread != 0 {
 		t.Fatalf("answer=%q notice=%q unread=%d", answer, notice, unread)
 	}
 	_, _, err = s.RegisterReadyDesign(ctx, chat, "D-1", 1, at)
 	designError(t, err, ErrDesignNotReady)
-	if notice := turnNotice(t, s, chat, passRun); notice != "Goal ready를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)." {
+	if notice := turnNotice(t, s, chat, passRun); notice != "Goal G-1를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)." {
 		t.Fatalf("notice after refused re-registration = %q", notice)
 	}
 }
@@ -325,9 +325,9 @@ func checkDesignDraftRegisterOnce(t *testing.T) {
 		run := draftPass(t, s, chat, revision, "pass", "done", "")
 		tx, err := s.db.Begin()
 		designError(t, err, nil)
-		goalID, err := writeDesignGoal(context.Background(), tx, chat, []byte(readyCard))
+		goalID, _, err := writeDesignGoal(context.Background(), tx, chat, []byte(readyCard))
 		designError(t, err, nil)
-		if goalID != "ready" {
+		if goalID != "G-1" {
 			t.Fatalf("goalID = %q", goalID)
 		}
 		_, err = tx.Exec(`UPDATE design_drafts SET registered_run=? WHERE chat_id=? AND id='D-1'`, run, chat)
@@ -336,7 +336,7 @@ func checkDesignDraftRegisterOnce(t *testing.T) {
 				t.Fatalf("duplicate update: %v", err)
 			}
 			designError(t, tx.Rollback(), nil)
-			designError(t, s.db.QueryRow(`SELECT count(*) FROM goals WHERE id='ready'`).Scan(&count), nil)
+			designError(t, s.db.QueryRow(`SELECT count(*) FROM goals WHERE id='G-1'`).Scan(&count), nil)
 			if count != 0 {
 				t.Fatal("Goal write survived aborted transaction")
 			}
@@ -356,32 +356,32 @@ func checkDesignDraftCrossChatUpdate(t *testing.T) {
 	ctx, at := context.Background(), designAt()
 	b, turn := newDesignChat(t, s, "B", at)
 	designError(t, s.AnswerDesignTurn(ctx, turn, 17, "answer", DesignTurnMeta{}, at), nil)
-	bDraft, first := passDraftCard(t, s, b, "", "g", "B1", "a", 1)
+	bDraft, first := passDraftCard(t, s, b, "", "", "B1", "", 1)
 	goalID, _, err := s.RegisterReadyDesign(ctx, b, bDraft, 1, at)
 	designError(t, err, nil)
-	if goalID != "g" {
+	if goalID != "G-1" {
 		t.Fatalf("goalID = %q", goalID)
 	}
-	original, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "a"})
+	original, err := s.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	designError(t, err, nil)
-	passDraftCard(t, s, b, bDraft, "g", "B2", "a", 2)
+	passDraftCard(t, s, b, bDraft, "G-1", "B2", "T-1", 2)
 	bDrafts, err := s.DesignDrafts(ctx, b)
 	designError(t, err, nil)
-	if len(bDrafts) != 1 || bDrafts[0].ID != "D-1" || bDrafts[0].Revision != 2 || bDrafts[0].GoalID != "g" || bDrafts[0].RegisteredRun != first {
+	if len(bDrafts) != 1 || bDrafts[0].ID != "D-1" || bDrafts[0].Revision != 2 || bDrafts[0].GoalID != "G-1" || bDrafts[0].RegisteredRun != first {
 		t.Fatalf("B before update: %+v", bDrafts)
 	}
 	bChat, bTurns := readDesignChat(t, s, b)
-	assertGoalRoom(t, bChat, "g", "B1")
+	assertGoalRoom(t, bChat, "G-1", "B1")
 	a, turn := newDesignChat(t, s, "A", at)
 	designError(t, s.AnswerDesignTurn(ctx, turn, 17, "answer", DesignTurnMeta{}, at), nil)
-	aDraft, aPass := passDraftCard(t, s, a, "", "g", "A", "b", 1)
+	aDraft, aPass := passDraftCard(t, s, a, "", "G-1", "A", "", 1)
 	_, _, err = s.RegisterReadyDesign(ctx, a, aDraft, 1, at)
 	designError(t, err, nil)
-	goal, err := s.Goal(ctx, "g")
+	goal, err := s.Goal(ctx, "G-1")
 	designError(t, err, nil)
-	tasks, err := s.Tasks(ctx, "g")
+	tasks, err := s.Tasks(ctx, "G-1")
 	designError(t, err, nil)
-	if goal.Title != "A" || len(tasks) != 3 || !reflect.DeepEqual(tasks[0], original) || tasks[1].ID != "b" || tasks[2].ID != "goal-review" {
+	if goal.Title != "A" || len(tasks) != 3 || !reflect.DeepEqual(tasks[0], original) || tasks[1].ID != "T-2" || tasks[2].ID != "T-3" || !tasks[2].GoalReview {
 		t.Fatalf("cross-chat Goal: %+v, tasks: %+v", goal, tasks)
 	}
 	bChat.Title = fmt.Sprintf("G-%d · A", bChat.GoalSeq)
@@ -399,7 +399,7 @@ func assertCrossChatDraftA(t *testing.T, s *Store, a, aPass int64) {
 	}
 	aDrafts, err := s.DesignDrafts(context.Background(), a)
 	designError(t, err, nil)
-	if len(aDrafts) != 1 || aDrafts[0].GoalID != "g" || aDrafts[0].RegisteredRun != aPass {
+	if len(aDrafts) != 1 || aDrafts[0].GoalID != "G-1" || aDrafts[0].RegisteredRun != aPass {
 		t.Fatalf("A registration: %+v", aDrafts)
 	}
 }
@@ -418,27 +418,27 @@ func checkDesignDraftGoalRoom(t *testing.T) {
 	draftPass(t, s, b, 1, "pass", "done", "")
 	_, _, err := s.RegisterReadyDesign(ctx, b, "D-1", 1, at)
 	designError(t, err, nil)
-	secondDraft, _ := passDraftCard(t, s, b, "", "second", "Second", "work", 1)
+	secondDraft, _ := passDraftCard(t, s, b, "", "", "Second", "", 1)
 	_, _, err = s.RegisterReadyDesign(ctx, b, secondDraft, 1, at)
 	designError(t, err, nil)
 	addGoalText(t, s, seqGoal("from-cli", "work"))
 	a := readyDraft(t, s)
-	for _, id := range []string{"second", "from-cli"} {
-		draftID, _ := passDraftCard(t, s, a, "", id, "Updated", "work", 1)
+	for _, target := range []struct{ goal, task string }{{"G-2", "T-2"}, {"G-3", "T-3"}} {
+		draftID, _ := passDraftCard(t, s, a, "", target.goal, "Updated", target.task, 1)
 		_, _, err = s.RegisterReadyDesign(ctx, a, draftID, 1, at)
 		designError(t, err, nil)
 	}
 	first, _ := readDesignChat(t, s, b)
 	second, _ := readDesignChat(t, s, a)
-	if first.GoalID != "ready" || second.GoalID != "" {
+	if first.GoalID != "G-1" || second.GoalID != "" {
 		t.Fatal("second registration or existing Goal update changed room links", first, second)
 	}
-	input, err := s.AcceptDesignTurn(ctx, 0, DesignTurnInput{GoalID: "second", Text: "open"}, at)
+	input, err := s.AcceptDesignTurn(ctx, 0, DesignTurnInput{GoalID: "G-2", Text: "open"}, at)
 	designError(t, err, nil)
 	if input.ChatID == a || input.ChatID == b {
 		t.Fatal("first use did not make an independent room for second Goal", input)
 	}
-	ref := graph.TaskRef{GoalID: "ready", ID: "work"}
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	question := goalRoomQuestion(t, s, ref)
 	chat, turn, err := s.CompleteTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
 	designError(t, err, nil)
@@ -454,9 +454,9 @@ func checkEarlierDraftPass(t *testing.T, s *Store, a, b int64, bDraft string, ta
 	aChat, aTurns := readDesignChat(t, s, a)
 	_, _, err = s.RegisterReadyDesign(ctx, b, bDraft, 2, at)
 	designError(t, err, nil)
-	goal, err := s.Goal(ctx, "g")
+	goal, err := s.Goal(ctx, "G-1")
 	designError(t, err, nil)
-	after, err := s.Tasks(ctx, "g")
+	after, err := s.Tasks(ctx, "G-1")
 	designError(t, err, nil)
 	if goal.Title != "B2" || !reflect.DeepEqual(after, tasks) {
 		t.Fatalf("earlier PASS registered last: %+v, tasks: %+v", goal, after)
@@ -464,7 +464,7 @@ func checkEarlierDraftPass(t *testing.T, s *Store, a, b int64, bDraft string, ta
 	checkDraftChatUnchanged(t, s, a, aDrafts, aChat, aTurns)
 	_, _, err = s.RegisterReadyDesign(ctx, b, bDraft, 2, at)
 	designError(t, err, ErrDesignNotReady)
-	unchanged, err := s.Goal(ctx, "g")
+	unchanged, err := s.Goal(ctx, "G-1")
 	designError(t, err, nil)
 	if !reflect.DeepEqual(unchanged, goal) {
 		t.Fatalf("duplicate registration changed Goal: %+v", unchanged)
@@ -473,7 +473,15 @@ func checkEarlierDraftPass(t *testing.T, s *Store, a, b int64, bDraft string, ta
 
 func passDraftCard(t *testing.T, s *Store, chat int64, draftID, goalID, title, task string, want int64) (string, int64) {
 	ctx, at := context.Background(), designAt()
-	card := fmt.Sprintf(`{"id":%q,"title":%q,"spec":"Goal spec","tasks":[{"id":%q,"title":"Task","spec":"Task spec","touches":["sample.go"],"allowed":["sample.go"]}]}`, goalID, title, task)
+	goalField := ""
+	if goalID != "" {
+		goalField = fmt.Sprintf(`"id":%q,`, goalID)
+	}
+	taskField := ""
+	if task != "" {
+		taskField = fmt.Sprintf(`"id":%q,`, task)
+	}
+	card := fmt.Sprintf(`{%s"title":%q,"spec":"Goal spec","tasks":[{%s"title":"Task","spec":"Task spec","touches":["sample.go"],"allowed":["sample.go"]}]}`, goalField, title, taskField)
 	id, revision, err := s.seedDesignDraft(ctx, chat, draftID, []byte(card), at)
 	designError(t, err, nil)
 	if revision != want {
@@ -498,11 +506,12 @@ func checkDraftChatUnchanged(t *testing.T, s *Store, chat int64, drafts []Design
 func checkCrossChatDraftRefusals(t *testing.T, s *Store, chat int64) {
 	ctx, at := context.Background(), designAt()
 	addGoalText(t, s, seqGoal("h", "work"))
-	designError(t, completeGoal(t, s, "h"), nil)
+	designError(t, completeGoal(t, s, "G-2"), nil)
 	// Keep the comparison Goal unfinished so DesignGoalUpdatable, not completion, must refuse it.
-	designError(t, s.AddGoal(ctx, graph.Goal{ID: "cmp-goal", Title: "Compare", Spec: "Compare", Compare: true}, []graph.Task{{GoalID: "cmp-goal", ID: "work", Title: "Work", Spec: "Work", Status: graph.ReadyStatus, Touches: []string{"sample.go"}, Allowed: []string{"sample.go"}}}, nil), nil)
-	for _, id := range []string{"h", "cmp-goal"} {
-		draftID, _ := passDraftCard(t, s, chat, "", id, "replacement", "work", 1)
+	designError(t, s.AddGoal(ctx, graph.Goal{Title: "Compare", Spec: "Compare", Compare: true}, []graph.Task{{Title: "Work", Spec: "Work", Status: graph.ReadyStatus, Touches: []string{"sample.go"}, Allowed: []string{"sample.go"}}}, nil), nil)
+	for _, target := range []struct{ goal, task string }{{"G-2", "T-4"}, {"G-3", "T-5"}} {
+		id := target.goal
+		draftID, _ := passDraftCard(t, s, chat, "", id, "replacement", target.task, 1)
 		before, err := s.Goal(ctx, id)
 		designError(t, err, nil)
 		tasks, err := s.Tasks(ctx, id)
@@ -513,7 +522,7 @@ func checkCrossChatDraftRefusals(t *testing.T, s *Store, chat int64) {
 		if err == nil {
 			t.Fatalf("registered %s", id)
 		}
-		if id == "h" {
+		if id == "G-2" {
 			var spec *graph.SpecError
 			if !errors.As(err, &spec) || spec.Rule != "goal_completed" {
 				t.Fatalf("completed Goal error: %v", err)

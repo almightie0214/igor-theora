@@ -190,7 +190,7 @@
   "사진 바꾸기": "Change photo",
   "PNG·JPEG·WebP 사진을 골라 주세요.": "Choose a PNG, JPEG, or WebP photo.",
   "제거": "Remove",
-  "대문자 1~3자 · T 제외 · 다른 프로젝트와 겹칠 수 없음": "1–3 uppercase letters · Not T · Must be unique across projects",
+  "대문자 1~3자 · G·T 제외 · 다른 프로젝트와 겹칠 수 없음": "1–3 uppercase letters · Not G or T · Must be unique across projects",
   "이름·경계·규칙은 다음 턴부터, 기본 범위는 새 대화부터 적용됩니다.": "Name, boundary, and rules apply from the next turn; default scope applies to new chats.",
   "이 턴이 바꾼 파일을 되돌릴까요? 뒤에 바뀐 파일은 건너뜁니다.": "Revert files changed by this turn? Files changed afterward will be skipped.",
   "종류": "Kind",

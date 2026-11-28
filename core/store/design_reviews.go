@@ -133,7 +133,7 @@ func (s *Store) BeginDesignReviewRegistration(ctx context.Context, chat, turn, r
 		}
 		return "", false, ErrDesignSteered
 	}
-	goalID, started, err = registerDesignDraft(ctx, tx, chat, run, revision, draft, at)
+	goalID, _, started, err = registerDesignDraft(ctx, tx, chat, run, revision, draft, at)
 	if err != nil {
 		return goalID, false, err
 	}
@@ -205,40 +205,46 @@ func designRegisteredRevision(ctx context.Context, tx *sql.Tx, chat int64, draft
 	return revision.Int64, nil
 }
 
-func registerDesignDraft(ctx context.Context, tx *sql.Tx, chat, run, revision int64, draft string, at time.Time) (string, bool, error) {
+func registerDesignDraft(ctx context.Context, tx *sql.Tx, chat, run, revision int64, draft string, at time.Time) (string, []byte, bool, error) {
 	var body, existingGoal string
 	var current int64
 	err := tx.QueryRowContext(ctx, `SELECT revision,body,COALESCE(goal_id,'') FROM design_drafts WHERE chat_id=? AND id=?`, chat, draft).Scan(&current, &body, &existingGoal)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && current != revision) {
-		return "", false, ErrDesignDraftChanged
+		return "", nil, false, ErrDesignDraftChanged
 	}
 	if err != nil {
-		return "", false, err
+		return "", nil, false, err
 	}
 	if _, err = designRegisteredRevision(ctx, tx, chat, draft); err != nil {
-		return "", false, err
+		return "", nil, false, err
 	}
 	specGoal, _, _, err := graph.ParseGoalSpec([]byte(body))
 	if err != nil {
-		return "", false, err
+		return "", nil, false, err
 	}
-	before, err := readGoalUpdateTasks(ctx, tx, specGoal.ID)
-	if err != nil {
-		return "", false, err
+	var before map[string]graph.Task
+	if specGoal.ID != "" {
+		before, err = readGoalUpdateTasks(ctx, tx, specGoal.ID)
+		if err != nil {
+			return "", nil, false, err
+		}
 	}
-	goalID, err := writeDesignGoal(ctx, tx, chat, []byte(body))
+	goalID, updatedBody, err := writeDesignGoal(ctx, tx, chat, []byte(body))
 	if err != nil {
-		return "", false, err
+		return "", nil, false, err
 	}
 	started, err := startDesignTasks(ctx, tx, goalID, before)
 	if err != nil {
-		return "", false, err
+		return "", nil, false, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE design_drafts SET goal_id=?,registered_at=?,registered_run=? WHERE chat_id=? AND id=?`, goalID, timestamp(at), run, chat, draft); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE design_drafts SET goal_id=?,body=?,registered_at=?,registered_run=? WHERE chat_id=? AND id=?`, goalID, string(updatedBody), timestamp(at), run, chat, draft); err != nil {
 		if strings.Contains(err.Error(), ErrDesignAlreadyRegistered.Error()) {
-			return existingGoal, false, ErrDesignAlreadyRegistered
+			return existingGoal, nil, false, ErrDesignAlreadyRegistered
 		}
-		return "", false, err
+		return "", nil, false, err
 	}
-	return goalID, started, nil
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET draft=? WHERE id=? AND draft_id=?`, string(updatedBody), chat, draft); err != nil {
+		return "", nil, false, err
+	}
+	return goalID, updatedBody, started, nil
 }

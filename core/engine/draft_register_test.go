@@ -40,13 +40,18 @@ func checkDraftRegistration(t *testing.T, mode string) {
 		t.Setenv("PATH", t.TempDir())
 	}
 	card := draftGoal("draft")
-	if mode == "duplicate" {
-		card["id"] = "theora-compare-draft"
-	}
 	card["design"] = reviewDraftText
 	updating := mode == "update" || mode == "completed" || mode == "update-atomic"
 	if updating {
-		card["tasks"] = append(card["tasks"].([]any), map[string]any{"id": "second", "title": "Second", "spec": "second work", "touches": []string{"core/"}})
+		card["tasks"] = append(card["tasks"].([]any), map[string]any{"title": "Second", "spec": "second work", "touches": []string{"core/"}})
+	}
+	if mode == "duplicate" {
+		g, tasks, edges, err := graph.ParseGoalSpec([]byte(briefJSON(card)))
+		designOK(t, err)
+		g.Compare = true
+		created, _, err := f.db.RegisterGoal(f.ctx, g, tasks, edges)
+		designOK(t, err)
+		card["id"] = created.ID
 	}
 	turn := requestDraftReview(t, f, 0, card)
 	if updating {
@@ -54,17 +59,15 @@ func checkDraftRegistration(t *testing.T, mode string) {
 		designOK(t, f.e.startDesigner(f.ctx))
 		finishDesigner(t, f)
 		if mode == "completed" {
-			_, err := f.db.CloseGoal(f.ctx, "draft", "finished", "human")
+			_, err := f.db.CloseGoal(f.ctx, "G-2", "finished", "human")
 			designOK(t, err)
 		}
-		card["title"] = "Changed title"
-		turn = requestDraftReview(t, f, turn.ChatID, card)
-	}
-	if mode == "duplicate" {
-		g, tasks, edges, err := graph.ParseGoalSpec([]byte(briefJSON(card)))
+		tasks, err := f.db.Tasks(f.ctx, "G-2")
 		designOK(t, err)
-		g.Compare = true
-		designOK(t, f.db.AddGoal(f.ctx, g, tasks, edges))
+		card["id"], card["title"] = "G-2", "Changed title"
+		card["tasks"].([]any)[0].(map[string]any)["id"] = tasks[0].ID
+		card["tasks"].([]any)[1].(map[string]any)["id"] = tasks[1].ID
+		turn = requestDraftReview(t, f, turn.ChatID, card)
 	}
 	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		if mode == "changed" {
@@ -92,9 +95,9 @@ func checkDraftRegistration(t *testing.T, mode string) {
 
 func checkDraftSuccess(t *testing.T, f *fixture, turn store.DesignTurn, mode string) {
 	row := readDesignTurn(t, f, turn)
-	notice := "Goal draft를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)."
+	notice := "Goal G-2를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)."
 	if mode == "update" {
-		notice = "Goal draft를 등록했습니다. [Goal 확인](/projects)."
+		notice = "Goal G-2를 등록했습니다. [Goal 확인](/projects)."
 	}
 	if row.Error != "" || !strings.Contains(row.Answer, "PASS") || !strings.HasPrefix(row.Notice, notice) {
 		t.Fatal(row)
@@ -103,13 +106,13 @@ func checkDraftSuccess(t *testing.T, f *fixture, turn store.DesignTurn, mode str
 	designOK(t, err)
 	drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
 	designOK(t, err)
-	if len(drafts) != 1 || drafts[0].RegisteredRun != run.ID || drafts[0].GoalID != "draft" || !strings.Contains(run.Result, `"verdict":"pass"`) {
+	if len(drafts) != 1 || drafts[0].RegisteredRun != run.ID || drafts[0].GoalID != "G-2" || !strings.Contains(run.Result, `"verdict":"pass"`) {
 		t.Fatal("Goal registration link missing", drafts, run)
 	}
-	goal, err := f.db.Goal(f.ctx, "draft")
+	goal, err := f.db.Goal(f.ctx, "G-2")
 	designOK(t, err)
 	if mode == "update" {
-		tasks, err := f.db.Tasks(f.ctx, "draft")
+		tasks, err := f.db.Tasks(f.ctx, "G-2")
 		designOK(t, err)
 		if goal.Title != "Changed title" || len(tasks) != 3 {
 			t.Fatal(goal, tasks)
@@ -122,12 +125,17 @@ func checkDraftSuccess(t *testing.T, f *fixture, turn store.DesignTurn, mode str
 func requestDraftReview(t *testing.T, f *fixture, chat int64, card map[string]any) store.DesignTurn {
 	request := queueDesign(t, f, chat, "register draft")
 	existingID := ""
+	wantID, _ := card["id"].(string)
+	wantTitle, _ := card["title"].(string)
 	if chat != 0 {
 		drafts, err := f.db.DesignDrafts(f.ctx, request.ChatID)
 		designOK(t, err)
 		for _, draft := range drafts {
-			var body struct{ ID string }
-			if json.Unmarshal(draft.Body, &body) == nil && body.ID == card["id"].(string) {
+			var body struct{ ID, Title string }
+			if json.Unmarshal(draft.Body, &body) != nil {
+				continue
+			}
+			if wantID != "" && (body.ID == wantID || draft.GoalID == wantID) || wantID == "" && wantTitle != "" && body.Title == wantTitle {
 				existingID = draft.ID
 				break
 			}
@@ -179,7 +187,7 @@ func checkDraftReset(t *testing.T, after bool) {
 	row := readDesignTurn(t, f, turn)
 	want := "등록 결과를 확인하지 못해"
 	if after {
-		want = "Goal draft 등록을 재시작 뒤 확인했습니다."
+		want = "Goal G-2 등록을 재시작 뒤 확인했습니다."
 	}
 	if !strings.Contains(row.Notice, want) || row.Answer != "설계 검토 r1: PASS. Verified diff\n\n지적 없이 PASS" || row.Error != "" {
 		t.Fatal(row)
@@ -205,16 +213,16 @@ func checkDraftConsoleFirst(t *testing.T, mode string) {
 	_, _, err = f.db.RegisterReadyDesign(f.ctx, chat, "D-1", 1, f.clock.Now())
 	designOK(t, err)
 	// A visible change after console registration detects any second Goal write.
-	card := draftGoal("draft")
+	card := draftGoal("G-2")
 	card["title"], card["design"] = "Console wins", reviewDraftText
-	_, err = f.db.UpdateGoal(f.ctx, []byte(briefJSON(map[string]any{"id": "draft", "goal": map[string]any{"title": card["title"], "design": card["design"]}})), "human")
+	_, err = f.db.UpdateGoal(f.ctx, []byte(briefJSON(map[string]any{"id": "G-2", "goal": map[string]any{"title": card["title"], "design": card["design"]}})), "human")
 	designOK(t, err)
 	designOK(t, f.db.SetDesignRunResult(f.ctx, a.runID, value))
-	want := "r1은 이미 등록했습니다 (Goal draft)."
+	want := "r1은 이미 등록했습니다 (Goal G-2)."
 	if mode == "console-reset" {
 		f.e = New(f.deps)
 		designOK(t, f.e.resetDesigner(f.ctx))
-		want = "Goal draft 등록을 재시작 뒤 확인했습니다."
+		want = "Goal G-2 등록을 재시작 뒤 확인했습니다."
 	} else {
 		designOK(t, f.e.finishDesignTurn(f.ctx, turn, a.runID, value, meta, nil))
 		designOK(t, f.db.FinishRun(f.ctx, a.runID, "succeeded", "", briefJSON(value), f.clock.Now()))
@@ -223,7 +231,7 @@ func checkDraftConsoleFirst(t *testing.T, mode string) {
 	if row.Error != "" || !strings.Contains(row.Notice, want) || !strings.Contains(row.Answer, "재사용") {
 		t.Fatal(row)
 	}
-	goal, err := f.db.Goal(f.ctx, "draft")
+	goal, err := f.db.Goal(f.ctx, "G-2")
 	designOK(t, err)
 	drafts, err := f.db.DesignDrafts(f.ctx, chat)
 	designOK(t, err)
@@ -303,13 +311,13 @@ func bubbleTestDraftReviewHistory(t *testing.T) {
 	})
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
-	if row := readDesignTurn(t, f, other); row.Error != "" || !strings.Contains(row.Notice, "Goal b를 등록했습니다") {
+	if row := readDesignTurn(t, f, other); row.Error != "" || !strings.Contains(row.Notice, "Goal G-2를 등록했습니다") {
 		t.Fatal(row)
 	}
 	drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
 	designOK(t, err)
 	data, _ := json.Marshal(drafts)
-	if len(drafts) != 2 || drafts[0].GoalID != "" || drafts[1].GoalID != "b" {
+	if len(drafts) != 2 || drafts[0].GoalID != "" || drafts[1].GoalID != "G-2" {
 		t.Fatal(string(data))
 	}
 	card = draftGoal("a")
@@ -325,12 +333,12 @@ func bubbleTestDraftReviewHistory(t *testing.T) {
 	})
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
-	if row := readDesignTurn(t, f, last); row.Error != "" || !strings.Contains(row.Notice, "Goal a를 등록했습니다") {
+	if row := readDesignTurn(t, f, last); row.Error != "" || !strings.Contains(row.Notice, "Goal G-3를 등록했습니다") {
 		t.Fatal(row)
 	}
 	drafts, err = f.db.DesignDrafts(f.ctx, turn.ChatID)
 	designOK(t, err)
-	if drafts[0].GoalID != "a" || drafts[0].Revision != 2 || drafts[1].GoalID != "b" || drafts[1].Revision != 1 {
+	if drafts[0].GoalID != "G-3" || drafts[0].Revision != 2 || drafts[1].GoalID != "G-2" || drafts[1].Revision != 1 {
 		t.Fatal(drafts)
 	}
 }
@@ -349,7 +357,7 @@ func checkDraftRefusal(t *testing.T, f *fixture, turn store.DesignTurn, mode str
 		if row.Error == "" || row.Notice == "" {
 			t.Fatal(row)
 		}
-		if _, err := f.db.Goal(f.ctx, "draft"); !errors.Is(err, store.ErrGoalNotFound) {
+		if _, err := f.db.Goal(f.ctx, "G-2"); !errors.Is(err, store.ErrGoalNotFound) {
 			t.Fatal(err)
 		}
 		return true
@@ -359,7 +367,7 @@ func checkDraftRefusal(t *testing.T, f *fixture, turn store.DesignTurn, mode str
 			t.Fatal(row)
 		}
 		if mode == "completed" {
-			goal, err := f.db.Goal(f.ctx, "draft")
+			goal, err := f.db.Goal(f.ctx, "G-2")
 			designOK(t, err)
 			if !strings.Contains(row.Notice, "goal_completed") || goal.Title == "Changed title" {
 				t.Fatal(row, goal)
@@ -401,7 +409,7 @@ func checkDraftAtomic(t *testing.T, f *fixture, turn store.DesignTurn, mode stri
 	if !strings.Contains(row.Notice, "draft link rejected") {
 		t.Fatal(row)
 	}
-	goal, err := f.db.Goal(f.ctx, "draft")
+	goal, err := f.db.Goal(f.ctx, "G-2")
 	if mode == "atomic" && !errors.Is(err, store.ErrGoalNotFound) {
 		t.Fatal("partial Goal", goal, err)
 	}
@@ -530,7 +538,7 @@ func checkDraftLifecycleRegistrations(t *testing.T, f *fixture, chat, d2ReviewTu
 	checkDraftLifecycleButtonRegister(t, f, chat)
 	drafts, err := f.db.DesignDrafts(f.ctx, chat)
 	designOK(t, err)
-	if len(drafts) != 2 || drafts[0].GoalID != "goal-a" || drafts[0].RegisteredRevision != 2 || drafts[1].GoalID != "goal-b" || drafts[1].RegisteredRevision != 1 {
+	if len(drafts) != 2 || drafts[0].GoalID != "G-3" || drafts[0].RegisteredRevision != 2 || drafts[1].GoalID != "G-2" || drafts[1].RegisteredRevision != 1 {
 		t.Fatalf("registered drafts = %+v", drafts)
 	}
 	ready, err = f.db.DesignReady(f.ctx)
@@ -543,8 +551,8 @@ func checkDraftLifecycleRegistrations(t *testing.T, f *fixture, chat, d2ReviewTu
 func checkDraftLifecycleCardRegister(t *testing.T, f *fixture, chat, d2ReviewTurn int64) {
 	_, err := f.db.AnswerDesignChoice(f.ctx, chat, d2ReviewTurn, []store.DesignAnswer{{OptionID: "go"}}, store.DesignTurnInput{RequestID: "reg-d2"}, f.clock.Now())
 	designOK(t, err)
-	if _, err := f.db.Goal(f.ctx, "goal-b"); err != nil {
-		t.Fatalf("goal-b missing: %v", err)
+	if _, err := f.db.Goal(f.ctx, "G-2"); err != nil {
+		t.Fatalf("G-2 missing: %v", err)
 	}
 	if _, err := f.db.AnswerDesignChoice(f.ctx, chat, d2ReviewTurn, []store.DesignAnswer{{OptionID: "go"}}, store.DesignTurnInput{RequestID: "reg-d2-dup"}, f.clock.Now()); !errors.Is(err, store.ErrDesignChoiceStale) {
 		t.Fatalf("duplicate card registration = %v", err)
@@ -557,11 +565,11 @@ func checkDraftLifecycleCardRegister(t *testing.T, f *fixture, chat, d2ReviewTur
 func checkDraftLifecycleButtonRegister(t *testing.T, f *fixture, chat int64) {
 	goalID, _, err := f.db.RegisterReadyDesign(f.ctx, chat, "D-1", 2, f.clock.Now())
 	designOK(t, err)
-	if goalID != "goal-a" {
+	if goalID != "G-3" {
 		t.Fatalf("D-1 goalID = %q", goalID)
 	}
-	if _, err := f.db.Goal(f.ctx, "goal-a"); err != nil {
-		t.Fatalf("goal-a missing: %v", err)
+	if _, err := f.db.Goal(f.ctx, "G-3"); err != nil {
+		t.Fatalf("G-3 missing: %v", err)
 	}
 	if _, _, err := f.db.RegisterReadyDesign(f.ctx, chat, "D-1", 2, f.clock.Now()); !errors.Is(err, store.ErrDesignNotReady) {
 		t.Fatalf("duplicate D-1 button registration = %v", err)

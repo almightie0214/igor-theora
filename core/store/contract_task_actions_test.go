@@ -36,33 +36,33 @@ func checkStoreWritesRecordBy(t *testing.T) {
 			ref, _ := askedTask(t, s)
 			ctx := context.Background()
 			latest := actionRun(t, s, ref, "gate", graph.Failure("needs_input"))
-			if n, err := s.CloseGoal(ctx, "g", "replaced", by); err != nil || n != 3 {
+			if n, err := s.CloseGoal(ctx, "G-1", "replaced", by); err != nil || n != 3 {
 				t.Fatalf("close: %d %v", n, err)
 			}
 			checkActionNote(t, s, latest, "operator_action", map[string]any{"by": by, "action": "close_goal", "reason": "replaced"}, 1)
 			// Keep one unexecuted Task open while editing the Goal card.
-			if err := s.Reopen(ctx, graph.TaskRef{GoalID: "g", ID: "b"}, by); err != nil {
+			if err := s.Reopen(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-2"}, by); err != nil {
 				t.Fatal(err)
 			}
-			data := `{"id":"g","goal":{"spec":"changed goal"}}`
+			data := `{"id":"G-1","goal":{"spec":"changed goal"}}`
 			if n, err := s.UpdateGoal(ctx, []byte(data), by); err != nil || n != 1 {
 				t.Fatalf("update: %d %v", n, err)
 			}
-			moveTask(t, s, graph.TaskRef{GoalID: "g", ID: "b"}, graph.Event{Kind: graph.Close, Reason: "replaced"})
+			moveTask(t, s, graph.TaskRef{GoalID: "G-1", ID: "T-2"}, graph.Event{Kind: graph.Close, Reason: "replaced"})
 			checkActionNote(t, s, latest, "operator_action", map[string]any{"by": by, "action": "update_goal"}, 2)
 			events, err := s.Events(ctx, latest)
 			if err != nil || !strings.Contains(events[1].Payload, `"changed":{"goal":{"spec":"changed goal","title":"goal"}}`) {
 				t.Fatalf("update changed data: %+v %v", events, err)
 			}
 			t.Run("tasks without runs", func(t *testing.T) {
-				tasks, err := s.Tasks(ctx, "g")
+				tasks, err := s.Tasks(ctx, "G-1")
 				if err != nil || tasks[1].Status != graph.Blocked {
 					t.Fatalf("tasks: %+v %v", tasks, err)
 				}
-				if err := s.Reopen(ctx, graph.TaskRef{GoalID: "g", ID: "b"}, by); err != nil {
+				if err := s.Reopen(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-2"}, by); err != nil {
 					t.Fatal(err)
 				}
-				task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "b"})
+				task, err := s.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-2"})
 				if err != nil || task.Status != graph.Pending || task.Attempt != 0 {
 					t.Fatalf("reopen without run: %+v %v", task, err)
 				}
@@ -82,7 +82,7 @@ func checkStoreActionsRejectInvalidArguments(t *testing.T) {
 	before := goalUpdateSnapshot(t, s)
 	for _, by := range []string{"", "worker", " human"} {
 		calls := []error{s.Reopen(ctx, ref, by)}
-		_, closeErr := s.CloseGoal(ctx, "g", "why", by)
+		_, closeErr := s.CloseGoal(ctx, "G-1", "why", by)
 		_, updateErr := s.UpdateGoal(ctx, []byte(updateOriginal), by)
 		calls = append(calls, closeErr, updateErr)
 		for _, err := range calls {
@@ -109,9 +109,9 @@ func checkStoreActionsRollBackNoteFailure(t *testing.T) {
 			var err error
 			switch action {
 			case "close":
-				_, err = s.CloseGoal(ctx, "g", "why", "human")
+				_, err = s.CloseGoal(ctx, "G-1", "why", "human")
 			case "update":
-				data := `{"id":"g","goal":{"spec":"new goal"},"update":[{"id":"a","spec":"new task"}]}`
+				data := `{"id":"G-1","goal":{"spec":"new goal"},"update":[{"id":"T-1","spec":"new task"}]}`
 				_, err = s.UpdateGoal(ctx, []byte(data), "human")
 			}
 			if err == nil || before != goalUpdateSnapshot(t, s) {
@@ -162,10 +162,10 @@ func checkTaskReopenStored(t *testing.T) {
 		name, id               string
 		blocked, selected, run bool
 	}{
-		{"ReadyClosed", "a", false, true, true},
-		{"BlockedClosed", "a", true, true, true},
-		{"UnselectedClosed", "a", false, false, true},
-		{"NoRunPending", "b", false, true, false},
+		{"ReadyClosed", "T-1", false, true, true},
+		{"BlockedClosed", "T-1", true, true, true},
+		{"UnselectedClosed", "T-1", false, false, true},
+		{"NoRunPending", "T-2", false, true, false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s, path := newExecutionStore(t)
@@ -177,15 +177,15 @@ func checkTaskReopenStored(t *testing.T) {
 				run = actionRun(t, s, ref, "implement", graph.NoSubmit)
 			}
 			if row.blocked {
-				if _, err := s.db.Exec("UPDATE tasks SET status='blocked',attempt=3,blocked_reason='no_submit' WHERE goal_id='g' AND id='a'"); err != nil {
+				if _, err := s.db.Exec("UPDATE tasks SET status='blocked',attempt=3,blocked_reason='no_submit' WHERE goal_id='G-1' AND id='T-1'"); err != nil {
 					t.Fatal(err)
 				}
 			}
 			moveTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "withdrawn"})
 			for _, query := range []string{
 				"UPDATE run_control SET auto_start=1,command_generation=8",
-				"UPDATE tasks SET execution_selected=1,command_generation=7 WHERE goal_id='g'",
-				"UPDATE goals SET first_request_order=4,priority=2 WHERE id='g'",
+				"UPDATE tasks SET execution_selected=1,command_generation=7 WHERE goal_id='G-1'",
+				"UPDATE goals SET first_request_order=4,priority=2 WHERE id='G-1'",
 			} {
 				if _, err := s.db.Exec(query); err != nil {
 					t.Fatal(err)
@@ -196,12 +196,12 @@ func checkTaskReopenStored(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			other := "b"
-			if row.id == "b" {
-				other = "a"
+			other := "T-2"
+			if row.id == "T-2" {
+				other = "T-1"
 			}
-			before := executionState(t, s, "g", other)
-			beforeTask, _ := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: other})
+			before := executionState(t, s, "G-1", other)
+			beforeTask, _ := s.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: other})
 			if err := s.Reopen(ctx, ref, "human"); err != nil {
 				t.Fatal(err)
 			}
@@ -211,8 +211,8 @@ func checkTaskReopenStored(t *testing.T) {
 			}
 			defer reader.Close()
 			checkReopenedTask(t, reader, ref)
-			afterTask, _ := reader.Task(ctx, graph.TaskRef{GoalID: "g", ID: other})
-			if before != executionState(t, reader, "g", other) || !reflect.DeepEqual(beforeTask, afterTask) {
+			afterTask, _ := reader.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: other})
+			if before != executionState(t, reader, "G-1", other) || !reflect.DeepEqual(beforeTask, afterTask) {
 				t.Fatal("reopen changed another task, order, or priority")
 			}
 			if row.run {
@@ -226,7 +226,7 @@ func checkTaskReopenStored(t *testing.T) {
 func checkReopenedTask(t *testing.T, s *Store, ref graph.TaskRef) {
 	ctx := context.Background()
 	want := graph.ReadyStatus
-	if ref.ID == "b" {
+	if ref.ID == "T-2" {
 		want = graph.Pending
 	}
 	task, err := s.Task(ctx, ref)
@@ -249,11 +249,11 @@ func checkReopenedTask(t *testing.T, s *Store, ref graph.TaskRef) {
 
 func checkTaskReopenErrors(t *testing.T) {
 	for _, row := range []struct{ name, query string }{
-		{"Ready", "UPDATE tasks SET status='ready',blocked_reason=NULL WHERE id='a'"},
-		{"Running", "UPDATE tasks SET status='running',attempt=1,blocked_reason=NULL WHERE id='a'"},
-		{"Paused", "UPDATE tasks SET status='paused',attempt=1,blocked_reason=NULL WHERE id='a'"},
-		{"Done", "UPDATE tasks SET status='done',merged_commit='head',blocked_reason=NULL WHERE id='a'"},
-		{"Failure", "UPDATE tasks SET blocked_reason='no_submit' WHERE id='a'"},
+		{"Ready", "UPDATE tasks SET status='ready',blocked_reason=NULL WHERE id='T-1'"},
+		{"Running", "UPDATE tasks SET status='running',attempt=1,blocked_reason=NULL WHERE id='T-1'"},
+		{"Paused", "UPDATE tasks SET status='paused',attempt=1,blocked_reason=NULL WHERE id='T-1'"},
+		{"Done", "UPDATE tasks SET status='done',merged_commit='head',blocked_reason=NULL WHERE id='T-1'"},
+		{"Failure", "UPDATE tasks SET blocked_reason='no_submit' WHERE id='T-1'"},
 		{"Overflow", fmt.Sprintf("UPDATE run_control SET command_generation=%d", int64(math.MaxInt64))},
 		{"SelectionWrite", "CREATE TRIGGER reject_reopen BEFORE UPDATE OF execution_selected ON tasks BEGIN SELECT RAISE(ABORT,'selection rejected'); END"},
 		{"GenerationWrite", "CREATE TRIGGER reject_reopen BEFORE UPDATE ON run_control BEGIN SELECT RAISE(ABORT,'generation rejected'); END"},
@@ -294,7 +294,7 @@ func checkTaskReopenRace(t *testing.T) {
 	if (first == nil) == (second == nil) {
 		t.Fatal("expected one winner", first, second)
 	}
-	checkExecutionSelected(t, s, "g", "a", false, 1)
+	checkExecutionSelected(t, s, "G-1", "T-1", false, 1)
 	control, err := s.ExecutionControl(context.Background())
 	if err != nil || control.Generation != 1 {
 		t.Fatal(control, err)

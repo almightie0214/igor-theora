@@ -19,11 +19,11 @@ import { GoalBoard } from './GoalBoard';
 beforeEach(() => language());
 afterEach(cleanup);
 const heads: BoardGoal[] = [
-  { id: 'later', project: 'A', seq: 20, title: 'Later Goal', status: 'open', total: 2, done: 1, priority: 2, waits_for: [{ goal: 'early', seq: 3, kind: 'dep' }] },
-  { id: 'early', project: 'A', seq: 3, title: 'Early Goal', status: 'open', total: 1, done: 0 },
+  { id: 'G-20', project: 'A', seq: 20, title: 'Later Goal', status: 'open', total: 2, done: 1, priority: 2, waits_for: [{ goal: 'G-3', seq: 3, kind: 'dep' }] },
+  { id: 'G-3', project: 'A', seq: 3, title: 'Early Goal', status: 'open', total: 1, done: 0 },
 ];
-const rows = [task('second', { goal: 'later', seq: 2, title: 'Apple', status: 'ready' }),
-  task('first', { goal: 'later', seq: 1, title: 'Zebra', status: 'done' }), task('early', { goal: 'early', seq: 3 })];
+const rows = [task('T-2', { goal: 'G-20', seq: 2, title: 'Apple', status: 'ready' }),
+  task('T-1', { goal: 'G-20', seq: 1, title: 'Zebra', status: 'done' }), task('T-3', { goal: 'G-3', seq: 3, title: 'Task early' })];
 function setup(tasks = rows, goals = heads) {
   const view = fixture(tasks, { path: '/tasks?project=A&view=goals' });
   act(() => view.store.base({ sources: [{ project: 'A', after: 2, snapshot: { ...view.store.getSnapshot().sources.A, goals } }] }));
@@ -70,7 +70,7 @@ describe('Goal board integration', () => {
     expect(taskNames()).toEqual(['Zebra', 'Apple', 'Task early']);
     expect(screen.getByText('우선 1')).toBeTruthy(); expect(screen.getByText('선행 AL-3').getAttribute('title')).toBe('AL-3 | Early Goal');
     const title = screen.getByRole('link', { name: 'Later Goal' });
-    expect(title.getAttribute('href')).toBe('/goal/later?project=A');
+    expect(title.getAttribute('href')).toBe('/goal/G-20?project=A');
     const row = title.closest('tr')!;
     expect(row.children).toHaveLength(4); expect(within(row).getByText('전체 2 / 완료 1')).toBeTruthy();
     expect(view.calls.filter(call => call.path.includes('project-board') || call.path.includes('goal-tasks'))).toHaveLength(0);
@@ -124,7 +124,7 @@ describe('Goal board integration', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '상태 필터' }));
   });
   it('isolates identical Goal and Task ids by project and sorts within project bands', async () => {
-    const beta: BoardTask[] = [task('first', { project: 'B', goal: 'later', title: 'Beta task' })];
+    const beta: BoardTask[] = [task('T-1', { project: 'B', goal: 'G-20', title: 'Beta task' })];
     const view = fixture(rows, { path: '/tasks?view=goals', beta });
     act(() => { view.store.rows({ source: 'A', goals: heads }); view.store.rows({ source: 'B', goals: [{ ...heads[0], project: 'B', title: 'Beta goal' }] }); });
     await screen.findByRole('grid', { name: 'Goal별' });
@@ -134,7 +134,7 @@ describe('Goal board integration', () => {
     await userEvent.click(within(grid()).getByRole('button', { name: 'Alpha 2' }));
     expect(taskNames()).toEqual(['Beta task']);
     expect(JSON.parse(localStorage.getItem('boardProjectFolds')!)).toEqual(['A']);
-    expect(screen.getByRole('link', { name: 'Beta goal' }).getAttribute('href')).toBe('/goal/later?project=B');
+    expect(screen.getByRole('link', { name: 'Beta goal' }).getAttribute('href')).toBe('/goal/G-20?project=B');
   });
 });
 

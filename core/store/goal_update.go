@@ -37,45 +37,50 @@ func UpdateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string) (coun
 }
 
 func updateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string, autoSelect bool) (count int, err error) {
+	count, _, err = updateGoalTxAdded(ctx, tx, data, by, autoSelect)
+	return count, err
+}
+
+func updateGoalTxAdded(ctx context.Context, tx *sql.Tx, data []byte, by string, autoSelect bool) (count int, added []graph.Task, err error) {
 	if err := checkBy(by); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	patch, err := graph.ParseGoalPatch(data)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	old, err := scanGoal(tx.QueryRowContext(ctx, "SELECT "+goalColumns+" FROM goals WHERE id=?", patch.ID))
 	if errors.Is(err, ErrGoalNotFound) {
-		return 0, &graph.SpecError{Rule: "goal_unregistered", Path: "$.id", Detail: "goal is not registered"}
+		return 0, nil, &graph.SpecError{Rule: "goal_unregistered", Path: "$.id", Detail: "goal is not registered"}
 	}
 	if err != nil {
-		return 0, fmt.Errorf("read goal for update: %w", err)
+		return 0, nil, fmt.Errorf("read goal for update: %w", err)
 	}
 	if err = rejectCompletedGoal(ctx, tx, patch.ID); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	depsBefore, err := dropGoalEdges(ctx, tx, patch)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	goal, tasks, edges, paths, err := mergeGoalPatch(ctx, tx, old, patch)
 	defer func() { err = goalPatchError(err, paths) }()
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if err := checkGoalDefectOf(ctx, tx, goal.DefectOf); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	related, err := checkGoalRelated(ctx, tx, goal)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if err := checkReviewDesign(ctx, tx, old, goal); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	update, err := goalUpdateTasks(ctx, tx, goal, tasks)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	update.depsBefore = depsBefore
 	for i, task := range update.tasks {
@@ -85,7 +90,7 @@ func updateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string, autoS
 	}
 	edges, err = checkGoalUpdateGraph(ctx, tx, goal.ID, edges, update)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	return writeGoalUpdate(ctx, tx, old, goal, update, edges, related, by, time.Now(), autoSelect)
 }
@@ -148,56 +153,20 @@ func patchTaskDefinitions(patch graph.GoalPatch, stored map[string]graph.Task, d
 		paths[fmt.Sprintf("$.tasks[%d]", i)] = "$.tasks." + task.ID
 		paths[task.ID], paths[task.ID+".deps"] = "$.tasks."+task.ID, "$.tasks."+task.ID+".deps"
 	}
-	for _, group := range []struct {
-		name    string
-		entries []map[string]json.RawMessage
-	}{{"add", patch.Add}, {"update", patch.Update}} {
-		for j, entry := range group.entries {
-			next, err := patchTaskDefinition(group.name, j, entry, deps, indices, defs, given, paths)
-			if err != nil {
-				return nil, nil, err
-			}
-			defs = next
+	storedCount := len(ordered)
+	for j, entry := range patch.Add {
+		next, err := patchAddDefinition(j, storedCount, entry, defs, given, paths)
+		if err != nil {
+			return nil, nil, err
+		}
+		defs = next
+	}
+	for j, entry := range patch.Update {
+		if err := patchUpdateDefinition(j, storedCount, entry, deps, indices, defs, given, paths); err != nil {
+			return nil, nil, err
 		}
 	}
 	return defs, given, nil
-}
-
-func patchTaskDefinition(group string, j int, entry map[string]json.RawMessage, deps map[string][]string, indices map[string]int, defs []map[string]any, given map[string]json.RawMessage, paths map[string]string) ([]map[string]any, error) {
-	var id string
-	if err := json.Unmarshal(entry["id"], &id); err != nil {
-		return nil, err
-	}
-	path := fmt.Sprintf("$.%s[%d]", group, j)
-	index, exists := indices[id]
-	if group == "add" && exists {
-		return nil, &graph.SpecError{Rule: "task_exists", Path: path + ".id", Detail: "task is already registered"}
-	}
-	if group == "update" && !exists {
-		return nil, &graph.SpecError{Rule: "task_unregistered", Path: path + ".id", Detail: "task is not registered"}
-	}
-	if !exists {
-		index = len(defs)
-		defs = append(defs, map[string]any{})
-	}
-	base := fmt.Sprintf("$.tasks[%d]", index)
-	depKey := ".deps"
-	if group == "update" {
-		depKey = ".add_deps"
-	}
-	paths[base], paths["$.tasks."+id], paths[id], paths[id+".deps"] = path, path, path, path+depKey
-	for key, value := range entry {
-		if key == "brief" {
-			given[id] = value
-		}
-		if key != "add_deps" && key != "drop_deps" {
-			defs[index][key] = value
-		}
-	}
-	if group == "update" {
-		return defs, patchTaskDeps(entry, defs[index], deps[id], base, path, paths)
-	}
-	return defs, patchDeclaredDeps(entry, base, path, paths)
 }
 
 func goalTaskDefinition(task graph.Task, deps []string) map[string]any {
@@ -209,39 +178,6 @@ func goalTaskDefinition(task graph.Task, deps []string) map[string]any {
 		def["checks"] = json.RawMessage(task.ChecksRaw)
 	}
 	return def
-}
-
-func patchTaskDeps(entry map[string]json.RawMessage, def map[string]any, deps []string, base, path string, paths map[string]string) error {
-	var added []string
-	if raw, ok := entry["add_deps"]; ok {
-		if err := json.Unmarshal(raw, &added); err != nil {
-			return err
-		}
-	}
-	paths[base+".deps"] = path + ".add_deps"
-	for j, dep := range added {
-		if slices.Contains(deps, dep) {
-			continue
-		}
-		paths[fmt.Sprintf("%s.deps[%d]", base, len(deps))] = fmt.Sprintf("%s.add_deps[%d]", path, j)
-		deps = append(deps, dep)
-	}
-	def["deps"] = append([]string{}, deps...)
-	return nil
-}
-
-func patchDeclaredDeps(entry map[string]json.RawMessage, base, path string, paths map[string]string) error {
-	var deps []string
-	if raw, ok := entry["deps"]; ok {
-		if err := json.Unmarshal(raw, &deps); err != nil {
-			return err
-		}
-	}
-	paths[base+".deps"] = path + ".deps"
-	for j := range deps {
-		paths[fmt.Sprintf("%s.deps[%d]", base, j)] = fmt.Sprintf("%s.deps[%d]", path, j)
-	}
-	return nil
 }
 
 func goalPatchError(err error, paths map[string]string) error {
@@ -270,56 +206,68 @@ func goalPatchError(err error, paths map[string]string) error {
 	return err
 }
 
-func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, update goalTaskUpdate, edges []graph.Edge, related, by string, now time.Time, autoSelect bool) (int, error) {
+func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, update goalTaskUpdate, edges []graph.Edge, related, by string, now time.Time, autoSelect bool) (int, []graph.Task, error) {
+	edges, err := assignUpdateTasks(ctx, tx, goal.ID, &update, edges)
+	if err != nil {
+		return 0, nil, err
+	}
 	count := len(update.changed) + len(update.added)
 	for _, task := range update.added {
 		if err := insertTask(ctx, tx, task, timestamp(now), autoSelect); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 	}
 	for _, edge := range edges {
 		if err := insertEdge(ctx, tx, edge); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 	}
 	if err := checkAdditionCycles(ctx, tx, edges); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	card := goalUpdateFields(old, goal)
 	if card != nil {
 		if _, err := tx.ExecContext(ctx, "UPDATE goals SET title=?,spec=?,summary=?,defect_of=?,design=?,related_goals=? WHERE id=?", goal.Title, goal.Spec, goal.Summary, goal.DefectOf, goal.Design, related, goal.ID); err != nil {
-			return 0, fmt.Errorf("update goal: %w", err)
+			return 0, nil, fmt.Errorf("update goal: %w", err)
 		}
 		count++
 	}
-	taskChanges := make(map[string]map[string]any, len(update.changed))
-	for _, task := range update.changed {
-		allowed, err := encodeTaskPaths(task.Allowed)
-		if err != nil {
-			return 0, fmt.Errorf("encode updated allowed: %w", err)
-		}
-		touches, err := encodeTaskPaths(task.Touches)
-		if err != nil {
-			return 0, fmt.Errorf("encode updated touches: %w", err)
-		}
-		checks, err := encodeTaskChecks(task)
-		if err != nil {
-			return 0, err
-		}
-		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,spec=?,brief=?,allowed=?,touches=?,checks=?,updated_at=? WHERE goal_id=? AND id=?", task.Title, task.Spec, task.Brief, string(allowed), string(touches), checks, timestamp(now), goal.ID, task.ID); err != nil {
-			return 0, fmt.Errorf("update task %s: %w", task.ID, err)
-		}
-		taskChanges[task.ID] = map[string]any{"title": task.Title, "spec": task.Spec, "brief": task.Brief, "allowed": task.Allowed, "touches": task.Touches, "checks": task.Checks}
+	taskChanges, err := updateGoalTaskRows(ctx, tx, goal.ID, update.changed, now)
+	if err != nil {
+		return 0, nil, err
 	}
 	depsAfter, err := readGoalDeps(ctx, tx, goal.ID)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	count += goalDependencyChanges(update.depsBefore, depsAfter, update.added, taskChanges)
 	if err := recordGoalUpdate(ctx, tx, old, goal.ID, update, card, taskChanges, by, now); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	return count, nil
+	return count, update.added, nil
+}
+
+func updateGoalTaskRows(ctx context.Context, tx *sql.Tx, goalID string, changed []graph.Task, now time.Time) (map[string]map[string]any, error) {
+	taskChanges := make(map[string]map[string]any, len(changed))
+	for _, task := range changed {
+		allowed, err := encodeTaskPaths(task.Allowed)
+		if err != nil {
+			return nil, fmt.Errorf("encode updated allowed: %w", err)
+		}
+		touches, err := encodeTaskPaths(task.Touches)
+		if err != nil {
+			return nil, fmt.Errorf("encode updated touches: %w", err)
+		}
+		checks, err := encodeTaskChecks(task)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,spec=?,brief=?,allowed=?,touches=?,checks=?,updated_at=? WHERE goal_id=? AND id=?", task.Title, task.Spec, task.Brief, string(allowed), string(touches), checks, timestamp(now), goalID, task.ID); err != nil {
+			return nil, fmt.Errorf("update task %s: %w", task.ID, err)
+		}
+		taskChanges[task.ID] = map[string]any{"title": task.Title, "spec": task.Spec, "brief": task.Brief, "allowed": task.Allowed, "touches": task.Touches, "checks": task.Checks}
+	}
+	return taskChanges, nil
 }
 
 func recordGoalUpdate(ctx context.Context, tx *sql.Tx, old graph.Goal, goal string, update goalTaskUpdate, card map[string]any, taskChanges map[string]map[string]any, by string, now time.Time) error {

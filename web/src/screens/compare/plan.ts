@@ -1,14 +1,16 @@
 import { t } from '../../app/language';
 import type { ArmDraft, ModelChoice, Plan } from './types';
 
-export function suggestedId(ids: readonly string[], date: Date) {
-  const prefix = `c${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}-`;
+export function suggestedTitle(titles: readonly string[], date: Date) {
+  const prefix = `${t('비교')} ${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} #`;
   let n = 1;
-  while (ids.includes(prefix + n)) n++;
+  while (titles.includes(prefix + n)) n++;
   return prefix + n;
 }
 const wireRole = ({ provider, model, effort, service_tier }: ModelChoice): ModelChoice => ({ provider, model, effort, service_tier });
-export function comparisonPlan(id: string, grader: ModelChoice | null, drafts: readonly ArmDraft[], tasks: readonly string[]): Plan {
+export function comparisonPlan(title: string, grader: ModelChoice | null, drafts: readonly ArmDraft[], tasks: readonly string[]): Plan {
+  const trimmed = title.trim();
+  if (!trimmed || /[\r\n]/.test(title) || [...trimmed].length > 40) throw new Error(t('제목은 줄바꿈 없이 1~40자로 입력하세요.'));
   const arms: Plan['arms'] = {};
   for (const arm of drafts) {
     if (Object.hasOwn(arms, arm.name)) throw new Error(t('arm 이름이 중복됩니다.'));
@@ -19,5 +21,5 @@ export function comparisonPlan(id: string, grader: ModelChoice | null, drafts: r
   }
   if (!grader) throw new Error(t('심판 모델을 선택하세요.'));
   if (!tasks.length) throw new Error(t('Task를 선택하세요.'));
-  return { id, grader: [wireRole(grader)], arms, tasks };
+  return { title: trimmed, grader: [wireRole(grader)], arms, tasks };
 }

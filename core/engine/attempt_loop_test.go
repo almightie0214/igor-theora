@@ -90,7 +90,7 @@ func checkReviewLoopBoundary(t *testing.T, mode string) {
 			return gate.Report{Passed: !fail, Commands: []gate.CommandResult{cmd}}, nil
 		}}
 	}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		count := 0
 		if currentRoundHasFindings(req) {
 			count = 1
@@ -101,13 +101,13 @@ func checkReviewLoopBoundary(t *testing.T, mode string) {
 		return loopSubmit(fmt.Sprintf("change %d", n), count), nil
 	})
 	reviews := 0
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		n := reviews
 		reviews++
 		if mode == "gate_gap" && (n == 1 || n >= 3) {
 			return passPacketReview(req), nil
 		}
-		if n >= 6 || mode == "resolved_once" && n == 2 || f.task("t1").Attempt == 2 {
+		if n >= 6 || mode == "resolved_once" && n == 2 || f.task("T-1").Attempt == 2 {
 			return passPacketReview(req), nil
 		}
 		reraises := 0
@@ -128,7 +128,7 @@ func checkReviewLoopBoundary(t *testing.T, mode string) {
 	if mode == "candidate_gap" {
 		want = 2
 	}
-	if task := f.task("t1"); task.Attempt != want || task.Status != graph.Done {
+	if task := f.task("T-1"); task.Attempt != want || task.Status != graph.Done {
 		t.Fatalf("%s: %+v", mode, task)
 	}
 	expected := map[string]int{"new_findings": 7, "minor": 7, "resolved_once": 3, "candidate_gap": 4, "gate_gap": 4}[mode]
@@ -139,7 +139,7 @@ func checkReviewLoopBoundary(t *testing.T, mode string) {
 	if mode == "candidate_gap" {
 		wantRuns++
 	}
-	if rows := runsAt(f.runs("t1"), "review"); len(rows) != wantRuns {
+	if rows := runsAt(f.runs("T-1"), "review"); len(rows) != wantRuns {
 		t.Fatalf("%s: completed review runs=%d want=%d", mode, len(rows), wantRuns)
 	}
 	if want == 2 {
@@ -204,7 +204,7 @@ func checkGateLoopBoundary(t *testing.T, mode string) {
 		}
 		return gate.Report{Commands: []gate.CommandResult{gateLoopCommand(mode, cmds[0], n)}}, nil
 	}}
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if mode == "base_passed" && n < 2 {
 			return adjacentSubmit("base_pass"), nil
 		}
@@ -219,7 +219,7 @@ func checkGateLoopBoundary(t *testing.T, mode string) {
 	if loops[mode] {
 		want = 2
 	}
-	if task := f.task("t1"); task.Attempt != want {
+	if task := f.task("T-1"); task.Attempt != want {
 		t.Fatalf("%s: attempt=%d want=%d", mode, task.Attempt, want)
 	}
 	if want == 2 {
@@ -237,7 +237,7 @@ func assertGateLoopStored(t *testing.T, f *fixture, mode string) {
 	if mode != "base_passed" {
 		return
 	}
-	for _, r := range runsAt(f.runs("t1"), "review")[:2] {
+	for _, r := range runsAt(f.runs("T-1"), "review")[:2] {
 		var value attemptRunResult
 		designOK(t, json.Unmarshal([]byte(r.Result), &value))
 		if len(value.FailureItems) != 1 || value.FailureItems[0].Kind != gate.FailureBasePassed {
@@ -248,7 +248,7 @@ func assertGateLoopStored(t *testing.T, f *fixture, mode string) {
 
 func assertLoopRun(t *testing.T, f *fixture, stage, kind string) {
 	t.Helper()
-	for _, r := range runsAt(f.runs("t1"), stage) {
+	for _, r := range runsAt(f.runs("T-1"), stage) {
 		var value attemptRunResult
 		designOK(t, json.Unmarshal([]byte(r.Result), &value))
 		if value.AttemptEnd != nil && value.AttemptEnd.Loop == kind {
@@ -263,18 +263,18 @@ func caseReviewLoopRestarts(t *testing.T) {
 	t.Run("stored_chain", parallelFixtureBubble(func(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
 		prepareAttemptChoices(t, f)
-		f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 			return loopSubmit(fmt.Sprintf("version %d", n), min(n, 1)), nil
 		})
-		f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 			if n > 0 {
 				requireText(t, requestText(req), "# Prior findings", "Current defect")
 			}
 			return loopReview(min(n, 1), false), nil
 		})
-		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-		a := f.e.newAttempt(f.task("t1"), nil)
+		f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+		f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+		a := f.e.newAttempt(f.task("T-1"), nil)
 		designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
 		for round := 1; round <= 3; round++ {
 			cause := f.e.roundStages(f.ctx, a)
@@ -289,7 +289,7 @@ func caseReviewLoopRestarts(t *testing.T) {
 			a.roundEnd = end
 			designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 			f.e = New(f.deps)
-			a, err = f.e.resume(f.ctx, f.task("t1"))
+			a, err = f.e.resume(f.ctx, f.task("T-1"))
 			designOK(t, err)
 			if a == nil {
 				t.Fatal("lost resumed attempt")
@@ -299,8 +299,8 @@ func caseReviewLoopRestarts(t *testing.T) {
 			t.Fatalf("exhausted restart entry=%s", a.entry)
 		}
 		out := f.e.runAttempt(f.ctx, a, false)
-		if out.err != nil || f.task("t1").Attempt != 2 {
-			t.Fatalf("retry: %+v %+v", out, f.task("t1"))
+		if out.err != nil || f.task("T-1").Attempt != 2 {
+			t.Fatalf("retry: %+v %+v", out, f.task("T-1"))
 		}
 	}))
 }
@@ -309,20 +309,20 @@ func caseRepeatedHeadMoves(t *testing.T) {
 	t.Parallel()
 	t.Run("six_new_heads", parallelFixtureBubble(func(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
-		f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 			return writeSubmit("base.txt", fmt.Sprintf("candidate %d\n", n)), nil
 		})
-		f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 			if n < 6 {
 				f.moveMain(f.commit(map[string]string{"base.txt": fmt.Sprintf("upstream %d\n", n)}))
 			}
 			return passReview(), nil
 		})
 		f.done()
-		if task := f.task("t1"); task.Attempt != 1 || len(runsAt(f.runs("t1"), "implement")) != 7 {
+		if task := f.task("T-1"); task.Attempt != 1 || len(runsAt(f.runs("T-1"), "implement")) != 7 {
 			t.Fatalf("new heads exhausted attempt: %+v", task)
 		}
-		for _, r := range f.runs("t1") {
+		for _, r := range f.runs("T-1") {
 			if loopEnd(r) {
 				t.Fatalf("new head recorded loop: %+v", r)
 			}
@@ -370,10 +370,10 @@ func checkMergedLoopBoundary(t *testing.T, same bool) {
 		next = last
 	}
 	g.failures[3], g.failures[4] = next, next
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		return writeSubmit("changed/file.go", fmt.Sprintf("change %d", n)), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n < 2 {
 			f.moveMain(f.commit(map[string]string{"external.txt": fmt.Sprintf("move %d", n)}))
 		}
@@ -384,10 +384,10 @@ func checkMergedLoopBoundary(t *testing.T, same bool) {
 	if same {
 		want = 2
 	}
-	if task := f.task("t1"); task.Attempt != want {
+	if task := f.task("T-1"); task.Attempt != want {
 		t.Fatalf("merged last=%t: %+v", same, task)
 	}
-	merges := runsAt(f.runs("t1"), "merge")
+	merges := runsAt(f.runs("T-1"), "merge")
 	if len(merges) < 2 || loopEnd(merges[0]) || (loopEnd(merges[1]) != same) {
 		t.Fatalf("merged round/rerun comparison: %+v", merges)
 	}
@@ -403,11 +403,11 @@ func checkLongLoopSplit(t *testing.T, leaf bool) {
 	}
 	f.setGate(command.Argv)
 	f.e.deps.Gate = adviceDiagnosticGate{command}
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		return writeSubmit("t1.txt", fmt.Sprintf("change %d", n)), nil
 	})
 	var source int64
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if flowRequestID(req) == 0 {
 			return passPacketReview(req), nil
 		}
@@ -416,25 +416,25 @@ func checkLongLoopSplit(t *testing.T, leaf bool) {
 			if strings.Contains(text, "FIRST-RAW-ONLY") || len(text) > 100000 {
 				t.Errorf("split first request copied raw diagnostic (%d bytes)", len(text))
 			}
-			runs := runsAt(f.runs("t1"), "gate")
+			runs := runsAt(f.runs("T-1"), "gate")
 			source = runs[len(runs)-1].ID
 			return response(toolCall("read_output", map[string]any{"call_id": fmt.Sprintf("gate-%d-1", source), "limit": 2})), nil
 		}
 		requireText(t, req.Items[len(req.Items)-1].Output, rawMarker)
 		return response(attemptAdviceReply(flowRequestID(req), "split")), nil
 	})
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	for range 3 {
-		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-		out := f.e.attempt(f.ctx, f.task("t1"), nil)
+		f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+		out := f.e.attempt(f.ctx, f.task("T-1"), nil)
 		if out.err != nil {
 			t.Fatal(out.err)
 		}
 	}
-	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 3 {
+	if task := f.task("T-1"); task.Status != graph.Pending || task.Attempt != 3 {
 		t.Fatalf("long repeated failures did not split: %+v", task)
 	}
-	gates := runsAt(f.runs("t1"), "gate")
+	gates := runsAt(f.runs("T-1"), "gate")
 	if len(gates) != 6 {
 		t.Fatalf("gate count=%d", len(gates))
 	}
@@ -543,7 +543,7 @@ func checkAttemptLoopReasonCase(t *testing.T, tc attemptLoopReasonCase) {
 		}
 		return gate.Report{Commands: []gate.CommandResult{tc.cmd(cmds[0], n)}}, nil
 	}}
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		return writeSubmit("t1.txt", fmt.Sprintf("version %d", n)), nil
 	})
 	f.done()
@@ -551,14 +551,14 @@ func checkAttemptLoopReasonCase(t *testing.T, tc attemptLoopReasonCase) {
 	if tc.wantLoop {
 		wantAttempt = 2
 	}
-	if task := f.task("t1"); task.Attempt != wantAttempt || task.Status != graph.Done {
+	if task := f.task("T-1"); task.Attempt != wantAttempt || task.Status != graph.Done {
 		t.Fatalf("%s: task=%+v want attempt=%d done", tc.name, task, wantAttempt)
 	}
 	if tc.wantLoop {
 		assertLoopRun(t, f, "gate", "gate")
 		return
 	}
-	for _, r := range runsAt(f.runs("t1"), "gate") {
+	for _, r := range runsAt(f.runs("T-1"), "gate") {
 		if loopEnd(r) {
 			t.Fatalf("%s: different failure reason triggered loop: %+v", tc.name, r)
 		}

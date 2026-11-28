@@ -136,8 +136,8 @@ func checkAdmissionRequiredRole(t *testing.T, role string, reload bool) {
 }
 
 func assertSetupAdmission(t *testing.T, f *fixture, needed []string) {
-	if f.provider.requestCount() != 0 || len(f.runs("t1")) != 0 || !reflect.DeepEqual(readState(t, f).SetupNeeded, needed) {
-		t.Fatalf("unset roles admitted work: runs=%+v state=%+v", f.runs("t1"), readState(t, f))
+	if f.provider.requestCount() != 0 || len(f.runs("T-1")) != 0 || !reflect.DeepEqual(readState(t, f).SetupNeeded, needed) {
+		t.Fatalf("unset roles admitted work: runs=%+v state=%+v", f.runs("T-1"), readState(t, f))
 	}
 	writes := 0
 	f.e.deps.StateChanged = func() { writes++ }
@@ -154,14 +154,14 @@ func checkRefreshAdmission(t *testing.T, resp codex.Response, cause error, pause
 		f.e.startAfter = f.clock.Now().Add(time.Minute)
 	}
 	backoff, startAfter := f.e.backoff, f.e.startAfter
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if req.Refresh {
 			return resp, cause
 		}
 		return writeSubmit("t1.txt", "complete\n"), nil
 	})
-	req := codex.Request{Refresh: true, Provider: "claude", Model: "implementer", Items: []codex.Item{{Kind: "message", Role: "user", Text: "ID: t1"}}}
-	got, err := (observedProvider{engine: f.e, task: "g1/t1", stage: "implement"}).Complete(f.ctx, req)
+	req := codex.Request{Refresh: true, Provider: "claude", Model: "implementer", Items: []codex.Item{{Kind: "message", Role: "user", Text: "ID: T-1"}}}
+	got, err := (observedProvider{engine: f.e, task: "G-1/T-1", stage: "implement"}).Complete(f.ctx, req)
 	if !reflect.DeepEqual(got, resp) || err != cause {
 		t.Fatalf("refresh changed provider result: %+v %v", got, err)
 	}
@@ -177,14 +177,14 @@ func checkProviderAdmission(t *testing.T, resp codex.Response, cause error, paus
 	f := newFixture(t, oneTask(), nil)
 	stamp := f.clock.Now()
 	setAuthFileTime(t, "codex", stamp)
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return resp, cause
 		}
 		return writeSubmit("t1.txt", "continued\n"), nil
 	})
 	f.until(func() bool {
-		return f.provider.count("t1/implementer") == 1 && f.task("t1").Status == graph.ReadyStatus
+		return f.provider.count("T-1/implementer") == 1 && f.task("T-1").Status == graph.ReadyStatus
 	})
 	assertProviderFailure(t, f, pause)
 	assertAuthObservation(t, f, pause)
@@ -197,12 +197,12 @@ func checkProviderAdmission(t *testing.T, resp codex.Response, cause error, paus
 
 func checkTerminalProviderFailure(t *testing.T, resp codex.Response, cause error, want graph.Failure) {
 	f := newFixture(t, oneTask(), nil)
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return resp, cause
 	})
-	f.until(func() bool { return len(runsAt(f.runs("t1"), "implement")) > 0 })
+	f.until(func() bool { return len(runsAt(f.runs("T-1"), "implement")) > 0 })
 	f.waitJobs()
-	runs := runsAt(f.runs("t1"), "implement")
+	runs := runsAt(f.runs("T-1"), "implement")
 	if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != want {
 		t.Fatalf("terminal provider failure = %+v, want %s", runs, want)
 	}
@@ -224,12 +224,12 @@ func assertProviderFailure(t *testing.T, f *fixture, pause bool) {
 	if pause {
 		want = graph.ProviderRejected
 	}
-	for _, run := range f.runs("t1") {
+	for _, run := range f.runs("T-1") {
 		if run.Stage == "implement" && run.Failure == want {
 			return
 		}
 	}
-	t.Fatalf("implement failure missing %s in %+v", want, f.runs("t1"))
+	t.Fatalf("implement failure missing %s in %+v", want, f.runs("T-1"))
 }
 
 func assertAuthObservation(t *testing.T, f *fixture, pause bool) {
@@ -256,12 +256,12 @@ func assertAuthObservation(t *testing.T, f *fixture, pause bool) {
 func assertAuthStaysPaused(t *testing.T, f *fixture, stamp time.Time) {
 	f.clock.advance(time.Hour)
 	f.tick()
-	if f.provider.count("t1/implementer") != 1 || f.e.canStart() {
+	if f.provider.count("T-1/implementer") != 1 || f.e.canStart() {
 		t.Fatal("auth pause did not hold")
 	}
 	setAuthFileTime(t, "codex", stamp.Add(time.Hour))
 	f.done()
-	if f.task("t1").Attempt != 1 || f.provider.count("t1/implementer") != 2 {
+	if f.task("T-1").Attempt != 1 || f.provider.count("T-1/implementer") != 2 {
 		t.Fatal("auth file change did not continue the attempt")
 	}
 }
@@ -269,12 +269,12 @@ func assertAuthStaysPaused(t *testing.T, f *fixture, stamp time.Time) {
 func assertBackoffThenContinues(t *testing.T, f *fixture) {
 	f.clock.advance(time.Minute - time.Second)
 	f.tick()
-	if f.provider.count("t1/implementer") != 1 {
+	if f.provider.count("T-1/implementer") != 1 {
 		t.Fatal("backoff ended early")
 	}
 	f.clock.advance(time.Second)
 	f.done()
-	if f.task("t1").Attempt != 1 || f.e.authPaused || readState(t, f).AuthPaused != nil {
+	if f.task("T-1").Attempt != 1 || f.e.authPaused || readState(t, f).AuthPaused != nil {
 		t.Fatal("backoff did not continue without auth pause")
 	}
 }

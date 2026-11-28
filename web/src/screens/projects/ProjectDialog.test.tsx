@@ -173,3 +173,13 @@ it('reuses the folder picker, keeps parent edits on cancel and selects a folder 
   await user.click(within(dialog).getByRole('button', { name: '취소' }));
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+it('starts prefix edit with an empty value when project prefix is unset and shows G·T exclusion guidance', async () => {
+  const user = userEvent.setup();
+  const h = harness(undefined, [{ id: 'A', name: 'Alpha', path: '/work/alpha', branch: 'main' }]);
+  await h.show();
+  const dialog = await openAction(user, 'Goal 접두 수정');
+  const input = within(dialog).getByRole('textbox', { name: 'Goal 접두' }) as HTMLInputElement;
+  expect(input.value).toBe('');
+  expect(dialog.textContent).toContain('G·T 제외');
+});

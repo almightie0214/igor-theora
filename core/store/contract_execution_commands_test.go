@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/graph"
 	"math"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func TestExecutionCommands(t *testing.T) {
@@ -42,10 +43,10 @@ func TestExecutionCommands(t *testing.T) {
 func checkConsoleGoalReads(t *testing.T) {
 	s, path := newExecutionStore(t)
 	ctx := t.Context()
-	for _, goal := range []string{"g", "p", "d", "u"} {
-		addExecutionGoal(t, s, goal, "a", "b")
+	for range 4 {
+		addExecutionGoal(t, s, 2)
 	}
-	if _, err := s.db.Exec(`INSERT INTO task_edges VALUES('g','p','a','a'),('d','g','b','a')`); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO task_edges VALUES('G-1','G-2','T-4','T-1'),('G-3','G-1','T-2','T-7')`); err != nil {
 		t.Fatal(err)
 	}
 	statements := wrapWriterWait(t, s, path, nil, nil)
@@ -54,14 +55,14 @@ func checkConsoleGoalReads(t *testing.T) {
 		refs  []string
 		edges []graph.Edge
 	}{
-		{"g", []string{"g/a", "g/b", "g/goal-review", "p/a"}, []graph.Edge{
-			{GoalID: "d", FromGoal: "g", From: "b", To: "a"},
-			{GoalID: "g", FromGoal: "g", From: "a", To: "b"},
-			{GoalID: "g", FromGoal: "g", From: "a", To: "goal-review"},
-			{GoalID: "g", FromGoal: "g", From: "b", To: "goal-review"},
-			{GoalID: "g", FromGoal: "p", From: "a", To: "a"},
+		{"G-1", []string{"G-1/T-1", "G-1/T-2", "G-1/T-3", "G-2/T-4"}, []graph.Edge{
+			{GoalID: "G-1", FromGoal: "G-1", From: "T-1", To: "T-2"},
+			{GoalID: "G-1", FromGoal: "G-1", From: "T-1", To: "T-3"},
+			{GoalID: "G-1", FromGoal: "G-1", From: "T-2", To: "T-3"},
+			{GoalID: "G-1", FromGoal: "G-2", From: "T-4", To: "T-1"},
+			{GoalID: "G-3", FromGoal: "G-1", From: "T-2", To: "T-7"},
 		}},
-		{"missing", nil, nil},
+		{"G-999", nil, nil},
 	} {
 		t.Run(row.goal, func(t *testing.T) {
 			*statements = 0
@@ -106,10 +107,10 @@ func checkExecutionSelection(t *testing.T) {
 func checkExecutionSelectionErrors(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
-	addExecutionGoal(t, s, "g", "a")
+	g, ids := addExecutionGoal(t, s, 1)
 	for _, request := range []ExecutionRequest{
 		{Scope: "project", Action: "auto"}, {Scope: "project", Action: "start", ExpectedGeneration: -1},
-		{Scope: "project", Action: "start", Target: "g"}, {Scope: "task", Action: "start", Target: "g/nope"},
+		{Scope: "project", Action: "start", Target: g}, {Scope: "task", Action: "start", Target: g + "/T-999"},
 	} {
 		if _, err := s.SelectExecution(ctx, request); err == nil {
 			t.Fatalf("accepted %+v", request)
@@ -122,8 +123,8 @@ func checkExecutionSelectionErrors(t *testing.T) {
 	if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "project", Action: "start"}); err == nil {
 		t.Fatal("expected trigger failure")
 	}
-	checkExecutionSelected(t, s, "g", "a", false, 0)
-	if state := executionState(t, s, "g", "a"); state.FirstRequestOrder != 0 {
+	checkExecutionSelected(t, s, g, ids[0], false, 0)
+	if state := executionState(t, s, g, ids[0]); state.FirstRequestOrder != 0 {
 		t.Fatalf("failed transaction assigned order: %+v", state)
 	}
 	if _, err := s.db.Exec("DROP TRIGGER reject_selection"); err != nil {
@@ -139,15 +140,15 @@ func checkExecutionTaskRestart(t *testing.T) {
 		attempts                    [2]int
 		selected                    [2]bool
 	}{
-		{"ReadyOnly", "task", "restart", "g/a", true, [2]graph.Status{graph.ReadyStatus, graph.Blocked}, [2]int{2, 3}, [2]bool{true, false}},
-		{"TaskStart", "task", "start", "g/a", false, [2]graph.Status{graph.Blocked, graph.Blocked}, [2]int{3, 3}, [2]bool{true, false}},
-		{"GoalStart", "goal", "start", "g", false, [2]graph.Status{graph.Blocked, graph.Blocked}, [2]int{3, 3}, [2]bool{true, true}},
+		{"ReadyOnly", "task", "restart", "G-1/T-1", true, [2]graph.Status{graph.ReadyStatus, graph.Blocked}, [2]int{2, 3}, [2]bool{true, false}},
+		{"TaskStart", "task", "start", "G-1/T-1", false, [2]graph.Status{graph.Blocked, graph.Blocked}, [2]int{3, 3}, [2]bool{true, false}},
+		{"GoalStart", "goal", "start", "G-1", false, [2]graph.Status{graph.Blocked, graph.Blocked}, [2]int{3, 3}, [2]bool{true, true}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s := executionBlockedTasks(t)
 			ctx := context.Background()
 			if row.ready {
-				if _, err := s.db.Exec("UPDATE tasks SET status='ready',attempt=2,blocked_reason=NULL WHERE goal_id='g' AND id='a'"); err != nil {
+				if _, err := s.db.Exec("UPDATE tasks SET status='ready',attempt=2,blocked_reason=NULL WHERE goal_id='G-1' AND id='T-1'"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -157,22 +158,22 @@ func checkExecutionTaskRestart(t *testing.T) {
 				t.Fatalf("check changed state or rejected request: %v", err)
 			}
 			generation := executionCommand(t, s, 0, row.scope, row.action, row.target)
-			for i, id := range []string{"a", "b"} {
+			for i, id := range []string{"T-1", "T-2"} {
 				checkExecutionRestartState(t, s, id, row.statuses[i], row.attempts[i])
 				wantGeneration := int64(0)
 				if row.selected[i] {
 					wantGeneration = generation
 				}
-				checkExecutionSelected(t, s, "g", id, row.selected[i], wantGeneration)
+				checkExecutionSelected(t, s, "G-1", id, row.selected[i], wantGeneration)
 			}
-			if state := executionState(t, s, "g", "a"); state.FirstRequestOrder != 1 {
+			if state := executionState(t, s, "G-1", "T-1"); state.FirstRequestOrder != 1 {
 				t.Fatalf("first request order: %+v", state)
 			}
 			reviewGeneration := int64(0)
 			if row.scope == "goal" {
 				reviewGeneration = generation
 			}
-			checkExecutionSelected(t, s, "g", "goal-review", row.scope == "goal", reviewGeneration)
+			checkExecutionSelected(t, s, "G-1", "T-3", row.scope == "goal", reviewGeneration)
 			var notes int
 			if err := s.db.QueryRow("SELECT COUNT(*) FROM events").Scan(&notes); err != nil || notes != 0 {
 				t.Fatalf("notes=%d: %v", notes, err)
@@ -182,7 +183,7 @@ func checkExecutionTaskRestart(t *testing.T) {
 }
 
 func checkExecutionRestartState(t *testing.T, s *Store, id string, status graph.Status, attempt int) {
-	task, err := s.Task(context.Background(), graph.TaskRef{GoalID: "g", ID: id})
+	task, err := s.Task(context.Background(), graph.TaskRef{GoalID: "G-1", ID: id})
 	reason := ""
 	if status == graph.Blocked {
 		reason = string(graph.GateFailed)
@@ -199,11 +200,11 @@ func checkExecutionTaskRestartErrors(t *testing.T) {
 		setup   string
 		wantErr error
 	}{
-		{"GoalScope", ExecutionRequest{Scope: "goal", Action: "restart", Target: "g"}, "", nil},
+		{"GoalScope", ExecutionRequest{Scope: "goal", Action: "restart", Target: "G-1"}, "", nil},
 		{"ProjectScope", ExecutionRequest{Scope: "project", Action: "restart"}, "", nil},
-		{"Stale", ExecutionRequest{Scope: "task", Action: "restart", Target: "g/a"}, "UPDATE run_control SET command_generation=1", ErrExecutionGeneration},
-		{"GenerationWrite", ExecutionRequest{Scope: "task", Action: "restart", Target: "g/a"}, `CREATE TRIGGER reject_restart BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'generation rejected'); END`, nil},
-		{"Closed", ExecutionRequest{Scope: "task", Action: "restart", Target: "g/b"}, "UPDATE tasks SET blocked_reason='closed: withdrawn' WHERE goal_id='g' AND id='b'", ErrExecutionTargetEnded},
+		{"Stale", ExecutionRequest{Scope: "task", Action: "restart", Target: "G-1/T-1"}, "UPDATE run_control SET command_generation=1", ErrExecutionGeneration},
+		{"GenerationWrite", ExecutionRequest{Scope: "task", Action: "restart", Target: "G-1/T-1"}, `CREATE TRIGGER reject_restart BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'generation rejected'); END`, nil},
+		{"Closed", ExecutionRequest{Scope: "task", Action: "restart", Target: "G-1/T-2"}, "UPDATE tasks SET blocked_reason='closed: withdrawn' WHERE goal_id='G-1' AND id='T-2'", ErrExecutionTargetEnded},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s := executionBlockedTasks(t)
@@ -226,12 +227,12 @@ func checkExecutionTaskRestartErrors(t *testing.T) {
 
 func executionBlockedTasks(t *testing.T) *Store {
 	s, _ := newExecutionStore(t)
-	addExecutionGoal(t, s, "g", "a", "b")
+	addExecutionGoal(t, s, 2)
 	ctx := context.Background()
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	for _, id := range []string{"a", "b"} {
+	for _, id := range []string{"T-1", "T-2"} {
 		for _, stage := range []string{"implement", "gate"} {
-			run, err := s.StartRun(ctx, Run{GoalID: "g", TaskID: id, Attempt: 3, Round: 1, Stage: stage, StartedAt: at})
+			run, err := s.StartRun(ctx, Run{GoalID: "G-1", TaskID: id, Attempt: 3, Round: 1, Stage: stage, StartedAt: at})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -241,7 +242,7 @@ func executionBlockedTasks(t *testing.T) *Store {
 			}
 		}
 	}
-	if _, err := s.db.Exec("UPDATE tasks SET status='blocked',attempt=3,blocked_reason=? WHERE goal_id='g' AND id IN ('a','b')", graph.GateFailed); err != nil {
+	if _, err := s.db.Exec("UPDATE tasks SET status='blocked',attempt=3,blocked_reason=? WHERE goal_id='G-1' AND id IN ('T-1','T-2')", graph.GateFailed); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -285,13 +286,12 @@ func testExecutionAutoErrors(t *testing.T) {
 	if _, err := s.db.Exec(`CREATE TRIGGER reject_order BEFORE UPDATE OF first_request_order ON goals BEGIN SELECT RAISE(ABORT,'order rejected'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddGoal(ctx, graph.Goal{ID: "failed"}, []graph.Task{{GoalID: "failed", ID: "a", Status: graph.ReadyStatus}}, nil); err == nil {
+	if err := s.AddGoal(ctx, graph.Goal{Title: "failed", Spec: "s"}, []graph.Task{{Title: "a", Spec: "s", Status: graph.ReadyStatus}}, nil); err == nil {
 		t.Fatal("registration ignored selection error")
 	}
-	if _, err := s.Goal(ctx, "failed"); !errors.Is(err, ErrGoalNotFound) {
+	if _, err := s.Goal(ctx, "G-1"); !errors.Is(err, ErrGoalNotFound) {
 		t.Fatal("partial registration", err)
 	}
-
 }
 
 func checkExecutionSelected(t *testing.T, s *Store, goal, id string, selected bool, generation int64) {
@@ -318,11 +318,10 @@ func testExecutionAutoUpdateRace(t *testing.T) {
 	defer other.Close()
 	ctx := context.Background()
 	generation := int64(0)
-	for i := range 12 {
-		goal := fmt.Sprintf("update-%d", i)
-		addExecutionGoal(t, s, goal, "a")
+	for range 12 {
+		goal, ids := addExecutionGoal(t, s, 1)
 		generation = autoStartCommand(t, s, true, generation)
-		data := []byte(fmt.Sprintf(`{"id":%q,"add":[{"id":"b","title":"b","spec":"b","touches":[%q]}]}`, goal, goal+"/b"))
+		data := []byte(fmt.Sprintf(`{"id":%q,"add":[{"title":"b","spec":"b","touches":[%q]}]}`, goal, goal+"/b"))
 		begin := make(chan struct{})
 		updated := make(chan error, 1)
 		go func() {
@@ -335,14 +334,17 @@ func testExecutionAutoUpdateRace(t *testing.T) {
 		if err := <-updated; err != nil {
 			t.Fatal(err)
 		}
-		state := executionState(t, s, goal, "b")
+		tasks, err := s.Tasks(ctx, goal)
+		if err != nil || len(tasks) != 3 {
+			t.Fatalf("tasks after update: %+v %v", tasks, err)
+		}
+		state := executionState(t, s, goal, tasks[1].ID)
 		if state.Selected || (state.Generation != 0 && state.Generation != generation) || (state.FirstRequestOrder != 0) != (state.Generation != 0) {
 			t.Fatalf("nonserial stop/update: %+v", state)
 		}
-		checkExecutionSelected(t, s, goal, "goal-review", false, state.Generation)
-		checkExecutionSelected(t, s, goal, "a", false, generation)
+		checkExecutionSelected(t, s, goal, tasks[2].ID, false, state.Generation)
+		checkExecutionSelected(t, s, goal, ids[0], false, generation)
 	}
-
 }
 
 func testExecutionAutoStop(t *testing.T) {
@@ -354,21 +356,34 @@ func testExecutionAutoStop(t *testing.T) {
 	defer other.Close()
 	ctx := context.Background()
 	generation := int64(0)
+	var firstGoal, firstTask string
 	for i := range 12 {
 		generation = autoStartCommand(t, s, true, generation)
-		goal := fmt.Sprintf("race-%d", i)
 		begin := make(chan struct{})
-		registered := make(chan error, 1)
+		type regResult struct {
+			goal, task string
+			err        error
+		}
+		registered := make(chan regResult, 1)
 		go func() {
 			<-begin
-			registered <- other.AddGoal(ctx, graph.Goal{ID: goal}, []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus}}, nil)
+			g, ts, err := other.RegisterGoal(ctx, graph.Goal{Title: fmt.Sprintf("race-%d", i), Spec: "s"}, []graph.Task{{Title: "a", Spec: "s", Status: graph.ReadyStatus}}, nil)
+			var tid string
+			if len(ts) > 0 {
+				tid = ts[0].ID
+			}
+			registered <- regResult{g.ID, tid, err}
 		}()
 		close(begin)
 		generation = executionCommand(t, s, generation, "project", "stop", "")
-		if err := <-registered; err != nil {
-			t.Fatal(err)
+		res := <-registered
+		if res.err != nil {
+			t.Fatal(res.err)
 		}
-		state := executionState(t, s, goal, "a")
+		if i == 0 {
+			firstGoal, firstTask = res.goal, res.task
+		}
+		state := executionState(t, s, res.goal, res.task)
 		if state.Selected || (state.Generation != 0 && state.Generation != generation) {
 			t.Fatalf("nonserial stop/registration: %+v", state)
 		}
@@ -376,117 +391,117 @@ func testExecutionAutoStop(t *testing.T) {
 		if err != nil || control.AutoStart || control.Generation != generation {
 			t.Fatalf("auto stop: %+v %v", control, err)
 		}
-		addExecutionGoal(t, other, fmt.Sprintf("later-%d", i), "a")
-		checkExecutionSelected(t, s, fmt.Sprintf("later-%d", i), "a", false, 0)
+		laterGoal, laterIDs := addExecutionGoal(t, other, 1)
+		checkExecutionSelected(t, s, laterGoal, laterIDs[0], false, 0)
 	}
 	generation = executionCommand(t, s, generation, "project", "start", "")
-	addExecutionGoal(t, other, "after-start", "a")
-	checkExecutionSelected(t, s, "after-start", "a", false, 0)
-	checkExecutionSelected(t, s, "race-0", "a", true, generation)
-
+	afterGoal, afterIDs := addExecutionGoal(t, other, 1)
+	checkExecutionSelected(t, s, afterGoal, afterIDs[0], false, 0)
+	checkExecutionSelected(t, s, firstGoal, firstTask, true, generation)
 }
 
 func testExecutionAutoUpdate(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
-	addExecutionGoal(t, s, "g", "a")
-	addExecutionGoal(t, s, "other", "a")
-	generation := executionCommand(t, s, 0, "goal", "start", "other")
-	generation = executionCommand(t, s, generation, "goal", "start", "g")
-	generation = executionCommand(t, s, generation, "goal", "stop", "g")
+	g, gIDs := addExecutionGoal(t, s, 1)
+	other, otherIDs := addExecutionGoal(t, s, 1)
+	generation := executionCommand(t, s, 0, "goal", "start", other)
+	generation = executionCommand(t, s, generation, "goal", "start", g)
+	generation = executionCommand(t, s, generation, "goal", "stop", g)
 	// An old Goal stop marker must not become a future-registration veto.
-	if _, err := s.SetGoalStopped(ctx, "g", true); err != nil {
+	if _, err := s.SetGoalStopped(ctx, g, true); err != nil {
 		t.Fatal(err)
 	}
 	generation = autoStartCommand(t, s, true, generation)
-	data := []byte(`{"id":"g","add":[{"id":"b","title":"b","spec":"b","touches":["g/b"],"deps":["a"]}]}`)
+	data := []byte(fmt.Sprintf(`{"id":%q,"add":[{"title":"b","spec":"b","touches":["g/b"],"deps":[%q]}]}`, g, gIDs[0]))
 	if _, err := s.UpdateGoal(ctx, data, "designer"); err != nil {
 		t.Fatal(err)
 	}
-	checkExecutionSelected(t, s, "g", "a", false, 3)
-	checkExecutionSelected(t, s, "g", "b", true, generation)
-	checkExecutionSelected(t, s, "g", "goal-review", true, generation)
-	checkExecutionSelected(t, s, "other", "a", true, 1)
-	checkExecutionOrders(t, s, []string{"other", "g"})
-	tasks, err := s.Tasks(ctx, "g")
+	checkExecutionSelected(t, s, g, gIDs[0], false, 3)
+	checkExecutionSelected(t, s, g, "T-3", true, generation)
+	checkExecutionSelected(t, s, g, "T-4", true, generation)
+	checkExecutionSelected(t, s, other, otherIDs[0], true, 1)
+	checkExecutionOrders(t, s, []graph.TaskRef{{GoalID: other, ID: otherIDs[0]}, {GoalID: g, ID: gIDs[0]}})
+	tasks, err := s.Tasks(ctx, g)
 	if err != nil {
 		t.Fatal(err)
 	}
-	edges, err := s.Edges(ctx, "g")
+	edges, err := s.Edges(ctx, g)
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidates := graph.ExecutionCandidates(tasks, edges, []graph.TaskRef{{GoalID: "g", ID: "b"}, {GoalID: "g", ID: "goal-review"}})
+	candidates := graph.ExecutionCandidates(tasks, edges, []graph.TaskRef{{GoalID: g, ID: "T-3"}, {GoalID: g, ID: "T-4"}})
 	if len(candidates) != 0 {
 		t.Fatalf("auto start woke a stopped prerequisite: %+v", candidates)
 	}
-	generation = executionCommand(t, s, generation, "task", "stop", "g/goal-review")
-	data = []byte(`{"id":"g","add":[{"id":"c","title":"c","spec":"c","touches":["g/c"]}]}`)
+	generation = executionCommand(t, s, generation, "task", "stop", g+"/T-4")
+	data = []byte(fmt.Sprintf(`{"id":%q,"add":[{"title":"c","spec":"c","touches":["g/c"]}]}`, g))
 	if _, err := s.UpdateGoal(ctx, data, "human"); err != nil {
 		t.Fatal(err)
 	}
-	checkExecutionSelected(t, s, "g", "c", true, generation)
-	checkExecutionSelected(t, s, "g", "goal-review", false, generation)
-	checkExecutionSelected(t, s, "g", "b", true, generation-1)
-
+	checkExecutionSelected(t, s, g, "T-5", true, generation)
+	checkExecutionSelected(t, s, g, "T-4", false, generation)
+	checkExecutionSelected(t, s, g, "T-3", true, generation-1)
 }
 
-func checkExecutionOrders(t *testing.T, s *Store, goals []string) {
-	for i, goal := range goals {
-		if state := executionState(t, s, goal, "a"); state.FirstRequestOrder != int64(i+1) {
-			t.Fatalf("%s: first order=%d, want %d", goal, state.FirstRequestOrder, i+1)
+func checkExecutionOrders(t *testing.T, s *Store, refs []graph.TaskRef) {
+	for i, ref := range refs {
+		if state := executionState(t, s, ref.GoalID, ref.ID); state.FirstRequestOrder != int64(i+1) {
+			t.Fatalf("%s: first order=%d, want %d", ref.GoalID, state.FirstRequestOrder, i+1)
 		}
 	}
 }
 
 func testExecutionAutoSwitches(t *testing.T) {
 	s, _ := newExecutionStore(t)
-	addExecutionGoal(t, s, "before", "a")
+	before, beforeIDs := addExecutionGoal(t, s, 1)
 	generation := autoStartCommand(t, s, true, 0)
-	checkExecutionSelected(t, s, "before", "a", false, 0)
-	addExecutionGoal(t, s, "after", "a", "b")
-	for _, id := range []string{"a", "b", "goal-review"} {
-		checkExecutionSelected(t, s, "after", id, true, generation)
+	checkExecutionSelected(t, s, before, beforeIDs[0], false, 0)
+	after, afterIDs := addExecutionGoal(t, s, 2)
+	for _, id := range afterIDs {
+		checkExecutionSelected(t, s, after, id, true, generation)
 	}
-	checkExecutionOrders(t, s, []string{"after"})
-	if err := s.AddGoal(context.Background(), graph.Goal{ID: "compare-goal", Compare: true}, []graph.Task{{GoalID: "compare-goal", ID: "a", Status: graph.ReadyStatus}}, nil); err != nil {
+	checkExecutionOrders(t, s, []graph.TaskRef{{GoalID: after, ID: afterIDs[0]}})
+	cmpGoal, cmpTasks, err := s.RegisterGoal(context.Background(), graph.Goal{Title: "compare-goal", Spec: "s", Compare: true}, []graph.Task{{Title: "a", Spec: "s", Status: graph.ReadyStatus}}, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	checkExecutionSelected(t, s, "compare-goal", "a", false, 0)
-	if err := s.AddGoal(context.Background(), graph.Goal{ID: "comparison"}, []graph.Task{{GoalID: "comparison", ID: "arm", Status: graph.ReadyStatus, Compare: `{"pair":1}`}}, nil); err != nil {
+	checkExecutionSelected(t, s, cmpGoal.ID, cmpTasks[0].ID, false, 0)
+	cmp2Goal, cmp2Tasks, err := s.RegisterGoal(context.Background(), graph.Goal{Title: "comparison", Spec: "s"}, []graph.Task{{Title: "arm", Spec: "s", Status: graph.ReadyStatus, Compare: `{"pair":1}`}}, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	checkExecutionSelected(t, s, "comparison", "arm", false, 0)
+	checkExecutionSelected(t, s, cmp2Goal.ID, cmp2Tasks[0].ID, false, 0)
 	generation = autoStartCommand(t, s, false, generation)
-	checkExecutionSelected(t, s, "after", "a", true, 1)
-	addExecutionGoal(t, s, "off", "a")
-	checkExecutionSelected(t, s, "off", "a", false, 0)
+	checkExecutionSelected(t, s, after, afterIDs[0], true, 1)
+	off, offIDs := addExecutionGoal(t, s, 1)
+	checkExecutionSelected(t, s, off, offIDs[0], false, 0)
 	generation = autoStartCommand(t, s, true, generation)
-	checkExecutionSelected(t, s, "off", "a", false, 0)
-	addExecutionGoal(t, s, "again", "a")
-	checkExecutionSelected(t, s, "again", "a", true, generation)
-	checkExecutionOrders(t, s, []string{"after", "again"})
-
+	checkExecutionSelected(t, s, off, offIDs[0], false, 0)
+	again, againIDs := addExecutionGoal(t, s, 1)
+	checkExecutionSelected(t, s, again, againIDs[0], true, generation)
+	checkExecutionOrders(t, s, []graph.TaskRef{{GoalID: after, ID: afterIDs[0]}, {GoalID: again, ID: againIDs[0]}})
 }
 
 func testExecutionLateResult(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
-	addExecutionGoal(t, s, "g", "a")
-	generation := executionCommand(t, s, 0, "task", "start", "g/a")
-	if _, err := s.db.Exec("UPDATE tasks SET status='running',attempt=2 WHERE goal_id='g'"); err != nil {
+	g, ids := addExecutionGoal(t, s, 1)
+	target := g + "/" + ids[0]
+	generation := executionCommand(t, s, 0, "task", "start", target)
+	if _, err := s.db.Exec("UPDATE tasks SET status='running',attempt=2 WHERE goal_id=?", g); err != nil {
 		t.Fatal(err)
 	}
-	ref := graph.TaskRef{GoalID: "g", ID: "a"}
+	ref := graph.TaskRef{GoalID: g, ID: ids[0]}
 	at := time.Date(2026, 10, 15, 1, 0, 0, 0, time.UTC)
-	run, err := s.StartRun(ctx, Run{GoalID: "g", TaskID: "a", Attempt: 2, Round: 1, Stage: "implement", StartedAt: at})
+	run, err := s.StartRun(ctx, Run{GoalID: g, TaskID: ids[0], Attempt: 2, Round: 1, Stage: "implement", StartedAt: at})
 	if err != nil {
 		t.Fatal(err)
 	}
-	generation = executionCommand(t, s, generation, "task", "stop", "g/a")
-	checkExecutionSelected(t, s, "g", "a", false, generation)
-	generation = executionCommand(t, s, generation, "task", "start", "g/a")
-	checkExecutionSelected(t, s, "g", "a", true, generation)
+	generation = executionCommand(t, s, generation, "task", "stop", target)
+	checkExecutionSelected(t, s, g, ids[0], false, generation)
+	generation = executionCommand(t, s, generation, "task", "start", target)
+	checkExecutionSelected(t, s, g, ids[0], true, generation)
 	task, err := s.Task(ctx, ref)
 	if err != nil || task.Status != graph.Running || task.Attempt != 2 {
 		t.Fatalf("start while stopping dispatched: %+v %v", task, err)
@@ -496,7 +511,7 @@ func testExecutionLateResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	recordExecutionStop(t, s, task, at)
-	state := executionState(t, s, "g", "a")
+	state := executionState(t, s, g, ids[0])
 	if !state.Selected || state.Generation != generation {
 		t.Fatalf("late result overwrote newer request: %+v", state)
 	}
@@ -523,51 +538,51 @@ func recordExecutionStop(t *testing.T, s *Store, task graph.Task, at time.Time) 
 func testExecutionRestart(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
-	addExecutionGoal(t, s, "g", "a", "b", "c")
-	addExecutionGoal(t, s, "compare", "arm")
+	g, gIDs := addExecutionGoal(t, s, 3)
+	cmp, cmpIDs := addExecutionGoal(t, s, 1)
 	for _, query := range []string{
-		`UPDATE tasks SET compare='{"pair":1}',execution_selected=1,command_generation=19 WHERE goal_id='compare'`,
+		`UPDATE tasks SET compare='{"pair":1}',execution_selected=1,command_generation=19 WHERE goal_id='G-2'`,
 		`UPDATE tasks SET status='ready',blocked_reason=NULL,execution_selected=1,command_generation=20 WHERE goal_id IN ` + reservedGoals,
-		`UPDATE tasks SET status='blocked',blocked_reason='needs_input: explain' WHERE goal_id='g' AND id='b'`,
-		`UPDATE tasks SET status='done',merged_commit='published' WHERE goal_id='g' AND id='a'`,
-		`UPDATE tasks SET status='blocked',blocked_reason='closed: withdrawn' WHERE goal_id='g' AND id='goal-review'`,
-		`UPDATE tasks SET status='paused',attempt=2 WHERE goal_id='g' AND id='c'`,
+		`UPDATE tasks SET status='blocked',blocked_reason='needs_input: explain' WHERE goal_id='G-1' AND id='T-2'`,
+		`UPDATE tasks SET status='done',merged_commit='published' WHERE goal_id='G-1' AND id='T-1'`,
+		`UPDATE tasks SET status='blocked',blocked_reason='closed: withdrawn' WHERE goal_id='G-1' AND id='T-4'`,
+		`UPDATE tasks SET status='paused',attempt=2 WHERE goal_id='G-1' AND id='T-3'`,
 		`UPDATE run_control SET auto_start=1`,
 	} {
 		if _, err := s.db.Exec(query); err != nil {
 			t.Fatal(err)
 		}
 	}
-	before, err := s.Tasks(ctx, "g")
+	before, err := s.Tasks(ctx, g)
 	if err != nil {
 		t.Fatal(err)
 	}
 	generation := executionCommand(t, s, 0, "project", "start", "")
-	checkExecutionSelected(t, s, "g", "a", false, 0)
-	checkExecutionSelected(t, s, "g", "goal-review", false, 0)
-	checkExecutionSelected(t, s, "g", "b", true, generation)
-	checkExecutionSelected(t, s, "g", "c", true, generation)
-	generation = executionCommand(t, s, generation, "task", "stop", "g/c")
-	checkExecutionSelected(t, s, "g", "c", false, generation)
+	checkExecutionSelected(t, s, g, gIDs[0], false, 0)
+	checkExecutionSelected(t, s, g, gIDs[3], false, 0)
+	checkExecutionSelected(t, s, g, gIDs[1], true, generation)
+	checkExecutionSelected(t, s, g, gIDs[2], true, generation)
+	generation = executionCommand(t, s, generation, "task", "stop", g+"/"+gIDs[2])
+	checkExecutionSelected(t, s, g, gIDs[2], false, generation)
 	generation = executionCommand(t, s, generation, "project", "start", "")
-	checkExecutionSelected(t, s, "g", "c", true, generation)
+	checkExecutionSelected(t, s, g, gIDs[2], true, generation)
 	generation = executionCommand(t, s, generation, "project", "stop", "")
-	for _, id := range []string{"b", "c"} {
-		checkExecutionSelected(t, s, "g", id, false, generation)
+	for _, id := range []string{gIDs[1], gIDs[2]} {
+		checkExecutionSelected(t, s, g, id, false, generation)
 	}
 	control, err := s.ExecutionControl(ctx)
 	if err != nil || control.AutoStart || control.Generation != generation {
 		t.Fatalf("project stop: %+v %v", control, err)
 	}
-	after, err := s.Tasks(ctx, "g")
+	after, err := s.Tasks(ctx, g)
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("selection overwrote lifecycle: %+v %v", after, err)
 	}
-	checkExecutionSelected(t, s, "compare", "arm", true, 19)
+	checkExecutionSelected(t, s, cmp, cmpIDs[0], true, 19)
 	for _, ref := range []graph.TaskRef{{GoalID: DesignGoal, ID: DesignTask}, {GoalID: RetroGoal, ID: RetroTask}} {
 		checkExecutionSelected(t, s, ref.GoalID, ref.ID, true, 20)
 	}
-	for _, target := range []string{"compare/arm", DesignGoal + "/" + DesignTask} {
+	for _, target := range []string{cmp + "/" + cmpIDs[0], DesignGoal + "/" + DesignTask} {
 		if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "task", Action: "stop", Target: target, ExpectedGeneration: generation}); err == nil {
 			t.Fatalf("explicit excluded target %s: %v", target, err)
 		}
@@ -581,21 +596,30 @@ func testExecutionRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	addExecutionGoal(t, s, "existing", "a")
+	existingGoal, existingIDs := addExecutionGoal(t, s, 1)
 	for i := range 8 {
-		goal := fmt.Sprintf("new-%d", i)
 		begin := make(chan struct{})
-		registered := make(chan error, 1)
+		type regResult struct {
+			goal, task string
+			err        error
+		}
+		registered := make(chan regResult, 1)
 		go func() {
 			<-begin
-			registered <- other.AddGoal(context.Background(), graph.Goal{ID: goal}, []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus}}, nil)
+			g, ts, err := other.RegisterGoal(context.Background(), graph.Goal{Title: fmt.Sprintf("new-%d", i), Spec: "s"}, []graph.Task{{Title: "a", Spec: "s", Status: graph.ReadyStatus}}, nil)
+			var tid string
+			if len(ts) > 0 {
+				tid = ts[0].ID
+			}
+			registered <- regResult{g.ID, tid, err}
 		}()
 		close(begin)
 		generation := executionCommand(t, s, int64(i), "project", "start", "")
-		if err := <-registered; err != nil {
-			t.Fatal(err)
+		res := <-registered
+		if res.err != nil {
+			t.Fatal(res.err)
 		}
-		state := executionState(t, s, goal, "a")
+		state := executionState(t, s, res.goal, res.task)
 		if state.Selected {
 			if state.Generation != generation || state.FirstRequestOrder == 0 {
 				t.Fatalf("partial snapshot: %+v", state)
@@ -603,25 +627,25 @@ func testExecutionRegistration(t *testing.T) {
 		} else if state.Generation != 0 || state.FirstRequestOrder != 0 {
 			t.Fatalf("registration changed execution: %+v", state)
 		}
-		checkExecutionSelected(t, s, "existing", "a", true, generation)
+		checkExecutionSelected(t, s, existingGoal, existingIDs[0], true, generation)
 	}
 }
 
 func testExecutionSnapshot(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
-	addExecutionGoal(t, s, "g", "a", "b")
+	g, gIDs := addExecutionGoal(t, s, 2)
 	generation := executionCommand(t, s, 0, "project", "start", "")
 	// UpdateGoal extends goal-review's prerequisites after the start snapshot.
-	data := []byte(`{"id":"g","add":[{"id":"new","title":"new","spec":"new","touches":["g/new"]}],"update":[{"id":"b","add_deps":["a"]}]}`)
+	data := []byte(fmt.Sprintf(`{"id":%q,"add":[{"title":"new","spec":"new","touches":["g/new"]}],"update":[{"id":%q,"add_deps":[%q]}]}`, g, gIDs[1], gIDs[0]))
 	if _, err := s.UpdateGoal(ctx, data, "human"); err != nil {
 		t.Fatal(err)
 	}
-	addExecutionGoal(t, s, "later", "a")
-	checkExecutionSelected(t, s, "g", "goal-review", true, generation)
-	checkExecutionSelected(t, s, "g", "new", false, 0)
-	checkExecutionSelected(t, s, "later", "a", false, 0)
-	if state := executionState(t, s, "later", "a"); state.FirstRequestOrder != 0 {
+	later, laterIDs := addExecutionGoal(t, s, 1)
+	checkExecutionSelected(t, s, g, gIDs[2], true, generation)
+	checkExecutionSelected(t, s, g, "T-4", false, 0)
+	checkExecutionSelected(t, s, later, laterIDs[0], false, 0)
+	if state := executionState(t, s, later, laterIDs[0]); state.FirstRequestOrder != 0 {
 		t.Fatalf("registration assigned request order: %+v", state)
 	}
 	// Retransmission must not recompute a larger snapshot with new work.
@@ -629,36 +653,36 @@ func testExecutionSnapshot(t *testing.T) {
 	if !errors.Is(err, ErrExecutionGeneration) || got != generation {
 		t.Fatalf("stale snapshot request: %d %v", got, err)
 	}
-	checkExecutionSelected(t, s, "g", "new", false, 0)
+	checkExecutionSelected(t, s, g, "T-4", false, 0)
 	generation = executionCommand(t, s, generation, "project", "start", "")
-	checkExecutionSelected(t, s, "g", "new", true, generation)
-	checkExecutionSelected(t, s, "later", "a", true, generation)
+	checkExecutionSelected(t, s, g, "T-4", true, generation)
+	checkExecutionSelected(t, s, later, laterIDs[0], true, generation)
 }
 
 func testExecutionClosure(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
-	addExecutionGoal(t, s, "g", "a", "b", "c")
-	addExecutionGoal(t, s, "other", "independent")
-	generation := executionCommand(t, s, 0, "task", "start", "g/c")
-	for _, id := range []string{"a", "b", "c"} {
-		checkExecutionSelected(t, s, "g", id, true, generation)
+	g, gIDs := addExecutionGoal(t, s, 3)
+	other, otherIDs := addExecutionGoal(t, s, 1)
+	generation := executionCommand(t, s, 0, "task", "start", g+"/"+gIDs[2])
+	for _, id := range gIDs[:3] {
+		checkExecutionSelected(t, s, g, id, true, generation)
 	}
-	checkExecutionSelected(t, s, "g", "goal-review", false, 0)
-	checkExecutionSelected(t, s, "other", "independent", false, 0)
-	generation = executionCommand(t, s, generation, "task", "stop", "g/c")
-	checkExecutionSelected(t, s, "g", "a", true, 1)
-	checkExecutionSelected(t, s, "g", "b", true, 1)
-	checkExecutionSelected(t, s, "g", "c", false, generation)
+	checkExecutionSelected(t, s, g, gIDs[3], false, 0)
+	checkExecutionSelected(t, s, other, otherIDs[0], false, 0)
+	generation = executionCommand(t, s, generation, "task", "stop", g+"/"+gIDs[2])
+	checkExecutionSelected(t, s, g, gIDs[0], true, 1)
+	checkExecutionSelected(t, s, g, gIDs[1], true, 1)
+	checkExecutionSelected(t, s, g, gIDs[2], false, generation)
 	// A shared prerequisite is not reselected merely because a selected dependent waits for it; its status stays ready.
-	generation = executionCommand(t, s, generation, "task", "start", "g/c")
-	generation = executionCommand(t, s, generation, "task", "stop", "g/a")
-	checkExecutionSelected(t, s, "g", "c", true, generation-1)
-	tasks, err := s.Tasks(ctx, "g")
+	generation = executionCommand(t, s, generation, "task", "start", g+"/"+gIDs[2])
+	generation = executionCommand(t, s, generation, "task", "stop", g+"/"+gIDs[0])
+	checkExecutionSelected(t, s, g, gIDs[2], true, generation-1)
+	tasks, err := s.Tasks(ctx, g)
 	if err != nil {
 		t.Fatal(err)
 	}
-	refs := graph.ExecutionCandidates(tasks, []graph.Edge{{GoalID: "g", From: "a", To: "b"}, {GoalID: "g", From: "b", To: "c"}}, []graph.TaskRef{{GoalID: "g", ID: "b"}, {GoalID: "g", ID: "c"}})
+	refs := graph.ExecutionCandidates(tasks, []graph.Edge{{GoalID: g, From: gIDs[0], To: gIDs[1]}, {GoalID: g, From: gIDs[1], To: gIDs[2]}}, []graph.TaskRef{{GoalID: g, ID: gIDs[1]}, {GoalID: g, ID: gIDs[2]}})
 	if len(refs) != 0 {
 		t.Fatalf("dependent started without prerequisite: %+v", refs)
 	}
@@ -668,51 +692,51 @@ func testExecutionClosure(t *testing.T) {
 		}
 	}
 	// Cross-Goal edges include only their unfinished closure, not a Goal group.
-	if _, err := s.db.Exec("INSERT INTO task_edges VALUES('g','other','independent','a')"); err != nil {
+	if _, err := s.db.Exec("INSERT INTO task_edges VALUES(?,?,?,?)", g, other, otherIDs[0], gIDs[0]); err != nil {
 		t.Fatal(err)
 	}
-	generation = executionCommand(t, s, generation, "goal", "start", "g")
-	checkExecutionSelected(t, s, "other", "independent", true, generation)
-	generation = executionCommand(t, s, generation, "goal", "stop", "g")
-	checkExecutionSelected(t, s, "other", "independent", true, generation-1)
+	generation = executionCommand(t, s, generation, "goal", "start", g)
+	checkExecutionSelected(t, s, other, otherIDs[0], true, generation)
+	generation = executionCommand(t, s, generation, "goal", "stop", g)
+	checkExecutionSelected(t, s, other, otherIDs[0], true, generation-1)
 }
 
 func checkGoalPriority(t *testing.T) {
 	s, path := newExecutionStore(t)
 	ctx := context.Background()
-	addExecutionGoal(t, s, "a", "a")
-	addExecutionGoal(t, s, "b", "a")
+	ga, gaIDs := addExecutionGoal(t, s, 1)
+	gb, gbIDs := addExecutionGoal(t, s, 1)
 	other, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkGoalPositions(t, other, 0, map[string]int{"a": 0, "b": 0})
-	if _, err := other.db.Exec("UPDATE goals SET priority=-1 WHERE id='a'"); err == nil {
+	checkGoalPositions(t, other, 0, map[string]int{ga: 0, gb: 0})
+	if _, err := other.db.Exec("UPDATE goals SET priority=-1 WHERE id=?", ga); err == nil {
 		t.Fatal("priority permits negative values")
 	}
 	if err := other.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.SetGoalPriority(ctx, []string{"b", "a"}, 0); err != nil || got != 1 {
+	if got, err := s.SetGoalPriority(ctx, []string{gb, ga}, 0); err != nil || got != 1 {
 		t.Fatal(got, err)
 	}
-	checkGoalPositions(t, s, 1, map[string]int{"a": 2, "b": 1})
-	checkExecutionSelected(t, s, "a", "a", false, 0)
-	checkExecutionSelected(t, s, "b", "a", false, 0)
+	checkGoalPositions(t, s, 1, map[string]int{ga: 2, gb: 1})
+	checkExecutionSelected(t, s, ga, gaIDs[0], false, 0)
+	checkExecutionSelected(t, s, gb, gbIDs[0], false, 0)
 	other, err = Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	checkGoalPositions(t, other, 1, map[string]int{"a": 2, "b": 1})
-	if got, err := other.SetGoalPriority(ctx, []string{"a"}, 1); err != nil || got != 2 {
+	checkGoalPositions(t, other, 1, map[string]int{ga: 2, gb: 1})
+	if got, err := other.SetGoalPriority(ctx, []string{ga}, 1); err != nil || got != 2 {
 		t.Fatal(got, err)
 	}
-	checkGoalPositions(t, s, 2, map[string]int{"a": 1, "b": 0})
+	checkGoalPositions(t, s, 2, map[string]int{ga: 1, gb: 0})
 	if got, err := s.SetGoalPriority(ctx, nil, 2); err != nil || got != 3 {
 		t.Fatal(got, err)
 	}
-	checkGoalPositions(t, other, 3, map[string]int{"a": 0, "b": 0})
+	checkGoalPositions(t, other, 3, map[string]int{ga: 0, gb: 0})
 }
 
 func checkGoalPositions(t *testing.T, s *Store, generation int64, positions map[string]int) {
@@ -732,19 +756,22 @@ func checkGoalPositions(t *testing.T, s *Store, generation int64, positions map[
 func checkGoalPriorityErrors(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
-	for _, goal := range []string{"a", "b", "done", "closed", "comparison", "theora-other"} {
-		addExecutionGoal(t, s, goal, "a")
-	}
+	ga, _ := addExecutionGoal(t, s, 1)
+	gb, _ := addExecutionGoal(t, s, 1)
+	doneG, _ := addExecutionGoal(t, s, 1)
+	closedG, _ := addExecutionGoal(t, s, 1)
+	cmpG, _ := addExecutionGoal(t, s, 1)
+	addExecutionGoal(t, s, 1)
 	for _, query := range []string{
-		"UPDATE tasks SET status='done' WHERE goal_id='done'",
-		"UPDATE tasks SET status='blocked',blocked_reason='closed: withdrawn' WHERE goal_id='closed'",
-		"UPDATE tasks SET compare='{}' WHERE goal_id='comparison'",
+		"UPDATE tasks SET status='done' WHERE goal_id='" + doneG + "'",
+		"UPDATE tasks SET status='blocked',blocked_reason='closed: withdrawn' WHERE goal_id='" + closedG + "'",
+		"UPDATE tasks SET compare='{}' WHERE goal_id='" + cmpG + "'",
 	} {
 		if _, err := s.db.Exec(query); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.SetGoalPriority(ctx, []string{"a", "b"}, 0); err != nil {
+	if _, err := s.SetGoalPriority(ctx, []string{ga, gb}, 0); err != nil {
 		t.Fatal(err)
 	}
 	for _, row := range []struct {
@@ -752,43 +779,43 @@ func checkGoalPriorityErrors(t *testing.T) {
 		goals    []string
 		expected int64
 	}{
-		{"negative", []string{"b"}, -1},
-		{"stale", []string{"b"}, 0},
-		{"unknown", []string{"b", "absent"}, 1},
-		{"reserved", []string{"b", DesignGoal}, 1},
-		{"comparison", []string{"b", "comparison"}, 1},
-		{"done", []string{"b", "done"}, 1},
-		{"closed", []string{"b", "closed"}, 1},
-		{"duplicate", []string{"b", "b"}, 1},
+		{"negative", []string{gb}, -1},
+		{"stale", []string{gb}, 0},
+		{"unknown", []string{gb, "G-999"}, 1},
+		{"reserved", []string{gb, DesignGoal}, 1},
+		{"comparison", []string{gb, cmpG}, 1},
+		{"done", []string{gb, doneG}, 1},
+		{"closed", []string{gb, closedG}, 1},
+		{"duplicate", []string{gb, gb}, 1},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			if _, err := s.SetGoalPriority(ctx, row.goals, row.expected); err == nil {
 				t.Fatal("accepted invalid priority list")
 			}
-			checkGoalPositions(t, s, 1, map[string]int{"a": 1, "b": 2})
+			checkGoalPositions(t, s, 1, map[string]int{ga: 1, gb: 2})
 		})
 	}
 	if _, err := s.db.Exec(`CREATE TRIGGER reject_priority BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'priority rejected'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetGoalPriority(ctx, []string{"b"}, 1); err == nil {
+	if _, err := s.SetGoalPriority(ctx, []string{gb}, 1); err == nil {
 		t.Fatal("expected priority generation write failure")
 	}
-	checkGoalPositions(t, s, 1, map[string]int{"a": 1, "b": 2})
+	checkGoalPositions(t, s, 1, map[string]int{ga: 1, gb: 2})
 	if _, err := s.db.Exec("DROP TRIGGER reject_priority"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.SetGoalPriority(ctx, nil, 1); err != nil || got != 2 {
 		t.Fatal(got, err)
 	}
-	checkGoalPositions(t, s, 2, map[string]int{"a": 0, "b": 0})
+	checkGoalPositions(t, s, 2, map[string]int{ga: 0, gb: 0})
 	if _, err := s.db.Exec("UPDATE run_control SET command_generation=?", int64(math.MaxInt64)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SetGoalPriority(ctx, nil, math.MaxInt64); !errors.Is(err, ErrExecutionSequenceFull) {
 		t.Fatal(err)
 	}
-	checkGoalPositions(t, s, math.MaxInt64, map[string]int{"a": 0, "b": 0})
+	checkGoalPositions(t, s, math.MaxInt64, map[string]int{ga: 0, gb: 0})
 }
 
 func checkGoalPriorityEnd(t *testing.T) {
@@ -800,11 +827,11 @@ func checkGoalPriorityEnd(t *testing.T) {
 func checkPriorityEnding(t *testing.T, ending string) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
-	addExecutionGoal(t, s, "g", "a", "b")
+	g, ids := addExecutionGoal(t, s, 2)
 	generation := int64(0)
 	if ending != "unranked" {
 		var err error
-		generation, err = s.SetGoalPriority(ctx, []string{"g"}, 0)
+		generation, err = s.SetGoalPriority(ctx, []string{g}, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -813,11 +840,11 @@ func checkPriorityEnding(t *testing.T, ending string) {
 		if _, err := s.db.Exec("UPDATE run_control SET command_generation=?", int64(math.MaxInt64)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.CloseGoal(ctx, "g", "withdrawn", "human"); !errors.Is(err, ErrExecutionSequenceFull) {
+		if _, err := s.CloseGoal(ctx, g, "withdrawn", "human"); !errors.Is(err, ErrExecutionSequenceFull) {
 			t.Fatal(err)
 		}
-		checkGoalPositions(t, s, math.MaxInt64, map[string]int{"g": 1})
-		tasks, err := s.Tasks(ctx, "g")
+		checkGoalPositions(t, s, math.MaxInt64, map[string]int{g: 1})
+		tasks, err := s.Tasks(ctx, g)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -829,26 +856,26 @@ func checkPriorityEnding(t *testing.T, ending string) {
 		return
 	}
 	if ending == "done" {
-		checkPriorityDone(t, s, generation)
+		checkPriorityDone(t, s, g, ids, generation)
 		return
 	}
-	if _, err := s.CloseGoal(ctx, "g", "withdrawn", "human"); err != nil {
+	if _, err := s.CloseGoal(ctx, g, "withdrawn", "human"); err != nil {
 		t.Fatal(err)
 	}
 	if ending != "unranked" {
 		generation++
 	}
-	checkGoalPositions(t, s, generation, map[string]int{"g": 0})
-	if err := s.Reopen(ctx, graph.TaskRef{GoalID: "g", ID: "a"}, "human"); err != nil {
+	checkGoalPositions(t, s, generation, map[string]int{g: 0})
+	if err := s.Reopen(ctx, graph.TaskRef{GoalID: g, ID: ids[0]}, "human"); err != nil {
 		t.Fatal(err)
 	}
-	checkGoalPositions(t, s, generation+1, map[string]int{"g": 0})
+	checkGoalPositions(t, s, generation+1, map[string]int{g: 0})
 }
 
-func checkPriorityDone(t *testing.T, s *Store, generation int64) {
+func checkPriorityDone(t *testing.T, s *Store, g string, ids []string, generation int64) {
 	ctx := context.Background()
-	for _, id := range []string{"a", "b", "goal-review"} {
-		ref := graph.TaskRef{GoalID: "g", ID: id}
+	for i, id := range ids {
+		ref := graph.TaskRef{GoalID: g, ID: id}
 		for _, kind := range []graph.EventKind{graph.DependenciesDone, graph.AttemptStarted, graph.AttemptMerged} {
 			task, err := s.Task(ctx, ref)
 			if err != nil {
@@ -866,10 +893,10 @@ func checkPriorityDone(t *testing.T, s *Store, generation int64) {
 			}
 		}
 		want := 1
-		if id == "goal-review" {
+		if i == len(ids)-1 {
 			want = 0
 			generation++
 		}
-		checkGoalPositions(t, s, generation, map[string]int{"g": want})
+		checkGoalPositions(t, s, generation, map[string]int{g: want})
 	}
 }

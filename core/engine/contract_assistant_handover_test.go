@@ -29,11 +29,11 @@ func inboxBlockFailure(f *fixture, id string) {
 	f.transition(id, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition(id, graph.Event{Kind: graph.AttemptStarted})
 	// Historical handover state predates source-bound failure choices.
-	scopeSQL(f.t, f, `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id='g1' AND id=?`, graph.InternalError, id)
+	scopeSQL(f.t, f, `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id='G-1' AND id=?`, graph.InternalError, id)
 }
 
 func inboxFailRun(f *fixture, id, stage string, failure graph.Failure) int64 {
-	runID, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: id, Stage: stage, Attempt: 1, Round: 1, StartedAt: f.clock.Now()})
+	runID, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: id, Stage: stage, Attempt: 1, Round: 1, StartedAt: f.clock.Now()})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -62,26 +62,26 @@ func assistantTurnHandover(t *testing.T) {
 }
 
 func seedAssistantHandover(t *testing.T, f *fixture) store.DesignTurn {
-	inboxBlockFailure(f, "t1")
-	run := inboxFailRun(f, "t1", "implement", graph.InternalError)
-	key := fmt.Sprintf("handover:g1/t1:%d", run)
+	inboxBlockFailure(f, "T-1")
+	run := inboxFailRun(f, "T-1", "implement", graph.InternalError)
+	key := fmt.Sprintf("handover:G-1/T-1:%d", run)
 	chat, turnID, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "T-1 넘김 분석\n처리하고 짧게 보고한다", Attachments: []store.DesignAttachment{{Name: "handover.md", Mime: "text/plain", Data: []byte("PRIVATE-HANDOVER-BODY")}}, Model: `{"provider":"codex","model":"designer","context_tokens":166667}`, ScopeMode: "sandbox"}, f.clock.Now())
 	designOK(t, err)
 	executionSQL(t, f, `UPDATE design_turns SET request_id=? WHERE id=?`, key, turnID)
 	for _, mark := range []string{key, fmt.Sprintf("handover-chat:%d", chat)} {
-		executionSQL(t, f, `INSERT INTO chat_marks(key,goal_id,task_id,at) VALUES(?,'g1','t1',?)`, mark, f.clock.Now().UTC().Format(time.RFC3339))
+		executionSQL(t, f, `INSERT INTO chat_marks(key,goal_id,task_id,at) VALUES(?,'G-1','T-1',?)`, mark, f.clock.Now().UTC().Format(time.RFC3339))
 	}
 	turn, err := f.db.HandoverTurn(f.ctx, key)
 	designOK(t, err)
 	if chat == 0 || turn.ChatID != chat {
 		t.Fatal("handover chat was not created", chat, turn)
 	}
-	checkHandoverRecord(t, f, fmt.Sprintf("handover-chat:%d", chat), 1, "g1", "t1")
+	checkHandoverRecord(t, f, fmt.Sprintf("handover-chat:%d", chat), 1, "G-1", "T-1")
 	return turn
 }
 
 func checkAssistantHandover(t *testing.T, mode string, allowed, judged bool) {
-	f, _ := newAssistantFixture(t, graph.Task{ID: "t1", Touches: []string{"one"}})
+	f, _ := newAssistantFixture(t, graph.Task{ID: "T-1", Touches: []string{"one"}})
 	first := seedAssistantHandover(t, f)
 	judge := &assistantReviewJudge{score: .9}
 	clock := chatAskClock{testClock: f.clock, entered: make(chan struct{}), release: make(chan struct{})}
@@ -134,7 +134,7 @@ func checkAssistantHandover(t *testing.T, mode string, allowed, judged bool) {
 	if stored.Text != first.Text || !reflect.DeepEqual(stored.Attachments, first.Attachments) {
 		t.Fatal("historical input or attachments changed", stored, first)
 	}
-	checkHandoverRecord(t, f, fmt.Sprintf("handover-chat:%d", first.ChatID), 1, "g1", "t1")
+	checkHandoverRecord(t, f, fmt.Sprintf("handover-chat:%d", first.ChatID), 1, "G-1", "T-1")
 }
 
 func setHandoverRules(f *fixture, mode string) {
@@ -174,7 +174,7 @@ func handoverScript(f *fixture) <-chan codex.Request {
 		calls++
 		if calls%2 == 1 {
 			requests <- req
-			r := response(toolCall("run", map[string]any{"argv": []string{"theora", "task", "tell", "g1/t1", "fix the cause"}, "cwd": f.dir, "outside": true}))
+			r := response(toolCall("run", map[string]any{"argv": []string{"theora", "task", "tell", "G-1/T-1", "fix the cause"}, "cwd": f.dir, "outside": true}))
 			r.Provider, r.Model = req.Provider, req.Model
 			return r, nil
 		}
@@ -195,7 +195,7 @@ func approveHandoverCommand(t *testing.T, f *fixture, turn store.DesignTurn, clo
 	}
 	asks, err := pendingAssistantAsks(f)
 	designOK(t, err)
-	if len(asks) != 1 || !reflect.DeepEqual(asks[0].Argv, []string{"theora", "task", "tell", "g1/t1", "fix the cause"}) || asks[0].Cwd != f.dir || !asks[0].Outside {
+	if len(asks) != 1 || !reflect.DeepEqual(asks[0].Argv, []string{"theora", "task", "tell", "G-1/T-1", "fix the cause"}) || asks[0].Cwd != f.dir || !asks[0].Outside {
 		t.Fatal("wrong approval card", asks)
 	}
 	checkAssistantAskNoRule(t, f, asks[0].RunID)
@@ -215,7 +215,7 @@ func checkHandoverOutcome(t *testing.T, f *fixture, turn store.DesignTurn, calls
 		executable, err := os.Executable()
 		designOK(t, err)
 		call := awaitSignal(t, f.waitCtx, calls)
-		if call.dir != f.dir || !reflect.DeepEqual(call.argv, []string{executable, "task", "tell", "g1/t1", "fix the cause"}) {
+		if call.dir != f.dir || !reflect.DeepEqual(call.argv, []string{executable, "task", "tell", "G-1/T-1", "fix the cause"}) {
 			t.Fatal("wrong command execution", call)
 		}
 	}
@@ -259,7 +259,7 @@ func checkUnownedHandover(t *testing.T, f *fixture, original store.DesignTurn, j
 	turn := queueAssistant(t, f, chat, "old handover input")
 	executionSQL(t, f, `UPDATE design_turns SET request_id=? WHERE id=?`, key, turn.ID)
 	checkHandoverRecord(t, f, fmt.Sprintf("handover-chat:%d", chat), 0, "", "")
-	checkHandoverRecord(t, f, key, 1, "g1", "t1")
+	checkHandoverRecord(t, f, key, 1, "G-1", "T-1")
 	request := handoverScript(f)
 	clock := assistantWaitClock{testClock: f.clock, steps: make(chan chan struct{})}
 	f.e.deps.Clock = clock
@@ -386,7 +386,7 @@ func checkAssistantAskNoRule(t *testing.T, f *fixture, run int64) {
 func checkDesignHandoverCarry(t *testing.T) { synctest.Test(t, bubblecheckDesignHandoverCarry) }
 
 func bubblecheckDesignHandoverCarry(t *testing.T) {
-	f, _ := newAssistantFixture(t, graph.Task{ID: "t1", Touches: []string{"one"}})
+	f, _ := newAssistantFixture(t, graph.Task{ID: "T-1", Touches: []string{"one"}})
 	first := seedAssistantHandover(t, f)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return designAnswer(req, "historical answer"), nil
@@ -398,7 +398,7 @@ func bubblecheckDesignHandoverCarry(t *testing.T) {
 		t.Fatal(first)
 	}
 	told := fmt.Sprintf("handover-told:%d", first.ID)
-	executionSQL(t, f, `INSERT INTO chat_marks(key,goal_id,task_id,at) VALUES(?,'g1','t1',?)`, told, f.clock.Now().UTC().Format(time.RFC3339))
+	executionSQL(t, f, `INSERT INTO chat_marks(key,goal_id,task_id,at) VALUES(?,'G-1','T-1',?)`, told, f.clock.Now().UTC().Format(time.RFC3339))
 	reopenDesignQueue(t, f)
 	judge := &assistantReviewJudge{score: .9}
 	f.e.deps.Judge = judge
@@ -430,6 +430,6 @@ func bubblecheckDesignHandoverCarry(t *testing.T) {
 	if stored := readDesignTurn(t, f, first); !reflect.DeepEqual(stored, first) {
 		t.Fatal("historical turn or attachment changed", stored, first)
 	}
-	checkHandoverRecord(t, f, fmt.Sprintf("handover-chat:%d", first.ChatID), 1, "g1", "t1")
-	checkHandoverRecord(t, f, told, 1, "g1", "t1")
+	checkHandoverRecord(t, f, fmt.Sprintf("handover-chat:%d", first.ChatID), 1, "G-1", "T-1")
+	checkHandoverRecord(t, f, told, 1, "G-1", "T-1")
 }

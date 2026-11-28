@@ -18,15 +18,15 @@ it('defers finished heads until expansion, reuses the rev, refreshes only change
   expect(query.get('project')).toBe('A'); expect(query.get('finished')).toBe('1');
   expect(server.reads('/api/goal-tasks/')).toHaveLength(0);
   await user.click(band); await user.click(band);
-  act(() => { store.rows({ source: 'A', tasks: [{ id: 't', goal: 'g', title: 'open row changed' }] }); store.tables({ project: 'A', tables: ['tasks'] }); });
+  act(() => { store.rows({ source: 'A', tasks: [{ id: 'T-1', goal: 'G-2', title: 'open row changed' }] }); store.tables({ project: 'A', tables: ['tasks'] }); });
   expect(server.reads('/api/project-board')).toHaveLength(1);
-  server.heads = [...server.heads, { id: 'later', seq: 5, title: 'Later Goal', status: 'done', total: 1, done: 1 }];
+  server.heads = [...server.heads, { id: 'G-5', seq: 5, title: 'Later Goal', status: 'done', total: 1, done: 1 }];
   act(() => store.rows({ source: 'A', finished: { rev: 'two', goals: 3 } }));
   await screen.findByText('AL-5 · Later Goal');
   expect(server.reads('/api/project-board')).toHaveLength(2);
   const ended = screen.getByRole('button', { name: 'AL-3 | Ended Goal' });
   await user.click(ended); await screen.findByText('T-1 · Lazy child');
-  expect(server.reads('/api/goal-tasks/')).toEqual(['/api/goal-tasks/ended?project=A']);
+  expect(server.reads('/api/goal-tasks/')).toEqual(['/api/goal-tasks/G-3?project=A']);
   expect(server.reads('/api/goal/')).toHaveLength(0);
   await user.click(ended); await user.click(ended);
   await user.click(band); await user.click(band);
@@ -43,19 +43,19 @@ it('defers finished heads until expansion, reuses the rev, refreshes only change
   expect(server.reads('/api/goal-tasks/')).toHaveLength(beforeTables);
   act(() => store.tables({ project: 'A', tables: ['task_edges'] }));
   await waitFor(() => expect(server.reads('/api/goal-tasks/')).toHaveLength(beforeTables + 1));
-  expect(server.reads('/api/goal-tasks/').at(-1)).toBe('/api/goal-tasks/closed?project=A');
+  expect(server.reads('/api/goal-tasks/').at(-1)).toBe('/api/goal-tasks/G-4?project=A');
   await user.click(within(block).getByRole('link', { name: 'T-1 · Lazy child' }));
-  await within(await screen.findByRole('region', { name: 'Task 상세' })).findByRole('heading', { name: 'A closed/child' });
+  await within(await screen.findByRole('region', { name: 'Task 상세' })).findByRole('heading', { name: 'A G-4/T-1' });
   expect(new URLSearchParams(location.search).get('from')).toBe('done');
 });
 
 it.each([
-  ['ended', 'success'], ['closed', 'success'], ['ended', 'failure'], ['closed', 'failure'],
+  ['G-3', 'success'], ['G-4', 'success'], ['G-3', 'failure'], ['G-4', 'failure'],
 ])('keeps expanded %s Goal content and focus across a delayed rev refresh and %s', async (id, outcome) => {
   const user = userEvent.setup(); const { server, store } = mount('/done?project=A');
   await screen.findByText('Alpha Goal');
   await user.click(screen.getByRole('button', { name: /끝난 Goal/ }));
-  const title = id === 'ended' ? 'AL-3 | Ended Goal' : 'AL-4 | Closed without done Tasks';
+  const title = id === 'G-3' ? 'AL-3 | Ended Goal' : 'AL-4 | Closed without done Tasks';
   const toggle = await screen.findByRole('button', { name: title });
   await user.click(toggle);
   const child = await screen.findByRole('link', { name: 'T-1 · Lazy child' });
@@ -63,7 +63,7 @@ it.each([
   expect(document.activeElement).toBe(child);
   const heads = deferred<Response>(), tasks = deferred<Response>();
   server.headsGate = heads;
-  if (id === 'closed') server.tasksGate = tasks;
+  if (id === 'G-4') server.tasksGate = tasks;
   act(() => store.rows({ source: 'A', finished: { rev: 'refresh', goals: 2 } }));
   await waitFor(() => expect(server.reads('/api/project-board')).toHaveLength(2));
   const band = screen.getByRole('region', { name: '끝난 Goal' });
@@ -82,10 +82,10 @@ it.each([
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
   expect(child.isConnected).toBe(true);
   expect(document.activeElement).toBe(child);
-  if (id === 'closed') {
+  if (id === 'G-4') {
     await waitFor(() => expect(server.reads('/api/goal-tasks/')).toHaveLength(2));
     await act(async () => tasks.resolve(outcome === 'success'
-      ? json({ status: 'closed', tasks: [{ ...first, id: 'child', title: 'Revised child', status: 'blocked' }] })
+      ? json({ status: 'closed', tasks: [{ ...first, id: 'T-1', title: 'Revised child', status: 'blocked' }] })
       : json({ error: 'tasks down' }, 500)));
     if (outcome === 'success') await screen.findByRole('link', { name: 'T-1 · Revised child' });
     else await screen.findByText(/tasks down/);
@@ -156,12 +156,12 @@ it('does not abort an in-flight history Goal task read on signal bursts and runs
   expect(server.taskSignals[0]?.aborted).toBe(false);
   server.tasksGate = secondRead;
   await act(async () => firstRead.resolve(Response.json({
-    status: 'closed', tasks: [{ ...first, id: 'child', title: 'First closed child', status: 'blocked' }],
+    status: 'closed', tasks: [{ ...first, id: 'T-1', title: 'First closed child', status: 'blocked' }],
   })));
   expect(await screen.findByRole('link', { name: 'T-1 · First closed child' })).toBeTruthy();
   await waitFor(() => expect(server.reads('/api/goal-tasks/')).toHaveLength(2));
   await act(async () => secondRead.resolve(Response.json({
-    status: 'closed', tasks: [{ ...first, id: 'child', title: 'Follow-up closed child', status: 'blocked' }],
+    status: 'closed', tasks: [{ ...first, id: 'T-1', title: 'Follow-up closed child', status: 'blocked' }],
   })));
   expect(await screen.findByRole('link', { name: 'T-1 · Follow-up closed child' })).toBeTruthy();
   expect(server.reads('/api/goal-tasks/')).toHaveLength(2);

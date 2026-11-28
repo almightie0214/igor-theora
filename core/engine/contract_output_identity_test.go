@@ -59,7 +59,7 @@ func appendGenericOutput(f *fixture, run int64, id, output string) error {
 func runOutputQueries(t *testing.T, f *fixture, spec agent.Spec, queries [][2]string) {
 	t.Helper()
 	step := 0
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if step > 0 {
 			output := req.Items[len(req.Items)-1].Output
 			if !strings.Contains(output, queries[step-1][1]) {

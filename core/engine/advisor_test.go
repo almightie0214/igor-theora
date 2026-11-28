@@ -41,7 +41,7 @@ func advisorFixture(t *testing.T) (*fixture, *attemptState, agent.Spec, *advisor
 
 func advisorSource(t *testing.T, f *fixture, a *attemptState, kind, body string) agent.AdviceRequest {
 	if kind == "decision" {
-		d, err := f.db.RecordDecision(f.ctx, store.Decision{RunID: a.runID, Goal: "g1", Task: "t1", Attempt: 1, Round: 1, CallID: body, Situation: body, Choice: "keep ownership", Reason: "one writer"}, f.clock.Now())
+		d, err := f.db.RecordDecision(f.ctx, store.Decision{RunID: a.runID, Goal: "G-1", Task: "T-1", Attempt: 1, Round: 1, CallID: body, Situation: body, Choice: "keep ownership", Reason: "one writer"}, f.clock.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -71,11 +71,11 @@ func checkAdvisorOutcomes(t *testing.T) {
 			request := advisorSource(t, f, a, kind, "원래 요청을 유지한다")
 			a.compare = &compareMeta{Reviewer: Role{Provider: "claude", Model: "fixed-reviewer", ContextTokens: 120000, Fallback: []codex.Target{{Provider: "codex", Model: "review-fallback", ContextTokens: 100000}}}}
 			q.owner = *a
-			f.provider.set("t1/fixed-reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/fixed-reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				if req.Provider != "claude" || len(req.Fallback) != 1 || req.Fallback[0].Model != "review-fallback" || req.RunID == fmt.Sprint(a.runID) {
 					t.Errorf("wrong child target or identity: %+v", req)
 				}
-				requireText(t, req.Items[0].Text, "Offline task lifecycle", "Implement t1", "# Advisor request", request.Body)
+				requireText(t, req.Items[0].Text, "Offline task lifecycle", "Implement T-1", "# Advisor request", request.Body)
 				if verdict == "provider" {
 					return codex.Response{Tried: []codex.Tried{{Provider: "claude", Model: "fixed-reviewer", Usage: codex.Usage{Input: 7, Output: 2, Known: codex.UsageKnown{Input: true, Output: true}}}}}, codex.ErrProviderUnavailable
 				}
@@ -157,7 +157,7 @@ func bubblecheckAdvisorOrder(t *testing.T) {
 	first := advisorSource(t, f, a, "decision", "first")
 	second := advisorSource(t, f, a, "question", "second")
 	entered, release, progressed := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			close(entered)
 			select {
@@ -177,10 +177,10 @@ func bubblecheckAdvisorOrder(t *testing.T) {
 	if _, err := spec.RequestAdvice(f.ctx, second); err != nil {
 		t.Fatal(err)
 	}
-	if f.provider.count("t1/reviewer") != 1 {
+	if f.provider.count("T-1/reviewer") != 1 {
 		t.Fatal("second child bypassed first")
 	}
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			close(progressed)
 		}
@@ -194,7 +194,7 @@ func bubblecheckAdvisorOrder(t *testing.T) {
 	if err := awaitSignal(t, f.waitCtx, done); err != nil {
 		t.Fatal(err)
 	}
-	if f.provider.count("t1/reviewer") != 2 || f.provider.count("t1/implementer") != 2 {
+	if f.provider.count("T-1/reviewer") != 2 || f.provider.count("T-1/implementer") != 2 {
 		t.Fatal("parent did not continue or process join notice")
 	}
 }
@@ -207,7 +207,7 @@ func checkAdvisorCancel(t *testing.T) {
 			ctx, cancel := f.e.deps.Clock.WithTimeout(f.ctx, time.Minute)
 			defer cancel()
 			entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
-			f.provider.set("t1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 				close(entered)
 				<-ctx.Done()
 				close(canceled)
@@ -250,7 +250,7 @@ func bubblecheckAdvisorStored(t *testing.T) {
 	f, a, spec, _ := advisorFixture(t)
 	seedHumanHistory(t, f)
 	request := advisorSource(t, f, a, "decision", "redirect once")
-	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return advisorReply(request.ID, "redirect"), nil
 	})
 	id, err := spec.RequestAdvice(f.ctx, request)
@@ -278,7 +278,7 @@ func bubblecheckAdvisorStored(t *testing.T) {
 	q := f.e.bindAdvisors(&next, a)
 	defer q.close()
 	again, err := next.RequestAdvice(ctx, request)
-	if err != nil || again != id || f.provider.count("t1/reviewer") != 1 || len(laneRows(t, f, a.runID)) != 1 {
+	if err != nil || again != id || f.provider.count("T-1/reviewer") != 1 || len(laneRows(t, f, a.runID)) != 1 {
 		t.Fatalf("stored decision was rejudged: %d %v", again, err)
 	}
 	checkAdvisorStoredInput(t, f, a)
@@ -289,7 +289,7 @@ func checkAdvisorStoredInput(t *testing.T, f *fixture, a *attemptState) {
 	if err != nil || len(inputs) != 1 || inputs[0].Kind != "redirect" || !strings.Contains(inputs[0].Body, "소유 writer") {
 		t.Fatal(inputs, err)
 	}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		assertTaskInputBodies(t, req, inputs[0].Body)
 		requireText(t, requestText(req), "redirect")
 		return writeSubmit("t1.txt", "stored direction"), nil
@@ -298,7 +298,7 @@ func checkAdvisorStoredInput(t *testing.T, f *fixture, a *attemptState) {
 		t.Fatal(err)
 	}
 	pending, err := f.db.PendingTaskInputs(f.ctx, a.runID)
-	if err != nil || len(pending) != 0 || f.provider.count("t1/implementer") != 1 {
+	if err != nil || len(pending) != 0 || f.provider.count("T-1/implementer") != 1 {
 		t.Fatal("stored direction was not delivered once", pending, err)
 	}
 }
@@ -319,7 +319,7 @@ func bubblecheckAdvisorReset(t *testing.T) {
 	if len(children) != 1 || children[0].Status != "interrupted" {
 		t.Fatal("reset left child open", children)
 	}
-	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return advisorReply(request.ID, "ok"), nil
 	})
 	var next agent.Spec

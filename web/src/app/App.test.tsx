@@ -20,7 +20,7 @@ function RoutedApp(props: { routes: readonly Route[] }) {
   return <ConsoleDataProvider store={store}><ConnectedApp {...props} /></ConsoleDataProvider>;
 }
 
-const taskDetail = '/task/g/t?run=42';
+const taskDetail = '/task/G-1/T-1?run=42';
 const designPaths = ['/design?source=Beta', '/design/9?source=Beta', '/design/9?project=&source=Beta', '/design/9?project=Gamma&source=Beta'];
 const detailPaths = [taskDetail, `${taskDetail}&project=&q=other`, `${taskDetail}&from=done`, `${taskDetail}&from=`];
 
@@ -70,7 +70,7 @@ afterEach(() => { window.history.replaceState(null, '', '/'); localStorage.clear
 describe('board selection', () => {
   it.each([
     ['/tasks', 'graph', 'graph'], ['/?view=wrong', 'goals', 'goals'], ['/tasks?view=status', 'graph', 'status'],
-    ['/task/g/t?from=tasks', 'graph', 'graph'], ['/tasks', 'wrong', 'status'], ['/tasks', '', 'status'],
+    ['/task/G-1/T-1?from=tasks', 'graph', 'graph'], ['/tasks', 'wrong', 'status'], ['/tasks', '', 'status'],
   ])('restores direct %s with stored %s to %s without rewriting the URL', (path, saved, view) => {
     localStorage.setItem('boardView', saved);
     window.history.replaceState(null, '', path);
@@ -157,7 +157,7 @@ describe('decisions context', () => {
 
   it.each([['project=Alpha&source=Beta', 'Alpha'], ['source=Beta', 'Beta'], ['project=&source=Beta', 'Current']])(
     'resolves effective project from a decision detail with %s', (query, project) => {
-      window.history.replaceState(null, '', `/task/previous/t?from=decisions&${query}&q=needle&page=2&run=3`);
+      window.history.replaceState(null, '', `/task/G-2/T-1?from=decisions&${query}&q=needle&page=2&run=3`);
       const navigate = mount('Current');
       act(() => navigate(taskDetail));
       expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({ run: '42', project, q: 'needle', page: '2', from: 'decisions' });

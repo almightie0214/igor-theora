@@ -32,9 +32,9 @@ func checkScopeSubmission(t *testing.T, tc submitScopeCase) {
 	if tc.noAllowed {
 		allowed = nil
 	}
-	f := newFixture(t, []graph.Task{{ID: "t1", Allowed: allowed}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "T-1", Allowed: allowed}}, nil)
 	if tc.name == "missing grounds and spec claim" {
-		scopeSQL(t, f, "UPDATE tasks SET spec=? WHERE goal_id='g1' AND id='t1'", "Implement t1. Explicit exception: src/setup_test.go fixture may also change.")
+		scopeSQL(t, f, "UPDATE tasks SET spec=? WHERE goal_id='G-1' AND id='T-1'", "Implement T-1. Explicit exception: src/setup_test.go fixture may also change.")
 	}
 	f.setGate([]string{"fixture", "content", tc.file, "changed\n"})
 	if len(tc.check) > 0 {
@@ -48,14 +48,14 @@ func checkScopeSubmission(t *testing.T, tc submitScopeCase) {
 	if tc.rule != "" {
 		adjacent = []agent.Adjacent{{File: tc.file, Rule: tc.rule, Reason: "file-specific grounds", Check: tc.check}}
 	}
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		armed.Store(true)
 		if n != 0 {
 			t.Errorf("submit was not accepted on the first response: %d", n)
 		}
 		return allowedWrites([]string{tc.file}, adjacent), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		packet := req.Items[0].Text
 		base, candidate, ok := strings.Cut(packetValue(packet, "Diff: "), "..")
 		if !ok {
@@ -73,11 +73,11 @@ func checkScopeSubmission(t *testing.T, tc submitScopeCase) {
 		}
 		return passReview(), nil
 	})
-	f.until(func() bool { status := f.task("t1").Status; return status == graph.Done || status == graph.Blocked })
-	if f.task("t1").Status != graph.Done {
-		t.Fatalf("scope flow blocked: %+v", f.runs("t1"))
+	f.until(func() bool { status := f.task("T-1").Status; return status == graph.Done || status == graph.Blocked })
+	if f.task("T-1").Status != graph.Done {
+		t.Fatalf("scope flow blocked: %+v", f.runs("T-1"))
 	}
-	if f.provider.count("t1/implementer") != 1 || f.provider.count("t1/reviewer") != 1 {
+	if f.provider.count("T-1/implementer") != 1 || f.provider.count("T-1/reviewer") != 1 {
 		t.Fatal("submission did not reach review")
 	}
 	if len(snapshots) != 1 || !slices.Equal(awaitSignal(t, f.waitCtx, snapshots), []string{tc.file}) {
@@ -86,27 +86,27 @@ func checkScopeSubmission(t *testing.T, tc submitScopeCase) {
 	checkScopeRecords(t, f, tc.file, adjacent)
 	if len(tc.check) > 0 {
 		// The declared 2a regression pair runs in the review stage before its reviewer.
-		reviews := runsAt(f.runs("t1"), "review")
+		reviews := runsAt(f.runs("T-1"), "review")
 		if len(reviews) != 1 {
 			t.Fatal("candidate checks did not run in the review stage", reviews)
 		}
 		requireText(t, reviews[0].Result, `"label":"[base]"`, `"label":"[candidate]"`)
-		if strings.Contains(runsAt(f.runs("t1"), "gate")[0].Result, `"label":"[base]"`) {
+		if strings.Contains(runsAt(f.runs("T-1"), "gate")[0].Result, `"label":"[base]"`) {
 			t.Fatal("candidate checks leaked into the gate")
 		}
 	}
 }
 
 func checkScopeRecords(t *testing.T, f *fixture, file string, adjacent []agent.Adjacent) {
-	gates := runsAt(f.runs("t1"), "gate")
+	gates := runsAt(f.runs("T-1"), "gate")
 	if len(gates) != 1 || gates[0].Status != "succeeded" {
 		t.Fatalf("gate did not test the candidate: %+v", gates)
 	}
-	files, err := f.git.ChangedFiles(f.ctx, f.base, f.task("t1").MergedCommit)
+	files, err := f.git.ChangedFiles(f.ctx, f.base, f.task("T-1").MergedCommit)
 	if err != nil || !slices.Equal(files, []string{file}) {
 		t.Fatalf("merged files = %v, want %s: %v", files, file, err)
 	}
-	implement := runsAt(f.runs("t1"), "implement")
+	implement := runsAt(f.runs("T-1"), "implement")
 	var submit agent.Submit
 	if len(implement) != 1 || json.Unmarshal([]byte(implement[0].Result), &submit) != nil || !slices.EqualFunc(submit.Adjacent, adjacent, func(a, b agent.Adjacent) bool {
 		return a.File == b.File && a.Rule == b.Rule && a.Reason == b.Reason && slices.Equal(a.Check, b.Check)

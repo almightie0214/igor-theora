@@ -29,7 +29,7 @@ func TestGoalClose(t *testing.T) {
 func checkGoalClosePausedTasks(t *testing.T) {
 	s := newClosePausedStore(t)
 	ctx := context.Background()
-	before, err := s.Tasks(ctx, "g")
+	before, err := s.Tasks(ctx, "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,11 +44,11 @@ func checkGoalClosePausedTasks(t *testing.T) {
 	for _, task := range before {
 		checks = append(checks, closeHistoryCheck(t, s, task))
 	}
-	count, err := s.CloseGoal(ctx, "g", "replaced", "human")
+	count, err := s.CloseGoal(ctx, "G-1", "replaced", "human")
 	if err != nil || count != 5 {
 		t.Fatalf("close paused: count=%d err=%v", count, err)
 	}
-	after, err := s.Tasks(ctx, "g")
+	after, err := s.Tasks(ctx, "G-1")
 	if err != nil || graph.GoalStatus(after) != "closed" || len(after) != len(before) {
 		t.Fatal(after, err)
 	}
@@ -64,7 +64,7 @@ func checkGoalClosePausedTasks(t *testing.T) {
 
 func checkGoalClosePausedRefusesRunning(t *testing.T) {
 	s := newClosePausedStore(t)
-	if _, err := s.db.Exec("UPDATE tasks SET status='running',attempt=1 WHERE goal_id='g' AND id='c'"); err != nil {
+	if _, err := s.db.Exec("UPDATE tasks SET status='running',attempt=1 WHERE goal_id='G-1' AND id='T-3'"); err != nil {
 		t.Fatal(err)
 	}
 	before := goalUpdateSnapshot(t, s)
@@ -73,7 +73,7 @@ func checkGoalClosePausedRefusesRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	count, err := s.CloseGoal(context.Background(), "g", "replaced", "human")
+	count, err := s.CloseGoal(context.Background(), "G-1", "replaced", "human")
 	if count != 0 || !errors.Is(err, ErrGoalHasRunningTask) || before != goalUpdateSnapshot(t, s) || !reflect.DeepEqual(selection, closeExecutionStates(t, s)) {
 		t.Fatalf("running close changed Tasks/notes/selection: %d %v", count, err)
 	}
@@ -87,15 +87,15 @@ func checkGoalCloseRollsBackWriteFailure(t *testing.T) {
 	s := newClosePausedStore(t)
 	ctx := context.Background()
 	before := goalUpdateSnapshot(t, s)
-	// The trigger proves a's paused transition AND note ran before b failed.
-	_, err := s.db.Exec(`CREATE TRIGGER reject_close BEFORE UPDATE ON tasks WHEN NEW.id='b'
+	// The trigger proves T-1's paused transition AND note ran before T-2 failed.
+	_, err := s.db.Exec(`CREATE TRIGGER reject_close BEFORE UPDATE ON tasks WHEN NEW.id='T-2'
 		BEGIN SELECT RAISE(ABORT, 'close write failed') WHERE
-		(SELECT status FROM tasks WHERE goal_id='g' AND id='a')='blocked' AND
+		(SELECT status FROM tasks WHERE goal_id='G-1' AND id='T-1')='blocked' AND
 		EXISTS(SELECT 1 FROM events WHERE payload LIKE '%close_goal%'); END`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	count, err := s.CloseGoal(ctx, "g", "replaced", "human")
+	count, err := s.CloseGoal(ctx, "G-1", "replaced", "human")
 	if err == nil || !strings.Contains(err.Error(), "close write failed") || count != 0 {
 		t.Fatalf("write failure: count=%d err=%v", count, err)
 	}
@@ -108,14 +108,14 @@ func newOpenGoalReviewCloseStore(t *testing.T) (*Store, int64, time.Time) {
 	t.Helper()
 	s, _ := newExecutionStore(t)
 	ctx := t.Context()
-	addExecutionGoal(t, s, "g", "a", "b")
-	if _, err := s.db.Exec(`UPDATE tasks SET status='done',attempt=1,merged_commit='merged' WHERE goal_id='g' AND id<>'goal-review';
-		UPDATE tasks SET status='ready' WHERE goal_id='g' AND id='goal-review'`); err != nil {
+	addExecutionGoal(t, s, 2)
+	if _, err := s.db.Exec(`UPDATE tasks SET status='done',attempt=1,merged_commit='merged' WHERE goal_id='G-1' AND id<>'T-3';
+		UPDATE tasks SET status='ready' WHERE goal_id='G-1' AND id='T-3'`); err != nil {
 		t.Fatal(err)
 	}
-	executionCommand(t, s, 0, "goal", "start", "g")
+	executionCommand(t, s, 0, "goal", "start", "G-1")
 	at := time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
-	id, _, err := s.StartGoalReviewRun(ctx, "g", "goal-review", DesignHash(""), at)
+	id, _, err := s.StartGoalReviewRun(ctx, "G-1", "T-3", DesignHash(""), at)
 	if err != nil || id == 0 {
 		t.Fatalf("start Goal review: %d %v", id, err)
 	}
@@ -129,8 +129,8 @@ func checkGoalCloseRefusesOpenGoalReview(t *testing.T) {
 	s, id, at := newOpenGoalReviewCloseStore(t)
 	ctx := t.Context()
 	before := goalUpdateSnapshot(t, s)
-	count, err := s.CloseGoal(ctx, "g", "replaced", "human")
-	if count != 0 || !errors.Is(err, ErrGoalHasRunningTask) || !strings.Contains(err.Error(), "goal-review") || !strings.Contains(err.Error(), fmt.Sprintf("run %d", id)) {
+	count, err := s.CloseGoal(ctx, "G-1", "replaced", "human")
+	if count != 0 || !errors.Is(err, ErrGoalHasRunningTask) || !strings.Contains(err.Error(), "T-3") || !strings.Contains(err.Error(), fmt.Sprintf("run %d", id)) {
 		t.Fatalf("close with open Goal review: count=%d err=%v", count, err)
 	}
 	if before != goalUpdateSnapshot(t, s) {
@@ -139,12 +139,12 @@ func checkGoalCloseRefusesOpenGoalReview(t *testing.T) {
 	if err := s.FinishRun(ctx, id, "interrupted", graph.Interrupted, "", at.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	count, err = s.CloseGoal(ctx, "g", "replaced", "human")
+	count, err = s.CloseGoal(ctx, "G-1", "replaced", "human")
 	if err != nil || count != 1 {
 		t.Fatalf("close after Goal review ended: count=%d err=%v", count, err)
 	}
 	before = goalUpdateSnapshot(t, s)
-	id, _, err = s.StartGoalReviewRun(ctx, "g", "goal-review", DesignHash(""), at.Add(2*time.Minute))
+	id, _, err = s.StartGoalReviewRun(ctx, "G-1", "T-3", DesignHash(""), at.Add(2*time.Minute))
 	if err != nil || id != 0 || before != goalUpdateSnapshot(t, s) {
 		t.Fatalf("closed Task started Goal review: %d %v", id, err)
 	}
@@ -154,20 +154,20 @@ func checkGoalCloseAllowsDoneRun(t *testing.T) {
 	s := newClosePausedStore(t)
 	ctx := t.Context()
 	at := time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
-	id, err := s.StartRun(ctx, Run{GoalID: "g", TaskID: "e", Attempt: 1, Stage: "grade", StartedAt: at})
+	id, err := s.StartRun(ctx, Run{GoalID: "G-1", TaskID: "T-5", Attempt: 1, Stage: "grade", StartedAt: at})
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "e"})
+	task, err := s.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-5"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	check := closeHistoryCheck(t, s, task)
-	count, err := s.CloseGoal(ctx, "g", "replaced", "human")
+	count, err := s.CloseGoal(ctx, "G-1", "replaced", "human")
 	if err != nil || count != 5 {
 		t.Fatalf("close with done Task run %d: count=%d err=%v", id, count, err)
 	}
-	after, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "e"})
+	after, err := s.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-5"})
 	if err != nil || !reflect.DeepEqual(task, after) {
 		t.Fatal("close changed done Task", after, err)
 	}
@@ -176,31 +176,31 @@ func checkGoalCloseAllowsDoneRun(t *testing.T) {
 
 func newClosePausedStore(t *testing.T) *Store {
 	s, _ := newExecutionStore(t)
-	addExecutionGoal(t, s, "g", "a", "b", "c", "d", "e")
-	addExecutionGoal(t, s, "other", "t")
-	generation := executionCommand(t, s, 0, "goal", "start", "g")
-	generation = executionCommand(t, s, generation, "goal", "start", "other")
-	executionCommand(t, s, generation, "task", "stop", "g/a")
-	_, err := s.db.Exec(`UPDATE tasks SET status='paused',attempt=3 WHERE goal_id='g' AND id='a';
-		UPDATE tasks SET status='ready' WHERE goal_id='g' AND id='c';
-		UPDATE tasks SET status='blocked',attempt=2,blocked_reason='gate_failed' WHERE goal_id='g' AND id='d';
-		UPDATE tasks SET status='done',attempt=1,merged_commit='merged' WHERE goal_id='g' AND id='e';
-		UPDATE tasks SET status='paused' WHERE goal_id='g' AND id='goal-review'`)
+	addExecutionGoal(t, s, 5)
+	addExecutionGoal(t, s, 1)
+	generation := executionCommand(t, s, 0, "goal", "start", "G-1")
+	generation = executionCommand(t, s, generation, "goal", "start", "G-2")
+	executionCommand(t, s, generation, "task", "stop", "G-1/T-1")
+	_, err := s.db.Exec(`UPDATE tasks SET status='paused',attempt=3 WHERE goal_id='G-1' AND id='T-1';
+		UPDATE tasks SET status='ready' WHERE goal_id='G-1' AND id='T-3';
+		UPDATE tasks SET status='blocked',attempt=2,blocked_reason='gate_failed' WHERE goal_id='G-1' AND id='T-4';
+		UPDATE tasks SET status='done',attempt=1,merged_commit='merged' WHERE goal_id='G-1' AND id='T-5';
+		UPDATE tasks SET status='paused' WHERE goal_id='G-1' AND id='T-6'`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)
-	for _, id := range []string{"a", "a", "e", "goal-review"} {
+	for _, id := range []string{"T-1", "T-1", "T-5", "T-6"} {
 		attempt := 3
-		if id == "e" {
+		if id == "T-5" {
 			attempt = 1
 		}
 		var run int64
-		if id == "goal-review" {
+		if id == "T-6" {
 			err = s.db.QueryRow(`INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at)
-				VALUES('g','goal-review',0,0,'goal_review','running',?) RETURNING id`, timestamp(at)).Scan(&run)
+				VALUES('G-1','T-6',0,0,'goal_review','running',?) RETURNING id`, timestamp(at)).Scan(&run)
 		} else {
-			run, err = s.StartRun(context.Background(), Run{GoalID: "g", TaskID: id, Attempt: attempt, Round: 1, Stage: "implement", StartedAt: at, Worktree: "saved-tree", BaseCommit: "base", CandidateCommit: "candidate"})
+			run, err = s.StartRun(context.Background(), Run{GoalID: "G-1", TaskID: id, Attempt: attempt, Round: 1, Stage: "implement", StartedAt: at, Worktree: "saved-tree", BaseCommit: "base", CandidateCommit: "candidate"})
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -221,7 +221,7 @@ func newClosePausedStore(t *testing.T) *Store {
 
 func closeExecutionStates(t *testing.T, s *Store) []TaskExecution {
 	var states []TaskExecution
-	for _, goal := range []string{"g", "other"} {
+	for _, goal := range []string{"G-1", "G-2"} {
 		tasks, err := s.Tasks(context.Background(), goal)
 		if err != nil {
 			t.Fatal(err)
@@ -234,7 +234,7 @@ func closeExecutionStates(t *testing.T, s *Store) []TaskExecution {
 }
 
 func goalUpdateSnapshotForClose(t *testing.T, s *Store) []graph.Task {
-	tasks, err := s.Tasks(context.Background(), "other")
+	tasks, err := s.Tasks(context.Background(), "G-2")
 	if err != nil {
 		t.Fatal(err)
 	}

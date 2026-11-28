@@ -123,7 +123,7 @@ func caseLanguageContinued(t *testing.T, home string) {
 	f := newFixture(t, oneTask(), nil)
 	stamp := f.clock.Now()
 	setAuthFileTime(t, "codex", stamp)
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
 			checkLanguageRequest(t, req, "English")
@@ -136,12 +136,12 @@ func caseLanguageContinued(t *testing.T, home string) {
 		}
 	})
 	f.until(func() bool {
-		return f.task("t1").Status == graph.ReadyStatus && f.provider.count("t1/implementer") == 2
+		return f.task("T-1").Status == graph.ReadyStatus && f.provider.count("T-1/implementer") == 2
 	})
 	designOK(t, lang.Save(home, "ja"))
 	setAuthFileTime(t, "codex", stamp.Add(time.Hour))
 	f.done()
-	runs := runsAt(f.runs("t1"), "implement")
+	runs := runsAt(f.runs("T-1"), "implement")
 	if len(runs) != 2 || runs[1].Status != "succeeded" || runs[1].Attempt != runs[0].Attempt || runs[1].Round != runs[0].Round {
 		t.Fatal("expected a restarted run in the same attempt", runs)
 	}

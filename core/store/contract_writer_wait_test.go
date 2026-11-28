@@ -37,7 +37,7 @@ func checkWriterInterleaving(t *testing.T, ctx context.Context) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const write = "UPDATE tasks SET title='other commit' WHERE goal_id='g' AND id='b'"
+	const write = "UPDATE tasks SET title='other commit' WHERE goal_id='G-1' AND id='T-2'"
 	var attempted bool
 	var interleaved error
 	wrapWriterWait(t, s, path, nil, func() {
@@ -56,10 +56,10 @@ func checkWriterInterleaving(t *testing.T, ctx context.Context) {
 		t.Fatalf("write after transition commit: %v", err)
 	}
 	var status, title string
-	if err := other.QueryRowContext(ctx, "SELECT status FROM tasks WHERE goal_id='g' AND id='a'").Scan(&status); err != nil {
+	if err := other.QueryRowContext(ctx, "SELECT status FROM tasks WHERE goal_id='G-1' AND id='T-1'").Scan(&status); err != nil {
 		t.Fatal(err)
 	}
-	if err := other.QueryRowContext(ctx, "SELECT title FROM tasks WHERE goal_id='g' AND id='b'").Scan(&title); err != nil {
+	if err := other.QueryRowContext(ctx, "SELECT title FROM tasks WHERE goal_id='G-1' AND id='T-2'").Scan(&title); err != nil {
 		t.Fatal(err)
 	}
 	if status != string(graph.Running) || title != "other commit" {
@@ -76,13 +76,13 @@ func checkWriterLatestState(t *testing.T, ctx context.Context) {
 		t.Fatal(err)
 	}
 	defer writer.Rollback()
-	if _, err := writer.ExecContext(ctx, "UPDATE tasks SET status='done' WHERE goal_id='g' AND id='a'"); err != nil {
+	if _, err := writer.ExecContext(ctx, "UPDATE tasks SET status='done' WHERE goal_id='G-1' AND id='T-1'"); err != nil {
 		t.Fatal(err)
 	}
 	started := make(chan struct{})
 	wrapWriterWait(t, s, path, func() { close(started) }, nil)
 	finished := make(chan error, 1)
-	ref := graph.TaskRef{GoalID: "g", ID: "b"}
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-2"}
 	workerCtx, cancel := context.WithCancel(ctx)
 	joined := false
 	go func() {

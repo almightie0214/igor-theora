@@ -66,7 +66,7 @@ func checkRunTurnQuery(t *testing.T) {
 
 	// Other attempt and other task runs must be excluded.
 	_ = seedRun(t, s, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 2, Round: 1, Stage: "implement", StartedAt: at}, "succeeded", "")
-	_ = seedRun(t, s, Run{GoalID: ref.GoalID, TaskID: "b", Attempt: 1, Round: 1, Stage: "implement", StartedAt: at}, "succeeded", "")
+	_ = seedRun(t, s, Run{GoalID: ref.GoalID, TaskID: "T-2", Attempt: 1, Round: 1, Stage: "implement", StartedAt: at}, "succeeded", "")
 
 	got, err := s.ImplementRunTurns(ctx, ref, 1)
 	if err != nil {

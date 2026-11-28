@@ -37,13 +37,13 @@ func bubblecaseRunStateShowsAuthPause(t *testing.T) {
 	f.e = New(f.deps)
 	stamp := f.clock.Now()
 	setAuthFileTime(t, "codex", stamp)
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "Login required"}
 		}
 		return writeSubmit("t1.txt", "authenticated\n"), nil
 	})
-	f.until(func() bool { return f.provider.count("t1/implementer") == 1 && len(f.e.active) == 0 })
+	f.until(func() bool { return f.provider.count("T-1/implementer") == 1 && len(f.e.active) == 0 })
 	state := readState(t, f)
 	if state.BinaryRevision != f.base || state.AuthPaused == nil || state.AuthPaused.Provider != "codex" || !state.AuthPaused.Since.Equal(stamp) {
 		t.Fatalf("pause: %+v", state)
@@ -79,7 +79,7 @@ func bubblecaseRunStateWriteFailureDoesNotStopAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.done()
-	if f.task("t1").Status != "done" {
+	if f.task("T-1").Status != "done" {
 		t.Fatal("observation failure blocked execution")
 	}
 }
@@ -144,9 +144,9 @@ func caseRebuildHostSource(t *testing.T) {
 }
 
 func checkPendingImplementation(t *testing.T, f *fixture) {
-	awaitHeld(f, "t1", "implement")
-	if len(runsAt(f.runs("t1"), "prepare")) != 1 || len(runsAt(f.runs("t1"), "capture")) != 0 {
-		t.Fatal("did not prepare and hold implementation", f.runs("t1"))
+	awaitHeld(f, "T-1", "implement")
+	if len(runsAt(f.runs("T-1"), "prepare")) != 1 || len(runsAt(f.runs("T-1"), "capture")) != 0 {
+		t.Fatal("did not prepare and hold implementation", f.runs("T-1"))
 	}
 }
 
@@ -195,13 +195,13 @@ func caseRebuildHostSafety(t *testing.T) { t.Parallel(); synctest.Test(t, bubble
 
 func bubblecaseRebuildHostSafety(t *testing.T) {
 
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "T-1", Touches: []string{"t1.txt"}}, {ID: "T-2", Touches: []string{"t2.txt"}}}, nil)
 	s := &testSwitch{}
 	f.deps.Switch = s
 	f.e = New(f.deps)
-	reviewEntered, reviewFinish := holdReviewer(f, "t1")
+	reviewEntered, reviewFinish := holdReviewer(f, "T-1")
 	entered := make(chan context.Context)
-	f.provider.set("t2/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-2/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n > 0 {
 			requireText(t, requestText(req), "# Goal")
 			return writeSubmit("t2.txt", "continued\n"), nil
@@ -222,7 +222,7 @@ func bubblecaseRebuildHostSafety(t *testing.T) {
 	}
 	close(reviewFinish)
 	f.until(func() bool {
-		j := f.e.active[taskKey{"g1", "t1"}]
+		j := f.e.active[taskKey{"G-1", "T-1"}]
 		if j == nil {
 			return false
 		}
@@ -239,17 +239,17 @@ func bubblecaseRebuildHostSafety(t *testing.T) {
 	if err != nil || !safe || requestCtx.Err() == nil {
 		t.Fatalf("safe switch did not cancel work: safe=%t error=%v request=%v", safe, err, requestCtx.Err())
 	}
-	awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
-	awaitAttempt(f, f.e.active[taskKey{"g1", "t2"}])
+	awaitAttempt(f, f.e.active[taskKey{"G-1", "T-1"}])
+	awaitAttempt(f, f.e.active[taskKey{"G-1", "T-2"}])
 	f.tick() // The completion wake can run before the host calls Leave.
-	if task := f.task("t2"); task.Status != graph.Running {
+	if task := f.task("T-2"); task.Status != graph.Running {
 		t.Fatal("switch completion became an ordinary failure", task)
 	}
 	if err := f.e.Leave(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if run := runsAt(f.runs("t2"), "implement")[0]; run.Status != "interrupted" || f.task("t2").Status != graph.Running {
-		t.Fatalf("switch did not retain attempt: %+v, %+v", run, f.task("t2"))
+	if run := runsAt(f.runs("T-2"), "implement")[0]; run.Status != "interrupted" || f.task("T-2").Status != graph.Running {
+		t.Fatalf("switch did not retain attempt: %+v, %+v", run, f.task("T-2"))
 	}
 	s.pending = false
 	continueAfterSwitch(t, f)
@@ -258,10 +258,10 @@ func bubblecaseRebuildHostSafety(t *testing.T) {
 func continueAfterSwitch(t *testing.T, f *fixture) {
 	f.e = New(f.deps)
 	f.done()
-	if f.task("t2").Attempt != 1 || len(runsAt(f.runs("t2"), "prepare")) != 1 {
-		t.Fatal("switch restarted preparation instead of continuing", f.runs("t2"))
+	if f.task("T-2").Attempt != 1 || len(runsAt(f.runs("T-2"), "prepare")) != 1 {
+		t.Fatal("switch restarted preparation instead of continuing", f.runs("T-2"))
 	}
-	implement := runsAt(f.runs("t2"), "implement")
+	implement := runsAt(f.runs("T-2"), "implement")
 	if len(implement) != 2 || implement[1].Round != implement[0].Round || implement[1].Worktree != implement[0].Worktree {
 		t.Fatal("switch changed round or worktree", implement)
 	}

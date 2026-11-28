@@ -114,11 +114,11 @@ it.each(['top', 'bottom'])('scrolls the start box %s without waiting or changing
   await act(async () => stroke(f.target, 'LR')); expect(box.scrollTop).toBe(action === 'top' ? 0 : 900); expect(calls).toBe(0);
 });
 it.each([
-  ['tasks', '/task/g/t?project=B&q=needle&source=A', '/tasks?project=B&q=needle'],
+  ['tasks', '/task/G-1/T-1?project=B&q=needle&source=A', '/tasks?project=B&q=needle'],
   ['done', '/tasks?project=B&q=needle&page=4', '/done?project=B&q=needle&page=4'],
-  ['tasks', '/task/g/t?project=B&q=needle&page=3&view=graph&from=tasks', '/tasks?project=B&q=needle&page=3&view=graph'],
-  ['tasks', '/task/g/t?project=B&q=needle&page=3&view=graph', '/tasks?project=B&q=needle&page=3'],
-  ['new-chat', '/task/g/t?project=B&source=A', '/design?source=A'],
+  ['tasks', '/task/G-1/T-1?project=B&q=needle&page=3&view=graph&from=tasks', '/tasks?project=B&q=needle&page=3&view=graph'],
+  ['tasks', '/task/G-1/T-1?project=B&q=needle&page=3&view=graph', '/tasks?project=B&q=needle&page=3'],
+  ['new-chat', '/task/G-1/T-1?project=B&source=A', '/design?source=A'],
   ['new-chat', '/usage', '/design'], ['settings', '/tasks?project=B', '/settings'], ['usage', '/tasks', '/usage'],
 ] as const)('navigation %s from %s preserves only its intended context', (action, from, expected) => {
   expect(gesturePath(action, readAddress(new URL(from, location.origin)))).toBe(expected);

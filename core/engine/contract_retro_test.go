@@ -21,20 +21,20 @@ func caseRetroGoalsReads(t *testing.T) {
 	for _, count := range []int{1, 10} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				f := newFixture(t, []graph.Task{{ID: "t1"}, {ID: "t2"}, {ID: "live"}}, []graph.Edge{{From: "t1", To: "t2"}}, "goals", "tasks")
+				f := newFixture(t, []graph.Task{{ID: "T-1"}, {ID: "T-2"}, {ID: "T-3"}}, []graph.Edge{{From: "T-1", To: "T-2"}}, "goals", "tasks")
 				for i := 2; i <= count; i++ {
-					id := fmt.Sprintf("g%d", i)
-					tasks := []graph.Task{{GoalID: id, ID: "t1", Status: graph.ReadyStatus}, {GoalID: id, ID: "t2", Status: graph.Pending}}
-					if err := f.db.AddGoal(f.ctx, graph.Goal{ID: id, Title: id}, tasks, []graph.Edge{{GoalID: id, From: "t1", To: "t2"}}); err != nil {
+					title := fmt.Sprintf("g%d", i)
+					tasks := []graph.Task{{ID: "1", Status: graph.ReadyStatus}, {ID: "2", Status: graph.Pending}}
+					if err := f.db.AddGoal(f.ctx, graph.Goal{Title: title}, tasks, []graph.Edge{{From: "1", To: "2"}}); err != nil {
 						t.Fatal(err)
 					}
 				}
-				f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-				f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-				f.transition("t1", graph.Event{Kind: graph.AttemptMerged, Commit: "done"})
-				f.transition("live", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-				f.transition("live", graph.Event{Kind: graph.AttemptStarted})
-				if _, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "live", Attempt: 1, Stage: "implement", StartedAt: f.clock.Now()}); err != nil {
+				f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+				f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+				f.transition("T-1", graph.Event{Kind: graph.AttemptMerged, Commit: "done"})
+				f.transition("T-3", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+				f.transition("T-3", graph.Event{Kind: graph.AttemptStarted})
+				if _, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-3", Attempt: 1, Stage: "implement", StartedAt: f.clock.Now()}); err != nil {
 					t.Fatal(err)
 				}
 				snapshot := installReadCounters(t, f, "goals", "tasks")
@@ -51,7 +51,7 @@ func caseRetroGoalsReads(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				requireText(t, text, "- g1: Fixture")
+				requireText(t, text, "- G-1: Fixture")
 				if got := strings.Count(text, "- "); got != count {
 					t.Fatalf("Goal lines = %d, want %d: %s", got, count, text)
 				}
@@ -80,7 +80,7 @@ func bubblecaseRetroWritesCardFiles(t *testing.T) {
 		if len(req.Tools) != 4 || req.Tools[3].Name != "submit_cards" {
 			t.Error("retro tools changed", req.Tools)
 		}
-		requireText(t, requestText(req), "- g1: Fixture")
+		requireText(t, requestText(req), "- G-1: Fixture")
 		return response(toolCall("submit_cards", agent.Cards{Cards: []agent.Card{card}})), nil
 	})
 	f.tick()
@@ -140,7 +140,7 @@ func newRetro(t *testing.T) *fixture {
 	f.deps.Retro = config.Retro{Every: "1d", At: "09:00"}
 	f.e = New(f.deps)
 	f.e.reset = true
-	f.transition("t1", graph.Event{Kind: graph.Close, Reason: "retro fixture"})
+	f.transition("T-1", graph.Event{Kind: graph.Close, Reason: "retro fixture"})
 	f.write(".theora/roles/retro/agent.md", strings.Repeat("Inspect operational records and submit grounded cards. ", 100))
 	f.provider.set("retro/retro", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return response(toolCall("submit_cards", map[string]any{"cards": []agent.Card{}})), nil

@@ -10,11 +10,11 @@ import type { ProjectPrefix } from '../board/model';
 import { CandidateSearch } from './Candidates';
 import { RolePicker } from './RolePicker';
 import type { CompareProvider } from './RolePicker';
-import { comparisonPlan, suggestedId } from './plan';
+import { comparisonPlan, suggestedTitle } from './plan';
 import { newArm } from './types';
 import type { ArmDraft, ModelCatalog, ModelChoice } from './types';
 
-export function CreateComparison({ project, projects = [], ids }: { project: string; projects?: readonly ProjectPrefix[]; ids: readonly string[] }) {
+export function CreateComparison({ project, projects = [], titles }: { project: string; projects?: readonly ProjectPrefix[]; titles: readonly string[] }) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false);
   const form = useId();
   return <Dialog title={t('비교 만들기')} description={t('arm과 완료 Task를 고른 뒤 등록합니다.')} wide
@@ -22,7 +22,7 @@ export function CreateComparison({ project, projects = [], ids }: { project: str
     isOpen={open} onOpenChange={value => { if (!busy) setOpen(value); }} isKeyboardDismissDisabled={busy}
     footer={<><Button isDisabled={busy} onPress={() => setOpen(false)}>{t('취소')}</Button>
       <Button variant="primary" type="submit" form={form} isBusy={busy}>{t('등록')}</Button></>}>
-    {open && <ComparisonForm {...{ project, projects, ids, form, busy, setBusy }} close={() => setOpen(false)} />}
+    {open && <ComparisonForm {...{ project, projects, titles, form, busy, setBusy }} close={() => setOpen(false)} />}
   </Dialog>;
 }
 function ArmFields({ arm, models, providers, tools, update, remove, canRemove }: {
@@ -41,28 +41,28 @@ function ArmFields({ arm, models, providers, tools, update, remove, canRemove }:
       onChange={contracts => update({ ...arm, contracts })} />
   </section>;
 }
-function ComparisonForm({ project, projects, ids, form, busy, setBusy, close }: {
-  project: string; projects: readonly ProjectPrefix[]; ids: readonly string[]; form: string; busy: boolean; setBusy: (busy: boolean) => void; close: () => void;
+function ComparisonForm({ project, projects, titles, form, busy, setBusy, close }: {
+  project: string; projects: readonly ProjectPrefix[]; titles: readonly string[]; form: string; busy: boolean; setBusy: (busy: boolean) => void; close: () => void;
 }) {
   const api = useApi(), navigate = useNavigate();
   const providers = useDataSelector(state => (state.sources[project]?.providers ?? state.sources[state.currentProject]?.providers ?? []) as readonly CompareProvider[]);
-  const [initialId] = useState(() => suggestedId(ids, new Date()));
-  const [id, setId] = useState(initialId), [grader, setGrader] = useState<ModelChoice | null>(null);
+  const [initialTitle] = useState(() => suggestedTitle(titles, new Date()));
+  const [title, setTitle] = useState(initialTitle), [grader, setGrader] = useState<ModelChoice | null>(null);
   const [arms, setArms] = useState(() => [newArm(1, 'a'), newArm(2, 'b')]), nextKey = useRef(3);
   const [tools, setTools] = useState<readonly string[]>([]), [selected, setSelected] = useState<readonly string[]>([]);
   const [error, setError] = useState(''), pending = useRef<Promise<void> | null>(null);
   const [retry, setRetry] = useState(0);
   const settings = useRead<{ models: ModelCatalog }>([{ key: 'settings', path: '/api/settings', revision: String(retry) }], true).settings;
-  const dirty = id !== initialId || !!grader || arms.length !== 2 || arms.some((arm, index) =>
+  const dirty = title !== initialTitle || !!grader || arms.length !== 2 || arms.some((arm, index) =>
     arm.name !== ['a', 'b'][index] || arm.implementer || arm.reviewer || arm.contracts || arm.without.length) || !!selected.length;
   useReloadDraft(() => dirty, () => pending.current ?? Promise.resolve());
   const submit = async () => {
     if (pending.current) return;
     try {
-      const plan = comparisonPlan(id, grader, arms, selected);
+      const plan = comparisonPlan(title, grader, arms, selected);
       setBusy(true); setError('');
-      const request = api.post('/compare/add', plan, { project }).then(() => {
-        close(); navigate(`/compare/report/${plan.id}?project=${encodeURIComponent(project)}`);
+      const request = api.post<{ goal: string }>('/compare/add', plan, { project }).then(result => {
+        close(); navigate(`/compare/report/${result.goal}?project=${encodeURIComponent(project)}`);
       });
       pending.current = request;
       await request;
@@ -71,7 +71,7 @@ function ComparisonForm({ project, projects, ids, form, busy, setBusy, close }: 
   };
   return <form id={form} onSubmit={event => { event.preventDefault(); void submit(); }}>
     <fieldset className="compare-fields" disabled={busy}>
-      <TextInput label="id" value={id} onChange={setId} pattern="[a-z0-9-]{1,24}" maxLength={24} isRequired />
+      <TextInput label={t('제목')} value={title} onChange={setTitle} maxLength={40} isRequired />
       {settings.error && <Callout kind="error">{settings.error}<SmallLabelButton onPress={() => setRetry(retry + 1)}>{t('다시 시도')}</SmallLabelButton></Callout>}
       <RolePicker label={t('심판')} models={settings.data?.models ?? {}} providers={providers} value={grader} onChange={setGrader} />
       {arms.map(arm => <ArmFields key={arm.key} {...{ arm, tools, providers }} models={settings.data?.models ?? {}}

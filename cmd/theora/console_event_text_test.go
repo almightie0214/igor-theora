@@ -44,7 +44,7 @@ func checkEventSummaryCommands(t *testing.T) {
 				More              bool
 			}
 		}
-		designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &runs))
+		designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/G-1/T-1")), &runs))
 		if len(runs) != 1 || len(runs[0].Events) == 0 {
 			t.Fatal(runs)
 		}
@@ -56,7 +56,7 @@ func checkEventSummaryCommands(t *testing.T) {
 			Seq        int64
 			Kind, Text string
 		}
-		designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, fmt.Sprintf("/api/log/g/t?event=%d", row.Seq))), &detail))
+		designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, fmt.Sprintf("/api/log/G-1/T-1?event=%d", row.Seq))), &detail))
 		if detail.Seq != row.Seq || detail.Kind != "tool_result" || !strings.Contains(detail.Text, "stdout:\n"+string(result.Stdout)) || !strings.Contains(detail.Text, "stderr:\n"+string(result.Stderr)) {
 			t.Fatal("summary lost original output link", detail)
 		}
@@ -126,7 +126,7 @@ func checkEventSummaryUsage(t *testing.T) {
 		if tc.usage != "—" && (!strings.Contains(fmt.Sprint(row["usage_title"]), "캐시 읽기 / 전체 입력") || !strings.Contains(fmt.Sprint(row["usage_title"]), "캐시 읽기 / 직전 입력")) {
 			t.Fatal("rate denominators missing", row)
 		}
-		for _, path := range []string{"/api/log/g/t", fmt.Sprintf("/api/design/log?run=%d", chatID)} {
+		for _, path := range []string{"/api/log/G-1/T-1", fmt.Sprintf("/api/design/log?run=%d", chatID)} {
 			var rows []struct{ Events []consoleRow }
 			designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, path)), &rows))
 			last := rows[0].Events[len(rows[0].Events)-1]
@@ -160,7 +160,7 @@ func checkCacheRatePush(t *testing.T, s *store.Store, dir string, id int64) {
 	designOK(t, err)
 	var push, api []struct{ Events []consoleRow }
 	designOK(t, json.Unmarshal(raw, &push))
-	designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &api))
+	designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/G-1/T-1")), &api))
 	for i, event := range api[0].Events {
 		if push[0].Events[i]["usage"] != event["usage"] || push[0].Events[i]["usage_title"] != event["usage_title"] {
 			t.Fatal("SSE cache rates differ", push, api)

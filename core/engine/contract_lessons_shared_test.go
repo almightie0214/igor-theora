@@ -50,10 +50,10 @@ func newSharedPairs(t *testing.T, dir, key string) *fixture {
 }
 
 func seedSharedPairs(f *fixture) {
-	f.write(".theora/lessons/one.pairs.md", "## L9.0\n- task: g1/t1 attempt 1\n- why: first  cause\n\n\n## L5.0\n- task: g1/t1 attempt 1\n- fix: exact body\n\n")
-	f.write(".theora/lessons/two.pairs.md", "## L2.0\n- task: g1/t1 attempt 1\n- file: t1.txt:2\n\n")
+	f.write(".theora/lessons/one.pairs.md", "## L9.0\n- task: G-1/T-1 attempt 1\n- why: first  cause\n\n\n## L5.0\n- task: G-1/T-1 attempt 1\n- fix: exact body\n\n")
+	f.write(".theora/lessons/two.pairs.md", "## L2.0\n- task: G-1/T-1 attempt 1\n- file: t1.txt:2\n\n")
 	f.write(".theora/lessons/log", "L2.0\nL9.0\nL5.0\n")
-	f.write(".theora/lessons/reviewer/pairs.md", "## R7.0\n- task: g1/t1\n- summary: missed  boundary\n\n")
+	f.write(".theora/lessons/reviewer/pairs.md", "## R7.0\n- task: G-1/T-1\n- summary: missed  boundary\n\n")
 	f.write(".theora/lessons/reviewer/log", "R7.0\n")
 }
 
@@ -84,11 +84,11 @@ func bubbleCaseSharedPairsCopyLeaf(t *testing.T) {
 	f := newSharedPairs(t, dir, "project:a")
 	seedSharedPairs(f)
 	resetSharedPairs(t, f)
-	want := "## project:a/L2.0\n- task: g1/t1 attempt 1\n- file: t1.txt:2\n\n## project:a/L9.0\n- task: g1/t1 attempt 1\n- why: first  cause\n\n\n## project:a/L5.0\n- task: g1/t1 attempt 1\n- fix: exact body\n\n"
+	want := "## project:a/L2.0\n- task: G-1/T-1 attempt 1\n- file: t1.txt:2\n\n## project:a/L9.0\n- task: G-1/T-1 attempt 1\n- why: first  cause\n\n\n## project:a/L5.0\n- task: G-1/T-1 attempt 1\n- fix: exact body\n\n"
 	if got := sharedPairFile(t, dir, "pairs.md"); got != want {
 		t.Fatalf("shared body changed: %q; want %q", got, want)
 	}
-	wantReview := "## project:a/R7.0\n- task: g1/t1\n- summary: missed  boundary\n\n"
+	wantReview := "## project:a/R7.0\n- task: G-1/T-1\n- summary: missed  boundary\n\n"
 	for range 2 {
 		f.e = New(f.deps)
 		resetSharedPairs(t, f)
@@ -116,18 +116,18 @@ func bubbleCaseSharedPairsMergeLeaf(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "lessons")
 	for _, key := range []string{"project:a", "project:b"} {
 		f := newSharedPairs(t, dir, key)
-		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+		f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+		f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
 		for _, stage := range []string{"prepare", "implement", "capture", "gate"} {
-			writeMissedRun(f, "t1", 1, stage, "succeeded", "", `{}`)
+			writeMissedRun(f, "T-1", 1, stage, "succeeded", "", `{}`)
 		}
-		run := writeMissedRun(f, "t1", 1, "review", "failed", graph.ReviewRejected, `{"verdict":"changes_requested","findings":[{"file":"t1.txt","line":1,"summary":"Missing behavior","rule":"DESIGN §12.7"}]}`)
+		run := writeMissedRun(f, "T-1", 1, "review", "failed", graph.ReviewRejected, `{"verdict":"changes_requested","findings":[{"file":"t1.txt","line":1,"summary":"Missing behavior","rule":"DESIGN §12.7"}]}`)
 		if run != 5 {
 			t.Fatalf("fixture review id: %d", run)
 		}
-		writeMissedRun(f, "t1", 1, "implement", "succeeded", "", `{"dispositions":[{"finding":1,"action":"fixed","cause":"Wrong assumption at source","reason":"Corrected source"}]}`)
+		writeMissedRun(f, "T-1", 1, "implement", "succeeded", "", `{"dispositions":[{"finding":1,"action":"fixed","cause":"Wrong assumption at source","reason":"Corrected source"}]}`)
 		candidate := f.commit(map[string]string{"t1.txt": "fixed\n"})
-		a := &attemptState{task: f.task("t1"), base: f.base, candidate: candidate}
+		a := &attemptState{task: f.task("T-1"), base: f.base, candidate: candidate}
 		if err := f.e.stage(f.ctx, a, "merge", func() error { return f.e.merge(f.ctx, a) }); err != nil || a.merged != candidate {
 			t.Fatalf("merge failed: %v merged=%q", err, a.merged)
 		}
@@ -237,14 +237,14 @@ func caseSharedPairsReview(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "lessons")
 			f := newSharedPairs(t, dir, "project:a")
 			commit := f.commit(map[string]string{"t1.txt": "done\n"})
-			seedReviewerTask(f, "t1", f.base, commit)
+			seedReviewerTask(f, "T-1", f.base, commit)
 			if kind == "R" {
-				a := &attemptState{task: f.task("t1"), runID: 99}
+				a := &attemptState{task: f.task("T-1"), runID: 99}
 				review := &agent.Review{Findings: []agent.Finding{{File: "t1.txt", Summary: "Missed defect"}}}
-				f.e.recordReviewLessons(f.ctx, a, review, []goalReviewMiss{{Task: "t1", Finding: 1, ReviewRun: 1}})
+				f.e.recordReviewLessons(f.ctx, a, review, []goalReviewMiss{{Task: "T-1", Finding: 1, ReviewRun: 1}})
 			} else {
-				addReviewerDefect(f, graph.Goal{ID: "defect", Title: "Defect", Spec: "Fix", DefectOf: "g1/t1"})
-				goal, err := f.db.Goal(f.ctx, "defect")
+				defectID := addReviewerDefect(f, graph.Goal{Title: "Defect", Spec: "Fix", DefectOf: "G-1/T-1"})
+				goal, err := f.db.Goal(f.ctx, defectID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -387,11 +387,11 @@ func sharedCancelWork(t *testing.T, mode, dir string) (*fixture, func(context.Co
 		return sharedCancelReview(t, dir)
 	}
 	f := newSharedPairs(t, dir, "project:a")
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	writeMissedRun(f, "t1", 1, "review", "failed", graph.ReviewRejected, `{"verdict":"changes_requested","findings":[{"file":"t1.txt","summary":"Missing behavior"}]}`)
-	writeMissedRun(f, "t1", 1, "implement", "succeeded", "", `{"dispositions":[{"finding":1,"action":"fixed","cause":"Wrong assumption","reason":"Corrected source"}]}`)
-	a := &attemptState{task: f.task("t1"), base: f.base, candidate: f.base}
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	writeMissedRun(f, "T-1", 1, "review", "failed", graph.ReviewRejected, `{"verdict":"changes_requested","findings":[{"file":"t1.txt","summary":"Missing behavior"}]}`)
+	writeMissedRun(f, "T-1", 1, "implement", "succeeded", "", `{"dispositions":[{"finding":1,"action":"fixed","cause":"Wrong assumption","reason":"Corrected source"}]}`)
+	a := &attemptState{task: f.task("T-1"), base: f.base, candidate: f.base}
 	return f, func(ctx context.Context) error {
 		if err := f.e.stage(ctx, a, "merge", func() error { return f.e.merge(ctx, a) }); err != nil {
 			return err
@@ -408,7 +408,7 @@ func newSharedCurator(t *testing.T, dir, key string) *fixture {
 	f.deps.SharedLessonsDir, f.deps.ProjectKey = dir, key
 	f.e = New(f.deps)
 	f.e.reset = true
-	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		var through int
 		if _, err := fmt.Sscanf(packetValue(req.Items[0].Text, "New through: "), "%d", &through); err != nil {
 			return codex.Response{}, err
@@ -428,7 +428,7 @@ func newSharedCurator(t *testing.T, dir, key string) *fixture {
 }
 
 func sharedCuratorPair(key string, index int) string {
-	return fmt.Sprintf("## %s/L%d.0\n- task: g1/t1 attempt 1\n- file: t1.txt:1\n- finding: finding %d\n- why: missed boundary %d\n- fix: accepted fix %d\n\n", key, index, index, index, index)
+	return fmt.Sprintf("## %s/L%d.0\n- task: G-1/T-1 attempt 1\n- file: t1.txt:1\n- finding: finding %d\n- why: missed boundary %d\n- fix: accepted fix %d\n\n", key, index, index, index, index)
 }
 
 func seedSharedCurator(t *testing.T, dir, key string, from, to int) {
@@ -496,7 +496,7 @@ func bubbleCaseSharedDigestBatches(t *testing.T) {
 	before := digestText("0", "Keep project digest unchanged")
 	f.write(".theora/lessons/digest.md", before)
 	ends := []int{160, 320, 350}
-	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/curator", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n >= len(ends) {
 			return codex.Response{}, fmt.Errorf("unexpected extra shared run %d", n)
 		}
@@ -529,7 +529,7 @@ func bubbleCaseSharedDigestBatches(t *testing.T) {
 			t.Fatalf("shared archive %d changed: %s", through, got)
 		}
 	}
-	if lessonFile(t, f, "digest.md") != before || len(f.e.curateDue) != 0 || f.provider.count("t1/curator") != 3 {
+	if lessonFile(t, f, "digest.md") != before || len(f.e.curateDue) != 0 || f.provider.count("T-1/curator") != 3 {
 		t.Fatal("shared batches changed the project digest, left a notification, or opened extra runs")
 	}
 }
@@ -563,7 +563,7 @@ func bubbleCaseSharedCurateHandoffLeaf(t *testing.T) {
 			close(release)
 		}
 	}()
-	a.provider.set("t1/curator", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+	a.provider.set("T-1/curator", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n != 0 {
 			return digestReply(sharedCuratorDigest(180, "project:a", "project:b")), nil
 		}
@@ -626,17 +626,17 @@ func checkCrossRoleHandoff(t *testing.T, own string) {
 			close(release)
 		}
 	}()
-	a.provider.set("t1/curator", crossRoleCurator(t, dir, own, entered, release))
+	a.provider.set("T-1/curator", crossRoleCurator(t, dir, own, entered, release))
 	a.e.lessonsDue()
 	a.tick()
 	awaitSignal(t, a.waitCtx, entered)
 	if other == "implementer" {
 		appendSharedCuratorMerge(t, b)
 	} else {
-		source := writeMissedRun(b, "t1", 1, "review", "succeeded", "", `{"verdict":"pass","summary":"Missed boundary"}`)
-		a := &attemptState{task: b.task("t1"), runID: 99}
+		source := writeMissedRun(b, "T-1", 1, "review", "succeeded", "", `{"verdict":"pass","summary":"Missed boundary"}`)
+		a := &attemptState{task: b.task("T-1"), runID: 99}
 		review := &agent.Review{Findings: []agent.Finding{{File: "t1.txt", Summary: "Missed defect"}}}
-		b.e.recordReviewLessons(b.ctx, a, review, []goalReviewMiss{{Task: "t1", Finding: 1, ReviewRun: source}})
+		b.e.recordReviewLessons(b.ctx, a, review, []goalReviewMiss{{Task: "T-1", Finding: 1, ReviewRun: source}})
 	}
 	ids := strings.Fields(sharedPairFile(t, otherDir, "log"))
 	if len(ids) != 20 || !strings.HasPrefix(ids[19], "project:b/") || strings.Contains(strings.Join(ids, "\n"), "project:a/") {
@@ -658,7 +658,7 @@ func checkCrossRoleHandoff(t *testing.T, own string) {
 	assertCrossRolePublished(t, own, other, ownDir, otherDir)
 	a.tick()
 	b.tick()
-	if len(curateRuns(t, a)) != 2 || len(curateRuns(t, b)) != 0 || len(a.e.curateDue)+len(b.e.curateDue) != 0 || a.provider.count("t1/curator") != 2 {
+	if len(curateRuns(t, a)) != 2 || len(curateRuns(t, b)) != 0 || len(a.e.curateDue)+len(b.e.curateDue) != 0 || a.provider.count("T-1/curator") != 2 {
 		t.Fatal("cross-role handoff left extra notifications or runs")
 	}
 }
@@ -705,7 +705,7 @@ func crossRoleCurator(t *testing.T, dir, own string, entered chan<- struct{}, re
 			path = filepath.Join(dir, role)
 		}
 		packet := req.Items[0].Text
-		if packetValue(packet, "Material: ") != "shared-"+role || packetValue(packet, "Target: ") != "g1/t1" || packetValue(packet, "New through: ") != "20 (last input log line)." {
+		if packetValue(packet, "Material: ") != "shared-"+role || packetValue(packet, "Target: ") != "G-1/T-1" || packetValue(packet, "New through: ") != "20 (last input log line)." {
 			err := fmt.Errorf("wrong cross-role run target or material: %s", packet)
 			t.Error(err)
 			return codex.Response{}, err
@@ -754,7 +754,7 @@ func seedCrossRolePairs(t *testing.T, dir, key, role string, count int) {
 	var log, pairs strings.Builder
 	for i := 1; i <= count; i++ {
 		fmt.Fprintf(&log, "%s/R%d.0\n", key, i)
-		fmt.Fprintf(&pairs, "## %s/R%d.0\n- task: g1/t1\n- file: t1.txt:1\n- missed_by: 7\n- summary: Missed boundary %d\n\n", key, i, i)
+		fmt.Fprintf(&pairs, "## %s/R%d.0\n- task: G-1/T-1\n- file: t1.txt:1\n- missed_by: 7\n- summary: Missed boundary %d\n\n", key, i, i)
 	}
 	for name, text := range map[string]string{"log": log.String(), "pairs.md": pairs.String()} {
 		if err := appendLessonFile(filepath.Join(dir, name), text); err != nil {
@@ -844,10 +844,10 @@ func checkSharedCurateRelease(t *testing.T, order string) {
 }
 
 func appendSharedCuratorMerge(t *testing.T, f *fixture) {
-	task := f.task("t1")
+	task := f.task("T-1")
 	task.Attempt = 1
-	source := writeMissedRun(f, "t1", task.Attempt, "review", "failed", graph.ReviewRejected, `{"verdict":"changes_requested","findings":[{"file":"t1.txt","summary":"Missing behavior","rule":"DESIGN §12.7"}]}`)
-	writeMissedRun(f, "t1", task.Attempt, "implement", "succeeded", "", `{"dispositions":[{"finding":1,"action":"fixed","cause":"Wrong assumption at source","reason":"Corrected source"}]}`)
+	source := writeMissedRun(f, "T-1", task.Attempt, "review", "failed", graph.ReviewRejected, `{"verdict":"changes_requested","findings":[{"file":"t1.txt","summary":"Missing behavior","rule":"DESIGN §12.7"}]}`)
+	writeMissedRun(f, "T-1", task.Attempt, "implement", "succeeded", "", `{"dispositions":[{"finding":1,"action":"fixed","cause":"Wrong assumption at source","reason":"Corrected source"}]}`)
 	head := f.head()
 	a := &attemptState{task: task, base: head, candidate: head}
 	if err := f.e.merge(f.ctx, a); err != nil || a.merged == "" {
@@ -868,7 +868,7 @@ func bubbleCaseSharedCurateDeparted(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "lessons")
 	seedSharedCurator(t, dir, "project:a", 1, 160)
 	pairs := sharedPairFile(t, dir, "pairs.md")
-	pairs = strings.ReplaceAll(pairs, "- task: g1/t1 attempt 1", "- task: departed/absent attempt 1")
+	pairs = strings.ReplaceAll(pairs, "- task: G-1/T-1 attempt 1", "- task: departed/absent attempt 1")
 	if err := os.WriteFile(filepath.Join(dir, "pairs.md"), []byte(pairs), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -905,16 +905,16 @@ func sharedCancelReview(t *testing.T, dir string) (*fixture, func(context.Contex
 	first := f.commit(map[string]string{"t1.txt": "first\n"})
 	last := f.commit(map[string]string{"t2.txt": "last\n"})
 	f.moveMain(last)
-	seedReviewerTask(f, "t1", f.base, first)
-	seedReviewerTask(f, "t2", first, last)
-	f.transition("goal-review", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	a := &attemptState{task: f.task("goal-review"), stage: "goal_review"}
+	seedReviewerTask(f, "T-1", f.base, first)
+	seedReviewerTask(f, "T-2", first, last)
+	f.transition("T-3", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	a := &attemptState{task: f.task("T-3"), stage: "goal_review"}
 	var err error
-	a.goalMerges, err = f.e.goalReviewMerges(f.ctx, "g1")
+	a.goalMerges, err = f.e.goalReviewMerges(f.ctx, "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.runID, _, err = f.db.StartGoalReviewRun(f.ctx, "g1", "goal-review", store.DesignHash(""), f.clock.Now())
+	a.runID, _, err = f.db.StartGoalReviewRun(f.ctx, "G-1", "T-3", store.DesignHash(""), f.clock.Now())
 	if err != nil || a.runID == 0 {
 		t.Fatalf("Goal review did not start: id=%d err=%v", a.runID, err)
 	}

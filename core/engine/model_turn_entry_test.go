@@ -33,12 +33,12 @@ func checkTurnReentry(t *testing.T, chain, want []string) {
 	plan, err := f.e.nextModelTurn(f.ctx, a, source, state.Generation)
 	designOK(t, err)
 	designOK(t, recordFixtureModelTurn(t, f, a, plan))
-	scopeSQL(t, f, "UPDATE tasks SET status='ready',attempt=2 WHERE goal_id='g1' AND id='t1'")
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	scopeSQL(t, f, "UPDATE tasks SET status='ready',attempt=2 WHERE goal_id='G-1' AND id='T-1'")
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
 	f.setGate(gateArgs("pass"))
 	child, cancel := context.WithCancel(f.ctx)
 	defer cancel()
-	f.provider.set("t1/b", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/b", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n > 0 {
 			cancel()
 			return codex.Response{}, context.Canceled
@@ -47,29 +47,29 @@ func checkTurnReentry(t *testing.T, chain, want []string) {
 		resp.Provider, resp.Model = req.Provider, req.Model
 		return resp, nil
 	})
-	out := f.e.attempt(child, f.task("t1"), nil)
+	out := f.e.attempt(child, f.task("T-1"), nil)
 	if out.err != nil || out.event.Failure != graph.Interrupted {
 		t.Fatal(out)
 	}
-	f.transition("t1", out.event)
+	f.transition("T-1", out.event)
 	turnOpenAgain(t, f)
 	deps := f.e.deps
 	deps.Roles.Implementer = turnTestRole(chain)
 	f.e = New(deps)
-	prior, err := f.e.resume(f.ctx, f.task("t1"))
+	prior, err := f.e.resume(f.ctx, f.task("T-1"))
 	designOK(t, err)
 	if prior == nil {
 		t.Fatal("interrupted implementation not restored")
 	}
 	seen := make(chan codex.Request, 1)
-	f.provider.set("t1/"+want[0], func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/"+want[0], func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		seen <- req
 		resp := writeSubmit("t1.txt", "finished\n")
 		resp.Provider, resp.Model = req.Provider, req.Model
 		return resp, nil
 	})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	out = f.e.attempt(f.ctx, f.task("t1"), prior)
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	out = f.e.attempt(f.ctx, f.task("T-1"), prior)
 	if out.err != nil || out.event.Kind != graph.AttemptMerged {
 		t.Fatalf("reentry = %+v; %s", out, f.log.String())
 	}

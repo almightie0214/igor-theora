@@ -12,10 +12,11 @@ import (
 )
 
 func seedHumanHistory(t *testing.T, f *fixture) {
-	other := graph.TaskRef{GoalID: "unrelated", ID: "history"}
-	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: other.GoalID, Title: "Other history", Spec: "Independent Task"}, []graph.Task{{GoalID: other.GoalID, ID: other.ID, Title: "history", Spec: "history", Status: graph.Pending, Touches: []string{"history.txt"}}}, nil); err != nil {
+	goal, tasks, err := f.db.RegisterGoal(f.ctx, graph.Goal{Title: "Other history", Spec: "Independent Task"}, []graph.Task{{Title: "history", Spec: "history", Status: graph.Pending, Touches: []string{"history.txt"}}}, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
+	other := graph.TaskRef{GoalID: goal.ID, ID: tasks[0].ID}
 	scopeSQL(t, f, "UPDATE tasks SET status='paused',pause_reason='user_stop',attempt=1,execution_selected=0 WHERE goal_id=?", other.GoalID)
 	for range 12 {
 		var parent int64
@@ -64,15 +65,15 @@ func bubblecheckHumanAnswerRequestFailure(t *testing.T) {
 	continueAttemptChoices(t, f)
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	job := f.e.active[taskKey{"g1", "t1"}]
-	run := runsAt(f.runs("t1"), "implement")[0]
+	job := f.e.active[taskKey{"G-1", "T-1"}]
+	run := runsAt(f.runs("T-1"), "implement")[0]
 	scopeSQL(t, f, `CREATE TRIGGER reject_answer_request BEFORE UPDATE OF delivered_run ON task_inputs BEGIN SELECT RAISE(ABORT,'answer delivery failed'); END`)
-	humanAnswer(t, f, "t1")
+	humanAnswer(t, f, "T-1")
 	awaitAttempt(f, job)
-	if f.provider.count("t1/implementer") != 1 {
+	if f.provider.count("T-1/implementer") != 1 {
 		t.Fatal("answer was sent without its durable request")
 	}
-	next, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: f.task("t1").Attempt, Round: 1, Stage: "implement", StartedAt: f.clock.Now()})
+	next, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: f.task("T-1").Attempt, Round: 1, Stage: "implement", StartedAt: f.clock.Now()})
 	designOK(t, err)
 	inputs, err := f.db.PendingTaskInputs(f.ctx, next)
 	if err != nil || len(inputs) != 1 || !strings.HasSuffix(inputs[0].Body, chatInterpretationHeader+"사람의 답") {
@@ -91,13 +92,17 @@ func bubblecheckHumanAnswerRequestFailure(t *testing.T) {
 	if requests != 1 {
 		t.Fatal("failed answer delivery left a partial model request", requests)
 	}
-	if rows := runsAt(f.runs("t1"), "implement"); rows[0].Status != "failed" || rows[0].Failure != graph.InternalError || !strings.Contains(rows[0].Result, "answer delivery failed") {
+	if rows := runsAt(f.runs("T-1"), "implement"); rows[0].Status != "failed" || rows[0].Failure != graph.InternalError || !strings.Contains(rows[0].Result, "answer delivery failed") {
 		t.Fatal("answer request storage error was lost", rows)
 	}
 }
 
 func checkHumanUnrelatedWrite(t *testing.T, f *fixture) {
-	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "unrelated", ID: "history"})
+	tasks, err := f.db.Tasks(f.ctx, "G-2")
+	if err != nil || len(tasks) != 1 {
+		t.Fatal("unrelated task is missing", tasks, err)
+	}
+	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "G-2", ID: tasks[0].ID})
 	if err != nil || len(questions) != 1 {
 		t.Fatal("unrelated question is not current", questions, err)
 	}

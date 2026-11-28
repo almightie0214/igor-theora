@@ -45,7 +45,7 @@ func wikiSymlinkRun(t *testing.T, action string) {
 		}
 	})
 	id := a.runID
-	designOK(t, f.e.runWiki(f.ctx, a, f.e.agentSpec(f.ctx, a, "librarian"), []string{"g1"}, ""))
+	designOK(t, f.e.runWiki(f.ctx, a, f.e.agentSpec(f.ctx, a, "librarian"), []string{"G-1"}, ""))
 	run, err := f.db.LastRun(f.ctx, wikiRef(), "wiki")
 	designOK(t, err)
 	note, err := f.e.wikiNote(f.ctx, id)

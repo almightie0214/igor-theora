@@ -71,7 +71,7 @@ func caseConsoleMergeActivity(t *testing.T) {
 	project, s := projectStore(t)
 	ref := seedTask(t, s)
 	ctx := t.Context()
-	_, err := s.SelectExecution(ctx, store.ExecutionRequest{Scope: "task", Action: "start", Target: "g/t"})
+	_, err := s.SelectExecution(ctx, store.ExecutionRequest{Scope: "task", Action: "start", Target: "G-1/T-1"})
 	designOK(t, err)
 	consoleTransition(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	runID := seedRun(t, s, "merge", 1)
@@ -87,7 +87,7 @@ func caseConsoleMergeActivity(t *testing.T) {
 				setConsoleActivityEngine(t, mode)
 				d, err := consoleSnapshot(ctx, s, project)
 				designOK(t, err)
-				row, err := consoleTask(ctx, s, "g/t")
+				row, err := consoleTask(ctx, s, "G-1/T-1")
 				designOK(t, err)
 				execution := row["execution"].(consoleRow)
 				active := phase != "done" && (mode == "child" || mode == "parent")
@@ -106,13 +106,13 @@ func caseConsoleMergeActivity(t *testing.T) {
 				}
 				data, err := readStatusTasks(ctx, s)
 				designOK(t, err)
-				task := data.tasks["g/t"]
-				label := taskExecutionLabel(data.control, task.Task, task.Execution, data.runs["g/t"], data.engineLive)
+				task := data.tasks["G-1/T-1"]
+				label := taskExecutionLabel(data.control, task.Task, task.Execution, data.runs["G-1/T-1"], data.engineLive)
 				if !strings.Contains(label, fmt.Sprintf(" · %s (selected=true active=%t", wantPhase, active)) {
 					t.Fatal("CLI Task label disagrees", label)
 				}
 				var out bytes.Buffer
-				designOK(t, statusExecution(ctx, s, []string{"g"}, &out))
+				designOK(t, statusExecution(ctx, s, []string{"G-1"}, &out))
 				if !strings.Contains(out.String(), fmt.Sprintf(" · running %d ·", count)) {
 					t.Fatal("CLI summary disagrees", out.String())
 				}

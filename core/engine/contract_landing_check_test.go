@@ -29,7 +29,7 @@ import (
 func landingFixture(t *testing.T, review, design, definition, checker bool) *fixture {
 	tasks := oneTask()
 	if review {
-		tasks = append(tasks, graph.Task{ID: "t2", Touches: []string{"t2.txt"}})
+		tasks = append(tasks, graph.Task{ID: "T-2", Touches: []string{"t2.txt"}})
 	}
 	f := newFixture(t, tasks, nil)
 	if design {
@@ -52,9 +52,9 @@ func caseCheckRequestBeforeCompletion(t *testing.T) {
 		testCase := func(t *testing.T) {
 
 			f := landingFixture(t, review, true, true, true)
-			last, stage := "t1", "merge"
+			last, stage := "T-1", "merge"
 			if review {
-				last, stage = "goal-review", "goal_review"
+				last, stage = "T-3", "goal_review"
 			}
 			executionSQL(t, f, `CREATE TRIGGER hold_done BEFORE UPDATE OF status ON tasks
 				WHEN NEW.id='`+last+`' AND NEW.status='done'
@@ -64,7 +64,7 @@ func caseCheckRequestBeforeCompletion(t *testing.T) {
 			if len(requests) != 1 || f.task(last).Status == graph.Done {
 				t.Fatalf("request must precede completion: %+v %+v", requests, f.task(last))
 			}
-			run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "g1", ID: last}, stage)
+			run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "G-1", ID: last}, stage)
 			if err != nil || run.Status != "succeeded" || requests[0].RunID != run.ID {
 				t.Fatalf("request not on durable completion run: %+v %+v %v", requests, run, err)
 			}
@@ -99,7 +99,7 @@ func caseCheckRequestConditions(t *testing.T) {
 
 			f := landingFixture(t, false, tc.design, tc.definition, tc.checker)
 			f.done()
-			requireText(t, f.log.String(), "landing check: none g1")
+			requireText(t, f.log.String(), "landing check: none G-1")
 			if got := landingRequests(t, f); len(got) != 0 {
 				t.Fatalf("request conditions: %+v", got)
 			}
@@ -152,7 +152,7 @@ func caseCheckDefinitionReadFailure(t *testing.T) {
 					BEGIN SELECT RAISE(ABORT,'check boundary failed'); END`)
 			}
 			waitLandingError(t, f, cause)
-			if f.task("t1").Status == graph.Done || len(landingRequests(t, f)) != 0 {
+			if f.task("T-1").Status == graph.Done || len(landingRequests(t, f)) != 0 {
 				t.Fatal("check boundary failure did not block completion")
 			}
 			f.waitJobs()
@@ -176,7 +176,7 @@ func caseCheckDefinitionAtMergedHead(t *testing.T) {
 			definition := `{"run_allow":[["fixture"]]}`
 			f.write("theora.check.json", definition)
 			if committed {
-				f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+				f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 					return writeSubmit("theora.check.json", definition), nil
 				})
 			}
@@ -248,11 +248,11 @@ func newCheckFixture(t *testing.T, definition string, review ...bool) *fixture {
 	f.moveMain(f.base)
 	f.done()
 	f.waitJobs()
-	run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "merge")
+	run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, "merge")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.RequestCheck(f.ctx, run.ID, "g1", f.clock.Now()); err != nil {
+	if err := f.db.RequestCheck(f.ctx, run.ID, "G-1", f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	f.write(".theora/roles/checker/agent.md", strings.Repeat("Check the landed application, never edit its code. ", 180))
@@ -335,7 +335,7 @@ func bubbleCaseCheckRunEvidence(t *testing.T) {
 		}
 		return os.WriteFile(path, pixels.Bytes(), 0600)
 	}
-	merged := f.task("t1").MergedCommit
+	merged := f.task("T-1").MergedCommit
 	f.provider.set("check/checker", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			select {
@@ -353,7 +353,7 @@ func bubbleCaseCheckRunEvidence(t *testing.T) {
 			_, raw, _ := strings.Cut(req.Items[0].Text, "Registered Goal JSON:\n")
 			raw, rest, _ := strings.Cut(raw, "\n\n# Design\n")
 			var card map[string]any
-			if err := json.Unmarshal([]byte(raw), &card); err != nil || briefJSON(card) != `{"id":"g1","related_goals":[],"spec":"Offline task lifecycle","tasks":[{"allowed":[],"deps":[],"id":"t1","spec":"Implement t1","title":"t1","touches":["t1.txt"]}],"title":"Fixture"}` || !strings.HasPrefix(rest, "착륙 뒤 앱의 Task 표를 확인한다.\n\n\n# Merged commits\n") {
+			if err := json.Unmarshal([]byte(raw), &card); err != nil || briefJSON(card) != `{"id":"G-1","related_goals":[],"spec":"Offline task lifecycle","tasks":[{"allowed":[],"deps":[],"id":"T-1","spec":"Implement T-1","title":"T-1","touches":["t1.txt"]}],"title":"Fixture"}` || !strings.HasPrefix(rest, "착륙 뒤 앱의 Task 표를 확인한다.\n\n\n# Merged commits\n") {
 				t.Error("registered Goal JSON or design changed", raw, rest, err)
 				return codex.Response{}, errors.New("invalid registered Goal packet")
 			}
@@ -399,7 +399,7 @@ func assertCheckEvidence(t *testing.T, f *fixture, run store.Run, process *check
 		t.Fatal("serve was not stopped")
 	}
 	for _, name := range []string{"look-1.png", "serve.log", "report.md"} {
-		data, err := os.ReadFile(filepath.Join(f.e.checkEvidence("g1", run.ID), name))
+		data, err := os.ReadFile(filepath.Join(f.e.checkEvidence("G-1", run.ID), name))
 		if err != nil || len(data) == 0 {
 			t.Fatalf("missing evidence %s: %v", name, err)
 		}
@@ -515,7 +515,7 @@ func caseCheckLookAccess(t *testing.T) {
 func checkLookAccessPaths(t *testing.T, refusals bool) {
 	f := newFixture(t, oneTask(), nil)
 	temp := t.TempDir()
-	dir := filepath.Join(f.dir, ".theora", "evidence", "g1", "check-1")
+	dir := filepath.Join(f.dir, ".theora", "evidence", "G-1", "check-1")
 	var pixels bytes.Buffer
 	if err := png.Encode(&pixels, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
 		t.Fatal(err)
@@ -591,7 +591,7 @@ func checkLookImages(t *testing.T) {
 		testCase := func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			f.write("shot"+row.ext, string(row.data))
-			dir := filepath.Join(f.dir, ".theora", "evidence", "g1", "check-1")
+			dir := filepath.Join(f.dir, ".theora", "evidence", "G-1", "check-1")
 			look, _ := f.e.checkLook(f.dir, dir, "", "")
 			for i, args := range []agent.LookRequest{{Path: "shot" + row.ext}, {Image: &codex.Image{Mime: row.mime, Data: row.data}}} {
 				name, img, err := look(f.ctx, args)
@@ -626,7 +626,7 @@ func bubbleCaseCheckReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := checkResult{Goal: "g1", Items: []agent.CheckItem{{Item: "画面", Result: "manual", Reason: "ブラウザなし", Evidence: []string{}}}}
+	result := checkResult{Goal: "G-1", Items: []agent.CheckItem{{Item: "画面", Result: "manual", Reason: "ブラウザなし", Evidence: []string{}}}}
 	data, _ := json.Marshal(result)
 	if err := f.db.FinishRun(f.ctx, good, "succeeded", "", string(data), f.clock.Now()); err != nil {
 		t.Fatal(err)
@@ -641,7 +641,7 @@ func bubbleCaseCheckReset(t *testing.T) {
 	if runs[0].ID != id || runs[0].Status != "interrupted" || runs[0].Failure != graph.Interrupted {
 		t.Fatal(runs)
 	}
-	path := filepath.Join(f.e.checkEvidence("g1", good), "report.md")
+	path := filepath.Join(f.e.checkEvidence("G-1", good), "report.md")
 	if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), "manual") {
 		t.Fatalf("report not rebuilt: %s %v", data, err)
 	}
@@ -662,7 +662,7 @@ func caseCheckStop(t *testing.T) {
 func checkLandingStopCase(t *testing.T, mode string) {
 	f := newCheckFixture(t, `{"run_allow":[]}`)
 	if mode == "pending" {
-		stopDoneGoal(t, f, "g1")
+		stopDoneGoal(t, f, "G-1")
 		f.tick()
 		if f.e.check != nil || len(checkRuns(t, f)) != 0 {
 			t.Fatalf("stopped pending check started: %+v", checkRuns(t, f))
@@ -696,7 +696,7 @@ func checkLandingStopCase(t *testing.T, mode string) {
 	if mode == "serve-wait" {
 		f.clock.advance(7 * time.Second)
 	}
-	stopDoneGoal(t, f, "g1")
+	stopDoneGoal(t, f, "G-1")
 	f.tick()
 	run := finishCheck(t, f)
 	assertStoppedCheckRun(t, f, run, mode, p)
@@ -719,7 +719,7 @@ func assertStoppedCheckRun(t *testing.T, f *fixture, run store.Run, mode string,
 		t.Fatalf("stopped check run = %+v, want interrupted", run)
 	}
 	assertStoppedCheckDetails(t, run, mode, p)
-	if _, err := os.Stat(filepath.Join(f.e.checkEvidence("g1", run.ID), "report.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(f.e.checkEvidence("G-1", run.ID), "report.md")); !os.IsNotExist(err) {
 		t.Fatalf("stopped check wrote report: %v", err)
 	}
 	checkLandingPending(t, f, 0)
@@ -731,7 +731,7 @@ func assertStoppedCheckRun(t *testing.T, f *fixture, run store.Run, mode string,
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.db.SelectExecution(f.ctx, store.ExecutionRequest{Scope: "goal", Action: "stop", Target: "g1", ExpectedGeneration: control.Generation}); !errors.Is(err, store.ErrExecutionTargetEnded) {
+	if _, err := f.db.SelectExecution(f.ctx, store.ExecutionRequest{Scope: "goal", Action: "stop", Target: "G-1", ExpectedGeneration: control.Generation}); !errors.Is(err, store.ErrExecutionTargetEnded) {
 		t.Fatalf("second stop after cancel = %v, want ErrExecutionTargetEnded", err)
 	}
 }

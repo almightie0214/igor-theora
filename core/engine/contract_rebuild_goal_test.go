@@ -38,9 +38,11 @@ func finishBuildTask(f *fixture, goal, id, head string) {
 func recordBuildGoal(f *fixture, head string) {
 	f.e.mu.Lock()
 	defer f.e.mu.Unlock()
-	id := "build-" + head[:12]
-	addExecutionGoal(f.t, f, id, []graph.Task{{ID: "change", Touches: []string{"core/"}}}, nil)
-	finishBuildTask(f, id, "change", head)
+	goal, tasks, err := f.db.RegisterGoal(f.ctx, graph.Goal{Title: "build-" + head[:12], Spec: "Admission"}, []graph.Task{{Title: "change", Spec: "Implement change", Status: graph.Pending, Touches: []string{"core/"}}}, nil)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	finishBuildTask(f, goal.ID, tasks[0].ID, head)
 }
 
 func newGoalBuild(t *testing.T, tasks []graph.Task) (*fixture, *testSwitch) {
@@ -108,7 +110,7 @@ func caseRebuildHistoryBatch(t *testing.T) {
 			assertHistoryAdmission(f)
 			head = f.commit(map[string]string{"core/new.go": "new binary\n"})
 			f.moveMain(head)
-			finishBuildTask(f, "g1", "t1", head)
+			finishBuildTask(f, "G-1", "T-1", head)
 			f.e.LockSwitch()
 			safe, err := f.e.CanSwitch(f.ctx)
 			f.e.UnlockSwitch()
@@ -121,18 +123,22 @@ func caseRebuildHistoryBatch(t *testing.T) {
 }
 
 func assertHistoryAdmission(f *fixture) {
-	selectExecution(f.t, f, "goal", "stop", "g1")
-	addExecutionGoal(f.t, f, "admission", []graph.Task{{ID: "waiting", Touches: []string{"waiting.txt"}}}, nil)
+	selectExecution(f.t, f, "goal", "stop", "G-1")
+	adm, admTasks, err := f.db.RegisterGoal(f.ctx, graph.Goal{Title: "admission", Spec: "Admission"}, []graph.Task{{Title: "waiting", Spec: "Implement waiting", Status: graph.Pending, Touches: []string{"waiting.txt"}}}, nil)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	admGoal, admTask := adm.ID, admTasks[0].ID
 	f.tick()
-	selectExecution(f.t, f, "goal", "stop", "admission")
-	selectExecution(f.t, f, "goal", "start", "admission")
-	task := reviewTask(f, "admission", "waiting")
+	selectExecution(f.t, f, "goal", "stop", admGoal)
+	selectExecution(f.t, f, "goal", "start", admGoal)
+	task := reviewTask(f, admGoal, admTask)
 	runs, err := f.db.Runs(f.ctx, ref(task), nil)
 	if err != nil || len(runs) != 0 || task.Attempt != 0 || task.Status != graph.ReadyStatus {
 		f.t.Fatal("selection must precede execution", task, runs, err)
 	}
 	entered := make(chan struct{})
-	f.provider.set("waiting/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set(admTask+"/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(entered)
 		<-ctx.Done()
 		return codex.Response{}, ctx.Err()
@@ -140,11 +146,11 @@ func assertHistoryAdmission(f *fixture) {
 	before := len(f.calls("CommitsBetween"))
 	f.e.startAfter = time.Time{}
 	f.tick()
-	if len(f.calls("CommitsBetween")) != before || reviewTask(f, "admission", "waiting").Attempt != 1 {
+	if len(f.calls("CommitsBetween")) != before || reviewTask(f, admGoal, admTask).Attempt != 1 {
 		f.t.Fatal("unchanged head repeated the batch lookup or did not start an attempt", f.log.String())
 	}
 	awaitSignal(f.t, f.ctx, entered)
-	task = reviewTask(f, "admission", "waiting")
+	task = reviewTask(f, admGoal, admTask)
 	runs, err = f.db.Runs(f.ctx, ref(task), nil)
 	if err != nil || len(runsAt(runs, "prepare")) != 1 || len(runsAt(runs, "implement")) != 1 {
 		f.t.Fatal("selected task did not reach actual prepare and implement runs", runs, err)
@@ -158,17 +164,26 @@ func seedBuildHistory(f *fixture, count int) {
 	}
 	tasks := make([]graph.Task, normal)
 	for i := range tasks {
-		tasks[i] = graph.Task{ID: fmt.Sprintf("old-%d", i), Touches: []string{"core/history.go"}}
+		title := fmt.Sprintf("old-%d", i)
+		tasks[i] = graph.Task{ID: fmt.Sprintf("%d", i+1), Title: title, Spec: "Implement " + title, Status: graph.Pending, Touches: []string{"core/history.go"}}
 	}
-	addExecutionGoal(f.t, f, "history", tasks, nil)
-	for _, task := range tasks {
+	hist, assigned, err := f.db.RegisterGoal(f.ctx, graph.Goal{Title: "history", Spec: "Admission"}, tasks, nil)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for _, task := range assigned {
+		if task.GoalReview {
+			continue
+		}
 		f.base = f.commit(map[string]string{"core/history.go": task.ID + "\n"})
-		finishBuildTask(f, "history", task.ID, f.base)
+		finishBuildTask(f, hist.ID, task.ID, f.base)
 	}
-	if count > 1 {
-		finishBuildTask(f, "history", "goal-review", f.base)
+	for _, task := range assigned {
+		if task.GoalReview {
+			finishBuildTask(f, hist.ID, task.ID, f.base)
+		}
 	}
-	part, err := f.db.Tasks(f.ctx, "history")
+	part, err := f.db.Tasks(f.ctx, hist.ID)
 	if err != nil || len(part) != count || graph.GoalStatus(part) != "done" {
 		f.t.Fatal("historical Goal must be complete and eligible", err)
 	}
@@ -207,7 +222,7 @@ func caseRebuildGoalBoundary(t *testing.T) {
 			f, s := newGoalBuild(t, tasks)
 			head := f.commit(map[string]string{"core/change.go": "new binary\n"})
 			f.moveMain(head)
-			finishBuildTask(f, "g1", "t1", head)
+			finishBuildTask(f, "G-1", "T-1", head)
 			if boundary == "restart" {
 				f.e = New(f.deps)
 				f.tick()
@@ -220,11 +235,11 @@ func caseRebuildGoalBoundary(t *testing.T) {
 				head = f.commit(map[string]string{"docs/done.md": "complete\n"})
 				f.moveMain(head)
 			}
-			finishBuildTask(f, "g1", "t2", head)
+			finishBuildTask(f, "G-1", "T-2", head)
 			f.e.startAfter = time.Time{}
-			f.until(func() bool { return f.task("goal-review").Status == graph.Done })
-			if f.remoteHead() != head || f.task("goal-review").MergedCommit != head {
-				t.Fatal("Goal review changed the integration head", f.task("goal-review"))
+			f.until(func() bool { return f.task("T-3").Status == graph.Done })
+			if f.remoteHead() != head || f.task("T-3").MergedCommit != head {
+				t.Fatal("Goal review changed the integration head", f.task("T-3"))
 			}
 			if f.e.building == nil {
 				f.tick()
@@ -239,6 +254,7 @@ func caseRebuildCompletionOrder(t *testing.T) {
 		t.Run(order, parallelFixtureBubble(func(t *testing.T) {
 
 			f, s := newGoalBuild(t, twoReviewTasks())
+			var docsGoal, docsReview string
 			if order == "docs before code" {
 				docs := f.commit(map[string]string{"docs/done.md": "documentation\n"})
 				f.moveMain(docs)
@@ -249,9 +265,16 @@ func caseRebuildCompletionOrder(t *testing.T) {
 			if order == "code before review" {
 				docs := f.commit(map[string]string{"docs/done.md": "documentation\n"})
 				f.moveMain(docs)
-				addExecutionGoal(t, f, "docs", []graph.Task{{ID: "a", Touches: []string{"docs/a.md"}}, {ID: "b", Touches: []string{"docs/b.md"}}}, nil)
-				finishBuildTask(f, "docs", "a", docs)
-				finishBuildTask(f, "docs", "b", docs)
+				dg, dtasks, err := f.db.RegisterGoal(f.ctx, graph.Goal{Title: "docs", Spec: "Admission"}, []graph.Task{
+					{ID: "1", Title: "a", Spec: "Implement a", Status: graph.Pending, Touches: []string{"docs/a.md"}},
+					{ID: "2", Title: "b", Spec: "Implement b", Status: graph.Pending, Touches: []string{"docs/b.md"}},
+				}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				docsGoal, docsReview = dg.ID, dtasks[2].ID
+				finishBuildTask(f, docsGoal, dtasks[0].ID, docs)
+				finishBuildTask(f, docsGoal, dtasks[1].ID, docs)
 			}
 			candidate := ""
 			if order == "comparison candidate" {
@@ -260,13 +283,16 @@ func caseRebuildCompletionOrder(t *testing.T) {
 			}
 			head := f.commit(map[string]string{"core/change.go": "intermediate source\n"})
 			f.moveMain(head)
-			finishBuildTask(f, "g1", "t1", head)
+			finishBuildTask(f, "G-1", "T-1", head)
 			if order == "comparison candidate" || order == "comparison on main" {
 				if candidate == "" {
 					candidate = head
 				}
-				addExecutionGoal(t, f, "compared", []graph.Task{{ID: "arm", Touches: []string{"core/"}, Compare: `{}`}}, nil)
-				finishBuildTask(f, "compared", "arm", candidate)
+				cg, ctasks, err := f.db.RegisterGoal(f.ctx, graph.Goal{Title: "compared", Spec: "Admission", Compare: true}, []graph.Task{{Title: "arm", Spec: "Implement arm", Status: graph.Pending, Touches: []string{"core/"}, Compare: `{}`}}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				finishBuildTask(f, cg.ID, ctasks[0].ID, candidate)
 			}
 			f.tick()
 			assertNoGoalBuild(f)
@@ -278,11 +304,11 @@ func caseRebuildCompletionOrder(t *testing.T) {
 				f.e.startAfter = f.clock.Now().Add(time.Hour)
 				f.tick()
 				assertNoGoalBuild(f)
-				finishBuildTask(f, "g1", "t2", head)
+				finishBuildTask(f, "G-1", "T-2", head)
 				f.e.startAfter = time.Time{}
-				f.until(func() bool { return f.task("goal-review").Status == graph.Done })
+				f.until(func() bool { return f.task("T-3").Status == graph.Done })
 			} else {
-				completeDocsAfterCode(f, order)
+				completeDocsAfterCode(f, order, docsGoal, docsReview)
 				head = f.remoteHead()
 			}
 			if f.e.building == nil {
@@ -293,17 +319,17 @@ func caseRebuildCompletionOrder(t *testing.T) {
 	}
 }
 
-func completeDocsAfterCode(f *fixture, order string) {
+func completeDocsAfterCode(f *fixture, order, docsGoal, docsReview string) {
 	if order == "code before docs" {
 		head := f.commit(map[string]string{"docs/done.md": "documentation\n"})
 		f.moveMain(head)
 		recordBuildGoal(f, head)
 		return
 	}
-	selectExecution(f.t, f, "goal", "stop", "g1")
+	selectExecution(f.t, f, "goal", "stop", "G-1")
 	f.e.startAfter = time.Time{}
-	f.until(func() bool { return reviewTask(f, "docs", "goal-review").Status == graph.Done })
-	if reviewTask(f, "docs", "goal-review").MergedCommit != f.remoteHead() {
+	f.until(func() bool { return reviewTask(f, docsGoal, docsReview).Status == graph.Done })
+	if reviewTask(f, docsGoal, docsReview).MergedCommit != f.remoteHead() {
 		f.t.Fatal("review pass did not record completion head")
 	}
 }

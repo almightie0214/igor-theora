@@ -169,16 +169,16 @@ func caseRetroMetricsCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTestFile(t, path, string(data))
-	if err := s.AddGoal(ctx, graph.Goal{ID: "g", Title: "goal", Spec: "spec"}, []graph.Task{
-		{GoalID: "g", ID: "wait", Title: "wait", Spec: "spec", Status: graph.ReadyStatus, Touches: []string{"shared/a"}},
-		{GoalID: "g", ID: "busy", Title: "busy", Spec: "spec", Status: graph.ReadyStatus, Touches: []string{"shared/a"}},
+	if _, _, err := s.RegisterGoal(ctx, graph.Goal{Title: "goal", Spec: "spec"}, []graph.Task{
+		{ID: "1", Title: "wait", Spec: "spec", Status: graph.ReadyStatus, Touches: []string{"shared/a"}},
+		{ID: "2", Title: "busy", Spec: "spec", Status: graph.ReadyStatus, Touches: []string{"shared/a"}},
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().Truncate(time.Second)
 	for _, r := range []store.Run{
-		{GoalID: "g", TaskID: "wait", Stage: "prepare", Attempt: 1, Round: 1, StartedAt: now},
-		{GoalID: "g", TaskID: "busy", Stage: "implement", Attempt: 1, Round: 1, StartedAt: now.Add(-time.Minute)},
+		{GoalID: "G-1", TaskID: "T-1", Stage: "prepare", Attempt: 1, Round: 1, StartedAt: now},
+		{GoalID: "G-1", TaskID: "T-2", Stage: "implement", Attempt: 1, Round: 1, StartedAt: now.Add(-time.Minute)},
 	} {
 		if _, err := s.StartRun(ctx, r); err != nil {
 			t.Fatal(err)
@@ -247,7 +247,7 @@ func checkRetroJSON(t *testing.T, s *store.Store, cfg config.Config, dir string,
 	if got.Until.Sub(got.Since) != duration {
 		t.Fatalf("window: %+v", got)
 	}
-	metric, ok := got.Values["ready_wait_min@g/wait"]
+	metric, ok := got.Values["ready_wait_min@G-1/T-1"]
 	if !ok || len(metric.Runs) != 0 {
 		t.Fatalf("configuration shared paths not applied: %+v (present %v)", metric, ok)
 	}
@@ -255,14 +255,14 @@ func checkRetroJSON(t *testing.T, s *store.Store, cfg config.Config, dir string,
 
 func seedRetroAttempt(t *testing.T, s *store.Store) time.Time {
 	ctx := context.Background()
-	if err := s.AddGoal(ctx, graph.Goal{ID: "g", Title: "goal", Spec: "spec"}, []graph.Task{
-		{GoalID: "g", ID: "work", Title: "work", Spec: "한글abc", Status: graph.ReadyStatus, Touches: []string{"core/"}, Allowed: []string{"core/**"}},
+	if _, _, err := s.RegisterGoal(ctx, graph.Goal{Title: "goal", Spec: "spec"}, []graph.Task{
+		{Title: "work", Spec: "한글abc", Status: graph.ReadyStatus, Touches: []string{"core/"}, Allowed: []string{"core/**"}},
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	at := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
 	for i, model := range []string{"A", "B"} {
-		id, err := s.StartRun(ctx, store.Run{GoalID: "g", TaskID: "work", Attempt: 1, Round: i + 1, Stage: "implement", StartedAt: at.Add(time.Duration(i) * time.Minute)})
+		id, err := s.StartRun(ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Round: i + 1, Stage: "implement", StartedAt: at.Add(time.Duration(i) * time.Minute)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -273,7 +273,7 @@ func seedRetroAttempt(t *testing.T, s *store.Store) time.Time {
 			t.Fatal(err)
 		}
 	}
-	id, err := s.StartRun(ctx, store.Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "merge", StartedAt: at.Add(2 * time.Minute)})
+	id, err := s.StartRun(ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Stage: "merge", StartedAt: at.Add(2 * time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}

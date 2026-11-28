@@ -24,7 +24,7 @@ func bubblecaseProviderRejectedRestarts(t *testing.T) {
 	stamp := f.clock.Now()
 	setAuthFileTime(t, "codex", stamp)
 	var tree string
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
 			return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": "kept\n"})), nil
@@ -38,26 +38,26 @@ func bubblecaseProviderRejectedRestarts(t *testing.T) {
 		}
 	})
 	f.until(func() bool {
-		return f.task("t1").Status == graph.ReadyStatus && f.provider.count("t1/implementer") == 2
+		return f.task("T-1").Status == graph.ReadyStatus && f.provider.count("T-1/implementer") == 2
 	})
-	impl := runsAt(f.runs("t1"), "implement")
+	impl := runsAt(f.runs("T-1"), "implement")
 	tree = impl[0].Worktree
-	if _, err := os.Stat(tree + ".owner"); err != nil || f.task("t1").Attempt != 1 {
-		t.Fatalf("rejected stop: tree %v attempt %+v", err, f.task("t1"))
+	if _, err := os.Stat(tree + ".owner"); err != nil || f.task("T-1").Attempt != 1 {
+		t.Fatalf("rejected stop: tree %v attempt %+v", err, f.task("T-1"))
 	}
 	f.clock.advance(time.Hour)
 	f.tick()
-	if f.provider.count("t1/implementer") != 2 {
+	if f.provider.count("T-1/implementer") != 2 {
 		t.Fatal("auth pause lifted without file change", f.log.String())
 	}
 	setAuthFileTime(t, "codex", stamp.Add(time.Hour))
 	f.done()
-	continued := runsAt(f.runs("t1"), "implement")
-	if len(continued) != 2 || continued[1].Attempt != 1 || continued[1].Round != 1 || len(runsAt(f.runs("t1"), "prepare")) != 1 {
+	continued := runsAt(f.runs("T-1"), "implement")
+	if len(continued) != 2 || continued[1].Attempt != 1 || continued[1].Round != 1 || len(runsAt(f.runs("T-1"), "prepare")) != 1 {
 		t.Fatalf("auth restart: %+v", continued)
 	}
-	if f.task("t1").Attempt != 1 {
-		t.Fatalf("provider restart consumed the attempt: %+v", f.task("t1"))
+	if f.task("T-1").Attempt != 1 {
+		t.Fatalf("provider restart consumed the attempt: %+v", f.task("T-1"))
 	}
 }
 
@@ -69,8 +69,8 @@ func caseProviderFailureInReviewRecaptures(t *testing.T) {
 func bubblecaseProviderFailureInReviewRecaptures(t *testing.T) {
 
 	f := newFixture(t, oneTask(), nil)
-	_, a := seedTaskImplementRun(t, f, "t1")
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	_, a := seedTaskImplementRun(t, f, "T-1")
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return writeSubmit("t1.txt", "first\n"), nil
 	})
 	if err := f.e.implement(f.ctx, a); err != nil {
@@ -94,13 +94,13 @@ func bubblecaseProviderFailureInReviewRecaptures(t *testing.T) {
 
 func checkReviewRecapture(t *testing.T, f *fixture, base, candidate string) {
 	reviews := 0
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		reviews++
 		requireText(t, req.Items[0].Text, "Diff: "+base+".."+candidate)
 		return passReview(), nil
 	})
 	f.e = New(f.deps)
-	prior, err := f.e.resume(f.ctx, f.task("t1"))
+	prior, err := f.e.resume(f.ctx, f.task("T-1"))
 	if err != nil || prior == nil || prior.entry != "capture" {
 		t.Fatalf("review failure did not restart at capture: %+v %v", prior, err)
 	}
@@ -108,10 +108,10 @@ func checkReviewRecapture(t *testing.T, f *fixture, base, candidate string) {
 	if out.err != nil || out.event.Kind != graph.AttemptMerged {
 		t.Fatalf("review restart did not finish the attempt: %+v %s", out, f.log.String())
 	}
-	if reviews != 1 || len(runsAt(f.runs("t1"), "capture")) != 2 || len(runsAt(f.runs("t1"), "gate")) != 1 {
-		t.Fatalf("review restart skipped capture or gate: reviews=%d %+v", reviews, f.runs("t1"))
+	if reviews != 1 || len(runsAt(f.runs("T-1"), "capture")) != 2 || len(runsAt(f.runs("T-1"), "gate")) != 1 {
+		t.Fatalf("review restart skipped capture or gate: reviews=%d %+v", reviews, f.runs("T-1"))
 	}
-	if len(runsAt(f.runs("t1"), "implement")) != 1 || f.task("t1").Attempt != 1 {
+	if len(runsAt(f.runs("T-1"), "implement")) != 1 || f.task("T-1").Attempt != 1 {
 		t.Fatal("review restart reimplemented or consumed the attempt")
 	}
 }

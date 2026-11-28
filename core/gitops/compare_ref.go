@@ -10,6 +10,9 @@ import (
 
 // Compare candidates outlive task branches and must never overlap integration refs.
 func (r *Repo) CompareRef(ctx context.Context, goal, task, commit string) (string, error) {
+	if !validGoalID(goal) || !validTaskID(task) {
+		return "", errors.New("compare ref requires G-<n> and T-<m>")
+	}
 	ref := "refs/theora-compare/" + goal + "/" + task
 	if _, err := r.run(ctx, r.path, nil, nil, "check-ref-format", ref); err != nil {
 		return "", fmt.Errorf("compare ref name: %w", err)

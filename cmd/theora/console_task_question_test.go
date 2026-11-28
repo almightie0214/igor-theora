@@ -37,7 +37,7 @@ func consoleQuestionLifetime(t *testing.T) {
 			switch end {
 			case "answer":
 				for range 2 {
-					designStatus(t, projectRequest(designFresh(dir, s), "POST", "/task/tell", "application/x-www-form-urlencoded", "task=g%2Ft&text=answer"), 200, "")
+					designStatus(t, projectRequest(designFresh(dir, s), "POST", "/task/tell", "application/x-www-form-urlencoded", "task=G-1%2FT-1&text=answer"), 200, "")
 				}
 			case "done":
 				transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})
@@ -80,7 +80,7 @@ func consoleQuestionAnswerStatus(t *testing.T) {
 	consoleQuestionLink(t, s, ref, second)
 	for _, answered := range []bool{false, true} {
 		if answered {
-			designStatus(t, projectRequest(designFresh(dir, s), "POST", "/task/tell", "application/x-www-form-urlencoded", "task=g%2Ft&text=confirmed"), 200, "")
+			designStatus(t, projectRequest(designFresh(dir, s), "POST", "/task/tell", "application/x-www-form-urlencoded", "task=G-1%2FT-1&text=confirmed"), 200, "")
 		}
 		r := httptest.NewRequest("GET", fmt.Sprintf("/api/design/%d", chat), nil)
 		value, err, code := consoleDesignDetail(r, s)
@@ -108,13 +108,14 @@ func consoleQuestionAnswerStatus(t *testing.T) {
 
 func consoleQuestionDelete(t *testing.T) {
 	dir, s := projectStore(t)
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"Goal","spec":"spec","tasks":[
-		{"id":"t","title":"Question","spec":"spec","touches":["t.txt"]},
-		{"id":"other","title":"Other work","spec":"spec","touches":["other.txt"]}
+	goal, tasks, edges, err := graph.ParseNewGoalSpec([]byte(`{"title":"Goal","spec":"spec","tasks":[
+		{"title":"Question","spec":"spec","touches":["t.txt"]},
+		{"title":"Other work","spec":"spec","touches":["other.txt"]}
 	]}`))
 	designOK(t, err)
-	designOK(t, s.AddGoal(t.Context(), goal, tasks, edges))
-	ref := graph.TaskRef{GoalID: goal.ID, ID: "t"}
+	created, createdTasks, err := s.RegisterGoal(t.Context(), goal, tasks, edges)
+	designOK(t, err)
+	ref := graph.TaskRef{GoalID: created.ID, ID: createdTasks[0].ID}
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	chat := consoleQuestionLink(t, s, ref, consoleHumanQuestion(t, s, ref))
 
@@ -125,7 +126,7 @@ func consoleQuestionDelete(t *testing.T) {
 	t.Run("questioned Task done but another unfinished", func(t *testing.T) {
 		checkGoalRoomDelete(t, s, dir, chat, 409)
 	})
-	_, err = s.CloseGoal(t.Context(), goal.ID, "operator", "human")
+	_, err = s.CloseGoal(t.Context(), created.ID, "operator", "human")
 	designOK(t, err)
 	t.Run("all Tasks done or closed", func(t *testing.T) {
 		checkGoalRoomDelete(t, s, dir, chat, 200)

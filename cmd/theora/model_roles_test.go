@@ -253,7 +253,7 @@ func roleWindowCompare(t *testing.T) {
 	if code, err := addCompare(ctx, s, comparePlanJSON("windows", "a", "b"), cfg, io.Discard, "127.0.0.1:0", catalog, quietLogger()); code != 0 || err != nil {
 		t.Fatalf("compare with saved windows: %d %v", code, err)
 	}
-	tasks, err := s.Tasks(ctx, "theora-compare-windows")
+	tasks, err := s.Tasks(ctx, "G-2")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -94,8 +94,8 @@ func checkWikiCommit(t *testing.T) {
 	put(t, path, "docs/wiki/.obsidian/config", "do not track\n")
 	put(t, path, "file", "unrelated staged change\n")
 	gitTest(t, path, "add", "file")
-	first := wikiCommit(t, r, path, base, 11, "g-one", "g-two")
-	if got := gitTest(t, path, "show", "-s", "--format=%B", first); got != "Wiki 11\n\nWiki-Base: "+base+"\nWiki-Goals: g-one g-two" {
+	first := wikiCommit(t, r, path, base, 11, "G-1", "G-2")
+	if got := gitTest(t, path, "show", "-s", "--format=%B", first); got != "Wiki 11\n\nWiki-Base: "+base+"\nWiki-Goals: G-1 G-2" {
 		t.Fatal("message", got)
 	}
 	files := committedWiki(t, r, first)
@@ -116,7 +116,7 @@ func checkWikiCommit(t *testing.T) {
 	if gitTest(t, dir, "rev-parse", "HEAD") != base {
 		t.Fatal("user main moved")
 	}
-	second := wikiCommit(t, r, path, base, 12, "g-three")
+	second := wikiCommit(t, r, path, base, 12, "G-3")
 	if first == second || gitTest(t, path, "rev-parse", second+"^") != first || gitTest(t, path, "diff", "--name-only", first, second) != "" {
 		t.Fatal("missing empty child commit")
 	}
@@ -126,7 +126,7 @@ func checkWikiIgnore(t *testing.T) {
 	r, _, base, path := newWikiTree(t)
 	put(t, path, "docs/wiki/.gitignore", "custom\n")
 	put(t, path, "docs/wiki/index.md", "index\n")
-	commit := wikiCommit(t, r, path, base, 1, "g")
+	commit := wikiCommit(t, r, path, base, 1, "G-1")
 	committed := committedWiki(t, r, commit)
 	if string(committed["docs/wiki/.gitignore"]) != "custom\n" {
 		t.Fatal("existing ignore changed", committed)
@@ -143,7 +143,7 @@ func checkWikiIgnore(t *testing.T) {
 	if err := os.Remove(filepath.Join(path, "docs/wiki/index.md")); err != nil {
 		t.Fatal(err)
 	}
-	deleted := wikiCommit(t, r, path, base, 2, "g")
+	deleted := wikiCommit(t, r, path, base, 2, "G-1")
 	if files := committedWiki(t, r, deleted); len(files) != 1 {
 		t.Fatal("deletion not committed", files)
 	}
@@ -165,12 +165,12 @@ func checkWikiExcludedFiles(t *testing.T) {
 			put(t, path, "docs/wiki/.gitignore", ignore)
 			put(t, path, "docs/wiki/index.md", index)
 			put(t, path, "docs/wiki/.obsidian/config", "local\n")
-			head := wikiCommit(t, r, path, base, 1, "initial")
+			head := wikiCommit(t, r, path, base, 1, "G-1")
 			put(t, path, "docs/wiki/"+tc.page, "---\ndescription: New page\n---\n")
 			if tc.link {
 				put(t, path, "docs/wiki/index.md", index+"[[new]]\n")
 			}
-			if commit, err := r.CommitWiki(context.Background(), path, head, 2, []string{"next"}); err == nil || commit != "" {
+			if commit, err := r.CommitWiki(context.Background(), path, head, 2, []string{"G-2"}); err == nil || commit != "" {
 				t.Fatal("excluded page reported as committed", commit, err)
 			}
 			if got := gitTest(t, path, "rev-parse", "HEAD"); got != head {
@@ -190,7 +190,7 @@ func checkWikiExcludedIgnore(t *testing.T) {
 	gitTest(t, path, "commit", "-qm", "ignore fixture")
 	head := gitTest(t, path, "rev-parse", "HEAD")
 	put(t, path, "docs/wiki/index.md", "---\ndescription: Index\n---\n")
-	if commit, err := r.CommitWiki(context.Background(), path, head, 1, []string{"next"}); err == nil || commit != "" {
+	if commit, err := r.CommitWiki(context.Background(), path, head, 1, []string{"G-2"}); err == nil || commit != "" {
 		t.Fatal("excluded ignore file reported as committed", commit, err)
 	}
 	if got := gitTest(t, path, "rev-parse", "HEAD"); got != head {
@@ -251,7 +251,7 @@ func checkWikiLinkChange(t *testing.T, r *Repo, path, head, mode string) {
 			t.Fatal(err)
 		}
 	}
-	commit, err := r.CommitWiki(ctx, path, head, 1, []string{"g"})
+	commit, err := r.CommitWiki(ctx, path, head, 1, []string{"G-1"})
 	if (err == nil) != (mode == "untouched") {
 		t.Fatal("wiki symlink change policy", mode, commit, err)
 	}
@@ -274,8 +274,8 @@ func checkWikiRetained(t *testing.T) {
 	ctx := context.Background()
 	gitTest(t, dir, "symbolic-ref", "refs/theora-wiki/11", "refs/heads/main")
 	put(t, path, "docs/wiki/index.md", "retained wiki\n")
-	first := wikiCommit(t, r, path, base, 11, "g")
-	second := wikiCommit(t, r, path, base, 12, "next")
+	first := wikiCommit(t, r, path, base, 11, "G-1")
+	second := wikiCommit(t, r, path, base, 12, "G-2")
 	if gitTest(t, dir, "rev-parse", "HEAD") != base {
 		t.Fatal("wiki pin followed symbolic ref")
 	}
@@ -320,7 +320,7 @@ func checkWikiPinFailure(t *testing.T) {
 	r, dir, base, path := newWikiTree(t)
 	put(t, path, "docs/wiki/index.md", "wiki\n")
 	gitTest(t, dir, "update-ref", "refs/theora-wiki/11/child", base)
-	commit, err := r.CommitWiki(context.Background(), path, base, 11, []string{"g"})
+	commit, err := r.CommitWiki(context.Background(), path, base, 11, []string{"G-1"})
 	if err == nil || commit != "" {
 		t.Fatal("unretained commit reported as success", commit, err)
 	}
@@ -340,7 +340,7 @@ func checkWikiLinks(t *testing.T) {
 	if err != nil || files["docs/wiki/link.md"].Kind != "symlink" || string(files["docs/wiki/link.md"].Data) != "index.md" {
 		t.Fatal("worktree followed link", files, err)
 	}
-	if commit, err := r.CommitWiki(context.Background(), path, base, 1, []string{"g"}); err == nil || commit != "" {
+	if commit, err := r.CommitWiki(context.Background(), path, base, 1, []string{"G-1"}); err == nil || commit != "" {
 		t.Fatal("new symlink committed", commit, err)
 	}
 	// 비정상 tree도 읽기 API가 종류를 보존해야 제출 검사가 거부할 수 있다.
@@ -373,7 +373,7 @@ func checkWikiRootLink(t *testing.T, r *Repo, path, base string) {
 	if err != nil || len(files) != 1 || files["docs/wiki"].Kind != "symlink" {
 		t.Fatal("wiki root link followed", files, err)
 	}
-	if _, err := r.CommitWiki(context.Background(), path, base, 1, []string{"g"}); err == nil {
+	if _, err := r.CommitWiki(context.Background(), path, base, 1, []string{"G-1"}); err == nil {
 		t.Fatal("commit wrote through directory link")
 	}
 }
@@ -381,7 +381,7 @@ func checkWikiRootLink(t *testing.T, r *Repo, path, base string) {
 func checkWikiMovedHead(t *testing.T) {
 	r, dir, base, path := newWikiTree(t)
 	put(t, path, "docs/wiki/index.md", "wiki\n")
-	commit := wikiCommit(t, r, path, base, 1, "g")
+	commit := wikiCommit(t, r, path, base, 1, "G-1")
 	put(t, dir, "later", "main change\n")
 	gitTest(t, dir, "add", "later")
 	gitTest(t, dir, "commit", "-qm", "later")
@@ -396,16 +396,16 @@ func checkWikiMovedHead(t *testing.T) {
 		}
 	}
 	goals, readBase, err := r.WikiHistory(context.Background(), picked)
-	if err != nil || !goals["g"] || readBase != base || gitTest(t, dir, "rev-parse", "HEAD") != head {
+	if err != nil || !goals["G-1"] || readBase != base || gitTest(t, dir, "rev-parse", "HEAD") != head {
 		t.Fatal("picked history or user head", goals, readBase, err)
 	}
-	empty := wikiCommit(t, r, path, base, 2, "empty")
+	empty := wikiCommit(t, r, path, base, 2, "G-2")
 	picked, err = r.CherryPickWiki(context.Background(), picked, empty)
 	if err != nil {
 		t.Fatal("empty cherry-pick", err)
 	}
 	goals, _, err = r.WikiHistory(context.Background(), picked)
-	if err != nil || !goals["empty"] {
+	if err != nil || !goals["G-2"] {
 		t.Fatal("empty processing marker lost", goals, err)
 	}
 }
@@ -413,7 +413,7 @@ func checkWikiMovedHead(t *testing.T) {
 func checkWikiConflict(t *testing.T) {
 	r, dir, base, path := newWikiTree(t)
 	put(t, path, "docs/wiki/index.md", "librarian\n")
-	commit := wikiCommit(t, r, path, base, 1, "g")
+	commit := wikiCommit(t, r, path, base, 1, "G-1")
 	put(t, dir, "docs/wiki/index.md", "human\n")
 	gitTest(t, dir, "add", "docs/wiki/index.md")
 	gitTest(t, dir, "commit", "-qm", "human")
@@ -434,15 +434,15 @@ func checkWikiConflict(t *testing.T) {
 
 func checkWikiHistory(t *testing.T) {
 	r, dir, base, path := newWikiTree(t)
-	first := wikiCommit(t, r, path, base, 1, "g-one", "g-shared")
-	second := wikiCommit(t, r, path, first, 2, "g-two", "g-shared")
+	first := wikiCommit(t, r, path, base, 1, "G-1", "G-3")
+	second := wikiCommit(t, r, path, first, 2, "G-2", "G-3")
 	for _, tc := range []struct {
 		head, base string
 		goals      map[string]bool
 	}{
 		{base, "", map[string]bool{}},
-		{first, base, map[string]bool{"g-one": true, "g-shared": true}},
-		{second, first, map[string]bool{"g-one": true, "g-two": true, "g-shared": true}},
+		{first, base, map[string]bool{"G-1": true, "G-3": true}},
+		{second, first, map[string]bool{"G-1": true, "G-2": true, "G-3": true}},
 	} {
 		goals, gotBase, err := r.WikiHistory(context.Background(), tc.head)
 		if err != nil || gotBase != tc.base || !reflect.DeepEqual(goals, tc.goals) {
@@ -457,7 +457,7 @@ func checkWikiHistory(t *testing.T) {
 	}
 	merged := gitTest(t, dir, "commit-tree", head+"^{tree}", "-p", head, "-p", second, "-m", "Merge wiki PR")
 	goals, gotBase, err = r.WikiHistory(context.Background(), merged)
-	if err != nil || gotBase != first || !reflect.DeepEqual(goals, map[string]bool{"g-one": true, "g-two": true, "g-shared": true}) {
+	if err != nil || gotBase != first || !reflect.DeepEqual(goals, map[string]bool{"G-1": true, "G-2": true, "G-3": true}) {
 		t.Fatal("wiki on second parent not counted", goals, gotBase, err)
 	}
 }
@@ -478,12 +478,13 @@ func checkWikiInput(t *testing.T) {
 		run        int64
 		goals      []string
 	}{
-		{path, "HEAD", 1, []string{"g"}},
-		{dir, base, 1, []string{"g"}},
-		{path, base, 0, []string{"g"}},
-		{path, base, -1, []string{"g"}},
+		{path, "HEAD", 1, []string{"G-1"}},
+		{dir, base, 1, []string{"G-1"}},
+		{path, base, 0, []string{"G-1"}},
+		{path, base, -1, []string{"G-1"}},
 		{path, base, 1, nil},
-		{path, base, 1, []string{"g\nWiki-Goals: other"}},
+		{path, base, 1, []string{"slug"}},
+		{path, base, 1, []string{"G-1\nWiki-Goals: G-2"}},
 	} {
 		if _, err := r.CommitWiki(ctx, tc.path, tc.base, tc.run, tc.goals); err == nil {
 			t.Fatal("invalid commit accepted", tc)
@@ -499,7 +500,7 @@ func checkWikiInput(t *testing.T) {
 	if err := r.ReleaseWiki(canceled, 1); !errors.Is(err, context.Canceled) {
 		t.Fatal("release cancellation", err)
 	}
-	if _, err := r.CommitWiki(canceled, path, base, 1, []string{"g"}); !errors.Is(err, context.Canceled) {
+	if _, err := r.CommitWiki(canceled, path, base, 1, []string{"G-1"}); !errors.Is(err, context.Canceled) {
 		t.Fatal("commit cancellation", err)
 	}
 }

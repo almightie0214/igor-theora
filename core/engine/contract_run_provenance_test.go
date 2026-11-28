@@ -31,7 +31,7 @@ func checkReusedExecutionSource(t *testing.T) {
 		}
 		return "", nil
 	}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("submit", agent.Submit{Summary: "join", TestsRun: []string{first}})), nil
 		}
@@ -83,7 +83,7 @@ func checkReusedExecutionSource(t *testing.T) {
 		t.Fatal("uncited execution became evidence", original)
 	}
 	f.e = New(f.deps)
-	resumed, err := f.e.resume(f.ctx, f.task("t1"))
+	resumed, err := f.e.resume(f.ctx, f.task("T-1"))
 	designOK(t, err)
 	if resumed == nil {
 		t.Fatal("resume missing")
@@ -138,7 +138,7 @@ func checkReviewDiffBudgetCase(t *testing.T, historical bool) {
 	assertReviewDiffCount(t, f, a, historical)
 	original := a.packet.ImplementerChecks
 	f.e = New(f.deps)
-	resumed, err := f.e.resume(f.ctx, f.task("t1"))
+	resumed, err := f.e.resume(f.ctx, f.task("T-1"))
 	designOK(t, err)
 	if resumed == nil {
 		t.Fatal("resume missing")
@@ -177,7 +177,7 @@ func checkCauseLiteralOutput(t *testing.T) {
 	designOK(t, err)
 	seedGenericOutput(t, f, a.runID, "output:note", "PARENT PRIVATE")
 	seedGenericOutput(t, f, a.runID, "parent-private", "PARENT PRIVATE")
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
 			item := toolCall("read_file", map[string]any{"path": "base.txt"})

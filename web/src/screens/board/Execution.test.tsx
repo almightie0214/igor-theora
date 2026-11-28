@@ -13,7 +13,7 @@ it('sends a row-scoped source/generation command once, never selects the row, an
   const start = screen.getByRole('button', { name: /Task ready.*시작$/ }); await user.click(start);
   await waitFor(() => expect(requests.calls).toHaveLength(1));
   expect(requests.calls[0].path).toBe('/execution?project=A');
-  expect(JSON.parse(String(requests.calls[0].init.body))).toEqual({ project: 'A', scope: 'task', action: 'start', target: 'g/ready', expected_generation: 10 });
+  expect(JSON.parse(String(requests.calls[0].init.body))).toEqual({ project: 'A', scope: 'task', action: 'start', target: 'G-7/T-4', expected_generation: 10 });
   expect(start.getAttribute('aria-busy')).toBe('true'); expect(start.hasAttribute('disabled')).toBe(true);
   await user.click(start); expect(requests.calls).toHaveLength(1); expect(location.pathname).toBe('/tasks');
   await act(async () => requests.calls[0].reply({ project: 'A', accepted: true, generation: 11, control: { available: true, generation: 11 } }));
@@ -42,7 +42,7 @@ it('shares in-flight and accepted commands across A/all scopes and serializes an
   await act(async () => requests.calls[0].reply({ project: 'A', accepted: true, generation: 11, control: { available: true, generation: 11 } }));
   await waitFor(() => expect(requests.calls).toHaveLength(2));
   expect(requests.calls[1].path).toBe('/execution?project=A');
-  expect(JSON.parse(String(requests.calls[1].init.body))).toMatchObject({ target: 'g/peer', expected_generation: 11 });
+  expect(JSON.parse(String(requests.calls[1].init.body))).toMatchObject({ target: 'G-7/peer', expected_generation: 11 });
   await selectScope(user, 'Alpha'); expect(startFor('one').hasAttribute('disabled')).toBe(true);
   await selectScope(user, '전체 프로젝트'); const returned = startFor('one');
   expect(returned.hasAttribute('disabled')).toBe(true); expect(returned.getAttribute('aria-busy')).toBe('true');
@@ -67,7 +67,7 @@ it.each([
   await selectScope(user, 'Alpha'); await selectScope(user, '전체 프로젝트');
   expect(screen.getByText(reason)).toBeTruthy();
   await user.click(startFor('peer')); await waitFor(() => expect(requests.calls).toHaveLength(2));
-  expect(JSON.parse(String(requests.calls[1].init.body))).toMatchObject({ target: 'g/peer', expected_generation: generation });
+  expect(JSON.parse(String(requests.calls[1].init.body))).toMatchObject({ target: 'G-7/peer', expected_generation: generation });
   await act(async () => requests.calls[1].reply({ project: 'A', accepted: true, generation: 21, control: { available: true, generation: 21 } }));
 });
 it('keeps equal Goal/Task ids in different sources independent and reads hidden-screen SSE with late replies on return', async () => {
@@ -104,24 +104,24 @@ it('bounds normal Goal reads, same-revision revisits and related SSE independent
   expect(traffic(requests)).toEqual([['POST', '/execution?project=A']]);
   expect(traffic(f).toSorted()).toEqual([...shellReads, ['POST', '/execution?project=A']].toSorted());
   const visitGoal = async () => { await user.click(screen.getByRole('link', { name: 'Alpha' })); };
-  await visitGoal(); await waitFor(() => expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['GET', '/api/goal/g?project=A']]));
-  const goal = { id: 'g', project: 'A', title: 'Goal A', spec: '', design: '', tasks: [{ ...row, human_questions: [], pending_inputs: [] }] };
+  await visitGoal(); await waitFor(() => expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['GET', '/api/goal/G-7?project=A']]));
+  const goal = { id: 'G-7', project: 'A', title: 'Goal A', spec: '', design: '', tasks: [{ ...row, human_questions: [], pending_inputs: [] }] };
   await act(async () => requests.calls[1].reply(goal)); await screen.findByRole('heading', { name: 'Goal A' });
   await user.click(screen.getByRole('link', { name: 'Task 보드' })); await screen.findByRole('grid');
   await visitGoal(); await screen.findByRole('heading', { name: 'Goal A' });
-  expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['GET', '/api/goal/g?project=A']]);
+  expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['GET', '/api/goal/G-7?project=A']]);
   act(() => f.store.tables({ project: 'B', tables: ['tasks'] }));
-  expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['GET', '/api/goal/g?project=A']]);
+  expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['GET', '/api/goal/G-7?project=A']]);
   act(() => f.store.tables({ project: 'A', tables: ['tasks'] }));
-  await waitFor(() => expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['GET', '/api/goal/g?project=A'], ['GET', '/api/goal/g?project=A']]));
+  await waitFor(() => expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['GET', '/api/goal/G-7?project=A'], ['GET', '/api/goal/G-7?project=A']]));
   await act(async () => requests.calls[2].reply({ ...goal, title: 'Goal A updated' }));
   await screen.findByRole('heading', { name: 'Goal A updated' });
   // Also account for shell-owned reads: no method or extra GET is filtered out.
   expect(traffic(f).toSorted()).toEqual([
     ...shellReads, ['POST', '/execution?project=A'],
     // Model settings revalidate on each visible chat composer entry; Goal detail itself is cached.
-    ['GET', '/api/settings'], ['GET', '/api/settings'], ['GET', '/api/goal/g?project=A'],
-    ['GET', '/api/design'], ['GET', '/api/goal/g?project=A'], ['GET', '/api/design'],
+    ['GET', '/api/settings'], ['GET', '/api/settings'], ['GET', '/api/goal/G-7?project=A'],
+    ['GET', '/api/design'], ['GET', '/api/goal/G-7?project=A'], ['GET', '/api/design'],
   ].toSorted());
 });
 it('cancels unfinished Goal reads on leave and retries exactly once while preserving the two source execution commands', async () => {
@@ -130,18 +130,18 @@ it('cancels unfinished Goal reads on leave and retries exactly once while preser
   await waitFor(() => expect(traffic(f).toSorted()).toEqual(shellReads.toSorted()));
   await user.click(startFor('same')); await selectScope(user, 'Beta'); await user.click(startFor('same', 'Beta'));
   await waitFor(() => expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['POST', '/execution?project=B']]));
-  expect(requests.calls.map(call => JSON.parse(String(call.init.body)).target)).toEqual(['g/same', 'g/same']);
+  expect(requests.calls.map(call => JSON.parse(String(call.init.body)).target)).toEqual(['G-7/same', 'G-7/same']);
   await user.click(screen.getByRole('link', { name: 'Beta' }));
   await waitFor(() => expect(requests.calls).toHaveLength(3));
-  expect(traffic(requests)[2]).toEqual(['GET', '/api/goal/g?project=B']);
+  expect(traffic(requests)[2]).toEqual(['GET', '/api/goal/G-7?project=B']);
   await user.click(screen.getByRole('link', { name: 'Task 보드' })); await screen.findByRole('grid');
   expect(requests.calls[2].init.signal?.aborted).toBe(true);
   await user.click(screen.getByRole('link', { name: 'Beta' }));
   await waitFor(() => expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['POST', '/execution?project=B'],
-    ['GET', '/api/goal/g?project=B'], ['GET', '/api/goal/g?project=B']]));
+    ['GET', '/api/goal/G-7?project=B'], ['GET', '/api/goal/G-7?project=B']]));
   await act(async () => {
-    requests.calls[2].reply({ id: 'g', title: 'Obsolete', tasks: [] });
-    requests.calls[3].reply({ id: 'g', project: 'B', title: 'Current B', tasks: [{ ...b, human_questions: [], pending_inputs: [] }] });
+    requests.calls[2].reply({ id: 'G-7', title: 'Obsolete', tasks: [] });
+    requests.calls[3].reply({ id: 'G-7', project: 'B', title: 'Current B', tasks: [{ ...b, human_questions: [], pending_inputs: [] }] });
     requests.calls[1].reply({ project: 'B', accepted: false, generation: 30, error: 'B refused' }, 409);
     requests.calls[0].reply({ project: 'A', accepted: true, generation: 20, control: { available: true, generation: 20 } });
     f.store.rows({ source: 'A', tasks: [{ ...a, execution: { generation: 20, selected: true } }], execution: { available: true, generation: 20 } });
@@ -152,10 +152,10 @@ it('cancels unfinished Goal reads on leave and retries exactly once while preser
   expect(within(screen.getByRole('grid')).getByText('B refused')).toBeTruthy(); expect(startFor('same', 'Beta').hasAttribute('disabled')).toBe(false);
   await selectScope(user, 'Alpha'); expect(screen.getByRole('button', { name: /Alpha.*Task same.*일시정지$/ }).hasAttribute('disabled')).toBe(false);
   expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['POST', '/execution?project=B'],
-    ['GET', '/api/goal/g?project=B'], ['GET', '/api/goal/g?project=B']]);
+    ['GET', '/api/goal/G-7?project=B'], ['GET', '/api/goal/G-7?project=B']]);
   expect(traffic(f).toSorted()).toEqual([
     ...shellReads, ['POST', '/execution?project=A'], ['POST', '/execution?project=B'],
-    ['GET', '/api/settings'], ['GET', '/api/settings'], ['GET', '/api/goal/g?project=B'], ['GET', '/api/goal/g?project=B'],
+    ['GET', '/api/settings'], ['GET', '/api/settings'], ['GET', '/api/goal/G-7?project=B'], ['GET', '/api/goal/G-7?project=B'],
   ].toSorted());
 });
 it('confirms destructive restart, preserves the row on refusal, and exposes the reason for retry', async () => {
@@ -191,7 +191,7 @@ it('shares one execution owner across /projects, the board and its graph view in
   // Subsequent command from the board uses the generation acknowledged on /projects instead of stale 10.
   await user.click(startFor('peer'));
   await waitFor(() => expect(requests.calls).toHaveLength(2));
-  expect(JSON.parse(String(requests.calls[1].init.body))).toMatchObject({ project: 'A', target: 'g/peer', expected_generation: 11 });
+  expect(JSON.parse(String(requests.calls[1].init.body))).toMatchObject({ project: 'A', target: 'G-7/peer', expected_generation: 11 });
   await act(async () => requests.calls[1].reply({ project: 'A', accepted: true, generation: 12, control: { available: true, generation: 12 } }));
   await go('/projects');
   expect(within(await alphaRow()).getByRole('button', { name: /Alpha · 전체 시작 요청 중…/ }).hasAttribute('disabled')).toBe(true);

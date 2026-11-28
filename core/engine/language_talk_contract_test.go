@@ -34,8 +34,8 @@ func TestLanguageTalk(t *testing.T) {
 	t.Run("English stop", languageTalkStop)
 	designOK(t, lang.Save(home, "ko"))
 	testCase := func(t *testing.T) {
-		f := newDesignFixture(t, []graph.Task{{ID: "first"}, {ID: "second"}})
-		if got := f.task("goal-review").Title; got != "Goal 최종 검토" {
+		f := newDesignFixture(t, []graph.Task{{ID: "T-1"}, {ID: "T-2"}})
+		if got := f.task("T-3").Title; got != "Goal 최종 검토" {
 			t.Fatal(got)
 		}
 	}
@@ -123,7 +123,7 @@ func languageTalkRegistration(t *testing.T) { synctest.Test(t, bubbleLanguageTal
 func bubbleLanguageTalkRegistration(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	card := draftGoal("draft")
-	card["tasks"] = append(card["tasks"].([]any), map[string]any{"id": "second", "title": "second", "spec": "second", "touches": []string{"core/agent/"}})
+	card["tasks"] = append(card["tasks"].([]any), map[string]any{"title": "second", "spec": "second", "touches": []string{"core/agent/"}})
 	request := queueDesign(t, f, 0, "register this draft")
 	f.provider.set("/designer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -149,15 +149,15 @@ func bubbleLanguageTalkRegistration(t *testing.T) {
 	finishDesigner(t, f)
 	row := readDesignTurn(t, f, turn)
 	talkEnglish(t, row.Notice)
-	requireText(t, row.Notice, "Registered Goal draft")
+	requireText(t, row.Notice, "Registered Goal G-2")
 	if !strings.HasPrefix(row.Answer, "설계 검토 r1: PASS.") {
 		t.Fatal("review heading is not the canonical original", row.Answer)
 	}
-	tasks, err := f.db.Tasks(f.ctx, "draft")
+	tasks, err := f.db.Tasks(f.ctx, "G-2")
 	designOK(t, err)
 	found := false
 	for _, task := range tasks {
-		if task.ID == "goal-review" {
+		if task.GoalReview {
 			found = true
 			if task.Title != "Goal final review" {
 				t.Fatal(task.Title)

@@ -56,12 +56,12 @@ test('graph lazily loads ELK, selects incident edges, navigates a Task and resto
   expect(elkRequests).toHaveLength(0);
   await alias.stop();
   await page.goto('/tasks?view=graph');
-  const node = page.locator('.graph-node[data-task*="board-states"]').first();
+  const node = page.locator('.graph-node[data-task*="T-1"]').first();
   await expect(node).toBeVisible();
   expect(elkRequests.length).toBeGreaterThan(0);
   await expect(page.getByRole('radio', { name: '그래프' })).toBeChecked();
   const goal = page.locator('.graph-goal').filter({ has: node });
-  await expect(goal.locator('.graph-label a').first()).toHaveAttribute('href', /\/goal\/theora-uicheck-board/);
+  await expect(goal.locator('.graph-label a').first()).toHaveAttribute('href', /\/goal\/G-1/);
   await expect(goal.locator('.graph-stamp')).toContainText(['DONE']);
   await node.focus(); await page.keyboard.press('Space');
   await expect(node).toHaveAttribute('aria-pressed', 'true');
@@ -87,7 +87,7 @@ test('graph lazily loads ELK, selects incident edges, navigates a Task and resto
   const saved = await scroll.evaluate(el => { el.scrollLeft = 40; return el.scrollLeft; });
   expect(saved).toBeGreaterThan(0);
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/task\/theora-uicheck-board\/board-states\?/);
+  await expect(page).toHaveURL(/\/task\/G-1\/T-1\?/);
   await page.goBack();
   await expect(node).toBeFocused();
   expect(await scroll.evaluate(el => el.scrollLeft)).toBe(saved);

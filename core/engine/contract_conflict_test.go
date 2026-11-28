@@ -27,7 +27,7 @@ func caseCaptureRejectsLeftConflictMarkers(t *testing.T) {
 			if moved {
 				path = "moved.md"
 			}
-			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+			f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				if n == 0 {
 					return writeSubmit("base.txt", "candidate\n"), nil
 				}
@@ -41,7 +41,7 @@ func caseCaptureRejectsLeftConflictMarkers(t *testing.T) {
 					return submitMergedFix(), nil
 				}
 				requireText(t, req.Items[len(req.Items)-1].Text, "# Round 3", "# Conflict markers left", path, "1")
-				captures := runsAt(f.runs("t1"), "capture")
+				captures := runsAt(f.runs("T-1"), "capture")
 				if captures[len(captures)-1].Failure != graph.ConflictUnresolved {
 					t.Fatal("wrong failure")
 				}
@@ -52,7 +52,7 @@ func caseCaptureRejectsLeftConflictMarkers(t *testing.T) {
 				return writeSubmit(path, "Title\n=======\nresolved\n"), nil
 			})
 			f.done()
-			if f.task("t1").Attempt != 1 || len(runsAt(f.runs("t1"), "implement")) != 3 {
+			if f.task("T-1").Attempt != 1 || len(runsAt(f.runs("T-1"), "implement")) != 3 {
 				t.Fatal("markers consumed attempt")
 			}
 		}))
@@ -60,8 +60,8 @@ func caseCaptureRejectsLeftConflictMarkers(t *testing.T) {
 	t.Run("marker_without_merge", parallelFixtureBubble(func(t *testing.T) {
 
 		f, _ := newConflictFixture(t)
-		f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
-		f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		f.provider.set("T-1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
+		f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 			if n == 0 {
 				return writeSubmit("document.md", "<<<<<<< a\nfirst\n=======\nsecond\n>>>>>>> b\n"), nil
 			}
@@ -69,7 +69,7 @@ func caseCaptureRejectsLeftConflictMarkers(t *testing.T) {
 			return writeSubmit("document.md", "Title\n=======\ncombined\n"), nil
 		})
 		f.done()
-		if len(runsAt(f.runs("t1"), "implement")) != 2 || f.task("t1").Attempt != 1 {
+		if len(runsAt(f.runs("T-1"), "implement")) != 2 || f.task("T-1").Attempt != 1 {
 			t.Fatal("standalone markers not rejected")
 		}
 	}))
@@ -100,7 +100,7 @@ func caseCaptureRejectsLeftConflictMarkers(t *testing.T) {
 const committedMarkerBody = "<<<<<<< ours\nfirst\n=======\nsecond\n>>>>>>> theirs\n"
 
 func conflictImplementRun(f *fixture) store.Run {
-	runs := runsAt(f.runs("t1"), "implement")
+	runs := runsAt(f.runs("T-1"), "implement")
 	return runs[len(runs)-1]
 }
 
@@ -130,11 +130,11 @@ func requireResumedMarkerCapture(t *testing.T, f *fixture, req codex.Request, na
 
 func requireMarkerCaptureRuns(t *testing.T, f *fixture) {
 	t.Helper()
-	captures := runsAt(f.runs("t1"), "capture")
+	captures := runsAt(f.runs("T-1"), "capture")
 	if len(captures) == 0 || captures[len(captures)-1].Failure != graph.ConflictUnresolved {
 		t.Errorf("missing marker rejection: %+v", captures)
 	}
-	for _, run := range f.runs("t1") {
+	for _, run := range f.runs("T-1") {
 		if run.Failure == graph.InternalError {
 			t.Errorf("marker round failed before implementation: %+v", run)
 		}
@@ -143,7 +143,7 @@ func requireMarkerCaptureRuns(t *testing.T, f *fixture) {
 
 func requireMarkerFreeDone(t *testing.T, f *fixture, name string, attempt int) {
 	t.Helper()
-	task := f.task("t1")
+	task := f.task("T-1")
 	if task.Status != graph.Done || task.Attempt != attempt {
 		t.Fatalf("wrong completion: %+v", task)
 	}
@@ -154,7 +154,7 @@ func requireMarkerFreeDone(t *testing.T, f *fixture, name string, attempt int) {
 
 func checkCommittedMarkers(t *testing.T) {
 	f, _ := newConflictFixture(t)
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
 			return writeSubmit("base.txt", "candidate\n"), nil
@@ -180,16 +180,16 @@ func restartMarkerAttempt(t *testing.T, f *fixture, stop *context.CancelFunc) *a
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
 	*stop = cancel
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("t1"), nil)
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	err := f.e.runAttemptStages(ctx, a, true)
 	if ctx.Err() == nil {
-		t.Fatalf("request did not interrupt: %v; runs=%+v", err, f.runs("t1"))
+		t.Fatalf("request did not interrupt: %v; runs=%+v", err, f.runs("T-1"))
 	}
 	designOK(t, f.e.closeStage(f.ctx, a, ctx.Err(), ""))
 	f.e = New(f.deps)
-	prior, err := f.e.resume(f.ctx, f.task("t1"))
+	prior, err := f.e.resume(f.ctx, f.task("T-1"))
 	if err != nil || prior == nil || prior.entry != "implement" {
 		t.Fatalf("implement restart missing: %+v %v", prior, err)
 	}
@@ -200,16 +200,16 @@ func finishMarkerRestart(t *testing.T, f *fixture, prior *attemptState) {
 	t.Helper()
 	out := f.e.runAttempt(f.ctx, prior, false)
 	if out.err != nil || out.event.Kind != graph.AttemptMerged {
-		t.Fatalf("restart did not merge: %+v; runs=%+v", out, f.runs("t1"))
+		t.Fatalf("restart did not merge: %+v; runs=%+v", out, f.runs("T-1"))
 	}
-	f.transition("t1", out.event)
+	f.transition("T-1", out.event)
 }
 
 func checkCommittedMarkerFirst(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	prepareAttemptChoices(t, f)
 	var stop context.CancelFunc
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
 			run := conflictImplementRun(f)
@@ -238,11 +238,11 @@ func checkCommittedMarkerFirst(t *testing.T) {
 		t.Errorf("restart invented a candidate before successful capture: %s", prior.candidate)
 	}
 	out := f.e.runAttempt(f.ctx, prior, false)
-	if out.err != nil || f.task("t1").Attempt != 2 {
-		t.Fatalf("marker loop restart: %+v %+v", out, f.task("t1"))
+	if out.err != nil || f.task("T-1").Attempt != 2 {
+		t.Fatalf("marker loop restart: %+v %+v", out, f.task("T-1"))
 	}
 	f.done()
-	captures := runsAt(f.runs("t1"), "capture")
+	captures := runsAt(f.runs("T-1"), "capture")
 	if len(captures) != 3 || captures[0].Failure != graph.ConflictUnresolved || captures[1].Failure != graph.MergeConflict {
 		t.Fatalf("restart lost committed marker rejection: %+v", captures)
 	}
@@ -250,7 +250,7 @@ func checkCommittedMarkerFirst(t *testing.T) {
 }
 
 func markerReviewFix(f *fixture) {
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
@@ -261,7 +261,7 @@ func markerReviewFix(f *fixture) {
 func checkResetMarkerCommit(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	markerReviewFix(f)
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
 			return writeSubmit("t1.txt", "candidate\n"), nil
@@ -292,7 +292,7 @@ func checkCleanMergeMarker(t *testing.T) {
 	f.moveMain(f.base)
 	markerReviewFix(f)
 	var marker string
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
 			return writeSubmit("t1.txt", "candidate\n"), nil
@@ -315,7 +315,7 @@ func checkCleanMergeMarker(t *testing.T) {
 		}
 	})
 	f.done()
-	captures := runsAt(f.runs("t1"), "capture")
+	captures := runsAt(f.runs("T-1"), "capture")
 	if len(captures) != 4 || captures[1].Failure != graph.ConflictUnresolved || captures[2].Failure != graph.MergeConflict {
 		t.Fatalf("clean merge bypassed marker capture: %+v", captures)
 	}
@@ -327,7 +327,7 @@ func checkConflictPriorRestart(t *testing.T) {
 	var stop context.CancelFunc
 	markerReviewFix(f)
 	var candidate string
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
 			return writeSubmit("t1.txt", "candidate\n"), nil
@@ -359,15 +359,15 @@ func checkConflictPriorRestart(t *testing.T) {
 		t.Errorf("restart lost prior candidate: %s want %s", prior.candidate, candidate)
 	}
 	finishMarkerRestart(t, f, prior)
-	captures := runsAt(f.runs("t1"), "capture")
+	captures := runsAt(f.runs("T-1"), "capture")
 	last := captures[len(captures)-1]
 	var result attemptRunResult
 	designOK(t, json.Unmarshal([]byte(last.Result), &result))
 	if last.CandidateCommit != candidate || result.CandidateCommit != f.base || last.Failure != "" {
 		t.Fatalf("recapture did not classify base using prior: %+v result=%+v", last, result)
 	}
-	if f.task("t1").Attempt != 1 || f.task("t1").MergedCommit != f.base {
-		t.Fatalf("base candidate did not finish same attempt: %+v", f.task("t1"))
+	if f.task("T-1").Attempt != 1 || f.task("T-1").MergedCommit != f.base {
+		t.Fatalf("base candidate did not finish same attempt: %+v", f.task("T-1"))
 	}
 }
 
@@ -375,7 +375,7 @@ func checkCommittedMerge(t *testing.T) {
 	f, _ := newConflictFixture(t)
 	var committed string
 	var parents []string
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("base.txt", "candidate\n"), nil
 		}
@@ -387,7 +387,7 @@ func checkCommittedMerge(t *testing.T) {
 		return submitMergedFix(), nil
 	})
 	f.done()
-	captures := runsAt(f.runs("t1"), "capture")
+	captures := runsAt(f.runs("T-1"), "capture")
 	last := captures[len(captures)-1]
 	var result map[string]any
 	designOK(t, json.Unmarshal([]byte(last.Result), &result))
@@ -401,7 +401,7 @@ func checkCommittedMarkerLimit(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	prepareAttemptChoices(t, f)
 	var markers []string
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n >= 2 {
 			return writeSubmit("t1.txt", "resolved\n"), nil
 		}
@@ -414,12 +414,12 @@ func checkCommittedMarkerLimit(t *testing.T) {
 		return submitMergedFix(), nil
 	})
 	f.done()
-	captures := runsAt(f.runs("t1"), "capture")
+	captures := runsAt(f.runs("T-1"), "capture")
 	if len(captures) != 3 || captures[1].Failure != graph.MergeConflict || captures[1].Attempt != 1 {
 		t.Fatalf("third marker did not exhaust attempt: %+v", captures)
 	}
 	for _, stage := range []string{"review", "merge"} {
-		for _, run := range runsAt(f.runs("t1"), stage) {
+		for _, run := range runsAt(f.runs("T-1"), stage) {
 			for _, marker := range markers {
 				if run.CandidateCommit == marker {
 					t.Fatalf("marker commit reached %s: %+v", stage, run)
@@ -444,8 +444,8 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 
 		f, _ := newConflictFixture(t)
 		prepareAttemptChoices(t, f)
-		original := f.provider.scripts["t1/reviewer"]
-		f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		original := f.provider.scripts["T-1/reviewer"]
+		f.provider.set("T-1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 			if n == 0 {
 				return original(ctx, req, n)
 			}
@@ -454,7 +454,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 			}
 			return rejectReview(), nil
 		})
-		f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 			if n == 0 {
 				return writeSubmit("base.txt", "candidate\n"), nil
 			}
@@ -464,22 +464,22 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 			requireText(t, req.Items[len(req.Items)-1].Text, fmt.Sprintf("# Round %d", n+1), "# Findings")
 			return response(toolCall("submit", map[string]any{"summary": "Checked behavior", "tests_run": []string{}, "dispositions": []any{map[string]any{"finding": 1, "action": "rejected", "reason": "Tested behavior"}}})), nil
 		})
-		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-		a := f.e.newAttempt(f.task("t1"), nil)
+		f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+		f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+		a := f.e.newAttempt(f.task("T-1"), nil)
 		cause := f.e.runAttemptStages(f.ctx, a, true)
 		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
-		if len(runsAt(f.runs("t1"), "implement")) != 4 || a.roundEnd == nil || a.roundEnd.Loop != "review" {
-			t.Fatalf("wrong review loop: %+v %+v", a.roundEnd, f.runs("t1"))
+		if len(runsAt(f.runs("T-1"), "implement")) != 4 || a.roundEnd == nil || a.roundEnd.Loop != "review" {
+			t.Fatalf("wrong review loop: %+v %+v", a.roundEnd, f.runs("T-1"))
 		}
 		f.e = New(f.e.deps)
-		restored, err := f.e.resume(f.ctx, f.task("t1"))
+		restored, err := f.e.resume(f.ctx, f.task("T-1"))
 		designOK(t, err)
 		if restored == nil || restored.entry != "loop" {
 			t.Fatalf("missing exhausted entry: %+v", restored)
 		}
 		out := f.e.runAttempt(f.ctx, restored, false)
-		if out.err != nil || f.task("t1").Attempt != 2 || len(runsAt(f.runs("t1"), "implement")) != 4 {
+		if out.err != nil || f.task("T-1").Attempt != 2 || len(runsAt(f.runs("T-1"), "implement")) != 4 {
 			t.Fatalf("restart reopened exhausted round: %+v", out)
 		}
 
@@ -561,7 +561,7 @@ func assertConflictAbort(t *testing.T, f *fixture, a *attemptState, first merged
 	if f.git.PendingMerge(f.ctx, a.worktree) || f.treeHead(a.worktree) != first.PreviousCandidate {
 		t.Fatal("pending merge carried to salvage")
 	}
-	runs := f.runs("t1")
+	runs := f.runs("T-1")
 	var value attemptRunResult
 	if err := json.Unmarshal([]byte(runs[len(runs)-1].Result), &value); err != nil {
 		t.Fatal(err)
@@ -570,7 +570,7 @@ func assertConflictAbort(t *testing.T, f *fixture, a *attemptState, first merged
 		t.Fatalf("after_abort: %+v", value)
 	}
 	// The patch names the run that owned the worktree, so a later failure cannot overwrite it.
-	matches, globErr := filepath.Glob(filepath.Join(f.dir, ".theora", "salvage", "g1--t1--a1-r*.patch"))
+	matches, globErr := filepath.Glob(filepath.Join(f.dir, ".theora", "salvage", "G-1--T-1--a1-r*.patch"))
 	if globErr != nil || len(matches) == 0 {
 		t.Fatalf("salvage patch missing: %v %v", matches, globErr)
 	}
@@ -586,7 +586,7 @@ func newConflictFixture(t *testing.T) (*fixture, *mergedCheck) {
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{}}
 	f.e.deps.Gate = g
 
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			f.commitNamed(map[string]string{"base.txt": "upstream\n"}, "Concurrent upstream change")
 			f.moveMain("HEAD")
@@ -599,7 +599,7 @@ func newConflictFixture(t *testing.T) (*fixture, *mergedCheck) {
 }
 
 func conflictRecord(t *testing.T, f *fixture) (store.Run, *mergedNext) {
-	for _, run := range f.runs("t1") {
+	for _, run := range f.runs("T-1") {
 		if next := conflictContinue(run); next != nil {
 			return run, next
 		}
@@ -620,7 +620,7 @@ func makeSyncConflict(t *testing.T, f *fixture, path, file, target string) []byt
 }
 
 func seedConflictBoundary(t *testing.T, f *fixture) *attemptState {
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return writeSubmit("base.txt", "candidate\n"), nil
 	})
 	a := seedMergeReady(t, f)
@@ -658,7 +658,7 @@ func seedConflictStop(t *testing.T, f *fixture, a *attemptState, point string) {
 	if point != "before_capture" {
 		return
 	}
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return writeSubmit("base.txt", "candidate\n"), nil
 	})
 	if err := f.e.implement(f.ctx, a); err != nil {
@@ -704,12 +704,12 @@ func checkResumeKeepImplementMerge(t *testing.T) {
 	seedConflictStop(t, f, a, "after_request")
 	designOK(t, f.e.interruptOpenRuns(f.ctx, a.task))
 	f.e = New(f.e.deps)
-	prior := mustRestartConflict(t, f, f.task("t1"))
+	prior := mustRestartConflict(t, f, f.task("T-1"))
 	if prior.entry != "implement" || prior.round != 2 || prior.conflictTree == nil || prior.base != prior.conflictTree.Next.Base {
 		t.Fatalf("conflict implement restart = %+v", prior)
 	}
 	aborts := len(f.calls("AbortMerge"))
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		if !f.git.PendingMerge(f.ctx, conflictImplementRun(f).Worktree) {
 			t.Error("matching pending merge was aborted")
 		}
@@ -719,7 +719,7 @@ func checkResumeKeepImplementMerge(t *testing.T) {
 	if out.err != nil || out.event.Kind != graph.AttemptMerged || len(f.calls("AbortMerge")) != aborts || f.fileAt(out.event.Commit, "base.txt") != "resolved\n" {
 		t.Fatalf("implement merge resume = %+v aborts=%d/%d", out, len(f.calls("AbortMerge")), aborts)
 	}
-	for _, run := range f.runs("t1") {
+	for _, run := range f.runs("T-1") {
 		if hasMergeAbortedNote(t, f, run.ID) {
 			t.Fatalf("unexpected merge_aborted note on run %d", run.ID)
 		}
@@ -735,7 +735,7 @@ func checkResumeKeepCaptureHeld(t *testing.T) {
 	a.result = a.submit
 	designOK(t, f.e.closeStage(f.ctx, a, context.Canceled, ""))
 	f.e = New(f.e.deps)
-	prior := mustRestartConflict(t, f, f.task("t1"))
+	prior := mustRestartConflict(t, f, f.task("T-1"))
 	if prior.entry != "capture" || prior.round != 2 || prior.conflictTree != nil {
 		t.Fatalf("held conflict submit restart = %+v", prior)
 	}
@@ -745,8 +745,8 @@ func checkResumeKeepCaptureHeld(t *testing.T) {
 		t.Fatalf("resumeTree held capture: replace=%v err=%v tree=%+v", replace, err, prior.conflictTree)
 	}
 	out := f.e.runAttempt(f.ctx, prior, false)
-	if out.err != nil || out.event.Kind != graph.AttemptMerged || len(f.calls("AbortMerge")) != aborts || len(runsAt(f.runs("t1"), "implement")) != 2 || len(runsAt(f.runs("t1"), "capture")) != 2 {
-		t.Fatalf("held conflict capture = %+v runs=%+v", out, f.runs("t1"))
+	if out.err != nil || out.event.Kind != graph.AttemptMerged || len(f.calls("AbortMerge")) != aborts || len(runsAt(f.runs("T-1"), "implement")) != 2 || len(runsAt(f.runs("T-1"), "capture")) != 2 {
+		t.Fatalf("held conflict capture = %+v runs=%+v", out, f.runs("T-1"))
 	}
 }
 
@@ -756,16 +756,16 @@ func checkResumeKeepCaptureBeforeCommit(t *testing.T) {
 	seedConflictStop(t, f, a, "before_capture")
 	designOK(t, f.e.interruptOpenRuns(f.ctx, a.task))
 	f.e = New(f.e.deps)
-	prior := mustRestartConflict(t, f, f.task("t1"))
+	prior := mustRestartConflict(t, f, f.task("T-1"))
 	if prior.entry != "capture" || prior.round != 2 {
 		t.Fatalf("before_capture restart = %+v", prior)
 	}
 	aborts := len(f.calls("AbortMerge"))
 	out := f.e.runAttempt(f.ctx, prior, false)
-	if out.err != nil || out.event.Kind != graph.AttemptMerged || len(f.calls("AbortMerge")) != aborts || len(runsAt(f.runs("t1"), "implement")) != 2 {
-		t.Fatalf("before_capture merge = %+v runs=%+v", out, f.runs("t1"))
+	if out.err != nil || out.event.Kind != graph.AttemptMerged || len(f.calls("AbortMerge")) != aborts || len(runsAt(f.runs("T-1"), "implement")) != 2 {
+		t.Fatalf("before_capture merge = %+v runs=%+v", out, f.runs("T-1"))
 	}
-	for _, run := range runsAt(f.runs("t1"), "capture") {
+	for _, run := range runsAt(f.runs("T-1"), "capture") {
 		if run.Failure == graph.EmptyCandidate {
 			t.Fatalf("unexpected empty_candidate: %+v", run)
 		}
@@ -775,7 +775,7 @@ func checkResumeKeepCaptureBeforeCommit(t *testing.T) {
 	seedConflictStop(t, f2, a2, "before_capture")
 	designOK(t, f2.e.interruptOpenRuns(f2.ctx, a2.task))
 	f2.e = New(f2.e.deps)
-	prior2 := mustRestartConflict(t, f2, f2.task("t1"))
+	prior2 := mustRestartConflict(t, f2, f2.task("T-1"))
 	replace, err := f2.e.resumeTree(f2.ctx, prior2)
 	if replace || err != nil || prior2.conflictTree == nil {
 		t.Fatalf("resumeTree before_capture conflictTree: replace=%v err=%v tree=%+v", replace, err, prior2.conflictTree)
@@ -794,7 +794,7 @@ func checkResumeAbortCaptureSync(t *testing.T) {
 	}
 	designOK(t, f.e.closeStage(f.ctx, a, err, ""))
 	f.e = New(f.deps)
-	prior := mustRestartConflict(t, f, f.task("t1"))
+	prior := mustRestartConflict(t, f, f.task("T-1"))
 	if prior.entry != "capture" || prior.base != f.base {
 		t.Fatalf("sync conflict restart = %+v", prior)
 	}
@@ -802,7 +802,7 @@ func checkResumeAbortCaptureSync(t *testing.T) {
 	if replace || treeErr != nil || f.git.PendingMerge(f.ctx, prior.worktree) || prior.entry != "capture" {
 		t.Fatalf("sync abort resumeTree: replace=%v err=%v pending=%v entry=%s", replace, treeErr, f.git.PendingMerge(f.ctx, prior.worktree), prior.entry)
 	}
-	for _, run := range f.runs("t1") {
+	for _, run := range f.runs("T-1") {
 		if hasMergeAbortedNote(t, f, run.ID) {
 			t.Fatalf("capture sync abort wrote merge_aborted on run %d (%s)", run.ID, run.Stage)
 		}
@@ -824,7 +824,7 @@ func checkResumeSyncThenGateOrMerge(t *testing.T) {
 		designOK(t, f.e.openStage(f.ctx, a, stage))
 		designOK(t, f.e.closeStage(f.ctx, a, context.Canceled, ""))
 		f.e = New(f.deps)
-		prior := mustRestartConflict(t, f, f.task("t1"))
+		prior := mustRestartConflict(t, f, f.task("T-1"))
 		if stage == "merge" {
 			if prior.entry != "merge_confirm" {
 				t.Fatalf("merge restart entry = %s", prior.entry)
@@ -844,11 +844,11 @@ func checkResumeKeepNonConflictAndMismatch(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := seedSubmittedAttempt(t, f)
 	designOK(t, f.e.stage(f.ctx, a, "capture", func() error { return f.e.captureForRound(f.ctx, a) }))
-	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return rejectReview(), nil })
+	f.provider.set("T-1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return rejectReview(), nil })
 	revErr := f.e.stage(f.ctx, a, "review", func() error { return f.e.reviewRound(f.ctx, a) })
 	designOK(t, f.e.closeStage(f.ctx, a, revErr, ""))
 	f.e.continueFixRound(a, graph.ReviewRejected)
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return rejectedFindingSubmit(), nil
 	})
 	designOK(t, f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) }))
@@ -856,7 +856,7 @@ func checkResumeKeepNonConflictAndMismatch(t *testing.T) {
 	designOK(t, f.e.closeStage(f.ctx, a, context.Canceled, ""))
 	f.deps.Git = mergeOpGit{Git: f.git, head: a.base}
 	f.e = New(f.deps)
-	prior := mustRestartConflict(t, f, f.task("t1"))
+	prior := mustRestartConflict(t, f, f.task("T-1"))
 	replace, err := f.e.resumeTree(f.ctx, prior)
 	if replace || err != nil || prior.conflictTree != nil || prior.base != a.base {
 		t.Fatalf("non-conflict keep filled conflictTree: replace=%v err=%v base=%s tree=%+v", replace, err, prior.base, prior.conflictTree)
@@ -869,7 +869,7 @@ func checkResumeKeepNonConflictAndMismatch(t *testing.T) {
 	other := f2.commit(map[string]string{"extra.txt": "other\n"})
 	f2.deps.Git = mergeOpGit{Git: f2.git, head: other}
 	f2.e = New(f2.deps)
-	prior2 := mustRestartConflict(t, f2, f2.task("t1"))
+	prior2 := mustRestartConflict(t, f2, f2.task("T-1"))
 	prior2.base = other
 	replace, err = f2.e.resumeTree(f2.ctx, prior2)
 	if replace || err != nil || prior2.conflictTree != nil || prior2.base != other {
@@ -887,11 +887,11 @@ func checkResumeAbortImplementWrongMerge(t *testing.T) {
 	implID := a.runID
 	designOK(t, f.e.interruptOpenRuns(f.ctx, a.task))
 	f.e = New(f.deps)
-	prior := mustRestartConflict(t, f, f.task("t1"))
+	prior := mustRestartConflict(t, f, f.task("T-1"))
 	if prior.entry != "implement" || prior.submit != nil {
 		t.Fatalf("round 1 wrong merge restart = %+v", prior)
 	}
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return writeSubmit("t1.txt", "clean\n"), nil
 	})
 	out := f.e.runAttempt(f.ctx, prior, false)
@@ -908,8 +908,8 @@ func checkResumeAbortImplementWrongMerge(t *testing.T) {
 	implID2 := a2.runID
 	designOK(t, f2.e.interruptOpenRuns(f2.ctx, a2.task))
 	f2.e = New(f2.e.deps)
-	prior2 := mustRestartConflict(t, f2, f2.task("t1"))
-	f2.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	prior2 := mustRestartConflict(t, f2, f2.task("T-1"))
+	f2.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return writeSubmit("base.txt", "resolved\n"), nil
 	})
 	out2 := f2.e.runAttempt(f2.ctx, prior2, false)

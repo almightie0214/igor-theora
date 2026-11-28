@@ -28,7 +28,7 @@ func caseConsoleDesignDecision(t *testing.T) {
 			if !after.Pending || after.Revision != before.Revision || string(after.Draft) != string(before.Draft) || len(turns) != 2 || turns[1].Text != text || turns[1].Answer != "" || turns[1].Kind != "" || after.GoalID != "" || after.RegisteringRevision != nil || wakes != 1 {
 				t.Fatal(after, turns, wakes)
 			}
-			if _, err := s.Goal(context.Background(), "g"); !errors.Is(err, store.ErrGoalNotFound) {
+			if _, err := s.Goal(context.Background(), "G-1"); !errors.Is(err, store.ErrGoalNotFound) {
 				t.Fatal(err)
 			}
 		})
@@ -98,7 +98,7 @@ func consoleRegisterCardRefused(t *testing.T, s *store.Store, before store.Desig
 	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turnsBefore, turnsAfter) || after.PendingChoiceID != before.PendingChoiceID {
 		t.Fatal("refusal changed pending card", after, turnsAfter)
 	}
-	if _, err := s.Goal(t.Context(), "g"); !errors.Is(err, store.ErrGoalNotFound) {
+	if _, err := s.Goal(t.Context(), "G-1"); !errors.Is(err, store.ErrGoalNotFound) {
 		t.Fatal("refusal registered Goal", err)
 	}
 }

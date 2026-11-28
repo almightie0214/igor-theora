@@ -24,13 +24,13 @@ func caseGateAbsentSkipsGateRun(t *testing.T) {
 
 			f := newFixture(t, oneTask(), nil)
 			removeFixtureGate(t, f)
-			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				packet := req.Items[0].Text
 				requireText(t, packet, "Gate commands:\n(없음: theora.gate.json이 base에 없다)", "Candidate checks:\n(없음: 이 후보에서 실행한 후보 전용 검사가 없다)")
 				if strings.Contains(packet, "Gate results:") {
 					t.Fatalf("reviewer packet carries gate results: %s", packet)
 				}
-				captures := runsAt(f.runs("t1"), "capture")
+				captures := runsAt(f.runs("T-1"), "capture")
 				if len(captures) != 1 || captures[0].Status != "succeeded" {
 					return codex.Response{}, errors.New("capture not durable before review")
 				}
@@ -41,12 +41,12 @@ func caseGateAbsentSkipsGateRun(t *testing.T) {
 				return passReview(), nil
 			})
 			f.done()
-			runs := f.runs("t1")
+			runs := f.runs("T-1")
 			if len(runsAt(runs, "gate")) != 0 || len(runsAt(runs, "review")) != 1 {
 				t.Fatalf("unexpected stage rows: %+v", runs)
 			}
 			merges := runsAt(runs, "merge")
-			if len(merges) != 1 || merges[0].Status != "succeeded" || f.task("t1").Status != graph.Done {
+			if len(merges) != 1 || merges[0].Status != "succeeded" || f.task("T-1").Status != graph.Done {
 				t.Fatalf("not merged: %+v", runs)
 			}
 			assertAbsentResult(t, merges[0])
@@ -64,22 +64,22 @@ func caseGateAddedByTaskAppliesNext(t *testing.T) {
 
 func bubblecaseGateAddedByTaskAppliesNext(t *testing.T) {
 
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"theora.gate.json"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, []graph.Edge{{From: "t1", To: "t2"}})
+	f := newFixture(t, []graph.Task{{ID: "T-1", Touches: []string{"theora.gate.json"}}, {ID: "T-2", Touches: []string{"t2.txt"}}}, []graph.Edge{{From: "T-1", To: "T-2"}})
 	removeFixtureGate(t, f)
 	definition := gateFile(gateArgs("pass"))
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return writeSubmit("theora.gate.json", definition), nil
 	})
 	f.done()
-	if len(runsAt(f.runs("t1"), "gate")) != 0 {
+	if len(runsAt(f.runs("T-1"), "gate")) != 0 {
 		t.Fatal("new definition applied to its own attempt")
 	}
-	assertAbsentResult(t, runsAt(f.runs("t1"), "merge")[0])
-	gates := runsAt(f.runs("t2"), "gate")
-	if len(gates) != 1 || gates[0].Status != "succeeded" || gates[0].BaseCommit != f.task("t1").MergedCommit {
+	assertAbsentResult(t, runsAt(f.runs("T-1"), "merge")[0])
+	gates := runsAt(f.runs("T-2"), "gate")
+	if len(gates) != 1 || gates[0].Status != "succeeded" || gates[0].BaseCommit != f.task("T-1").MergedCommit {
 		t.Fatalf("next task did not use merged definition: %+v", gates)
 	}
-	if strings.Contains(runsAt(f.runs("t2"), "merge")[0].Result, `"gate":"absent"`) {
+	if strings.Contains(runsAt(f.runs("T-2"), "merge")[0].Result, `"gate":"absent"`) {
 		t.Fatal("present gate recorded as absent")
 	}
 }
@@ -95,18 +95,18 @@ func bubblecaseGateEmptyCommandsStillRejected(t *testing.T) {
 	f.base = f.commit(map[string]string{"theora.gate.json": `{"commands":[]}`})
 	f.moveMain(f.base)
 	f.e = New(f.deps)
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("t1"), nil)
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
 	cause := f.e.roundStages(f.ctx, a)
 	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	// The invalid definition fails the gate that runs after review, and the Task never reaches merge.
-	gates := runsAt(f.runs("t1"), "gate")
+	gates := runsAt(f.runs("T-1"), "gate")
 	if len(gates) != 1 || gates[0].Failure != graph.GateFailed || !strings.Contains(gates[0].Result, "gate.commands must contain at least one command") {
 		t.Fatalf("empty definition did not fail gate: %+v", gates)
 	}
-	if f.provider.count("t1/reviewer") != 1 || len(runsAt(f.runs("t1"), "merge")) != 0 {
+	if f.provider.count("T-1/reviewer") != 1 || len(runsAt(f.runs("T-1"), "merge")) != 0 {
 		t.Fatal("invalid gate reached merge without its review")
 	}
 }
@@ -138,7 +138,7 @@ func caseGateAbsenceReadErrors(t *testing.T) {
 				rerun := false
 				err = f.e.mergedGate(f.ctx, a, a.worktree, a.base, a.candidate, &rerun)
 			}
-			if !errors.Is(err, cause) || len(runsAt(f.runs("t1"), "gate")) != 0 {
+			if !errors.Is(err, cause) || len(runsAt(f.runs("T-1"), "gate")) != 0 {
 				t.Fatalf("read failure became absence: %v", err)
 			}
 		}))

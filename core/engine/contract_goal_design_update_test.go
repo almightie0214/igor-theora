@@ -6,7 +6,7 @@ import (
 )
 
 func updateDesign(t *testing.T, f *fixture, body string) {
-	goal, err := f.db.Goal(f.ctx, "g1")
+	goal, err := f.db.Goal(f.ctx, "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}

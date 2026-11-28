@@ -8,7 +8,7 @@ import (
 )
 
 func projectPrefixValid(prefix string) bool {
-	if len(prefix) < 1 || len(prefix) > 3 || prefix == "T" {
+	if len(prefix) < 1 || len(prefix) > 3 || prefix == "G" || prefix == "T" {
 		return false
 	}
 	for _, letter := range prefix {
@@ -44,7 +44,7 @@ func projectPrefixNext(name string, used map[string]bool) (string, error) {
 	stem := base[:min(2, len(base))]
 	for _, letter := range letters {
 		candidate := stem + string(letter)
-		if !used[candidate] {
+		if projectPrefixValid(candidate) && !used[candidate] {
 			return candidate, nil
 		}
 	}
@@ -87,7 +87,7 @@ func projectPrefixSet(name, prefix string, out io.Writer) (int, error) {
 	language := lang.Current()
 	prefix = strings.ToUpper(strings.TrimSpace(prefix))
 	if !projectPrefixValid(prefix) {
-		return 2, fmt.Errorf(lang.Text(language, "%w: Goal 접두는 대문자 1~3자이며 T는 쓸 수 없다"), errProjectInvalid)
+		return 2, fmt.Errorf(lang.Text(language, "%w: Goal 접두는 대문자 1~3자이며 G·T는 쓸 수 없다"), errProjectInvalid)
 	}
 	var previous string
 	err := projectRegistryUpdate(func(registry *projectRegistry) error {

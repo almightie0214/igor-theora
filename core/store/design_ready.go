@@ -87,8 +87,7 @@ func (s *Store) RegisterReadyDesign(ctx context.Context, chat int64, draft strin
 // passRun binds a card answer to its source review, not a later PASS.
 func registerReadyDesign(ctx context.Context, tx *sql.Tx, chat int64, draft string, revision, passRun int64, at time.Time) (string, []byte, string, error) {
 	var current int64
-	var body string
-	err := tx.QueryRowContext(ctx, `SELECT revision,body FROM design_drafts WHERE chat_id=? AND id=?`, chat, draft).Scan(&current, &body)
+	err := tx.QueryRowContext(ctx, `SELECT revision FROM design_drafts WHERE chat_id=? AND id=?`, chat, draft).Scan(&current)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil, "", ErrDesignNotReady
 	}
@@ -112,7 +111,7 @@ func registerReadyDesign(ctx context.Context, tx *sql.Tx, chat int64, draft stri
 	if passRun != 0 && passRun != ready[0].PassRun {
 		return "", nil, "", ErrDesignNotReady
 	}
-	goalID, started, err := registerDesignDraft(ctx, tx, chat, ready[0].PassRun, revision, draft, at)
+	goalID, updatedBody, started, err := registerDesignDraft(ctx, tx, chat, ready[0].PassRun, revision, draft, at)
 	if err != nil {
 		return "", nil, "", err
 	}
@@ -125,5 +124,5 @@ func registerReadyDesign(ctx context.Context, tx *sql.Tx, chat int64, draft stri
 		return "", nil, "", err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE design_turns AS q SET choice_closed_at=? WHERE q.chat_id=? AND json_extract(q.decision,'$.kind')='register' AND `+designChoicePending+` AND EXISTS(SELECT 1 FROM runs r WHERE r.id=q.run_id AND r.stage='design_review' AND json_extract(r.result,'$.draft')=?)`, timestamp(at), chat, draft)
-	return goalID, []byte(body), notice, err
+	return goalID, updatedBody, notice, err
 }

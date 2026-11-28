@@ -56,10 +56,10 @@ func newReviewGuardFixture(t *testing.T, goal, serve bool, mode string, paths []
 		tasks = twoReviewTasks()
 	}
 	f := newFixture(t, tasks, nil)
-	q := &reviewGuardFixture{f: f, id: "t1", stage: "review", entered: make(chan struct{}), release: make(chan struct{}),
+	q := &reviewGuardFixture{f: f, id: "T-1", stage: "review", entered: make(chan struct{}), release: make(chan struct{}),
 		cleanup: make(chan struct{}), finish: make(chan struct{}), stopped: make(chan struct{}), calls: make(chan reviewGuardCall, 4)}
 	if goal {
-		q.id, q.stage = "goal-review", "goal_review"
+		q.id, q.stage = "T-3", "goal_review"
 	}
 	f.e.deps.startBrowserServe = q.start
 	f.e.deps.Git = reviewGuardGit{Git: f.git, guard: func(ctx context.Context, path, source string, restore bool) ([]string, error) {
@@ -121,7 +121,7 @@ func (q *reviewGuardFixture) start(_ context.Context, dir string, argv []string,
 	if err != nil {
 		return nil, err
 	}
-	history, err := q.f.db.Runs(context.Background(), graph.TaskRef{GoalID: "g1", ID: q.id}, nil)
+	history, err := q.f.db.Runs(context.Background(), graph.TaskRef{GoalID: "G-1", ID: q.id}, nil)
 	if err != nil {
 		_ = server.Close()
 		return nil, err
@@ -159,7 +159,7 @@ func (q *reviewGuardFixture) begin(t *testing.T) {
 		if q.stage == "goal_review" {
 			return q.f.e.goalReview != nil
 		}
-		return q.f.e.active[taskKey{"g1", q.id}] != nil
+		return q.f.e.active[taskKey{"G-1", q.id}] != nil
 	})
 	awaitSignal(t, q.f.waitCtx, q.entered)
 }
@@ -172,7 +172,7 @@ func (q *reviewGuardFixture) join(t *testing.T) store.Run {
 			t.Fatal(err)
 		}
 	} else {
-		awaitAttempt(f, f.e.active[taskKey{"g1", q.id}])
+		awaitAttempt(f, f.e.active[taskKey{"G-1", q.id}])
 	}
 	runs := runsAt(f.runs(q.id), q.stage)
 	if len(runs) != 1 {
@@ -255,13 +255,13 @@ func checkReviewGuardFailure(t *testing.T) {
 			t.Fatal("baseline did not deny", run)
 		}
 		f := q.f
-		if len(runsAt(f.runs("t1"), "gate")) != 0 || len(runsAt(f.runs("t1"), "merge")) != 0 {
-			t.Fatal("denied candidate reached gate or merge", f.runs("t1"))
+		if len(runsAt(f.runs("T-1"), "gate")) != 0 || len(runsAt(f.runs("T-1"), "merge")) != 0 {
+			t.Fatal("denied candidate reached gate or merge", f.runs("T-1"))
 		}
 		designOK(t, f.e.collect(f.ctx))
 		if !serve {
-			baseline = f.task("t1")
-		} else if got := f.task("t1"); !reflect.DeepEqual(got, baseline) {
+			baseline = f.task("T-1")
+		} else if got := f.task("T-1"); !reflect.DeepEqual(got, baseline) {
 			t.Fatal("tree guard added a failure transition", got, baseline)
 		}
 	}
@@ -327,7 +327,7 @@ func checkReviewGuardStop(t *testing.T, goal, cleanup bool) {
 			close(q.release)
 			awaitSignal(t, q.f.waitCtx, q.cleanup)
 		}
-		selectExecution(t, q.f, "task", "stop", "g1/"+q.id)
+		selectExecution(t, q.f, "task", "stop", "G-1/"+q.id)
 		q.f.tick()
 		if cleanup && serve {
 			close(q.finish)

@@ -8,8 +8,8 @@ import type { BoardGoal } from '../model';
 beforeEach(() => language());
 afterEach(cleanup);
 const finished: BoardGoal[] = [
-  { project: 'A', id: 'done', seq: 9, title: 'Finished goal', status: 'done', total: 2, done: 2 },
-  { project: 'A', id: 'closed', seq: 2, title: 'Closed goal', status: 'closed', total: 2, done: 1 },
+  { project: 'A', id: 'G-9', seq: 9, title: 'Finished goal', status: 'done', total: 2, done: 2 },
+  { project: 'A', id: 'G-2', seq: 2, title: 'Closed goal', status: 'closed', total: 2, done: 1 },
 ];
 async function setup() {
   const requests = new Requests();
@@ -39,20 +39,20 @@ it('lazily reads heads once per revision, folds ended Goals by default, and cach
   expect(within(table()).getByRole('button', { name: 'Alpha · AL-9' }).getAttribute('aria-expanded')).toBe('false');
   await userEvent.click(band()); await userEvent.click(band()); expect(requests.calls).toHaveLength(1);
   await toggleGoal('AL-9'); await waitFor(() => expect(requests.calls).toHaveLength(2));
-  expect(requests.calls[1].path).toBe('/api/goal-tasks/done?project=A');
-  await reply(requests, 1, { status: 'done', tasks: [task('b', { seq: 2, status: 'done' }), task('a', { seq: 1, title: 'Completed task', status: 'done' })] });
-  expect([...table().querySelectorAll('[data-board-key] a')].map(node => node.textContent)).toEqual(['Completed task', 'Task b']);
+  expect(requests.calls[1].path).toBe('/api/goal-tasks/G-9?project=A');
+  await reply(requests, 1, { status: 'done', tasks: [task('T-2', { seq: 2, status: 'done' }), task('T-1', { seq: 1, title: 'Completed task', status: 'done' })] });
+  expect([...table().querySelectorAll('[data-board-key] a')].map(node => node.textContent)).toEqual(['Completed task', 'Task T-2']);
   await toggleGoal('AL-9'); await toggleGoal('AL-9'); expect(requests.calls).toHaveLength(2);
   act(() => store.tables({ project: 'A', tables: ['tasks'] })); expect(requests.calls).toHaveLength(2);
   await userEvent.click(screen.getByRole('link', { name: 'Completed task' }));
   expect(await screen.findByRole('heading', { name: 'Completed task' })).toBeTruthy();
-  expect(requests.calls.map(call => call.path)).toEqual(['/api/project-board?finished=1&project=A', '/api/goal-tasks/done?project=A']);
+  expect(requests.calls.map(call => call.path)).toEqual(['/api/project-board?finished=1&project=A', '/api/goal-tasks/G-9?project=A']);
   expect(screen.queryByText('대상을 찾을 수 없습니다.')).toBeNull();
   await userEvent.click(screen.getByRole('button', { name: /^(닫기|뒤로)$/ }));
   act(() => store.rows({ source: 'A', finished: { rev: 'two', goals: 2, total: 4, done: 3 } }));
   await waitFor(() => expect(requests.calls).toHaveLength(3));
   expect(requests.calls.slice(2).map(call => [call.init.method ?? 'GET', call.path])).toEqual([['GET', '/api/project-board?finished=1&project=A']]);
-  await reply(requests, 2, { goals: finished.map(goal => goal.id === 'done' ? { ...goal, title: 'Updated finish' } : goal) });
+  await reply(requests, 2, { goals: finished.map(goal => goal.id === 'G-9' ? { ...goal, title: 'Updated finish' } : goal) });
   expect(screen.getByRole('link', { name: 'Updated finish' })).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Completed task' })).toBeTruthy();
 });
@@ -133,7 +133,7 @@ it.each(['pending', 'failed', 'succeeded'] as const)('keeps a %s Goal read indep
   if (state === 'failed') await reply(requests, 1, { error: 'A read failed' }, 500);
   if (state === 'succeeded') await reply(requests, 1, { tasks: [task('a', { title: 'A cached child', status: 'done' })] });
   await toggleGoal('AL-2'); await waitFor(() => expect(requests.calls).toHaveLength(3));
-  expect(requests.calls[2].path).toBe('/api/goal-tasks/closed?project=A');
+  expect(requests.calls[2].path).toBe('/api/goal-tasks/G-2?project=A');
   expect(a.init.signal?.aborted).toBe(false);
   const b = requests.calls[2];
   await toggleGoal('AL-2'); expect(b.init.signal?.aborted).toBe(true); expect(a.init.signal?.aborted).toBe(false);
@@ -148,7 +148,7 @@ it.each(['pending', 'failed', 'succeeded'] as const)('keeps a %s Goal read indep
   await reply(requests, 3, { tasks: [task('b-old', { title: 'B first child', status: 'blocked', blocked_reason: 'closed: user' })] });
   await waitFor(() => expect(requests.calls).toHaveLength(5));
   expect(a.init.signal?.aborted).toBe(false);
-  expect(requests.calls[4].path).toBe('/api/goal-tasks/closed?project=A');
+  expect(requests.calls[4].path).toBe('/api/goal-tasks/G-2?project=A');
   await reply(requests, 4, { tasks: [task('b', { title: 'B fresh child', status: 'blocked', blocked_reason: 'closed: user' })] });
   if (state === 'pending') await reply(requests, 1, { tasks: [task('a', { title: 'A delayed child', status: 'done' })] });
   expect(requests.calls).toHaveLength(5);
@@ -156,12 +156,12 @@ it.each(['pending', 'failed', 'succeeded'] as const)('keeps a %s Goal read indep
   expect(requests.calls).toHaveLength(5);
   act(() => store.tables({ project: 'A', tables: ['task_inputs'] }));
   await waitFor(() => expect(requests.calls).toHaveLength(6));
-  expect(requests.calls[5].path).toBe('/api/goal-tasks/closed?project=A');
+  expect(requests.calls[5].path).toBe('/api/goal-tasks/G-2?project=A');
   await reply(requests, 5, { tasks: [task('b', { title: 'B fresh child', status: 'blocked', blocked_reason: 'closed: user' })] });
   if (state === 'failed') {
     expect(screen.getByText(/A read failed/)).toBeTruthy();
     await toggleGoal('AL-9'); await toggleGoal('AL-9'); await waitFor(() => expect(requests.calls).toHaveLength(7));
-    expect(requests.calls[6].path).toBe('/api/goal-tasks/done?project=A');
+    expect(requests.calls[6].path).toBe('/api/goal-tasks/G-9?project=A');
   } else expect(screen.getByRole('link', { name: state === 'pending' ? 'A delayed child' : 'A cached child' })).toBeTruthy();
 });
 it('counts finished statuses from summaries, loads only eligible heads for a filter, and keeps ended band boundaries during sort', async () => {
@@ -185,12 +185,12 @@ it('counts finished statuses from summaries, loads only eligible heads for a fil
   expect([...table().querySelectorAll('.goal-board-title > a')].map(node => node.textContent)).toEqual(['Finished goal', 'Closed goal']);
 });
 it('keeps untouched Goal defaults when another group folds and an open Goal finishes', async () => {
-  const requests = new Requests(), view = fixture([task('live', { goal: 'done' })], { path: '/tasks?project=A&view=goals', fetch: requests.fetch });
+  const requests = new Requests(), view = fixture([task('live', { goal: 'G-9' })], { path: '/tasks?project=A&view=goals', fetch: requests.fetch });
   act(() => view.store.rows({ source: 'A', goals: [{ ...finished[0], status: 'open' },
-    { id: 'other', seq: 5, title: 'Other', status: 'open', total: 0, done: 0 }] }));
+    { id: 'G-5', seq: 5, title: 'Other', status: 'open', total: 0, done: 0 }] }));
   await screen.findByRole('grid', { name: 'Goal별' });
   await toggleGoal('AL-5');
-  act(() => view.store.rows({ source: 'A', removed: { goals: [{ id: 'done' }] }, finished: { rev: 'finished', goals: 1, total: 2, done: 2 } }));
+  act(() => view.store.rows({ source: 'A', removed: { goals: [{ id: 'G-9' }] }, finished: { rev: 'finished', goals: 1, total: 2, done: 2 } }));
   await userEvent.click(band()); await reply(requests, 0, { goals: [finished[0]] });
   expect(within(table()).getByRole('button', { name: 'Alpha · AL-9' }).getAttribute('aria-expanded')).toBe('false');
   expect(requests.calls).toHaveLength(1);
@@ -234,8 +234,8 @@ it('keeps in-flight head reads running across rev bursts, retries failed closed 
   expect(requests.calls).toHaveLength(4);
   act(() => store.tables({ project: 'A', tables: ['tasks'] }));
   await waitFor(() => expect(requests.calls).toHaveLength(5));
-  expect(requests.calls[4].path).toBe('/api/goal-tasks/closed?project=A');
+  expect(requests.calls[4].path).toBe('/api/goal-tasks/G-2?project=A');
   await reply(requests, 4, { status: 'closed', tasks: [task('c', { title: 'Recovered closed child', status: 'blocked', blocked_reason: 'closed: user' })] });
   expect(await screen.findByRole('link', { name: 'Recovered closed child' })).toBeTruthy();
-  expect(requests.calls.filter(call => call.path.includes('/goal-tasks/done'))).toHaveLength(1);
+  expect(requests.calls.filter(call => call.path.includes('/goal-tasks/G-9'))).toHaveLength(1);
 });

@@ -11,8 +11,8 @@ import (
 )
 
 func (r *Repo) Carry(ctx context.Context, worktree, goal, task string, attempt int) (string, error) {
-	if strings.ContainsAny(goal, "\r\n") || strings.ContainsAny(task, "\r\n") || goal == "" || task == "" || attempt < 1 {
-		return "", errors.New("carry needs a goal, task and positive attempt")
+	if !validGoalID(goal) || !validTaskID(task) || attempt < 1 {
+		return "", errors.New("carry needs G-<n>, T-<m> and positive attempt")
 	}
 	path, err := r.treePath(worktree)
 	if err != nil {
@@ -79,7 +79,7 @@ func (r *Repo) BranchExists(ctx context.Context, branch string) (bool, error) {
 }
 
 func (r *Repo) RenameBranch(ctx context.Context, from, to string) error {
-	if !strings.HasPrefix(from, "theora/") || !strings.HasPrefix(to, "theora/") || from == to {
+	if !validTaskBranch(from) || !validTaskBranch(to) || from == to {
 		return errors.New("refusing to rename a non-task branch")
 	}
 	_, err := r.run(ctx, r.path, nil, nil, "branch", "-m", from, to)
@@ -130,7 +130,7 @@ func (r *Repo) WriteOwner(path, branch string) error {
 	if err != nil {
 		return err
 	}
-	if !strings.HasPrefix(branch, "theora/") {
+	if !validTaskBranch(branch) {
 		return errors.New("refusing to own a non-task branch")
 	}
 	return os.WriteFile(path+".owner", []byte(branch), 0600)

@@ -79,7 +79,7 @@ it.each([1, 10, 54])('sends one atomic task-list request for %i pending Tasks an
   await waitFor(() => expect(requests.calls).toHaveLength(1));
   expect(bodyOf(requests, 0)).toEqual({
     project: 'A', scope: 'tasks', action: 'start',
-    targets: rows.map(row => `g/${row.id}`), expected_generation: 10,
+    targets: rows.map(row => `G-7/${row.id}`), expected_generation: 10,
   });
   expect(groupBtn('pending')?.getAttribute('aria-busy')).toBe('true');
   expect(groupBtn('pending')?.hasAttribute('disabled')).toBe(true);
@@ -108,12 +108,12 @@ it('handles mixed running/pending targets, running chip filtering, unavailable s
   expect(screen.getByRole('dialog').textContent).toContain('시작할 Task 1개');
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '시작' }));
   await waitFor(() => expect(requests.calls).toHaveLength(1));
-  expect(bodyOf(requests, 0)).toMatchObject({ action: 'start', targets: ['g/held'] });
+  expect(bodyOf(requests, 0)).toMatchObject({ action: 'start', targets: ['G-7/held'] });
   await act(async () => requests.calls[0].reply(ok('A', 11)));
 
   await user.click(groupBtn('pending')!);
   expect(screen.getByRole('dialog').textContent).toContain('시작할 Task 1개');
-  act(() => f.store.rows({ source: 'A', removed: { tasks: [{ goal: 'g', id: 'off' }] } }));
+  act(() => f.store.rows({ source: 'A', removed: { tasks: [{ goal: 'G-7', id: 'off' }] } }));
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '시작' }));
   await screen.findByText(/보내지 않았습니다.*T-4.*대상을 찾을 수 없습니다/);
   expect(requests.calls).toHaveLength(1);
@@ -166,7 +166,7 @@ it('freezes searched targets, locks before send, stops on first failure and pres
   await screen.findByRole('link', { name: 'Task a2' });
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '시작' }));
   await waitFor(() => expect(requests.calls).toHaveLength(2));
-  expect(bodyOf(requests, 1)).toMatchObject({ project: 'A', targets: ['g/a1'] });
+  expect(bodyOf(requests, 1)).toMatchObject({ project: 'A', targets: ['G-7/a1'] });
   expect(groupBtn('pending')?.getAttribute('aria-busy')).toBe('true');
   expect(screen.getByRole('button', { name: /Beta.*Task b1.*시작/ }).hasAttribute('disabled')).toBe(true);
 
@@ -213,7 +213,7 @@ it('starts Alpha pending group inside project grouping with one atomic write whi
   await waitFor(() => expect(requests.calls).toHaveLength(1));
   expect(requests.calls[0].path).toBe('/execution?project=A');
   expect(bodyOf(requests, 0)).toEqual({
-    project: 'A', scope: 'tasks', action: 'start', targets: ['g/wait', 'g/later'], expected_generation: 10,
+    project: 'A', scope: 'tasks', action: 'start', targets: ['G-7/wait', 'G-7/later'], expected_generation: 10,
   });
   expect(groupBtn('A|pending')?.getAttribute('aria-busy')).toBe('true');
   expect(betaPending.hasAttribute('disabled')).toBe(false);

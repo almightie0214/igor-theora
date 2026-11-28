@@ -7,7 +7,7 @@ export type Role = ModelChoice & { fallback?: readonly Role[] };
 export type Counts = { total: number; done: number; running: number };
 export type Arm = { name: string; provider?: string; model?: string; implementer: Role; reviewer?: Role | null; without?: readonly string[]; contracts?: string };
 export type Summary = { arm: string; outcomes?: Record<string, number>; [key: string]: string | number | null | Record<string, number> | undefined };
-export type Comparison = { id: string; goal: string; created_at: string; arms: readonly Arm[]; pairs: number; tasks: Counts; summary: readonly Summary[] };
+export type Comparison = { id: string; goal: string; goal_seq?: number; title: string; created_at: string; arms: readonly Arm[]; pairs: number; tasks: Counts; summary: readonly Summary[] };
 export type PairCell = { task: string; status: TaskStatus; finished: boolean; outcome?: string; grade?: string; grade_blocking?: number | null;
   attempt: number; execution: number; rounds?: number; tokens?: number | null; wall_min?: number | null; questions?: number };
 export type Pair = { pair: number; source: string; source_title: string; source_seq?: { goal: number; task: number } | null; arms: Record<string, PairCell | undefined> };
@@ -16,7 +16,7 @@ export type Report = Omit<Comparison, 'pairs'> & { goal_seq: number; project?: s
 export type Candidate = { project?: string; goal: string; id: string; goal_seq?: number; seq?: number; title: string; touches: number };
 export type CandidatePage = { rows: readonly Candidate[]; total: number; page: number; without_tools: readonly string[] };
 export type ArmDraft = { key: number; name: string; implementer: ModelChoice | null; reviewer: ModelChoice | null; without: readonly string[]; contracts: string };
-export type Plan = { id: string; grader: readonly ModelChoice[]; arms: Record<string, { implementer: readonly ModelChoice[]; reviewer?: readonly ModelChoice[]; without?: readonly string[]; contracts?: string }>; tasks: readonly string[] };
+export type Plan = { title: string; grader: readonly ModelChoice[]; arms: Record<string, { implementer: readonly ModelChoice[]; reviewer?: readonly ModelChoice[]; without?: readonly string[]; contracts?: string }>; tasks: readonly string[] };
 export const taskKey = (task: Candidate) => `${task.goal}/${task.id}`;
 export const candidateLabel = (task: Candidate, project = '', projects: readonly ProjectPrefix[] = []) => {
   const number = [goalLabel({ project: task.project || project, id: task.goal, seq: task.goal_seq }, projects), taskLabel(task)].filter(Boolean).join('/');

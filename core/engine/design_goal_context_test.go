@@ -30,14 +30,14 @@ func checkGoalRoomPacket(t *testing.T) {
 func goalRoomPacketFixture(t *testing.T, count int) map[string]int64 {
 	tasks := make([]graph.Task, count)
 	for i := range tasks {
-		id := fmt.Sprintf("job-%02d", i)
-		tasks[i] = graph.Task{ID: id, Touches: []string{id + ".txt"}}
+		id := graph.TaskID(i + 1)
+		tasks[i] = graph.Task{ID: id, Touches: []string{fmt.Sprintf("job-%02d.txt", i)}}
 	}
 	f := newDesignFixture(t, tasks, "goals", "tasks", "human_questions")
-	executionSQL(t, f, `UPDATE goals SET summary='Goal room summary' WHERE id='g1'`)
+	executionSQL(t, f, `UPDATE goals SET summary='Goal room summary' WHERE id='G-1'`)
 	for i := range 40 {
-		id := fmt.Sprintf("recent-%02d", i)
-		designOK(t, f.db.AddGoal(f.ctx, graph.Goal{ID: id, Title: id, Spec: "Newer Goal"}, nil, nil))
+		title := fmt.Sprintf("recent-%02d", i)
+		designOK(t, f.db.AddGoal(f.ctx, graph.Goal{Title: title, Spec: "Newer Goal"}, nil, nil))
 	}
 	questions := make([]int64, 0, count)
 	var chat int64
@@ -59,12 +59,12 @@ func goalRoomPacketFixture(t *testing.T, count int) map[string]int64 {
 		t.Fatal("linked turn failed", row)
 	}
 	block := goalRoomPacketBlock(t, packet)
-	requireText(t, block, "g1 (Fixture)", "summary: Goal room summary", "열린 Task 질문 (현재 정본):")
+	requireText(t, block, "G-1 (Fixture)", "summary: Goal room summary", "열린 Task 질문 (현재 정본):")
 	for i, task := range tasks {
-		requireText(t, block, fmt.Sprintf("Task g1/%s running", task.ID), fmt.Sprintf("Task g1/%s · 질문 seq %d\n", task.ID, questions[i]), "Decide for "+task.ID)
+		requireText(t, block, fmt.Sprintf("Task G-1/%s running", task.ID), fmt.Sprintf("Task G-1/%s · 질문 seq %d\n", task.ID, questions[i]), "Decide for "+task.ID)
 	}
 	_, recent, _ := strings.Cut(packet, "\n# Goals\n")
-	if strings.Contains(recent, "g1 (Fixture)") || strings.Count(recent, " (recent-") != 40 {
+	if strings.Contains(recent, "G-1 (Fixture)") || strings.Count(recent, " (recent-") != 40 {
 		t.Fatal("the linked Goal must not expand or replace the recent 40", recent)
 	}
 	queueDesign(t, f, 0, "Ordinary unlinked turn")
@@ -123,7 +123,7 @@ func checkLateGoalQuestion(t *testing.T) {
 
 func lateGoalQuestion(t *testing.T, mode string) {
 	f := newDesignFixture(t, oneTask())
-	publish := prepareGoalRoomPacketQuestion(t, f, "t1")
+	publish := prepareGoalRoomPacketQuestion(t, f, "T-1")
 	turn := queueGoalRoomPacket(t, f, f.goalID)
 	if mode == "continue" {
 		goalRoomProviderPacket(t, f)
@@ -179,7 +179,7 @@ func lateGoalQuestion(t *testing.T, mode string) {
 
 func assertLateGoalQuestionBody(t *testing.T, block string, seq int64) {
 	t.Helper()
-	requireText(t, block, fmt.Sprintf("다른 agent 자료 · Task g1/t1 · 질문 seq %d\n", seq), "```\nDecide for t1\n```\n")
+	requireText(t, block, fmt.Sprintf("다른 agent 자료 · Task G-1/T-1 · 질문 seq %d\n", seq), "```\nDecide for T-1\n```\n")
 }
 
 type goalRoomPacketGit struct {
@@ -214,25 +214,25 @@ func checkGoalRoomRestartReads(t *testing.T) {
 func goalRoomRestartReads(t *testing.T, count int, linked bool) map[string]int64 {
 	tasks := make([]graph.Task, count)
 	for i := range tasks {
-		id := fmt.Sprintf("t%d", i+1)
-		tasks[i] = graph.Task{ID: id, Touches: []string{id + ".txt"}}
+		id := graph.TaskID(i + 1)
+		tasks[i] = graph.Task{ID: id, Touches: []string{fmt.Sprintf("t%d.txt", i+1)}}
 	}
 	f := newDesignFixture(t, tasks, "goals", "unrelated", "tasks", "human_questions")
-	executionSQL(t, f, `UPDATE goals SET summary='Recovery summary' WHERE id='g1'`)
-	designOK(t, f.db.AddGoal(f.ctx, graph.Goal{ID: "unrelated", Title: "Other Goal", Spec: "Not part of this chat"}, nil, nil))
+	executionSQL(t, f, `UPDATE goals SET summary='Recovery summary' WHERE id='G-1'`)
+	designOK(t, f.db.AddGoal(f.ctx, graph.Goal{Title: "Other Goal", Spec: "Not part of this chat"}, nil, nil))
 	var seq int64
 	var turn store.DesignTurn
 	if linked {
 		var chat int64
-		seq, chat = seedGoalRoomPacketQuestion(t, f, "t1")
+		seq, chat = seedGoalRoomPacketQuestion(t, f, "T-1")
 		turn = queueDesign(t, f, chat, "Resume in Goal room")
 	} else {
 		turn = queueDesign(t, f, 0, "Resume in ordinary chat")
 	}
 	interruptGoalRoomPacket(t, f, turn)
 	read := installReadCounters(t, f, "goals", "tasks", "human_questions")
-	// The unrelated-row probe runs only if the SQL evaluates that row, not for an indexed read of g1.
-	executionSQL(t, f, "DROP VIEW goals; CREATE VIEW goals AS SELECT * FROM x_goals WHERE (SELECT "+readCounterName(f, "goals")+"())=1 AND CASE WHEN id='unrelated' THEN (SELECT "+readCounterName(f, "unrelated")+"())=1 ELSE 1 END")
+	// The unrelated-row probe runs only if the SQL evaluates that row, not for an indexed read of G-1.
+	executionSQL(t, f, "DROP VIEW goals; CREATE VIEW goals AS SELECT * FROM x_goals WHERE (SELECT "+readCounterName(f, "goals")+"())=1 AND CASE WHEN id='G-2' THEN (SELECT "+readCounterName(f, "unrelated")+"())=1 ELSE 1 END")
 	text := goalRoomProviderPacket(t, f)
 	reads := read()
 	reads["unrelated"] = f.readCounts["unrelated"].Swap(0)
@@ -242,7 +242,7 @@ func goalRoomRestartReads(t *testing.T, count int, linked bool) map[string]int64
 	}
 	if linked {
 		block := goalRoomPacketBlock(t, text)
-		requireText(t, block, "g1 (Fixture)", "summary: Recovery summary", "Task g1/t1 running")
+		requireText(t, block, "G-1 (Fixture)", "summary: Recovery summary", "Task G-1/T-1 running")
 		assertLateGoalQuestionBody(t, block, seq)
 		if reads["goals"] == 0 || reads["tasks"] == 0 || reads["human_questions"] == 0 {
 			t.Fatal("linked restart did not read Goal context", reads)
@@ -288,7 +288,7 @@ func goalRoomPacketBlock(t *testing.T, text string) string {
 func assertGoalRoomOpenQuestions(t *testing.T, text string, answered, open int64) {
 	t.Helper()
 	block := goalRoomPacketBlock(t, text)
-	requireText(t, block, fmt.Sprintf("Task g1/t1 · 질문 seq %d\n", open), taskContextBody)
+	requireText(t, block, fmt.Sprintf("Task G-1/T-1 · 질문 seq %d\n", open), taskContextBody)
 	if strings.Contains(block, fmt.Sprintf("질문 seq %d\n", answered)) {
 		t.Fatal("answered question remains in the open list", block)
 	}

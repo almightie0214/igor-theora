@@ -59,16 +59,16 @@ func checkRestartClaims(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "claims.sqlite3"), false)
-			if _, err := s.db.Exec("DELETE FROM task_edges WHERE goal_id='g' AND to_task='a'"); err != nil {
+			if _, err := s.db.Exec("DELETE FROM task_edges WHERE goal_id='G-2' AND to_task='T-5'"); err != nil {
 				t.Fatal(err)
 			}
-			moveTask(t, s, graph.TaskRef{GoalID: "outside", ID: "other"}, graph.Event{Kind: graph.AttemptStarted})
+			moveTask(t, s, graph.TaskRef{GoalID: "G-1", ID: "T-3"}, graph.Event{Kind: graph.AttemptStarted})
 			run := newAttemptSource(t, s, ref, Run{Stage: "implement"}, "running", "", "")
-			mustClaim(t, s, run, []string{"other/file"}, nil, "outside/other")
+			mustClaim(t, s, run, []string{"other/file"}, nil, "G-1/T-3")
 			if err := s.FinishRun(t.Context(), run, "interrupted", graph.Interrupted, "{}", designAt()); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.db.Exec("UPDATE tasks SET attempt=? WHERE goal_id='g' AND id='a'", row.attempt); err != nil {
+			if _, err := s.db.Exec("UPDATE tasks SET attempt=? WHERE goal_id='G-2' AND id='T-5'", row.attempt); err != nil {
 				t.Fatal(err)
 			}
 			before := goalUpdateSnapshot(t, s)
@@ -109,19 +109,19 @@ func checkClaimOrdinaryReset(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "claim-reset.sqlite3"), false)
-			if _, err := s.db.Exec("DELETE FROM task_edges WHERE goal_id='g' AND to_task='a'"); err != nil {
+			if _, err := s.db.Exec("DELETE FROM task_edges WHERE goal_id='G-2' AND to_task='T-5'"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.db.Exec("UPDATE tasks SET attempt=2 WHERE goal_id='g' AND id='a'"); err != nil {
+			if _, err := s.db.Exec("UPDATE tasks SET attempt=2 WHERE goal_id='G-2' AND id='T-5'"); err != nil {
 				t.Fatal(err)
 			}
 			if row.marker >= 0 {
-				if _, err := s.db.Exec(`INSERT INTO task_claims(goal_id,task_id,path,restart_attempt,at) VALUES('g','a','other/file',?,?)`, row.marker, timestamp(designAt())); err != nil {
+				if _, err := s.db.Exec(`INSERT INTO task_claims(goal_id,task_id,path,restart_attempt,at) VALUES('G-2','T-5','other/file',?,?)`, row.marker, timestamp(designAt())); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if row.kind == graph.UserStopped {
-				if _, err := s.db.Exec("UPDATE tasks SET execution_selected=0 WHERE goal_id='g' AND id='a'"); err != nil {
+				if _, err := s.db.Exec("UPDATE tasks SET execution_selected=0 WHERE goal_id='G-2' AND id='T-5'"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -171,7 +171,7 @@ func checkClaimRestartSince(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "since.sqlite3"), false)
 			for i, marker := range row.markers {
-				if _, err := s.db.Exec(`INSERT INTO task_claims(goal_id,task_id,path,restart_attempt,at) VALUES('g','a',?,?,?)`, string(rune('a'+i)), marker, timestamp(designAt())); err != nil {
+				if _, err := s.db.Exec(`INSERT INTO task_claims(goal_id,task_id,path,restart_attempt,at) VALUES('G-2','T-5',?,?,?)`, string(rune('a'+i)), marker, timestamp(designAt())); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -192,10 +192,10 @@ func checkRestartRefusals(t *testing.T) {
 		pause          string
 	}{
 		{name: "open root", open: true, reject: true},
-		{name: "no edge", mutation: "DELETE FROM task_edges WHERE goal_id='g' AND to_task='a'", reject: true},
-		{name: "not running", mutation: "UPDATE tasks SET status='ready' WHERE goal_id='g' AND id='a'", status: graph.ReadyStatus, attempt: 1},
-		{name: "attempt moved", mutation: "UPDATE tasks SET attempt=2 WHERE goal_id='g' AND id='a'", status: graph.Running, attempt: 2},
-		{name: "user stop", mutation: "UPDATE tasks SET execution_selected=0 WHERE goal_id='g' AND id='a'", status: graph.Paused, attempt: 1, pause: graph.UserStop},
+		{name: "no edge", mutation: "DELETE FROM task_edges WHERE goal_id='G-2' AND to_task='T-5'", reject: true},
+		{name: "not running", mutation: "UPDATE tasks SET status='ready' WHERE goal_id='G-2' AND id='T-5'", status: graph.ReadyStatus, attempt: 1},
+		{name: "attempt moved", mutation: "UPDATE tasks SET attempt=2 WHERE goal_id='G-2' AND id='T-5'", status: graph.Running, attempt: 2},
+		{name: "user stop", mutation: "UPDATE tasks SET execution_selected=0 WHERE goal_id='G-2' AND id='T-5'", status: graph.Paused, attempt: 1, pause: graph.UserStop},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "refuse.sqlite3"), false)
@@ -315,7 +315,7 @@ func checkRetiredChoice(t *testing.T, s *Store, ref graph.TaskRef, source, decis
 
 func addRestartPrerequisite(t *testing.T, s *Store) {
 	t.Helper()
-	_, err := s.UpdateGoal(t.Context(), []byte(`{"id":"g","update":[{"id":"a","add_deps":["outside/other"]}]}`), "human")
+	_, err := s.UpdateGoal(t.Context(), []byte(`{"id":"G-2","update":[{"id":"T-5","add_deps":["G-1/T-3"]}]}`), "human")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +324,7 @@ func addRestartPrerequisite(t *testing.T, s *Store) {
 func restartSelection(t *testing.T, s *Store) string {
 	t.Helper()
 	var value string
-	if err := s.db.QueryRow(`SELECT json_array(execution_selected,command_generation) FROM tasks WHERE goal_id='g' AND id='a'`).Scan(&value); err != nil {
+	if err := s.db.QueryRow(`SELECT json_array(execution_selected,command_generation) FROM tasks WHERE goal_id='G-2' AND id='T-5'`).Scan(&value); err != nil {
 		t.Fatal(err)
 	}
 	return value
@@ -350,7 +350,7 @@ func checkPrerequisiteStates(t *testing.T) {
 				moveTask(t, s, ref, graph.Event{Kind: graph.UserStopped})
 			}
 			before, _ := s.Task(t.Context(), ref)
-			_, err := s.UpdateGoal(t.Context(), []byte(`{"id":"g","add":[{"id":"p","title":"Prior","spec":"prior","touches":["prior/"]}],"update":[{"id":"a","add_deps":["p"]}]}`), "human")
+			_, err := s.UpdateGoal(t.Context(), []byte(`{"id":"G-1","add":[{"title":"Prior","spec":"prior","touches":["prior/"]}],"update":[{"id":"T-1","add_deps":["1"]}]}`), "human")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -360,7 +360,7 @@ func checkPrerequisiteStates(t *testing.T) {
 			}
 			if state == graph.ReadyStatus {
 				moveTask(t, s, ref, graph.Event{Kind: graph.DependenciesAdded})
-				p := graph.TaskRef{GoalID: "g", ID: "p"}
+				p := graph.TaskRef{GoalID: "G-1", ID: "T-4"}
 				moveTask(t, s, p, graph.Event{Kind: graph.AttemptStarted})
 				moveTask(t, s, p, graph.Event{Kind: graph.AttemptMerged, Commit: "prior"})
 				moveTask(t, s, ref, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
@@ -380,7 +380,7 @@ func checkPrerequisiteStates(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := goalUpdateSnapshot(t, s)
-		_, err := s.UpdateGoal(t.Context(), []byte(`{"id":"g","update":[{"id":"a","add_deps":["outside/other"]}]}`), "human")
+		_, err := s.UpdateGoal(t.Context(), []byte(`{"id":"G-2","update":[{"id":"T-5","add_deps":["G-1/T-3"]}]}`), "human")
 		var se *graph.SpecError
 		if !errors.As(err, &se) || se.Rule != "deps_changed" || before != goalUpdateSnapshot(t, s) {
 			t.Fatalf("compare deps: %v", err)

@@ -52,8 +52,8 @@ func (r *Repo) AddWorktree(ctx context.Context, path, branch, base string) error
 	if branch == "" {
 		return r.addDetachedTree(ctx, path, base)
 	}
-	if !strings.HasPrefix(branch, "theora/") {
-		return errors.New("task branch must start with theora/")
+	if !validTaskBranch(branch) {
+		return errors.New("task branch must match theora/G-<n>/T-<m>/a<k>")
 	}
 	if err := r.checkRef(ctx, branch); err != nil {
 		return err
@@ -210,7 +210,7 @@ func (r *Repo) RemoveWorktree(ctx context.Context, path, branch string) error {
 	if branch == "" {
 		return r.removeDetachedTree(ctx, path)
 	}
-	if !strings.HasPrefix(branch, "theora/") {
+	if !validTaskBranch(branch) {
 		return errors.New("refusing to delete a non-task branch")
 	}
 	path, err := r.treePath(path)
@@ -286,7 +286,7 @@ func (r *Repo) taskTree(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !strings.HasPrefix(string(data), "theora/") {
+	if !validTaskBranch(string(data)) {
 		return "", errors.New("capture requires a task worktree")
 	}
 	return path, r.ownedTree(ctx, path, string(data))

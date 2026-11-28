@@ -17,7 +17,7 @@ import (
 
 func seedChecksReview(t *testing.T, mode string) *fixture {
 	f := newFixture(t, oneTask(), nil)
-	_, a := seedTaskImplementRun(t, f, "t1")
+	_, a := seedTaskImplementRun(t, f, "T-1")
 	if err := f.e.implement(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func seedChecksReview(t *testing.T, mode string) *fixture {
 	}
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
-	f.provider.set("t1/reviewer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if mode == "requestless_fix" {
 			return rejectReview(), nil
 		}
@@ -60,15 +60,15 @@ func checkTaskChecksRestart(t *testing.T, mode string) {
 	if mode == "review_fail" {
 		check = gateArgs("fail")
 	}
-	patch, _ := json.Marshal(map[string]any{"id": "g1", "update": []any{map[string]any{"id": "t1", "checks": [][]string{check}}}})
+	patch, _ := json.Marshal(map[string]any{"id": "G-1", "update": []any{map[string]any{"id": "T-1", "checks": [][]string{check}}}})
 	if _, err := f.db.UpdateGoal(f.ctx, patch, "human"); err != nil {
 		t.Fatal(err)
 	}
 	f.e = New(f.e.deps)
-	if err := f.e.interruptOpenRuns(f.ctx, f.task("t1")); err != nil {
+	if err := f.e.interruptOpenRuns(f.ctx, f.task("T-1")); err != nil {
 		t.Fatal(err)
 	}
-	a, err := f.e.resume(f.ctx, f.task("t1"))
+	a, err := f.e.resume(f.ctx, f.task("T-1"))
 	if err != nil || a == nil {
 		t.Fatalf("restart: %v", err)
 	}
@@ -77,12 +77,12 @@ func checkTaskChecksRestart(t *testing.T, mode string) {
 	}
 	reviewed := false
 	if mode == "requestless_fix" {
-		f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 			requireText(t, requestText(req), "# Round 2", "# Findings")
 			return rejectedFindingSubmit(), nil
 		})
 	}
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		reviewed = true
 		checkUpdatedCheckReview(t, f, req, check)
 		return passPacketReview(req), nil
@@ -94,7 +94,7 @@ func checkTaskChecksRestart(t *testing.T, mode string) {
 		t.Fatalf("updated check review: %v, reviewed=%v", err, reviewed)
 	}
 	// A restart reruns candidate checks before review on the resumed round's candidate.
-	runs := runsAt(f.runs("t1"), "review")
+	runs := runsAt(f.runs("T-1"), "review")
 	if len(runs) != 2 || runs[0].CandidateCommit != runs[1].CandidateCommit {
 		t.Fatal("updated candidate checks did not run on the same candidate", runs)
 	}
@@ -102,7 +102,7 @@ func checkTaskChecksRestart(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	f.e = New(f.e.deps)
-	if _, err := f.e.resume(f.ctx, f.task("t1")); err != nil {
+	if _, err := f.e.resume(f.ctx, f.task("T-1")); err != nil {
 		t.Fatalf("second restart after updated checks: %v", err)
 	}
 }
@@ -118,7 +118,7 @@ func bubblecheckEarlierCheckResults(t *testing.T) {
 	f.base = f.commit(map[string]string{"pkg/cause.go": "bad\n"})
 	f.moveMain(f.base)
 
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		check := gateArgs("content", "pkg/cause.go", "fixed\n")
 		if n == 1 {
 			check = append(check, "pkg/cause_test.go")
@@ -133,7 +133,7 @@ func bubblecheckEarlierCheckResults(t *testing.T) {
 			toolCall("submit", map[string]any{"summary": "Check current candidate", "tests_run": []string{}, "dispositions": dispositions,
 				"adjacent": []agent.Adjacent{{File: "pkg/cause.go", Rule: "2a", Reason: "cause", Check: check}}})), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n < 2 {
 			if n == 1 {
 				return rejectReview(1), nil
@@ -142,7 +142,7 @@ func bubblecheckEarlierCheckResults(t *testing.T) {
 		}
 		// Each round runs its candidate checks again with that round's check input, so this packet names this
 		// round's own results and never an earlier round's.
-		reviews := runsAt(f.runs("t1"), "review")
+		reviews := runsAt(f.runs("T-1"), "review")
 		if len(reviews) != 3 {
 			t.Fatalf("candidate checks did not run once per round: %+v", reviews)
 		}
@@ -162,7 +162,7 @@ func bubblecheckEarlierCheckResults(t *testing.T) {
 		return passReview(1), nil
 	})
 	f.done()
-	if f.provider.count("t1/reviewer") != 4 || f.task("t1").Attempt != 1 {
+	if f.provider.count("T-1/reviewer") != 4 || f.task("T-1").Attempt != 1 {
 		t.Fatal("A/B/A review did not complete in one attempt")
 	}
 }
@@ -185,7 +185,7 @@ func currentChecksID(t *testing.T, packet string) string {
 
 func checkUpdatedCheckReview(t *testing.T, f *fixture, req codex.Request, check []string) {
 	t.Helper()
-	rows := runsAt(f.runs("t1"), "review")
+	rows := runsAt(f.runs("T-1"), "review")
 	if len(rows) == 0 || strings.Contains(requestText(req), "OLD CHECK CONTEXT") {
 		t.Fatalf("review reused an old candidate check or conversation: reviews=%d packet=%s", len(rows), requestText(req))
 	}
@@ -207,7 +207,7 @@ func checkReusedReviewRestart(t *testing.T, current string) {
 	tasks := oneTask()
 	tasks[0].Checks = [][]string{gateArgs("pass", "A")}
 	f := newFixture(t, tasks, nil)
-	_, a := seedTaskImplementRun(t, f, "t1")
+	_, a := seedTaskImplementRun(t, f, "T-1")
 	if err := f.e.implement(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func checkReusedReviewRestart(t *testing.T, current string) {
 	setReviewTaskChecks(t, f, a, "A")
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
-	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			requireText(t, requestText(req), `["fixture","pass","A"]`)
 			return response(codex.Item{Kind: "message", Role: "assistant", Text: "REVIEW USED A"}), nil
@@ -246,14 +246,14 @@ func checkReusedReviewRestart(t *testing.T, current string) {
 	}
 	setReviewTaskChecks(t, f, a, current)
 	f.e = New(f.e.deps)
-	a, err = f.e.resume(f.ctx, f.task("t1"))
+	a, err = f.e.resume(f.ctx, f.task("T-1"))
 	if err != nil || a == nil {
 		t.Fatalf("restart reused review: %v", err)
 	}
 	if _, err := f.e.resumeTree(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		// A restart reopens the round from capture, so the interrupted review is never carried.
 		if strings.Contains(requestText(req), "REVIEW USED A") {
 			t.Error("restart inherited an interrupted review")
@@ -268,11 +268,11 @@ func checkReusedReviewRestart(t *testing.T, current string) {
 }
 
 func setReviewTaskChecks(t *testing.T, f *fixture, a *attemptState, name string) {
-	patch, _ := json.Marshal(map[string]any{"id": "g1", "update": []any{map[string]any{"id": "t1", "checks": [][]string{gateArgs("pass", name)}}}})
+	patch, _ := json.Marshal(map[string]any{"id": "G-1", "update": []any{map[string]any{"id": "T-1", "checks": [][]string{gateArgs("pass", name)}}}})
 	if _, err := f.db.UpdateGoal(f.ctx, patch, "human"); err != nil {
 		t.Fatal(err)
 	}
-	a.task = f.task("t1")
+	a.task = f.task("T-1")
 	if err := f.e.taskPacket(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
@@ -296,12 +296,12 @@ func checkReadOutputGateResult(t *testing.T, stage string) {
 		f.setGate(gateArgs("large", "t1.txt"))
 	}
 
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0, 1:
 			return writeSubmit("t1.txt", "broken\n"), nil
 		case 2:
-			task := f.task("t1")
+			task := f.task("T-1")
 			if task.Attempt != 2 {
 				t.Errorf("expected a new attempt, got %d", task.Attempt)
 			}
@@ -330,7 +330,7 @@ func checkReadOutputGateResult(t *testing.T, stage string) {
 		}
 	})
 	f.done()
-	if task := f.task("t1"); task.Attempt != 2 || f.provider.count("t1/implementer") != 4 {
+	if task := f.task("T-1"); task.Attempt != 2 || f.provider.count("T-1/implementer") != 4 {
 		t.Fatalf("gate repair did not finish in the new attempt: %+v", task)
 	}
 }

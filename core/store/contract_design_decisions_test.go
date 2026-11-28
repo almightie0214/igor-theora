@@ -390,13 +390,13 @@ func checkRegisterCardAnswer(t *testing.T) {
 				drafts, err := s.DesignDrafts(ctx, chat)
 				designError(t, err, nil)
 				var goals int
-				designError(t, s.db.QueryRow(`SELECT count(*) FROM goals WHERE id='ready'`).Scan(&goals), nil)
-				if (goals == 1) != (option == "go") || (drafts[0].GoalID == "ready") != (option == "go") {
+				designError(t, s.db.QueryRow(`SELECT count(*) FROM goals WHERE id='G-1'`).Scan(&goals), nil)
+				if (goals == 1) != (option == "go") || (drafts[0].GoalID == "G-1") != (option == "go") {
 					t.Fatal("registration outcome", goals, drafts)
 				}
 				want := "등록하지 않았습니다. 초안 패널이나 알림의 등록 버튼으로 나중에 등록할 수 있습니다."
 				if option == "go" {
-					want = "Goal ready를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)."
+					want = "Goal G-1를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)."
 				}
 				assertRegisterAnswerDelivery(t, s, d, note, want)
 				again, err := s.AnswerDesignChoice(ctx, chat, source, answers, input, at)
@@ -458,7 +458,7 @@ func checkRegisterCardNotReady(t *testing.T) {
 				t.Fatal("refusal changed state", after, turnsAfter, draftsAfter)
 			}
 			var count int
-			designError(t, s.db.QueryRow(`SELECT count(*) FROM goals WHERE id='ready'`).Scan(&count), nil)
+			designError(t, s.db.QueryRow(`SELECT count(*) FROM goals WHERE id='G-1'`).Scan(&count), nil)
 			if count != 0 {
 				t.Fatal("refused answer registered Goal")
 			}
@@ -555,7 +555,7 @@ func checkRegisterCardAtomic(t *testing.T) {
 	drafts, err := s.DesignDrafts(ctx, chat)
 	designError(t, err, nil)
 	var count int
-	designError(t, s.db.QueryRow(`SELECT count(*) FROM goals WHERE id='ready'`).Scan(&count), nil)
+	designError(t, s.db.QueryRow(`SELECT count(*) FROM goals WHERE id='G-1'`).Scan(&count), nil)
 	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turnsBefore, turnsAfter) || drafts[0].GoalID != "" || count != 0 {
 		t.Fatal("partial card registration", after, turnsAfter, drafts, count)
 	}

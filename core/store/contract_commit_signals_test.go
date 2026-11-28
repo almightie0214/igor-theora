@@ -71,7 +71,7 @@ func checkNoticeShutdown(t *testing.T, s *Store, ctx context.Context, notices ch
 		t.Fatal(err)
 	}
 	// Close joins the notifier, so a finite drain proves rollback emitted no goal notice.
-	if _, err := s.db.Exec("UPDATE tasks SET spec='last commit' WHERE id='a'"); err != nil {
+	if _, err := s.db.Exec("UPDATE tasks SET spec='last commit' WHERE id='T-1'"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -99,7 +99,7 @@ func visibleNotice(path string) error {
 		return err
 	}
 	var title string
-	err = ro.db.QueryRow("SELECT title FROM tasks WHERE id='a'").Scan(&title)
+	err = ro.db.QueryRow("SELECT title FROM tasks WHERE id='T-1'").Scan(&title)
 	if title != "committed" {
 		err = errors.Join(err, errors.New("notice preceded visible commit"))
 	}
@@ -121,7 +121,7 @@ func commitNoticeChanges(t *testing.T, s *Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec("UPDATE tasks SET title='committed' WHERE id='a'; UPDATE tasks SET spec='changed' WHERE id='a'"); err != nil {
+	if _, err := tx.Exec("UPDATE tasks SET title='committed' WHERE id='T-1'; UPDATE tasks SET spec='changed' WHERE id='T-1'"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {

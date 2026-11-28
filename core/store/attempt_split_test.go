@@ -13,7 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-const splitChildren = `[{"id":"small","title":"Small","spec":"extract boundary","deps":["outside/parked"],"touches":["core/a.go"],"allowed":["core/"],"checks":[["go","test","./core/graph"]]},{"id":"next","title":"Next","spec":"use boundary","deps":["small"],"touches":["core/b.go"]}]`
+const splitChildren = `[{"title":"Small","spec":"extract boundary","deps":["G-1/T-2"],"touches":["core/a.go"],"allowed":["core/"],"checks":[["go","test","./core/graph"]]},{"title":"Next","spec":"use boundary","deps":["1"],"touches":["core/b.go"]}]`
 
 func TestAttemptSplit(t *testing.T) {
 	for _, existing := range []bool{false, true} {
@@ -35,11 +35,11 @@ func newSplitStore(t *testing.T, path string, existing bool) (*Store, graph.Task
 	}
 	t.Cleanup(func() { s.Close() })
 	ctx := context.Background()
-	outside := `{"id":"outside","title":"Outside","spec":"unrelated","tasks":[{"id":"old","title":"Old","spec":"done","touches":["old/"]},{"id":"parked","title":"Parked","spec":"wait","touches":["parked/"]},{"id":"other","title":"Other","spec":"independent","touches":["other/"]}]}`
-	original := `{"id":"g","title":"Goal","spec":"original result","tasks":[{"id":"a","title":"Original","spec":"original outcome and completion tests","deps":["outside/old"],"touches":["core/"],"allowed":["core/"],"checks":[ ["go", "test", "./core/graph"] ],"brief":{"why":"why", "what":"<result>", "how":"how"}}%s]}`
+	outside := `{"title":"Outside","spec":"unrelated","tasks":[{"title":"Old","spec":"done","touches":["old/"]},{"title":"Parked","spec":"wait","touches":["parked/"]},{"title":"Other","spec":"independent","touches":["other/"]}]}`
+	original := `{"title":"Goal","spec":"original result","tasks":[{"title":"Original","spec":"original outcome and completion tests","deps":["G-1/T-1"],"touches":["core/"],"allowed":["core/"],"checks":[ ["go", "test", "./core/graph"] ],"brief":{"why":"why", "what":"<result>", "how":"how"}}%s]}`
 	additional := ""
 	if existing {
-		additional = `,{"id":"before","title":"Before","spec":"keep","touches":["before/"]}`
+		additional = `,{"title":"Before","spec":"keep","touches":["before/"]}`
 	}
 	original = strings.Replace(original, "%s", additional, 1)
 	for _, data := range []string{outside, original} {
@@ -51,16 +51,16 @@ func newSplitStore(t *testing.T, path string, existing bool) (*Store, graph.Task
 			t.Fatal(err)
 		}
 	}
-	old := graph.TaskRef{GoalID: "outside", ID: "old"}
+	old := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	moveTask(t, s, old, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, old, graph.Event{Kind: graph.AttemptMerged, Commit: "old-commit"})
-	if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "tasks", Action: "start", Targets: []string{"g/a", "outside/other"}, ExpectedGeneration: 0}); err != nil {
+	if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "tasks", Action: "start", Targets: []string{"G-2/T-5", "G-1/T-3"}, ExpectedGeneration: 0}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`UPDATE goals SET priority=CASE WHEN id='g' THEN 3 ELSE 5 END WHERE id IN ('g','outside')`); err != nil {
+	if _, err := s.db.Exec(`UPDATE goals SET priority=CASE WHEN id='G-2' THEN 3 ELSE 5 END WHERE id IN ('G-2','G-1')`); err != nil {
 		t.Fatal(err)
 	}
-	ref := graph.TaskRef{GoalID: "g", ID: "a"}
+	ref := graph.TaskRef{GoalID: "G-2", ID: "T-5"}
 	moveTask(t, s, ref, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	return s, ref
@@ -115,7 +115,7 @@ func checkAttemptSplitStored(t *testing.T, existing bool) {
 		t.Fatal(err)
 	}
 	source, decision := storedSplitChoice(t, s, ref, splitChildren)
-	otherBefore := splitOtherState(t, s)
+	otherBefore := splitOtherState(t, s, existing)
 	control, err := s.ExecutionControl(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -143,15 +143,17 @@ func checkAttemptSplitStored(t *testing.T, existing bool) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("original outcome/checks changed: got %+v want %+v", got, want)
 	}
-	checkAttemptSplitGraph(t, s)
-	if splitOtherState(t, s) != otherBefore {
+	checkAttemptSplitGraph(t, s, existing)
+	if splitOtherState(t, s, existing) != otherBefore {
 		t.Fatal("unrelated selection/order changed")
 	}
+	reviewID := "T-8"
 	selectedReview := int64(1)
 	if existing {
+		reviewID = "T-7"
 		selectedReview = 0
 	}
-	inputCount(t, s.db, `SELECT COUNT(*) FROM tasks WHERE goal_id='g' AND id='goal-review' AND execution_selected=1`, selectedReview)
+	inputCount(t, s.db, `SELECT COUNT(*) FROM tasks WHERE goal_id='G-2' AND id='`+reviewID+`' AND execution_selected=1`, selectedReview)
 	before := executionCommandSnapshot(t, s)
 	if err := s.ApplyAttemptSplit(ctx, ref, source, decision, designAt()); err != nil {
 		t.Fatal("duplicate", err)
@@ -162,28 +164,32 @@ func checkAttemptSplitStored(t *testing.T, existing bool) {
 	inputCount(t, s.db, `SELECT COUNT(*) FROM attempt_advice WHERE applied_decision IS NOT NULL`, 1)
 }
 
-func checkAttemptSplitGraph(t *testing.T, s *Store) {
+func checkAttemptSplitGraph(t *testing.T, s *Store, existing bool) {
 	ctx := context.Background()
-	for _, id := range []string{"small", "next"} {
-		task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: id})
+	smallID, nextID, reviewID := "T-6", "T-7", "T-8"
+	if existing {
+		smallID, nextID, reviewID = "T-8", "T-9", "T-7"
+	}
+	for _, id := range []string{smallID, nextID} {
+		task, err := s.Task(ctx, graph.TaskRef{GoalID: "G-2", ID: id})
 		if err != nil || task.Status != graph.Pending || task.Attempt != 0 {
 			t.Fatal(task, err)
 		}
-		inputCount(t, s.db, `SELECT COUNT(*) FROM tasks WHERE goal_id='g' AND id='`+id+`' AND execution_selected=1`, 1)
+		inputCount(t, s.db, `SELECT COUNT(*) FROM tasks WHERE goal_id='G-2' AND id='`+id+`' AND execution_selected=1`, 1)
 	}
-	edges, err := s.Edges(ctx, "g")
+	edges, err := s.Edges(ctx, "G-2")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, edge := range []graph.Edge{
-		{GoalID: "g", FromGoal: "outside", From: "old", To: "a"},
-		{GoalID: "g", FromGoal: "outside", From: "parked", To: "small"},
-		{GoalID: "g", FromGoal: "g", From: "small", To: "next"},
-		{GoalID: "g", FromGoal: "g", From: "small", To: "a"},
-		{GoalID: "g", FromGoal: "g", From: "next", To: "a"},
-		{GoalID: "g", FromGoal: "g", From: "a", To: "goal-review"},
-		{GoalID: "g", FromGoal: "g", From: "small", To: "goal-review"},
-		{GoalID: "g", FromGoal: "g", From: "next", To: "goal-review"},
+		{GoalID: "G-2", FromGoal: "G-1", From: "T-1", To: "T-5"},
+		{GoalID: "G-2", FromGoal: "G-1", From: "T-2", To: smallID},
+		{GoalID: "G-2", FromGoal: "G-2", From: smallID, To: nextID},
+		{GoalID: "G-2", FromGoal: "G-2", From: smallID, To: "T-5"},
+		{GoalID: "G-2", FromGoal: "G-2", From: nextID, To: "T-5"},
+		{GoalID: "G-2", FromGoal: "G-2", From: "T-5", To: reviewID},
+		{GoalID: "G-2", FromGoal: "G-2", From: smallID, To: reviewID},
+		{GoalID: "G-2", FromGoal: "G-2", From: nextID, To: reviewID},
 	} {
 		found := false
 		for _, got := range edges {
@@ -193,16 +199,20 @@ func checkAttemptSplitGraph(t *testing.T, s *Store) {
 			t.Fatal("missing edge", edge, edges)
 		}
 	}
-	review, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "goal-review"})
-	if err != nil || review.Status != graph.Pending || !graph.CoversPath(review.Touches, "core/a.go") {
+	review, err := s.Task(ctx, graph.TaskRef{GoalID: "G-2", ID: reviewID})
+	if err != nil || !review.GoalReview || review.Status != graph.Pending || !graph.CoversPath(review.Touches, "core/a.go") {
 		t.Fatal(review, err)
 	}
 }
 
-func splitOtherState(t *testing.T, s *Store) string {
+func splitOtherState(t *testing.T, s *Store, existing bool) string {
+	where := `goal_id='G-1'`
+	if existing {
+		where += ` OR (goal_id='G-2' AND id='T-6')`
+	}
 	var data string
 	err := s.db.QueryRow(`SELECT json_array(
- (SELECT json_group_array(json_array(goal_id,id,status,attempt,execution_selected,command_generation,seq)) FROM (SELECT * FROM tasks WHERE goal_id='outside' OR (goal_id='g' AND id='before') ORDER BY goal_id,id)),
+ (SELECT json_group_array(json_array(goal_id,id,status,attempt,execution_selected,command_generation,seq)) FROM (SELECT * FROM tasks WHERE ` + where + ` ORDER BY goal_id,id)),
  (SELECT json_group_array(json_array(id,first_request_order,priority,seq)) FROM (SELECT * FROM goals ORDER BY id)))`).Scan(&data)
 	if err != nil {
 		t.Fatal(err)
@@ -215,29 +225,29 @@ func checkAttemptSplitRefusals(t *testing.T) {
 		name, children, mutation              string
 		compare, wrongSource, missingDecision bool
 	}{
-		{name: "duplicate ids", children: strings.TrimSuffix(splitChildren, "]") + `,{"id":"small","title":"Again","spec":"same","touches":["core/"]}]`},
-		{name: "id collision", children: `[{"id":"before","title":"Again","spec":"replace","touches":["core/"]}]`},
+		{name: "child with id", children: `[{"id":"T-8","title":"Again","spec":"same","touches":["core/"]}]`},
+		{name: "out of range dep", children: `[{"title":"Again","spec":"replace","deps":["2"],"touches":["core/"]}]`},
 		{name: "other failure decision", wrongSource: true},
 		{name: "missing decision", missingDecision: true},
-		{name: "local cycle", children: strings.Replace(splitChildren, `outside/parked`, `a`, 1)},
-		{name: "cross Goal cycle", mutation: `INSERT INTO task_edges(goal_id,from_goal,from_task,to_task) VALUES('outside','g','a','parked')`},
-		{name: "done", mutation: `UPDATE tasks SET status='done',merged_commit='done' WHERE goal_id='g' AND id='a'`},
-		{name: "review started", mutation: `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at) VALUES('g','goal-review',0,0,'goal_review','running','2026-01-01T00:00:00Z')`},
-		{name: "Task definition", mutation: `UPDATE tasks SET spec='changed' WHERE goal_id='g' AND id='a'`},
-		{name: "Goal definition", mutation: `UPDATE goals SET spec='changed' WHERE id='g'`},
-		{name: "generation", mutation: `UPDATE tasks SET command_generation=command_generation+1 WHERE goal_id='g' AND id='a'`},
-		{name: "stop", mutation: `UPDATE tasks SET execution_selected=0 WHERE goal_id='g' AND id='a'`},
+		{name: "local cycle", children: strings.Replace(splitChildren, `G-1/T-2`, `T-5`, 1)},
+		{name: "cross Goal cycle", mutation: `INSERT INTO task_edges(goal_id,from_goal,from_task,to_task) VALUES('G-1','G-2','T-5','T-2')`},
+		{name: "done", mutation: `UPDATE tasks SET status='done',merged_commit='done' WHERE goal_id='G-2' AND id='T-5'`},
+		{name: "review started", mutation: `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at) VALUES('G-2','T-7',0,0,'goal_review','running','2026-01-01T00:00:00Z')`},
+		{name: "Task definition", mutation: `UPDATE tasks SET spec='changed' WHERE goal_id='G-2' AND id='T-5'`},
+		{name: "Goal definition", mutation: `UPDATE goals SET spec='changed' WHERE id='G-2'`},
+		{name: "generation", mutation: `UPDATE tasks SET command_generation=command_generation+1 WHERE goal_id='G-2' AND id='T-5'`},
+		{name: "stop", mutation: `UPDATE tasks SET execution_selected=0 WHERE goal_id='G-2' AND id='T-5'`},
 		{name: "compare", compare: true},
-		{name: "other Goal addition", children: `[{"id":"small","goal_id":"outside","title":"bad","spec":"bad","touches":["core/"]}]`},
-		{name: "automatic review supplied", children: `[{"id":"goal-review","title":"bad","spec":"bad","touches":["core/"]}]`},
+		{name: "other Goal addition", children: `[{"goal_id":"G-1","title":"bad","spec":"bad","touches":["core/"]}]`},
+		{name: "self dep", children: `[{"title":"bad","spec":"bad","deps":["1"],"touches":["core/"]}]`},
 		{name: "applied note error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF applied_decision ON attempt_advice BEGIN SELECT RAISE(ABORT,'note failed'); END`},
-		{name: "selection error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF execution_selected ON tasks WHEN NEW.id='small' BEGIN SELECT RAISE(ABORT,'selection failed'); END`},
+		{name: "selection error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF execution_selected ON tasks WHEN NEW.id='T-8' BEGIN SELECT RAISE(ABORT,'selection failed'); END`},
 		{name: "generation error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'generation failed'); END`},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "refuse.sqlite3"), true)
 			if row.compare {
-				if _, err := s.db.Exec(`UPDATE tasks SET compare='fixed arm' WHERE goal_id='g' AND id='a'`); err != nil {
+				if _, err := s.db.Exec(`UPDATE tasks SET compare='fixed arm' WHERE goal_id='G-2' AND id='T-5'`); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -337,12 +347,12 @@ func splitSpecOwnershipCases(base, i1, i2, i3 string) []splitSpecCase {
 		}},
 		{name: "human spec edit becomes new base", steps: []splitSpecStep{
 			{integration: i1, wantSpec: base + "\n\n" + i1},
-			{updatePatch: `{"id":"g","update":[{"id":"a","spec":"human edited spec"}]}`},
+			{updatePatch: `{"id":"G-2","update":[{"id":"T-5","spec":"human edited spec"}]}`},
 			{integration: i2, wantSpec: "human edited spec\n\n" + i2},
 		}},
 		{name: "human spec ending with prior integration is preserved", steps: []splitSpecStep{
 			{integration: i1, wantSpec: base + "\n\n" + i1},
-			{updatePatch: `{"id":"g","update":[{"id":"a","spec":"human base\n\n` + i1 + `"}]}`},
+			{updatePatch: `{"id":"G-2","update":[{"id":"T-5","spec":"human base\n\n` + i1 + `"}]}`},
 			{integration: i2, wantSpec: "human base\n\n" + i1 + "\n\n" + i2},
 		}},
 		{name: "original ending with I1 strips only trailing layer", initialSpec: base + "\n\n" + i1, steps: []splitSpecStep{
@@ -351,23 +361,23 @@ func splitSpecOwnershipCases(base, i1, i2, i3 string) []splitSpecCase {
 		}},
 		{name: "original ending with I1 reverted by human appends", initialSpec: base + "\n\n" + i1, steps: []splitSpecStep{
 			{integration: i1, wantSpec: base + "\n\n" + i1 + "\n\n" + i1},
-			{updatePatch: `{"id":"g","update":[{"id":"a","spec":"` + base + `\n\n` + i1 + `"}]}`},
+			{updatePatch: `{"id":"G-2","update":[{"id":"T-5","spec":"` + base + `\n\n` + i1 + `"}]}`},
 			{integration: i2, wantSpec: base + "\n\n" + i1 + "\n\n" + i2},
 		}},
 		{name: "human revert to same spec value takes ownership", steps: []splitSpecStep{
 			{integration: i1, wantSpec: base + "\n\n" + i1},
-			{updatePatch: `{"id":"g","update":[{"id":"a","spec":"temporary spec"}]}`},
-			{updatePatch: `{"id":"g","update":[{"id":"a","spec":"` + base + `\n\n` + i1 + `"}]}`},
+			{updatePatch: `{"id":"G-2","update":[{"id":"T-5","spec":"temporary spec"}]}`},
+			{updatePatch: `{"id":"G-2","update":[{"id":"T-5","spec":"` + base + `\n\n` + i1 + `"}]}`},
 			{integration: i2, wantSpec: base + "\n\n" + i1 + "\n\n" + i2},
 		}},
 		{name: "designer spec edit becomes new base", steps: []splitSpecStep{
 			{integration: i1, wantSpec: base + "\n\n" + i1},
-			{updatePatch: `{"id":"g","update":[{"id":"a","spec":"designer spec"}]}`, updateBy: "designer"},
+			{updatePatch: `{"id":"G-2","update":[{"id":"T-5","spec":"designer spec"}]}`, updateBy: "designer"},
 			{integration: i2, wantSpec: "designer spec\n\n" + i2},
 		}},
 		{name: "non-spec updates keep engine ownership", steps: []splitSpecStep{
 			{integration: i1, wantSpec: base + "\n\n" + i1},
-			{updatePatch: `{"id":"g","update":[{"id":"a","title":"Renamed","brief":{"why":"w2","what":"x2","how":"h2"},"allowed":["core/","extra/"]}]}`},
+			{updatePatch: `{"id":"G-2","update":[{"id":"T-5","title":"Renamed","brief":{"why":"w2","what":"x2","how":"h2"},"allowed":["core/","extra/"]}]}`},
 			{integration: i2, wantSpec: base + "\n\n" + i2},
 		}},
 	}
@@ -397,7 +407,7 @@ func splitSpecFallbackCases(base, i1, i2 string) []splitSpecCase {
 		}},
 		{name: "changed spec mismatch appends", steps: []splitSpecStep{
 			{integration: i1, wantSpec: base + "\n\n" + i1},
-			{mutateSQL: "UPDATE tasks SET spec='unrecorded spec\n\n" + i1 + "' WHERE goal_id='g' AND id='a'"},
+			{mutateSQL: "UPDATE tasks SET spec='unrecorded spec\n\n" + i1 + "' WHERE goal_id='G-2' AND id='T-5'"},
 			{integration: i2, wantSpec: "unrecorded spec\n\n" + i1 + "\n\n" + i2},
 		}},
 		{name: "non-split engine event appends", steps: []splitSpecStep{
@@ -449,11 +459,14 @@ func applySplitLayerStep(t *testing.T, s *Store, ref graph.TaskRef, prevChild st
 		moveTask(t, s, ref, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 		moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	}
-	childID := fmt.Sprintf("part-%d", index)
-	touch := fmt.Sprintf("core/%s.go", childID)
-	children := fmt.Sprintf(`[{"id":%q,"title":"Part","spec":"step work","touches":[%q]}]`, childID, touch)
+	touch := fmt.Sprintf("core/part-%d.go", index)
+	children := fmt.Sprintf(`[{"title":"Part %d","spec":"step work","touches":[%q]}]`, index, touch)
 	source, decision := storedSplitChoiceSpec(t, s, ref, children, step.integration)
 	eventsBefore := specChangeEventCount(t, s, ref)
+	beforeTasks, err := s.Tasks(ctx, ref.GoalID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := s.ApplyAttemptSplit(ctx, ref, source, decision, designAt()); err != nil {
 		t.Fatal(err)
 	}
@@ -471,25 +484,45 @@ func applySplitLayerStep(t *testing.T, s *Store, ref graph.TaskRef, prevChild st
 	if !step.noSpecEvent && eventsAfter != eventsBefore+1 {
 		t.Fatalf("step %d: spec change events=%d; want %d", index, eventsAfter, eventsBefore+1)
 	}
+	childID := newlyAddedOrdinaryTask(t, s, ref.GoalID, beforeTasks)
 	checkSplitStepGraph(t, s, childID, touch)
 	return childID
 }
 
+func newlyAddedOrdinaryTask(t *testing.T, s *Store, goalID string, before []graph.Task) string {
+	t.Helper()
+	seen := make(map[string]bool, len(before))
+	for _, task := range before {
+		seen[task.ID] = true
+	}
+	after, err := s.Tasks(context.Background(), goalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range after {
+		if !seen[task.ID] && !task.GoalReview {
+			return task.ID
+		}
+	}
+	t.Fatalf("no newly added ordinary task in %+v", after)
+	return ""
+}
+
 func checkSplitStepGraph(t *testing.T, s *Store, childID, touch string) {
 	ctx := context.Background()
-	child, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: childID})
+	child, err := s.Task(ctx, graph.TaskRef{GoalID: "G-2", ID: childID})
 	if err != nil || child.Status != graph.ReadyStatus || child.Attempt != 0 {
 		t.Fatal(child, err)
 	}
-	inputCount(t, s.db, `SELECT COUNT(*) FROM tasks WHERE goal_id='g' AND id='`+childID+`' AND execution_selected=1`, 1)
-	edges, err := s.Edges(ctx, "g")
+	inputCount(t, s.db, `SELECT COUNT(*) FROM tasks WHERE goal_id='G-2' AND id='`+childID+`' AND execution_selected=1`, 1)
+	edges, err := s.Edges(ctx, "G-2")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []graph.Edge{
-		{GoalID: "g", FromGoal: "g", From: childID, To: "a"},
-		{GoalID: "g", FromGoal: "g", From: childID, To: "goal-review"},
-		{GoalID: "g", FromGoal: "g", From: "a", To: "goal-review"},
+		{GoalID: "G-2", FromGoal: "G-2", From: childID, To: "T-5"},
+		{GoalID: "G-2", FromGoal: "G-2", From: childID, To: "T-7"},
+		{GoalID: "G-2", FromGoal: "G-2", From: "T-5", To: "T-7"},
 	} {
 		found := false
 		for _, got := range edges {
@@ -499,8 +532,8 @@ func checkSplitStepGraph(t *testing.T, s *Store, childID, touch string) {
 			t.Fatalf("missing edge %+v in %+v", want, edges)
 		}
 	}
-	review, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "goal-review"})
-	if err != nil || review.Status != graph.Pending || !graph.CoversPath(review.Touches, touch) {
+	review, err := s.Task(ctx, graph.TaskRef{GoalID: "G-2", ID: "T-7"})
+	if err != nil || !review.GoalReview || review.Status != graph.Pending || !graph.CoversPath(review.Touches, touch) {
 		t.Fatal(review, err)
 	}
 }

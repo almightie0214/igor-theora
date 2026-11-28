@@ -284,10 +284,10 @@ func TestComparisonViews(t *testing.T) {
 
 func caseCompareLaneCost(t *testing.T) {
 	testHome(t)
-	_, s, db := consoleCompareFixture(t, "lane-cost", "source/one")
+	_, s, db := consoleCompareFixture(t, "lane-cost", "G-1/T-1")
 	ctx := context.Background()
-	compareSQL(t, db, "UPDATE tasks SET status='done',attempt=1 WHERE goal_id='theora-compare-lane-cost' AND id='p1-a'")
-	parent, err := s.StartRun(ctx, store.Run{GoalID: "theora-compare-lane-cost", TaskID: "p1-a", Attempt: 1, Round: 1, Stage: "implement", StartedAt: compareAt(1)})
+	compareSQL(t, db, "UPDATE tasks SET status='done',attempt=1 WHERE goal_id='G-2' AND id='T-5'")
+	parent, err := s.StartRun(ctx, store.Run{GoalID: "G-2", TaskID: "T-5", Attempt: 1, Round: 1, Stage: "implement", StartedAt: compareAt(1)})
 	designOK(t, err)
 	for _, usage := range []store.Usage{{Input: 200, CachedInput: 50, Output: 20}, {Input: 300, CachedInput: 70, Output: 30}} {
 		lane, err := s.StartRun(ctx, store.Run{GoalID: store.LanesGoal, TaskID: store.LanesTask, ParentRun: parent, Attempt: 1, Round: 1, Stage: "implement", StartedAt: compareAt(2)})
@@ -297,7 +297,7 @@ func caseCompareLaneCost(t *testing.T) {
 	}
 	appendUsageRow(t, s, parent, compareAt(4), store.Usage{Input: 100, CachedInput: 40, Output: 10})
 	designOK(t, s.FinishRun(ctx, parent, "succeeded", "", "", compareAt(4)))
-	report, err := consoleCompareReport(ctx, s, "lane-cost", compareAt(100))
+	report, err := consoleCompareReport(ctx, s, "G-2", compareAt(100))
 	designOK(t, err)
 	summary := report["summary"].([]compareSummary)
 	compareEqual(t, []any{summary[0].Arm, summary[0].N, summary[0].ImplementUncached, summary[0].ImplementOutput}, []any{"a", 1, 440, 60})
@@ -436,7 +436,7 @@ func caseConsoleRefreshProjection(t *testing.T) {
 		}
 	}
 	var runs []struct{ Events []consoleRow }
-	designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &runs))
+	designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/G-1/T-1")), &runs))
 	if len(runs) != 1 || len(runs[0].Events) != 2 {
 		t.Fatal(runs)
 	}

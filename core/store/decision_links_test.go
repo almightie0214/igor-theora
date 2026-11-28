@@ -298,7 +298,7 @@ func checkDecisionSourceReject(t *testing.T) {
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	run := startInputRun(t, s, ref)
 	d := advisorSourceDecision(t, s, run, designAt())
-	otherRef := graph.TaskRef{GoalID: "g", ID: "b"}
+	otherRef := graph.TaskRef{GoalID: "G-1", ID: "T-2"}
 	if _, err := s.db.Exec(`UPDATE tasks SET status='running',attempt=1 WHERE goal_id=? AND id=?`, otherRef.GoalID, otherRef.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -408,15 +408,15 @@ func checkDecisionSourceRollback(t *testing.T) {
 func checkDecisionSourceQuestionReject(t *testing.T) {
 	for _, row := range []struct{ name, change string }{
 		{"request kind", `UPDATE advisor_requests SET decision_id=(SELECT MIN(id) FROM decisions),question_id=NULL`},
-		{"request parent", `UPDATE runs SET parent_run=(SELECT id FROM runs WHERE task_id='b' LIMIT 1) WHERE stage='advisor'`},
-		{"input source run", `UPDATE task_inputs SET source_run=(SELECT id FROM runs WHERE task_id='b' LIMIT 1)`},
+		{"request parent", `UPDATE runs SET parent_run=(SELECT id FROM runs WHERE task_id='T-2' LIMIT 1) WHERE stage='advisor'`},
+		{"input source run", `UPDATE task_inputs SET source_run=(SELECT id FROM runs WHERE task_id='T-2' LIMIT 1)`},
 		{"input body", `UPDATE task_inputs SET body='wrong'`},
 		{"input kind", `UPDATE task_inputs SET kind='redirect'`},
 		{"different input D", `UPDATE task_inputs SET source_decision=(SELECT MAX(id) FROM decisions)`},
 		{"failed child", `UPDATE runs SET status='failed',failure='provider_unavailable' WHERE stage='advisor'`},
 		{"unconfirmed child", `UPDATE runs SET status='running',finished_at=NULL WHERE stage='advisor'`},
 		{"undelivered answer", `UPDATE task_inputs SET delivered_run=NULL`},
-		{"delivery owner", `UPDATE task_inputs SET delivered_run=(SELECT id FROM runs WHERE task_id='b' LIMIT 1)`},
+		{"delivery owner", `UPDATE task_inputs SET delivered_run=(SELECT id FROM runs WHERE task_id='T-2' LIMIT 1)`},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s := newStore(t)
@@ -424,7 +424,7 @@ func checkDecisionSourceQuestionReject(t *testing.T) {
 			q := decisionSourceQuestion(t, s, run, "question", d.Seq)
 			input := decisionSourceInput(t, s, q, "question", "answer")
 			decisionSourceDeliver(t, s, run, input)
-			decisionViewRecord(t, s, decisionViewRun(t, s, graph.TaskRef{GoalID: "g", ID: "b"}, 1, 0), "other")
+			decisionViewRecord(t, s, decisionViewRun(t, s, graph.TaskRef{GoalID: "G-1", ID: "T-2"}, 1, 0), "other")
 			if _, err := s.db.Exec(row.change); err != nil {
 				t.Fatal(err)
 			}

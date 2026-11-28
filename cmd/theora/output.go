@@ -81,7 +81,7 @@ func statusTable(ctx context.Context, s *store.Store, numbers goalNumberSet, arg
 			}
 		}
 		if shown == 0 {
-			fmt.Fprintln(table, "NO\tID\tSTATUS\tATTEMPT\tSTAGE\tBLOCKED_REASON\tMERGED_COMMIT")
+			fmt.Fprintln(table, "NO\tTITLE\tSTATUS\tATTEMPT\tSTAGE\tBLOCKED_REASON\tMERGED_COMMIT")
 		}
 		shown++
 		if err := statusGoalRows(data, numbers, goal, tasks, status, table); err != nil {
@@ -107,7 +107,7 @@ func statusTableEnd(table *tabwriter.Writer, out io.Writer, shown, done, closed 
 }
 
 func statusGoalRows(data statusTasks, numbers goalNumberSet, goal graph.Goal, tasks []graph.Task, status string, out io.Writer) error {
-	if _, err := fmt.Fprintf(out, "%s\t%s\t%s\t-\t-\t-\t-\n", numbers.Label(goal.Seq), goal.ID, status); err != nil {
+	if _, err := fmt.Fprintf(out, "%s\t%s\t%s\t-\t-\t-\t-\n", numbers.Label(goal.Seq), titleCell(goal.Title), status); err != nil {
 		return err
 	}
 	for _, task := range tasks {
@@ -136,11 +136,15 @@ func hiddenGoals(out io.Writer, done, closed int) error {
 func usageOutput(ctx context.Context, s *store.Store, args []string, out io.Writer, project string) error {
 	goal := ""
 	if len(args) > 0 {
-		id, err := resolveGoalArg(ctx, s, goalNumbers(project), args[0])
-		if err != nil {
-			return err
+		if store.ReservedGoal(args[0]) {
+			goal = args[0]
+		} else {
+			id, err := resolveGoalArg(ctx, s, goalNumbers(project), args[0])
+			if err != nil {
+				return err
+			}
+			goal = id
 		}
-		goal = id
 	}
 	report, err := readUsage(ctx, s, project, goal)
 	if err != nil {
@@ -272,8 +276,20 @@ func taskRow(data statusTasks, task graph.Task, out io.Writer) error {
 		reason = data.stopped[key]
 	}
 	label := taskExecutionLabel(data.control, task, data.tasks[key].Execution, runs, data.engineLive)
-	_, err := fmt.Fprintf(out, "T-%d\t%s/%s\t%s\t%d\t%s\t%s\t%s\n", task.Seq, task.GoalID, task.ID, label, task.Attempt, stage, reasonCell(reason), commitCell(task.MergedCommit))
+	_, err := fmt.Fprintf(out, "T-%d\t%s\t%s\t%d\t%s\t%s\t%s\n", task.Seq, titleCell(task.Title), label, task.Attempt, stage, reasonCell(reason), commitCell(task.MergedCommit))
 	return err
+}
+
+func titleCell(value string) string {
+	value = strings.NewReplacer("\r", " ", "\n", " ", "\t", " ").Replace(strings.TrimSpace(value))
+	if value == "" {
+		return "-"
+	}
+	runes := []rune(value)
+	if len(runes) > 40 {
+		return string(runes[:39]) + "…"
+	}
+	return value
 }
 
 func taskWaits(data statusTasks, task graph.Task) string {
@@ -332,7 +348,7 @@ type logEntry struct {
 }
 
 func logOutput(ctx context.Context, s *store.Store, a arguments, out io.Writer) (int, error) {
-	ref, err := resolveTaskArg(ctx, s, a.values[0])
+	ref, err := resolveTaskArg(ctx, s, goalNumbers(a.project), a.values[0])
 	if err != nil {
 		return 2, err
 	}

@@ -40,7 +40,7 @@ func checkApplyTransitionIsTheOnlyWriter(t *testing.T) {
 			t.Fatalf("invalid transition changed task: %+v %v", after, err)
 		}
 	}
-	dependent := graph.TaskRef{GoalID: "g", ID: "b"}
+	dependent := graph.TaskRef{GoalID: "G-1", ID: "T-2"}
 	if err := s.ApplyTransition(ctx, dependent, graph.Transition{From: graph.Pending, To: graph.ReadyStatus}, time.Now()); err == nil {
 		t.Fatal("accepted unfinished dependencies")
 	}
@@ -56,7 +56,7 @@ func checkApplyTransitionIsTheOnlyWriter(t *testing.T) {
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc123"})
 	moveTask(t, s, dependent, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	var stamp string
-	if err := s.db.QueryRow("SELECT updated_at FROM tasks WHERE id='a'").Scan(&stamp); err != nil || stamp != "2026-10-05T03:00:00Z" {
+	if err := s.db.QueryRow("SELECT updated_at FROM tasks WHERE id='T-1'").Scan(&stamp); err != nil || stamp != "2026-10-05T03:00:00Z" {
 		t.Fatalf("UTC timestamp: %s %v", stamp, err)
 	}
 }
@@ -70,12 +70,12 @@ func checkReopenStateWriter(t *testing.T) {
 	if _, err := s.RecordAttemptAdvice(ctx, ref, run, designAt()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec("UPDATE tasks SET status='blocked',blocked_reason='closed: withdrawn' WHERE goal_id='g' AND id='a'"); err != nil {
+	if _, err := s.db.Exec("UPDATE tasks SET status='blocked',blocked_reason='closed: withdrawn' WHERE goal_id='G-1' AND id='T-1'"); err != nil {
 		t.Fatal(err)
 	}
-	executionCommand(t, s, 0, "task", "start", "g/b")
+	executionCommand(t, s, 0, "task", "start", "G-1/T-2")
 	// Closed predecessors are excluded by start; retain a historical selection.
-	if _, err := s.db.Exec("UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='a'"); err != nil {
+	if _, err := s.db.Exec("UPDATE tasks SET execution_selected=1 WHERE goal_id='G-1' AND id='T-1'"); err != nil {
 		t.Fatal(err)
 	}
 	task, err := s.Task(ctx, ref)
@@ -89,8 +89,8 @@ func checkReopenStateWriter(t *testing.T) {
 	if err := s.ApplyTransition(ctx, ref, tr, designAt()); err != nil {
 		t.Fatal(err)
 	}
-	checkExecutionSelected(t, s, "g", "a", false, 2)
-	checkExecutionSelected(t, s, "g", "b", true, 1)
+	checkExecutionSelected(t, s, "G-1", "T-1", false, 2)
+	checkExecutionSelected(t, s, "G-1", "T-2", true, 1)
 	events, err := s.Events(ctx, run)
 	if err != nil || len(events) != 1 {
 		t.Fatal(events, err)

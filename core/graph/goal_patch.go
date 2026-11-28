@@ -22,8 +22,8 @@ func ParseGoalPatch(data []byte) (GoalPatch, error) {
 	if err = decodeField(fields, "id", "$", &patch.ID); err != nil {
 		return GoalPatch{}, err
 	}
-	if !validID(patch.ID) {
-		return GoalPatch{}, &SpecError{"id", "$.id", "expected lowercase slug of 1-40 characters"}
+	if !ValidGoalID(patch.ID) {
+		return GoalPatch{}, &SpecError{"id", "$.id", "expected G-<n>"}
 	}
 	if raw, ok := fields["goal"]; ok {
 		patch.Goal, err = objectFields(raw, "$.goal", []string{"title", "spec", "summary", "defect_of", "related_goals", "design"})
@@ -34,12 +34,11 @@ func ParseGoalPatch(data []byte) (GoalPatch, error) {
 			return GoalPatch{}, err
 		}
 	}
-	seen := make(map[string]bool)
-	patch.Add, err = parsePatchTasks(patch.ID, fields, "add", seen)
+	patch.Add, err = parsePatchAdd(patch.ID, fields)
 	if err != nil {
 		return GoalPatch{}, err
 	}
-	patch.Update, err = parsePatchTasks(patch.ID, fields, "update", seen)
+	patch.Update, err = parsePatchUpdate(patch.ID, fields, len(patch.Add))
 	return patch, err
 }
 
@@ -63,30 +62,48 @@ func validatePatchGoal(id string, fields map[string]json.RawMessage) error {
 	return err
 }
 
-func parsePatchTasks(goal string, fields map[string]json.RawMessage, key string, seen map[string]bool) ([]map[string]json.RawMessage, error) {
+func parsePatchAdd(goal string, fields map[string]json.RawMessage) ([]map[string]json.RawMessage, error) {
 	var entries []json.RawMessage
-	if err := decodeField(fields, key, "$", &entries); err != nil {
+	if err := decodeField(fields, "add", "$", &entries); err != nil {
 		return nil, err
 	}
-	var out []map[string]json.RawMessage
+	out := make([]map[string]json.RawMessage, 0, len(entries))
 	allowed := []string{"id", "title", "spec", "brief", "touches", "allowed", "checks", "deps"}
-	depKey := "deps"
-	if key == "update" {
-		allowed[len(allowed)-1], depKey = "add_deps", "add_deps"
-		allowed = append(allowed, "drop_deps")
-	}
 	for i, entry := range entries {
-		path := fmt.Sprintf("$.%s[%d]", key, i)
+		path := fmt.Sprintf("$.add[%d]", i)
 		item, err := objectFields(entry, path, allowed)
 		if err != nil {
 			return nil, err
 		}
-		var task Task
-		if key == "update" {
-			task, err = parsePatchTask(goal, item, path)
-		} else {
-			task, _, err = parseTask(goal, entry, path)
+		if _, hasID := item["id"]; hasID {
+			return nil, &SpecError{"id", path + ".id", "added task must not contain id"}
 		}
+		if _, _, err := parseTask(goal, entry, path, i+1, false); err != nil {
+			return nil, err
+		}
+		if err = validatePatchDeps(goal, item, "deps", path, len(entries), i+1); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func parsePatchUpdate(goal string, fields map[string]json.RawMessage, addCount int) ([]map[string]json.RawMessage, error) {
+	var entries []json.RawMessage
+	if err := decodeField(fields, "update", "$", &entries); err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool)
+	out := make([]map[string]json.RawMessage, 0, len(entries))
+	allowed := []string{"id", "title", "spec", "brief", "touches", "allowed", "checks", "add_deps", "drop_deps"}
+	for i, entry := range entries {
+		path := fmt.Sprintf("$.update[%d]", i)
+		item, err := objectFields(entry, path, allowed)
+		if err != nil {
+			return nil, err
+		}
+		task, err := parsePatchTask(goal, item, path)
 		if err != nil {
 			return nil, err
 		}
@@ -94,13 +111,11 @@ func parsePatchTasks(goal string, fields map[string]json.RawMessage, key string,
 			return nil, &SpecError{"task_duplicate", path + ".id", task.ID}
 		}
 		seen[task.ID] = true
-		if err = validatePatchDeps(goal, item, depKey, path); err != nil {
+		if err = validatePatchDeps(goal, item, "add_deps", path, addCount, 0); err != nil {
 			return nil, err
 		}
-		if key == "update" {
-			if err = validatePatchDrops(goal, item, path); err != nil {
-				return nil, err
-			}
+		if err = validatePatchDrops(goal, item, path); err != nil {
+			return nil, err
 		}
 		out = append(out, item)
 	}
@@ -113,6 +128,9 @@ func parsePatchTask(goal string, fields map[string]json.RawMessage, path string)
 	delete(full, "add_deps")
 	delete(full, "drop_deps")
 	delete(full, "allowed")
+	if _, ok := full["id"]; !ok {
+		return Task{}, &SpecError{"id", path + ".id", "expected T-<m>"}
+	}
 	for _, key := range []string{"title", "spec", "touches"} {
 		if _, ok := full[key]; !ok {
 			full[key] = json.RawMessage(`"patch"`)
@@ -132,12 +150,12 @@ func parsePatchTask(goal string, fields map[string]json.RawMessage, path string)
 	if err != nil {
 		return Task{}, err
 	}
-	task, _, err := parseTask(goal, data, path)
+	task, _, err := parseTask(goal, data, path, 1, true)
 	return task, err
 }
 
 func validatePatchDrops(goal string, fields map[string]json.RawMessage, path string) error {
-	if err := validatePatchDeps(goal, fields, "drop_deps", path); err != nil {
+	if err := validatePatchDeps(goal, fields, "drop_deps", path, 0, 0); err != nil {
 		return err
 	}
 	var added, dropped []string
@@ -157,19 +175,40 @@ func validatePatchDrops(goal string, fields map[string]json.RawMessage, path str
 	return nil
 }
 
-func validatePatchDeps(goal string, fields map[string]json.RawMessage, key, path string) error {
+func validatePatchDeps(goal string, fields map[string]json.RawMessage, key, path string, addCount, selfOrd int) error {
 	var deps []string
 	if err := decodeField(fields, key, path, &deps); err != nil {
 		return err
 	}
 	for i, dep := range deps {
-		fromGoal, from, cross := strings.Cut(dep, "/")
-		if !cross {
-			fromGoal, from = goal, dep
-		}
-		if !validID(fromGoal) || !validID(from) || cross && fromGoal == goal {
-			return &SpecError{"deps_format", fmt.Sprintf("%s.%s[%d]", path, key, i), "expected task id or other-goal/task"}
+		at := fmt.Sprintf("%s.%s[%d]", path, key, i)
+		if err := validatePatchDep(goal, dep, at, key != "drop_deps", addCount, selfOrd); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func validatePatchDep(goal, dep, at string, allowOrd bool, addCount, selfOrd int) error {
+	if fromGoal, from, cross := strings.Cut(dep, "/"); cross {
+		if !ValidGoalID(fromGoal) || !ValidTaskID(from) || fromGoal == goal {
+			return &SpecError{"deps_format", at, "expected T-<m>, 1-based add index, or other-goal G-<n>/T-<m>"}
+		}
+		return nil
+	}
+	if ValidTaskID(dep) {
+		return nil
+	}
+	if allowOrd {
+		if ord, ok := ParseOrdinal(dep); ok {
+			if ord == selfOrd {
+				return &SpecError{"self_dependency", at, dep}
+			}
+			if ord > addCount {
+				return &SpecError{"missing_dependency", at, fmt.Sprintf("add index %d out of range 1..%d", ord, addCount)}
+			}
+			return nil
+		}
+	}
+	return &SpecError{"deps_format", at, "expected T-<m>, 1-based add index, or G-<n>/T-<m>"}
 }

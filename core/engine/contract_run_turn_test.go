@@ -69,9 +69,9 @@ func startPreparedAttempt(t *testing.T, f *fixture, chain []string) *attemptStat
 		f.deps.Roles.Implementer = turnTestRole(chain)
 		f.e = New(f.deps)
 	}
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("t1"), nil)
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
 	return a
 }
@@ -79,7 +79,7 @@ func startPreparedAttempt(t *testing.T, f *fixture, chain []string) *attemptStat
 func resumeImplementAttempt(t *testing.T, f *fixture) *attemptState {
 	t.Helper()
 	f.e = New(f.deps)
-	a, err := f.e.resume(f.ctx, f.task("t1"))
+	a, err := f.e.resume(f.ctx, f.task("T-1"))
 	if err != nil || a == nil || a.entry != "implement" {
 		t.Fatalf("resume implement = %+v %v", a, err)
 	}
@@ -90,7 +90,7 @@ func seedImplementRequest(t *testing.T, f *fixture, a *attemptState, model, mark
 	t.Helper()
 	appendRestartEvent(t, f, a.runID, agent.ModelRequest, codex.Request{
 		Model: model,
-		Items: []codex.Item{{Kind: "message", Role: "user", Text: "ID: t1\n" + marker}},
+		Items: []codex.Item{{Kind: "message", Role: "user", Text: "ID: T-1\n" + marker}},
 	}, f.clock.Now())
 	appendRestartEvent(t, f, a.runID, agent.ModelResponse, codex.Response{
 		Provider: "codex", Model: model, Status: "completed",
@@ -160,7 +160,7 @@ func caseRunTurnTreeJudgment(t *testing.T) {
 				designOK(t, os.WriteFile(filepath.Join(a.worktree, "t1.txt"), []byte("no-tree\n"), 0600))
 				designOK(t, f.e.closeStage(f.ctx, a, provErr, ""))
 			case "committed":
-				f.provider.set("t1/a", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+				f.provider.set("T-1/a", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 					if n == 0 {
 						resp := writeSubmit("t1.txt", "round1\n")
 						resp.Provider, resp.Model = "codex", "a"
@@ -168,7 +168,7 @@ func caseRunTurnTreeJudgment(t *testing.T) {
 					}
 					return codex.Response{}, codex.ErrProviderUnavailable
 				})
-				f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) { return rejectReview(), nil })
+				f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) { return rejectReview(), nil })
 				err := f.e.rounds(f.ctx, a)
 				if failure(err) != graph.ProviderUnavailable {
 					t.Fatalf("expected provider_unavailable on round 2: %v", err)
@@ -185,7 +185,7 @@ func caseRunTurnTreeJudgment(t *testing.T) {
 
 func checkMoveNotProgress(t *testing.T) {
 	f, _ := newConflictFixture(t)
-	f.provider.set("t1/a", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/a", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			resp := writeSubmit("base.txt", "candidate\n")
 			resp.Provider, resp.Model = "codex", "a"
@@ -335,12 +335,12 @@ func checkRunTurnAfterSucceeded(t *testing.T) {
 	openRunAndFail(t, f, resumeImplementAttempt(t, f), true, "a", "f2", provErr)
 
 	a3 := resumeImplementAttempt(t, f)
-	f.provider.set("t1/b", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/b", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		resp := writeSubmit("t1.txt", "by-b\n")
 		resp.Provider, resp.Model = "codex", "b"
 		return resp, nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) { return rejectReview(), nil })
+	f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) { return rejectReview(), nil })
 	err := f.e.roundStages(f.ctx, a3)
 	if failure(err) != graph.ReviewRejected {
 		t.Fatalf("expected review_rejected: %v", err)
@@ -392,13 +392,13 @@ func fixedFindingSubmit(summary string) codex.Response {
 func checkRound2SameRoundContinue(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	var resumedReq codex.Request
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
 		return passPacketReview(req), nil
 	})
-	f.provider.set("t1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
 			resp := writeSubmit("t1.txt", "v1\n")
@@ -445,13 +445,13 @@ func checkRound2SameRoundContinue(t *testing.T) {
 func checkPriorRoundRestartContinue(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	var round2Req codex.Request
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
 		return passPacketReview(req), nil
 	})
-	f.provider.set("t1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			resp := writeSubmit("t1.txt", "v1\n")
 			resp.Provider, resp.Model = "codex", "a"
@@ -476,13 +476,13 @@ func checkPriorRoundRestartContinue(t *testing.T) {
 func checkHeadDiffFirstInJobOnly(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	var reqs []codex.Request
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
 		return passPacketReview(req), nil
 	})
-	f.provider.set("t1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		reqs = append(reqs, req)
 		if n == 0 {
 			resp := writeSubmit("t1.txt", "v1\n")
@@ -501,7 +501,7 @@ func checkHeadDiffFirstInJobOnly(t *testing.T) {
 	if strings.Contains(requestText(reqs[1]), "# Files differing from HEAD") || strings.Contains(requestText(reqs[1]), "직전 요청이 끊겼다") {
 		t.Fatalf("same-job round 2 attached ResumeNote/head diff: %s", requestText(reqs[1]))
 	}
-	impls := runsAt(f.runs("t1"), "implement")
+	impls := runsAt(f.runs("T-1"), "implement")
 	if note := runTurnNote(t, f, impls[1].ID); note == nil || note.Entry != "continue" || note.Streak != 0 {
 		t.Fatalf("same-job round 2 note = %+v, want {continue, 0}", note)
 	}
@@ -510,7 +510,7 @@ func checkHeadDiffFirstInJobOnly(t *testing.T) {
 	a2 := startPreparedAttempt(t, f2, []string{"a", "b"})
 	designOK(t, os.WriteFile(filepath.Join(a2.worktree, "dirty.txt"), []byte("leftover\n"), 0600))
 	var dirtyReq codex.Request
-	f2.provider.set("t1/a", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f2.provider.set("T-1/a", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		dirtyReq = req
 		resp := writeSubmit("dirty.txt", "final\n")
 		resp.Provider, resp.Model = "codex", "a"
@@ -589,7 +589,7 @@ func checkStartRunWithoutNoteCrash(t *testing.T) {
 	deliverInputOnRun(t, f, a.runID, "a", "r1-conv")
 	designOK(t, f.e.closeStage(f.ctx, a, context.Canceled, ""))
 
-	crashedID, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "implement", Worktree: a.worktree, BaseCommit: a.base, StartedAt: f.clock.Now()})
+	crashedID, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Round: 1, Stage: "implement", Worktree: a.worktree, BaseCommit: a.base, StartedAt: f.clock.Now()})
 	designOK(t, err)
 	designOK(t, f.db.FinishRun(f.ctx, crashedID, "interrupted", graph.Interrupted, `{}`, f.clock.Now()))
 
@@ -609,7 +609,7 @@ func deliverInputOnRun(t *testing.T, f *fixture, runID int64, model, marker stri
 	for i, in := range pending {
 		ids[i] = in.ID
 	}
-	data, err := json.Marshal(codex.Request{Model: model, Items: []codex.Item{{Kind: "message", Role: "user", Text: "ID: t1\n" + marker}}})
+	data, err := json.Marshal(codex.Request{Model: model, Items: []codex.Item{{Kind: "message", Role: "user", Text: "ID: T-1\n" + marker}}})
 	designOK(t, err)
 	designOK(t, f.db.AppendTaskRequest(f.ctx, runID, string(data), ids, f.clock.Now()))
 	appendRestartEvent(t, f, runID, agent.ModelResponse, codex.Response{Provider: "codex", Model: model, Status: "completed"}, f.clock.Now())
@@ -666,7 +666,7 @@ func caseRunTurnInputRelease(t *testing.T) {
 		deliverInputOnRun(t, f, a.runID, "a", "r1")
 		designOK(t, f.e.closeStage(f.ctx, a, provErr, ""))
 
-		runN, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "implement", Worktree: a.worktree, BaseCommit: a.base, StartedAt: f.clock.Now()})
+		runN, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Round: 1, Stage: "implement", Worktree: a.worktree, BaseCommit: a.base, StartedAt: f.clock.Now()})
 		designOK(t, err)
 		appendRestartEvent(t, f, runN, agent.Note, map[string]any{
 			"model_start": codex.Target{Provider: "codex", Model: "a"},
@@ -784,7 +784,7 @@ func caseRunTurnEventsAndCompare(t *testing.T) {
 		meta := compareMeta{Source: "s/t", Pair: 1, Base: f.base, Arm: "arm", Role: turnTestRole([]string{"arm-a", "arm-b"}), Reviewer: f.deps.Roles.Reviewer, Grader: f.deps.Roles.Reviewer}
 		raw, err := json.Marshal(meta)
 		designOK(t, err)
-		scopeSQL(t, f, `UPDATE tasks SET compare=? WHERE goal_id='g1' AND id='t1'`, string(raw))
+		scopeSQL(t, f, `UPDATE tasks SET compare=? WHERE goal_id='G-1' AND id='T-1'`, string(raw))
 		a := startPreparedAttempt(t, f, []string{"other-a", "other-b"})
 		provErr := &agent.RunError{Failure: string(graph.ProviderUnavailable)}
 		for i := range 3 {
@@ -809,7 +809,7 @@ func checkRunTurnIncident(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	var models, entries []string
 	var hadPrior []bool
-	f.provider.set("t1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
 			models = append(models, req.Model)
@@ -831,7 +831,7 @@ func checkRunTurnIncident(t *testing.T) {
 			return codex.Response{}, codex.ErrProviderUnavailable
 		}
 	})
-	f.provider.set("t1/b", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/b", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		models = append(models, req.Model)
 		hadPrior = append(hadPrior, strings.Contains(joinedRequest(req), "progress"))
 		requireText(t, req.Items[len(req.Items)-1].Text, "# Files differing from HEAD", "t1.txt")
@@ -850,15 +850,15 @@ func checkRunTurnIncident(t *testing.T) {
 			if out.err != nil || out.event.Failure != graph.ProviderUnavailable {
 				t.Fatalf("incident attempt %d = %+v", i+1, out)
 			}
-			f.transition("t1", out.event)
-			f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+			f.transition("T-1", out.event)
+			f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
 			continue
 		}
 		if out.err != nil || out.event.Kind != graph.AttemptMerged {
 			t.Fatalf("incident final attempt = %+v; log=%s", out, f.log.String())
 		}
 	}
-	for _, r := range runsAt(f.runs("t1"), "implement") {
+	for _, r := range runsAt(f.runs("T-1"), "implement") {
 		if n := runTurnNote(t, f, r.ID); n != nil {
 			entries = append(entries, n.Entry)
 		}

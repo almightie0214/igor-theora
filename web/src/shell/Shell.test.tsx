@@ -45,12 +45,12 @@ it('keeps sidebar preference and marks the effective workspace or board destinat
 });
 
 it.each([
-  ['/task/g/t?source=A', 'Goal'],
-  ['/task/g/t?source=A&from=workspace', 'Goal'],
-  ['/task/g/t?source=A&from=other', 'Goal'],
-  ['/task/g/t?source=A&from=tasks', 'Task 보드'],
-  ['/task/g/t?source=A&from=done', '작업 이력'],
-  ['/task/g/t?source=A&from=decisions', '결정'],
+  ['/task/G-1/T-1?source=A', 'Goal'],
+  ['/task/G-1/T-1?source=A&from=workspace', 'Goal'],
+  ['/task/G-1/T-1?source=A&from=other', 'Goal'],
+  ['/task/G-1/T-1?source=A&from=tasks', 'Task 보드'],
+  ['/task/G-1/T-1?source=A&from=done', '작업 이력'],
+  ['/task/G-1/T-1?source=A&from=decisions', '결정'],
 ] as const)('marks %s as active on %s in navigation', (path, expected) => {
   window.history.replaceState(null, '', path);
   render(<Shell><main /></Shell>);

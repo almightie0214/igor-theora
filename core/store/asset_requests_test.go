@@ -30,7 +30,7 @@ func TestAssetRequests(t *testing.T) {
 	}
 	request := assetRequestNote(t, "head", `[{},{}]`)
 	one := assetRequestNote(t, "head", `[{}]`)
-	partial, done, old, wrong, notDone, noRequest := start(ref, 2), start(ref, 2), start(ref, 1), start(ref, 2), start(graph.TaskRef{GoalID: "g", ID: "b"}, 2), start(ref, 2)
+	partial, done, old, wrong, notDone, noRequest := start(ref, 2), start(ref, 2), start(ref, 1), start(ref, 2), start(graph.TaskRef{GoalID: "G-1", ID: "T-2"}, 2), start(ref, 2)
 	second := start(ref, 2)
 	note(partial, request)
 	note(partial, `{"asset_result":{"index":0,"status":"published"}}`)
@@ -48,13 +48,13 @@ func TestAssetRequests(t *testing.T) {
 	note(noRequest, `{"asset_result":{"index":0,"status":"published"}}`)
 	note(noRequest, `{"asset_request":{"commit":"head","manifest":"invalid"}}`)
 	note(second, one)
-	if _, err := s.db.Exec(`UPDATE tasks SET status='running',attempt=2,merged_commit='head' WHERE goal_id='g' AND id='a'`); err != nil {
+	if _, err := s.db.Exec(`UPDATE tasks SET status='running',attempt=2,merged_commit='head' WHERE goal_id='G-1' AND id='T-1'`); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.PendingAssetRequests(ctx); err != nil || len(got) != 0 {
 		t.Fatalf("before done: %+v, %v", got, err)
 	}
-	if _, err := s.db.Exec(`UPDATE tasks SET status='done',attempt=2,merged_commit='head' WHERE goal_id='g' AND id='a'`); err != nil {
+	if _, err := s.db.Exec(`UPDATE tasks SET status='done',attempt=2,merged_commit='head' WHERE goal_id='G-1' AND id='T-1'`); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.PendingAssetRequests(ctx)

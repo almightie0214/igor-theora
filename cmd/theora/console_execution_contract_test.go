@@ -32,12 +32,12 @@ func caseConsoleExecutionScope(t *testing.T) {
 		generation                   int64
 		keys                         []string
 	}{
-		{"task", "start", "g/b", "", 0, []string{"g/a", "g/b"}},
-		{"task", "stop", "g/b", "", 1, []string{"g/a"}},
-		{"project", "auto", "", `,"enabled":true`, 2, []string{"g/a"}},
+		{"task", "start", "G-1/T-2", "", 0, []string{"G-1/T-1", "G-1/T-2"}},
+		{"task", "stop", "G-1/T-2", "", 1, []string{"G-1/T-1"}},
+		{"project", "auto", "", `,"enabled":true`, 2, []string{"G-1/T-1"}},
 		{"project", "stop", "", "", 3, nil},
-		{"project", "start", "", "", 4, []string{"g/a", "g/b", "other/a"}},
-		{"goal", "stop", "g", "", 5, []string{"other/a"}},
+		{"project", "start", "", "", 4, []string{"G-1/T-1", "G-1/T-2", "G-2/T-5"}},
+		{"goal", "stop", "G-1", "", 5, []string{"G-2/T-5"}},
 	} {
 		body := executionBody(id, tc.scope, tc.action, tc.target, tc.generation)
 		body = strings.TrimSuffix(body, "}") + tc.extra + "}"
@@ -58,13 +58,13 @@ func caseConsoleExecutionScope(t *testing.T) {
 	}
 	checkConsoleExecutionRejections(t, h, a, b, id, log)
 	currentID := consoleProjectSources(a).Sources[0].ID
-	out := projectRequest(h, "POST", "/execution", "application/json", executionBody(currentID, "task", "start", "g/a", 0))
+	out := projectRequest(h, "POST", "/execution", "application/json", executionBody(currentID, "task", "start", "G-1/T-1", 0))
 	var response consoleRow
 	if err := json.Unmarshal(out.Body.Bytes(), &response); err != nil || out.Code != 200 || response["accepted"] != true || response["snapshot"] != nil || response["generation"] == nil || response["control"] == nil {
 		t.Fatal(out.Code, out.Body, err)
 	}
-	selectedConsoleExecution(t, sa, "g/a")
-	selectedConsoleExecution(t, sb, "other/a")
+	selectedConsoleExecution(t, sa, "G-1/T-1")
+	selectedConsoleExecution(t, sb, "G-2/T-5")
 	checkConsoleRestart(t, h, a, b, id, sb, wake)
 	log("registered source isolation; strict invalid/terminal/foreign/comparison refusal; Host/Origin: verified")
 }
@@ -81,9 +81,9 @@ func caseConsoleExecutionBatch(t *testing.T) {
 		action            string
 		targets, selected []string
 	}{
-		{"start", []string{"g/b"}, []string{"g/a", "g/b"}},
-		{"start", []string{"other/a"}, []string{"g/a", "g/b", "other/a"}},
-		{"stop", []string{"g/a", "g/b"}, []string{"other/a"}},
+		{"start", []string{"G-1/T-2"}, []string{"G-1/T-1", "G-1/T-2"}},
+		{"start", []string{"G-2/T-5"}, []string{"G-1/T-1", "G-1/T-2", "G-2/T-5"}},
+		{"stop", []string{"G-1/T-1", "G-1/T-2"}, []string{"G-2/T-5"}},
 	} {
 		checkConsoleBatchApply(t, h, sb, id, tc.action, int64(i+1), tc.targets, tc.selected)
 		awaitSignal(t, wake)
@@ -133,7 +133,7 @@ func checkConsoleBatchWake(t *testing.T, h http.Handler, s *store.Store, a, b, i
 		t.Fatal(err)
 	}
 	designOK(t, readyConsoleExecutionAt(b, address))
-	out := consoleProjectPost(h, "/execution", executionTasksBody(id, "stop", 4, "other/a", "g/a"))
+	out := consoleProjectPost(h, "/execution", executionTasksBody(id, "stop", 4, "G-2/T-5", "G-1/T-1"))
 	var value consoleRow
 	if err := json.Unmarshal(out.Body.Bytes(), &value); err != nil {
 		t.Fatal(err)
@@ -148,42 +148,42 @@ func checkConsoleBatchWake(t *testing.T, h http.Handler, s *store.Store, a, b, i
 }
 
 func checkConsoleBatchRejections(t *testing.T, h http.Handler, a, b, id string) {
-	valid := executionTasksBody(id, "stop", 4, "other/a", "g/a")
+	valid := executionTasksBody(id, "stop", 4, "G-2/T-5", "G-1/T-1")
 	for _, tc := range []struct {
 		target string
 		code   int
 	}{
-		{"missing/a", 400}, {"foreign/a", 400}, {"g/done", 409}, {"closed/a", 409},
-		{"theora-compare-test/arm", 400}, {"theora-design/chat", 400},
-		{"g", 400}, {"g/a/extra", 400}, {"", 400}, {"other/a", 400},
+		{"G-99/T-99", 400}, {"G-5/T-8", 400}, {"G-1/T-3", 409}, {"G-3/T-6", 409},
+		{"G-4/T-7", 400}, {store.DesignGoal + "/" + store.DesignTask, 400},
+		{"G-1", 400}, {"G-1/T-1/extra", 400}, {"", 400}, {"G-2/T-5", 400},
 	} {
-		body := executionTasksBody(id, "stop", 4, "other/a", tc.target)
+		body := executionTasksBody(id, "stop", 4, "G-2/T-5", tc.target)
 		assertExecutionRejected(t, h, a, b, "/execution", body, tc.code, t.Logf)
 	}
 	for _, body := range []string{
-		executionTasksBody(id, "restart", 4, "g/a"), executionTasksBody(id, "auto", 4, "g/a"),
+		executionTasksBody(id, "restart", 4, "G-1/T-1"), executionTasksBody(id, "auto", 4, "G-1/T-1"),
 		executionTasksBody(id, "stop", 4), executionTasksBody(id, "stop", 4, []string{}...),
-		strings.Replace(valid, `"targets":["other/a","g/a"]`, `"targets":["other/a",null]`, 1),
-		strings.Replace(valid, `"targets":["other/a","g/a"]`, `"targets":"other/a"`, 1),
+		strings.Replace(valid, `"targets":["G-2/T-5","G-1/T-1"]`, `"targets":["G-2/T-5",null]`, 1),
+		strings.Replace(valid, `"targets":["G-2/T-5","G-1/T-1"]`, `"targets":"G-2/T-5"`, 1),
 		strings.TrimSuffix(valid, "}") + `,"target":""}`, strings.TrimSuffix(valid, "}") + `,"enabled":false}`,
-		strings.TrimSuffix(valid, "}") + `,"targets":["g/a"]}`, strings.TrimSuffix(valid, "}") + `,"TargetS":[]}`,
+		strings.TrimSuffix(valid, "}") + `,"targets":["G-1/T-1"]}`, strings.TrimSuffix(valid, "}") + `,"TargetS":[]}`,
 		strings.Replace(valid, `"scope":"tasks"`, `"scope":"task"`, 1),
 		strings.Replace(valid, `"scope":"tasks"`, `"scope":"project"`, 1),
-		strings.Replace(valid, `"targets":["other/a","g/a"]`, `"target":"g/a","targets":[]`, 1),
-		strings.Replace(valid, `,"targets":["other/a","g/a"]`, ``, 1),
-		strings.TrimSuffix(executionBody(id, "task", "start", "g/a", 4), "}") + `,"targets":[]}`,
+		strings.Replace(valid, `"targets":["G-2/T-5","G-1/T-1"]`, `"target":"G-1/T-1","targets":[]`, 1),
+		strings.Replace(valid, `,"targets":["G-2/T-5","G-1/T-1"]`, ``, 1),
+		strings.TrimSuffix(executionBody(id, "task", "start", "G-1/T-1", 4), "}") + `,"targets":[]}`,
 		strings.Replace(valid, `"expected_generation":4`, `"expected_generation":null`, 1),
-		strings.Replace(valid, `"targets":["other/a","g/a"]`, `"targets":["`+strings.Repeat("x", 64*1024)+`"]`, 1),
+		strings.Replace(valid, `"targets":["G-2/T-5","G-1/T-1"]`, `"targets":["`+strings.Repeat("x", 64*1024)+`"]`, 1),
 	} {
 		assertExecutionRejected(t, h, a, b, "/execution", body, 400, t.Logf)
 	}
-	assertExecutionRejected(t, h, a, b, "/execution", executionTasksBody(id, "stop", 3, "other/a", "g/a"), 409, t.Logf)
+	assertExecutionRejected(t, h, a, b, "/execution", executionTasksBody(id, "stop", 3, "G-2/T-5", "G-1/T-1"), 409, t.Logf)
 	currentID := consoleProjectSources(a).Sources[0].ID
 	assertExecutionRejected(t, h, a, b, "/execution?project="+currentID, valid, 400, t.Logf)
 }
 
 func checkConsoleGoalExecution(t *testing.T, h http.Handler, id string) {
-	out := projectRequest(h, "GET", "/api/goal/g?project="+id, "", "")
+	out := projectRequest(h, "GET", "/api/goal/G-1?project="+id, "", "")
 	var detail struct {
 		Execution map[string]any   `json:"execution"`
 		Tasks     []map[string]any `json:"tasks"`
@@ -214,12 +214,12 @@ func checkConsoleRestart(t *testing.T, h http.Handler, a, b, id string, s *store
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref := graph.TaskRef{GoalID: "g", ID: "a"}
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	consoleTransition(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	for _, tc := range []struct {
 		scope, target string
 		code          int
-	}{{"goal", "g", 400}, {"task", "g/a", 200}} {
+	}{{"goal", "G-1", 400}, {"task", "G-1/T-1", 200}} {
 		beforeB := projectDBImage(t, b)
 		out := projectRequest(h, "POST", "/execution?project="+id, "application/json", executionBody(id, tc.scope, "restart", tc.target, control.Generation))
 		t.Logf("%s restart -> HTTP %d %s", tc.scope, out.Code, out.Body.String())
@@ -236,7 +236,7 @@ func checkConsoleRestart(t *testing.T, h http.Handler, a, b, id string, s *store
 			t.Fatal(out.Body)
 		}
 		awaitSignal(t, wake)
-		selectedConsoleExecution(t, s, "g/a", "other/a")
+		selectedConsoleExecution(t, s, "G-1/T-1", "G-2/T-5")
 	}
 }
 
@@ -277,15 +277,15 @@ func checkConsoleExecutionHTTP(t *testing.T, h http.Handler, body string) {
 }
 
 func checkConsoleExecutionRejections(t *testing.T, h http.Handler, a, b, id string, log func(string, ...any)) {
-	valid := executionBody(id, "task", "start", "g/a", 6)
+	valid := executionBody(id, "task", "start", "G-1/T-1", 6)
 	for _, tc := range []struct {
 		scope, action, target string
 		want                  int
 	}{
-		{"bad", "start", "g/a", 400}, {"task", "bad", "g/a", 400}, {"task", "auto", "g/a", 400},
-		{"goal", "start", "g/a", 400}, {"project", "start", "g", 400}, {"task", "stop", "missing/a", 400}, {"task", "start", "foreign/a", 400},
-		{"task", "start", "g/done", 409}, {"goal", "start", "closed", 409},
-		{"task", "start", "theora-compare-test/arm", 400}, {"task", "stop", "theora-design/chat", 400},
+		{"bad", "start", "G-1/T-1", 400}, {"task", "bad", "G-1/T-1", 400}, {"task", "auto", "G-1/T-1", 400},
+		{"goal", "start", "G-1/T-1", 400}, {"project", "start", "G-1", 400}, {"task", "stop", "G-99/T-99", 400}, {"task", "start", "G-5/T-8", 400},
+		{"task", "start", "G-1/T-3", 409}, {"goal", "start", "G-3", 409},
+		{"task", "start", "G-4/T-7", 400}, {"task", "stop", store.DesignGoal + "/" + store.DesignTask, 400},
 	} {
 		body := executionBody(id, tc.scope, tc.action, tc.target, 6)
 		assertExecutionRejected(t, h, a, b, "/execution", body, tc.want, log)
@@ -296,12 +296,12 @@ func checkConsoleExecutionRejections(t *testing.T, h http.Handler, a, b, id stri
 		strings.Replace(valid, `"expected_generation":6`, `"expected_generation":-1`, 1),
 		strings.Replace(valid, `"expected_generation":6`, `"expected_generation":1.5`, 1),
 		strings.TrimSuffix(valid, "}") + `,"expected_generation":6}`, strings.TrimSuffix(valid, "}") + `,"path":"anything"}`,
-		strings.Replace(valid, `"project"`, `"Project"`, 1), strings.Replace(valid, `"target":"g/a"`, `"target":null`, 1),
+		strings.Replace(valid, `"project"`, `"Project"`, 1), strings.Replace(valid, `"target":"G-1/T-1"`, `"target":null`, 1),
 		valid + ` {}`, strings.TrimSuffix(valid, "}") + `,"enabled":false}`, strings.TrimSuffix(valid, "}") + `,"enabled":null}`,
 	} {
 		assertExecutionRejected(t, h, a, b, "/execution", body, 400, log)
 	}
-	assertExecutionRejected(t, h, a, b, "/execution", executionBody(id, "task", "start", "g/a", 0), 409, log)
+	assertExecutionRejected(t, h, a, b, "/execution", executionBody(id, "task", "start", "G-1/T-1", 0), 409, log)
 	for _, query := range []string{"project=", "project=unknown", "project=" + id + "&project=" + id, "bad=x", "bad=%zz", "project=" + id + ";x=1"} {
 		assertExecutionRejected(t, h, a, b, "/execution?"+query, valid, 400, log)
 	}
@@ -392,7 +392,7 @@ func caseConsoleExecutionProjectStartup(t *testing.T) {
 				return os.Getpid(), func() error { <-wait; return nil }, nil
 			}
 			currentID := consoleProjectSources(a).Sources[0].ID
-			r := httptest.NewRequest("POST", "http://127.0.0.1:1234/execution", strings.NewReader(executionBody(currentID, "task", "start", "g/a", 0))).WithContext(ctx)
+			r := httptest.NewRequest("POST", "http://127.0.0.1:1234/execution", strings.NewReader(executionBody(currentID, "task", "start", "G-1/T-1", 0))).WithContext(ctx)
 			r.Header.Set("Content-Type", "application/json")
 			out := httptest.NewRecorder()
 			h.ServeHTTP(out, r)
@@ -404,15 +404,15 @@ func caseConsoleExecutionProjectStartup(t *testing.T) {
 				readyConsoleExecution(t, b)
 			}
 			beforeA := projectDBImage(t, a)
-			out = consoleProjectPost(h, "/execution", executionTasksBody(id, "start", 6, "g/a", "g/b"))
+			out = consoleProjectPost(h, "/execution", executionTasksBody(id, "start", 6, "G-1/T-1", "G-1/T-2"))
 			if out.Code != 200 || !strings.Contains(out.Body.String(), `"accepted":true`) || !strings.Contains(out.Body.String(), `"generation":7`) {
 				t.Fatal("second project inherited first project's startup generation", out.Code, out.Body)
 			}
-			selectedConsoleExecution(t, sb, "g/a", "g/b")
+			selectedConsoleExecution(t, sb, "G-1/T-1", "G-1/T-2")
 			if launches != 1 || projectDBImage(t, a) != beforeA {
 				t.Fatal("shared startup relaunched or changed first project", launches)
 			}
-			assertExecutionRejected(t, h, a, b, "/execution", executionTasksBody(id, "start", 6, "g/a", "g/b"), 409, t.Logf)
+			assertExecutionRejected(t, h, a, b, "/execution", executionTasksBody(id, "start", 6, "G-1/T-1", "G-1/T-2"), 409, t.Logf)
 			if mode != "ready" {
 				selectedConsoleExecution(t, sa)
 			}
@@ -440,17 +440,17 @@ func caseConsoleExecutionWriteScope(t *testing.T) {
 	h := uiHandlerControl(sa, a, "127.0.0.1:1234", "", signals, c)
 	ctx := context.Background()
 	id := consoleProjectSources(a).Sources[1].ID
-	if err := sb.AddGoal(ctx, graph.Goal{ID: "w"}, []graph.Task{{GoalID: "w", ID: "t", Title: "w", Spec: "s", Touches: []string{"w.txt"}, Status: graph.ReadyStatus}}, nil); err != nil {
+	if _, _, err := sb.RegisterGoal(ctx, graph.Goal{Title: "w", Spec: "s"}, []graph.Task{{Title: "w", Spec: "s", Touches: []string{"w.txt"}, Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	consoleTransition(t, sb, graph.TaskRef{GoalID: "w", ID: "t"}, graph.Event{Kind: graph.AttemptStarted})
-	compareSQL(t, compareDB(t, b), `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?`, string(graph.GateFailed), "w", "t")
+	consoleTransition(t, sb, graph.TaskRef{GoalID: "G-5", ID: "T-8"}, graph.Event{Kind: graph.AttemptStarted})
+	compareSQL(t, compareDB(t, b), `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?`, string(graph.GateFailed), "G-5", "T-8")
 	beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
 	for _, tc := range []struct {
 		path, media, body string
-	}{{"/task/tell", "application/x-www-form-urlencoded", "task=w/t&text=continue"},
-		{"/goal/add", "application/json", `{"id":"added","title":"Added","spec":"s","tasks":[{"id":"one","title":"One","spec":"s","touches":["x.txt"]}]}`},
-		{"/goal/close", "application/x-www-form-urlencoded", "goal=other&reason=withdrawn"},
+	}{{"/task/tell", "application/x-www-form-urlencoded", "task=G-5/T-8&text=continue"},
+		{"/goal/add", "application/json", `{"title":"Added","spec":"s","tasks":[{"title":"One","spec":"s","touches":["x.txt"]}]}`},
+		{"/goal/close", "application/x-www-form-urlencoded", "goal=G-2&reason=withdrawn"},
 	} {
 		out := projectRequest(h, "POST", tc.path+"?project="+id, tc.media, tc.body)
 		log("%s?project=%s -> HTTP %d %s", tc.path, id, out.Code, out.Body.String())
@@ -473,7 +473,7 @@ func caseConsoleExecutionWriteScope(t *testing.T) {
 func checkConsoleHomeWrites(t *testing.T, h http.Handler, a string, wakeA, wakeB <-chan struct{}) {
 	for i, query := range []string{"", "?project=" + consoleProjectSources(a).Sources[0].ID} {
 		before := projectDBImage(t, a)
-		body := fmt.Sprintf(`{"id":"home%d","title":"Home","spec":"s","tasks":[{"id":"one","title":"One","spec":"s","touches":["x.txt"]}]}`, i)
+		body := fmt.Sprintf(`{"title":"Home %d","spec":"s","tasks":[{"title":"One","spec":"s","touches":["x.txt"]}]}`, i)
 		out := consoleProjectPost(h, "/goal/add"+query, body)
 		if out.Code != 200 || projectDBImage(t, a) == before {
 			t.Fatal(query, out.Code, out.Body)
@@ -488,11 +488,14 @@ func checkConsoleHomeWrites(t *testing.T, h http.Handler, a string, wakeA, wakeB
 
 func consoleGoalWake(t *testing.T, h http.Handler, sb *store.Store, a, b, id string, wakeA, wakeB <-chan struct{}) {
 	before := projectDBImage(t, b)
-	body := `{"id":"added-wake","title":"Wake","spec":"s","tasks":[{"id":"one","title":"One","spec":"s","touches":["x.txt"]}]}`
-	if out := projectRequest(h, "POST", "/goal/add?project="+id, "application/json", body); out.Code != 200 || projectDBImage(t, b) == before {
+	body := `{"title":"Wake","spec":"s","tasks":[{"title":"One","spec":"s","touches":["x.txt"]}]}`
+	out := projectRequest(h, "POST", "/goal/add?project="+id, "application/json", body)
+	if out.Code != 200 || projectDBImage(t, b) == before {
 		t.Fatal("goal add", out.Code, out.Body)
 	}
-	if goals, err := sb.Goals(context.Background()); err != nil || !consoleHasGoal(goals, "added-wake") {
+	var added struct{ Goal string }
+	designOK(t, json.Unmarshal(out.Body.Bytes(), &added))
+	if goals, err := sb.Goals(context.Background()); err != nil || !consoleHasGoal(goals, added.Goal) {
 		t.Fatal(goals, err)
 	}
 	awaitSignal(t, wakeB)
@@ -521,7 +524,7 @@ func checkConsolePendingWake(t *testing.T, h http.Handler, a, b, id, body string
 			t.Fatal(state, address, err)
 		}
 		beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
-		input := strings.Replace(body, `"id":"added-wake"`, `"id":"`+state+`"`, 1)
+		input := strings.Replace(body, `"title":"Wake"`, `"title":"`+state+`"`, 1)
 		out := projectRequest(h, "POST", "/goal/add?project="+id, "application/json", input)
 		if out.Code != 200 || projectDBImage(t, a) != beforeA || projectDBImage(t, b) == beforeB {
 			t.Fatal(state, out.Code, out.Body)
@@ -577,7 +580,7 @@ func consoleExecutionFixture(t *testing.T) (string, *store.Store, string, *store
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: a}, {Path: b}})
 	seedConsoleExecution(t, a, sa)
 	seedConsoleExecution(t, b, sb)
-	if err := sa.AddGoal(context.Background(), graph.Goal{ID: "foreign"}, []graph.Task{{GoalID: "foreign", ID: "a", Status: graph.ReadyStatus}}, nil); err != nil {
+	if _, _, err := sa.RegisterGoal(context.Background(), graph.Goal{Title: "foreign", Spec: "s"}, []graph.Task{{Title: "a", Spec: "s", Touches: []string{"f.txt"}, Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	id := consoleProjectSources(a).Sources[1].ID
@@ -638,30 +641,30 @@ func readyConsoleExecutionAt(project, address string) error {
 
 func seedConsoleExecution(t *testing.T, project string, s *store.Store) {
 	ctx := context.Background()
-	tasks := []graph.Task{{GoalID: "g", ID: "a", Title: "first", Spec: "write a", Touches: []string{"a.txt"}, Status: graph.ReadyStatus},
-		{GoalID: "g", ID: "b", Title: "second", Spec: "write b", Touches: []string{"b.txt"}, Status: graph.Pending},
-		{GoalID: "g", ID: "done", Status: graph.ReadyStatus}}
-	if err := s.AddGoal(ctx, graph.Goal{ID: "g"}, tasks, []graph.Edge{{GoalID: "g", From: "a", To: "b"}}); err != nil {
+	tasks := []graph.Task{{ID: "1", Title: "first", Spec: "write a", Touches: []string{"a.txt"}, Status: graph.ReadyStatus},
+		{ID: "2", Title: "second", Spec: "write b", Touches: []string{"b.txt"}, Status: graph.Pending},
+		{ID: "3", Title: "done", Spec: "done", Touches: []string{"d.txt"}, Status: graph.ReadyStatus}}
+	if _, _, err := s.RegisterGoal(ctx, graph.Goal{Title: "g", Spec: "s"}, tasks, []graph.Edge{{From: "1", To: "2"}}); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sql.Open("sqlite", filepath.Join(project, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(`UPDATE tasks SET status='done',merged_commit='fixture' WHERE goal_id='g' AND id='done'`)
+	_, err = db.Exec(`UPDATE tasks SET status='done',merged_commit='fixture' WHERE goal_id='G-1' AND id='T-3'`)
 	if err = errors.Join(err, db.Close()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddGoal(ctx, graph.Goal{ID: "other"}, []graph.Task{{GoalID: "other", ID: "a", Status: graph.ReadyStatus}}, nil); err != nil {
+	if _, _, err := s.RegisterGoal(ctx, graph.Goal{Title: "other", Spec: "s"}, []graph.Task{{Title: "a", Spec: "s", Touches: []string{"o.txt"}, Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddGoal(ctx, graph.Goal{ID: "closed"}, []graph.Task{{GoalID: "closed", ID: "a", Status: graph.ReadyStatus}}, nil); err != nil {
+	if _, _, err := s.RegisterGoal(ctx, graph.Goal{Title: "closed", Spec: "s"}, []graph.Task{{Title: "a", Spec: "s", Touches: []string{"c.txt"}, Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CloseGoal(ctx, "closed", "withdrawn", "human"); err != nil {
+	if _, err := s.CloseGoal(ctx, "G-3", "withdrawn", "human"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddGoal(ctx, graph.Goal{ID: "theora-compare-test", Compare: true}, []graph.Task{{GoalID: "theora-compare-test", ID: "arm", Compare: `{"pair":1}`, Status: graph.ReadyStatus}}, nil); err != nil {
+	if _, _, err := s.RegisterGoal(ctx, graph.Goal{Title: "compare-test", Spec: "s", Compare: true}, []graph.Task{{Title: "arm", Spec: "s", Touches: []string{"arm.txt"}, Compare: `{"pair":1}`, Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)
 	}
 }

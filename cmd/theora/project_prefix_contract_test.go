@@ -169,6 +169,7 @@ func caseProjectPrefixEdit(t *testing.T) {
 	for _, tc := range []struct {
 		body, reason string
 	}{
+		{`{"name":"theora","prefix":"G"}`, "대문자 1~3자"},
 		{`{"name":"theora","prefix":"T"}`, "대문자 1~3자"},
 		{`{"name":"theora","prefix":"ABCD"}`, "대문자 1~3자"},
 		{`{"name":"theora","prefix":"A1"}`, "대문자 1~3자"},

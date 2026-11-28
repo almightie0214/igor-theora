@@ -137,11 +137,11 @@ func checkInputRequestRollback(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.Tell(ctx, graph.TaskRef{GoalID: "g", ID: "b"}, "other task", "human"); err != nil {
+	if err := s.Tell(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-2"}, "other task", "human"); err != nil {
 		t.Fatal(err)
 	}
 	var otherID int64
-	if err := s.db.QueryRow(`SELECT id FROM task_inputs WHERE task_id='b'`).Scan(&otherID); err != nil {
+	if err := s.db.QueryRow(`SELECT id FROM task_inputs WHERE task_id='T-2'`).Scan(&otherID); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range [][]int64{{ids[0], ids[0]}, {ids[0], -1}, {ids[0], otherID}} {
@@ -182,7 +182,7 @@ func checkInputRequestStopped(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.db.Exec(`UPDATE tasks SET ` + row.change + ` WHERE goal_id='g' AND id='a'`); err != nil {
+			if _, err := s.db.Exec(`UPDATE tasks SET ` + row.change + ` WHERE goal_id='G-1' AND id='T-1'`); err != nil {
 				t.Fatal(err)
 			}
 			for _, included := range [][]int64{ids, nil} {
@@ -195,7 +195,7 @@ func checkInputRequestStopped(t *testing.T) {
 				}
 				inputIDs(t, s, run, []string{"queued before stop"})
 			}
-			if _, err := s.db.Exec(`UPDATE tasks SET status='running',execution_selected=1 WHERE goal_id='g' AND id='a'`); err != nil {
+			if _, err := s.db.Exec(`UPDATE tasks SET status='running',execution_selected=1 WHERE goal_id='G-1' AND id='T-1'`); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.AppendTaskRequest(ctx, run, `{}`, nil, time.Now()); err != nil {
@@ -489,21 +489,21 @@ func checkInputDisplayStates(t *testing.T) {
 	s, path := newExecutionStore(t)
 	ref, run, question := humanQuestionTask(t, s)
 	ctx, at := t.Context(), designAt()
-	_, err := s.db.Exec(`UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='a'`)
+	_, err := s.db.Exec(`UPDATE tasks SET execution_selected=1 WHERE goal_id='G-1' AND id='T-1'`)
 	designError(t, err, nil)
 	for _, input := range []struct {
 		ref  graph.TaskRef
 		body string
 	}{
-		{ref, "raw answer"}, {ref, "raw directive"}, {graph.TaskRef{GoalID: "g", ID: "b"}, "other task"},
+		{ref, "raw answer"}, {ref, "raw directive"}, {graph.TaskRef{GoalID: "G-1", ID: "T-2"}, "other task"},
 	} {
 		designError(t, s.Tell(ctx, input.ref, input.body, "human"), nil)
 	}
 	_, err = s.db.Exec(`UPDATE task_inputs SET created_at=?`, timestamp(at))
 	designError(t, err, nil)
 	want := map[string][]TaskInputState{
-		"g/a": {{ID: 1, Kind: "human_answer", Question: question, At: at}, {ID: 2, Kind: "tell", At: at}},
-		"g/b": {{ID: 3, Kind: "tell", At: at}},
+		"G-1/T-1": {{ID: 1, Kind: "human_answer", Question: question, At: at}, {ID: 2, Kind: "tell", At: at}},
+		"G-1/T-2": {{ID: 3, Kind: "tell", At: at}},
 	}
 	statements := wrapWriterWait(t, s, path, nil, nil)
 	*statements = 0
@@ -513,13 +513,13 @@ func checkInputDisplayStates(t *testing.T) {
 	}
 	detail, err := s.TaskPendingInputs(ctx, ref)
 	designError(t, err, nil)
-	wantDetail := append([]TaskInputState{}, want["g/a"]...)
+	wantDetail := append([]TaskInputState{}, want["G-1/T-1"]...)
 	wantDetail[0].Body, wantDetail[1].Body = "raw answer", "raw directive"
 	if !reflect.DeepEqual(detail, wantDetail) {
 		t.Fatalf("raw detail=%+v; want=%+v", detail, wantDetail)
 	}
 	checkInputRequestMetadata(t, s, run, question)
-	delete(want, "g/a")
+	delete(want, "G-1/T-1")
 	got, err = s.PendingTaskInputsByTask(ctx)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("after delivery=%+v err=%v; want=%+v", got, err, want)
@@ -529,7 +529,7 @@ func checkInputDisplayStates(t *testing.T) {
 		t.Fatalf("delivered detail=%+v err=%v", detail, err)
 	}
 	designError(t, s.ReleaseTaskInputs(ctx, []int64{run}), nil)
-	want["g/a"] = []TaskInputState{{ID: 1, Kind: "human_answer", Question: question, At: at}, {ID: 2, Kind: "tell", At: at}}
+	want["G-1/T-1"] = []TaskInputState{{ID: 1, Kind: "human_answer", Question: question, At: at}, {ID: 2, Kind: "tell", At: at}}
 	got, err = s.PendingTaskInputsByTask(ctx)
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("released=%+v err=%v; want=%+v", got, err, want)
@@ -647,13 +647,13 @@ func checkInputDisplayAnswerSources(t *testing.T) {
 			*statements = 0
 			board, err := s.PendingTaskInputsByTask(ctx)
 			designError(t, err, nil)
-			wantBoard := map[string][]TaskInputState{"g/a": {{ID: inputID, Kind: "human_answer", Question: question, At: board["g/a"][0].At}}}
+			wantBoard := map[string][]TaskInputState{"G-1/T-1": {{ID: inputID, Kind: "human_answer", Question: question, At: board["G-1/T-1"][0].At}}}
 			if *statements != 1 || !reflect.DeepEqual(board, wantBoard) {
 				t.Fatalf("board metadata=%+v statements=%d", board, *statements)
 			}
 			detail, err := s.TaskPendingInputs(ctx, ref)
 			designError(t, err, nil)
-			want := TaskInputState{ID: inputID, Kind: "human_answer", Question: question, At: board["g/a"][0].At, Body: humanWords}
+			want := TaskInputState{ID: inputID, Kind: "human_answer", Question: question, At: board["G-1/T-1"][0].At, Body: humanWords}
 			if mode != "tell" {
 				want.Body, want.SourceTurn = body, srcTurn
 			}
@@ -677,18 +677,18 @@ func checkInputDisplayAnswerSources(t *testing.T) {
 func checkChatAnswerInputReaders(t *testing.T) {
 	s := newStore(t)
 	ctx, at := t.Context(), designAt()
-	designError(t, s.AddGoal(ctx, graph.Goal{ID: "g", Title: "Goal", Spec: "Spec"}, []graph.Task{
-		{GoalID: "g", ID: "a", Title: "A", Spec: "A", Status: graph.ReadyStatus},
-		{GoalID: "g", ID: "b", Title: "B", Spec: "B", Status: graph.ReadyStatus},
+	designError(t, s.AddGoal(ctx, graph.Goal{Title: "Goal", Spec: "Spec"}, []graph.Task{
+		{Title: "A", Spec: "A", Status: graph.ReadyStatus},
+		{Title: "B", Spec: "B", Status: graph.ReadyStatus},
 	}, nil), nil)
-	refA := graph.TaskRef{GoalID: "g", ID: "a"}
+	refA := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	moveTask(t, s, refA, graph.Event{Kind: graph.AttemptStarted})
 	runA := startInputRun(t, s, refA)
 	qA := seedTaskHumanQuestion(t, s, runA, refA, "질문 A")
 	chatID, qTurnA, srcTurnA := seedChatAnswerForTask(t, s, refA, qA, "원문 A", "해석 A", false)
-	// Also add a plain tell on g/a and a direct Tell human_answer on g/b, plus a second chat answer on g/b (deleted turn).
+	// Also add a plain tell on G-1/T-1 and a direct Tell human_answer on G-1/T-2, plus a second chat answer on G-1/T-2 (deleted turn).
 	designError(t, s.Tell(ctx, refA, "일반 tell", "human"), nil)
-	refB := graph.TaskRef{GoalID: "g", ID: "b"}
+	refB := graph.TaskRef{GoalID: "G-1", ID: "T-2"}
 	moveTask(t, s, refB, graph.Event{Kind: graph.AttemptStarted})
 	runB := startInputRun(t, s, refB)
 	_ = seedTaskHumanQuestion(t, s, runB, refB, "질문 B1")
@@ -696,8 +696,8 @@ func checkChatAnswerInputReaders(t *testing.T) {
 	qB2 := seedTaskHumanQuestion(t, s, runB, refB, "질문 B2")
 	_, _, srcTurnB := seedChatAnswerForTask(t, s, refB, qB2, "원문 B", "해석 B", true)
 	// Add a second Goal with its own chat answer to confirm Goal isolation.
-	designError(t, s.AddGoal(ctx, graph.Goal{ID: "g2", Title: "Other", Spec: "Other"}, []graph.Task{{GoalID: "g2", ID: "x", Title: "X", Spec: "X", Status: graph.ReadyStatus}}, nil), nil)
-	refX := graph.TaskRef{GoalID: "g2", ID: "x"}
+	designError(t, s.AddGoal(ctx, graph.Goal{Title: "Other", Spec: "Other"}, []graph.Task{{Title: "X", Spec: "X", Status: graph.ReadyStatus}}, nil), nil)
+	refX := graph.TaskRef{GoalID: "G-2", ID: "T-4"}
 	moveTask(t, s, refX, graph.Event{Kind: graph.AttemptStarted})
 	runX := startInputRun(t, s, refX)
 	qX := seedTaskHumanQuestion(t, s, runX, refX, "다른 Goal 질문")
@@ -716,16 +716,16 @@ func checkChatAnswerInputReaders(t *testing.T) {
 	if len(pendingA) != 2 {
 		t.Fatalf("read-only chat answer query changed pending inputs: %+v", pendingA)
 	}
-	// Deliver g/a's chat answer; PendingTaskInputs empties it while Task/Goal readers still return it.
+	// Deliver G-1/T-1's chat answer; PendingTaskInputs empties it while Task/Goal readers still return it.
 	designError(t, s.AppendTaskRequest(ctx, runA, `{}`, []int64{taskBefore[0].ID}, at), nil)
 	taskAfter, err := s.TaskChatAnswerInputs(ctx, refA)
 	designError(t, err, nil)
 	if !reflect.DeepEqual(taskAfter, taskBefore) {
 		t.Fatalf("delivered task chat answers changed: got=%+v want=%+v", taskAfter, taskBefore)
 	}
-	goalAnswers, err := s.GoalChatAnswerInputs(ctx, "g")
+	goalAnswers, err := s.GoalChatAnswerInputs(ctx, "G-1")
 	designError(t, err, nil)
-	if len(goalAnswers) != 2 || goalAnswers[0].TaskID != "a" || goalAnswers[1].TaskID != "b" || !reflect.DeepEqual(goalAnswers[0].TaskInput, taskBefore[0]) {
+	if len(goalAnswers) != 2 || goalAnswers[0].TaskID != "T-1" || goalAnswers[1].TaskID != "T-2" || !reflect.DeepEqual(goalAnswers[0].TaskInput, taskBefore[0]) {
 		t.Fatalf("goal chat answers=%+v", goalAnswers)
 	}
 	wantsB, forbidsB := expectedInputProjection("gone", 0, 0, srcTurnB, goalAnswers[1].ID, "원문 B", "해석 B")
@@ -767,7 +767,7 @@ func seedChatAnswerForTask(t *testing.T, s *Store, ref graph.TaskRef, question i
 
 func checkGoalChatAnswerPlan(t *testing.T, s *Store) {
 	t.Helper()
-	rows, err := s.db.Query(`EXPLAIN QUERY PLAN SELECT i.task_id,i.id,i.kind,` + taskInputBodyExpr + taskInputFrom + `WHERE i.goal_id='g' AND i.kind='human_answer' AND i.source_turn IS NOT NULL ORDER BY i.id`)
+	rows, err := s.db.Query(`EXPLAIN QUERY PLAN SELECT i.task_id,i.id,i.kind,` + taskInputBodyExpr + taskInputFrom + `WHERE i.goal_id='G-1' AND i.kind='human_answer' AND i.source_turn IS NOT NULL ORDER BY i.id`)
 	designError(t, err, nil)
 	defer rows.Close()
 	var plans strings.Builder

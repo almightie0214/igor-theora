@@ -63,11 +63,11 @@ it('uses the Goal title fallback and handles an absent run and unfinished predec
 });
 it('renders safe Markdown, preserves the spec expansion and its focused link through data updates', async () => {
   const hostile = '<script>bad</script> " onmouseover="bad [unsafe](javascript:bad)';
-  const { container, update, user } = fixture({ ...task, brief: { why: hostile, what: '**Explicit**', how: 'theora://design/3 theora://goal/g-linked' }, spec: task.spec + ' theora://design/4?project=Alpha' });
+  const { container, update, user } = fixture({ ...task, brief: { why: hostile, what: '**Explicit**', how: 'theora://design/3 theora://goal/G-9' }, spec: task.spec + ' theora://design/4?project=Alpha' });
   expect(screen.getByText('Explicit')).not.toBeNull();
   expect(screen.getByRole('link', { name: '대화 {0}' }).getAttribute('href')).toBe('/design/3?source=B');
-  await user.click(screen.getByRole('link', { name: 'Goal g-linked' }));
-  expect(location.pathname).toBe('/goal/g-linked');
+  await user.click(screen.getByRole('link', { name: 'Goal G-9' }));
+  expect(location.pathname).toBe('/goal/G-9');
   expect(new URLSearchParams(location.search).get('source')).toBe('B');
   const summary = screen.getByText('완료 조건 · 변경 허용 경로 · spec 원문');
   await user.click(summary);
@@ -97,23 +97,23 @@ it('strips old decision query on inbox A/B and overview related links, keeps rem
   applyDetailLanguage('ko');
   const data = createDetailDataFixture({
     tasks: {
-      'A/g/t': makeTaskDetail('A', 'g', 't', {
+      'A/G-1/T-1': makeTaskDetail('A', 'G-1', 'T-1', {
         title: 'Task T',
-        before: ['u'],
-        related: [{ project: 'A', goal: 'g', id: 'u', seq: 2, title: 'Related U', status: 'done' }],
+        before: ['T-2'],
+        related: [{ project: 'A', goal: 'G-1', id: 'T-2', seq: 2, title: 'Related U', status: 'done' }],
       }),
-      'A/g/u': makeTaskDetail('A', 'g', 'u', { title: 'Related U' }),
-      'B/g/u': makeTaskDetail('B', 'g', 'u', { title: 'Foreign U' }),
+      'A/G-1/T-2': makeTaskDetail('A', 'G-1', 'T-2', { title: 'Related U' }),
+      'B/G-1/T-2': makeTaskDetail('B', 'G-1', 'T-2', { title: 'Foreign U' }),
     },
   });
   const decisionReads = () => data.calls.filter(call => call.path.startsWith('/api/decision'));
-  const { user, navigate } = mountTaskDetail(data, { path: '/task/g/u?source=A&from=tasks' });
+  const { user, navigate } = mountTaskDetail(data, { path: '/task/G-1/T-2?source=A&from=tasks' });
   await screen.findByText('Related U');
   await user.click(screen.getByRole('tab', { name: '개요' }));
   expect(screen.getByRole('tab', { name: '개요' }).getAttribute('aria-selected')).toBe('true');
 
-  // Open another Task with an explicit decision entry, then switch to Overview and follow related link to A/g/u.
-  await navigate('/task/g/t?source=A&from=decisions&decision=51');
+  // Open another Task with an explicit decision entry, then switch to Overview and follow related link to A/G-1/T-2.
+  await navigate('/task/G-1/T-1?source=A&from=decisions&decision=51');
   await screen.findByText('Task T');
   expect(screen.getByRole('tab', { name: '결정' }).getAttribute('aria-selected')).toBe('true');
   const readsBefore = decisionReads().length;
@@ -128,10 +128,10 @@ it('strips old decision query on inbox A/B and overview related links, keeps rem
   // Opening A and B Tasks via inbox noticePath while a decision query is active also strips decision and skips decision reads.
   const inboxNotice = (project: 'A' | 'B'): InboxRow => ({
     key: `blocked-${project}`, kind: 'blocked', project, projectName: project, identity: `${project}:blocked`,
-    label: `${project} blocked`, goal: 'g', task: 'u',
+    label: `${project} blocked`, goal: 'G-1', task: 'T-2',
   });
   for (const [project, expectedTitle, expectedTab] of [['A', 'Related U', '개요'], ['B', 'Foreign U', '로그']] as const) {
-    await navigate('/task/g/t?source=A&from=decisions&decision=51');
+    await navigate('/task/G-1/T-1?source=A&from=decisions&decision=51');
     const readsAtDecision = decisionReads().length;
     const href = noticePath(inboxNotice(project))!;
     expect(new URLSearchParams(href.split('?')[1]).has('decision')).toBe(false);

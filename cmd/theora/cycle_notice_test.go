@@ -100,8 +100,8 @@ func checkGoalReviewStoppedNotice(t *testing.T) {
 // writeChoiceFixture records one exhausted capture failure and its failure-choice note.
 func writeChoiceFixture(t *testing.T, project string, s *store.Store, attempt int, choice string) (int64, int) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	compareSQL(t, compareDB(t, project), `UPDATE tasks SET status='running',attempt=?,execution_selected=1,command_generation=1 WHERE goal_id='g' AND id='t'`, attempt)
-	id, err := s.StartRun(t.Context(), store.Run{GoalID: "g", TaskID: "t", Attempt: attempt, Round: 1, Stage: "capture", StartedAt: at})
+	compareSQL(t, compareDB(t, project), `UPDATE tasks SET status='running',attempt=?,execution_selected=1,command_generation=1 WHERE goal_id='G-1' AND id='T-1'`, attempt)
+	id, err := s.StartRun(t.Context(), store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: attempt, Round: 1, Stage: "capture", StartedAt: at})
 	designOK(t, err)
 	designOK(t, s.FinishRun(t.Context(), id, "failed", graph.EmptyCandidate, `{}`, at))
 	payload, err := json.Marshal(map[string]any{"failure_choice": map[string]any{
@@ -120,7 +120,7 @@ func checkChoiceNoticeHistory(t *testing.T) {
 	}
 	source, _ := writeChoiceFixture(t, dir, s, 1, "continue")
 	first := consoleInboxOf(t, s, dir)
-	if len(first) != 1 || first[0]["kind"] != "failure_choice" || first[0]["run"] != float64(source) || first[0]["task"] != "t" {
+	if len(first) != 1 || first[0]["kind"] != "failure_choice" || first[0]["run"] != float64(source) || first[0]["task"] != "T-1" {
 		t.Fatal("missing source-bound notice", first)
 	}
 	notices, err := s.FailureChoiceNotices(t.Context())
@@ -208,7 +208,7 @@ func assertChoiceState(t *testing.T, dir string, s, read *store.Store, source co
 
 func checkChoiceNoticeCompletion(t *testing.T, dir string, s *store.Store, p *pushStore, key string) {
 	writeChoiceFixture(t, dir, s, 2, "split")
-	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET title='renamed' WHERE goal_id='g' AND id='t'`)
+	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET title='renamed' WHERE goal_id='G-1' AND id='T-1'`)
 	rows := consoleInboxOf(t, s, dir)
 	split, err := s.FailureChoiceNotices(t.Context())
 	designOK(t, err)
@@ -225,13 +225,13 @@ func checkChoiceNoticeCompletion(t *testing.T, dir string, s *store.Store, p *pu
 	recordPushNotices(t, p, notices, false)
 
 	wantKeys := []string{key, split[1].Key}
-	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET status='blocked',blocked_reason='manual hold' WHERE goal_id='g' AND id='t'`)
+	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET status='blocked',blocked_reason='manual hold' WHERE goal_id='G-1' AND id='T-1'`)
 	assertChoiceState(t, dir, s, read, source, wantKeys, -1)
 
-	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET status='blocked',blocked_reason='closed: user closed' WHERE goal_id='g' AND id='t'`)
+	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET status='blocked',blocked_reason='closed: user closed' WHERE goal_id='G-1' AND id='T-1'`)
 	assertChoiceState(t, dir, s, read, source, []string{}, 0)
 
-	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET status='done',blocked_reason='' WHERE goal_id='g' AND id='t'`)
+	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET status='done',blocked_reason='' WHERE goal_id='G-1' AND id='T-1'`)
 	assertChoiceState(t, dir, s, read, source, []string{}, 0)
 
 	history, err := s.FailureChoiceNotices(t.Context())
@@ -260,10 +260,10 @@ func checkChoiceNoticeSources(t *testing.T) {
 		err = p.recordNotices(notices)
 		designOK(t, err)
 	}
-	before, err := sb.Task(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"})
+	before, err := sb.Task(t.Context(), graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	designOK(t, err)
 	dismissConsoleKeys(t, designFresh(b, sb), rowsB[0]["key"].(string))
-	after, err := sb.Task(t.Context(), graph.TaskRef{GoalID: "g", ID: "t"})
+	after, err := sb.Task(t.Context(), graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	if err != nil || !reflect.DeepEqual(before, after) || len(consoleInboxOf(t, sb, b)) != 0 || len(consoleInboxOf(t, sa, a)) != 1 {
 		t.Fatal("dismiss crossed source or changed Task", before, after, err)
 	}
@@ -293,7 +293,7 @@ func checkChoiceNoticeWatch(t *testing.T) {
 	watch.check(ctx, map[string]bool{}, true)
 	baseline := pushWatchData(t, p)
 	writeChoiceFixture(t, w.project, w.home, 1, "continue")
-	before, err := w.home.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
+	before, err := w.home.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	designOK(t, err)
 	p.write = func(string, any) error { return errors.New("journal denied") }
 	watch.check(ctx, map[string]bool{}, true)
@@ -329,7 +329,7 @@ func checkChoiceNoticeWatch(t *testing.T) {
 	designOK(t, p.recordNotices([]pushNotice{{Key: "next-general"}}))
 	designOK(t, p.sendPending(ctx, &sends))
 	awaitGroup(t, &sends)
-	after, err := w.home.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
+	after, err := w.home.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatal("notification failure changed Task", before, after, err)
 	}

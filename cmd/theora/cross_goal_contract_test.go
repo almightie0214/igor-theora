@@ -16,11 +16,11 @@ func caseSnapshotCrossGoalDeps(t *testing.T) {
 	seedWaits(t, s)
 	for _, done := range []bool{false, true} {
 		if done {
-			finishWaitsTask(t, s, graph.TaskRef{GoalID: "a", ID: "t1"})
+			finishWaitsTask(t, s, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 		}
 		assertWaitsSnapshot(t, consoleGet(t, s, dir, "/api/snapshot"), done)
-		assertWaitsRelated(t, consoleGet(t, s, dir, "/api/task/b/t1"), done)
-		assertWaitsSource(t, consoleGet(t, s, dir, "/api/task/a/t1"))
+		assertWaitsRelated(t, consoleGet(t, s, dir, "/api/task/G-2/T-4"), done)
+		assertWaitsSource(t, consoleGet(t, s, dir, "/api/task/G-1/T-1"))
 	}
 }
 
@@ -29,14 +29,14 @@ func assertWaitsRelated(t *testing.T, text string, done bool) {
 	if err := json.Unmarshal([]byte(text), &detail); err != nil {
 		t.Fatal(err)
 	}
-	if len(detail.Related) != 3 || detail.Related[1].Goal != "a" || detail.Related[1].ID != "t1" || detail.Related[1].Seq == 0 || detail.Related[1].Title != "First" {
+	if len(detail.Related) != 3 || detail.Related[0].Goal != "G-1" || detail.Related[0].ID != "T-1" || detail.Related[0].Seq == 0 || detail.Related[0].Title != "First" {
 		t.Fatalf("related=%+v", detail.Related)
 	}
 	status := "ready"
 	if done {
 		status = "done"
 	}
-	if detail.Related[1].Status != status {
+	if detail.Related[0].Status != status {
 		t.Fatal(detail.Related)
 	}
 }
@@ -47,14 +47,14 @@ func assertWaitsSnapshot(t *testing.T, text string, done bool) {
 		t.Fatal(err)
 	}
 	for _, row := range snapshot.Tasks {
-		if row.Goal != "b" || row.ID != "t1" {
+		if row.Goal != "G-2" || row.ID != "T-4" {
 			continue
 		}
-		deps := []string{"a/t1"}
+		deps := []string{"G-1/T-1"}
 		if done {
 			deps = []string{}
 		}
-		if !reflect.DeepEqual(row.Deps, deps) || !reflect.DeepEqual(row.Before, []string{"a/d", "a/t1"}) || !reflect.DeepEqual(row.After, []string{"goal-review"}) {
+		if !reflect.DeepEqual(row.Deps, deps) || !reflect.DeepEqual(row.Before, []string{"G-1/T-1", "G-1/T-2"}) || !reflect.DeepEqual(row.After, []string{"T-8"}) {
 			t.Fatalf("done=%v row=%+v", done, row)
 		}
 		return
@@ -67,7 +67,7 @@ func assertWaitsSource(t *testing.T, text string) {
 	if err := json.Unmarshal([]byte(text), &detail); err != nil {
 		t.Fatal(err)
 	}
-	if len(detail.Before) != 0 || len(detail.Deps) != 0 || !reflect.DeepEqual(detail.After, []string{"goal-review", "b/mix", "b/t1"}) || len(detail.Related) != 3 || detail.Related[1].Goal != "b" {
+	if len(detail.Before) != 0 || len(detail.Deps) != 0 || !reflect.DeepEqual(detail.After, []string{"T-3", "G-2/T-4", "G-2/T-7"}) || len(detail.Related) != 3 || detail.Related[1].Goal != "G-2" {
 		t.Fatalf("source=%+v", detail)
 	}
 }
@@ -90,18 +90,18 @@ func finishWaitsTask(t *testing.T, s *store.Store, ref graph.TaskRef) {
 
 func seedWaits(t *testing.T, s *store.Store) {
 	for _, data := range []string{
-		`{"id":"a","title":"A","spec":"A","tasks":[{"id":"t1","title":"First","spec":"First","touches":["t1.txt"]},{"id":"d","title":"Done","spec":"Done","touches":["d.txt"]}]}`,
-		`{"id":"b","title":"B","spec":"B","tasks":[{"id":"t1","title":"Second","spec":"Second","touches":["t1.txt"],"deps":["a/t1","a/d"]},{"id":"local","title":"Local","spec":"Local","touches":["local.txt"]},{"id":"t2","title":"Same","spec":"Same","touches":["t2.txt"],"deps":["local"]},{"id":"mix","title":"Mix","spec":"Mix","touches":["mix.txt"],"deps":["a/t1","local","a/d"]}]}`,
+		`{"title":"A","spec":"A","tasks":[{"title":"First","spec":"First","touches":["t1.txt"]},{"title":"Done","spec":"Done","touches":["d.txt"]}]}`,
+		`{"title":"B","spec":"B","tasks":[{"title":"Second","spec":"Second","touches":["t1.txt"],"deps":["G-1/T-1","G-1/T-2"]},{"title":"Local","spec":"Local","touches":["local.txt"]},{"title":"Same","spec":"Same","touches":["t2.txt"],"deps":["2"]},{"title":"Mix","spec":"Mix","touches":["mix.txt"],"deps":["G-1/T-1","2","G-1/T-2"]}]}`,
 	} {
-		goal, tasks, edges, err := graph.ParseGoalSpec([]byte(data))
+		goal, tasks, edges, err := graph.ParseNewGoalSpec([]byte(data))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.AddGoal(context.Background(), goal, tasks, edges); err != nil {
+		if _, _, err := s.RegisterGoal(context.Background(), goal, tasks, edges); err != nil {
 			t.Fatal(err)
 		}
 	}
-	finishWaitsTask(t, s, graph.TaskRef{GoalID: "a", ID: "d"})
+	finishWaitsTask(t, s, graph.TaskRef{GoalID: "G-1", ID: "T-2"})
 }
 
 type waitsRow struct {

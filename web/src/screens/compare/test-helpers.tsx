@@ -20,7 +20,7 @@ export const models = {
   claude: [{ id: 'review', reasoning_efforts: ['high'] }, { id: 'grade', reasoning_efforts: ['high'] }],
   xai: [{ id: 'disconnected-model', reasoning_efforts: ['high'] }],
 };
-export const report = (): Report => ({ id: 'sample', goal: 'theora-compare-sample', goal_seq: 12, created_at: '2026-01-01T00:00:00Z', stopped: true,
+export const report = (): Report => ({ id: 'G-12', goal: 'G-12', goal_seq: 12, title: '샘플 비교', created_at: '2026-01-01T00:00:00Z', stopped: true,
   grader: { provider: 'claude', model: 'grade' }, arms: [
     { name: 'a', provider: 'codex', model: 'impl', implementer: { provider: 'codex', model: 'impl', effort: 'high', fallback: [{ provider: 'claude', model: 'next' }] },
       reviewer: { provider: 'codex', model: 'review' }, without: ['delegate'], contracts: '123456789' },
@@ -29,12 +29,12 @@ export const report = (): Report => ({ id: 'sample', goal: 'theora-compare-sampl
   summary: [{ arm: 'a', n: 1, passed: 1, grade_passed: 1, grade_blocking: 2, r1_passed: 1, rounds_mean: 1, questions: 3, outcomes: { failed: 1 }, findings: 2,
     cause_unresolved: 1, cause_total: 2, cache_rate: null, lines_median: null, implement_uncached: 12345, implement_output: 42 }],
   paired: [{ arm: 'b', n: 1, better: 1, equal: 0, worse: 0, rounds_delta: -1, wall_delta: 2, tokens_delta: 30, token_ratio: 2 }],
-  pairs: [{ pair: 1, source: 'original/one', source_title: 'Original task', source_seq: { goal: 9, task: 2 },
-    arms: { a: { task: 'p1-a', status: 'done', finished: true, outcome: 'passed', grade: 'pass', grade_blocking: 2, attempt: 1, execution: 1, rounds: 1, tokens: 123, wall_min: 4 },
-      b: { task: 'p1-b', status: 'running', finished: false, attempt: 2, execution: 3, questions: 4 } } }],
+  pairs: [{ pair: 1, source: 'G-9/T-2', source_title: 'Original task', source_seq: { goal: 9, task: 2 },
+    arms: { a: { task: 'T-21', status: 'done', finished: true, outcome: 'passed', grade: 'pass', grade_blocking: 2, attempt: 1, execution: 1, rounds: 1, tokens: 123, wall_min: 4 },
+      b: { task: 'T-22', status: 'running', finished: false, attempt: 2, execution: 3, questions: 4 } } }],
 });
 export const comparison = (): Comparison => { const data = report(); return { ...data, pairs: 1 }; };
-export const candidates = (): CandidatePage => ({ rows: [{ goal: 'original', id: 'one', goal_seq: 9, seq: 2, title: 'Original task', touches: 3 }],
+export const candidates = (): CandidatePage => ({ rows: [{ goal: 'G-9', id: 'T-2', goal_seq: 9, seq: 2, title: 'Original task', touches: 3 }],
   page: 1, total: 1, without_tools: ['delegate', 'run'] });
 type CompareState = {
   report: Report; list: Comparison[]; candidates: CandidatePage; status: number;
@@ -55,7 +55,7 @@ export function mountCompare(path = '/compare?project=B', initialReport = report
   const api = new ApiClient(async (path, init) => {
     const url = new URL(path, 'http://local'), method = init.method ?? 'GET';
     calls.push({ path, method, body: init.body ? JSON.parse(String(init.body)) as unknown : undefined });
-    if (method === 'POST') return state.post ?? Response.json(state.status === 200 ? {} : { error: 'write refused' }, { status: state.status });
+    if (method === 'POST') return state.post ?? Response.json(state.status === 200 ? { goal: 'G-12' } : { error: 'write refused' }, { status: state.status });
     return compareRead(url, state, projects);
   });
   const store = new ConsoleStore(api);

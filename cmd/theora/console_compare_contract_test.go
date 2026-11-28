@@ -46,9 +46,9 @@ func compareSQL(t *testing.T, db *sql.DB, query string, args ...any) {
 	}
 }
 
-func consoleCompareFixture(t *testing.T, id string, sources ...string) (string, *store.Store, *sql.DB) {
+func consoleCompareFixture(t *testing.T, title string, sources ...string) (string, *store.Store, *sql.DB) {
 	dir, s, cfg := compareFixture(t)
-	data := comparePlanJSON(id, "a", "b")
+	data := comparePlanJSON(title, "a", "b")
 	if len(sources) > 0 {
 		var plan comparePlan
 		if err := json.Unmarshal(data, &plan); err != nil {
@@ -65,8 +65,8 @@ func consoleCompareFixture(t *testing.T, id string, sources ...string) (string, 
 		t.Fatalf("register: %d %v", code, err)
 	}
 	db := compareDB(t, dir)
-	compareSQL(t, db, "UPDATE goals SET created_at=? WHERE id=?", compareAt(0).Format(time.RFC3339), "theora-compare-"+id)
-	compareSQL(t, db, "UPDATE tasks SET status='pending',attempt=0 WHERE goal_id=?", "theora-compare-"+id)
+	compareSQL(t, db, "UPDATE goals SET created_at=? WHERE id='G-2'", compareAt(0).Format(time.RFC3339))
+	compareSQL(t, db, "UPDATE tasks SET status='pending',attempt=0 WHERE goal_id='G-2'")
 	return dir, s, db
 }
 
@@ -95,7 +95,7 @@ func caseConsoleComparePlan(t *testing.T) {
 			if _, code, err := c.compareAdd(ctx, []byte(data), target); code != 400 || err == nil {
 				t.Fatal("unsupported effort accepted", code, err)
 			}
-			if _, err := s.Goal(ctx, "theora-compare-console-settings"); !errors.Is(err, store.ErrGoalNotFound) {
+			if _, err := s.Goal(ctx, "G-2"); !errors.Is(err, store.ErrGoalNotFound) {
 				t.Fatal("invalid comparison was registered", err)
 			}
 		})
@@ -104,10 +104,11 @@ func caseConsoleComparePlan(t *testing.T) {
 	settings := readFileString(t, path)
 	settings = strings.Replace(settings, `"model":"reviewer"`, `"model":"gpt-6.1-sol"`, 1)
 	writeTestFile(t, path, strings.Replace(settings, `"codex:other","codex:reviewer","claude:grader"`, `"codex:other","claude:grader"`, 1))
-	if _, code, err := c.compareAdd(ctx, []byte(valid), target); code != 200 || err != nil {
-		t.Fatal(code, err)
+	row, code, err := c.compareAdd(ctx, []byte(valid), target)
+	if code != 200 || err != nil || row["goal"] != "G-2" {
+		t.Fatal(row, code, err)
 	}
-	tasks, err := s.Tasks(ctx, "theora-compare-console-settings")
+	tasks, err := s.Tasks(ctx, "G-2")
 	if err != nil || len(tasks) != 4 || tasks[0].Status != graph.ReadyStatus {
 		t.Fatal(tasks, err)
 	}

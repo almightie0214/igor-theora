@@ -94,7 +94,7 @@ func decisionReadSeed(t *testing.T, s *store.Store, project, situation string) s
 }
 
 func decisionReadUnchanged(t *testing.T, h http.Handler, s *store.Store, project, id, seq string) {
-	ref := graph.TaskRef{GoalID: "g", ID: "t"}
+	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	for _, path := range []string{"/api/decisions", "/api/decision/" + seq} {
 		before := decisionSourceText(t, project)
 		questions, err := s.HumanQuestions(t.Context(), ref)
@@ -139,9 +139,9 @@ func decisionReadHistory(t *testing.T, h http.Handler, sa, sb *store.Store, a, b
 			t.Fatal("response sources must be decimal strings", response)
 		}
 		decisionReadEmptyHistory(t, response)
-		page := decisionReadOK(t, h, "/api/decisions"+query+"&goal=g&task=t&q="+url.QueryEscape(strings.ToUpper(row.marker)))
+		page := decisionReadOK(t, h, "/api/decisions"+query+"&goal=G-1&task=T-1&q="+url.QueryEscape(strings.ToUpper(row.marker)))
 		rows, ok := page["rows"].([]any)
-		if !ok || len(rows) != 2 || page["total"] != float64(2) || !decisionReadOptions(t, page, "g") {
+		if !ok || len(rows) != 2 || page["total"] != float64(2) || !decisionReadOptions(t, page, "G-1") {
 			t.Fatal("search must include original D via its direct response", page)
 		}
 		if rows[0].(map[string]any)["seq"] != strconv.FormatInt(row.ids.response, 10) || rows[1].(map[string]any)["seq"] != detail["seq"] {
@@ -193,7 +193,7 @@ func decisionReadHistorySeed(t *testing.T, s *store.Store, project string, d sto
 		t.Fatal("expected accepted human answer input", inputs)
 	}
 	input := inputs[len(inputs)-1].ID
-	compareSQL(t, compareDB(t, project), `UPDATE tasks SET execution_selected=1 WHERE goal_id='g' AND id='t'`)
+	compareSQL(t, compareDB(t, project), `UPDATE tasks SET execution_selected=1 WHERE goal_id='G-1' AND id='T-1'`)
 	designOK(t, s.AppendTaskRequest(ctx, d.RunID, `{"Items":[]}`, []int64{input}, at))
 	response := d
 	response.Seq, response.CallID = 0, "linked-response"
@@ -286,7 +286,7 @@ func decisionReadInput(t *testing.T, project string) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	_, err = db.Exec(`INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at) VALUES('g','t','tell','keep-me','2026-03-01T00:00:00Z')`)
+	_, err = db.Exec(`INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at) VALUES('G-1','T-1','tell','keep-me','2026-03-01T00:00:00Z')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +370,7 @@ func decisionReadIdentity(t *testing.T, h http.Handler, ids decisionReadIDs, seq
 		t.Fatal(rightDetail)
 	}
 	decisionReadFilters(t, h, ids)
-	task := decisionReadOK(t, h, "/api/task/g/t")
+	task := decisionReadOK(t, h, "/api/task/G-1/T-1")
 	if _, ok := task["decisions"]; ok {
 		t.Fatal("task detail embedded decisions", task)
 	}
@@ -385,7 +385,7 @@ func decisionReadSame(t *testing.T, row, detail map[string]any, project, situati
 			t.Fatalf("%s list %v detail %v", key, row[key], detail[key])
 		}
 	}
-	if detail["project"] != project || row["situation"] != situation || row["goal"] != "g" || row["task"] != "t" {
+	if detail["project"] != project || row["situation"] != situation || row["goal"] != "G-1" || row["task"] != "T-1" {
 		t.Fatal(detail, row)
 	}
 	decisionReadShape(t, row, detail)
@@ -424,14 +424,14 @@ func decisionReadEmptyHistory(t *testing.T, detail map[string]any) {
 }
 
 func decisionReadFilters(t *testing.T, h http.Handler, ids decisionReadIDs) {
-	matched := decisionReadOK(t, h, "/api/decisions?"+url.Values{"goal": {"g"}, "task": {"t"}, "verdict": {"waiting"}, "q": {"alpha boundary"}}.Encode())
-	if matched["total"] != float64(1) || matched["page"] != float64(1) || !decisionReadOptions(t, matched, "g") {
+	matched := decisionReadOK(t, h, "/api/decisions?"+url.Values{"goal": {"G-1"}, "task": {"T-1"}, "verdict": {"waiting"}, "q": {"alpha boundary"}}.Encode())
+	if matched["total"] != float64(1) || matched["page"] != float64(1) || !decisionReadOptions(t, matched, "G-1") {
 		t.Fatal(matched)
 	}
 	for _, path := range []string{
 		"/api/decisions?q=beta",
 		"/api/decisions?" + url.Values{"q": {"%"}}.Encode(),
-		"/api/decisions?goal=absent",
+		"/api/decisions?goal=G-999",
 		"/api/decisions?page=2",
 		"/api/decisions?project=" + url.QueryEscape(ids.other) + "&verdict=ok",
 	} {
@@ -457,8 +457,10 @@ func decisionReadRejects(t *testing.T, h http.Handler, ids decisionReadIDs, seq 
 		"/api/decisions?project=unknown",
 		"/api/decisions?project=" + ids.other + "&project=" + ids.other,
 		"/api/decisions?sort=seq",
-		"/api/decisions?task=t",
+		"/api/decisions?task=T-1",
 		"/api/decisions?goal=Goal",
+		"/api/decisions?goal=absent",
+		"/api/decisions?goal=G-1&task=t",
 		"/api/decisions?verdict=human",
 		"/api/decisions?page=0",
 		"/api/decisions?page=01",

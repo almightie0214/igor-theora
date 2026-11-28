@@ -15,8 +15,8 @@ beforeEach(() => applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args)
 afterEach(() => { history.replaceState(null, '', '/'); localStorage.clear(); });
 it('owns only graph board addresses', () => {
   const match = createRouter([route]);
-  for (const path of ['/tasks?view=graph', '/?view=graph', '/task/g/a?from=tasks&view=graph']) expect(match(address(path))).toBe(route);
-  for (const path of ['/', '/tasks?view=status', '/task/g/a?view=graph', '/task/g/a?from=workspace&view=graph']) expect(match(address(path))).toBeUndefined();
+  for (const path of ['/tasks?view=graph', '/?view=graph', '/task/G-1/T-1?from=tasks&view=graph']) expect(match(address(path))).toBe(route);
+  for (const path of ['/', '/tasks?view=status', '/task/G-1/T-1?view=graph', '/task/G-1/T-1?from=workspace&view=graph']) expect(match(address(path))).toBeUndefined();
 });
 it('distinguishes first base wait, complete empty, partial empty search, and failed search', async () => {
   const requests = new Requests(), store = new ConsoleStore(new ApiClient(requests.fetch));
@@ -47,28 +47,28 @@ it('distinguishes first base wait, complete empty, partial empty search, and fai
 });
 it('selects incident edges with Space, clears with Escape/blank, opens a Task with Enter and preserves SSE focus/scroll', async () => {
   const store = new ConsoleStore(); seed(store); mount(store); await laidOut();
-  const user = userEvent.setup(), a = node(key('a'));
+  const user = userEvent.setup(), a = node(key('T-1'));
   const scroll = group().querySelector<HTMLElement>('.graph-scroll')!;
   scroll.scrollLeft = 41;
   a.focus(); await user.keyboard(' ');
   expect(a.getAttribute('aria-pressed')).toBe('true');
   expect(group().querySelectorAll('.graph-overlay path')).toHaveLength(5);
-  expect(group('["B","g"]').querySelectorAll('.graph-overlay path')).toHaveLength(0);
+  expect(group('["B","G-1"]').querySelectorAll('.graph-overlay path')).toHaveLength(0);
   await user.keyboard('{Escape}');
   expect(a.getAttribute('aria-pressed')).toBe('false');
   await user.keyboard(' '); await user.click(scroll);
   expect(a.getAttribute('aria-pressed')).toBe('false');
   a.focus(); await user.keyboard(' ');
-  await act(async () => store.rows({ source: 'A', tasks: [{ id: 'a', goal: 'g', seq: 1, title: 'Fresh title', status: 'done', links: [], execution: { active: false } }] }));
-  expect(node(key('a'))).toBe(a);
+  await act(async () => store.rows({ source: 'A', tasks: [{ id: 'T-1', goal: 'G-1', seq: 1, title: 'Fresh title', status: 'done', links: [], execution: { active: false } }] }));
+  expect(node(key('T-1'))).toBe(a);
   expect(a.textContent).toContain('Fresh title'); expect(a.textContent).toContain('DONE');
   expect(document.activeElement).toBe(a); expect(scroll.scrollLeft).toBe(41);
   await user.keyboard('{Enter}');
-  expect(location.pathname).toBe('/task/g/a'); expect(new URLSearchParams(location.search).get('view')).toBe('graph');
+  expect(location.pathname).toBe('/task/G-1/T-1'); expect(new URLSearchParams(location.search).get('view')).toBe('graph');
 });
 it('expands phone Goal titles without clearing selection, links to workspace, and zooms without losing nodes', async () => {
   const store = new ConsoleStore(); seed(store); mount(store); await laidOut();
-  const user = userEvent.setup(); node(key('a')).focus(); await user.keyboard(' ');
+  const user = userEvent.setup(); node(key('T-1')).focus(); await user.keyboard(' ');
   const dom = window as unknown as { happyDOM: { setWindowSize: (size: { width: number; height: number }) => void } };
   dom.happyDOM.setWindowSize({ width: 390, height: 844 });
   try {
@@ -76,12 +76,12 @@ it('expands phone Goal titles without clearing selection, links to workspace, an
     await user.click(label); expect(label.getAttribute('aria-expanded')).toBe('true');
     await user.keyboard('{Enter}'); expect(label.getAttribute('aria-expanded')).toBe('false');
     await user.keyboard(' '); expect(label.getAttribute('aria-expanded')).toBe('true');
-    expect(node(key('a')).getAttribute('aria-pressed')).toBe('true');
-    expect(within(group()).getByRole('link', { name: 'AL-1' }).getAttribute('href')).toBe('/goal/g?project=A');
+    expect(node(key('T-1')).getAttribute('aria-pressed')).toBe('true');
+    expect(within(group()).getByRole('link', { name: 'AL-1' }).getAttribute('href')).toBe('/goal/G-1?project=A');
     const svg = group().querySelector('.graph-scroll > svg')!, initial = Number(svg.getAttribute('width'));
     await user.click(within(group()).getByRole('button', { name: '확대' }));
     expect(Number(svg.getAttribute('width'))).toBeGreaterThan(initial);
-    expect(node(key('a')).getAttribute('aria-pressed')).toBe('true');
+    expect(node(key('T-1')).getAttribute('aria-pressed')).toBe('true');
     await user.click(within(group()).getByRole('button', { name: '축소' }));
     expect(Number(svg.getAttribute('width'))).toBe(initial);
   } finally { dom.happyDOM.setWindowSize({ width: 1440, height: 900 }); }
@@ -89,19 +89,19 @@ it('expands phone Goal titles without clearing selection, links to workspace, an
 it('isolates reference-node selection and keeps survivor scroll/focus when another Goal closes', async () => {
   const store = new ConsoleStore(); seed(store); mount(store); await laidOut();
   const user = userEvent.setup();
-  await waitFor(() => expect(node(key('a'), '["A","h"]')).toBeTruthy());
+  await waitFor(() => expect(node(key('T-1'), '["A","G-2"]')).toBeTruthy());
   const markers = [...document.querySelectorAll('marker')].map(el => el.id);
   expect(new Set(markers).size).toBe(markers.length);
-  const reference = node(key('a'), '["A","h"]');
+  const reference = node(key('T-1'), '["A","G-2"]');
   reference.focus(); await user.keyboard(' ');
   expect(reference.getAttribute('aria-pressed')).toBe('true');
-  expect(node(key('a')).getAttribute('aria-pressed')).toBe('false');
-  expect(group('["A","h"]').querySelectorAll('.graph-overlay path')).toHaveLength(2);
-  const survivor = node(key('a', 'B'), '["B","g"]');
+  expect(node(key('T-1')).getAttribute('aria-pressed')).toBe('false');
+  expect(group('["A","G-2"]').querySelectorAll('.graph-overlay path')).toHaveLength(2);
+  const survivor = node(key('T-1', 'B'), '["B","G-1"]');
   survivor.focus(); await user.keyboard(' ');
-  const scroll = group('["B","g"]').querySelector<HTMLElement>('.graph-scroll')!;
+  const scroll = group('["B","G-1"]').querySelector<HTMLElement>('.graph-scroll')!;
   scroll.scrollLeft = 87;
-  await act(async () => store.rows({ source: 'A', goals: [{ id: 'g', seq: 1, title: 'Closed', status: 'closed' }] }));
+  await act(async () => store.rows({ source: 'A', goals: [{ id: 'G-1', seq: 1, title: 'Closed', status: 'closed' }] }));
   expect(group()).toBeUndefined(); expect(document.activeElement).toBe(survivor);
   expect(scroll.scrollLeft).toBe(87); expect(survivor.getAttribute('aria-pressed')).toBe('true');
 });
@@ -114,8 +114,8 @@ it('retries failed ELK and never recomputes layout for metadata', async () => {
   fail = false;
   await userEvent.setup().click(within(group()).getByRole('button', { name: '다시 시도' })); await laidOut();
   const before = runs;
-  await act(async () => store.rows({ source: 'A', tasks: [{ id: 'a', goal: 'g', seq: 1, title: 'Latest', status: 'done', links: [] }] }));
-  expect(node(key('a')).textContent).toContain('Latest'); expect(runs).toBe(before);
+  await act(async () => store.rows({ source: 'A', tasks: [{ id: 'T-1', goal: 'G-1', seq: 1, title: 'Latest', status: 'done', links: [] }] }));
+  expect(node(key('T-1')).textContent).toContain('Latest'); expect(runs).toBe(before);
 });
 function assertConnectedGraph() {
   const section = group();
@@ -129,32 +129,32 @@ function assertConnectedGraph() {
 }
 it.each(['remove node', 'change link'])('publishes consistent nodes and base/highlight edges through %s, delay, failure and retry', async change => {
   const store = new ConsoleStore();
-  const tasks = ['a', 'b', 'c'].map((id, i) => ({ id, goal: 'g', seq: i + 1, title: id, status: 'pending', links: id === 'b' ? ['a'] : [] }));
+  const tasks = ['T-1', 'T-2', 'T-3'].map((id, i) => ({ id, goal: 'G-1', seq: i + 1, title: id, status: 'pending', links: id === 'T-2' ? ['T-1'] : [] }));
   store.base({ sources: [{ project: 'A', after: 1, snapshot: { project: { id: 'A', name: 'Alpha' },
-    goals: [{ id: 'g', seq: 1, title: 'Goal', status: 'open' }], tasks, graph_tasks: [] } }] });
+    goals: [{ id: 'G-1', seq: 1, title: 'Goal', status: 'open' }], tasks, graph_tasks: [] } }] });
   const jobs: { input: Parameters<Calculator>[0]; resolve: (value: Geometry) => void; reject: (error: Error) => void }[] = [];
   let hold = false;
   const calculator: Calculator = input => hold ? new Promise((resolve, reject) => jobs.push({ input, resolve, reject })) : calculate(input);
   mount(store, '/tasks?view=graph', calculator); await laidOut();
   const user = userEvent.setup();
-  node(key('a')).focus(); await user.keyboard(' ');
+  node(key('T-1')).focus(); await user.keyboard(' ');
   expect(group().querySelectorAll('.graph-overlay path')).toHaveLength(2);
   hold = true;
-  const updated = change === 'remove node' ? { ...tasks[1], closed: true, status: 'blocked', blocked_reason: 'closed: user' } : { ...tasks[1], links: ['c'] };
+  const updated = change === 'remove node' ? { ...tasks[1], closed: true, status: 'blocked', blocked_reason: 'closed: user' } : { ...tasks[1], links: ['T-3'] };
   await act(async () => store.rows({ source: 'A', tasks: [updated] }));
   await waitFor(() => expect(jobs).toHaveLength(1));
-  expect(node(key('b'))).toBeTruthy();
+  expect(node(key('T-2'))).toBeTruthy();
   expect(group().querySelectorAll('.graph-overlay path')).toHaveLength(2);
   assertConnectedGraph();
   await act(async () => jobs[0].reject(new Error('layout refresh failed')));
   expect(screen.getByRole('alert').textContent).toContain('layout refresh failed');
-  expect(node(key('b'))).toBeTruthy(); assertConnectedGraph();
+  expect(node(key('T-2'))).toBeTruthy(); assertConnectedGraph();
   await user.click(within(group()).getByRole('button', { name: '다시 시도' }));
   await waitFor(() => expect(jobs).toHaveLength(2));
   assertConnectedGraph();
   await act(async () => jobs[1].resolve(await calculate(jobs[1].input)));
   await waitFor(() => expect(group().querySelectorAll('.graph-overlay path')).toHaveLength(0));
-  expect(Boolean(node(key('b')))).toBe(change !== 'remove node');
+  expect(Boolean(node(key('T-2')))).toBe(change !== 'remove node');
   expect(group().querySelectorAll('[data-edge-source]')).toHaveLength(change === 'remove node' ? 0 : 1);
   assertConnectedGraph();
 });
@@ -167,15 +167,15 @@ it('keeps last geometry on refresh error and ignores stale success/failure after
   mounted.change('/tasks?view=graph&project=B');
   await waitFor(() => expect(jobs).toHaveLength(4));
   await act(async () => { for (const job of jobs.slice(2)) job.resolve(await calculate(job.input)); });
-  await laidOut(); expect(group('["B","g"]')).toBeTruthy(); expect(group()).toBeUndefined();
+  await laidOut(); expect(group('["B","G-1"]')).toBeTruthy(); expect(group()).toBeUndefined();
   await act(async () => { jobs[0].resolve(await calculate(jobs[0].input)); jobs[1].reject(new Error('late failure')); });
   expect(screen.queryByText('late failure')).toBeNull(); expect(group()).toBeUndefined();
-  await act(async () => store.rows({ source: 'B', tasks: [{ id: 'e', goal: 'g', seq: 6, title: 'New node', status: 'pending', links: ['a'] }] }));
+  await act(async () => store.rows({ source: 'B', tasks: [{ id: 'T-6', goal: 'G-1', seq: 6, title: 'New node', status: 'pending', links: ['T-1'] }] }));
   await waitFor(() => expect(jobs).toHaveLength(5));
   await act(async () => jobs[4].reject(new Error('refresh unavailable')));
   expect(screen.getByRole('alert').textContent).toContain('refresh unavailable');
   expect(screen.getByRole('alert').textContent).toContain('마지막 확인');
-  expect(node(key('a', 'B'), '["B","g"]')).toBeTruthy();
+  expect(node(key('T-1', 'B'), '["B","G-1"]')).toBeTruthy();
 });
 
 it('opens and toggles side Task detail on graph node click/Enter, preserves drafts/tabs, scrollLeft per graph, and exact reference-node return focus', async () => {
@@ -211,37 +211,37 @@ it('opens and toggles side Task detail on graph node click/Enter, preserves draf
     render(<ConsoleDataProvider store={store}><RoutedApp routes={[route]} /></ConsoleDataProvider>);
     await laidOut();
 
-    const scrollA = group('["A","g"]').querySelector<HTMLElement>('.graph-scroll')!;
-    const scrollH = group('["A","h"]').querySelector<HTMLElement>('.graph-scroll')!;
-    const scrollB = group('["B","g"]').querySelector<HTMLElement>('.graph-scroll')!;
+    const scrollA = group('["A","G-1"]').querySelector<HTMLElement>('.graph-scroll')!;
+    const scrollH = group('["A","G-2"]').querySelector<HTMLElement>('.graph-scroll')!;
+    const scrollB = group('["B","G-1"]').querySelector<HTMLElement>('.graph-scroll')!;
     scrollA.scrollLeft = 41; scrollH.scrollLeft = 22; scrollB.scrollLeft = 87;
 
     // Click highlights incident edges AND opens Task detail beside the graph.
-    const nodeA = node(key('a'), '["A","g"]');
+    const nodeA = node(key('T-1'), '["A","G-1"]');
     await user.click(nodeA);
     const detail = () => screen.getByRole('region', { name: 'Task 상세' });
-    await within(detail()).findByRole('heading', { name: 'A g/a' });
+    await within(detail()).findByRole('heading', { name: 'A G-1/T-1' });
     expect(nodeA.getAttribute('aria-pressed')).toBe('true');
-    expect(group('["A","g"]').querySelectorAll('.graph-overlay path')).toHaveLength(5);
-    expect(location.pathname).toBe('/task/g/a');
+    expect(group('["A","G-1"]').querySelectorAll('.graph-overlay path')).toHaveLength(5);
+    expect(location.pathname).toBe('/task/G-1/T-1');
     expect(new URLSearchParams(location.search).get('from')).toBe('tasks');
 
-    // Type a draft and switch tab on A/g/a (default is 로그), then click A/g/b to verify isolation and stripped tab query.
+    // Type a draft and switch tab on A/G-1/T-1 (default is 로그), then click A/G-1/T-2 to verify isolation and stripped tab query.
     await user.click(within(detail()).getByRole('button', { name: '답변 · 지시' }));
     const draftA = within(detail()).getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' });
     await user.type(draftA, 'graph draft a');
     await user.click(within(detail()).getByRole('tab', { name: '개요' }));
 
-    const nodeB = node(key('b'), '["A","g"]');
+    const nodeB = node(key('T-2'), '["A","G-1"]');
     await user.click(nodeB);
-    await within(detail()).findByRole('heading', { name: 'A g/b' });
+    await within(detail()).findByRole('heading', { name: 'A G-1/T-2' });
     expect(nodeB.getAttribute('aria-pressed')).toBe('true');
     expect(nodeA.getAttribute('aria-pressed')).toBe('false');
     expect(within(detail()).getByRole('tab', { name: '로그' }).getAttribute('aria-selected')).toBe('true');
 
-    // Returning to A/g/a preserves draft and tab.
+    // Returning to A/G-1/T-1 preserves draft and tab.
     await user.click(nodeA);
-    await within(detail()).findByRole('heading', { name: 'A g/a' });
+    await within(detail()).findByRole('heading', { name: 'A G-1/T-1' });
     expect(within(detail()).getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' })).toBe(draftA);
     expect(draftA.value).toBe('graph draft a');
     expect(within(detail()).getByRole('tab', { name: '개요' }).getAttribute('aria-selected')).toBe('true');
@@ -250,28 +250,28 @@ it('opens and toggles side Task detail on graph node click/Enter, preserves draf
     await user.click(nodeA);
     expect(screen.queryByRole('region', { name: 'Task 상세' })).toBeNull();
     expect(nodeA.getAttribute('aria-pressed')).toBe('false');
-    expect(group('["A","g"]').querySelectorAll('.graph-overlay path')).toHaveLength(0);
+    expect(group('["A","G-1"]').querySelectorAll('.graph-overlay path')).toHaveLength(0);
     expect(location.pathname).toBe('/tasks');
     expect([scrollA.scrollLeft, scrollH.scrollLeft, scrollB.scrollLeft]).toEqual([41, 22, 87]);
 
     // Enter opens highlight + detail, Space on another node only changes highlight, and repeated Enter closes both.
     nodeB.focus();
     await user.keyboard('{Enter}');
-    await within(detail()).findByRole('heading', { name: 'A g/b' });
+    await within(detail()).findByRole('heading', { name: 'A G-1/T-2' });
     expect(nodeB.getAttribute('aria-pressed')).toBe('true');
     nodeA.focus();
     await user.keyboard(' ');
     expect(nodeA.getAttribute('aria-pressed')).toBe('true');
-    expect(within(detail()).getByRole('heading', { name: 'A g/b' })).toBeTruthy();
+    expect(within(detail()).getByRole('heading', { name: 'A G-1/T-2' })).toBeTruthy();
     nodeB.focus();
     await user.keyboard('{Enter}');
     expect(screen.queryByRole('region', { name: 'Task 상세' })).toBeNull();
     expect(nodeB.getAttribute('aria-pressed')).toBe('false');
 
-    // Opening a reference node in A/h and closing via Close returns focus to A/h's node (not A/g's) and preserves scrolls.
-    const refNode = node(key('a'), '["A","h"]');
+    // Opening a reference node in A/G-2 and closing via Close returns focus to A/G-2's node (not A/G-1's) and preserves scrolls.
+    const refNode = node(key('T-1'), '["A","G-2"]');
     await user.click(refNode);
-    await within(detail()).findByRole('heading', { name: 'A g/a' });
+    await within(detail()).findByRole('heading', { name: 'A G-1/T-1' });
     await user.click(within(detail()).getByRole('button', { name: '닫기' }));
     expect(screen.queryByRole('region', { name: 'Task 상세' })).toBeNull();
     expect(document.activeElement).toBe(refNode);

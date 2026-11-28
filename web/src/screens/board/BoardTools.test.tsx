@@ -15,10 +15,10 @@ import workspaceRoute from '../workspace/route';
 beforeEach(() => language());
 it.each([
   ['/tasks?view=graph', 'graph'], ['/?view=graph', 'graph'], ['/tasks?view=status', 'board'],
-  ['/tasks?view=goals', 'board'], ['/task/g/t?view=graph&from=tasks&source=A', 'graph'],
-  ['/task/g/t?view=status&from=tasks&source=A', 'board'], ['/task/g/t?view=goals&from=tasks&source=A', 'board'],
-  ['/task/g/t?source=A', 'workspace'], ['/task/g/t?from=workspace&source=A', 'workspace'],
-  ['/task/g/t?from=done&source=A', 'done'], ['/task/g/t?from=decisions&source=A', 'decisions'],
+  ['/tasks?view=goals', 'board'], ['/task/G-1/T-1?view=graph&from=tasks&source=A', 'graph'],
+  ['/task/G-1/T-1?view=status&from=tasks&source=A', 'board'], ['/task/G-1/T-1?view=goals&from=tasks&source=A', 'board'],
+  ['/task/G-1/T-1?source=A', 'workspace'], ['/task/G-1/T-1?from=workspace&source=A', 'workspace'],
+  ['/task/G-1/T-1?from=done&source=A', 'done'], ['/task/G-1/T-1?from=decisions&source=A', 'decisions'],
 ])('registers %s without competing with the integrated graph screen', (path, name) => {
   expect(createRouter([route, graphRoute, historyRoute, decisionsRoute, workspaceRoute])(readAddress(new URL(path, 'http://localhost')))?.name).toBe(name);
 });

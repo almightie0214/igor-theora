@@ -33,14 +33,14 @@ func checkScreenGoalTitles(t *testing.T) {
 	s := newStore(t)
 	addTasks(t, s)
 	ctx := t.Context()
-	if err := s.AddGoal(ctx, graph.Goal{ID: "h", Title: "other", Summary: "not a title", Spec: "spec"}, nil, nil); err != nil {
+	if err := s.AddGoal(ctx, graph.Goal{Title: "other", Summary: "not a title", Spec: "spec"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	first, err := s.Goal(ctx, "g")
+	first, err := s.Goal(ctx, "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := s.Goal(ctx, "h")
+	other, err := s.Goal(ctx, "G-2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,8 +52,8 @@ func checkScreenGoalTitles(t *testing.T) {
 		{"nil", nil, map[string]GoalTitle{}},
 		{"empty", []string{}, map[string]GoalTitle{}},
 		{"missing", []string{"missing"}, map[string]GoalTitle{}},
-		{"selected", []string{"h", "h", "missing"}, map[string]GoalTitle{"h": {Seq: other.Seq, Title: "other"}}},
-		{"multiple", []string{"h", "g"}, map[string]GoalTitle{"g": {Seq: first.Seq, Title: "goal"}, "h": {Seq: other.Seq, Title: "other"}}},
+		{"selected", []string{"G-2", "G-2", "missing"}, map[string]GoalTitle{"G-2": {Seq: other.Seq, Title: "other"}}},
+		{"multiple", []string{"G-2", "G-1"}, map[string]GoalTitle{"G-1": {Seq: first.Seq, Title: "goal"}, "G-2": {Seq: other.Seq, Title: "other"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := s.GoalTitles(ctx, tc.ids)
@@ -64,7 +64,7 @@ func checkScreenGoalTitles(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := s.GoalTitles(canceled, []string{"g"}); err == nil {
+	if _, err := s.GoalTitles(canceled, []string{"G-1"}); err == nil {
 		t.Fatal("canceled goal title read succeeded")
 	}
 }
@@ -73,16 +73,16 @@ func checkScreenTaskTitles(t *testing.T) {
 	s := newStore(t)
 	addTasks(t, s)
 	ctx := t.Context()
-	if err := s.AddGoal(ctx, graph.Goal{ID: "h", Title: "other", Spec: "spec"}, []graph.Task{
-		{GoalID: "h", ID: "a", Title: "other first", Spec: "spec", Status: graph.ReadyStatus},
+	if err := s.AddGoal(ctx, graph.Goal{Title: "other", Spec: "spec"}, []graph.Task{
+		{Title: "other first", Spec: "spec", Status: graph.ReadyStatus},
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	first, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "b"})
+	first, err := s.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-2"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := s.Task(ctx, graph.TaskRef{GoalID: "h", ID: "a"})
+	other, err := s.Task(ctx, graph.TaskRef{GoalID: "G-2", ID: "T-4"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func checkScreenTaskTitles(t *testing.T) {
 	}{
 		{"nil", nil, map[string]TaskTitle{}},
 		{"empty", []graph.TaskRef{}, map[string]TaskTitle{}},
-		{"selected", []graph.TaskRef{{GoalID: "g", ID: "b"}, {GoalID: "h", ID: "a"}, {GoalID: "g", ID: "b"}, {GoalID: "missing", ID: "a"}, {GoalID: "g", ID: "missing"}}, map[string]TaskTitle{"g/b": {Seq: first.Seq, Title: "second"}, "h/a": {Seq: other.Seq, Title: "other first"}}},
+		{"selected", []graph.TaskRef{{GoalID: "G-1", ID: "T-2"}, {GoalID: "G-2", ID: "T-4"}, {GoalID: "G-1", ID: "T-2"}, {GoalID: "missing", ID: "T-4"}, {GoalID: "G-1", ID: "missing"}}, map[string]TaskTitle{"G-1/T-2": {Seq: first.Seq, Title: "second"}, "G-2/T-4": {Seq: other.Seq, Title: "other first"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := s.TaskTitles(ctx, tc.refs)
@@ -104,7 +104,7 @@ func checkScreenTaskTitles(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := s.TaskTitles(canceled, []graph.TaskRef{{GoalID: "g", ID: "a"}}); err == nil {
+	if _, err := s.TaskTitles(canceled, []graph.TaskRef{{GoalID: "G-1", ID: "T-1"}}); err == nil {
 		t.Fatal("canceled task title read succeeded")
 	}
 }

@@ -87,10 +87,14 @@ func caseChatUsage(t *testing.T) {
 	if code != 1 || !strings.Contains(stderr, "대화 99999가 없다") {
 		t.Fatal(code, stderr)
 	}
-	addSeqGoal(t, s, `{"id":"chat","title":"chat","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]}]}`)
-	code, text, stderr = invoke(t, dir, "usage", "chat")
+	addSeqGoal(t, s, `{"title":"chat","spec":"spec","tasks":[{"title":"task","spec":"spec","touches":["t.txt"]}]}`)
+	code, text, stderr = invoke(t, dir, "usage", "G-1")
 	if code != 0 || stderr != "" || !strings.HasPrefix(text, "ID") || !strings.Contains(text, "TOTAL") {
-		t.Fatal("Goal named chat", code, text, stderr)
+		t.Fatal("Goal usage G-1", code, text, stderr)
+	}
+	code, _, stderr = invoke(t, dir, "usage", "chat")
+	if code != 2 || stderr == "" {
+		t.Fatal("slug usage chat should exit 2", code, stderr)
 	}
 	if err := usageChatOutput(t.Context(), s, fmt.Sprint(chat), failingChatWriter{}); err == nil {
 		t.Fatal("usage ignored write failure")

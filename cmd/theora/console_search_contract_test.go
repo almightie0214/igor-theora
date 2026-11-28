@@ -34,36 +34,36 @@ func checkConsoleSearch(t *testing.T) {
 		only    string
 		ids     []string
 	}{
-		{q: "Same Task", ids: []string{"same", "later"}},
-		{q: "First Goal", ids: []string{"same", "body", "number", "decoy", "goal-review"}},
-		{q: "next Next Goal", ids: []string{"later"}},
-		{q: "decoy", ids: []string{"decoy"}},
-		{q: "Alpha next", only: sources[0].ID, ids: []string{"later"}},
-		{q: "본문전용", ids: []string{"body"}},
-		{q: "mIxEd", ids: []string{"body"}},
-		{q: "|ος|", ids: []string{"body"}},
-		{q: "|ΟΣ|", ids: []string{"body"}},
-		{q: "|ΚΣ|", ids: []string{"body"}},
+		{q: "Same Task", ids: []string{"T-1", "T-6"}},
+		{q: "First Goal", ids: []string{"T-1", "T-2", "T-3", "T-4", "T-5"}},
+		{q: "Next Goal", ids: []string{"T-6"}},
+		{q: "decoy", ids: []string{"T-4"}},
+		{q: "Alpha G-2 Next", only: sources[0].ID, ids: []string{"T-6"}},
+		{q: "본문전용", ids: []string{"T-2"}},
+		{q: "mIxEd", ids: []string{"T-2"}},
+		{q: "|ος|", ids: []string{"T-2"}},
+		{q: "|ΟΣ|", ids: []string{"T-2"}},
+		{q: "|ΚΣ|", ids: []string{"T-2"}},
 		{q: "|οσ|", ids: []string{}},
-		{q: "|οσα|", ids: []string{"body"}},
-		{q: "|ός́|", ids: []string{"body"}},
-		{q: "|όσ́α|", ids: []string{"body"}},
-		{q: "|a'ς'|", ids: []string{"body"}},
-		{q: "|a'σ'a|", ids: []string{"body"}},
-		{q: "|σ|", ids: []string{"body"}},
-		{q: "|i\u0307|", ids: []string{"body"}},
-		{q: "|İ|", ids: []string{"body"}},
-		{q: "|i|", ids: []string{"decoy"}},
-		{q: fmt.Sprintf("T-%d", number), ids: []string{"number"}},
-		{q: fmt.Sprintf("T-%d | OnlyNumber", number), ids: []string{"number"}},
-		{q: "100%", ids: []string{"body"}},
-		{q: "under_score", ids: []string{"body"}},
-		{q: "'quote'", ids: []string{"body"}},
-		{q: "  ", ids: []string{"body"}},
-		{q: " two  gaps ", ids: []string{"body"}},
+		{q: "|οσα|", ids: []string{"T-2"}},
+		{q: "|ός́|", ids: []string{"T-2"}},
+		{q: "|όσ́α|", ids: []string{"T-2"}},
+		{q: "|a'ς'|", ids: []string{"T-2"}},
+		{q: "|a'σ'a|", ids: []string{"T-2"}},
+		{q: "|σ|", ids: []string{"T-2"}},
+		{q: "|i\u0307|", ids: []string{"T-2"}},
+		{q: "|İ|", ids: []string{"T-2"}},
+		{q: "|i|", ids: []string{"T-4"}},
+		{q: fmt.Sprintf("T-%d", number), ids: []string{"T-3"}},
+		{q: fmt.Sprintf("T-%d | OnlyNumber", number), ids: []string{"T-3"}},
+		{q: "100%", ids: []string{"T-2"}},
+		{q: "under_score", ids: []string{"T-2"}},
+		{q: "'quote'", ids: []string{"T-2"}},
+		{q: "  ", ids: []string{"T-2"}},
+		{q: " two  gaps ", ids: []string{"T-2"}},
 		{q: "' OR 1=1 --", ids: []string{}},
 		{q: "absent-search-term", ids: []string{}},
-		{q: "Same Task", project: sources[1].ID, ids: []string{"same", "later"}},
+		{q: "Same Task", project: sources[1].ID, ids: []string{"T-1", "T-6"}},
 	} {
 		t.Run(tc.q+tc.project, func(t *testing.T) {
 			query := url.Values{"q": {tc.q}, "project": {tc.project}}
@@ -92,14 +92,16 @@ func checkConsoleSearch(t *testing.T) {
 
 func seedConsoleSearch(t *testing.T, s *store.Store) int {
 	tasks := []graph.Task{
-		{GoalID: "g", ID: "same", Title: "Same Task", Status: graph.ReadyStatus},
-		{GoalID: "g", ID: "body", Title: "Different", Spec: "본문전용 MiXeD 100% under_score 'quote' two  gaps SECRET-BODY |ΟΣ| |κς| |ΟΣΑ| |ΌΣ́| |ΌΣ́Α| |A'Σ'| |A'Σ'A| |Σ| |İ|", Touches: []string{"secret-path.go"}, Status: graph.ReadyStatus},
-		{GoalID: "g", ID: "number", Title: "OnlyNumber", Status: graph.ReadyStatus},
-		{GoalID: "g", ID: "decoy", Title: "100X underXscore quote", Spec: "|i|", Status: graph.ReadyStatus},
+		{ID: "1", Title: "Same Task", Spec: "s", Touches: []string{"a.txt"}, Status: graph.ReadyStatus},
+		{ID: "2", Title: "Different", Spec: "본문전용 MiXeD 100% under_score 'quote' two  gaps SECRET-BODY |ΟΣ| |κς| |ΟΣΑ| |ΌΣ́| |ΌΣ́Α| |A'Σ'| |A'Σ'A| |Σ| |İ|", Touches: []string{"secret-path.go"}, Status: graph.ReadyStatus},
+		{ID: "3", Title: "OnlyNumber", Spec: "s", Touches: []string{"n.txt"}, Status: graph.ReadyStatus},
+		{ID: "4", Title: "decoy 100X underXscore quote", Spec: "|i|", Touches: []string{"d.txt"}, Status: graph.ReadyStatus},
 	}
-	compareEqual(t, s.AddGoal(t.Context(), graph.Goal{ID: "g", Title: "First Goal"}, tasks, nil), nil)
-	compareEqual(t, s.AddGoal(t.Context(), graph.Goal{ID: "next", Title: "Next Goal"}, []graph.Task{{GoalID: "next", ID: "later", Title: "Same Task", Status: graph.ReadyStatus}}, nil), nil)
-	number, err := s.Task(t.Context(), graph.TaskRef{GoalID: "g", ID: "number"})
+	_, _, err := s.RegisterGoal(t.Context(), graph.Goal{Title: "First Goal", Spec: "s"}, tasks, nil)
+	compareEqual(t, err, nil)
+	_, _, err = s.RegisterGoal(t.Context(), graph.Goal{Title: "Next Goal", Spec: "s"}, []graph.Task{{Title: "Same Task", Spec: "s", Touches: []string{"l.txt"}, Status: graph.ReadyStatus}}, nil)
+	compareEqual(t, err, nil)
+	number, err := s.Task(t.Context(), graph.TaskRef{GoalID: "G-1", ID: "T-3"})
 	compareEqual(t, err, nil)
 	return number.Seq
 }
@@ -116,9 +118,9 @@ func searchMatchKeys(data map[string]any) []any {
 func searchKeys(project string, ids ...string) []any {
 	keys := []any{}
 	for _, id := range ids {
-		goal := "g"
-		if id == "later" {
-			goal = "next"
+		goal := "G-1"
+		if id == "T-6" {
+			goal = "G-2"
 		}
 		keys = append(keys, map[string]any{"project": project, "goal": goal, "id": id})
 	}
@@ -198,11 +200,12 @@ func checkSearchFinishedHeads(t *testing.T) {
 	home := projectHome(t)
 	a, s := projectStore(t)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: a, Name: "Search source"}})
-	for _, id := range []string{"finished", "unmatched"} {
-		compareEqual(t, s.AddGoal(t.Context(), graph.Goal{ID: id, Title: "Goal " + id, Summary: "private summary"}, []graph.Task{
-			{GoalID: id, ID: "one", Title: "unique-" + id, Status: graph.ReadyStatus},
-		}, nil), nil)
-		ref := graph.TaskRef{GoalID: id, ID: "one"}
+	for _, name := range []string{"finished", "unmatched"} {
+		created, tasks, err := s.RegisterGoal(t.Context(), graph.Goal{Title: "Goal " + name, Summary: "private summary", Spec: "s"}, []graph.Task{
+			{Title: "unique-" + name, Spec: "s", Touches: []string{name + ".txt"}, Status: graph.ReadyStatus},
+		}, nil)
+		compareEqual(t, err, nil)
+		ref := graph.TaskRef{GoalID: created.ID, ID: tasks[0].ID}
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
 	}
@@ -212,15 +215,15 @@ func checkSearchFinishedHeads(t *testing.T) {
 	goals := data["goals"].([]any)
 	compareEqual(t, len(goals), 1)
 	goal := goals[0].(map[string]any)
-	stored, err := s.Goal(t.Context(), "finished")
+	stored, err := s.Goal(t.Context(), "G-1")
 	compareEqual(t, err, nil)
-	compareEqual(t, []any{goal["id"], goal["seq"], goal["title"], goal["status"], goal["done"], goal["total"]}, []any{"finished", float64(stored.Seq), "Goal finished", "done", float64(1), float64(1)})
+	compareEqual(t, []any{goal["id"], goal["seq"], goal["title"], goal["status"], goal["done"], goal["total"]}, []any{"G-1", float64(stored.Seq), "Goal finished", "done", float64(1), float64(1)})
 	// Search projection must not mutate the summary-bearing headers used by other readers.
 	var board consoleProjectData
 	decodeProjectJSON(t, consoleGet(t, s, a, "/api/project-board?project="+consoleProjectSources(a).Sources[0].ID+"&finished=1&summary=1"), &board)
 	var summary any
 	for _, head := range board.Goals {
-		if head["id"] == "finished" {
+		if head["id"] == "G-1" {
 			summary = head["summary"]
 		}
 	}
@@ -264,7 +267,7 @@ func checkSearchFailures(t *testing.T) {
 		data := searchResponse(t, decisionRequest(h, "GET", "/api/project-search?q=본문전용", "localhost:1234", nil))
 		want := []any{}
 		if n == 0 {
-			want = searchKeys(sources[0].ID, "body")
+			want = searchKeys(sources[0].ID, "T-2")
 		}
 		compareEqual(t, searchMatchKeys(data), want)
 		compareEqual(t, data["partial"], true)
@@ -279,7 +282,7 @@ func checkSearchFailures(t *testing.T) {
 	writeTestFile(t, filepath.Join(home, ".theora", "projects.json"), "invalid")
 	before := searchDatabaseText(t, a)
 	data := searchResponse(t, decisionRequest(h, "GET", "/api/project-search?q=본문전용", "localhost:1234", nil))
-	compareEqual(t, searchMatchKeys(data), searchKeys(sources[0].ID, "body"))
+	compareEqual(t, searchMatchKeys(data), searchKeys(sources[0].ID, "T-2"))
 	compareEqual(t, data["partial"], true)
 	compareEqual(t, data["registry_error"] != "", true)
 	compareEqual(t, len(data["projects"].([]any)), 1)
@@ -287,16 +290,11 @@ func checkSearchFailures(t *testing.T) {
 }
 
 func checkSearchNumberFallback(t *testing.T, h http.Handler, project, source string) {
-	db, err := sql.Open("sqlite", filepath.Join(project, ".theora", "data", "core.sqlite3"))
-	compareEqual(t, err, nil)
-	_, err = db.ExecContext(t.Context(), "UPDATE tasks SET seq=0 WHERE goal_id='g' AND id='number'")
-	compareEqual(t, err, nil)
-	compareEqual(t, db.Close(), nil)
 	before := searchDatabaseText(t, project)
 	for _, tc := range []struct {
 		q   string
 		ids []string
-	}{{"number | OnlyNumber", []string{"number"}}, {"T-0", nil}} {
+	}{{"T-3 | OnlyNumber", []string{"T-3"}}, {"T-0", nil}} {
 		query := url.Values{"q": {tc.q}, "project": {source}}
 		data := searchResponse(t, decisionRequest(h, "GET", "/api/project-search?"+query.Encode(), "localhost:1234", nil))
 		compareEqual(t, searchMatchKeys(data), searchKeys(source, tc.ids...))
@@ -309,7 +307,7 @@ func searchFixtureTouches(t *testing.T, project, value string) {
 	db, err := sql.Open("sqlite", filepath.Join(project, ".theora", "data", "core.sqlite3"))
 	compareEqual(t, err, nil)
 	defer db.Close()
-	_, err = db.ExecContext(t.Context(), "UPDATE tasks SET touches=? WHERE id='body'", value)
+	_, err = db.ExecContext(t.Context(), "UPDATE tasks SET touches=? WHERE id='T-2'", value)
 	compareEqual(t, err, nil)
 }
 
@@ -336,8 +334,8 @@ func checkSearchCanceled(t *testing.T) {
 	other, sb := projectStore(t)
 	ctx, cancel := context.WithCancel(contractContext(t))
 	defer cancel()
-	seedHistoryLast(t, ctx, s, "only")
-	seedHistoryLast(t, ctx, sb, "only")
+	seedHistoryLast(t, ctx, s, "T-1")
+	seedHistoryLast(t, ctx, sb, "T-1")
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: project}, {Path: other}})
 	h := uiHandler(s, project, "127.0.0.1:1234", "127.0.0.1:1")
 	before, beforeOther := searchDatabaseText(t, project), searchDatabaseText(t, other)

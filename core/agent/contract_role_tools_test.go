@@ -76,8 +76,20 @@ func checkSharedTaskSchema(t *testing.T) {
 			tasks[role] = schema.Properties[parent].Properties["tasks"].Items
 		}
 	}
-	if tasks["designer"] == nil || !reflect.DeepEqual(tasks["designer"], tasks["advisor"]) {
-		t.Fatalf("Task schemas differ: designer=%+v advisor=%+v", tasks["designer"], tasks["advisor"])
+	if tasks["designer"] == nil || tasks["advisor"] == nil {
+		t.Fatalf("Task schemas missing: designer=%+v advisor=%+v", tasks["designer"], tasks["advisor"])
+	}
+	designerProps, _ := tasks["designer"]["properties"].(map[string]any)
+	advisorProps, _ := tasks["advisor"]["properties"].(map[string]any)
+	if _, hasID := advisorProps["id"]; hasID {
+		t.Fatalf("advisor split task schema must not include id: %+v", advisorProps)
+	}
+	if _, hasID := designerProps["id"]; !hasID {
+		t.Fatalf("designer draft task schema must allow optional id for registered goal updates: %+v", designerProps)
+	}
+	delete(designerProps, "id")
+	if !reflect.DeepEqual(tasks["designer"], tasks["advisor"]) {
+		t.Fatalf("Task schemas differ beyond optional draft id: designer=%+v advisor=%+v", tasks["designer"], tasks["advisor"])
 	}
 }
 

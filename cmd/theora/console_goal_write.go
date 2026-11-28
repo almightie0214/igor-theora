@@ -16,19 +16,20 @@ func consoleGoalAddWriteRoutes() []consoleRoute {
 		})}
 }
 
-func registerGoalCard(ctx context.Context, project string, s *store.Store, data []byte) error {
-	goal, tasks, edges, err := graph.ParseGoalSpec(data)
+func registerGoalCard(ctx context.Context, project string, s *store.Store, data []byte) (graph.Goal, error) {
+	goal, tasks, edges, err := graph.ParseNewGoalSpec(data)
 	if err != nil {
-		return goalSpecError(ctx, project, data, err)
+		return graph.Goal{}, goalSpecError(ctx, project, data, err)
 	}
 	if err := engine.CheckGateRunnable(project); err != nil {
-		return err
+		return graph.Goal{}, err
 	}
-	return s.AddGoal(ctx, goal, tasks, edges)
+	created, _, err := s.RegisterGoal(ctx, goal, tasks, edges)
+	return created, err
 }
 
 func (c *consoleControl) goal(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
-	err := registerGoalCard(ctx, target.Path, target.Store, data)
+	created, err := registerGoalCard(ctx, target.Path, target.Store, data)
 	if err != nil {
 		var invalid *graph.SpecError
 		if errors.As(err, &invalid) || errors.Is(err, engine.ErrGateUnrunnable) {
@@ -41,5 +42,5 @@ func (c *consoleControl) goal(ctx context.Context, data []byte, target consoleTa
 		return nil, 500, err
 	}
 	c.wakeEngine(target.Path, target.Wake)
-	return consoleRow{}, 200, nil
+	return consoleRow{"goal": created.ID}, 200, nil
 }

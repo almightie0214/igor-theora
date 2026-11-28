@@ -69,7 +69,7 @@ it('handles address open/close, target switch, history back/forward, retained DO
   const logCalls: DetailTabSlotProps[] = [];
   const data = createDetailDataFixture();
   const mounted = mountWorkspaceDetailSurface(data, {
-    path: '/goal/g?project=A',
+    path: '/goal/G-1?project=A',
     width: 1200,
     tabSlots: { log: createSlotProbe('log', 'LOG_BODY', logCalls) },
   });
@@ -79,23 +79,23 @@ it('handles address open/close, target switch, history back/forward, retained DO
   expect(data.calls.filter(call => call.target.startsWith('task:'))).toHaveLength(0);
 
   // Prepare progress expansion, draft, selection, and scroll before opening detail.
-  await user.click(screen.getByRole('button', { name: 'A g/t 펼침' }));
+  await user.click(screen.getByRole('button', { name: 'A G-1/T-1 펼침' }));
   const progressDraft = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '진행 초안' });
   fireEvent.change(progressDraft, { target: { value: 'keep progress draft' } });
   progressDraft.setSelectionRange(2, 8, 'backward');
   const progressHost = progressDraft.closest<HTMLElement>('.workspace-detail-progress')!;
   progressHost.scrollTop = 140;
 
-  // Open A/g/t via the T-1 opener link.
+  // Open A/G-1/T-1 via the T-1 opener link.
   const opener = screen.getByRole('link', { name: 'T-1' });
   await user.click(opener);
-  await screen.findByText('A g/t title');
+  await screen.findByText('A G-1/T-1 title');
   expect(readProgressLifecycle()).toMatchObject({ detailOpen: true, detailDisplayed: true, progressDemand: false, detailDemand: true });
   expect(readSlotState('log')).toMatchObject({ hostActive: true, documentVisible: true, selected: true });
   expect(screen.queryByRole('textbox', { name: '진행 초안' })).toBeNull();
   expect(detailEntry().contains(document.activeElement)).toBe(true);
 
-  // Edit A/g/t detail draft, select overview tab, and scroll detail body.
+  // Edit A/G-1/T-1 detail draft, select overview tab, and scroll detail body.
   await user.click(screen.getByRole('button', { name: '답변 · 지시' }));
   const detailDraftT = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' });
   fireEvent.change(detailDraftT, { target: { value: 'draft for t' } });
@@ -104,15 +104,15 @@ it('handles address open/close, target switch, history back/forward, retained DO
   const bodyT = detailBody();
   bodyT.scrollTop = 85;
 
-  // Switch to A/g/u while retaining A/g/t DOM.
-  await navigate('/task/g/u?project=A&source=A');
-  await screen.findByText('A g/u title');
+  // Switch to A/G-1/T-2 while retaining A/G-1/T-1 DOM.
+  await navigate('/task/G-1/T-2?project=A&source=A');
+  await screen.findByText('A G-1/T-2 title');
   expect(detailEntry().contains(document.activeElement)).toBe(true);
 
-  // Real browser history Back returns to A/g/t with exact DOM node, draft, selection, tab, and scroll.
+  // Real browser history Back returns to A/G-1/T-1 with exact DOM node, draft, selection, tab, and scroll.
   await act(async () => { window.history.back(); });
-  await screen.findByText('A g/t title');
-  expect(window.location.pathname).toBe('/task/g/t');
+  await screen.findByText('A G-1/T-1 title');
+  expect(window.location.pathname).toBe('/task/G-1/T-1');
   expect(screen.getByRole('tab', { name: '개요' }).getAttribute('aria-selected')).toBe('true');
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' })).toBe(detailDraftT);
   expect(detailDraftT.value).toBe('draft for t');
@@ -121,27 +121,27 @@ it('handles address open/close, target switch, history back/forward, retained DO
 
   // History Back again closes detail and restores opener focus, progress DOM/draft/selection/expansion, scroll, and demand.
   await act(async () => { window.history.back(); });
-  expect(window.location.pathname).toBe('/goal/g');
+  expect(window.location.pathname).toBe('/goal/G-1');
   expect(readProgressLifecycle()).toMatchObject({ detailOpen: false, progressDemand: true, detailDemand: false });
   expect(document.activeElement).toBe(opener);
-  expect(screen.getByRole('button', { name: 'A g/t 펼침' }).getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByRole('button', { name: 'A G-1/T-1 펼침' }).getAttribute('aria-expanded')).toBe('true');
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '진행 초안' })).toBe(progressDraft);
   expect(progressDraft.value).toBe('keep progress draft');
   expect([progressDraft.selectionStart, progressDraft.selectionEnd, progressDraft.selectionDirection]).toEqual([2, 8, 'backward']);
   expect(progressHost.scrollTop).toBe(140);
 
-  // History Forward re-opens A/g/t with the same retained DOM and enters detail focus; Close button returns to opener.
+  // History Forward re-opens A/G-1/T-1 with the same retained DOM and enters detail focus; Close button returns to opener.
   await act(async () => { window.history.forward(); });
-  await screen.findByText('A g/t title');
+  await screen.findByText('A G-1/T-1 title');
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' })).toBe(detailDraftT);
   expect(detailEntry().contains(document.activeElement)).toBe(true);
   await user.click(screen.getByRole('button', { name: '닫기' }));
-  expect(window.location.pathname).toBe('/goal/g');
+  expect(window.location.pathname).toBe('/goal/G-1');
   expect(document.activeElement).toBe(opener);
 
   // Open via nested "로그 전체", collapse the row so that opener becomes hidden, and verify same-target fallback to T-1.
   await user.click(screen.getByRole('link', { name: '로그 전체' }));
-  await screen.findByText('A g/t title');
+  await screen.findByText('A G-1/T-1 title');
   await setExpanded(false);
   await user.click(screen.getByRole('button', { name: '닫기' }));
   expect(document.activeElement).toBe(opener);
@@ -157,12 +157,12 @@ it('drops and resumes demand across document visibility round-trips without stea
   const logCalls: DetailTabSlotProps[] = [];
   const data = createDetailDataFixture();
   const { user, setDocumentVisible } = mountWorkspaceDetailSurface(data, {
-    path: '/task/g/t?project=A&source=A',
+    path: '/task/G-1/T-1?project=A&source=A',
     width: 1200,
     tabSlots: { log: createSlotProbe('log', 'LOG_BODY', logCalls) },
   });
 
-  await screen.findByText('A g/t title');
+  await screen.findByText('A G-1/T-1 title');
   const entry = detailEntry();
   let entryFocuses = 0;
   entry.addEventListener('focus', () => { entryFocuses++; });
@@ -175,17 +175,17 @@ it('drops and resumes demand across document visibility round-trips without stea
   const body = detailBody();
   body.scrollTop = 90;
 
-  const callsBeforeHide = data.calls.filter(call => call.target === 'task:A/g/t').length;
+  const callsBeforeHide = data.calls.filter(call => call.target === 'task:A/G-1/T-1').length;
   await setDocumentVisible(false);
   expect(readProgressLifecycle()).toMatchObject({ detailOpen: true, detailDisplayed: true, detailDemand: false, progressDemand: false });
   expect(readSlotState('log')).toMatchObject({ hostActive: true, documentVisible: false });
 
   // Table invalidation while document is hidden must not start a network read.
   act(() => { data.store.tables({ project: 'A', tables: ['tasks'] }); });
-  expect(data.calls.filter(call => call.target === 'task:A/g/t')).toHaveLength(callsBeforeHide);
+  expect(data.calls.filter(call => call.target === 'task:A/G-1/T-1')).toHaveLength(callsBeforeHide);
 
   await setDocumentVisible(true);
-  await waitFor(() => expect(data.calls.filter(call => call.target === 'task:A/g/t')).toHaveLength(callsBeforeHide + 1));
+  await waitFor(() => expect(data.calls.filter(call => call.target === 'task:A/G-1/T-1')).toHaveLength(callsBeforeHide + 1));
   expect(readSlotState('log')).toMatchObject({ hostActive: true, documentVisible: true });
   expect(document.activeElement).toBe(compose);
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' })).toBe(compose);
@@ -195,7 +195,7 @@ it('drops and resumes demand across document visibility round-trips without stea
 
   // Closing detail and repeating document visibility round-trip drops/resumes progressDemand without disturbing progress input.
   await user.click(screen.getByRole('button', { name: '닫기' }));
-  await user.click(screen.getByRole('button', { name: 'A g/t 펼침' }));
+  await user.click(screen.getByRole('button', { name: 'A G-1/T-1 펼침' }));
   const progressDraft = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '진행 초안' });
   fireEvent.change(progressDraft, { target: { value: 'progress live text' } });
   progressDraft.focus();
@@ -215,12 +215,12 @@ it('preserves tab focus, detail draft/DOM/scroll, and drops hidden detail demand
   const logCalls: DetailTabSlotProps[] = [];
   const data = createDetailDataFixture();
   const { user } = mountWorkspaceDetailSurface(data, {
-    path: '/task/g/t?project=A&source=A',
+    path: '/task/G-1/T-1?project=A&source=A',
     width: 900,
     tabSlots: { log: createSlotProbe('log', 'LOG_BODY', logCalls) },
   });
 
-  await screen.findByText('A g/t title');
+  await screen.findByText('A G-1/T-1 title');
   await user.click(screen.getByRole('button', { name: '답변 · 지시' }));
   const compose = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '답변 · 지시' });
   fireEvent.change(compose, { target: { value: 'retained detail note' } });
@@ -238,9 +238,9 @@ it('preserves tab focus, detail draft/DOM/scroll, and drops hidden detail demand
   expect(screen.queryByRole('button', { name: '닫기' })).toBeNull();
   expect(screen.getByRole('textbox', { name: '대화 작성' })).toBeTruthy();
 
-  const callsOnChat = data.calls.filter(call => call.target === 'task:A/g/t').length;
+  const callsOnChat = data.calls.filter(call => call.target === 'task:A/G-1/T-1').length;
   act(() => { data.store.tables({ project: 'A', tables: ['tasks'] }); });
-  expect(data.calls.filter(call => call.target === 'task:A/g/t')).toHaveLength(callsOnChat);
+  expect(data.calls.filter(call => call.target === 'task:A/G-1/T-1')).toHaveLength(callsOnChat);
 
   // Returning with ArrowLeft keeps focus on the 진행 tab without stealing into detail.
   await user.keyboard('{ArrowLeft}');
@@ -257,11 +257,11 @@ it('never steals focus from an external header input on async response, document
   let releaseTask!: (body: unknown, status?: number) => void;
   const data = createDetailDataFixture({
     responses: {
-      'task:A/g/t': { kind: 'deferred', onRequest: resolve => { releaseTask = resolve; } },
+      'task:A/G-1/T-1': { kind: 'deferred', onRequest: resolve => { releaseTask = resolve; } },
     },
   });
   const { user, navigate, setDocumentVisible, setPane, setScreenVisible } = mountWorkspaceDetailSurface(data, {
-    path: '/task/g/t?project=A&source=A',
+    path: '/task/G-1/T-1?project=A&source=A',
     width: 900,
   });
 
@@ -271,7 +271,7 @@ it('never steals focus from an external header input on async response, document
   headerInput.setSelectionRange(2, 6, 'backward');
 
   // 1. Async task detail response resolves while header input holds focus.
-  await act(async () => releaseTask(makeTaskDetail('A', 'g', 't', { title: 'Loaded A' })));
+  await act(async () => releaseTask(makeTaskDetail('A', 'G-1', 'T-1', { title: 'Loaded A' })));
   expect(screen.getByText('Loaded A')).toBeTruthy();
   expect(document.activeElement).toBe(headerInput);
   expect([headerInput.selectionStart, headerInput.selectionEnd, headerInput.selectionDirection]).toEqual([2, 6, 'backward']);
@@ -293,7 +293,7 @@ it('never steals focus from an external header input on async response, document
   expect([headerInput.selectionStart, headerInput.selectionEnd, headerInput.selectionDirection]).toEqual([2, 6, 'backward']);
 
   // 5. Closing detail via address change while external header input is focused keeps header input focus.
-  await navigate('/goal/g?project=A');
+  await navigate('/goal/G-1?project=A');
   expect(readProgressLifecycle()).toMatchObject({ detailOpen: false, progressDemand: true });
   expect(document.activeElement).toBe(headerInput);
   expect([headerInput.selectionStart, headerInput.selectionEnd, headerInput.selectionDirection]).toEqual([2, 6, 'backward']);
@@ -304,27 +304,27 @@ it('keeps mobile Back and Progress/Chat tabs operable when another preserved Goa
   let releasePreservedRefresh!: (body: unknown, status?: number) => void;
   const data = createDetailDataFixture({
     responses: {
-      'task:B/g/t': [
-        { kind: 'ok', body: makeTaskDetail('B', 'g', 't', { title: 'Preserved B detail' }) },
+      'task:B/G-1/T-1': [
+        { kind: 'ok', body: makeTaskDetail('B', 'G-1', 'T-1', { title: 'Preserved B detail' }) },
         { kind: 'deferred', onRequest: resolve => { releasePreservedRefresh = resolve; } },
       ],
     },
   });
   const { user, setActiveGoal, getBackPresses } = mountWorkspaceDetailSurface(data, {
-    path: '/goal/g?project=A',
+    path: '/goal/G-1?project=A',
     width: 390,
-    preservedGoalPath: '/task/g/t?project=A&source=B',
+    preservedGoalPath: '/task/G-1/T-1?project=A&source=B',
     preservedTabSlots: { log: createSlotProbe('preserved', 'PRESERVED_LOG', preservedLogCalls) },
   });
 
   // Hidden preserved Goal has a logically open detail, yet zero demand and does not hide active Goal's mobile nav.
-  expect(data.calls.filter(call => call.target === 'task:B/g/t')).toHaveLength(0);
+  expect(data.calls.filter(call => call.target === 'task:B/G-1/T-1')).toHaveLength(0);
   expect(readSlotState('preserved')).toMatchObject({ hostActive: false });
   expect(screen.getByRole('tab', { name: '진행' })).toBeTruthy();
   expect(screen.getByRole('tab', { name: '대화' })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: '뒤로' }));
   expect(getBackPresses()).toBe(1);
-  await user.click(screen.getByRole('button', { name: 'Goal g 열기' }));
+  await user.click(screen.getByRole('button', { name: 'Goal G-1 열기' }));
 
   // Switch to the preserved Goal: its detail becomes displayed, loads, and hides workspace mobile nav.
   await setActiveGoal('preserved');
@@ -334,14 +334,14 @@ it('keeps mobile Back and Progress/Chat tabs operable when another preserved Goa
   const detailHeader = within(screen.getByRole('region', { name: 'Task 상세' })).getByRole('button', { name: '뒤로' });
   expect(detailHeader).toBeTruthy();
 
-  // Trigger a refresh on B/g/t, switch back to primary Goal, focus its progress draft, and resolve late response.
+  // Trigger a refresh on B/G-1/T-1, switch back to primary Goal, focus its progress draft, and resolve late response.
   act(() => { data.store.tables({ project: 'B', tables: ['tasks'] }); });
   await waitFor(() => expect(releasePreservedRefresh).toBeTypeOf('function'));
   await setActiveGoal('primary');
-  await user.click(screen.getByRole('button', { name: 'A g/t 펼침' }));
+  await user.click(screen.getByRole('button', { name: 'A G-1/T-1 펼침' }));
   const draft = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '진행 초안' });
   draft.focus();
-  await act(async () => releasePreservedRefresh(makeTaskDetail('B', 'g', 't', { title: 'Late B' })));
+  await act(async () => releasePreservedRefresh(makeTaskDetail('B', 'G-1', 'T-1', { title: 'Late B' })));
   expect(document.activeElement).toBe(draft);
   expect(screen.getByRole('tab', { name: '대화' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '뒤로' })).toBeTruthy();
@@ -350,14 +350,14 @@ it('keeps mobile Back and Progress/Chat tabs operable when another preserved Goa
 it('keeps mobile Back and tabs operable across 900 -> 390 resize when Chat is selected with detail behind Progress', async () => {
   const data = createDetailDataFixture();
   const { user, resize, getBackPresses } = mountWorkspaceDetailSurface(data, {
-    path: '/goal/g?project=A',
+    path: '/goal/G-1?project=A',
     width: 900,
   });
 
   // Open detail on 진행 from T-1 at 900px (!wide), verify detail entry receives focus, then switch to 대화 and edit chat composer.
   const opener = screen.getByRole('link', { name: 'T-1' });
   await user.click(opener);
-  await screen.findByText('A g/t title');
+  await screen.findByText('A G-1/T-1 title');
   expect(document.activeElement).toBe(detailEntry());
   await user.click(screen.getByRole('tab', { name: '대화' }));
   const chatInput = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '대화 작성' });
@@ -377,7 +377,7 @@ it('keeps mobile Back and tabs operable across 900 -> 390 resize when Chat is se
   expect(screen.getByRole('tab', { name: '대화' })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: '뒤로' }));
   expect(getBackPresses()).toBe(1);
-  await user.click(screen.getByRole('button', { name: 'Goal g 열기' }));
+  await user.click(screen.getByRole('button', { name: 'Goal G-1 열기' }));
 
   // Selecting 진행 at 390 displays the detail, hides workspace Back/tabs, rescues focus into detail, and keeps detail Back operable.
   await user.click(screen.getByRole('tab', { name: '진행' }));
@@ -395,14 +395,14 @@ it('keeps mobile Back and tabs operable across 900 -> 390 resize when Chat is se
 
 it.each([900, 390])('moves focus once without intermediate pane overwrite on %ipx open and close', async width => {
   const data = createDetailDataFixture();
-  const { user } = mountWorkspaceDetailSurface(data, { path: '/goal/g?project=A', width });
+  const { user } = mountWorkspaceDetailSurface(data, { path: '/goal/G-1?project=A', width });
   const opener = screen.getByRole('link', { name: 'T-1' });
   const log = captureFocusIn();
   try {
     opener.focus();
     log.clear();
     await user.click(opener);
-    await screen.findByText('A g/t title');
+    await screen.findByText('A G-1/T-1 title');
     const entry = detailEntry();
     expect(document.activeElement).toBe(entry);
     expect(log.targets).toEqual([entry]);
@@ -423,11 +423,11 @@ it('focuses the detail entry once on initial 390px detail mount without Workspac
   const data = createDetailDataFixture();
   const log = captureFocusIn();
   try {
-    mountWorkspaceDetailSurface(data, { path: '/task/g/t?project=A&source=A', width: 390, listVisible: false });
+    mountWorkspaceDetailSurface(data, { path: '/task/G-1/T-1?project=A&source=A', width: 390, listVisible: false });
     const entry = detailEntry();
     expect(document.activeElement).toBe(entry);
     expect(log.targets).toEqual([entry]);
-    await screen.findByText('A g/t title');
+    await screen.findByText('A G-1/T-1 title');
     expect(document.activeElement).toBe(entry);
     expect(log.targets).toEqual([entry]);
     expect(screen.queryByRole('tab', { name: '대화' })).toBeNull();

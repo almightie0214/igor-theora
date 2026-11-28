@@ -22,8 +22,8 @@ func TestTouchClaims(t *testing.T) {
 
 func checkTouchClaimQuestions(t *testing.T, mode string) {
 	f := newFixture(t, []graph.Task{
-		{ID: "t1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}},
-		{ID: "t2", Touches: []string{"t2.txt"}, Allowed: []string{"t2.txt"}},
+		{ID: "T-1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}},
+		{ID: "T-2", Touches: []string{"t2.txt"}, Allowed: []string{"t2.txt"}},
 	}, nil)
 	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Judge only this request. ", 180))
 	f.write(".theora/roles/advisor/tools.md", "Read only; end with submit_advice.")
@@ -35,10 +35,10 @@ func checkTouchClaimQuestions(t *testing.T, mode string) {
 	started := make(chan struct{}, 2)
 	askA, askB := make(chan struct{}), make(chan struct{})
 	outA, outB := make(chan string, 1), make(chan string, 1)
-	f.provider.set("t1/implementer", touchClaimScript(started, askA, outA, paths))
-	f.provider.set("t2/implementer", touchClaimScript(started, askB, outB, []string{path}))
+	f.provider.set("T-1/implementer", touchClaimScript(started, askA, outA, paths))
+	f.provider.set("T-2/implementer", touchClaimScript(started, askB, outB, []string{path}))
 	advice := make(chan codex.Request, 2)
-	for _, id := range []string{"t1", "t2"} {
+	for _, id := range []string{"T-1", "T-2"} {
 		f.provider.set(id+"/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 			advice <- req
 			<-ctx.Done()
@@ -62,7 +62,7 @@ func checkTouchClaimQuestions(t *testing.T, mode string) {
 		firstKind, wantA = mode, 0
 	}
 	checkTouchClaimReply(t, first, firstKind)
-	checkTouchClaimQuestionRows(t, f, "t1", wantA)
+	checkTouchClaimQuestionRows(t, f, "T-1", wantA)
 	if wantA == 1 {
 		checkTouchClaimRequestBody(t, awaitSignal(t, f.waitCtx, advice), paths)
 	}
@@ -73,7 +73,7 @@ func checkTouchClaimQuestions(t *testing.T, mode string) {
 		secondKind, wantB = mode, 0
 	}
 	checkTouchClaimReply(t, second, secondKind)
-	checkTouchClaimQuestionRows(t, f, "t2", wantB)
+	checkTouchClaimQuestionRows(t, f, "T-2", wantB)
 	if wantB == 1 {
 		checkTouchClaimRequestBody(t, awaitSignal(t, f.waitCtx, advice), []string{path})
 	}
@@ -88,7 +88,7 @@ func checkTouchClaimReply(t *testing.T, out, kind string) {
 			t.Fatalf("allowed 경로 거부가 없음: %q", out)
 		}
 	case "held":
-		requireText(t, out, "g1/t1", "attempt", "새 base", "submit")
+		requireText(t, out, "G-1/T-1", "attempt", "새 base", "submit")
 		if strings.HasPrefix(out, "tool_error:") || strings.Contains(out, "접수") {
 			t.Fatalf("점유 충돌을 질문 접수나 도구 오류로 처리함: %q", out)
 		}
@@ -101,7 +101,7 @@ func checkTouchClaimReply(t *testing.T, out, kind string) {
 
 func checkTouchClaimTaskState(t *testing.T, f *fixture, mode, path string) {
 	t.Helper()
-	a, b := f.task("t1"), f.task("t2")
+	a, b := f.task("T-1"), f.task("T-2")
 	wantPathsA := []string{path}
 	if mode == "already allowed" {
 		wantPathsA = nil
@@ -178,7 +178,7 @@ func checkTouchClaimReattachedPaths(t *testing.T) {
 	a := laneAttempt(t, f)
 	paths := []string{"vendor/new.js", "registry/imports.js"}
 	scopeSQL(t, f, "CREATE TRIGGER reject_approval_request BEFORE INSERT ON advisor_requests BEGIN SELECT RAISE(ABORT,'request interrupted'); END")
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(toolCall("ask_reviewer", map[string]any{"question": "범위 밖 경로를 변경해도 되는가?", "context": "공용 등록에 소비자를 추가한다.", "paths": paths})), nil
 	})
 	assertDecisionFailure(t, f.e.implement(f.ctx, a))
@@ -188,7 +188,7 @@ func checkTouchClaimReattachedPaths(t *testing.T) {
 	}
 	scopeSQL(t, f, "DROP TRIGGER reject_approval_request")
 	advice := make(chan codex.Request, 1)
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if id := flowRequestID(req); id != 0 {
 			advice <- req
 			return advisorReply(id, "answer"), nil
@@ -198,7 +198,7 @@ func checkTouchClaimReattachedPaths(t *testing.T) {
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return writeSubmit("t1.txt", "승인 질문 복원 뒤 구현"), nil
 	})
 	f.done()
@@ -212,16 +212,16 @@ func checkTouchClaimWriteFailure(t *testing.T) {
 	f := flowFixture(t)
 	a := laneAttempt(t, f)
 	scopeSQL(t, f, "CREATE TRIGGER reject_claim BEFORE INSERT ON task_claims BEGIN SELECT RAISE(ABORT,'claim write failed'); END")
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(toolCall("ask_reviewer", map[string]any{"question": "경로 승인", "paths": []string{"vendor/new.js"}})), nil
 	})
 	err := f.e.implement(f.ctx, a)
 	assertDecisionFailure(t, err)
-	if !strings.Contains(err.Error(), "claim write failed") || f.provider.count("t1/implementer") != 1 {
+	if !strings.Contains(err.Error(), "claim write failed") || f.provider.count("T-1/implementer") != 1 {
 		t.Fatalf("점유 저장 오류 뒤 실행을 계속함: %v", err)
 	}
-	checkTouchClaimQuestionRows(t, f, "t1", 0)
-	if task := f.task("t1"); len(task.Claims) != 0 || task.ClaimRestart {
+	checkTouchClaimQuestionRows(t, f, "T-1", 0)
+	if task := f.task("T-1"); len(task.Claims) != 0 || task.ClaimRestart {
 		t.Fatalf("저장 실패가 점유를 남김: %+v", task)
 	}
 }

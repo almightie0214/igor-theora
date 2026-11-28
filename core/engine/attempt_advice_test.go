@@ -27,7 +27,7 @@ func TestAttemptAdvice(t *testing.T) {
 	} {
 		t.Run(row.name, fixtureBubble(func(t *testing.T) {
 			f, a, source := attemptAdviceFixture(t, row.stage, row.failure, row.result)
-			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+			f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				requireText(t, requestText(req), "Parent run: "+fmt.Sprint(source), "Kind: failure", row.stage, string(row.failure), a.task.Spec)
 				var id int64
 				fmt.Sscan(packetValue(req.Items[0].Text, "Request ID: "), &id)
@@ -43,10 +43,10 @@ func TestAttemptAdvice(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkAttemptAdviceChoice(t, f, a, source, child, "split")
-			if f.task("t1").Attempt != 1 || f.task("t1").Status != graph.Running {
+			if f.task("T-1").Attempt != 1 || f.task("T-1").Status != graph.Running {
 				t.Fatal("preparation applied the choice")
 			}
-			before := f.provider.count("t1/reviewer")
+			before := f.provider.count("T-1/reviewer")
 			if err := f.db.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -57,7 +57,7 @@ func TestAttemptAdvice(t *testing.T) {
 			f.deps.Store = f.db
 			f.e = New(f.deps)
 			again, err := f.e.attemptAdvice(f.ctx, a, source)
-			if err != nil || again.ID != child.ID || f.provider.count("t1/reviewer") != before {
+			if err != nil || again.ID != child.ID || f.provider.count("T-1/reviewer") != before {
 				t.Fatal("confirmed choice was rejudged", again, err)
 			}
 		}))
@@ -90,13 +90,13 @@ func attemptAdviceFixture(t *testing.T, stage string, failure graph.Failure, res
 func attemptAdviceReply(id int64, verdict string) codex.Item {
 	args := map[string]any{"request_id": id, "verdict": verdict, "reason": "別の接近が必要", "instruction": "次の実装では所有境界を直す"}
 	if verdict == "split" {
-		args["split"] = map[string]any{"tasks": []any{map[string]any{"id": "small", "title": "小さい先行", "spec": "元の結果の一部を実装する", "deps": []string{}, "touches": []string{"small.go"}}}, "integration_spec": "元の完了条件を保持して統合する"}
+		args["split"] = map[string]any{"tasks": []any{map[string]any{"title": "小さい先行", "spec": "元の結果の一部を実装する", "deps": []string{}, "touches": []string{"small.go"}}}, "integration_spec": "元の完了条件を保持して統合する"}
 	}
 	return toolCall("submit_advice", args)
 }
 
 func checkAttemptAdviceChoice(t *testing.T, f *fixture, a *attemptState, source int64, child store.Run, verdict string) {
-	if child.ParentRun != source || child.Stage != "advisor" || child.Status != "succeeded" || f.provider.count("t1/reviewer") != 2 {
+	if child.ParentRun != source || child.Stage != "advisor" || child.Status != "succeeded" || f.provider.count("T-1/reviewer") != 2 {
 		t.Fatal("failure source/child lost", child)
 	}
 	decisions, err := f.db.Decisions(f.ctx, ref(a.task))
@@ -107,7 +107,7 @@ func checkAttemptAdviceChoice(t *testing.T, f *fixture, a *attemptState, source 
 	if d.RunID != child.ID || d.CallID != "actual-choice" || !strings.Contains(d.Choice, verdict) {
 		t.Fatal("decision author is not the submitting child", d)
 	}
-	body, err := os.ReadFile(filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md"))
+	body, err := os.ReadFile(filepath.Join(f.dir, ".theora", "decisions", "G-1", "T-1.md"))
 	if err != nil || !strings.Contains(string(body), fmt.Sprintf("## D%d", d.Seq)) || !strings.Contains(string(body), "actual-choice") {
 		t.Fatal("decision projection incomplete", string(body), err)
 	}
@@ -118,12 +118,12 @@ func checkAttemptAdviceFile(t *testing.T) { synctest.Test(t, bubblecheckAttemptA
 
 func bubblecheckAttemptAdviceFile(t *testing.T) {
 	f, a, source := attemptAdviceFixture(t, "capture", graph.EmptyCandidate, "{}")
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		var id int64
 		fmt.Sscan(packetValue(req.Items[0].Text, "Request ID: "), &id)
 		return response(attemptAdviceReply(id, "split")), nil
 	})
-	target := filepath.Join(f.dir, ".theora", "decisions", "g1", "t1.md")
+	target := filepath.Join(f.dir, ".theora", "decisions", "G-1", "T-1.md")
 	if err := os.MkdirAll(target, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func bubblecheckAttemptAdviceFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	child, err := f.e.attemptAdvice(f.ctx, a, source)
-	if err != nil || child.Status != "succeeded" || f.provider.count("t1/reviewer") != 1 {
+	if err != nil || child.Status != "succeeded" || f.provider.count("T-1/reviewer") != 1 {
 		t.Fatal("file repair rejudged the choice", child, err)
 	}
 	after, err := f.db.Decisions(f.ctx, ref(a.task))
@@ -165,7 +165,7 @@ func checkAttemptAdviceSources(t *testing.T) {
 		t.Run(row.name, fixtureBubble(func(t *testing.T) {
 			f, a, source := attemptAdviceFixture(t, row.stage, row.failure, row.result)
 			child, err := f.e.attemptAdvice(f.ctx, a, source)
-			if child.ID != 0 || len(laneRows(t, f, source)) != 0 || f.provider.count("t1/reviewer") != 0 {
+			if child.ID != 0 || len(laneRows(t, f, source)) != 0 || f.provider.count("T-1/reviewer") != 0 {
 				t.Fatal("non-consuming/continued result produced a split child", child, err)
 			}
 			if countAttemptAdvice(t, f, source, false) != 0 {
@@ -182,7 +182,7 @@ func bubblecheckAttemptAdviceCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
 	entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	f.provider.set("t1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(entered)
 		<-ctx.Done()
 		close(canceled)
@@ -216,7 +216,7 @@ func checkAttemptAdviceProvider(t *testing.T) { synctest.Test(t, bubblecheckAtte
 
 func bubblecheckAttemptAdviceProvider(t *testing.T) {
 	f, a, source := attemptAdviceFixture(t, "capture", graph.InternalError, "{}")
-	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return codex.Response{}, codex.ErrProviderUnavailable
 	})
 	child, err := f.e.attemptAdvice(f.ctx, a, source)

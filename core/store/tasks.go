@@ -14,60 +14,77 @@ import (
 )
 
 // Callers supply a validated graph; database constraints remain the final write gate.
-func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) (err error) {
+func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) error {
+	_, _, err := s.RegisterGoal(ctx, goal, tasks, edges)
+	return err
+}
+
+func (s *Store) RegisterGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) (created graph.Goal, assigned []graph.Task, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin goal: %w", err)
+		return graph.Goal{}, nil, fmt.Errorf("begin goal: %w", err)
 	}
 	defer rollback(tx, &err)
-	if err = AddGoalTx(ctx, tx, goal, tasks, edges); err != nil {
-		return err
+	created, assigned, err = addGoalTx(ctx, tx, goal, tasks, edges, true)
+	if err != nil {
+		return graph.Goal{}, nil, err
 	}
 	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("commit goal: %w", err)
+		return graph.Goal{}, nil, fmt.Errorf("commit goal: %w", err)
 	}
-	return nil
+	return created, assigned, nil
 }
 
 // Caller-owned transaction, so one writer can join registration with its own effects.
 func AddGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) error {
-	return addGoalTx(ctx, tx, goal, tasks, edges, true)
+	_, _, err := addGoalTx(ctx, tx, goal, tasks, edges, true)
+	return err
 }
 
-func addGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.Task, edges []graph.Edge, autoSelect bool) error {
+func addGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.Task, edges []graph.Edge, autoSelect bool) (graph.Goal, []graph.Task, error) {
 	if err := checkGoalDefectOf(ctx, tx, goal.DefectOf); err != nil {
-		return err
+		return graph.Goal{}, nil, err
 	}
 	related, err := checkGoalRelated(ctx, tx, goal)
 	if err != nil {
-		return err
+		return graph.Goal{}, nil, err
 	}
 	tasks, edges = graph.WithGoalReview(goal, tasks, edges, lang.Text(lang.Current(), "Goal 최종 검토"))
+	var goalSeq, nextTaskSeq int
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0)+1 FROM goals WHERE seq > 0`).Scan(&goalSeq); err != nil {
+		return graph.Goal{}, nil, fmt.Errorf("allocate goal seq: %w", err)
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0)+1 FROM tasks WHERE seq > 0`).Scan(&nextTaskSeq); err != nil {
+		return graph.Goal{}, nil, fmt.Errorf("allocate task seq: %w", err)
+	}
+	origGoalID := goal.ID
+	if goal.ID == "" {
+		goal.ID = graph.GoalID(goalSeq)
+	}
+	goal.Seq = goalSeq
 	now := timestamp(time.Now())
-	if _, err := tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,defect_of,design,issue,related_goals,seq,created_at,stopped,compare) SELECT ?,?,?,?,?,?,?,?,COALESCE(MAX(seq),0)+1,?,
-		CASE WHEN ? THEN 1 ELSE 0 END,CASE WHEN ? THEN 1 ELSE 0 END FROM goals WHERE seq > 0`, goal.ID, goal.Title, goal.Spec, goal.Summary, goal.DefectOf, goal.Design, goal.Issue, related, now, goal.Compare, goal.Compare); err != nil {
-		return fmt.Errorf("insert goal: %w", err)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,defect_of,design,issue,related_goals,seq,created_at,stopped,compare) VALUES(?,?,?,?,?,?,?,?,?,?,CASE WHEN ? THEN 1 ELSE 0 END,CASE WHEN ? THEN 1 ELSE 0 END)`,
+		goal.ID, goal.Title, goal.Spec, goal.Summary, goal.DefectOf, goal.Design, goal.Issue, related, goal.Seq, now, goal.Compare, goal.Compare); err != nil {
+		return graph.Goal{}, nil, fmt.Errorf("insert goal: %w", err)
 	}
-	if err := checkGoalDependencies(ctx, tx, tasks, edges); err != nil {
-		return err
+	assignedTasks, assignedEdges, err := assignNewTasks(goal.ID, origGoalID, nextTaskSeq, tasks, edges)
+	if err != nil {
+		return graph.Goal{}, nil, err
 	}
-	for _, task := range tasks {
-		if task.GoalID != goal.ID {
-			return fmt.Errorf("task %s belongs to a different goal", task.ID)
-		}
+	if err := checkGoalDependencies(ctx, tx, assignedTasks, assignedEdges); err != nil {
+		return graph.Goal{}, nil, err
+	}
+	for _, task := range assignedTasks {
 		if err := insertTask(ctx, tx, task, now, autoSelect); err != nil {
-			return err
+			return graph.Goal{}, nil, err
 		}
 	}
-	for _, edge := range edges {
-		if edge.GoalID != goal.ID {
-			return fmt.Errorf("edge belongs to a different goal")
-		}
+	for _, edge := range assignedEdges {
 		if err := insertEdge(ctx, tx, edge); err != nil {
-			return err
+			return graph.Goal{}, nil, err
 		}
 	}
-	return nil
+	return goal, assignedTasks, nil
 }
 
 func insertTask(ctx context.Context, tx *sql.Tx, task graph.Task, now string, autoSelect bool) error {
@@ -86,8 +103,15 @@ func insertTask(ctx context.Context, tx *sql.Tx, task graph.Task, now string, au
 	if err != nil {
 		return err
 	}
+	seq := task.Seq
+	if seq <= 0 {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0)+1 FROM tasks WHERE seq > 0`).Scan(&seq); err != nil {
+			return fmt.Errorf("allocate task seq: %w", err)
+		}
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,allowed,status,attempt,blocked_reason,merged_commit,brief,compare,reverts,checks,goal_review,seq,created_at,updated_at)
-		SELECT ?,?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?,?,?,?,COALESCE(MAX(seq),0)+1,?,? FROM tasks WHERE seq > 0`, task.GoalID, task.ID, task.Title, task.Spec, string(data), string(allowed), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, task.Brief, task.Compare, task.Reverts, checks, task.GoalReview, now, now)
+		VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?,?,?,?,?,?,?)`,
+		task.GoalID, task.ID, task.Title, task.Spec, string(data), string(allowed), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, task.Brief, task.Compare, task.Reverts, checks, task.GoalReview, seq, now, now)
 	if err != nil {
 		return fmt.Errorf("insert task %s: %w", task.ID, err)
 	}
@@ -197,7 +221,7 @@ const taskListPrefix = "goal_id,id,title,'',status,attempt,COALESCE(blocked_reas
 const taskListSuffix = ",compare,reverts,'[]',goal_review" + taskPauseColumn + taskClaimColumns
 const taskListColumns = taskListPrefix + "'[]'" + taskListSuffix
 const taskUnfinishedColumns = taskListPrefix + "allowed" + taskListSuffix
-const taskGraphSQL = " FROM tasks WHERE goal_id NOT IN " + reservedGoals + " ORDER BY goal_id,id"
+const taskGraphSQL = " FROM tasks WHERE goal_id NOT IN " + reservedGoals + " ORDER BY seq"
 const edgeGraphSQL = "SELECT goal_id,from_goal,from_task,to_task FROM task_edges WHERE goal_id NOT IN " + reservedGoals + " ORDER BY goal_id,from_goal,from_task,to_task"
 
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
@@ -246,7 +270,7 @@ func (s *Store) RunningTasks(ctx context.Context) ([]graph.Task, error) {
 }
 
 func (s *Store) tasks(ctx context.Context, where string, arg any) ([]graph.Task, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE "+where+" ORDER BY goal_id,id", arg)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE "+where+" ORDER BY seq", arg)
 	if err != nil {
 		return nil, fmt.Errorf("query tasks: %w", err)
 	}
@@ -298,7 +322,7 @@ func (s *Store) GoalTasks(ctx context.Context, goals []string) ([]graph.Task, er
 	if err != nil {
 		return nil, fmt.Errorf("encode goal list: %w", err)
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT "+taskListColumns+" FROM tasks WHERE goal_id IN (SELECT value FROM json_each(?)) AND goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,id", string(data))
+	rows, err := s.db.QueryContext(ctx, "SELECT "+taskListColumns+" FROM tasks WHERE goal_id IN (SELECT value FROM json_each(?)) AND goal_id NOT IN "+reservedGoals+" ORDER BY seq", string(data))
 	if err != nil {
 		return nil, fmt.Errorf("query goal tasks: %w", err)
 	}
@@ -308,7 +332,7 @@ func (s *Store) GoalTasks(ctx context.Context, goals []string) ([]graph.Task, er
 
 func (s *Store) UnfinishedTasks(ctx context.Context) ([]graph.Task, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT "+taskUnfinishedColumns+` FROM tasks WHERE goal_id NOT IN `+reservedGoals+` AND status<>'done'
-	 AND NOT (status='blocked' AND substr(COALESCE(blocked_reason,''),1,8)='closed: ') ORDER BY goal_id,id`)
+	 AND NOT (status='blocked' AND substr(COALESCE(blocked_reason,''),1,8)='closed: ') ORDER BY seq`)
 	if err != nil {
 		return nil, fmt.Errorf("query unfinished tasks: %w", err)
 	}
@@ -522,7 +546,7 @@ func (s *Store) DefectGoals(ctx context.Context) ([]graph.Goal, error) {
 }
 
 func (s *Store) goalList(ctx context.Context, where string) ([]graph.Goal, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+goalListColumns+" FROM goals WHERE id NOT IN "+reservedGoals+" AND "+where+" ORDER BY id")
+	rows, err := s.db.QueryContext(ctx, "SELECT "+goalListColumns+" FROM goals WHERE id NOT IN "+reservedGoals+" AND "+where+" ORDER BY seq")
 	if err != nil {
 		return nil, fmt.Errorf("query goals: %w", err)
 	}

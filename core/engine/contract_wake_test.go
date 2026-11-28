@@ -19,7 +19,7 @@ func bubblecaseEngineWakesOnStageCompletion(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 
 	entered, release := make(chan struct{}), make(chan struct{})
-	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(entered)
 		select {
 		case <-release:
@@ -39,7 +39,7 @@ func bubblecaseEngineWakesOnStageCompletion(t *testing.T) {
 func runForWake(t *testing.T, f *fixture) <-chan string {
 	states := make(chan string, 64)
 	f.deps.AfterTick = func() {
-		runs, err := f.db.Runs(context.Background(), graph.TaskRef{GoalID: "g1", ID: "t1"}, nil)
+		runs, err := f.db.Runs(context.Background(), graph.TaskRef{GoalID: "G-1", ID: "T-1"}, nil)
 		implement := runsAt(runs, "implement")
 		if err == nil && len(implement) != 0 {
 			states <- implement[len(implement)-1].Status

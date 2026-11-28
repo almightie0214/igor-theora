@@ -57,7 +57,7 @@ func wikiCheckoutAttempt(f *fixture) *attemptState {
 	var err error
 	a.runID, err = f.db.StartWikiRun(f.ctx, store.Run{StartedAt: f.clock.Now(), BaseCommit: a.base, Worktree: a.worktree})
 	designOK(f.t, err)
-	designOK(f.t, f.e.writeNote(f.ctx, a.runID, map[string]any{"wiki_goals": []string{"g1"}}))
+	designOK(f.t, f.e.writeNote(f.ctx, a.runID, map[string]any{"wiki_goals": []string{"G-1"}}))
 	return a
 }
 
@@ -89,7 +89,7 @@ func wikiCheckoutRun(t *testing.T, changed string) {
 		return wikiSubmitPage(wikiIndex + "Updated index.\n"), nil
 	})
 	id := a.runID
-	designOK(t, f.e.runWiki(f.ctx, a, f.e.agentSpec(f.ctx, a, "librarian"), []string{"g1"}, ""))
+	designOK(t, f.e.runWiki(f.ctx, a, f.e.agentSpec(f.ctx, a, "librarian"), []string{"G-1"}, ""))
 	run, err := f.db.LastRun(f.ctx, wikiRef(), "wiki")
 	designOK(t, err)
 	note, err := f.e.wikiNote(f.ctx, id)

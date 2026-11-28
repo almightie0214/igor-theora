@@ -27,10 +27,10 @@ func newPacketDeps(t *testing.T, tasks []graph.Task) Deps {
 		}
 	})
 	for i := range tasks {
-		tasks[i].GoalID, tasks[i].Title, tasks[i].Spec = "g1", tasks[i].ID, "Implement "+tasks[i].ID
+		tasks[i].GoalID, tasks[i].Title, tasks[i].Spec = "G-1", tasks[i].ID, "Implement "+tasks[i].ID
 		tasks[i].Status = graph.Pending
 	}
-	if err := db.AddGoal(context.Background(), graph.Goal{ID: "g1", Title: "Fixture", Spec: "Offline task lifecycle"}, tasks, nil); err != nil {
+	if err := db.AddGoal(context.Background(), graph.Goal{ID: "G-1", Title: "Fixture", Spec: "Offline task lifecycle"}, tasks, nil); err != nil {
 		t.Fatal(err)
 	}
 	roles := filepath.Join(dir, "roles")

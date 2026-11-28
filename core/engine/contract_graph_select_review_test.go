@@ -30,11 +30,11 @@ func TestGraphSelectFailFastRerun(t *testing.T) {
 			{"cfg.txt", "v2\n"},
 			{"a.go", "package project\n\nfunc A() int { return 1 + 0 }\n"},
 		}
-		f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 			edit := edits[min(n, len(edits)-1)]
 			return writeSubmit(edit.path, edit.body), nil
 		})
-		f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 			return passPacketReview(req), nil
 		})
 		g := &graphGate{entered: make(chan struct{}), outcome: func(call int, opt gate.TestOption) (gate.TestReport, bool) {
@@ -51,9 +51,9 @@ func TestGraphSelectFailFastRerun(t *testing.T) {
 		}}
 		f.e.deps.Gate = g
 		clearSelection(t, f)
-		selectExecution(t, f, "task", "start", "g1/t1")
+		selectExecution(t, f, "task", "start", "G-1/T-1")
 		f.done()
-		if task := f.task("t1"); task.Status != graph.Done {
+		if task := f.task("T-1"); task.Status != graph.Done {
 			t.Fatalf("task = %+v; %s", task, f.runSummary())
 		}
 		want := [][]string{{"all"}, {".::TestA,.::TestB"}}

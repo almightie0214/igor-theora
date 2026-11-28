@@ -68,7 +68,7 @@ export function ProjectDialog({ edit, onClose, onSuccess }: {
       if (!event.nativeEvent.isComposing && !event.repeat) submit();
     }}>
       {edit.kind === 'prefix' && <TextInput label={t('Goal 접두')} value={form.prefix} onChange={form.setPrefix}
-        inputRef={input} isDisabled={form.busy} description={t('대문자 1~3자 · T 제외 · 다른 프로젝트와 겹칠 수 없음')} />}
+        inputRef={input} isDisabled={form.busy} description={t('대문자 1~3자 · G·T 제외 · 다른 프로젝트와 겹칠 수 없음')} />}
       {(edit.kind === 'add' || edit.kind === 'rename') && <TextInput label={t('이름')} value={form.name}
         onChange={form.changeName} inputRef={edit.kind === 'rename' ? input : undefined} isDisabled={form.busy} />}
       {hasPath && <PathFields form={form} add={edit.kind === 'add'} />}

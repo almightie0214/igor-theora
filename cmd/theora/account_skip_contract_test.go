@@ -495,26 +495,26 @@ func caseLogModelSkipSummary(t *testing.T) {
 	assertSkipUsageRows(t, dir, runID, 3)
 
 	wantLine := "model codex/gpt-6.1-sol → codex/gpt-6.1-sol@codex(quota 1주 2026-11-25T00:00:00Z), claude/claude-opus@claude(cooldown 2026-11-24T16:00:00Z) → xai/grok-4@xai"
-	assertLogContains(t, dir, []string{"log", "g/t"}, wantLine+"\n", true)
-	assertLogContains(t, dir, []string{"log", "g/t", "--raw"}, "model codex/gpt-6.1-sol →", false)
+	assertLogContains(t, dir, []string{"log", "G-1/T-1"}, wantLine+"\n", true)
+	assertLogContains(t, dir, []string{"log", "G-1/T-1", "--raw"}, "model codex/gpt-6.1-sol →", false)
 
 	// Run without model_start uses planned from provider_skipped even when the first target failed after send.
 	run2 := seedRun(t, s, "review", 1)
 	designOK(t, s.AppendEvent(ctx, run2, "note", `{"planned":{"provider":"codex","model":"gpt-6.1-sol"},"provider_skipped":[{"provider":"agy","model":"claude-opus","account":"agy","reason":"quota","window":"1주","resets_at":"2026-11-25T00:00:00Z"}]}`, at.Add(10*time.Second)))
 	designOK(t, s.AppendEvent(ctx, run2, "model_response", `{"Provider":"hive","Model":"deepseek","Account":"hive","Status":"completed","Tried":[{"Provider":"codex","Model":"gpt-6.1-sol","Account":"codex","ErrorCode":"usage_limit_reached"}]}`, at.Add(11*time.Second)))
-	assertLogContains(t, dir, []string{"log", "g/t", "--run", fmt.Sprint(run2)}, "model codex/gpt-6.1-sol → agy/claude-opus@agy(quota 1주 2026-11-25T00:00:00Z) → hive/deepseek@hive\n", true)
+	assertLogContains(t, dir, []string{"log", "G-1/T-1", "--run", fmt.Sprint(run2)}, "model codex/gpt-6.1-sol → agy/claude-opus@agy(quota 1주 2026-11-25T00:00:00Z) → hive/deepseek@hive\n", true)
 
 	// Later-turn skip after an earlier successful turn on the planned target preserves the planned target.
 	run3 := seedRun(t, s, "review", 2)
 	designOK(t, s.AppendEvent(ctx, run3, "model_response", `{"Provider":"codex","Model":"gpt-6.1-sol","Account":"codex","Status":"completed"}`, at.Add(20*time.Second)))
 	designOK(t, s.AppendEvent(ctx, run3, "note", `{"planned":{"provider":"codex","model":"gpt-6.1-sol"},"provider_skipped":[{"provider":"agy","model":"claude-opus","account":"agy","reason":"slot"}]}`, at.Add(21*time.Second)))
 	designOK(t, s.AppendEvent(ctx, run3, "model_response", `{"Provider":"hive","Model":"deepseek","Account":"hive","Status":"completed"}`, at.Add(22*time.Second)))
-	assertLogContains(t, dir, []string{"log", "g/t", "--run", fmt.Sprint(run3)}, "model codex/gpt-6.1-sol → agy/claude-opus@agy(slot) → codex/gpt-6.1-sol@codex, hive/deepseek@hive\n", true)
+	assertLogContains(t, dir, []string{"log", "G-1/T-1", "--run", fmt.Sprint(run3)}, "model codex/gpt-6.1-sol → agy/claude-opus@agy(slot) → codex/gpt-6.1-sol@codex, hive/deepseek@hive\n", true)
 
 	// Legacy note without model_start or planned still formats first skipped → -.
 	run4 := seedRun(t, s, "review", 3)
 	designOK(t, s.AppendEvent(ctx, run4, "note", `{"provider_skipped":[{"provider":"agy","model":"claude-opus","account":"agy","reason":"slot"}]}`, at.Add(30*time.Second)))
-	assertLogContains(t, dir, []string{"log", "g/t", "--run", fmt.Sprint(run4)}, "model agy/claude-opus → agy/claude-opus@agy(slot) → -\n", true)
+	assertLogContains(t, dir, []string{"log", "G-1/T-1", "--run", fmt.Sprint(run4)}, "model agy/claude-opus → agy/claude-opus@agy(slot) → -\n", true)
 }
 
 func assertSkipUsageRows(t *testing.T, dir string, runID int64, want int) {
@@ -556,7 +556,7 @@ func caseConsoleSkippedNoteSummary(t *testing.T) {
 
 	designOK(t, lang.Save(home, "en"))
 	var runs []struct{ Events []consoleRow }
-	designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &runs))
+	designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/G-1/T-1")), &runs))
 	if len(runs) != 1 || len(runs[0].Events) != 1 {
 		t.Fatalf("unexpected log api rows: %+v", runs)
 	}

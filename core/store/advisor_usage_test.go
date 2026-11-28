@@ -74,7 +74,7 @@ func checkAdvisorUsageTotals(t *testing.T, s *Store, d Decision, implement, revi
 	want := UsageRow{ID: d.Goal, Runs: 1, Input: implement.Input + review.Input, Cached: implement.CachedInput + review.CachedInput, Output: implement.Output + review.Output}
 	wantUsageRows(t, s, "", []UsageRow{want})
 	want.ID = d.Task
-	wantUsageRows(t, s, d.Goal, []UsageRow{want, {ID: "b"}, {ID: "goal-review"}})
+	wantUsageRows(t, s, d.Goal, []UsageRow{want, {ID: "T-2"}, {ID: "T-3"}})
 	wantUsageRows(t, s, LanesGoal, []UsageRow{{ID: LanesTask}})
 	rows, err := s.AttemptLedger(context.Background(), at, at.Add(time.Hour))
 	if err != nil || len(rows) != 1 {

@@ -9,14 +9,15 @@ CREATE TABLE IF NOT EXISTS goals (
   first_request_order INTEGER NOT NULL DEFAULT 0 CHECK (first_request_order >= 0),
   design TEXT NOT NULL DEFAULT '',
   issue INTEGER NOT NULL DEFAULT 0,
-  seq INTEGER,
+  seq INTEGER NOT NULL UNIQUE,
   created_at TEXT NOT NULL,
   wiki_request INTEGER NOT NULL DEFAULT 0,
   wiki_failures INTEGER NOT NULL DEFAULT 0,
   issue_card TEXT NOT NULL DEFAULT '',
-  issue_closed INTEGER NOT NULL DEFAULT 0 CHECK (issue_closed IN (-1,0,1)));
+  issue_closed INTEGER NOT NULL DEFAULT 0 CHECK (issue_closed IN (-1,0,1)),
+  CHECK ((seq > 0 AND id = 'G-' || seq) OR (seq IN (-1,-2,-3,-4,-5) AND id = CAST(seq AS TEXT) AND compare = 0)));
 CREATE TABLE IF NOT EXISTS tasks (
-  goal_id TEXT NOT NULL REFERENCES goals(id), id TEXT NOT NULL,
+  goal_id TEXT NOT NULL REFERENCES goals(id), id TEXT NOT NULL UNIQUE,
   title TEXT NOT NULL, spec TEXT NOT NULL,
   touches TEXT NOT NULL DEFAULT '[]',
   allowed TEXT NOT NULL DEFAULT '[]',
@@ -31,10 +32,11 @@ CREATE TABLE IF NOT EXISTS tasks (
   attempt INTEGER NOT NULL DEFAULT 0,
   pause_reason TEXT NOT NULL DEFAULT '' CHECK (pause_reason IN ('','user_stop','answer_wait')),
   blocked_reason TEXT, merged_commit TEXT,
-  seq INTEGER,
+  seq INTEGER NOT NULL UNIQUE,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   issue_noted INTEGER NOT NULL DEFAULT 0 CHECK (issue_noted IN (0,1)),
-  PRIMARY KEY (goal_id, id));
+  PRIMARY KEY (goal_id, id),
+  CHECK ((seq > 0 AND id = 'T-' || seq AND substr(goal_id,1,2) = 'G-') OR (seq IN (-1,-2,-3,-4,-5) AND id = CAST(seq AS TEXT) AND goal_id = id AND goal_review = 0)));
 CREATE TABLE IF NOT EXISTS task_claims (
   goal_id TEXT NOT NULL, task_id TEXT NOT NULL, path TEXT NOT NULL,
   restart_attempt INTEGER NOT NULL DEFAULT 0,
@@ -303,7 +305,10 @@ SELECT key,goal_id,task_id,at FROM fields WHERE
  (kind IN ('handover-chat','handover-told') AND n=2 AND CAST(CAST(a AS INTEGER) AS TEXT)=a AND CAST(a AS INTEGER)>0)
  OR (kind IN ('newchat','delivery') AND n=3 AND CAST(CAST(a AS INTEGER) AS TEXT)=a AND CAST(a AS INTEGER)>0 AND CAST(CAST(b AS INTEGER) AS TEXT)=b AND CAST(b AS INTEGER)>0)
  OR (kind='forward' AND n=5 AND a<>'' AND d<>'' AND CAST(CAST(b AS INTEGER) AS TEXT)=b AND CAST(b AS INTEGER)>0 AND CAST(CAST(c AS INTEGER) AS TEXT)=c AND CAST(c AS INTEGER)>0)
- OR (kind='handover' AND n=3 AND instr(a,'/')>1 AND instr(a,'/')<length(a) AND instr(substr(a,instr(a,'/')+1),'/')=0 AND CAST(CAST(b AS INTEGER) AS TEXT)=b AND CAST(b AS INTEGER)>0)) SELECT 1 FROM valid)
+ OR (kind='handover' AND n=3 AND instr(a,'/')>2 AND instr(a,'/')<length(a)-1
+  AND substr(a,1,2)='G-' AND CAST(CAST(substr(a,3,instr(a,'/')-3) AS INTEGER) AS TEXT)=substr(a,3,instr(a,'/')-3) AND CAST(substr(a,3,instr(a,'/')-3) AS INTEGER)>0
+  AND substr(a,instr(a,'/')+1,2)='T-' AND CAST(CAST(substr(a,instr(a,'/')+3) AS INTEGER) AS TEXT)=substr(a,instr(a,'/')+3) AND CAST(substr(a,instr(a,'/')+3) AS INTEGER)>0
+  AND CAST(CAST(b AS INTEGER) AS TEXT)=b AND CAST(b AS INTEGER)>0)) SELECT 1 FROM valid)
  THEN RAISE(ABORT,'invalid chat mark') END; END;
 -- All five reserved internal roles are seeded with negative seq so user Goals and Tasks start at 1.
 INSERT OR IGNORE INTO goals(id,title,spec,seq,created_at) VALUES

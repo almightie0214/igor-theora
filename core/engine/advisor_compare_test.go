@@ -36,7 +36,7 @@ func advisorCompareFixture(t *testing.T) (*fixture, compareMeta) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id='g1' AND id='t1'", string(data))
+	scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id='G-1' AND id='T-1'", string(data))
 	root := filepath.Join(".theora", "compare", "contracts", meta.Contracts, "roles", "advisor")
 	f.write(filepath.Join(root, "agent.md"), strings.Repeat("Fixed arm advisor contract marker. ", 150))
 	f.write(filepath.Join(root, "tools.md"), "Judge only the recorded source; use submit_advice.")
@@ -55,8 +55,8 @@ func checkAdvisorCompareRow(t *testing.T, lane, child bool) {
 		seen <- req
 		return advisorReply(flowRequestID(req), "redirect"), nil
 	}
-	f.provider.set("t1/fixed-reviewer", judgment)
-	f.provider.set("t1/reviewer", judgment)
+	f.provider.set("T-1/fixed-reviewer", judgment)
+	f.provider.set("T-1/reviewer", judgment)
 	before := f.provider.requestCount()
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
@@ -64,14 +64,14 @@ func checkAdvisorCompareRow(t *testing.T, lane, child bool) {
 	if f.provider.requestCount() != before {
 		t.Fatal("reset judged a source outside the current parent's fixed arm")
 	}
-	next, err := f.e.resume(f.ctx, f.task("t1"))
+	next, err := f.e.resume(f.ctx, f.task("T-1"))
 	if err != nil || next == nil {
 		t.Fatal("restart did not restore the comparison", next, err)
 	}
 	if err := f.e.openStage(f.ctx, next, "implement"); err != nil {
 		t.Fatal(err)
 	}
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return writeSubmit("t1.txt", "continued fixed comparison"), nil
 	})
 	if err := f.e.implement(f.ctx, next); err != nil {
@@ -89,7 +89,7 @@ func checkAdvisorCompareRow(t *testing.T, lane, child bool) {
 	if len(children) != want || children[want-1].Status != "succeeded" || children[want-1].ParentRun != sourceParent {
 		t.Fatal("restored result lost its source ownership", children)
 	}
-	if f.provider.count("t1/reviewer") != 0 || f.task("t1").Compare != a.task.Compare {
+	if f.provider.count("T-1/reviewer") != 0 || f.task("T-1").Compare != a.task.Compare {
 		t.Fatal("continuation used global reviewer or changed comparison metadata")
 	}
 }
@@ -134,14 +134,14 @@ func advisorCompareStop(t *testing.T, f *fixture, a *attemptState, lane, child b
 	if !child {
 		scopeSQL(t, f, "CREATE TRIGGER stop_compare_advisor BEFORE INSERT ON runs WHEN NEW.stage='advisor' BEGIN SELECT RAISE(ABORT,'source connection interrupted'); END")
 	} else {
-		f.provider.set("t1/fixed-reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		f.provider.set("T-1/fixed-reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 			close(entered)
 			<-ctx.Done()
 			return codex.Response{}, ctx.Err()
 		})
 	}
 	parentCalls, laneCalls := 0, 0
-	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if laneRequestIndex(req) != 0 {
 			laneCalls++
 			if laneCalls == 1 {

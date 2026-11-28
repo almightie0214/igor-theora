@@ -355,7 +355,7 @@ func checkCaptureCommitsOnlyTrackedChanges(t *testing.T) {
 	if got := gitTest(t, path, "ls-tree", "--name-only", first); strings.Contains(got, "ignored") || !strings.Contains(got, "new file") {
 		t.Fatal(got)
 	}
-	if _, err := r.Capture(context.Background(), path, Message{Summary: "empty", Task: "g/t", Attempt: 1, Round: 2}); !errors.Is(err, ErrNothingToCommit) {
+	if _, err := r.Capture(context.Background(), path, Message{Summary: "empty", Task: "G-1/T-1", Attempt: 1, Round: 2}); !errors.Is(err, ErrNothingToCommit) {
 		t.Fatal(err)
 	}
 	put(t, path, "file", "second\n")
@@ -363,7 +363,7 @@ func checkCaptureCommitsOnlyTrackedChanges(t *testing.T) {
 	if got := gitTest(t, path, "rev-parse", second+"^"); got != first {
 		t.Fatal(got)
 	}
-	if got := gitTest(t, path, "show", "-s", "--format=%B", second); got != "implement task\n\nTask: g/t\nAttempt: 1\nRound: 2" {
+	if got := gitTest(t, path, "show", "-s", "--format=%B", second); got != "implement task\n\nTask: G-1/T-1\nAttempt: 1\nRound: 2" {
 		t.Fatal(got)
 	}
 }
@@ -753,11 +753,11 @@ func checkTaskStateOperations(t *testing.T) {
 		t.Fatal("task state changed staged index")
 	}
 	gitTest(t, path, "checkout", "--detach")
-	if _, err := r.TaskState(ctx, path, "theora/g/t/a1"); err == nil {
+	if _, err := r.TaskState(ctx, path, "theora/G-1/T-1/a1"); err == nil {
 		t.Fatal("detached checkout accepted")
 	}
-	gitTest(t, path, "checkout", "theora/g/t/a1")
-	if _, err := r.TaskState(ctx, path, "theora/g/wrong/a1"); err == nil {
+	gitTest(t, path, "checkout", "theora/G-1/T-1/a1")
+	if _, err := r.TaskState(ctx, path, "theora/G-1/T-2/a1"); err == nil {
 		t.Fatal("wrong branch accepted")
 	}
 	// 표식은 한 worktree에서 차례대로 생기고 지워지므로 하위 사례끼리 직렬이다.
@@ -769,12 +769,12 @@ func checkTaskStateOperations(t *testing.T) {
 				file = filepath.Join(marker, "next")
 			}
 			put(t, filepath.Dir(file), filepath.Base(file), "one\n")
-			first, err := r.TaskState(ctx, path, "theora/g/t/a1")
+			first, err := r.TaskState(ctx, path, "theora/G-1/T-1/a1")
 			if err != nil || len(first.Operations) != 1 || !strings.HasPrefix(first.Operations[0], name+"=") {
 				t.Fatal("operation absent", first, err)
 			}
 			put(t, filepath.Dir(file), filepath.Base(file), "two\n")
-			second, err := r.TaskState(ctx, path, "theora/g/t/a1")
+			second, err := r.TaskState(ctx, path, "theora/G-1/T-1/a1")
 			if err != nil || reflect.DeepEqual(first, second) {
 				t.Fatal("operation change missed", second, err)
 			}
@@ -803,7 +803,7 @@ func checkWorktreeOwnershipAndRecreation(t *testing.T) {
 	if err := r.RemoveWorktree(context.Background(), dir, "main"); err == nil {
 		t.Fatal("accepted user checkout removal")
 	}
-	if err := r.RemoveWorktree(context.Background(), path, "theora/g/wrong/a1"); err == nil {
+	if err := r.RemoveWorktree(context.Background(), path, "theora/G-1/T-2/a1"); err == nil {
 		t.Fatal("accepted wrong branch")
 	}
 	foreign := filepath.Join(dir, ".theora", "worktrees", "foreign")
@@ -817,16 +817,16 @@ func checkWorktreeOwnershipAndRecreation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state, err := reopened.TaskState(context.Background(), path, "theora/g/t/a2"); err != nil || state.Head != base {
+	if state, err := reopened.TaskState(context.Background(), path, "theora/G-1/T-1/a2"); err != nil || state.Head != base {
 		t.Fatal("moved task state", state, err)
 	}
-	if err := reopened.RemoveWorktree(context.Background(), path, "theora/g/t/a2"); err != nil {
+	if err := reopened.RemoveWorktree(context.Background(), path, "theora/G-1/T-1/a2"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	if got := gitTest(t, dir, "branch", "--list", "theora/g/t/a*"); got != "" {
+	if got := gitTest(t, dir, "branch", "--list", "theora/G-1/T-1/a*"); got != "" {
 		t.Fatal(got)
 	}
 	integration, err := r.PrepareIntegration(context.Background())
@@ -851,19 +851,19 @@ func checkRemoveWorktreeAfterInterruptedDeletion(t *testing.T) {
 			path := taskTree(t, r, dir, base)
 			gitTest(t, dir, "worktree", "remove", path)
 			if branchDeleted {
-				gitTest(t, dir, "branch", "-D", "theora/g/t/a1")
+				gitTest(t, dir, "branch", "-D", "theora/G-1/T-1/a1")
 			}
 			reopened, err := Open(context.Background(), dir, "main")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := reopened.RemoveWorktree(context.Background(), path, "theora/g/t/a1"); err != nil {
+			if err := reopened.RemoveWorktree(context.Background(), path, "theora/G-1/T-1/a1"); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := os.Lstat(path + ".owner"); !os.IsNotExist(err) {
 				t.Fatalf("ownership record remains: %v", err)
 			}
-			if got := gitTest(t, dir, "branch", "--list", "theora/g/t/a1"); got != "" {
+			if got := gitTest(t, dir, "branch", "--list", "theora/G-1/T-1/a1"); got != "" {
 				t.Fatal(got)
 			}
 			if got := gitTest(t, dir, "rev-parse", "main"); got != base {
@@ -885,7 +885,7 @@ func checkInterruptedDeletionRejectsReusedLocations(t *testing.T) {
 			case "directory":
 				put(t, path, "user-file", "keep\n")
 			case "checkout":
-				gitTest(t, dir, "worktree", "add", filepath.Join(dir, "user-tree"), "theora/g/t/a1")
+				gitTest(t, dir, "worktree", "add", filepath.Join(dir, "user-tree"), "theora/G-1/T-1/a1")
 			case "registration":
 				gitTest(t, dir, "worktree", "add", "--detach", path, base)
 			}
@@ -893,10 +893,10 @@ func checkInterruptedDeletionRejectsReusedLocations(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := reopened.RemoveWorktree(context.Background(), path, "theora/g/t/a1"); err == nil {
+			if err := reopened.RemoveWorktree(context.Background(), path, "theora/G-1/T-1/a1"); err == nil {
 				t.Fatal("accepted a reused location")
 			}
-			if got := gitTest(t, dir, "rev-parse", "theora/g/t/a1"); got != base {
+			if got := gitTest(t, dir, "rev-parse", "theora/G-1/T-1/a1"); got != base {
 				t.Fatal(got)
 			}
 			if _, err := os.Lstat(path + ".owner"); err != nil {

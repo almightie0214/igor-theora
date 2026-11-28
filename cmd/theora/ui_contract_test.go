@@ -22,14 +22,14 @@ func caseUIPostRejectsInvalidForms(t *testing.T) {
 	seedTask(t, s)
 	handler := uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t))
 	for _, tc := range []struct{ media, body string }{
-		{"", "task=g/t&text=note"}, {"application/json", `{"task":"g/t","text":"note"}`},
-		{"text/plain", "task=g/t&text=note"}, {"multipart/form-data", "task=g/t&text=note"},
+		{"", "task=G-1/T-1&text=note"}, {"application/json", `{"task":"G-1/T-1","text":"note"}`},
+		{"text/plain", "task=G-1/T-1&text=note"}, {"multipart/form-data", "task=G-1/T-1&text=note"},
 		{"application/x-www-form-urlencoded", "task=%ZZ&text=note"},
-		{"application/x-www-form-urlencoded", "task=g/t&task=g/t&text=note"},
-		{"application/x-www-form-urlencoded", "extra=bad&task=g/t&text=note"},
+		{"application/x-www-form-urlencoded", "task=G-1/T-1&task=G-1/T-1&text=note"},
+		{"application/x-www-form-urlencoded", "extra=bad&task=G-1/T-1&text=note"},
 		{"application/x-www-form-urlencoded", ""},
 	} {
-		req := httptest.NewRequest("POST", "http://127.0.0.1:7470/task/tell?task=g/t", strings.NewReader(tc.body))
+		req := httptest.NewRequest("POST", "http://127.0.0.1:7470/task/tell?task=G-1/T-1", strings.NewReader(tc.body))
 		req.Header.Set("Content-Type", tc.media)
 		resp := httptest.NewRecorder()
 		handler.ServeHTTP(resp, req)
@@ -53,7 +53,7 @@ func caseUIRejectsForeignHost(t *testing.T) {
 			{"GET", "/run", http.StatusOK, "stopped"},
 			{"POST", "/status", http.StatusMethodNotAllowed, "GET only\n"},
 			{"GET", "/nope", http.StatusNotFound, "404 page not found\n"},
-			{"GET", "/log/g/t?attempt=0", http.StatusBadRequest, "attempt must be a positive integer\n"},
+			{"GET", "/log/G-1/T-1?attempt=0", http.StatusBadRequest, "attempt must be a positive integer\n"},
 		} {
 			t.Run(host+"/"+tc.method+tc.path, func(t *testing.T) {
 				req := httptest.NewRequest(tc.method, "http://127.0.0.1:7470"+tc.path, nil)
@@ -102,7 +102,7 @@ func caseUIRejectsForeignOrigin(t *testing.T) {
 	handler := uiHandler(s, dir, "127.0.0.1:18321", testWakeAddress(t))
 	for _, origin := range []string{"absent", "http://127.0.0.1:18321", "http://localhost:18321", "http://evil.example:18321", "null", "", "https://localhost:18321", "http://localhost:7470", "http://localhost:18321/"} {
 		t.Run(origin, func(t *testing.T) {
-			req := httptest.NewRequest("POST", "http://localhost:18321/goal/close", strings.NewReader("goal=g&reason=local"))
+			req := httptest.NewRequest("POST", "http://localhost:18321/goal/close", strings.NewReader("goal=G-1&reason=local"))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			if origin != "absent" {
 				req.Header.Set("Origin", origin)
@@ -125,7 +125,7 @@ func caseUIRejectsForeignOrigin(t *testing.T) {
 		{"https://pc.tailnet.ts.net", 200},
 		{"http://pc.tailnet.ts.net", 403},
 	} {
-		req := httptest.NewRequest("POST", "http://pc.tailnet.ts.net/goal/close", strings.NewReader("goal=g&reason=local"))
+		req := httptest.NewRequest("POST", "http://pc.tailnet.ts.net/goal/close", strings.NewReader("goal=G-1&reason=local"))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Origin", tc.origin)
 		resp := httptest.NewRecorder()
@@ -197,11 +197,11 @@ func checkUIPostMatchesCLI(t *testing.T, tc uiPostCase) {
 
 func checkUIWrites(t *testing.T, s, cli *store.Store) {
 	ctx := context.Background()
-	got, err := s.Tasks(ctx, "g")
+	got, err := s.Tasks(ctx, "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := cli.Tasks(ctx, "g")
+	want, err := cli.Tasks(ctx, "G-1")
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("tasks differ: %+v != %+v (%v)", got, want, err)
 	}

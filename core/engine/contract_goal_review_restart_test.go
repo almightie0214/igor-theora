@@ -28,7 +28,7 @@ func testGoalReviewStopBeforePoll(t *testing.T, mode string) {
 	clearSelection(t, f)
 	selectExecution(t, f, "project", "start", "")
 	entered := make(chan struct{})
-	f.provider.set("goal-review/reviewer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n > 0 {
 			return passReview(), nil
 		}
@@ -39,8 +39,8 @@ func testGoalReviewStopBeforePoll(t *testing.T, mode string) {
 	f.until(func() bool { return f.e.goalReview != nil })
 	awaitSignal(t, f.waitCtx, entered)
 	j := f.e.goalReview
-	selectExecution(t, f, "task", "stop", "g1/goal-review")
-	stoppedState, err := f.db.TaskExecution(f.ctx, graph.TaskRef{GoalID: "g1", ID: "goal-review"})
+	selectExecution(t, f, "task", "stop", "G-1/T-3")
+	stoppedState, err := f.db.TaskExecution(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-3"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func testGoalReviewStopBeforePoll(t *testing.T, mode string) {
 	}
 	f.ctx, f.cancel = context.WithCancel(context.Background())
 	t.Cleanup(f.cancel)
-	if task := f.task("goal-review"); task.Status != graph.ReadyStatus || task.Attempt != 0 {
+	if task := f.task("T-3"); task.Status != graph.ReadyStatus || task.Attempt != 0 {
 		t.Fatalf("fixture already finalized interruption: %+v", task)
 	}
 	path := filepath.Join(f.dir, ".theora", "worktrees", "release")
@@ -69,27 +69,27 @@ func testGoalReviewStopBeforePoll(t *testing.T, mode string) {
 	} else {
 		f.tick()
 	}
-	runs := f.runs("goal-review")
-	if task := f.task("goal-review"); task.Status != graph.Paused || task.Attempt != 0 || len(runs) != 1 || runs[0].Status != "interrupted" {
+	runs := f.runs("T-3")
+	if task := f.task("T-3"); task.Status != graph.Paused || task.Attempt != 0 || len(runs) != 1 || runs[0].Status != "interrupted" {
 		t.Fatalf("saved stop lost after parent exit: %+v %+v", task, runs)
 	}
-	state, err := f.db.TaskExecution(f.ctx, graph.TaskRef{GoalID: "g1", ID: "goal-review"})
+	state, err := f.db.TaskExecution(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-3"})
 	if err != nil || state.Selected || state.Generation != stoppedState.Generation {
 		t.Fatalf("finalization changed stop selection: %+v %v", state, err)
 	}
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.done()
 	checkGoalReviewRestart(t, f, false, stoppedState.Generation+1)
 }
 
 func checkGoalReviewRestart(t *testing.T, f *fixture, fix bool, generation int64) {
-	task := f.task("goal-review")
+	task := f.task("T-3")
 	runs := f.runs(task.ID)
 	wantAttempt, wantImplement := 0, 0
 	if fix {
 		wantAttempt, wantImplement = 1, 1
 	}
-	if task.Attempt != wantAttempt || f.provider.count("goal-review/implementer") != wantImplement || len(runsAt(runs, "goal_review")) != 2 {
+	if task.Attempt != wantAttempt || f.provider.count("T-3/implementer") != wantImplement || len(runsAt(runs, "goal_review")) != 2 {
 		t.Fatalf("wrong review restart path: %+v %+v", task, runs)
 	}
 	if !fix {
@@ -121,9 +121,9 @@ func seedDoneReviewFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := newFixture(t, twoReviewTasks(), nil)
 	clearSelection(t, f)
-	selectExecution(t, f, "task", "start", "g1/t1")
-	selectExecution(t, f, "task", "start", "g1/t2")
-	f.until(func() bool { return f.task("t1").Status == graph.Done && f.task("t2").Status == graph.Done })
+	selectExecution(t, f, "task", "start", "G-1/T-1")
+	selectExecution(t, f, "task", "start", "G-1/T-2")
+	f.until(func() bool { return f.task("T-1").Status == graph.Done && f.task("T-2").Status == graph.Done })
 	return f
 }
 
@@ -146,15 +146,15 @@ func runOrdinal() func(string) int {
 func checkGoalReviewSameFailureStops(t *testing.T) {
 	f := seedDoneReviewFixture(t)
 	which := runOrdinal()
-	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if which(req.RunID) < 2 {
 			return noSubmitResponse(), nil
 		}
 		return passReview(), nil
 	})
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.until(func() bool {
-		runs := runsAt(f.runs("goal-review"), "goal_review")
+		runs := runsAt(f.runs("T-3"), "goal_review")
 		return len(runs) == 2 && runs[1].Status == "failed"
 	})
 	f.waitJobs()
@@ -166,17 +166,17 @@ func checkGoalReviewSameFailureStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.tick()
-	runs := runsAt(f.runs("goal-review"), "goal_review")
+	runs := runsAt(f.runs("T-3"), "goal_review")
 	if len(runs) != 2 || runs[0].Failure != graph.NoProgress || runs[1].Failure != graph.NoProgress || f.e.goalReview != nil {
 		t.Fatalf("same failure did not halt after 2 runs: %+v active=%v", runs, f.e.goalReview)
 	}
-	requireGoalReviewStopNotice(t, f, "g1", graph.NoProgress, runs[1].ID)
+	requireGoalReviewStopNotice(t, f, "G-1", graph.NoProgress, runs[1].ID)
 	// User start bumps command_generation and allows a new Goal review run.
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.done()
-	runs = runsAt(f.runs("goal-review"), "goal_review")
-	if len(runs) != 3 || runs[2].Status != "succeeded" || f.task("goal-review").Status != graph.Done {
-		t.Fatalf("user start did not restart stopped goal review: %+v task=%+v", runs, f.task("goal-review"))
+	runs = runsAt(f.runs("T-3"), "goal_review")
+	if len(runs) != 3 || runs[2].Status != "succeeded" || f.task("T-3").Status != graph.Done {
+		t.Fatalf("user start did not restart stopped goal review: %+v task=%+v", runs, f.task("T-3"))
 	}
 }
 
@@ -190,7 +190,7 @@ func requireGoalReviewStopNotice(t *testing.T, f *fixture, goalID string, wantFa
 		t.Fatalf("stop notices = %+v, want 1", notices)
 	}
 	n := notices[0]
-	if n.GoalID != goalID || n.TaskID != "goal-review" || n.Failure != string(wantFailure) || n.SourceRun != runID || n.Choice != "goal_review_stopped" {
+	if n.GoalID != goalID || n.TaskID != "T-3" || n.Failure != string(wantFailure) || n.SourceRun != runID || n.Choice != "goal_review_stopped" {
 		t.Fatalf("stop notice = %+v", n)
 	}
 }
@@ -198,7 +198,7 @@ func requireGoalReviewStopNotice(t *testing.T, f *fixture, goalID string, wantFa
 func checkGoalReviewDifferentFailureRestarts(t *testing.T) {
 	f := seedDoneReviewFixture(t)
 	which := runOrdinal()
-	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		switch which(req.RunID) {
 		case 0:
 			return noSubmitResponse(), nil
@@ -208,9 +208,9 @@ func checkGoalReviewDifferentFailureRestarts(t *testing.T) {
 			return passReview(), nil
 		}
 	})
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.done()
-	runs := runsAt(f.runs("goal-review"), "goal_review")
+	runs := runsAt(f.runs("T-3"), "goal_review")
 	if len(runs) != 3 || runs[0].Failure != graph.NoProgress || runs[1].Failure != graph.ContextOverflow || runs[2].Status != "succeeded" {
 		t.Fatalf("different failure did not restart once: %+v", runs)
 	}
@@ -223,27 +223,27 @@ func checkGoalReviewDifferentFailureRestarts(t *testing.T) {
 func checkGoalReviewHeadAdvanceRestarts(t *testing.T) {
 	f := seedDoneReviewFixture(t)
 	which := runOrdinal()
-	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if which(req.RunID) < 2 {
 			return noSubmitResponse(), nil
 		}
 		return passReview(), nil
 	})
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.until(func() bool {
-		runs := runsAt(f.runs("goal-review"), "goal_review")
+		runs := runsAt(f.runs("T-3"), "goal_review")
 		return len(runs) == 2 && runs[1].Status == "failed"
 	})
 	f.waitJobs()
 	f.tick()
-	if len(runsAt(f.runs("goal-review"), "goal_review")) != 2 {
+	if len(runsAt(f.runs("T-3"), "goal_review")) != 2 {
 		t.Fatal("expected halt before head advance")
 	}
 	next := f.commit(map[string]string{"extra.txt": "new head\n"})
 	f.moveMain(next)
 	f.done()
-	runs := runsAt(f.runs("goal-review"), "goal_review")
-	if len(runs) != 3 || runs[2].Status != "succeeded" || f.task("goal-review").Status != graph.Done {
+	runs := runsAt(f.runs("T-3"), "goal_review")
+	if len(runs) != 3 || runs[2].Status != "succeeded" || f.task("T-3").Status != graph.Done {
 		t.Fatalf("head advance did not restart goal review: %+v", runs)
 	}
 }
@@ -251,21 +251,21 @@ func checkGoalReviewHeadAdvanceRestarts(t *testing.T) {
 func checkGoalReviewProviderBackoff(t *testing.T) {
 	f := seedDoneReviewFixture(t)
 	which := runOrdinal()
-	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if which(req.RunID) < 2 {
 			return codex.Response{}, codex.ErrProviderUnavailable
 		}
 		return passReview(), nil
 	})
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.until(func() bool {
-		runs := runsAt(f.runs("goal-review"), "goal_review")
+		runs := runsAt(f.runs("T-3"), "goal_review")
 		return len(runs) == 1 && runs[0].Status == "failed"
 	})
 	f.waitJobs()
 	f.clock.advance(time.Minute)
 	f.until(func() bool {
-		runs := runsAt(f.runs("goal-review"), "goal_review")
+		runs := runsAt(f.runs("T-3"), "goal_review")
 		return len(runs) == 2 && runs[1].Status == "failed"
 	})
 	f.waitJobs()
@@ -275,7 +275,7 @@ func checkGoalReviewProviderBackoff(t *testing.T) {
 	}
 	f.clock.advance(2 * time.Minute)
 	f.done()
-	runs := runsAt(f.runs("goal-review"), "goal_review")
+	runs := runsAt(f.runs("T-3"), "goal_review")
 	if len(runs) != 3 || runs[0].Failure != graph.ProviderUnavailable || runs[1].Failure != graph.ProviderUnavailable || runs[2].Status != "succeeded" {
 		t.Fatalf("provider outage did not follow backoff restart: %+v", runs)
 	}
@@ -308,9 +308,9 @@ func checkGoalReviewHeadFailureStops(t *testing.T) {
 	git := &headFailGit{Git: f.git, fail: true}
 	f.deps.Git = git
 	f.e.deps.Git = git
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.until(func() bool {
-		runs := runsAt(f.runs("goal-review"), "goal_review")
+		runs := runsAt(f.runs("T-3"), "goal_review")
 		return len(runs) == 2 && runs[1].Status == "failed"
 	})
 	f.waitJobs()
@@ -322,17 +322,17 @@ func checkGoalReviewHeadFailureStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.tick()
-	runs := runsAt(f.runs("goal-review"), "goal_review")
-	if len(runs) != 2 || runs[0].Failure != graph.InternalError || runs[1].Failure != graph.InternalError || f.e.goalReview != nil || f.provider.count("goal-review/reviewer") != 0 {
-		t.Fatalf("repeated goalHead failure did not halt: %+v active=%v calls=%d", runs, f.e.goalReview, f.provider.count("goal-review/reviewer"))
+	runs := runsAt(f.runs("T-3"), "goal_review")
+	if len(runs) != 2 || runs[0].Failure != graph.InternalError || runs[1].Failure != graph.InternalError || f.e.goalReview != nil || f.provider.count("T-3/reviewer") != 0 {
+		t.Fatalf("repeated goalHead failure did not halt: %+v active=%v calls=%d", runs, f.e.goalReview, f.provider.count("T-3/reviewer"))
 	}
-	requireGoalReviewStopNotice(t, f, "g1", graph.InternalError, runs[1].ID)
+	requireGoalReviewStopNotice(t, f, "G-1", graph.InternalError, runs[1].ID)
 	// Once goalHead recovers, head differs from empty recorded head and review resumes automatically.
 	git.setFail(false)
 	f.done()
-	runs = runsAt(f.runs("goal-review"), "goal_review")
-	if len(runs) != 3 || runs[2].Status != "succeeded" || f.task("goal-review").Status != graph.Done {
-		t.Fatalf("goal review did not resume after goalHead recovery: %+v task=%+v", runs, f.task("goal-review"))
+	runs = runsAt(f.runs("T-3"), "goal_review")
+	if len(runs) != 3 || runs[2].Status != "succeeded" || f.task("T-3").Status != graph.Done {
+		t.Fatalf("goal review did not resume after goalHead recovery: %+v task=%+v", runs, f.task("T-3"))
 	}
 }
 
@@ -342,34 +342,34 @@ func checkGoalReviewStoppedLaterHeadError(t *testing.T) {
 	f.deps.Git = git
 	f.e.deps.Git = git
 	which := runOrdinal()
-	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if which(req.RunID) < 2 {
 			return noSubmitResponse(), nil
 		}
 		return passReview(), nil
 	})
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.until(func() bool {
-		runs := runsAt(f.runs("goal-review"), "goal_review")
+		runs := runsAt(f.runs("T-3"), "goal_review")
 		return len(runs) == 2 && runs[1].Status == "failed"
 	})
 	f.waitJobs()
 	f.tick()
-	runs := runsAt(f.runs("goal-review"), "goal_review")
-	requireGoalReviewStopNotice(t, f, "g1", graph.NoProgress, runs[1].ID)
+	runs := runsAt(f.runs("T-3"), "goal_review")
+	requireGoalReviewStopNotice(t, f, "G-1", graph.NoProgress, runs[1].ID)
 	// A later goalHead failure on an already-stopped review must not fail Tick or trigger a restart.
 	git.setFail(true)
 	f.tick()
 	f.tick()
-	if got := runsAt(f.runs("goal-review"), "goal_review"); len(got) != 2 || f.e.goalReview != nil {
+	if got := runsAt(f.runs("T-3"), "goal_review"); len(got) != 2 || f.e.goalReview != nil {
 		t.Fatalf("later goalHead failure restarted stopped review: %+v active=%v", got, f.e.goalReview)
 	}
-	requireGoalReviewStopNotice(t, f, "g1", graph.NoProgress, runs[1].ID)
+	requireGoalReviewStopNotice(t, f, "G-1", graph.NoProgress, runs[1].ID)
 	// Recovering goalHead and issuing user start resumes and finishes cleanly.
 	git.setFail(false)
-	selectExecution(t, f, "task", "start", "g1/goal-review")
+	selectExecution(t, f, "task", "start", "G-1/T-3")
 	f.done()
-	if got := runsAt(f.runs("goal-review"), "goal_review"); len(got) != 3 || got[2].Status != "succeeded" {
+	if got := runsAt(f.runs("T-3"), "goal_review"); len(got) != 3 || got[2].Status != "succeeded" {
 		t.Fatalf("start after transient head error did not finish: %+v", got)
 	}
 }

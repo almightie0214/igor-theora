@@ -20,25 +20,27 @@ func TestConsoleSearchNumbers(t *testing.T) {
 	ctx := contractContext(t)
 	at := time.Date(2026, 2, 2, 0, 0, 0, 0, time.UTC)
 
-	gSeq1, tSeq1 := seedDoneCompareTask(t, ctx, s, at, "alpha", "Alpha 목표 제목", "first", "첫번째 작업", "unique-spec-alpha-needle")
-	gSeq2, tSeq2 := seedDoneCompareTask(t, ctx, s, at, "beta", "Beta 다른 제목", "second", "두번째 작업", "other-spec-beta-only")
+	gSeq1, tSeq1 := seedDoneCompareTask(t, ctx, s, at, "Alpha 목표 제목", "첫번째 작업", "unique-spec-alpha-needle")
+	gSeq2, tSeq2 := seedDoneCompareTask(t, ctx, s, at, "Beta 다른 제목", "두번째 작업", "other-spec-beta-only")
 	h := uiHandler(s, dir, "127.0.0.1:1234", "")
+	key1 := fmt.Sprintf("G-%d/T-%d", gSeq1, tSeq1)
+	key2 := fmt.Sprintf("G-%d/T-%d", gSeq2, tSeq2)
 
 	cases := []struct {
 		name string
 		q    string
 		want []string
 	}{
-		{"prefix_goal", fmt.Sprintf("PX-%d", gSeq1), []string{"alpha/first"}},
-		{"prefix_goal_lower", fmt.Sprintf("px-%d", gSeq1), []string{"alpha/first"}},
-		{"canonical_goal", fmt.Sprintf("G-%d", gSeq1), []string{"alpha/first"}},
-		{"canonical_task", fmt.Sprintf("T-%d", tSeq1), []string{"alpha/first"}},
-		{"prefix_goal_task", fmt.Sprintf("PX-%d/T-%d", gSeq1, tSeq1), []string{"alpha/first"}},
-		{"canonical_goal_task", fmt.Sprintf("G-%d/T-%d", gSeq1, tSeq1), []string{"alpha/first"}},
-		{"goal_title", "Alpha 목표 제목", []string{"alpha/first"}},
-		{"task_title", "첫번째 작업", []string{"alpha/first"}},
-		{"spec_text", "unique-spec-alpha-needle", []string{"alpha/first"}},
-		{"second_prefix_pair", fmt.Sprintf("PX-%d/T-%d", gSeq2, tSeq2), []string{"beta/second"}},
+		{"prefix_goal", fmt.Sprintf("PX-%d", gSeq1), []string{key1}},
+		{"prefix_goal_lower", fmt.Sprintf("px-%d", gSeq1), []string{key1}},
+		{"canonical_goal", fmt.Sprintf("G-%d", gSeq1), []string{key1}},
+		{"canonical_task", fmt.Sprintf("T-%d", tSeq1), []string{key1}},
+		{"prefix_goal_task", fmt.Sprintf("PX-%d/T-%d", gSeq1, tSeq1), []string{key1}},
+		{"canonical_goal_task", fmt.Sprintf("G-%d/T-%d", gSeq1, tSeq1), []string{key1}},
+		{"goal_title", "Alpha 목표 제목", []string{key1}},
+		{"task_title", "첫번째 작업", []string{key1}},
+		{"spec_text", "unique-spec-alpha-needle", []string{key1}},
+		{"second_prefix_pair", fmt.Sprintf("PX-%d/T-%d", gSeq2, tSeq2), []string{key2}},
 		{"wrong_prefix", fmt.Sprintf("ZZ-%d", gSeq1), nil},
 		{"wrong_pair", fmt.Sprintf("PX-%d/T-%d", gSeq1, tSeq2), nil},
 	}
@@ -51,25 +53,22 @@ func TestConsoleSearchNumbers(t *testing.T) {
 	t.Run("explicit_project_source", checkConsoleSearchExplicitProject)
 }
 
-func seedDoneCompareTask(t *testing.T, ctx context.Context, s *store.Store, at time.Time, goal, goalTitle, taskID, taskTitle, spec string) (int, int) {
+func seedDoneCompareTask(t *testing.T, ctx context.Context, s *store.Store, at time.Time, goalTitle, taskTitle, spec string) (int, int) {
 	t.Helper()
-	g := graph.Goal{ID: goal, Title: goalTitle, Spec: goalTitle + " spec"}
-	task := graph.Task{GoalID: goal, ID: taskID, Title: taskTitle, Spec: spec, Status: graph.ReadyStatus, Touches: []string{"a.go"}}
-	designOK(t, s.AddGoal(ctx, g, []graph.Task{task}, nil))
-	ref := graph.TaskRef{GoalID: goal, ID: taskID}
+	g := graph.Goal{Title: goalTitle, Spec: goalTitle + " spec"}
+	task := graph.Task{Title: taskTitle, Spec: spec, Status: graph.ReadyStatus, Touches: []string{"a.go"}}
+	created, createdTasks, err := s.RegisterGoal(ctx, g, []graph.Task{task}, nil)
+	designOK(t, err)
+	ref := graph.TaskRef{GoalID: created.ID, ID: createdTasks[0].ID}
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	implID, err := s.StartRun(ctx, store.Run{GoalID: goal, TaskID: taskID, Attempt: 1, Round: 1, Stage: "implement", BaseCommit: "base-" + taskID, StartedAt: at})
+	implID, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", BaseCommit: "base-" + ref.ID, StartedAt: at})
 	designOK(t, err)
 	designOK(t, s.FinishRun(ctx, implID, "succeeded", "", "", at.Add(time.Second)))
-	mergeID, err := s.StartRun(ctx, store.Run{GoalID: goal, TaskID: taskID, Attempt: 1, Round: 1, Stage: "merge", StartedAt: at.Add(2 * time.Second)})
+	mergeID, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "merge", StartedAt: at.Add(2 * time.Second)})
 	designOK(t, err)
 	designOK(t, s.FinishRun(ctx, mergeID, "succeeded", "", "", at.Add(3*time.Second)))
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "merged-" + taskID})
-	storedGoal, err := s.Goal(ctx, goal)
-	designOK(t, err)
-	storedTask, err := s.Task(ctx, ref)
-	designOK(t, err)
-	return storedGoal.Seq, storedTask.Seq
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "merged-" + ref.ID})
+	return created.Seq, createdTasks[0].Seq
 }
 
 func checkConsoleSearchExplicitProject(t *testing.T) {
@@ -83,11 +82,13 @@ func checkConsoleSearchExplicitProject(t *testing.T) {
 	ctx := contractContext(t)
 	at := time.Date(2026, 2, 3, 0, 0, 0, 0, time.UTC)
 
-	gA, tA := seedDoneCompareTask(t, ctx, sA, at, "goal-a", "공통 검색 제목", "task-a", "A 완료 작업", "shared-spec-needle")
-	gB, tB := seedDoneCompareTask(t, ctx, sB, at, "goal-b", "공통 검색 제목", "task-b", "B 완료 작업", "shared-spec-needle")
+	gA, tA := seedDoneCompareTask(t, ctx, sA, at, "공통 검색 제목", "A 완료 작업", "shared-spec-needle")
+	gB, tB := seedDoneCompareTask(t, ctx, sB, at, "공통 검색 제목", "B 완료 작업", "shared-spec-needle")
 	sourceA := consoleSourceID(t, dirA, dirA)
 	sourceB := consoleSourceID(t, dirA, dirB)
 	h := uiHandler(sA, dirA, "127.0.0.1:1234", "")
+	keyA := fmt.Sprintf("G-%d/T-%d", gA, tA)
+	keyB := fmt.Sprintf("G-%d/T-%d", gB, tB)
 
 	cases := []struct {
 		name    string
@@ -95,13 +96,13 @@ func checkConsoleSearchExplicitProject(t *testing.T) {
 		q       string
 		want    []string
 	}{
-		{"b_prefix", sourceB, fmt.Sprintf("BE-%d", gB), []string{"goal-b/task-b"}},
-		{"b_prefix_task", sourceB, fmt.Sprintf("BE-%d/T-%d", gB, tB), []string{"goal-b/task-b"}},
-		{"b_canonical_only_b", sourceB, fmt.Sprintf("G-%d", gB), []string{"goal-b/task-b"}},
-		{"b_shared_title_only_b", sourceB, "공통 검색 제목", []string{"goal-b/task-b"}},
+		{"b_prefix", sourceB, fmt.Sprintf("BE-%d", gB), []string{keyB}},
+		{"b_prefix_task", sourceB, fmt.Sprintf("BE-%d/T-%d", gB, tB), []string{keyB}},
+		{"b_canonical_only_b", sourceB, fmt.Sprintf("G-%d", gB), []string{keyB}},
+		{"b_shared_title_only_b", sourceB, "공통 검색 제목", []string{keyB}},
 		{"b_rejects_a_prefix", sourceB, fmt.Sprintf("AL-%d", gA), nil},
-		{"a_prefix", sourceA, fmt.Sprintf("AL-%d", gA), []string{"goal-a/task-a"}},
-		{"a_prefix_task", sourceA, fmt.Sprintf("AL-%d/T-%d", gA, tA), []string{"goal-a/task-a"}},
+		{"a_prefix", sourceA, fmt.Sprintf("AL-%d", gA), []string{keyA}},
+		{"a_prefix_task", sourceA, fmt.Sprintf("AL-%d/T-%d", gA, tA), []string{keyA}},
 		{"a_rejects_b_prefix", sourceA, fmt.Sprintf("BE-%d", gB), nil},
 	}
 	for _, tc := range cases {

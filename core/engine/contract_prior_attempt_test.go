@@ -55,7 +55,7 @@ func writeEngineSalvagePatch(t *testing.T, dir, name string, count int) (string,
 func seedPriorRun(t *testing.T, f *fixture, attempt int, stage string, failure graph.Failure, result map[string]any) int64 {
 	t.Helper()
 	id, err := f.db.StartRun(f.ctx, store.Run{
-		GoalID: f.goalID, TaskID: "t1", Attempt: attempt, Round: 1, Stage: stage, StartedAt: f.clock.Now(),
+		GoalID: f.goalID, TaskID: "T-1", Attempt: attempt, Round: 1, Stage: stage, StartedAt: f.clock.Now(),
 	})
 	designOK(t, err)
 	status := "succeeded"
@@ -70,7 +70,7 @@ func seedPriorRun(t *testing.T, f *fixture, attempt int, stage string, failure g
 
 func checkPriorAttemptSalvagePointer(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	patchPath, wantFiles, sentinel := writeEngineSalvagePatch(t, f.dir, "g1--t1--a1.patch", 40)
+	patchPath, wantFiles, sentinel := writeEngineSalvagePatch(t, f.dir, "G-1--T-1--a1.patch", 40)
 	seedPriorRun(t, f, 1, "implement", "", map[string]any{"summary": "attempt 1 work"})
 	seedPriorRun(t, f, 1, "gate", graph.GateFailed, map[string]any{
 		"output":        "gate summary line",
@@ -83,7 +83,7 @@ func checkPriorAttemptSalvagePointer(t *testing.T) {
 	gitCallsBefore := len(gitState.calls)
 	gitState.mu.Unlock()
 
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	designOK(t, f.e.history(f.ctx, a))
 
 	gitState.mu.Lock()
@@ -104,7 +104,7 @@ func checkPriorAttemptSalvagePointer(t *testing.T) {
 
 	// Verify the real attempt provider request receives the pointer & file list (not raw diff)
 	// and can inspect the salvage patch via read_file.
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			text := requestText(req)
 			requireText(t, text,
@@ -128,19 +128,19 @@ func checkPriorAttemptSalvagePointer(t *testing.T) {
 		return writeSubmit("t1.txt", "completed\n"), nil
 	})
 	f.done()
-	if f.provider.count("t1/implementer") != 2 {
-		t.Fatalf("implementer calls = %d; want 2", f.provider.count("t1/implementer"))
+	if f.provider.count("T-1/implementer") != 2 {
+		t.Fatalf("implementer calls = %d; want 2", f.provider.count("T-1/implementer"))
 	}
 }
 
 func checkPriorAttemptProviderHistory(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	patchPath, wantFiles, _ := writeEngineSalvagePatch(t, f.dir, "g1--t1--a1-provider.patch", 2)
+	patchPath, wantFiles, _ := writeEngineSalvagePatch(t, f.dir, "G-1--T-1--a1-provider.patch", 2)
 	seedPriorRun(t, f, 1, "implement", graph.ProviderUnavailable, map[string]any{
 		"salvage_patch": patchPath,
 	})
 
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	designOK(t, f.e.history(f.ctx, a))
 	if a.packet.Previous == nil {
 		t.Fatal("provider history missing Previous")
@@ -171,13 +171,13 @@ func checkPriorAttemptUnavailablePatch(t *testing.T) {
 		t.Run(tc.name, parallelFixtureBubble(func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			// Seed an earlier valid patch first to ensure a later unavailable patch supersedes it cleanly.
-			validPath, _, _ := writeEngineSalvagePatch(t, f.dir, "g1--t1--a1-old.patch", 1)
+			validPath, _, _ := writeEngineSalvagePatch(t, f.dir, "G-1--T-1--a1-old.patch", 1)
 			seedPriorRun(t, f, 1, "gate", graph.GateFailed, map[string]any{"salvage_patch": validPath})
 
 			badPath := tc.makePath(f)
 			seedPriorRun(t, f, 2, "implement", tc.failure, map[string]any{"salvage_patch": badPath})
 
-			a := f.e.newAttempt(f.task("t1"), nil)
+			a := f.e.newAttempt(f.task("T-1"), nil)
 			designOK(t, f.e.history(f.ctx, a))
 			if a.packet.Previous == nil {
 				t.Fatal("missing Previous on unavailable salvage patch")
@@ -197,13 +197,13 @@ func checkPriorAttemptUnavailablePatch(t *testing.T) {
 
 func checkPriorAttemptHistoryBefore(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	firstPath, wantFiles, _ := writeEngineSalvagePatch(t, f.dir, "g1--t1--a1.patch", 2)
-	secondPath, _, _ := writeEngineSalvagePatch(t, f.dir, "g1--t1--a2.patch", 3)
+	firstPath, wantFiles, _ := writeEngineSalvagePatch(t, f.dir, "G-1--T-1--a1.patch", 2)
+	secondPath, _, _ := writeEngineSalvagePatch(t, f.dir, "G-1--T-1--a2.patch", 3)
 	seedPriorRun(t, f, 1, "gate", graph.GateFailed, map[string]any{"salvage_patch": firstPath})
 	boundary := seedPriorRun(t, f, 2, "prepare", "", map[string]any{})
 	seedPriorRun(t, f, 2, "gate", graph.ReviewRejected, map[string]any{"salvage_patch": secondPath})
 
-	a := f.e.newAttempt(f.task("t1"), nil)
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	designOK(t, f.e.historyBefore(f.ctx, a, boundary))
 	if a.packet.Previous == nil {
 		t.Fatal("historyBefore missing Previous")

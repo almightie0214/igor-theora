@@ -23,10 +23,10 @@ func checkRetroAnswerReadsEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	retroTaskRow(t, s, "g", "work", "running", 1, `[]`)
-	parent := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1, Round: 1})
-	insertAnswerInputRow(t, s, "g", "work", "tell", 0, parent, retroAt(10))
-	insertAnswerInputRow(t, s, "g", "work", "human_answer", 0, parent, retroAt(20))
+	retroTaskRow(t, s, "G-1", "T-1", "running", 1, `[]`)
+	parent := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 1})
+	insertAnswerInputRow(t, s, "G-1", "T-1", "tell", 0, parent, retroAt(10))
+	insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 0, parent, retroAt(20))
 
 	checkZero := func(db *Store) {
 		var before, after int64
@@ -59,24 +59,24 @@ func checkRetroAnswerReadsEmpty(t *testing.T) {
 
 func checkRetroAnswerDelivered(t *testing.T) {
 	s := newStore(t)
-	retroTaskRow(t, s, "g", "work", "running", 1, `[]`)
-	rStart := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1, Round: 1})
-	rMid := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1, Round: 2})
-	rEnd := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1, Round: 3})
-	rOther := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1, Round: 4})
+	retroTaskRow(t, s, "G-1", "T-1", "running", 1, `[]`)
+	rStart := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 1})
+	rMid := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 2})
+	rEnd := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 3})
+	rOther := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 4})
 
 	// Counted: chat human answers delivered inside [0, 600).
-	insertAnswerInputRow(t, s, "g", "work", "human_answer", 10, rStart, retroAt(0))
-	insertAnswerInputRow(t, s, "g", "work", "human_answer", 11, rMid, retroAt(100))
-	insertAnswerInputRow(t, s, "g", "work", "human_answer", 12, rEnd, retroAt(599))
+	insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 10, rStart, retroAt(0))
+	insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 11, rMid, retroAt(100))
+	insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 12, rEnd, retroAt(599))
 
 	// Excluded: tell, human_answer without source_turn, undelivered, outside window.
-	insertAnswerInputRow(t, s, "g", "work", "tell", 0, rOther, retroAt(10))
-	insertAnswerInputRow(t, s, "g", "work", "tell", 13, rOther, retroAt(11))
-	insertAnswerInputRow(t, s, "g", "work", "human_answer", 0, rOther, retroAt(12))
-	insertAnswerInputRow(t, s, "g", "work", "human_answer", 14, 0, retroAt(13))
-	insertAnswerInputRow(t, s, "g", "work", "human_answer", 15, rOther, retroAt(-1))
-	insertAnswerInputRow(t, s, "g", "work", "human_answer", 16, rOther, retroAt(600))
+	insertAnswerInputRow(t, s, "G-1", "T-1", "tell", 0, rOther, retroAt(10))
+	insertAnswerInputRow(t, s, "G-1", "T-1", "tell", 13, rOther, retroAt(11))
+	insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 0, rOther, retroAt(12))
+	insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 14, 0, retroAt(13))
+	insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 15, rOther, retroAt(-1))
+	insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 16, rOther, retroAt(600))
 
 	m := retroRead(t, s)
 	retroValue(t, m, "human_answers.delivered", 3)
@@ -94,25 +94,25 @@ func checkRetroAnswerDelivered(t *testing.T) {
 
 func checkRetroAnswerRead(t *testing.T) {
 	s := newStore(t)
-	retroTaskRow(t, s, "g", "work", "running", 1, `[]`)
-	retroTaskRow(t, s, "g", "other", "running", 2, `[]`)
-	parent := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1, Round: 1})
+	retroTaskRow(t, s, "G-1", "T-1", "running", 1, `[]`)
+	retroTaskRow(t, s, "G-1", "T-2", "running", 2, `[]`)
+	parent := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 1})
 	lane := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "implement", Attempt: 1, Round: 1, ParentRun: parent})
 	advisor := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "advisor", Attempt: 1, Round: 1, ParentRun: parent})
-	otherParent := retroRunRow(t, s, Run{GoalID: "g", TaskID: "other", Stage: "implement", Attempt: 1, Round: 1})
+	otherParent := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-2", Stage: "implement", Attempt: 1, Round: 1})
 	otherLane := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "implement", Attempt: 1, Round: 1, ParentRun: otherParent})
 	otherAdvisor := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "advisor", Attempt: 1, Round: 1, ParentRun: otherParent})
 
-	inParent := insertAnswerInputRow(t, s, "g", "work", "human_answer", 20, parent, retroAt(10))
-	inLane := insertAnswerInputRow(t, s, "g", "work", "human_answer", 21, parent, retroAt(11))
-	inAdvisor := insertAnswerInputRow(t, s, "g", "work", "human_answer", 22, parent, retroAt(12))
-	inOtherTask := insertAnswerInputRow(t, s, "g", "work", "human_answer", 23, parent, retroAt(13))
-	inWrongID := insertAnswerInputRow(t, s, "g", "work", "human_answer", 24, parent, retroAt(14))
-	inCallOnly := insertAnswerInputRow(t, s, "g", "work", "human_answer", 25, parent, retroAt(15))
-	inErrors := insertAnswerInputRow(t, s, "g", "work", "human_answer", 26, parent, retroAt(16))
-	inBadMarker := insertAnswerInputRow(t, s, "g", "work", "human_answer", 27, parent, retroAt(17))
-	inUndelivered := insertAnswerInputRow(t, s, "g", "work", "human_answer", 28, 0, retroAt(18))
-	inBeforePeriod := insertAnswerInputRow(t, s, "g", "work", "human_answer", 29, parent, retroAt(-5))
+	inParent := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 20, parent, retroAt(10))
+	inLane := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 21, parent, retroAt(11))
+	inAdvisor := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 22, parent, retroAt(12))
+	inOtherTask := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 23, parent, retroAt(13))
+	inWrongID := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 24, parent, retroAt(14))
+	inCallOnly := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 25, parent, retroAt(15))
+	inErrors := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 26, parent, retroAt(16))
+	inBadMarker := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 27, parent, retroAt(17))
+	inUndelivered := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 28, 0, retroAt(18))
+	inBeforePeriod := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 29, parent, retroAt(-5))
 
 	// Valid reads on owning Task lineage (parent, lane, advisor).
 	// Repeated read of inParent by lane must still count inParent once while keeping both runs.
@@ -156,66 +156,66 @@ func checkRetroAnswerRead(t *testing.T) {
 
 func checkRetroAnswerCitedUnread(t *testing.T) {
 	s := newStore(t)
-	retroTaskRow(t, s, "g", "work", "running", 1, `[]`)
-	retroTaskRow(t, s, "g", "other", "running", 2, `[]`)
-	parent := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1, Round: 1})
-	parentLate := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1, Round: 2})
-	parentFailed := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1, Round: 3})
-	parentNever := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1, Round: 4})
-	parentUndelivered := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1, Round: 5})
+	retroTaskRow(t, s, "G-1", "T-1", "running", 1, `[]`)
+	retroTaskRow(t, s, "G-1", "T-2", "running", 2, `[]`)
+	parent := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 1})
+	parentLate := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 2})
+	parentFailed := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 3})
+	parentNever := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 4})
+	parentUndelivered := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 5})
 	lane := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "implement", Attempt: 1, Round: 1, ParentRun: parent})
 	advisor := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "advisor", Attempt: 1, Round: 1, ParentRun: parent})
-	otherParent := retroRunRow(t, s, Run{GoalID: "g", TaskID: "other", Stage: "implement", Attempt: 1, Round: 1})
+	otherParent := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-2", Stage: "implement", Attempt: 1, Round: 1})
 	otherLane := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "implement", Attempt: 1, Round: 1, ParentRun: otherParent})
 
-	inReadAfter := insertAnswerInputRow(t, s, "g", "work", "human_answer", 30, parentLate, retroAt(10))
-	inFailedOnly := insertAnswerInputRow(t, s, "g", "work", "human_answer", 31, parentFailed, retroAt(10))
-	inNeverRead := insertAnswerInputRow(t, s, "g", "work", "human_answer", 32, parentNever, retroAt(10))
-	inLaneUnread := insertAnswerInputRow(t, s, "g", "work", "human_answer", 33, parent, retroAt(10))
-	inUndelivered := insertAnswerInputRow(t, s, "g", "work", "human_answer", 34, 0, retroAt(-30))
-	inReadByLane := insertAnswerInputRow(t, s, "g", "work", "human_answer", 35, parent, retroAt(10))
-	inReadByAdvisor := insertAnswerInputRow(t, s, "g", "work", "human_answer", 36, parent, retroAt(10))
-	inReadSameTime := insertAnswerInputRow(t, s, "g", "work", "human_answer", 37, parent, retroAt(10))
-	inDirectAnswer := insertAnswerInputRow(t, s, "g", "work", "human_answer", 0, parent, retroAt(10))
+	inReadAfter := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 30, parentLate, retroAt(10))
+	inFailedOnly := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 31, parentFailed, retroAt(10))
+	inNeverRead := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 32, parentNever, retroAt(10))
+	inLaneUnread := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 33, parent, retroAt(10))
+	inUndelivered := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 34, 0, retroAt(-30))
+	inReadByLane := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 35, parent, retroAt(10))
+	inReadByAdvisor := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 36, parent, retroAt(10))
+	inReadSameTime := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 37, parent, retroAt(10))
+	inDirectAnswer := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 0, parent, retroAt(10))
 
 	// Read only after decision -> cited_unread.
-	insertDecisionRow(t, s, parentLate, "g", "work", "d-after", inReadAfter, retroAt(50))
+	insertDecisionRow(t, s, parentLate, "G-1", "T-1", "d-after", inReadAfter, retroAt(50))
 	insertGoalChatReadEvent(t, s, parentLate, inReadAfter, retroAt(51))
 
 	// Failed call only -> cited_unread.
 	insertRawEvent(t, s, parentFailed, "tool_call", fmt.Sprintf(`{"type":"function_call","call_id":"fc1","name":"read_goal_chat","arguments":"{\"input\":%d}"}`, inFailedOnly), retroAt(40))
 	insertRawEvent(t, s, parentFailed, "tool_result", `{"type":"function_call_output","call_id":"fc1","output":"tool_error: callback failed"}`, retroAt(41))
-	insertDecisionRow(t, s, parentFailed, "g", "work", "d-failed", inFailedOnly, retroAt(50))
+	insertDecisionRow(t, s, parentFailed, "G-1", "T-1", "d-failed", inFailedOnly, retroAt(50))
 
 	// Never read (only another Task lineage read it) -> cited_unread.
 	insertGoalChatReadEvent(t, s, otherLane, inNeverRead, retroAt(20))
-	insertDecisionRow(t, s, parentNever, "g", "work", "d-never", inNeverRead, retroAt(50))
+	insertDecisionRow(t, s, parentNever, "G-1", "T-1", "d-never", inNeverRead, retroAt(50))
 
 	// Lane decision citing an unread input -> cited_unread (runs includes lane).
-	insertDecisionRow(t, s, lane, "g", "work", "d-lane-unread", inLaneUnread, retroAt(50))
+	insertDecisionRow(t, s, lane, "G-1", "T-1", "d-lane-unread", inLaneUnread, retroAt(50))
 
 	// Undelivered chat answer created before period, cited inside period without read -> cited_unread.
-	insertDecisionRow(t, s, parentUndelivered, "g", "work", "d-undelivered", inUndelivered, retroAt(50))
+	insertDecisionRow(t, s, parentUndelivered, "G-1", "T-1", "d-undelivered", inUndelivered, retroAt(50))
 
 	// Read before decision by lane child (including reads before period) -> NOT cited_unread.
 	insertGoalChatReadEvent(t, s, lane, inReadByLane, retroAt(-10))
 	insertGoalChatReadEvent(t, s, lane, inReadByLane, retroAt(60))
-	insertDecisionRow(t, s, parent, "g", "work", "d-lane-read", inReadByLane, retroAt(50))
+	insertDecisionRow(t, s, parent, "G-1", "T-1", "d-lane-read", inReadByLane, retroAt(50))
 
 	// Read before decision by advisor child -> NOT cited_unread.
 	insertGoalChatReadEvent(t, s, advisor, inReadByAdvisor, retroAt(45))
-	insertDecisionRow(t, s, parent, "g", "work", "d-advisor-read", inReadByAdvisor, retroAt(50))
+	insertDecisionRow(t, s, parent, "G-1", "T-1", "d-advisor-read", inReadByAdvisor, retroAt(50))
 
 	// Read at exact decision timestamp (<= decision time) -> NOT cited_unread.
 	insertGoalChatReadEvent(t, s, parent, inReadSameTime, retroAt(50))
-	insertDecisionRow(t, s, parent, "g", "work", "d-same-time", inReadSameTime, retroAt(50))
+	insertDecisionRow(t, s, parent, "G-1", "T-1", "d-same-time", inReadSameTime, retroAt(50))
 
 	// Non-chat human_answer (source_turn NULL) -> NOT cited_unread.
-	insertDecisionRow(t, s, parent, "g", "work", "d-direct", inDirectAnswer, retroAt(50))
+	insertDecisionRow(t, s, parent, "G-1", "T-1", "d-direct", inDirectAnswer, retroAt(50))
 
 	// Out-of-period decisions -> NOT cited_unread.
-	insertDecisionRow(t, s, parent, "g", "work", "d-before", inNeverRead, retroAt(-1))
-	insertDecisionRow(t, s, parent, "g", "work", "d-until", inNeverRead, retroAt(600))
+	insertDecisionRow(t, s, parent, "G-1", "T-1", "d-before", inNeverRead, retroAt(-1))
+	insertDecisionRow(t, s, parent, "G-1", "T-1", "d-until", inNeverRead, retroAt(600))
 
 	m := retroRead(t, s)
 	retroValue(t, m, "human_answers.cited_unread", 5)
@@ -224,16 +224,16 @@ func checkRetroAnswerCitedUnread(t *testing.T) {
 
 func checkRetroAnswerReadPlans(t *testing.T) {
 	s := newStore(t)
-	retroTaskRow(t, s, "g", "work", "running", 1, `[]`)
-	retroTaskRow(t, s, "g", "noise", "running", 2, `[]`)
-	parent := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", Attempt: 1, Round: 1})
+	retroTaskRow(t, s, "G-1", "T-1", "running", 1, `[]`)
+	retroTaskRow(t, s, "G-1", "T-2", "running", 2, `[]`)
+	parent := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 1})
 	lane := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "implement", Attempt: 1, Round: 1, ParentRun: parent})
-	in := insertAnswerInputRow(t, s, "g", "work", "human_answer", 40, parent, retroAt(10))
+	in := insertAnswerInputRow(t, s, "G-1", "T-1", "human_answer", 40, parent, retroAt(10))
 	insertGoalChatReadEvent(t, s, lane, in, retroAt(20))
-	insertDecisionRow(t, s, parent, "g", "work", "d-plan", in, retroAt(30))
+	insertDecisionRow(t, s, parent, "G-1", "T-1", "d-plan", in, retroAt(30))
 
 	for i := range 40 {
-		noise := retroRunRow(t, s, Run{GoalID: "g", TaskID: "noise", Stage: "implement", Attempt: 1, Round: i + 1})
+		noise := retroRunRow(t, s, Run{GoalID: "G-1", TaskID: "T-2", Stage: "implement", Attempt: 1, Round: i + 1})
 		noiseChild := retroRunRow(t, s, Run{GoalID: LanesGoal, TaskID: LanesTask, Stage: "implement", Attempt: 1, Round: i + 1, ParentRun: noise})
 		insertRawEvent(t, s, noiseChild, "tool_result", `{"type":"function_call_output","output":"noise"}`, retroAt(10))
 	}

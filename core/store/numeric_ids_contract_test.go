@@ -1,0 +1,283 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+func TestNumericGoalSpecPatchAndSplit(t *testing.T) {
+	t.Run("SchemaNumericAndReservedSeeds", checkSchemaNumericAndReservedSeeds)
+	t.Run("NewCardOrdinalsAndReview", checkNewCardOrdinalsAndReview)
+	t.Run("PatchOrdinalsAndRejections", checkPatchOrdinalsAndRejections)
+	t.Run("DraftRegistrationBackfillsIDs", checkDraftRegistrationBackfillsIDs)
+	t.Run("SplitNumericPrerequisites", checkSplitNumericPrerequisites)
+}
+
+func checkSchemaNumericAndReservedSeeds(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	now := timestamp(time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC))
+
+	for _, id := range []string{"-1", "-2", "-3", "-4", "-5"} {
+		var seq int
+		if err := s.db.QueryRowContext(ctx, `SELECT seq FROM goals WHERE id=?`, id).Scan(&seq); err != nil || seq >= 0 {
+			t.Fatalf("reserved goal %s: seq=%d err=%v", id, seq, err)
+		}
+		if err := s.db.QueryRowContext(ctx, `SELECT seq FROM tasks WHERE goal_id=? AND id=?`, id, id).Scan(&seq); err != nil || seq >= 0 {
+			t.Fatalf("reserved task %s: seq=%d err=%v", id, seq, err)
+		}
+	}
+	for _, stmt := range []string{
+		`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('slug-id','Bad','s',1,'` + now + `')`,
+		`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('G-2','Mismatch','s',1,'` + now + `')`,
+		`UPDATE goals SET compare=1 WHERE id='-1'`,
+		`UPDATE tasks SET goal_review=1 WHERE id='-1'`,
+		`INSERT INTO chat_marks(key,goal_id,task_id,at) VALUES('handover:slug/t:1','-1','-1','` + now + `')`,
+	} {
+		if _, err := s.db.ExecContext(ctx, stmt); err == nil {
+			t.Fatalf("schema accepted invalid statement: %s", stmt)
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO chat_marks(key,goal_id,task_id,at) VALUES('handover:G-1/T-1:1','-1','-1',?)`, now); err != nil {
+		t.Fatalf("schema rejected valid numeric handover mark: %v", err)
+	}
+}
+
+func checkNewCardOrdinalsAndReview(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+
+	// Both Korean and English titles are accepted without language checks.
+	card1 := `{"title":"First Goal 제목","spec":"first goal","tasks":[{"title":"Task One","spec":"do one","touches":["core/a.go"]},{"title":"둘째 작업","spec":"do two","touches":["core/b.go"],"deps":["1"]}]}`
+	g1, ts1, e1, err := graph.ParseNewGoalSpec([]byte(card1))
+	if err != nil {
+		t.Fatalf("ParseNewGoalSpec card1: %v", err)
+	}
+	created1, assigned1, err := s.RegisterGoal(ctx, g1, ts1, e1)
+	if err != nil {
+		t.Fatalf("RegisterGoal card1: %v", err)
+	}
+	if created1.ID != "G-1" || created1.Seq != 1 || len(assigned1) != 3 {
+		t.Fatalf("card1 registration: goal=%+v tasks=%+v", created1, assigned1)
+	}
+	gotIDs := []string{assigned1[0].ID, assigned1[1].ID, assigned1[2].ID}
+	if !slices.Equal(gotIDs, []string{"T-1", "T-2", "T-3"}) || !assigned1[2].GoalReview {
+		t.Fatalf("card1 task IDs/review: %+v", assigned1)
+	}
+
+	// Mark G-1/T-1 done so defect_of can reference it.
+	if _, err := s.db.ExecContext(ctx, `UPDATE tasks SET status='done',merged_commit='abc' WHERE goal_id='G-1' AND id='T-1'`); err != nil {
+		t.Fatal(err)
+	}
+	// Cross-goal deps, defect_of, and related_goals use canonical G-<n> / G-<n>/T-<m>.
+	card2 := `{"title":"Followup","spec":"s","defect_of":"G-1/T-1","related_goals":["G-1"],"tasks":[{"title":"Fix","spec":"s","touches":["core/c.go"],"deps":["G-1/T-2"]}]}`
+	g2, ts2, e2, err := graph.ParseNewGoalSpec([]byte(card2))
+	if err != nil {
+		t.Fatalf("ParseNewGoalSpec card2: %v", err)
+	}
+	created2, assigned2, err := s.RegisterGoal(ctx, g2, ts2, e2)
+	if err != nil || created2.ID != "G-2" || assigned2[0].ID != "T-4" {
+		t.Fatalf("RegisterGoal card2: goal=%+v tasks=%+v err=%v", created2, assigned2, err)
+	}
+	checkInvalidNewCards(t)
+}
+
+func checkInvalidNewCards(t *testing.T) {
+	t.Helper()
+	for _, bad := range []string{
+		`{"id":"G-3","title":"Has ID","spec":"s","tasks":[{"title":"A","spec":"s","touches":["a.go"]}]}`,
+		`{"title":"Task ID","spec":"s","tasks":[{"id":"T-1","title":"A","spec":"s","touches":["a.go"]}]}`,
+		`{"title":"Slug Dep","spec":"s","tasks":[{"title":"A","spec":"s","touches":["a.go"],"deps":["slug"]}]}`,
+		`{"title":"Zero Ord","spec":"s","tasks":[{"title":"A","spec":"s","touches":["a.go"],"deps":["0"]}]}`,
+		`{"title":"Bad Defect","spec":"s","defect_of":"slug/t","tasks":[{"title":"A","spec":"s","touches":["a.go"]}]}`,
+		`{"title":"Bad Related","spec":"s","related_goals":["slug"],"tasks":[{"title":"A","spec":"s","touches":["a.go"]}]}`,
+	} {
+		if _, _, _, err := graph.ParseNewGoalSpec([]byte(bad)); err == nil {
+			t.Fatalf("ParseNewGoalSpec accepted invalid card: %s", bad)
+		}
+	}
+}
+
+func checkPatchOrdinalsAndRejections(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	g, ts, e, err := graph.ParseNewGoalSpec([]byte(`{"title":"Single","spec":"s","tasks":[{"title":"Base","spec":"s","touches":["core/base.go"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, assigned, err := s.RegisterGoal(ctx, g, ts, e)
+	if err != nil || created.ID != "G-1" || assigned[0].ID != "T-1" {
+		t.Fatalf("seed single goal: %+v %+v %v", created, assigned, err)
+	}
+
+	// Patch adds two id-less tasks where add[1] depends on add[0] ("1") and existing T-1 depends on add[1] ("2").
+	patch := `{"id":"G-1","add":[{"title":"Added One","spec":"s","touches":["core/a.go"]},{"title":"Added Two","spec":"s","touches":["core/b.go"],"deps":["1"]}],"update":[{"id":"T-1","add_deps":["2"]}]}`
+	if _, err := s.UpdateGoal(ctx, []byte(patch), "human"); err != nil {
+		t.Fatalf("UpdateGoal ordinal patch: %v", err)
+	}
+	tasks, err := s.Tasks(ctx, "G-1")
+	if err != nil || len(tasks) != 4 {
+		t.Fatalf("tasks after patch: %+v %v", tasks, err)
+	}
+	gotIDs := []string{tasks[0].ID, tasks[1].ID, tasks[2].ID, tasks[3].ID}
+	if !slices.Equal(gotIDs, []string{"T-1", "T-2", "T-3", "T-4"}) || !tasks[3].GoalReview {
+		t.Fatalf("assigned IDs after patch: %+v", tasks)
+	}
+	edges, err := s.Edges(ctx, "G-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []graph.Edge{
+		{GoalID: "G-1", FromGoal: "G-1", From: "T-2", To: "T-3"},
+		{GoalID: "G-1", FromGoal: "G-1", From: "T-3", To: "T-1"},
+		{GoalID: "G-1", FromGoal: "G-1", From: "T-1", To: "T-4"},
+	} {
+		if !slices.Contains(edges, want) {
+			t.Fatalf("missing edge %+v in %+v", want, edges)
+		}
+	}
+	checkInvalidPatches(t, s)
+}
+
+func checkInvalidPatches(t *testing.T, s *Store) {
+	t.Helper()
+	ctx := context.Background()
+	for _, bad := range []string{
+		`{"id":"slug","add":[{"title":"X","spec":"s","touches":["x.go"]}]}`,
+		`{"id":"G-1","add":[{"id":"T-9","title":"X","spec":"s","touches":["x.go"]}]}`,
+		`{"id":"G-1","update":[{"id":"T-1","add_deps":["slug"]}]}`,
+		`{"id":"G-1","update":[{"id":"T-1","drop_deps":["1"]}]}`,
+	} {
+		if _, err := s.UpdateGoal(ctx, []byte(bad), "human"); err == nil {
+			t.Fatalf("UpdateGoal accepted invalid patch: %s", bad)
+		}
+	}
+}
+
+func checkDraftRegistrationBackfillsIDs(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 28, 1, 0, 0, 0, time.UTC)
+	chat, turn := newDesignChat(t, s, "Design", at)
+	body := []byte(`{"title":"Draft Goal","spec":"spec","tasks":[{"title":"First","spec":"s","touches":["core/a.go"]},{"title":"Second","spec":"s","touches":["core/b.go"],"deps":["1"]}]}`)
+	draftID, rev, err := s.saveDesignDraft(ctx, chat, turn, "", body, at)
+	if err != nil || draftID != "D-1" || rev != 1 {
+		t.Fatalf("saveDesignDraft new: id=%q rev=%d err=%v", draftID, rev, err)
+	}
+	seedPassedDesignReview(t, s, chat, draftID, rev, at)
+	goalID, updatedBody, err := s.RegisterReadyDesign(ctx, chat, draftID, rev, at.Add(time.Minute))
+	if err != nil || goalID != "G-1" {
+		t.Fatalf("RegisterReadyDesign: goal=%q err=%v", goalID, err)
+	}
+	assertDraftBackfilled(t, s, chat, draftID, updatedBody, "G-1", []string{"T-1", "T-2"}, []string{"T-1"})
+
+	// Update draft referencing existing T-1 and a new id-less task at card index 2 ("2").
+	upd := []byte(`{"id":"G-1","title":"Draft Goal","spec":"spec","tasks":[{"id":"T-1","title":"First","spec":"s","touches":["core/a.go"],"deps":["2"]},{"title":"Third","spec":"s","touches":["core/c.go"]}]}`)
+	_, rev2, err := s.saveDesignDraft(ctx, chat, turn, draftID, upd, at.Add(2*time.Minute))
+	if err != nil || rev2 != 2 {
+		t.Fatalf("saveDesignDraft update: rev=%d err=%v", rev2, err)
+	}
+	seedPassedDesignReview(t, s, chat, draftID, rev2, at.Add(3*time.Minute))
+	goalID2, updatedBody2, err := s.RegisterReadyDesign(ctx, chat, draftID, rev2, at.Add(4*time.Minute))
+	if err != nil || goalID2 != "G-1" {
+		t.Fatalf("RegisterReadyDesign update: goal=%q err=%v", goalID2, err)
+	}
+	assertDraftBackfilled(t, s, chat, draftID, updatedBody2, "G-1", []string{"T-1", "T-4"}, nil)
+}
+
+func seedPassedDesignReview(t *testing.T, s *Store, chat int64, draftID string, rev int64, at time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	run, err := s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Attempt: 1, Round: 1, Stage: "design_review", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, _ := json.Marshal(map[string]any{"draft": draftID, "revision": rev, "review": map[string]any{"verdict": "pass"}})
+	if err := s.FinishRun(ctx, run, "succeeded", "", string(result), at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO design_turns(chat_id,kind,text,created_at,delivery,answer,answered_at,run_id) VALUES(?,'review','review',?,'done','pass',?,?)`, chat, timestamp(at), timestamp(at), run); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertDraftBackfilled(t *testing.T, s *Store, chat int64, draftID string, body []byte, wantGoal string, wantTaskIDs, wantSecondDeps []string) {
+	t.Helper()
+	var savedGoal, savedBody, chatDraft string
+	if err := s.db.QueryRow(`SELECT COALESCE(goal_id,''),body FROM design_drafts WHERE chat_id=? AND id=?`, chat, draftID).Scan(&savedGoal, &savedBody); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRow(`SELECT draft FROM design_chats WHERE id=?`, chat).Scan(&chatDraft); err != nil {
+		t.Fatal(err)
+	}
+	if savedGoal != wantGoal || savedBody != string(body) || chatDraft != string(body) {
+		t.Fatalf("draft backfill mismatch: goal=%q saved=%s chat=%s", savedGoal, savedBody, chatDraft)
+	}
+	var card struct {
+		ID    string `json:"id"`
+		Tasks []struct {
+			ID   string   `json:"id"`
+			Deps []string `json:"deps"`
+		} `json:"tasks"`
+	}
+	if err := json.Unmarshal(body, &card); err != nil {
+		t.Fatal(err)
+	}
+	if card.ID != wantGoal || len(card.Tasks) != len(wantTaskIDs) {
+		t.Fatalf("rewritten card: %+v", card)
+	}
+	for i, want := range wantTaskIDs {
+		if card.Tasks[i].ID != want {
+			t.Fatalf("task[%d].id=%q want %q", i, card.Tasks[i].ID, want)
+		}
+	}
+	if len(wantSecondDeps) > 0 && !slices.Equal(card.Tasks[1].Deps, wantSecondDeps) {
+		t.Fatalf("task[1].deps=%v want %v", card.Tasks[1].Deps, wantSecondDeps)
+	}
+}
+
+func checkSplitNumericPrerequisites(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "split.sqlite3")
+	s, ref := newSplitStore(t, path, false)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 28, 2, 0, 0, 0, time.UTC)
+
+	badChoice, badRun := storedSplitChoice(t, s, ref, `[{"id":"T-99","title":"Bad","spec":"s","touches":["core/x.go"]}]`)
+	if err := s.ApplyAttemptSplit(ctx, ref, badChoice, badRun, at); err == nil {
+		t.Fatal("ApplyAttemptSplit accepted split task with explicit id")
+	} else {
+		var se *graph.SpecError
+		if !errors.As(err, &se) || se.Rule != "id" {
+			t.Fatalf("expected id SpecError, got %v", err)
+		}
+	}
+
+	choice, run := storedSplitChoice(t, s, ref, `[{"title":"Prep","spec":"prep","touches":["core/a.go"]},{"title":"Wire","spec":"wire","deps":["1"],"touches":["core/b.go"]}]`)
+	if err := s.ApplyAttemptSplit(ctx, ref, choice, run, at.Add(time.Minute)); err != nil {
+		t.Fatalf("ApplyAttemptSplit numeric: %v", err)
+	}
+	tasks, err := s.Tasks(ctx, ref.GoalID)
+	if err != nil || len(tasks) != 4 {
+		t.Fatalf("tasks after split: %+v %v", tasks, err)
+	}
+	edges, err := s.Edges(ctx, ref.GoalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []graph.Edge{
+		{GoalID: ref.GoalID, FromGoal: ref.GoalID, From: tasks[1].ID, To: tasks[2].ID},
+		{GoalID: ref.GoalID, FromGoal: ref.GoalID, From: tasks[1].ID, To: ref.ID},
+		{GoalID: ref.GoalID, FromGoal: ref.GoalID, From: tasks[2].ID, To: ref.ID},
+	} {
+		if !slices.Contains(edges, want) {
+			t.Fatalf("missing split edge %+v in %+v", want, edges)
+		}
+	}
+}

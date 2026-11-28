@@ -68,19 +68,22 @@ func TestTaskChecks(t *testing.T) {
 }
 
 func parseChecksInput(kind, raw string) ([][]string, string, error) {
-	entry := `{"id":"a","title":"Task","spec":"Task","touches":["core/"]`
+	entry := `{"title":"Task","spec":"Task","touches":["core/"]`
+	if kind == "update" {
+		entry = `{"id":"T-1","title":"Task","spec":"Task","touches":["core/"]`
+	}
 	if raw != "" {
 		entry += `,"checks":` + raw
 	}
 	entry += `}`
 	if kind == "spec" {
-		_, tasks, _, err := ParseGoalSpec([]byte(`{"id":"g","title":"Goal","spec":"Goal","tasks":[` + entry + `]}`))
+		_, tasks, _, err := ParseNewGoalSpec([]byte(`{"title":"Goal","spec":"Goal","tasks":[` + entry + `]}`))
 		if err != nil {
 			return nil, "", err
 		}
 		return tasks[0].Checks, tasks[0].ChecksRaw, nil
 	}
-	patch, err := ParseGoalPatch([]byte(`{"id":"g","` + kind + `":[` + entry + `]}`))
+	patch, err := ParseGoalPatch([]byte(`{"id":"G-1","` + kind + `":[` + entry + `]}`))
 	if err != nil {
 		return nil, "", err
 	}

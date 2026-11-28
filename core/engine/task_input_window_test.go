@@ -18,7 +18,7 @@ func checkTaskInputWindow(t *testing.T) {
 
 func taskInputWindowRow(t *testing.T, mode string) {
 	f := newFixture(t, oneTask(), nil)
-	_, a := seedTaskImplementRun(t, f, "t1")
+	_, a := seedTaskImplementRun(t, f, "T-1")
 	s := taskInputSpec(f, a)
 	seedTaskInputWindow(t, f, a, s.Packet)
 	body := "keep me through window refusal"
@@ -29,7 +29,7 @@ func taskInputWindowRow(t *testing.T, mode string) {
 	ctx, cancel := context.WithCancel(f.waitCtx)
 	defer cancel()
 	x := &inputWindow{t: t, mode: mode, body: body, window: 100000, cancel: cancel}
-	f.provider.set("t1/implementer", x.complete)
+	f.provider.set("T-1/implementer", x.complete)
 	f.provider.set("/implementer", x.complete)
 	s = restoredTaskInputSpec(t, f, a)
 	result, err := agent.Run(ctx, s)

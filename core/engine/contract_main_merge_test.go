@@ -66,7 +66,7 @@ func caseMergePushAckLost(t *testing.T) {
 				return f.git.Fetch(ctx, remote, branch)
 			}
 			g.remove = func(ctx context.Context, path, branch string) error {
-				task, err := f.db.Task(ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"})
+				task, err := f.db.Task(ctx, graph.TaskRef{GoalID: f.goalID, ID: "T-1"})
 				if err != nil {
 					t.Error(err)
 					return err
@@ -80,9 +80,9 @@ func caseMergePushAckLost(t *testing.T) {
 			if restart {
 				f.tick()
 				f.waitJobs()
-				run := runsAt(f.runs("t1"), "merge")[0]
-				if run.Status != "interrupted" || !strings.Contains(run.Result, `"publication_unknown":true`) || f.task("t1").Status != graph.Running {
-					t.Fatal(run, f.task("t1"))
+				run := runsAt(f.runs("T-1"), "merge")[0]
+				if run.Status != "interrupted" || !strings.Contains(run.Result, `"publication_unknown":true`) || f.task("T-1").Status != graph.Running {
+					t.Fatal(run, f.task("T-1"))
 				}
 				f.deps.Git = g
 				unavailable = false
@@ -115,10 +115,10 @@ func bubblecaseMergeResultWriteFailure(t *testing.T) {
 	}}
 	f.tick()
 	f.waitJobs()
-	if f.task("t1").Status != graph.Running {
+	if f.task("T-1").Status != graph.Running {
 		t.Fatal("done without result")
 	}
-	path, _ := f.e.taskTree(f.task("t1"), 1)
+	path, _ := f.e.taskTree(f.task("T-1"), 1)
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal("worktree removed", err)
 	}
@@ -128,17 +128,17 @@ func bubblecaseMergeResultWriteFailure(t *testing.T) {
 	f.e = New(f.deps)
 	f.done()
 	assertPublishedRange(t, f, f.base, next)
-	if f.provider.count("t1/implementer") != 1 {
+	if f.provider.count("T-1/implementer") != 1 {
 		t.Fatal("implementation repeated")
 	}
 }
 
 func assertPublishedRange(t *testing.T, f *fixture, head, next string) {
-	task := f.task("t1")
+	task := f.task("T-1")
 	if task.Status != graph.Done || task.Attempt != 1 || task.MergedCommit != next {
 		t.Fatal(task)
 	}
-	merges := runsAt(f.runs("t1"), "merge")
+	merges := runsAt(f.runs("T-1"), "merge")
 	run := merges[len(merges)-1]
 	var value mergeResult
 	if json.Unmarshal([]byte(run.Result), &value) != nil || run.Status != "succeeded" || value.ExpectedOld != head || value.New != next {
@@ -153,7 +153,7 @@ func assertPublishedRange(t *testing.T, f *fixture, head, next string) {
 	}
 	count := len(merges)
 	f.tick()
-	if len(runsAt(f.runs("t1"), "merge")) != count {
+	if len(runsAt(f.runs("T-1"), "merge")) != count {
 		t.Fatal("done task merged twice")
 	}
 }

@@ -17,27 +17,27 @@ const ids = () => taskRows().map(row => JSON.parse(row.querySelector('[data-boar
 
 it('renders live display-state groups, Goal links and hints, excluding completed and closed predecessors without board GETs', async () => {
   const f = fixture(); await screen.findByRole('grid');
-  expect(ids()).toEqual(['active', 'paused', 'blocked', 'ready', 'pending']);
+  expect(ids()).toEqual(['T-1', 'T-2', 'T-3', 'T-4', 'T-5']);
   expect(within(grid()).getAllByRole('columnheader').map(head => head.textContent)).toEqual(expect.arrayContaining([
     expect.stringContaining('Goal'), expect.stringContaining('Task'), expect.stringContaining('진행'), expect.stringContaining('동작'),
   ]));
   expect(screen.getByText('선행 대기: T-4', { exact: false })).toBeTruthy();
   expect(screen.getByText('choose branch')).toBeTruthy(); expect(screen.queryByText('second line')).toBeNull();
   const goalLink = within(taskRows()[0]).getByRole('link', { name: 'Alpha · AL-7 · Column Goal' });
-  expect(goalLink.getAttribute('href')).toBe('/goal/g?project=A');
+  expect(goalLink.getAttribute('href')).toBe('/goal/G-7?project=A');
   expect(goalLink.querySelector('[title]')?.getAttribute('title')).toBe('Alpha');
   expect(taskRows()[0].textContent).not.toContain('Alpha');
   expect(f.calls.some(call => call.path.includes('project-board') || call.path.includes('project-search'))).toBe(false);
   act(() => f.store.rows({ source: 'A', tasks: [{ ...defaultTasks()[0], status: 'running', execution: { selected: true } }] }));
-  await waitFor(() => expect(ids()).toEqual(['paused', 'blocked', 'active', 'ready', 'pending']));
+  await waitFor(() => expect(ids()).toEqual(['T-2', 'T-3', 'T-1', 'T-4', 'T-5']));
 });
 it('sorts within state groups and cycles Task seq order back to default Goal order', async () => {
   const user = userEvent.setup(); fixture([...defaultTasks(), task('peer', { goal: 'peer', seq: 99, goal_seq: 1 })]);
-  await screen.findByRole('grid'); expect(ids().slice(-3)).toEqual(['peer', 'ready', 'pending']);
+  await screen.findByRole('grid'); expect(ids().slice(-3)).toEqual(['peer', 'T-4', 'T-5']);
   const sort = within(grid()).getByRole('button', { name: 'Task' });
-  await user.click(sort); expect(ids().slice(-3)).toEqual(['ready', 'pending', 'peer']);
-  await user.click(sort); expect(ids().slice(-3)).toEqual(['peer', 'pending', 'ready']);
-  await user.click(sort); expect(ids().slice(-3)).toEqual(['peer', 'ready', 'pending']);
+  await user.click(sort); expect(ids().slice(-3)).toEqual(['T-4', 'T-5', 'peer']);
+  await user.click(sort); expect(ids().slice(-3)).toEqual(['peer', 'T-5', 'T-4']);
+  await user.click(sort); expect(ids().slice(-3)).toEqual(['peer', 'T-4', 'T-5']);
 });
 it.each([false, true])('keeps a single global filter/input/zero-count selection through cross-project filtering and total rows removal (grouped: %s)', async grouped => {
   const user = userEvent.setup(); const a = task('a', { goal_title: 'Alpha Goal', goal_seq: 7 });
@@ -50,8 +50,8 @@ it.each([false, true])('keeps a single global filter/input/zero-count selection 
   await waitFor(() => expect(ids()).toEqual(['b']));
   expect(screen.getByRole('grid')).toBe(table); expect(screen.getByRole('combobox')).toBe(input);
   expect(document.activeElement).toBe(input);
-  act(() => f.store.rows({ source: 'A', removed: { tasks: [{ goal: 'g', id: 'a' }] } }));
-  act(() => f.store.rows({ source: 'B', removed: { tasks: [{ goal: 'g', id: 'b' }] } }));
+  act(() => f.store.rows({ source: 'A', removed: { tasks: [{ goal: 'G-7', id: 'a' }] } }));
+  act(() => f.store.rows({ source: 'B', removed: { tasks: [{ goal: 'G-7', id: 'b' }] } }));
   await waitFor(() => expect(screen.getByRole('option', { name: 'BE-9 | Beta Goal', selected: true }).querySelector('small')?.textContent).toBe('0'));
   expect(screen.getByRole('grid')).toBe(table); expect(screen.getByRole('combobox')).toBe(input);
   expect((input as HTMLInputElement).value).toBe('Beta'); expect(document.activeElement).toBe(input);
@@ -75,11 +75,11 @@ it('retains an open unselected filter when its last source row completes', async
 });
 it('toggles running chips only within running groups and retains them across views', async () => {
   const user = userEvent.setup(); fixture(); await screen.findByRole('grid');
-  await user.click(screen.getByRole('button', { name: '일시정지 1' })); expect(ids()).toEqual(['paused', 'blocked', 'ready', 'pending']);
-  await user.click(screen.getByRole('button', { name: '실행 중 2' })); expect(ids()).toEqual(['blocked', 'ready', 'pending']);
+  await user.click(screen.getByRole('button', { name: '일시정지 1' })); expect(ids()).toEqual(['T-2', 'T-3', 'T-4', 'T-5']);
+  await user.click(screen.getByRole('button', { name: '실행 중 2' })); expect(ids()).toEqual(['T-3', 'T-4', 'T-5']);
   await user.click(screen.getByRole('radio', { name: 'Goal별' })); await screen.findByRole('grid', { name: 'Goal별' });
   await user.click(screen.getByRole('radio', { name: '상태별' })); await screen.findByRole('grid', { name: 'Task 보드' });
-  expect(ids()).toEqual(['blocked', 'ready', 'pending']);
+  expect(ids()).toEqual(['T-3', 'T-4', 'T-5']);
 });
 it('retains a menu, all DOM rows, selection and scroll across a 200-row merge', async () => {
   const started = performance.now();
@@ -166,7 +166,7 @@ it.each(['failed', 'partial'] as const)('does not confirm whole-board zero on a 
   await act(async () => f.seed(['B'])); await screen.findByRole('link', { name: 'Task foreign' });
   expect(screen.getByRole('grid')).toBe(table); expect(screen.getByRole('combobox')).toBe(input); expect(document.activeElement).toBe(input);
   expect(screen.queryByText(/registry offline/)).toBeNull();
-  act(() => f.store.rows({ source: 'B', removed: { tasks: [{ goal: 'g', id: 'foreign' }] } }));
+  act(() => f.store.rows({ source: 'B', removed: { tasks: [{ goal: 'G-7', id: 'foreign' }] } }));
   await screen.findByText('Task가 없습니다.'); expect(screen.getByRole('combobox')).toBe(input);
 });
 it.each(['failed', 'partial'] as const)('keeps readable rows and selected zero-count values during a %s registry refresh and complete recovery', async mode => {
@@ -185,7 +185,7 @@ it.each(['failed', 'partial'] as const)('keeps readable rows and selected zero-c
     : { projects, partial: true, registry_error: 'registry offline' }), { status: mode === 'failed' ? 500 : 200 })); });
   await within(table.closest('.board-content') as HTMLElement).findByText(/registry offline/);
   expect(screen.getByRole('link', { name: 'Task kept' }).closest('tr')).toBe(row);
-  act(() => f.store.rows({ source: 'A', removed: { tasks: [{ goal: 'g', id: 'kept' }] } }));
+  act(() => f.store.rows({ source: 'A', removed: { tasks: [{ goal: 'G-7', id: 'kept' }] } }));
   const option = () => screen.getByRole('option', { name: 'Alpha Goal', selected: true });
   expect(option().querySelector('small')?.textContent).toBe('0'); expect(screen.queryByText('일치하는 Task가 없습니다.')).toBeNull();
   reply = restored.promise; act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
@@ -258,7 +258,7 @@ it('persists project folds but keeps state folds through project hide/show and S
   expect(ids()).toEqual([]); expect(localStorage.getItem('boardProjectFolds')).toBe('["A"]'); expect(grid()).toBe(table);
   act(() => f.store.rows({ source: 'A', tasks: [{ ...defaultTasks()[3], title: 'Updated', execution: {} }] }));
   await user.click(project); expect(screen.getByRole('button', { name: '막힘 1' }).getAttribute('aria-expanded')).toBe('false');
-  expect(ids()).toEqual(['active', 'paused', 'ready', 'pending']); expect(localStorage.getItem('boardProjectFolds')).toBe('[]');
+  expect(ids()).toEqual(['T-1', 'T-2', 'T-4', 'T-5']); expect(localStorage.getItem('boardProjectFolds')).toBe('[]');
 });
 it('uses the selected platform language for progress and action labels', async () => {
   language('en'); fixture(); await screen.findByRole('grid', { name: 'Task board' });
@@ -306,12 +306,12 @@ it.each(['status', 'goals'] as const)('skips BoardScreen commits on tables notic
   store.base({ sources: [
     { project: 'A', current: true, after: 1, snapshot: {
       project: { id: 'A', name: 'Alpha', prefix: 'AL' }, tasks: [first, second],
-      goals: [{ id: 'g', seq: 7, title: 'Alpha Goal', status: 'open', total: 2, done: 0 }],
+      goals: [{ id: 'G-7', seq: 7, title: 'Alpha Goal', status: 'open', total: 2, done: 0 }],
       execution: { generation: 10, available: true },
     } },
     { project: 'B', after: 1, snapshot: {
       project: { id: 'B', name: 'Beta', prefix: 'BE' }, tasks: [other],
-      goals: [{ id: 'g', seq: 9, title: 'Beta Goal', status: 'open', total: 1, done: 0 }],
+      goals: [{ id: 'G-7', seq: 9, title: 'Beta Goal', status: 'open', total: 1, done: 0 }],
       execution: { generation: 20, available: true },
     } },
   ] });
@@ -336,7 +336,7 @@ it.each(['status', 'goals'] as const)('skips BoardScreen commits on tables notic
 
   await act(async () => {
     store.rows({ source: 'B', tasks: [{ ...other, title: 'Updated B' }],
-      goals: [{ id: 'g', seq: 9, title: 'Updated Beta Goal', status: 'open', total: 1, done: 0 }],
+      goals: [{ id: 'G-7', seq: 9, title: 'Updated Beta Goal', status: 'open', total: 1, done: 0 }],
       execution: { generation: 21, available: true } });
     await new Promise(resolve => setTimeout(resolve, 0));
   });
@@ -362,7 +362,7 @@ it('uses /api/projects prefix across status board, Goal filter, Goal board, and 
     snapshot: {
       project: { id: 'A', name: 'Alpha' },
       tasks: defaultTasks(),
-      goals: [{ id: 'g', seq: 7, title: 'Column Goal', status: 'open', total: 5, done: 0, priority: 1 }],
+      goals: [{ id: 'G-7', seq: 7, title: 'Column Goal', status: 'open', total: 5, done: 0, priority: 1 }],
       execution: { generation: 10, available: true },
     },
   }] }));

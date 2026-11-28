@@ -158,7 +158,7 @@ func checkFailureGateOutput(t *testing.T, stage string) {
 		sourceID = gateID
 	}
 	var requestID int64
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
 			text := requestText(req)
@@ -205,7 +205,7 @@ func checkFailureGateOutput(t *testing.T, stage string) {
 	if stage == "gate Go leaf" {
 		wantCalls = 2
 	}
-	if err != nil || child.Status != "succeeded" || f.provider.count("t1/reviewer") != wantCalls {
+	if err != nil || child.Status != "succeeded" || f.provider.count("T-1/reviewer") != wantCalls {
 		t.Fatal("failure advisor did not consume scoped raw output", child, err)
 	}
 }
@@ -216,17 +216,17 @@ func finishLongLeafAdvice(t *testing.T, req codex.Request, id int64) codex.Respo
 }
 
 func adviceOutputBoundaries(t *testing.T, f *fixture, a *attemptState) []string {
-	addExecutionGoal(t, f, "other", []graph.Task{{ID: "other"}}, nil)
+	addExecutionGoal(t, f, "G-2", []graph.Task{{ID: "T-2"}}, nil)
 	var ids []string
 	for _, row := range []store.Run{
-		{GoalID: "other", TaskID: "other", Attempt: 1, Stage: "gate"},
-		{GoalID: "g1", TaskID: "t1", Attempt: 2, Stage: "gate"},
-		{GoalID: "g1", TaskID: "t1", Attempt: 1, Stage: "gate", ParentRun: a.runID},
-		{GoalID: "other", TaskID: "other", Attempt: 1, Stage: "review"},
-		{GoalID: "g1", TaskID: "t1", Attempt: 2, Stage: "review"},
-		{GoalID: "g1", TaskID: "t1", Attempt: 1, Stage: "review", ParentRun: a.runID},
-		{GoalID: "g1", TaskID: "t1", Attempt: 1, Stage: "review", Status: "running"},
-		{GoalID: "g1", TaskID: "t1", Attempt: 1, Stage: "review", Status: "ordinary output"},
+		{GoalID: "G-2", TaskID: "T-2", Attempt: 1, Stage: "gate"},
+		{GoalID: "G-1", TaskID: "T-1", Attempt: 2, Stage: "gate"},
+		{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Stage: "gate", ParentRun: a.runID},
+		{GoalID: "G-2", TaskID: "T-2", Attempt: 1, Stage: "review"},
+		{GoalID: "G-1", TaskID: "T-1", Attempt: 2, Stage: "review"},
+		{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Stage: "review", ParentRun: a.runID},
+		{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Stage: "review", Status: "running"},
+		{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Stage: "review", Status: "ordinary output"},
 	} {
 		mode := row.Status
 		row.Status = "running"
@@ -267,7 +267,7 @@ func checkOrdinaryAdvisorOutput(t *testing.T, kind string) {
 	appendAdvisorOutput(t, f, a.runID, gate.CommandResult{Argv: []string{"private"}, Stdout: []byte("PRIVATE-OUTPUT")})
 	appendAdvisorOutput(t, f, a.runID, map[string]any{"call_id": "parent-private", "output": "PRIVATE-OUTPUT"})
 	gateID := fmt.Sprintf("gate-%d-1", a.runID)
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			first := toolCall("read_output", map[string]any{"call_id": gateID})
 			first.CallID = "output:note"
@@ -294,7 +294,7 @@ func checkOrdinaryAdvisorOutput(t *testing.T, kind string) {
 	if _, err := spec.Join(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if f.provider.count("t1/reviewer") != 3 {
+	if f.provider.count("T-1/reviewer") != 3 {
 		t.Fatal("literal output and isolation were not exercised")
 	}
 }

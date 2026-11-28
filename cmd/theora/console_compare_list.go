@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -100,5 +99,5 @@ func compareListRow(goal compareListGoal, ledger []store.AttemptRow) consoleRow 
 	for _, arm := range compareSummaries(names, ledger) {
 		summary = append(summary, consoleRow{"arm": arm.Arm, "n": arm.N, "passed": arm.Passed, "grade_passed": arm.GradePassed})
 	}
-	return consoleRow{"id": strings.TrimPrefix(goal.goal.ID, "theora-compare-"), "goal": goal.goal.ID, "title": goal.goal.Title, "created_at": goal.created, "arms": goal.index.arms, "pairs": len(goal.index.pairs), "tasks": goal.index.counts, "summary": summary}
+	return consoleRow{"id": goal.goal.ID, "goal": goal.goal.ID, "goal_seq": goal.goal.Seq, "title": goal.goal.Title, "created_at": goal.created, "arms": goal.index.arms, "pairs": len(goal.index.pairs), "tasks": goal.index.counts, "summary": summary}
 }

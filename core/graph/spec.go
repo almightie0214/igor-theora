@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -116,11 +117,19 @@ func specPathRune(r rune) bool {
 }
 
 func ParseGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
+	return parseGoalSpec(data, true)
+}
+
+func ParseNewGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
+	return parseGoalSpec(data, false)
+}
+
+func parseGoalSpec(data []byte, allowID bool) (Goal, []Task, []Edge, error) {
 	fields, err := objectFields(data, "$", []string{"id", "title", "spec", "summary", "defect_of", "related_goals", "design", "tasks"})
 	if err != nil {
 		return Goal{}, nil, nil, err
 	}
-	goal, err := parseIdentity(fields, "$", 40)
+	goal, err := parseGoalIdentity(fields, "$", allowID)
 	if err != nil {
 		return Goal{}, nil, nil, err
 	}
@@ -133,20 +142,14 @@ func ParseGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
 	if err = applyDesign(fields, &goal); err != nil {
 		return Goal{}, nil, nil, err
 	}
-	if _, ok := fields["summary"]; ok {
-		goal.SummarySet = true
-		if err = decodeField(fields, "summary", "$", &goal.Summary); err != nil {
-			return Goal{}, nil, nil, err
-		}
-		if strings.ContainsAny(goal.Summary, "\r\n") || utf8.RuneCountInString(goal.Summary) > 200 {
-			return Goal{}, nil, nil, &SpecError{"summary", "$.summary", "expected 0-200 characters without line breaks"}
-		}
+	if err = applySummary(fields, &goal); err != nil {
+		return Goal{}, nil, nil, err
 	}
 	var entries []json.RawMessage
 	if err = decodeField(fields, "tasks", "$", &entries); err != nil {
 		return Goal{}, nil, nil, err
 	}
-	tasks, edges, paths, err := parseTasks(goal.ID, entries)
+	tasks, edges, paths, err := parseTasks(goal.ID, entries, allowID && goal.ID != "")
 	if err != nil {
 		return Goal{}, nil, nil, err
 	}
@@ -160,14 +163,27 @@ func ParseGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
 	return goal, tasks, edges, nil
 }
 
+func applySummary(fields map[string]json.RawMessage, goal *Goal) error {
+	if _, ok := fields["summary"]; !ok {
+		return nil
+	}
+	goal.SummarySet = true
+	if err := decodeField(fields, "summary", "$", &goal.Summary); err != nil {
+		return err
+	}
+	if strings.ContainsAny(goal.Summary, "\r\n") || utf8.RuneCountInString(goal.Summary) > 200 {
+		return &SpecError{"summary", "$.summary", "expected 0-200 characters without line breaks"}
+	}
+	return nil
+}
+
 func applyDefectOf(fields map[string]json.RawMessage, goal *Goal) error {
 	if err := decodeField(fields, "defect_of", "$", &goal.DefectOf); err != nil {
 		return err
 	}
 	if goal.DefectOf != "" {
-		goalID, taskID, found := strings.Cut(goal.DefectOf, "/")
-		if !found || !validID(goalID) || !validID(taskID) {
-			return &SpecError{"defect_of", "$.defect_of", "expected goal/task"}
+		if _, ok := ParseTaskRef(goal.DefectOf); !ok {
+			return &SpecError{"defect_of", "$.defect_of", "expected G-<n>/T-<m>"}
 		}
 	}
 	return nil
@@ -180,10 +196,10 @@ func applyRelatedGoals(fields map[string]json.RawMessage, goal *Goal) error {
 	seen := make(map[string]bool)
 	for i, id := range goal.RelatedGoals {
 		at := fmt.Sprintf("$.related_goals[%d]", i)
-		if !validID(id) {
-			return &SpecError{"related_goals", at, "expected lowercase goal slug of 1-40 characters"}
+		if !ValidGoalID(id) {
+			return &SpecError{"related_goals", at, "expected G-<n>"}
 		}
-		if id == goal.ID {
+		if goal.ID != "" && id == goal.ID {
 			return &SpecError{"related_goals", at, "cannot refer to itself"}
 		}
 		if seen[id] {
@@ -259,48 +275,48 @@ func decodeField(fields map[string]json.RawMessage, key, path string, target any
 	return nil
 }
 
-func parseIdentity(fields map[string]json.RawMessage, path string, titleMax int) (Goal, error) {
+func parseGoalIdentity(fields map[string]json.RawMessage, path string, allowID bool) (Goal, error) {
 	var g Goal
-	for _, field := range []struct {
-		key   string
-		value *string
-	}{{"id", &g.ID}, {"title", &g.Title}, {"spec", &g.Spec}} {
-		if err := decodeField(fields, field.key, path, field.value); err != nil {
+	if _, hasID := fields["id"]; hasID {
+		if !allowID {
+			return Goal{}, &SpecError{"id", path + ".id", "new goal card must not contain id"}
+		}
+		if err := decodeField(fields, "id", path, &g.ID); err != nil {
 			return Goal{}, err
 		}
+		if !ValidGoalID(g.ID) {
+			return Goal{}, &SpecError{"id", path + ".id", "expected G-<n>"}
+		}
 	}
-	if !validID(g.ID) {
-		return Goal{}, &SpecError{"id", path + ".id", "expected lowercase slug of 1-40 characters"}
-	}
-	if n := utf8.RuneCountInString(g.Title); n < 1 || n > titleMax {
-		return Goal{}, &SpecError{"title", path + ".title", fmt.Sprintf("expected 1-%d characters", titleMax)}
-	}
-	if len(g.Spec) < 1 || len(g.Spec) > 64*1024 {
-		return Goal{}, &SpecError{"spec", path + ".spec", "expected 1-65536 bytes"}
+	if err := parseTitleAndSpec(fields, path, 40, &g.Title, &g.Spec); err != nil {
+		return Goal{}, err
 	}
 	return g, nil
 }
 
-func validID(id string) bool {
-	if len(id) < 1 || len(id) > 40 {
-		return false
+func parseTitleAndSpec(fields map[string]json.RawMessage, path string, titleMax int, title, spec *string) error {
+	if err := decodeField(fields, "title", path, title); err != nil {
+		return err
 	}
-	for i, c := range []byte(id) {
-		if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || i > 0 && c == '-' {
-			continue
-		}
-		return false
+	if err := decodeField(fields, "spec", path, spec); err != nil {
+		return err
 	}
-	return true
+	if n := utf8.RuneCountInString(*title); n < 1 || n > titleMax {
+		return &SpecError{"title", path + ".title", fmt.Sprintf("expected 1-%d characters", titleMax)}
+	}
+	if len(*spec) < 1 || len(*spec) > 64*1024 {
+		return &SpecError{"spec", path + ".spec", "expected 1-65536 bytes"}
+	}
+	return nil
 }
 
-func parseTasks(goal string, entries []json.RawMessage) ([]Task, []Edge, map[string]string, error) {
+func parseTasks(goal string, entries []json.RawMessage, allowTaskID bool) ([]Task, []Edge, map[string]string, error) {
 	var tasks []Task
 	var edges []Edge
 	paths := make(map[string]string)
 	for i, entry := range entries {
 		path := fmt.Sprintf("$.tasks[%d]", i)
-		task, deps, err := parseTask(goal, entry, path)
+		task, deps, err := parseTask(goal, entry, path, i+1, allowTaskID)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -308,27 +324,64 @@ func parseTasks(goal string, entries []json.RawMessage) ([]Task, []Edge, map[str
 		tasks = append(tasks, task)
 		for j, dep := range deps {
 			depPath := fmt.Sprintf("%s.deps[%d]", path, j)
-			fromGoal, from, cross := strings.Cut(dep, "/")
-			if !cross {
-				fromGoal, from = goal, dep
-			}
-			if !validID(fromGoal) || !validID(from) || cross && fromGoal == goal {
-				return nil, nil, nil, &SpecError{"deps_format", depPath, "expected task id or other-goal/task"}
+			edge, err := parseTaskEdge(goal, task.ID, dep, depPath, len(entries))
+			if err != nil {
+				return nil, nil, nil, err
 			}
 			paths[fmt.Sprintf("edges[%d]", len(edges))] = depPath
-			edges = append(edges, Edge{GoalID: goal, FromGoal: fromGoal, From: from, To: task.ID})
+			edges = append(edges, edge)
 		}
 	}
 	return tasks, edges, paths, nil
 }
 
-func parseTask(goal string, data []byte, path string) (Task, []string, error) {
+func parseTaskEdge(goal, to, dep, depPath string, taskCount int) (Edge, error) {
+	if fromGoal, from, cross := strings.Cut(dep, "/"); cross {
+		if !ValidGoalID(fromGoal) || !ValidTaskID(from) || (goal != "" && fromGoal == goal) {
+			return Edge{}, &SpecError{"deps_format", depPath, "expected 1-based task index, T-<m>, or other-goal G-<n>/T-<m>"}
+		}
+		return Edge{GoalID: goal, FromGoal: fromGoal, From: from, To: to}, nil
+	}
+	if ord, ok := ParseOrdinal(dep); ok {
+		if ord > taskCount {
+			return Edge{}, &SpecError{"missing_dependency", depPath, fmt.Sprintf("task index %d out of range 1..%d", ord, taskCount)}
+		}
+		return Edge{GoalID: goal, FromGoal: goal, From: dep, To: to}, nil
+	}
+	if goal != "" && ValidTaskID(dep) {
+		return Edge{GoalID: goal, FromGoal: goal, From: dep, To: to}, nil
+	}
+	return Edge{}, &SpecError{"deps_format", depPath, "expected 1-based task index, T-<m>, or G-<n>/T-<m>"}
+}
+
+func parseTaskID(fields map[string]json.RawMessage, path string, ordinal int, allowID bool) (string, error) {
+	if _, hasID := fields["id"]; !hasID {
+		return strconv.Itoa(ordinal), nil
+	}
+	if !allowID {
+		return "", &SpecError{"id", path + ".id", "new goal task must not contain id"}
+	}
+	var id string
+	if err := decodeField(fields, "id", path, &id); err != nil {
+		return "", err
+	}
+	if !ValidTaskID(id) {
+		return "", &SpecError{"id", path + ".id", "expected T-<m>"}
+	}
+	return id, nil
+}
+
+func parseTask(goal string, data []byte, path string, ordinal int, allowID bool) (Task, []string, error) {
 	fields, err := objectFields(data, path, []string{"id", "title", "spec", "deps", "touches", "brief", "allowed", "checks"})
 	if err != nil {
 		return Task{}, nil, err
 	}
-	identity, err := parseIdentity(fields, path, 200)
+	id, err := parseTaskID(fields, path, ordinal, allowID)
 	if err != nil {
+		return Task{}, nil, err
+	}
+	var title, spec string
+	if err = parseTitleAndSpec(fields, path, 200, &title, &spec); err != nil {
 		return Task{}, nil, err
 	}
 	var deps, touches []string
@@ -338,16 +391,8 @@ func parseTask(goal string, data []byte, path string) (Task, []string, error) {
 	if err = decodeField(fields, "touches", path, &touches); err != nil {
 		return Task{}, nil, err
 	}
-	if len(touches) == 0 {
-		return Task{}, nil, &SpecError{"touches_required", path + ".touches", "at least one path is required"}
-	}
-	if len(touches) > 50 {
-		return Task{}, nil, &SpecError{"touches_count", path + ".touches", "maximum 50 paths"}
-	}
-	for i, touch := range touches {
-		if !RelativePrefix(touch) {
-			return Task{}, nil, &SpecError{"touches_path", fmt.Sprintf("%s.touches[%d]", path, i), "expected relative path without .."}
-		}
+	if err = validateTouches(touches, path); err != nil {
+		return Task{}, nil, err
 	}
 	var allowed []string
 	if err = decodeField(fields, "allowed", path, &allowed); err != nil {
@@ -361,7 +406,7 @@ func parseTask(goal string, data []byte, path string) (Task, []string, error) {
 	if len(deps) > 0 {
 		status = Pending
 	}
-	task := Task{GoalID: goal, ID: identity.ID, Title: identity.Title, Spec: identity.Spec, Status: status, Touches: touches, Allowed: allowed, AllowedSet: allowedSet}
+	task := Task{GoalID: goal, ID: id, Title: title, Spec: spec, Status: status, Touches: touches, Allowed: allowed, AllowedSet: allowedSet}
 	if err := applyTaskBrief(fields, path, &task); err != nil {
 		return Task{}, nil, err
 	}
@@ -369,6 +414,21 @@ func parseTask(goal string, data []byte, path string) (Task, []string, error) {
 		return Task{}, nil, err
 	}
 	return task, deps, nil
+}
+
+func validateTouches(touches []string, path string) error {
+	if len(touches) == 0 {
+		return &SpecError{"touches_required", path + ".touches", "at least one path is required"}
+	}
+	if len(touches) > 50 {
+		return &SpecError{"touches_count", path + ".touches", "maximum 50 paths"}
+	}
+	for i, touch := range touches {
+		if !RelativePrefix(touch) {
+			return &SpecError{"touches_path", fmt.Sprintf("%s.touches[%d]", path, i), "expected relative path without .."}
+		}
+	}
+	return nil
 }
 
 func applyTaskBrief(fields map[string]json.RawMessage, path string, task *Task) error {

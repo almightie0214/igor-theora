@@ -20,7 +20,7 @@ import (
 
 func seedSubmittedAttempt(t *testing.T, f *fixture) *attemptState {
 	_, a := seedRestartAttempt(t, f)
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return writeSubmit("t1.txt", "first\n"), nil
 	})
 	if err := f.e.implement(f.ctx, a); err != nil {
@@ -105,15 +105,15 @@ func checkStoppedCandidate(t *testing.T, mode string) {
 	g := &stoppedCheckGate{stopAt: 1, entered: make(chan struct{}), tail: tail, units: []string{"b", "c"}, elapsed: 12 * time.Second, observe: mode == "checks"}
 	f.e.deps.Gate = g
 	var round2Req string
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 1 {
 			round2Req = requestText(req)
 		}
 		return writeSubmit("t1.txt", "change "+string(rune('1'+n))+"\n"), nil
 	})
 	var reviewProgress string
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
-		reviews := runsAt(f.runs("t1"), "review")
+	f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		reviews := runsAt(f.runs("T-1"), "review")
 		if len(reviews) > 0 {
 			reviewProgress = reviews[len(reviews)-1].Progress
 		}
@@ -121,27 +121,27 @@ func checkStoppedCandidate(t *testing.T, mode string) {
 	})
 
 	clearSelection(t, f)
-	selectExecution(t, f, "task", "start", "g1/t1")
+	selectExecution(t, f, "task", "start", "G-1/T-1")
 	f.tick()
 	awaitSignal(t, f.waitCtx, g.entered)
 	stage := "gate"
 	if mode == "checks" {
 		stage = "review"
-		reviews := runsAt(f.runs("t1"), "review")
+		reviews := runsAt(f.runs("T-1"), "review")
 		if len(reviews) != 1 || !strings.Contains(reviews[0].Progress, "fixture check") {
 			t.Fatalf("checks progress missing while running: %+v", reviews)
 		}
 	}
-	j := f.e.active[taskKey{"g1", "t1"}]
-	selectExecution(t, f, "task", "stop", "g1/t1")
+	j := f.e.active[taskKey{"G-1", "T-1"}]
+	selectExecution(t, f, "task", "stop", "G-1/T-1")
 	f.tick()
 	awaitAttempt(f, j)
-	f.until(func() bool { return f.task("t1").Status == graph.Paused })
+	f.until(func() bool { return f.task("T-1").Status == graph.Paused })
 	assertStoppedStageResult(t, f, stage, tail)
 
-	selectExecution(t, f, "task", "start", "g1/t1")
+	selectExecution(t, f, "task", "start", "G-1/T-1")
 	f.done()
-	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 {
+	if task := f.task("T-1"); task.Status != graph.Done || task.Attempt != 1 {
 		t.Fatalf("task did not finish in attempt 1: %+v", task)
 	}
 	requireText(t, round2Req, "# Round 2", "# 사람이 멈춘 검사", "b, c", string(tail))
@@ -152,11 +152,11 @@ func checkStoppedCandidate(t *testing.T, mode string) {
 
 func assertStoppedStageResult(t *testing.T, f *fixture, stage string, tail []byte) {
 	t.Helper()
-	task := f.task("t1")
+	task := f.task("T-1")
 	if task.Status != graph.Paused || task.PauseReason != graph.UserStop || task.Attempt != 1 {
 		t.Fatalf("stopped task = %+v", task)
 	}
-	runs := f.runs("t1")
+	runs := f.runs("T-1")
 	if got := resumeEntry(task, runs, 0); got != "implement" {
 		t.Fatalf("resumeEntry = %q, want implement", got)
 	}
@@ -182,13 +182,13 @@ func bubblecaseStoppedCheckMergedGate(t *testing.T) {
 	g := &stoppedCheckGate{stopAt: 2, entered: make(chan struct{}), tail: tail, units: []string{"m1", "m2"}, elapsed: 15 * time.Second}
 	f.e.deps.Gate = g
 	var movedHead, round2Req string
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 1 {
 			round2Req = requestText(req)
 		}
 		return writeSubmit("t1.txt", "merged "+string(rune('1'+n))+"\n"), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			movedHead = f.commit(map[string]string{"other.txt": "moved\n"})
 			f.moveMain(movedHead)
@@ -197,28 +197,28 @@ func bubblecaseStoppedCheckMergedGate(t *testing.T) {
 	})
 
 	clearSelection(t, f)
-	selectExecution(t, f, "task", "start", "g1/t1")
+	selectExecution(t, f, "task", "start", "G-1/T-1")
 	f.tick()
 	awaitSignal(t, f.waitCtx, g.entered)
-	merges := runsAt(f.runs("t1"), "merge")
+	merges := runsAt(f.runs("T-1"), "merge")
 	lock := readState(t, f).MergeLock
-	if len(merges) != 1 || lock == nil || lock.Holder != "g1/t1" || lock.Run != merges[0].ID || lock.Since.IsZero() {
+	if len(merges) != 1 || lock == nil || lock.Holder != "G-1/T-1" || lock.Run != merges[0].ID || lock.Since.IsZero() {
 		t.Fatalf("merge lock state while held = %+v (merges=%+v)", lock, merges)
 	}
 
-	j := f.e.active[taskKey{"g1", "t1"}]
-	selectExecution(t, f, "task", "stop", "g1/t1")
+	j := f.e.active[taskKey{"G-1", "T-1"}]
+	selectExecution(t, f, "task", "stop", "G-1/T-1")
 	f.tick()
 	awaitAttempt(f, j)
-	f.until(func() bool { return f.task("t1").Status == graph.Paused })
+	f.until(func() bool { return f.task("T-1").Status == graph.Paused })
 	if lock := readState(t, f).MergeLock; lock != nil {
 		t.Fatalf("merge lock not cleared after stop: %+v", lock)
 	}
 	assertStoppedMergedResume(t, f, movedHead, tail)
 
-	selectExecution(t, f, "task", "start", "g1/t1")
+	selectExecution(t, f, "task", "start", "G-1/T-1")
 	f.done()
-	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 {
+	if task := f.task("T-1"); task.Status != graph.Done || task.Attempt != 1 {
 		t.Fatalf("merged stop did not finish in attempt 1: %+v", task)
 	}
 	requireText(t, round2Req, "# Round 2", "# 사람이 멈춘 검사", "m1, m2")
@@ -229,7 +229,7 @@ func bubblecaseStoppedCheckMergedGate(t *testing.T) {
 
 func assertStoppedMergedResume(t *testing.T, f *fixture, movedHead string, tail []byte) *mergedNext {
 	t.Helper()
-	task, runs := f.task("t1"), f.runs("t1")
+	task, runs := f.task("T-1"), f.runs("T-1")
 	next := assertStoppedMergedRows(t, f, task, runs, movedHead)
 	assertStoppedMergedState(t, f, task, next, tail)
 	return next
@@ -291,7 +291,7 @@ func checkSwitchGateInterrupted(t *testing.T) {
 	f.e.deps.Switch = sw
 	f.tick()
 	awaitSignal(t, f.waitCtx, g.entered)
-	j := f.e.active[taskKey{"g1", "t1"}]
+	j := f.e.active[taskKey{"G-1", "T-1"}]
 	sw.pending = true
 	f.e.LockSwitch()
 	safe, err := f.e.CanSwitch(f.ctx)
@@ -302,7 +302,7 @@ func checkSwitchGateInterrupted(t *testing.T) {
 	f.e.CancelSwitch()
 	f.e.UnlockSwitch()
 	awaitAttempt(f, j)
-	gates := runsAt(f.runs("t1"), "gate")
+	gates := runsAt(f.runs("T-1"), "gate")
 	if len(gates) != 1 || gates[0].Status != "interrupted" || gates[0].Failure != graph.Interrupted {
 		t.Fatalf("rebuild switch closed gate as %+v, want interrupted", gates)
 	}

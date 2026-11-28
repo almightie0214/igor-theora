@@ -19,7 +19,7 @@ type TaskState struct {
 // TaskState reads only the owned checkout's HEAD and in-progress Git operations.
 func (r *Repo) TaskState(ctx context.Context, path, branch string) (TaskState, error) {
 	var state TaskState
-	if !strings.HasPrefix(branch, "theora/") {
+	if !validTaskBranch(branch) {
 		return state, errors.New("task state requires a task branch")
 	}
 	path, err := r.treePath(path)
@@ -33,7 +33,7 @@ func (r *Repo) TaskState(ctx context.Context, path, branch string) (TaskState, e
 }
 
 func (r *Repo) TaskMoveState(ctx context.Context, path, branch string) (TaskState, error) {
-	if !strings.HasPrefix(branch, "theora/") {
+	if !validTaskBranch(branch) {
 		return TaskState{}, errors.New("task state requires a task branch")
 	}
 	path, err := r.treePath(path)

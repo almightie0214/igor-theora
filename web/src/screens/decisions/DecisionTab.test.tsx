@@ -12,10 +12,10 @@ import type { DecisionAdvice, DecisionHumanQuestion, DecisionView } from './type
 const originalLanguage = { langCode, languages, t };
 let restoreMedia: (() => void) | undefined;
 
-function makeDecision(seq = '9007199254740993', project = 'A', task = 't', extra: Partial<DecisionView> = {}): DecisionView {
+function makeDecision(seq = '9007199254740993', project = 'A', task = 'T-1', extra: Partial<DecisionView> = {}): DecisionView {
   return {
-    project, seq, goal: 'g', task,
-    goal_title: 'Alpha Goal g', task_title: `${project} g/${task} title`,
+    project, seq, goal: 'G-1', task,
+    goal_title: 'Alpha Goal G-1', task_title: `${project} G-1/${task} title`,
     situation: '상황 <script>unsafe</script>\n전문',
     choice: '선택 & 원문',
     reason: '근거\n끝까지 읽기',
@@ -41,8 +41,8 @@ function makeDecision(seq = '9007199254740993', project = 'A', task = 't', extra
   };
 }
 
-function listKey(project = 'A', page = 1, task = 't') {
-  return `/api/decisions?project=${project}&goal=g&task=${task}&page=${page}`;
+function listKey(project = 'A', page = 1, task = 'T-1') {
+  return `/api/decisions?project=${project}&goal=G-1&task=${task}&page=${page}`;
 }
 
 function detailKey(seq: string, project = 'A') {
@@ -50,7 +50,7 @@ function detailKey(seq: string, project = 'A') {
 }
 
 function pageBody(entries: readonly DecisionView[], project = 'A', page = 1, total = entries.length) {
-  return { project, rows: entries, total, page, goal_options: ['g'] };
+  return { project, rows: entries, total, page, goal_options: ['G-1'] };
 }
 
 function decisionReads(calls: readonly { path: string; method: string }[]) {
@@ -121,15 +121,15 @@ it('registers the decision tab slot, defers reads until selected, expands with k
   const d = makeDecision();
   const verdictRows = ([
     ['waiting', '대기'], ['running', '실행 중'], ['ok', '통과'], ['error', '실패'], ['unrecorded', '미기록'],
-  ] as const).map(([verdict, label], index) => ({ row: makeDecision(String(index + 20), 'A', 't', { verdict }), label }));
+  ] as const).map(([verdict, label], index) => ({ row: makeDecision(String(index + 20), 'A', 'T-1', { verdict }), label }));
   const data = createDetailDataFixture({
     responses: {
       [listKey()]: { kind: 'ok', body: pageBody([d, ...verdictRows.map(v => v.row)]) },
       [detailKey(d.seq)]: { kind: 'ok', body: d },
     },
   });
-  const { user, copied } = mountTaskDetail(data, { path: '/task/g/t?source=A' });
-  await screen.findByText('A g/t title');
+  const { user, copied } = mountTaskDetail(data, { path: '/task/G-1/T-1?source=A' });
+  await screen.findByText('A G-1/T-1 title');
   expect(decisionReads(data.calls)).toHaveLength(0);
 
   // Preserve compose draft across tab switching.
@@ -173,7 +173,7 @@ it('registers the decision tab slot, defers reads until selected, expands with k
   expect(new URL(chatLink.href).pathname).toBe('/design/7');
   expect(new URL(chatLink.href).searchParams.get('source')).toBe('A');
   const runLink = within(panel).getByRole<HTMLAnchorElement>('link', { name: `run ${d.run_id}` });
-  expect(new URL(runLink.href).pathname).toBe('/task/g/t');
+  expect(new URL(runLink.href).pathname).toBe('/task/G-1/T-1');
   expect(new URL(runLink.href).searchParams.get('run')).toBe(d.run_id);
   expect(new URL(runLink.href).searchParams.get('source')).toBe('A');
 
@@ -214,7 +214,7 @@ it('renders full decision history (responses, questions, human answers), dedupli
     ],
   };
   const data = createDetailDataFixture({ responses });
-  const { user } = mountTaskDetail(data, { path: `/task/g/t?source=A&decision=${base.seq}` });
+  const { user } = mountTaskDetail(data, { path: `/task/G-1/T-1?source=A&decision=${base.seq}` });
   const panel = screen.getByRole('tabpanel', { name: '결정' });
   await within(panel).findByText(/두 번째 근거/);
 
@@ -287,14 +287,14 @@ it('renders full decision history (responses, questions, human answers), dedupli
 
 it('handles first-read errors vs empty, retains data on refresh errors, defers hidden-tab tables and coalesces in-flight tables', async () => {
   const d = makeDecision();
-  const updated = makeDecision(d.seq, 'A', 't', { reason: '새 근거' });
-  const fresh = makeDecision(d.seq, 'A', 't', { choice: '읽기 중 변경 반영' });
+  const updated = makeDecision(d.seq, 'A', 'T-1', { reason: '새 근거' });
+  const fresh = makeDecision(d.seq, 'A', 'T-1', { choice: '읽기 중 변경 반영' });
   const heldTables = deferred<void>();
   let releaseTables!: (body: unknown, status?: number) => void;
 
   const data = createDetailDataFixture({
     responses: {
-      [listKey('A', 1, 't')]: [
+      [listKey('A', 1, 'T-1')]: [
         { kind: 'error', status: 500, body: { error: 'first read failed' } },
         { kind: 'ok', body: pageBody([d]) },
         { kind: 'error', status: 500, body: { error: 'refresh read failed' } },
@@ -312,7 +312,7 @@ it('handles first-read errors vs empty, retains data on refresh errors, defers h
     },
   });
 
-  const { user } = mountTaskDetail(data, { path: '/task/g/t?source=A&tab=decision' });
+  const { user } = mountTaskDetail(data, { path: '/task/G-1/T-1?source=A&tab=decision' });
   const panel = screen.getByRole('tabpanel', { name: '결정' });
 
   // 1. First read error shows alert and NOT empty message.
@@ -354,18 +354,18 @@ it('handles first-read errors vs empty, retains data on refresh errors, defers h
 
 it('supports off-page D across paging, cancels held same-Task D and cross-source/task reads, rejects foreign D and defers while document hidden', async () => {
   const d = makeDecision();
-  const b = makeDecision('12', 'B', 't', { choice: 'B 초기 선택' });
-  const bFresh = makeDecision('12', 'B', 't', { choice: 'B 복귀 갱신' });
+  const b = makeDecision('12', 'B', 'T-1', { choice: 'B 초기 선택' });
+  const bFresh = makeDecision('12', 'B', 'T-1', { choice: 'B 복귀 갱신' });
   let releaseLateA!: (body: unknown, status?: number) => void;
   let releaseLateD66!: (body: unknown, status?: number) => void;
 
   const data = createDetailDataFixture({
-    tasks: { 'A/g/other': makeTaskDetail('A', 'g', 'other') },
+    tasks: { 'A/G-1/T-2': makeTaskDetail('A', 'G-1', 'T-2') },
     responses: {
-      [listKey('A', 1, 't')]: { kind: 'ok', body: pageBody([makeDecision('11')], 'A', 1, 51) },
-      [listKey('A', 2, 't')]: { kind: 'ok', body: pageBody([makeDecision('10')], 'A', 2, 51) },
-      [listKey('A', 1, 'other')]: { kind: 'ok', body: pageBody([], 'A', 1, 0) },
-      [listKey('B', 1, 't')]: [
+      [listKey('A', 1, 'T-1')]: { kind: 'ok', body: pageBody([makeDecision('11')], 'A', 1, 51) },
+      [listKey('A', 2, 'T-1')]: { kind: 'ok', body: pageBody([makeDecision('10')], 'A', 2, 51) },
+      [listKey('A', 1, 'T-2')]: { kind: 'ok', body: pageBody([], 'A', 1, 0) },
+      [listKey('B', 1, 'T-1')]: [
         { kind: 'ok', body: pageBody([b], 'B') },
         { kind: 'ok', body: pageBody([bFresh], 'B') },
       ],
@@ -378,12 +378,12 @@ it('supports off-page D across paging, cancels held same-Task D and cross-source
         { kind: 'ok', body: bFresh },
       ],
       [detailKey('66', 'A')]: { kind: 'deferred', onRequest: resolve => { releaseLateD66 = resolve; } },
-      [detailKey('67', 'A')]: { kind: 'ok', body: makeDecision('67', 'A', 't', { reason: '새 D 전문' }) },
-      [detailKey('55', 'A')]: { kind: 'ok', body: makeDecision('55', 'A', 'other') },
+      [detailKey('67', 'A')]: { kind: 'ok', body: makeDecision('67', 'A', 'T-1', { reason: '새 D 전문' }) },
+      [detailKey('55', 'A')]: { kind: 'ok', body: makeDecision('55', 'A', 'T-2') },
     },
   });
 
-  const { user, navigate, setDocumentVisible } = mountTaskDetail(data, { path: `/task/g/t?source=A&decision=${d.seq}` });
+  const { user, navigate, setDocumentVisible } = mountTaskDetail(data, { path: `/task/G-1/T-1?source=A&decision=${d.seq}` });
   const panel = screen.getByRole('tabpanel', { name: '결정' });
 
   // Off-page D stays open across paging.
@@ -393,18 +393,18 @@ it('supports off-page D across paging, cancels held same-Task D and cross-source
   expect(within(panel).getByRole('button', { name: new RegExp(`D${d.seq}`) }).getAttribute('aria-expanded')).toBe('true');
 
   // Held D66 never blocks or overwrites D67; foreign D55 shows other-Task message.
-  await navigate('/task/g/t?source=A&decision=66');
+  await navigate('/task/G-1/T-1?source=A&decision=66');
   await waitFor(() => expect(releaseLateD66).toBeTypeOf('function'));
-  await navigate('/task/g/t?source=A&decision=67');
+  await navigate('/task/G-1/T-1?source=A&decision=67');
   await within(panel).findByText(/새 D 전문/);
-  await act(async () => { releaseLateD66(makeDecision('66', 'A', 't', { reason: '옛 D 전문' })); });
+  await act(async () => { releaseLateD66(makeDecision('66', 'A', 'T-1', { reason: '옛 D 전문' })); });
   expect(panel.textContent).not.toContain('옛 D 전문');
 
-  await navigate('/task/g/t?source=A&decision=55');
+  await navigate('/task/G-1/T-1?source=A&decision=55');
   await within(panel).findByText('다른 Task의 결정입니다.');
 
   // Hidden document defers external source B reads; switching task discards late A response.
-  await navigate('/task/g/t?source=B&tab=decision');
+  await navigate('/task/G-1/T-1?source=B&tab=decision');
   await within(panel).findByRole('button', { name: /D12/ });
   await user.click(within(panel).getByRole('button', { name: /D12/ }));
   await within(panel).findAllByText(/B 초기 선택/);
@@ -416,11 +416,11 @@ it('supports off-page D across paging, cancels held same-Task D and cross-source
   await setDocumentVisible(true);
   await within(panel).findAllByText(/B 복귀 갱신/);
 
-  await navigate(`/task/g/t?source=A&decision=${d.seq}`);
+  await navigate(`/task/G-1/T-1?source=A&decision=${d.seq}`);
   await waitFor(() => expect(releaseLateA).toBeTypeOf('function'));
-  await navigate('/task/g/other?source=A&tab=decision');
+  await navigate('/task/G-1/T-2?source=A&tab=decision');
   await within(panel).findByText('결정 기록이 없습니다.');
-  await act(async () => { releaseLateA(makeDecision(d.seq, 'A', 't', { reason: '늦은 A 응답' })); });
+  await act(async () => { releaseLateA(makeDecision(d.seq, 'A', 'T-1', { reason: '늦은 A 응답' })); });
   expect(panel.textContent).not.toContain('늦은 A 응답');
   expect(within(panel).queryByRole('alert')).toBeNull();
 });
@@ -430,10 +430,10 @@ it.each([false, true])('aborts hidden in-flight refresh, reruns once on return (
   let releaseInFlight!: (body: unknown, status?: number) => void;
   let inFlightSignal: AbortSignal | null | undefined;
   const lateErrs: ((body: unknown, status?: number) => void)[] = [];
-  const b = makeDecision('12', 'B', 't');
+  const b = makeDecision('12', 'B', 'T-1');
   const data = createDetailDataFixture({
     responses: {
-      [listKey('A', 1, 't')]: [
+      [listKey('A', 1, 'T-1')]: [
         { kind: 'ok', body: pageBody([d]) },
         { kind: 'ok', body: pageBody([d]) },
         { kind: 'ok', body: pageBody([d]) },
@@ -443,18 +443,18 @@ it.each([false, true])('aborts hidden in-flight refresh, reruns once on return (
       ],
       [detailKey(d.seq, 'A')]: [
         { kind: 'ok', body: d },
-        { kind: 'ok', body: makeDecision(d.seq, 'A', 't', { reason: '포커스 유지 근거' }) },
+        { kind: 'ok', body: makeDecision(d.seq, 'A', 'T-1', { reason: '포커스 유지 근거' }) },
         { kind: 'deferred', onRequest: (resolve, signal) => { releaseInFlight = resolve; inFlightSignal = signal; } },
         failed
           ? { kind: 'error', status: 500, body: { error: '복귀 재조회 실패' } }
-          : { kind: 'ok', body: makeDecision(d.seq, 'A', 't', { reason: '복귀 후 받은 새 근거' }) },
+          : { kind: 'ok', body: makeDecision(d.seq, 'A', 'T-1', { reason: '복귀 후 받은 새 근거' }) },
         { kind: 'deferred', onRequest: resolve => { lateErrs.push(resolve); } },
       ],
-      [listKey('B', 1, 't')]: { kind: 'ok', body: pageBody([b], 'B') },
+      [listKey('B', 1, 'T-1')]: { kind: 'ok', body: pageBody([b], 'B') },
       [detailKey('12', 'B')]: { kind: 'ok', body: b },
     },
   });
-  const { user, navigate } = mountTaskDetail(data, { path: `/task/g/t?source=A&decision=${d.seq}` });
+  const { user, navigate } = mountTaskDetail(data, { path: `/task/G-1/T-1?source=A&decision=${d.seq}` });
   const panel = screen.getByRole('tabpanel', { name: '결정' });
   await within(panel).findByText(/끝까지 읽기/);
 
@@ -474,7 +474,7 @@ it.each([false, true])('aborts hidden in-flight refresh, reruns once on return (
   expect(inFlightSignal?.aborted).toBe(true);
   await act(async () => {
     if (failed) releaseInFlight({ error: '취소된 숨김 실패' }, 500);
-    else releaseInFlight(makeDecision(d.seq, 'A', 't', { reason: '취소된 숨김 근거' }));
+    else releaseInFlight(makeDecision(d.seq, 'A', 'T-1', { reason: '취소된 숨김 근거' }));
   });
   const beforeReturn = decisionReads(data.calls).length;
   await user.click(screen.getByRole('tab', { name: '결정' }));
@@ -503,15 +503,15 @@ it.each([false, true])('aborts hidden in-flight refresh, reruns once on return (
   expect(document.activeElement).toBe(summary);
 
   // Late cross-source error is discarded without leaking into B.
-  await navigate('/task/g/t?source=B&tab=decision');
+  await navigate('/task/G-1/T-1?source=B&tab=decision');
   await within(panel).findByRole('button', { name: /D12/ });
   for (const resolve of lateErrs) await act(async () => { resolve({ error: '늦은 A 실패' }, 500); });
   expect(within(panel).queryByRole('alert')).toBeNull();
 });
 
 it('keeps an in-flight round running on signals, but aborts and restarts when open decisions change', async () => {
-  const d1 = makeDecision('1', 'A', 't', { reason: '초기 D1' });
-  const d2 = makeDecision('2', 'A', 't', { reason: '초기 D2' });
+  const d1 = makeDecision('1', 'A', 'T-1', { reason: '초기 D1' });
+  const d2 = makeDecision('2', 'A', 'T-1', { reason: '초기 D2' });
   const r1List = deferred<void>(), r1Detail = deferred<void>();
   const r3List = deferred<void>(), r3Detail = deferred<void>();
   let releaseR1List!: (body: unknown, status?: number) => void;
@@ -525,7 +525,7 @@ it('keeps an in-flight round running on signals, but aborts and restarts when op
 
   const data = createDetailDataFixture({
     responses: {
-      [listKey('A', 1, 't')]: [
+      [listKey('A', 1, 'T-1')]: [
         { kind: 'ok', body: pageBody([d1, d2]) },
         { kind: 'deferred', onRequest: (resolve, signal) => { releaseR1List = resolve; sigR1List = signal; r1List.resolve(); } },
         { kind: 'ok', body: pageBody([d1, d2]) },
@@ -535,15 +535,15 @@ it('keeps an in-flight round running on signals, but aborts and restarts when op
       [detailKey('1', 'A')]: [
         { kind: 'ok', body: d1 },
         { kind: 'deferred', onRequest: (resolve, signal) => { releaseR1Detail = resolve; sigR1Detail = signal; r1Detail.resolve(); } },
-        { kind: 'ok', body: makeDecision('1', 'A', 't', { reason: '신호 후속 D1' }) },
+        { kind: 'ok', body: makeDecision('1', 'A', 'T-1', { reason: '신호 후속 D1' }) },
         { kind: 'deferred', onRequest: (resolve, signal) => { releaseR3Detail = resolve; sigR3Detail = signal; r3Detail.resolve(); } },
-        { kind: 'ok', body: makeDecision('1', 'A', 't', { reason: '재시작 D1' }) },
+        { kind: 'ok', body: makeDecision('1', 'A', 'T-1', { reason: '재시작 D1' }) },
       ],
-      [detailKey('2', 'A')]: { kind: 'ok', body: makeDecision('2', 'A', 't', { reason: '새 열림 D2' }) },
+      [detailKey('2', 'A')]: { kind: 'ok', body: makeDecision('2', 'A', 'T-1', { reason: '새 열림 D2' }) },
     },
   });
 
-  const { user } = mountTaskDetail(data, { path: '/task/g/t?source=A&tab=decision' });
+  const { user } = mountTaskDetail(data, { path: '/task/G-1/T-1?source=A&tab=decision' });
   const panel = screen.getByRole('tabpanel', { name: '결정' });
   await within(panel).findByRole('button', { name: /D1/ });
   await user.click(within(panel).getByRole('button', { name: /D1/ }));
@@ -562,7 +562,7 @@ it('keeps an in-flight round running on signals, but aborts and restarts when op
   expect(decisionReads(data.calls)).toHaveLength(inFlightCount);
   await act(async () => {
     releaseR1List(pageBody([d1, d2]));
-    releaseR1Detail(makeDecision('1', 'A', 't', { reason: '중간 D1' }));
+    releaseR1Detail(makeDecision('1', 'A', 'T-1', { reason: '중간 D1' }));
   });
   await within(panel).findByText(/신호 후속 D1/);
   expect(decisionReads(data.calls)).toHaveLength(inFlightCount + 2);
@@ -576,8 +576,8 @@ it('keeps an in-flight round running on signals, but aborts and restarts when op
   await within(panel).findByText(/재시작 D1/);
   await within(panel).findByText(/새 열림 D2/);
   await act(async () => {
-    releaseR3List(pageBody([makeDecision('1', 'A', 't', { choice: '끊긴 옛 목록' })]));
-    releaseR3Detail(makeDecision('1', 'A', 't', { reason: '끊긴 옛 D1' }));
+    releaseR3List(pageBody([makeDecision('1', 'A', 'T-1', { choice: '끊긴 옛 목록' })]));
+    releaseR3Detail(makeDecision('1', 'A', 'T-1', { reason: '끊긴 옛 D1' }));
   });
   expect(panel.textContent).not.toContain('끊긴 옛');
 });
@@ -597,7 +597,7 @@ it('separates human original entries from designer interpretation and handles mi
   };
   const goneAnswer = { input_id: '702', source_turn: '43', body: '사라진 대화 해석', at: base.at };
   const tellAnswer = { input_id: '703', body: '직접 tell 답', at: base.at };
-  const item = makeDecision(base.seq, 'A', 't', {
+  const item = makeDecision(base.seq, 'A', 'T-1', {
     question_status: 'linked',
     questions: [{
       seq: '64', run_id: base.run_id, question: '우선순위', context: '',
@@ -611,7 +611,7 @@ it('separates human original entries from designer interpretation and handles mi
   const data = createDetailDataFixture({
     responses: { [listKey()]: { kind: 'ok', body: pageBody([item]) }, [detailKey(base.seq)]: { kind: 'ok', body: item } },
   });
-  mountTaskDetail(data, { path: `/task/g/t?source=A&decision=${base.seq}` });
+  mountTaskDetail(data, { path: `/task/G-1/T-1?source=A&decision=${base.seq}` });
   const panel = screen.getByRole('tabpanel', { name: '결정' });
   await within(panel).findByText('정확도 위주로 가');
 

@@ -23,6 +23,7 @@
   "토큰 차": "Token delta",
   "토큰 비율": "Token ratio",
   "제목": "Title",
+  "제목은 줄바꿈 없이 1~40자로 입력하세요.": "Enter a title of 1–40 characters without line breaks.",
   "진행": "Progress",
   "상태": "Status",
   "시도": "Attempt",

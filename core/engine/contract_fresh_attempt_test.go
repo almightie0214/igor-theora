@@ -22,7 +22,7 @@ func bubblecheckFreshRetry(t *testing.T) {
 	f.deps.Roles.Implementer = turnTestRole([]string{"a", "b"})
 	f.e = New(f.deps)
 	seen := make(chan codex.Request, 4)
-	f.provider.set("t1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		seen <- req
 		marker := "old dialogue sentinel"
 		if n > 0 {
@@ -32,7 +32,7 @@ func bubblecheckFreshRetry(t *testing.T) {
 		resp.Provider, resp.Model = req.Provider, req.Model
 		return resp, nil
 	})
-	f.provider.set("t1/b", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/b", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		seen <- req
 		resp := writeSubmit("t1.txt", "fresh implementation")
 		resp.Provider, resp.Model = req.Provider, req.Model
@@ -45,8 +45,8 @@ func bubblecheckFreshRetry(t *testing.T) {
 	assertFreshRequest(t, first, "a", "a1/", "")
 	assertFreshRequest(t, second, "a", "a2/", "old dialogue sentinel")
 	assertFreshRequest(t, third, "b", "a3/", "second dialogue sentinel")
-	if f.provider.count("t1/reviewer") != 1 || f.task("t1").Status != graph.Done {
-		t.Fatal("retry reasked a judgment or never finished", f.provider.count("t1/reviewer"), f.task("t1"))
+	if f.provider.count("T-1/reviewer") != 1 || f.task("T-1").Status != graph.Done {
+		t.Fatal("retry reasked a judgment or never finished", f.provider.count("T-1/reviewer"), f.task("T-1"))
 	}
 	notices, err := f.db.FailureChoiceNotices(f.ctx)
 	designOK(t, err)

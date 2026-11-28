@@ -219,14 +219,14 @@ function boardHarness(options: { path?: string; width?: number; network?: boolea
   const original = HTMLDivElement.prototype.getBoundingClientRect;
   HTMLDivElement.prototype.getBoundingClientRect = () => DOMRect.fromRect({ width: options.width ?? 1400, height: 900 });
   const requests = new Requests();
-  const view = fixture([task('ready', { goal: 'b', title: 'Board task' })], {
-    path: options.path ?? '/tasks?view=goals', beta: [task('beta', { project: 'B', goal: 'b' })],
+  const view = fixture([task('T-1', { goal: 'G-2', title: 'Board task' })], {
+    path: options.path ?? '/tasks?view=goals', beta: [task('T-2', { project: 'B', goal: 'G-2' })],
     fetch: (path, init) => options.network && path.startsWith('/execution/priority')
       ? Promise.reject(new Error('network lost')) : requests.fetch(path, init),
   });
   act(() => view.store.rows({ source: 'A', goals: [goal('first', { seq: 1, priority: 1 }),
-    goal('b', { seq: 2, priority: 2 }), goal('c', { seq: 3, priority: 3 }), goal('z', { seq: 4 })], execution: control(10) }));
-  act(() => view.store.rows({ source: 'B', goals: [goal('b', { project: 'B', priority: 1 }),
+    goal('G-2', { seq: 2, priority: 2 }), goal('c', { seq: 3, priority: 3 }), goal('z', { seq: 4 })], execution: control(10) }));
+  act(() => view.store.rows({ source: 'B', goals: [goal('G-2', { project: 'B', priority: 1 }),
     goal('c', { project: 'B', priority: 2 })], execution: control(20) }));
   return { ...view, requests, restore: () => { HTMLDivElement.prototype.getBoundingClientRect = original; } };
 }
@@ -244,11 +244,11 @@ it.each(['done', 'closed'] as const)('board heads and panel share ranks after th
     await screen.findByRole('grid', { name: 'Goal별' });
     act(() => h.store.rows({ source: 'A', goals: [goal('first', { status, priority: 0 })] }));
     const head = (id: string) => screen.getByRole('link', { name: `Goal ${id}` }).closest('.goal-board-title')!;
-    expect(head('b').textContent).toContain('우선 1'); expect(head('c').textContent).toContain('우선 2');
+    expect(head('G-2').textContent).toContain('우선 1'); expect(head('c').textContent).toContain('우선 2');
     expect(headToggle('A', 'first')).toBeUndefined();
     await user.click(wideToggle());
-    expect(rowOrder('A')).toEqual(['b', 'c']);
-    expect(rowNode('A', 'b').getAttribute('aria-label')).toContain('우선 1');
+    expect(rowOrder('A')).toEqual(['G-2', 'c']);
+    expect(rowNode('A', 'G-2').getAttribute('aria-label')).toContain('우선 1');
     expect(rowNode('A', 'c').getAttribute('aria-label')).toContain('우선 2');
     expect(h.requests.calls).toHaveLength(0);
   } finally { h.restore(); }
@@ -260,17 +260,17 @@ it('board head and panel share pending order and locks across scopes, independen
     await screen.findByRole('grid', { name: 'Goal별' });
     await user.click(headToggle('A', 'z'));
     await waitFor(() => expect(h.requests.calls).toHaveLength(1));
-    expect(body(h.requests, 0)).toEqual({ project: 'A', goals: ['first', 'b', 'c', 'z'], expected_generation: 10 });
+    expect(body(h.requests, 0)).toEqual({ project: 'A', goals: ['first', 'G-2', 'c', 'z'], expected_generation: 10 });
     expect(screen.queryByRole('heading', { name: '우선순위' })).toBeNull();
     await user.click(wideToggle());
-    expect(rowOrder('A')).toEqual(['first', 'b', 'c', 'z']);
+    expect(rowOrder('A')).toEqual(['first', 'G-2', 'c', 'z']);
     expect(headToggle('A', 'z').disabled).toBe(true);
-    fireEvent.keyDown(rowNode('A', 'b'), { key: 'ArrowUp', altKey: true });
+    fireEvent.keyDown(rowNode('A', 'G-2'), { key: 'ArrowUp', altKey: true });
     expect(h.requests.calls).toHaveLength(1);
     fireEvent.keyDown(rowNode('B', 'c'), { key: 'ArrowUp', altKey: true });
     await waitFor(() => expect(h.requests.calls).toHaveLength(2));
     expect(h.requests.calls[1].path).toBe('/execution/priority?project=B');
-    expect(body(h.requests, 1).goals).toEqual(['c', 'b']);
+    expect(body(h.requests, 1).goals).toEqual(['c', 'G-2']);
     await visit('/tasks?project=A&view=goals');
     expect(headToggle('A', 'z').disabled).toBe(true);
     await act(async () => h.requests.calls[0].reply(accepted('A', 11)));
@@ -280,22 +280,22 @@ it('board head and panel share pending order and locks across scopes, independen
     expect(headToggle('A', 'z').disabled).toBe(true);
     act(() => h.store.rows({ source: 'A', execution: control(11), goals: [goal('z', { priority: 4 })] }));
     expect(headToggle('A', 'z').disabled).toBe(false);
-    act(() => h.store.rows({ source: 'B', execution: control(21), goals: [goal('c', { project: 'B', priority: 1 }), goal('b', { project: 'B', priority: 2 })] }));
-    expect(headToggle('B', 'b').disabled).toBe(true);
+    act(() => h.store.rows({ source: 'B', execution: control(21), goals: [goal('c', { project: 'B', priority: 1 }), goal('G-2', { project: 'B', priority: 2 })] }));
+    expect(headToggle('B', 'G-2').disabled).toBe(true);
     await act(async () => h.requests.calls[1].reply(accepted('B', 21)));
-    expect(headToggle('B', 'b').disabled).toBe(false);
-    expect(rowOrder('B')).toEqual(['c', 'b']);
+    expect(headToggle('B', 'G-2').disabled).toBe(false);
+    expect(rowOrder('B')).toEqual(['c', 'G-2']);
     expect(h.calls.filter(call => call.path.includes('project-board'))).toHaveLength(0);
     expect(h.requests.calls).toHaveLength(2);
     await user.click(headToggle('A', 'z'));
     await waitFor(() => expect(h.requests.calls).toHaveLength(3));
-    expect(body(h.requests, 2)).toEqual({ project: 'A', goals: ['first', 'b', 'c'], expected_generation: 11 });
-    expect(rowOrder('A')).toEqual(['first', 'b', 'c']);
+    expect(body(h.requests, 2)).toEqual({ project: 'A', goals: ['first', 'G-2', 'c'], expected_generation: 11 });
+    expect(rowOrder('A')).toEqual(['first', 'G-2', 'c']);
     await act(async () => h.requests.calls[2].reply(accepted('A', 12)));
     act(() => h.store.rows({ source: 'A', execution: control(12, false), goals: [goal('z', { priority: 0 })] }));
-    expect(headToggle('A', 'b')).toBeUndefined();
+    expect(headToggle('A', 'G-2')).toBeUndefined();
     expect(within(groupNode('A')).getByText('실행 제어 불가')).toBeTruthy();
-    fireEvent.keyDown(rowNode('A', 'b'), { key: 'ArrowUp', altKey: true });
+    fireEvent.keyDown(rowNode('A', 'G-2'), { key: 'ArrowUp', altKey: true });
     expect(h.requests.calls).toHaveLength(3);
   } finally { h.restore(); }
 });
@@ -319,7 +319,7 @@ it.each([
     expect(headToggle('A', 'z').getAttribute('aria-pressed')).toBe('false');
     await user.click(wideToggle());
     expect(within(groupNode('A')).getByRole('alert').textContent).toContain(message);
-    expect(rowOrder('A')).toEqual(['first', 'b', 'c']);
+    expect(rowOrder('A')).toEqual(['first', 'G-2', 'c']);
     expect(h.calls.filter(call => call.path.includes('project-board'))).toHaveLength(0);
     expect(h.calls.filter(call => call.init.method === 'POST')).toHaveLength(1);
   } finally { h.restore(); }
@@ -342,7 +342,7 @@ it.each([1400, 800, 390])('board priority/detail focus round trips and current-s
     await toggle(); await waitFor(() => expect(document.activeElement).toBe(visibleHeading()));
     const heading = visibleHeading();
     const rowKey = screen.getByRole('link', { name: 'Board task', hidden: width < 900 }).closest('tr')!.dataset.key;
-    const detailPath = '/task/b/ready?project=A&source=A&from=tasks&view=goals';
+    const detailPath = '/task/G-2/T-1?project=A&source=A&from=tasks&view=goals';
     for (const browserBack of [false, true]) {
       if (width >= 900) await user.click(screen.getByRole('link', { name: 'Board task' })); else await visit(detailPath);
       expect(screen.queryByRole('heading', { name: '우선순위' })).toBeNull();
@@ -380,12 +380,12 @@ it('priority toggle takes the right panel from open Task detail and stays shared
   const requests = new Requests(), user = userEvent.setup();
   const projectsRoute = (await import('../../projects/route')).default;
   const graphRoute = (await import('../../graph/route')).default;
-  const view = fixture([task('ready', { goal: 'b', title: 'Board task' })], {
+  const view = fixture([task('T-1', { goal: 'G-2', title: 'Board task' })], {
     path: '/tasks?project=A&view=status',
     routes: [graphRoute, projectsRoute],
     fetch: (path, init) => requests.fetch(path, init),
   });
-  act(() => view.store.rows({ source: 'A', goals: [goal('b', { seq: 2, priority: 1 })], execution: control(10) }));
+  act(() => view.store.rows({ source: 'A', goals: [goal('G-2', { seq: 2, priority: 1 })], execution: control(10) }));
   try {
     await screen.findByRole('grid', { name: 'Task 보드' });
     await user.click(screen.getByRole('link', { name: 'Board task' }));

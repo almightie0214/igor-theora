@@ -71,14 +71,14 @@ func caseConsoleLogSummaries(t *testing.T) {
 			Label, Text string
 		}
 	}
-	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &rows); err != nil {
+	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/G-1/T-1")), &rows); err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) != 1 || !rows[0].Open || len(rows[0].Events) != len(cases) || !strings.Contains(rows[0].Header, "implement-r2") {
 		t.Fatal(rows)
 	}
 	after := rows[0].Events[2].Seq
-	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, fmt.Sprintf("/api/log/g/t?after=%d&run=%d&attempt=1", after, id))), &rows); err != nil {
+	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, fmt.Sprintf("/api/log/G-1/T-1?after=%d&run=%d&attempt=1", after, id))), &rows); err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) != 1 || !rows[0].Open || len(rows[0].Events) != len(cases)-3 || rows[0].Events[0].Seq <= after {
@@ -131,7 +131,7 @@ func caseConsoleServedProjection(t *testing.T) {
 	var actual consoleRow
 	designOK(t, json.Unmarshal(raw, &actual))
 	var logs []struct{ Events []consoleRow }
-	designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &logs))
+	designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/G-1/T-1")), &logs))
 	if len(logs) != 1 || len(logs[0].Events) != 1 || !reflect.DeepEqual(actual, logs[0].Events[0]) {
 		t.Fatalf("push=%v api=%v", actual, logs)
 	}
@@ -162,7 +162,7 @@ func checkConsoleStreamNotes(t *testing.T, s *store.Store, dir string, id int64)
 		designOK(t, err)
 		designOK(t, s.AppendEvent(context.Background(), id, "note", string(payload), time.Now()))
 		var runs []struct{ Events []consoleRow }
-		designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &runs))
+		designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/G-1/T-1")), &runs))
 		row := runs[0].Events[len(runs[0].Events)-1]
 		want := consoleRow{"seq": row["seq"], "at": row["at"], "kind": "note", "design_stream": true}
 		if kind == "commentary" {
@@ -230,7 +230,7 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 	seedTask(t, s)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	jsPath, cssPath := consoleIndexAssets(t, consoleIndex(t, dir))
-	for _, path := range []string{"/", "/tasks", "/goal/g", "/inbox", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/theme", "/static/lang.js", jsPath, cssPath, "/api/snapshot", "/api/done", "/api/task/g/t", "/api/goal-tasks/g", "/api/log/g/t", "/api/usage?mode=analysis", "/api/quotas", "/api/settings"} {
+	for _, path := range []string{"/", "/tasks", "/goal/G-1", "/inbox", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/theme", "/static/lang.js", jsPath, cssPath, "/api/snapshot", "/api/done", "/api/task/G-1/T-1", "/api/goal-tasks/G-1", "/api/log/G-1/T-1", "/api/usage?mode=analysis", "/api/quotas", "/api/settings"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 			out := httptest.NewRecorder()
@@ -256,7 +256,7 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 			}
 		})
 	}
-	for _, path := range []string{"/settings/nope", "/static/nope.svg", "/static/console.js", "/static/console.css", "/static/index.html", "/static/../ui.go", "/assets/nope.js", "/assets/../ui.go", "/goal/", "/goal/g/extra", "/api/nope", "/api/task/g/t/extra", "/tasks/extra"} {
+	for _, path := range []string{"/settings/nope", "/static/nope.svg", "/static/console.js", "/static/console.css", "/static/index.html", "/static/../ui.go", "/assets/nope.js", "/assets/../ui.go", "/goal/", "/goal/G-1/extra", "/api/nope", "/api/task/G-1/T-1/extra", "/tasks/extra"} {
 		req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 		out := httptest.NewRecorder()
 		handler.ServeHTTP(out, req)
@@ -501,7 +501,7 @@ func caseConsoleSnapshotHidesClosedAndDone(t *testing.T) {
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	seedStatusFixGoal(t, s, "done")
-	if _, err := s.CloseGoal(context.Background(), "g", "retired", "human"); err != nil {
+	if _, err := s.CloseGoal(context.Background(), "G-1", "retired", "human"); err != nil {
 		t.Fatal(err)
 	}
 	var d consoleData
@@ -511,7 +511,7 @@ func caseConsoleSnapshotHidesClosedAndDone(t *testing.T) {
 	if len(d.Tasks) != 0 || len(d.Inbox) != 0 || d.Counts["done"] != 1 {
 		t.Fatalf("snapshot: %+v", d)
 	}
-	if text := consoleGet(t, s, dir, "/api/done"); !strings.Contains(text, "fix-7-1") {
+	if text := consoleGet(t, s, dir, "/api/done"); !strings.Contains(text, "G-2") {
 		t.Fatal(text)
 	}
 }
@@ -534,14 +534,14 @@ func caseConsoleReadSources(t *testing.T) {
 		t.Fatal("expected two readable sources", sources)
 	}
 	for i, source := range sources {
-		for _, path := range []string{"/api/goal/g", "/api/goal-tasks/g", "/api/task/g/t"} {
+		for _, path := range []string{"/api/goal/G-1", "/api/goal-tasks/G-1", "/api/task/G-1/T-1"} {
 			out := consoleGetRequest(h, path+"?project="+source.ID)
 			var row map[string]any
 			compareEqual(t, out.Code, 200)
 			compareEqual(t, json.Unmarshal(out.Body.Bytes(), &row), nil)
 			compareEqual(t, row["project"], source.ID)
 			status := []string{"done", "running"}[i]
-			if path == "/api/goal/g" || path == "/api/goal-tasks/g" {
+			if path == "/api/goal/G-1" || path == "/api/goal-tasks/G-1" {
 				if row["status"] != []string{"done", "open"}[i] {
 					t.Fatal("Goal status", row)
 				}
@@ -551,15 +551,15 @@ func caseConsoleReadSources(t *testing.T) {
 				}
 				row = tasks[0].(map[string]any)
 			}
-			compareEqual(t, []any{row["id"], row["status"], row["project"]}, []any{"t", status, source.ID})
+			compareEqual(t, []any{row["id"], row["status"], row["project"]}, []any{"T-1", status, source.ID})
 		}
 	}
 	for _, path := range []string{
-		"/api/task/g/t?project=unknown",
-		"/api/task/g/t?project=" + sources[1].ID + "&project=" + sources[1].ID,
-		"/api/goal/g?project=" + sources[1].ID + "&q=extra", "/api/task/g/t?project=%ZZ",
-		"/api/goal-tasks/g?project=" + sources[1].ID + "&q=extra",
-		"/api/goal-tasks/g?project=unknown", "/api/goal-tasks/g?project=%ZZ",
+		"/api/task/G-1/T-1?project=unknown",
+		"/api/task/G-1/T-1?project=" + sources[1].ID + "&project=" + sources[1].ID,
+		"/api/goal/G-1?project=" + sources[1].ID + "&q=extra", "/api/task/G-1/T-1?project=%ZZ",
+		"/api/goal-tasks/G-1?project=" + sources[1].ID + "&q=extra",
+		"/api/goal-tasks/G-1?project=unknown", "/api/goal-tasks/G-1?project=%ZZ",
 		"/api/done?page=0", "/api/usage?by=invalid", "/api/usage?by=%ZZ",
 	} {
 		if out := consoleGetRequest(h, path); out.Code != 400 {
@@ -587,14 +587,15 @@ func consoleIndex(t *testing.T, _ string) string {
 }
 
 func seedStatusFixGoal(t *testing.T, s *store.Store, status string) {
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"fix-7-1","title":"fix","spec":"fix","tasks":[{"id":"fix","title":"fix","spec":"fix","touches":["fix.txt"]}]}`))
+	goal, tasks, edges, err := graph.ParseNewGoalSpec([]byte(`{"title":"fix","spec":"fix","tasks":[{"title":"fix","spec":"fix","touches":["fix.txt"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddGoal(context.Background(), goal, tasks, edges); err != nil {
+	created, createdTasks, err := s.RegisterGoal(context.Background(), goal, tasks, edges)
+	if err != nil {
 		t.Fatal(err)
 	}
-	ref := graph.TaskRef{GoalID: "fix-7-1", ID: "fix"}
+	ref := graph.TaskRef{GoalID: created.ID, ID: createdTasks[0].ID}
 	switch status {
 	case "closed":
 		transitionTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "operator"})

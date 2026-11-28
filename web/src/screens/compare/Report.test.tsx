@@ -10,7 +10,7 @@ import { mountCompare, report } from './test-helpers';
 it('opens the comparison list with progress, model arms, results and source-preserving report links', async () => {
   mountCompare();
   const table = await screen.findByRole('grid', { name: '비교 목록' });
-  expect(within(table).getByRole('link', { name: 'sample' }).getAttribute('href')).toBe('/compare/report/sample?project=B');
+  expect(within(table).getByRole('link', { name: 'G-12 · 샘플 비교' }).getAttribute('href')).toBe('/compare/report/G-12?project=B');
   expect(table.textContent).toContain('a codex/impl');
   expect(table.textContent).toContain('전체 2 / 완료 1');
   expect(table.textContent).toContain('심판 pass 1');
@@ -21,12 +21,12 @@ it('opens the comparison list with progress, model arms, results and source-pres
   const row = within(table).getAllByRole('row')[1];
   act(() => row.focus()); await user.keyboard('{Enter}');
   await screen.findByRole('grid', { name: '비교 쌍 결과' });
-  expect(window.location.pathname + window.location.search).toBe('/compare/report/sample?project=B');
+  expect(window.location.pathname + window.location.search).toBe('/compare/report/G-12?project=B');
 });
 
 it('shows the empty list after comparison membership changes without removing its creation action', async () => {
   const { state, store } = mountCompare();
-  await screen.findByRole('link', { name: 'sample' });
+  await screen.findByRole('link', { name: 'G-12 · 샘플 비교' });
   state.list = [];
   act(() => store.tables({ project: 'B', tables: ['task_edges'] }));
   await screen.findByText('비교가 없습니다.');
@@ -36,7 +36,7 @@ it('shows the empty list after comparison membership changes without removing it
 describe('comparison report', () => {
   it.each([null, 0, 0.5])('preserves the report metrics, fallback roles, pair outcomes and unknown cache for %s', async cacheRate => {
     const data = report(); data.summary = [{ ...data.summary[0], cache_rate: cacheRate }];
-    mountCompare('/compare/report/sample?project=B', data);
+    mountCompare('/compare/report/G-12?project=B', data);
     const arms = await screen.findByRole('grid', { name: 'arm 구성' });
     expect(arms.textContent).toContain('claude/next'); expect(arms.textContent).toContain('codex/review');
     expect(arms.textContent).toContain('delegate'); expect(arms.textContent).toContain('123456789');
@@ -49,12 +49,13 @@ describe('comparison report', () => {
     expect(within(row).getByRole('rowheader').textContent).toBe('b');
     expect(within(row).getAllByRole('gridcell').map(cell => cell.textContent)).toEqual(['1', '1', '0', '0', '-1', '2', '30', '2']);
     const pairs = screen.getByRole('grid', { name: '비교 쌍 결과' });
-    expect(within(pairs).getByRole('link', { name: /G-9\/T-2/ }).getAttribute('href')).toBe('/task/original/one?source=B');
+    expect(within(pairs).getByRole('link', { name: /G-9\/T-2/ }).getAttribute('href')).toBe('/task/G-9/T-2?source=B');
     const result = within(pairs).getByRole('link', { name: /pass \(2\)/ });
-    expect(result.textContent).toContain('123 토큰'); expect(result.getAttribute('href')).toBe('/task/theora-compare-sample/p1-a?source=B');
+    expect(result.textContent).toContain('123 토큰'); expect(result.getAttribute('href')).toBe('/task/G-12/T-21?source=B');
     expect(within(pairs).getByRole('link', { name: /실행 3.*질문 4/ }).textContent).toContain('시도 2');
-    expect(screen.getByRole('link', { name: 'JSON' }).getAttribute('href')).toBe('/api/compare/report/sample?project=B');
-    expect(screen.getByRole('link', { name: 'G-12' }).getAttribute('href')).toBe('/goal/theora-compare-sample?project=B');
+    expect(screen.getByRole('link', { name: 'JSON' }).getAttribute('href')).toBe('/api/compare/report/G-12?project=B');
+    expect(screen.getByRole('link', { name: 'G-12' }).getAttribute('href')).toBe('/goal/G-12?project=B');
+    expect(screen.getByRole('heading', { level: 2, name: '샘플 비교' })).toBeTruthy();
     const user = userEvent.setup(); await user.click(unknown);
     expect(screen.getByRole('dialog', { name: '수치별 제공 여부 미확인' }).textContent).toContain('수치별 제공 여부 미확인');
     await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(unknown));
@@ -62,13 +63,13 @@ describe('comparison report', () => {
 
   it.each([true, false])('confirms goal control once and waits for SSE before the reverse action (stopped %s)', async stopped => {
     const data = { ...report(), stopped };
-    const { state, calls, store, show } = mountCompare('/compare/report/sample?project=B', data), user = userEvent.setup();
+    const { state, calls, store, show } = mountCompare('/compare/report/G-12?project=B', data), user = userEvent.setup();
     const label = stopped ? '시작' : '일시정지';
     await user.click(await screen.findByRole('button', { name: label }));
     expect(calls.filter(call => call.method === 'POST')).toHaveLength(0);
     const response = deferred<Response>(); state.post = response.promise;
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: label }));
-    expect(calls.filter(call => call.method === 'POST')).toEqual([{ path: '/run/goal?project=B', method: 'POST', body: { goal: 'theora-compare-sample', action: stopped ? 'start' : 'stop' } }]);
+    expect(calls.filter(call => call.method === 'POST')).toEqual([{ path: '/run/goal?project=B', method: 'POST', body: { goal: 'G-12', action: stopped ? 'start' : 'stop' } }]);
     await act(async () => response.resolve(Response.json({})));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('button', { name: label + ' 중…' }).hasAttribute('disabled')).toBe(true);
@@ -87,7 +88,7 @@ describe('comparison report', () => {
   });
 
   it('keeps old rows and scroll on refresh failure, retries, and ignores unrelated or hidden source events', async () => {
-    const { state, store, calls, container } = mountCompare('/compare/report/sample?project=B');
+    const { state, store, calls, container } = mountCompare('/compare/report/G-12?project=B');
     await screen.findByRole('grid', { name: '비교 쌍 결과' });
     const scroll = container.querySelector('.table-scroll')!; scroll.scrollLeft = 80;
     const count = calls.length;
@@ -106,7 +107,7 @@ describe('comparison report', () => {
   });
 
   it('leaves failed goal control retryable without changing the observed execution state', async () => {
-    const { state } = mountCompare('/compare/report/sample?project=B'), user = userEvent.setup(); state.status = 500;
+    const { state } = mountCompare('/compare/report/G-12?project=B'), user = userEvent.setup(); state.status = 500;
     await user.click(await screen.findByRole('button', { name: '시작' }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '시작' }));
     expect((await screen.findByRole('alert')).textContent).toContain('write refused');
@@ -116,11 +117,11 @@ describe('comparison report', () => {
   });
 
   it('uses the project prefix from /api/projects (HeaderServices) for Goal and pair source labels in comparison reports', async () => {
-    mountCompare('/compare/report/sample?project=B', report(), [{ id: 'A', name: 'Alpha', prefix: 'AL' }, { id: 'B', name: 'Beta', prefix: 'WM' }]);
+    mountCompare('/compare/report/G-12?project=B', report(), [{ id: 'A', name: 'Alpha', prefix: 'AL' }, { id: 'B', name: 'Beta', prefix: 'WM' }]);
     const pairs = await screen.findByRole('grid', { name: '비교 쌍 결과' });
     expect(await screen.findByRole('link', { name: 'WM-12' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'WM-12' }).getAttribute('href')).toBe('/goal/theora-compare-sample?project=B');
-    expect(within(pairs).getByRole('link', { name: /WM-9\/T-2/ }).getAttribute('href')).toBe('/task/original/one?source=B');
+    expect(screen.getByRole('link', { name: 'WM-12' }).getAttribute('href')).toBe('/goal/G-12?project=B');
+    expect(within(pairs).getByRole('link', { name: /WM-9\/T-2/ }).getAttribute('href')).toBe('/task/G-9/T-2?source=B');
     expect(screen.queryByRole('link', { name: 'G-12' })).toBeNull();
   });
 });
@@ -136,10 +137,10 @@ it('sizes pair table columns by arm count, preserves Task/arm link targets acros
     pairs: [
       baseReport.pairs[0],
       {
-        pair: 2, source: 'alpha/two', source_title: 'Alpha second', source_seq: { goal: 3, task: 1 },
+        pair: 2, source: 'G-3/T-1', source_title: 'Alpha second', source_seq: { goal: 3, task: 1 },
         arms: {
-          a: { task: 'p2-a', status: 'done' as const, finished: true, outcome: 'failed', grade: 'fail', grade_blocking: 1, attempt: 1, execution: 1, rounds: 2, tokens: 50, wall_min: 1 },
-          b: { task: 'p2-b', status: 'done' as const, finished: true, outcome: 'passed', grade: 'pass', grade_blocking: 0, attempt: 1, execution: 1, rounds: 1, tokens: 40, wall_min: 1 },
+          a: { task: 'T-23', status: 'done' as const, finished: true, outcome: 'failed', grade: 'fail', grade_blocking: 1, attempt: 1, execution: 1, rounds: 2, tokens: 50, wall_min: 1 },
+          b: { task: 'T-24', status: 'done' as const, finished: true, outcome: 'passed', grade: 'pass', grade_blocking: 0, attempt: 1, execution: 1, rounds: 1, tokens: 40, wall_min: 1 },
         },
       },
     ],
@@ -153,13 +154,13 @@ it('sizes pair table columns by arm count, preserves Task/arm link targets acros
   const pairsGrid = () => screen.getByRole('grid', { name: '비교 쌍 결과' });
   expect(within(pairsGrid()).getAllByRole('columnheader')).toHaveLength(2 + twoArms.arms.length);
 
-  // Sort by Task (source) ascending: alpha/two moves ahead of original/one, keeping each row's exact Task & arm hrefs.
+  // Sort by Task (source) ascending: G-3/T-1 moves ahead of G-9/T-2, keeping each row's exact Task & arm hrefs.
   await user.click(within(pairsGrid()).getByRole('button', { name: 'Task' }));
   const sortedRows = within(pairsGrid()).getAllByRole('row').slice(1);
-  expect(within(sortedRows[0]).getByRole('link', { name: /G-3\/T-1/ }).getAttribute('href')).toBe('/task/alpha/two?source=B');
-  expect(within(sortedRows[0]).getByRole('link', { name: /fail \(1\)/ }).getAttribute('href')).toBe('/task/theora-compare-sample/p2-a?source=B');
-  expect(within(sortedRows[1]).getByRole('link', { name: /G-9\/T-2/ }).getAttribute('href')).toBe('/task/original/one?source=B');
-  expect(within(sortedRows[1]).getByRole('link', { name: /pass \(2\)/ }).getAttribute('href')).toBe('/task/theora-compare-sample/p1-a?source=B');
+  expect(within(sortedRows[0]).getByRole('link', { name: /G-3\/T-1/ }).getAttribute('href')).toBe('/task/G-3/T-1?source=B');
+  expect(within(sortedRows[0]).getByRole('link', { name: /fail \(1\)/ }).getAttribute('href')).toBe('/task/G-12/T-23?source=B');
+  expect(within(sortedRows[1]).getByRole('link', { name: /G-9\/T-2/ }).getAttribute('href')).toBe('/task/G-9/T-2?source=B');
+  expect(within(sortedRows[1]).getByRole('link', { name: /pass \(2\)/ }).getAttribute('href')).toBe('/task/G-12/T-21?source=B');
 
   // Resize the pair column in the 2-arm table (page memory only).
   const pairHandle = () => within(pairsGrid()).getByRole('slider', { name: /쌍 열 너비/ }) as HTMLInputElement;

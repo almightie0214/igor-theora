@@ -16,7 +16,7 @@ func checkTaskInputRestart(t *testing.T) { synctest.Test(t, bubblecheckTaskInput
 
 func bubblecheckTaskInputRestart(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	_, a := seedTaskImplementRun(t, f, "t1")
+	_, a := seedTaskImplementRun(t, f, "T-1")
 	tellTaskInput(t, f, "keep across empty runs")
 	ctx, cancel := context.WithCancel(f.waitCtx)
 	defer cancel()
@@ -29,11 +29,11 @@ func bubblecheckTaskInputRestart(t *testing.T) {
 		cancel()
 		return nil
 	}
-	before := f.provider.count("t1/implementer")
+	before := f.provider.count("T-1/implementer")
 	if _, err := agent.Run(ctx, spec); !errors.Is(err, context.Canceled) {
 		t.Fatalf("saved request interruption: %v", err)
 	}
-	if f.provider.count("t1/implementer") != before {
+	if f.provider.count("T-1/implementer") != before {
 		t.Fatal("saved request was sent before interruption")
 	}
 	a = restartTaskInputRun(t, f, a)
@@ -42,7 +42,7 @@ func bubblecheckTaskInputRestart(t *testing.T) {
 	}
 	a = restartTaskInputRun(t, f, a)
 	calls := 0
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		calls++
 		assertTaskInputBodies(t, req, "keep across empty runs")
 		return writeSubmit("t1.txt", "continued\n"), nil
@@ -58,7 +58,7 @@ func restartTaskInputRun(t *testing.T, f *fixture, a *attemptState) *attemptStat
 		t.Fatal(err)
 	}
 	f.e = New(f.deps)
-	next, err := f.e.resume(f.ctx, f.task("t1"))
+	next, err := f.e.resume(f.ctx, f.task("T-1"))
 	if err != nil || next == nil {
 		t.Fatalf("restart: attempt=%v err=%v", next, err)
 	}

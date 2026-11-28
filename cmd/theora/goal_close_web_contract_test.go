@@ -25,8 +25,8 @@ func TestGoalCloseWebCache(t *testing.T) {
 				ref := seedTask(t, s)
 				web := filepath.Join(project, ".theora", "web")
 				if state == "cached" || state == "refused" {
-					writeTestFile(t, filepath.Join(web, "g", "t", "page.json"), "task page")
-					writeTestFile(t, filepath.Join(web, "other", "t", "page.json"), "other page")
+					writeTestFile(t, filepath.Join(web, "G-1", "T-1", "page.json"), "task page")
+					writeTestFile(t, filepath.Join(web, "G-2", "T-1", "page.json"), "other page")
 				}
 				if state == "refused" {
 					transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
@@ -49,7 +49,7 @@ func TestGoalCloseWebCache(t *testing.T) {
 
 func closeWebCacheCLI(t *testing.T, project string, _ *store.Store, refused bool) {
 	t.Helper()
-	code, out, stderr := invoke(t, t.TempDir(), "--project", project, "goal", "close", "g", "withdrawn")
+	code, out, stderr := invoke(t, t.TempDir(), "--project", project, "goal", "close", "G-1", "withdrawn")
 	if refused {
 		if code != 1 || out != "" || !strings.Contains(stderr, "running task") {
 			t.Fatalf("close refused: %d %q %q", code, out, stderr)
@@ -65,7 +65,7 @@ func closeWebCacheConsole(t *testing.T, project string, s *store.Store, refused 
 	c := newConsoleControl(ctx, project, "", newConsoleSignals(ctx))
 	c.wakeEngine = func(string, string) {}
 	target := consoleTarget{Path: project, Store: s, Home: project}
-	out := runDeclaredWrite(t, c, target, "/goal/close", "application/x-www-form-urlencoded", "goal=g&reason=withdrawn")
+	out := runDeclaredWrite(t, c, target, "/goal/close", "application/x-www-form-urlencoded", "goal=G-1&reason=withdrawn")
 	if refused {
 		if out.Code != 409 || !strings.Contains(out.Body.String(), "running task") {
 			t.Fatalf("close refused: %d %s", out.Code, out.Body)
@@ -79,16 +79,16 @@ func checkClosedWebCacheFiles(t *testing.T, web, state string) {
 	t.Helper()
 	switch state {
 	case "cached", "absent":
-		if _, err := os.Stat(filepath.Join(web, "g")); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(web, "G-1")); !os.IsNotExist(err) {
 			t.Fatalf("closed Goal cache still exists: %v", err)
 		}
 	case "refused":
-		if got := readFileString(t, filepath.Join(web, "g", "t", "page.json")); got != "task page" {
+		if got := readFileString(t, filepath.Join(web, "G-1", "T-1", "page.json")); got != "task page" {
 			t.Fatalf("refused close changed cache: %q", got)
 		}
 	}
 	if state == "cached" || state == "refused" {
-		if got := readFileString(t, filepath.Join(web, "other", "t", "page.json")); got != "other page" {
+		if got := readFileString(t, filepath.Join(web, "G-2", "T-1", "page.json")); got != "other page" {
 			t.Fatalf("another Goal cache changed: %q", got)
 		}
 	}

@@ -70,7 +70,7 @@ func wikiPublishMain(t *testing.T, f *fixture) string {
 		t.Fatal(err)
 	}
 	goals, _, err := f.git.WikiHistory(f.ctx, head)
-	if err != nil || !goals["g1"] {
+	if err != nil || !goals["G-1"] {
 		t.Fatalf("main에서 위키 처리 완료를 볼 수 없음: %v %v", goals, err)
 	}
 	return head
@@ -152,7 +152,7 @@ func bubblewikiPublishConflict(t *testing.T) {
 	}
 	second := wikiFinish(t, f)
 	wikiPublishHeld(t, f, first.ID, false)
-	if second.ID == first.ID || second.Status != "succeeded" || len(wikiRuns(t, f)) != 2 || string(wikiNotes(t, f, second.ID)["wiki_goals"]) != `["g1"]` {
+	if second.ID == first.ID || second.Status != "succeeded" || len(wikiRuns(t, f)) != 2 || string(wikiNotes(t, f, second.ID)["wiki_goals"]) != `["G-1"]` {
 		t.Fatal("버린 commit의 Goal이 실패 소모 없이 새 run으로 돌아오지 않음", wikiRuns(t, f))
 	}
 }
@@ -187,7 +187,7 @@ func bubblewikiPublishConflictLocked(t *testing.T) {
 		f.tick()
 	}
 	second := wikiFinish(t, f)
-	if second.ID == first.ID || second.Status != "succeeded" || string(wikiNotes(t, f, second.ID)["wiki_goals"]) != `["g1"]` {
+	if second.ID == first.ID || second.Status != "succeeded" || string(wikiNotes(t, f, second.ID)["wiki_goals"]) != `["G-1"]` {
 		t.Fatal("버린 commit의 Goal이 기억된 판정에 막혀 새 run으로 돌아오지 않음", wikiRuns(t, f))
 	}
 }

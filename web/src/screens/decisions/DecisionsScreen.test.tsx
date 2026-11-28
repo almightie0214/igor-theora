@@ -32,7 +32,7 @@ type FixtureDecision = DecisionView & { responseText?: string };
 function makeDecision(seq: string | number, extra: Partial<FixtureDecision> = {}): FixtureDecision {
   const id = String(seq);
   return {
-    seq: id, project: 'A', goal: 'g', task: 't',
+    seq: id, project: 'A', goal: 'G-1', task: 'T-1',
     goal_title: 'Goal 전문', task_title: 'Task 전문',
     situation: `상황 ${id}`, choice: `선택 ${id}`, verdict: 'ok',
     at: '2026-10-15T12:00:00Z', run_id: '1', attempt: 1, round: 1,
@@ -50,7 +50,7 @@ function initialDecisions(count = 50): FixtureDecision[] {
       verdict: i % 2 ? 'redirect' : 'ok',
       responseText: i === 0 ? '응답에만 있는 말' : '',
     })),
-    makeDecision(48, { goal: 'other', responseText: '응답에만 있는 말' }),
+    makeDecision(48, { goal: 'G-2', responseText: '응답에만 있는 말' }),
   ];
 }
 
@@ -62,18 +62,18 @@ function createDecisionsFixture(path = '/decisions?project=A', count = 50) {
   const details = new Map<string, FixtureDecision>([
     ['A/51', makeDecision(51, { source_decision: '52', task_chat: '7' })],
     ['A/52', makeDecision(52)],
-    ['A/55', makeDecision(55, { task: 'other' })],
+    ['A/55', makeDecision(55, { task: 'T-2' })],
     ['A/100', makeDecision(100)],
   ]);
   const calls: { method: string; path: string; signal?: AbortSignal | null }[] = [];
   let listOverride: ((url: URL) => Promise<Response>) | null = null;
   let taskDecisionOverride: ((url: URL) => Promise<Response>) | null = null;
 
-  const tasks = Object.fromEntries(['A', 'B'].flatMap(project => ['t', 'other'].map(id => [
-    `${project}/g/${id}`, makeTaskDetail(project, 'g', id, { title: `${project} Task ${id}` }),
+  const tasks = Object.fromEntries(['A', 'B'].flatMap(project => ['T-1', 'T-2'].map(id => [
+    `${project}/G-1/${id}`, makeTaskDetail(project, 'G-1', id, { title: `${project} Task ${id}` }),
   ])));
   const goals = Object.fromEntries(['A', 'B'].map(project => [
-    `${project}/g`, makeGoalDetail(project, 'g', { title: `${project} Goal`, tasks: [tasks[`${project}/g/t`]] }),
+    `${project}/G-1`, makeGoalDetail(project, 'G-1', { title: `${project} Goal`, tasks: [tasks[`${project}/G-1/T-1`]] }),
   ]));
 
   const defaultList = (url: URL): Response => {
@@ -97,7 +97,7 @@ function createDecisionsFixture(path = '/decisions?project=A', count = 50) {
       rows: filtered.slice((number - 1) * 50, number * 50),
       page: number,
       total: filtered.length,
-      goal_options: ['g', 'other'],
+      goal_options: ['G-1', 'G-2'],
     });
   };
 
@@ -117,8 +117,8 @@ function createDecisionsFixture(path = '/decisions?project=A', count = 50) {
     const project = url.searchParams.get('project') ?? 'A';
     if (url.pathname === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] });
     if (url.pathname === '/api/settings') return Response.json({ roles: {}, models: {} });
-    if (url.pathname === '/api/design') return Response.json({ chats: [{ id: 7, project: 'A', title: 'Goal Room', goal: 'g' }], projects: [{ id: 'A' }, { id: 'B' }] });
-    if (url.pathname.startsWith('/api/design/')) return Response.json({ chat: { id: 7, project, title: 'Goal Room', goal: 'g' }, turns: [], drafts: [] });
+    if (url.pathname === '/api/design') return Response.json({ chats: [{ id: 7, project: 'A', title: 'Goal Room', goal: 'G-1' }], projects: [{ id: 'A' }, { id: 'B' }] });
+    if (url.pathname.startsWith('/api/design/')) return Response.json({ chat: { id: 7, project, title: 'Goal Room', goal: 'G-1' }, turns: [], drafts: [] });
     if (url.pathname.startsWith('/api/goal/')) return Response.json(goals[`${project}/${url.pathname.slice('/api/goal/'.length)}`]);
     if (url.pathname.startsWith('/api/task/')) return Response.json(tasks[`${project}/${url.pathname.slice('/api/task/'.length)}`]);
     if (url.pathname === '/api/decisions' || url.pathname.startsWith('/api/decision/')) return replyDecisions(url, project);
@@ -128,8 +128,8 @@ function createDecisionsFixture(path = '/decisions?project=A', count = 50) {
   for (const project of ['A', 'B']) {
     f.seed(project, {
       project: { id: project, name: project === 'A' ? 'Alpha' : 'Beta', prefix: project },
-      goals: [goals[`${project}/g`]],
-      tasks: [tasks[`${project}/g/t`]],
+      goals: [goals[`${project}/G-1`]],
+      tasks: [tasks[`${project}/G-1/T-1`]],
       execution: { available: true, generation: 1 },
     });
   }
@@ -197,14 +197,14 @@ it('combines Goal filter, verdict filter and response-text search, handles empty
   await waitFor(() => expect(decisionRowIds()).toHaveLength(8));
 
   await user.click(screen.getByRole('button', { name: /결정 Goal 필터$/ }));
-  await user.click(screen.getByRole('option', { name: 'g' }));
+  await user.click(screen.getByRole('option', { name: 'G-1' }));
   await user.click(screen.getByRole('button', { name: /결정 판정 필터$/ }));
   await user.click(screen.getByRole('option', { name: '통과' }));
   const search = screen.getByRole<HTMLInputElement>('searchbox', { name: '검색' });
   fireEvent.change(search, { target: { value: '응답에만 있는 말' } });
   await waitFor(() => expect(decisionRowIds()).toEqual(['100']));
   const lastQuery = new URL(f.listReads().at(-1)!.path, 'http://fixture').searchParams;
-  expect(lastQuery.get('goal')).toBe('g');
+  expect(lastQuery.get('goal')).toBe('G-1');
   expect(lastQuery.get('verdict')).toBe('ok');
   expect(lastQuery.get('q')).toBe('응답에만 있는 말');
   expect(lastQuery.get('page')).toBe('1');
@@ -226,7 +226,7 @@ it('paginates 50+ decisions, opens D51 by keyboard/click with D52/chat round-tri
   await waitFor(() => expect(decisionRowIds()).toEqual(['52', '51', '48']));
 
   await user.click(screen.getByRole('button', { name: /결정 Goal 필터$/ }));
-  await user.click(screen.getByRole('option', { name: 'g' }));
+  await user.click(screen.getByRole('option', { name: 'G-1' }));
   // Goal filter resets to page 1 (50 rows); move to page 2 (2 rows).
   await waitFor(() => expect(screen.getByText(/1 \/ 2 페이지/)).toBeTruthy());
   await user.click(screen.getByRole('button', { name: '다음' }));
@@ -248,7 +248,7 @@ it('paginates 50+ decisions, opens D51 by keyboard/click with D52/chat round-tri
   tableScroll.scrollLeft = 119;
   row51.focus();
   await user.keyboard('{Enter}');
-  await waitFor(() => expect(location.pathname).toBe('/task/g/t'));
+  await waitFor(() => expect(location.pathname).toBe('/task/G-1/T-1'));
   const detailParams = new URLSearchParams(location.search);
   expect(detailParams.get('from')).toBe('decisions');
   expect(detailParams.get('decision')).toBe('51');
@@ -281,7 +281,7 @@ it('paginates 50+ decisions, opens D51 by keyboard/click with D52/chat round-tri
 
   // Space activation also opens detail, and browser back preserves row focus, scroll and sort.
   await user.keyboard(' ');
-  await waitFor(() => expect(location.pathname).toBe('/task/g/t'));
+  await waitFor(() => expect(location.pathname).toBe('/task/G-1/T-1'));
   await act(async () => { history.back(); });
   await waitFor(() => expect(location.pathname).toBe('/decisions'));
   expect(decisionRowIds()).toEqual(['51', '52']);
@@ -291,7 +291,7 @@ it('paginates 50+ decisions, opens D51 by keyboard/click with D52/chat round-tri
 
   // When the opened row disappears before return, focus falls back to the table scroll region.
   await user.keyboard(' ');
-  await waitFor(() => expect(location.pathname).toBe('/task/g/t'));
+  await waitFor(() => expect(location.pathname).toBe('/task/G-1/T-1'));
   await user.click(within(screen.getByRole('region', { name: 'Task 상세' })).getByRole('tab', { name: '결정' }));
   f.updateA(rows => rows.filter(row => row.seq !== '51'));
   act(() => { f.store.tables({ project: 'A', tables: ['decisions'] }); });
@@ -328,7 +328,7 @@ it('retains rows and last-confirmed time on refresh error, updates on SSE tables
   // Switch project while A refresh is pending; header clears q/page, sends 1 GET for B, and discards late A success/error.
   for (const rejected of [false, true]) {
     await user.click(screen.getByRole('button', { name: /결정 Goal 필터$/ }));
-    await user.click(screen.getByRole('option', { name: 'g' }));
+    await user.click(screen.getByRole('option', { name: 'G-1' }));
     const search = screen.getByRole<HTMLInputElement>('searchbox', { name: '검색' });
     fireEvent.change(search, { target: { value: '응답에만 있는 말' } });
     await waitFor(() => expect(decisionRowIds()).toEqual(['100']));
@@ -413,9 +413,9 @@ it('restarts cancelled first reads on return, defers while hidden, coalesces in-
   expect(new URL(f.listReads().at(-1)!.path, 'http://fixture').searchParams.get('q')).toBe('응답에만 있는 말');
 
   // Direct off-page D and foreign-Task D URLs open in Task detail without first-page membership.
-  await act(async () => { history.pushState({}, '', '/task/g/t?source=A&project=A&from=decisions&decision=51'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await act(async () => { history.pushState({}, '', '/task/G-1/T-1?source=A&project=A&from=decisions&decision=51'); window.dispatchEvent(new PopStateEvent('popstate')); });
   await screen.findByText(/D 전문 51/);
-  await act(async () => { history.pushState({}, '', '/task/g/t?source=A&project=A&from=decisions&decision=55'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await act(async () => { history.pushState({}, '', '/task/G-1/T-1?source=A&project=A&from=decisions&decision=55'); window.dispatchEvent(new PopStateEvent('popstate')); });
   await screen.findByText('다른 Task의 결정입니다.');
 
   f.updateA(() => []);
@@ -426,7 +426,7 @@ it('restarts cancelled first reads on return, defers while hidden, coalesces in-
 });
 
 it('re-runs a full decision-tab refresh cancelled by Activity detach on return without a new tables signal', async () => {
-  const f = createDecisionsFixture('/task/g/t?source=A&project=A&from=decisions&decision=51', 5);
+  const f = createDecisionsFixture('/task/G-1/T-1?source=A&project=A&from=decisions&decision=51', 5);
   const detailRegion = screen.getByRole('region', { name: 'Task 상세' });
   const panel = within(detailRegion).getByRole('tabpanel', { name: '결정' });
   await within(panel).findByText(/D 전문 51/);
@@ -460,7 +460,7 @@ it('re-runs a full decision-tab refresh cancelled by Activity detach on return w
   });
   await within(returnedPanel).findByText(/복귀 후 본문 갱신/);
   await act(async () => {
-    heldList.resolve(Response.json({ project: 'A', rows: [makeDecision(51, { choice: '취소된 옛 목록' })], total: 1, page: 1, goal_options: ['g'] }));
+    heldList.resolve(Response.json({ project: 'A', rows: [makeDecision(51, { choice: '취소된 옛 목록' })], total: 1, page: 1, goal_options: ['G-1'] }));
     heldDetail.resolve(Response.json(makeDecision(51, { reason: '취소된 옛 본문' })));
   });
   expect(within(returnedPanel).getByRole('button', { name: /D51/ }).textContent).toContain('복귀 후 목록 갱신');

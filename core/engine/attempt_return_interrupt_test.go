@@ -19,20 +19,20 @@ func checkAttemptReturnImplementStop(t *testing.T) {
 }
 
 func checkImplementStopRow(t *testing.T, entry string) {
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"one"}}, {ID: "t2", Touches: []string{"two"}}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "T-1", Touches: []string{"one"}}, {ID: "T-2", Touches: []string{"two"}}}, nil)
 	designOK(t, f.e.Reset(f.ctx))
 	stopped := make(chan error, 1)
 	stop := func() {
 		control, err := f.db.ExecutionControl(f.ctx)
 		if err == nil {
-			_, err = f.db.SelectExecution(f.ctx, store.ExecutionRequest{Action: "stop", Scope: "task", Target: "g1/t1", ExpectedGeneration: control.Generation})
+			_, err = f.db.SelectExecution(f.ctx, store.ExecutionRequest{Action: "stop", Scope: "task", Target: "G-1/T-1", ExpectedGeneration: control.Generation})
 		}
 		stopped <- err
 	}
 	if entry == "request writer" {
 		f.e.beforeAttempt = stop
 	} else {
-		f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		f.provider.set("T-1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 			stop()
 			if ctx.Err() != nil {
 				t.Error("management canceled before implementation observed stop", ctx.Err())
@@ -40,9 +40,9 @@ func checkImplementStopRow(t *testing.T, entry string) {
 			return response(toolCall("wait_answer", map[string]any{})), nil
 		})
 	}
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	designOK(t, f.e.start(f.ctx, ref(f.task("t1"))))
-	job := f.e.active[taskKey{"g1", "t1"}]
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	designOK(t, f.e.start(f.ctx, ref(f.task("T-1"))))
+	job := f.e.active[taskKey{"G-1", "T-1"}]
 	designOK(t, awaitSignal(t, f.waitCtx, stopped))
 	awaitAttempt(f, job)
 	out := <-job.done
@@ -52,11 +52,11 @@ func checkImplementStopRow(t *testing.T, entry string) {
 	}
 	f.e.beforeAttempt = nil
 	f.tick()
-	if task := f.task("t1"); task.Status != graph.Paused || task.PauseReason != graph.UserStop || task.Attempt != 1 {
+	if task := f.task("T-1"); task.Status != graph.Paused || task.PauseReason != graph.UserStop || task.Attempt != 1 {
 		t.Fatal("implementation stop was not collected as paused", task)
 	}
-	f.until(func() bool { return f.task("t2").Status == graph.Done })
-	runs := runsAt(f.runs("t1"), "implement")
+	f.until(func() bool { return f.task("T-2").Status == graph.Done })
+	runs := runsAt(f.runs("T-1"), "implement")
 	if len(runs) != 1 || runs[0].Status != "interrupted" || runs[0].Failure != graph.Interrupted {
 		t.Fatal("stop did not terminate the actual implement run", runs)
 	}
@@ -64,7 +64,7 @@ func checkImplementStopRow(t *testing.T, entry string) {
 	if entry == "wait_answer" {
 		want = 1
 	}
-	if f.provider.count("t1/implementer") != want || f.provider.count("t1/reviewer") != 0 {
+	if f.provider.count("T-1/implementer") != want || f.provider.count("T-1/reviewer") != 0 {
 		t.Fatal("stop dispatched another implementation or judgment")
 	}
 	checkAttemptReturnNoChoice(t, f)
@@ -90,13 +90,13 @@ func checkAttemptReturnPublication(t *testing.T) {
 		return f.git.Fetch(ctx, remote, branch)
 	}
 	f.e.deps.Git = g
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	designOK(t, f.e.start(f.ctx, ref(f.task("t1"))))
-	job := f.e.active[taskKey{"g1", "t1"}]
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	designOK(t, f.e.start(f.ctx, ref(f.task("T-1"))))
+	job := f.e.active[taskKey{"G-1", "T-1"}]
 	awaitAttempt(f, job)
 	out := <-job.done
 	job.done <- out
-	merges := runsAt(f.runs("t1"), "merge")
+	merges := runsAt(f.runs("T-1"), "merge")
 	if len(merges) != 1 || merges[0].Status != "interrupted" || !strings.Contains(merges[0].Result, `"publication_unknown":true`) {
 		t.Fatal("fixture did not reach actual uncertain publication", merges)
 	}
@@ -104,21 +104,21 @@ func checkAttemptReturnPublication(t *testing.T) {
 		t.Fatal("publication uncertainty became a failure judgment", out)
 	}
 	designOK(t, f.e.collect(f.ctx))
-	if f.task("t1").Status != graph.ReadyStatus {
-		t.Fatal("uncertain publication blocked admission", f.task("t1"))
+	if f.task("T-1").Status != graph.ReadyStatus {
+		t.Fatal("uncertain publication blocked admission", f.task("T-1"))
 	}
 	checkAttemptReturnNoChoice(t, f)
 	unavailable = false
 	f.done()
 	assertPublishedRange(t, f, f.base, next)
-	if pushes != 1 || f.provider.count("t1/implementer") != 1 || f.provider.count("t1/reviewer") != 1 {
+	if pushes != 1 || f.provider.count("T-1/implementer") != 1 || f.provider.count("T-1/reviewer") != 1 {
 		t.Fatal("publication was reimplemented, rejudged or republished", pushes)
 	}
 	checkAttemptReturnNoChoice(t, f)
 }
 
 func checkAttemptReturnNoChoice(t *testing.T, f *fixture) {
-	for _, run := range f.runs("t1") {
+	for _, run := range f.runs("T-1") {
 		if run.Attempt != 1 {
 			t.Fatal("nonconsuming result created another attempt", run)
 		}
@@ -135,7 +135,7 @@ func checkAttemptReturnNoChoice(t *testing.T, f *fixture) {
 	}
 	cycles, err := f.db.FailureChoiceNotices(f.ctx)
 	designOK(t, err)
-	decisions, err := f.db.Decisions(f.ctx, ref(f.task("t1")))
+	decisions, err := f.db.Decisions(f.ctx, ref(f.task("T-1")))
 	designOK(t, err)
 	if len(cycles) != 0 || len(decisions) != 0 {
 		t.Fatal("nonconsuming result recorded rotation or decisions", cycles, decisions)

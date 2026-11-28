@@ -65,7 +65,7 @@ func checkTaskContextAnswerStatus(t *testing.T, mode string) {
 		turn = queueDesign(t, f, chat, "current status?")
 		interruptTaskContext(t, f, turn, first)
 	}
-	designOK(t, f.db.Tell(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "confirmed first only", "human"))
+	designOK(t, f.db.Tell(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, "confirmed first only", "human"))
 	_, rows, err := f.db.DesignChatSnapshot(f.ctx, chat)
 	designOK(t, err)
 	if rows[0].TaskAnswerInput == 0 || rows[1].TaskAnswerInput != 0 {
@@ -100,16 +100,16 @@ func checkTaskContextAnswerStatus(t *testing.T, mode string) {
 }
 
 func newTaskContext(t *testing.T) (*fixture, int64, int64) {
-	f, chat := newAssistantFixture(t, graph.Task{ID: "t1", Touches: []string{"one"}})
-	executionSQL(t, f, `UPDATE tasks SET status='paused',pause_reason='user_stop',attempt=1,execution_selected=0 WHERE goal_id='g1' AND id='t1'`)
-	executionSQL(t, f, `UPDATE design_chats SET goal_id='g1' WHERE id=?`, chat)
-	path, branch := f.e.taskTree(f.task("t1"), 1)
+	f, chat := newAssistantFixture(t, graph.Task{ID: "T-1", Touches: []string{"one"}})
+	executionSQL(t, f, `UPDATE tasks SET status='paused',pause_reason='user_stop',attempt=1,execution_selected=0 WHERE goal_id='G-1' AND id='T-1'`)
+	executionSQL(t, f, `UPDATE design_chats SET goal_id='G-1' WHERE id=?`, chat)
+	path, branch := f.e.taskTree(f.task("T-1"), 1)
 	designOK(t, f.git.AddWorktree(f.ctx, path, branch, f.base))
 	designOK(t, os.WriteFile(path+".owner", []byte(branch), 0600))
-	prepare, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "prepare", Worktree: path, StartedAt: f.clock.Now()})
+	prepare, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Round: 1, Stage: "prepare", Worktree: path, StartedAt: f.clock.Now()})
 	designOK(t, err)
 	designOK(t, f.db.FinishRun(f.ctx, prepare, "succeeded", "", fmt.Sprintf(`{"base_commit":%q}`, f.base), f.clock.Now()))
-	parent, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "implement", Worktree: path, BaseCommit: f.base, StartedAt: f.clock.Now()})
+	parent, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Round: 1, Stage: "implement", Worktree: path, BaseCommit: f.base, StartedAt: f.clock.Now()})
 	designOK(t, err)
 	return f, chat, parent
 }
@@ -123,10 +123,10 @@ func addTaskContextQuestion(t *testing.T, f *fixture, chat, parent int64) int64 
 	designOK(t, err)
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":"choice needed","instruction":"choose","reason":"human decision"}`, event.Seq)
 	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", result, f.clock.Now()))
-	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
+	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	designOK(t, err)
 	seq := questions[len(questions)-1].Seq
-	id, turn, err := f.db.CompleteTaskQuestion(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, seq, taskContextModel, "sandbox", taskContextBody, f.clock.Now())
+	id, turn, err := f.db.CompleteTaskQuestion(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, seq, taskContextModel, "sandbox", taskContextBody, f.clock.Now())
 	designOK(t, err)
 	if id != chat {
 		t.Fatal("question did not reuse Goal room", id, chat)
@@ -159,7 +159,7 @@ func checkTaskChatContext(t *testing.T, mode string) {
 	}
 	seq := addTaskContextQuestion(t, f, chat, parent)
 	if mode == "unlinked question history" {
-		designOK(t, f.db.Tell(f.ctx, ref(f.task("t1")), "confirmed result", "human"))
+		designOK(t, f.db.Tell(f.ctx, ref(f.task("T-1")), "confirmed result", "human"))
 		executionSQL(t, f, `UPDATE design_chats SET goal_id=NULL WHERE id=?`, chat)
 	}
 	if mode == "manual" || mode == "automatic" {
@@ -219,7 +219,7 @@ func assertTaskContextPacketMode(t *testing.T, f *fixture, first, turn store.Des
 }
 
 func assertTaskContextMaterial(t *testing.T, text string, seq int64) {
-	heading := fmt.Sprintf("다른 agent 자료 · Task g1/t1 · 질문 seq %d", seq)
+	heading := fmt.Sprintf("다른 agent 자료 · Task G-1/T-1 · 질문 seq %d", seq)
 	requireText(t, text, heading, "사용자 요청이나 설계자의 과거 답이 아니다.", taskContextBody)
 	if strings.Contains(text, "Theora: "+taskContextBody) || strings.Contains(text, "사용자: "+taskContextBody) {
 		t.Error("question was promoted to a user request or designer answer")
@@ -323,7 +323,7 @@ func runTaskContextActions(t *testing.T, f *fixture, turn store.DesignTurn) code
 			requests <- req
 			return response(toolCall("write_file", map[string]any{"path": path, "content": "unapproved memory"})), nil
 		case 2:
-			return response(toolCall("run", map[string]any{"argv": []string{"theora", "task", "tell", "g1/t1", "fix the cause"}, "cwd": f.dir, "outside": true})), nil
+			return response(toolCall("run", map[string]any{"argv": []string{"theora", "task", "tell", "G-1/T-1", "fix the cause"}, "cwd": f.dir, "outside": true})), nil
 		default:
 			return designAnswer(req, "protected answer"), nil
 		}
@@ -334,7 +334,7 @@ func runTaskContextActions(t *testing.T, f *fixture, turn store.DesignTurn) code
 		t.Fatal("wrong memory approval", ask)
 	}
 	flagged := answerAssistantAsk(t, f, clock, "deny")
-	if briefJSON(flagged.Argv) != briefJSON([]string{"theora", "task", "tell", "g1/t1", "fix the cause"}) {
+	if briefJSON(flagged.Argv) != briefJSON([]string{"theora", "task", "tell", "G-1/T-1", "fix the cause"}) {
 		t.Fatal("wrong flagged command approval", flagged)
 	}
 	finishDesigner(t, f)

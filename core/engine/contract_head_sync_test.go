@@ -44,7 +44,7 @@ func leaveWorktree(t *testing.T, f *fixture, a *attemptState, file, state, head 
 	if err := os.WriteFile(path, []byte("candidate\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	candidate, err := f.git.Capture(f.ctx, a.worktree, gitops.Message{Summary: "candidate", Task: "g1/t1", Attempt: 1, Round: 1})
+	candidate, err := f.git.Capture(f.ctx, a.worktree, gitops.Message{Summary: "candidate", Task: "G-1/T-1", Attempt: 1, Round: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

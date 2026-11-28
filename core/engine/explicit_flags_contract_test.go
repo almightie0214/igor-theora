@@ -24,26 +24,26 @@ func bubbleExplicitGoalAndReviewFlags(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 
-	// Custom-ID GoalReview task (NOT "goal-review") runs full goal_review -> fix -> pass with goal_assets.
+	// GoalReview task with numeric ID (NOT "goal-review") runs full goal_review -> fix -> pass with goal_assets.
 	f := newFixture(t, nil, nil)
-	f.goalID = "custom-goal"
+	f.goalID = "G-2"
 	tasks := []graph.Task{
-		{GoalID: "custom-goal", ID: "t1", Title: "T1", Spec: "Implement t1", Status: graph.ReadyStatus, Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}},
-		{GoalID: "custom-goal", ID: "t2", Title: "T2", Spec: "Implement t2", Status: graph.ReadyStatus, Touches: []string{"t2.txt"}, Allowed: []string{"t2.txt"}},
-		{GoalID: "custom-goal", ID: "final-check", Title: "Goal 최종 검토", Spec: "Review all", Status: graph.Pending, Touches: []string{"t1.txt", "t2.txt"}, Allowed: []string{"t1.txt", "t2.txt"}, GoalReview: true},
+		{GoalID: "G-2", ID: "T-1", Title: "T1", Spec: "Implement T-1", Status: graph.ReadyStatus, Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}},
+		{GoalID: "G-2", ID: "T-2", Title: "T2", Spec: "Implement T-2", Status: graph.ReadyStatus, Touches: []string{"t2.txt"}, Allowed: []string{"t2.txt"}},
+		{GoalID: "G-2", ID: "T-3", Title: "Goal 최종 검토", Spec: "Review all", Status: graph.Pending, Touches: []string{"t1.txt", "t2.txt"}, Allowed: []string{"t1.txt", "t2.txt"}, GoalReview: true},
 	}
 	edges := []graph.Edge{
-		{GoalID: "custom-goal", From: "t1", To: "final-check"},
-		{GoalID: "custom-goal", From: "t2", To: "final-check"},
+		{GoalID: "G-2", From: "T-1", To: "T-3"},
+		{GoalID: "G-2", From: "T-2", To: "T-3"},
 	}
-	designOK(t, f.db.AddGoal(f.ctx, graph.Goal{ID: "custom-goal", Title: "Custom Goal", Spec: "Goal spec"}, tasks, edges))
+	designOK(t, f.db.AddGoal(f.ctx, graph.Goal{ID: "G-2", Title: "Custom Goal", Spec: "Goal spec"}, tasks, edges))
 	ctrl, err := f.db.ExecutionControl(f.ctx)
 	designOK(t, err)
-	_, err = f.db.SelectExecution(f.ctx, store.ExecutionRequest{Scope: "goal", Action: "start", Target: "custom-goal", ExpectedGeneration: ctrl.Generation})
+	_, err = f.db.SelectExecution(f.ctx, store.ExecutionRequest{Scope: "goal", Action: "start", Target: "G-2", ExpectedGeneration: ctrl.Generation})
 	designOK(t, err)
 
-	// t1 saves a skill candidate so goalFixAssets builds a review asset root under final-check/reviews/.
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	// t1 saves a skill candidate so goalFixAssets builds a review asset root under T-3/reviews/.
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(
 				toolCall("write_file", map[string]any{"path": "t1.txt", "content": "one\n"}),
@@ -52,18 +52,18 @@ func bubbleExplicitGoalAndReviewFlags(t *testing.T) {
 		}
 		return response(toolCall("submit", map[string]any{"summary": "t1 done", "tests_run": []string{}})), nil
 	})
-	f.provider.set("t2/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-2/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return writeSubmit("t2.txt", "two\n"), nil
 	})
 	var reviewPacket, fixImplPacket string
-	f.provider.set("final-check/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if strings.Contains(req.Items[0].Text, "# Goal review\n") {
 			reviewPacket = requestText(req)
 			return goalFileFindings("t1.txt"), nil
 		}
 		return passPacketReview(req), nil
 	})
-	f.provider.set("final-check/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-3/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			fixImplPacket = requestText(req)
 		}
@@ -78,22 +78,22 @@ func bubbleExplicitGoalAndReviewFlags(t *testing.T) {
 	})
 
 	f.done()
-	got := f.task("final-check")
+	got := f.task("T-3")
 	if got.Status != graph.Done || !got.GoalReview {
-		t.Fatalf("custom GoalReview task did not complete: %+v", got)
+		t.Fatalf("GoalReview task did not complete: %+v", got)
 	}
-	if !strings.Contains(reviewPacket, "ID: final-check") || strings.Contains(reviewPacket, "ID: goal-review") {
+	if !strings.Contains(reviewPacket, "ID: T-3") || strings.Contains(reviewPacket, "ID: goal-review") {
 		t.Fatalf("goalReviewPacket used wrong ID: %s", reviewPacket)
 	}
 	if !strings.Contains(fixImplPacket, "# Goal review evidence") {
-		t.Fatalf("implementAssetSpec omitted Goal review evidence for custom-ID review task; packet=%q", fixImplPacket)
+		t.Fatalf("implementAssetSpec omitted Goal review evidence for GoalReview task; packet=%q", fixImplPacket)
 	}
-	reviewsDir := filepath.Join(f.dir, ".theora", "agent-assets", "custom-goal", "final-check", "reviews")
+	reviewsDir := filepath.Join(f.dir, ".theora", "agent-assets", "G-2", "T-3", "reviews")
 	entries, err := os.ReadDir(reviewsDir)
 	if err != nil || len(entries) == 0 {
-		t.Fatalf("goalFixAssets did not write under final-check/reviews: err=%v entries=%v", err, entries)
+		t.Fatalf("goalFixAssets did not write under T-3/reviews: err=%v entries=%v", err, entries)
 	}
-	if _, err := os.Stat(filepath.Join(f.dir, ".theora", "agent-assets", "custom-goal", "goal-review")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(f.dir, ".theora", "agent-assets", "G-2", "goal-review")); !os.IsNotExist(err) {
 		t.Fatalf("hardcoded goal-review asset path still created: %v", err)
 	}
 }
@@ -106,12 +106,12 @@ func TestDraftCrossReviewWidth(t *testing.T) {
 		warn bool
 	}{
 		{
-			name: "unregistered draft depending on custom-ID cross-goal review task",
+			name: "unregistered draft depending on cross-goal review task",
 			card: map[string]any{
-				"id": "next", "title": "Next", "spec": "Next spec",
+				"title": "Next", "spec": "Next spec",
 				"tasks": []any{
-					map[string]any{"id": "t1", "title": "T1", "spec": "s", "touches": []string{"core/x.go"}, "deps": []string{"prior/final-check"}},
-					map[string]any{"id": "t2", "title": "T2", "spec": "s", "touches": []string{"core/y.go"}, "deps": []string{"prior/build"}},
+					map[string]any{"title": "T1", "spec": "s", "touches": []string{"core/x.go"}, "deps": []string{"G-2/T-2"}},
+					map[string]any{"title": "T2", "spec": "s", "touches": []string{"core/y.go"}, "deps": []string{"G-2/T-1"}},
 				},
 			},
 			want: "warning: width: tasks 2 chain 1 start 0 review-deps 1",
@@ -120,23 +120,23 @@ func TestDraftCrossReviewWidth(t *testing.T) {
 		{
 			name: "unregistered draft depending only on ordinary cross-goal task",
 			card: map[string]any{
-				"id": "clean", "title": "Clean", "spec": "Clean spec",
+				"title": "Clean", "spec": "Clean spec",
 				"tasks": []any{
-					map[string]any{"id": "t1", "title": "T1", "spec": "s", "touches": []string{"core/x.go"}, "deps": []string{"prior/build"}},
-					map[string]any{"id": "t2", "title": "T2", "spec": "s", "touches": []string{"core/y.go"}},
+					map[string]any{"title": "T1", "spec": "s", "touches": []string{"core/x.go"}, "deps": []string{"G-2/T-1"}},
+					map[string]any{"title": "T2", "spec": "s", "touches": []string{"core/y.go"}},
 				},
 			},
 			want: "width: tasks 2 chain 1 start 1 review-deps 0",
 			warn: false,
 		},
 		{
-			name: "registered Goal update draft excludes own custom-ID review task and counts cross-goal review dep",
+			name: "registered Goal update draft excludes own review task and counts cross-goal review dep",
 			card: map[string]any{
-				"id": "existing", "title": "Existing updated", "spec": "Existing spec",
+				"id": "G-3", "title": "Existing updated", "spec": "Existing spec",
 				"tasks": []any{
-					map[string]any{"id": "a", "title": "A", "spec": "A", "touches": []string{"core/b.go"}},
-					map[string]any{"id": "b", "title": "B", "spec": "B", "touches": []string{"core/c.go"}, "deps": []string{"prior/final-check"}},
-					map[string]any{"id": "rev", "title": "Goal 최종 검토", "spec": "Review", "touches": []string{"core/"}, "deps": []string{"a", "b"}},
+					map[string]any{"id": "T-3", "title": "A", "spec": "A", "touches": []string{"core/b.go"}},
+					map[string]any{"title": "B", "spec": "B", "touches": []string{"core/c.go"}, "deps": []string{"G-2/T-2"}},
+					map[string]any{"id": "T-4", "title": "Goal 최종 검토", "spec": "Review", "touches": []string{"core/"}, "deps": []string{"T-3", "2"}},
 				},
 			},
 			want: "warning: width: tasks 2 chain 1 start 1 review-deps 1",
@@ -157,15 +157,15 @@ func TestDraftCrossReviewWidth(t *testing.T) {
 func seedDraftWidthGoals(t *testing.T, f *fixture) {
 	t.Helper()
 	priorTasks := []graph.Task{
-		{GoalID: "prior", ID: "build", Title: "Build", Spec: "Build", Status: graph.ReadyStatus, Touches: []string{"core/a.go"}, Allowed: []string{"core/"}},
-		{GoalID: "prior", ID: "final-check", Title: "Goal 최종 검토", Spec: "Review", Status: graph.Pending, Touches: []string{"core/"}, Allowed: []string{"core/"}, GoalReview: true},
+		{GoalID: "G-2", ID: "T-1", Title: "Build", Spec: "Build", Status: graph.ReadyStatus, Touches: []string{"core/a.go"}, Allowed: []string{"core/"}},
+		{GoalID: "G-2", ID: "T-2", Title: "Goal 최종 검토", Spec: "Review", Status: graph.Pending, Touches: []string{"core/"}, Allowed: []string{"core/"}, GoalReview: true},
 	}
-	designOK(t, f.db.AddGoal(f.ctx, graph.Goal{ID: "prior", Title: "Prior", Spec: "Prior"}, priorTasks, []graph.Edge{{GoalID: "prior", From: "build", To: "final-check"}}))
+	designOK(t, f.db.AddGoal(f.ctx, graph.Goal{ID: "G-2", Title: "Prior", Spec: "Prior"}, priorTasks, []graph.Edge{{GoalID: "G-2", From: "T-1", To: "T-2"}}))
 	existingTasks := []graph.Task{
-		{GoalID: "existing", ID: "a", Title: "A", Spec: "A", Status: graph.ReadyStatus, Touches: []string{"core/b.go"}, Allowed: []string{"core/"}},
-		{GoalID: "existing", ID: "rev", Title: "Goal 최종 검토", Spec: "Review", Status: graph.Pending, Touches: []string{"core/"}, Allowed: []string{"core/"}, GoalReview: true},
+		{GoalID: "G-3", ID: "T-3", Title: "A", Spec: "A", Status: graph.ReadyStatus, Touches: []string{"core/b.go"}, Allowed: []string{"core/"}},
+		{GoalID: "G-3", ID: "T-4", Title: "Goal 최종 검토", Spec: "Review", Status: graph.Pending, Touches: []string{"core/"}, Allowed: []string{"core/"}, GoalReview: true},
 	}
-	designOK(t, f.db.AddGoal(f.ctx, graph.Goal{ID: "existing", Title: "Existing", Spec: "Existing"}, existingTasks, []graph.Edge{{GoalID: "existing", From: "a", To: "rev"}}))
+	designOK(t, f.db.AddGoal(f.ctx, graph.Goal{ID: "G-3", Title: "Existing", Spec: "Existing"}, existingTasks, []graph.Edge{{GoalID: "G-3", From: "T-3", To: "T-4"}}))
 }
 
 func checkDraftWidthMatchesPacket(t *testing.T, f *fixture, card map[string]any, want string, warn bool) {

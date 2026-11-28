@@ -57,8 +57,8 @@ func TestReviewCurrentTask(t *testing.T) {
 }
 
 func checkCurrentReviewFile(t *testing.T, file string) {
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}}}, nil)
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f := newFixture(t, []graph.Task{{ID: "T-1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}}}, nil)
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("submit_review", agent.Review{Verdict: "pass", Summary: "Checked", Prior: []agent.PriorFinding{}, Findings: []agent.Finding{{Severity: "minor", File: file, Summary: "Follow-up", Reason: "Evidence"}}})), nil
 		}
@@ -70,19 +70,19 @@ func checkCurrentReviewFile(t *testing.T, file string) {
 		return passReview(), nil
 	})
 	f.done()
-	if f.provider.count("t1/reviewer") != 2 || len(runsAt(f.runs("t1"), "implement")) != 1 {
-		t.Fatalf("invalid file was not corrected within the review: %+v", f.runs("t1"))
+	if f.provider.count("T-1/reviewer") != 2 || len(runsAt(f.runs("T-1"), "implement")) != 1 {
+		t.Fatalf("invalid file was not corrected within the review: %+v", f.runs("T-1"))
 	}
 }
 
 func checkReviewCurrentTask(t *testing.T, name string) {
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "T-1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}}}, nil)
 	a, err := seedCurrentReview(t, f, name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	reviewed := false
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		reviewed = true
 		checkCurrentReviewRequest(t, req, a, name)
 		return passPacketReview(req), nil
@@ -90,14 +90,14 @@ func checkReviewCurrentTask(t *testing.T, name string) {
 	if err := f.e.roundStages(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	if !reviewed || len(runsAt(f.runs("t1"), "review")) != 1 {
+	if !reviewed || len(runsAt(f.runs("T-1"), "review")) != 1 {
 		t.Fatal("restarted attempt did not complete its reviewer request")
 	}
 }
 
 func checkCurrentReviewScope(t *testing.T, file string, changed, blocking bool) {
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}}}, nil)
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f := newFixture(t, []graph.Task{{ID: "T-1", Touches: []string{"t1.txt"}, Allowed: []string{"t1.txt"}}}, nil)
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			initial := "t1.txt"
 			if file == "t1.txt" {
@@ -115,7 +115,7 @@ func checkCurrentReviewScope(t *testing.T, file string, changed, blocking bool) 
 			"dispositions": []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "Verified fixture requirement"}},
 		})), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		finding := agent.Finding{Severity: "minor", File: file, Summary: "Scope defect", Reason: "Needs evidence"}
 		if n == 0 {
 			return response(toolCall("submit_review", agent.Review{Verdict: "pass", Findings: []agent.Finding{finding}, Summary: "Checked", Prior: []agent.PriorFinding{}})), nil
@@ -132,10 +132,10 @@ func checkCurrentReviewScope(t *testing.T, file string, changed, blocking bool) 
 	if blocking {
 		wantRounds = 2
 	}
-	runs := f.runs("t1")
+	runs := f.runs("T-1")
 	implements, reviews := runsAt(runs, "implement"), runsAt(runs, "review")
-	if len(implements) != wantRounds || len(reviews) != wantRounds || f.task("t1").Attempt != 1 {
-		t.Fatalf("scope review rounds: implement=%+v review=%+v task=%+v", implements, reviews, f.task("t1"))
+	if len(implements) != wantRounds || len(reviews) != wantRounds || f.task("T-1").Attempt != 1 {
+		t.Fatalf("scope review rounds: implement=%+v review=%+v task=%+v", implements, reviews, f.task("T-1"))
 	}
 	if blocking && (reviews[0].Failure != graph.ReviewRejected || implements[1].Round != 2) {
 		t.Fatalf("blocking submission did not open a fix round: %+v", runs)
@@ -143,7 +143,7 @@ func checkCurrentReviewScope(t *testing.T, file string, changed, blocking bool) 
 }
 
 func seedCurrentReview(t *testing.T, f *fixture, name string) (*attemptState, error) {
-	_, original := seedTaskImplementRun(t, f, "t1")
+	_, original := seedTaskImplementRun(t, f, "T-1")
 	if err := f.db.Tell(f.ctx, ref(original.task), "Only t1.txt is authorized", "human"); err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func seedCurrentReview(t *testing.T, f *fixture, name string) (*attemptState, er
 		t.Fatal(err)
 	}
 	if name == "updated_scope" {
-		patch := `{"id":"g1","update":[{"id":"t1","title":"Expanded task","spec":"Allow the approved companion change","allowed":["t1.txt","approved.txt"],"touches":["t1.txt","approved.txt"]}]}`
+		patch := `{"id":"G-1","update":[{"id":"T-1","title":"Expanded task","spec":"Allow the approved companion change","allowed":["t1.txt","approved.txt"],"touches":["t1.txt","approved.txt"]}]}`
 		if _, err := f.db.UpdateGoal(f.ctx, []byte(patch), "human"); err != nil {
 			t.Fatal(err)
 		}
@@ -169,7 +169,7 @@ func seedCurrentReview(t *testing.T, f *fixture, name string) (*attemptState, er
 		}
 	}
 	f.e = New(f.e.deps)
-	a, err := f.e.resume(f.ctx, f.task("t1"))
+	a, err := f.e.resume(f.ctx, f.task("T-1"))
 	if err != nil || a == nil {
 		t.Fatalf("restart: %v", err)
 	}
@@ -181,18 +181,18 @@ func seedCurrentReview(t *testing.T, f *fixture, name string) (*attemptState, er
 
 func checkCurrentReviewRequest(t *testing.T, req codex.Request, a *attemptState, name string) {
 	packet := req.Items[0].Text
-	requireText(t, packet, "# Goal", "ID: t1", "base_commit: "+a.base, "Diff: "+a.base+".."+a.candidate, "# Finish", "submit_review")
+	requireText(t, packet, "# Goal", "ID: T-1", "base_commit: "+a.base, "Diff: "+a.base+".."+a.candidate, "# Finish", "submit_review")
 	if name == "updated_scope" {
 		requireText(t, packet, "Title: Expanded task", "Allow the approved companion change", `Allowed paths: ["t1.txt","approved.txt"]`, "# Advisor history", "approved.txt is now authorized")
 		current, _, _ := strings.Cut(packet, "# Advisor history")
-		for _, old := range []string{"Implement t1", `Allowed paths: ["t1.txt"]`, "Only t1.txt is authorized"} {
+		for _, old := range []string{"Implement T-1", `Allowed paths: ["t1.txt"]`, "Only t1.txt is authorized"} {
 			if strings.Contains(current, old) {
 				t.Errorf("stale authority %q in reviewer packet: %s", old, packet)
 			}
 		}
 	}
 	if name == "unchanged_scope" {
-		requireText(t, packet, "Title: t1", "Implement t1", `Allowed paths: ["t1.txt"]`, "# Advisor history", "Only t1.txt is authorized")
+		requireText(t, packet, "Title: T-1", "Implement T-1", `Allowed paths: ["t1.txt"]`, "# Advisor history", "Only t1.txt is authorized")
 	}
 }
 
@@ -210,7 +210,7 @@ func checkReviewLineageAfterRestart(t *testing.T, failedStage string) {
 
 	f.e = New(f.deps)
 	designOK(t, f.e.Reset(f.ctx))
-	a, err := f.e.resume(f.ctx, f.task("t1"))
+	a, err := f.e.resume(f.ctx, f.task("T-1"))
 	if err != nil || a == nil || a.entry != "capture" || a.round != 3 {
 		t.Fatalf("restart from round 3 capture: %+v, %v", a, err)
 	}
@@ -222,7 +222,7 @@ func checkReviewLineageAfterRestart(t *testing.T, failedStage string) {
 		t.Errorf("resume restored the wrong findings: %+v", a.findings)
 	}
 	reviewed := false
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		reviewed = true
 		packet := req.Items[0].Text
 		requireText(t, packet, "Diff statistics:\nt1.txt", "# Implementer claims", "Implement task", "# Implementer checks\n\n(없음)")
@@ -249,7 +249,7 @@ func seedFailedReviewLineage(t *testing.T, f *fixture, failedStage string) {
 	a := seedSubmittedAttempt(t, f)
 	f.write(".theora/roles/cause/agent.md", "Judge only fixed causes.")
 	f.write(".theora/roles/cause/tools.md", "Use read-only tools and submit_cause.")
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if strings.Contains(req.Items[0].Text, "# Cause check") {
 			return causeReply(true), nil
 		}
@@ -262,7 +262,7 @@ func seedFailedReviewLineage(t *testing.T, f *fixture, failedStage string) {
 	a.entry = "capture"
 	recordLineageFailure(t, f, a, graph.ReviewRejected, "review")
 
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if currentRoundHasFindings(req) {
 			return lineageFixSubmit("broken\n"), nil
 		}
@@ -289,7 +289,7 @@ func checkReviewLineageAfterSwitch(t *testing.T) {
 	f.write(".theora/roles/cause/agent.md", "Judge only fixed causes.")
 	f.write(".theora/roles/cause/tools.md", "Use read-only tools and submit_cause.")
 	entered, release := make(chan struct{}), make(chan struct{})
-	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("t1.txt", "first\n"), nil
 		}
@@ -304,7 +304,7 @@ func checkReviewLineageAfterSwitch(t *testing.T) {
 		}
 		return lineageFixSubmit("fixed\n"), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		packet := req.Items[0].Text
 		if n == 0 {
 			return rejectReview(), nil
@@ -321,21 +321,21 @@ func checkReviewLineageAfterSwitch(t *testing.T) {
 	awaitSignal(t, f.waitCtx, entered)
 	s.pending = true
 	close(release)
-	awaitHeld(f, "t1", "implement")
+	awaitHeld(f, "T-1", "implement")
 	finishHeldReviewSwitch(t, f)
 
 	f.e = New(f.deps)
 	f.done()
-	runs := f.runs("t1")
+	runs := f.runs("T-1")
 	implements, reviews := runsAt(runs, "implement"), runsAt(runs, "review")
-	if len(implements) != 2 || len(reviews) != 2 || reviews[1].Status != "succeeded" || reviews[1].Round != 2 || reviews[1].Worktree != implements[1].Worktree || f.task("t1").Attempt != 1 {
+	if len(implements) != 2 || len(reviews) != 2 || reviews[1].Status != "succeeded" || reviews[1].Round != 2 || reviews[1].Worktree != implements[1].Worktree || f.task("T-1").Attempt != 1 {
 		t.Fatal("switch did not continue to review in the same round and worktree", runs)
 	}
 }
 
 func finishHeldReviewSwitch(t *testing.T, f *fixture) {
 	t.Helper()
-	if captures := runsAt(f.runs("t1"), "capture"); len(captures) != 1 || captures[0].Round != 1 {
+	if captures := runsAt(f.runs("T-1"), "capture"); len(captures) != 1 || captures[0].Round != 1 {
 		t.Fatal("held submission opened capture before switch", captures)
 	}
 	f.e.LockSwitch()
@@ -348,7 +348,7 @@ func finishHeldReviewSwitch(t *testing.T, f *fixture) {
 		t.Fatalf("held implementation did not allow a switch: safe=%t err=%v", safe, err)
 	}
 	designOK(t, f.e.Leave(f.ctx))
-	implements := runsAt(f.runs("t1"), "implement")
+	implements := runsAt(f.runs("T-1"), "implement")
 	if len(implements) != 2 || implements[1].Round != 2 || implements[1].Status != "interrupted" {
 		t.Fatal("switch did not record an interrupted fix round", implements)
 	}

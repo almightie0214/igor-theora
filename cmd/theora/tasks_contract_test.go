@@ -15,100 +15,110 @@ import (
 func caseGoalAddIsAllOrNothing(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
-	// Valid registration and duplicate rejection need no Git or gh executable.
+	// Valid registration and invalid rejection need no Git or gh executable.
 	t.Setenv("PATH", t.TempDir())
 	path := filepath.Join(dir, "goal.json")
-	for _, task := range []string{
-		`{"id":"Bad","title":"bad","spec":"bad","touches":["bad.txt"]}`,
-		`{"id":"t2","title":"bad","spec":"bad","touches":["bad.txt"],"deps":["missing"]}`,
-		`{"id":"t1","title":"duplicate","spec":"bad","touches":["bad.txt"]}`,
+	for _, card := range []string{
+		`{"id":"G-1","title":"goal","spec":"spec","tasks":[{"title":"valid","spec":"spec","touches":["t1.txt"]}]}`,
+		`{"title":"goal","spec":"spec","tasks":[{"title":"valid","spec":"spec","touches":["t1.txt"]},{"id":"T-2","title":"bad","spec":"bad","touches":["bad.txt"]}]}`,
+		`{"title":"goal","spec":"spec","tasks":[{"title":"valid","spec":"spec","touches":["t1.txt"]},{"title":"bad","spec":"bad","touches":["bad.txt"],"deps":["missing"]}]}`,
+		`{"title":"goal","spec":"spec","tasks":[{"title":"valid","spec":"spec","touches":["t1.txt"]},{"title":"bad","spec":"bad","touches":["bad.txt"],"deps":["9"]}]}`,
 	} {
-		writeTestFile(t, path, `{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"valid","spec":"spec","touches":["t1.txt"]},`+task+`]}`)
+		writeTestFile(t, path, card)
 		code, _, stderr := invoke(t, dir, "goal", "add", path)
 		goals, err := s.Goals(context.Background())
 		if code != 2 || len(goals) != 0 || err != nil || strings.Contains(stderr, "width:") {
 			t.Fatalf("invalid goal: %d %s; goals=%v err=%v", code, stderr, goals, err)
 		}
 	}
-	writeTestFile(t, path, `{"id":"g","title":"goal","spec":"spec","design":`+string(mustJSON(t, strings.Repeat("가", 24*1024)))+`,"tasks":[{"id":"t1","title":"valid","spec":"spec","touches":["t1.txt"]},{"id":"t2","title":"second","spec":"spec","touches":["t2.txt"],"deps":["t1"]}]}`)
+	writeTestFile(t, path, `{"title":"goal","spec":"spec","design":`+string(mustJSON(t, strings.Repeat("가", 24*1024)))+`,"tasks":[{"title":"valid","spec":"spec","touches":["t1.txt"]},{"title":"second","spec":"spec","touches":["t2.txt"],"deps":["1"]}]}`)
 	code, _, stderr := invoke(t, t.TempDir(), "--project", dir, "goal", "add", path)
-	if code != 0 || !strings.Contains(stderr, "WARN Goal g width: tasks 2 chain 2 start 1 review-deps 0\n") {
+	if code != 0 || !strings.Contains(stderr, "WARN Goal G-1 width: tasks 2 chain 2 start 1 review-deps 0\n") {
 		t.Fatalf("valid goal: %d %s", code, stderr)
 	}
 	t.Run("local card", func(t *testing.T) {
-		goal, err := s.Goal(context.Background(), "g")
+		goal, err := s.Goal(context.Background(), "G-1")
 		if err != nil || goal.Issue != 0 {
 			t.Fatal(goal, err)
 		}
 	})
-	code, _, stderr = invoke(t, dir, "goal", "add", path)
-	tasks, err := s.Tasks(context.Background(), "g")
-	if code != 1 || err != nil || len(tasks) != 3 || tasks[0].ID != "goal-review" || tasks[1].Status != graph.ReadyStatus || tasks[2].Status != graph.Pending || strings.Contains(stderr, "width:") {
-		t.Fatalf("duplicate/atomic graph: %d %v %v; %s", code, tasks, err, stderr)
+	tasks, err := s.Tasks(context.Background(), "G-1")
+	if err != nil || len(tasks) != 3 {
+		t.Fatalf("atomic graph: %v %v", tasks, err)
 	}
+	checkGoalAddAtomicTasks(t, tasks)
 	t.Run("console registration", func(t *testing.T) {
 		checkConsoleGoalAdd(t, readFileString(t, path), tasks)
 	})
 	t.Run("independent tasks", func(t *testing.T) {
-		writeTestFile(t, path, `{"id":"wide","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"first","spec":"spec","touches":["t1.txt"]},{"id":"t2","title":"second","spec":"spec","touches":["t2.txt"]}]}`)
+		writeTestFile(t, path, `{"title":"wide","spec":"spec","tasks":[{"title":"first","spec":"spec","touches":["t1.txt"]},{"title":"second","spec":"spec","touches":["t2.txt"]}]}`)
 		code, _, stderr := invoke(t, dir, "goal", "add", path)
-		if code != 0 || !strings.Contains(stderr, "Goal wide width: tasks 2 chain 1 start 2 review-deps 0\n") || strings.Contains(stderr, "WARN Goal wide width:") {
+		if code != 0 || !strings.Contains(stderr, "Goal G-2 width: tasks 2 chain 1 start 2 review-deps 0\n") || strings.Contains(stderr, "WARN Goal G-2 width:") {
 			t.Fatalf("independent goal: %d %s", code, stderr)
 		}
 	})
+}
+
+func checkGoalAddAtomicTasks(t *testing.T, tasks []graph.Task) {
+	t.Helper()
+	got := []any{tasks[0].ID, tasks[0].Status, tasks[1].ID, tasks[1].Status, tasks[2].ID, tasks[2].GoalReview}
+	want := []any{"T-1", graph.ReadyStatus, "T-2", graph.Pending, "T-3", true}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("atomic graph: %v", tasks)
+	}
 }
 
 func caseGoalCloseMarksRemainingTasks(t *testing.T) {
 	testHome(t)
 	dir, s := projectStore(t)
 	ctx := context.Background()
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"done","title":"done","spec":"spec","touches":["done.txt"]},{"id":"blocked","title":"blocked","spec":"spec","touches":["blocked.txt"]},{"id":"ready","title":"ready","spec":"spec","touches":["ready.txt"]},{"id":"pending","title":"pending","spec":"spec","touches":["pending.txt"],"deps":["blocked"]}]}`))
+	goal, tasks, edges, err := graph.ParseNewGoalSpec([]byte(`{"title":"goal","spec":"spec","tasks":[{"title":"done","spec":"spec","touches":["done.txt"]},{"title":"blocked","spec":"spec","touches":["blocked.txt"]},{"title":"ready","spec":"spec","touches":["ready.txt"]},{"title":"pending","spec":"spec","touches":["pending.txt"],"deps":["2"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+	if _, _, err := s.RegisterGoal(ctx, goal, tasks, edges); err != nil {
 		t.Fatal(err)
 	}
-	ref := func(id string) graph.TaskRef { return graph.TaskRef{GoalID: "g", ID: id} }
-	transitionTask(t, s, ref("done"), graph.Event{Kind: graph.AttemptStarted})
-	transitionTask(t, s, ref("done"), graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
-	transitionTask(t, s, ref("blocked"), graph.Event{Kind: graph.AttemptStarted})
-	compareSQL(t, compareDB(t, dir), "UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?", string(graph.GateFailed), "g", "blocked")
-	transitionTask(t, s, ref("ready"), graph.Event{Kind: graph.AttemptStarted})
+	ref := func(id string) graph.TaskRef { return graph.TaskRef{GoalID: "G-1", ID: id} }
+	transitionTask(t, s, ref("T-1"), graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, ref("T-1"), graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
+	transitionTask(t, s, ref("T-2"), graph.Event{Kind: graph.AttemptStarted})
+	compareSQL(t, compareDB(t, dir), "UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?", string(graph.GateFailed), "G-1", "T-2")
+	transitionTask(t, s, ref("T-3"), graph.Event{Kind: graph.AttemptStarted})
 	t.Run("running refuses atomically", func(t *testing.T) {
-		before, err := s.Tasks(ctx, "g")
+		before, err := s.Tasks(ctx, "G-1")
 		if err != nil {
 			t.Fatal(err)
 		}
-		code, out, stderr := invoke(t, dir, "goal", "close", "g", "replaced")
-		after, err := s.Tasks(ctx, "g")
+		code, out, stderr := invoke(t, dir, "goal", "close", "G-1", "replaced")
+		after, err := s.Tasks(ctx, "G-1")
 		if code != 1 || out != "" || !strings.Contains(stderr, "running task") || err != nil || !reflect.DeepEqual(before, after) {
 			t.Fatalf("running close: %d %q %s; after=%+v err=%v", code, out, stderr, after, err)
 		}
 	})
-	transitionTask(t, s, ref("ready"), graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted})
-	before, err := s.Tasks(ctx, "g")
+	transitionTask(t, s, ref("T-3"), graph.Event{Kind: graph.AttemptFailed, Failure: graph.Interrupted})
+	before, err := s.Tasks(ctx, "G-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	code, out, stderr := invoke(t, t.TempDir(), "--project", dir, "goal", "close", "g", "replaced by g2")
-	after, err := s.Tasks(ctx, "g")
+	code, out, stderr := invoke(t, t.TempDir(), "--project", dir, "goal", "close", "G-1", "replaced by G-2")
+	after, err := s.Tasks(ctx, "G-1")
 	if code != 0 || out != "Closed 4 tasks\n" || stderr != "" || err != nil || len(after) != len(before) {
 		t.Fatalf("close: %d %q %s; tasks=%+v err=%v", code, out, stderr, after, err)
 	}
 	for i, task := range before {
 		if task.Status != graph.Done {
-			task.Status, task.BlockedReason = graph.Blocked, "closed: replaced by g2"
+			task.Status, task.BlockedReason = graph.Blocked, "closed: replaced by G-2"
 		}
 		if !reflect.DeepEqual(task, after[i]) {
 			t.Fatalf("task %s: %+v, want %+v", task.ID, after[i], task)
 		}
 	}
 	t.Run("status displays closed", func(t *testing.T) {
-		code, out, stderr := invoke(t, dir, "status", "g")
+		code, out, stderr := invoke(t, dir, "status", "G-1")
 		out = strings.SplitN(out, "\n", 3)[2]
 		fields := strings.Fields(out)
-		if code != 0 || len(fields) < 10 || fields[7] != "G-1" || fields[8] != "g" || fields[9] != "closed" || stderr != "" {
+		if code != 0 || len(fields) < 10 || fields[7] != "G-1" || fields[8] != "goal" || fields[9] != "closed" || stderr != "" {
 			t.Fatalf("closed status: %d %q %s", code, out, stderr)
 		}
 	})
@@ -120,7 +130,7 @@ func caseGoalUpdateCommand(t *testing.T) {
 	ref := seedTask(t, s)
 	cwd := t.TempDir()
 	path := filepath.Join(cwd, "goal.json")
-	data := `{"id":"g","goal":{"title":"new goal","spec":"new goal spec"},"update":[{"id":"t","title":"new task","spec":"new task spec","touches":["t.txt"]}]}`
+	data := `{"id":"G-1","goal":{"title":"new goal","spec":"new goal spec"},"update":[{"id":"T-1","title":"new task","spec":"new task spec","touches":["t.txt"]}]}`
 	writeTestFile(t, path, data)
 	code, out, stderr := invoke(t, cwd, "--project", dir, "goal", "update", "goal.json")
 	task, err := s.Task(context.Background(), ref)
@@ -137,13 +147,13 @@ func caseGoalUpdateCommand(t *testing.T) {
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
 	t.Run("invalid updates", func(t *testing.T) {
 		for _, invalid := range []string{
-			strings.Replace(data, `"id":"g"`, `"id":"unknown"`, 1),
-			`{"id":"g","add":[{"id":"added","title":"added","spec":"added","touches":["added.txt"]}]}`,
-			`{"id":"g","tasks":[]}`,
+			strings.Replace(data, `"id":"G-1"`, `"id":"G-99"`, 1),
+			`{"id":"G-1","add":[{"title":"added","spec":"added","touches":["added.txt"]}]}`,
+			`{"id":"G-1","tasks":[]}`,
 			strings.Replace(data, "new task spec", "changed done task", 1),
 			strings.Replace(data, `"title":"new task"`, `"title":"changed done title"`, 1),
 			strings.Replace(data, `"touches":["t.txt"]`, `"touches":["core/store/"]`, 1),
-			strings.Replace(data, `"title":"new task"`, `"add_deps":["t"],"title":"new task"`, 1),
+			strings.Replace(data, `"title":"new task"`, `"add_deps":["T-1"],"title":"new task"`, 1),
 			`{bad json}`,
 		} {
 			writeTestFile(t, path, invalid)
@@ -182,7 +192,7 @@ func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 			transitionTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "replaced"})
 			path := filepath.Join(dir, ".theora", "data", "task.lock")
 			writeTestFile(t, path, "unused\n")
-			args := []string{"task", tc.command, "g/t"}
+			args := []string{"task", tc.command, "G-1/T-1"}
 			code, _, stderr := invoke(t, dir, args...)
 			t.Run("successful transition", func(t *testing.T) {
 				task, err := s.Task(context.Background(), ref)
@@ -230,12 +240,13 @@ func caseTaskReopenStates(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, s := projectStore(t)
-			data := `{"id":"g","title":"g","spec":"g","tasks":[{"id":"t","title":"t","spec":"t","touches":["t.txt"]}]}`
+			data := `{"title":"g","spec":"g","tasks":[{"title":"t","spec":"t","touches":["t.txt"]}]}`
+			ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 			if tc.dependencies {
-				data = `{"id":"g","title":"g","spec":"g","tasks":[{"id":"pre","title":"pre","spec":"pre","touches":["pre.txt"]},{"id":"t","title":"t","spec":"t","touches":["t.txt"],"deps":["pre"]}]}`
+				data = `{"title":"g","spec":"g","tasks":[{"title":"pre","spec":"pre","touches":["pre.txt"]},{"title":"t","spec":"t","touches":["t.txt"],"deps":["1"]}]}`
+				ref = graph.TaskRef{GoalID: "G-1", ID: "T-2"}
 			}
 			addSeqGoal(t, s, data)
-			ref := graph.TaskRef{GoalID: "g", ID: "t"}
 			switch tc.state {
 			case graph.Running, graph.Done, graph.Paused, graph.Blocked:
 				transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
@@ -253,7 +264,7 @@ func caseTaskReopenStates(t *testing.T) {
 			}
 			before, err := s.Task(t.Context(), ref)
 			designOK(t, err)
-			code, out, stderr := invoke(t, dir, "task", "reopen", "g/t")
+			code, out, stderr := invoke(t, dir, "task", "reopen", ref.GoalID+"/"+ref.ID)
 			after, err := s.Task(t.Context(), ref)
 			designOK(t, err)
 			if tc.want == "" {
@@ -283,7 +294,7 @@ func projectStore(t *testing.T) (string, *store.Store) {
 }
 
 func seedRun(t *testing.T, s *store.Store, stage string, round int) int64 {
-	id, err := s.StartRun(context.Background(), store.Run{GoalID: "g", TaskID: "t", Attempt: 1, Round: round, Stage: stage, StartedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)})
+	id, err := s.StartRun(context.Background(), store.Run{GoalID: "G-1", TaskID: "T-1", Attempt: 1, Round: round, Stage: stage, StartedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,14 +302,15 @@ func seedRun(t *testing.T, s *store.Store, stage string, round int) int64 {
 }
 
 func seedTask(t *testing.T, s *store.Store) graph.TaskRef {
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]}]}`))
+	goal, tasks, edges, err := graph.ParseNewGoalSpec([]byte(`{"title":"goal","spec":"spec","tasks":[{"title":"task","spec":"spec","touches":["t.txt"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddGoal(context.Background(), goal, tasks, edges); err != nil {
+	created, createdTasks, err := s.RegisterGoal(context.Background(), goal, tasks, edges)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return graph.TaskRef{GoalID: "g", ID: "t"}
+	return graph.TaskRef{GoalID: created.ID, ID: createdTasks[0].ID}
 }
 
 func transitionTask(t *testing.T, s *store.Store, ref graph.TaskRef, ev graph.Event) {

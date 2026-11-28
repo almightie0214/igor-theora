@@ -30,7 +30,7 @@ func newAnswerCacheFixture(t *testing.T) (*fixture, chan context.Context, chan c
 	entered := make(chan struct{}, 10)
 	f.deps.Clock = answerCacheClock{f.clock}
 	f.deps.Roles.Implementer.Provider = "claude"
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		sent <- req
 		r := response(toolCall("wait_answer", map[string]any{}))
 		if req.Refresh {
@@ -48,10 +48,10 @@ func newAnswerCacheFixture(t *testing.T) (*fixture, chan context.Context, chan c
 	}
 	awaitSignal(t, f.waitCtx, entered)
 	f.clock.advance(20 * time.Minute)
-	awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
+	awaitAttempt(f, f.e.active[taskKey{"G-1", "T-1"}])
 	f.e.deps.Clock = cacheClock{f.clock, waits}
 	f.tick()
-	if task := f.task("t1"); task.Status != graph.Paused || task.PauseReason != graph.AnswerWait {
+	if task := f.task("T-1"); task.Status != graph.Paused || task.PauseReason != graph.AnswerWait {
 		t.Fatal("wait did not release its slot", task)
 	}
 	if f.e.readWorkersActive() {

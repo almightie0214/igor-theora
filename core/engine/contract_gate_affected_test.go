@@ -45,7 +45,7 @@ func (g *progressGate) Run(ctx context.Context, dir string, args [][]string, opt
 	}
 	for i, command := range g.report.Commands {
 		opts.Observe(gate.Progress{Step: i + 1, Steps: len(g.report.Commands), Argv: command.Argv})
-		runs, err := f.db.Runs(ctx, graph.TaskRef{GoalID: f.goalID, ID: "t1"}, nil)
+		runs, err := f.db.Runs(ctx, graph.TaskRef{GoalID: f.goalID, ID: "T-1"}, nil)
 		if err != nil {
 			t.Error(err)
 			return gate.Report{}, err
@@ -86,7 +86,7 @@ func checkGateProgress(t *testing.T, mode string) {
 	f.moveMain(f.base)
 	g := &progressGate{f: f, report: progressReport(mode)}
 
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		f.moveMain(f.commit(map[string]string{"external.txt": "head moved\n"}))
 		return writeSubmit("t1.txt", "candidate\n"), nil
 	})
@@ -94,9 +94,9 @@ func checkGateProgress(t *testing.T, mode string) {
 	if g.report.Passed {
 		f.done()
 	} else {
-		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-		a := f.e.newAttempt(f.task("t1"), nil)
+		f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+		f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+		a := f.e.newAttempt(f.task("T-1"), nil)
 		designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
 		cause := f.e.roundStages(f.ctx, a)
 		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
@@ -104,12 +104,12 @@ func checkGateProgress(t *testing.T, mode string) {
 	if g.calls != 1 {
 		t.Fatal("gate did not execute exactly once", g.calls)
 	}
-	rows := runsAt(f.runs("t1"), "gate")
+	rows := runsAt(f.runs("T-1"), "gate")
 	if len(rows) != 1 {
 		t.Fatal(rows)
 	}
 	checkGateRecord(t, f, rows[0], g.report)
-	if !g.report.Passed && (rows[0].Failure != graph.GateFailed || f.provider.count("t1/reviewer") != 1) {
+	if !g.report.Passed && (rows[0].Failure != graph.GateFailed || f.provider.count("T-1/reviewer") != 1) {
 		t.Fatal("failed gate reached the wrong stage", rows[0])
 	}
 }
@@ -195,9 +195,10 @@ func checkGateMetricByteIdentity(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	var ids []int64
 	for i, suffix := range []string{"\x80", "\x81", "\x80", "\x81"} {
-		goal := fmt.Sprintf("bytes-%d", i)
-		addExecutionGoal(t, f, goal, []graph.Task{{ID: "t1"}}, nil)
-		task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: goal, ID: "t1"})
+		goal := graph.GoalID(i + 2)
+		taskID := graph.TaskID(i + 2)
+		addExecutionGoal(t, f, goal, []graph.Task{{ID: taskID}}, nil)
+		task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: goal, ID: taskID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -252,17 +253,17 @@ func checkTaskChecks(t *testing.T, mode string) {
 		f.base = f.commit(nil)
 		f.moveMain(f.base)
 	}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, requestText(req), "Task checks:", `["fixture","pass"]`)
 		return writeSubmit("t1.txt", "candidate\n"), nil
 	})
 	// The reviewer sees the candidate-only results of this candidate; the gate runs afterwards.
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n > 0 {
 			requireText(t, req.Items[len(req.Items)-1].Output, "gate passed")
 			return passReview(), nil
 		}
-		rows := runsAt(f.runs("t1"), "review")
+		rows := runsAt(f.runs("T-1"), "review")
 		// The first review reads candidate results; this implementer cited no executions.
 		requireText(t, requestText(req), "Candidate checks:", `["fixture" "pass"]: exit 0`, "# Implementer checks\n\n(없음)\n", fmt.Sprintf(`read_output "gate-%d-1"`, rows[0].ID))
 		if mode == "merged" {
@@ -272,19 +273,19 @@ func checkTaskChecks(t *testing.T, mode string) {
 	})
 	failed := mode == "check_failure" || mode == "gate_failure"
 	if failed {
-		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-		a := f.e.newAttempt(f.task("t1"), nil)
+		f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+		f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+		a := f.e.newAttempt(f.task("T-1"), nil)
 		designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
 		cause := f.e.roundStages(f.ctx, a)
 		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	} else {
 		f.done()
 	}
-	if mode == "check_failure" && (f.provider.count("t1/reviewer") != 0 || len(runsAt(f.runs("t1"), "gate")) != 0) {
+	if mode == "check_failure" && (f.provider.count("T-1/reviewer") != 0 || len(runsAt(f.runs("T-1"), "gate")) != 0) {
 		t.Fatal("a failed candidate check reached the reviewer or the gate")
 	}
-	if mode == "gate_failure" && (f.provider.count("t1/reviewer") < 1 || runsAt(f.runs("t1"), "gate")[0].Failure != graph.GateFailed) {
+	if mode == "gate_failure" && (f.provider.count("T-1/reviewer") < 1 || runsAt(f.runs("T-1"), "gate")[0].Failure != graph.GateFailed) {
 		t.Fatal("the gate did not run after review passed")
 	}
 	checkTaskCheckRuns(t, f, mode)
@@ -292,7 +293,7 @@ func checkTaskChecks(t *testing.T, mode string) {
 
 // The candidate checks run inside the review stage, so a candidate gate never carries them.
 func checkTaskCheckRuns(t *testing.T, f *fixture, mode string) {
-	reviews := runsAt(f.runs("t1"), "review")
+	reviews := runsAt(f.runs("T-1"), "review")
 	if len(reviews) != 1 {
 		t.Fatalf("review runs=%d want=1", len(reviews))
 	}
@@ -312,7 +313,7 @@ func checkTaskCheckRuns(t *testing.T, f *fixture, mode string) {
 		requireText(t, reviews[0].Result, `"argv":["fixture","pass"]`, `"exit_code":0`)
 		assertGateFailureItems(t, reviews[0])
 	}
-	rows := runsAt(f.runs("t1"), "gate")
+	rows := runsAt(f.runs("T-1"), "gate")
 	want := map[string][][]string{
 		"pass":          {gateArgs("pass")},
 		"check_failure": {},
@@ -352,7 +353,7 @@ func checkUnchangedChecks(t *testing.T, mode string) {
 	tasks := oneTask()
 	tasks[0].Checks = [][]string{gateArgs("pass")}
 	f := newFixture(t, tasks, nil)
-	_, a := seedTaskImplementRun(t, f, "t1")
+	_, a := seedTaskImplementRun(t, f, "T-1")
 	if mode == "base" {
 		// Capture C above the future base without advancing the remote yet.
 		f.resetTree(a.worktree, f.commit(map[string]string{"external.txt": "new base\n"}))
@@ -383,7 +384,7 @@ func checkUnchangedChecks(t *testing.T, mode string) {
 	if a.candidate != previous {
 		t.Fatal("test unexpectedly changed candidate")
 	}
-	if len(runsAt(f.runs("t1"), "review")) != 2 {
+	if len(runsAt(f.runs("T-1"), "review")) != 2 {
 		t.Fatal("candidate checks were not rerun on the same candidate")
 	}
 }
@@ -405,29 +406,29 @@ func checkAdjacentPrepareFeedback(t *testing.T) {
 	f.moveMain(f.base)
 	f.e.deps.Git = adjacentGit{Git: f.git, mode: "add_error"}
 
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 1 {
 			requireText(t, req.Items[len(req.Items)-1].Text, "# Round 2", "# Gate output", "base worktree creation failed")
 		}
 		return adjacentSubmit("pass"), nil
 	})
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("t1"), nil)
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
 	cause := f.e.roundStages(f.ctx, a)
 	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	f.e.continueFixRound(a, failure(cause))
 	cause = f.e.roundStages(f.ctx, a)
 	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
-	reviews := runsAt(f.runs("t1"), "review")
-	if failure(cause) != graph.GateFailed || len(reviews) != 2 || f.provider.count("t1/implementer") != 2 {
+	reviews := runsAt(f.runs("T-1"), "review")
+	if failure(cause) != graph.GateFailed || len(reviews) != 2 || f.provider.count("T-1/implementer") != 2 {
 		t.Fatalf("preparation failure did not open its fix round: %+v %v", reviews, cause)
 	}
 	for _, run := range reviews {
 		requireText(t, run.Result, "candidate_checks", "base worktree creation failed")
 	}
-	if f.provider.count("t1/reviewer") != 0 || len(runsAt(f.runs("t1"), "gate")) != 0 {
+	if f.provider.count("T-1/reviewer") != 0 || len(runsAt(f.runs("T-1"), "gate")) != 0 {
 		t.Fatal("failed preparation reached a reviewer or project gate")
 	}
 }
@@ -455,10 +456,10 @@ func bubblecheckAdjacentTestArgv(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.base = f.commit(map[string]string{"pkg/cause.go": "bad\n", "pkg/other.go": "bad\n"})
 	f.moveMain(f.base)
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return adjacentSubmit("upper_new"), nil
 	})
-	_, a := seedTaskImplementRun(t, f, "t1")
+	_, a := seedTaskImplementRun(t, f, "T-1")
 	if err := f.e.implement(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +477,7 @@ func bubblecheckAdjacentTestArgv(t *testing.T) {
 	if err := f.e.roundStages(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	if rows := runsAt(f.runs("t1"), "gate"); len(rows) != 2 {
+	if rows := runsAt(f.runs("T-1"), "gate"); len(rows) != 2 {
 		t.Fatal("each round's gate ran once", rows)
 	}
 	a.submit.Adjacent[0].Check = gateArgs("fail")
@@ -580,7 +581,7 @@ func checkAdjacentBase(t *testing.T, mode string) {
 	if mode == "add_error" || mode == "remove_error" {
 		f.e.deps.Git = adjacentGit{Git: f.git, mode: mode}
 	}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if mode == "denied" && n > 0 {
 			var outputs strings.Builder
 			for _, item := range req.Items {
@@ -591,7 +592,7 @@ func checkAdjacentBase(t *testing.T, mode string) {
 		}
 		return adjacentSubmit(mode), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		text := requestText(req)
 		if mode == "missing_check" {
 			requireText(t, text, "pkg/cause.go [same-dir] — §3.5 밖")
@@ -614,16 +615,16 @@ func checkAdjacentBase(t *testing.T, mode string) {
 	})
 	failed := mode == "base_pass" || mode == "candidate_fail" || mode == "add_error" || mode == "remove_error" || mode == "execution_error"
 	if failed {
-		f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-		a := f.e.newAttempt(f.task("t1"), nil)
+		f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+		f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+		a := f.e.newAttempt(f.task("T-1"), nil)
 		designOK(t, f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }))
 		cause := f.e.roundStages(f.ctx, a)
 		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	} else {
-		f.until(func() bool { status := f.task("t1").Status; return status == graph.Done || status == graph.Blocked })
-		if f.task("t1").Status != graph.Done {
-			t.Fatalf("valid regression check blocked: %+v", f.runs("t1"))
+		f.until(func() bool { status := f.task("T-1").Status; return status == graph.Done || status == graph.Blocked })
+		if f.task("T-1").Status != graph.Done {
+			t.Fatalf("valid regression check blocked: %+v", f.runs("T-1"))
 		}
 	}
 	checkAdjacentBaseRuns(t, f, mode, failed)
@@ -666,8 +667,8 @@ func adjacentSubmit(mode string) codex.Response {
 }
 
 func checkAdjacentBaseRuns(t *testing.T, f *fixture, mode string, failed bool) {
-	checks := runsAt(f.runs("t1"), "review")
-	rows := runsAt(f.runs("t1"), "gate")
+	checks := runsAt(f.runs("T-1"), "review")
+	rows := runsAt(f.runs("T-1"), "gate")
 	if mode == "absent" {
 		if len(rows) != 0 || len(f.calls("BaseCheckCommit")) == 0 || len(checks) != 1 {
 			t.Fatal("candidate checks did not run without a definition", rows)
@@ -678,7 +679,7 @@ func checkAdjacentBaseRuns(t *testing.T, f *fixture, mode string, failed bool) {
 		t.Fatal("candidate checks did not run once in the review stage", checks)
 	}
 	if failed {
-		if len(rows) != 0 || checks[0].Failure != graph.GateFailed || f.provider.count("t1/reviewer") != 0 {
+		if len(rows) != 0 || checks[0].Failure != graph.GateFailed || f.provider.count("T-1/reviewer") != 0 {
 			t.Fatalf("bad check reached the gate or review: %+v %+v", rows, checks[0])
 		}
 		if mode == "base_pass" {
@@ -705,7 +706,7 @@ func checkAdjacentPassingRuns(t *testing.T, f *fixture, mode string, check store
 	}
 	if mode != "missing_check" {
 		requireText(t, check.Result, `"label":"[base]"`, `"label":"[candidate]"`, `"expect_failure":true`)
-		raw, err := f.db.ToolOutput(f.ctx, ref(f.task("t1")), fmt.Sprintf("gate-%d-1", check.ID))
+		raw, err := f.db.ToolOutput(f.ctx, ref(f.task("T-1")), fmt.Sprintf("gate-%d-1", check.ID))
 		if err != nil {
 			t.Fatal(err)
 		}

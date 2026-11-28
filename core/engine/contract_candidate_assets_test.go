@@ -22,12 +22,12 @@ func bubbleTestCandidateAssets(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	f := newFixture(t, []graph.Task{{ID: "t1"}, {ID: "t2"}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "T-1"}, {ID: "T-2"}}, nil)
 	a := laneAttempt(t, f)
 	parent := a.runID
 	var mu sync.Mutex
 	steps := [3]int{}
-	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		index := laneRequestIndex(req)
 		mu.Lock()
 		step := steps[index]
@@ -62,7 +62,7 @@ func bubbleTestCandidateAssets(t *testing.T) {
 
 func checkCandidateOwners(t *testing.T, f *fixture, owners []int64) {
 	for index, id := range owners {
-		root := filepath.Join(f.dir, ".theora", "agent-assets", "g1", "t1", "a1", fmt.Sprint(id))
+		root := filepath.Join(f.dir, ".theora", "agent-assets", "G-1", "T-1", "a1", fmt.Sprint(id))
 		events, err := f.db.Events(f.ctx, id)
 		if err != nil {
 			t.Fatal(err)
@@ -81,7 +81,7 @@ func checkCandidateOwners(t *testing.T, f *fixture, owners []int64) {
 }
 
 func checkCandidateContinuation(t *testing.T, f *fixture, a *attemptState, parent int64) {
-	continued, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "implement", Attempt: 1, Round: 2, StartedAt: f.clock.Now()})
+	continued, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Stage: "implement", Attempt: 1, Round: 2, StartedAt: f.clock.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,16 +92,16 @@ func checkCandidateContinuation(t *testing.T, f *fixture, a *attemptState, paren
 		t.Fatalf("continued parent root %s", next.AssetRoot)
 	}
 	other := *a
-	other.task.ID = "t2"
+	other.task.ID = "T-2"
 	other.runID = continued + 1
 	var separate agent.Spec
 	f.e.bindAssets(f.ctx, &separate, &other, 0)
-	if separate.AssetRoot == next.AssetRoot || strings.Contains(separate.AssetRoot, filepath.Join("g1", "t1")) {
+	if separate.AssetRoot == next.AssetRoot || strings.Contains(separate.AssetRoot, filepath.Join("G-1", "T-1")) {
 		t.Fatalf("other task root %s", separate.AssetRoot)
 	}
-	other.task.ID, other.task.Attempt = "t1", 2
+	other.task.ID, other.task.Attempt = "T-1", 2
 	f.e.bindAssets(f.ctx, &separate, &other, 0)
-	if separate.AssetRoot == next.AssetRoot || !strings.Contains(separate.AssetRoot, filepath.Join("t1", "a2")) {
+	if separate.AssetRoot == next.AssetRoot || !strings.Contains(separate.AssetRoot, filepath.Join("T-1", "a2")) {
 		t.Fatalf("other attempt root %s", separate.AssetRoot)
 	}
 }

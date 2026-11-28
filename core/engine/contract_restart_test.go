@@ -302,15 +302,15 @@ func bubblecaseRestartConfirmsPublication(t *testing.T) {
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	if err := f.e.start(f.ctx, ref(f.task("t1"))); err != nil {
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	if err := f.e.start(f.ctx, ref(f.task("T-1"))); err != nil {
 		t.Fatal(err)
 	}
-	awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
+	awaitAttempt(f, f.e.active[taskKey{"G-1", "T-1"}])
 	if err := f.e.collect(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	merges := runsAt(f.runs("t1"), "merge")
+	merges := runsAt(f.runs("T-1"), "merge")
 	if len(merges) != 1 || !strings.Contains(merges[0].Result, `"publication_unknown":true`) {
 		t.Fatalf("fixture did not reach uncertain publication: %+v", merges)
 	}
@@ -318,10 +318,10 @@ func bubblecaseRestartConfirmsPublication(t *testing.T) {
 	if err := f.e.Reset(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	prior, err := f.e.resume(f.ctx, f.task("t1"))
+	prior, err := f.e.resume(f.ctx, f.task("T-1"))
 	if err != nil || prior == nil || prior.entry != "merge_confirm" {
-		runs, _ := f.deps.Store.Runs(f.ctx, ref(f.task("t1")), new(int(1)))
-		t.Fatalf("publication confirmation entry missing: %+v %v entry=%q task=%+v runs=%+v", prior, err, resumeEntry(f.task("t1"), runs, 0), f.task("t1"), runs)
+		runs, _ := f.deps.Store.Runs(f.ctx, ref(f.task("T-1")), new(int(1)))
+		t.Fatalf("publication confirmation entry missing: %+v %v entry=%q task=%+v runs=%+v", prior, err, resumeEntry(f.task("T-1"), runs, 0), f.task("T-1"), runs)
 	}
 	offline = false
 	out := f.e.runAttempt(f.ctx, prior, false)
@@ -344,7 +344,7 @@ func caseRestartOwnership(t *testing.T) {
 			g := &registrationGit{Git: f.git}
 			f.deps.Git = g
 			f.e = New(f.deps)
-			prior, err := f.e.resume(f.ctx, f.task("t1"))
+			prior, err := f.e.resume(f.ctx, f.task("T-1"))
 			if err != nil || prior == nil || prior.entry != "capture" {
 				t.Fatalf("capture restart entry missing: %+v %v", prior, err)
 			}
@@ -398,7 +398,7 @@ func bubblecaseRestartReplacesTree(t *testing.T) {
 	g.active.Store(true)
 	f.deps.Git = g
 	f.e = New(f.deps)
-	prior, err := f.e.resume(f.ctx, f.task("t1"))
+	prior, err := f.e.resume(f.ctx, f.task("T-1"))
 	if err != nil || prior == nil || prior.entry != "capture" {
 		t.Fatalf("capture restart entry missing: %+v %v", prior, err)
 	}
@@ -413,8 +413,8 @@ func bubblecaseRestartReplacesTree(t *testing.T) {
 // crashedCapture leaves the attempt with a succeeded implement and an interrupted capture.
 func crashedCapture(t *testing.T, f *fixture) {
 	t.Helper()
-	_, a := seedTaskImplementRun(t, f, "t1")
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	_, a := seedTaskImplementRun(t, f, "T-1")
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return writeSubmit("t1.txt", "first\n"), nil
 	})
 	if err := f.e.implement(f.ctx, a); err != nil {
@@ -433,14 +433,14 @@ func crashedCapture(t *testing.T, f *fixture) {
 
 func checkReplacedTree(t *testing.T, f *fixture, before int) {
 	t.Helper()
-	if len(runsAt(f.runs("t1"), "prepare")) != 2 || len(f.calls("RemoveWorktree")) <= before {
-		t.Fatalf("replaced tree was not prepared again: %+v", f.runs("t1"))
+	if len(runsAt(f.runs("T-1"), "prepare")) != 2 || len(f.calls("RemoveWorktree")) <= before {
+		t.Fatalf("replaced tree was not prepared again: %+v", f.runs("T-1"))
 	}
 	if len(f.calls("Salvage")) == 0 {
 		t.Fatal("replaced tree kept no salvage patch")
 	}
 	var salvaged string
-	for _, run := range f.runs("t1") {
+	for _, run := range f.runs("T-1") {
 		events, err := f.db.Events(f.ctx, run.ID)
 		if err != nil {
 			t.Fatal(err)
@@ -454,7 +454,7 @@ func checkReplacedTree(t *testing.T, f *fixture, before int) {
 			}
 		}
 	}
-	if !strings.HasSuffix(salvaged, fmt.Sprintf("-r%d.patch", runsAt(f.runs("t1"), "capture")[0].ID)) {
+	if !strings.HasSuffix(salvaged, fmt.Sprintf("-r%d.patch", runsAt(f.runs("T-1"), "capture")[0].ID)) {
 		t.Fatalf("salvage patch is not named after the run that owned the tree: %q", salvaged)
 	}
 }
@@ -468,7 +468,7 @@ func bubblecaseRestartAfterSplit(t *testing.T) {
 	f.e = New(f.deps)
 	designOK(t, f.e.Reset(f.ctx))
 	integration := "元の完了条件を保持して統合する"
-	f.provider.set("t1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n < 6 {
 			resp := loopSubmit(fmt.Sprintf("a%d\n", n), min(n%3, 1))
 			resp.Provider, resp.Model = req.Provider, req.Model
@@ -477,7 +477,7 @@ func bubblecaseRestartAfterSplit(t *testing.T) {
 		requireText(t, requestText(req), integration)
 		return codex.Response{}, codex.ErrContextOverflow
 	})
-	f.provider.set("t1/b", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/b", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n < 3 {
 			resp := loopSubmit(fmt.Sprintf("b%d\n", n), min(n, 1))
 			resp.Provider, resp.Model = req.Provider, req.Model
@@ -489,7 +489,7 @@ func bubblecaseRestartAfterSplit(t *testing.T) {
 		return resp, nil
 	})
 	rejections, splits := 0, 0
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if id := flowRequestID(req); id != 0 {
 			splits++
 			return response(attemptAdviceReply(id, "split")), nil
@@ -504,39 +504,39 @@ func bubblecaseRestartAfterSplit(t *testing.T) {
 			return passPacketReview(req), nil
 		}
 	})
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	for i := range 3 {
-		f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-		if out := f.e.attempt(f.ctx, f.task("t1"), nil); out.err != nil {
+		f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+		if out := f.e.attempt(f.ctx, f.task("T-1"), nil); out.err != nil {
 			t.Fatalf("exhausted attempt %d: %+v %s", i+1, out, f.log.String())
 		}
 	}
 	designOK(t, f.e.collect(f.ctx))
-	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 3 {
+	if task := f.task("T-1"); task.Status != graph.Pending || task.Attempt != 3 {
 		t.Fatalf("exhausted retries did not split: %+v %s", task, f.log.String())
 	}
 	next := f.commit(map[string]string{"small.go": "landed split prerequisite\n"})
 	f.moveMain(next)
-	completeSplitPrerequisite(t, f, "small", next)
+	completeSplitPrerequisite(t, f, "T-2", next)
 	checkSplitPrepareGap(t, f)
-	f.until(func() bool { return f.task("t1").Status == graph.Done })
+	f.until(func() bool { return f.task("T-1").Status == graph.Done })
 	assertRestartAfterSplit(t, f, next, splits)
 }
 
 func assertRestartAfterSplit(t *testing.T, f *fixture, next string, splits int) {
 	t.Helper()
-	implements := runsAt(f.runs("t1"), "implement")
+	implements := runsAt(f.runs("T-1"), "implement")
 	if len(implements) != 12 || implements[9].Attempt != 3 || implements[9].Round != 1 || implements[10].Attempt != 4 || implements[11].Attempt != 5 {
 		t.Fatalf("split Task did not reset and retry from first model: %+v %s", implements, f.log.String())
 	}
 	if start := runModelStart(t, f, implements[9].ID); start != "a" {
 		t.Fatalf("post-split implement model_start = %q; want first chain model a", start)
 	}
-	if prepares := runsAt(f.runs("t1"), "prepare"); len(prepares) != 6 || resumeBase(prepares[3]) != next {
+	if prepares := runsAt(f.runs("T-1"), "prepare"); len(prepares) != 6 || resumeBase(prepares[3]) != next {
 		t.Fatalf("split Task reused the failed attempt's worktree or base: %+v", prepares)
 	}
-	if splits != 1 || f.task("t1").Attempt != 5 || f.fileAt(f.head(), "t1.txt") != "integrated\n" {
-		t.Fatalf("post-split exhaustion did not retry and integrate: splits=%d task=%+v", splits, f.task("t1"))
+	if splits != 1 || f.task("T-1").Attempt != 5 || f.fileAt(f.head(), "t1.txt") != "integrated\n" {
+		t.Fatalf("post-split exhaustion did not retry and integrate: splits=%d task=%+v", splits, f.task("T-1"))
 	}
 }
 
@@ -558,16 +558,16 @@ func runModelStart(t *testing.T, f *fixture, runID int64) string {
 // The applied split retires its base and model turn before the new prepare opens, even across reset.
 func checkSplitPrepareGap(t *testing.T, f *fixture) {
 	t.Helper()
-	if prior, err := f.e.resume(f.ctx, f.task("t1")); err != nil || prior != nil {
+	if prior, err := f.e.resume(f.ctx, f.task("T-1")); err != nil || prior != nil {
 		t.Fatalf("split Task resumed an exhausted attempt instead of preparing again: %+v %v", prior, err)
 	}
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
 	f.e = New(f.deps)
-	if prior, err := f.e.resume(f.ctx, f.task("t1")); err != nil || prior != nil {
+	if prior, err := f.e.resume(f.ctx, f.task("T-1")); err != nil || prior != nil {
 		t.Fatalf("split gap resumed dead execution: %+v %v", prior, err)
 	}
-	before, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 3)
+	before, err := f.db.ModelTurn(f.ctx, ref(f.task("T-1")), 3)
 	designOK(t, err)
 	if before != nil {
 		t.Fatalf("split fixture kept retry model turn: %+v", before)
@@ -578,12 +578,12 @@ func checkSplitPrepareGap(t *testing.T, f *fixture) {
 	f.e.beforeAttempt = func() { close(entered); <-release }
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	j := f.e.active[taskKey{"g1", "t1"}]
+	j := f.e.active[taskKey{"G-1", "T-1"}]
 	f.tick()
-	after, err := f.db.ModelTurn(f.ctx, ref(f.task("t1")), 3)
+	after, err := f.db.ModelTurn(f.ctx, ref(f.task("T-1")), 3)
 	designOK(t, err)
-	if j == nil || j.restartStop || j.state.round != 1 || f.task("t1").Attempt != 3 || len(runsAt(f.runs("t1"), "prepare")) != 3 || after != nil {
-		t.Fatal("split gap canceled the fresh execution or kept its old model turn", f.task("t1"), after)
+	if j == nil || j.restartStop || j.state.round != 1 || f.task("T-1").Attempt != 3 || len(runsAt(f.runs("T-1"), "prepare")) != 3 || after != nil {
+		t.Fatal("split gap canceled the fresh execution or kept its old model turn", f.task("T-1"), after)
 	}
 	f.e.beforeAttempt = nil
 }
@@ -610,12 +610,12 @@ func bubblecaseRestartRecaptures(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	crashedCapture(t, f)
 	reviewed := 0
-	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		reviewed++
 		return passReview(), nil
 	})
 	f.e = New(f.deps)
-	prior, err := f.e.resume(f.ctx, f.task("t1"))
+	prior, err := f.e.resume(f.ctx, f.task("T-1"))
 	if err != nil || prior == nil || prior.entry != "capture" {
 		t.Fatalf("capture entry missing: %+v %v", prior, err)
 	}
@@ -623,8 +623,8 @@ func bubblecaseRestartRecaptures(t *testing.T) {
 	if out.err != nil || out.event.Kind != graph.AttemptMerged {
 		t.Fatalf("restart did not finish from capture: %+v %s", out, f.log.String())
 	}
-	if reviewed == 0 || len(runsAt(f.runs("t1"), "capture")) != 2 || len(runsAt(f.runs("t1"), "gate")) != 1 {
-		t.Fatalf("restart reused the dead round: %d reviews %+v", reviewed, f.runs("t1"))
+	if reviewed == 0 || len(runsAt(f.runs("T-1"), "capture")) != 2 || len(runsAt(f.runs("T-1"), "gate")) != 1 {
+		t.Fatalf("restart reused the dead round: %d reviews %+v", reviewed, f.runs("T-1"))
 	}
 }
 
@@ -637,7 +637,7 @@ func caseRestartSyncedCandidate(t *testing.T) {
 			base, candidate := seedSyncedCandidate(t, f, boundary)
 			f.e = New(f.deps)
 			designOK(t, f.e.Reset(f.ctx))
-			prior, err := f.e.resume(f.ctx, f.task("t1"))
+			prior, err := f.e.resume(f.ctx, f.task("T-1"))
 			if err != nil || prior == nil || prior.entry != "capture" || prior.round != 1 {
 				t.Fatalf("round 1 capture entry missing: %+v %v", prior, err)
 			}
@@ -653,13 +653,13 @@ func caseRestartSyncedCandidate(t *testing.T) {
 			if out.err != nil || out.event.Kind != graph.AttemptMerged || out.event.Commit != candidate {
 				t.Fatalf("recapture rejected an accepted sync: %+v; %s", out, f.log.String())
 			}
-			runs := f.runs("t1")
+			runs := f.runs("T-1")
 			captures := runsAt(runs, "capture")
 			if len(captures) != 2 {
 				t.Fatal("restart did not recapture the synchronized candidate", captures)
 			}
 			requireCapturedCandidate(t, captures[1], 1, candidate)
-			counts := []int{len(runsAt(runs, "implement")), len(runsAt(runs, "review")), len(runsAt(runs, "gate")), f.task("t1").Attempt}
+			counts := []int{len(runsAt(runs, "implement")), len(runsAt(runs, "review")), len(runsAt(runs, "gate")), f.task("T-1").Attempt}
 			if !reflect.DeepEqual(counts, []int{1, wantReviews, 1, 1}) {
 				t.Fatal("restart did not continue to review and gate in the same round", runs)
 			}
@@ -684,7 +684,7 @@ func seedSyncedCandidate(t *testing.T, f *fixture, boundary string) (string, str
 }
 
 func seedRestartAttempt(t *testing.T, f *fixture) (graph.Task, *attemptState) {
-	task, a := seedTaskImplementRun(t, f, "t1")
+	task, a := seedTaskImplementRun(t, f, "T-1")
 	spec := f.e.agentSpec(f.ctx, a, "implementer")
 	appendRestartEvent(t, f, a.runID, agent.ModelRequest, codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet}}}, f.clock.Now())
 	return task, a
@@ -739,10 +739,10 @@ func caseRestartLookResponse(t *testing.T) {
 
 func checkRestartLook(t *testing.T, boundary string) {
 	f := newFixture(t, oneTask(), nil)
-	_, a := seedTaskImplementRun(t, f, "t1")
+	_, a := seedTaskImplementRun(t, f, "T-1")
 	image := codex.Image{Mime: "image/png", Data: []byte("same stored look bytes")}
 	spec := f.e.agentSpec(f.ctx, a, "implementer")
-	spec.Packet = "ID: t1\nContinue looking."
+	spec.Packet = "ID: T-1\nContinue looking."
 	spec.Look = func(context.Context, agent.LookRequest) (string, codex.Image, error) {
 		return "look-1.png", image, nil
 	}
@@ -764,7 +764,7 @@ func checkRestartLook(t *testing.T, boundary string) {
 	}
 	var sent codex.Request
 	var sentJSON []byte
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("look", map[string]string{"path": "screen.png"})), nil
 		}
@@ -837,7 +837,7 @@ func appendRestartLookSide(t *testing.T, f *fixture, id int64, events []store.Ev
 }
 
 func checkRestartLookRequest(t *testing.T, f *fixture, spec agent.Spec, prior *agent.Conversation, image codex.Image, delivered bool) {
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		assertRestartLook(t, req, image, delivered)
 		if strings.Contains(requestText(req), "side response") {
 			t.Fatal("checkpoint or refresh entered continued conversation")
@@ -907,13 +907,13 @@ func caseRestartScriptExit(t *testing.T) { t.Parallel(); synctest.Test(t, bubble
 func bubblecaseRestartScriptExit(t *testing.T) {
 
 	f := newFixture(t, twoReviewTasks(), nil)
-	f.provider.set("goal-review/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		runtime.Goexit()
 		return codex.Response{}, nil
 	})
 	f.until(func() bool { return f.e.goalReview != nil })
 	f.waitJobs()
-	runs := runsAt(f.runs("goal-review"), "goal_review")
+	runs := runsAt(f.runs("T-3"), "goal_review")
 	if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != graph.InternalError {
 		t.Fatalf("script exit did not finish Goal review: %+v", runs)
 	}

@@ -11,10 +11,10 @@ export function seed(store: ConsoleStore, projects = ['A', 'B']) {
   store.base({ sources: projects.map(project => ({ project, current: project === 'A', after: 1, snapshot: {
     project: { id: project, name: project, prefix: project + 'L' },
     execution: { available: true, generation: 3 },
-    goals: [{ id: 'g', seq: 1, title: `${project} Goal`, status: 'open' }, { id: 'h', seq: 2, title: `${project} Reference`, status: 'open' }],
-    tasks: ['a', 'b', 'c', 'd'].map((id, i) => ({ id, goal: 'g', seq: i + 1, title: `${project} ${id}`, status: 'pending',
-      links: id === 'a' ? [] : [id === 'd' ? 'b' : 'a'], waits: id === 'c' ? ['a'] : [], execution: { selected: true } })),
-    graph_tasks: [{ id: 'ref', goal: 'h', seq: 5, title: `${project} ref`, status: 'done', links: ['g/a'] }],
+    goals: [{ id: 'G-1', seq: 1, title: `${project} Goal`, status: 'open' }, { id: 'G-2', seq: 2, title: `${project} Reference`, status: 'open' }],
+    tasks: ['T-1', 'T-2', 'T-3', 'T-4'].map((id, i) => ({ id, goal: 'G-1', seq: i + 1, title: `${project} ${id}`, status: 'pending',
+      links: id === 'T-1' ? [] : [id === 'T-4' ? 'T-2' : 'T-1'], waits: id === 'T-3' ? ['T-1'] : [], execution: { selected: true } })),
+    graph_tasks: [{ id: 'T-5', goal: 'G-2', seq: 5, title: `${project} ref`, status: 'done', links: ['G-1/T-1'] }],
   } })) });
 }
 export function mount(store: ConsoleStore, path?: string, calculator?: Calculator) {
@@ -22,7 +22,7 @@ export function mount(store: ConsoleStore, path?: string, calculator?: Calculato
   const mounted = render(view(path ?? '/tasks?view=graph'));
   return { ...mounted, change: (url: string) => mounted.rerender(view(url)) };
 }
-export const group = (id = '["A","g"]') => [...document.querySelectorAll<HTMLElement>('[data-graph-goal]')].find(el => el.dataset.graphGoal === id)!;
-export const node = (id: string, display = '["A","g"]') => [...group(display).querySelectorAll<HTMLElement>('[data-task]')].find(el => el.dataset.task === id)!;
-export const key = (task: string, project = 'A') => JSON.stringify([project, 'g', task]);
+export const group = (id = '["A","G-1"]') => [...document.querySelectorAll<HTMLElement>('[data-graph-goal]')].find(el => el.dataset.graphGoal === id)!;
+export const node = (id: string, display = '["A","G-1"]') => [...group(display).querySelectorAll<HTMLElement>('[data-task]')].find(el => el.dataset.task === id)!;
+export const key = (task: string, project = 'A') => JSON.stringify([project, 'G-1', task]);
 export async function laidOut() { await waitFor(() => { if (!document.querySelector('.graph-node')) throw new Error('Graph not laid out'); }); }

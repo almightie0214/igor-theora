@@ -105,20 +105,20 @@ func checkToolOutputTaskScope(t *testing.T) {
 	ref := addTasks(t, s)
 	ctx := context.Background()
 	at := time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC)
-	if err := s.AddGoal(ctx, graph.Goal{ID: "other", Title: "other", Spec: "spec"}, []graph.Task{{GoalID: "other", ID: "a", Title: "a", Spec: "spec", Status: graph.ReadyStatus}}, nil); err != nil {
+	if err := s.AddGoal(ctx, graph.Goal{Title: "other", Spec: "spec"}, []graph.Task{{Title: "a", Spec: "spec", Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
 		goal, task, kind, call, output string
 		attempt, round                 int
 	}{
-		{"g", "a", "tool_result", "old", "original\n글\n[truncated 100 bytes]", 1, 1},
-		{"g", "a", "tool_result", "new", "", 2, 2},
-		{"g", "b", "tool_result", "old", "another task", 1, 1},
-		{"other", "a", "tool_result", "old", "another goal", 1, 1},
-		{"g", "a", "note", "old", "not a tool result", 2, 2},
-		{"g", "a", "tool_result", "duplicate", "first", 1, 1},
-		{"g", "a", "tool_result", "duplicate", "latest", 2, 2},
+		{"G-1", "T-1", "tool_result", "old", "original\n글\n[truncated 100 bytes]", 1, 1},
+		{"G-1", "T-1", "tool_result", "new", "", 2, 2},
+		{"G-1", "T-2", "tool_result", "old", "another task", 1, 1},
+		{"G-2", "T-4", "tool_result", "old", "another goal", 1, 1},
+		{"G-1", "T-1", "note", "old", "not a tool result", 2, 2},
+		{"G-1", "T-1", "tool_result", "duplicate", "first", 1, 1},
+		{"G-1", "T-1", "tool_result", "duplicate", "latest", 2, 2},
 	} {
 		id, err := s.StartRun(ctx, Run{GoalID: tc.goal, TaskID: tc.task, Attempt: tc.attempt, Round: tc.round, Stage: "implement", StartedAt: at})
 		if err != nil {
@@ -145,7 +145,7 @@ func checkToolOutputTaskScope(t *testing.T) {
 			t.Fatalf("accepted call %q", call)
 		}
 	}
-	if _, err := s.ToolOutput(ctx, graph.TaskRef{GoalID: "g", ID: "absent"}, "old"); err == nil {
+	if _, err := s.ToolOutput(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-99"}, "old"); err == nil {
 		t.Fatal("accepted call from absent Task")
 	}
 }

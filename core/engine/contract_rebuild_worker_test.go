@@ -72,7 +72,7 @@ func bubblecaseRebuildWorkerAllowsCompletedAttempts(t *testing.T) {
 	}
 	f.e.startAfter = time.Time{}
 	f.done()
-	if f.task("t1").Status != graph.Done || len(f.e.active) != 0 || len(f.e.building.done) != 0 {
+	if f.task("T-1").Status != graph.Done || len(f.e.active) != 0 || len(f.e.building.done) != 0 {
 		t.Fatal("attempt collection did not progress while rebuild remained blocked")
 	}
 

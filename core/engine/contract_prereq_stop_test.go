@@ -17,36 +17,36 @@ import (
 )
 
 func prerequisiteFixture(t *testing.T) *fixture {
-	f := newFixture(t, controlTasks("t1", "wait", "overlap"), nil)
+	f := newFixture(t, controlTasks("T-1", "T-2", "T-3"), nil)
 	clearSelection(t, f)
-	selectExecution(t, f, "task", "start", "g1/t1")
+	selectExecution(t, f, "task", "start", "G-1/T-1")
 	return f
 }
 
 func addPrerequisite(t *testing.T, f *fixture) {
 	t.Helper()
-	_, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","update":[{"id":"t1","add_deps":["wait"]}]}`), "human")
+	_, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"G-1","update":[{"id":"T-1","add_deps":["T-2"]}]}`), "human")
 	designOK(t, err)
 }
 
 func landPrerequisite(t *testing.T, f *fixture, commit string) {
 	t.Helper()
-	if f.task("wait").Status == graph.Pending {
-		f.transition("wait", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	if f.task("T-2").Status == graph.Pending {
+		f.transition("T-2", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	}
-	f.transition("wait", graph.Event{Kind: graph.AttemptStarted})
-	f.transition("wait", graph.Event{Kind: graph.AttemptMerged, Commit: commit})
+	f.transition("T-2", graph.Event{Kind: graph.AttemptStarted})
+	f.transition("T-2", graph.Event{Kind: graph.AttemptMerged, Commit: commit})
 	f.moveMain(commit)
 }
 
 func assertPrerequisiteRestart(t *testing.T, f *fixture, attempt int, status graph.Status) {
 	t.Helper()
-	if task := f.task("t1"); task.Attempt != attempt || task.Status != status {
+	if task := f.task("T-1"); task.Attempt != attempt || task.Status != status {
 		t.Fatalf("prerequisite restart: %+v; %s", task, f.log.String())
 	}
-	open, err := f.db.OpenRuns(f.ctx, ref(f.task("t1")))
+	open, err := f.db.OpenRuns(f.ctx, ref(f.task("T-1")))
 	designOK(t, err)
-	if len(open) != 0 || f.e.active[taskKey{"g1", "t1"}] != nil {
+	if len(open) != 0 || f.e.active[taskKey{"G-1", "T-1"}] != nil {
 		t.Fatal("restart retained open work", open)
 	}
 }
@@ -72,18 +72,18 @@ func casePrerequisiteStages(t *testing.T) {
 		t.Run(stage, parallelFixtureBubble(func(t *testing.T) {
 			f := prerequisiteFixture(t)
 			entered := prerequisiteStage(t, f, stage)
-			before, err := f.db.TaskExecution(f.ctx, ref(f.task("t1")))
+			before, err := f.db.TaskExecution(f.ctx, ref(f.task("T-1")))
 			designOK(t, err)
 			f.tick()
 			awaitSignal(t, f.waitCtx, entered)
-			j := f.e.active[taskKey{"g1", "t1"}]
+			j := f.e.active[taskKey{"G-1", "T-1"}]
 			addPrerequisite(t, f)
 			f.tick()
 			awaitAttempt(f, j)
 			f.tick()
 			assertPrerequisiteRestart(t, f, 2, graph.Pending)
 			awaitAttempt(f, j) // Collection has consumed the old job's done value.
-			after, err := f.db.TaskExecution(f.ctx, ref(f.task("t1")))
+			after, err := f.db.TaskExecution(f.ctx, ref(f.task("T-1")))
 			designOK(t, err)
 			if before.Selected != after.Selected || before.Generation != after.Generation {
 				t.Fatal("restart changed selection", before, after)
@@ -95,18 +95,18 @@ func casePrerequisiteStages(t *testing.T) {
 			assertPrerequisiteRestart(t, f, 2, graph.Pending)
 			next := f.commit(map[string]string{"wait.txt": "landed\n", "theora.gate.json": gateFile(gateArgs("pass"))})
 			landPrerequisite(t, f, next)
-			fresh, release := holdControlTask(f, "t1")
+			fresh, release := holdControlTask(f, "T-1")
 			f.tick()
 			awaitSignal(t, f.waitCtx, fresh)
-			prepares := runsAt(f.runs("t1"), "prepare")
+			prepares := runsAt(f.runs("T-1"), "prepare")
 			last := prepares[len(prepares)-1]
 			if last.Attempt != 2 || last.Round != 1 || resumeBase(last) != next || last.Worktree == prepares[0].Worktree {
 				t.Fatal("restart reused attempt base or worktree", prepares)
 			}
-			j = f.e.active[taskKey{"g1", "t1"}]
+			j = f.e.active[taskKey{"G-1", "T-1"}]
 			release <- struct{}{}
 			awaitAttempt(f, j)
-			f.until(func() bool { return f.task("t1").Status == graph.Done })
+			f.until(func() bool { return f.task("T-1").Status == graph.Done })
 		}))
 	}
 }
@@ -158,7 +158,7 @@ func (g *prerequisiteGit) Bind(ctx context.Context, branch string) (Git, error) 
 }
 
 func (g *prerequisiteGit) AddWorktree(ctx context.Context, path, branch, base string) error {
-	if strings.Contains(branch, "/t1/") {
+	if strings.Contains(branch, "/T-1/") {
 		if err := g.hold.wait(ctx, "prepare"); err != nil {
 			return err
 		}
@@ -167,7 +167,7 @@ func (g *prerequisiteGit) AddWorktree(ctx context.Context, path, branch, base st
 }
 
 func (g *prerequisiteGit) Capture(ctx context.Context, path string, msg gitops.Message) (string, error) {
-	if strings.Contains(path, "g1--t1--") {
+	if strings.Contains(path, "G-1--T-1--") {
 		if err := g.hold.wait(ctx, "capture"); err != nil {
 			return "", err
 		}
@@ -181,7 +181,7 @@ func casePrerequisiteLandingRace(t *testing.T) {
 		t.Run(timing, parallelFixtureBubble(func(t *testing.T) {
 			f := prerequisiteFixture(t)
 			entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
-			f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 				close(entered)
 				<-ctx.Done()
 				close(canceled)
@@ -190,7 +190,7 @@ func casePrerequisiteLandingRace(t *testing.T) {
 			})
 			f.tick()
 			awaitSignal(t, f.waitCtx, entered)
-			j := f.e.active[taskKey{"g1", "t1"}]
+			j := f.e.active[taskKey{"G-1", "T-1"}]
 			addPrerequisite(t, f)
 			next := f.commit(map[string]string{"wait.txt": "new prerequisite\n"})
 			if timing == "before tick" {
@@ -223,10 +223,10 @@ func casePrerequisitePrepare(t *testing.T) {
 			release := make(chan struct{})
 			h := &prerequisiteHold{stage: "prepare", entered: make(chan struct{}), release: release}
 			f.e.deps.Git = &prerequisiteGit{Git: f.git, hold: h}
-			entered, _ := holdControlTask(f, "t1")
+			entered, _ := holdControlTask(f, "T-1")
 			f.tick()
 			awaitSignal(t, f.waitCtx, h.entered)
-			j := f.e.active[taskKey{"g1", "t1"}]
+			j := f.e.active[taskKey{"G-1", "T-1"}]
 			landPrerequisite(t, f, next)
 			addPrerequisite(t, f)
 			f.tick()
@@ -237,7 +237,7 @@ func casePrerequisitePrepare(t *testing.T) {
 			awaitSignal(t, f.waitCtx, entered)
 			f.tick()
 			if included {
-				if j.restartStop || f.task("t1").Attempt != 1 {
+				if j.restartStop || f.task("T-1").Attempt != 1 {
 					t.Fatal("included base canceled")
 				}
 			} else {
@@ -257,7 +257,7 @@ func casePrerequisiteStopSelection(t *testing.T) {
 			book := &slotBook{limit: 1}
 			f.e.deps.Slots = book
 			entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
-			f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 				close(entered)
 				<-ctx.Done()
 				close(canceled)
@@ -266,18 +266,18 @@ func casePrerequisiteStopSelection(t *testing.T) {
 			})
 			f.tick()
 			awaitSignal(t, f.waitCtx, entered)
-			j := f.e.active[taskKey{"g1", "t1"}]
+			j := f.e.active[taskKey{"G-1", "T-1"}]
 			addPrerequisite(t, f)
 			f.tick()
 			awaitSignal(t, f.waitCtx, canceled)
-			selectExecution(t, f, "task", "stop", "g1/t1")
+			selectExecution(t, f, "task", "stop", "G-1/T-1")
 			if startAgain {
-				selectExecution(t, f, "task", "start", "g1/t1")
+				selectExecution(t, f, "task", "start", "G-1/T-1")
 			}
-			state, err := f.db.TaskExecution(f.ctx, ref(f.task("t1")))
+			state, err := f.db.TaskExecution(f.ctx, ref(f.task("T-1")))
 			designOK(t, err)
 			f.tick()
-			if f.e.active[taskKey{"g1", "t1"}] != j || book.count() != 1 || f.task("t1").Status != graph.Running {
+			if f.e.active[taskKey{"G-1", "T-1"}] != j || book.count() != 1 || f.task("T-1").Status != graph.Running {
 				t.Fatal("released worker occupancy before join")
 			}
 			close(release)
@@ -288,12 +288,12 @@ func casePrerequisiteStopSelection(t *testing.T) {
 				want, attempt = graph.ReadyStatus, 2
 			}
 			assertPrerequisiteRestart(t, f, attempt, want)
-			after, err := f.db.TaskExecution(f.ctx, ref(f.task("t1")))
+			after, err := f.db.TaskExecution(f.ctx, ref(f.task("T-1")))
 			designOK(t, err)
 			if state.Selected != after.Selected || state.Generation != after.Generation || book.count() != 0 {
 				t.Fatal("cleanup overwrote latest selection", state, after)
 			}
-			if !startAgain && f.task("t1").PauseReason != graph.UserStop {
+			if !startAgain && f.task("T-1").PauseReason != graph.UserStop {
 				t.Fatal("user stop not preserved")
 			}
 		}))
@@ -302,7 +302,7 @@ func casePrerequisiteStopSelection(t *testing.T) {
 
 func assertPrerequisiteNoChoice(t *testing.T, f *fixture) {
 	t.Helper()
-	for _, run := range f.runs("t1") {
+	for _, run := range f.runs("T-1") {
 		events, err := f.db.Events(f.ctx, run.ID)
 		designOK(t, err)
 		if countAttemptAdvice(t, f, run.ID, false) != 0 || countAttemptNotes(events, "model_turn") != 0 || countAttemptNotes(events, "failure_choice") != 0 {
@@ -319,16 +319,16 @@ func assertPrerequisiteNoChoice(t *testing.T, f *fixture) {
 func prerequisiteExhaustedRace(t *testing.T) {
 	f := prerequisiteFixture(t)
 	designOK(t, f.e.Reset(f.ctx))
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
 	source := openCaptureFailure(t, f)
-	_, err := f.db.RecordAttemptAdvice(f.ctx, ref(f.task("t1")), source, f.clock.Now())
+	_, err := f.db.RecordAttemptAdvice(f.ctx, ref(f.task("T-1")), source, f.clock.Now())
 	designOK(t, err)
 	entered, release := make(chan struct{}), make(chan struct{})
 	f.e.beforeAttempt = func() { close(entered); <-release }
-	designOK(t, f.e.start(f.ctx, ref(f.task("t1"))))
+	designOK(t, f.e.start(f.ctx, ref(f.task("T-1"))))
 	awaitSignal(t, f.waitCtx, entered)
-	j := f.e.active[taskKey{"g1", "t1"}]
+	j := f.e.active[taskKey{"G-1", "T-1"}]
 	addPrerequisite(t, f)
 	f.tick()
 	close(release)
@@ -354,21 +354,21 @@ func prerequisiteChoiceWins(t *testing.T) {
 			if verdict == "split" {
 				wantAttempt = 3
 				f, _, source = splitRetryFixture(t, "id corrected")
-				_, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","add":[{"id":"wait","title":"Wait","spec":"prerequisite","touches":["wait.txt"]}]}`), "human")
+				_, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"G-1","add":[{"title":"Wait","spec":"prerequisite","touches":["wait.txt"]}]}`), "human")
 				designOK(t, err)
-				selectExecution(t, f, "task", "stop", "g1/wait")
-				f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				selectExecution(t, f, "task", "stop", "G-1/T-2")
+				f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 					return response(attemptAdviceReply(flowRequestID(req), "split")), nil
 				})
 			} else {
 				f = prerequisiteFixture(t)
 				designOK(t, f.e.Reset(f.ctx))
 				_, source = returnSource(t, f)
-				_, err := f.db.RecordAttemptAdvice(f.ctx, ref(f.task("t1")), source, f.clock.Now())
+				_, err := f.db.RecordAttemptAdvice(f.ctx, ref(f.task("T-1")), source, f.clock.Now())
 				designOK(t, err)
 			}
-			designOK(t, f.e.start(f.ctx, ref(f.task("t1"))))
-			j := f.e.active[taskKey{"g1", "t1"}]
+			designOK(t, f.e.start(f.ctx, ref(f.task("T-1"))))
+			j := f.e.active[taskKey{"G-1", "T-1"}]
 			awaitAttempt(f, j)
 			if countAttemptAdvice(t, f, source, true) != 1 {
 				t.Fatal("fixture did not save choice first")
@@ -395,16 +395,16 @@ func prerequisiteChoiceWins(t *testing.T) {
 func prerequisiteIncludedBase(t *testing.T) {
 	f := prerequisiteFixture(t)
 	landPrerequisite(t, f, f.base)
-	entered, _ := holdControlTask(f, "t1")
+	entered, _ := holdControlTask(f, "T-1")
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	j := f.e.active[taskKey{"g1", "t1"}]
+	j := f.e.active[taskKey{"G-1", "T-1"}]
 	before := len(f.calls("IsAncestor"))
 	addPrerequisite(t, f)
 	for i := 0; i < 3; i++ {
 		f.tick()
 	}
-	if j.restartStop || f.e.active[taskKey{"g1", "t1"}] != j || f.task("t1").Attempt != 1 {
+	if j.restartStop || f.e.active[taskKey{"G-1", "T-1"}] != j || f.task("T-1").Attempt != 1 {
 		t.Fatal("included prerequisite ended attempt")
 	}
 	if calls := f.calls("IsAncestor"); len(calls) != before+1 {
@@ -415,20 +415,20 @@ func prerequisiteIncludedBase(t *testing.T) {
 func prerequisiteNoEdges(t *testing.T) {
 	f := prerequisiteFixture(t)
 	designOK(t, f.e.Reset(f.ctx))
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
 	source := openCaptureFailure(t, f)
-	_, err := f.db.RecordAttemptAdvice(f.ctx, ref(f.task("t1")), source, f.clock.Now())
+	_, err := f.db.RecordAttemptAdvice(f.ctx, ref(f.task("T-1")), source, f.clock.Now())
 	designOK(t, err)
 	entered, release := make(chan struct{}), make(chan struct{})
 	f.e.beforeAttempt = func() { close(entered); <-release }
-	designOK(t, f.e.start(f.ctx, ref(f.task("t1"))))
+	designOK(t, f.e.start(f.ctx, ref(f.task("T-1"))))
 	awaitSignal(t, f.waitCtx, entered)
-	j := f.e.active[taskKey{"g1", "t1"}]
-	_, err = f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","goal":{"spec":"updated goal","design":"updated design"}}`), "human")
+	j := f.e.active[taskKey{"G-1", "T-1"}]
+	_, err = f.db.UpdateGoal(f.ctx, []byte(`{"id":"G-1","goal":{"spec":"updated goal","design":"updated design"}}`), "human")
 	designOK(t, err)
 	f.tick()
-	if j.restartStop || f.e.active[taskKey{"g1", "t1"}] != j || f.task("t1").Attempt != 1 {
+	if j.restartStop || f.e.active[taskKey{"G-1", "T-1"}] != j || f.task("T-1").Attempt != 1 {
 		t.Fatal("definition-only change stopped an edgeless task")
 	}
 	close(release)
@@ -441,31 +441,31 @@ func prerequisiteBeforeAdvice(t *testing.T) {
 	a, first := returnSource(t, f)
 	a.choiceSource = first
 	designOK(t, f.e.returnAttempt(f.ctx, a).err)
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
 	second := openCaptureFailure(t, f)
-	a2 := f.e.newAttempt(f.task("t1"), nil)
+	a2 := f.e.newAttempt(f.task("T-1"), nil)
 	a2.choiceSource = second
 	designOK(t, f.e.returnAttempt(f.ctx, a2).err)
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
 	third := openCaptureFailure(t, f)
 	landPrerequisite(t, f, f.base)
 	addPrerequisite(t, f)
 	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Write a smaller prerequisite. ", 180))
 	f.write(".theora/roles/advisor/tools.md", "End with submit_advice.")
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(laneTerminal("submit")), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return response(attemptAdviceReply(flowRequestID(req), "split")), nil
 	})
-	designOK(t, f.e.start(f.ctx, ref(f.task("t1"))))
-	j := f.e.active[taskKey{"g1", "t1"}]
+	designOK(t, f.e.start(f.ctx, ref(f.task("T-1"))))
+	j := f.e.active[taskKey{"G-1", "T-1"}]
 	awaitAttempt(f, j)
 	designOK(t, f.e.collect(f.ctx))
-	if task := f.task("t1"); task.Status != graph.Pending || task.Attempt != 3 {
+	if task := f.task("T-1"); task.Status != graph.Pending || task.Attempt != 3 {
 		t.Fatal("current-definition split was canceled", task)
 	}
-	captures := runsAt(f.runs("t1"), "capture")
+	captures := runsAt(f.runs("T-1"), "capture")
 	last := captures[len(captures)-1]
 	if countAttemptAdvice(t, f, last.ID, true) != 1 || countAttemptAdvice(t, f, third, false) != 0 {
 		t.Fatal("new definition judgment not applied to the resumed exhausted source", captures)
@@ -474,17 +474,17 @@ func prerequisiteBeforeAdvice(t *testing.T) {
 
 func prerequisiteConflictRound(t *testing.T) {
 	f := prerequisiteFixture(t)
-	_, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","update":[{"id":"t1","allowed":["t1.txt","base.txt"]}]}`), "human")
+	_, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"G-1","update":[{"id":"T-1","allowed":["t1.txt","base.txt"]}]}`), "human")
 	designOK(t, err)
 	entered := make(chan struct{})
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			next := f.commit(map[string]string{"base.txt": "concurrent upstream"})
 			f.moveMain(next)
 		}
 		return passReview(), nil
 	})
-	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("base.txt", "candidate change"), nil
 		}
@@ -494,8 +494,8 @@ func prerequisiteConflictRound(t *testing.T) {
 	})
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	j := f.e.active[taskKey{"g1", "t1"}]
-	merges := runsAt(f.runs("t1"), "merge")
+	j := f.e.active[taskKey{"G-1", "T-1"}]
+	merges := runsAt(f.runs("T-1"), "merge")
 	if len(merges) != 1 || merges[0].Failure != graph.MergeConflict {
 		t.Fatal("did not reach conflict round", merges)
 	}
@@ -514,7 +514,7 @@ func prerequisiteChildJoin(t *testing.T) {
 			f := prerequisiteFixture(t)
 			f.write(".theora/roles/advisor/agent.md", strings.Repeat("Read the question and answer. ", 180))
 			f.write(".theora/roles/advisor/tools.md", "End with submit_advice.")
-			_, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","update":[{"id":"t1","allowed":["t1.txt","left.txt"]},{"id":"overlap","touches":["t1.txt"],"allowed":["t1.txt"]}]}`), "human")
+			_, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"G-1","update":[{"id":"T-1","allowed":["t1.txt","left.txt"]},{"id":"T-3","touches":["t1.txt"],"allowed":["t1.txt"]}]}`), "human")
 			designOK(t, err)
 			book := &slotBook{limit: 2}
 			f.e.deps.Slots = book
@@ -526,8 +526,8 @@ func prerequisiteChildJoin(t *testing.T) {
 				<-release
 				return codex.Response{}, ctx.Err()
 			}
-			f.provider.set("t1/reviewer", block)
-			f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+			f.provider.set("T-1/reviewer", block)
+			f.provider.set("T-1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 				if laneRequestIndex(req) > 0 {
 					return block(ctx, req, n)
 				}
@@ -542,17 +542,17 @@ func prerequisiteChildJoin(t *testing.T) {
 			})
 			f.tick()
 			awaitSignal(t, f.waitCtx, entered)
-			j := f.e.active[taskKey{"g1", "t1"}]
-			parent := runsAt(f.runs("t1"), "implement")[0]
+			j := f.e.active[taskKey{"G-1", "T-1"}]
+			parent := runsAt(f.runs("T-1"), "implement")[0]
 			if rows := laneRows(t, f, parent.ID); len(rows) != 1 || rows[0].Status != "running" {
 				t.Fatal("child did not open", rows)
 			}
 			addPrerequisite(t, f)
-			selectExecution(t, f, "task", "start", "g1/overlap")
+			selectExecution(t, f, "task", "start", "G-1/T-3")
 			f.tick()
 			awaitSignal(t, f.waitCtx, canceled)
 			f.tick()
-			if book.count() != 1 || f.e.active[taskKey{"g1", "t1"}] != j || f.e.active[taskKey{"g1", "overlap"}] != nil || f.task("t1").Status != graph.Running {
+			if book.count() != 1 || f.e.active[taskKey{"G-1", "T-1"}] != j || f.e.active[taskKey{"G-1", "T-3"}] != nil || f.task("T-1").Status != graph.Running {
 				t.Fatal("child join released slot or touches")
 			}
 			close(release)
@@ -568,14 +568,14 @@ func prerequisiteChildJoin(t *testing.T) {
 
 func prerequisiteRestartGap(t *testing.T) {
 	f := prerequisiteFixture(t)
-	entered, _ := holdControlTask(f, "t1")
+	entered, _ := holdControlTask(f, "T-1")
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	j := f.e.active[taskKey{"g1", "t1"}]
+	j := f.e.active[taskKey{"G-1", "T-1"}]
 	addPrerequisite(t, f)
 	f.tick()
 	awaitAttempt(f, j)
-	if f.task("t1").Attempt != 1 || f.task("t1").Status != graph.Running {
+	if f.task("T-1").Attempt != 1 || f.task("T-1").Status != graph.Running {
 		t.Fatal("fixture passed final writer")
 	}
 	// Drop only joined in-memory work: reset must derive the same stop from persisted base.
@@ -588,13 +588,13 @@ func prerequisiteRestartGap(t *testing.T) {
 func prerequisiteFixRound(t *testing.T) {
 	f := prerequisiteFixture(t)
 	entered := make(chan struct{})
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
 		return passReview(1), nil
 	})
-	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("t1.txt", "round one"), nil
 		}
@@ -604,8 +604,8 @@ func prerequisiteFixRound(t *testing.T) {
 	})
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	j := f.e.active[taskKey{"g1", "t1"}]
-	impl := runsAt(f.runs("t1"), "implement")
+	j := f.e.active[taskKey{"G-1", "T-1"}]
+	impl := runsAt(f.runs("T-1"), "implement")
 	if len(impl) != 2 || impl[1].Round != 2 || impl[1].Worktree != impl[0].Worktree {
 		t.Fatal("not a fix round", impl)
 	}
@@ -616,10 +616,10 @@ func prerequisiteFixRound(t *testing.T) {
 	awaitAttempt(f, j)
 	designOK(t, f.e.collect(f.ctx))
 	assertPrerequisiteRestart(t, f, 2, graph.ReadyStatus)
-	fresh, _ := holdControlTask(f, "t1")
+	fresh, _ := holdControlTask(f, "T-1")
 	f.tick()
 	awaitSignal(t, f.waitCtx, fresh)
-	prepare := runsAt(f.runs("t1"), "prepare")
+	prepare := runsAt(f.runs("T-1"), "prepare")
 	if len(prepare) != 2 || resumeBase(prepare[1]) != next || prepare[1].Attempt != 2 || prepare[1].Round != 1 {
 		t.Fatal("fix round lost base lineage", prepare)
 	}
@@ -631,12 +631,12 @@ func prerequisitePublished(t *testing.T) {
 	f.e.deps.Git = g
 	f.tick()
 	awaitSignal(t, f.waitCtx, g.entered)
-	j := f.e.active[taskKey{"g1", "t1"}]
+	j := f.e.active[taskKey{"G-1", "T-1"}]
 	addPrerequisite(t, f)
 	f.tick()
 	awaitAttempt(f, j)
 	f.tick()
-	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 || task.MergedCommit == "" {
+	if task := f.task("T-1"); task.Status != graph.Done || task.Attempt != 1 || task.MergedCommit == "" {
 		t.Fatal("published merge restarted", task)
 	}
 	if g.calls != 1 {
@@ -652,7 +652,7 @@ func prerequisitePaused(t *testing.T) {
 			if reason == graph.AnswerWait {
 				f.e.deps.Clock = answerClock{f.clock, entered}
 				seedHumanHistory(t, f)
-				f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 					if err := seedHumanQuestion(f, req.RunID); err != nil {
 						return codex.Response{}, err
 					}
@@ -662,31 +662,31 @@ func prerequisitePaused(t *testing.T) {
 				awaitSignal(t, f.waitCtx, entered)
 				f.clock.advance(20 * time.Minute)
 			} else {
-				ready, _ := holdControlTask(f, "t1")
+				ready, _ := holdControlTask(f, "T-1")
 				f.tick()
 				awaitSignal(t, f.waitCtx, ready)
-				selectExecution(t, f, "task", "stop", "g1/t1")
+				selectExecution(t, f, "task", "stop", "G-1/T-1")
 				f.tick()
 			}
-			awaitAttempt(f, f.e.active[taskKey{"g1", "t1"}])
+			awaitAttempt(f, f.e.active[taskKey{"G-1", "T-1"}])
 			f.tick()
-			before := f.task("t1")
+			before := f.task("T-1")
 			addPrerequisite(t, f)
 			f.tick()
-			if task := f.task("t1"); task.Status != graph.Paused || task.Attempt != 1 || task.PauseReason != before.PauseReason {
+			if task := f.task("T-1"); task.Status != graph.Paused || task.Attempt != 1 || task.PauseReason != before.PauseReason {
 				t.Fatal("add changed paused task", task)
 			}
 			next := f.commit(map[string]string{"wait.txt": "landed after pause"})
 			landPrerequisite(t, f, next)
-			ready, _ := holdControlTask(f, "t1")
+			ready, _ := holdControlTask(f, "T-1")
 			if reason == graph.AnswerWait {
-				humanAnswer(t, f, "t1")
+				humanAnswer(t, f, "T-1")
 			} else {
-				selectExecution(t, f, "task", "start", "g1/t1")
+				selectExecution(t, f, "task", "start", "G-1/T-1")
 			}
 			f.tick()
 			awaitSignal(t, f.waitCtx, ready)
-			j := f.e.active[taskKey{"g1", "t1"}]
+			j := f.e.active[taskKey{"G-1", "T-1"}]
 			f.tick()
 			awaitAttempt(f, j)
 			designOK(t, f.e.collect(f.ctx))
@@ -699,12 +699,12 @@ func prerequisiteFailureChoice(t *testing.T) {
 	for _, timing := range []string{"advisor open", "answer saved", "restarted"} {
 		t.Run(timing, parallelFixtureBubble(func(t *testing.T) {
 			f, _, source := splitRetryFixture(t, "id corrected")
-			_, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","add":[{"id":"wait","title":"wait","spec":"new prerequisite","touches":["wait.txt"]}]}`), "human")
+			_, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"G-1","add":[{"title":"wait","spec":"new prerequisite","touches":["wait.txt"]}]}`), "human")
 			designOK(t, err)
-			selectExecution(t, f, "task", "stop", "g1/wait")
+			selectExecution(t, f, "task", "stop", "G-1/T-2")
 			entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			if timing == "advisor open" {
-				f.provider.set("t1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+				f.provider.set("T-1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 					close(entered)
 					<-ctx.Done()
 					close(canceled)
@@ -712,15 +712,15 @@ func prerequisiteFailureChoice(t *testing.T) {
 					return codex.Response{}, ctx.Err()
 				})
 			} else {
-				f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 					return response(attemptAdviceReply(flowRequestID(req), "split")), nil
 				})
-				a := f.e.newAttempt(f.task("t1"), nil)
+				a := f.e.newAttempt(f.task("T-1"), nil)
 				_, err = f.e.attemptAdvice(f.ctx, a, source)
 				designOK(t, err)
 			}
 			if timing == "advisor open" {
-				designOK(t, f.e.start(f.ctx, ref(f.task("t1"))))
+				designOK(t, f.e.start(f.ctx, ref(f.task("T-1"))))
 				awaitSignal(t, f.waitCtx, entered)
 			}
 			addPrerequisite(t, f)
@@ -729,9 +729,9 @@ func prerequisiteFailureChoice(t *testing.T) {
 			}
 			f.tick()
 			if timing == "advisor open" {
-				j := f.e.active[taskKey{"g1", "t1"}]
+				j := f.e.active[taskKey{"G-1", "T-1"}]
 				awaitSignal(t, f.waitCtx, canceled)
-				if f.task("t1").Status != graph.Running {
+				if f.task("T-1").Status != graph.Running {
 					t.Fatal("did not join advisor")
 				}
 				close(release)
@@ -751,7 +751,7 @@ func prerequisiteFailureChoice(t *testing.T) {
 			settings.Roles.Implementer.Model = "configured-implementer"
 			useSettings(f, settings)
 			fresh := make(chan codex.Request, 1)
-			f.provider.set("t1/configured-implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/configured-implementer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 				fresh <- req
 				<-ctx.Done()
 				return codex.Response{}, ctx.Err()
@@ -763,7 +763,7 @@ func prerequisiteFailureChoice(t *testing.T) {
 			if req.Model != "configured-implementer" {
 				t.Fatal("prerequisite restart inherited the split model turn", req.Model)
 			}
-			prepares := runsAt(f.runs("t1"), "prepare")
+			prepares := runsAt(f.runs("T-1"), "prepare")
 			last := prepares[len(prepares)-1]
 			if last.Attempt != 4 || resumeBase(last) != next || last.Round != 1 {
 				t.Fatal("stale choice did not restart prepare", last)
@@ -777,22 +777,22 @@ func prerequisiteChoiceRefusal(t *testing.T) {
 		t.Run(mode, parallelFixtureBubble(func(t *testing.T) {
 			f := prerequisiteFixture(t)
 			designOK(t, f.e.Reset(f.ctx))
-			f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-			f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+			f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+			f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
 			if mode == "write error" {
 				landPrerequisite(t, f, f.base)
 				addPrerequisite(t, f)
 			}
 			source := openCaptureFailure(t, f)
-			_, err := f.db.RecordAttemptAdvice(f.ctx, ref(f.task("t1")), source, f.clock.Now())
+			_, err := f.db.RecordAttemptAdvice(f.ctx, ref(f.task("T-1")), source, f.clock.Now())
 			designOK(t, err)
 			reached, release := make(chan struct{}), make(chan struct{})
 			f.e.beforeAttempt = func() { close(reached); <-release }
-			designOK(t, f.e.start(f.ctx, ref(f.task("t1"))))
+			designOK(t, f.e.start(f.ctx, ref(f.task("T-1"))))
 			awaitSignal(t, f.waitCtx, reached)
-			j := f.e.active[taskKey{"g1", "t1"}]
+			j := f.e.active[taskKey{"G-1", "T-1"}]
 			if mode == "no prerequisites" {
-				_, err = f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","update":[{"id":"t1","spec":"changed source definition"}]}`), "human")
+				_, err = f.db.UpdateGoal(f.ctx, []byte(`{"id":"G-1","update":[{"id":"T-1","spec":"changed source definition"}]}`), "human")
 				designOK(t, err)
 			} else if mode == "edge changed" {
 				addPrerequisite(t, f)
@@ -838,17 +838,17 @@ func prerequisiteFailureReturnRace(t *testing.T) {
 	original := f.e.deps.AfterWake
 	f.e.deps.AfterWake = func() {
 		original()
-		run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "capture")
+		run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, "capture")
 		if err == nil && run.Status == "failed" && run.Failure == graph.EmptyCandidate {
 			once.Do(func() { entered <- run; <-release })
 		}
 	}
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(laneTerminal("submit")), nil
 	})
 	f.tick()
 	source := awaitSignal(t, f.waitCtx, entered)
-	j := f.e.active[taskKey{"g1", "t1"}]
+	j := f.e.active[taskKey{"G-1", "T-1"}]
 	addPrerequisite(t, f)
 	// Cancellation itself carries no in-memory stop reason, as after process loss.
 	j.cancel()
@@ -879,15 +879,15 @@ func prerequisiteMovedChoice(t *testing.T) {
 			once.Do(func() { close(entered); <-release })
 		}
 	}
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		return response(attemptAdviceReply(flowRequestID(req), "split")), nil
 	})
-	designOK(t, f.e.start(f.ctx, ref(f.task("t1"))))
-	j := f.e.active[taskKey{"g1", "t1"}]
+	designOK(t, f.e.start(f.ctx, ref(f.task("T-1"))))
+	j := f.e.active[taskKey{"G-1", "T-1"}]
 	awaitSignal(t, f.waitCtx, entered)
-	_, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","add":[{"id":"wait","title":"wait","spec":"new prerequisite","touches":["wait.txt"]}],"update":[{"id":"t1","add_deps":["wait"]}]}`), "human")
+	_, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"G-1","add":[{"title":"wait","spec":"new prerequisite","touches":["wait.txt"]}],"update":[{"id":"T-1","add_deps":["1"]}]}`), "human")
 	designOK(t, err)
-	designOK(t, f.db.RestartAttempt(f.ctx, ref(f.task("t1")), 3, f.clock.Now()))
+	designOK(t, f.db.RestartAttempt(f.ctx, ref(f.task("T-1")), 3, f.clock.Now()))
 	close(release)
 	awaitAttempt(f, j)
 	out := <-j.done

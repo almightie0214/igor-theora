@@ -27,7 +27,7 @@ func caseConsoleTaskAddress(t *testing.T) {
 	dir, s := projectStore(t)
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	index := consoleIndex(t, dir)
-	for _, path := range []string{"/task/g/t", "/decisions", "/inbox", "/goal/g", "/goal/stop"} {
+	for _, path := range []string{"/task/G-1/T-1", "/decisions", "/inbox", "/goal/G-1", "/goal/stop"} {
 		assertConsoleIndexPage(t, consoleStatus(t, h, "GET", path, ""), path, index)
 		post := consoleStatus(t, h, "POST", path, "")
 		if post.Code != http.StatusMethodNotAllowed || post.Header().Get("Allow") != "GET" {
@@ -44,7 +44,7 @@ func caseConsoleTaskAddress(t *testing.T) {
 			t.Fatalf("put %s: %d %v", path, put.Code, put.Header())
 		}
 	}
-	for _, name := range []string{"", "g/", "/t", "a/b/c"} {
+	for _, name := range []string{"", "G-1/", "/T-1", "G-1/T-1/extra", "g/t"} {
 		if _, err := taskReference(name); err == nil {
 			t.Fatalf("name %q should be rejected", name)
 		}
@@ -52,7 +52,7 @@ func caseConsoleTaskAddress(t *testing.T) {
 			t.Fatalf("rejected %q: %d", name, missing.Code)
 		}
 	}
-	for _, path := range []string{"/task/g", "/task/g/t/x", "/goal/", "/goal/g/extra"} {
+	for _, path := range []string{"/task/G-1", "/task/G-1/T-1/x", "/goal/", "/goal/G-1/extra"} {
 		if missing := consoleStatus(t, h, "GET", path, ""); missing.Code != http.StatusNotFound {
 			t.Fatalf("%s: %d", path, missing.Code)
 		}

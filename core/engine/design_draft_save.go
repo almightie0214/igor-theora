@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -35,7 +36,7 @@ func (a designActions) SaveDraft(args agent.DraftArguments) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("saved %s revision %d: %s tasks %d edges %d\n%s%s", draftID, revision, goal.ID, len(tasks), len(edges), line, warnings), nil
+	return fmt.Sprintf("saved %s revision %d: %s tasks %d edges %d\n%s%s", draftID, revision, cmp.Or(goal.ID, goal.Title), len(tasks), len(edges), line, warnings), nil
 }
 
 func (e *Engine) draftWidthLine(ctx context.Context, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) (string, error) {

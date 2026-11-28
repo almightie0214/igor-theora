@@ -94,8 +94,8 @@ func checkCLIReviewDir(t *testing.T, mode string) {
 	f.deps.Roles.Reviewer = cliTestRole(f.deps.Roles.Reviewer, mode)
 	f.e = New(f.deps)
 	requests := make(chan codex.Request, 2)
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "review")
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, "review")
 		if err != nil {
 			return codex.Response{}, err
 		}
@@ -135,8 +135,8 @@ func checkCLIImplementDir(t *testing.T, mode string) {
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Roles.Implementer = cliTestRole(f.deps.Roles.Implementer, mode)
 	f.e = New(f.deps)
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "implement")
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, "implement")
 		if err != nil {
 			return codex.Response{}, err
 		}
@@ -162,14 +162,14 @@ func checkCLICauseDir(t *testing.T) {
 	f.deps.Roles.Reviewer = cliTestRole(f.deps.Roles.Reviewer, "fallback")
 	f.e = New(f.deps)
 	requests := make(chan codex.Request, 1)
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("t1.txt", "initial\n"), nil
 		}
 		return response(toolCall("write_file", map[string]string{"path": "t1.txt", "content": "submitted tree\n"}), causeSubmit("fixed")), nil
 	})
 	reviews := 0
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if strings.Contains(req.Items[0].Text, "# Cause check") {
 			child, err := f.db.LastRun(f.ctx, lanesRef(), "review")
 			if err != nil {
@@ -219,7 +219,7 @@ func checkCLIAdvisorDir(t *testing.T) {
 	second := advisorSource(t, f, a, "question", "second")
 	entered, release := make(chan struct{}), make(chan struct{})
 	requests := make(chan codex.Request, 2)
-	f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			close(entered)
 			select {
@@ -282,7 +282,7 @@ func checkCLIAdvisorCancel(t *testing.T) {
 	first := advisorSource(t, f, a, "question", "first")
 	second := advisorSource(t, f, a, "question", "queued")
 	entered := make(chan struct{})
-	f.provider.set("t1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(entered)
 		<-ctx.Done()
 		return codex.Response{}, ctx.Err()
@@ -296,7 +296,7 @@ func checkCLIAdvisorCancel(t *testing.T) {
 	}
 	q.close()
 	children := laneRows(t, f, a.runID)
-	if len(children) != 2 || f.provider.count("t1/reviewer") != 1 {
+	if len(children) != 2 || f.provider.count("T-1/reviewer") != 1 {
 		t.Fatal("queued child ran", children)
 	}
 	for _, child := range children {
@@ -326,7 +326,7 @@ func checkCLIAdvisorSnapshotError(t *testing.T) {
 	if len(children) != 1 || children[0].Status != "failed" || !strings.Contains(children[0].Result, "snapshot object write failed") {
 		t.Fatal("preparation failure left child open", children)
 	}
-	if f.provider.count("t1/reviewer") != 0 {
+	if f.provider.count("T-1/reviewer") != 0 {
 		t.Fatal("failed snapshot reached provider")
 	}
 }
@@ -450,7 +450,7 @@ func checkCLIGoalDir(t *testing.T, original bool) {
 		return &checkServer{done: make(chan struct{}), server: server}, nil
 	}
 	requests := make(chan codex.Request, 1)
-	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-3/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		release := filepath.Join(f.dir, ".theora", "worktrees", "release")
 		if n == 0 {
 			head, err := f.git.WorktreeHead(f.ctx, release)
@@ -479,7 +479,7 @@ func checkCLIGoalDir(t *testing.T, original bool) {
 	if err := waitBackground(f.waitCtx, job); err != nil {
 		t.Fatal(err)
 	}
-	run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "g1", ID: "goal-review"}, "goal_review")
+	run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-3"}, "goal_review")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -525,7 +525,7 @@ func checkCLICuratorDir(t *testing.T) {
 	f.e.deps.Roles.Retro = cliTestRole(f.e.deps.Roles.Retro, "primary")
 	seedCurator(f, 20)
 	requests := make(chan codex.Request, 1)
-	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		want := filepath.Join(f.dir, ".theora", "tmp", "run-"+req.RunID+"-retro")
 		if req.CLI == nil || req.CLI.Dir != want || req.CLI.Dir == f.dir {
 			return codex.Response{}, fmt.Errorf("curator CLI dir = %+v; want %s", req.CLI, want)
@@ -558,7 +558,7 @@ func checkCLIDelegateReload(t *testing.T) {
 	a := laneAttempt(t, f)
 	spec := f.e.agentSpec(f.ctx, a, "implementer")
 	f.e.deps.Roles.Implementer = cliTestRole(f.e.deps.Roles.Implementer, "fallback")
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("delegate", map[string]any{"lanes": []agent.Lane{{Paths: []string{"t1.txt"}, Brief: "implement file"}}})), nil
 		}
@@ -586,15 +586,15 @@ func (g cliCheckoutFailure) AddWorktree(ctx context.Context, path, branch, base 
 }
 
 func checkCLIGradeDir(t *testing.T) {
-	f := newCompareFixture(t, "t1")
-	meta, err := readCompare(f.task("t1").Compare)
+	f := newCompareFixture(t, "T-1")
+	meta, err := readCompare(f.task("T-1").Compare)
 	if err != nil {
 		t.Fatal(err)
 	}
 	meta.Grader = cliTestRole(meta.Grader, "fallback")
-	scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='t1'", briefJSON(meta), f.goalID)
+	scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='T-1'", briefJSON(meta), f.goalID)
 	requests := make(chan codex.Request, 1)
-	f.provider.set("t1/grader", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/grader", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		head, err := f.git.WorktreeHead(f.ctx, f.e.gradeTree())
 		if err != nil {
 			return codex.Response{}, err
@@ -608,7 +608,7 @@ func checkCLIGradeDir(t *testing.T) {
 	})
 	f.done()
 	f.until(func() bool { return f.e.grade == nil })
-	rows := runsAt(f.runs("t1"), "grade")
+	rows := runsAt(f.runs("T-1"), "grade")
 	if len(rows) != 1 || rows[0].Status != "succeeded" {
 		t.Fatal("grade failed", rows)
 	}
@@ -624,7 +624,7 @@ func checkCLIFailureCleanup(t *testing.T, mode string) {
 	requests := make(chan codex.Request, 1)
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requests <- req
 		if mode == "cancel" {
 			cancel()
@@ -637,7 +637,7 @@ func checkCLIFailureCleanup(t *testing.T, mode string) {
 	}
 	_, err := f.e.runCLIReadOnly(ctx, spec, a.runID, a.candidate, "")
 	if mode == "checkout" {
-		if err == nil || !strings.Contains(err.Error(), "checkout interrupted") || f.provider.count("t1/reviewer") != 0 {
+		if err == nil || !strings.Contains(err.Error(), "checkout interrupted") || f.provider.count("T-1/reviewer") != 0 {
 			t.Fatal("failed preparation reached provider", err)
 		}
 		checkCLIClean(t, f, codex.Request{RunID: fmt.Sprint(a.runID)})

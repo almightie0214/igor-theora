@@ -9,10 +9,10 @@ import (
 func caseTellCLIAndUI(t *testing.T) {
 	testHome(t)
 	for _, tc := range []uiPostCase{
-		{"tell", "running", "g/t", "hello", 200},
-		{"tell", "blocked", "g/t", "hello", 200},
-		{"tell", "ready", "g/missing", "hello", 409},
-		{"tell", "running", "g/t", " \t", 400},
+		{"tell", "running", "G-1/T-1", "hello", 200},
+		{"tell", "blocked", "G-1/T-1", "hello", 200},
+		{"tell", "ready", "G-1/T-99", "hello", 409},
+		{"tell", "running", "G-1/T-1", " \t", 400},
 		{"tell", "running", "bad", "hello", 400},
 	} {
 		t.Run(tc.state+tc.target+tc.text, func(t *testing.T) { checkUIPostMatchesCLI(t, tc) })
@@ -23,12 +23,12 @@ func caseTellCLIAndUI(t *testing.T) {
 		method, origin, media, body string
 		code                        int
 	}{
-		{"POST", "http://evil.example", "application/x-www-form-urlencoded", "task=g%2Ft&text=hi", 403},
+		{"POST", "http://evil.example", "application/x-www-form-urlencoded", "task=G-1%2FT-1&text=hi", 403},
 		{"GET", "", "", "", 405},
 		{"POST", "", "application/json", `{}`, 400},
-		{"POST", "", "application/x-www-form-urlencoded", "task=g%2Ft&text=hi&text=again", 400},
-		{"POST", "", "application/x-www-form-urlencoded", "task=g%2Ft&text=hi&extra=x", 400},
-		{"POST", "", "application/x-www-form-urlencoded", "task=g%2Ft", 400},
+		{"POST", "", "application/x-www-form-urlencoded", "task=G-1%2FT-1&text=hi&text=again", 400},
+		{"POST", "", "application/x-www-form-urlencoded", "task=G-1%2FT-1&text=hi&extra=x", 400},
+		{"POST", "", "application/x-www-form-urlencoded", "task=G-1%2FT-1", 400},
 	} {
 		req := httptest.NewRequest(tc.method, "http://127.0.0.1:7470/task/tell", strings.NewReader(tc.body))
 		if tc.origin != "" {

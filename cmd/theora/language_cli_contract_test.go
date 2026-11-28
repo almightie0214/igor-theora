@@ -81,7 +81,7 @@ func languageCliTouches(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			project, s, _, _ := writeConsole(t)
 			path := filepath.Join(t.TempDir(), "goal.json")
-			writeTestFile(t, path, `{"id":"english-touches","title":"Example","spec":"Change core/graph/spec.go","tasks":[{"id":"first","title":"First","spec":"Change core/graph/spec.go"}]}`)
+			writeTestFile(t, path, `{"title":"Example","spec":"Change core/graph/spec.go","tasks":[{"title":"First","spec":"Change core/graph/spec.go"}]}`)
 			metadata := func(_ context.Context, dir string, _ ...string) ([]byte, error) {
 				if dir != project {
 					t.Fatal("wrong project for touches candidates", dir)
@@ -302,11 +302,11 @@ func languageCliTaskErrors(t *testing.T) {
 			dir, s := projectStore(t)
 			ref := seedTask(t, s)
 			ctx := contractContext(t)
-			code, out, stderr := invoke(t, dir, "task", tc.command, "g/t", tc.text)
+			code, out, stderr := invoke(t, dir, "task", tc.command, "G-1/T-1", tc.text)
 			if code != tc.exit || out != "" || !strings.Contains(stderr, want) {
 				t.Fatal("CLI task guidance", code, out, stderr)
 			}
-			form := url.Values{"task": {"g/t"}, "text": {tc.text}}
+			form := url.Values{"task": {"G-1/T-1"}, "text": {tc.text}}
 			r := httptest.NewRequest("POST", "http://127.0.0.1:7470/task/"+tc.command, strings.NewReader(form.Encode()))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			w := httptest.NewRecorder()
@@ -314,7 +314,7 @@ func languageCliTaskErrors(t *testing.T) {
 			if w.Code != tc.status || w.Body.String() != want+"\n" {
 				t.Fatal("console task guidance or status", w.Code, w.Body)
 			}
-			code, err := taskCommand(ctx, s, arguments{command: "task " + tc.command, values: []string{"g/t", tc.text}})
+			code, err := taskCommand(ctx, s, arguments{command: "task " + tc.command, values: []string{"G-1/T-1", tc.text}})
 			if code != tc.exit || !errors.Is(err, tc.cause) || err.Error() != want {
 				t.Fatal("task cause or display changed", code, err)
 			}
@@ -330,14 +330,14 @@ func languageCliGoalCompletion(t *testing.T) {
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	path := filepath.Join(dir, "update.json")
-	writeTestFile(t, path, `{"id":"g","update":[{"id":"t","spec":"new spec"}]}`)
+	writeTestFile(t, path, `{"id":"G-1","update":[{"id":"T-1","spec":"new spec"}]}`)
 	language := lang.Current()
 	for _, tc := range []struct {
 		args []string
 		id   string
 	}{
 		{[]string{"goal", "update", path}, "Updated %d items\n"},
-		{[]string{"goal", "close", "g", "human reason"}, "Closed %d tasks\n"},
+		{[]string{"goal", "close", "G-1", "human reason"}, "Closed %d tasks\n"},
 	} {
 		want := fmt.Sprintf(lang.Text(language, tc.id), 1)
 		if language != "ko" && language != "en" && want == fmt.Sprintf(tc.id, 1) {
@@ -348,7 +348,7 @@ func languageCliGoalCompletion(t *testing.T) {
 			t.Fatal(tc.args, code, out, stderr, "want", want)
 		}
 	}
-	r := httptest.NewRequest("POST", "http://127.0.0.1:7470/goal/close", strings.NewReader("goal=g&reason=human+reason"))
+	r := httptest.NewRequest("POST", "http://127.0.0.1:7470/goal/close", strings.NewReader("goal=G-1&reason=human+reason"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)).ServeHTTP(w, r)

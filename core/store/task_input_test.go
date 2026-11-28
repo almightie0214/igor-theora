@@ -24,11 +24,11 @@ func TestTaskInputStorage(t *testing.T) {
 func checkTaskInputBeforeRun(t *testing.T) {
 	s := newStore(t)
 	addTasks(t, s)
-	const insert = `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at) VALUES('g',? ,?,'first','2026-01-01T00:00:00Z')`
+	const insert = `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at) VALUES('G-1',? ,?,'first','2026-01-01T00:00:00Z')`
 	for _, row := range []struct {
 		task, kind string
 		valid      bool
-	}{{"a", "tell", true}, {"missing", "tell", false}, {"a", "bad", false}} {
+	}{{"T-1", "tell", true}, {"missing", "tell", false}, {"T-1", "bad", false}} {
 		_, err := s.db.Exec(insert, row.task, row.kind)
 		if (err == nil) != row.valid {
 			t.Fatalf("%+v: %v", row, err)

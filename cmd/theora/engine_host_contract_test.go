@@ -413,7 +413,7 @@ func hostColdStart(t *testing.T) {
 			designOK(t, h.resetColdStart(ctx, entry.Path))
 			after, err := s.ExecutionControl(ctx)
 			designOK(t, err)
-			selected, err := s.TaskExecution(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
+			selected, err := s.TaskExecution(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 			designOK(t, err)
 			if (after.Generation != before.Generation) != tc.changed {
 				t.Fatal(before, after)
@@ -480,9 +480,10 @@ func hostSelectedTask(t *testing.T, entry projectEntry, goal string) {
 	s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
 	defer s.Close()
-	g, tasks, edges, err := graph.ParseGoalSpec([]byte(fmt.Sprintf(`{"id":%q,"title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec","touches":[%q]}]}`, goal, goal+".txt")))
+	g, tasks, edges, err := graph.ParseNewGoalSpec([]byte(fmt.Sprintf(`{"title":%q,"spec":"spec","tasks":[{"title":"task","spec":"spec","touches":[%q]}]}`, goal, goal+".txt")))
 	designOK(t, err)
-	designOK(t, s.AddGoal(ctx, g, tasks, edges))
+	_, _, err = s.RegisterGoal(ctx, g, tasks, edges)
+	designOK(t, err)
 	control, err := s.ExecutionControl(ctx)
 	designOK(t, err)
 	_, err = s.SelectExecution(ctx, store.ExecutionRequest{Action: "start", Scope: "project", ExpectedGeneration: control.Generation})
@@ -644,11 +645,12 @@ func newHostBuildFixture(t *testing.T) (*engineHost, *hostBuildCalls) {
 }
 
 func hostBuildGoal(t *testing.T, ctx context.Context, s *store.Store, head string) {
-	if _, err := s.Goal(ctx, "built"); err == nil {
+	if _, err := s.Goal(ctx, "G-1"); err == nil {
 		return
 	}
-	task := graph.Task{GoalID: "built", ID: "one", Title: "built", Spec: "built", Touches: []string{"core/"}, Status: graph.ReadyStatus}
-	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "built", Title: "built", Spec: "built"}, []graph.Task{task}, nil))
+	_, tasks, err := s.RegisterGoal(ctx, graph.Goal{Title: "built", Spec: "built"}, []graph.Task{{Title: "built", Spec: "built", Touches: []string{"core/"}, Status: graph.ReadyStatus}}, nil)
+	designOK(t, err)
+	task := tasks[0]
 	for _, event := range []graph.Event{{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: head}} {
 		tr, err := graph.Next(task, event)
 		designOK(t, err)
@@ -797,7 +799,7 @@ func hostPendingAdmission(t *testing.T) {
 	for _, key := range h.order {
 		p := h.projects[key]
 		designOK(t, p.engine.Tick(ctx))
-		task, err := p.deps.Store.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
+		task, err := p.deps.Store.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 		designOK(t, err)
 		if task.Attempt != 1 || task.Status != graph.Running {
 			t.Fatal("pending switch did not admit an attempt", task)

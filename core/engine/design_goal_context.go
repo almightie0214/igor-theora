@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,14 +21,14 @@ func (e *Engine) designGoalContext(ctx context.Context, out *strings.Builder, bo
 		return fmt.Errorf("read related goal candidate: %w", err)
 	}
 	ids := candidate.RelatedGoals
-	if ids == nil {
+	if ids == nil && candidate.ID != "" {
 		registered, err := e.deps.Store.Goal(ctx, candidate.ID)
 		if err != nil && !errors.Is(err, store.ErrGoalNotFound) {
 			return fmt.Errorf("read related goals for %s: %w", candidate.ID, err)
 		}
 		ids = registered.RelatedGoals
 	}
-	fmt.Fprintf(out, "Candidate %s; related_goals [%s]\n", candidate.ID, strings.Join(ids, ", "))
+	fmt.Fprintf(out, "Candidate %s; related_goals [%s]\n", cmp.Or(candidate.ID, candidate.Title), strings.Join(ids, ", "))
 	if len(ids) == 0 {
 		out.WriteString("없음\n")
 	}

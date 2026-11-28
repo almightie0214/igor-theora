@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const issueSpec = `{"id":"g","title":"Goal","summary":"Summary","spec":"Specification","design":"Design","tasks":[{"id":"t","title":"Task","spec":"work","touches":["core/"]}]}`
+const issueSpec = `{"title":"Goal","summary":"Summary","spec":"Specification","design":"Design","tasks":[{"title":"Task","spec":"work","touches":["core/"]}]}`
 
 func caseConsoleDesignAttachment(t *testing.T) {
 	testHome(t)
@@ -80,7 +80,7 @@ func caseConsoleDesignRegisterLocks(t *testing.T) {
 		if stored.GoalID != "" || stored.RegisteringRevision != nil || len(turns) != 3 || turns[1].Answer == "Goal 등록을 처리하고 있습니다." {
 			t.Fatal(stored, turns)
 		}
-		if _, err := s.Goal(context.Background(), "g"); !errors.Is(err, store.ErrGoalNotFound) {
+		if _, err := s.Goal(context.Background(), "G-1"); !errors.Is(err, store.ErrGoalNotFound) {
 			t.Fatal(err)
 		}
 	})
@@ -130,7 +130,7 @@ func testConsoleDesignReadyRegistration(t *testing.T) {
 	gatePath := filepath.Join(dir, "theora.gate.json")
 	writeTestFile(t, gatePath, `{"commands":[["theora-missing-gate-cmd"]]}`)
 	designStatus(t, consolePost(h, "/design/register", body), 400, "theora-missing-gate-cmd")
-	if _, err := s.Goal(ctx, "g"); !errors.Is(err, store.ErrGoalNotFound) {
+	if _, err := s.Goal(ctx, "G-1"); !errors.Is(err, store.ErrGoalNotFound) {
 		t.Fatal("refused registration stored Goal", err)
 	}
 	draft = designRead(t, h, path)["drafts"].([]any)[0].(map[string]any)
@@ -139,14 +139,14 @@ func testConsoleDesignReadyRegistration(t *testing.T) {
 	}
 	designOK(t, os.Remove(gatePath))
 	r := consolePost(h, "/design/register", body)
-	designStatus(t, r, 200, `"goal":"g"`)
+	designStatus(t, r, 200, `"goal":"G-1"`)
 	assertDesignGoal(t, s, issueSpec)
-	goal, err := s.Goal(ctx, "g")
+	goal, err := s.Goal(ctx, "G-1")
 	if err != nil || goal.Issue != 0 {
 		t.Fatal(goal, err)
 	}
 	draft = designRead(t, h, path)["drafts"].([]any)[0].(map[string]any)
-	if draft["ready"] != false || draft["goal_id"] != "g" {
+	if draft["ready"] != false || draft["goal_id"] != "G-1" {
 		t.Fatal(draft)
 	}
 	designStatus(t, consolePost(h, "/design/register", body), 409, "등록 준비가 된 판본이 아닙니다.")
@@ -182,7 +182,7 @@ func testConsoleDesignRegisterInput(t *testing.T) {
 	if draft["ready"] != false {
 		t.Fatal(draft)
 	}
-	if _, err := s.Goal(context.Background(), "g"); !errors.Is(err, store.ErrGoalNotFound) {
+	if _, err := s.Goal(context.Background(), "G-1"); !errors.Is(err, store.ErrGoalNotFound) {
 		t.Fatal(err)
 	}
 }
@@ -237,7 +237,7 @@ func caseConsoleDesignSend(t *testing.T) {
 	}
 	chat := designDraft(t, s, issueSpec)
 	// Preserve a historical chat-level registration, which has no live writer.
-	compareSQL(t, compareDB(t, dir), `UPDATE design_chats SET goal_id='g',registered_at=? WHERE id=?`, time.Now().UTC().Format(time.RFC3339), chat)
+	compareSQL(t, compareDB(t, dir), `UPDATE design_chats SET goal_id='G-1',registered_at=? WHERE id=?`, time.Now().UTC().Format(time.RFC3339), chat)
 	designStatus(t, designPost(h, "/design/send", chat, 0, "again"), 200, "")
 	if wakes != 2 {
 		t.Fatal("accepted send did not wake the engine", wakes)
@@ -255,17 +255,17 @@ func caseConsoleDesignSend(t *testing.T) {
 }
 
 func assertDesignGoal(t *testing.T, s *store.Store, card string) {
-	goal, tasks, _, err := graph.ParseGoalSpec([]byte(card))
+	goal, tasks, _, err := graph.ParseNewGoalSpec([]byte(card))
 	designOK(t, err)
-	got, err := s.Goal(context.Background(), goal.ID)
+	got, err := s.Goal(context.Background(), "G-1")
 	if err != nil || got.Design != goal.Design || got.Spec != goal.Spec {
 		t.Fatal(got, err)
 	}
-	gotTasks, err := s.Tasks(context.Background(), goal.ID)
+	gotTasks, err := s.Tasks(context.Background(), "G-1")
 	if err != nil || len(gotTasks) != len(tasks) {
 		t.Fatal(gotTasks, err)
 	}
-	if gotTasks[0].ID != tasks[0].ID || gotTasks[0].Title != tasks[0].Title || gotTasks[0].Spec != tasks[0].Spec || !reflect.DeepEqual(gotTasks[0].Touches, tasks[0].Touches) {
+	if gotTasks[0].ID != "T-1" || gotTasks[0].Title != tasks[0].Title || gotTasks[0].Spec != tasks[0].Spec || !reflect.DeepEqual(gotTasks[0].Touches, tasks[0].Touches) {
 		t.Fatal(gotTasks, tasks)
 	}
 }

@@ -95,7 +95,7 @@ function Screen({ address }: ScreenProps) {
   return <main><h1>{address.path}</h1></main>;
 }
 function ComparisonScreen() {
-  return <main><h1>/compare</h1><CreateComparison project="A" ids={[]} /></main>;
+  return <main><h1>/compare</h1><CreateComparison project="A" titles={[]} /></main>;
 }
 it('opens a notification from a real dirty comparison form and retains its draft on Back', async () => {
   const f = fixture(); window.history.replaceState(null, '', '/compare');
@@ -111,8 +111,8 @@ it('opens a notification from a real dirty comparison form and retains its draft
     const shell = screen.getByRole('banner'), user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: '비교 만들기' }));
     const dialog = await screen.findByRole('dialog', { name: '비교 만들기' });
-    const id = within(dialog).getByRole('textbox', { name: 'id' }) as HTMLInputElement;
-    await user.clear(id); await user.type(id, 'unsent-comparison');
+    const title = within(dialog).getByRole('textbox', { name: '제목' }) as HTMLInputElement;
+    await user.clear(title); await user.type(title, 'unsent-comparison');
     const draft = within(dialog).getAllByRole('textbox', { name: '계약 폴더 (선택)' })[0] as HTMLInputElement;
     await user.type(draft, 'unsent/contracts');
     await send(f.messages, { type: 'theora-open', url: chat });
@@ -123,8 +123,8 @@ it('opens a notification from a real dirty comparison form and retains its draft
     });
     await screen.findByRole('dialog', { name: '비교 만들기' });
     await waitFor(() => expect(draft.value).toBe('unsent/contracts'));
-    expect(within(screen.getByRole('dialog')).getByRole('textbox', { name: 'id' })).toBe(id);
-    expect(id.value).toBe('unsent-comparison');
+    expect(within(screen.getByRole('dialog')).getByRole('textbox', { name: '제목' })).toBe(title);
+    expect(title.value).toBe('unsent-comparison');
     view.unmount();
   } finally {
     if (original) Object.defineProperty(navigator, 'serviceWorker', original);

@@ -25,7 +25,7 @@ func caseImplementerHead(t *testing.T) {
 }
 
 func rejectFirstHeadReview(f *fixture) {
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
@@ -36,9 +36,9 @@ func rejectFirstHeadReview(f *fixture) {
 func checkImplementerHead(t *testing.T, kind string) {
 	f := newFixture(t, oneTask(), nil)
 	rejectFirstHeadReview(f)
-	path, _ := f.e.taskTree(f.task("t1"), 1)
+	path, _ := f.e.taskTree(f.task("T-1"), 1)
 	var committed string
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("t1.txt", "initial\n"), nil
 		}
@@ -62,7 +62,7 @@ func checkImplementerHead(t *testing.T, kind string) {
 		return rejectedFindingSubmit(), nil
 	})
 	f.done()
-	runs := f.runs("t1")
+	runs := f.runs("T-1")
 	captures, reviews := runsAt(runs, "capture"), runsAt(runs, "review")
 	if len(captures) != 2 || len(reviews) != 2 {
 		t.Fatalf("want two capture/review rounds: %+v", runs)
@@ -78,7 +78,7 @@ func checkImplementerHead(t *testing.T, kind string) {
 		if parents := f.parents(candidate); !reflect.DeepEqual(parents, []string{committed}) {
 			t.Errorf("candidate parents = %v, want implementer commit %s", parents, committed)
 		}
-		if got := f.fileAt(f.task("t1").MergedCommit, "extra.txt"); got != "extra\n" {
+		if got := f.fileAt(f.task("T-1").MergedCommit, "extra.txt"); got != "extra\n" {
 			t.Errorf("uncommitted file did not land: %q", got)
 		}
 	case "reset_write":
@@ -93,11 +93,11 @@ func checkImplementerHead(t *testing.T, kind string) {
 		}
 	}
 	checkHeadCapture(t, captures[1], 2, candidate, kind == "unchanged")
-	if got := f.fileAt(f.task("t1").MergedCommit, "t1.txt"); got != wantBody {
+	if got := f.fileAt(f.task("T-1").MergedCommit, "t1.txt"); got != wantBody {
 		t.Errorf("merged file = %q, want %q", got, wantBody)
 	}
-	if f.task("t1").Attempt != 1 {
-		t.Fatal("capture consumed an attempt", f.task("t1"))
+	if f.task("T-1").Attempt != 1 {
+		t.Fatal("capture consumed an attempt", f.task("T-1"))
 	}
 }
 
@@ -116,9 +116,9 @@ func checkHeadCapture(t *testing.T, run store.Run, round int, candidate string, 
 
 func checkImplementerFirstCommit(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	path, _ := f.e.taskTree(f.task("t1"), 1)
+	path, _ := f.e.taskTree(f.task("T-1"), 1)
 	var committed string
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		if err := os.WriteFile(filepath.Join(path, "t1.txt"), []byte("first committed\n"), 0600); err != nil {
 			return codex.Response{}, err
 		}
@@ -126,12 +126,12 @@ func checkImplementerFirstCommit(t *testing.T) {
 		return response(toolCall("submit", map[string]any{"summary": "Committed implementation", "tests_run": []string{}})), nil
 	})
 	f.done()
-	captures, reviews := runsAt(f.runs("t1"), "capture"), runsAt(f.runs("t1"), "review")
+	captures, reviews := runsAt(f.runs("T-1"), "capture"), runsAt(f.runs("T-1"), "review")
 	if len(captures) != 1 || len(reviews) != 1 || reviews[0].CandidateCommit != committed {
-		t.Fatal("first implementer commit not reviewed", f.runs("t1"))
+		t.Fatal("first implementer commit not reviewed", f.runs("T-1"))
 	}
 	checkHeadCapture(t, captures[0], 1, committed, false)
-	if got := f.fileAt(f.task("t1").MergedCommit, "t1.txt"); got != "first committed\n" {
+	if got := f.fileAt(f.task("T-1").MergedCommit, "t1.txt"); got != "first committed\n" {
 		t.Errorf("first committed contents did not land: %q", got)
 	}
 }
@@ -139,9 +139,9 @@ func checkImplementerFirstCommit(t *testing.T) {
 func checkImplementerOrphan(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	rejectFirstHeadReview(f)
-	path, _ := f.e.taskTree(f.task("t1"), 1)
+	path, _ := f.e.taskTree(f.task("T-1"), 1)
 	var orphan string
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("t1.txt", "initial\n"), nil
 		}
@@ -149,15 +149,15 @@ func checkImplementerOrphan(t *testing.T) {
 		f.resetTree(path, orphan)
 		return rejectedFindingSubmit(), nil
 	})
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("t1"), nil)
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	cause := f.e.runAttemptStages(f.ctx, a, true)
 	if failure(cause) != graph.EmptyCandidate {
 		t.Fatalf("orphan capture = %v, want empty_candidate", cause)
 	}
 	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
-	runs := f.runs("t1")
+	runs := f.runs("T-1")
 	captures := runsAt(runs, "capture")
 	if len(captures) != 2 || captures[1].Round != 2 || captures[1].Failure != graph.EmptyCandidate || captures[1].Status != "failed" {
 		t.Fatalf("orphan capture not recorded as failed: %+v", runs)
@@ -186,8 +186,8 @@ func checkImplementerResetRestart(t *testing.T) {
 	f.e = New(f.deps)
 	ctx, cancel := context.WithCancel(f.ctx)
 	defer cancel()
-	path, _ := f.e.taskTree(f.task("t1"), 1)
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	path, _ := f.e.taskTree(f.task("T-1"), 1)
+	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
@@ -196,7 +196,7 @@ func checkImplementerResetRestart(t *testing.T) {
 		}
 		return passPacketReview(req), nil
 	})
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("t1.txt", "initial\n"), nil
 		}
@@ -211,9 +211,9 @@ func checkImplementerResetRestart(t *testing.T) {
 		}
 		return rejectedFindingSubmit(), nil
 	})
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("t1"), nil)
+	f.transition("T-1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("T-1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("T-1"), nil)
 	cause := f.e.runAttemptStages(ctx, a, true)
 	if !errors.Is(cause, context.Canceled) || a.round != 3 {
 		t.Fatalf("did not interrupt third implementer request: round %d, %v", a.round, cause)
@@ -221,7 +221,7 @@ func checkImplementerResetRestart(t *testing.T) {
 	designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
 	f.e = New(f.deps)
 	f.done()
-	runs := f.runs("t1")
+	runs := f.runs("T-1")
 	captures, reviews := runsAt(runs, "capture"), runsAt(runs, "review")
 	if len(captures) != 3 || len(reviews) != 3 {
 		t.Fatalf("restart did not recapture base candidate: %+v", runs)
@@ -231,7 +231,7 @@ func checkImplementerResetRestart(t *testing.T) {
 	if reviews[1].CandidateCommit != f.base || reviews[2].CandidateCommit != f.base {
 		t.Errorf("reset candidate not retained through restart: %+v", reviews)
 	}
-	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 {
+	if task := f.task("T-1"); task.Status != graph.Done || task.Attempt != 1 {
 		t.Fatalf("reset restart did not finish same attempt: %+v", task)
 	}
 	if got := f.fileAt(f.remoteHead(), "t1.txt"); got != "base contents\n" {

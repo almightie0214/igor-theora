@@ -1,0 +1,131 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+func TestCLINumberOnly(t *testing.T) {
+	testHome(t)
+	t.Run("RejectsReservedPrefixes", checkCLINumberRejectsReservedPrefixes)
+	t.Run("StartStopNormalization", checkCLINumberStartStopNormalization)
+	t.Run("RejectsEnglishSlugs", checkCLINumberRejectsSlugs)
+	t.Run("BlocksDuplicateGoalRevert", checkCLINumberDuplicateRevert)
+}
+
+func checkCLINumberRejectsReservedPrefixes(t *testing.T) {
+	home := projectHome(t)
+	dir, _ := projectStore(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "sample", Path: dir, Prefix: "SM"}})
+	for _, prefix := range []string{"G", "T", "g", "t"} {
+		code, out, stderr := invoke(t, dir, "project", "prefix", "sample", prefix)
+		if code != 2 || out != "" || stderr == "" {
+			t.Fatalf("project prefix %q: code=%d out=%q stderr=%q, want exit 2", prefix, code, out, stderr)
+		}
+	}
+}
+
+func checkCLINumberStartStopNormalization(t *testing.T) {
+	home := projectHome(t)
+	dir, s := executionTestProject(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "alpha", Path: dir, Prefix: "AB"}})
+	seedTask(t, s)
+	wake := readyConsoleExecution(t, dir)
+
+	cases := []struct {
+		args      []string
+		wantScope string
+		selected  []string
+	}{
+		{[]string{"start", "T-1"}, "task G-1/T-1", []string{"G-1/T-1"}},
+		{[]string{"stop", "T-1"}, "task G-1/T-1", nil},
+		{[]string{"start", "AB-1"}, "goal G-1", []string{"G-1/T-1"}},
+		{[]string{"stop", "AB-1"}, "goal G-1", nil},
+		{[]string{"start", "AB-1/T-1"}, "task G-1/T-1", []string{"G-1/T-1"}},
+		{[]string{"stop", "AB-1/T-1"}, "task G-1/T-1", nil},
+	}
+	for _, tc := range cases {
+		code, out, stderr := invoke(t, dir, tc.args...)
+		if code != 0 || stderr != "" || !strings.Contains(out, tc.wantScope) {
+			t.Fatalf("CLI %v: code=%d out=%q stderr=%q, want scope %q", tc.args, code, out, stderr, tc.wantScope)
+		}
+		selectedConsoleExecution(t, s, tc.selected...)
+		awaitSignal(t, wake)
+	}
+}
+
+func checkCLINumberRejectsSlugs(t *testing.T) {
+	home := projectHome(t)
+	dir, s := executionTestProject(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "alpha", Path: dir, Prefix: "AB"}})
+	seedTask(t, s)
+
+	commands := [][]string{
+		{"start", "sample-goal"},
+		{"stop", "sample-goal"},
+		{"status", "sample-goal"},
+		{"goal", "show", "sample-goal"},
+		{"goal", "close", "sample-goal", "reason"},
+		{"goal", "stop", "sample-goal"},
+		{"goal", "start", "sample-goal"},
+		{"task", "tell", "sample-goal/sample-task", "hello"},
+		{"task", "reopen", "sample-goal/sample-task"},
+		{"log", "sample-goal/sample-task"},
+	}
+	for _, args := range commands {
+		code, out, stderr := invoke(t, dir, args...)
+		if code != 2 || out != "" || stderr == "" {
+			t.Fatalf("CLI %v with slug: code=%d out=%q stderr=%q, want exit 2", args, code, out, stderr)
+		}
+	}
+}
+
+func checkCLINumberDuplicateRevert(t *testing.T) {
+	home := projectHome(t)
+	dir, s := projectStore(t)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "rev", Path: dir, Prefix: "RV"}})
+	ctx := context.Background()
+	goal, tasks, err := s.RegisterGoal(ctx, graph.Goal{Title: "Original", Spec: "spec"}, []graph.Task{
+		{Title: "Work", Spec: "work", Touches: []string{"core/a.go"}, Status: graph.ReadyStatus},
+	}, nil)
+	designOK(t, err)
+	baseHash, mergeHash := revertHash(1), revertHash(2)
+	ref := graph.TaskRef{GoalID: goal.ID, ID: tasks[0].ID}
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: mergeHash})
+	runID := seedRun(t, s, "merge", 1)
+	designOK(t, s.FinishRun(ctx, runID, "succeeded", "", fmt.Sprintf(`{"expected_old":%q,"new":%q}`, baseHash, mergeHash), compareAt(5)))
+
+	repo := &revertRequestRepo{
+		from:  map[string]string{mergeHash: baseHash},
+		files: map[string][]string{mergeHash: {"core/a.go"}},
+		rank:  map[string]int{baseHash: 1, mergeHash: 2},
+	}
+	actions := goalRevertActions{
+		open:  func(context.Context, string) (revertRepository, error) { return repo, nil },
+		start: func(string) error { return nil },
+	}
+	var out bytes.Buffer
+	code, err := goalRevert(ctx, s, dir, "RV-1", &out, actions)
+	if code != 0 || err != nil || strings.TrimSpace(out.String()) != "RV-2" {
+		t.Fatalf("first goalRevert: code=%d err=%v out=%q", code, err, out.String())
+	}
+	reverted, found, err := s.RevertGoal(ctx, goal.ID)
+	designOK(t, err)
+	if !found || reverted != "G-2" {
+		t.Fatalf("RevertGoal(%s) = (%q, %t), want (G-2, true)", goal.ID, reverted, found)
+	}
+
+	out.Reset()
+	code, err = goalRevert(ctx, s, dir, "RV-1", &out, actions)
+	var exists *goalExistsError
+	if code != 2 || !errors.As(err, &exists) || exists.id != "G-2" {
+		t.Fatalf("duplicate goalRevert: code=%d err=%v (exists=%+v), want exit 2 + goalExistsError(G-2)", code, err, exists)
+	}
+}

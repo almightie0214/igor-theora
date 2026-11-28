@@ -34,6 +34,18 @@ func (s *Store) TaskBySeq(ctx context.Context, seq int) (graph.Task, error) {
 	return scanTask(s.db.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE seq=?", seq))
 }
 
+func (s *Store) RevertGoal(ctx context.Context, goalID string) (string, bool, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, `SELECT t.goal_id FROM tasks t JOIN goals g ON g.id=t.goal_id WHERE g.compare=0 AND substr(t.reverts,1,length(?1)+1)=?1||'/' ORDER BY t.seq LIMIT 1`, goalID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("read revert goal: %w", err)
+	}
+	return id, true, nil
+}
+
 func scanGoal(row interface{ Scan(...any) error }) (graph.Goal, error) {
 	var goal graph.Goal
 	var related string

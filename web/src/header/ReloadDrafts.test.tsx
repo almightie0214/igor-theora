@@ -269,10 +269,10 @@ it('protects PendingChoiceCard in-memory selection and GestureEditor / RetroStar
 
 it('keeps WorkspaceScreen inner-Activity TaskCompose drafts protected across Goal switches', async () => {
   const user = userEvent.setup();
-  const goalA = { id: 'g1', seq: 1, title: 'Goal A', status: 'active' };
-  const goalB = { id: 'g2', seq: 2, title: 'Goal B', status: 'active' };
+  const goalA = { id: 'G-1', seq: 1, title: 'Goal A', status: 'active' };
+  const goalB = { id: 'G-2', seq: 2, title: 'Goal B', status: 'active' };
   const taskA = {
-    project: 'p1', goal: 'g1', id: 't1', seq: 1, title: 'Task A1', status: 'blocked',
+    project: 'p1', goal: 'G-1', id: 'T-1', seq: 1, title: 'Task A1', status: 'blocked',
     blocked_reason: 'waiting',
     human_questions: [{ seq: 1, run: 1, summary: 'Need answer', instruction: 'Reply', reason: 'Blocked', at: '2026-01-01T00:00:00Z' }],
     pending_inputs: [],
@@ -281,9 +281,9 @@ it('keeps WorkspaceScreen inner-Activity TaskCompose drafts protected across Goa
     const url = new URL(String(input), 'http://local');
     if (url.pathname === '/api/design/chats') return Response.json({ chats: [], projects: [{ id: 'p1' }] });
     if (url.pathname.startsWith('/api/log/')) return Response.json([]);
-    if (url.pathname === '/api/goal/g1') return Response.json({ ...goalA, project: 'p1', spec: '', design: '', tasks: [taskA] });
-    if (url.pathname === '/api/goal/g2') return Response.json({ ...goalB, project: 'p1', spec: '', design: '', tasks: [] });
-    if (url.pathname === '/api/task/g1/t1') return Response.json({ ...taskA, spec: '' });
+    if (url.pathname === '/api/goal/G-1') return Response.json({ ...goalA, project: 'p1', spec: '', design: '', tasks: [taskA] });
+    if (url.pathname === '/api/goal/G-2') return Response.json({ ...goalB, project: 'p1', spec: '', design: '', tasks: [] });
+    if (url.pathname === '/api/task/G-1/T-1') return Response.json({ ...taskA, spec: '' });
     return Response.json({});
   });
   const seedWorkspace = (page: string) => act(() => {
@@ -328,12 +328,12 @@ it('keeps WorkspaceScreen inner-Activity TaskCompose drafts protected across Goa
       </ConsoleDataProvider>
     );
   }
-  const view = render(<Host path="/task/g1/t1?project=p1" />);
+  const view = render(<Host path="/task/G-1/T-1?project=p1" />);
   seedWorkspace('page-1');
   const compose = await screen.findByRole('textbox', { name: '답변 · 지시' }) as HTMLTextAreaElement;
   await user.type(compose, 'goal-a nested draft');
 
-  view.rerender(<Host path="/goal/g2?project=p1" />);
+  view.rerender(<Host path="/goal/G-2?project=p1" />);
   await screen.findByRole('heading', { name: /Goal B/ });
 
   seedWorkspace('page-2');
@@ -341,7 +341,7 @@ it('keeps WorkspaceScreen inner-Activity TaskCompose drafts protected across Goa
   expect(reloads).toBe(0);
   await user.click(within(confirm).getByRole('button', { name: '취소' }));
 
-  view.rerender(<Host path="/task/g1/t1?project=p1" />);
+  view.rerender(<Host path="/task/G-1/T-1?project=p1" />);
   expect((await screen.findByRole('textbox', { name: '답변 · 지시' }) as HTMLTextAreaElement).value).toBe('goal-a nested draft');
   view.unmount();
 });
@@ -395,15 +395,15 @@ it('keeps SettingsProvider uncommitted forms and CreateComparison drafts protect
     return <>
       <button type="button" onClick={() => setHidden(value => !value)}>toggle-compare</button>
       <ReloadActivity mode={hidden ? 'hidden' : 'visible'}>
-        <CreateComparison project="p1" ids={[]} />
+        <CreateComparison project="p1" titles={[]} />
       </ReloadActivity>
     </>;
   }
   const compareView = mountBoundary(<CompareHost />, compareStore);
   await user.click(screen.getByRole('button', { name: '비교 만들기' }));
-  const idInput = await screen.findByRole('textbox', { name: 'id' }) as HTMLInputElement;
-  await user.clear(idInput);
-  await user.type(idInput, 'unsaved-cmp');
+  const titleInput = await screen.findByRole('textbox', { name: '제목' }) as HTMLInputElement;
+  await user.clear(titleInput);
+  await user.type(titleInput, 'unsaved-cmp');
   await user.click(screen.getByRole('button', { name: 'toggle-compare' }));
 
   pushPage(compareStore, 'page-2');

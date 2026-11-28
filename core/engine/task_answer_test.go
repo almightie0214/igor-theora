@@ -26,7 +26,7 @@ func answerTaskInChat(t *testing.T, f *fixture, task, text string, target ...int
 	if display == "" {
 		display = priorTaskQuestion(agent.Advice{Summary: selected.Summary, Reason: selected.Reason, Instruction: selected.Instruction})
 	}
-	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, graph.TaskRef{GoalID: "g1", ID: task}, question, taskContextModel, "sandbox", display, f.clock.Now())
+	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, graph.TaskRef{GoalID: "G-1", ID: task}, question, taskContextModel, "sandbox", display, f.clock.Now())
 	designOK(t, err)
 	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
 	turn := queueDesign(t, f, chat, text)
@@ -46,11 +46,11 @@ func answerTaskInChat(t *testing.T, f *fixture, task, text string, target ...int
 	if row.Error != "" || row.Answer == "" {
 		t.Fatal("answering chat did not finish", row, f.log.String(), designRunEvents(t, f, row))
 	}
-	inputs, err := f.db.TaskInputHistory(f.ctx, graph.TaskRef{GoalID: "g1", ID: task})
+	inputs, err := f.db.TaskInputHistory(f.ctx, graph.TaskRef{GoalID: "G-1", ID: task})
 	designOK(t, err)
 	for _, input := range inputs {
 		if input.Kind == "human_answer" && strings.HasPrefix(input.Body, fmt.Sprintf("Human question %d (run ", question)) && strings.HasSuffix(input.Body, chatInterpretationHeader+text) {
-			questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "g1", ID: task})
+			questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "G-1", ID: task})
 			designOK(t, err)
 			for _, current := range questions {
 				if current.Seq == question {
@@ -82,10 +82,10 @@ func checkHumanCardConclusion(t *testing.T, rejected bool) {
 	f, entered := humanWaitFixture(t)
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	question := currentTaskAnswerQuestion(t, f, "t1", nil)
+	question := currentTaskAnswerQuestion(t, f, "T-1", nil)
 	f.write(".theora/config/theora.json", `{}`)
 	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
-	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, ref(f.task("t1")), question.Seq, taskContextModel, "sandbox", "human decides", f.clock.Now())
+	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, ref(f.task("T-1")), question.Seq, taskContextModel, "sandbox", "human decides", f.clock.Now())
 	designOK(t, err)
 	input, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "그렇게 해", Model: taskContextModel, AcceptsChoices: true}, f.clock.Now())
 	designOK(t, err)
@@ -111,13 +111,13 @@ func checkHumanCardConclusion(t *testing.T, rejected bool) {
 	if row.Error != "" || row.Answer == "" || len(row.Decision) == 0 {
 		t.Fatal("expected completed reply with decision card", row)
 	}
-	inputs, err := f.db.TaskInputHistory(f.ctx, ref(f.task("t1")))
+	inputs, err := f.db.TaskInputHistory(f.ctx, ref(f.task("T-1")))
 	designOK(t, err)
 	synctest.Wait()
-	wait, err := f.db.TaskAnswerWait(f.ctx, ref(f.task("t1")))
+	wait, err := f.db.TaskAnswerWait(f.ctx, ref(f.task("T-1")))
 	designOK(t, err)
-	if len(inputs) != 0 || wait.ID != question.Seq || f.provider.count("t1/implementer") != 1 {
-		t.Fatal("decision card moved the waiting Task", inputs, wait, f.runs("t1"))
+	if len(inputs) != 0 || wait.ID != question.Seq || f.provider.count("T-1/implementer") != 1 {
+		t.Fatal("decision card moved the waiting Task", inputs, wait, f.runs("T-1"))
 	}
 	answer, err := f.db.AnswerDesignChoice(f.ctx, chat, row.ID, []store.DesignAnswer{{OptionID: "a"}}, store.DesignTurnInput{RequestID: "human-conclusion"}, f.clock.Now())
 	designOK(t, err)
@@ -129,14 +129,14 @@ func checkHumanCardConclusion(t *testing.T, rejected bool) {
 	if row := readDesignTurn(t, f, answer.DesignTurn); row.Answer == "" || row.Error != "" {
 		t.Fatal("conclusion reply did not finish", row)
 	}
-	inputs, err = f.db.TaskInputHistory(f.ctx, ref(f.task("t1")))
+	inputs, err = f.db.TaskInputHistory(f.ctx, ref(f.task("T-1")))
 	designOK(t, err)
 	if len(inputs) != 1 || inputs[0].Kind != "human_answer" {
 		t.Fatal("conclusion did not accept exactly one answer", inputs)
 	}
 	f.done()
-	if f.provider.count("t1/implementer") != 2 || len(runsAt(f.runs("t1"), "implement")) != 1 {
-		t.Fatal("conclusion did not resume the waiting implementation", f.runs("t1"))
+	if f.provider.count("T-1/implementer") != 2 || len(runsAt(f.runs("T-1"), "implement")) != 1 {
+		t.Fatal("conclusion did not resume the waiting implementation", f.runs("T-1"))
 	}
 }
 
@@ -144,10 +144,10 @@ func checkHumanReplyFailure(t *testing.T) {
 	f, entered := humanWaitFixture(t)
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	question := currentTaskAnswerQuestion(t, f, "t1", nil)
+	question := currentTaskAnswerQuestion(t, f, "T-1", nil)
 	f.write(".theora/config/theora.json", `{}`)
 	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
-	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, ref(f.task("t1")), question.Seq, taskContextModel, "sandbox", "human decides", f.clock.Now())
+	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, ref(f.task("T-1")), question.Seq, taskContextModel, "sandbox", "human decides", f.clock.Now())
 	designOK(t, err)
 	turn := queueDesign(t, f, chat, "사람의 답")
 	executionSQL(t, f, fmt.Sprintf(`CREATE TRIGGER fail_answer_reply BEFORE UPDATE OF answer ON design_turns WHEN NEW.id=%d AND NEW.answer IS NOT NULL BEGIN SELECT RAISE(FAIL,'reply write failed'); END`, turn.ID))
@@ -163,18 +163,18 @@ func checkHumanReplyFailure(t *testing.T) {
 	delete(f.e.designers, chat)
 	row := readDesignTurn(t, f, turn)
 	assertDesignInternalFailure(t, f, row)
-	inputs, err := f.db.TaskInputHistory(f.ctx, ref(f.task("t1")))
+	inputs, err := f.db.TaskInputHistory(f.ctx, ref(f.task("T-1")))
 	designOK(t, err)
 	synctest.Wait()
-	wait, err := f.db.TaskAnswerWait(f.ctx, ref(f.task("t1")))
+	wait, err := f.db.TaskAnswerWait(f.ctx, ref(f.task("T-1")))
 	designOK(t, err)
-	if len(inputs) != 0 || wait.ID != question.Seq || f.provider.count("t1/implementer") != 1 {
+	if len(inputs) != 0 || wait.ID != question.Seq || f.provider.count("T-1/implementer") != 1 {
 		t.Fatal("failed reply accepted an answer or moved Task", inputs, wait)
 	}
 }
 
 func currentTaskAnswerQuestion(t *testing.T, f *fixture, task string, target []int64) store.HumanQuestion {
-	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "g1", ID: task})
+	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "G-1", ID: task})
 	designOK(t, err)
 	if len(target) == 0 && len(questions) == 1 {
 		return questions[0]
@@ -226,7 +226,7 @@ func checkChatAnswerScope(t *testing.T) {
 
 func seedChatAnswer(t *testing.T, f *fixture, run int64, text string) int64 {
 	designOK(t, seedHumanQuestion(f, fmt.Sprint(run)))
-	return answerTaskInChat(t, f, "t1", text)
+	return answerTaskInChat(t, f, "T-1", text)
 }
 
 func assertStoppedTaskInput(t *testing.T, f *fixture, run int64, text string, requests int) {
@@ -250,7 +250,7 @@ func assertStoppedTaskInput(t *testing.T, f *fixture, run int64, text string, re
 
 func checkChatAnswerRequestStop(t *testing.T, input bool) {
 	f := newFixture(t, oneTask(), nil)
-	_, a := seedTaskImplementRun(t, f, "t1")
+	_, a := seedTaskImplementRun(t, f, "T-1")
 	if input {
 		seedChatAnswer(t, f, a.runID, "keep after stop")
 	}
@@ -259,7 +259,7 @@ func checkChatAnswerRequestStop(t *testing.T, input bool) {
 	control, err := f.db.ExecutionControl(f.ctx)
 	designOK(t, err)
 	spec.TaskRequest = func(ctx context.Context, payload json.RawMessage, ids []int64) error {
-		_, err := f.db.SelectExecution(ctx, store.ExecutionRequest{Scope: "task", Action: "stop", Target: "g1/t1", ExpectedGeneration: control.Generation})
+		_, err := f.db.SelectExecution(ctx, store.ExecutionRequest{Scope: "task", Action: "stop", Target: "G-1/T-1", ExpectedGeneration: control.Generation})
 		if err != nil {
 			return err
 		}
@@ -270,7 +270,7 @@ func checkChatAnswerRequestStop(t *testing.T, input bool) {
 	if !errors.As(err, &stopped) || stopped.Failure != "interrupted" || !errors.Is(err, store.ErrTaskInputStopped) {
 		t.Fatal("durable stop did not interrupt the request", err)
 	}
-	if f.provider.count("t1/implementer") != 0 {
+	if f.provider.count("T-1/implementer") != 0 {
 		t.Fatal("deselected request reached the provider")
 	}
 	if input {
@@ -286,9 +286,9 @@ func checkChatAnswerDelivery(t *testing.T) {
 	for _, phase := range []string{"running", "gate", "restart"} {
 		t.Run(phase, fixtureBubble(func(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
-			_, a := seedTaskImplementRun(t, f, "t1")
+			_, a := seedTaskImplementRun(t, f, "T-1")
 			if phase == "gate" {
-				id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Stage: "gate", Attempt: 1, Round: 1, StartedAt: f.clock.Now()})
+				id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: "T-1", Stage: "gate", Attempt: 1, Round: 1, StartedAt: f.clock.Now()})
 				designOK(t, err)
 				seedChatAnswer(t, f, a.runID, "keep me")
 				pending, err := f.db.PendingTaskInputs(f.ctx, a.runID)
@@ -302,7 +302,7 @@ func checkChatAnswerDelivery(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(f.waitCtx)
 			defer cancel()
-			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				assertTaskInputBodies(t, req, "keep me")
 				requireText(t, requestText(req), "human_answer")
 				if phase == "restart" {
@@ -338,16 +338,16 @@ func checkChatAnswerSources(t *testing.T) { synctest.Test(t, bubblecheckChatAnsw
 
 func bubblecheckChatAnswerSources(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	_, a := seedTaskImplementRun(t, f, "t1")
+	_, a := seedTaskImplementRun(t, f, "T-1")
 	first := chatAnswerQuestion(t, f, a.runID, "Select an account")
 	second := chatAnswerQuestion(t, f, a.runID, "Choose the result")
-	secondID := answerTaskInChat(t, f, "t1", "승인합니다", second.Seq)
-	firstID := answerTaskInChat(t, f, "t1", "승인합니다", first.Seq)
+	secondID := answerTaskInChat(t, f, "T-1", "승인합니다", second.Seq)
+	firstID := answerTaskInChat(t, f, "T-1", "승인합니다", first.Seq)
 	questions := []store.HumanQuestion{second, first}
 	ids := []int64{secondID, firstID}
 	sources := chatAnswerSources(t, f, ids)
 	answers := []string{"승인합니다", "승인합니다"}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if err := checkAnswerRequestSources(req, questions, ids, answers, sources); err != nil {
 			t.Error(err)
 			return codex.Response{}, err
@@ -397,7 +397,7 @@ func chatAnswerQuestion(t *testing.T, f *fixture, parent int64, need string) sto
 	result, err := json.Marshal(map[string]any{"request_id": source, "verdict": "human", "summary": need, "instruction": "Tell: " + need, "reason": "Human decides: " + need})
 	designOK(t, err)
 	designOK(t, f.db.FinishAdvisor(f.ctx, child.ID, "succeeded", "", string(result), f.clock.Now()))
-	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
+	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	designOK(t, err)
 	return questions[len(questions)-1]
 }
@@ -405,7 +405,7 @@ func chatAnswerQuestion(t *testing.T, f *fixture, parent int64, need string) sto
 func chatAnswerSources(t *testing.T, f *fixture, ids []int64) map[int64]store.AnswerSource {
 	out := make(map[int64]store.AnswerSource, len(ids))
 	for _, id := range ids {
-		src, err := f.db.AnswerSource(f.ctx, "g1", id)
+		src, err := f.db.AnswerSource(f.ctx, "G-1", id)
 		designOK(t, err)
 		out[id] = src
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -107,17 +108,11 @@ func attemptSplitPatch(task graph.Task, choice Decision, previous string) ([]byt
 	if err := json.Unmarshal([]byte(choice.Choice), &value); err != nil {
 		return nil, &graph.SpecError{Rule: "split_content", Path: "$.split", Detail: err.Error()}
 	}
-	ids := make([]string, 0, len(value.Split.Tasks))
-	for _, raw := range value.Split.Tasks {
-		var child struct {
-			ID string `json:"id"`
-		}
-		if err := json.Unmarshal(raw, &child); err != nil {
-			return nil, &graph.SpecError{Rule: "split_content", Path: "$.split.tasks", Detail: err.Error()}
-		}
-		ids = append(ids, child.ID)
+	ordinals := make([]string, len(value.Split.Tasks))
+	for i := range value.Split.Tasks {
+		ordinals[i] = strconv.Itoa(i + 1)
 	}
-	if len(ids) == 0 || strings.TrimSpace(value.Split.Integration) == "" {
+	if len(ordinals) == 0 || strings.TrimSpace(value.Split.Integration) == "" {
 		return nil, &graph.SpecError{Rule: "split_content", Path: "$.split", Detail: "split requires prerequisites and integration obligation"}
 	}
 	// Keep the original spec intact; replace only the single trailing integration layer owned by the last split.
@@ -126,7 +121,7 @@ func attemptSplitPatch(task graph.Task, choice Decision, previous string) ([]byt
 		spec = strings.TrimSuffix(spec, "\n\n"+previous)
 	}
 	data, err := json.Marshal(map[string]any{"id": task.GoalID, "add": value.Split.Tasks,
-		"update": []any{map[string]any{"id": task.ID, "spec": spec + "\n\n" + value.Split.Integration, "add_deps": ids}}})
+		"update": []any{map[string]any{"id": task.ID, "spec": spec + "\n\n" + value.Split.Integration, "add_deps": ordinals}}})
 	if err != nil {
 		return nil, err
 	}
