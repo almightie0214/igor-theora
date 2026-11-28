@@ -1,7 +1,7 @@
 import type { Chat } from '../types';
 
 export type DraftTask = {
-  readonly id: string;
+  readonly id?: string;
   readonly title: string;
   readonly deps?: readonly string[];
   readonly touches?: readonly string[];

@@ -144,20 +144,20 @@ func prepareDesignStart(t *testing.T, s *Store, tc designStartCase) (string, str
 	return goal, designStartCard(goal, "Registered", tc.change, tc.cross)
 }
 
-func designStartDraft(t *testing.T, s *Store, goal, card, route string) (int64, int64, int64) {
+func designStartDraft(t *testing.T, s *Store, card, route string) (int64, int64, int64, string) {
 	ctx, at := context.Background(), designAt()
 	chat, source := newDesignChat(t, s, "start", at)
-	_, err := s.seedDesignDraft(ctx, chat, goal, []byte(card), at)
+	draftID, _, err := s.seedDesignDraft(ctx, chat, "", []byte(card), at)
 	designError(t, err, nil)
 	if route == "ready" {
 		designError(t, s.AnswerDesignTurn(ctx, source, 17, "draft", DesignTurnMeta{}, at), nil)
-		result := fmt.Sprintf(`{"goal":%q,"revision":1,"review":{"verdict":"pass"}}`, goal)
+		result := fmt.Sprintf(`{"draft":%q,"revision":1,"review":{"verdict":"pass"}}`, draftID)
 		run := fieldRun(t, s, "design_review", result, false)
 		_, err = s.db.Exec(`INSERT INTO design_turns(chat_id,kind,text,created_at,run_id,answer,notice,delivery) VALUES(?,'review','review',?,?,'PASS','ready notice','done')`, chat, timestamp(at), run)
 		designError(t, err, nil)
-		return chat, 0, run
+		return chat, 0, run, draftID
 	}
-	proposal := fmt.Sprintf(`{"draft_action":{"action":"register","goal":%q,"revision":1}}`, goal)
+	proposal := fmt.Sprintf(`{"draft_action":{"action":"register","draft":%q,"revision":1}}`, draftID)
 	run := fieldRun(t, s, "design", proposal, false)
 	designError(t, s.AnswerDesignTurnThen(ctx, source, run, "draft", DesignTurnMeta{}, at, &DesignTurnNext{Kind: "review", Text: "review"}), nil)
 	turn, err := s.PendingDesignTurns(ctx)
@@ -168,7 +168,7 @@ func designStartDraft(t *testing.T, s *Store, goal, card, route string) (int64, 
 	run = fieldRun(t, s, "design_review", "", true)
 	_, err = s.ClaimDesignQueue(ctx, chat, turn[0].ID, 0, run, at)
 	designError(t, err, nil)
-	return chat, turn[0].ID, run
+	return chat, turn[0].ID, run, draftID
 }
 
 func checkDesignStart(t *testing.T, tc designStartCase) {
@@ -176,11 +176,12 @@ func checkDesignStart(t *testing.T, tc designStartCase) {
 	ctx := context.Background()
 	goal, card := prepareDesignStart(t, s, tc)
 	var chat, turn, run int64
+	var draftID string
 	if tc.route != "cli" {
-		chat, turn, run = designStartDraft(t, s, goal, card, tc.route)
+		chat, turn, run, draftID = designStartDraft(t, s, card, tc.route)
 	}
 	before := readDesignStartState(t, s)
-	started, err := registerDesignStart(t, s, tc, goal, card, chat, turn, run)
+	started, err := registerDesignStart(t, s, tc, draftID, card, chat, turn, run)
 	if checkDesignStartFailure(t, s, tc, before, err, started, chat, run) {
 		return
 	}
@@ -227,7 +228,7 @@ func checkDesignStartReservedTarget(t *testing.T, s *Store, before designStartSt
 	}
 }
 
-func registerDesignStart(t *testing.T, s *Store, tc designStartCase, goal, card string, chat, turn, run int64) (bool, error) {
+func registerDesignStart(t *testing.T, s *Store, tc designStartCase, draftID, card string, chat, turn, run int64) (bool, error) {
 	ctx, at := context.Background(), designAt()
 	var err error
 	switch tc.route {
@@ -241,12 +242,13 @@ func registerDesignStart(t *testing.T, s *Store, tc designStartCase, goal, card 
 			revision = 2
 		}
 		var body []byte
-		body, err = s.RegisterReadyDesign(ctx, chat, goal, revision, at)
+		_, body, err = s.RegisterReadyDesign(ctx, chat, draftID, revision, at)
 		if err == nil && string(body) != card {
 			t.Fatalf("returned card = %s", body)
 		}
 	case "review":
-		return s.BeginDesignReviewRegistration(ctx, chat, turn, run, 1, goal, DesignTurnMeta{}, at)
+		_, started, err := s.BeginDesignReviewRegistration(ctx, chat, turn, run, 1, draftID, DesignTurnMeta{}, at)
+		return started, err
 	}
 	return false, err
 }

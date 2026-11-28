@@ -199,6 +199,66 @@ func checkTaskAnswersSchema(t *testing.T) {
 	t.Fatal("reply not advertised")
 }
 
+func TestDraftActionSchema(t *testing.T) {
+	t.Parallel()
+	s, p := testSpec(t, response(call("reply", `{"text":"done"}`)))
+	s.Role = "designer"
+	if _, err := Run(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, tool := range p.requests[0].Tools {
+		if tool.Name != "reply" {
+			continue
+		}
+		found = true
+		var schema draftToolSchema
+		if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+			t.Fatal(err)
+		}
+		checkDraftSchemaObject(t, schema.Properties["draft_action"], "action revision draft", map[string]string{
+			"action": "string", "revision": "integer", "draft": "string",
+		})
+	}
+	if !found {
+		t.Fatal("reply tool not advertised")
+	}
+	for _, valid := range []string{"D-1", "D-42"} {
+		t.Run("accept/"+valid, func(t *testing.T) {
+			raw := `{"text":"답","draft_action":{"action":"review","revision":2,"draft":"` + valid + `"}}`
+			s, p := testSpec(t, response(call("reply", raw)))
+			s.Role = "designer"
+			r, err := Run(t.Context(), s)
+			want := &ReplyResult{Action: "reply", Text: "답", DraftAction: &DraftAction{Action: "review", Revision: 2, Draft: valid}}
+			if err != nil || r.Kind != "reply" || !reflect.DeepEqual(r.Reply, want) || len(p.requests) != 1 {
+				t.Fatalf("got (%+v, %v), want %+v", r, err, want)
+			}
+		})
+	}
+	for _, rejected := range []string{
+		`{"action":"review","revision":1,"draft":"draft"}`,
+		`{"action":"register","revision":1,"draft":"my-goal"}`,
+		`{"action":"review","revision":1,"draft":"G-1"}`,
+		`{"action":"review","revision":1,"draft":"D-0"}`,
+		`{"action":"review","revision":1,"draft":"D-01"}`,
+		`{"action":"review","revision":1,"draft":"d-1"}`,
+		`{"action":"review","revision":1,"goal":"draft"}`,
+		`{"action":"review","revision":1,"goal":"D-1"}`,
+	} {
+		t.Run("reject/"+rejected, func(t *testing.T) {
+			s, p := testSpec(t, response(call("reply", `{"text":"bad","draft_action":`+rejected+`}`)), response(call("reply", `{"text":"valid"}`)))
+			s.Role = "designer"
+			r, err := Run(t.Context(), s)
+			if err != nil || r.Reply == nil || r.Reply.Text != "valid" || r.Reply.DraftAction != nil || len(p.requests) != 2 {
+				t.Fatalf("rejected proposal accepted: %+v %v", r, err)
+			}
+			if out := skillOutput(t, p.requests[1].Items, "reply"); !strings.HasPrefix(out, "tool_error:") {
+				t.Fatal(out)
+			}
+		})
+	}
+}
+
 func checkDesignerDraftAction(t *testing.T) {
 	t.Parallel()
 	choice := validChoice()
@@ -207,8 +267,8 @@ func checkDesignerDraftAction(t *testing.T) {
 		want       ReplyResult
 	}{
 		{"plain", `{"text":"답"}`, ReplyResult{Action: "reply", Text: "답"}},
-		{"review", `{"text":"답","draft_action":{"action":"review","revision":3,"goal":"draft"}}`, ReplyResult{Action: "reply", Text: "답", DraftAction: &DraftAction{Action: "review", Revision: 3, Goal: "draft"}}},
-		{"register", `{"text":"답","draft_action":{"action":"register","revision":3,"goal":"draft"}}`, ReplyResult{Action: "reply", Text: "답", DraftAction: &DraftAction{Action: "register", Revision: 3, Goal: "draft"}}},
+		{"review", `{"text":"답","draft_action":{"action":"review","revision":3,"draft":"D-1"}}`, ReplyResult{Action: "reply", Text: "답", DraftAction: &DraftAction{Action: "review", Revision: 3, Draft: "D-1"}}},
+		{"register", `{"text":"답","draft_action":{"action":"register","revision":3,"draft":"D-12"}}`, ReplyResult{Action: "reply", Text: "답", DraftAction: &DraftAction{Action: "register", Revision: 3, Draft: "D-12"}}},
 		{"decision", `{"text":"답","decision":` + string(choiceJSON(t, choice)) + `}`, ReplyResult{Action: "reply", Text: "답", Decision: &choice}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -227,21 +287,25 @@ func checkDesignerDraftAction(t *testing.T) {
 	}
 	for _, proposal := range []string{
 		`null`, `[]`, `"register"`, `true`, `1`, `{}`,
-		`{"action":"other","revision":1,"goal":"draft"}`,
-		`{"action":"delete","revision":1,"goal":"draft"}`,
-		`{"action":1,"revision":1,"goal":"draft"}`,
-		`{"action":"register","revision":0,"goal":"draft"}`,
-		`{"action":"register","revision":-1,"goal":"draft"}`,
-		`{"action":"register","revision":1.5,"goal":"draft"}`,
-		`{"action":"register","revision":"1","goal":"draft"}`,
-		`{"action":"register","revision":null,"goal":"draft"}`,
-		`{"action":"register","revision":9223372036854775808,"goal":"draft"}`,
-		`{"action":"register","revision":1,"goal":" "}`,
-		`{"action":"register","revision":1,"goal":"bad id"}`,
-		`{"action":"register","revision":1,"goal":1}`,
-		`{"action":"register","revision":1,"goal":null}`,
+		`{"action":"other","revision":1,"draft":"D-1"}`,
+		`{"action":"delete","revision":1,"draft":"D-1"}`,
+		`{"action":1,"revision":1,"draft":"D-1"}`,
+		`{"action":"register","revision":0,"draft":"D-1"}`,
+		`{"action":"register","revision":-1,"draft":"D-1"}`,
+		`{"action":"register","revision":1.5,"draft":"D-1"}`,
+		`{"action":"register","revision":"1","draft":"D-1"}`,
+		`{"action":"register","revision":null,"draft":"D-1"}`,
+		`{"action":"register","revision":9223372036854775808,"draft":"D-1"}`,
+		`{"action":"register","revision":1,"draft":" "}`,
+		`{"action":"register","revision":1,"draft":"draft"}`,
+		`{"action":"register","revision":1,"draft":"D-0"}`,
+		`{"action":"register","revision":1,"draft":"D-01"}`,
+		`{"action":"register","revision":1,"draft":"D-9223372036854775808"}`,
+		`{"action":"register","revision":1,"draft":1}`,
+		`{"action":"register","revision":1,"draft":null}`,
+		`{"action":"register","revision":1,"goal":"D-1"}`,
 		`{"action":"delete","revision":1}`,
-		`{"action":"delete","revision":1,"goal":"draft","extra":true}`,
+		`{"action":"register","revision":1,"draft":"D-1","extra":true}`,
 	} {
 		t.Run(proposal, func(t *testing.T) {
 			s, p := testSpec(t, response(call("reply", `{"text":"bad","draft_action":`+proposal+`}`)), response(call("reply", `{"text":"valid"}`)))
@@ -261,7 +325,7 @@ func checkDesignChoiceProducerDisabled(t *testing.T) {
 	for _, capable := range []bool{false, true} {
 		raw := `{"text":"question","decision":` + string(choiceJSON(t, validChoice()))
 		if capable {
-			raw += `,"draft_action":{"action":"register","revision":1,"goal":"draft"}`
+			raw += `,"draft_action":{"action":"register","revision":1,"draft":"D-1"}`
 		}
 		raw += `}`
 		s, p := testSpec(t, response(call("reply", raw)), response(call("reply", `{"text":"valid"}`)))
@@ -347,18 +411,18 @@ func checkDraftArguments(t *testing.T) {
 		want      DraftArguments
 		failure   error
 	}{
-		{"complete", `{"design":"draft","goal":{"id":"draft"}}`, DraftArguments{ID: "draft", Design: &design, Goal: goal}, nil},
-		{"complete-id", `{"id":"draft","design":"draft","goal":{"id":"draft"}}`, DraftArguments{ID: "draft", Design: &design, Goal: goal}, nil},
-		{"empty-design", `{"id":"draft","design":""}`, DraftArguments{ID: "draft", Design: &empty}, nil},
-		{"edits", `{"id":"draft","edits":[{"old":"before","new":"after"},{"old":"after","new":""}]}`, DraftArguments{ID: "draft", Edits: edits}, nil},
-		{"goal-only", `{"goal":{"id":"draft"}}`, DraftArguments{ID: "draft", Goal: goal}, nil},
-		{"both", `{"edits":[{"old":"before","new":"after"},{"old":"after","new":""}],"goal":{"id":"draft"}}`, DraftArguments{ID: "draft", Edits: edits, Goal: goal}, nil},
-		{"id-only", `{"id":"draft"}`, DraftArguments{ID: "draft"}, nil},
-		{"save-error", `{"id":"draft"}`, DraftArguments{ID: "draft"}, errors.New("saved draft not found")},
+		{"complete", `{"design":"draft","goal":{"id":"draft"}}`, DraftArguments{Design: &design, Goal: goal}, nil},
+		{"complete-id", `{"id":"D-1","design":"draft","goal":{"id":"draft"}}`, DraftArguments{ID: "D-1", Design: &design, Goal: goal}, nil},
+		{"empty-design", `{"id":"D-1","design":""}`, DraftArguments{ID: "D-1", Design: &empty}, nil},
+		{"edits", `{"id":"D-1","edits":[{"old":"before","new":"after"},{"old":"after","new":""}]}`, DraftArguments{ID: "D-1", Edits: edits}, nil},
+		{"goal-only", `{"id":"D-1","goal":{"id":"draft"}}`, DraftArguments{ID: "D-1", Goal: goal}, nil},
+		{"both", `{"id":"D-1","edits":[{"old":"before","new":"after"},{"old":"after","new":""}],"goal":{"id":"draft"}}`, DraftArguments{ID: "D-1", Edits: edits, Goal: goal}, nil},
+		{"id-only", `{"id":"D-1"}`, DraftArguments{ID: "D-1"}, nil},
+		{"save-error", `{"id":"D-1"}`, DraftArguments{ID: "D-1"}, errors.New("saved draft not found")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, p := testSpec(t, response(call("save_draft", tc.raw)), response(call("reply", `{"text":"continued"}`)))
-			recorder := &draftRecorder{out: "saved revision 2", err: tc.failure}
+			recorder := &draftRecorder{out: "saved D-1 revision 2", err: tc.failure}
 			s.Role, s.Design = "designer", recorder
 			r, err := Run(t.Context(), s)
 			if err != nil || r.Reply == nil || r.Reply.Text != "continued" || len(p.requests) != 2 {
@@ -445,19 +509,19 @@ func checkDraftSchemaObject(t *testing.T, schema draftToolSchema, required strin
 
 func checkDraftArgumentErrors(t *testing.T) {
 	for _, raw := range []string{
-		`null`, `[]`, `{}`, `{} {}`, `{"id":"draft","extra":true}`,
-		`{"id":null}`, `{"id":"draft","design":null}`, `{"id":"draft","edits":null}`, `{"id":"draft","goal":null}`,
-		`{"id":""}`, `{"id":2}`, `{"id":"draft","design":2}`,
-		`{"id":"draft","goal":[]}`, `{"id":"draft","goal":"bad"}`, `{"goal":{}}`, `{"goal":{"id":null}}`,
-		`{"goal":{"id":2}}`, `{"goal":{"id":""}}`, `{"id":"other","goal":{"id":"draft"}}`,
+		`null`, `[]`, `{}`, `{} {}`, `{"id":"D-1","extra":true}`,
+		`{"id":null}`, `{"id":"D-1","design":null}`, `{"id":"D-1","edits":null}`, `{"id":"D-1","goal":null}`,
+		`{"id":""}`, `{"id":"draft"}`, `{"id":"D-0"}`, `{"id":"D-01"}`, `{"id":"G-1"}`, `{"id":2}`, `{"id":"D-1","design":2}`,
+		`{"id":"D-1","goal":[]}`, `{"id":"D-1","goal":"bad"}`, `{"goal":{}}`, `{"goal":{"id":"draft"}}`,
+		`{"edits":[{"old":"old","new":"new"}],"goal":{"id":"draft"}}`,
 		`{"design":"draft"}`, `{"edits":[{"old":"old","new":"new"}]}`,
-		`{"id":"draft","design":"draft","edits":[{"old":"old","new":"new"}]}`,
-		`{"id":"draft","edits":[]}`, `{"id":"draft","edits":{}}`, `{"id":"draft","edits":[null]}`,
-		`{"id":"draft","edits":[{}]}`, `{"id":"draft","edits":[{"old":"old"}]}`,
-		`{"id":"draft","edits":[{"new":"new"}]}`, `{"id":"draft","edits":[{"old":"","new":"new"}]}`,
-		`{"id":"draft","edits":[{"old":null,"new":"new"}]}`, `{"id":"draft","edits":[{"old":"old","new":null}]}`,
-		`{"id":"draft","edits":[{"old":1,"new":"new"}]}`, `{"id":"draft","edits":[{"old":"old","new":false}]}`,
-		`{"id":"draft","edits":[{"old":"old","new":"new","extra":true}]}`,
+		`{"id":"D-1","design":"draft","edits":[{"old":"old","new":"new"}]}`,
+		`{"id":"D-1","edits":[]}`, `{"id":"D-1","edits":{}}`, `{"id":"D-1","edits":[null]}`,
+		`{"id":"D-1","edits":[{}]}`, `{"id":"D-1","edits":[{"old":"old"}]}`,
+		`{"id":"D-1","edits":[{"new":"new"}]}`, `{"id":"D-1","edits":[{"old":"","new":"new"}]}`,
+		`{"id":"D-1","edits":[{"old":null,"new":"new"}]}`, `{"id":"D-1","edits":[{"old":"old","new":null}]}`,
+		`{"id":"D-1","edits":[{"old":1,"new":"new"}]}`, `{"id":"D-1","edits":[{"old":"old","new":false}]}`,
+		`{"id":"D-1","edits":[{"old":"old","new":"new","extra":true}]}`,
 	} {
 		t.Run(raw, func(t *testing.T) {
 			s, p := testSpec(t, response(call("save_draft", raw)), response(call("reply", `{"text":"corrected"}`)))

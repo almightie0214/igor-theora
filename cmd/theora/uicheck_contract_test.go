@@ -723,7 +723,7 @@ func checkUICheckUsage(t *testing.T, project string, requests int, failed bool, 
 	}
 	db := compareDB(t, project)
 	var count, valid int
-	designOK(t, db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(stage='uicheck' AND goal_id='' AND task_id='' AND run_id IS NULL AND owner_run IS NULL AND provider='typesafe' AND model='home-judge' AND status IS NULL AND input=5 AND output IS NULL AND estimated_usd IS NOT NULL),0) FROM usage WHERE kind='judge'`).Scan(&count, &valid))
+	designOK(t, db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(stage='uicheck' AND goal_id IS NULL AND task_id IS NULL AND run_id IS NULL AND owner_run IS NULL AND provider='typesafe' AND model='home-judge' AND status IS NULL AND input=5 AND output IS NULL AND estimated_usd IS NOT NULL),0) FROM usage WHERE kind='judge'`).Scan(&count, &valid))
 	if count != requests || valid != requests {
 		t.Fatal("main checkout usage rows", count, valid, requests)
 	}

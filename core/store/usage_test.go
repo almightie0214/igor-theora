@@ -46,6 +46,7 @@ func TestUsageRows(t *testing.T) {
 		{At: at, Purpose: "relevant_files", GoalID: "g", TaskID: "a", Provider: "typesafe", Model: "jev", Input: new(int64(70)), Output: new(int64(23)), EstimatedUSD: &cost},
 		{At: at, Purpose: "memory", GoalID: DesignGoal, TaskID: DesignTask, RunID: run, Provider: "codex", Model: "chat", Status: "failed"},
 		{At: at, Purpose: "memory", Provider: "local", Model: "zero", Input: new(int64(0)), Output: new(int64(0))},
+		{At: at, Purpose: "inherit", RunID: run, Provider: "codex", Model: "own", Input: new(int64(11)), Output: new(int64(4))},
 	} {
 		if err := s.AddJudgeCall(ctx, call); err != nil {
 			t.Fatal(err)
@@ -59,9 +60,40 @@ func TestUsageRows(t *testing.T) {
 		`["tried",2,1,"g","a","review","xai","x1","mx",null,null,null,9,null,null,null,null,null,0,null,null]`,
 		`["judge",null,null,"g","a","relevant_files","typesafe",null,"jev",null,null,null,70,null,23,null,null,null,0,null,0.5]`,
 		`["judge",1,1,"theora-designer","designer","memory","codex",null,"chat",null,null,"failed",null,null,null,null,null,null,0,null,null]`,
-		`["judge",null,null,"","","memory","local",null,"zero",null,null,null,0,null,0,null,null,null,0,null,null]`,
+		`["judge",null,null,null,null,"memory","local",null,"zero",null,null,null,0,null,0,null,null,null,0,null,null]`,
+		`["judge",1,1,"g","a","inherit","codex",null,"own",null,null,null,11,null,4,null,null,null,0,null,null]`,
 	}, ","); got != want {
 		t.Fatalf("usage rows:\n%s\nwant:\n%s", got, want)
+	}
+	checkJudgeUsageByNulls(t, s, run, at)
+}
+
+func checkJudgeUsageByNulls(t *testing.T, s *Store, run int64, at time.Time) {
+	ctx := context.Background()
+	byGoal, err := s.JudgeUsageBy(ctx, "")
+	if err != nil {
+		t.Fatalf("JudgeUsageBy all: %v", err)
+	}
+	if len(byGoal) != 2 || byGoal["g"].InputTokens != 81 || byGoal["g"].OutputTokens != 27 || byGoal["g"].Requests != 2 || byGoal[DesignGoal].Requests != 1 {
+		t.Fatalf("JudgeUsageBy all = %+v", byGoal)
+	}
+	byTask, err := s.JudgeUsageBy(ctx, "g")
+	if err != nil {
+		t.Fatalf("JudgeUsageBy goal: %v", err)
+	}
+	if len(byTask) != 1 || byTask["a"].InputTokens != 81 || byTask["a"].OutputTokens != 27 || byTask["a"].Requests != 2 {
+		t.Fatalf("JudgeUsageBy goal = %+v", byTask)
+	}
+	for _, tc := range []struct {
+		name, query string
+		args        []any
+	}{
+		{"half-null", `INSERT INTO usage(at,kind,goal_id,task_id,stage) VALUES(?,'judge','g',NULL,'memory')`, []any{timestamp(at)}},
+		{"run-null-goal", `INSERT INTO usage(at,kind,run_id,owner_run,goal_id,task_id,stage) VALUES(?,'judge',?,?,NULL,NULL,'memory')`, []any{timestamp(at), run, run}},
+	} {
+		if _, err := s.db.Exec(tc.query, tc.args...); err == nil {
+			t.Fatalf("usage CHECK accepted %s", tc.name)
+		}
 	}
 }
 

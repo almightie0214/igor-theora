@@ -50,7 +50,7 @@ it('deduplicates by source and actual Goal connection, not a draft proposed Goal
   input.sources = { A: { goals: [{ id: 'g', title: 'Goal', status: 'running', done: 0, total: 2 }],
     tasks: [{ id: 't', goal: 'g', status: 'paused', human_questions: [{ seq: 3 }] }],
     inbox: [{ kind: 'human_question', goal: 'g', chat: 7 }, { kind: 'failure_choice', goal: 'g' },
-      { kind: 'design_ready', goal: 'g', chat: 8 }, { kind: 'design_ask', chat: 8 }], design_choices: [7] }, B: { goals: [], inbox: [] } };
+      { kind: 'design_ready', draft: 'D-1', chat: 8 }, { kind: 'design_ask', chat: 8 }], design_choices: [7] }, B: { goals: [], inbox: [] } };
   input.chats.data!.chats.push({ project: 'A', id: 7, goal: 'g', title: 'Chat', asks: 3, pending_choice: 2 },
     { project: 'A', id: 8, title: 'Draft', has_draft: true }, { project: 'B', id: 7, title: 'Foreign', asks: 1 });
   const result = workspaceModel(input);

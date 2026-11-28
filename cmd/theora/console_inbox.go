@@ -164,7 +164,7 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, clo
 	for _, draft := range ready {
 		id := fmt.Sprintf("%d/%s", draft.ChatID, draft.ID)
 		d.Inbox = append(d.Inbox, consoleRow{
-			"kind": "design_ready", "id": id, "chat": draft.ChatID, "goal": draft.ID, "revision": draft.Revision,
+			"kind": "design_ready", "id": id, "chat": draft.ChatID, "draft": draft.ID, "revision": draft.Revision,
 			"title": draft.ChatTitle, "text": fmt.Sprintf(lang.Text(lang.Current(), "대화 %s에서 등록 준비가 된 설계가 있습니다."), draft.ChatTitle),
 			"key": fmt.Sprintf("design-ready:%s:r%d", id, draft.Revision),
 		})

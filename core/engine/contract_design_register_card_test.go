@@ -22,7 +22,7 @@ func queueRegisterCardReview(t *testing.T, f *fixture, accepts bool, action stri
 	chat, id, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "초안을 검토해 주세요", AcceptsChoices: accepts, Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`}, f.clock.Now())
 	designOK(t, err)
 	request := readDesignTurn(t, f, store.DesignTurn{ChatID: chat, ID: id})
-	return queueDesignReviewInput(t, f, request, &agent.DraftAction{Action: action, Goal: "draft", Revision: 1})
+	return queueDesignReviewInput(t, f, request, &agent.DraftAction{Action: action, Draft: "D-1", Revision: 1})
 }
 
 func checkDesignRegisterCard(t *testing.T, mode string) {
@@ -68,7 +68,7 @@ func checkDesignRegisterCard(t *testing.T, mode string) {
 }
 
 func resetRegisterCardReview(t *testing.T, f *fixture, turn store.DesignTurn, mode string) {
-	storeDesignTableRound(t, f, turn, designReviewResult{Goal: "draft", Revision: 1, Review: &agent.Review{Verdict: "pass", Summary: "Verified diff"}}, false)
+	storeDesignTableRound(t, f, turn, designReviewResult{Draft: "D-1", Revision: 1, Review: &agent.Review{Verdict: "pass", Summary: "Verified diff"}}, false)
 	if mode == "reset stopped" {
 		designOK(t, f.db.StopDesignTurn(f.ctx, turn.ChatID, turn.ID, f.clock.Now()))
 	}
@@ -128,7 +128,7 @@ func checkRegisterCardPending(t *testing.T, f *fixture, turn store.DesignTurn, w
 	}
 	card, err := agent.ParseDesignChoice(row.Decision)
 	designOK(t, err)
-	if card.Kind != "register" || len(card.Questions) != 1 || !strings.Contains(card.Questions[0].Title, "draft") || card.Questions[0].Options[0].ID != "go" || card.Questions[0].Options[1].ID != "later" || chat.PendingChoiceID != turn.ID {
+	if card.Kind != "register" || len(card.Questions) != 1 || !strings.Contains(card.Questions[0].Title, "D-1") || card.Questions[0].Options[0].ID != "go" || card.Questions[0].Options[1].ID != "later" || chat.PendingChoiceID != turn.ID {
 		t.Fatal("missing review registration card", card, chat)
 	}
 }
@@ -144,7 +144,7 @@ func checkAssistantRegisterCard(t *testing.T, mode string) {
 	input, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{RequestID: "draft", Text: "초안을 검토해 주세요", AcceptsChoices: true, Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`}, f.clock.Now())
 	designOK(t, err)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		r := response(toolCall("reply", map[string]any{"text": "초안 검토", "draft_action": &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1}}))
+		r := response(toolCall("reply", map[string]any{"text": "초안 검토", "draft_action": &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1}}))
 		if n == 0 {
 			r = response(toolCall("save_draft", map[string]any{"design": "결과와 확인 방법", "goal": draftGoal("draft")}))
 		}

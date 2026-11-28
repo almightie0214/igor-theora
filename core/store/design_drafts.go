@@ -4,27 +4,53 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
+
+var ErrDesignDraftNotFound = errors.New("design draft not found")
 
 // The Goal link is per draft so several drafts stay independent.
 type DesignDraft struct {
 	ID, Title, GoalID  string
+	Seq                int64
 	Revision           int64
 	RegisteredRun      int64
 	RegisteredRevision int64
 	Body               []byte
 }
 
-func putDesignDraft(ctx context.Context, tx *sql.Tx, chat int64, id string, body []byte, at time.Time) (revision int64, err error) {
-	err = tx.QueryRowContext(ctx, `INSERT INTO design_drafts(chat_id,id,title,revision,body,updated_at)
-		VALUES(?1,?2,COALESCE(json_extract(CASE WHEN json_valid(?3) THEN ?3 END,'$.title'),''),1,?3,?4)
-		ON CONFLICT(chat_id,id) DO UPDATE SET title=excluded.title,revision=design_drafts.revision+1,body=excluded.body,updated_at=excluded.updated_at
-		RETURNING revision`, chat, id, string(body), timestamp(at)).Scan(&revision)
-	if err != nil {
-		return 0, err
+func putDesignDraft(ctx context.Context, tx *sql.Tx, chat int64, id string, body []byte, at time.Time) (draftID string, revision int64, err error) {
+	if id == "" {
+		var seq int64
+		if err = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0)+1 FROM design_drafts WHERE chat_id=?`, chat).Scan(&seq); err != nil {
+			return "", 0, err
+		}
+		draftID = graph.DraftID(seq)
+		err = tx.QueryRowContext(ctx, `INSERT INTO design_drafts(chat_id,id,seq,title,revision,body,updated_at)
+			VALUES(?1,?2,?3,COALESCE(json_extract(CASE WHEN json_valid(?4) THEN ?4 END,'$.title'),''),1,?4,?5)
+			RETURNING revision`, chat, draftID, seq, string(body), timestamp(at)).Scan(&revision)
+		if err != nil {
+			return "", 0, err
+		}
+		return draftID, revision, nil
 	}
-	return revision, nil
+	if _, ok := graph.ParseDraftID(id); !ok {
+		return "", 0, fmt.Errorf("invalid draft id %q: expected D-<n>", id)
+	}
+	err = tx.QueryRowContext(ctx, `UPDATE design_drafts
+		SET title=COALESCE(json_extract(CASE WHEN json_valid(?3) THEN ?3 END,'$.title'),''),
+			revision=revision+1,body=?3,updated_at=?4
+		WHERE chat_id=?1 AND id=?2 RETURNING revision`, chat, id, string(body), timestamp(at)).Scan(&revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, fmt.Errorf("%w: %s", ErrDesignDraftNotFound, id)
+	}
+	if err != nil {
+		return "", 0, err
+	}
+	return id, revision, nil
 }
 
 func (s *Store) DesignDrafts(ctx context.Context, chat int64) (drafts []DesignDraft, err error) {
@@ -33,7 +59,7 @@ func (s *Store) DesignDrafts(ctx context.Context, chat int64) (drafts []DesignDr
 		return nil, err
 	}
 	defer rollback(tx, &err)
-	rows, err := tx.QueryContext(ctx, `SELECT id,title,revision,body,COALESCE(goal_id,''),COALESCE(registered_run,0) FROM design_drafts WHERE chat_id=? ORDER BY id`, chat)
+	rows, err := tx.QueryContext(ctx, `SELECT id,seq,title,revision,body,COALESCE(goal_id,''),COALESCE(registered_run,0) FROM design_drafts WHERE chat_id=? ORDER BY seq`, chat)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +67,7 @@ func (s *Store) DesignDrafts(ctx context.Context, chat int64) (drafts []DesignDr
 	for rows.Next() {
 		var draft DesignDraft
 		var body string
-		if err := rows.Scan(&draft.ID, &draft.Title, &draft.Revision, &body, &draft.GoalID, &draft.RegisteredRun); err != nil {
+		if err := rows.Scan(&draft.ID, &draft.Seq, &draft.Title, &draft.Revision, &body, &draft.GoalID, &draft.RegisteredRun); err != nil {
 			return nil, err
 		}
 		draft.Body = []byte(body)

@@ -186,7 +186,7 @@ func bubblecaseChatReviewCheckout(t *testing.T) {
 		t.Fatal("test needs a checkout distinct from the process directory")
 	}
 	f.write("review-context.txt", "project checkout content")
-	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Draft: "D-1", Revision: 1})
 	requests := make(chan codex.Request, 2)
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		requests <- req
@@ -218,7 +218,7 @@ func caseChatReviewRestart(t *testing.T) { synctest.Test(t, bubblecaseChatReview
 func bubblecaseChatReviewRestart(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
-	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Draft: "D-1", Revision: 1})
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design_review", StartedAt: f.clock.Now()})
 	designOK(t, err)
 	designOK(t, claimDesignTurn(t, f, turn.ID, run))

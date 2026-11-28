@@ -339,7 +339,7 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 	}
 	var draft store.DesignDraft
 	for _, d := range drafts {
-		if d.ID == a.Goal {
+		if d.ID == a.Draft {
 			draft = d
 		}
 	}
@@ -350,7 +350,7 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 	if err != nil {
 		return "", err
 	}
-	latest, err := e.designReviewLatest(ctx, turns, 0, a.Goal)
+	latest, err := e.designReviewLatest(ctx, turns, 0, a.Draft)
 	if err != nil {
 		return "", err
 	}
@@ -544,7 +544,10 @@ func (e *Engine) designQuotaText(turn store.DesignTurn, quota *codex.ErrQuotaRea
 	return fmt.Sprintf(lang.Text(code, "사용량 부족 · %s / %s · %s한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요"), target.Provider, target.Model, clause), nil
 }
 
-func (e *Engine) designDraftWarnings(ctx context.Context, chat int64, id string) (string, error) {
+func (e *Engine) designDraftWarnings(ctx context.Context, chat int64, goalID string) (string, error) {
+	if goalID == "" {
+		return "", nil
+	}
 	warnings := ""
 	chats, err := e.deps.Store.DesignChats(ctx)
 	if err != nil {
@@ -559,8 +562,9 @@ func (e *Engine) designDraftWarnings(ctx context.Context, chat int64, id string)
 			return "", err
 		}
 		for _, draft := range drafts {
-			if draft.ID == id {
-				warnings += fmt.Sprintf("\nwarning: draft %s exists in chat %d", id, c.ID)
+			other, _, _, err := graph.ParseGoalSpec(draft.Body)
+			if err == nil && other.ID == goalID {
+				warnings += fmt.Sprintf("\nwarning: draft %s exists in chat %d", goalID, c.ID)
 			}
 		}
 	}

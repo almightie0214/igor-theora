@@ -129,7 +129,7 @@ func bubbleLanguageTalkRegistration(t *testing.T) {
 		if n == 0 {
 			return response(toolCall("save_draft", map[string]any{"design": reviewDraftText, "goal": card})), nil
 		}
-		return response(toolCall("reply", map[string]any{"text": "agent 원문", "draft_action": &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1}})), nil
+		return response(toolCall("reply", map[string]any{"text": "agent 원문", "draft_action": &agent.DraftAction{Action: "register", Draft: "D-1", Revision: 1}})), nil
 	})
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
@@ -140,7 +140,7 @@ func bubbleLanguageTalkRegistration(t *testing.T) {
 	talkEnglish(t, first.Notice)
 	next, err := f.db.PendingDesignTurns(f.ctx)
 	designOK(t, err)
-	if len(next) == 0 || next[0].Kind != "review" || next[0].Text != "설계 검토 · draft r1" {
+	if len(next) == 0 || next[0].Kind != "review" || next[0].Text != "설계 검토 · D-1 r1" {
 		t.Fatal(next)
 	}
 	turn := next[0]

@@ -134,7 +134,7 @@ func checkCLIDesignerPrompt(t *testing.T, f *fixture, prompts <-chan cliDesignPr
 	switch turn {
 	case 0:
 		followup := awaitSignal(t, f.waitCtx, prompts)
-		if !followup.resumed || !strings.Contains(followup.text, " save_draft]\n") || !strings.Contains(followup.text, "saved revision 1") {
+		if !followup.resumed || !strings.Contains(followup.text, " save_draft]\n") || !strings.Contains(followup.text, "saved D-1 revision 1") {
 			t.Fatalf("draft follow-up did not receive the tool result on the same session: %+v", followup)
 		}
 	case 1:

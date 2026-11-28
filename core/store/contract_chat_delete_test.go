@@ -63,7 +63,7 @@ func chatWithRows(t *testing.T, s *Store, text string, at time.Time) (int64, int
 	files := []DesignAttachment{{Name: "notes.md", Mime: "text/plain", Data: []byte(text)}}
 	chat, turn, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: text, Attachments: files}, at)
 	designError(t, err, nil)
-	_, err = s.seedDesignDraft(ctx, chat, "draft", []byte(`{"title":"draft"}`), at)
+	_, _, err = s.seedDesignDraft(ctx, chat, "", []byte(`{"title":"draft"}`), at)
 	designError(t, err, nil)
 	return chat, turn
 }

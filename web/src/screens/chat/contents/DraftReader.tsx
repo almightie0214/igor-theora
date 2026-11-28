@@ -42,6 +42,13 @@ function applyScrollPlace(root: HTMLElement | null, tab: DraftTabId, place: Draf
   }
 }
 
+type DraftTaskEntry = {
+  readonly key: string;
+  readonly label: string;
+  readonly order: number;
+  readonly task: DraftTask;
+};
+
 function DraftTaskTable({ tasks, draftId, project, expandedTasks, onToggleTask }: {
   tasks: readonly DraftTask[];
   draftId: string;
@@ -49,32 +56,38 @@ function DraftTaskTable({ tasks, draftId, project, expandedTasks, onToggleTask }
   expandedTasks: readonly string[];
   onToggleTask: (taskId: string, open: boolean) => void;
 }) {
-  const columns = useMemo<readonly TableColumn<DraftTask>[]>(() => [
+  const entries = useMemo<readonly DraftTaskEntry[]>(() => tasks.map((task, index) => {
+    const label = task.id?.trim() || `#${index + 1}`;
+    return { key: label, label, order: index + 1, task };
+  }), [tasks]);
+  const allIndexed = useMemo(() => entries.every(entry => !entry.task.id?.trim()), [entries]);
+  const columns = useMemo<readonly TableColumn<DraftTaskEntry>[]>(() => [
     { id: 'id', label: 'id', minWidth: 64, width: 96, kind: 'id', rowHeader: true,
-      sortValue: task => task.id, render: task => <span data-user="">{task.id}</span> },
+      sortValue: entry => (allIndexed ? entry.order : entry.label),
+      render: entry => <span data-user="">{entry.label}</span> },
     { id: 'title', label: t('제목'), minWidth: 160, width: 220, kind: 'title',
-      sortValue: task => task.title, render: task => <span data-user="">{task.title}</span> },
+      sortValue: entry => entry.task.title, render: entry => <span data-user="">{entry.task.title}</span> },
     { id: 'deps', label: 'deps', minWidth: 96, width: 120, kind: 'meta',
-      sortValue: task => (task.deps ?? []).join(', '),
-      render: task => <span data-user="">{(task.deps ?? []).join(', ')}</span> },
+      sortValue: entry => (entry.task.deps ?? []).join(', '),
+      render: entry => <span data-user="">{(entry.task.deps ?? []).join(', ')}</span> },
     { id: 'touches', label: 'touches', minWidth: 96, width: 160, kind: 'meta',
-      sortValue: task => (task.touches ?? []).join(', '),
-      render: task => <span data-user="">{(task.touches ?? []).join(', ')}</span> },
-  ], []);
-  const items = useMemo<readonly TableRow<DraftTask>[]>(() => tasks.map(task => ({
-    id: task.id, value: task, textValue: `${task.id} ${task.title}`,
-  })), [tasks]);
-  const specs = tasks.filter(task => Boolean(task.spec));
+      sortValue: entry => (entry.task.touches ?? []).join(', '),
+      render: entry => <span data-user="">{(entry.task.touches ?? []).join(', ')}</span> },
+  ], [allIndexed]);
+  const items = useMemo<readonly TableRow<DraftTaskEntry>[]>(() => entries.map(entry => ({
+    id: entry.key, value: entry, textValue: `${entry.label} ${entry.task.title}`,
+  })), [entries]);
+  const specs = entries.filter(entry => Boolean(entry.task.spec));
 
   return <div className="chat-draft-tasks">
     <DataTable widthKey="design-tasks" label={t('설계 초안 Task')} columns={columns} items={items}
       room="title" saved={['id', 'deps', 'touches']} />
-    {specs.map(task => <details key={task.id} className="chat-draft-task-spec"
-      open={expandedTasks.includes(task.id)}
-      onToggle={event => onToggleTask(task.id, event.currentTarget.open)}>
-      <summary data-user="">{task.id} · {task.title}</summary>
+    {specs.map(entry => <details key={entry.key} className="chat-draft-task-spec"
+      open={expandedTasks.includes(entry.key)}
+      onToggle={event => onToggleTask(entry.key, event.currentTarget.open)}>
+      <summary data-user="">{entry.label} · {entry.task.title}</summary>
       <div className="chat-draft-task-spec-body" data-user="">
-        <Markdown text={task.spec} project={project} scope={`design-draft-task-${draftId}/${task.id}`} />
+        <Markdown text={entry.task.spec} project={project} scope={`design-draft-task-${draftId}/${entry.key}`} />
       </div>
     </details>)}
   </div>;

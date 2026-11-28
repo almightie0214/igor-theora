@@ -50,13 +50,13 @@ func queueInput(request string) DesignTurnInput {
 		AcceptsChoices: true, Attachments: []DesignAttachment{{Name: "notes", Mime: "text/plain", Data: []byte("original")}}}
 }
 
-const registerChoiceCard = `{"kind":"register","questions":[{"title":"Goal ready를 등록할까요?","options":[{"id":"go","label":"등록"},{"id":"later","label":"아직"}],"recommended":"go"}]}`
+const registerChoiceCard = `{"kind":"register","questions":[{"title":"D-1 초안을 등록할까요?","options":[{"id":"go","label":"등록"},{"id":"later","label":"아직"}],"recommended":"go"}]}`
 
 func registerChoiceSource(t *testing.T, s *Store) (int64, int64, int64) {
 	t.Helper()
 	ctx, at := t.Context(), designAt()
 	chat := readyDraft(t, s)
-	run := fieldRun(t, s, "design_review", `{"goal":"ready","revision":1,"review":{"verdict":"pass"}}`, false)
+	run := fieldRun(t, s, "design_review", `{"draft":"D-1","revision":1,"review":{"verdict":"pass"}}`, false)
 	res, err := s.db.Exec(`INSERT INTO design_turns(chat_id,kind,text,created_at,run_id,delivery,accepts_choices) VALUES(?,'review','review',?,?,'running',1)`, chat, timestamp(at), run)
 	designError(t, err, nil)
 	turn, err := res.LastInsertId()

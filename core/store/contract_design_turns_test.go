@@ -627,7 +627,7 @@ func checkStoreDesignTurnStop(t *testing.T) {
 	ctx, at := context.Background(), designAt()
 	chat, turn, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "question", Attachments: []DesignAttachment{{Name: "note.txt", Mime: "text/plain", Data: []byte("keep me")}}}, at)
 	designError(t, err, nil)
-	_, err = s.saveDesignDraft(ctx, chat, 0, []byte(`{"id":"g","title":"draft"}`), at)
+	_, _, err = s.saveDesignDraft(ctx, chat, 0, "", []byte(`{"id":"g","title":"draft"}`), at)
 	designError(t, err, nil)
 	other, otherTurn := newDesignChat(t, s, "other", at)
 	otherBefore, otherTurns := readDesignChat(t, s, other)
@@ -731,7 +731,7 @@ func testDesignStopWinner(t *testing.T) {
 	}
 	chat, turn := newDesignChat(t, s, "registered", at)
 	designError(t, s.AnswerDesignTurn(ctx, turn, 17, "answer", DesignTurnMeta{}, at), nil)
-	_, err := s.saveDesignDraft(ctx, chat, 0, []byte(`{"id":"g"}`), at)
+	_, _, err := s.saveDesignDraft(ctx, chat, 0, "", []byte(`{"id":"g"}`), at)
 	designError(t, err, nil)
 	_, err = s.db.ExecContext(ctx, `UPDATE design_chats SET registering_revision=1 WHERE id=?`, chat)
 	designError(t, err, nil)

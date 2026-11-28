@@ -17,7 +17,7 @@ func TestConsoleDesignListSummary(t *testing.T) {
 	dir, s, _, h := assistantConsole(t)
 	ctx, at := t.Context(), time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)
 	chat, turn, run := assistantConsoleAsk(t, s, at)
-	_, err := s.SaveDesignTurnDraft(ctx, chat, turn, []byte(issueSpec), at)
+	_, _, err := s.SaveDesignTurnDraft(ctx, chat, turn, "", []byte(issueSpec), at)
 	designOK(t, err)
 	for seq := int64(2); seq <= 4; seq++ {
 		assistantNote(t, s, run, map[string]any{"assistant_ask": store.AssistantAsk{Seq: seq, At: at, Kind: "write", Path: "notes.txt"}}, at)

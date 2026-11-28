@@ -401,7 +401,7 @@ func (e *Engine) publishDesignTurn(ctx context.Context, turn store.DesignTurn, r
 	}
 	var next *store.DesignTurnNext
 	if proposal := value.DraftAction; proposal != nil && (proposal.Action == "review" || proposal.Action == "register") {
-		next = &store.DesignTurnNext{Kind: "review", Text: fmt.Sprintf("설계 검토 · %s r%d", proposal.Goal, proposal.Revision)}
+		next = &store.DesignTurnNext{Kind: "review", Text: fmt.Sprintf("설계 검토 · %s r%d", proposal.Draft, proposal.Revision)}
 	}
 	meta.TaskAnswers = taskAnswers(value.TaskAnswers)
 	if err := e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, run, value.Text, meta, e.deps.Clock.Now(), next); err != nil {

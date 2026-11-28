@@ -65,7 +65,7 @@ function addChats(items: Map<string, WorkspaceItem>, chats: readonly ChatSummary
 }
 function noticeTarget(project: string, notice: InboxItem, connections: ReadonlyMap<number, string>): WorkspaceTarget {
   if (notice.chat && connections.has(notice.chat)) return chatTarget(project, notice.chat, connections);
-  // design_ready.goal is the draft's proposed id, not a registered Goal connection.
+  // design_ready carries draft id (D-<k>), not a registered Goal connection.
   if (notice.goal && notice.kind !== 'design_ready') return { project, kind: 'goal', goal: notice.goal };
   if (notice.chat) return { project, kind: 'chat', chat: notice.chat };
   return { project, kind: 'notice', notice: notice.key ?? `${notice.kind}:${notice.id ?? ''}` };

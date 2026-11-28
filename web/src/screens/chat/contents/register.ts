@@ -36,17 +36,17 @@ export function useDraftRegister({ project, chatId, draft, fresh }: DraftRegiste
   async function run() {
     if (!canSubmit || !draft || !chatId || !fresh || pending.current.has(key) || entry.result) return;
     const requestKey = key;
-    const goal = draft.id, revision = draft.revision;
+    const draftId = draft.id, revision = draft.revision;
     pending.current.add(requestKey);
     setStates(prev => ({ ...prev, [requestKey]: { busy: true, error: '', result: '' } }));
     try {
       const response = await api.post<RegisterResponse>(
         '/design/register',
-        { chat: chatId, goal, revision },
+        { chat: chatId, draft: draftId, revision },
         { project },
       );
       if (response.status !== 200) throw new Error(String(response.error || t('요청을 접수하지 못했습니다.')));
-      const result = t('Goal {0}를 등록했습니다.', response.goal ?? goal);
+      const result = t('Goal {0}를 등록했습니다.', response.goal ?? draftId);
       toasts?.show({ title: result, kind: 'info' });
       setStates(prev => ({ ...prev, [requestKey]: { busy: false, error: '', result } }));
     } catch (error) {

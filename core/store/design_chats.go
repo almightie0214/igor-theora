@@ -298,50 +298,44 @@ func (s *Store) FailDesignTurn(ctx context.Context, id, runID int64, line string
 	return tx.Commit()
 }
 
-func (s *Store) saveDesignDraft(ctx context.Context, chat, turn int64, card []byte, at time.Time) (revision int64, err error) {
+func (s *Store) saveDesignDraft(ctx context.Context, chat, turn int64, id string, card []byte, at time.Time) (draftID string, revision int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return "", 0, err
 	}
 	defer rollback(tx, &err)
 	_, err = designChatForWrite(ctx, tx, chat)
 	if err != nil {
-		return 0, err
+		return "", 0, err
 	}
 	if err = checkDesignChoice(ctx, tx, chat); err != nil {
-		return 0, err
+		return "", 0, err
 	}
 	if turn != 0 {
 		if err = pendingDesignTurnForWrite(ctx, tx, chat, turn); err != nil {
-			return 0, err
+			return "", 0, err
 		}
 		steer, checkErr := designSteerPending(ctx, tx, turn)
 		if checkErr != nil {
-			return 0, checkErr
+			return "", 0, checkErr
 		}
 		if steer {
-			return 0, ErrDesignSteered
+			return "", 0, ErrDesignSteered
 		}
 	}
-	var identity struct {
-		ID string `json:"id"`
-	}
-	if err = json.Unmarshal(card, &identity); err != nil {
-		return 0, err
-	}
-	revision, err = putDesignDraft(ctx, tx, chat, identity.ID, card, at)
+	draftID, revision, err = putDesignDraft(ctx, tx, chat, id, card, at)
 	if err != nil {
-		return 0, err
+		return "", 0, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET draft=?,draft_revision=?,updated_at=? WHERE id=?`, string(card), revision, timestamp(at), chat); err != nil {
-		return 0, err
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET draft=?,draft_id=?,draft_revision=?,updated_at=? WHERE id=?`, string(card), draftID, revision, timestamp(at), chat); err != nil {
+		return "", 0, err
 	}
-	return revision, tx.Commit()
+	return draftID, revision, tx.Commit()
 }
 
 // Only the first user turn identifies the card; a numeric continuation is not a match.
 func (s *Store) DesignChatGoalsByPrefix(ctx context.Context, prefix string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT d.goal_id FROM design_drafts d JOIN design_chats c ON c.id=d.chat_id JOIN design_turns t ON t.id=(SELECT MIN(id) FROM design_turns WHERE chat_id=c.id) WHERE d.goal_id IS NOT NULL AND substr(t.text,1,length(?))=? AND (length(t.text)=length(?) OR substr(t.text,length(?)+1,1) NOT GLOB '[0-9.]') ORDER BY d.registered_at,c.id,d.id`, prefix, prefix, prefix, prefix)
+	rows, err := s.db.QueryContext(ctx, `SELECT d.goal_id FROM design_drafts d JOIN design_chats c ON c.id=d.chat_id JOIN design_turns t ON t.id=(SELECT MIN(id) FROM design_turns WHERE chat_id=c.id) WHERE d.goal_id IS NOT NULL AND substr(t.text,1,length(?))=? AND (length(t.text)=length(?) OR substr(t.text,length(?)+1,1) NOT GLOB '[0-9.]') ORDER BY d.registered_at,c.id,d.seq`, prefix, prefix, prefix, prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +354,7 @@ func (s *Store) DesignChatGoalsByPrefix(ctx context.Context, prefix string) ([]s
 const designChatRunning = `EXISTS(SELECT 1 FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE t.chat_id=c.id AND t.run_id IS NOT NULL AND ((t.answer IS NULL AND t.error='') OR r.status='running'))`
 
 const designChatColumns = `c.model,c.kind,c.id,COALESCE(` + goalRoomTitleSQL + `,c.title),c.draft,c.draft_revision,COALESCE(c.goal_id,''),COALESCE(g.seq,0),COALESCE(g.title,''),COALESCE(c.registered_at,''),c.registering_revision,c.created_at,c.updated_at,
- COALESCE(json_extract(NULLIF(c.draft,''),'$.id'),''),COALESCE(json_extract(NULLIF(c.draft,''),'$.title'),''),
+ c.draft_id,COALESCE(json_extract(NULLIF(c.draft,''),'$.title'),''),
  EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error='' AND t.delivery NOT IN ('cancelled','done','steered')),` + designChatRunning + `,
  COALESCE((SELECT error FROM design_turns t WHERE t.chat_id=c.id ORDER BY t.id DESC LIMIT 1),''),
  COALESCE((SELECT q.id FROM design_turns q WHERE q.chat_id=c.id AND ` + designChoicePending + ` LIMIT 1),0),c.mode,c.folders,c.checkpoint,c.checkpoint_tainted,c.context_version,

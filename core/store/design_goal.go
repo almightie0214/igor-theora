@@ -14,27 +14,27 @@ func DesignGoalUpdatable(id string) bool {
 	return !strings.HasPrefix(id, "theora-")
 }
 
-func writeDesignGoal(ctx context.Context, tx *sql.Tx, chat int64, body []byte) error {
+func writeDesignGoal(ctx context.Context, tx *sql.Tx, chat int64, body []byte) (string, error) {
 	goal, tasks, edges, err := graph.ParseGoalSpec(body)
 	if err != nil {
-		return err
+		return "", err
 	}
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM goals WHERE id=?)`, goal.ID).Scan(&exists); err != nil {
-		return err
+		return "", err
 	}
 	if !exists || !DesignGoalUpdatable(goal.ID) {
 		if err := addGoalTx(ctx, tx, goal, tasks, edges, false); err != nil {
-			return err
+			return "", err
 		}
-		return linkGoalRoom(ctx, tx, chat, goal.ID)
+		return goal.ID, linkGoalRoom(ctx, tx, chat, goal.ID)
 	}
 	body, err = designGoalUpdate(ctx, tx, body, goal.ID, tasks)
 	if err != nil {
-		return err
+		return "", err
 	}
 	_, err = updateGoalTx(ctx, tx, body, "designer", false)
-	return err
+	return goal.ID, err
 }
 
 // Omitted Tasks and empty dependency lists keep stored values.

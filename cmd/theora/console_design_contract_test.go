@@ -126,7 +126,7 @@ func testConsoleDesignReadyRegistration(t *testing.T) {
 	if draft["ready"] != true {
 		t.Fatal(draft)
 	}
-	body := fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1}`, chat)
+	body := fmt.Sprintf(`{"chat":%d,"draft":"D-1","revision":1}`, chat)
 	gatePath := filepath.Join(dir, "theora.gate.json")
 	writeTestFile(t, gatePath, `{"commands":[["theora-missing-gate-cmd"]]}`)
 	designStatus(t, consolePost(h, "/design/register", body), 400, "theora-missing-gate-cmd")
@@ -164,16 +164,17 @@ func testConsoleDesignRegisterInput(t *testing.T) {
 		body string
 		code int
 	}{
-		{fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1}`, chat), 409},
-		{fmt.Sprintf(`{"chat":%d,"goal":"g","revision":2}`, chat), 409},
-		{`{"chat":99999,"goal":"g","revision":1}`, 404},
-		{`{"chat":0,"goal":"g","revision":1}`, 400},
-		{fmt.Sprintf(`{"chat":%d,"goal":"g","revision":0}`, chat), 400},
-		{fmt.Sprintf(`{"chat":%d,"goal":"-bad","revision":1}`, chat), 400},
-		{fmt.Sprintf(`{"chat":%d,"goal":"G","revision":1}`, chat), 400},
-		{fmt.Sprintf(`{"chat":%d,"goal":%q,"revision":1}`, chat, strings.Repeat("g", 41)), 400},
+		{fmt.Sprintf(`{"chat":%d,"draft":"D-1","revision":1}`, chat), 409},
+		{fmt.Sprintf(`{"chat":%d,"draft":"D-1","revision":2}`, chat), 409},
+		{`{"chat":99999,"draft":"D-1","revision":1}`, 404},
+		{`{"chat":0,"draft":"D-1","revision":1}`, 400},
+		{fmt.Sprintf(`{"chat":%d,"draft":"D-1","revision":0}`, chat), 400},
+		{fmt.Sprintf(`{"chat":%d,"draft":"g","revision":1}`, chat), 400},
+		{fmt.Sprintf(`{"chat":%d,"draft":"D-0","revision":1}`, chat), 400},
+		{fmt.Sprintf(`{"chat":%d,"draft":"D-01","revision":1}`, chat), 400},
+		{fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1}`, chat), 400},
 		{fmt.Sprintf(`{"chat":%d,"revision":1}`, chat), 400},
-		{fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1,"extra":true}`, chat), 400},
+		{fmt.Sprintf(`{"chat":%d,"draft":"D-1","revision":1,"extra":true}`, chat), 400},
 	} {
 		designStatus(t, consolePost(h, "/design/register", tc.body), tc.code, "")
 	}
@@ -195,7 +196,7 @@ func consoleReadyDesignDecision(t *testing.T, s *store.Store, decision json.RawM
 	chat := designProposedInput(t, s, issueSpec, "review", "pending", decision != nil)
 	_, turns := designDecisionChat(t, s, chat)
 	source := turns[0]
-	designOK(t, s.AnswerDesignTurnThen(ctx, source.ID, source.RunID, "review", store.DesignTurnMeta{}, at, &store.DesignTurnNext{Kind: "review", Text: "review g"}))
+	designOK(t, s.AnswerDesignTurnThen(ctx, source.ID, source.RunID, "review", store.DesignTurnMeta{}, at, &store.DesignTurnNext{Kind: "review", Text: "review D-1"}))
 	pending, err := s.PendingDesignTurns(ctx)
 	designOK(t, err)
 	if len(pending) == 0 || pending[0].Kind != "review" {
@@ -205,7 +206,7 @@ func consoleReadyDesignDecision(t *testing.T, s *store.Store, decision json.RawM
 	designOK(t, err)
 	_, err = s.ClaimDesignQueue(ctx, chat, pending[0].ID, 0, run, at)
 	designOK(t, err)
-	designOK(t, s.FinishRun(ctx, run, "succeeded", "", `{"revision":1,"goal":"g","review":{"verdict":"pass","summary":"ready"}}`, at))
+	designOK(t, s.FinishRun(ctx, run, "succeeded", "", `{"revision":1,"draft":"D-1","review":{"verdict":"pass","summary":"ready"}}`, at))
 	designOK(t, s.AnswerDesignTurn(ctx, pending[0].ID, run, "PASS", store.DesignTurnMeta{Decision: decision}, at))
 	return chat
 }
@@ -296,9 +297,9 @@ func designDraft(t *testing.T, s *store.Store, card string) int64 {
 	at := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
 	chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "새로운 설계"}, at)
 	designOK(t, err)
-	r, err := s.SaveDesignTurnDraft(ctx, chat, turn, []byte(card), at)
-	if err != nil || r != 1 {
-		t.Fatal(r, err)
+	id, r, err := s.SaveDesignTurnDraft(ctx, chat, turn, "", []byte(card), at)
+	if err != nil || id != "D-1" || r != 1 {
+		t.Fatal(id, r, err)
 	}
 	designAnswered(t, s, turn, false)
 	return chat

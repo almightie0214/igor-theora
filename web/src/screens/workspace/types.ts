@@ -33,7 +33,7 @@ export type HistoryPage = {
   projects: SourceInfo[]; partial?: boolean; registry_error?: string;
 };
 export type InboxItem = {
-  kind: string; key?: string; id?: string; goal?: string; chat?: number; title?: string;
+  kind: string; key?: string; id?: string; goal?: string; draft?: string; chat?: number; title?: string;
   [key: string]: unknown;
 };
 export type WorkspaceTarget = { project: string } & (

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,7 +19,7 @@ import (
 
 type designReviewResult struct {
 	Revision    int64         `json:"revision"`
-	Goal        string        `json:"goal"`
+	Draft       string        `json:"draft"`
 	Review      *agent.Review `json:"review"`
 	Reused      int64         `json:"reused,omitempty"`
 	action      string
@@ -55,7 +56,7 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 			return store.DesignTurnMeta{}, nil
 		}
 	}
-	prior, err := e.designReviewPrior(ctx, turns, turn.ID, proposal.Goal)
+	prior, err := e.designReviewPrior(ctx, turns, turn.ID, proposal.Draft)
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
@@ -76,7 +77,7 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 		}
 	}
 	result, err := e.runCLIReadOnly(ctx, spec, a.runID, strings.TrimSpace(commit), "")
-	a.result = &designReviewResult{Revision: chat.Revision, Goal: chat.DraftID, Review: result.Review, action: proposal.Action}
+	a.result = &designReviewResult{Revision: chat.Revision, Draft: chat.DraftID, Review: result.Review, action: proposal.Action}
 	if result.Kind == "steered" {
 		a.result = designSteeredResult()
 		return e.designContext(spec, result), err
@@ -93,7 +94,7 @@ func (e *Engine) designProposalNotice(ctx context.Context, chat int64, a *agent.
 	case "review":
 		return fmt.Sprintf(lang.Text(code, "r%d 설계 검토를 시작합니다. PASS하면 지적 대응을 보이고 등록 요청을 기다립니다."), a.Revision), nil
 	case "register":
-		id, err := e.designReadyRun(ctx, chat, a.Goal, a.Revision)
+		id, err := e.designReadyRun(ctx, chat, a.Draft, a.Revision)
 		if err != nil {
 			return "", err
 		}
@@ -106,14 +107,14 @@ func (e *Engine) designProposalNotice(ctx context.Context, chat int64, a *agent.
 	}
 }
 
-func (e *Engine) designReadyRun(ctx context.Context, chat int64, goal string, revision int64) (int64, error) {
+func (e *Engine) designReadyRun(ctx context.Context, chat int64, draft string, revision int64) (int64, error) {
 	ready, err := e.deps.Store.DesignReady(ctx)
 	if err != nil {
 		return 0, err
 	}
-	for _, draft := range ready {
-		if draft.ChatID == chat && draft.ID == goal && draft.Revision == revision {
-			return draft.PassRun, nil
+	for _, entry := range ready {
+		if entry.ChatID == chat && entry.ID == draft && entry.Revision == revision {
+			return entry.PassRun, nil
 		}
 	}
 	return 0, nil
@@ -160,8 +161,8 @@ func designReviewSource(turns []store.DesignDelivery, id int64) store.DesignTurn
 	return store.DesignTurn{}
 }
 
-func (e *Engine) designReviewPrior(ctx context.Context, turns []store.DesignTurn, before int64, goal string) ([]agent.Finding, error) {
-	latest, err := e.designReviewLatest(ctx, turns, before, goal)
+func (e *Engine) designReviewPrior(ctx context.Context, turns []store.DesignTurn, before int64, draft string) ([]agent.Finding, error) {
+	latest, err := e.designReviewLatest(ctx, turns, before, draft)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +172,7 @@ func (e *Engine) designReviewPrior(ctx context.Context, turns []store.DesignTurn
 	return nil, nil
 }
 
-func (e *Engine) designReviewLatest(ctx context.Context, turns []store.DesignTurn, before int64, goal string) (*designReviewResult, error) {
+func (e *Engine) designReviewLatest(ctx context.Context, turns []store.DesignTurn, before int64, draft string) (*designReviewResult, error) {
 	if before > 0 {
 		for i, turn := range turns {
 			if turn.ID >= before {
@@ -180,14 +181,14 @@ func (e *Engine) designReviewLatest(ctx context.Context, turns []store.DesignTur
 			}
 		}
 	}
-	rounds, err := e.designReviewRounds(ctx, turns, goal)
+	rounds, err := e.designReviewRounds(ctx, turns, draft)
 	if err != nil || len(rounds) == 0 {
 		return nil, err
 	}
 	return &rounds[len(rounds)-1], nil
 }
 
-func (e *Engine) designReviewRounds(ctx context.Context, turns []store.DesignTurn, goal string) ([]designReviewResult, error) {
+func (e *Engine) designReviewRounds(ctx context.Context, turns []store.DesignTurn, draft string) ([]designReviewResult, error) {
 	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
 	if err != nil {
 		return nil, err
@@ -208,7 +209,7 @@ func (e *Engine) designReviewRounds(ctx context.Context, turns []store.DesignTur
 			if err := json.Unmarshal([]byte(data), &value); err != nil {
 				return nil, fmt.Errorf("read design review %d: %w", turn.RunID, err)
 			}
-			if value.Goal == goal && value.Review != nil && value.Reused == 0 {
+			if value.Draft == draft && value.Review != nil && value.Reused == 0 {
 				rounds = append(rounds, value)
 			}
 		}
@@ -236,7 +237,7 @@ func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat s
 		widthLine = "warning: " + widthLine
 	}
 	var out strings.Builder
-	fmt.Fprintf(&out, "# Design review\nREVIEW-PROTOCOL 0절의 설계 리뷰다. diff는 없다. 아래 판본만 판정한다.\nchat %d, Goal %s, 초안 r%d, main %.12s\n지금: %s\n\n# Graph width\nGoal %s, 초안 r%d (엔진 계산)\n%s\n\n# Design\n%s\n\n# Goal card\n%s\n\n# Open tasks\n", chat.ID, chat.DraftID, chat.Revision, a.base, e.deps.Clock.Now().Format(time.RFC3339), goal.ID, chat.Revision, widthLine, goal.Design, data)
+	fmt.Fprintf(&out, "# Design review\nREVIEW-PROTOCOL 0절의 설계 리뷰다. diff는 없다. 아래 판본만 판정한다.\nchat %d, 초안 %s r%d, main %.12s\n지금: %s\n\n# Graph width\n초안 %s r%d (엔진 계산)\n%s\n\n# Design\n%s\n\n# Goal card\n%s\n\n# Open tasks\n", chat.ID, chat.DraftID, chat.Revision, a.base, e.deps.Clock.Now().Format(time.RFC3339), chat.DraftID, chat.Revision, widthLine, goal.Design, data)
 	var paths []string
 	for _, task := range tasks {
 		paths = append(paths, task.Touches...)
@@ -424,7 +425,7 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 		return e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, answer, meta, e.deps.Clock.Now())
 	}
 	// Registration repeats the admission checks under the same writer authority.
-	started, err := e.deps.Store.BeginDesignReviewRegistration(ctx, turn.ChatID, turn.ID, runID, value.Revision, value.Goal, meta, e.deps.Clock.Now())
+	goalID, started, err := e.deps.Store.BeginDesignReviewRegistration(ctx, turn.ChatID, turn.ID, runID, value.Revision, value.Draft, meta, e.deps.Clock.Now())
 	if err != nil {
 		if errors.Is(err, store.ErrDesignDraftChanged) || errors.Is(err, store.ErrDesignProposalAbsent) {
 			meta.Notice = lang.Text(code, "등록할 초안 또는 요청 출처가 바뀌어 등록하지 않았습니다. 다시 등록을 요청하세요.")
@@ -434,7 +435,7 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 			return err
 		}
 		if errors.Is(err, store.ErrDesignAlreadyRegistered) {
-			meta.Notice = fmt.Sprintf(lang.Text(code, "r%d은 이미 등록했습니다 (Goal %s)."), value.Revision, value.Goal)
+			meta.Notice = fmt.Sprintf(lang.Text(code, "r%d은 이미 등록했습니다 (Goal %s)."), value.Revision, cmp.Or(goalID, value.Draft))
 			return e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, answer, meta, e.deps.Clock.Now())
 		}
 		meta.Notice = lang.Text(code, "Goal을 등록하지 못했습니다: ") + err.Error()
@@ -445,7 +446,7 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 	if started {
 		notice = "Goal %s를 등록했습니다. 바로 시작합니다. [Goal 확인](/projects)."
 	}
-	meta.Notice = fmt.Sprintf(lang.Text(code, notice), value.Goal)
+	meta.Notice = fmt.Sprintf(lang.Text(code, notice), goalID)
 	finish, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	return e.deps.Store.FinishDesignReviewRegistration(finish, turn.ChatID, turn.ID, runID, answer, meta, e.deps.Clock.Now())
@@ -465,7 +466,7 @@ func (e *Engine) designPassAnswer(ctx context.Context, turn store.DesignTurn, va
 			break
 		}
 	}
-	rounds, err := e.designReviewRounds(ctx, turns, value.Goal)
+	rounds, err := e.designReviewRounds(ctx, turns, value.Draft)
 	if err != nil {
 		return "", err
 	}
@@ -485,7 +486,7 @@ func designRegisterCard(turn store.DesignTurn, value *designReviewResult) json.R
 	}
 	code := lang.Current()
 	card := agent.DesignChoice{Kind: "register", Questions: []agent.DesignQuestion{{
-		Title:       fmt.Sprintf(lang.Text(code, "Goal %s를 등록할까요?"), value.Goal),
+		Title:       fmt.Sprintf(lang.Text(code, "%s 초안을 등록할까요?"), value.Draft),
 		Description: fmt.Sprintf(lang.Text(code, "r%d 검토를 통과했습니다."), value.Revision),
 		Options: []agent.DesignChoiceOption{
 			{ID: "go", Label: lang.Text(code, "등록")},
@@ -573,7 +574,7 @@ func (e *Engine) resetDesignRegistration(ctx context.Context, chat store.DesignC
 		return err
 	}
 	for _, draft := range drafts {
-		if draft.ID == value.Goal && draft.RegisteredRevision == value.Revision {
+		if draft.ID == value.Draft && draft.RegisteredRevision == value.Revision {
 			notice = fmt.Sprintf(lang.Text(code, "Goal %s 등록을 재시작 뒤 확인했습니다. [Goal 확인](/projects)."), draft.GoalID)
 		}
 	}
@@ -588,7 +589,7 @@ func (e *Engine) designReviewDraft(ctx context.Context, chat *store.DesignChat, 
 	}
 	chat.Draft, chat.DraftID, chat.Revision = nil, "", 0
 	for _, draft := range drafts {
-		if proposal != nil && draft.ID == proposal.Goal {
+		if proposal != nil && draft.ID == proposal.Draft {
 			chat.Draft, chat.DraftID, chat.Revision = draft.Body, draft.ID, draft.Revision
 		}
 	}

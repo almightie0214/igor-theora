@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -169,19 +170,19 @@ func answerDesignRegister(ctx context.Context, tx *sql.Tx, chat, source int64, a
 	if answers[0].OptionID != "go" {
 		return "", ErrDesignNotReady
 	}
-	var goal string
+	var draft string
 	var revision, run int64
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(r.result,'$.goal'),''),COALESCE(json_extract(r.result,'$.revision'),0),r.id FROM design_turns t JOIN runs r ON r.id=t.run_id WHERE t.id=? AND t.chat_id=? AND t.kind='review' AND r.stage='design_review'`, source, chat).Scan(&goal, &revision, &run)
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(r.result,'$.draft'),''),COALESCE(json_extract(r.result,'$.revision'),0),r.id FROM design_turns t JOIN runs r ON r.id=t.run_id WHERE t.id=? AND t.chat_id=? AND t.kind='review' AND r.stage='design_review'`, source, chat).Scan(&draft, &revision, &run)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrDesignNotReady
 	}
 	if err != nil {
 		return "", err
 	}
-	if goal == "" || revision <= 0 {
+	if _, ok := graph.ParseDraftID(draft); !ok || revision <= 0 {
 		return "", ErrDesignNotReady
 	}
-	_, notice, err := registerReadyDesign(ctx, tx, chat, goal, revision, run, at)
+	_, _, notice, err := registerReadyDesign(ctx, tx, chat, draft, revision, run, at)
 	if errors.Is(err, ErrDesignDraftChanged) || errors.Is(err, ErrDesignAlreadyRegistered) {
 		err = ErrDesignNotReady
 	}

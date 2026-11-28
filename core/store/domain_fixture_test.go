@@ -25,17 +25,17 @@ func (s *Store) seedDesignRun(ctx context.Context, id, run int64) (err error) {
 	return tx.Commit()
 }
 
-func (s *Store) seedDesignDraft(ctx context.Context, chat int64, id string, body []byte, at time.Time) (revision int64, err error) {
+func (s *Store) seedDesignDraft(ctx context.Context, chat int64, id string, body []byte, at time.Time) (draftID string, revision int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return "", 0, err
 	}
 	defer rollback(tx, &err)
-	revision, err = putDesignDraft(ctx, tx, chat, id, body, at)
+	draftID, revision, err = putDesignDraft(ctx, tx, chat, id, body, at)
 	if err != nil {
-		return 0, err
+		return "", 0, err
 	}
-	return revision, tx.Commit()
+	return draftID, revision, tx.Commit()
 }
 
 func (s *Store) seedTaskQuestion(ctx context.Context, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (chat, turn int64, err error) {

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -46,7 +46,7 @@ func (l *loop) executeChatCall(ctx, parent context.Context, call codex.Item) (bo
 type DraftAction struct {
 	Action   string `json:"action"`
 	Revision int64  `json:"revision"`
-	Goal     string `json:"goal"`
+	Draft    string `json:"draft"`
 }
 
 type DraftArguments struct {
@@ -69,7 +69,7 @@ type DesignActions interface {
 }
 
 func designerSchemas(acceptsChoices ...bool) []codex.ToolSpec {
-	properties := map[string]any{"text": field("string"), "draft_action": object("action revision goal", map[string]any{"action": map[string]any{"type": "string", "enum": []string{"review", "register"}}, "revision": map[string]any{"type": "integer", "minimum": 1}, "goal": field("string")})}
+	properties := map[string]any{"text": field("string"), "draft_action": object("action revision draft", map[string]any{"action": map[string]any{"type": "string", "enum": []string{"review", "register"}}, "revision": map[string]any{"type": "integer", "minimum": 1}, "draft": field("string")})}
 	description := "Reply and end the run. An optional draft_action proposes an operation, not execution or user confirmation."
 	if len(acceptsChoices) > 0 && acceptsChoices[0] {
 		properties["decision"] = designerChoiceSchema()
@@ -80,7 +80,7 @@ func designerSchemas(acceptsChoices ...bool) []codex.ToolSpec {
 		description += " task_answers accepts confirmed Task answers when this reply ends the conversation without decision or draft_action."
 	}
 	return []codex.ToolSpec{
-		toolSchema("save_draft", "Save a validated draft, not a registered Goal; continue on success or error. Omitted design or goal reuses this chat's saved draft with the same id. A new draft needs complete design and goal. Use edits for changed design text, applied in order with each old matching exactly once; design and edits cannot coexist. id is required without goal and must equal goal.id when both are given. goal is a complete object without design. null is invalid.", "", map[string]any{"id": field("string"), "design": field("string"), "edits": map[string]any{"type": "array", "minItems": 1, "items": object("old new", map[string]any{"old": map[string]any{"type": "string", "minLength": 1}, "new": field("string")})}, "goal": designerGoalSchema()}),
+		toolSchema("save_draft", "Save a validated draft, not a registered Goal; continue on success or error. Omit id with complete design and goal to create a new draft D-<k>. Supply id (D-<k>) to update an existing draft; omitted design or goal reuses that saved draft. Use edits for changed design text, applied in order with each old matching exactly once; design and edits cannot coexist. goal is a complete object without design. null is invalid.", "", map[string]any{"id": field("string"), "design": field("string"), "edits": map[string]any{"type": "array", "minItems": 1, "items": object("old new", map[string]any{"old": map[string]any{"type": "string", "minLength": 1}, "new": field("string")})}, "goal": designerGoalSchema()}),
 		toolSchema("update_card", "Update an existing retro card body or record the user's drop decision with a reason. Adoption happens only through Goal registration.", "id", map[string]any{"id": field("string"), "status": map[string]any{"type": "string", "enum": []string{"dropped"}}, "reason": field("string"), "body": field("string")}),
 		toolSchema("new_chat", "Open one chat in this project only when the user chooses new-chat or requests a new chat. text must cover only that topic and stand alone; attachments names select files from this chat. No approval or action review. Continue here after linking to the returned chat id.", "text", map[string]any{"text": field("string"), "attachments": array(field("string"))}),
 		toolSchema("forward_chat", "Open a chat in another running registered project only at the user's request. project is its name from theora project list; text must stand alone for the recipient. On success, link to the returned chat id using that project name.", "project text", map[string]any{"project": field("string"), "text": field("string"), "reason": field("string")}),
@@ -234,6 +234,19 @@ func parseDesignReply(raw string, acceptsChoices ...bool) (*ReplyResult, error) 
 	return r, err
 }
 
+func validDraftID(id string) bool {
+	if !strings.HasPrefix(id, "D-") || len(id) < 3 || id[2] == '0' {
+		return false
+	}
+	for i := 2; i < len(id); i++ {
+		if id[i] < '0' || id[i] > '9' {
+			return false
+		}
+	}
+	n, err := strconv.ParseInt(id[2:], 10, 64)
+	return err == nil && n > 0
+}
+
 func parseDesignDraftAction(raw json.RawMessage) (*DraftAction, error) {
 	var a DraftAction
 	if err := decodeArguments(string(raw), &a); err != nil {
@@ -245,9 +258,8 @@ func parseDesignDraftAction(raw json.RawMessage) (*DraftAction, error) {
 	if a.Revision <= 0 {
 		return nil, errors.New("draft_action.revision must be a positive integer")
 	}
-	valid := regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`).MatchString(a.Goal)
-	if !valid {
-		return nil, errors.New("draft_action.goal must be a Goal id")
+	if !validDraftID(a.Draft) {
+		return nil, errors.New("draft_action.draft must be a draft id (D-<n>)")
 	}
 	return &a, nil
 }
@@ -286,8 +298,8 @@ func parseDraftArguments(raw string) (DraftArguments, error) {
 	}
 	if fields.ID != nil {
 		id, ok := editText(fields.ID)
-		if !ok || strings.TrimSpace(id) == "" {
-			return args, errors.New("id must be a nonempty string")
+		if !ok || !validDraftID(id) {
+			return args, errors.New("id must be a draft id (D-<n>)")
 		}
 		args.ID = id
 	}
@@ -317,17 +329,10 @@ func draftGoalArguments(args DraftArguments, raw json.RawMessage) (DraftArgument
 		if err := json.Unmarshal(raw, &goal); err != nil || goal == nil {
 			return args, errors.New("goal must be a JSON object")
 		}
-		id, ok := editText(goal["id"])
-		if !ok || strings.TrimSpace(id) == "" {
-			return args, errors.New("goal.id must be a nonempty string")
-		}
-		if args.ID != "" && args.ID != id {
-			return args, errors.New("id must equal goal.id")
-		}
-		args.ID, args.Goal = id, raw
+		args.Goal = raw
 	}
-	if args.ID == "" {
-		return args, errors.New("id is required when goal is omitted")
+	if args.ID == "" && (args.Design == nil || args.Goal == nil) {
+		return args, errors.New("id is required unless both design and goal are supplied for a new draft")
 	}
 	return args, nil
 }

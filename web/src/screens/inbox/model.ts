@@ -5,7 +5,7 @@ import { taskLabel } from '../detail/labels';
 
 export type Notice = {
   key: string; kind: string; title?: string; text?: string; at?: string; project_name?: string;
-  goal?: string; task?: string; seq?: number; task_title?: string; chat?: number; run?: number;
+  goal?: string; draft?: string; task?: string; seq?: number; task_title?: string; chat?: number; run?: number;
   instruction?: string; reason?: string; ask?: string; source_turn_id?: number; revision?: number; id?: string;
   url?: string;
 };

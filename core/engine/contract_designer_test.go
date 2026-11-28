@@ -116,25 +116,25 @@ func caseDesignDraftEdits(t *testing.T) {
 	invalidGoal["tasks"].([]any)[0].(map[string]any)["touches"] = []string{}
 	edit := func(old, next string) map[string]string { return map[string]string{"old": old, "new": next} }
 	for _, tc := range []draftEditCase{
-		{name: "edits only", args: map[string]any{"id": "sample", "edits": []any{edit("alpha α", "new α")}}, wantDesign: "new α\nbeta β"},
-		{name: "goal only", args: map[string]any{"goal": changedGoal}, wantTitle: "새 카드"},
-		{name: "edits and goal", args: map[string]any{"edits": []any{edit("alpha α", "new α")}, "goal": changedGoal}, wantDesign: "new α\nbeta β", wantTitle: "새 카드"},
-		{name: "sequential edits", args: map[string]any{"id": "sample", "edits": []any{edit("alpha", "next"), edit("next α", "final α")}}, wantDesign: "final α\nbeta β"},
-		{name: "delete text", args: map[string]any{"id": "sample", "edits": []any{edit("alpha α\n", "")}}, wantDesign: "beta β"},
-		{name: "design only", args: map[string]any{"id": "sample", "design": "replacement"}, wantDesign: "replacement"},
-		{name: "empty design", args: map[string]any{"id": "sample", "design": ""}},
-		{name: "id only", args: map[string]any{"id": "sample"}},
-		{name: "target among two", scope: "two", args: map[string]any{"id": "sample", "edits": []any{edit("alpha", "target")}}, wantDesign: "target α\nbeta β"},
-		{name: "missing old", args: map[string]any{"id": "sample", "edits": []any{edit("absent", "next")}}, wantError: "edits[1].old"},
-		{name: "repeated old", args: map[string]any{"id": "sample", "edits": []any{edit("a", "next")}}, wantError: "found 3 matches"},
-		{name: "atomic edits", args: map[string]any{"id": "sample", "edits": []any{edit("alpha", "next"), edit("absent", "bad")}}, wantError: "edits[2].old"},
-		{name: "invalid merged card", args: map[string]any{"edits": []any{edit("alpha", "next")}, "goal": invalidGoal}, wantError: "touches_required"},
-		{name: "goal cannot contain design", args: map[string]any{"id": "sample", "goal": map[string]any{"id": "sample", "design": "bad"}}, wantError: "goal must not contain design"},
-		{name: "new edits", scope: "none", args: map[string]any{"id": "sample", "edits": []any{edit("alpha", "next")}}, wantError: "stored draft"},
-		{name: "new goal only", scope: "none", args: map[string]any{"goal": changedGoal}, wantError: "stored draft"},
-		{name: "new design only", scope: "none", args: map[string]any{"id": "sample", "design": "new"}, wantError: "stored draft"},
-		{name: "other chat is not a base", scope: "other chat", args: map[string]any{"id": "sample", "edits": []any{edit("alpha", "next")}}, wantError: "stored draft"},
-		{name: "registered goal is not a base", scope: "registered", args: map[string]any{"id": "sample", "edits": []any{edit("alpha", "next")}}, wantError: "stored draft"},
+		{name: "edits only", args: map[string]any{"id": "D-1", "edits": []any{edit("alpha α", "new α")}}, wantDesign: "new α\nbeta β"},
+		{name: "goal only", args: map[string]any{"id": "D-1", "goal": changedGoal}, wantTitle: "새 카드"},
+		{name: "edits and goal", args: map[string]any{"id": "D-1", "edits": []any{edit("alpha α", "new α")}, "goal": changedGoal}, wantDesign: "new α\nbeta β", wantTitle: "새 카드"},
+		{name: "sequential edits", args: map[string]any{"id": "D-1", "edits": []any{edit("alpha", "next"), edit("next α", "final α")}}, wantDesign: "final α\nbeta β"},
+		{name: "delete text", args: map[string]any{"id": "D-1", "edits": []any{edit("alpha α\n", "")}}, wantDesign: "beta β"},
+		{name: "design only", args: map[string]any{"id": "D-1", "design": "replacement"}, wantDesign: "replacement"},
+		{name: "empty design", args: map[string]any{"id": "D-1", "design": ""}},
+		{name: "id only", args: map[string]any{"id": "D-1"}},
+		{name: "target among two", scope: "two", args: map[string]any{"id": "D-1", "edits": []any{edit("alpha", "target")}}, wantDesign: "target α\nbeta β"},
+		{name: "missing old", args: map[string]any{"id": "D-1", "edits": []any{edit("absent", "next")}}, wantError: "edits[1].old"},
+		{name: "repeated old", args: map[string]any{"id": "D-1", "edits": []any{edit("a", "next")}}, wantError: "found 3 matches"},
+		{name: "atomic edits", args: map[string]any{"id": "D-1", "edits": []any{edit("alpha", "next"), edit("absent", "bad")}}, wantError: "edits[2].old"},
+		{name: "invalid merged card", args: map[string]any{"id": "D-1", "edits": []any{edit("alpha", "next")}, "goal": invalidGoal}, wantError: "touches_required"},
+		{name: "goal cannot contain design", args: map[string]any{"id": "D-1", "goal": map[string]any{"id": "sample", "design": "bad"}}, wantError: "goal must not contain design"},
+		{name: "new edits", scope: "none", args: map[string]any{"id": "D-1", "edits": []any{edit("alpha", "next")}}, wantError: "stored draft"},
+		{name: "new goal only", scope: "none", args: map[string]any{"id": "D-1", "goal": changedGoal}, wantError: "stored draft"},
+		{name: "new design only", scope: "none", args: map[string]any{"id": "D-1", "design": "new"}, wantError: "stored draft"},
+		{name: "other chat is not a base", scope: "other chat", args: map[string]any{"id": "D-1", "edits": []any{edit("alpha", "next")}}, wantError: "stored draft"},
+		{name: "registered goal is not a base", scope: "registered", args: map[string]any{"id": "D-1", "edits": []any{edit("alpha", "next")}}, wantError: "stored draft"},
 	} {
 		t.Run(tc.name, fixtureBubble(func(t *testing.T) { checkDesignDraftEdit(t, tc) }))
 	}
@@ -162,7 +162,7 @@ func checkDesignDraftEdit(t *testing.T, tc draftEditCase) {
 			if !strings.HasPrefix(out, "tool_error:") || !strings.Contains(out, tc.wantError) {
 				t.Errorf("expected tool error %q, got %q", tc.wantError, out)
 			}
-		} else if !strings.HasPrefix(out, "saved revision 2: sample tasks 1 edges 0\nwidth: tasks 1 chain 1 start 1 review-deps 0") {
+		} else if !strings.HasPrefix(out, "saved D-1 revision 2: sample tasks 1 edges 0\nwidth: tasks 1 chain 1 start 1 review-deps 0") {
 			t.Errorf("unexpected save result %q", out)
 		}
 		return response(toolCall("reply", map[string]any{"text": "continued"})), nil
@@ -184,7 +184,7 @@ func checkDesignDraftEdit(t *testing.T, tc draftEditCase) {
 		t.Fatal("changed draft count", before, after)
 	}
 	for i, draft := range after {
-		if draft.ID != "sample" {
+		if draft.ID != "D-1" {
 			if briefJSON(draft) != briefJSON(before[i]) {
 				t.Fatal("changed another draft", draft)
 			}
@@ -215,15 +215,15 @@ func seedDraftEditCase(t *testing.T, f *fixture, turn store.DesignTurn, card map
 	case "other chat":
 		chat, err := f.db.AddDesignChat(f.ctx, "sandbox", nil, f.clock.Now())
 		designOK(t, err)
-		_, err = seedIdleDesignDraft(t, f, chat, []byte(briefJSON(card)))
+		_, _, err = seedIdleDesignDraft(t, f, chat, "", []byte(briefJSON(card)))
 		designOK(t, err)
 	default:
-		_, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, []byte(briefJSON(card)), f.clock.Now())
+		_, _, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, "", []byte(briefJSON(card)), f.clock.Now())
 		designOK(t, err)
 		if scope == "two" {
 			other := draftGoal("other")
 			other["design"] = "alpha α\nbeta β"
-			_, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, []byte(briefJSON(other)), f.clock.Now())
+			_, _, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, "", []byte(briefJSON(other)), f.clock.Now())
 			designOK(t, err)
 		}
 	}
@@ -249,7 +249,7 @@ func caseDesignDraftSchema(t *testing.T) {
 			return codex.Response{}, fmt.Errorf("save_draft declaration missing")
 		case 1:
 			output := req.Items[len(req.Items)-1].Output
-			if !strings.HasPrefix(output, "saved revision 1: sample tasks 1 edges 1\n") {
+			if !strings.HasPrefix(output, "saved D-1 revision 1: sample tasks 1 edges 1\n") {
 				return codex.Response{}, fmt.Errorf("declared card rejected: %s", output)
 			}
 			var err error
@@ -322,9 +322,9 @@ func caseDesignDraftWidth(t *testing.T) {
 	for _, tc := range []struct {
 		name, result string
 	}{
-		{"single", "saved revision 1: sample tasks 1 edges 0\nwidth: tasks 1 chain 1 start 1 review-deps 0"},
-		{"registered", "saved revision 1: sample tasks 1 edges 0\nwidth: tasks 1 chain 1 start 1 review-deps 0\nwarning: Goal sample is already registered; registering this draft updates it (omitted Tasks and deps stay; a nonempty deps list replaces that Task's deps)"},
-		{"chain", "saved revision 1: sample tasks 3 edges 2\nwarning: width: tasks 3 chain 3 start 1 review-deps 0"},
+		{"single", "saved D-1 revision 1: sample tasks 1 edges 0\nwidth: tasks 1 chain 1 start 1 review-deps 0"},
+		{"registered", "saved D-1 revision 1: sample tasks 1 edges 0\nwidth: tasks 1 chain 1 start 1 review-deps 0\nwarning: Goal sample is already registered; registering this draft updates it (omitted Tasks and deps stay; a nonempty deps list replaces that Task's deps)"},
+		{"chain", "saved D-1 revision 1: sample tasks 3 edges 2\nwarning: width: tasks 3 chain 3 start 1 review-deps 0"},
 	} {
 		testBody := func(t *testing.T) {
 			f := newDesignFixture(t, nil)
@@ -474,15 +474,19 @@ func caseChatDraftCollision(t *testing.T) {
 				designOK(t, err)
 			}
 			if other {
-				_, err := seedIdleDesignDraft(t, f, chat, []byte(briefJSON(draftGoal(id))))
+				_, _, err := seedIdleDesignDraft(t, f, chat, "", []byte(briefJSON(draftGoal(id))))
 				designOK(t, err)
 			} else {
-				_, err := f.db.SaveDesignTurnDraft(f.ctx, chat, turn.ID, []byte(briefJSON(draftGoal(id))), f.clock.Now())
+				_, _, err := f.db.SaveDesignTurnDraft(f.ctx, chat, turn.ID, "", []byte(briefJSON(draftGoal(id))), f.clock.Now())
 				designOK(t, err)
 			}
 			f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				if n == 0 {
-					return response(toolCall("save_draft", map[string]any{"design": "sample design", "goal": draftGoal(id)})), nil
+					args := map[string]any{"design": "sample design", "goal": draftGoal(id)}
+					if !other {
+						args["id"] = "D-1"
+					}
+					return response(toolCall("save_draft", args)), nil
 				}
 				output := ""
 				for _, item := range req.Items {
@@ -490,7 +494,7 @@ func caseChatDraftCollision(t *testing.T) {
 						output += item.Output
 					}
 				}
-				if !strings.Contains(output, "saved revision") || strings.Contains(output, "warning: draft sample exists in chat") != other {
+				if !strings.Contains(output, "saved D-1 revision") || strings.Contains(output, "warning: draft sample exists in chat") != other {
 					t.Errorf("collision warning for %s: %s", name, output)
 				}
 				if strings.Contains(output, "registering this draft updates it") != (name == "registered") || strings.Contains(output, "cannot be updated by a draft") != (name == "reserved") {
@@ -635,7 +639,7 @@ func checkDesignRelatedGoalsThrough(t *testing.T, last int) {
 	executionSQL(t, f, "UPDATE goals SET design='' WHERE id='unrelated'")
 	other := draftGoal("other-draft")
 	other["related_goals"] = []string{"unrelated"}
-	_, err := f.db.SaveDesignTurnDraft(f.ctx, first.ChatID, first.ID, []byte(briefJSON(other)), f.clock.Now())
+	_, _, err := f.db.SaveDesignTurnDraft(f.ctx, first.ChatID, first.ID, "", []byte(briefJSON(other)), f.clock.Now())
 	designOK(t, err)
 	before := designWorkSnapshot(t, f)
 	requests := make(chan codex.Request, 1)
@@ -667,7 +671,7 @@ func checkDesignRelatedGoalsThrough(t *testing.T, last int) {
 			if i > 0 {
 				turn = queueDesign(t, f, first.ChatID, row.name)
 			}
-			revision, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, []byte(briefJSON(card)), f.clock.Now())
+			_, revision, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, "D-1", []byte(briefJSON(card)), f.clock.Now())
 			designOK(t, err)
 			designOK(t, f.e.startDesigner(f.ctx))
 			finishDesigner(t, f)
@@ -676,7 +680,7 @@ func checkDesignRelatedGoalsThrough(t *testing.T, last int) {
 			}
 			req := awaitSignal(t, f.waitCtx, requests)
 			text := req.Items[len(req.Items)-1].Text
-			requireText(t, text, fmt.Sprintf("## sample revision %d\n%s\n", revision, briefJSON(card)))
+			requireText(t, text, fmt.Sprintf("## D-1 revision %d\n%s\n", revision, briefJSON(card)))
 			section := designRelatedSection(text, "sample")
 			requireText(t, section, "related_goals ["+strings.Join(row.want, ", ")+"]")
 			switch row.name {
@@ -709,7 +713,7 @@ func checkDesignRelatedGoalsThrough(t *testing.T, last int) {
 	}
 	drafts, err := f.db.DesignDrafts(f.ctx, first.ChatID)
 	designOK(t, err)
-	if len(drafts) != 2 || drafts[1].ID != "sample" || drafts[1].GoalID != "sample" || drafts[1].Revision != int64(last+2) || drafts[1].RegisteredRevision != 1 || drafts[1].RegisteredRun != readDesignTurn(t, f, registered).RunID {
+	if len(drafts) != 2 || drafts[0].ID != "D-1" || drafts[0].GoalID != "sample" || drafts[0].Revision != int64(last+2) || drafts[0].RegisteredRevision != 1 || drafts[0].RegisteredRun != readDesignTurn(t, f, registered).RunID {
 		t.Fatal("candidate read changed registration history", drafts)
 	}
 }
@@ -722,7 +726,7 @@ func registerContextDraft(t *testing.T, f *fixture, chat int64, card map[string]
 	drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
 	designOK(t, err)
 	for _, draft := range drafts {
-		if draft.ID == card["id"] && draft.GoalID == draft.ID && draft.Revision == 1 && draft.RegisteredRevision == 1 && draft.RegisteredRun != 0 {
+		if draft.GoalID == card["id"] && draft.Revision == 1 && draft.RegisteredRevision == 1 && draft.RegisteredRun != 0 {
 			return turn
 		}
 	}
@@ -740,7 +744,7 @@ func caseDesignRelatedErrors(t *testing.T) {
 			if mode == "missing target" {
 				card["related_goals"] = []string{"missing"}
 			}
-			_, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, []byte(briefJSON(card)), f.clock.Now())
+			_, _, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, "", []byte(briefJSON(card)), f.clock.Now())
 			designOK(t, err)
 			if mode == "invalid stored list" {
 				executionSQL(t, f, `UPDATE goals SET related_goals='null' WHERE id='sample'`)

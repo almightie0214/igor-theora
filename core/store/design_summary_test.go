@@ -82,7 +82,7 @@ func checkDesignSummaryDrafts(t *testing.T) {
 	s := newStore(t)
 	chat, turn, _ := newAssistantAsk(t, s)
 	other, _, _ := newAssistantAsk(t, s)
-	_, err := s.SaveDesignTurnDraft(t.Context(), chat, turn, []byte(`{"id":"draft","title":"Draft"}`), designAt())
+	_, _, err := s.SaveDesignTurnDraft(t.Context(), chat, turn, "", []byte(`{"id":"draft","title":"Draft"}`), designAt())
 	designError(t, err, nil)
 	// The current draft snapshot is not the existence authority in either direction.
 	_, err = s.db.Exec(`UPDATE design_chats SET draft=CASE id WHEN ? THEN '' ELSE '{"id":"stale"}' END`, chat)

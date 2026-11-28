@@ -30,7 +30,7 @@ func bubblecaseDesignerContinuesTurn(t *testing.T) {
 	requests := make(chan codex.Request, 10)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		requests <- req
-		r := response(toolCall("reply", map[string]any{"text": fmt.Sprintf("answer %d", n), "draft_action": &agent.DraftAction{Action: "register", Goal: "draft", Revision: 2}}))
+		r := response(toolCall("reply", map[string]any{"text": fmt.Sprintf("answer %d", n), "draft_action": &agent.DraftAction{Action: "register", Draft: "D-1", Revision: 2}}))
 		if n == 0 {
 			requireText(t, req.Items[0].Text, "steered user")
 			if strings.Contains(req.Items[0].Text, store.DesignSteeredText) {
@@ -60,7 +60,7 @@ func bubblecaseDesignerContinuesTurn(t *testing.T) {
 	if message.Role != "user" || !strings.HasPrefix(message.Text, "# Turn\n") {
 		t.Fatal(message)
 	}
-	requireText(t, message.Text, "네 이름: Theora\n", "## Draft\n## draft revision 1\n본문은 앞에 실린 그대로다", "\n## Goals\n", "## Message\ncontinue 原文", "## Base: ", "## Finish")
+	requireText(t, message.Text, "네 이름: Theora\n", "## Draft\n## D-1 revision 1\n본문은 앞에 실린 그대로다", "\n## Goals\n", "## Message\ncontinue 原文", "## Base: ", "## Finish")
 	if strings.Contains(message.Text, "current draft 原文") {
 		t.Fatal("full save was attached again", message.Text)
 	}
@@ -367,7 +367,7 @@ func bubblecheckDesignReviseCarry(t *testing.T) {
 		case 0:
 			r = response(toolCall("save_draft", map[string]any{"design": "draft design", "goal": draftGoal("draft")}))
 		case 1:
-			r = response(toolCall("reply", map[string]any{"text": "review suggested", "draft_action": agent.DraftAction{Action: "review", Goal: "draft", Revision: 1}}))
+			r = response(toolCall("reply", map[string]any{"text": "review suggested", "draft_action": agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1}}))
 		default:
 			return designAnswer(req, "revised answer"), nil
 		}
@@ -433,7 +433,7 @@ func startDraftCarry(t *testing.T, f *fixture, mode string) (store.DesignTurn, c
 	const body = "draft body 原文"
 	if attached {
 		goal["design"] = body
-		_, err := f.db.SaveDesignTurnDraft(f.ctx, first.ChatID, first.ID, []byte(briefJSON(goal)), f.clock.Now())
+		_, _, err := f.db.SaveDesignTurnDraft(f.ctx, first.ChatID, first.ID, "", []byte(briefJSON(goal)), f.clock.Now())
 		designOK(t, err)
 	}
 	requests := make(chan codex.Request, 3)
@@ -465,7 +465,7 @@ func checkDesignDraftCarried(t *testing.T, mode string) {
 		card := draftGoal("draft")
 		want = "changed draft body"
 		card["design"] = want
-		_, err := f.db.SaveDesignTurnDraft(f.ctx, next.ChatID, next.ID, []byte(briefJSON(card)), f.clock.Now())
+		_, _, err := f.db.SaveDesignTurnDraft(f.ctx, next.ChatID, next.ID, "D-1", []byte(briefJSON(card)), f.clock.Now())
 		designOK(t, err)
 	}
 	if mode == "fresh" {
@@ -479,13 +479,13 @@ func checkDesignDraftCarried(t *testing.T, mode string) {
 	if strings.Contains(text, want) == omitted {
 		t.Fatal("draft content does not match restored conversation", mode, text)
 	}
-	requireText(t, text, "## draft revision", "Candidate draft; related_goals [", "Goals\n")
+	requireText(t, text, "## D-1 revision", "Candidate draft; related_goals [", "Goals\n")
 	if mode == "failed compaction" {
 		requireText(t, text, "Candidate draft; related_goals [done-src, closed-src]")
 		checkDesignRelatedOmitted(t, f, text, "done-src", "closed-src")
 	}
 	if omitted {
-		requireText(t, text, "## draft revision 1\n본문은 앞에 실린 그대로다")
+		requireText(t, text, "## D-1 revision 1\n본문은 앞에 실린 그대로다")
 	}
 	chain := designChainAt(t, f, next)
 	if (chain.Prior == 0) != (mode == "fresh") {
@@ -682,7 +682,7 @@ func checkDesignReadCard(t *testing.T, mode string) {
 	next := queueDesign(t, f, first.ChatID, "draft after reading")
 	card := draftGoal("draft")
 	card["related_goals"], card["design"] = []string{"closed-src", "done-src"}, "candidate design"
-	_, err := f.db.SaveDesignTurnDraft(f.ctx, next.ChatID, next.ID, []byte(briefJSON(card)), f.clock.Now())
+	_, _, err := f.db.SaveDesignTurnDraft(f.ctx, next.ChatID, next.ID, "", []byte(briefJSON(card)), f.clock.Now())
 	designOK(t, err)
 	f.tick()
 	finishDesigner(t, f)
@@ -738,7 +738,7 @@ func checkDesignReadCardsReview(t *testing.T) {
 	prior, _, err := conversationFromEvents(designRunEvents(t, f, first))
 	designOK(t, err)
 	requireText(t, itemsOutput(prior.Items, "card-a"), designReadCardText(t, f, "closed-src"))
-	turn := queueDesignReview(t, f, first.ChatID, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1}, "closed-src", "done-src")
+	turn := queueDesignReview(t, f, first.ChatID, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1}, "closed-src", "done-src")
 	requests := make(chan codex.Request, 1)
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requests <- req
@@ -804,7 +804,7 @@ func checkDesignDraftCompacted(t *testing.T, restart bool) {
 	card := draftGoal("draft")
 	card["design"] = "draft content before compaction"
 	card["related_goals"] = []string{"done-src", "closed-src"}
-	_, err := f.db.SaveDesignTurnDraft(f.ctx, second.ChatID, second.ID, []byte(briefJSON(card)), f.clock.Now())
+	_, _, err := f.db.SaveDesignTurnDraft(f.ctx, second.ChatID, second.ID, "", []byte(briefJSON(card)), f.clock.Now())
 	designOK(t, err)
 	f.tick()
 	finishDesigner(t, f)
@@ -849,7 +849,7 @@ func checkDesignDraftCompacted(t *testing.T, restart bool) {
 	finishDesigner(t, f)
 	req = awaitSignal(t, f.waitCtx, requests)
 	text := req.Items[len(req.Items)-1].Text
-	requireText(t, text, "# Turn", "## draft revision 1", "draft content before compaction", "Candidate draft; related_goals [done-src, closed-src]", "responsibility-done-src", "responsibility-closed-src")
+	requireText(t, text, "# Turn", "## D-1 revision 1", "draft content before compaction", "Candidate draft; related_goals [done-src, closed-src]", "responsibility-done-src", "responsibility-closed-src")
 	if chain := designChainAt(t, f, next); chain.Start != designChainAt(t, f, first).Start || chain.Prior == 0 {
 		t.Fatal("compaction lost the chat chain", chain)
 	}

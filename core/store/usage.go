@@ -67,7 +67,7 @@ FROM bodies LEFT JOIN owner ON 1`
 const insertJudgeUsageSQL = usageOwnerCTE + `
 INSERT INTO usage(at,kind,run_id,owner_run,goal_id,task_id,stage,provider,account,model,effort,tier,status,input,cached_input,
  output,cache_write_5m,cache_write_1h,cache_result,cache_kept,prev_input,estimated_usd)
-SELECT ?2,'judge',NULLIF(?1,0),owner.id,?3,?4,?5,NULLIF(?6,''),NULL,NULLIF(?7,''),NULL,NULL,NULLIF(?8,''),?9,NULL,?10,NULL,NULL,NULL,0,NULL,?11
+SELECT ?2,'judge',NULLIF(?1,0),owner.id,COALESCE(NULLIF(?3,''),owner.goal_id),COALESCE(NULLIF(?4,''),owner.task_id),?5,NULLIF(?6,''),NULL,NULLIF(?7,''),NULL,NULL,NULLIF(?8,''),?9,NULL,?10,NULL,NULL,NULL,0,NULL,?11
 FROM (SELECT 1) LEFT JOIN owner ON 1`
 
 // The event and the usage rows it implies share one transaction.
@@ -279,10 +279,10 @@ const judgeTotalColumns = `COUNT(*),COALESCE(SUM(input),0),COALESCE(SUM(output),
  COALESCE(SUM(CASE WHEN provider='typesafe' THEN input END),0),COUNT(CASE WHEN provider='typesafe' THEN 1 END)`
 
 func (s *Store) JudgeUsageBy(ctx context.Context, goal string) (map[string]JudgeTotal, error) {
-	query := `SELECT goal_id,` + judgeTotalColumns + ` FROM usage WHERE kind='judge' GROUP BY goal_id,provider`
+	query := `SELECT goal_id,` + judgeTotalColumns + ` FROM usage WHERE kind='judge' AND goal_id IS NOT NULL GROUP BY goal_id,provider`
 	var args []any
 	if goal != "" {
-		query = `SELECT task_id,` + judgeTotalColumns + ` FROM usage WHERE kind='judge' AND goal_id=? GROUP BY task_id,provider`
+		query = `SELECT task_id,` + judgeTotalColumns + ` FROM usage WHERE kind='judge' AND goal_id=? AND task_id IS NOT NULL GROUP BY task_id,provider`
 		args = append(args, goal)
 	}
 	rows, err := s.db.QueryContext(ctx, query, args...)

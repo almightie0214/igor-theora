@@ -8,33 +8,44 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // Idle chats have no pending input for SaveDesignTurnDraft; seed their saved snapshot.
-func seedIdleDesignDraft(t *testing.T, f *fixture, chat int64, body []byte) (revision int64, err error) {
+func seedIdleDesignDraft(t *testing.T, f *fixture, chat int64, id string, body []byte) (draftID string, revision int64, err error) {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3")+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate")
 	if err != nil {
-		return 0, err
+		return "", 0, err
 	}
 	defer db.Close()
 	tx, err := db.BeginTx(f.ctx, nil)
 	if err != nil {
-		return 0, err
+		return "", 0, err
 	}
 	defer tx.Rollback()
 	at := f.clock.Now().UTC().Format(time.RFC3339)
-	err = tx.QueryRowContext(f.ctx, `INSERT INTO design_drafts(chat_id,id,title,revision,body,updated_at)
- VALUES(?,json_extract(?2,'$.id'),json_extract(?2,'$.title'),1,?2,?3)
- ON CONFLICT(chat_id,id) DO UPDATE SET title=excluded.title,revision=design_drafts.revision+1,body=excluded.body,updated_at=excluded.updated_at RETURNING revision`, chat, string(body), at).Scan(&revision)
-	if err != nil {
-		return 0, err
+	if id == "" {
+		var seq int64
+		if err = tx.QueryRowContext(f.ctx, `SELECT COALESCE(MAX(seq),0)+1 FROM design_drafts WHERE chat_id=?`, chat).Scan(&seq); err != nil {
+			return "", 0, err
+		}
+		draftID = graph.DraftID(seq)
+		revision = 1
+		if _, err = tx.ExecContext(f.ctx, `INSERT INTO design_drafts(chat_id,id,seq,title,revision,body,updated_at) VALUES(?,?,?,COALESCE(json_extract(?4,'$.title'),''),1,?4,?5)`, chat, draftID, seq, string(body), at); err != nil {
+			return "", 0, err
+		}
+	} else {
+		draftID = id
+		if err = tx.QueryRowContext(f.ctx, `UPDATE design_drafts SET title=COALESCE(json_extract(?1,'$.title'),''),revision=revision+1,body=?1,updated_at=?2 WHERE chat_id=?3 AND id=?4 RETURNING revision`, string(body), at, chat, draftID).Scan(&revision); err != nil {
+			return "", 0, err
+		}
 	}
-	if _, err = tx.ExecContext(f.ctx, `UPDATE design_chats SET draft=?,draft_revision=?,updated_at=? WHERE id=?`, string(body), revision, at, chat); err != nil {
-		return 0, err
+	if _, err = tx.ExecContext(f.ctx, `UPDATE design_chats SET draft=?,draft_id=?,draft_revision=?,updated_at=? WHERE id=?`, string(body), draftID, revision, at, chat); err != nil {
+		return "", 0, err
 	}
-	return revision, tx.Commit()
+	return draftID, revision, tx.Commit()
 }
 
 // Notices own pending approval selection; events retain the complete card.

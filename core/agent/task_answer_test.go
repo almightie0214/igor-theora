@@ -53,8 +53,8 @@ func taskAnswerInvalid(t *testing.T) {
 func taskAnswerFollowup(t *testing.T) {
 	for _, followup := range []string{
 		`"decision":` + string(choiceJSON(t, validChoice())),
-		`"draft_action":{"action":"review","revision":1,"goal":"draft"}`,
-		`"draft_action":{"action":"register","revision":1,"goal":"draft"}`,
+		`"draft_action":{"action":"review","revision":1,"draft":"D-1"}`,
+		`"draft_action":{"action":"register","revision":1,"draft":"D-1"}`,
 	} {
 		t.Run(followup, func(t *testing.T) {
 			taskAnswerRetry(t, `{"text":"ask","task_answers":[{"question":73,"text":"answer"}],`+followup+`}`, nil)

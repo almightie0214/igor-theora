@@ -72,8 +72,8 @@ func checkDesignStream(t *testing.T) {
 func checkDesignStreamInvalidReply(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []string{
-		`{"text":"preview","draft_action":{"action":"erase","revision":1,"goal":"draft"}}`,
-		`{"text":"preview","draft_action":{"action":"register","revision":0,"goal":"draft"}}`,
+		`{"text":"preview","draft_action":{"action":"erase","revision":1,"draft":"D-1"}}`,
+		`{"text":"preview","draft_action":{"action":"register","revision":0,"draft":"D-1"}}`,
 		`{"text":"preview","decision":{"title":"invalid"}}`,
 	} {
 		t.Run(raw, func(t *testing.T) {

@@ -67,7 +67,7 @@ func checkDraftRegistration(t *testing.T, mode string) {
 	}
 	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		if mode == "changed" {
-			_, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, []byte(briefJSON(card)), f.clock.Now())
+			_, _, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, "D-1", []byte(briefJSON(card)), f.clock.Now())
 			designOK(t, err)
 		}
 		return passReview(), nil
@@ -120,11 +120,23 @@ func checkDraftSuccess(t *testing.T, f *fixture, turn store.DesignTurn, mode str
 
 func requestDraftReview(t *testing.T, f *fixture, chat int64, card map[string]any) store.DesignTurn {
 	request := queueDesign(t, f, chat, "register draft")
-	revision, err := f.db.SaveDesignTurnDraft(f.ctx, request.ChatID, request.ID, []byte(briefJSON(card)), f.clock.Now())
+	existingID := ""
+	if chat != 0 {
+		drafts, err := f.db.DesignDrafts(f.ctx, request.ChatID)
+		designOK(t, err)
+		for _, draft := range drafts {
+			var body struct{ ID string }
+			if json.Unmarshal(draft.Body, &body) == nil && body.ID == card["id"].(string) {
+				existingID = draft.ID
+				break
+			}
+		}
+	}
+	draftID, revision, err := f.db.SaveDesignTurnDraft(f.ctx, request.ChatID, request.ID, existingID, []byte(briefJSON(card)), f.clock.Now())
 	designOK(t, err)
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 	designOK(t, err)
-	value := &agent.ReplyResult{Text: "依頼した設計者の回答", DraftAction: &agent.DraftAction{Action: "register", Goal: card["id"].(string), Revision: revision}}
+	value := &agent.ReplyResult{Text: "依頼した設計者の回答", DraftAction: &agent.DraftAction{Action: "register", Draft: draftID, Revision: revision}}
 	notice, err := f.e.designReplyProposal(f.ctx, request.ChatID, value)
 	designOK(t, err)
 	if value.DraftAction == nil {
@@ -150,10 +162,10 @@ func checkDraftReset(t *testing.T, after bool) {
 	designOK(t, err)
 	_, err = f.db.ClaimDesignQueue(f.ctx, turn.ChatID, turn.ID, 0, run, f.clock.Now())
 	designOK(t, err)
-	value := &designReviewResult{Goal: "draft", Revision: 1, Review: &agent.Review{Verdict: "pass", Summary: "Verified diff"}}
+	value := &designReviewResult{Draft: "D-1", Revision: 1, Review: &agent.Review{Verdict: "pass", Summary: "Verified diff"}}
 	designOK(t, f.db.SetDesignRunResult(f.ctx, run, value))
 	if after {
-		_, err := f.db.BeginDesignReviewRegistration(f.ctx, turn.ChatID, turn.ID, run, 1, "draft", store.DesignTurnMeta{}, f.clock.Now())
+		_, _, err := f.db.BeginDesignReviewRegistration(f.ctx, turn.ChatID, turn.ID, run, 1, "D-1", store.DesignTurnMeta{}, f.clock.Now())
 		designOK(t, err)
 	}
 	// Matching content without this run's marker must not be treated as registration.
@@ -189,7 +201,7 @@ func checkDraftConsoleFirst(t *testing.T, mode string) {
 		t.Fatal(value)
 	}
 	// Console commits after reuse was chosen, before this run publishes its result.
-	_, err = f.db.RegisterReadyDesign(f.ctx, chat, "draft", 1, f.clock.Now())
+	_, _, err = f.db.RegisterReadyDesign(f.ctx, chat, "D-1", 1, f.clock.Now())
 	designOK(t, err)
 	// A visible change after console registration detects any second Goal write.
 	card := draftGoal("draft")
@@ -283,7 +295,7 @@ func bubbleTestDraftReviewHistory(t *testing.T) {
 	card["design"] = "B design"
 	other := requestDraftReview(t, f, turn.ChatID, card)
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if strings.Contains(req.Items[0].Text, "# Prior findings") || !strings.Contains(req.Items[0].Text, "Goal b, 초안 r1") || !strings.Contains(req.Items[0].Text, "B design") {
+		if strings.Contains(req.Items[0].Text, "# Prior findings") || !strings.Contains(req.Items[0].Text, "초안 D-2 r1") || !strings.Contains(req.Items[0].Text, "B design") {
 			t.Error(req.Items[0].Text)
 		}
 		return passReview(), nil
@@ -399,5 +411,152 @@ func checkDraftAtomic(t *testing.T, f *fixture, turn store.DesignTurn, mode stri
 	designOK(t, err)
 	if drafts[0].RegisteredRun == row.RunID {
 		t.Fatal("partial link", drafts)
+	}
+}
+
+func TestDraftNumberLifecycle(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	synctest.Test(t, bubbleTestDraftNumberLifecycle)
+}
+
+func bubbleTestDraftNumberLifecycle(t *testing.T) {
+	f := newDesignFixture(t, nil)
+	clearSelection(t, f)
+	chat, _, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{
+		Text: "두 초안을 만들고 D-1을 검토해 주세요", AcceptsChoices: true,
+		Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`,
+	}, f.clock.Now())
+	designOK(t, err)
+	outputs := runDraftLifecycleCreate(t, f)
+	checkDraftLifecycleOutputs(t, outputs)
+	drafts, err := f.db.DesignDrafts(f.ctx, chat)
+	designOK(t, err)
+	if len(drafts) != 2 || drafts[0].ID != "D-1" || drafts[0].Seq != 1 || drafts[0].Revision != 2 || drafts[1].ID != "D-2" || drafts[1].Seq != 2 || drafts[1].Revision != 1 {
+		t.Fatalf("drafts after create/edit = %+v", drafts)
+	}
+	reviewD1 := reviewDraftLifecycleTurn(t, f, "초안 D-1 r2", "첫 번째 수정본")
+	checkRegisterCardPending(t, f, reviewD1, true)
+	_, _, err = f.db.AddDesignTurn(f.ctx, chat, store.DesignTurnInput{
+		Text: "D-2도 검토해 주세요", AcceptsChoices: true,
+		Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`,
+	}, f.clock.Now())
+	designOK(t, err)
+	f.provider.set("/designer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return response(toolCall("reply", map[string]any{"text": "D-2 검토 요청", "draft_action": &agent.DraftAction{Action: "review", Draft: "D-2", Revision: 1}})), nil
+	})
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	reviewD2 := reviewDraftLifecycleTurn(t, f, "초안 D-2 r1", "둘째 설계 본문")
+	rowD2 := readDesignTurn(t, f, reviewD2)
+	cardD2, err := agent.ParseDesignChoice(rowD2.Decision)
+	designOK(t, err)
+	if cardD2.Kind != "register" || len(cardD2.Questions) != 1 || !strings.Contains(cardD2.Questions[0].Title, "D-2") {
+		t.Fatalf("D-2 register card = %+v", cardD2)
+	}
+	checkDraftLifecycleRegistrations(t, f, chat, reviewD2.ID)
+}
+
+func runDraftLifecycleCreate(t *testing.T, f *fixture) []string {
+	var all []string
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n > 0 {
+			for i := len(req.Items) - 1; i >= 0; i-- {
+				if req.Items[i].Kind == "function_call_output" {
+					all = append(all, req.Items[i].Output)
+					break
+				}
+			}
+		}
+		calls := []map[string]any{
+			{"design": "첫 번째 원문", "goal": draftGoal("goal-a")},
+			{"design": "둘째 설계 본문", "goal": draftGoal("goal-b")},
+			{"edits": []any{map[string]string{"old": "원문", "new": "누락"}}},
+			{"id": "goal-a", "edits": []any{map[string]string{"old": "원문", "new": "거부"}}},
+			{"id": "D-9", "edits": []any{map[string]string{"old": "원문", "new": "없음"}}},
+			{"id": "D-1", "edits": []any{map[string]string{"old": "첫 번째 원문", "new": "첫 번째 수정본"}}},
+		}
+		if n < len(calls) {
+			return response(toolCall("save_draft", calls[n])), nil
+		}
+		return response(toolCall("reply", map[string]any{"text": "D-1 검토 요청", "draft_action": &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 2}})), nil
+	})
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	return all
+}
+
+func checkDraftLifecycleOutputs(t *testing.T, outputs []string) {
+	if len(outputs) != 6 {
+		t.Fatalf("save_draft outputs = %v", outputs)
+	}
+	if !strings.HasPrefix(outputs[0], "saved D-1 revision 1: goal-a") || !strings.HasPrefix(outputs[1], "saved D-2 revision 1: goal-b") {
+		t.Fatalf("create outputs = %v", outputs[:2])
+	}
+	for i := 2; i <= 4; i++ {
+		if !strings.HasPrefix(outputs[i], "tool_error:") {
+			t.Fatalf("invalid save %d accepted: %q", i, outputs[i])
+		}
+	}
+	if !strings.HasPrefix(outputs[5], "saved D-1 revision 2: goal-a") {
+		t.Fatalf("edit output = %q", outputs[5])
+	}
+}
+
+func reviewDraftLifecycleTurn(t *testing.T, f *fixture, header, body string) store.DesignTurn {
+	pending, err := f.db.PendingDesignTurns(f.ctx)
+	designOK(t, err)
+	if len(pending) != 1 || pending[0].Kind != "review" {
+		t.Fatalf("pending review = %+v", pending)
+	}
+	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, req.Items[0].Text, header, body)
+		return passReview(), nil
+	})
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	return pending[0]
+}
+
+func checkDraftLifecycleRegistrations(t *testing.T, f *fixture, chat, d2ReviewTurn int64) {
+	ready, err := f.db.DesignReady(f.ctx)
+	designOK(t, err)
+	if len(ready) != 2 || ready[0].ID != "D-1" || ready[0].Revision != 2 || ready[1].ID != "D-2" || ready[1].Revision != 1 {
+		t.Fatalf("ready drafts = %+v", ready)
+	}
+	// Register D-2 via choice card.
+	_, err = f.db.AnswerDesignChoice(f.ctx, chat, d2ReviewTurn, []store.DesignAnswer{{OptionID: "go"}}, store.DesignTurnInput{RequestID: "reg-d2"}, f.clock.Now())
+	designOK(t, err)
+	if _, err := f.db.Goal(f.ctx, "goal-b"); err != nil {
+		t.Fatalf("goal-b missing: %v", err)
+	}
+	if _, err := f.db.AnswerDesignChoice(f.ctx, chat, d2ReviewTurn, []store.DesignAnswer{{OptionID: "go"}}, store.DesignTurnInput{RequestID: "reg-d2-dup"}, f.clock.Now()); !errors.Is(err, store.ErrDesignChoiceStale) {
+		t.Fatalf("duplicate card registration = %v", err)
+	}
+	if _, _, err := f.db.RegisterReadyDesign(f.ctx, chat, "D-2", 1, f.clock.Now()); !errors.Is(err, store.ErrDesignNotReady) {
+		t.Fatalf("duplicate D-2 button registration = %v", err)
+	}
+	// D-1 remains ready and registers via button route.
+	goalID, _, err := f.db.RegisterReadyDesign(f.ctx, chat, "D-1", 2, f.clock.Now())
+	designOK(t, err)
+	if goalID != "goal-a" {
+		t.Fatalf("D-1 goalID = %q", goalID)
+	}
+	if _, err := f.db.Goal(f.ctx, "goal-a"); err != nil {
+		t.Fatalf("goal-a missing: %v", err)
+	}
+	if _, _, err := f.db.RegisterReadyDesign(f.ctx, chat, "D-1", 2, f.clock.Now()); !errors.Is(err, store.ErrDesignNotReady) {
+		t.Fatalf("duplicate D-1 button registration = %v", err)
+	}
+	drafts, err := f.db.DesignDrafts(f.ctx, chat)
+	designOK(t, err)
+	if len(drafts) != 2 || drafts[0].GoalID != "goal-a" || drafts[0].RegisteredRevision != 2 || drafts[1].GoalID != "goal-b" || drafts[1].RegisteredRevision != 1 {
+		t.Fatalf("registered drafts = %+v", drafts)
+	}
+	ready, err = f.db.DesignReady(f.ctx)
+	designOK(t, err)
+	if len(ready) != 0 {
+		t.Fatalf("remaining ready drafts = %+v", ready)
 	}
 }

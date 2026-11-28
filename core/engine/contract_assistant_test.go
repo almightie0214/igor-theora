@@ -78,7 +78,7 @@ func bubbleAssistantTurnConversation(t *testing.T) {
 	}
 	drafts, err := f.db.DesignDrafts(f.ctx, chat)
 	designOK(t, err)
-	if len(drafts) != 1 || drafts[0].ID != "chat-draft" || !strings.Contains(string(drafts[0].Body), "chat draft") {
+	if len(drafts) != 1 || drafts[0].ID != "D-1" || !strings.Contains(string(drafts[0].Body), "chat draft") {
 		t.Fatal(drafts)
 	}
 	checkAssistantStream(t, f)

@@ -258,13 +258,13 @@ func caseInboxShowsDesignReady(t *testing.T) {
 			chat := consoleReadyDesign(t, s)
 			stored, _, err := s.DesignChat(ctx, chat)
 			designOK(t, err)
-			key := fmt.Sprintf("design-ready:%d/g:r1", chat)
+			key := fmt.Sprintf("design-ready:%d/D-1:r1", chat)
 			inbox := consoleInboxOf(t, s, dir)
 			if len(inbox) != 1 {
 				t.Fatal(inbox)
 			}
 			want := consoleRow{
-				"kind": "design_ready", "id": fmt.Sprintf("%d/g", chat), "chat": float64(chat), "goal": "g", "revision": float64(1),
+				"kind": "design_ready", "id": fmt.Sprintf("%d/D-1", chat), "chat": float64(chat), "draft": "D-1", "revision": float64(1),
 				"title": stored.Title, "text": fmt.Sprintf("대화 %s에서 등록 준비가 된 설계가 있습니다.", stored.Title), "key": key,
 			}
 			for field, value := range want {
@@ -274,12 +274,12 @@ func caseInboxShowsDesignReady(t *testing.T) {
 			}
 			switch action {
 			case "register":
-				body := fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1}`, chat)
+				body := fmt.Sprintf(`{"chat":%d,"draft":"D-1","revision":1}`, chat)
 				designStatus(t, consolePost(h, "/design/register", body), 200, `"goal":"g"`)
 			case "revision":
 				// Advance an already reviewed draft without reopening its completed turn.
 				var revision int64
-				err := compareDB(t, dir).QueryRowContext(ctx, `UPDATE design_drafts SET revision=revision+1,updated_at=? WHERE chat_id=? AND id='g' RETURNING revision`, time.Now().UTC().Format(time.RFC3339), chat).Scan(&revision)
+				err := compareDB(t, dir).QueryRowContext(ctx, `UPDATE design_drafts SET revision=revision+1,updated_at=? WHERE chat_id=? AND id='D-1' RETURNING revision`, time.Now().UTC().Format(time.RFC3339), chat).Scan(&revision)
 				if err != nil || revision != 2 {
 					t.Fatal(revision, err)
 				}
@@ -388,7 +388,7 @@ func consoleInboxAllProjects(t *testing.T) {
 		}
 	}
 	h := designFresh(a, sa)
-	body := fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1}`, chatB)
+	body := fmt.Sprintf(`{"chat":%d,"draft":"D-1","revision":1}`, chatB)
 	out := projectRequest(h, "POST", "/design/register?project="+sources[1].ID, "application/json", body)
 	designStatus(t, out, 200, `"goal":"g"`)
 	goalsA, err := sa.Goals(t.Context())

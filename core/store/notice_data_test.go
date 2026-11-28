@@ -61,7 +61,7 @@ func noticeDataFixture(t *testing.T, path string) ([][2]int64, string) {
  INSERT INTO events(seq,run_id,at,kind,payload) VALUES(92,91,'2026-01-01T00:00:00Z','note','{"kept":true}');
  INSERT INTO design_chats(id,kind,title,draft,checkpoint,created_at,updated_at) VALUES(71,'telegram','kept title','kept draft','{"summary":"kept"}','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
  INSERT INTO design_turns(id,chat_id,text,request_id,created_at) VALUES(72,71,'known source','forward:src:1:2:dst','2026-01-01T00:00:00Z'),(73,71,'unknown source','newchat:8:9','2026-01-01T00:00:00Z'),(74,71,'handover','handover:g/t:1','2026-01-01T00:00:00Z');
- INSERT INTO design_drafts(chat_id,id,title,revision,body,updated_at) VALUES(71,'d','draft',3,'kept body','2026-01-01T00:00:00Z');
+ INSERT INTO design_drafts(chat_id,id,seq,title,revision,body,updated_at) VALUES(71,'D-1',1,'draft',3,'kept body','2026-01-01T00:00:00Z');
  INSERT INTO design_attachments(turn_id,name,mime,size,data) VALUES(72,'kept.txt','text/plain',4,x'6b657074');
  UPDATE sqlite_sequence SET seq=150 WHERE name='design_turns'`)
 	designError(t, err, nil)

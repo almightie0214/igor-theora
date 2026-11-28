@@ -48,7 +48,7 @@ func testConsoleDesignRegisterCard(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			testHome(t)
 			dir, s, _, h := writeConsole(t)
-			card := []byte(`{"kind":"register","questions":[{"title":"Goal g를 등록할까요?","options":[{"id":"go","label":"등록"},{"id":"later","label":"아직"}],"recommended":"go"}]}`)
+			card := []byte(`{"kind":"register","questions":[{"title":"D-1 초안을 등록할까요?","options":[{"id":"go","label":"등록"},{"id":"later","label":"아직"}],"recommended":"go"}]}`)
 			chat := consoleReadyDesignDecision(t, s, card)
 			state, _ := designDecisionChat(t, s, chat)
 			source := state.PendingChoiceID
@@ -65,7 +65,7 @@ func testConsoleDesignRegisterCard(t *testing.T) {
 				writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{"commands":[["theora-missing-gate-cmd"]]}`)
 				code, message = 400, "theora-missing-gate-cmd"
 			case "not ready":
-				compareSQL(t, compareDB(t, dir), `UPDATE design_drafts SET revision=revision+1 WHERE chat_id=? AND id='g'`, chat)
+				compareSQL(t, compareDB(t, dir), `UPDATE design_drafts SET revision=revision+1 WHERE chat_id=? AND id='D-1'`, chat)
 				code, message = 409, "등록 준비가 된 판본이 아닙니다. 대화를 다시 확인하세요."
 			}
 			before, turnsBefore := designDecisionChat(t, s, chat)
@@ -138,14 +138,14 @@ func designProposedInput(t *testing.T, s *store.Store, card, action, state strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SaveDesignTurnDraft(ctx, chat, turn, []byte(card), at); err != nil {
+	if _, _, err := s.SaveDesignTurnDraft(ctx, chat, turn, "", []byte(card), at); err != nil {
 		t.Fatal(err)
 	}
 	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := fmt.Sprintf(`{"action":"reply","text":"proposal","draft_action":{"action":%q,"revision":1,"goal":"g"}}`, action)
+	result := fmt.Sprintf(`{"action":"reply","text":"proposal","draft_action":{"action":%q,"revision":1,"draft":"D-1"}}`, action)
 	if state == "absent" {
 		result = `{"action":"reply","text":"ordinary answer"}`
 	}

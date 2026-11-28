@@ -43,7 +43,7 @@ func (e *Engine) designChangesBody(ctx context.Context, turn store.DesignTurn, v
 		if err != nil {
 			return "", err
 		}
-		latest, err := e.designReviewLatest(ctx, turns, turn.ID, value.Goal)
+		latest, err := e.designReviewLatest(ctx, turns, turn.ID, value.Draft)
 		if err != nil {
 			return "", err
 		}

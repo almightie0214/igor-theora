@@ -23,7 +23,7 @@
   "초안이 바뀌었습니다 (r%d). 다시 확인하세요": "草案已變更（r%d）。請重新確認",
   "context_tokens가 모델 창과 일치하지 않습니다": "context_tokens 與模型上下文視窗不符",
   "이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요": "此模型的上下文視窗未知。請在設定中填寫上下文視窗",
-  "chat, goal, revision을 확인하세요": "請檢查 chat、goal 和 revision",
+  "chat, draft, revision을 확인하세요": "請檢查 chat、draft 和 revision",
   "등록 준비가 된 판본이 아닙니다. 대화를 다시 확인하세요.": "此版本尚未準備好註冊。請重新查看對話。",
   "model은 객체여야 합니다": "model 必須為物件",
   "질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id)가 필요합니다": "回答問題需要 chat、source_turn_id，以及與問題數量相同的 answers（option_id）",

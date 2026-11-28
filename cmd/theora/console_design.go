@@ -16,6 +16,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -530,14 +531,14 @@ func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *sto
 	language := lang.Current()
 	var input struct {
 		Chat     int64  `json:"chat"`
-		Goal     string `json:"goal"`
+		Draft    string `json:"draft"`
 		Revision int64  `json:"revision"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	if input.Chat <= 0 || input.Revision <= 0 || !regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`).MatchString(input.Goal) {
-		return nil, 400, errors.New(lang.Text(language, "chat, goal, revision을 확인하세요"))
+	if _, ok := graph.ParseDraftID(input.Draft); input.Chat <= 0 || input.Revision <= 0 || !ok {
+		return nil, 400, errors.New(lang.Text(language, "chat, draft, revision을 확인하세요"))
 	}
 	if err := engine.CheckGateRunnable(target.Path); err != nil {
 		if errors.Is(err, engine.ErrGateUnrunnable) {
@@ -545,7 +546,7 @@ func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *sto
 		}
 		return nil, 500, err
 	}
-	_, err := s.RegisterReadyDesign(ctx, input.Chat, input.Goal, input.Revision, c.now())
+	goalID, _, err := s.RegisterReadyDesign(ctx, input.Chat, input.Draft, input.Revision, c.now())
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, 404, errors.New(lang.Text(language, "대화를 찾을 수 없습니다"))
@@ -555,5 +556,5 @@ func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *sto
 		return nil, 500, err
 	}
 	c.wakeEngine(target.Path, target.Wake)
-	return consoleRow{"goal": input.Goal}, 200, nil
+	return consoleRow{"goal": goalID}, 200, nil
 }

@@ -69,7 +69,7 @@ it.each(['https://example.invalid/?q=" onclick="bad', 'http://example.invalid/',
 it.each(['revise', 'write'])('posts draft %s and registration once with source identity, keeps failures retryable and waits for SSE', async ask => {
   const label = ask === 'revise' ? '수정' : '작성';
   const f = fixture([], [{ key: 'ask', kind: 'design_ask', chat: 4, source_turn_id: 9, ask, title: 'Draft' },
-    { key: 'ready', kind: 'design_ready', chat: 4, goal: 'new', revision: 3, title: 'Ready' }]);
+    { key: 'ready', kind: 'design_ready', chat: 4, draft: 'D-1', revision: 3, title: 'Ready' }]);
   await f.user.click(await screen.findByRole('button', { name: label }));
   const call = f.call('/design/choice/answer?project=B');
   expect(body(call)).toEqual({ chat: 4, source_turn_id: 9, request_id: expect.any(String), accepts_choices: true, answers: [{ option_id: 'go' }] });
@@ -77,7 +77,7 @@ it.each(['revise', 'write'])('posts draft %s and registration once with source i
   await act(async () => call.reply({ error: 'stale card' }, 409));
   expect(screen.getByRole('alert').textContent).toContain('stale card');
   await f.user.click(screen.getByRole('button', { name: '등록' }));
-  const register = f.call('/design/register?project=B'); expect(body(register)).toEqual({ chat: 4, goal: 'new', revision: 3 });
+  const register = f.call('/design/register?project=B'); expect(body(register)).toEqual({ chat: 4, draft: 'D-1', revision: 3 });
   await act(async () => register.reply({ goal: 'new' }));
   expect(screen.getByText('Goal new를 등록했습니다.')).toBeTruthy(); expect(dismisses()).toHaveLength(2);
   f.rows('B', []); expect(dismisses()).toHaveLength(0);

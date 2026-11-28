@@ -77,7 +77,7 @@ func bubblecaseLanguageDesign(t *testing.T) {
 	if row := readDesignTurn(t, f, turn); row.Answer != "設計の回答" || row.Error != "" {
 		t.Fatal(row)
 	}
-	turn = queueDesignReview(t, f, turn.ChatID, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1})
+	turn = queueDesignReview(t, f, turn.ChatID, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1})
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		checkLanguageRequest(t, req, "日本語")
 		return passReview(), nil

@@ -26,7 +26,7 @@ func (a designActions) SaveDraft(args agent.DraftArguments) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	revision, err := a.e.deps.Store.SaveDesignTurnDraft(a.ctx, a.chat, a.turn, card, a.e.deps.Clock.Now())
+	draftID, revision, err := a.e.deps.Store.SaveDesignTurnDraft(a.ctx, a.chat, a.turn, args.ID, card, a.e.deps.Clock.Now())
 	if err != nil {
 		return "", err
 	}
@@ -35,12 +35,18 @@ func (a designActions) SaveDraft(args agent.DraftArguments) (string, error) {
 	if width.Warn() {
 		line = "warning: " + line
 	}
-	return fmt.Sprintf("saved revision %d: %s tasks %d edges %d\n%s%s", revision, goal.ID, len(tasks), len(edges), line, warnings), nil
+	return fmt.Sprintf("saved %s revision %d: %s tasks %d edges %d\n%s%s", draftID, revision, goal.ID, len(tasks), len(edges), line, warnings), nil
 }
 
 func (a designActions) mergeDraft(args agent.DraftArguments) (string, json.RawMessage, error) {
-	if args.Design != nil && args.Goal != nil {
+	if args.ID == "" {
+		if args.Design == nil || args.Goal == nil {
+			return "", nil, fmt.Errorf("id is required unless both design and goal are supplied for a new draft")
+		}
 		return *args.Design, args.Goal, nil
+	}
+	if _, ok := graph.ParseDraftID(args.ID); !ok {
+		return "", nil, fmt.Errorf("invalid draft id %q: expected D-<n>", args.ID)
 	}
 	drafts, err := a.e.deps.Store.DesignDrafts(a.ctx, a.chat)
 	if err != nil {
@@ -54,7 +60,10 @@ func (a designActions) mergeDraft(args agent.DraftArguments) (string, json.RawMe
 		}
 	}
 	if body == nil {
-		return "", nil, fmt.Errorf("stored draft %q not found in this chat; supply both design and goal for a new draft", args.ID)
+		return "", nil, fmt.Errorf("stored draft %q not found in this chat; omit id with both design and goal for a new draft", args.ID)
+	}
+	if args.Design != nil && args.Goal != nil {
+		return *args.Design, args.Goal, nil
 	}
 	stored, _, _, err := graph.ParseGoalSpec(body)
 	if err != nil {

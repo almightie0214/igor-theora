@@ -468,11 +468,11 @@ func checkChatCacheReview(t *testing.T) {
 	first := queueCacheChat(t, f, 0)
 	card := draftGoal("draft")
 	card["design"] = reviewDraftText
-	_, err := f.db.SaveDesignTurnDraft(f.ctx, first.ChatID, first.ID, []byte(briefJSON(card)), f.clock.Now())
+	_, _, err := f.db.SaveDesignTurnDraft(f.ctx, first.ChatID, first.ID, "", []byte(briefJSON(card)), f.clock.Now())
 	designOK(t, err)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		sent <- req
-		r := response(toolCall("reply", map[string]any{"text": "ready", "draft_action": &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1}}))
+		r := response(toolCall("reply", map[string]any{"text": "ready", "draft_action": &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1}}))
 		r.Provider, r.Model, r.Account, r.CacheTTL = req.Provider, req.Model, "account-a", "5m"
 		r.Usage = codex.Usage{Input: 10000, CachedInput: 9000}
 		if req.Refresh {

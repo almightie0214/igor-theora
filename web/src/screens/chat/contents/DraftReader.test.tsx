@@ -181,3 +181,55 @@ it('preserves selected draft, tab, expanded task specs, and scroll across dialog
   expect(within(dialog).getByRole('tab', { name: 'JSON' }).getAttribute('aria-selected')).toBe('true');
   expect((dialog.querySelector('.surface-source-box') as HTMLElement).scrollTop).toBe(72);
 });
+
+it('displays 1-based #n labels, numeric sort, and disclosure state for tasks without id', async () => {
+  const user = userEvent.setup();
+  const tasks = Array.from({ length: 10 }, (_, idx) => ({
+    title: `작업 ${idx + 1}`,
+    deps: idx === 0 ? [] : [String(idx)],
+    touches: [`core/file-${idx + 1}.go`],
+    spec: `명세 ${idx + 1}`,
+  }));
+  const idlessDraft: ContentsDraft = {
+    id: 'D-1',
+    title: '번호 초안',
+    revision: 1,
+    ready: true,
+    body: { summary: '요약', design: '설계 본문', tasks },
+  };
+  render(
+    <ToastProvider>
+      <DraftReaderDialog drafts={[idlessDraft]} project="B" chatId={11} />
+    </ToastProvider>,
+  );
+
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  let dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  await user.click(within(dialog).getByRole('tab', { name: 'Task' }));
+  const taskTable = within(dialog).getByRole('grid', { name: '설계 초안 Task' });
+  const initialRows = within(taskTable).getAllByRole('row').slice(1);
+  expect(initialRows).toHaveLength(10);
+  expect(initialRows[0].textContent).toContain('#1');
+  expect(initialRows[9].textContent).toContain('#10');
+
+  // Sort by id ascending (#1, #2, ..., #10) and descending (#10, ..., #1) numerically, not lexically.
+  const idHeader = within(taskTable).getByRole('button', { name: 'id' });
+  await user.click(idHeader);
+  const ascRows = within(taskTable).getAllByRole('row').slice(1);
+  expect(ascRows[1].textContent).toContain('#2');
+  expect(ascRows[9].textContent).toContain('#10');
+  await user.click(idHeader);
+  const descRows = within(taskTable).getAllByRole('row').slice(1);
+  expect(descRows[0].textContent).toContain('#10');
+  expect(descRows[9].textContent).toContain('#1');
+
+  // Disclosure uses #1 · title and survives close/reopen.
+  const specSummary = within(dialog).getByText('#1 · 작업 1');
+  await user.click(specSummary);
+  expect((specSummary.closest('details') as HTMLDetailsElement).open).toBe(true);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
+  await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
+  dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
+  expect((within(dialog).getByText('#1 · 작업 1').closest('details') as HTMLDetailsElement).open).toBe(true);
+});

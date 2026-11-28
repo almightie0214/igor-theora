@@ -198,7 +198,7 @@ func bubbleCheckDesignReviseFirstReviewer(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	f := newDesignFixture(t, nil)
 	f.writeSettings(`{"roles":{"reviewer":[{"provider":"codex","model":"first","effort":"high"},{"provider":"codex","model":"other","effort":"low"}]},"models":{"shown":["codex:first"],"capabilities":{"codex:first":{"context_tokens":1234}}}}`)
-	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Draft: "D-1", Revision: 1})
 	designOK(t, f.db.SetDesignChatModel(f.ctx, turn.ChatID, "", f.clock.Now()))
 	result := &designReviewResult{Revision: 1, Review: &agent.Review{Verdict: "changes_requested", Summary: "fix"}}
 	designOK(t, f.e.finishDesignReview(f.ctx, turn, 0, result, store.DesignTurnMeta{}, nil))

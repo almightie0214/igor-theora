@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS usage (
   kind TEXT NOT NULL CHECK (kind IN ('response','tried','refresh','judge')),
   run_id INTEGER REFERENCES runs(id),
   owner_run INTEGER REFERENCES runs(id),
-  goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
+  goal_id TEXT, task_id TEXT,
   stage TEXT NOT NULL,
   provider TEXT, account TEXT, model TEXT, effort TEXT, tier TEXT, status TEXT,
   input INTEGER, cached_input INTEGER, output INTEGER,
@@ -78,7 +78,9 @@ CREATE TABLE IF NOT EXISTS usage (
   prev_input INTEGER,
   estimated_usd REAL CHECK (estimated_usd >= 0),
   CHECK ((run_id IS NULL) = (owner_run IS NULL)),
-  CHECK (kind = 'judge' OR run_id IS NOT NULL));
+  CHECK ((goal_id IS NULL) = (task_id IS NULL)),
+  CHECK (kind = 'judge' OR run_id IS NOT NULL),
+  CHECK (run_id IS NULL OR (goal_id IS NOT NULL AND task_id IS NOT NULL)));
 CREATE INDEX IF NOT EXISTS usage_at ON usage(at);
 CREATE INDEX IF NOT EXISTS usage_run ON usage(run_id);
 CREATE INDEX IF NOT EXISTS usage_task ON usage(goal_id, task_id);
@@ -178,6 +180,7 @@ CREATE TABLE IF NOT EXISTS design_chats (
   kind TEXT NOT NULL DEFAULT '',
   title TEXT NOT NULL,
   draft TEXT NOT NULL DEFAULT '',
+  draft_id TEXT NOT NULL DEFAULT '',
   draft_revision INTEGER NOT NULL DEFAULT 0,
   goal_id TEXT,
   registered_at TEXT,
@@ -193,16 +196,19 @@ CREATE TABLE IF NOT EXISTS design_chats (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS design_drafts (
-  chat_id INTEGER NOT NULL,
+  chat_id INTEGER NOT NULL REFERENCES design_chats(id),
   id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
   title TEXT NOT NULL,
   revision INTEGER NOT NULL,
   body TEXT NOT NULL,
-  goal_id TEXT,
+  goal_id TEXT REFERENCES goals(id),
   registered_at TEXT,
-  registered_run INTEGER,
+  registered_run INTEGER REFERENCES runs(id),
   updated_at TEXT NOT NULL,
-  PRIMARY KEY (chat_id, id));
+  PRIMARY KEY (chat_id, id),
+  UNIQUE (chat_id, seq),
+  CHECK (seq > 0 AND id = 'D-' || seq));
 CREATE TABLE IF NOT EXISTS design_turns (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_id INTEGER NOT NULL REFERENCES design_chats(id),
@@ -309,4 +315,4 @@ INSERT OR IGNORE INTO goals(id,title,spec,seq,created_at)
  SELECT 'theora-lanes','Delegate lanes','Reserved for lane runs',COALESCE(MAX(seq),0)+1,strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM goals;
 INSERT OR IGNORE INTO tasks(goal_id,id,title,spec,status,blocked_reason,seq,created_at,updated_at)
  SELECT 'theora-lanes','lanes','Delegate lanes','Reserved for lane runs','blocked','closed: reserved for lane runs',COALESCE(MAX(seq),0)+1,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM tasks;
-PRAGMA user_version = 3;
+PRAGMA user_version = 4;

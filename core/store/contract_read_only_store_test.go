@@ -251,7 +251,7 @@ func seedReadOnlyDeliveries(t *testing.T, path string) (int64, int64) {
 	ctx, at := context.Background(), designAt()
 	d, err := s.AcceptDesignTurn(ctx, 0, DesignTurnInput{Text: "proposal", AcceptsChoices: true}, at)
 	designError(t, err, nil)
-	run := fieldRun(t, s, "design", `{"draft_action":{"action":"review","revision":1,"goal":"draft"}}`, false)
+	run := fieldRun(t, s, "design", `{"draft_action":{"action":"review","revision":1,"draft":"D-1"}}`, false)
 	designError(t, s.AnswerDesignTurnThen(ctx, d.ID, run, "proposal", DesignTurnMeta{}, at, &DesignTurnNext{Kind: "review", Text: "review"}), nil)
 	_, err = s.AcceptDesignTurn(ctx, d.ChatID, queueInput("read-only-queue"), at)
 	designError(t, err, nil)

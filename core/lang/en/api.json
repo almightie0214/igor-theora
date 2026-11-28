@@ -23,7 +23,7 @@
   "초안이 바뀌었습니다 (r%d). 다시 확인하세요": "The draft has changed (r%d). Check again",
   "context_tokens가 모델 창과 일치하지 않습니다": "context_tokens does not match the model window",
   "이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요": "This model's context window is unknown. Enter it in settings",
-  "chat, goal, revision을 확인하세요": "Check chat, goal, and revision",
+  "chat, draft, revision을 확인하세요": "Check chat, draft, and revision",
   "등록 준비가 된 판본이 아닙니다. 대화를 다시 확인하세요.": "This revision is not ready to register. Check the chat again.",
   "model은 객체여야 합니다": "model must be an object",
   "질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id)가 필요합니다": "Question answers require chat, source_turn_id, and one entry in answers per question (option_id)",

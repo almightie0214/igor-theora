@@ -49,7 +49,7 @@ func checkPushGoalRoom(t *testing.T) {
 	dir, s := projectStore(t)
 	ctx, at := t.Context(), time.Now()
 	chat := consoleReadyDesign(t, s)
-	_, err := s.RegisterReadyDesign(ctx, chat, "g", 1, at)
+	_, _, err := s.RegisterReadyDesign(ctx, chat, "D-1", 1, at)
 	designOK(t, err)
 	compareSQL(t, compareDB(t, dir), `UPDATE goals SET title='Current Goal title' WHERE id='g'`)
 	ref := graph.TaskRef{GoalID: "g", ID: "t"}

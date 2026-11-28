@@ -8,7 +8,7 @@ beforeEach(() => { localStorage.clear(); history.replaceState({}, '', '/design/8
 it.each([false, true])('loads one selected draft, preserves the open reader through rows and submits review/registration once: ready=%s', async ready => {
   const f = screenFixture();
   f.details.B.chat = { id: 8, project: 'B', title: 'Unlinked B', has_draft: true };
-  f.details.B.drafts = [{ id: 'planned', title: 'Plan B', revision: 4, ready,
+  f.details.B.drafts = [{ id: 'D-1', title: 'Plan B', revision: 4, ready,
     body: { summary: 'Summary B', design: 'Full design B', tasks: [{ id: 'one', title: 'Only Task', spec: 'Task definition' }] } }];
   f.setChats([f.details.A.chat, f.details.B.chat]); f.mount(); const user = userEvent.setup();
   expect(await screen.findByText('Summary B')).toBeTruthy();
@@ -24,7 +24,7 @@ it.each([false, true])('loads one selected draft, preserves the open reader thro
   await user.click(send); expect(f.writes.calls).toHaveLength(1);
   expect(f.writes.calls[0].path).toBe(ready ? '/design/register?project=B' : '/design/send?project=B');
   const body = JSON.parse(String(f.writes.calls[0].init.body));
-  if (ready) expect(body).toEqual({ chat: 8, goal: 'planned', revision: 4 });
+  if (ready) expect(body).toEqual({ chat: 8, draft: 'D-1', revision: 4 });
   else expect(body).toMatchObject({ chat: 8, text: '초안을 독립 검토해 주세요.', accepts_choices: true });
   await act(async () => f.writes.calls[0].reply({ error: 'rejected' }, 409));
   expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'rejected');
@@ -138,7 +138,7 @@ it('registers a ready revised draft from a Goal room reader using the same fresh
   history.replaceState({}, '', '/goal/g?source=B&project=A');
   const f = screenFixture();
   f.details.B.drafts = [{
-    id: 'g', title: 'Revised Goal B', revision: 4, goal_id: 'g', ready: true,
+    id: 'D-1', title: 'Revised Goal B', revision: 4, goal_id: 'g', ready: true,
     body: { summary: 'Revised summary', design: 'Revised design B', tasks: [] },
   }];
   const first = f.holdDetail(), second = f.holdDetail();
@@ -168,7 +168,7 @@ it('registers a ready revised draft from a Goal room reader using the same fresh
   await user.click(within(dialog).getByRole('button', { name: '등록' }));
   expect(f.writes.calls).toHaveLength(1);
   expect(f.writes.calls[0].path).toBe('/design/register?project=B');
-  expect(JSON.parse(String(f.writes.calls[0].init.body))).toEqual({ chat: 8, goal: 'g', revision: 4 });
+  expect(JSON.parse(String(f.writes.calls[0].init.body))).toEqual({ chat: 8, draft: 'D-1', revision: 4 });
 
   // Rejection shows inline alert and allows retry; success shows DraftPane's exact status + toast and stays disabled across reopen.
   await act(async () => f.writes.calls[0].reply({ error: '등록 준비가 된 판본이 아닙니다.' }, 409));

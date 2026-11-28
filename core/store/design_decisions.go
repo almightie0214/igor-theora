@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"strings"
 
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
@@ -15,7 +15,7 @@ var ErrDesignProposalAbsent = errors.New("latest design turn has no eligible pro
 type DraftAction struct {
 	Action   string `json:"action"`
 	Revision int64  `json:"revision"`
-	Goal     string `json:"goal"`
+	Draft    string `json:"draft"`
 }
 
 const designDecisionProcessing = "Goal 등록을 처리하고 있습니다."
@@ -29,7 +29,10 @@ func designDraftAction(result string) *DraftAction {
 		return nil
 	}
 	a := value.DraftAction
-	if (a.Action != "review" && a.Action != "register") || a.Revision <= 0 || strings.TrimSpace(a.Goal) == "" {
+	if (a.Action != "review" && a.Action != "register") || a.Revision <= 0 {
+		return nil
+	}
+	if _, ok := graph.ParseDraftID(a.Draft); !ok {
 		return nil
 	}
 	return a

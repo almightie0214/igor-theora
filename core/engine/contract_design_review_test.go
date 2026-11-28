@@ -101,10 +101,10 @@ func bubbleCaseDesignReviewChanges(t *testing.T) {
 	addReviewOpenTasks(t, f)
 	seedDesignRelated(t, f, "sample")
 	chat := addReviewUserAttachment(t, f)
-	turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1}, "done-src", "closed-src")
+	turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "register", Draft: "D-1", Revision: 1}, "done-src", "closed-src")
 	other := draftGoal("other-draft")
 	other["related_goals"] = []string{"unrelated"}
-	_, err := f.db.SaveDesignTurnDraft(f.ctx, chat, turn.ID, []byte(briefJSON(other)), f.clock.Now())
+	_, _, err := f.db.SaveDesignTurnDraft(f.ctx, chat, turn.ID, "", []byte(briefJSON(other)), f.clock.Now())
 	designOK(t, err)
 	before := designWorkSnapshot(t, f)
 	packet := make(chan string, 1)
@@ -148,12 +148,12 @@ func caseDesignReviewChangesPriorTable(t *testing.T) {
 func bubbleCaseDesignReviewChangesPriorTable(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	chat := seedDesignTablePrior(t, f)
-	prior := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 3})
-	storeDesignTableRound(t, f, prior, designReviewResult{Goal: "draft", Revision: 3, Review: &agent.Review{Verdict: "changes_requested", Findings: []agent.Finding{
+	prior := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 3})
+	storeDesignTableRound(t, f, prior, designReviewResult{Draft: "D-1", Revision: 3, Review: &agent.Review{Verdict: "changes_requested", Findings: []agent.Finding{
 		{Severity: "blocking", Summary: "조건|가정\r\n수정"}, {Severity: "blocking", Summary: "새 예외"}, {Severity: "minor", Summary: "설명 보완"}, {Severity: "blocking", Summary: "남은 조건"},
 	}}}, true)
 	seedDesignOtherRounds(t, f, chat)
-	turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 4})
+	turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 4})
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, requestText(req), "# Prior findings", "조건|가정", "남은 조건")
 		return response(toolCall("submit_review", agent.Review{
@@ -197,7 +197,7 @@ func checkDesignReviewRun(t *testing.T, f *fixture, chat int64) {
 		t.Fatal(run, err)
 	}
 	var result designReviewResult
-	if err := json.Unmarshal([]byte(run.Result), &result); err != nil || result.Revision != 1 || result.Goal != "draft" || result.Review == nil || len(result.Review.Findings) != 2 {
+	if err := json.Unmarshal([]byte(run.Result), &result); err != nil || result.Revision != 1 || result.Draft != "D-1" || result.Review == nil || len(result.Review.Findings) != 2 {
 		t.Fatal(result, err)
 	}
 }
@@ -274,7 +274,7 @@ func checkReviewPacket(t *testing.T, packet string) {
 		}
 		last = at
 	}
-	for _, text := range []string{reviewDraftText, "Goal draft, 초안 r1, main ", "REVIEW-PROTOCOL 0절", "open-0", "open-41", "touches [elsewhere/]", `allowed [core\engine\]`, "deps [open-0/build]", "OVERLAP-SPEC", "NAME-PREFIX-SPEC", "EMPTY-TOUCHES-SPEC", "goal-review", "最初の決定", "decision.txt", "登録してください", "依頼した設計者の回答"} {
+	for _, text := range []string{reviewDraftText, "초안 D-1 r1, main ", "REVIEW-PROTOCOL 0절", "open-0", "open-41", "touches [elsewhere/]", `allowed [core\engine\]`, "deps [open-0/build]", "OVERLAP-SPEC", "NAME-PREFIX-SPEC", "EMPTY-TOUCHES-SPEC", "goal-review", "最初の決定", "decision.txt", "登録してください", "依頼した設計者の回答"} {
 		if !strings.Contains(packet, text) {
 			t.Errorf("packet missing %q", text)
 		}
@@ -303,7 +303,7 @@ func checkReviewPacket(t *testing.T, packet string) {
 func checkReviewWidth(t *testing.T, packet string, revision int64, line string) {
 	_, section, _ := strings.Cut(packet, "# Graph width\n")
 	section, _, _ = strings.Cut(section, "\n# Design\n")
-	want := fmt.Sprintf("Goal draft, 초안 r%d (엔진 계산)\n%s\n", revision, line)
+	want := fmt.Sprintf("초안 D-1 r%d (엔진 계산)\n%s\n", revision, line)
 	if section != want {
 		t.Errorf("graph width section = %q, want %q", section, want)
 	}
@@ -337,7 +337,7 @@ func caseDesignReviewLateReply(t *testing.T) { synctest.Test(t, bubbleCaseDesign
 func bubbleCaseDesignReviewLateReply(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
-	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Draft: "D-1", Revision: 1})
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	defer close(release)
 	f.provider.set("/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
@@ -370,7 +370,18 @@ func queueDesignReviewInput(t *testing.T, f *fixture, request store.DesignTurn, 
 	if related != nil {
 		card["related_goals"] = related
 	}
-	if _, err := f.db.SaveDesignTurnDraft(f.ctx, request.ChatID, request.ID, []byte(briefJSON(card)), f.clock.Now()); err != nil {
+	draftID := ""
+	if proposal != nil && proposal.Draft != "" {
+		drafts, err := f.db.DesignDrafts(f.ctx, request.ChatID)
+		designOK(t, err)
+		for _, d := range drafts {
+			if d.ID == proposal.Draft {
+				draftID = d.ID
+				break
+			}
+		}
+	}
+	if _, _, err := f.db.SaveDesignTurnDraft(f.ctx, request.ChatID, request.ID, draftID, []byte(briefJSON(card)), f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", Round: int(request.ID), StartedAt: f.clock.Now()})
@@ -447,7 +458,7 @@ func caseDesignReviewPassLeaf(t *testing.T) { synctest.Test(t, bubbleCaseDesignR
 func bubbleCaseDesignReviewPassLeaf(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	seedDesignRelated(t, f, "sample")
-	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1}, "done-src")
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1}, "done-src")
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			checkReviewWidth(t, req.Items[0].Text, 1, "width: tasks 1 chain 1 start 1 review-deps 0")
@@ -456,7 +467,7 @@ func bubbleCaseDesignReviewPassLeaf(t *testing.T) {
 		}
 		checkReviewWidth(t, req.Items[0].Text, 2, "warning: width: tasks 3 chain 3 start 1 review-deps 0")
 		checkDesignRelatedSection(t, f, designRelatedSection(req.Items[0].Text, "draft"), "closed-src")
-		requireText(t, req.Items[0].Text, "초안 r2", "# Prior findings", "revised design\nwidth: tasks 3 chain 1 start 3 review-deps 0")
+		requireText(t, req.Items[0].Text, "초안 D-1 r2", "# Prior findings", "revised design\nwidth: tasks 3 chain 1 start 3 review-deps 0")
 		return response(toolCall("submit_review", agent.Review{Verdict: "pass", Summary: "Verified diff", Findings: []agent.Finding{}, Prior: []agent.PriorFinding{
 			{Finding: 1, Resolved: true, Reason: "결과 수정"},
 			{Finding: 2, Resolved: true, Reason: "설명 추가"},
@@ -465,7 +476,7 @@ func bubbleCaseDesignReviewPassLeaf(t *testing.T) {
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
 	for _, action := range []string{"review", "register"} {
-		value := &agent.ReplyResult{DraftAction: &agent.DraftAction{Action: action, Goal: "draft", Revision: 1}}
+		value := &agent.ReplyResult{DraftAction: &agent.DraftAction{Action: action, Draft: "D-1", Revision: 1}}
 		notice, err := f.e.designReplyProposal(f.ctx, turn.ChatID, value)
 		if err != nil || value.DraftAction != nil || !strings.Contains(notice, "바뀌지 않아 다시 검토하지 않습니다") {
 			t.Fatal(value, notice, err)
@@ -480,9 +491,9 @@ func bubbleCaseDesignReviewPassLeaf(t *testing.T) {
 			card["tasks"] = append(card["tasks"].([]any),
 				map[string]any{"id": "second", "title": "선행을 쓴다", "spec": "build 계약을 쓴다", "deps": []string{"build"}, "touches": []string{"second.go"}},
 				map[string]any{"id": "third", "title": "후속을 쓴다", "spec": "second 계약을 쓴다", "deps": []string{"second"}, "touches": []string{"third.go"}})
-			return response(toolCall("save_draft", map[string]any{"design": "revised design\nwidth: tasks 3 chain 1 start 3 review-deps 0", "goal": card})), nil
+			return response(toolCall("save_draft", map[string]any{"id": "D-1", "design": "revised design\nwidth: tasks 3 chain 1 start 3 review-deps 0", "goal": card})), nil
 		}
-		return response(toolCall("reply", map[string]any{"text": "지적 1, 2를 고쳤습니다.", "draft_action": &agent.DraftAction{Action: "review", Goal: "draft", Revision: 2}})), nil
+		return response(toolCall("reply", map[string]any{"text": "지적 1, 2를 고쳤습니다.", "draft_action": &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 2}})), nil
 	})
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
@@ -541,7 +552,7 @@ func caseDesignRegisteredContext(t *testing.T) {
 			finishDesigner(t, f)
 			req := awaitSignal(t, f.waitCtx, requests)
 			text := req.Items[len(req.Items)-1].Text
-			requireText(t, text, "# Review findings", "## draft revision 2\n"+briefJSON(card)+"\n")
+			requireText(t, text, "# Review findings", "## D-1 revision 2\n"+briefJSON(card)+"\n")
 			checkDesignRelatedSection(t, f, designRelatedSection(text, "draft"), row.want...)
 			drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
 			designOK(t, err)
@@ -583,7 +594,7 @@ func caseDesignChoiceAction(t *testing.T) {
 				if n == 0 {
 					return response(toolCall("save_draft", map[string]any{"design": reviewDraftText, "goal": draftGoal("draft")})), nil
 				}
-				return response(toolCall("reply", map[string]any{"text": "초안을 저장했습니다.", "draft_action": &agent.DraftAction{Action: action, Goal: "draft", Revision: 1}})), nil
+				return response(toolCall("reply", map[string]any{"text": "초안을 저장했습니다.", "draft_action": &agent.DraftAction{Action: action, Draft: "D-1", Revision: 1}})), nil
 			})
 			designOK(t, f.e.startDesigner(f.ctx))
 			finishDesigner(t, f)
@@ -630,12 +641,12 @@ func caseDesignReviewReset(t *testing.T) { synctest.Test(t, bubbleCaseDesignRevi
 func bubbleCaseDesignReviewReset(t *testing.T) {
 
 	f := newDesignFixture(t, nil)
-	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1})
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1})
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design_review", StartedAt: f.clock.Now()})
 	designOK(t, err)
 	_, err = f.db.ClaimDesignQueue(f.ctx, turn.ChatID, turn.ID, 0, run, f.clock.Now())
 	designOK(t, err)
-	value := &designReviewResult{Goal: "draft", Revision: 1, Review: &agent.Review{Verdict: "pass", Summary: "Verified diff"}}
+	value := &designReviewResult{Draft: "D-1", Revision: 1, Review: &agent.Review{Verdict: "pass", Summary: "Verified diff"}}
 	designOK(t, f.db.SetDesignRunResult(f.ctx, run, value))
 	f.e = New(f.deps)
 	designOK(t, f.e.resetDesigner(f.ctx))
@@ -656,13 +667,13 @@ func caseDesignReviewTable(t *testing.T) {
 			if mode == "register" {
 				action = mode
 			}
-			turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: action, Goal: "draft", Revision: 4})
+			turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: action, Draft: "D-1", Revision: 4})
 			review := &agent.Review{Verdict: "pass", Summary: "검토 완료", Findings: []agent.Finding{{Severity: "minor", File: "design.md", Summary: "남은 minor", Reason: "후속 설명"}}, Prior: []agent.PriorFinding{{Finding: 1, Resolved: true, Reason: "방식 변경"}}}
 			if mode == "reset" || mode == "unjudged" {
 				if mode == "unjudged" {
 					review.Prior = nil // Stored human-started review without prior judgments.
 				}
-				storeDesignTableRound(t, f, turn, designReviewResult{Goal: "draft", Revision: 4, Review: review}, false)
+				storeDesignTableRound(t, f, turn, designReviewResult{Draft: "D-1", Revision: 4, Review: review}, false)
 				f.e = New(f.deps)
 				designOK(t, f.e.resetDesigner(f.ctx))
 			} else {
@@ -717,7 +728,7 @@ func caseDesignRegisterPassed(t *testing.T) {
 				card := draftGoal("draft")
 				card["design"] = "Changed design"
 				var err error
-				revision, err = seedIdleDesignDraft(t, f, chat, []byte(briefJSON(card)))
+				_, revision, err = seedIdleDesignDraft(t, f, chat, "D-1", []byte(briefJSON(card)))
 				designOK(t, err)
 			}
 			turn := queueDraftRegister(t, f, chat, revision)
@@ -754,13 +765,13 @@ func caseDesignRegisterPassed(t *testing.T) {
 }
 
 func seedDesignTablePrior(t *testing.T, f *fixture) int64 {
-	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1})
-	storeDesignTableRound(t, f, turn, designReviewResult{Goal: "draft", Revision: 1, Review: &agent.Review{Verdict: "pass", Findings: []agent.Finding{{Severity: "minor", Summary: "범위 밖 이전 PASS"}}}}, true)
-	turn = queueDesignReview(t, f, turn.ChatID, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 2})
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1})
+	storeDesignTableRound(t, f, turn, designReviewResult{Draft: "D-1", Revision: 1, Review: &agent.Review{Verdict: "pass", Findings: []agent.Finding{{Severity: "minor", Summary: "범위 밖 이전 PASS"}}}}, true)
+	turn = queueDesignReview(t, f, turn.ChatID, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 2})
 	first := &agent.Review{Verdict: "changes_requested", Findings: []agent.Finding{
 		{Severity: "blocking", Summary: "방식|가정\r\n수정"}, {Severity: "blocking", Summary: "예외"}, {Severity: "minor", Summary: "옛 지적"}, {Severity: "blocking", Summary: "남은 위반"},
 	}}
-	storeDesignTableRound(t, f, turn, designReviewResult{Goal: "draft", Revision: 2, Review: first}, true)
+	storeDesignTableRound(t, f, turn, designReviewResult{Draft: "D-1", Revision: 2, Review: first}, true)
 	seedDesignOtherRounds(t, f, turn.ChatID)
 	return turn.ChatID
 }
@@ -768,10 +779,10 @@ func seedDesignTablePrior(t *testing.T, f *fixture) int64 {
 // A different draft, another chat and a reused PASS must not break this cycle.
 func seedDesignOtherRounds(t *testing.T, f *fixture, chat int64) {
 	for _, entry := range []struct {
-		goal   string
+		draft  string
 		chat   int64
 		reused int64
-	}{{"other", chat, 0}, {"draft", 0, 0}, {"draft", chat, 42}} {
+	}{{"D-2", chat, 0}, {"D-1", 0, 0}, {"D-1", chat, 42}} {
 		request := queueDesign(t, f, entry.chat, "stored review")
 		run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 		designOK(t, err)
@@ -779,18 +790,18 @@ func seedDesignOtherRounds(t *testing.T, f *fixture, chat int64) {
 		designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
 		next, err := f.db.PendingDesignTurns(f.ctx)
 		designOK(t, err)
-		storeDesignTableRound(t, f, next[0], designReviewResult{Goal: entry.goal, Revision: 9, Reused: entry.reused, Review: &agent.Review{Verdict: "pass", Findings: []agent.Finding{{Summary: "범위 밖"}}}}, true)
+		storeDesignTableRound(t, f, next[0], designReviewResult{Draft: entry.draft, Revision: 9, Reused: entry.reused, Review: &agent.Review{Verdict: "pass", Findings: []agent.Finding{{Summary: "범위 밖"}}}}, true)
 	}
 }
 
 func seedDesignTable(t *testing.T, f *fixture) int64 {
 	chat := seedDesignTablePrior(t, f)
-	turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 3})
+	turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 3})
 	second := &agent.Review{Verdict: "changes_requested", Findings: []agent.Finding{{Severity: "blocking", Summary: "재지적", Reraises: 4}}, Prior: []agent.PriorFinding{
 		{Finding: 3, Resolved: true, Reason: "옛 판단"}, {Finding: 1, Resolved: true, Reason: "방식|변경\n완료"},
 		{Finding: 4, Resolved: false, Reason: "같은 위반이 남음"}, {Finding: 2, Resolved: true, Reason: "예외 추가"},
 	}}
-	storeDesignTableRound(t, f, turn, designReviewResult{Goal: "draft", Revision: 3, Review: second}, true)
+	storeDesignTableRound(t, f, turn, designReviewResult{Draft: "D-1", Revision: 3, Review: second}, true)
 	return turn.ChatID
 }
 
@@ -827,7 +838,7 @@ func storeDesignTableRound(t *testing.T, f *fixture, turn store.DesignTurn, valu
 }
 
 func passedDraft(t *testing.T, f *fixture) (int64, int64) {
-	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1})
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1})
 	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
@@ -840,7 +851,7 @@ func passedDraft(t *testing.T, f *fixture) (int64, int64) {
 func queueDraftRegister(t *testing.T, f *fixture, chat, revision int64) store.DesignTurn {
 	request := queueDesign(t, f, chat, "등록해 주세요")
 	f.provider.set("/designer", func(context.Context, codex.Request, int) (codex.Response, error) {
-		return response(toolCall("reply", map[string]any{"text": "등록합니다.", "draft_action": &agent.DraftAction{Action: "register", Goal: "draft", Revision: revision}})), nil
+		return response(toolCall("reply", map[string]any{"text": "등록합니다.", "draft_action": &agent.DraftAction{Action: "register", Draft: "D-1", Revision: revision}})), nil
 	})
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)

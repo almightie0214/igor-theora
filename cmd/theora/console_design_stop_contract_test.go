@@ -74,7 +74,7 @@ func caseConsoleDesignStop(t *testing.T) {
 		t.Fatal(stored, rows, err, wakes)
 	}
 	t.Run("acknowledged turn rejects draft writes", func(t *testing.T) {
-		if _, err := s.SaveDesignTurnDraft(ctx, chat, turn, []byte(issueSpec), c.now()); !errors.Is(err, store.ErrDesignTurnNotPending) {
+		if _, _, err := s.SaveDesignTurnDraft(ctx, chat, turn, "", []byte(issueSpec), c.now()); !errors.Is(err, store.ErrDesignTurnNotPending) {
 			t.Fatal(err)
 		}
 		current, _, err := s.DesignChat(ctx, chat)

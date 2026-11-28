@@ -385,7 +385,7 @@ func checkCLIDesignDir(t *testing.T, mode string) {
 	if f.branchHead("main") == head || f.remoteHead() == head {
 		t.Fatal("fixture must distinguish checkout HEAD from branch heads")
 	}
-	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Goal: "draft", Revision: 1})
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1})
 	requests := make(chan codex.Request, 1)
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		if mode != "http" {

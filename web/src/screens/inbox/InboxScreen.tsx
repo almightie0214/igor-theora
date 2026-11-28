@@ -34,7 +34,7 @@ export function InboxScreen() {
     pending.current = true; setBusy(true); setActionError(''); setResult('');
     try {
       if (row.kind === 'design_ready') {
-        const reply = await api.post<{ goal: string }>('/design/register', { chat: row.chat, goal: row.goal, revision: row.revision }, { project: row.project });
+        const reply = await api.post<{ goal: string }>('/design/register', { chat: row.chat, draft: row.draft, revision: row.revision }, { project: row.project });
         setResult(t('Goal {0}를 등록했습니다.', reply.goal));
       } else {
         await api.post('/design/choice/answer', { chat: row.chat, source_turn_id: row.source_turn_id, request_id: crypto.randomUUID(),

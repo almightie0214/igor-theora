@@ -3,7 +3,7 @@ import { useRead } from './useRead';
 import { unread } from './types';
 import type { ChatSummary, ReadState } from './types';
 
-export type Draft = { id: string; title?: string; revision: number; ready: boolean; goal_id?: string; body?: { summary?: string; design?: string; tasks?: readonly { id: string; title: string; spec?: string }[] } };
+export type Draft = { id: string; title?: string; revision: number; ready: boolean; goal_id?: string; body?: { summary?: string; design?: string; tasks?: readonly { id?: string; title: string; spec?: string }[] } };
 export type Turn = { id: number; task_question_seq?: number; task_answer_input?: number; answer?: string; task?: string;
   choice_closed_at?: string; decision?: { questions: readonly { title: string; options: readonly { id: string; label: string }[] }[] } };
 export type DesignDetail = { chat: ChatSummary; turns: readonly Turn[]; drafts: readonly Draft[] };

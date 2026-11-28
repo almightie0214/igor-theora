@@ -76,11 +76,11 @@ func pendingDesignTurnForWrite(ctx context.Context, tx *sql.Tx, chat, turn int64
 	return nil
 }
 
-func (s *Store) SaveDesignTurnDraft(ctx context.Context, chat, turn int64, card []byte, at time.Time) (int64, error) {
+func (s *Store) SaveDesignTurnDraft(ctx context.Context, chat, turn int64, id string, card []byte, at time.Time) (string, int64, error) {
 	if chat <= 0 || turn <= 0 {
-		return 0, errors.New("save design turn draft requires positive chat and turn")
+		return "", 0, errors.New("save design turn draft requires positive chat and turn")
 	}
-	return s.saveDesignDraft(ctx, chat, turn, card, at)
+	return s.saveDesignDraft(ctx, chat, turn, id, card, at)
 }
 
 // Keeps the stop display and the run linked at start; empty or invalid measurements must not erase an earlier observation.

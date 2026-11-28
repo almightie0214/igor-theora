@@ -427,7 +427,7 @@ func checkDesignReviewCarry(t *testing.T, verdict string) {
 		}
 		r := designAnswer(req, "review suggested")
 		if n == 1 {
-			r.Items = []codex.Item{toolCall("reply", map[string]any{"text": "review suggested", "draft_action": agent.DraftAction{Action: "review", Goal: "draft", Revision: 1}})}
+			r.Items = []codex.Item{toolCall("reply", map[string]any{"text": "review suggested", "draft_action": agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1}})}
 		}
 		return r, nil
 	})
