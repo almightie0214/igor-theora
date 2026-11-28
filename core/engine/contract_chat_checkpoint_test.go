@@ -176,7 +176,7 @@ func bubblecheckChatCheckpointManual(t *testing.T) {
 	first := queueDesign(t, f, chat, "exposed input")
 	completeChatInput(t, f, first, strings.Repeat("答", 500), true)
 	// Completed history has no pending turn for SaveDesignTurnDraft.
-	executionSQL(t, f, `INSERT INTO design_drafts(chat_id,id,seq,title,revision,body,updated_at) VALUES(?,'D-1',1,'keep',1,?,?)`, chat, `{"title":"keep","spec":"checkpoint draft","design":"keep draft"}`, f.clock.Now().UTC().Format(time.RFC3339))
+	executionSQL(t, f, `INSERT INTO design_drafts(chat_id,id,seq,title,revision,body,updated_at) VALUES(?,'D-1',1,'keep',1,?,?)`, chat, `{"title":"keep","spec":"checkpoint draft","design":"keep draft","tasks":[{"title":"keep task","spec":"keep spec","touches":["core/keep.go"]}]}`, f.clock.Now().UTC().Format(time.RFC3339))
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if !agent.CheckpointRequest(req) {
 			t.Error("manual compaction ran tools")
