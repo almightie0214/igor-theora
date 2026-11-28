@@ -15,7 +15,9 @@ func consoleDoneRoutes() []consoleRoute {
 	return []consoleRoute{
 		{path: "/done", method: http.MethodGet, shell: true},
 		{path: "/api/done", method: http.MethodGet, api: func(r *http.Request, s *store.Store, project string) (any, error, int) {
-			return consoleRouteResult(consoleDone(r.Context(), s, project, r.URL.Query()))
+			return consoleScopedProjectAPI(r, s, project, func(r *http.Request, s *store.Store, project string) (any, error) {
+				return consoleDone(r.Context(), s, project, r.URL.Query())
+			})
 		}},
 	}
 }

@@ -38,27 +38,8 @@ func consoleLogAddress(path, prefix string) bool {
 	return ok && len(strings.Split(name, "/")) == 2
 }
 
-func consoleScopedLogAPI(r *http.Request, s *store.Store, project string, read func(*http.Request, *store.Store) (any, error)) (value any, err error, code int) {
-	r, id, explicit, err := consoleDetailRequest(r)
-	if err != nil {
-		return nil, err, consoleErrorCode(err)
-	}
-	if explicit {
-		s, err = consoleDetailStore(project, id)
-		if err != nil {
-			return nil, err, consoleErrorCode(err)
-		}
-		defer func() {
-			err = errors.Join(err, s.Close())
-			code = consoleErrorCode(err)
-		}()
-	}
-	value, err = read(r, s)
-	return value, err, consoleErrorCode(err)
-}
-
 func consoleLogAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
-	return consoleScopedLogAPI(r, s, project, func(r *http.Request, s *store.Store) (any, error) {
+	return consoleScopedProjectAPI(r, s, project, func(r *http.Request, s *store.Store, _ string) (any, error) {
 		if _, detail := r.URL.Query()["event"]; detail {
 			return consoleLogDetail(r, s)
 		}
@@ -67,7 +48,9 @@ func consoleLogAPI(r *http.Request, s *store.Store, project string) (any, error,
 }
 
 func consoleDesignLogAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
-	return consoleScopedLogAPI(r, s, project, consoleDesignLog)
+	return consoleScopedProjectAPI(r, s, project, func(r *http.Request, s *store.Store, _ string) (any, error) {
+		return consoleDesignLog(r, s)
+	})
 }
 
 func consoleDesignLog(r *http.Request, s *store.Store) (any, error) {

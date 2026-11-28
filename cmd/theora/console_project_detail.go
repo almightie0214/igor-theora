@@ -29,12 +29,43 @@ func consoleDetailRequest(r *http.Request) (*http.Request, string, bool, error) 
 }
 
 // An explicit source uses an owned read-only connection, never a new console or engine connection.
-func consoleDetailStore(project, id string) (*store.Store, error) {
+func consoleDetailSource(project, id string) (consoleProjectSource, *store.Store, error) {
 	sources := consoleProjectSources(project)
-	if _, err := sources.resolve(id); err != nil {
-		return nil, consoleInvalid(err.Error())
+	source, err := sources.resolve(id)
+	if err != nil {
+		return consoleProjectSource{}, nil, consoleInvalid(err.Error())
 	}
-	return sources.open(id)
+	s, err := sources.open(id)
+	if err != nil {
+		return consoleProjectSource{}, nil, err
+	}
+	return source, s, nil
+}
+
+func consoleDetailStore(project, id string) (*store.Store, error) {
+	_, s, err := consoleDetailSource(project, id)
+	return s, err
+}
+
+func consoleScopedProjectAPI(r *http.Request, s *store.Store, project string, read func(*http.Request, *store.Store, string) (any, error)) (value any, err error, code int) {
+	r, id, explicit, err := consoleDetailRequest(r)
+	if err != nil {
+		return nil, err, consoleErrorCode(err)
+	}
+	if explicit {
+		var source consoleProjectSource
+		source, s, err = consoleDetailSource(project, id)
+		if err != nil {
+			return nil, err, consoleErrorCode(err)
+		}
+		project = source.Path
+		defer func() {
+			err = errors.Join(err, s.Close())
+			code = consoleErrorCode(err)
+		}()
+	}
+	value, err = read(r, s, project)
+	return value, err, consoleErrorCode(err)
 }
 
 func consoleDetailAPI(r *http.Request, s *store.Store, project string, api consoleRouteAPI) (value any, err error, code int) {

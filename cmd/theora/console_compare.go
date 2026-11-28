@@ -46,17 +46,16 @@ func compareReportPath(path, prefix string) bool {
 }
 
 func consoleCompareAPI(r *http.Request, s *store.Store, project string, now time.Time) (any, error, int) {
-	var value any
-	var err error
-	switch r.URL.Path {
-	case "/api/compare":
-		value, err = consoleCompareList(r.Context(), s, now)
-	case "/api/compare/candidates":
-		value, err = consoleCompareCandidates(r.Context(), s, project, r.URL.Query())
-	default:
-		value, err = consoleCompareReport(r.Context(), s, strings.TrimPrefix(r.URL.Path, "/api/compare/report/"), now)
-	}
-	return value, err, consoleErrorCode(err)
+	return consoleScopedProjectAPI(r, s, project, func(r *http.Request, s *store.Store, project string) (any, error) {
+		switch r.URL.Path {
+		case "/api/compare":
+			return consoleCompareList(r.Context(), s, now)
+		case "/api/compare/candidates":
+			return consoleCompareCandidates(r.Context(), s, project, r.URL.Query())
+		default:
+			return consoleCompareReport(r.Context(), s, strings.TrimPrefix(r.URL.Path, "/api/compare/report/"), now)
+		}
+	})
 }
 
 func consoleCompareCandidates(ctx context.Context, s *store.Store, project string, query url.Values) (consoleRow, error) {
