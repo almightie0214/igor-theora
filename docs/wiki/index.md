@@ -27,13 +27,14 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - [[검토-범위와-minor-지적]] — Task·Goal 검토에서 범위 안 지적이 blocking인 이유, 범위 계산(`reviewScope`), 삭제·이름 변경 점검.
 - [[검사-증거-실행-기록]] — 구현자 `run`의 엔진 실행 기록, `tests_run` 참조 검증, 리뷰 전 필수 검사 범위, CLI 구현자.
 - [[결함-원인-찾기]] — 원인→찾기 기준→allowed 안 같은 원인 자리→주인에서 고침, cause 검사와 검토자의 같은 기준.
-- [[Gate와-검사]] — 후보 검사·프로젝트 gate·병합 tree gate, `theora.gate.json` 스키마와 4단계 순서, 이 저장소 gate의 구성, 웹 lint·e2e·uicheck 선택(`gate.mjs`·e2e 소유표), 구조 검사기.
+- [[Gate와-검사]] — 후보 검사·프로젝트 gate·병합 tree gate, `theora.gate.json` 스키마와 4단계 순서, 이 저장소 gate의 구성, 웹 lint·e2e·uicheck 실행(`gate.mjs`), 구조 검사기.
+- [[e2e-화면-선택]] — `cmd/e2eselect`: 바뀐 코드가 닿는 콘솔 화면의 e2e spec만 고르고 무관하면 `e2e`·`uicheck`를 건너뛰는 규칙, `web/e2e/owners.json` 전수 소유표, 서버 라우트 연결, 전체 실행 조건.
 - [[환경-준비-캐시]] — `prepare`의 잠금 파일 해시 보관본과 작업트리 디렉터리 링크, `core/fileio`의 OS 잠금·링크.
 - [[테스트-실행기-보고]] — 4종 실행기 어댑터의 `TestReport`, 종료 상태 분할, 4단계 실행 순서.
 - [[관계도-테스트-선택]] — 역방향 도달 케이스 선택, 기준 관계도 캐시, 3단계 재실행, `priorGate` 폐기.
 - [[코드-관계도]] — `core/codegraph` 선언 단위 관계도와 변경 도달 계산.
 - [[코드-관계도-분석기와-캐시]] — 언어 분석기와 내용 해시 캐시.
-- [[Git-경계]] — `core/gitops`: Git 실행 경계, worktree, 병합, push, 로컬 origin, issue 사본, 작업트리 파일 목록.
+- [[Git-경계]] — `core/gitops`: Git 실행 경계, worktree, 병합, push, 로컬 origin, issue 사본, 작업트리 파일 목록, 기준 스냅샷 추출.
 - [[저장소-Store]] — SQLite 파일·schema 적용 규칙·표 소유·상태 쓰기 경로.
 - [[목록-읽기-경계]] — Goal·Task 목록이 정의(spec·design)를 싣지 않는 이유, 좁은 읽기 함수.
 - [[질문-실행-범위-질의]] — `execution_runs` 질의의 비용 규칙과 계획 검사.
