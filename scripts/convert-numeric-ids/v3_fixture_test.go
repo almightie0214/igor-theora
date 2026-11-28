@@ -292,8 +292,38 @@ func setupV3Fixture(t *testing.T) v3Fixture {
 		repo:       repo,
 	}
 	seedV3Database(t, f)
+	seedV3HomeDatabase(t, f.homeDir)
 	seedV3DiskAssets(t, f)
 	return f
+}
+
+func seedV3HomeDatabase(t *testing.T, homeDir string) {
+	t.Helper()
+	dbPath := filepath.Join(homeDir, "data", "core.sqlite3")
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", sqliteDSN(dbPath, "journal_mode(WAL)", "foreign_keys(ON)", "busy_timeout(5000)"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(v3SchemaSQL); err != nil {
+		t.Fatalf("apply v3 home schema: %v", err)
+	}
+	stmts := []string{
+		`INSERT INTO quotas(provider,observed_at,plan,credits,windows,error,error_at,credit_state) VALUES
+		 ('codex','2026-01-02T01:00:00Z','pro','42','[{"label":"5h","used_percent":35,"resets_at":"2026-01-02T06:00:00Z"}]','',NULL,'usable'),
+		 ('agy',NULL,'','','[]','rate limited','2026-01-02T01:05:00Z','empty')`,
+		`INSERT INTO quota_observations(seq,account_key,at,kind,windows,plan,credits,credit_state,error) VALUES
+		 (10,'codex','2026-01-02T01:00:00Z','replace','[{"label":"5h","used_percent":35,"resets_at":"2026-01-02T06:00:00Z"}]','pro','42','usable',''),
+		 (11,'agy','2026-01-02T01:05:00Z','error','[]','','','empty','rate limited')`,
+	}
+	for _, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("seed v3 home SQL: %v", err)
+		}
+	}
 }
 
 func initV3GitRepo(t *testing.T, ctx context.Context, dir string) (*gitops.Repo, string, string) {

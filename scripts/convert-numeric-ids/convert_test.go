@@ -42,6 +42,12 @@ func TestConvertNumericIDs(t *testing.T) {
 	t.Setenv("USERPROFILE", f.homeDir)
 	ctx := context.Background()
 
+	// Before conversion, v4 store.Open (the exact boundary newEngineHost opens first) must reject the v3 home DB.
+	homeDB := filepath.Join(f.homeDir, "data", "core.sqlite3")
+	if _, err := store.Open(homeDB); err == nil || !strings.Contains(err.Error(), "user_version=3") {
+		t.Fatalf("pre-conversion home store.Open = %v; want user_version=3 rejection", err)
+	}
+
 	var stdout, stderr bytes.Buffer
 	code := runCLI(ctx, []string{"--project", f.projectDir, "--home", f.homeDir}, &stdout, &stderr)
 	if code != 0 {
@@ -54,6 +60,7 @@ func TestConvertNumericIDs(t *testing.T) {
 	}
 	defer s.Close()
 
+	verifyHomeDBConverted(t, ctx, homeDB)
 	verifyGoalAndTaskConversion(t, ctx, s)
 	verifyWikiAndRunResults(t, ctx, s, f)
 	verifyUsageAndAdvisorSplit(t, ctx, s)
@@ -412,6 +419,9 @@ func verifyFailurePreservesOriginal(t *testing.T, ctx context.Context) {
 	if ok, err := f.repo.BranchExists(ctx, "theora/alpha/step-a/a1"); err != nil || !ok {
 		t.Fatalf("git branch modified on failed conversion: ok=%v err=%v", ok, err)
 	}
+	if ver, err := readSQLiteUserVersion(ctx, filepath.Join(f.homeDir, "data", "core.sqlite3")); err != nil || ver != 3 {
+		t.Fatalf("home DB modified on failed conversion: ver=%d err=%v", ver, err)
+	}
 }
 
 // Mid-flight asset error (after Git migration and local lessons already ran) must roll back everything.
@@ -435,6 +445,9 @@ func verifyMidFlightAssetFailureRollback(t *testing.T, ctx context.Context) {
 		t.Fatal("expected mid-flight asset failure when shared lessons path is a directory")
 	}
 	verifyV3OriginalsIntact(t, ctx, f, beforeLocal)
+	if ver, err := readSQLiteUserVersion(ctx, filepath.Join(f.homeDir, "data", "core.sqlite3")); err != nil || ver != 3 {
+		t.Fatalf("home DB modified on mid-flight asset failure: ver=%d err=%v", ver, err)
+	}
 }
 
 // Final DB replacement failure (after Git and all disk assets succeeded) must roll back every asset & ref.

@@ -38,17 +38,19 @@ type adviceHashTransition struct {
 }
 
 type migrationPlan struct {
-	goalMap       map[string]string
-	taskMap       map[taskKey]string
-	draftMap      map[draftKey]string
-	draftSeq      map[draftKey]int64
-	draftChatOnly map[string]string
-	chatByRun     map[int64]int64
-	runs          map[int64]runInfo
-	publishedWiki map[string]bool
-	dropWikiRuns  []int64
-	userGoals     int
-	userTasks     int
+	goalMap           map[string]string
+	taskMap           map[taskKey]string
+	draftMap          map[draftKey]string
+	draftSeq          map[draftKey]int64
+	draftChatOnly     map[string]string
+	chatByRun         map[int64]int64
+	runs              map[int64]runInfo
+	publishedWiki     map[string]bool
+	dropWikiRuns      []int64
+	userGoals         int
+	userTasks         int
+	quotas            int
+	quotaObservations int
 }
 
 func (p *migrationPlan) lookupGoal(old string) (string, bool) {

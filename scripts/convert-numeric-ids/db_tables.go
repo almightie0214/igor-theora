@@ -350,30 +350,37 @@ func copyDecisions(ctx context.Context, src *sql.DB, tx *sql.Tx, plan *migration
 	return rows.Err()
 }
 
-func copyVerbatimTables(ctx context.Context, src *sql.DB, tx *sql.Tx, _ *migrationPlan) error {
+func copyVerbatimTables(ctx context.Context, src *sql.DB, tx *sql.Tx, plan *migrationPlan) error {
 	specs := []struct {
+		name                 string
 		selectSQL, insertSQL string
 		cols                 int
 	}{
-		{`SELECT id,run_id,call_id,question,context,source_decision,at FROM advisor_questions ORDER BY id`, `INSERT INTO advisor_questions(id,run_id,call_id,question,context,source_decision,at) VALUES(?,?,?,?,?,?,?)`, 7},
-		{`SELECT run_id,decision_id,question_id,advice_run FROM advisor_requests`, `INSERT INTO advisor_requests(run_id,decision_id,question_id,advice_run) VALUES(?,?,?,?)`, 4},
-		{`SELECT question_id,run_id,started_at,deadline,ended_at FROM answer_waits`, `INSERT INTO answer_waits(question_id,run_id,started_at,deadline,ended_at) VALUES(?,?,?,?,?)`, 5},
-		{`SELECT run_id,definition_hash,command_generation,at,applied_decision,applied_verdict,applied_at FROM attempt_advice`, `INSERT INTO attempt_advice(run_id,definition_hash,command_generation,at,applied_decision,applied_verdict,applied_at) VALUES(?,?,?,?,?,?,?)`, 7},
-		{`SELECT provider,observed_at,plan,credits,windows,error,error_at,credit_state FROM quotas`, `INSERT INTO quotas(provider,observed_at,plan,credits,windows,error,error_at,credit_state) VALUES(?,?,?,?,?,?,?,?)`, 8},
-		{`SELECT seq,account_key,at,kind,windows,plan,credits,credit_state,error FROM quota_observations ORDER BY seq`, `INSERT INTO quota_observations(seq,account_key,at,kind,windows,plan,credits,credit_state,error) VALUES(?,?,?,?,?,?,?,?,?)`, 9},
+		{"advisor_questions", `SELECT id,run_id,call_id,question,context,source_decision,at FROM advisor_questions ORDER BY id`, `INSERT INTO advisor_questions(id,run_id,call_id,question,context,source_decision,at) VALUES(?,?,?,?,?,?,?)`, 7},
+		{"advisor_requests", `SELECT run_id,decision_id,question_id,advice_run FROM advisor_requests`, `INSERT INTO advisor_requests(run_id,decision_id,question_id,advice_run) VALUES(?,?,?,?)`, 4},
+		{"answer_waits", `SELECT question_id,run_id,started_at,deadline,ended_at FROM answer_waits`, `INSERT INTO answer_waits(question_id,run_id,started_at,deadline,ended_at) VALUES(?,?,?,?,?)`, 5},
+		{"attempt_advice", `SELECT run_id,definition_hash,command_generation,at,applied_decision,applied_verdict,applied_at FROM attempt_advice`, `INSERT INTO attempt_advice(run_id,definition_hash,command_generation,at,applied_decision,applied_verdict,applied_at) VALUES(?,?,?,?,?,?,?)`, 7},
+		{"quotas", `SELECT provider,observed_at,plan,credits,windows,error,error_at,credit_state FROM quotas`, `INSERT INTO quotas(provider,observed_at,plan,credits,windows,error,error_at,credit_state) VALUES(?,?,?,?,?,?,?,?)`, 8},
+		{"quota_observations", `SELECT seq,account_key,at,kind,windows,plan,credits,credit_state,error FROM quota_observations ORDER BY seq`, `INSERT INTO quota_observations(seq,account_key,at,kind,windows,plan,credits,credit_state,error) VALUES(?,?,?,?,?,?,?,?,?)`, 9},
 	}
 	for _, sp := range specs {
-		if err := copySimpleTable(ctx, src, tx, sp.selectSQL, sp.insertSQL, sp.cols); err != nil {
+		n, err := copySimpleTable(ctx, src, tx, sp.selectSQL, sp.insertSQL, sp.cols)
+		if err != nil {
 			return err
+		}
+		if sp.name == "quotas" {
+			plan.quotas = n
+		} else if sp.name == "quota_observations" {
+			plan.quotaObservations = n
 		}
 	}
 	return nil
 }
 
-func copySimpleTable(ctx context.Context, src *sql.DB, tx *sql.Tx, selectSQL, insertSQL string, cols int) error {
+func copySimpleTable(ctx context.Context, src *sql.DB, tx *sql.Tx, selectSQL, insertSQL string, cols int) (int, error) {
 	rows, err := src.QueryContext(ctx, selectSQL)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer rows.Close()
 	vals := make([]any, cols)
@@ -381,15 +388,17 @@ func copySimpleTable(ctx context.Context, src *sql.DB, tx *sql.Tx, selectSQL, in
 	for i := range vals {
 		ptrs[i] = &vals[i]
 	}
+	count := 0
 	for rows.Next() {
 		if err := rows.Scan(ptrs...); err != nil {
-			return err
+			return 0, err
 		}
 		if _, err := tx.ExecContext(ctx, insertSQL, vals...); err != nil {
-			return err
+			return 0, err
 		}
+		count++
 	}
-	return rows.Err()
+	return count, rows.Err()
 }
 
 func copyHumanQuestions(ctx context.Context, src *sql.DB, tx *sql.Tx, plan *migrationPlan) error {
@@ -506,7 +515,8 @@ func copyLandingCheckCancels(ctx context.Context, src *sql.DB, tx *sql.Tx, plan 
 }
 
 func copyDesignAttachments(ctx context.Context, src *sql.DB, tx *sql.Tx, _ *migrationPlan) error {
-	return copySimpleTable(ctx, src, tx,
+	_, err := copySimpleTable(ctx, src, tx,
 		`SELECT id,turn_id,name,mime,size,data FROM design_attachments ORDER BY id`,
 		`INSERT INTO design_attachments(id,turn_id,name,mime,size,data) VALUES(?,?,?,?,?,?)`, 6)
+	return err
 }
