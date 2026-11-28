@@ -29,6 +29,7 @@ func TestLanguageNotice(t *testing.T) {
 	t.Run("inbox language", checkNoticeDelivery)
 	t.Run("running stage names", checkNoticeRoleNames)
 	t.Run("ready inbox", checkNoticeReadyInbox)
+	t.Run("stalled inbox", checkNoticeStalledInbox)
 	for _, code := range []string{"ko", "en"} {
 		t.Run("retro "+code, func(t *testing.T) { checkNoticeRetro(t, home, code) })
 	}
@@ -74,6 +75,39 @@ func checkNoticeReadyInbox(t *testing.T) {
 	text := data.Inbox[0]["text"].(string)
 	title := data.Inbox[0]["title"].(string)
 	logNoKorean(t, strings.ReplaceAll(text, title, "USER"))
+}
+
+func checkNoticeStalledInbox(t *testing.T) {
+	testHome(t)
+	_, s := projectStore(t)
+	at := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
+	consoleStalledDesign(t, s, 0, 2, 3, at)
+	data := consoleData{}
+	designOK(t, consoleActionInbox(t.Context(), s, &data, nil))
+	if len(data.Inbox) != 1 || data.Inbox[0]["kind"] != "design_stalled" {
+		t.Fatal(data.Inbox)
+	}
+	text := data.Inbox[0]["text"].(string)
+	title := data.Inbox[0]["title"].(string)
+	if strings.Contains(text, "%!") || !strings.Contains(text, "r1") || !strings.Contains(text, "2 → 3") {
+		t.Fatalf("unexpected stalled text: %q", text)
+	}
+	logNoKorean(t, strings.ReplaceAll(text, title, "USER"))
+	for _, language := range lang.Languages() {
+		if language.Code == "ko" {
+			continue
+		}
+		label := lang.Text(language.Code, "검토 멈춤")
+		if label == "" || label == "검토 멈춤" {
+			t.Fatalf("%s missing stalled label: %q", language.Code, label)
+		}
+		logNoKorean(t, label)
+		msg := fmt.Sprintf(lang.Text(language.Code, "대화 %s의 설계 검토 r%d에서 blocking 지적이 줄지 않아(%d → %d) 자동 수정을 멈췄습니다."), "USER", 1, 2, 3)
+		if strings.Contains(msg, "%!") || !strings.Contains(msg, "USER") || !strings.Contains(msg, "2 → 3") {
+			t.Fatalf("%s invalid stalled text: %q", language.Code, msg)
+		}
+		logNoKorean(t, msg)
+	}
 }
 
 func checkNoticeRetro(t *testing.T, home, code string) {

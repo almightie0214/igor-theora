@@ -37,6 +37,7 @@ function meta(item: WorkspaceItem) {
   if (item.progress) return `${item.progress.done}/${item.progress.total}`;
   if (item.reasons.includes('design_ready')) return t('등록 대기');
   if (item.reasons.includes('design_ask')) return item.notices.some(n => n.ask === 'revise') ? t('초안 수정') : t('초안 작성');
+  if (item.reasons.includes('design_stalled')) return t('검토 멈춤');
   if (item.reasons.includes('human_question') || item.reasons.includes('choice')) return t('질문');
   if (item.chat?.has_draft) return t('초안');
   return '';

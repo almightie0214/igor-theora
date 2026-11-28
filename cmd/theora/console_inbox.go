@@ -157,6 +157,7 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, clo
 	if err := consoleCycleInbox(ctx, s, d); err != nil {
 		return err
 	}
+	code := lang.Current()
 	ready, err := s.DesignReady(ctx)
 	if err != nil {
 		return err
@@ -165,7 +166,7 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, clo
 		id := fmt.Sprintf("%d/%s", draft.ChatID, draft.ID)
 		d.Inbox = append(d.Inbox, consoleRow{
 			"kind": "design_ready", "id": id, "chat": draft.ChatID, "draft": draft.ID, "revision": draft.Revision,
-			"title": draft.ChatTitle, "text": fmt.Sprintf(lang.Text(lang.Current(), "대화 %s에서 등록 준비가 된 설계가 있습니다."), draft.ChatTitle),
+			"title": draft.ChatTitle, "text": fmt.Sprintf(lang.Text(code, "대화 %s에서 등록 준비가 된 설계가 있습니다."), draft.ChatTitle),
 			"key": fmt.Sprintf("design-ready:%s:r%d", id, draft.Revision),
 		})
 	}
@@ -175,14 +176,27 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, clo
 	}
 	for _, ask := range asks {
 		id := fmt.Sprintf("%d/%d", ask.ChatID, ask.TurnID)
-		text := lang.Text(lang.Current(), "대화 %s에서 초안 작성 여부를 묻고 있습니다.")
+		text := lang.Text(code, "대화 %s에서 초안 작성 여부를 묻고 있습니다.")
 		if ask.Kind == "revise" {
-			text = lang.Text(lang.Current(), "대화 %s에서 초안 수정 여부를 묻고 있습니다.")
+			text = lang.Text(code, "대화 %s에서 초안 수정 여부를 묻고 있습니다.")
 		}
 		d.Inbox = append(d.Inbox, consoleRow{
 			"kind": "design_ask", "id": id, "chat": ask.ChatID, "source_turn_id": ask.TurnID,
 			"ask": ask.Kind, "title": ask.ChatTitle, "text": fmt.Sprintf(text, ask.ChatTitle),
 			"key": "design-ask:" + id,
+		})
+	}
+	stalled, err := s.DesignStalled(ctx)
+	if err != nil {
+		return err
+	}
+	for _, draft := range stalled {
+		id := fmt.Sprintf("%d/%d", draft.ChatID, draft.TurnID)
+		d.Inbox = append(d.Inbox, consoleRow{
+			"kind": "design_stalled", "id": id, "chat": draft.ChatID, "revision": draft.Revision, "at": draft.AnsweredAt,
+			"title": draft.ChatTitle,
+			"text":  fmt.Sprintf(lang.Text(code, "대화 %s의 설계 검토 r%d에서 blocking 지적이 줄지 않아(%d → %d) 자동 수정을 멈췄습니다."), draft.ChatTitle, draft.Revision, draft.PrevBlocking, draft.Blocking),
+			"key":   "design-stalled:" + id,
 		})
 	}
 	return nil

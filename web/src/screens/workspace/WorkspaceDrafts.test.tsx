@@ -36,14 +36,17 @@ it.each([false, true])('loads one selected draft, preserves the open reader thro
   expect(screen.getByRole('button', { name: ready ? '등록' : '독립 검토 요청' }).hasAttribute('disabled')).toBe(true);
 });
 
-it.each([['design_ask', 'draft', '초안 작성'], ['design_ask', 'revise', '초안 수정'], ['design_ready', '', '등록 대기']])(
+it.each([['design_ask', 'draft', '초안 작성'], ['design_ask', 'revise', '초안 수정'], ['design_ready', '', '등록 대기'], ['design_stalled', '', '검토 멈춤']])(
   'keeps notification kinds distinct in the actual list: %s/%s', async (kind, ask, label) => {
   history.replaceState({}, '', '/?project=A'); const f = screenFixture();
+  f.setChats([{ id: 9, project: 'A', title: 'Draft question', has_draft: true }]);
   f.seed('A', { goals: [], tasks: [], inbox: [{ key: 'notice', kind, ask, chat: 9, title: 'Draft question' }] });
   f.mount();
   const list = screen.getByRole('region', { name: 'Goal 목록' });
   expect(await within(list).findByText(label)).toBeTruthy();
+  expect(within(list).getByRole('heading', { name: /답이 필요함/ }).textContent).toContain('1');
   if (kind !== 'design_ready') expect(within(list).queryByText('등록 대기')).toBeNull();
+  if (kind !== 'design_stalled') expect(within(list).queryByText('검토 멈춤')).toBeNull();
 });
 
 it('keeps untitled unlinked chats and standalone inbox obligations usable without detail prefetch', async () => {

@@ -21,6 +21,19 @@ type DesignReadyDraft struct {
 	Revision, PassRun    int64
 }
 
+type DesignStalledDraft struct {
+	ChatID       int64
+	ChatTitle    string
+	Revision     int64
+	TurnID       int64
+	PrevBlocking int
+	Blocking     int
+	AnsweredAt   time.Time
+}
+
+const designLatestReviewJoinSQL = `LEFT JOIN design_turns t ON t.id=(SELECT MAX(p.id) FROM design_turns p JOIN runs q ON q.id=p.run_id WHERE p.chat_id=d.chat_id AND p.kind='review' AND q.stage='design_review' AND json_extract(q.result,'$.draft')=d.id)
+		LEFT JOIN runs r ON r.id=t.run_id`
+
 func (s *Store) DesignReady(ctx context.Context) (ready []DesignReadyDraft, err error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -34,11 +47,54 @@ func (s *Store) DesignReady(ctx context.Context) (ready []DesignReadyDraft, err 
 	return ready, tx.Commit()
 }
 
+func (s *Store) DesignStalled(ctx context.Context) (stalled []DesignStalledDraft, err error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer rollback(tx, &err)
+	stalled, err = designStalled(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	return stalled, tx.Commit()
+}
+
+func designStalled(ctx context.Context, tx *sql.Tx) ([]DesignStalledDraft, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT c.id,COALESCE(`+goalRoomTitleSQL+`,c.title),d.revision,t.id,COALESCE(json_extract(r.result,'$.prev_blocking'),0),COALESCE(json_extract(r.result,'$.blocking'),0),COALESCE(t.answered_at,'')
+		FROM design_drafts d JOIN design_chats c ON c.id=d.chat_id
+		LEFT JOIN goals g ON g.id=c.goal_id
+		`+designLatestReviewJoinSQL+`
+		WHERE t.delivery='done' AND t.error=''
+		AND COALESCE(json_extract(r.result,'$.revision'),0)=d.revision
+		AND COALESCE(json_extract(r.result,'$.review.verdict'),'')='changes_requested'
+		AND COALESCE(json_extract(r.result,'$.stalled'),0)=1
+		AND NOT EXISTS (SELECT 1 FROM design_turns u WHERE u.chat_id=d.chat_id AND u.id>t.id AND u.kind IN ('','answer','revise','review') AND u.delivery<>'cancelled')
+		ORDER BY c.id,d.seq`)
+	if err != nil {
+		return nil, err
+	}
+	var stalled []DesignStalledDraft
+	for rows.Next() {
+		var d DesignStalledDraft
+		var answered string
+		if err := rows.Scan(&d.ChatID, &d.ChatTitle, &d.Revision, &d.TurnID, &d.PrevBlocking, &d.Blocking, &answered); err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		if answered != "" {
+			if d.AnsweredAt, err = time.Parse(time.RFC3339, answered); err != nil {
+				return nil, errors.Join(err, rows.Close())
+			}
+		}
+		stalled = append(stalled, d)
+	}
+	return stalled, errors.Join(rows.Err(), rows.Close())
+}
+
 func designReady(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]DesignReadyDraft, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT c.id,c.title,d.id,d.title,d.revision,COALESCE(t.run_id,0),COALESCE(json_extract(r.result,'$.revision'),0)=d.revision AND COALESCE(json_extract(r.result,'$.review.verdict'),'')='pass' AND t.delivery='done' AND t.error=''
 		FROM design_drafts d JOIN design_chats c ON c.id=d.chat_id
-		LEFT JOIN design_turns t ON t.id=(SELECT MAX(p.id) FROM design_turns p JOIN runs q ON q.id=p.run_id WHERE p.chat_id=d.chat_id AND p.kind='review' AND q.stage='design_review' AND json_extract(q.result,'$.draft')=d.id)
-		LEFT JOIN runs r ON r.id=t.run_id WHERE `+where+` ORDER BY c.id,d.seq`, args...)
+		`+designLatestReviewJoinSQL+` WHERE `+where+` ORDER BY c.id,d.seq`, args...)
 	if err != nil {
 		return nil, err
 	}
