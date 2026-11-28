@@ -46,7 +46,7 @@ func dropGoalEdges(ctx context.Context, tx *sql.Tx, patch graph.GoalPatch) (map[
 }
 
 func dropGoalEdge(ctx context.Context, tx *sql.Tx, goal string, task graph.Task, dep, path string) error {
-	if task.ID == "goal-review" || (task.Status != graph.Pending && task.Status != graph.Blocked) {
+	if task.GoalReview || (task.Status != graph.Pending && task.Status != graph.Blocked) {
 		return &graph.SpecError{Rule: "deps_changed", Path: path, Detail: "cannot drop dependencies from " + task.ID + " (" + string(task.Status) + ")"}
 	}
 	fromGoal, from, cross := strings.Cut(dep, "/")

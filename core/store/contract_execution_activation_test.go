@@ -17,7 +17,7 @@ func checkCompareSelection(t *testing.T) {
 			s, path := newExecutionStore(t)
 			ctx := context.Background()
 			const goal = "theora-compare-choice"
-			if err := s.AddGoal(ctx, graph.Goal{ID: goal}, []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus, Compare: `{"pair":1}`}}, nil); err != nil {
+			if err := s.AddGoal(ctx, graph.Goal{ID: goal, Compare: true}, []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus, Compare: `{"pair":1}`}}, nil); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.db.Exec("UPDATE run_control SET auto_start=1,command_generation=7 WHERE id=1"); err != nil {

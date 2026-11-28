@@ -54,7 +54,7 @@ func (s *Store) ResetExecution(ctx context.Context) (generation int64, err error
 		WHERE goal_id NOT IN `+reservedGoals, generation); err != nil {
 		return 0, fmt.Errorf("reset task execution: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, "UPDATE goals SET stopped=1 WHERE id IN (SELECT goal_id FROM tasks WHERE compare<>'')"); err != nil {
+	if _, err = tx.ExecContext(ctx, "UPDATE goals SET stopped=1 WHERE compare=1 OR id IN (SELECT goal_id FROM tasks WHERE compare<>'')"); err != nil {
 		return 0, fmt.Errorf("reset comparison execution: %w", err)
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE run_control SET auto_start=0,command_generation=? WHERE id=1", generation); err != nil {
@@ -121,7 +121,7 @@ func (s *Store) TaskExecution(ctx context.Context, ref graph.TaskRef) (TaskExecu
 	var state TaskExecution
 	err := s.db.QueryRowContext(ctx, `SELECT t.execution_selected,t.command_generation,g.first_request_order,
  COALESCE((SELECT MAX(r.id) FROM runs r WHERE r.goal_id=t.goal_id AND r.task_id=t.id
- AND t.id='goal-review' AND r.stage='goal_review' AND r.attempt=0 AND r.status='running'),0)
+ AND t.goal_review=1 AND r.stage='goal_review' AND r.attempt=0 AND r.status='running'),0)
  FROM tasks t JOIN goals g ON g.id=t.goal_id WHERE t.goal_id=? AND t.id=?`, ref.GoalID, ref.ID).Scan(&state.Selected, &state.Generation, &state.FirstRequestOrder, &state.GoalReviewRunID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return state, ErrTaskNotFound

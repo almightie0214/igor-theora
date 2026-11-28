@@ -459,7 +459,7 @@ func consoleTaskRow(t graph.Task, beforeEdges, afterEdges []graph.Edge, done map
 		}
 		after = append(after, to)
 	}
-	return consoleRow{"goal": t.GoalID, "id": t.ID, "seq": t.Seq, "title": t.Title, "status": t.Status, "attempt": t.Attempt, "blocked_reason": t.BlockedReason, "pause_reason": t.PauseReason, "touches": t.Touches, "deps": deps, "before": before, "after": after, "merged_commit": t.MergedCommit, "stage": "", "round": 0}
+	return consoleRow{"goal": t.GoalID, "id": t.ID, "seq": t.Seq, "title": t.Title, "status": t.Status, "attempt": t.Attempt, "blocked_reason": t.BlockedReason, "pause_reason": t.PauseReason, "touches": t.Touches, "deps": deps, "before": before, "after": after, "merged_commit": t.MergedCommit, "stage": "", "round": 0, "compare": t.Compare != "", "goal_review": t.GoalReview}
 }
 
 func consoleTaskSpecs(ctx context.Context, s *store.Store, rows []consoleRow) error {

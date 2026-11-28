@@ -661,7 +661,7 @@ func seedConsoleExecution(t *testing.T, project string, s *store.Store) {
 	if _, err := s.CloseGoal(ctx, "closed", "withdrawn", "human"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddGoal(ctx, graph.Goal{ID: "theora-compare-test"}, []graph.Task{{GoalID: "theora-compare-test", ID: "arm", Compare: `{"pair":1}`, Status: graph.ReadyStatus}}, nil); err != nil {
+	if err := s.AddGoal(ctx, graph.Goal{ID: "theora-compare-test", Compare: true}, []graph.Task{{GoalID: "theora-compare-test", ID: "arm", Compare: `{"pair":1}`, Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)
 	}
 }

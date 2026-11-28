@@ -34,6 +34,16 @@ func TestGoalCardDefectOf(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := goalUpdateSnapshot(t, s)
+			if row.name == "reserved" {
+				goal, tasks, edges, err := graph.ParseGoalSpec(defectCard("new-fix", ""))
+				if err != nil {
+					t.Fatal(err)
+				}
+				goal.DefectOf = row.target
+				err = s.AddGoal(context.Background(), goal, tasks, edges)
+				checkDefectResult(t, s, "new-fix", row.target, "$.defect_of", before, err, false)
+				return
+			}
 			goal, tasks, edges, err := graph.ParseGoalSpec(defectCard("new-fix", row.target))
 			if err != nil {
 				t.Fatal(err)

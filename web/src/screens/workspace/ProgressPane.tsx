@@ -27,13 +27,13 @@ function goalView(target: GoalTarget, head?: Row, item?: WorkspaceItem): Workspa
     seq: head?.seq ?? item?.seq, fresh: !!head, reasons: item?.reasons ?? [], notices: item?.notices ?? [],
     status: typeof head?.status === 'string' ? head.status : undefined, progress };
 }
-function GoalHead({ view, target, projects, tasks, goal, loading }: { view: WorkspaceItem; target: GoalTarget;
-  projects: readonly ProjectPrefix[]; tasks: readonly TaskRow[]; goal?: GoalDetail; loading: boolean }) {
+function GoalHead({ view, target, projects, tasks, goal, compare, loading }: { view: WorkspaceItem; target: GoalTarget;
+  projects: readonly ProjectPrefix[]; tasks: readonly TaskRow[]; goal?: GoalDetail; compare?: boolean; loading: boolean }) {
   const label = goalLabel({ project: target.project, id: target.goal, seq: view.seq }, projects);
   return <><header className="workspace-pane-head"><span>{label}</span>
     <ItemStatus item={view} /><h1 data-user>{view.title}</h1>
     {loading && <span role="status" aria-label={t('Goal 불러오는 중…')}><Icon name="spinner" className="control-spin" /></span>}
-    <GoalActions target={target} goal={goal} label={label} status={view.status} tasks={tasks} />
+    <GoalActions target={target} goal={goal} compare={compare} label={label} status={view.status} tasks={tasks} />
   </header><div className="workspace-progress-count">{view.progress ? <>
     <progress aria-label={t('Goal 진행률')} value={view.progress.done} max={view.progress.total || 1} />
     <span>{t('{0}/{1} Task', view.progress.done, view.progress.total)}</span>
@@ -51,7 +51,7 @@ export function ProgressPane({ target, projects, item, detail, goalTasks, onChat
   const head = liveHead ?? read.data ?? item?.goal;
   const view = goalView(target, head, item);
   return <section className="workspace-progress" aria-label={t('Goal 진행')} aria-busy={read.loading}>
-    <GoalHead view={view} target={target} projects={projects} goal={read.data} tasks={tasks} loading={read.loading} />
+    <GoalHead view={view} target={target} projects={projects} goal={read.data} compare={head?.compare === true} tasks={tasks} loading={read.loading} />
     <GoalReadError goalTasks={goalTasks} />
     <Questions owner={targetKey(target)} tasks={tasks} detail={detail} onChat={onChat} />
     <TaskList owner={targetKey(target)} tasks={tasks} project={target.project} goal={target.goal} projects={projects} active={active} />

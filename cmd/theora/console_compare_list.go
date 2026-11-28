@@ -65,7 +65,7 @@ func readCompareListGoals(ctx context.Context, s compareListReader, now time.Tim
 	selected := []compareListGoal{}
 	since := now
 	for _, goal := range goals {
-		if !strings.HasPrefix(goal.ID, "theora-compare-") {
+		if !goal.Compare {
 			continue
 		}
 		created, err := s.GoalCreatedAt(ctx, goal.ID)

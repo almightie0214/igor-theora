@@ -44,7 +44,7 @@ func checkReviewPassedForCompareTask(t *testing.T) {
 		{"ordinary running", Task{ID: "t", Status: Running, Attempt: 1}, "c", "invalid_goal_review_pass", Transition{}},
 		{"empty commit", Task{Compare: "{}", Status: Running, Attempt: 1}, "", "invalid_goal_review_pass", Transition{}},
 		{"blank commit", Task{Compare: "{}", Status: Running, Attempt: 1}, "  ", "invalid_goal_review_pass", Transition{}},
-		{"goal review", Task{ID: "goal-review", Status: ReadyStatus}, "c", "", Transition{From: ReadyStatus, To: Done, MergedCommit: "c"}},
+		{"goal review", Task{ID: "T-9", GoalReview: true, Status: ReadyStatus}, "c", "", Transition{From: ReadyStatus, To: Done, MergedCommit: "c"}},
 		{"no attempt", Task{Compare: "{}", Status: Running}, "c", "running_without_attempt", Transition{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -79,10 +79,10 @@ func checkExecutionPausedTransition(t *testing.T) {
 		want  Transition
 	}{
 		{"stop attempt", Task{ID: "t", Status: Running, Attempt: 3}, Event{Kind: UserStopped}, Transition{From: Running, To: Paused, Attempt: 3, Failure: Interrupted, PauseReason: UserStop}},
-		{"stop background review", Task{ID: "goal-review", Status: ReadyStatus}, Event{Kind: UserStopped, GoalReviewRunning: true}, Transition{From: ReadyStatus, To: Paused, Failure: Interrupted, PauseReason: UserStop}},
+		{"stop background review", Task{ID: "T-9", GoalReview: true, Status: ReadyStatus}, Event{Kind: UserStopped, GoalReviewRunning: true}, Transition{From: ReadyStatus, To: Paused, Failure: Interrupted, PauseReason: UserStop}},
 		{"restart attempt", Task{ID: "t", Status: Paused, Attempt: 3}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: Running, Attempt: 3}},
-		{"restart background review", Task{ID: "goal-review", Status: Paused}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: ReadyStatus}},
-		{"restart review fix", Task{ID: "goal-review", Status: Paused, Attempt: 2}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: Running, Attempt: 2}},
+		{"restart background review", Task{ID: "T-9", GoalReview: true, Status: Paused}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: ReadyStatus}},
+		{"restart review fix", Task{ID: "T-9", GoalReview: true, Status: Paused, Attempt: 2}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: Running, Attempt: 2}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := tc.task
@@ -94,12 +94,12 @@ func checkExecutionPausedTransition(t *testing.T) {
 	}
 	for _, task := range []Task{
 		{ID: "t", Status: Pending}, {ID: "t", Status: ReadyStatus},
-		{ID: "goal-review", Status: ReadyStatus},
+		{ID: "T-9", GoalReview: true, Status: ReadyStatus},
 		{ID: "t", Status: Running}, {ID: "t", Status: Running, Attempt: -1},
 		{ID: "t", Status: Blocked, BlockedReason: "needs_input: question", Attempt: 2},
 		{ID: "t", Status: Blocked, BlockedReason: "closed: ended"},
 		{ID: "t", Status: Done, MergedCommit: "published", Attempt: 2},
-		{ID: "goal-review", Status: Done, MergedCommit: "pass"},
+		{ID: "T-9", GoalReview: true, Status: Done, MergedCommit: "pass"},
 	} {
 		before := task
 		for _, kind := range []EventKind{UserStopped, ExecutionStarted} {
@@ -111,7 +111,7 @@ func checkExecutionPausedTransition(t *testing.T) {
 			t.Fatal("rejected event mutated task")
 		}
 	}
-	for _, task := range []Task{{ID: "t", Status: Paused}, {ID: "t", Status: Paused, Attempt: 2}, {ID: "goal-review", Status: Paused}} {
+	for _, task := range []Task{{ID: "t", Status: Paused}, {ID: "t", Status: Paused, Attempt: 2}, {ID: "T-9", GoalReview: true, Status: Paused}} {
 		if _, err := Next(task, Event{Kind: ExecutionStarted}); err == nil {
 			t.Fatalf("started without dependencies: %+v", task)
 		}

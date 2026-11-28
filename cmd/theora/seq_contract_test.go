@@ -19,23 +19,23 @@ func caseSeqArgumentPrefersSlug(t *testing.T) {
 		addSeqGoal(t, s, fmt.Sprintf(`{"id":"f%d","title":"f","spec":"s","tasks":[{"id":"t","title":"t","spec":"s","touches":["t.txt"]}]}`, i))
 	}
 	addSeqGoal(t, s, `{"id":"num","title":"number","spec":"s","tasks":[{"id":"t","title":"t","spec":"s","touches":["t.txt"]}]}`)
-	addSeqGoal(t, s, `{"id":"g-8","title":"slug","spec":"s","tasks":[{"id":"t","title":"t","spec":"s","touches":["t.txt"]}]}`)
-	for _, test := range []struct{ arg, want string }{{"g-8", "g-8"}, {"G-8", "num"}} {
+	addSeqGoal(t, s, `{"id":"g-5","title":"slug","spec":"s","tasks":[{"id":"t","title":"t","spec":"s","touches":["t.txt"]}]}`)
+	for _, test := range []struct{ arg, want string }{{"g-5", "g-5"}, {"G-5", "num"}} {
 		code, out, stderr := invoke(t, dir, "status", test.arg)
 		out = strings.SplitN(out, "\n", 3)[2]
 		if code != 0 || stderr != "" || strings.Fields(strings.Split(out, "\n")[1])[1] != test.want {
 			t.Fatal(test, code, out, stderr)
 		}
 	}
-	if code, _, stderr := invoke(t, dir, "goal", "close", "g-8", "slug closed"); code != 0 {
+	if code, _, stderr := invoke(t, dir, "goal", "close", "g-5", "slug closed"); code != 0 {
 		t.Fatal(code, stderr)
 	}
-	slug, err := s.Task(context.Background(), graph.TaskRef{GoalID: "g-8", ID: "t"})
+	slug, err := s.Task(context.Background(), graph.TaskRef{GoalID: "g-5", ID: "t"})
 	number, numberErr := s.Task(context.Background(), graph.TaskRef{GoalID: "num", ID: "t"})
 	if err != nil || numberErr != nil || slug.BlockedReason != "closed: slug closed" || number.Status != graph.ReadyStatus {
 		t.Fatal(slug, number, err, numberErr)
 	}
-	if code, _, stderr := invoke(t, dir, "goal", "close", "G-8", "number closed"); code != 0 {
+	if code, _, stderr := invoke(t, dir, "goal", "close", "G-5", "number closed"); code != 0 {
 		t.Fatal(code, stderr)
 	}
 	number, err = s.Task(context.Background(), graph.TaskRef{GoalID: "num", ID: "t"})
@@ -51,10 +51,9 @@ func caseSeqArguments(t *testing.T) {
 	addSeqGoal(t, s, `{"id":"g","title":"goal","spec":"s","tasks":[{"id":"t","title":"task","spec":"s","touches":["t.txt"]},{"id":"u","title":"second","spec":"s","touches":["u.txt"]}]}`)
 	seedRun(t, s, "implement", 1)
 	for _, pair := range [][2][]string{
-		{{"status", "G-1"}, {"status", "theora-designer"}},
-		{{"status", "g-4"}, {"status", "g"}},
-		{{"usage", "G-4"}, {"usage", "g"}},
-		{{"log", "t-4"}, {"log", "g/t"}},
+		{{"status", "g-1"}, {"status", "g"}},
+		{{"usage", "G-1"}, {"usage", "g"}},
+		{{"log", "t-1"}, {"log", "g/t"}},
 	} {
 		lc, lo, le := invoke(t, dir, pair[0]...)
 		rc, ro, re := invoke(t, dir, pair[1]...)
@@ -107,7 +106,7 @@ func seqTaskAction(t *testing.T, action string) {
 		}
 		label := "g/u"
 		if numbered {
-			label = "t-5"
+			label = "t-2"
 		}
 		args := []string{"task", action, label}
 		if action == "tell" {

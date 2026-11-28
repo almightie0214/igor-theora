@@ -7,17 +7,17 @@ export type ExecutionAction = 'start' | 'stop' | 'restart' | 'auto' | 'priority'
 export type TaskAction = 'start' | 'stop' | 'restart';
 export type GroupStatus = 'pending' | 'running';
 export type ExecutionTarget = {
-  project: string; goal?: string; id?: string; seq?: number;
+  project: string; goal?: string; id?: string; seq?: number; compare?: boolean;
   execution_scope?: 'task' | 'tasks' | 'goal' | 'project' | 'priority';
   execution_control?: ExecutionControl; execution?: ExecutionState;
   targets?: readonly string[]; goals?: readonly string[];
 };
 export type Task = ExecutionTarget & {
   id: string; goal: string; title: string; status: TaskStatus;
-  project_name?: string; goal_title?: string; goal_seq?: number;
+  project_name?: string; goal_title?: string; goal_seq?: number; goal_review?: boolean;
   closed?: boolean; blocked_reason?: string;
 };
-export type Goal = { id: string; project: string; title: string; seq?: number };
+export type Goal = { id: string; project: string; title: string; seq?: number; compare?: boolean };
 export type ExecutionDecoration = { execution_pending: ExecutionAction | ''; execution_busy: boolean; execution_error: string; execution_key: string };
 export type CommandResult = { sent: boolean; accepted: boolean | null; generation: number | null; error: Error | null };
 export type GroupResult = {

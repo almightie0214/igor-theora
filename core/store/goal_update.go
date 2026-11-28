@@ -73,7 +73,7 @@ func updateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string, autoS
 	if err := checkReviewDesign(ctx, tx, old, goal); err != nil {
 		return 0, err
 	}
-	update, err := goalUpdateTasks(ctx, tx, goal.ID, tasks)
+	update, err := goalUpdateTasks(ctx, tx, goal, tasks)
 	if err != nil {
 		return 0, err
 	}
@@ -115,6 +115,7 @@ func mergeGoalPatch(ctx context.Context, tx *sql.Tx, old graph.Goal, patch graph
 		return graph.Goal{}, nil, nil, paths, err
 	}
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
+	goal.Compare = old.Compare
 	// Re-encoding rewrites whitespace and escapes; definitions retain submitted or stored JSON bytes.
 	for i := range tasks {
 		if raw, ok := defs[i]["checks"].(json.RawMessage); ok {
@@ -412,9 +413,9 @@ type goalTaskUpdate struct {
 	depsBefore            map[string][]string
 }
 
-func goalUpdateTasks(ctx context.Context, tx *sql.Tx, goal string, tasks []graph.Task) (goalTaskUpdate, error) {
+func goalUpdateTasks(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.Task) (goalTaskUpdate, error) {
 	var update goalTaskUpdate
-	stored, err := readGoalUpdateTasks(ctx, tx, goal)
+	stored, err := readGoalUpdateTasks(ctx, tx, goal.ID)
 	if err != nil {
 		return update, err
 	}
@@ -433,17 +434,18 @@ func goalUpdateTasks(ctx context.Context, tx *sql.Tx, goal string, tasks []graph
 		}
 		task.Compare = old.Compare
 		task.Status = old.Status
+		task.GoalReview = old.GoalReview
 		tasks[i] = task
 	}
 	if newTasks {
 		var started bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM runs WHERE goal_id=? AND stage='goal_review')", goal).Scan(&started); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM runs WHERE goal_id=? AND stage='goal_review')", goal.ID).Scan(&started); err != nil {
 			return update, err
 		}
 		if started {
 			return update, &graph.SpecError{Rule: "review_started", Path: "$.add", Detail: "Goal review has started; register a new Goal to add Tasks"}
 		}
-		tasks, update.reviewEdges = extendGoalReview(tasks, stored)
+		tasks, update.reviewEdges = extendGoalReview(goal, tasks, stored)
 	}
 	update.tasks = tasks
 	update.stored = stored
@@ -468,10 +470,17 @@ func readGoalUpdateTasks(ctx context.Context, tx *sql.Tx, goal string) (map[stri
 	return stored, rows.Err()
 }
 
-func extendGoalReview(tasks []graph.Task, stored map[string]graph.Task) ([]graph.Task, []graph.Edge) {
-	review, exists := stored["goal-review"]
+func extendGoalReview(goal graph.Goal, tasks []graph.Task, stored map[string]graph.Task) ([]graph.Task, []graph.Edge) {
+	var review graph.Task
+	exists := false
+	for _, task := range stored {
+		if task.GoalReview {
+			review, exists = task, true
+			break
+		}
+	}
 	if !exists {
-		return graph.WithGoalReview(tasks, nil, lang.Text(lang.Current(), "Goal 최종 검토"))
+		return graph.WithGoalReview(goal, tasks, nil, lang.Text(lang.Current(), "Goal 최종 검토"))
 	}
 	if review.Status == graph.Done {
 		return tasks, nil
@@ -480,13 +489,13 @@ func extendGoalReview(tasks []graph.Task, stored map[string]graph.Task) ([]graph
 	var edges []graph.Edge
 	index := 0
 	for i, task := range tasks {
-		if task.ID == "goal-review" {
+		if task.GoalReview {
 			index = i
 			continue
 		}
 		others = append(others, task)
 		if _, exists := stored[task.ID]; !exists {
-			edges = append(edges, graph.Edge{GoalID: task.GoalID, FromGoal: task.GoalID, From: task.ID, To: "goal-review"})
+			edges = append(edges, graph.Edge{GoalID: task.GoalID, FromGoal: task.GoalID, From: task.ID, To: review.ID})
 		}
 	}
 	tasks[index].Touches, tasks[index].Allowed = graph.GoalReviewPaths(others)
@@ -596,7 +605,7 @@ func checkPrerequisiteTarget(task graph.Task, added, automatic bool) error {
 	if added || automatic {
 		return nil
 	}
-	if task.ID == "goal-review" || task.Status == graph.Done || task.Compare != "" {
+	if task.GoalReview || task.Status == graph.Done || task.Compare != "" {
 		return &graph.SpecError{Rule: "deps_changed", Path: task.ID + ".deps", Detail: fmt.Sprintf("cannot change dependencies of %s (%s)", task.ID, task.Status)}
 	}
 	return nil

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -26,16 +27,71 @@ func (a designActions) SaveDraft(args agent.DraftArguments) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	line, err := a.e.draftWidthLine(a.ctx, goal, tasks, edges)
+	if err != nil {
+		return "", err
+	}
 	draftID, revision, err := a.e.deps.Store.SaveDesignTurnDraft(a.ctx, a.chat, a.turn, args.ID, card, a.e.deps.Clock.Now())
 	if err != nil {
 		return "", err
 	}
-	width := graph.GraphWidth(goal.ID, tasks, edges)
+	return fmt.Sprintf("saved %s revision %d: %s tasks %d edges %d\n%s%s", draftID, revision, goal.ID, len(tasks), len(edges), line, warnings), nil
+}
+
+func (e *Engine) draftWidthLine(ctx context.Context, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) (string, error) {
+	refs := draftReviewRefs(goal.ID, tasks, edges)
+	var review map[string]bool
+	if len(refs) > 0 {
+		var err error
+		review, err = e.deps.Store.ReviewTasks(ctx, refs)
+		if err != nil {
+			return "", err
+		}
+	}
+	localTasks := append([]graph.Task(nil), tasks...)
+	for i := range localTasks {
+		if review[goal.ID+"/"+localTasks[i].ID] {
+			localTasks[i].GoalReview = true
+		}
+	}
+	localEdges := append([]graph.Edge(nil), edges...)
+	for i := range localEdges {
+		if src := localEdges[i].SourceGoal(); src != goal.ID && review[src+"/"+localEdges[i].From] {
+			localEdges[i].FromReview = true
+		}
+	}
+	width := graph.GraphWidth(goal.ID, localTasks, localEdges)
 	line := width.String()
 	if width.Warn() {
 		line = "warning: " + line
 	}
-	return fmt.Sprintf("saved %s revision %d: %s tasks %d edges %d\n%s%s", draftID, revision, goal.ID, len(tasks), len(edges), line, warnings), nil
+	return line, nil
+}
+
+func draftReviewRefs(goalID string, tasks []graph.Task, edges []graph.Edge) []graph.TaskRef {
+	seen := make(map[taskKey]bool)
+	var refs []graph.TaskRef
+	add := func(g, id string) {
+		if g == "" || id == "" {
+			return
+		}
+		k := taskKey{g, id}
+		if !seen[k] {
+			seen[k] = true
+			refs = append(refs, graph.TaskRef{GoalID: g, ID: id})
+		}
+	}
+	for _, task := range tasks {
+		if !task.GoalReview {
+			add(goalID, task.ID)
+		}
+	}
+	for _, edge := range edges {
+		if src := edge.SourceGoal(); src != goalID {
+			add(src, edge.From)
+		}
+	}
+	return refs
 }
 
 func (a designActions) mergeDraft(args agent.DraftArguments) (string, json.RawMessage, error) {

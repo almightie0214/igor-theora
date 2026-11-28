@@ -63,6 +63,7 @@ func checkDraftRegistration(t *testing.T, mode string) {
 	if mode == "duplicate" {
 		g, tasks, edges, err := graph.ParseGoalSpec([]byte(briefJSON(card)))
 		designOK(t, err)
+		g.Compare = true
 		designOK(t, f.db.AddGoal(f.ctx, g, tasks, edges))
 	}
 	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {

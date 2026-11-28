@@ -13,7 +13,7 @@ test('opens Goal progress detail in place, synchronizes keyboard tabs and raw, a
   await page.goto(`/goal/${goal}`);
   const area = progress(page);
   await expect(area.getByRole('heading', { name: goalTitle, exact: true })).toBeVisible();
-  const opener = area.getByRole('link', { name: 'T-4', exact: true });
+  const opener = area.getByRole('link', { name: 'T-1', exact: true });
   await opener.click();
   const frame = detail(page);
   await expect(frame.getByRole('heading', { name: taskTitle, exact: true })).toBeVisible();
@@ -64,7 +64,7 @@ test('keeps Goal progress DOM, expansion and scroll through browser back and for
   await scroll.evaluate(node => { node.scrollTop = Math.min(40, node.scrollHeight - node.clientHeight); });
   const before = await scroll.evaluate(node => node.scrollTop);
   expect(before).toBeGreaterThan(0);
-  const opener = area.getByRole('link', { name: 'T-4', exact: true });
+  const opener = area.getByRole('link', { name: 'T-1', exact: true });
   await opener.click();
   await expect(detail(page).getByRole('heading', { name: taskTitle, exact: true })).toBeVisible();
   await page.goBack();
@@ -94,7 +94,7 @@ test('preserves detail draft, open disclosure and scroll through pane arrows and
   await expect(area.getByRole('heading', { name: goalTitle, exact: true })).toBeHidden();
   await page.keyboard.press('ArrowLeft');
   await expect(progressTab).toBeFocused();
-  await area.getByRole('link', { name: 'T-4', exact: true }).click();
+  await area.getByRole('link', { name: 'T-1', exact: true }).click();
   const frame = detail(page);
   await expect(frame.getByRole('heading', { name: taskTitle, exact: true })).toBeVisible();
   await frame.getByRole('button', { name: '답변 · 지시', exact: true }).click();

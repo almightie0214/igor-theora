@@ -14,6 +14,7 @@ type Goal struct {
 	Seq             int
 	Priority        int
 	Stopped         bool
+	Compare         bool
 }
 
 type Task struct {
@@ -34,10 +35,12 @@ type Task struct {
 	Seq                         int
 	Compare                     string
 	Reverts                     string
+	GoalReview                  bool
 }
 
 type Edge struct {
 	GoalID, FromGoal, From, To string
+	FromReview                 bool
 }
 
 func (e Edge) SourceGoal() string {
@@ -52,6 +55,7 @@ type TaskRef struct {
 	Touches    []string
 	Isolated   bool
 	Pair       string
+	GoalReview bool
 }
 
 type taskKey struct{ goal, id string }

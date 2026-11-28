@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -174,7 +173,14 @@ func (s *Store) SetExecutionAutoStart(ctx context.Context, enabled bool, expecte
 
 // insertTask already holds the writer lock; never expand to prerequisites or existing Tasks, including a selected Goal review's new inputs.
 func selectRegisteredTask(ctx context.Context, tx *sql.Tx, task graph.Task) error {
-	if task.Compare != "" || strings.HasPrefix(task.GoalID, "theora-") {
+	if task.Compare != "" || ReservedGoal(task.GoalID) {
+		return nil
+	}
+	var compare bool
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT compare FROM goals WHERE id=?),0)`, task.GoalID).Scan(&compare); err != nil {
+		return fmt.Errorf("read registration compare flag: %w", err)
+	}
+	if compare {
 		return nil
 	}
 	var enabled bool
@@ -254,7 +260,7 @@ func clearReopenedSelection(ctx context.Context, tx *sql.Tx, task graph.Task) er
 }
 
 func executionSnapshot(ctx context.Context, tx *sql.Tx) ([]graph.Task, []graph.Edge, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE compare='' AND substr(goal_id,1,7)<>'theora-' ORDER BY seq,goal_id,id")
+	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE compare='' AND goal_id IN (SELECT id FROM goals WHERE compare=0 AND id NOT IN "+reservedGoals+") ORDER BY seq,goal_id,id")
 	if err != nil {
 		return nil, nil, fmt.Errorf("query execution tasks: %w", err)
 	}

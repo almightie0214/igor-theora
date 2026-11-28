@@ -338,7 +338,7 @@ func casePublishedRanges(t *testing.T) {
 			if found && (span.From != from || span.To != to) {
 				t.Fatalf("wrong publication range: %+v", span)
 			}
-			_, _, reviewErr := f.e.goalReviewPacket(f.ctx, graph.Goal{ID: "source"}, to, nil)
+			_, _, reviewErr := f.e.goalReviewPacket(f.ctx, graph.Goal{ID: "source"}, graph.Task{GoalID: "source", ID: "goal-review", GoalReview: true}, to)
 			if (reviewErr != nil) != (kind == "absent" || kind == "mismatch") {
 				t.Fatalf("Goal review range validation: %v", reviewErr)
 			}

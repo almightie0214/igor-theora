@@ -378,7 +378,7 @@ func (e *Engine) switchCandidates(ctx context.Context, candidates []graph.TaskRe
 	}
 	var out []graph.TaskRef
 	for _, r := range candidates {
-		if r.ID == "goal-review" {
+		if r.GoalReview {
 			e.switchHeld = append(e.switchHeld, r.GoalID+"/"+r.ID)
 			continue
 		}

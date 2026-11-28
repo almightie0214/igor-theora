@@ -12,9 +12,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-const DesignGoal = "theora-designer"
-const DesignTask = "designer"
-const reservedGoals = "('theora-designer','theora-retro','theora-lanes','theora-check','theora-wiki')"
+const DesignGoal = "-1"
+const DesignTask = "-1"
+const reservedGoals = "('-1','-2','-3','-4','-5')"
 
 // ReservedGoal reports whether id is an internal non-user Goal key.
 func ReservedGoal(id string) bool {

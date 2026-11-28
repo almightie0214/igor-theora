@@ -8,23 +8,23 @@ import (
 
 const reviewTouchLimit = 50
 
-func WithGoalReview(tasks []Task, edges []Edge, title string) ([]Task, []Edge) {
-	if len(tasks) < 2 || strings.HasPrefix(tasks[0].GoalID, "theora-") {
+func WithGoalReview(goal Goal, tasks []Task, edges []Edge, title string) ([]Task, []Edge) {
+	if goal.Compare || len(tasks) < 2 {
 		return tasks, edges
 	}
 	for _, task := range tasks {
-		if task.ID == "goal-review" {
+		if task.GoalReview || task.Compare != "" {
 			return tasks, edges
 		}
 	}
 	touches, allowed := GoalReviewPaths(tasks)
-	goal := tasks[0].GoalID
+	goalID := tasks[0].GoalID
 	links := append([]Edge(nil), edges...)
 	for _, task := range tasks {
-		links = append(links, Edge{GoalID: goal, From: task.ID, To: "goal-review"})
+		links = append(links, Edge{GoalID: goalID, From: task.ID, To: "goal-review"})
 	}
 	out := append([]Task(nil), tasks...)
-	out = append(out, Task{GoalID: goal, ID: "goal-review", Title: title, Spec: "이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.", Status: Pending, Touches: touches, Allowed: allowed})
+	out = append(out, Task{GoalID: goalID, ID: "goal-review", Title: title, Spec: "이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.", Status: Pending, Touches: touches, Allowed: allowed, GoalReview: true})
 	return out, links
 }
 

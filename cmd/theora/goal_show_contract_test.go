@@ -53,9 +53,9 @@ func caseGoalShowPrintsCard(t *testing.T) {
 	checkShownGoal(t, s, goal, output)
 	checkShownDesign(t, dir, s)
 	for _, args := range [][]string{
-		{"goal", "show", "missing"}, {"goal", "show", "theora-designer"},
+		{"goal", "show", "missing"}, {"goal", "show", store.DesignGoal},
 		{"goal", "show"}, {"goal", "show", "g", "extra"}, {"goal", "show", "g", "--raw"},
-		{"goal", "show", "missing", "--design"}, {"goal", "show", "theora-designer", "--design"},
+		{"goal", "show", "missing", "--design"}, {"goal", "show", store.DesignGoal, "--design"},
 		{"goal", "show", "--design"}, {"goal", "show", "g", "extra", "--design"},
 		{"status", "--design"}, {"goal", "update", "patch.json", "--design"},
 	} {

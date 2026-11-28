@@ -141,7 +141,7 @@ func caseComparisonStartOldDatabase(t *testing.T) {
 			designOK(t, err)
 			goal := "theora-compare-test"
 			ref := graph.TaskRef{GoalID: goal, ID: "arm"}
-			designOK(t, s.AddGoal(ctx, graph.Goal{ID: goal}, []graph.Task{{GoalID: goal, ID: "arm", Compare: `{"pair":1}`, Status: graph.ReadyStatus}}, nil))
+			designOK(t, s.AddGoal(ctx, graph.Goal{ID: goal, Compare: true}, []graph.Task{{GoalID: goal, ID: "arm", Compare: `{"pair":1}`, Status: graph.ReadyStatus}}, nil))
 			designOK(t, s.Close())
 			projectionSQL(t, entry.Path, `ALTER TABLE run_control ADD COLUMN mode TEXT NOT NULL DEFAULT 'running';
 ALTER TABLE run_control ADD COLUMN target TEXT NOT NULL DEFAULT '';

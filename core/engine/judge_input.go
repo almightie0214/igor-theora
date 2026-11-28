@@ -80,7 +80,7 @@ func judgeFindings(runs []store.Run, a *attemptState) ([]agent.Finding, *judgeSo
 		return nil, nil, err
 	}
 	var goalRun *store.Run
-	if a.task.ID == "goal-review" {
+	if a.task.GoalReview {
 		goalRun = judgeGoalRun(runs, a.runID)
 	}
 	if taskRun != nil && (goalRun == nil || taskRun.ID > goalRun.ID) {

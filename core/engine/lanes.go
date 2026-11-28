@@ -149,7 +149,7 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	}
 	packet.Lane = &agent.LanePacket{Index: lane.index, Count: len(lanes), Brief: lanes[lane.index-1].Brief, Paths: lane.paths, Others: others}
 	spec.Packet = agent.BuildPacket(packet)
-	if a.task.ID == "goal-review" && a.goalAssetText != "" {
+	if a.task.GoalReview && a.goalAssetText != "" {
 		spec.Packet += a.goalAssetText
 	}
 	fillAllowed(&spec, lane.paths)

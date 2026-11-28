@@ -118,8 +118,8 @@ it('keeps the close reason, open dialog and focus through rows, and sends nothin
 it('keeps reserved engine Goals readable without exposing execution or destructive writes', async () => {
   const f = screenFixture(), id = 'theora-internal';
   history.replaceState({}, '', `/goal/${id}?project=B`);
-  f.goals[`B/${id}`] = { ...head(id, 'B'), status: 'done' };
-  f.tasks[`B/${id}`] = [{ ...task('t', id, 'B'), status: 'done' }];
+  f.goals[`B/${id}`] = { ...head(id, 'B'), status: 'done', compare: true };
+  f.tasks[`B/${id}`] = [{ ...task('t', id, 'B'), status: 'done', compare: true }];
   f.seed('B', { goals: [f.goals[`B/${id}`]], tasks: f.tasks[`B/${id}`] }); f.mount();
   await screen.findByRole('button', { name: `B ${id} t` });
   await userEvent.setup().click(screen.getByRole('button', { name: 'Goal 메뉴' }));

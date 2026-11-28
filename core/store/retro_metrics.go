@@ -23,14 +23,15 @@ type Metric struct {
 }
 
 type retroTask struct {
-	key     string
-	seq     int64
-	done    bool
-	merged  string
-	created time.Time
-	touches []string
-	deps    []string
-	runs    []Run
+	key      string
+	seq      int64
+	done     bool
+	excluded bool
+	merged   string
+	created  time.Time
+	touches  []string
+	deps     []string
+	runs     []Run
 }
 
 type retroResult struct {
@@ -57,6 +58,7 @@ type retroResult struct {
 
 type retroGoal struct {
 	id, defect string
+	compare    bool
 	created    time.Time
 }
 
@@ -118,18 +120,19 @@ func (s *Store) RetroMetrics(ctx context.Context, since, until time.Time, shared
 }
 
 func (h *retroHistory) readTasks(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `SELECT goal_id,id,COALESCE(seq,0),status,COALESCE(merged_commit,''),created_at,touches FROM tasks`)
+	rows, err := tx.QueryContext(ctx, `SELECT t.goal_id,t.id,COALESCE(t.seq,0),t.status,COALESCE(t.merged_commit,''),t.created_at,t.touches,g.compare,t.compare<>'' FROM tasks t JOIN goals g ON g.id=t.goal_id`)
 	if err != nil {
 		return fmt.Errorf("query retro tasks: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var goal, id, status, created, touches string
+		var goalCompare, taskCompare bool
 		task := &retroTask{}
-		if err := rows.Scan(&goal, &id, &task.seq, &status, &task.merged, &created, &touches); err != nil {
+		if err := rows.Scan(&goal, &id, &task.seq, &status, &task.merged, &created, &touches, &goalCompare, &taskCompare); err != nil {
 			return err
 		}
-		task.key, task.done = goal+"/"+id, status == "done"
+		task.key, task.done, task.excluded = goal+"/"+id, status == "done", ReservedGoal(goal) || goalCompare || taskCompare
 		if task.created, err = time.Parse(time.RFC3339, created); err != nil {
 			return fmt.Errorf("retro task %s creation: %w", task.key, err)
 		}
@@ -142,7 +145,7 @@ func (h *retroHistory) readTasks(ctx context.Context, tx *sql.Tx) error {
 }
 
 func (h *retroHistory) readGoals(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id,created_at,defect_of FROM goals WHERE defect_of<>''`)
+	rows, err := tx.QueryContext(ctx, `SELECT id,created_at,defect_of,compare FROM goals WHERE defect_of<>''`)
 	if err != nil {
 		return fmt.Errorf("query retro goals: %w", err)
 	}
@@ -150,7 +153,7 @@ func (h *retroHistory) readGoals(ctx context.Context, tx *sql.Tx) error {
 	for rows.Next() {
 		var goal retroGoal
 		var created string
-		if err := rows.Scan(&goal.id, &created, &goal.defect); err != nil {
+		if err := rows.Scan(&goal.id, &created, &goal.defect, &goal.compare); err != nil {
 			return err
 		}
 		if goal.created, err = time.Parse(time.RFC3339, created); err != nil {
@@ -209,7 +212,7 @@ func (h *retroHistory) readEdges(ctx context.Context, tx *sql.Tx) error {
 func (m Metrics) contains(at time.Time) bool {
 	return !at.IsZero() && !at.Before(m.Since) && at.Before(m.Until)
 }
-func (t *retroTask) reserved() bool { return strings.HasPrefix(t.key, "theora-") }
+func (t *retroTask) reserved() bool { return t.excluded }
 
 func (m Metrics) put(name string, value float64, ids ...int64) {
 	m.Values[name] = Metric{Value: value, Runs: append([]int64{}, ids...)}

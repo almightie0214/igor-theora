@@ -231,10 +231,9 @@ func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat s
 	if err != nil {
 		return "", err
 	}
-	width := graph.GraphWidth(goal.ID, tasks, edges)
-	widthLine := width.String()
-	if width.Warn() {
-		widthLine = "warning: " + widthLine
+	widthLine, err := e.draftWidthLine(ctx, goal, tasks, edges)
+	if err != nil {
+		return "", err
 	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "# Design review\nREVIEW-PROTOCOL 0절의 설계 리뷰다. diff는 없다. 아래 판본만 판정한다.\nchat %d, 초안 %s r%d, main %.12s\n지금: %s\n\n# Graph width\n초안 %s r%d (엔진 계산)\n%s\n\n# Design\n%s\n\n# Goal card\n%s\n\n# Open tasks\n", chat.ID, chat.DraftID, chat.Revision, a.base, e.deps.Clock.Now().Format(time.RFC3339), chat.DraftID, chat.Revision, widthLine, goal.Design, data)

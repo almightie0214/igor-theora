@@ -375,8 +375,8 @@ func bubbleCaseCheckRunEvidence(t *testing.T) {
 		}
 		return codex.Response{}, errors.New("unexpected checker request")
 	})
-	if _, err := f.db.Task(f.ctx, checkRef()); !errors.Is(err, store.ErrTaskNotFound) {
-		t.Fatalf("premature reserved task: %v", err)
+	if task, err := f.db.Task(f.ctx, checkRef()); err != nil || task.Seq != -4 {
+		t.Fatalf("seeded reserved check task missing: %+v %v", task, err)
 	}
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)

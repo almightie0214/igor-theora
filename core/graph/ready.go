@@ -62,7 +62,7 @@ func ExclusionTouches(task Task) []string {
 }
 
 func taskRef(task Task) TaskRef {
-	r := TaskRef{GoalID: task.GoalID, ID: task.ID, Touches: ExclusionTouches(task), Isolated: task.Compare != ""}
+	r := TaskRef{GoalID: task.GoalID, ID: task.ID, Touches: ExclusionTouches(task), Isolated: task.Compare != "", GoalReview: task.GoalReview}
 	if r.Isolated {
 		var meta struct {
 			Pair int `json:"pair"`

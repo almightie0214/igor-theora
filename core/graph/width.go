@@ -17,12 +17,12 @@ func GraphWidth(goal string, tasks []Task, edges []Edge) Width {
 		incoming[edge.To] = true
 		if edge.SourceGoal() == goal {
 			localEdges = append(localEdges, edge)
-		} else if edge.From == "goal-review" {
+		} else if edge.FromReview {
 			width.ReviewDeps++
 		}
 	}
 	for _, task := range tasks {
-		if task.ID == "goal-review" {
+		if task.GoalReview {
 			continue
 		}
 		localTasks = append(localTasks, task)

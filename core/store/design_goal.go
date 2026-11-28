@@ -4,14 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func DesignGoalUpdatable(id string) bool {
-	return !strings.HasPrefix(id, "theora-")
+func DesignGoalUpdatable(goal graph.Goal) bool {
+	return !ReservedGoal(goal.ID) && !goal.Compare
 }
 
 func writeDesignGoal(ctx context.Context, tx *sql.Tx, chat int64, body []byte) (string, error) {
@@ -19,11 +19,13 @@ func writeDesignGoal(ctx context.Context, tx *sql.Tx, chat int64, body []byte) (
 	if err != nil {
 		return "", err
 	}
-	var exists bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM goals WHERE id=?)`, goal.ID).Scan(&exists); err != nil {
+	var compare bool
+	err = tx.QueryRowContext(ctx, `SELECT compare FROM goals WHERE id=?`, goal.ID).Scan(&compare)
+	exists := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	if !exists || !DesignGoalUpdatable(goal.ID) {
+	if !exists || !DesignGoalUpdatable(graph.Goal{ID: goal.ID, Compare: compare}) {
 		if err := addGoalTx(ctx, tx, goal, tasks, edges, false); err != nil {
 			return "", err
 		}
@@ -105,7 +107,11 @@ func startDesignTasks(ctx context.Context, tx *sql.Tx, goal string, before map[s
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&generation); err != nil {
 		return false, err
 	}
-	if !DesignGoalUpdatable(goal) {
+	var compare bool
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT compare FROM goals WHERE id=?),0)`, goal).Scan(&compare); err != nil {
+		return false, err
+	}
+	if !DesignGoalUpdatable(graph.Goal{ID: goal, Compare: compare}) {
 		return false, nil
 	}
 	tasks, edges, err := executionSnapshot(ctx, tx)

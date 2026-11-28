@@ -102,7 +102,7 @@ func checkEventSummaryUsage(t *testing.T) {
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)
-	chatID, err := s.StartRun(t.Context(), store.Run{GoalID: "theora-designer", TaskID: "designer", Stage: "design", StartedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
+	chatID, err := s.StartRun(t.Context(), store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
 	designOK(t, err)
 	cases := []struct{ payload, usage, title string }{
 		{`{"Usage":{"Input":26000,"CachedInput":8676,"Output":30,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":8700,"PrevInputKnown":true}}`, "입력 26k · 히트 33.4% · 재사용 100% · 출력 30", "입력 26,000 · 캐시 읽기 8,676 · 직전 입력 8,700 · 출력 30"},

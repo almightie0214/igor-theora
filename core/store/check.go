@@ -4,48 +4,29 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 	"time"
 )
 
-const CheckGoal = "theora-check"
-const CheckTask = "check"
+const CheckGoal = "-4"
+const CheckTask = "-4"
 
 func (s *Store) StartCheckRun(ctx context.Context, run Run) (int64, error) {
 	run.GoalID, run.TaskID, run.Stage = CheckGoal, CheckTask, "check"
-	return s.startSideRun(ctx, run, "Landing checks", "Reserved for landing checks")
+	return s.startSideRun(ctx, run)
 }
 
-func (s *Store) startSideRun(ctx context.Context, run Run, title, spec string) (id int64, err error) {
+func (s *Store) startSideRun(ctx context.Context, run Run) (id int64, err error) {
 	if err := checkSideRunStart(run); err != nil {
 		return 0, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("begin %s run: %w", run.Stage, err)
-	}
-	defer rollback(tx, &err)
-	at := timestamp(run.StartedAt)
-	if _, err = tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,seq,created_at)
- SELECT ?,?,?,COALESCE(MAX(seq),0)+1,? FROM goals WHERE true ON CONFLICT(id) DO NOTHING`, run.GoalID, title, spec, at); err != nil {
-		return 0, fmt.Errorf("insert %s goal: %w", run.Stage, err)
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,status,blocked_reason,seq,created_at,updated_at)
- SELECT ?,?,?,?,'blocked',?,COALESCE(MAX(seq),0)+1,?,? FROM tasks WHERE true
- ON CONFLICT(goal_id,id) DO NOTHING`, run.GoalID, run.TaskID, title, spec, "closed: "+strings.ToLower(spec), at, at); err != nil {
-		return 0, fmt.Errorf("insert %s task: %w", run.Stage, err)
-	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at,worktree,base_commit,candidate_commit,merged_commit,parent_run)
- VALUES(?,?,?,?,?,'running',?,NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,0))`, run.GoalID, run.TaskID, run.Attempt, run.Round, run.Stage, at, run.Worktree, run.BaseCommit, run.CandidateCommit, run.MergedCommit, run.ParentRun)
+	result, err := s.db.ExecContext(ctx, `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at,worktree,base_commit,candidate_commit,merged_commit,parent_run)
+ VALUES(?,?,?,?,?,'running',?,NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,0))`, run.GoalID, run.TaskID, run.Attempt, run.Round, run.Stage, timestamp(run.StartedAt), run.Worktree, run.BaseCommit, run.CandidateCommit, run.MergedCommit, run.ParentRun)
 	if err != nil {
 		return 0, fmt.Errorf("start %s run: %w", run.Stage, err)
 	}
 	id, err = result.LastInsertId()
 	if err != nil {
 		return 0, fmt.Errorf("read %s run id: %w", run.Stage, err)
-	}
-	if err = tx.Commit(); err != nil {
-		return 0, fmt.Errorf("commit %s run: %w", run.Stage, err)
 	}
 	return id, nil
 }

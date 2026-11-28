@@ -314,11 +314,12 @@ func buildGoalReviewSpecForTest(t *testing.T, f *fixture) (*attemptState, agent.
 	if err != nil {
 		t.Fatal(err)
 	}
-	packet, merges, err := f.e.goalReviewPacket(f.ctx, goal, f.head(), nil)
+	reviewTask := f.task("goal-review")
+	packet, merges, err := f.e.goalReviewPacket(f.ctx, goal, reviewTask, f.head())
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &attemptState{task: f.task("goal-review"), stage: "goal_review", goalMerges: merges}
+	a := &attemptState{task: reviewTask, stage: "goal_review", goalMerges: merges}
 	assets, assetRoot, err := f.e.goalReviewAssets(f.ctx, a)
 	if err != nil {
 		t.Fatal(err)
@@ -702,11 +703,12 @@ func checkGoalReviewIndexPerformance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	packet, merges, err := f.e.goalReviewPacket(f.ctx, goal, f.head(), nil)
+	reviewTask := f.task("goal-review")
+	packet, merges, err := f.e.goalReviewPacket(f.ctx, goal, reviewTask, f.head())
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &attemptState{task: f.task("goal-review"), goalMerges: merges}
+	a := &attemptState{task: reviewTask, goalMerges: merges}
 	if _, _, err := f.e.goalReviewAssets(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}

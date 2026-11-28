@@ -42,10 +42,10 @@ func addGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.T
 	if err != nil {
 		return err
 	}
-	tasks, edges = graph.WithGoalReview(tasks, edges, lang.Text(lang.Current(), "Goal 최종 검토"))
+	tasks, edges = graph.WithGoalReview(goal, tasks, edges, lang.Text(lang.Current(), "Goal 최종 검토"))
 	now := timestamp(time.Now())
-	if _, err := tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,defect_of,design,issue,related_goals,seq,created_at,stopped) SELECT ?,?,?,?,?,?,?,?,COALESCE(MAX(seq),0)+1,?,
-		CASE WHEN ? THEN 1 ELSE 0 END FROM goals`, goal.ID, goal.Title, goal.Spec, goal.Summary, goal.DefectOf, goal.Design, goal.Issue, related, now, strings.HasPrefix(goal.ID, "theora-compare-")); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,defect_of,design,issue,related_goals,seq,created_at,stopped,compare) SELECT ?,?,?,?,?,?,?,?,COALESCE(MAX(seq),0)+1,?,
+		CASE WHEN ? THEN 1 ELSE 0 END,CASE WHEN ? THEN 1 ELSE 0 END FROM goals WHERE seq > 0`, goal.ID, goal.Title, goal.Spec, goal.Summary, goal.DefectOf, goal.Design, goal.Issue, related, now, goal.Compare, goal.Compare); err != nil {
 		return fmt.Errorf("insert goal: %w", err)
 	}
 	if err := checkGoalDependencies(ctx, tx, tasks, edges); err != nil {
@@ -86,8 +86,8 @@ func insertTask(ctx context.Context, tx *sql.Tx, task graph.Task, now string, au
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,allowed,status,attempt,blocked_reason,merged_commit,brief,compare,reverts,checks,seq,created_at,updated_at)
-		SELECT ?,?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?,?,?,COALESCE(MAX(seq),0)+1,?,? FROM tasks`, task.GoalID, task.ID, task.Title, task.Spec, string(data), string(allowed), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, task.Brief, task.Compare, task.Reverts, checks, now, now)
+	_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,allowed,status,attempt,blocked_reason,merged_commit,brief,compare,reverts,checks,goal_review,seq,created_at,updated_at)
+		SELECT ?,?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?,?,?,?,COALESCE(MAX(seq),0)+1,?,? FROM tasks WHERE seq > 0`, task.GoalID, task.ID, task.Title, task.Spec, string(data), string(allowed), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, task.Brief, task.Compare, task.Reverts, checks, task.GoalReview, now, now)
 	if err != nil {
 		return fmt.Errorf("insert task %s: %w", task.ID, err)
 	}
@@ -186,15 +186,15 @@ func encodeTaskChecks(task graph.Task) (string, error) {
 	return string(data), nil
 }
 
-const goalColumns = "id,title,spec,summary,defect_of,seq,design,issue,stopped,priority,related_goals"
-const taskBaseColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare,reverts,checks"
-const goalListColumns = "id,title,'',summary,defect_of,seq,'',issue,stopped,priority,related_goals"
+const goalColumns = "id,title,spec,summary,defect_of,seq,design,issue,stopped,priority,related_goals,compare"
+const taskBaseColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare,reverts,checks,goal_review"
+const goalListColumns = "id,title,'',summary,defect_of,seq,'',issue,stopped,priority,related_goals,compare"
 const taskPauseColumn = ",CASE WHEN status='paused' THEN COALESCE(NULLIF(pause_reason,''),'user_stop') ELSE '' END"
 const taskClaimColumns = `,(SELECT json_group_array(path) FROM task_claims c WHERE c.goal_id=tasks.goal_id AND c.task_id=tasks.id),
  CASE WHEN status='running' THEN EXISTS(SELECT 1 FROM task_claims c WHERE c.goal_id=tasks.goal_id AND c.task_id=tasks.id AND c.restart_attempt=tasks.attempt) ELSE 0 END`
 const taskColumns = taskBaseColumns + taskPauseColumn + taskClaimColumns
 const taskListPrefix = "goal_id,id,title,'',status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,'',"
-const taskListSuffix = ",compare,reverts,'[]'" + taskPauseColumn + taskClaimColumns
+const taskListSuffix = ",compare,reverts,'[]',goal_review" + taskPauseColumn + taskClaimColumns
 const taskListColumns = taskListPrefix + "'[]'" + taskListSuffix
 const taskUnfinishedColumns = taskListPrefix + "allowed" + taskListSuffix
 const taskGraphSQL = " FROM tasks WHERE goal_id NOT IN " + reservedGoals + " ORDER BY goal_id,id"
@@ -203,7 +203,7 @@ const edgeGraphSQL = "SELECT goal_id,from_goal,from_task,to_task FROM task_edges
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 	var task graph.Task
 	var touches, allowed, claims string
-	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq, &task.Brief, &allowed, &task.Compare, &task.Reverts, &task.ChecksRaw, &task.PauseReason, &claims, &task.ClaimRestart); err != nil {
+	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq, &task.Brief, &allowed, &task.Compare, &task.Reverts, &task.ChecksRaw, &task.GoalReview, &task.PauseReason, &claims, &task.ClaimRestart); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return task, fmt.Errorf("read task: %w", ErrTaskNotFound)
 		}

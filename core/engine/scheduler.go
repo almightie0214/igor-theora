@@ -232,7 +232,7 @@ func (e *Engine) startEligible(ctx context.Context, r graph.TaskRef, selection b
 }
 
 func (e *Engine) startTask(ctx context.Context, task graph.Task) error {
-	if e.pendingSwitch() && task.ID == "goal-review" {
+	if e.pendingSwitch() && task.GoalReview {
 		return nil
 	}
 	if task.Status == graph.Paused {

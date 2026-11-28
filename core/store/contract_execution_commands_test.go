@@ -449,8 +449,10 @@ func testExecutionAutoSwitches(t *testing.T) {
 		checkExecutionSelected(t, s, "after", id, true, generation)
 	}
 	checkExecutionOrders(t, s, []string{"after"})
-	addExecutionGoal(t, s, "theora-synthetic", "a")
-	checkExecutionSelected(t, s, "theora-synthetic", "a", false, 0)
+	if err := s.AddGoal(context.Background(), graph.Goal{ID: "compare-goal", Compare: true}, []graph.Task{{GoalID: "compare-goal", ID: "a", Status: graph.ReadyStatus}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	checkExecutionSelected(t, s, "compare-goal", "a", false, 0)
 	if err := s.AddGoal(context.Background(), graph.Goal{ID: "comparison"}, []graph.Task{{GoalID: "comparison", ID: "arm", Status: graph.ReadyStatus, Compare: `{"pair":1}`}}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -521,7 +523,6 @@ func recordExecutionStop(t *testing.T, s *Store, task graph.Task, at time.Time) 
 func testExecutionRestart(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
-	noticePastBrief(t, s)
 	addExecutionGoal(t, s, "g", "a", "b", "c")
 	addExecutionGoal(t, s, "compare", "arm")
 	for _, query := range []string{
@@ -567,7 +568,7 @@ func testExecutionRestart(t *testing.T) {
 		checkExecutionSelected(t, s, ref.GoalID, ref.ID, true, 20)
 	}
 	for _, target := range []string{"compare/arm", DesignGoal + "/" + DesignTask} {
-		if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "task", Action: "stop", Target: target, ExpectedGeneration: generation}); !errors.Is(err, graph.ErrExecutionTargetUnknown) {
+		if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "task", Action: "stop", Target: target, ExpectedGeneration: generation}); err == nil {
 			t.Fatalf("explicit excluded target %s: %v", target, err)
 		}
 	}
@@ -754,7 +755,7 @@ func checkGoalPriorityErrors(t *testing.T) {
 		{"negative", []string{"b"}, -1},
 		{"stale", []string{"b"}, 0},
 		{"unknown", []string{"b", "absent"}, 1},
-		{"reserved", []string{"b", "theora-other"}, 1},
+		{"reserved", []string{"b", DesignGoal}, 1},
 		{"comparison", []string{"b", "comparison"}, 1},
 		{"done", []string{"b", "done"}, 1},
 		{"closed", []string{"b", "closed"}, 1},

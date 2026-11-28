@@ -3,12 +3,11 @@ package store
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 )
 
 func (m Metrics) missedMetrics(h retroHistory) error {
 	for _, goal := range h.goals {
-		if strings.HasPrefix(goal.id, "theora-") || !m.contains(goal.created) {
+		if ReservedGoal(goal.id) || goal.compare || !m.contains(goal.created) {
 			continue
 		}
 		var id int64

@@ -316,7 +316,10 @@ func checkRetroTaskMetrics(t *testing.T) {
 		retroTaskRow(t, s, "g", "work", "done", 1, `["core/"]`)
 		retroTaskRow(t, s, "g", "review-only", "done", 2, `["docs/"]`)
 		retroTaskRow(t, s, "g", "unfinished", "ready", 3, `["x"]`)
-		retroTaskRow(t, s, "theora-custom", "t", "done", 4, `[]`)
+		retroTaskRow(t, s, "compare-custom", "t", "done", 4, `[]`)
+		if _, err := s.db.Exec(`UPDATE goals SET compare=1 WHERE id='compare-custom'`); err != nil {
+			t.Fatal(err)
+		}
 		first := retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", StartedAt: retroAt(-1440)})
 		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "implement", StartedAt: retroAt(0)})
 		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "review", Round: 1, Status: "failed", Failure: graph.ReviewRejected, Result: `{"findings":[{"reraises":1},{"reraises":0}]}`})
@@ -331,7 +334,7 @@ func checkRetroTaskMetrics(t *testing.T) {
 		retroRunRow(t, s, Run{GoalID: "g", TaskID: "work", Stage: "goal_review", FinishedAt: retroAt(300)})
 		retroRunRow(t, s, Run{GoalID: "g", TaskID: "review-only", Stage: "prepare"})
 		retroRunRow(t, s, Run{GoalID: "g", TaskID: "review-only", Stage: "goal_review", FinishedAt: retroAt(180)})
-		for _, goal := range []string{"g", "theora-custom"} {
+		for _, goal := range []string{"g", "compare-custom"} {
 			task := "unfinished"
 			if goal != "g" {
 				task = "t"

@@ -14,10 +14,7 @@ import (
 func checkWikiRunReservation(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	ref := graph.TaskRef{GoalID: WikiGoal, ID: WikiTask}
-	if _, err := s.Task(ctx, ref); !errors.Is(err, ErrTaskNotFound) {
-		t.Fatalf("wiki task must be lazy: %v", err)
-	}
+	assertWikiSeedTask(t, s)
 	for _, run := range []Run{{}, {StartedAt: time.Now(), Result: "result"}, {StartedAt: time.Now(), Status: "failed"}} {
 		if _, err := s.StartWikiRun(ctx, run); err == nil {
 			t.Fatalf("invalid wiki run accepted: %+v", run)
@@ -25,18 +22,23 @@ func checkWikiRunReservation(t *testing.T) {
 	}
 	addSeqGoal(t, s, seqGoal("g", "a"))
 	checkWikiRunRecords(t, s)
-	task, err := s.Task(ctx, ref)
-	if err != nil || task.Seq != 5 || task.Status != graph.Blocked || !strings.HasPrefix(task.BlockedReason, "closed:") {
-		t.Fatalf("wiki reservation: %+v %v", task, err)
-	}
+	assertWikiSeedTask(t, s)
 	goals, err := s.Goals(ctx)
 	if err != nil || len(goals) != 1 || goals[0].ID != "g" {
 		t.Fatalf("reserved goal visible: %+v %v", goals, err)
 	}
 	addSeqGoal(t, s, seqGoal("h", "b"))
-	goal, err := s.GoalBySeq(ctx, 6)
+	goal, err := s.GoalBySeq(ctx, 2)
 	if err != nil || goal.ID != "h" {
-		t.Fatalf("wiki reservation consumed extra numbers: %+v %v", goal, err)
+		t.Fatalf("wiki runs consumed extra numbers: %+v %v", goal, err)
+	}
+}
+
+func assertWikiSeedTask(t *testing.T, s *Store) {
+	t.Helper()
+	task, err := s.Task(context.Background(), graph.TaskRef{GoalID: WikiGoal, ID: WikiTask})
+	if err != nil || task.Seq != -5 || task.Status != graph.Blocked || !strings.HasPrefix(task.BlockedReason, "closed:") {
+		t.Fatalf("wiki reservation: %+v %v", task, err)
 	}
 }
 

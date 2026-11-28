@@ -96,7 +96,7 @@ func wikiNew(t *testing.T, files map[string]string) (*fixture, *wikiRunGit) {
 }
 
 func wikiRuns(t *testing.T, f *fixture) []store.Run {
-	runs, err := f.db.Runs(f.waitCtx, graph.TaskRef{GoalID: "theora-wiki", ID: "wiki"}, nil)
+	runs, err := f.db.Runs(f.waitCtx, graph.TaskRef{GoalID: store.WikiGoal, ID: store.WikiTask}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

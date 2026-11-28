@@ -203,7 +203,7 @@ it('shares one execution owner across /projects, the board and its graph view in
 });
 it('routes a foreign row command to its own project and excludes reserved, ended and unavailable controls', async () => {
   const requests = new Requests(), user = userEvent.setup();
-  const f = fixture([task('reserved', { goal: 'theora-maintenance', execution: {} }), task('done', { status: 'done' })], {
+  const f = fixture([task('reserved', { goal: 'theora-maintenance', compare: true, execution: {} }), task('done', { status: 'done' })], {
     path: '/tasks', beta: [task('foreign', { project: 'B', execution: {} })], fetch: requests.fetch,
   });
   await screen.findByRole('grid'); expect(screen.queryByRole('button', { name: /Task reserved.*시작$/ })).toBeNull();

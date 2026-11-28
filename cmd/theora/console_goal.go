@@ -41,7 +41,7 @@ func consoleGoal(ctx context.Context, s *store.Store, id string) (consoleRow, er
 	for _, row := range rows {
 		row["project"], row["execution_control"] = "", execution
 	}
-	return consoleRow{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "issue": goal.Issue, "seq": goal.Seq, "status": graph.GoalStatus(tasks), "execution": execution, "tasks": rows}, nil
+	return consoleRow{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "issue": goal.Issue, "seq": goal.Seq, "compare": goal.Compare, "status": graph.GoalStatus(tasks), "execution": execution, "tasks": rows}, nil
 }
 
 // Expansion reads Task rows only; the board already owns the Goal header.
@@ -73,9 +73,9 @@ func consoleGoalRows(g graph.Goal, rows []consoleRow, tasks []graph.Task, issueF
 		}
 	}
 	for _, row := range rows {
-		row["goal_title"], row["goal_seq"], row["closed"], row["goal_stopped"] = g.Title, g.Seq, status == "closed", g.Stopped
+		row["goal_title"], row["goal_seq"], row["closed"], row["goal_stopped"], row["compare"] = g.Title, g.Seq, status == "closed", g.Stopped, g.Compare || row["compare"] == true
 	}
-	return consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "priority": g.Priority, "summary": g.Summary, "status": status, "closed": status == "closed", "stopped": g.Stopped, "done": done, "total": len(tasks), "first_task": first, "issue": g.Issue, "issue_close_failed": issueFailure}
+	return consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "priority": g.Priority, "summary": g.Summary, "compare": g.Compare, "status": status, "closed": status == "closed", "stopped": g.Stopped, "done": done, "total": len(tasks), "first_task": first, "issue": g.Issue, "issue_close_failed": issueFailure}
 }
 
 func consoleGoalWriteRoutes() []consoleRoute {

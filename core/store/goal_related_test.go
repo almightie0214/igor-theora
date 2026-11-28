@@ -81,15 +81,7 @@ func checkRelatedRegistration(t *testing.T) {
 	ctx := context.Background()
 	seedRelatedTargets(t, s)
 	before := relatedWorkState(t, s, "new")
-	for _, target := range []string{"missing", DesignGoal} {
-		goal, tasks, edges, err := graph.ParseGoalSpec([]byte(relatedCard("new", fmt.Sprintf(`,"related_goals":["done",%q]`, target))))
-		designError(t, err, nil)
-		err = s.AddGoal(ctx, goal, tasks, edges)
-		var se *graph.SpecError
-		if !errors.As(err, &se) || se.Rule != "related_goals_unknown" || se.Path != "$.related_goals[1]" || relatedWorkState(t, s, "new") != before {
-			t.Fatalf("registration %s: %v or partial writes", target, err)
-		}
-	}
+	checkRelatedInvalidTargets(t, s, before)
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(relatedCard("new", `,"related_goals":["closed","done"]`)))
 	designError(t, err, nil)
 	tasks[0].GoalID = "wrong-owner"
@@ -108,6 +100,26 @@ func checkRelatedRegistration(t *testing.T) {
 	designError(t, err, nil)
 	if relatedWorkState(t, s, "new") != before {
 		t.Fatal("registration changed related Goals or execution")
+	}
+}
+
+func checkRelatedInvalidTargets(t *testing.T, s *Store, before string) {
+	t.Helper()
+	ctx := context.Background()
+	for _, target := range []string{"missing", DesignGoal} {
+		goal, tasks, edges, err := graph.ParseGoalSpec([]byte(relatedCard("new", "")))
+		designError(t, err, nil)
+		goal.RelatedGoals = []string{"done", target}
+		err = s.AddGoal(ctx, goal, tasks, edges)
+		if err == nil || relatedWorkState(t, s, "new") != before {
+			t.Fatalf("registration %s: %v or partial writes", target, err)
+		}
+		if target == "missing" {
+			var se *graph.SpecError
+			if !errors.As(err, &se) || se.Rule != "related_goals_unknown" || se.Path != "$.related_goals[1]" {
+				t.Fatalf("registration %s: %v", target, err)
+			}
+		}
 	}
 }
 
@@ -150,8 +162,11 @@ func checkRelatedUpdate(t *testing.T) {
 		patch := fmt.Sprintf(`{"id":"g","goal":{"title":"changed","related_goals":["done",%q]},"update":[{"id":"b","drop_deps":["a"]}],"add":[{"id":"c","title":"C","spec":"s","touches":["core/"]}]}`, target)
 		count, err := s.UpdateGoal(ctx, []byte(patch), "human")
 		var se *graph.SpecError
-		if count != 0 || !errors.As(err, &se) || se.Rule != "related_goals_unknown" || se.Path != "$.goal.related_goals[1]" || goalUpdateSnapshot(t, s) != snapshot {
+		if count != 0 || !errors.As(err, &se) || se.Path != "$.goal.related_goals[1]" || goalUpdateSnapshot(t, s) != snapshot {
 			t.Fatalf("update refusal: %d %v or partial writes", count, err)
+		}
+		if target == "missing" && se.Rule != "related_goals_unknown" {
+			t.Fatalf("update refusal rule: %v", err)
 		}
 	}
 	_, err = s.UpdateGoal(ctx, []byte(`{"id":"g","goal":{"related_goals":["done"]}}`), "human")

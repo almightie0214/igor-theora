@@ -43,21 +43,22 @@ func checkCheckRunReservation(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	ref := graph.TaskRef{GoalID: CheckGoal, ID: CheckTask}
-	if _, err := s.Task(ctx, ref); !errors.Is(err, ErrTaskNotFound) {
-		t.Fatalf("check task must be created lazily: %v", err)
+	task, err := s.Task(ctx, ref)
+	if err != nil || task.Seq != -4 || task.Status != graph.Blocked || !strings.HasPrefix(task.BlockedReason, "closed:") {
+		t.Fatalf("check task must be seeded with negative seq: %+v %v", task, err)
 	}
 	addSeqGoal(t, s, seqGoal("g", "a"))
-	goal, goalErr := s.GoalBySeq(ctx, 4)
-	task, taskErr := s.TaskBySeq(ctx, 4)
+	goal, goalErr := s.GoalBySeq(ctx, 1)
+	task, taskErr := s.TaskBySeq(ctx, 1)
 	if goalErr != nil || taskErr != nil || goal.ID != "g" || task.GoalID != "g" {
 		t.Fatalf("first human numbers changed: %+v %+v %v %v", goal, task, goalErr, taskErr)
 	}
 	checkCheckRunRepeated(t, s)
 	addSeqGoal(t, s, seqGoal("h", "b"))
-	goal, goalErr = s.GoalBySeq(ctx, 6)
-	task, taskErr = s.TaskBySeq(ctx, 6)
+	goal, goalErr = s.GoalBySeq(ctx, 2)
+	task, taskErr = s.TaskBySeq(ctx, 2)
 	if goalErr != nil || taskErr != nil || goal.ID != "h" || task.GoalID != "h" {
-		t.Fatalf("repeated reservation consumed numbers: %+v %+v %v %v", goal, task, goalErr, taskErr)
+		t.Fatalf("repeated check runs consumed numbers: %+v %+v %v %v", goal, task, goalErr, taskErr)
 	}
 }
 
@@ -79,7 +80,7 @@ func checkCheckRunRepeated(t *testing.T, s *Store) {
 		previous = id
 	}
 	task, err := s.Task(ctx, ref)
-	if err != nil || task.Seq != 5 || task.Status != graph.Blocked || !strings.HasPrefix(task.BlockedReason, "closed:") {
+	if err != nil || task.Seq != -4 || task.Status != graph.Blocked || !strings.HasPrefix(task.BlockedReason, "closed:") {
 		t.Fatalf("reserved task: %+v %v", task, err)
 	}
 	goals, err := s.Goals(ctx)
@@ -95,29 +96,25 @@ func checkCheckRunAtomic(t *testing.T) {
 }
 
 func checkSideRunAtomic(t *testing.T, stage string) {
-	for _, table := range []string{"goals", "tasks", "runs"} {
-		t.Run(table, func(t *testing.T) {
-			s := newStore(t)
-			ctx := context.Background()
-			before := seqState(t, s)
-			if _, err := s.db.Exec(fmt.Sprintf(`CREATE TRIGGER reject_check BEFORE INSERT ON %s BEGIN SELECT RAISE(ABORT,'injected check failure'); END`, table)); err != nil {
-				t.Fatal(err)
-			}
-			start := s.StartCheckRun
-			if stage == "wiki" {
-				start = s.StartWikiRun
-			}
-			if id, err := start(ctx, Run{StartedAt: time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)}); err == nil || id != 0 {
-				t.Fatalf("failed check run accepted: %d %v", id, err)
-			}
-			if after := seqState(t, s); after != before {
-				t.Fatalf("partial reservation remains: %s; before %s", after, before)
-			}
-			var runs int
-			if err := s.db.QueryRow("SELECT COUNT(*) FROM runs").Scan(&runs); err != nil || runs != 0 {
-				t.Fatalf("partial run remains: %d %v", runs, err)
-			}
-		})
+	s := newStore(t)
+	ctx := context.Background()
+	before := seqState(t, s)
+	if _, err := s.db.Exec(`CREATE TRIGGER reject_check BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT,'injected check failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	start := s.StartCheckRun
+	if stage == "wiki" {
+		start = s.StartWikiRun
+	}
+	if id, err := start(ctx, Run{StartedAt: time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)}); err == nil || id != 0 {
+		t.Fatalf("failed check run accepted: %d %v", id, err)
+	}
+	if after := seqState(t, s); after != before {
+		t.Fatalf("partial reservation remains: %s; before %s", after, before)
+	}
+	var runs int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM runs").Scan(&runs); err != nil || runs != 0 {
+		t.Fatalf("partial run remains: %d %v", runs, err)
 	}
 }
 

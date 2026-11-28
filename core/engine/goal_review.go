@@ -40,7 +40,7 @@ type goalReviewResult struct {
 func (e *Engine) checkGoalReviews(ctx context.Context, ready []graph.TaskRef) ([]graph.TaskRef, error) {
 	var out []graph.TaskRef
 	for _, r := range ready {
-		if r.ID != "goal-review" {
+		if !r.GoalReview {
 			out = append(out, r)
 			continue
 		}
@@ -282,7 +282,7 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 	var packet string
 	var ranges []agent.DiffRange
 	if err == nil {
-		packet, a.goalMerges, err = e.goalReviewPacket(ctx, goal, head, task.Allowed)
+		packet, a.goalMerges, err = e.goalReviewPacket(ctx, goal, task, head)
 		for _, merge := range a.goalMerges {
 			ranges = append(ranges, merge.DiffRange)
 			a.reviewFiles = append(a.reviewFiles, merge.Files...)
@@ -439,7 +439,7 @@ func (e *Engine) resetGoalReviewResults(ctx context.Context) error {
 		return err
 	}
 	for _, task := range tasks {
-		if task.ID != "goal-review" || task.Attempt != 0 || task.Status != graph.ReadyStatus {
+		if !task.GoalReview || task.Attempt != 0 || task.Status != graph.ReadyStatus {
 			continue
 		}
 		value, err := e.taskGoalReview(ctx, task)
@@ -462,7 +462,7 @@ func (e *Engine) goalReviewMerges(ctx context.Context, goal string) ([]goalRevie
 	}
 	var ranges []goalReviewMerge
 	for _, task := range tasks {
-		if task.ID == "goal-review" || task.Status != graph.Done {
+		if task.GoalReview || task.Status != graph.Done {
 			continue
 		}
 		span, found, err := MergeRange(ctx, e.deps.Store, task)
@@ -534,7 +534,7 @@ func (e *Engine) mergedReviewRun(ctx context.Context, task graph.Task) (int64, e
 }
 
 func (e *Engine) taskGoalReview(ctx context.Context, task graph.Task) (*goalReviewResult, error) {
-	if task.ID != "goal-review" {
+	if !task.GoalReview {
 		return nil, nil
 	}
 	run, err := e.deps.Store.LastRun(ctx, ref(task), "goal_review")

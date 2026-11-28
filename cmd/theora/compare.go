@@ -219,7 +219,7 @@ func compareSource(ctx context.Context, s *store.Store, source string) (graph.Ta
 
 func compareOriginal(ctx context.Context, s *store.Store, task graph.Task) (graph.Task, string, error) {
 	source := task.GoalID + "/" + task.ID
-	if strings.HasPrefix(task.GoalID, "theora-") || task.ID == "goal-review" || task.Compare != "" {
+	if store.ReservedGoal(task.GoalID) || task.GoalReview || task.Compare != "" {
 		return task, "", &compareInputError{message: source + ": reserved, goal-review or compare task cannot be compared"}
 	}
 	runs, err := s.Runs(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, nil)
@@ -279,6 +279,7 @@ func compareCard(plan comparePlan, data []byte, originals []graph.Task, bases []
 	if err != nil {
 		return goal, nil, nil, err
 	}
+	goal.Compare = true
 	for i := range tasks {
 		meta, err := json.Marshal(metas[i])
 		if err != nil {

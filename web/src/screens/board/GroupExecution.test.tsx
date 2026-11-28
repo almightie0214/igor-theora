@@ -19,7 +19,7 @@ it('confirms filtered and folded pending/running status heads, excludes blocked/
   const alpha: BoardTask[] = [
     task('p1', { seq: 1, goal: 'g', goal_seq: 7, goal_title: 'Goal g', status: 'ready', execution: {} }),
     task('p2', { seq: 2, goal: 'h', goal_seq: 8, goal_title: 'Goal h', status: 'pending', execution: {} }),
-    task('res', { seq: 3, goal: 'theora-compare', goal_seq: 9, status: 'ready', execution: {} }),
+    task('res', { seq: 3, goal: 'theora-compare', compare: true, goal_seq: 9, status: 'ready', execution: {} }),
     task('blk', { seq: 4, goal: 'g', status: 'blocked', execution: {} }),
     task('r1', { seq: 5, goal: 'g', status: 'running', execution: { selected: true, active: true } }),
   ];

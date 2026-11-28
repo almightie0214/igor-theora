@@ -135,7 +135,7 @@ func (e *Engine) appendFixedLessons(a *attemptState, run store.Run, source int64
 }
 
 func (e *Engine) goalLessonFindings(ctx context.Context, a *attemptState) (int64, []agent.Finding, error) {
-	if a.task.ID == "goal-review" {
+	if a.task.GoalReview {
 		run, err := e.deps.Store.LastRun(ctx, ref(a.task), "goal_review")
 		if errors.Is(err, store.ErrRunNotFound) {
 			return 0, nil, nil
@@ -247,7 +247,7 @@ func (e *Engine) hasPendingDefectLessons(goals []graph.Goal) bool {
 		return false
 	}
 	for _, goal := range goals {
-		if goal.DefectOf != "" && !strings.HasPrefix(goal.ID, "theora-") && !e.defectRecorded[goal.Seq] {
+		if goal.DefectOf != "" && !store.ReservedGoal(goal.ID) && !goal.Compare && !e.defectRecorded[goal.Seq] {
 			return true
 		}
 	}
@@ -269,7 +269,7 @@ func (e *Engine) recordDefectLessons(ctx context.Context, goals []graph.Goal) {
 		e.defectRecorded = map[int]bool{}
 	}
 	for _, goal := range goals {
-		if goal.DefectOf == "" || strings.HasPrefix(goal.ID, "theora-") {
+		if goal.DefectOf == "" || store.ReservedGoal(goal.ID) || goal.Compare {
 			continue
 		}
 		if pairs[fmt.Sprintf("D%d", goal.Seq)].order > 0 {

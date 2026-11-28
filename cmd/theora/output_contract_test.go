@@ -522,7 +522,7 @@ func TestStatusGoalReviewStopped(t *testing.T) {
 	dir, s := projectStore(t)
 	designOK(t, s.AddGoal(ctx, graph.Goal{ID: "g", Title: "Goal", Spec: "s"}, []graph.Task{
 		{GoalID: "g", ID: "t1", Title: "T1", Spec: "s", Status: graph.ReadyStatus},
-		{GoalID: "g", ID: "goal-review", Title: "Goal 최종 검토", Spec: "s", Status: graph.Pending},
+		{GoalID: "g", ID: "goal-review", Title: "Goal 최종 검토", Spec: "s", Status: graph.Pending, GoalReview: true},
 	}, []graph.Edge{{GoalID: "g", From: "t1", To: "goal-review"}}))
 	finishWaitsTask(t, s, graph.TaskRef{GoalID: "g", ID: "t1"})
 	consoleTransition(t, s, graph.TaskRef{GoalID: "g", ID: "goal-review"}, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})

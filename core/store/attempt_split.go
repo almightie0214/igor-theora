@@ -115,9 +115,6 @@ func attemptSplitPatch(task graph.Task, choice Decision, previous string) ([]byt
 		if err := json.Unmarshal(raw, &child); err != nil {
 			return nil, &graph.SpecError{Rule: "split_content", Path: "$.split.tasks", Detail: err.Error()}
 		}
-		if child.ID == "goal-review" {
-			return nil, &graph.SpecError{Rule: "split_review", Path: "$.split.tasks", Detail: "split cannot supply the automatic Goal review"}
-		}
 		ids = append(ids, child.ID)
 	}
 	if len(ids) == 0 || strings.TrimSpace(value.Split.Integration) == "" {

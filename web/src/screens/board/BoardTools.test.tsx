@@ -49,7 +49,7 @@ it('shows project bulk toggle and auto-start with tooltip only when a project is
   const requests = new Requests(), user = userEvent.setup();
   const selected = task('hit', { seq: 1, status: 'ready', execution: { selected: true } });
   const unselected = task('other', { seq: 2, status: 'ready', execution: { selected: false } });
-  const reserved = task('internal', { goal: 'theora-wiki', seq: 3, status: 'ready', execution: { selected: false } });
+  const reserved = task('internal', { goal: 'theora-wiki', compare: true, seq: 3, status: 'ready', execution: { selected: false } });
   const done = task('done', { seq: 4, status: 'done', execution: { selected: false } });
   const f = fixture([selected, unselected, reserved, done], { path: '/tasks?view=status', fetch: requests.fetch, routes: [graphRoute] });
   await screen.findByRole('grid');

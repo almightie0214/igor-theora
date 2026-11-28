@@ -37,7 +37,7 @@ const mixedGoals: readonly PriorityGoal[] = [
   goal('c', { priority: 3 }),
   goal('closed-status', { status: 'closed', priority: 4 }),
   goal('closed-flag', { closed: true, priority: 5 }),
-  goal('theora-compare-1', { priority: 6 }),
+  goal('theora-compare-1', { compare: true, priority: 6 }),
   goal('z', { priority: 0 }),
   goal('b', { project: 'B', priority: 2 }),
   goal('c', { project: 'B', priority: 1 }),
@@ -63,7 +63,8 @@ it.each([
   ['done', goal('g', { status: 'done' }), false],
   ['closed status', goal('g', { status: 'closed' }), false],
   ['closed flag', goal('g', { closed: true }), false],
-  ['internal', goal('theora-wiki'), false],
+  ['compare', goal('cmp-1', { compare: true }), false],
+  ['theora prefix non-compare', goal('theora-ordinary'), true],
   ['empty id', goal(''), false],
 ])('priority eligibility checks %s', (_label, item, expected) => {
   expect(priorityEligible(item)).toBe(expected);
@@ -111,7 +112,7 @@ function harness(options: {
           goal('done-first', { status: 'done', priority: 1 }),
           goal('b', { priority: 2 }), goal('c', { priority: 3 }),
           goal('closed-goal', { status: 'closed', priority: 4 }),
-          goal('theora-internal', { priority: 5 }), goal('z', { priority: 0 }),
+          goal('theora-internal', { compare: true, priority: 5 }), goal('z', { priority: 0 }),
         ],
       } },
       { project: 'B', after: 1, snapshot: {

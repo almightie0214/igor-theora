@@ -555,7 +555,7 @@ func newCompareFixture(t *testing.T, ids ...string) *fixture {
 		}
 		tasks = append(tasks, graph.Task{GoalID: f.goalID, ID: id, Status: graph.Pending, Title: id, Spec: "Implement " + id, Touches: []string{"t1.txt"}, Compare: string(data)})
 	}
-	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: f.goalID, Title: "Compare", Spec: "Offline arms"}, tasks, nil); err != nil {
+	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: f.goalID, Title: "Compare", Spec: "Offline arms", Compare: true}, tasks, nil); err != nil {
 		t.Fatal(err)
 	}
 	setCompareStopped(t, f, false)

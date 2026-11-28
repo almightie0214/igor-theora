@@ -149,7 +149,7 @@ func checkGraphSurvivesReopen(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	task, err := s.Task(ctx, ref)
-	want := graph.Task{GoalID: "g", ID: "a", Title: "first", Spec: "a spec", Status: graph.ReadyStatus, Touches: []string{"core/graph/"}, ChecksRaw: "[]", Seq: 4}
+	want := graph.Task{GoalID: "g", ID: "a", Title: "first", Spec: "a spec", Status: graph.ReadyStatus, Touches: []string{"core/graph/"}, ChecksRaw: "[]", Seq: 1}
 	if err != nil || !reflect.DeepEqual(task, want) {
 		t.Fatalf("task = %+v, %v", task, err)
 	}
@@ -162,7 +162,7 @@ func checkGraphSurvivesReopen(t *testing.T) {
 		t.Fatalf("edges: %+v %v", edges, err)
 	}
 	goals, err := s.Goals(ctx)
-	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "g", Title: "goal", Seq: 4, RelatedGoals: []string{}}}) {
+	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "g", Title: "goal", Seq: 1, RelatedGoals: []string{}}}) {
 		t.Fatalf("goals: %+v %v", goals, err)
 	}
 	checkRegisteredGoalDefinition(t, s)
@@ -246,7 +246,7 @@ func checkGoalSeqAssignedInOrder(t *testing.T) {
 	addSeqGoal(t, s, seqGoal("g", "c", "a", "b"))
 	addSeqGoal(t, s, seqGoal("h", "e", "d"))
 	before := seqState(t, s)
-	want := "1:theora-designer,2:theora-retro,3:theora-lanes,4:g,5:h\n1:theora-designer/designer,2:theora-retro/retro,3:theora-lanes/lanes,4:g/c,5:g/a,6:g/b,7:g/goal-review,8:h/e,9:h/d,10:h/goal-review"
+	want := "-5:-5,-4:-4,-3:-3,-2:-2,-1:-1,1:g,2:h\n-5:-5/-5,-4:-4/-4,-3:-3/-3,-2:-2/-2,-1:-1/-1,1:g/c,2:g/a,3:g/b,4:g/goal-review,5:h/e,6:h/d,7:h/goal-review"
 	if before != want {
 		t.Fatalf("%s; want %s", before, want)
 	}
@@ -278,8 +278,8 @@ func checkGoalSeqAssignedInOrder(t *testing.T) {
 		t.Fatal(after)
 	}
 	addSeqGoal(t, s, seqGoal("i", "t"))
-	goal, err := s.GoalBySeq(ctx, 6)
-	task, taskErr := s.TaskBySeq(ctx, 11)
+	goal, err := s.GoalBySeq(ctx, 3)
+	task, taskErr := s.TaskBySeq(ctx, 8)
 	if err != nil || taskErr != nil || goal.ID != "i" || task.GoalID != "i" {
 		t.Fatal(goal, task, err, taskErr)
 	}
@@ -369,9 +369,12 @@ func seqRows(t *testing.T, s *Store, query string) string {
 
 func assertReservedSeq(t *testing.T, s *Store) {
 	ctx := context.Background()
-	goal, err := s.GoalBySeq(ctx, 1)
-	task, taskErr := s.TaskBySeq(ctx, 1)
-	if err != nil || taskErr != nil || goal.ID != DesignGoal || task.GoalID != DesignGoal || task.ID != DesignTask {
-		t.Fatal(goal, task, err, taskErr)
+	for i, id := range []string{DesignGoal, RetroGoal, LanesGoal, CheckGoal, WikiGoal} {
+		seq := -(i + 1)
+		goal, err := s.GoalBySeq(ctx, seq)
+		task, taskErr := s.TaskBySeq(ctx, seq)
+		if err != nil || taskErr != nil || goal.ID != id || task.GoalID != id || task.ID != id {
+			t.Fatal(seq, goal, task, err, taskErr)
+		}
 	}
 }

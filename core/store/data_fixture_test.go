@@ -122,7 +122,7 @@ func seedUpdateGoal(t *testing.T, s *Store) graph.TaskRef {
 	return graph.TaskRef{GoalID: "g", ID: "a"}
 }
 
-const updateOriginal = `{"id":"g","title":"goal","summary":"original summary","spec":"goal spec","tasks":[{"id":"a","title":"first","spec":"first spec","touches":["core/store/","cmd/theora/"]},{"id":"b","title":"second","spec":"second spec","touches":["core/store/"],"deps":["a"]},{"id":"goal-review","title":"Goal 전체 리뷰","spec":"이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.","touches":["cmd/theora/","core/store/"],"deps":["a","b"]}]}`
+const updateOriginal = `{"id":"g","title":"goal","summary":"original summary","spec":"goal spec","tasks":[{"id":"a","title":"first","spec":"first spec","touches":["core/store/","cmd/theora/"]},{"id":"b","title":"second","spec":"second spec","touches":["core/store/"],"deps":["a"]}]}`
 
 func runsStoreWithDefinition(t *testing.T, path, definition string) *Store {
 	db, err := sql.Open("sqlite", writerDSN(path))

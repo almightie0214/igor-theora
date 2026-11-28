@@ -23,7 +23,14 @@ func goalStopCommand(ctx context.Context, s *store.Store, a arguments, out io.Wr
 	if err != nil {
 		return commandCode(err), err
 	}
-	if !strings.HasPrefix(id, "theora-compare-") {
+	g, err := s.Goal(ctx, id)
+	if errors.Is(err, store.ErrGoalNotFound) || store.ReservedGoal(id) {
+		return 2, store.ErrGoalUnknown
+	}
+	if err != nil {
+		return 1, err
+	}
+	if !g.Compare {
 		action := strings.TrimPrefix(a.command, "goal ")
 		return executionCommand(ctx, s, a.project, "goal", action, id, out)
 	}
@@ -32,10 +39,6 @@ func goalStopCommand(ctx context.Context, s *store.Store, a arguments, out io.Wr
 		if errors.Is(err, store.ErrGoalUnknown) || errors.Is(err, store.ErrGoalFinished) {
 			return 2, err
 		}
-		return 1, err
-	}
-	g, err := s.Goal(ctx, id)
-	if err != nil {
 		return 1, err
 	}
 	connectProjectWake(a.project, a.wakeAt)
@@ -59,7 +62,17 @@ func (c *consoleControl) goalStop(ctx context.Context, data []byte, target conso
 	if input.Goal == "" || (input.Action != "stop" && input.Action != "start") {
 		return nil, 400, errors.New("expected goal and action stop|start")
 	}
-	if !strings.HasPrefix(input.Goal, "theora-compare-") {
+	if store.ReservedGoal(input.Goal) {
+		return nil, 404, store.ErrGoalUnknown
+	}
+	goal, err := s.Goal(ctx, input.Goal)
+	if errors.Is(err, store.ErrGoalNotFound) {
+		return nil, 404, store.ErrGoalUnknown
+	}
+	if err != nil {
+		return nil, 500, err
+	}
+	if !goal.Compare {
 		return nil, 409, errors.New("Goal control is comparison-only; use /execution for ordinary Goals")
 	}
 	// Serialize comparison effects with cold reset.

@@ -13,7 +13,7 @@ import (
 )
 
 func implementAssetSpec(a *attemptState, spec *agent.Spec) {
-	if a.task.ID == "goal-review" && a.conversation == nil && a.goalAssetText != "" {
+	if a.task.GoalReview && a.conversation == nil && a.goalAssetText != "" {
 		spec.Packet += a.goalAssetText
 	}
 }
@@ -125,8 +125,8 @@ func (e *Engine) goalFixAssets(ctx context.Context, a *attemptState) error {
 	}
 	sum := sha256.Sum256([]byte(manifests + "\n" + a.assetDigest))
 	base := filepath.Join(e.deps.ProjectPath, ".theora", "agent-assets", a.task.GoalID)
-	root := filepath.Join(base, "goal-review", "reviews", fmt.Sprintf("%x", sum))
-	if _, err := agent.WriteAsset(base, "goal-review/reviews", fmt.Sprintf("%x", sum), files, nil); err != nil {
+	root := filepath.Join(base, a.task.ID, "reviews", fmt.Sprintf("%x", sum))
+	if _, err := agent.WriteAsset(base, path.Join(a.task.ID, "reviews"), fmt.Sprintf("%x", sum), files, nil); err != nil {
 		return err
 	}
 	a.reviewAssetRoot = root

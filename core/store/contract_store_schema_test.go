@@ -13,6 +13,8 @@ var reservedSeeds = []reservedSeed{
 	{DesignGoal, DesignTask, "Design chats", "Reserved for design runs", "closed: reserved for design runs"},
 	{RetroGoal, RetroTask, "Retrospectives", "Reserved for retro runs", "closed: reserved for retro runs"},
 	{LanesGoal, LanesTask, "Delegate lanes", "Reserved for lane runs", "closed: reserved for lane runs"},
+	{CheckGoal, CheckTask, "Landing checks", "Reserved for landing checks", "closed: reserved for landing checks"},
+	{WikiGoal, WikiTask, "Project wiki", "Reserved for wiki runs", "closed: reserved for wiki runs"},
 }
 
 // schema.sql alone declares every index, trigger and reserved row; Go installation code only repeats it.
@@ -83,7 +85,7 @@ func assertNoEventTriggers(t *testing.T, db *sql.DB) {
 
 func assertCanonicalObjects(t *testing.T, db *sql.DB) {
 	for _, object := range [][2]string{
-		{"index", "goals_seq"}, {"index", "tasks_seq"},
+		{"index", "goals_seq"}, {"index", "tasks_seq"}, {"index", "tasks_goal_review"},
 		{"index", "design_request_id"}, {"index", "design_answer_source"},
 		{"index", "design_turns_chat"}, {"index", "design_attachments_turn"},
 		{"index", "goal_room"}, {"index", "task_chat_question"},
@@ -108,9 +110,9 @@ func assertCanonicalSeeds(t *testing.T, db *sql.DB) {
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != schemaVersion {
 		t.Fatalf("user_version = %d, %v; want %d", version, err, schemaVersion)
 	}
-	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM goals WHERE id IN ('theora-designer','theora-retro','theora-lanes')),
-	 (SELECT COUNT(*) FROM tasks WHERE goal_id IN ('theora-designer','theora-retro','theora-lanes'))`).Scan(&goals, &tasks); err != nil || goals != 3 || tasks != 3 {
-		t.Fatalf("reserved rows = %d/%d, %v; want 3/3", goals, tasks, err)
+	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM goals WHERE id IN `+reservedGoals+`),
+	 (SELECT COUNT(*) FROM tasks WHERE goal_id IN `+reservedGoals+`)`).Scan(&goals, &tasks); err != nil || goals != 5 || tasks != 5 {
+		t.Fatalf("reserved rows = %d/%d, %v; want 5/5", goals, tasks, err)
 	}
 }
 

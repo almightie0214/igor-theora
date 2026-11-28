@@ -158,7 +158,7 @@ func checkIssueCloseFailures(t *testing.T) {
 		if err := s.SetIssueClosed(ctx, "g", closed); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.SetIssueClosed(ctx, "theora-designer", -1); err != nil {
+		if err := s.SetIssueClosed(ctx, DesignGoal, -1); err != nil {
 			t.Fatal(err)
 		}
 		failures, err := s.IssueCloseFailures(ctx)

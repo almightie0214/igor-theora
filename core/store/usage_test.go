@@ -59,7 +59,7 @@ func TestUsageRows(t *testing.T) {
 		`["refresh",1,1,"g","a","implement","claude",null,"m",null,null,null,3,null,1,null,null,null,0,null,null]`,
 		`["tried",2,1,"g","a","review","xai","x1","mx",null,null,null,9,null,null,null,null,null,0,null,null]`,
 		`["judge",null,null,"g","a","relevant_files","typesafe",null,"jev",null,null,null,70,null,23,null,null,null,0,null,0.5]`,
-		`["judge",1,1,"theora-designer","designer","memory","codex",null,"chat",null,null,"failed",null,null,null,null,null,null,0,null,null]`,
+		`["judge",1,1,"-1","-1","memory","codex",null,"chat",null,null,"failed",null,null,null,null,null,null,0,null,null]`,
 		`["judge",null,null,null,null,"memory","local",null,"zero",null,null,null,0,null,0,null,null,null,0,null,null]`,
 		`["judge",1,1,"g","a","inherit","codex",null,"own",null,null,null,11,null,4,null,null,null,0,null,null]`,
 	}, ","); got != want {

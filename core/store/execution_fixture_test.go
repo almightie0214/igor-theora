@@ -89,7 +89,7 @@ func checkExecutionWakeReads(t *testing.T) {
 				t.Fatal(err)
 			}
 			// A reserved Goal is in neither read, while a cross-Goal dependency on it stays with its owning Goal.
-			if _, err := s.db.Exec("INSERT INTO task_edges VALUES('g00','theora-designer','designer','t00')"); err != nil {
+			if _, err := s.db.Exec("INSERT INTO task_edges VALUES('g00',?,?,'t00')", DesignGoal, DesignTask); err != nil {
 				t.Fatal(err)
 			}
 			fullTasks, wantEdges := concatenatedGraph(t, s)

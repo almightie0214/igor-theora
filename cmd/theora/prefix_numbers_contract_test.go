@@ -39,7 +39,7 @@ func casePrefixArguments(t *testing.T) {
 		if code != 0 || stderr != "" {
 			t.Fatal(code, want, stderr)
 		}
-		for _, arg := range []string{"IT-4", "it-4"} {
+		for _, arg := range []string{"IT-1", "it-1"} {
 			code, out, stderr := invoke(t, project, command, arg)
 			if code != 0 || out != want || stderr != "" {
 				t.Fatal(command, arg, code, out, stderr, want)
@@ -51,7 +51,7 @@ func casePrefixArguments(t *testing.T) {
 		code int
 		text string
 	}{
-		{[]string{"status", "G-4"}, 2, "IT-<n>"},
+		{[]string{"status", "G-1"}, 2, "IT-<n>"},
 		{[]string{"status", "OT-5"}, 2, "other"},
 		{[]string{"goal", "close", "OT-5", "why"}, 2, "other"},
 		{[]string{"goal", "stop", "OT-5"}, 2, "other"},
@@ -61,9 +61,9 @@ func casePrefixArguments(t *testing.T) {
 	} {
 		prefixRefusal(t, project, s, ref, tc.args, tc.code, tc.text)
 	}
-	addSeqGoal(t, s, `{"id":"it-4","title":"slug","spec":"s","tasks":[{"id":"t","title":"slug task","spec":"s","touches":["t.txt"]}]}`)
-	code, want, stderr := invoke(t, project, "status", "it-4")
-	if code != 0 || stderr != "" || !strings.Contains(want, "it-4/t") || strings.Contains(want, "g/t") {
+	addSeqGoal(t, s, `{"id":"it-1","title":"slug","spec":"s","tasks":[{"id":"t","title":"slug task","spec":"s","touches":["t.txt"]}]}`)
+	code, want, stderr := invoke(t, project, "status", "it-1")
+	if code != 0 || stderr != "" || !strings.Contains(want, "it-1/t") || strings.Contains(want, "g/t") {
 		t.Fatal("slug did not take precedence", code, want, stderr)
 	}
 }
@@ -72,12 +72,12 @@ func casePrefixRegistry(t *testing.T) {
 	testHome(t)
 	path, project, s := prefixProject(t)
 	ref := seedTask(t, s)
-	addSeqGoal(t, s, `{"id":"it-4","title":"slug","spec":"s","tasks":[{"id":"t","title":"slug task","spec":"s","touches":["t.txt"]}]}`)
+	addSeqGoal(t, s, `{"id":"it-1","title":"slug","spec":"s","tasks":[{"id":"t","title":"slug task","spec":"s","touches":["t.txt"]}]}`)
 	writeTestFile(t, path, "invalid")
-	for _, args := range [][]string{{"status", "G-4"}, {"status", "IT-4"}, {"goal", "close", "G-4", "why"}} {
+	for _, args := range [][]string{{"status", "G-1"}, {"status", "IT-1"}, {"goal", "close", "G-1", "why"}} {
 		prefixRefusal(t, project, s, ref, args, 1, "접두를 확인하지 못했다")
 	}
-	for _, slug := range []string{"g", "it-4"} {
+	for _, slug := range []string{"g", "it-1"} {
 		if code, out, stderr := invoke(t, project, "status", slug); code != 0 || stderr != "" || out == "" {
 			t.Fatal("slug with unreadable list", code, out, stderr)
 		}
@@ -85,7 +85,7 @@ func casePrefixRegistry(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	left, lo, le := invoke(t, project, "status", "G-4")
+	left, lo, le := invoke(t, project, "status", "G-1")
 	right, ro, re := invoke(t, project, "status", "g")
 	if left != 0 || right != 0 || lo != ro || le != "" || re != "" {
 		t.Fatal("missing registry", left, lo, le, right, ro, re)
@@ -110,8 +110,8 @@ func casePrefixOutputs(t *testing.T) {
 		_, project, s := prefixProject(t)
 		seedTask(t, s)
 		readyConsoleExecution(t, project)
-		prefixStatus(t, project, "IT-4")
-		code, out, stderr := invoke(t, project, "goal", "stop", "IT-4")
+		prefixStatus(t, project, "IT-1")
+		code, out, stderr := invoke(t, project, "goal", "stop", "IT-1")
 		if code != 0 || out != "종료 요청 (중단·정리 확인 중): goal g · 명령 세대 1\n" || stderr != "" {
 			t.Fatal(code, out, stderr)
 		}
@@ -120,7 +120,7 @@ func casePrefixOutputs(t *testing.T) {
 		_, project, s := prefixProject(t)
 		seedRetroAttempt(t, s)
 		code, out, stderr := invoke(t, project, "retro", "attempts")
-		if code != 0 || stderr != "" || !strings.HasPrefix(strings.Split(strings.TrimSpace(out), "\n")[1], "IT-4/T-4 ") {
+		if code != 0 || stderr != "" || !strings.HasPrefix(strings.Split(strings.TrimSpace(out), "\n")[1], "IT-1/T-1 ") {
 			t.Fatal(code, out, stderr)
 		}
 	})
@@ -133,7 +133,7 @@ func casePrefixOutputs(t *testing.T) {
 			} else {
 				writeConsoleSourceRegistry(t, filepath.Dir(filepath.Dir(path)), []projectEntry{{Name: "other", Path: t.TempDir(), Prefix: "OT"}})
 			}
-			prefixStatus(t, project, "G-4")
+			prefixStatus(t, project, "G-1")
 		})
 	}
 }

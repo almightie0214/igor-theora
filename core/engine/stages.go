@@ -48,7 +48,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		if edge.GoalID != a.task.GoalID || edge.To != a.task.ID {
 			continue
 		}
-		if a.task.ID == "goal-review" && edge.SourceGoal() == a.task.GoalID {
+		if a.task.GoalReview && edge.SourceGoal() == a.task.GoalID {
 			continue
 		}
 		task, err := e.deps.Store.Task(ctx, graph.TaskRef{GoalID: edge.SourceGoal(), ID: edge.From})

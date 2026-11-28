@@ -3,14 +3,42 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+// ReviewTasks reports which of the given Task references have goal_review=1.
+func (s *Store) ReviewTasks(ctx context.Context, refs []graph.TaskRef) (map[string]bool, error) {
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	data, err := json.Marshal(refs)
+	if err != nil {
+		return nil, fmt.Errorf("encode review task refs: %w", err)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT t.goal_id,t.id FROM json_each(?) r
+	 CROSS JOIN tasks t ON t.goal_id=json_extract(r.value,'$.GoalID') AND t.id=json_extract(r.value,'$.ID')
+	 WHERE t.goal_review=1 AND t.goal_id NOT IN `+reservedGoals, string(data))
+	if err != nil {
+		return nil, fmt.Errorf("query review tasks: %w", err)
+	}
+	defer rows.Close()
+	review := map[string]bool{}
+	for rows.Next() {
+		var goal, id string
+		if err := rows.Scan(&goal, &id); err != nil {
+			return nil, fmt.Errorf("read review task: %w", err)
+		}
+		review[goal+"/"+id] = true
+	}
+	return review, rows.Err()
+}
+
 func (s *Store) StartGoalReviewRun(ctx context.Context, goal, task, designHash string, now time.Time) (id int64, design string, err error) {
-	if task != "goal-review" || now.IsZero() {
+	if goal == "" || task == "" || now.IsZero() {
 		return 0, "", fmt.Errorf("invalid Goal review identity or start time")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -18,13 +46,20 @@ func (s *Store) StartGoalReviewRun(ctx context.Context, goal, task, designHash s
 		return 0, "", err
 	}
 	defer rollback(tx, &err)
+	current, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", goal, task))
+	if err != nil {
+		return 0, "", err
+	}
+	if !current.GoalReview {
+		return 0, "", fmt.Errorf("invalid Goal review identity or start time")
+	}
 	if err = tx.QueryRowContext(ctx, "SELECT design FROM goals WHERE id=?", goal).Scan(&design); err != nil {
 		return 0, "", err
 	}
 	if DesignHash(design) != designHash {
 		return 0, "", nil
 	}
-	current, eligible, err := goalReviewCandidate(ctx, tx, goal, task)
+	eligible, err := goalReviewEligible(ctx, tx, current)
 	if err != nil || !eligible {
 		return 0, "", err
 	}
@@ -39,7 +74,7 @@ func (s *Store) StartGoalReviewRun(ctx context.Context, goal, task, designHash s
 // SetGoalReviewTouches filters under writer authority because goal update can
 // narrow allowed while a review is running.
 func (s *Store) SetGoalReviewTouches(ctx context.Context, goal, task string, files []string) (err error) {
-	if task != "goal-review" {
+	if goal == "" || task == "" {
 		return fmt.Errorf("invalid Goal review identity")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -50,6 +85,9 @@ func (s *Store) SetGoalReviewTouches(ctx context.Context, goal, task string, fil
 	current, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", goal, task))
 	if err != nil {
 		return err
+	}
+	if !current.GoalReview {
+		return fmt.Errorf("invalid Goal review identity")
 	}
 	if current.Status == graph.Done {
 		return nil
@@ -68,28 +106,24 @@ func (s *Store) SetGoalReviewTouches(ctx context.Context, goal, task string, fil
 	return tx.Commit()
 }
 
-func goalReviewCandidate(ctx context.Context, tx *sql.Tx, goal, task string) (graph.Task, bool, error) {
-	current, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", goal, task))
-	if err != nil {
-		return current, false, err
-	}
+func goalReviewEligible(ctx context.Context, tx *sql.Tx, current graph.Task) (bool, error) {
 	var selected bool
-	if err = tx.QueryRowContext(ctx, "SELECT execution_selected FROM tasks WHERE goal_id=? AND id=?", goal, task).Scan(&selected); err != nil {
-		return current, false, err
+	if err := tx.QueryRowContext(ctx, "SELECT execution_selected FROM tasks WHERE goal_id=? AND id=?", current.GoalID, current.ID).Scan(&selected); err != nil {
+		return false, err
 	}
 	if !selected {
-		return current, false, nil
+		return false, nil
 	}
 	if current.Status != graph.ReadyStatus && !(current.Status == graph.Paused && current.Attempt == 0) {
-		return current, false, nil
+		return false, nil
 	}
-	missing, err := dependenciesMissing(ctx, tx, goal, task)
+	missing, err := dependenciesMissing(ctx, tx, current.GoalID, current.ID)
 	if err != nil || missing {
-		return current, false, err
+		return false, err
 	}
 	var exists bool
-	err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM runs WHERE goal_id=? AND task_id=? AND stage='goal_review' AND (status='running' OR (status='succeeded' AND result IS NOT NULL)))", goal, task).Scan(&exists)
-	return current, !exists, err
+	err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM runs WHERE goal_id=? AND task_id=? AND stage='goal_review' AND (status='running' OR (status='succeeded' AND result IS NOT NULL)))", current.GoalID, current.ID).Scan(&exists)
+	return !exists, err
 }
 
 func insertGoalReviewRun(ctx context.Context, tx *sql.Tx, task graph.Task, now time.Time) (int64, error) {

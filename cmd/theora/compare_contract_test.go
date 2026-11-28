@@ -66,7 +66,7 @@ func caseCompareAddRejections(t *testing.T) {
 		{"arm window key", strings.Replace(valid, `"model":"other"`, `"context_tokens":300000,"model":"other"`, 1), `compare arm b: decode config: json: unknown field "context_tokens"`},
 		{"missing", strings.ReplaceAll(valid, "source/one", "source/missing"), "source/missing"},
 		{"unmerged", strings.ReplaceAll(valid, "source/one", "source/unmerged"), "no merged attempt"},
-		{"reserved", strings.ReplaceAll(valid, "source/one", "theora-test/work"), "reserved"},
+		{"reserved", strings.ReplaceAll(valid, "source/one", store.DesignGoal+"/"+store.DesignTask), "reserved"},
 		{"goal review", strings.ReplaceAll(valid, "source/one", "source/goal-review"), "goal-review"},
 		{"compare", strings.ReplaceAll(valid, "source/one", "other/compared"), "compare task"},
 		{"invalid reference", strings.ReplaceAll(valid, "source/one", "bad"), "expected <goal>/<task>"},
@@ -331,7 +331,7 @@ func caseCompareContractRejections(t *testing.T) {
 
 func caseCompareTaskFields(t *testing.T) {
 	copied := strings.Fields("Spec Touches Allowed AllowedSet Brief BriefSet Checks ChecksRaw Reverts")
-	assigned := strings.Fields("GoalID ID Title Status PauseReason Attempt BlockedReason MergedCommit Seq Compare Claims ClaimRestart")
+	assigned := strings.Fields("GoalID ID Title Status PauseReason Attempt BlockedReason MergedCommit Seq Compare Claims ClaimRestart GoalReview")
 	typ := reflect.TypeOf(graph.Task{})
 	for i := range typ.NumField() {
 		name := typ.Field(i).Name

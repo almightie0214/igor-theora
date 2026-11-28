@@ -13,7 +13,7 @@ type prerequisitePair struct{ base, commit string }
 
 // The Store owns the execution interval; the engine adds only immutable Git ancestry.
 func (e *Engine) prerequisitesMissing(ctx context.Context, task graph.Task) (bool, error) {
-	if task.Compare != "" || task.ID == "goal-review" {
+	if task.Compare != "" || task.GoalReview {
 		return false, nil
 	}
 	state, err := e.deps.Store.ExecutionPrerequisites(ctx, ref(task))
@@ -58,7 +58,7 @@ func (e *Engine) prerequisiteIncluded(ctx context.Context, base, commit string) 
 // Lost choice authority retires prerequisite- or claim-invalidated executions.
 // Other write and cleanup failures must still reach collection, including joins.
 func (e *Engine) attemptChoiceOutcome(parent context.Context, a *attemptState, err error) outcome {
-	if changedChoiceSource(err) && a.compare == nil && a.task.ID != "goal-review" {
+	if changedChoiceSource(err) && a.compare == nil && !a.task.GoalReview {
 		ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 		defer cancel()
 		state, readErr := e.deps.Store.ExecutionPrerequisites(ctx, ref(a.task))
@@ -86,7 +86,7 @@ func (e *Engine) demotePrerequisiteWaits(ctx context.Context, tasks []graph.Task
 		ready[taskKey{r.GoalID, r.ID}] = true
 	}
 	for i, task := range tasks {
-		if task.Status != graph.ReadyStatus || task.ID == "goal-review" || ready[taskKey{task.GoalID, task.ID}] {
+		if task.Status != graph.ReadyStatus || task.GoalReview || ready[taskKey{task.GoalID, task.ID}] {
 			continue
 		}
 		if err := e.transition(ctx, task, graph.Event{Kind: graph.DependenciesAdded}); err != nil {

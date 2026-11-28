@@ -105,7 +105,11 @@ func addGoalFromGit(ctx context.Context, s *store.Store, path, project string, s
 			injected = addresses[0]
 		}
 		connectProjectWake(project, injected)
-		width := graph.GraphWidth(goal.ID, tasks, edges)
+		enriched, reviewErr := enrichReviewEdges(ctx, s, goal.ID, edges)
+		if reviewErr != nil {
+			return 1, reviewErr
+		}
+		width := graph.GraphWidth(goal.ID, tasks, enriched)
 		prefix := ""
 		if width.Warn() {
 			prefix = "WARN "
@@ -113,6 +117,29 @@ func addGoalFromGit(ctx context.Context, s *store.Store, path, project string, s
 		fmt.Fprintf(stderr, "%sGoal %s %s\n", prefix, goal.ID, width.String())
 	}
 	return resultCode(err), err
+}
+
+func enrichReviewEdges(ctx context.Context, s *store.Store, goalID string, edges []graph.Edge) ([]graph.Edge, error) {
+	var refs []graph.TaskRef
+	for _, edge := range edges {
+		if src := edge.SourceGoal(); src != goalID {
+			refs = append(refs, graph.TaskRef{GoalID: src, ID: edge.From})
+		}
+	}
+	if len(refs) == 0 {
+		return edges, nil
+	}
+	review, err := s.ReviewTasks(ctx, refs)
+	if err != nil {
+		return nil, err
+	}
+	out := append([]graph.Edge(nil), edges...)
+	for i := range out {
+		if src := out[i].SourceGoal(); src != goalID && review[src+"/"+out[i].From] {
+			out[i].FromReview = true
+		}
+	}
+	return out, nil
 }
 
 func goalSpecError(ctx context.Context, project string, data []byte, err error) error {

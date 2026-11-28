@@ -83,7 +83,7 @@ func (s *Store) ConsoleTasks(ctx context.Context, goal string) ([]ConsoleTask, e
 	columns := `,execution_selected,command_generation,
  (SELECT first_request_order FROM goals WHERE id=tasks.goal_id),
  COALESCE((SELECT MAX(r.id) FROM runs r WHERE r.goal_id=tasks.goal_id AND r.task_id=tasks.id
- AND tasks.id='goal-review' AND r.stage='goal_review' AND r.attempt=0 AND r.status='running'),0)`
+ AND tasks.goal_review=1 AND r.stage='goal_review' AND r.attempt=0 AND r.status='running'),0)`
 	query := taskGraphSQL
 	var args []any
 	if goal != "" {

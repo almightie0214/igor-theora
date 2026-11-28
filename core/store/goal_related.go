@@ -11,6 +11,9 @@ import (
 
 // Use the card parser so stored and direct writer values follow the same format rules.
 func parseGoalRelated(id, raw string) ([]string, error) {
+	if ReservedGoal(id) && raw == "[]" {
+		return []string{}, nil
+	}
 	data, err := json.Marshal(map[string]any{"id": id, "title": "Related goals", "spec": "Related goals", "related_goals": json.RawMessage(raw)})
 	if err != nil {
 		return nil, fmt.Errorf("decode related goals: %w", err)

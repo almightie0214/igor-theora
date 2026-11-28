@@ -54,7 +54,7 @@ func isGoalSpecSizeResult(raw string) bool {
 }
 
 func (e *Engine) checkGoalSpecSize(a *attemptState, spec agent.Spec) error {
-	if a.task.ID != "goal-review" || spec.Prior != nil {
+	if !a.task.GoalReview || spec.Prior != nil {
 		return nil
 	}
 	window := specMinContextTokens(spec)
@@ -228,11 +228,15 @@ func compactIndexField(s string) string {
 }
 
 // Each range is that Task's successful merge, never a continuous Goal diff.
-func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head string, allowed []string) (string, []goalReviewMerge, error) {
+func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, task graph.Task, head string) (string, []goalReviewMerge, error) {
+	title := task.Title
+	if title == "" {
+		title = "Goal 전체 리뷰"
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Goal review\n\n# Goal\n\nGoal %s: %s\n\n%s\n\n%s\n\n# Task\n\nID: goal-review\nTitle: Goal 전체 리뷰\n", goal.ID, goal.Title, goal.Spec, goal.Design)
-	if len(allowed) > 0 {
-		data, _ := json.Marshal(allowed)
+	fmt.Fprintf(&b, "# Goal review\n\n# Goal\n\nGoal %s: %s\n\n%s\n\n%s\n\n# Task\n\nID: %s\nTitle: %s\n", goal.ID, goal.Title, goal.Spec, goal.Design, task.ID, title)
+	if len(task.Allowed) > 0 {
+		data, _ := json.Marshal(task.Allowed)
 		fmt.Fprintf(&b, "\nAllowed paths: %s\n", data)
 	}
 	fmt.Fprintf(&b, "\n# Repository\n\nMain branch: %s\nHead: %s\n", e.deps.Branch, head)

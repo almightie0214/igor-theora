@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS goals (
   defect_of TEXT NOT NULL DEFAULT '',
   related_goals TEXT NOT NULL DEFAULT '[]',
   stopped INTEGER NOT NULL DEFAULT 0,
+  compare INTEGER NOT NULL DEFAULT 0 CHECK (compare IN (0,1)),
   priority INTEGER NOT NULL DEFAULT 0 CHECK (priority >= 0),
   first_request_order INTEGER NOT NULL DEFAULT 0 CHECK (first_request_order >= 0),
   design TEXT NOT NULL DEFAULT '',
@@ -23,6 +24,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   brief TEXT NOT NULL DEFAULT '',
   compare TEXT NOT NULL DEFAULT '',
   reverts TEXT NOT NULL DEFAULT '',
+  goal_review INTEGER NOT NULL DEFAULT 0 CHECK (goal_review IN (0,1)),
   execution_selected INTEGER NOT NULL DEFAULT 0 CHECK (execution_selected IN (0,1)),
   command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0),
   status TEXT NOT NULL CHECK (status IN ('pending','ready','running','done','blocked','paused')),
@@ -257,6 +259,7 @@ CREATE INDEX IF NOT EXISTS events_check_results ON events(kind,json_extract(payl
   json_extract(payload,'$.request') IS NOT NULL AND json_extract(payload,'$.landing_check') IS NOT NULL ELSE 0 END;
 CREATE UNIQUE INDEX IF NOT EXISTS goals_seq ON goals(seq);
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_seq ON tasks(seq);
+CREATE UNIQUE INDEX IF NOT EXISTS tasks_goal_review ON tasks(goal_id) WHERE goal_review = 1;
 CREATE INDEX IF NOT EXISTS design_turns_chat ON design_turns(chat_id);
 CREATE INDEX IF NOT EXISTS design_attachments_turn ON design_attachments(turn_id);
 CREATE UNIQUE INDEX IF NOT EXISTS design_request_id ON design_turns(request_id) WHERE request_id<>'';
@@ -302,17 +305,17 @@ SELECT key,goal_id,task_id,at FROM fields WHERE
  OR (kind='forward' AND n=5 AND a<>'' AND d<>'' AND CAST(CAST(b AS INTEGER) AS TEXT)=b AND CAST(b AS INTEGER)>0 AND CAST(CAST(c AS INTEGER) AS TEXT)=c AND CAST(c AS INTEGER)>0)
  OR (kind='handover' AND n=3 AND instr(a,'/')>1 AND instr(a,'/')<length(a) AND instr(substr(a,instr(a,'/')+1),'/')=0 AND CAST(CAST(b AS INTEGER) AS TEXT)=b AND CAST(b AS INTEGER)>0)) SELECT 1 FROM valid)
  THEN RAISE(ABORT,'invalid chat mark') END; END;
--- Reserved storage is part of the schema; theora-check and theora-wiki stay lazily created.
-INSERT OR IGNORE INTO goals(id,title,spec,seq,created_at)
- SELECT 'theora-designer','Design chats','Reserved for design runs',COALESCE(MAX(seq),0)+1,strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM goals;
-INSERT OR IGNORE INTO tasks(goal_id,id,title,spec,status,blocked_reason,seq,created_at,updated_at)
- SELECT 'theora-designer','designer','Design chats','Reserved for design runs','blocked','closed: reserved for design runs',COALESCE(MAX(seq),0)+1,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM tasks;
-INSERT OR IGNORE INTO goals(id,title,spec,seq,created_at)
- SELECT 'theora-retro','Retrospectives','Reserved for retro runs',COALESCE(MAX(seq),0)+1,strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM goals;
-INSERT OR IGNORE INTO tasks(goal_id,id,title,spec,status,blocked_reason,seq,created_at,updated_at)
- SELECT 'theora-retro','retro','Retrospectives','Reserved for retro runs','blocked','closed: reserved for retro runs',COALESCE(MAX(seq),0)+1,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM tasks;
-INSERT OR IGNORE INTO goals(id,title,spec,seq,created_at)
- SELECT 'theora-lanes','Delegate lanes','Reserved for lane runs',COALESCE(MAX(seq),0)+1,strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM goals;
-INSERT OR IGNORE INTO tasks(goal_id,id,title,spec,status,blocked_reason,seq,created_at,updated_at)
- SELECT 'theora-lanes','lanes','Delegate lanes','Reserved for lane runs','blocked','closed: reserved for lane runs',COALESCE(MAX(seq),0)+1,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now') FROM tasks;
+-- All five reserved internal roles are seeded with negative seq so user Goals and Tasks start at 1.
+INSERT OR IGNORE INTO goals(id,title,spec,seq,created_at) VALUES
+ ('-1','Design chats','Reserved for design runs',-1,strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+ ('-2','Retrospectives','Reserved for retro runs',-2,strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+ ('-3','Delegate lanes','Reserved for lane runs',-3,strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+ ('-4','Landing checks','Reserved for landing checks',-4,strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+ ('-5','Project wiki','Reserved for wiki runs',-5,strftime('%Y-%m-%dT%H:%M:%SZ','now'));
+INSERT OR IGNORE INTO tasks(goal_id,id,title,spec,status,blocked_reason,seq,created_at,updated_at) VALUES
+ ('-1','-1','Design chats','Reserved for design runs','blocked','closed: reserved for design runs',-1,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+ ('-2','-2','Retrospectives','Reserved for retro runs','blocked','closed: reserved for retro runs',-2,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+ ('-3','-3','Delegate lanes','Reserved for lane runs','blocked','closed: reserved for lane runs',-3,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+ ('-4','-4','Landing checks','Reserved for landing checks','blocked','closed: reserved for landing checks',-4,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+ ('-5','-5','Project wiki','Reserved for wiki runs','blocked','closed: reserved for wiki runs',-5,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now'));
 PRAGMA user_version = 4;

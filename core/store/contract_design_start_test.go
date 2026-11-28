@@ -33,7 +33,6 @@ func TestDesignRegistrationStart(t *testing.T) {
 		{name: "UpdateRefused", route: "ready", change: "refused"},
 		{name: "GenerationFull", route: "review", change: "generation", failure: ErrExecutionSequenceFull},
 		{name: "OrderFull", route: "ready", change: "order", cross: true, failure: ErrExecutionSequenceFull},
-		{name: "Reserved", route: "review", change: "reserved", auto: true},
 		{name: "ReservedPredecessorReady", route: "ready", change: "reserved-dep", cross: true, selected: []string{"prior/root", "prior/need", "ready/one", "ready/two", "ready/goal-review"}},
 		{name: "ReservedPredecessorReview", route: "review", change: "reserved-dep", cross: true, selected: []string{"prior/root", "prior/need", "ready/one", "ready/two", "ready/goal-review"}},
 	} {
@@ -139,7 +138,9 @@ func prepareDesignStart(t *testing.T, s *Store, tc designStartCase) (string, str
 		designError(t, err, nil)
 	}
 	if tc.change == "reserved-dep" {
-		addExecutionGoal(t, s, "theora-sample", "one")
+		if err := s.AddGoal(context.Background(), graph.Goal{ID: "theora-sample", Compare: true}, []graph.Task{{GoalID: "theora-sample", ID: "one", Status: graph.ReadyStatus}}, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return goal, designStartCard(goal, "Registered", tc.change, tc.cross)
 }

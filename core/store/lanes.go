@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-const LanesGoal = "theora-lanes"
-const LanesTask = "lanes"
+const LanesGoal = "-3"
+const LanesTask = "-3"
 
 // A reused call ID stays with the lane that produced it.
 func (s *Store) RunToolOutput(ctx context.Context, runID int64, callID string) (string, error) {

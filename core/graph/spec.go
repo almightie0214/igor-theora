@@ -316,7 +316,7 @@ func parseTasks(goal string, entries []json.RawMessage) ([]Task, []Edge, map[str
 				return nil, nil, nil, &SpecError{"deps_format", depPath, "expected task id or other-goal/task"}
 			}
 			paths[fmt.Sprintf("edges[%d]", len(edges))] = depPath
-			edges = append(edges, Edge{goal, fromGoal, from, task.ID})
+			edges = append(edges, Edge{GoalID: goal, FromGoal: fromGoal, From: from, To: task.ID})
 		}
 	}
 	return tasks, edges, paths, nil

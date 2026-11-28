@@ -216,7 +216,7 @@ func checkReviewerDefect(t *testing.T, mode string) {
 		goal.DefectOf = ""
 	}
 	addReviewerDefect(f, goal)
-	addReviewerDefect(f, graph.Goal{ID: "theora-hidden", Title: "Reserved", Spec: "Reserved", DefectOf: "g1/t1"})
+	addReviewerDefect(f, graph.Goal{ID: "theora-hidden", Title: "Reserved", Spec: "Reserved", Compare: true, DefectOf: "g1/t1"})
 	if mode == "merge-lock" {
 		checkDefectMergeUnlock(t, f)
 		return

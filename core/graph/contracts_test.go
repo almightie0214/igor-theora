@@ -86,7 +86,7 @@ func checkPauseReasons(t *testing.T) {
 		{"stop waiting", Task{Status: Paused, Attempt: 2, PauseReason: AnswerWait}, Event{Kind: UserStopped}, Transition{From: Paused, To: Paused, Attempt: 2, Failure: Interrupted, PauseReason: UserStop, FromPauseReason: AnswerWait}},
 		{"start stopped", Task{Status: Paused, Attempt: 2, PauseReason: UserStop}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: Running, Attempt: 2, FromPauseReason: UserStop}},
 		{"start waiting", Task{Status: Paused, Attempt: 2, PauseReason: AnswerWait}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: Running, Attempt: 2, FromPauseReason: AnswerWait}},
-		{"start stopped review", Task{ID: "goal-review", Status: Paused, PauseReason: UserStop}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: ReadyStatus, FromPauseReason: UserStop}},
+		{"start stopped review", Task{ID: "T-9", GoalReview: true, Status: Paused, PauseReason: UserStop}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: ReadyStatus, FromPauseReason: UserStop}},
 		{"close waiting", Task{Status: Paused, Attempt: 2, PauseReason: AnswerWait}, Event{Kind: Close, Reason: "cancelled"}, Transition{From: Paused, To: Blocked, Attempt: 2, Reason: "closed: cancelled", FromPauseReason: AnswerWait}},
 		{"close stopped", Task{Status: Paused, Attempt: 2, PauseReason: UserStop}, Event{Kind: Close, Reason: "cancelled"}, Transition{From: Paused, To: Blocked, Attempt: 2, Reason: "closed: cancelled", FromPauseReason: UserStop}},
 	} {
@@ -232,7 +232,7 @@ func checkParseGoalSpecCrossGoalDeps(t *testing.T) {
 			data := fmt.Sprintf(`{"id":"g","title":"G","spec":"G","tasks":[{"id":"t2","title":"T","spec":"T","touches":["core/"],"deps":[%s]}]}`, tc.deps)
 			_, _, edges, err := ParseGoalSpec([]byte(data))
 			if tc.rule == "" {
-				if err != nil || !reflect.DeepEqual(edges, []Edge{{"g", "other", "t1", "t2"}}) {
+				if err != nil || !reflect.DeepEqual(edges, []Edge{{GoalID: "g", FromGoal: "other", From: "t1", To: "t2"}}) {
 					t.Fatalf("edges=%+v, err=%v", edges, err)
 				}
 				return
@@ -253,7 +253,7 @@ func checkReadyWaitsForOtherGoal(t *testing.T) {
 		{GoalID: "b", ID: "t1", Status: Done},
 		{GoalID: "b", ID: "zero", Status: ReadyStatus},
 	}
-	edges := []Edge{{"b", "a", "t1", "a"}, {"b", "", "t1", "z"}}
+	edges := []Edge{{GoalID: "b", FromGoal: "a", From: "t1", To: "a"}, {GoalID: "b", From: "t1", To: "z"}}
 	if err := Validate(tasks, edges); err != nil {
 		t.Fatal(err)
 	}
@@ -273,12 +273,12 @@ func checkReadyWaitsForOtherGoal(t *testing.T) {
 	if got := Ready(tasks[1:], edges); !reflect.DeepEqual(got, want) {
 		t.Fatalf("absent: %+v", got)
 	}
-	duplicate := []Edge{{"b", "", "t1", "z"}, {"b", "b", "t1", "z"}}
+	duplicate := []Edge{{GoalID: "b", From: "t1", To: "z"}, {GoalID: "b", FromGoal: "b", From: "t1", To: "z"}}
 	var se *SpecError
 	if err := Validate(tasks, duplicate); !errors.As(err, &se) || se.Rule != "duplicate_edge" {
 		t.Fatalf("empty source duplicate: %v", err)
 	}
-	if err := Validate(tasks, []Edge{{"b", "a", "t1", "absent"}}); !errors.As(err, &se) || se.Rule != "missing_dependency" {
+	if err := Validate(tasks, []Edge{{GoalID: "b", FromGoal: "a", From: "t1", To: "absent"}}); !errors.As(err, &se) || se.Rule != "missing_dependency" {
 		t.Fatalf("missing destination: %v", err)
 	}
 }
@@ -371,24 +371,24 @@ func checkGraphWidthCountsChainStartAndReviewDeps(t *testing.T) {
 		{"empty", "", nil, Width{}, false},
 		{"single", "a", nil, Width{Tasks: 1, Chain: 1, Start: 1}, false},
 		{"independent", "a b c", nil, Width{Tasks: 3, Chain: 1, Start: 3}, false},
-		{"chain excludes review", "a b c goal-review", []Edge{
+		{"chain excludes review", "a b c T-9", []Edge{
 			{GoalID: "g", From: "a", To: "b"},
 			{GoalID: "g", From: "b", To: "c"},
-			{GoalID: "g", From: "c", To: "goal-review"},
+			{GoalID: "g", From: "c", To: "T-9"},
 		}, Width{Tasks: 3, Chain: 3, Start: 1}, true},
 		{"cross review", "a b c", []Edge{
-			{GoalID: "g", FromGoal: "other", From: "goal-review", To: "a"},
+			{GoalID: "g", FromGoal: "other", From: "T-5", To: "a", FromReview: true},
 		}, Width{Tasks: 3, Chain: 1, Start: 2, ReviewDeps: 1}, true},
 		{"external dep excludes chain", "a b c", []Edge{
 			{GoalID: "g", FromGoal: "other", From: "b", To: "a"},
 			{GoalID: "g", From: "a", To: "b"},
 		}, Width{Tasks: 3, Chain: 2, Start: 1}, false},
-		{"only review", "goal-review", nil, Width{}, false},
+		{"only review", "T-9", nil, Width{}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var tasks []Task
 			for _, id := range strings.Fields(tc.ids) {
-				tasks = append(tasks, Task{GoalID: "g", ID: id, Status: Pending})
+				tasks = append(tasks, Task{GoalID: "g", ID: id, Status: Pending, GoalReview: id == "T-9"})
 			}
 			if err := Validate(tasks, tc.edges); err != nil {
 				t.Fatal(err)
@@ -519,25 +519,33 @@ func checkExecutionCandidates(t *testing.T) {
 
 func checkWithGoalReviewSkipsReservedGoals(t *testing.T) {
 	t.Parallel()
-	for _, goal := range []string{"theora-compare-x", "theora-briefer", "ordinary"} {
-		t.Run(goal, func(t *testing.T) {
-			tasks := []Task{{GoalID: goal, ID: "a", Status: Pending, Touches: []string{"core/a"}}, {GoalID: goal, ID: "b", Status: Pending, Touches: []string{"core/b"}}}
-			edges := []Edge{{GoalID: goal, From: "a", To: "b"}}
+	for _, tc := range []struct {
+		name string
+		goal Goal
+		skip bool
+	}{
+		{"compare goal", Goal{ID: "cmp-x", Compare: true}, true},
+		{"theora-prefixed ordinary", Goal{ID: "theora-ordinary"}, false},
+		{"ordinary", Goal{ID: "ordinary"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tasks := []Task{{GoalID: tc.goal.ID, ID: "a", Status: Pending, Touches: []string{"core/a"}}, {GoalID: tc.goal.ID, ID: "b", Status: Pending, Touches: []string{"core/b"}}}
+			edges := []Edge{{GoalID: tc.goal.ID, From: "a", To: "b"}}
 			before := append([]Task(nil), tasks...)
-			got, links := WithGoalReview(tasks, edges, "Goal 전체 리뷰")
+			got, links := WithGoalReview(tc.goal, tasks, edges, "Goal 전체 리뷰")
 			if !reflect.DeepEqual(tasks, before) {
 				t.Fatal("mutated input")
 			}
-			if goal != "ordinary" {
+			if tc.skip {
 				if !reflect.DeepEqual(got, tasks) || !reflect.DeepEqual(links, edges) {
 					t.Fatal(got, links)
 				}
 				return
 			}
-			if len(got) != 3 || got[2].ID != "goal-review" || got[2].GoalID != goal {
+			if len(got) != 3 || !got[2].GoalReview || got[2].ID != "goal-review" || got[2].GoalID != tc.goal.ID {
 				t.Fatal(got)
 			}
-			want := append(append([]Edge(nil), edges...), Edge{GoalID: goal, From: "a", To: "goal-review"}, Edge{GoalID: goal, From: "b", To: "goal-review"})
+			want := append(append([]Edge(nil), edges...), Edge{GoalID: tc.goal.ID, From: "a", To: "goal-review"}, Edge{GoalID: tc.goal.ID, From: "b", To: "goal-review"})
 			if !reflect.DeepEqual(links, want) {
 				t.Fatal(links)
 			}
@@ -553,7 +561,7 @@ func checkReadyOrderIsDeterministic(t *testing.T) {
 		{GoalID: "g", ID: "blocked", Status: Blocked}, {GoalID: "g", ID: "running", Status: Running},
 		{GoalID: "h", ID: "z", Status: Pending},
 	}
-	edges := []Edge{{"g", "g", "d", "a"}, {"g", "g", "e", "a"}, {"g", "g", "d", "b"}, {"g", "g", "blocked", "waiting"}}
+	edges := []Edge{{GoalID: "g", FromGoal: "g", From: "d", To: "a"}, {GoalID: "g", FromGoal: "g", From: "e", To: "a"}, {GoalID: "g", FromGoal: "g", From: "d", To: "b"}, {GoalID: "g", FromGoal: "g", From: "blocked", To: "waiting"}}
 	want := []TaskRef{{GoalID: "g", ID: "z"}, {GoalID: "h", ID: "z"}, {GoalID: "g", ID: "b"}, {GoalID: "g", ID: "a"}}
 	rng := rand.New(rand.NewSource(42))
 	for range 50 {
@@ -621,22 +629,22 @@ func checkWithGoalReview(t *testing.T) {
 		{GoalID: "g", ID: "b", Touches: []string{"src/b/"}, Allowed: []string{"src/b/"}},
 	}
 	edges := []Edge{{GoalID: "g", From: "a", To: "b"}}
-	out, links := WithGoalReview(tasks, edges, "Goal 전체 리뷰")
+	out, links := WithGoalReview(Goal{ID: "g"}, tasks, edges, "Goal 전체 리뷰")
 	if len(out) != 3 || len(links) != 3 || len(tasks) != 2 || len(edges) != 1 {
 		t.Fatalf("input mutation or missing review: %+v %+v", out, links)
 	}
 	review := out[2]
-	if review.ID != "goal-review" || review.Status != Pending || !reflect.DeepEqual(review.Touches, []string{"src/a/", "src/b/"}) || !reflect.DeepEqual(review.Allowed, review.Touches) {
+	if !review.GoalReview || review.ID != "goal-review" || review.Status != Pending || !reflect.DeepEqual(review.Touches, []string{"src/a/", "src/b/"}) || !reflect.DeepEqual(review.Allowed, review.Touches) {
 		t.Fatalf("review: %+v", review)
 	}
 	if err := Validate(out, links); err != nil {
 		t.Fatal(err)
 	}
-	again, againEdges := WithGoalReview(out, links, "Goal 전체 리뷰")
+	again, againEdges := WithGoalReview(Goal{ID: "g"}, out, links, "Goal 전체 리뷰")
 	if !reflect.DeepEqual(again, out) || !reflect.DeepEqual(againEdges, links) {
 		t.Fatal("explicit review must be unchanged")
 	}
-	single, singleEdges := WithGoalReview(tasks[:1], nil, "Goal 전체 리뷰")
+	single, singleEdges := WithGoalReview(Goal{ID: "g"}, tasks[:1], nil, "Goal 전체 리뷰")
 	if !reflect.DeepEqual(single, tasks[:1]) || len(singleEdges) != 0 {
 		t.Fatal("single Task must not get a review")
 	}

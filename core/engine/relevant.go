@@ -92,7 +92,7 @@ func (e *Engine) rankRelevant(ctx context.Context, a *attemptState) (relevantNot
 	candidates := relevantCandidates(files)
 	note.Candidates = len(candidates)
 	text := a.task.Spec
-	if a.task.ID == "goal-review" {
+	if a.task.GoalReview {
 		text = ""
 	}
 	pick := relevantTargets(candidates, text, a)
@@ -177,7 +177,7 @@ func relevantTargets(candidates []string, text string, a *attemptState) relevant
 		}
 	}
 	pick.direct = append([]string(nil), pick.findings...)
-	if a.task.ID != "goal-review" {
+	if !a.task.GoalReview {
 		for _, name := range a.task.Touches {
 			if present[name] && !direct[name] {
 				pick.direct = append(pick.direct, name)

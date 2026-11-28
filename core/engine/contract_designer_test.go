@@ -464,6 +464,9 @@ func caseChatDraftCollision(t *testing.T) {
 			if name == "registered" || name == "reserved" {
 				goal, tasks, edges, err := graph.ParseGoalSpec([]byte(briefJSON(draftGoal(id))))
 				designOK(t, err)
+				if name == "reserved" {
+					goal.Compare = true
+				}
 				designOK(t, f.db.AddGoal(f.ctx, goal, tasks, edges))
 			}
 			turn := queueDesign(t, f, 0, "save sample")

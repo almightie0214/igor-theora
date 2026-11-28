@@ -229,7 +229,7 @@ func stoppedGoalReviews(ctx context.Context, s *store.Store, tasks []store.Conso
 	}
 	byTask := make(map[string]map[int64]store.FailureChoiceNotice)
 	for _, n := range notices {
-		if n.Choice != "goal_review_stopped" || n.TaskID != "goal-review" {
+		if n.Choice != "goal_review_stopped" {
 			continue
 		}
 		key := n.GoalID + "/" + n.TaskID
@@ -241,7 +241,7 @@ func stoppedGoalReviews(ctx context.Context, s *store.Store, tasks []store.Conso
 	reasons := make(map[string]string)
 	for _, task := range tasks {
 		key := task.GoalID + "/" + task.ID
-		if task.ID != "goal-review" || task.Status == graph.Done || len(byTask[key]) == 0 {
+		if !task.GoalReview || task.Status == graph.Done || len(byTask[key]) == 0 {
 			continue
 		}
 		last, err := s.LastRun(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, "goal_review")

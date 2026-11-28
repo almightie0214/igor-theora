@@ -5,12 +5,12 @@ import (
 	"fmt"
 )
 
-const WikiGoal = "theora-wiki"
-const WikiTask = "wiki"
+const WikiGoal = "-5"
+const WikiTask = "-5"
 
 func (s *Store) StartWikiRun(ctx context.Context, run Run) (int64, error) {
 	run.GoalID, run.TaskID, run.Stage = WikiGoal, WikiTask, "wiki"
-	return s.startSideRun(ctx, run, "Project wiki", "Reserved for wiki runs")
+	return s.startSideRun(ctx, run)
 }
 
 func (s *Store) RequestWiki(ctx context.Context, goal string) error {

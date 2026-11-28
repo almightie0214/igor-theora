@@ -212,8 +212,8 @@ func checkProjectDonePrefix(t *testing.T) {
 	for _, tc := range []struct {
 		prefix, label string
 	}{
-		{"", "G-4 | Title"},
-		{"IT", "IT-4 | Title"},
+		{"", "G-1 | Title"},
+		{"IT", "IT-1 | Title"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			home := projectHome(t)
@@ -427,7 +427,7 @@ func checkProjectClosedDone(t *testing.T, sa *store.Store, a string) {
 	for _, row := range done.Rows {
 		compareEqual(t, []any{row["closed"], row["attempt"], row["merged_commit"]}, []any{true, float64(1), "commit"})
 	}
-	compareEqual(t, []any{len(done.Options), done.Options[0]["count"], done.Options[0]["label"]}, []any{2, float64(1), "G-6 | Same Goal"})
+	compareEqual(t, []any{len(done.Options), done.Options[0]["count"], done.Options[0]["label"]}, []any{2, float64(1), "G-3 | Same Goal"})
 	source := done.Rows[0]["project"].(string)
 	for _, tc := range []struct {
 		query          string

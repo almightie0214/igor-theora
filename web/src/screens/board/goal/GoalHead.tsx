@@ -37,7 +37,7 @@ function EligibleGoalActions({ goal, name, tasks }: { goal: BoardGoal; name: str
   const next = bulkExecutionNext(tasks.map(task => owner.decorate({ ...task, execution_control: execution })));
   return <span className="goal-head-actions"><GoalPriority goal={goal} name={name} />
     <BulkExecutionControls compact name={name} next={next}
-      target={{ project: goal.project, goal: goal.id, execution_scope: 'goal', execution_control: execution }} />
+      target={{ project: goal.project, goal: goal.id, compare: goal.compare, execution_scope: 'goal', execution_control: execution }} />
   </span>;
 }
 export function GoalActions({ goal, name, tasks }: { goal: BoardGoal; name: string; tasks: readonly BoardTask[] }) {

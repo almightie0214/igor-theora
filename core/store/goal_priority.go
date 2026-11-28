@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"math"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
@@ -71,14 +70,14 @@ func checkPriorityGoals(ctx context.Context, tx *sql.Tx, goals []string) error {
 		}
 		seen[goal] = true
 		var known, comparison, unfinished bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM goals WHERE id=?),
-			EXISTS(SELECT 1 FROM tasks WHERE goal_id=? AND compare<>''),
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM goals WHERE id=? AND id NOT IN `+reservedGoals+`),
+			COALESCE((SELECT compare FROM goals WHERE id=?),0) OR EXISTS(SELECT 1 FROM tasks WHERE goal_id=? AND compare<>''),
 			EXISTS(SELECT 1 FROM tasks WHERE goal_id=? AND status<>'done'
-			AND NOT (status='blocked' AND substr(COALESCE(blocked_reason,''),1,8)='closed: '))`, goal, goal, goal).Scan(&known, &comparison, &unfinished)
+			AND NOT (status='blocked' AND substr(COALESCE(blocked_reason,''),1,8)='closed: '))`, goal, goal, goal, goal).Scan(&known, &comparison, &unfinished)
 		if err != nil {
 			return fmt.Errorf("read priority goal: %w", err)
 		}
-		if !known || strings.HasPrefix(goal, "theora-") || comparison {
+		if !known || ReservedGoal(goal) || comparison {
 			return fmt.Errorf("priority goal %q: %w", goal, graph.ErrExecutionTargetUnknown)
 		}
 		if !unfinished {

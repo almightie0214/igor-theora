@@ -173,12 +173,12 @@ it.each([
 
 it.each(['status', 'goals'])('excludes internal, completed and closed Tasks and separates identical project/Task ids in %s view', async view => {
   const sameA = task('same', { seq: 1, execution: {} }), sameB = task('same', { project: 'B', seq: 2, execution: {} });
-  const internal = task('internal', { goal: 'theora-wiki', seq: 3, execution: {} });
+  const internal = task('internal', { goal: 'theora-wiki', compare: true, seq: 3, execution: {} });
   const done = task('done', { seq: 4, status: 'done' }), closed = task('closed', { seq: 5, closed: true });
   const f = fixture([sameA, internal, done, closed], { path: `/tasks?view=${view}`, beta: [sameB] });
   if (view === 'goals') {
     act(() => {
-      f.store.rows({ source: 'A', goals: [{ id: 'g', title: 'Alpha Goal', status: 'open' }, { id: 'theora-wiki', title: 'Wiki', status: 'open' }] });
+      f.store.rows({ source: 'A', goals: [{ id: 'g', title: 'Alpha Goal', status: 'open' }, { id: 'theora-wiki', compare: true, title: 'Wiki', status: 'open' }] });
       f.store.rows({ source: 'B', goals: [{ id: 'g', title: 'Beta Goal', status: 'open' }] });
     });
   }

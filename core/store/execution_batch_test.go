@@ -102,7 +102,7 @@ func checkExecutionBatchErrors(t *testing.T) {
 		{"Done", ExecutionRequest{Scope: "tasks", Action: "start", Targets: []string{"g/a", "done/a"}}},
 		{"Closed", ExecutionRequest{Scope: "tasks", Action: "stop", Targets: []string{"g/a", "closed/a"}}},
 		{"Comparison", ExecutionRequest{Scope: "tasks", Action: "start", Targets: []string{"g/a", "comparison/a"}}},
-		{"Reserved", ExecutionRequest{Scope: "tasks", Action: "stop", Targets: []string{"g/a", "theora-other/a"}}},
+		{"Reserved", ExecutionRequest{Scope: "tasks", Action: "stop", Targets: []string{"g/a", DesignGoal + "/" + DesignTask}}},
 		{"Restart", ExecutionRequest{Scope: "tasks", Action: "restart", Targets: []string{"g/a"}}},
 		{"Auto", ExecutionRequest{Scope: "tasks", Action: "auto", Targets: []string{"g/a"}}},
 		{"MixedTarget", ExecutionRequest{Scope: "tasks", Action: "start", Target: "g/a", Targets: []string{"g/a"}}},

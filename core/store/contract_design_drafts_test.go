@@ -499,10 +499,9 @@ func checkCrossChatDraftRefusals(t *testing.T, s *Store, chat int64) {
 	ctx, at := context.Background(), designAt()
 	addGoalText(t, s, seqGoal("h", "work"))
 	designError(t, completeGoal(t, s, "h"), nil)
-	// Keep the reserved Goal unfinished so the prefix guard, not completion, must refuse it.
-	_, err := s.db.Exec(`UPDATE tasks SET status='ready',blocked_reason=NULL,touches='["sample.go"]',allowed='["sample.go"]' WHERE goal_id=?`, DesignGoal)
-	designError(t, err, nil)
-	for _, id := range []string{"h", DesignGoal} {
+	// Keep the comparison Goal unfinished so DesignGoalUpdatable, not completion, must refuse it.
+	designError(t, s.AddGoal(ctx, graph.Goal{ID: "cmp-goal", Title: "Compare", Spec: "Compare", Compare: true}, []graph.Task{{GoalID: "cmp-goal", ID: "work", Title: "Work", Spec: "Work", Status: graph.ReadyStatus, Touches: []string{"sample.go"}, Allowed: []string{"sample.go"}}}, nil), nil)
+	for _, id := range []string{"h", "cmp-goal"} {
 		draftID, _ := passDraftCard(t, s, chat, "", id, "replacement", "work", 1)
 		before, err := s.Goal(ctx, id)
 		designError(t, err, nil)
