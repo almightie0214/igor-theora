@@ -82,6 +82,21 @@ it.each(['revise', 'write'])('posts draft %s and registration once with source i
   expect(screen.getByText('Goal new를 등록했습니다.')).toBeTruthy(); expect(dismisses()).toHaveLength(2);
   f.rows('B', []); expect(dismisses()).toHaveLength(0);
 });
+it('renders design_stalled as a design chat link with no immediate action button and dismisses without design writes', async () => {
+  const stalled: Notice = {
+    key: 'design-stalled:4/11', kind: 'design_stalled', id: '4/11', chat: 4, revision: 2,
+    title: 'Stalled chat', text: '대화 Stalled chat의 설계 검토 r2에서 blocking 지적이 줄지 않아(2 → 2) 자동 수정을 멈췄습니다.',
+  };
+  const f = fixture([], [stalled]);
+  const link = await screen.findByRole('link', { name: /Beta 검토 멈춤 Stalled chat/ });
+  expect(link.getAttribute('href')).toBe('/design/4?source=B');
+  expect(screen.queryByRole('button', { name: '등록' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '작성' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '수정' })).toBeNull();
+  await f.user.click(screen.getByRole('button', { name: '알림 지우기 · Beta · Stalled chat' }));
+  expect(body(f.call('/inbox/dismiss?project=B'))).toEqual({ keys: ['design-stalled:4/11'] });
+  expect(f.requests.calls.filter(call => call.path.startsWith('/design/'))).toHaveLength(0);
+});
 it('retains setup across failed home observations, never dismisses it, and wakes without refresh or installing', async () => {
   const f = fixture([{ key: 'auth', kind: 'auth_paused', title: 'Login' }]);
   await screen.findByRole('link', { name: /계정 Login/ });

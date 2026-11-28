@@ -36,14 +36,54 @@ it.each([false, true])('loads one selected draft, preserves the open reader thro
   expect(screen.getByRole('button', { name: ready ? '등록' : '독립 검토 요청' }).hasAttribute('disabled')).toBe(true);
 });
 
-it.each([['design_ask', 'draft', '초안 작성'], ['design_ask', 'revise', '초안 수정'], ['design_ready', '', '등록 대기']])(
+it.each([['design_ask', 'draft', '초안 작성'], ['design_ask', 'revise', '초안 수정'], ['design_ready', '', '등록 대기'], ['design_stalled', '', '검토 멈춤']])(
   'keeps notification kinds distinct in the actual list: %s/%s', async (kind, ask, label) => {
   history.replaceState({}, '', '/?project=A'); const f = screenFixture();
+  f.setChats([{ id: 9, project: 'A', title: 'Draft question', has_draft: true }]);
   f.seed('A', { goals: [], tasks: [], inbox: [{ key: 'notice', kind, ask, chat: 9, title: 'Draft question' }] });
   f.mount();
   const list = screen.getByRole('region', { name: 'Goal 목록' });
   expect(await within(list).findByText(label)).toBeTruthy();
+  expect(within(list).getByRole('heading', { name: /답이 필요함/ }).textContent).toContain('1');
   if (kind !== 'design_ready') expect(within(list).queryByText('등록 대기')).toBeNull();
+  if (kind !== 'design_stalled') expect(within(list).queryByText('검토 멈춤')).toBeNull();
+});
+
+it('shows 검토 멈춤 ahead of Goal progress and coexisting design_ready or design_ask notices', async () => {
+  history.replaceState({}, '', '/?project=A'); const f = screenFixture();
+  f.setChats([
+    f.details.A.chat,
+    { id: 9, project: 'A', title: 'Dual draft', has_draft: true },
+  ]);
+  f.seed('A', {
+    goals: [f.goals['A/g'], f.goals['A/h']],
+    tasks: [...f.tasks['A/g'], ...f.tasks['A/h']],
+    execution: { available: true, generation: 1 },
+    inbox: [
+      { key: 'stalled-goal', kind: 'design_stalled', chat: 8, revision: 2, title: 'G-1 · A g' },
+      { key: 'ready-goal', kind: 'design_ready', chat: 8, draft: 'D-2', revision: 1, title: 'G-1 · A g' },
+      { key: 'ready-draft', kind: 'design_ready', chat: 9, draft: 'D-1', revision: 3, title: 'Dual draft' },
+      { key: 'ask-draft', kind: 'design_ask', ask: 'revise', chat: 9, source_turn_id: 5, title: 'Dual draft' },
+      { key: 'stalled-draft', kind: 'design_stalled', chat: 9, revision: 2, title: 'Dual draft' },
+    ],
+  });
+  f.mount();
+  const list = within(screen.getByRole('region', { name: 'Goal 목록' }));
+  await waitFor(() => {
+    const goalRow = list.getByText('A g').closest('button')!;
+    expect(within(goalRow).getByText('검토 멈춤')).toBeTruthy();
+  });
+  const goalRow = list.getByText('A g').closest('button')!;
+  const draftRow = list.getByText('Dual draft').closest('button')!;
+  const activeGoalRow = list.getByText('A h').closest('button')!;
+  expect(list.getByRole('heading', { name: /답이 필요함/ }).textContent).toContain('2');
+  expect(list.queryByText('G-1 · A g')).toBeNull();
+  expect(within(goalRow).queryByText('0/2')).toBeNull();
+  expect(within(goalRow).queryByText('등록 대기')).toBeNull();
+  expect(within(draftRow).getByText('검토 멈춤')).toBeTruthy();
+  expect(within(draftRow).queryByText('등록 대기')).toBeNull();
+  expect(within(draftRow).queryByText('초안 수정')).toBeNull();
+  expect(within(activeGoalRow).getByText('0/2')).toBeTruthy();
 });
 
 it('keeps untitled unlinked chats and standalone inbox obligations usable without detail prefetch', async () => {

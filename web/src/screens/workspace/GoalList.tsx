@@ -34,6 +34,7 @@ export function ItemStatus({ item }: { item: WorkspaceItem }) {
   return item.status ? <StatusIndicator status={item.status as Status} /> : <span>{t('미확인')}</span>;
 }
 function meta(item: WorkspaceItem) {
+  if (item.reasons.includes('design_stalled')) return t('검토 멈춤');
   if (item.progress) return `${item.progress.done}/${item.progress.total}`;
   if (item.reasons.includes('design_ready')) return t('등록 대기');
   if (item.reasons.includes('design_ask')) return item.notices.some(n => n.ask === 'revise') ? t('초안 수정') : t('초안 작성');

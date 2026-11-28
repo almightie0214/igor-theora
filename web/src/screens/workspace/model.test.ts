@@ -50,15 +50,17 @@ it('deduplicates by source and actual Goal connection, not a draft proposed Goal
   input.sources = { A: { goals: [{ id: 'g', title: 'Goal', status: 'running', done: 0, total: 2 }],
     tasks: [{ id: 't', goal: 'g', status: 'paused', human_questions: [{ seq: 3 }] }],
     inbox: [{ kind: 'human_question', goal: 'g', chat: 7 }, { kind: 'failure_choice', goal: 'g' },
-      { kind: 'design_ready', draft: 'D-1', chat: 8 }, { kind: 'design_ask', chat: 8 }], design_choices: [7] }, B: { goals: [], inbox: [] } };
+      { kind: 'design_stalled', chat: 7, title: 'G-1 · Goal', revision: 2 },
+      { kind: 'design_ready', draft: 'D-1', chat: 8 }, { kind: 'design_ask', chat: 8 },
+      { kind: 'design_stalled', chat: 8, title: 'Draft', revision: 2 }], design_choices: [7] }, B: { goals: [], inbox: [] } };
   input.chats.data!.chats.push({ project: 'A', id: 7, goal: 'g', title: 'Chat', asks: 3, pending_choice: 2 },
     { project: 'A', id: 8, title: 'Draft', has_draft: true }, { project: 'B', id: 7, title: 'Foreign', asks: 1 });
   const result = workspaceModel(input);
   expect(result.attention.map(item => item.target)).toEqual([{ project: 'A', kind: 'goal', goal: 'g' },
     { project: 'A', kind: 'chat', chat: 8 }, { project: 'B', kind: 'chat', chat: 7 }]);
-  expect(result.attention[0].notices).toHaveLength(2);
-  expect(result.attention[0].reasons).toEqual(['choice', 'approval', 'human_question', 'failure_choice']);
-  expect(result.attention[1].reasons).toEqual(['design_ready', 'design_ask']);
+  expect(result.attention[0].notices).toHaveLength(3);
+  expect(result.attention[0].reasons).toEqual(['choice', 'approval', 'human_question', 'failure_choice', 'design_stalled']);
+  expect(result.attention[1].reasons).toEqual(['design_ready', 'design_ask', 'design_stalled']);
   expect(result.attention[0].title).toBe('Goal'); expect(result.attention[0].progress).toEqual({ done: 0, total: 2 });
   expect(workspaceModel({ ...input, project: 'B' }).attentionCount).toBe(1);
   expect(workspaceModel({ ...input, chats: { phase: 'loading', fresh: false } }).attention.map(item => item.target)).toEqual([

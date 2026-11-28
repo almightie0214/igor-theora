@@ -596,3 +596,113 @@ func checkDesignDraftRegisteredRevision(t *testing.T) {
 		})
 	}
 }
+
+func draftStalledReview(t *testing.T, s *Store, chat, revision int64, verdict, delivery, failure string, stalled bool, prevBlocking, blocking int, at time.Time) (int64, int64) {
+	t.Helper()
+	result := fmt.Sprintf(`{"draft":"D-1","revision":%d,"review":{"verdict":%q},"stalled":%t,"prev_blocking":%d,"blocking":%d}`, revision, verdict, stalled, prevBlocking, blocking)
+	run := fieldRun(t, s, "design_review", result, false)
+	res, err := s.db.Exec(`INSERT INTO design_turns(chat_id,kind,text,created_at,run_id,answer,answered_at,delivery,error) VALUES(?,'review','review',?,?,'changes',?,?,?)`, chat, timestamp(at), run, timestamp(at), delivery, failure)
+	designError(t, err, nil)
+	turn, err := res.LastInsertId()
+	designError(t, err, nil)
+	return turn, run
+}
+
+func TestDesignStalled(t *testing.T) {
+	cases := []struct {
+		name string
+		want bool
+		act  func(*testing.T, *Store, int64, time.Time)
+	}{
+		{"stalled", true, nil},
+		{"changes_requested", false, func(t *testing.T, s *Store, chat int64, at time.Time) {
+			draftStalledReview(t, s, chat, 1, "changes_requested", "done", "", false, 2, 1, at)
+		}},
+		{"pass_with_stalled", false, func(t *testing.T, s *Store, chat int64, at time.Time) {
+			draftStalledReview(t, s, chat, 1, "pass", "done", "", true, 2, 2, at)
+		}},
+		{"unfinished", false, func(t *testing.T, s *Store, chat int64, at time.Time) {
+			draftStalledReview(t, s, chat, 1, "changes_requested", "running", "", true, 2, 2, at)
+		}},
+		{"steered", false, func(t *testing.T, s *Store, chat int64, at time.Time) {
+			draftStalledReview(t, s, chat, 1, "changes_requested", "steered", "", true, 2, 2, at)
+		}},
+		{"failed", false, func(t *testing.T, s *Store, chat int64, at time.Time) {
+			draftStalledReview(t, s, chat, 1, "changes_requested", "done", "stopped", true, 2, 2, at)
+		}},
+		{"revision_advanced", false, func(t *testing.T, s *Store, chat int64, at time.Time) {
+			_, _, err := s.seedDesignDraft(t.Context(), chat, "D-1", []byte(readyCard), at)
+			designError(t, err, nil)
+		}},
+		{"cancelled_user", true, func(t *testing.T, s *Store, chat int64, at time.Time) {
+			_, err := s.db.Exec(`INSERT INTO design_turns(chat_id,kind,text,created_at,delivery) VALUES(?,'','cancelled msg',?,'cancelled')`, chat, timestamp(at))
+			designError(t, err, nil)
+		}},
+		{"task_question", true, func(t *testing.T, s *Store, chat int64, at time.Time) {
+			_, err := s.db.Exec(`INSERT INTO design_turns(chat_id,kind,text,created_at,delivery) VALUES(?,'task_question','question',?,'done')`, chat, timestamp(at))
+			designError(t, err, nil)
+		}},
+		{"compact", true, func(t *testing.T, s *Store, chat int64, at time.Time) {
+			_, err := s.db.Exec(`INSERT INTO design_turns(chat_id,kind,text,created_at,delivery) VALUES(?,'compact','compact',?,'done')`, chat, timestamp(at))
+			designError(t, err, nil)
+		}},
+		{"user_input", false, func(t *testing.T, s *Store, chat int64, at time.Time) {
+			_, err := s.AcceptDesignTurn(t.Context(), chat, DesignTurnInput{Text: "continue"}, at)
+			designError(t, err, nil)
+		}},
+		{"choice_answer", false, func(t *testing.T, s *Store, chat int64, at time.Time) {
+			_, err := s.db.Exec(`INSERT INTO design_turns(chat_id,kind,text,created_at,delivery) VALUES(?,'answer','answer',?,'ready')`, chat, timestamp(at))
+			designError(t, err, nil)
+		}},
+		{"revise", false, func(t *testing.T, s *Store, chat int64, at time.Time) {
+			_, err := s.db.Exec(`INSERT INTO design_turns(chat_id,kind,text,created_at,delivery) VALUES(?,'revise','revise',?,'ready')`, chat, timestamp(at))
+			designError(t, err, nil)
+		}},
+		{"review", false, func(t *testing.T, s *Store, chat int64, at time.Time) {
+			_, err := s.db.Exec(`INSERT INTO design_turns(chat_id,kind,text,created_at,delivery) VALUES(?,'review','review',?,'ready')`, chat, timestamp(at))
+			designError(t, err, nil)
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			at := designAt().Add(time.Minute)
+			chat := readyDraft(t, s)
+			turn, _ := draftStalledReview(t, s, chat, 1, "changes_requested", "done", "", true, 2, 3, at)
+			if tc.act != nil {
+				tc.act(t, s, chat, at.Add(time.Minute))
+			}
+			got, err := s.DesignStalled(t.Context())
+			designError(t, err, nil)
+			if (len(got) == 1) != tc.want {
+				t.Fatalf("stalled = %+v; want present=%t", got, tc.want)
+			}
+			want := DesignStalledDraft{ChatID: chat, ChatTitle: "Ready chat", Revision: 1, TurnID: turn, PrevBlocking: 2, Blocking: 3, AnsweredAt: at}
+			if tc.want && got[0] != want {
+				t.Fatalf("stalled[0] = %+v; want %+v", got[0], want)
+			}
+		})
+	}
+	t.Run("goal_room_title", checkDesignStalledGoalRoomTitle)
+}
+
+func checkDesignStalledGoalRoomTitle(t *testing.T) {
+	s := newStore(t)
+	at := designAt().Add(2 * time.Minute)
+	addGoalText(t, s, seqGoal("Linked Goal", "work"))
+	linked := readyDraft(t, s)
+	_, err := s.db.Exec(`UPDATE design_chats SET goal_id='G-1',title='Stale chat title' WHERE id=?`, linked)
+	designError(t, err, nil)
+	linkedTurn, _ := draftStalledReview(t, s, linked, 1, "changes_requested", "done", "", true, 3, 3, at)
+	unlinked := readyDraft(t, s)
+	unlinkedTurn, _ := draftStalledReview(t, s, unlinked, 1, "changes_requested", "done", "", true, 1, 2, at.Add(time.Minute))
+	got, err := s.DesignStalled(t.Context())
+	designError(t, err, nil)
+	want := []DesignStalledDraft{
+		{ChatID: linked, ChatTitle: "G-1 · Linked Goal", Revision: 1, TurnID: linkedTurn, PrevBlocking: 3, Blocking: 3, AnsweredAt: at},
+		{ChatID: unlinked, ChatTitle: "Ready chat", Revision: 1, TurnID: unlinkedTurn, PrevBlocking: 1, Blocking: 2, AnsweredAt: at.Add(time.Minute)},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("stalled = %+v; want %+v", got, want)
+	}
+}

@@ -253,6 +253,7 @@ func caseInboxShowsDesignReady(t *testing.T) {
 	t.Run("all-projects", consoleInboxAllProjects)
 	t.Run("project-dismiss", consoleDismissProject)
 	t.Run("draft asks", consoleInboxDesignAsks)
+	t.Run("stalled", consoleInboxDesignStalled)
 	for _, action := range []string{"register", "revision", "dismiss"} {
 		t.Run(action, func(t *testing.T) {
 			dir, s, _, h := writeConsole(t)
@@ -353,6 +354,117 @@ func consoleInboxDesignAsks(t *testing.T) {
 			})
 		}
 	}
+}
+
+func consoleStalledDesign(t *testing.T, s *store.Store, chat int64, prevBlocking, blocking int, at time.Time) (int64, int64, int64) {
+	t.Helper()
+	ctx := t.Context()
+	var revision int64
+	var sourceTurn int64
+	if chat == 0 {
+		var err error
+		chat, sourceTurn, err = s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "stalled design"}, at)
+		designOK(t, err)
+		_, revision, err = s.SaveDesignTurnDraft(ctx, chat, sourceTurn, "", []byte(issueSpec), at)
+		designOK(t, err)
+	} else {
+		turn, err := s.AcceptDesignTurn(ctx, chat, store.DesignTurnInput{Text: "revise stalled"}, at)
+		designOK(t, err)
+		sourceTurn = turn.ID
+		_, revision, err = s.SaveDesignTurnDraft(ctx, chat, sourceTurn, "D-1", []byte(issueSpec), at)
+		designOK(t, err)
+	}
+	designOK(t, s.AnswerDesignTurnThen(ctx, sourceTurn, 0, "review", store.DesignTurnMeta{}, at, &store.DesignTurnNext{Kind: "review", Text: "review D-1"}))
+	pending, err := s.PendingDesignTurns(ctx)
+	designOK(t, err)
+	reviewTurn := pending[len(pending)-1]
+	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design_review", StartedAt: at})
+	designOK(t, err)
+	_, err = s.ClaimDesignQueue(ctx, chat, reviewTurn.ID, 0, run, at)
+	designOK(t, err)
+	result := fmt.Sprintf(`{"revision":%d,"draft":"D-1","review":{"verdict":"changes_requested","summary":"stalled"},"stalled":true,"prev_blocking":%d,"blocking":%d}`, revision, prevBlocking, blocking)
+	designOK(t, s.FinishRun(ctx, run, "succeeded", "", result, at))
+	designOK(t, s.AnswerDesignTurn(ctx, reviewTurn.ID, run, "changes requested", store.DesignTurnMeta{}, at))
+	return chat, reviewTurn.ID, revision
+}
+
+func consoleInboxDesignStalled(t *testing.T) {
+	t.Run("dismiss_and_restall", func(t *testing.T) {
+		dir, s, _, h := writeConsole(t)
+		ctx := t.Context()
+		at := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
+		chat, turn1, rev1 := consoleStalledDesign(t, s, 0, 2, 2, at)
+		stored, turnsBefore, err := s.DesignChat(ctx, chat)
+		designOK(t, err)
+		id1 := fmt.Sprintf("%d/%d", chat, turn1)
+		key1 := "design-stalled:" + id1
+		inbox := consoleInboxOf(t, s, dir)
+		if len(inbox) != 1 {
+			t.Fatal(inbox)
+		}
+		want := consoleRow{
+			"kind": "design_stalled", "id": id1, "chat": float64(chat), "goal": nil, "revision": float64(rev1),
+			"at": at.Format(time.RFC3339), "title": stored.Title,
+			"text": fmt.Sprintf("대화 %s의 설계 검토 r%d에서 blocking 지적이 줄지 않아(2 → 2) 자동 수정을 멈췄습니다.", stored.Title, rev1),
+			"key":  key1,
+		}
+		for field, value := range want {
+			if inbox[0][field] != value {
+				t.Fatalf("%s = %v; want %v", field, inbox[0][field], value)
+			}
+		}
+		dismissConsoleKeys(t, h, key1)
+		if inbox = consoleInboxOf(t, s, dir); len(inbox) != 0 {
+			t.Fatal("dismissed stalled row remained", inbox)
+		}
+		stalled, err := s.DesignStalled(ctx)
+		designOK(t, err)
+		_, turnsAfter, err := s.DesignChat(ctx, chat)
+		designOK(t, err)
+		drafts, err := s.DesignDrafts(ctx, chat)
+		designOK(t, err)
+		if len(stalled) != 1 || len(turnsAfter) != len(turnsBefore) || len(drafts) != 1 || drafts[0].Revision != rev1 {
+			t.Fatal("dismiss changed chat or draft state", stalled, len(turnsAfter), drafts)
+		}
+		// A later review turn that stalls again gets a new key and reappears in inbox.
+		_, turn2, rev2 := consoleStalledDesign(t, s, chat, 3, 4, at.Add(time.Minute))
+		id2 := fmt.Sprintf("%d/%d", chat, turn2)
+		key2 := "design-stalled:" + id2
+		inbox = consoleInboxOf(t, s, dir)
+		if len(inbox) != 1 || inbox[0]["key"] != key2 || inbox[0]["id"] != id2 || inbox[0]["revision"] != float64(rev2) ||
+			inbox[0]["text"] != fmt.Sprintf("대화 %s의 설계 검토 r%d에서 blocking 지적이 줄지 않아(3 → 4) 자동 수정을 멈췄습니다.", stored.Title, rev2) {
+			t.Fatal("re-stalled review did not reappear with new key", inbox)
+		}
+	})
+	for _, action := range []string{"user_send", "revision"} {
+		t.Run(action, func(t *testing.T) {
+			dir, s, _, h := writeConsole(t)
+			at := time.Date(2026, 10, 21, 13, 0, 0, 0, time.UTC)
+			chat, _, _ := consoleStalledDesign(t, s, 0, 2, 3, at)
+			if inbox := consoleInboxOf(t, s, dir); len(inbox) != 1 {
+				t.Fatal(inbox)
+			}
+			if action == "user_send" {
+				designStatus(t, designPost(h, "/design/send", chat, 0, "방향 정함"), 200, "")
+			} else {
+				compareSQL(t, compareDB(t, dir), `UPDATE design_drafts SET revision=revision+1,updated_at=? WHERE chat_id=? AND id='D-1'`, at.Add(time.Minute).Format(time.RFC3339), chat)
+			}
+			if inbox := consoleInboxOf(t, s, dir); len(inbox) != 0 {
+				t.Fatal("stalled notice remained after "+action, inbox)
+			}
+		})
+	}
+	t.Run("goal_room_title", func(t *testing.T) {
+		dir, s, _, _ := writeConsole(t)
+		seedTask(t, s)
+		at := time.Date(2026, 10, 21, 14, 0, 0, 0, time.UTC)
+		chat, _, _ := consoleStalledDesign(t, s, 0, 1, 2, at)
+		compareSQL(t, compareDB(t, dir), `UPDATE design_chats SET goal_id='G-1',title='Old Title' WHERE id=?`, chat)
+		inbox := consoleInboxOf(t, s, dir)
+		if len(inbox) != 1 || inbox[0]["title"] != "G-1 · goal" || inbox[0]["goal"] != nil || !strings.Contains(fmt.Sprint(inbox[0]["text"]), "G-1 · goal") {
+			t.Fatal("goal room title mismatch", inbox)
+		}
+	})
 }
 
 func consoleInboxAllProjects(t *testing.T) {

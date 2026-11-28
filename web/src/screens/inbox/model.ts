@@ -31,7 +31,7 @@ function noticeTitle(notice: Notice, source?: SourceSnapshot) {
 }
 const kindNames: Record<string, string> = {
   failure_choice: '실패 처리', human_question: '질문', blocked: '막힘', retro: '자가개선', design_ready: '설계 등록',
-  engine_stopped: '엔진 정지', auth_paused: '계정', push_failed: '전송 실패',
+  design_stalled: '검토 멈춤', engine_stopped: '엔진 정지', auth_paused: '계정', push_failed: '전송 실패',
 };
 export function noticeKind(notice: Notice) {
   if (notice.kind === 'design_ask') return notice.ask === 'revise' ? t('초안 수정') : t('초안 작성');
@@ -44,7 +44,7 @@ export function noticeBody(notice: Notice) {
 }
 export function noticePath(row: InboxRow): string | undefined {
   const query = new URLSearchParams({ source: row.project });
-  if (row.chat && ['human_question', 'design_ready', 'design_ask'].includes(row.kind)) return `/design/${row.chat}?${query}`;
+  if (row.chat && ['human_question', 'design_ready', 'design_ask', 'design_stalled'].includes(row.kind)) return `/design/${row.chat}?${query}`;
   if (row.task) {
     if (row.kind === 'failure_choice') query.set('run', String(row.run));
     return `/task/${encodeURIComponent(row.goal || '')}/${encodeURIComponent(row.task)}?${query}`;
