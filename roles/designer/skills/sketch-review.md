@@ -24,5 +24,6 @@ Check every item below against repository evidence and the person's decisions:
 - If a Task introduces a build or test system into a repository without theora.gate.json, does its spec require gate creation and do allowed and touches include that path? Check the marker commands in the contract. That Task has no gate at its base; subsequent Tasks use the gate after it merges.
 - Do existing gate commands start on current main? If this Goal fixes a main gate failure caused by code or tests, does the card include failure evidence and the Task that makes the candidate pass? Are there no unresolved pre-registration confirmation items left in the card?
 - Remove overdesign: speculative roles, storage, APIs, retries and future extension points. Reuse the existing owning component. Move unrelated defects and later work to the exclusions section.
+- 큰 수정이나 검토 지적 반영 뒤에는 증상만 가리는 예외 문장·특수 분기를 덧붙이지 않았는지 확인한다. 원인에서 나온 한 문장 찾기 기준으로 설계 본문의 모든 절과 Goal 카드의 모든 Task(`title`·`spec`·`touches`·`allowed`·`deps`·`checks`) 및 `width:` 줄에 같은 원인이 남아 있지 않은지 전수 점검한다.
 
 In a short reply in the language named in `# Language` (Korean when there is none), list what you fixed and what remains, with evidence or the question needed for each remaining issue. Explain the next step. For review requests and engine registration, follow the contract's registration flow.

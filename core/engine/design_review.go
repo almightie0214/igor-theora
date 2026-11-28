@@ -18,12 +18,15 @@ import (
 )
 
 type designReviewResult struct {
-	Revision    int64         `json:"revision"`
-	Draft       string        `json:"draft"`
-	Review      *agent.Review `json:"review"`
-	Reused      int64         `json:"reused,omitempty"`
-	action      string
-	registering bool
+	Revision     int64         `json:"revision"`
+	Draft        string        `json:"draft"`
+	Review       *agent.Review `json:"review"`
+	Reused       int64         `json:"reused,omitempty"`
+	Stalled      bool          `json:"stalled,omitempty"`
+	PrevBlocking int           `json:"prev_blocking,omitempty"`
+	Blocking     int           `json:"blocking,omitempty"`
+	action       string
+	registering  bool
 }
 
 type designReviewMismatch struct{ revision int64 }
@@ -56,7 +59,7 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 			return store.DesignTurnMeta{}, nil
 		}
 	}
-	prior, err := e.designReviewPrior(ctx, turns, turn.ID, proposal.Draft)
+	reviewRuns, prior, err := e.designReviewPriorAndRuns(ctx, turns, turn.ID, proposal.Draft)
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
@@ -77,14 +80,7 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 		}
 	}
 	result, err := e.runCLIReadOnly(ctx, spec, a.runID, strings.TrimSpace(commit), "")
-	a.result = &designReviewResult{Revision: chat.Revision, Draft: chat.DraftID, Review: result.Review, action: proposal.Action}
-	if result.Kind == "steered" {
-		a.result = designSteeredResult()
-		return e.designContext(spec, result), err
-	}
-	if err == nil && result.Review == nil {
-		err = &agent.RunError{Failure: string(graph.NoSubmit)}
-	}
+	a.result, err = finishDesignReviewResult(chat, proposal.Action, result, reviewRuns, deliveries, request, err)
 	return e.designContext(spec, result), err
 }
 
@@ -161,60 +157,20 @@ func designReviewSource(turns []store.DesignDelivery, id int64) store.DesignTurn
 	return store.DesignTurn{}
 }
 
-func (e *Engine) designReviewPrior(ctx context.Context, turns []store.DesignTurn, before int64, draft string) ([]agent.Finding, error) {
-	latest, err := e.designReviewLatest(ctx, turns, before, draft)
+func (e *Engine) designReviewLatest(ctx context.Context, turns []store.DesignTurn, before int64, draft string) (*designReviewResult, error) {
+	results, err := e.designReviewRunResults(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if latest != nil && latest.Review != nil && latest.Review.Verdict == "changes_requested" {
-		return latest.Review.Findings, nil
-	}
-	return nil, nil
-}
-
-func (e *Engine) designReviewLatest(ctx context.Context, turns []store.DesignTurn, before int64, draft string) (*designReviewResult, error) {
-	if before > 0 {
-		for i, turn := range turns {
-			if turn.ID >= before {
-				turns = turns[:i]
-				break
-			}
-		}
-	}
-	rounds, err := e.designReviewRounds(ctx, turns, draft)
-	if err != nil || len(rounds) == 0 {
-		return nil, err
-	}
-	return &rounds[len(rounds)-1], nil
+	return designReviewLatestFrom(results, turns, before, draft)
 }
 
 func (e *Engine) designReviewRounds(ctx context.Context, turns []store.DesignTurn, draft string) ([]designReviewResult, error) {
-	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
+	results, err := e.designReviewRunResults(ctx)
 	if err != nil {
 		return nil, err
 	}
-	results := make(map[int64]string)
-	for _, run := range runs {
-		if run.Stage == "design_review" {
-			results[run.ID] = run.Result
-		}
-	}
-	var rounds []designReviewResult
-	for _, turn := range turns {
-		if turn.Kind != "review" {
-			continue
-		}
-		var value designReviewResult
-		if data := results[turn.RunID]; data != "" && data != "null" {
-			if err := json.Unmarshal([]byte(data), &value); err != nil {
-				return nil, fmt.Errorf("read design review %d: %w", turn.RunID, err)
-			}
-			if value.Draft == draft && value.Review != nil && value.Reused == 0 {
-				rounds = append(rounds, value)
-			}
-		}
-	}
-	return rounds, nil
+	return designReviewRoundsFrom(results, turns, draft)
 }
 
 func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat store.DesignChat, turns []store.DesignTurn, deliveries []store.DesignDelivery, request store.DesignTurn, prior []agent.Finding) (string, error) {
@@ -270,6 +226,7 @@ func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat s
 	if len(prior) > 0 {
 		out.WriteString("\n# Prior findings\n")
 		out.WriteString(designReviewFindings(prior))
+		out.WriteString(designPriorGuidance)
 	}
 	return out.String(), nil
 }
@@ -361,24 +318,21 @@ func (e *Engine) finishDesignReview(ctx context.Context, turn store.DesignTurn, 
 	answer := ""
 	var next *store.DesignTurnNext
 	if review.Verdict == "changes_requested" {
-		blocking, minor := 0, 0
-		for _, finding := range review.Findings {
-			if finding.Severity == "blocking" {
-				blocking++
-			} else {
-				minor++
-			}
-		}
+		blocking, minor := countReviewFindings(review.Findings)
 		body, err := e.designChangesBody(ctx, turn, value)
 		if err != nil {
 			return err
 		}
 		answer = fmt.Sprintf("설계 검토 r%d: 수정 요청 — blocking %d, minor %d\n\n%s", value.Revision, blocking, minor, body)
-		model, err := e.designReviseModel(ctx, turn.ChatID)
-		if err != nil {
-			return err
+		if value.Stalled {
+			meta.Notice = designReviewStalledNotice(value.Revision, value.PrevBlocking, value.Blocking)
+		} else {
+			model, err := e.designReviseModel(ctx, turn.ChatID)
+			if err != nil {
+				return err
+			}
+			next = &store.DesignTurnNext{Kind: "revise", Model: model, Text: designRevisePrompt(value.action, value.Revision, runID, body)}
 		}
-		next = &store.DesignTurnNext{Kind: "revise", Model: model, Text: fmt.Sprintf("# Review findings\n반영한 판본은 draft_action %s으로 다시 제안한다.\n설계 검토 r%d (run %d)의 지적을 반영한다.\n%s", value.action, value.Revision, runID, body)}
 	}
 	return e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, runID, answer, meta, e.deps.Clock.Now(), next)
 }

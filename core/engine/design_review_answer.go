@@ -2,13 +2,162 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+const (
+	designReviseGuidance = "같은 round 지적은 먼저 공통 원인으로 묶고, 원인에서 나온 한 문장 찾기 기준으로 설계 Markdown 전 절과 Goal 카드 전 Task(title·spec·touches·allowed·deps·checks) 및 width 줄을 전수 점검하라. 지적마다 특수 예외를 덧붙이지 말고 문제를 만든 주인 구조 한 곳에서 고친다. reply에는 공통 원인 묶음별 원인·주인·찾기 기준·찾은 자리와 각 지적 번호의 처리를 적는다."
+	designPriorGuidance  = "\n`# Designer reply`의 원인·주인·찾기 기준 주장은 검증 대상이지 사실이 아니다. `# Design` 전 절과 `# Goal card` 전 Task에 대조하고, 해결 기준은 reviewer 계약의 Prior findings and dispositions 절(증상만 막음 포함)을 따른다.\n"
+)
+
+func designRevisePrompt(action string, revision, runID int64, body string) string {
+	return fmt.Sprintf("# Review findings\n반영한 판본은 draft_action %s으로 다시 제안한다.\n설계 검토 r%d (run %d)의 지적을 반영한다.\n%s\n\n%s", action, revision, runID, designReviseGuidance, body)
+}
+
+func designReviewStalledNotice(revision int64, prevBlocking, blocking int) string {
+	return fmt.Sprintf(lang.Text(lang.Current(), "r%d 설계 검토에서 blocking 지적이 줄지 않아(%d → %d) 자동 수정을 멈췄습니다. 방향을 정해 메시지를 보내면 이어서 진행합니다."), revision, prevBlocking, blocking)
+}
+
+func countReviewFindings(findings []agent.Finding) (blocking, minor int) {
+	for _, finding := range findings {
+		if finding.Severity == "blocking" {
+			blocking++
+		} else {
+			minor++
+		}
+	}
+	return blocking, minor
+}
+
+func (e *Engine) designReviewRunResults(ctx context.Context) (map[int64]string, error) {
+	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
+	if err != nil {
+		return nil, err
+	}
+	results := make(map[int64]string)
+	for _, run := range runs {
+		if run.Stage == "design_review" {
+			results[run.ID] = run.Result
+		}
+	}
+	return results, nil
+}
+
+func decodeDesignReviewResult(results map[int64]string, runID int64, draft string) (*designReviewResult, error) {
+	data := results[runID]
+	if data == "" || data == "null" {
+		return nil, nil
+	}
+	var value designReviewResult
+	if err := json.Unmarshal([]byte(data), &value); err != nil {
+		return nil, fmt.Errorf("read design review %d: %w", runID, err)
+	}
+	if value.Draft != draft || value.Review == nil || value.Reused != 0 {
+		return nil, nil
+	}
+	return &value, nil
+}
+
+func designReviewRoundsFrom(results map[int64]string, turns []store.DesignTurn, draft string) ([]designReviewResult, error) {
+	var rounds []designReviewResult
+	for _, turn := range turns {
+		if turn.Kind != "review" {
+			continue
+		}
+		value, err := decodeDesignReviewResult(results, turn.RunID, draft)
+		if err != nil {
+			return nil, err
+		}
+		if value != nil {
+			rounds = append(rounds, *value)
+		}
+	}
+	return rounds, nil
+}
+
+func designReviewLatestFrom(results map[int64]string, turns []store.DesignTurn, before int64, draft string) (*designReviewResult, error) {
+	if before > 0 {
+		for i, turn := range turns {
+			if turn.ID >= before {
+				turns = turns[:i]
+				break
+			}
+		}
+	}
+	rounds, err := designReviewRoundsFrom(results, turns, draft)
+	if err != nil || len(rounds) == 0 {
+		return nil, err
+	}
+	return &rounds[len(rounds)-1], nil
+}
+
+func (e *Engine) designReviewPriorAndRuns(ctx context.Context, turns []store.DesignTurn, before int64, draft string) (map[int64]string, []agent.Finding, error) {
+	results, err := e.designReviewRunResults(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	latest, err := designReviewLatestFrom(results, turns, before, draft)
+	if err != nil || latest == nil || latest.Review == nil || latest.Review.Verdict != "changes_requested" {
+		return results, nil, err
+	}
+	return results, latest.Review.Findings, nil
+}
+
+func designReviewPrevBlocking(results map[int64]string, deliveries []store.DesignDelivery, request store.DesignTurn, draft string) (int, bool, error) {
+	if request.Kind != "revise" {
+		return 0, false, nil
+	}
+	source := designDeliveryAt(deliveries, request.ID)
+	if source.ID == 0 || source.SourceTurnID == nil {
+		return 0, false, nil
+	}
+	prevTurn := designDeliveryAt(deliveries, *source.SourceTurnID)
+	if prevTurn.ID == 0 || prevTurn.Kind != "review" || prevTurn.RunID <= 0 {
+		return 0, false, nil
+	}
+	prev, err := decodeDesignReviewResult(results, prevTurn.RunID, draft)
+	if err != nil || prev == nil || prev.Review.Verdict != "changes_requested" {
+		return 0, false, err
+	}
+	blocking, _ := countReviewFindings(prev.Review.Findings)
+	return blocking, true, nil
+}
+
+func applyDesignReviewConvergence(value *designReviewResult, results map[int64]string, deliveries []store.DesignDelivery, request store.DesignTurn) error {
+	blocking, _ := countReviewFindings(value.Review.Findings)
+	value.Blocking = blocking
+	prevBlocking, ok, err := designReviewPrevBlocking(results, deliveries, request, value.Draft)
+	if err != nil || !ok {
+		return err
+	}
+	value.PrevBlocking = prevBlocking
+	value.Stalled = blocking >= prevBlocking
+	return nil
+}
+
+func finishDesignReviewResult(chat store.DesignChat, action string, result agent.Result, reviewRuns map[int64]string, deliveries []store.DesignDelivery, request store.DesignTurn, err error) (any, error) {
+	if result.Kind == "steered" {
+		return designSteeredResult(), err
+	}
+	value := &designReviewResult{Revision: chat.Revision, Draft: chat.DraftID, Review: result.Review, action: action}
+	if err != nil {
+		return value, err
+	}
+	if result.Review == nil {
+		return value, &agent.RunError{Failure: string(graph.NoSubmit)}
+	}
+	if result.Review.Verdict == "changes_requested" {
+		err = applyDesignReviewConvergence(value, reviewRuns, deliveries, request)
+	}
+	return value, err
+}
 
 func designReviewFindings(findings []agent.Finding) string {
 	code := lang.Current()

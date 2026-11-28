@@ -134,7 +134,7 @@ func checkDesignReviewChanges(t *testing.T, f *fixture, turn store.DesignTurn) {
 	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
 	designOK(t, err)
 	next, err := f.db.PendingDesignTurns(f.ctx)
-	if err != nil || len(next) == 0 || next[0].Kind != "revise" || next[0].Text != fmt.Sprintf("# Review findings\n반영한 판본은 draft_action register으로 다시 제안한다.\n설계 검토 r1 (run %d)의 지적을 반영한다.\n%s", run.ID, body) {
+	if err != nil || len(next) == 0 || next[0].Kind != "revise" || next[0].Text != designRevisePrompt("register", 1, run.ID, body) {
 		t.Fatal(next, err)
 	}
 }
@@ -153,7 +153,7 @@ func bubbleCaseDesignReviewChangesPriorTable(t *testing.T) {
 	seedDesignOtherRounds(t, f, chat)
 	turn := queueDesignReview(t, f, chat, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 4})
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		requireText(t, requestText(req), "# Prior findings", "조건|가정", "남은 조건")
+		requireText(t, requestText(req), "# Prior findings", "조건|가정", "남은 조건", "Prior findings and dispositions", "증상만 막음")
 		return response(toolCall("submit_review", agent.Review{
 			Verdict: "changes_requested", Summary: "재검토 결과",
 			Findings: []agent.Finding{{Severity: "blocking", File: "design.md", Summary: "재지적", Rule: "결정 준수", Reason: "위반 잔존", Trigger: "설계대로 구현", Reraises: 4}},
@@ -183,7 +183,7 @@ func bubbleCaseDesignReviewChangesPriorTable(t *testing.T) {
 	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
 	designOK(t, err)
 	next, err := f.db.PendingDesignTurns(f.ctx)
-	if err != nil || len(next) == 0 || next[0].Kind != "revise" || next[0].Text != fmt.Sprintf("# Review findings\n반영한 판본은 draft_action review으로 다시 제안한다.\n설계 검토 r4 (run %d)의 지적을 반영한다.\n%s", run.ID, body) {
+	if err != nil || len(next) == 0 || next[0].Kind != "revise" || next[0].Text != designRevisePrompt("review", 4, run.ID, body) {
 		t.Fatal(next, err)
 	}
 	checkDesignReviewUnregistered(t, f, chat)

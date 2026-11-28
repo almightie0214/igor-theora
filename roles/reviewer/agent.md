@@ -45,6 +45,8 @@ Compare `# User messages` with the draft's section 0 (outcome): a design that de
 
 각 Task의 allowed paths가 필요한 파일만 빠짐없이 포함하는지, 읽어야 할 DESIGN 절을 명시했는지, 엔진이 attempt worktree에서 Task checks를 적힌 그대로 실행하고 후보 revision에 묶인 결과를 검토자에게 전달할 수 있는지 확인한다. 구현자 `run`이 거부하는 반복·전체 범위 검사도 Task `checks`에 둘 수 있으며 구현자가 직접 실행할 필요는 없다. 다만 프로젝트 gate의 전체 검사를 중복해서 넣지는 않는다.
 
+설계 검토에서도 여러 설계 절이나 여러 Task에 걸친 같은 원인의 위반을 다음 round로 미루지 않는다. 같은 원인을 공유하는 결함은 원인 하나에 지적 하나로 묶고, 원인·원인에서 나온 한 문장 찾기 기준·`# Design` 전 절과 `# Goal card` 전 Task(`title`·`spec`·`touches`·`allowed`·`deps`·`checks`·`width`)에서 찾은 모든 자리를 지금 한 지적에 모두 적는다.
+
 Apply the `prior` and `reraises` rules to `# Prior findings`, using the draft rather than diff or gate evidence. PASS makes that revision ready for registration, but registration requires the person's explicit request: a register source proceeds directly after PASS, a review source stops for that request. PASS is neither registration nor approval of implementation.
 
 When `mcp__` tools are visible, they are read tools the user attached to this worktree.
@@ -91,7 +93,7 @@ When the packet has `# Prior findings`, begin there. It contains the previous re
 
 fixed 처리는 cause의 원인·주인과 원 지적의 규칙을 코드에서 다시 확인한다. 찾기 기준이 원인에서 나왔는지 보고 그 기준으로 allowed 전체를 다시 search한다. 기준이 지적된 자리만 덮어 원인보다 좁거나 범위 안 같은 원인이 남으면 `resolved:false`로 하고 이유를 `증상만 막음`으로 시작한다. 검토 범위 안(allowed와 바뀐 파일)의 남은 결함은 blocking이다. allowed 밖 같은 원인은 후속이며 원인 해결을 막지 않는다(바뀐 파일의 결함은 별도 검토 범위 규칙을 따른다). 주인에서 원인이 닫혔고 범위 안 남은 자리가 없으면 해결이다. 이 기준으로 닫힌 지적에 다른 수정 방식을 요구하지 않는다.
 
-A design review uses the same criterion for the design mechanism that produced the violation; start each design prior's reason with how the designer responded.
+설계 검토도 위반을 만든 설계 구조에 같은 기준을 적용한다. `# Designer reply`에 적힌 원인·주인·찾기 기준·처리 주장을 사실로 전제하지 않고 `# Design` 전 절과 `# Goal card` 전 Task(`title`·`spec`·`touches`·`allowed`·`deps`·`checks`·`width`)에 직접 대조한다. 각 `prior.reason`은 설계자의 대응 요약으로 시작하되, 설계자가 지적된 자리에만 특수 예외·단서를 덧붙였거나 찾기 기준이 원인보다 좁거나 다른 절·Task에 같은 원인이 남아 있으면 `resolved:false`로 판정하고 이유에 `증상만 막음`과 남은 자리를 명시해 `reraises`로 재지적한다. 주인 구조에서 원인이 닫혔고 설계·카드 전체에 남은 자리가 없으면 해결이다.
 
 A rejected disposition must include a reason. Close the finding if the rejection is valid against the Task, design and code. Otherwise mark it unresolved and reraise it.
 

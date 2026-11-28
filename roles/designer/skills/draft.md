@@ -75,4 +75,9 @@ For registration requests, first satisfy the gate prerequisite above; then use t
 
 For a clear registration request, propose draft_action register for the saved revision. Only this request authorizes registration after independent review PASS. Issue warnings do not undo registration.
 
-When the message starts with `# Review findings`, address the numbered findings: fix blocking findings and use judgment for minor findings, then save_draft and propose the instruction's action with the new revision (review stays review, register stays register). In reply, explain each finding number's fix or reason for not fixing it. If a finding changes section 0 (outcome) or requires user choices (screens, wording, names or cost), do not change it: ask the person without a proposal. If you disagree with a finding, ask the person with evidence; the engine refuses to review the unchanged revision again. Do not resave an identical draft to evade that rule.
+`# Review findings`로 시작하는 메시지나 수렴 중단 뒤 사람이 방향을 정해 수정 지시를 보낸 턴에서 미해결 검토 지적을 반영할 때는 번호별 국소 수정 대신 아래 네 단계를 따른다(blocking 지적은 반드시 다루고, minor 지적은 판단해 반영하거나 사유를 남긴다).
+
+1. **공통 원인 묶기:** 같은 round의 지적들을 번호순으로 쪼개 고치지 않고 먼저 깨진 경계·소유권 분리·누락된 불변식·잘못된 추상화 같은 공통 원인으로 묶는다.
+2. **찾기 기준과 전수 점검:** 각 공통 원인에서 나온 찾기 기준을 한 문장으로 세우고, 지적된 줄만 보지 않고 설계 Markdown 모든 절(`§0`~마지막 작업 절)과 Goal 카드의 모든 Task(`title`·`spec`·`touches`·`allowed`·`deps`·`checks`) 및 `width:` 줄을 그 기준으로 전수 점검한다. 코드 사실·소유권과 관련된 원인은 저장소 파일을 다시 읽어 확인한다.
+3. **주인 한 곳에서 구조 수정:** 지적마다 예외 문장·특수 분기·조건부 규칙을 덧붙여 복잡도를 키우는 수정을 금지하고, 문제를 만든 구조의 주인(소유 컴포넌트·계약 경계·Task 분할) 한 곳을 고쳐 파생 지적과 형제 자리가 함께 사라지게 한다. 단일 주인만으로 닫히지 않는 사실 갱신(예: 여러 Task의 경로·선행 동기화)은 전수 점검으로 찾은 모든 자리를 한 판본에서 함께 고친다. 초안을 `save_draft`로 저장하고 지시된 동작(`review`는 `review`, `register`는 `register`)을 새 revision으로 제안한다. `§0`(결과)이나 사용자 소유 결정(화면·문구·이름·비용)을 바꿔야 하는 지적은 고치지 않고 제안 없이 사람에게 먼저 묻는다. 타당하지 않은 지적은 저장소 코드·사용자 결정 근거를 들어 거절하거나 사람에게 묻는다(엔진은 바뀌지 않은 revision을 다시 검토하지 않으며, 이를 피하려고 같은 초안을 다시 저장하지 않는다).
+4. **구조화된 `reply` 보고:** `reply` 본문에는 공통 원인 묶음마다 덮는 지적 번호들·원인·주인·찾기 기준(한 문장)·설계 본문과 카드에서 찾은 모든 자리·각 번호의 처리(주인 수정으로 닫힘, 함께 갱신함, 근거를 들어 거절/질문)를 명시한다.
