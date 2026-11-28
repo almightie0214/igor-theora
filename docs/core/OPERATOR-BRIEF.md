@@ -16,7 +16,7 @@ theora status --all
 - 프로젝트 경로와 `project.branch`를 확인한다. Theora 자체의 통합 브랜치는 `main`이다. 사용자 checkout의 변경·브랜치를 작업 대상으로 착각하거나 지우지 않는다.
 - 엔진이 켜짐인지와 Task 실행 선택은 별개다. `theora run`의 플래그 없는 냉기동은 선택을 비우고 대기하므로 `theora start G-<n>` 또는 `theora start G-<n>/T-<m>`(단일 `T-<m>`·프로젝트 접두 `<PREFIX>-<n>` 허용)으로 필요한 일을 명시한다. 시작은 필요한 미완료 선행도 포함한다.
 - 콘솔 설정에서 연결 계정과 필수 역할 **구현자·검토자**의 provider/model/effort를 확인한다. 미설정 역할에는 기본 모델이 없으며 Task는 대기한다. 브라우저 로그인·자격 입력은 사람이 한다. 일반 설정은 홈 `~/.theora/config/theora.json`, 프로젝트 `.theora/config/theora.json`은 `project` 블록만, 자격은 홈 `secrets/`에 둔다. 모르는 설정 키는 오류다.
-- 업데이트가 실패하면 백업한 바이너리·DB를 복원한다. 직전 바이너리 자동 복귀는 없다. schema v3 프로젝트 자료를 v4 번호 정본으로 옮길 때는 `theora stop`으로 엔진·콘솔을 멈추고 `<dir>/.theora/data/core.sqlite3`(-wal/-shm 포함)·`.theora/`·`~/.theora/lessons`를 백업한 뒤 `go run ./scripts/convert-numeric-ids --project <dir>`을 실행하고 새 바이너리를 빌드·기동한다.
+- 업데이트가 실패하면 백업한 바이너리·DB를 복원한다. 직전 바이너리 자동 복귀는 없다. schema v3 프로젝트 자료를 v4 번호 정본으로 옮길 때는 먼저 실행 중인 `theora run` 부모(Ctrl+C 또는 콘솔 엔진 중지)와 콘솔(`theora ui stop`)을 각각 종료하고 `theora status`·프로세스 확인으로 엔진·콘솔이 모두 완전히 내려갔는지 확인한다(`theora stop`은 실행 선택 해제 요청 접수일 뿐 프로세스 종료가 아니므로 그 출력만으로 판단하지 않는다). 종료를 확인한 뒤 `<dir>/.theora/data/core.sqlite3`(-wal/-shm 포함)·`.theora/`·`~/.theora/lessons`를 백업하고 `go run ./scripts/convert-numeric-ids --project <dir>`을 실행한 다음 새 바이너리를 빌드·기동한다.
 
 ## 2. Goal 작성 체크리스트 (등록 전)
 
