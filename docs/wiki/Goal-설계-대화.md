@@ -1,5 +1,5 @@
 ---
-description: Goal 카드 입력과 등록·갱신·닫기, 설계 대화·결정 카드(덧붙인 글, 초안·등록 카드)·초안·독립 설계 검토·등록 흐름, Goal 대화의 사람 답 접수, 비교 Goal과 되돌림 Goal
+description: Goal 카드 입력과 등록·갱신·닫기, 설계 대화·결정 카드·초안·독립 설계 검토와 그 수정·자동 중단 규칙, Goal 대화의 사람 답 접수, 비교 Goal과 되돌림 Goal
 ---
 
 # Goal 설계 대화와 등록
@@ -43,8 +43,34 @@ Goal은 사용자가 정한 결과이고 로컬 Goal 카드가 정본이다. Git
 - 대화·턴·초안·첨부는 `design_*` 표에 있다. 입력은 send·queue·steer이고 `request_id`로 멱등이다. steer는 도구 경계에서만 반영되고 stop은 provider 요청만 취소한다.
 - 설계자 run은 슬롯 밖 예약 Task(`store.DesignGoal`/`DesignTask`, 둘 다 `-1`, [[번호-정본-식별자#예약 내부 행은 음수 seq]])이며 대화당 job 하나다(`core/engine/designer.go`의 `startDesigner`, `designers`). 슬롯 한도를 쓰지 않으므로 Task 병렬 한도와 무관하게 대화가 진행된다. 대화를 이어 갈 때는 이전 run의 대화를 이어 붙이지만(`designer_continue.go`), 직전 실행의 캐시가 이미 식었으면(응답 기록 시각에서 5분, TTL 없는 provider는 제외) 이어 붙이지 않고 checkpoint·대화 글·초안으로 새로 시작한다. 판정은 이어 받기용 문맥을 만들기 전과 만든 뒤 두 번이다 → [[캐시-유지-갱신#식은 캐시는 이어 받지 않는다]]. 문맥이 커지면 checkpoint로 압축한다(`chat_checkpoint.go`).
 - 설계 리뷰는 `design_review` 단계의 reviewer run이다(`core/engine/design_review.go`). 검토할 초안 revision이 지금 초안과 다르면 검토하지 않는다(`designReviewMismatch`). 지적이면 설계자가 고쳐 다시 리뷰받는다. 같은 판본의 PASS는 등록 때 재사용한다(`reuseDesignReview`). 검토 턴은 설계자 대화를 이어 쓰지 않으므로 그 동안에도 설계자 대화의 캐시 유지 갱신이 계속 돈다(`runDesignWork`가 review 턴에서 `stopChatCache`를 부르지 않는다) → [[캐시-유지-갱신]].
+- 설계 검토 지적의 수정 방식과 자동 수정의 중단 규칙은 아래 "설계 검토 지적은 원인부터 고치고 줄지 않으면 멈춘다" 절에 있다.
 - 결정 카드(질문 1–4개, 추천 포함)는 선택지 답을 원자적으로 저장하고, 대기 중인 카드가 있는 대화에 사용자 메시지가 접수되면 같은 쓰기에서 그 카드를 닫는다(`core/store/design_choices.go`, `core/store/design_chats.go`). 아래 "결정 카드와 덧붙인 글" 절. 다른 주제는 새 대화로, 다른 프로젝트의 일은 `forward_chat`으로 넘긴다(`designer_forward.go`).
 - 진행 표시는 `/api/design/stream/<chat>` SSE이다([[콘솔]]).
+
+## 설계 검토 지적은 원인부터 고치고 줄지 않으면 멈춘다
+
+설계 검토가 `changes_requested`이면 엔진이 설계자에게 자동 `revise` 턴을 이어 붙인다. 이전에는 이 턴의 프롬프트가 지적 번호별 수정을 유도했고, 막는 지적(`blocking`)이 줄지 않아도 루프가 계속됐다. 지금은 두 가지가 다르다. 근거 코드는 `core/engine/design_review.go`(`runDesignReview`·`finishDesignReview`)와 `core/engine/design_review_answer.go`다.
+
+### 원인부터 고치게 하는 프롬프트와 패킷
+
+- `designRevisePrompt`는 `# Review findings` 본문의 앞 세 줄(머리, `반영한 판본은 draft_action <action>으로 다시 제안한다.`, `설계 검토 r<rev> (run <id>)의 지적을 반영한다.`)을 그대로 두고 그 아래에 `designReviseGuidance`(공통 원인 묶기 → 한 문장 찾기 기준으로 전수 점검 → 주인 구조에서 수정 → `reply`에 원인·주인·찾기 기준·찾은 자리·처리)를 싣는다. 세 줄을 바꾸지 않는 이유는 콘솔(`web/src/screens/chat/turns/format.ts`의 `reviseRevision`)이 `설계 검토 r<N> (run <id>)` 줄을 파싱하기 때문이다.
+- `designReviewPacket`은 이전 지적이 있을 때 `# Prior findings` 아래에 `designPriorGuidance`를 덧붙인다. `# Designer reply`의 주장은 검증 대상이며 `# Design` 전 절과 `# Goal card` 전 Task에 대조하고 해결 기준은 검토자 계약의 `Prior findings and dispositions`(`증상만 막음` 포함)를 따른다는 안내다.
+- 설계자·검토자 계약 문장은 [[결함-원인-찾기#설계 대화에도 같은 순서를 쓴다]]에 있다. 새 도구 필드나 설계 전용 `cause` 판정기는 만들지 않았다.
+
+### 수렴 판정과 중단
+
+- 검토 결과가 `changes_requested`일 때 `finishDesignReviewResult`가 `applyDesignReviewConvergence`를 불러 이번 `blocking` 수를 세고(`countReviewFindings`) `runs.result`의 `designReviewResult`에 `Blocking`을 싣는다. 이번 검토의 요청 출처가 자동 수정 턴(`request.Kind == "revise"`)이고 그 `revise`를 만든 직전 `review` 턴의 같은 초안(`D-<k>`) 검토가 `changes_requested`이며 재사용(`Reused`)이 아니면 그 `blocking` 수가 `PrevBlocking`이다(`designReviewPrevBlocking`, 실행 출처 사슬은 `DesignDelivery.SourceTurnID`와 `designDeliveryAt`). `blocking >= prevBlocking`이면 `Stalled`가 참이다. `changes_requested`는 `core/agent/finish.go`가 `blocking`이 하나 이상일 때만 받으므로 비교는 항상 의미가 있다.
+- `finishDesignReview`는 `Stalled`이면 다음 `revise`를 만들지 않고 `meta.Notice`에 `designReviewStalledNotice`의 안내(`r%d 설계 검토에서 blocking 지적이 줄지 않아(%d → %d) 자동 수정을 멈췄습니다. …`, 번역은 `core/lang/*/talk.json`)를 담아 `AnswerDesignTurnThen`으로 턴을 정상 완료한다. `FailDesignTurn`을 쓰지 않으므로 입력창과 대기열은 잠기지 않고, 완료된 턴의 `DisplayAnswer()`로 기존 미읽음 배지·Web Push가 나간다([[Web-Push-알림]]).
+- **사람이 이어 가는 길(fail-open).** 사람 메시지(`Kind == ""`)나 결정 카드 답(`Kind == "answer"`)에서 설계자가 새 판본을 제안한 검토 턴은 `request.Kind != "revise"`라 비교하지 않는다(`designReviewPrevBlocking`이 비교 없이 돌려준다). 새 수렴 구간의 첫 기준점이 되어 자동 수정 기회를 한 번 이상 얻는다. 검토자 패킷의 `# Prior findings`는 `designReviewPriorAndRuns`가 같은 초안의 직전 `changes_requested` 지적을 그대로 전달해 원인 해결 검증은 이어진다.
+- 임계값 설정 키는 없고 `blocking >= prevBlocking` 고정 규칙이다. 추가 모델·Git 호출은 없고 `runDesignReview`가 이미 읽은 턴·실행 목록을 재사용한다.
+- 구조 검사의 파일 줄 수 상한 때문에 이 보조 함수들은 `design_review.go`가 아니라 `design_review_answer.go`에 있다(`docs/core/DESIGN.md`의 파일 크기 규칙).
+
+### 멈춘 검토는 받은편지함에 올라온다
+
+- `Store.DesignStalled`(`core/store/design_ready.go`)는 읽기 전용 단일 쿼리로 다음을 모두 만족하는 초안만 돌려준다: 초안별 최신 `design_review` 턴이 정상 완료(`delivery='done'`, `error=''`)이고, 그 결과의 `revision`이 지금 초안 판본이며 `verdict`가 `changes_requested`이고 `stalled`가 참이며, 그 검토 턴 뒤에 취소되지 않은 `''`·`answer`·`revise`·`review` 턴이 없다. `task_question`이나 `compact` 같은 무관한 턴은 알림을 지우지 않는다. 대화 제목은 Goal 연결 대화면 Goal 제목(`goalRoomTitleSQL`), 아니면 `c.title`이다. DB 표·열은 바뀌지 않았다.
+- `consoleActionInbox`(`cmd/theora/console_inbox.go`)가 행마다 `kind: design_stalled`(`id`는 `<chat>/<turn>`, `chat`, `revision`, `at`, `key`는 `design-stalled:<chat>/<turn>`)을 더한다. `design_ask`처럼 `goal` 없이 정수 id만 싣는다. 숨기기는 기존 `inbox-dismissed.json` 키만 쓰므로 대화·초안 상태를 바꾸지 않고, 사람이 입력하면 `NOT EXISTS` 조건이 즉시 행을 지우며, 나중 검토에서 또 멈추면 턴 id가 달라 새 키로 다시 뜬다.
+- 화면: `web/src/screens/inbox/model.ts`가 종류 이름 `검토 멈춤`을 붙이고 `design_stalled`도 `/design/<chat>`로 연결한다. 즉시 실행 버튼은 없고 행 링크로 대화를 열어 지적과 방향을 보게 한다. 작업 공간은 `web/src/screens/workspace/model.ts`의 기존 알림 분류(`goal` 없이 `chat`만 가진 알림은 Goal 연결 대화면 그 Goal, 아니면 대화 항목)를 그대로 써서 `답이 필요함` 그룹에 올리고, `GoalList.tsx`의 `meta()`는 `design_stalled`를 진행 수(`item.progress`)·`design_ready`·`design_ask`보다 먼저 검사해 `검토 멈춤`을 가리지 않는다. 처음에는 이 검사가 뒤에 있어 Goal에 연결된 항목에서 라벨이 가려졌고 리뷰에서 고쳤다(`web/src/screens/workspace/WorkspaceDrafts.test.tsx`가 공존 케이스를 확인한다). 문구는 `core/lang/*/notice.json`에 번역이 있다.
+- 테스트 자리: `core/engine/contract_design_review_convergence_test.go`(`TestDesignReviewConvergence`: 수렴 지속, 비수렴 중단, 사람 입력 뒤 재개), `core/store/contract_design_drafts_test.go`(`TestDesignStalled`), `cmd/theora/console_inbox_contract_test.go`(`stalled` 하위 테스트), `web/src/screens/inbox/InboxScreen.test.tsx`, `web/src/screens/workspace/WorkspaceDrafts.test.tsx`·`model.test.ts`. 규칙 한 줄은 `docs/core/DESIGN.md` 설계 대화 절에 있다. 이 위키는 착륙 뒤 실제 대화에서 중단·복귀를 관찰하거나 화면을 캡처한 결과를 읽지 못했다.
 
 ## Goal 대화의 사람 답은 답글이 결론 날 때 접수한다
 
