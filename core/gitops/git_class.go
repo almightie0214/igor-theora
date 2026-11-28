@@ -121,6 +121,8 @@ func classifyGit(args []string) gitClass {
 		}
 	}
 	switch name {
+	case "archive":
+		return archiveClass(tail)
 	case "config":
 		return configClass(tail)
 	case "diff":
@@ -136,6 +138,28 @@ func classifyGit(args []string) gitClass {
 		return gitWrite
 	}
 	return gitWrite
+}
+
+func archiveClass(args []string) gitClass {
+	class := gitRead
+	for _, arg := range args {
+		if arg == "--" {
+			break
+		}
+		key, _, _ := strings.Cut(arg, "=")
+		switch key {
+		case "--remote":
+			return gitNetwork
+		case "-o", "--output", "--exec":
+			class = gitWrite
+		case "--format":
+		default:
+			if strings.HasPrefix(arg, "-") {
+				class = gitWrite
+			}
+		}
+	}
+	return class
 }
 
 func configClass(args []string) gitClass {

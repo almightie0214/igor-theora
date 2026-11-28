@@ -1,11 +1,14 @@
 package gitops
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -153,4 +156,176 @@ func (r *Repo) temporaryIndex() (string, []string, error) {
 		return "", nil, fmt.Errorf("temporary index directory: %w", err)
 	}
 	return dir, []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index")}, nil
+}
+
+// OpenWorktree resolves either a main checkout or linked worktree to its main
+// checkout root and returns a read-capable Repo together with that main root.
+func OpenWorktree(ctx context.Context, worktreeDir, branch string) (*Repo, string, error) {
+	dir, err := physicalPath(worktreeDir)
+	if err != nil {
+		return nil, "", fmt.Errorf("physical worktree path: %w", err)
+	}
+	if branch == "" {
+		branch = "main"
+	}
+	if err := validateBranchName(branch); err != nil {
+		return nil, "", err
+	}
+	executable, err := gitExecutable()
+	if err != nil {
+		return nil, "", err
+	}
+	probe := &Repo{executable: executable, refs: &refNames{valid: map[string]bool{}}}
+	out, err := probe.run(ctx, dir, nil, nil, "rev-parse", "--is-inside-work-tree", "--git-common-dir")
+	if err != nil {
+		return nil, "", err
+	}
+	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(out), "\r\n", "\n")), "\n")
+	if len(lines) < 2 || strings.TrimSpace(lines[0]) != "true" {
+		return nil, "", errors.New("path must be inside a Git worktree")
+	}
+	gitDir := strings.TrimSpace(lines[1])
+	if !filepath.IsAbs(gitDir) {
+		gitDir = filepath.Join(dir, gitDir)
+	}
+	gitDir = filepath.Clean(gitDir)
+	info, err := os.Stat(gitDir)
+	if err != nil || !info.IsDir() || filepath.Base(gitDir) != ".git" {
+		return nil, "", errors.New("main checkout requires a .git directory")
+	}
+	mainRoot, err := physicalPath(filepath.Dir(gitDir))
+	if err != nil {
+		return nil, "", fmt.Errorf("physical main root: %w", err)
+	}
+	r := &Repo{path: mainRoot, branch: branch, executable: executable, refs: &refNames{valid: map[string]bool{}}}
+	return r, mainRoot, nil
+}
+
+func validateBranchName(branch string) error {
+	if branch == "" || strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "/") || strings.HasSuffix(branch, "/") {
+		return fmt.Errorf("invalid branch name: %q", branch)
+	}
+	if strings.Contains(branch, "..") || strings.Contains(branch, "@{") || strings.ContainsAny(branch, " \t\r\n\x00\\:?*[]~^") {
+		return fmt.Errorf("invalid branch name: %q", branch)
+	}
+	return nil
+}
+
+// MergeBase returns the common ancestor commit between the integration branch
+// (preferring its configured upstream, falling back to refs/heads/<branch>)
+// and worktreeDir's HEAD.
+func (r *Repo) MergeBase(ctx context.Context, worktreeDir string) (string, error) {
+	dir, err := physicalPath(worktreeDir)
+	if err != nil {
+		return "", fmt.Errorf("physical worktree path: %w", err)
+	}
+	if err := validateBranchName(r.branch); err != nil {
+		return "", err
+	}
+	out, err := r.run(ctx, dir, nil, nil, "merge-base", r.branch+"@{upstream}", "HEAD")
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		out, err = r.run(ctx, dir, nil, nil, "merge-base", "refs/heads/"+r.branch, "HEAD")
+		if err != nil {
+			return "", fmt.Errorf("merge-base: %w", err)
+		}
+	}
+	id := strings.TrimSpace(string(out))
+	if err := commitID(id); err != nil {
+		return "", fmt.Errorf("merge-base commit: %w", err)
+	}
+	return id, nil
+}
+
+// ExtractTree streams commit via git archive --format=tar into destDir using
+// os.OpenRoot, extracting only regular files and directories without creating
+// a worktree or touching Git refs or index state.
+func (r *Repo) ExtractTree(ctx context.Context, commit, destDir string) error {
+	if err := commitID(commit); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(destDir, 0700); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(destDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	pr, pw := io.Pipe()
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	gitDone := make(chan error, 1)
+	go func() {
+		_, _, gitErr := r.executeGit(runCtx, r.path, nil, nil, pw, outputLimit/2, "archive", "--format=tar", commit)
+		_ = pw.CloseWithError(gitErr)
+		gitDone <- gitErr
+	}()
+	extractErr := extractTarToRoot(root, pr)
+	if extractErr != nil {
+		cancel()
+		_ = pr.CloseWithError(extractErr)
+		gitErr := <-gitDone
+		if gitErr != nil && !errors.Is(gitErr, context.Canceled) {
+			return gitErr
+		}
+		return extractErr
+	}
+	_, _ = io.Copy(io.Discard, pr)
+	_ = pr.Close()
+	return <-gitDone
+}
+
+func extractTarToRoot(root *os.Root, reader io.Reader) error {
+	tr := tar.NewReader(reader)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := extractTarEntry(root, hdr, tr); err != nil {
+			return err
+		}
+	}
+}
+
+func extractTarEntry(root *os.Root, hdr *tar.Header, tr io.Reader) error {
+	if hdr.Typeflag == tar.TypeXGlobalHeader || hdr.Typeflag == tar.TypeXHeader {
+		return nil
+	}
+	name := path.Clean(strings.ReplaceAll(hdr.Name, `\`, "/"))
+	if name == "." || name == "" {
+		return nil
+	}
+	if strings.HasPrefix(name, "/") || name == ".." || strings.HasPrefix(name, "../") {
+		return fmt.Errorf("archive entry escapes root: %q", hdr.Name)
+	}
+	switch hdr.Typeflag {
+	case tar.TypeDir:
+		return root.MkdirAll(name, 0755)
+	case tar.TypeReg, tar.TypeRegA:
+		return writeTarFile(root, name, hdr.Mode, tr)
+	default:
+		return nil
+	}
+}
+
+func writeTarFile(root *os.Root, name string, mode int64, tr io.Reader) error {
+	if dir := path.Dir(name); dir != "." {
+		if err := root.MkdirAll(dir, 0755); err != nil {
+			return err
+		}
+	}
+	perm := (os.FileMode(mode) & 0755) | 0600
+	file, err := root.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(file, tr)
+	return errors.Join(copyErr, file.Close())
 }

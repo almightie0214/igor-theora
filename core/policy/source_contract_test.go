@@ -202,7 +202,7 @@ func checkImports(root string) error {
 	if err != nil {
 		return err
 	}
-	files, err := sourceFiles(root, "core", "cmd/theora")
+	files, err := sourceFiles(root, "core", "cmd/theora", "cmd/e2eselect")
 	if err != nil {
 		return err
 	}
@@ -234,7 +234,7 @@ func allowedImport(module, from, target string) bool {
 		if from == "core/fileio" {
 			return target != "modernc.org/sqlite"
 		}
-		return from != "core/lang"
+		return from != "core/lang" && from != "cmd/e2eselect"
 	}
 	if target == module+"/cmd/theora/console" {
 		return from == "cmd/theora"
@@ -252,6 +252,7 @@ func allowedImport(module, from, target string) bool {
 func allowedCoreImport(from, to string) bool {
 	directions := map[string][]string{
 		"cmd/theora":     {"engine", "config", "store", "graph", "gitops", "gate", "codegraph", "codex", "claude", "policy"},
+		"cmd/e2eselect":  {"codegraph", "config", "fileio", "gitops"},
 		"core/claude":    {"codex"},
 		"core/codegraph": {"gate"},
 		"core/engine":    {"graph", "store", "gitops", "gate", "codegraph", "codex", "agent", "config"},
@@ -350,7 +351,7 @@ func checkEngineGit(file *ast.File, module string) error {
 			err = fmt.Errorf("real execution in engine test")
 		}
 		switch packageMember(expression, git) {
-		case "Repo", "Open", "InspectProject", "CloneBoundary":
+		case "Repo", "Open", "OpenWorktree", "InspectProject", "CloneBoundary":
 			err = fmt.Errorf("real Git repository in engine test")
 		}
 		return err == nil
