@@ -103,7 +103,7 @@ it('bounds normal Goal reads, same-revision revisits and related SSE independent
   await act(async () => requests.calls[0].reply({ project: 'A', accepted: true, generation: 11, control: { available: true, generation: 11 } }));
   expect(traffic(requests)).toEqual([['POST', '/execution?project=A']]);
   expect(traffic(f).toSorted()).toEqual([...shellReads, ['POST', '/execution?project=A']].toSorted());
-  const visitGoal = async () => { await user.click(screen.getByRole('link', { name: /Alpha.*g/ })); };
+  const visitGoal = async () => { await user.click(screen.getByRole('link', { name: 'Alpha' })); };
   await visitGoal(); await waitFor(() => expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['GET', '/api/goal/g?project=A']]));
   const goal = { id: 'g', project: 'A', title: 'Goal A', spec: '', design: '', tasks: [{ ...row, human_questions: [], pending_inputs: [] }] };
   await act(async () => requests.calls[1].reply(goal)); await screen.findByRole('heading', { name: 'Goal A' });
@@ -131,12 +131,12 @@ it('cancels unfinished Goal reads on leave and retries exactly once while preser
   await user.click(startFor('same')); await selectScope(user, 'Beta'); await user.click(startFor('same', 'Beta'));
   await waitFor(() => expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['POST', '/execution?project=B']]));
   expect(requests.calls.map(call => JSON.parse(String(call.init.body)).target)).toEqual(['g/same', 'g/same']);
-  await user.click(screen.getByRole('link', { name: /Beta.*g/ }));
+  await user.click(screen.getByRole('link', { name: 'Beta' }));
   await waitFor(() => expect(requests.calls).toHaveLength(3));
   expect(traffic(requests)[2]).toEqual(['GET', '/api/goal/g?project=B']);
   await user.click(screen.getByRole('link', { name: 'Task 보드' })); await screen.findByRole('grid');
   expect(requests.calls[2].init.signal?.aborted).toBe(true);
-  await user.click(screen.getByRole('link', { name: /Beta.*g/ }));
+  await user.click(screen.getByRole('link', { name: 'Beta' }));
   await waitFor(() => expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['POST', '/execution?project=B'],
     ['GET', '/api/goal/g?project=B'], ['GET', '/api/goal/g?project=B']]));
   await act(async () => {

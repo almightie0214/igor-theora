@@ -84,7 +84,8 @@ function createStatusTasksProjection() {
     if (!active) return prev;
     const next = boardRows(rows.filter(task => !taskEnded(task) && !task.closed), projects)
       .map(task => ({ ...task, hint: taskHint(task, index, projects) }))
-      .sort((a, b) => a.goalLabel.localeCompare(b.goalLabel, 'en', { numeric: true }) || (a.seq ?? 0) - (b.seq ?? 0));
+      .sort((a, b) => a.goalLabel.localeCompare(b.goalLabel, 'en', { numeric: true })
+        || a.goal.localeCompare(b.goal, 'en') || (a.seq ?? 0) - (b.seq ?? 0));
     prev = reconcileRows(prev, next);
     return prev;
   };

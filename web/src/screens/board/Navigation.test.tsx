@@ -145,7 +145,7 @@ it('keeps root for the workspace and makes Goal/chat links independent from the 
   fixture([task('question', { status: 'paused', pause_reason: 'answer_wait', human_questions: [{ seq: 1, chat: 77 }] })]);
   const grid = await screen.findByRole('grid');
   expect(within(grid).getByRole('link', { name: 'Goal 대화' }).getAttribute('href')).toBe('/design/77?project=A');
-  expect(within(grid).getByRole('link', { name: /Alpha.*g/ }).getAttribute('href')).toBe('/goal/g?project=A');
+  expect(within(grid).getByRole('link', { name: 'Alpha' }).getAttribute('href')).toBe('/goal/g?project=A');
   await go('/'); expect(screen.queryByRole('grid')).toBeNull();
 });
 it.each(['initial', 'refresh'] as const)('resumes %s search through RegisteredScreens leave and same-address revisit without a new SSE signal', async phase => {
