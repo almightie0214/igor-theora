@@ -59,13 +59,13 @@ it.each([
   });
 
   it.each([
-    ['설계 리뷰 · goal-a r2\n본문', '설계 검토 · goal-a r2\n본문'],
-    ['설계 검토 r3: 수정 요청 — blocking 2, minor 1\n상세', '설계 검토 r3: 수정 요청 — blocking 2, minor 1\n상세'],
-    ['설계 리뷰 r4: PASS (run 99 재사용).', '설계 검토 r4: PASS (run 99 재사용).'],
-    ['설계 리뷰 r5: PASS.', '설계 검토 r5: PASS.'],
-    ['설계 리뷰 r6 (run 12)', '설계 검토 r6 (run 12)'],
-    ['일반 문장', '일반 문장'],
-  ])('normalizes review text %s', (input, expected) => {
+    ['goal heading body', '설계 리뷰 · goal-a r2\n본문', '설계 검토 · goal-a r2\n본문'],
+    ['already normalized review request', '설계 검토 r3: 수정 요청 — blocking 2, minor 1\n상세', '설계 검토 r3: 수정 요청 — blocking 2, minor 1\n상세'],
+    ['reused pass', '설계 리뷰 r4: PASS (run 99 재사용).', '설계 검토 r4: PASS (run 99 재사용).'],
+    ['plain pass', '설계 리뷰 r5: PASS.', '설계 검토 r5: PASS.'],
+    ['run reference', '설계 리뷰 r6 (run 12)', '설계 검토 r6 (run 12)'],
+    ['ordinary text', '일반 문장', '일반 문장'],
+  ])('normalizes review text %s', (_label, input, expected) => {
     expect(reviewText(input)).toBe(expected);
   });
 
