@@ -191,16 +191,17 @@ function spawnInherited(cmd, args, cwd) {
   });
 }
 
-function spawnCapture(cmd, args, cwd) {
+export function spawnCapture(cmd, args, cwd, options = {}) {
+  const spawnFn = options.spawn ?? spawn;
   return new Promise((resolveExit, rejectExit) => {
-    const child = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+    const child = spawnFn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
     let stdout = '', stderr = '';
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', chunk => { stdout += chunk; });
     child.stderr.on('data', chunk => { stderr += chunk; });
     child.once('error', rejectExit);
-    child.once('exit', (code, signal) => resolveExit({ code: code ?? (signal ? 1 : 0), stdout, stderr }));
+    child.once('close', (code, signal) => resolveExit({ code: code ?? (signal ? 1 : 0), stdout, stderr }));
   });
 }
 

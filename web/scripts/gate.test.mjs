@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
+import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { buildTSAnalyzer } from './build-codegraph-ts.mjs';
 import {
   buildWebGraph,
   ensureWebBuild,
@@ -16,6 +19,7 @@ import {
   runE2E,
   runUICheck,
   selectorArgs,
+  spawnCapture,
   WEB_BUILD_OUTPUTS,
   webDir,
 } from './gate.mjs';
@@ -208,6 +212,132 @@ test('owners.json maps all 28 web/e2e specs 1:1 to valid targets and passes cmd/
     const specRes = spawnSync('go', selectorArgs({ listFile: specList }), { cwd: repoRoot, encoding: 'utf8' });
     assert.equal(specRes.status, 0, specRes.stderr);
     assert.deepEqual(JSON.parse(specRes.stdout), { mode: 'specs', specs: ['web/e2e/compare.spec.ts'] });
+  });
+});
+
+test('cmd/e2eselect selects exact boot-owned specs on boot reach, includes header specs on Header edit, and narrows single-screen edits', async () => {
+  if (!repoFileExists(WEB_BUILD_OUTPUTS[1])) await buildTSAnalyzer();
+  await withTempDirAsync(async dir => {
+    const mainList = resolve(dir, 'main.txt');
+    writeFileSync(mainList, 'M\tweb/src/main.tsx\n', 'utf8');
+    const mainRes = await spawnCapture('go', selectorArgs({ listFile: mainList }), repoRoot);
+    assert.equal(mainRes.code, 0, mainRes.stderr);
+    assert.deepEqual(JSON.parse(mainRes.stdout), {
+      mode: 'specs',
+      specs: [
+        'web/e2e/board.spec.ts', 'web/e2e/boot.spec.ts', 'web/e2e/chat-compose.spec.ts',
+        'web/e2e/chunks.spec.ts', 'web/e2e/decisions.spec.ts', 'web/e2e/gestures.spec.ts',
+        'web/e2e/graph.spec.ts', 'web/e2e/header.spec.ts', 'web/e2e/history.spec.ts',
+        'web/e2e/inbox.spec.ts', 'web/e2e/parity.spec.ts', 'web/e2e/push.spec.ts',
+        'web/e2e/shell.spec.ts', 'web/e2e/theme.spec.ts', 'web/e2e/usage.spec.ts',
+        'web/e2e/workspace.spec.ts',
+      ],
+    });
+
+    const headerList = resolve(dir, 'header.txt');
+    writeFileSync(headerList, 'M\tweb/src/header/Header.tsx\n', 'utf8');
+    const headerRes = await spawnCapture('go', selectorArgs({ listFile: headerList }), repoRoot);
+    assert.equal(headerRes.code, 0, headerRes.stderr);
+    const headerPlan = JSON.parse(headerRes.stdout);
+    assert.equal(headerPlan.mode, 'specs');
+    for (const want of ['web/e2e/decisions.spec.ts', 'web/e2e/graph.spec.ts', 'web/e2e/history.spec.ts', 'web/e2e/usage.spec.ts']) {
+      assert.ok(headerPlan.specs.includes(want), `Header selection missing ${want}`);
+    }
+    for (const skip of ['web/e2e/compare.spec.ts', 'web/e2e/projects.spec.ts', 'web/e2e/log.spec.ts']) {
+      assert.ok(!headerPlan.specs.includes(skip), `Header selection must not include unrelated ${skip}`);
+    }
+
+    const compareList = resolve(dir, 'compare.txt');
+    writeFileSync(compareList, 'M\tweb/src/screens/compare/CompareScreen.tsx\n', 'utf8');
+    const compareRes = await spawnCapture('go', selectorArgs({ listFile: compareList }), repoRoot);
+    assert.equal(compareRes.code, 0, compareRes.stderr);
+    assert.deepEqual(JSON.parse(compareRes.stdout), { mode: 'specs', specs: ['web/e2e/compare.spec.ts'] });
+  });
+});
+
+function spawnDelayedStreamChild({ code, stdoutEarly = '', stdoutLate = '', stderrEarly = '', stderrLate = '' }) {
+  return () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    queueMicrotask(() => {
+      if (stdoutEarly) child.stdout.write(stdoutEarly);
+      if (stderrEarly) child.stderr.write(stderrEarly);
+      // Emit exit before final pipe chunks arrive, then flush streams and emit close.
+      child.emit('exit', code, null);
+      queueMicrotask(() => {
+        if (stdoutLate) child.stdout.write(stdoutLate);
+        if (stderrLate) child.stderr.write(stderrLate);
+        child.stdout.end();
+        child.stderr.end();
+        child.emit('close', code, null);
+      });
+    });
+    return child;
+  };
+}
+
+test('spawnCapture waits for close so JSON stdout and error stderr arriving after exit are preserved', async () => {
+  await withTempDirAsync(async dir => {
+    const changedFile = resolve(dir, 'changed.txt');
+    const junitFile = resolve(dir, 'junit.xml');
+    const pwCli = resolve(webDir, 'node_modules/@playwright/test/cli.js');
+
+    const okRuns = [], okLogs = [], okErrs = [];
+    const okSpawn = spawnDelayedStreamChild({
+      code: 0,
+      stdoutEarly: '{"mode":',
+      stdoutLate: '"specs","specs":["web/e2e/compare.spec.ts"]}\n',
+    });
+    const okCode = await runE2E({ listFile: changedFile }, {
+      fileExists: () => true,
+      runSelector: (cmd, args, cwd) => spawnCapture(cmd, args, cwd, { spawn: okSpawn }),
+      run: async (cmd, args, cwd) => { okRuns.push({ cmd, args, cwd }); return 0; },
+      log: line => okLogs.push(line),
+      writeErr: chunk => okErrs.push(chunk),
+      junitFile,
+    });
+    assert.equal(okCode, 0, okErrs.join(''));
+    assert.deepEqual(okLogs, ['e2e: specs (web/e2e/compare.spec.ts)']);
+    assert.deepEqual(okRuns, [{ cmd: process.execPath, args: [pwCli, 'test', 'e2e/compare.spec.ts'], cwd: webDir }]);
+
+    const failErrs = [], failRuns = [];
+    const failSpawn = spawnDelayedStreamChild({
+      code: 1,
+      stderrEarly: 'e2eselect: ',
+      stderrLate: 'web/e2e/owners.json missing spec entries: late.spec.ts\n',
+    });
+    const failCode = await runE2E({ listFile: changedFile }, {
+      fileExists: () => true,
+      runSelector: (cmd, args, cwd) => spawnCapture(cmd, args, cwd, { spawn: failSpawn }),
+      run: async (cmd, args, cwd) => { failRuns.push({ cmd, args, cwd }); return 0; },
+      log: () => {},
+      writeErr: chunk => failErrs.push(chunk),
+      junitFile,
+    });
+    assert.equal(failCode, 1);
+    assert.equal(failErrs.join(''), 'e2eselect: web/e2e/owners.json missing spec entries: late.spec.ts\n');
+    assert.deepEqual(failRuns, []);
+
+    const realRes = await spawnCapture(process.execPath, [
+      '-e', 'process.stdout.write(JSON.stringify({mode:"skip"})); process.stderr.write("tail-warn\\n");',
+    ], repoRoot);
+    assert.equal(realRes.code, 0);
+    assert.deepEqual(JSON.parse(realRes.stdout), { mode: 'skip' });
+    assert.equal(realRes.stderr, 'tail-warn\n');
+
+    await assert.rejects(
+      spawnCapture('nonexistent-cmd', [], repoRoot, {
+        spawn: () => {
+          const child = new EventEmitter();
+          child.stdout = new PassThrough();
+          child.stderr = new PassThrough();
+          queueMicrotask(() => child.emit('error', new Error('spawn ENOENT')));
+          return child;
+        },
+      }),
+      /spawn ENOENT/,
+    );
   });
 });
 
