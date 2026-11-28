@@ -200,7 +200,7 @@ export function TaskExecutionControls({ task, compact = false }: { task: Task; c
     disabled={stopping || view.execution_busy || !current.execution_control?.available} busy={stopping || view.execution_busy} />;
   return <span className="detail-execution">
     <ConfirmedCommand trigger={button} target={current} action={action} title={label} requiresConfirmation={action === 'restart'}
-      description={taskLabel(current) + ' · ' + description} />
+      description={[taskLabel(current), description].filter(Boolean).join(' · ')} />
     {visible && <ExecutionFeedback note={taskNote(current)} error={view.execution_error} />}
   </span>;
 }

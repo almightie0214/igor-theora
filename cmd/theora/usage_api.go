@@ -172,7 +172,21 @@ func usageSourceRollup(ctx context.Context, projects consoleProjects, q store.Us
 		return result, nil, nil, err
 	}
 	goals, err = s.GoalTitles(ctx, usageGoalIDs(q, result, refs))
-	return result, titles, goals, err
+	if err != nil {
+		return result, nil, nil, err
+	}
+	for id := range goals {
+		if label := reservedGoalLabel(id); label != "" {
+			goals[id] = store.GoalTitle{Title: label, Reserved: true}
+		}
+	}
+	for key := range titles {
+		goalID, _, _ := strings.Cut(key, "/")
+		if label := reservedGoalLabel(goalID); label != "" {
+			titles[key] = store.TaskTitle{Title: label, Reserved: true}
+		}
+	}
+	return result, titles, goals, nil
 }
 
 func usageTitleKeys(q store.UsageRollupQuery, result store.UsageRollup, dimension string) []*string {

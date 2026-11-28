@@ -151,7 +151,7 @@ func usageOutput(ctx context.Context, s *store.Store, args []string, out io.Writ
 	fmt.Fprintf(table, "ID\tRUNS\tFAILED\tINPUT\tCACHED\tOUTPUT%s\n", map[bool]string{true: "\tJEV(EST)"}[report.View != nil])
 	total := store.UsageRow{ID: "TOTAL"}
 	for _, row := range report.Rows {
-		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%d%s\n", row.ID, row.Runs, row.Failed, row.Input, row.Cached, row.Output, usageCell(report, report.Cost[row.ID]))
+		fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\t%d%s\n", usageRowLabel(goal, row.ID), row.Runs, row.Failed, row.Input, row.Cached, row.Output, usageCell(report, report.Cost[row.ID]))
 		total.Runs += row.Runs
 		total.Failed += row.Failed
 		total.Input += row.Input
@@ -317,6 +317,9 @@ func commitCell(value string) string {
 
 func runLabel(run store.Run) string {
 	label := fmt.Sprintf("%s/%s/a%d/%s", run.GoalID, run.TaskID, run.Attempt, run.Stage)
+	if store.ReservedGoal(run.GoalID) {
+		label = run.Stage
+	}
 	if run.Round > 0 {
 		label += fmt.Sprintf("-r%d", run.Round)
 	}

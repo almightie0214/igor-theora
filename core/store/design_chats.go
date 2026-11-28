@@ -16,6 +16,16 @@ const DesignGoal = "theora-designer"
 const DesignTask = "designer"
 const reservedGoals = "('theora-designer','theora-retro','theora-lanes','theora-check','theora-wiki')"
 
+// ReservedGoal reports whether id is an internal non-user Goal key.
+func ReservedGoal(id string) bool {
+	switch id {
+	case DesignGoal, RetroGoal, LanesGoal, CheckGoal, WikiGoal:
+		return true
+	default:
+		return false
+	}
+}
+
 var (
 	ErrDesignTurnPending  = errors.New("design turn is pending")
 	ErrDesignDraftChanged = errors.New("design draft changed or is absent")

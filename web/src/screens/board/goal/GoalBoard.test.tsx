@@ -310,11 +310,12 @@ it('shows Goal wait chips for dep, touches and missing references with safe titl
   await screen.findByRole('grid', { name: 'Goal별' });
   const dep = screen.getByText('선행 AL-42');
   const touchesSeq = screen.getByText('파일 대기 AL-99');
-  const touchesId = screen.getByText('파일 대기 missing-id');
+  const touchesMissing = screen.getByText('파일 대기');
   expect(dep.getAttribute('title')).toBe('AL-42 | <img> "');
   expect(grid().querySelector('img')).toBeNull();
   expect(touchesSeq.getAttribute('title')).toBe('AL-99');
-  expect(touchesId.getAttribute('title')).toBe('missing-id');
+  expect(touchesMissing.getAttribute('title')).toBeNull();
+  expect(grid().textContent).not.toContain('missing-id');
 
   // Filtering out the referenced Goal row still keeps its title in the waiting Goal's chip tooltip.
   await status('대기');

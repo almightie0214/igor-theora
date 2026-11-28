@@ -12,5 +12,5 @@ export { RoundReader, useRoundRead } from './reads';
 export type { RoundState } from './reads';
 export type { TaskLog } from './logs';
 export type { FinishedHeads } from './finished';
-export type { Row, SourceSnapshot, EngineState, TaskRef, LogEvent, LogRun, BaseMessage,
+export type { Row, SourceSnapshot, EngineState, TaskRef, DesignLogRef, LogRef, LogEvent, LogRun, BaseMessage,
   RowsMessage, LogMessage, TablesMessage } from './types';

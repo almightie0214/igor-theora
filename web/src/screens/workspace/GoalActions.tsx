@@ -19,12 +19,13 @@ function available(goal: string, status: string | undefined, tasks: readonly Tas
   if (action === 'revert') return status === 'done' || status === 'closed' && tasks.some(task => task.status === 'done');
   return status !== 'done' && status !== 'closed';
 }
-function ActionBody({ action, goal, target, reason }: { action: Action; goal?: GoalDetail; target: { project: string; goal: string };
-  reason: ReturnType<typeof useOwnedDraft> }) {
+function ActionBody({ action, goal, target, reason, goalCode }: { action: Action; goal?: GoalDetail; target: { project: string; goal: string };
+  reason: ReturnType<typeof useOwnedDraft>; goalCode?: string }) {
   const ref: ExecutionTarget = { ...target, execution_scope: 'goal' };
-  return <><p data-user>{target.project} · {target.goal}</p>
+  const name = [goalCode, goal?.title].filter(Boolean).join(' · ');
+  return <><p data-user>{[target.project, name].filter(Boolean).join(' · ')}</p>
     {action === 'card' && (goal ? <SourceBox text={JSON.stringify(goal, null, 2)} format="code" /> : <p>{t('미확인')}</p>)}
-    {(action === 'start' || action === 'stop') && <p>{bulkSentence(ref, String(goal?.title ?? target.goal), action)}</p>}
+    {(action === 'start' || action === 'stop') && <p>{bulkSentence(ref, String(goal?.title ?? goalCode ?? ''), action)}</p>}
     {action === 'revert' && <p>{t('이 Goal의 착륙한 변경을 되돌리는 Goal을 등록하고 시작할까요?')}</p>}
     {action === 'close' && <><p>{t('미완료 Task를 닫습니다. 착륙한 변경은 남습니다.')}</p>
       <MultilineInput label={t('Goal 닫기 사유')} value={reason.value} onChange={reason.setValue} /></>}
@@ -36,7 +37,7 @@ function menuItems(goal: string, next: Action, status: string | undefined, tasks
   return actions.filter(action => available(goal, status, tasks, action)).map(action => ({ id: action, label: label(action),
     isDisabled: busy || needsExecution(action) && !control?.available, danger: action === 'close' || action === 'revert' }));
 }
-type GoalActionProps = { target: Extract<WorkspaceTarget, { kind: 'goal' }>; goal?: GoalDetail; status?: string; tasks: readonly TaskRow[] };
+type GoalActionProps = { target: Extract<WorkspaceTarget, { kind: 'goal' }>; goal?: GoalDetail; label?: string; status?: string; tasks: readonly TaskRow[] };
 function useGoalActions({ target, status, tasks }: GoalActionProps) {
   const api = useApi(), execution = useExecution();
   const control = useDataSelector(useCallback(
@@ -91,7 +92,7 @@ export function GoalActions(props: GoalActionProps) {
       isKeyboardDismissDisabled={busy} footer={action === 'card' ? <Button onPress={close}>{t('닫기')}</Button> : <>
         <Button autoFocus isDisabled={busy} onPress={close}>{t('취소')}</Button>
         <Button variant="dangerConfirm" isDisabled={!allowed} isBusy={busy} onPress={() => { void send(); }}>{label(action)}</Button></>}>
-      <ActionBody action={action} goal={goal} target={target} reason={reason} />
+      <ActionBody action={action} goal={goal} target={target} reason={reason} goalCode={props.label} />
       {result.owner === owner && result.error && <Callout kind="error">{result.error}</Callout>}
       {!current && <Callout kind="warning">{t('대상을 찾을 수 없습니다.')}</Callout>}
     </ModalDialog>

@@ -30,7 +30,7 @@ export function screenFixture(settings: Record<string, unknown> = { roles: {}, m
     if (init.method === 'POST') return writes.fetch(path, init);
     if (path === '/api/settings') return Response.json(settings);
     const url = new URL(path, 'http://fixture'), project = url.searchParams.get('project') || 'A';
-    if (url.pathname.startsWith('/api/log/')) return logs.fetch(path, init);
+    if (url.pathname.startsWith('/api/log/') || url.pathname === '/api/design/log') return logs.fetch(path, init);
     if (path === '/api/design') return Response.json({ chats, projects: [{ id: 'A' }, { id: 'B' }] });
     if (url.pathname.startsWith('/api/design/')) {
       const gate = detailGates.shift();

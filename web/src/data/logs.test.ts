@@ -114,3 +114,30 @@ it('shares identical run requests while whole-Task and distinct-run subscription
   expect(store.logs.get(a).after).toBe(3);
   whole(); two();
 });
+
+it('fetches and pushes design logs through /api/design/log without mixing with task logs', async () => {
+  const requests = new Requests(), store = new ConsoleStore(new ApiClient(requests.fetch));
+  const design7 = { project: 'A', design: true as const, run: 7 };
+  const design8 = { project: 'A', design: true as const, run: 8 };
+  const taskRef = { project: 'A', goal: 'g', task: 't', run: 7 };
+  store.setVisible(true); store.base(base());
+  const r7 = store.logs.retain(design7), r8 = store.logs.retain(design8), rt = store.logs.retain(taskRef);
+  expect(requests.calls.map(call => call.path)).toEqual([
+    '/api/design/log?run=7&after=0&project=A',
+    '/api/design/log?run=8&after=0&project=A',
+    '/api/log/g/t?after=0&run=7&project=A',
+  ]);
+  await act(async () => {
+    requests.calls[0].reply([{ run: 7, events: [{ seq: 2 }] }]);
+    requests.calls[1].reply([{ run: 8, events: [{ seq: 5 }] }]);
+    requests.calls[2].reply([{ run: 7, events: [{ seq: 1 }] }]);
+  });
+  store.log({ project: 'A', design: true, after: 10, runs: [{ run: 7, events: [{ seq: 9 }] }] });
+  expect(store.logs.get(design7).after).toBe(9);
+  expect(store.logs.get(design8).after).toBe(5);
+  expect(store.logs.get(taskRef).after).toBe(1);
+  // A task-keyed push must never deliver into a design log subscription.
+  store.log({ project: 'A', goal: 'theora-designer', task: 'designer', after: 20, runs: [{ run: 7, events: [{ seq: 20 }] }] });
+  expect(store.logs.get(design7).after).toBe(9);
+  r7(); r8(); rt();
+});

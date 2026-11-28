@@ -23,7 +23,7 @@ type Plan = { action: GoalAction; goal: ContentGoal; draft: DraftSnapshot };
 type WriteState = { busy?: boolean; error?: string; result?: string };
 const ownerKey = (target: Pick<Goal, 'project' | 'id'>) => JSON.stringify([target.project, target.id]);
 const actionName = (action: GoalAction) => action === 'close' ? t('Goal 닫기') : t('Goal 되돌리기');
-const contentLabel = (goal: ContentGoal) => `${goalLabel(goal, [{ id: goal.project, prefix: goal.prefix }])} | ${goal.title}`;
+const contentLabel = (goal: ContentGoal) => [goalLabel(goal, [{ id: goal.project, prefix: goal.prefix }]), goal.title].filter(Boolean).join(' | ');
 function eligible(goal: ContentGoal | undefined, action: GoalAction) {
   if (!goal || goal.id.startsWith('theora-')) return false;
   if (action === 'close') return goal.status !== 'done' && goal.status !== 'closed';

@@ -102,5 +102,9 @@
   "계정 한도": "Account quotas",
   "출처 {0}: {1}": "Source {0}: {1}",
   "선택 조건은 Jev에 적용되지 않습니다. 시작 프로젝트의 UTC 오늘·이번 달·전체입니다.": "Selected conditions do not apply to Jev. Its scope is the starting project's UTC today, this month, and all time.",
-  "같은 조건의 기록 토큰이며 계정 한도의 작업별 인과 비용이 아닙니다.": "Recorded tokens under the same conditions, not a causal account-quota cost attributable to each task."
+  "같은 조건의 기록 토큰이며 계정 한도의 작업별 인과 비용이 아닙니다.": "Recorded tokens under the same conditions, not a causal account-quota cost attributable to each task.",
+  "설계 대화": "Design chat",
+  "보조 실행": "Helper runs",
+  "착륙 점검": "Landing check",
+  "위키": "Wiki"
 }

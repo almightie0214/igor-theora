@@ -510,13 +510,13 @@ it('confirms running turn input as applied only after a non-checkpoint model_req
   const eventCalls: string[] = [];
   const bodyReplies = new Map<string, ReturnType<typeof deferred<Response>>>();
   const f = readFixture(async path => {
-    if (path.startsWith('/api/log/theora-designer/designer?event=')) {
+    if (path.startsWith('/api/design/log?event=')) {
       eventCalls.push(path);
       const gate = deferred<Response>();
       bodyReplies.set(path, gate);
       return gate.promise;
     }
-    if (path.startsWith('/api/log/theora-designer/designer?after=0&run=700')) {
+    if (path.startsWith('/api/design/log?run=700&after=0')) {
       return Response.json([{ run: 700, open: true, events: [{ seq: 10, kind: 'model_request' }] }]);
     }
     return Response.json({});
@@ -534,11 +534,11 @@ it('confirms running turn input as applied only after a non-checkpoint model_req
 
   // Starts as applying; reads seq 10 once.
   expect(screen.getByRole('img', { name: '반영 중' })).toBeTruthy();
-  await waitFor(() => expect(eventCalls).toEqual(['/api/log/theora-designer/designer?event=10&project=A']));
+  await waitFor(() => expect(eventCalls).toEqual(['/api/design/log?event=10&project=A']));
 
   // Checkpoint summary request must NOT mark the turn applied.
   await act(async () => {
-    bodyReplies.get('/api/log/theora-designer/designer?event=10&project=A')!.resolve(
+    bodyReplies.get('/api/design/log?event=10&project=A')!.resolve(
       Response.json({ kind: 'model_request', text: 'system:\nrules\n\nuser:\n# 요약할 기록\nold turns' }),
     );
   });
@@ -547,17 +547,17 @@ it('confirms running turn input as applied only after a non-checkpoint model_req
 
   // Pushing two more model_request events reads seq 11 first (never seq 12 in parallel).
   act(() => f.store.log({
-    project: 'A', goal: 'theora-designer', task: 'designer', after: 12,
+    project: 'A', design: true, after: 12,
     runs: [{ run: 700, open: true, events: [{ seq: 11, kind: 'model_request' }, { seq: 12, kind: 'model_request' }] }],
   }));
   await waitFor(() => expect(eventCalls).toEqual([
-    '/api/log/theora-designer/designer?event=10&project=A',
-    '/api/log/theora-designer/designer?event=11&project=A',
+    '/api/design/log?event=10&project=A',
+    '/api/design/log?event=11&project=A',
   ]));
 
   // Non-checkpoint model_request flips delivery status to applied and prevents reading seq 12 or later events.
   await act(async () => {
-    bodyReplies.get('/api/log/theora-designer/designer?event=11&project=A')!.resolve(
+    bodyReplies.get('/api/design/log?event=11&project=A')!.resolve(
       Response.json({ kind: 'model_request', text: 'system:\nrules\n\nuser:\n실행 중 질문' }),
     );
   });
@@ -566,7 +566,7 @@ it('confirms running turn input as applied only after a non-checkpoint model_req
 
   // Pushing seq 13 and rerendering triggers zero additional event body reads (total = checkpoints + 1 = 2).
   act(() => f.store.log({
-    project: 'A', goal: 'theora-designer', task: 'designer', after: 13,
+    project: 'A', design: true, after: 13,
     runs: [{ run: 700, open: true, events: [{ seq: 13, kind: 'model_request' }] }],
   }));
   view.rerender(

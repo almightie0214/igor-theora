@@ -21,7 +21,7 @@ it('reads full event content only on visible expansion, keeps failures readable 
   const mounted = render(view(true), { wrapper: f.Wrapper }); expect(f.requests.calls).toHaveLength(0);
   await user.click(screen.getByText('read_file · summary'));
   await waitFor(() => expect(f.requests.calls).toHaveLength(1));
-  expect(f.requests.calls[0].path).toBe('/api/log/theora-designer/designer?event=9&project=B');
+  expect(f.requests.calls[0].path).toBe('/api/design/log?event=9&project=B');
   await act(async () => f.requests.calls[0].reply({ error: 'body unavailable' }, 500));
   expect(screen.getByRole('alert').textContent).toBe('body unavailable');
   await user.click(screen.getByText('read_file · summary')); await user.click(screen.getByText('read_file · summary'));
@@ -67,8 +67,8 @@ it('reads commentary from a finished runs stored log after reopening and reconne
   expect(screen.getByText('stored explanation')).toBeTruthy();
   mounted.unmount(); render(view(), { wrapper: f.Wrapper });
   await user.click(screen.getByRole('button', { name: /동안 작업/ }));
-  expect(f.requests.calls[1].path).toContain('after=3&run=8&project=B');
-  act(() => f.store.log({ project: 'B', goal: 'theora-designer', task: 'designer', after: 4,
+  expect(f.requests.calls[1].path).toBe('/api/design/log?run=8&after=3&project=B');
+  act(() => f.store.log({ project: 'B', design: true, after: 4,
     runs: [{ run: 8, open: false, events: [commentary(2, 'append', ' explanation')] }] }));
   await act(async () => f.requests.calls[1].reply([{ run: 8, open: false, events }]));
   expect(screen.getAllByText('stored explanation')).toHaveLength(1);

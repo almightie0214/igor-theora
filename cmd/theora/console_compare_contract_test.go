@@ -74,7 +74,7 @@ func caseConsoleComparePlan(t *testing.T) {
 	testHome(t)
 	dir, s, _ := compareFixture(t)
 	ctx := context.Background()
-	candidates, err := consoleCompareCandidates(ctx, s, url.Values{})
+	candidates, err := consoleCompareCandidates(ctx, s, dir, url.Values{})
 	if err != nil {
 		t.Fatal(err)
 	}

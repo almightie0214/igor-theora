@@ -2,12 +2,10 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -16,13 +14,13 @@ import (
 func consoleDoneRoutes() []consoleRoute {
 	return []consoleRoute{
 		{path: "/done", method: http.MethodGet, shell: true},
-		{path: "/api/done", method: http.MethodGet, api: func(r *http.Request, s *store.Store, _ string) (any, error, int) {
-			return consoleRouteResult(consoleDone(r.Context(), s, r.URL.Query()))
+		{path: "/api/done", method: http.MethodGet, api: func(r *http.Request, s *store.Store, project string) (any, error, int) {
+			return consoleRouteResult(consoleDone(r.Context(), s, project, r.URL.Query()))
 		}},
 	}
 }
 
-func consoleDone(ctx context.Context, s *store.Store, query url.Values) (consoleRow, error) {
+func consoleDone(ctx context.Context, s *store.Store, project string, query url.Values) (consoleRow, error) {
 	page := 1
 	if text := query.Get("page"); text != "" {
 		n, err := strconv.Atoi(text)
@@ -41,16 +39,16 @@ func consoleDone(ctx context.Context, s *store.Store, query url.Values) (console
 			done = append(done, task)
 		}
 	}
-	q := strings.ToLower(query.Get("q"))
+	q := consoleSearchLower(query.Get("q"))
 	if q != "" {
 		if err := consoleTaskSpecs(ctx, s, done); err != nil {
 			return nil, err
 		}
 	}
+	prefix := goalNumbers(project).prefix
 	rows := []consoleRow{}
 	for _, t := range done {
-		text := fmt.Sprint(t["goal"], " ", t["id"], " ", t["title"], " ", t["spec"])
-		if strings.Contains(strings.ToLower(text), q) {
+		if consoleSearchMatch(t, prefix, q) {
 			rows = append(rows, t)
 		}
 	}

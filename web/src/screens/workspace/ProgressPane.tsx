@@ -23,16 +23,17 @@ function goalProgress(head?: Row, item?: WorkspaceItem) {
 }
 function goalView(target: GoalTarget, head?: Row, item?: WorkspaceItem): WorkspaceItem {
   const progress = goalProgress(head, item);
-  return { key: targetKey(target), target, title: String(head?.title ?? item?.title ?? target.goal),
+  return { key: targetKey(target), target, title: String(head?.title ?? item?.title ?? ''),
     seq: head?.seq ?? item?.seq, fresh: !!head, reasons: item?.reasons ?? [], notices: item?.notices ?? [],
     status: typeof head?.status === 'string' ? head.status : undefined, progress };
 }
 function GoalHead({ view, target, projects, tasks, goal, loading }: { view: WorkspaceItem; target: GoalTarget;
   projects: readonly ProjectPrefix[]; tasks: readonly TaskRow[]; goal?: GoalDetail; loading: boolean }) {
-  return <><header className="workspace-pane-head"><span>{goalLabel({ project: target.project, id: target.goal, seq: view.seq }, projects)}</span>
+  const label = goalLabel({ project: target.project, id: target.goal, seq: view.seq }, projects);
+  return <><header className="workspace-pane-head"><span>{label}</span>
     <ItemStatus item={view} /><h1 data-user>{view.title}</h1>
     {loading && <span role="status" aria-label={t('Goal 불러오는 중…')}><Icon name="spinner" className="control-spin" /></span>}
-    <GoalActions target={target} goal={goal} status={view.status} tasks={tasks} />
+    <GoalActions target={target} goal={goal} label={label} status={view.status} tasks={tasks} />
   </header><div className="workspace-progress-count">{view.progress ? <>
     <progress aria-label={t('Goal 진행률')} value={view.progress.done} max={view.progress.total || 1} />
     <span>{t('{0}/{1} Task', view.progress.done, view.progress.total)}</span>

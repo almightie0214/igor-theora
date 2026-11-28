@@ -19,20 +19,20 @@ function GoalIssue({ goal, project }: { goal: Goal; project: ProjectView }) {
   return <>
     {!!goal.issue && (link ? <a href={link} target="_blank" rel="noopener noreferrer">issue #{goal.issue}</a> : <span>issue #{goal.issue}</span>)}
     {!!goal.issue_close_failed && <span className="project-warning">{t('⚠️ {0} | {1}: main 병합됨, issue #{2}을 닫지 못함 — 직접 닫아 주세요',
-      goalLabel({ project: project.id, id: goal.id, seq: goal.seq }, [project]), goal.id, goal.issue_close_failed)}</span>}
+      goalLabel({ project: project.id, id: goal.id, seq: goal.seq }, [project]), goal.title ?? '', goal.issue_close_failed)}</span>}
   </>;
 }
 function ProjectGoals({ project, active }: { project: ProjectView; active: boolean }) {
   const heads = useFinishedHeads(project.id, true, active), store = useConsoleData();
   const goals = [...project.snapshot?.goals ?? [], ...heads.rows ?? []] as Goal[];
-  const label = (goal: Goal) => `${goalLabel({ project: project.id, id: goal.id, seq: goal.seq }, [project])} | ${goal.title ?? ''}`;
+  const label = (goal: Goal) => [goalLabel({ project: project.id, id: goal.id, seq: goal.seq }, [project]), goal.title].filter(Boolean).join(' | ');
   const waiting = !!project.snapshot?.finished?.goals && !heads.rows;
   return <>
     <DataTable label={t('목표')} widthKey="project-goals" room="goal" saved={['status', 'progress']}
       columns={[
         { id: 'goal', label: t('목표'), minWidth: 240, rowHeader: true, sortValue: goal => goal.seq ?? 0,
           render: goal => <span className="project-goal-line"><a href={`/goal/${encodeURIComponent(goal.id)}?project=${encodeURIComponent(project.id)}`}>{label(goal)}</a>
-            <ReadText text={goal.summary || goal.id} /></span> },
+            {goal.summary && <ReadText text={goal.summary} />}</span> },
         { id: 'status', label: t('상태'), minWidth: 120, sortValue: goal => statusName(goal.status ?? ''),
           render: goal => <span className="project-goal-state"><StatusIndicator status={(goal.status ?? 'pending') as Status} /><GoalIssue goal={goal} project={project} /></span> },
         { id: 'progress', label: t('진행'), minWidth: 130, kind: 'number', sortValue: goal => goal.total ? (goal.done ?? 0) / goal.total : 0,

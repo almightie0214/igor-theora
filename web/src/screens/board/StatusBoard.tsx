@@ -57,7 +57,7 @@ function SlotRowActions({ slot, onOpen }: { slot: RowSlot; onOpen: (task: BoardT
   return <RowActions task={useBoardRow(slot)} onOpen={onOpen} />;
 }
 
-const rowTextValue = (task: BoardRow) => `${task.project_name} · ${taskLabel(task)} · ${task.title} · ${statusName(taskStatus(task))}`;
+const rowTextValue = (task: BoardRow) => [task.project_name, taskLabel(task), task.title, statusName(taskStatus(task))].filter(Boolean).join(' · ');
 
 function toTableRow(task: BoardRow, prefixByProject: ReadonlyMap<string, string>): TableRow<RowSlot> {
   const id = rowKey(task);

@@ -47,6 +47,10 @@ func consoleLogDetail(r *http.Request, s *store.Store) (consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
+	return consoleEventDetailRow(event), nil
+}
+
+func consoleEventDetailRow(event store.Event) consoleRow {
 	format := "text"
 	var call consoleCall
 	if event.Kind == "model_response" {
@@ -64,7 +68,7 @@ func consoleLogDetail(r *http.Request, s *store.Store) (consoleRow, error) {
 	if update, ok := consoleGoalUpdateEvent(event); ok && update.Before != nil {
 		row["diff_lines"] = true
 	}
-	return row, nil
+	return row
 }
 
 // Only a field that really changed carries a previous value, so those fields decide which blocks appear.

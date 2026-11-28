@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -23,8 +22,8 @@ import (
 )
 
 func consoleCompareRoutes() []consoleRoute {
-	api := func(r *http.Request, s *store.Store, _ string) (any, error, int) {
-		return consoleCompareAPI(r, s, time.Now())
+	api := func(r *http.Request, s *store.Store, project string) (any, error, int) {
+		return consoleCompareAPI(r, s, project, time.Now())
 	}
 	return []consoleRoute{
 		{path: "/compare", method: http.MethodGet, shell: true},
@@ -46,21 +45,21 @@ func compareReportPath(path, prefix string) bool {
 	return strings.HasPrefix(path, prefix) && regexp.MustCompile(`^[a-z0-9-]{1,24}$`).MatchString(strings.TrimPrefix(path, prefix))
 }
 
-func consoleCompareAPI(r *http.Request, s *store.Store, now time.Time) (any, error, int) {
+func consoleCompareAPI(r *http.Request, s *store.Store, project string, now time.Time) (any, error, int) {
 	var value any
 	var err error
 	switch r.URL.Path {
 	case "/api/compare":
 		value, err = consoleCompareList(r.Context(), s, now)
 	case "/api/compare/candidates":
-		value, err = consoleCompareCandidates(r.Context(), s, r.URL.Query())
+		value, err = consoleCompareCandidates(r.Context(), s, project, r.URL.Query())
 	default:
 		value, err = consoleCompareReport(r.Context(), s, strings.TrimPrefix(r.URL.Path, "/api/compare/report/"), now)
 	}
 	return value, err, consoleErrorCode(err)
 }
 
-func consoleCompareCandidates(ctx context.Context, s *store.Store, query url.Values) (consoleRow, error) {
+func consoleCompareCandidates(ctx context.Context, s *store.Store, project string, query url.Values) (consoleRow, error) {
 	page := 1
 	if text := query.Get("page"); text != "" {
 		n, err := strconv.Atoi(text)
@@ -83,16 +82,16 @@ func consoleCompareCandidates(ctx context.Context, s *store.Store, query url.Val
 			eligible = append(eligible, row)
 		}
 	}
-	q := strings.ToLower(query.Get("q"))
+	q := consoleSearchLower(query.Get("q"))
 	if q != "" {
 		if err := consoleTaskSpecs(ctx, s, eligible); err != nil {
 			return nil, err
 		}
 	}
+	prefix := goalNumbers(project).prefix
 	selected := []consoleRow{}
 	for _, row := range eligible {
-		text := fmt.Sprint(row["goal"], " ", row["id"], " ", row["title"], " ", row["spec"])
-		if strings.Contains(strings.ToLower(text), q) {
+		if consoleSearchMatch(row, prefix, q) {
 			selected = append(selected, row)
 		}
 	}

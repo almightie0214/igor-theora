@@ -288,10 +288,9 @@ func consoleProjectHistory(d *consoleProjectData, source string, goals, all []co
 func consoleProjectResults(d *consoleProjectData, source consoleProjectSource, goals, all []consoleRow, search string) {
 	consoleProjectHistory(d, source.ID, goals, all)
 	tasks := []consoleRow{}
-	q := strings.ToLower(search)
+	q := consoleSearchLower(search)
 	for _, t := range all {
-		text := fmt.Sprint(t["project_name"], " ", t["goal"], " ", t["goal_title"], " ", t["id"], " ", t["title"], " ", t["spec"])
-		if strings.Contains(strings.ToLower(text), q) {
+		if consoleSearchMatch(t, source.Prefix, q) {
 			tasks = append(tasks, t)
 			if t["status"] == graph.Done {
 				d.Done = append(d.Done, t)

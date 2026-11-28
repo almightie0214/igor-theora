@@ -13,9 +13,10 @@ import type { BoardTask, Project } from './model';
 export type BoardRow = BoardTask & Task & { hint: string; goalLabel: string };
 export const GoalCell = memo(function GoalCell({ task }: { task: BoardRow }) {
   const project = task.project_name || task.project;
+  const goalTitle = task.goal_title || '';
   return <span className="board-goal"><Link href={`/goal/${encodeURIComponent(task.goal)}?project=${encodeURIComponent(task.project)}`}
-    aria-label={`${project} · ${task.goalLabel} · ${task.goal_title || task.goal}`}>
-    <span title={project}>{task.goalLabel}</span></Link><span title={task.goal_title}>{task.goal_title || task.goal}</span></span>;
+    aria-label={[project, task.goalLabel, goalTitle].filter(Boolean).join(' · ')}>
+    <span title={project}>{task.goalLabel}</span></Link><span title={goalTitle}>{goalTitle}</span></span>;
 });
 export const TaskCell = memo(function TaskCell({ task, href, onOpen }: {
   task: BoardRow; href: string; onOpen?: (task: BoardTask) => void;
@@ -40,10 +41,12 @@ export const RowActions = memo(function RowActions({ task, onOpen }: {
   task: BoardRow; onOpen: (task: BoardTask) => void;
 }) {
   const navigate = useNavigate();
+  const taskPrefix = taskLabel(task) || task.title;
+  const goalItem = [task.goalLabel, task.goal_title].filter(Boolean).join(' | ');
   return <span className="board-row-actions" onPointerDown={event => event.stopPropagation()}
     onMouseDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}><TaskExecutionControls task={task} compact />
-    <Menu label={`${taskLabel(task)} · ${t('동작')}`} trigger={<IconButton size="small" icon="more" label={`${taskLabel(task)} · ${t('더 보기')}`} />}
-      items={[{ id: 'open', label: t('상세') }, { id: 'goal', label: `${task.goalLabel} | ${task.goal_title || task.goal}` }]}
+    <Menu label={[taskPrefix, t('동작')].filter(Boolean).join(' · ')} trigger={<IconButton size="small" icon="more" label={[taskPrefix, t('더 보기')].filter(Boolean).join(' · ')} />}
+      items={[{ id: 'open', label: t('상세') }, { id: 'goal', label: goalItem || 'Goal' }]}
       onAction={key => { if (key === 'open') onOpen(task); else navigate(`/goal/${encodeURIComponent(task.goal)}?project=${encodeURIComponent(task.project)}`); }} />
   </span>;
 });
@@ -58,6 +61,6 @@ export function RunningChips({ tasks, value, onChange }: {
   </SmallLabelButton>)}</>;
 }
 export function boardRows(tasks: readonly BoardTask[], projects: readonly Project[]): BoardRow[] {
-  return tasks.map(task => ({ ...task, title: task.title || task.id, hint: '',
+  return tasks.map(task => ({ ...task, title: task.title ?? '', hint: '',
     goalLabel: goalLabel({ project: task.project, id: task.goal, seq: task.goal_seq }, projects) })) as BoardRow[];
 }

@@ -121,7 +121,7 @@ function goalItems(context: BoardContext, data: ReturnType<typeof useGoalData>, 
     return !folded;
   };
   const appendGoal = (goal: BoardGoal) => {
-    const label = goalLabel(goal, context.projects), name = `${goal.project_name} · ${label} · ${goal.title || goal.id}`;
+    const label = goalLabel(goal, context.projects), name = [goal.project_name, label, goal.title].filter(Boolean).join(' · ');
     const tasks = context.address.search ? data.rows : ended(goal) ? data.reads[goalKey(goal)]?.rows ?? [] : data.rows;
     const rows = boardRows(tasks.filter(task => task.project === goal.project && task.goal === goal.id)
       .filter(task => !selected.size || selected.has(taskStatus(task))).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)), context.projects)
@@ -129,7 +129,7 @@ function goalItems(context: BoardContext, data: ReturnType<typeof useGoalData>, 
     const open = add({ type: 'group', id: headKey(goal), label, leading: <span className="board-sr">{goal.project_name} · </span>,
       cells: { task: <GoalTitle goal={goal} goals={data.allGoals} projects={context.projects} />, status: <GoalStatus goal={goal} />,
         actions: <GoalActions goal={goal} name={name} tasks={tasksByGoal.get(goalKey(goal)) ?? []} /> },
-      rows: rows.map(task => ({ id: encodeURIComponent(taskKey(task)), value: task, textValue: `${task.project_name} · ${taskLabel(task)} · ${task.title} · ${statusName(taskStatus(task))}` })),
+      rows: rows.map(task => ({ id: encodeURIComponent(taskKey(task)), value: task, textValue: [task.project_name, taskLabel(task), task.title, statusName(taskStatus(task))].filter(Boolean).join(' · ') })),
     }, ended(goal));
     const feedback = ended(goal) && !context.address.search && taskFeedback(goalKey(goal), label, data.reads[goalKey(goal)]);
     if (open && feedback) items.push(feedback);

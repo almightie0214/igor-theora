@@ -28,11 +28,26 @@ const taskLogQuery = `SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,
  WHERE r.goal_id=? AND r.task_id=? AND (?=0 OR r.attempt=?) AND (?=0 OR r.id=?)
  ORDER BY r.id,e.seq`
 
+const designLogQuery = `SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,COALESCE(r.failure,''),COALESCE(r.worktree,''),
+ COALESCE(r.progress,''),` + taskLogResultSQL + `,` + taskLogModelSQL + `,e.seq,e.at,e.kind,e.payload FROM runs r
+ LEFT JOIN events e ON e.run_id=r.id AND e.seq>?
+ WHERE r.id=? AND r.stage IN ('design','design_review')
+ ORDER BY r.id,e.seq`
+
 // A global after cursor is safe only when no earlier event can be omitted by a later run's newer observation.
 func (s *Store) TaskLog(ctx context.Context, ref graph.TaskRef, attempt int, runID, after int64) ([]TaskLogRun, error) {
 	rows, err := s.db.QueryContext(ctx, taskLogQuery, after, ref.GoalID, ref.ID, attempt, attempt, runID, runID)
 	if err != nil {
 		return nil, fmt.Errorf("query task log: %w", err)
+	}
+	defer rows.Close()
+	return readTaskLog(rows)
+}
+
+func (s *Store) DesignLog(ctx context.Context, runID, after int64) ([]TaskLogRun, error) {
+	rows, err := s.db.QueryContext(ctx, designLogQuery, after, runID)
+	if err != nil {
+		return nil, fmt.Errorf("query design log: %w", err)
 	}
 	defer rows.Close()
 	return readTaskLog(rows)

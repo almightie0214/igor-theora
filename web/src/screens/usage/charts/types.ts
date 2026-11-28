@@ -122,8 +122,8 @@ export type UsageAnalysisData = {
     readonly as_of?: string;
     readonly error?: string;
   }[];
-  readonly tasks?: Readonly<Record<string, { readonly seq: number; readonly title: string }>>;
-  readonly goals?: Readonly<Record<string, { readonly seq: number; readonly title: string }>>;
+  readonly tasks?: Readonly<Record<string, { readonly seq: number; readonly title: string; readonly reserved?: boolean }>>;
+  readonly goals?: Readonly<Record<string, { readonly seq: number; readonly title: string; readonly reserved?: boolean }>>;
   readonly names?: ReadonlyMap<string, string>;
   readonly total: UsageAggregate | null;
   readonly rows?: readonly UsageRow[];

@@ -18,6 +18,8 @@ export type CandidatePage = { rows: readonly Candidate[]; total: number; page: n
 export type ArmDraft = { key: number; name: string; implementer: ModelChoice | null; reviewer: ModelChoice | null; without: readonly string[]; contracts: string };
 export type Plan = { id: string; grader: readonly ModelChoice[]; arms: Record<string, { implementer: readonly ModelChoice[]; reviewer?: readonly ModelChoice[]; without?: readonly string[]; contracts?: string }>; tasks: readonly string[] };
 export const taskKey = (task: Candidate) => `${task.goal}/${task.id}`;
-export const candidateLabel = (task: Candidate, project = '', projects: readonly ProjectPrefix[] = []) =>
-  `${goalLabel({ project: task.project || project, id: task.goal, seq: task.goal_seq }, projects)}/${taskLabel(task)} | ${task.title}`;
+export const candidateLabel = (task: Candidate, project = '', projects: readonly ProjectPrefix[] = []) => {
+  const number = [goalLabel({ project: task.project || project, id: task.goal, seq: task.goal_seq }, projects), taskLabel(task)].filter(Boolean).join('/');
+  return [number, task.title].filter(Boolean).join(' | ');
+};
 export const newArm = (key: number, name: string): ArmDraft => ({ key, name, implementer: null, reviewer: null, without: [], contracts: '' });

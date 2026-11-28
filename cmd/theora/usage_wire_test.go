@@ -493,7 +493,7 @@ func checkUsageWireMeasures(t *testing.T, total *analysisTotal, row usageWireCas
 
 func checkUsageWireLog(t *testing.T, s *store.Store, project string, run int64, row usageWireCase) {
 	var logs []struct{ Events []consoleRow }
-	path := fmt.Sprintf("/api/log/theora-designer/designer?run=%d", run)
+	path := fmt.Sprintf("/api/design/log?run=%d", run)
 	designOK(t, json.Unmarshal([]byte(consoleGet(t, s, project, path)), &logs))
 	var responses []consoleRow
 	for _, log := range logs {

@@ -13,7 +13,7 @@ function goalItem(project: string, goal: Row, fresh: boolean): WorkspaceItem {
   const progress = typeof goal.done === 'number' && typeof goal.total === 'number'
     ? { done: goal.done, total: goal.total } : undefined;
   return { key: targetKey({ project, kind: 'goal', goal: goal.id }), target: { project, kind: 'goal', goal: goal.id },
-    title: String(goal.title ?? goal.id), seq: goal.seq, goal,
+    title: String(goal.title ?? ''), seq: goal.seq, goal,
     status: typeof goal.status === 'string' ? goal.status : undefined, progress, fresh, reasons: [], notices: [] };
 }
 /** Only a real Goal connection links a chat; a draft's proposed Goal id is not one. */
@@ -96,7 +96,8 @@ function addTaskQuestions(items: Map<string, WorkspaceItem>, project: string, so
   for (const task of [...source?.tasks ?? [], ...source?.graph_tasks ?? []]) {
     if (!task.goal || !questions(task).length || !answerable(task)) continue;
     const target: WorkspaceTarget = { project, kind: 'goal', goal: task.goal }, key = targetKey(target);
-    const item = items.get(key) ?? fromTarget(target, String(task.goal_title ?? task.goal), fresh);
+    const item = items.get(key) ?? fromTarget(target, String(task.goal_title ?? ''), fresh);
+    if (item.seq === undefined && typeof task.goal_seq === 'number') item.seq = task.goal_seq;
     mark(item, 'human_question');
     item.fresh = item.fresh && fresh;
     items.set(key, item);

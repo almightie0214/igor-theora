@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { t } from '../../app/language';
 import { Button, Icon, StatusIndicator, TimeTag } from '../../parts/controls';
 import type { WidthColumn } from '../../parts/table/widths';
-import { goalLabel } from '../board/model';
+import { goalLabel, taskLabel } from '../board/model';
 import { goalHref } from './types';
 import type { DonePage, Group, SortField, Task } from './types';
 
@@ -31,7 +31,7 @@ export function groupCells(group: Group, data: DonePage, expanded: boolean, togg
   const label = goalLabel({ project: group.project, id: group.goal, seq: group.goal_seq }, data.projects);
   return {
     goal: <div className="history-inline"><Button className="table-group-toggle" aria-expanded={expanded}
-      aria-label={`${label} | ${group.goal_title}`} onPress={toggle}><Icon name="down" className={expanded ? '' : 'table-closed'} /></Button>
+      aria-label={[label, group.goal_title].filter(Boolean).join(' | ')} onPress={toggle}><Icon name="down" className={expanded ? '' : 'table-closed'} /></Button>
       <GoalLink project={group.project} goal={group.goal} seq={group.goal_seq} data={data} /></div>,
     task: <div className="history-inline"><span className="history-clip" title={group.goal_title}>{group.goal_title}</span>
       {group.closed && <StatusIndicator status="closed" />}</div>,
@@ -41,7 +41,7 @@ export function groupCells(group: Group, data: DonePage, expanded: boolean, togg
   };
 }
 export function taskCells(task: Task, data: DonePage, grouped: boolean, now: number): Record<string, ReactNode> {
-  const number = task.seq ? `T-${task.seq}` : task.id;
+  const number = taskLabel(task);
   return {
     goal: grouped ? number : <div className="history-inline"><GoalLink project={task.project} goal={task.goal}
       seq={task.goal_seq} title={task.goal_title} data={data} />{task.closed && <StatusIndicator status="closed" />}</div>,

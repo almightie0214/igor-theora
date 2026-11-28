@@ -1,7 +1,7 @@
 import type { ApiClient } from './api';
 import { ApiError } from './errors';
 import { logCursor, mergeLogRuns } from './merge';
-import { logKey, taskKey } from './types';
+import { logKey, logTargetKey } from './types';
 import type { LogMessage, LogRun, LogRef } from './types';
 
 export type TaskLog = { runs: readonly LogRun[]; after: number; loading: boolean; error: ApiError | null };
@@ -62,7 +62,7 @@ export class LogStore {
   push(message: LogMessage) {
     if (!this.ready.has(message.project)) return;
     this.entries.forEach(entry => {
-      if (!entry.users || taskKey(entry.ref) !== taskKey(message)) return;
+      if (!entry.users || logTargetKey(entry.ref) !== logTargetKey(message)) return;
       const runs = this.selectRuns(entry, message.runs);
       if (!runs.length) return;
       if (entry.gap) { entry.buffered = mergeLogRuns(entry.buffered, runs); return; }
@@ -87,10 +87,11 @@ export class LogStore {
     // Anything buffered before this read is covered by its unchanged starting cursor.
     entry.buffered = [];
     this.publish(entry, { ...entry.value, loading: true, error: null });
-    const { project, goal, task, run } = entry.ref;
-    const selected = run === undefined ? '' : `&run=${run}`;
-    const path = `/api/log/${encodeURIComponent(goal)}/${encodeURIComponent(task)}?after=${entry.value.after}${selected}`;
-    void this.api.get<readonly LogRun[]>(path, { project, signal: request.signal }).then(runs => {
+    const { ref } = entry;
+    const path = ref.design
+      ? `/api/design/log?run=${ref.run}&after=${entry.value.after}`
+      : `/api/log/${encodeURIComponent(ref.goal)}/${encodeURIComponent(ref.task)}?after=${entry.value.after}${ref.run === undefined ? '' : `&run=${ref.run}`}`;
+    void this.api.get<readonly LogRun[]>(path, { project: ref.project, signal: request.signal }).then(runs => {
       if (entry.request !== request) return;
       const merged = mergeLogRuns(mergeLogRuns(entry.value.runs, this.selectRuns(entry, runs)), entry.buffered);
       entry.buffered = [];

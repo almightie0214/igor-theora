@@ -71,7 +71,7 @@ export function ReportTables({ data, project, projects = [] }: { data: Report; p
   ])];
   const pairs: TableColumn<Pair>[] = [{ id: 'pair', label: t('쌍'), minWidth: 64, kind: 'number', render: row => row.pair, sortValue: row => row.pair },
     { id: 'task', label: 'Task', minWidth: 200, render: row => <a href={taskLink(row.source, project)}>
-      {row.source_seq ? `${goalLabel({ project, id: row.source.split('/')[0], seq: row.source_seq.goal }, projects)}/T-${row.source_seq.task} | ${row.source_title}` : row.source}</a>, sortValue: row => row.source },
+      {row.source_seq ? [`${goalLabel({ project, id: row.source.split('/')[0], seq: row.source_seq.goal }, projects)}/T-${row.source_seq.task}`, row.source_title].filter(Boolean).join(' | ') : row.source_title || ''}</a>, sortValue: row => row.source },
     ...data.arms.map(arm => ({ id: `arm-${arm.name}`, label: arm.name, minWidth: 200,
       render: (row: Pair) => <PairResult cell={row.arms[arm.name]} goal={data.goal} project={project} />,
       sortValue: (row: Pair) => row.arms[arm.name]?.outcome ?? row.arms[arm.name]?.status }))];

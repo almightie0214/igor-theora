@@ -19,6 +19,7 @@ import (
 
 func consoleLogRoutes() []consoleRoute {
 	return []consoleRoute{
+		{path: "/api/design/log", method: http.MethodGet, api: consoleDesignLogAPI},
 		{match: func(path string) bool { return consoleLogAddress(path, "/api/log/") }, method: http.MethodGet, api: consoleLogAPI},
 		{match: func(path string) bool { return consoleLogAddress(path, "/log/") }, method: http.MethodGet, serve: func(w http.ResponseWriter, r *http.Request, target consoleTarget, _ *consoleControl) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -37,7 +38,7 @@ func consoleLogAddress(path, prefix string) bool {
 	return ok && len(strings.Split(name, "/")) == 2
 }
 
-func consoleLogAPI(r *http.Request, s *store.Store, project string) (value any, err error, code int) {
+func consoleScopedLogAPI(r *http.Request, s *store.Store, project string, read func(*http.Request, *store.Store) (any, error)) (value any, err error, code int) {
 	r, id, explicit, err := consoleDetailRequest(r)
 	if err != nil {
 		return nil, err, consoleErrorCode(err)
@@ -52,12 +53,77 @@ func consoleLogAPI(r *http.Request, s *store.Store, project string) (value any, 
 			code = consoleErrorCode(err)
 		}()
 	}
-	if _, detail := r.URL.Query()["event"]; detail {
-		value, err = consoleLogDetail(r, s)
-	} else {
-		value, err = consoleLog(r, s)
-	}
+	value, err = read(r, s)
 	return value, err, consoleErrorCode(err)
+}
+
+func consoleLogAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
+	return consoleScopedLogAPI(r, s, project, func(r *http.Request, s *store.Store) (any, error) {
+		if _, detail := r.URL.Query()["event"]; detail {
+			return consoleLogDetail(r, s)
+		}
+		return consoleLog(r, s)
+	})
+}
+
+func consoleDesignLogAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
+	return consoleScopedLogAPI(r, s, project, consoleDesignLog)
+}
+
+func consoleDesignLog(r *http.Request, s *store.Store) (any, error) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, consoleInvalid(err.Error())
+	}
+	if values, detail := query["event"]; detail {
+		if len(query) != 1 || len(values) != 1 {
+			return nil, consoleInvalid("event cannot be combined with other parameters")
+		}
+		seq, err := strconv.ParseInt(values[0], 10, 64)
+		if err != nil || seq < 1 {
+			return nil, consoleInvalid("event must be a positive integer")
+		}
+		event, err := s.DesignEvent(r.Context(), seq)
+		if err != nil {
+			return nil, err
+		}
+		return consoleEventDetailRow(event), nil
+	}
+	runID, after, err := consoleDesignLogQuery(query)
+	if err != nil {
+		return nil, err
+	}
+	runs, err := s.DesignLog(r.Context(), runID, after)
+	if err != nil {
+		return nil, err
+	}
+	if len(runs) == 0 {
+		return nil, store.ErrRunNotFound
+	}
+	return consoleOrderedLogRows(runs, time.Now()), nil
+}
+
+func consoleDesignLogQuery(query url.Values) (runID, after int64, err error) {
+	for key, values := range query {
+		if (key != "run" && key != "after") || len(values) != 1 {
+			return 0, 0, consoleInvalid(fmt.Sprintf("invalid design log parameter %q", key))
+		}
+	}
+	runValues, ok := query["run"]
+	if !ok {
+		return 0, 0, consoleInvalid("run or event is required")
+	}
+	runID, err = strconv.ParseInt(runValues[0], 10, 64)
+	if err != nil || runID < 1 {
+		return 0, 0, consoleInvalid("run must be a positive integer")
+	}
+	if afterValues, ok := query["after"]; ok {
+		after, err = strconv.ParseInt(afterValues[0], 10, 64)
+		if err != nil || after < 0 {
+			return 0, 0, consoleInvalid("after must be a nonnegative integer")
+		}
+	}
+	return runID, after, nil
 }
 
 func consoleProjectRawLog(r *http.Request, s *store.Store, project string) (text string, err error) {
@@ -83,8 +149,12 @@ func consoleProjectRawLog(r *http.Request, s *store.Store, project string) (text
 
 func uiLogArguments(r *http.Request) (arguments, error) {
 	a := arguments{values: []string{strings.TrimPrefix(r.URL.Path, "/log/")}}
-	if _, err := taskReference(a.values[0]); err != nil {
+	ref, err := taskReference(a.values[0])
+	if err != nil {
 		return a, err
+	}
+	if store.ReservedGoal(ref.GoalID) {
+		return a, errors.New("reserved goal log is not served on task log route")
 	}
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {

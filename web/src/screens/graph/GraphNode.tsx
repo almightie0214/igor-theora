@@ -14,13 +14,14 @@ export const GraphNode = memo(function GraphNode({ node, x, y, selected, group, 
 }) {
   const { task, outside, match, originLabel } = node;
   const space = useRef(false), status = taskStatus(task), key = taskKey(task);
-  const label = taskLabel({ ...task, title: task.title ?? task.id });
-  const title = outside ? `${task.goal_title || task.goal} · ${task.title ?? task.id}` : task.title ?? task.id;
+  const taskTitle = task.title ?? '';
+  const label = taskLabel({ ...task, title: taskTitle });
+  const title = outside ? [task.goal_title, taskTitle].filter(Boolean).join(' · ') : taskTitle;
   const pick = { goal: group, task: key };
   return <foreignObject x={x} y={y} width={card.width} height={card.height}>
     <div className="graph-node-host" title={title} data-status={status} data-selected={selected || undefined} data-match={match || undefined}>
       <Button className="graph-node" data-task={key} data-outside={outside || undefined} aria-pressed={selected}
-        aria-label={`${label} · ${statusName(status)}`}
+        aria-label={[label, statusName(status)].filter(Boolean).join(' · ')}
         onKeyDown={event => {
           space.current = event.key === ' ';
           if (space.current) { event.preventDefault(); onPick(pick); }
@@ -29,7 +30,7 @@ export const GraphNode = memo(function GraphNode({ node, x, y, selected, group, 
         onKeyUp={event => { if (event.key === ' ') event.preventDefault(); else event.continuePropagation(); }}
         onPress={event => { if (!(event.pointerType === 'keyboard' && space.current)) onOpen(task, pick); }}>
         <StatusIndicator status={status} />
-        <span className="graph-node-code">{taskLabel({ ...task, title: task.title ?? task.id }, false)}</span>
+        <span className="graph-node-code">{taskLabel({ ...task, title: taskTitle }, false)}</span>
         <span className="graph-node-title" data-user>{title}</span>
         {status === 'done' && <span className="graph-stamp" aria-hidden="true">DONE</span>}
       </Button>

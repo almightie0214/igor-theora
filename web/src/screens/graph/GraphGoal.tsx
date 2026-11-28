@@ -18,17 +18,18 @@ import type { Calculator, Geometry } from './layout';
 function GoalHeading({ group }: { group: Group }) {
   const [reading, setReading] = useState(false);
   const { goal, label } = group;
+  const goalTitle = [label, goal.title].filter(Boolean).join(' | ');
   return <div className="graph-label">
     <Link href={goalHref(goal)}>{label}</Link>
     <Button className="graph-read" aria-expanded={reading} onPress={() => {
       if (window.matchMedia('(width < 689px)').matches) setReading(!reading);
-    }}><span data-user>{goal.title || goal.id}</span></Button>
+    }}><span data-user>{goal.title ?? ''}</span></Button>
     {goal.stopped && <span>{t('종료됨')}</span>}
     {group.waits.map(wait => <span className="graph-wait" key={wait.id}>
       {wait.kind === 'dep' ? t('선행') : t('파일 대기')}{' '}
       <Link href={goalHref({ project: goal.project, id: wait.id })}>{wait.label}</Link>
     </span>)}
-    <BulkExecutionControls name={`${goal.project_name || goal.project} · ${label} | ${goal.title || goal.id}`}
+    <BulkExecutionControls name={[goal.project_name || goal.project, goalTitle].filter(Boolean).join(' · ')}
       target={{ project: goal.project, goal: goal.id, execution_scope: 'goal', execution_control: goal.execution as ExecutionControl | undefined }}
       next={group.allOn ? 'stop' : 'start'} compact />
   </div>;

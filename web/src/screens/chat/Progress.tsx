@@ -57,7 +57,7 @@ async function inspectModelRequest(
   api: ApiClient, project: string, seq: number, signal: AbortSignal,
 ): Promise<'regular' | 'checkpoint' | 'aborted'> {
   try {
-    const body = await api.get<EventBody>(`/api/log/theora-designer/designer?event=${seq}`, { project, signal });
+    const body = await api.get<EventBody>(`/api/design/log?event=${seq}`, { project, signal });
     if (signal.aborted) return 'aborted';
     return isRegularModelRequest(body) ? 'regular' : 'checkpoint';
   } catch {
@@ -121,7 +121,7 @@ function useProgress(turn: Turn, project: string, active: boolean, open: boolean
     [project, turn.run_id],
   ));
   const run = validRun(turn.run_id) ? turn.run_id : undefined;
-  const log = useTaskLog({ project, goal: 'theora-designer', task: 'designer', run }, active && visible && run !== undefined && (open || pending));
+  const log = useTaskLog({ project, design: true, run: run ?? 0 }, active && visible && run !== undefined && (open || pending));
   const events = useMemo(() => log.runs.flatMap(item => item.events), [log.runs]);
   const needsConfirm = active && visible && pending && run !== undefined
     && !applied && resolveDeliveryStatus(turn, false) === 'applying';

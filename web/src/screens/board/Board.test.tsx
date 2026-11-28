@@ -186,7 +186,7 @@ it.each(['failed', 'partial'] as const)('keeps readable rows and selected zero-c
   await within(table.closest('.board-content') as HTMLElement).findByText(/registry offline/);
   expect(screen.getByRole('link', { name: 'Task kept' }).closest('tr')).toBe(row);
   act(() => f.store.rows({ source: 'A', removed: { tasks: [{ goal: 'g', id: 'kept' }] } }));
-  const option = () => screen.getByRole('option', { name: 'g | Alpha Goal', selected: true });
+  const option = () => screen.getByRole('option', { name: 'Alpha Goal', selected: true });
   expect(option().querySelector('small')?.textContent).toBe('0'); expect(screen.queryByText('일치하는 Task가 없습니다.')).toBeNull();
   reply = restored.promise; act(() => f.store.tables({ project: 'A', tables: ['projects'] }));
   await waitFor(() => expect(f.calls.filter(call => call.path === '/api/projects')).toHaveLength(3));

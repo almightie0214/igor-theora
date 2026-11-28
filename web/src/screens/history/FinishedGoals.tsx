@@ -7,7 +7,7 @@ import type { Row } from '../../data/types';
 import { Button, Icon, StatusIndicator } from '../../parts/controls';
 import { TimeTag } from '../../parts/controls';
 import { taskStatus } from '../../parts/controls/Status';
-import { goalLabel } from '../board/model';
+import { goalLabel, taskLabel } from '../board/model';
 import type { ProjectPrefix } from '../board/model';
 import { taskDetailHref } from '../detail/navigation';
 import { goalHref } from './types';
@@ -48,15 +48,15 @@ function FinishedGoal({ project, goal, address, projects, now, active }: {
 }) {
   const [open, setOpen] = useState(false);
   const { entry, loading, retry } = useGoalTasks(project, goal, open && active);
-  const title = String(goal.title ?? goal.id);
+  const title = String(goal.title ?? '');
   const label = goalLabel({ project, id: goal.id, seq: goal.seq }, projects);
   return <li>
     <div className="history-finished-row">
-      <Button className="table-group-toggle" aria-label={`${label} | ${title}`} aria-expanded={open} onPress={() => {
+      <Button className="table-group-toggle" aria-label={[label, title].filter(Boolean).join(' | ')} aria-expanded={open} onPress={() => {
         if (!open && entry?.error) retry();
         setOpen(!open);
       }}><Icon name="down" className={open ? '' : 'table-closed'} /></Button>
-      <Link className="history-title history-clip" href={goalHref(goal.id, project)}>{label} · {title}</Link>
+      <Link className="history-title history-clip" href={goalHref(goal.id, project)}>{[label, title].filter(Boolean).join(' · ')}</Link>
       <span aria-label={t('전체 {0} / 완료 {1}', Number(goal.total ?? 0), Number(goal.done ?? 0))}>{Number(goal.done ?? 0)}/{Number(goal.total ?? 0)}</span>
       <StatusIndicator status={goal.status === 'closed' ? 'closed' : 'done'} />
     </div>
@@ -65,7 +65,7 @@ function FinishedGoal({ project, goal, address, projects, now, active }: {
       {entry?.error && <li role="alert">{t('불러오지 못함 — 다시 펼치세요')} · {entry.error}</li>}
       {entry?.tasks.map(task => <li key={task.id} className="history-finished-row">
           <Link className="history-title history-clip" href={taskDetailHref({ project, goal: String(goal.id), id: task.id }, address)}>
-            {task.seq ? `T-${task.seq}` : task.id} · {task.title}
+            {[taskLabel(task), task.title].filter(Boolean).join(' · ')}
           </Link>
           <StatusIndicator status={taskStatus(task)} />
           <TimeTag at={task.updated_at} now={now} />

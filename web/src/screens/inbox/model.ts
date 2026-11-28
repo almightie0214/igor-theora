@@ -24,7 +24,7 @@ export function inboxRows(state: ConsoleState, projects: readonly Project[]): In
 function noticeTitle(notice: Notice, source?: SourceSnapshot) {
   const task = source?.tasks?.find(task => task.goal === notice.goal && task.id === notice.task);
   const title = notice.title || '';
-  const label = { id: notice.task || '', seq: task?.seq || notice.seq, title: String(task?.title || notice.task_title || title) };
+  const label = { seq: task?.seq || notice.seq, title: String(task?.title || notice.task_title || title) };
   if (notice.kind === 'human_question' && notice.chat) return [taskLabel(label, false), notice.title].filter(Boolean).join(' · ');
   if (notice.task) return taskLabel(label);
   return notice.kind === 'engine_stopped' ? title.replace(/^🛑 /, '') : title;

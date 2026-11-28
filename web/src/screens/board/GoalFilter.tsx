@@ -19,7 +19,7 @@ function goalOptions(tasks: readonly BoardTask[], projects: readonly Project[]) 
     const goal = { project: task.project, id: task.goal, seq: task.goal_seq };
     const id = goalKey(goal), existing = options.get(id);
     if (existing) existing.count++;
-    else options.set(id, { id, label: goalLabel(goal, projects) + (task.goal_title ? ' | ' + task.goal_title : ''), count: 1 });
+    else options.set(id, { id, label: [goalLabel(goal, projects), task.goal_title].filter(Boolean).join(' | '), count: 1 });
   }
   return [...options.values()] as FilterOption[];
 }

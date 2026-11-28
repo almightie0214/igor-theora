@@ -508,7 +508,10 @@ func screenLogs(project string, old, next screenView) []screenMessage {
 	wanted := map[string]bool{}
 	keys := []string{}
 	for _, run := range next.runs {
-		key := run.GoalID + "/" + run.TaskID
+		key := screenLogKey(run)
+		if key == "" {
+			continue
+		}
 		if _, ok := tasks[key]; !ok {
 			keys = append(keys, key)
 		}
@@ -528,10 +531,27 @@ func screenLogs(project string, old, next screenView) []screenMessage {
 			}
 		}
 		if len(rows) > 0 {
-			messages = append(messages, screenMessage{"log", consoleRow{"project": project, "goal": entries[0].Run.GoalID, "task": entries[0].Run.TaskID, "runs": rows, "after": next.seq}})
+			messages = append(messages, screenLogMessage(project, key, entries[0].Run, rows, next.seq))
 		}
 	}
 	return messages
+}
+
+func screenLogKey(run store.Run) string {
+	if run.Stage == "design" || run.Stage == "design_review" {
+		return "design"
+	}
+	if store.ReservedGoal(run.GoalID) {
+		return ""
+	}
+	return run.GoalID + "/" + run.TaskID
+}
+
+func screenLogMessage(project, key string, run store.Run, rows []consoleRow, after int64) screenMessage {
+	if key == "design" {
+		return screenMessage{"log", consoleRow{"project": project, "design": true, "runs": rows, "after": after}}
+	}
+	return screenMessage{"log", consoleRow{"project": project, "goal": run.GoalID, "task": run.TaskID, "runs": rows, "after": after}}
 }
 func screenLogChanged(row consoleRow, changed map[int64]bool) bool {
 	if changed[row["run"].(int64)] {

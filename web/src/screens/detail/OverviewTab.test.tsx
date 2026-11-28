@@ -47,7 +47,7 @@ it('renders brief fallback, relationships, start scope, process and full commit,
   expect(overview.textContent).toContain('theora/g/t/a2'); expect(overview.textContent).toContain('abcdef');
   expect(overview.textContent).toContain('file.go'); expect(overview.textContent).toContain('missing');
   expect(screen.getByText('시작 범위')).not.toBeNull();
-  for (const label of ['T-8 | Before', 'T-9 | Cross Goal', 'T-10 | After', 't | Transitive']) await user.click(screen.getByRole('button', { name: label }));
+  for (const label of ['T-8 | Before', 'T-9 | Cross Goal', 'T-10 | After', 'Transitive']) await user.click(screen.getByRole('button', { name: label }));
   expect(opened).toEqual([
     { project: 'B', goal: 'g', id: 'before' }, { project: 'B', goal: 'other', id: 't' },
     { project: 'B', goal: 'g', id: 'after' }, { project: 'B', goal: 'other', id: 't' },

@@ -55,9 +55,9 @@ export type SearchResult = {
 export const taskKey = (task: Pick<BoardTask, 'project' | 'goal' | 'id'>) =>
   dataTaskKey({ project: task.project, goal: task.goal, task: task.id });
 export const goalKey = (goal: Pick<BoardGoal, 'project' | 'id'>) => JSON.stringify([goal.project, goal.id]);
-export const taskLabel = (task: Pick<BoardTask, 'id' | 'seq'>) => task.seq ? `T-${task.seq}` : task.id;
-export function goalLabel(goal: Pick<BoardGoal, 'project' | 'id' | 'seq'>, projects: readonly ProjectPrefix[]) {
-  return goal.seq ? `${projects.find(project => project.id === goal.project)?.prefix || 'G'}-${goal.seq}` : goal.id;
+export const taskLabel = (task: Pick<BoardTask, 'seq'> & { readonly id?: string }) => task.seq ? `T-${task.seq}` : '';
+export function goalLabel(goal: Pick<BoardGoal, 'project' | 'seq'> & { readonly id?: string }, projects: readonly ProjectPrefix[]) {
+  return goal.seq ? `${projects.find(project => project.id === goal.project)?.prefix || 'G'}-${goal.seq}` : '';
 }
 export const taskEnded = (task: BoardTask) => task.status === 'done'
   || task.status === 'blocked' && !!task.blocked_reason?.startsWith('closed: ');
@@ -83,9 +83,10 @@ function references(ids: readonly string[], task: BoardTask, tasks: readonly Boa
     const ref = id.includes('/') ? id : task.goal + '/' + id;
     const dep = index.get(refIndexKey(task.project, ref));
     if (!dep) return id;
-    return dep.goal === task.goal ? taskLabel(dep)
-      : goalLabel({ project: dep.project, id: dep.goal, seq: dep.goal_seq }, projects) + ' ' + taskLabel(dep);
-  }).join(', ');
+    const number = taskLabel(dep);
+    return dep.goal === task.goal ? number
+      : [goalLabel({ project: dep.project, id: dep.goal, seq: dep.goal_seq }, projects), number].filter(Boolean).join(' ');
+  }).filter(Boolean).join(', ');
 }
 function stageProgress(task: BoardTask, fallback: string) {
   return (stageName(task.stage ?? '') || fallback) + ' · ' + processText(task.attempt, task.round);

@@ -50,8 +50,7 @@ export function priorityGoalLabel(
   goal: Pick<PriorityGoal, 'project' | 'id' | 'seq' | 'title'>,
   projects: readonly Project[],
 ): string {
-  const code = goalLabel(goal, projects);
-  return goal.title ? `${code} | ${goal.title}` : code;
+  return [goalLabel(goal, projects), goal.title].filter(Boolean).join(' | ');
 }
 
 export function priorityPanelDetail(projects: readonly Project[], scopeProject = ''): PanelDetail {

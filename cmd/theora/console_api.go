@@ -95,7 +95,7 @@ func consoleErrorCode(err error) int {
 	if errors.As(err, &invalid) || errors.Is(err, store.ErrTaskNotFound) {
 		return 400
 	}
-	if errors.Is(err, store.ErrEventNotFound) || errors.Is(err, store.ErrGoalNotFound) || errors.Is(err, store.ErrDecisionNotFound) {
+	if errors.Is(err, store.ErrEventNotFound) || errors.Is(err, store.ErrGoalNotFound) || errors.Is(err, store.ErrDecisionNotFound) || errors.Is(err, store.ErrRunNotFound) {
 		return 404
 	}
 	return 500

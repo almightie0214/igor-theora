@@ -126,7 +126,7 @@ func checkEventSummaryUsage(t *testing.T) {
 		if tc.usage != "—" && (!strings.Contains(fmt.Sprint(row["usage_title"]), "캐시 읽기 / 전체 입력") || !strings.Contains(fmt.Sprint(row["usage_title"]), "캐시 읽기 / 직전 입력")) {
 			t.Fatal("rate denominators missing", row)
 		}
-		for _, path := range []string{"/api/log/g/t", fmt.Sprintf("/api/log/theora-designer/designer?run=%d", chatID)} {
+		for _, path := range []string{"/api/log/g/t", fmt.Sprintf("/api/design/log?run=%d", chatID)} {
 			var rows []struct{ Events []consoleRow }
 			designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, path)), &rows))
 			last := rows[0].Events[len(rows[0].Events)-1]

@@ -85,10 +85,10 @@ it('keeps source-aware identities, labels and terminal status distinct', () => {
   const a = task(), b = task({ project: 'B' }), other = task({ goal: 'other' });
   expect(new Set([taskKey(a), taskKey(b), taskKey(other)]).size).toBe(3);
   expect(goalKey({ project: 'A', id: 'g' })).not.toBe(goalKey({ project: 'B', id: 'g' }));
-  expect(taskLabel(a)).toBe('T-1'); expect(taskLabel({ id: 'slug' })).toBe('slug');
+  expect(taskLabel(a)).toBe('T-1'); expect(taskLabel({ id: 'slug' })).toBe('');
   expect(goalLabel({ project: 'A', id: 'g', seq: 3 }, projects)).toBe('AL-3');
   expect(goalLabel({ project: 'unknown', id: 'g', seq: 3 }, projects)).toBe('G-3');
-  expect(goalLabel({ project: 'A', id: 'g' }, projects)).toBe('g');
+  expect(goalLabel({ project: 'A', id: 'g' }, projects)).toBe('');
   expect(taskEnded(task({ status: 'done' }))).toBe(true);
   expect(taskEnded(task({ status: 'blocked', blocked_reason: 'closed: user' }))).toBe(true);
   expect(taskEnded(task({ status: 'blocked', blocked_reason: 'failure' }))).toBe(false);

@@ -22,7 +22,7 @@ it.each(['task', 'goal'] as const)('keeps accepted HTTP errors and generation lo
     await menu('일시정지'); await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '일시정지' }));
   } else {
     await user.click(screen.getByRole('button', { name: 'B g t' }));
-    await user.click(screen.getByRole('button', { name: /B · g · T-1 \| B g t · 일시정지$/ }));
+    await user.click(screen.getByRole('button', { name: /B · T-1 \| B g t · 일시정지$/ }));
   }
   await waitFor(() => expect(f.writes.calls).toHaveLength(1));
   expect(f.writes.calls[0].path).toBe('/execution?project=B');
@@ -35,7 +35,7 @@ it.each(['task', 'goal'] as const)('keeps accepted HTTP errors and generation lo
       await user.click(screen.getByRole('button', { name: 'Goal 메뉴' }));
       expect(screen.getByRole('menuitem', { name: '일시정지' }).getAttribute('aria-disabled')).toBe(locked ? 'true' : null);
       await user.keyboard('{Escape}');
-    } else expect(screen.getByRole('button', { name: /B · g · T-1/ }).hasAttribute('disabled')).toBe(locked);
+    } else expect(screen.getByRole('button', { name: /B · T-1/ }).hasAttribute('disabled')).toBe(locked);
   };
   await checkLocked(true);
   act(() => f.store.rows({ source: 'A', execution: { available: true, generation: 99 } })); await checkLocked(true);

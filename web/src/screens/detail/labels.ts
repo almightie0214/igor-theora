@@ -34,9 +34,10 @@ export function bulkDescription(scope: ExecutionTarget['execution_scope'], actio
   return t('전체 일시정지 · 이 {0}의 Task 전체를 일시정지합니다.', label)
     + (scope === 'project' ? t(' 자동시작도 OFF로 바꿉니다.') : '');
 }
-export function taskLabel(task: Pick<Task, 'id' | 'seq' | 'title'>, withTitle = true) {
-  const number = task.seq ? `T-${task.seq}` : task.id;
-  return withTitle ? `${number} | ${task.title}` : number;
+export function taskLabel(task: Pick<Task, 'seq' | 'title'> & { readonly id?: string }, withTitle = true) {
+  const number = task.seq ? `T-${task.seq}` : '';
+  if (!withTitle) return number;
+  return [number, task.title].filter(Boolean).join(' | ');
 }
 export const actionLabel = (action: ExecutionAction) => {
   if (action === 'stop') return t('일시정지');
@@ -50,7 +51,7 @@ export function taskAction(task: Task, view: ExecutionDecoration): TaskAction {
   return task.execution?.selected ? 'stop' : 'start';
 }
 export function taskExecutionName(task: Task, label: string, waiting: boolean) {
-  return [task.project_name || task.project, task.goal_title || task.goal, taskLabel(task), label + (waiting ? t(' 요청 중…') : '')].join(' · ');
+  return [task.project_name || task.project, task.goal_title, taskLabel(task), label + (waiting ? t(' 요청 중…') : '')].filter(Boolean).join(' · ');
 }
 export function taskDescription(action: ExecutionAction) {
   if (action === 'restart') return t('막힘을 풀고 이 Task를 처음부터 다시 시작합니다. 남은 질문·작업은 버립니다.');

@@ -41,8 +41,16 @@ export function usePanelRevision(project: string, tables: readonly string[]) {
 }
 export function useTaskLog(ref: LogRef, visible = true) {
   const store = useConsoleData();
-  const { project, goal, task, run } = ref;
-  useEffect(() => visible ? store.logs.retain({ project, goal, task, run }) : undefined, [store, project, goal, task, run, visible]);
+  const design = Boolean(ref.design);
+  const project = ref.project;
+  const goal = ref.design ? '' : ref.goal;
+  const task = ref.design ? '' : ref.task;
+  const run = ref.run;
+  useEffect(() => {
+    if (!visible) return;
+    const next: LogRef = design ? { project, design: true, run: run ?? 0 } : { project, goal, task, run };
+    return store.logs.retain(next);
+  }, [store, design, project, goal, task, run, visible]);
   const read = () => store.logs.get(ref);
   return useSyncExternalStore(store.logs.subscribe, read, read);
 }

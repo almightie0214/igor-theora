@@ -78,7 +78,7 @@ export function Header() {
   return <LayoutFocus mode={mode} resolve={headerFocus}><PreservedFocus mode={mode} slots={Object.values(slots)} onRestore={fn => { pendingRestore.current = fn; }}>
     {filter && <PortalSlot slot={slots.project}><ProjectFilter address={address} isOpen={projectOpen} onOpenChange={open => changeChild(slots.project, setProjectOpen, open)} onChange={value => changeQuery('project', value)} /></PortalSlot>}
     {address.list && <PortalSlot slot={slots.search}><div className="header-search" data-reload-clean data-layout-focus="header-search-field"><TextInput type="search" label={t('검색')}
-      placeholder={address.list === 'decisions' ? t('결정·응답 검색') : t('id · 제목 · spec 검색')} value={address.search} inputRef={searchRef} onChange={value => changeQuery('q', value)} /></div></PortalSlot>}
+      placeholder={address.list === 'decisions' ? t('결정·응답 검색') : t('번호 · 제목 · spec 검색')} value={address.search} inputRef={searchRef} onChange={value => changeQuery('q', value)} /></div></PortalSlot>}
     <PortalSlot slot={slots.lang}><LanguageMenu isOpen={langOpen} onOpenChange={open => changeChild(slots.lang, setLangOpen, open)} /></PortalSlot>
     <PortalSlot slot={slots.theme}><ThemeMenu isOpen={themeOpen} onOpenChange={open => changeChild(slots.theme, setThemeOpen, open)} /></PortalSlot>
     <div className="console-header" ref={root} data-reload-clean>

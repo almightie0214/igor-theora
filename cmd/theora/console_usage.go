@@ -7,8 +7,38 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func reservedGoalLabel(id string) string {
+	code := lang.Current()
+	switch id {
+	case store.DesignGoal:
+		return lang.Text(code, "설계 대화")
+	case store.RetroGoal:
+		return lang.Text(code, "회고")
+	case store.LanesGoal:
+		return lang.Text(code, "보조 실행")
+	case store.CheckGoal:
+		return lang.Text(code, "착륙 점검")
+	case store.WikiGoal:
+		return lang.Text(code, "위키")
+	default:
+		return ""
+	}
+}
+
+func usageRowLabel(goal, id string) string {
+	target := id
+	if goal != "" {
+		target = goal
+	}
+	if label := reservedGoalLabel(target); label != "" {
+		return label
+	}
+	return id
+}
 
 func consoleUsageRoutes() []consoleRoute {
 	return []consoleRoute{

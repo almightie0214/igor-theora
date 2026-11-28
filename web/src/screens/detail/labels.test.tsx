@@ -83,7 +83,8 @@ it.each([
 it('keeps user titles and project prefixes unchanged and explains bulk scope and partial outcomes', () => {
   applyLanguage({ ...language, t: format });
   expect(taskLabel({ id: 'task', seq: 12, title: '<user>' })).toBe('T-12 | <user>');
-  expect(taskLabel({ id: 'task', title: '<user>' }, false)).toBe('task');
+  expect(taskLabel({ id: 'task', title: '<user>' })).toBe('<user>');
+  expect(taskLabel({ id: 'task', title: '<user>' }, false)).toBe('');
   expect(bulkSentence({ project: 'B', execution_scope: 'project' }, '<project>', 'stop')).toBe('<project> 의 미완료 Task 전체를 일시정지할까요? 자동시작도 꺼집니다.');
   expect(bulkSentence({ project: 'B', goal: 'g', execution_scope: 'goal' }, '<Goal>', 'start')).toContain('필요한 미완료 선행 Task도 함께 시작합니다.');
   const result = groupOutcomeText('start', { total: 5, sent: 4, accepted: 2, refused: 0, unconfirmed: 2, unsent: 1,

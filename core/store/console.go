@@ -16,8 +16,9 @@ func (s *Store) LatestTaskRuns(ctx context.Context) ([]Run, error) {
 }
 
 type GoalTitle struct {
-	Seq   int    `json:"seq"`
-	Title string `json:"title"`
+	Seq      int    `json:"seq"`
+	Title    string `json:"title"`
+	Reserved bool   `json:"reserved,omitempty"`
 }
 
 func (s *Store) GoalTitles(ctx context.Context, ids []string) (map[string]GoalTitle, error) {
@@ -44,8 +45,9 @@ func (s *Store) GoalTitles(ctx context.Context, ids []string) (map[string]GoalTi
 }
 
 type TaskTitle struct {
-	Seq   int    `json:"seq"`
-	Title string `json:"title"`
+	Seq      int    `json:"seq"`
+	Title    string `json:"title"`
+	Reserved bool   `json:"reserved,omitempty"`
 }
 
 func (s *Store) TaskTitles(ctx context.Context, refs []graph.TaskRef) (map[string]TaskTitle, error) {

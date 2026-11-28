@@ -80,7 +80,7 @@ function resolveFacts(
   registeredName: string,
   prefix: string,
 ) {
-  const title = task ? (task.title || taskLabel(task)) : (taskRef?.task ?? t('Task 상세'));
+  const title = task ? (task.title || taskLabel(task) || t('Task 상세')) : t('Task 상세');
   const idLabel = task ? taskLabel(task, false) : '';
   const context = contextFor(taskRef, task, sourceProject, registeredName, prefix);
   const headingKey = taskRef ? `${taskRef.project}/${taskRef.goal}/${taskRef.task}` : 'none';

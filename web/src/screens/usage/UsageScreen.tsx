@@ -27,12 +27,25 @@ export function withNames(data: UsageAnalysisData, projects: readonly ProjectPre
   const names = new Map<string, string>();
   for (const [key, goal] of Object.entries(data.goals ?? {})) {
     const [projectId, goalId = ''] = key.split('/');
+    const projectName = byId.get(projectId)?.name || projectId;
+    if (goal.reserved) {
+      names.set(JSON.stringify(['goal', key]), `${projectName} · ${goal.title}`);
+      continue;
+    }
     const label = goalLabel({ project: projectId, id: goalId, seq: goal.seq }, sources);
-    names.set(JSON.stringify(['goal', key]), `${byId.get(projectId)?.name || projectId} · ${label} ${goal.title}`);
+    names.set(JSON.stringify(['goal', key]), `${projectName} · ${[label, goal.title].filter(Boolean).join(' ')}`);
   }
   for (const [key, task] of Object.entries(data.tasks ?? {})) {
+    const [projectId] = key.split('/');
     const goalKey = key.split('/').slice(0, 2).join('/');
-    names.set(JSON.stringify(['task', key]), `${names.get(JSON.stringify(['goal', goalKey])) || goalKey} / T-${task.seq} ${task.title}`);
+    const projectName = byId.get(projectId)?.name || projectId;
+    if (task.reserved) {
+      names.set(JSON.stringify(['task', key]), `${projectName} · ${task.title}`);
+      continue;
+    }
+    const goalName = names.get(JSON.stringify(['goal', goalKey])) || projectName;
+    const number = task.seq > 0 ? `T-${task.seq}` : '';
+    names.set(JSON.stringify(['task', key]), `${goalName} / ${[number, task.title].filter(Boolean).join(' ')}`);
   }
   return { ...data, names };
 }

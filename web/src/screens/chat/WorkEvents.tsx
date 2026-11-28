@@ -24,7 +24,7 @@ function EventContent({ read, fallback, usageTitle, project, seq }: {
 function WorkEvent({ event, project, active }: { event: LogEvent; project: string; active: boolean }) {
   const [open, setOpen] = useState(false);
   const key = String(event.seq);
-  const reads = useRead<EventBody>(event.more ? [{ key, project, path: `/api/log/theora-designer/designer?event=${event.seq}`, revision: '' }] : [], active && open);
+  const reads = useRead<EventBody>(event.more ? [{ key, project, path: `/api/design/log?event=${event.seq}`, revision: '' }] : [], active && open);
   const read = reads[key];
   const usage = typeof event.usage === 'string' ? event.usage : '';
   const usageTitle = typeof event.usage_title === 'string' ? event.usage_title : '';

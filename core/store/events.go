@@ -83,21 +83,30 @@ type Event struct {
 }
 
 func (s *Store) TaskEvent(ctx context.Context, ref graph.TaskRef, seq int64) (Event, error) {
+	return s.scanEvent(s.db.QueryRowContext(ctx, `SELECT e.seq,e.run_id,e.at,e.kind,e.payload
+  FROM events e JOIN runs r ON r.id=e.run_id
+  WHERE e.seq=? AND r.goal_id=? AND r.task_id=?`, seq, ref.GoalID, ref.ID), "task")
+}
+
+func (s *Store) DesignEvent(ctx context.Context, seq int64) (Event, error) {
+	return s.scanEvent(s.db.QueryRowContext(ctx, `SELECT e.seq,e.run_id,e.at,e.kind,e.payload
+  FROM events e JOIN runs r ON r.id=e.run_id
+  WHERE e.seq=? AND r.stage IN ('design','design_review')`, seq), "design")
+}
+
+func (s *Store) scanEvent(row *sql.Row, scope string) (Event, error) {
 	var event Event
 	var at string
-	err := s.db.QueryRowContext(ctx, `SELECT e.seq,e.run_id,e.at,e.kind,e.payload
-  FROM events e JOIN runs r ON r.id=e.run_id
-  WHERE e.seq=? AND r.goal_id=? AND r.task_id=?`, seq, ref.GoalID, ref.ID).
-		Scan(&event.Seq, &event.RunID, &at, &event.Kind, &event.Payload)
+	err := row.Scan(&event.Seq, &event.RunID, &at, &event.Kind, &event.Payload)
 	if errors.Is(err, sql.ErrNoRows) {
 		return event, ErrEventNotFound
 	}
 	if err != nil {
-		return event, fmt.Errorf("read task event: %w", err)
+		return event, fmt.Errorf("read %s event: %w", scope, err)
 	}
 	event.At, err = time.Parse(time.RFC3339, at)
 	if err != nil {
-		return event, fmt.Errorf("read task event time: %w", err)
+		return event, fmt.Errorf("read %s event time: %w", scope, err)
 	}
 	return event, nil
 }

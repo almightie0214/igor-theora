@@ -31,9 +31,10 @@ func consoleSearchAPI(r *http.Request, project string) (any, error, int) {
 	if err != nil {
 		return nil, err, consoleErrorCode(err)
 	}
-	order := map[string]int{}
+	order, prefixes := map[string]int{}, map[string]string{}
 	for i, source := range data.Projects {
 		order[source.ID] = i
+		prefixes[source.ID] = source.Prefix
 	}
 	rows := data.GoalTasks
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -47,7 +48,7 @@ func consoleSearchAPI(r *http.Request, project string) (any, error, int) {
 	matchedGoals := map[string]bool{}
 	lower := consoleSearchLower(q)
 	for _, row := range rows {
-		if consoleSearchMatch(row, lower) {
+		if consoleSearchMatch(row, prefixes[row["project"].(string)], lower) {
 			matches = append(matches, consoleListRow(row))
 			matchedGoals[row["project"].(string)+"/"+row["goal"].(string)] = true
 		}
@@ -61,13 +62,39 @@ func consoleSearchAPI(r *http.Request, project string) (any, error, int) {
 	return consoleRow{"q": q, "matches": matches, "goals": goals, "projects": data.Projects, "partial": data.Partial, "registry_error": data.RegistryError}, nil, 200
 }
 
-func consoleSearchMatch(row consoleRow, q string) bool {
-	number := row["id"].(string)
-	if seq, _ := row["seq"].(int); seq != 0 {
-		number = fmt.Sprintf("T-%d", seq)
+func consoleSearchMatch(row consoleRow, prefix, q string) bool {
+	if q == "" {
+		return true
 	}
-	text := fmt.Sprint(row["project_name"], " ", row["goal"], " ", row["goal_title"], " ", number, " | ", row["title"], " ", row["id"], " ", row["spec"])
+	number, _ := row["id"].(string)
+	taskNum := ""
+	if seq, _ := row["seq"].(int); seq > 0 {
+		taskNum = fmt.Sprintf("T-%d", seq)
+		number = taskNum
+	}
+	refs := consoleSearchRefs(row["goal_seq"], taskNum, prefix)
+	text := fmt.Sprint(row["project_name"], " ", row["goal"], " ", row["goal_title"], " ", refs, " ", number, " | ", row["title"], " ", row["id"], " ", row["spec"])
 	return strings.Contains(consoleSearchLower(text), q)
+}
+
+func consoleSearchRefs(rawGoalSeq any, taskNum, prefix string) string {
+	goalSeq, _ := rawGoalSeq.(int)
+	if goalSeq <= 0 {
+		return ""
+	}
+	canonical := fmt.Sprintf("G-%d", goalSeq)
+	refs := []string{canonical}
+	if taskNum != "" {
+		refs = append(refs, canonical+"/"+taskNum)
+	}
+	if prefix != "" && !strings.EqualFold(prefix, goalDefaultPrefix) {
+		prefixed := fmt.Sprintf("%s-%d", prefix, goalSeq)
+		refs = append(refs, prefixed)
+		if taskNum != "" {
+			refs = append(refs, prefixed+"/"+taskNum)
+		}
+	}
+	return strings.Join(refs, " ")
 }
 
 // JavaScript uses Unicode default casing, including SpecialCasing's expansion and final sigma.

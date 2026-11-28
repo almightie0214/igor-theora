@@ -1,5 +1,6 @@
 import type { Row } from '../../data';
 import { t } from '../../app/language';
+import { taskLabel } from '../board/model';
 import type { Turn } from './types';
 import type { InboxItem } from '../workspace/types';
 
@@ -10,15 +11,15 @@ export function taskNews(tasks: readonly Row[], project: string, goal?: string):
   if (!goal) return [];
   return tasks.filter(task => task.goal === goal).flatMap(task => {
     const href = `/task/${encodeURIComponent(goal)}/${encodeURIComponent(task.id)}?source=${encodeURIComponent(project)}`;
-    const name = task.seq ? `T-${task.seq}` : task.id;
+    const name = taskLabel(task);
     const notices: TaskNews[] = [];
     if (task.status === 'done' && date(task.updated_at)) {
       notices.push({ key: `${task.id}:done:${task.updated_at}`, at: task.updated_at, href,
-        text: `${name} · ${String(task.title ?? '')} · ${t('완료')}` });
+        text: [name, String(task.title ?? ''), t('완료')].filter(Boolean).join(' · ') });
     }
     const questions = task.human_questions as readonly { seq: number; at: string }[] | undefined;
     for (const question of questions ?? []) if (date(question.at)) notices.push({ key: `question:${question.seq}`,
-      at: question.at, href, text: `${name} · ${String(task.title ?? '')} · ${t('질문')}` });
+      at: question.at, href, text: [name, String(task.title ?? ''), t('질문')].filter(Boolean).join(' · ') });
     return notices;
   });
 }

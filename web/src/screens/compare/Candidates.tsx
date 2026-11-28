@@ -12,7 +12,7 @@ export function CandidateSearch({ project, projects = [], selected, onChange, on
 }) {
   const [search, setSearch] = useState('');
   return <div><h3>{t('Task 선택')} · <output>{t('선택 {0}개', selected.length)}</output></h3>
-    <TextInput label={t('완료 Task 검색')} value={search} onChange={setSearch} placeholder={t('id · 제목 · spec 검색')} />
+    <TextInput label={t('완료 Task 검색')} value={search} onChange={setSearch} placeholder={t('번호 · 제목 · spec 검색')} />
     <CandidateResults key={search} {...{ project, projects, search, selected, onChange, onTools }} />
   </div>;
 }
