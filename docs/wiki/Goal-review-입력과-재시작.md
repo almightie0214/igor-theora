@@ -4,7 +4,7 @@ description: Goal review·수정 리뷰·수정 구현의 첫 패킷이 Task 색
 
 # Goal review 입력과 재시작
 
-`goal-review` Task(Task가 2개 이상인 Goal의 마지막 Task, [[Attempt-단계와-병합#Goal review]])는 두 가지를 지킨다. 첫째, 첫 요청이 Goal의 Task 수나 Task별 사양·결정량에 비례해 커지지 않고 압축이 성립하는 크기 안에 있다. 둘째, 같은 원인으로 연달아 실패하면 엔진이 즉시 다시 열지 않고 사람에게 넘긴다. 둘 다 운영에서 나온 문제를 고친 규칙이다.
+Goal 검토 Task(`Task.GoalReview`, Task가 2개 이상인 Goal의 마지막 Task, [[Attempt-단계와-병합#Goal review]])는 두 가지를 지킨다. 첫째, 첫 요청이 Goal의 Task 수나 Task별 사양·결정량에 비례해 커지지 않고 압축이 성립하는 크기 안에 있다. 둘째, 같은 원인으로 연달아 실패하면 엔진이 즉시 다시 열지 않고 사람에게 넘긴다. 둘 다 운영에서 나온 문제를 고친 규칙이다.
 
 - 한 Goal(react-console, Task 60여 개)의 goal_review가 첫 요청 약 124만 자·94만 토큰을 보내고 `compaction_failed`로 끝났으며, 엔진이 그 실패를 10초 간격으로 5백 번 넘게 되풀이했다.
 - 검토자 이력과 결정 전문을 줄인 뒤에도 Task 60여 개 Goal의 패킷은 30만 자대였다. 압축은 첫 패킷을 보호 구간으로 두므로 보호 구간이 창의 약 20%를 넘으면 구조적으로 실패한다. 그래서 agy gemini-4-carbon(약 52만 토큰 창)에서 Goal 수정 리뷰가 도구를 85회 쓴 뒤 `compaction_failed`로 끝났다.
@@ -13,7 +13,7 @@ description: Goal review·수정 리뷰·수정 구현의 첫 패킷이 Task 색
 
 ## 첫 패킷은 색인이다
 
-`goalReviewPacket`(`core/engine/goal_review.go`)은 Goal 제목·spec·design, `goal-review` Task의 `Allowed paths:` 줄, `# Repository`(main branch와 head), `# Task index`, `# How to inspect`, `# Finish`만 싣는다(구현은 `core/engine/goal_review_index.go`). 병합된 Task마다 한 줄이다.
+`goalReviewPacket`(`core/engine/goal_review.go`)은 Goal 제목·spec·design, 검토 Task의 `Allowed paths:` 줄, `# Repository`(main branch와 head), `# Task index`, `# How to inspect`, `# Finish`만 싣는다(구현은 `core/engine/goal_review_index.go`). 병합된 Task마다 한 줄이다.
 
 ```
 - <task id> <from>..<to> | <제목> | files: <바뀐 파일 수> | decisions: <결정 파일 경로>
@@ -24,16 +24,16 @@ description: Goal review·수정 리뷰·수정 구현의 첫 패킷이 Task 색
 넣지 않는 것: Task 사양 원문, Task별·Goal 전체 바뀐 파일 목록, 결정 전문·요약, 검토자 대화 이력(`# Advisor history`)이다. Task 단위 리뷰는 여전히 `reviewDecisions`가 결정과 이력을 붙이며 Goal review만 이 함수를 부르지 않는다. 대신 읽는 길이 `# How to inspect`에 있다.
 
 - **diff.** 검토자는 `diff` 도구에 색인의 `from`·`to`(필요하면 `path`)를 넘긴다. 허가 범위는 `reviewAssetSpec`이 `goalMergeRanges`로 `spec.DiffRanges`에 채우며 범위 밖 호출은 기존대로 거부된다(`core/agent/search.go`의 diff 도구).
-- **결정.** `.theora/decisions/<goal>/<task>.md`를 `read_file`로 읽는다. Goal review는 이 파일을 다시 게시하지 않는다. 게시는 Task 리뷰의 `publishDecisions`가 했다.
-- **사양·바뀐 파일.** `buildGoalReviewIndex`가 `.theora/goal-review/<goal>/index.md` 한 파일로 게시하고 그 경로를 패킷에 준다(`renderGoalReviewIndexFile`: `# Changed files`, Task별 `Range`·`Decisions`·`Spec`·`Files`). 새 DB 표나 schema는 없다. 이 파일은 실행마다 덮어 쓴다. 검토 범위는 `Allowed paths:`와 이 `# Changed files`다([[검토-범위와-minor-지적]]). 역할 지시는 `roles/reviewer/agent.md`의 Goal review 절이다.
+- **결정.** `.theora/decisions/G-<n>/T-<m>.md`를 `read_file`로 읽는다. Goal review는 이 파일을 다시 게시하지 않는다. 게시는 Task 리뷰의 `publishDecisions`가 했다.
+- **사양·바뀐 파일.** `buildGoalReviewIndex`가 `.theora/goal-review/G-<n>/index.md` 한 파일로 게시하고 그 경로를 패킷에 준다(`renderGoalReviewIndexFile`: `# Changed files`, Task별 `Range`·`Decisions`·`Spec`·`Files`). 새 DB 표나 schema는 없다. 이 파일은 실행마다 덮어 쓴다. 검토 범위는 `Allowed paths:`와 이 `# Changed files`다([[검토-범위와-minor-지적]]). 역할 지시는 `roles/reviewer/agent.md`의 Goal review 절이다.
 
-게시는 `publishGoalArtifact`(`core/engine/decisions.go`)가 맡는다. `.theora/<kind>/<goal>` 디렉터리의 심볼릭 링크·일반 파일 검증, 임시 파일 작성, `fileio.Rename` 게시를 결정 파일과 한 곳에서 공유한다(`goalArtifactDirectory`). 같은 검증을 두 곳에 두면 갈라지기 때문이다.
+게시는 `publishGoalArtifact`(`core/engine/decisions.go`)가 맡는다. `.theora/<kind>/G-<n>` 디렉터리의 심볼릭 링크·일반 파일 검증, 임시 파일 작성, `fileio.Rename` 게시를 결정 파일과 한 곳에서 공유한다(`goalArtifactDirectory`). 같은 검증을 두 곳에 두면 갈라지기 때문이다.
 
 패킷 뒤에는 `goalReviewAssets`(`core/engine/asset_review.go`)의 자산 manifest가 붙는다. 이 몫은 Task 수에 비례하지 않는다고 보장하지는 않으며, 아래 크기 검사가 manifest까지 합친 패킷을 잰다.
 
 ### 수정 Task에서는 역할별로 다르다
 
-지적이 나오면 같은 `goal-review` Task가 일반 attempt로 고친다(round 1 `# Findings`, `goalFixInput`). 이때 두 역할이 같은 색인을 `# Goal review evidence` 절로 받지만 `# How to inspect`의 diff 안내가 다르다. 구현자에게는 `diff` 도구가 없어서다.
+지적이 나오면 같은 검토 Task가 일반 attempt로 고친다(round 1 `# Findings`, `goalFixInput`). 이때 두 역할이 같은 색인을 `# Goal review evidence` 절로 받지만 `# How to inspect`의 diff 안내가 다르다. 구현자에게는 `diff` 도구가 없어서다.
 
 | 역할 | 만드는 곳 | diff 안내 |
 |---|---|---|
@@ -53,7 +53,7 @@ description: Goal review·수정 리뷰·수정 구현의 첫 패킷이 Task 색
 - `agent.InitialRequestFits`(`core/agent/compaction.go`)가 spec의 부작용 없는 사본(`Prior`·`SelectSkills`·`SkillVersions`·`Sink` 제거)으로 `requestFrame`을 만들고 `itemWindow`·`inputChars`·`CompactionFits`를 한 곳에서 계산한다. 같은 계산을 엔진에 복제하지 않는다.
 - `checkGoalSpecSize`(`core/engine/goal_review_index.go`)가 호출한다. 창은 그 run이 쓸 사슬(주 대상과 `Fallback`)에서 `agy` 대상을 뺀 뒤 0보다 큰 가장 작은 `ContextTokens`(`specMinContextTokens`), 비율은 `agent.AgentDefaultCharsPerToken`(1.3)이다. 새 상수나 설정 키는 없다. agy 대상에는 Theora 창 판정·compaction을 하지 않으므로 사슬이 모두 `agy`이거나 남은 대상의 창이 미설정(0 이하)이면 검사하지 않는다 → [[CLI-대상의-루프와-작업-폴더#agy에는 창을 맡긴다]]. 반대로 사슬에 API 대상이 하나라도 있으면 첫 대상이 agy인 run도 그 API 대상의 가장 작은 창으로 미리 검사한다. 그 run이 사슬 뒤의 API 대상에 닿을 수 있기 때문이며 의도한 동작이다. `claudecode`는 창을 그대로 센다. `core/engine/contract_goal_review_index_test.go`의 `checkSpecMinContextTokens`가 agy만(0), agy 첫 대상+codex 872000+claude 1M(872000), codex 첫 대상+agy(872000), claudecode 첫 대상(그 창)을 표로 본다.
 - 구현자는 `ask_reviewer`·`wait_answer` 도구 스키마가 실제 요청의 `req.Tools`에 들어간다. `runAdvised`가 이 도구를 바인딩하므로 검사도 사본에 같은 바인딩(`bindAdvisors`·`bindProducers`·`bindAnswerWait`)을 해야 고정 프롬프트 차감이 같다. 빠뜨리면 구현자 쪽 창이 과대 계산된다.
-- 호출 자리는 둘이다: 최초 Goal review run(`runGoalReview`: 패킷·manifest·reviewer worktree를 만든 뒤 모델 호출 전)과 수정 Task의 `agent()`(`core/engine/stages.go`: 구현·리뷰 모두, `a.task.ID == "goal-review"`이고 `spec.Prior == nil`인 첫 요청일 때만). 일반 Task 패킷으로는 넓히지 않았다.
+- 호출 자리는 둘이다: 최초 Goal review run(`runGoalReview`: 패킷·manifest·reviewer worktree를 만든 뒤 모델 호출 전)과 수정 Task의 `agent()`(`core/engine/stages.go`: 구현·리뷰 모두, `a.task.GoalReview`이고 `spec.Prior == nil`인 첫 요청일 때만). 일반 Task 패킷으로는 넓히지 않았다.
 
 받아들이지 않으면 모델을 한 번도 부르지 않고 기존 실패 종류 `context_overflow`로 끝낸다. 새 실패 종류나 schema는 없다. 25분 일한 뒤 압축 단계에서 `compaction_failed`로 끝나는 대신 즉시 원인과 보호 글자 수·항목 창 크기를 남긴다. 그 run의 결과 JSON에는 오류 문장이 들어간다(`encodeGoalReviewOutcome`, `stageRecordsError`). Goal 설계 본문이 너무 길어 색인만으로도 넘는 경우가 이 길이며, 이 변경은 Goal design 길이를 제한하지 않는다.
 

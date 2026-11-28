@@ -14,15 +14,17 @@ description: cmd/theora 바이너리의 CLI 명령, 감독 부모·엔진 자식
 | --- | --- |
 | `project add\|list\|remove\|rename\|path` | 프로젝트 등록·조회·제거(디렉터리와 DB는 남김). 기존 저장소·빈 디렉터리·`--clone` 모두 가능 |
 | `login`·`logout` | provider 계정 자격 추가·삭제 → [[Provider와-계정]] |
-| `goal add\|update\|show\|close\|revert\|stop\|start` | Goal 등록·부분 갱신·카드 출력(`goal show <goal>`은 `design`을 뺀 카드, `--design`은 설계 본문만)·닫기·되돌림(완료·닫힌 Goal의 착륙분)·범위 정지/시작 → [[Goal-설계-대화]] |
-| `compare add` | 비교 Goal 등록 |
+| `goal add\|update\|show\|close\|revert\|stop\|start` | Goal 등록·부분 갱신·카드 출력(`goal show G-<n>`은 `design`을 뺀 카드, `--design`은 설계 본문만)·닫기·되돌림(완료·닫힌 Goal의 착륙분)·범위 정지/시작 → [[Goal-설계-대화]] |
+| `compare add` | 비교 Goal 등록(계획 JSON에 `id` 없이 `title`) |
 | `run [--start]` | 홈 감독 부모. 냉기동은 실행 선택을 비운다 |
-| `start`·`stop [goal[/task]]` | 실행 선택. 출력은 접수이지 완료가 아니다. 끝난 Goal의 `stop`은 대기·진행 중 landing check가 있을 때만 그 확인을 취소한다 → [[엔진-스케줄러#멈춘 명령이 남을 붙잡지 않는다]] |
+| `start`·`stop [G-<n>[/T-<m>]]` | 실행 선택. 출력은 접수이지 완료가 아니다. 끝난 Goal의 `stop`은 대기·진행 중 landing check가 있을 때만 그 확인을 취소한다 → [[엔진-스케줄러#멈춘 명령이 남을 붙잡지 않는다]] |
 | `task reopen\|tell` | closed Task 다시 열기, Task 입력 저장 |
 | `status`·`log`·`usage [goal]`·`retro metrics\|attempts` | 상태·로그·Goal별 `usage` 표 집계·회고 지표 |
 | `usage chat <id>` | 대화 하나의 턴별 사용량과 합계([[엔진-호스트와-CLI#대화 사용량 읽기]]) |
 | `help` | 명령 목록·인자 형식·설명 한 줄씩 |
 | `ui`·`ui stop`·`window`·`gate`·`uicheck`·`version` | 콘솔, 앱 창, gate 실행([[Gate와-검사]]), UI 판정, 판본 |
+
+Goal·Task 인자는 번호만 받는다. Goal은 `G-<n>`이거나 이 프로젝트에 등록된 접두 `<PREFIX>-<n>`, Task는 `T-<m>`, `G-<n>/T-<m>`, `<PREFIX>-<n>/T-<m>`이다(`resolveGoalArg`·`resolveTaskArg`, `cmd/theora/seq.go`). `start`·`stop`·`log`·`task reopen`·`task tell`은 대상을 정본 `G-<n>`·`G-<n>/T-<m>`으로 바꾼 뒤 store와 `CheckExecution`에 넘기고(`runControlCommand`, `cmd/theora/run_control.go`) 영문 slug는 `unknown goal`로 종료 코드 2다. 프로젝트 접두는 대문자 1~3자이며 정본 번호와 겹치는 `G`·`T`는 쓸 수 없다(`projectPrefixValid`, `cmd/theora/project_prefix.go`) → [[번호-정본-식별자#명령·경로·주소]]. `status` 표와 `usage`는 번호·제목만 보이고 예약 내부 행은 역할 이름으로 보인다.
 
 `login`, `project *`, `gate`, `uicheck`, `version`, `help`는 프로젝트 설정 파일 없이도 돈다(`dispatchSettingsFree`) — gate worktree처럼 `<project>/.theora/config`가 없는 곳에서 `uicheck`가 돌아야 하기 때문이다. 나머지는 프로젝트 `config.Load`를 먼저 한다([[설정]]).
 

@@ -21,8 +21,8 @@ description: Goal·Task 모델, 상태 전이 규칙, 실패 분류와 재시도
 - `pending→ready`는 선행이 모두 done일 때, `ready→running`은 attempt 시작이다. attempt는 처음 시작에 0에서 1이 된다.
 - `ready→pending`(`dependencies_added`)은 새 선행이 걸려 선행이 남았을 때만 되고 모두 done이면 거부한다. 실행 중이던 attempt가 선행을 담지 못해 `attempt_continued`로 다음 attempt에 넘어간 Task도 이 전이로 pending이 된다. 규칙은 [[실행-중-선행-추가]]에 있다.
 - `running→ready`(`attempt_failed`, `attempt_continued`)와 `running→pending`(`attempt_split`), `running→done`(`attempt_merged`)이 있다. 병합 commit이 비면 거부한다.
-- `ReviewPassed`는 `goal-review` Task나 비교(compare) Task에서만 유효하다. 리뷰만 통과해 done이 되는 경로다.
-- 사용자 stop은 running(또는 background `goal-review`, 이미 답 대기 중인 paused)에서만 `paused`로 보낸다. 실행 선택 자체는 상태를 바꾸지 않는다. `execution_started`는 선행이 모두 끝난 paused Task를 attempt가 있으면 running으로, attempt 없는 background `goal-review`면 ready로 되돌릴 때만 쓴다.
+- `ReviewPassed`는 Goal 검토 Task(`Task.GoalReview`)나 비교(compare) Task에서만 유효하다. 리뷰만 통과해 done이 되는 경로다.
+- 사용자 stop은 running(또는 background Goal 검토 Task, 이미 답 대기 중인 paused)에서만 `paused`로 보낸다. 실행 선택 자체는 상태를 바꾸지 않는다. `execution_started`는 선행이 모두 끝난 paused Task를 attempt가 있으면 running으로, attempt 없는 background Goal 검토 Task면 ready로 되돌릴 때만 쓴다.
 - `close`는 pending·ready·blocked·paused에서만 되고 사유가 필수다. `reopen`은 `closed:` 사유의 blocked만 연다(선행이 끝났으면 ready, 아니면 pending).
 
 ## 실패의 분류
@@ -37,10 +37,10 @@ description: Goal·Task 모델, 상태 전이 규칙, 실패 분류와 재시도
 - `Startable(ready, running, shared)`는 이미 실행 중이거나 먼저 고른 Task와 배제 경로가 겹치는 Task를 뺀다. 배제 경로는 `ExclusionTouches`로 카드 `touches`에 `ask_reviewer paths`로 얻은 점유(`Task.Claims`)를 더한 것이며, `touches`가 비면 점유가 있어도 비어 있는 전역 잠금이다. `limits.shared_paths`는 겹침에서 제외되지만, 한쪽이 경로를 비워 두면 전체와 겹치는 것으로 본다(`TouchesBlock`). 슬롯 한도는 호출자(엔진) 몫이다. 비교 Task(`Isolated`)는 겹침으로 막거나 막히지 않는다. 점유의 저장·시작 경쟁·종료는 [[경로-점유와-동시-실행-배제]]에 있다.
 - `ExecutionScope`/`ExecutionCandidates`(`core/graph/execution.go`)는 start·stop 범위(project·goal·task·tasks)를 Task로 펼치고 필요한 미완료 선행을 포함한다. 선택 상태의 저장은 `core/store/execution.go`가 generation 비교로 한다.
 - `PriorityGroups`·`ChainLengths`(`core/graph/priority.go`)는 Goal 우선순위와 후행 사슬 길이로 후보 순서를 만든다.
-- `WithGoalReview(tasks, edges, title)`는 Task가 2개 이상이고 `theora-` 접두의 예약 Goal이 아닐 때 마지막 `goal-review` Task를 모든 Task의 후행으로 덧붙인다. touches·allowed는 Task들의 합집합이며 너무 크면 접두로 줄인다(`GoalReviewPaths`).
+- `WithGoalReview(goal, tasks, edges, title)`는 Task가 2개 이상이고 `goal.Compare`가 아닐 때, 이미 `GoalReview`·비교 Task가 없으면 `GoalReview: true`인 마지막 검토 Task를 모든 Task의 후행으로 덧붙인다(이름이 아니라 `Task.GoalReview` 열로 구분하며 등록할 때 `addGoalTx`가 일반 `T-<m>` 번호를 부여한다 → [[번호-정본-식별자]]). 예약 Goal은 시드 행이라 이 경로를 지나지 않는다. touches·allowed는 Task들의 합집합이며 너무 크면 접두로 줄인다(`GoalReviewPaths`).
 
 ## Goal 카드 입력
 
-`ParseGoalSpec`(`core/graph/spec.go`)이 Goal JSON을 검증한다. Goal 필드는 `id`, `title`, `spec`, `summary`, `defect_of`, `related_goals`, `design`, `tasks`이고 Task 필드는 `id`, `title`, `spec`, `deps`, `touches`, `brief`, `allowed`, `checks`다. 모르는 키는 거부한다. `touches`가 빠지면 `SuggestTouches`가 저장소 head의 파일에서 후보를 제안한다. `ParseGoalPatch`(`core/graph/goal_patch.go`)는 갱신에서 바꿀 부분만 받는다. 등록과 갱신의 흐름은 [[Goal-설계-대화]]에 있다.
+`core/graph/spec.go`의 `ParseNewGoalSpec`(새 카드: `id` 거부, `tasks` 1개 이상)·`ParseDraftGoalSpec`(설계 초안)·`ParseGoalSpec`(기등록 카드 전체)가 Goal JSON을 검증한다. Goal 필드는 `id`(기등록 `G-<n>`만), `title`, `spec`, `summary`, `defect_of`, `related_goals`, `design`, `tasks`이고 Task 필드는 `id`(기등록 `T-<m>`만), `title`, `spec`, `deps`, `touches`, `brief`, `allowed`, `checks`다. 새 Task끼리의 `deps`는 카드 `tasks`의 1-based 순번이다 → [[번호-정본-식별자#카드에서 번호를 쓰는 규칙]]. 모르는 키는 거부한다. `touches`가 빠지면 `SuggestTouches`가 저장소 head의 파일에서 후보를 제안한다. `ParseGoalPatch`(`core/graph/goal_patch.go`)는 갱신에서 바꿀 부분만 받는다. 등록과 갱신의 흐름은 [[Goal-설계-대화]]에 있다.
 
 다음으로 실행이 어떻게 이 전이를 일으키는지는 [[Attempt-단계와-병합]]과 [[엔진-스케줄러]]를 본다.

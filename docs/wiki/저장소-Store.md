@@ -9,7 +9,7 @@ description: 프로젝트·홈 SQLite DB의 구조, schema.sql 적용 규칙, �
 ## 파일과 연결
 
 - 프로젝트 DB는 `<project>/.theora/data/core.sqlite3`, 홈 DB는 `~/.theora/data/core.sqlite3`로 각각 파일 하나다. 한 도메인의 표를 여러 파일로 쪼개지 않는다. WAL에서는 파일 사이 트랜잭션이 원자적이지 않기 때문이다. 홈 DB는 계정 한도(`quotas`, `quota_observations`)를 가진다.
-- `Open`(`core/store/store.go`)은 WAL, `foreign_keys`, `busy_timeout(5000)`, immediate 트랜잭션 연결로 열고 `schema.sql`을 한 트랜잭션에서 적용한다. `PRAGMA user_version`이 `schemaVersion`(현재 3)과 다르면 "DB 초기화 필요"로 거부한다. 빈 DB만 새로 만든다. ALTER·재구성·backfill 같은 이전 코드는 없다(호환 코드 없음 원칙, [[제품-개요]]). DB 형식을 바꾸면 `schema.sql`을 고치고 기존 DB는 바이너리 밖 일회성 스크립트로 옮기거나 초기화한다.
+- `Open`(`core/store/store.go`)은 WAL, `foreign_keys`, `busy_timeout(5000)`, immediate 트랜잭션 연결로 열고 `schema.sql`을 한 트랜잭션에서 적용한다. `PRAGMA user_version`이 `schemaVersion`(현재 4)와 다르면 "DB 초기화 필요"로 거부한다. 빈 DB만 새로 만든다. ALTER·재구성·backfill 같은 이전 코드는 없다(호환 코드 없음 원칙, [[제품-개요]]). DB 형식을 바꾸면 `schema.sql`을 고치고 기존 DB는 바이너리 밖 일회성 스크립트로 옮기거나 초기화한다.
 - 읽기 전용 연결(`mode=ro`, query_only)은 schema를 적용하지 않는다. 콘솔이 이 연결로 읽는다([[콘솔]]).
 - 커밋 알림: `store.SetCommitNotifier`로 등록된 함수가 바뀐 표 이름을 모아 알린다. `cmd/theora/change_hub.go`가 받아 콘솔에 재조회 신호로 넘긴다(거짓 알림 허용).
 
@@ -30,7 +30,8 @@ description: 프로젝트·홈 SQLite DB의 구조, schema.sql 적용 규칙, �
 - 현재 실행의 run 범위와 열린 질문은 `human_questions`·`task_inputs`·`runs`를 `humanExecutionSQL`로 엮어 읽는다. 이 조립의 비용 규칙은 [[질문-실행-범위-질의]]다.
 - `events`는 run의 실행 로그(`model_request`, `model_response`, `tool_call`, `tool_result`, `note`)만 담는다. 질문·답·결정 같은 도메인 상태를 events JSON에서 읽지 않는다. 그래서 각각 자기 표를 둔다.
 - `runs.stage`는 `prepare`, `implement`, `capture`, `gate`, `review`, `merge`, `curate`, `goal_review`, `design`, `retro`, `design_review`, `check`, `wiki`, `grade`, `advisor` 중 하나다.
-- 예약 Goal: Task가 아닌 보조 run은 이름이 `theora-`로 시작하는 예약 Goal·Task에 매단다. `theora-wiki`/`wiki`(`core/store/wiki.go`), `theora-retro`/`retro`, `theora-check`/`check`, `theora-designer`/`designer`, `theora-lanes`/`lanes`. 이 Goal에는 `goal-review`가 붙지 않는다(`WithGoalReview`가 `theora-` 접두를 건너뜀).
+- 예약 Goal: Task가 아닌 보조 run은 음수 `seq`(`-1` 설계 대화·`-2` 회고·`-3` lane·`-4` 착륙 점검·`-5` 위키)로 `schema.sql`이 시드한 예약 Goal·Task에 매단다(`DesignGoal`, `RetroGoal`, `LanesGoal`, `CheckGoal`, `WikiGoal`; `core/store/wiki.go` 등). 사용자 번호 `G-1`·`T-1`을 잠식하지 않으며 `ReservedGoal`과 `reservedGoals`가 예약 여부를 한 곳에서 판정한다. 이 Goal에는 검토 Task가 붙지 않는다. `goals`·`tasks`의 `id`↔`seq` `CHECK`와 번호 종류별 형식은 [[번호-정본-식별자]]에 있다. 사용량(`usage`)의 `goal_id`·`task_id`는 실행에 속하지 않은 `judge` 호출에서만 `NULL`이다.
+- 이전 형식(user_version 3) 프로젝트는 바이너리가 아니라 일회성 변환 도구 `scripts/convert-numeric-ids`로 옮긴다 → [[번호-정본-식별자#v3→v4 일회성 변환 도구]].
 - DB 밖 파일(프로젝트 아래): `<project>/.theora/salvage/`, `<project>/.theora/outputs/`, `<project>/.theora/lessons/`, `<project>/.theora/retro/cards/`, `<project>/.theora/web/`(Task 공유 웹 사본 → [[웹-읽기-도구]]), 홈의 `accounts.state`·`projects.json`·`language.json`.
 
 ## 상태 쓰기

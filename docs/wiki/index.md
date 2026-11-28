@@ -35,6 +35,7 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 - [[코드-관계도]] — `core/codegraph` 선언 단위 관계도와 변경 도달 계산.
 - [[코드-관계도-분석기와-캐시]] — 언어 분석기와 내용 해시 캐시.
 - [[Git-경계]] — `core/gitops`: Git 실행 경계, worktree, 병합, push, 로컬 origin, issue 사본, 작업트리 파일 목록, 기준 스냅샷 추출.
+- [[번호-정본-식별자]] — Goal·Task·설계 초안의 번호 `G-<n>`·`T-<m>`·`D-<k>`, DB `CHECK` 불변식과 음수 seq 예약 행, 카드 `deps` 순번 문법, CLI·브랜치·콘솔 주소, v3→v4 변환 도구.
 - [[저장소-Store]] — SQLite 파일·schema 적용 규칙·표 소유·상태 쓰기 경로.
 - [[목록-읽기-경계]] — Goal·Task 목록이 정의(spec·design)를 싣지 않는 이유, 좁은 읽기 함수.
 - [[질문-실행-범위-질의]] — `execution_runs` 질의의 비용 규칙과 계획 검사.

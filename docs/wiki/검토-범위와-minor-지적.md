@@ -21,13 +21,13 @@ reviewer의 `submit_review`는 지적(finding)마다 `severity`를 `blocking` �
 | 검토 | allowed | 바뀐 파일 |
 | --- | --- | --- |
 | Task 검토 | `a.task.Allowed` | `reviewPacket`이 읽은 `ChangedFiles` → `attemptState.reviewFiles` |
-| Goal 검토 | `goal-review` Task의 allowed | `runGoalReview`가 Task 병합 범위(`goalReviewMerge.Files`)를 모은 `reviewFiles`, 곧 게시된 Goal review 색인 파일의 `# Changed files` 재료 |
+| Goal 검토 | Goal 검토 Task(`GoalReview`)의 allowed | `runGoalReview`가 Task 병합 범위(`goalReviewMerge.Files`)를 모은 `reviewFiles`, 곧 게시된 Goal review 색인 파일의 `# Changed files` 재료 |
 | 비교 채점 | 그 arm Task의 allowed | `gradePacket`이 `reviewPacket`을 불러 채운 `reviewFiles` |
 | 설계 검토 | 없음 | 없음 — 범위 함수를 싣지 않아 검사가 모두 꺼진다 |
 
-비교 채점은 `agentSpecWith`의 reviewer 경로를 그대로 쓰므로 `core/engine/grade.go`에 따로 범위 코드가 없다. allowed가 빈 Task는 바뀐 파일만이 범위다. `goal-review`의 allowed는 Goal Task들의 allowed에서 만들어지며 비어 있을 수 있고, 그때도 색인 파일의 `# Changed files`가 범위를 준다.
+비교 채점은 `agentSpecWith`의 reviewer 경로를 그대로 쓰므로 `core/engine/grade.go`에 따로 범위 코드가 없다. allowed가 빈 Task는 바뀐 파일만이 범위다. Goal 검토 Task의 allowed는 Goal Task들의 allowed에서 만들어지며 비어 있을 수 있고, 그때도 색인 파일의 `# Changed files`가 범위를 준다.
 
-Goal 검토 packet은 `goal-review` Task의 allowed가 있으면 `goalReviewPacket`(`core/engine/goal_review.go`)이 Task packet과 같은 `Allowed paths:` 줄로 싣는다. 비면 줄을 싣지 않는다. 그래서 검토자는 제출 전에 범위를 알 수 있다.
+Goal 검토 packet은 검토 Task의 allowed가 있으면 `goalReviewPacket`(`core/engine/goal_review.go`)이 Task packet과 같은 `Allowed paths:` 줄로 싣는다. 비면 줄을 싣지 않는다. 그래서 검토자는 제출 전에 범위를 알 수 있다.
 
 ## 코드 구조
 
