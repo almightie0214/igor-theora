@@ -55,13 +55,16 @@ def load_instance(path):
     return row
 
 
+GOAL_ID = "G-1"
+TASK_ID = "T-1"
+
+
 def make_goal(row):
-    goal_id = "bench-" + hashlib.sha256(row["instance_id"].encode()).hexdigest()[:20]
     spec = INSTRUCTIONS + row["problem_statement"]
     if len(spec.encode("utf-8")) > 65536:
         raise ValueError("Issue plus benchmark instructions exceeds Theora's 64 KiB spec limit")
-    return {"id": goal_id, "title": row["instance_id"], "spec": spec,
-            "tasks": [{"id": "fix", "title": "Resolve the issue", "spec": spec,
+    return {"title": row["instance_id"][:40], "spec": spec,
+            "tasks": [{"title": "Resolve the issue", "spec": spec,
                        "touches": ["."], "allowed": ["."]}]}
 
 
@@ -139,17 +142,17 @@ def prepare_repo(repo, binary, base_commit, log):
     return image_head, git(repo, "rev-parse", "HEAD").decode().strip()
 
 
-def task_snapshot(database, goal_id):
+def task_snapshot(database, goal_id=GOAL_ID, task_id=TASK_ID):
     if not database.exists():
         return None
     with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         row = conn.execute("SELECT status, blocked_reason, merged_commit FROM tasks "
-                           "WHERE goal_id=? AND id='fix'", (goal_id,)).fetchone()
+                           "WHERE goal_id=? AND id=?", (goal_id, task_id)).fetchone()
         return dict(row) if row else None
 
 
-def export_patch(repo, prepared_base, status, merged_commit, goal_id=""):
+def export_patch(repo, prepared_base, status, merged_commit, goal_id=GOAL_ID):
     if status != "done":
         return b""
     if not re.fullmatch(r"[0-9a-f]{40}", merged_commit or ""):
@@ -176,10 +179,10 @@ def export_rows(database, output):
                 stream.write(json.dumps(dict(row), ensure_ascii=False) + "\n")
 
 
-def wait_for_task(process, database, goal_id, deadline):
+def wait_for_task(process, database, goal_id, deadline, task_id=TASK_ID):
     snapshot = None
     while True:
-        snapshot = task_snapshot(database, goal_id)
+        snapshot = task_snapshot(database, goal_id, task_id)
         if snapshot and snapshot["status"] == "done":
             return "done", snapshot
         if process.poll() is not None:
@@ -216,7 +219,8 @@ def run(input_file, output, timeout):
     if (output / "result.json").exists():
         raise ValueError("Refusing to overwrite a previous result")
     goal = make_goal(row)
-    result = {"instance_id": row["instance_id"], "goal_id": goal["id"], "status": "error"}
+    goal_id = GOAL_ID
+    result = {"instance_id": row["instance_id"], "goal_id": goal_id, "status": "error"}
     process, patch = None, b""
     with (output / "engine.log").open("wb") as log:
         try:
@@ -233,15 +237,15 @@ def run(input_file, output, timeout):
             command([str(binary), "goal", "add", str(goal_file), "--project", str(repo)], repo, log=log)
             process = subprocess.Popen([str(binary), "run", "--start", "--project", str(repo)],
                                        cwd=repo, stdout=log, stderr=log, start_new_session=True)
-            status, snapshot = wait_for_task(process, database, goal["id"], started + timeout)
+            status, snapshot = wait_for_task(process, database, goal_id, started + timeout, TASK_ID)
             result.update(status=status, task=snapshot)
             result["merged_commit"] = (snapshot or {}).get("merged_commit")
-            patch = export_patch(repo, prepared, status, result["merged_commit"], goal["id"])
+            patch = export_patch(repo, prepared, status, result["merged_commit"], goal_id)
         except Exception as exc:
             result.update(status="error", error=f"{type(exc).__name__}: {exc}")
         finally:
             try:
-                stop_process(process, binary, goal["id"], repo, log)
+                stop_process(process, binary, goal_id, repo, log)
             except Exception as exc:
                 result["stop_error"] = f"{type(exc).__name__}: {exc}"
     try:

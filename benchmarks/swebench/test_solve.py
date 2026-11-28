@@ -69,24 +69,26 @@ class SolverContracts(unittest.TestCase):
 
     def test_task_snapshot_distinguishes_done_and_maestro_blocked(self):
         db = self.root / "run.sqlite3"
-        self.assertIsNone(solve.task_snapshot(db, "bench-abc"))
+        self.assertIsNone(solve.task_snapshot(db, "G-1"))
         with closing(sqlite3.connect(db)) as conn, conn:
             conn.execute("CREATE TABLE tasks (goal_id TEXT, id TEXT, status TEXT, "
                          "blocked_reason TEXT, merged_commit TEXT)")
             conn.execute("INSERT INTO tasks VALUES (?, ?, ?, ?, ?)",
-                         ("bench-abc", "fix", "blocked", "review_rejected", None))
-        self.assertEqual(solve.task_snapshot(db, "bench-abc")["status"], "blocked")
+                         ("G-1", "T-1", "blocked", "review_rejected", None))
+        self.assertEqual(solve.task_snapshot(db)["status"], "blocked")
+        self.assertEqual(solve.task_snapshot(db, "G-1", "T-1")["status"], "blocked")
         with closing(sqlite3.connect(db)) as conn, conn:
             conn.execute("UPDATE tasks SET status='done', merged_commit=?", ("a" * 40,))
-        self.assertEqual(solve.task_snapshot(db, "bench-abc")["merged_commit"], "a" * 40)
-        self.assertIsNone(solve.task_snapshot(db, "other-goal"))
+        self.assertEqual(solve.task_snapshot(db, "G-1")["merged_commit"], "a" * 40)
+        self.assertIsNone(solve.task_snapshot(db, "G-2"))
+        self.assertIsNone(solve.task_snapshot(db, "G-1", "T-2"))
 
     def test_wait_allows_maestro_to_continue_a_blocked_task(self):
         db = self.root / "run.sqlite3"
         with closing(sqlite3.connect(db)) as conn, conn:
             conn.execute("CREATE TABLE tasks (goal_id TEXT, id TEXT, status TEXT, "
                          "blocked_reason TEXT, merged_commit TEXT)")
-            conn.execute("INSERT INTO tasks VALUES ('bench-a', 'fix', 'blocked', 'review', NULL)")
+            conn.execute("INSERT INTO tasks VALUES ('G-1', 'T-1', 'blocked', 'review', NULL)")
 
         def finish(_):
             with closing(sqlite3.connect(db)) as conn, conn:
@@ -94,18 +96,32 @@ class SolverContracts(unittest.TestCase):
 
         with patch.object(solve.time, "sleep", side_effect=finish):
             status, row = solve.wait_for_task(SimpleNamespace(poll=lambda: None), db,
-                                             "bench-a", float("inf"))
+                                             "G-1", float("inf"))
         self.assertEqual(status, "done")
         self.assertEqual(row["merged_commit"], "a" * 40)
 
     def test_solver_metadata_cannot_be_submitted_as_fix(self):
         self.make_repo()
         prepared = self.git("rev-parse", "HEAD")
-        (self.root / "theora.gate.json").write_text("{}")
-        self.git("add", "theora.gate.json")
-        self.git("commit", "-qm", "invalid generated gate")
-        with self.assertRaises(ValueError):
-            solve.export_patch(self.root, prepared, "done", self.git("rev-parse", "HEAD"))
+        for rel in ("theora.gate.json", "docs/design/G-1.md"):
+            with self.subTest(rel=rel):
+                target = self.root / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("{}")
+                self.git("add", rel)
+                self.git("commit", "-qm", "invalid generated metadata")
+                with self.assertRaises(ValueError):
+                    solve.export_patch(self.root, prepared, "done", self.git("rev-parse", "HEAD"), "G-1")
+                self.git("reset", "--hard", "-q", prepared)
+
+    def test_stop_process_targets_numeric_goal_id(self):
+        binary = self.root / "theora"
+        proc = SimpleNamespace(pid=4242, poll=lambda: None, wait=lambda timeout=10: 0)
+        with patch.object(solve, "command") as cmd, patch.object(solve.os, "killpg", create=True) as killpg:
+            solve.stop_process(proc, binary, solve.GOAL_ID, self.root, None)
+        cmd.assert_called_once_with([str(binary), "stop", "G-1", "--project", str(self.root)],
+                                    self.root, timeout=15, log=None)
+        killpg.assert_called_once()
 
     def test_input_rejects_extra_evaluation_fields_and_option_values(self):
         row = {"instance_id": "sympy__sympy-20590", "repo": "sympy/sympy",
@@ -115,10 +131,18 @@ class SolverContracts(unittest.TestCase):
         path.write_text(json.dumps(row))
         self.assertEqual(solve.load_instance(path), row)
         goal = solve.make_goal(row)
-        self.assertRegex(goal["id"], r"^[a-z0-9-]{1,40}$")
+        self.assertNotIn("id", goal)
+        self.assertEqual(goal["title"], row["instance_id"])
+        self.assertNotIn("id", goal["tasks"][0])
         self.assertEqual(goal["tasks"][0]["allowed"], ["."])
         self.assertNotIn("design", goal)
         self.assertIn(row["problem_statement"], goal["tasks"][0]["spec"])
+        long_id = "scikit-learn__scikit-learn-12345-very-long-instance-name"
+        long_goal = solve.make_goal({**row, "instance_id": long_id})
+        self.assertNotIn("id", long_goal)
+        self.assertNotIn("id", long_goal["tasks"][0])
+        self.assertEqual(len(long_goal["title"]), 40)
+        self.assertEqual(long_goal["title"], long_id[:40])
         docker_io_row = {**row, "image": "docker.io/" + row["image"]}
         path.write_text(json.dumps(docker_io_row))
         self.assertEqual(solve.load_instance(path), docker_io_row)
@@ -155,6 +179,7 @@ class SolverContracts(unittest.TestCase):
             code = solve.run(input_file, output, 60)
         self.assertEqual(code, 1)
         result = json.loads((output / "result.json").read_text())
+        self.assertEqual(result["goal_id"], "G-1")
         self.assertEqual(result["status"], "error")
         self.assertIn("2.36", result["error"])
         self.assertEqual((output / "patch.diff").read_bytes(), b"")
