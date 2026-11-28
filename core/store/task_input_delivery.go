@@ -19,6 +19,11 @@ type TaskInput struct {
 	Kind, Body string
 }
 
+type GoalTaskInput struct {
+	TaskID string
+	TaskInput
+}
+
 type TaskInputState struct {
 	ID         int64         `json:"id"`
 	Kind       string        `json:"kind"`
@@ -99,7 +104,7 @@ func pendingInputStates(ctx context.Context, q pendingInputQueryer, body, turn, 
 
 // A chat human answer delivers the designer interpretation with the Goal chat location,
 // leaving the human's words to read_goal_chat; direct Tell answers keep Human answer.
-const taskInputProjection = `SELECT i.id,i.kind,CASE
+const taskInputBodyExpr = `CASE
  WHEN i.kind='human_answer' AND i.source_turn IS NOT NULL THEN printf('Human question %d (run %d):
 %s
 %s
@@ -121,11 +126,14 @@ Answer source input %d:
 Human answer:
 %s',i.source_question,q.advisor_run,q.summary,q.reason,q.instruction,i.id,i.body)
  WHEN origin.parent_run IS NOT NULL AND child.stage='advisor'
- THEN printf('lane run %d / decision D%d / advisor run %d\n%s',origin.id,i.source_decision,child.id,i.body) ELSE i.body END
- FROM task_inputs i LEFT JOIN human_questions q ON q.id=i.source_question
+ THEN printf('lane run %d / decision D%d / advisor run %d\n%s',origin.id,i.source_decision,child.id,i.body) ELSE i.body END`
+
+const taskInputFrom = ` FROM task_inputs i LEFT JOIN human_questions q ON q.id=i.source_question
  LEFT JOIN design_turns answer ON answer.id=i.source_turn
  LEFT JOIN design_turns qturn ON qturn.task_question_seq IS NOT NULL AND qturn.task_question_seq=i.source_question AND qturn.chat_id=answer.chat_id AND qturn.id<=answer.id
  LEFT JOIN runs child ON child.id=i.source_run LEFT JOIN runs origin ON origin.id=child.parent_run `
+
+const taskInputProjection = `SELECT i.id,i.kind,` + taskInputBodyExpr + taskInputFrom
 
 func (s *Store) PendingTaskInputs(ctx context.Context, runID int64) ([]TaskInput, error) {
 	return s.taskInputRows(ctx, taskInputProjection+`JOIN runs r ON r.goal_id=i.goal_id AND r.task_id=i.task_id
@@ -150,6 +158,44 @@ func (s *Store) ReleaseTaskInputs(ctx context.Context, runIDs []int64) error {
 
 func (s *Store) TaskInputHistory(ctx context.Context, ref graph.TaskRef) ([]TaskInput, error) {
 	return s.taskInputRows(ctx, taskInputProjection+`WHERE i.goal_id=? AND i.task_id=? ORDER BY i.id`, ref.GoalID, ref.ID)
+}
+
+// TaskChatAnswerInputs reads all Goal chat human answers for one Task without changing delivery state.
+func (s *Store) TaskChatAnswerInputs(ctx context.Context, ref graph.TaskRef) ([]TaskInput, error) {
+	return s.taskInputRows(ctx, taskInputProjection+`WHERE i.goal_id=? AND i.task_id=? AND i.kind='human_answer' AND i.source_turn IS NOT NULL ORDER BY i.id`, ref.GoalID, ref.ID)
+}
+
+// GoalChatAnswerInputs reads all Goal chat human answers across a Goal without changing delivery state.
+func (s *Store) GoalChatAnswerInputs(ctx context.Context, goalID string) (inputs []GoalTaskInput, err error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer rollback(tx, &err)
+	rows, err := tx.QueryContext(ctx, `SELECT i.task_id,i.id,i.kind,`+taskInputBodyExpr+taskInputFrom+`WHERE i.goal_id=? AND i.kind='human_answer' AND i.source_turn IS NOT NULL ORDER BY i.id`, goalID)
+	if err != nil {
+		return nil, fmt.Errorf("query goal chat answer inputs: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var input GoalTaskInput
+		if err := rows.Scan(&input.TaskID, &input.ID, &input.Kind, &input.Body); err != nil {
+			return nil, fmt.Errorf("read goal chat answer input: %w", err)
+		}
+		inputs = append(inputs, input)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	for n := range inputs {
+		if err := prefixTaskInputDecision(ctx, tx, &inputs[n].TaskInput); err != nil {
+			return nil, err
+		}
+	}
+	return inputs, tx.Commit()
 }
 
 func (s *Store) taskInputRows(ctx context.Context, query string, args ...any) (inputs []TaskInput, err error) {
@@ -177,15 +223,22 @@ func (s *Store) taskInputRows(ctx context.Context, query string, args ...any) (i
 		return nil, err
 	}
 	for n := range inputs {
-		decision, err := decisionInputSource(ctx, tx, inputs[n].ID)
-		if err != nil {
+		if err := prefixTaskInputDecision(ctx, tx, &inputs[n]); err != nil {
 			return nil, err
-		}
-		if decision != 0 {
-			inputs[n].Body = fmt.Sprintf("decision D%d / input %d\n%s", decision, inputs[n].ID, inputs[n].Body)
 		}
 	}
 	return inputs, tx.Commit()
+}
+
+func prefixTaskInputDecision(ctx context.Context, tx *sql.Tx, input *TaskInput) error {
+	decision, err := decisionInputSource(ctx, tx, input.ID)
+	if err != nil {
+		return err
+	}
+	if decision != 0 {
+		input.Body = fmt.Sprintf("decision D%d / input %d\n%s", decision, input.ID, input.Body)
+	}
+	return nil
 }
 
 func (s *Store) AppendTaskRequest(ctx context.Context, runID int64, payload string, ids []int64, at time.Time) (err error) {
