@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"fmt"
 	"path"
 	"sort"
 	"strings"
@@ -12,20 +13,35 @@ func WithGoalReview(goal Goal, tasks []Task, edges []Edge, title string) ([]Task
 	if goal.Compare || len(tasks) < 2 {
 		return tasks, edges
 	}
+	used := make(map[string]bool, len(tasks))
 	for _, task := range tasks {
 		if task.GoalReview || task.Compare != "" {
 			return tasks, edges
 		}
+		used[task.ID] = true
 	}
+	reviewID := uniqueGoalReviewID(used)
 	touches, allowed := GoalReviewPaths(tasks)
 	goalID := tasks[0].GoalID
 	links := append([]Edge(nil), edges...)
 	for _, task := range tasks {
-		links = append(links, Edge{GoalID: goalID, From: task.ID, To: "goal-review"})
+		links = append(links, Edge{GoalID: goalID, From: task.ID, To: reviewID})
 	}
 	out := append([]Task(nil), tasks...)
-	out = append(out, Task{GoalID: goalID, ID: "goal-review", Title: title, Spec: "이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.", Status: Pending, Touches: touches, Allowed: allowed, GoalReview: true})
+	out = append(out, Task{GoalID: goalID, ID: reviewID, Title: title, Spec: "이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.", Status: Pending, Touches: touches, Allowed: allowed, GoalReview: true})
 	return out, links
+}
+
+func uniqueGoalReviewID(used map[string]bool) string {
+	if !used["goal-review"] {
+		return "goal-review"
+	}
+	for n := 2; ; n++ {
+		id := fmt.Sprintf("goal-review-%d", n)
+		if !used[id] {
+			return id
+		}
+	}
 }
 
 func GoalReviewPaths(tasks []Task) (touches, allowed []string) {

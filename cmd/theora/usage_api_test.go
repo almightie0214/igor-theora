@@ -333,7 +333,7 @@ func analysisOrdinalFixture(t *testing.T) (string, *store.Store) {
 		compareEqual(t, err, nil)
 		compareEqual(t, s.AppendEvent(ctx, runs[i].ID, "model_response", string(payload), at), nil)
 	}
-	compareEqual(t, s.AddGoal(ctx, graph.Goal{ID: "h", Title: "review", Spec: "review"}, []graph.Task{{GoalID: "h", ID: "goal-review", Title: "review", Spec: "review", Status: graph.ReadyStatus, Touches: []string{"a.go"}}}, nil), nil)
+	compareEqual(t, s.AddGoal(ctx, graph.Goal{ID: "h", Title: "review", Spec: "review"}, []graph.Task{{GoalID: "h", ID: "goal-review", Title: "review", Spec: "review", Status: graph.ReadyStatus, Touches: []string{"a.go"}, GoalReview: true}}, nil), nil)
 	_, err = s.SelectExecution(ctx, store.ExecutionRequest{Scope: "goal", Action: "start", Target: "h"})
 	compareEqual(t, err, nil)
 	id, _, err := s.StartGoalReviewRun(ctx, "h", "goal-review", store.DesignHash(""), at)

@@ -13,6 +13,7 @@ import (
 func TestExplicitGoalAndReviewFlags(t *testing.T) {
 	t.Run("ReservedNegativeSeedsAndFirstSeqOne", checkReservedNegativeSeedsAndFirstSeqOne)
 	t.Run("CustomGoalReviewIDLifecycle", checkCustomGoalReviewIDLifecycle)
+	t.Run("OrdinaryTaskNamedGoalReviewAvoidsCollision", checkOrdinaryTaskNamedGoalReviewAvoidsCollision)
 	t.Run("DuplicateGoalReviewRejectedByDB", checkDuplicateGoalReviewRejectedByDB)
 	t.Run("CompareFlagControlsSelection", checkCompareFlagControlsSelection)
 }
@@ -169,5 +170,65 @@ func checkCompareFlagControlsSelection(t *testing.T) {
 	}
 	if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "goal", Action: "start", Target: "theora-compare-ord", ExpectedGeneration: ctrl.Generation}); err != nil {
 		t.Fatalf("ordinary theora-prefixed goal rejected by execution selection: %v", err)
+	}
+}
+
+func checkOrdinaryTaskNamedGoalReviewAvoidsCollision(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	// 1. Multi-task registration with an ordinary Task named "goal-review".
+	multiSpec := `{"id":"multi","title":"Multi","spec":"s","tasks":[` +
+		`{"id":"work","title":"Work","spec":"s","touches":["core/a.go"]},` +
+		`{"id":"goal-review","title":"Ordinary named goal-review","spec":"s","touches":["core/b.go"]}]}`
+	addGoalText(t, s, multiSpec)
+	assertSingleAutoReview(t, s, "multi", "goal-review-2", []string{"work", "goal-review"})
+	goal, tasks, edges, err := s.GoalCard(ctx, "multi")
+	designError(t, err, nil)
+	card, err := graph.FormatGoalCard(goal, tasks, edges)
+	designError(t, err, nil)
+	if _, _, _, err := graph.ParseGoalSpec([]byte(card)); err != nil {
+		t.Fatalf("formatted card with colliding review ID failed ParseGoalSpec: %v\n%s", err, card)
+	}
+
+	// 2. Single-task Goal named "goal-review" extended via UpdateGoal add[].
+	singleSpec := `{"id":"single","title":"Single","spec":"s","tasks":[{"id":"goal-review","title":"Ordinary single","spec":"s","touches":["core/a.go"]}]}`
+	addGoalText(t, s, singleSpec)
+	_, err = s.UpdateGoal(ctx, []byte(`{"id":"single","add":[{"id":"work","title":"Work","spec":"s","touches":["core/b.go"]}]}`), "human")
+	designError(t, err, nil)
+	assertSingleAutoReview(t, s, "single", "goal-review-2", []string{"goal-review", "work"})
+	_, err = s.UpdateGoal(ctx, []byte(`{"id":"single","add":[{"id":"third","title":"Third","spec":"s","touches":["core/c.go"]}]}`), "human")
+	designError(t, err, nil)
+	assertSingleAutoReview(t, s, "single", "goal-review-2", []string{"goal-review", "work", "third"})
+}
+
+func assertSingleAutoReview(t *testing.T, s *Store, goalID, wantReviewID string, wantOrdinary []string) {
+	t.Helper()
+	ctx := context.Background()
+	tasks, err := s.Tasks(ctx, goalID)
+	designError(t, err, nil)
+	var reviews []graph.Task
+	ordinary := map[string]bool{}
+	for _, task := range tasks {
+		if task.GoalReview {
+			reviews = append(reviews, task)
+		} else {
+			ordinary[task.ID] = true
+		}
+	}
+	if len(reviews) != 1 || reviews[0].ID != wantReviewID || len(ordinary) != len(wantOrdinary) {
+		t.Fatalf("goal %s tasks mismatch: reviews=%+v ordinary=%v", goalID, reviews, ordinary)
+	}
+	edges, err := s.Edges(ctx, goalID)
+	designError(t, err, nil)
+	linked := map[string]bool{}
+	for _, edge := range edges {
+		if edge.To == wantReviewID {
+			linked[edge.From] = true
+		}
+	}
+	for _, id := range wantOrdinary {
+		if !ordinary[id] || !linked[id] {
+			t.Fatalf("goal %s missing ordinary task or review edge for %s: ordinary=%v edges=%+v", goalID, id, ordinary, edges)
+		}
 	}
 }
