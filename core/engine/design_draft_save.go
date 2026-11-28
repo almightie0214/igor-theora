@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -20,11 +21,11 @@ func (a designActions) SaveDraft(args agent.DraftArguments) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	goal, tasks, edges, err := graph.ParseGoalSpec(card)
+	goal, tasks, edges, err := graph.ParseDraftGoalSpec(card)
 	if err != nil {
 		return "", err
 	}
-	warnings, err := a.e.designWarnings(a.ctx, a.chat, goal, edges)
+	warnings, err := a.e.designWarnings(a.ctx, a.chat, goal, tasks, edges)
 	if err != nil {
 		return "", err
 	}
@@ -109,7 +110,7 @@ func (a designActions) mergeDraft(args agent.DraftArguments) (string, json.RawMe
 	if args.Design != nil && args.Goal != nil {
 		return *args.Design, args.Goal, nil
 	}
-	stored, _, _, err := graph.ParseGoalSpec(body)
+	stored, _, _, err := graph.ParseDraftGoalSpec(body)
 	if err != nil {
 		return "", nil, err
 	}
@@ -149,4 +150,50 @@ func (a designActions) storedDraftBody(id string) ([]byte, error) {
 		}
 	}
 	return nil, fmt.Errorf("stored draft %q not found in this chat; omit id with both design and goal for a new draft", id)
+}
+
+func (e *Engine) designDependencyWarnings(ctx context.Context, goalID string, draftTasks []graph.Task, edges []graph.Edge) (string, error) {
+	inCard := make(map[taskKey]bool, len(draftTasks))
+	for _, task := range draftTasks {
+		inCard[taskKey{goalID, task.ID}] = true
+	}
+	refs := draftExternalDepRefs(goalID, inCard, edges)
+	if len(refs) == 0 {
+		return "", nil
+	}
+	var sources []string
+	for _, ref := range refs {
+		if !slices.Contains(sources, ref.goal) {
+			sources = append(sources, ref.goal)
+		}
+	}
+	tasks, err := e.deps.Store.GoalTasks(ctx, sources)
+	if err != nil {
+		return "", err
+	}
+	known := make(map[taskKey]bool, len(tasks))
+	for _, task := range tasks {
+		known[taskKey{task.GoalID, task.ID}] = true
+	}
+	var out strings.Builder
+	for _, ref := range refs {
+		if !known[ref] {
+			fmt.Fprintf(&out, "\nwarning: dependency %s/%s is not registered", ref.goal, ref.task)
+		}
+	}
+	return out.String(), nil
+}
+
+func draftExternalDepRefs(goalID string, inCard map[taskKey]bool, edges []graph.Edge) []taskKey {
+	seen := make(map[taskKey]bool)
+	var refs []taskKey
+	for _, edge := range edges {
+		ref := taskKey{edge.SourceGoal(), edge.From}
+		external := ref.goal != goalID || (goalID != "" && !inCard[ref])
+		if external && !seen[ref] {
+			seen[ref] = true
+			refs = append(refs, ref)
+		}
+	}
+	return refs
 }

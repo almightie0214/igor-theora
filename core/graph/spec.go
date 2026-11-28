@@ -117,14 +117,18 @@ func specPathRune(r rune) bool {
 }
 
 func ParseGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
-	return parseGoalSpec(data, true)
+	return parseGoalSpec(data, true, false)
 }
 
 func ParseNewGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
-	return parseGoalSpec(data, false)
+	return parseGoalSpec(data, false, false)
 }
 
-func parseGoalSpec(data []byte, allowID bool) (Goal, []Task, []Edge, error) {
+func ParseDraftGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
+	return parseGoalSpec(data, true, true)
+}
+
+func parseGoalSpec(data []byte, allowID, allowOmittedRegistered bool) (Goal, []Task, []Edge, error) {
 	fields, err := objectFields(data, "$", []string{"id", "title", "spec", "summary", "defect_of", "related_goals", "design", "tasks"})
 	if err != nil {
 		return Goal{}, nil, nil, err
@@ -153,7 +157,7 @@ func parseGoalSpec(data []byte, allowID bool) (Goal, []Task, []Edge, error) {
 	if err != nil {
 		return Goal{}, nil, nil, err
 	}
-	if err = Validate(tasks, edges); err != nil {
+	if err = validateGraph(tasks, edges, allowOmittedRegistered); err != nil {
 		se := err.(*SpecError)
 		if path, ok := paths[se.Path]; ok {
 			se.Path = path

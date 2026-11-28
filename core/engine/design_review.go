@@ -218,7 +218,7 @@ func (e *Engine) designReviewRounds(ctx context.Context, turns []store.DesignTur
 }
 
 func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat store.DesignChat, turns []store.DesignTurn, deliveries []store.DesignDelivery, request store.DesignTurn, prior []agent.Finding) (string, error) {
-	goal, tasks, edges, err := graph.ParseGoalSpec(chat.Draft)
+	goal, tasks, edges, err := graph.ParseDraftGoalSpec(chat.Draft)
 	if err != nil {
 		return "", err
 	}

@@ -85,13 +85,12 @@ func goalRevert(ctx context.Context, s *store.Store, project, goalArg string, ou
 	if err != nil {
 		return 2, err
 	}
-	if existing, found, err := s.RevertGoal(ctx, id); err != nil {
-		return 1, err
-	} else if found {
-		return 2, taskCommandMessage{cause: &goalExistsError{id: existing}, text: fmt.Sprintf(lang.Text(lang.Current(), "되돌림 Goal이 이미 있습니다: %s"), existing)}
-	}
-	created, _, err := s.RegisterGoal(ctx, card, parsed, edges)
+	created, _, err := s.RegisterRevertGoal(ctx, id, card, parsed, edges)
 	if err != nil {
+		var exists *store.RevertGoalExistsError
+		if errors.As(err, &exists) {
+			return 2, taskCommandMessage{cause: &goalExistsError{id: exists.GoalID}, text: fmt.Sprintf(lang.Text(lang.Current(), "되돌림 Goal이 이미 있습니다: %s"), exists.GoalID)}
+		}
 		return 1, err
 	}
 	label := goalNumbers(project).Label(created.Seq)

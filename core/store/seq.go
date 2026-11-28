@@ -34,9 +34,44 @@ func (s *Store) TaskBySeq(ctx context.Context, seq int) (graph.Task, error) {
 	return scanTask(s.db.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE seq=?", seq))
 }
 
+type RevertGoalExistsError struct {
+	GoalID string
+}
+
+func (e *RevertGoalExistsError) Error() string {
+	return "revert goal already exists: " + e.GoalID
+}
+
 func (s *Store) RevertGoal(ctx context.Context, goalID string) (string, bool, error) {
+	return revertGoalRow(ctx, s.db, goalID)
+}
+
+func (s *Store) RegisterRevertGoal(ctx context.Context, targetGoalID string, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) (created graph.Goal, assigned []graph.Task, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return graph.Goal{}, nil, fmt.Errorf("begin revert goal: %w", err)
+	}
+	defer rollback(tx, &err)
+	if existing, found, err := revertGoalRow(ctx, tx, targetGoalID); err != nil {
+		return graph.Goal{}, nil, err
+	} else if found {
+		return graph.Goal{}, nil, &RevertGoalExistsError{GoalID: existing}
+	}
+	created, assigned, err = addGoalTx(ctx, tx, goal, tasks, edges, true)
+	if err != nil {
+		return graph.Goal{}, nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return graph.Goal{}, nil, fmt.Errorf("commit revert goal: %w", err)
+	}
+	return created, assigned, nil
+}
+
+func revertGoalRow(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, goalID string) (string, bool, error) {
 	var id string
-	err := s.db.QueryRowContext(ctx, `SELECT t.goal_id FROM tasks t JOIN goals g ON g.id=t.goal_id WHERE g.compare=0 AND substr(t.reverts,1,length(?1)+1)=?1||'/' ORDER BY t.seq LIMIT 1`, goalID).Scan(&id)
+	err := q.QueryRowContext(ctx, `SELECT t.goal_id FROM tasks t JOIN goals g ON g.id=t.goal_id WHERE g.compare=0 AND substr(t.reverts,1,length(?1)+1)=?1||'/' ORDER BY t.seq LIMIT 1`, goalID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}

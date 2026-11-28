@@ -40,7 +40,7 @@ func remapNewTaskEdges(goalID, origGoalID string, idMap map[string]string, edges
 		if edge.GoalID != "" && edge.GoalID != origGoalID && edge.GoalID != goalID {
 			return nil, fmt.Errorf("edge belongs to a different goal")
 		}
-		local := edge.FromGoal == "" || edge.FromGoal == origGoalID || edge.FromGoal == goalID
+		local := edge.FromGoal == "" || (origGoalID != "" && edge.FromGoal == origGoalID)
 		edge.GoalID = goalID
 		if local {
 			edge.FromGoal = goalID

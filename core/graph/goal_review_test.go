@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -29,5 +30,41 @@ func TestWithGoalReviewAvoidsCollision(t *testing.T) {
 	}
 	if repeatOut, repeatLinks := WithGoalReview(Goal{ID: "G-1"}, out, links, "Goal 전체 리뷰"); !reflect.DeepEqual(repeatOut, out) || !reflect.DeepEqual(repeatLinks, links) {
 		t.Fatal("existing GoalReview must not duplicate")
+	}
+}
+
+func TestParseDraftGoalSpecOmittedRegistered(t *testing.T) {
+	t.Parallel()
+	partial := []byte(`{"id":"G-1","title":"목표","spec":"s","tasks":[{"title":"추가 작업","spec":"s","touches":["b.go"],"deps":["T-1"]}]}`)
+	goal, tasks, edges, err := ParseDraftGoalSpec(partial)
+	if err != nil {
+		t.Fatalf("ParseDraftGoalSpec partial: %v", err)
+	}
+	wantEdge := Edge{GoalID: "G-1", FromGoal: "G-1", From: "T-1", To: "1"}
+	if goal.ID != "G-1" || len(tasks) != 1 || tasks[0].ID != "1" || !reflect.DeepEqual(edges, []Edge{wantEdge}) {
+		t.Fatalf("parsed partial = goal:%+v tasks:%+v edges:%+v", goal, tasks, edges)
+	}
+	// Strict ParseGoalSpec must keep rejecting missing local Task IDs on complete cards.
+	if _, _, _, err := ParseGoalSpec(partial); err == nil {
+		t.Fatal("ParseGoalSpec unexpectedly accepted omitted local T-1")
+	}
+	badCases := []struct {
+		name, body, rule string
+	}{
+		{"new-draft-task-id-dep", `{"title":"목표","spec":"s","tasks":[{"title":"작업","spec":"s","touches":["a.go"],"deps":["T-1"]}]}`, "deps_format"},
+		{"ordinal-out-of-range", `{"id":"G-1","title":"목표","spec":"s","tasks":[{"title":"추가","spec":"s","touches":["b.go"],"deps":["2"]}]}`, "missing_dependency"},
+		{"ordinal-hits-existing-id", `{"id":"G-1","title":"목표","spec":"s","tasks":[{"id":"T-1","title":"기존","spec":"s","touches":["a.go"]},{"title":"추가","spec":"s","touches":["b.go"],"deps":["1"]}]}`, "missing_dependency"},
+		{"self-dep", `{"id":"G-1","title":"목표","spec":"s","tasks":[{"id":"T-1","title":"기존","spec":"s","touches":["a.go"],"deps":["T-1"]}]}`, "self_dependency"},
+		{"duplicate-omitted-dep", `{"id":"G-1","title":"목표","spec":"s","tasks":[{"title":"추가","spec":"s","touches":["b.go"],"deps":["T-1","T-1"]}]}`, "duplicate_edge"},
+		{"cycle-in-card", `{"id":"G-1","title":"목표","spec":"s","tasks":[{"title":"A","spec":"s","touches":["a.go"],"deps":["2"]},{"title":"B","spec":"s","touches":["b.go"],"deps":["1"]}]}`, "cycle"},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, _, err := ParseDraftGoalSpec([]byte(tc.body))
+			var se *SpecError
+			if !errors.As(err, &se) || se.Rule != tc.rule {
+				t.Fatalf("got %v, want SpecError(%s)", err, tc.rule)
+			}
+		})
 	}
 }

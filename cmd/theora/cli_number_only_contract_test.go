@@ -5,10 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func TestCLINumberOnly(t *testing.T) {
@@ -17,6 +20,7 @@ func TestCLINumberOnly(t *testing.T) {
 	t.Run("StartStopNormalization", checkCLINumberStartStopNormalization)
 	t.Run("RejectsEnglishSlugs", checkCLINumberRejectsSlugs)
 	t.Run("BlocksDuplicateGoalRevert", checkCLINumberDuplicateRevert)
+	t.Run("ConcurrentGoalRevert", checkCLINumberConcurrentRevert)
 }
 
 func checkCLINumberRejectsReservedPrefixes(t *testing.T) {
@@ -127,5 +131,82 @@ func checkCLINumberDuplicateRevert(t *testing.T) {
 	var exists *goalExistsError
 	if code != 2 || !errors.As(err, &exists) || exists.id != "G-2" {
 		t.Fatalf("duplicate goalRevert: code=%d err=%v (exists=%+v), want exit 2 + goalExistsError(G-2)", code, err, exists)
+	}
+}
+
+func checkCLINumberConcurrentRevert(t *testing.T) {
+	home := projectHome(t)
+	dir, s1 := projectStore(t)
+	s2, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	defer s2.Close()
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Name: "rev", Path: dir, Prefix: "RV"}})
+	ctx := context.Background()
+	goal, tasks, err := s1.RegisterGoal(ctx, graph.Goal{Title: "Original", Spec: "spec"}, []graph.Task{
+		{Title: "Work", Spec: "work", Touches: []string{"core/a.go"}, Status: graph.ReadyStatus},
+	}, nil)
+	designOK(t, err)
+	baseHash, mergeHash := revertHash(1), revertHash(2)
+	ref := graph.TaskRef{GoalID: goal.ID, ID: tasks[0].ID}
+	transitionTask(t, s1, ref, graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s1, ref, graph.Event{Kind: graph.AttemptMerged, Commit: mergeHash})
+	runID := seedRun(t, s1, "merge", 1)
+	designOK(t, s1.FinishRun(ctx, runID, "succeeded", "", fmt.Sprintf(`{"expected_old":%q,"new":%q}`, baseHash, mergeHash), compareAt(5)))
+
+	repo := &revertRequestRepo{
+		from:  map[string]string{mergeHash: baseHash},
+		files: map[string][]string{mergeHash: {"core/a.go"}},
+		rank:  map[string]int{baseHash: 1, mergeHash: 2},
+	}
+	var ready, done sync.WaitGroup
+	ready.Add(2)
+	release := make(chan struct{})
+	actions := goalRevertActions{
+		open: func(context.Context, string) (revertRepository, error) {
+			ready.Done()
+			<-release
+			return repo, nil
+		},
+		start: func(string) error { return nil },
+	}
+	type result struct {
+		code int
+		out  string
+		err  error
+	}
+	results := make([]result, 2)
+	for i, conn := range []*store.Store{s1, s2} {
+		done.Add(1)
+		go func(idx int, st *store.Store) {
+			defer done.Done()
+			var buf bytes.Buffer
+			code, runErr := goalRevert(ctx, st, dir, "RV-1", &buf, actions)
+			results[idx] = result{code: code, out: strings.TrimSpace(buf.String()), err: runErr}
+		}(i, conn)
+	}
+	ready.Wait()
+	close(release)
+	done.Wait()
+
+	succeeded, duplicated := 0, 0
+	for _, res := range results {
+		if res.code == 0 && res.err == nil && res.out == "RV-2" {
+			succeeded++
+			continue
+		}
+		var exists *goalExistsError
+		if res.code == 2 && errors.As(res.err, &exists) && exists.id == "G-2" && res.out == "" {
+			duplicated++
+			continue
+		}
+		t.Fatalf("unexpected concurrent goalRevert result: %+v", res)
+	}
+	if succeeded != 1 || duplicated != 1 {
+		t.Fatalf("concurrent goalRevert counts: succeeded=%d duplicated=%d results=%+v", succeeded, duplicated, results)
+	}
+	goals, err := s1.Goals(ctx)
+	designOK(t, err)
+	if len(goals) != 2 {
+		t.Fatalf("expected 2 goals after concurrent revert, got %+v", goals)
 	}
 }

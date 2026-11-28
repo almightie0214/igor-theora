@@ -464,7 +464,7 @@ func designDraftCard(design string, raw json.RawMessage) ([]byte, error) {
 		return nil, &graph.SpecError{Rule: "design", Path: "$.design", Detail: "goal must not contain design"}
 	}
 	// Validate the original object too, before map encoding could hide duplicate keys.
-	if _, _, _, err := graph.ParseGoalSpec(raw); err != nil {
+	if _, _, _, err := graph.ParseDraftGoalSpec(raw); err != nil {
 		return nil, err
 	}
 	data, err := json.Marshal(design)
@@ -475,7 +475,7 @@ func designDraftCard(design string, raw json.RawMessage) ([]byte, error) {
 	return json.Marshal(fields)
 }
 
-func (e *Engine) designWarnings(ctx context.Context, chat int64, goal graph.Goal, edges []graph.Edge) (string, error) {
+func (e *Engine) designWarnings(ctx context.Context, chat int64, goal graph.Goal, draftTasks []graph.Task, edges []graph.Edge) (string, error) {
 	goals, err := e.deps.Store.Goals(ctx)
 	if err != nil {
 		return "", err
@@ -493,29 +493,11 @@ func (e *Engine) designWarnings(ctx context.Context, chat int64, goal graph.Goal
 			}
 		}
 	}
-	var sources []string
-	for _, edge := range edges {
-		if edge.FromGoal != goal.ID && !slices.Contains(sources, edge.FromGoal) {
-			sources = append(sources, edge.FromGoal)
-		}
-	}
-	tasks, err := e.deps.Store.GoalTasks(ctx, sources)
+	depWarnings, err := e.designDependencyWarnings(ctx, goal.ID, draftTasks, edges)
 	if err != nil {
 		return "", err
 	}
-	known := make(map[taskKey]bool, len(tasks))
-	for _, task := range tasks {
-		known[taskKey{task.GoalID, task.ID}] = true
-	}
-	seen := make(map[taskKey]bool)
-	for _, edge := range edges {
-		r := taskKey{edge.FromGoal, edge.From}
-		if edge.FromGoal != goal.ID && !known[r] && !seen[r] {
-			warnings += fmt.Sprintf("\nwarning: dependency %s/%s is not registered", r.goal, r.task)
-			seen[r] = true
-		}
-	}
-	return warnings, nil
+	return warnings + depWarnings, nil
 }
 
 func (e *Engine) designQuotaText(turn store.DesignTurn, quota *codex.ErrQuotaReached) (string, error) {
@@ -562,7 +544,7 @@ func (e *Engine) designDraftWarnings(ctx context.Context, chat int64, goalID str
 			return "", err
 		}
 		for _, draft := range drafts {
-			other, _, _, err := graph.ParseGoalSpec(draft.Body)
+			other, _, _, err := graph.ParseDraftGoalSpec(draft.Body)
 			if err == nil && other.ID == goalID {
 				warnings += fmt.Sprintf("\nwarning: draft %s exists in chat %d", goalID, c.ID)
 			}

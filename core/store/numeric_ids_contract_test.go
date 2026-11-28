@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +19,9 @@ func TestNumericGoalSpecPatchAndSplit(t *testing.T) {
 	t.Run("PatchOrdinalsAndRejections", checkPatchOrdinalsAndRejections)
 	t.Run("DraftRegistrationBackfillsIDs", checkDraftRegistrationBackfillsIDs)
 	t.Run("SplitNumericPrerequisites", checkSplitNumericPrerequisites)
+	t.Run("UnallocatedSelfDepRejected", checkUnallocatedSelfDepRejected)
+	t.Run("ConcurrentRegisterRevertGoalAtomic", checkConcurrentRegisterRevertGoalAtomic)
+	t.Run("UpdateDraftOmittedRegisteredDep", checkUpdateDraftOmittedRegisteredDep)
 }
 
 func checkSchemaNumericAndReservedSeeds(t *testing.T) {
@@ -278,6 +282,209 @@ func checkSplitNumericPrerequisites(t *testing.T) {
 	} {
 		if !slices.Contains(edges, want) {
 			t.Fatalf("missing split edge %+v in %+v", want, edges)
+		}
+	}
+}
+
+func checkUnallocatedSelfDepRejected(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 28, 3, 0, 0, 0, time.UTC)
+
+	badCards := []struct {
+		name, body string
+	}{
+		{"self-future-G1-T1", `{"title":"목표","spec":"s","tasks":[{"title":"작업","spec":"s","touches":["a.go"],"deps":["G-1/T-1"]}]}`},
+		{"sibling-future-G1-T2", `{"title":"목표","spec":"s","tasks":[{"title":"작업1","spec":"s","touches":["a.go"],"deps":["G-1/T-2"]},{"title":"작업2","spec":"s","touches":["b.go"]}]}`},
+		{"auto-review-future-G1-T3", `{"title":"목표","spec":"s","tasks":[{"title":"작업1","spec":"s","touches":["a.go"],"deps":["G-1/T-3"]},{"title":"작업2","spec":"s","touches":["b.go"]}]}`},
+	}
+	for _, tc := range badCards {
+		assertUnallocatedCardRejected(t, s, tc.name, tc.body)
+	}
+	// Same invalid card registered through design draft must also fail atomically.
+	chat, turn := newDesignChat(t, s, "Self dep draft", at)
+	draftID, rev, err := s.saveDesignDraft(ctx, chat, turn, "", []byte(badCards[0].body), at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedPassedDesignReview(t, s, chat, draftID, rev, at)
+	_, _, err = s.RegisterReadyDesign(ctx, chat, draftID, rev, at.Add(time.Minute))
+	assertSpecErrorRule(t, "RegisterReadyDesign self dep", err, "missing_dependency")
+	assertGoalCount(t, s, 0)
+
+	// Positive control: registered G-1/T-1 can be depended on by G-2.
+	mustRegisterNewCard(t, s, `{"title":"Base","spec":"s","tasks":[{"title":"Work","spec":"s","touches":["a.go"]}]}`, "G-1")
+	mustRegisterNewCard(t, s, `{"title":"Next","spec":"s","tasks":[{"title":"Follow","spec":"s","touches":["b.go"],"deps":["G-1/T-1"]}]}`, "G-2")
+}
+
+func assertUnallocatedCardRejected(t *testing.T, s *Store, name, body string) {
+	t.Helper()
+	g, ts, es, err := graph.ParseNewGoalSpec([]byte(body))
+	if err != nil {
+		t.Fatalf("%s parse: %v", name, err)
+	}
+	_, _, err = s.RegisterGoal(context.Background(), g, ts, es)
+	assertSpecErrorRule(t, name, err, "missing_dependency")
+	assertGoalCount(t, s, 0)
+}
+
+func assertSpecErrorRule(t *testing.T, label string, err error, rule string) {
+	t.Helper()
+	var se *graph.SpecError
+	if !errors.As(err, &se) || se.Rule != rule {
+		t.Fatalf("%s: got %v, want SpecError(%s)", label, err, rule)
+	}
+}
+
+func assertGoalCount(t *testing.T, s *Store, want int) {
+	t.Helper()
+	goals, err := s.Goals(context.Background())
+	if err != nil || len(goals) != want {
+		t.Fatalf("goals count=%d want=%d (goals=%+v err=%v)", len(goals), want, goals, err)
+	}
+}
+
+func mustRegisterNewCard(t *testing.T, s *Store, body, wantGoalID string) {
+	t.Helper()
+	g, ts, es, err := graph.ParseNewGoalSpec([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, _, err := s.RegisterGoal(context.Background(), g, ts, es)
+	if err != nil || created.ID != wantGoalID {
+		t.Fatalf("RegisterGoal(%s): goal=%+v err=%v", wantGoalID, created, err)
+	}
+}
+
+func checkConcurrentRegisterRevertGoalAtomic(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "revert-race.sqlite3")
+	s1, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s1.Close()
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+
+	ctx := context.Background()
+	target, tasks, err := s1.RegisterGoal(ctx, graph.Goal{Title: "Target", Spec: "s"}, []graph.Task{
+		{Title: "Work", Spec: "s", Touches: []string{"core/a.go"}, Status: graph.ReadyStatus},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeRevert := func() (graph.Goal, []graph.Task, []graph.Edge) {
+		return graph.Goal{Title: "Revert", Spec: "revert " + target.ID}, []graph.Task{
+			{ID: "1", Title: "Revert work", Spec: "revert", Touches: []string{"core/a.go"}, Reverts: target.ID + "/" + tasks[0].ID, Status: graph.ReadyStatus},
+		}, nil
+	}
+
+	start := make(chan struct{})
+	type outcome struct {
+		goal graph.Goal
+		err  error
+	}
+	results := make([]outcome, 2)
+	var wg sync.WaitGroup
+	for i, conn := range []*Store{s1, s2} {
+		wg.Add(1)
+		go func(idx int, st *Store) {
+			defer wg.Done()
+			g, ts, es := makeRevert()
+			<-start
+			created, _, regErr := st.RegisterRevertGoal(ctx, target.ID, g, ts, es)
+			results[idx] = outcome{goal: created, err: regErr}
+		}(i, conn)
+	}
+	close(start)
+	wg.Wait()
+
+	var winner string
+	var dup *RevertGoalExistsError
+	for _, res := range results {
+		if res.err == nil {
+			if winner != "" {
+				t.Fatalf("both concurrent revert registrations succeeded: %s and %s", winner, res.goal.ID)
+			}
+			winner = res.goal.ID
+			continue
+		}
+		if !errors.As(res.err, &dup) {
+			t.Fatalf("unexpected concurrent revert error: %v", res.err)
+		}
+	}
+	if winner != "G-2" || dup == nil || dup.GoalID != winner {
+		t.Fatalf("concurrent revert outcomes: winner=%q dup=%+v", winner, dup)
+	}
+	goals, err := s1.Goals(ctx)
+	if err != nil || len(goals) != 2 {
+		t.Fatalf("expected exactly 2 goals (target + single revert), got %+v %v", goals, err)
+	}
+}
+
+func checkUpdateDraftOmittedRegisteredDep(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 11, 28, 4, 0, 0, 0, time.UTC)
+
+	mustRegisterNewCard(t, s, `{"title":"목표","spec":"s","tasks":[{"title":"기존 작업","spec":"s","touches":["core/a.go"]}]}`, "G-1")
+	chat, turn := newDesignChat(t, s, "Update omitted", at)
+
+	// Missing registered T-99 must fail atomically at registration against DB.
+	draftID, err := tryRegisterDraftBody(t, s, chat, turn, "", `{"id":"G-1","title":"목표","spec":"s","tasks":[{"title":"없는 선행","spec":"s","touches":["core/x.go"],"deps":["T-99"]}]}`, at)
+	assertSpecErrorRule(t, "nonexistent omitted T-99", err, "missing_dependency")
+
+	// Valid partial update draft omitting T-1 and chaining two new tasks: T-1 -> 1 -> 2.
+	validUpd := []byte(`{"id":"G-1","title":"목표","spec":"s","tasks":[{"title":"추가 작업","spec":"s","touches":["core/b.go"],"deps":["T-1"]},{"title":"후속 작업","spec":"s","touches":["core/c.go"],"deps":["1"]}]}`)
+	_, rev2, err := s.saveDesignDraft(ctx, chat, turn, draftID, validUpd, at.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedPassedDesignReview(t, s, chat, draftID, rev2, at.Add(3*time.Minute))
+	goalID, updatedBody, err := s.RegisterReadyDesign(ctx, chat, draftID, rev2, at.Add(4*time.Minute))
+	if err != nil || goalID != "G-1" {
+		t.Fatalf("RegisterReadyDesign partial update: goal=%q err=%v", goalID, err)
+	}
+	assertDraftBackfilled(t, s, chat, draftID, updatedBody, "G-1", []string{"T-2", "T-3"}, []string{"T-2"})
+	assertGoalTaskCountAndEdges(t, s, "G-1", 4, []graph.Edge{
+		{GoalID: "G-1", FromGoal: "G-1", From: "T-1", To: "T-2"},
+		{GoalID: "G-1", FromGoal: "G-1", From: "T-2", To: "T-3"},
+	})
+
+	// Cycle through omitted T-2 (T-1 -> T-2 exists; draft updates T-1 to depend on omitted T-2) must fail atomically.
+	_, err = tryRegisterDraftBody(t, s, chat, turn, draftID, `{"id":"G-1","title":"목표","spec":"s","tasks":[{"id":"T-1","title":"기존 작업","spec":"s","touches":["core/a.go"],"deps":["T-2"]}]}`, at.Add(5*time.Minute))
+	assertSpecErrorRule(t, "cycle through omitted T-2", err, "cycle")
+}
+
+func tryRegisterDraftBody(t *testing.T, s *Store, chat, turn int64, draftID, body string, at time.Time) (string, error) {
+	t.Helper()
+	ctx := context.Background()
+	id, rev, err := s.saveDesignDraft(ctx, chat, turn, draftID, []byte(body), at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedPassedDesignReview(t, s, chat, id, rev, at)
+	_, _, err = s.RegisterReadyDesign(ctx, chat, id, rev, at.Add(time.Minute))
+	return id, err
+}
+
+func assertGoalTaskCountAndEdges(t *testing.T, s *Store, goalID string, wantTasks int, wantEdges []graph.Edge) {
+	t.Helper()
+	ctx := context.Background()
+	tasks, err := s.Tasks(ctx, goalID)
+	if err != nil || len(tasks) != wantTasks {
+		t.Fatalf("tasks(%s): got %d want %d (%+v %v)", goalID, len(tasks), wantTasks, tasks, err)
+	}
+	edges, err := s.Edges(ctx, goalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range wantEdges {
+		if !slices.Contains(edges, want) {
+			t.Fatalf("missing edge %+v in %+v", want, edges)
 		}
 	}
 }

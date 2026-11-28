@@ -7,36 +7,57 @@ import (
 )
 
 func Validate(tasks []Task, edges []Edge) error {
-	nodes := make(map[taskKey]bool, len(tasks))
-	for i, task := range tasks {
-		key := taskKey{task.GoalID, task.ID}
-		if nodes[key] {
-			return &SpecError{"duplicate_task", fmt.Sprintf("tasks[%d].id", i), task.GoalID + "/" + task.ID}
-		}
-		nodes[key] = true
+	return validateGraph(tasks, edges, false)
+}
+
+func validateGraph(tasks []Task, edges []Edge, allowOmittedRegistered bool) error {
+	nodes, err := graphNodes(tasks)
+	if err != nil {
+		return err
 	}
 	adj := make(map[taskKey][]taskKey)
 	seen := make(map[Edge]bool)
 	for i, edge := range edges {
-		path := fmt.Sprintf("edges[%d]", i)
-		edge.FromGoal = edge.SourceGoal()
-		edge.FromReview = false
-		from, to := taskKey{edge.FromGoal, edge.From}, taskKey{edge.GoalID, edge.To}
-		if !nodes[to] || edge.FromGoal == edge.GoalID && !nodes[from] {
-			return &SpecError{"missing_dependency", path, edge.GoalID + ": " + edge.From + " -> " + edge.To}
-		}
-		if from == to {
-			return &SpecError{"self_dependency", path, edge.From}
-		}
-		if seen[edge] {
-			return &SpecError{"duplicate_edge", path, edge.From + " -> " + edge.To}
-		}
-		seen[edge] = true
-		if edge.FromGoal == edge.GoalID {
-			adj[from] = append(adj[from], to)
+		if err := validateEdge(i, edge, nodes, seen, adj, allowOmittedRegistered); err != nil {
+			return err
 		}
 	}
 	return detectCycle(tasks, adj)
+}
+
+func graphNodes(tasks []Task) (map[taskKey]bool, error) {
+	nodes := make(map[taskKey]bool, len(tasks))
+	for i, task := range tasks {
+		key := taskKey{task.GoalID, task.ID}
+		if nodes[key] {
+			return nil, &SpecError{"duplicate_task", fmt.Sprintf("tasks[%d].id", i), task.GoalID + "/" + task.ID}
+		}
+		nodes[key] = true
+	}
+	return nodes, nil
+}
+
+func validateEdge(i int, edge Edge, nodes map[taskKey]bool, seen map[Edge]bool, adj map[taskKey][]taskKey, allowOmittedRegistered bool) error {
+	path := fmt.Sprintf("edges[%d]", i)
+	edge.FromGoal = edge.SourceGoal()
+	edge.FromReview = false
+	from, to := taskKey{edge.FromGoal, edge.From}, taskKey{edge.GoalID, edge.To}
+	local := edge.FromGoal == edge.GoalID
+	omitted := allowOmittedRegistered && local && edge.GoalID != "" && ValidTaskID(edge.From) && !nodes[from]
+	if !nodes[to] || (local && !nodes[from] && !omitted) {
+		return &SpecError{"missing_dependency", path, edge.GoalID + ": " + edge.From + " -> " + edge.To}
+	}
+	if from == to {
+		return &SpecError{"self_dependency", path, edge.From}
+	}
+	if seen[edge] {
+		return &SpecError{"duplicate_edge", path, edge.From + " -> " + edge.To}
+	}
+	seen[edge] = true
+	if local && !omitted {
+		adj[from] = append(adj[from], to)
+	}
+	return nil
 }
 
 func detectCycle(tasks []Task, adj map[taskKey][]taskKey) error {

@@ -49,6 +49,9 @@ func addGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.T
 	if err != nil {
 		return graph.Goal{}, nil, err
 	}
+	if err := checkGoalDependencies(ctx, tx, tasks, edges); err != nil {
+		return graph.Goal{}, nil, err
+	}
 	tasks, edges = graph.WithGoalReview(goal, tasks, edges, lang.Text(lang.Current(), "Goal 최종 검토"))
 	var goalSeq, nextTaskSeq int
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0)+1 FROM goals WHERE seq > 0`).Scan(&goalSeq); err != nil {
@@ -71,7 +74,7 @@ func addGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.T
 	if err != nil {
 		return graph.Goal{}, nil, err
 	}
-	if err := checkGoalDependencies(ctx, tx, assignedTasks, assignedEdges); err != nil {
+	if err := graph.Validate(assignedTasks, assignedEdges); err != nil {
 		return graph.Goal{}, nil, err
 	}
 	for _, task := range assignedTasks {

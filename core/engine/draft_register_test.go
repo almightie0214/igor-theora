@@ -30,6 +30,7 @@ func TestDraftRegister(t *testing.T) {
 	for _, after := range []bool{false, true} {
 		t.Run(map[bool]string{false: "before-write", true: "after-write"}[after], fixtureBubble(func(t *testing.T) { checkDraftReset(t, after) }))
 	}
+	t.Run("update-omitted-dep", fixtureBubble(checkDraftUpdateOmittedDep))
 }
 
 func checkDraftRegistration(t *testing.T, mode string) {
@@ -573,5 +574,110 @@ func checkDraftLifecycleButtonRegister(t *testing.T, f *fixture, chat int64) {
 	}
 	if _, _, err := f.db.RegisterReadyDesign(f.ctx, chat, "D-1", 2, f.clock.Now()); !errors.Is(err, store.ErrDesignNotReady) {
 		t.Fatalf("duplicate D-1 button registration = %v", err)
+	}
+}
+
+func checkDraftUpdateOmittedDep(t *testing.T) {
+	f := newDesignFixture(t, nil)
+	clearSelection(t, f)
+	g, ts, es, err := graph.ParseNewGoalSpec([]byte(`{"title":"목표","spec":"s","tasks":[{"title":"기존 작업","spec":"s","touches":["core/a.go"]}]}`))
+	designOK(t, err)
+	created, assigned, err := f.db.RegisterGoal(f.ctx, g, ts, es)
+	designOK(t, err)
+	turn := queueDesign(t, f, 0, created.ID+"에 "+assigned[0].ID+" 선행 신규 작업을 추가해 주세요")
+	outputs := runDraftOmittedDepFlow(t, f, created.ID, assigned[0].ID)
+	checkDraftOmittedDepOutputs(t, outputs, created.ID)
+	checkDraftOmittedDepRegistered(t, f, turn.ChatID, created.ID, assigned[0].ID)
+}
+
+func runDraftOmittedDepFlow(t *testing.T, f *fixture, goalID, baseTaskID string) []string {
+	t.Helper()
+	var outputs []string
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n > 0 {
+			for i := len(req.Items) - 1; i >= 0; i-- {
+				if req.Items[i].Kind == "function_call_output" {
+					outputs = append(outputs, req.Items[i].Output)
+					break
+				}
+			}
+		}
+		calls := []map[string]any{
+			{
+				"design": "초기 설계",
+				"goal": map[string]any{
+					"id": goalID, "title": "목표", "spec": "s",
+					"tasks": []any{map[string]any{"title": "추가 작업", "spec": "s", "touches": []string{"core/b.go"}, "deps": []string{"T-99"}}},
+				},
+			},
+			{
+				"id": "D-1", "design": "수정 설계 본문",
+				"goal": map[string]any{
+					"id": goalID, "title": "목표", "spec": "s",
+					"tasks": []any{map[string]any{"title": "추가 작업", "spec": "s", "touches": []string{"core/b.go"}, "deps": []string{baseTaskID}}},
+				},
+			},
+			{
+				"id":    "D-1",
+				"edits": []any{map[string]string{"old": "수정 설계 본문", "new": "검토용 설계 본문"}},
+			},
+		}
+		if n < len(calls) {
+			return response(toolCall("save_draft", calls[n])), nil
+		}
+		return response(toolCall("reply", map[string]any{
+			"text":         "등록 요청",
+			"draft_action": &agent.DraftAction{Action: "register", Draft: "D-1", Revision: 3},
+		})), nil
+	})
+	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, req.Items[0].Text, "초안 D-1 r3", "검토용 설계 본문", `"`+baseTaskID+`"`)
+		return passReview(), nil
+	})
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	return outputs
+}
+
+func checkDraftOmittedDepOutputs(t *testing.T, outputs []string, goalID string) {
+	t.Helper()
+	if len(outputs) != 3 {
+		t.Fatalf("save_draft outputs = %v", outputs)
+	}
+	if !strings.Contains(outputs[0], "warning: dependency "+goalID+"/T-99 is not registered") {
+		t.Fatalf("missing unregistered omitted dep warning: %q", outputs[0])
+	}
+	if strings.Contains(outputs[1], "is not registered") || !strings.HasPrefix(outputs[1], "saved D-1 revision 2:") {
+		t.Fatalf("unexpected revision 2 output: %q", outputs[1])
+	}
+	if !strings.HasPrefix(outputs[2], "saved D-1 revision 3:") {
+		t.Fatalf("unexpected revision 3 output: %q", outputs[2])
+	}
+}
+
+func checkDraftOmittedDepRegistered(t *testing.T, f *fixture, chat int64, goalID, baseTaskID string) {
+	t.Helper()
+	tasks, err := f.db.Tasks(f.ctx, goalID)
+	designOK(t, err)
+	if len(tasks) != 3 || tasks[0].ID != baseTaskID || !tasks[2].GoalReview {
+		t.Fatalf("tasks after omitted-dep registration: %+v", tasks)
+	}
+	edges, err := f.db.Edges(f.ctx, goalID)
+	designOK(t, err)
+	found := false
+	for _, edge := range edges {
+		if edge.FromGoal == goalID && edge.From == baseTaskID && edge.To == tasks[1].ID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing edge %s/%s -> %s/%s in %+v", goalID, baseTaskID, goalID, tasks[1].ID, edges)
+	}
+	drafts, err := f.db.DesignDrafts(f.ctx, chat)
+	designOK(t, err)
+	if len(drafts) != 1 || drafts[0].GoalID != goalID || drafts[0].RegisteredRevision != 3 {
+		t.Fatalf("registered draft = %+v", drafts)
 	}
 }

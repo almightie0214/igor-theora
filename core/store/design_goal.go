@@ -17,7 +17,7 @@ func DesignGoalUpdatable(goal graph.Goal) bool {
 }
 
 func writeDesignGoal(ctx context.Context, tx *sql.Tx, chat int64, body []byte) (string, []byte, error) {
-	goal, tasks, edges, err := graph.ParseGoalSpec(body)
+	goal, tasks, edges, err := graph.ParseDraftGoalSpec(body)
 	if err != nil {
 		return "", nil, err
 	}

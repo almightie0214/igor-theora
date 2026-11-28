@@ -81,7 +81,7 @@ func checkDesignListRead(t *testing.T, f *fixture, name string, count int) {
 		}
 	case "warnings":
 		edges := []graph.Edge{{GoalID: "", FromGoal: "G-1", From: "T-1", To: "1"}, {GoalID: "", FromGoal: "G-1", From: "T-999", To: "1"}}
-		warning, err := f.e.designWarnings(f.ctx, 0, graph.Goal{}, edges)
+		warning, err := f.e.designWarnings(f.ctx, 0, graph.Goal{}, nil, edges)
 		designOK(t, err)
 		if warning != "\nwarning: dependency G-1/T-999 is not registered" {
 			t.Fatal(warning)

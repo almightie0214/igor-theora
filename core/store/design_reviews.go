@@ -218,7 +218,7 @@ func registerDesignDraft(ctx context.Context, tx *sql.Tx, chat, run, revision in
 	if _, err = designRegisteredRevision(ctx, tx, chat, draft); err != nil {
 		return "", nil, false, err
 	}
-	specGoal, _, _, err := graph.ParseGoalSpec([]byte(body))
+	specGoal, _, _, err := graph.ParseDraftGoalSpec([]byte(body))
 	if err != nil {
 		return "", nil, false, err
 	}

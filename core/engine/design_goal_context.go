@@ -16,7 +16,7 @@ import (
 
 // Omission inherits only the registered card with the same id, never another draft.
 func (e *Engine) designGoalContext(ctx context.Context, out *strings.Builder, body []byte, prior ...codex.Item) error {
-	candidate, _, _, err := graph.ParseGoalSpec(body)
+	candidate, _, _, err := graph.ParseDraftGoalSpec(body)
 	if err != nil {
 		return fmt.Errorf("read related goal candidate: %w", err)
 	}
