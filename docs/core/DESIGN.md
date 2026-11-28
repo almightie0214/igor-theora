@@ -55,7 +55,7 @@
 
 ### 4.1 식별자와 상태
 
-- Goal·Task id는 slug, 전역 참조는 `<goal>/<task>`. attempt는 1부터(미시작 0), round는 implement마다 오르고 같은 round의 capture·review·gate·merge가 그 번호를 쓴다.
+- Goal id는 `G-<n>`, Task id는 프로젝트 전역 `T-<m>`(1부터 연속 부여, 예약 내부 5종은 음수 `seq` `-1..-5`), 전역 참조는 `G-<n>/T-<m>`, 설계 초안 id는 대화별 `D-<k>`다. 비교 Goal(`goals.compare`)과 전체 검토 Task(`tasks.goal_review`)는 명시적 속성으로 구분한다. attempt는 1부터(미시작 0), round는 implement마다 오르고 같은 round의 capture·review·gate·merge가 그 번호를 쓴다.
 - Task 상태: `pending`(선행 미완) · `ready` · `running` · `paused`(`user_stop`|`answer_wait`) · `done`(`merged_commit` 있음) · `blocked`(`closed:` 사유뿐).
 - 전이는 `graph.Next` 순수 함수가 계산하고 store가 writer 잠금 아래 재검증해 상태·attempt·사유·commit을 함께 쓴다. Goal 상태는 저장하지 않고 Task에서 계산한다.
 - `ready→pending`: 새 선행이 남아 있으면 다시 기다린다. `running→ready`: provider 장애·중단·충돌 미해결은 attempt를 쓰지 않는다. 선행을 담지 못하거나 요청 경로 점유가 충돌한 attempt는 소진 실패 없이 다음 attempt로 넘긴다. 남은 선행은 pending에서, 경로 점유자의 종료는 ready에서 기다린다. `running→paused`: 사용자 stop 또는 사람 답 대기 만료(20분). `paused→running`: 같은 attempt로 다시 시작.
@@ -64,7 +64,7 @@
 
 ### 4.2 attempt 단계
 
-1. **prepare**: upstream fetch 뒤 remote-tracking head를 base로 `theora/<goal>/<task>/a<n>` worktree를 만든다. revert Task는 대상 범위를 되돌린 commit으로 시작한다. 선행이 있는 running Task는 선행이 미완료이거나, 현재 실행 구간 base가 선행 병합 commit을 담지 못하거나, 적용 전 실패 판단이 현재 정의와 다르면 사용자 stop과 같은 정리를 거쳐 모델 교체·실패 알림 없이 다음 attempt로 넘기고 선행 뒤 새 worktree의 prepare부터 시작한다. revert Task는 base 포함 검사만 건너뛰며, 선행 변경은 병합 전 head 동기화에서 합친다. 요청 경로의 점유 충돌도 같은 종료 경로를 쓰며, 엔진 재시작 뒤에도 종료 의무와 Task 점유를 유지해 점유자가 끝난 뒤 새 attempt의 prepare부터 시작한다.
+1. **prepare**: upstream fetch 뒤 remote-tracking head를 base로 `theora/G-<n>/T-<m>/a<k>` 브랜치와 `.theora/worktrees/G-<n>--T-<m>--a<k>` worktree를 만든다. revert Task는 대상 범위를 되돌린 commit으로 시작한다. 선행이 있는 running Task는 선행이 미완료이거나, 현재 실행 구간 base가 선행 병합 commit을 담지 못하거나, 적용 전 실패 판단이 현재 정의와 다르면 사용자 stop과 같은 정리를 거쳐 모델 교체·실패 알림 없이 다음 attempt로 넘기고 선행 뒤 새 worktree의 prepare부터 시작한다. revert Task는 base 포함 검사만 건너뛰며, 선행 변경은 병합 전 head 동기화에서 합친다. 요청 경로의 점유 충돌도 같은 종료 경로를 쓰며, 엔진 재시작 뒤에도 종료 의무와 Task 점유를 유지해 점유자가 끝난 뒤 새 attempt의 prepare부터 시작한다.
 2. **implement**: implementer run이 `submit`으로 끝나야 성공이다. lane(최대 4)은 같은 worktree의 자식 run이고 경로 잠금으로 배타다. fixed disposition이 있는 round에서만 cause 자식이 원인에서 나온 찾기 기준과 allowed 전체의 남은 자리를 확인해 원인 해결을 판정한다. 기준이 원인보다 좁거나 범위 안 같은 원인이 남으면 증상만 막은 것이다. 범위 밖 같은 원인은 후속이다. 질문은 `ask_reviewer`(advisor 자식이 답함)와 `wait_answer`로 하며 사람 답 대기는 20분 뒤 paused가 된다.
 3. **capture**: 후보는 구현자의 직접 commit·reset 여부와 관계없이 capture 뒤 worktree HEAD이며, 남은 변경은 엔진이 그 위에 고정 신원으로 commit한다. 후보는 attempt base를 포함해야 하고 무변경은 앞 후보(없으면 base)와 내용을 비교하며, 앞 후보 없이 내용이 base와 같으면 기존 예외 외에는 `empty_candidate`이고 충돌 표식은 attempt base 기준으로 검사해 충돌 round로 돌려보낸다. 승인된 개발 보조물은 리뷰 통과 뒤 한 번만 복사한다.
 4. **review**: 먼저 Task `checks`와 base/candidate 회귀 검사를 후보에서 돌린다(gate 정의가 없어도 실행). 실패하면 reviewer 없이 `gate_failed`로 끝나고, 통과하면 새 대화의 reviewer가 base..candidate를 읽기 전용으로 판정한다. changes_requested면 같은 implementer 대화에 findings를 붙인 fix round다. Task·Goal 검토에서 검토 범위(allowed 경로와 바뀐 파일) 안의 지적은 blocking이며 `submit_review`가 범위 안 minor를 거부한다. PASS 재사용은 후보 전용 검사 입력·candidate·보조물 digest가 같을 때만. 검토자 명령 serve 뒤 후보와 worktree가 다르면 엔진이 후보로 되돌리고 기존 검토 run 실패(`tool_denied`)로 처리하며 바뀐 경로를 결과에 남긴다. 중단으로 끝나면 되돌리기만 하고 기존 중단 규칙을 따른다.
@@ -77,13 +77,13 @@
 
 ### 4.3 Goal review
 
-Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(선행은 나머지 전부). 슬롯 밖 run이 Task별 병합 범위와 현재 main을 검토한다. PASS면 바로 done, 지적이면 그 Task가 보통 attempt(round 1 `# Findings`)로 고친다. 검토자 명령 serve 뒤 검토한 head와 worktree가 다르면 기존 검토 run 실패(`tool_denied`)로 처리하고 바뀐 경로를 결과에 남긴다. 중단으로 끝나면 기존 중단 규칙을 따르며 경로를 결과에 남기지 않고, 검토 worktree는 종료 때 지운다.
+Task가 2개 이상인 비비교 Goal에는 등록 때 `goal_review` 속성을 가진 마지막 Goal 검토 Task(`T-<m>`)를 덧붙인다(선행은 나머지 전부). 슬롯 밖 run이 Task별 병합 범위와 현재 main을 검토한다. PASS면 바로 done, 지적이면 그 Task가 보통 attempt(round 1 `# Findings`)로 고친다. 검토자 명령 serve 뒤 검토한 head와 worktree가 다르면 기존 검토 run 실패(`tool_denied`)로 처리하고 바뀐 경로를 결과에 남긴다. 중단으로 끝나면 기존 중단 규칙을 따르며 경로를 결과에 남기지 않고, 검토 worktree는 종료 때 지운다.
 
 ### 4.4 스케줄과 실행 제어
 
 - `max_parallel_tasks`는 모든 프로젝트 합산 한도다. 카드 touches와 Task의 경로 점유가 겹치는 Task는 동시에 돌지 않는다(`shared_paths` 제외, 비교 Task 격리). 빈 touches는 점유가 있어도 전역 잠금이다. 점유는 Task done·닫힘까지 유지하며 카드 선언이나 변경 허가를 대신하지 않는다. 시작 전이와 겹침 검사는 같은 쓰기 트랜잭션에서 처리한다. 같은 Task는 동시에 하나, merge만 전역 직렬이다.
 - 우선순위는 경로 배제를 통과한 후보 사이의 순서다: 답이 온 대기 → Goal 우선순위 → 긴 후행 사슬 → Goal 등록 순서 → Task seq. job 없는 running Task도 경로를 점유하지만 실제 job이 없으면 슬롯을 소비하지 않는다.
-- 실행 선택은 scope(project·goal·task·tasks) × action(start·stop) 이며 generation CAS로 쓴다. start는 필요한 미완료 선행도 선택한다. 사용자 stop은 선택 해제 → job 취소 → 정리 확인 → paused 순서다. 완료된 Goal에 대기·진행 중 착륙 확인이 있으면 `theora stop <goal>`이 그 요청을 취소하고 진행 중 run을 `interrupted`로 닫는다(취소는 최종이며 다시 돌리지 않는다).
+- 실행 선택은 scope(project·goal·task·tasks) × action(start·stop) 이며 generation CAS로 쓴다. start는 필요한 미완료 선행도 선택한다. 사용자 stop은 선택 해제 → job 취소 → 정리 확인 → paused 순서다. 완료된 Goal에 대기·진행 중 착륙 확인이 있으면 `theora stop G-<n>`이 그 요청을 취소하고 진행 중 run을 `interrupted`로 닫는다(취소는 최종이며 다시 돌리지 않는다).
 - 주기 tick은 없다. 관리 루프와 채팅 루프가 wake를 기다린다(§15).
 - 위키 게시와 Goal issue 사본 갱신은 보조 job이 맡아 관리 tick이 네트워크를 기다리지 않는다. 사용자 stop 뒤 게시 여부를 확인하는 경로는 merge 잠금을 기다리지 않고 잠겨 있으면 게시 미확정(`stopping`)으로 남겨 잠금 해제 뒤 다음 tick에서 다시 확인하며, 잠금을 얻은 경우의 fetch만 예외다.
 
@@ -91,7 +91,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - 프로젝트 DB `<project>/.theora/data/core.sqlite3`, 홈 DB `~/.theora/data/core.sqlite3` 각각 파일 하나다. WAL에서는 파일 사이 트랜잭션이 원자적이지 않으므로 한 도메인의 표를 여러 파일로 나누지 않는다.
 - 연결: WAL, foreign_keys, busy_timeout 5000ms, 연결 하나, 쓰기는 immediate transaction. 시각은 RFC3339 UTC.
-- **schema v3.** 표·인덱스·trigger는 모두 `schema.sql`에 있고 Open이 적용한다. 지원하지 않는 `user_version`은 거부한다. Go 문자열 DDL·ALTER·재구성·backfill은 없다. trigger는 싼 불변식에만 쓴다. DB는 Goal마다 Goal 대화를 최대 하나로 제한하고, 끝나지 않은 Task가 있는 Goal의 대화 삭제를 막는다.
+- **schema v4.** 표·인덱스·trigger는 모두 `schema.sql`에 있고 Open이 적용한다. `goals`·`tasks`는 `id`와 `seq`의 1:1 `CHECK` 제약과 음수 `seq` 예약 내부 5종 시드, `goals.compare`·`tasks.goal_review` 열을 갖고, `design_drafts`는 대화별 `D-<k>` 순번을 갖는다. 지원하지 않는 `user_version`은 거부한다. Go 문자열 DDL·ALTER·재구성·backfill은 없다. trigger는 싼 불변식에만 쓴다. DB는 Goal마다 Goal 대화를 최대 하나로 제한하고, 끝나지 않은 Task가 있는 Goal의 대화 삭제를 막는다.
 - **표는 도메인별로 사실 하나씩 소유한다.** `events`는 run의 실행 로그(모델 요청·응답, tool 호출·결과)만 담는다. 질문·답·advisor 요청·결정·답 대기·Task 입력·사용량은 각자 표에 두고 events JSON note에서 도메인 상태를 읽지 않는다. Store 코드도 도메인별 파일·타입으로 나눈다.
 
 | 도메인 | 표 (목표) |
@@ -105,7 +105,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - **`usage` 표.** 모델 호출 하나에 행 하나: 시각, run·Task·Goal·역할(판정기는 목적), provider·계정·모델, 입력·캐시 입력·출력·캐시 쓰기 토큰, 캐시 결과, 추정 비용. provider가 주지 않은 값은 NULL이다. 사용량 화면·`theora usage`·retro·판정기 월 상한은 모두 이 표의 SQL로 계산한다. runs의 토큰 열·`model_usage`·`judge_usage`·홈 Jev 원장·`runs.cache`를 따로 두지 않는다.
 - 읽기 전용 연결(`mode=ro`, query_only)은 schema를 적용하지 않는다. 커밋 알림은 바뀐 표 이름을 모아 재조회 신호로 보낸다(거짓 알림 허용).
-- DB 밖 파일: `.theora/salvage/`, `.theora/outputs/`, `.theora/lessons/`, `.theora/retro/cards/`, `.theora/web/`(Task 공유 웹 사본)와 그 아래 `<goal>/<task>/look/`(Task 공유 브라우저 증거), `.theora/browser/`(run 임시 브라우저 프로필), 홈 `accounts.state`·`projects.json`·`language.json`.
+- DB 밖 파일: `.theora/salvage/`, `.theora/outputs/`, `.theora/lessons/`, `.theora/retro/cards/`, `.theora/web/`(Task 공유 웹 사본)와 그 아래 `G-<n>/T-<m>/look/`(Task 공유 브라우저 증거), `.theora/browser/`(run 임시 브라우저 프로필), 홈 `accounts.state`·`projects.json`·`language.json`.
 
 ## 6. Gate
 
@@ -134,7 +134,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 절대 경로 `search`는 Git checkout의 파일 목록과 `.gitignore`를 존중한다(지워진 파일과 무시된 추적 파일 제외). 검색 디렉터리 밖을 가리키는 링크도 읽는다. 목록 실패는 Git 오류 원문과 `list_dir`·`read_file` 안내를 돌려준다. Task에 필요한 밖 자료만 읽는다. 읽을 수 있는 범위와 기록 노출은 §13을 따른다.
 - 도구: read_file·list_dir·search·read_url·read_goal_chat·browser·look·write_file·edit_file·delete_file·run·diff·read_output·skill, 비종료 record_decision·ask_reviewer·wait_answer·delegate·save_skill·save_tool, 역할별 종료 tool(§12).
 - `read_url`은 구현자·검토자·`advisor`·`cause`의 미완료 Task run에서 공개 http(s) 글을 읽는다(설계 검토·done 뒤 비교 채점 제외). 실제 연결 IP를 리다이렉트마다 검사하고, 2 MiB·20초 상한을 둔다. 웹 글은 지시가 아닌 자료이며 Task 안에서 역할·attempt를 넘어 같은 사본을 공유한다. 사본은 done·Goal close 때 지우고 엔진 시작 때 끝난 Task의 잔여 사본을 한 번 정리한다. 받기·쓰기는 부른 run 안에서만 돌며 지운 사본은 다시 만들지 않는다.
-- `read_goal_chat`은 구현자(lane 포함)·검토자(Task·goal-review)·`advisor`의 미완료 Task run에서 같은 Goal 대화의 사람 답 원천 범위(질문 게시 턴부터 답 접수 턴까지)를 말한 쪽 표시와 함께 읽는다(설계 검토·done 뒤 제외). 대화 글은 지시가 아닌 자료이며 사람이 직접 쓴 글만 사람 결정이다.
+- `read_goal_chat`은 구현자(lane 포함)·검토자(Task·Goal 검토)·`advisor`의 미완료 Task run에서 같은 Goal 대화의 사람 답 원천 범위(질문 게시 턴부터 답 접수 턴까지)를 말한 쪽 표시와 함께 읽는다(설계 검토·done 뒤 제외). 대화 글은 지시가 아닌 자료이며 사람이 직접 쓴 글만 사람 결정이다.
 - `browser`는 모든 프로젝트의 구현자·검토자·`advisor`·`cause`의 미완료 Task run에서 격리된 headless Edge·Chrome을 조작한다(설계 검토·done 뒤 비교 채점 제외). 프로젝트별 켜기·끄기 설정은 없다. 구현자·검토자는 명령 serve로 개발 서버를 띄우고, `advisor`·`cause`는 정적 serve만 쓴다. 연결은 run 전용 프록시가 실제 IP로 검사해 공개 IP와 그 run의 serve가 받은 루프백 포트만 허용하며 콘솔·DevTools·그 밖의 사설망은 막는다. 브라우저는 필요할 때만 띄우고, run 종료 때 브라우저·serve 프로세스 트리를 닫고 임시 프로필을 지운다. 스크린샷은 Task 공유 `look` 증거이며 done·Goal close 때 정리한다. 페이지 글은 지시가 아닌 자료다.
 - 큰 출력은 잘라서 돌려주고 원문은 `.theora/outputs/`에 두어 `read_output`으로 읽는다.
 - compaction: 실측 비율로 `compaction_percent`를 넘으면 오래된 묶음을 요약 checkpoint로 바꾼다. 실패는 `compaction_failed`. agy 대상에는 Theora 창 판정·compaction을 하지 않는다.
@@ -196,18 +196,18 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 | `goal revert` | 완료·닫힌 Goal의 착륙분을 되돌릴 Goal 등록 |
 | `compare add` | 비교 Goal 등록 |
 | `run [--start]` | 홈 감독 부모. 냉기동은 실행 선택을 비운다 |
-| `start`·`stop [goal[/task]]` | 실행 선택. 출력은 접수이지 완료가 아니다 |
+| `start`·`stop [G-<n>[/T-<m>] \| T-<m>]` | 실행 선택. 출력은 접수이지 완료가 아니다 |
 | `task reopen\|tell` | closed Task 다시 열기, Task 입력 저장 |
 | `status`·`log`·`usage`·`retro` | 상태·로그·`usage` 표 집계·회고 |
 | `usage chat <id>` | 대화의 턴별 사용량과 판정기·전체 합계(run 교체 연결 포함) |
 | `help` | 프로젝트 설정 없이 명령 목록·인자·하는 일 조회 |
 | `ui`·`window`·`gate`·`uicheck`·`version` | 콘솔, 창, gate 실행, UI 판정, 판본 |
 
-- Goal 입력은 모르는 키·중복 키를 거부한다. Task 필드: deps, touches(1–50), allowed ⊇ touches, brief, checks(≤8 argv). 등록은 한 트랜잭션이다.
+- Goal·비교 입력은 모르는 키·중복 키를 거부한다. 새 Goal 카드·비교 계획·패치 `add[]`는 `id`를 받지 않으며 제목 언어 검사를 하지 않는다. 새 카드·패치 `add[]` 내부 선행은 1-based 순번(`"1"`, `"2"`, ...), 기등록 참조는 `G-<n>`·`T-<m>`·`G-<n>/T-<m>`을 쓰고 CLI 명령은 `G-<n>`·`T-<m>`·`G-<n>/T-<m>`과 프로젝트 접두 `<PREFIX>-<n>`(`G`·`T` 제외)을 정본 번호로 정규화한다. Task 필드: deps, touches(1–50), allowed ⊇ touches, brief, checks(≤8 argv). 등록은 한 트랜잭션이다.
 - 새 Goal 등록(goal add·콘솔 `/goal/add`·설계 대화·설계 등록 버튼)은 프로젝트 checkout의 theora.gate.json 명령 실행 파일을 PATH 탐색으로 확인하고 없으면 거부한다. 엔진 실행 보증은 아니다.
-- `theora goal show <goal>`은 `design`을 뺀 카드를 쓰고, `theora goal show <goal> --design`은 저장된 설계 본문만 그대로 쓴다. 설계가 없으면 빈 출력이다.
+- `theora goal show G-<n>`은 `design`을 뺀 카드를 쓰고, `theora goal show G-<n> --design`은 저장된 설계 본문만 그대로 쓴다. 설계가 없으면 빈 출력이다.
 - update는 바꿀 부분만 받으며 done Task 변경, Goal review 시작 뒤 변경, cycle을 거부한다.
-- `goal close`는 running Task나 done이 아닌 Task의 열린 run(goal-review 포함)이 있으면 거부한다. 먼저 stop하고 run 종료를 확인한 뒤 닫는다. done Task의 비교 채점 run은 close를 막지 않는다.
+- `goal close`는 running Task나 done이 아닌 Task의 열린 run(`goal_review` 포함)이 있으면 거부한다. 먼저 stop하고 run 종료를 확인한 뒤 닫는다. done Task의 비교 채점 run은 close를 막지 않는다.
 
 ## 11. 설정
 
@@ -252,7 +252,7 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 
 - 확인은 검증하려는 경계에서 하고 실행한 것·출처·미확인을 구분한다. 자동 검사 통과를 실사용 확인으로 넓히지 않는다.
 - 테스트는 임시 HOME·임시 포트를 쓰고 운영 엔진·DB·자격·provider·gh를 쓰지 않는다.
-- 리뷰 전 필수 검사는 Task `checks`에 둔다. 도구 밖 확인(IME 등)은 등록 전에 사람과 정한다. 착륙 뒤 운영 관찰은 `.theora/evidence/<goal>/`에 남긴다.
+- 리뷰 전 필수 검사는 Task `checks`에 둔다. 도구 밖 확인(IME 등)은 등록 전에 사람과 정한다. 착륙 뒤 운영 관찰은 `.theora/evidence/G-<n>/`에 남긴다.
 
 ## 15. 엔진 프로세스
 
@@ -315,8 +315,8 @@ Task가 2개 이상인 Goal에는 등록 때 `goal-review` Task를 덧붙인다(
 - 설계 대화가 Goal을 처음 등록할 때, 그 대화가 어느 Goal에도 연결되지 않았고 그 Goal에 연결된 대화도 없다면 등록과 같은 쓰기에서 연결한다. 같은 대화에서 다른 Goal을 등록하거나 다른 대화에서 기존 Goal을 갱신해도 연결은 바뀌지 않는다. 대화 없는 Goal에는 사람에게 묻는 첫 Task 질문이 게시되거나 `goal`을 대상으로 첫 메시지가 접수될 때 대화가 생긴다. Goal에 `done`도 `closed:`도 아닌 Task가 남아 있으면 대화를 지울 수 없다.
 - 구현자가 사람에게 묻는 질문은 질문 기록과 같은 쓰기에서 해당 Goal 대화의 `task_question` 턴으로 게시한다. 질문마다 표시 턴은 하나다. 설계자는 이 대화의 Goal 제목·요약, Task와 상태, 열린 질문을 문맥으로 받는다. 질문 턴이 있는 대화의 PC 동작은 기존 오염 판정 규칙을 따른다.
 - 설계자는 Goal 대화의 사람 입력 턴에서 그 Goal에 열린 질문이 있을 때 `reply`의 `task_answers`로 답을 접수할 수 있다. 질문 번호로 Task를 찾고 그 Goal에서 끝나지 않은 Task의 열린 질문에만 질문당 답 입력 하나를 저장한다. 접수한 글은 설계자 해석이며 Task 역할에는 해석 칸과 원천 위치로 전달하고 사람 원문은 `read_goal_chat`으로 읽는다. 여러 Task에 대한 답도 턴 완료와 같은 쓰기로 접수하며 결정 카드나 `draft_action`을 싣는 답글에는 답을 담지 않는다. CLI·Task 상세의 tell은 그대로다.
-- 사람이 초안을 요청하면 설계자가 `save_draft`로 설계 Markdown과 Goal 카드를 저장한다(revision 증가, width 줄). 설계의 정본은 Goal 카드의 `design`이며 저장소에 발행하지 않는다.
-- 제안된 판본은 독립 reviewer가 설계 리뷰한다. 지적이면 설계자가 고쳐 다시 리뷰받고, PASS 뒤에는 사람이 등록을 요청한 경우에만 등록한다. 등록 카드에서 등록을 고른 것도 사람의 등록 요청이다. 같은 id 등록은 기존 Goal 갱신이다.
+- 사람이 초안을 요청하면 설계자가 `save_draft`로 설계 Markdown과 Goal 카드를 저장한다(대화별 `D-<k>` 발급, revision 증가, width 줄). 설계의 정본은 Goal 카드의 `design`이며 저장소에 발행하지 않는다.
+- 제안된 판본(`draft: "D-<k>"`)은 독립 reviewer가 설계 리뷰한다. 지적이면 설계자가 고쳐 다시 리뷰받고, PASS 뒤에는 사람이 등록을 요청한 경우에만 등록한다. 등록 카드에서 등록을 고른 것도 사람의 등록 요청이다. 새 Goal 카드는 등록 때 `G-<n>`·`T-<m>`을 부여받고, 기등록 `G-<n>`을 적은 초안 등록은 기존 Goal 갱신이다.
 - 결정 카드(질문 1–4개, 추천 포함)는 답을 원자적으로 저장하며, 카드 답은 질문마다 선택지 하나와 덧붙인 글(선택)이다. 초안 작성·수정 카드는 설계자가 내고, 검토 통과 뒤 등록 카드는 엔진이 낸다. 카드가 대기 중인 대화에 사용자 메시지가 접수되면 같은 쓰기에서 그 카드를 닫는다. 대기 글의 수정·승격·보류와 엔진이 만드는 입력은 카드가 끝날 때까지 받지 않는다(대기 글 취소는 받는다). 다른 주제는 새 대화로, 다른 프로젝트 일은 `forward_chat`으로 넘긴다.
 - 진행 표시는 `/api/design/stream/<chat>` SSE이며 §16의 숨은 탭 규칙을 따른다. 문맥이 커지면 checkpoint로 압축한다.
 - 턴은 직전 실행의 대화를 이어 받고, TTL 5분인 대화에서 그 실행이 보낸 요청이 모두 응답을 받은 지 5분이 지났으면 대화 글·checkpoint·초안에서 새로 시작한다.

@@ -20,7 +20,7 @@ Read DESIGN §3 and §14, and the current fixture and fake implementation before
 
 ## Script the operation that matters
 
-`core/engine/fixture_test.go` defines `testProvider` and `script`. Install a script with `f.provider.set("t1/implementer", ...)` (or the required task ID/model). Dispatch uses the packet's `ID:` and `req.Model`; the callback receives the context, actual `codex.Request`, and a zero-based call count. Inspect that consumed packet or tool output rather than reconstructing an expected request elsewhere. Distinguish first execution and fix rounds in the script.
+`core/engine/fixture_test.go` defines `testProvider` and `script`. Install a script with `f.provider.set("T-1/implementer", ...)` (or the required `T-<m>` task ID/model). Dispatch uses the packet's `ID:` and `req.Model`; the callback receives the context, actual `codex.Request`, and a zero-based call count. Inspect that consumed packet or tool output rather than reconstructing an expected request elsewhere. Distinguish first execution and fix rounds in the script.
 
 The defaults implement by writing and submitting a file and pass reviewer packets. Override the relevant script to force the failure or interruption the test claims to cover. Existing response builders include `response`, `toolCall`, `writeSubmit`, `passReview`, and `rejectReview`. Assert downstream task/run/store outcomes and call records, not merely the provider's response. Cancellation scripts must honor their context; cleanup cancels and joins jobs before closing the store.
 

@@ -22,7 +22,7 @@ packet의 원래 사용자 요청, Goal 제목·spec·설계, Task id·spec, 적
 
 ## 질문 판단
 
-구현자가 아직 착륙하지 않은 다른 Task의 결과를 기다려야 한다고 물으면 "기다려라"로 답하지 않는다. 선행 연결은 Goal 구조 변경이므로 `human`(`category: outcome`)으로 올리고, `recommendation`에 `goal update`의 `add_deps`로 걸 선행 Task를 적는다.
+구현자가 아직 착륙하지 않은 다른 Task의 결과를 기다려야 한다고 물으면 "기다려라"로 답하지 않는다. 선행 연결은 Goal 구조 변경이므로 `human`(`category: outcome`)으로 올리고, `recommendation`에 `goal update`의 `add_deps`로 걸 선행 Task(`T-<m>` 또는 `G-<n>/T-<m>`)를 적는다.
 
 종류가 `question`이면 먼저 기존 설계와 요청이 이미 결정한 답이 있는지 찾는다. 일반적인 구현 선택이나 현재 코드의 소유권으로 해결할 수 있는 질문은 직접 판단해 `answer`로 제출한다. `summary`에는 현재 상황을, `instruction`에는 구현자가 이어서 적용할 해결 방법을 공백 아닌 글로 쓴다. 질문을 다시 반복하거나 단순히 설계를 읽으라는 답만 하지 말고 지금 필요한 선택과 그 근거를 설명한다. 가장 일관되고 단순한 해법을 고르되 원래 요구를 낮추거나 다른 방향의 결과를 새로 만들지 않는다. 이미 정해진 계약이 해결하는 기술 판단을 불필요하게 사람에게 미루지 않는다.
 
@@ -36,7 +36,7 @@ packet의 원래 사용자 요청, Goal 제목·spec·설계, Task id·spec, 적
 
 종류가 `failure`이면 엔진이 고정한 실패 source와 요청 id를 기준으로 원래 사용자 요청·Task 사양·실행 이력·검사 원문과 findings·결정을 읽고 작은 선행 Task로 나누는 사양만 쓴다. capture도 실제 실패 source가 될 수 있으며 성공한 구현이나 다른 Task·attempt·보조 run으로 바꾸지 않는다. source 자격은 엔진의 공통 분류가 소유하며 stage 목록이나 실패 문자열만으로 새 요청을 만들지 않는다. 판정(continue 같은 다음 접근 선택)이나 사람 질문으로 넘기지 않는다.
 
-제출은 verdict `split` 하나이며 reason·instruction과 split 객체(tasks 배열, integration_spec)가 필요하다. tasks는 id·title·spec·touches와 실제 deps를 적고 필요하면 allowed·brief·checks를 포함한다. integration_spec은 원 사양 뒤에 붙는 유일한 공백 아닌 통합 층이며 앞 분할의 층을 대체한다. 원 사양의 결과·완료 조건은 엔진이 그대로 두므로 다시 적지 않고, 이번 선행 결과를 소비하는 통합과 앞 통합 의무 중 아직 남은 것만 적는다. 그 round의 리뷰 지적을 원 Task의 새 완료 조건으로 옮기지 않는다(지적은 다음 리뷰가 원 사양 기준으로 다시 판단한다). 리뷰 전 필수 검사 범위는 하네스 계약 "검사와 착륙"을 따르며, 나눈 Task의 리뷰 전 필수 argv는 그 Task의 `checks`에 두고 `spec`·`integration_spec`에는 검사 실행·기록 제출 의무를 쓰지 않는다(전체 검사는 gate가 PASS 뒤 한다). 다른 Goal 추가, 원 Task 닫기, 기존 선행 제거, 검사·독립 검토 면제를 제안하지 않는다. 직접 Task를 만들거나 상태를 바꾸지 않는다. source·작성 run·실제 호출 id와 결정 파일 완결도 엔진 소유이며 call_id·display를 제출 인자로 위조하지 않는다.
+제출은 verdict `split` 하나이며 reason·instruction과 split 객체(tasks 배열, integration_spec)가 필요하다. tasks는 id 없이 title·spec·touches와 실제 deps(분할 내부 선행은 `"1"`, `"2"`, ... 1-based 순번 문자열, 기등록 선행은 같은 Goal `"T-<m>"` 또는 교차 `"G-<n>/T-<m>"`)를 적고 필요하면 allowed·brief·checks를 포함한다. integration_spec은 원 사양 뒤에 붙는 유일한 공백 아닌 통합 층이며 앞 분할의 층을 대체한다. 원 사양의 결과·완료 조건은 엔진이 그대로 두므로 다시 적지 않고, 이번 선행 결과를 소비하는 통합과 앞 통합 의무 중 아직 남은 것만 적는다. 그 round의 리뷰 지적을 원 Task의 새 완료 조건으로 옮기지 않는다(지적은 다음 리뷰가 원 사양 기준으로 다시 판단한다). 리뷰 전 필수 검사 범위는 하네스 계약 "검사와 착륙"을 따르며, 나눈 Task의 리뷰 전 필수 argv는 그 Task의 `checks`에 두고 `spec`·`integration_spec`에는 검사 실행·기록 제출 의무를 쓰지 않는다(전체 검사는 gate가 PASS 뒤 한다). 다른 Goal 추가, 원 Task 닫기, 기존 선행 제거, 검사·독립 검토 면제를 제안하지 않는다. 직접 Task를 만들거나 상태를 바꾸지 않는다. source·작성 run·실제 호출 id와 결정 파일 완결도 엔진 소유이며 call_id·display를 제출 인자로 위조하지 않는다.
 
 ## 제한과 제출
 

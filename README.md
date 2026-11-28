@@ -9,7 +9,7 @@ Goal 초안·독립 설계 검토·사람의 등록 요청 (또는 CLI goal.json
 → 커밋된 theora.gate.json이 있으면 후보 tree 검사
 → 독립 검토자가 diff 검토 (지적이면 같은 worktree에서 수정 round)
 → 통합 head와 병합, 필요하면 병합 tree gate → upstream에 non-force push → Task done
-→ 선택된 다음 Task → Task가 둘 이상이면 마지막 goal-review → Goal done
+→ 선택된 다음 Task → Task가 둘 이상이면 마지막 Goal 검토 Task → Goal done
 ```
 
 ## 전제
@@ -69,16 +69,16 @@ go build -o .theora/bin/theora.exe ./cmd/theora
 
 Goal을 처음 등록한 설계 대화가 아직 어느 Goal에도 연결되지 않았다면 그 Goal의 대화가 된다. 이후 다른 대화에서 갱신해도 바뀌지 않는다. 대화 없는 Goal에는 사람에게 묻는 첫 Task 질문이 올라오거나 그 Goal로 첫 메시지가 접수될 때 대화가 생긴다.
 
-대화 등록은 **새 Task와 필요한 미완료 선행을 자동으로 시작 선택**한다 (자동시작 ON/OFF와 무관). 같은 id 갱신에서 새 Task가 없으면 기존 Task를 새로 시작하지 않는다. 등록 안내·Goal 보드·상태를 확인한다. 설계 검토 PASS만 요청한 경우에는 등록하거나 실행하지 않는다 ([DESIGN §20](docs/core/DESIGN.md#20-설계-대화)).
+대화 등록은 **새 Task와 필요한 미완료 선행을 자동으로 시작 선택**한다 (자동시작 ON/OFF와 무관). 기등록 Goal(`G-<n>`) 갱신에서 새 Task가 없으면 기존 Task를 새로 시작하지 않는다. 등록 안내·Goal 보드·상태를 확인한다. 설계 검토 PASS만 요청한 경우에는 등록하거나 실행하지 않는다 ([DESIGN §20](docs/core/DESIGN.md#20-설계-대화)).
 
-**선택 경로 — CLI JSON.** 아래를 Theora checkout의 `.theora/goal.json`에 저장한다. 대상 프로젝트 README에 한 줄을 추가하는 Task 하나의 예다. CLI 등록 자체가 대화의 독립 설계 검토를 수행하지는 않지만 구현 뒤 gate·독립 검토는 동일하다.
+**선택 경로 — CLI JSON.** 아래를 Theora checkout의 `.theora/goal.json`에 저장한다. 대상 프로젝트 README에 한 줄을 추가하는 Task 하나의 예다. 새 카드에는 Goal·Task 모두 `id`를 적지 않으며 등록 시 엔진이 `G-1`·`T-1`부터 번호를 부여한다. CLI 등록 자체가 대화의 독립 설계 검토를 수행하지는 않지만 구현 뒤 gate·독립 검토는 동일하다.
 
 ```json
 {
-  "id": "first-doc", "title": "첫 문서 변경",
+  "title": "첫 문서 변경",
   "spec": "README에 문서 자동화 안내를 추가한다. 통합 브랜치 upstream에 게시된 README.md에 안내 문장이 있는지 확인한다.",
   "tasks": [{
-    "id": "docs", "title": "README에 안내 한 줄 추가",
+    "title": "README에 안내 한 줄 추가",
     "spec": "README.md 마지막에 '이 프로젝트는 Theora로 문서 변경을 자동화합니다.' 한 줄을 추가한다. 다른 내용은 바꾸지 않는다. upstream의 README.md에 이 문장이 있으면 완료다. 전체 검사는 gate가 한다.",
     "touches": ["README.md"], "allowed": ["README.md"]
   }]
@@ -87,29 +87,29 @@ Goal을 처음 등록한 설계 대화가 아직 어느 Goal에도 연결되지 
 
 ```powershell
 .theora/bin/theora.exe goal add .theora/goal.json --project "<프로젝트 절대 경로>"
-.theora/bin/theora.exe start first-doc --project "<프로젝트 절대 경로>"
-.theora/bin/theora.exe status first-doc --project "<프로젝트 절대 경로>"
+.theora/bin/theora.exe start G-1 --project "<프로젝트 절대 경로>"
+.theora/bin/theora.exe status G-1 --project "<프로젝트 절대 경로>"
 ```
 
-CLI 등록은 현재 자동시작이 ON일 때 새 Task만 선택한다. 위의 대기 냉기동에서는 OFF이므로 등록 뒤 **명시적 start**가 필요하다. start는 필요한 미완료 선행도 포함하며, 등록만으로 기존 선택 범위가 넓어지는 것은 아니다. Task가 둘 이상이면 엔진이 마지막 `goal-review`를 붙인다. JSON 형식·필수 필드·deps·`related_goals`의 정본은 [DESIGN §10.3](docs/core/DESIGN.md)이다. 관련 Goal 목록은 함께 읽을 문맥이지 실행 선행이 아니다.
+CLI 등록은 현재 자동시작이 ON일 때 새 Task만 선택한다. 위의 대기 냉기동에서는 OFF이므로 등록 뒤 **명시적 start**가 필요하다. start는 필요한 미완료 선행도 포함하며, 등록만으로 기존 선택 범위가 넓어지는 것은 아니다. Task가 둘 이상이면 엔진이 마지막 Goal 검토 Task(`T-<m>`)를 붙인다. JSON 형식·필수 필드·deps·`related_goals`의 정본은 [DESIGN §10](docs/core/DESIGN.md#10-cli)이다. 관련 Goal 목록은 함께 읽을 문맥이지 실행 선행이 아니다.
 
 ## 멈춤·질문·재시작
 
 받은편지함의 질문 줄, Task 상세의 질문, 보드의 답 대기 줄에서 **Goal 대화**를 열 수 있다. 같은 Goal의 Task 질문이 한 대화에 모인다. 답할 질문의 필요·이유·추천을 읽고 확정한 답을 보낸다. 모호하면 설계자와 뜻을 확인한다. 추천을 읽거나 알림을 숨긴 것만으로 답한 것이 아니다. 대화 표시가 아직 없으면 Task 상세에서 질문·추천·이유를 확인한다. 결정 근거는 콘솔 결정 목록·Task 결정 탭에서 읽을 수 있다.
 
-일반 방향 지시는 `theora task tell <goal>/<task> "<지시>"` 또는 Task 상세 작성란으로 보낸다. 빈 지시는 거부된다. 엔진이 프로젝트 초기화를 마친 뒤에는 첫 구현 run 전에도 저장되며 gate·review·merge 중 입력은 **다음 구현 본 요청까지 보관**한다. tell은 진행 중 attempt를 끊거나 수정 round를 강제하지 않고 done·closed를 다시 열지 않는다. 초기화 전 run 없는 Task의 tell 거부는 엔진 참가·초기화 상태와 구별해 확인한다.
+일반 방향 지시는 `theora task tell G-<n>/T-<m> "<지시>"`(단일 `T-<m>`·프로젝트 접두 `<PREFIX>-<n>/T-<m>` 허용) 또는 Task 상세 작성란으로 보낸다. 빈 지시는 거부된다. 엔진이 프로젝트 초기화를 마친 뒤에는 첫 구현 run 전에도 저장되며 gate·review·merge 중 입력은 **다음 구현 본 요청까지 보관**한다. tell은 진행 중 attempt를 끊거나 수정 round를 강제하지 않고 done·closed를 다시 열지 않는다. 초기화 전 run 없는 Task의 tell 거부는 엔진 참가·초기화 상태와 구별해 확인한다.
 
 미답 질문이 있으면 상세/tell 입력이 가장 이른 미답에 연결될 수 있으므로 **특정 질문의 답은 Goal 대화에서 어느 Task의 질문인지 확인해 보낸다.** 답은 설계자가 확정된 답을 답글과 함께 접수할 때 Task 입력이 된다. 접수는 환경 작업 성공·구현 반영·Task 성공이 아니다. 답·tell 자체는 사용자 stop·선택 해제를 풀지 않는다. 접수 여부는 Goal 대화에서, 다음 구현 요청에 전달됐는지는 Task 상세·로그에서 확인한다.
 
-아래 CLI에도 빌드한 실행 경로와 `--project "<프로젝트 절대 경로>"`를 사용한다.
+아래 CLI에도 빌드한 실행 경로와 `--project "<프로젝트 절대 경로>"`를 사용한다. 번호 인자에는 정본 `G-<n>`·`G-<n>/T-<m>` 외에 프로젝트 등록 접두 `<PREFIX>-<n>`과 단일 `T-<m>`도 쓸 수 있다.
 
 | 목적 | 명령과 확인 |
 | --- | --- |
-| 일시정지·선택 해제 | `theora stop <goal>` 또는 `theora stop <goal>/<task>`. 지정 범위만 해제하며 함께 켠 선행까지 자동 정지하지 않는다. 프로젝트 전체 `theora stop`은 자동시작도 OFF로 저장한다. status에서 중단·정리 완료를 확인한다. |
-| 이어 실행 | `theora start <goal>` 또는 `theora start <goal>/<task>`. 필요한 미완료 선행도 선택한다. start/stop 성공은 요청 접수이지 실제 실행·정리 완료가 아니다. |
-| 닫기 | 실행 중이면 먼저 stop하고 정리를 확인한 뒤 `theora goal close <goal> "<이유>"`. running Task가 있으면 거부하며 done은 두고 미완료 Task를 닫는다. **닫힘은 완료가 아니다.** |
-| 닫힘 취소 | 닫힌 Task만 `theora task reopen <goal>/<task>` 후 필요한 `theora start <goal>/<task>`. 의존에 따라 ready/pending·attempt 0으로 열지만 미선택이며 자동 실행되지 않는다. 일반 blocked의 재시작과 다르다. |
-| 등록본 수정 | 카드를 `theora goal show <goal>`, 설계 본문을 `theora goal show <goal> --design`으로 각각 읽고 거기서 시작하여 대화의 초안·검토·등록/갱신을 거친다. CLI는 `theora goal update <patch.json>`으로 바꿀 부분만 보낸다. Goal review 시작 뒤 design 변경은 거부되므로 필요하면 닫고 새 Goal로 설계한다. |
+| 일시정지·선택 해제 | `theora stop G-<n>` 또는 `theora stop G-<n>/T-<m>`. 지정 범위만 해제하며 함께 켠 선행까지 자동 정지하지 않는다. 프로젝트 전체 `theora stop`은 자동시작도 OFF로 저장한다. status에서 중단·정리 완료를 확인한다. |
+| 이어 실행 | `theora start G-<n>` 또는 `theora start G-<n>/T-<m>`. 필요한 미완료 선행도 선택한다. start/stop 성공은 요청 접수이지 실제 실행·정리 완료가 아니다. |
+| 닫기 | 실행 중이면 먼저 stop하고 정리를 확인한 뒤 `theora goal close G-<n> "<이유>"`. running Task가 있으면 거부하며 done은 두고 미완료 Task를 닫는다. **닫힘은 완료가 아니다.** |
+| 닫힘 취소 | 닫힌 Task만 `theora task reopen G-<n>/T-<m>` 후 필요한 `theora start G-<n>/T-<m>`. 의존에 따라 ready/pending·attempt 0으로 열지만 미선택이며 자동 실행되지 않는다. 일반 blocked의 재시작과 다르다. |
+| 등록본 수정 | 카드를 `theora goal show G-<n>`, 설계 본문을 `theora goal show G-<n> --design`으로 각각 읽고 거기서 시작하여 대화의 초안·검토·등록/갱신을 거친다. CLI는 `theora goal update <patch.json>`으로 바꿀 부분만 보낸다. Goal review 시작 뒤 design 변경은 거부되므로 필요하면 닫고 새 Goal로 설계한다. |
 
 실행 제어 상세는 [DESIGN §4.4](docs/core/DESIGN.md), 입력·갱신은 [§10](docs/core/DESIGN.md)를 본다. 일반 소모 실패는 엔진의 실패 판단으로 새 attempt를 잇는다. 사람에게 매 오류마다 retry·명령 승인을 요구하지 않는다.
 
@@ -117,9 +117,9 @@ CLI 등록은 현재 자동시작이 ON일 때 새 Task만 선택한다. 위의 
 
 ## 완료 확인
 
-- 콘솔 Goal 카드와 `theora status <goal>`에서 Goal `done` 및 마지막 `goal-review`를 포함한 모든 Task의 `done`을 확인한다. Task 하나인 Goal은 그 Task의 독립 검토가 Goal 검토다. 여러 Task의 최종 검토 PASS는 수정·병합 없이 done일 수도 있다.
+- 콘솔 Goal 카드와 `theora status G-<n>`에서 Goal `done` 및 마지막 Goal 검토 Task를 포함한 모든 Task의 `done`을 확인한다. Task 하나인 Goal은 그 Task의 독립 검토가 Goal 검토다. 여러 Task의 최종 검토 PASS는 수정·병합 없이 done일 수도 있다.
 - 실제 게시 결과는 Task 상세·`MERGED_COMMIT`·성공 merge run 범위와 통합 브랜치 upstream을 대조한다. 사용자 checkout의 ff-only 전진은 별도의 최선 노력이며 자동으로 전진하지 못했다고 게시 실패인 것은 아니다. GitHub issue는 선택적인 사본이므로 그 생성·닫힘만으로 완료를 판단하지 않는다.
-- `theora log <goal>/<task> [--attempt n] [--run id]`, `theora usage <goal>`와 실제 사용자 결과를 확인한다. 등록·설계 검토 PASS·닫힘·검사 없음은 완료나 검사 통과가 아니다. 후보 gate·독립 검토도 착륙 뒤 실제 사용 관찰을 대신하지 않는다.
+- `theora log G-<n>/T-<m> [--attempt n] [--run id]`, `theora usage G-<n>`와 실제 사용자 결과를 확인한다. 등록·설계 검토 PASS·닫힘·검사 없음은 완료나 검사 통과가 아니다. 후보 gate·독립 검토도 착륙 뒤 실제 사용 관찰을 대신하지 않는다.
 
 운영 관찰의 담당·환경·근거와 **확인·실패·미확인** 구별은 [운영 브리프 §4](docs/core/OPERATOR-BRIEF.md#4-사용-확인)를 따른다. UI가 바뀐 Goal의 착륙 뒤 화면 검수도 같은 절에 있다.
 

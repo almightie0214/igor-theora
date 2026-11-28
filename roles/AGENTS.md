@@ -14,7 +14,7 @@ Each skill below is guidance for one situation. When your current step matches a
 
 - Goal은 사용자가 정한 결과이며 로컬 Goal 카드가 정본이다. GitHub issue가 있으면 사본이다.
   Task는 Goal을 구현하는 작업 단위다. Goal 브랜치는 만들지 않는다.
-- Task는 통합 head를 base로 한 `theora/<goal>/<task>/a<n>` 브랜치에서 구현한다.
+- Task는 통합 head를 base로 한 `theora/G-<n>/T-<m>/a<k>` 브랜치에서 구현한다.
 - Task의 범위는 allowed 경로다. 그 밖의 경로는 reviewer가 승인할 때만 바꾼다.
   다음 Task를 미리 구현하지 않고, 같은 원인이 Task 밖에 남아 있으면 후속으로 보고하고 Task를 넓히지 않는다.
 - 사용자 소유 결정(결과·화면·비용·환경·권한)은 질문한다. 파일 루트·lane 소유권·gate·독립 검토는 유지한다.
@@ -39,7 +39,7 @@ Each skill below is guidance for one situation. When your current step matches a
 - 병합 조건은 설정된 gate의 exit 0(또는 gate 정의 파일 없음)과 독립 리뷰 PASS다.
   검증된 Task의 병합·착륙은 엔진이 하며 done은 통합 head에 들어간 상태다.
   agent는 통합 브랜치에 직접 commit·push·병합하지 않는다.
-- Task가 2개 이상인 Goal에는 등록 때 마지막 `goal-review` Task를 덧붙인다.
+- Task가 2개 이상인 Goal에는 등록 때 마지막 Goal 검토 Task(`goal_review`)를 덧붙인다.
   Goal review가 pass면 그 Task를 바로 done으로, 지적이 있으면 같은 Task의 round에서 수정·gate(있으면)·독립 리뷰·병합한다.
 
 ## 결함
