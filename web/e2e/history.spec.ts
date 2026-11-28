@@ -18,9 +18,16 @@ test('history folds its view segments into one menu on a phone without losing th
 });
 
 test('opens completed history, expands a Goal and reads completion and merge metadata in both views', async ({ page }) => {
+  const baseStream = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/events' && url.search === '';
+  });
   await page.goto('/done');
   await expect(page.getByRole('main').getByRole('heading', { name: '작업 이력', exact: true })).toBeVisible();
   await expect(page.getByText('1–1 / 1 Goal')).toBeVisible();
+  // Wait for the initial SSE base snapshot to commit before switching views so a late base revalidation does not shift the table during hover.
+  expect((await baseStream).status()).toBe(200);
+  await expect(page.getByRole('banner').getByRole('button', { name: '엔진 상태 · 엔진 꺼짐', exact: true })).toBeVisible();
   const goal = page.getByRole('row', { name: /실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture/ });
   await expect(goal.getByText('1/4')).toBeVisible();
   await expect(page.locator('tr[data-task]')).toHaveCount(0);
@@ -30,9 +37,15 @@ test('opens completed history, expands a Goal and reads completion and merge met
   const task = page.getByRole('row', { name: /병합을 마친 행이 완료 상태로 보이는지 확인하는 두 번째 Task 제목/ });
   await expect(task.getByText('cccccccccccc')).toBeVisible();
   await expect(task.locator('time')).toBeVisible();
+  const tasksRead = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/project-done' && url.searchParams.get('view') === 'tasks';
+  });
   await page.getByRole('radiogroup', { name: '작업 이력 보기' }).getByText('Task별').click();
+  expect((await tasksRead).status()).toBe(200);
   await expect(page.getByText('1–1 / 1 Task')).toBeVisible();
   await expect(task.getByRole('link')).toHaveAttribute('href', /^\/goal\/theora-uicheck-board\?project=/);
+  await expect(page.getByRole('main').getByRole('status', { name: '불러오는 중…', exact: true })).toHaveCount(0);
   // Wait for SizedTable to finish measuring the remounted Task view so the completed column does not shift out from under the hover cursor.
   const scroll = page.getByRole('region', { name: '작업 이력 표 가로 스크롤', exact: true });
   await expect.poll(() => scroll.evaluate(el => {
