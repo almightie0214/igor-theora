@@ -18,6 +18,9 @@ func specTools(s Spec) []codex.ToolSpec {
 	if s.Web != nil {
 		tools = append(tools, readURLSchema())
 	}
+	if s.GoalChat != nil {
+		tools = append(tools, readGoalChatSchema())
+	}
 	if s.Look != nil && s.Role != "advisor" {
 		tools = append(tools, lookSchema())
 	}

@@ -92,6 +92,7 @@ type Spec struct {
 	CheckTaskAnswers                                  func(context.Context, []TaskAnswer) error
 	Assistant                                         *Assistant
 	Web                                               *WebAccess
+	GoalChat                                          func(context.Context, int64) (string, error)
 	Browser                                           *BrowserAccess
 	MCP                                               *MCPSession
 	MCPScope                                          MCPScope

@@ -1,3 +1,5 @@
+import type { AnswerSource } from '../detail/AnswerSource';
+
 export type DecisionRow = {
   readonly seq: string;
   readonly goal: string;
@@ -15,6 +17,7 @@ export type DecisionHumanAnswer = {
   readonly source_turn?: string;
   readonly body: string;
   readonly at: string;
+  readonly source?: AnswerSource;
 };
 
 export type DecisionHumanQuestion = {

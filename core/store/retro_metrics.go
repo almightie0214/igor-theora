@@ -94,6 +94,9 @@ func (s *Store) RetroMetrics(ctx context.Context, since, until time.Time, shared
 	if err = metrics.readQuestions(ctx, tx); err != nil {
 		return metrics, err
 	}
+	if err = metrics.readAnswerReads(ctx, tx); err != nil {
+		return metrics, err
+	}
 	if err = tx.Commit(); err != nil {
 		return metrics, fmt.Errorf("finish retro snapshot: %w", err)
 	}

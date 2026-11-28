@@ -63,6 +63,9 @@ func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules 
 	if call.Name == "read_url" {
 		return readURLTool(ctx, spec, call.Arguments)
 	}
+	if call.Name == "read_goal_chat" {
+		return readGoalChatTool(ctx, spec, call.Arguments)
+	}
 	if call.Name == "look" {
 		return lookTool(ctx, spec, call.Arguments)
 	}

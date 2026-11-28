@@ -368,3 +368,70 @@ it('reads raw log from the foreign source project rather than the list filter pr
   await screen.findByText(/raw line 1/);
   expect(f.reads.filter(path => path.startsWith('/log/'))).toEqual(['/log/g/t?project=B']);
 });
+it('separates pending chat human original from designer interpretation, handles missing source and tell answers, and preserves expansion and focus', async () => {
+  const f = fixture([run(10, [event(1, 'note', { text: 'waiting' })])]);
+  const chatInput = {
+    id: 71, kind: 'human_answer', question: 64, at: '2026-01-01T00:10:00Z',
+    source_turn: 42, body: '설계자 해석 본문',
+    source: {
+      chat: 7, question: 64, input: 71, from: 40, to: 42,
+      entries: [
+        { turn: 40, role: 'question' as const, text: '질문 원문' },
+        { turn: 42, role: 'human' as const, text: '정확도 위주로 가', attachments: ['spec.txt'] },
+        { turn: 42, role: 'designer' as const, text: '정확도 우선으로 접수했습니다.' },
+      ],
+    },
+  };
+  const goneInput = { id: 72, kind: 'human_answer', question: 65, at: '2026-01-01T00:11:00Z', source_turn: 43, body: '사라진 대화 해석' };
+  const tellInput = { id: 73, kind: 'human_answer', question: 66, at: '2026-01-01T00:12:00Z', body: '직접 tell 답' };
+  f.task({ pending_inputs: [chatInput, goneInput, tellInput] });
+  const { user } = f.mount();
+  await screen.findByText('waiting');
+
+  const pendingRegion = await screen.findByRole('region', { name: '전달 대기' });
+  const chatBtn = within(pendingRegion).getByRole('button', { name: /입력 71 · 사람 답 · 질문 #64/ });
+  const goneBtn = within(pendingRegion).getByRole('button', { name: /입력 72 · 사람 답 · 질문 #65/ });
+  const tellBtn = within(pendingRegion).getByRole('button', { name: /입력 73 · 사람 답 · 질문 #66/ });
+
+  chatBtn.focus();
+  await user.keyboard('{Enter}');
+  expect(chatBtn.getAttribute('aria-expanded')).toBe('true');
+  expect(document.activeElement).toBe(chatBtn);
+
+  // ①② Original block (human data-user + attachment, question & designer labels) is separate from interpretation.
+  const orig = within(pendingRegion).getByRole('region', { name: '사람 원문' });
+  const interp = within(pendingRegion).getByRole('region', { name: '설계자 해석 · 사람 결정 아님' });
+  expect(within(orig).getByText('정확도 위주로 가').closest('[data-user]')).not.toBeNull();
+  expect(within(orig).getByText('spec.txt').closest('[data-user]')).not.toBeNull();
+  expect(within(orig).getByText('Task 질문')).toBeTruthy();
+  expect(within(orig).getByText('설계자')).toBeTruthy();
+  expect(within(orig).getByText('정확도 우선으로 접수했습니다.').closest('[data-user]')).toBeNull();
+  expect(within(interp).getByText('설계자 해석 본문').closest('[data-user]')).toBeNull();
+
+  // ④ Expansion, source rendering and focus survive SSE metadata-only rows.
+  act(() => f.store.rows({ source: 'A', tasks: [{
+    id: 't', goal: 'g', human_questions: [],
+    pending_inputs: [chatInput, goneInput, tellInput].map(({ id, kind, question, at }) => ({ id, kind, question, at })),
+  }] }));
+  expect(chatBtn.getAttribute('aria-expanded')).toBe('true');
+  expect(document.activeElement).toBe(chatBtn);
+  expect(within(orig).getByText('정확도 위주로 가')).toBeTruthy();
+
+  // ③ Missing source turn shows '원문 대화 없음' + interpretation; tell answer shows '사람 답'.
+  await user.click(goneBtn);
+  const originals = within(pendingRegion).getAllByRole('region', { name: '사람 원문' });
+  const interps = within(pendingRegion).getAllByRole('region', { name: '설계자 해석 · 사람 결정 아님' });
+  expect(within(originals[1]).getByText('원문 대화 없음')).toBeTruthy();
+  expect(within(interps[1]).getByText('사라진 대화 해석')).toBeTruthy();
+
+  await user.click(tellBtn);
+  const direct = within(pendingRegion).getByRole('region', { name: '사람 답' });
+  expect(within(direct).getByText('직접 tell 답').closest('[data-user]')).not.toBeNull();
+
+  // Focus falls back to the log scroll container when the focused pending input is delivered.
+  tellBtn.focus();
+  f.task({ pending_inputs: [] });
+  f.tables();
+  await waitFor(() => expect(screen.queryByRole('region', { name: '전달 대기' })).toBeNull());
+  expect(document.activeElement).toBe(region());
+});
