@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ func TestCLINumberOnly(t *testing.T) {
 	t.Run("RejectsEnglishSlugs", checkCLINumberRejectsSlugs)
 	t.Run("BlocksDuplicateGoalRevert", checkCLINumberDuplicateRevert)
 	t.Run("ConcurrentGoalRevert", checkCLINumberConcurrentRevert)
+	t.Run("RejectsEmptyTasksGoalAdd", checkCLINumberRejectsEmptyTasksGoalAdd)
 }
 
 func checkCLINumberRejectsReservedPrefixes(t *testing.T) {
@@ -208,5 +210,30 @@ func checkCLINumberConcurrentRevert(t *testing.T) {
 	designOK(t, err)
 	if len(goals) != 2 {
 		t.Fatalf("expected 2 goals after concurrent revert, got %+v", goals)
+	}
+}
+
+func checkCLINumberRejectsEmptyTasksGoalAdd(t *testing.T) {
+	dir, s := executionTestProject(t)
+	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
+	for i, body := range []string{
+		`{"title":"새 목표","spec":"구현할 결과","tasks":[]}`,
+		`{"title":"새 목표","spec":"구현할 결과"}`,
+	} {
+		cardPath := filepath.Join(t.TempDir(), fmt.Sprintf("empty-%d.json", i))
+		designOK(t, os.WriteFile(cardPath, []byte(body), 0600))
+		code, out, stderr := invoke(t, dir, "goal", "add", cardPath)
+		if code != 2 || out != "" || !strings.Contains(stderr, "tasks_required") {
+			t.Fatalf("CLI goal add empty[%d]: code=%d out=%q stderr=%q", i, code, out, stderr)
+		}
+		resp := consolePost(h, "/goal/add", body)
+		if resp.Code != 400 || !strings.Contains(resp.Body.String(), "tasks_required") {
+			t.Fatalf("HTTP /goal/add empty[%d]: code=%d body=%q", i, resp.Code, resp.Body.String())
+		}
+		goals, err := s.Goals(context.Background())
+		designOK(t, err)
+		if len(goals) != 0 {
+			t.Fatalf("empty-tasks goal add persisted goals: %+v", goals)
+		}
 	}
 }

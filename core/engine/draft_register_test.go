@@ -31,6 +31,7 @@ func TestDraftRegister(t *testing.T) {
 		t.Run(map[bool]string{false: "before-write", true: "after-write"}[after], fixtureBubble(func(t *testing.T) { checkDraftReset(t, after) }))
 	}
 	t.Run("update-omitted-dep", fixtureBubble(checkDraftUpdateOmittedDep))
+	t.Run("new-empty-tasks-rejected", fixtureBubble(checkDraftNewEmptyTasksRejected))
 }
 
 func checkDraftRegistration(t *testing.T, mode string) {
@@ -679,5 +680,45 @@ func checkDraftOmittedDepRegistered(t *testing.T, f *fixture, chat int64, goalID
 	designOK(t, err)
 	if len(drafts) != 1 || drafts[0].GoalID != goalID || drafts[0].RegisteredRevision != 3 {
 		t.Fatalf("registered draft = %+v", drafts)
+	}
+}
+
+func checkDraftNewEmptyTasksRejected(t *testing.T) {
+	f := newDesignFixture(t, nil)
+	clearSelection(t, f)
+	turn := queueDesign(t, f, 0, "빈 Task 초안을 저장해 주세요")
+	var outputs []string
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n > 0 {
+			for i := len(req.Items) - 1; i >= 0; i-- {
+				if req.Items[i].Kind == "function_call_output" {
+					outputs = append(outputs, req.Items[i].Output)
+					break
+				}
+			}
+		}
+		calls := []map[string]any{
+			{"design": "설계", "goal": map[string]any{"title": "새 목표", "spec": "구현할 결과", "tasks": []any{}}},
+			{"design": "설계", "goal": map[string]any{"title": "새 목표", "spec": "구현할 결과"}},
+		}
+		if n < len(calls) {
+			return response(toolCall("save_draft", calls[n])), nil
+		}
+		return response(toolCall("reply", map[string]any{"text": "거부됨"})), nil
+	})
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	if len(outputs) != 2 {
+		t.Fatalf("save_draft outputs = %v", outputs)
+	}
+	for i, out := range outputs {
+		if !strings.HasPrefix(out, "tool_error:") || !strings.Contains(out, "tasks_required") {
+			t.Fatalf("empty-tasks save_draft[%d] = %q, want tasks_required tool_error", i, out)
+		}
+	}
+	drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
+	designOK(t, err)
+	if len(drafts) != 0 {
+		t.Fatalf("rejected empty-tasks draft was persisted: %+v", drafts)
 	}
 }

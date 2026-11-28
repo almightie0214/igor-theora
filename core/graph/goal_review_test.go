@@ -68,3 +68,40 @@ func TestParseDraftGoalSpecOmittedRegistered(t *testing.T) {
 		})
 	}
 }
+
+func TestParseNewAndDraftGoalRequiresTasks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, body string
+	}{
+		{"empty-tasks", `{"title":"새 목표","spec":"구현할 결과","tasks":[]}`},
+		{"omitted-tasks", `{"title":"새 목표","spec":"구현할 결과"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, label := range []string{"new", "draft"} {
+				var err error
+				if label == "new" {
+					_, _, _, err = ParseNewGoalSpec([]byte(tc.body))
+				} else {
+					_, _, _, err = ParseDraftGoalSpec([]byte(tc.body))
+				}
+				var se *SpecError
+				if !errors.As(err, &se) || se.Rule != "tasks_required" || se.Path != "$.tasks" {
+					t.Fatalf("%s(%s): got %v, want SpecError(tasks_required at $.tasks)", label, tc.name, err)
+				}
+			}
+		})
+	}
+	// Existing-Goal update drafts and Goal-only patches remain valid without tasks.
+	for _, body := range []string{
+		`{"id":"G-1","title":"수정 목표","spec":"s","tasks":[]}`,
+		`{"id":"G-1","title":"수정 목표","spec":"s"}`,
+	} {
+		if _, _, _, err := ParseDraftGoalSpec([]byte(body)); err != nil {
+			t.Fatalf("ParseDraftGoalSpec existing goal %s: %v", body, err)
+		}
+	}
+	if _, err := ParseGoalPatch([]byte(`{"id":"G-1","goal":{"title":"수정 목표"}}`)); err != nil {
+		t.Fatalf("ParseGoalPatch goal-only: %v", err)
+	}
+}

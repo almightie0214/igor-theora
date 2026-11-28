@@ -22,6 +22,7 @@ func TestNumericGoalSpecPatchAndSplit(t *testing.T) {
 	t.Run("UnallocatedSelfDepRejected", checkUnallocatedSelfDepRejected)
 	t.Run("ConcurrentRegisterRevertGoalAtomic", checkConcurrentRegisterRevertGoalAtomic)
 	t.Run("UpdateDraftOmittedRegisteredDep", checkUpdateDraftOmittedRegisteredDep)
+	t.Run("EmptyTasksCardRejected", checkEmptyTasksCardRejected)
 }
 
 func checkSchemaNumericAndReservedSeeds(t *testing.T) {
@@ -486,5 +487,21 @@ func assertGoalTaskCountAndEdges(t *testing.T, s *Store, goalID string, wantTask
 		if !slices.Contains(edges, want) {
 			t.Fatalf("missing edge %+v in %+v", want, edges)
 		}
+	}
+}
+
+func checkEmptyTasksCardRejected(t *testing.T) {
+	s := newStore(t)
+	at := time.Date(2026, 11, 28, 5, 0, 0, 0, time.UTC)
+	chat, turn := newDesignChat(t, s, "Empty tasks draft", at)
+	for i, body := range []string{
+		`{"title":"새 목표","spec":"구현할 결과","tasks":[]}`,
+		`{"title":"새 목표","spec":"구현할 결과"}`,
+	} {
+		_, _, _, parseErr := graph.ParseNewGoalSpec([]byte(body))
+		assertSpecErrorRule(t, "ParseNewGoalSpec empty tasks", parseErr, "tasks_required")
+		_, err := tryRegisterDraftBody(t, s, chat, turn, "", body, at.Add(time.Duration(i)*time.Minute))
+		assertSpecErrorRule(t, "RegisterReadyDesign empty tasks", err, "tasks_required")
+		assertGoalCount(t, s, 0)
 	}
 }

@@ -117,18 +117,18 @@ func specPathRune(r rune) bool {
 }
 
 func ParseGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
-	return parseGoalSpec(data, true, false)
+	return parseGoalSpec(data, true, false, false)
 }
 
 func ParseNewGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
-	return parseGoalSpec(data, false, false)
+	return parseGoalSpec(data, false, true, false)
 }
 
 func ParseDraftGoalSpec(data []byte) (Goal, []Task, []Edge, error) {
-	return parseGoalSpec(data, true, true)
+	return parseGoalSpec(data, true, true, true)
 }
 
-func parseGoalSpec(data []byte, allowID, allowOmittedRegistered bool) (Goal, []Task, []Edge, error) {
+func parseGoalSpec(data []byte, allowID, requireNewTasks, allowOmittedRegistered bool) (Goal, []Task, []Edge, error) {
 	fields, err := objectFields(data, "$", []string{"id", "title", "spec", "summary", "defect_of", "related_goals", "design", "tasks"})
 	if err != nil {
 		return Goal{}, nil, nil, err
@@ -152,6 +152,9 @@ func parseGoalSpec(data []byte, allowID, allowOmittedRegistered bool) (Goal, []T
 	var entries []json.RawMessage
 	if err = decodeField(fields, "tasks", "$", &entries); err != nil {
 		return Goal{}, nil, nil, err
+	}
+	if requireNewTasks && goal.ID == "" && len(entries) == 0 {
+		return Goal{}, nil, nil, &SpecError{"tasks_required", "$.tasks", "at least one task is required"}
 	}
 	tasks, edges, paths, err := parseTasks(goal.ID, entries, allowID && goal.ID != "")
 	if err != nil {

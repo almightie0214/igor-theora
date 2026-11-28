@@ -83,8 +83,10 @@ func designGoalUpdate(ctx context.Context, tx *sql.Tx, body []byte, goal string,
 		return nil, nil, err
 	}
 	var defs []map[string]json.RawMessage
-	if err := json.Unmarshal(card["tasks"], &defs); err != nil {
-		return nil, nil, err
+	if rawTasks, ok := card["tasks"]; ok {
+		if err := json.Unmarshal(rawTasks, &defs); err != nil {
+			return nil, nil, err
+		}
 	}
 	ordinalToAdd, addOrdinals, err := designDraftAddOrdinals(tasks, defs, stored)
 	if err != nil {
