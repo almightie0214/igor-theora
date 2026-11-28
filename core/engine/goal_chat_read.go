@@ -65,3 +65,26 @@ func answerEntryLabel(role string) string {
 	}
 	return role
 }
+
+func (e *Engine) laneChatAnswerContext(ctx context.Context, a *attemptState) (string, error) {
+	if a.task.GoalID == "" || a.task.ID == "" {
+		return "", nil
+	}
+	inputs, err := e.deps.Store.TaskChatAnswerInputs(ctx, ref(a.task))
+	if err != nil {
+		return "", err
+	}
+	if len(inputs) == 0 {
+		return "", nil
+	}
+	var b strings.Builder
+	b.WriteString("\n# Goal chat human answers (read-only context)\n\n")
+	writeChatAnswerInputs(&b, inputs)
+	return b.String(), nil
+}
+
+func writeChatAnswerInputs(b *strings.Builder, inputs []store.TaskInput) {
+	for _, input := range inputs {
+		fmt.Fprintf(b, "Task input %d (%s):\n%s\n\n", input.ID, input.Kind, input.Body)
+	}
+}

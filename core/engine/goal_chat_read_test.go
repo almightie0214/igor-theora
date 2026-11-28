@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,8 +20,37 @@ func TestGoalChatBinding(t *testing.T) {
 	t.Parallel()
 	t.Run("role exposure", parallelFixtureBubble(checkGoalChatRoleExposure))
 	t.Run("lane and advisor read owning Goal", parallelFixtureBubble(checkGoalChatChildRuns))
+	t.Run("lane empty, deleted source, and read error", parallelFixtureBubble(checkGoalChatLaneEdgeCases))
 	t.Run("same Goal cross-task and boundaries", parallelFixtureBubble(checkGoalChatScopeAndFormat))
 	t.Run("goal-review reads same Goal answer", parallelFixtureBubble(checkGoalChatGoalReview))
+}
+
+var (
+	goalChatGuidePattern = regexp.MustCompile(`read_goal_chat \{"input": ([0-9]+)\}`)
+	goalIndexPathPattern = regexp.MustCompile("`([^`]+index\\.md)`")
+)
+
+func extractGoalChatInputIDs(t *testing.T, text string) []int64 {
+	t.Helper()
+	matches := goalChatGuidePattern.FindAllStringSubmatch(text, -1)
+	ids := make([]int64, 0, len(matches))
+	for _, m := range matches {
+		id, err := strconv.ParseInt(m[1], 10, 64)
+		if err != nil {
+			t.Fatalf("parse input id %q: %v", m[1], err)
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func extractGoalReviewIndexPath(t *testing.T, packet string) string {
+	t.Helper()
+	match := goalIndexPathPattern.FindStringSubmatch(packet)
+	if len(match) != 2 {
+		t.Fatalf("missing index.md path in packet:\n%s", packet)
+	}
+	return match[1]
 }
 
 type seededGoalChatAnswer struct {
@@ -208,40 +240,60 @@ func checkGoalChatChildRuns(t *testing.T) {
 	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Advise the implementer with read-only tools. ", 180))
 	f.write(".theora/roles/advisor/tools.md", "Use read-only tools and submit_advice.")
 	a := laneAttempt(t, f)
-	seeded := seedGoalChatConversation(t, f, graph.TaskRef{GoalID: "g1", ID: "t1"})
+	t1Ref := graph.TaskRef{GoalID: "g1", ID: "t1"}
+	seeded := seedGoalChatConversation(t, f, t1Ref)
+	// Deliver the first answer to parent so PendingTaskInputs empties it, then add a second undelivered chat answer.
+	designOK(t, f.db.AppendTaskRequest(f.ctx, a.runID, `{"Items":[]}`, []int64{seeded.input}, f.clock.Now()))
+	pendingInput := seedExtraGoalChatAnswer(t, f, t1Ref, "보류된 사람 원문", "설계자 해석: 보류된 두 번째 답", false)
 
-	// Lane run (stored under store.LanesGoal/store.LanesTask) reads owning Goal g1's answer.
+	// Lane discovers input IDs and interpretation directly from its packet without consuming parent delivery state.
 	laneOut := make(chan string, 1)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			if !goalChatToolPresent(req) {
 				return codex.Response{}, fmt.Errorf("lane request lacks read_goal_chat")
 			}
-			return response(toolCall("read_goal_chat", map[string]any{"input": seeded.input})), nil
+			ids := assertPacketHasChatContext(t, req.Items[0].Text,
+				[]string{"# Goal chat human answers (read-only context)", "설계자 해석: 정확도 우선이며 복사는 제외한다", "설계자 해석: 보류된 두 번째 답"},
+				[]string{"Human answer:", "정확도 위주로 가", "속도는 괜찮고 정확도가 중요해", "보류된 사람 원문"},
+			)
+			if len(ids) != 2 {
+				return codex.Response{}, fmt.Errorf("lane discovered ids=%v; want 2", ids)
+			}
+			return response(toolCall("read_goal_chat", map[string]any{"input": ids[0]})), nil
 		}
 		laneOut <- lastToolOutput(req, "read_goal_chat")
 		return writeSubmit("t1.txt", "lane read chat\n"), nil
 	})
-	out, err := f.e.delegate(f.ctx, a, []agent.Lane{{Paths: []string{"t1.txt"}, Brief: "Read chat answer"}}, f.e.settings())
+	out, err := f.e.delegate(f.ctx, a, []agent.Lane{{Paths: []string{"t1.txt"}, Brief: "Implement t1"}}, f.e.settings())
 	if err != nil || strings.HasPrefix(out, "tool_error:") {
 		t.Fatalf("delegate: %s %v", out, err)
 	}
-	gotLane := awaitSignal(t, f.waitCtx, laneOut)
+	assertFormattedGoalChat(t, awaitSignal(t, f.waitCtx, laneOut), seeded)
 	if _, err := joinLanes(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	assertFormattedGoalChat(t, gotLane, seeded)
 	lanes := laneRows(t, f, a.runID)
 	if len(lanes) != 1 || lanes[0].Status != "succeeded" {
 		t.Fatalf("lane rows: %+v", lanes)
 	}
 	assertRunGoalChatReadEvent(t, f, lanes[0].ID, seeded.input, true)
+	// Parent's undelivered answer must remain pending and delivered answer must remain attributed to parent.
+	pending, err := f.db.PendingTaskInputs(f.ctx, a.runID)
+	designOK(t, err)
+	if len(pending) != 1 || pending[0].ID != pendingInput {
+		t.Fatalf("lane changed parent pending inputs: got=%+v want only %d", pending, pendingInput)
+	}
+	assertAdvisorReadsFromRequest(t, f, a, seeded)
+}
 
-	// Advisor child run (stored under store.LanesGoal/store.LanesTask) reads owning Goal g1's answer.
+func assertAdvisorReadsFromRequest(t *testing.T, f *fixture, a *attemptState, seeded seededGoalChatAnswer) {
+	t.Helper()
 	advEvent, err := f.db.RecordDecisionQuestion(f.ctx, a.runID, "Need human original words", "Check source", "", 0, f.clock.Now())
 	designOK(t, err)
 	advRun, err := f.db.StartAdvisor(f.ctx, a.runID, advEvent.Seq, "question", advEvent.Payload, f.clock.Now())
 	designOK(t, err)
+	designOK(t, f.e.reviewDecisions(f.ctx, a))
 	advSpec := f.e.advisorSpec(f.ctx, a, advRun.ID, agent.AdviceRequest{ID: advEvent.Seq, Kind: "question", Body: advEvent.Payload}, f.e.settings())
 	advOut := make(chan string, 1)
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -249,7 +301,11 @@ func checkGoalChatChildRuns(t *testing.T) {
 			if !goalChatToolPresent(req) {
 				return codex.Response{}, fmt.Errorf("advisor request lacks read_goal_chat")
 			}
-			return response(toolCall("read_goal_chat", map[string]any{"input": seeded.input})), nil
+			ids := assertPacketHasChatContext(t, req.Items[0].Text,
+				[]string{"설계자 해석: 정확도 우선이며 복사는 제외한다"},
+				[]string{"Human answer:", "정확도 위주로 가", "속도는 괜찮고 정확도가 중요해"},
+			)
+			return response(toolCall("read_goal_chat", map[string]any{"input": ids[0]})), nil
 		}
 		advOut <- lastToolOutput(req, "read_goal_chat")
 		return response(toolCall("submit_advice", map[string]any{"request_id": advEvent.Seq, "verdict": "answer", "summary": "Checked", "instruction": "Use original words", "reason": "Read source"})), nil
@@ -259,6 +315,108 @@ func checkGoalChatChildRuns(t *testing.T) {
 	}
 	assertFormattedGoalChat(t, awaitSignal(t, f.waitCtx, advOut), seeded)
 	assertRunGoalChatReadEvent(t, f, advRun.ID, seeded.input, true)
+}
+
+func checkGoalChatLaneEdgeCases(t *testing.T) {
+	f := newFixture(t, oneTask(), nil)
+	a := laneAttempt(t, f)
+	// Without chat answers, lane packet must omit the read-only chat answers heading.
+	emptyPacket := make(chan string, 1)
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		emptyPacket <- req.Items[0].Text
+		return writeSubmit("t1.txt", "no answers\n"), nil
+	})
+	out, err := f.e.delegate(f.ctx, a, []agent.Lane{{Paths: []string{"t1.txt"}, Brief: "No answers"}}, f.e.settings())
+	if err != nil || strings.HasPrefix(out, "tool_error:") {
+		t.Fatalf("delegate empty: %s %v", out, err)
+	}
+	if strings.Contains(awaitSignal(t, f.waitCtx, emptyPacket), "# Goal chat human answers") {
+		t.Fatal("empty task added chat answers section to lane")
+	}
+	if _, err := joinLanes(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+
+	// Deleted source turn renders no-longer-stored fallback without leaking human words.
+	seedExtraGoalChatAnswer(t, f, graph.TaskRef{GoalID: "g1", ID: "t1"}, "지워진 원문", "설계자 해석: 삭제 턴", true)
+	gonePacket := make(chan string, 1)
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		gonePacket <- req.Items[0].Text
+		return writeSubmit("t1.txt", "deleted source\n"), nil
+	})
+	out, err = f.e.delegate(f.ctx, a, []agent.Lane{{Paths: []string{"t1.txt"}, Brief: "Deleted source"}}, f.e.settings())
+	if err != nil || strings.HasPrefix(out, "tool_error:") {
+		t.Fatalf("delegate gone: %s %v", out, err)
+	}
+	gotGone := awaitSignal(t, f.waitCtx, gonePacket)
+	requireText(t, gotGone, "# Goal chat human answers (read-only context)", "is no longer stored", "Treat the interpretation as undecided", "설계자 해석: 삭제 턴")
+	for _, forbid := range []string{"Human answer:", "지워진 원문"} {
+		if strings.Contains(gotGone, forbid) {
+			t.Fatalf("deleted source lane packet leaked %q", forbid)
+		}
+	}
+	if _, err := joinLanes(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+
+	// Store read error must propagate from delegate without opening a lane run.
+	beforeCount := len(laneRows(t, f, a.runID))
+	canceled, cancel := context.WithCancel(f.ctx)
+	cancel()
+	if _, err := f.e.delegate(canceled, a, []agent.Lane{{Paths: []string{"t1.txt"}, Brief: "Canceled"}}, f.e.settings()); err == nil {
+		t.Fatal("delegate hid chat answer query error")
+	}
+	if got := len(laneRows(t, f, a.runID)); got != beforeCount {
+		t.Fatalf("failed delegate opened lane runs: got=%d want=%d", got, beforeCount)
+	}
+}
+
+func seedExtraGoalChatAnswer(t *testing.T, f *fixture, ref graph.TaskRef, humanWords, interp string, deleteTurn bool) int64 {
+	t.Helper()
+	ctx, at := f.ctx, f.clock.Now()
+	attempt := ensureRunningAttempt(t, f, ref)
+	parent, err := f.db.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "implement", Attempt: attempt, Round: 1, StartedAt: at})
+	designOK(t, err)
+	ev, err := f.db.RecordDecisionQuestion(ctx, parent, "추가 질문", "추가 결정", "", 0, at)
+	designOK(t, err)
+	adv, err := f.db.StartAdvisor(ctx, parent, ev.Seq, "question", ev.Payload, at)
+	designOK(t, err)
+	advice, err := json.Marshal(map[string]any{"request_id": ev.Seq, "verdict": "human", "summary": "추가 질문", "instruction": "결정해 주세요", "reason": "사용자 소유"})
+	designOK(t, err)
+	designOK(t, f.db.FinishAdvisor(ctx, adv.ID, "succeeded", "", string(advice), at))
+	questions, err := f.db.HumanQuestions(ctx, ref)
+	designOK(t, err)
+	question := questions[len(questions)-1].Seq
+	chat, _, err := f.db.CompleteTaskQuestion(ctx, ref, question, taskContextModel, "sandbox", "추가 질문 본문", at)
+	designOK(t, err)
+	turn, err := f.db.AcceptDesignTurn(ctx, chat, store.DesignTurnInput{Text: humanWords, Model: taskContextModel}, at)
+	designOK(t, err)
+	finishSeedDesignTurn(t, f, chat, turn.ID, turn.EditVersion, "접수했습니다.", []store.TaskAnswer{{Question: question, Text: interp}})
+	if deleteTurn {
+		executionSQL(t, f, fmt.Sprintf(`DELETE FROM design_turns WHERE id=%d`, turn.ID))
+	}
+	inputs, err := f.db.TaskChatAnswerInputs(ctx, ref)
+	designOK(t, err)
+	return inputs[len(inputs)-1].ID
+}
+
+func assertPacketHasChatContext(t *testing.T, text string, wants, forbids []string) []int64 {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in:\n%s", want, text)
+		}
+	}
+	for _, forbid := range forbids {
+		if strings.Contains(text, forbid) {
+			t.Fatalf("leaked %q in:\n%s", forbid, text)
+		}
+	}
+	ids := extractGoalChatInputIDs(t, text)
+	if len(ids) == 0 {
+		t.Fatalf("no read_goal_chat input guidance in:\n%s", text)
+	}
+	return ids
 }
 
 func checkGoalChatScopeAndFormat(t *testing.T) {
@@ -353,34 +511,134 @@ func checkGoalChatScopeAndFormat(t *testing.T) {
 }
 
 func checkGoalChatGoalReview(t *testing.T) {
-	f := newFixture(t, twoReviewTasks(), nil)
-	seededCh := make(chan seededGoalChatAnswer, 1)
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	edges := []graph.Edge{{GoalID: "g1", From: "t1", To: "t2"}}
+	f := newFixture(t, twoReviewTasks(), edges)
+	// Confirm an answer-free Goal review keeps packet and index clean.
+	assertEmptyGoalReviewIndex(t, f)
+
+	var seeded seededGoalChatAnswer
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
-			seededCh <- seedGoalChatConversation(t, f, graph.TaskRef{GoalID: "g1", ID: "t1"})
+			seeded = seedGoalChatConversation(t, f, graph.TaskRef{GoalID: "g1", ID: "t1"})
+			runID, err := strconv.ParseInt(req.RunID, 10, 64)
+			designOK(t, err)
+			designOK(t, f.db.AppendTaskRequest(f.ctx, runID, `{"Items":[]}`, []int64{seeded.input}, f.clock.Now()))
 		}
 		return writeSubmit("t1.txt", "implemented\n"), nil
 	})
-	var seeded seededGoalChatAnswer
-	seen := make(chan string, 1)
-	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	f.provider.set("t2/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
-			seeded = <-seededCh
-			if !goalChatToolPresent(req) {
-				return codex.Response{}, fmt.Errorf("goal-review request lacks read_goal_chat")
-			}
-			return response(toolCall("read_goal_chat", map[string]any{"input": seeded.input})), nil
+			seedExtraGoalChatAnswer(t, f, graph.TaskRef{GoalID: "g1", ID: "t2"}, "지워진 t2 원문", "설계자 해석: t2 삭제 턴", true)
 		}
-		seen <- lastToolOutput(req, "read_goal_chat")
-		return passReview(), nil
+		return writeSubmit("t2.txt", "implemented t2\n"), nil
+	})
+	initialOut, fixLaneOut, fixReviewOut := make(chan string, 1), make(chan string, 1), make(chan string, 1)
+	initialStep, fixReviewStep := 0, 0
+	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if strings.Contains(req.Items[0].Text, "# Goal review\n") {
+			step := initialStep
+			initialStep++
+			return stepGoalReviewReads(t, req, step, false, initialOut, goalFileFindings("t1.txt"))
+		}
+		step := fixReviewStep
+		fixReviewStep++
+		return stepGoalReviewReads(t, req, step, true, fixReviewOut, passPacketReview(req))
+	})
+	fixImplStep, fixLaneStep := 0, 0
+	f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if laneRequestIndex(req) > 0 {
+			step := fixLaneStep
+			fixLaneStep++
+			return stepGoalReviewReads(t, req, step, true, fixLaneOut, writeSubmit("t1.txt", "fixed via lane\n"))
+		}
+		step := fixImplStep
+		fixImplStep++
+		if step == 0 {
+			assertGoalReviewPacketAnswers(t, req.Items[0].Text, true)
+			return response(toolCall("delegate", map[string]any{"lanes": []agent.Lane{{Paths: []string{"t1.txt"}, Brief: "Apply review fix"}}})), nil
+		}
+		return response(toolCall("submit", map[string]any{
+			"summary":      "Apply review fix",
+			"tests_run":    []string{},
+			"dispositions": []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "verified from index and read_goal_chat"}},
+		})), nil
 	})
 	f.done()
-	assertFormattedGoalChat(t, awaitSignal(t, f.waitCtx, seen), seeded)
-	runs := f.runs("goal-review")
-	if len(runs) != 1 || runs[0].Status != "succeeded" {
-		t.Fatalf("goal-review runs: %+v", runs)
+	for _, ch := range []chan string{initialOut, fixLaneOut, fixReviewOut} {
+		assertFormattedGoalChat(t, awaitSignal(t, f.waitCtx, ch), seeded)
 	}
-	assertRunGoalChatReadEvent(t, f, runs[0].ID, seeded.input, true)
+	runs := f.runs("goal-review")
+	initialRuns := runsAt(runs, "goal_review")
+	fixImplRuns := runsAt(runs, "implement")
+	fixReviewRuns := runsAt(runs, "review")
+	if len(initialRuns) != 1 || len(fixImplRuns) != 1 || len(fixReviewRuns) != 1 {
+		t.Fatalf("unexpected goal-review runs: %+v", runs)
+	}
+	fixLanes := laneRows(t, f, fixImplRuns[0].ID)
+	if len(fixLanes) != 1 || fixLanes[0].Status != "succeeded" {
+		t.Fatalf("unexpected goal-review fix lanes: %+v", fixLanes)
+	}
+	assertRunGoalChatReadEvent(t, f, initialRuns[0].ID, seeded.input, true)
+	assertRunGoalChatReadEvent(t, f, fixLanes[0].ID, seeded.input, true)
+	assertRunGoalChatReadEvent(t, f, fixReviewRuns[0].ID, seeded.input, true)
+}
+
+func assertEmptyGoalReviewIndex(t *testing.T, f *fixture) {
+	t.Helper()
+	task := f.task("t1")
+	index, err := f.e.buildGoalReviewIndex(f.ctx, "g1", []goalReviewMerge{{DiffRange: agent.DiffRange{From: f.base, To: f.base}, Task: task, Files: []string{"t1.txt"}}}, "reviewer")
+	designOK(t, err)
+	if strings.Contains(index, "human_answers:") || strings.Contains(index, "read_goal_chat") {
+		t.Fatalf("answer-free goal review index mentioned chat answers:\n%s", index)
+	}
+	data, err := os.ReadFile(extractGoalReviewIndexPath(t, index))
+	designOK(t, err)
+	if strings.Contains(string(data), "### Human answers") {
+		t.Fatalf("answer-free index.md included Human answers:\n%s", data)
+	}
+}
+
+func assertGoalReviewPacketAnswers(t *testing.T, packet string, evidence bool) {
+	t.Helper()
+	wants := []string{"# Task index", "human_answers:", "# How to inspect", "read_goal_chat"}
+	if evidence {
+		wants = append(wants, "# Goal review evidence")
+	}
+	for _, want := range wants {
+		if !strings.Contains(packet, want) {
+			t.Fatalf("goal-review packet missing %q:\n%s", want, packet)
+		}
+	}
+	for _, forbid := range []string{"설계자 해석: 정확도 우선이며 복사는 제외한다", "정확도 위주로 가", "속도는 괜찮고 정확도가 중요해", "지워진 t2 원문", "Human answer:"} {
+		if strings.Contains(packet, forbid) {
+			t.Fatalf("goal-review packet leaked %q:\n%s", forbid, packet)
+		}
+	}
+}
+
+func stepGoalReviewReads(t *testing.T, req codex.Request, step int, evidence bool, out chan<- string, finish codex.Response) (codex.Response, error) {
+	t.Helper()
+	switch step {
+	case 0:
+		if !goalChatToolPresent(req) {
+			return codex.Response{}, fmt.Errorf("request lacks read_goal_chat")
+		}
+		assertGoalReviewPacketAnswers(t, req.Items[0].Text, evidence)
+		return response(toolCall("read_file", map[string]any{"path": extractGoalReviewIndexPath(t, req.Items[0].Text)})), nil
+	case 1:
+		indexOut := lastToolOutput(req, "read_file")
+		ids := assertPacketHasChatContext(t, indexOut,
+			[]string{"### Human answers (read-only context)", "설계자 해석: 정확도 우선이며 복사는 제외한다", "설계자 해석: t2 삭제 턴", "is no longer stored"},
+			[]string{"Human answer:", "정확도 위주로 가", "속도는 괜찮고 정확도가 중요해", "지워진 t2 원문"},
+		)
+		if len(ids) != 1 {
+			return codex.Response{}, fmt.Errorf("expected 1 intact chat input id in index.md, got %v", ids)
+		}
+		return response(toolCall("read_goal_chat", map[string]any{"input": ids[0]})), nil
+	default:
+		out <- lastToolOutput(req, "read_goal_chat")
+		return finish, nil
+	}
 }
 
 func assertFormattedGoalChat(t *testing.T, out string, s seededGoalChatAnswer) {

@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func specMinContextTokens(spec agent.Spec) int {
@@ -100,7 +102,45 @@ func (e *Engine) goalDecisionTaskSet(ctx context.Context, goalID string) (map[st
 	return has, nil
 }
 
-func (e *Engine) renderGoalReviewIndexFile(goalID string, merges []goalReviewMerge, hasDecision map[string]bool) string {
+type goalReviewAnswers struct {
+	byTask map[string][]store.TaskInput
+	extra  []store.GoalTaskInput
+	total  int
+}
+
+func groupGoalReviewAnswers(merges []goalReviewMerge, inputs []store.GoalTaskInput) goalReviewAnswers {
+	merged := make(map[string]bool, len(merges))
+	for _, merge := range merges {
+		merged[merge.Task.ID] = true
+	}
+	grouped := goalReviewAnswers{byTask: make(map[string][]store.TaskInput), total: len(inputs)}
+	for _, item := range inputs {
+		if merged[item.TaskID] {
+			grouped.byTask[item.TaskID] = append(grouped.byTask[item.TaskID], item.TaskInput)
+		} else {
+			grouped.extra = append(grouped.extra, item)
+		}
+	}
+	return grouped
+}
+
+func joinInputIDs(inputs []store.TaskInput) string {
+	ids := make([]string, len(inputs))
+	for i, item := range inputs {
+		ids[i] = strconv.FormatInt(item.ID, 10)
+	}
+	return strings.Join(ids, ",")
+}
+
+func joinGoalInputRefs(inputs []store.GoalTaskInput) string {
+	refs := make([]string, len(inputs))
+	for i, item := range inputs {
+		refs[i] = fmt.Sprintf("%s:%d", item.TaskID, item.ID)
+	}
+	return strings.Join(refs, ",")
+}
+
+func (e *Engine) renderGoalReviewIndexFile(goalID string, merges []goalReviewMerge, hasDecision map[string]bool, answers goalReviewAnswers) string {
 	var allFiles []string
 	for _, merge := range merges {
 		allFiles = append(allFiles, merge.Files...)
@@ -113,13 +153,26 @@ func (e *Engine) renderGoalReviewIndexFile(goalID string, merges []goalReviewMer
 		if hasDecision[task.ID] {
 			fmt.Fprintf(&b, "Decisions: %s\n", e.decisionFilePath(ref(task)))
 		}
+		if taskAnswers := answers.byTask[task.ID]; len(taskAnswers) > 0 {
+			fmt.Fprintf(&b, "Human answers: %s\n", joinInputIDs(taskAnswers))
+		}
 		fmt.Fprintf(&b, "\nSpec:\n%s\n\nFiles:\n%s\n", task.Spec, strings.Join(merge.Files, "\n"))
+		if taskAnswers := answers.byTask[task.ID]; len(taskAnswers) > 0 {
+			b.WriteString("\n### Human answers (read-only context)\n\n")
+			writeChatAnswerInputs(&b, taskAnswers)
+		}
+	}
+	if len(answers.extra) > 0 {
+		b.WriteString("\n# Other Human answers (read-only context)\n\n")
+		for _, item := range answers.extra {
+			fmt.Fprintf(&b, "Task %s / Task input %d (%s):\n%s\n\n", item.TaskID, item.ID, item.Kind, item.Body)
+		}
 	}
 	return b.String()
 }
 
-func (e *Engine) publishGoalReviewIndex(goalID string, merges []goalReviewMerge, hasDecision map[string]bool) (string, error) {
-	content := e.renderGoalReviewIndexFile(goalID, merges, hasDecision)
+func (e *Engine) publishGoalReviewIndex(goalID string, merges []goalReviewMerge, hasDecision map[string]bool, answers goalReviewAnswers) (string, error) {
+	content := e.renderGoalReviewIndexFile(goalID, merges, hasDecision, answers)
 	return e.publishGoalArtifact("goal-review", goalID, "index.md", ".index-*", content)
 }
 
@@ -138,7 +191,12 @@ func (e *Engine) buildGoalReviewIndex(ctx context.Context, goalID string, merges
 	if err != nil {
 		return "", err
 	}
-	indexPath, err := e.publishGoalReviewIndex(goalID, merges, hasDecision)
+	answerInputs, err := e.deps.Store.GoalChatAnswerInputs(ctx, goalID)
+	if err != nil {
+		return "", err
+	}
+	answers := groupGoalReviewAnswers(merges, answerInputs)
+	indexPath, err := e.publishGoalReviewIndex(goalID, merges, hasDecision, answers)
 	if err != nil {
 		return "", err
 	}
@@ -150,9 +208,18 @@ func (e *Engine) buildGoalReviewIndex(ctx context.Context, goalID string, merges
 		if hasDecision[task.ID] {
 			fmt.Fprintf(&b, " | decisions: %s", e.decisionFilePath(ref(task)))
 		}
+		if taskAnswers := answers.byTask[task.ID]; len(taskAnswers) > 0 {
+			fmt.Fprintf(&b, " | human_answers: %s", joinInputIDs(taskAnswers))
+		}
 		b.WriteByte('\n')
 	}
+	if len(answers.extra) > 0 {
+		fmt.Fprintf(&b, "- other human_answers: %s\n", joinGoalInputRefs(answers.extra))
+	}
 	fmt.Fprintf(&b, "\n# How to inspect\n\n%s\n- Task 결정 기록: 색인에 표시된 `decisions:` 경로를 `read_file`로 읽는다.\n- Task 사양·바뀐 파일 목록: `read_file`로 `%s`를 읽는다(필요하면 `offset`·`limit` 사용).\n", goalInspectDiffGuide(role), indexPath)
+	if answers.total > 0 {
+		fmt.Fprintf(&b, "- Goal 대화 사람 답(설계자 해석·원천 위치): `read_file`로 `%s`의 `Human answers` 절을 읽고, 사람 원문은 `read_goal_chat`으로 확인한다.\n", indexPath)
+	}
 	return b.String(), nil
 }
 

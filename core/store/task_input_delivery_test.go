@@ -31,6 +31,7 @@ func TestTaskInputDelivery(t *testing.T) {
 		{"pending display chat answer sources and board metadata", checkInputDisplayAnswerSources},
 		{"pending display read errors", checkInputDisplayErrors},
 		{"release task inputs by run list", checkReleaseTaskInputsList},
+		{"task and goal chat answer history reads", checkChatAnswerInputReaders},
 	} {
 		t.Run(row.name, row.check)
 	}
@@ -670,5 +671,121 @@ func checkInputDisplayAnswerSources(t *testing.T) {
 				t.Fatalf("%s pending:\n got=%+v\nwant=%+v", mode, detail, []TaskInputState{want})
 			}
 		})
+	}
+}
+
+func checkChatAnswerInputReaders(t *testing.T) {
+	s := newStore(t)
+	ctx, at := t.Context(), designAt()
+	designError(t, s.AddGoal(ctx, graph.Goal{ID: "g", Title: "Goal", Spec: "Spec"}, []graph.Task{
+		{GoalID: "g", ID: "a", Title: "A", Spec: "A", Status: graph.ReadyStatus},
+		{GoalID: "g", ID: "b", Title: "B", Spec: "B", Status: graph.ReadyStatus},
+	}, nil), nil)
+	refA := graph.TaskRef{GoalID: "g", ID: "a"}
+	moveTask(t, s, refA, graph.Event{Kind: graph.AttemptStarted})
+	runA := startInputRun(t, s, refA)
+	qA := seedTaskHumanQuestion(t, s, runA, refA, "질문 A")
+	chatID, qTurnA, srcTurnA := seedChatAnswerForTask(t, s, refA, qA, "원문 A", "해석 A", false)
+	// Also add a plain tell on g/a and a direct Tell human_answer on g/b, plus a second chat answer on g/b (deleted turn).
+	designError(t, s.Tell(ctx, refA, "일반 tell", "human"), nil)
+	refB := graph.TaskRef{GoalID: "g", ID: "b"}
+	moveTask(t, s, refB, graph.Event{Kind: graph.AttemptStarted})
+	runB := startInputRun(t, s, refB)
+	_ = seedTaskHumanQuestion(t, s, runB, refB, "질문 B1")
+	designError(t, s.Tell(ctx, refB, "직접 tell 답", "human"), nil)
+	qB2 := seedTaskHumanQuestion(t, s, runB, refB, "질문 B2")
+	_, _, srcTurnB := seedChatAnswerForTask(t, s, refB, qB2, "원문 B", "해석 B", true)
+	// Add a second Goal with its own chat answer to confirm Goal isolation.
+	designError(t, s.AddGoal(ctx, graph.Goal{ID: "g2", Title: "Other", Spec: "Other"}, []graph.Task{{GoalID: "g2", ID: "x", Title: "X", Spec: "X", Status: graph.ReadyStatus}}, nil), nil)
+	refX := graph.TaskRef{GoalID: "g2", ID: "x"}
+	moveTask(t, s, refX, graph.Event{Kind: graph.AttemptStarted})
+	runX := startInputRun(t, s, refX)
+	qX := seedTaskHumanQuestion(t, s, runX, refX, "다른 Goal 질문")
+	seedChatAnswerForTask(t, s, refX, qX, "원문 X", "해석 X", false)
+
+	// Before delivery: read-only readers return chat answers without consuming delivered_run.
+	taskBefore, err := s.TaskChatAnswerInputs(ctx, refA)
+	designError(t, err, nil)
+	if len(taskBefore) != 1 || taskBefore[0].Kind != "human_answer" {
+		t.Fatalf("task chat answers before delivery=%+v", taskBefore)
+	}
+	wantsA, forbidsA := expectedInputProjection("chat", chatID, qTurnA, srcTurnA, taskBefore[0].ID, "원문 A", "해석 A")
+	assertInputProjection(t, taskBefore[0].Body, wantsA, forbidsA)
+	pendingA, err := s.PendingTaskInputs(ctx, runA)
+	designError(t, err, nil)
+	if len(pendingA) != 2 {
+		t.Fatalf("read-only chat answer query changed pending inputs: %+v", pendingA)
+	}
+	// Deliver g/a's chat answer; PendingTaskInputs empties it while Task/Goal readers still return it.
+	designError(t, s.AppendTaskRequest(ctx, runA, `{}`, []int64{taskBefore[0].ID}, at), nil)
+	taskAfter, err := s.TaskChatAnswerInputs(ctx, refA)
+	designError(t, err, nil)
+	if !reflect.DeepEqual(taskAfter, taskBefore) {
+		t.Fatalf("delivered task chat answers changed: got=%+v want=%+v", taskAfter, taskBefore)
+	}
+	goalAnswers, err := s.GoalChatAnswerInputs(ctx, "g")
+	designError(t, err, nil)
+	if len(goalAnswers) != 2 || goalAnswers[0].TaskID != "a" || goalAnswers[1].TaskID != "b" || !reflect.DeepEqual(goalAnswers[0].TaskInput, taskBefore[0]) {
+		t.Fatalf("goal chat answers=%+v", goalAnswers)
+	}
+	wantsB, forbidsB := expectedInputProjection("gone", 0, 0, srcTurnB, goalAnswers[1].ID, "원문 B", "해석 B")
+	assertInputProjection(t, goalAnswers[1].Body, wantsB, forbidsB)
+	checkGoalChatAnswerPlan(t, s)
+}
+
+func seedTaskHumanQuestion(t *testing.T, s *Store, run int64, ref graph.TaskRef, summary string) int64 {
+	t.Helper()
+	ctx, at := t.Context(), designAt()
+	q, err := s.RecordDecisionQuestion(ctx, run, summary, summary, "", 0, at)
+	designError(t, err, nil)
+	child, err := s.StartAdvisor(ctx, run, q.Seq, "question", q.Payload, at)
+	designError(t, err, nil)
+	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","summary":%q,"instruction":"답변","reason":"사용자 결정"}`, q.Seq, summary)
+	designError(t, s.FinishAdvisor(ctx, child.ID, "succeeded", "", result, at), nil)
+	var id int64
+	designError(t, s.db.QueryRow(`SELECT id FROM human_questions WHERE advisor_run=? AND goal_id=? AND task_id=?`, child.ID, ref.GoalID, ref.ID).Scan(&id), nil)
+	return id
+}
+
+func seedChatAnswerForTask(t *testing.T, s *Store, ref graph.TaskRef, question int64, humanWords, body string, deleteTurn bool) (chat, qTurn, srcTurn int64) {
+	t.Helper()
+	ctx, at := t.Context(), designAt()
+	var err error
+	chat, qTurn, err = s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+	designError(t, err, nil)
+	turn, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: humanWords}, at)
+	designError(t, err, nil)
+	designRun := claimAnswerSourceTurn(t, s, chat, turn.ID, turn.EditVersion)
+	completeTaskAnswer(t, s, turn.ID, designRun, question, body)
+	designError(t, s.FinishRun(ctx, designRun, "succeeded", "", "", at), nil)
+	if deleteTurn {
+		_, err = s.db.Exec(`DELETE FROM design_turns WHERE id=?`, turn.ID)
+		designError(t, err, nil)
+	}
+	return chat, qTurn, turn.ID
+}
+
+func checkGoalChatAnswerPlan(t *testing.T, s *Store) {
+	t.Helper()
+	rows, err := s.db.Query(`EXPLAIN QUERY PLAN SELECT i.task_id,i.id,i.kind,` + taskInputBodyExpr + taskInputFrom + `WHERE i.goal_id='g' AND i.kind='human_answer' AND i.source_turn IS NOT NULL ORDER BY i.id`)
+	designError(t, err, nil)
+	defer rows.Close()
+	var plans strings.Builder
+	for rows.Next() {
+		var id, parent, unused int
+		var plan string
+		designError(t, rows.Scan(&id, &parent, &unused, &plan), nil)
+		fmt.Fprintln(&plans, plan)
+	}
+	designError(t, rows.Err(), nil)
+	for _, want := range []string{
+		"SEARCH i USING INDEX task_inputs_task",
+		"SEARCH q USING INTEGER PRIMARY KEY",
+		"SEARCH answer USING INTEGER PRIMARY KEY",
+		"SEARCH qturn USING INDEX task_chat_question",
+	} {
+		if !strings.Contains(plans.String(), want) {
+			t.Errorf("goal chat answer plan missing %q: %s", want, plans.String())
+		}
 	}
 }
