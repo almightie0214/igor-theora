@@ -79,6 +79,7 @@ func caseRepositoryGateDefinition(t *testing.T) {
 	t.Run("test_config", func(t *testing.T) { checkRepositoryTestConfig(t, definition) })
 	t.Run("test_partition", func(t *testing.T) { checkRepositoryTestPartition(t, definition) })
 	t.Run("sources", func(t *testing.T) { checkRepositorySources(t, definition) })
+	t.Run("fixture_readers", func(t *testing.T) { checkRepositoryFixtureReaders(t, definition) })
 }
 
 // Gate path patterns match one segment with path.Match, which has no brace alternatives.
@@ -242,6 +243,94 @@ func checkRepositorySources(t *testing.T, definition config.Gate) {
 			t.Errorf("excluded source reached the graph: %s", d.ID)
 		}
 	}
+}
+
+//theora:reads go.mod core/fileio/*.go core/gate/*.go core/gate/testdata/pytest-wheels/**
+func checkRepositoryFixtureReaders(t *testing.T, definition config.Gate) {
+	baseDir, candDir, cacheDir := t.TempDir(), t.TempDir(), t.TempDir()
+	wheelRel := copyRepositoryGateFixture(t, baseDir)
+	copyRepositoryGateFixture(t, candDir)
+	baseGraph, err := BuildGraph(t.Context(), baseDir, cacheDir, definition, PreparedLinks{}, codegraph.BuildOptions{})
+	if err != nil {
+		t.Fatalf("build base graph: %v", err)
+	}
+	manifestRel := "core/gate/testdata/pytest-wheels/manifest.json"
+	wantBoth := []string{"core/gate::TestStructuredRunnerCompleteness", "core/gate::TestStructuredRunners"}
+	for _, tc := range []struct {
+		name, rel string
+		mutate    func(string)
+		want      []string
+	}{
+		{"manifest_modified", manifestRel, func(p string) { designOK(t, os.WriteFile(p, []byte(`{"wheels":[]}`), 0o600)) }, wantBoth},
+		{"manifest_deleted", manifestRel, func(p string) { designOK(t, os.Remove(p)) }, wantBoth},
+		{"wheel_modified", wheelRel, func(p string) { designOK(t, os.WriteFile(p, []byte("mutated-wheel"), 0o600)) }, wantBoth},
+		{"wheel_deleted", wheelRel, func(p string) { designOK(t, os.Remove(p)) }, wantBoth},
+		{"vitest_package_modified", "web/package.json", nil, wantBoth},
+		{"unrelated_testdata", "core/claude/testdata/text.sse", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.mutate != nil {
+				target := filepath.Join(candDir, filepath.FromSlash(tc.rel))
+				orig, err := os.ReadFile(target)
+				designOK(t, err)
+				t.Cleanup(func() { designOK(t, os.WriteFile(target, orig, 0o600)) })
+				tc.mutate(target)
+			}
+			opts, err := SelectTests(t.Context(), TestSelection{
+				Root: candDir, CacheDir: cacheDir, Definition: definition, Changes: []string{tc.rel},
+				BaseGraph: func(context.Context) (*codegraph.Graph, error) { return baseGraph, nil },
+			})
+			if err != nil {
+				t.Fatalf("SelectTests(%s): %v", tc.rel, err)
+			}
+			got := caseIDs(opts[0])
+			if opts[0].All || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("SelectTests(%s) = All:%t Skip:%q Cases:%v; want %v", tc.rel, opts[0].All, opts[0].Skip, got, tc.want)
+			}
+		})
+	}
+}
+
+func copyRepositoryGateFixture(t *testing.T, dst string) string {
+	t.Helper()
+	root := repoRoot()
+	copyRepoFile(t, filepath.Join(root, "go.mod"), filepath.Join(dst, "go.mod"))
+	copyRepoGoDir(t, filepath.Join(root, "core", "fileio"), filepath.Join(dst, "core", "fileio"), false)
+	copyRepoGoDir(t, filepath.Join(root, "core", "gate"), filepath.Join(dst, "core", "gate"), true)
+	wheelDir := filepath.Join(root, "core", "gate", "testdata", "pytest-wheels")
+	dstWheelDir := filepath.Join(dst, "core", "gate", "testdata", "pytest-wheels")
+	copyRepoFile(t, filepath.Join(wheelDir, "manifest.json"), filepath.Join(dstWheelDir, "manifest.json"))
+	entries, err := os.ReadDir(wheelDir)
+	designOK(t, err)
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".whl") {
+			copyRepoFile(t, filepath.Join(wheelDir, entry.Name()), filepath.Join(dstWheelDir, entry.Name()))
+			return "core/gate/testdata/pytest-wheels/" + entry.Name()
+		}
+	}
+	t.Fatalf("no .whl file under %s", wheelDir)
+	return ""
+}
+
+func copyRepoGoDir(t *testing.T, srcDir, dstDir string, includeTests bool) {
+	t.Helper()
+	entries, err := os.ReadDir(srcDir)
+	designOK(t, err)
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || (!includeTests && strings.HasSuffix(name, "_test.go")) {
+			continue
+		}
+		copyRepoFile(t, filepath.Join(srcDir, name), filepath.Join(dstDir, name))
+	}
+}
+
+func copyRepoFile(t *testing.T, src, dst string) {
+	t.Helper()
+	data, err := os.ReadFile(src)
+	designOK(t, err)
+	designOK(t, os.MkdirAll(filepath.Dir(dst), 0o755))
+	designOK(t, os.WriteFile(dst, data, 0o600))
 }
 
 func repoGoFunc(pkg, name, body string) string {

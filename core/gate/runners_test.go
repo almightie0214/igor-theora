@@ -1,4 +1,3 @@
-//theora:reads web/package.json web/package-lock.json
 package gate
 
 import (
@@ -23,6 +22,7 @@ func repoRoot() string {
 	return root
 }
 
+//theora:reads web/package.json web/package-lock.json
 func findVitestNodeModules(t *testing.T) string {
 	t.Helper()
 	root := repoRoot()
@@ -86,6 +86,7 @@ func findHostPython(t *testing.T) string {
 	return ""
 }
 
+//theora:reads core/gate/testdata/pytest-wheels/**
 func pytestWheelDir(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(repoRoot(), "core", "gate", "testdata", "pytest-wheels")
