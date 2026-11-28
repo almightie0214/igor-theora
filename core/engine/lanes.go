@@ -104,6 +104,10 @@ func (e *Engine) delegate(ctx context.Context, a *attemptState, lanes []agent.La
 	if cliChain(s.Roles.Implementer.Provider, s.Roles.Implementer.Fallback) || cliChain(model.Provider, model.Fallback) {
 		return "tool_error: delegate is unavailable with CLI targets in the implementer chain", nil
 	}
+	answers, err := e.laneChatAnswerContext(ctx, a)
+	if err != nil {
+		return "", err
+	}
 	var opened []*laneState
 	var specs []agent.Spec
 	for i, lane := range lanes {
@@ -119,7 +123,9 @@ func (e *Engine) delegate(ctx context.Context, a *attemptState, lanes []agent.La
 		note, _ := json.Marshal(map[string]any{"lane": map[string]any{"parent": a.runID, "goal": a.task.GoalID, "task": a.task.ID, "index": i + 1, "paths": lane.Paths}})
 		state := &laneState{index: i + 1, runID: id, paths: append([]string(nil), lane.Paths...), note: note, done: make(chan struct{})}
 		opened = append(opened, state)
-		specs = append(specs, e.laneSpec(ctx, a, state, lanes, s))
+		spec := e.laneSpec(ctx, a, state, lanes, s)
+		spec.Packet += answers
+		specs = append(specs, spec)
 	}
 	// No lane goroutine sees attemptState. All specs and run rows exist first.
 	a.lanes = append(a.lanes, opened...)
@@ -143,10 +149,14 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	}
 	packet.Lane = &agent.LanePacket{Index: lane.index, Count: len(lanes), Brief: lanes[lane.index-1].Brief, Paths: lane.paths, Others: others}
 	spec.Packet = agent.BuildPacket(packet)
+	if a.task.ID == "goal-review" && a.goalAssetText != "" {
+		spec.Packet += a.goalAssetText
+	}
 	fillAllowed(&spec, lane.paths)
 	spec.Locked = func(rel string) bool { return !graph.CoversPath(lane.paths, rel) }
 	spec.Prior, spec.RoundMessage, spec.PriorTarget, spec.PriorFindings = nil, "", codex.TargetAccount{}, 0
 	spec.Images, spec.RoundImages = nil, nil
+	spec.TaskInputs, spec.TaskRequest = nil, nil
 	spec.CheckSubmit, spec.SubmitNotice, spec.Delegate, spec.Join, spec.Close = nil, nil, nil, nil, nil
 	spec.Lane = true
 	spec.Limits = agent.Limits{CompactionPercent: s.Limits.CompactionPercent, NoProgressWindow: s.Limits.NoProgressWindow, RunTimeout: s.Limits.RunTimeout}
