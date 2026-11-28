@@ -1,19 +1,30 @@
 {
-  "compare": ["compare.spec.ts"],
-  "history": ["history.spec.ts"],
-  "projects": ["projects.spec.ts"],
-  "settings": [
-    "settings.spec.ts",
-    "accounts.spec.ts",
-    "assistant.spec.ts",
-    "roles-models.spec.ts"
-  ],
-  "usage": ["usage.spec.ts"],
-  "workspace": [
-    "workspace.spec.ts",
-    "chat.spec.ts",
-    "chat-choice.spec.ts",
-    "chat-compose.spec.ts",
-    "log.spec.ts"
-  ]
+  "accounts.spec.ts": ["accounts"],
+  "assistant.spec.ts": ["assistant"],
+  "board-goal.spec.ts": ["board", "log", "workspace"],
+  "board.spec.ts": ["board", "boot", "log"],
+  "boot.spec.ts": ["boot", "usage", "workspace"],
+  "chat-choice.spec.ts": ["workspace"],
+  "chat-compose.spec.ts": ["boot", "workspace"],
+  "chat.spec.ts": ["workspace"],
+  "chunks.spec.ts": ["accounts", "board", "boot", "graph", "projects", "settings", "theme", "usage", "workspace"],
+  "compare.spec.ts": ["compare"],
+  "decisions.spec.ts": ["board", "decisions", "log"],
+  "detail-return.spec.ts": ["board", "log", "workspace"],
+  "detail.spec.ts": ["log", "workspace"],
+  "gestures.spec.ts": ["boot", "gestures", "usage"],
+  "graph.spec.ts": ["graph", "log", "usage"],
+  "header.spec.ts": ["board", "boot"],
+  "history.spec.ts": ["history", "log"],
+  "inbox.spec.ts": ["accounts", "board", "boot", "inbox", "settings"],
+  "log.spec.ts": ["log", "workspace"],
+  "parity.spec.ts": ["workspace"],
+  "projects.spec.ts": ["projects"],
+  "push.spec.ts": ["boot", "push", "workspace"],
+  "roles-models.spec.ts": ["roles-models"],
+  "settings.spec.ts": ["accounts", "push", "settings"],
+  "shell.spec.ts": ["board", "boot", "decisions", "projects", "usage", "workspace"],
+  "theme.spec.ts": ["boot", "theme"],
+  "usage.spec.ts": ["usage"],
+  "workspace.spec.ts": ["workspace"]
 }

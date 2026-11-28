@@ -1,23 +1,16 @@
-import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, posix, relative, resolve } from 'node:path';
+import { spawn } from 'node:child_process';
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   buildWebGraph,
   findUncoveredTestOnlyFiles,
-  hasTopLevelSideEffects,
-  isBrowserTest,
   isMarkdown,
   isRegularFile,
-  isSpecFile,
-  isTestOnlyPathName,
-  matchGlobList,
-  matchGlobPattern,
   matchesTestOnlyGlobs,
   normalizeRepoPath,
   repoFileExists,
   repoRoot,
-  screenOf,
   toPosix,
   webDir,
 } from './gate-graph.mjs';
@@ -25,19 +18,12 @@ import {
 export {
   buildWebGraph,
   findUncoveredTestOnlyFiles,
-  hasTopLevelSideEffects,
-  isBrowserTest,
   isMarkdown,
   isRegularFile,
-  isSpecFile,
-  isTestOnlyPathName,
-  matchGlobList,
-  matchGlobPattern,
   matchesTestOnlyGlobs,
   normalizeRepoPath,
   repoFileExists,
   repoRoot,
-  screenOf,
   toPosix,
   webDir,
 };
@@ -46,6 +32,7 @@ export const E2E_JUNIT_REL = 'test-results/junit/e2e.xml';
 
 // Both embedded bundles npm run build writes: the console shell and the TS declaration analyzer.
 export const WEB_BUILD_OUTPUTS = ['cmd/theora/console/dist/index.html', 'core/codegraph/dist/ts_analyzer.mjs'];
+const TS_ANALYZER_OUTPUT = WEB_BUILD_OUTPUTS[1];
 
 const FULL_TRIGGER_FILES = new Set([
   'theora.gate.json', 'theora.check.json',
@@ -90,76 +77,6 @@ export function normalizeFailureText(text) {
     .replace(RE_ELAPSED, '<dur>');
 }
 
-export function parseConcatenatedJSON(text) {
-  const objects = [];
-  let depth = 0, start = -1, inString = false, escaped = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (inString) {
-      escaped = !escaped && ch === '\\';
-      if (!escaped && ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    else if (ch === '{') {
-      if (depth === 0) start = i;
-      depth++;
-    } else if (ch === '}' && --depth === 0 && start >= 0) {
-      objects.push(JSON.parse(text.slice(start, i + 1)));
-      start = -1;
-    }
-  }
-  return objects;
-}
-
-function addGoPackageFiles(pkg, rootDir, out) {
-  if (!pkg.Module?.Main || !pkg.Dir) return;
-  const relDir = toPosix(relative(rootDir, pkg.Dir)) || '.';
-  const joinRel = file => (relDir === '.' ? toPosix(file) : posix.join(relDir, toPosix(file)));
-  out.pkgDirs.add(relDir);
-  for (const file of [...(pkg.GoFiles ?? []), ...(pkg.EmbedFiles ?? [])]) out.files.add(joinRel(file));
-  for (const pattern of pkg.EmbedPatterns ?? []) {
-    const clean = toPosix(pattern).replace(/^all:/, '').replace(/^\.\//, '').replace(/\/+$/, '');
-    if (!clean || clean === '.') {
-      out.embedPatterns.push(relDir === '.' ? '**' : `${relDir}/**`);
-      continue;
-    }
-    const full = joinRel(clean);
-    out.embedPatterns.push(full, `${full}/**`);
-  }
-}
-
-export function loadGoDeps(rootDir = repoRoot) {
-  const stdout = execFileSync('go', ['list', '-deps', '-json', './cmd/theora'], {
-    cwd: rootDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
-  });
-  const out = { files: new Set(), pkgDirs: new Set(), embedPatterns: [] };
-  for (const pkg of parseConcatenatedJSON(stdout)) addGoPackageFiles(pkg, rootDir, out);
-  return out;
-}
-
-function normalizeOwnerSpec(spec) {
-  const clean = normalizeRepoPath(spec);
-  return clean.startsWith('web/e2e/') ? clean : posix.join('web/e2e', clean);
-}
-
-export function loadE2EOwners(rootDir = repoRoot) {
-  const ownersPath = resolve(rootDir, 'web/e2e/owners.json');
-  if (!isRegularFile(ownersPath)) return {};
-  const raw = JSON.parse(readFileSync(ownersPath, 'utf8'));
-  const normalized = {};
-  for (const [screen, specs] of Object.entries(raw)) {
-    if (Array.isArray(specs)) normalized[screen] = specs.map(normalizeOwnerSpec);
-  }
-  return normalized;
-}
-
-export function listE2ESpecs(graph) {
-  return [...graph.allFiles].filter(isSpecFile).sort();
-}
-
-const defaultFileExists = repoFileExists;
-
 function nonMarkdownChanges(input) {
   const modified = input.modified.filter(p => !isMarkdown(p));
   const deleted = input.deleted.filter(p => !isMarkdown(p));
@@ -167,142 +84,11 @@ function nonMarkdownChanges(input) {
 }
 
 export function planLint(input, options = {}) {
-  const fileExists = options.fileExists ?? defaultFileExists;
+  const fileExists = options.fileExists ?? repoFileExists;
   const { modified, all } = nonMarkdownChanges(input);
   if (all.some(isFullTrigger)) return { mode: 'all', files: ['.'] };
   const files = [...new Set(modified.filter(p => p.startsWith('web/') && fileExists(p)).map(p => p.slice(4)))];
   return files.length === 0 ? { mode: 'skip', files: [] } : { mode: 'files', files };
-}
-
-function isWebE2ECandidate(filePath, graph) {
-  if (isFullTrigger(filePath)) return true;
-  if (filePath === 'web/index.html' || filePath === 'web/fixture-proxy.ts' || filePath.startsWith('web/public/')) return true;
-  if (filePath.startsWith('web/e2e/') && !isBrowserTest(filePath)) return true;
-  if (graph.lazyGlobs?.some(g => matchGlobList(g.patterns, filePath))) return true;
-  if (!filePath.startsWith('web/src/')) return false;
-  if (graph.appReachable.has(filePath)) return true;
-  return !graph.testOnlySrcFiles.has(filePath) && !isTestOnlyPathName(filePath);
-}
-
-function isGoE2ECandidate(filePath, goDeps, fileExists) {
-  if (filePath === 'go.mod' || filePath === 'go.sum' || goDeps.files.has(filePath)) return true;
-  if (fileExists(filePath)) return false;
-  if (filePath.endsWith('.go') && !filePath.endsWith('_test.go') && goDeps.pkgDirs.has(posix.dirname(filePath))) return true;
-  return goDeps.embedPatterns.some(p => matchGlobPattern(p, filePath));
-}
-
-function isScreenContained(filePath, screen, reverseImports) {
-  const routeFile = `web/src/screens/${screen}/route.tsx`;
-  const visited = new Set([filePath]);
-  const queue = [filePath];
-  while (queue.length > 0) {
-    const cur = queue.shift();
-    for (const imp of reverseImports.get(cur) ?? []) {
-      if (screenOf(imp) === screen) {
-        if (!visited.has(imp)) { visited.add(imp); queue.push(imp); }
-      } else if (!(imp === 'web/src/app/App.tsx' && cur === routeFile)) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
-function isGraphNarrowable(filePath, graph) {
-  if (!graph.appReachable.has(filePath)) return false;
-  if (graph.sideEffectFiles.has(filePath) || graph.opaqueImportFiles.has(filePath)) return false;
-  if (graph.routeDirectImports.has(filePath) || graph.globalRegistryTargets.has(filePath)) return false;
-  if (graph.lazyGlobReachable?.has(filePath)) return false;
-  return !graph.lazyGlobs?.some(g => matchGlobList(g.patterns, filePath));
-}
-
-function narrowScreenForFile(filePath, graph, owners, fileExists) {
-  const isTsSource = (filePath.endsWith('.ts') || filePath.endsWith('.tsx')) && !filePath.endsWith('.d.ts');
-  if (!fileExists(filePath) || !isTsSource) return null;
-  const screen = screenOf(filePath);
-  if (!screen || !owners[screen]?.length || !isGraphNarrowable(filePath, graph)) return null;
-  return isScreenContained(filePath, screen, graph.appReverseImports) ? screen : null;
-}
-
-function collectE2EUnitSpecs(units, fileExists) {
-  const specs = new Set();
-  for (const unit of units) {
-    if (isMarkdown(unit)) continue;
-    if (!isSpecFile(unit)) return { fullReason: unit, specs };
-    if (fileExists(unit)) specs.add(unit);
-  }
-  return { fullReason: null, specs };
-}
-
-function unmappedE2ESpecs(allSpecs, owners) {
-  const owned = new Set(Object.values(owners).flat());
-  return allSpecs.filter(spec => !owned.has(spec));
-}
-
-function addScreenSpecs(selected, specs, fileExists) {
-  for (const spec of specs) {
-    if (fileExists(spec)) selected.add(spec);
-  }
-}
-
-function applyWebE2EChanges(paths, ctx, selected) {
-  const nonWeb = [];
-  for (const filePath of paths) {
-    if (isFullTrigger(filePath)) return { fullReason: filePath, nonWeb };
-    if (isSpecFile(filePath)) {
-      if (ctx.fileExists(filePath)) selected.add(filePath);
-      continue;
-    }
-    if (isWebE2ECandidate(filePath, ctx.graph)) {
-      const screen = narrowScreenForFile(filePath, ctx.graph, ctx.owners, ctx.fileExists);
-      if (!screen) return { fullReason: filePath, nonWeb };
-      addScreenSpecs(selected, [...ctx.owners[screen], ...ctx.unmapped], ctx.fileExists);
-      continue;
-    }
-    if (!filePath.startsWith('web/')) nonWeb.push(filePath);
-  }
-  return { fullReason: null, nonWeb };
-}
-
-export function planE2E(input, options = {}) {
-  const fileExists = options.fileExists ?? defaultFileExists;
-  const graph = options.graph;
-  const getGoDeps = options.getGoDeps ?? (() => options.goDeps ?? loadGoDeps(repoRoot));
-  const owners = options.owners ?? loadE2EOwners(repoRoot);
-  const allSpecs = options.allSpecs ?? listE2ESpecs(graph);
-
-  const unitRes = collectE2EUnitSpecs(input.units, fileExists);
-  if (unitRes.fullReason) return { mode: 'all', reason: unitRes.fullReason };
-
-  const selected = new Set(unitRes.specs);
-  const ctx = { graph, owners, fileExists, unmapped: unmappedE2ESpecs(allSpecs, owners) };
-  const webRes = applyWebE2EChanges(nonMarkdownChanges(input).all, ctx, selected);
-  if (webRes.fullReason) return { mode: 'all', reason: webRes.fullReason };
-
-  if (webRes.nonWeb.length > 0) {
-    const goDeps = getGoDeps();
-    const goReason = webRes.nonWeb.find(filePath => isGoE2ECandidate(filePath, goDeps, fileExists));
-    if (goReason) return { mode: 'all', reason: goReason };
-  }
-  return selected.size === 0 ? { mode: 'skip' } : { mode: 'specs', specs: [...selected].sort() };
-}
-
-function findUICheckReason(paths, { graph, getGoDeps, fileExists }) {
-  const nonWeb = [];
-  for (const filePath of paths) {
-    if (isWebE2ECandidate(filePath, graph)) return filePath;
-    if (!filePath.startsWith('web/')) nonWeb.push(filePath);
-  }
-  if (nonWeb.length === 0) return null;
-  const goDeps = getGoDeps();
-  return nonWeb.find(filePath => isGoE2ECandidate(filePath, goDeps, fileExists)) ?? null;
-}
-
-export function planUICheck(input, options = {}) {
-  const fileExists = options.fileExists ?? defaultFileExists;
-  const getGoDeps = options.getGoDeps ?? (() => options.goDeps ?? loadGoDeps(repoRoot));
-  const reason = findUICheckReason(nonMarkdownChanges(input).all, { graph: options.graph, getGoDeps, fileExists });
-  return reason ? { mode: 'all', reason } : { mode: 'skip' };
 }
 
 const sanitizeUnitToken = value => String(value ?? '').replace(/[\r\n]+/g, ' ').trim();
@@ -405,9 +191,17 @@ function spawnInherited(cmd, args, cwd) {
   });
 }
 
-function cachedGoDeps() {
-  let cache;
-  return () => (cache ??= loadGoDeps(repoRoot));
+function spawnCapture(cmd, args, cwd) {
+  return new Promise((resolveExit, rejectExit) => {
+    const child = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+    let stdout = '', stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.once('error', rejectExit);
+    child.once('exit', (code, signal) => resolveExit({ code: code ?? (signal ? 1 : 0), stdout, stderr }));
+  });
 }
 
 // Builds both bundles in npm run build order unless both are already regular files; the first failing step's
@@ -427,43 +221,113 @@ export async function ensureWebBuild(options = {}) {
   return 0;
 }
 
-async function runE2E(input) {
-  const plan = planE2E(input, { graph: buildWebGraph(repoRoot), getGoDeps: cachedGoDeps() });
-  if (plan.mode === 'skip') { console.log('skipped'); return 0; }
-  const built = await ensureWebBuild();
-  if (built !== 0) return built;
-  const args = [resolve(webDir, 'node_modules/@playwright/test/cli.js'), 'test'];
-  if (plan.mode === 'specs') {
-    console.log(`e2e: specs (${plan.specs.length})`);
-    args.push(...plan.specs.map(spec => spec.slice(4)));
-  } else {
-    console.log(`e2e: full (${plan.reason})`);
-  }
-  return spawnInherited(process.execPath, args, webDir);
+export function selectorArgs({ uicheck = false, all = false, listFile = '' } = {}) {
+  const args = ['-C', repoRoot, 'run', './cmd/e2eselect'];
+  if (uicheck) args.push('-uicheck');
+  args.push(all ? '--all' : resolve(listFile));
+  return args;
 }
 
-async function runUICheck(input) {
-  const plan = planUICheck(input, { graph: buildWebGraph(repoRoot), getGoDeps: cachedGoDeps() });
-  if (plan.mode === 'skip') { console.log('skipped'); return 0; }
-  const built = await ensureWebBuild();
-  if (built !== 0) return built;
-  console.log(`uicheck: run (${plan.reason})`);
-  return spawnInherited('go', ['run', './cmd/theora', 'uicheck'], repoRoot);
+function isValidDecision(plan, uicheck) {
+  if (!plan || typeof plan !== 'object') return false;
+  if (uicheck) return plan.mode === 'skip' || plan.mode === 'run';
+  if (plan.mode === 'skip' || plan.mode === 'all') return true;
+  return plan.mode === 'specs' && Array.isArray(plan.specs) && plan.specs.length > 0
+    && plan.specs.every(spec => typeof spec === 'string' && spec.length > 0);
+}
+
+async function selectWithE2ESelect(target, { uicheck, fileExists, run, runSelector, writeErr }) {
+  let builtAll = false;
+  if (!fileExists(TS_ANALYZER_OUTPUT)) {
+    const built = await ensureWebBuild({ fileExists, run });
+    if (built !== 0) return { code: built, builtAll: false };
+    builtAll = true;
+  }
+  const args = selectorArgs({ uicheck, all: Boolean(target?.all), listFile: target?.listFile ?? '' });
+  const res = await runSelector('go', args, repoRoot);
+  if (res.stderr) writeErr(res.stderr);
+  if (res.code !== 0) {
+    if (!res.stderr && res.stdout) writeErr(res.stdout);
+    return { code: res.code || 1, builtAll };
+  }
+  let plan;
+  try {
+    plan = JSON.parse(res.stdout);
+  } catch (err) {
+    writeErr(`e2eselect: invalid JSON output: ${err instanceof Error ? err.message : String(err)}\n`);
+    return { code: 1, builtAll };
+  }
+  if (!isValidDecision(plan, uicheck)) {
+    writeErr(`e2eselect: invalid decision: ${res.stdout.trim()}\n`);
+    return { code: 1, builtAll };
+  }
+  return { code: 0, plan, builtAll };
+}
+
+export async function runE2E(target, options = {}) {
+  const fileExists = options.fileExists ?? repoFileExists;
+  const run = options.run ?? spawnInherited;
+  const runSelector = options.runSelector ?? spawnCapture;
+  const log = options.log ?? (line => console.log(line));
+  const writeErr = options.writeErr ?? (chunk => process.stderr.write(chunk));
+  const junitFile = options.junitFile ?? resolve(webDir, E2E_JUNIT_REL);
+
+  const selected = await selectWithE2ESelect(target, { uicheck: false, fileExists, run, runSelector, writeErr });
+  if (selected.code !== 0) return selected.code;
+  const { plan, builtAll } = selected;
+  if (plan.mode === 'skip') {
+    rmSync(junitFile, { force: true });
+    log('skipped');
+    return 0;
+  }
+  if (!builtAll) {
+    const built = await ensureWebBuild({ fileExists, run });
+    if (built !== 0) return built;
+  }
+  const args = [resolve(webDir, 'node_modules/@playwright/test/cli.js'), 'test'];
+  if (plan.mode === 'specs') {
+    log(`e2e: specs (${plan.specs.join(', ')})`);
+    args.push(...plan.specs.map(spec => (spec.startsWith('web/') ? spec.slice(4) : spec)));
+  } else {
+    log(`e2e: full (${plan.reason || 'all'})`);
+  }
+  return run(process.execPath, args, webDir);
+}
+
+export async function runUICheck(target, options = {}) {
+  const fileExists = options.fileExists ?? repoFileExists;
+  const run = options.run ?? spawnInherited;
+  const runSelector = options.runSelector ?? spawnCapture;
+  const log = options.log ?? (line => console.log(line));
+  const writeErr = options.writeErr ?? (chunk => process.stderr.write(chunk));
+
+  const selected = await selectWithE2ESelect(target, { uicheck: true, fileExists, run, runSelector, writeErr });
+  if (selected.code !== 0) return selected.code;
+  const { plan, builtAll } = selected;
+  if (plan.mode === 'skip') {
+    log('skipped');
+    return 0;
+  }
+  if (!builtAll) {
+    const built = await ensureWebBuild({ fileExists, run });
+    if (built !== 0) return built;
+  }
+  log(`uicheck: run (${plan.reason || 'changed'})`);
+  return run('go', ['run', './cmd/theora', 'uicheck'], repoRoot);
 }
 
 export async function runCli(argv) {
-  const [command, listFile] = argv;
-  if (!command || !listFile) {
+  const [command, target] = argv;
+  if (!command || !target) {
     console.error('usage: gate.mjs <lint|e2e|uicheck> <changed-file>');
     return 2;
   }
-  const input = parseChangedFile(readFileSync(listFile, 'utf8'));
-  const runners = { lint: runLint, e2e: runE2E, uicheck: runUICheck };
-  if (!runners[command]) {
-    console.error(`unknown gate subcommand: ${command}`);
-    return 2;
-  }
-  return runners[command](input);
+  if (command === 'lint') return runLint(parseChangedFile(readFileSync(target, 'utf8')));
+  const selectorTarget = target === '--all' ? { all: true } : { listFile: target };
+  if (command === 'e2e') return runE2E(selectorTarget);
+  if (command === 'uicheck') return runUICheck(selectorTarget);
+  console.error(`unknown gate subcommand: ${command}`);
+  return 2;
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import test from 'node:test';
@@ -8,25 +8,19 @@ import { pathToFileURL } from 'node:url';
 import {
   buildWebGraph,
   ensureWebBuild,
-  findUncoveredTestOnlyFiles,
-  hasTopLevelSideEffects,
-  listE2ESpecs,
-  loadE2EOwners,
-  loadGoDeps,
   normalizeFailureText,
   parseChangedFile,
-  planE2E,
   planLint,
-  planUICheck,
   repoFileExists,
   repoRoot,
+  runE2E,
+  runUICheck,
+  selectorArgs,
   WEB_BUILD_OUTPUTS,
   webDir,
 } from './gate.mjs';
 
 const graph = buildWebGraph(repoRoot);
-const goDeps = loadGoDeps(repoRoot);
-const owners = loadE2EOwners(repoRoot);
 const realExists = repoFileExists;
 
 function withTempDir(fn) {
@@ -36,6 +30,35 @@ function withTempDir(fn) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+async function withTempDirAsync(fn) {
+  const dir = mkdtempSync(resolve(tmpdir(), 'theora-web-gate-'));
+  try {
+    return await fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function recordHarness({ present = WEB_BUILD_OUTPUTS, selectorResult, runCodes = [], junitFile } = {}) {
+  const events = [], logs = [], errors = [];
+  let runIdx = 0;
+  const opts = {
+    fileExists: p => present.includes(p),
+    runSelector: async (cmd, args, cwd) => {
+      events.push({ kind: 'selector', cmd, args, cwd });
+      return selectorResult;
+    },
+    run: async (cmd, args, cwd) => {
+      events.push({ kind: 'run', cmd, args, cwd });
+      return runCodes[runIdx++] ?? 0;
+    },
+    log: line => logs.push(line),
+    writeErr: chunk => errors.push(chunk),
+    junitFile,
+  };
+  return { opts, events, logs, errors };
 }
 
 test('parseChangedFile parses M, D, and U lines and normalizes separators', () => {
@@ -72,26 +95,27 @@ test('normalizeFailureText strips volatile paths, timestamps, ports, durations, 
   }
 });
 
-test('full-run triggers force all subcommands to full mode', () => {
+test('planLint selects full mode for config/script triggers, files for web edits, and skips markdown/non-web', () => {
   const triggers = [
-    'theora.gate.json',
-    'theora.check.json',
-    'web/scripts/gate.mjs',
-    'web/scripts/gate-graph.mjs',
-    'web/scripts/limits.test.mjs',
-    'web/e2e/owners.json',
-    'web/package.json',
-    'web/package-lock.json',
-    'web/eslint.config.js',
-    'web/playwright.config.ts',
-    'web/tsconfig.json',
-    'web/vite.config.ts',
+    'theora.gate.json', 'theora.check.json', 'web/scripts/gate.mjs', 'web/scripts/gate-graph.mjs',
+    'web/scripts/limits.test.mjs', 'web/e2e/owners.json', 'web/package.json', 'web/package-lock.json',
+    'web/eslint.config.js', 'web/playwright.config.ts', 'web/tsconfig.json', 'web/vite.config.ts',
   ];
   for (const filePath of triggers) {
-    const input = parseChangedFile(`M\t${filePath}\n`);
-    assert.equal(planLint(input, { fileExists: realExists }).mode, 'all', `lint ${filePath}`);
-    assert.equal(planE2E(input, { graph, goDeps, fileExists: realExists }).mode, 'all', `e2e ${filePath}`);
-    assert.equal(planUICheck(input, { graph, goDeps, fileExists: realExists }).mode, 'all', `uicheck ${filePath}`);
+    assert.equal(planLint(parseChangedFile(`M\t${filePath}\n`), { fileExists: realExists }).mode, 'all', filePath);
+  }
+  assert.deepEqual(
+    planLint(parseChangedFile('M\tweb/src/screens/chat/Progress.tsx\n'), { fileExists: realExists }),
+    { mode: 'files', files: ['src/screens/chat/Progress.tsx'] },
+  );
+  for (const skipRaw of [
+    'M\tweb/README.md\nD\tdocs/core/DESIGN.md\n',
+    'M\tcmd/theora/ui.go\n',
+    'M\tweb/src/data/missing.ts\n',
+    'D\tweb/src/screens/x/route.tsx\n',
+    'U\tweb/src/screens/board/Navigation.test.tsx\n',
+  ]) {
+    assert.equal(planLint(parseChangedFile(skipRaw), { fileExists: realExists }).mode, 'skip', skipRaw);
   }
 });
 
@@ -124,158 +148,8 @@ test('ensureWebBuild skips only when both embedded bundles exist and builds both
   assert.deepEqual(await ensureWebBuildCalls([WEB_BUILD_OUTPUTS[1]], [3]), { code: 3, calls: both.slice(0, 1) });
   assert.deepEqual(await ensureWebBuildCalls([], [0, 4]), { code: 4, calls: both });
 
-  // A directory at an output path is not a built bundle.
   assert.equal(repoFileExists('cmd/theora/console/dist'), false);
   assert.equal(repoFileExists('core/codegraph/dist'), false);
-});
-
-const SELECTION_CASES = [
-  {
-    name: 'U unit test only',
-    raw: 'U\tweb/src/screens/board/Navigation.test.tsx\n',
-    lint: 'skip',
-    e2e: 'all',
-    uicheck: 'skip',
-  },
-  {
-    name: 'U browser test only',
-    raw: 'U\tweb/src/screens/accounts/accounts.browser.test.ts\n',
-    lint: 'skip',
-    e2e: 'all',
-    uicheck: 'skip',
-  },
-  {
-    name: 'deleted U unit is dropped',
-    raw: 'U\tweb/src/screens/board/does-not-exist.test.tsx\n',
-    lint: 'skip',
-    e2e: 'all',
-    uicheck: 'skip',
-  },
-  {
-    name: 'deleted e2e spec U is dropped',
-    raw: 'U\tweb/e2e/deleted.spec.ts\n',
-    lint: 'skip',
-    e2e: 'skip',
-    uicheck: 'skip',
-  },
-  {
-    name: 'web/src/screens/chat/Progress.tsx only',
-    raw: 'M\tweb/src/screens/chat/Progress.tsx\n',
-    lint: 'files',
-    e2e: 'all',
-    uicheck: 'all',
-  },
-  {
-    name: 'core/lang/en/api.json only',
-    raw: 'M\tcore/lang/en/api.json\n',
-    lint: 'skip',
-    e2e: 'all',
-    uicheck: 'all',
-  },
-  {
-    name: 'deleted screens/x/route.tsx runs e2e and uicheck',
-    raw: 'D\tweb/src/screens/x/route.tsx\n',
-    lint: 'skip',
-    e2e: 'all',
-    uicheck: 'all',
-  },
-  {
-    name: 'deleted Go test file and markdown skip all web subcommands',
-    raw: 'D\tcmd/theora/removed_test.go\nD\tdocs/core/DESIGN.md\n',
-    lint: 'skip',
-    e2e: 'skip',
-    uicheck: 'skip',
-  },
-  {
-    name: 'cmd/theora/ui.go only skips lint, runs e2e and uicheck',
-    raw: 'M\tcmd/theora/ui.go\n',
-    lint: 'skip',
-    e2e: 'all',
-    uicheck: 'all',
-  },
-  {
-    name: 'missing web/src/data/x.ts skips lint, runs e2e and uicheck',
-    raw: 'M\tweb/src/data/x.ts\n',
-    lint: 'skip',
-    e2e: 'all',
-    uicheck: 'all',
-  },
-  {
-    name: 'barrel index web/src/data/index.ts triggers lint, e2e, and uicheck',
-    raw: 'M\tweb/src/data/index.ts\n',
-    lint: 'files',
-    e2e: 'all',
-    uicheck: 'all',
-  },
-  {
-    name: 'barrel index web/src/parts/table/index.ts triggers lint, e2e, and uicheck',
-    raw: 'M\tweb/src/parts/table/index.ts\n',
-    lint: 'files',
-    e2e: 'all',
-    uicheck: 'all',
-  },
-  {
-    name: 'barrel child web/src/parts/controls/Button.tsx triggers lint, e2e, and uicheck',
-    raw: 'M\tweb/src/parts/controls/Button.tsx\n',
-    lint: 'files',
-    e2e: 'all',
-    uicheck: 'all',
-  },
-  {
-    name: 'barrel child web/src/parts/table/DataTable.tsx triggers lint, e2e, and uicheck',
-    raw: 'M\tweb/src/parts/table/DataTable.tsx\n',
-    lint: 'files',
-    e2e: 'all',
-    uicheck: 'all',
-  },
-  {
-    name: 'deleted file under all:dist embed pattern triggers e2e and uicheck',
-    raw: 'D\tcmd/theora/console/dist/deleted.js\n',
-    lint: 'skip',
-    e2e: 'all',
-    uicheck: 'all',
-  },
-  {
-    name: 'unit test file only lints and skips e2e and uicheck',
-    raw: 'M\tweb/src/screens/board/Navigation.test.tsx\n',
-    lint: 'files',
-    e2e: 'skip',
-    uicheck: 'skip',
-  },
-  {
-    name: 'web/e2e/chromium.ts triggers lint, e2e, and uicheck',
-    raw: 'M\tweb/e2e/chromium.ts\n',
-    lint: 'files',
-    e2e: 'all',
-    uicheck: 'all',
-  },
-  {
-    name: 'web/vitest.config.ts only lints and skips e2e and uicheck',
-    raw: 'M\tweb/vitest.config.ts\n',
-    lint: 'files',
-    e2e: 'skip',
-    uicheck: 'skip',
-  },
-  {
-    name: 'markdown files are ignored by all web subcommands',
-    raw: 'M\tweb/README.md\nM\tweb/e2e/README.md\nD\tdocs/core/DESIGN.md\n',
-    lint: 'skip',
-    e2e: 'skip',
-    uicheck: 'skip',
-  },
-];
-
-test('selection table covers U units, web changes, deleted files, Go deps, and markdown', () => {
-  for (const tc of SELECTION_CASES) {
-    const input = parseChangedFile(tc.raw);
-    const lintPlan = planLint(input, { fileExists: realExists });
-    const e2ePlan = planE2E(input, { graph, goDeps, fileExists: realExists });
-    const uiPlan = planUICheck(input, { graph, goDeps, fileExists: realExists });
-
-    assert.equal(lintPlan.mode, tc.lint, `${tc.name}: lint`);
-    assert.equal(e2ePlan.mode, tc.e2e, `${tc.name}: e2e`);
-    assert.equal(uiPlan.mode, tc.uicheck, `${tc.name}: uicheck`);
-  }
 });
 
 test('module graph follows barrel directory imports and rejects directories as regular files', () => {
@@ -297,12 +171,154 @@ test('module graph follows barrel directory imports and rejects directories as r
   }
 });
 
-test('all: embed pattern deletion triggers e2e and uicheck for tracked console dist file', () => {
-  const input = parseChangedFile('D\tcmd/theora/console/dist/.keep\n');
-  const deletedExists = p => p !== 'cmd/theora/console/dist/.keep' && realExists(p);
-  assert.ok(goDeps.embedPatterns.includes('cmd/theora/console/dist/**'), `embedPatterns: ${goDeps.embedPatterns}`);
-  assert.equal(planE2E(input, { graph, goDeps, fileExists: deletedExists }).mode, 'all');
-  assert.equal(planUICheck(input, { graph, goDeps, fileExists: deletedExists }).mode, 'all');
+test('owners.json maps all 28 web/e2e specs 1:1 to valid targets and passes cmd/e2eselect on the repository', () => {
+  const e2eDir = resolve(webDir, 'e2e');
+  const diskSpecs = readdirSync(e2eDir).filter(name => name.endsWith('.spec.ts')).sort();
+  assert.equal(diskSpecs.length, 28, `expected 28 .spec.ts files, got ${diskSpecs.length}`);
+
+  const owners = JSON.parse(readFileSync(resolve(e2eDir, 'owners.json'), 'utf8'));
+  assert.deepEqual(Object.keys(owners).sort(), diskSpecs);
+  for (const [spec, targets] of Object.entries(owners)) {
+    assert.ok(Array.isArray(targets) && targets.length > 0, `${spec} must have non-empty targets`);
+    assert.equal(new Set(targets).size, targets.length, `${spec} has duplicate targets`);
+  }
+
+  for (const [args, wantMode] of [
+    [['-C', repoRoot, 'run', './cmd/e2eselect', '--all'], 'all'],
+    [['-C', repoRoot, 'run', './cmd/e2eselect', '-uicheck', '--all'], 'run'],
+  ]) {
+    const res = spawnSync('go', args, { cwd: repoRoot, encoding: 'utf8' });
+    assert.equal(res.status, 0, `go ${args.join(' ')}\nstdout:\n${res.stdout}\nstderr:\n${res.stderr}`);
+    assert.equal(JSON.parse(res.stdout).mode, wantMode);
+  }
+
+  withTempDir(dir => {
+    const skipList = resolve(dir, 'skip.txt');
+    writeFileSync(skipList, 'M\tdocs/core/DESIGN.md\n', 'utf8');
+    const e2eRes = spawnSync('go', selectorArgs({ listFile: skipList }), { cwd: repoRoot, encoding: 'utf8' });
+    assert.equal(e2eRes.status, 0, e2eRes.stderr);
+    assert.deepEqual(JSON.parse(e2eRes.stdout), { mode: 'skip' });
+
+    const uiRes = spawnSync('go', selectorArgs({ uicheck: true, listFile: skipList }), { cwd: repoRoot, encoding: 'utf8' });
+    assert.equal(uiRes.status, 0, uiRes.stderr);
+    assert.deepEqual(JSON.parse(uiRes.stdout), { mode: 'skip' });
+
+    const specList = resolve(dir, 'spec.txt');
+    writeFileSync(specList, 'M\tweb/e2e/compare.spec.ts\n', 'utf8');
+    const specRes = spawnSync('go', selectorArgs({ listFile: specList }), { cwd: repoRoot, encoding: 'utf8' });
+    assert.equal(specRes.status, 0, specRes.stderr);
+    assert.deepEqual(JSON.parse(specRes.stdout), { mode: 'specs', specs: ['web/e2e/compare.spec.ts'] });
+  });
+});
+
+test('runE2E cleans JUnit on skip, builds when needed, runs selected/full Playwright, and propagates selector errors', async () => {
+  await withTempDirAsync(async dir => {
+    const junitFile = resolve(dir, 'junit', 'e2e.xml');
+    const changedFile = resolve(dir, 'changed.txt');
+    mkdirSync(dirname(junitFile), { recursive: true });
+    writeFileSync(junitFile, '<testsuites/>', 'utf8');
+
+    // skip removes stale JUnit and does not build console dist when analyzer exists.
+    const skip = recordHarness({
+      present: [WEB_BUILD_OUTPUTS[1]],
+      selectorResult: { code: 0, stdout: '{"mode":"skip"}\n', stderr: '' },
+      junitFile,
+    });
+    assert.equal(await runE2E({ listFile: changedFile }, skip.opts), 0);
+    assert.equal(existsSync(junitFile), false, 'skip must remove stale JUnit file');
+    assert.deepEqual(skip.logs, ['skipped']);
+    assert.equal(skip.events.length, 1);
+    assert.equal(skip.events[0].kind, 'selector');
+    assert.deepEqual(skip.events[0].args, ['-C', repoRoot, 'run', './cmd/e2eselect', changedFile]);
+
+    // specs mode with missing console dist builds after selector, then runs Playwright with relative spec args.
+    const pwCli = resolve(webDir, 'node_modules/@playwright/test/cli.js');
+    const specs = recordHarness({
+      present: [WEB_BUILD_OUTPUTS[1]],
+      selectorResult: { code: 0, stdout: '{"mode":"specs","specs":["web/e2e/compare.spec.ts","web/e2e/usage.spec.ts"]}\n', stderr: '' },
+      junitFile,
+    });
+    assert.equal(await runE2E({ listFile: changedFile }, specs.opts), 0);
+    assert.deepEqual(specs.logs, ['e2e: specs (web/e2e/compare.spec.ts, web/e2e/usage.spec.ts)']);
+    assert.deepEqual(specs.events.map(e => e.kind), ['selector', 'run', 'run', 'run']);
+    assert.deepEqual(specs.events[3], {
+      kind: 'run', cmd: process.execPath, args: [pwCli, 'test', 'e2e/compare.spec.ts', 'e2e/usage.spec.ts'], cwd: webDir,
+    });
+
+    // all mode with missing analyzer builds BEFORE selector, does not rebuild after, and runs full Playwright.
+    const full = recordHarness({
+      present: [],
+      selectorResult: { code: 0, stdout: '{"mode":"all","reason":"web/src/styles/tokens.css"}\n', stderr: '' },
+      runCodes: [0, 0, 5],
+      junitFile,
+    });
+    assert.equal(await runE2E({ all: true }, full.opts), 5);
+    assert.deepEqual(full.logs, ['e2e: full (web/src/styles/tokens.css)']);
+    assert.deepEqual(full.events.map(e => e.kind), ['run', 'run', 'selector', 'run']);
+    assert.deepEqual(full.events[2].args, ['-C', repoRoot, 'run', './cmd/e2eselect', '--all']);
+    assert.deepEqual(full.events[3], { kind: 'run', cmd: process.execPath, args: [pwCli, 'test'], cwd: webDir });
+
+    // Non-zero selector exit preserves stderr and stops without building or running Playwright.
+    const failed = recordHarness({
+      present: [WEB_BUILD_OUTPUTS[1]],
+      selectorResult: { code: 1, stdout: '', stderr: 'e2eselect: web/e2e/owners.json missing spec entries: foo.spec.ts\n' },
+      junitFile,
+    });
+    assert.equal(await runE2E({ listFile: changedFile }, failed.opts), 1);
+    assert.deepEqual(failed.errors, ['e2eselect: web/e2e/owners.json missing spec entries: foo.spec.ts\n']);
+    assert.deepEqual(failed.events.map(e => e.kind), ['selector']);
+    assert.deepEqual(failed.logs, []);
+
+    // Pre-build failure when analyzer is missing stops before invoking selector; invalid JSON fails cleanly.
+    const preFail = recordHarness({ present: [], runCodes: [7], junitFile });
+    assert.equal(await runE2E({ listFile: changedFile }, preFail.opts), 7);
+    assert.deepEqual(preFail.events.map(e => e.kind), ['run']);
+
+    const badJson = recordHarness({
+      present: WEB_BUILD_OUTPUTS,
+      selectorResult: { code: 0, stdout: 'not-json\n', stderr: '' },
+      junitFile,
+    });
+    assert.equal(await runE2E({ listFile: changedFile }, badJson.opts), 1);
+    assert.match(badJson.errors.join(''), /invalid JSON output/);
+    assert.deepEqual(badJson.events.map(e => e.kind), ['selector']);
+  });
+});
+
+test('runUICheck invokes cmd/e2eselect -uicheck, skips or builds and runs uicheck, and propagates errors', async () => {
+  await withTempDirAsync(async dir => {
+    const changedFile = resolve(dir, 'changed.txt');
+
+    const skip = recordHarness({
+      present: WEB_BUILD_OUTPUTS,
+      selectorResult: { code: 0, stdout: '{"mode":"skip"}\n', stderr: '' },
+    });
+    assert.equal(await runUICheck({ listFile: changedFile }, skip.opts), 0);
+    assert.deepEqual(skip.logs, ['skipped']);
+    assert.deepEqual(skip.events, [{
+      kind: 'selector', cmd: 'go', args: ['-C', repoRoot, 'run', './cmd/e2eselect', '-uicheck', changedFile], cwd: repoRoot,
+    }]);
+
+    const runCase = recordHarness({
+      present: [WEB_BUILD_OUTPUTS[1]],
+      selectorResult: { code: 0, stdout: '{"mode":"run","reason":"reached console targets"}\n', stderr: '' },
+      runCodes: [0, 0, 2],
+    });
+    assert.equal(await runUICheck({ listFile: changedFile }, runCase.opts), 2);
+    assert.deepEqual(runCase.logs, ['uicheck: run (reached console targets)']);
+    assert.deepEqual(runCase.events.map(e => e.kind), ['selector', 'run', 'run', 'run']);
+    assert.deepEqual(runCase.events[3], {
+      kind: 'run', cmd: 'go', args: ['run', './cmd/theora', 'uicheck'], cwd: repoRoot,
+    });
+
+    const failed = recordHarness({
+      present: WEB_BUILD_OUTPUTS,
+      selectorResult: { code: 1, stdout: '', stderr: 'e2eselect: invalid owners\n' },
+    });
+    assert.equal(await runUICheck({ all: true }, failed.opts), 1);
+    assert.deepEqual(failed.errors, ['e2eselect: invalid owners\n']);
+    assert.deepEqual(failed.events.map(e => e.kind), ['selector']);
+  });
 });
 
 test('runCli rejects removed test and browser, unknown, and missing subcommands with exit code 2', () => {
@@ -373,149 +389,5 @@ test('passes before teardown fails', async ({ brokenWorker }) => {
     assert.ok(xml.includes('worker fixture teardown boom at 127.0.0.1:&lt;port&gt; after &lt;dur&gt;'), `xml:\n${xml}`);
     assert.ok(!/<testcase[^>]*classname="\(outside tests\)"[^>]*\bfile=/.test(xml), 'outside tests testcase must omit file attribute');
     assert.ok(xml.includes('<error '), `xml:\n${xml}`);
-  });
-});
-
-test('owners.json maps single-route screens to existing e2e specs and leaves multi-route specs unmapped', () => {
-  const allSpecs = new Set(listE2ESpecs(graph));
-  for (const [screen, specs] of Object.entries(owners)) {
-    assert.ok(realExists(`web/src/screens/${screen}/route.tsx`), `owner key ${screen} must be a route screen`);
-    assert.ok(specs.length > 0, `empty spec list for ${screen}`);
-    for (const spec of specs) assert.ok(allSpecs.has(spec), `unknown spec ${spec} for ${screen}`);
-  }
-  const owned = new Set(Object.values(owners).flat());
-  const multiRoute = [
-    'board', 'board-goal', 'boot', 'decisions', 'detail', 'detail-return',
-    'gestures', 'graph', 'header', 'inbox', 'parity', 'push', 'shell', 'theme',
-  ];
-  for (const name of multiRoute) {
-    const specPath = `web/e2e/${name}.spec.ts`;
-    assert.ok(allSpecs.has(specPath) && !owned.has(specPath), `expected ${specPath} to be unmapped`);
-  }
-});
-
-test('planE2E narrows eligible screen changes and falls back to full with reason otherwise', () => {
-  const opts = { graph, goDeps, owners, fileExists: realExists };
-  const usagePlan = planE2E(parseChangedFile('M\tweb/src/screens/usage/UsageControls.tsx\n'), opts);
-  assert.equal(usagePlan.mode, 'specs');
-  for (const want of ['usage', 'graph', 'boot', 'detail-return']) {
-    assert.ok(usagePlan.specs.includes(`web/e2e/${want}.spec.ts`), `usage missing ${want}`);
-  }
-  for (const skip of ['accounts', 'compare', 'workspace']) {
-    assert.ok(!usagePlan.specs.includes(`web/e2e/${skip}.spec.ts`), `usage should skip ${skip}`);
-  }
-
-  const settingsPlan = planE2E(parseChangedFile('M\tweb/src/screens/settings/RankingSections.tsx\n'), opts);
-  assert.equal(settingsPlan.mode, 'specs');
-  for (const want of ['settings', 'accounts', 'assistant', 'roles-models', 'push', 'inbox']) {
-    assert.ok(settingsPlan.specs.includes(`web/e2e/${want}.spec.ts`), `settings missing ${want}`);
-  }
-  assert.ok(!settingsPlan.specs.includes('web/e2e/usage.spec.ts'));
-
-  const workspacePlan = planE2E(parseChangedFile('M\tweb/src/screens/workspace/WorkspaceLayout.tsx\n'), opts);
-  assert.equal(workspacePlan.mode, 'specs');
-  for (const want of ['workspace', 'chat', 'log', 'board', 'detail', 'decisions', 'graph', 'push']) {
-    assert.ok(workspacePlan.specs.includes(`web/e2e/${want}.spec.ts`), `workspace missing ${want}`);
-  }
-  assert.ok(!workspacePlan.specs.includes('web/e2e/usage.spec.ts'));
-
-  const unitSpec = planE2E(parseChangedFile('U\tweb/e2e/detail-return.spec.ts\n'), opts);
-  assert.deepEqual(unitSpec, { mode: 'specs', specs: ['web/e2e/detail-return.spec.ts'] });
-  assert.equal(planE2E(parseChangedFile('U\t(outside tests)\n'), opts).mode, 'all');
-  assert.deepEqual(planE2E(parseChangedFile('M\tweb/e2e/usage.spec.ts\n'), opts), { mode: 'specs', specs: ['web/e2e/usage.spec.ts'] });
-
-  const fullCases = [
-    'web/src/screens/usage/route.tsx',
-    'web/src/screens/usage/UsageScreen.tsx',
-    'web/src/screens/usage/usage.css',
-    'web/src/screens/usage/charts/UsageReads.tsx',
-    'web/src/screens/board/BoardFocus.tsx',
-    'web/src/app/App.tsx',
-    'cmd/theora/usage_api.go',
-    'core/store/schema.sql',
-    'web/src/screens/accounts/settings.tsx',
-    'web/src/screens/log/detailTab.tsx',
-  ];
-  for (const filePath of fullCases) {
-    assert.deepEqual(planE2E(parseChangedFile(`M\t${filePath}\n`), opts), { mode: 'all', reason: filePath }, filePath);
-  }
-
-  for (const skipFile of [
-    'web/src/screens/usage/usage.test.tsx',
-    'web/src/screens/usage/test-helpers.tsx',
-    'web/src/screens/usage/README.md',
-    'docs/core/DESIGN.md',
-  ]) {
-    const input = parseChangedFile(`M\t${skipFile}\n`);
-    assert.equal(planE2E(input, opts).mode, 'skip', `e2e skip ${skipFile}`);
-    assert.equal(planUICheck(input, opts).mode, 'skip', `uicheck skip ${skipFile}`);
-  }
-});
-
-test('hasTopLevelSideEffects and synthetic graph enforce side-effect, dynamic import, and lazy glob rules', () => {
-  assert.equal(hasTopLevelSideEffects('export const cfg = { a: 1, b: ["x"] } as const;\nexport function f() { return register(); }\n'), false);
-  assert.equal(hasTopLevelSideEffects('export const x = [register()];\n'), true);
-  assert.equal(hasTopLevelSideEffects('export const x = { k: f() };\n'), true);
-  assert.equal(hasTopLevelSideEffects('register();\n'), true);
-
-  withTempDir(dir => {
-    const write = (rel, body) => {
-      const abs = resolve(dir, rel);
-      mkdirSync(dirname(abs), { recursive: true });
-      writeFileSync(abs, body, 'utf8');
-    };
-    write('web/src/main.tsx', "import './app/App';\n");
-    write('web/src/app/App.tsx', "export const routes = import.meta.glob('../screens/*/route.tsx', { eager: true });\n");
-    write('web/src/screens/alpha/route.tsx', "import { Screen } from './Screen';\nexport default Screen;\n");
-    write('web/src/screens/alpha/Screen.tsx', "import { Pure } from './Pure';\nimport { SideArr } from './SideArr';\nimport { Dyn } from './Dyn';\nimport { Lazy } from './Lazy';\nexport function Screen() { return [Pure, SideArr, Dyn, Lazy]; }\n");
-    write('web/src/screens/alpha/Pure.tsx', "export const data = { list: [1, 'a'] } as const;\nexport function Pure() { return data; }\n");
-    write('web/src/screens/alpha/SideArr.tsx', "export const SideArr = [register()];\n");
-    write('web/src/screens/alpha/Dyn.tsx', "export function Dyn(p: string) { return import(p); }\n");
-    write('web/src/screens/alpha/Lazy.tsx', "export const Lazy = () => import.meta.glob('./lazy-*.tsx');\n");
-    write('web/src/screens/alpha/lazy-item.tsx', "import { Child } from './lazy-child';\nimport { Shared } from '../beta/Shared';\nexport function Item() { return [Child, Shared]; }\n");
-    write('web/src/screens/alpha/lazy-child.tsx', 'export function Child() { return 1; }\n');
-    write('web/src/screens/beta/route.tsx', "import { Beta } from './Beta';\nexport default Beta;\n");
-    write('web/src/screens/beta/Beta.tsx', "import { Shared } from './Shared';\nexport function Beta() { return Shared(); }\n");
-    write('web/src/screens/beta/Shared.tsx', 'export function Shared() { return 2; }\n');
-    write('web/src/screens/unowned/route.tsx', "import { Screen } from './Screen';\nexport default Screen;\n");
-    write('web/src/screens/unowned/Screen.tsx', "import { Leaf } from './Leaf';\nexport function Screen() { return Leaf(); }\n");
-    write('web/src/screens/unowned/Leaf.tsx', 'export function Leaf() { return 1; }\n');
-    write('web/e2e/alpha.spec.ts', 'export {};\n');
-    write('web/e2e/beta.spec.ts', 'export {};\n');
-    write('web/e2e/global.spec.ts', 'export {};\n');
-    write('web/e2e/owners.json', JSON.stringify({ alpha: ['alpha.spec.ts'], beta: ['beta.spec.ts'] }));
-
-    const synGraph = buildWebGraph(dir);
-    const synOwners = loadE2EOwners(dir);
-    const safeExists = rel => { try { return readFileSync(resolve(dir, rel), 'utf8').length >= 0; } catch { return false; } };
-    const opts = { graph: synGraph, goDeps: { files: new Set(), pkgDirs: new Set(), embedPatterns: [] }, owners: synOwners, fileExists: safeExists };
-
-    assert.deepEqual(findUncoveredTestOnlyFiles(synGraph), []);
-    for (const reachable of [
-      'web/src/screens/alpha/lazy-item.tsx',
-      'web/src/screens/alpha/lazy-child.tsx',
-      'web/src/screens/beta/Shared.tsx',
-    ]) {
-      assert.ok(synGraph.appReachable.has(reachable), `appReachable ${reachable}`);
-      assert.ok(!synGraph.testOnlySrcFiles.has(reachable), `not testOnly ${reachable}`);
-      const inp = parseChangedFile(`M\t${reachable}\n`);
-      assert.equal(planUICheck(inp, opts).mode, 'all', `uicheck ${reachable}`);
-    }
-
-    assert.deepEqual(planE2E(parseChangedFile('M\tweb/src/screens/alpha/Pure.tsx\n'), opts), {
-      mode: 'specs',
-      specs: ['web/e2e/alpha.spec.ts', 'web/e2e/global.spec.ts'],
-    });
-    for (const full of [
-      'web/src/screens/alpha/SideArr.tsx',
-      'web/src/screens/alpha/Dyn.tsx',
-      'web/src/screens/alpha/Lazy.tsx',
-      'web/src/screens/alpha/lazy-item.tsx',
-      'web/src/screens/alpha/lazy-child.tsx',
-      'web/src/screens/beta/Shared.tsx',
-      'web/src/screens/unowned/Leaf.tsx',
-    ]) {
-      assert.deepEqual(planE2E(parseChangedFile(`M\t${full}\n`), opts), { mode: 'all', reason: full }, full);
-    }
   });
 });

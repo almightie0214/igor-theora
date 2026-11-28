@@ -1,28 +1,33 @@
 # E2E spec 소유표 (`owners.json`)
 
-`web/scripts/gate.mjs`의 `e2e` 하위 명령은 `owners.json`과 TypeScript 모듈 그래프로 Playwright 실행 범위를 좁힙니다.
+`web/scripts/gate.mjs`의 `e2e`·`uicheck` 하위 명령은 저장소 선택기 `cmd/e2eselect`를 호출해 `core/codegraph` 선언 단위 관계도와 `owners.json`으로 실행 범위를 결정합니다.
 
 ## `owners.json` 형식
 
-키는 라우트 화면 디렉터리 이름(`web/src/screens/<s>`의 `<s>`), 값은 실행 전체가 그 단일 라우트 화면 안에만 머무는 `web/e2e/` 하위 `.spec.ts` 파일 목록입니다.
+키는 `web/e2e/` 아래 `.spec.ts` 파일 이름, 값은 비어 있지 않은 유효 대상 배열(`Record<string, string[]>`)입니다.
 
-- **표에 있는 spec**: 모든 이동과 마운트가 해당 라우트 화면 안에서만 일어나는 spec입니다.
-  - `/settings/*` 전용 spec(`settings.spec.ts`, `accounts.spec.ts`, `assistant.spec.ts`, `roles-models.spec.ts`)은 모두 `SettingsScreen` 호스트와 내장 섹션을 마운트하므로 `settings` 아래에 둡니다.
-  - `/`·`/design*`·`/goal/*`·`/task/*` 전용 spec(`workspace.spec.ts`, `chat*.spec.ts`, `log.spec.ts`)은 모두 `workspace/route.tsx` 아래에서 실행되므로 `workspace` 아래에 둡니다.
-- **표에 없는 spec**: 여러 라우트 화면을 거치거나 전역 동작을 보는 spec(`board*`, `boot`, `decisions`, `detail`, `detail-return`, `gestures`, `graph`, `header`, `inbox`, `parity`, `push`, `shell`, `theme`)입니다. 후보 안 변경이면 좁혀진 실행에서도 항상 함께 돕니다. 전용 spec이 없는 화면 키는 표에 두지 않습니다(표에 없는 화면은 전체 e2e 실행).
+```json
+{
+  "accounts.spec.ts": ["accounts"],
+  "boot.spec.ts": ["boot", "usage", "workspace"],
+  "compare.spec.ts": ["compare"],
+  "log.spec.ts": ["log", "workspace"]
+}
+```
 
-## 좁히기 조건과 전체 실행
+- **유효 대상(`validTargets`)**:
+  - `"boot"`: 앱 부팅(`web/src/main.tsx`), 공통 셸·탐색·헤더·전역 서비스(`GestureServices`·`PushServices`·`ThemeServices`·`ComposeProvider`), 청크 적재, 공통 fixture 응답을 검증할 때 적습니다.
+  - `<target>`: `web/src/screens/<target>/` 아래 `route.tsx`, `settings.tsx`, `detailTab.tsx` 중 하나 이상을 가진 화면·플러그인 디렉터리 이름입니다.
+- **전수 1:1 검증**: 선택기는 실행할 때마다 디스크의 `web/e2e/*.spec.ts` 집합과 `owners.json` 키 집합이 정확히 일치하는지 검사합니다. 미등록 spec, 삭제된 spec 잔류, 빈 배열, 중복 대상, 유효하지 않은 대상 키가 하나라도 있으면 stderr에 원인을 쓰고 exit 1로 종료합니다.
 
-`web/src/screens/<s>/` 아래의 `.ts`·`.tsx` 파일이 다음 조건을 모두 만족하고 `<s>`가 `owners.json`에 있을 때만 `<s>`의 spec과 표에 없는 spec으로 좁힙니다.
+## 선택과 전체 실행
 
-1. 최상위 부작용이 없음(import·export·함수·클래스·타입·인터페이스·enum 선언, 또는 함수·화살표·리터럴·`as const`로만 초기화된 `const`·`let`; 배열·객체 리터럴은 재귀 검사).
-2. `screens/<s>/route.tsx`와 그 파일이 직접 import하는 파일이 아니며, 전역 `import.meta.glob` 등록부 대상(`settings.tsx`·`detailTab.tsx` 등)도 아님.
-3. 리터럴이 아닌 `import()`나 비 eager `import.meta.glob`(호출자·대상·하위 import 닫힘 포함)에 닿지 않고, 역방향 import를 따라가도 `screens/<s>/` 밖으로 나가는 간선이 `app/App.tsx`의 `route.tsx` glob뿐임.
+- **선언 단위 도달**: 묶음 re-export·공유 모듈의 단일 선언, 단일 화면 컴포넌트·진입 파일·CSS(`@import` 닫힘 포함), 단일 설정 플러그인(`settings.tsx`), 단일 상세 탭(`detailTab.tsx`), 단일 번역 키, 단일 콘솔 API 핸들러 변경은 `core/codegraph` 선언 단위 관계도로 실제로 도달하는 대상의 spec만 실행합니다.
+- **플러그인 등록부 경계**: 비삭제 플러그인 진입 파일 수정(`M`)은 호스트 등록부(`App.tsx`, `settings/contract.ts`, `detail/tabs.ts`)로 역전파하지 않습니다. 반대로 설정 호스트 프레임(`SettingsScreen.tsx`·`settings/contract.ts`) 변경은 모든 `settings.tsx` 대상을, 상세 호스트 프레임(`TaskDetail.tsx`·`detail/tabs.ts`) 변경은 모든 `detailTab.tsx` 대상을 함께 포함하며, 플러그인 진입 파일 삭제(`D`)는 호스트 검증으로 넓힙니다.
+- **생략과 안전 확장**: 도달 대상이 없으면 `e2e`와 `uicheck` 모두 `skipped`로 건너뜁니다(`e2e`는 잔여 JUnit 파일 정리 포함). `--all`, gate·빌드·Playwright 설정, `web/src/styles/**`, `web/public/**`, `web/scripts/**`, `web/e2e/owners.json`, `web/e2e/global-setup.ts`, `web/e2e/chromium.ts`, `cmd/e2eselect/**`, 고아 CSS, 전역·미확인 서버 라우트 변경, spec으로 풀리지 않는 `U` 단위는 전체 실행으로 넓힙니다.
 
-CSS, `public/**`, `index.html`, 공용 모듈(`app/`·`shell/`·`header/`·`parts/`·`data/`), 다른 화면이 import하는 파일, `cmd/theora` Go·embed 의존, `owners.json` 자체 변경은 전체 e2e를 돌고 이유 파일을 출력합니다. 테스트 전용 파일과 `*.md`, 관련 없는 Go·문서 파일은 후보 밖이라 건너뜁니다.
+## 새 spec이나 화면을 추가·삭제할 때
 
-## 새 화면이나 spec을 추가할 때
-
-- 모든 탐색과 마운트가 한 라우트 화면 안에만 머무는 새 `.spec.ts`를 추가할 때만 `owners.json`의 해당 라우트 화면 배열에 파일 이름을 더합니다.
-- 다른 라우트 화면으로 이동하거나 여러 화면·전역 셸·헤더·테마·제스처를 검증하는 spec은 `owners.json`에 넣지 않습니다.
-- `owners.json`을 바꾸면 웹 gate 전체가 한 번 돕니다.
+- 새 `web/e2e/<name>.spec.ts`를 추가하면 그 spec이 `page.goto`·내부 링크·탭 전환으로 마운트하거나 DOM·응답을 단언하는 모든 `<target>`(및 앱 부팅·셸·헤더·전역 서비스·청크 적재 검증 시 `"boot"`)을 `owners.json`에 함께 등록합니다.
+- `.spec.ts`를 삭제하면 `owners.json`의 해당 항목도 함께 제거합니다.
+- `owners.json`을 변경하면 전체 e2e가 실행됩니다.

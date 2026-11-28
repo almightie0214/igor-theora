@@ -10,19 +10,11 @@ export const repoRoot = resolve(webDir, '..');
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'test-results', 'playwright-report']);
 const SOURCE_EXTS = ['.ts', '.tsx', '.js', '.jsx', '.mjs'];
 const RE_CSS_IMPORT = /@import\s+(?:url\(\s*)?['"]([^'"]+)['"]/g;
-const PURE_UNARY_OPS = new Set([
-  ts.SyntaxKind.MinusToken,
-  ts.SyntaxKind.PlusToken,
-  ts.SyntaxKind.ExclamationToken,
-  ts.SyntaxKind.TildeToken,
-]);
 
 export const toPosix = filePath => filePath.replace(/\\/g, '/');
 export const normalizeRepoPath = raw => toPosix(raw.trim()).replace(/^\.\//, '');
 export const isMarkdown = filePath => filePath.toLowerCase().endsWith('.md');
-export const isBrowserTest = filePath => /^web\/src\/.*\.browser\.test\.tsx?$/.test(filePath);
-export const isSpecFile = filePath => /^web\/e2e\/[^/]+\.spec\.tsx?$/.test(filePath);
-export const screenOf = filePath => /^web\/src\/screens\/([^/]+)\//.exec(filePath)?.[1] ?? null;
+const isBrowserTest = filePath => /^web\/src\/.*\.browser\.test\.tsx?$/.test(filePath);
 
 export const isRegularFile = absPath => statSync(absPath, { throwIfNoEntry: false })?.isFile() === true;
 const isDirectory = absPath => statSync(absPath, { throwIfNoEntry: false })?.isDirectory() === true;
@@ -52,12 +44,12 @@ function singleGlobToRegExp(pattern) {
   return new RegExp(`${regex}$`);
 }
 
-export function matchGlobPattern(pattern, target) {
+function matchGlobPattern(pattern, target) {
   const normalized = normalizeRepoPath(target);
   return expandBraces(pattern).some(exp => singleGlobToRegExp(exp).test(normalized));
 }
 
-export function matchGlobList(patterns, target) {
+function matchGlobList(patterns, target) {
   let matched = false;
   for (const pattern of patterns) {
     const negate = pattern.startsWith('!');
@@ -70,8 +62,6 @@ export function matchesTestOnlyGlobs(filePath, globs = testOnlyFiles) {
   const normalized = normalizeRepoPath(filePath);
   return normalized.startsWith('web/') && matchGlobList(globs, normalized.slice(4));
 }
-
-export const isTestOnlyPathName = filePath => matchesTestOnlyGlobs(filePath, testOnlyFiles);
 
 function resolveGlobPattern(ownerFile, rawPattern) {
   const negate = rawPattern.startsWith('!');
@@ -127,86 +117,6 @@ function isImportMetaGlobCall(node) {
   return ts.isMetaProperty(target) && target.keywordToken === ts.SyntaxKind.ImportKeyword;
 }
 
-function isEagerGlobOption(node) {
-  if (!node || !ts.isObjectLiteralExpression(node)) return false;
-  return node.properties.some(prop => {
-    if (!ts.isPropertyAssignment(prop)) return false;
-    const name = ts.isIdentifier(prop.name) || isStringToken(prop.name) ? prop.name.text : '';
-    return name === 'eager' && prop.initializer.kind === ts.SyntaxKind.TrueKeyword;
-  });
-}
-
-function unwrapPureWrappers(expr) {
-  let cur = expr;
-  while (cur) {
-    if (ts.isParenthesizedExpression(cur) || ts.isAsExpression(cur)
-      || ts.isSatisfiesExpression(cur) || ts.isTypeAssertionExpression(cur)) {
-      cur = cur.expression;
-    } else break;
-  }
-  return cur;
-}
-
-function isPureLiteral(expr) {
-  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)
-    || ts.isNumericLiteral(expr) || ts.isBigIntLiteral(expr)
-    || ts.isRegularExpressionLiteral(expr)) return true;
-  if (ts.isIdentifier(expr)) return expr.text === 'undefined';
-  return expr.kind === ts.SyntaxKind.TrueKeyword || expr.kind === ts.SyntaxKind.FalseKeyword
-    || expr.kind === ts.SyntaxKind.NullKeyword || expr.kind === ts.SyntaxKind.UndefinedKeyword;
-}
-
-function isPureObjectProperty(prop) {
-  if (ts.isPropertyAssignment(prop)) {
-    if (ts.isComputedPropertyName(prop.name) && !isPureExpr(prop.name.expression)) return false;
-    return isPureExpr(prop.initializer);
-  }
-  if (ts.isMethodDeclaration(prop) || ts.isGetAccessorDeclaration(prop) || ts.isSetAccessorDeclaration(prop)) {
-    return !ts.isComputedPropertyName(prop.name) || isPureExpr(prop.name.expression);
-  }
-  return false;
-}
-
-function isPureExpr(rawExpr) {
-  const expr = unwrapPureWrappers(rawExpr);
-  if (!expr) return false;
-  if (ts.isArrowFunction(expr) || ts.isFunctionExpression(expr) || ts.isClassExpression(expr)) return true;
-  if (isPureLiteral(expr)) return true;
-  if (ts.isPrefixUnaryExpression(expr)) return PURE_UNARY_OPS.has(expr.operator) && isPureExpr(expr.operand);
-  if (ts.isArrayLiteralExpression(expr)) {
-    return expr.elements.every(el => ts.isOmittedExpression(el)
-      || (ts.isSpreadElement(el) ? isPureExpr(el.expression) : isPureExpr(el)));
-  }
-  if (ts.isObjectLiteralExpression(expr)) return expr.properties.every(isPureObjectProperty);
-  return false;
-}
-
-function isPureClassDeclaration(stmt) {
-  return stmt.members.every(member => {
-    if (ts.isClassStaticBlockDeclaration(member)) return false;
-    const isStatic = member.modifiers?.some(m => m.kind === ts.SyntaxKind.StaticKeyword);
-    return !isStatic || !ts.isPropertyDeclaration(member) || !member.initializer || isPureExpr(member.initializer);
-  });
-}
-
-function isPureTopLevelStatement(stmt) {
-  if (ts.isImportDeclaration(stmt) || ts.isExportDeclaration(stmt) || ts.isFunctionDeclaration(stmt)
-    || ts.isTypeAliasDeclaration(stmt) || ts.isInterfaceDeclaration(stmt) || ts.isEmptyStatement(stmt)) return true;
-  if (ts.isEnumDeclaration(stmt)) return stmt.members.every(m => !m.initializer || isPureExpr(m.initializer));
-  if (ts.isClassDeclaration(stmt)) return isPureClassDeclaration(stmt);
-  if (ts.isExportAssignment(stmt)) return ts.isIdentifier(stmt.expression) || isPureExpr(stmt.expression);
-  if (!ts.isVariableStatement(stmt)) return false;
-  const flags = stmt.declarationList.flags;
-  if (!(flags & (ts.NodeFlags.Const | ts.NodeFlags.Let))) return false;
-  return stmt.declarationList.declarations.every(decl => !decl.initializer || isPureExpr(decl.initializer));
-}
-
-export function hasTopLevelSideEffects(content, filePath = 'file.tsx') {
-  const kind = filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sf = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, false, kind);
-  return !sf.statements.every(isPureTopLevelStatement);
-}
-
 function collectBrowserStringTargets(text, fromFile, rootDir, allFiles, out) {
   if (/^\/src\/[^'"`\s]+$/.test(text)) {
     const resolved = resolveModuleSpecifier(fromFile, text, rootDir, allFiles);
@@ -220,28 +130,25 @@ function collectBrowserStringTargets(text, fromFile, rootDir, allFiles, out) {
 
 function scanCssImports(filePath, rootDir, allFiles) {
   const content = readFileSync(resolve(rootDir, filePath), 'utf8');
-  const directImports = new Set();
+  const imports = new Set();
   for (const match of content.matchAll(RE_CSS_IMPORT)) {
     const resolved = resolveModuleSpecifier(filePath, match[1], rootDir, allFiles);
-    if (resolved) directImports.add(resolved);
+    if (resolved) imports.add(resolved);
   }
-  return directImports;
+  return imports;
 }
 
 function addResolvedImport(specText, ctx) {
   const resolved = resolveModuleSpecifier(ctx.filePath, specText, ctx.rootDir, ctx.allFiles);
-  if (resolved) ctx.directImports.add(resolved);
+  if (resolved) ctx.imports.add(resolved);
 }
 
 function recordGlobCall(node, ctx) {
   const rawPatterns = node.arguments.length > 0 ? extractAllStringLiterals(node.arguments[0]) : null;
-  const eager = isEagerGlobOption(node.arguments[1]);
-  if (!eager || !rawPatterns) ctx.opaqueImport = true;
   if (rawPatterns) {
     ctx.globs.push({
       owner: ctx.filePath,
       patterns: rawPatterns.map(p => resolveGlobPattern(ctx.filePath, p)),
-      eager,
     });
   }
 }
@@ -254,7 +161,6 @@ function recordAstNode(node, ctx) {
   }
   if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
     if (node.arguments.length > 0 && isStringToken(node.arguments[0])) addResolvedImport(node.arguments[0].text, ctx);
-    else ctx.opaqueImport = true;
     return;
   }
   if (isImportMetaGlobCall(node)) { recordGlobCall(node, ctx); return; }
@@ -269,14 +175,11 @@ function scanSourceFile(filePath, rootDir, allFiles) {
   const sf = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, false, kind);
   const ctx = {
     filePath, rootDir, allFiles, browserTest: isBrowserTest(filePath),
-    directImports: new Set(), globs: [], browserEntries: new Set(), opaqueImport: false,
+    imports: new Set(), globs: [], browserEntries: new Set(),
   };
   const visit = node => { recordAstNode(node, ctx); ts.forEachChild(node, visit); };
   visit(sf);
-  return {
-    directImports: ctx.directImports, globs: ctx.globs, browserEntries: ctx.browserEntries,
-    sideEffect: !sf.statements.every(isPureTopLevelStatement), opaqueImport: ctx.opaqueImport,
-  };
+  return { imports: ctx.imports, globs: ctx.globs, browserEntries: ctx.browserEntries };
 }
 
 function walkClosure(starts, importsMap) {
@@ -296,8 +199,6 @@ function walkClosure(starts, importsMap) {
 function collectWebFiles(rootDir) {
   const allFiles = new Set();
   walkRepoDir(rootDir, 'web/src', allFiles);
-  walkRepoDir(rootDir, 'web/e2e', allFiles);
-  if (isRegularFile(resolve(rootDir, 'web/fixture-proxy.ts'))) allFiles.add('web/fixture-proxy.ts');
   return allFiles;
 }
 
@@ -315,73 +216,21 @@ function classifyWebSrcFiles(allFiles, appReachable, browserEntryReachable) {
   return { nonTestSrcFiles, testOnlySrcFiles };
 }
 
-function buildAppReverseImports(appReachable, imports) {
-  const reverse = new Map();
-  for (const src of appReachable) {
-    for (const dep of imports.get(src) ?? []) {
-      let set = reverse.get(dep);
-      if (!set) { set = new Set(); reverse.set(dep, set); }
-      set.add(src);
-    }
-  }
-  return reverse;
-}
-
-function collectRouteDirectImports(allFiles, directImportsMap) {
-  const targets = new Set();
-  for (const filePath of allFiles) {
-    if (!/^web\/src\/screens\/[^/]+\/route\.tsx$/.test(filePath)) continue;
-    targets.add(filePath);
-    for (const dep of directImportsMap.get(filePath) ?? []) targets.add(dep);
-  }
-  return targets;
-}
-
-function collectGlobalRegistryTargets(globs, appReachable, allFiles) {
-  const targets = new Set();
-  for (const glob of globs) {
-    if (!glob.eager || !appReachable.has(glob.owner)) continue;
-    const ownerScreen = screenOf(glob.owner);
-    for (const candidate of allFiles) {
-      if (matchGlobList(glob.patterns, candidate) && screenOf(candidate) && screenOf(candidate) !== ownerScreen) {
-        targets.add(candidate);
-      }
-    }
-  }
-  return targets;
-}
-
 function scanAllWebFiles(rootDir, allFiles) {
-  const directImports = new Map(), imports = new Map(), globs = [];
+  const imports = new Map(), globs = [];
   const browserEntryTargets = new Set();
-  const sideEffectFiles = new Set(), opaqueImportFiles = new Set();
   for (const filePath of allFiles) {
     if (filePath.endsWith('.css')) {
-      const deps = scanCssImports(filePath, rootDir, allFiles);
-      directImports.set(filePath, deps);
-      imports.set(filePath, new Set(deps));
+      imports.set(filePath, scanCssImports(filePath, rootDir, allFiles));
       continue;
     }
     if (!filePath.endsWith('.ts') && !filePath.endsWith('.tsx')) continue;
     const scanned = scanSourceFile(filePath, rootDir, allFiles);
-    directImports.set(filePath, scanned.directImports);
-    imports.set(filePath, new Set(scanned.directImports));
+    imports.set(filePath, scanned.imports);
     globs.push(...scanned.globs);
     for (const target of scanned.browserEntries) browserEntryTargets.add(target);
-    if (scanned.sideEffect) sideEffectFiles.add(filePath);
-    if (scanned.opaqueImport) opaqueImportFiles.add(filePath);
   }
-  return { directImports, imports, globs, browserEntryTargets, sideEffectFiles, opaqueImportFiles };
-}
-
-function collectLazyGlobReachable(lazyGlobs, allFiles, imports) {
-  const starts = new Set();
-  for (const glob of lazyGlobs) {
-    for (const candidate of allFiles) {
-      if (matchGlobList(glob.patterns, candidate)) starts.add(candidate);
-    }
-  }
-  return walkClosure(starts, imports);
+  return { imports, globs, browserEntryTargets };
 }
 
 export function buildWebGraph(rootDir = repoRoot) {
@@ -397,18 +246,7 @@ export function buildWebGraph(rootDir = repoRoot) {
   const appReachable = walkClosure(['web/src/main.tsx'], scanned.imports);
   const browserEntryReachable = walkClosure(scanned.browserEntryTargets, scanned.imports);
   const { nonTestSrcFiles, testOnlySrcFiles } = classifyWebSrcFiles(allFiles, appReachable, browserEntryReachable);
-  const appReverseImports = buildAppReverseImports(appReachable, scanned.imports);
-  const routeDirectImports = collectRouteDirectImports(allFiles, scanned.directImports);
-  const globalRegistryTargets = collectGlobalRegistryTargets(scanned.globs, appReachable, allFiles);
-  const lazyGlobs = scanned.globs.filter(g => !g.eager && appReachable.has(g.owner));
-  const lazyGlobReachable = collectLazyGlobReachable(lazyGlobs, allFiles, scanned.imports);
-  return {
-    allFiles, imports: scanned.imports, lazyGlobs, lazyGlobReachable,
-    appReachable, appReverseImports, browserEntryReachable,
-    nonTestSrcFiles, testOnlySrcFiles,
-    sideEffectFiles: scanned.sideEffectFiles, opaqueImportFiles: scanned.opaqueImportFiles,
-    routeDirectImports, globalRegistryTargets,
-  };
+  return { allFiles, appReachable, browserEntryReachable, nonTestSrcFiles, testOnlySrcFiles };
 }
 
 export function findUncoveredTestOnlyFiles(graph, globs = testOnlyFiles) {

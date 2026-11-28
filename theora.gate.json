@@ -78,7 +78,7 @@
   "commands": [
     {
       "argv": ["npm", "--prefix", "web", "run", "build"],
-      "paths": ["theora.gate.json", "theora.check.json", "web/**", "cmd/theora/**", "core/**", "contracts.go", "go.mod", "go.sum", "!**/*.md", "roles/**"]
+      "paths": ["theora.gate.json", "theora.check.json", "web/**", "cmd/theora/**", "cmd/e2eselect/**", "core/**", "contracts.go", "go.mod", "go.sum", "!**/*.md", "roles/**"]
     },
     {
       "argv": ["go", "build", "./..."],
@@ -104,12 +104,12 @@
       "argv": ["npm", "--prefix", "web", "run", "gate", "--", "e2e", "{changed-file}"],
       "after_tests": true,
       "junit": {"path": "web/test-results/junit/e2e.xml", "root": "web/e2e"},
-      "paths": ["theora.gate.json", "theora.check.json", "web/**", "cmd/theora/**", "core/**", "contracts.go", "go.mod", "go.sum", "!**/*.md", "!**/*_test.go", "!core/policy/**", "!web/src/**/*.test.ts", "!web/src/**/*.test.tsx", "!web/scripts/*.test.mjs", "roles/**"]
+      "paths": ["theora.gate.json", "theora.check.json", "web/**", "cmd/theora/**", "cmd/e2eselect/**", "core/**", "contracts.go", "go.mod", "go.sum", "!**/*.md", "!**/*_test.go", "!core/policy/**", "!web/src/**/*.test.ts", "!web/src/**/*.test.tsx", "!web/scripts/*.test.mjs", "roles/**"]
     },
     {
       "argv": ["npm", "--prefix", "web", "run", "gate", "--", "uicheck", "{changed-file}"],
       "after_tests": true,
-      "paths": ["theora.gate.json", "theora.check.json", "web/**", "cmd/theora/**", "core/**", "contracts.go", "go.mod", "go.sum", "!**/*.md", "!**/*_test.go", "!core/policy/**", "!web/src/**/*.test.ts", "!web/src/**/*.test.tsx", "!web/scripts/*.test.mjs", "!web/e2e/*.spec.ts", "roles/**"]
+      "paths": ["theora.gate.json", "theora.check.json", "web/**", "cmd/theora/**", "cmd/e2eselect/**", "core/**", "contracts.go", "go.mod", "go.sum", "!**/*.md", "!**/*_test.go", "!core/policy/**", "!web/src/**/*.test.ts", "!web/src/**/*.test.tsx", "!web/scripts/*.test.mjs", "!web/e2e/*.spec.ts", "roles/**"]
     }
   ]
 }
