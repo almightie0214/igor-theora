@@ -15,63 +15,64 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 ## 실행 모델
 
 - [[Task-생명주기]] — `core/graph`: 상태, 전이 규칙, 실패 분류, 재시도·분할 선택, ready·touches 계산.
-- [[Attempt-단계와-병합]] — prepare·implement·capture·review·gate·merge, capture 후보 판정(구현자가 직접 commit·reset해도 후보는 worktree HEAD, 충돌 표식은 base 기준 검사), 수정 round, 병합 직렬화와 재시작 복구, Goal review.
+- [[Attempt-단계와-병합]] — prepare·implement·capture·review·gate·merge, capture 후보 판정, 수정 round, 병합 직렬화와 재시작 복구, Goal review.
 - [[Goal-review-입력과-재시작]] — Goal review 첫 패킷이 Task 색인만 싣는 규칙, 모델 호출 전 압축 가능 크기 검사(`context_overflow`), 연속 실패 재시작 중지·알림.
 - [[이전-attempt-인계]] — 다음 attempt packet이 이전 diff 원문 대신 파일 목록과 patch 경로만 싣는 규칙.
-- [[맴돌기-판정]] — fix round 횟수 상한 없이 같은 문제가 되풀이될 때만 attempt를 끝내는 규칙(같은 blocking 지적·gate 실패 항목·충돌 표식), 리뷰 계보 복원, `failure_items` 문법.
-- [[실행-중-선행-추가]] — running·ready Task에 `add_deps`로 선행을 걸면 attempt를 끝내고 prepare부터 다시 시작하는 규칙(`ExecutionPrerequisites`·`RestartAttempt`).
-- [[경로-점유와-동시-실행-배제]] — `ask_reviewer`의 `paths`로 요청한 allowed 밖 경로를 Task 점유(`task_claims`)로 저장해 동시 실행 배제에 쓰는 규칙, `StartTransition`의 원자 겹침 검사.
-- [[다음-attempt-모델-선택]] — 소진 실패 뒤 구현자 모델 규칙(첫 소진 같은 모델 → 두 번째 다음 모델 → 세 번째 분할, `ModelTurn`), 모델과 무관한 실패, 분할 뒤 첫 모델 재시작, 같은 attempt 안 중단 재개 판정(run-turn).
+- [[맴돌기-판정]] — fix round 횟수 상한 없이 같은 문제가 되풀이될 때만 attempt를 끝내는 규칙, 리뷰 계보 복원, `failure_items` 문법.
+- [[실행-중-선행-추가]] — running·ready Task에 `add_deps`로 선행을 걸면 attempt를 끝내고 prepare부터 다시 시작하는 규칙.
+- [[경로-점유와-동시-실행-배제]] — `ask_reviewer`의 `paths`로 요청한 allowed 밖 경로를 Task 점유(`task_claims`)로 저장해 동시 실행 배제에 쓰는 규칙.
+- [[다음-attempt-모델-선택]] — 소진 실패 뒤 구현자 모델 규칙(`ModelTurn`), 분할 뒤 첫 모델 재시작, 같은 attempt 안 중단 재개 판정(run-turn).
 - [[분할-통합-의무]] — 분할 통합 의무(`integration_spec`)를 마지막 한 층으로 대체하는 규칙과 소유권 판정.
 - [[엔진-스케줄러]] — `core/engine`의 tick·admission·보조 job 슬롯·wake·reset·바이너리 재빌드와 교체.
-- [[검토-범위와-minor-지적]] — Task·Goal 검토에서 범위 안 지적이 blocking인 이유, 범위 계산(`reviewScope`), `submit_review`의 범위 안 minor 거부, 삭제·이름 변경 점검.
-- [[검사-증거-실행-기록]] — 구현자 `run`의 엔진 실행 기록, `tests_run` 참조 검증, 리뷰 packet의 `Implementer checks`, 리뷰 전 필수 검사 범위, CLI 구현자.
+- [[검토-범위와-minor-지적]] — Task·Goal 검토에서 범위 안 지적이 blocking인 이유, 범위 계산(`reviewScope`), 삭제·이름 변경 점검.
+- [[검사-증거-실행-기록]] — 구현자 `run`의 엔진 실행 기록, `tests_run` 참조 검증, 리뷰 전 필수 검사 범위, CLI 구현자.
 - [[결함-원인-찾기]] — 원인→찾기 기준→allowed 안 같은 원인 자리→주인에서 고침, cause 검사와 검토자의 같은 기준.
-- [[Gate와-검사]] — 후보 검사·프로젝트 gate·병합 tree gate, `theora.gate.json` 스키마와 4단계 순서, 바뀐 곳만 고르는 선택(Go `{affected}`·웹 `gate.mjs`·e2e 소유표), 구조 검사기.
+- [[Gate와-검사]] — 후보 검사·프로젝트 gate·병합 tree gate, `theora.gate.json` 스키마와 4단계 순서, 이 저장소 gate의 구성, 웹 lint·e2e·uicheck 선택(`gate.mjs`·e2e 소유표), 구조 검사기.
 - [[환경-준비-캐시]] — `prepare`의 잠금 파일 해시 보관본과 작업트리 디렉터리 링크, `core/fileio`의 OS 잠금·링크.
 - [[테스트-실행기-보고]] — 4종 실행기 어댑터의 `TestReport`, 종료 상태 분할, 4단계 실행 순서.
 - [[관계도-테스트-선택]] — 역방향 도달 케이스 선택, 기준 관계도 캐시, 3단계 재실행, `priorGate` 폐기.
 - [[코드-관계도]] — `core/codegraph` 선언 단위 관계도와 변경 도달 계산.
 - [[코드-관계도-분석기와-캐시]] — 언어 분석기와 내용 해시 캐시.
-- [[Git-경계]] — `core/gitops`: Git 실행 경계, worktree, 병합, push, 로컬 origin, issue 사본, 검사 도구용 작업트리 파일 목록(`WorktreeFiles`).
+- [[Git-경계]] — `core/gitops`: Git 실행 경계, worktree, 병합, push, 로컬 origin, issue 사본, 작업트리 파일 목록.
 - [[저장소-Store]] — SQLite 파일·schema 적용 규칙·표 소유·상태 쓰기 경로.
-- [[목록-읽기-경계]] — Goal·Task 목록이 정의(spec·design)를 싣지 않는 이유, 좁은 읽기 함수, 콘솔 검색의 spec 채우기.
+- [[목록-읽기-경계]] — Goal·Task 목록이 정의(spec·design)를 싣지 않는 이유, 좁은 읽기 함수.
 - [[질문-실행-범위-질의]] — `execution_runs` 질의의 비용 규칙과 계획 검사.
 
 ## 모델과 역할
 
 - [[에이전트-루프]] — `core/agent`: run 루프, 역할별 도구, packet, 경계, compaction·MCP·skill.
-- [[캐시-유지-갱신]] — 5분 캐시 `Refresh`가 도는 구간(응답 생성·모든 역할의 도구 대기·대화 답 뒤·설계 검토 턴), 기록을 본 응답 뒤로 미루는 이유, 비용 상한, `Sent` 시각, 식은 캐시의 대화를 이어 받지 않는 판정(`RespondedAt`).
-- [[파일-도구-경로-경계]] — `read_file`·`list_dir`·`search`가 절대 경로로 worktree 밖을 읽는 규칙, 비밀 디렉터리(`~/.theora/secrets/`) 읽기 거부, 쓰기·상대 경로 경계, 노출 범위.
-- [[웹-읽기-도구]] — `read_url`: URL·연결 IP 검사, 2 MiB·20초 상한, HTML 텍스트 변환, Task 공유 사본과 정리, 역할 연결과 남는 노출.
-- [[브라우저-도구]] — `browser`: run마다 격리된 headless 브라우저, IP 검사 프록시와 serve 포트, 스크린샷 `look` 증거, 검토자 serve 뒤 worktree 검사·복원.
-- [[역할-계약]] — 역할과 종료 tool(retro 한 역할의 `curate`·`retro` 두 단계 포함), 공통 하네스 계약·프로젝트 규칙·역할 계약·Theora 전용 규칙의 조립 순서와 출처, 모델 선택.
-- [[Provider와-계정]] — 직접 요청 provider 7종, Vertex AI 서비스 계정과 Gemini 프로토콜, 계정 순서, 재시도·오류 분류와 인증 대기.
-- [[건너뛴-모델-기록]] — 건너뛴 사슬 대상의 이유·창이 `Skipped`·`provider_skipped`·`theora log` 모델 줄로 남는 경로.
+- [[캐시-유지-갱신]] — 5분 캐시 `Refresh`가 도는 구간, 기록을 본 응답 뒤로 미루는 이유, 비용 상한, 식은 캐시 판정.
+- [[파일-도구-경로-경계]] — `read_file`·`list_dir`·`search`가 절대 경로로 worktree 밖을 읽는 규칙, 비밀 디렉터리 읽기 거부.
+- [[웹-읽기-도구]] — `read_url`: URL·연결 IP 검사, 2 MiB·20초 상한, HTML 텍스트 변환, Task 공유 사본.
+- [[브라우저-도구]] — `browser`: run마다 격리된 headless 브라우저, IP 검사 프록시, `look` 증거, 검토자 serve 뒤 worktree 복원.
+- [[사람-답-원문과-해석]] — Goal 대화 사람 답을 설계자 해석과 원천 위치로만 전달하는 규칙: `AnswerSource` 원천 범위, 전달 문장, `read_goal_chat`, 읽기 지표, 계약 규칙, 콘솔 원문·해석 블록.
+- [[역할-계약]] — 역할과 종료 tool, 공통 하네스 계약·프로젝트 규칙·역할 계약·Theora 전용 규칙의 조립 순서와 출처, 사람 결정 출처 규칙, 모델 선택.
+- [[Provider와-계정]] — 직접 요청 provider 7종, Vertex AI와 Gemini 프로토콜, 계정 순서, 재시도·오류 분류와 인증 대기.
+- [[건너뛴-모델-기록]] — 건너뛴 사슬 대상의 이유·창이 `theora log` 모델 줄로 남는 경로.
 - [[구독-CLI-provider]] — `agy`·`claudecode`의 turn, 세션과 도구 호출, 실패 분류 및 사슬 연결.
-- [[agy-계정과-사용량]] — Windows 로그인 칸 정산·계정 교대의 한계, 사용량 신원 검증과 `disabled` 창 수용, 시작 정산 뒤 재확인, 칸 우회 전환 로그(`reason="slot"`), 콘솔 추가 흐름.
-- [[CLI-대상의-루프와-작업-폴더]] — CLI turn이 루프·엔진과 만나는 경계: 작업 폴더와 `run-<id>-cli` worktree, 측정이 아닌 응답(`Agent`), agy 대상에는 Theora 창 판정·compaction을 하지 않는 규칙, 진행 기록, CLI 사슬의 lane 제외.
+- [[agy-계정과-사용량]] — Windows 로그인 칸 정산·계정 교대의 한계, `disabled` 창 수용, 칸 우회 전환 로그, 콘솔 추가 흐름.
+- [[CLI-대상의-루프와-작업-폴더]] — CLI turn이 루프·엔진과 만나는 경계: 작업 폴더, agy 대상에는 Theora 창 판정·compaction을 하지 않는 규칙, CLI 사슬의 lane 제외.
 - [[설정]] — 홈·프로젝트 설정 파일, 구조와 기본값, 저장·적용 시점.
-- [[홈-비밀-디렉터리]] — 홈 `secrets/`와 `config/`의 파일 구분, `config.SecretsDir()` 한 곳의 경로 계산, 옛 경로 호환 분기가 없는 이유, 기존 파일 이전의 몫.
-- [[교훈-판정기-회고]] — 교훈 쌍·digest(`retro` 역할의 `curate` 단계), 판정기(Jev·Google Decisions 등) 선택, 회고, 착륙 확인, 비교 채점.
-- [[판정-사용량-요청-단위]] — 판정·embedding·`uicheck` 사용량이 요청마다 `usage` 행 하나로 남는 규칙, 미보고 토큰의 NULL, `RequestUsage`·`JudgeRows`, 월 상한과의 관계.
-- [[검색-방식과-embedding]] — 관련 파일·교훈·memory·skill 선택을 판정기와 embedding(Gemini·로컬 Ollama) 중에서 고르는 `retrieval.method`, 점수 함수 `rankCandidates`, 문서 벡터 저장, 실패 처리, 콘솔 검색 카드.
+- [[홈-비밀-디렉터리]] — 홈 `secrets/`와 `config/`의 파일 구분, `config.SecretsDir()` 한 곳의 경로 계산.
+- [[교훈-판정기-회고]] — 교훈 쌍·digest, 판정기(Jev·Google Decisions 등) 선택, 회고와 `theora retro metrics`, 착륙 확인, 비교 채점.
+- [[판정-사용량-요청-단위]] — 판정·embedding·`uicheck` 사용량이 요청마다 `usage` 행 하나로 남는 규칙, 월 상한과의 관계.
+- [[검색-방식과-embedding]] — 관련 파일·교훈·memory·skill 선택을 판정기와 embedding 중에서 고르는 `retrieval.method`와 점수 함수.
 
 ## Goal과 화면
 
-- [[Goal-설계-대화]] — Goal 카드 입력, 설계 대화와 독립 설계 검토, 결정 카드(덧붙인 글·초안 작성/수정·등록 카드), Goal 대화 사람 답의 접수, 초안 저장 규칙, 등록·갱신·닫기·되돌림, 비교 Goal.
-- [[Goal-대화]] — Goal마다 하나인 설계 대화: `design_chats.goal_id`와 schema v3, 생성 경로 셋(등록 연결·구현자 질문 게시·콘솔 첫 전송), 삭제 규칙, 알림 링크.
-- [[엔진-호스트와-CLI]] — `cmd/theora`: CLI 명령(`theora help`·`usage chat <id>` 포함), 감독 부모·엔진 자식, 여러 프로젝트를 맡는 호스트.
-- [[콘솔]] — 로컬 웹 콘솔: 서버 라우트 선언·SSE 갱신·UI 종료 때 처리 중 요청 보존, `web/`의 React·TypeScript 브라우저 앱 구조와 영역 오류 규칙, 빌드·내장 자산, 테스트, UI 규칙 문서, `uicheck`.
-- [[Task-입력-표시]] — 접수된 답·지시가 보드 문구와 로그 "전달 대기"·"입력" 줄로 보이는 경로, 요청 이벤트의 `Inputs`, Goal 대화의 답 접수 줄.
-- [[콘솔-첫-화면-읽기]] — 첫 `base`가 싣는 행(열린 Goal 머리와 끝난 Goal `finished`), 읽기 위치, 프로젝트·Goal 읽기 API 범위, gzip·빌드 자산 주소·ELK 지연 로드.
-- [[콘솔-부팅과-화면-코드]] — 첫 접속의 동시 요청 순서, 작업 공간 목록의 출처별 불러오는 중·경고·빈 상태, 화면 chunk와 유휴 미리 받기.
+- [[Goal-설계-대화]] — Goal 카드 입력, 설계 대화와 독립 설계 검토, 결정 카드, Goal 대화 사람 답의 접수, 초안 저장 규칙, 등록·갱신·닫기·되돌림, 비교 Goal.
+- [[Goal-대화]] — Goal마다 하나인 설계 대화: `design_chats.goal_id`, 생성 경로 셋, 삭제 규칙, 알림 링크.
+- [[엔진-호스트와-CLI]] — `cmd/theora`: CLI 명령, 감독 부모·엔진 자식, 여러 프로젝트를 맡는 호스트.
+- [[콘솔]] — 로컬 웹 콘솔: 서버 라우트·SSE 갱신, `web/`의 React·TypeScript 앱 구조, 빌드·내장 자산, 테스트, UI 규칙 문서, `uicheck`.
+- [[Task-입력-표시]] — 접수된 답·지시가 보드 문구와 로그 "전달 대기"·"입력" 줄로 보이는 경로, 요청 이벤트의 `Inputs`.
+- [[콘솔-첫-화면-읽기]] — 첫 `base`가 싣는 행, 읽기 위치, 프로젝트·Goal 읽기 API 범위, gzip·ELK 지연 로드.
+- [[콘솔-부팅과-화면-코드]] — 첫 접속의 동시 요청 순서, 작업 공간 목록의 출처별 상태, 화면 chunk와 유휴 미리 받기.
 - [[콘솔-모델-목록-읽기]] — 모델 목록의 provider 동시 조회와 설정 화면의 한 번 읽기.
-- [[콘솔-읽기-갱신]] — 변경 신호 재읽기 규칙(`RoundReader`: 끊지 않고 한 번 더), 미확인 표시, 구독 표 대조, 알림 범위, 보드 행 계산.
-- [[콘솔-옛-동작-복원]] — 옛 콘솔 동작 복원: 공용 표시 주인, Task 주소의 목록 맥락(`from`), 보낸 메시지·✓✓, 일괄 실행, 로그 시도 경계, 저장 시점.
-- [[콘솔-사용량-알림과-PC-월간-값]] — 어느 프로젝트의 사용량 커밋이든 PC 전체 Jev 이번 달 값이 갱신되는 경로(`usage.pc` 알림).
+- [[콘솔-읽기-갱신]] — 변경 신호 재읽기 규칙(`RoundReader`), 미확인 표시, 구독 표 대조, 알림 범위, 보드 행 계산.
+- [[콘솔-옛-동작-복원]] — 옛 콘솔 동작 복원: 공용 표시 주인, Task 주소의 목록 맥락, 보낸 메시지·✓✓, 일괄 실행.
+- [[콘솔-사용량-알림과-PC-월간-값]] — 어느 프로젝트의 사용량 커밋이든 PC 전체 Jev 이번 달 값이 갱신되는 경로.
 - [[실패-선택-알림의-수명]] — 끝난 Task의 실패 알림이 받은편지함·push·"답이 필요함"에서 빠지는 규칙.
-- [[Web-Push-알림]] — 대화 알림 push의 기기 키 구독·RFC 8291 암호화·payload 계약, 알림 감시 outbox와 기기별 송신 대기열, 알림 클릭 이동 경로.
+- [[Web-Push-알림]] — 대화 알림 push의 기기 키 구독·암호화·payload 계약, 알림 감시 outbox, 알림 클릭 이동 경로.
 
 ## 문서와 위키 자체
 
@@ -84,47 +85,11 @@ Theora는 Git 저장소의 변경 작업을 구현·검사·독립 검토·재�
 
 ## 찾기 쉬운 질문
 
-- Task가 왜 멈췄나 / 재시도·분할은 언제? → [[Task-생명주기]], [[Attempt-단계와-병합]]
-- 수정 round가 몇 번이면 attempt가 끝나나(`max_fix_rounds`가 왜 없나) / `attempt_end`의 `loop`·`evidence`는 무엇인가? → [[맴돌기-판정]]
-- 웹 파일 하나만 고쳐도 gate가 왜 전체 테스트를 돌지 않나 / Go 테스트가 패키지 밖 파일을 읽으면 무엇을 적어야 하나 / e2e가 언제 일부 spec만 도나? → [[Gate와-검사]], [[개발-규칙과-문서#테스트 규칙]]
-- gate 실패가 같은 실패인지 어떻게 정하나 / 같은 테스트가 다른 오류로 실패하면 소진인가 / `failure_items`는 누가 만들고 읽나? → [[맴돌기-판정#gate 실패 항목]], [[Gate와-검사#실패 항목]]
-- 잠금 파일이 같으면 `npm ci`가 왜 다시 안 도나 / `node_modules`가 링크인 이유? → [[환경-준비-캐시]]
-- 바뀐 선언이 닿는 테스트만 어떻게 고르나 / 실패 뒤 다음 round는 무엇을 다시 돌리나? → [[관계도-테스트-선택]]
-- `tests`·`after_tests` 정의는 / 실행기가 중간에 죽으면 판정은? → [[Gate와-검사#정의와 스키마]], [[테스트-실행기-보고#종료 상태 분할]]
-- Goal review가 반복 실패로 멈췄다 / 어떻게 다시 시작하나 / Task가 많아도 첫 패킷이 왜 안 커지나 / `context_overflow`가 모델 호출 전에 나는 이유? → [[Goal-review-입력과-재시작]]
-- 재시도 attempt의 첫 요청이 이전 diff가 커도 왜 안 커지나 / 이전 patch는 어떻게 보나? → [[이전-attempt-인계]]
-- 구현자가 직접 `git commit`·`reset`하면 후보와 착륙 내용은 어떻게 정해지나 / `head_without_base`는 무엇인가 / commit된 충돌 표식은 잡히나? → [[Attempt-단계와-병합#capture 후보 판정]]
-- 실행 중인 Task에 새 선행을 걸면 어떻게 되나 / 구현자가 다른 Task 착륙을 `run`으로 기다리면 안 되는 이유? → [[실행-중-선행-추가]]
-- 구현자가 allowed 밖 경로를 `ask_reviewer`로 요청하면 무슨 일이 생기나 / 같은 경로를 쓰는 Task가 왜 `touch_waits`에 보이나? → [[경로-점유와-동시-실행-배제]]
-- 첫 소진 재시도는 왜 같은 모델이고 두 번째에야 다음 모델인가 / 계획의 모델이 거절될 때 설정을 고치면 반영되나 / 분할 뒤 재개는 왜 첫 모델로 시작하나? → [[다음-attempt-모델-선택]]
-- provider 장애로 끊긴 구현 run이 왜 대화를 이어 가거나 같은 모델 새 대화로 다시 열리나 / 새 대화가 되면 Task 입력은 어떻게 되나 / 충돌 해소 중 끊긴 병합은 어떻게 되나? → [[다음-attempt-모델-선택#같은 attempt 안 중단 재개 (run-turn)]], [[Attempt-단계와-병합#재시작과 복구]], [[Task-입력-표시]]
-- 분할을 거듭해도 원 Task 사양이 왜 길어지지 않나? → [[분할-통합-의무]]
-- 병합 전에 어떤 검사가 도나? → [[Gate와-검사]]
-- 구조 검사가 `node_modules`·`.venv` 같은 의존성 폴더를 왜 읽지 않나 / 추적 중인 소스를 `.gitignore`로 뺄 수 있나? → [[Git-경계#작업트리 파일 목록]], [[Gate와-검사#구조 검사기]]
-- Goal 등록이 "gate 명령 실행 파일을 찾을 수 없다"로 거부되면? → [[Gate와-검사#등록 때 실행 파일 확인]], [[Goal-설계-대화#등록 전 gate 실행 파일 확인]]
-- 검토자가 minor로 낸 지적이 거부되거나 작은 결함도 수정 round로 가는 이유 / 지운 이름의 남은 소비자는 누가 찾나? → [[검토-범위와-minor-지적]]
-- 구현자의 검사 증거를 검토자가 어떻게 믿나 / `tests_run` 자유 문장이 거부되는 이유? → [[검사-증거-실행-기록]]
-- 리뷰에서 고친 결함과 같은 원인이 다른 자리에서 다시 지적되는 일을 막는 규칙 / `cause`에 적는 찾기 기준 / `증상만 막음`은 언제 쓰나? → [[결함-원인-찾기]]
-- 계정이 거부되면 어떻게 되나? → [[Provider와-계정]], [[엔진-스케줄러]]
-- 역할 모델을 구독 CLI(`agy`·`claudecode`)로 바꾸면 무슨 일이 생기나 / 바이너리가 없거나 로그인 안 됐을 때 run은 어떻게 끝나나? → [[구독-CLI-provider]]
-- CLI 검토자·cause·advisor의 바이너리가 어디서 도나(`run-<id>-cli`) / CLI 구현자에 `delegate`가 없는 이유? → [[CLI-대상의-루프와-작업-폴더]]
-- agy로 도는 Goal review가 `compaction_failed`로 멈추지 않는 이유 / 요청이 설정 창보다 커도 agy에는 왜 `ErrWindowTooSmall`이 안 나나 / 사슬에 API 대상이 있으면 agy 첫 대상도 사전 검사를 받는 이유? → [[CLI-대상의-루프와-작업-폴더#agy에는 창을 맡긴다]], [[Goal-review-입력과-재시작#모델을 부르기 전에 압축이 성립하는지 본다]]
-- 자격·MCP·판정기 키·push 키는 어느 디렉터리에 있나 / `config/`에만 있는 옛 비밀 파일이 읽히지 않는 이유 / Jev 켜기·끄기(`judge.json`)만 왜 `config/`에 남았나? → [[홈-비밀-디렉터리]]
-- agy `disabled` 줄이 왜 형식 오류가 아니나 / 칸 우회 전환이 왜 `slot`으로 남나? → [[agy-계정과-사용량#비활성 창]], [[agy-계정과-사용량#시작 정산 뒤 재확인과 칸 우회 전환 기록]]
-- 계획과 다른 모델이 응답한 이유 / `theora log`의 `model A → B(quota …) → C` 줄? → [[건너뛴-모델-기록]]
-- 크레딧 없는 계정은 언제 다시 고르나 / 전환 로그 reason `order`와 `quota`의 차이? → [[Provider와-계정#크레딧 소진 유지와 풀림]]
-- 한도를 넘기면(100% 초과) 왜 바로 멈추나 / 대화에 `사용량 부족` 줄이 나오는 조건과 리셋 시각이 없는 경우? → [[Provider와-계정#모든 대상이 막혔을 때의 오류]]
-- 답 생성이 5분을 넘기면 캐시가 왜 만료되나 / 설계 검토 중 대화 캐시는? → [[캐시-유지-갱신]]
-- 엔진 코드가 바뀌면 바이너리는 어떻게 교체되나? → [[엔진-스케줄러]], [[엔진-호스트와-CLI]]
-- 엔진 메뉴·헤더의 백그라운드 일과 교체 대기 이유? → [[엔진-스케줄러#관찰 파일]], [[콘솔#엔진 상태 메뉴와 헤더 라벨]]
-- 새 역할 지시나 도구를 바꾸려면? → [[역할-계약]], [[에이전트-루프]]
-- 대상 프로젝트의 `.theora/AGENTS.md`가 Theora 규칙을 대체하나 / 대상 저장소 루트 AGENTS.md는 읽히나 / 충돌하면 누가 이기나? → [[역할-계약#계약을 세 층으로 조립한다]], [[역할-계약#하네스 계약과 루트 AGENTS.md]]
-- curator 역할이 왜 없나 / 교훈 digest 단계는 어느 모델과 계약을 쓰나 / 설정의 `roles.curator`가 왜 거부되나? → [[역할-계약#어떤 모델이 맡는가]], [[교훈-판정기-회고]]
-- 검토자가 저장소 밖 참고 자료를 읽을 수 있나 / `~/.theora/secrets/`만 거부되는 이유 / 읽은 자격 글은 어디에 남나? → [[파일-도구-경로-경계]]
-- 공개 웹 문서를 역할이 직접 읽는 법 / `read_url`이 거부하는 URL과 사설망 IP / 웹 읽기 사본 폴더가 지워지는 때? → [[웹-읽기-도구]]
-- 역할이 화면을 직접 확인하는 법 / `tree_changed`는 언제 남나? → [[브라우저-도구]], [[브라우저-도구#검토 run 뒤 worktree 검사]]
-- Goal close가 거부되는 조건(goal-review run 포함) → [[Goal-설계-대화#갱신·닫기·되돌림]], [[웹-읽기-도구#사본 정리]]
-- DB 형식을 바꾸려면? → [[저장소-Store]], [[제품-개요]]
-- 목록 읽기가 느려졌거나 목록에서 spec·design이 비어 있다면? → [[목록-읽기-경계]]
+질문 색인은 분야별 hub로 나눴다.
+
+- 실행·재시도·gate·검사·provider·계정·역할 계약·엔진 관련 질문 → [[질문-색인-실행과-검사]]
 - 콘솔·알림·Goal 설계 대화·사용량 기록의 세부 질문(영역 오류, 첫 화면 읽기, push, 결정 카드, 초안 저장 등) → [[질문-색인-콘솔과-설계-대화]]
+- 구현자가 인용한 "사람 답"이 설계자 해석이면 / 원문은 어떻게 읽나 / 얼마나 읽는지 어디서 세나? → [[사람-답-원문과-해석]]
+- Task가 왜 멈췄나? → [[Task-생명주기]], [[Attempt-단계와-병합]]
+- 병합 전에 어떤 검사가 도나? → [[Gate와-검사]]
 - 위키 제출이 거절되면? → [[위키-파이프라인]]
