@@ -14,9 +14,13 @@ description: core/gitops가 Git 실행·worktree·병합·push·로컬 origin·�
 
 ## worktree
 
-Task worktree는 항상 `<project>/.theora/worktrees/` 바로 아래 자식이어야 한다(`treeAreaPath`가 다른 위치·링크·경로 길이 초과를 거부). 이름 규칙은 `<goal>--<task>--a<n>`이고 보조 역할은 이름 고정 worktree(`wiki`, `build`, `check`, `grade`, `retro`)를 쓴다. `AddWorktree`, `RemoveWorktree`, `Registration`(소유자 확인), `CheckoutDetached`, `PrepareIntegration`(통합용 worktree) 등이 있다.
+Task worktree는 항상 `<project>/.theora/worktrees/` 바로 아래 자식이어야 한다(`treeAreaPath`가 다른 위치·링크·경로 길이 초과를 거부). 이름 규칙은 `G-<n>--T-<m>--a<k>`이고(브랜치 `theora/G-<n>/T-<m>/a<k>`는 `validTaskBranch`가 번호 형식을 강제한다. 비교 후보 ref는 `CompareRef`가 `G-<n>`·`T-<m>`만 받아 `refs/theora-compare/G-<n>/T-<m>`을 만든다 → [[번호-정본-식별자]]). 보조 역할은 이름 고정 worktree(`wiki`, `build`, `check`, `grade`, `retro`)를 쓴다. `AddWorktree`, `RemoveWorktree`, `Registration`(소유자 확인), `CheckoutDetached`, `PrepareIntegration`(통합용 worktree) 등이 있다.
 
 run 임시 detached worktree는 프로젝트의 임시 폴더 아래 `run-<id>-gate-base`(base 검사)와 `run-<id>-cli`(구독 CLI 대상이 있는 읽기 전용 역할의 바이너리 작업 위치) 두 이름만 허용된다(`core/gitops/detached.go`의 `detachedPath`). `-cli` worktree의 판은 후보·base·HEAD commit 또는 `SnapshotCommit`(`core/gitops/submit_tree.go`: tree와 parent로 ref·index 없이 `commit-tree`한 객체)이다 → [[CLI-대상의-루프와-작업-폴더#읽기 전용 역할의 작업 폴더]].
+
+### 일회용 ref 이전
+
+`MigrateNumericRefs`(`core/gitops/migrate_refs.go`)는 일회용 변환 도구가 부르는 이전 전용 진입점이다. 상위 매핑 함수를 받아 체크아웃된 Task worktree(브랜치 이름·경로·`.owner`), 로컬 `theora/*` Task 브랜치, `refs/theora-compare/*` ref를 번호 이름으로 옮기고 지정한 run의 미게시 `refs/theora-wiki/<run>`을 해제한다. 대상 이름이 이미 있으면 아무것도 바꾸지 않고 거절하며, 중간에 실패하면 적용한 변경을 역순으로 되돌린다(`RefMigration.Rollback`). 엔진 실행 경로는 이 함수를 쓰지 않는다 → [[번호-정본-식별자#v3→v4 일회성 변환 도구]].
 
 ## 후보와 병합
 

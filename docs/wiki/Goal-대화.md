@@ -40,7 +40,7 @@ CLI(`theora goal add`)·`/goal/add`·비교·되돌리기로 등록된 Goal은 �
 
 ## 설계자가 받는 Goal 문맥
 
-- Goal 대화의 턴 packet에는 그 Goal의 카드 요약(`G-<번호> id (제목); status`, summary), Task 줄(`Task <goal>/<task> <상태> — <제목>`), 열린 Task 질문 블록이 `Goal room` 구획으로 실린다(`designGoals`·`writeDesignGoalRoom`, `core/engine/design_goal_context.go`). 최근 Goal 목록(`designRecentGoals`개) 밖의 Goal이어도 이 대화의 Goal은 함께 읽는다. 일반 대화(`GoalID`가 빔)에는 이 구획이 없다.
+- Goal 대화의 턴 packet에는 그 Goal의 카드 요약(`G-<번호> (제목); status`, summary), Task 줄(`Task G-<n>/T-<m> <상태> — <제목>`), 열린 Task 질문 블록이 `Goal room` 구획으로 실린다(`designGoals`·`writeDesignGoalRoom`, `core/engine/design_goal_context.go`). 최근 Goal 목록(`designRecentGoals`개) 밖의 Goal이어도 이 대화의 Goal은 함께 읽는다. 일반 대화(`GoalID`가 빔)에는 이 구획이 없다.
 - 열린 질문은 `Store.GoalOpenQuestions`(`core/store/human_question.go`)가 열린 질문 판정·Task id·seq·표시 본문을 한 SQL 문장에서 읽는다. 읽는 시점이 둘로 갈라지면 패킷 조립 중 게시된 질문이 본문 없이 seq만 실릴 수 있어서다. 질문은 `taskQuestionBlock`(`core/engine/task_chat_context.go`)이 "다른 agent 자료" 표시와 표식으로 감싸 사용자 요청이나 설계자의 과거 답과 구별한다. `taskQuestionAnswers`는 턴별 답 접수 현황("답 미접수"/"답 접수됨")을 붙인다.
 - 중단된 턴을 복구할 때는 프로젝트 전체 Goal이 아니라 그 Goal 하나의 머리(`GoalHeading`)와 Task만 읽는다(`restartGoalRoom`, `core/engine/design_goal_context.go`; 호출은 `restartDesignChat`, `core/engine/designer_continue.go`).
 - 질문 자료가 있으면 그 대화의 PC 동작은 노출된 대화처럼 판정을 거친다: 이 턴 packet에 열린 질문이 있거나 대화 기록에 `task_question` 턴이 있으면 `applyTaskQuestionTaint`(`core/engine/task_chat_context.go`)가 `Assistant.Tainted`를 켜고 note `assistant_taint: task_question`을 남긴다. 복구 턴은 지속된 taint와 질문 턴 포함 여부로 같은 결과를 낸다. 규칙의 의미는 [[Goal-설계-대화#오염된 대화와 도구 결과 주입 판정]].
