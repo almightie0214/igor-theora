@@ -26,7 +26,7 @@ function parseRequest(requestPath) {
 
 export function analyzeRequest({ rootDir, files }) {
   if (files.length === 0) {
-    return { decls: [], edges: [], unresolved: [], dynamic_sites: [], string_refs: {}, file_patterns: {} };
+    return { decls: [], edges: [], unresolved: [], dynamic_sites: [], string_refs: {}, file_patterns: {}, asset_imports: {} };
   }
   const rawByRel = new Map();
   for (const rel of files) {

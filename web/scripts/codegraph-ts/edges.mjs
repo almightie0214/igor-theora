@@ -32,6 +32,12 @@ function addOrderedPatterns(map, key, values) {
   }
 }
 
+function recordAssetImport(rawSpec, owners, relPath, ctx) {
+  const dst = rawSpec.includes('?') ? ctx.filePatterns : ctx.assetImports;
+  const targets = resolveAssetTargets(ctx.rootDir, relPath, rawSpec);
+  for (const owner of owners) addOrderedPatterns(dst, owner, targets);
+}
+
 function followAliases(checker, sym) {
   let cur = sym;
   const seen = new Set();
@@ -354,7 +360,7 @@ function handleDynamicImport(callNode, ownerDeclID, sf, ctx) {
   if (arg0 && isStringToken(arg0)) {
     const rawSpec = arg0.text;
     if (isAssetSpecifier(rawSpec)) {
-      addOrderedPatterns(ctx.filePatterns, ownerDeclID, resolveAssetTargets(ctx.rootDir, ctx.relPath, rawSpec));
+      recordAssetImport(rawSpec, [ownerDeclID], ctx.relPath, ctx);
       return;
     }
     const mod = ctx.resolveModule(ctx.relPath, rawSpec);
@@ -510,9 +516,8 @@ function scanSingleImportStmt(stmt, sf, relPath, initID, directImports, ctx) {
   const rawSpec = getRuntimeModuleSpec(stmt);
   if (!rawSpec) return;
   if (isAssetSpecifier(rawSpec)) {
-    const targets = resolveAssetTargets(ctx.rootDir, relPath, rawSpec);
     const bindingIDs = ctx.state.assetImportBindings.get(stmt);
-    for (const owner of bindingIDs?.length ? bindingIDs : [initID]) addOrderedPatterns(ctx.filePatterns, owner, targets);
+    recordAssetImport(rawSpec, bindingIDs?.length ? bindingIDs : [initID], relPath, ctx);
     return;
   }
   const mod = ctx.resolveModule(relPath, rawSpec);
@@ -598,7 +603,7 @@ export function analyzeAllEdges(program, checker, state, rootDir, absToRel, relT
     byMethod: buildImplementorIndex(checker, state, absToRel),
     filePublicCallables: buildExportedCallableIndex(program, checker, state, absToRel, relToAbs),
     fileDirectImports: new Map(), unresolved: [], dynamicSites: [],
-    stringRefs: new Map(), filePatterns: new Map(), relPath: '',
+    stringRefs: new Map(), filePatterns: new Map(), assetImports: new Map(), relPath: '',
     addEdge(from, to, site) {
       if (from && to && from !== to) edges.push({ from, to, kind: 'resolved', site });
     },
@@ -623,5 +628,6 @@ export function analyzeAllEdges(program, checker, state, rootDir, absToRel, relT
     dynamic_sites: ctx.dynamicSites.sort((a, b) => a.from.localeCompare(b.from) || (a.site || '').localeCompare(b.site || '')),
     string_refs: mapToSortedObject(ctx.stringRefs, true),
     file_patterns: mapToSortedObject(ctx.filePatterns, false),
+    asset_imports: mapToSortedObject(ctx.assetImports, false),
   };
 }

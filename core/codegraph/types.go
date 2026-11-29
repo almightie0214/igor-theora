@@ -112,6 +112,7 @@ type Graph struct {
 
 	jsonKeys     map[string]map[string]string
 	filePatterns map[DeclID][]string
+	assetImports map[DeclID][]string
 }
 
 type sourceFile struct {
@@ -136,4 +137,5 @@ type langOutput struct {
 	DynamicSites []dynamicSite       `json:"dynamic_sites,omitempty"`
 	StringRefs   map[string][]DeclID `json:"string_refs,omitempty"`
 	FilePatterns map[DeclID][]string `json:"file_patterns,omitempty"`
+	AssetImports map[DeclID][]string `json:"asset_imports,omitempty"`
 }
