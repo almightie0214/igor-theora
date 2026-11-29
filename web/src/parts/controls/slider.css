@@ -1,4 +1,4 @@
-:root, [data-theme] {
+:root, [data-palette] {
   --p-effort-fill: var(--accent);
   --p-effort-bg: var(--line);
   --p-effort-tick: var(--line-strong);

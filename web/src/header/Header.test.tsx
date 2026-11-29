@@ -333,7 +333,7 @@ it('keeps a theme chosen from the header menu after the menu closes', async () =
   await user.click(screen.getByRole('button', { name: /^테마$/ }));
   await user.click(within(screen.getByRole('dialog', { name: /^테마$/ })).getByRole('button', { name: '기본 다크' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: /^테마$/ })).toBeNull());
-  expect(document.documentElement.dataset).toMatchObject({ theme: 'dark', scheme: 'dark' });
+  expect(document.documentElement.dataset).toMatchObject({ palette: 'dark', scheme: 'dark' });
   expect(localStorage.getItem('theme')).toBe('dark');
   localStorage.removeItem('theme');
 });

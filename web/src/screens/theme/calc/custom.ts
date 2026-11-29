@@ -42,5 +42,5 @@ export function themeCSS(name: string, edit: ThemeEdit, rules: readonly ThemeRul
   let slug = name.trim().toLowerCase().replace(/[^a-z0-9가-힣_-]+/g, '-') || 'theme';
   if (!/^[a-z_가-힣]/.test(slug)) slug = 'theme-' + slug;
   const vars = { ...baseRules(rules, edit.base), ...edit.vars, 'color-scheme': edit.scheme };
-  return `[data-theme=${slug}]{${Object.entries(vars).map(([key, value]) => `${key}:${value};`).join('')}}`;
+  return `[data-palette=${slug}]{${Object.entries(vars).map(([key, value]) => `${key}:${value};`).join('')}}`;
 }

@@ -12,7 +12,7 @@ const cssFiles = import.meta.glob<string>('./**/*.css', {
 const statusStates = ['pending', 'ready', 'running', 'blocked', 'done', 'warn'] as const;
 const baseSurfaces = ['--bg', '--bg-sub'] as const;
 const surfaceOverlays = ['', '--bg-hover', '--bg-active', '--accent-soft'] as const;
-const blockPattern = /(:root\s*,\s*\[data-theme\]|(?::root\s*,\s*)?\[data-(?:theme|scheme)=[\w-]+\])\s*\{([^{}]*)\}/g;
+const blockPattern = /(:root\s*,\s*\[data-palette\]|(?::root\s*,\s*)?\[data-(?:palette|scheme)=[\w-]+\])\s*\{([^{}]*)\}/g;
 
 function parseDeclarations(body: string): Declarations {
   const values: Declarations = {};
@@ -31,13 +31,13 @@ function parseThemeRules(cssText: string) {
   for (const match of cssText.matchAll(blockPattern)) {
     const selector = match[1].replace(/\s+/g, '');
     const values = parseDeclarations(match[2]);
-    if (selector === ':root,[data-theme]') {
+    if (selector === ':root,[data-palette]') {
       Object.assign(shared, values);
     } else if (selector.startsWith('[data-scheme=')) {
       const name = selector.slice('[data-scheme='.length, -1);
       schemes[name] = Object.assign(schemes[name] ?? {}, values);
     } else {
-      const id = selector.split('[data-theme=')[1].slice(0, -1);
+      const id = selector.split('[data-palette=')[1].slice(0, -1);
       themes[id] = Object.assign(themes[id] ?? {}, values);
     }
   }

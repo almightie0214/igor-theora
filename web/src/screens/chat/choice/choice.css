@@ -1,4 +1,4 @@
-:root, [data-theme] {
+:root, [data-palette] {
   --p-radio-fill: var(--accent);
 }
 

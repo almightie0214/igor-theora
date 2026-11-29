@@ -1,4 +1,4 @@
-:root, [data-theme] {
+:root, [data-palette] {
   --p-accounts-dot-codex: var(--accent);
   --p-accounts-dot-claude: var(--warn);
   --p-accounts-dot-xai: var(--done);

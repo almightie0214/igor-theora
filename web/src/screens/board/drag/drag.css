@@ -1,4 +1,4 @@
-:root, [data-theme] {
+:root, [data-palette] {
   --p-drag-bg: var(--bg-sub);
   --p-group-row-bg: var(--bg-group);
 }

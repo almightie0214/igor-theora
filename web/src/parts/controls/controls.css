@@ -1,4 +1,4 @@
-:root, [data-theme] {
+:root, [data-palette] {
   --p-button-line: var(--line);
   --p-button-hover-bg: var(--bg-hover);
   --p-button-hover-text: var(--text);

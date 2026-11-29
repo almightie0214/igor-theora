@@ -1,6 +1,6 @@
 /* Defaults of the editor's additional color specimens, from the old theme sample.
    Existing component tokens stay with their component stylesheets. */
-:root,[data-theme]{
+:root,[data-palette]{
 --p-dot-pending-icon:var(--pending);--p-halt-text:var(--danger-text);--p-halt-fill:var(--blocked-bg);--p-halt-line:var(--danger-text);
 --p-scope-row-bg:var(--bg-sub);--p-until-text:var(--accent-text);--p-until-on-bg:var(--accent-soft);--p-until-on-line:var(--accent);
 --p-button-bg:var(--bg);--p-range-fill:var(--accent);--p-table-head-meta-text:var(--muted);--p-table-head-line:var(--line);

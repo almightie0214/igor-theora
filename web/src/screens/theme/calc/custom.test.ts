@@ -31,12 +31,12 @@ it.each([
   ['나의 테마', '나의-테마'], ['_custom', '_custom'], ['-a', 'theme--a'],
 ])('exports a CSS theme named %s', (name, slug) => {
   const rules: ThemeRule[] = [
-    { selector: ':root,[data-theme]', vars: { '--shared': 'ignore' } },
-    { selector: ':root,[data-theme=light]', vars: { '--bg': '#ffffff', '--text': '#000000', 'color-scheme': 'light' } },
-    { selector: '[data-theme=light]', vars: { '--text': '#111111' } },
-    { selector: '[data-theme=dark]', vars: { '--bg': '#000000' } },
+    { selector: ':root,[data-palette]', vars: { '--shared': 'ignore' } },
+    { selector: ':root,[data-palette=light]', vars: { '--bg': '#ffffff', '--text': '#000000', 'color-scheme': 'light' } },
+    { selector: '[data-palette=light]', vars: { '--text': '#111111' } },
+    { selector: '[data-palette=dark]', vars: { '--bg': '#000000' } },
   ];
   const css = themeCSS(name, theme, rules);
-  expect(css).toBe(`[data-theme=${slug}]{--bg:#123456;--text:#111111;color-scheme:dark;--mix-soft:20%;}`);
+  expect(css).toBe(`[data-palette=${slug}]{--bg:#123456;--text:#111111;color-scheme:dark;--mix-soft:20%;}`);
   expect(theme.vars).toEqual({ '--bg': '#123456', '--mix-soft': '20%' });
 });

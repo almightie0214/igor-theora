@@ -7,7 +7,7 @@ export function themeRules(): ThemeRule[] {
   for (const sheet of Array.from(document.styleSheets)) {
     try {
       for (const rule of Array.from(sheet.cssRules)) {
-        if (!(rule instanceof CSSStyleRule) || !/(?:\[data-theme|\[data-scheme|:root)/.test(rule.selectorText)) continue;
+        if (!(rule instanceof CSSStyleRule) || !/(?:\[data-palette|\[data-scheme|:root)/.test(rule.selectorText)) continue;
         const vars = Object.fromEntries(Array.from(rule.style)
           .filter(key => key.startsWith('--') || key === 'color-scheme')
           .map(key => [key, rule.style.getPropertyValue(key).trim()]));

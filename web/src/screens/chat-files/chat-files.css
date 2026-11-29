@@ -1,4 +1,4 @@
-:root, [data-theme] {
+:root, [data-palette] {
   --p-chat-file-error-text: var(--danger-text);
   --p-chat-file-link-text: var(--accent-text);
 }

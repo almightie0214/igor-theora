@@ -6,6 +6,7 @@ test('theme settings previews a saved theme, edits a part color and keeps it aft
   await page.goto('/settings/theme');
   await expect(page.getByRole('heading', { name: '테마', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '기본 다크', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-palette', 'dark');
   await expect(page.locator('html')).toHaveAttribute('data-scheme', 'dark');
   await page.getByRole('button', { name: '주 버튼', exact: true }).click();
   await page.getByRole('button', { name: '주 버튼 · 배경', exact: true }).click();

@@ -8,7 +8,7 @@ import type { ThemeRule } from './calc/variables';
 import { inline, language, memoryStorage, mountTheme, root } from './test-helpers';
 
 const rules: ThemeRule[] = [
-  { selector: ':root,[data-theme]', vars: {
+  { selector: ':root,[data-palette]', vars: {
     '--mix-hover': '5%', '--mix-active': '9%', '--mix-soft': '16%', '--mix-status-text': '30%',
     '--p-check-bg': 'var(--accent-fill)', '--p-check-off-bg': 'var(--bg)',
     '--p-check-line': 'var(--line-strong)', '--p-check-icon': 'var(--on-accent)',
@@ -23,13 +23,13 @@ const rules: ThemeRule[] = [
     '--accent': '#5b5bd6', '--accent-text': '#4848b8', '--accent-fill': '#5b5bd6', '--on-accent': '#ffffff',
     '--done-icon': '#16a34a', '--warn-icon': '#d97706', '--danger': '#e5484d',
   } },
-  { selector: '[data-theme=light]', vars: { '--bg': '#ffffff', '--text': '#1c1c1f', '--accent': '#5b5bd6' } },
+  { selector: '[data-palette=light]', vars: { '--bg': '#ffffff', '--text': '#1c1c1f', '--accent': '#5b5bd6' } },
 ];
 const current = { id: 'light', name: '기본 라이트', scheme: 'light' as const };
 
 afterEach(() => {
   root().removeAttribute('style');
-  root().removeAttribute('data-theme');
+  root().removeAttribute('data-palette');
   root().removeAttribute('data-scheme');
 });
 

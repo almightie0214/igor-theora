@@ -1,4 +1,4 @@
-:root, [data-theme] {
+:root, [data-palette] {
   --p-input-bg: var(--bg);
   --p-input-line: var(--line-strong);
   --p-input-focus-line: var(--accent);

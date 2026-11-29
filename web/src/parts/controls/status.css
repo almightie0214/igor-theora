@@ -1,4 +1,4 @@
-:root, [data-theme] {
+:root, [data-palette] {
   --p-badge-pending-bg: var(--pending-bg);
   --p-badge-pending-text: var(--pending-label);
   --p-badge-pending-icon: var(--pending);

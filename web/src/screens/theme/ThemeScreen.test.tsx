@@ -8,7 +8,7 @@ import type { CustomTheme } from './calc/custom';
 import type { ThemeRule } from './calc/variables';
 
 const rules: ThemeRule[] = [
-  { selector: ':root,[data-theme]', vars: {
+  { selector: ':root,[data-palette]', vars: {
     '--mix-hover': '5%', '--mix-active': '9%', '--mix-soft': '16%', '--mix-status-text': '30%',
     '--p-primary-bg': 'var(--accent-fill)', '--p-link-text': 'var(--accent-text)',
     '--p-badge-blocked-bg': 'var(--blocked-bg)', '--p-badge-blocked-text': 'var(--text)',
@@ -27,10 +27,10 @@ const rules: ThemeRule[] = [
     '--bg': '#0f1011', '--text': '#ededef', '--accent': '#7c7cf0', '--accent-text': '#9a9aff',
     '--blocked-bg': 'color-mix(in srgb, var(--blocked) var(--mix-status-bg), transparent)', '--mix-status-bg': '18%',
   } },
-  { selector: '[data-theme=light]', vars: { '--bg': '#ffffff', '--text': '#1c1c1f', '--accent': '#5b5bd6' } },
+  { selector: '[data-palette=light]', vars: { '--bg': '#ffffff', '--text': '#1c1c1f', '--accent': '#5b5bd6' } },
 ];
 const current = { id: 'light', name: '기본 라이트', scheme: 'light' as const };
-afterEach(() => { vi.useRealTimers(); root().removeAttribute('style'); root().removeAttribute('data-theme'); root().removeAttribute('data-scheme'); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); root().removeAttribute('style'); root().removeAttribute('data-palette'); root().removeAttribute('data-scheme'); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 async function openPalette(part = '주 버튼', role = '배경') {
   const user = userEvent.setup();
@@ -54,14 +54,17 @@ async function pickSource(part: string, role: string) {
 it('stores the chosen theme and previews cards without writing', async () => {
   const user = userEvent.setup(), storage = memoryStorage({ theme: 'light' });
   mountTheme(<ThemeList />, storage);
-  await user.hover(screen.getByRole('button', { name: '기본 다크' }));
+  const darkCard = screen.getByRole('button', { name: '기본 다크' });
+  expect(darkCard.dataset).toMatchObject({ palette: 'dark', scheme: 'dark' });
+  expect(darkCard.hasAttribute('data-theme')).toBe(false);
+  await user.hover(darkCard);
   expect(root().dataset.scheme).toBe('dark');
   expect(storage.writes).toEqual([]);
-  await user.unhover(screen.getByRole('button', { name: '기본 다크' }));
+  await user.unhover(darkCard);
   expect(root().dataset.scheme).toBe('light');
-  await user.click(screen.getByRole('button', { name: '기본 다크' }));
+  await user.click(darkCard);
   expect(storage.data.get('theme')).toBe('dark');
-  expect(root().dataset).toMatchObject({ theme: 'dark', scheme: 'dark' });
+  expect(root().dataset).toMatchObject({ palette: 'dark', scheme: 'dark' });
   expect(storage.data.has('customThemes')).toBe(false);
 });
 
@@ -200,7 +203,7 @@ it('saves once under the same id and deletes the custom theme after one confirma
   await user.click(within(screen.getByRole('dialog', { name: '정말 삭제' })).getByRole('button', { name: '삭제' }));
   await waitFor(() => expect(storage.data.get('customThemes')).toBe('[]'));
   expect(storage.data.get('theme')).toBe('light');
-  expect(root().dataset).toMatchObject({ theme: 'light', scheme: 'light' });
+  expect(root().dataset).toMatchObject({ palette: 'light', scheme: 'light' });
 });
 
 it('reports a failed save without losing the edited values', async () => {
@@ -224,7 +227,7 @@ it('copies the current base declarations as a CSS block', async () => {
   editor();
   await user.click(screen.getByRole('button', { name: 'CSS로 복사' }));
   await waitFor(() => expect(writes).toHaveLength(1));
-  expect(writes[0]).toMatch(/^\[data-theme=나의-테마\]\{.*--accent:#5b5bd6;.*color-scheme:light;\}$/);
+  expect(writes[0]).toMatch(/^\[data-palette=나의-테마\]\{.*--accent:#5b5bd6;.*color-scheme:light;\}$/);
   expect(await screen.findByText('복사됨')).toBeTruthy();
 });
 
@@ -238,9 +241,9 @@ it('restores an unfinished edit when a saved-theme preview ends', async () => {
   expect(inline('--p-primary-bg')).toBe('#654321');
   await user.click(document.body);
   await act(async () => { await user.hover(screen.getByRole('button', { name: '기본 다크' })); });
-  expect(root().dataset.theme).toBe('dark');
+  expect(root().dataset.palette).toBe('dark');
   await act(async () => { await user.unhover(screen.getByRole('button', { name: '기본 다크' })); });
-  expect(root().dataset.theme).toBe('light');
+  expect(root().dataset.palette).toBe('light');
   expect(inline('--p-primary-bg')).toBe('#654321');
 });
 

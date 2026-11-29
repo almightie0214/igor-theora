@@ -11,17 +11,17 @@ export type RatioKey = keyof typeof ratioDefaults;
 
 // CSSOM acquisition stays with the screen; order here matches the old editor.
 export function normalizeSelector(selector: string): string {
-  return selector.replace(/\s/g, '').replace(/\[data-(theme|scheme)=["']([^"']+)["']\]/g, '[data-$1=$2]');
+  return selector.replace(/\s/g, '').replace(/\[data-(palette|scheme)=["']([^"']+)["']\]/g, '[data-$1=$2]');
 }
 
 export function baseRules(rules: readonly ThemeRule[], base: string): Record<string, string> {
-  return Object.assign({}, ...rules.filter(rule => rule.selector.split(',').includes(`[data-theme=${base}]`))
+  return Object.assign({}, ...rules.filter(rule => rule.selector.split(',').includes(`[data-palette=${base}]`))
     .map(rule => rule.vars));
 }
 
 export function declarations(rules: readonly ThemeRule[], base: string, scheme: Scheme): Record<string, string> {
   const vars = {};
-  for (const selector of [':root', ':root,[data-theme]', `[data-scheme=${scheme}]`, `[data-theme=${base}]`]) {
+  for (const selector of [':root', ':root,[data-palette]', `[data-scheme=${scheme}]`, `[data-palette=${base}]`]) {
     for (const rule of rules) {
       if (rule.selector.split(',').includes(selector) || rule.selector === selector) Object.assign(vars, rule.vars);
     }

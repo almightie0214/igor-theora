@@ -1,4 +1,4 @@
-:root, [data-theme] { --p-settings-nav-on-bg: var(--accent-soft); --p-settings-nav-on-text: var(--accent-text); --p-settings-error-text: var(--danger-text); }
+:root, [data-palette] { --p-settings-nav-on-bg: var(--accent-soft); --p-settings-nav-on-text: var(--accent-text); --p-settings-error-text: var(--danger-text); }
 .settings-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); height: 100%; min-height: 0; }
 .settings-nav { border-right: 1px solid var(--line); padding: var(--sp-4) var(--sp-2); overflow: auto; min-height: 0; }
 .settings-links { display: flex; flex-direction: column; gap: var(--sp-1); }

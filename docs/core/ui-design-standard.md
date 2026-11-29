@@ -20,9 +20,9 @@
 
 ### 3.1 기본 색
 
-표의 라이트·다크는 기본 테마 둘의 값이다. 테마 블록(`[data-theme=<id>]`)은 기본 토큰 11개(`--bg`·`--bg-sub`·`--line`·`--line-strong`·`--text`·`--text-sub`·`--muted`·`--accent`·`--accent-text`·`--accent-fill`·`--on-accent`)와 `color-scheme`, 덧씌움(§3.9 보정 또는 사용자 테마의 섞기·직접 값)만 적고 파생 토큰은 `:root,[data-theme]`·scheme 블록의 비율 변수와 `color-mix` 규칙이 만든다. 테마 카드도 자기 기본색으로 다시 계산되도록 `[data-theme]` 경계마다 규칙을 둔다. 덧씌움이 있는 테마 블록은 파생 규칙 뒤에 둔다. 상태 기본색·`--danger-fill`·`--shadow-pop`·별칭(`--danger*`·`--log-*`·`--accent-ring:var(--accent)`)은 scheme 기본값을 받는다. 테마 목록은 `web/src/screens/theme/catalog.ts`이며 색은 CSS에만 있다.
+표의 라이트·다크는 기본 테마 둘의 값이다. 테마 블록(`[data-palette=<id>]`)은 기본 토큰 11개(`--bg`·`--bg-sub`·`--line`·`--line-strong`·`--text`·`--text-sub`·`--muted`·`--accent`·`--accent-text`·`--accent-fill`·`--on-accent`)와 `color-scheme`, 덧씌움(§3.9 보정 또는 사용자 테마의 섞기·직접 값)만 적고 파생 토큰은 `:root,[data-palette]`·scheme 블록의 비율 변수와 `color-mix` 규칙이 만든다. 테마 카드도 자기 기본색으로 다시 계산되도록 `[data-palette]` 경계마다 규칙을 둔다. 덧씌움이 있는 테마 블록은 파생 규칙 뒤에 둔다. 상태 기본색·`--danger-fill`·`--shadow-pop`·별칭(`--danger*`·`--log-*`·`--accent-ring:var(--accent)`)은 scheme 기본값을 받는다. 테마 목록은 `web/src/screens/theme/catalog.ts`이며 색은 CSS에만 있다. `data-theme`은 Astryx가 쓰는 scheme(`light`/`dark`) 속성이다.
 
-PC 대화 모델 목록의 선택 틴트는 대화 모델 전용 `--p-chat-model-on-bg`(기본 `--accent-soft`)로 두어 공용·비PC 목록의 선택 모양과 분리한다. 색은 공통 색과 부분 색 두 층이다. 위의 기본·상태·파생 토큰은 공통 색이며, 부품 전용 색은 `--p-<부분>-<역할>`이다. 역할은 `bg`·`text`·`icon`·`line`·`fill`·`tick`이고 기본값은 각 부품 CSS와 `web/src/screens/theme/sample-defaults.css`의 `:root,[data-theme]` 블록에 둔다. 각 기본값은 해당 규칙의 공통 토큰 `var()`이며, 리터럴은 뒤 가림의 `rgb(0 0 0 / .32)`과 트랙의 `transparent`만 허용한다. 부분은 파일명 순으로 합친 CSS에서 최종 유효한 색 선언을 기준으로 정하며, 항상 덮이는 선언은 별도 토큰으로 만들지 않는다. 같은 부분의 실제 쓰임이 서로 다른 값을 읽으면 부분을 나눠 내장 테마의 겉모습을 유지한다. 겉모습 유지의 예외는 강조색을 엷게 섞은 `--accent-soft`를 기본 배경으로 쓰는 내 말풍선 `chat-message`와 투명한 사용량 표 막대 트랙이다. 사용량 표 막대는 `<progress>` 마크업을 유지하고 `appearance:none`과 progress 가상 요소로 트랙·채움을 칠한다. 콘솔 CSS의 모든 부품 규칙에 부분 층을 적용한다. 셸·머리줄·탭·표·상태·로그·버튼 hover·입력·체크박스·제공자 아이콘·사용량 바·컨텍스트 게이지·추론 강도 슬라이더·사용량 표 막대·그래프 노드와 연결선·대화 목록과 선택지·팝오버 메뉴와 항목 hover·대화상자와 뒤 가림·토스트·툴팁을 포함한다. 정의 선택자(`:root`·`[data-theme]`·`[data-scheme]`)와 테마 편집기 자신, 테마 패널 카드 견본은 제외한다. 카드 견본은 각 테마의 공통 색을 미리 보여 주기 때문이다. 기본 배경(`--bg`)·본문(`--text`)·보조 글자(`--text-sub`)·메타 글자(`--muted`)·구분선(`--line`)·포인터가 닿은 자리(`--bg-hover`)·포커스 링(`--accent-ring`)은 공통 색 자체를 대표하므로 직접 읽는다. 아래의 색 표는 공통 색과 부분 기본값의 관계를 나타낸다.
+PC 대화 모델 목록의 선택 틴트는 대화 모델 전용 `--p-chat-model-on-bg`(기본 `--accent-soft`)로 두어 공용·비PC 목록의 선택 모양과 분리한다. 색은 공통 색과 부분 색 두 층이다. 위의 기본·상태·파생 토큰은 공통 색이며, 부품 전용 색은 `--p-<부분>-<역할>`이다. 역할은 `bg`·`text`·`icon`·`line`·`fill`·`tick`이고 기본값은 각 부품 CSS와 `web/src/screens/theme/sample-defaults.css`의 `:root,[data-palette]` 블록에 둔다. 각 기본값은 해당 규칙의 공통 토큰 `var()`이며, 리터럴은 뒤 가림의 `rgb(0 0 0 / .32)`과 트랙의 `transparent`만 허용한다. 부분은 파일명 순으로 합친 CSS에서 최종 유효한 색 선언을 기준으로 정하며, 항상 덮이는 선언은 별도 토큰으로 만들지 않는다. 같은 부분의 실제 쓰임이 서로 다른 값을 읽으면 부분을 나눠 내장 테마의 겉모습을 유지한다. 겉모습 유지의 예외는 강조색을 엷게 섞은 `--accent-soft`를 기본 배경으로 쓰는 내 말풍선 `chat-message`와 투명한 사용량 표 막대 트랙이다. 사용량 표 막대는 `<progress>` 마크업을 유지하고 `appearance:none`과 progress 가상 요소로 트랙·채움을 칠한다. 콘솔 CSS의 모든 부품 규칙에 부분 층을 적용한다. 셸·머리줄·탭·표·상태·로그·버튼 hover·입력·체크박스·제공자 아이콘·사용량 바·컨텍스트 게이지·추론 강도 슬라이더·사용량 표 막대·그래프 노드와 연결선·대화 목록과 선택지·팝오버 메뉴와 항목 hover·대화상자와 뒤 가림·토스트·툴팁을 포함한다. 정의 선택자(`:root`·`[data-palette]`·`[data-scheme]`)와 테마 편집기 자신, 테마 패널 카드 견본은 제외한다. 카드 견본은 각 테마의 공통 색을 미리 보여 주기 때문이다. 기본 배경(`--bg`)·본문(`--text`)·보조 글자(`--text-sub`)·메타 글자(`--muted`)·구분선(`--line`)·포인터가 닿은 자리(`--bg-hover`)·포커스 링(`--accent-ring`)은 공통 색 자체를 대표하므로 직접 읽는다. 아래의 색 표는 공통 색과 부분 기본값의 관계를 나타낸다.
 
 | 토큰 | 라이트 | 다크 | 용도 |
 |---|---|---|---|
@@ -52,7 +52,7 @@ PC 대화 모델 목록의 선택 틴트는 대화 모델 전용 `--p-chat-model
 | `--<상태>-icon` (6종) | `color-mix(in srgb, var(--<상태>), var(--text) var(--mix-status-ink))` | `--mix-status-ink` 라이트 25% / 다크 0% |
 | `--danger-text`·`--del-text` / `--add-text` | `color-mix(in srgb, var(--blocked)` 또는 `var(--done), var(--text) var(--mix-status-text))` | `--mix-status-text` 30% |
 
-`--mix-hover`·`--mix-active`·`--mix-soft`·`--mix-status-text`와 hover·누름·선택 파생 규칙은 `:root,[data-theme]`에, 나머지 비율과 상태 파생 규칙은 scheme 블록에 둔다. 글자색 쪽 섞기는 라이트에서는 어둡게, 다크에서는 밝게 작용하므로 글자 파생 규칙은 scheme별로 분기하지 않는다.
+`--mix-hover`·`--mix-active`·`--mix-soft`·`--mix-status-text`와 hover·누름·선택 파생 규칙은 `:root,[data-palette]`에, 나머지 비율과 상태 파생 규칙은 scheme 블록에 둔다. 글자색 쪽 섞기는 라이트에서는 어둡게, 다크에서는 밝게 작용하므로 글자 파생 규칙은 scheme별로 분기하지 않는다.
 
 **선택·hover·실행 중 배경 위 메타 글자**: `--bg-hover`·`--bg-active`·`--accent-soft`와 보드 Task 행·그래프 노드의 실행 중 면(`--running-bg`, 그래프는 `--bg` 위 합성)에서는 공용 대체 규칙으로 `small`(행 동작 사유·오류 포함)·muted·mono·subtext·time 등의 메타 글자를 `--text-sub`로 바꿉니다. 뱃지 안 글자는 제외합니다. `--muted`는 이 면들에서 4.5:1 아래로 떨어질 수 있습니다(§3.9).
 
@@ -71,7 +71,7 @@ PC 대화 모델 목록의 선택 틴트는 대화 모델 전용 `--p-chat-model
 | 경고 | `--warn` | #D98A0B | #F5A524 | 같은 파생 규칙 |
 | 일시정지·닫힘 | `--pending` 사용 | 중립 | 중립 | 대기와 같음 |
 
-**뱃지 색**: 상태 뱃지는 자기 연한 바탕과 뱃지별 글자색을 씁니다. 글자 토큰의 기본값은 모두 `var(--text)`이며 `:root,[data-theme]` 블록에 둡니다.
+**뱃지 색**: 상태 뱃지는 자기 연한 바탕과 뱃지별 글자색을 씁니다. 글자 토큰의 기본값은 모두 `var(--text)`이며 `:root,[data-palette]` 블록에 둡니다.
 
 | 뱃지 | 바탕 | 글자 |
 |---|---|---|

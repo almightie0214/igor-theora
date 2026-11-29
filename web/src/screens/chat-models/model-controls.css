@@ -1,4 +1,4 @@
-:root, [data-theme] {
+:root, [data-palette] {
   --p-chat-model-on-bg: var(--accent-soft);
   --p-menu-head-bg: var(--bg-sub);
   --p-menu-hover-bg: var(--bg-hover);

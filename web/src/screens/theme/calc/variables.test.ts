@@ -8,10 +8,10 @@ import type { Scheme, ThemeEdit, ThemeRule, Variables } from './variables';
 const edit: ThemeEdit = { base: 'light', scheme: 'light', vars: {} };
 const rules: ThemeRule[] = [
   { selector: ':root', vars: { '--bg': '#ffffff', '--text': '#000000', '--root-only': 'value' } },
-  { selector: ':root,[data-theme]', vars: { '--mix-soft': '16%', '--bg': '#eeeeee' } },
+  { selector: ':root,[data-palette]', vars: { '--mix-soft': '16%', '--bg': '#eeeeee' } },
   { selector: '[data-scheme=dark]', vars: { '--bg': '#111111', '--mix-status-bg': '18%' } },
-  { selector: '[data-theme=light]', vars: { '--bg': '#aabbcc' } },
-  { selector: '[data-theme=light]', vars: { '--text': '#123456' } },
+  { selector: '[data-palette=light]', vars: { '--bg': '#aabbcc' } },
+  { selector: '[data-palette=light]', vars: { '--text': '#123456' } },
 ];
 
 it('merges declaration layers by scheme and base while leaving the inputs intact', () => {
@@ -25,7 +25,7 @@ it('merges declaration layers by scheme and base while leaving the inputs intact
   expect(rules[0].vars['--bg']).toBe('#ffffff');
 });
 it.each([
-  [':root, [data-theme="light"]', ':root,[data-theme=light]'],
+  [':root, [data-palette="light"]', ':root,[data-palette=light]'],
   ["[data-scheme='dark']", '[data-scheme=dark]'],
 ])('normalizes CSSOM selector %s', (selector, expected) => {
   expect(normalizeSelector(selector)).toBe(expected);

@@ -1,4 +1,4 @@
-:root, [data-theme] {
+:root, [data-palette] {
   --p-usage-line: var(--line-strong);
   --p-usage-mark: var(--text);
   --p-usage-selected-line: var(--accent-ring);

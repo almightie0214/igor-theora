@@ -1,4 +1,4 @@
-:root, [data-theme] {
+:root, [data-palette] {
   --p-chat-message-bg: var(--accent-soft);
   --p-chat-answer-bg: var(--bg-sub);
   --p-choice-bg: var(--bg);

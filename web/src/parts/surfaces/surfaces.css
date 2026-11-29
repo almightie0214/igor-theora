@@ -1,4 +1,4 @@
-:root, [data-theme] {
+:root, [data-palette] {
   --p-popover-bg: var(--bg);
   --p-popover-text: var(--text);
   --p-menu-hover-bg: var(--bg-hover);

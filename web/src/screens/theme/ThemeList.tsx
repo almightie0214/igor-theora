@@ -17,7 +17,7 @@ function ThemeCard({ theme, chosen, onSelect }: { theme: Theme; chosen: boolean;
     for (const [key, value] of Object.entries(themeVariables(theme.vars ?? {}))) node.style.setProperty(key, value);
     return () => { Object.keys(theme.vars ?? {}).forEach(key => node.style.removeProperty(key)); };
   }, [theme.vars]);
-  return <AriaButton ref={ref} className="theme-card" data-theme={theme.base ?? theme.id} data-scheme={theme.scheme}
+  return <AriaButton ref={ref} className="theme-card" data-palette={theme.base ?? theme.id} data-scheme={theme.scheme}
     aria-pressed={chosen} onPress={onSelect} onHoverStart={() => preview(theme)} onFocus={() => preview(theme)}>
     <span className="theme-card-mock" aria-hidden="true"><span /><span /><span /><i /></span>
     <span>{theme.name}</span>

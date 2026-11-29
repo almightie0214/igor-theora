@@ -12,12 +12,12 @@ import type { CustomTheme } from './calc/custom';
 import type { ThemeRule } from './calc/variables';
 
 const rules: ThemeRule[] = [
-  { selector: ':root,[data-theme]', vars: { '--p-primary-bg': 'var(--accent-fill)', '--p-link-text': 'var(--accent-text)' } },
+  { selector: ':root,[data-palette]', vars: { '--p-primary-bg': 'var(--accent-fill)', '--p-link-text': 'var(--accent-text)' } },
   { selector: '[data-scheme=light]', vars: { '--bg': '#ffffff', '--text': '#1c1c1f', '--accent': '#5b5bd6', '--accent-text': '#4848b8', '--accent-fill': '#5b5bd6' } },
-  { selector: '[data-theme=light]', vars: { '--bg': '#ffffff', '--text': '#1c1c1f', '--accent': '#5b5bd6' } },
+  { selector: '[data-palette=light]', vars: { '--bg': '#ffffff', '--text': '#1c1c1f', '--accent': '#5b5bd6' } },
 ];
 const builtin = { id: 'light', name: '기본 라이트', scheme: 'light' as const };
-afterEach(() => { root().removeAttribute('style'); root().removeAttribute('data-theme'); root().removeAttribute('data-scheme'); vi.restoreAllMocks(); });
+afterEach(() => { root().removeAttribute('style'); root().removeAttribute('data-palette'); root().removeAttribute('data-scheme'); vi.restoreAllMocks(); });
 
 function savedStorage(theme: CustomTheme) {
   const storage = memoryStorage({ theme: theme.id, customThemes: JSON.stringify([theme]) });
@@ -460,10 +460,10 @@ it('restores saved preview, keeps ThemeMenu open, and reverts color drafts when 
   await user.clear(nameInput); await user.type(nameInput, '실패 이름');
   failMode = 'all';
   await user.hover(listDark);
-  expect(root().dataset.theme).toBe('dark');
+  expect(root().dataset.palette).toBe('dark');
   expect(root().dataset.scheme).toBe('dark');
   pressCard(listDark, nameInput);
-  expect(root().dataset.theme).toBe('light');
+  expect(root().dataset.palette).toBe('light');
   expect(root().dataset.scheme).toBe('light');
   expect(nameInput.value).toBe('실패 복원');
   expect(screen.getByRole('alert').textContent).toContain('disk full');
@@ -475,9 +475,9 @@ it('restores saved preview, keeps ThemeMenu open, and reverts color drafts when 
   const menuDark = within(menu).getByRole('button', { name: '기본 다크' });
   fireEvent.change(nameInput, { target: { value: '메뉴 실패 이름' } });
   await user.hover(menuDark);
-  expect(root().dataset.theme).toBe('dark');
+  expect(root().dataset.palette).toBe('dark');
   await user.click(menuDark);
-  expect(root().dataset.theme).toBe('light');
+  expect(root().dataset.palette).toBe('light');
   expect(root().dataset.scheme).toBe('light');
   expect(screen.getByRole('dialog', { name: '테마' })).toBeTruthy();
   expect(within(menu).getByRole('alert').textContent).toContain('disk full');
@@ -489,9 +489,9 @@ it('restores saved preview, keeps ThemeMenu open, and reverts color drafts when 
   const hue = within(p1).getByRole('textbox', { name: '색상 값' }) as HTMLInputElement;
   await user.clear(hue); await user.type(hue, '120');
   await user.hover(listDark);
-  expect(root().dataset.theme).toBe('dark');
+  expect(root().dataset.palette).toBe('dark');
   pressCard(listDark, hue);
-  expect(root().dataset.theme).toBe('light');
+  expect(root().dataset.palette).toBe('light');
   expect(root().dataset.scheme).toBe('light');
   expect(inline('--p-primary-bg')).toBe('#123456');
   expect(hue.value).toBe(String(Math.round(hsvOf('#123456').h)));
@@ -507,9 +507,9 @@ it('restores saved preview, keeps ThemeMenu open, and reverts color drafts when 
   await user.clear(hex); await user.type(hex, '#654321');
   failMode = 'all';
   await user.hover(listDark);
-  expect(root().dataset.theme).toBe('dark');
+  expect(root().dataset.palette).toBe('dark');
   pressCard(listDark, hex);
-  expect(root().dataset.theme).toBe('light');
+  expect(root().dataset.palette).toBe('light');
   expect(inline('--p-primary-bg')).toBe(retriedHex);
   expect(hex.value).toBe(retriedHex);
   await user.keyboard('{Escape}');
@@ -524,9 +524,9 @@ it('restores saved preview, keeps ThemeMenu open, and reverts color drafts when 
   const menu2 = await screen.findByRole('dialog', { name: '테마' });
   const menuDark2 = within(menu2).getByRole('button', { name: '기본 다크' });
   await user.hover(menuDark2);
-  expect(root().dataset.theme).toBe('dark');
+  expect(root().dataset.palette).toBe('dark');
   await user.click(menuDark2);
-  expect(root().dataset.theme).toBe('light');
+  expect(root().dataset.palette).toBe('light');
   expect(root().dataset.scheme).toBe('light');
   expect(screen.getByRole('dialog', { name: '테마' })).toBeTruthy();
   expect(within(menu2).getByRole('alert').textContent).toContain('disk full');
@@ -559,7 +559,7 @@ it('blocks switch after blur-induced custom save failure on real click and shows
   failMode = 'custom';
   await user.click(listDark);
   expect(storage.data.get('theme')).toBe('custom-8');
-  expect(root().dataset.theme).toBe('light');
+  expect(root().dataset.palette).toBe('light');
   expect(root().dataset.scheme).toBe('light');
   expect(screen.getByRole('textbox', { name: '이름' })).toBe(nameInput);
   expect(nameInput.value).toBe('클릭 실패');
@@ -577,7 +577,7 @@ it('blocks switch after blur-induced custom save failure on real click and shows
   failMode = 'all';
   await user.click(listDark);
   expect(storage.data.get('theme')).toBe('custom-8');
-  expect(root().dataset.theme).toBe('light');
+  expect(root().dataset.palette).toBe('light');
   expect(inline('--p-primary-bg')).toBe('#123456');
   expect(screen.getAllByRole('alert')).toHaveLength(1);
   failMode = 'none';
@@ -593,7 +593,7 @@ it('blocks switch after blur-induced custom save failure on real click and shows
   const menuDark = within(menu).getByRole('button', { name: '기본 다크' });
   await user.click(menuDark);
   expect(storage.data.get('theme')).toBe('custom-8');
-  expect(root().dataset.theme).toBe('light');
+  expect(root().dataset.palette).toBe('light');
   expect(screen.getByRole('dialog', { name: '테마' })).toBeTruthy();
   expect(within(menu).getByRole('alert').textContent).toContain('QuotaExceededError');
   failMode = 'none';
@@ -602,6 +602,6 @@ it('blocks switch after blur-induced custom save failure on real click and shows
   expect(within(menu).queryByRole('alert')).toBeNull();
   await user.click(menuDark);
   expect(storage.data.get('theme')).toBe('dark');
-  expect(root().dataset.theme).toBe('dark');
+  expect(root().dataset.palette).toBe('dark');
   expect(screen.queryByRole('dialog', { name: '테마' })).toBeNull();
 });

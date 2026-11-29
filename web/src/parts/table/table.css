@@ -1,4 +1,4 @@
-:root, [data-theme] {
+:root, [data-palette] {
   --p-table-head-bg: var(--bg-sub);
   --p-column-size-line: var(--line-strong);
   --p-column-size-hover-line: var(--accent);

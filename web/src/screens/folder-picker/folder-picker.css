@@ -1,4 +1,4 @@
-:root, [data-theme] {
+:root, [data-palette] {
   --p-folder-on-bg: var(--accent-soft);
   --p-folder-on-line: var(--accent-ring);
 }

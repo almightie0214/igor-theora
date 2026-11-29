@@ -80,7 +80,7 @@ export function applyTheme(id: string | null) {
 
 export function applyThemeValue(theme: { base: string; scheme: Scheme; vars?: Readonly<Record<string, string>> }) {
   const root = document.documentElement;
-  root.dataset.theme = theme.base;
+  root.dataset.palette = theme.base;
   root.dataset.scheme = theme.scheme;
   applyVariables(root, theme.vars ?? {});
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', window.getComputedStyle(document.body).backgroundColor);
