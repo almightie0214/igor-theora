@@ -1,9 +1,11 @@
-import { posix } from 'node:path';
 import ts from 'typescript';
 import {
-  canonFsPath, formatSite, isAssetSpecifier, isRuntimeImportOrExportStmt, isStringToken,
-  resolveAssetTargets, resolveRelativeToFile,
+  canonFsPath, formatSite, isStringToken, resolveRelativeToFile,
 } from './host.mjs';
+import {
+  addOrderedPatterns, collectMinimalFallbackDecls, extractGlobPatterns,
+  handleDynamicImport, isImportMetaGlob, recordDynamicOrDeclared, scanSingleImportStmt,
+} from './imports.mjs';
 
 const BUILTIN_GLOBALS = new Set([
   'console', 'Math', 'JSON', 'Object', 'Array', 'String', 'Number', 'Boolean', 'Symbol', 'BigInt',
@@ -22,20 +24,6 @@ function addOrderedUnique(map, key, values) {
   for (const val of values) {
     if (val && !list.includes(val)) list.push(val);
   }
-}
-
-function addOrderedPatterns(map, key, values) {
-  let list = map.get(key);
-  if (!list) { list = []; map.set(key, list); }
-  for (const val of values) {
-    if (val) list.push(val);
-  }
-}
-
-function recordAssetImport(rawSpec, owners, relPath, ctx) {
-  const dst = rawSpec.includes('?') ? ctx.filePatterns : ctx.assetImports;
-  const targets = resolveAssetTargets(ctx.rootDir, relPath, rawSpec);
-  for (const owner of owners) addOrderedPatterns(dst, owner, targets);
 }
 
 function followAliases(checker, sym) {
@@ -215,14 +203,6 @@ function collectReceiverMethodDecls(checker, receiverType, state, absToRel, byMe
   return { known, ids: [...out].sort() };
 }
 
-function extractStaticImportPrefix(expr) {
-  if (ts.isTemplateExpression(expr)) return expr.head.text;
-  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-    return isStringToken(expr.left) ? expr.left.text : extractStaticImportPrefix(expr.left);
-  }
-  return '';
-}
-
 function isExportedCallableDecl(id, expSym, state, checker) {
   const d = state.declsByID.get(id);
   if (!d) return false;
@@ -252,53 +232,6 @@ function buildExportedCallableIndex(program, checker, state, absToRel, relToAbs)
     if (set.size > 0) byFile.set(relPath, [...set].sort());
   }
   return byFile;
-}
-
-function collectMinimalFallbackDecls(ownerFile, ownerDeclID, ctx, prefix = '') {
-  const out = new Set();
-  const addFile = (rel, includeInit) => {
-    for (const id of ctx.filePublicCallables.get(rel) ?? []) {
-      if (id !== ownerDeclID) out.add(id);
-    }
-    if (includeInit) {
-      const initDecl = ctx.state.declsByID.get(`${rel}#init:<init>`);
-      if (initDecl?.body_hash) out.add(initDecl.id);
-    }
-  };
-  if (prefix && (prefix.startsWith('.') || prefix.startsWith('/'))) {
-    const resolved = resolveRelativeToFile(ctx.rootDir, ownerFile, prefix);
-    const dirPrefix = resolved.endsWith('/') ? resolved : `${resolved}/`;
-    for (const rel of ctx.relToAbs.keys()) {
-      if (rel.startsWith(resolved) || rel.startsWith(dirPrefix)) addFile(rel, true);
-    }
-    return [...out].sort();
-  }
-  const dir = posix.dirname(ownerFile);
-  for (const rel of ctx.relToAbs.keys()) {
-    if (posix.dirname(rel) === dir) addFile(rel, false);
-  }
-  for (const imp of ctx.fileDirectImports.get(ownerFile) ?? []) addFile(imp, false);
-  return [...out].sort();
-}
-
-function isImportMetaGlob(node) {
-  if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return false;
-  if (node.expression.name.text !== 'glob') return false;
-  const target = node.expression.expression;
-  return ts.isMetaProperty(target) && target.keywordToken === ts.SyntaxKind.ImportKeyword;
-}
-
-function extractGlobPatterns(arg) {
-  if (!arg) return [];
-  if (isStringToken(arg)) return [arg.text];
-  return ts.isArrayLiteralExpression(arg) ? arg.elements.filter(isStringToken).map(el => el.text) : [];
-}
-
-function recordDynamicOrDeclared(ownerDeclID, site, fallbacks, ctx) {
-  const decl = ctx.state.declsByID.get(ownerDeclID);
-  if (decl?.dynamic_targets?.length > 0) return;
-  if (decl) decl.undeclared_dynamic = true;
-  ctx.dynamicSites.push({ from: ownerDeclID, site, fallbacks, fallbacks_resolved: true });
 }
 
 function resolvePropertyTargets(callNode, receiverType, propName, ctx) {
@@ -351,24 +284,6 @@ function handleComputedCall(callNode, elemAccess, ownerDeclID, sf, ctx) {
   const fallbacks = recv.known
     ? recv.ids
     : [...new Set([...recv.ids, ...collectMinimalFallbackDecls(ctx.relPath, ownerDeclID, ctx)])].sort();
-  recordDynamicOrDeclared(ownerDeclID, site, fallbacks, ctx);
-}
-
-function handleDynamicImport(callNode, ownerDeclID, sf, ctx) {
-  const arg0 = callNode.arguments[0];
-  const site = `${ctx.relPath}:${formatSite(sf, callNode.getStart(sf))}`;
-  if (arg0 && isStringToken(arg0)) {
-    const rawSpec = arg0.text;
-    if (isAssetSpecifier(rawSpec)) {
-      recordAssetImport(rawSpec, [ownerDeclID], ctx.relPath, ctx);
-      return;
-    }
-    const mod = ctx.resolveModule(ctx.relPath, rawSpec);
-    if (mod?.kind === 'local') ctx.addEdge(ownerDeclID, `${mod.rel}#init:<init>`, site);
-    return;
-  }
-  const prefix = arg0 ? extractStaticImportPrefix(arg0) : '';
-  const fallbacks = collectMinimalFallbackDecls(ctx.relPath, ownerDeclID, ctx, prefix);
   recordDynamicOrDeclared(ownerDeclID, site, fallbacks, ctx);
 }
 
@@ -505,26 +420,6 @@ function walkNodeForEdges(node, ownerDeclID, sf, ctx, rootNode) {
   if (!node || isTypeOnlySubtree(node) || isNestedOwnedDecl(node, rootNode, ownerDeclID, ctx.state)) return;
   if (!handleCallLikeNode(node, ownerDeclID, sf, ctx)) handleRefOrLiteralNode(node, ownerDeclID, sf, ctx);
   ts.forEachChild(node, child => walkNodeForEdges(child, ownerDeclID, sf, ctx, rootNode));
-}
-
-function getRuntimeModuleSpec(stmt) {
-  if (!isRuntimeImportOrExportStmt(stmt)) return null;
-  return (stmt.moduleSpecifier && isStringToken(stmt.moduleSpecifier)) ? stmt.moduleSpecifier.text : null;
-}
-
-function scanSingleImportStmt(stmt, sf, relPath, initID, directImports, ctx) {
-  const rawSpec = getRuntimeModuleSpec(stmt);
-  if (!rawSpec) return;
-  if (isAssetSpecifier(rawSpec)) {
-    const bindingIDs = ctx.state.assetImportBindings.get(stmt);
-    recordAssetImport(rawSpec, bindingIDs?.length ? bindingIDs : [initID], relPath, ctx);
-    return;
-  }
-  const mod = ctx.resolveModule(relPath, rawSpec);
-  if (mod?.kind === 'local' && mod.rel !== relPath) {
-    directImports.add(mod.rel);
-    ctx.addEdge(initID, `${mod.rel}#init:<init>`, `${relPath}:${formatSite(sf, stmt.getStart(sf))}`);
-  }
 }
 
 function linkInitStatement(stmt, initID, sf, ctx) {

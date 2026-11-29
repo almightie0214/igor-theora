@@ -523,3 +523,74 @@ test('preserves ordered pattern reinclusion, inline comments, spread literals, a
     'src/assets/**', '!src/assets/private/**', 'src/assets/**',
   ]);
 });
+
+test('dynamic import with a statically known address outside the repository links nothing', async () => {
+  await ensureBundle();
+  const files = {
+    'src/app/other.ts': [
+      'export function siblingHelper() { return 1; }',
+      "console.log('other-init');",
+    ].join('\n'),
+    'src/app/style.css': 'body { color: red; }\n',
+    'src/app/language.ts': [
+      'export async function loadStaticOutside() {',
+      "  const address = '/static/lang.js';",
+      '  return import(/* @vite-ignore */ address);',
+      '}',
+      'export async function loadCdnTemplate(name: string) {',
+      '  return import(`https://cdn.example/${name}.js`);',
+      '}',
+      'export async function loadProtocolRelative(name: string) {',
+      '  return import(`//cdn.example/${name}.js`);',
+      '}',
+      'export async function loadCdnConcat(name: string) {',
+      "  const base = 'https://cdn.example/';",
+      '  return import(base + name);',
+      '}',
+      'export async function loadStaticLocal() {',
+      "  const p = './other.ts';",
+      '  return import(p);',
+      '}',
+      'export async function loadStaticAsset() {',
+      "  const css = './style.css';",
+      "  const raw = './style.css?raw';",
+      '  await import(css);',
+      '  return import(raw);',
+      '}',
+      'export async function loadStaticUnion(cond: boolean) {',
+      "  const target = cond ? './other.ts' : '/static/lang.js';",
+      '  return import(target);',
+      '}',
+      'export async function loadUnknown(name: string) {',
+      '  return import(name);',
+      '}',
+    ].join('\n'),
+  };
+  const data = runBundle(files, ['src/app/other.ts', 'src/app/language.ts']);
+
+  for (const fn of ['loadStaticOutside', 'loadCdnTemplate', 'loadProtocolRelative', 'loadCdnConcat']) {
+    const id = `src/app/language.ts#func:${fn}`;
+    const targets = edgeTargets(data, id).filter(to => to !== 'src/app/language.ts#init:<init>');
+    assert.deepEqual(targets, [], `${fn} must not link repository declarations`);
+    assert.ok(!declByID(data, id)?.undeclared_dynamic, `${fn} must not be undeclared_dynamic`);
+    assert.equal(data.dynamic_sites.filter(s => s.from === id).length, 0, `${fn} must have no dynamic_sites`);
+  }
+
+  for (const fn of ['loadStaticLocal', 'loadStaticUnion']) {
+    const id = `src/app/language.ts#func:${fn}`;
+    assert.ok(edgeTargets(data, id).includes('src/app/other.ts#init:<init>'), `${fn} must link other.ts <init>`);
+    assert.ok(!declByID(data, id)?.undeclared_dynamic, `${fn} must not be undeclared_dynamic`);
+    assert.equal(data.dynamic_sites.filter(s => s.from === id).length, 0, `${fn} must have no dynamic_sites`);
+  }
+
+  const assetID = 'src/app/language.ts#func:loadStaticAsset';
+  assert.deepEqual(data.asset_imports[assetID], ['src/app/style.css']);
+  assert.deepEqual(data.file_patterns[assetID], ['src/app/style.css']);
+  assert.ok(!declByID(data, assetID)?.undeclared_dynamic);
+  assert.equal(data.dynamic_sites.filter(s => s.from === assetID).length, 0);
+
+  const unknownID = 'src/app/language.ts#func:loadUnknown';
+  assert.equal(declByID(data, unknownID)?.undeclared_dynamic, true);
+  const unknownSite = data.dynamic_sites.find(s => s.from === unknownID);
+  assert.ok(unknownSite?.fallbacks.includes('src/app/other.ts#func:siblingHelper'));
+});
