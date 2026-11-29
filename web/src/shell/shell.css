@@ -12,40 +12,59 @@
   display: flex; overflow: hidden; background: var(--bg); color: var(--text);
   padding-left: var(--safe-left); padding-right: var(--safe-right);
 }
-.shell-sidebar {
-  flex: none; width: 220px; display: flex; flex-direction: column;
-  padding: calc(var(--safe-top) + 12px) var(--sp-2) calc(var(--safe-bottom) + 12px);
-  background: var(--p-side-bg); border-right: 1px solid var(--p-side-line); overflow: auto;
+.shell-layout { flex: 1; min-width: 0; min-height: 0; }
+.console-shell [data-astryx-component="side-nav"] {
+  background: var(--p-side-bg);
+  border-right-color: var(--p-side-line);
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
 }
-.console-shell[data-compact=true] .shell-sidebar { width: 48px; padding-inline: 1px; }
-.shell-brand { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 28px; flex: none; color: var(--text); text-decoration: none; font-size: var(--fs-lg); font-weight: 600; }
-.shell-brand img { width: 28px; height: 28px; }
-.shell-nav { display: grid; gap: var(--sp-1); padding-top: var(--sp-3); }
-.shell-nav-link { position: relative; display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); color: var(--text); text-decoration: none; white-space: nowrap; cursor: pointer; }
-.console-shell[data-compact=true] .shell-nav-link { justify-content: center; padding-inline: 0; }
-.shell-nav-icon { position: relative; display: flex; width: 16px; height: 16px; flex: none; }
-.shell-nav-icon .control-count { position: absolute; left: calc(50% + 4px); bottom: calc(50% + 4px); }
-.console-shell[data-compact=false] .shell-sidebar .shell-nav-icon { position: static; }
-.console-shell[data-compact=false] .shell-sidebar .control-count { left: auto; right: 8px; bottom: auto; top: 50%; translate: 0 -50%; }
-.shell-nav-link:hover { background: var(--bg-hover); }
-.shell-nav-link[aria-current=page] { background: var(--p-nav-on-bg); color: var(--p-nav-on-text); box-shadow: inset 0 0 0 1px var(--p-nav-on-line); }
-.shell-nav-link[aria-current=page] svg { color: var(--accent); }
-.shell-nav-link[data-focus-visible] { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
-.shell-sidebar-bottom { margin-top: auto; padding-top: var(--sp-3); }
-.shell-workspace { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.shell-header { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex: none; min-height: 40px; padding: calc(var(--safe-top) + 4px) var(--sp-3) var(--sp-1); border-bottom: 1px solid var(--line); }
+.console-shell [data-astryx-component="side-nav-item"][aria-current="page"] {
+  background: var(--p-nav-on-bg);
+  color: var(--p-nav-on-text);
+  box-shadow: inset 0 0 0 1px var(--p-nav-on-line);
+}
+.shell-sidebar-head { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.shell-sidebar-head[data-compact=true] { align-items: center; }
+.shell-sidebar-brand-row { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.shell-brand {
+  display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 28px; min-width: 0;
+  color: var(--text); text-decoration: none; font-size: var(--fs-lg); font-weight: 600;
+}
+.shell-brand img { width: 24px; height: 24px; flex: none; }
+.shell-brand-choice { width: 8px; height: 8px; border-radius: var(--r-full); background: var(--accent); flex: none; }
+.shell-sidebar-project { min-width: 0; }
+.shell-sidebar-actions { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.shell-sidebar-actions[data-compact=true] { justify-content: center; }
+.shell-drawer-body { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.shell-rail-icon { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
+.shell-rail-count {
+  position: absolute; left: calc(50% + 4px); bottom: calc(50% + 4px);
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 14px; height: 14px; padding-inline: 3px; border-radius: var(--r-full);
+  background: var(--p-unread-bg); color: var(--p-unread-text);
+  font-size: 10px; line-height: 14px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.shell-rail-count[data-tone=warn] { background: var(--color-warning-muted); color: var(--color-warning-text); }
+.shell-rail-dot {
+  position: absolute; top: -2px; right: -3px; width: 7px; height: 7px;
+  border-radius: var(--r-full); background: var(--accent);
+}
+.shell-mobile-nav-toggle { flex: none; }
+.shell-workspace { flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; }
+.shell-header {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex: none;
+  min-height: 40px; padding: calc(var(--safe-top) + 4px) var(--sp-3) var(--sp-1); border-bottom: 1px solid var(--line);
+}
 .shell-stage { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
 .shell-screen { height: 100%; min-width: 0; min-height: 0; overflow: auto; }
-.shell-bottom-nav { flex: none; display: flex; align-items: center; justify-content: space-around; gap: 0; min-height: calc(56px + var(--safe-bottom)); padding-bottom: var(--safe-bottom); border-top: 1px solid var(--line); background: var(--p-side-bg); }
-.shell-bottom-nav .shell-nav-link { flex: 1; justify-content: center; flex-direction: column; gap: 0; min-width: 44px; min-height: 44px; font-size: var(--fs-xs); }
-.shell-bottom-nav > .control-icon-button { min-width: 44px; min-height: 44px; }
 .shell-clipped-tooltip { position: fixed; z-index: 100001; pointer-events: none; }
 @media (width < 760px) {
   .shell-header { min-height: 52px; }
-  .shell-header .control-icon-button { min-width: 44px; min-height: 44px; }
+  .shell-header :is(.control-icon-button, .shell-mobile-nav-toggle) { min-width: 44px; min-height: 44px; }
 }
 @media (hover: none), (pointer: coarse) {
-  .shell-nav-link { min-height: 44px; }
+  .console-shell [data-astryx-component="side-nav-item"] { min-height: 44px; }
   .shell-header { min-height: 52px; }
 }
 @media (prefers-reduced-motion: reduce) { .console-shell * { transition-duration: 0s; animation: none; } }

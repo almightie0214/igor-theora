@@ -109,7 +109,7 @@ it('preserves DOM, drafts, focus, selection, open reads, sorting and scroll acro
     expect(scroll.scrollTop).toBe(322); expect(table.scrollLeft).toBe(77); expect(detail.open).toBe(true);
     expect(grid.getAllByRole('rowheader').map(node => node.textContent)).toEqual(['m2', 'm1']);
   }
-  await u.click(screen.getByRole('link', { name: 'Task 보드' }));
+  await u.click(screen.getByRole('link', { name: /^Task(?: ·|$)/ }));
   await act(async () => window.history.back()); await screen.findByRole('textbox', { name: '시간대' });
   expect(zone.value).toBe('draft zone'); expect(scroll.scrollTop).toBe(322); expect(table.scrollLeft).toBe(77);
   expect(grid.getAllByRole('rowheader').map(node => node.textContent)).toEqual(['m2', 'm1']);
@@ -190,7 +190,7 @@ it('remembers scroll, open details and expanded reads per usage address across b
   outputRead().open = true; fireEvent(outputRead(), new Event('toggle'));
 
   // Leave usage completely, then return via Back to B, Back to A, and Forward to B.
-  await u.click(screen.getByRole('link', { name: 'Task 보드' }));
+  await u.click(screen.getByRole('link', { name: /^Task(?: ·|$)/ }));
   await screen.findByRole('heading', { name: 'Tasks' });
   await act(async () => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
   await waitFor(() => expect(shell.scrollTop).toBe(40));
@@ -232,7 +232,7 @@ it('preserves a saved usage place while passing through an unsettled read and af
   await act(async () => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
   // A's response has not arrived yet: scroll, Activity hide cleanup, and move must not overwrite A's saved place.
   shell.scrollTop = 15; fireEvent.scroll(shell);
-  await u.click(screen.getByRole('link', { name: 'Task 보드' }));
+  await u.click(screen.getByRole('link', { name: /^Task(?: ·|$)/ }));
   await screen.findByRole('heading', { name: 'Tasks' });
   await act(async () => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
   await grouping('집계 기준', '역할');
@@ -254,7 +254,7 @@ it('preserves a saved usage place while passing through an unsettled read and af
   summaryRead().open = false; fireEvent(summaryRead(), new Event('toggle'));
   outputRead().open = true; fireEvent(outputRead(), new Event('toggle'));
 
-  await u.click(screen.getByRole('link', { name: 'Task 보드' }));
+  await u.click(screen.getByRole('link', { name: /^Task(?: ·|$)/ }));
   await screen.findByRole('heading', { name: 'Tasks' });
   await act(async () => { window.history.pushState({}, '', urlA); window.dispatchEvent(new PopStateEvent('popstate')); });
   await waitFor(() => expect(shell.scrollTop).toBe(240));

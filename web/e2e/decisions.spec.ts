@@ -3,14 +3,14 @@ import { expect, test } from './test';
 const goal = 'G-1';
 const taskPath = `/task/${goal}/T-1`;
 
-test('opens the decisions list from navigation, filters with real server reads, clears filters and reloads', async ({ page }) => {
+test('opens the decisions list, marks Task active in sidebar, filters with real server reads, clears filters and reloads', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/tasks');
   const initialRead = page.waitForResponse(response => new URL(response.url()).pathname === '/api/decisions'
     && !new URL(response.url()).searchParams.has('task'));
-  await page.getByRole('navigation', { name: '탐색', exact: true }).getByRole('link', { name: '결정', exact: true }).click();
+  await page.goto('/decisions');
   expect((await initialRead).status()).toBe(200);
   await expect(page).toHaveURL(/\/decisions/);
+  await expect(page.getByRole('navigation', { name: '탐색', exact: true }).getByRole('link', { name: /^Task(?: ·|$)/ })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('banner').getByRole('heading', { name: '결정', exact: true })).toBeVisible();
   const main = page.getByRole('main');
   await expect(main.getByText('정렬은 현재 페이지 안에만 적용됩니다.')).toBeVisible();

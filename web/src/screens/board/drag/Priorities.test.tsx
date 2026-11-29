@@ -366,9 +366,13 @@ it.each([1400, 800, 390])('board priority/detail focus round trips and current-s
     await waitFor(() => expect(document.activeElement).toBe(width < 760 ? menuTrigger() : wideToggle()));
     expect(localStorage.getItem('priorityPanel')).toBe('off');
     await toggle(); await waitFor(() => expect(document.activeElement).toBe(visibleHeading()));
-    await user.click(screen.getByRole('link', { name: 'Goal' }));
+    if (width < 760) await user.click(screen.getByRole('button', { name: '탐색 열기' }));
+    await user.click(screen.getByRole('link', { name: 'Theora' }));
     await screen.findByRole('main', { name: 'Goal 작업 공간' });
-    const navigation = screen.getByRole('link', { name: 'Goal' }); act(() => navigation.focus());
+    const navigation = width < 760
+      ? screen.getByRole('button', { name: '탐색 열기' })
+      : screen.getByRole('link', { name: 'Theora' });
+    act(() => navigation.focus());
     await act(async () => history.back()); await screen.findByRole('heading', { name: '우선순위' });
     expect(document.activeElement).toBe(navigation);
   } finally { h.restore(); }

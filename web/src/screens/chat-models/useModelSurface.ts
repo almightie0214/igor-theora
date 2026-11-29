@@ -43,11 +43,6 @@ export function useModelDismissal(surface: RefObject<HTMLElement | null>, button
   }, [surface, button, input]);
 }
 
-function dockClearance(compose: HTMLElement) {
-  const nav = compose.closest('.console-shell')?.querySelector<HTMLElement>('.shell-bottom-nav');
-  return nav?.getBoundingClientRect().height || 0;
-}
-
 /** Only the touch exception needs geometry beyond React Aria's anchor/collision handling. */
 export function useModelDock(open: boolean, touch: boolean, refs: ModelComposerRefs,
   surfaceRef: RefObject<HTMLElement | null>, keyboard: RefObject<number>) {
@@ -60,30 +55,21 @@ export function useModelDock(open: boolean, touch: boolean, refs: ModelComposerR
       if (!active) return;
       const view = window.visualViewport;
       const visible = view?.scale === 1 && view.height > 0 ? view.height : window.innerHeight;
-      const clearance = dockClearance(compose);
-      const available = Math.max(0, Math.min(visible - clearance - 16, conversation.getBoundingClientRect().height - 115));
+      const available = Math.max(0, Math.min(visible - 16, conversation.getBoundingClientRect().height - 115));
       const size = Math.min(keyboard.current || visible * .4, available);
       surface.style.setProperty('--chat-panel-height', `${size}px`);
-      surface.style.setProperty('--chat-dock-clearance', `${clearance}px`);
       compose.style.setProperty('--chat-model-panel', `${size}px`);
     };
     compose.setAttribute('data-chat-model-docked', '');
     update();
-    const later = () => queueMicrotask(update);
     const resize = new ResizeObserver(update);
     resize.observe(conversation);
-    const mutations = new MutationObserver(later);
-    mutations.observe(compose.closest('.console-shell') || conversation, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
-    document.addEventListener('focusin', later);
-    document.addEventListener('focusout', later);
     window.addEventListener('resize', update);
     window.visualViewport?.addEventListener('resize', update);
     window.visualViewport?.addEventListener('scroll', update);
     return () => {
       active = false;
-      resize.disconnect(); mutations.disconnect();
-      document.removeEventListener('focusin', later);
-      document.removeEventListener('focusout', later);
+      resize.disconnect();
       window.removeEventListener('resize', update);
       window.visualViewport?.removeEventListener('resize', update);
       window.visualViewport?.removeEventListener('scroll', update);

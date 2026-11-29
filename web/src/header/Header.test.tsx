@@ -171,7 +171,7 @@ it.each([
 ] as const)('keeps the header heading on registered screens and history navigation at %ipx from %s', async (width, path) => {
   window.innerWidth = width; history.replaceState({}, '', path);
   const routes = ['/tasks', '/usage', '/projects'].map(route => ({
-    name: route, paths: [route], Screen: () => <main><p>등록 화면 본문</p></main>,
+    name: route, paths: [route], Screen: () => <main><p>등록 화면 본문</p><a href="/usage">사용량 이동</a><a href="/projects">프로젝트 이동</a></main>,
   }));
   fixture(undefined, undefined, <RoutedApp routes={routes} />);
   const user = userEvent.setup(), banner = within(screen.getByRole('banner'));
@@ -183,14 +183,9 @@ it.each([
   expectTitle('Task 보드');
   await resize(width === 1440 ? 390 : 1440); expectTitle('Task 보드');
   await resize(width);
-  await user.click(within(screen.getByRole('navigation', { name: '탐색' })).getByRole('link', { name: '사용량' }));
+  await user.click(within(screen.getByRole('main')).getByRole('link', { name: '사용량 이동' }));
   expect(location.pathname).toBe('/usage'); expectTitle('사용량');
-  if (width === 390) {
-    await user.click(screen.getByRole('button', { name: '더 보기' }));
-    await user.click(screen.getByRole('menuitem', { name: '프로젝트' }));
-  } else {
-    await user.click(within(screen.getByRole('navigation', { name: '탐색' })).getByRole('link', { name: '프로젝트' }));
-  }
+  await user.click(within(screen.getByRole('main')).getByRole('link', { name: '프로젝트 이동' }));
   expect(location.pathname).toBe('/projects'); expectTitle('프로젝트');
   await act(async () => history.back());
   await banner.findByRole('heading', { name: '사용량' }); expectTitle('사용량');
@@ -209,7 +204,7 @@ it('opens language by keyboard, navigates Home and End, dismisses without writin
   await user.keyboard('{End}'); expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: '繁體中文' }));
   await user.keyboard('{Home}'); expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: '한국어' }));
   await user.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(trigger));
-  expect(screen.queryByRole('menu')).toBeNull(); expect(posts(f)).toHaveLength(0);
+  expect(screen.queryByRole('menu', { name: '언어' })).toBeNull(); expect(posts(f)).toHaveLength(0);
 });
 it('confirms dirty language change, preserves edits on Escape and failure, and sends one request', async () => {
   const user = userEvent.setup(), f = fixture(async () => new Response(JSON.stringify({ error: 'disk full' }), { status: 500 }), <textarea aria-label="작성" />);

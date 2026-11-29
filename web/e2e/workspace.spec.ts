@@ -49,7 +49,8 @@ test('phone root opens the list, enters a Goal by keyboard and returns to its op
   await expect(opener).toBeVisible(); await opener.focus(); await page.keyboard.press('Enter');
   await expect(list).toBeHidden();
   await expect(page.getByRole('region', { name: '진행', exact: true })).toBeFocused();
-  await expect(page.getByRole('navigation', { name: '탐색', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '탐색 열기', exact: true })).toBeVisible();
+  await expect(page.locator('.shell-bottom-nav')).toHaveCount(0);
   await page.getByRole('button', { name: firstTask, exact: true }).click();
   await expect(page.getByRole('region', { name: '최근 로그', exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 470 });

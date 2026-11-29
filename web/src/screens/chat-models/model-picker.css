@@ -67,7 +67,7 @@
 .chat-model-surface[data-docked] {
   position: fixed !important; top: auto !important;
   left: calc(var(--view-left, 0px) + var(--safe-left, 0px)) !important;
-  bottom: calc(100dvh - var(--view-top, 0px) - var(--view-height, 100dvh) + var(--chat-dock-clearance, 0px)) !important;
+  bottom: calc(100dvh - var(--view-top, 0px) - var(--view-height, 100dvh)) !important;
   width: calc(var(--view-width, 100vw) - var(--safe-left, 0px) - var(--safe-right, 0px)); max-width: none;
   border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: calc(var(--sp-1) + var(--safe-bottom, 0px));
   height: var(--chat-panel-height); max-height: var(--chat-panel-height); overflow: auto;

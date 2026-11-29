@@ -34,5 +34,4 @@
 --p-choice-bg:var(--bg-sub);--p-choice-done-bg:var(--done-bg);--p-attachment-bg:var(--bg-sub);
 --p-ctx-bg:var(--line);--p-ctx-fill:var(--accent);--p-ctx-warn-fill:var(--warn);--p-ctx-crit-fill:var(--blocked);
 --p-model-trigger-bg:var(--bg-hover);--p-trigger-open-bg:var(--bg-active);--p-code-bg:var(--bg-sub);--p-nav-on-icon:var(--accent);
---p-bottom-nav-bg:var(--bg-sub);--p-bottom-nav-line:var(--line);--p-bottom-nav-on-line:var(--accent);
 }

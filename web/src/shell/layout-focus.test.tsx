@@ -123,34 +123,38 @@ async function resizeShell(width: number) {
 }
 afterEach(async () => { await resizeShell(initialWidth); localStorage.clear(); });
 
-it('hands primary and secondary navigation and a removed sidebar toggle to visible equivalents', async () => {
+it('hands sidebar and drawer navigation controls to visible equivalents across collapse and width transitions', async () => {
   await resizeShell(1200);
   render(<Shell><main /></Shell>);
-  await act(async () => screen.getByRole('link', { name: '사용량' }).focus());
+  const user = userEvent.setup();
+  await act(async () => screen.getByRole('link', { name: 'Task' }).focus());
   await resizeShell(390);
-  expect(document.activeElement).toBe(screen.getByRole('link', { name: '사용량' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '탐색 열기' }));
   await resizeShell(1200);
-  expect(document.activeElement).toBe(screen.getByRole('link', { name: '사용량' }));
-  await act(async () => screen.getByRole('link', { name: '설정' }).focus());
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '사이드바 접기' }));
+
+  // Collapsing and expanding preserves matching link focus and hands removed brand/attention to the other / link.
+  await act(async () => screen.getByRole('link', { name: 'Theora' }).focus());
+  await user.click(screen.getByRole('button', { name: '사이드바 접기' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '사이드바 펼치기' }));
+  await act(async () => screen.getByRole('link', { name: '답이 필요함' }).focus());
   await resizeShell(390);
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: '더 보기' }));
-  await resizeShell(1200);
-  expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Goal' }));
-  await act(async () => screen.getByRole('button', { name: '사이드바 접기' }).focus());
+  expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Theora' }));
   await resizeShell(900);
-  expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Goal' }));
+  expect(document.activeElement).toBe(screen.getByRole('link', { name: '답이 필요함' }));
 });
 
-it('hands a portalled navigation item to the sidebar and leaves a visible input untouched on width round trips', async () => {
+it('hands a drawer navigation item to the sidebar and leaves a visible input untouched on width round trips', async () => {
   await resizeShell(390);
   render(<Shell><label>Message<input /></label></Shell>);
   // happy-dom initializes a MediaQueryList listener's baseline on its first resize.
   await resizeShell(390);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: '더 보기' }));
-  await act(async () => screen.getByRole('menuitem', { name: '설정' }).focus());
+  await user.click(screen.getByRole('button', { name: '탐색 열기' }));
+  const drawerTask = await screen.findByRole('link', { name: 'Task' });
+  await act(async () => drawerTask.focus());
   await resizeShell(1200);
-  expect(document.activeElement).toBe(screen.getByRole('link', { name: '설정' }));
+  expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Task' }));
   const input = screen.getByRole('textbox') as HTMLInputElement;
   await user.type(input, 'draft'); input.setSelectionRange(1, 3, 'backward');
   let focused = 0; input.addEventListener('focus', () => { focused++; });

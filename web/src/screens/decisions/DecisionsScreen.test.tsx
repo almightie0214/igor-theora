@@ -161,14 +161,17 @@ beforeEach(() => {
   window.innerWidth = 1440;
 });
 
-it('opens single-source /decisions from navigation and sorts full 64-bit decimal D seqs in 3 states', async () => {
+it('opens single-source /decisions, marks Task active in navigation, and sorts full 64-bit decimal D seqs in 3 states', async () => {
   const f = createDecisionsFixture('/tasks?project=', 5);
   const { user } = f;
 
-  const navLink = within(screen.getByRole('navigation', { name: '탐색' })).getByRole('link', { name: '결정' });
-  await user.click(navLink);
+  act(() => {
+    window.history.pushState({}, '', '/decisions');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
   expect(location.pathname).toBe('/decisions');
-  expect(navLink.getAttribute('aria-current')).toBe('page');
+  const taskNav = within(screen.getByRole('navigation', { name: '탐색' })).getByRole('link', { name: /^Task(?: ·|$)/ });
+  expect(taskNav.getAttribute('aria-current')).toBe('page');
   await waitFor(() => expect(decisionRowIds()).toHaveLength(8));
   expect(screen.getByText('정렬은 현재 페이지 안에만 적용됩니다.')).toBeTruthy();
 

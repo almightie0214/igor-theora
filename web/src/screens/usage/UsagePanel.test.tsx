@@ -1,21 +1,18 @@
 import { act, fireEvent, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import { mountUsage, quotaRows } from './test-helpers';
+import { mountUsagePanel, quotaRows } from './test-helpers';
 import './charts/testData';
-import type { WindowMessage } from '../../shell/window-host';
 import { deferred } from '../../data/test-helpers';
 
 const mountUsageQuotasFirst = () => quotaRows()[0];
 
 const user = () => userEvent.setup();
-const quotaCalls = (f: ReturnType<typeof mountUsage>, path: string) => f.calls.filter(call => call.url.pathname === path);
-async function width(value: number) { await act(async () => { window.innerWidth = value; window.dispatchEvent(new Event('resize')); }); }
-afterEach(async () => { vi.useRealTimers(); await width(1440); localStorage.clear(); });
+const quotaCalls = (f: ReturnType<typeof mountUsagePanel>, path: string) => f.calls.filter(call => call.url.pathname === path);
+afterEach(() => { vi.useRealTimers(); localStorage.clear(); });
 
-it.each([false, true])('shows the saved summary at startup on %s compact sidebar, updates on quotas/login signals without portal refresh, and refreshes only on open', async compact => {
-  if (compact) localStorage.setItem('shell:sidebar', 'true');
-  const f = mountUsage('/tasks'), u = user();
+it.each([false, true])('shows the saved summary at startup on %s compact trigger, updates on quotas/login signals without portal refresh, and refreshes only on open', async compact => {
+  const f = mountUsagePanel({ compact }), u = user();
   const opener = screen.getByRole('button', { name: '사용현황' });
   await waitFor(() => expect(quotaCalls(f, '/api/quotas')).toHaveLength(1));
   expect(quotaCalls(f, '/quota/refresh')).toHaveLength(0);
@@ -57,21 +54,24 @@ it.each([false, true])('shows the saved summary at startup on %s compact sidebar
   await u.click(opener); await screen.findByRole('dialog', { name: '사용현황' });
   expect(quotaCalls(f, '/quota/refresh')).toHaveLength(1);
 });
-it.each([false, true])('hands the phone %s editing navigation menu to the panel without losing draft or the return target', async editing => {
-  await width(390); const f = mountUsage('/tasks'), u = user();
+
+it('preserves draft input and restores trigger focus on Escape when opened from the standalone fixture', async () => {
+  const f = mountUsagePanel(), u = user();
   const input = screen.getByRole('textbox', { name: 'Message' }) as HTMLInputElement;
-  if (editing) await u.type(input, 'unsent message');
-  const opener = screen.getByRole('button', { name: editing ? '탐색 더 보기' : '더 보기' });
-  await u.click(opener); const item = await screen.findByRole('menuitem', { name: '사용현황' });
-  item.focus(); await u.keyboard('{Enter}');
+  await u.type(input, 'unsent message');
+  const opener = screen.getByRole('button', { name: '사용현황' });
+  await u.click(opener);
   const panel = await screen.findByRole('dialog', { name: '사용현황' });
-  expect(screen.queryByRole('menu')).toBeNull(); expect(panel.contains(document.activeElement)).toBe(true);
-  await u.keyboard('{Escape}'); await waitFor(() => expect(document.activeElement).toBe(opener));
-  expect(input.value).toBe(editing ? 'unsent message' : ''); expect(location.pathname).toBe('/tasks');
+  expect(panel.contains(document.activeElement)).toBe(true);
+  await u.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+  expect(input.value).toBe('unsent message');
+  expect(location.pathname).toBe('/tasks');
   expect(quotaCalls(f, '/quota/refresh')).toHaveLength(1);
 });
+
 it('stops reads and timers while hidden, settles observations, and allows a failed refresh to retry', async () => {
-  const f = mountUsage('/tasks'), u = user();
+  const f = mountUsagePanel(), u = user();
   f.state.postStatus = 500;
   await u.click(screen.getByRole('button', { name: '사용현황' }));
   const panel = await screen.findByRole('dialog', { name: '사용현황' });
@@ -89,9 +89,10 @@ it('stops reads and timers while hidden, settles observations, and allows a fail
   await u.keyboard('{Escape}'); await u.click(screen.getByRole('button', { name: '사용현황' }));
   await waitFor(() => expect(quotaCalls(f, '/quota/refresh').length).toBeGreaterThanOrEqual(3));
 });
+
 it('times out a pending portal request and leaves no closed-panel reset work', async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
-  const f = mountUsage('/tasks');
+  const f = mountUsagePanel();
   f.state.quotas[0] = { ...f.state.quotas[0], windows: [{ label: '5h', used_percent: 20, resets_at: new Date(Date.now() + 40000).toISOString() }] };
   await act(async () => fireEvent.click(screen.getByRole('button', { name: '사용현황' })));
   const panel = screen.getByRole('dialog', { name: '사용현황' });
@@ -103,24 +104,10 @@ it('times out a pending portal request and leaves no closed-panel reset work', a
   await act(async () => vi.advanceTimersByTimeAsync(60000));
   expect(quotaCalls(f, '/quota/refresh')).toHaveLength(count);
 });
-it('keeps usage available in a host-confirmed titlebar window', async () => {
-  const descriptor = Object.getOwnPropertyDescriptor(window, 'chrome');
-  const listeners = new Set<(event: WindowMessage) => void>();
-  Object.defineProperty(window, 'chrome', { configurable: true, value: { webview: {
-    postMessage() {}, addEventListener: (_: string, listener: (event: WindowMessage) => void) => listeners.add(listener),
-    removeEventListener: (_: string, listener: (event: WindowMessage) => void) => listeners.delete(listener),
-  } } });
-  try {
-    const f = mountUsage('/tasks'); await act(async () => listeners.forEach(listener => listener({ data: 'restored' })));
-    expect(screen.getByRole('button', { name: '최소화' })).toBeTruthy();
-    await user().click(screen.getByRole('button', { name: '사용현황' }));
-    expect(await screen.findByRole('dialog', { name: '사용현황' })).toBeTruthy();
-    f.unmount();
-  } finally { if (descriptor) Object.defineProperty(window, 'chrome', descriptor); else Reflect.deleteProperty(window, 'chrome'); }
-});
-it('distinguishes a first loading/failing quota read from a confirmed empty account list in the Shell summary', async () => {
+
+it('distinguishes a first loading/failing quota read from a confirmed empty account list in the trigger summary', async () => {
   const held = deferred<Response>();
-  const f = mountUsage('/tasks', { quotaReply: held.promise, quotas: [] }), u = user();
+  const f = mountUsagePanel({ quotaReply: held.promise, quotas: [] }), u = user();
   const opener = screen.getByRole('button', { name: '사용현황' });
   expect(opener.textContent).toContain('조회 중'); expect(opener.textContent).not.toContain('연결된 계정 없음');
   await act(async () => held.resolve(Response.json({ error: 'first quota read failed' }, { status: 500 })));
@@ -134,8 +121,9 @@ it('distinguishes a first loading/failing quota read from a confirmed empty acco
   await screen.findByRole('link', { name: '계정 연결 설정' });
   await u.keyboard('{Escape}'); expect(opener.textContent).toContain('연결된 계정 없음'); expect(opener.textContent).not.toContain('조회 실패');
 });
-it.each(['transport', 'provider', 'provider-unobserved', 'refresh'])('retains observed quota values and their timestamp after %s failure, including the closed Shell summary', async failure => {
-  const f = mountUsage('/tasks', { quotas: [mountUsageQuotasFirst()] }), u = user();
+
+it.each(['transport', 'provider', 'provider-unobserved', 'refresh'])('retains observed quota values and their timestamp after %s failure, including the closed trigger summary', async failure => {
+  const f = mountUsagePanel({ quotas: [mountUsageQuotasFirst()] }), u = user();
   const opener = screen.getByRole('button', { name: '사용현황' });
   await u.click(opener); let panel = await screen.findByRole('dialog', { name: '사용현황' });
   await within(panel).findByText('123%');
@@ -161,18 +149,20 @@ it.each(['transport', 'provider', 'provider-unobserved', 'refresh'])('retains ob
   expect(opener.textContent).toContain('123%'); expect(opener.textContent).toContain('조회 실패'); expect(opener.textContent).toContain(observed ? '마지막 확인' : '관측 없음');
   expect(screen.getByRole('button', { name: '사용현황', description: /조회 실패/ })).toBe(opener);
 });
+
 it('shows disconnected empty state and suppresses external refresh with a stopped engine', async () => {
-  const f = mountUsage('/tasks', { quotas: [], engine: 'stopped' });
+  const f = mountUsagePanel({ quotas: [], engine: 'stopped' });
   await user().click(screen.getByRole('button', { name: '사용현황' }));
   const panel = await screen.findByRole('dialog', { name: '사용현황' });
   expect(await within(panel).findByRole('link', { name: '계정 연결 설정' })).toBeTruthy();
   expect(within(panel).getByText('엔진 정지')).toBeTruthy(); expect(quotaCalls(f, '/quota/refresh')).toHaveLength(0);
 });
+
 it('keeps a newer pending refresh intact when an earlier /quota/refresh POST fails late', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   const baseTime = Date.parse('2026-06-01T00:00:00Z');
   vi.setSystemTime(baseTime);
-  const f = mountUsage('/tasks'), u = user();
+  const f = mountUsagePanel(), u = user();
   const firstPost = deferred<Response>(), secondPost = deferred<Response>();
   f.state.postReply = firstPost.promise;
   await u.click(screen.getByRole('button', { name: '사용현황' }));
@@ -203,13 +193,14 @@ it('keeps a newer pending refresh intact when an earlier /quota/refresh POST fai
 
   await act(async () => secondPost.resolve(Response.json({})));
 });
+
 it('matches API key balances across summary and panel, distinguishes unobserved from $0.00, deduplicates Coral-only wait and settles tracked:false keys immediately', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   let clock = Date.parse('2026-06-01T00:00:00Z');
   const tick = (ms = 1000) => { clock += ms; vi.setSystemTime(clock); return new Date(clock).toISOString(); };
   vi.setSystemTime(clock);
   localStorage.setItem('quota', 'coral');
-  const f = mountUsage('/tasks', {
+  const f = mountUsagePanel({
     quotas: [{ provider: 'coral', key: 'coral', name: 'API 키 …1234', rank: 1, connected: true, kind: 'api_key', state: 'active', observed_at: '' }],
   }), u = user();
   const opener = screen.getByRole('button', { name: '사용현황' });
@@ -289,8 +280,9 @@ it('matches API key balances across summary and panel, distinguishes unobserved 
   await waitFor(() => expect(panel.textContent).toContain('quota read failed'));
   expect(opener.textContent).toContain('quota read failed');
 });
+
 it('shows 미확인 without a trailing percent or zero when judge PC total is unknown', async () => {
-  const f = mountUsage('/tasks', {
+  const f = mountUsagePanel({
     judge: {
       name: 'Jev', url: 'https://typesafe.invalid', status: '정상', pc_month_cost: null, cap: '$5', percent: null,
       today: { requests: 1, input: 1, output: 1, cost: '$0.0100' }, month: { requests: 2, input: 2, output: 2, cost: '$0.0100' }, all: { requests: 3, input: 3, output: 3, cost: '$0.0100' },

@@ -18,22 +18,6 @@ export function editableField(target: Element | null): boolean {
   return true;
 }
 
-export function useEditing() {
-  const subscribe = (notify: () => void) => {
-    let live = true;
-    const leaving = () => queueMicrotask(() => { if (live) notify(); });
-    document.addEventListener('focusin', notify);
-    document.addEventListener('focusout', leaving);
-    return () => {
-      live = false;
-      document.removeEventListener('focusin', notify);
-      document.removeEventListener('focusout', leaving);
-    };
-  };
-  return useSyncExternalStore(subscribe, () => editableField(document.activeElement)
-    || Boolean(document.activeElement?.closest('[data-shell-folded-nav]')));
-}
-
 /** One measurement owner for the shell and portalled surfaces. Zoom falls back to CSS. */
 export function useViewport() {
   useEffect(() => {

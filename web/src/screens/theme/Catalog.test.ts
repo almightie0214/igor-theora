@@ -58,6 +58,8 @@ it('exposes unique selectable part ids and maps renamed toast, checkbox, input, 
   expect(byId.get('toast-done')?.roles.icon).toBe('--p-toast-success-icon');
   expect(byId.get('toast-warn')?.roles.icon).toBe('--p-toast-warning-icon');
   expect(byId.get('provider-vertex')?.roles.icon).toBe('--p-provider-vertex-icon');
+  expect(byId.has('bottom-nav')).toBe(false);
+  expect(byId.has('bottom-nav-on')).toBe(false);
 });
 
 it.each([

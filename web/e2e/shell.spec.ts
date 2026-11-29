@@ -1,6 +1,6 @@
 import { expect, test } from './test';
 
-test('sidebar navigation opens auxiliary screens and browser Back restores the previous screen', async ({ page }) => {
+test('sidebar navigation opens screens, hands focus across phone drawer, persists drag width and restores Back', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const streams: string[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname === '/events') streams.push(request.url()); });
@@ -9,39 +9,64 @@ test('sidebar navigation opens auxiliary screens and browser Back restores the p
   expect((await connected).ok()).toBe(true);
   const navigation = page.getByRole('navigation', { name: '탐색' });
   const banner = page.getByRole('banner');
-  await navigation.getByRole('link', { name: '사용량' }).focus();
+  const taskLink = () => navigation.getByRole('link', { name: /^Task(?: ·|$)/ });
+  const inboxLink = () => navigation.getByRole('link', { name: /^받은편지함(?: \d+)?$/ });
+  const brandLink = () => navigation.getByRole('link', { name: /^Theora(?: ·|$)/ });
+
+  await taskLink().focus();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(navigation.getByRole('link', { name: '사용량' })).toBeFocused();
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(navigation.getByRole('link', { name: '사용량' })).toBeFocused();
-  await navigation.getByRole('link', { name: '설정' }).focus();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole('button', { name: '더 보기', exact: true })).toBeFocused();
+  const mobileToggle = page.getByRole('button', { name: '탐색 열기', exact: true });
+  await expect(mobileToggle).toBeFocused();
   await page.keyboard.press('Enter');
-  await page.getByRole('menuitem', { name: '설정', exact: true }).focus();
+  const drawer = page.getByRole('dialog', { name: '탐색' });
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole('link', { name: /^Task(?: ·|$)/ }).focus();
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(navigation.getByRole('link', { name: '설정' })).toBeFocused();
-  await expect(navigation.getByRole('link', { name: 'Task 보드' })).toHaveAttribute('aria-current', 'page');
-  await navigation.getByRole('link', { name: '사용량' }).click();
+  await expect(taskLink()).toBeFocused();
+
+  await expect(taskLink()).toHaveAttribute('aria-current', 'page');
+  await inboxLink().click();
+  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(inboxLink()).toHaveAttribute('aria-current', 'page');
+  await banner.getByRole('button', { name: '사용량', exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === '/usage');
   await expect(banner.getByRole('heading', { name: '사용량', exact: true })).toBeVisible();
-  await navigation.getByRole('link', { name: '프로젝트', exact: true }).click();
-  await expect(banner.getByRole('heading', { name: '프로젝트', exact: true })).toBeVisible();
   await page.goBack();
-  await expect(page).toHaveURL(url => url.pathname === '/usage');
-  await expect(banner.getByRole('heading', { name: '사용량', exact: true })).toBeVisible();
-  await expect(navigation.getByRole('link', { name: '사용량' })).toHaveAttribute('aria-current', 'page');
+  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(inboxLink()).toHaveAttribute('aria-current', 'page');
   await page.goBack();
   await expect(page).toHaveURL(/\/tasks\?view=goals$/);
   await expect(banner.getByRole('heading', { name: 'Task 보드', exact: true })).toBeVisible();
-  // The Goal destination carries the unread-answer count in its accessible name when it is non-zero.
-  const goalLink = () => navigation.getByRole('link', { name: /^Goal(?: \d+)?$/ });
-  await goalLink().click();
+  await expect(taskLink()).toHaveAttribute('aria-current', 'page');
+  await brandLink().click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(goalLink()).toHaveAttribute('aria-current', 'page');
   await page.goBack();
   await expect(page).toHaveURL(/\/tasks\?view=goals$/);
   expect(streams).toHaveLength(1);
+
+  // Drag-resize the sidebar handle in real Chromium and verify the new width persists after reload.
+  const beforeBox = await navigation.boundingBox();
+  if (!beforeBox) throw new Error('Missing sidebar bounding box');
+  const handle = page.getByTestId('astryx-sidenav-resize-handle');
+  const handleBox = await handle.boundingBox();
+  if (!handleBox) throw new Error('Missing sidebar resize handle');
+  const startX = handleBox.x + handleBox.width / 2;
+  const startY = handleBox.y + handleBox.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + 80, startY, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await navigation.boundingBox())?.width ?? 0).toBeGreaterThan(beforeBox.width + 30);
+  const resizedBox = await navigation.boundingBox();
+  if (!resizedBox) throw new Error('Missing resized sidebar bounding box');
+  expect(resizedBox.width).toBeGreaterThanOrEqual(232);
+  expect(resizedBox.width).toBeLessThanOrEqual(440);
+
+  await page.reload();
+  await expect(navigation).toBeVisible();
+  const reloadedBox = await navigation.boundingBox();
+  if (!reloadedBox) throw new Error('Missing reloaded sidebar bounding box');
+  expect(Math.abs(reloadedBox.width - resizedBox.width)).toBeLessThanOrEqual(2);
 });
 
 test('clipped Task title shows one tooltip on hover and keyboard focus, skips unclipped and titled cells', async ({ page }) => {

@@ -104,7 +104,7 @@ it('flushes queued settings on leaving the screen and links revisions between in
   fireEvent.blur(cacheField);
   change(parallelField, '4');
   fireEvent.blur(parallelField);
-  await user.click(screen.getByRole('link', { name: 'Task 보드' }));
+  await user.click(screen.getByRole('link', { name: /^Task(?: ·|$)/ }));
   f.state.post = null;
   await act(async () => held.resolve(Response.json({ previous_revision: 'r0', revision: 'r0x' })));
   await waitFor(() => expect(f.calls.filter(call => call.path.startsWith('/settings/'))).toHaveLength(2));

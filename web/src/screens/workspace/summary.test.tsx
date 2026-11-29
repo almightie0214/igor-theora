@@ -130,9 +130,10 @@ it('cancels hidden/source generations and ignores late list replies without load
   expect(f.requests.calls.every(call => call.path === '/api/design')).toBe(true);
 });
 
-it('keeps the Goal badge on auxiliary direct entry and round trips, while header unread/choices/inbox keep their own meaning', async () => {
+it('keeps collapsed attention and brand unread/choices badges on auxiliary direct entry and round trips', async () => {
   applyLanguage({ langCode: 'ko', languages: [{ code: 'ko', name: '한국어' }],
     t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
+  localStorage.clear();
   history.replaceState({}, '', '/settings'); window.innerWidth = 1440;
   const calls: string[] = [];
   const f = readFixture(async path => {
@@ -147,17 +148,22 @@ it('keeps the Goal badge on auxiliary direct entry and round trips, while header
   f.seed('A', { finished: { rev: 'many', goals: 99 }, design_unread: { '7': 4 }, design_choices: [7],
     inbox: [{ kind: 'human_question', goal: 'g', chat: 7 }, { kind: 'failure_choice', goal: 'g' }] });
   const hook = renderHook(useNavigate, { wrapper: ({ children }) => <f.Wrapper><RoutedApp routes={[]} />{children}</f.Wrapper> });
-  await waitFor(() => expect(screen.getByRole('link', { name: 'Goal 2' })).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole('link', { name: 'Theora · 읽지 않은 답 4개 · 답할 결정 카드 1개' })).toBeTruthy());
   expect(screen.getByRole('link', { name: '대화 · 읽지 않은 답 4개 · 답할 결정 카드 1개' })).toBeTruthy();
-  act(() => hook.result.current('/tasks')); expect(screen.getByRole('link', { name: 'Goal 2' })).toBeTruthy();
-  act(() => hook.result.current('/')); expect(screen.getByRole('link', { name: 'Goal 2' })).toBeTruthy();
-  act(() => hook.result.current('/usage')); expect(screen.getByRole('link', { name: 'Goal 2' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: '받은편지함 2' })).toBeTruthy();
+  act(() => { screen.getByRole('button', { name: '사이드바 접기' }).click(); });
+  await waitFor(() => expect(screen.getByRole('link', { name: '답이 필요함 2' })).toBeTruthy());
+  act(() => hook.result.current('/tasks')); expect(screen.getByRole('link', { name: '답이 필요함 2' })).toBeTruthy();
+  act(() => hook.result.current('/')); expect(screen.getByRole('link', { name: '답이 필요함 2' })).toBeTruthy();
+  act(() => hook.result.current('/usage')); expect(screen.getByRole('link', { name: '답이 필요함 2' })).toBeTruthy();
   act(() => f.store.rows({ source: 'B', inbox: [{ kind: 'failure_choice', goal: 'g' }] }));
-  await waitFor(() => expect(screen.getByRole('link', { name: 'Goal 3' })).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole('link', { name: '답이 필요함 3' })).toBeTruthy());
+  expect(screen.getByRole('link', { name: '받은편지함 3' })).toBeTruthy();
   expect(calls.every(path => path === '/api/design' || path === '/api/projects' || path === '/api/quotas')).toBe(true);
   expect(calls.filter(path => path === '/api/quotas')).toHaveLength(1);
   expect(calls.filter(path => path === '/api/design')).toHaveLength(3);
   hook.unmount();
+  localStorage.clear();
 });
 
 it('re-reads /api/design and /api/design/<id> on approval note events, ignores unsubscribed tables, and shares one summary model', async () => {

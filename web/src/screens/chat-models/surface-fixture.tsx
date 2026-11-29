@@ -44,7 +44,7 @@ function Fixture() {
     <button>바깥</button><div ref={composeRef} className="fixture-compose"><textarea ref={inputRef} aria-label="작성" defaultValue="미전송 초안" />
       <ChatModelPicker state={state} settings={config} providers={[{ id: 'codex', name: 'OpenAI', connected: true }]} scope="A/7" visible
         composeRef={composeRef} inputRef={inputRef} conversationRef={conversationRef} />
-    </div></div><nav className="shell-bottom-nav">탐색</nav></div>;
+    </div></div></div>;
 }
 
 /** Real model picker; the browser test switches pointer media and capabilities through window.modelFixture. */

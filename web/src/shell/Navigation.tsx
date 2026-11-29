@@ -1,102 +1,364 @@
-import { useRef } from 'react';
-import { Link, Menu as AriaMenu, MenuItem, MenuTrigger, Text, Tooltip, TooltipTrigger } from 'react-aria-components';
-import { useUsagePanel } from '../screens/usage/UsagePanel';
-import { useWorkspaceAttentionCount } from '../screens/workspace/summary';
+import { useContext, useMemo } from 'react';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import { Badge } from '@astryxdesign/core/Badge';
+import { Button } from '@astryxdesign/core/Button';
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { MobileNav } from '@astryxdesign/core/MobileNav';
+import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
+import { Text } from '@astryxdesign/core/Text';
 import type { Address } from '../app/address';
 import { t } from '../app/language';
-import { useNavigate } from '../app/navigation';
-import { CountBadge, Icon, IconButton } from '../parts/controls';
+import { CurrentProjectContext, isCurrentTabClick, useNavigate } from '../app/navigation';
+import { ConsoleDataContext, useDataSelector } from '../data';
+import { useHeaderInboxCount, useHeaderProjects, useHeaderRunningCount, useHeaderUnread } from '../header/HeaderServices';
+import type { Project } from '../header/HeaderServices';
+import { Icon } from '../parts/controls';
 import type { IconName } from '../parts/controls';
-import { SurfacePopover } from '../parts/surfaces/Menu';
+import { GoalImport } from '../screens/workspace/GoalImport';
+import { href as workspaceHref } from '../screens/workspace/navigation';
+import { useWorkspaceAttentionCount } from '../screens/workspace/summary';
 import { layoutTarget } from './LayoutFocus';
 import type { LayoutFocusSnapshot } from './LayoutFocus';
 import { focusReady } from './ScreenRegion';
 
-type Destination = { href: string; label: string; icon: IconName; active: boolean; attention?: boolean };
-export function destinations(address: Address): Destination[] {
-  const workspace = address.path === '/' && !address.query.has('view')
-    || address.path?.startsWith('/goal/')
+const SIDEBAR_RESIZABLE = {
+  defaultWidth: 288,
+  minWidth: 232,
+  maxWidth: 440,
+  autoSaveId: 'theora-side',
+} as const;
+
+export function isTaskDestination(address: Address): boolean {
+  return address.list === 'tasks' || address.list === 'done' || address.list === 'decisions';
+}
+
+export function isWorkspaceDestination(address: Address): boolean {
+  return address.path === '/' && !address.query.has('view')
+    || Boolean(address.path?.startsWith('/goal/'))
     || Boolean(address.taskId && !address.list)
     || address.legacyScreen === 'design';
-  return [
-    { href: '/', label: 'Goal', icon: 'layers', active: Boolean(workspace), attention: true },
-    { href: '/tasks', label: t('Task 보드'), icon: 'board', active: !workspace && address.list === 'tasks' },
-    { href: '/usage', label: t('사용량'), icon: 'chart', active: address.legacyScreen === 'usage' },
-    { href: '/projects', label: t('프로젝트'), icon: 'folder', active: address.legacyScreen === 'projects' },
-    { href: '/done', label: t('작업 이력'), icon: 'checkcheck', active: address.list === 'done' },
-    { href: '/compare', label: t('비교'), icon: 'compare', active: address.legacyScreen === 'compare' },
-    { href: '/settings', label: t('설정'), icon: 'settings', active: address.legacyScreen === 'settings' },
-    { href: '/decisions', label: t('결정'), icon: 'list', active: address.list === 'decisions' },
-    { href: '/inbox', label: t('받은편지함'), icon: 'bell', active: address.path === '/inbox' },
+}
+
+function useFollowLink(onNavigate?: () => void) {
+  const navigate = useNavigate();
+  return (to: string) => (event: ReactMouseEvent) => {
+    if (!isCurrentTabClick(event)) return;
+    event.preventDefault();
+    navigate(to);
+    onNavigate?.();
+  };
+}
+
+function brandAriaLabel(unread: number, choices: number) {
+  return 'Theora'
+    + (unread > 0 ? ` · ${t('읽지 않은 답 {0}개', unread)}` : '')
+    + (choices > 0 ? t(' · 답할 결정 카드 {0}개', choices) : '');
+}
+
+function BrandLinkView({ unread, choices, onNavigate }: {
+  unread: number; choices: number; onNavigate?: () => void;
+}) {
+  const follow = useFollowLink(onNavigate);
+  return (
+    <a className="shell-brand" href="/" aria-label={brandAriaLabel(unread, choices)}
+      data-layout-focus="brand" onClick={follow('/')}>
+      <img src="/icon-32.png" alt="" width={24} height={24} />
+      <span>Theora</span>
+      {unread > 0 && <Badge variant="info" label={String(unread)} />}
+      {choices > 0 && <span className="shell-brand-choice" data-brand-choice aria-hidden="true" />}
+    </a>
+  );
+}
+
+function ConnectedBrandLink({ onNavigate }: { onNavigate?: () => void }) {
+  const counts = useHeaderUnread();
+  return <BrandLinkView unread={counts.unread} choices={counts.choices} onNavigate={onNavigate} />;
+}
+
+function SidebarBrand({ onNavigate }: { onNavigate?: () => void }) {
+  const hasStore = Boolean(useContext(ConsoleDataContext));
+  return hasStore
+    ? <ConnectedBrandLink onNavigate={onNavigate} />
+    : <BrandLinkView unread={0} choices={0} onNavigate={onNavigate} />;
+}
+
+function ConnectedSidebarProject({ address, onNavigate }: { address: Address; onNavigate?: () => void }) {
+  const navigate = useNavigate();
+  const { projects } = useHeaderProjects();
+  const projectName = useDataSelector(state => state.sources[address.project]?.project?.name);
+  const missing = address.project && !projects.some(project => project.id === address.project)
+    ? [{ id: address.project, name: String(projectName ?? address.project) }]
+    : [];
+  const items: Project[] = [
+    ...(address.list === 'decisions' ? [] : [{ id: '', name: t('전체 프로젝트') }]),
+    ...missing,
+    ...projects,
   ];
+  const current = items.find(item => item.id === address.project) ?? items[0];
+  const currentLabel = current?.name || t('전체 프로젝트');
+  const changeProject = (value: string) => {
+    const url = new URL(address.url);
+    url.searchParams.set('project', value);
+    url.searchParams.delete('page');
+    if (address.list === 'decisions') url.searchParams.delete('q');
+    navigate(url.pathname + url.search);
+    onNavigate?.();
+  };
+  return (
+    <div className="shell-sidebar-project" data-layout-focus="sidebar-project">
+      <DropdownMenu
+        hasChevron
+        placement="below"
+        alignment="start"
+        button={{
+          label: currentLabel,
+          'aria-label': `${t('프로젝트')} (${currentLabel})`,
+          variant: 'ghost',
+          size: 'sm',
+          width: '100%',
+        }}
+        items={items.map(item => ({
+          id: item.id || '__all__',
+          label: item.name,
+          description: item.error || undefined,
+          endContent: item.id === address.project ? <Icon name="check" /> : undefined,
+          onClick: () => changeProject(item.id),
+        }))}
+      />
+    </div>
+  );
 }
 
-function NavigationLinkView({ item, compact, count }: { item: Destination; compact: boolean; count: number }) {
-  return <TooltipTrigger delay={300} closeDelay={0}>
-    <Link href={item.href} className="shell-nav-link" aria-label={`${item.label}${count ? ` ${count}` : ''}`} aria-current={item.active ? 'page' : undefined} data-layout-focus="navigation">
-      <span className="shell-nav-icon"><Icon name={item.icon} /><CountBadge count={count} /></span>
-      {!compact && <span>{item.label}</span>}
-    </Link>
-    <Tooltip className="control-tooltip" placement="right" offset={6}>{item.label}</Tooltip>
-  </TooltipTrigger>;
+function SidebarProject({ address, onNavigate }: { address: Address; onNavigate?: () => void }) {
+  if (!useContext(ConsoleDataContext)) return null;
+  return <ConnectedSidebarProject address={address} onNavigate={onNavigate} />;
 }
 
-function AttentionNavigationLink({ item, compact }: { item: Destination; compact: boolean }) {
-  const count = useWorkspaceAttentionCount();
-  return <NavigationLinkView item={item} compact={compact} count={count} />;
-}
-
-function NavigationLink({ item, compact }: { item: Destination; compact: boolean }) {
-  return item.attention ? <AttentionNavigationLink item={item} compact={compact} />
-    : <NavigationLinkView item={item} compact={compact} count={0} />;
-}
-
-function AttentionMenuBadge() {
-  const count = useWorkspaceAttentionCount();
-  return count ? <> <CountBadge count={count} /></> : null;
-}
-
-export function Navigation({ address, compact = false, phone = false }: {
-  address: Address; compact?: boolean; phone?: boolean;
+function SidebarActions({ address, compact, onNavigate }: {
+  address: Address; compact: boolean; onNavigate?: () => void;
 }) {
-  const items = destinations(address);
+  const hasStore = Boolean(useContext(ConsoleDataContext));
+  const currentProject = useContext(CurrentProjectContext);
   const navigate = useNavigate();
-  return <nav aria-label={t('탐색')} className={phone ? 'shell-bottom-nav' : 'shell-nav'}>
-    {(phone ? items.slice(0, 3) : items).map(item => <NavigationLink key={item.href} item={item} compact={compact} />)}
-    {phone && <NavigationMenu items={items.slice(3)} label={t('탐색 더 보기')} triggerLabel={t('더 보기')}
-      navigate={navigate} />}
-  </nav>;
+  const openNewChat = () => {
+    const targetProject = address.project || currentProject;
+    navigate(workspaceHref({ kind: 'new', project: targetProject }, address.project));
+    onNavigate?.();
+  };
+  if (compact) {
+    return (
+      <div className="shell-sidebar-actions" data-compact="true">
+        <IconButton
+          icon={<Icon name="plus" />}
+          label={t('새 Goal 대화')}
+          variant="primary"
+          size="sm"
+          data-layout-focus="new-goal-chat"
+          onClick={openNewChat}
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="shell-sidebar-actions">
+      <Button
+        variant="primary"
+        size="sm"
+        width="100%"
+        icon={<Icon name="plus" />}
+        label={t('새 Goal 대화')}
+        data-layout-focus="new-goal-chat"
+        onClick={openNewChat}
+      />
+      {hasStore && <GoalImport project={address.project} />}
+    </div>
+  );
 }
 
-/** Editing moves the same destinations to a header menu, not out of reach. */
-export function FoldedNavigation({ address }: { address: Address }) {
-  const navigate = useNavigate();
-  return <NavigationMenu items={destinations(address)} label={t('탐색')}
-    triggerLabel={t('탐색 더 보기')} folded navigate={navigate} />;
-}
-function NavigationMenu({ items, label, triggerLabel, folded = false, navigate }: {
-  items: Destination[]; label: string; triggerLabel: string; folded?: boolean; navigate: (to: string) => void;
+function RailIcon({ icon, count = 0, dot = false, tone }: {
+  icon: IconName; count?: number; dot?: boolean; tone?: 'warn';
 }) {
-  const usage = useUsagePanel(), trigger = useRef<HTMLButtonElement>(null);
-  return <span data-shell-folded-nav={folded || undefined}><MenuTrigger>
-    <IconButton ref={trigger} icon="more" label={triggerLabel} data-layout-focus="navigation-more" />
-    <SurfacePopover data-shell-folded-nav={folded || undefined}>
-      <AriaMenu aria-label={label} aria-labelledby="" className="surface-menu"
-        items={[...items, { href: 'usage-panel', label: t('사용현황'), icon: 'chart', active: false } as Destination]} onAction={key => {
-          if (key === 'usage-panel') { if (trigger.current) usage?.(trigger.current, true); }
-          else navigate(String(key));
-        }}>
-        {item => <MenuItem id={item.href} textValue={item.label} className="surface-item" data-layout-href={item.href}>
-          <Text slot="label">{item.label}{item.attention && <AttentionMenuBadge />}</Text>
-        </MenuItem>}
-      </AriaMenu>
-    </SurfacePopover>
-  </MenuTrigger></span>;
+  return (
+    <span className="shell-rail-icon">
+      <Icon name={icon} />
+      {count > 0 && <span className="shell-rail-count" data-tone={tone} aria-hidden="true">{count}</span>}
+      {dot && <span className="shell-rail-dot" aria-hidden="true" />}
+    </span>
+  );
+}
+
+function InboxNavItemView({ active, compact, count, onNavigate }: {
+  active: boolean; compact: boolean; count: number; onNavigate?: () => void;
+}) {
+  const follow = useFollowLink(onNavigate);
+  const label = t('받은편지함');
+  const ariaLabel = count > 0 ? `${label} ${count}` : label;
+  return (
+    <SideNavItem
+      href="/inbox"
+      label={label}
+      aria-label={ariaLabel}
+      size="sm"
+      isSelected={active}
+      icon={compact ? <RailIcon icon="bell" count={count} /> : <Icon name="bell" />}
+      endContent={!compact && count > 0 ? <Badge variant="info" label={String(count)} /> : undefined}
+      data-layout-focus="navigation"
+      onClick={follow('/inbox')}
+    />
+  );
+}
+
+function ConnectedInboxNavItem({ active, compact, onNavigate }: {
+  active: boolean; compact: boolean; onNavigate?: () => void;
+}) {
+  const count = useHeaderInboxCount();
+  return <InboxNavItemView active={active} compact={compact} count={count} onNavigate={onNavigate} />;
+}
+
+function InboxNavItem({ active, compact, onNavigate }: {
+  active: boolean; compact: boolean; onNavigate?: () => void;
+}) {
+  const hasStore = Boolean(useContext(ConsoleDataContext));
+  return hasStore
+    ? <ConnectedInboxNavItem active={active} compact={compact} onNavigate={onNavigate} />
+    : <InboxNavItemView active={active} compact={compact} count={0} onNavigate={onNavigate} />;
+}
+
+function AttentionNavItem({ active, onNavigate }: { active: boolean; onNavigate?: () => void }) {
+  const count = useWorkspaceAttentionCount();
+  const follow = useFollowLink(onNavigate);
+  const label = t('답이 필요함');
+  const ariaLabel = count > 0 ? `${label} ${count}` : label;
+  return (
+    <SideNavItem
+      href="/"
+      label={label}
+      aria-label={ariaLabel}
+      size="sm"
+      isSelected={active}
+      icon={<RailIcon icon="alert" count={count} tone="warn" />}
+      data-layout-focus="navigation"
+      onClick={follow('/')}
+    />
+  );
+}
+
+function TaskNavItemView({ active, compact, running, onNavigate }: {
+  active: boolean; compact: boolean; running: number; onNavigate?: () => void;
+}) {
+  const follow = useFollowLink(onNavigate);
+  const ariaLabel = running > 0 ? `Task · ${t('실행 중 {0}', running)}` : 'Task';
+  return (
+    <SideNavItem
+      href="/tasks"
+      label="Task"
+      aria-label={ariaLabel}
+      size="sm"
+      isSelected={active}
+      icon={compact ? <RailIcon icon="board" dot={running > 0} /> : <Icon name="board" />}
+      endContent={!compact && running > 0
+        ? <Text type="supporting" size="sm" hasTabularNumbers>{t('실행 중 {0}', running)}</Text>
+        : undefined}
+      data-layout-focus="navigation"
+      onClick={follow('/tasks')}
+    />
+  );
+}
+
+function ConnectedTaskNavItem({ address, active, compact, onNavigate }: {
+  address: Address; active: boolean; compact: boolean; onNavigate?: () => void;
+}) {
+  const running = useHeaderRunningCount(address.project);
+  return <TaskNavItemView active={active} compact={compact} running={running} onNavigate={onNavigate} />;
+}
+
+function TaskNavItem({ address, active, compact, onNavigate }: {
+  address: Address; active: boolean; compact: boolean; onNavigate?: () => void;
+}) {
+  const hasStore = Boolean(useContext(ConsoleDataContext));
+  return hasStore
+    ? <ConnectedTaskNavItem address={address} active={active} compact={compact} onNavigate={onNavigate} />
+    : <TaskNavItemView active={active} compact={compact} running={0} onNavigate={onNavigate} />;
+}
+
+function NavigationItems({ address, compact, onNavigate }: {
+  address: Address; compact: boolean; onNavigate?: () => void;
+}) {
+  return (
+    <SideNavSection title={t('모아 보기')} isHeaderHidden>
+      <InboxNavItem active={address.path === '/inbox'} compact={compact} onNavigate={onNavigate} />
+      {compact && <AttentionNavItem active={isWorkspaceDestination(address)} onNavigate={onNavigate} />}
+      <TaskNavItem address={address} active={isTaskDestination(address)} compact={compact} onNavigate={onNavigate} />
+    </SideNavSection>
+  );
+}
+
+export function SideNavigation({ address, compact, onCollapsedChange }: {
+  address: Address; compact: boolean; onCollapsedChange: (collapsed: boolean) => void;
+}) {
+  const collapsible = useMemo(
+    () => ({ isCollapsed: compact, onCollapsedChange, hasButton: false }),
+    [compact, onCollapsedChange],
+  );
+  const collapseToggle = (
+    <IconButton
+      icon={<Icon name="panel" />}
+      label={compact ? t('사이드바 펼치기') : t('사이드바 접기')}
+      variant="ghost"
+      size="sm"
+      aria-expanded={!compact}
+      data-layout-focus="sidebar-toggle"
+      onClick={() => onCollapsedChange(!compact)}
+    />
+  );
+  const header: ReactNode = (
+    <div className="shell-sidebar-head" data-compact={compact}>
+      <div className="shell-sidebar-brand-row">
+        {collapseToggle}
+        {!compact && <SidebarBrand />}
+      </div>
+      {!compact && <SidebarProject address={address} />}
+    </div>
+  );
+  return (
+    <SideNav
+      aria-label={t('탐색')}
+      header={header}
+      topContent={<SidebarActions address={address} compact={compact} />}
+      collapsible={collapsible}
+      resizable={SIDEBAR_RESIZABLE}
+    >
+      <NavigationItems address={address} compact={compact} />
+    </SideNav>
+  );
+}
+
+export function MobileNavigation({ address, isOpen, onOpenChange }: {
+  address: Address; isOpen: boolean; onOpenChange: (open: boolean) => void;
+}) {
+  const close = () => onOpenChange(false);
+  return (
+    <MobileNav
+      side="start"
+      width={288}
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      label={t('탐색')}
+      header={<SidebarBrand onNavigate={close} />}
+    >
+      <div className="shell-drawer-body">
+        <SidebarProject address={address} onNavigate={close} />
+        <SidebarActions address={address} compact={false} onNavigate={close} />
+        <NavigationItems address={address} compact={false} onNavigate={close} />
+      </div>
+    </MobileNav>
+  );
 }
 
 export function navigationFocusTarget(saved: LayoutFocusSnapshot, root: HTMLDivElement) {
   if (saved.href) {
-    const link = [...root.querySelectorAll<HTMLElement>('.shell-nav-link[href]')]
+    const link = [...root.querySelectorAll<HTMLElement>('a[href][data-layout-focus]')]
       .find(node => node.getAttribute('href') === saved.href && focusReady(node));
     if (link) return link;
   }
@@ -104,7 +366,9 @@ export function navigationFocusTarget(saved: LayoutFocusSnapshot, root: HTMLDivE
     const same = layoutTarget(root, saved.key);
     if (same) return same;
   }
-  return layoutTarget(root, 'navigation-more')
-    ?? root.querySelector<HTMLElement>('.shell-nav-link[aria-current=page]')
-    ?? layoutTarget(root, 'navigation') ?? layoutTarget(root, 'brand');
+  return layoutTarget(root, 'mobile-nav-toggle')
+    ?? root.querySelector<HTMLElement>('a[data-layout-focus="navigation"][aria-current=page]')
+    ?? layoutTarget(root, 'sidebar-toggle')
+    ?? layoutTarget(root, 'navigation')
+    ?? layoutTarget(root, 'brand');
 }

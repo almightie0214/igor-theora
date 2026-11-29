@@ -144,7 +144,7 @@ it('prevents leaving the screen during an active account drag until Escape cance
   dispatchPointer(window, 'pointermove', 50);
   expect(rowA.querySelector('[data-drag-source]')).toBeTruthy();
 
-  const boardLink = screen.getByRole('link', { name: 'Task 보드' });
+  const boardLink = screen.getByRole('link', { name: /^Task(?: ·|$)/ });
   fireEvent.click(boardLink);
   expect(window.location.pathname).toBe('/settings/accounts');
   expect(screen.queryByRole('heading', { name: 'Tasks' })).toBeNull();

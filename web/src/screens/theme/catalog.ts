@@ -78,7 +78,6 @@ export function catalog() {
     ['assistant-request', t('도우미 요청'), 'bg'], ['draft', t('설계 초안 바탕'), 'bg'], ['chat-message', t('내 말풍선'), 'bg'], ['chat-answer', t('답 말풍선'), 'bg'], ['chat-action', t('보내기 (Ctrl+Enter)'), 'icon'], ['attachment', t('첨부'), 'bg'],
     ['model-trigger', t('모델 버튼'), 'bg'], ['code', t('코드 바탕'), 'bg'], ['danger-hover', t('위험 아이콘 hover'), 'icon'], ['danger-dark-hover', t('다크 위험 아이콘 hover'), 'icon'],
     ['label-on', t('켜진 라벨 버튼'), 'bg text'], ['danger-label', t('위험 라벨 테두리'), 'line'],
-    ['bottom-nav', t('하단 탐색 바탕'), 'bg line'], ['bottom-nav-on', t('활성 하단 탐색 선'), 'line'],
     ['folder-on', t('고른 폴더'), 'bg line'], ['source', t('원문 상자'), 'bg'], ['callout-error', t('오류 안내 아이콘'), 'icon'],
   ];
   const parts: Part[] = [...common, ...rows.map(([id, name, roles]) => ({ id, name,

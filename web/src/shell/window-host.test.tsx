@@ -20,7 +20,7 @@ afterEach(async () => {
   await act(async () => { window.innerWidth = width; window.dispatchEvent(new Event('resize')); });
 });
 
-it('requests titlebar, waits for host confirmation, moves focused sidebar control, commands the window and cleans up', async () => {
+it('requests titlebar, waits for host confirmation, keeps focused sidebar toggle in sidebar, commands the window and cleans up', async () => {
   await act(async () => { window.innerWidth = 1200; window.dispatchEvent(new Event('resize')); });
   const host = hostBoundary();
   const mounted = render(<Shell windowHost={host.bridge}><main /></Shell>);
@@ -32,11 +32,12 @@ it('requests titlebar, waits for host confirmation, moves focused sidebar contro
   const sidebar = screen.getByRole('button', { name: '사이드바 접기' });
   await act(async () => sidebar.focus());
   await act(async () => host.receive('restored'));
-  const header = screen.getByRole('banner');
-  const moved = within(header).getByRole('button', { name: '사이드바 접기' });
-  expect(document.activeElement).toBe(moved); expect(sidebar.isConnected).toBe(false);
-  await user.click(moved);
-  expect(within(header).getByRole('button', { name: '사이드바 펼치기' }).getAttribute('aria-expanded')).toBe('false');
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  expect(document.activeElement).toBe(sidebar);
+  expect(sidebar.isConnected).toBe(true);
+  expect(nav.contains(sidebar)).toBe(true);
+  await user.click(sidebar);
+  expect(within(nav).getByRole('button', { name: '사이드바 펼치기' }).getAttribute('aria-expanded')).toBe('false');
   await user.click(screen.getByRole('button', { name: '최소화' }));
   const maximize = screen.getByRole('button', { name: '최대화' });
   await user.click(maximize);

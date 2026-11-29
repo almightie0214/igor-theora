@@ -79,13 +79,13 @@ it('keeps equal Goal/Task ids in different sources independent and reads hidden-
   expect(foreign.hasAttribute('disabled')).toBe(false); expect(foreign.getAttribute('aria-busy')).toBeNull();
   await user.click(foreign); await waitFor(() => expect(requests.calls).toHaveLength(2));
   expect(requests.calls.map(call => call.path)).toEqual(['/execution?project=A', '/execution?project=B']);
-  await user.click(screen.getByRole('link', { name: 'Goal' })); expect(screen.queryByRole('grid')).toBeNull();
+  await user.click(screen.getByRole('link', { name: 'Theora' })); expect(screen.queryByRole('grid')).toBeNull();
   await act(async () => {
     f.store.rows({ source: 'A', execution: { available: true, generation: 20 }, tasks: [{ ...a, execution: { selected: true, generation: 20 } }] });
     requests.calls[1].reply({ project: 'B', accepted: false, generation: 30, error: 'B refused' }, 409);
     requests.calls[0].reply({ project: 'A', accepted: true, generation: 20, control: { available: true, generation: 20 } });
   });
-  await user.click(screen.getByRole('link', { name: 'Task 보드' }));
+  await user.click(screen.getByRole('link', { name: /^Task(?: ·|$)/ }));
   await selectScope(user, 'Beta'); expect(startFor('same', 'Beta').hasAttribute('disabled')).toBe(false);
   expect(screen.getByText('B refused')).toBeTruthy();
   await selectScope(user, 'Alpha'); expect(screen.queryByText('B refused')).toBeNull();
@@ -107,7 +107,7 @@ it('bounds normal Goal reads, same-revision revisits and related SSE independent
   await visitGoal(); await waitFor(() => expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['GET', '/api/goal/G-7?project=A']]));
   const goal = { id: 'G-7', project: 'A', title: 'Goal A', spec: '', design: '', tasks: [{ ...row, human_questions: [], pending_inputs: [] }] };
   await act(async () => requests.calls[1].reply(goal)); await screen.findByRole('heading', { name: 'Goal A' });
-  await user.click(screen.getByRole('link', { name: 'Task 보드' })); await screen.findByRole('grid');
+  await user.click(screen.getByRole('link', { name: /^Task(?: ·|$)/ })); await screen.findByRole('grid');
   await visitGoal(); await screen.findByRole('heading', { name: 'Goal A' });
   expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['GET', '/api/goal/G-7?project=A']]);
   act(() => f.store.tables({ project: 'B', tables: ['tasks'] }));
@@ -134,7 +134,7 @@ it('cancels unfinished Goal reads on leave and retries exactly once while preser
   await user.click(screen.getByRole('link', { name: 'Beta' }));
   await waitFor(() => expect(requests.calls).toHaveLength(3));
   expect(traffic(requests)[2]).toEqual(['GET', '/api/goal/G-7?project=B']);
-  await user.click(screen.getByRole('link', { name: 'Task 보드' })); await screen.findByRole('grid');
+  await user.click(screen.getByRole('link', { name: /^Task(?: ·|$)/ })); await screen.findByRole('grid');
   expect(requests.calls[2].init.signal?.aborted).toBe(true);
   await user.click(screen.getByRole('link', { name: 'Beta' }));
   await waitFor(() => expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['POST', '/execution?project=B'],
@@ -148,7 +148,7 @@ it('cancels unfinished Goal reads on leave and retries exactly once while preser
   });
   await screen.findByRole('heading', { name: 'Current B' }); expect(screen.queryByText('Obsolete')).toBeNull();
   expect(requests.calls).toHaveLength(4);
-  await user.click(screen.getByRole('link', { name: 'Task 보드' })); await screen.findByRole('grid');
+  await user.click(screen.getByRole('link', { name: /^Task(?: ·|$)/ })); await screen.findByRole('grid');
   expect(within(screen.getByRole('grid')).getByText('B refused')).toBeTruthy(); expect(startFor('same', 'Beta').hasAttribute('disabled')).toBe(false);
   await selectScope(user, 'Alpha'); expect(screen.getByRole('button', { name: /Alpha.*Task same.*일시정지$/ }).hasAttribute('disabled')).toBe(false);
   expect(traffic(requests)).toEqual([['POST', '/execution?project=A'], ['POST', '/execution?project=B'],

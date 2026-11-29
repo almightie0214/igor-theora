@@ -128,3 +128,12 @@ export function useHeaderInboxCount() {
   return useDataSelector(state => projects.filter(project => !project.error)
     .reduce((sum, project) => sum + ((state.sources[project.id]?.inbox as unknown[] | undefined)?.length ?? 0), 0));
 }
+export function useHeaderRunningCount(project = '') {
+  const { projects } = useHeaderProjects();
+  return useDataSelector(state => projects
+    .filter(entry => !entry.error && (!project || entry.id === project))
+    .reduce((sum, entry) => {
+      const counts = state.sources[entry.id]?.counts as Record<string, number> | undefined;
+      return sum + (counts?.running ?? 0);
+    }, 0));
+}

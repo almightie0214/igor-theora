@@ -23,7 +23,7 @@ test('loads an unloaded screen chunk on navigation before idle preload', async (
   await expect(page.getByRole('grid', { name: 'Task 보드', exact: true })).toBeVisible();
   const initialJs = new Set(jsAssets);
 
-  await page.getByRole('navigation', { name: '탐색', exact: true }).getByRole('link', { name: '사용량', exact: true }).click();
+  await page.getByRole('banner').getByRole('button', { name: '사용량', exact: true }).click();
   await expect(page.getByRole('grid', { name: '상세 사용량', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
@@ -90,16 +90,17 @@ test('navigates to preloaded screens after idle preload even when asset requests
 
   await page.route('**/assets/**', route => route.abort());
   const nav = page.getByRole('navigation', { name: '탐색', exact: true });
+  const banner = page.getByRole('banner');
 
-  await nav.getByRole('link', { name: '사용량', exact: true }).click();
+  await banner.getByRole('button', { name: '사용량', exact: true }).click();
   await expect(page.getByRole('grid', { name: '상세 사용량', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
-  await nav.getByRole('link', { name: '프로젝트', exact: true }).click();
-  await expect(page.getByRole('grid', { name: '프로젝트', exact: true })).toBeVisible();
+  await nav.getByRole('link', { name: /^받은편지함(?: \d+)?$/ }).click();
+  await expect(page.getByRole('region', { name: '받은편지함', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
-  await nav.getByRole('link', { name: '설정', exact: true }).click();
+  await banner.getByRole('button', { name: '설정', exact: true }).click();
   await expect(page.getByRole('navigation', { name: '설정 메뉴', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 

@@ -348,7 +348,7 @@ it('shares one models read across RolesModels and ChatModel, ignores unchanged l
   expect(modelCalls()).toBe(1);
 
   // Leaving settings and returning to both tabs keeps the single read.
-  await user.click(screen.getByRole('link', { name: 'Task 보드' }));
+  await user.click(screen.getByRole('link', { name: /^Task(?: ·|$)/ }));
   await screen.findByRole('heading', { name: 'Tasks' });
   await act(async () => { window.history.back(); window.dispatchEvent(new PopStateEvent('popstate')); });
   await screen.findByRole('heading', { name: '역할별 모델' });

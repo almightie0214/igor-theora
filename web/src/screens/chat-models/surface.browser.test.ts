@@ -55,7 +55,7 @@ async function closeSuite() {
 const style = `body{margin:0;background:var(--bg);color:var(--text);font:13px system-ui}
 .console-shell{height:100dvh;display:flex;flex-direction:column}.fixture-conversation{position:relative;flex:1;min-height:0;margin:40px 16px 0}
 .fixture-compose{position:absolute;bottom:0;left:20px;right:20px;border:1px solid var(--line-strong);padding:8px;display:flex;align-items:end;gap:8px;box-sizing:border-box;overflow:auto}
-textarea{flex:1;min-width:0}.shell-bottom-nav{height:56px;flex:none}`;
+textarea{flex:1;min-width:0}`;
 const html = `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${style}</style></head>
 <body><div id="root"></div><script type="module">
 import { mountModelSurfaceFixture } from '/src/screens/chat-models/surface-fixture.tsx';

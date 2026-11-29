@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -147,7 +147,7 @@ describe('lazy screen loading and idle preloading', () => {
     const { container } = render(<ConsoleDataProvider store={store}><RoutedApp routes={routes} /></ConsoleDataProvider>);
 
     // Initial screen is still loading; idle preload has not been scheduled yet.
-    expect(screen.getByRole('status').textContent).toBe('불러오는 중');
+    expect(within(container.querySelector<HTMLElement>('.shell-stage')!).getByRole('status').textContent).toBe('불러오는 중');
     expect(idle.pendingCount()).toBe(0);
     expect(betaCalls).toBe(0);
 
@@ -160,7 +160,7 @@ describe('lazy screen loading and idle preloading', () => {
 
     // Navigating to an unloaded screen before idle preload suspends with loading status.
     act(() => go('/gamma'));
-    expect(screen.getByRole('status').textContent).toBe('불러오는 중');
+    expect(within(container.querySelector<HTMLElement>('.shell-stage')!).getByRole('status').textContent).toBe('불러오는 중');
     await act(async () => {
       gammaLoad.resolve(() => <main><h1>Gamma loaded</h1></main>);
       await gammaLoad.promise;

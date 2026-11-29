@@ -6,6 +6,7 @@ import { base } from '../../data/test-helpers';
 import { aggregate, fixture } from './charts/testData';
 import type { UsageAnalysisData } from './charts';
 import type { QuotaAccount } from './QuotaAccounts';
+import { UsagePanelProvider, UsagePanelTrigger } from './UsagePanel';
 import route from './route';
 
 export const range = 'from=2026-01-01T00%3A00%3A00Z&to=2026-01-05T00%3A00%3A00Z&zone=UTC&by=model&bucket=day&project=all';
@@ -27,14 +28,17 @@ export function data(query: URLSearchParams): UsageAnalysisData {
     relations: original.relations!.slice(0, 1).map(row => ({ ...row, intervals: row.intervals.slice(0, 1), cycle: { start: '2026-01-01T00:00:00Z', end: '2026-01-04T00:00:00Z', reason: '' } })),
     filters: Object.fromEntries(['project', 'provider', 'model', 'account'].filter(k => query.has(k) && !(k === 'project' && query.get(k) === 'all')).map(k => [k, query.getAll(k)])) };
 }
-export function mountUsage(path = '/usage?' + range, options: {
+
+type UsageFixtureOptions = {
   quotas?: QuotaAccount[];
   quotaReply?: Promise<Response> | null;
   quotaStatus?: number;
   engine?: string;
   providers?: { id: string; name: string }[];
   judge?: Record<string, unknown>;
-} = {}) {
+};
+
+function createUsageFixture(path: string, options: UsageFixtureOptions) {
   window.history.replaceState({}, '', path);
   const calls: { url: URL; init: RequestInit }[] = [];
   const state = {
@@ -43,8 +47,8 @@ export function mountUsage(path = '/usage?' + range, options: {
     empty: false, quotas: options.quotas ?? quotaRows(),
     projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] as { id: string; name: string; prefix?: string }[],
   };
-  const api = new ApiClient(async (path, init) => {
-    const url = new URL(path, 'http://local'); calls.push({ url, init });
+  const api = new ApiClient(async (requestPath, init) => {
+    const url = new URL(requestPath, 'http://local'); calls.push({ url, init });
     if (url.pathname === '/api/usage') {
       if (state.reply) return state.reply;
       if (state.status !== 200) return Response.json({ error: 'analysis failed' }, { status: state.status });
@@ -73,10 +77,34 @@ export function mountUsage(path = '/usage?' + range, options: {
     },
   };
   store.base(initial); store.setVisible(true);
-  const view = render(<ConsoleDataProvider store={store}><CurrentProjectContext value="A"><RoutedApp routes={[route,
-    { name: 'tasks', paths: ['/tasks'], Screen: () => <main><h1>Tasks</h1><label>Message<input /></label></main> },
-  ]} /></CurrentProjectContext></ConsoleDataProvider>);
   const reads = () => calls.filter(call => call.url.pathname === '/api/usage');
   const latest = () => reads().at(-1)!.url.searchParams;
-  return { ...view, state, store, calls, reads, latest };
+  return { state, store, calls, reads, latest };
+}
+
+export function mountUsage(path = '/usage?' + range, options: UsageFixtureOptions = {}) {
+  const fixtureState = createUsageFixture(path, options);
+  const view = render(<ConsoleDataProvider store={fixtureState.store}><CurrentProjectContext value="A"><RoutedApp routes={[route,
+    { name: 'tasks', paths: ['/tasks'], Screen: () => <main><h1>Tasks</h1><label>Message<input /></label></main> },
+  ]} /></CurrentProjectContext></ConsoleDataProvider>);
+  return { ...view, ...fixtureState };
+}
+
+/** Explicit component fixture for UsagePanelProvider + UsagePanelTrigger without RoutedApp/Shell footer coupling. */
+export function mountUsagePanel(options: UsageFixtureOptions & { compact?: boolean; path?: string } = {}) {
+  const { compact = false, path = '/tasks', ...rest } = options;
+  const fixtureState = createUsageFixture(path, rest);
+  const view = render(
+    <ConsoleDataProvider store={fixtureState.store}>
+      <CurrentProjectContext value="A">
+        <UsagePanelProvider>
+          <main>
+            <UsagePanelTrigger compact={compact} />
+            <label>Message<input /></label>
+          </main>
+        </UsagePanelProvider>
+      </CurrentProjectContext>
+    </ConsoleDataProvider>,
+  );
+  return { ...view, ...fixtureState };
 }
