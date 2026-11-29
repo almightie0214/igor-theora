@@ -41,16 +41,20 @@
 .shell-sidebar-actions { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
 .shell-sidebar-actions[data-compact=true] { justify-content: center; }
 .shell-drawer-body { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.console-shell[data-compact=true] .astryx-side-nav > div { padding-inline: var(--sp-1); }
+.console-shell[data-compact=true] .astryx-side-nav-section { width: 100%; }
+.console-shell[data-compact=true] .astryx-side-nav-section > div { align-items: center; }
 .console-shell[data-compact=true] .astryx-side-nav-item:has(.shell-rail-count) {
   width: 100%;
   height: auto;
-  min-height: 36px;
+  min-height: 34px;
   padding-block: 3px;
 }
 .shell-rail-icon { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
-.shell-rail-icon[data-counted=true] { width: auto; height: auto; flex-direction: column; gap: 2px; }
+.shell-rail-icon[data-counted=true] { width: auto; height: auto; align-items: flex-start; gap: 1px; }
+.shell-rail-icon[data-counted=true] > .control-icon { margin-top: 8px; flex: none; }
 .shell-rail-count {
-  display: inline-flex; align-items: center; justify-content: center;
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
   min-width: 16px; min-height: 15px; padding-inline: 3px; border-radius: var(--r-full);
   background: var(--p-unread-bg); color: var(--p-unread-text);
   font-size: var(--fs-xs); line-height: 15px; font-weight: 600; font-variant-numeric: tabular-nums;

@@ -153,16 +153,17 @@ test.describe('touch table title cells', () => {
   });
 });
 
-test('phone drawer opens GoalImport above top layer, applies sidebar theme parts, and keeps two-digit collapsed badge >= 11px without clipping', async ({ page }) => {
+test('phone drawer opens GoalImport above top layer, applies sidebar theme parts, and keeps two-digit collapsed badge at top-right >= 11px without clipping', async ({ page }) => {
+  await page.route('**/api/design*', route => route.fulfill({ json: { projects: [{ id: 'demo', name: 'Demo' }], chats: [] } }));
   await page.route('**/events*', route => {
     const inbox = Array.from({ length: 12 }, (_, index) => ({ kind: 'failure_choice', goal: `g${index + 1}`, key: `f${index + 1}` }));
-    const tasks = Array.from({ length: 12 }, (_, index) => ({
+    const tasks = Array.from({ length: 87 }, (_, index) => ({
       id: `T-${index + 1}`, goal: `G-${index + 1}`, title: `Blocked ${index + 1}`, status: 'blocked', human_questions: [{ seq: index + 1 }],
     }));
     const payload = JSON.stringify({
       sources: [{
         project: 'demo', current: true, after: 1,
-        snapshot: { project: { id: 'demo', name: 'Demo' }, inbox, tasks, counts: { running: 1, blocked: 12, pending: 0, done: 0 } },
+        snapshot: { project: { id: 'demo', name: 'Demo' }, inbox, tasks, counts: { running: 1, blocked: 87, pending: 0, done: 0 } },
       }],
     });
     return route.fulfill({
@@ -206,21 +207,26 @@ test('phone drawer opens GoalImport above top layer, applies sidebar theme parts
   expect(themeStyles.itemColor).toBe('rgb(250, 240, 230)');
   expect(themeStyles.itemShadow).toContain('rgb(12, 34, 56)');
 
-  // 2. Collapsed 48px rail renders two-digit count badges at >= 11px without overlapping icons or clipping.
+  // 2. Collapsed 48px rail renders two-digit count badges (12, 99) at top-right outside the icon at >= 11px without overlapping or clipping.
   await nav.getByRole('button', { name: '사이드바 접기' }).click();
   const badges = nav.locator('.shell-rail-count');
   await expect(badges).toHaveCount(2);
-  await expect(badges.first()).toHaveText('12');
+  await expect(badges.nth(0)).toHaveText('12');
+  await expect(badges.nth(1)).toHaveText('99');
   const railMetrics = await nav.evaluate(side => {
     const navRect = side.getBoundingClientRect();
     return [...side.querySelectorAll<HTMLElement>('.shell-rail-count')].map(badge => {
       const icon = badge.parentElement!.querySelector<SVGElement>('svg')!;
       const iconRect = icon.getBoundingClientRect();
       const badgeRect = badge.getBoundingClientRect();
+      const iconCenterY = (iconRect.top + iconRect.bottom) / 2;
+      const badgeCenterY = (badgeRect.top + badgeRect.bottom) / 2;
       return {
         fontSize: Number.parseFloat(getComputedStyle(badge).fontSize),
         overlaps: !(iconRect.bottom <= badgeRect.top + 0.5 || badgeRect.bottom <= iconRect.top + 0.5
           || iconRect.right <= badgeRect.left + 0.5 || badgeRect.right <= iconRect.left + 0.5),
+        toRightOfIcon: badgeRect.left >= iconRect.right - 0.5,
+        aboveIconTop: badgeRect.top < iconRect.top && badgeCenterY < iconCenterY && badgeRect.bottom <= iconRect.bottom,
         insideNav: badgeRect.left >= navRect.left - 0.5 && badgeRect.right <= navRect.right + 0.5
           && badgeRect.top >= navRect.top - 0.5 && badgeRect.bottom <= navRect.bottom + 0.5,
       };
@@ -229,6 +235,8 @@ test('phone drawer opens GoalImport above top layer, applies sidebar theme parts
   for (const metric of railMetrics) {
     expect(metric.fontSize).toBeGreaterThanOrEqual(11);
     expect(metric.overlaps).toBe(false);
+    expect(metric.toRightOfIcon).toBe(true);
+    expect(metric.aboveIconTop).toBe(true);
     expect(metric.insideNav).toBe(true);
   }
 
