@@ -1,5 +1,5 @@
 import { useContext, useMemo } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import type { MouseEvent as ReactMouseEvent, ReactNode, Ref } from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
@@ -13,9 +13,8 @@ import { CurrentProjectContext, isCurrentTabClick, useNavigate } from '../app/na
 import { ConsoleDataContext, useDataSelector } from '../data';
 import { useHeaderInboxCount, useHeaderProjects, useHeaderRunningCount, useHeaderUnread } from '../header/HeaderServices';
 import type { Project } from '../header/HeaderServices';
-import { Icon } from '../parts/controls';
+import { Icon, SmallLabelButton } from '../parts/controls';
 import type { IconName } from '../parts/controls';
-import { GoalImport } from '../screens/workspace/GoalImport';
 import { href as workspaceHref } from '../screens/workspace/navigation';
 import { useWorkspaceAttentionCount } from '../screens/workspace/summary';
 import { layoutTarget } from './LayoutFocus';
@@ -135,8 +134,8 @@ function SidebarProject({ address, onNavigate }: { address: Address; onNavigate?
   return <ConnectedSidebarProject address={address} onNavigate={onNavigate} />;
 }
 
-function SidebarActions({ address, compact, onNavigate }: {
-  address: Address; compact: boolean; onNavigate?: () => void;
+function SidebarActions({ address, compact, onNavigate, onOpenGoalImport }: {
+  address: Address; compact: boolean; onNavigate?: () => void; onOpenGoalImport?: () => void;
 }) {
   const hasStore = Boolean(useContext(ConsoleDataContext));
   const currentProject = useContext(CurrentProjectContext);
@@ -171,7 +170,9 @@ function SidebarActions({ address, compact, onNavigate }: {
         data-layout-focus="new-goal-chat"
         onClick={openNewChat}
       />
-      {hasStore && <GoalImport project={address.project} />}
+      {hasStore && onOpenGoalImport && (
+        <SmallLabelButton data-layout-focus="goal-import" onPress={onOpenGoalImport}>{t('Goal 추가')}</SmallLabelButton>
+      )}
     </div>
   );
 }
@@ -180,7 +181,7 @@ function RailIcon({ icon, count = 0, dot = false, tone }: {
   icon: IconName; count?: number; dot?: boolean; tone?: 'warn';
 }) {
   return (
-    <span className="shell-rail-icon">
+    <span className="shell-rail-icon" data-counted={count > 0 || undefined}>
       <Icon name={icon} />
       {count > 0 && <span className="shell-rail-count" data-tone={tone} aria-hidden="true">{count}</span>}
       {dot && <span className="shell-rail-dot" aria-hidden="true" />}
@@ -294,8 +295,8 @@ function NavigationItems({ address, compact, onNavigate }: {
   );
 }
 
-export function SideNavigation({ address, compact, onCollapsedChange }: {
-  address: Address; compact: boolean; onCollapsedChange: (collapsed: boolean) => void;
+export function SideNavigation({ address, compact, onCollapsedChange, onOpenGoalImport }: {
+  address: Address; compact: boolean; onCollapsedChange: (collapsed: boolean) => void; onOpenGoalImport?: () => void;
 }) {
   const collapsible = useMemo(
     () => ({ isCollapsed: compact, onCollapsedChange, hasButton: false }),
@@ -325,7 +326,7 @@ export function SideNavigation({ address, compact, onCollapsedChange }: {
     <SideNav
       aria-label={t('탐색')}
       header={header}
-      topContent={<SidebarActions address={address} compact={compact} />}
+      topContent={<SidebarActions address={address} compact={compact} onOpenGoalImport={onOpenGoalImport} />}
       collapsible={collapsible}
       resizable={SIDEBAR_RESIZABLE}
     >
@@ -334,12 +335,14 @@ export function SideNavigation({ address, compact, onCollapsedChange }: {
   );
 }
 
-export function MobileNavigation({ address, isOpen, onOpenChange }: {
+export function MobileNavigation({ address, isOpen, onOpenChange, onOpenGoalImport, dialogRef }: {
   address: Address; isOpen: boolean; onOpenChange: (open: boolean) => void;
+  onOpenGoalImport?: () => void; dialogRef?: Ref<HTMLDialogElement>;
 }) {
   const close = () => onOpenChange(false);
   return (
     <MobileNav
+      ref={dialogRef}
       side="start"
       width={288}
       isOpen={isOpen}
@@ -349,7 +352,7 @@ export function MobileNavigation({ address, isOpen, onOpenChange }: {
     >
       <div className="shell-drawer-body">
         <SidebarProject address={address} onNavigate={close} />
-        <SidebarActions address={address} compact={false} onNavigate={close} />
+        <SidebarActions address={address} compact={false} onNavigate={close} onOpenGoalImport={onOpenGoalImport} />
         <NavigationItems address={address} compact={false} onNavigate={close} />
       </div>
     </MobileNav>

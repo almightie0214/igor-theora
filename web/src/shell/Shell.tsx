@@ -1,5 +1,5 @@
-import { useCallback, useContext, useLayoutEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Layout } from '@astryxdesign/core/Layout';
 import { RouterProvider } from 'react-aria-components';
@@ -8,8 +8,10 @@ import { t } from '../app/language';
 import { ConsoleDataContext } from '../data';
 import { Icon } from '../parts/controls';
 import { AreaError, ErrorToasts, useOptionalToasts } from '../parts/surfaces';
+import { GoalImportDialog } from '../screens/workspace/GoalImport';
 import { MobileNavigation, SideNavigation, navigationFocusTarget } from './Navigation';
 import { LayoutFocus } from './LayoutFocus';
+import { focusReady } from './ScreenRegion';
 import { readPreference, useMedia, useViewport, writePreference } from './environment';
 import { installedWindowHost, useWindowHost } from './window-host';
 import type { WindowHost, WindowMode } from './window-host';
@@ -20,11 +22,49 @@ import astryxSlideStyles from './astryx-slide-rules.css?url&no-inline';
 import pressableStyles from './pressable.css?url&no-inline';
 import './shell.css';
 
+function useShellGoalImport(
+  mobileNavRef: RefObject<HTMLDialogElement | null>,
+  phoneToggleRef: RefObject<HTMLButtonElement | null>,
+  shellRef: RefObject<HTMLDivElement | null>,
+  drawerOpen: boolean,
+  setDrawerOpen: (open: boolean) => void,
+) {
+  const [goalImportOpen, setGoalImportOpen] = useState(false);
+  const [closedTick, setClosedTick] = useState(0);
+  const openGoalImport = useCallback(() => {
+    const drawer = mobileNavRef.current;
+    if (drawer?.open || drawerOpen) {
+      // Close the native modal drawer synchronously before opening the portalled
+      // React Aria dialog so top-layer inertness clears immediately and FocusScope
+      // records the live phone toggle instead of a button inside the closed drawer.
+      if (drawer?.open) drawer.close();
+      setDrawerOpen(false);
+      phoneToggleRef.current?.focus({ preventScroll: true });
+    }
+    setGoalImportOpen(true);
+  }, [drawerOpen, mobileNavRef, phoneToggleRef, setDrawerOpen]);
+  const noteGoalImportClosed = useCallback(() => {
+    setClosedTick(tick => tick + 1);
+  }, []);
+  useEffect(() => {
+    if (closedTick === 0 || goalImportOpen) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const root = shellRef.current;
+    if (!root) return;
+    const target = root.querySelector<HTMLElement>('[data-layout-focus="goal-import"]')
+      ?? phoneToggleRef.current
+      ?? root.querySelector<HTMLElement>('[data-layout-focus="sidebar-toggle"]');
+    if (target && focusReady(target)) target.focus({ preventScroll: true });
+  }, [closedTick, goalImportOpen, phoneToggleRef, shellRef]);
+  return { goalImportOpen, setGoalImportOpen, openGoalImport, noteGoalImportClosed };
+}
+
 export function Shell({ children, header, windowHost = installedWindowHost() }: {
   children: ReactNode; header?: ReactNode; windowHost?: WindowHost;
 }) {
   const address = useAddress();
   const navigate = useNavigate();
+  const hasStore = Boolean(useContext(ConsoleDataContext));
   const phone = useMedia('(width < 760px)');
   const [compact, setCompact] = useState(() => readPreference('shell:sidebar') === 'true');
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -35,12 +75,19 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
   }
   const windowMode = useWindowHost(windowHost);
   useViewport();
+  const shellRef = useRef<HTMLDivElement>(null);
+  const mobileNavRef = useRef<HTMLDialogElement>(null);
+  const phoneToggleRef = useRef<HTMLButtonElement>(null);
+  const { goalImportOpen, setGoalImportOpen, openGoalImport, noteGoalImportClosed } = useShellGoalImport(
+    mobileNavRef, phoneToggleRef, shellRef, drawerOpen, setDrawerOpen,
+  );
   const changeCollapsed = useCallback((next: boolean) => {
     setCompact(next);
     writePreference('shell:sidebar', String(next));
   }, []);
   const phoneToggle = phone ? (
     <IconButton
+      ref={phoneToggleRef}
       icon={<Icon name="panel" />}
       label={t('탐색 열기')}
       variant="ghost"
@@ -58,12 +105,19 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
           {/* usePress and Astryx Layer recognize their stylesheet IDs and do not inject inline copies under CSP. */}
           <link id="react-aria-pressable-style" rel="stylesheet" href={pressableStyles || undefined} />
           <link id="astryx-layer-slide-rules" rel="stylesheet" href={astryxSlideStyles || undefined} />
-          <div className="console-shell" data-compact={compact} data-app-window={Boolean(windowMode)}>
+          <div ref={shellRef} className="console-shell" data-compact={compact} data-app-window={Boolean(windowMode)}>
             <Layout
               className="shell-layout"
               height="fill"
               padding={0}
-              start={!phone && <SideNavigation address={address} compact={compact} onCollapsedChange={changeCollapsed} />}
+              start={!phone && (
+                <SideNavigation
+                  address={address}
+                  compact={compact}
+                  onCollapsedChange={changeCollapsed}
+                  onOpenGoalImport={openGoalImport}
+                />
+              )}
             >
               <div className="shell-workspace">
                 <ShellHeader header={header} phoneToggle={phoneToggle} host={windowHost} mode={windowMode} />
@@ -71,7 +125,23 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
                 <div className="shell-stage">{children}</div>
               </div>
             </Layout>
-            {phone && <MobileNavigation address={address} isOpen={drawerOpen} onOpenChange={setDrawerOpen} />}
+            {phone && (
+              <MobileNavigation
+                address={address}
+                isOpen={drawerOpen}
+                onOpenChange={setDrawerOpen}
+                onOpenGoalImport={openGoalImport}
+                dialogRef={mobileNavRef}
+              />
+            )}
+            {hasStore && (
+              <GoalImportDialog
+                project={address.project}
+                isOpen={goalImportOpen}
+                onOpenChange={setGoalImportOpen}
+                onClosed={noteGoalImportClosed}
+              />
+            )}
             <ClippedTooltip />
           </div>
         </RouterProvider>

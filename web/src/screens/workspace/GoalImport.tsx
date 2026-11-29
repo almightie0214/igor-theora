@@ -1,14 +1,23 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../app/language';
 import { useApi, useDataSelector } from '../../data';
 import { useHeaderProjects } from '../../header/HeaderServices';
 import { useReloadDraft } from '../../header/ReloadBoundary';
 import { Button, MultilineInput, SmallLabelButton } from '../../parts/controls';
-import { Callout, Dialog, SelectionList } from '../../parts/surfaces';
+import { Callout, ModalDialog, SelectionList } from '../../parts/surfaces';
 import { sourceProjectNamesKey } from '../board/model';
 
-/** The manual card registration path remains available beside new conversations. */
-export function GoalImport({ project }: { project: string }) {
+function DialogClosedSignal({ onClosed }: { onClosed?: () => void }) {
+  const latest = useRef(onClosed);
+  useEffect(() => { latest.current = onClosed; }, [onClosed]);
+  useEffect(() => () => { latest.current?.(); }, []);
+  return null;
+}
+
+/** Controlled registration dialog owned above display-mode branches so drafts survive resize and collapse. */
+export function GoalImportDialog({ project, isOpen, onOpenChange, onClosed }: {
+  project: string; isOpen: boolean; onOpenChange: (open: boolean) => void; onClosed?: () => void;
+}) {
   const api = useApi();
   const { projects: registry } = useHeaderProjects();
   const sourceNames = useDataSelector(state => sourceProjectNamesKey(state.sources));
@@ -24,10 +33,17 @@ export function GoalImport({ project }: { project: string }) {
     return [...byId.entries()].map(([id, label]) => ({ id, label }));
   }, [registry, sourceNames, project]);
   const [source, setSource] = useState(project), [text, setText] = useState('');
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [wasOpen, setWasOpen] = useState(isOpen);
   const pending = useRef<Promise<void> | null>(null);
-  useReloadDraft(() => text !== '' || (open && source !== project), () => pending.current ?? Promise.resolve());
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
+      if (text === '') setSource(project);
+      setError('');
+    }
+  }
+  useReloadDraft(() => text !== '' || (isOpen && source !== project), () => pending.current ?? Promise.resolve());
   async function send(close: () => void) {
     if (pending.current) return;
     if (!source) { setError(t('Goal을 등록할 프로젝트를 고르세요.')); return; }
@@ -42,9 +58,10 @@ export function GoalImport({ project }: { project: string }) {
     catch (failure) { setError(String((failure as Error).message)); }
     finally { pending.current = null; setBusy(false); }
   }
-  return <Dialog title={t('Goal 추가')} wide trigger={<SmallLabelButton>{t('Goal 추가')}</SmallLabelButton>}
+  return <ModalDialog title={t('Goal 추가')} wide isOpen={isOpen}
+    onOpenChange={next => { if (!next && busy) return; onOpenChange(next); }}
     description={t('Goal JSON을 붙여 넣습니다. design은 Markdown입니다.')} isKeyboardDismissDisabled={busy}
-    onOpenChange={next => { setOpen(next); if (next) { setSource(project); setError(''); } }} footer={close => <>
+    footer={close => <>
       <Button autoFocus isDisabled={busy} onPress={close}>{t('취소')}</Button>
       <Button variant="primary" isBusy={busy} onPress={() => { void send(close); }}>{t('추가')}</Button>
     </>}>
@@ -52,5 +69,15 @@ export function GoalImport({ project }: { project: string }) {
       isDisabled={busy} items={items} />
     <MultilineInput label="Goal JSON" value={text} onChange={setText} isDisabled={busy} />
     {error && <Callout kind="error">{error}</Callout>}
-  </Dialog>;
+    <DialogClosedSignal onClosed={onClosed} />
+  </ModalDialog>;
+}
+
+/** The manual card registration path remains available beside new conversations. */
+export function GoalImport({ project }: { project: string }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <SmallLabelButton onPress={() => setOpen(true)}>{t('Goal 추가')}</SmallLabelButton>
+    <GoalImportDialog project={project} isOpen={open} onOpenChange={setOpen} />
+  </>;
 }

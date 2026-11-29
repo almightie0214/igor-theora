@@ -9,15 +9,6 @@ export function useMedia(query: string) {
   return useSyncExternalStore(subscribe, () => media.matches);
 }
 
-export function editableField(target: Element | null): boolean {
-  const field = target?.closest('input,textarea,[contenteditable]');
-  if (!field || field.matches(':disabled,[readonly],[contenteditable=false]')) return false;
-  if (field instanceof HTMLInputElement) {
-    return !['range', 'checkbox', 'radio', 'submit', 'reset', 'button', 'file', 'hidden', 'color'].includes(field.type);
-  }
-  return true;
-}
-
 /** One measurement owner for the shell and portalled surfaces. Zoom falls back to CSS. */
 export function useViewport() {
   useEffect(() => {

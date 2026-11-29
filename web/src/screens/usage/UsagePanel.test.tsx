@@ -1,9 +1,13 @@
-import { act, fireEvent, screen, within, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { SideNav } from '@astryxdesign/core/SideNav';
+import { CurrentProjectContext } from '../../app/navigation';
+import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
+import { base, deferred } from '../../data/test-helpers';
+import { UsagePanelProvider, UsagePanelTrigger } from './UsagePanel';
 import { mountUsagePanel, quotaRows } from './test-helpers';
 import './charts/testData';
-import { deferred } from '../../data/test-helpers';
 
 const mountUsageQuotasFirst = () => quotaRows()[0];
 
@@ -295,4 +299,35 @@ it('shows 미확인 without a trailing percent or zero when judge PC total is un
   expect(panel.textContent).not.toContain('$0.0000');
   expect(panel.textContent).not.toContain('$0.0100');
   expect(f.calls.some(call => call.url.pathname === '/api/quotas')).toBe(true);
+});
+
+it('detects expanded Astryx SideNav (.astryx-side-nav) on data-expanded-side when opened from an expanded sidebar', async () => {
+  const api = new ApiClient(async path => path === '/api/quotas' ? Response.json(quotaRows()) : Response.json({}));
+  const store = new ConsoleStore(api);
+  store.base(base());
+  store.setVisible(true);
+  const view = (compact: boolean) => (
+    <ConsoleDataProvider store={store}>
+      <CurrentProjectContext value="A">
+        <UsagePanelProvider>
+          <div className="console-shell" data-compact={compact}>
+            <SideNav aria-label="탐색" footer={<UsagePanelTrigger compact={compact} />}>{null}</SideNav>
+          </div>
+        </UsagePanelProvider>
+      </CurrentProjectContext>
+    </ConsoleDataProvider>
+  );
+  const mounted = render(view(false));
+  const u = user();
+  await u.click(screen.getByRole('button', { name: '사용현황' }));
+  const expandedPopover = (await screen.findByRole('dialog', { name: '사용현황' })).closest('.usage-panel') as HTMLElement;
+  expect(expandedPopover.dataset.expandedSide).toBe('true');
+  await u.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '사용현황' })).toBeNull());
+
+  mounted.rerender(view(true));
+  await u.click(screen.getByRole('button', { name: '사용현황' }));
+  const compactPopover = (await screen.findByRole('dialog', { name: '사용현황' })).closest('.usage-panel') as HTMLElement;
+  expect(compactPopover.dataset.expandedSide).toBe('false');
+  mounted.unmount();
 });

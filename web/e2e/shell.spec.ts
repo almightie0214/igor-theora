@@ -152,3 +152,101 @@ test.describe('touch table title cells', () => {
     expect(metrics.rowHeight).toBeLessThanOrEqual(48);
   });
 });
+
+test('phone drawer opens GoalImport above top layer, applies sidebar theme parts, and keeps two-digit collapsed badge >= 11px without clipping', async ({ page }) => {
+  await page.route('**/events*', route => {
+    const inbox = Array.from({ length: 12 }, (_, index) => ({ kind: 'failure_choice', goal: `g${index + 1}`, key: `f${index + 1}` }));
+    const tasks = Array.from({ length: 12 }, (_, index) => ({
+      id: `T-${index + 1}`, goal: `G-${index + 1}`, title: `Blocked ${index + 1}`, status: 'blocked', human_questions: [{ seq: index + 1 }],
+    }));
+    const payload = JSON.stringify({
+      sources: [{
+        project: 'demo', current: true, after: 1,
+        snapshot: { project: { id: 'demo', name: 'Demo' }, inbox, tasks, counts: { running: 1, blocked: 12, pending: 0, done: 0 } },
+      }],
+    });
+    return route.fulfill({
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' },
+      body: `event: base\ndata: ${payload}\n\n`,
+    });
+  });
+
+  // 1. Desktop sidebar applies custom --p-side-* and --p-nav-on-* part colors to real Astryx SideNav/SideNavItem DOM.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/tasks');
+  const nav = page.getByRole('navigation', { name: '탐색' });
+  await expect(nav).toHaveClass(/astryx-side-nav/);
+  const activeTask = nav.locator('a.astryx-side-nav-item[aria-current="page"]');
+  await expect(activeTask).toBeVisible();
+  await page.evaluate(() => {
+    const root = document.documentElement.style;
+    root.setProperty('--p-side-bg', 'rgb(18, 52, 86)');
+    root.setProperty('--p-side-line', 'rgb(10, 20, 30)');
+    root.setProperty('--p-nav-on-bg', 'rgb(34, 68, 102)');
+    root.setProperty('--p-nav-on-text', 'rgb(250, 240, 230)');
+    root.setProperty('--p-nav-on-line', 'rgb(12, 34, 56)');
+  });
+  const themeStyles = await nav.evaluate(side => {
+    const sideStyle = getComputedStyle(side);
+    const itemStyle = getComputedStyle(side.querySelector('a.astryx-side-nav-item[aria-current="page"]')!);
+    return {
+      sideBg: sideStyle.backgroundColor,
+      sideBorderWidth: sideStyle.borderRightWidth,
+      sideBorderColor: sideStyle.borderRightColor,
+      itemBg: itemStyle.backgroundColor,
+      itemColor: itemStyle.color,
+      itemShadow: itemStyle.boxShadow,
+    };
+  });
+  expect(themeStyles.sideBg).toBe('rgb(18, 52, 86)');
+  expect(themeStyles.sideBorderWidth).toBe('1px');
+  expect(themeStyles.sideBorderColor).toBe('rgb(10, 20, 30)');
+  expect(themeStyles.itemBg).toBe('rgb(34, 68, 102)');
+  expect(themeStyles.itemColor).toBe('rgb(250, 240, 230)');
+  expect(themeStyles.itemShadow).toContain('rgb(12, 34, 56)');
+
+  // 2. Collapsed 48px rail renders two-digit count badges at >= 11px without overlapping icons or clipping.
+  await nav.getByRole('button', { name: '사이드바 접기' }).click();
+  const badges = nav.locator('.shell-rail-count');
+  await expect(badges).toHaveCount(2);
+  await expect(badges.first()).toHaveText('12');
+  const railMetrics = await nav.evaluate(side => {
+    const navRect = side.getBoundingClientRect();
+    return [...side.querySelectorAll<HTMLElement>('.shell-rail-count')].map(badge => {
+      const icon = badge.parentElement!.querySelector<SVGElement>('svg')!;
+      const iconRect = icon.getBoundingClientRect();
+      const badgeRect = badge.getBoundingClientRect();
+      return {
+        fontSize: Number.parseFloat(getComputedStyle(badge).fontSize),
+        overlaps: !(iconRect.bottom <= badgeRect.top + 0.5 || badgeRect.bottom <= iconRect.top + 0.5
+          || iconRect.right <= badgeRect.left + 0.5 || badgeRect.right <= iconRect.left + 0.5),
+        insideNav: badgeRect.left >= navRect.left - 0.5 && badgeRect.right <= navRect.right + 0.5
+          && badgeRect.top >= navRect.top - 0.5 && badgeRect.bottom <= navRect.bottom + 0.5,
+      };
+    });
+  });
+  for (const metric of railMetrics) {
+    expect(metric.fontSize).toBeGreaterThanOrEqual(11);
+    expect(metric.overlaps).toBe(false);
+    expect(metric.insideNav).toBe(true);
+  }
+
+  // 3. Phone drawer opens GoalImport above an interactive non-inert page, accepts input, and restores focus on Escape.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const toggle = page.getByRole('button', { name: '탐색 열기', exact: true });
+  await toggle.click();
+  const drawer = page.getByRole('dialog', { name: '탐색' });
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole('button', { name: 'Goal 추가' }).click();
+  await expect(drawer).toBeHidden();
+  const importDialog = page.getByRole('dialog', { name: 'Goal 추가' });
+  await expect(importDialog).toBeVisible();
+  const jsonInput = importDialog.getByLabel('Goal JSON');
+  await jsonInput.click();
+  await jsonInput.fill('{"title":"Phone import"}');
+  await expect(jsonInput).toHaveValue('{"title":"Phone import"}');
+  await page.keyboard.press('Escape');
+  await expect(importDialog).toBeHidden();
+  await expect(toggle).toBeFocused();
+});

@@ -126,7 +126,7 @@ function QuotaPanel({ anchor, trigger, close, summaryStore }: {
     const timer = setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(timer);
   }, [panelVisible]);
-  const expandedSide = !!anchor?.closest('.console-shell[data-compact=false] [data-astryx-component="side-nav"]');
+  const expandedSide = !!anchor?.closest('.console-shell[data-compact=false] .astryx-side-nav');
   return <SurfacePopover isOpen={!!anchor} onOpenChange={value => { if (!value) close(); }} triggerRef={trigger}
     placement="top start" className="usage-panel" data-expanded-side={expandedSide}>
     <Dialog aria-label={t('사용현황')} className="surface-popover-dialog"><div className="usage-panel-head"><Heading slot="title">{t('사용현황')}</Heading>

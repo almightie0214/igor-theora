@@ -2,20 +2,6 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { Shell } from './Shell';
-import { editableField } from './environment';
-
-it.each([
-  ['input', {}, true], ['input', { type: 'number' }, true], ['input', { type: 'checkbox' }, false],
-  ['input', { type: 'file' }, false], ['input', { readonly: '' }, false],
-  ['input', { disabled: '' }, false], ['textarea', {}, true],
-  ['div', { contenteditable: 'true' }, true], ['div', { contenteditable: 'false' }, false],
-  ['button', {}, false],
-] as const)('recognizes editable %s %o without folding for other controls', (tag, attributes, expected) => {
-  const node = document.createElement(tag);
-  Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, value));
-  document.body.append(node);
-  try { expect(editableField(node)).toBe(expected); } finally { node.remove(); }
-});
 
 it('keeps the input identity, selection and address through keyboard viewport changes and zoom fallback', async () => {
   const original = Object.getOwnPropertyDescriptor(window, 'visualViewport');
