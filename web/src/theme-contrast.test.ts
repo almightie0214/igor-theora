@@ -284,16 +284,97 @@ function checkThemePartContrast(values: Declarations, errors: string[]) {
   }
 }
 
+const astryxBlockPattern = /:root\s*,\s*\[data-palette\]\s*,\s*\[data-astryx-theme\]\s*\{([^{}]*)\}/;
+const astryxColorTokenPattern = /^--(color-[\w-]+|focus-outline-color)$/;
+const astryxStatuses = ['info', 'success', 'warning', 'error'] as const;
+const astryxBaseSurfaces = ['--color-background-surface', '--color-background-body'] as const;
+const astryxOverlaySurfaces = ['', '--color-overlay-hover', '--color-overlay-pressed', '--color-neutral', '--color-accent-muted'] as const;
+const astryxSolidPairs: readonly [string, string][] = [
+  ['--color-on-accent', '--color-accent'],
+  ['--color-on-info', '--color-info'],
+  ['--color-on-success', '--color-success'],
+  ['--color-on-warning', '--color-warning'],
+  ['--color-on-error', '--color-error'],
+];
+
+function parseAstryxTokens(cssText: string): Declarations {
+  const withoutMedia = cssText.replace(/@media[^{]*\{[\s\S]*?\}\s*\}/g, '');
+  const match = astryxBlockPattern.exec(withoutMedia);
+  if (!match) throw new Error('missing :root, [data-palette], [data-astryx-theme] block in astryx-tokens.css');
+  return parseDeclarations(match[1]);
+}
+
+function assertAstryxMappedToTheora(theoraValues: Declarations, astryxTokens: Declarations) {
+  const colorEntries = Object.entries(astryxTokens).filter(([key]) => astryxColorTokenPattern.test(key));
+  expect(colorEntries.length).toBeGreaterThan(0);
+  const combined: Declarations = { ...theoraValues, ...astryxTokens };
+  for (const [key, raw] of colorEntries) {
+    if (!/^var\(--[\w-]+\)$/.test(raw)) {
+      throw new Error(`Astryx token ${key} must resolve through a Theora variable, got ${JSON.stringify(raw)}`);
+    }
+    const target = raw.slice(4, -1);
+    if (!(target in theoraValues) && !(target in astryxTokens)) {
+      throw new Error(`Astryx token ${key} references missing variable ${target}`);
+    }
+    resolveColor(combined, `var(${key})`);
+  }
+}
+
+function checkAstryxContrast(theoraValues: Declarations, astryxTokens: Declarations, errors: string[]) {
+  assertAstryxMappedToTheora(theoraValues, astryxTokens);
+  const values: Declarations = { ...theoraValues, ...astryxTokens };
+  for (const base of astryxBaseSurfaces) {
+    const surface = resolveColor(values, `var(${base})`);
+    if (surface.a !== 1) throw new Error(`${base} must be opaque`);
+    for (const ink of ['--color-text-disabled', '--color-text-error', '--color-text-success', '--color-text-info', '--color-text-warning']) {
+      assertContrast(values, ink, surface, base, 4.5, errors);
+    }
+    for (const edge of [
+      '--color-border-emphasized',
+      '--color-icon-info', '--color-icon-success', '--color-icon-warning', '--color-icon-error',
+      '--color-border-info', '--color-border-success', '--color-border-warning', '--color-border-error',
+    ]) {
+      assertContrast(values, edge, surface, base, 3, errors);
+    }
+    const grayBg = over(resolveColor(values, 'var(--color-background-gray)'), surface);
+    assertContrast(values, '--color-text-gray', grayBg, `--color-background-gray over ${base}`, 4.5, errors);
+    for (const status of astryxStatuses) {
+      const mutedBg = over(resolveColor(values, `var(--color-${status}-muted)`), surface);
+      assertContrast(values, `--color-on-${status}-muted`, mutedBg, `--color-${status}-muted over ${base}`, 4.5, errors);
+    }
+    for (const overlay of astryxOverlaySurfaces) {
+      const face = overlay ? over(resolveColor(values, `var(${overlay})`), surface) : surface;
+      const label = overlay ? `${overlay} over ${base}` : base;
+      for (const ink of ['--color-text-primary', '--color-text-secondary', '--color-text-accent']) {
+        assertContrast(values, ink, face, label, 4.5, errors);
+      }
+      assertContrast(values, '--focus-outline-color', face, label, 3, errors);
+    }
+  }
+  for (const surfaceToken of ['--color-background-card', '--color-background-popover', '--color-background-muted']) {
+    const surface = resolveColor(values, `var(${surfaceToken})`);
+    for (const ink of ['--color-text-primary', '--color-text-secondary', '--color-text-disabled']) {
+      assertContrast(values, ink, surface, surfaceToken, 4.5, errors);
+    }
+  }
+  for (const [ink, fill] of astryxSolidPairs) {
+    assertContrast(values, ink, resolveColor(values, `var(${fill})`), fill, 4.5, errors);
+  }
+}
+
 const cssKeys = Object.keys(cssFiles).sort();
 const combinedCSS = cssKeys.map(key => cssFiles[key]).join('\n');
 const parsed = parseThemeRules(combinedCSS);
+const astryxTokens = parseAstryxTokens(cssFiles['./styles/astryx-tokens.css'] ?? '');
 
-it('loads web CSS sources and parses all 28 themes, shared declarations and 2 schemes', () => {
+it('loads web CSS sources and parses all 28 themes, shared declarations, 2 schemes and Astryx bindings', () => {
   expect(cssKeys.length).toBeGreaterThan(0);
   expect(cssFiles['./styles/tokens.css']?.length ?? 0).toBeGreaterThan(0);
+  expect(cssFiles['./styles/astryx-tokens.css']?.length ?? 0).toBeGreaterThan(0);
   expect(Object.keys(parsed.themes)).toHaveLength(28);
   expect(Object.keys(parsed.shared).length).toBeGreaterThan(0);
   expect(Object.keys(parsed.schemes)).toHaveLength(2);
+  expect(Object.keys(astryxTokens).length).toBeGreaterThan(0);
 });
 
 it.each(Object.entries(parsed.themes))('theme %s satisfies WCAG contrast bounds', (_id, theme) => {
@@ -303,7 +384,22 @@ it.each(Object.entries(parsed.themes))('theme %s satisfies WCAG contrast bounds'
   const errors: string[] = [];
   checkThemeContrast(values, errors);
   checkThemePartContrast(values, errors);
+  checkAstryxContrast(values, astryxTokens, errors);
   expect(errors).toEqual([]);
+});
+
+it('fails Astryx contrast checks when a status fill, muted pair, or Theora reference breaks', () => {
+  const lightValues: Declarations = { ...parsed.shared, ...parsed.schemes.light, ...parsed.themes.light };
+  const badSolid: string[] = [];
+  checkAstryxContrast({ ...lightValues, '--done': '#102010' }, astryxTokens, badSolid);
+  expect(badSolid.some(msg => msg.includes('--color-on-success on --color-success'))).toBe(true);
+
+  const badMuted: string[] = [];
+  checkAstryxContrast({ ...lightValues, '--blocked-label': '#cccccc' }, astryxTokens, badMuted);
+  expect(badMuted.some(msg => msg.includes('--color-on-error-muted on --color-error-muted'))).toBe(true);
+
+  expect(() => checkAstryxContrast(lightValues, { ...astryxTokens, '--color-info': 'var(--missing-theora)' }, []))
+    .toThrow(/missing variable --missing-theora/);
 });
 
 it('evaluates color-mix channels independently of palettes and rejects invalid references', () => {

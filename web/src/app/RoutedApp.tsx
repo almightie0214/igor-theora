@@ -1,5 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Address } from './address';
+import { AstryxRoot } from './AstryxRoot';
+import type { AstryxLocaleLoader } from './AstryxRoot';
 import { ErrorBoundary } from './ErrorBoundary';
 import { t } from './language';
 import { CurrentProjectContext, followInternalLink, useAddress } from './navigation';
@@ -86,8 +88,16 @@ function RouteOutlet({ address, routes }: { address: Address; routes: readonly R
     fallback={<main className="app-message"><h1>{heading(address)}</h1></main>} />;
 }
 
-export function RoutedApp({ routes, reload }: { routes: readonly Route[]; reload?: () => void }) {
-  return <ShellServices><HeaderServices reload={reload}><PushServices><GestureServices><RoutedShell routes={routes} /></GestureServices></PushServices></HeaderServices></ShellServices>;
+export function RoutedApp({ routes, reload, loadAstryxLocale }: {
+  routes: readonly Route[];
+  reload?: () => void;
+  loadAstryxLocale?: AstryxLocaleLoader;
+}) {
+  return (
+    <AstryxRoot loadMessages={loadAstryxLocale}>
+      <ShellServices><HeaderServices reload={reload}><PushServices><GestureServices><RoutedShell routes={routes} /></GestureServices></PushServices></HeaderServices></ShellServices>
+    </AstryxRoot>
+  );
 }
 function RoutedShell({ routes }: { routes: readonly Route[] }) {
   const address = useAddress();
