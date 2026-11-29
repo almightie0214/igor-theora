@@ -473,7 +473,7 @@ func checkPreparedGateReuse(t *testing.T, mode string) {
 	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.worktree, a.base, a.runID = f.dir, f.base, 1
 	a.candidate = f.commit(repoFirstEdit)
-	if _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err == nil {
+	if _, _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err == nil {
 		t.Fatal("first gate must fail")
 	}
 	a.candidate = f.commit(map[string]string{"core/changed/a.go": repoGoFunc("changed", "Changed", "2")})
@@ -487,7 +487,7 @@ func checkPreparedGateReuse(t *testing.T, mode string) {
 			t.Fatal(err)
 		}
 	}
-	_, skipped, err := f.e.runGate(f.ctx, a, root, a.base, nil, true, nil)
+	_, skipped, _, err := f.e.runGate(f.ctx, a, root, a.base, nil, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

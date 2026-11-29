@@ -306,7 +306,7 @@ func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, erro
 func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string, merged bool, compared ...string) error {
 	candidateGate := candidateGateCheck(path, merged, compared)
 	events := &gateEvents{engine: e, ctx: context.WithoutCancel(ctx), runID: a.runID}
-	report, skipped, runErr := e.runGate(ctx, a, path, commit, compared, candidateGate, events.observe)
+	report, skipped, ignored, runErr := e.runGate(ctx, a, path, commit, compared, candidateGate, events.observe)
 	for _, command := range report.Commands[events.delivered:] {
 		events.write(command)
 	}
@@ -317,7 +317,7 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 	if skipped != nil {
 		skippedText = fmt.Sprintf("reused gate run %d (%s)\n", skipped.GateRun, skipped.Diff)
 	}
-	a.gateOutput = gate.Summary(report, a.runID, skippedText, runErr)
+	a.gateOutput = gate.IgnoredKeysText(ignored) + gate.Summary(report, a.runID, skippedText, runErr)
 	a.gateReport = report
 	checksKey := ""
 	if candidateGate {

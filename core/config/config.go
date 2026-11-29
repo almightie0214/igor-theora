@@ -50,6 +50,7 @@ type Gate struct {
 	Prepare  []GatePrepare `json:"prepare,omitempty"`
 	Tests    []GateTest    `json:"tests,omitempty"`
 	Commands []GateCommand `json:"commands,omitempty"`
+	Ignored  []string      `json:"-"`
 }
 
 type GateJUnit struct {
