@@ -28,6 +28,7 @@ type GateTest struct {
 	Include []string `json:"include,omitempty"`
 	Exclude []string `json:"exclude,omitempty"`
 	Config  []string `json:"config,omitempty"`
+	Unread  []string `json:"unread,omitempty"`
 }
 
 func (g Gate) Equal(other Gate) bool {
@@ -54,7 +55,8 @@ func gateTestEqual(a, b GateTest) bool {
 		slices.Equal(a.Args, b.Args) &&
 		slices.Equal(a.Include, b.Include) &&
 		slices.Equal(a.Exclude, b.Exclude) &&
-		slices.Equal(a.Config, b.Config)
+		slices.Equal(a.Config, b.Config) &&
+		slices.Equal(a.Unread, b.Unread)
 }
 
 func (c *GateCommand) UnmarshalJSON(data []byte) error {
@@ -279,6 +281,7 @@ func validateGateTestEntry(index int, test GateTest) error {
 		{"include", test.Include},
 		{"exclude", test.Exclude},
 		{"config", test.Config},
+		{"unread", test.Unread},
 	} {
 		if field.patterns != nil && len(field.patterns) == 0 {
 			return fmt.Errorf("gate.tests[%d].%s must not be empty", index, field.name)

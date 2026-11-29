@@ -202,9 +202,22 @@ type caseSelector struct {
 }
 
 type selectRange struct {
-	changes []string
-	from    func(context.Context) (*codegraph.Graph, error)
-	reached map[codegraph.DeclID]bool
+	changes    []string
+	from       func(context.Context) (*codegraph.Graph, error)
+	baseGraph  *codegraph.Graph
+	baseLoaded bool
+	reached    map[string]map[codegraph.DeclID]bool
+}
+
+func (r *selectRange) base(ctx context.Context) (*codegraph.Graph, error) {
+	if !r.baseLoaded {
+		g, err := r.from(ctx)
+		if err != nil {
+			return nil, err
+		}
+		r.baseGraph, r.baseLoaded = g, true
+	}
+	return r.baseGraph, nil
 }
 
 type testDecl struct {
@@ -223,20 +236,43 @@ func (s *caseSelector) candidate(ctx context.Context) (*codegraph.Graph, error) 
 	return s.cand, nil
 }
 
-func (s *caseSelector) reach(ctx context.Context, r *selectRange) (map[codegraph.DeclID]bool, error) {
-	if r.reached != nil {
-		return r.reached, nil
+func (s *caseSelector) reach(ctx context.Context, r *selectRange, unread []string) (map[codegraph.DeclID]bool, error) {
+	files, key := matchedUnreadFiles(r.changes, unread)
+	if reached, ok := r.reached[key]; ok {
+		return reached, nil
 	}
 	cand, err := s.candidate(ctx)
 	if err != nil {
 		return nil, err
 	}
-	from, err := r.from(ctx)
+	from, err := r.base(ctx)
 	if err != nil {
 		return nil, err
 	}
-	r.reached = codegraph.Reachable(cand, codegraph.ChangedDecls(from, cand, r.changes))
-	return r.reached, nil
+	reached := codegraph.Reachable(cand, codegraph.ChangedDeclsUnread(from, cand, r.changes, files))
+	if r.reached == nil {
+		r.reached = make(map[string]map[codegraph.DeclID]bool)
+	}
+	r.reached[key] = reached
+	return reached, nil
+}
+
+func matchedUnreadFiles(changes, patterns []string) ([]string, string) {
+	if len(patterns) == 0 {
+		return nil, ""
+	}
+	var files []string
+	for _, file := range changes {
+		if gate.MatchPaths(patterns, file) {
+			files = append(files, strings.TrimPrefix(path.Clean(strings.ReplaceAll(file, `\`, "/")), "./"))
+		}
+	}
+	if len(files) == 0 {
+		return nil, ""
+	}
+	slices.Sort(files)
+	files = slices.Compact(files)
+	return files, strings.Join(files, "\x00")
 }
 
 // pick selects one entry's cases over r, adding the earlier cases that survive in the candidate graph.
@@ -258,7 +294,7 @@ func (s *caseSelector) pick(ctx context.Context, opt gate.TestOption, t config.G
 	cases := allCases(s.root, s.env, cand, t)
 	picked := make(map[string]gate.TestCase)
 	if len(r.changes) > 0 {
-		reached, err := s.reach(ctx, r)
+		reached, err := s.reach(ctx, r, t.Unread)
 		if err != nil {
 			return opt, err
 		}
@@ -429,7 +465,7 @@ func planTestReuse(prior *priorGate, k int, t config.GateTest) testReuse {
 
 // unverifiedCases lists the cases of the range start's graph that a cut run of every case did not pass.
 func unverifiedCases(ctx context.Context, root string, env map[string]string, r *selectRange, t config.GateTest, passed []string) ([]string, error) {
-	g, err := r.from(ctx)
+	g, err := r.base(ctx)
 	if err != nil {
 		return nil, err
 	}

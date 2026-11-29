@@ -86,7 +86,7 @@ func checkParseGateDefinition(t *testing.T) {
 				{Argv: []string{"check"}, JUnit: &GateJUnit{Path: "out/junit.xml", Root: "."}},
 			},
 		}},
-		{"sources prepare tests and after_tests", `{"sources":{"roots":[".","web"],"exclude":["dist/","**/*.generated.go"]},"prepare":[{"argv":["npm","--prefix","web","ci"],"keys":["web/package-lock.json"],"outputs":["web/node_modules"]},{"argv":["uv","sync"],"keys":["uv.lock"],"outputs":["web/node_modules_extra",".venv"]}],"tests":[{"runner":"go","dir":".","args":["-race"],"include":["core/**"],"exclude":["core/testdata/**"],"config":["go.mod","go.sum"]},{"runner":"vitest","dir":"web","include":["src/**/*.test.{ts,tsx}"],"exclude":["src/**/*.browser.test.ts"],"config":["web/vitest.config.ts"]},{"runner":"node-test","dir":"web","include":["scripts/*.test.mjs"]},{"runner":"pytest","dir":"services/api","args":["-q"],"include":["tests/**"],"config":["services/api/pyproject.toml"]}],"commands":[{"argv":["go","build","./..."],"after_tests":false},{"argv":["npm","--prefix","web","run","e2e"],"paths":["web/**"],"after_tests":true},{"argv":["playwright","test"],"after_tests":true}]}`, Gate{
+		{"sources prepare tests and after_tests", `{"sources":{"roots":[".","web"],"exclude":["dist/","**/*.generated.go"]},"prepare":[{"argv":["npm","--prefix","web","ci"],"keys":["web/package-lock.json"],"outputs":["web/node_modules"]},{"argv":["uv","sync"],"keys":["uv.lock"],"outputs":["web/node_modules_extra",".venv"]}],"tests":[{"runner":"go","dir":".","args":["-race"],"include":["core/**"],"exclude":["core/testdata/**"],"config":["go.mod","go.sum"]},{"runner":"vitest","dir":"web","include":["src/**/*.test.{ts,tsx}"],"exclude":["src/**/*.browser.test.ts"],"config":["web/vitest.config.ts"],"unread":["web/src/**/*.css"]},{"runner":"node-test","dir":"web","include":["scripts/*.test.mjs"]},{"runner":"pytest","dir":"services/api","args":["-q"],"include":["tests/**"],"config":["services/api/pyproject.toml"]}],"commands":[{"argv":["go","build","./..."],"after_tests":false},{"argv":["npm","--prefix","web","run","e2e"],"paths":["web/**"],"after_tests":true},{"argv":["playwright","test"],"after_tests":true}]}`, Gate{
 			Sources: &GateSources{Roots: []string{".", "web"}, Exclude: []string{"dist/", "**/*.generated.go"}},
 			Prepare: []GatePrepare{
 				{Argv: []string{"npm", "--prefix", "web", "ci"}, Keys: []string{"web/package-lock.json"}, Outputs: []string{"web/node_modules"}},
@@ -94,7 +94,7 @@ func checkParseGateDefinition(t *testing.T) {
 			},
 			Tests: []GateTest{
 				{Runner: "go", Dir: ".", Args: []string{"-race"}, Include: []string{"core/**"}, Exclude: []string{"core/testdata/**"}, Config: []string{"go.mod", "go.sum"}},
-				{Runner: "vitest", Dir: "web", Include: []string{"src/**/*.test.{ts,tsx}"}, Exclude: []string{"src/**/*.browser.test.ts"}, Config: []string{"web/vitest.config.ts"}},
+				{Runner: "vitest", Dir: "web", Include: []string{"src/**/*.test.{ts,tsx}"}, Exclude: []string{"src/**/*.browser.test.ts"}, Config: []string{"web/vitest.config.ts"}, Unread: []string{"web/src/**/*.css"}},
 				{Runner: "node-test", Dir: "web", Include: []string{"scripts/*.test.mjs"}},
 				{Runner: "pytest", Dir: "services/api", Args: []string{"-q"}, Include: []string{"tests/**"}, Config: []string{"services/api/pyproject.toml"}},
 			},
@@ -192,6 +192,9 @@ func checkGateMarshalAndMethods(t *testing.T) {
 			}},
 			{"tests config", func(g *Gate) {
 				g.Tests = []GateTest{{Runner: "vitest", Dir: "web", Args: []string{"--bail"}, Include: []string{"src/**"}, Exclude: []string{"src/e2e/**"}}}
+			}},
+			{"tests unread", func(g *Gate) {
+				g.Tests = []GateTest{{Runner: "vitest", Dir: "web", Args: []string{"--bail"}, Include: []string{"src/**"}, Exclude: []string{"src/e2e/**"}, Config: []string{"web/vitest.config.ts"}, Unread: []string{"web/src/**/*.css"}}}
 			}},
 			{"after_tests", func(g *Gate) { g.Commands = []GateCommand{{Argv: []string{"go", "build"}, AfterTests: false}} }},
 		} {
@@ -318,9 +321,14 @@ func invalidGateSchemaDefinitions() []invalidGateCase {
 		{"tests empty include", `{"tests":[{"runner":"go","include":[]}]}`, ""},
 		{"tests empty exclude", `{"tests":[{"runner":"go","exclude":[]}]}`, ""},
 		{"tests empty config", `{"tests":[{"runner":"go","config":[]}]}`, ""},
+		{"tests empty unread", `{"tests":[{"runner":"vitest","unread":[]}]}`, "gate.tests[0].unread must not be empty"},
 		{"tests negated include", `{"tests":[{"runner":"vitest","include":["!src/**"]}]}`, ""},
 		{"tests negated exclude", `{"tests":[{"runner":"vitest","exclude":["!src/**"]}]}`, ""},
 		{"tests negated config", `{"tests":[{"runner":"vitest","config":["!vitest.config.ts"]}]}`, ""},
+		{"tests negated unread", `{"tests":[{"runner":"vitest","unread":["!web/src/**/*.css"]}]}`, "negation pattern"},
 		{"tests bad glob include", `{"tests":[{"runner":"vitest","include":["src/[a-"]}]}`, ""},
+		{"tests bad glob unread", `{"tests":[{"runner":"vitest","unread":["web/src/[a-"]}]}`, "invalid glob"},
+		{"tests abs unread", `{"tests":[{"runner":"vitest","unread":["/web/src/**/*.css"]}]}`, "repository-relative"},
+		{"tests null unread", `{"tests":[{"runner":"vitest","unread":null}]}`, ""},
 	}
 }
