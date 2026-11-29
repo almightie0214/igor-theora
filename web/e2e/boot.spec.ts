@@ -42,6 +42,7 @@ test('opens the built console with fixture language and no CSP, network or conso
   expect((await language).ok()).toBe(true);
   const workspace = page.getByRole('main', { name: 'Goal 작업 공간', exact: true });
   await expect(workspace).toBeVisible();
+  await expect(page.locator('#root [data-astryx-theme="neutral"]')).toHaveCount(1);
   await expect(workspace.getByRole('region', { name: 'Goal 목록', exact: true })).toBeVisible();
   await expect(page.locator('#root > [role="status"]')).toHaveCount(0);
   await expect(page).toHaveTitle('Theora · 로컬 콘솔');
@@ -93,4 +94,79 @@ test('forwards browser assets, API, streams and writes to the isolated fixture',
   expect(accepted.status()).toBe(400);
   const foreign = await request.post('/settings/language', { data: {}, headers: { origin: 'http://example.test' } });
   expect(foreign.status()).toBe(403);
+});
+
+test('binds Astryx Theme tokens and rem sizing to the selected light and dark themes', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const workspace = page.getByRole('main', { name: 'Goal 작업 공간', exact: true });
+  await expect(workspace).toBeVisible();
+
+  const readTokens = () => page.evaluate(() => {
+    const wrapper = document.querySelector('#root [data-astryx-theme]');
+    if (!wrapper) throw new Error('Missing Astryx Theme wrapper');
+    const style = getComputedStyle(wrapper);
+    const rootStyle = getComputedStyle(document.documentElement);
+    const bodyStyle = getComputedStyle(document.body);
+    const rootPx = Number.parseFloat(rootStyle.fontSize);
+    const remPx = (name: string) => {
+      const value = style.getPropertyValue(name).trim();
+      return value.endsWith('rem') ? Number.parseFloat(value) * rootPx : Number.NaN;
+    };
+    return {
+      theme: document.documentElement.dataset.theme ?? '',
+      palette: document.documentElement.dataset.palette ?? '',
+      rootFontSize: rootStyle.fontSize,
+      bodyFontSize: bodyStyle.fontSize,
+      textPrimary: style.getPropertyValue('--color-text-primary').trim(),
+      theoraText: style.getPropertyValue('--text').trim(),
+      bgSurface: style.getPropertyValue('--color-background-surface').trim(),
+      theoraBg: style.getPropertyValue('--bg').trim(),
+      radiusSm: style.getPropertyValue('--r-sm').trim(),
+      radiusMd: style.getPropertyValue('--r-md').trim(),
+      radiusLg: style.getPropertyValue('--r-lg').trim(),
+      astryxRadiusInnerPx: remPx('--radius-inner'),
+      astryxRadiusElementPx: remPx('--radius-element'),
+      astryxRadiusContainerPx: remPx('--radius-container'),
+    };
+  });
+
+  const chooseTheme = async (label: string) => {
+    await page.getByRole('button', { name: /^테마$/ }).click();
+    const dialog = page.getByRole('dialog', { name: /^테마$/ });
+    await dialog.getByRole('button', { name: label, exact: true }).click();
+    await expect(dialog).toBeHidden();
+  };
+
+  await chooseTheme('기본 라이트');
+  const light = await readTokens();
+  expect(light).toMatchObject({
+    theme: 'light',
+    palette: 'light',
+    rootFontSize: '16px',
+    bodyFontSize: '14px',
+    radiusSm: '6px',
+    radiusMd: '10px',
+    radiusLg: '12px',
+    astryxRadiusInnerPx: 6,
+    astryxRadiusElementPx: 10,
+    astryxRadiusContainerPx: 12,
+  });
+  expect(light.textPrimary).not.toBe('');
+  expect(light.bgSurface).not.toBe('');
+  expect(light.textPrimary).toBe(light.theoraText);
+  expect(light.bgSurface).toBe(light.theoraBg);
+
+  await chooseTheme('기본 다크');
+  const dark = await readTokens();
+  expect(dark).toMatchObject({
+    theme: 'dark',
+    palette: 'dark',
+    rootFontSize: '16px',
+    bodyFontSize: '14px',
+  });
+  expect(dark.textPrimary).toBe(dark.theoraText);
+  expect(dark.bgSurface).toBe(dark.theoraBg);
+  expect(dark.bgSurface).not.toBe(light.bgSurface);
+  expect(dark.textPrimary).not.toBe(light.textPrimary);
 });

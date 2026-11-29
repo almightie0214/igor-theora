@@ -3,8 +3,20 @@ import { parseCustomThemes } from '../screens/theme/calc/custom';
 import type { CustomTheme } from '../screens/theme/calc/custom';
 export type { CustomTheme } from '../screens/theme/calc/custom';
 
-type Scheme = 'light' | 'dark';
+export type Scheme = 'light' | 'dark';
 type BuiltInTheme = { id: string; label: () => string; scheme: Scheme };
+
+let currentScheme: Scheme = typeof document !== 'undefined' && document.documentElement.dataset.scheme === 'dark' ? 'dark' : 'light';
+const schemeListeners = new Set<() => void>();
+
+export function themeScheme(): Scheme {
+  return currentScheme;
+}
+
+export function subscribeThemeScheme(listener: () => void): () => void {
+  schemeListeners.add(listener);
+  return () => { schemeListeners.delete(listener); };
+}
 
 export const builtInThemes: readonly BuiltInTheme[] = [
   { id: 'light', label: () => t('기본 라이트'), scheme: 'light' },
@@ -84,6 +96,10 @@ export function applyThemeValue(theme: { base: string; scheme: Scheme; vars?: Re
   root.dataset.scheme = theme.scheme;
   applyVariables(root, theme.vars ?? {});
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', window.getComputedStyle(document.body).backgroundColor);
+  if (currentScheme !== theme.scheme) {
+    currentScheme = theme.scheme;
+    for (const listener of schemeListeners) listener();
+  }
 }
 
 export function startTheme() { applyTheme(stored('theme')); }

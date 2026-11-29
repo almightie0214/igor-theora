@@ -1,0 +1,77 @@
+:root,
+[data-palette],
+[data-astryx-theme] {
+  --font-family-body: Pretendard, system-ui, "Malgun Gothic", sans-serif;
+  --font-family-heading: var(--font-family-body);
+  --font-family-code: "JetBrains Mono", Consolas, monospace;
+
+  --color-background-body: var(--bg-sub);
+  --color-background-surface: var(--bg);
+  --color-background-card: var(--color-background-surface);
+  --color-background-popover: var(--color-background-surface);
+  --color-background-muted: var(--bg-group);
+  --color-neutral: var(--bg-active);
+  --color-overlay-hover: var(--bg-hover);
+  --color-overlay-pressed: var(--bg-active);
+  --color-background-gray: var(--bg-active);
+  --color-text-gray: var(--text);
+  --color-tint-hover: var(--text);
+
+  --color-border: var(--line);
+  --color-border-emphasized: var(--line-strong);
+  --focus-outline-color: var(--accent-ring);
+
+  --color-text-primary: var(--text);
+  --color-text-secondary: var(--text-sub);
+  --color-text-disabled: var(--muted);
+  --color-text-accent: var(--accent-text);
+  --color-icon-primary: var(--text);
+  --color-icon-secondary: var(--text-sub);
+  --color-icon-disabled: var(--muted);
+  --color-icon-accent: var(--accent-text);
+
+  --color-accent: var(--accent-fill);
+  --color-accent-muted: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+
+  --color-success: var(--done);
+  --color-success-muted: var(--done-bg);
+  --color-on-success: var(--on-status);
+  --color-on-success-muted: var(--done-label);
+  --color-text-success: var(--add-text);
+  --color-icon-success: var(--done-icon);
+  --color-border-success: var(--done-icon);
+
+  --color-warning: var(--warn);
+  --color-warning-muted: var(--warn-bg);
+  --color-on-warning: var(--on-status);
+  --color-on-warning-muted: var(--warn-label);
+  --color-text-warning: var(--warn-label);
+  --color-icon-warning: var(--warn-icon);
+  --color-border-warning: var(--warn-icon);
+
+  --color-error: var(--blocked);
+  --color-error-muted: var(--blocked-bg);
+  --color-on-error: var(--on-status);
+  --color-on-error-muted: var(--blocked-label);
+  --color-text-error: var(--danger-text);
+  --color-icon-error: var(--blocked-icon);
+  --color-border-error: var(--blocked-icon);
+
+  --color-info: var(--ready);
+  --color-info-muted: var(--ready-bg);
+  --color-on-info: var(--on-status);
+  --color-on-info-muted: var(--ready-label);
+  --color-text-info: var(--ready-label);
+  --color-icon-info: var(--ready-icon);
+  --color-border-info: var(--ready-icon);
+}
+
+@media (hover: none), (pointer: coarse) {
+  :root,
+  [data-palette],
+  [data-astryx-theme] {
+    --size-element-sm: 44px;
+    --size-element-md: 44px;
+  }
+}
