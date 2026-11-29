@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -22,13 +23,12 @@ type DesignReadyDraft struct {
 }
 
 type DesignStalledDraft struct {
-	ChatID       int64
-	ChatTitle    string
-	Revision     int64
-	TurnID       int64
-	PrevBlocking int
-	Blocking     int
-	AnsweredAt   time.Time
+	ChatID     int64
+	ChatTitle  string
+	Revision   int64
+	TurnID     int64
+	Chains     []string
+	AnsweredAt time.Time
 }
 
 const designLatestReviewJoinSQL = `LEFT JOIN design_turns t ON t.id=(SELECT MAX(p.id) FROM design_turns p JOIN runs q ON q.id=p.run_id WHERE p.chat_id=d.chat_id AND p.kind='review' AND q.stage='design_review' AND json_extract(q.result,'$.draft')=d.id)
@@ -61,7 +61,7 @@ func (s *Store) DesignStalled(ctx context.Context) (stalled []DesignStalledDraft
 }
 
 func designStalled(ctx context.Context, tx *sql.Tx) ([]DesignStalledDraft, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT c.id,COALESCE(`+goalRoomTitleSQL+`,c.title),d.revision,t.id,COALESCE(json_extract(r.result,'$.prev_blocking'),0),COALESCE(json_extract(r.result,'$.blocking'),0),COALESCE(t.answered_at,'')
+	rows, err := tx.QueryContext(ctx, `SELECT c.id,COALESCE(`+goalRoomTitleSQL+`,c.title),d.revision,t.id,COALESCE(json_extract(r.result,'$.stalled_chains'),''),COALESCE(t.answered_at,'')
 		FROM design_drafts d JOIN design_chats c ON c.id=d.chat_id
 		LEFT JOIN goals g ON g.id=c.goal_id
 		`+designLatestReviewJoinSQL+`
@@ -77,9 +77,14 @@ func designStalled(ctx context.Context, tx *sql.Tx) ([]DesignStalledDraft, error
 	var stalled []DesignStalledDraft
 	for rows.Next() {
 		var d DesignStalledDraft
-		var answered string
-		if err := rows.Scan(&d.ChatID, &d.ChatTitle, &d.Revision, &d.TurnID, &d.PrevBlocking, &d.Blocking, &answered); err != nil {
+		var chains, answered string
+		if err := rows.Scan(&d.ChatID, &d.ChatTitle, &d.Revision, &d.TurnID, &chains, &answered); err != nil {
 			return nil, errors.Join(err, rows.Close())
+		}
+		if chains != "" {
+			if err := json.Unmarshal([]byte(chains), &d.Chains); err != nil {
+				return nil, errors.Join(fmt.Errorf("decode stalled chains: %w", err), rows.Close())
+			}
 		}
 		if answered != "" {
 			if d.AnsweredAt, err = time.Parse(time.RFC3339, answered); err != nil {

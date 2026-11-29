@@ -21,8 +21,8 @@ func designRevisePrompt(action string, revision, runID int64, body string) strin
 	return fmt.Sprintf("# Review findings\n반영한 판본은 draft_action %s으로 다시 제안한다.\n설계 검토 r%d (run %d)의 지적을 반영한다.\n%s\n\n%s", action, revision, runID, designReviseGuidance, body)
 }
 
-func designReviewStalledNotice(revision int64, prevBlocking, blocking int) string {
-	return fmt.Sprintf(lang.Text(lang.Current(), "r%d 설계 검토에서 blocking 지적이 줄지 않아(%d → %d) 자동 수정을 멈췄습니다. 방향을 정해 메시지를 보내면 이어서 진행합니다."), revision, prevBlocking, blocking)
+func designReviewStalledNotice(revision int64, chains []string) string {
+	return fmt.Sprintf(lang.Text(lang.Current(), "r%d 설계 검토에서 같은 지적이 두 번 연달아 해결되지 않아(%s) 자동 수정을 멈췄습니다. 방향을 정해 메시지를 보내면 이어서 진행합니다."), revision, strings.Join(chains, ", "))
 }
 
 func countReviewFindings(findings []agent.Finding) (blocking, minor int) {
@@ -110,35 +110,49 @@ func (e *Engine) designReviewPriorAndRuns(ctx context.Context, turns []store.Des
 	return results, latest.Review.Findings, nil
 }
 
-func designReviewPrevBlocking(results map[int64]string, deliveries []store.DesignDelivery, request store.DesignTurn, draft string) (int, bool, error) {
+func designReviewParent(results map[int64]string, deliveries []store.DesignDelivery, request store.DesignTurn, draft string) (store.DesignDelivery, *designReviewResult, error) {
 	if request.Kind != "revise" {
-		return 0, false, nil
+		return store.DesignDelivery{}, nil, nil
 	}
 	source := designDeliveryAt(deliveries, request.ID)
 	if source.ID == 0 || source.SourceTurnID == nil {
-		return 0, false, nil
+		return store.DesignDelivery{}, nil, nil
 	}
 	prevTurn := designDeliveryAt(deliveries, *source.SourceTurnID)
 	if prevTurn.ID == 0 || prevTurn.Kind != "review" || prevTurn.RunID <= 0 {
-		return 0, false, nil
+		return store.DesignDelivery{}, nil, nil
 	}
 	prev, err := decodeDesignReviewResult(results, prevTurn.RunID, draft)
 	if err != nil || prev == nil || prev.Review.Verdict != "changes_requested" {
-		return 0, false, err
+		return store.DesignDelivery{}, nil, err
 	}
-	blocking, _ := countReviewFindings(prev.Review.Findings)
-	return blocking, true, nil
+	return prevTurn, prev, nil
 }
 
 func applyDesignReviewConvergence(value *designReviewResult, results map[int64]string, deliveries []store.DesignDelivery, request store.DesignTurn) error {
-	blocking, _ := countReviewFindings(value.Review.Findings)
-	value.Blocking = blocking
-	prevBlocking, ok, err := designReviewPrevBlocking(results, deliveries, request, value.Draft)
-	if err != nil || !ok {
+	prevTurn, prev, err := designReviewParent(results, deliveries, request, value.Draft)
+	if err != nil || prev == nil {
 		return err
 	}
-	value.PrevBlocking = prevBlocking
-	value.Stalled = blocking >= prevBlocking
+	_, orig, err := designReviewParent(results, deliveries, designReviewSource(deliveries, prevTurn.ID), value.Draft)
+	if err != nil || orig == nil {
+		return err
+	}
+	var chains []string
+	for i, finding := range value.Review.Findings {
+		j := finding.Reraises
+		if finding.Severity != "blocking" || !blockingFinding(prev.Review.Findings, j) {
+			continue
+		}
+		k := prev.Review.Findings[j-1].Reraises
+		if blockingFinding(orig.Review.Findings, k) {
+			chains = append(chains, fmt.Sprintf("r%d-%d → r%d-%d → r%d-%d", orig.Revision, k, prev.Revision, j, value.Revision, i+1))
+		}
+	}
+	if len(chains) > 0 {
+		value.Stalled = true
+		value.StalledChains = chains
+	}
 	return nil
 }
 
