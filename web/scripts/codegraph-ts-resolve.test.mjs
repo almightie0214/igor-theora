@@ -132,19 +132,24 @@ test('built bundle resolves barrel re-exports, async/Promise/Array interface bin
   assert.equal(data.unresolved.filter(u => u.from === 'src/ui/Page.tsx#func:Page').length, 0);
 });
 
-test('built bundle records brace/negated import.meta.glob, ?raw, static .css, and recursive CSS @import in file_patterns', async () => {
+test('built bundle separates query-less asset_imports from ?raw and import.meta.glob in file_patterns', async () => {
   await ensureBundle();
   const files = {
     'public/push-worker.js': "self.addEventListener('push', () => {});\n",
+    'src/logo.png': 'PNG\n',
     'src/styles/base.css': 'body { margin: 0; }\n',
     'src/styles/tokens.css': "@import './base.css';\n:root { --c: red; }\n",
     'src/styles/theme.css': "/* @import './ignored.css'; */\n@import url('./tokens.css');\n.x { color: var(--c); }\n",
+    'src/styles/lazy.css': "@import './tokens.css';\n.lazy { color: var(--c); }\n",
     'src/assets.ts': [
       "import './styles/theme.css';",
+      "import logo from './logo.png';",
       "import workerText from '../public/push-worker.js?raw';",
       "import rawTheme from './styles/theme.css?raw';",
       "export const screens = import.meta.glob(['./screens/*.{ts,tsx}', '!./screens/*.test.tsx'], { eager: true });",
-      'export function inspectAssets(): string { return workerText + rawTheme; }',
+      'export function inspectAssets(): string { return workerText + rawTheme + logo; }',
+      "export function loadLazyCss() { return import('./styles/lazy.css'); }",
+      "export function loadLazyRaw() { return import('./styles/lazy.css?raw'); }",
     ].join('\n'),
   };
   const { data } = runIsolatedBundle(files, ['src/assets.ts']);
@@ -161,15 +166,40 @@ test('built bundle records brace/negated import.meta.glob, ?raw, static .css, an
     'src/styles/tokens.css',
     'src/styles/base.css',
   ]);
-  assert.deepEqual(data.file_patterns['src/assets.ts#init:<init>'], [
+  assert.deepEqual(data.file_patterns['src/assets.ts#func:loadLazyRaw'], [
+    'src/styles/lazy.css',
+    'src/styles/tokens.css',
+    'src/styles/base.css',
+  ]);
+  assert.equal(data.file_patterns['src/assets.ts#init:<init>'], undefined);
+  assert.equal(data.file_patterns['src/assets.ts#var:logo'], undefined);
+  assert.equal(data.file_patterns['src/assets.ts#func:loadLazyCss'], undefined);
+
+  assert.deepEqual(data.asset_imports['src/assets.ts#init:<init>'], [
     'src/styles/theme.css',
     'src/styles/tokens.css',
     'src/styles/base.css',
   ]);
+  assert.deepEqual(data.asset_imports['src/assets.ts#var:logo'], [
+    'src/logo.png',
+  ]);
+  assert.deepEqual(data.asset_imports['src/assets.ts#func:loadLazyCss'], [
+    'src/styles/lazy.css',
+    'src/styles/tokens.css',
+    'src/styles/base.css',
+  ]);
+  assert.equal(data.asset_imports['src/assets.ts#var:workerText'], undefined);
+  assert.equal(data.asset_imports['src/assets.ts#var:rawTheme'], undefined);
+  assert.equal(data.asset_imports['src/assets.ts#var:screens'], undefined);
+  assert.equal(data.asset_imports['src/assets.ts#func:loadLazyRaw'], undefined);
 
   const inspectTargets = edgeTargets(data, 'src/assets.ts#func:inspectAssets');
   assert.ok(inspectTargets.includes('src/assets.ts#var:workerText'));
   assert.ok(inspectTargets.includes('src/assets.ts#var:rawTheme'));
+  assert.ok(inspectTargets.includes('src/assets.ts#var:logo'));
+
+  const empty = runIsolatedBundle({}, []);
+  assert.deepEqual(empty.data.asset_imports, {});
 });
 
 test('built bundle handles anonymous default classes and tsconfig paths aliases without external misclassification', async () => {

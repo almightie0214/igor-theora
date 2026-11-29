@@ -89,6 +89,7 @@ func assembleGraph(
 			Stats:        Stats{Files: totalFiles, CacheHits: jsonHits},
 			jsonKeys:     cloneJSONKeys(jsonKeys),
 			filePatterns: make(map[DeclID][]string),
+			assetImports: make(map[DeclID][]string),
 		},
 		edgeSeen:   make(map[edgeKey]bool),
 		byLangName: make(map[langScopeKey][]DeclID),
@@ -124,6 +125,11 @@ func (b *graphBuilder) collectOutputs(outs []langOutput) {
 		for owner, pats := range out.FilePatterns {
 			if owner != "" {
 				b.graph.filePatterns[owner] = appendOrderedPatterns(b.graph.filePatterns[owner], pats)
+			}
+		}
+		for owner, paths := range out.AssetImports {
+			if owner != "" {
+				b.graph.assetImports[owner] = appendOrderedPatterns(b.graph.assetImports[owner], paths)
 			}
 		}
 	}
@@ -412,28 +418,7 @@ func isPublicDirFallbackDecl(d Decl) bool {
 
 // ChangedDecls computes declarations impacted between baseGraph and candGraph for changedFiles.
 func ChangedDecls(baseGraph, candGraph *Graph, changedFiles []string) []DeclID {
-	if baseGraph == nil && candGraph == nil {
-		return nil
-	}
-	base, cand := nonNilGraph(baseGraph), nonNilGraph(candGraph)
-	changedSet := normalizeFileSet(changedFiles)
-	affected := make(map[DeclID]bool)
-	implicitFiles := make(map[string]bool)
-
-	collectChangedBodies(base, cand, changedSet, affected, implicitFiles)
-	collectChangedJSONRefs(base, cand, changedSet, affected, implicitFiles)
-	patternFiles := changedSet
-	if len(patternFiles) == 0 {
-		patternFiles = implicitFiles
-	}
-	collectChangedFilePatterns(base, cand, patternFiles, affected)
-
-	out := make([]DeclID, 0, len(affected))
-	for id := range affected {
-		out = append(out, id)
-	}
-	slices.Sort(out)
-	return out
+	return ChangedDeclsUnread(baseGraph, candGraph, changedFiles, nil)
 }
 
 func collectChangedBodies(base, cand *Graph, changedSet map[string]bool, affected map[DeclID]bool, implicitFiles map[string]bool) {
