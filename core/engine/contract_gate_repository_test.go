@@ -74,6 +74,15 @@ func caseRepositoryGateDefinition(t *testing.T) {
 	if !reflect.DeepEqual(definition.Prepare, wantPrepare) {
 		t.Fatalf("prepare = %+v", definition.Prepare)
 	}
+	wantUnread := [][]string{nil, nil, {"web/src/**/*.css"}, nil}
+	if len(definition.Tests) != len(wantUnread) {
+		t.Fatalf("tests = %d, want %d", len(definition.Tests), len(wantUnread))
+	}
+	for i, test := range definition.Tests {
+		if !reflect.DeepEqual(test.Unread, wantUnread[i]) {
+			t.Fatalf("tests[%d] (%s) unread = %v, want %v", i, test.Runner, test.Unread, wantUnread[i])
+		}
+	}
 	checkRepositoryPatternSyntax(t, definition)
 	t.Run("command_paths", func(t *testing.T) { checkRepositoryCommandPaths(t, definition) })
 	t.Run("test_config", func(t *testing.T) { checkRepositoryTestConfig(t, definition) })
@@ -86,7 +95,10 @@ func caseRepositoryGateDefinition(t *testing.T) {
 func checkRepositoryPatternSyntax(t *testing.T, definition config.Gate) {
 	patterns := append([]string(nil), definition.Sources.Exclude...)
 	for _, test := range definition.Tests {
-		patterns = append(append(append(patterns, test.Include...), test.Exclude...), test.Config...)
+		patterns = append(patterns, test.Include...)
+		patterns = append(patterns, test.Exclude...)
+		patterns = append(patterns, test.Config...)
+		patterns = append(patterns, test.Unread...)
 	}
 	for _, cmd := range definition.Commands {
 		patterns = append(patterns, cmd.Paths...)

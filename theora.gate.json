@@ -54,7 +54,8 @@
         "web/package.json",
         "web/package-lock.json",
         "web/src/test-setup.ts"
-      ]
+      ],
+      "unread": ["web/src/**/*.css"]
     },
     {
       "runner": "vitest",
