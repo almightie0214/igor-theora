@@ -170,3 +170,62 @@ test('binds Astryx Theme tokens and rem sizing to the selected light and dark th
   expect(dark.bgSurface).not.toBe(light.bgSurface);
   expect(dark.textPrimary).not.toBe(light.textPrimary);
 });
+
+test('keeps Theora inherited paragraph and secondary text styles under root Astryx neutral Theme', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/design/2');
+  const paragraph = page.locator('.surface-markdown p').filter({ hasText: '아래 선택지에서 골라 주세요.' }).first();
+  await expect(paragraph).toBeVisible();
+
+  const readTypography = () => page.evaluate(() => {
+    const wrapper = document.querySelector('#root [data-astryx-theme="neutral"]');
+    if (!wrapper) throw new Error('Missing neutral Theme wrapper');
+    const mdParagraph = document.querySelector('.surface-markdown p');
+    if (!mdParagraph) throw new Error('Missing markdown paragraph');
+    const mdStyle = getComputedStyle(mdParagraph);
+
+    const probeHost = document.createElement('div');
+    const system = document.createElement('div');
+    system.className = 'chat-system';
+    const systemP = document.createElement('p');
+    systemP.textContent = 'system';
+    const systemSmall = document.createElement('small');
+    systemSmall.textContent = 'meta';
+    system.append(systemP, systemSmall);
+    const astryxBody = document.createElement('span');
+    astryxBody.className = 'astryx-text';
+    astryxBody.dataset.type = 'body';
+    astryxBody.textContent = 'astryx';
+    probeHost.append(system, astryxBody);
+    wrapper.append(probeHost);
+    try {
+      const systemStyle = getComputedStyle(system);
+      const systemPStyle = getComputedStyle(systemP);
+      const systemSmallStyle = getComputedStyle(systemSmall);
+      const astryxStyle = getComputedStyle(astryxBody);
+      return {
+        mdFontSize: mdStyle.fontSize,
+        mdLineHeight: mdStyle.lineHeight,
+        systemColor: systemStyle.color,
+        systemFontSize: systemStyle.fontSize,
+        systemPColor: systemPStyle.color,
+        systemPFontSize: systemPStyle.fontSize,
+        systemSmallColor: systemSmallStyle.color,
+        astryxBodySize: astryxStyle.fontSize,
+        astryxBodyLineHeight: astryxStyle.lineHeight,
+      };
+    } finally {
+      probeHost.remove();
+    }
+  });
+
+  const got = await readTypography();
+  expect(got.mdFontSize).toBe('14px');
+  expect(got.mdLineHeight).toBe('23px');
+  expect(got.systemFontSize).toBe('12px');
+  expect(got.systemPFontSize).toBe(got.systemFontSize);
+  expect(got.systemPColor).toBe(got.systemColor);
+  expect(got.systemSmallColor).toBe(got.systemColor);
+  expect(got.astryxBodySize).toBe('14px');
+  expect(Number.parseFloat(got.astryxBodyLineHeight)).toBeCloseTo(20, 1);
+});

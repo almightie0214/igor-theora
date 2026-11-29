@@ -1,3 +1,12 @@
+@layer reset, astryx-base, astryx-theme;
+
+/* Keep neutral theme's bare-element prose reset from overriding inherited Theora typography. */
+@layer reset {
+  [data-astryx-theme="neutral"] :where(h1, h2, h3, h4, h5, h6, p, small, code, pre, hr) {
+    all: revert-layer;
+  }
+}
+
 :root,
 [data-palette],
 [data-astryx-theme] {
