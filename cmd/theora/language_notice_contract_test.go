@@ -81,7 +81,7 @@ func checkNoticeStalledInbox(t *testing.T) {
 	testHome(t)
 	_, s := projectStore(t)
 	at := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
-	consoleStalledDesign(t, s, 0, 2, 3, at)
+	consoleStalledDesign(t, s, 0, []string{"r1-1 → r2-1 → r3-1"}, at)
 	data := consoleData{}
 	designOK(t, consoleActionInbox(t.Context(), s, &data, nil))
 	if len(data.Inbox) != 1 || data.Inbox[0]["kind"] != "design_stalled" {
@@ -89,7 +89,7 @@ func checkNoticeStalledInbox(t *testing.T) {
 	}
 	text := data.Inbox[0]["text"].(string)
 	title := data.Inbox[0]["title"].(string)
-	if strings.Contains(text, "%!") || !strings.Contains(text, "r1") || !strings.Contains(text, "2 → 3") {
+	if strings.Contains(text, "%!") || !strings.Contains(text, "r1") || !strings.Contains(text, "r1-1 → r2-1 → r3-1") {
 		t.Fatalf("unexpected stalled text: %q", text)
 	}
 	logNoKorean(t, strings.ReplaceAll(text, title, "USER"))
@@ -102,8 +102,8 @@ func checkNoticeStalledInbox(t *testing.T) {
 			t.Fatalf("%s missing stalled label: %q", language.Code, label)
 		}
 		logNoKorean(t, label)
-		msg := fmt.Sprintf(lang.Text(language.Code, "대화 %s의 설계 검토 r%d에서 blocking 지적이 줄지 않아(%d → %d) 자동 수정을 멈췄습니다."), "USER", 1, 2, 3)
-		if strings.Contains(msg, "%!") || !strings.Contains(msg, "USER") || !strings.Contains(msg, "2 → 3") {
+		msg := fmt.Sprintf(lang.Text(language.Code, "대화 %s의 설계 검토 r%d에서 같은 지적이 두 번 연달아 해결되지 않아(%s) 자동 수정을 멈췄습니다."), "USER", 3, "r1-1 → r2-1 → r3-1")
+		if strings.Contains(msg, "%!") || !strings.Contains(msg, "USER") || !strings.Contains(msg, "r3") || !strings.Contains(msg, "r1-1 → r2-1 → r3-1") {
 			t.Fatalf("%s invalid stalled text: %q", language.Code, msg)
 		}
 		logNoKorean(t, msg)
