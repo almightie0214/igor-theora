@@ -18,15 +18,14 @@ import (
 )
 
 type designReviewResult struct {
-	Revision     int64         `json:"revision"`
-	Draft        string        `json:"draft"`
-	Review       *agent.Review `json:"review"`
-	Reused       int64         `json:"reused,omitempty"`
-	Stalled      bool          `json:"stalled,omitempty"`
-	PrevBlocking int           `json:"prev_blocking,omitempty"`
-	Blocking     int           `json:"blocking,omitempty"`
-	action       string
-	registering  bool
+	Revision      int64         `json:"revision"`
+	Draft         string        `json:"draft"`
+	Review        *agent.Review `json:"review"`
+	Reused        int64         `json:"reused,omitempty"`
+	Stalled       bool          `json:"stalled,omitempty"`
+	StalledChains []string      `json:"stalled_chains,omitempty"`
+	action        string
+	registering   bool
 }
 
 type designReviewMismatch struct{ revision int64 }
@@ -325,7 +324,7 @@ func (e *Engine) finishDesignReview(ctx context.Context, turn store.DesignTurn, 
 		}
 		answer = fmt.Sprintf("설계 검토 r%d: 수정 요청 — blocking %d, minor %d\n\n%s", value.Revision, blocking, minor, body)
 		if value.Stalled {
-			meta.Notice = designReviewStalledNotice(value.Revision, value.PrevBlocking, value.Blocking)
+			meta.Notice = designReviewStalledNotice(value.Revision, value.StalledChains)
 		} else {
 			model, err := e.designReviseModel(ctx, turn.ChatID)
 			if err != nil {

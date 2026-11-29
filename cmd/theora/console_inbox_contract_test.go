@@ -356,7 +356,7 @@ func consoleInboxDesignAsks(t *testing.T) {
 	}
 }
 
-func consoleStalledDesign(t *testing.T, s *store.Store, chat int64, prevBlocking, blocking int, at time.Time) (int64, int64, int64) {
+func consoleStalledDesign(t *testing.T, s *store.Store, chat int64, chains []string, at time.Time) (int64, int64, int64) {
 	t.Helper()
 	ctx := t.Context()
 	var revision int64
@@ -382,7 +382,9 @@ func consoleStalledDesign(t *testing.T, s *store.Store, chat int64, prevBlocking
 	designOK(t, err)
 	_, err = s.ClaimDesignQueue(ctx, chat, reviewTurn.ID, 0, run, at)
 	designOK(t, err)
-	result := fmt.Sprintf(`{"revision":%d,"draft":"D-1","review":{"verdict":"changes_requested","summary":"stalled"},"stalled":true,"prev_blocking":%d,"blocking":%d}`, revision, prevBlocking, blocking)
+	rawChains, err := json.Marshal(chains)
+	designOK(t, err)
+	result := fmt.Sprintf(`{"revision":%d,"draft":"D-1","review":{"verdict":"changes_requested","summary":"stalled"},"stalled":true,"stalled_chains":%s}`, revision, rawChains)
 	designOK(t, s.FinishRun(ctx, run, "succeeded", "", result, at))
 	designOK(t, s.AnswerDesignTurn(ctx, reviewTurn.ID, run, "changes requested", store.DesignTurnMeta{}, at))
 	return chat, reviewTurn.ID, revision
@@ -393,7 +395,7 @@ func consoleInboxDesignStalled(t *testing.T) {
 		dir, s, _, h := writeConsole(t)
 		ctx := t.Context()
 		at := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
-		chat, turn1, rev1 := consoleStalledDesign(t, s, 0, 2, 2, at)
+		chat, turn1, rev1 := consoleStalledDesign(t, s, 0, []string{"r1-1 → r2-1 → r3-1"}, at)
 		stored, turnsBefore, err := s.DesignChat(ctx, chat)
 		designOK(t, err)
 		id1 := fmt.Sprintf("%d/%d", chat, turn1)
@@ -405,7 +407,7 @@ func consoleInboxDesignStalled(t *testing.T) {
 		want := consoleRow{
 			"kind": "design_stalled", "id": id1, "chat": float64(chat), "goal": nil, "revision": float64(rev1),
 			"at": at.Format(time.RFC3339), "title": stored.Title,
-			"text": fmt.Sprintf("대화 %s의 설계 검토 r%d에서 blocking 지적이 줄지 않아(2 → 2) 자동 수정을 멈췄습니다.", stored.Title, rev1),
+			"text": fmt.Sprintf("대화 %s의 설계 검토 r%d에서 같은 지적이 두 번 연달아 해결되지 않아(r1-1 → r2-1 → r3-1) 자동 수정을 멈췄습니다.", stored.Title, rev1),
 			"key":  key1,
 		}
 		for field, value := range want {
@@ -427,12 +429,12 @@ func consoleInboxDesignStalled(t *testing.T) {
 			t.Fatal("dismiss changed chat or draft state", stalled, len(turnsAfter), drafts)
 		}
 		// A later review turn that stalls again gets a new key and reappears in inbox.
-		_, turn2, rev2 := consoleStalledDesign(t, s, chat, 3, 4, at.Add(time.Minute))
+		_, turn2, rev2 := consoleStalledDesign(t, s, chat, []string{"r2-1 → r3-1 → r4-1", "r2-2 → r3-2 → r4-2"}, at.Add(time.Minute))
 		id2 := fmt.Sprintf("%d/%d", chat, turn2)
 		key2 := "design-stalled:" + id2
 		inbox = consoleInboxOf(t, s, dir)
 		if len(inbox) != 1 || inbox[0]["key"] != key2 || inbox[0]["id"] != id2 || inbox[0]["revision"] != float64(rev2) ||
-			inbox[0]["text"] != fmt.Sprintf("대화 %s의 설계 검토 r%d에서 blocking 지적이 줄지 않아(3 → 4) 자동 수정을 멈췄습니다.", stored.Title, rev2) {
+			inbox[0]["text"] != fmt.Sprintf("대화 %s의 설계 검토 r%d에서 같은 지적이 두 번 연달아 해결되지 않아(r2-1 → r3-1 → r4-1, r2-2 → r3-2 → r4-2) 자동 수정을 멈췄습니다.", stored.Title, rev2) {
 			t.Fatal("re-stalled review did not reappear with new key", inbox)
 		}
 	})
@@ -440,7 +442,7 @@ func consoleInboxDesignStalled(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			dir, s, _, h := writeConsole(t)
 			at := time.Date(2026, 10, 21, 13, 0, 0, 0, time.UTC)
-			chat, _, _ := consoleStalledDesign(t, s, 0, 2, 3, at)
+			chat, _, _ := consoleStalledDesign(t, s, 0, []string{"r1-1 → r2-1 → r3-1"}, at)
 			if inbox := consoleInboxOf(t, s, dir); len(inbox) != 1 {
 				t.Fatal(inbox)
 			}
@@ -458,7 +460,7 @@ func consoleInboxDesignStalled(t *testing.T) {
 		dir, s, _, _ := writeConsole(t)
 		seedTask(t, s)
 		at := time.Date(2026, 10, 21, 14, 0, 0, 0, time.UTC)
-		chat, _, _ := consoleStalledDesign(t, s, 0, 1, 2, at)
+		chat, _, _ := consoleStalledDesign(t, s, 0, []string{"r1-1 → r2-1 → r3-1"}, at)
 		compareSQL(t, compareDB(t, dir), `UPDATE design_chats SET goal_id='G-1',title='Old Title' WHERE id=?`, chat)
 		inbox := consoleInboxOf(t, s, dir)
 		if len(inbox) != 1 || inbox[0]["title"] != "G-1 · goal" || inbox[0]["goal"] != nil || !strings.Contains(fmt.Sprint(inbox[0]["text"]), "G-1 · goal") {

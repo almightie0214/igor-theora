@@ -174,33 +174,14 @@ func languageTalkStalledReview(t *testing.T) { synctest.Test(t, bubbleLanguageTa
 
 func bubbleLanguageTalkStalledReview(t *testing.T) {
 	f := newDesignFixture(t, nil)
-	queueDesignReview(t, f, 0, &agent.DraftAction{Action: "review", Draft: "D-1", Revision: 1})
-	f.provider.set("/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return changesReview("r1", 2, 0, nil), nil
-		}
-		return changesReview("r2", 2, 0, []agent.PriorFinding{
-			{Finding: 1, Resolved: false, Reason: "symptom patch"},
-			{Finding: 2, Resolved: false, Reason: "remaining"},
-		}), nil
-	})
-	designOK(t, f.e.startDesigner(f.ctx))
-	finishDesigner(t, f)
-	runAutoRevise(t, f, "D-1", 2, "review")
-	next, err := f.db.PendingDesignTurns(f.ctx)
-	designOK(t, err)
-	if len(next) != 1 || next[0].Kind != "review" {
-		t.Fatal(next)
-	}
-	designOK(t, f.e.startDesigner(f.ctx))
-	finishDesigner(t, f)
-	row := readDesignTurn(t, f, next[0])
+	_, _, stalledTurn := runStalledReviewCycle(t, f)
+	row := readDesignTurn(t, f, stalledTurn)
 	talkEnglish(t, row.Notice)
-	requireText(t, row.Notice, "Stopped automatic revision", "r2", "2 → 2")
+	requireText(t, row.Notice, "Stopped automatic revision", "r3", "r1-1 → r2-1 → r3-1")
 	for _, language := range lang.Languages()[1:] {
-		got := lang.Text(language.Code, "r%d 설계 검토에서 blocking 지적이 줄지 않아(%d → %d) 자동 수정을 멈췄습니다. 방향을 정해 메시지를 보내면 이어서 진행합니다.")
+		got := lang.Text(language.Code, "r%d 설계 검토에서 같은 지적이 두 번 연달아 해결되지 않아(%s) 자동 수정을 멈췄습니다. 방향을 정해 메시지를 보내면 이어서 진행합니다.")
 		talkEnglish(t, got)
-		requireText(t, got, "r%d", "%d → %d")
+		requireText(t, got, "r%d", "%s")
 	}
 }
 
