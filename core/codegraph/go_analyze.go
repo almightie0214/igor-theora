@@ -23,7 +23,7 @@ import (
 
 const (
 	goDirImportsVersion = "go-dir-imports-v1"
-	goPkgCacheVersion   = "go-pkg-v3"
+	goPkgCacheVersion   = "go-pkg-v4"
 )
 
 type goModInfo struct{ dir, path, hash string }
