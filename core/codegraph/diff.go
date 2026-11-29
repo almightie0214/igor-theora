@@ -66,6 +66,7 @@ type graphBuilder struct {
 	edgeSeen   map[edgeKey]bool
 	byLangName map[langScopeKey][]DeclID
 	byLangDir  map[langScopeKey][]DeclID
+	goTestHubs map[string]DeclID
 }
 
 func assembleGraph(
@@ -94,6 +95,7 @@ func assembleGraph(
 		edgeSeen:   make(map[edgeKey]bool),
 		byLangName: make(map[langScopeKey][]DeclID),
 		byLangDir:  make(map[langScopeKey][]DeclID),
+		goTestHubs: make(map[string]DeclID),
 	}
 	b.collectOutputs(outs)
 	b.indexCallables()
@@ -139,6 +141,7 @@ func (b *graphBuilder) collectOutputs(outs []langOutput) {
 func (b *graphBuilder) indexCallables() {
 	for id, d := range b.graph.Decls {
 		b.graph.FileDecls[d.File] = append(b.graph.FileDecls[d.File], id)
+		b.indexGoTestHub(d)
 		if !isCallableDecl(d) {
 			continue
 		}
@@ -158,13 +161,8 @@ func (b *graphBuilder) indexCallables() {
 }
 
 func (b *graphBuilder) addEdge(e Edge) {
-	if e.From == "" || e.To == "" || e.From == e.To {
-		return
-	}
-	if _, ok := b.graph.Decls[e.From]; !ok {
-		return
-	}
-	if _, ok := b.graph.Decls[e.To]; !ok {
+	e, ok := b.normalizeEdgeForVisibility(e)
+	if !ok {
 		return
 	}
 	key := edgeKey{from: e.From, to: e.To, kind: e.Kind}
