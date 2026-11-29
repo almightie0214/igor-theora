@@ -217,14 +217,11 @@ func invalidGateCommandDefinitions() []invalidGateCase {
 	const needCmd = "gate.commands must contain at least one command"
 	return []invalidGateCase{
 		{"missing commands", `{}`, needCmd},
-		{"unknown affected key", `{"affected":["go","run","./selector"],"commands":[["go"]]}`, `unknown field "affected"`},
 		{"empty commands", `{"commands":[]}`, needCmd},
 		{"empty argv", `{"commands":[[]]}`, ""},
 		{"empty second argv", `{"commands":[["go"],[]]}`, ""},
 		{"empty executable", `{"commands":[[""]]}`, ""},
 		{"blank executable", `{"commands":[[" "]]}`, ""},
-		{"unknown key", `{"commands":[["go"]],"unknown":1}`, ""},
-		{"object unknown key", `{"commands":[{"argv":["go"],"unknown":1}]}`, ""},
 		{"object missing argv", `{"commands":[{"paths":["web/**"]}]}`, ""},
 		{"object empty argv", `{"commands":[{"argv":[]}]}`, ""},
 		{"object empty paths", `{"commands":[{"argv":["go"],"paths":[]}]}`, ""},
@@ -240,7 +237,6 @@ func invalidGateCommandDefinitions() []invalidGateCase {
 		{"object bad glob", `{"commands":[{"argv":["go"],"paths":["web/[a-"]}]}`, ""},
 		{"junit empty", `{"commands":[{"argv":["go"],"junit":{}}]}`, ""},
 		{"junit null", `{"commands":[{"argv":["go"],"junit":null}]}`, ""},
-		{"junit unknown key", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","extra":1}}]}`, ""},
 		{"junit missing path", `{"commands":[{"argv":["go"],"junit":{"root":"web"}}]}`, ""},
 		{"junit blank path", `{"commands":[{"argv":["go"],"junit":{"path":" "}}]}`, ""},
 		{"junit abs path", `{"commands":[{"argv":["go"],"junit":{"path":"/a.xml"}}]}`, ""},
@@ -259,7 +255,6 @@ func invalidGateCommandDefinitions() []invalidGateCase {
 		{"null commands", `{"commands":null}`, ""},
 		{"null argv", `{"commands":[null]}`, ""},
 		{"null argument", `{"commands":[["go",null]]}`, ""},
-		{"timeout key", `{"commands":[["go"]],"timeout":"30m"}`, ""},
 		{"null object", `null`, ""},
 		{"array", `[]`, ""},
 		{"malformed JSON", `{"commands":`, ""},
@@ -278,7 +273,6 @@ func invalidGateSchemaDefinitions() []invalidGateCase {
 		{"empty tests slice with commands", `{"tests":[],"commands":[["go"]]}`, ""},
 		{"sources null", `{"sources":null,"commands":[["go"]]}`, ""},
 		{"sources empty object", `{"sources":{},"commands":[["go"]]}`, ""},
-		{"sources unknown key", `{"sources":{"roots":["core"],"extra":1},"commands":[["go"]]}`, ""},
 		{"sources empty roots", `{"sources":{"roots":[]},"commands":[["go"]]}`, ""},
 		{"sources empty exclude", `{"sources":{"exclude":[]},"commands":[["go"]]}`, ""},
 		{"sources roots with empty exclude", `{"sources":{"roots":["core"],"exclude":[]},"commands":[["go"]]}`, ""},
@@ -290,7 +284,6 @@ func invalidGateSchemaDefinitions() []invalidGateCase {
 		{"sources drive exclude", `{"sources":{"exclude":["C:/dist/**"]},"commands":[["go"]]}`, ""},
 		{"sources bad glob exclude", `{"sources":{"exclude":["dist/[a-"]},"commands":[["go"]]}`, ""},
 		{"prepare null", `{"prepare":null,"commands":[["go"]]}`, ""},
-		{"prepare unknown key", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["b"],"extra":1}],"commands":[["go"]]}`, ""},
 		{"prepare empty argv", `{"prepare":[{"argv":[],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
 		{"prepare blank executable", `{"prepare":[{"argv":[" "],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
 		{"prepare NUL arg", `{"prepare":[{"argv":["npm","\u0000"],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
@@ -308,7 +301,6 @@ func invalidGateSchemaDefinitions() []invalidGateCase {
 		{"prepare nested outputs cross item descendant first", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["web/node_modules"]},{"argv":["uv"],"keys":["b"],"outputs":["web"]}],"commands":[["go"]]}`, ""},
 		{"prepare nested outputs cross item ancestor first", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["web"]},{"argv":["uv"],"keys":["b"],"outputs":["web/node_modules"]}],"commands":[["go"]]}`, ""},
 		{"tests null", `{"tests":null,"commands":[["go"]]}`, ""},
-		{"tests unknown key", `{"tests":[{"runner":"go","extra":1}]}`, ""},
 		{"tests missing runner", `{"tests":[{}]}`, ""},
 		{"tests unsupported runner", `{"tests":[{"runner":"jest"}]}`, ""},
 		{"tests uppercase runner", `{"tests":[{"runner":"Go"}]}`, ""},
@@ -330,5 +322,55 @@ func invalidGateSchemaDefinitions() []invalidGateCase {
 		{"tests bad glob unread", `{"tests":[{"runner":"vitest","unread":["web/src/[a-"]}]}`, "invalid glob"},
 		{"tests abs unread", `{"tests":[{"runner":"vitest","unread":["/web/src/**/*.css"]}]}`, "repository-relative"},
 		{"tests null unread", `{"tests":[{"runner":"vitest","unread":null}]}`, ""},
+	}
+}
+
+func checkParseGateIgnoredKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name, data, clean string
+		want              []string
+	}{
+		{"top-level unread", `{"unread":["*.md"],"commands":[["go"]]}`, `{"commands":[["go"]]}`, []string{"unread"}},
+		{"unknown affected key", `{"affected":["go","run","./selector"],"commands":[["go"]]}`, `{"commands":[["go"]]}`, []string{"affected"}},
+		{"unknown key", `{"commands":[["go"]],"unknown":1}`, `{"commands":[["go"]]}`, []string{"unknown"}},
+		{"timeout key", `{"commands":[["go"]],"timeout":"30m"}`, `{"commands":[["go"]]}`, []string{"timeout"}},
+		{"object unknown key", `{"commands":[{"argv":["go"],"unknown":1}]}`, `{"commands":[{"argv":["go"]}]}`, []string{"commands[0].unknown"}},
+		{"junit unknown key", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","extra":1}}]}`, `{"commands":[{"argv":["go"],"junit":{"path":"a.xml"}}]}`, []string{"commands[0].junit.extra"}},
+		{"sources unknown key", `{"sources":{"roots":["core"],"extra":1},"commands":[["go"]]}`, `{"sources":{"roots":["core"]},"commands":[["go"]]}`, []string{"sources.extra"}},
+		{"prepare unknown key", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["b"],"extra":1}],"commands":[["go"]]}`, `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, []string{"prepare[0].extra"}},
+		{"tests unknown key", `{"tests":[{"runner":"go","extra":1}]}`, `{"tests":[{"runner":"go"}]}`, []string{"tests[0].extra"}},
+		{"document order across sections", `{
+			"unread": {"nested": 1},
+			"sources": {"roots": ["core"], "extra_src": true},
+			"prepare": [{"argv": ["npm"], "keys": ["a"], "outputs": ["b"], "extra_prep": 2}],
+			"tests": [{"runner": "go", "extra_test": 3}],
+			"commands": [["go", "build"], {"argv": ["go", "vet"], "extra_cmd": 4, "junit": {"path": "a.xml", "extra_junit": 5}}],
+			"ignored": ["x"]
+		}`, `{
+			"sources": {"roots": ["core"]},
+			"prepare": [{"argv": ["npm"], "keys": ["a"], "outputs": ["b"]}],
+			"tests": [{"runner": "go"}],
+			"commands": [["go", "build"], {"argv": ["go", "vet"], "junit": {"path": "a.xml"}}]
+		}`, []string{"unread", "sources.extra_src", "prepare[0].extra_prep", "tests[0].extra_test", "commands[1].extra_cmd", "commands[1].junit.extra_junit", "ignored"}},
+		{"case-different known key", `{"Commands":[{"Argv":["go"]}]}`, `{"commands":[["go"]]}`, nil},
+		{"case-different known key with unknown child", `{"Commands":[{"Argv":["go"],"Extra":1}]}`, `{"commands":[["go"]]}`, []string{"Commands[0].Extra"}},
+		{"no unknown keys", `{"commands":[["go"]]}`, `{"commands":[["go"]]}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseGate([]byte(tc.data))
+			if err != nil {
+				t.Fatalf("ParseGate(%s) err = %v", tc.data, err)
+			}
+			clean, err := ParseGate([]byte(tc.clean))
+			if err != nil {
+				t.Fatalf("ParseGate(clean %s) err = %v", tc.clean, err)
+			}
+			if !got.Equal(clean) {
+				t.Fatalf("Gate.Equal = false; got %#v, clean %#v", got, clean)
+			}
+			if !reflect.DeepEqual(got.Ignored, tc.want) {
+				t.Fatalf("Gate.Ignored = %#v; want %#v", got.Ignored, tc.want)
+			}
+		})
 	}
 }
