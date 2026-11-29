@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -195,7 +196,7 @@ func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, clo
 		d.Inbox = append(d.Inbox, consoleRow{
 			"kind": "design_stalled", "id": id, "chat": draft.ChatID, "revision": draft.Revision, "at": draft.AnsweredAt,
 			"title": draft.ChatTitle,
-			"text":  fmt.Sprintf(lang.Text(code, "대화 %s의 설계 검토 r%d에서 blocking 지적이 줄지 않아(%d → %d) 자동 수정을 멈췄습니다."), draft.ChatTitle, draft.Revision, draft.PrevBlocking, draft.Blocking),
+			"text":  fmt.Sprintf(lang.Text(code, "대화 %s의 설계 검토 r%d에서 같은 지적이 두 번 연달아 해결되지 않아(%s) 자동 수정을 멈췄습니다."), draft.ChatTitle, draft.Revision, strings.Join(draft.Chains, ", ")),
 			"key":   "design-stalled:" + id,
 		})
 	}
