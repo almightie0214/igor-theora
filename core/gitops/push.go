@@ -92,6 +92,10 @@ func (r *Repo) Upstream(ctx context.Context, branch string) (string, bool, error
 		return "", false, nil
 	}
 	if _, err := r.run(ctx, r.path, nil, nil, "rev-parse", "--verify", "--abbrev-ref", branch+"@{upstream}"); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return "", false, nil // Configured but no tracking ref: incomplete, not a failure.
+		}
 		return "", false, err
 	}
 	return remote, true, nil

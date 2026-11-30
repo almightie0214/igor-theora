@@ -68,6 +68,8 @@ export function projectSummary(projects: readonly ProjectView[]) {
 function memberEngine(member: { status: string; reason?: string } | undefined, engine: EngineState): { label: string; status: Status } {
   if (member?.status === 'running') return { label: engineLabel(engine), status: engineStatus(engine) };
   if (member?.status === 'leaving') return { label: t('내보내는 중'), status: 'warn' };
+  if (member?.status === 'preparing') return { label: t('준비 중...'), status: 'warn' };
+  if (member?.status === 'idle') return { label: t('쓸 때 준비'), status: 'pending' };
   return { label: t('맡지 못함'), status: 'pending' };
 }
 export function projectEngine(project: ProjectView, fallback?: EngineState) {

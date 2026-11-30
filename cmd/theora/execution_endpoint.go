@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
@@ -113,15 +114,24 @@ func connectConsoleWake(project, injected string) {
 	}
 	conn, err := net.DialTimeout("tcp", address, wakeTimeout)
 	if err == nil {
-		_ = conn.Close()
+		askProject(conn, project)
 	}
 }
 
 func connectProjectWake(project, injected string) {
 	conn, err := dialProjectWake(context.Background(), project, injected)
 	if err == nil {
-		_ = conn.Close()
+		askProject(conn, project)
 	}
+}
+
+// A wake naming a project also asks the host to prepare it; an engine that predates this just drains the bytes.
+func askProject(conn net.Conn, project string) {
+	if project != "" {
+		_ = conn.SetWriteDeadline(time.Now().Add(wakeTimeout))
+		_, _ = conn.Write([]byte("!" + project + "\n"))
+	}
+	_ = conn.Close()
 }
 
 func dialProjectWake(ctx context.Context, project, injected string) (net.Conn, error) {

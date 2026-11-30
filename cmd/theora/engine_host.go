@@ -68,6 +68,9 @@ type engineHost struct {
 	replace          hostReplace
 	build            func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error)
 	checkGh          func(context.Context, string) error
+	ghOK             bool            // Owned by the host loop, like membership.
+	wanted           map[string]bool // Projects asked for; guarded by stateMu.
+	prepareAll       bool            // Prepare every registered project without being asked (host tests).
 	revision         func() string
 	binaryRevision   func(context.Context, string) (string, error)
 	candidateChecked bool
@@ -104,6 +107,15 @@ func newEngineHost(logger *slog.Logger) (*engineHost, error) {
 	}
 	h := &engineHost{home: home, logger: logger, quota: s, clock: clock{}, revision: engine.BinaryRevision, coldDone: coldDone,
 		projects: make(map[string]*hostProject), failed: make(map[string]string), states: make(map[string]hostProjectState), wake: make(chan struct{}, 1), notice: make(chan struct{}, 1), wakeProjects: make(map[*engine.Engine]struct{})}
+	// A replaced child keeps preparing what its predecessor had prepared; a cold start clears this (runHost).
+	// The predecessor's last write during a switch marks its projects "leaving".
+	var previous []hostProjectState
+	_ = json.Unmarshal(state["projects"], &previous)
+	for _, row := range previous {
+		if row.Status == "running" || row.Status == "preparing" || row.Status == "leaving" {
+			h.wantedKeys()[strings.ToLower(row.Path)] = true
+		}
+	}
 	h.provider = newFileProviderState(filepath.Dir(home), filepath.Join(home, "data", "accounts.state"), logger, h.clock.Now)
 	h.provider.useStore(context.Background(), s)
 	h.slots.wake = h.Wake
@@ -166,6 +178,7 @@ func (h *engineHost) refresh(ctx context.Context) error { return h.update(ctx, t
 
 func (h *engineHost) update(ctx context.Context, wakeExisting bool) error {
 	version := h.version
+	h.writePreparing(0, 0)
 	if err := h.loadSettings(ctx); err != nil {
 		if h.version == 0 {
 			return runSettingsError{err}
@@ -178,7 +191,8 @@ func (h *engineHost) update(ctx context.Context, wakeExisting bool) error {
 	}
 	wanted := make(map[string]bool)
 	order := []string{}
-	for _, entry := range registry.Projects {
+	h.writePreparing(0, len(registry.Projects))
+	for i, entry := range registry.Projects {
 		path, err := projectPathValue(entry.Path)
 		if err != nil {
 			path = filepath.Clean(entry.Path)
@@ -190,7 +204,8 @@ func (h *engineHost) update(ctx context.Context, wakeExisting bool) error {
 		wanted[key] = true
 		order = append(order, key)
 		entry.Path = path
-		h.include(ctx, key, entry)
+		h.admit(ctx, key, entry)
+		h.writePreparing(i+1, len(registry.Projects))
 	}
 	for _, key := range h.order {
 		if wanted[key] {
@@ -248,6 +263,70 @@ func (h *engineHost) startProjects(ctx context.Context, wakeExisting bool) {
 	}
 }
 
+// A project is prepared only once something asks for it (a console action, a CLI command, a forwarded chat,
+// or a start-all launch); until then it stays "idle". The cold reset still covers every project so the
+// console's generation contract holds for projects prepared later.
+func (h *engineHost) admit(ctx context.Context, key string, entry projectEntry) {
+	pending := false
+	if h.coldStart != 0 {
+		if err := h.resetColdStart(ctx, entry.Path); err != nil {
+			h.logProject(entry.Path, "cold_reset_failed", err)
+			h.record(key, entry, "unavailable", err.Error())
+			return
+		}
+		pending = pendingDesignWork(ctx, entry.Path)
+	}
+	h.stateMu.Lock()
+	if h.startAll || pending {
+		h.wantedKeys()[key] = true
+	}
+	asked := h.prepareAll || h.wanted[key]
+	h.stateMu.Unlock()
+	if h.projects[key] == nil && !asked {
+		h.record(key, entry, "idle", "")
+		return
+	}
+	if h.projects[key] == nil && h.coldStart == 0 {
+		h.record(key, entry, "preparing", "")
+		h.stateMu.Lock()
+		if err := h.writeStateLocked(); err != nil {
+			h.logger.Warn("write preparing project", "project", entry.Path, "error", err)
+		}
+		h.stateMu.Unlock()
+	}
+	h.include(ctx, key, entry)
+}
+
+// A chat left waiting across a cold start still needs its project; a read failure leaves it to the next ask.
+func pendingDesignWork(ctx context.Context, project string) bool {
+	s, err := store.Open(filepath.Join(project, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		return false
+	}
+	defer s.Close()
+	turns, err := s.PendingDesignTurns(ctx)
+	return err == nil && len(turns) > 0
+}
+
+// want marks a project as asked for; the host keeps it prepared for its lifetime.
+func (h *engineHost) want(path string) {
+	if p, err := projectPathValue(path); err == nil {
+		path = p
+	}
+	h.stateMu.Lock()
+	h.wantedKeys()[strings.ToLower(filepath.Clean(path))] = true
+	h.stateMu.Unlock()
+	h.Wake()
+}
+
+// Callers hold stateMu.
+func (h *engineHost) wantedKeys() map[string]bool {
+	if h.wanted == nil {
+		h.wanted = map[string]bool{}
+	}
+	return h.wanted
+}
+
 func (h *engineHost) include(ctx context.Context, key string, entry projectEntry) {
 	if p := h.projects[key]; p != nil {
 		p.entry = entry
@@ -296,9 +375,6 @@ func (h *engineHost) enter(ctx context.Context, key string, entry projectEntry) 
 	if err != nil {
 		return nil, err
 	}
-	if err := h.resetColdStart(ctx, entry.Path); err != nil {
-		return nil, errors.Join(err, close())
-	}
 	deps.ForwardChat = func(ctx context.Context, chat, turn int64, target, text string) (engine.ForwardedChat, error) {
 		return h.forwardChat(ctx, entry, deps.Store, chat, turn, target, text)
 	}
@@ -346,6 +422,9 @@ func (h *engineHost) forwardChat(ctx context.Context, entry projectEntry, s *sto
 	}
 	h.stateMu.Lock()
 	status := h.states[strings.ToLower(path)].Status
+	if status == "idle" || status == "preparing" {
+		h.wantedKeys()[strings.ToLower(path)], status = true, "running" // The Wake after opening prepares it.
+	}
 	h.stateMu.Unlock()
 	if status != "running" {
 		return opened, errForwardNotRunning
@@ -438,6 +517,25 @@ func (h *engineHost) record(key string, entry projectEntry, status, reason strin
 	}
 	row.Name, row.Path, row.Status, row.Reason = entry.Name, entry.Path, status, reason
 	h.states[key] = row
+}
+
+// Cold start progress (total 0 = reading settings). Each write is also the console readiness wait's progress notice;
+// writeStateLocked replaces the whole file, so the completion write clears it.
+func (h *engineHost) writePreparing(done, total int) {
+	if h.coldStart == 0 {
+		return
+	}
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	root := filepath.Dir(h.home)
+	state, err := readRunState(root)
+	if err == nil {
+		state["preparing"], _ = json.Marshal(map[string]int{"done": done, "total": total})
+		err = writeChildState(root, state)
+	}
+	if err != nil {
+		h.logger.Warn("write preparing progress", "error", err)
+	}
 }
 
 func (h *engineHost) writeStateLocked() error {

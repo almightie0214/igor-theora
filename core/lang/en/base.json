@@ -33,6 +33,7 @@
   "실행 중": "Running",
   "내보내는 중": "Detaching",
   "맡지 못함": "Unavailable",
+  "쓸 때 준비": "Prepared on first use",
   "막힘": "Blocked",
   "대기": "Waiting",
   "완료": "Done",

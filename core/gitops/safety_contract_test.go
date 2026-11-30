@@ -76,7 +76,7 @@ func checkConfiguredUpstream(t *testing.T, r *Repo, dir string) {
 		t.Fatalf("complete upstream %q %v %v", remote, ok, err)
 	}
 	gitTest(t, dir, "update-ref", "-d", "refs/remotes/origin/main")
-	if _, ok, err := r.Upstream(ctx, "main"); err == nil || ok {
+	if _, ok, err := r.Upstream(ctx, "main"); err != nil || ok {
 		t.Fatalf("upstream without a tracking ref reported complete: %v %v", ok, err)
 	}
 	gitTest(t, dir, "config", "--unset", "branch.main.remote")

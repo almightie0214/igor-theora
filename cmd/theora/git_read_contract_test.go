@@ -278,8 +278,8 @@ func runUpstreamRepo(t *testing.T, mode string) string {
 	return dir
 }
 
-// The entry decides what an upstream state means for the run: refuse an incomplete one before asking
-// gh, and hand a complete one to the issue host. The Git work under both is core/gitops' own.
+// The entry decides what an upstream state means for the run: an incomplete one continues on the local
+// branch without asking gh, and a complete one goes to the issue host. The Git work under both is core/gitops' own.
 func checkUpstreamEntry(t *testing.T) {
 	for _, mode := range []string{"incomplete", "complete"} {
 		t.Run(mode, func(t *testing.T) {
@@ -288,15 +288,15 @@ func checkUpstreamEntry(t *testing.T) {
 			checks := 0
 			deps, reason, err := assembleProjectDeps(contractContext(t), config.Default(dir, config.DefaultRoles(dir)), discardLogger(), nil, func() *fileProvider {
 				return newFileProvider(dir, discardLogger())
-			}, nil, func(context.Context, string) error { checks++; return nil })
+			}, nil, nil, func(context.Context, string) error { checks++; return nil })
 			if mode == "complete" {
 				if err != nil || reason != "" || checks != 1 || deps.Hosting != (gitops.GitHub{ProjectPath: dir}) {
 					t.Fatal("complete upstream", err, reason, checks, deps.Hosting)
 				}
-			} else if !errors.Is(err, errRunUpstreamIncomplete) || reason != "" || checks != 0 {
-				t.Fatal("incomplete upstream", err, reason, checks)
-			} else if _, statErr := os.Stat(filepath.Join(dir, ".theora", "origin.git")); !errors.Is(statErr, os.ErrNotExist) {
-				t.Fatal("an incomplete user upstream created a local origin", statErr)
+			} else if err != nil || reason != "not_github" || checks != 0 || deps.Hosting != nil {
+				t.Fatal("incomplete upstream must continue locally", err, reason, checks, deps.Hosting)
+			} else if _, statErr := os.Stat(filepath.Join(dir, ".theora", "origin.git")); statErr != nil {
+				t.Fatal("an incomplete user upstream did not continue on a local origin", statErr)
 			}
 		})
 	}
