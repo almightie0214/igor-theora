@@ -7,7 +7,7 @@ import { HeaderServices } from '../../header/HeaderServices';
 import { Shell } from '../../shell/Shell';
 import { aggregate, fixture } from './charts/testData';
 import type { UsageAnalysisData } from './charts';
-import type { QuotaAccount } from './QuotaAccounts';
+import type { QuotaAccount } from './UsagePanel';
 import route from './route';
 
 export const range = 'from=2026-01-01T00%3A00%3A00Z&to=2026-01-05T00%3A00%3A00Z&zone=UTC&by=model&bucket=day&project=all';

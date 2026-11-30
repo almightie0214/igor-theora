@@ -9,6 +9,7 @@ import { EngineControl, engineLabel, engineProjects, workingProjects, workItem, 
 export type SharedEngineHost = {
   control: EngineControl;
   openStopConfirm: () => void;
+  openDetails: () => void;
 };
 export const SharedEngineHostContext = createContext<SharedEngineHost | null>(null);
 

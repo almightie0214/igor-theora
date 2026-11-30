@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { t } from '../../app/language';
 import { useApi } from '../../data';
-import type { QuotaAccount } from './QuotaAccounts';
+import type { QuotaAccount } from './UsagePanel';
 
 export function useQuotaRefresh(rows: readonly QuotaAccount[] | undefined, visible: boolean, engine?: string) {
   const api = useApi(), pendingAt = useRef(0), refreshSeq = useRef(0), entered = useRef(false), alive = useRef(false);

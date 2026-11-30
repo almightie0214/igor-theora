@@ -1,36 +1,44 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { t } from '../../app/language';
 import { ConsoleDataContext, useDataSelector } from '../../data';
-import { SmallLabelButton } from '../../parts/controls';
-import { judgeBudget } from './charts/JudgeUsageSection';
-import { keyCredits, quotaName, stamp } from './charts/time';
+import { quotaCredits, quotaWindowView } from './charts/time';
 import { quotaObservation } from './quotaObservation';
 import { useQuotaRefresh } from './useQuotaRefresh';
-import { QuotaAccounts, type QuotaAccount } from './QuotaAccounts';
 import { useUsageHome, useUsageRead } from './useUsageRead';
-import type { JudgeUsage, UsageProviderInfo } from './charts';
+import type { UsageProviderInfo, UsageQuota } from './charts';
 import './charts/usage-charts.css';
 import './usage.css';
 
-type UsagePanelSnapshot = {
+export type QuotaAccount = UsageQuota & {
+  key: string; rank: number; name?: string; connected: boolean; tracked?: boolean;
+  state?: string; reason?: string; until?: string;
+};
+
+/** One provider row of the side menu: the active account, or the first one. */
+export type ProviderLine = {
+  provider: string;
+  name: string;
+  label: string;
+  value: string;
+  /** The tightest window's use; absent when the account has no limit window. */
+  percent?: number;
+  issue?: string;
+};
+
+export type UsageMenuState = {
   engine?: string;
-  judge?: JudgeUsage;
-  providers: readonly UsageProviderInfo[];
-  data?: readonly QuotaAccount[];
-  rows: readonly QuotaAccount[];
-  chosen?: QuotaAccount;
+  lines: readonly ProviderLine[];
+  known: boolean;
   refreshPending: boolean;
   error?: string;
   readBusy: boolean;
-  now: number;
-  choose: (key: string) => void;
   retryRead: () => void;
 };
 
 class SummaryStore {
   private value = '';
-  private snapshot: UsagePanelSnapshot | null = null;
+  private snapshot: UsageMenuState | null = null;
   private openSurfaces = new Set<symbol>();
   private listeners = new Set<() => void>();
   private stateListeners = new Set<() => void>();
@@ -55,7 +63,7 @@ class SummaryStore {
     this.value = next;
     this.listeners.forEach(listener => listener());
   }
-  setState(next: UsagePanelSnapshot) {
+  setState(next: UsageMenuState) {
     this.snapshot = next;
     this.stateListeners.forEach(listener => listener());
   }
@@ -77,6 +85,17 @@ export function useUsageSummary() {
   return useSyncExternalStore(summaryStore.subscribe, summaryStore.getSnapshot, summaryStore.getSnapshot);
 }
 
+/** Usage rows for the side menu. While `open`, the quota refresh rule runs as it did for the old panel. */
+export function useUsageMenu(open: boolean) {
+  const summaryStore = useContext(SummaryContext);
+  const [surfaceId] = useState(() => Symbol('usage-menu'));
+  useEffect(() => {
+    summaryStore.setSurfaceOpen(surfaceId, open);
+    return () => summaryStore.setSurfaceOpen(surfaceId, false);
+  }, [summaryStore, surfaceId, open]);
+  return useSyncExternalStore(summaryStore.subscribeState, summaryStore.getState, summaryStore.getState);
+}
+
 export function UsagePanelProvider({ children }: { children: ReactNode }) {
   const store = useContext(ConsoleDataContext);
   const [summaryStore] = useState(() => new SummaryStore());
@@ -88,55 +107,35 @@ export function UsagePanelProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function UsagePanelBody({ active }: { active: boolean }) {
-  const summaryStore = useContext(SummaryContext);
-  const [surfaceId] = useState(() => Symbol('usage-panel-body'));
-  useEffect(() => {
-    summaryStore.setSurfaceOpen(surfaceId, active);
-    return () => summaryStore.setSurfaceOpen(surfaceId, false);
-  }, [summaryStore, surfaceId, active]);
-  const state = useSyncExternalStore(summaryStore.subscribeState, summaryStore.getState, summaryStore.getState);
-  if (!state) return null;
-  return (
-    <div className="usage-panel-body">
-      <PanelStatus stopped={state.engine === 'stopped'} pending={state.refreshPending} error={state.error}
-        loading={!state.data && state.readBusy} empty={!!state.data && !state.rows.length} retry={state.retryRead} />
-      <QuotaAccounts rows={state.rows} choice={state.chosen?.key} choose={state.choose} now={state.now} providers={state.providers} error={state.error} />
-      <JudgeLine judge={state.judge} />
-    </div>
-  );
+export function providerLines(rows: readonly QuotaAccount[], providers: readonly UsageProviderInfo[], now: number): ProviderLine[] {
+  const ranked = [...rows].sort((a, b) => a.rank - b.rank);
+  return [...new Set(ranked.map(row => row.provider))].map(provider => {
+    const own = ranked.filter(row => row.provider === provider);
+    const row = own.find(item => item.state === 'active') ?? own[0];
+    const name = providers.find(item => item.id === provider)?.name || provider;
+    const top = [...(row.windows ?? [])].sort((a, b) => b.used_percent - a.used_percent)[0];
+    const observation = quotaObservation(row);
+    const issue = observation ? `${t('조회 실패')} · ${observation.error}` : undefined;
+    if (top) {
+      const view = quotaWindowView(top, now);
+      return { provider, name, label: `${name} · ${view.label}`, value: `${view.roundedPercent} · ${view.resetRelative}`, percent: top.used_percent, issue };
+    }
+    const credits = row.credits == null ? '' : String(row.credits).trim();
+    if (credits) return { provider, name, label: `${name} · ${t('잔액')}`, value: quotaCredits(credits), issue };
+    return { provider, name, label: name, value: t('한도 정보 없음'), issue };
+  });
 }
 
-function chosenAccount(rows: readonly QuotaAccount[], choice: string) {
-  return rows.find(row => row.key === choice) || rows.find(row => row.provider === choice && row.state === 'active') || rows.find(row => row.provider === choice) || rows[0];
+/** Closed-row text: the provider with the tightest limit, then read state. */
+export function usageSummary(lines: readonly ProviderLine[], status: { known: boolean; busy: boolean; error?: string }) {
+  const tightest = lines.filter(line => line.percent !== undefined).sort((a, b) => b.percent! - a.percent!)[0];
+  return [
+    status.known && tightest ? `${tightest.name} ${Math.round(tightest.percent!)}%` : '',
+    status.error || lines.some(line => line.issue) ? t('조회 실패') : '',
+    status.busy ? t('조회 중') : '',
+  ].filter(Boolean).join(' · ');
 }
-function accountSummary(chosen: QuotaAccount | undefined, providers: readonly UsageProviderInfo[]) {
-  if (!chosen) return t('연결된 계정 없음');
-  const top = [...(chosen.windows ?? [])].sort((a, b) => b.used_percent - a.used_percent)[0];
-  const value = top ? `${Math.round(top.used_percent)}% · ${top.label_text || top.label}` : chosen.kind === 'api_key' ? keyCredits(chosen.credits) : t('한도 정보 없음');
-  return `${providers.find(provider => provider.id === chosen.provider)?.name || chosen.provider} · ${quotaName(chosen.name, chosen.key) || t('계정 {0}', chosen.rank)} · ${value}`;
-}
-function panelSummary(chosen: QuotaAccount | undefined, providers: readonly UsageProviderInfo[], status: { known: boolean; busy: boolean; error?: string }) {
-  if (!status.known && !status.error) return status.busy ? t('조회 중') : t('미확인');
-  const value = status.known ? accountSummary(chosen, providers) : t('미확인');
-  const observation = quotaObservation(chosen, status.error);
-  const issue = observation ? `${t('조회 실패')} · ${observation.at ? t('마지막 확인 {0}', stamp(observation.at)) : t('관측 없음')} · ${observation.error}` : '';
-  return [value, issue, status.busy ? t('조회 중…') : ''].filter(Boolean).join(' · ');
-}
-function JudgeLine({ judge }: { judge?: JudgeUsage }) {
-  if (!judge) return null;
-  const url = /^https?:\/\//i.test(judge.url ?? '') ? judge.url : '';
-  return <section><h3>Jev · {t(judge.status)}</h3><p>{judgeBudget(judge)}</p>
-    {url && <a href={url} target="_blank" rel="noopener noreferrer">{t('TypeSafe 콘솔')}</a>}</section>;
-}
-function PanelStatus({ stopped, pending, error, loading, empty, retry }: {
-  stopped: boolean; pending: boolean; error?: string; loading: boolean; empty: boolean; retry: () => void;
-}) {
-  return <>{stopped ? <p role="status">{t('엔진 정지')}</p> : pending ? <p role="status">{t('조회 중…')}</p> : null}
-    {error && <p role="alert">{error}<SmallLabelButton onPress={retry}>{t('다시 시도')}</SmallLabelButton></p>}
-    {loading && <p role="status">{t('불러오는 중…')}</p>}
-    {empty && <p>{t('연결된 계정 없음')} · <a href="/settings/accounts">{t('계정 연결 설정')}</a></p>}</>;
-}
+
 function useQuotaRevision(): string {
   return useDataSelector(state => JSON.stringify([
     state.currentBase,
@@ -146,30 +145,28 @@ function useQuotaRevision(): string {
       .map(([id, signal]) => [id, signal.tables.quotas ?? 0, signal.tables.login ?? 0]),
   ]));
 }
-function useQuotaState(panelVisible: boolean, summaryStore: SummaryStore) {
+function useQuotaState(panelVisible: boolean, summaryStore: SummaryStore, now: number) {
   const documentVisible = useDataSelector(state => state.visible);
   const currentProject = useDataSelector(state => state.currentProject);
-  const { engine, judge, providers } = useUsageHome();
+  const { engine, providers } = useUsageHome();
   const readVisible = documentVisible && Boolean(currentProject);
   const revision = useQuotaRevision(), [retry, setRetry] = useState(0);
   const read = useUsageRead<readonly QuotaAccount[]>('/api/quotas', revision + ':' + retry, readVisible);
-  const [choice, setChoice] = useState(() => { try { return localStorage.getItem('quota') || ''; } catch { return ''; } });
   const data = Array.isArray(read.data) ? read.data : undefined;
-  const rows = (data ?? []).filter(row => row.connected), chosen = chosenAccount(rows, choice);
+  const lines = useMemo(() => providerLines((data ?? []).filter(row => row.connected), providers, now), [data, providers, now]);
   const refresh = useQuotaRefresh(data, panelVisible, engine);
   const status = { known: data !== undefined, busy: readVisible && (read.busy || (panelVisible && refresh.pending)), error: read.error || refresh.error };
-  const summary = readVisible || data !== undefined || status.error ? panelSummary(chosen, providers, status) : '';
+  const summary = readVisible || data !== undefined || status.error ? usageSummary(lines, status) : '';
   useEffect(() => { summaryStore.set(summary); }, [summary, summaryStore]);
-  const choose = useCallback((key: string) => { setChoice(key); try { localStorage.setItem('quota', key); } catch { /* Page selection remains usable. */ } }, []);
   const retryRead = useCallback(() => { if (read.error) setRetry(value => value + 1); else refresh.retry(); }, [read.error, refresh]);
-  return { engine, judge, providers, data, rows, chosen, refresh, read, status, choose, retryRead };
+  return { engine, data, lines, refresh, read, status, retryRead };
 }
 function UsageQuotaOwner({ summaryStore }: { summaryStore: SummaryStore }) {
   const documentVisible = useDataSelector(state => state.visible);
   const panelOpen = useSyncExternalStore(summaryStore.subscribeOpen, summaryStore.isAnyOpen, summaryStore.isAnyOpen);
   const panelVisible = panelOpen && documentVisible;
   const [now, setNow] = useState(Date.now);
-  const { engine, judge, providers, data, rows, chosen, refresh, read, status, choose, retryRead } = useQuotaState(panelVisible, summaryStore);
+  const { engine, data, lines, refresh, read, status, retryRead } = useQuotaState(panelVisible, summaryStore, now);
   useEffect(() => {
     if (!panelVisible) return;
     const timer = setInterval(() => setNow(Date.now()), 60000);
@@ -177,10 +174,9 @@ function UsageQuotaOwner({ summaryStore }: { summaryStore: SummaryStore }) {
   }, [panelVisible]);
   useLayoutEffect(() => {
     summaryStore.setState({
-      engine, judge, providers, data, rows, chosen,
-      refreshPending: refresh.pending, error: status.error, readBusy: read.busy,
-      now, choose, retryRead,
+      engine, lines, known: data !== undefined,
+      refreshPending: refresh.pending, error: status.error, readBusy: read.busy, retryRead,
     });
-  }, [summaryStore, engine, judge, providers, data, rows, chosen, refresh.pending, status.error, read.busy, now, choose, retryRead]);
+  }, [summaryStore, engine, lines, data, refresh.pending, status.error, read.busy, retryRead]);
   return null;
 }

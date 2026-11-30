@@ -451,12 +451,23 @@ function SideMenuThemeHarness() {
   );
 }
 
+const sideTrigger = () => within(screen.getByRole('navigation', { name: '탐색' })).getByRole('button', { name: /엔진|상태 확인 불가/ });
+const sideMenuOpen = () => sideTrigger().getAttribute('aria-expanded') === 'true';
+// happy-dom has no hit testing, so menu rows are activated the way the keyboard does it: a synthesized click.
+const press = (row: HTMLElement) => act(() => { fireEvent.click(row); });
 async function openSideThemeMenu(user: ReturnType<typeof userEvent.setup>) {
-  const nav = screen.getByRole('navigation', { name: '탐색' });
-  await user.click(within(nav).getByRole('button', { name: /엔진|상태 확인 불가/ }));
-  const menu = await screen.findByRole('dialog', { name: '메뉴' });
-  await user.click(within(menu).getByRole('button', { name: /^테마/ }));
-  return menu;
+  const opener = sideTrigger();
+  await user.click(opener);
+  await waitFor(() => expect(sideMenuOpen()).toBe(true));
+  const row = within(document.getElementById(opener.getAttribute('aria-controls')!)!).getByRole('menuitem', { name: /^테마(?! 수정)/ });
+  press(row);
+  await waitFor(() => expect(row.getAttribute('aria-expanded')).toBe('true'));
+  return document.getElementById(row.getAttribute('aria-controls')!)!;
+}
+async function closeSideMenu(user: ReturnType<typeof userEvent.setup>) {
+  await user.keyboard('{Escape}');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(sideMenuOpen()).toBe(false));
 }
 
 it('restores saved preview, keeps SideMenu open, and reverts color drafts when switch fails', async () => {
@@ -494,21 +505,20 @@ it('restores saved preview, keeps SideMenu open, and reverts color drafts when s
   expect(nameInput.value).toBe('실패 복원');
   expect(screen.getByRole('alert').textContent).toContain('disk full');
 
-  // Name flush failure triggered from SideMenu theme subview restores light preview, keeps SideMenu open,
-  // and exposes the save failure reason + retry button inside the menu dialog.
+  // Name flush failure triggered from the SideMenu theme sub-menu restores light preview, keeps SideMenu open,
+  // and exposes the save failure reason + retry row inside the sub-menu.
   const menu = await openSideThemeMenu(user);
-  const menuDark = within(menu).getByRole('button', { name: '기본 다크' });
+  const menuDark = within(menu).getByRole('menuitemradio', { name: '기본 다크' });
   fireEvent.change(nameInput, { target: { value: '메뉴 실패 이름' } });
   await user.hover(menuDark);
   expect(root().dataset.palette).toBe('dark');
-  await user.click(menuDark);
+  press(menuDark);
   expect(root().dataset.palette).toBe('light');
   expect(root().dataset.scheme).toBe('light');
-  expect(screen.getByRole('dialog', { name: '메뉴' })).toBeTruthy();
+  expect(sideMenuOpen()).toBe(true);
   expect(within(menu).getByRole('alert').textContent).toContain('disk full');
-  expect(within(menu).getByRole('button', { name: '다시 시도' })).toBeTruthy();
-  await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull());
+  expect(within(menu).getByRole('menuitem', { name: '다시 시도' })).toBeTruthy();
+  await closeSideMenu(user);
 
   // HSV flush failure restores saved theme and reverts the ColorControls input to saved hue.
   const p1 = await openPalette();
@@ -547,15 +557,15 @@ it('restores saved preview, keeps SideMenu open, and reverts color drafts when s
   // Direct theme-switch storage failure in SideMenu restores preview and keeps menu open without retry.
   failMode = 'theme';
   const menu2 = await openSideThemeMenu(user);
-  const menuDark2 = within(menu2).getByRole('button', { name: '기본 다크' });
+  const menuDark2 = within(menu2).getByRole('menuitemradio', { name: '기본 다크' });
   await user.hover(menuDark2);
   expect(root().dataset.palette).toBe('dark');
-  await user.click(menuDark2);
+  press(menuDark2);
   expect(root().dataset.palette).toBe('light');
   expect(root().dataset.scheme).toBe('light');
-  expect(screen.getByRole('dialog', { name: '메뉴' })).toBeTruthy();
+  expect(sideMenuOpen()).toBe(true);
   expect(within(menu2).getByRole('alert').textContent).toContain('disk full');
-  expect(within(menu2).queryByRole('button', { name: '다시 시도' })).toBeNull();
+  expect(within(menu2).queryByRole('menuitem', { name: '다시 시도' })).toBeNull();
 });
 
 it('blocks switch after blur-induced custom save failure on real click and shows retry inside SideMenu', async () => {
@@ -606,22 +616,22 @@ it('blocks switch after blur-induced custom save failure on real click and shows
   expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg']).toBe('#654321');
   expect(screen.queryAllByRole('alert')).toEqual([]);
 
-  // Real click on SideMenu trigger after editing 이름 blurs & fails customThemes; SideMenu theme subview must show error + retry.
+  // Real click on SideMenu trigger after editing 이름 blurs & fails customThemes; SideMenu theme sub-menu must show error + retry.
   await user.clear(nameInput); await user.type(nameInput, '메뉴 재시도 이름');
   failMode = 'custom';
   const menu = await openSideThemeMenu(user);
-  const menuDark = within(menu).getByRole('button', { name: '기본 다크' });
-  await user.click(menuDark);
+  const menuDark = within(menu).getByRole('menuitemradio', { name: '기본 다크' });
+  press(menuDark);
   expect(storage.data.get('theme')).toBe('custom-8');
   expect(root().dataset.palette).toBe('light');
-  expect(screen.getByRole('dialog', { name: '메뉴' })).toBeTruthy();
+  expect(sideMenuOpen()).toBe(true);
   expect(within(menu).getByRole('alert').textContent).toContain('QuotaExceededError');
   failMode = 'none';
-  await user.click(within(menu).getByRole('button', { name: '다시 시도' }));
+  press(within(menu).getByRole('menuitem', { name: '다시 시도' }));
   expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].name).toBe('메뉴 재시도 이름');
   expect(within(menu).queryByRole('alert')).toBeNull();
-  await user.click(menuDark);
+  press(menuDark);
   expect(storage.data.get('theme')).toBe('dark');
   expect(root().dataset.palette).toBe('dark');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull());
+  await waitFor(() => expect(sideMenuOpen()).toBe(false));
 });

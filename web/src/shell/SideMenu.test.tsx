@@ -1,6 +1,6 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { applyLanguage } from '../app/language';
 import { CurrentProjectContext } from '../app/navigation';
@@ -12,6 +12,10 @@ import { HeaderServices } from '../header/HeaderServices';
 import { Shell } from './Shell';
 
 const initialWidth = window.innerWidth;
+const providers = [
+  { id: 'codex', name: 'Codex' }, { id: 'claude', name: 'Claude' }, { id: 'gemini', name: 'Gemini' },
+  { id: 'coral', name: 'Coral' }, { id: 'hive', name: 'Hive' },
+];
 
 async function resizeTo(width: number) {
   await act(async () => {
@@ -20,20 +24,19 @@ async function resizeTo(width: number) {
   });
 }
 
+function account(provider: string, rank: number, extra: Record<string, unknown> = {}) {
+  return { key: `${provider}-${rank}`, rank, name: `${provider}${rank}@example.invalid`, provider, connected: true, state: 'active', observed_at: '2026-01-01T00:00:00Z', ...extra };
+}
+
 function defaultQuotas() {
+  const window = (label: string, used: number) => ({ label, used_percent: used, resets_at: '2099-01-01T00:00:00Z' });
   return [
-    {
-      key: 'codex',
-      rank: 1,
-      name: 'alpha@example.invalid',
-      provider: 'codex',
-      connected: true,
-      state: 'active',
-      plan: 'Pro',
-      credits: 0,
-      observed_at: '2026-01-01T00:00:00Z',
-      windows: [{ label: '5h', used_percent: 37, resets_at: '2099-01-01T00:00:00Z' }],
-    },
+    account('codex', 1, { windows: [window('5h', 37), window('1w', 12)] }),
+    account('codex', 2, { state: 'exhausted', windows: [window('5h', 99)] }),
+    account('claude', 1, { windows: [window('5h', 64)] }),
+    account('gemini', 1, { windows: [] }),
+    account('coral', 1, { kind: 'api_key', credits: '$34.14' }),
+    account('hive', 1, { windows: [window('1w', 8)] }),
   ];
 }
 
@@ -55,7 +58,10 @@ function mountSideMenu(options: {
       restarts: 0,
       last_exit: 0,
       pid: 42,
-      projects: [{ name: 'Alpha', status: 'running', observation: { background: [{ stage: 'wiki', run: 7 }] } }],
+      projects: [
+        { name: 'Alpha', status: 'running', observation: { background: [{ stage: 'wiki', run: 7 }] } },
+        { name: 'Beta', status: 'failed', reason: 'locked by another engine' },
+      ],
     },
     quotas = defaultQuotas(),
     width = 1440,
@@ -77,11 +83,7 @@ function mountSideMenu(options: {
   });
   const store = new ConsoleStore(api);
   const initial = base('A');
-  initial.sources[0].snapshot = {
-    ...initial.sources[0].snapshot,
-    engine,
-    providers: [{ id: 'codex', name: 'Codex' }],
-  };
+  initial.sources[0].snapshot = { ...initial.sources[0].snapshot, engine, providers };
   store.base(initial);
   store.setVisible(true);
 
@@ -97,6 +99,25 @@ function mountSideMenu(options: {
   const posts = () => calls.filter(call => call.init.method === 'POST');
   return { store, calls, posts, reloads: () => reloads, ...view };
 }
+
+const nav = () => screen.getByRole('navigation', { name: '탐색' });
+const trigger = (scope: HTMLElement = nav()) => within(scope).getByRole('button', { name: /^(?:엔진|상태 확인 불가|켜는 중|끄는 중)/ });
+const menuOf = (opener: HTMLElement) => document.getElementById(opener.getAttribute('aria-controls') ?? '') as HTMLElement;
+async function openMenu(user: ReturnType<typeof userEvent.setup>, opener = trigger()) {
+  await user.click(opener);
+  await waitFor(() => expect(opener.getAttribute('aria-expanded')).toBe('true'));
+  return menuOf(opener);
+}
+// happy-dom has no hit testing, so Astryx's press model cannot find the row under a released pointer.
+// Rows are activated the way the keyboard does it: a synthesized click.
+const press = (row: HTMLElement) => act(() => { fireEvent.click(row); });
+async function openSub(menu: HTMLElement, name: RegExp) {
+  const row = within(menu).getByRole('menuitem', { name });
+  press(row);
+  await waitFor(() => expect(row.getAttribute('aria-expanded')).toBe('true'));
+  return document.getElementById(row.getAttribute('aria-controls') ?? '') as HTMLElement;
+}
+const menuClosed = (opener: HTMLElement) => waitFor(() => expect(opener.getAttribute('aria-expanded')).toBe('false'));
 
 beforeEach(() => {
   applyThemeValue({ base: 'light', scheme: 'light', vars: {} });
@@ -114,88 +135,103 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   localStorage.clear();
   window.history.replaceState(null, '', '/');
   await resizeTo(initialWidth);
 });
 
-it('shows engine status and first quota in the closed footer button and exposes all seven menu groups when opened', async () => {
+it('shows the tightest provider without an account name and lists one row per provider, refreshing limits once on open', async () => {
   const user = userEvent.setup();
   const f = mountSideMenu();
-  const nav = screen.getByRole('navigation', { name: '탐색' });
 
-  const trigger = await within(nav).findByRole('button', { name: /엔진 실행 중 · Codex · al\*\*\*@example\.invalid · 37% · 5h/ });
-  expect(trigger.textContent).toContain('엔진 실행 중');
-  expect(trigger.textContent).toContain('37% · 5h');
+  // ① Closed row: engine state and the provider whose limit is tightest, never an account name.
+  const opener = await within(nav()).findByRole('button', { name: '엔진 실행 중 · Claude 64%' });
+  expect(opener.textContent).not.toContain('@example.invalid');
+  expect(opener.getAttribute('data-layout-focus')).toBe('side-menu');
   expect(f.calls.filter(call => call.path === '/api/quotas')).toHaveLength(1);
   expect(f.calls.filter(call => call.path === '/quota/refresh')).toHaveLength(0);
-  // Closed popover must not leak hidden fallback close buttons into <nav>.
-  expect(nav.querySelector('[data-astryx-popover-fallback-close]')).toBeNull();
 
-  await user.click(trigger);
-  const dialog = await screen.findByRole('dialog', { name: '메뉴' });
-  expect(dialog.querySelector('[data-astryx-popover-fallback-close]')).not.toBeNull();
+  // ⑤ Opening starts one limit refresh and no extra quota read.
+  const menu = await openMenu(user, opener);
   await waitFor(() => expect(f.calls.filter(call => call.path === '/quota/refresh')).toHaveLength(1));
   expect(f.calls.filter(call => call.path === '/api/quotas')).toHaveLength(1);
 
-  // ① Engine, Usage, Projects, Compare, Settings, Theme, Language are all present.
-  expect(within(dialog).getByRole('button', { name: '엔진 끄기' })).toBeTruthy();
-  expect(within(dialog).getByRole('button', { name: 'UI 재시작' })).toBeTruthy();
-  expect(within(dialog).getByText(/사서 · run 7/)).toBeTruthy();
-  expect(within(dialog).getByText(/37%/)).toBeTruthy();
-  expect(within(dialog).getByRole('link', { name: '사용량 자세히' }).getAttribute('href')).toBe('/usage');
-  expect(within(dialog).getByRole('link', { name: '프로젝트' }).getAttribute('href')).toBe('/projects');
-  expect(within(dialog).getByRole('link', { name: '비교' }).getAttribute('href')).toBe('/compare');
-  expect(within(dialog).getByRole('link', { name: '설정' }).getAttribute('href')).toBe('/settings');
-  expect(within(dialog).getByRole('button', { name: /테마/ })).toBeTruthy();
-  expect(within(dialog).getByRole('button', { name: /언어/ })).toBeTruthy();
+  // ④ One row per connected provider (active account, else the first), then 사용량 자세히 → /usage.
+  const usage = within(menu).getByRole('group', { name: '사용현황' });
+  const rows = within(usage).getAllByRole('menuitem').map(row => row.textContent);
+  expect(rows).toHaveLength(7);
+  expect(rows[0]).toMatch(/^Codex · 5h37% · /);
+  expect(rows[1]).toMatch(/^Claude · 5h64% · /);
+  expect(rows[2]).toBe('Gemini한도 정보 없음');
+  expect(rows[3]).toBe('Coral · 잔액$34.14');
+  expect(rows[4]).toMatch(/^Hive · 1w8% · /);
+  expect(rows[5]).toBe('조회 중…');
+  expect(menu.textContent).not.toContain('@example.invalid');
+  for (const label of ['엔진 끄기', 'UI 재시작', '엔진 자세히', '프로젝트', '비교', '설정']) {
+    expect(within(menu).getByRole('menuitem', { name: label })).toBeTruthy();
+  }
+  expect(within(menu).getByRole('menuitem', { name: '프로젝트' }).getAttribute('href')).toBe('/projects');
+  expect(within(menu).getByRole('menuitem', { name: /^테마(?! 수정)/ }).getAttribute('aria-haspopup')).toBe('menu');
+  expect(within(menu).getByRole('menuitem', { name: /^크기/ }).textContent).toBe('크기촘촘');
+  expect(within(menu).getByRole('menuitem', { name: /^언어/ }).textContent).toBe('언어한국어');
 
-  await user.click(within(dialog).getByRole('link', { name: '사용량 자세히' }));
+  const details = within(usage).getByRole('menuitem', { name: '사용량 자세히' });
+  expect(details.getAttribute('href')).toBe('/usage');
+  press(details);
   expect(location.pathname).toBe('/usage');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull());
+  await menuClosed(opener);
 });
 
-it('confirms engine stop once and explains blocked UI restart while engine start is pending', async () => {
+it('confirms engine stop once, shows the details window, and explains blocked UI restart while engine start is pending', async () => {
   const user = userEvent.setup();
   const startReply = deferred<Response>();
   const f = mountSideMenu({
     fetcher: async path => (path === '/engine/start' ? startReply.promise : Response.json({})),
   });
-  const nav = screen.getByRole('navigation', { name: '탐색' });
-  const trigger = () => within(nav).getByRole('button', { name: /엔진|켜는 중|끄는 중/ });
   const toasts = () => screen.getByRole('region', { name: '알림' });
 
-  // ② Engine stop requires confirmation and posts /engine/stop once.
-  await user.click(trigger());
-  const dialog = await screen.findByRole('dialog', { name: '메뉴' });
-  await user.click(within(dialog).getByRole('button', { name: '엔진 끄기' }));
-  expect(f.posts().filter(call => call.path === '/engine/stop')).toHaveLength(0);
+  // ③ 엔진 자세히 opens a small window with the pid line and the project the engine could not take.
+  press(within(await openMenu(user)).getByRole('menuitem', { name: '엔진 자세히' }));
+  const details = await screen.findByRole('dialog', { name: '엔진 자세히' });
+  expect(details.textContent).toContain('pid 42');
+  expect(details.textContent).toContain('Beta · 맡지 못함 · locked by another engine');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '엔진 자세히' })).toBeNull());
 
+  // ② Engine stop requires confirmation and posts /engine/stop once.
+  press(within(await openMenu(user)).getByRole('menuitem', { name: '엔진 끄기' }));
+  expect(f.posts().filter(call => call.path === '/engine/stop')).toHaveLength(0);
   const confirmDialog = await screen.findByRole('dialog', { name: '엔진 끄기' });
   await user.click(within(confirmDialog).getByRole('button', { name: '엔진 끄기' }));
   await waitFor(() => expect(f.posts().filter(call => call.path === '/engine/stop')).toHaveLength(1));
 
-  // Transition to stopped, start engine, then attempt UI restart while engine-start is pending.
   act(() => f.store.rows({ source: 'A', engine: { state: 'stopped' } }));
   await waitFor(() => expect(trigger().textContent).toContain('엔진 꺼짐'));
-
-  await user.click(trigger());
-  await user.click(within(await screen.findByRole('dialog', { name: '메뉴' })).getByRole('button', { name: '엔진 켜기' }));
+  const stoppedMenu = await openMenu(user);
+  const start = within(stoppedMenu).getByRole('menuitem', { name: /^엔진 켜기/ });
+  expect(start.textContent).toContain('엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.');
+  press(start);
   expect(f.posts().map(call => call.path)).toEqual(['/quota/refresh', '/engine/stop', '/engine/start']);
   expect(trigger().textContent).toContain('켜는 중…');
 
-  await user.click(trigger());
-  const whileStarting = await screen.findByRole('dialog', { name: '메뉴' });
-  expect(within(whileStarting).getByRole('button', { name: '켜는 중…' }).getAttribute('aria-disabled')).toBe('true');
-  await user.click(within(whileStarting).getByRole('button', { name: 'UI 재시작' }));
+  const whileStarting = await openMenu(user);
+  expect(within(whileStarting).getByRole('menuitem', { name: /^켜는 중…/ }).getAttribute('aria-disabled')).toBe('true');
+  press(within(whileStarting).getByRole('menuitem', { name: 'UI 재시작' }));
   expect(f.posts().filter(call => call.path === '/ui/restart')).toHaveLength(0);
-  const conflict = within(toasts()).getByRole('alert');
-  expect(conflict.textContent).toContain('엔진 켜기 진행 중에는 UI 재시작 동작을 실행할 수 없습니다.');
+  expect(within(toasts()).getByRole('alert').textContent).toContain('엔진 켜기 진행 중에는 UI 재시작 동작을 실행할 수 없습니다.');
 
   await act(async () => startReply.resolve(Response.json({})));
   act(() => f.store.rows({ source: 'A', engine: { state: 'running' } }));
   expect(trigger().textContent).toContain('엔진 실행 중');
-  expect(within(toasts()).getByRole('alert').textContent).toContain('엔진 켜기 진행 중에는 UI 재시작 동작을 실행할 수 없습니다.');
+});
+
+it('shows 상태 확인 불가 as a disabled engine row when the engine cannot be read', async () => {
+  const user = userEvent.setup();
+  mountSideMenu({ engine: { error: 'engine unreachable' } });
+  const menu = await openMenu(user, await within(nav()).findByRole('button', { name: /^상태 확인 불가/ }));
+  expect(within(menu).getByRole('menuitem', { name: '상태 확인 불가' }).getAttribute('aria-disabled')).toBe('true');
+  expect(within(menu).queryByRole('menuitem', { name: '엔진 끄기' })).toBeNull();
 });
 
 it('confirms language change while editing, preserves draft on Escape, and sends one request on confirm', async () => {
@@ -205,21 +241,18 @@ it('confirms language change while editing, preserves draft on Escape, and sends
     fetcher: async path => (path === '/settings/language' ? response.promise : Response.json({})),
     children: <main><textarea aria-label="작성" /></main>,
   });
-  const nav = screen.getByRole('navigation', { name: '탐색' });
   const field = screen.getByRole('textbox', { name: '작성' }) as HTMLTextAreaElement;
   await user.type(field, '남길 글');
   field.setSelectionRange(1, 3, 'backward');
 
   const pickEnglish = async () => {
-    await user.click(within(nav).getByRole('button', { name: /엔진 실행 중/ }));
-    const dialog = await screen.findByRole('dialog', { name: '메뉴' });
-    await user.click(within(dialog).getByRole('button', { name: /언어/ }));
-    expect(within(dialog).getAllByRole('menuitemradio')).toHaveLength(5);
-    expect(within(dialog).getByRole('menuitemradio', { name: '한국어' }).getAttribute('aria-checked')).toBe('true');
-    await user.click(within(dialog).getByRole('menuitemradio', { name: 'English' }));
+    const languages = await openSub(await openMenu(user), /^언어/);
+    expect(within(languages).getAllByRole('menuitemradio')).toHaveLength(5);
+    expect(within(languages).getByRole('menuitemradio', { name: '한국어' }).getAttribute('aria-checked')).toBe('true');
+    press(within(languages).getByRole('menuitemradio', { name: 'English' }));
   };
 
-  // ③ Dirty edit requires confirmation; Escape cancels without POST and keeps draft + selection.
+  // ⑥ Dirty edit requires confirmation; Escape cancels without POST and keeps draft + selection.
   await pickEnglish();
   expect(await screen.findByRole('dialog', { name: '언어 변경' })).toBeTruthy();
   await user.keyboard('{Escape}');
@@ -239,107 +272,78 @@ it('confirms language change while editing, preserves draft on Escape, and sends
   await waitFor(() => expect(f.reloads()).toBe(1));
 });
 
-it('navigates language items with Arrow, Home and End keys, dismisses on Escape without posting, and selects with Enter', async () => {
-  const user = userEvent.setup();
-  const response = deferred<Response>();
-  const f = mountSideMenu({
-    fetcher: async path => (path === '/settings/language' ? response.promise : Response.json({})),
-  });
-  const nav = screen.getByRole('navigation', { name: '탐색' });
-  const trigger = () => within(nav).getByRole('button', { name: /엔진 실행 중/ });
-
-  await user.click(trigger());
-  const dialog = await screen.findByRole('dialog', { name: '메뉴' });
-  await user.click(within(dialog).getByRole('button', { name: /언어/ }));
-
-  // Tab moves from Back into the React Aria menu at 한국어, then Arrow/End/Home navigate items.
-  await user.tab();
-  expect(document.activeElement).toBe(within(dialog).getByRole('menuitemradio', { name: '한국어' }));
-  await user.keyboard('{ArrowDown}');
-  expect(document.activeElement).toBe(within(dialog).getByRole('menuitemradio', { name: 'English' }));
-  await user.keyboard('{End}');
-  expect(document.activeElement).toBe(within(dialog).getByRole('menuitemradio', { name: '繁體中文' }));
-  await user.keyboard('{Home}');
-  expect(document.activeElement).toBe(within(dialog).getByRole('menuitemradio', { name: '한국어' }));
-
-  // Escape closes the menu without posting and returns focus to the menu trigger.
-  await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull());
-  await waitFor(() => expect(document.activeElement).toBe(trigger()));
-  expect(f.posts().filter(call => call.path === '/settings/language')).toHaveLength(0);
-
-  // Reopen, move to English with ArrowDown, and confirm with Enter -> single POST + reload after ack.
-  await user.click(trigger());
-  const reopened = await screen.findByRole('dialog', { name: '메뉴' });
-  await user.click(within(reopened).getByRole('button', { name: /언어/ }));
-  await user.tab();
-  await user.keyboard('{ArrowDown}{Enter}');
-  const langPosts = f.posts().filter(call => call.path === '/settings/language');
-  expect(langPosts.map(call => [call.path, JSON.parse(String(call.init.body))])).toEqual([['/settings/language', { language: 'en' }]]);
-  expect(f.reloads()).toBe(0);
-  await act(async () => response.resolve(Response.json({})));
-  await waitFor(() => expect(f.reloads()).toBe(1));
-});
-
-it('updates data-palette when picking a theme and restores preview when dismissing without selection', async () => {
+it('previews a focused theme, restores it when the sub-menu closes unpicked, and picks with one click', async () => {
   const user = userEvent.setup();
   mountSideMenu();
-  const nav = screen.getByRole('navigation', { name: '탐색' });
-  const trigger = () => within(nav).getByRole('button', { name: /엔진 실행 중/ });
+  const opener = trigger();
 
-  // Preview a theme then back out without selecting -> data-palette stays light.
-  await user.click(trigger());
-  const dialog = await screen.findByRole('dialog', { name: '메뉴' });
-  await user.click(within(dialog).getByRole('button', { name: /테마/ }));
-  const darkCard = within(dialog).getByRole('button', { name: '기본 다크' });
-  await user.hover(darkCard);
+  const themes = await openSub(await openMenu(user, opener), /^테마(?! 수정)/);
+  expect(within(themes).getByRole('menuitem', { name: '테마 수정' }).getAttribute('href')).toBe('/settings/theme');
+  act(() => within(themes).getByRole('menuitemradio', { name: '기본 다크' }).focus());
   expect(document.documentElement.dataset.palette).toBe('dark');
-  await user.click(within(dialog).getByRole('button', { name: '뒤로' }));
+  await user.keyboard('{Escape}');
+  expect(document.documentElement.dataset.palette).toBe('light');
+  await user.keyboard('{Escape}');
+  await menuClosed(opener);
   expect(document.documentElement.dataset.palette).toBe('light');
 
-  // ④ Selecting a theme updates data-palette, data-scheme, and localStorage and closes the menu.
-  await user.click(within(dialog).getByRole('button', { name: /테마/ }));
-  await user.click(within(dialog).getByRole('button', { name: '기본 다크' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull());
+  const again = await openSub(await openMenu(user, opener), /^테마(?! 수정)/);
+  press(within(again).getByRole('menuitemradio', { name: '기본 다크' }));
+  await menuClosed(opener);
   expect(document.documentElement.dataset).toMatchObject({ palette: 'dark', scheme: 'dark' });
   expect(localStorage.getItem('theme')).toBe('dark');
+});
+
+it('stores the chosen text size on <html>, and keeps it for this page only when storage refuses', async () => {
+  const user = userEvent.setup();
+  mountSideMenu();
+  const opener = trigger();
+  expect(document.documentElement.hasAttribute('data-text-size')).toBe(false);
+
+  const sizes = await openSub(await openMenu(user, opener), /^크기/);
+  expect(within(sizes).getByRole('menuitemradio', { name: '촘촘' }).getAttribute('aria-checked')).toBe('true');
+  press(within(sizes).getByRole('menuitemradio', { name: '넉넉' }));
+  await menuClosed(opener);
+  expect(document.documentElement.dataset.textSize).toBe('roomy');
+  expect(localStorage.getItem('shell:text-size')).toBe('roomy');
+
+  const denied = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => { throw new Error('denied'); });
+  const blocked = await openSub(await openMenu(user, opener), /^크기/);
+  press(within(blocked).getByRole('menuitemradio', { name: '촘촘' }));
+  expect(document.documentElement.hasAttribute('data-text-size')).toBe(false);
+  expect(localStorage.getItem('shell:text-size')).toBe('roomy');
+
+  denied.mockRestore();
+  const restored = await openSub(await openMenu(user, opener), /^크기/);
+  expect(within(restored).getByRole('menuitemradio', { name: '촘촘' }).getAttribute('aria-checked')).toBe('true');
+  press(within(restored).getByRole('menuitemradio', { name: '넉넉' }));
+  expect(localStorage.getItem('shell:text-size')).toBe('roomy');
+  expect(document.documentElement.dataset.textSize).toBe('roomy');
 });
 
 it('opens the same menu from the collapsed sidebar icon and returns focus to the trigger on Escape', async () => {
   const user = userEvent.setup();
   mountSideMenu();
-  const nav = screen.getByRole('navigation', { name: '탐색' });
 
-  await user.click(within(nav).getByRole('button', { name: '사이드바 접기' }));
-  const collapsedTrigger = await within(nav).findByRole('button', { name: /엔진 실행 중 · Codex · al\*\*\*@example\.invalid · 37% · 5h/ });
-  expect(collapsedTrigger.dataset.compact).toBe('true');
+  await user.click(within(nav()).getByRole('button', { name: '사이드바 접기' }));
+  const collapsed = await within(nav()).findByRole('button', { name: '엔진 실행 중 · Claude 64%' });
 
-  // ⑤ Open from collapsed rail, verify menu content, press Escape -> focus returns to trigger.
-  await user.click(collapsedTrigger);
-  const dialog = await screen.findByRole('dialog', { name: '메뉴' });
-  expect(within(dialog).getByRole('button', { name: '엔진 끄기' })).toBeTruthy();
-  expect(within(dialog).getByRole('link', { name: '사용량 자세히' })).toBeTruthy();
-  expect(within(dialog).getByRole('link', { name: '설정' })).toBeTruthy();
-  expect(within(dialog).getByRole('button', { name: /테마/ })).toBeTruthy();
-  expect(within(dialog).getByRole('button', { name: /언어/ })).toBeTruthy();
-
+  // ⑦ Open from the collapsed rail, then Escape returns focus to the trigger.
+  const menu = await openMenu(user, collapsed);
+  expect(within(menu).getByRole('menuitem', { name: '엔진 끄기' })).toBeTruthy();
+  expect(within(menu).getByRole('menuitem', { name: '사용량 자세히' })).toBeTruthy();
   await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull());
-  await waitFor(() => expect(document.activeElement).toBe(collapsedTrigger));
+  await menuClosed(collapsed);
+  await waitFor(() => expect(document.activeElement).toBe(collapsed));
 });
 
 it('keeps the bottom menu reachable inside the phone drawer and closes the drawer cleanly before engine stop confirmation', async () => {
   const user = userEvent.setup();
   const f = mountSideMenu({ width: 390 });
-  const toggle = screen.getByRole('button', { name: '탐색 열기' });
-
-  await user.click(toggle);
+  await user.click(screen.getByRole('button', { name: '탐색 열기' }));
   const drawer = await screen.findByRole('dialog', { name: '탐색' }) as HTMLDialogElement;
-  const trigger = await within(drawer).findByRole('button', { name: /엔진 실행 중 · Codex · al\*\*\*@example\.invalid · 37% · 5h/ });
-  await user.click(trigger);
-
-  const menu = await screen.findByRole('dialog', { name: '메뉴' });
-  await user.click(within(menu).getByRole('button', { name: '엔진 끄기' }));
+  const menu = await openMenu(user, await within(drawer).findByRole('button', { name: '엔진 실행 중 · Claude 64%' }));
+  press(within(menu).getByRole('menuitem', { name: '엔진 끄기' }));
   expect(drawer.open).toBe(false);
 
   const confirmDialog = await screen.findByRole('dialog', { name: '엔진 끄기' });
@@ -369,11 +373,8 @@ it('closes the phone drawer before UI restart so a later ui_page reload confirma
   await user.click(toggle);
   const drawer = await screen.findByRole('dialog', { name: '탐색' }) as HTMLDialogElement;
   expect(drawer.open).toBe(true);
-  const trigger = await within(drawer).findByRole('button', { name: /엔진 실행 중/ });
-  await user.click(trigger);
-
-  const menu = await screen.findByRole('dialog', { name: '메뉴' });
-  await user.click(within(menu).getByRole('button', { name: 'UI 재시작' }));
+  const menu = await openMenu(user, await within(drawer).findByRole('button', { name: /엔진 실행 중/ }));
+  press(within(menu).getByRole('menuitem', { name: 'UI 재시작' }));
   expect(drawer.open).toBe(false);
   expect(document.activeElement).toBe(toggle);
   await waitFor(() => expect(f.posts().filter(call => call.path === '/ui/restart')).toHaveLength(1));
@@ -398,7 +399,7 @@ it('closes the phone drawer before UI restart so a later ui_page reload confirma
   nextBase.sources[0].snapshot = {
     ...nextBase.sources[0].snapshot,
     engine: { state: 'running', revision: 'rev1', ui_revision: 'ui3', ui_page: 'page-3', restarts: 2, last_exit: 0, pid: 42 },
-    providers: [{ id: 'codex', name: 'Codex' }],
+    providers,
   };
   act(() => f.store.base(nextBase));
   const secondConfirm = await screen.findByRole('dialog', { name: '새로고침' });

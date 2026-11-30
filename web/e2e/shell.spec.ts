@@ -8,9 +8,9 @@ async function assertSelectedWarnBadge(page: Page, nav: Locator) {
     }
   });
   await nav.getByRole('button', { name: /엔진|상태 확인 불가/ }).click();
-  const menu = page.getByRole('dialog', { name: '메뉴' });
-  await menu.getByRole('button', { name: /^테마/ }).click();
-  await menu.getByRole('button', { name: '심해', exact: true }).click();
+  const menu = page.getByRole('menu', { name: /^(?:엔진|상태 확인 불가)/ });
+  await menu.getByRole('menuitem', { name: /^테마(?! 수정)/ }).click();
+  await menu.getByRole('menuitemradio', { name: '심해', exact: true }).click();
   await expect(menu).toBeHidden();
   const attention = nav.getByRole('link', { name: '답이 필요함 99' });
   await attention.click();
@@ -98,7 +98,7 @@ test('sidebar navigation opens screens, hands focus across phone drawer, persist
   await expect(page).toHaveURL(/\/inbox$/);
   await expect(inboxLink()).toHaveAttribute('aria-current', 'page');
   await navigation.getByRole('button', { name: /엔진|상태 확인 불가/ }).click();
-  await page.getByRole('dialog', { name: '메뉴' }).getByRole('link', { name: '사용량 자세히', exact: true }).click();
+  await page.getByRole('menu', { name: /^(?:엔진|상태 확인 불가)/ }).getByRole('menuitem', { name: '사용량 자세히', exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === '/usage');
   await expect(banner.getByRole('heading', { name: '사용량', exact: true })).toBeVisible();
   await page.goBack();
