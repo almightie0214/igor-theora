@@ -1,5 +1,34 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './test';
+
+async function assertSelectedWarnBadge(page: Page, nav: Locator) {
+  await page.evaluate(() => {
+    for (const key of ['--p-side-bg', '--p-side-line', '--p-nav-on-bg', '--p-nav-on-text', '--p-nav-on-line']) {
+      document.documentElement.style.removeProperty(key);
+    }
+  });
+  await page.getByRole('button', { name: /^테마$/ }).click();
+  const dialog = page.getByRole('dialog', { name: /^테마$/ });
+  await dialog.getByRole('button', { name: '심해', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const attention = nav.getByRole('link', { name: '답이 필요함 99' });
+  await attention.click();
+  await expect(attention).toHaveAttribute('aria-current', 'page');
+  const colors = await attention.evaluate(link => {
+    const badge = link.querySelector<HTMLElement>('.shell-rail-count[data-tone="warn"]')!;
+    const badgeStyle = getComputedStyle(badge);
+    return {
+      palette: document.documentElement.dataset.palette ?? '',
+      linkColor: getComputedStyle(link).color,
+      badgeColor: badgeStyle.color,
+      badgeBg: badgeStyle.backgroundColor,
+    };
+  });
+  expect(colors.palette).toBe('deep-sea');
+  expect(colors.linkColor).toBe('rgb(66, 134, 255)');
+  expect(colors.badgeColor).toBe('rgb(255, 255, 255)');
+  expect(colors.badgeBg).not.toBe('rgba(0, 0, 0, 0)');
+}
 
 async function mockCountedSidebar(page: Page) {
   await page.route('**/api/design*', route => route.fulfill({ json: { projects: [{ id: 'demo', name: 'Demo' }], chats: [] } }));
@@ -318,6 +347,7 @@ test('phone drawer opens GoalImport above top layer, applies sidebar theme parts
     expect(metric.aboveIconTop).toBe(true);
     expect(metric.insideNav).toBe(true);
   }
+  await assertSelectedWarnBadge(page, nav);
 
   // 3. Phone drawer opens GoalImport above an interactive non-inert page, accepts input, and restores focus on Escape.
   await page.setViewportSize({ width: 390, height: 844 });

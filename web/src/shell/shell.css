@@ -59,7 +59,7 @@
   background: var(--p-unread-bg); color: var(--p-unread-text);
   font-size: var(--fs-xs); line-height: 15px; font-weight: 600; font-variant-numeric: tabular-nums;
 }
-.shell-rail-count[data-tone=warn] { background: var(--color-warning-muted); color: var(--color-warning-text); }
+.shell-rail-count[data-tone=warn] { background: var(--color-warning-muted); color: var(--color-on-warning-muted); }
 .shell-rail-dot {
   position: absolute; top: -2px; right: -3px; width: 7px; height: 7px;
   border-radius: var(--r-full); background: var(--accent);
