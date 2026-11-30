@@ -31,6 +31,9 @@ function makeFixture(options?: {
   const withFinished = options?.withFinished ?? false;
   window.history.replaceState(null, '', options?.path ?? '/tasks?project=A');
   const calls: string[] = [];
+  // A Goal chat whose Goal is no longer in B's live open Goals: it has ended.
+  const endedChats = options?.withEndedChat
+    ? [{ project: 'B', id: 33, title: 'Shipped chat', goal: 'G-6', goal_seq: 6, goal_title: 'Beta shipped' }] : [];
   const api = new ApiClient(async path => {
     calls.push(path);
     if (path === '/api/projects') {
@@ -50,8 +53,7 @@ function makeFixture(options?: {
         chats: [
           { project: 'A', id: 11, title: 'Alpha design idea', pending_choice: withAttention ? 1 : 0 },
           { project: 'B', id: 22, title: 'Beta chat brainstorm' },
-          // A Goal chat whose Goal is no longer in B's live open Goals: it has ended.
-          ...(options?.withEndedChat ? [{ project: 'B', id: 33, title: 'Shipped chat', goal: 'G-6', goal_seq: 6, goal_title: 'Beta shipped' }] : []),
+          ...endedChats,
         ],
       });
     }
