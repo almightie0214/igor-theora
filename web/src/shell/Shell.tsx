@@ -18,6 +18,7 @@ import type { WindowHost, WindowMode } from './window-host';
 import { WindowControls } from './WindowControls';
 import { ClippedTooltip } from './ClippedTooltip';
 import { SideMenuEngineProvider } from './SideMenu';
+import { useOptionalReload } from '../header/ReloadBoundary';
 import { UsagePanelProvider } from '../screens/usage/UsagePanel';
 import astryxSlideStyles from './astryx-slide-rules.css?url&no-inline';
 import pressableStyles from './pressable.css?url&no-inline';
@@ -162,12 +163,21 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
                 />
               )}
               <ClippedTooltip />
+              <ReloadDrawerGuard onBusy={closeMobileDrawerBeforeModal} />
             </div>
           </RouterProvider>
         </LayoutFocus>
       </SideMenuEngineProvider>
     </UsagePanelProvider>
   );
+}
+
+function ReloadDrawerGuard({ onBusy }: { onBusy: () => void }) {
+  const reload = useOptionalReload();
+  useLayoutEffect(() => {
+    if (reload?.busy) onBusy();
+  }, [reload?.busy, onBusy]);
+  return null;
 }
 
 function ShellHeader({ header, phoneToggle, host, mode }: {

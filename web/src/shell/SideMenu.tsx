@@ -187,6 +187,11 @@ function useSideMenuController({ engineView, onNavigate, onBeforeModal }: {
     onNavigate?.();
   };
 
+  const handoffBeforeExternalSurface = () => {
+    if (onBeforeModal) onBeforeModal();
+    else triggerRef.current?.focus({ preventScroll: true });
+  };
+
   const handleEngineAction = () => {
     closeMenu();
     triggerRef.current?.focus({ preventScroll: true });
@@ -195,6 +200,7 @@ function useSideMenuController({ engineView, onNavigate, onBeforeModal }: {
 
   const handleRestartAction = () => {
     closeMenu();
+    handoffBeforeExternalSurface();
     engineView.runRestart();
   };
 
@@ -209,8 +215,7 @@ function useSideMenuController({ engineView, onNavigate, onBeforeModal }: {
   const handleLanguagePick = (code: string) => {
     closeMenu();
     if (!reload || code === langCode) return;
-    if (onBeforeModal) onBeforeModal();
-    else triggerRef.current?.focus({ preventScroll: true });
+    handoffBeforeExternalSurface();
     selectLanguage(reload, code);
   };
 

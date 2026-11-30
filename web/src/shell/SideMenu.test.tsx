@@ -346,3 +346,64 @@ it('keeps the bottom menu reachable inside the phone drawer and closes the drawe
   await user.click(within(confirmDialog).getByRole('button', { name: '엔진 끄기' }));
   await waitFor(() => expect(f.posts().filter(call => call.path === '/engine/stop')).toHaveLength(1));
 });
+
+it('closes the phone drawer before UI restart so a later ui_page reload confirmation can be cancelled or confirmed without duplicate requests', async () => {
+  const user = userEvent.setup();
+  const f = mountSideMenu({
+    width: 390,
+    engine: {
+      state: 'running',
+      revision: 'rev1',
+      ui_revision: 'ui1',
+      ui_page: 'page-1',
+      restarts: 0,
+      last_exit: 0,
+      pid: 42,
+    },
+    children: <main><textarea aria-label="작성" /></main>,
+  });
+  const field = screen.getByRole('textbox', { name: '작성' }) as HTMLTextAreaElement;
+  await user.type(field, '초안 내용');
+
+  const toggle = screen.getByRole('button', { name: '탐색 열기' });
+  await user.click(toggle);
+  const drawer = await screen.findByRole('dialog', { name: '탐색' }) as HTMLDialogElement;
+  expect(drawer.open).toBe(true);
+  const trigger = await within(drawer).findByRole('button', { name: /엔진 실행 중/ });
+  await user.click(trigger);
+
+  const menu = await screen.findByRole('dialog', { name: '메뉴' });
+  await user.click(within(menu).getByRole('button', { name: 'UI 재시작' }));
+  expect(drawer.open).toBe(false);
+  expect(document.activeElement).toBe(toggle);
+  await waitFor(() => expect(f.posts().filter(call => call.path === '/ui/restart')).toHaveLength(1));
+
+  // Server finishes UI restart and SSE reports a new ui_page -> ReloadBoundary opens confirmation above the closed drawer.
+  act(() => f.store.rows({
+    source: 'A',
+    engine: { state: 'running', revision: 'rev1', ui_revision: 'ui2', ui_page: 'page-2', restarts: 1, last_exit: 0, pid: 42 },
+  }));
+  const firstConfirm = await screen.findByRole('dialog', { name: '새로고침' });
+  expect(drawer.open).toBe(false);
+  await user.click(within(firstConfirm).getByRole('button', { name: '취소' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '새로고침' })).toBeNull());
+  expect(f.reloads()).toBe(0);
+  expect(field.value).toBe('초안 내용');
+  await waitFor(() => expect(document.activeElement).toBe(toggle));
+
+  // Even if the user reopens the phone drawer before a subsequent ui_page reconnect prompt, the drawer closes before confirmation.
+  await user.click(toggle);
+  expect(drawer.open).toBe(true);
+  const nextBase = base('A', 51);
+  nextBase.sources[0].snapshot = {
+    ...nextBase.sources[0].snapshot,
+    engine: { state: 'running', revision: 'rev1', ui_revision: 'ui3', ui_page: 'page-3', restarts: 2, last_exit: 0, pid: 42 },
+    providers: [{ id: 'codex', name: 'Codex' }],
+  };
+  act(() => f.store.base(nextBase));
+  const secondConfirm = await screen.findByRole('dialog', { name: '새로고침' });
+  expect(drawer.open).toBe(false);
+  await user.click(within(secondConfirm).getByRole('button', { name: '새로고침' }));
+  await waitFor(() => expect(f.reloads()).toBe(1));
+  expect(f.posts().filter(call => call.path === '/ui/restart')).toHaveLength(1);
+});
