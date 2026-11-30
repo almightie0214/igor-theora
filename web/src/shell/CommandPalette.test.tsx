@@ -24,6 +24,7 @@ async function resizeTo(width: number) {
 function makeFixture(options?: {
   withAttention?: boolean;
   withFinished?: boolean;
+  withEndedChat?: boolean;
   path?: string;
 }) {
   const withAttention = options?.withAttention ?? true;
@@ -49,6 +50,8 @@ function makeFixture(options?: {
         chats: [
           { project: 'A', id: 11, title: 'Alpha design idea', pending_choice: withAttention ? 1 : 0 },
           { project: 'B', id: 22, title: 'Beta chat brainstorm' },
+          // A Goal chat whose Goal is no longer in B's live open Goals: it has ended.
+          ...(options?.withEndedChat ? [{ project: 'B', id: 33, title: 'Shipped chat', goal: 'G-6', goal_seq: 6, goal_title: 'Beta shipped' }] : []),
         ],
       });
     }
@@ -231,6 +234,25 @@ it('finds another project Goal by number while project A is selected, navigates 
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '찾기' })).toBeNull());
   expect(location.pathname + location.search).toBe('/goal/G-7?project=A&source=B');
   expect(calls).toHaveLength(beforeCalls);
+});
+
+it('finds an ended Goal chat of a project with read live data under 최근 끝남, not 미확인, and opens its Goal on Enter', async () => {
+  await resizeTo(1440);
+  const user = userEvent.setup();
+  const { store, calls } = makeFixture({ path: '/tasks?project=A', withEndedChat: true });
+  mountShell(store);
+  await waitFor(() => expect(calls.includes('/api/design')).toBe(true));
+
+  await user.click(within(screen.getByRole('navigation', { name: '탐색' })).getByRole('button', { name: '찾기' }));
+  const dialog = await screen.findByRole('dialog', { name: '찾기' });
+  await user.type(within(dialog).getByRole('combobox', { name: '찾기' }), 'B-6');
+  const option = await within(dialog).findByRole('option', { name: /B-6.*Beta shipped/ });
+  expect(option.textContent).toContain('Beta · 최근 끝남');
+  expect(option.textContent).not.toContain('미확인');
+
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '찾기' })).toBeNull());
+  expect(location.pathname + location.search).toBe('/goal/G-6?project=A&source=B');
 });
 
 it('cycles through all attention items in order and wraps from the last back to the first, and starts a new Goal chat', async () => {
