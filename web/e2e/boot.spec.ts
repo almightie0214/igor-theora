@@ -232,3 +232,69 @@ test('keeps Theora inherited paragraph and secondary text styles under root Astr
   expect(got.astryxBodySize).toBe('14px');
   expect(Number.parseFloat(got.astryxBodyLineHeight)).toBeCloseTo(20, 1);
 });
+
+test('renders no browser-default link colors or idle underlines across core console screens', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const routes: readonly { path: string; ready: () => Promise<void> }[] = [
+    {
+      path: '/goal/G-1',
+      ready: async () => {
+        await expect(page.getByRole('region', { name: 'Goal 진행', exact: true }).getByRole('link', { name: 'T-1', exact: true })).toBeVisible();
+      },
+    },
+    {
+      path: '/design',
+      ready: async () => {
+        await expect(page.getByRole('textbox', { name: '메시지 (32 KiB)', exact: true })).toBeEnabled();
+      },
+    },
+    {
+      path: '/task/G-1/T-1',
+      ready: async () => {
+        await expect(page.getByRole('region', { name: 'Task 상세', exact: true })).toBeVisible();
+      },
+    },
+    {
+      path: '/inbox',
+      ready: async () => {
+        await expect(page.getByRole('region', { name: '받은편지함', exact: true })).toBeVisible();
+      },
+    },
+    {
+      path: '/tasks',
+      ready: async () => {
+        await expect(page.getByRole('grid', { name: 'Task 보드' }).getByRole('row').filter({ has: page.locator('[data-board-key]') }).first()).toBeVisible();
+      },
+    },
+  ];
+
+  for (const route of routes) {
+    await page.goto(route.path);
+    await route.ready();
+    await page.mouse.move(0, 0);
+    const result = await page.evaluate(() => {
+      const defaults = new Set(['rgb(0, 0, 238)', 'rgb(85, 26, 139)']);
+      const offending: Array<{ href: string; text: string; color: string; decoration: string }> = [];
+      let visibleCount = 0;
+      for (const link of document.querySelectorAll('a')) {
+        if (!link.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+        const rect = link.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        visibleCount++;
+        const style = getComputedStyle(link);
+        const underlined = style.textDecorationLine.split(/\s+/).includes('underline');
+        if (defaults.has(style.color) || underlined) {
+          offending.push({
+            href: link.getAttribute('href') ?? '',
+            text: (link.textContent ?? '').trim(),
+            color: style.color,
+            decoration: style.textDecorationLine,
+          });
+        }
+      }
+      return { visibleCount, offending };
+    });
+    expect(result.visibleCount, `${route.path} should render visible links`).toBeGreaterThan(0);
+    expect(result.offending, `${route.path} should have no default-colored or underlined links`).toEqual([]);
+  }
+});

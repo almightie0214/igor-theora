@@ -1,7 +1,12 @@
+@layer reset, astryx-base, astryx-theme;
 *, *::before, *::after { box-sizing: border-box; }
 [data-scheme=light] { color-scheme: light; }
 [data-scheme=dark] { color-scheme: dark; }
 body { margin: 0; font: 400 var(--fs-md)/20px Pretendard, system-ui, "Malgun Gothic", sans-serif; background: var(--bg); color: var(--text); }
+@layer reset {
+  :where(a) { color: var(--accent-text); text-decoration: none; }
+  :where(a):hover { text-decoration: underline; }
+}
 .app-message { padding: var(--sp-4); }
 .app-message a { color: var(--accent-text); display: inline-flex; align-items: center; }
 :focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
