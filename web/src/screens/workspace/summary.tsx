@@ -8,6 +8,7 @@ import { useWorkspaceFinished } from './finished';
 import { workspaceModel } from './model';
 import { expandedProjectIds, projectHasRunningGoal, readExpandedProjects, writeExpandedProjects } from './projectExpand';
 import type { ProjectExpandedMap } from './projectExpand';
+import { PROJECT_ORDER_KEY, goalOrderKey, readOrder, writeOrder } from './viewOrder';
 import { useRead } from './useRead';
 import { readConfirmed, unread } from './types';
 import type { DesignList, ReadState, SourceInfo, SourceReads, WorkspaceInput, WorkspaceModel } from './types';
@@ -18,6 +19,17 @@ const emptyRead = unread<DesignList>();
 const emptyFinished: Readonly<Record<string, SourceReads>> = {};
 const emptyExpanded: ProjectExpandedMap = {};
 const noopSubscribe = () => () => {};
+
+export type WorkspaceOrderSnapshot = {
+  readonly projects: readonly string[];
+  readonly goals: Readonly<Record<string, readonly string[]>>;
+};
+
+export function goalOrderFor(snapshot: WorkspaceOrderSnapshot, projectId: string): readonly string[] {
+  return Object.prototype.hasOwnProperty.call(snapshot.goals, projectId)
+    ? snapshot.goals[projectId]
+    : readOrder(goalOrderKey(projectId));
+}
 
 function sameRead<T>(a: ReadState<T>, b: ReadState<T>) {
   return a === b || (a.phase === b.phase && a.fresh === b.fresh && a.confirmed === b.confirmed
@@ -94,6 +106,8 @@ class WorkspaceSummaryStore {
   private initialExpanded: Record<string, boolean> = {};
   private effectiveExpanded: ProjectExpandedMap = this.savedExpanded;
   private expandedListeners = new Set<() => void>();
+  private order: WorkspaceOrderSnapshot = { projects: readOrder(PROJECT_ORDER_KEY), goals: {} };
+  private orderListeners = new Set<() => void>();
 
   constructor(private store: ConsoleStore, projects: readonly SourceInfo[], registry: RegistryStatus) {
     this.projects = projects;
@@ -220,6 +234,21 @@ class WorkspaceSummaryStore {
     this.effectiveExpanded = { ...this.initialExpanded, ...this.savedExpanded };
     writeExpandedProjects(this.savedExpanded);
     this.notifyExpanded();
+  }
+  subscribeOrder = (listener: () => void) => {
+    this.orderListeners.add(listener);
+    return () => { this.orderListeners.delete(listener); };
+  };
+  getOrder = () => this.order;
+  setProjectOrder(next: readonly string[]) {
+    this.order = { ...this.order, projects: [...next] };
+    writeOrder(PROJECT_ORDER_KEY, next);
+    this.orderListeners.forEach(listener => listener());
+  }
+  setGoalOrder(projectId: string, next: readonly string[]) {
+    this.order = { ...this.order, goals: { ...this.order.goals, [projectId]: [...next] } };
+    writeOrder(goalOrderKey(projectId), next);
+    this.orderListeners.forEach(listener => listener());
   }
   subscribeFinishedScopes = (listener: () => void) => {
     this.scopeListeners.add(listener);
@@ -446,6 +475,36 @@ export function useWorkspaceProjectExpanded() {
     summary?.setProjectExpanded(projectId, next);
   }, [summary]);
   return { expanded, setExpanded };
+}
+export function useWorkspaceOrder() {
+  const summary = useContext(SummaryContext);
+  const [localOrder, setLocalOrder] = useState<WorkspaceOrderSnapshot>(() => ({
+    projects: readOrder(PROJECT_ORDER_KEY),
+    goals: {},
+  }));
+  const readLocal = useCallback(() => localOrder, [localOrder]);
+  const order = useSyncExternalStore(
+    summary ? summary.subscribeOrder : noopSubscribe,
+    summary ? summary.getOrder : readLocal,
+    summary ? summary.getOrder : readLocal,
+  );
+  const setProjectOrder = useCallback((next: readonly string[]) => {
+    if (summary) {
+      summary.setProjectOrder(next);
+    } else {
+      writeOrder(PROJECT_ORDER_KEY, next);
+      setLocalOrder(prev => ({ ...prev, projects: [...next] }));
+    }
+  }, [summary]);
+  const setGoalOrder = useCallback((projectId: string, next: readonly string[]) => {
+    if (summary) {
+      summary.setGoalOrder(projectId, next);
+    } else {
+      writeOrder(goalOrderKey(projectId), next);
+      setLocalOrder(prev => ({ ...prev, goals: { ...prev.goals, [projectId]: [...next] } }));
+    }
+  }, [summary]);
+  return { order, setProjectOrder, setGoalOrder };
 }
 /** Shared list model with scoped finished-Goal reads owned by WorkspaceSummaryProvider. */
 export function useWorkspaceList(project = '', includeAllFinished = false) {

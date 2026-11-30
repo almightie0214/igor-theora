@@ -18,8 +18,12 @@ import type { IconName } from '../parts/controls';
 import { ProjectPrefixText, SidebarGoalList } from '../screens/workspace/GoalList';
 import { groupHref, href as workspaceHref } from '../screens/workspace/navigation';
 import { projectDisplayName, projectHasRunningGoal, readableProjects } from '../screens/workspace/projectExpand';
-import { useOptionalWorkspaceSummaryStore, useWorkspaceAttentionCount, useWorkspaceSummarySelector } from '../screens/workspace/summary';
+import {
+  useOptionalWorkspaceSummaryStore, useWorkspaceAttentionCount,
+  useWorkspaceOrder, useWorkspaceSummarySelector,
+} from '../screens/workspace/summary';
 import type { WorkspaceModel } from '../screens/workspace/types';
+import { orderByKeys } from '../screens/workspace/viewOrder';
 import { layoutTarget } from './LayoutFocus';
 import type { LayoutFocusSnapshot } from './LayoutFocus';
 import { focusReady } from './ScreenRegion';
@@ -305,7 +309,9 @@ function ConnectedCollapsedProjectItems({ address, onNavigate }: {
 }) {
   const follow = useFollowLink(onNavigate);
   const { projects, entries } = useWorkspaceSummarySelector(selectCollapsedProjects);
-  const visible = address.project ? entries.filter(entry => entry.id === address.project) : entries;
+  const { order } = useWorkspaceOrder();
+  const ordered = orderByKeys(entries, entry => entry.id, order.projects);
+  const visible = address.project ? ordered.filter(entry => entry.id === address.project) : ordered;
   return <>
     {visible.map(entry => {
       const to = groupHref('active', entry.id);

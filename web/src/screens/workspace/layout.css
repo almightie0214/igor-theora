@@ -16,7 +16,35 @@
 .workspace-panes { display: flex; flex: 1; flex-direction: column; overflow: hidden; }
 .workspace-pane { flex: 1; overflow: auto; }
 .workspace-pane-tabs, .workspace-back { flex: none; padding: var(--sp-2); }
-.workspace-panes[data-wide] { display: grid; grid-template-columns: minmax(0, 1fr) 380px; }
-.workspace-panes[data-wide] > .workspace-pane:last-child { border-left: 1px solid var(--line); }
+.workspace-panes[data-wide] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1px min(var(--workspace-chat-width, 460px), max(340px, calc(100% - 240px)));
+}
+.workspace-pane-resizer {
+  position: relative;
+  z-index: 1;
+  width: 9px;
+  margin-inline: -4px;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+.workspace-pane-resizer::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 4px;
+  width: 1px;
+  background: var(--line);
+}
+.workspace-pane-resizer:hover::after {
+  background: var(--accent);
+}
+.workspace-pane-resizer:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: -1px;
+}
+.workspace-pane-resizer:focus-visible::after {
+  background: var(--accent);
+}
 .workspace-layout [hidden] { display: none; }
 .workspace-panes-boundary [hidden] { display: none; }

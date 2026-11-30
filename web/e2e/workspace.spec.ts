@@ -1,8 +1,113 @@
 import { expect, test } from './test';
+import type { Locator, Page } from '@playwright/test';
 
 const boardTitle = '실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture';
 const firstTask = '보드에 실행 중 행과 상태 점 라벨을 함께 보여 주는 첫 번째 Task 제목';
 const secondTask = 'gate 실패로 막힌 행이 실패 사유와 함께 보이는 세 번째 Task 제목';
+
+async function mockMultiProjectWorkspace(page: Page) {
+  const projects = [
+    { id: 'A', name: 'Alpha', prefix: 'AL' },
+    { id: 'B', name: 'Beta', prefix: 'BT' },
+    { id: 'C', name: 'Gamma', prefix: 'GM' },
+  ];
+  await page.route('**/api/projects*', route => route.fulfill({ json: { projects } }));
+  await page.route('**/api/design*', route => route.fulfill({ json: { projects, chats: [] } }));
+  await page.route('**/api/project-board*', route => route.fulfill({ json: { goals: [] } }));
+  await page.route('**/api/project-done*', route => route.fulfill({ json: { groups: [], page: 1, total: 0, projects } }));
+  await page.route('**/api/goal/*', route => route.fulfill({
+    json: { id: 'G-1', seq: 1, title: 'Alpha 첫 Goal', status: 'running', project: 'A', design: '', spec: '', tasks: [] },
+  }));
+  await page.route('**/events*', route => {
+    const payload = JSON.stringify({
+      sources: [
+        {
+          project: 'A', current: true, after: 1,
+          snapshot: {
+            project: projects[0],
+            goals: [
+              { id: 'G-1', seq: 1, title: 'Alpha 첫 Goal', status: 'running', done: 0, total: 2 },
+              { id: 'G-2', seq: 2, title: 'Alpha 둘째 Goal', status: 'running', done: 0, total: 2 },
+            ],
+            tasks: [],
+            finished: { rev: 'rev-a', goals: 0 },
+          },
+        },
+        {
+          project: 'B', after: 1,
+          snapshot: {
+            project: projects[1],
+            goals: [{ id: 'G-10', seq: 10, title: 'Beta 첫 Goal', status: 'running', done: 0, total: 1 }],
+            tasks: [],
+            finished: { rev: 'rev-b', goals: 0 },
+          },
+        },
+        {
+          project: 'C', after: 1,
+          snapshot: {
+            project: projects[2],
+            goals: [],
+            tasks: [],
+            finished: { rev: 'rev-c', goals: 0 },
+          },
+        },
+      ],
+    });
+    return route.fulfill({
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' },
+      body: `event: base\ndata: ${payload}\n\n`,
+    });
+  });
+}
+
+async function projectRowOrder(list: Locator): Promise<string[]> {
+  return list.locator('[data-project-row]').evaluateAll(nodes =>
+    nodes.map(node => (node as HTMLElement).dataset.projectRow ?? ''),
+  );
+}
+
+async function mouseDragBetween(page: Page, from: Locator, to: Locator) {
+  const fromBox = await from.boundingBox();
+  const toBox = await to.boundingBox();
+  if (!fromBox || !toBox) throw new Error('Missing drag target bounding box');
+  await page.mouse.move(fromBox.x + fromBox.width / 2, fromBox.y + fromBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(toBox.x + toBox.width / 2, toBox.y + toBox.height / 2, { steps: 12 });
+  await page.mouse.up();
+}
+
+async function touchDragBetween(page: Page, from: Locator, to: Locator) {
+  const fromBox = await from.boundingBox();
+  const toBox = await to.boundingBox();
+  if (!fromBox || !toBox) throw new Error('Missing touch drag target bounding box');
+  const startX = Math.round(fromBox.x + fromBox.width / 2);
+  const startY = Math.round(fromBox.y + fromBox.height / 2);
+  const endX = Math.round(toBox.x + toBox.width / 2);
+  const endY = Math.round(toBox.y + toBox.height / 2);
+  const client = await page.context().newCDPSession(page);
+  try {
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: startX, y: startY, id: 1 }],
+    });
+    const steps = 10;
+    for (let step = 1; step <= steps; step++) {
+      const x = Math.round(startX + (endX - startX) * (step / steps));
+      const y = Math.round(startY + (endY - startY) * (step / steps));
+      await client.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x, y, id: 1 }],
+      });
+    }
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+  } finally {
+    await client.detach();
+  }
+}
 
 test('workspace uses three live panes, a single Task expansion and an accessible Goal menu', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -189,4 +294,117 @@ test('keeps desktop GroupTable header single-line without a stacked label and fo
   await expect(expandedSearch).toBeVisible();
   await expect(expandedSearch).toBeFocused();
   await expect(expandedSearch).toHaveValue('G-1');
+});
+
+test('reorders project rows by fine-pointer drag and persists order across reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockMultiProjectWorkspace(page);
+  await page.goto('/');
+
+  const nav = page.getByRole('navigation', { name: '탐색', exact: true });
+  const list = nav.getByRole('region', { name: 'Goal 목록', exact: true });
+  await expect(list.locator('[data-project-row="A"]')).toBeVisible();
+  await expect(list.getByRole('button', { name: '순서 이동', exact: true })).toHaveCount(0);
+  expect(await projectRowOrder(list)).toEqual(['A', 'B', 'C']);
+
+  const toggleA = list.locator('[data-project-row="A"] .workspace-project-toggle');
+  const toggleB = list.locator('[data-project-row="B"] .workspace-project-toggle');
+  await expect(toggleA).toHaveAttribute('aria-expanded', 'true');
+
+  await mouseDragBetween(page, toggleA, toggleB);
+  expect(await projectRowOrder(list)).toEqual(['B', 'A', 'C']);
+  // Dragging must not accidentally collapse Project A.
+  await expect(toggleA).toHaveAttribute('aria-expanded', 'true');
+
+  // Reorder active Goals within Project A; cross-project drop onto Project B's Goal is ignored.
+  const goalOrderA = () => list.locator('[data-reorder-box="goals:A"]').evaluateAll(nodes =>
+    nodes.map(node => (node as HTMLElement).dataset.reorderItem ?? ''),
+  );
+  expect(await goalOrderA()).toEqual(['G-1', 'G-2']);
+  const goalA1 = list.locator('[data-reorder-box="goals:A"][data-reorder-item="G-1"] .workspace-choice');
+  const goalA2 = list.locator('[data-reorder-box="goals:A"][data-reorder-item="G-2"] .workspace-choice');
+  const goalB1 = list.locator('[data-reorder-box="goals:B"][data-reorder-item="G-10"] .workspace-choice');
+  await mouseDragBetween(page, goalA1, goalB1);
+  expect(await goalOrderA()).toEqual(['G-1', 'G-2']);
+  await mouseDragBetween(page, goalA1, goalA2);
+  expect(await goalOrderA()).toEqual(['G-2', 'G-1']);
+
+  await page.reload();
+  await expect(list.locator('[data-project-row="A"]')).toBeVisible();
+  expect(await projectRowOrder(list)).toEqual(['B', 'A', 'C']);
+  expect(await goalOrderA()).toEqual(['G-2', 'G-1']);
+});
+
+test.describe('touch view-order handle', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test('ignores row-body drag and reorders only via the 44x44 reorder handle on touch', async ({ page }) => {
+    await mockMultiProjectWorkspace(page);
+    await page.goto('/');
+    expect(await page.evaluate(() => matchMedia('(hover: none), (pointer: coarse)').matches)).toBe(true);
+
+    const list = page.getByRole('region', { name: 'Goal 목록', exact: true });
+    await expect(list.locator('[data-project-row="A"]')).toBeVisible();
+    expect(await projectRowOrder(list)).toEqual(['A', 'B', 'C']);
+
+    const rowA = list.locator('[data-project-row="A"]');
+    const rowB = list.locator('[data-project-row="B"]');
+    const handleA = rowA.locator('> [data-reorder-row] [data-reorder-handle]');
+    const toggleA = rowA.locator('> [data-reorder-row] .workspace-project-toggle');
+    const toggleB = rowB.locator('> [data-reorder-row] .workspace-project-toggle');
+    await expect(handleA).toBeVisible();
+    await expect(handleA).toHaveAccessibleName('순서 이동');
+
+    const handleBox = await handleA.boundingBox();
+    const toggleBox = await toggleA.boundingBox();
+    if (!handleBox || !toggleBox) throw new Error('Missing touch handle or row button metrics');
+    expect(handleBox.width).toBeGreaterThanOrEqual(44);
+    expect(handleBox.height).toBeGreaterThanOrEqual(44);
+    expect(handleBox.x + handleBox.width).toBeLessThanOrEqual(toggleBox.x + 1);
+
+    // Dragging the row body with touch or mouse must not reorder on touch layout.
+    await touchDragBetween(page, toggleA, toggleB);
+    expect(await projectRowOrder(list)).toEqual(['A', 'B', 'C']);
+    await mouseDragBetween(page, toggleA, toggleB);
+    expect(await projectRowOrder(list)).toEqual(['A', 'B', 'C']);
+
+    // Dragging from the 44x44 reorder handle reorders projects and persists across reload.
+    await touchDragBetween(page, handleA, rowB);
+    expect(await projectRowOrder(list)).toEqual(['B', 'A', 'C']);
+
+    await page.reload();
+    await expect(list.locator('[data-project-row="A"]')).toBeVisible();
+    expect(await projectRowOrder(list)).toEqual(['B', 'A', 'C']);
+  });
+});
+
+test('drags the progress/chat separator to resize the chat pane and persists width across reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/goal/G-1');
+
+  const separator = page.getByRole('separator', { name: '대화 칸 폭 조절', exact: true });
+  const chatRegion = page.getByRole('region', { name: '대화', exact: true });
+  await expect(separator).toBeVisible();
+  await expect(chatRegion).toBeVisible();
+
+  const initialWidth = (await chatRegion.boundingBox())!.width;
+  expect(initialWidth).toBeGreaterThanOrEqual(455);
+  expect(initialWidth).toBeLessThanOrEqual(465);
+
+  const sepBox = (await separator.boundingBox())!;
+  const startX = sepBox.x + sepBox.width / 2;
+  const startY = sepBox.y + sepBox.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX - 140, startY, { steps: 10 });
+  await page.mouse.up();
+
+  const widened = (await chatRegion.boundingBox())!.width;
+  expect(widened).toBeGreaterThan(initialWidth + 100);
+  expect(widened).toBeLessThanOrEqual(760);
+
+  await page.reload();
+  await expect(separator).toBeVisible();
+  const reloadedWidth = (await chatRegion.boundingBox())!.width;
+  expect(Math.abs(reloadedWidth - widened)).toBeLessThanOrEqual(2);
 });

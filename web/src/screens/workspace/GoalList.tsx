@@ -1,5 +1,5 @@
-import { useContext, useId } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import { useContext, useId, useRef } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import type { Address, WorkspaceGroup } from '../../app/address';
 import { t } from '../../app/language';
 import { CurrentProjectContext, isCurrentTabClick, useNavigate } from '../../app/navigation';
@@ -8,14 +8,22 @@ import { useProjectPrefix } from '../../header/HeaderServices';
 import { CountBadge, Icon, SmallLabelButton, StatusIndicator } from '../../parts/controls';
 import type { Status } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
+import { useMedia } from '../../shell/environment';
 import { goalLabel } from '../board/model';
 import type { ProjectPrefix } from '../board/model';
 import { groupHref, href as workspaceHref, rememberTarget, routedTarget } from './navigation';
 import { isProjectExpanded, projectDisplayName, readableProjects } from './projectExpand';
 import type { ProjectExpandedMap } from './projectExpand';
-import { useOptionalWorkspaceSummaryStore, useWorkspaceList, useWorkspaceProjectExpanded } from './summary';
+import { useWorkspaceReorder } from './reorder';
+import type { ReorderRowSpec } from './reorder';
+import {
+  goalOrderFor, useOptionalWorkspaceSummaryStore, useWorkspaceList,
+  useWorkspaceOrder, useWorkspaceProjectExpanded,
+} from './summary';
+import type { WorkspaceOrderSnapshot } from './summary';
 import { readConfirmed, targetKey } from './types';
 import type { ChatSummary, WorkspaceItem, WorkspaceModel } from './types';
+import { orderByKeys } from './viewOrder';
 import './workspace.css';
 
 export const GROUP_LIMIT = 5;
@@ -99,39 +107,163 @@ export function ProjectPrefixText({ projectId, projects }: {
   if (hasStore) return <ConnectedProjectPrefixText projectId={projectId} projects={projects} />;
   return <>{projects.find(entry => entry.id === projectId)?.prefix || 'G'}</>;
 }
-function Item({ item, projects, current, select, showProjectChip = false }: {
+type WorkspaceReorder = ReturnType<typeof useWorkspaceReorder>;
+
+export function goalItemId(item: WorkspaceItem): string {
+  return item.target.kind === 'goal' ? item.target.goal : item.key;
+}
+function ReorderHandle() {
+  return (
+    <button
+      type="button"
+      className="workspace-reorder-handle"
+      data-reorder-handle=""
+      aria-label={t('순서 이동')}
+      title={t('순서 이동')}
+    >
+      <Icon name="grip" />
+    </button>
+  );
+}
+function reorderVisualState(reorder: WorkspaceReorder, spec: ReorderRowSpec) {
+  const active = reorder.drag?.groupId === spec.groupId;
+  return {
+    dragging: active && reorder.drag?.fromKey === spec.itemKey ? true : undefined,
+    dropPosition: active && reorder.drag?.overKey === spec.itemKey ? (reorder.drag?.position ?? undefined) : undefined,
+  };
+}
+function ReorderRow({ reorder, spec, children }: {
+  reorder: WorkspaceReorder; spec: ReorderRowSpec; children: ReactNode;
+}) {
+  return (
+    <div
+      className="workspace-reorder-row"
+      data-reorder-row={spec.groupId}
+      onPointerDownCapture={event => reorder.beginPointer(event, spec)}
+      onKeyDown={event => reorder.handleKeyDown(event, spec)}
+    >
+      {reorder.touchLayout && <ReorderHandle />}
+      {children}
+    </div>
+  );
+}
+function ItemButton({ item, projects, current, select, showProjectChip, reorder }: {
   item: WorkspaceItem; projects: readonly ProjectPrefix[]; current: string;
-  select: (item: WorkspaceItem) => void; showProjectChip?: boolean;
+  select: (item: WorkspaceItem) => void; showProjectChip: boolean; reorder?: WorkspaceReorder;
 }) {
   const number = itemGoalNumber(item, projects);
   const meta = itemMeta(item);
-  return <li><SmallLabelButton className="workspace-choice" aria-current={item.key === current ? 'true' : undefined}
-    onPress={() => select(item)}>
-    {item.target.kind === 'goal' && <ItemStatus item={item} />}
-    {number && <span className="workspace-id">{number}</span>}
-    <span className="workspace-choice-title" data-user>{itemTitle(item)}</span>
-    {item.target.kind === 'chat' && item.chat && <ChatStatus chat={item.chat} />}
-    {meta && <span className="workspace-meta">{meta}</span>}
-    {showProjectChip && (
-      <span className="workspace-project-chip" data-project-chip={item.target.project}>
-        <ProjectPrefixText projectId={item.target.project} projects={projects} />
-      </span>
-    )}
-  </SmallLabelButton></li>;
+  return (
+    <SmallLabelButton
+      className="workspace-choice"
+      aria-current={item.key === current ? 'true' : undefined}
+      onPress={() => {
+        if (reorder?.consumeDragged()) return;
+        select(item);
+      }}
+    >
+      {item.target.kind === 'goal' && <ItemStatus item={item} />}
+      {number && <span className="workspace-id">{number}</span>}
+      <span className="workspace-choice-title" data-user>{itemTitle(item)}</span>
+      {item.target.kind === 'chat' && item.chat && <ChatStatus chat={item.chat} />}
+      {meta && <span className="workspace-meta">{meta}</span>}
+      {showProjectChip && (
+        <span className="workspace-project-chip" data-project-chip={item.target.project}>
+          <ProjectPrefixText projectId={item.target.project} projects={projects} />
+        </span>
+      )}
+    </SmallLabelButton>
+  );
+}
+function itemReorderProps(reorder?: WorkspaceReorder, spec?: ReorderRowSpec) {
+  if (!reorder || !spec) {
+    return {
+      liClass: undefined, rowClass: 'workspace-item-row', box: undefined, item: undefined,
+      dragging: undefined, dropPosition: undefined, showHandle: false,
+      onPointerDownCapture: undefined, onKeyDown: undefined, activeReorder: undefined,
+    };
+  }
+  const { dragging, dropPosition } = reorderVisualState(reorder, spec);
+  return {
+    liClass: 'workspace-reorder-item', rowClass: 'workspace-reorder-row',
+    box: spec.groupId, item: spec.itemKey, dragging, dropPosition,
+    showHandle: reorder.touchLayout, activeReorder: reorder,
+    onPointerDownCapture: (event: ReactPointerEvent<HTMLElement>) => reorder.beginPointer(event, spec),
+    onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => reorder.handleKeyDown(event, spec),
+  };
+}
+function Item({ item, projects, current, select, showProjectChip = false, reorder, reorderSpec }: {
+  item: WorkspaceItem; projects: readonly ProjectPrefix[]; current: string;
+  select: (item: WorkspaceItem) => void; showProjectChip?: boolean;
+  reorder?: WorkspaceReorder; reorderSpec?: ReorderRowSpec;
+}) {
+  const row = itemReorderProps(reorder, reorderSpec);
+  return (
+    <li
+      className={row.liClass}
+      data-reorder-box={row.box}
+      data-reorder-item={row.item}
+      data-dragging={row.dragging}
+      data-drop-position={row.dropPosition}
+    >
+      <div
+        className={row.rowClass}
+        data-reorder-row={row.box}
+        onPointerDownCapture={row.onPointerDownCapture}
+        onKeyDown={row.onKeyDown}
+      >
+        {row.showHandle && <ReorderHandle />}
+        <ItemButton
+          item={item}
+          projects={projects}
+          current={current}
+          select={select}
+          showProjectChip={showProjectChip}
+          reorder={row.activeReorder}
+        />
+      </div>
+    </li>
+  );
 }
 type FollowLink = (to: string) => (event: ReactMouseEvent) => void;
-function renderGroupRows({ group, project, projects, current, select, follow, showProjectChip = false }: {
+function renderGroupRows({
+  group, project, projects, current, select, follow, showProjectChip = false, reorder, order, setGoalOrder,
+}: {
   group: ListGroup; project: string; projects: readonly ProjectPrefix[]; current: string;
   select: (item: WorkspaceItem) => void; follow: FollowLink; showProjectChip?: boolean;
+  reorder?: WorkspaceReorder; order?: WorkspaceOrderSnapshot;
+  setGoalOrder?: (projectId: string, next: readonly string[]) => void;
 }): ReactNode[] {
   if (!group.items.length) return [];
-  const visible = group.items.slice(0, GROUP_LIMIT);
-  const remaining = group.items.length - visible.length;
+  const reorderActive = Boolean(group.id === 'active' && project && reorder && order && setGoalOrder);
+  const ordered = reorderActive
+    ? orderByKeys(group.items, goalItemId, goalOrderFor(order!, project))
+    : group.items;
+  const visible = ordered.slice(0, GROUP_LIMIT);
+  const allGoalIds = reorderActive ? ordered.map(goalItemId) : [];
+  const visibleGoalIds = reorderActive ? visible.map(goalItemId) : [];
+  const remaining = ordered.length - visible.length;
   const moreHref = groupHref(group.id, project);
   return [
-    <li key={`group:${group.id}`}><h2 className="workspace-group">{group.label}<span>{group.items.length}</span></h2></li>,
-    ...visible.map(item => <Item key={item.key} item={item} projects={projects} current={current} select={select}
-      showProjectChip={showProjectChip} />),
+    <li key={`group:${group.id}`}><h2 className="workspace-group">{group.label}<span>{ordered.length}</span></h2></li>,
+    ...visible.map(item => (
+      <Item
+        key={item.key}
+        item={item}
+        projects={projects}
+        current={current}
+        select={select}
+        showProjectChip={showProjectChip}
+        reorder={reorderActive ? reorder : undefined}
+        reorderSpec={reorderActive ? {
+          groupId: `goals:${project}`,
+          itemKey: goalItemId(item),
+          visibleKeys: visibleGoalIds,
+          allKeys: allGoalIds,
+          onCommit: next => setGoalOrder!(project, next),
+        } : undefined}
+      />
+    )),
     ...(remaining > 0 ? [
       <li key={`more:${group.id}`}>
         <a className="workspace-more" href={moreHref} onClick={follow(moreHref)}>
@@ -156,66 +288,143 @@ function projectGroupStats(entry: WorkspaceModel['coverage'][number], model: Wor
     recentCount: recent.length > 0 || recentReady ? recent.length : undefined,
   };
 }
-function ProjectGroupRow({ entry, model, current, select, follow, expanded, onToggle }: {
-  entry: WorkspaceModel['coverage'][number]; model: WorkspaceModel; current: string;
+function ProjectGroupItems({
+  panelId, projectId, active, projects, current, select, follow, designCount, recentCount,
+  reorder, order, setGoalOrder,
+}: {
+  panelId: string; projectId: string; active: readonly WorkspaceItem[];
+  projects: readonly ProjectPrefix[]; current: string;
   select: (item: WorkspaceItem) => void; follow: FollowLink;
-  expanded: boolean; onToggle: (projectId: string, next: boolean) => void;
+  designCount: number | undefined; recentCount: number | undefined;
+  reorder: WorkspaceReorder; order: WorkspaceOrderSnapshot;
+  setGoalOrder: (projectId: string, next: readonly string[]) => void;
 }) {
-  const panelId = useId();
-  const projectId = entry.project;
-  const { name, active, quiet, designCount, recentCount } = projectGroupStats(entry, model);
-  const visibleActive = active.slice(0, GROUP_LIMIT);
-  const remainingActive = active.length - visibleActive.length;
+  const orderedActive = orderByKeys(active, goalItemId, goalOrderFor(order, projectId));
+  const allGoalIds = orderedActive.map(goalItemId);
+  const visibleActive = orderedActive.slice(0, GROUP_LIMIT);
+  const visibleGoalIds = visibleActive.map(goalItemId);
+  const remainingActive = orderedActive.length - visibleActive.length;
   const activeMoreHref = groupHref('active', projectId);
   const designHref = groupHref('designing', projectId);
   const recentHref = groupHref('recent', projectId);
   return (
-    <li className="workspace-project-group" data-project-row={projectId}>
-      <SmallLabelButton
-        className="workspace-project-toggle"
-        aria-expanded={expanded}
-        aria-controls={panelId}
-        onPress={() => onToggle(projectId, !expanded)}
-      >
-        <Icon name="down" className="workspace-project-chevron" />
-        <Icon name="folder" />
-        <span className="workspace-choice-title" data-user>{name}</span>
-        <span className="workspace-meta">{quiet ? t('조용함') : t('진행 {0}', active.length)}</span>
-      </SmallLabelButton>
+    <ul id={panelId} className="workspace-project-items">
+      {visibleActive.map(item => (
+        <Item
+          key={item.key}
+          item={item}
+          projects={projects}
+          current={current}
+          select={select}
+          reorder={reorder}
+          reorderSpec={{
+            groupId: `goals:${projectId}`,
+            itemKey: goalItemId(item),
+            visibleKeys: visibleGoalIds,
+            allKeys: allGoalIds,
+            onCommit: next => setGoalOrder(projectId, next),
+          }}
+        />
+      ))}
+      {remainingActive > 0 && (
+        <li>
+          <a className="workspace-more" href={activeMoreHref} onClick={follow(activeMoreHref)}>
+            {t('{0}개 더 보기', remainingActive)}
+          </a>
+        </li>
+      )}
+      <li>
+        <a className="workspace-project-link" href={designHref} onClick={follow(designHref)}>
+          <span>{t('설계 중')}</span>
+          {designCount !== undefined && <span className="workspace-meta">{designCount}</span>}
+        </a>
+      </li>
+      <li>
+        <a className="workspace-project-link" href={recentHref} onClick={follow(recentHref)}>
+          <span>{t('최근 끝남')}</span>
+          {recentCount !== undefined && <span className="workspace-meta">{recentCount}</span>}
+        </a>
+      </li>
+    </ul>
+  );
+}
+function ProjectGroupRow({
+  entry, model, current, select, follow, expanded, onToggle,
+  projectIds, reorder, order, setProjectOrder, setGoalOrder,
+}: {
+  entry: WorkspaceModel['coverage'][number]; model: WorkspaceModel; current: string;
+  select: (item: WorkspaceItem) => void; follow: FollowLink;
+  expanded: boolean; onToggle: (projectId: string, next: boolean) => void;
+  projectIds: readonly string[]; reorder: WorkspaceReorder; order: WorkspaceOrderSnapshot;
+  setProjectOrder: (next: readonly string[]) => void;
+  setGoalOrder: (projectId: string, next: readonly string[]) => void;
+}) {
+  const panelId = useId();
+  const projectId = entry.project;
+  const { name, active, quiet, designCount, recentCount } = projectGroupStats(entry, model);
+  const projectSpec: ReorderRowSpec = {
+    groupId: 'projects',
+    itemKey: projectId,
+    visibleKeys: projectIds,
+    allKeys: projectIds,
+    onCommit: setProjectOrder,
+  };
+  const { dragging, dropPosition } = reorderVisualState(reorder, projectSpec);
+  return (
+    <li
+      className="workspace-project-group"
+      data-project-row={projectId}
+      data-reorder-box="projects"
+      data-reorder-item={projectId}
+      data-dragging={dragging}
+      data-drop-position={dropPosition}
+    >
+      <ReorderRow reorder={reorder} spec={projectSpec}>
+        <SmallLabelButton
+          className="workspace-project-toggle"
+          aria-expanded={expanded}
+          aria-controls={panelId}
+          onPress={() => {
+            if (reorder.consumeDragged()) return;
+            onToggle(projectId, !expanded);
+          }}
+        >
+          <Icon name="down" className="workspace-project-chevron" />
+          <Icon name="folder" />
+          <span className="workspace-choice-title" data-user>{name}</span>
+          <span className="workspace-meta">{quiet ? t('조용함') : t('진행 {0}', active.length)}</span>
+        </SmallLabelButton>
+      </ReorderRow>
       {expanded && (
-        <ul id={panelId} className="workspace-project-items">
-          {visibleActive.map(item => (
-            <Item key={item.key} item={item} projects={model.projects} current={current} select={select} />
-          ))}
-          {remainingActive > 0 && (
-            <li>
-              <a className="workspace-more" href={activeMoreHref} onClick={follow(activeMoreHref)}>
-                {t('{0}개 더 보기', remainingActive)}
-              </a>
-            </li>
-          )}
-          <li>
-            <a className="workspace-project-link" href={designHref} onClick={follow(designHref)}>
-              <span>{t('설계 중')}</span>
-              {designCount !== undefined && <span className="workspace-meta">{designCount}</span>}
-            </a>
-          </li>
-          <li>
-            <a className="workspace-project-link" href={recentHref} onClick={follow(recentHref)}>
-              <span>{t('최근 끝남')}</span>
-              {recentCount !== undefined && <span className="workspace-meta">{recentCount}</span>}
-            </a>
-          </li>
-        </ul>
+        <ProjectGroupItems
+          panelId={panelId}
+          projectId={projectId}
+          active={active}
+          projects={model.projects}
+          current={current}
+          select={select}
+          follow={follow}
+          designCount={designCount}
+          recentCount={recentCount}
+          reorder={reorder}
+          order={order}
+          setGoalOrder={setGoalOrder}
+        />
       )}
     </li>
   );
 }
-function AllProjectsList({ model, current, select, follow, expanded, setExpanded }: {
+function AllProjectsList({
+  model, current, select, follow, expanded, setExpanded, reorder, order, setProjectOrder, setGoalOrder,
+}: {
   model: WorkspaceModel; current: string; select: (item: WorkspaceItem) => void; follow: FollowLink;
   expanded: ProjectExpandedMap; setExpanded: (projectId: string, expanded: boolean) => void;
+  reorder: WorkspaceReorder; order: WorkspaceOrderSnapshot;
+  setProjectOrder: (next: readonly string[]) => void;
+  setGoalOrder: (projectId: string, next: readonly string[]) => void;
 }) {
-  const projects = readableProjects(model);
+  const projects = orderByKeys(readableProjects(model), entry => entry.project, order.projects);
+  const projectIds = projects.map(entry => entry.project);
   const attentionGroup: ListGroup = { id: 'attention', label: t('답이 필요함'), items: model.attention };
   const unresolvedGroup: ListGroup = { id: 'unresolved', label: t('미확인'), items: model.unresolved };
   return (
@@ -236,6 +445,11 @@ function AllProjectsList({ model, current, select, follow, expanded, setExpanded
           follow={follow}
           expanded={isProjectExpanded(entry.project, expanded)}
           onToggle={setExpanded}
+          projectIds={projectIds}
+          reorder={reorder}
+          order={order}
+          setProjectOrder={setProjectOrder}
+          setGoalOrder={setGoalOrder}
         />
       ))}
       {renderGroupRows({
@@ -244,12 +458,25 @@ function AllProjectsList({ model, current, select, follow, expanded, setExpanded
     </ul>
   );
 }
+function GoalListHead({ create, importCard }: { create?: () => void; importCard?: ReactNode }) {
+  if (!create && !importCard) return null;
+  return (
+    <div className="workspace-list-head">
+      {create && <SmallLabelButton icon="plus" variant="primary" onPress={create}>{t('새 Goal 대화')}</SmallLabelButton>}
+      {importCard}
+    </div>
+  );
+}
 export function GoalList({ model, project = '', current, select, create, importCard, onNavigate }: {
   model: WorkspaceModel; project?: string; current: string; select: (item: WorkspaceItem) => void;
   create?: () => void; importCard?: ReactNode; onNavigate?: () => void;
 }) {
   const navigate = useNavigate();
+  const listRef = useRef<HTMLDivElement>(null);
+  const touchLayout = useMedia('(hover: none), (pointer: coarse)');
+  const reorder = useWorkspaceReorder(listRef, touchLayout);
   const { expanded, setExpanded } = useWorkspaceProjectExpanded();
+  const { order, setProjectOrder, setGoalOrder } = useWorkspaceOrder();
   const follow: FollowLink = to => event => {
     if (!isCurrentTabClick(event)) return;
     event.preventDefault();
@@ -259,24 +486,31 @@ export function GoalList({ model, project = '', current, select, create, importC
   const groups = listGroups(model), items = displayedItems(model), unconfirmed = recentUnconfirmed(model);
   const settledEmpty = !items.length && !model.loading && !unconfirmed && !hasUnreadFinishedGoals(model);
   return <>
-    {(create || importCard) && (
-      <div className="workspace-list-head">
-        {create && <SmallLabelButton icon="plus" variant="primary" onPress={create}>{t('새 Goal 대화')}</SmallLabelButton>}
-        {importCard}
-      </div>
-    )}
+    <GoalListHead create={create} importCard={importCard} />
     {model.failed && <Callout kind="warning">{t('일부 자료 미확인')}{model.failureDetail ? ` · ${model.failureDetail}` : ''}</Callout>}
     {settledEmpty && <p className="workspace-empty">{model.failed ? t('불러온 Goal이 없습니다.') : t('Goal이 없습니다.')}</p>}
-    {!project ? (
-      <AllProjectsList model={model} current={current} select={select} follow={follow}
-        expanded={expanded} setExpanded={setExpanded} />
-    ) : (
-      <ul className="workspace-list-items">
-        {groups.flatMap(group => renderGroupRows({
-          group, project, projects: model.projects, current, select, follow,
-        }))}
-      </ul>
-    )}
+    <div ref={listRef} className="workspace-list-body" data-reordering={reorder.drag ? 'true' : undefined}>
+      {!project ? (
+        <AllProjectsList
+          model={model}
+          current={current}
+          select={select}
+          follow={follow}
+          expanded={expanded}
+          setExpanded={setExpanded}
+          reorder={reorder}
+          order={order}
+          setProjectOrder={setProjectOrder}
+          setGoalOrder={setGoalOrder}
+        />
+      ) : (
+        <ul className="workspace-list-items">
+          {groups.flatMap(group => renderGroupRows({
+            group, project, projects: model.projects, current, select, follow, reorder, order, setGoalOrder,
+          }))}
+        </ul>
+      )}
+    </div>
     {model.loading && <p className="workspace-loading" role="status">{t('불러오는 중')}</p>}
     {unconfirmed && <p role="status">{t('최근 활동 미확인')}</p>}
     <a className="workspace-history" href={model.history.href} onClick={follow(model.history.href)}>{t('작업 이력에서 더 보기')}</a>

@@ -1,15 +1,19 @@
-import { act, render as renderReact, screen } from '@testing-library/react';
+import { act, fireEvent, render as renderReact, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
 import { Button } from '../../parts/controls';
 import { ResponsivePanes } from './ResponsivePanes';
+import { CHAT_WIDTH_KEY, DEFAULT_CHAT_WIDTH, MAX_CHAT_WIDTH, MIN_CHAT_WIDTH } from './paneWidth';
 import layoutStyles from './layout.css?raw';
 
 async function resize(width: number) {
   await act(async () => { window.innerWidth = width; window.dispatchEvent(new Event('resize')); });
 }
-beforeEach(() => { window.innerWidth = 1050; });
+beforeEach(() => {
+  localStorage.clear();
+  window.innerWidth = 1050;
+});
 function render(ui: ReactNode) {
   const mounted = renderReact(ui, { wrapper: ({ children }) => <><style>{layoutStyles}</style>{children}</> });
   // happy-dom initializes media-listener state on the first resize, not subscription.
@@ -98,4 +102,63 @@ it('moves a focused panel hidden by an explicit controlled tab change to the vis
   input.focus(); mounted.rerender(view('progress'));
   expect(document.activeElement).toBe(screen.getByRole('tabpanel', { name: '진행' }));
   expect(screen.queryByRole('textbox', { name: 'Compose' })).toBeNull();
+});
+
+it('resizes the chat pane between 340 and 760 with separator ArrowLeft/ArrowRight, saves it, and hands focus off on narrow', async () => {
+  window.innerWidth = 1200;
+  const mounted = render(<Fixture />);
+  const separator = screen.getByRole('separator', { name: '대화 칸 폭 조절' });
+  expect(separator.getAttribute('aria-valuenow')).toBe(String(DEFAULT_CHAT_WIDTH));
+  expect(separator.getAttribute('aria-valuemin')).toBe(String(MIN_CHAT_WIDTH));
+  expect(separator.getAttribute('aria-valuemax')).toBe(String(MAX_CHAT_WIDTH));
+
+  // Focus separator and press ArrowLeft to widen chat pane, then ArrowRight to narrow it.
+  act(() => separator.focus());
+  expect(document.activeElement).toBe(separator);
+  fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+  expect(separator.getAttribute('aria-valuenow')).toBe('480');
+  expect(localStorage.getItem(CHAT_WIDTH_KEY)).toBe('480');
+
+  fireEvent.keyDown(separator, { key: 'ArrowRight' });
+  fireEvent.keyDown(separator, { key: 'ArrowRight' });
+  expect(separator.getAttribute('aria-valuenow')).toBe('440');
+  expect(localStorage.getItem(CHAT_WIDTH_KEY)).toBe('440');
+
+  // Repeated ArrowRight clamps at 340; repeated ArrowLeft clamps at 760.
+  for (let i = 0; i < 10; i++) fireEvent.keyDown(separator, { key: 'ArrowRight' });
+  expect(separator.getAttribute('aria-valuenow')).toBe('340');
+  expect(localStorage.getItem(CHAT_WIDTH_KEY)).toBe('340');
+
+  for (let i = 0; i < 30; i++) fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+  expect(separator.getAttribute('aria-valuenow')).toBe('760');
+  expect(localStorage.getItem(CHAT_WIDTH_KEY)).toBe('760');
+
+  // Pointer drag updates width within 340-760 and pointercancel restores the starting width.
+  fireEvent.pointerDown(separator, { button: 0, pointerId: 1, clientX: 600, pointerType: 'mouse' });
+  fireEvent.pointerMove(separator, { pointerId: 1, clientX: 720, pointerType: 'mouse' });
+  expect(separator.getAttribute('aria-valuenow')).toBe('640');
+  fireEvent.pointerCancel(separator, { pointerId: 1, pointerType: 'mouse' });
+  expect(separator.getAttribute('aria-valuenow')).toBe('760');
+
+  fireEvent.pointerDown(separator, { button: 0, pointerId: 2, clientX: 600, pointerType: 'mouse' });
+  fireEvent.pointerMove(separator, { pointerId: 2, clientX: 760, pointerType: 'mouse' });
+  fireEvent.pointerUp(separator, { pointerId: 2, pointerType: 'mouse' });
+  expect(separator.getAttribute('aria-valuenow')).toBe('600');
+  expect(localStorage.getItem(CHAT_WIDTH_KEY)).toBe('600');
+
+  // Narrowing below 1100 hides the separator and hands focus to the active panel.
+  act(() => separator.focus());
+  await resize(1050);
+  expect(screen.queryByRole('separator', { name: '대화 칸 폭 조절' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('tabpanel', { name: '진행' }));
+
+  mounted.unmount();
+
+  // Remounting at >= 1100 restores the saved 600px chat pane width.
+  window.innerWidth = 1200;
+  render(<Fixture />);
+  const restored = screen.getByRole('separator', { name: '대화 칸 폭 조절' });
+  expect(restored.getAttribute('aria-valuenow')).toBe('600');
+  const panes = restored.closest<HTMLElement>('.workspace-panes')!;
+  expect(panes.style.getPropertyValue('--workspace-chat-width')).toBe('600px');
 });

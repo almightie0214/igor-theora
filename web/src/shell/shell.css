@@ -48,6 +48,8 @@
 .shell-goal-list .workspace-project-items .workspace-choice.control-button,
 .shell-goal-list .workspace-project-items .workspace-more,
 .shell-goal-list .workspace-project-link { padding-inline: calc(var(--sp-2) + var(--sp-3)) var(--sp-2); }
+.shell-goal-list .workspace-reorder-handle + .workspace-project-toggle.control-button,
+.shell-goal-list .workspace-reorder-handle + .workspace-choice.control-button { padding-left: var(--sp-1); }
 .shell-goal-list .workspace-group, .shell-goal-list .workspace-more, .shell-goal-list .workspace-history { padding-inline: var(--sp-2); }
 .shell-drawer-footer { margin-top: auto; padding-top: var(--sp-2); border-top: 1px solid var(--line); }
 .shell-side-menu-trigger { justify-content: flex-start; min-width: 0; }
