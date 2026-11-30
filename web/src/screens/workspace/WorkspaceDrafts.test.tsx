@@ -238,3 +238,56 @@ it('registers a ready revised draft from a Goal room reader using the same fresh
   expect(within(readerBody(reopened)).getByRole('status').textContent).toBe('Goal g를 등록했습니다.');
   expect((within(reopened).getByRole('button', { name: '등록' }) as HTMLButtonElement).disabled).toBe(true);
 });
+
+it('renders /design?project=A as one chat pane without draft or tabs across widths, then opens draft and chat keeping unsent text and attachment after first send', async () => {
+  history.replaceState({}, '', '/design?project=A');
+  const f = screenFixture();
+  f.chatDetails['A/12'] = {
+    chat: { id: 12, project: 'A', title: 'Started conversation' },
+    drafts: [],
+    turns: [{ id: 1 }],
+  };
+  f.mount();
+  const user = userEvent.setup();
+
+  for (const width of [1440, 900, 390]) {
+    act(() => { window.innerWidth = width; window.dispatchEvent(new Event('resize')); });
+    const chats = screen.getAllByRole('region', { name: 'Goal 대화' });
+    expect(chats).toHaveLength(1);
+    expect(chats[0].closest('.workspace-new-chat')).toBeTruthy();
+    expect(document.querySelector('.workspace-panes')).toBeNull();
+    expect(screen.queryByRole('region', { name: '초안' })).toBeNull();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('tab', { name: '진행' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: '대화' })).toBeNull();
+  }
+
+  act(() => { window.innerWidth = 1440; window.dispatchEvent(new Event('resize')); });
+  const initialInput = await waitFor(() => {
+    const box = screen.getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
+    expect(box.disabled).toBe(false);
+    return box;
+  });
+  await user.type(initialInput, '첫 메시지');
+  await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(1));
+  expect(f.writes.calls[0].path).toBe('/design/send?project=A');
+  expect(JSON.parse(String(f.writes.calls[0].init.body))).toMatchObject({ text: '첫 메시지', accepts_choices: true });
+
+  // Continue composing text and attach a file while the first send is in flight.
+  await user.type(initialInput, '이어 쓰던 글');
+  const fileInput = screen.getByRole('region', { name: 'Goal 대화' }).querySelector<HTMLInputElement>('input[type=file]')!;
+  await user.upload(fileInput, new File(['draft bytes'], 'note.txt', { type: 'text/plain' }));
+  await screen.findByRole('button', { name: 'note.txt 제거' });
+
+  await act(async () => { f.writes.calls[0].reply({ chat: 12, turn: 1 }); });
+  await waitFor(() => expect(location.pathname).toBe('/design/12'));
+
+  const draftPane = await screen.findByRole('region', { name: '초안' });
+  expect(draftPane).toBeTruthy();
+  const visibleChat = screen.getByRole('region', { name: 'Goal 대화' });
+  expect(visibleChat.closest('.workspace-panes')).toBeTruthy();
+  const nextInput = within(visibleChat).getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
+  await waitFor(() => expect(nextInput.value).toBe('이어 쓰던 글'));
+  expect(within(visibleChat).getByRole('button', { name: 'note.txt 제거' })).toBeTruthy();
+});

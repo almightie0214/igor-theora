@@ -184,7 +184,7 @@ it('resolves theora:// project and Goal links across answer inline contexts and 
     );
 
     const answerNode = document.querySelector('[data-message="10:answer"]') as HTMLElement;
-    for (const selector of ['p', 'h1', 'li', 'li li', 'blockquote', 'strong', 'thead', 'td']) {
+    for (const selector of ['[role="paragraph"]', 'h1', 'li', 'li li', 'blockquote', 'strong', 'thead', 'td']) {
       const el = answerNode.querySelector(selector);
       expect(el, selector).toBeTruthy();
       expect([...el!.querySelectorAll('a')].some(a => a.getAttribute('href') === '/design/3?source=B' && a.textContent === '대화 3'), selector).toBe(true);
