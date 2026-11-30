@@ -55,6 +55,13 @@ function ChatLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
+function ChatImage({ src, alt }: { src: string; alt: string }) {
+  const insideLink = useContext(InsideLinkContext);
+  const label = alt || src;
+  if (insideLink) return <>{label}</>;
+  return <ChatLink href={src}>{label}</ChatLink>;
+}
+
 function BareTheoraPlace({ url }: { url: string }) {
   const insideLink = useContext(InsideLinkContext);
   const context = useContext(ChatMarkdownContext);
@@ -65,6 +72,7 @@ function BareTheoraPlace({ url }: { url: string }) {
 const chatMarkdownComponents: Partial<MarkdownComponents> = {
   code: ChatCode,
   link: ChatLink,
+  image: ChatImage,
 };
 
 const theoraInlinePlugins: MarkdownInlinePlugin[] = [{

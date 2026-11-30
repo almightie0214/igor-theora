@@ -14,7 +14,9 @@ import type { TranscriptTurn } from './types';
 type FixtureTheme = 'light' | 'dark';
 
 const sampleAnswer = [
-  '전체 검사를 줄이기 위해 아래 구성을 확인하세요: theora://goal/G-1',
+  '전체 검사를 줄이기 위해 아래 구성을 확인하세요: theora://goal/G-1 참고 ![내부 도표](/fixture-blocked-image.png)',
+  '',
+  '![외부 도표](https://example.invalid/fixture-external.png)',
   '',
   '| 경우 | 지금 | 바꾼 뒤 |',
   '| --- | --- | --- |',

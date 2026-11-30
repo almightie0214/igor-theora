@@ -19,9 +19,14 @@ let context: BrowserContext | undefined;
 let page: Page | undefined;
 let origin = '';
 let messages: string[] = [];
+let assetRequests: string[] = [];
 
 const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body><div id="root"></div><script type="module">
+window.__cspViolations = [];
+window.addEventListener('securitypolicyviolation', event => {
+  window.__cspViolations.push({ directive: event.effectiveDirective, blockedURI: event.blockedURI });
+});
 import { mountMarkdownFixture } from '/src/screens/chat/turns/markdown-fixture.tsx';
 await mountMarkdownFixture();
 </script></body></html>`;
@@ -49,6 +54,7 @@ async function startSuite() {
         });
         vite.middlewares.use('/markdown-fixture', async (req, res) => {
           res.setHeader('Content-Type', 'text/html');
+          res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'");
           res.end(await vite.transformIndexHtml(req.url ?? '/markdown-fixture', html));
         });
       },
@@ -66,6 +72,7 @@ async function startSuite() {
 async function openFixture(mode: 'light' | 'dark') {
   if (!browser) throw new Error('Browser was not launched');
   messages = [];
+  assetRequests = [];
   context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   context.setDefaultTimeout(0);
   context.setDefaultNavigationTimeout(0);
@@ -73,6 +80,12 @@ async function openFixture(mode: 'light' | 'dark') {
   page = await context.newPage();
   page.on('console', message => { if (message.type() === 'error') messages.push(message.text()); });
   page.on('pageerror', error => messages.push(`pageerror: ${error.message}`));
+  page.on('request', request => {
+    const url = request.url();
+    if (url.includes('fixture-blocked-image') || url.includes('example.invalid')) {
+      assetRequests.push(url);
+    }
+  });
   await page.goto(new URL(`markdown-fixture?theme=${mode}`, origin).href);
   await page.locator('[data-astryx-theme="neutral"] [data-testid="markdown-fixture"] table').waitFor();
 }
@@ -107,22 +120,26 @@ describe('chat markdown browser rendering', () => {
       const tableWrapper = fixture.querySelector('.astryx-markdown-table');
       const astryxTable = fixture.querySelector('.astryx-table');
       const legacyMarkdown = fixture.querySelectorAll('.surface-markdown, .surface-markdown-table');
+      const images = fixture.querySelectorAll('img');
       const code = fixture.querySelector('pre.chat-markdown-code > code');
       const frame = fixture.querySelector<HTMLIFrameElement>('.surface-markdown-visual > iframe');
       const injectedStyles = Array.from(document.head.querySelectorAll('style:not([data-vite-dev-id])'));
       const astryxRuntimeStyles = Array.from(document.head.querySelectorAll('style[data-astryx-highlight-styles], style[data-astryx-scroll-anchoring]'));
+      const cspViolations = (window as unknown as { __cspViolations?: unknown[] }).__cspViolations ?? [];
       return {
         hasTable: Boolean(table),
         hasAstryxTableWrapper: Boolean(tableWrapper),
         hasAstryxTable: Boolean(astryxTable),
         tableHeaderButtons: table ? table.querySelectorAll('th button').length : -1,
         legacyCount: legacyMarkdown.length,
+        imageCount: images.length,
         codeText: code?.textContent ?? '',
         hasSvgFrame: Boolean(frame),
         svgSandbox: frame?.getAttribute('sandbox') ?? '',
         svgSrcPrefix: frame?.getAttribute('src')?.slice(0, 8) ?? '',
         injectedStyleCount: injectedStyles.length,
         astryxRuntimeStyleCount: astryxRuntimeStyles.length,
+        cspViolationCount: cspViolations.length,
       };
     });
 
@@ -132,13 +149,23 @@ describe('chat markdown browser rendering', () => {
       hasAstryxTable: true,
       tableHeaderButtons: 0,
       legacyCount: 0,
+      imageCount: 0,
       codeText: 'export function selectPackages(changed: string[]) {\n  return changed.length;\n}',
       hasSvgFrame: true,
       svgSandbox: 'allow-scripts',
       svgSrcPrefix: '/visual#',
       injectedStyleCount: 0,
       astryxRuntimeStyleCount: 0,
+      cspViolationCount: 0,
     });
+    expect(assetRequests).toEqual([]);
+
+    const internalImageLink = current.getByRole('link', { name: '내부 도표', exact: true });
+    expect(await internalImageLink.getAttribute('href')).toBe('/fixture-blocked-image.png');
+    expect(await internalImageLink.getAttribute('target')).toBeNull();
+    const externalImageLink = current.getByRole('link', { name: '외부 도표', exact: true });
+    expect(await externalImageLink.getAttribute('href')).toBe('https://example.invalid/fixture-external.png');
+    expect(await externalImageLink.getAttribute('target')).toBe('_blank');
 
     const goalLink = current.getByRole('link', { name: 'Goal G-1', exact: true });
     await goalLink.click();

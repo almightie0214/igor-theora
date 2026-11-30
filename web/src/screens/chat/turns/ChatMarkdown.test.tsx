@@ -123,6 +123,51 @@ it('renders Astryx tables without sorting or column resizers, sandboxes svg/html
   expect(frames[0].style.height).toBe('84px');
 });
 
+it('renders inline and standalone Markdown images through the safe link contract without creating img tags', async () => {
+  const user = userEvent.setup();
+  const opened: string[] = [];
+  const text = [
+    '참고 ![내부 도표](/diagram.png) 그리고 [![중첩 도표](/nested.png)](https://example.invalid/page)',
+    '',
+    '![외부 도표](https://example.invalid/chart.png)',
+    '',
+    '![목표 그림](theora://goal/G-1)',
+    '',
+    '![위험1](javascript:alert(1)) ![위험2](data:image/svg+xml,<svg/>) ![위험3](//example.invalid/evil.png)',
+  ].join('\n');
+  const { container } = render(
+    <ChatMarkdown
+      text={text}
+      {...linkContext}
+      onGoal={(goal, source) => opened.push(`${source}/${goal}`)}
+    />,
+  );
+
+  expect(container.querySelectorAll('img')).toHaveLength(0);
+
+  const internal = screen.getByRole('link', { name: '내부 도표' });
+  expect(internal.getAttribute('href')).toBe('/diagram.png');
+  expect(internal.getAttribute('target')).toBeNull();
+  expect(internal.getAttribute('rel')).toBe('noopener noreferrer');
+
+  const nested = screen.getByRole('link', { name: '중첩 도표' });
+  expect(nested.getAttribute('href')).toBe('https://example.invalid/page');
+  expect(nested.querySelector('a')).toBeNull();
+
+  const external = screen.getByRole('link', { name: '외부 도표' });
+  expect(external.getAttribute('href')).toBe('https://example.invalid/chart.png');
+  expect(external.getAttribute('target')).toBe('_blank');
+  expect(external.getAttribute('rel')).toBe('noopener noreferrer');
+
+  await user.click(screen.getByRole('link', { name: '목표 그림' }));
+  expect(opened).toEqual(['A/G-1']);
+
+  for (const unsafe of ['위험1', '위험2', '위험3']) {
+    expect(screen.queryByRole('link', { name: unsafe })).toBeNull();
+    expect(container.textContent).toContain(unsafe);
+  }
+});
+
 it('keeps link DOM identity and focus stable across parent rerenders', async () => {
   const user = userEvent.setup();
   const onGoal = () => {};
