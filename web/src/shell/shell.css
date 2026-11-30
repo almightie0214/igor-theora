@@ -78,7 +78,13 @@
   .shell-header :is(.control-icon-button, .shell-mobile-nav-toggle) { min-width: 44px; min-height: 44px; }
 }
 @media (hover: none), (pointer: coarse) {
+  .console-shell[data-compact=true] .astryx-side-nav > div { padding-inline: 1px; }
   .console-shell .astryx-side-nav-item { min-height: 44px; }
+  .console-shell[data-compact=true] .astryx-side-nav-item:has(.shell-rail-count) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .shell-brand { min-width: 44px; min-height: 44px; }
   .shell-header { min-height: 52px; }
 }
 @media (prefers-reduced-motion: reduce) { .console-shell * { transition-duration: 0s; animation: none; } }

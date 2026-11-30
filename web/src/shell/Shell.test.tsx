@@ -573,5 +573,15 @@ it('preserves GoalImport draft, selection, and in-flight request across width an
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Goal 추가' })).toBeNull());
   expect(document.activeElement).toBe(toggle);
+
+  // One-way desktop -> phone transition while GoalImport is open must restore focus to visible 탐색 열기 on close,
+  // skipping the hidden goal-import button inside the closed MobileNavigation dialog.
+  await resizeTo(1440);
+  await user.click(within(screen.getByRole('navigation', { name: '탐색' })).getByRole('button', { name: 'Goal 추가' }));
+  await screen.findByRole('dialog', { name: 'Goal 추가' });
+  await resizeTo(390);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Goal 추가' })).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '탐색 열기' }));
   mounted.unmount();
 });

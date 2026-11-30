@@ -1,4 +1,26 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './test';
+
+async function mockCountedSidebar(page: Page) {
+  await page.route('**/api/design*', route => route.fulfill({ json: { projects: [{ id: 'demo', name: 'Demo' }], chats: [] } }));
+  await page.route('**/events*', route => {
+    const inbox = Array.from({ length: 12 }, (_, index) => ({ kind: 'failure_choice', goal: `g${index + 1}`, key: `f${index + 1}` }));
+    const tasks = Array.from({ length: 87 }, (_, index) => ({
+      id: `T-${index + 1}`, goal: `G-${index + 1}`, title: `Blocked ${index + 1}`, status: 'blocked', human_questions: [{ seq: index + 1 }],
+    }));
+    const payload = JSON.stringify({
+      sources: [{
+        project: 'demo', current: true, after: 1,
+        snapshot: { project: { id: 'demo', name: 'Demo' }, inbox, tasks, counts: { running: 1, blocked: 87, pending: 0, done: 0 } },
+      }],
+    });
+    return route.fulfill({
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' },
+      body: `event: base\ndata: ${payload}\n\n`,
+    });
+  });
+}
 
 test('sidebar navigation opens screens, hands focus across phone drawer, persists drag width and restores Back', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -164,25 +186,71 @@ test.describe('touch table title cells', () => {
   });
 });
 
-test('phone drawer opens GoalImport above top layer, applies sidebar theme parts, and keeps two-digit collapsed badge at top-right >= 11px without clipping', async ({ page }) => {
-  await page.route('**/api/design*', route => route.fulfill({ json: { projects: [{ id: 'demo', name: 'Demo' }], chats: [] } }));
-  await page.route('**/events*', route => {
-    const inbox = Array.from({ length: 12 }, (_, index) => ({ kind: 'failure_choice', goal: `g${index + 1}`, key: `f${index + 1}` }));
-    const tasks = Array.from({ length: 87 }, (_, index) => ({
-      id: `T-${index + 1}`, goal: `G-${index + 1}`, title: `Blocked ${index + 1}`, status: 'blocked', human_questions: [{ seq: index + 1 }],
-    }));
-    const payload = JSON.stringify({
-      sources: [{
-        project: 'demo', current: true, after: 1,
-        snapshot: { project: { id: 'demo', name: 'Demo' }, inbox, tasks, counts: { running: 1, blocked: 87, pending: 0, done: 0 } },
-      }],
+test.describe('touch sidebar targets', () => {
+  test.use({ hasTouch: true });
+  test('touch sidebar keeps expanded brand and collapsed 48px counted rail items at >= 44x44 without overlap or clipping', async ({ page }) => {
+    await mockCountedSidebar(page);
+    await page.setViewportSize({ width: 900, height: 800 });
+    await page.goto('/tasks');
+    const nav = page.getByRole('navigation', { name: '탐색' });
+    const brand = nav.getByRole('link', { name: /^Theora/ });
+    await expect(brand).toBeVisible();
+    const brandBox = await brand.boundingBox();
+    expect(brandBox).not.toBeNull();
+    expect(brandBox!.width).toBeGreaterThanOrEqual(44);
+    expect(brandBox!.height).toBeGreaterThanOrEqual(44);
+
+    await nav.getByRole('button', { name: '사이드바 접기' }).click();
+    await expect(nav.locator('.shell-rail-count')).toHaveCount(2);
+    const metrics = await nav.evaluate(side => {
+      const navRect = side.getBoundingClientRect();
+      const controls = [...side.querySelectorAll<HTMLElement>('button, a[href]')].map(el => {
+        const rect = el.getBoundingClientRect();
+        return {
+          label: el.getAttribute('aria-label') ?? el.textContent?.trim() ?? '',
+          width: rect.width,
+          height: rect.height,
+          top: rect.top,
+          bottom: rect.bottom,
+          insideNav: rect.left >= navRect.left - 0.5 && rect.right <= navRect.right + 0.5,
+        };
+      });
+      const badges = [...side.querySelectorAll<HTMLElement>('.shell-rail-count')].map(badge => {
+        const icon = badge.parentElement!.querySelector<SVGElement>('svg')!;
+        const iconRect = icon.getBoundingClientRect();
+        const badgeRect = badge.getBoundingClientRect();
+        return {
+          fontSize: Number.parseFloat(getComputedStyle(badge).fontSize),
+          overlaps: !(iconRect.bottom <= badgeRect.top + 0.5 || badgeRect.bottom <= iconRect.top + 0.5
+            || iconRect.right <= badgeRect.left + 0.5 || badgeRect.right <= iconRect.left + 0.5),
+          toRightOfIcon: badgeRect.left >= iconRect.right - 0.5,
+          aboveIconTop: badgeRect.top < iconRect.top && badgeRect.bottom <= iconRect.bottom,
+          insideNav: badgeRect.left >= navRect.left - 0.5 && badgeRect.right <= navRect.right + 0.5,
+        };
+      });
+      return { navWidth: navRect.width, controls, badges };
     });
-    return route.fulfill({
-      status: 200,
-      headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' },
-      body: `event: base\ndata: ${payload}\n\n`,
-    });
+    expect(metrics.navWidth).toBeLessThanOrEqual(48.5);
+    expect(metrics.controls.length).toBeGreaterThanOrEqual(5);
+    for (let i = 0; i < metrics.controls.length; i++) {
+      const control = metrics.controls[i];
+      expect(control.width, control.label).toBeGreaterThanOrEqual(44);
+      expect(control.height, control.label).toBeGreaterThanOrEqual(44);
+      expect(control.insideNav, control.label).toBe(true);
+      if (i > 0) expect(metrics.controls[i - 1].bottom, control.label).toBeLessThanOrEqual(control.top + 0.5);
+    }
+    for (const badge of metrics.badges) {
+      expect(badge.fontSize).toBeGreaterThanOrEqual(11);
+      expect(badge.overlaps).toBe(false);
+      expect(badge.toRightOfIcon).toBe(true);
+      expect(badge.aboveIconTop).toBe(true);
+      expect(badge.insideNav).toBe(true);
+    }
   });
+});
+
+test('phone drawer opens GoalImport above top layer, applies sidebar theme parts, and keeps two-digit collapsed badge at top-right >= 11px without clipping', async ({ page }) => {
+  await mockCountedSidebar(page);
 
   // 1. Desktop sidebar applies custom --p-side-* and --p-nav-on-* part colors to real Astryx SideNav/SideNavItem DOM.
   await page.setViewportSize({ width: 1440, height: 900 });

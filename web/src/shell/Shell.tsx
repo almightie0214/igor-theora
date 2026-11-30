@@ -10,8 +10,8 @@ import { Icon } from '../parts/controls';
 import { AreaError, ErrorToasts, useOptionalToasts } from '../parts/surfaces';
 import { GoalImportDialog } from '../screens/workspace/GoalImport';
 import { MobileNavigation, SideNavigation, navigationFocusTarget } from './Navigation';
-import { LayoutFocus } from './LayoutFocus';
-import { focusReady } from './ScreenRegion';
+import { LayoutFocus, layoutTarget } from './LayoutFocus';
+import { focusVisible } from './ScreenRegion';
 import { readPreference, useMedia, useViewport, writePreference } from './environment';
 import { installedWindowHost, useWindowHost } from './window-host';
 import type { WindowHost, WindowMode } from './window-host';
@@ -51,11 +51,12 @@ function useShellGoalImport(
     if (document.activeElement && document.activeElement !== document.body) return;
     const root = shellRef.current;
     if (!root) return;
-    const target = root.querySelector<HTMLElement>('[data-layout-focus="goal-import"]')
-      ?? phoneToggleRef.current
-      ?? root.querySelector<HTMLElement>('[data-layout-focus="sidebar-toggle"]');
-    if (target && focusReady(target)) target.focus({ preventScroll: true });
-  }, [closedTick, goalImportOpen, phoneToggleRef, shellRef]);
+    focusVisible(
+      layoutTarget(root, 'goal-import')
+      ?? layoutTarget(root, 'mobile-nav-toggle')
+      ?? layoutTarget(root, 'sidebar-toggle'),
+    );
+  }, [closedTick, goalImportOpen, shellRef]);
   return { goalImportOpen, setGoalImportOpen, openGoalImport, noteGoalImportClosed };
 }
 
