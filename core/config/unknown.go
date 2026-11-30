@@ -178,10 +178,10 @@ func keepUnknown(prior, next json.RawMessage, t reflect.Type) json.RawMessage {
 			return keepUnknownMap(prior, next, t.Elem())
 		}
 	case reflect.Struct:
-		if p == '{' && n == '{' {
+		if _, paired := unknownPairKeys[t]; !paired && p == '{' && n == '{' {
 			return keepUnknownObject(prior, next, t)
 		}
-		// An object facing an array is a one-item list, as when a single role becomes a chain.
+		// An item type pairs by its keys whatever its shape: a single object is a one-item list.
 		return keepUnknownList(prior, next, t, n == '{')
 	case reflect.Slice, reflect.Array:
 		return keepUnknownList(prior, next, indirectType(t.Elem()), n == '{')

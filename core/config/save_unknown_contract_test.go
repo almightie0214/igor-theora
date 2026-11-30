@@ -228,6 +228,36 @@ func checkKeepUnknownRoles(t *testing.T) {
 	checkRoleExtras(t, data, "implementer", "impl_extra", "", `"I"`)
 	data = save("implementer", a)
 	checkRawValue(t, data, `"I"`, "roles", "implementer", "impl_extra")
+	t.Run("single role", checkKeepUnknownSingleRole)
+}
+
+// A single role pairs by provider+model whether the prior value is an object or a one-item chain.
+func checkKeepUnknownSingleRole(t *testing.T) {
+	a := `{"provider": "codex", "model": "a", "effort": "high", "impl_extra": "I"}`
+	for _, prior := range []string{a, "[" + a + "]"} {
+		path := filepath.Join(t.TempDir(), "theora.json")
+		for _, step := range []struct {
+			role Role
+			want string
+		}{
+			{Role{Provider: "codex", Model: "a", Effort: "low"}, `"I"`},
+			{Role{Provider: "codex", Model: "b", Effort: "low"}, ""},
+		} {
+			writeSettingsFile(t, path, `{"roles": {"implementer": `+prior+`}}`)
+			cfg, err := Parse(path, readSettingsFile(t, path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := SaveRole(path, "implementer", cfg.Roles.Implementer.Entries(), []Role{step.role}, nil); err != nil {
+				t.Fatal(err)
+			}
+			data := readSettingsFile(t, path)
+			got, found := rawAt(data, "roles", "implementer", "impl_extra")
+			if (step.want == "" && found) || (step.want != "" && string(got) != step.want) {
+				t.Fatalf("prior %s, saved %s:%s: impl_extra = %s; want %q in %s", prior, step.role.Provider, step.role.Model, got, step.want, data)
+			}
+		}
+	}
 }
 
 // checkRoleExtras expects member at each chain item, or no member where want is empty.
