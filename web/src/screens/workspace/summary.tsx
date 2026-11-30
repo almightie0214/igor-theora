@@ -6,7 +6,7 @@ import { reconcile } from '../../data/merge';
 import type { ProjectPrefix } from '../board/model';
 import { useWorkspaceFinished } from './finished';
 import { workspaceModel } from './model';
-import { expandedProjectIds, readExpandedProjects, writeExpandedProjects } from './projectExpand';
+import { expandedProjectIds, projectHasRunningGoal, readExpandedProjects, writeExpandedProjects } from './projectExpand';
 import type { ProjectExpandedMap } from './projectExpand';
 import { useRead } from './useRead';
 import { readConfirmed, unread } from './types';
@@ -39,6 +39,7 @@ function sourceSliceChanged(prev: SourceSnapshot | undefined, next: SourceSnapsh
   if (!prev || !next) return true;
   return prev.goals !== next.goals || prev.tasks !== next.tasks || prev.graph_tasks !== next.graph_tasks
     || prev.inbox !== next.inbox || prev.design_choices !== next.design_choices
+    || prev.finished?.goals !== next.finished?.goals
     || prev.project?.name !== next.project?.name;
 }
 function projectChatsView(chats: ReadState<DesignList>, project: string) {
@@ -89,7 +90,9 @@ class WorkspaceSummaryStore {
   private nextScopeId = 1;
   private scopeListeners = new Set<() => void>();
   private scopeKey = 'none';
-  private projectExpanded: ProjectExpandedMap = readExpandedProjects();
+  private savedExpanded: ProjectExpandedMap = readExpandedProjects();
+  private initialExpanded: Record<string, boolean> = {};
+  private effectiveExpanded: ProjectExpandedMap = this.savedExpanded;
   private expandedListeners = new Set<() => void>();
 
   constructor(private store: ConsoleStore, projects: readonly SourceInfo[], registry: RegistryStatus) {
@@ -103,12 +106,14 @@ class WorkspaceSummaryStore {
     this.primaryStreamError = state.primaryStreamError;
     this.input = this.buildInput();
     this.model = workspaceModel(this.input);
+    this.latchInitialExpanded();
   }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     if (this.listeners.size === 1) {
       this.unsubscribe = this.store.subscribe(this.observe);
-      this.refreshFromStore();
+      const { expandedChanged } = this.refreshFromStore();
+      if (expandedChanged) this.notifyExpanded();
     }
     return () => {
       this.listeners.delete(listener);
@@ -186,8 +191,9 @@ class WorkspaceSummaryStore {
     this.chats = nextChats;
     this.registry = sameReg ? this.registry : registry;
     this.captureStore(this.store.getSnapshot());
-    this.recompute();
+    const expandedChanged = this.recompute();
     this.notify();
+    if (expandedChanged) this.notifyExpanded();
   }
   subscribeFinished = (listener: () => void) => {
     this.finishedListeners.add(listener);
@@ -197,15 +203,23 @@ class WorkspaceSummaryStore {
     this.expandedListeners.add(listener);
     return () => { this.expandedListeners.delete(listener); };
   };
-  getProjectExpanded = () => this.projectExpanded;
-  expandedIdsFor(input: WorkspaceInput, overrides: ProjectExpandedMap) {
-    return expandedProjectIds(input === this.input ? this.model : workspaceModel(input), overrides);
+  getProjectExpanded = () => {
+    if (!this.unsubscribe) this.refreshFromStore();
+    return this.effectiveExpanded;
+  };
+  expandedIdsFor(input: WorkspaceInput, expanded: ProjectExpandedMap) {
+    return expandedProjectIds(input === this.input ? this.model : workspaceModel(input), expanded);
   }
   setProjectExpanded(projectId: string, expanded: boolean) {
-    if (this.projectExpanded[projectId] === expanded) return;
-    this.projectExpanded = { ...this.projectExpanded, [projectId]: expanded };
-    writeExpandedProjects(this.projectExpanded);
-    this.expandedListeners.forEach(listener => listener());
+    if (Object.prototype.hasOwnProperty.call(this.savedExpanded, projectId)
+      && this.savedExpanded[projectId] === expanded
+      && Boolean(this.effectiveExpanded[projectId]) === expanded) {
+      return;
+    }
+    this.savedExpanded = { ...this.savedExpanded, [projectId]: expanded };
+    this.effectiveExpanded = { ...this.initialExpanded, ...this.savedExpanded };
+    writeExpandedProjects(this.savedExpanded);
+    this.notifyExpanded();
   }
   subscribeFinishedScopes = (listener: () => void) => {
     this.scopeListeners.add(listener);
@@ -280,12 +294,16 @@ class WorkspaceSummaryStore {
   }
   private refreshFromStore() {
     const state = this.store.getSnapshot();
-    if (!this.storeChanged(state)) return false;
+    if (!this.storeChanged(state)) return { changed: false, expandedChanged: false };
     this.captureStore(state);
-    this.recompute();
-    return true;
+    const expandedChanged = this.recompute();
+    return { changed: true, expandedChanged };
   }
-  private observe = () => { if (this.refreshFromStore()) this.notify(); };
+  private observe = () => {
+    const { changed, expandedChanged } = this.refreshFromStore();
+    if (changed) this.notify();
+    if (expandedChanged) this.notifyExpanded();
+  };
   private buildInput(): WorkspaceInput {
     return {
       projects: this.projects, sources: this.sources, visible: this.visible, chats: this.chats, finished: {},
@@ -293,11 +311,29 @@ class WorkspaceSummaryStore {
       registryPartial: this.registry.partial, streamErrors: this.streamErrors, primaryStreamError: this.primaryStreamError,
     };
   }
-  private recompute() {
+  private latchInitialExpanded(): boolean {
+    let changed = false;
+    for (const entry of this.model.coverage) {
+      if (!entry.snapshot || Object.prototype.hasOwnProperty.call(this.initialExpanded, entry.project)) continue;
+      const initial = projectHasRunningGoal(this.model, entry.project);
+      this.initialExpanded[entry.project] = initial;
+      if (!Object.prototype.hasOwnProperty.call(this.savedExpanded, entry.project)
+        && Boolean(this.effectiveExpanded[entry.project]) !== initial) {
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.effectiveExpanded = { ...this.initialExpanded, ...this.savedExpanded };
+    }
+    return changed;
+  }
+  private recompute(): boolean {
     this.input = this.buildInput();
     this.model = workspaceModel(this.input);
+    return this.latchInitialExpanded();
   }
   private notify() { this.listeners.forEach(listener => listener()); }
+  private notifyExpanded() { this.expandedListeners.forEach(listener => listener()); }
 }
 
 const SummaryContext = createContext<WorkspaceSummaryStore | null>(null);
@@ -405,11 +441,11 @@ export function useWorkspaceSummary(project = '') {
 export function useWorkspaceProjectExpanded() {
   const summary = useContext(SummaryContext);
   const read = () => (summary ? summary.getProjectExpanded() : emptyExpanded);
-  const overrides = useSyncExternalStore(summary ? summary.subscribeProjectExpanded : noopSubscribe, read, read);
-  const setExpanded = useCallback((projectId: string, expanded: boolean) => {
-    summary?.setProjectExpanded(projectId, expanded);
+  const expanded = useSyncExternalStore(summary ? summary.subscribeProjectExpanded : noopSubscribe, read, read);
+  const setExpanded = useCallback((projectId: string, next: boolean) => {
+    summary?.setProjectExpanded(projectId, next);
   }, [summary]);
-  return { overrides, setExpanded };
+  return { expanded, setExpanded };
 }
 /** Shared list model with scoped finished-Goal reads owned by WorkspaceSummaryProvider. */
 export function useWorkspaceList(project = '', includeAllFinished = false) {
@@ -417,7 +453,7 @@ export function useWorkspaceList(project = '', includeAllFinished = false) {
   const readInput = useMemo(() => summary.selectInput(project), [summary, project]);
   const readFinished = useMemo(() => summary.selectFinished(project), [summary, project]);
   const input = useSyncExternalStore(summary.subscribe, readInput, readInput);
-  const overrides = useSyncExternalStore(
+  const expanded = useSyncExternalStore(
     summary.subscribeProjectExpanded,
     summary.getProjectExpanded,
     summary.getProjectExpanded,
@@ -425,8 +461,8 @@ export function useWorkspaceList(project = '', includeAllFinished = false) {
   const scopeKey = useMemo(() => {
     if (project) return JSON.stringify([project]);
     if (includeAllFinished) return 'all';
-    return JSON.stringify(summary.expandedIdsFor(input, overrides));
-  }, [project, includeAllFinished, summary, input, overrides]);
+    return JSON.stringify(summary.expandedIdsFor(input, expanded));
+  }, [project, includeAllFinished, summary, input, expanded]);
   useLayoutEffect(() => summary.registerFinishedScope(scopeKey), [summary, scopeKey]);
   const finished = useSyncExternalStore(summary.subscribeFinished, readFinished, readFinished);
   return useMemo(() => workspaceModel({ ...input, project, finished }), [input, project, finished]);

@@ -45,19 +45,15 @@ export function projectHasRunningGoal(model: WorkspaceModel, projectId: string):
 }
 
 export function isProjectExpanded(
-  model: WorkspaceModel,
   projectId: string,
-  overrides: ProjectExpandedMap,
+  expanded: ProjectExpandedMap,
 ): boolean {
-  if (Object.prototype.hasOwnProperty.call(overrides, projectId)) {
-    return Boolean(overrides[projectId]);
-  }
-  return projectHasRunningGoal(model, projectId);
+  return Boolean(expanded[projectId]);
 }
 
-export function expandedProjectIds(model: WorkspaceModel, overrides: ProjectExpandedMap): string[] {
+export function expandedProjectIds(model: WorkspaceModel, expanded: ProjectExpandedMap): string[] {
   return readableProjects(model)
     .map(entry => entry.project)
-    .filter(id => isProjectExpanded(model, id, overrides))
+    .filter(id => isProjectExpanded(id, expanded))
     .sort();
 }

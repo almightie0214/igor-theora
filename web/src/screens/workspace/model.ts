@@ -148,9 +148,18 @@ function recentItems(ended: readonly WorkspaceItem[]) {
 }
 function activity(item: WorkspaceItem) { return Date.parse(item.activityAt ?? ''); }
 function coverage(input: WorkspaceInput, projects: readonly { id: string; error?: string }[]) {
-  return projects.map(({ id, error }) => ({ project: id, snapshot: !!input.sources[id] && !error,
-    chats: chatCoverage(input, id), error: error || input.chats.data?.projects?.find(entry => entry.id === id)?.error,
-    finished: input.finished[id] }));
+  return projects.map(({ id, error }) => {
+    const source = input.sources[id];
+    const snapshot = !!source && !error;
+    return {
+      project: id,
+      snapshot,
+      chats: chatCoverage(input, id),
+      error: error || input.chats.data?.projects?.find(entry => entry.id === id)?.error,
+      finished: input.finished[id],
+      finishedGoals: snapshot ? (source.finished?.goals ?? 0) : undefined,
+    };
+  });
 }
 function historyView(input: WorkspaceInput, projects: readonly { id: string }[]) {
   return { href: input.project ? `/done?project=${encodeURIComponent(input.project)}` : '/done',

@@ -52,6 +52,9 @@ export function recentUnconfirmed(model: WorkspaceModel) {
   return model.coverage.some(({ snapshot, finished }) => snapshot && finished && (!readConfirmed(finished.heads) || !readConfirmed(finished.history)))
     || model.unknownRecent.some(item => unknownActivity(item, model));
 }
+export function hasUnreadFinishedGoals(model: WorkspaceModel) {
+  return model.coverage.some(({ snapshot, finished, finishedGoals }) => snapshot && !finished && (finishedGoals ?? 0) > 0);
+}
 export function ItemStatus({ item }: { item: WorkspaceItem }) {
   return item.status ? <StatusIndicator status={item.status as Status} /> : <span>{t('미확인')}</span>;
 }
@@ -208,9 +211,9 @@ function ProjectGroupRow({ entry, model, current, select, follow, expanded, onTo
     </li>
   );
 }
-function AllProjectsList({ model, current, select, follow, overrides, setExpanded }: {
+function AllProjectsList({ model, current, select, follow, expanded, setExpanded }: {
   model: WorkspaceModel; current: string; select: (item: WorkspaceItem) => void; follow: FollowLink;
-  overrides: ProjectExpandedMap; setExpanded: (projectId: string, expanded: boolean) => void;
+  expanded: ProjectExpandedMap; setExpanded: (projectId: string, expanded: boolean) => void;
 }) {
   const projects = readableProjects(model);
   const attentionGroup: ListGroup = { id: 'attention', label: t('답이 필요함'), items: model.attention };
@@ -231,7 +234,7 @@ function AllProjectsList({ model, current, select, follow, overrides, setExpande
           current={current}
           select={select}
           follow={follow}
-          expanded={isProjectExpanded(model, entry.project, overrides)}
+          expanded={isProjectExpanded(entry.project, expanded)}
           onToggle={setExpanded}
         />
       ))}
@@ -246,7 +249,7 @@ export function GoalList({ model, project = '', current, select, create, importC
   create?: () => void; importCard?: ReactNode; onNavigate?: () => void;
 }) {
   const navigate = useNavigate();
-  const { overrides, setExpanded } = useWorkspaceProjectExpanded();
+  const { expanded, setExpanded } = useWorkspaceProjectExpanded();
   const follow: FollowLink = to => event => {
     if (!isCurrentTabClick(event)) return;
     event.preventDefault();
@@ -254,7 +257,7 @@ export function GoalList({ model, project = '', current, select, create, importC
     onNavigate?.();
   };
   const groups = listGroups(model), items = displayedItems(model), unconfirmed = recentUnconfirmed(model);
-  const settledEmpty = !items.length && !model.loading && !unconfirmed;
+  const settledEmpty = !items.length && !model.loading && !unconfirmed && !hasUnreadFinishedGoals(model);
   return <>
     {(create || importCard) && (
       <div className="workspace-list-head">
@@ -266,7 +269,7 @@ export function GoalList({ model, project = '', current, select, create, importC
     {settledEmpty && <p className="workspace-empty">{model.failed ? t('불러온 Goal이 없습니다.') : t('Goal이 없습니다.')}</p>}
     {!project ? (
       <AllProjectsList model={model} current={current} select={select} follow={follow}
-        overrides={overrides} setExpanded={setExpanded} />
+        expanded={expanded} setExpanded={setExpanded} />
     ) : (
       <ul className="workspace-list-items">
         {groups.flatMap(group => renderGroupRows({

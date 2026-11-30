@@ -18,6 +18,11 @@ type FixtureOptions = {
   goalsA?: Row[];
   goalsB?: Row[];
   goalsC?: Row[];
+  tasksA?: Row[];
+  chats?: { id: number; project: string; title: string; asks?: number }[];
+  finishedA?: { rev: string; goals: number };
+  finishedB?: { rev: string; goals: number };
+  finishedC?: { rev: string; goals: number };
   onHistory?: (project: string) => Response | Promise<Response>;
 };
 
@@ -68,7 +73,7 @@ function makeThreeProjectFixture(options: FixtureOptions = {}) {
     if (url.pathname === '/api/design') {
       return Response.json({
         projects: threeProjects,
-        chats: [
+        chats: options.chats ?? [
           { id: 10, project: 'A', title: 'Alpha 설계 대화' },
           { id: 20, project: 'B', title: 'Beta 질문 대화', asks: 1 },
           { id: 21, project: 'B', title: 'Beta 설계 대화 1' },
@@ -91,23 +96,23 @@ function makeThreeProjectFixture(options: FixtureOptions = {}) {
   f.seed('A', {
     project: { id: 'A', name: 'Alpha', prefix: 'AL' },
     goals: goalsA,
-    tasks: [{ ...task('t-q', 'G-2', 'A'), status: 'paused', human_questions: [{ seq: 1 }] }],
+    tasks: options.tasksA ?? [{ ...task('t-q', 'G-2', 'A'), status: 'paused', human_questions: [{ seq: 1 }] }],
     execution: { available: true, generation: 1 },
-    finished: { rev: 'rev-a', goals: 2 },
+    finished: options.finishedA ?? { rev: 'rev-a', goals: 2 },
   });
   f.seed('B', {
     project: { id: 'B', name: 'Beta', prefix: 'BT' },
     goals: goalsB,
     tasks: [],
     execution: { available: true, generation: 1 },
-    finished: { rev: 'rev-b', goals: 2 },
+    finished: options.finishedB ?? { rev: 'rev-b', goals: 2 },
   });
   f.seed('C', {
     project: { id: 'C', name: 'Gamma', prefix: 'GM' },
     goals: goalsC,
     tasks: [],
     execution: { available: true, generation: 1 },
-    finished: { rev: 'rev-c', goals: 1 },
+    finished: options.finishedC ?? { rev: 'rev-c', goals: 1 },
   });
   const mount = () => {
     const mounted = render(<f.Wrapper><RoutedApp routes={[workspaceRoute]} /></f.Wrapper>);
@@ -337,4 +342,111 @@ it('keeps single-project flat groups when project A is selected, caps per-projec
   // Clicking a designing item directly works in single-project mode.
   await user.click(within(list).getByRole('button', { name: /Alpha 설계 대화/ }));
   expect(location.pathname).toBe('/design/10');
+});
+
+it('keeps latched project expansion, keyboard focus, and finished-Goal scope across live SSE state changes while updating collapsed running dots', async () => {
+  const f = makeThreeProjectFixture();
+  f.mount();
+  const user = userEvent.setup();
+
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  const list = within(nav).getByRole('region', { name: 'Goal 목록' });
+
+  const toggleA = await within(list).findByRole('button', { name: /Alpha.*진행 1/ });
+  const toggleB = within(list).getByRole('button', { name: /Beta.*진행 1/ });
+  expect(toggleA.getAttribute('aria-expanded')).toBe('true');
+  expect(toggleB.getAttribute('aria-expanded')).toBe('false');
+  await waitFor(() => expect(f.finishedCalls('A')).toHaveLength(2));
+  expect(f.finishedCalls('B')).toHaveLength(0);
+  expect(localStorage.getItem('workspace:project-expanded')).toBeNull();
+
+  // Focus a link inside expanded project A before its last running Goal stops/completes via SSE.
+  const rowA = toggleA.closest<HTMLElement>('[data-project-row="A"]')!;
+  const recentLinkA = await within(rowA).findByRole('link', { name: /최근 끝남.*2/ });
+  act(() => recentLinkA.focus());
+  expect(document.activeElement).toBe(recentLinkA);
+
+  // Stop/complete A's last running Goal and start a running Goal in collapsed B.
+  act(() => {
+    f.store.rows({
+      source: 'A',
+      goals: [makeGoal('G-1', 1, 'Alpha 실행 Goal', 'open', true), makeGoal('G-2', 2, 'Alpha 질문 Goal', 'open', true)],
+    });
+    f.store.rows({
+      source: 'B',
+      goals: [makeGoal('G-3', 3, 'Beta 실행 Goal', 'running', false)],
+    });
+  });
+
+  // Expansion, focus, and A's finished-Goal read scope remain stable; B stays collapsed and unread.
+  expect(toggleA.getAttribute('aria-expanded')).toBe('true');
+  expect(toggleB.getAttribute('aria-expanded')).toBe('false');
+  expect(recentLinkA.isConnected).toBe(true);
+  expect(document.activeElement).toBe(recentLinkA);
+  expect(f.finishedCalls('B')).toHaveLength(0);
+  expect(localStorage.getItem('workspace:project-expanded')).toBeNull();
+
+  // A stays in the finished-Goal read scope: a tasks signal refreshes A's history, not B's.
+  act(() => f.store.tables({ project: 'A', tables: ['tasks'] }));
+  await waitFor(() => expect(f.finishedCalls('A')).toHaveLength(3));
+  expect(f.finishedCalls('B')).toHaveLength(0);
+
+  // Meanwhile, collapsed sidebar project chips reflect live running state in real time.
+  await user.click(within(nav).getByRole('button', { name: '사이드바 접기' }));
+  const chipA = await within(nav).findByRole('link', { name: 'Alpha · 진행 1' });
+  const chipB = within(nav).getByRole('link', { name: 'Beta · 진행 1' });
+  expect(chipA.querySelector('.shell-rail-dot')).toBeNull();
+  expect(chipB.querySelector('.shell-rail-dot')).toBeTruthy();
+});
+
+it('does not show "Goal이 없습니다." when collapsed projects have known finished Goals, reads none while collapsed, and shows empty state only on confirmed zero', async () => {
+  const f = makeThreeProjectFixture({
+    goalsA: [],
+    goalsB: [],
+    goalsC: [],
+    tasksA: [],
+    chats: [],
+    finishedA: { rev: 'rev-a', goals: 2 },
+    finishedB: { rev: 'rev-b', goals: 0 },
+    finishedC: { rev: 'rev-c', goals: 0 },
+  });
+  f.mount();
+  const user = userEvent.setup();
+
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  const list = within(nav).getByRole('region', { name: 'Goal 목록' });
+
+  const toggleA = await within(list).findByRole('button', { name: /Alpha.*조용함/ });
+  const toggleB = within(list).getByRole('button', { name: /Beta.*조용함/ });
+  const toggleC = within(list).getByRole('button', { name: /Gamma.*조용함/ });
+  await waitFor(() => expect(within(list).queryByText('불러오는 중')).toBeNull());
+
+  // All projects start collapsed, no finished-Goal request is sent, and no false empty state is shown.
+  expect(toggleA.getAttribute('aria-expanded')).toBe('false');
+  expect(toggleB.getAttribute('aria-expanded')).toBe('false');
+  expect(toggleC.getAttribute('aria-expanded')).toBe('false');
+  expect(f.finishedCalls()).toHaveLength(0);
+  expect(within(list).queryByText('Goal이 없습니다.')).toBeNull();
+  expect(within(list).queryByText('불러온 Goal이 없습니다.')).toBeNull();
+  expect(within(list).queryByText('최근 활동 미확인')).toBeNull();
+
+  // Expanding A loads A's finished Goals once and reveals '최근 끝남 2'.
+  await user.click(toggleA);
+  await waitFor(() => expect(f.finishedCalls('A')).toHaveLength(2));
+  expect(f.finishedCalls('B')).toHaveLength(0);
+  expect(f.finishedCalls('C')).toHaveLength(0);
+  const rowA = toggleA.closest<HTMLElement>('[data-project-row="A"]')!;
+  await waitFor(() => expect(within(rowA).getByRole('link', { name: /최근 끝남.*2/ })).toBeTruthy());
+  expect(within(list).queryByText('Goal이 없습니다.')).toBeNull();
+
+  // Collapsing A again keeps empty state absent without issuing new requests.
+  await user.click(toggleA);
+  expect(toggleA.getAttribute('aria-expanded')).toBe('false');
+  expect(within(list).queryByText('Goal이 없습니다.')).toBeNull();
+  expect(f.finishedCalls('A')).toHaveLength(2);
+
+  // When snapshot confirms 0 finished Goals for A too, the confirmed empty state appears without fetching.
+  act(() => f.store.rows({ source: 'A', finished: { rev: 'rev-a-empty', goals: 0 } }));
+  expect(within(list).getByText('Goal이 없습니다.')).toBeTruthy();
+  expect(f.finishedCalls()).toHaveLength(2);
 });

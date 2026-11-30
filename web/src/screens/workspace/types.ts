@@ -68,7 +68,7 @@ export type WorkspaceModel = {
   attentionCount: number; attentionComplete: boolean;
   loading: boolean; failed: boolean; failureDetail: string;
   projects: readonly ProjectPrefix[];
-  coverage: { project: string; snapshot: boolean; chats: boolean; error?: string; finished?: SourceReads }[];
+  coverage: { project: string; snapshot: boolean; chats: boolean; error?: string; finished?: SourceReads; finishedGoals?: number }[];
   history: { href: string; ranges: { project: string; page?: number; total?: number; hasMore?: boolean; fresh: boolean }[] };
 };
 export const unread = <T,>(): ReadState<T> => ({ phase: 'unread', fresh: false });
