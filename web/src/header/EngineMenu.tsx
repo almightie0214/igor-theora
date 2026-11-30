@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { MenuTrigger, Menu as AriaMenu, MenuItem, Text } from 'react-aria-components';
 import { t, langCode } from '../app/language';
 import type { EngineState } from '../data';
@@ -8,12 +8,15 @@ import { EngineToasts, ModalDialog, SurfacePopover, useOptionalToasts } from '..
 import { useActions } from './actions';
 import { EngineControl, engineLabel, engineProjects, engineStatus, workingProjects, workItem, workName } from './engine';
 
-export function EngineMenu() {
-  const store = useConsoleData(), engine = useHomeEngine(), actions = useActions(), toasts = useOptionalToasts();
-  const [control] = useState(() => new EngineControl(store, actions));
-  useEffect(() => control.start(), [control]);
-  const { pending, pendingActions, notice, cleared } = useSyncExternalStore(control.subscribe, control.getSnapshot, control.getSnapshot);
-  const [confirm, setConfirm] = useState(false);
+export type SharedEngineHost = {
+  control: EngineControl;
+  openStopConfirm: () => void;
+};
+export const SharedEngineHostContext = createContext<SharedEngineHost | null>(null);
+
+export function useEngineControlToasts(control: EngineControl) {
+  const toasts = useOptionalToasts();
+  const { notice, cleared } = useSyncExternalStore(control.subscribe, control.getSnapshot, control.getSnapshot);
   const shownNotice = useRef(0), shownCleared = useRef(0);
   useEffect(() => {
     if (!toasts) return;
@@ -30,19 +33,65 @@ export function EngineMenu() {
     if (cleared && notice && cleared.seq < notice.seq) { applyCleared(); applyNotice(); }
     else { applyNotice(); applyCleared(); }
   }, [notice, cleared, toasts]);
+}
+
+export function useEngineMenuView(control: EngineControl, openStopConfirm: () => void) {
+  const engine = useHomeEngine();
+  const { pending, pendingActions } = useSyncExternalStore(control.subscribe, control.getSnapshot, control.getSnapshot);
   const names = pending ? '' : [...new Set(workingProjects(engine).flatMap(project => (project.observation?.background ?? []).map(work => workName(work.stage))))].join(', ');
   const label = pendingLabel(pending?.action, engine);
   const readable = Boolean(engine && !engine.error), stopped = engine?.state === 'stopped';
   const engineBusy = pendingActions.has('engine-start') || pendingActions.has('engine-stop');
   const restartBusy = pendingActions.has('ui-restart');
-  const onAction = (key: string | number) => {
-    if (key === 'restart') { void control.request('ui-restart'); return; }
+  const runEngine = () => {
     if (stopped) { void control.request('engine-start'); return; }
     if (pendingActions.size) { void control.request('engine-stop'); return; }
-    setConfirm(true);
+    openStopConfirm();
   };
+  const runRestart = () => { void control.request('ui-restart'); };
+  return { engine, pending, label, names, readable, stopped, engineBusy, restartBusy, runEngine, runRestart };
+}
+
+export function EngineStopConfirmDialog({ isOpen, onOpenChange, onConfirm }: {
+  isOpen: boolean; onOpenChange: (open: boolean) => void; onConfirm: () => void;
+}) {
+  return (
+    <ModalDialog isOpen={isOpen} onOpenChange={onOpenChange} title={t('엔진 끄기')}
+      description={t('엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.')}
+      footer={<><Button autoFocus onPress={() => onOpenChange(false)}>{t('취소')}</Button>
+        <Button variant="dangerConfirm" onPress={onConfirm}>{t('엔진 끄기')}</Button></>}>{null}</ModalDialog>
+  );
+}
+
+export function EngineMenu() {
+  const shared = useContext(SharedEngineHostContext);
+  return shared ? <EngineMenuBody control={shared.control} openStopConfirm={shared.openStopConfirm} ownsToasts={false} />
+    : <StandaloneEngineMenu />;
+}
+
+function StandaloneEngineMenu() {
+  const store = useConsoleData(), actions = useActions();
+  const [control] = useState(() => new EngineControl(store, actions));
+  const [confirm, setConfirm] = useState(false);
+  useEffect(() => control.start(), [control]);
+  useEngineControlToasts(control);
   return <>
-    <MenuTrigger><EngineTrigger engine={engine} label={label} names={names} /><SurfacePopover className="header-engine-popover">
+    <EngineMenuBody control={control} openStopConfirm={() => setConfirm(true)} ownsToasts />
+    <EngineStopConfirmDialog isOpen={confirm} onOpenChange={setConfirm}
+      onConfirm={() => { setConfirm(false); void control.request('engine-stop'); }} />
+  </>;
+}
+
+function EngineMenuBody({ control, openStopConfirm, ownsToasts }: {
+  control: EngineControl; openStopConfirm: () => void; ownsToasts: boolean;
+}) {
+  const { engine, pending, label, names, readable, stopped, engineBusy, restartBusy, runEngine, runRestart } = useEngineMenuView(control, openStopConfirm);
+  const onAction = (key: string | number) => {
+    if (key === 'restart') { runRestart(); return; }
+    runEngine();
+  };
+  return (
+    <MenuTrigger><EngineTrigger engine={engine} label={label} names={names} ownsToasts={ownsToasts} /><SurfacePopover className="header-engine-popover">
       {!readable && <p className="header-engine-unavailable">{t('상태 확인 불가')}</p>}
       <AriaMenu className="surface-menu" aria-label={t('엔진 제어')} aria-labelledby=""
         disabledKeys={[...(engineBusy ? ['engine'] : []), ...(restartBusy ? ['restart'] : [])]}
@@ -52,24 +101,22 @@ export function EngineMenu() {
           {stopped && <Text slot="description" className="surface-description">{t('엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.')}</Text>}
         </MenuItem>}
         <MenuItem id="restart" textValue={t('UI 재시작')} className="surface-item"><Text slot="label">{t('UI 재시작')}</Text></MenuItem>
-      </AriaMenu><Observations engine={engine} />
+      </AriaMenu><EngineObservations engine={engine} />
     </SurfacePopover></MenuTrigger>
-    <ModalDialog isOpen={confirm} onOpenChange={setConfirm} title={t('엔진 끄기')} description={t('엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.')}
-      footer={<><Button autoFocus onPress={() => setConfirm(false)}>{t('취소')}</Button>
-        <Button variant="dangerConfirm" onPress={() => { setConfirm(false); void control.request('engine-stop'); }}>{t('엔진 끄기')}</Button></>}>{null}</ModalDialog>
-  </>;
+  );
 }
 function pendingLabel(action: string | undefined, engine?: EngineState) {
   if (!action) return engineLabel(engine);
   return action === 'engine-start' ? t('켜는 중…') : t('끄는 중…');
 }
-function EngineTrigger({ engine, label, names }: { engine?: EngineState; label: string; names: string }) {
-  return <>{engine && <EngineToasts engine={engine} />}<Button className="header-engine" aria-label={t('엔진 상태 · {0}', label + (names ? ' · ' + names : ''))}>
+function EngineTrigger({ engine, label, names, ownsToasts }: { engine?: EngineState; label: string; names: string; ownsToasts: boolean }) {
+  const toasts = useOptionalToasts();
+  return <>{ownsToasts && engine && toasts && <EngineToasts engine={engine} />}<Button className="header-engine" aria-label={t('엔진 상태 · {0}', label + (names ? ' · ' + names : ''))}>
     <StatusIndicator status={engineStatus(engine)} label={label} />
     {names && <span className="header-engine-work">· {names}</span>}
   </Button></>;
 }
-function Observations({ engine }: { engine?: EngineState }) {
+export function EngineObservations({ engine }: { engine?: EngineState }) {
   const multiple = engineProjects(engine).length > 1;
   return <div className="header-engine-observation">
     {engine && <p>{engine.error || `revision ${engine.revision} · UI ${engine.ui_revision} · restarts ${engine.restarts} · last exit ${engine.last_exit} · pid ${engine.pid ?? '—'}`}</p>}

@@ -64,5 +64,7 @@
   "실행 중 {0}": "Running {0}",
   "탐색 열기": "Open navigation",
   "모아 보기": "Overview",
-  "{0} 진행 중에는 {1} 동작을 실행할 수 없습니다.": "Cannot run {1} while {0} is in progress."
+  "{0} 진행 중에는 {1} 동작을 실행할 수 없습니다.": "Cannot run {1} while {0} is in progress.",
+  "메뉴": "Menu",
+  "사용량 자세히": "Usage details"
 }

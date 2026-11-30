@@ -51,15 +51,21 @@ export function ThemeList({ onSelected, showBlockedError = false }: {
   </p>}
   {error && <p role="alert">{t('저장하지 못했습니다. 다시 시도하세요.')} {error}</p>}</>;
 }
+export function ThemeMenuPanel({ onDone }: { onDone: () => void }) {
+  const navigate = useNavigate();
+  return <>
+    <ThemeList showBlockedError onSelected={onDone} />
+    <SmallLabelButton onPress={() => { onDone(); navigate('/settings/theme'); }}>{t('테마')} · {t('수정')}</SmallLabelButton>
+  </>;
+}
 export function ThemeMenu({ isOpen, onOpenChange }: { isOpen: boolean; onOpenChange: (open: boolean) => void }) {
-  const { preview } = useThemes(), navigate = useNavigate();
+  const { preview } = useThemes();
   // Closing after a selection must keep the new theme; only a dismissal restores a draft.
   const change = (open: boolean, restore = true) => { if (!open && restore) preview(); onOpenChange(open); };
   return <DialogTrigger isOpen={isOpen} onOpenChange={change}>
     <IconButton icon="moon" label={t('테마')} data-layout-focus="header-theme" />
     <SurfacePopover className="theme-menu"><Dialog className="surface-popover-dialog" aria-label={t('테마')}>
-      <ThemeList showBlockedError onSelected={() => change(false, false)} />
-      <SmallLabelButton onPress={() => { change(false, false); navigate('/settings/theme'); }}>{t('테마')} · {t('수정')}</SmallLabelButton>
+      <ThemeMenuPanel onDone={() => change(false, false)} />
     </Dialog></SurfacePopover>
   </DialogTrigger>;
 }

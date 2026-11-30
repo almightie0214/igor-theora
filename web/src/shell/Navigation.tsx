@@ -20,6 +20,7 @@ import { useWorkspaceAttentionCount } from '../screens/workspace/summary';
 import { layoutTarget } from './LayoutFocus';
 import type { LayoutFocusSnapshot } from './LayoutFocus';
 import { focusReady } from './ScreenRegion';
+import { SideMenu } from './SideMenu';
 
 const SIDEBAR_RESIZABLE = {
   defaultWidth: 288,
@@ -328,6 +329,7 @@ export function SideNavigation({ address, compact, onCollapsedChange, onOpenGoal
       aria-label={t('탐색')}
       header={header}
       topContent={<SidebarActions address={address} compact={compact} onOpenGoalImport={onOpenGoalImport} />}
+      footer={<SideMenu address={address} compact={compact} />}
       collapsible={collapsible}
       resizable={SIDEBAR_RESIZABLE}
     >
@@ -336,9 +338,9 @@ export function SideNavigation({ address, compact, onCollapsedChange, onOpenGoal
   );
 }
 
-export function MobileNavigation({ address, isOpen, onOpenChange, onOpenGoalImport, dialogRef }: {
+export function MobileNavigation({ address, isOpen, onOpenChange, onOpenGoalImport, onBeforeModal, dialogRef }: {
   address: Address; isOpen: boolean; onOpenChange: (open: boolean) => void;
-  onOpenGoalImport?: () => void; dialogRef?: Ref<HTMLDialogElement>;
+  onOpenGoalImport?: () => void; onBeforeModal?: () => void; dialogRef?: Ref<HTMLDialogElement>;
 }) {
   const close = () => onOpenChange(false);
   return (
@@ -355,6 +357,9 @@ export function MobileNavigation({ address, isOpen, onOpenChange, onOpenGoalImpo
         <SidebarProject address={address} onNavigate={close} />
         <SidebarActions address={address} compact={false} onNavigate={close} onOpenGoalImport={onOpenGoalImport} />
         <NavigationItems address={address} compact={false} onNavigate={close} />
+        <div className="shell-drawer-footer">
+          <SideMenu address={address} compact={false} onNavigate={close} onBeforeModal={onBeforeModal} />
+        </div>
       </div>
     </MobileNav>
   );

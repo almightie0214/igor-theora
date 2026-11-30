@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { Dialog, Heading } from 'react-aria-components';
 import { t } from '../../app/language';
@@ -15,18 +15,59 @@ import type { JudgeUsage, UsageProviderInfo } from './charts';
 import './charts/usage-charts.css';
 import './usage.css';
 
+type UsagePanelSnapshot = {
+  engine?: string;
+  judge?: JudgeUsage;
+  providers: readonly UsageProviderInfo[];
+  data?: readonly QuotaAccount[];
+  rows: readonly QuotaAccount[];
+  chosen?: QuotaAccount;
+  refreshPending: boolean;
+  error?: string;
+  readBusy: boolean;
+  now: number;
+  choose: (key: string) => void;
+  retryRead: () => void;
+};
+
 class SummaryStore {
   private value = '';
+  private snapshot: UsagePanelSnapshot | null = null;
+  private openSurfaces = new Set<symbol>();
   private listeners = new Set<() => void>();
+  private stateListeners = new Set<() => void>();
+  private openListeners = new Set<() => void>();
   getSnapshot = () => this.value;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   };
+  getState = () => this.snapshot;
+  subscribeState = (listener: () => void) => {
+    this.stateListeners.add(listener);
+    return () => { this.stateListeners.delete(listener); };
+  };
+  isAnyOpen = () => this.openSurfaces.size > 0;
+  subscribeOpen = (listener: () => void) => {
+    this.openListeners.add(listener);
+    return () => { this.openListeners.delete(listener); };
+  };
   set(next: string) {
     if (next === this.value) return;
     this.value = next;
     this.listeners.forEach(listener => listener());
+  }
+  setState(next: UsagePanelSnapshot) {
+    this.snapshot = next;
+    this.stateListeners.forEach(listener => listener());
+  }
+  setSurfaceOpen(id: symbol, open: boolean) {
+    const before = this.openSurfaces.size > 0;
+    if (open) this.openSurfaces.add(id);
+    else this.openSurfaces.delete(id);
+    if ((this.openSurfaces.size > 0) !== before) {
+      this.openListeners.forEach(listener => listener());
+    }
   }
 }
 
@@ -34,6 +75,10 @@ const emptySummary = new SummaryStore();
 const PanelContext = createContext<((anchor: HTMLButtonElement, menu?: boolean) => void) | null>(null);
 const SummaryContext = createContext<SummaryStore>(emptySummary);
 export function useUsagePanel() { return useContext(PanelContext); }
+export function useUsageSummary() {
+  const summaryStore = useContext(SummaryContext);
+  return useSyncExternalStore(summaryStore.subscribe, summaryStore.getSnapshot, summaryStore.getSnapshot);
+}
 export function UsagePanelProvider({ children }: { children: ReactNode }) {
   const store = useContext(ConsoleDataContext);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
@@ -51,11 +96,29 @@ export function UsagePanelProvider({ children }: { children: ReactNode }) {
   </PanelContext>;
 }
 export function UsagePanelTrigger({ compact = false }: { compact?: boolean }) {
-  const open = useUsagePanel(), summaryStore = useContext(SummaryContext), ref = useRef<HTMLButtonElement>(null), summaryId = useId();
-  const summary = useSyncExternalStore(summaryStore.subscribe, summaryStore.getSnapshot, summaryStore.getSnapshot);
+  const open = useUsagePanel(), ref = useRef<HTMLButtonElement>(null), summaryId = useId();
+  const summary = useUsageSummary();
   return <><Button ref={ref} className="usage-panel-trigger" aria-label={t('사용현황')} icon="chart" aria-haspopup="dialog" aria-describedby={summary ? summaryId : undefined}
     onPress={() => { if (ref.current) open?.(ref.current); }}><span title={summary || undefined}>{compact ? '' : summary || t('사용현황')}</span></Button>
     {summary && <span id={summaryId} className="usage-visually-hidden">{summary}</span>}</>;
+}
+export function UsagePanelBody({ active }: { active: boolean }) {
+  const summaryStore = useContext(SummaryContext);
+  const [surfaceId] = useState(() => Symbol('usage-panel-body'));
+  useEffect(() => {
+    summaryStore.setSurfaceOpen(surfaceId, active);
+    return () => summaryStore.setSurfaceOpen(surfaceId, false);
+  }, [summaryStore, surfaceId, active]);
+  const state = useSyncExternalStore(summaryStore.subscribeState, summaryStore.getState, summaryStore.getState);
+  if (!state) return null;
+  return (
+    <div className="usage-panel-body">
+      <PanelStatus stopped={state.engine === 'stopped'} pending={state.refreshPending} error={state.error}
+        loading={!state.data && state.readBusy} empty={!!state.data && !state.rows.length} retry={state.retryRead} />
+      <QuotaAccounts rows={state.rows} choice={state.chosen?.key} choose={state.choose} now={state.now} providers={state.providers} error={state.error} />
+      <JudgeLine judge={state.judge} />
+    </div>
+  );
 }
 function chosenAccount(rows: readonly QuotaAccount[], choice: string) {
   return rows.find(row => row.key === choice) || rows.find(row => row.provider === choice && row.state === 'active') || rows.find(row => row.provider === choice) || rows[0];
@@ -110,15 +173,16 @@ function useQuotaState(panelVisible: boolean, summaryStore: SummaryStore) {
   const status = { known: data !== undefined, busy: readVisible && (read.busy || (panelVisible && refresh.pending)), error: read.error || refresh.error };
   const summary = readVisible || data !== undefined || status.error ? panelSummary(chosen, providers, status) : '';
   useEffect(() => { summaryStore.set(summary); }, [summary, summaryStore]);
-  const choose = (key: string) => { setChoice(key); try { localStorage.setItem('quota', key); } catch { /* Page selection remains usable. */ } };
-  const retryRead = () => { if (read.error) setRetry(value => value + 1); else refresh.retry(); };
+  const choose = useCallback((key: string) => { setChoice(key); try { localStorage.setItem('quota', key); } catch { /* Page selection remains usable. */ } }, []);
+  const retryRead = useCallback(() => { if (read.error) setRetry(value => value + 1); else refresh.retry(); }, [read.error, refresh]);
   return { engine, judge, providers, data, rows, chosen, refresh, read, status, choose, retryRead };
 }
 function QuotaPanel({ anchor, trigger, close, summaryStore }: {
   anchor: HTMLButtonElement | null; trigger: RefObject<HTMLButtonElement | null>; close: () => void; summaryStore: SummaryStore;
 }) {
   const documentVisible = useDataSelector(state => state.visible);
-  const panelVisible = Boolean(anchor) && documentVisible;
+  const externalOpen = useSyncExternalStore(summaryStore.subscribeOpen, summaryStore.isAnyOpen, summaryStore.isAnyOpen);
+  const panelVisible = (Boolean(anchor) || externalOpen) && documentVisible;
   const [now, setNow] = useState(Date.now);
   const { engine, judge, providers, data, rows, chosen, refresh, read, status, choose, retryRead } = useQuotaState(panelVisible, summaryStore);
   useEffect(() => {
@@ -126,6 +190,13 @@ function QuotaPanel({ anchor, trigger, close, summaryStore }: {
     const timer = setInterval(() => setNow(Date.now()), 60000);
     return () => clearInterval(timer);
   }, [panelVisible]);
+  useLayoutEffect(() => {
+    summaryStore.setState({
+      engine, judge, providers, data, rows, chosen,
+      refreshPending: refresh.pending, error: status.error, readBusy: read.busy,
+      now, choose, retryRead,
+    });
+  }, [summaryStore, engine, judge, providers, data, rows, chosen, refresh.pending, status.error, read.busy, now, choose, retryRead]);
   const expandedSide = !!anchor?.closest('.console-shell[data-compact=false] .astryx-side-nav');
   return <SurfacePopover isOpen={!!anchor} onOpenChange={value => { if (!value) close(); }} triggerRef={trigger}
     placement="top start" className="usage-panel" data-expanded-side={expandedSide}>
