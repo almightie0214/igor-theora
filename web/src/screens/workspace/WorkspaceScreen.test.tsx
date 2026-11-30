@@ -627,8 +627,8 @@ it('identifies registry and failed sources in the list warning, clears on recove
     });
   });
 
-  // Partial failure with readable chat: keeps Alpha chat, names registry & Beta in warning only, no empty message.
-  expect(list().getByRole('button', { name: /Alpha chat/ })).toBeTruthy();
+  // Partial failure with readable chat: keeps Alpha active-design row, names registry & Beta in warning only, no empty message.
+  expect(list().getByRole('button', { name: /Alpha.*진행 0/ })).toBeTruthy();
   const warning = list().getByText(/일부 자료 미확인/);
   expect(warning.textContent).toContain('Beta: database unavailable');
   expect(warning.textContent).toContain('registry offline');

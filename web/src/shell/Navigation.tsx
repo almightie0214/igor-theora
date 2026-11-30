@@ -15,9 +15,11 @@ import { useHeaderInboxCount, useHeaderProjects, useHeaderRunningCount, useHeade
 import type { Project } from '../header/HeaderServices';
 import { Icon, SmallLabelButton } from '../parts/controls';
 import type { IconName } from '../parts/controls';
-import { SidebarGoalList } from '../screens/workspace/GoalList';
-import { href as workspaceHref } from '../screens/workspace/navigation';
-import { useWorkspaceAttentionCount } from '../screens/workspace/summary';
+import { ProjectPrefixText, SidebarGoalList } from '../screens/workspace/GoalList';
+import { groupHref, href as workspaceHref } from '../screens/workspace/navigation';
+import { projectDisplayName, projectHasRunningGoal, readableProjects } from '../screens/workspace/projectExpand';
+import { useOptionalWorkspaceSummaryStore, useWorkspaceAttentionCount, useWorkspaceSummarySelector } from '../screens/workspace/summary';
+import type { WorkspaceModel } from '../screens/workspace/types';
 import { layoutTarget } from './LayoutFocus';
 import type { LayoutFocusSnapshot } from './LayoutFocus';
 import { focusReady } from './ScreenRegion';
@@ -286,14 +288,70 @@ function TaskNavItem({ address, active, compact, onNavigate }: {
     : <TaskNavItemView active={active} compact={compact} running={0} onNavigate={onNavigate} />;
 }
 
+function selectCollapsedProjects(model: WorkspaceModel) {
+  return {
+    projects: model.projects,
+    entries: readableProjects(model).map(entry => ({
+      id: entry.project,
+      name: projectDisplayName(entry.project, model.projects),
+      activeCount: model.active.filter(item => item.target.project === entry.project).length,
+      running: projectHasRunningGoal(model, entry.project),
+    })),
+  };
+}
+
+function ConnectedCollapsedProjectItems({ address, onNavigate }: {
+  address: Address; onNavigate?: () => void;
+}) {
+  const follow = useFollowLink(onNavigate);
+  const { projects, entries } = useWorkspaceSummarySelector(selectCollapsedProjects);
+  const visible = address.project ? entries.filter(entry => entry.id === address.project) : entries;
+  return <>
+    {visible.map(entry => {
+      const to = groupHref('active', entry.id);
+      const label = `${entry.name} · ${t('진행 {0}', entry.activeCount)}`;
+      const selected = address.path === '/' && address.group === 'active' && address.project === entry.id;
+      return (
+        <SideNavItem
+          key={`project-chip:${entry.id}`}
+          href={to}
+          label={label}
+          aria-label={label}
+          size="sm"
+          isSelected={selected}
+          icon={
+            <span className="shell-rail-icon" data-chip="true">
+              <span className="shell-rail-chip" data-project-chip={entry.id}>
+                <ProjectPrefixText projectId={entry.id} projects={projects} />
+              </span>
+              {entry.running && <span className="shell-rail-dot" aria-hidden="true" />}
+            </span>
+          }
+          data-layout-focus="navigation"
+          onClick={follow(to)}
+        />
+      );
+    })}
+  </>;
+}
+
+function CollapsedProjectItems({ address, onNavigate }: {
+  address: Address; onNavigate?: () => void;
+}) {
+  if (!useOptionalWorkspaceSummaryStore()) return null;
+  return <ConnectedCollapsedProjectItems address={address} onNavigate={onNavigate} />;
+}
+
 function NavigationItems({ address, compact, onNavigate }: {
   address: Address; compact: boolean; onNavigate?: () => void;
 }) {
+  const projectActiveSelected = address.path === '/' && address.group === 'active' && Boolean(address.project);
   return (
     <SideNavSection title={t('모아 보기')} isHeaderHidden>
       <InboxNavItem active={address.path === '/inbox'} compact={compact} onNavigate={onNavigate} />
-      {compact && <AttentionNavItem active={isWorkspaceDestination(address)} onNavigate={onNavigate} />}
+      {compact && <AttentionNavItem active={isWorkspaceDestination(address) && !projectActiveSelected} onNavigate={onNavigate} />}
       <TaskNavItem address={address} active={isTaskDestination(address)} compact={compact} onNavigate={onNavigate} />
+      {compact && <CollapsedProjectItems address={address} onNavigate={onNavigate} />}
     </SideNavSection>
   );
 }
