@@ -4,8 +4,9 @@ import { beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../app/language';
 beforeEach(() => { applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) }); });
 import { readFixture } from '../workspace/test-harness';
-import { activity, elapsed, Progress, ProgressClockContext } from './Progress';
+import { activity, Progress, ProgressClockContext } from './Progress';
 import { continuedFrom } from './RunWork';
+import { elapsed } from './workRows';
 
 it('formats elapsed work, reports tool activity with concurrent calls and follows continuation chains without cycles', () => {
   const at = '2026-01-01T00:00:00Z', start = Date.parse(at);
@@ -41,7 +42,10 @@ it('loads pending work once through the shared log store, isolates runs and sour
   expect(f.requests.calls).toHaveLength(2);
   expect(f.requests.calls[1].path).toBe('/api/design/log?run=7&after=0&project=B');
   await act(async () => f.requests.calls[1].reply([{ run: 7, header: 'Earlier', events: [{ seq: 100, kind: 'note', label: 'continued_from', text: '8' }] }]));
-  expect(screen.getByText('Earlier')).toBeTruthy(); expect(screen.getByText('Current')).toBeTruthy(); expect(screen.queryByText('Unrelated')).toBeNull();
+  // Linked runs read so far become one list under the group label '작업 n개'.
+  const group = screen.getByRole('button', { name: /^작업 3개 · / });
+  expect(group.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByText('current work')).toBeTruthy(); expect(screen.queryByText('unrelated work')).toBeNull();
   expect(f.requests.calls).toHaveLength(2);
   act(() => f.store.log({ project: 'A', design: true, after: 20, runs: [{ run: 8, events: [{ seq: 20, text: 'foreign work' }] }] }));
   act(() => f.store.log({ project: 'B', goal: 'theora-designer', task: 'designer', after: 21, runs: [{ run: 8, events: [{ seq: 21, text: 'legacy reserved work' }] }] }));
@@ -53,10 +57,11 @@ it('loads pending work once through the shared log store, isolates runs and sour
   expect(f.requests.calls.slice(2).map(call => call.path).sort()).toEqual([
     '/api/design/log?run=7&after=100&project=B', '/api/design/log?run=8&after=3&project=B',
   ]);
-  expect(head.getAttribute('aria-expanded')).toBe('true');
+  expect(group.getAttribute('aria-expanded')).toBe('true');
   await act(async () => f.requests.calls.slice(2).forEach(call => call.reply([{ run: 8, events: [{ seq: 5, kind: 'tool_result', call: 'c', text: 'gap result' }] }])));
-  expect(head.textContent).toContain('모델 응답을 기다리는 중');
-  expect(screen.getByText(/gap result/, { selector: 'summary span' })).toBeTruthy();
+  expect(group.textContent).toContain('작업 4개');
+  expect(group.textContent).toContain('모델 응답을 기다리는 중');
+  expect(screen.getByText('gap result')).toBeTruthy();
 });
 it('does not fetch finished/folded or queued work; shows stopped and failed states and errors on an opened read', async () => {
   const f = readFixture();
@@ -109,14 +114,15 @@ it('starts work log at the top, follows pushes at bottom, holds reading offset a
     runs: [{ run: 716, header: 'run 716', open: true, events }],
   }));
   const { container } = render(<Progress turn={turn} project="B" active />, { wrapper: f.Wrapper });
-  const box = container.querySelector('.chat-work-log') as HTMLDivElement;
+  const box = container.querySelector('.chat-work-calls') as HTMLDivElement;
   let height = 500;
   Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => height });
   Object.defineProperty(box, 'clientHeight', { configurable: true, value: 200 });
   await act(async () => f.requests.calls[0].reply([
     { run: 716, header: 'run 716', open: true, events: [row(101, 'one'), row(102, 'two'), row(103, 'three')] },
   ]));
-  const head = screen.getByRole('button', { name: /생각 중/ });
+  // A pending run with rows shows the Astryx group row; its header is the toggle.
+  const head = box.querySelector('[aria-expanded]') as HTMLElement;
   // First open with existing overflowing rows starts at the top.
   await user.click(head);
   expect(box.scrollTop).toBe(0);
@@ -131,7 +137,7 @@ it('starts work log at the top, follows pushes at bottom, holds reading offset a
   // Folding while at bottom remembers following even after hidden box drops scrollTop and receives pushes.
   box.scrollTop = 500; fireEvent.scroll(box);
   await user.click(head);
-  expect(box.hidden).toBe(true);
+  expect(head.getAttribute('aria-expanded')).toBe('false');
   box.scrollTop = 0;
   height = 800; push([row(106, 'six')]);
   await user.click(head);
@@ -154,7 +160,7 @@ it('starts an initially empty open work log at the top when its first rows arriv
   f.seed('B');
   const turn = { id: 77, run_id: 717, delivery: 'running', created_at: '2026-01-01T00:00:00Z' };
   const { container } = render(<Progress turn={turn} project="B" active />, { wrapper: f.Wrapper });
-  const box = container.querySelector('.chat-work-log') as HTMLDivElement;
+  const box = container.querySelector('.chat-work-calls') as HTMLDivElement;
   let height = 0;
   Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => height });
   Object.defineProperty(box, 'clientHeight', { configurable: true, value: 200 });
@@ -177,23 +183,24 @@ it('hides partial later rows when an earlier continued run fails, shows all olde
   f.seed('B');
   const turn = { id: 70, run_id: 700, delivery: 'running', created_at: '2026-01-01T00:00:00Z' };
   const { container } = render(<Progress turn={turn} project="B" active />, { wrapper: f.Wrapper });
-  const box = container.querySelector('.chat-work-log') as HTMLDivElement;
+  const box = container.querySelector('.chat-work-calls') as HTMLDivElement;
+  const area = screen.getByRole('region', { name: '작업 기록' });
   await act(async () => f.requests.calls[0].reply([{
     run: 700, header: 'run 700', open: true,
     events: [{ seq: 20, kind: 'note', label: 'continued_from', text: '600' }, { seq: 21, kind: 'tool_call', label: 'read_file', text: 'current.go' }],
   }]));
   await user.click(screen.getByRole('button', { name: /생각 중/ }));
   expect(f.requests.calls[1].path).toBe('/api/design/log?run=600&after=0&project=B');
-  expect(within(box).queryByText(/current\.go/)).toBeNull();
+  expect(within(box).queryByText('current.go')).toBeNull();
   await act(async () => f.requests.calls[1].reply([{
     run: 600, header: 'run 600', open: false,
     events: [{ seq: 200, kind: 'note', label: 'continued_from', text: '500' }, { seq: 201, kind: 'tool_call', label: 'search', text: 'middle.go' }],
   }]));
   expect(f.requests.calls[2].path).toBe('/api/design/log?run=500&after=0&project=B');
   await act(async () => f.requests.calls[2].reply({ error: 'earlier log unavailable' }, 500));
-  expect(within(box).getByRole('alert').textContent).toContain('earlier log unavailable');
-  expect(within(box).queryByText(/current\.go/)).toBeNull();
-  expect(within(box).queryByText(/middle\.go/)).toBeNull();
+  expect(within(area).getByRole('alert').textContent).toContain('earlier log unavailable');
+  expect(within(box).queryByText('current.go')).toBeNull();
+  expect(within(box).queryByText('middle.go')).toBeNull();
   expect(within(box).queryByText('run 700')).toBeNull();
   expect(within(box).queryByText('다음 이벤트 대기 중')).toBeNull();
   // Live push on run 700 while run 500 is failed must still not leak partial rows.
@@ -201,16 +208,16 @@ it('hides partial later rows when an earlier continued run fails, shows all olde
     project: 'B', design: true, after: 22,
     runs: [{ run: 700, header: 'run 700', open: true, events: [{ seq: 22, kind: 'tool_call', label: 'search', text: 'while-missing.go' }] }],
   }));
-  expect(within(box).queryByText(/while-missing\.go/)).toBeNull();
-  await user.click(within(box).getByRole('button', { name: '다시 시도' }));
+  expect(within(box).queryByText('while-missing.go')).toBeNull();
+  await user.click(within(area).getByRole('button', { name: '다시 시도' }));
   expect(f.requests.calls[3].path).toBe('/api/design/log?run=500&after=0&project=B');
   await act(async () => f.requests.calls[3].reply([{
     run: 500, header: 'run 500', open: false,
     events: [{ seq: 100, kind: 'tool_call', label: 'read_file', text: 'first.go' }],
   }]));
-  expect(within(box).queryByRole('alert')).toBeNull();
-  const first = within(box).getByText(/first\.go/), middle = within(box).getByText(/middle\.go/);
-  const current = within(box).getByText(/current\.go/), pushed = within(box).getByText(/while-missing\.go/);
+  expect(within(area).queryByRole('alert')).toBeNull();
+  const first = within(box).getByText('first.go'), middle = within(box).getByText('middle.go');
+  const current = within(box).getByText('current.go'), pushed = within(box).getByText('while-missing.go');
   expect(first.compareDocumentPosition(middle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(middle.compareDocumentPosition(current) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(current.compareDocumentPosition(pushed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

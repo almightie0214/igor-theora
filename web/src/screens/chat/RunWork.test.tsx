@@ -1,10 +1,12 @@
 import { act, render, screen } from '@testing-library/react';
+import { ChatToolCalls } from '@astryxdesign/core/Chat';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../app/language';
 import { useTaskLog } from '../../data';
 import { readFixture } from '../workspace/test-harness';
-import { RunWork, useWorkChain } from './RunWork';
+import { useWorkChain, WorkStatus } from './RunWork';
+import { useWorkCalls } from './WorkEvents';
 
 beforeEach(() => {
   applyLanguage({
@@ -17,7 +19,8 @@ beforeEach(() => {
 function ChainHost({ project, run, active = true }: { project: string; run: number; active?: boolean }) {
   const log = useTaskLog({ project, design: true, run }, active);
   const chain = useWorkChain(log, project, active, run);
-  return <RunWork chain={chain} project={project} active={active} />;
+  const { calls } = useWorkCalls(chain.missing ? [] : chain.runs, project, active);
+  return <><ChatToolCalls calls={calls} defaultIsExpanded /><WorkStatus chain={chain} active={active} /></>;
 }
 
 it('loads ancestor design runs through /api/design/log, retries failed ancestors, and ignores legacy task-keyed pushes', async () => {
@@ -42,10 +45,10 @@ it('loads ancestor design runs through /api/design/log, retries failed ancestors
     events: [{ seq: 5, kind: 'tool_call', label: 'read_file', text: 'earlier.go' }],
   }]));
   expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.getByText('run 19 design [succeeded]')).toBeTruthy();
-  expect(screen.getByText('run 20 design [running]')).toBeTruthy();
-  expect(screen.getByText(/earlier\.go/)).toBeTruthy();
-  expect(screen.getByText(/latest\.go/)).toBeTruthy();
+  // The ancestor's rows come first in one list; the open run ends with the waiting row.
+  const earlier = screen.getByText('earlier.go'), latest = screen.getByText('latest.go');
+  expect(earlier.compareDocumentPosition(latest) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText('다음 이벤트 대기 중')).toBeTruthy();
 
   act(() => f.store.log({
     project: 'B', goal: 'theora-designer', task: 'designer', after: 12,

@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { Text } from '@astryxdesign/core/Text';
 import { t } from '../../app/language';
 import { useConsoleData } from '../../data';
 import type { ApiError, ConsoleStore, DesignLogRef, LogRun } from '../../data';
 import type { TaskLog } from '../../data/logs';
-import { Icon, SmallLabelButton } from '../../parts/controls';
-import { Callout } from '../../parts/surfaces';
-import { WorkEvents } from './WorkEvents';
 
 const designRef = (project: string, run: number): DesignLogRef => ({ project, design: true, run });
 export function validRun(value: unknown): value is number { return Number.isSafeInteger(value) && Number(value) > 0; }
@@ -84,16 +83,11 @@ export function useWorkChain(log: TaskLog, project: string, active: boolean, roo
   const retry = () => { chain.failed.forEach(id => store.logs.retry(designRef(project, id))); };
   return { runs: chain.runs, loading: chain.loading, error: chain.error, missing: chain.missing, retry };
 }
-export function RunWork({ chain, project, active }: { chain: WorkChain; project: string; active: boolean }) {
-  return <>
-    {chain.loading && !chain.error && <p role="status">{t('불러오는 중…')}</p>}
-    {chain.error && <Callout kind="error">{t('로그를 불러오지 못했습니다: ')}{chain.error.message}
-      <SmallLabelButton isDisabled={!active} onPress={chain.retry}>{t('다시 시도')}</SmallLabelButton>
-    </Callout>}
-    {!chain.missing && chain.runs.map(run => <section key={run.run} data-run={run.run}>
-      <h3 data-user>{String(run.header ?? `run ${run.run}`)}</h3>
-      <WorkEvents project={project} events={run.events} active={active} />
-      {run.open === true && <div className="chat-work-waiting"><Icon name="spinner" className="chat-working" />{t('다음 이벤트 대기 중')}</div>}
-    </section>)}
-  </>;
+/** Loading and read failures of the chain sit under the work row, not inside it. */
+export function WorkStatus({ chain, active }: { chain: WorkChain; active: boolean }) {
+  if (chain.error) return <div role="alert" className="chat-work-status">
+    <Text size="sm" color="secondary">{t('로그를 불러오지 못했습니다: ')}{chain.error.message}</Text>
+    <Button variant="ghost" size="sm" label={t('다시 시도')} isDisabled={!active} onClick={chain.retry} />
+  </div>;
+  return chain.loading ? <Text role="status" size="sm" color="secondary">{t('불러오는 중…')}</Text> : null;
 }

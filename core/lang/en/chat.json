@@ -273,5 +273,7 @@
   "예약된 request_id 접두는 사용할 수 없습니다": "Reserved request_id prefixes are not allowed",
   "메시지": "Message",
   "문맥 {0}": "Context {0}",
-  "위험": "Critical"
+  "위험": "Critical",
+  "작업 {0}개 · {1}": "{0} steps · {1}",
+  "설명": "Note"
 }
