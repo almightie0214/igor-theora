@@ -224,8 +224,9 @@ it('closes the phone drawer and moves focus to the /inbox heading (and bottom-me
   await act(async () => { await vi.advanceTimersByTimeAsync(350); });
   vi.useRealTimers();
   const inboxRegion = await screen.findByRole('region', { name: '받은편지함' });
-  const screenHeading = within(inboxRegion).getByRole('heading', { name: '받은편지함', level: 1 });
-  expect(within(screen.getByRole('banner')).getByRole('heading', { name: '받은편지함', level: 1 })).toBeTruthy();
+  // 받은편지함 본문에는 제목이 없으므로 초점은 머리 줄 heading으로 간다.
+  expect(within(inboxRegion).queryByRole('heading', { name: '받은편지함' })).toBeNull();
+  const screenHeading = within(screen.getByRole('banner')).getByRole('heading', { name: '받은편지함', level: 1 });
   await waitFor(() => expect(document.activeElement).toBe(screenHeading));
 
   // Opening the drawer and navigating via the bottom menu (사용량 자세히) also closes the drawer and focuses /usage heading.

@@ -106,7 +106,7 @@ test('sidebar navigation opens screens, hands focus across phone drawer, persist
   await expect(inboxLink()).toHaveAttribute('aria-current', 'page');
   await page.goBack();
   await expect(page).toHaveURL(/\/tasks\?view=goals$/);
-  await expect(banner.getByRole('heading', { name: 'Task 보드', exact: true })).toBeVisible();
+  await expect(banner.getByRole('heading', { name: 'Task', exact: true })).toBeVisible();
   await expect(taskLink()).toHaveAttribute('aria-current', 'page');
   await brandLink().click();
   await expect(page).toHaveURL(/\/$/);

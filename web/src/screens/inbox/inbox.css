@@ -1,7 +1,8 @@
 .inbox-screen { padding: var(--sp-3) var(--sp-4); color: var(--text); }
-.inbox-heading { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; }
-.inbox-heading h1, .inbox-setup h2 { font-size: var(--fs-lg); font-weight: 600; margin: 0; }
-.inbox-heading .control-button { margin-left: auto; }
+/* 첫 줄: 알림 수와 안내(보조 색), 오른쪽 끝 모두 읽음. 제목은 머리 줄에만 있다. */
+.inbox-top { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
+.inbox-top .control-button { margin-left: auto; }
+.inbox-setup h2 { font-size: var(--fs-lg); font-weight: 600; margin: 0; }
 .inbox-list { list-style: none; margin: 0; padding: 0; }
 .inbox-notice { border-bottom: 1px solid var(--line); }
 .inbox-line { display: flex; align-items: center; gap: var(--sp-1); min-height: 36px; }
@@ -20,7 +21,7 @@
 .inbox-setup a { color: var(--accent-text); }
 .inbox-model-fields { display: flex; flex-direction: column; gap: var(--sp-3); border: 0; padding: 0; margin: 0; }
 @media (hover: none), (pointer: coarse) {
-  .inbox-line, .inbox-heading { min-height: 44px; }
+  .inbox-line, .inbox-top { min-height: 44px; }
   .inbox-summary, .inbox-setup a { min-height: 44px; }
   .inbox-setup a { display: inline-flex; align-items: center; }
 }
@@ -29,5 +30,5 @@
   .inbox-line { overflow-x: auto; }
   .inbox-summary { min-width: 120px; }
   .inbox-project, .inbox-kind { max-width: none; }
-  .inbox-preview { display: none; }
+  .inbox-preview, .inbox-hint { display: none; }
 }

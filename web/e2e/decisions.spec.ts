@@ -11,8 +11,8 @@ test('opens the decisions list, marks Task active in sidebar, filters with real 
   expect((await initialRead).status()).toBe(200);
   await expect(page).toHaveURL(/\/decisions/);
   await expect(page.getByRole('navigation', { name: '탐색', exact: true }).getByRole('link', { name: /^Task(?: ·|$)/ })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('banner').getByRole('heading', { name: '결정', exact: true })).toBeVisible();
-  await expect(page.getByRole('banner').getByRole('navigation', { name: 'Task', exact: true }).getByRole('link', { name: '결정', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('banner').getByRole('heading', { name: 'Task', exact: true })).toBeVisible();
+  await expect(page.locator('.header-list-bar').getByRole('navigation', { name: 'Task', exact: true }).getByRole('link', { name: '결정', exact: true })).toHaveAttribute('aria-current', 'true');
   const main = page.getByRole('main');
   await expect(main.getByText('정렬은 현재 페이지 안에만 적용됩니다.')).toBeVisible();
   await expect(main.getByText('결정 기록이 없습니다.')).toBeVisible();
@@ -52,7 +52,7 @@ test('loads and reloads the Task detail decision tab beside the decisions list a
   const grid = page.getByRole('grid', { name: '결정', exact: true });
   const detail = page.getByRole('region', { name: 'Task 상세', exact: true });
   await expect(grid).toBeVisible();
-  await expect(page.getByRole('banner').getByRole('navigation', { name: 'Task', exact: true }).getByRole('link', { name: '결정', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('.header-list-bar').getByRole('navigation', { name: 'Task', exact: true }).getByRole('link', { name: '결정', exact: true })).toHaveAttribute('aria-current', 'true');
   await expect(detail.getByRole('tab', { name: '결정', exact: true })).toBeVisible();
 
   const tabRead = page.waitForResponse(response => new URL(response.url()).pathname === '/api/decisions'

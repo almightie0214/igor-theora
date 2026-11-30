@@ -20,6 +20,7 @@ import { ClippedTooltip } from './ClippedTooltip';
 import { SideMenuEngineProvider } from './SideMenu';
 import { ShellCommandPalette, useGlobalFindShortcut } from './ShellCommandPalette';
 import { useHeaderProjects } from '../header/HeaderServices';
+import { HeaderListBar } from '../header/HeaderListBar';
 import { HeaderNoticeSlot } from '../header/HeaderTools';
 import { useOptionalReload } from '../header/ReloadBoundary';
 import { UsagePanelProvider } from '../screens/usage/UsagePanel';
@@ -193,7 +194,7 @@ function PhoneNavToggle({ toggleRef, open, onToggle }: {
   return (
     <IconButton
       ref={toggleRef}
-      icon={<Icon name="panel" />}
+      icon={<Icon name="menu" />}
       label={t('탐색 열기')}
       variant="ghost"
       size="sm"
@@ -256,6 +257,7 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
               >
                 <div className="shell-workspace">
                   <ShellHeader header={header} phoneToggle={phoneToggle} host={windowHost} mode={windowMode} />
+                  {header && address.list && <HeaderListBar />}
                   <HeaderNoticeSlot />
                   <ShellErrors path={address.url.pathname + address.url.search} />
                   <div className="shell-stage">

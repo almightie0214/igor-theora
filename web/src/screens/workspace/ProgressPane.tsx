@@ -1,7 +1,10 @@
 import { useCallback } from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
+import { Code } from '@astryxdesign/core/Code';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Text } from '@astryxdesign/core/Text';
 import { t } from '../../app/language';
+import { useAddress } from '../../app/navigation';
 import { useDataSelector } from '../../data';
 import type { Row } from '../../data';
 import { HeaderBarPortal, HeaderNoticePortal, useOptionalHeaderBarHost } from '../../header/HeaderTools';
@@ -11,6 +14,7 @@ import type { ProjectPrefix } from '../board/model';
 import type { GoalTasks } from '../chat/useGoalTasks';
 import { GoalReadError } from '../chat/GoalReadError';
 import { GoalActionControls, GoalActionDialog, GoalActionFeedback, useGoalActions } from './GoalActions';
+import { projectDisplayName } from './projectExpand';
 import type { GoalActionsState } from './GoalActions';
 import { Questions } from './Questions';
 import { TaskList } from './TaskList';
@@ -58,15 +62,18 @@ function GoalProgressCount({ view }: { view: WorkspaceItem }) {
     <span>{t('{0}/{1} Task', view.progress.done, view.progress.total)}</span>
   </> : <span>{t('미확인')}</span>}</div>;
 }
-function GoalHeaderContent({ label, view, loading, actions, inHeaderBar }: {
+function GoalHeaderContent({ label, view, loading, actions, inHeaderBar, projectName }: {
   label: string; view: WorkspaceItem; loading: boolean; actions: GoalActionsState; inHeaderBar: boolean;
+  /** 전체 프로젝트를 볼 때만 상태 뒤에 붙는 프로젝트 이름. */
+  projectName?: string;
 }) {
   if (inHeaderBar) {
     return (
       <HeaderBarPortal>
-        <span className="header-goal-id">{label}</span>
+        <Code className="header-goal-code">{label}</Code>
         <span className="header-title" role="heading" aria-level={1} data-user="">{view.title}</span>
         <span className="header-goal-status"><GoalStatusPill status={view.status} /></span>
+        {projectName && <Text size="sm" color="secondary" className="header-goal-project">{projectName}</Text>}
         {loading && <span role="status" aria-label={t('Goal 불러오는 중…')}><Icon name="spinner" className="control-spin" /></span>}
         <GoalActionControls state={actions} className="header-goal-actions" />
       </HeaderBarPortal>
@@ -87,7 +94,7 @@ export function ProgressPane({ target, projects, item, detail, goalTasks, onChat
   onChat: (questionSeq: number) => void; active: boolean;
 }) {
   const { read, tasks } = goalTasks;
-  const headerBarHost = useOptionalHeaderBarHost();
+  const headerBarHost = useOptionalHeaderBarHost(), address = useAddress();
   const liveHead = useDataSelector(useCallback(
     state => state.sources[target.project]?.goals?.find(goal => goal.id === target.goal),
     [target.project, target.goal],
@@ -99,7 +106,8 @@ export function ProgressPane({ target, projects, item, detail, goalTasks, onChat
   const inHeaderBar = Boolean(headerBarHost);
   const hasActionFeedback = Boolean(actions.view.execution_error || (actions.result.owner === actions.owner && actions.result.text));
   return <section className="workspace-progress" aria-label={t('Goal 진행')} aria-busy={read.loading}>
-    <GoalHeaderContent label={label} view={view} loading={read.loading} actions={actions} inHeaderBar={inHeaderBar} />
+    <GoalHeaderContent label={label} view={view} loading={read.loading} actions={actions} inHeaderBar={inHeaderBar}
+      projectName={address.project === '' ? projectDisplayName(target.project, projects) : undefined} />
     {inHeaderBar
       ? hasActionFeedback && <HeaderNoticePortal><GoalActionFeedback state={actions} /></HeaderNoticePortal>
       : <GoalActionFeedback state={actions} />}

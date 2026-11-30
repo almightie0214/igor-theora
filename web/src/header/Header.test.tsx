@@ -16,6 +16,7 @@ import workspaceRoute from '../screens/workspace/route';
 import { Shell } from '../shell/Shell';
 import { Header } from './Header';
 import { HeaderServices, useHeaderProjects, useProjectSelectionRevision } from './HeaderServices';
+import { HeaderTools } from './HeaderTools';
 
 beforeEach(() => {
   window.innerWidth = 1440; window.dispatchEvent(new Event('resize')); history.replaceState({}, '', '/tasks');
@@ -80,6 +81,7 @@ function fixture(fetcher?: Fetch, children?: ReactNode, application?: ReactNode,
 function RegistryProbe() { return <output aria-label="등록 조회">{JSON.stringify(useHeaderProjects())}</output>; }
 const registryState = () => JSON.parse(screen.getByLabelText('등록 조회').textContent || '{}');
 const posts = (f: ReturnType<typeof fixture>) => f.calls.filter(call => call.init.method === 'POST');
+const listBar = () => within(document.querySelector<HTMLElement>('.header-list-bar')!);
 async function resize(width: number) { await act(async () => { window.innerWidth = width; window.dispatchEvent(new Event('resize')); }); }
 
 it('starts /api/projects before first base, keeps readiness across first base, and rereads on second base or projects notice', async () => {
@@ -234,7 +236,9 @@ it('counts real project scope changes across screens via sidebar picker without 
 });
 
 it.each([
-  ['/tasks', 'Task 보드'],
+  ['/tasks', 'Task'],
+  ['/done', 'Task'],
+  ['/decisions', 'Task'],
   ['/usage', '사용량'],
   ['/projects', '프로젝트'],
   ['/compare', '비교'],
@@ -266,8 +270,8 @@ it.each([
     expect(within(screen.getByRole('main')).queryByRole('heading')).toBeNull();
     expect(within(screen.getByRole('main')).getByText('등록 화면 본문')).toBeTruthy();
   };
-  expectTitle('Task 보드');
-  await resize(width === 1440 ? 390 : 1440); expectTitle('Task 보드');
+  expectTitle('Task');
+  await resize(width === 1440 ? 390 : 1440); expectTitle('Task');
   await resize(width);
   await user.click(within(screen.getByRole('main')).getByRole('link', { name: '사용량 이동' }));
   expect(location.pathname).toBe('/usage'); expectTitle('사용량');
@@ -276,13 +280,13 @@ it.each([
   await act(async () => history.back());
   await banner.findByRole('heading', { name: '사용량' }); expectTitle('사용량');
   await act(async () => history.back());
-  await banner.findByRole('heading', { name: 'Task 보드' }); expectTitle('Task 보드');
+  await banner.findByRole('heading', { name: 'Task' }); expectTitle('Task');
   expect(location.pathname + location.search).toBe(path);
   await act(async () => history.forward());
   await banner.findByRole('heading', { name: '사용량' }); expectTitle('사용량');
 });
 
-it('shows counts and search in /tasks header bar, keeps input and selection across SSE and folding, and supports folded Escape', async () => {
+it('shows tabs, counts and search in the /tasks list bar below a title-only header, keeps input and selection across SSE and folding, and supports folded Escape', async () => {
   const user = userEvent.setup();
   history.replaceState({}, '', '/tasks?page=3');
   const f = fixture();
@@ -291,7 +295,12 @@ it('shows counts and search in /tasks header bar, keeps input and selection acro
     f.store.rows({ source: 'A', counts: { running: 1, blocked: 2, pending: 3, ready: 1, done: 4 } });
     f.store.rows({ source: 'B', counts: { running: 2, blocked: 0, pending: 1, ready: 2, done: 5 } });
   });
-  const banner = within(screen.getByRole('banner'));
+  const header = screen.getByRole('banner');
+  expect(within(header).getByRole('heading', { name: 'Task', level: 1 })).toBeTruthy();
+  expect(within(header).queryByRole('searchbox')).toBeNull();
+  expect(within(header).queryByRole('navigation', { name: 'Task' })).toBeNull();
+  const banner = listBar();
+  expect(banner.getByRole('link', { name: '보드 12' }).getAttribute('href')).toBe('/tasks');
   expect(banner.getByRole('link', { name: '완료 9' })).toBeTruthy();
   const field = banner.getByRole('searchbox', { name: '검색' }) as HTMLInputElement;
   await user.type(field, 'needle');
@@ -338,6 +347,26 @@ it('shows counts and search in /tasks header bar, keeps input and selection acro
   expect(screen.queryByRole('dialog', { name: '검색' })).toBeNull();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '찾기' })).toBeNull());
+});
+
+it('carries project and q on list tabs, hosts list-screen tools in the list bar second row, and clears q when /decisions changes project', async () => {
+  history.replaceState({}, '', '/tasks?project=A&q=x');
+  const user = userEvent.setup();
+  fixture(undefined, <HeaderTools create={<button type="button">Fixture create</button>}><button type="button">Fixture tool</button></HeaderTools>);
+  const bar = listBar(), header = within(screen.getByRole('banner'));
+  expect(bar.getByRole('link', { name: '이력' }).getAttribute('href')).toBe('/done?project=A&q=x');
+  expect(bar.getByRole('link', { name: '결정' }).getAttribute('href')).toBe('/decisions?project=A&q=x');
+  const tools = within(document.querySelector<HTMLElement>('.header-list-tools')!);
+  expect(tools.getByRole('button', { name: 'Fixture create' }) && tools.getByRole('button', { name: 'Fixture tool' })).toBeTruthy();
+  expect(header.queryByRole('button', { name: 'Fixture tool' })).toBeNull();
+
+  await user.click(bar.getByRole('link', { name: '결정' })); expect(location.pathname).toBe('/decisions');
+  expect(header.getByRole('heading', { name: 'Task', level: 1 })).toBeTruthy();
+  const trigger = within(screen.getByRole('navigation', { name: '탐색' })).getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ });
+  trigger.focus(); await user.keyboard('{Enter}');
+  await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
+  await user.keyboard('{ArrowDown}{Enter}');
+  const query = new URLSearchParams(location.search); expect([query.get('project'), query.has('q')]).toEqual(['B', false]);
 });
 
 it('hosts CompareScreen and ProjectsScreen create tools in the header bar without changing HeaderTools API', async () => {
@@ -542,13 +571,13 @@ it('treats direct and workspace Task URLs as Goal workspace vs list screen in he
   });
   const banner = within(screen.getByRole('banner'));
   expect(banner.getByRole('heading', { name: 'Goal', level: 1 })).toBeTruthy();
-  expect(banner.queryByRole('searchbox', { name: '검색' })).toBeNull();
-  expect(banner.queryByRole('link', { name: /완료/ })).toBeNull();
+  expect(document.querySelector('.header-list-bar')).toBeNull();
+  expect(screen.queryByRole('searchbox', { name: '검색' })).toBeNull();
 
   act(() => { history.pushState({}, '', '/task/G-1/T-1?source=A&from=tasks&q=needle'); window.dispatchEvent(new PopStateEvent('popstate')); });
-  expect(banner.getByRole('heading', { name: 'Task 보드', level: 1 })).toBeTruthy();
-  expect(banner.getByRole('searchbox', { name: '검색' })).toBeTruthy();
-  expect(banner.getByRole('link', { name: '완료 —' })).toBeTruthy();
+  expect(banner.getByRole('heading', { name: 'Task', level: 1 })).toBeTruthy();
+  expect(listBar().getByRole('searchbox', { name: '검색' })).toBeTruthy();
+  expect(listBar().getByRole('link', { name: '완료 —' })).toBeTruthy();
 });
 
 it('shows unavailable status in SideMenu and isolates conflict vs action toasts by key', async () => {

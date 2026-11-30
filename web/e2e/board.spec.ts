@@ -5,10 +5,9 @@ test('fixture board opens and closes detail, restores its row, and filters Goals
   const table = page.getByRole('grid', { name: 'Task 보드' });
   const row = table.getByRole('row').filter({ has: page.locator('[data-board-key]') }).first();
   await expect(row).toBeVisible(); const title = await row.locator('.board-task a').innerText();
-  const banner = page.getByRole('banner');
-  await expect(banner.getByRole('heading', { name: 'Task 보드', exact: true })).toBeVisible();
-  const taskTabs = banner.getByRole('navigation', { name: 'Task', exact: true });
-  await expect(taskTabs.getByRole('link', { name: '보드', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('banner').getByRole('heading', { name: 'Task', exact: true })).toBeVisible();
+  const taskTabs = page.locator('.header-list-bar').getByRole('navigation', { name: 'Task', exact: true });
+  await expect(taskTabs.getByRole('link', { name: /^보드( \d+)?$/ })).toHaveAttribute('aria-current', 'true');
   await expect(table.locator('th[data-column="project"]')).toBeVisible();
   await row.click();
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
@@ -53,7 +52,7 @@ test.describe('touch board', () => {
     await expect(page.locator('html')).toHaveAttribute('data-board-navigation', JSON.stringify([path, '/tasks']));
     for (const width of [375, 390, 428]) {
       await page.setViewportSize({ width, height: 844 });
-      await expect(page.getByRole('banner').getByRole('heading', { name: 'Task 보드', exact: true })).toBeVisible();
+      await expect(page.getByRole('banner').getByRole('heading', { name: 'Task', exact: true })).toBeVisible();
       await expect(page.getByRole('banner').getByRole('button', { name: '탐색 열기', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: '검색', exact: true })).toBeVisible();
       await page.getByRole('button', { name: '보드 보기 · 상태별', exact: true }).tap();
@@ -77,7 +76,7 @@ test.describe('touch board', () => {
     await page.goto('/tasks?view=status');
     for (const width of [375, 390, 428]) {
       await page.setViewportSize({ width, height: 844 });
-      await expect(page.getByRole('banner').getByRole('heading', { name: 'Task board', exact: true })).toBeVisible();
+      await expect(page.getByRole('banner').getByRole('heading', { name: 'Task', exact: true })).toBeVisible();
       await expect(page.getByRole('banner').getByRole('button', { name: 'Open navigation', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
       const trigger = page.getByRole('button', { name: 'Board view · Tasks grouped by current status' });

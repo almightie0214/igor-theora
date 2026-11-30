@@ -345,7 +345,7 @@ it('separates Ctrl+K global find from / list search on list screens and ignores 
   mountShell(store, <label>Draft<input type="text" /></label>, <Header />);
 
   const draft = screen.getByRole('textbox', { name: 'Draft' }) as HTMLInputElement;
-  const listSearch = within(screen.getByRole('banner')).getByRole('searchbox', { name: '검색' }) as HTMLInputElement;
+  const listSearch = within(document.querySelector<HTMLElement>('.header-list-bar')!).getByRole('searchbox', { name: '검색' }) as HTMLInputElement;
 
   // Inside an input, neither Ctrl+K nor / steals focus or opens a dialog.
   draft.focus();
