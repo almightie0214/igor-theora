@@ -224,14 +224,18 @@ it('routes mixed selected Tasks to separate start and stop batches, ignores stop
   await user.click(screen.getByRole('button', { name: '대기 1' }));
   expect(within(bar()).getByText('선택 2개')).toBeTruthy();
   const nav = screen.getByRole('navigation', { name: '탐색' });
-  const projectTrigger = within(nav).getByRole('button', { name: /^프로젝트 \(/ });
+  const heading = nav.querySelector<HTMLElement>('.astryx-side-nav-heading')!;
+  expect(within(heading).getByText('Alpha')).toBeTruthy();
+  const projectTrigger = within(heading).getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ });
   projectTrigger.focus();
   await user.keyboard('{Enter}');
   await waitFor(() => expect(projectTrigger.getAttribute('aria-expanded')).toBe('true'));
-  const items = screen.getAllByRole('menuitem');
+  const menu = screen.getByRole('menu', { name: 'Theora' });
+  const items = within(menu).getAllByRole('menuitem');
   const betaIndex = items.findIndex(item => item.textContent?.includes('Beta'));
   expect(betaIndex).toBeGreaterThanOrEqual(0);
   await user.keyboard(`${'{ArrowDown}'.repeat(betaIndex)}{Enter}`);
+  expect(within(heading).getByText('Beta')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Task 선택' }).getAttribute('aria-pressed')).toBe('false');
 });
 

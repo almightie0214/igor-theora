@@ -13,6 +13,7 @@ import type { SearchableItem } from '@astryxdesign/core/Typeahead';
 import type { Address } from '../app/address';
 import { t } from '../app/language';
 import { CurrentProjectContext, useNavigate } from '../app/navigation';
+import { ConsoleDataContext } from '../data';
 import { GROUP_LIMIT, itemGoalNumber, itemTitle, listGroups } from '../screens/workspace/GoalList';
 import { defaultGoal, href as workspaceHref, rememberTarget, routedTarget } from '../screens/workspace/navigation';
 import { projectDisplayName } from '../screens/workspace/projectExpand';
@@ -24,6 +25,7 @@ import type { WorkspaceItem, WorkspaceModel } from '../screens/workspace/types';
 type PaletteAction =
   | { kind: 'next-attention' }
   | { kind: 'new-chat' }
+  | { kind: 'goal-import' }
   | { kind: 'screen'; path: string }
   | { kind: 'workspace'; item: WorkspaceItem };
 
@@ -71,7 +73,7 @@ export function useGlobalFindShortcut(isOpen: boolean, onOpen: () => void) {
   }, [isOpen, onOpen]);
 }
 
-function buildActionItems(hasAttention: boolean): PaletteItem[] {
+function buildActionItems(hasAttention: boolean, hasGoalImport: boolean): PaletteItem[] {
   const actionTag = t('동작');
   return [
     ...(hasAttention ? [{
@@ -92,6 +94,15 @@ function buildActionItems(hasAttention: boolean): PaletteItem[] {
         action: { kind: 'new-chat' as const },
       },
     },
+    ...(hasGoalImport ? [{
+      id: 'action:goal-import',
+      label: t('Goal 추가'),
+      auxiliaryData: {
+        rightText: actionTag,
+        title: t('Goal 추가'),
+        action: { kind: 'goal-import' as const },
+      },
+    }] : []),
   ];
 }
 
@@ -157,9 +168,9 @@ function buildWorkspaceItems(model: WorkspaceModel | null): PaletteItem[] {
   return result;
 }
 
-function buildPaletteItems(model: WorkspaceModel | null): readonly PaletteItem[] {
+function buildPaletteItems(model: WorkspaceModel | null, hasGoalImport: boolean): readonly PaletteItem[] {
   return [
-    ...buildActionItems(Boolean(model && model.attention.length > 0)),
+    ...buildActionItems(Boolean(model && model.attention.length > 0), hasGoalImport),
     ...buildScreenItems(),
     ...buildWorkspaceItems(model),
   ];
@@ -274,17 +285,19 @@ function renderPaletteItem(item: PaletteItem) {
   );
 }
 
-export function ShellCommandPalette({ address, isOpen, onOpenChange, onClosed }: {
+export function ShellCommandPalette({ address, isOpen, onOpenChange, onClosed, onOpenGoalImport }: {
   address: Address;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onClosed?: () => void;
+  onOpenGoalImport?: () => void;
 }) {
   const navigate = useNavigate();
   const currentProject = useContext(CurrentProjectContext);
+  const hasGoalImport = Boolean(useContext(ConsoleDataContext) && onOpenGoalImport);
   const summaryStore = useOptionalWorkspaceSummaryStore();
   const model = useWorkspaceLoadedSummary(isOpen);
-  const items = useMemo(() => (isOpen ? buildPaletteItems(model) : emptyItems), [isOpen, model]);
+  const items = useMemo(() => (isOpen ? buildPaletteItems(model, hasGoalImport) : emptyItems), [isOpen, model, hasGoalImport]);
   const searchSource = useMemo(() => createStaticSource([...items], {
     keywords: item => (item.auxiliaryData?.keywords ? [...item.auxiliaryData.keywords] : []),
   }), [items]);
@@ -311,6 +324,10 @@ export function ShellCommandPalette({ address, isOpen, onOpenChange, onClosed }:
       navigate(workspaceHref({ kind: 'new', project: targetProject }, address.project));
       return;
     }
+    if (action.kind === 'goal-import') {
+      onOpenGoalImport?.();
+      return;
+    }
     if (action.kind === 'workspace') {
       rememberTarget(action.item.target);
       navigate(workspaceHref(action.item.target, address.project));
@@ -322,7 +339,7 @@ export function ShellCommandPalette({ address, isOpen, onOpenChange, onClosed }:
     if (!next) return;
     rememberTarget(next.target);
     navigate(workspaceHref(next.target, address.project));
-  }, [address, currentProject, model, navigate, summaryStore]);
+  }, [address, currentProject, model, navigate, onOpenGoalImport, summaryStore]);
 
   const handleSelect = useCallback((selectedId: string) => {
     const found = items.find(item => item.id === selectedId);

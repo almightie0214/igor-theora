@@ -199,15 +199,21 @@ it('counts real project scope changes across screens via sidebar picker without 
     });
   };
   const nav = screen.getByRole('navigation', { name: '탐색' });
+  const projectMenuName = /^Theora, (?:Open menu|메뉴 열기)$/;
   const select = async (name: string) => {
-    const trigger = within(nav).getByRole('button', { name: /^프로젝트 \(/ });
+    const trigger = within(nav).getByRole('button', { name: projectMenuName });
     trigger.focus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
+    expect(screen.getByRole('menuitem', { name })).toBeTruthy();
     const steps = name === '전체 프로젝트' ? '' : name === 'Alpha' ? '{ArrowDown}' : '{ArrowDown}{ArrowDown}';
     await user.keyboard(`${steps}{Enter}`);
   };
-  await waitFor(() => expect(within(nav).getByRole('button', { name: '프로젝트 (Alpha)' })).toBeTruthy());
+  await waitFor(() => {
+    const heading = nav.querySelector<HTMLElement>('.astryx-side-nav-heading')!;
+    expect(within(heading).getByRole('button', { name: projectMenuName })).toBeTruthy();
+    expect(within(heading).getByText('Alpha')).toBeTruthy();
+  });
   expect(epoch()).toBe(0); await select('Alpha'); expect(epoch()).toBe(0);
   act(() => f.store.rows({ source: 'A', counts: { running: 2 } })); expect(epoch()).toBe(0);
   for (const path of ['/tasks?project=A&q=x', '/task/G-1/T-1?project=A&source=B&from=tasks',

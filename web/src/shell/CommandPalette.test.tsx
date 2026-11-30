@@ -598,3 +598,33 @@ it('keeps already-loaded finished Goals searchable after collapsing the project,
   expect(phoneMatch.textContent).toContain('Alpha · 최근 끝남');
   expect(phone.calls).toHaveLength(beforePhoneFind);
 });
+
+it('opens Goal 추가 dialog from the command palette only when a store is mounted and restores focus to the find button on close', async () => {
+  await resizeTo(1440);
+  const user = userEvent.setup();
+
+  // Without ConsoleDataProvider, Goal 추가 action is omitted.
+  const withoutStore = render(<Shell><main /></Shell>);
+  const noStoreNav = screen.getByRole('navigation', { name: '탐색' });
+  await user.click(within(noStoreNav).getByRole('button', { name: '찾기' }));
+  const noStoreDialog = await screen.findByRole('dialog', { name: '찾기' });
+  expect(within(noStoreDialog).queryByRole('option', { name: /Goal 추가/ })).toBeNull();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '찾기' })).toBeNull());
+  withoutStore.unmount();
+
+  // With ConsoleDataProvider, picking Goal 추가 opens the dialog and Escape returns focus to the find button.
+  const { store } = makeFixture();
+  mountShell(store);
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  const findButton = within(nav).getByRole('button', { name: '찾기' });
+  await user.click(findButton);
+  const palette = await screen.findByRole('dialog', { name: '찾기' });
+  await user.type(within(palette).getByRole('combobox', { name: '찾기' }), 'Goal 추가');
+  await within(palette).findByRole('option', { name: /Goal 추가/ });
+  await user.keyboard('{Enter}');
+  await screen.findByRole('dialog', { name: 'Goal 추가' });
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Goal 추가' })).toBeNull());
+  expect(document.activeElement).toBe(findButton);
+});

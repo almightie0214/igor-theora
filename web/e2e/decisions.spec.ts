@@ -17,8 +17,11 @@ test('opens the decisions list, marks Task active in sidebar, filters with real 
   await expect(main.getByText('정렬은 현재 페이지 안에만 적용됩니다.')).toBeVisible();
   await expect(main.getByText('결정 기록이 없습니다.')).toBeVisible();
 
-  await page.getByRole('navigation', { name: '탐색', exact: true }).getByRole('button', { name: /^프로젝트 \(/ }).click();
-  await expect(page.getByRole('menuitem', { name: '전체 프로젝트', exact: true })).toHaveCount(0);
+  await page.getByRole('navigation', { name: '탐색', exact: true }).getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ }).click();
+  const projectMenu = page.getByRole('menu', { name: 'Theora', exact: true });
+  await expect(projectMenu).toBeVisible();
+  await expect(projectMenu.getByRole('menuitem').first()).toBeVisible();
+  await expect(projectMenu.getByRole('menuitem', { name: '전체 프로젝트', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
   const filteredRead = page.waitForResponse(response => new URL(response.url()).pathname === '/api/decisions'

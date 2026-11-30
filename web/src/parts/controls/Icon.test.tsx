@@ -11,6 +11,7 @@ const legacyNames: readonly IconName[] = [
   'expand', 'collapse', 'panel', 'down', 'newchat', 'bell', 'alert', 'triangle', 'check',
   'list', 'rank', 'layers', 'users', 'cpu', 'graph', 'more', 'grip', 'folder', 'board',
   'chat', 'chart', 'compare', 'settings', 'search', 'spinner', 'globe', 'moon',
+  'menu', 'textSize',
 ];
 it.each(legacyNames)('renders the %s glyph with an accessible name when meaningful', name => {
   render(<Icon name={name} label={name} />);

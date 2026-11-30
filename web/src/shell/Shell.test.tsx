@@ -94,7 +94,7 @@ it('persists sidebar collapse, avoids forced collapse at 760-1024px, and exposes
   // 900px stays expanded by default (no forced collapse at 760-1024px).
   const collapse = within(nav).getByRole('button', { name: '사이드바 접기' });
   expect(collapse.getAttribute('aria-expanded')).toBe('true');
-  const activeTask = within(nav).getByRole('link', { name: 'Task · 실행 중 2' });
+  const activeTask = within(nav).getByRole('link', { name: 'Task · 실행 2' });
   expect(activeTask.getAttribute('aria-current')).toBe('page');
   expect(activeTask.classList.contains('astryx-side-nav-item')).toBe(true);
   expect(within(nav).getByRole('link', { name: '받은편지함 2' }).hasAttribute('aria-current')).toBe(false);
@@ -106,7 +106,7 @@ it('persists sidebar collapse, avoids forced collapse at 760-1024px, and exposes
   expect(within(nav).getByRole('button', { name: '새 Goal 대화' })).toBeTruthy();
   expect(within(nav).getByRole('link', { name: '받은편지함 2' })).toBeTruthy();
   expect(within(nav).getByRole('link', { name: '답이 필요함 3' })).toBeTruthy();
-  const collapsedTask = within(nav).getByRole('link', { name: 'Task · 실행 중 2' });
+  const collapsedTask = within(nav).getByRole('link', { name: 'Task · 실행 2' });
   expect(collapsedTask.getAttribute('aria-current')).toBe('page');
   expect(collapsedTask.querySelector('.shell-rail-dot')).toBeTruthy();
 
@@ -164,11 +164,15 @@ it('switches project query, drops all-projects and q on /decisions, opens new Go
   );
   const nav = screen.getByRole('navigation', { name: '탐색' });
   const brand = await within(nav).findByRole('link', { name: 'Theora · 읽지 않은 답 3개 · 답할 결정 카드 1개' });
-  expect(brand.querySelector('[data-brand-choice]')).toBeTruthy();
+  expect(brand.getAttribute('href')).toBe('/');
+  expect(nav.querySelector('[data-brand-choice]')).toBeTruthy();
+  expect(within(nav).queryByRole('button', { name: 'Goal 추가' })).toBeNull();
 
-  // Project picker updates ?project= and clears page.
+  // Project picker in SideNavHeading updates ?project= and clears page.
   const openProjectMenu = async (label: string) => {
-    const trigger = within(nav).getByRole('button', { name: `프로젝트 (${label})` });
+    const heading = nav.querySelector<HTMLElement>('.astryx-side-nav-heading')!;
+    expect(within(heading).getByText(label)).toBeTruthy();
+    const trigger = within(heading).getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ });
     trigger.focus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
@@ -197,6 +201,10 @@ it('switches project query, drops all-projects and q on /decisions, opens new Go
   expect(screen.queryByRole('menuitem', { name: '전체 프로젝트' })).toBeNull();
   await user.keyboard('{ArrowDown}{Enter}');
   expect(location.pathname + location.search).toBe('/decisions?project=B');
+
+  // Same-tab click on brand heading link navigates to / without full reload.
+  await user.click(within(nav).getByRole('link', { name: 'Theora · 읽지 않은 답 3개 · 답할 결정 카드 1개' }));
+  expect(location.pathname + location.search).toBe('/');
 });
 
 it('navigates registered sidebar screens and Back with draft, selection, focus and scroll intact', async () => {
@@ -367,7 +375,7 @@ it('skips shell and hidden-screen commits on unrelated notices and updates only 
     store.rows({ source: 'A', counts: { running: 2, blocked: 1, pending: 0, done: 3 } });
   });
   await flush();
-  expect(screen.getByRole('link', { name: 'Task · 실행 중 2' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Task · 실행 2' })).toBeTruthy();
   expect(commits.header).toBe(0);
   expect(commits.stage).toBe(0);
   expect(commits.hidden).toBe(0);
@@ -515,9 +523,18 @@ it('preserves GoalImport draft, selection, and in-flight request across width an
     </ConsoleDataProvider>,
   );
 
-  // Open on desktop, pick Beta, type draft JSON, then round-trip 1440 -> 390 -> 1440 while open.
-  await user.click(within(screen.getByRole('navigation', { name: '탐색' })).getByRole('button', { name: 'Goal 추가' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Goal 추가' });
+  const openGoalImportFrom = async (container: HTMLElement) => {
+    expect(within(container).queryByRole('button', { name: 'Goal 추가' })).toBeNull();
+    await user.click(within(container).getByRole('button', { name: '찾기' }));
+    const palette = await screen.findByRole('dialog', { name: '찾기' });
+    await user.type(within(palette).getByRole('combobox', { name: '찾기' }), 'Goal 추가');
+    await within(palette).findByRole('option', { name: /Goal 추가/ });
+    await user.keyboard('{Enter}');
+    return screen.findByRole('dialog', { name: 'Goal 추가' });
+  };
+
+  // Open on desktop via command palette, pick Beta, type draft JSON, then round-trip 1440 -> 390 -> 1440 while open.
+  const dialog = await openGoalImportFrom(screen.getByRole('navigation', { name: '탐색' }));
   await user.click(within(dialog).getByRole('button', { name: /프로젝트/ }));
   await user.click(await screen.findByRole('option', { name: 'Beta' }));
   const jsonField = within(dialog).getByLabelText('Goal JSON') as HTMLTextAreaElement;
@@ -537,11 +554,10 @@ it('preserves GoalImport draft, selection, and in-flight request across width an
   await user.click(within(dialog).getByRole('button', { name: '취소' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Goal 추가' })).toBeNull());
   const nav = screen.getByRole('navigation', { name: '탐색' });
-  expect(document.activeElement).toBe(within(nav).getByRole('button', { name: 'Goal 추가' }));
+  expect(document.activeElement).toBe(within(nav).getByRole('button', { name: '찾기' }));
   await user.click(within(nav).getByRole('button', { name: '사이드바 접기' }));
   await user.click(within(nav).getByRole('button', { name: '사이드바 펼치기' }));
-  await user.click(within(nav).getByRole('button', { name: 'Goal 추가' }));
-  const reopened = await screen.findByRole('dialog', { name: 'Goal 추가' });
+  const reopened = await openGoalImportFrom(nav);
   expect((within(reopened).getByLabelText('Goal JSON') as HTMLTextAreaElement).value).toBe('{"title":"Keep draft"}');
   expect(within(reopened).getByRole('button', { name: /프로젝트/ }).textContent).toContain('Beta');
 
@@ -556,17 +572,16 @@ it('preserves GoalImport draft, selection, and in-flight request across width an
   await act(async () => submitDeferred.resolve(Response.json({ id: 'G-99' })));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Goal 추가' })).toBeNull());
 
-  // On phone (<760px), opening Goal 추가 from the mobile drawer closes the modal drawer synchronously
+  // On phone (<760px), opening Goal 추가 via Find from the mobile drawer closes the modal drawer synchronously
   // so GoalImport opens above an active non-inert page, accepts input, and restores focus to 탐색 열기 on Escape.
   await resizeTo(390);
   const toggle = screen.getByRole('button', { name: '탐색 열기' });
   await user.click(toggle);
   const drawer = await screen.findByRole('dialog', { name: '탐색' }) as HTMLDialogElement;
   expect(drawer.open).toBe(true);
-  await user.click(within(drawer).getByRole('button', { name: 'Goal 추가' }));
+  const mobileDialog = await openGoalImportFrom(drawer);
   expect(drawer.open).toBe(false);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  const mobileDialog = await screen.findByRole('dialog', { name: 'Goal 추가' });
   const mobileField = within(mobileDialog).getByLabelText('Goal JSON') as HTMLTextAreaElement;
   expect(mobileField.value).toBe('');
   await user.click(mobileField);
@@ -577,10 +592,9 @@ it('preserves GoalImport draft, selection, and in-flight request across width an
   expect(document.activeElement).toBe(toggle);
 
   // One-way desktop -> phone transition while GoalImport is open must restore focus to visible 탐색 열기 on close,
-  // skipping the hidden goal-import button inside the closed MobileNavigation dialog.
+  // skipping the hidden find button inside the closed MobileNavigation dialog.
   await resizeTo(1440);
-  await user.click(within(screen.getByRole('navigation', { name: '탐색' })).getByRole('button', { name: 'Goal 추가' }));
-  await screen.findByRole('dialog', { name: 'Goal 추가' });
+  await openGoalImportFrom(screen.getByRole('navigation', { name: '탐색' }));
   await resizeTo(390);
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Goal 추가' })).toBeNull());

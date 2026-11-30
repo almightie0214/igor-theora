@@ -4,7 +4,7 @@ import {
   Power, Filter, CheckCheck, Reply, Forward, Maximize2, Minimize2, ChevronDown,
   SquarePen, Bell, CircleAlert, TriangleAlert, Check, List, ListOrdered, Layers,
   Users, Cpu, Network, Ellipsis, GripVertical, Folder, Columns3, MessageCircle,
-  ChartLine, Scale, Settings, Search, LoaderCircle, Globe, Moon,
+  ChartLine, Scale, Settings, Search, LoaderCircle, Globe, Moon, Menu, ALargeSmall,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import './controls.css';
@@ -23,6 +23,7 @@ const lucideIcons = {
   more: Ellipsis, grip: GripVertical, folder: Folder, board: Columns3,
   chat: MessageCircle, chart: ChartLine, compare: Scale, settings: Settings,
   search: Search, spinner: LoaderCircle, globe: Globe, moon: Moon,
+  menu: Menu, textSize: ALargeSmall,
 };
 const windowIcons: Record<'minimize' | 'maximize' | 'restore' | 'close' | 'panel', ReactNode> = {
   minimize: <path d="M5.25 12.75H18.75" />,

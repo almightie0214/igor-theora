@@ -26,7 +26,7 @@ async function assertSelectedWarnBadge(page: Page, nav: Locator) {
     };
   });
   expect(colors.palette).toBe('deep-sea');
-  expect(colors.linkColor).toBe('rgb(66, 134, 255)');
+  expect(colors.linkColor).toBe('rgb(255, 255, 255)');
   expect(colors.badgeColor).toBe('rgb(255, 255, 255)');
   expect(colors.badgeBg).not.toBe('rgba(0, 0, 0, 0)');
 }
@@ -85,12 +85,12 @@ test('sidebar navigation opens screens, hands focus across phone drawer, persist
   await page.keyboard.press('Enter');
   await expect(drawer).toBeVisible();
   await expect(drawer).toHaveAttribute('open', '');
-  const drawerProject = drawer.getByRole('button', { name: /^프로젝트 \(/ });
+  const drawerProject = drawer.getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ });
   await drawerProject.focus();
   await expect(drawerProject).toBeFocused();
   await page.setViewportSize({ width: 900, height: 844 });
   await expect(drawer).toBeHidden();
-  await expect(navigation.getByRole('button', { name: /^프로젝트 \(/ })).toBeFocused();
+  await expect(navigation.getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ })).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 900 });
 
   await expect(taskLink()).toHaveAttribute('aria-current', 'page');
@@ -289,7 +289,7 @@ test.describe('touch sidebar targets', () => {
 test('phone drawer opens GoalImport above top layer, applies sidebar theme parts, and keeps two-digit collapsed badge at top-right >= 11px without clipping', async ({ page }) => {
   await mockCountedSidebar(page);
 
-  // 1. Desktop sidebar applies custom --p-side-* and --p-nav-on-* part colors to real Astryx SideNav/SideNavItem DOM.
+  // 1. Desktop sidebar applies custom --p-side-* part colors and Astryx selected styling on SideNavItem.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/tasks');
   const nav = page.getByRole('navigation', { name: '탐색' });
@@ -300,9 +300,6 @@ test('phone drawer opens GoalImport above top layer, applies sidebar theme parts
     const root = document.documentElement.style;
     root.setProperty('--p-side-bg', 'rgb(18, 52, 86)');
     root.setProperty('--p-side-line', 'rgb(10, 20, 30)');
-    root.setProperty('--p-nav-on-bg', 'rgb(34, 68, 102)');
-    root.setProperty('--p-nav-on-text', 'rgb(250, 240, 230)');
-    root.setProperty('--p-nav-on-line', 'rgb(12, 34, 56)');
   });
   const themeStyles = await nav.evaluate(side => {
     const sideStyle = getComputedStyle(side);
@@ -312,16 +309,16 @@ test('phone drawer opens GoalImport above top layer, applies sidebar theme parts
       sideBorderWidth: sideStyle.borderRightWidth,
       sideBorderColor: sideStyle.borderRightColor,
       itemBg: itemStyle.backgroundColor,
-      itemColor: itemStyle.color,
+      itemWeight: itemStyle.fontWeight,
       itemShadow: itemStyle.boxShadow,
     };
   });
   expect(themeStyles.sideBg).toBe('rgb(18, 52, 86)');
   expect(themeStyles.sideBorderWidth).toBe('1px');
   expect(themeStyles.sideBorderColor).toBe('rgb(10, 20, 30)');
-  expect(themeStyles.itemBg).toBe('rgb(34, 68, 102)');
-  expect(themeStyles.itemColor).toBe('rgb(250, 240, 230)');
-  expect(themeStyles.itemShadow).toContain('rgb(12, 34, 56)');
+  expect(themeStyles.itemBg).not.toBe('rgba(0, 0, 0, 0)');
+  expect(Number(themeStyles.itemWeight)).toBeGreaterThanOrEqual(500);
+  expect(themeStyles.itemShadow).toBe('none');
 
   // 2. Collapsed 48px rail renders two-digit count badges (12, 99) at top-right outside the icon at >= 11px without overlapping or clipping.
   await nav.getByRole('button', { name: '사이드바 접기' }).click();
@@ -357,15 +354,20 @@ test('phone drawer opens GoalImport above top layer, applies sidebar theme parts
   }
   await assertSelectedWarnBadge(page, nav);
 
-  // 3. Phone drawer opens GoalImport above an interactive non-inert page, accepts input, and restores focus on Escape.
+  // 3. Phone drawer opens GoalImport via Find command palette above an interactive non-inert page, accepts input, and restores focus on Escape.
   await page.setViewportSize({ width: 390, height: 844 });
   const toggle = page.getByRole('button', { name: '탐색 열기', exact: true });
   await toggle.click();
   const drawer = page.getByRole('dialog', { name: '탐색' });
   await expect(drawer).toBeVisible();
   await expect(drawer).toHaveAttribute('open', '');
-  await drawer.getByRole('button', { name: 'Goal 추가' }).click();
+  await expect(drawer.getByRole('button', { name: 'Goal 추가' })).toHaveCount(0);
+  await drawer.getByRole('button', { name: '찾기', exact: true }).click();
   await expect(drawer).toBeHidden();
+  const palette = page.getByRole('dialog', { name: '찾기' });
+  await expect(palette).toBeVisible();
+  await palette.getByRole('combobox', { name: '찾기' }).fill('Goal 추가');
+  await palette.getByRole('option', { name: /Goal 추가/ }).click();
   const importDialog = page.getByRole('dialog', { name: 'Goal 추가' });
   await expect(importDialog).toBeVisible();
   const jsonInput = importDialog.getByLabel('Goal JSON');

@@ -176,13 +176,18 @@ it('opens single-source /decisions, marks Task active in navigation, and sorts f
   expect(screen.getByText('정렬은 현재 페이지 안에만 적용됩니다.')).toBeTruthy();
 
   const nav = screen.getByRole('navigation', { name: '탐색' });
-  const projectTrigger = within(nav).getByRole('button', { name: /^프로젝트 \(/ });
+  const heading = nav.querySelector<HTMLElement>('.astryx-side-nav-heading')!;
+  expect(within(heading).getByText('Alpha')).toBeTruthy();
+  const projectTrigger = within(heading).getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ });
   projectTrigger.focus();
   await user.keyboard('{Enter}');
   await waitFor(() => expect(projectTrigger.getAttribute('aria-expanded')).toBe('true'));
-  expect(screen.getByRole('menuitem', { name: 'Alpha' })).toBeTruthy();
-  expect(screen.queryByRole('menuitem', { name: '전체 프로젝트' })).toBeNull();
+  const menu = screen.getByRole('menu', { name: 'Theora' });
+  expect(within(menu).getByRole('menuitem', { name: 'Alpha' })).toBeTruthy();
+  expect(within(menu).getByRole('menuitem', { name: 'Beta' })).toBeTruthy();
+  expect(within(menu).queryByRole('menuitem', { name: '전체 프로젝트' })).toBeNull();
   await user.keyboard('{Escape}');
+  await waitFor(() => expect(projectTrigger.getAttribute('aria-expanded')).toBe('false'));
 
   const original = decisionRowIds();
   const sortSeq = screen.getByRole('button', { name: 'D번호' });
@@ -347,15 +352,19 @@ it('retains rows and last-confirmed time on refresh error, updates on SSE tables
 
     if (rejected) act(() => { f.store.tables({ project: 'B', tables: ['decisions'] }); });
     const nav = screen.getByRole('navigation', { name: '탐색' });
+    const heading = nav.querySelector<HTMLElement>('.astryx-side-nav-heading')!;
+    expect(within(heading).getByText('Alpha')).toBeTruthy();
     const selectProject = async (name: string) => {
-      const trigger = within(nav).getByRole('button', { name: /^프로젝트 \(/ });
+      const trigger = within(heading).getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ });
       trigger.focus();
       await user.keyboard('{Enter}');
       await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
-      const items = screen.getAllByRole('menuitem');
+      const menu = screen.getByRole('menu', { name: 'Theora' });
+      const items = within(menu).getAllByRole('menuitem');
       const index = items.findIndex(item => item.textContent?.includes(name));
       expect(index).toBeGreaterThanOrEqual(0);
       await user.keyboard(`${'{ArrowDown}'.repeat(index)}{Enter}`);
+      expect(within(heading).getByText(name)).toBeTruthy();
     };
     const beforeSwitch = f.listReads().length;
     await selectProject('Beta');
