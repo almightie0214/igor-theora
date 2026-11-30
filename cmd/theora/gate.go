@@ -46,6 +46,11 @@ func gateCommand(ctx context.Context, project string, out io.Writer, all ...bool
 	if _, err := fmt.Fprintf(out, "revision: %s\n", gateRevision(ctx, project)); err != nil {
 		return 1, err
 	}
+	if warnings := gate.IgnoredKeysText(definition.Ignored); warnings != "" {
+		if _, err := io.WriteString(out, warnings); err != nil {
+			return 1, err
+		}
+	}
 	report, runErr := runProjectGate(ctx, project, definition, len(all) > 0 && all[0])
 	return gateCommandOutput(ctx, project, out, report, runErr)
 }

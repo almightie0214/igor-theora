@@ -186,6 +186,7 @@ func TestGateDefinition(t *testing.T) {
 		{"GateAbsenceReadErrors", caseGateAbsenceReadErrors},
 		{"GateIdleTimeoutAndClock", caseGateIdleTimeoutAndClock},
 		{"RepositoryGateDefinition", caseRepositoryGateDefinition},
+		{"GateIgnoredKeys", caseGateIgnoredKeys},
 	})
 }
 

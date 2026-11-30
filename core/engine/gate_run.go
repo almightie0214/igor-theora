@@ -14,16 +14,17 @@ import (
 )
 
 // A command failure still returns the report the caller records; a load or selection error does not.
-func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string, candidateGate bool, observe func(gate.Progress)) (report gate.Report, skipped *gateSkipRecord, err error) {
+func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string, candidateGate bool, observe func(gate.Progress)) (report gate.Report, skipped *gateSkipRecord, ignored []string, err error) {
 	definition, err := e.loadGate(ctx, commit)
 	if err != nil {
-		return gate.Report{}, nil, err
+		return gate.Report{}, nil, nil, err
 	}
+	ignored = definition.Ignored
 	env := make(map[string]string)
 	tempDir := e.runTemp(a.runID, "gate")
 	if tempDir != "" {
 		if err := os.MkdirAll(tempDir, 0700); err != nil {
-			return gate.Report{}, nil, fmt.Errorf("create gate run temp: %w", err)
+			return gate.Report{}, nil, ignored, fmt.Errorf("create gate run temp: %w", err)
 		}
 		defer e.removeRunTemp(tempDir)
 		for _, key := range []string{"TMP", "TEMP", "TMPDIR"} {
@@ -46,7 +47,7 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 	if prepErr != nil {
 		commands = nil
 	} else if opts, skipped, graph, err = e.gateOptions(ctx, a, path, definition, compared, candidateGate, envHash, run); err != nil {
-		return gate.Report{}, nil, err
+		return gate.Report{}, nil, ignored, err
 	}
 	opts.IdleTimeout, opts.Clock, opts.Env, opts.TempDir, opts.PrepareCacheDir = run.IdleTimeout, run.Clock, run.Env, run.TempDir, run.PrepareCacheDir
 	if prepared != nil {
@@ -65,7 +66,7 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 		a.priorGate = candidateGateReport(a, path, definition, report, afterHash, opts.Tests, graph)
 		e.keepPriorGate(a)
 	}
-	return report, skipped, err
+	return report, skipped, ignored, err
 }
 
 func (e *Engine) gateCacheDir(name string) string {

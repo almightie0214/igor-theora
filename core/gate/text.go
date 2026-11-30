@@ -9,6 +9,17 @@ import (
 
 const excerptLimit = 16 << 10
 
+func IgnoredKeysText(keys []string) string {
+	if len(keys) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	for _, key := range keys {
+		fmt.Fprintf(&out, "ignored unknown key in theora.gate.json: %s\n", key)
+	}
+	return out.String()
+}
+
 // The numbered references address tool_result events in this gate run.
 func Summary(report Report, runID int64, skipped string, runErr error) string {
 	var out strings.Builder

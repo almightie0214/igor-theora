@@ -26,6 +26,7 @@ func TestConfigParsing(t *testing.T) {
 		{"RemovedProjectKey", checkRemovedProjectKey},
 		{"RemovedRoleKey", checkRemovedRoleKey},
 		{"ParseGate", checkParseGate},
+		{"ParseGateIgnoredKeys", checkParseGateIgnoredKeys},
 		{"UnknownKeysRejected", checkConfigUnknownKeysRejected},
 		{"JudgeSettings", checkJudgeConfig},
 		{"RetrievalSettings", checkRetrievalConfig},

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -82,7 +83,6 @@ func (c *GateCommand) UnmarshalJSON(data []byte) error {
 		AfterTests bool       `json:"after_tests"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(trimmed))
-	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&raw); err != nil {
 		return err
 	}
@@ -111,7 +111,6 @@ func ParseGate(data []byte) (Gate, error) {
 	}
 	gate := Gate{}
 	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&gate); err != nil {
 		return Gate{}, fmt.Errorf("decode gate: %w", err)
 	}
@@ -137,6 +136,7 @@ func ParseGate(data []byte) (Gate, error) {
 	if err := validateGateCommands(gate); err != nil {
 		return Gate{}, err
 	}
+	gate.Ignored = unknownKeys(data, reflect.TypeOf(Gate{}))
 	return gate, nil
 }
 
