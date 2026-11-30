@@ -13,10 +13,11 @@ import type { SearchableItem } from '@astryxdesign/core/Typeahead';
 import type { Address } from '../app/address';
 import { t } from '../app/language';
 import { CurrentProjectContext, useNavigate } from '../app/navigation';
-import { itemGoalNumber, itemTitle } from '../screens/workspace/GoalList';
-import { href as workspaceHref, rememberTarget, routedTarget } from '../screens/workspace/navigation';
+import { GROUP_LIMIT, itemGoalNumber, itemTitle, listGroups } from '../screens/workspace/GoalList';
+import { defaultGoal, href as workspaceHref, rememberTarget, routedTarget } from '../screens/workspace/navigation';
 import { projectDisplayName } from '../screens/workspace/projectExpand';
-import { useWorkspaceLoadedSummary } from '../screens/workspace/summary';
+import { useOptionalWorkspaceSummaryStore, useWorkspaceLoadedSummary } from '../screens/workspace/summary';
+import type { ActiveWorkspaceSelection } from '../screens/workspace/summary';
 import { targetKey } from '../screens/workspace/types';
 import type { WorkspaceItem, WorkspaceModel } from '../screens/workspace/types';
 
@@ -164,13 +165,45 @@ function buildPaletteItems(model: WorkspaceModel | null): readonly PaletteItem[]
   ];
 }
 
-function nextAttentionTarget(model: WorkspaceModel, address: Address, currentProject: string): WorkspaceItem | undefined {
+function scopedDefaultItems(model: WorkspaceModel, project: string): WorkspaceItem[] {
+  return listGroups(model).flatMap(group => (
+    project ? group.items.filter(item => item.target.project === project) : group.items
+  ).slice(0, GROUP_LIMIT));
+}
+
+function unregisteredRootFallbackKey(model: WorkspaceModel, address: Address): string {
+  if (address.path !== '/' || address.list || address.group || address.query.has('notice')) return '';
+  if (typeof window !== 'undefined' && window.matchMedia('(width < 760px)').matches) return '';
+  if (window.history.state?.theoraWorkspaceList === true) return '';
+  const fallback = defaultGoal(address.project, model.items, scopedDefaultItems(model, address.project));
+  return fallback ? targetKey(fallback) : '';
+}
+
+function currentAttentionKey(
+  model: WorkspaceModel,
+  address: Address,
+  currentProject: string,
+  activeSelection: ActiveWorkspaceSelection | null,
+): string {
+  if (activeSelection && activeSelection.url === address.url.href) {
+    return activeSelection.target ? targetKey(activeSelection.target) : '';
+  }
+  if (!address.list || Boolean(address.taskId)) {
+    const explicit = routedTarget(address, model.items, currentProject, model.chats.data?.chats);
+    if (explicit) return explicit.kind === 'new' ? '' : targetKey(explicit);
+  }
+  return activeSelection === null ? unregisteredRootFallbackKey(model, address) : '';
+}
+
+function nextAttentionTarget(
+  model: WorkspaceModel,
+  address: Address,
+  currentProject: string,
+  activeSelection: ActiveWorkspaceSelection | null,
+): WorkspaceItem | undefined {
   const attention = model.attention;
   if (!attention.length) return undefined;
-  const explicit = !address.list
-    ? routedTarget(address, model.items, currentProject, model.chats.data?.chats)
-    : undefined;
-  const currentKey = explicit && explicit.kind !== 'new' ? targetKey(explicit) : '';
+  const currentKey = currentAttentionKey(model, address, currentProject, activeSelection);
   const currentIndex = currentKey ? attention.findIndex(item => item.key === currentKey) : -1;
   return attention[(currentIndex + 1) % attention.length];
 }
@@ -249,6 +282,7 @@ export function ShellCommandPalette({ address, isOpen, onOpenChange, onClosed }:
 }) {
   const navigate = useNavigate();
   const currentProject = useContext(CurrentProjectContext);
+  const summaryStore = useOptionalWorkspaceSummaryStore();
   const model = useWorkspaceLoadedSummary(isOpen);
   const items = useMemo(() => (isOpen ? buildPaletteItems(model) : emptyItems), [isOpen, model]);
   const searchSource = useMemo(() => createStaticSource([...items], {
@@ -283,11 +317,12 @@ export function ShellCommandPalette({ address, isOpen, onOpenChange, onClosed }:
       return;
     }
     if (!model) return;
-    const next = nextAttentionTarget(model, address, currentProject);
+    const activeSelection = summaryStore?.getActiveSelection(address.url.href) ?? null;
+    const next = nextAttentionTarget(model, address, currentProject, activeSelection);
     if (!next) return;
     rememberTarget(next.target);
     navigate(workspaceHref(next.target, address.project));
-  }, [address, currentProject, model, navigate]);
+  }, [address, currentProject, model, navigate, summaryStore]);
 
   const handleSelect = useCallback((selectedId: string) => {
     const found = items.find(item => item.id === selectedId);

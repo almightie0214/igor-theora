@@ -3,9 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../app/language';
 import { CurrentProjectContext } from '../app/navigation';
+import { RoutedApp } from '../app/RoutedApp';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../data';
 import { Header } from '../header/Header';
 import { HeaderServices } from '../header/HeaderServices';
+import { ExecutionProvider } from '../screens/detail/ExecutionControls';
+import { WorkspaceScreen } from '../screens/workspace/WorkspaceScreen';
+import { targetKey } from '../screens/workspace/types';
 import { Shell } from './Shell';
 
 const initialWidth = window.innerWidth;
@@ -63,6 +67,16 @@ function makeFixture(options?: {
         projects: [{ id: 'A', name: 'Alpha', prefix: 'A' }],
       });
     }
+    if (path.startsWith('/api/goal/')) {
+      const id = path.slice('/api/goal/'.length).split('?')[0];
+      const title = id === 'G-2' ? 'Alpha waiting goal' : id === 'G-8' ? 'Beta needs reply' : `Goal ${id}`;
+      return Response.json({ id, title, status: 'running', spec: '', design: '', tasks: [] });
+    }
+    if (path.startsWith('/api/design/')) {
+      const id = Number(path.slice('/api/design/'.length).split('?')[0]);
+      return Response.json({ chat: { id, project: 'A', title: `Chat ${id}` }, turns: [], drafts: [] });
+    }
+    if (path === '/api/quotas') return Response.json([]);
     return Response.json({});
   });
   const store = new ConsoleStore(api);
@@ -354,4 +368,160 @@ it('separates Ctrl+K global find from / list search on list screens and ignores 
   expect(document.activeElement).not.toBe(listSearch);
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '찾기' })).toBeNull());
+});
+
+async function runNextAttention(user: ReturnType<typeof userEvent.setup>) {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+  const dialog = await screen.findByRole('dialog', { name: '찾기' });
+  const combobox = within(dialog).getByRole('combobox', { name: '찾기' });
+  await user.type(combobox, '다음 답이 필요한 것으로 이동');
+  await within(dialog).findByRole('option', { name: /다음 답이 필요한 것으로 이동/ });
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '찾기' })).toBeNull());
+}
+
+function mountWorkspaceApp(store: ConsoleStore) {
+  const routes = [
+    {
+      name: 'workspace',
+      paths: ['/', '/design', /^\/goal\/[^/]+$/, /^\/design\/\d+$/, /^\/task\/[^/]+\/[^/]+$/],
+      when: (address: { list?: string }) => !address.list,
+      Screen: WorkspaceScreen,
+    },
+    { name: 'tasks', paths: ['/tasks', '/done', '/decisions'], Screen: () => <main><h1>List</h1></main> },
+  ];
+  return render(
+    <ConsoleDataProvider store={store}>
+      <CurrentProjectContext value="A">
+        <ExecutionProvider>
+          <RoutedApp routes={routes} />
+        </ExecutionProvider>
+      </CurrentProjectContext>
+    </ConsoleDataProvider>,
+  );
+}
+
+it('uses live WorkspaceScreen PC root default selection and saved last-goal for next attention', async () => {
+  await resizeTo(1440);
+  const user = userEvent.setup();
+
+  // 1. PC root default selection shows A/G-2 -> next attention advances to A/chat-11 (not A/G-2).
+  const first = makeFixture({ path: '/?project=A', withAttention: true });
+  const view1 = mountWorkspaceApp(first.store);
+  await waitFor(() => expect(first.calls.includes('/api/design')).toBe(true));
+  await screen.findByRole('heading', { name: 'Alpha waiting goal' });
+  await runNextAttention(user);
+  expect(location.pathname + location.search).toBe('/design/11?project=A');
+  view1.unmount();
+
+  // 2. PC root with saved last-goal pointing to the last attention item wraps back to the first.
+  const wrapApi = new ApiClient(async path => {
+    if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha', prefix: 'A' }] });
+    if (path === '/api/design') return Response.json({ projects: [{ id: 'A', name: 'Alpha', prefix: 'A' }], chats: [] });
+    if (path.startsWith('/api/goal/')) {
+      const id = path.slice('/api/goal/'.length).split('?')[0];
+      return Response.json({ id, title: id === 'G-3' ? 'Alpha last waiting' : 'Alpha first waiting', status: 'running', spec: '', design: '', tasks: [] });
+    }
+    if (path === '/api/quotas') return Response.json([]);
+    return Response.json({});
+  });
+  const wrapStore = new ConsoleStore(wrapApi);
+  wrapStore.setVisible(true);
+  wrapStore.base({
+    sources: [{
+      project: 'A',
+      current: true,
+      after: 1,
+      snapshot: {
+        project: { name: 'Alpha' },
+        goals: [
+          { id: 'G-2', seq: 2, title: 'Alpha first waiting', status: 'running', done: 0, total: 1 },
+          { id: 'G-3', seq: 3, title: 'Alpha last waiting', status: 'blocked', done: 0, total: 1 },
+        ],
+        inbox: [
+          { kind: 'failure_choice', goal: 'G-2', key: 'f-a2' },
+          { kind: 'failure_choice', goal: 'G-3', key: 'f-a3' },
+        ],
+      },
+    }],
+  });
+  localStorage.setItem('workspace:last-goal:A', targetKey({ project: 'A', kind: 'goal', goal: 'G-3' }));
+  window.history.replaceState(null, '', '/?project=A');
+  const view2 = mountWorkspaceApp(wrapStore);
+  await screen.findByRole('heading', { name: 'Alpha last waiting' });
+  await runNextAttention(user);
+  expect(location.pathname + location.search).toBe('/goal/G-2?project=A');
+  view2.unmount();
+});
+
+it('respects WorkspaceScreen list-intent and resize-latched selection for next attention', async () => {
+  await resizeTo(1440);
+  const user = userEvent.setup();
+
+  // 1. PC root with list-intent (theoraWorkspaceList: true) displays list, so next attention starts at A/G-2.
+  const third = makeFixture({ path: '/?project=A', withAttention: true });
+  window.history.replaceState({ theoraWorkspaceList: true }, '', '/?project=A');
+  const view3 = mountWorkspaceApp(third.store);
+  await waitFor(() => expect(third.calls.includes('/api/design')).toBe(true));
+  await runNextAttention(user);
+  expect(location.pathname + location.search).toBe('/goal/G-2?project=A');
+  view3.unmount();
+
+  // 2. PC root opens default A/G-2, then resizes to phone (390px) while keeping A/G-2 -> next advances to A/chat-11.
+  await resizeTo(1440);
+  const fourth = makeFixture({ path: '/?project=A', withAttention: true });
+  const view4 = mountWorkspaceApp(fourth.store);
+  await waitFor(() => expect(fourth.calls.includes('/api/design')).toBe(true));
+  await screen.findByRole('heading', { name: 'Alpha waiting goal' });
+  await resizeTo(390);
+  await runNextAttention(user);
+  expect(location.pathname + location.search).toBe('/design/11?project=A');
+  view4.unmount();
+
+  // 3. Phone root opens list mode, then resizes to PC (1440px) while keeping list mode -> next starts at A/G-2.
+  await resizeTo(390);
+  const fifth = makeFixture({ path: '/?project=A', withAttention: true });
+  const view5 = mountWorkspaceApp(fifth.store);
+  await waitFor(() => expect(fifth.calls.includes('/api/design')).toBe(true));
+  await resizeTo(1440);
+  await runNextAttention(user);
+  expect(location.pathname + location.search).toBe('/goal/G-2?project=A');
+  view5.unmount();
+});
+
+it('recognizes Task details opened from /tasks, /done, and /decisions and wraps from last attention item to first', async () => {
+  await resizeTo(1440);
+  const user = userEvent.setup();
+  const { store, calls } = makeFixture({ path: '/task/G-2/T-5?project=A&source=A&from=tasks', withAttention: true });
+  mountShell(store);
+  await waitFor(() => expect(calls.includes('/api/design')).toBe(true));
+
+  // from=tasks on first attention Goal A/G-2 -> advances to A/chat-11.
+  await runNextAttention(user);
+  expect(location.pathname + location.search).toBe('/design/11?project=A');
+
+  // from=done on first attention Goal A/G-2 -> advances to A/chat-11.
+  await act(async () => {
+    window.history.pushState(null, '', '/task/G-2/T-5?project=A&source=A&from=done');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await runNextAttention(user);
+  expect(location.pathname + location.search).toBe('/design/11?project=A');
+
+  // from=decisions on last attention Goal B/G-8 -> wraps around to first attention Goal A/G-2.
+  await act(async () => {
+    window.history.pushState(null, '', '/task/G-8/T-9?project=A&source=B&from=decisions');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await runNextAttention(user);
+  expect(location.pathname + location.search).toBe('/goal/G-2?project=A');
+
+  // Plain list screen (/tasks without taskId) has no selected Goal -> starts at A/G-2.
+  await act(async () => {
+    window.history.pushState(null, '', '/tasks?project=A');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await runNextAttention(user);
+  expect(location.pathname + location.search).toBe('/goal/G-2?project=A');
 });

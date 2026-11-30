@@ -10,7 +10,7 @@ import { expandedProjectIds, projectHasRunningGoal, readExpandedProjects, writeE
 import type { ProjectExpandedMap } from './projectExpand';
 import { useRead } from './useRead';
 import { readConfirmed, unread } from './types';
-import type { DesignList, ReadState, SourceInfo, SourceReads, WorkspaceInput, WorkspaceModel } from './types';
+import type { DesignList, ReadState, SourceInfo, SourceReads, WorkspaceInput, WorkspaceModel, WorkspaceTarget } from './types';
 import { ComposeOwnerContext } from '../chat/compose/owner';
 
 const chatTables = ['design_chats', 'design_turns', 'design_drafts', 'runs', 'events', 'goals', 'tasks', 'projects'];
@@ -72,6 +72,11 @@ function scopedFlags(input: WorkspaceInput, project: string, filtered: readonly 
   };
 }
 
+export type ActiveWorkspaceSelection = {
+  readonly url: string;
+  readonly target?: WorkspaceTarget;
+};
+
 class WorkspaceSummaryStore {
   private projects: readonly SourceInfo[];
   private registry: RegistryStatus;
@@ -92,6 +97,8 @@ class WorkspaceSummaryStore {
   private loadedModel?: WorkspaceModel;
   private finishedScopes = new Map<number, string>();
   private nextScopeId = 1;
+  private activeSelections = new Map<number, ActiveWorkspaceSelection>();
+  private nextSelectionId = 1;
   private scopeListeners = new Set<() => void>();
   private scopeKey = 'none';
   private savedExpanded: ProjectExpandedMap = readExpandedProjects();
@@ -258,6 +265,18 @@ class WorkspaceSummaryStore {
       if (!this.finishedScopes.delete(id)) return;
       this.updateScopeKey();
     };
+  }
+  registerActiveSelection(url: string, target?: WorkspaceTarget) {
+    const id = this.nextSelectionId++;
+    this.activeSelections.set(id, { url, target });
+    return () => { this.activeSelections.delete(id); };
+  }
+  getActiveSelection(url: string): ActiveWorkspaceSelection | null {
+    let matched: ActiveWorkspaceSelection | null = null;
+    for (const entry of this.activeSelections.values()) {
+      if (entry.url === url) matched = entry;
+    }
+    return matched;
   }
   setFinished(next: Readonly<Record<string, SourceReads>>) {
     const prevKeys = Object.keys(this.finished);

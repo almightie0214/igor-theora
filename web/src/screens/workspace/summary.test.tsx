@@ -9,7 +9,7 @@ import { Requests } from '../../data/test-helpers';
 import { ExecutionProvider } from '../detail/ExecutionControls';
 import { WorkspaceScreen } from './WorkspaceScreen';
 import { useChatDetail } from './details';
-import { WorkspaceSummaryProvider, useWorkspaceList, useWorkspaceLoadedSummary, useWorkspaceSummary } from './summary';
+import { WorkspaceSummaryProvider, useOptionalWorkspaceSummaryStore, useWorkspaceList, useWorkspaceLoadedSummary, useWorkspaceSummary } from './summary';
 import { readFixture } from './test-harness';
 
 it('exposes loading, first failure, empty success, refresh, refresh failure and partial registry errors through both public hooks', async () => {
@@ -356,4 +356,37 @@ it('reads all-project summary and already-loaded finished Goals via useWorkspace
     { project: 'A', kind: 'goal', goal: 'G-9' },
   ]);
   expect(f.requests.calls.every(call => !call.path.includes('project=B'))).toBe(true);
+});
+
+it('tracks active workspace selection per URL without notifying listeners or leaking stale entries', () => {
+  const f = readFixture();
+  const hook = renderHook(() => useOptionalWorkspaceSummaryStore(), { wrapper: f.SummaryWrapper });
+  const summary = hook.result.current!;
+  let notifications = 0;
+  const stop = summary.subscribe(() => { notifications++; });
+
+  expect(summary.getActiveSelection('http://localhost/?project=A')).toBeNull();
+  const clearList = summary.registerActiveSelection('http://localhost/?project=A', undefined);
+  expect(summary.getActiveSelection('http://localhost/?project=A')).toEqual({
+    url: 'http://localhost/?project=A',
+    target: undefined,
+  });
+
+  const clearGoal = summary.registerActiveSelection('http://localhost/?project=A', { project: 'A', kind: 'goal', goal: 'G-2' });
+  expect(summary.getActiveSelection('http://localhost/?project=A')).toEqual({
+    url: 'http://localhost/?project=A',
+    target: { project: 'A', kind: 'goal', goal: 'G-2' },
+  });
+  // Cleaning up an older registration must not wipe out the newer active registration.
+  clearList();
+  expect(summary.getActiveSelection('http://localhost/?project=A')).toEqual({
+    url: 'http://localhost/?project=A',
+    target: { project: 'A', kind: 'goal', goal: 'G-2' },
+  });
+  expect(summary.getActiveSelection('http://localhost/?project=B')).toBeNull();
+
+  clearGoal();
+  expect(summary.getActiveSelection('http://localhost/?project=A')).toBeNull();
+  expect(notifications).toBe(0);
+  stop();
 });
