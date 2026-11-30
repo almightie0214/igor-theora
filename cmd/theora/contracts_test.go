@@ -634,6 +634,7 @@ func TestGateCommand(t *testing.T) {
 	t.Run("GateCommandWithoutFile", caseGateCommandWithoutFile)
 	t.Run("GateChangedAndAll", caseGateChangedAndAll)
 	t.Run("GateJUnitCleanup", caseGateJUnitCleanup)
+	t.Run("GateCommandIgnoredKeys", caseGateCommandIgnoredKeys)
 }
 
 func TestGoalCommands(t *testing.T) {
@@ -803,6 +804,7 @@ func TestSettingsReload(t *testing.T) {
 	t.Run("SettingsReloadSingleRead", caseSettingsReloadSingleRead)
 	t.Run("ChatKeepMinutes", caseSettingsReloadChatKeepMinutes)
 	t.Run("SettingsReloadSharedFile", caseSettingsReloadSharedFile)
+	t.Run("SettingsIgnoredKeysLogged", caseSettingsIgnoredKeysLogged)
 }
 
 func caseSettingsReloadChatKeepMinutes(t *testing.T) {

@@ -323,3 +323,128 @@ func settingsClients(t *testing.T) func(context.Context, string) (*codex.Client,
 		return codex.NewClient(&codex.Auth{Provider: name, APIKey: "test-key"}, codex.Options{ModelsURL: server.URL}), nil
 	}
 }
+
+const ignoredTestRoles = `"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}}`
+
+type ignoredKeyRecord struct {
+	File string   `json:"file"`
+	Keys []string `json:"keys"`
+}
+
+func ignoredKeyRecords(t *testing.T, log *bytes.Buffer) []ignoredKeyRecord {
+	t.Helper()
+	var records []ignoredKeyRecord
+	for _, line := range strings.Split(strings.TrimSpace(log.String()), "\n") {
+		if line == "" {
+			continue
+		}
+		var record struct {
+			Msg string `json:"msg"`
+			ignoredKeyRecord
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatal(err, line)
+		}
+		if record.Msg == "settings: unknown keys ignored" {
+			records = append(records, record.ignoredKeyRecord)
+		}
+	}
+	return records
+}
+
+// Ignored settings keys are logged once per file content, never per read or admission.
+func caseSettingsIgnoredKeysLogged(t *testing.T) {
+	t.Run("home", settingsIgnoredHomeKeys)
+	t.Run("project", settingsIgnoredProjectKeys)
+}
+
+func settingsIgnoredHomeKeys(t *testing.T) {
+	r, log := settingsFile(t)
+	first := `{` + ignoredTestRoles + `,"typo":1,"limits":{"extra":2}}`
+	var want []ignoredKeyRecord
+	for _, step := range []struct {
+		name, data string
+		broken     bool
+		keys       []string
+	}{
+		{"first read", first, false, []string{"typo", "limits.extra"}},
+		{"same bytes", first, false, nil},
+		{"other unknown key", `{` + ignoredTestRoles + `,"other":1}`, false, []string{"other"}},
+		{"no unknown key", `{` + ignoredTestRoles + `}`, false, nil},
+		{"broken file", `{broken`, true, nil},
+		{"restored after broken", first, false, []string{"typo", "limits.extra"}},
+	} {
+		putSettings(t, r, step.data)
+		if _, _, err := r.reload(context.Background()); (err != nil) != step.broken {
+			t.Fatal(step.name, err)
+		}
+		if step.keys != nil {
+			want = append(want, ignoredKeyRecord{File: settingsPath(), Keys: step.keys})
+		}
+		if got := ignoredKeyRecords(t, log); !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: warnings=%+v want %+v", step.name, got, want)
+		}
+	}
+}
+
+func writeIgnoredProject(t *testing.T, project string, value int) {
+	data, err := json.Marshal(map[string]any{"extra": value, "project": map[string]string{
+		"branch": "main", "role_contracts": config.DefaultRoles(project), "harness_contract": config.DefaultHarness(),
+	}})
+	designOK(t, err)
+	writeTestFile(t, projectConfigPath(project), string(data))
+}
+
+func settingsIgnoredProjectKeys(t *testing.T) {
+	h, _ := newHostFixture(t)
+	ctx := contractContext(t)
+	log := &bytes.Buffer{}
+	h.reader.ignored.logger = slog.New(slog.NewJSONHandler(log, nil))
+	writeTestFile(t, settingsPath(), `{`+ignoredTestRoles+`,"homeextra":1}`)
+	entry, bad := hostEntry(t, "ignored"), hostEntry(t, "not-repo")
+	writeIgnoredProject(t, entry.Path, 1)
+	writeIgnoredProject(t, bad.Path, 1)
+	hostRegistry(t, entry, bad)
+	key := strings.ToLower(entry.Path)
+	home := ignoredKeyRecord{File: settingsPath(), Keys: []string{"homeextra"}}
+	project := ignoredKeyRecord{File: projectConfigPath(entry.Path), Keys: []string{"extra"}}
+	failed := ignoredKeyRecord{File: projectConfigPath(bad.Path), Keys: []string{"extra"}}
+	expect := func(step string, want ...ignoredKeyRecord) {
+		t.Helper()
+		if got := ignoredKeyRecords(t, log); !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: warnings=%+v want %+v", step, got, want)
+		}
+	}
+	designOK(t, h.refresh(ctx))
+	expect("first admission", home, project, failed)
+	designOK(t, h.refresh(ctx))
+	if h.projects[strings.ToLower(bad.Path)] != nil {
+		t.Fatal("not-repo project joined")
+	}
+	expect("failed admission retried", home, project, failed)
+	p := h.projects[key]
+	if p == nil {
+		t.Fatal("project did not join")
+	}
+	h.leave(key, p)
+	awaitSignal(t, p.left)
+	delete(h.projects, key)
+	designOK(t, h.refresh(ctx))
+	again := h.projects[key]
+	if again == nil || again == p {
+		t.Fatal("project did not enter again")
+	}
+	expect("reentry with same bytes", home, project, failed)
+	writeIgnoredProject(t, entry.Path, 2)
+	designOK(t, h.refresh(ctx))
+	if again.left == nil {
+		t.Fatal("changed project settings did not leave")
+	}
+	awaitSignal(t, again.left)
+	delete(h.projects, key)
+	designOK(t, h.refresh(ctx))
+	if h.projects[key] == nil {
+		t.Fatal("project did not enter with changed settings")
+	}
+	expect("changed bytes", home, project, failed, project)
+}

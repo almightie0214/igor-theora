@@ -41,12 +41,16 @@ func checkRetrievalConfig(t *testing.T) {
 		{`{"method":"embedding","provider":"local","model":"nomic","url":"http://user:secret@localhost"}`, "retrieval.url"},
 		{`{"method":"embedding","provider":"local","model":"nomic","url":"http://localhost/#fragment"}`, "retrieval.url"},
 		{`{"method":"embedding","provider":"local","model":"nomic","url":"file:///embed"}`, "retrieval.url"},
-		{`{"typo":true}`, "typo"},
+		{`{"method":"other","typo":true}`, "retrieval.method"},
 		{`null`, "null"},
 	} {
 		if _, err := Parse(path, []byte(`{"retrieval":`+tc.raw+`}`)); err == nil || !strings.Contains(err.Error(), tc.key) {
 			t.Fatalf("invalid retrieval %s: %v", tc.raw, err)
 		}
+	}
+	cfg, err := Parse(path, []byte(`{"retrieval":{"method":"decision","typo":true}}`))
+	if err != nil || *cfg.Retrieval != (Retrieval{Method: "decision"}) || !reflect.DeepEqual(cfg.Ignored, IgnoredKeys{Home: []string{"retrieval.typo"}}) {
+		t.Fatalf("unknown retrieval key: retrieval=%+v ignored=%#v error=%v", cfg.Retrieval, cfg.Ignored, err)
 	}
 }
 
@@ -168,17 +172,16 @@ func checkRemovedFixRoundsKey(t *testing.T) {
 	shared := configHome(t)
 	own := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 	writeSettingsFile(t, own, `{"project":{"branch":"main"}}`)
-	const obsolete = `{"limits":{"max_fix_rounds":5}}`
-	const wantError = `unknown field "max_fix_rounds"`
-	writeSettingsFile(t, shared, obsolete)
-	if _, err := Load(own); err == nil || !strings.Contains(err.Error(), wantError) {
-		t.Fatalf("removed key: %v", err)
+	writeSettingsFile(t, shared, `{"limits":{"max_fix_rounds":5}}`)
+	cfg, err := Load(own)
+	if err != nil || !reflect.DeepEqual(cfg.Ignored, IgnoredKeys{Home: []string{"limits.max_fix_rounds"}}) {
+		t.Fatalf("removed key: ignored=%#v err=%v", cfg.Ignored, err)
 	}
-	if err := SaveLimits(shared, 3, 80, "30m", "20m", nil); err == nil || !strings.Contains(err.Error(), wantError) {
-		t.Fatalf("save removed key: %v", err)
+	if err := SaveLimits(shared, 3, 80, "30m", "20m", nil); err != nil {
+		t.Fatalf("save with removed key: %v", err)
 	}
-	if got := readSettingsFile(t, shared); string(got) != obsolete {
-		t.Fatalf("rejected save changed file: %s", got)
+	if got := readSettingsFile(t, shared); !strings.Contains(string(got), `"max_fix_rounds":5`) {
+		t.Fatalf("limits save dropped the ignored key: %s", got)
 	}
 }
 
@@ -413,12 +416,13 @@ func checkRemovedRoleKey(t *testing.T) {
 	} {
 		value := entry.value
 		data := []byte(`{"roles":{` + roles + `,"` + entry.name + `":` + value + `},"limits":{"no_progress_window":7}}`)
-		if got, err := Parse(path, data); err == nil || !strings.Contains(err.Error(), entry.name) {
-			t.Fatalf("Parse removed role %s: got=%+v error=%v", value, got, err)
+		want := IgnoredKeys{Home: []string{"roles." + entry.name}}
+		if got, err := Parse(path, data); err != nil || !reflect.DeepEqual(got.Ignored, want) {
+			t.Fatalf("Parse removed role %s: ignored=%#v error=%v", value, got.Ignored, err)
 		}
 		writeSettingsFile(t, shared, string(data))
-		if got, err := Load(path); err == nil || !strings.Contains(err.Error(), entry.name) {
-			t.Fatalf("Load removed role %s: got=%+v error=%v", value, got, err)
+		if got, err := Load(path); err != nil || !reflect.DeepEqual(got.Ignored, want) || got.Limits.NoProgressWindow != 7 {
+			t.Fatalf("Load removed role %s: ignored=%#v error=%v", value, got.Ignored, err)
 		}
 	}
 }

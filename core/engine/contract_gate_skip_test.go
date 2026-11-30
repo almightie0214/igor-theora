@@ -132,7 +132,7 @@ func bubbleCaseGateSelectRounds(t *testing.T) {
 	a.worktree, a.base = f.dir, f.base
 	a.runID = 101
 	a.candidate = f.commit(map[string]string{"web/src/a.ts": "first\n", "core/a.go": "package core\n"})
-	if _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
+	if _, _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if a.priorGate == nil || len(a.priorGate.results) != 3 || !a.priorGate.results[2].unexecuted || a.priorGate.results[1].unexecuted {
@@ -144,7 +144,7 @@ func bubbleCaseGateSelectRounds(t *testing.T) {
 	// Round 2 runs under a different runID (different TMP/TEMP/TMPDIR) and changes only an unrelated Go file.
 	a.runID = 102
 	a.candidate = f.commit(map[string]string{"core/b.go": "package core\n"})
-	_, skipped, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil)
+	_, skipped, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,11 +221,11 @@ func bubblecheckTaskCheckPackages(t *testing.T) {
 	f.e.deps.Gate = g
 	a := &attemptState{task: f.task("T-1"), worktree: f.dir, base: f.base, candidate: first}
 	a.task.Checks = [][]string{{"go", "test", "./check"}}
-	if _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
+	if _, _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	a.candidate = f.commit(map[string]string{"b.go": "next\n"})
-	if _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
+	if _, _, _, err := f.e.runGate(f.ctx, a, f.dir, a.base, nil, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(g.opts.CommandInput(0).Changes, []gate.FileChange{{Status: "M", Path: "b.go"}}) {

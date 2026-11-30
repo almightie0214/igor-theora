@@ -26,42 +26,72 @@ func checkConfigRunIdleTimeout(t *testing.T) {
 	}
 }
 
-// An unknown setting key is a load error, not a warning, wherever it appears.
-func checkConfigUnknownKeysRejected(t *testing.T) {
+// An unknown setting key is ignored wherever it appears and listed by the file that supplied it.
+func checkConfigUnknownKeysIgnored(t *testing.T) {
 	shared := configHome(t)
 	project := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 	writeSettingsFile(t, project, `{"project":{"branch":"main"}}`)
-	for _, tc := range []struct {
-		name, data, field string
-	}{
-		{"top level", `{"typo":1}`, "typo"},
-		{"nested", `{"limits":{"no_progress_window":7,"typo":1}}`, "typo"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			writeSettingsFile(t, shared, tc.data)
-			if cfg, err := Load(project); err == nil || !strings.Contains(err.Error(), tc.field) {
-				t.Fatalf("%s: load=%+v err=%v", tc.data, cfg, err)
-			}
-			if cfg, err := Parse(project, []byte(tc.data)); err == nil || !strings.Contains(err.Error(), tc.field) {
-				t.Fatalf("%s: parse=%+v err=%v", tc.data, cfg, err)
-			}
-		})
+	writeSettingsFile(t, shared, `{
+ "typo":1,
+ "limits":{"no_progress_window":7,"typo":1},
+ "roles":{
+  "reviewer":{"provider":"codex","model":"chosen","effort":"high","extra":1},
+  "implementer":[{"provider":"codex","model":"first","effort":"high"},{"provider":"claude","model":"second","effort":"low","extra":2}]
+ },
+ "models":{"capabilities":{"codex:gpt":{"context_tokens":1000,"extra":3}}}
+}`)
+	wantHome := []string{"typo", "limits.typo", "roles.reviewer.extra", "roles.implementer[1].extra", "models.capabilities.codex:gpt.extra"}
+	own, home := readSettingsFile(t, project), readSettingsFile(t, shared)
+	loaded, err := Load(project)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// A project file carries the project member alone; the shared file stays valid here.
+	parsed, err := ParseWith(project, own, home)
+	if err != nil || !reflect.DeepEqual(parsed, loaded) {
+		t.Fatalf("ParseWith = %+v, %v; want %+v", parsed, err, loaded)
+	}
+	entries := loaded.Roles.Implementer.Entries()
+	if loaded.Limits.NoProgressWindow != 7 || loaded.Roles.Reviewer.Model != "chosen" || len(entries) != 2 || entries[1].Model != "second" || loaded.Models.Capabilities["codex:gpt"].ContextTokens != 1000 {
+		t.Fatalf("known values not applied: %+v", loaded)
+	}
+	if !reflect.DeepEqual(loaded.Ignored, IgnoredKeys{Home: wantHome}) {
+		t.Fatalf("Ignored = %#v; want home %#v", loaded.Ignored, wantHome)
+	}
+	if single, err := Parse(project, home); err != nil || !reflect.DeepEqual(single.Ignored, IgnoredKeys{Home: wantHome}) {
+		t.Fatalf("Parse ignored = %#v, %v", single.Ignored, err)
+	}
+	for _, data := range []string{`{"typo":1`, `{"typo":null}`, `{"limits":{"typo":null}}`} {
+		writeSettingsFile(t, shared, data)
+		if cfg, err := Load(project); err == nil {
+			t.Fatalf("%s: accepted %+v", data, cfg)
+		}
+	}
+	checkProjectFileUnknownKeys(t, shared, project)
+}
+
+// Project file members other than project are ignored and listed as project keys, but still refuse null.
+func checkProjectFileUnknownKeys(t *testing.T, shared, project string) {
 	writeSettingsFile(t, shared, `{}`)
-	for _, tc := range []struct{ name, data, field string }{
-		{"project file top level key", `{"limits":{"no_progress_window":7}}`, "limits"},
-		{"project file nested key", `{"project":{"branch":"main","landing":"pr"}}`, "landing"},
+	for _, tc := range []struct{ name, data, key string }{
+		{"project file top level key", `{"project":{"branch":"main"},"limits":{"no_progress_window":7}}`, "limits"},
+		{"project file nested key", `{"project":{"branch":"main","landing":"pr"}}`, "project.landing"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeSettingsFile(t, project, tc.data)
-			if cfg, err := Load(project); err == nil || !strings.Contains(err.Error(), tc.field) {
-				t.Fatalf("%s: load=%+v err=%v", tc.data, cfg, err)
-			}
-			if cfg, err := ParseWith(project, []byte(tc.data), nil); err == nil || !strings.Contains(err.Error(), tc.field) {
-				t.Fatalf("%s: parse=%+v err=%v", tc.data, cfg, err)
+			cfg, err := Load(project)
+			if err != nil || !reflect.DeepEqual(cfg.Ignored, IgnoredKeys{Project: []string{tc.key}}) || cfg.Limits.NoProgressWindow != 4 {
+				t.Fatalf("%s: ignored=%#v limits=%+v err=%v", tc.data, cfg.Ignored, cfg.Limits, err)
 			}
 		})
+	}
+	for _, data := range []string{`{"project":{"branch":"main"},"limits":null}`, `{"project":{"branch":"main"},"limits":{"extra":null}}`} {
+		writeSettingsFile(t, project, data)
+		if cfg, err := Load(project); err == nil || !strings.Contains(err.Error(), "null") {
+			t.Fatalf("%s: load=%+v err=%v", data, cfg.Ignored, err)
+		}
+		if cfg, err := ParseWith(project, []byte(data), nil); err == nil || !strings.Contains(err.Error(), "null") {
+			t.Fatalf("%s: parse=%+v err=%v", data, cfg.Ignored, err)
+		}
 	}
 }
 
@@ -217,14 +247,11 @@ func invalidGateCommandDefinitions() []invalidGateCase {
 	const needCmd = "gate.commands must contain at least one command"
 	return []invalidGateCase{
 		{"missing commands", `{}`, needCmd},
-		{"unknown affected key", `{"affected":["go","run","./selector"],"commands":[["go"]]}`, `unknown field "affected"`},
 		{"empty commands", `{"commands":[]}`, needCmd},
 		{"empty argv", `{"commands":[[]]}`, ""},
 		{"empty second argv", `{"commands":[["go"],[]]}`, ""},
 		{"empty executable", `{"commands":[[""]]}`, ""},
 		{"blank executable", `{"commands":[[" "]]}`, ""},
-		{"unknown key", `{"commands":[["go"]],"unknown":1}`, ""},
-		{"object unknown key", `{"commands":[{"argv":["go"],"unknown":1}]}`, ""},
 		{"object missing argv", `{"commands":[{"paths":["web/**"]}]}`, ""},
 		{"object empty argv", `{"commands":[{"argv":[]}]}`, ""},
 		{"object empty paths", `{"commands":[{"argv":["go"],"paths":[]}]}`, ""},
@@ -240,7 +267,6 @@ func invalidGateCommandDefinitions() []invalidGateCase {
 		{"object bad glob", `{"commands":[{"argv":["go"],"paths":["web/[a-"]}]}`, ""},
 		{"junit empty", `{"commands":[{"argv":["go"],"junit":{}}]}`, ""},
 		{"junit null", `{"commands":[{"argv":["go"],"junit":null}]}`, ""},
-		{"junit unknown key", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","extra":1}}]}`, ""},
 		{"junit missing path", `{"commands":[{"argv":["go"],"junit":{"root":"web"}}]}`, ""},
 		{"junit blank path", `{"commands":[{"argv":["go"],"junit":{"path":" "}}]}`, ""},
 		{"junit abs path", `{"commands":[{"argv":["go"],"junit":{"path":"/a.xml"}}]}`, ""},
@@ -259,7 +285,6 @@ func invalidGateCommandDefinitions() []invalidGateCase {
 		{"null commands", `{"commands":null}`, ""},
 		{"null argv", `{"commands":[null]}`, ""},
 		{"null argument", `{"commands":[["go",null]]}`, ""},
-		{"timeout key", `{"commands":[["go"]],"timeout":"30m"}`, ""},
 		{"null object", `null`, ""},
 		{"array", `[]`, ""},
 		{"malformed JSON", `{"commands":`, ""},
@@ -278,7 +303,6 @@ func invalidGateSchemaDefinitions() []invalidGateCase {
 		{"empty tests slice with commands", `{"tests":[],"commands":[["go"]]}`, ""},
 		{"sources null", `{"sources":null,"commands":[["go"]]}`, ""},
 		{"sources empty object", `{"sources":{},"commands":[["go"]]}`, ""},
-		{"sources unknown key", `{"sources":{"roots":["core"],"extra":1},"commands":[["go"]]}`, ""},
 		{"sources empty roots", `{"sources":{"roots":[]},"commands":[["go"]]}`, ""},
 		{"sources empty exclude", `{"sources":{"exclude":[]},"commands":[["go"]]}`, ""},
 		{"sources roots with empty exclude", `{"sources":{"roots":["core"],"exclude":[]},"commands":[["go"]]}`, ""},
@@ -290,7 +314,6 @@ func invalidGateSchemaDefinitions() []invalidGateCase {
 		{"sources drive exclude", `{"sources":{"exclude":["C:/dist/**"]},"commands":[["go"]]}`, ""},
 		{"sources bad glob exclude", `{"sources":{"exclude":["dist/[a-"]},"commands":[["go"]]}`, ""},
 		{"prepare null", `{"prepare":null,"commands":[["go"]]}`, ""},
-		{"prepare unknown key", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["b"],"extra":1}],"commands":[["go"]]}`, ""},
 		{"prepare empty argv", `{"prepare":[{"argv":[],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
 		{"prepare blank executable", `{"prepare":[{"argv":[" "],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
 		{"prepare NUL arg", `{"prepare":[{"argv":["npm","\u0000"],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, ""},
@@ -308,7 +331,6 @@ func invalidGateSchemaDefinitions() []invalidGateCase {
 		{"prepare nested outputs cross item descendant first", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["web/node_modules"]},{"argv":["uv"],"keys":["b"],"outputs":["web"]}],"commands":[["go"]]}`, ""},
 		{"prepare nested outputs cross item ancestor first", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["web"]},{"argv":["uv"],"keys":["b"],"outputs":["web/node_modules"]}],"commands":[["go"]]}`, ""},
 		{"tests null", `{"tests":null,"commands":[["go"]]}`, ""},
-		{"tests unknown key", `{"tests":[{"runner":"go","extra":1}]}`, ""},
 		{"tests missing runner", `{"tests":[{}]}`, ""},
 		{"tests unsupported runner", `{"tests":[{"runner":"jest"}]}`, ""},
 		{"tests uppercase runner", `{"tests":[{"runner":"Go"}]}`, ""},
@@ -330,5 +352,55 @@ func invalidGateSchemaDefinitions() []invalidGateCase {
 		{"tests bad glob unread", `{"tests":[{"runner":"vitest","unread":["web/src/[a-"]}]}`, "invalid glob"},
 		{"tests abs unread", `{"tests":[{"runner":"vitest","unread":["/web/src/**/*.css"]}]}`, "repository-relative"},
 		{"tests null unread", `{"tests":[{"runner":"vitest","unread":null}]}`, ""},
+	}
+}
+
+func checkParseGateIgnoredKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name, data, clean string
+		want              []string
+	}{
+		{"top-level unread", `{"unread":["*.md"],"commands":[["go"]]}`, `{"commands":[["go"]]}`, []string{"unread"}},
+		{"unknown affected key", `{"affected":["go","run","./selector"],"commands":[["go"]]}`, `{"commands":[["go"]]}`, []string{"affected"}},
+		{"unknown key", `{"commands":[["go"]],"unknown":1}`, `{"commands":[["go"]]}`, []string{"unknown"}},
+		{"timeout key", `{"commands":[["go"]],"timeout":"30m"}`, `{"commands":[["go"]]}`, []string{"timeout"}},
+		{"object unknown key", `{"commands":[{"argv":["go"],"unknown":1}]}`, `{"commands":[{"argv":["go"]}]}`, []string{"commands[0].unknown"}},
+		{"junit unknown key", `{"commands":[{"argv":["go"],"junit":{"path":"a.xml","extra":1}}]}`, `{"commands":[{"argv":["go"],"junit":{"path":"a.xml"}}]}`, []string{"commands[0].junit.extra"}},
+		{"sources unknown key", `{"sources":{"roots":["core"],"extra":1},"commands":[["go"]]}`, `{"sources":{"roots":["core"]},"commands":[["go"]]}`, []string{"sources.extra"}},
+		{"prepare unknown key", `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["b"],"extra":1}],"commands":[["go"]]}`, `{"prepare":[{"argv":["npm"],"keys":["a"],"outputs":["b"]}],"commands":[["go"]]}`, []string{"prepare[0].extra"}},
+		{"tests unknown key", `{"tests":[{"runner":"go","extra":1}]}`, `{"tests":[{"runner":"go"}]}`, []string{"tests[0].extra"}},
+		{"document order across sections", `{
+			"unread": {"nested": 1},
+			"sources": {"roots": ["core"], "extra_src": true},
+			"prepare": [{"argv": ["npm"], "keys": ["a"], "outputs": ["b"], "extra_prep": 2}],
+			"tests": [{"runner": "go", "extra_test": 3}],
+			"commands": [["go", "build"], {"argv": ["go", "vet"], "extra_cmd": 4, "junit": {"path": "a.xml", "extra_junit": 5}}],
+			"ignored": ["x"]
+		}`, `{
+			"sources": {"roots": ["core"]},
+			"prepare": [{"argv": ["npm"], "keys": ["a"], "outputs": ["b"]}],
+			"tests": [{"runner": "go"}],
+			"commands": [["go", "build"], {"argv": ["go", "vet"], "junit": {"path": "a.xml"}}]
+		}`, []string{"unread", "sources.extra_src", "prepare[0].extra_prep", "tests[0].extra_test", "commands[1].extra_cmd", "commands[1].junit.extra_junit", "ignored"}},
+		{"case-different known key", `{"Commands":[{"Argv":["go"]}]}`, `{"commands":[["go"]]}`, nil},
+		{"case-different known key with unknown child", `{"Commands":[{"Argv":["go"],"Extra":1}]}`, `{"commands":[["go"]]}`, []string{"Commands[0].Extra"}},
+		{"no unknown keys", `{"commands":[["go"]]}`, `{"commands":[["go"]]}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseGate([]byte(tc.data))
+			if err != nil {
+				t.Fatalf("ParseGate(%s) err = %v", tc.data, err)
+			}
+			clean, err := ParseGate([]byte(tc.clean))
+			if err != nil {
+				t.Fatalf("ParseGate(clean %s) err = %v", tc.clean, err)
+			}
+			if !got.Equal(clean) {
+				t.Fatalf("Gate.Equal = false; got %#v, clean %#v", got, clean)
+			}
+			if !reflect.DeepEqual(got.Ignored, tc.want) {
+				t.Fatalf("Gate.Ignored = %#v; want %#v", got.Ignored, tc.want)
+			}
+		})
 	}
 }

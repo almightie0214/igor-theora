@@ -287,6 +287,8 @@ func (h *engineHost) enter(ctx context.Context, key string, entry projectEntry) 
 		return nil, err
 	}
 	cfg, err := config.ParseWith(path, own, h.shared)
+	// Noted before admission can fail, so retries and reentries with the same bytes stay silent.
+	h.reader.ignored.note(path, own, cfg.Ignored.Project)
 	if err != nil {
 		return nil, err
 	}

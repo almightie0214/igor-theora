@@ -36,6 +36,31 @@ func caseGateCommandWithoutFile(t *testing.T) {
 	}
 }
 
+func caseGateCommandIgnoredKeys(t *testing.T) {
+	testHome(t)
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{
+		"unread": true,
+		"commands": [{"argv": ["git", "--version"], "extra": 1}]
+	}`)
+	code, out, stderr := invoke(t, dir, "gate")
+	revLine, rest, ok := strings.Cut(out, "\n")
+	wantAfterRev := "ignored unknown key in theora.gate.json: unread\n" +
+		"ignored unknown key in theora.gate.json: commands[0].extra\n" +
+		"argv: [\"git\" \"--version\"]\n"
+	if code != 0 || stderr != "" || !ok || !strings.HasPrefix(revLine, "revision: ") || !strings.HasPrefix(rest, wantAfterRev) {
+		t.Fatalf("gate with unknown keys: code=%d stderr=%q out=%q\nwant after revision=%q", code, stderr, out, wantAfterRev)
+	}
+
+	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{"commands":[["git","--version"]]}`)
+	code, out, stderr = invoke(t, dir, "gate")
+	revLine, rest, ok = strings.Cut(out, "\n")
+	wantCleanAfterRev := "argv: [\"git\" \"--version\"]\n"
+	if code != 0 || stderr != "" || !ok || !strings.HasPrefix(revLine, "revision: ") || !strings.HasPrefix(rest, wantCleanAfterRev) || strings.Contains(out, "ignored unknown key in theora.gate.json:") {
+		t.Fatalf("clean gate: code=%d stderr=%q out=%q", code, stderr, out)
+	}
+}
+
 func caseGateChangedAndAll(t *testing.T) {
 	testHome(t)
 	ctx := contractContext(t)
