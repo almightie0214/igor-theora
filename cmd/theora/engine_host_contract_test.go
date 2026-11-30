@@ -23,6 +23,7 @@ import (
 )
 
 func TestEngineHost(t *testing.T) {
+	t.Run("lazy prepare", hostLazyPrepare)
 	t.Run("membership and shared provider", hostMembership)
 	t.Run("shared lessons home", hostSharedLessonsHome)
 	t.Run("cold start", hostColdStart)
@@ -80,6 +81,7 @@ func newHostFixture(t *testing.T) (*engineHost, *hostModel) {
 	designOK(t, err)
 	h.reader, _ = settingsFile(t)
 	h.revision = func() string { return "" }
+	h.prepareAll = true // Cases here are about prepared projects; hostLazyPrepare covers asking.
 	model := &hostModel{logs: logs, provider: h.provider, calls: make(chan codex.Request, 10), cancelled: make(chan string, 10), exit: make(chan struct{})}
 	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
 		if strings.Contains(filepath.Base(cfg.Project.Path), "not-repo") {
@@ -219,6 +221,33 @@ func hostCall(t *testing.T, calls <-chan codex.Request) codex.Request {
 	case <-contractContext(t).Done():
 		t.Fatal("provider did not start")
 		return codex.Request{}
+	}
+}
+
+// A registered project stays idle until something asks for it; then the host prepares it and keeps it.
+func hostLazyPrepare(t *testing.T) {
+	h, _ := newHostFixture(t)
+	h.prepareAll = false
+	a, b := hostEntry(t, "one"), hostEntry(t, "two")
+	hostRegistry(t, a, b)
+	ctx := contractContext(t)
+	designOK(t, h.refresh(ctx))
+	if len(h.projects) != 0 || h.states[strings.ToLower(a.Path)].Status != "idle" {
+		t.Fatal("unasked project was prepared", len(h.projects), h.states[strings.ToLower(a.Path)].Status)
+	}
+	h.want(a.Path)
+	designOK(t, h.refresh(ctx))
+	designOK(t, h.refresh(ctx))
+	if h.projects[strings.ToLower(a.Path)] == nil || h.projects[strings.ToLower(b.Path)] != nil || h.states[strings.ToLower(a.Path)].Status != "running" {
+		t.Fatal("asked project not prepared alone", len(h.projects), h.states[strings.ToLower(a.Path)].Status)
+	}
+	// A replacement child carries over what its predecessor prepared; mid-switch it reads "leaving".
+	designOK(t, writeChildState(filepath.Dir(h.home), map[string]json.RawMessage{"projects": json.RawMessage(fmt.Sprintf(`[{"path":%q,"status":"leaving"}]`, a.Path))}))
+	next, err := newEngineHost(discardLogger())
+	designOK(t, err)
+	defer next.quota.Close()
+	if !next.wanted[strings.ToLower(a.Path)] {
+		t.Fatal("replacement dropped a project its predecessor was leaving")
 	}
 }
 

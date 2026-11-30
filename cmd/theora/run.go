@@ -102,7 +102,11 @@ func (h *engineHost) buildProject(ctx context.Context, cfg config.Config, logger
 	if err != nil {
 		return engine.Deps{}, nil, err
 	}
-	deps, reason, err := assembleProjectDeps(ctx, cfg, logger, s, func() *fileProvider { return h.provider }, h.judge, h.checkGh)
+	var live func(string) (map[string]int, error)
+	if h.reader != nil {
+		live = h.reader.liveWindows(ctx)
+	}
+	deps, reason, err := assembleProjectDeps(ctx, cfg, logger, s, func() *fileProvider { return h.provider }, h.judge, live, h.ghOnce)
 	deps.Embedder = h.embedder
 	h.setHostingReason(strings.ToLower(cfg.Project.Path), reason)
 	if err == nil {
@@ -112,6 +116,17 @@ func (h *engineHost) buildProject(ctx context.Context, cfg config.Config, logger
 		return engine.Deps{}, nil, errors.Join(err, s.Close())
 	}
 	return deps, s.Close, nil
+}
+
+// gh login is per machine, not per project: one success covers every project this engine admits.
+// Failures are not kept, so retryHosting and later projects still see a fresh login.
+func (h *engineHost) ghOnce(ctx context.Context, project string) error {
+	if h.ghOK {
+		return nil
+	}
+	err := h.checkGh(ctx, project)
+	h.ghOK = err == nil
+	return err
 }
 
 func (h *engineHost) setHostingReason(key, reason string) {
@@ -222,7 +237,8 @@ func loginProvider(ctx context.Context, provider, path string, out io.Writer, pk
 	return err
 }
 
-func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store, newProvider func() *fileProvider, judge engine.Judge, checks ...func(context.Context, string) error) (deps engine.Deps, hostingReason string, err error) {
+// live nil fetches model lists for this project alone.
+func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store, newProvider func() *fileProvider, judge engine.Judge, live func(string) (map[string]int, error), checks ...func(context.Context, string) error) (deps engine.Deps, hostingReason string, err error) {
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
@@ -234,6 +250,11 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 		return engine.Deps{}, "", err
 	}
 	complete, err := ensureUpstream(ctx, repo, cfg.Project.Path, cfg.Project.Branch)
+	if err == nil && !complete {
+		// Project add sets the upstream up; a later broken link is the user's, so work continues on the local branch.
+		logger.Warn("upstream incomplete; continuing on the local branch", "branch", cfg.Project.Branch)
+		complete, err = repo.AttachLocalOrigin(ctx, cfg.Project.Path, cfg.Project.Branch)
+	}
 	if err != nil {
 		return engine.Deps{}, "", err
 	}
@@ -253,7 +274,10 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 	}
 	provider := newProvider()
 	available := roleProviders(ctx, provider.client)
-	roles, err := runRoles(ctx, cfg.Roles, cfg.Models, available, liveRoleWindows(ctx, func(name string) (*codex.Client, error) { return provider.client(ctx, name) }), logger)
+	if live == nil {
+		live = liveRoleWindows(ctx, func(name string) (*codex.Client, error) { return provider.client(ctx, name) })
+	}
+	roles, err := runRoles(ctx, cfg.Roles, cfg.Models, available, live, logger)
 	if err != nil {
 		return engine.Deps{}, hostingReason, err
 	}
