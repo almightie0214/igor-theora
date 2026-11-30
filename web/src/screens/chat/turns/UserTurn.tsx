@@ -106,7 +106,7 @@ function LocalStatus({ request, onAction }: {
     ? t('전송 결과 미확인 · 눌러서 다시 확인')
     : t('보내지 못함 · 눌러서 입력칸으로 되돌리기');
   return <>
-    <IconButton variant="ghost" size="sm" className="chat-local-action" label={label}
+    <IconButton variant="ghost" size="sm" className="chat-local-action" label={label} tooltip={label}
       icon={request.state === 'rejected' ? <CircleAlert size={14} /> : <TriangleAlert size={14} />}
       aria-describedby={request.reason ? reasonId : undefined} onClick={() => onAction?.(request)} />
     {request.reason && <span id={reasonId} className="chat-sr">{request.reason}</span>}

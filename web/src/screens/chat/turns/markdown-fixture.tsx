@@ -4,6 +4,7 @@ import '../../../styles/tokens.css';
 import '../../../styles/astryx-tokens.css';
 import '../../../styles/base.css';
 import { useState } from 'react';
+import astryxSlideStyles from '../../../shell/astryx-slide-rules.css?url&no-inline';
 import { createRoot } from 'react-dom/client';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
@@ -56,6 +57,8 @@ function Fixture({ mode }: { mode: FixtureTheme }) {
           projects: [{ id: 'A', name: '본체', current: true }],
           onGoal: (goal, source) => setOpened(`${source}/${goal}`),
         }}>
+          {/* 앱 셸처럼 Astryx 띄움 규칙을 미리 불러, 툴팁이 실행 중 <style>을 넣지 않게 한다. */}
+          <link id="astryx-layer-slide-rules" rel="stylesheet" href={astryxSlideStyles} />
           <main data-testid="markdown-fixture" style={{ padding: '24px', maxWidth: '640px' }}>
             <AnswerBubble turn={sampleTurn} project="A" scopeKey="A:1" projects={[]} />
             <output data-testid="opened-goal">{opened}</output>
