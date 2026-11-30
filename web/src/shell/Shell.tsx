@@ -17,12 +17,14 @@ import { installedWindowHost, useWindowHost } from './window-host';
 import type { WindowHost, WindowMode } from './window-host';
 import { WindowControls } from './WindowControls';
 import { ClippedTooltip } from './ClippedTooltip';
+import { SideMenuEngineProvider } from './SideMenu';
+import { useOptionalReload } from '../header/ReloadBoundary';
 import { UsagePanelProvider } from '../screens/usage/UsagePanel';
 import astryxSlideStyles from './astryx-slide-rules.css?url&no-inline';
 import pressableStyles from './pressable.css?url&no-inline';
 import './shell.css';
 
-function useShellGoalImport(
+function useShellModalFocus(
   mobileNavRef: RefObject<HTMLDialogElement | null>,
   phoneToggleRef: RefObject<HTMLButtonElement | null>,
   shellRef: RefObject<HTMLDivElement | null>,
@@ -31,7 +33,8 @@ function useShellGoalImport(
 ) {
   const [goalImportOpen, setGoalImportOpen] = useState(false);
   const [closedTick, setClosedTick] = useState(0);
-  const openGoalImport = useCallback(() => {
+  const closedTargetRef = useRef<'goal-import' | 'side-menu'>('goal-import');
+  const closeMobileDrawerBeforeModal = useCallback(() => {
     const drawer = mobileNavRef.current;
     if (drawer?.open || drawerOpen) {
       // Close the native modal drawer synchronously before opening the portalled
@@ -41,9 +44,17 @@ function useShellGoalImport(
       setDrawerOpen(false);
       phoneToggleRef.current?.focus({ preventScroll: true });
     }
-    setGoalImportOpen(true);
   }, [drawerOpen, mobileNavRef, phoneToggleRef, setDrawerOpen]);
+  const openGoalImport = useCallback(() => {
+    closeMobileDrawerBeforeModal();
+    setGoalImportOpen(true);
+  }, [closeMobileDrawerBeforeModal]);
   const noteGoalImportClosed = useCallback(() => {
+    closedTargetRef.current = 'goal-import';
+    setClosedTick(tick => tick + 1);
+  }, []);
+  const noteSideMenuModalClosed = useCallback(() => {
+    closedTargetRef.current = 'side-menu';
     setClosedTick(tick => tick + 1);
   }, []);
   useEffect(() => {
@@ -52,12 +63,15 @@ function useShellGoalImport(
     const root = shellRef.current;
     if (!root) return;
     focusVisible(
-      layoutTarget(root, 'goal-import')
+      layoutTarget(root, closedTargetRef.current)
       ?? layoutTarget(root, 'mobile-nav-toggle')
       ?? layoutTarget(root, 'sidebar-toggle'),
     );
   }, [closedTick, goalImportOpen, shellRef]);
-  return { goalImportOpen, setGoalImportOpen, openGoalImport, noteGoalImportClosed };
+  return {
+    goalImportOpen, setGoalImportOpen, openGoalImport,
+    noteGoalImportClosed, closeMobileDrawerBeforeModal, noteSideMenuModalClosed,
+  };
 }
 
 export function Shell({ children, header, windowHost = installedWindowHost() }: {
@@ -79,7 +93,10 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
   const shellRef = useRef<HTMLDivElement>(null);
   const mobileNavRef = useRef<HTMLDialogElement>(null);
   const phoneToggleRef = useRef<HTMLButtonElement>(null);
-  const { goalImportOpen, setGoalImportOpen, openGoalImport, noteGoalImportClosed } = useShellGoalImport(
+  const {
+    goalImportOpen, setGoalImportOpen, openGoalImport,
+    noteGoalImportClosed, closeMobileDrawerBeforeModal, noteSideMenuModalClosed,
+  } = useShellModalFocus(
     mobileNavRef, phoneToggleRef, shellRef, drawerOpen, setDrawerOpen,
   );
   const changeCollapsed = useCallback((next: boolean) => {
@@ -101,54 +118,66 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
   ) : null;
   return (
     <UsagePanelProvider>
-      <LayoutFocus mode={`${phone}:${compact}:${Boolean(windowMode)}`} resolve={navigationFocusTarget}>
-        <RouterProvider navigate={navigate}>
-          {/* usePress and Astryx Layer recognize their stylesheet IDs and do not inject inline copies under CSP. */}
-          <link id="react-aria-pressable-style" rel="stylesheet" href={pressableStyles || undefined} />
-          <link id="astryx-layer-slide-rules" rel="stylesheet" href={astryxSlideStyles || undefined} />
-          <div ref={shellRef} className="console-shell" data-compact={compact} data-app-window={Boolean(windowMode)}>
-            <Layout
-              className="shell-layout"
-              height="fill"
-              padding={0}
-              start={!phone && (
-                <SideNavigation
+      <SideMenuEngineProvider onBeforeModal={closeMobileDrawerBeforeModal} onModalClosed={noteSideMenuModalClosed}>
+        <LayoutFocus mode={`${phone}:${compact}:${Boolean(windowMode)}`} resolve={navigationFocusTarget}>
+          <RouterProvider navigate={navigate}>
+            {/* usePress and Astryx Layer recognize their stylesheet IDs and do not inject inline copies under CSP. */}
+            <link id="react-aria-pressable-style" rel="stylesheet" href={pressableStyles || undefined} />
+            <link id="astryx-layer-slide-rules" rel="stylesheet" href={astryxSlideStyles || undefined} />
+            <div ref={shellRef} className="console-shell" data-compact={compact} data-app-window={Boolean(windowMode)}>
+              <Layout
+                className="shell-layout"
+                height="fill"
+                padding={0}
+                start={!phone && (
+                  <SideNavigation
+                    address={address}
+                    compact={compact}
+                    onCollapsedChange={changeCollapsed}
+                    onOpenGoalImport={openGoalImport}
+                  />
+                )}
+              >
+                <div className="shell-workspace">
+                  <ShellHeader header={header} phoneToggle={phoneToggle} host={windowHost} mode={windowMode} />
+                  <ShellErrors path={address.url.pathname + address.url.search} />
+                  <div className="shell-stage">{children}</div>
+                </div>
+              </Layout>
+              {phone && (
+                <MobileNavigation
                   address={address}
-                  compact={compact}
-                  onCollapsedChange={changeCollapsed}
+                  isOpen={drawerOpen}
+                  onOpenChange={setDrawerOpen}
                   onOpenGoalImport={openGoalImport}
+                  onBeforeModal={closeMobileDrawerBeforeModal}
+                  dialogRef={mobileNavRef}
                 />
               )}
-            >
-              <div className="shell-workspace">
-                <ShellHeader header={header} phoneToggle={phoneToggle} host={windowHost} mode={windowMode} />
-                <ShellErrors path={address.url.pathname + address.url.search} />
-                <div className="shell-stage">{children}</div>
-              </div>
-            </Layout>
-            {phone && (
-              <MobileNavigation
-                address={address}
-                isOpen={drawerOpen}
-                onOpenChange={setDrawerOpen}
-                onOpenGoalImport={openGoalImport}
-                dialogRef={mobileNavRef}
-              />
-            )}
-            {hasStore && (
-              <GoalImportDialog
-                project={address.project}
-                isOpen={goalImportOpen}
-                onOpenChange={setGoalImportOpen}
-                onClosed={noteGoalImportClosed}
-              />
-            )}
-            <ClippedTooltip />
-          </div>
-        </RouterProvider>
-      </LayoutFocus>
+              {hasStore && (
+                <GoalImportDialog
+                  project={address.project}
+                  isOpen={goalImportOpen}
+                  onOpenChange={setGoalImportOpen}
+                  onClosed={noteGoalImportClosed}
+                />
+              )}
+              <ClippedTooltip />
+              <ReloadDrawerGuard onBusy={closeMobileDrawerBeforeModal} />
+            </div>
+          </RouterProvider>
+        </LayoutFocus>
+      </SideMenuEngineProvider>
     </UsagePanelProvider>
   );
+}
+
+function ReloadDrawerGuard({ onBusy }: { onBusy: () => void }) {
+  const reload = useOptionalReload();
+  useLayoutEffect(() => {
+    if (reload?.busy) onBusy();
+  }, [reload?.busy, onBusy]);
+  return null;
 }
 
 function ShellHeader({ header, phoneToggle, host, mode }: {

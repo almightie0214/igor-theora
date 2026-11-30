@@ -3,10 +3,11 @@ import { CurrentProjectContext } from '../../app/navigation';
 import { RoutedApp } from '../../app/RoutedApp';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../../data';
 import { base } from '../../data/test-helpers';
+import { HeaderServices } from '../../header/HeaderServices';
+import { Shell } from '../../shell/Shell';
 import { aggregate, fixture } from './charts/testData';
 import type { UsageAnalysisData } from './charts';
 import type { QuotaAccount } from './QuotaAccounts';
-import { UsagePanelProvider, UsagePanelTrigger } from './UsagePanel';
 import route from './route';
 
 export const range = 'from=2026-01-01T00%3A00%3A00Z&to=2026-01-05T00%3A00%3A00Z&zone=UTC&by=model&bucket=day&project=all';
@@ -64,6 +65,7 @@ function createUsageFixture(path: string, options: UsageFixtureOptions) {
       if (state.postStatus !== 200) return Response.json({ error: 'portal unavailable' }, { status: state.postStatus });
     }
     if (url.pathname === '/api/projects') return Response.json({ projects: state.projects });
+    if (url.pathname === '/api/design') return Response.json({ projects: state.projects, chats: [] });
     return Response.json({});
   });
   const store = new ConsoleStore(api), initial = base();
@@ -90,19 +92,23 @@ export function mountUsage(path = '/usage?' + range, options: UsageFixtureOption
   return { ...view, ...fixtureState };
 }
 
-/** Explicit component fixture for UsagePanelProvider + UsagePanelTrigger without RoutedApp/Shell footer coupling. */
+/** Mounts Shell + SideMenu over UsagePanelProvider to test the real sidebar footer menu boundary. */
 export function mountUsagePanel(options: UsageFixtureOptions & { compact?: boolean; path?: string } = {}) {
   const { compact = false, path = '/tasks', ...rest } = options;
+  window.innerWidth = 1440;
+  window.dispatchEvent(new Event('resize'));
+  localStorage.setItem('shell:sidebar', String(compact));
   const fixtureState = createUsageFixture(path, rest);
   const view = render(
     <ConsoleDataProvider store={fixtureState.store}>
       <CurrentProjectContext value="A">
-        <UsagePanelProvider>
-          <main>
-            <UsagePanelTrigger compact={compact} />
-            <label>Message<input /></label>
-          </main>
-        </UsagePanelProvider>
+        <HeaderServices>
+          <Shell>
+            <main>
+              <label>Message<input /></label>
+            </main>
+          </Shell>
+        </HeaderServices>
       </CurrentProjectContext>
     </ConsoleDataProvider>,
   );
