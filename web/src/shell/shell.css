@@ -70,12 +70,21 @@
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex: none;
   min-height: 40px; padding: calc(var(--safe-top) + 4px) var(--sp-3) var(--sp-1); border-bottom: 1px solid var(--line);
 }
+.shell-header .header-project-host { flex: 0 2 140px; min-width: 64px; overflow: hidden; }
+.shell-header .header-project-host > div,
+.shell-header .header-project { min-width: 0; max-width: 100%; width: 100%; }
+.shell-header .header-search-host { flex: 0 3 240px; min-width: 0; overflow: hidden; }
+.shell-header .header-search-host > div,
+.shell-header .header-search,
+.shell-header .header-search .control-input { min-width: 0; max-width: 100%; width: 100%; }
 .shell-stage { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
 .shell-screen { height: 100%; min-width: 0; min-height: 0; overflow: auto; }
 .shell-clipped-tooltip { position: fixed; z-index: 100001; pointer-events: none; }
 @media (width < 760px) {
-  .shell-header { min-height: 52px; }
+  .shell-header { min-height: 52px; padding-inline: var(--sp-1); gap: var(--sp-1); }
   .shell-header :is(.control-icon-button, .shell-mobile-nav-toggle) { min-width: 44px; min-height: 44px; }
+  .shell-header .console-header > .header-brand { display: none; }
+  .shell-header .header-tools { min-width: 44px; }
 }
 @media (hover: none), (pointer: coarse) {
   .console-shell[data-compact=true] .astryx-side-nav > div { padding-inline: 1px; }
