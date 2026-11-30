@@ -32,6 +32,7 @@ export class ScreenReturn {
   private root: HTMLElement | null = null;
   private pending = false;
   private reconnecting = false;
+  private fellBackToRoot = false;
   private visibility: MutationObserver | null = null;
 
   remember(node: HTMLElement, scope: string) {
@@ -78,10 +79,19 @@ export class ScreenReturn {
   cancel = () => {
     this.pending = false;
     this.reconnecting = false;
+    this.fellBackToRoot = false;
     this.visibility?.disconnect(); this.visibility = null;
     document.removeEventListener('pointerdown', this.cancel, true);
     document.removeEventListener('keydown', this.cancel, true);
     document.removeEventListener('focusin', this.moved, true);
+  };
+  promoteHeading = () => {
+    const root = this.root;
+    if (!root || !this.fellBackToRoot) return;
+    this.fellBackToRoot = false;
+    if (!focusReady(root)) return;
+    if (document.activeElement !== root && document.activeElement !== document.body) return;
+    focusVisible(visibleHeading(root));
   };
   private moved = (event: FocusEvent) => {
     if (event.target instanceof HTMLElement && event.target !== document.body
@@ -129,8 +139,10 @@ export class ScreenReturn {
     if (!focusReady(node) || !this.positionsPublished()) return;
     // Positions and focus share one completion boundary, after current rows exist.
     // Remove observers and listeners before our own focus event. Success has no hold.
+    const fellBack = node === this.root && !this.saved;
     this.cancel();
     this.positions.forEach(({ node, top, left }) => { node.scrollTop = top; node.scrollLeft = left; });
     if (document.activeElement !== node) focusVisible(node);
+    this.fellBackToRoot = fellBack && document.activeElement === this.root;
   }
 }

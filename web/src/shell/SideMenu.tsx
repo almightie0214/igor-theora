@@ -121,20 +121,22 @@ export function SideMenuEngineProvider({ children, onBeforeModal, onModalClosed 
   );
 }
 
-export function SideMenu({ address, compact, onNavigate, onBeforeModal }: {
+export function SideMenu({ address, compact, onNavigate, onClose, onBeforeModal }: {
   address: Address;
   compact: boolean;
   onNavigate?: () => void;
+  onClose?: () => void;
   onBeforeModal?: () => void;
 }) {
   const host = useContext(SharedEngineHostContext);
   if (!host) return null;
-  return <ConnectedSideMenu host={host} address={address} compact={compact} onNavigate={onNavigate} onBeforeModal={onBeforeModal} />;
+  return <ConnectedSideMenu host={host} address={address} compact={compact} onNavigate={onNavigate} onClose={onClose} onBeforeModal={onBeforeModal} />;
 }
 
-function useSideMenuController({ engineView, onNavigate, onBeforeModal }: {
+function useSideMenuController({ engineView, onNavigate, onClose, onBeforeModal }: {
   engineView: EngineViewState;
   onNavigate?: () => void;
+  onClose?: () => void;
   onBeforeModal?: () => void;
 }) {
   const navigate = useNavigate();
@@ -183,8 +185,8 @@ function useSideMenuController({ engineView, onNavigate, onBeforeModal }: {
     if (!isCurrentTabClick(event)) return;
     event.preventDefault();
     closeMenu();
-    navigate(to);
     onNavigate?.();
+    navigate(to);
   };
 
   const handoffBeforeExternalSurface = () => {
@@ -209,7 +211,7 @@ function useSideMenuController({ engineView, onNavigate, onBeforeModal }: {
     setOpen(false);
     setView('root');
     lastSubViewRef.current = null;
-    onNavigate?.();
+    (onClose ?? onNavigate)?.();
   };
 
   const handleLanguagePick = (code: string) => {
@@ -230,16 +232,17 @@ function useSideMenuController({ engineView, onNavigate, onBeforeModal }: {
   };
 }
 
-function ConnectedSideMenu({ host, address, compact, onNavigate, onBeforeModal }: {
+function ConnectedSideMenu({ host, address, compact, onNavigate, onClose, onBeforeModal }: {
   host: SharedEngineHost;
   address: Address;
   compact: boolean;
   onNavigate?: () => void;
+  onClose?: () => void;
   onBeforeModal?: () => void;
 }) {
   const summary = useUsageSummary();
   const engineView = useEngineMenuView(host.control, host.openStopConfirm);
-  const ctrl = useSideMenuController({ engineView, onNavigate, onBeforeModal });
+  const ctrl = useSideMenuController({ engineView, onNavigate, onClose, onBeforeModal });
   const triggerLabel = summary ? `${engineView.label} · ${summary}` : engineView.label;
   const dotVariant = engineDotVariant(engineView.engine, Boolean(engineView.pending));
   const dotPulsing = !engineView.pending && engineStatus(engineView.engine) === 'running';

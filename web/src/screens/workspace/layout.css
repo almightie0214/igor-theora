@@ -48,3 +48,6 @@
 }
 .workspace-layout [hidden] { display: none; }
 .workspace-panes-boundary [hidden] { display: none; }
+@media (width < 760px), (hover: none), (pointer: coarse) {
+  .workspace-pane-tabs, .workspace-back { padding: 2px var(--sp-2); }
+}

@@ -45,13 +45,14 @@ export function WorkspaceLayout({ list, children, listVisible, onBack }: Workspa
   const listRef = useRef<HTMLDivElement>(null), areaRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null), opener = useRef<HTMLElement | null>(null);
   const hideList = phone && !listVisible, hideArea = phone && listVisible;
-  const entered = useRef(false);
+  const prevListVisible = useRef<boolean | null>(null);
   useEffect(() => {
-    if (entered.current) return;
-    entered.current = true;
-    // A newly visited explicit phone route has no previous local focus snapshot.
+    const was = prevListVisible.current;
+    prevListVisible.current = listVisible;
+    if (!phone || listVisible || was === false) return;
+    // A newly visited explicit phone route, or an entry triggered outside listRef (e.g. mobile drawer).
     const active = document.activeElement;
-    if (phone && !listVisible && !(active instanceof HTMLElement && areaRef.current?.contains(active) && focusReady(active))) {
+    if (!(active instanceof HTMLElement && areaRef.current?.contains(active) && focusReady(active))) {
       areaRef.current?.focus({ preventScroll: true });
     }
   }, [phone, listVisible]);

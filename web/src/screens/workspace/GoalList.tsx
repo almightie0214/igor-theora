@@ -480,8 +480,8 @@ export function GoalList({ model, project = '', current, select, create, importC
   const follow: FollowLink = to => event => {
     if (!isCurrentTabClick(event)) return;
     event.preventDefault();
-    navigate(to);
     onNavigate?.();
+    navigate(to);
   };
   const groups = listGroups(model), items = displayedItems(model), unconfirmed = recentUnconfirmed(model);
   const settledEmpty = !items.length && !model.loading && !unconfirmed && !hasUnreadFinishedGoals(model);
@@ -527,8 +527,8 @@ function ConnectedSidebarGoalList({ address, onNavigate }: { address: Address; o
   const current = explicit && explicit.kind !== 'new' ? targetKey(explicit) : '';
   const select = (item: WorkspaceItem) => {
     rememberTarget(item.target);
-    navigate(workspaceHref(item.target, address.project));
     onNavigate?.();
+    navigate(workspaceHref(item.target, address.project));
   };
   return (
     <div className="shell-goal-list" role="region" aria-label={t('Goal 목록')}>

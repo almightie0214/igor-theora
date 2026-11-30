@@ -434,3 +434,180 @@ test('drags the progress/chat separator to resize the chat pane and persists wid
   const afterDragRect = (await chatRegion.boundingBox())!.width;
   expect(Math.abs(afterDragRect - (afterKeyRect - 80))).toBeLessThanOrEqual(4);
 });
+
+type BoxMetric = {
+  label: string;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+};
+
+function assertTargetsTouchSafe(targets: BoxMetric[]) {
+  expect(targets.length).toBeGreaterThan(0);
+  for (const target of targets) {
+    expect(target.width, `${target.label} width`).toBeGreaterThanOrEqual(43.5);
+    expect(target.height, `${target.label} height`).toBeGreaterThanOrEqual(43.5);
+  }
+  for (let i = 0; i < targets.length; i++) {
+    for (let j = i + 1; j < targets.length; j++) {
+      const a = targets[i], b = targets[j];
+      const overlaps = !(a.right <= b.left + 0.5 || b.right <= a.left + 0.5
+        || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5);
+      expect(overlaps, `${a.label} overlaps ${b.label}`).toBe(false);
+    }
+  }
+}
+
+async function collectVisibleTargets(container: Locator, selector = 'button, a[href]'): Promise<BoxMetric[]> {
+  return container.locator(selector).evaluateAll(nodes => nodes
+    .filter(node => node instanceof HTMLElement && node.checkVisibility({ visibilityProperty: true }))
+    .map(node => {
+      const el = node as HTMLElement;
+      const rect = el.getBoundingClientRect();
+      return {
+        label: el.getAttribute('aria-label') || el.textContent?.trim() || el.tagName,
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    })
+    .filter(item => item.width > 0 && item.height > 0));
+}
+
+async function waitAnimationsSettled(locator: Locator) {
+  await locator.evaluate(async node => {
+    const target = node.closest('[popover], dialog') ?? node;
+    await Promise.all(target.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {})));
+  });
+}
+
+async function assertNoPageScroll(page: Page) {
+  const scroll = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+    scrollHeight: document.documentElement.scrollHeight,
+    innerHeight: window.innerHeight,
+    bodyScrollHeight: document.body.scrollHeight,
+  }));
+  expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.innerWidth + 1);
+  expect(scroll.scrollHeight).toBeLessThanOrEqual(scroll.innerHeight + 1);
+  expect(scroll.bodyScrollHeight).toBeLessThanOrEqual(scroll.innerHeight + 1);
+}
+
+test.describe('touch phone first screen and drawer', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test('keeps drawer toggle, list rows, group chevrons, project picker and find rows >= 44 without overlap or page scroll, and focuses /inbox heading from drawer', async ({ page }) => {
+    await mockMultiProjectWorkspace(page);
+    await page.goto('/');
+    expect(await page.evaluate(() => matchMedia('(hover: none), (pointer: coarse)').matches)).toBe(true);
+    await expect(page.locator('.shell-bottom-nav')).toHaveCount(0);
+
+    const banner = page.getByRole('banner');
+    const drawerToggle = banner.getByRole('button', { name: '탐색 열기', exact: true });
+    await expect(drawerToggle).toBeVisible();
+    await expect(banner.getByRole('heading', { name: 'Goal', exact: true })).toBeVisible();
+
+    const list = page.getByRole('region', { name: 'Goal 목록', exact: true });
+    await expect(list.locator('[data-project-row="A"]')).toBeVisible();
+    await assertNoPageScroll(page);
+
+    // Header vertical budget (<= 56px) and >= 44x44 drawer toggle without overlapping Goal heading.
+    const headerMetrics = await banner.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      const btn = node.querySelector<HTMLElement>('.shell-mobile-nav-toggle')!.getBoundingClientRect();
+      const heading = node.querySelector<HTMLElement>('.header-title')!.getBoundingClientRect();
+      return {
+        headerHeight: rect.height,
+        btnWidth: btn.width,
+        btnHeight: btn.height,
+        btnRight: btn.right,
+        headingLeft: heading.left,
+      };
+    });
+    expect(headerMetrics.headerHeight).toBeLessThanOrEqual(56.5);
+    expect(headerMetrics.btnWidth).toBeGreaterThanOrEqual(43.5);
+    expect(headerMetrics.btnHeight).toBeGreaterThanOrEqual(43.5);
+    expect(headerMetrics.btnRight).toBeLessThanOrEqual(headerMetrics.headingLeft + 0.5);
+
+    // Every visible control in the header + phone first-screen Goal list (including project chevron rows and handles) >= 44 without overlap.
+    const chevronTargets = await list.locator('.workspace-project-toggle').evaluateAll(nodes => nodes.map(node => {
+      const btn = node as HTMLElement;
+      const btnRect = btn.getBoundingClientRect();
+      const iconRect = btn.querySelector('.workspace-project-chevron')!.getBoundingClientRect();
+      return {
+        label: btn.textContent?.trim() ?? '',
+        width: btnRect.width,
+        height: btnRect.height,
+        chevronInside: iconRect.left >= btnRect.left - 0.5 && iconRect.right <= btnRect.right + 0.5
+          && iconRect.top >= btnRect.top - 0.5 && iconRect.bottom <= btnRect.bottom + 0.5,
+      };
+    }));
+    expect(chevronTargets.length).toBe(3);
+    for (const entry of chevronTargets) {
+      expect(entry.width, entry.label).toBeGreaterThanOrEqual(43.5);
+      expect(entry.height, entry.label).toBeGreaterThanOrEqual(43.5);
+      expect(entry.chevronInside, entry.label).toBe(true);
+    }
+
+    const headerTargets = await collectVisibleTargets(banner);
+    const listTargets = await collectVisibleTargets(list);
+    assertTargetsTouchSafe([...headerTargets, ...listTargets]);
+
+    // Open mobile drawer: verify drawer controls, project picker items, and command palette rows are >= 44 without overlap.
+    await drawerToggle.tap();
+    const drawer = page.getByRole('dialog', { name: '탐색', exact: true });
+    await expect(drawer).toBeVisible();
+    assertTargetsTouchSafe(await collectVisibleTargets(drawer));
+
+    // Project picker trigger and menu items >= 44.
+    const projectButton = drawer.getByRole('button', { name: /^프로젝트 \(/ });
+    await projectButton.tap();
+    const projectMenu = page.getByRole('menu');
+    await expect(projectMenu).toBeVisible();
+    await waitAnimationsSettled(projectMenu);
+    assertTargetsTouchSafe(await collectVisibleTargets(projectMenu, '[role="menuitem"]'));
+    await page.keyboard.press('Escape');
+    await expect(projectMenu).toBeHidden();
+
+    // Command palette rows >= 44.
+    await drawer.getByRole('button', { name: '찾기', exact: true }).tap();
+    await expect(drawer).toBeHidden();
+    const findDialog = page.getByRole('dialog', { name: '찾기', exact: true });
+    await expect(findDialog).toBeVisible();
+    await expect(findDialog.getByRole('option').first()).toBeVisible();
+    await waitAnimationsSettled(findDialog);
+    assertTargetsTouchSafe(await collectVisibleTargets(findDialog, '[role="option"]'));
+    await page.keyboard.press('Escape');
+    await expect(findDialog).toBeHidden();
+    await expect(drawerToggle).toBeFocused();
+
+    // Choosing 받은편지함 from the drawer closes the drawer and moves focus to the /inbox heading (staying there past close delay).
+    await drawerToggle.tap();
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole('link', { name: /^받은편지함/ }).tap();
+    await expect(drawer).toBeHidden();
+    await expect(page).toHaveURL(/\/inbox$/);
+    const inboxHeading = page.locator('.inbox-screen h1');
+    await expect(inboxHeading).toBeFocused();
+    await page.waitForTimeout(350);
+    await expect(inboxHeading).toBeFocused();
+    await assertNoPageScroll(page);
+
+    // Return to / and open a Goal: tabs stay within the 48px vertical budget with >= 44 touch targets and no page scroll.
+    await page.goto('/');
+    await list.getByRole('button', { name: /Alpha 첫 Goal/ }).tap();
+    const tabList = page.getByRole('tablist', { name: 'Goal 작업 공간', exact: true });
+    await expect(tabList).toBeVisible();
+    const tabBarHeight = await page.locator('.workspace-pane-tabs').evaluate(node => node.getBoundingClientRect().height);
+    expect(tabBarHeight).toBeLessThanOrEqual(48.5);
+    assertTargetsTouchSafe(await collectVisibleTargets(tabList, '[role="tab"]'));
+    await assertNoPageScroll(page);
+  });
+});

@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Address } from '../app/address';
 import { ErrorBoundary } from '../app/ErrorBoundary';
@@ -7,9 +7,10 @@ import type { Route } from '../app/route';
 import { ReloadActivity } from '../header/ReloadBoundary';
 import { TablePublicationContext } from '../parts/table/types';
 import { ScreenReturn, focusVisible, visibleHeading } from './ScreenReturn';
-export { activePanelTitle, focusReady, focusVisible } from './ScreenReturn';
+export { activePanelTitle, focusReady, focusVisible, visibleHeading } from './ScreenReturn';
 
 type Position = { node: HTMLElement; top: number; left: number };
+const ScreenReadyContext = createContext<(() => void) | null>(null);
 
 /** Activity keeps drafts/selection/DOM, while disconnecting hidden screens' effects.
  * Preserve real focus and scroll nodes instead of inferring replacement identities. */
@@ -25,26 +26,44 @@ function ReturningRegion({ children, scope }: { children: ReactNode; scope: stri
     returning.start(root, scope);
     return () => returning.leave(root);
   }, [returning, scope]);
-  return <TablePublicationContext value={returning.publish}>
-    <div className="shell-screen" ref={ref} tabIndex={-1} onFocusCapture={event => {
-      if (event.target instanceof HTMLElement) returning.remember(event.target, scope);
-    }}>{children}</div>
-  </TablePublicationContext>;
+  return <ScreenReadyContext value={returning.promoteHeading}>
+    <TablePublicationContext value={returning.publish}>
+      <div className="shell-screen" ref={ref} tabIndex={-1} onFocusCapture={event => {
+        if (event.target instanceof HTMLElement) returning.remember(event.target, scope);
+      }}>{children}</div>
+    </TablePublicationContext>
+  </ScreenReadyContext>;
 }
 function RetainedRegion({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const memory = useRef<{ focus: HTMLElement | null; positions: Position[] }>({ focus: null, positions: [] });
+  const fellBackToBox = useRef(false);
+  const promoteHeading = useCallback(() => {
+    const box = ref.current;
+    if (!box || !fellBackToBox.current) return;
+    fellBackToBox.current = false;
+    if (!box.checkVisibility() || box.closest('[hidden],[inert]')) return;
+    if (document.activeElement !== box && document.activeElement !== document.body) return;
+    focusVisible(visibleHeading(box));
+  }, []);
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
     const saved = memory.current;
     const restore = () => {
       if (!box.checkVisibility() || box.closest('[hidden],[inert]')) return;
-      if (!focusVisible(saved.focus)) focusVisible(visibleHeading(box) ?? box);
+      if (focusVisible(saved.focus)) {
+        fellBackToBox.current = false;
+      } else if (focusVisible(visibleHeading(box))) {
+        fellBackToBox.current = false;
+      } else {
+        fellBackToBox.current = focusVisible(box);
+      }
       saved.positions.forEach(({ node, top, left }) => { node.scrollTop = top; node.scrollLeft = left; });
     };
     restore();
     return () => {
+      fellBackToBox.current = false;
       const active = document.activeElement;
       if (active instanceof HTMLElement && box.contains(active)) saved.focus = active;
       saved.positions = [box, ...box.querySelectorAll<HTMLElement>('*')]
@@ -52,9 +71,11 @@ function RetainedRegion({ children }: { children: ReactNode }) {
         .map(node => ({ node, top: node.scrollTop, left: node.scrollLeft }));
     };
   }, []);
-  return <div className="shell-screen" ref={ref} tabIndex={-1} onFocusCapture={event => {
-    if (event.target instanceof HTMLElement) memory.current.focus = event.target;
-  }}>{children}</div>;
+  return <ScreenReadyContext value={promoteHeading}>
+    <div className="shell-screen" ref={ref} tabIndex={-1} onFocusCapture={event => {
+      if (event.target instanceof HTMLElement) memory.current.focus = event.target;
+    }}>{children}</div>
+  </ScreenReadyContext>;
 }
 
 function returnScope(route: Route, address: Address) {
@@ -78,6 +99,8 @@ function screenKey(route: Route, address: Address) {
 }
 
 function ScreenContent({ route, address, onReady }: { route: Route; address: Address; onReady?: () => void }) {
+  const promoteHeading = useContext(ScreenReadyContext);
+  useLayoutEffect(() => { promoteHeading?.(); }, [promoteHeading]);
   useEffect(() => { onReady?.(); }, [onReady]);
   return <route.Screen address={address} />;
 }

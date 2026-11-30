@@ -53,8 +53,8 @@ function useFollowLink(onNavigate?: () => void) {
   return (to: string) => (event: ReactMouseEvent) => {
     if (!isCurrentTabClick(event)) return;
     event.preventDefault();
-    navigate(to);
     onNavigate?.();
+    navigate(to);
   };
 }
 
@@ -110,8 +110,8 @@ function ConnectedSidebarProject({ address, onNavigate }: { address: Address; on
     url.searchParams.set('project', value);
     url.searchParams.delete('page');
     if (address.list === 'decisions') url.searchParams.delete('q');
-    navigate(url.pathname + url.search);
     onNavigate?.();
+    navigate(url.pathname + url.search);
   };
   return (
     <div className="shell-sidebar-project">
@@ -152,8 +152,8 @@ function SidebarActions({ address, compact, onNavigate, onOpenGoalImport, onOpen
   const navigate = useNavigate();
   const openNewChat = () => {
     const targetProject = address.project || currentProject;
-    navigate(workspaceHref({ kind: 'new', project: targetProject }, address.project));
     onNavigate?.();
+    navigate(workspaceHref({ kind: 'new', project: targetProject }, address.project));
   };
   if (compact) {
     return (
@@ -433,11 +433,12 @@ export function SideNavigation({ address, compact, onCollapsedChange, onOpenGoal
   );
 }
 
-export function MobileNavigation({ address, isOpen, onOpenChange, onOpenGoalImport, onOpenFind, onBeforeModal, dialogRef }: {
+export function MobileNavigation({ address, isOpen, onOpenChange, onNavigate, onOpenGoalImport, onOpenFind, onBeforeModal, dialogRef }: {
   address: Address; isOpen: boolean; onOpenChange: (open: boolean) => void;
-  onOpenGoalImport?: () => void; onOpenFind?: () => void; onBeforeModal?: () => void; dialogRef?: Ref<HTMLDialogElement>;
+  onNavigate?: () => void; onOpenGoalImport?: () => void; onOpenFind?: () => void; onBeforeModal?: () => void; dialogRef?: Ref<HTMLDialogElement>;
 }) {
   const close = () => onOpenChange(false);
+  const navigateOut = onNavigate ?? close;
   return (
     <MobileNav
       ref={dialogRef}
@@ -446,15 +447,15 @@ export function MobileNavigation({ address, isOpen, onOpenChange, onOpenGoalImpo
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       label={t('탐색')}
-      header={<SidebarBrand onNavigate={close} />}
+      header={<SidebarBrand onNavigate={navigateOut} />}
     >
       <div className="shell-drawer-body">
-        <SidebarProject address={address} onNavigate={close} />
-        <SidebarActions address={address} compact={false} onNavigate={close} onOpenGoalImport={onOpenGoalImport} onOpenFind={onOpenFind} />
-        <NavigationItems address={address} compact={false} onNavigate={close} />
-        {isOpen && <SidebarGoalList address={address} onNavigate={close} />}
+        <SidebarProject address={address} onNavigate={navigateOut} />
+        <SidebarActions address={address} compact={false} onNavigate={navigateOut} onOpenGoalImport={onOpenGoalImport} onOpenFind={onOpenFind} />
+        <NavigationItems address={address} compact={false} onNavigate={navigateOut} />
+        {isOpen && <SidebarGoalList address={address} onNavigate={navigateOut} />}
         <div className="shell-drawer-footer">
-          <SideMenu address={address} compact={false} onNavigate={close} onBeforeModal={onBeforeModal} />
+          <SideMenu address={address} compact={false} onNavigate={navigateOut} onClose={close} onBeforeModal={onBeforeModal} />
         </div>
       </div>
     </MobileNav>

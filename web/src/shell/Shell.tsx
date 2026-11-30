@@ -11,7 +11,7 @@ import { AreaError, Callout, ErrorToasts, useOptionalToasts } from '../parts/sur
 import { GoalImportDialog } from '../screens/workspace/GoalImport';
 import { MobileNavigation, SideNavigation, navigationFocusTarget } from './Navigation';
 import { LayoutFocus, layoutTarget } from './LayoutFocus';
-import { focusReady, focusVisible } from './ScreenRegion';
+import { focusReady, focusVisible, visibleHeading } from './ScreenRegion';
 import { readPreference, useMedia, useViewport, writePreference } from './environment';
 import { installedWindowHost, useWindowHost } from './window-host';
 import type { WindowHost, WindowMode } from './window-host';
@@ -37,6 +37,7 @@ function useShellModalFocus(
   const [goalImportOpen, setGoalImportOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [closedTick, setClosedTick] = useState(0);
+  const [drawerNavTick, setDrawerNavTick] = useState(0);
   const closedTargetRef = useRef<'goal-import' | 'side-menu' | 'command-palette'>('goal-import');
   const closeMobileDrawerBeforeModal = useCallback(() => {
     const drawer = mobileNavRef.current;
@@ -49,6 +50,28 @@ function useShellModalFocus(
       phoneToggleRef.current?.focus({ preventScroll: true });
     }
   }, [drawerOpen, mobileNavRef, phoneToggleRef, setDrawerOpen]);
+  const closeMobileDrawerForNavigation = useCallback(() => {
+    const drawer = mobileNavRef.current;
+    if (drawer?.open || drawerOpen) {
+      // Close synchronously so top-layer inertness clears before the new screen mounts
+      // and MobileNav's delayed close timer never steals focus back to the drawer toggle.
+      if (drawer?.open) drawer.close();
+      setDrawerOpen(false);
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body) active.blur();
+      setDrawerNavTick(tick => tick + 1);
+    }
+  }, [drawerOpen, mobileNavRef, setDrawerOpen]);
+  useEffect(() => {
+    if (drawerNavTick === 0 || drawerOpen || goalImportOpen || findOpen) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && focusReady(active)) return;
+    const root = shellRef.current;
+    if (!root) return;
+    const stage = root.querySelector<HTMLElement>('.shell-stage');
+    if (focusVisible(stage ? visibleHeading(stage) : null)) return;
+    focusVisible(layoutTarget(root, 'mobile-nav-toggle') ?? layoutTarget(root, 'sidebar-toggle'));
+  }, [drawerNavTick, drawerOpen, goalImportOpen, findOpen, shellRef]);
   const openGoalImport = useCallback(() => {
     closeMobileDrawerBeforeModal();
     setGoalImportOpen(true);
@@ -84,7 +107,7 @@ function useShellModalFocus(
   return {
     goalImportOpen, setGoalImportOpen, openGoalImport, noteGoalImportClosed,
     findOpen, setFindOpen, openFind, noteFindClosed,
-    closeMobileDrawerBeforeModal, noteSideMenuModalClosed,
+    closeMobileDrawerBeforeModal, closeMobileDrawerForNavigation, noteSideMenuModalClosed,
   };
 }
 
@@ -168,6 +191,7 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
                   address={address}
                   isOpen={drawerOpen}
                   onOpenChange={setDrawerOpen}
+                  onNavigate={modals.closeMobileDrawerForNavigation}
                   onOpenGoalImport={modals.openGoalImport}
                   onOpenFind={modals.openFind}
                   onBeforeModal={modals.closeMobileDrawerBeforeModal}

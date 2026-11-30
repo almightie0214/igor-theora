@@ -107,7 +107,9 @@
 .workspace-goal-actions { flex: none; }
 .workspace-attention-dot { display: inline-block; width: 6px; height: 6px; border-radius: var(--r-full); background: var(--accent); margin-left: var(--sp-1); }
 @media (width < 760px), (hover: none), (pointer: coarse) {
-  .workspace-choice.control-button, .workspace-project-toggle.control-button, .workspace-project-link, .workspace-more, .workspace-task-row { min-height: 44px; }
+  .workspace-choice.control-button, .workspace-project-toggle.control-button, .workspace-project-link, .workspace-more, .workspace-history, .workspace-task-row { min-height: 44px; }
+  .workspace-history { display: flex; align-items: center; }
+  .workspace-task-row > a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
   .workspace-group-head { min-height: 48px; padding-block: 0; }
   .workspace-group-title { overflow-x: auto; text-overflow: clip; }
 }
