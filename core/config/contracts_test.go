@@ -27,7 +27,7 @@ func TestConfigParsing(t *testing.T) {
 		{"RemovedRoleKey", checkRemovedRoleKey},
 		{"ParseGate", checkParseGate},
 		{"ParseGateIgnoredKeys", checkParseGateIgnoredKeys},
-		{"UnknownKeysRejected", checkConfigUnknownKeysRejected},
+		{"UnknownKeysIgnored", checkConfigUnknownKeysIgnored},
 		{"JudgeSettings", checkJudgeConfig},
 		{"RetrievalSettings", checkRetrievalConfig},
 		{"JudgeMonthlyCap", checkJudgeMonthlyCap},
@@ -635,7 +635,6 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"roles":{"reviewer":{"provider": "openai"}}}`, `{"roles":{"implementer":{"provider": "openai"}}}`,
 		`{"roles":{"reviewer":{"provider":null}}}`,
 		`{"limits":{"max_parallel_tasks":0}}`, `{"limits":{"no_progress_window":-1}}`,
-		`{"limits":{"max_fix_rounds":0}}`,
 		`{"limits":{"no_progress_window":0}}`,
 		`{"limits":{"compaction_percent":49}}`, `{"limits":{"compaction_percent":96}}`,
 		`{"limits":{"compaction_percent":0}}`, `{"limits":{"compaction_percent":null}}`,
@@ -664,8 +663,8 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 func checkRemovedProjectKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 	writeSettingsFile(t, path, `{"project":{"branch":"main","landing":"pr"}}`)
-	if cfg, err := Load(path); err == nil || !strings.Contains(err.Error(), "landing") {
-		t.Fatalf("removed project key: project=%+v err=%v", cfg.Project, err)
+	if cfg, err := Load(path); err != nil || cfg.Project.Branch != "main" || !reflect.DeepEqual(cfg.Ignored, IgnoredKeys{Project: []string{"project.landing"}}) {
+		t.Fatalf("removed project key: project=%+v ignored=%#v err=%v", cfg.Project, cfg.Ignored, err)
 	}
 }
 

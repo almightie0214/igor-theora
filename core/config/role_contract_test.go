@@ -177,12 +177,19 @@ func checkRoleConfigurationErrors(t *testing.T, path string) {
 		`"implementer":[{"provider":"codex","model":"m","effort":"high"},{"provider":"codex","model":"m","effort":"low"}]`,
 		`"implementer":{"provider":"xai","service_tier":"priority"}`, `"implementer":{"provider":"claude","service_tier":"priority"}`,
 		`"implementer":{"provider":"openai"}`, `"retro":null`, `"retro":[]`,
-		`"curator":{}`, `"curator":{"provider":"codex","model":"m","effort":"high"}`, `"curator":[{"provider":"codex","model":"m","effort":"high"}]`,
 		`"implementer":{"provider":""}`, `"implementer":{"model":""}`, `"implementer":{"effort":""}`,
 		`"retro":{"effort":" "}`, `"checker":{"provider":""}`, `"librarian":{"provider":""}`,
 	} {
 		if _, err := Parse(path, []byte(`{"roles":{`+raw+`}}`)); err == nil {
 			t.Fatalf("accepted %s", raw)
+		}
+	}
+	// A removed role name is an unknown key, so its value is never decoded.
+	for _, raw := range []string{
+		`"curator":{}`, `"curator":{"provider":"codex","model":"m","effort":"high"}`, `"curator":[{"provider":"codex","model":"m","effort":"high"}]`,
+	} {
+		if cfg, err := Parse(path, []byte(`{"roles":{`+raw+`}}`)); err != nil || !reflect.DeepEqual(cfg.Ignored, IgnoredKeys{Home: []string{"roles.curator"}}) {
+			t.Fatalf("%s: ignored=%#v error=%v", raw, cfg.Ignored, err)
 		}
 	}
 }

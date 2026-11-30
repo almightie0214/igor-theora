@@ -146,6 +146,10 @@ func compareRoleList(raw json.RawMessage, cfg config.Config) (config.Role, error
 	if err != nil {
 		return config.Role{}, err
 	}
+	// Comparison input keeps rejecting unknown keys even though settings files ignore them.
+	if ignored := validated.Ignored.Home; len(ignored) > 0 {
+		return config.Role{}, fmt.Errorf("unknown field %q", ignored[0][strings.LastIndex(ignored[0], ".")+1:])
+	}
 	return validated.Roles.Implementer, nil
 }
 

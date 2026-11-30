@@ -26,42 +26,58 @@ func checkConfigRunIdleTimeout(t *testing.T) {
 	}
 }
 
-// An unknown setting key is a load error, not a warning, wherever it appears.
-func checkConfigUnknownKeysRejected(t *testing.T) {
+// An unknown setting key is ignored wherever it appears and listed by the file that supplied it.
+func checkConfigUnknownKeysIgnored(t *testing.T) {
 	shared := configHome(t)
 	project := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 	writeSettingsFile(t, project, `{"project":{"branch":"main"}}`)
-	for _, tc := range []struct {
-		name, data, field string
-	}{
-		{"top level", `{"typo":1}`, "typo"},
-		{"nested", `{"limits":{"no_progress_window":7,"typo":1}}`, "typo"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			writeSettingsFile(t, shared, tc.data)
-			if cfg, err := Load(project); err == nil || !strings.Contains(err.Error(), tc.field) {
-				t.Fatalf("%s: load=%+v err=%v", tc.data, cfg, err)
-			}
-			if cfg, err := Parse(project, []byte(tc.data)); err == nil || !strings.Contains(err.Error(), tc.field) {
-				t.Fatalf("%s: parse=%+v err=%v", tc.data, cfg, err)
-			}
-		})
+	writeSettingsFile(t, shared, `{
+ "typo":1,
+ "limits":{"no_progress_window":7,"typo":1},
+ "roles":{
+  "reviewer":{"provider":"codex","model":"chosen","effort":"high","extra":1},
+  "implementer":[{"provider":"codex","model":"first","effort":"high"},{"provider":"claude","model":"second","effort":"low","extra":2}]
+ },
+ "models":{"capabilities":{"codex:gpt":{"context_tokens":1000,"extra":3}}}
+}`)
+	wantHome := []string{"typo", "limits.typo", "roles.reviewer.extra", "roles.implementer[1].extra", "models.capabilities.codex:gpt.extra"}
+	own, home := readSettingsFile(t, project), readSettingsFile(t, shared)
+	loaded, err := Load(project)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// A project file carries the project member alone; the shared file stays valid here.
+	parsed, err := ParseWith(project, own, home)
+	if err != nil || !reflect.DeepEqual(parsed, loaded) {
+		t.Fatalf("ParseWith = %+v, %v; want %+v", parsed, err, loaded)
+	}
+	entries := loaded.Roles.Implementer.Entries()
+	if loaded.Limits.NoProgressWindow != 7 || loaded.Roles.Reviewer.Model != "chosen" || len(entries) != 2 || entries[1].Model != "second" || loaded.Models.Capabilities["codex:gpt"].ContextTokens != 1000 {
+		t.Fatalf("known values not applied: %+v", loaded)
+	}
+	if !reflect.DeepEqual(loaded.Ignored, IgnoredKeys{Home: wantHome}) {
+		t.Fatalf("Ignored = %#v; want home %#v", loaded.Ignored, wantHome)
+	}
+	if single, err := Parse(project, home); err != nil || !reflect.DeepEqual(single.Ignored, IgnoredKeys{Home: wantHome}) {
+		t.Fatalf("Parse ignored = %#v, %v", single.Ignored, err)
+	}
 	writeSettingsFile(t, shared, `{}`)
-	for _, tc := range []struct{ name, data, field string }{
-		{"project file top level key", `{"limits":{"no_progress_window":7}}`, "limits"},
-		{"project file nested key", `{"project":{"branch":"main","landing":"pr"}}`, "landing"},
+	for _, tc := range []struct{ name, data, key string }{
+		{"project file top level key", `{"project":{"branch":"main"},"limits":{"no_progress_window":7}}`, "limits"},
+		{"project file nested key", `{"project":{"branch":"main","landing":"pr"}}`, "project.landing"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeSettingsFile(t, project, tc.data)
-			if cfg, err := Load(project); err == nil || !strings.Contains(err.Error(), tc.field) {
-				t.Fatalf("%s: load=%+v err=%v", tc.data, cfg, err)
-			}
-			if cfg, err := ParseWith(project, []byte(tc.data), nil); err == nil || !strings.Contains(err.Error(), tc.field) {
-				t.Fatalf("%s: parse=%+v err=%v", tc.data, cfg, err)
+			cfg, err := Load(project)
+			if err != nil || !reflect.DeepEqual(cfg.Ignored, IgnoredKeys{Project: []string{tc.key}}) || cfg.Limits.NoProgressWindow != 4 {
+				t.Fatalf("%s: ignored=%#v limits=%+v err=%v", tc.data, cfg.Ignored, cfg.Limits, err)
 			}
 		})
+	}
+	for _, data := range []string{`{"typo":1`, `{"typo":null}`, `{"limits":{"typo":null}}`} {
+		writeSettingsFile(t, shared, data)
+		if cfg, err := Load(project); err == nil {
+			t.Fatalf("%s: accepted %+v", data, cfg)
+		}
 	}
 }
 

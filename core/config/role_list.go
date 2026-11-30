@@ -27,7 +27,7 @@ func (r *Role) UnmarshalJSON(data []byte) error {
 	data = bytes.TrimSpace(data)
 	if len(data) > 0 && data[0] == '[' {
 		var entries []roleValue
-		if err := strictRoleJSON(data, &entries); err != nil {
+		if err := json.Unmarshal(data, &entries); err != nil {
 			return err
 		}
 		if len(entries) == 0 {
@@ -51,7 +51,7 @@ func (r *Role) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	value := roleValue{ServiceTier: r.ServiceTier}
-	if err := strictRoleJSON(data, &value); err != nil {
+	if err := json.Unmarshal(data, &value); err != nil {
 		return err
 	}
 	if err := requiredRoleFields(value); err != nil {
@@ -70,12 +70,6 @@ func requiredRoleFields(role roleValue) error {
 		}
 	}
 	return nil
-}
-
-func strictRoleJSON(data []byte, value any) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(value)
 }
 
 // Saving treats the two off spellings alike to avoid false edit conflicts.

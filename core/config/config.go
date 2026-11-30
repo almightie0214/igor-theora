@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -15,16 +16,23 @@ import (
 )
 
 type Config struct {
-	Project   Project    `json:"project"`
-	Roles     Roles      `json:"roles"`
-	Limits    Limits     `json:"limits"`
-	Tools     Tools      `json:"tools"`
-	Models    Models     `json:"models"`
-	Judge     *Judge     `json:"judge,omitempty"`
-	Retrieval *Retrieval `json:"retrieval,omitempty"`
-	Retro     Retro      `json:"retro"`
-	Assistant *Assistant `json:"assistant,omitempty"`
-	Cache     Cache      `json:"cache"`
+	Project   Project     `json:"project"`
+	Roles     Roles       `json:"roles"`
+	Limits    Limits      `json:"limits"`
+	Tools     Tools       `json:"tools"`
+	Models    Models      `json:"models"`
+	Judge     *Judge      `json:"judge,omitempty"`
+	Retrieval *Retrieval  `json:"retrieval,omitempty"`
+	Retro     Retro       `json:"retro"`
+	Assistant *Assistant  `json:"assistant,omitempty"`
+	Cache     Cache       `json:"cache"`
+	Ignored   IgnoredKeys `json:"-"`
+}
+
+// IgnoredKeys holds unknown setting locations, split by the file that supplied them.
+type IgnoredKeys struct {
+	Home    []string
+	Project []string
 }
 
 type Cache struct {
@@ -245,13 +253,22 @@ func ParseWith(path string, own, shared []byte) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("decode shared settings: %w", err)
 	}
-	return parseKnown(path, merged)
+	cfg, err := parseKnown(path, merged)
+	if err != nil {
+		return Config{}, err
+	}
+	// Merged project members come from the project file alone, so its own scan keeps its document order.
+	cfg.Ignored.Project = unknownKeys(own, reflect.TypeOf(projectFile{}))
+	return cfg, nil
 }
 
-// A project file carries the project member alone; anything else is a load error.
+type projectFile struct {
+	Project Project `json:"project"`
+}
+
+// A project file is one JSON object; members other than project are ignored.
 func ownSettings(own []byte) error {
 	decoder := json.NewDecoder(bytes.NewReader(own))
-	decoder.DisallowUnknownFields()
 	var fields struct {
 		Project json.RawMessage `json:"project"`
 	}
@@ -347,7 +364,6 @@ func parseKnown(path string, data []byte) (Config, error) {
 		}
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&cfg); err != nil {
 		return Config{}, fmt.Errorf("decode config: %w", err)
 	}
@@ -375,7 +391,25 @@ func parseKnown(path string, data []byte) (Config, error) {
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
+	cfg.Ignored = splitIgnored(unknownKeys(data, reflect.TypeOf(Config{})))
 	return cfg, nil
+}
+
+// A location whose first name folds to project came from the project member; the rest from the home file.
+func splitIgnored(keys []string) IgnoredKeys {
+	var ignored IgnoredKeys
+	for _, key := range keys {
+		first := key
+		if i := strings.IndexAny(key, ".["); i >= 0 {
+			first = key[:i]
+		}
+		if strings.EqualFold(first, "project") {
+			ignored.Project = append(ignored.Project, key)
+		} else {
+			ignored.Home = append(ignored.Home, key)
+		}
+	}
+	return ignored
 }
 
 // JSON null must not silently retain a default for an explicitly supplied key.
