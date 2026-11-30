@@ -469,7 +469,8 @@ it('keeps header-bar Goal execution errors and close results visible when progre
   await user.click(within(stopDialog1).getByRole('button', { name: '일시정지' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '일시정지' })).toBeNull());
   expect(first.calls.filter(call => call.path.startsWith('/execution') && call.init.method === 'POST')).toHaveLength(1);
-  const chatAlert = await screen.findByRole('alert');
+  // 입력창 오류를 읽어 주는 Astryx 알림 영역(body 직속)도 role=alert이므로 머리 줄 알림 자리 안에서만 찾는다.
+  const chatAlert = await within(document.querySelector<HTMLElement>('.header-notice-slot')!).findByRole('alert');
   expect(chatAlert.textContent).toContain('대화 탭 중 거절');
   expect(chatAlert.closest('[hidden], [inert]')).toBeNull();
   expect(chatAlert.closest('.header-notice-slot')).toBeTruthy();
@@ -519,7 +520,7 @@ it('keeps header-bar Goal execution errors and close results visible when progre
   await user.click(within(stopDialog2).getByRole('button', { name: '일시정지' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '일시정지' })).toBeNull());
   expect(second.calls.filter(call => call.path.startsWith('/execution') && call.init.method === 'POST')).toHaveLength(1);
-  const detailAlert = await screen.findByRole('alert');
+  const detailAlert = await within(document.querySelector<HTMLElement>('.header-notice-slot')!).findByRole('alert');
   expect(detailAlert.textContent).toContain('Task 상세 중 거절');
   expect(detailAlert.closest('[hidden], [inert]')).toBeNull();
   expect(detailAlert.closest('.header-notice-slot')).toBeTruthy();
