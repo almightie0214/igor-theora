@@ -6,6 +6,13 @@ import type { Notice } from './model';
 const question: Notice = { kind: 'human_question', key: 'q42', chat: 7, task: 't', goal: 'g', seq: 1,
   title: 'Goal <title>', text: 'Choose <account>', instruction: 'Select one', reason: 'Permission' };
 const dismisses = () => screen.queryAllByRole('button', { name: /^알림 지우기/ });
+/** 셸 머리 줄 heading 자리. 받은편지함 본문에는 제목이 없다. */
+function headerHeading() {
+  const header = document.body.appendChild(document.createElement('header'));
+  header.className = 'shell-header';
+  header.innerHTML = '<span role="heading" aria-level="1">받은편지함</span>';
+  return header.firstElementChild;
+}
 it('keeps source/question identity, literal titles, keyboard links and focus through SSE without answering', async () => {
   const f = fixture([question], [question, { ...question, key: 'q43', task: 'retry', seq: 2 }]);
   const second = await screen.findByRole('link', { name: 'Beta 질문 T-2 · Goal <title>' });
@@ -27,6 +34,8 @@ it('keeps source/question identity, literal titles, keyboard links and focus thr
 it('hides immediately with independent requests, preserves SSE focus, rolls back only failed sources and retires reflected keys', async () => {
   const notices: Notice[] = [{ key: 'same', kind: 'blocked', title: 'First' }, { key: 'next', kind: 'push_failed', title: 'Next' }];
   const f = fixture(notices, notices); await waitFor(() => expect(dismisses()).toHaveLength(4));
+  const heading = headerHeading();
+  expect(within(f.container).queryByRole('heading')).toBeNull(); expect(screen.getByText(/^알림 4개/)).toBeTruthy();
   await f.user.click(dismisses()[0]);
   const next = dismisses()[0]; expect(document.activeElement).toBe(next);
   f.rows('A', [...notices]); expect(document.activeElement).toBe(next); expect(dismisses()).toHaveLength(3);
@@ -36,7 +45,7 @@ it('hides immediately with independent requests, preserves SSE focus, rolls back
   await act(async () => f.requests.calls[1].reply({ error: 'dismiss unavailable' }, 500));
   expect(dismisses()).toHaveLength(3); expect(screen.getByRole('alert').textContent).toContain('dismiss unavailable');
   await f.user.click(screen.getByRole('button', { name: '모두 읽음' }));
-  expect(dismisses()).toHaveLength(0); expect(document.activeElement).toBe(screen.getByRole('heading', { name: '받은편지함' }));
+  expect(dismisses()).toHaveLength(0); expect(document.activeElement).toBe(heading);
   const all = f.requests.calls.slice(2);
   expect(all.map(call => [call.path, body(call)])).toEqual([
     ['/inbox/dismiss?project=A', { keys: ['next'] }], ['/inbox/dismiss?project=B', { keys: ['same', 'next'] }],
@@ -45,6 +54,7 @@ it('hides immediately with independent requests, preserves SSE focus, rolls back
   expect(dismisses()).toHaveLength(2); expect(screen.getByRole('alert').textContent).toContain('Beta failed');
   f.rows('A', []); f.rows('A', notices);
   expect(dismisses()).toHaveLength(4);
+  heading?.parentElement?.remove();
 });
 it('opens failure notices at the exact source/run log, and unlinked human questions expose full literal instructions', async () => {
   const f = fixture([{ kind: 'failure_choice', key: 'cycle', task: 't', goal: 'g', seq: 1, task_title: 'Task', run: 42,
@@ -100,15 +110,15 @@ it('renders design_stalled as a design chat link with no immediate action button
 it('retains setup across failed home observations, never dismisses it, and wakes without refresh or installing', async () => {
   const f = fixture([{ key: 'auth', kind: 'auth_paused', title: 'Login' }]);
   await screen.findByRole('link', { name: /계정 Login/ });
-  expect(screen.getByRole('img', { name: '받은편지함 · 1' })).toBeTruthy();
+  expect(screen.getByText(/^알림 1개/)).toBeTruthy();
   f.update('A', { engine: { setup_needed: ['implementer', 'reviewer'], projects: [{ name: '<project>', hosting_reason: 'gh_login' }, { name: 'Not missing', hosting_reason: 'no_upstream' }] }, providers: [] });
   const setup = screen.getByRole('region', { name: '처음 설정' });
-  expect(screen.getByRole('img', { name: '받은편지함 · 2' })).toBeTruthy();
+  expect(screen.getByText(/^알림 2개/)).toBeTruthy();
   expect(within(setup).getByRole('link', { name: '프로바이더 계정 추가' }).getAttribute('href')).toBe('/settings/accounts');
   expect(within(setup).getByRole('link', { name: '역할별 모델 고르기 (구현자 · 검토자)' }).getAttribute('href')).toBe('/settings/roles');
   expect(setup.textContent).toContain('<project>'); expect(setup.textContent).not.toContain('Not missing'); expect(setup.querySelector('project')).toBeNull();
   await f.user.click(screen.getByRole('button', { name: '모두 읽음' })); expect(setup.isConnected).toBe(true);
-  expect(screen.getByRole('img', { name: '받은편지함 · 1' })).toBeTruthy();
+  expect(screen.getByText(/^알림 1개/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: '모두 읽음' })).toBeNull();
   expect(screen.queryByText('볼 것이 없습니다')).toBeNull();
   await f.user.click(within(setup).getByRole('button', { name: '다시 확인' }));
@@ -119,13 +129,13 @@ it('retains setup across failed home observations, never dismisses it, and wakes
   f.update('B', { engine: { setup_needed: [] } }); expect(screen.getByRole('region', { name: '처음 설정' })).toBeTruthy();
   f.update('A', { engine: { setup_needed: [] }, providers: [{ connected: true }] });
   expect(screen.queryByRole('region', { name: '처음 설정' })).toBeNull();
-  expect(screen.queryByRole('img', { name: /^받은편지함 ·/ })).toBeNull();
+  expect(screen.queryByText(/^알림 \d+개/)).toBeNull();
   expect(screen.getByText('볼 것이 없습니다')).toBeTruthy();
   f.update('A', { engine: { setup_needed: ['reviewer'] } });
-  expect(screen.getByRole('img', { name: '받은편지함 · 1' })).toBeTruthy();
+  expect(screen.getByText(/^알림 1개/)).toBeTruthy();
   expect(screen.queryByText('볼 것이 없습니다')).toBeNull();
   f.update('A', { engine: { setup_needed: [] } });
-  expect(screen.queryByRole('img', { name: /^받은편지함 ·/ })).toBeNull();
+  expect(screen.queryByText(/^알림 \d+개/)).toBeNull();
 });
 it('uses fresh readable-source setup only until a home observation has been seen', async () => {
   const f = fixture([], [], { engine: { error: 'not yet readable' } });

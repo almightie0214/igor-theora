@@ -74,5 +74,8 @@
   "새 Goal 대화 시작": "Start new Goal conversation",
   "화면": "Screen",
   "이동": "Move",
-  "열기": "Open"
+  "열기": "Open",
+  "보드 {0}": "Board {0}",
+  "알림 {0}개": "{0} notices",
+  "누르면 해당 Goal이나 설정으로 갑니다": "Select one to open its Goal or setting"
 }

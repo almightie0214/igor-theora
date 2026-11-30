@@ -10,12 +10,12 @@ test('opens the auxiliary inbox from the sidebar, navigates with keyboard and re
   await expect(page.getByRole('banner').getByRole('button', { name: '받은편지함' })).toHaveCount(0);
   const inbox = page.getByRole('region', { name: '받은편지함', exact: true });
   await expect(inbox).toBeVisible();
-  await expect(inbox.getByRole('heading', { name: '받은편지함', exact: true })).toBeVisible();
+  await expect(inbox.getByRole('heading', { name: '받은편지함', exact: true })).toHaveCount(0);
   const tasks = nav.getByRole('link', { name: /^Task(?: ·|$)/ });
   await tasks.focus(); await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/tasks/);
   await page.goBack();
   await expect(page).toHaveURL(/\/inbox$/);
   await expect(inbox).toBeVisible();
-  await expect(inbox.getByRole('heading', { name: '받은편지함', exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('heading', { name: '받은편지함', exact: true })).toBeVisible();
 });

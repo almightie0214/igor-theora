@@ -122,10 +122,11 @@
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex: none;
   min-height: 40px; padding: calc(var(--safe-top) + 4px) var(--sp-3) var(--sp-1); border-bottom: 1px solid var(--line);
 }
-.shell-header .header-search-host { flex: 0 3 240px; min-width: 0; overflow: hidden; }
-.shell-header .header-search-host > div,
-.shell-header .header-search,
-.shell-header .header-search .control-input { min-width: 0; max-width: 100%; width: 100%; }
+/* PC: 본문 여백 16 안에 놓인 28 높이 한 줄, 아래 선 없음. 휴대폰과 자체 창 모드는 위 규칙 그대로다. */
+@media (width >= 760px) {
+  .console-shell:not([data-app-window=true]) .shell-header { min-height: 0; padding: calc(var(--safe-top) + var(--sp-4)) var(--sp-4) 0; border-bottom: 0; }
+  .console-shell:not([data-app-window=true]) .shell-header .header-bar { min-height: 28px; }
+}
 .shell-stage { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
 .shell-screen { height: 100%; min-width: 0; min-height: 0; overflow: auto; }
 .shell-clipped-tooltip { position: fixed; z-index: 100001; pointer-events: none; }
