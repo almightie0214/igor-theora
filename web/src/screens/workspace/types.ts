@@ -14,6 +14,10 @@ export function readConfirmed<T>(read?: ReadState<T>): boolean {
   if (!read || read.phase === 'error' || read.error) return false;
   return read.confirmed ?? read.data !== undefined;
 }
+export function sameRead<T>(a: ReadState<T>, b: ReadState<T>): boolean {
+  return a === b || (a.phase === b.phase && a.fresh === b.fresh && a.confirmed === b.confirmed
+    && a.error === b.error && a.errorKind === b.errorKind && a.data === b.data);
+}
 export type ReadQuery = { key: string; path: string; project?: string; revision: string; active?: boolean };
 /** /api/design list row: the summary the list, badge and conversation tab share. */
 export type ChatSummary = {

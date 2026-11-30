@@ -315,8 +315,8 @@ it('reads all-project summary and already-loaded finished Goals via useWorkspace
     state.current = useWorkspaceLoadedSummary(enabled);
     return null;
   }
-  function ListScope() {
-    useWorkspaceList('A');
+  function ListScope({ project }: { project: string }) {
+    useWorkspaceList(project);
     return null;
   }
 
@@ -341,7 +341,7 @@ it('reads all-project summary and already-loaded finished Goals via useWorkspace
   ]);
 
   // Once a list consumer loads A's finished Goals, useWorkspaceLoadedSummary includes them too without reading B's.
-  mounted.rerender(<f.SummaryWrapper><Probe enabled /><ListScope /></f.SummaryWrapper>);
+  mounted.rerender(<f.SummaryWrapper><Probe enabled /><ListScope project="A" /></f.SummaryWrapper>);
   await waitFor(() => expect(f.requests.calls.filter(call => call.path.startsWith('/api/project-board?finished=1'))).toHaveLength(1));
   await act(async () => {
     f.requests.calls.find(call => call.path.startsWith('/api/project-board?finished=1'))!.reply({
@@ -356,6 +356,29 @@ it('reads all-project summary and already-loaded finished Goals via useWorkspace
     { project: 'A', kind: 'goal', goal: 'G-9' },
   ]);
   expect(f.requests.calls.every(call => !call.path.includes('project=B'))).toBe(true);
+
+  // Switching the list scope to B keeps A's already-loaded finished Goal in the search projection without re-reading A.
+  const callsForA = () => f.requests.calls.filter(call => call.path.includes('project=A')).length;
+  const beforeSwitchA = callsForA();
+  mounted.rerender(<f.SummaryWrapper><Probe enabled /><ListScope project="B" /></f.SummaryWrapper>);
+  await waitFor(() => expect(f.requests.calls.some(call => call.path.includes('project=B'))).toBe(true));
+  expect(callsForA()).toBe(beforeSwitchA);
+  expect(state.current?.recent.map(item => item.target)).toEqual([
+    { project: 'A', kind: 'goal', goal: 'G-9' },
+  ]);
+
+  // Unmounting every list consumer (scopeKey -> 'none') still retains A's already-loaded finished Goal with zero new requests.
+  const beforeUnmount = f.requests.calls.length;
+  mounted.rerender(<f.SummaryWrapper><Probe enabled /></f.SummaryWrapper>);
+  expect(f.requests.calls).toHaveLength(beforeUnmount);
+  expect(state.current?.recent.map(item => item.target)).toEqual([
+    { project: 'A', kind: 'goal', goal: 'G-9' },
+  ]);
+
+  // When SSE confirms A has zero finished Goals, stale finished Goals are dropped from the search projection.
+  act(() => f.store.rows({ source: 'A', finished: { rev: 'r1-empty', goals: 0 } }));
+  expect(state.current?.recent).toEqual([]);
+  expect(state.current?.unknownRecent).toEqual([]);
 });
 
 it('tracks active workspace selection per URL without notifying listeners or leaking stale entries', () => {

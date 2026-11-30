@@ -525,3 +525,76 @@ it('recognizes Task details opened from /tasks, /done, and /decisions and wraps 
   await runNextAttention(user);
   expect(location.pathname + location.search).toBe('/goal/G-2?project=A');
 });
+
+it('keeps already-loaded finished Goals searchable after collapsing the project, switching project scope, or opening Find from the mobile drawer', async () => {
+  await resizeTo(1440);
+  const user = userEvent.setup();
+  const { store, calls } = makeFixture({ path: '/', withFinished: true, withAttention: false });
+  const mounted = mountShell(store);
+
+  const finishedCallsFor = (project: string) => calls.filter(path =>
+    (path.startsWith('/api/project-board?finished=1') || path.startsWith('/api/project-done?'))
+    && path.includes(`project=${project}`),
+  );
+  // Wait for expanded running project A to finish loading its finished Goal (G-9, no linked chat).
+  await waitFor(() => expect(finishedCallsFor('A')).toHaveLength(2));
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  const list = within(nav).getByRole('region', { name: 'Goal 목록' });
+
+  // 1. Collapse project A -> A's finished Goal remains searchable in Find with zero new reads for A.
+  const toggleA = await within(list).findByRole('button', { name: /Alpha.*진행 1/ });
+  expect(toggleA.getAttribute('aria-expanded')).toBe('true');
+  await user.click(toggleA);
+  expect(toggleA.getAttribute('aria-expanded')).toBe('false');
+  const afterCollapseCalls = calls.length;
+
+  await user.click(within(nav).getByRole('button', { name: '찾기' }));
+  let dialog = await screen.findByRole('dialog', { name: '찾기' });
+  await user.type(within(dialog).getByRole('combobox', { name: '찾기' }), 'A-9');
+  const collapsedMatch = await within(dialog).findByRole('option', { name: /A-9.*Finished release/ });
+  expect(collapsedMatch.textContent).toContain('Alpha · 최근 끝남');
+  expect(calls).toHaveLength(afterCollapseCalls);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '찾기' })).toBeNull());
+
+  // 2. Switch project scope to B (?project=B) -> A's already-loaded finished Goal stays searchable with zero new reads for A.
+  await act(async () => {
+    window.history.pushState(null, '', '/tasks?project=B');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  const beforeProjectBFind = finishedCallsFor('A').length;
+  await user.click(within(nav).getByRole('button', { name: '찾기' }));
+  dialog = await screen.findByRole('dialog', { name: '찾기' });
+  await user.type(within(dialog).getByRole('combobox', { name: '찾기' }), 'A-9');
+  const switchedMatch = await within(dialog).findByRole('option', { name: /A-9.*Finished release/ });
+  expect(switchedMatch.textContent).toContain('Alpha · 최근 끝남');
+  expect(finishedCallsFor('A')).toHaveLength(beforeProjectBFind);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '찾기' })).toBeNull());
+  mounted.unmount();
+
+  // 3. Phone /tasks: open drawer so A loads finished Goals, then click Find (which closes the drawer and unmounts the list).
+  localStorage.clear();
+  await resizeTo(390);
+  const phone = makeFixture({ path: '/tasks?project=A', withFinished: true, withAttention: false });
+  mountShell(phone.store);
+  const phoneFinishedA = () => phone.calls.filter(path =>
+    (path.startsWith('/api/project-board?finished=1') || path.startsWith('/api/project-done?'))
+    && path.includes('project=A'),
+  );
+  // Before opening drawer on /tasks, no list consumer is mounted -> 0 finished reads.
+  expect(phoneFinishedA()).toHaveLength(0);
+
+  await user.click(screen.getByRole('button', { name: '탐색 열기' }));
+  const drawer = await screen.findByRole('dialog', { name: '탐색' }) as HTMLDialogElement;
+  await waitFor(() => expect(phoneFinishedA()).toHaveLength(2));
+  const beforePhoneFind = phone.calls.length;
+
+  await user.click(within(drawer).getByRole('button', { name: '찾기' }));
+  expect(drawer.open).toBe(false);
+  const phoneDialog = await screen.findByRole('dialog', { name: '찾기' });
+  await user.type(within(phoneDialog).getByRole('combobox', { name: '찾기' }), 'A-9');
+  const phoneMatch = await within(phoneDialog).findByRole('option', { name: /A-9.*Finished release/ });
+  expect(phoneMatch.textContent).toContain('Alpha · 최근 끝남');
+  expect(phone.calls).toHaveLength(beforePhoneFind);
+});

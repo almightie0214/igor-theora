@@ -4,14 +4,14 @@ import { panelRevision, useConsoleData, useDataSelector } from '../../data';
 import type { ConsoleState, ConsoleStore, SourceSnapshot } from '../../data';
 import { reconcile } from '../../data/merge';
 import type { ProjectPrefix } from '../board/model';
-import { useWorkspaceFinished } from './finished';
+import { mergeFinishedMap, useWorkspaceFinishedReads } from './finished';
 import { workspaceModel } from './model';
 import { expandedProjectIds, projectHasRunningGoal, readExpandedProjects, writeExpandedProjects } from './projectExpand';
 import type { ProjectExpandedMap } from './projectExpand';
 import { readChatWidth, writeChatWidth } from './paneWidth';
 import { PROJECT_ORDER_KEY, goalOrderKey, readOrder, writeOrder } from './viewOrder';
 import { useRead } from './useRead';
-import { readConfirmed, unread } from './types';
+import { readConfirmed, sameRead, unread } from './types';
 import type { DesignList, ReadState, SourceInfo, SourceReads, WorkspaceInput, WorkspaceModel, WorkspaceTarget } from './types';
 import { ComposeOwnerContext } from '../chat/compose/owner';
 
@@ -33,13 +33,6 @@ export function goalOrderFor(snapshot: WorkspaceOrderSnapshot, projectId: string
     : readOrder(goalOrderKey(projectId));
 }
 
-function sameRead<T>(a: ReadState<T>, b: ReadState<T>) {
-  return a === b || (a.phase === b.phase && a.fresh === b.fresh && a.confirmed === b.confirmed
-    && a.error === b.error && a.errorKind === b.errorKind && a.data === b.data);
-}
-function sameSourceReads(a: SourceReads | undefined, b: SourceReads | undefined) {
-  return a === b || (Boolean(a && b) && sameRead(a!.heads, b!.heads) && sameRead(a!.history, b!.history));
-}
 function sameProjects(a: readonly SourceInfo[], b: readonly SourceInfo[]) {
   return a === b || (a.length === b.length && a.every((item, i) =>
     item.id === b[i].id && item.name === b[i].name && item.prefix === b[i].prefix && item.error === b[i].error));
@@ -105,6 +98,8 @@ class WorkspaceSummaryStore {
   private unsubscribe?: () => void;
   private finished: Readonly<Record<string, SourceReads>> = emptyFinished;
   private finishedListeners = new Set<() => void>();
+  private retainedFinished: Readonly<Record<string, SourceReads>> = emptyFinished;
+  private loadedFinishedListeners = new Set<() => void>();
   private loadedInput?: WorkspaceInput;
   private loadedFinished?: Readonly<Record<string, SourceReads>>;
   private loadedModel?: WorkspaceModel;
@@ -227,9 +222,13 @@ class WorkspaceSummaryStore {
     this.finishedListeners.add(listener);
     return () => { this.finishedListeners.delete(listener); };
   };
+  subscribeLoadedFinished = (listener: () => void) => {
+    this.loadedFinishedListeners.add(listener);
+    return () => { this.loadedFinishedListeners.delete(listener); };
+  };
   subscribeLoaded = (listener: () => void) => {
     const stopBase = this.subscribe(listener);
-    const stopFinished = this.subscribeFinished(listener);
+    const stopFinished = this.subscribeLoadedFinished(listener);
     return () => {
       stopBase();
       stopFinished();
@@ -237,14 +236,14 @@ class WorkspaceSummaryStore {
   };
   getLoadedModel = () => {
     const input = this.getInput();
-    if (this.loadedModel && this.loadedInput === input && this.loadedFinished === this.finished) {
+    if (this.loadedModel && this.loadedInput === input && this.loadedFinished === this.retainedFinished) {
       return this.loadedModel;
     }
     this.loadedInput = input;
-    this.loadedFinished = this.finished;
-    this.loadedModel = Object.keys(this.finished).length === 0
+    this.loadedFinished = this.retainedFinished;
+    this.loadedModel = Object.keys(this.retainedFinished).length === 0
       ? this.model
-      : workspaceModel({ ...input, finished: this.finished });
+      : workspaceModel({ ...input, finished: this.retainedFinished });
     return this.loadedModel;
   };
   subscribeProjectExpanded = (listener: () => void) => {
@@ -321,18 +320,20 @@ class WorkspaceSummaryStore {
     }
     return matched;
   }
-  setFinished(next: Readonly<Record<string, SourceReads>>) {
-    const prevKeys = Object.keys(this.finished);
-    const nextKeys = Object.keys(next);
-    if (prevKeys.length === nextKeys.length && nextKeys.every(key => sameSourceReads(this.finished[key], next[key]))) {
-      return;
+  setFinished(
+    next: Readonly<Record<string, SourceReads>>,
+    loaded: Readonly<Record<string, SourceReads>> = next,
+  ) {
+    const active = mergeFinishedMap(this.finished, next);
+    if (active.changed) {
+      this.finished = active.value;
+      this.finishedListeners.forEach(listener => listener());
     }
-    const merged: Record<string, SourceReads> = {};
-    for (const key of nextKeys) {
-      merged[key] = sameSourceReads(this.finished[key], next[key]) ? this.finished[key] : next[key];
+    const retained = mergeFinishedMap(this.retainedFinished, loaded);
+    if (retained.changed) {
+      this.retainedFinished = retained.value;
+      this.loadedFinishedListeners.forEach(listener => listener());
     }
-    this.finished = merged;
-    this.finishedListeners.forEach(listener => listener());
   }
   selectFinished(project: string): () => Readonly<Record<string, SourceReads>> {
     if (!project) return () => this.finished;
@@ -470,9 +471,9 @@ function FinishedSync({ summary, projects }: {
     if (scopeKey === 'all') return new Set(projects.map(project => project.id));
     return new Set(JSON.parse(scopeKey) as string[]);
   }, [projects, scopeKey]);
-  const finished = useWorkspaceFinished(projects, activeIds);
+  const finished = useWorkspaceFinishedReads(projects, activeIds);
   useLayoutEffect(() => {
-    summary.setFinished(finished);
+    summary.setFinished(finished.active, finished.loaded);
   }, [summary, finished]);
   return null;
 }

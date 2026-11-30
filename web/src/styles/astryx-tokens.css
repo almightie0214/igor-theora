@@ -76,6 +76,14 @@
   --color-border-info: var(--ready-icon);
 }
 
+/* Astryx uses --color-accent for both primary button fills (--accent-fill with --on-accent)
+   and surface-level indicators (selected tab underline, pulsing running dot). Map those
+   indicators to --accent-ring so they keep >= 3:1 contrast against surfaces across all themes. */
+.astryx-tab-indicator[data-selected="selected"],
+.astryx-status-dot[data-variant="accent"] {
+  --color-accent: var(--accent-ring);
+}
+
 @media (hover: none), (pointer: coarse) {
   :root,
   [data-palette],
