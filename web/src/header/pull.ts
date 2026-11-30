@@ -1,3 +1,5 @@
+import { hasOpenSurface } from '../shell/environment';
+
 type Contact = Pick<Touch, 'identifier' | 'clientX' | 'clientY'>;
 type Gesture = { path: HTMLElement[]; id: number; x: number; y: number; distance: number; owned: boolean; address: string };
 const editable = 'input,textarea,select,[contenteditable]';
@@ -26,8 +28,7 @@ export function installPull(root: HTMLElement, paint: (phase: 'pull' | 'ready' |
   const coarse = window.matchMedia('(hover: none), (pointer: coarse)');
   let gesture: Gesture | null = null, request: AbortController | null = null;
   const environment = () => window.innerWidth < 760 && coarse.matches && !document.hidden && !document.body.inert && (window.visualViewport?.scale ?? 1) === 1;
-  const surface = () => !!document.querySelector('[role="dialog"],[role="menu"],[role="listbox"],dialog[open],[popover]:popover-open');
-  const valid = (g: Gesture) => environment() && g.address === location.href && !surface() && !document.activeElement?.closest(editable) && validPath(g.path);
+  const valid = (g: Gesture) => environment() && g.address === location.href && !hasOpenSurface() && !document.activeElement?.closest(editable) && validPath(g.path);
   const clear = () => { gesture = null; watch.disconnect(); if (!request) paint(null); };
   const cancel = () => { clear(); request?.abort(); paint(null); };
   const watch = new MutationObserver(records => {
@@ -37,7 +38,7 @@ export function installPull(root: HTMLElement, paint: (phase: 'pull' | 'ready' |
   });
   const start = (event: TouchEvent) => {
     if (gesture) { cancel(); return; }
-    if (request || busy() || !environment() || event.touches.length !== 1 || !event.cancelable || surface()) return;
+    if (request || busy() || !environment() || event.touches.length !== 1 || !event.cancelable || hasOpenSurface()) return;
     const target = event.target;
     if (!(target instanceof HTMLElement) || target.closest(native) || String(window.getSelection() ?? '')) return;
     const contact = event.touches[0];

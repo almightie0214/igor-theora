@@ -1,4 +1,6 @@
-import { act, fireEvent, render } from '@testing-library/react';
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { GestureInput } from './input';
 import type { Candidate, Preview } from './input';
@@ -147,3 +149,42 @@ it.each(['dialog', 'alertdialog', 'menu', 'listbox', 'native-dialog'] as const)(
     } finally { surface.remove(); f.stop(); }
   },
 );
+it('allows gestures with a closed mounted Astryx DropdownMenu, blocks while open or alongside another open surface, and resumes after close', async () => {
+  const f = mount();
+  const menuView = render(
+    <DropdownMenu
+      button={{ label: '프로젝트' }}
+      items={[{ id: 'a', label: 'Alpha', onClick: () => {} }]}
+    />,
+  );
+  const dialog = document.createElement('div');
+  dialog.setAttribute('role', 'dialog');
+  try {
+    expect(menuView.container.querySelector('[popover] [role="menu"]')).toBeTruthy();
+    await act(async () => stroke(f.target, 'U'));
+    expect(f.executed).toHaveLength(1);
+
+    const user = userEvent.setup();
+    const trigger = screen.getByRole('button', { name: '프로젝트' });
+    await user.click(trigger);
+    await act(async () => stroke(f.target, 'U'));
+    expect(f.executed).toHaveLength(1);
+
+    await user.click(trigger);
+    await act(async () => stroke(f.target, 'U'));
+    expect(f.executed).toHaveLength(2);
+
+    // Closed resident menu appears before the open dialog in DOM order; the open dialog must still block.
+    document.body.append(dialog);
+    await act(async () => stroke(f.target, 'U'));
+    expect(f.executed).toHaveLength(2);
+
+    dialog.remove();
+    await act(async () => stroke(f.target, 'U'));
+    expect(f.executed).toHaveLength(3);
+  } finally {
+    dialog.remove();
+    menuView.unmount();
+    f.stop();
+  }
+});

@@ -1,4 +1,6 @@
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { DataTable } from '../parts/table';
 import { Markdown } from '../parts/surfaces';
@@ -166,3 +168,52 @@ it.each(['selection', 'editor', 'pc-width', 'fine-pointer', 'zoomed', 'noncancel
       expect(f.reloads()).toBe(1);
     } finally { f.stop(); }
   });
+
+it('allows pull with a closed mounted Astryx DropdownMenu, blocks/cancels when open or alongside another open surface, and resumes after close', async () => {
+  const menuView = render(
+    <DropdownMenu
+      button={{ label: '프로젝트' }}
+      items={[{ id: 'a', label: 'Alpha', onClick: () => {} }]}
+    />,
+  );
+  const f = mount();
+  const dialog = document.createElement('div');
+  dialog.setAttribute('role', 'dialog');
+  const pullOnce = async () => {
+    await act(async () => {
+      touch(f.target, 'touchstart');
+      touch(f.target, 'touchmove', 100, 210);
+      touch(f.target, 'touchend', 100, 210);
+    });
+  };
+  try {
+    expect(menuView.container.querySelector('[popover] [role="menu"]')).toBeTruthy();
+    await pullOnce();
+    expect(f.reloads()).toBe(1);
+
+    const user = userEvent.setup();
+    const trigger = screen.getByRole('button', { name: '프로젝트' });
+    await user.click(trigger);
+    await pullOnce();
+    expect(f.reloads()).toBe(1);
+
+    await user.click(trigger);
+    await pullOnce();
+    expect(f.reloads()).toBe(2);
+
+    // Closed resident menu precedes the later open dialog; pull must cancel mid-gesture and resume once closed.
+    touch(f.target, 'touchstart');
+    touch(f.target, 'touchmove', 100, 210);
+    document.body.append(dialog);
+    await act(async () => { touch(f.target, 'touchend', 100, 210); });
+    expect(f.reloads()).toBe(2);
+
+    dialog.remove();
+    await pullOnce();
+    expect(f.reloads()).toBe(3);
+  } finally {
+    dialog.remove();
+    f.stop();
+    menuView.unmount();
+  }
+});

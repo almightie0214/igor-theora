@@ -23,7 +23,7 @@ it('runs on the first screen before settings is visited, then shares OFF and a s
   expect(location.pathname).toBe('/settings');
   const user = userEvent.setup(); await user.click(screen.getByRole('link', { name: '마우스 제스처' }));
   await user.click(screen.getByRole('button', { name: '마우스 제스처', pressed: true }));
-  await user.click(screen.getAllByRole('link', { name: /^Task 보드/ })[0]);
+  await user.click(screen.getAllByRole('link', { name: /^Task(?: ·|$)/ })[0]);
   await act(async () => stroke(screen.getByRole('heading', { name: 'Tasks' }), 'LR'));
   expect(location.pathname).toBe('/tasks');
   expect(pointer(screen.getByRole('heading', { name: 'Tasks' }), 'contextmenu').defaultPrevented).toBe(false);

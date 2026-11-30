@@ -42,3 +42,25 @@ export function readPreference(key: string) {
 export function writePreference(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch { /* Keep the current page preference. */ }
 }
+
+const OPEN_SURFACE_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], dialog[open], [popover]';
+
+function popoverOpen(popover: HTMLElement): boolean {
+  if (typeof popover.showPopover === 'function') {
+    try { return popover.matches(':popover-open'); } catch { return false; }
+  }
+  return popover.style.display !== '' && popover.style.display !== 'none';
+}
+
+function openSurfaceNode(node: HTMLElement): boolean {
+  if (!node.isConnected || node.closest('[hidden],[inert]')) return false;
+  for (let current: HTMLElement | null = node; current; current = current.parentElement) {
+    if (current.hasAttribute('popover') && !popoverOpen(current)) return false;
+    if (current.matches('dialog:not([open])') && !current.hasAttribute('popover')) return false;
+  }
+  return node.checkVisibility({ visibilityProperty: true });
+}
+
+export function hasOpenSurface(): boolean {
+  return [...document.querySelectorAll<HTMLElement>(OPEN_SURFACE_SELECTOR)].some(openSurfaceNode);
+}
