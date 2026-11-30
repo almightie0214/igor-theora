@@ -1,12 +1,11 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Link } from 'react-aria-components';
+import { Link, Pressable } from 'react-aria-components';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton';
 import { Paperclip, X } from 'lucide-react';
 import { t } from '../../app/language';
 import { projectPath } from '../../data/api';
 import { useApi } from '../../data/context';
-import { Button } from '../../parts/controls';
 import { usePhotoViewer } from '../chat-photo';
 import type { PhotoItem, PhotoScope } from '../chat-photo';
 import { CHAT_FILE_ACCEPT, formatAttachmentSize, isPhotoMime } from './files';
@@ -48,13 +47,17 @@ function PhotoButton({ item, items, scope, preview, url, resolveTrigger, size }:
 }) {
   const viewer = usePhotoViewer();
   const ref = useRef<HTMLButtonElement>(null);
-  return <Button ref={ref} className="chat-file-photo" aria-label={`${t('사진 보기')} · ${item.name}`}
-    onPress={() => viewer.open({ items, index: items.indexOf(item), scope, trigger: ref.current,
-      resolveTrigger: () => resolveTrigger?.() ?? ref.current })}>
-    {preview && <PreviewCanvas preview={preview} name={item.name} />}
-    {url && <img src={url} alt="" />}
-    <span data-user="">{item.name} · {formatAttachmentSize(size)}</span>
-  </Button>;
+  // Pressable keeps the press inside the button, so a pressable queue bubble around it does not toggle.
+  return <Pressable onPress={() => viewer.open({ items, index: items.indexOf(item), scope, trigger: ref.current,
+    resolveTrigger: () => resolveTrigger?.() ?? ref.current })}>
+    <AstryxButton ref={ref} variant="ghost" size="sm" className="chat-file-photo" label={`${t('사진 보기')} · ${item.name}`}>
+      <span className="chat-file-photo-inner">
+        {preview && <PreviewCanvas preview={preview} name={item.name} />}
+        {url && <img src={url} alt="" />}
+        <span data-user="">{item.name} · {formatAttachmentSize(size)}</span>
+      </span>
+    </AstryxButton>
+  </Pressable>;
 }
 function DraftPhotoChip({ item, items, scope, preview, resolveTrigger, size }: {
   item: PhotoItem; items: readonly PhotoItem[]; scope?: PhotoScope; size: number;

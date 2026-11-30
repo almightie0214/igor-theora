@@ -1,7 +1,8 @@
 import { useId } from 'react';
-import { ChatMessage, ChatMessageBubble } from '@astryxdesign/core/Chat';
+import { ChatMessage, ChatMessageBubble, ChatSystemMessage } from '@astryxdesign/core/Chat';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { CircleAlert, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { t } from '../../../app/language';
-import { Icon, IconButton } from '../../../parts/controls';
 import { SourceBox } from '../../../parts/surfaces';
 import {
   CopyBodyButton, DeliveryStatusIcon, LocalAttachmentList, QueueMessage,
@@ -17,8 +18,8 @@ import type { LocalRequest, TranscriptChat, TranscriptTurn } from './types';
 function SystemTurn({ turn }: { turn: TranscriptTurn }) {
   const text = turn.text ?? '';
   const label = turn.kind === 'review' ? reviewText(text) : t('검토 지적 반영 · {0}', reviseRevision(text));
-  return <div className="chat-system" data-message={`${turn.id}:system`}>
-    <p>{label} <TimeMark at={turn.created_at} /></p>
+  return <div data-message={`${turn.id}:system`}>
+    <ChatSystemMessage className="chat-notice"><span>{label}</span><TimeMark at={turn.created_at} /></ChatSystemMessage>
     {turn.kind === 'revise' && (
       <details className="chat-findings">
         <summary>{t('검토 지적 보기')}</summary>
@@ -98,16 +99,16 @@ function LocalStatus({ request, onAction }: {
   if (request.state === 'sending') {
     const label = t('보내는 중');
     return <span className="chat-delivery-icon" role="img" tabIndex={0} aria-label={label} title={label}>
-      <Icon name="spinner" className="control-spin" />
+      <LoaderCircle size={14} className="chat-spin" aria-hidden />
     </span>;
   }
   const label = request.state === 'uncertain'
     ? t('전송 결과 미확인 · 눌러서 다시 확인')
     : t('보내지 못함 · 눌러서 입력칸으로 되돌리기');
   return <>
-    <IconButton size="small" icon={request.state === 'rejected' ? 'alert' : 'triangle'}
-      className="chat-local-action" label={label} aria-describedby={request.reason ? reasonId : undefined}
-      onPress={() => onAction?.(request)} />
+    <IconButton variant="ghost" size="sm" className="chat-local-action" label={label}
+      icon={request.state === 'rejected' ? <CircleAlert size={14} /> : <TriangleAlert size={14} />}
+      aria-describedby={request.reason ? reasonId : undefined} onClick={() => onAction?.(request)} />
     {request.reason && <span id={reasonId} className="chat-sr">{request.reason}</span>}
   </>;
 }

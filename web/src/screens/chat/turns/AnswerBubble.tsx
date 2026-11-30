@@ -1,6 +1,6 @@
 import { useState } from 'react';
+import { Button } from '@astryxdesign/core/Button';
 import { t } from '../../../app/language';
-import { Button } from '../../../parts/controls';
 import { AssistantForward } from '../../assistant';
 import { CopyBodyButton, turnCopyText } from '../../chat-files';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -38,8 +38,8 @@ export function AnswerBubble({ turn, chatId, project, scopeKey, projects, profil
           <AssistantForward chat={chatId} turn={turn.id} project={project} projects={projects} />
         )}
         <CopyBodyButton kind="answer" copyId={turn.id} scopeKey={scopeKey} getText={() => turnCopyText(turn, 'answer')} />
-        <Button className="chat-meta-fold" aria-expanded={open} aria-label={metaLabel}
-          onPress={() => setOpen(value => !value)}>
+        <Button variant="ghost" size="sm" className="chat-meta-fold" aria-expanded={open} label={metaLabel}
+          onClick={() => setOpen(value => !value)}>
           {local ? <TimeMark at={turn.answered_at} /> : t('모델·토큰')}
         </Button>
       </div>

@@ -1,4 +1,4 @@
-import { ChatMessageList } from '@astryxdesign/core/Chat';
+import { ChatMessageList, ChatSystemMessage } from '@astryxdesign/core/Chat';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useApi, useConsoleData, useDataSelector } from '../../../data';
@@ -132,9 +132,9 @@ export function ChatTranscript(props: ChatTranscriptProps) {
           {entry.kind === 'news'
             ? <>
               <DateDivider day={entry.dayDivider} />
-              <p className="chat-task-news">
-                <TimeMark at={entry.item.at} /> · <a href={entry.item.news.href} data-user="">{entry.item.news.text}</a>
-              </p>
+              <ChatSystemMessage className="chat-notice">
+                <span><TimeMark at={entry.item.at} /> · <a href={entry.item.news.href} data-user="">{entry.item.news.text}</a></span>
+              </ChatSystemMessage>
             </>
             : <TurnRow turn={entry.turn} turns={turns} chat={chat} project={project} active={active} live={live === entry.turn.id}
               scope={photoScope} allPhotos={allPhotos} scopeKey={scopeKey}

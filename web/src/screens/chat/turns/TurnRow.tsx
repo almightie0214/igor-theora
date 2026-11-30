@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { ChatSystemMessage } from '@astryxdesign/core/Chat';
 import { t } from '../../../app/language';
 import { AssistantApprovals, AssistantUndo } from '../../assistant';
 import type { AssistantProfile } from '../../assistant';
@@ -20,19 +21,15 @@ function TaskQuestionTurn({ turn, scopeKey, userDayDivider }: {
 }) {
   return <article className="chat-turn" data-thread-turn={turn.id} data-task-question-seq={turn.task_question_seq}>
     <DateDivider day={userDayDivider} />
-    <div className="chat-answer chat-task-question" data-message={`${turn.id}:answer`}>
-      <div className="chat-answer-column">
-        <div className="chat-bubble theirs">
-          <small className="chat-task-question-label">{t('Task 질문')}</small>
-          <p data-user="" className="chat-message">{turn.answer ?? ''}</p>
-          <div className="chat-bubble-meta">
-            <CopyBodyButton kind="answer" copyId={turn.id} scopeKey={scopeKey} getText={() => turnCopyText(turn, 'answer')} />
-            <TimeMark at={turn.answered_at} />
-          </div>
-        </div>
-        <div className="chat-task-answer-status" data-task-answer-status="">{turn.task_answer_status ?? ''}</div>
-      </div>
-    </div>
+    <ChatSystemMessage className="chat-notice" data-message={`${turn.id}:answer`}>
+      <span>{t('Task 질문')} · <span data-user="" className="chat-notice-text">{turn.answer ?? ''}</span></span>
+      <TimeMark at={turn.answered_at} />
+      <CopyBodyButton kind="answer" copyId={turn.id} scopeKey={scopeKey} getText={() => turnCopyText(turn, 'answer')} />
+    </ChatSystemMessage>
+    {/* Receipt notice stays mounted so the live status update keeps the same node. */}
+    <ChatSystemMessage className="chat-notice" data-task-answer-status="" hidden={!turn.task_answer_status}>
+      {turn.task_answer_status ?? ''}
+    </ChatSystemMessage>
   </article>;
 }
 
@@ -85,6 +82,9 @@ export function TurnRow({ turn, turns, chat, project, active, live, scope, allPh
     return <TaskQuestionTurn turn={turn} scopeKey={scopeKey} userDayDivider={userDayDivider} />;
   }
   const showAnswer = hasAnswerContent(turn);
+  // The register card's answer is a notice, not a designer bubble.
+  const registered = turn.kind === 'answer' && !!turn.answer && !turn.error
+    && turns.find(item => item.id === turn.source_turn_id)?.decision?.kind === 'register';
   return <article className="chat-turn" data-thread-turn={turn.id}>
     <DateDivider day={userDayDivider} />
     <UserTurn turn={turn} chat={chat} project={project} scope={scope} allPhotos={allPhotos} scopeKey={scopeKey}
@@ -100,7 +100,9 @@ export function TurnRow({ turn, turns, chat, project, active, live, scope, allPh
             <AssistantApprovals turn={turn} project={project} />
             {slots.response}
           </>} />
-        <AnswerBubble profile={profile} turn={turn} chatId={chat?.id} project={project} scopeKey={scopeKey} projects={projects} />
+        {registered
+          ? <ChatSystemMessage className="chat-notice"><span data-user="" className="chat-notice-text">{turn.answer}</span></ChatSystemMessage>
+          : <AnswerBubble profile={profile} turn={turn} chatId={chat?.id} project={project} scopeKey={scopeKey} projects={projects} />}
         <AssistantUndo turn={turn} project={project} />
         <DecisionCard chatId={chat?.id} turn={turn} turns={turns} pending={chat?.pending_choice === turn.id}
           project={project} allPhotos={allPhotos} scope={scope} scopeKey={scopeKey} appliedTurns={appliedTurns} />

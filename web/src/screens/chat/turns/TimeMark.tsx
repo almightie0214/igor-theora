@@ -1,3 +1,4 @@
+import { ChatSystemMessage } from '@astryxdesign/core/Chat';
 import { stamp } from '../../usage/charts/time';
 import { localTime } from './format';
 
@@ -9,5 +10,5 @@ export function TimeMark({ at }: { at?: string | null }) {
 
 export function DateDivider({ day }: { day?: string }) {
   if (!day) return null;
-  return <div className="chat-date">{day}</div>;
+  return <ChatSystemMessage variant="divider">{day}</ChatSystemMessage>;
 }

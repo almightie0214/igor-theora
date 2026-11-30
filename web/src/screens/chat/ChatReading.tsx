@@ -1,7 +1,7 @@
 import { Component, createRef } from 'react';
 import type { ReactNode } from 'react';
+import { Button } from '@astryxdesign/core/Button';
 import { t } from '../../app/language';
-import { SmallLabelButton } from '../../parts/controls';
 
 type Position = { top: number; bottom: boolean; anchor?: string; offset?: number };
 export type ScrollTarget = { id: number; key: string };
@@ -82,7 +82,7 @@ export class ChatReading extends Component<Props, { following: boolean }> {
         onScroll={this.scroll} onLoadCapture={this.restore}>
         <div ref={this.content} className="chat-messages">{this.props.children}</div>
       </div>
-      {!this.state.following && <SmallLabelButton onPress={this.jump}>{t('새 응답으로 이동')}</SmallLabelButton>}
+      {!this.state.following && <Button variant="secondary" size="sm" className="chat-jump" label={t('새 응답으로 이동')} onClick={this.jump} />}
     </>;
   }
 }
