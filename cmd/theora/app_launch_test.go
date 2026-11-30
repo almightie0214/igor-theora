@@ -47,7 +47,7 @@ func TestAppLaunch(t *testing.T) {
 		{name: "terminal console", terminal: true, state: "running", windows: 1},
 		{name: "unsupported desktop", failure: "platform", code: 2, message: "Windows"},
 		{name: "UI start failure", vacant: true, failure: "launch", code: 1, launches: 1, message: "launch failed"},
-		{name: "engine failure", status: 500, starts: 1, code: 1, message: "engine failed"},
+		{name: "engine failure", status: 500, starts: 1, windows: 1, code: 1, message: "engine failed"},
 		{name: "engine observation failure", failure: "observation", code: 1, message: "503"},
 		{name: "engine state read error", observation: `{"engines":{"source":{"error":"run.state diagnostic"}}}`, code: 1, message: "run.state diagnostic"},
 		{name: "unreadable source", observation: `{"engines":{},"projects":[{"path":"source","error":"DB diagnostic"}],"partial":true}`, code: 1, message: "DB diagnostic"},

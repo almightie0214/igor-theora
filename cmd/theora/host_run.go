@@ -57,6 +57,9 @@ func runHost(ctx context.Context, a arguments, logger *slog.Logger) (err error) 
 		return err
 	}
 	h.binary, h.coldStart, h.startAll = a.binary, a.coldStart, a.start
+	if h.coldStart != 0 {
+		h.wanted = nil // The cold reset leaves nothing selected, so nothing needs preparing until asked.
+	}
 	port, _, err := openExecutionPort(ctx, root, []string{a.wakeAt})
 	if err != nil {
 		return errors.Join(err, h.quota.Close())
@@ -78,6 +81,7 @@ func serveHost(ctx context.Context, h *engineHost, port *wakePort) error {
 	h.signals.start()
 	h.judgeReads = make(chan chan judgeReading)
 	port.judge = func() judgeReading { return h.readJudge(ctx) }
+	port.demand = h.want
 	go port.serve(func() { h.signals.check(); h.Wake() })
 	defer port.close()
 	h.signals.check()

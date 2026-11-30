@@ -11,11 +11,12 @@ export function engineLabel(engine?: EngineState) {
   if (!engine || engine.error) return t('상태 확인 불가');
   if (engine.state === 'stopped') return t('엔진 꺼짐') + (engine.parent_restart_required ? ' · ' + t('엔진을 다시 켜야 합니다') : '');
   if (engine.restarting) return t('엔진 재시작 중');
+  if (engine.preparing) return engine.preparing.total ? t('준비 중... {0}/{1}', engine.preparing.done, engine.preparing.total) : t('준비 중...');
   return engine.state === 'running' && engine.rebuild?.stage === 'ready' ? t('엔진 재시작 대기 중') : t('엔진 실행 중');
 }
 export function engineStatus(engine?: EngineState): Status {
   if (!engine || engine.error || engine.state === 'stopped') return 'pending';
-  if (engine.restarting) return 'warn';
+  if (engine.restarting || engine.preparing) return 'warn';
   return engine.state === 'running' ? 'running' : 'pending';
 }
 function engineActionLabel(action: string) {

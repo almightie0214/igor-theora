@@ -575,6 +575,9 @@ func consoleEngineObservation(project, current string) (consoleRow, parentState,
 	row["setup_needed"] = setup
 	row["parent_restart_required"] = string(state["parent_restart_required"]) == "true"
 	row["projects"] = state["projects"]
+	if raw := state["preparing"]; status == "running" && len(raw) > 0 {
+		row["preparing"] = raw
+	}
 	local, err := readRunState(project)
 	if err != nil {
 		return nil, parentState{}, err

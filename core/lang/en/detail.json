@@ -43,6 +43,8 @@
   "엔진 재시작 대기 중": "Engine waiting to restart",
   "빌드 실패 · {0} · {1}": "Build failed · {0} · {1}",
   "엔진 재시작 중": "Engine restarting",
+  "준비 중...": "Preparing...",
+  "준비 중... {0}/{1}": "Preparing... {0}/{1}",
   "엔진 오류 · exit {0}": "Engine error · exit {0}",
   "엔진 꺼짐": "Engine off",
   "엔진 실행 중": "Engine running",

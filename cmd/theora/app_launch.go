@@ -135,10 +135,15 @@ func runAppLaunch(ctx context.Context, cwd string, opts appLaunchOptions) error 
 	if uiBinary != "" && !strings.EqualFold(binary, uiBinary) {
 		return fmt.Errorf(lang.Text(lang.Current(), "다른 실행 파일(%s)로 띄운 Theora가 실행 중입니다. 그것을 종료한 뒤 다시 실행하세요"), uiBinary)
 	}
-	if err := startAppEngine(ctx, opts); err != nil {
+	running, err := readAppEngine(ctx, opts)
+	if err != nil {
 		return err
 	}
-	return opts.window(binary, []string{"window"})
+	// The window opens before the cold start so the user sees "준비 중" instead of nothing for its whole length.
+	if err := opts.window(binary, []string{"window"}); err != nil || running {
+		return err
+	}
+	return startAppEngine(ctx, opts)
 }
 
 type appGitReply struct {
@@ -303,10 +308,6 @@ func appEngineRunning(data consoleProjectData) (bool, error) {
 }
 
 func startAppEngine(ctx context.Context, opts appLaunchOptions) error {
-	running, err := readAppEngine(ctx, opts)
-	if err != nil || running {
-		return err
-	}
 	resp, err := appRequest(ctx, opts, http.MethodPost, "/engine/start")
 	if err != nil {
 		return err

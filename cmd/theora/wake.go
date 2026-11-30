@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,6 +28,7 @@ type wakePort struct {
 	clients  map[net.Conn]chan struct{}
 	done     chan struct{}
 	judge    func() judgeReading
+	demand   func(project string) // "!<project path>\n": the sender asks for that project to be prepared.
 }
 
 func openWakePort(address string) (*wakePort, error) {
@@ -70,6 +72,12 @@ func (p *wakePort) read(conn net.Conn, done chan struct{}) {
 	if b == '?' {
 		p.readJudge(conn, reader)
 		return
+	}
+	if b == '!' {
+		line, err := reader.ReadString('\n')
+		if err == nil && p.demand != nil {
+			p.demand(strings.TrimSuffix(line, "\n"))
+		}
 	}
 	for {
 		if _, err := reader.ReadByte(); err != nil {

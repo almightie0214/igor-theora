@@ -344,23 +344,36 @@ func (c *consoleControl) launchExecution(ctx context.Context) (*consoleExecution
 }
 
 func waitConsoleExecution(ctx context.Context, project string, s *store.Store, generation int64, flight *consoleExecutionProcess, changes <-chan struct{}) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
+	// No-progress limit, not a total one: cold start admits projects one by one and each admission sends a run.state notice.
+	const idleLimit = 10 * time.Second
+	idle := time.NewTimer(idleLimit)
+	defer idle.Stop()
 	var exited <-chan struct{}
 	if flight != nil {
 		exited = flight.done
 	}
+	asked := false
 	for {
 		ready, err := consoleExecutionReady(ctx, project, s, generation, flight)
+		if errors.Is(err, errExecutionProjectIdle) {
+			if !asked {
+				connectProjectWake(project, "")
+				asked = true
+			}
+			ready, err = false, nil
+		}
 		if err != nil || ready {
 			return err
 		}
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("target engine not ready: %w", ctx.Err())
+		case <-idle.C:
+			return fmt.Errorf("target engine not ready: no progress for %s", idleLimit)
 		case <-exited:
 			return fmt.Errorf("target engine exited before ready: %v", flight.err)
 		case <-changes:
+			idle.Reset(idleLimit)
 		}
 	}
 }
@@ -414,6 +427,9 @@ func consoleExecutionReady(ctx context.Context, project string, s *store.Store, 
 	return true, nil
 }
 
+// The host prepares the project once asked; the readiness wait asks and keeps waiting.
+var errExecutionProjectIdle = errors.New("project not prepared yet")
+
 func consoleExecutionProject(project string) error {
 	state, err := readEngineState()
 	if err != nil {
@@ -426,6 +442,9 @@ func consoleExecutionProject(project string) error {
 	for _, p := range projects {
 		if !sameProjectPath(p.Path, project) {
 			continue
+		}
+		if p.Status == "idle" || p.Status == "preparing" {
+			return errExecutionProjectIdle
 		}
 		if p.Status != "running" {
 			return &consoleExecutionSupportError{p.Reason}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { t } from '../../app/language';
 import { useAddress } from '../../app/navigation';
 import { taskDetailHref } from '../detail/navigation';
@@ -13,6 +13,7 @@ import { TaskCompose } from '../detail/TaskCompose';
 import { stageName, taskLabel, taskStatus } from '../detail/labels';
 import type { ExecutionControl } from '../detail/types';
 import type { TaskRow } from '../detail/useTaskDetail';
+import { useHistoryClock } from '../history/query';
 
 /** Stable dependency order, with server sequence deciding otherwise independent Tasks. */
 export function dependencyOrder(tasks: readonly TaskRow[]) {
@@ -26,13 +27,8 @@ export function dependencyOrder(tasks: readonly TaskRow[]) {
   return result;
 }
 function useVisibleNow(active: boolean) {
-  const visible = useDataSelector(state => state.visible), [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!visible || !active) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, [visible, active]);
-  return now;
+  // Shared clock refreshes on re-entry, so Tasks finished while hidden never read as "N분 후".
+  return useHistoryClock(useDataSelector(state => state.visible) && active);
 }
 function RecentLog({ task, active }: { task: TaskRow; active: boolean }) {
   const visible = useDataSelector(state => state.visible);

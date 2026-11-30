@@ -33,6 +33,37 @@ type settingsReader struct {
 	retrieval   *config.Retrieval
 	ignored     ignoredKeyLog
 	afterRead   func() // test hook: a save between reading and parsing
+	catalogs    map[string]catalogResult
+}
+
+type catalogResult struct {
+	windows map[string]int
+	err     error
+}
+
+// liveWindows fetches each provider's model list once and every project shares it; a settings or account change clears it.
+// ponytail: a replaced key on an already-available provider keeps the cached result until restart; the context table covers it.
+func (r *settingsReader) liveWindows(ctx context.Context) func(string) (map[string]int, error) {
+	fetch := liveRoleWindows(ctx, func(name string) (*codex.Client, error) { return r.client(ctx, name) })
+	return func(provider string) (map[string]int, error) {
+		r.cacheMu.Lock()
+		got, ok := r.catalogs[provider]
+		r.cacheMu.Unlock()
+		if ok {
+			return got.windows, got.err
+		}
+		windows, err := fetch(provider)
+		if ctx.Err() != nil {
+			return windows, err
+		}
+		r.cacheMu.Lock()
+		if r.catalogs == nil {
+			r.catalogs = map[string]catalogResult{}
+		}
+		r.catalogs[provider] = catalogResult{windows, err}
+		r.cacheMu.Unlock()
+		return windows, err
+	}
 }
 
 // ignoredKeyLog warns about ignored settings keys once per file content; the host shares it across projects.
@@ -98,12 +129,15 @@ func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, e
 		return r.current, r.version, nil
 	}
 	r.last, r.providers = hash, available
+	r.cacheMu.Lock()
+	r.catalogs = nil
+	r.cacheMu.Unlock()
 	cfg, err := config.ParseWith(r.path, []byte("{}"), shared)
 	r.ignored.note(r.path, shared, cfg.Ignored.Home)
 	if err != nil {
 		return r.current, r.version, err
 	}
-	roles, err := runRoles(ctx, cfg.Roles, cfg.Models, available, liveRoleWindows(ctx, func(name string) (*codex.Client, error) { return r.client(ctx, name) }), r.logger)
+	roles, err := runRoles(ctx, cfg.Roles, cfg.Models, available, r.liveWindows(ctx), r.logger)
 	if err != nil {
 		return r.current, r.version, err
 	}
