@@ -143,6 +143,8 @@ it('keeps collapsed attention and brand unread/choices badges on auxiliary direc
     if (path === '/api/design') return new Response(JSON.stringify({ projects: [{ id: 'A' }, { id: 'B' }], chats: [
       { project: 'A', id: 7, goal: 'g', title: 'G', pending_choice: 1, asks: 2 }, { project: 'B', id: 7, title: 'B', asks: 1 },
     ] }));
+    if (path.startsWith('/api/project-board?finished=1')) return new Response(JSON.stringify({ goals: [] }));
+    if (path.startsWith('/api/project-done?')) return new Response(JSON.stringify({ groups: [], total: 0, page: 1, projects: [{ id: 'A' }] }));
     throw new Error(`unexpected read: ${path}`);
   });
   f.seed('A', { finished: { rev: 'many', goals: 99 }, design_unread: { '7': 4 }, design_choices: [7],
@@ -159,7 +161,10 @@ it('keeps collapsed attention and brand unread/choices badges on auxiliary direc
   act(() => f.store.rows({ source: 'B', inbox: [{ kind: 'failure_choice', goal: 'g' }] }));
   await waitFor(() => expect(screen.getByRole('link', { name: '답이 필요함 3' })).toBeTruthy());
   expect(screen.getByRole('link', { name: '받은편지함 3' })).toBeTruthy();
-  expect(calls.every(path => path === '/api/design' || path === '/api/projects' || path === '/api/quotas')).toBe(true);
+  expect(calls.every(path => path === '/api/design' || path === '/api/projects' || path === '/api/quotas'
+    || path.startsWith('/api/project-board?finished=1') || path.startsWith('/api/project-done?'))).toBe(true);
+  expect(calls.filter(path => path.startsWith('/api/project-board?finished=1'))).toHaveLength(1);
+  expect(calls.filter(path => path.startsWith('/api/project-done?'))).toHaveLength(1);
   expect(calls.filter(path => path === '/api/quotas')).toHaveLength(1);
   expect(calls.filter(path => path === '/api/design')).toHaveLength(3);
   hook.unmount();

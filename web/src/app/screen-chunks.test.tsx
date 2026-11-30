@@ -176,15 +176,16 @@ describe('lazy screen loading and idle preloading', () => {
     });
 
     // Navigating to a preloaded screen renders in the same commit with zero loading fallback.
+    const stage = container.querySelector<HTMLElement>('.shell-stage')!;
     let sawLoading = false;
     const observer = new MutationObserver(() => {
-      if (container.textContent?.includes('불러오는 중')) sawLoading = true;
+      if (stage.textContent?.includes('불러오는 중')) sawLoading = true;
     });
-    observer.observe(container, { childList: true, subtree: true, characterData: true });
+    observer.observe(stage, { childList: true, subtree: true, characterData: true });
     try {
       act(() => go('/beta'));
       expect(screen.getByRole('heading', { name: 'Beta loaded' })).toBeTruthy();
-      expect(screen.queryByText('불러오는 중')).toBeNull();
+      expect(within(stage).queryByText('불러오는 중')).toBeNull();
       expect(sawLoading).toBe(false);
     } finally {
       observer.disconnect();

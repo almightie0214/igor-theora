@@ -65,18 +65,31 @@ it('excludes hidden regions from keyboard traversal and restores their controls 
   await user.tab(); expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Outside' }));
 });
 
-it('only moves focus when its own list, area or Back control becomes hidden', async () => {
+it('omits the list column on desktop and only moves focus when its own phone list, area or Back control disappears', async () => {
   window.innerWidth = 900; render(<Fixture initialList={false} />); const user = userEvent.setup();
-  const opener = screen.getByRole('button', { name: 'Second' }); await user.click(opener);
-  await resize(390); expect(document.activeElement).toBe(screen.getByRole('region', { name: '진행' }));
-  const back = screen.getByRole('button', { name: '뒤로' }); back.focus();
-  await resize(900); expect(document.activeElement).toBe(screen.getByRole('region', { name: '진행' }));
+  expect(screen.queryByRole('region', { name: 'Goal 목록' })).toBeNull();
   const input = screen.getByRole('textbox') as HTMLInputElement; await user.click(input);
   input.setSelectionRange(1, 3); input.scrollLeft = 40;
   let focuses = 0; input.addEventListener('focus', () => { focuses++; });
+  await resize(390);
+  expect(document.activeElement).toBe(input);
+  const back = screen.getByRole('button', { name: '뒤로' }); back.focus();
+  await resize(900); expect(document.activeElement).toBe(screen.getByRole('region', { name: '진행' }));
+  await user.click(input);
+  input.setSelectionRange(1, 3); input.scrollLeft = 40;
+  focuses = 0;
   await resize(390); await resize(900);
   expect(document.activeElement).toBe(input); expect(focuses).toBe(0);
   expect([input.selectionStart, input.selectionEnd, input.scrollLeft]).toEqual([1, 3, 40]);
+
+  // Widening from the focused phone list hands focus to the workspace area rather than body.
+  await resize(390);
+  await user.click(screen.getByRole('button', { name: '뒤로' }));
+  const opener = screen.getByRole('button', { name: 'First' });
+  opener.focus();
+  await resize(900);
+  expect(screen.queryByRole('region', { name: 'Goal 목록' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: '진행' }));
 });
 
 it('returns focus from a disappearing area to the visible list even without an opener', async () => {

@@ -1,5 +1,7 @@
 const boardViews = ['status', 'goals', 'graph'] as const;
 export type BoardView = typeof boardViews[number];
+const workspaceGroups = ['attention', 'active', 'designing', 'recent', 'unresolved'] as const;
+export type WorkspaceGroup = typeof workspaceGroups[number];
 export type ListScreen = 'tasks' | 'done' | 'decisions';
 const taskPath = /^\/task\/(G-[1-9]\d*)\/(T-[1-9]\d*)$/;
 const designPrefix = '/design/';
@@ -10,6 +12,10 @@ const settingsAnyPath = /^\/settings\/[^/]+$/;
 
 export function boardView(value: string | null): BoardView | undefined {
   return boardViews.find(view => view === value);
+}
+
+export function workspaceGroup(value: string | null): WorkspaceGroup | undefined {
+  return workspaceGroups.find(group => group === value);
 }
 
 function positiveInt64(digits: string): string {
@@ -92,9 +98,12 @@ export function readAddress(url: URL, context: AddressContext = {}) {
   const matchPath = path ?? '';
   const [, goal = '', taskId = ''] = taskPath.exec(matchPath) ?? [];
   const list = listScreen(matchPath, Boolean(taskId), query.get('from'), query.has('view'));
+  const group = matchPath === '/' && !list && !query.has('notice')
+    ? workspaceGroup(query.get('group'))
+    : undefined;
   const run = query.get('run') ?? '';
   return {
-    url, path, query, goal, taskId, list, chatId,
+    url, path, query, goal, taskId, list, group, chatId,
     project: projectSelection(path, list, query, context),
     legacyScreen: legacyScreen(matchPath, chatId, list),
     reportId: reportPath.exec(matchPath)?.[1] ?? '',

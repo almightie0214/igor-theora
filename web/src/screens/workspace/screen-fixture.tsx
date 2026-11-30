@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import styles from './layout.css?raw';
 import { readFixture } from './test-harness';
 import { WorkspaceScreen } from './WorkspaceScreen';
+import { Shell } from '../../shell/Shell';
 import type { DesignDetail } from './details';
 import type { TaskRow } from '../detail/useTaskDetail';
 import type { Row } from '../../data';
@@ -48,7 +49,7 @@ export function screenFixture(settings: Record<string, unknown> = { roles: {}, m
   });
   f.seed('A', { goals: [goals['A/g'], goals['A/h']], tasks: [...tasks['A/g'], ...tasks['A/h']], execution: { available: true, generation: 1 } });
   f.seed('B', { goals: [goals['B/g']], tasks: tasks['B/g'], execution: { available: true, generation: 1 } });
-  function mount(children: ReactNode = <><WorkspaceScreen /></>) {
+  function mount(children: ReactNode = <Shell><WorkspaceScreen /></Shell>) {
     const mounted = render(<f.SummaryWrapper><style>{styles}</style>{children}</f.SummaryWrapper>);
     act(() => window.dispatchEvent(new Event('resize')));
     return mounted;

@@ -55,7 +55,7 @@ describe('Goal board integration', () => {
     const view = fixture([], { path, projects, seed: false });
     act(() => view.store.base({ sources: [{ project: 'A', current: true, after: 1, snapshot: {} },
       ...kind === 'partial-empty' ? [{ project: 'B', after: 1, snapshot: { tasks: [], goals: [], finished: { rev: 'empty', goals: 0 } } }] : []] }));
-    await screen.findByText(/Alpha: unavailable/);
+    await within(view.container.querySelector<HTMLElement>('.shell-stage')!).findByText(/Alpha: unavailable/);
     const body = within(grid());
     await waitFor(() => expect(body.queryByRole('status', { name: '불러오는 중' })).toBeNull());
     expect(body.getByText(kind === 'partial-empty' ? '일부 자료 미확인' : 'Goal 목록 미확인')).toBeTruthy();

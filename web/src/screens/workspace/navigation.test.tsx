@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { CurrentProjectContext, useNavigate } from '../../app/navigation';
 import { Button } from '../../parts/controls';
+import { useMedia } from '../../shell/environment';
 import { WorkspaceLayout } from './WorkspaceLayout';
 import { href, useSelection } from './navigation';
 import type { WorkspaceItem } from './types';
@@ -16,19 +17,21 @@ const items: WorkspaceItem[] = [
     chat: { id: 9, project: 'A', title: 'Unlinked' } },
 ];
 function Fixture({ rows = items, defaults = rows }: { rows?: readonly WorkspaceItem[]; defaults?: readonly WorkspaceItem[] }) {
-  const selection = useSelection(rows, defaults), navigate = useNavigate();
+  const selection = useSelection(rows, defaults), navigate = useNavigate(), phone = useMedia('(width < 760px)');
+  const listButtons = <>
+    {rows.map(item => <Button key={item.key} onPress={() => selection.select(item.target)}>{item.title}</Button>)}
+    <Button onPress={() => selection.select({ kind: 'new', project: selection.project })}>New</Button>
+  </>;
   return <>
     <Button onPress={() => navigate('/?project=A')}>Root A</Button>
     <Button onPress={() => navigate('/?project=B')}>Root B</Button>
     <Button onPress={() => navigate('/design/8?project=A')}>Linked</Button>
     <Button onPress={() => navigate('/?view=goals')}>Board</Button>
+    {!phone && <div aria-label="Sidebar picks">{listButtons}</div>}
     <output aria-label="selection">{JSON.stringify(selection.target ?? null)}</output>
     <output aria-label="pane">{selection.initialPane}</output>
     <output aria-label="project filter">{selection.project || 'all'}</output>
-    <WorkspaceLayout listVisible={selection.listVisible} onBack={selection.back} list={<>
-      {rows.map(item => <Button key={item.key} onPress={() => selection.select(item.target)}>{item.title}</Button>)}
-      <Button onPress={() => selection.select({ kind: 'new', project: selection.project })}>New</Button>
-    </>}><input aria-label="Compose" /></WorkspaceLayout>
+    <WorkspaceLayout listVisible={selection.listVisible} onBack={selection.back} list={listButtons}><input aria-label="Compose" /></WorkspaceLayout>
   </>;
 }
 const selected = () => JSON.parse(screen.getByLabelText('selection').textContent ?? 'null');

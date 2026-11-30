@@ -15,6 +15,7 @@ import { useHeaderInboxCount, useHeaderProjects, useHeaderRunningCount, useHeade
 import type { Project } from '../header/HeaderServices';
 import { Icon, SmallLabelButton } from '../parts/controls';
 import type { IconName } from '../parts/controls';
+import { SidebarGoalList } from '../screens/workspace/GoalList';
 import { href as workspaceHref } from '../screens/workspace/navigation';
 import { useWorkspaceAttentionCount } from '../screens/workspace/summary';
 import { layoutTarget } from './LayoutFocus';
@@ -332,6 +333,7 @@ export function SideNavigation({ address, compact, onCollapsedChange, onOpenGoal
       resizable={SIDEBAR_RESIZABLE}
     >
       <NavigationItems address={address} compact={compact} />
+      {!compact && <SidebarGoalList address={address} />}
     </SideNav>
   );
 }
@@ -355,6 +357,7 @@ export function MobileNavigation({ address, isOpen, onOpenChange, onOpenGoalImpo
         <SidebarProject address={address} onNavigate={close} />
         <SidebarActions address={address} compact={false} onNavigate={close} onOpenGoalImport={onOpenGoalImport} />
         <NavigationItems address={address} compact={false} onNavigate={close} />
+        {isOpen && <SidebarGoalList address={address} onNavigate={close} />}
       </div>
     </MobileNav>
   );

@@ -23,9 +23,19 @@ function fixture(fetcher?: Fetch, children?: ReactNode, application?: ReactNode,
   const api = new ApiClient(async (path, init) => {
     calls.push({ path, init });
     if (path === '/api/projects') return registryRead ? registryRead() : new Response(JSON.stringify({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] }));
-    // Each read gets its own Response; the workspace summary reads the design list once per attempt.
+    // Each read gets its own Response; the workspace summary and sidebar Goal list read independently per attempt.
     if (path === '/api/design' && init.method !== 'POST') return new Response(JSON.stringify({ chats: [], projects: [{ id: 'A' }, { id: 'B' }] }));
     if (path === '/api/quotas' && init.method !== 'POST') return Response.json([]);
+    if (init.method !== 'POST') {
+      const url = new URL(path, 'http://fixture.test');
+      if (url.pathname === '/api/project-board' && url.searchParams.get('finished') === '1') {
+        return new Response(JSON.stringify({ goals: [] }));
+      }
+      if (url.pathname === '/api/project-done') {
+        const project = url.searchParams.get('project') || 'A';
+        return new Response(JSON.stringify({ groups: [], total: 0, page: 1, projects: [{ id: project }] }));
+      }
+    }
     return fetcher ? fetcher(path, init) : new Response('{}');
   });
   const store = new ConsoleStore(api); store.base(base()); store.base(base('B')); store.setVisible(true);

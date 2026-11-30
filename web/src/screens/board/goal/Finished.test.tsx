@@ -6,14 +6,14 @@ import { fixture, language, task } from '../test-helpers';
 import type { BoardGoal } from '../model';
 
 beforeEach(() => language());
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); });
 const finished: BoardGoal[] = [
   { project: 'A', id: 'G-9', seq: 9, title: 'Finished goal', status: 'done', total: 2, done: 2 },
   { project: 'A', id: 'G-2', seq: 2, title: 'Closed goal', status: 'closed', total: 2, done: 1 },
 ];
 async function setup() {
   const requests = new Requests();
-  const view = fixture([], { path: '/tasks?project=A&view=goals', fetch: requests.fetch });
+  const view = fixture([], { path: '/tasks?project=A&view=goals', fetch: requests.fetch, sidebarCollapsed: true });
   act(() => view.store.rows({ source: 'A', finished: { rev: 'one', goals: 2, total: 4, done: 3 }, goals: [] }));
   await screen.findByRole('grid', { name: 'Goal별' });
   return { ...view, requests };
@@ -75,7 +75,7 @@ it('shows head failure without a retry loop and retries on re-expansion, preserv
   expect(screen.queryByRole('button', { name: /^끝난 Goal/ })).toBeNull();
 });
 it.each(['pending', 'failed', 'succeeded'] as const)('keeps %s project heads independent of a sibling finished band', async state => {
-  const requests = new Requests(), view = fixture([], { path: '/tasks?view=goals', fetch: requests.fetch });
+  const requests = new Requests(), view = fixture([], { path: '/tasks?view=goals', fetch: requests.fetch, sidebarCollapsed: true });
   act(() => {
     view.store.rows({ source: 'A', finished: { rev: 'A-one', goals: 1, total: 2, done: 2 } });
     view.store.rows({ source: 'B', finished: { rev: 'B-one', goals: 1, total: 2, done: 1 } });
@@ -185,7 +185,7 @@ it('counts finished statuses from summaries, loads only eligible heads for a fil
   expect([...table().querySelectorAll('.goal-board-title > a')].map(node => node.textContent)).toEqual(['Finished goal', 'Closed goal']);
 });
 it('keeps untouched Goal defaults when another group folds and an open Goal finishes', async () => {
-  const requests = new Requests(), view = fixture([task('live', { goal: 'G-9' })], { path: '/tasks?project=A&view=goals', fetch: requests.fetch });
+  const requests = new Requests(), view = fixture([task('live', { goal: 'G-9' })], { path: '/tasks?project=A&view=goals', fetch: requests.fetch, sidebarCollapsed: true });
   act(() => view.store.rows({ source: 'A', goals: [{ ...finished[0], status: 'open' },
     { id: 'G-5', seq: 5, title: 'Other', status: 'open', total: 0, done: 0 }] }));
   await screen.findByRole('grid', { name: 'Goal별' });

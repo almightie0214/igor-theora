@@ -8,16 +8,21 @@ import { useWorkspaceFinished } from './finished';
 import { workspaceModel } from './model';
 import { useRead } from './useRead';
 import { readConfirmed, unread } from './types';
-import type { DesignList, ReadState, SourceInfo, WorkspaceInput, WorkspaceModel } from './types';
+import type { DesignList, ReadState, SourceInfo, SourceReads, WorkspaceInput, WorkspaceModel } from './types';
 import { ComposeOwnerContext } from '../chat/compose/owner';
 
 const chatTables = ['design_chats', 'design_turns', 'design_drafts', 'runs', 'events', 'goals', 'tasks', 'projects'];
 const emptyRead = unread<DesignList>();
+const emptyFinished: Readonly<Record<string, SourceReads>> = {};
+const emptySourceList: readonly SourceInfo[] = [];
 const noopSubscribe = () => () => {};
 
-function sameRead(a: ReadState<DesignList>, b: ReadState<DesignList>) {
+function sameRead<T>(a: ReadState<T>, b: ReadState<T>) {
   return a === b || (a.phase === b.phase && a.fresh === b.fresh && a.confirmed === b.confirmed
     && a.error === b.error && a.errorKind === b.errorKind && a.data === b.data);
+}
+function sameSourceReads(a: SourceReads | undefined, b: SourceReads | undefined) {
+  return a === b || (Boolean(a && b) && sameRead(a!.heads, b!.heads) && sameRead(a!.history, b!.history));
 }
 function sameProjects(a: readonly SourceInfo[], b: readonly SourceInfo[]) {
   return a === b || (a.length === b.length && a.every((item, i) =>
@@ -76,6 +81,12 @@ class WorkspaceSummaryStore {
   private model: WorkspaceModel;
   private listeners = new Set<() => void>();
   private unsubscribe?: () => void;
+  private finished: Readonly<Record<string, SourceReads>> = emptyFinished;
+  private finishedListeners = new Set<() => void>();
+  private finishedScopes = new Map<number, string>();
+  private nextScopeId = 1;
+  private scopeListeners = new Set<() => void>();
+  private scopeKey = 'none';
 
   constructor(private store: ConsoleStore, projects: readonly SourceInfo[], registry: RegistryStatus) {
     this.projects = projects;
@@ -174,6 +185,60 @@ class WorkspaceSummaryStore {
     this.recompute();
     this.notify();
   }
+  subscribeFinished = (listener: () => void) => {
+    this.finishedListeners.add(listener);
+    return () => { this.finishedListeners.delete(listener); };
+  };
+  subscribeFinishedScopes = (listener: () => void) => {
+    this.scopeListeners.add(listener);
+    return () => { this.scopeListeners.delete(listener); };
+  };
+  getFinishedScopeKey = () => this.scopeKey;
+  registerFinishedScope(project: string) {
+    const id = this.nextScopeId++;
+    this.finishedScopes.set(id, project);
+    this.updateScopeKey();
+    return () => {
+      if (!this.finishedScopes.delete(id)) return;
+      this.updateScopeKey();
+    };
+  }
+  setFinished(next: Readonly<Record<string, SourceReads>>) {
+    const prevKeys = Object.keys(this.finished);
+    const nextKeys = Object.keys(next);
+    if (prevKeys.length === nextKeys.length && nextKeys.every(key => sameSourceReads(this.finished[key], next[key]))) {
+      return;
+    }
+    const merged: Record<string, SourceReads> = {};
+    for (const key of nextKeys) {
+      merged[key] = sameSourceReads(this.finished[key], next[key]) ? this.finished[key] : next[key];
+    }
+    this.finished = merged;
+    this.finishedListeners.forEach(listener => listener());
+  }
+  selectFinished(project: string): () => Readonly<Record<string, SourceReads>> {
+    if (!project) return () => this.finished;
+    let lastEntry: SourceReads | undefined;
+    let cached: Readonly<Record<string, SourceReads>> = emptyFinished;
+    return () => {
+      const entry = this.finished[project];
+      if (entry !== lastEntry) {
+        lastEntry = entry;
+        cached = entry ? { [project]: entry } : emptyFinished;
+      }
+      return cached;
+    };
+  }
+  private updateScopeKey() {
+    let next = 'none';
+    if (this.finishedScopes.size > 0) {
+      const values = [...this.finishedScopes.values()];
+      next = values.includes('') ? 'all' : JSON.stringify([...new Set(values)].sort());
+    }
+    if (next === this.scopeKey) return;
+    this.scopeKey = next;
+    this.scopeListeners.forEach(listener => listener());
+  }
   private storeChanged(state: ConsoleState) {
     if (state.visible !== this.visible || state.currentProject !== this.currentProject
       || state.primaryStreamError !== this.primaryStreamError || state.streamErrors !== this.streamErrors) return true;
@@ -242,8 +307,29 @@ function SummarySync({ summary, projects, registryPending, registryError, regist
   return null;
 }
 
-/** Shell lifetime, not workspace-screen lifetime: auxiliary routes see the same obligations.
- * The shell only reads the chat list; heads/history belong to the visible list. */
+function FinishedSync({ summary, projects }: {
+  summary: WorkspaceSummaryStore; projects: readonly SourceInfo[];
+}) {
+  const scopeKey = useSyncExternalStore(
+    summary.subscribeFinishedScopes,
+    summary.getFinishedScopeKey,
+    summary.getFinishedScopeKey,
+  );
+  const wanted = useMemo(() => {
+    if (scopeKey === 'none') return emptySourceList;
+    if (scopeKey === 'all') return projects;
+    const allowed = new Set(JSON.parse(scopeKey) as string[]);
+    return projects.filter(project => allowed.has(project.id));
+  }, [projects, scopeKey]);
+  const finished = useWorkspaceFinished(wanted);
+  useLayoutEffect(() => {
+    summary.setFinished(finished);
+  }, [summary, finished]);
+  return null;
+}
+
+/** Shell lifetime, not workspace-screen lifetime: auxiliary routes and sidebar share
+ * the same summary and finished-Goal reads without repeating requests on route switches. */
 export function WorkspaceSummaryProvider({
   projects, registryPending = false, registryError = '', registryPartial = false, children,
 }: {
@@ -256,6 +342,7 @@ export function WorkspaceSummaryProvider({
   return <SummaryContext value={summary}>
     <SummarySync summary={summary} projects={projects} registryPending={registryPending}
       registryError={registryError} registryPartial={registryPartial} />
+    <FinishedSync summary={summary} projects={projects} />
     {children}
   </SummaryContext>;
 }
@@ -288,11 +375,13 @@ export function useWorkspaceSummary(project = '') {
   const read = useMemo(() => (project ? summary.selectModel(project) : summary.getModel), [summary, project]);
   return useSyncExternalStore(summary.subscribe, read, read);
 }
-/** The visible list requests bounded history/heads; the shell never activates them offscreen. */
+/** Shared list model with scoped finished-Goal reads owned by WorkspaceSummaryProvider. */
 export function useWorkspaceList(project = '') {
   const summary = useSummaryStore();
-  const read = useMemo(() => summary.selectInput(project), [summary, project]);
-  const input = useSyncExternalStore(summary.subscribe, read, read);
-  const finished = useWorkspaceFinished(input.projects);
+  useLayoutEffect(() => summary.registerFinishedScope(project), [summary, project]);
+  const readInput = useMemo(() => summary.selectInput(project), [summary, project]);
+  const readFinished = useMemo(() => summary.selectFinished(project), [summary, project]);
+  const input = useSyncExternalStore(summary.subscribe, readInput, readInput);
+  const finished = useSyncExternalStore(summary.subscribeFinished, readFinished, readFinished);
   return useMemo(() => workspaceModel({ ...input, project, finished }), [input, project, finished]);
 }

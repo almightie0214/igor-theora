@@ -45,5 +45,8 @@
   "Goal 진행률": "Goal completion",
   "Task 답을 입력 {0}로 접수했습니다. 실제 구현 반영이나 Task 성공을 뜻하지 않습니다.": "The Task answer was received as input {0}. This does not mean it has been implemented or the Task succeeded.",
   "대화 · 답이 필요함": "Conversation · needs an answer",
-  "일부 자료 미확인": "Some data is unconfirmed"
+  "일부 자료 미확인": "Some data is unconfirmed",
+  "{0}개 더 보기": "Show {0} more",
+  "번호·제목 찾기": "Search by number or title",
+  "일치하는 항목이 없습니다.": "No matching items."
 }

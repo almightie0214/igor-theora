@@ -43,7 +43,8 @@ test('opens the built console with fixture language and no CSP, network or conso
   const workspace = page.getByRole('main', { name: 'Goal 작업 공간', exact: true });
   await expect(workspace).toBeVisible();
   await expect(page.locator('#root [data-astryx-theme="neutral"]')).toHaveCount(1);
-  await expect(workspace.getByRole('region', { name: 'Goal 목록', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: '탐색', exact: true }).getByRole('region', { name: 'Goal 목록', exact: true })).toBeVisible();
+  await expect(workspace.getByRole('region', { name: 'Goal 목록', exact: true })).toHaveCount(0);
   await expect(page.locator('#root > [role="status"]')).toHaveCount(0);
   await expect(page).toHaveTitle('Theora · 로컬 콘솔');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ko');

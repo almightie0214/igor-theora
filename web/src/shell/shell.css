@@ -41,6 +41,10 @@
 .shell-sidebar-actions { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
 .shell-sidebar-actions[data-compact=true] { justify-content: center; }
 .shell-drawer-body { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.shell-goal-list { min-width: 0; margin-top: var(--sp-1); border-top: 1px solid var(--p-side-line); }
+.shell-goal-list .workspace-choice.control-button { background: transparent; padding-inline: var(--sp-2); }
+.shell-goal-list .workspace-choice.control-button[aria-current=true] { background: var(--p-nav-on-bg); outline-color: var(--p-nav-on-line); }
+.shell-goal-list .workspace-group, .shell-goal-list .workspace-more, .shell-goal-list .workspace-history { padding-inline: var(--sp-2); }
 .console-shell[data-compact=true] .astryx-side-nav > div { padding-inline: var(--sp-1); }
 .console-shell[data-compact=true] .astryx-side-nav-section { width: 100%; }
 .console-shell[data-compact=true] .astryx-side-nav-section > div { align-items: center; }

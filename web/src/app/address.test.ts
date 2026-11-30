@@ -80,4 +80,24 @@ describe('legacy addresses', () => {
     expect(detail.doneView).toBe('tasks');
     expect(detail.query.toString()).toBe('view=tasks&page=5&source=Beta&from=done');
   });
+
+  it.each<[string, string | undefined]>([
+    ['/?group=attention', 'attention'],
+    ['/?group=active&project=Alpha', 'active'],
+    ['/?group=designing', 'designing'],
+    ['/?group=recent', 'recent'],
+    ['/?group=unresolved', 'unresolved'],
+    ['/?group=unknown', undefined],
+    ['/?view=status&group=active', undefined],
+    ['/?notice=n1&group=active', undefined],
+    ['/tasks?group=active', undefined],
+    ['/goal/G-1?group=active', undefined],
+  ])('parses workspace group query for %s as %s', (path, expected) => {
+    const address = read(path);
+    expect(address.group).toBe(expected);
+    if (expected) {
+      expect(address.list).toBeUndefined();
+      expect(address.legacyScreen).toBeUndefined();
+    }
+  });
 });

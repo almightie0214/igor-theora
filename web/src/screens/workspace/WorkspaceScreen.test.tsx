@@ -3,6 +3,7 @@ import { CurrentProjectContext } from '../../app/navigation';
 import { ApiClient, ConsoleDataProvider, ConsoleEvents, ConsoleStore } from '../../data';
 import { Requests, Stream, VisibilityState } from '../../data/test-helpers';
 import { HeaderServices } from '../../header/HeaderServices';
+import { Shell } from '../../shell/Shell';
 import { ExecutionProvider } from '../detail/ExecutionControls';
 import { WorkspaceScreen } from './WorkspaceScreen';
 import userEvent from '@testing-library/user-event';
@@ -138,7 +139,7 @@ it('shows arrived rows with loading while other sources are pending, warns on SS
   const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
   const stop = events.start();
   const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
-    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+    <ExecutionProvider><Shell><WorkspaceScreen /></Shell></ExecutionProvider>
   </HeaderServices></ConsoleDataProvider>);
   const list = () => within(screen.getByRole('region', { name: 'Goal 목록' }));
 
@@ -213,7 +214,7 @@ it('keeps the failure warning without flashing loading while failed /api/design 
   const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
   const stop = events.start();
   const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
-    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+    <ExecutionProvider><Shell><WorkspaceScreen /></Shell></ExecutionProvider>
   </HeaderServices></ConsoleDataProvider>);
   const list = () => within(screen.getByRole('region', { name: 'Goal 목록' }));
 
@@ -279,7 +280,7 @@ it('clears loading and shows empty for an unregistered ?project= filter once fir
   const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
   const stop = events.start();
   const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
-    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+    <ExecutionProvider><Shell><WorkspaceScreen /></Shell></ExecutionProvider>
   </HeaderServices></ConsoleDataProvider>);
   const list = () => within(screen.getByRole('region', { name: 'Goal 목록' }));
 
@@ -315,7 +316,7 @@ it.each(['/', '/?project=A'])('shows only loading before first base when /api/pr
   const events = new ConsoleEvents(store, url => { const stream = new Stream(url); streams.push(stream); return stream; }, visibility);
   const stop = events.start();
   const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
-    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+    <ExecutionProvider><Shell><WorkspaceScreen /></Shell></ExecutionProvider>
   </HeaderServices></ConsoleDataProvider>);
   const list = () => within(screen.getByRole('region', { name: 'Goal 목록' }));
 
@@ -378,7 +379,7 @@ it('shows project prefixes from /api/projects (HeaderServices) in Goal list and 
   const otherTask = { ...task('dep', 'h', 'A'), seq: 7, goal_seq: 2, status: 'running' as const };
   const goalATasks = [sameGoalDep, runningRow, pendingSame, pendingOther];
   const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
-    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+    <ExecutionProvider><Shell><WorkspaceScreen /></Shell></ExecutionProvider>
   </HeaderServices></ConsoleDataProvider>);
 
   // Server SSE base snapshot.project never includes prefix; prefixes come from /api/projects.
@@ -448,7 +449,7 @@ it('uses project prefixes from /api/design and /api/project-done when /api/proje
   const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
   const stop = events.start();
   const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
-    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+    <ExecutionProvider><Shell><WorkspaceScreen /></Shell></ExecutionProvider>
   </HeaderServices></ConsoleDataProvider>);
 
   act(() => streams[0].emit('base', { sources: [{ project: 'A', current: true, after: 1, snapshot: {
@@ -530,16 +531,21 @@ it('shows unread counts and a single answering/error status icon on unlinked cha
   expect(within(choiceBtn).queryByRole('img', { name: '답하는 중' })).toBeNull();
   expect(within(choiceBtn).queryByRole('img', { name: '오류' })).toBeNull();
 
-  // A paused queue whose latest turn failed (pending=true, running=false, error!=empty) shows error triangle, not spinner.
-  const failedQueueBtn = await row('Queued after failed turn chat');
-  expect(within(failedQueueBtn).getByRole('img', { name: '오류' })).toBeTruthy();
-  expect(within(failedQueueBtn).queryByRole('img', { name: '답하는 중' })).toBeNull();
-  expect(within(failedQueueBtn).getByRole('img', { name: '읽지 않은 답 1개' }).textContent).toBe('1');
+  // Remaining designing chats beyond the 5-row cap open in the full group table with the same status icons.
+  await userEvent.setup().click(list.getByRole('link', { name: '2개 더 보기' }));
+  const groupGrid = await screen.findByRole('grid', { name: '설계 중' });
+  const tableRow = (title: string) => within(groupGrid).getByText(title).closest('tr')!;
 
-  const quietBtn = await row('Quiet chat');
-  expect(within(quietBtn).queryByRole('img')).toBeNull();
-  expect(quietBtn.textContent).not.toContain('hidden preview');
-  expect(quietBtn.querySelector('time')).toBeNull();
+  // A paused queue whose latest turn failed (pending=true, running=false, error!=empty) shows error triangle, not spinner.
+  const failedQueueRow = tableRow('Queued after failed turn chat');
+  expect(within(failedQueueRow).getByRole('img', { name: '오류' })).toBeTruthy();
+  expect(within(failedQueueRow).queryByRole('img', { name: '답하는 중' })).toBeNull();
+  expect(within(failedQueueRow).getByRole('img', { name: '읽지 않은 답 1개' }).textContent).toBe('1');
+
+  const quietRow = tableRow('Quiet chat');
+  expect(within(quietRow).queryByRole('img')).toBeNull();
+  expect(quietRow.textContent).not.toContain('hidden preview');
+  expect(quietRow.querySelector('time')).toBeNull();
 });
 
 it('shows registry failure instead of permanent loading in single-project view when /api/design omits the selected source', async () => {
@@ -549,7 +555,7 @@ it('shows registry failure instead of permanent loading in single-project view w
   const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
   const stop = events.start();
   const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
-    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+    <ExecutionProvider><Shell><WorkspaceScreen /></Shell></ExecutionProvider>
   </HeaderServices></ConsoleDataProvider>);
   const list = () => within(screen.getByRole('region', { name: 'Goal 목록' }));
 
@@ -600,7 +606,7 @@ it('identifies registry and failed sources in the list warning, clears on recove
   const events = new ConsoleEvents(store, path => { const stream = new Stream(path); streams.push(stream); return stream; }, visibility);
   const stop = events.start();
   const mounted = render(<ConsoleDataProvider store={store} events={events}><HeaderServices>
-    <ExecutionProvider><WorkspaceScreen /></ExecutionProvider>
+    <ExecutionProvider><Shell><WorkspaceScreen /></Shell></ExecutionProvider>
   </HeaderServices></ConsoleDataProvider>);
   const list = () => within(screen.getByRole('region', { name: 'Goal 목록' }));
 

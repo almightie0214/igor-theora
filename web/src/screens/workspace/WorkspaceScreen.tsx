@@ -5,7 +5,6 @@ import { t } from '../../app/language';
 import { ReloadActivity } from '../../header/ReloadBoundary';
 import { useMedia } from '../../shell/environment';
 import { useDataSelector } from '../../data';
-import { Callout } from '../../parts/surfaces';
 import { mergeProjectPrefixes } from '../board/model';
 import type { ProjectPrefix } from '../board/model';
 import { WorkspaceDetail } from '../detail/WorkspaceDetail';
@@ -16,6 +15,7 @@ import { useGoalTasks } from '../chat/useGoalTasks';
 import { DraftPane } from './DraftPane';
 import { GoalList, displayedItems } from './GoalList';
 import { GoalImport } from './GoalImport';
+import { GroupTable } from './GroupTable';
 import { ProgressPane } from './ProgressPane';
 import { ResponsivePanes } from './ResponsivePanes';
 import { WorkspaceLayout } from './WorkspaceLayout';
@@ -82,21 +82,25 @@ type AreaEntry = { key: string; target: Target; address: Address };
 function WorkspaceContent({ address }: { address: Address }) {
   const [entries, setEntries] = useState<AreaEntry[]>([]);
   const { currentProject, model, projects, selection, identities, resolvingChat, chats } = useWorkspace(address, entries);
-  const target = resolvingChat ? undefined : selection.target, key = target ? target.kind === 'new' ? `new:${target.project}` : targetKey(target) : '';
+  const target = address.group || resolvingChat ? undefined : selection.target;
+  const key = target ? target.kind === 'new' ? `new:${target.project}` : targetKey(target) : '';
   const current = entries.find(entry => entry.key === key);
   if (target && current?.address.url.href !== address.url.href) {
     setEntries([...entries.filter(entry => entry.key !== key), { key, target, address }]);
   }
-  return <WorkspaceLayout listVisible={selection.listVisible} onBack={selection.back} list={<>
-    {model.failed && <Callout kind="warning">{t('일부 자료 미확인')}{model.failureDetail ? ` · ${model.failureDetail}` : ''}</Callout>}
-    <GoalList model={model} current={key} select={item => selection.select(item.target)}
+  return <WorkspaceLayout listVisible={selection.listVisible} onBack={selection.back} list={
+    <GoalList model={model} project={address.project} current={key} select={item => selection.select(item.target)}
       importCard={<GoalImport project={selection.project} />}
       create={() => selection.select({ kind: 'new', project: selection.project || currentProject })} />
-  </>}>
-    {resolvingChat && <p role="status">{t('불러오는 중…')}</p>}
-    {entries.map(entry => <ReloadActivity key={entry.key} mode={entry.key === key ? 'visible' : 'hidden'}>
+  }>
+    {address.group && (
+      <GroupTable group={address.group} model={model} project={address.project}
+        onSelect={item => selection.select(item.target)} />
+    )}
+    {!address.group && resolvingChat && <p role="status">{t('불러오는 중…')}</p>}
+    {entries.map(entry => <ReloadActivity key={entry.key} mode={!address.group && entry.key === key ? 'visible' : 'hidden'}>
       <WorkspaceArea target={entry.target} address={entry.key === key ? address : entry.address}
-        current={entry.key === key} listVisible={selection.listVisible} projects={projects}
+        current={!address.group && entry.key === key} listVisible={selection.listVisible} projects={projects}
         item={identities.find(item => item.key === entry.key)} chats={chats} />
     </ReloadActivity>)}
   </WorkspaceLayout>;

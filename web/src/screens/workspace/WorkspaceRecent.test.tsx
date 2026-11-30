@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it } from 'vitest';
+import { Shell } from '../../shell/Shell';
 import { WorkspaceScreen } from './WorkspaceScreen';
 import { readFixture } from './test-harness';
 import { targetKey } from './types';
@@ -13,7 +14,7 @@ function recentFixture() {
     activity_at: new Date(Date.UTC(2026, 0, goal.seq)).toISOString() }));
   f.seed('A', { goals: [], tasks: [], finished: { rev: 'hundred', goals: goals.length } });
   const request = (prefix: string) => f.requests.calls.find(call => call.path.startsWith(prefix))!;
-  const mount = () => render(<WorkspaceScreen />, { wrapper: f.SummaryWrapper });
+  const mount = () => render(<Shell><WorkspaceScreen /></Shell>, { wrapper: f.SummaryWrapper });
   const list = () => within(screen.getByRole('region', { name: 'Goal 목록' }));
   const replyLists = async (attention = false) => act(async () => {
     request('/api/design').reply({ projects: [{ id: 'A' }, { id: 'B' }], chats: attention

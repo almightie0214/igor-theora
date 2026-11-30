@@ -1,6 +1,6 @@
 .workspace-layout {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
   min-height: 0;
   min-width: 0;
@@ -10,7 +10,7 @@
   min-height: 0;
   min-width: 0;
 }
-.workspace-list { overflow: auto; border-right: 1px solid var(--line); }
+.workspace-list { overflow: auto; }
 .workspace-area { display: flex; flex-direction: column; overflow: hidden; }
 .workspace-panes-boundary { display: flex; flex: 1; overflow: hidden; }
 .workspace-panes { display: flex; flex: 1; flex-direction: column; overflow: hidden; }
@@ -20,7 +20,3 @@
 .workspace-panes[data-wide] > .workspace-pane:last-child { border-left: 1px solid var(--line); }
 .workspace-layout [hidden] { display: none; }
 .workspace-panes-boundary [hidden] { display: none; }
-@media (width < 760px) {
-  .workspace-layout { grid-template-columns: minmax(0, 1fr); }
-  .workspace-list { border-right: 0; }
-}

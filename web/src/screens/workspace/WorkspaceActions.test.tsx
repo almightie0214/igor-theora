@@ -123,7 +123,7 @@ it('keeps reserved engine Goals readable without exposing execution or destructi
   f.seed('B', { goals: [f.goals[`B/${id}`]], tasks: f.tasks[`B/${id}`] }); f.mount();
   await screen.findByRole('button', { name: `B ${id} t` });
   await userEvent.setup().click(screen.getByRole('button', { name: 'Goal 메뉴' }));
-  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Goal 카드 보기']);
+  expect(within(screen.getByRole('menu', { name: 'Goal 메뉴' })).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Goal 카드 보기']);
   expect(f.writes.calls).toHaveLength(0);
 });
 

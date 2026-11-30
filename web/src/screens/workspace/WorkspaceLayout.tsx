@@ -11,23 +11,31 @@ type FocusProps = {
   onHiddenFocus: (previous: HTMLElement) => void;
 };
 
-/** Capture before React hides a subtree: native blur may already have happened by layout effects. */
+type FocusSnapshot = { active: Element | null; contained: boolean };
+
+/** Capture before React hides or removes a subtree: native blur may already have happened by layout effects. */
 export class WorkspaceFocusBoundary extends Component<FocusProps> {
   private root = createRef<HTMLDivElement>();
-  getSnapshotBeforeUpdate() { return document.activeElement; }
-  componentDidUpdate(_props: FocusProps, _state: unknown, previous: Element | null) {
+  getSnapshotBeforeUpdate(): FocusSnapshot {
+    const active = document.activeElement;
+    return { active, contained: Boolean(active && this.root.current?.contains(active)) };
+  }
+  componentDidUpdate(_props: FocusProps, _state: unknown, snapshot: FocusSnapshot) {
     const root = this.root.current;
+    const previous = snapshot.active;
     if (!root || root.closest('[hidden],[inert]') || !(previous instanceof HTMLElement)) return;
     const active = document.activeElement;
     // A nested focus owner may already have handed focus to a visible target.
     if (active instanceof HTMLElement && active !== document.body && active !== previous && focusReady(active)) return;
-    if (root.contains(previous) && previous.closest('[hidden],[inert]')) this.props.onHiddenFocus(previous);
+    const hidden = root.contains(previous) && Boolean(previous.closest('[hidden],[inert]'));
+    const removed = snapshot.contained && !previous.isConnected;
+    if (hidden || removed) this.props.onHiddenFocus(previous);
   }
   render() { return <div ref={this.root} className={this.props.className}>{this.props.children}</div>; }
 }
 
 export type WorkspaceLayoutProps = {
-  list: ReactNode; children: ReactNode;
+  list?: ReactNode; children: ReactNode;
   /** No target (including an explicit Back) shows the phone list. */
   listVisible: boolean; onBack: () => void;
 };
@@ -48,6 +56,12 @@ export function WorkspaceLayout({ list, children, listVisible, onBack }: Workspa
     }
   }, [phone, listVisible]);
   function handoff(previous: HTMLElement) {
+    if (!phone) {
+      if (!previous.isConnected || previous === backRef.current) {
+        areaRef.current?.focus({ preventScroll: true });
+      }
+      return;
+    }
     if (hideList && listRef.current?.contains(previous)) {
       opener.current = previous;
       areaRef.current?.focus({ preventScroll: true });
@@ -55,13 +69,13 @@ export function WorkspaceLayout({ list, children, listVisible, onBack }: Workspa
       const saved = opener.current;
       const destination = listRef.current?.contains(saved) ? saved : listRef.current;
       destination?.focus({ preventScroll: true });
-    } else if (!phone && previous === backRef.current) {
-      areaRef.current?.focus({ preventScroll: true });
     }
   }
   return <WorkspaceFocusBoundary className="workspace-layout" onHiddenFocus={handoff}>
-    <div ref={listRef} className="workspace-list" role="region" aria-label={t('Goal 목록')}
-      tabIndex={-1} hidden={hideList} inert={hideList}>{list}</div>
+    {phone && (
+      <div ref={listRef} className="workspace-list" role="region" aria-label={t('Goal 목록')}
+        tabIndex={-1} hidden={hideList} inert={hideList}>{list}</div>
+    )}
     <div ref={areaRef} className="workspace-area" role="region" aria-label={t('진행')}
       tabIndex={-1} hidden={hideArea} inert={hideArea}>
       <div hidden={!phone} inert={!phone} className="workspace-back">

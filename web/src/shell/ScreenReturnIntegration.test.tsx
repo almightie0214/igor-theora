@@ -64,7 +64,7 @@ it.each(['exact', 'removed', 'empty'] as const)('returns once through real board
     await userEvent.setup().click(opener);
     await screen.findByRole('heading', { name: 'A g' });
     // The second screen owns focus while the first Activity is disconnected.
-    const workspaceOpener = within(screen.getByRole('region', { name: 'Goal 목록' })).getByRole('button', { name: /A g/ });
+    const workspaceOpener = within(screen.getByRole('region', { name: 'Goal 진행' })).getByRole('button', { name: 'A g t' });
     workspaceOpener.focus();
     if (change !== 'exact') await act(async () => f.store.rows({ source: 'A', removed: {
       tasks: (change === 'empty' ? [...f.tasks['A/g'], ...f.tasks['A/h']] : [f.tasks['A/g'][0]])

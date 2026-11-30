@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from 'react';
-import type { Address } from '../../app/address';
+import type { Address, WorkspaceGroup } from '../../app/address';
 import { CurrentProjectContext, useAddress, useNavigate } from '../../app/navigation';
 import { readPreference, useMedia, writePreference } from '../../shell/environment';
 import { targetKey } from './types';
@@ -8,6 +8,13 @@ import type { ChatSummary, WorkspaceItem, WorkspaceTarget } from './types';
 
 export type Target = WorkspaceTarget | { kind: 'new'; project: string };
 export type Pane = 'progress' | 'chat';
+
+export function groupHref(group: WorkspaceGroup, project = ''): string {
+  const query = new URLSearchParams();
+  if (project) query.set('project', project);
+  query.set('group', group);
+  return `/?${query}`;
+}
 
 export function href(target: Target, listProject = target.project): string {
   const query = new URLSearchParams({ project: listProject });
@@ -43,7 +50,7 @@ export function routedTarget(address: Address, items: readonly WorkspaceItem[], 
 }
 
 const memoryKey = (project: string) => `workspace:last-goal:${project}`;
-function remember(target: Target | undefined) {
+export function rememberTarget(target: Target | undefined) {
   if (target?.kind !== 'goal') return;
   writePreference(memoryKey(target.project), targetKey(target));
   if (target.project) writePreference(memoryKey(''), targetKey(target));
@@ -73,11 +80,11 @@ export function useSelection(items: readonly WorkspaceItem[], defaults: readonly
     if (target) { current = { ...root, target }; setRoot(current); }
   }
   const explicit = routedTarget(address, items, currentProject, chats);
-  const isRoot = address.path === '/' && !address.list;
+  const isRoot = address.path === '/' && !address.list && !address.group;
   const target = explicit ?? (isRoot ? current.target : undefined);
-  useEffect(() => { remember(target); }, [target]);
+  useEffect(() => { rememberTarget(target); }, [target]);
   function select(next: Target) {
-    remember(next);
+    rememberTarget(next);
     navigate(href(next, project));
   }
   function back() {
@@ -87,6 +94,6 @@ export function useSelection(items: readonly WorkspaceItem[], defaults: readonly
     // List intent belongs to this history entry, not the last-Goal preference.
     window.history.replaceState({ ...window.history.state, theoraWorkspaceList: true }, '');
   }
-  return { target, project, listVisible: !target, select, back, href,
+  return { target, project, listVisible: !target && !address.group, select, back, href,
     initialPane: (address.path?.startsWith('/design') ? 'chat' : 'progress') as Pane };
 }

@@ -60,8 +60,9 @@ function defaultShellRead(path: string, method: string, projects: Project[], reg
   if (path === '/api/quotas') return Response.json([]);
   if (path === '/api/settings') return Response.json({ roles: {}, models: {} });
 }
-export function fixture(tasks: readonly BoardTask[] | null = defaultTasks(), options: { path?: string; fetch?: Fetch; routes?: readonly Route[]; projects?: Project[]; beta?: readonly BoardTask[] | null; screenOnly?: boolean; seed?: boolean; sources?: string[]; serverTasks?: readonly BoardTask[]; detailFetch?: Fetch; registryRead?: () => Response | Promise<Response> } = {}) {
+export function fixture(tasks: readonly BoardTask[] | null = defaultTasks(), options: { path?: string; fetch?: Fetch; routes?: readonly Route[]; projects?: Project[]; beta?: readonly BoardTask[] | null; screenOnly?: boolean; sidebarCollapsed?: boolean; seed?: boolean; sources?: string[]; serverTasks?: readonly BoardTask[]; detailFetch?: Fetch; registryRead?: () => Response | Promise<Response> } = {}) {
   window.innerWidth = 1440; window.dispatchEvent(new Event('resize')); localStorage.clear();
+  if (options.sidebarCollapsed) localStorage.setItem('shell:sidebar', 'true');
   history.replaceState({}, '', options.path ?? '/tasks?project=A&view=status');
   const calls: { path: string; init: RequestInit }[] = [];
   let projects = options.projects ?? [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }];

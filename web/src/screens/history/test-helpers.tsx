@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react';
+import { afterAll, beforeAll } from 'vitest';
 import type { ScreenProps } from '../../app/route';
 import { RoutedApp } from '../../app/RoutedApp';
 import { ApiClient } from '../../data/api';
@@ -108,7 +109,27 @@ export class Server {
 }
 function Detail({ address }: ScreenProps) { return <h1>Detail {address.goal}/{address.taskId} from={address.list}</h1>; }
 function Goal({ address }: ScreenProps) { return <h1>Workspace {address.path}</h1>; }
+const popoverStyle = document.createElement('style');
+popoverStyle.textContent = '[popover]:not([data-popover-open]) { display: none; }';
+const prevShowPopover = HTMLElement.prototype.showPopover;
+const prevHidePopover = HTMLElement.prototype.hidePopover;
+beforeAll(() => {
+  if (typeof HTMLElement.prototype.showPopover !== 'function') {
+    document.head.appendChild(popoverStyle);
+    HTMLElement.prototype.showPopover = function showPopover(this: HTMLElement) { this.setAttribute('data-popover-open', ''); };
+    HTMLElement.prototype.hidePopover = function hidePopover(this: HTMLElement) { this.removeAttribute('data-popover-open'); };
+  }
+});
+afterAll(() => {
+  popoverStyle.remove();
+  if (prevShowPopover) HTMLElement.prototype.showPopover = prevShowPopover;
+  else Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+  if (prevHidePopover) HTMLElement.prototype.hidePopover = prevHidePopover;
+  else Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
+});
+
 export function mount(url = '/done', server = new Server()) {
+  localStorage.setItem('shell:sidebar', 'true');
   window.history.replaceState(null, '', url);
   const store = new ConsoleStore(new ApiClient(server.fetch));
   for (const project of projects) {
