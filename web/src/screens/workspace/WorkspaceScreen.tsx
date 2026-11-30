@@ -15,7 +15,6 @@ import { ComposeOwnerContext } from '../chat/compose/owner';
 import { useGoalTasks } from '../chat/useGoalTasks';
 import { DraftPane } from './DraftPane';
 import { GoalList, displayedItems } from './GoalList';
-import { GoalImport } from './GoalImport';
 import { GroupTable } from './GroupTable';
 import { ProgressPane } from './ProgressPane';
 import { ResponsivePanes } from './ResponsivePanes';
@@ -101,7 +100,6 @@ function WorkspaceContent({ address }: { address: Address }) {
   }
   return <WorkspaceLayout listVisible={selection.listVisible} onBack={selection.back} list={
     <GoalList model={model} project={address.project} current={key} select={item => selection.select(item.target)}
-      importCard={<GoalImport project={selection.project} />}
       create={() => selection.select({ kind: 'new', project: selection.project || currentProject })} />
   }>
     {groupEntries.map(entry => (

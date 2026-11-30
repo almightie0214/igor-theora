@@ -125,7 +125,7 @@ test('workspace uses three live panes, a single Task expansion and an accessible
   const sidebarList = nav.getByRole('region', { name: 'Goal 목록', exact: true });
   await expect(sidebarList).toBeVisible();
   await expect(page.getByRole('main', { name: 'Goal 작업 공간', exact: true }).getByRole('region', { name: 'Goal 목록', exact: true })).toHaveCount(0);
-  await expect(sidebarList.getByRole('button', { name: new RegExp(boardTitle) })).toHaveAttribute('aria-current', 'true');
+  await expect(sidebarList.getByRole('link', { name: new RegExp(boardTitle) })).toHaveAttribute('aria-current', 'page');
   const progress = page.getByRole('region', { name: 'Goal 진행', exact: true });
   await expect(page.getByRole('banner').getByRole('heading', { name: boardTitle, exact: true })).toBeVisible();
   await expect(progress).toBeVisible();
@@ -161,7 +161,7 @@ test('phone root opens the list, enters a Goal by keyboard and returns to its op
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   const list = page.getByRole('region', { name: 'Goal 목록', exact: true });
-  const opener = list.getByRole('button', { name: new RegExp(boardTitle) });
+  const opener = list.getByRole('link', { name: new RegExp(boardTitle) });
   await expect(opener).toBeVisible(); await opener.focus(); await page.keyboard.press('Enter');
   await expect(list).toBeHidden();
   await expect(page.getByRole('region', { name: '진행', exact: true })).toBeFocused();
@@ -313,8 +313,8 @@ test('reorders project rows by fine-pointer drag and persists order across reloa
   await expect(list.getByRole('button', { name: '순서 이동', exact: true })).toHaveCount(0);
   expect(await projectRowOrder(list)).toEqual(['A', 'B', 'C']);
 
-  const toggleA = list.locator('[data-project-row="A"] .workspace-project-toggle');
-  const toggleB = list.locator('[data-project-row="B"] .workspace-project-toggle');
+  const toggleA = list.locator('[data-reorder-box="projects"][data-reorder-item="A"]');
+  const toggleB = list.locator('[data-reorder-box="projects"][data-reorder-item="B"]');
   await expect(toggleA).toHaveAttribute('aria-expanded', 'true');
 
   await mouseDragBetween(page, toggleA, toggleB);
@@ -327,9 +327,9 @@ test('reorders project rows by fine-pointer drag and persists order across reloa
     nodes.map(node => (node as HTMLElement).dataset.reorderItem ?? ''),
   );
   expect(await goalOrderA()).toEqual(['G-1', 'G-2']);
-  const goalA1 = list.locator('[data-reorder-box="goals:A"][data-reorder-item="G-1"] .workspace-choice');
-  const goalA2 = list.locator('[data-reorder-box="goals:A"][data-reorder-item="G-2"] .workspace-choice');
-  const goalB1 = list.locator('[data-reorder-box="goals:B"][data-reorder-item="G-10"] .workspace-choice');
+  const goalA1 = list.locator('[data-reorder-box="goals:A"][data-reorder-item="G-1"]');
+  const goalA2 = list.locator('[data-reorder-box="goals:A"][data-reorder-item="G-2"]');
+  const goalB1 = list.locator('[data-reorder-box="goals:B"][data-reorder-item="G-10"]');
   await mouseDragBetween(page, goalA1, goalB1);
   expect(await goalOrderA()).toEqual(['G-1', 'G-2']);
   await mouseDragBetween(page, goalA1, goalA2);
@@ -353,11 +353,9 @@ test.describe('touch view-order handle', () => {
     await expect(list.locator('[data-project-row="A"]')).toBeVisible();
     expect(await projectRowOrder(list)).toEqual(['A', 'B', 'C']);
 
-    const rowA = list.locator('[data-project-row="A"]');
-    const rowB = list.locator('[data-project-row="B"]');
-    const handleA = rowA.locator('> [data-reorder-row] [data-reorder-handle]');
-    const toggleA = rowA.locator('> [data-reorder-row] .workspace-project-toggle');
-    const toggleB = rowB.locator('> [data-reorder-row] .workspace-project-toggle');
+    const handleA = list.locator('[data-reorder-handle-box="projects"][data-reorder-handle-item="A"]');
+    const toggleA = list.locator('[data-reorder-box="projects"][data-reorder-item="A"]');
+    const toggleB = list.locator('[data-reorder-box="projects"][data-reorder-item="B"]');
     await expect(handleA).toBeVisible();
     await expect(handleA).toHaveAccessibleName('순서 이동');
 
@@ -366,7 +364,7 @@ test.describe('touch view-order handle', () => {
     if (!handleBox || !toggleBox) throw new Error('Missing touch handle or row button metrics');
     expect(handleBox.width).toBeGreaterThanOrEqual(44);
     expect(handleBox.height).toBeGreaterThanOrEqual(44);
-    expect(handleBox.x + handleBox.width).toBeLessThanOrEqual(toggleBox.x + 1);
+    expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(handleBox.x + 1);
 
     // Dragging the row body with touch or mouse must not reorder on touch layout.
     await touchDragBetween(page, toggleA, toggleB);
@@ -375,7 +373,7 @@ test.describe('touch view-order handle', () => {
     expect(await projectRowOrder(list)).toEqual(['A', 'B', 'C']);
 
     // Dragging from the 44x44 reorder handle reorders projects and persists across reload.
-    await touchDragBetween(page, handleA, rowB);
+    await touchDragBetween(page, handleA, toggleB);
     expect(await projectRowOrder(list)).toEqual(['B', 'A', 'C']);
 
     await page.reload();
@@ -541,10 +539,11 @@ test.describe('touch phone first screen and drawer', () => {
     expect(headerMetrics.btnHeight).toBeGreaterThanOrEqual(43.5);
     expect(headerMetrics.btnRight).toBeLessThanOrEqual(headerMetrics.headingLeft + 0.5);
 
-    const chevronTargets = await list.locator('.workspace-project-toggle').evaluateAll(nodes => nodes.map(node => {
+    const chevronTargets = await list.locator('[data-reorder-box="projects"]').evaluateAll(nodes => nodes.map(node => {
       const btn = node as HTMLElement;
       const btnRect = btn.getBoundingClientRect();
-      const iconRect = btn.querySelector('.workspace-project-chevron')!.getBoundingClientRect();
+      const svgs = [...btn.querySelectorAll('svg')];
+      const iconRect = svgs.at(-1)!.getBoundingClientRect();
       return {
         label: btn.textContent?.trim() ?? '',
         width: btnRect.width,
@@ -616,7 +615,7 @@ test.describe('touch phone drawer navigation focus', () => {
 
     await drawerToggle.tap();
     await expect(drawer).toBeVisible();
-    await drawer.getByRole('button', { name: /Alpha 첫 Goal/ }).tap();
+    await drawer.getByRole('link', { name: /Alpha 첫 Goal/ }).tap();
     await expect(drawer).toBeHidden();
     await expect(page).toHaveURL(/\/goal\/G-1/);
     const firstGoalHeading = banner.getByRole('heading', { name: 'Alpha 첫 Goal', exact: true });
@@ -626,7 +625,7 @@ test.describe('touch phone drawer navigation focus', () => {
 
     await drawerToggle.tap();
     await expect(drawer).toBeVisible();
-    await drawer.getByRole('button', { name: /Alpha 둘째 Goal/ }).tap();
+    await drawer.getByRole('link', { name: /Alpha 둘째 Goal/ }).tap();
     await expect(drawer).toBeHidden();
     await expect(page).toHaveURL(/\/goal\/G-2/);
     const secondGoalHeading = banner.getByRole('heading', { name: 'Alpha 둘째 Goal', exact: true });

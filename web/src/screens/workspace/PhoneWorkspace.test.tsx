@@ -157,10 +157,11 @@ it('renders all-projects Goal list as phone first screen without bottom nav, ope
   const workspace = await screen.findByRole('main', { name: 'Goal 작업 공간' });
   const list = within(workspace).getByRole('region', { name: 'Goal 목록' });
   expect(within(workspace).queryByRole('region', { name: 'Goal 진행' })).toBeNull();
+  expect(within(list).queryByRole('button', { name: 'Goal 추가' })).toBeNull();
 
   // ④ All-projects structure on phone matches sidebar: cross-project attention with chips + collapsible project rows.
-  const goalAttention = await within(list).findByRole('button', { name: /Alpha 질문 Goal/ });
-  const chatAttention = await within(list).findByRole('button', { name: /Beta 질문 대화/ });
+  const goalAttention = await within(list).findByRole('link', { name: /Alpha 질문 Goal/ });
+  const chatAttention = await within(list).findByRole('link', { name: /Beta 질문 대화/ });
   expect(goalAttention.querySelector('[data-project-chip="A"]')?.textContent).toBe('AL');
   expect(chatAttention.querySelector('[data-project-chip="B"]')?.textContent).toBe('BT');
 
@@ -184,7 +185,7 @@ it('renders all-projects Goal list as phone first screen without bottom nav, ope
 
   // ② Clicking a Goal row directly in the phone list enters Goal screen (progress/chat tabs + Back),
   // focuses the progress region, and Back restores focus to that opener.
-  const opener = within(list).getByRole('button', { name: /Alpha 실행 Goal/ });
+  const opener = within(list).getByRole('link', { name: /Alpha 실행 Goal/ });
   await user.click(opener);
   expect(location.pathname).toBe('/goal/G-1');
   await waitFor(() => expect(within(banner).getByRole('heading', { name: 'Alpha 실행 Goal' })).toBeTruthy());
@@ -253,7 +254,7 @@ it('focuses the portalled Goal heading when navigating from the phone drawer on 
   // From /, open the phone drawer and pick Alpha 실행 Goal: focus lands on its portalled header heading, not .workspace-area.
   await user.click(toggle);
   const drawer = await screen.findByRole('dialog', { name: '탐색' }) as HTMLDialogElement;
-  const firstGoalBtn = await within(drawer).findByRole('button', { name: /Alpha 실행 Goal/ });
+  const firstGoalBtn = await within(drawer).findByRole('link', { name: /Alpha 실행 Goal/ });
 
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   fireEvent.click(firstGoalBtn);
@@ -267,7 +268,7 @@ it('focuses the portalled Goal heading when navigating from the phone drawer on 
   // From /goal/G-1, open the phone drawer and pick Alpha 질문 Goal: focus moves to the new Goal's portalled heading.
   await user.click(toggle);
   expect(drawer.open).toBe(true);
-  const secondGoalBtn = await within(drawer).findByRole('button', { name: /Alpha 질문 Goal/ });
+  const secondGoalBtn = await within(drawer).findByRole('link', { name: /Alpha 질문 Goal/ });
 
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   fireEvent.click(secondGoalBtn);
@@ -285,7 +286,7 @@ it('focuses the portalled Goal heading when navigating from the phone drawer on 
   await screen.findByRole('region', { name: '받은편지함' });
   await user.click(toggle);
   expect(drawer.open).toBe(true);
-  const backToFirstBtn = await within(drawer).findByRole('button', { name: /Alpha 실행 Goal/ });
+  const backToFirstBtn = await within(drawer).findByRole('link', { name: /Alpha 실행 Goal/ });
 
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   fireEvent.click(backToFirstBtn);

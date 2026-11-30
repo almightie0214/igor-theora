@@ -23,7 +23,7 @@ it.each(['?source=B', '?project=A&source=B', '?project=B&source=A'])('keeps expl
   expect(f.calls.filter(call => call.path.startsWith('/api/goal/')).map(call => call.path)).toEqual([`/api/goal/g?project=${project}`]);
   expect(location.search).toBe(query);
   const list = screen.getByRole('region', { name: 'Goal 목록' });
-  if (query.includes('project=A')) expect(within(list).queryByRole('button', { name: /B g/ })).toBeNull();
+  if (query.includes('project=A')) expect(within(list).queryByRole('link', { name: /B g/ })).toBeNull();
   expect(f.writes.calls).toHaveLength(0);
 });
 
@@ -45,14 +45,14 @@ it('defaults to the first displayed Goal, preserves selection through rows and r
   f.seed('A', { goals: [head(), head('h')], tasks: [task(), { ...task('v', 'h'), human_questions: [{ seq: 9, summary: 'Question', instruction: '', reason: '', run: 1, at: '' }] }] });
   f.mount(); await screen.findByRole('heading', { name: 'A h' });
   expect(f.calls.some(call => call.path.startsWith('/api/goal/g'))).toBe(false);
-  const listOpener = within(screen.getByRole('region', { name: 'Goal 목록' })).getByRole('button', { name: /A h/ });
+  const listOpener = within(screen.getByRole('region', { name: 'Goal 목록' })).getByRole('link', { name: /A h/ });
   listOpener.focus();
   act(() => f.store.rows({ source: 'A', tasks: [{ ...task('v', 'h'), human_questions: [] }] }));
-  expect(document.activeElement).toBe(listOpener);
-  expect(within(screen.getByRole('region', { name: 'Goal 목록' })).getByRole('button', { name: /A h/ })).toBe(listOpener);
+  const movedOpener = within(screen.getByRole('region', { name: 'Goal 목록' })).getByRole('link', { name: /A h/ });
+  expect(document.activeElement).toBe(movedOpener);
   expect(within(progress()).getByRole('heading', { name: 'A h' })).toBeTruthy();
   const list = screen.getByRole('region', { name: 'Goal 목록' });
-  await userEvent.setup().click(within(list).getByRole('button', { name: /A g/ }));
+  await userEvent.setup().click(within(list).getByRole('link', { name: /A g/ }));
   await screen.findByRole('heading', { name: 'A g' });
   act(() => { history.pushState({}, '', '/?project=A'); window.dispatchEvent(new PopStateEvent('popstate')); });
   expect(within(progress()).getByRole('heading', { name: 'A g' })).toBeTruthy();
@@ -75,7 +75,7 @@ it('keeps only one log demand, cancels the old Goal and hidden reads, and preser
   expect(input.value).toBe('Keep this'); expect(document.activeElement).toBe(input);
   expect([input.selectionStart, input.selectionEnd]).toEqual([2, 5]);
   expect(recent.scrollTop).toBe(70); expect(progress().scrollTop).toBe(110); expect(f.logs.calls).toHaveLength(2);
-  await user.click(within(screen.getByRole('region', { name: 'Goal 목록' })).getByRole('button', { name: /A h/ }));
+  await user.click(within(screen.getByRole('region', { name: 'Goal 목록' })).getByRole('link', { name: /A h/ }));
   await screen.findByRole('button', { name: 'A h v' });
   expect(f.logs.calls[1].init.signal?.aborted).toBe(true);
   expect(screen.queryByRole('region', { name: '최근 로그' })).toBeNull();
@@ -116,9 +116,9 @@ it('replaces an answered question with receipt even when real rows remove human_
 
 it('uses the real phone list, tabs and Back with keyboard focus; widening keeps the current selection', async () => {
   window.innerWidth = 390; const f = screenFixture(); f.mount(); const user = userEvent.setup();
-  await screen.findByRole('button', { name: /A g/ });
+  await screen.findByRole('link', { name: /A g/ });
   expect(screen.queryByRole('region', { name: 'Goal 진행' })).toBeNull();
-  const opener = screen.getByRole('button', { name: /A g/ }); opener.focus(); await user.keyboard('{Enter}');
+  const opener = screen.getByRole('link', { name: /A g/ }); opener.focus(); await user.keyboard('{Enter}');
   const area = screen.getByRole('region', { name: '진행' }); expect(document.activeElement).toBe(area);
   const chat = screen.getByRole('tab', { name: '대화' });
   await user.click(chat); expect(screen.getByRole('tabpanel', { name: '대화' })).toBeTruthy();
@@ -158,7 +158,7 @@ it('shows arrived rows with loading while other sources are pending, warns on SS
   // First base arrives for A with a Goal row while /api/projects and /api/design are still pending.
   act(() => streams[0].emit('base', { sources: [{ project: 'A', current: true, after: 1,
     snapshot: { project: { id: 'A', name: 'Alpha' }, goals: [head('g', 'A')], tasks: [], finished: { rev: 'empty', goals: 0 } } }] }));
-  expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
+  expect(list().getByRole('link', { name: /A g/ })).toBeTruthy();
   expect(list().getByText('불러오는 중').closest('[role="status"]')).toBeTruthy();
   expect(list().queryByText('최근 활동 미확인')).toBeNull();
   expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
@@ -172,14 +172,14 @@ it('shows arrived rows with loading while other sources are pending, warns on SS
   await act(async () => {
     requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({ projects: [{ id: 'A' }, { id: 'B' }], chats: [] });
   });
-  expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
+  expect(list().getByRole('link', { name: /A g/ })).toBeTruthy();
   expect(list().getByText('불러오는 중').closest('[role="status"]')).toBeTruthy();
   expect(list().queryByText('최근 활동 미확인')).toBeNull();
   expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
 
   // Foreign SSE error turns into warning; once B responds, warning and loading clear.
   act(() => streams[1].dispatchEvent(new Event('error')));
-  expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
+  expect(list().getByRole('link', { name: /A g/ })).toBeTruthy();
   expect(list().getByText(/일부 자료 미확인/)).toBeTruthy();
   expect(list().queryByText('불러오는 중')).toBeNull();
   expect(list().queryByText('최근 활동 미확인')).toBeNull();
@@ -190,7 +190,7 @@ it('shows arrived rows with loading while other sources are pending, warns on SS
   await act(async () => {
     requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({ projects: [{ id: 'A' }, { id: 'B' }], chats: [] });
   });
-  expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
+  expect(list().getByRole('link', { name: /A g/ })).toBeTruthy();
   expect(list().queryByText(/일부 자료 미확인/)).toBeNull();
   expect(list().queryByText('불러오는 중')).toBeNull();
   expect(list().queryByText('최근 활동 미확인')).toBeNull();
@@ -229,7 +229,7 @@ it('keeps the failure warning without flashing loading while failed /api/design 
   await act(async () => {
     requests.calls.filter(call => call.path === '/api/design').at(-1)!.reply({ error: 'design offline' }, 500);
   });
-  expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
+  expect(list().getByRole('link', { name: /A g/ })).toBeTruthy();
   expect(list().getByText(/일부 자료 미확인/)).toBeTruthy();
   expect(list().getByText(/design offline/)).toBeTruthy();
   expect(list().queryByText('불러오는 중')).toBeNull();
@@ -258,7 +258,7 @@ it('keeps the failure warning without flashing loading while failed /api/design 
 
   act(() => store.tables({ project: 'A', tables: ['runs'] }));
   await waitFor(() => expect(requests.calls.filter(call => call.path === '/api/design')).toHaveLength(4));
-  expect(list().getByRole('button', { name: /A g/ })).toBeTruthy();
+  expect(list().getByRole('link', { name: /A g/ })).toBeTruthy();
   expect(list().getByText(/일부 자료 미확인/)).toBeTruthy();
   expect(list().getByText(/refresh down/)).toBeTruthy();
   expect(list().queryByText('불러오는 중')).toBeNull();
@@ -407,9 +407,10 @@ it('shows project prefixes from /api/projects (HeaderServices) in Goal list and 
   });
 
   const list = within(screen.getByRole('region', { name: 'Goal 목록' }));
-  await waitFor(() => expect(list.getByText('WM-1')).toBeTruthy());
-  expect(list.getByText('WM-2')).toBeTruthy();
-  expect(list.queryByText('G-1')).toBeNull();
+  await waitFor(() => expect(list.getByRole('link', { name: /WM-1 A g/ })).toBeTruthy());
+  expect(list.getByRole('link', { name: /WM-2 A h/ })).toBeTruthy();
+  expect(list.queryByText('WM-1')).toBeNull();
+  expect(list.queryByRole('link', { name: /G-1/ })).toBeNull();
   const pane = within(progress());
   expect(pane.getByText('WM-1')).toBeTruthy();
   expect(pane.queryByText('G-1')).toBeNull();
@@ -468,7 +469,7 @@ it('uses project prefixes from /api/design and /api/project-done when /api/proje
     });
   });
   const list = within(screen.getByRole('region', { name: 'Goal 목록' }));
-  expect(list.getByText('WM-1')).toBeTruthy();
+  expect(list.getByRole('link', { name: /WM-1 A g/ })).toBeTruthy();
   expect(within(progress()).getByText('WM-1')).toBeTruthy();
 
   // When /api/design also lacks prefix (error), /api/project-done history projects still supply it.
@@ -481,7 +482,7 @@ it('uses project prefixes from /api/design and /api/project-done when /api/proje
       groups: [], page: 1, total: 0, projects: [{ id: 'A', name: 'Work', prefix: 'DN' }],
     });
   });
-  expect(list.getByText('DN-1')).toBeTruthy();
+  expect(list.getByRole('link', { name: /DN-1 A g/ })).toBeTruthy();
   expect(within(progress()).getByText('DN-1')).toBeTruthy();
 
   mounted.unmount();
@@ -505,7 +506,7 @@ it('shows unread counts and a single answering/error status icon on unlinked cha
   f.mount();
 
   const list = within(screen.getByRole('region', { name: 'Goal 목록' }));
-  const row = async (title: string) => (await list.findByText(title)).closest('button')!;
+  const row = async (title: string) => (await list.findByText(title)).closest('a')!;
 
   const pendingBtn = await row('Pending chat');
   expect(within(pendingBtn).getByRole('img', { name: '답하는 중' })).toBeTruthy();

@@ -205,7 +205,7 @@ it('reorders active Goals within a project in all-projects and single-project vi
   const mounted = f.mount();
 
   const list = within(screen.getByRole('navigation', { name: '탐색' })).getByRole('region', { name: 'Goal 목록' });
-  const g1 = await within(list).findByRole('button', { name: /Alpha 첫 번째 Goal/ });
+  const g1 = await within(list).findByRole('link', { name: /Alpha 첫 번째 Goal/ });
   expect(projectRowIds(list)).toEqual(['A', 'B', 'C']);
   expect(goalRowIds(list, 'A')).toEqual(['G-1', 'G-2', 'G-3']);
   expect(goalRowIds(list, 'B')).toEqual(['G-10', 'G-11']);
@@ -231,7 +231,7 @@ it('reorders active Goals within a project in all-projects and single-project vi
   await waitFor(() => expect(list.querySelector('[data-project-row]')).toBeNull());
   expect(goalRowIds(list, 'A')).toEqual(['G-2', 'G-1', 'G-3']);
 
-  const g3 = within(list).getByRole('button', { name: /Alpha 세 번째 Goal/ });
+  const g3 = within(list).getByRole('link', { name: /Alpha 세 번째 Goal/ });
   act(() => g3.focus());
   fireEvent.keyDown(g3, { key: 'ArrowUp', altKey: true });
   expect(goalRowIds(list, 'A')).toEqual(['G-2', 'G-3', 'G-1']);
@@ -246,7 +246,7 @@ it('reorders active Goals within a project in all-projects and single-project vi
   const second = makeOrderFixture();
   second.mount();
   const nextList = within(screen.getByRole('navigation', { name: '탐색' })).getByRole('region', { name: 'Goal 목록' });
-  await within(nextList).findByRole('button', { name: /Alpha 세 번째 Goal/ });
+  await within(nextList).findByRole('link', { name: /Alpha 세 번째 Goal/ });
   expect(goalRowIds(nextList, 'A')).toEqual(['G-2', 'G-3', 'G-1']);
   expect(second.calls.filter(path => path.includes('/execution/priority'))).toHaveLength(0);
 });
@@ -259,7 +259,7 @@ it('keeps reordered view state in memory for the current screen when localStorag
   const mounted = first.mount();
   const list = within(screen.getByRole('navigation', { name: '탐색' })).getByRole('region', { name: 'Goal 목록' });
   const toggleA = await within(list).findByRole('button', { name: /Alpha.*진행 3/ });
-  const g1 = within(list).getByRole('button', { name: /Alpha 첫 번째 Goal/ });
+  const g1 = within(list).getByRole('link', { name: /Alpha 첫 번째 Goal/ });
 
   expect(projectRowIds(list)).toEqual(['A', 'B', 'C']);
   fireEvent.keyDown(toggleA, { key: 'ArrowDown', altKey: true });
@@ -305,7 +305,7 @@ it('reorders 6th+ active Goals via the full active GroupTable while keeping the 
 
   const nav = screen.getByRole('navigation', { name: '탐색' });
   const list = within(nav).getByRole('region', { name: 'Goal 목록' });
-  await within(list).findByRole('button', { name: /Alpha 진행 Goal 1/ });
+  await within(list).findByRole('link', { name: /Alpha 진행 Goal 1/ });
 
   // Sidebar stays capped at 5 rows and links to the full active list.
   expect(goalRowIds(list, 'A')).toEqual(['G-1', 'G-2', 'G-3', 'G-4', 'G-5']);
@@ -356,7 +356,7 @@ it('reorders 6th+ active Goals via the full active GroupTable while keeping the 
   });
   second.mount();
   const nextList = within(screen.getByRole('navigation', { name: '탐색' })).getByRole('region', { name: 'Goal 목록' });
-  await within(nextList).findByRole('button', { name: /Alpha 진행 Goal 6/ });
+  await within(nextList).findByRole('link', { name: /Alpha 진행 Goal 6/ });
   expect(goalRowIds(nextList, 'A')).toEqual(['G-6', 'G-1', 'G-2', 'G-3', 'G-4']);
   const nextGrid = await screen.findByRole('grid', { name: '진행 중' });
   expect([...nextGrid.querySelectorAll<HTMLElement>('[data-reorder-box="goals:A"]')].map(node => node.dataset.reorderItem))
@@ -381,7 +381,7 @@ it.each(['persisted', 'storage-blocked'] as const)(
     expect(visibleSeparator().getAttribute('aria-valuenow')).toBe('460');
 
     // Visit G-2 (G-1 stays preserved inside hidden ReloadActivity) and widen chat pane to 600.
-    await user.click(within(list).getByRole('button', { name: /Alpha 두 번째 Goal/ }));
+    await user.click(within(list).getByRole('link', { name: /Alpha 두 번째 Goal/ }));
     await screen.findByRole('heading', { name: 'Alpha 두 번째 Goal' });
     const sepB = visibleSeparator();
     for (let step = 0; step < 7; step++) fireEvent.keyDown(sepB, { key: 'ArrowLeft' });
@@ -389,7 +389,7 @@ it.each(['persisted', 'storage-blocked'] as const)(
     if (mode === 'persisted') expect(localStorage.getItem(CHAT_WIDTH_KEY)).toBe('600');
 
     // Return to previously visited G-1: must immediately reflect 600, not stale 460.
-    await user.click(within(list).getByRole('button', { name: /Alpha 첫 번째 Goal/ }));
+    await user.click(within(list).getByRole('link', { name: /Alpha 첫 번째 Goal/ }));
     await screen.findByRole('heading', { name: 'Alpha 첫 번째 Goal' });
     const sepA = visibleSeparator();
     expect(sepA.getAttribute('aria-valuenow')).toBe('600');
@@ -401,3 +401,82 @@ it.each(['persisted', 'storage-blocked'] as const)(
     if (mode === 'persisted') expect(localStorage.getItem(CHAT_WIDTH_KEY)).toBe('620');
   },
 );
+
+it('reorders Goal and project rows via touch handle Alt+ArrowDown with handle focus restore and rejects body drags on touch layout', async () => {
+  const realMatchMedia = window.matchMedia;
+  vi.spyOn(window, 'matchMedia').mockImplementation(query => {
+    const mql = realMatchMedia.call(window, query);
+    if (query.includes('pointer: coarse')) {
+      Object.defineProperty(mql, 'matches', { configurable: true, get: () => true });
+    }
+    return mql;
+  });
+
+  const f = makeOrderFixture();
+  f.mount();
+  const list = within(screen.getByRole('navigation', { name: '탐색' })).getByRole('region', { name: 'Goal 목록' });
+  const body = list.querySelector<HTMLElement>('.workspace-list-body')!;
+  const g1Link = await within(list).findByRole('link', { name: /Alpha 첫 번째 Goal/ });
+  const toggleA = within(list).getByRole('button', { name: /Alpha.*진행 3/ });
+
+  const goalHandle = (goalId: string) =>
+    list.querySelector<HTMLElement>(`[data-reorder-handle-box="goals:A"][data-reorder-handle-item="${goalId}"]`)!;
+  const projectHandle = (projectId: string) =>
+    list.querySelector<HTMLElement>(`[data-reorder-handle-box="projects"][data-reorder-handle-item="${projectId}"]`)!;
+
+  // Goal handle Alt+ArrowDown reorders, saves, and restores focus to that Goal's handle.
+  const g1Handle = goalHandle('G-1');
+  expect(g1Handle.getAttribute('aria-label')).toBe('순서 이동');
+  act(() => g1Handle.focus());
+  expect(document.activeElement).toBe(g1Handle);
+  fireEvent.keyDown(g1Handle, { key: 'ArrowDown', altKey: true });
+  expect(goalRowIds(list, 'A')).toEqual(['G-2', 'G-1', 'G-3']);
+  expect(JSON.parse(localStorage.getItem(goalOrderKey('A')) ?? '[]')).toEqual(['G-2', 'G-1', 'G-3']);
+  expect(document.activeElement).toBe(goalHandle('G-1'));
+
+  // Project handle Alt+ArrowDown reorders, saves, and restores focus to that project's handle.
+  const projAHandle = projectHandle('A');
+  act(() => projAHandle.focus());
+  expect(document.activeElement).toBe(projAHandle);
+  fireEvent.keyDown(projAHandle, { key: 'ArrowDown', altKey: true });
+  expect(projectRowIds(list)).toEqual(['B', 'A', 'C']);
+  expect(JSON.parse(localStorage.getItem(PROJECT_ORDER_KEY) ?? '[]')).toEqual(['B', 'A', 'C']);
+  expect(document.activeElement).toBe(projectHandle('A'));
+
+  // Touch layout ignores row-body pointer drags on both Goal link and project button, but starts on handles.
+  const mockRect = (node: HTMLElement, top: number) => {
+    vi.spyOn(node, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, top, 240, 44));
+  };
+  mockRect(list.querySelector<HTMLElement>('[data-reorder-box="goals:A"][data-reorder-item="G-2"]')!.closest<HTMLElement>('.astryx-side-nav-item')!, 0);
+  mockRect(list.querySelector<HTMLElement>('[data-reorder-box="goals:A"][data-reorder-item="G-1"]')!.closest<HTMLElement>('.astryx-side-nav-item')!, 48);
+  mockRect(list.querySelector<HTMLElement>('[data-reorder-box="projects"][data-reorder-item="B"]')!.closest<HTMLElement>('.astryx-side-nav-item')!, 200);
+  mockRect(list.querySelector<HTMLElement>('[data-reorder-box="projects"][data-reorder-item="A"]')!.closest<HTMLElement>('.astryx-side-nav-item')!, 248);
+
+  // Body drag on Goal link does not start reordering.
+  fireEvent.pointerDown(g1Link, { pointerId: 1, pointerType: 'touch', button: 0, clientX: 40, clientY: 60 });
+  fireEvent.pointerMove(window, { pointerId: 1, pointerType: 'touch', clientX: 40, clientY: 10 });
+  expect(body.dataset.reordering).toBeUndefined();
+  fireEvent.pointerUp(window, { pointerId: 1, pointerType: 'touch', clientX: 40, clientY: 10 });
+  expect(goalRowIds(list, 'A')).toEqual(['G-2', 'G-1', 'G-3']);
+
+  // Body drag on project toggle does not start reordering.
+  fireEvent.pointerDown(toggleA, { pointerId: 2, pointerType: 'touch', button: 0, clientX: 40, clientY: 260 });
+  fireEvent.pointerMove(window, { pointerId: 2, pointerType: 'touch', clientX: 40, clientY: 210 });
+  expect(body.dataset.reordering).toBeUndefined();
+  fireEvent.pointerUp(window, { pointerId: 2, pointerType: 'touch', clientX: 40, clientY: 210 });
+  expect(projectRowIds(list)).toEqual(['B', 'A', 'C']);
+
+  // Handle drag on Goal starts and commits reorder.
+  fireEvent.pointerDown(goalHandle('G-1'), { pointerId: 3, pointerType: 'touch', button: 0, clientX: 220, clientY: 60 });
+  fireEvent.pointerMove(window, { pointerId: 3, pointerType: 'touch', clientX: 220, clientY: 10 });
+  expect(body.dataset.reordering).toBe('true');
+  fireEvent.pointerUp(window, { pointerId: 3, pointerType: 'touch', clientX: 220, clientY: 10 });
+  expect(goalRowIds(list, 'A')).toEqual(['G-1', 'G-2', 'G-3']);
+
+  // Handle drag on project starts and commits reorder.
+  fireEvent.pointerDown(projectHandle('A'), { pointerId: 4, pointerType: 'touch', button: 0, clientX: 220, clientY: 260 });
+  fireEvent.pointerMove(window, { pointerId: 4, pointerType: 'touch', clientX: 220, clientY: 210 });
+  expect(body.dataset.reordering).toBe('true');
+  fireEvent.pointerUp(window, { pointerId: 4, pointerType: 'touch', clientX: 220, clientY: 210 });
+  expect(projectRowIds(list)).toEqual(['A', 'B', 'C']);
+});

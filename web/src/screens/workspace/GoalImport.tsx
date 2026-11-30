@@ -3,7 +3,7 @@ import { t } from '../../app/language';
 import { useApi, useDataSelector } from '../../data';
 import { useHeaderProjects } from '../../header/HeaderServices';
 import { useReloadDraft } from '../../header/ReloadBoundary';
-import { Button, MultilineInput, SmallLabelButton } from '../../parts/controls';
+import { Button, MultilineInput } from '../../parts/controls';
 import { Callout, ModalDialog, SelectionList } from '../../parts/surfaces';
 import { sourceProjectNamesKey } from '../board/model';
 
@@ -71,13 +71,4 @@ export function GoalImportDialog({ project, isOpen, onOpenChange, onClosed }: {
     {error && <Callout kind="error">{error}</Callout>}
     <DialogClosedSignal onClosed={onClosed} />
   </ModalDialog>;
-}
-
-/** The manual card registration path remains available beside new conversations. */
-export function GoalImport({ project }: { project: string }) {
-  const [open, setOpen] = useState(false);
-  return <>
-    <SmallLabelButton onPress={() => setOpen(true)}>{t('Goal 추가')}</SmallLabelButton>
-    <GoalImportDialog project={project} isOpen={open} onOpenChange={setOpen} />
-  </>;
 }

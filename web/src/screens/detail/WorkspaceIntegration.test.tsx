@@ -129,14 +129,14 @@ it('isolates equal ids by actual source and restores both progress and detail dr
   await close(user); await screen.findByRole('heading', { name: 'B Goal' });
   const b = await progressDraft(user, 'B', 'B progress'); expect(b.root).not.toBe(a.root);
   const list = screen.getByRole('region', { name: 'Goal 목록' });
-  await user.click(within(list).getByRole('button', { name: /A Goal/ }));
+  await user.click(within(list).getByRole('link', { name: /A Goal/ }));
   expect(progress()).toBe(a.root); expect(a.input.value).toBe('A progress'); expect(a.scroll.scrollTop).toBe(123);
   expect(a.toggle.getAttribute('aria-expanded')).toBe('true'); expect((a.summary.parentElement as HTMLDetailsElement).open).toBe(true);
   await user.click(within(a.root).getByRole('link', { name: 'T-1' }));
   expect(detail()).toBe(ad.root); expect(within(detail()).getByRole('textbox', { name: '답변 · 지시' })).toBe(ad.input);
   expect(ad.input.value).toBe('A detail draft'); expect([ad.input.selectionStart, ad.input.selectionEnd]).toEqual([1, 4]);
   expect((ad.summary.parentElement as HTMLDetailsElement).open).toBe(true); expect(ad.scroll.scrollTop).toBe(89);
-  await close(user); await user.click(within(screen.getByRole('region', { name: 'Goal 목록' })).getByRole('button', { name: /B Goal/ }));
+  await close(user); await user.click(within(screen.getByRole('region', { name: 'Goal 목록' })).getByRole('link', { name: /B Goal/ }));
   expect(progress()).toBe(b.root); expect(b.input.value).toBe('B progress'); expect(b.scroll.scrollTop).toBe(234);
   await user.click(within(b.root).getByRole('link', { name: 'T-1' }));
   expect(detail()).toBe(bd.root); expect(bd.input.value).toBe('B detail draft'); expect(bd.scroll.scrollTop).toBe(89);
@@ -203,7 +203,7 @@ it('uses the actual phone list and display state without activating covered prog
   const list = await screen.findByRole('region', { name: 'Goal 목록' });
   expect(screen.queryByRole('region', { name: 'Goal 진행' })).toBeNull();
   expect(f.calls.some(call => call.path.startsWith('/api/goal/'))).toBe(false);
-  await user.click(await within(list).findByRole('button', { name: /A Goal/ }));
+  await user.click(await within(list).findByRole('link', { name: /A Goal/ }));
   const saved = await progressDraft(user, 'A', 'Phone draft');
   await user.click(within(progress()).getByRole('link', { name: 'T-1' }));
   await screen.findByRole('heading', { name: 'A Task T-1' });
@@ -215,7 +215,7 @@ it('uses the actual phone list and display state without activating covered prog
   expect(screen.getByRole('region', { name: 'Goal 목록' })).toBe(list);
   expect(screen.queryByRole('region', { name: 'Goal 진행' })).toBeNull();
   expect(f.logs.calls.at(-1)?.init.signal?.aborted).toBe(true);
-  await user.click(within(list).getByRole('button', { name: /A Goal/ }));
+  await user.click(within(list).getByRole('link', { name: /A Goal/ }));
   expect(progress()).toBe(saved.root); expect(saved.input.value).toBe('Phone draft'); expect(saved.scroll.scrollTop).toBe(123);
 });
 

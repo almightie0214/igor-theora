@@ -155,9 +155,9 @@ it('shows Goal list only in sidebar on PC with current marker on /goal/G-1 and p
 
   const nav = screen.getByRole('navigation', { name: '탐색' });
   const sidebarList = within(nav).getByRole('region', { name: 'Goal 목록' });
-  const g1Button = await within(sidebarList).findByRole('button', { name: /첫 번째 Goal/ });
-  const g2Button = within(sidebarList).getByRole('button', { name: /두 번째 Goal/ });
-  expect(g1Button.getAttribute('aria-current')).toBe('true');
+  const g1Button = await within(sidebarList).findByRole('link', { name: /AL-1 첫 번째 Goal/ });
+  const g2Button = within(sidebarList).getByRole('link', { name: /AL-2 두 번째 Goal/ });
+  expect(g1Button.getAttribute('aria-current')).toBe('page');
   expect(g2Button.hasAttribute('aria-current')).toBe(false);
 
   const composer = await within(workspace).findByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
@@ -167,13 +167,13 @@ it('shows Goal list only in sidebar on PC with current marker on /goal/G-1 and p
 
   await user.click(g2Button);
   expect(location.pathname).toBe('/goal/G-2');
-  expect(g2Button.getAttribute('aria-current')).toBe('true');
+  expect(g2Button.getAttribute('aria-current')).toBe('page');
   expect(g1Button.hasAttribute('aria-current')).toBe(false);
   await screen.findByRole('heading', { name: '두 번째 Goal' });
 
   await user.click(g1Button);
   expect(location.pathname).toBe('/goal/G-1');
-  expect(g1Button.getAttribute('aria-current')).toBe('true');
+  expect(g1Button.getAttribute('aria-current')).toBe('page');
   const restored = within(workspace).getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
   expect(restored).toBe(composer);
   expect(restored.value).toBe('G-1 대화 초안 보존');
@@ -188,14 +188,14 @@ it('shows sidebar Goal list on /tasks and navigates into workspace when clicking
   expect(await screen.findByRole('heading', { name: 'Task fixture' })).toBeTruthy();
   const nav = screen.getByRole('navigation', { name: '탐색' });
   const sidebarList = within(nav).getByRole('region', { name: 'Goal 목록' });
-  const g2Button = await within(sidebarList).findByRole('button', { name: /두 번째 Goal/ });
+  const g2Button = await within(sidebarList).findByRole('link', { name: /AL-2 두 번째 Goal/ });
   expect(g2Button.hasAttribute('aria-current')).toBe(false);
 
   await user.click(g2Button);
   expect(location.pathname).toBe('/goal/G-2');
   await screen.findByRole('main', { name: 'Goal 작업 공간' });
   await screen.findByRole('heading', { name: '두 번째 Goal' });
-  expect(g2Button.getAttribute('aria-current')).toBe('true');
+  expect(g2Button.getAttribute('aria-current')).toBe('page');
 });
 
 it('caps each group at 5 rows with an overflow link to /?group=... showing a searchable table and project column in all-projects view', async () => {
@@ -207,9 +207,9 @@ it('caps each group at 5 rows with an overflow link to /?group=... showing a sea
 
   const nav = screen.getByRole('navigation', { name: '탐색' });
   const sidebarList = within(nav).getByRole('region', { name: 'Goal 목록' });
-  await within(sidebarList).findByRole('button', { name: /진행 Goal 1/ });
+  await within(sidebarList).findByRole('link', { name: /진행 Goal 1/ });
 
-  const visibleButtons = within(sidebarList).getAllByRole('button', { name: /진행 Goal \d+/ });
+  const visibleButtons = within(sidebarList).getAllByRole('link', { name: /진행 Goal \d+/ });
   expect(visibleButtons).toHaveLength(5);
   const moreLink = within(sidebarList).getByRole('link', { name: '2개 더 보기' });
   expect(moreLink.getAttribute('href')).toBe('/?project=A&group=active');
@@ -251,7 +251,7 @@ it('shows Goal list as first screen on phone / and returns from Goal view via Ba
 
   const workspace = await screen.findByRole('main', { name: 'Goal 작업 공간' });
   const list = within(workspace).getByRole('region', { name: 'Goal 목록' });
-  const g1 = await within(list).findByRole('button', { name: /첫 번째 Goal/ });
+  const g1 = await within(list).findByRole('link', { name: /AL-1 첫 번째 Goal/ });
   expect(within(workspace).queryByRole('region', { name: 'Goal 진행' })).toBeNull();
 
   await user.click(g1);
@@ -293,7 +293,7 @@ it('reads finished Goals only for selected project A and never increases finishe
   go('/tasks?project=A');
   await screen.findByRole('heading', { name: 'Task fixture' });
   const nav = screen.getByRole('navigation', { name: '탐색' });
-  await user.click(within(nav).getByRole('button', { name: /첫 번째 Goal/ }));
+  await user.click(within(nav).getByRole('link', { name: /첫 번째 Goal/ }));
   await screen.findByRole('heading', { name: '첫 번째 Goal' });
   go('/tasks?project=A');
   await screen.findByRole('heading', { name: 'Task fixture' });
@@ -320,8 +320,8 @@ it('shows overflow link for recent ended Goals and searches all known recent ite
 
   const nav = screen.getByRole('navigation', { name: '탐색' });
   const sidebarList = within(nav).getByRole('region', { name: 'Goal 목록' });
-  await within(sidebarList).findByRole('button', { name: /완료 Goal 7/ });
-  expect(within(sidebarList).getAllByRole('button', { name: /완료 Goal \d+/ })).toHaveLength(5);
+  await within(sidebarList).findByRole('link', { name: /완료 Goal 7/ });
+  expect(within(sidebarList).getAllByRole('link', { name: /완료 Goal \d+/ })).toHaveLength(5);
   const moreRecent = within(sidebarList).getByRole('link', { name: '2개 더 보기' });
   expect(moreRecent.getAttribute('href')).toBe('/?project=A&group=recent');
 
@@ -618,4 +618,46 @@ it('hands focus from closed folded search button to inline search input when wid
   expect(inlineInput).toBe(input);
   expect(inlineInput.value).toBe('AL-7');
   expect(document.activeElement).toBe(inlineInput);
+});
+
+it('puts Goal number, chat error/answering/unread count in accessible names and renders inbox notice kinds', async () => {
+  history.replaceState({}, '', '/?project=A');
+  const f = makeAppFixture({
+    goalsA: [makeGoal('G-1', 1, '실행 Goal')],
+    onDesign: () => Response.json({
+      projects: defaultProjects,
+      chats: [
+        { id: 31, project: 'A', title: '오류 대화', error: 'turn failed', unread_answers: 1, unread_errors: 2 },
+        { id: 32, project: 'A', title: '응답 대화', running: true },
+      ],
+    }),
+  });
+  f.seed('A', {
+    project: { id: 'A', name: 'Alpha', prefix: 'AL' },
+    goals: [makeGoal('G-1', 1, '실행 Goal'), makeGoal('G-2', 2, '실패 Goal')],
+    tasks: [],
+    inbox: [
+      { key: 'retro-1', kind: 'retro', title: '회고 제안' },
+      { key: 'fail-1', kind: 'failure_choice', goal: 'G-2', title: '실패 Goal' },
+    ],
+    execution: { available: true, generation: 1 },
+    finished: { rev: 'empty', goals: 0 },
+  });
+  f.mount();
+
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  const list = within(nav).getByRole('region', { name: 'Goal 목록' });
+
+  const runningRow = await within(list).findByRole('link', { name: 'AL-1 실행 Goal · 실행 중 · 0/2' });
+  expect(within(runningRow).queryByText('AL-1')).toBeNull();
+  const errorChat = within(list).getByRole('link', { name: '오류 대화 · 오류 · 읽지 않은 답 3개' });
+  expect(within(errorChat).getByRole('img', { name: '오류' })).toBeTruthy();
+  expect(within(errorChat).getByRole('img', { name: '읽지 않은 답 3개' }).textContent).toBe('3');
+  const answeringChat = within(list).getByRole('link', { name: '응답 대화 · 답하는 중' });
+  expect(within(answeringChat).getByRole('img', { name: '답하는 중' })).toBeTruthy();
+
+  const retroRow = within(list).getByRole('link', { name: '회고 제안 · 답 대기 · 자가개선' });
+  expect(within(retroRow).getByText('자가개선')).toBeTruthy();
+  const failureRow = within(list).getByRole('link', { name: 'AL-2 실패 Goal · 막힘 · 실패 처리' });
+  expect(within(failureRow).getByText('실패 처리')).toBeTruthy();
 });

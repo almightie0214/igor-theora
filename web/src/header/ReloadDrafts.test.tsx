@@ -28,7 +28,7 @@ import { ThemeServices } from '../screens/theme/ThemeServices';
 import type { ThemeStorage } from '../screens/theme/ThemeServices';
 import themeSection from '../screens/theme/settings';
 import { ProgressPane } from '../screens/workspace/ProgressPane';
-import { GoalImport } from '../screens/workspace/GoalImport';
+import { GoalImportDialog } from '../screens/workspace/GoalImport';
 import { WorkspaceScreen } from '../screens/workspace/WorkspaceScreen';
 import { WorkspaceSummaryProvider } from '../screens/workspace/summary';
 import { Shell } from '../shell/Shell';
@@ -71,10 +71,9 @@ function mountBoundary(children: ReactNode, store = makeStore()) {
   return { ...view, store, reloads: () => reloads };
 }
 
-it('protects GoalImport portal controlled JSON draft on ui_page change and retains value, selection, and focus on cancel', async () => {
+it('protects GoalImportDialog portal controlled JSON draft on ui_page change and retains value, selection, and focus on cancel', async () => {
   const user = userEvent.setup();
-  const { store, reloads } = mountBoundary(<GoalImport project="p1" />);
-  await user.click(screen.getByRole('button', { name: 'Goal 추가' }));
+  const { store, reloads } = mountBoundary(<GoalImportDialog project="p1" isOpen onOpenChange={() => {}} />);
   const field = await screen.findByLabelText('Goal JSON') as HTMLTextAreaElement;
   const boundaryRoot = document.querySelector('.header-reload-boundary') as HTMLElement;
   expect(boundaryRoot.contains(field)).toBe(false);
@@ -104,8 +103,9 @@ it('protects GoalImport portal controlled JSON draft on ui_page change and retai
   await waitFor(() => expect(reloads()).toBe(1));
 });
 
-it('reloads directly when GoalImport has no unsaved edits', async () => {
-  const { store, reloads } = mountBoundary(<GoalImport project="p1" />);
+it('reloads directly when GoalImportDialog has no unsaved edits', async () => {
+  const { store, reloads } = mountBoundary(<GoalImportDialog project="p1" isOpen onOpenChange={() => {}} />);
+  await screen.findByLabelText('Goal JSON');
   pushPage(store, 'page-2');
   await waitFor(() => expect(reloads()).toBe(1));
 });

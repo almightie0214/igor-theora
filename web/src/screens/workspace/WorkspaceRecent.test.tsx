@@ -34,7 +34,7 @@ it.each(['default', 'remembered', 'attention'] as const)(
   if (mode === 'remembered') localStorage.setItem('workspace:last-goal:A', targetKey({ project: 'A', kind: 'goal', goal: 'ended-0' }));
   f.mount(); await f.replyLists(mode === 'attention'); await f.replyHistory();
   const expected = ['Ended 99', 'Ended 98', 'Ended 97', 'Ended 96', 'Ended 95'];
-  const titles = f.list().getAllByRole('button', { name: /Ended / }).map(button => within(button).getByText(/^Ended \d+$/).textContent);
+  const titles = f.list().getAllByRole('link', { name: /Ended / }).map(row => within(row).getByText(/^Ended \d+$/).textContent);
   expect(titles).toEqual(mode === 'attention' ? ['Ended 0', ...expected] : expected);
   expect(f.list().queryByText('최근 활동 미확인')).toBeNull();
   expect(f.list().getByRole('link', { name: '작업 이력에서 더 보기' }).getAttribute('href')).toBe('/done?project=A');
@@ -56,7 +56,7 @@ it.each(['missing time', 'history failure'] as const)(
   else await f.replyHistory(true);
   expect(f.list().getByText('최근 활동 미확인').closest('[role="status"]')).toBeTruthy();
   expect(f.list().queryByText('Goal이 없습니다.')).toBeNull();
-  expect(f.list().queryAllByRole('button', { name: /Ended / })).toHaveLength(mode === 'history failure' ? 0 : 5);
+  expect(f.list().queryAllByRole('link', { name: /Ended / })).toHaveLength(mode === 'history failure' ? 0 : 5);
   expect(f.list().getByRole('link', { name: '작업 이력에서 더 보기' })).toBeTruthy();
 });
 
@@ -70,7 +70,7 @@ it('shows loading before first reply, hides unconfirmed notices while refreshing
   expect(f.list().queryByText(/일부 자료 미확인/)).toBeNull();
   expect(f.list().queryByText('불러오는 중')).toBeNull();
   expect(f.list().queryByText('최근 활동 미확인')).toBeNull();
-  expect(f.list().getByRole('button', { name: /Ended 99/ })).toBeTruthy();
+  expect(f.list().getByRole('link', { name: /Ended 99/ })).toBeTruthy();
   act(() => {
     f.store.tables({ project: 'A', tables: ['design_chats', 'tasks'] });
     f.store.rows({ source: 'A', finished: { rev: 'hundred-2', goals: f.goals.length } });
@@ -80,7 +80,7 @@ it('shows loading before first reply, hides unconfirmed notices while refreshing
   expect(f.list().queryByText(/일부 자료 미확인/)).toBeNull();
   expect(f.list().queryByText('불러오는 중')).toBeNull();
   expect(f.list().queryByText('최근 활동 미확인')).toBeNull();
-  expect(f.list().getByRole('button', { name: /Ended 99/ })).toBeTruthy();
+  expect(f.list().getByRole('link', { name: /Ended 99/ })).toBeTruthy();
   act(() => f.store.tables({ project: 'A', tables: ['design_chats'] }));
   expect(refreshDesign.init.signal?.aborted).toBe(false);
   await act(async () => {

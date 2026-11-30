@@ -44,7 +44,7 @@ it.each([['design_ask', 'draft', '초안 작성'], ['design_ask', 'revise', '초
   f.mount();
   const list = screen.getByRole('region', { name: 'Goal 목록' });
   expect(await within(list).findByText(label)).toBeTruthy();
-  expect(within(list).getByRole('heading', { name: /답이 필요함/ }).textContent).toContain('1');
+  expect(within(list).getByRole('group', { name: '답이 필요함' }).textContent).toContain('1');
   if (kind !== 'design_ready') expect(within(list).queryByText('등록 대기')).toBeNull();
   if (kind !== 'design_stalled') expect(within(list).queryByText('검토 멈춤')).toBeNull();
 });
@@ -70,13 +70,13 @@ it('shows 검토 멈춤 ahead of Goal progress and coexisting design_ready or de
   f.mount();
   const list = within(screen.getByRole('region', { name: 'Goal 목록' }));
   await waitFor(() => {
-    const goalRow = list.getByText('A g').closest('button')!;
+    const goalRow = list.getByText('A g').closest('a')!;
     expect(within(goalRow).getByText('검토 멈춤')).toBeTruthy();
   });
-  const goalRow = list.getByText('A g').closest('button')!;
-  const draftRow = list.getByText('Dual draft').closest('button')!;
-  const activeGoalRow = list.getByText('A h').closest('button')!;
-  expect(list.getByRole('heading', { name: /답이 필요함/ }).textContent).toContain('2');
+  const goalRow = list.getByText('A g').closest('a')!;
+  const draftRow = list.getByText('Dual draft').closest('a')!;
+  const activeGoalRow = list.getByText('A h').closest('a')!;
+  expect(list.getByRole('group', { name: '답이 필요함' }).textContent).toContain('2');
   expect(list.queryByText('G-1 · A g')).toBeNull();
   expect(within(goalRow).queryByText('0/2')).toBeNull();
   expect(within(goalRow).queryByText('등록 대기')).toBeNull();
@@ -92,8 +92,9 @@ it('keeps untitled unlinked chats and standalone inbox obligations usable withou
   f.seed('A', { goals: [], tasks: [], inbox: [{ kind: 'engine_stopped', key: 'engine', title: 'Engine stopped', text: 'Start it from the header' }] });
   f.mount();
   const list = screen.getByRole('region', { name: 'Goal 목록' });
-  expect(await within(list).findByRole('button', { name: '새 대화' })).toBeTruthy();
-  await userEvent.setup().click(within(list).getByRole('button', { name: 'Engine stopped' }));
+  expect(await within(list).findByRole('link', { name: /새 대화/ })).toBeTruthy();
+  const engineRow = within(list).getByRole('link', { name: /Engine stopped.*엔진 정지/ });
+  await userEvent.setup().click(engineRow);
   const notice = screen.getByRole('region', { name: '받은편지함' });
   expect(within(notice).getByText('Start it from the header')).toBeTruthy();
   expect(within(notice).getByRole('link', { name: '받은편지함' }).getAttribute('href')).toBe('/inbox');
