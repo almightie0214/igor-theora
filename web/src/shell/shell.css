@@ -32,6 +32,17 @@
 .shell-heading-logo { width: 24px; height: 24px; flex: none; }
 .shell-heading-end { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
 .shell-heading-choice { width: 8px; height: 8px; border-radius: var(--r-full); background: var(--accent); flex: none; }
+.shell-project-menu {
+  max-width: min(360px, calc(var(--view-width, 100vw) - var(--safe-left, 0px) - var(--safe-right, 0px) - 32px));
+  max-height: min(360px, calc(var(--view-height, 100dvh) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 80px));
+  overflow-y: auto;
+}
+.shell-project-menu .astryx-item span { min-width: 0; }
+.shell-project-menu-label,
+.shell-project-menu-description {
+  display: block; min-width: 0; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .shell-header-brand {
   display: inline-flex; align-items: center; min-height: 28px; min-width: 0;
   color: var(--text); text-decoration: none; font-size: var(--fs-lg); font-weight: 600;
@@ -123,11 +134,19 @@
   .shell-header :is(.control-icon-button, .shell-mobile-nav-toggle) { min-width: 44px; min-height: 44px; }
   .shell-header .header-tools { min-width: 44px; }
 }
+@media (width < 760px), (hover: none), (pointer: coarse) {
+  .shell-project-menu .astryx-item { padding-block: var(--sp-2); }
+  .shell-project-menu-label,
+  .shell-project-menu-description {
+    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+  }
+}
 @media (hover: none), (pointer: coarse) {
   .console-shell[data-compact=true] .astryx-side-nav > div { padding-inline: 1px; }
   .console-shell .astryx-side-nav-item { min-height: 44px; }
   .console-shell [data-layout-focus="brand"] { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
   .console-shell [data-layout-focus-scope="side-heading"] .astryx-side-nav-heading button { min-width: 44px; min-height: 44px; }
+  .shell-project-menu .astryx-item,
   .astryx-popover [role="menu"] .astryx-item { min-height: 44px; }
   .astryx-dropdown-menu-item,
   .astryx-command-palette-item {

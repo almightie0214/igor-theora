@@ -157,6 +157,110 @@ function measureCollapsed(nav: Locator) {
   });
 }
 
+function measureProjectMenuItems(menu: Locator) {
+  return menu.evaluate(node => {
+    const viewWidth = window.innerWidth;
+    const textLines = (el: HTMLElement) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set([...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0).map(rect => Math.round(rect.top))).size;
+    };
+    return [...node.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(item => {
+      const rect = item.getBoundingClientRect();
+      const label = item.querySelector<HTMLElement>('.shell-project-menu-label')!;
+      const labelStyle = getComputedStyle(label);
+      const desc = item.querySelector<HTMLElement>('.shell-project-menu-description');
+      const descStyle = desc ? getComputedStyle(desc) : null;
+      return {
+        labelText: label.textContent ?? '',
+        descText: desc?.textContent ?? '',
+        height: rect.height,
+        top: rect.top,
+        bottom: rect.bottom,
+        insideViewport: rect.left >= -0.5 && rect.right <= viewWidth + 0.5,
+        labelWhiteSpace: labelStyle.whiteSpace,
+        labelOverflow: labelStyle.textOverflow,
+        labelClippedX: label.scrollWidth > label.clientWidth + 1,
+        labelClippedY: label.scrollHeight > label.clientHeight + 1,
+        labelLines: textLines(label),
+        descWhiteSpace: descStyle?.whiteSpace ?? '',
+        descOverflow: descStyle?.textOverflow ?? '',
+        descClippedX: desc ? desc.scrollWidth > desc.clientWidth + 1 : false,
+        descClippedY: desc ? desc.scrollHeight > desc.clientHeight + 1 : false,
+        descLines: desc ? textLines(desc) : 0,
+      };
+    });
+  });
+}
+
+async function verifyLongProjectMenu() {
+  messages = [];
+  const longA = 'shared-very-long-workspace-project-prefix-alpha-production-cluster-east-01';
+  const longB = 'shared-very-long-workspace-project-prefix-beta-staging-cluster-west-02';
+  const longErr = '저장소 설정 파일을 읽을 수 없어 실시간 스냅샷 연결이 중단되었습니다 (permission denied on .theora/state.db)';
+
+  // Desktop 1440x900 fine pointer keeps compact single-line ellipsis in the project menu.
+  await page.goto(new URL('side-head-fixture?longProjects=1', origin).href);
+  const nav = page.getByRole('navigation', { name: '탐색' });
+  await nav.getByRole('link', { name: 'Task · 실행 2' }).waitFor();
+  await nav.getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ }).click();
+  const desktopMenu = page.getByRole('menu', { name: 'Theora', exact: true });
+  await desktopMenu.waitFor({ state: 'visible' });
+  const desktopItems = await measureProjectMenuItems(desktopMenu);
+  expect(desktopItems.map(item => item.labelText)).toEqual(['전체 프로젝트', longA, longB]);
+  expect(desktopItems[1].labelWhiteSpace).toBe('nowrap');
+  expect(desktopItems[1].labelOverflow).toBe('ellipsis');
+  expect(desktopItems[1].labelClippedX).toBe(true);
+  expect(desktopItems[2].descWhiteSpace).toBe('nowrap');
+  expect(desktopItems[2].descClippedX).toBe(true);
+  await page.keyboard.press('Escape');
+  await desktopMenu.waitFor({ state: 'hidden' });
+
+  // 390x844 touch phone wraps both long names and long error description in full and keeps selection working.
+  const touchContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  touchContext.setDefaultTimeout(0);
+  touchContext.setDefaultNavigationTimeout(0);
+  try {
+    const touchPage = await touchContext.newPage();
+    await touchPage.goto(new URL('side-head-fixture?longProjects=1', origin).href);
+    const toggle = touchPage.getByRole('button', { name: '탐색 열기', exact: true });
+    await toggle.tap();
+    const drawer = touchPage.getByRole('dialog', { name: '탐색' });
+    await drawer.waitFor({ state: 'visible' });
+    await drawer.getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ }).tap();
+    const phoneMenu = touchPage.getByRole('menu', { name: 'Theora', exact: true });
+    await phoneMenu.waitFor({ state: 'visible' });
+
+    const phoneItems = await measureProjectMenuItems(phoneMenu);
+    expect(phoneItems.map(item => item.labelText)).toEqual(['전체 프로젝트', longA, longB]);
+    expect(phoneItems[2].descText).toBe(longErr);
+    for (let i = 0; i < phoneItems.length; i++) {
+      const item = phoneItems[i];
+      expect(item.insideViewport, item.labelText).toBe(true);
+      expect(item.height, item.labelText).toBeGreaterThanOrEqual(44);
+      expect(item.labelWhiteSpace, item.labelText).toBe('normal');
+      expect(item.labelClippedX, item.labelText).toBe(false);
+      expect(item.labelClippedY, item.labelText).toBe(false);
+      if (i > 0) {
+        expect(item.labelLines, item.labelText).toBeGreaterThan(1);
+        expect(phoneItems[i - 1].bottom, item.labelText).toBeLessThanOrEqual(item.top + 0.5);
+      }
+    }
+    expect(phoneItems[2].descWhiteSpace).toBe('normal');
+    expect(phoneItems[2].descClippedX).toBe(false);
+    expect(phoneItems[2].descClippedY).toBe(false);
+    expect(phoneItems[2].descLines).toBeGreaterThan(1);
+
+    await phoneMenu.getByRole('menuitem', { name: new RegExp(longB) }).tap();
+    await phoneMenu.waitFor({ state: 'hidden' });
+    await drawer.waitFor({ state: 'hidden' });
+    expect(new URL(touchPage.url()).searchParams.get('project')).toBe('B');
+  } finally {
+    await touchContext.close();
+  }
+  expect(messages.filter(message => /^(error|pageerror):/.test(message))).toEqual([]);
+}
+
 describe('sidebar head, top rows, and collapsed rail measurements', () => {
   beforeAll(async () => { await startSuite(); });
   afterEach(async test => { await saveFailure(test); });
@@ -212,5 +316,9 @@ describe('sidebar head, top rows, and collapsed rail measurements', () => {
       expect([item.width, item.height], item.label).toEqual([32, 32]);
     }
     expect(messages.filter(message => /^(error|pageerror):/.test(message))).toEqual([]);
+  });
+
+  it('keeps long project names compact on desktop and wraps full names and error text without clipping on 390px touch phone', async () => {
+    await verifyLongProjectMenu();
   });
 });

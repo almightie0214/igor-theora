@@ -202,15 +202,15 @@ function ConnectedSidebarHeading({ address, onNavigate }: { address: Address; on
     changeProject(value, event.currentTarget);
   };
   const menu = (
-    <List density="compact">
+    <List density="compact" className="shell-project-menu">
       {items.map(item => (
         <Item
           key={item.id || '__all__'}
           as="li"
           role="menuitem"
           tabIndex={-1}
-          label={item.name}
-          description={item.error || undefined}
+          label={<span className="shell-project-menu-label">{item.name}</span>}
+          description={item.error ? <span className="shell-project-menu-description">{item.error}</span> : undefined}
           isSelected={item.id === currentId}
           onClick={event => changeProject(item.id, event.currentTarget)}
           onKeyDown={handleItemKeyDown(item.id)}
