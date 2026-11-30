@@ -1,210 +1,84 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Ref, RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { Ref } from 'react';
 import { createPortal } from 'react-dom';
-import { Radio, RadioGroup, TextArea, TextField, Tooltip, TooltipTrigger } from 'react-aria-components';
+import { Badge } from '@astryxdesign/core/Badge';
+import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList';
+import { TextArea } from '@astryxdesign/core/TextArea';
 import { t } from '../../../app/language';
-import { Button, SmallLabelButton } from '../../../parts/controls';
 import { orderedChoiceOptions } from '../turns/format';
 import type { ChoiceQuestion } from '../turns/types';
-import { advanceCopy, questionHeadingText, validChoiceAnswer } from './logic';
+import { questionHeadingText } from './logic';
 import type { ChoiceAnswerDraft } from './types';
 
-function moveNoteNode(
-  noteHost: HTMLDivElement,
-  target: HTMLDivElement,
-  textarea: HTMLTextAreaElement | null,
-) {
-  const focused = textarea !== null && document.activeElement === textarea;
-  const start = textarea?.selectionStart ?? null;
-  const end = textarea?.selectionEnd ?? null;
-  const direction = textarea?.selectionDirection ?? undefined;
-  target.append(noteHost);
-  if (focused && textarea) textarea.focus({ preventScroll: true });
-  if (textarea && start !== null && end !== null) {
-    textarea.setSelectionRange(start, end, direction);
-  }
-}
-
-function useNoteHost(
-  selectedId: string,
-  optionNodes: RefObject<Map<string, HTMLDivElement>>,
-  textareaRef: RefObject<HTMLTextAreaElement | null>,
-) {
-  const [noteHost] = useState(() => {
-    const element = document.createElement('div');
-    element.className = 'chat-choice-note-host';
-    return element;
-  });
-
+function ChoiceOptions({ question, name, answer, locked, onSelectOption, onUpdateNote }: {
+  question: ChoiceQuestion;
+  name: string;
+  answer: ChoiceAnswerDraft | null;
+  locked: boolean;
+  onSelectOption: (value: string) => void;
+  onUpdateNote: (value: string) => void;
+}) {
+  const selected = answer?.option_id ?? '';
+  const slots = useRef(new Map<string, HTMLDivElement>());
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  // Keep a single portal container: changing a portal's target would remount the editor.
+  const [host] = useState(() => document.createElement('div'));
   useLayoutEffect(() => {
-    if (!selectedId) {
-      noteHost.remove();
-      return;
-    }
-    const target = optionNodes.current.get(selectedId);
-    if (!target || noteHost.parentElement === target) return;
-    moveNoteNode(noteHost, target, textareaRef.current);
-  }, [noteHost, optionNodes, selectedId, textareaRef]);
-
-  useEffect(() => () => { noteHost.remove(); }, [noteHost]);
-  return noteHost;
+    const target = slots.current.get(selected);
+    if (!target || host.parentElement === target) return;
+    const input = textarea.current;
+    const focused = input && document.activeElement === input;
+    const selection = input && [input.selectionStart, input.selectionEnd, input.selectionDirection] as const;
+    target.append(host);
+    if (focused) input.focus({ preventScroll: true });
+    if (input && selection) input.setSelectionRange(...selection);
+  }, [selected, host]);
+  useEffect(() => () => host.remove(), [host]);
+  return <>
+    <RadioList label={t('답을 선택하세요')} isLabelHidden size="sm" htmlName={name}
+      value={selected} onChange={onSelectOption} isDisabled={locked}>
+      {orderedChoiceOptions(question).map(option => <RadioListItem key={option.id} value={option.id}
+        data-choice-option={option.id} data-choice-option-box={option.id}
+        onPointerDown={event => {
+          // The new row still receives its click, without blurring the editor before its move.
+          if (option.id !== selected && textarea.current === document.activeElement) event.preventDefault();
+        }}
+        label={<span data-user="">{option.label}</span>}
+        description={<><span data-user="">{option.description}</span><div ref={node => {
+          if (node) slots.current.set(option.id, node);
+          else slots.current.delete(option.id);
+        }} /></>}
+        endContent={option.id === question.recommended && <Badge label={t('추천')} variant="info" />} />)}
+    </RadioList>
+    {selected && createPortal(<TextArea label={t('덧붙이기 (선택)')} isLabelHidden size="sm" rows={1}
+      ref={textarea} placeholder={t('덧붙이기 (선택)')} data-choice-note=""
+      {...{ disabled: locked, isDisabled: locked }} value={answer?.text ?? ''} onChange={onUpdateNote} />, host)}
+  </>;
 }
 
-function ChoiceNoteInput({ value, locked, textareaRef, onChange }: {
-  value: string;
-  locked: boolean;
-  textareaRef: Ref<HTMLTextAreaElement>;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <TextField
-      className="chat-choice-note-field"
-      aria-label={t('덧붙이기 (선택)')}
-      value={value}
-      onChange={onChange}
-      isDisabled={locked}
-    >
-      <TextArea
-        ref={textareaRef}
-        className="chat-choice-note"
-        rows={1}
-        aria-label={t('덧붙이기 (선택)')}
-        placeholder={t('덧붙이기 (선택)')}
-        data-choice-note=""
-      />
-    </TextField>
-  );
-}
-
-function ChoiceAdvanceButton({ shown, visible, busy, closing, hasRetry, locked, done, canAct, onAdvance }: {
+export function ChoiceQuestionSection({ index, sourceTurnId, question, answer, shown, locked,
+  headRef, onToggle, onSelectOption, onUpdateNote }: {
+  index: number;
+  sourceTurnId: number;
+  question: ChoiceQuestion;
+  answer: ChoiceAnswerDraft | null;
   shown: boolean;
-  visible: boolean;
-  busy: boolean;
-  closing: boolean;
-  hasRetry: boolean;
   locked: boolean;
-  done: boolean;
-  canAct: boolean;
-  onAdvance: () => void;
+  headRef: Ref<HTMLButtonElement>;
+  onToggle: () => void;
+  onSelectOption: (value: string) => void;
+  onUpdateNote: (value: string) => void;
 }) {
-  const advance = advanceCopy({ busy, retry: hasRetry, done });
-  const disabled = busy || closing || (!done && locked) || (done && !canAct);
-  return (
-    <div className="chat-choice-next" data-choice-next="" hidden={!shown || !visible}>
-      <TooltipTrigger delay={300} closeDelay={0}>
-        <SmallLabelButton
-          className="chat-choice-advance"
-          variant={done ? 'primary' : 'secondary'}
-          isDisabled={disabled}
-          aria-label={advance.title}
-          data-choice-advance=""
-          onPress={onAdvance}
-        >
-          {advance.label}
-        </SmallLabelButton>
-        <Tooltip className="control-tooltip" placement="top" offset={6}>
-          {advance.title}
-        </Tooltip>
-      </TooltipTrigger>
+  return <section data-choice-question={index}>
+    <div className="decision-title">
+      {index === 0 && <Badge label={t('결정 카드')} variant="warning" />}
+      <h3><button type="button" ref={headRef} disabled={locked} aria-expanded={shown} onClick={onToggle}
+        data-choice-head="" data-user="">{questionHeadingText(question, answer, shown)}</button></h3>
     </div>
-  );
-}
-
-export type ChoiceQuestionSectionProps = {
-  readonly index: number;
-  readonly sourceTurnId: number;
-  readonly question: ChoiceQuestion;
-  readonly answer: ChoiceAnswerDraft | null;
-  readonly shown: boolean;
-  readonly locked: boolean;
-  readonly busy: boolean;
-  readonly closing: boolean;
-  readonly hasRetry: boolean;
-  readonly done: boolean;
-  readonly canAct: boolean;
-  readonly headRef: (node: HTMLButtonElement | null) => void;
-  readonly onToggle: () => void;
-  readonly onSelectOption: (optionId: string) => void;
-  readonly onUpdateNote: (text: string) => void;
-  readonly onAdvance: () => void;
-};
-
-export function ChoiceQuestionSection({
-  index, sourceTurnId, question, answer, shown, locked, busy, closing, hasRetry, done, canAct,
-  headRef, onToggle, onSelectOption, onUpdateNote, onAdvance,
-}: ChoiceQuestionSectionProps) {
-  const options = useMemo(() => orderedChoiceOptions(question), [question]);
-  const selectedId = answer?.option_id ?? '';
-  const optionNodes = useRef(new Map<string, HTMLDivElement>());
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const noteHost = useNoteHost(selectedId, optionNodes, textareaRef);
-  const heading = questionHeadingText(question, answer, shown);
-
-  return (
-    <section className="chat-choice-question" data-choice-question={index}>
-      <h3>
-        <Button
-          ref={headRef}
-          className="chat-choice-head"
-          aria-expanded={shown}
-          isDisabled={locked}
-          data-choice-head=""
-          onPress={onToggle}
-        >
-          <span data-user="">{heading}</span>
-        </Button>
-      </h3>
-      <fieldset className="chat-choice-fieldset" data-choice-fieldset="" hidden={!shown}>
-        <legend className="chat-choice-legend">{t('답을 선택하세요')}</legend>
-        {question.description && <p className="chat-choice-description" data-user="">{question.description}</p>}
-        <RadioGroup
-          className="chat-choice-options"
-          name={`choice-${sourceTurnId}-${index}`}
-          value={selectedId || null}
-          onChange={onSelectOption}
-          isDisabled={locked}
-          aria-label={t('답을 선택하세요')}
-        >
-          {options.map(option => (
-            <div
-              key={option.id}
-              className="chat-choice-option"
-              data-choice-option-box={option.id}
-              ref={node => {
-                if (node) optionNodes.current.set(option.id, node);
-                else optionNodes.current.delete(option.id);
-              }}
-            >
-              <Radio value={option.id} className="chat-choice-radio" data-choice-option={option.id}>
-                <span className="chat-choice-radio-ring" aria-hidden="true" />
-                <strong data-user="">{option.label}</strong>
-                {option.id === question.recommended && <small className="chat-recommended">{t('추천')}</small>}
-                {option.description && <span className="chat-choice-option-desc" data-user="">{option.description}</span>}
-              </Radio>
-            </div>
-          ))}
-        </RadioGroup>
-        {selectedId && createPortal(
-          <ChoiceNoteInput
-            value={answer?.text ?? ''}
-            locked={locked}
-            textareaRef={textareaRef}
-            onChange={onUpdateNote}
-          />,
-          noteHost,
-        )}
-        <ChoiceAdvanceButton
-          shown={shown}
-          visible={validChoiceAnswer(answer)}
-          busy={busy}
-          closing={closing}
-          hasRetry={hasRetry}
-          locked={locked}
-          done={done}
-          canAct={canAct}
-          onAdvance={onAdvance}
-        />
-      </fieldset>
-    </section>
-  );
+    <div data-choice-fieldset="" hidden={!shown}>
+      {question.description && <p className="decision-description" data-user="">{question.description}</p>}
+      <ChoiceOptions name={`choice-${sourceTurnId}-${index}`} question={question} answer={answer}
+        locked={locked} onSelectOption={onSelectOption} onUpdateNote={onUpdateNote} />
+    </div>
+  </section>;
 }

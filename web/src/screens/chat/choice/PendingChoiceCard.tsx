@@ -1,12 +1,12 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import type { KeyboardEvent } from 'react';
 import { t } from '../../../app/language';
-import { IconButton } from '../../../parts/controls';
+import { Button } from '@astryxdesign/core/Button';
+import { DecisionSurface } from './DecisionSurface';
 import { ChoiceQuestionSection } from './ChoiceQuestionSection';
-import { choiceStatusText } from './logic';
+import { advanceCopy, choiceStatusText, validChoiceAnswer } from './logic';
 import type { PendingChoiceCardProps } from './types';
 import { useChoiceController } from './useChoiceController';
-import './choice.css';
 
 function isComposingKey(event: KeyboardEvent<HTMLElement>): boolean {
   const native = event.nativeEvent as globalThis.KeyboardEvent & { isComposing?: boolean };
@@ -22,7 +22,7 @@ function questionIndexFromTarget(target: EventTarget | null): number {
 }
 
 function ChoiceCardBody({ chatId, turn, decision, project }: PendingChoiceCardProps) {
-  const cardRef = useRef<HTMLElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const headRefs = useRef(new Map<number, HTMLButtonElement>());
   const pendingFocusRef = useRef<number | null>(null);
 
@@ -58,67 +58,40 @@ function ChoiceCardBody({ chatId, turn, decision, project }: PendingChoiceCardPr
     busy: controller.busy,
     retry: Boolean(controller.retry),
   });
-  const showFoot = Boolean(statusText || controller.error);
+  const advance = advanceCopy({ busy: controller.busy, retry: Boolean(controller.retry), done: controller.done });
+  const closeDisabled = !controller.canAct || controller.busy || controller.closing;
+  const advanceDisabled = controller.done ? closeDisabled : controller.locked;
 
   return (
-    <section
-      ref={cardRef}
-      className="chat-choice chat-choice-pending"
-      data-choice={turn.id}
-      data-choice-kind={decision.kind || undefined}
-      aria-label={t('결정 질문')}
-      onKeyDownCapture={handleKeyDownCapture}
-    >
-      <IconButton
-        className="chat-choice-close"
-        size="small"
-        icon="x"
-        label={t('결정 카드 닫기')}
-        isDisabled={!controller.canAct || controller.busy || controller.closing}
-        data-choice-close=""
-        onPress={() => { void controller.closeCard(); }}
-      />
-      <div className="chat-choice-questions">
-        {decision.questions.map((question, index) => (
-          <ChoiceQuestionSection
-            key={index}
-            index={index}
-            sourceTurnId={turn.id}
-            question={question}
-            answer={controller.answers[index] ?? null}
-            shown={controller.open === index}
-            locked={controller.locked}
-            busy={controller.busy}
-            closing={controller.closing}
-            hasRetry={Boolean(controller.retry)}
-            done={controller.done}
-            canAct={controller.canAct}
-            headRef={node => {
-              if (node) headRefs.current.set(index, node);
-              else headRefs.current.delete(index);
-            }}
-            onToggle={() => controller.toggleQuestion(index)}
-            onSelectOption={optionId => controller.selectOption(index, optionId)}
-            onUpdateNote={text => controller.updateNote(index, text)}
-            onAdvance={() => controller.advance(index)}
-          />
-        ))}
+    <DecisionSurface ref={cardRef} turnId={turn.id} kind={decision.kind} onKeyDownCapture={handleKeyDownCapture}>
+      {decision.questions.map((question, index) => (
+        <ChoiceQuestionSection
+          key={index}
+          index={index}
+          sourceTurnId={turn.id}
+          question={question}
+          answer={controller.answers[index] ?? null}
+          shown={controller.open === index}
+          locked={controller.locked}
+          headRef={node => {
+            if (node) headRefs.current.set(index, node);
+            else headRefs.current.delete(index);
+          }}
+          onToggle={() => controller.toggleQuestion(index)}
+          onSelectOption={optionId => controller.selectOption(index, optionId)}
+          onUpdateNote={text => controller.updateNote(index, text)}
+        />
+      ))}
+      <div className="decision-actions" data-choice-next="">
+        {validChoiceAnswer(controller.answers[controller.open]) && <Button variant="primary" size="sm"
+          label={advance.label} aria-label={advance.title} tooltip={advance.title} data-choice-advance=""
+          {...{ disabled: advanceDisabled, isDisabled: advanceDisabled }} onClick={() => controller.advance(controller.open)} />}
+        <Button variant="ghost" size="sm" label={t('결정 카드 닫기')} data-choice-close=""
+          {...{ disabled: closeDisabled, isDisabled: closeDisabled }} onClick={() => { void controller.closeCard(); }} />
       </div>
-      {showFoot && (
-        <div className="chat-choice-foot">
-          {statusText && (
-            <small className="chat-choice-status" role="status" data-choice-status="">
-              {statusText}
-            </small>
-          )}
-          {controller.error && (
-            <p className="chat-choice-error" role="alert" data-choice-error="">
-              {controller.error}
-            </p>
-          )}
-        </div>
-      )}
-    </section>
+      {statusText && <small role="status" aria-label={t('결정 카드')} data-choice-status="">{statusText}</small>}
+      {controller.error && <p role="alert" data-choice-error="">{controller.error}</p>}
+    </DecisionSurface>
   );
 }
 

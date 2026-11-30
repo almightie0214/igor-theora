@@ -1,4 +1,4 @@
-import './choice.css';
+export { DecisionSurface } from './DecisionSurface';
 export { PendingChoiceCard } from './PendingChoiceCard';
 export {
   validChoiceAnswer, choiceDone, nextOpenQuestion, choiceOptionSummary,

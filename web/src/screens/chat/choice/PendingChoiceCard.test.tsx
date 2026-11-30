@@ -95,13 +95,13 @@ it('orders recommended options first, toggles accordions, and moves the same not
   expect(head1.getAttribute('aria-expanded')).toBe('false');
   expect(q1.querySelector('[data-choice-fieldset]')?.hasAttribute('hidden')).toBe(true);
   expect(card.querySelectorAll('[data-choice-note], input[type="file"]')).toHaveLength(0);
-  expect(q0.querySelector('legend')?.textContent).toBe('답을 선택하세요');
+  expect(within(q0).getByRole('radiogroup', { name: '답을 선택하세요' })).toBeTruthy();
 
   const radios = within(q0).getAllByRole('radio') as HTMLInputElement[];
   expect(radios).toHaveLength(2);
   expect(radios.map(radio => radio.value)).toEqual(['a', 'b']);
   expect(radios.every(radio => !radio.checked)).toBe(true);
-  expect(within(q0).queryByRole('button', { name: /다음 질문|선택 보내기/ })).toBeNull();
+  expect(within(card).queryByRole('button', { name: /다음 질문|선택 보내기/ })).toBeNull();
 
   await user.click(head0);
   expect(head0.getAttribute('aria-expanded')).toBe('false');
@@ -155,7 +155,7 @@ it('advances across questions via button and Ctrl+Enter while ignoring IME and p
 
   await user.click(within(q0).getAllByRole('radio')[0]);
   const note0 = within(q0).getByRole('textbox', { name: '덧붙이기 (선택)' });
-  const nextBtn = within(q0).getByRole('button', { name: '다음 질문 (Ctrl+Enter)' });
+  const nextBtn = within(card).getByRole('button', { name: '다음 질문 (Ctrl+Enter)' });
   expect(nextBtn.textContent).toBe('다음 질문');
 
   const plainEnter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
@@ -201,14 +201,14 @@ it('submits once while busy, freezes edits on 503 retry with identical payload, 
   await user.click(within(q0).getAllByRole('radio')[0]);
   const note0 = within(q0).getByRole('textbox', { name: '덧붙이기 (선택)' }) as HTMLTextAreaElement;
   fireEvent.change(note0, { target: { value: rawNote } });
-  await user.click(within(q0).getByRole('button', { name: '다음 질문 (Ctrl+Enter)' }));
+  await user.click(within(card).getByRole('button', { name: '다음 질문 (Ctrl+Enter)' }));
 
   expect(q1.querySelector('[data-choice-note]')).toBeNull();
   await user.click(within(q1).getAllByRole('radio')[0]);
   const note1 = within(q1).getByRole('textbox', { name: '덧붙이기 (선택)' }) as HTMLTextAreaElement;
   fireEvent.change(note1, { target: { value: ' \n\t ' } });
 
-  const sendBtn = within(q1).getByRole('button', { name: '선택 보내기 (Ctrl+Enter)' }) as HTMLButtonElement;
+  const sendBtn = within(card).getByRole('button', { name: '선택 보내기 (Ctrl+Enter)' }) as HTMLButtonElement;
   expect(sendBtn.textContent).toBe('선택 보내기');
 
   fireEvent.keyDown(note1, { key: 'Enter', ctrlKey: true });
@@ -226,7 +226,7 @@ it('submits once while busy, freezes edits on 503 retry with identical payload, 
   expect(closeBtn.disabled).toBe(true);
   expect(note0.disabled).toBe(true);
   expect(note1.disabled).toBe(true);
-  expect(within(card).getByRole('status').textContent).toBe('답 확인 중…');
+  expect(within(card).getByRole('status', { name: '결정 카드' }).textContent).toBe('답 확인 중…');
 
   await act(async () => {
     firstPost.resolve(new Response(JSON.stringify({ error: '다시 확인하세요' }), { status: 503 }));
@@ -234,12 +234,12 @@ it('submits once while busy, freezes edits on 503 retry with identical payload, 
   await waitFor(() => expect(within(card).getByRole('alert').textContent).toBe('다시 확인하세요'));
   expect(store.getSnapshot().signals.A?.tables.design_chats).toBe(1);
   expect(store.getSnapshot().signals.A?.tables.design_turns).toBe(1);
-  const retryBtn = within(q1).getByRole('button', { name: '같은 답 재확인' }) as HTMLButtonElement;
+  const retryBtn = within(card).getByRole('button', { name: '같은 답 재확인' }) as HTMLButtonElement;
   expect(retryBtn.disabled).toBe(false);
   expect(closeBtn.disabled).toBe(false);
   expect(note0.disabled).toBe(true);
   expect(note1.disabled).toBe(true);
-  expect(within(card).getByRole('status').textContent).toBe('같은 답 재확인 · 보내기 버튼을 다시 누르세요');
+  expect(within(card).getByRole('status', { name: '결정 카드' }).textContent).toBe('같은 답 재확인 · 보내기 버튼을 다시 누르세요');
 
   const head1 = within(q1).getByRole('button', { name: '두 번째 질문' }) as HTMLButtonElement;
   expect(head1.disabled).toBe(true);
@@ -270,7 +270,7 @@ it('handles network uncertainty, 400 validation reset, and Ctrl+Enter on folded 
   const q1 = card.querySelector('[data-choice-question="1"]') as HTMLElement;
 
   await user.click(within(q0).getAllByRole('radio')[0]);
-  await user.click(within(q0).getByRole('button', { name: '다음 질문 (Ctrl+Enter)' }));
+  await user.click(within(card).getByRole('button', { name: '다음 질문 (Ctrl+Enter)' }));
   await user.click(within(q1).getAllByRole('radio')[0]);
 
   const head0 = within(q0).getByRole('button', { name: '✓ 어떻게 진행할까요?: 첫째' });
@@ -287,7 +287,7 @@ it('handles network uncertainty, 400 validation reset, and Ctrl+Enter on folded 
   expect(store.api.errors.getSnapshot().notices.some(n => n.error.kind === 'network')).toBe(true);
 
   mode = 'bad';
-  await user.click(within(q0).getByRole('button', { name: '같은 답 재확인' }));
+  await user.click(within(card).getByRole('button', { name: '같은 답 재확인' }));
   await waitFor(() => expect(within(card).getByRole('alert').textContent).toBe('gate 실행 파일 없음'));
   expect(posts[1]).toEqual(posts[0]);
   expect(store.getSnapshot().signals.A?.tables.design_turns).toBe(1);
@@ -296,7 +296,7 @@ it('handles network uncertainty, 400 validation reset, and Ctrl+Enter on folded 
   expect(secondRadio.disabled).toBe(false);
   await user.click(secondRadio);
   mode = 'ok';
-  await user.click(within(q0).getByRole('button', { name: '선택 보내기 (Ctrl+Enter)' }));
+  await user.click(within(card).getByRole('button', { name: '선택 보내기 (Ctrl+Enter)' }));
   await waitFor(() => expect(posts).toHaveLength(3));
   expect(posts[2].body.request_id).not.toBe(posts[0].body.request_id);
   expect(posts[2].body.answers).toEqual([{ option_id: 'b' }, { option_id: 'x' }]);
@@ -342,7 +342,7 @@ it('handles close errors, in-flight locking, 200 composer focus restoration, and
   expect(closeBtn.disabled).toBe(true);
   expect(radio0.disabled).toBe(true);
   expect(note0.disabled).toBe(true);
-  expect(within(card).getByRole('status').textContent).toBe('결정 카드 닫는 중…');
+  expect(within(card).getByRole('status', { name: '결정 카드' }).textContent).toBe('결정 카드 닫는 중…');
 
   await act(async () => { inFlight.resolve(Response.json({ chat: 7 })); });
   await waitFor(() => expect(store.getSnapshot().signals.B?.tables.design_chats).toBe(1));
@@ -379,7 +379,7 @@ it('isolates in-flight mutations across conversation switches and disables actio
   rerender({ chatId: 8, project: 'B', turn: makeTurn(73) });
   const cardB = screen.getByRole('region', { name: '결정 질문' });
   expect((within(cardB).getByRole('button', { name: '결정 카드 닫기' }) as HTMLButtonElement).disabled).toBe(false);
-  expect(within(cardB).queryByRole('status')).toBeNull();
+  expect(within(cardB).queryByRole('status', { name: '결정 카드' })).toBeNull();
 
   await act(async () => {
     inFlight.resolve(new Response(JSON.stringify({ error: 'stale A failure' }), { status: 503 }));
@@ -485,7 +485,7 @@ it.each(['503', 'network'] as const)('settles answer failure (%s) while hidden i
   fireEvent.change(note, { target: { value: '숨김 전 메모' } });
   await user.click(within(card).getByRole('button', { name: '선택 보내기 (Ctrl+Enter)' }));
   expect(posts).toHaveLength(1);
-  expect(within(card).getByRole('status').textContent).toBe('답 확인 중…');
+  expect(within(card).getByRole('status', { name: '결정 카드' }).textContent).toBe('답 확인 중…');
 
   // Hide the screen via Activity while the answer POST is still in flight, then settle with failure.
   view.rerender(renderWithMode('hidden'));
@@ -501,7 +501,7 @@ it.each(['503', 'network'] as const)('settles answer failure (%s) while hidden i
   expect(within(restored).getByRole('alert').textContent).toBe(
     kind === '503' ? '숨김 중 503' : '답 전송 결과 미확인 · 같은 답을 재확인하세요',
   );
-  expect(within(restored).getByRole('status').textContent).toBe('같은 답 재확인 · 보내기 버튼을 다시 누르세요');
+  expect(within(restored).getByRole('status', { name: '결정 카드' }).textContent).toBe('같은 답 재확인 · 보내기 버튼을 다시 누르세요');
   expect((within(restored).getByRole('textbox', { name: '덧붙이기 (선택)' }) as HTMLTextAreaElement).value).toBe('숨김 전 메모');
   if (kind === '503') expect(f.store.getSnapshot().signals.A?.tables.design_turns).toBe(1);
   else expect(f.store.api.errors.getSnapshot().notices.some(n => n.error.kind === 'network')).toBe(true);
@@ -537,7 +537,7 @@ it.each(['503', 'network'] as const)('settles close failure (%s) while hidden in
   await user.click(within(card).getByRole('radio'));
   await user.click(within(card).getByRole('button', { name: '결정 카드 닫기' }));
   expect(posts).toHaveLength(1);
-  expect(within(card).getByRole('status').textContent).toBe('결정 카드 닫는 중…');
+  expect(within(card).getByRole('status', { name: '결정 카드' }).textContent).toBe('결정 카드 닫는 중…');
 
   view.rerender(renderWithMode('hidden'));
   await act(async () => {
@@ -548,7 +548,7 @@ it.each(['503', 'network'] as const)('settles close failure (%s) while hidden in
   view.rerender(renderWithMode('visible'));
   const restored = screen.getByRole('region', { name: '결정 질문' });
   expect(within(restored).getByRole('alert').textContent).toBe(kind === '503' ? '닫기 503 실패' : '닫기 네트워크 끊김');
-  expect(within(restored).queryByRole('status')).toBeNull();
+  expect(within(restored).queryByRole('status', { name: '결정 카드' })).toBeNull();
   expect((within(restored).getByRole('radio') as HTMLInputElement).checked).toBe(true);
   expect((within(restored).getByRole('radio') as HTMLInputElement).disabled).toBe(false);
   const closeBtn = within(restored).getByRole('button', { name: '결정 카드 닫기' }) as HTMLButtonElement;
