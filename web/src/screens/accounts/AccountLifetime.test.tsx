@@ -106,9 +106,11 @@ it('keeps hidden key and workspace drafts in the language reload guard, and canc
   await user.type(within(screen.getByRole('dialog')).getByLabelText('워크스페이스 ID (선택)'), 'wrkspc_retained');
   await act(async () => { window.history.pushState({}, '', '/tasks'); window.dispatchEvent(new PopStateEvent('popstate')); });
   await screen.findByRole('heading', { name: 'Tasks' });
-  await user.click(screen.getByRole('button', { name: '도구 더 보기' }));
-  await user.click(screen.getByRole('button', { name: '언어' }));
-  await user.click(screen.getByRole('menuitemradio', { name: 'English' }));
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  await user.click(within(nav).getByRole('button', { name: /엔진|상태 확인 불가/ }));
+  const menu = await screen.findByRole('dialog', { name: '메뉴' });
+  await user.click(within(menu).getByRole('button', { name: /^언어/ }));
+  await user.click(within(menu).getByRole('menuitemradio', { name: 'English' }));
   const confirm = await screen.findByRole('dialog', { name: '언어 변경' });
   expect(f.posts().some(post => post.path === '/settings/language')).toBe(false);
   await user.click(within(confirm).getByRole('button', { name: '취소' }));

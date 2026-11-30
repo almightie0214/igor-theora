@@ -1,11 +1,10 @@
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { MenuTrigger, Menu as AriaMenu, MenuItem, Text } from 'react-aria-components';
+import { createContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { t, langCode } from '../app/language';
 import type { EngineState } from '../data';
 import { useHomeEngine, useDataSelector } from '../data';
-import { Button, StatusIndicator } from '../parts/controls';
-import { ModalDialog, SurfacePopover, useOptionalToasts } from '../parts/surfaces';
-import { EngineControl, engineLabel, engineProjects, engineStatus, workingProjects, workItem, workName } from './engine';
+import { Button } from '../parts/controls';
+import { ModalDialog, useOptionalToasts } from '../parts/surfaces';
+import { EngineControl, engineLabel, engineProjects, workingProjects, workItem, workName } from './engine';
 
 export type SharedEngineHost = {
   control: EngineControl;
@@ -62,38 +61,9 @@ export function EngineStopConfirmDialog({ isOpen, onOpenChange, onConfirm }: {
   );
 }
 
-export function EngineMenu() {
-  const shared = useContext(SharedEngineHostContext);
-  if (!shared) throw new Error('SideMenuEngineProvider is required');
-  const { engine, pending, label, names, readable, stopped, engineBusy, restartBusy, runEngine, runRestart } = useEngineMenuView(shared.control, shared.openStopConfirm);
-  const onAction = (key: string | number) => {
-    if (key === 'restart') { runRestart(); return; }
-    runEngine();
-  };
-  return (
-    <MenuTrigger><EngineTrigger engine={engine} label={label} names={names} /><SurfacePopover className="header-engine-popover">
-      {!readable && <p className="header-engine-unavailable">{t('상태 확인 불가')}</p>}
-      <AriaMenu className="surface-menu" aria-label={t('엔진 제어')} aria-labelledby=""
-        disabledKeys={[...(engineBusy ? ['engine'] : []), ...(restartBusy ? ['restart'] : [])]}
-        onAction={onAction}>
-        {readable && <MenuItem id="engine" textValue={label} className="surface-item" data-danger={!stopped}>
-          <Text slot="label">{pending ? label : stopped ? t('엔진 켜기') : t('엔진 끄기')}</Text>
-          {stopped && <Text slot="description" className="surface-description">{t('엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.')}</Text>}
-        </MenuItem>}
-        <MenuItem id="restart" textValue={t('UI 재시작')} className="surface-item"><Text slot="label">{t('UI 재시작')}</Text></MenuItem>
-      </AriaMenu><EngineObservations engine={engine} />
-    </SurfacePopover></MenuTrigger>
-  );
-}
 function pendingLabel(action: string | undefined, engine?: EngineState) {
   if (!action) return engineLabel(engine);
   return action === 'engine-start' ? t('켜는 중…') : t('끄는 중…');
-}
-function EngineTrigger({ engine, label, names }: { engine?: EngineState; label: string; names: string }) {
-  return <Button className="header-engine" aria-label={t('엔진 상태 · {0}', label + (names ? ' · ' + names : ''))}>
-    <StatusIndicator status={engineStatus(engine)} label={label} />
-    {names && <span className="header-engine-work">· {names}</span>}
-  </Button>;
 }
 export function EngineObservations({ engine }: { engine?: EngineState }) {
   const multiple = engineProjects(engine).length > 1;

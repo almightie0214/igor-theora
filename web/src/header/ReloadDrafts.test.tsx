@@ -27,10 +27,13 @@ import { ThemeEditor } from '../screens/theme/ThemeEditor';
 import { ThemeServices } from '../screens/theme/ThemeServices';
 import type { ThemeStorage } from '../screens/theme/ThemeServices';
 import themeSection from '../screens/theme/settings';
-import { GoalActions } from '../screens/workspace/GoalActions';
+import { ProgressPane } from '../screens/workspace/ProgressPane';
 import { GoalImport } from '../screens/workspace/GoalImport';
 import { WorkspaceScreen } from '../screens/workspace/WorkspaceScreen';
 import { WorkspaceSummaryProvider } from '../screens/workspace/summary';
+import { Shell } from '../shell/Shell';
+import { Header } from './Header';
+import { HeaderServices } from './HeaderServices';
 import { ReloadActivity, ReloadBoundary } from './ReloadBoundary';
 
 function makeStore(fetchImpl?: (input: RequestInfo | URL) => Promise<Response>) {
@@ -135,18 +138,41 @@ it('protects TaskCompose and GoalActions OwnedDrafts including Activity-hidden d
   expect((screen.getByRole('textbox', { name: '답변 · 지시' }) as HTMLTextAreaElement).value).toBe('keep my answer');
   first.unmount();
 
-  const second = mountBoundary(
-    <ExecutionProvider>
-      <GoalActions target={{ kind: 'goal', project: 'p1', goal: 'g1' }} status="active" tasks={[]} />
-    </ExecutionProvider>,
+  let secondReloads = 0;
+  const secondStore = makeStore(async input => {
+    const url = new URL(String(input), 'http://local');
+    if (url.pathname === '/api/projects') return Response.json({ projects: [{ id: 'p1', name: 'Project 1' }] });
+    if (url.pathname === '/api/design') return Response.json({ chats: [], projects: [{ id: 'p1' }] });
+    if (url.pathname === '/api/quotas') return Response.json([]);
+    return Response.json({});
+  });
+  const target = { kind: 'goal' as const, project: 'p1', goal: 'g1' };
+  const second = render(
+    <ConsoleDataProvider store={secondStore}>
+      <ExecutionProvider>
+        <HeaderServices reload={() => { secondReloads++; }}>
+          <Shell header={<Header />}>
+            <ProgressPane
+              target={target}
+              projects={[{ id: 'p1', prefix: '' }]}
+              item={{ key: 'goal:p1/g1', target, title: 'Goal 1', status: 'active', fresh: true, reasons: [], notices: [], goal: { id: 'g1', title: 'Goal 1', status: 'active' } }}
+              goalTasks={{ read: { data: undefined, loading: false, refreshing: false, stale: false, error: undefined }, tasks: [], retry: () => {} }}
+              onChat={() => {}}
+              active
+            />
+          </Shell>
+        </HeaderServices>
+      </ExecutionProvider>
+    </ConsoleDataProvider>,
   );
+  pushPage(secondStore, 'page-1');
   await user.click(screen.getByRole('button', { name: 'Goal 메뉴' }));
   await user.click(await screen.findByRole('menuitem', { name: 'Goal 닫기' }));
   const reason = await screen.findByRole('textbox', { name: 'Goal 닫기 사유' });
   await user.type(reason, 'close reason draft');
-  pushPage(second.store, 'page-2');
+  pushPage(secondStore, 'page-2');
   await screen.findByRole('dialog', { name: '새로고침' });
-  expect(second.reloads()).toBe(0);
+  expect(secondReloads).toBe(0);
   second.unmount();
 });
 

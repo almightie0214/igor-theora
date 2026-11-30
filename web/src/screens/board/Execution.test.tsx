@@ -24,8 +24,15 @@ it('sends a row-scoped source/generation command once, never selects the row, an
   await waitFor(() => expect(requests.calls).toHaveLength(2)); expect(JSON.parse(String(requests.calls[1].init.body)).action).toBe('stop');
 });
 async function selectScope(user: ReturnType<typeof userEvent.setup>, name: string) {
-  await user.click(screen.getByRole('button', { name: / 프로젝트$/ }));
-  await user.click(await screen.findByRole('option', { name }));
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  const trigger = within(nav).getByRole('button', { name: /^프로젝트 \(/ });
+  trigger.focus();
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
+  const items = screen.getAllByRole('menuitem');
+  const index = items.findIndex(item => item.textContent?.includes(name));
+  expect(index).toBeGreaterThanOrEqual(0);
+  await user.keyboard(`${'{ArrowDown}'.repeat(index)}{Enter}`);
 }
 const startFor = (id: string, project = 'Alpha') => screen.getByRole('button', { name: new RegExp(`${project}.*Task ${id}.*시작(?: 요청 중…)?$`) });
 it('shares in-flight and accepted commands across A/all scopes and serializes another A Task with the acknowledged generation', async () => {

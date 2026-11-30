@@ -169,7 +169,7 @@ it('shows Goal list only in sidebar on PC with current marker on /goal/G-1 and p
   expect(location.pathname).toBe('/goal/G-2');
   expect(g2Button.getAttribute('aria-current')).toBe('true');
   expect(g1Button.hasAttribute('aria-current')).toBe(false);
-  await within(workspace).findByRole('heading', { name: '두 번째 Goal' });
+  await screen.findByRole('heading', { name: '두 번째 Goal' });
 
   await user.click(g1Button);
   expect(location.pathname).toBe('/goal/G-1');
@@ -193,8 +193,8 @@ it('shows sidebar Goal list on /tasks and navigates into workspace when clicking
 
   await user.click(g2Button);
   expect(location.pathname).toBe('/goal/G-2');
-  const workspace = await screen.findByRole('main', { name: 'Goal 작업 공간' });
-  await within(workspace).findByRole('heading', { name: '두 번째 Goal' });
+  await screen.findByRole('main', { name: 'Goal 작업 공간' });
+  await screen.findByRole('heading', { name: '두 번째 Goal' });
   expect(g2Button.getAttribute('aria-current')).toBe('true');
 });
 
@@ -229,7 +229,7 @@ it('caps each group at 5 rows with an overflow link to /?group=... showing a sea
 
   await user.click(within(grid).getByText('진행 Goal 7'));
   expect(location.pathname).toBe('/goal/G-7');
-  await within(workspace).findByRole('heading', { name: '진행 Goal 7' });
+  await screen.findByRole('heading', { name: '진행 Goal 7' });
 
   // All-projects group table includes the project column.
   act(() => {
@@ -256,7 +256,7 @@ it('shows Goal list as first screen on phone / and returns from Goal view via Ba
 
   await user.click(g1);
   expect(location.pathname).toBe('/goal/G-1');
-  await within(workspace).findByRole('heading', { name: '첫 번째 Goal' });
+  await screen.findByRole('heading', { name: '첫 번째 Goal' });
   expect(within(workspace).queryByRole('region', { name: 'Goal 목록' })).toBeNull();
 
   await user.click(within(workspace).getByRole('button', { name: '뒤로' }));
@@ -337,7 +337,7 @@ it('shows overflow link for recent ended Goals and searches all known recent ite
   expect(within(grid).getByText('완료 Goal 1')).toBeTruthy();
   await user.click(within(grid).getByText('완료 Goal 1'));
   expect(location.pathname).toBe('/goal/G-101');
-  await within(workspace).findByRole('heading', { name: '완료 Goal 1' });
+  await screen.findByRole('heading', { name: '완료 Goal 1' });
 });
 
 it('distinguishes loading, failure, unconfirmed recent activity and confirmed empty in GroupTable while keeping prior rows', async () => {
@@ -437,7 +437,7 @@ it('preserves GroupTable search, sort, scroll, DOM and row focus across Goal nav
   act(() => targetRow.focus());
   await user.click(targetCell);
   expect(location.pathname).toBe('/goal/G-7');
-  await within(workspace).findByRole('heading', { name: '진행 Goal 7' });
+  await screen.findByRole('heading', { name: '진행 Goal 7' });
   const composer = await within(workspace).findByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
   await waitFor(() => expect(composer.disabled).toBe(false));
   await user.type(composer, 'G-7 대화 초안');
@@ -550,7 +550,7 @@ it('folds GroupTable search on phone/narrow widths and preserves query, DOM and 
   // Navigating to the matched Goal and returning via Back keeps the active folded filter.
   await user.click(within(grid).getByText('진행 Goal 7'));
   expect(location.pathname).toBe('/goal/G-7');
-  await within(workspace).findByRole('heading', { name: '진행 Goal 7' });
+  await screen.findByRole('heading', { name: '진행 Goal 7' });
   await act(async () => { window.history.back(); });
   await waitFor(() => expect(location.pathname + location.search).toBe('/?project=A&group=active'));
   expect(within(groupView).getByRole('button', { name: '번호·제목 찾기' }).dataset.filtered).toBe('true');

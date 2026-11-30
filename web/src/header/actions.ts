@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext } from 'react';
 import type { ApiClient } from '../data';
 
 export type ActionInput = { project?: string; body?: object };
@@ -23,8 +23,3 @@ export class Actions {
   }
 }
 export const ActionsContext = createContext<Actions | null>(null);
-export function useActions() {
-  const actions = useContext(ActionsContext);
-  if (!actions) throw new Error('HeaderServices is required');
-  return actions;
-}

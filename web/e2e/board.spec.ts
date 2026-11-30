@@ -50,8 +50,8 @@ test.describe('touch board', () => {
     for (const width of [375, 390, 428]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(page.getByRole('banner').getByRole('heading', { name: 'Task 보드', exact: true })).toBeVisible();
+      await expect(page.getByRole('banner').getByRole('button', { name: '탐색 열기', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: '검색', exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: /^엔진 상태/ })).toBeVisible();
       await page.getByRole('button', { name: '보드 보기 · 상태별', exact: true }).tap();
       await expect(page.getByRole('menuitemradio', { name: '상태별' })).toHaveAttribute('aria-checked', 'true');
       const group = page.getByRole('menuitemcheckbox', { name: '프로젝트로 묶기' });
@@ -67,16 +67,15 @@ test.describe('touch board', () => {
     await page.route('**/static/lang.js', route => route.fulfill({ contentType: 'text/javascript', body: `
       export const langCode = 'en'; export const languages = [];
       const labels = {'Task 보드':'Task board','보드 보기':'Board view','상태별':'Tasks grouped by current status',
-        'Goal별':'Tasks grouped by Goal','그래프':'Dependency graph','검색':'Search','엔진 꺼짐':'Engine off','받은편지함':'Inbox'};
+        'Goal별':'Tasks grouped by Goal','그래프':'Dependency graph','검색':'Search','탐색 열기':'Open navigation'};
       export const t = (id, ...args) => (labels[id] || id).replace(/\\{(\\d+)\\}/g, (_, n) => String(args[Number(n)]));
     ` }));
     await page.goto('/tasks?view=status');
     for (const width of [375, 390, 428]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(page.getByRole('banner').getByRole('heading', { name: 'Task board', exact: true })).toBeVisible();
+      await expect(page.getByRole('banner').getByRole('button', { name: 'Open navigation', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: /^엔진 상태/ })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Inbox', exact: true })).toBeVisible();
       const trigger = page.getByRole('button', { name: 'Board view · Tasks grouped by current status' });
       await trigger.tap(); await expect(page.getByRole('menuitemradio', { name: 'Tasks grouped by current status' })).toBeVisible();
       await page.keyboard.press('Escape'); await expect(trigger).toBeFocused();

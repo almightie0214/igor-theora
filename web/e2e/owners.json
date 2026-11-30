@@ -14,7 +14,6 @@
   "detail.spec.ts": ["log", "workspace"],
   "gestures.spec.ts": ["boot", "gestures", "usage"],
   "graph.spec.ts": ["boot", "graph", "log", "usage"],
-  "header.spec.ts": ["board", "boot"],
   "history.spec.ts": ["boot", "history", "log"],
   "inbox.spec.ts": ["accounts", "board", "boot", "inbox", "settings"],
   "log.spec.ts": ["log", "workspace"],

@@ -96,6 +96,7 @@ export class Server {
     const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
     const project = url.searchParams.get('project') || 'A';
     if (url.pathname === '/api/projects') return json({ projects });
+    if (url.pathname === '/api/design') return json({ chats: [], projects });
     if (url.pathname === '/api/project-done') {
       this.signals.push(init?.signal);
       if (this.gate) { const gate = this.gate; this.gate = undefined; return gate.promise; }
@@ -128,8 +129,9 @@ afterAll(() => {
   else Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
 });
 
-export function mount(url = '/done', server = new Server()) {
-  localStorage.setItem('shell:sidebar', 'true');
+export function mount(url = '/done', server = new Server(), { sidebarCollapsed = true } = {}) {
+  if (sidebarCollapsed) localStorage.setItem('shell:sidebar', 'true');
+  else localStorage.removeItem('shell:sidebar');
   window.history.replaceState(null, '', url);
   const store = new ConsoleStore(new ApiClient(server.fetch));
   for (const project of projects) {

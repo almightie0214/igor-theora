@@ -151,7 +151,6 @@ it('keeps collapsed attention and brand unread/choices badges on auxiliary direc
     inbox: [{ kind: 'human_question', goal: 'g', chat: 7 }, { kind: 'failure_choice', goal: 'g' }] });
   const hook = renderHook(useNavigate, { wrapper: ({ children }) => <f.Wrapper><RoutedApp routes={[]} />{children}</f.Wrapper> });
   await waitFor(() => expect(screen.getByRole('link', { name: 'Theora · 읽지 않은 답 4개 · 답할 결정 카드 1개' })).toBeTruthy());
-  expect(screen.getByRole('link', { name: '대화 · 읽지 않은 답 4개 · 답할 결정 카드 1개' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '받은편지함 2' })).toBeTruthy();
   act(() => { screen.getByRole('button', { name: '사이드바 접기' }).click(); });
   await waitFor(() => expect(screen.getByRole('link', { name: '답이 필요함 2' })).toBeTruthy());

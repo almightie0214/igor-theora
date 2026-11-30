@@ -179,7 +179,7 @@ it('keeps sort and Goal filter across non-selection screens without re-fetching,
 });
 
 it('resets sort/filter on A → B → A and all → A → all but preserves them across detail and view changes', async () => {
-  const user = userEvent.setup(); mount('/done?project=A'); await screen.findByText('1–2 / 2 Goal');
+  const user = userEvent.setup(); mount('/done?project=A', undefined, { sidebarCollapsed: false }); await screen.findByText('1–2 / 2 Goal');
   await user.click(screen.getByRole('button', { name: '시도' }));
   await user.click(screen.getByRole('button', { name: 'ID 필터' }));
   await user.keyboard('{ArrowDown}{Enter}{Escape}');
@@ -194,18 +194,26 @@ it('resets sort/filter on A → B → A and all → A → all but preserves them
   await user.click(screen.getByRole('radio', { name: 'Goal별' }));
   await screen.findByRole('button', { name: 'ID 필터 · 1개 선택' });
   expect(sortMark('시도')).toBe('descending');
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  const selectProject = async (from: string, to: string) => {
+    const trigger = within(nav).getByRole('button', { name: `프로젝트 (${from})` });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
+    const items = screen.getAllByRole('menuitem');
+    const index = items.findIndex(item => item.textContent?.includes(to));
+    expect(index).toBeGreaterThanOrEqual(0);
+    await user.keyboard(`${'{ArrowDown}'.repeat(index)}{Enter}`);
+  };
   for (const [from, to] of [['Alpha', 'Beta'], ['Beta', 'Alpha']]) {
-    await user.click(screen.getByRole('button', { name: `${from} 프로젝트` }));
-    await user.click(await screen.findByRole('option', { name: to }));
+    await selectProject(from, to);
     await screen.findByRole('button', { name: 'ID 필터' });
   }
   expect(sortMark('완료')).toBe('descending');
-  await user.click(screen.getByRole('button', { name: 'Alpha 프로젝트' }));
-  await user.click(await screen.findByRole('option', { name: '전체 프로젝트' }));
+  await selectProject('Alpha', '전체 프로젝트');
   await user.click(screen.getByRole('button', { name: '시도' }));
   for (const [from, to] of [['전체 프로젝트', 'Alpha'], ['Alpha', '전체 프로젝트']]) {
-    await user.click(screen.getByRole('button', { name: `${from} 프로젝트` }));
-    await user.click(await screen.findByRole('option', { name: to }));
+    await selectProject(from, to);
   }
   expect(sortMark('완료')).toBe('descending');
 });

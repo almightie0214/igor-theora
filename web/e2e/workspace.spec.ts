@@ -16,7 +16,8 @@ test('workspace uses three live panes, a single Task expansion and an accessible
   await expect(page.getByRole('main', { name: 'Goal 작업 공간', exact: true }).getByRole('region', { name: 'Goal 목록', exact: true })).toHaveCount(0);
   await expect(sidebarList.getByRole('button', { name: new RegExp(boardTitle) })).toHaveAttribute('aria-current', 'true');
   const progress = page.getByRole('region', { name: 'Goal 진행', exact: true });
-  await expect(progress.getByRole('heading', { name: boardTitle, exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('heading', { name: boardTitle, exact: true })).toBeVisible();
+  await expect(progress).toBeVisible();
   await expect(page.getByRole('region', { name: 'Goal 대화', exact: true })).toBeVisible();
   await expect(page.getByRole('tablist', { name: 'Goal 작업 공간' })).toBeHidden();
   await expect(progress).toHaveAttribute('aria-busy', 'true');
@@ -61,7 +62,7 @@ test('phone root opens the list, enters a Goal by keyboard and returns to its op
   const panel = page.getByRole('tabpanel', { name: '진행', exact: true });
   const scroll = panel.locator('.workspace-detail-progress');
   await expect(scroll).toBeVisible();
-  expect(await scroll.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
+  await expect.poll(() => scroll.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
   const before = await scroll.evaluate(node => node.scrollTop);
   await scroll.hover({ position: { x: 4, y: 4 } });
   const settled = await scroll.evaluateHandle(node => ({

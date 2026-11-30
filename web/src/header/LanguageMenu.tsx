@@ -1,8 +1,6 @@
-import { MenuTrigger, Menu as AriaMenu, MenuItem, Text } from 'react-aria-components';
+import { Menu as AriaMenu, MenuItem, Text } from 'react-aria-components';
 import { langCode, languages, t } from '../app/language';
-import { Icon, IconButton } from '../parts/controls';
-import { SurfacePopover } from '../parts/surfaces';
-import { useReload } from './ReloadBoundary';
+import { Icon } from '../parts/controls';
 
 export function selectLanguage(
   reload: { leave: (request?: { language?: string }) => Promise<void> },
@@ -24,12 +22,4 @@ export function LanguageMenuList({ onSelect, disabled = false }: {
       {({ isSelected }) => <><span className="surface-check">{isSelected && <Icon name="check" />}</span><Text slot="label" className="surface-label">{item.label}</Text></>}
     </MenuItem>}
   </AriaMenu>;
-}
-
-export function LanguageMenu({ isOpen, onOpenChange }: { isOpen: boolean; onOpenChange: (open: boolean) => void }) {
-  const reload = useReload();
-  return <MenuTrigger isOpen={isOpen} onOpenChange={onOpenChange}>
-    <IconButton icon="globe" label={t('언어')} data-layout-focus="header-language" isDisabled={reload.busy} />
-    <SurfacePopover><LanguageMenuList onSelect={code => selectLanguage(reload, code)} /></SurfacePopover>
-  </MenuTrigger>;
 }

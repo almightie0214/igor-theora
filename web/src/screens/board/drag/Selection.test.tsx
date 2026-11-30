@@ -223,8 +223,15 @@ it('routes mixed selected Tasks to separate start and stop batches, ignores stop
   await act(async () => requests.calls[0].reply({ project: 'A', accepted: true, generation: 11, control: { available: true, generation: 11 } }));
   await user.click(screen.getByRole('button', { name: '대기 1' }));
   expect(within(bar()).getByText('선택 2개')).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: / 프로젝트$/ }));
-  await user.click(await screen.findByRole('option', { name: 'Beta' }));
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  const projectTrigger = within(nav).getByRole('button', { name: /^프로젝트 \(/ });
+  projectTrigger.focus();
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(projectTrigger.getAttribute('aria-expanded')).toBe('true'));
+  const items = screen.getAllByRole('menuitem');
+  const betaIndex = items.findIndex(item => item.textContent?.includes('Beta'));
+  expect(betaIndex).toBeGreaterThanOrEqual(0);
+  await user.keyboard(`${'{ArrowDown}'.repeat(betaIndex)}{Enter}`);
   expect(screen.getByRole('button', { name: 'Task 선택' }).getAttribute('aria-pressed')).toBe('false');
 });
 

@@ -175,10 +175,10 @@ test('module graph follows barrel directory imports and rejects directories as r
   }
 });
 
-test('owners.json maps all 28 web/e2e specs 1:1 to valid targets and passes cmd/e2eselect on the repository', () => {
+test('owners.json maps all 27 web/e2e specs 1:1 to valid targets and passes cmd/e2eselect on the repository', () => {
   const e2eDir = resolve(webDir, 'e2e');
   const diskSpecs = readdirSync(e2eDir).filter(name => name.endsWith('.spec.ts')).sort();
-  assert.equal(diskSpecs.length, 28, `expected 28 .spec.ts files, got ${diskSpecs.length}`);
+  assert.equal(diskSpecs.length, 27, `expected 27 .spec.ts files, got ${diskSpecs.length}`);
 
   const owners = JSON.parse(readFileSync(resolve(e2eDir, 'owners.json'), 'utf8'));
   assert.deepEqual(Object.keys(owners).sort(), diskSpecs);
@@ -227,7 +227,7 @@ test('cmd/e2eselect selects exact boot-owned specs on boot reach, includes heade
       specs: [
         'web/e2e/board.spec.ts', 'web/e2e/boot.spec.ts', 'web/e2e/chat-compose.spec.ts',
         'web/e2e/chunks.spec.ts', 'web/e2e/decisions.spec.ts', 'web/e2e/gestures.spec.ts',
-        'web/e2e/graph.spec.ts', 'web/e2e/header.spec.ts', 'web/e2e/history.spec.ts',
+        'web/e2e/graph.spec.ts', 'web/e2e/history.spec.ts',
         'web/e2e/inbox.spec.ts', 'web/e2e/parity.spec.ts', 'web/e2e/push.spec.ts',
         'web/e2e/shell.spec.ts', 'web/e2e/theme.spec.ts', 'web/e2e/usage.spec.ts',
         'web/e2e/workspace.spec.ts',

@@ -210,7 +210,7 @@ it('keeps a live list mounted beside server-only completed detail with equal ids
     expect(screen.queryByRole('link', { name: 'Completed B' })).toBeNull();
   } finally { restore(); }
 });
-it.each(['Beta', '전체 프로젝트'])('resets filters and sort after hidden A to %s to A header selections, but not a plain round trip', async scope => {
+it.each(['Beta', '전체 프로젝트'])('resets filters and sort after hidden A to %s to A sidebar selections, but not a plain round trip', async scope => {
   const user = userEvent.setup(); fixture(); const table = await screen.findByRole('grid');
   await user.click(screen.getByRole('button', { name: '일시정지 1' }));
   await user.click(within(table).getByRole('button', { name: 'Task' }));
@@ -218,8 +218,15 @@ it.each(['Beta', '전체 프로젝트'])('resets filters and sort after hidden A
   await go('/settings'); await go('/tasks?project=A');
   expect(screen.getByRole('button', { name: /Goal 필터.*1개 선택/ }).getAttribute('aria-pressed')).toBe('true');
   await go('/?project=A');
+  const nav = screen.getByRole('navigation', { name: '탐색' });
   for (const name of [scope, 'Alpha']) {
-    await user.click(screen.getByRole('button', { name: / 프로젝트$/ })); await user.click(await screen.findByRole('option', { name }));
+    const trigger = within(nav).getByRole('button', { name: /^프로젝트 \(/ });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
+    expect(screen.getByRole('menuitem', { name })).toBeTruthy();
+    const steps = name === '전체 프로젝트' ? '' : name === 'Alpha' ? '{ArrowDown}' : '{ArrowDown}{ArrowDown}';
+    await user.keyboard(`${steps}{Enter}`);
   }
   await act(async () => history.back()); await waitFor(() => expect(new URLSearchParams(location.search).get('project')).toBe(scope === 'Beta' ? 'B' : ''));
   await act(async () => history.back()); await waitFor(() => expect(new URLSearchParams(location.search).get('project')).toBe('A'));

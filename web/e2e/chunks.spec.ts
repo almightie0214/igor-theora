@@ -23,7 +23,9 @@ test('loads an unloaded screen chunk on navigation before idle preload', async (
   await expect(page.getByRole('grid', { name: 'Task 보드', exact: true })).toBeVisible();
   const initialJs = new Set(jsAssets);
 
-  await page.getByRole('banner').getByRole('button', { name: '사용량', exact: true }).click();
+  const nav = page.getByRole('navigation', { name: '탐색', exact: true });
+  await nav.getByRole('button', { name: /엔진|상태 확인 불가/ }).click();
+  await page.getByRole('dialog', { name: '메뉴' }).getByRole('link', { name: '사용량 자세히', exact: true }).click();
   await expect(page.getByRole('grid', { name: '상세 사용량', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
@@ -90,9 +92,12 @@ test('navigates to preloaded screens after idle preload even when asset requests
 
   await page.route('**/assets/**', route => route.abort());
   const nav = page.getByRole('navigation', { name: '탐색', exact: true });
-  const banner = page.getByRole('banner');
+  const openSideMenu = async () => {
+    await nav.getByRole('button', { name: /엔진|상태 확인 불가/ }).click();
+    return page.getByRole('dialog', { name: '메뉴' });
+  };
 
-  await banner.getByRole('button', { name: '사용량', exact: true }).click();
+  await (await openSideMenu()).getByRole('link', { name: '사용량 자세히', exact: true }).click();
   await expect(page.getByRole('grid', { name: '상세 사용량', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
@@ -100,7 +105,7 @@ test('navigates to preloaded screens after idle preload even when asset requests
   await expect(page.getByRole('region', { name: '받은편지함', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
-  await banner.getByRole('button', { name: '설정', exact: true }).click();
+  await (await openSideMenu()).getByRole('link', { name: '설정', exact: true }).click();
   await expect(page.getByRole('navigation', { name: '설정 메뉴', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
@@ -138,8 +143,8 @@ test('direct entry to /design/1, /goal/<id> and /settings renders each screen', 
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   await page.goto('/goal/G-1');
-  const progress = page.getByRole('region', { name: 'Goal 진행', exact: true });
-  await expect(progress.getByRole('heading', { name: '실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture', exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('heading', { name: '실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Goal 진행', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   await page.goto('/settings');

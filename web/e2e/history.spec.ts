@@ -27,7 +27,7 @@ test('opens completed history, expands a Goal and reads completion and merge met
   await expect(page.getByText('1–1 / 1 Goal')).toBeVisible();
   // Wait for the initial SSE base snapshot to commit before switching views so a late base revalidation does not shift the table during hover.
   expect((await baseStream).status()).toBe(200);
-  await expect(page.getByRole('banner').getByRole('button', { name: '엔진 상태 · 엔진 꺼짐', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: '탐색', exact: true }).getByRole('button', { name: /엔진 꺼짐/ })).toBeVisible();
   const goal = page.getByRole('row', { name: /실행 중과 대기와 실패가 섞인 보드 화면 판정 fixture/ });
   await expect(goal.getByText('1/5')).toBeVisible();
   await expect(page.locator('tr[data-task]')).toHaveCount(0);

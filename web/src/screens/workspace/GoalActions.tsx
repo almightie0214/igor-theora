@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
+import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { t } from '../../app/language';
 import { useApi, useDataSelector } from '../../data';
-import { Button, IconButton, MultilineInput } from '../../parts/controls';
+import { Button, Icon, IconButton, MultilineInput } from '../../parts/controls';
 import { Callout, Menu, ModalDialog, SourceBox } from '../../parts/surfaces';
 import { useExecution } from '../detail/ExecutionControls';
 import { bulkSentence } from '../detail/labels';
@@ -37,8 +39,8 @@ function menuItems(compare: boolean, next: Action, status: string | undefined, t
   return actions.filter(action => available(compare, status, tasks, action)).map(action => ({ id: action, label: label(action),
     isDisabled: busy || needsExecution(action) && !control?.available, danger: action === 'close' || action === 'revert' }));
 }
-type GoalActionProps = { target: Extract<WorkspaceTarget, { kind: 'goal' }>; goal?: GoalDetail; compare?: boolean; label?: string; status?: string; tasks: readonly TaskRow[] };
-function useGoalActions({ target, goal, compare, status, tasks }: GoalActionProps) {
+export type GoalActionProps = { target: Extract<WorkspaceTarget, { kind: 'goal' }>; goal?: GoalDetail; compare?: boolean; label?: string; status?: string; tasks: readonly TaskRow[] };
+export function useGoalActions({ target, goal, compare, status, tasks }: GoalActionProps) {
   const api = useApi(), execution = useExecution();
   const isCompare = Boolean(compare || goal?.compare || tasks.some(task => task.compare));
   const control = useDataSelector(useCallback(
@@ -48,7 +50,8 @@ function useGoalActions({ target, goal, compare, status, tasks }: GoalActionProp
   const ref: ExecutionTarget = { project: target.project, goal: target.goal, compare: isCompare, execution_scope: 'goal', execution_control: control };
   const view = execution.decorate(ref);
   const owner = JSON.stringify([target.project, target.goal]);
-  const reason = useOwnedDraft(owner), trigger = useRef<HTMLButtonElement>(null), pending = useRef(false);
+  const reason = useOwnedDraft(owner), trigger = useRef<HTMLButtonElement>(null), primaryTrigger = useRef<HTMLButtonElement>(null);
+  const returnTrigger = useRef<HTMLButtonElement | null>(null), pending = useRef(false);
   const restore = useRef(false);
   const [plan, setPlan] = useState<{ owner: string; action: Action }>();
   const [result, setResult] = useState<{ owner: string; text?: string; error?: string }>({ owner });
@@ -60,8 +63,14 @@ function useGoalActions({ target, goal, compare, status, tasks }: GoalActionProp
   useEffect(() => {
     if (plan || !restore.current) return;
     restore.current = false;
-    trigger.current?.focus({ preventScroll: true });
+    (returnTrigger.current ?? trigger.current)?.focus({ preventScroll: true });
+    returnTrigger.current = null;
   }, [plan]);
+  const openAction = (chosen: Action, opener: RefObject<HTMLButtonElement | null>) => {
+    returnTrigger.current = opener.current;
+    setResult({ owner });
+    setPlan({ owner, action: chosen });
+  };
   const close = () => { restore.current = true; setPlan(undefined); };
   async function send() {
     if (!allowed || pending.current) return;
@@ -78,24 +87,58 @@ function useGoalActions({ target, goal, compare, status, tasks }: GoalActionProp
     } catch (error) { setResult({ owner, error: String((error as Error).message) }); }
     finally { pending.current = false; setBusy(false); }
   }
-  return { action, current, allowed, isCompare, next, close, send, trigger, reason, plan, setPlan, result, setResult, owner, busy, view, control };
+  return {
+    action, current, allowed, isCompare, next, status, tasks, close, send,
+    trigger, primaryTrigger, openAction, reason, plan, result, owner, busy, view, control,
+  };
 }
-export function GoalActions(props: GoalActionProps) {
-  const { target, goal, status, tasks } = props;
-  const { action, current, allowed, isCompare, next, close, send, trigger, reason, plan, setPlan, result, setResult, owner, busy, view, control } = useGoalActions(props);
-  return <div className="workspace-goal-actions">
+export type GoalActionsState = ReturnType<typeof useGoalActions>;
+
+export function GoalActionControls({ state, className = 'workspace-goal-actions' }: {
+  state: GoalActionsState; className?: string;
+}) {
+  const { isCompare, next, status, tasks, busy, view, control, trigger, primaryTrigger, openAction } = state;
+  const showPrimary = available(isCompare, status, tasks, next);
+  const primaryDisabled = busy || view.execution_busy || !control?.available;
+  return <div className={className}>
+    {showPrimary && (
+      <AstryxButton
+        ref={primaryTrigger}
+        variant="secondary"
+        size="sm"
+        icon={<Icon name={next === 'start' ? 'play' : 'pause'} />}
+        label={label(next)}
+        isDisabled={primaryDisabled}
+        onClick={() => openAction(next, primaryTrigger)}
+      />
+    )}
     <Menu label={t('Goal 메뉴')} trigger={<IconButton ref={trigger} icon="more" label={t('Goal 메뉴')} />}
       items={menuItems(isCompare, next, status, tasks, busy || view.execution_busy, control)}
-      onAction={action => { setResult({ owner }); setPlan({ owner, action: action as Action }); }} />
+      onAction={action => openAction(action as Action, trigger)} />
+  </div>;
+}
+
+export function GoalActionFeedback({ state }: { state: GoalActionsState }) {
+  const { view, result, owner } = state;
+  return <>
     {view.execution_error && <Callout kind="error">{view.execution_error}</Callout>}
     {result.owner === owner && result.text && <p role="status">{result.text}</p>}
-    <ModalDialog title={label(action)} isOpen={!!plan} onOpenChange={open => { if (!open && !busy) close(); }}
-      isKeyboardDismissDisabled={busy} footer={action === 'card' ? <Button onPress={close}>{t('닫기')}</Button> : <>
-        <Button autoFocus isDisabled={busy} onPress={close}>{t('취소')}</Button>
-        <Button variant="dangerConfirm" isDisabled={!allowed} isBusy={busy} onPress={() => { void send(); }}>{label(action)}</Button></>}>
-      <ActionBody action={action} goal={goal} target={target} reason={reason} goalCode={props.label} />
-      {result.owner === owner && result.error && <Callout kind="error">{result.error}</Callout>}
-      {!current && <Callout kind="warning">{t('대상을 찾을 수 없습니다.')}</Callout>}
-    </ModalDialog>
-  </div>;
+  </>;
+}
+
+export function GoalActionDialog({ state, target, goal, goalCode }: {
+  state: GoalActionsState;
+  target: Extract<WorkspaceTarget, { kind: 'goal' }>;
+  goal?: GoalDetail;
+  goalCode?: string;
+}) {
+  const { action, current, allowed, close, send, reason, plan, result, owner, busy } = state;
+  return <ModalDialog title={label(action)} isOpen={!!plan} onOpenChange={open => { if (!open && !busy) close(); }}
+    isKeyboardDismissDisabled={busy} footer={action === 'card' ? <Button onPress={close}>{t('닫기')}</Button> : <>
+      <Button autoFocus isDisabled={busy} onPress={close}>{t('취소')}</Button>
+      <Button variant="dangerConfirm" isDisabled={!allowed} isBusy={busy} onPress={() => { void send(); }}>{label(action)}</Button></>}>
+    <ActionBody action={action} goal={goal} target={target} reason={reason} goalCode={goalCode} />
+    {result.owner === owner && result.error && <Callout kind="error">{result.error}</Callout>}
+    {!current && <Callout kind="warning">{t('대상을 찾을 수 없습니다.')}</Callout>}
+  </ModalDialog>;
 }
