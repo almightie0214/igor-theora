@@ -38,7 +38,8 @@ export function CopyBodyButton({ kind, copyId, scopeKey, getText, isActive = () 
   };
   if (!isCopyableText(getText())) return null;
   // Pressable keeps the press inside the button, so a pressable queue bubble around it does not toggle.
-  // No Astryx tooltip: its layer installs a runtime <style> that the console CSP blocks.
+  // ponytail: no hover tooltip (the accessible name is the label). The app itself allows Astryx tooltips
+  // (Shell preloads the slide-rules link); only the measurement fixtures without that link count a runtime <style>.
   return <Pressable onPress={() => { void copy(); }}>
     <IconButton variant="ghost" size="sm" icon={<Copy size={14} />} label={t('복사')} />
   </Pressable>;

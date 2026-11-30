@@ -9,8 +9,6 @@
 .chat-messages { font-size: var(--fs-read); line-height: 23px; overflow-wrap: anywhere; }
 .chat-compose-seat { flex: none; min-height: 0; max-height: 60%; overflow: auto; }
 .chat-compose-seat:empty { display: none; }
-.chat-task-news { margin: var(--sp-2) 0; color: var(--text-sub); font-size: var(--fs-sm); }
-.chat-task-news time { font-family: "JetBrains Mono", Consolas, monospace; font-size: var(--fs-xs); }
 .chat-work { min-width: 0; }
 .chat-work-calls { max-height: 360px; overflow: auto; }
 .chat-work-calls[role=button] { cursor: pointer; }

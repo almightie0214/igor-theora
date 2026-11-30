@@ -14,6 +14,7 @@ import type { ProjectPrefix } from '../board/model';
 import type { GoalTasks } from '../chat/useGoalTasks';
 import { GoalReadError } from '../chat/GoalReadError';
 import { GoalActionControls, GoalActionDialog, GoalActionFeedback, useGoalActions } from './GoalActions';
+import { goalBadges } from './groupTableColumns';
 import { projectDisplayName } from './projectExpand';
 import type { GoalActionsState } from './GoalActions';
 import { Questions } from './Questions';
@@ -43,18 +44,8 @@ function GoalStatusPill({ status }: { status?: string }) {
       </span>
     );
   }
-  const map: Record<string, { variant: 'success' | 'warning' | 'error' | 'info' | 'neutral'; label: string }> = {
-    done: { variant: 'success', label: t('완료') },
-    blocked: { variant: 'error', label: t('막힘') },
-    warn: { variant: 'warning', label: t('경고') },
-    open: { variant: 'info', label: t('열림') },
-    paused: { variant: 'neutral', label: t('일시정지') },
-    closed: { variant: 'neutral', label: t('닫힘') },
-    pending: { variant: 'neutral', label: t('대기') },
-    ready: { variant: 'neutral', label: t('대기') },
-  };
-  const entry = map[status] ?? { variant: 'neutral' as const, label: status };
-  return <Badge variant={entry.variant} label={entry.label} />;
+  const entry = goalBadges[status];
+  return <Badge variant={entry?.variant ?? 'neutral'} label={entry?.label() ?? status} />;
 }
 function GoalProgressCount({ view }: { view: WorkspaceItem }) {
   return <div className="workspace-progress-count">{view.progress ? <>

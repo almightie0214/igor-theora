@@ -107,7 +107,7 @@ it('stops reads while hidden, settles a refresh, and lets a failed refresh retry
   f.state.postStatus = 500;
   const usage = await openMenu(u);
   const retry = await within(usage).findByRole('menuitem', { name: /^조회 실패 · 다시 시도/ });
-  expect(within(retry).getByRole('alert').textContent).toContain('portal unavailable');
+  expect(retry.textContent).toContain('portal unavailable');
   f.state.postStatus = 200;
   press(retry);
   await waitFor(() => expect(quotaCalls(f, '/quota/refresh')).toHaveLength(2));
@@ -133,7 +133,7 @@ it('times out a pending portal request and leaves no closed-menu reset work', as
   await act(async () => fireEvent.click(menuTrigger()));
   expect(within(usageGroup()).getByRole('menuitem', { name: '조회 중…' })).toBeTruthy();
   await act(async () => vi.advanceTimersByTimeAsync(30001));
-  expect(within(usageGroup()).getByRole('alert').textContent).toContain('조회 시간 초과');
+  expect(usageGroup().textContent).toContain('조회 시간 초과');
   await act(async () => { fireEvent.keyDown(menuOf(menuTrigger()), { key: 'Escape' }); });
   expect(isOpen()).toBe(false);
   const count = quotaCalls(f, '/quota/refresh').length;
@@ -149,7 +149,7 @@ it('distinguishes a first loading/failing quota read from a confirmed empty acco
   await act(async () => held.resolve(Response.json({ error: 'first quota read failed' }, { status: 500 })));
   expect(triggerLabel(opener)).toBe('엔진 실행 중 · 조회 실패');
   const usage = await openMenu(u, opener);
-  expect(within(usage).getByRole('alert').textContent).toContain('first quota read failed');
+  expect(usage.textContent).toContain('first quota read failed');
   expect(within(usage).queryByRole('menuitem', { name: '연결된 계정 없음' })).toBeNull();
   f.state.quotaReply = null;
   press(within(usage).getByRole('menuitem', { name: /^조회 실패 · 다시 시도/ }));
@@ -221,7 +221,7 @@ it('keeps a newer pending refresh intact when an earlier /quota/refresh POST fai
   // Late failure of the first POST must not clear the same-millisecond newer pending refresh or show stale error.
   await act(async () => firstPost.resolve(Response.json({ error: 'stale failure' }, { status: 500 })));
   expect(within(usageGroup()).getByRole('menuitem', { name: '조회 중…' })).toBeTruthy();
-  expect(within(usageGroup()).queryByRole('alert')).toBeNull();
+  expect(within(usageGroup()).queryByRole('menuitem', { name: /^조회 실패/ })).toBeNull();
 
   await act(async () => secondPost.resolve(Response.json({})));
 });

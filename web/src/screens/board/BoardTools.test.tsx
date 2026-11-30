@@ -57,7 +57,8 @@ it('shows project bulk toggle and auto-start with tooltip only when a project is
   expect(screen.queryByRole('button', { name: /자동시작/ })).toBeNull();
 
   await act(async () => { history.pushState({}, '', '/tasks?project=A&view=status'); window.dispatchEvent(new PopStateEvent('popstate')); });
-  const banner = screen.getByRole('banner');
+  // 보드 도구는 머리 줄 아래의 목록 줄(둘째 줄)에 있다.
+  const banner = document.querySelector<HTMLElement>('.header-list-bar')!;
   const bulk = () => within(banner).getByRole('button', { name: /Alpha · 전체 (?:시작|일시정지)/ });
   const auto = () => within(banner).getByRole('button', { name: /Alpha · 자동시작/ });
   expect(bulk().getAttribute('aria-label')).toBe('Alpha · 전체 시작');
@@ -132,10 +133,10 @@ it('links Task screen tabs across board, history, decisions and from=* details w
 
   const banner = within(screen.getByRole('banner'));
   const nav = within(screen.getByRole('navigation', { name: '탐색' }));
-  const tabs = () => within(banner.getByRole('navigation', { name: 'Task' }));
+  const tabs = () => within(screen.getByRole('navigation', { name: 'Task' }));
 
   await screen.findByRole('grid', { name: 'Task 보드' });
-  expect(tabs().getByRole('link', { name: '보드' }).getAttribute('aria-current')).toBe('true');
+  expect(tabs().getByRole('link', { name: /^보드/ }).getAttribute('aria-current')).toBe('true');
   expect(tabs().getByRole('link', { name: '이력' }).getAttribute('href')).toBe('/done?project=A&q=x');
   expect(tabs().getByRole('link', { name: '결정' }).getAttribute('href')).toBe('/decisions?project=A&q=x');
   expect(nav.getByRole('link', { name: /^Task(?: ·|$)/ }).getAttribute('aria-current')).toBe('page');
@@ -147,7 +148,7 @@ it('links Task screen tabs across board, history, decisions and from=* details w
   expect(new URLSearchParams(location.search).get('project')).toBe('A');
   expect(new URLSearchParams(location.search).get('q')).toBe('x');
   expect(tabs().getByRole('link', { name: '이력' }).getAttribute('aria-current')).toBe('true');
-  expect(tabs().getByRole('link', { name: '보드' }).getAttribute('aria-current')).toBeNull();
+  expect(tabs().getByRole('link', { name: /^보드/ }).getAttribute('aria-current')).toBeNull();
   expect(nav.getByRole('link', { name: /^Task(?: ·|$)/ }).getAttribute('aria-current')).toBe('page');
   expect(seen.filter(path => path.startsWith('/api/project-done'))).toHaveLength(1);
 
@@ -189,5 +190,5 @@ it('links Task screen tabs across board, history, decisions and from=* details w
     history.pushState({}, '', '/task/G-1/T-1?source=A');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
-  expect(banner.queryByRole('navigation', { name: 'Task' })).toBeNull();
+  expect(screen.queryByRole('navigation', { name: 'Task' })).toBeNull();
 });

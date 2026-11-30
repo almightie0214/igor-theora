@@ -72,6 +72,7 @@
 .shell-drawer-footer { margin-top: auto; padding-top: var(--sp-2); border-top: 1px solid var(--line); }
 /* Bottom-left menu: a sub-menu row carries its current value at the end of its label. */
 .shell-side-menu-sub { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-width: 0; }
+.shell-side-menu-note { display: block; max-width: 216px; white-space: normal; overflow-wrap: anywhere; }
 .console-shell[data-compact=true] .astryx-side-nav > div { padding-inline: var(--sp-1); }
 .console-shell[data-compact=true] .astryx-side-nav-section { width: 100%; }
 .console-shell[data-compact=true] .astryx-side-nav-section > div { align-items: center; }

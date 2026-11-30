@@ -25,6 +25,11 @@ function EndText({ children }: { children: ReactNode }) {
   return <Text size="sm" color="secondary">{children}</Text>;
 }
 
+/** Astryx는 menuWidth를 최소 폭으로만 쓰므로, 긴 설명이 메뉴를 272 밖으로 늘리지 않게 여기서 줄을 바꾼다. */
+function Note({ children }: { children: ReactNode }) {
+  return <span className="shell-side-menu-note">{children}</span>;
+}
+
 /** A sub-menu row has no end slot of its own, so its current value rides in the label. */
 function SubLabel({ label, value }: { label: string; value: string }) {
   return <span className="shell-side-menu-sub"><span>{label}</span><EndText>{value}</EndText></span>;
@@ -64,7 +69,7 @@ function EngineGroup({ engineView, ctrl }: { engineView: EngineViewState; ctrl: 
           icon={<Icon name="power" />}
           label={pending ? label : stopped ? t('엔진 켜기') : t('엔진 끄기')}
           variant={stopped ? 'default' : 'destructive'}
-          description={stopped ? t('엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.') : undefined}
+          description={stopped ? <Note>{t('엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.')}</Note> : undefined}
           isDisabled={engineBusy}
           onClick={ctrl.handleEngineAction}
         />
@@ -87,7 +92,7 @@ function UsageStatus({ state, follow }: { state: UsageMenuState; follow: Follow 
       {state.error && (
         <DropdownMenuItem
           label={`${t('조회 실패')} · ${t('다시 시도')}`}
-          description={<span role="alert">{state.error}</span>}
+          description={<Note>{state.error}</Note>}
           hasCloseOnSelect={false}
           onClick={state.retryRead}
         />
@@ -104,7 +109,7 @@ function UsageGroup({ open, current, follow }: { open: boolean; current?: 'page'
   return (
     <DropdownMenuGroup title={t('사용현황')}>
       {state?.lines.map(line => (
-        <DropdownMenuItem key={line.provider} label={line.label} description={line.issue} endContent={<EndText>{line.value}</EndText>} />
+        <DropdownMenuItem key={line.provider} label={line.label} description={line.issue ? <Note>{line.issue}</Note> : undefined} endContent={<EndText>{line.value}</EndText>} />
       ))}
       {state && <UsageStatus state={state} follow={follow} />}
       <DropdownMenuItem label={t('사용량 자세히')} icon={<Icon name="chart" />} href="/usage"

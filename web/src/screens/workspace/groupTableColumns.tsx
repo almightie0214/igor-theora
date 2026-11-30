@@ -26,7 +26,8 @@ export type TitleCellReorder = {
   readonly drag: DragState | null;
 };
 
-const goalBadges: Record<string, { variant: BadgeVariant; label: () => string }> = {
+/** Goal 상태 알약의 색과 이름. 머리 줄 알약(ProgressPane)과 묶음 표가 같이 쓴다. */
+export const goalBadges: Record<string, { variant: BadgeVariant; label: () => string }> = {
   done: { variant: 'success', label: () => t('완료') },
   blocked: { variant: 'error', label: () => t('막힘') },
   warn: { variant: 'warning', label: () => t('경고') },
