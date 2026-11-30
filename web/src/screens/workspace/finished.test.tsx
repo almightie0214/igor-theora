@@ -13,7 +13,7 @@ it('returns known recent activity separately from missing times, out-of-page hea
       completed_at: goal.status === 'closed' ? '' : `2026-11-${10 + i}T00:00:00Z` })) }) },
   B: { heads: ready({ goals: [] }), history: { phase: 'error', fresh: false, error: 'offline' } } };
   const result = workspaceModel(input);
-  expect(result.recent.map(item => item.goal?.id)).toEqual(['g7', 'g5', 'g4', 'g3', 'g2']);
+  expect(result.recent.map(item => item.goal?.id)).toEqual(['g7', 'g5', 'g4', 'g3', 'g2', 'g1', 'g0']);
   expect(result.recent[0]).toMatchObject({ status: 'closed', activityAt: '2026-11-17T00:00:00Z' });
   expect(result.recent[0].completedAt).toBeUndefined();
   expect(result.unknownRecent.map(item => item.goal?.id)).toEqual(['g6', 'outside', 'no-tasks']);

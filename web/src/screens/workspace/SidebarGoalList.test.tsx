@@ -5,6 +5,7 @@ import { RoutedApp } from '../../app/RoutedApp';
 import { applyLanguage } from '../../app/language';
 import type { Route } from '../../app/route';
 import type { Row } from '../../data';
+import { deferred } from '../../data/test-helpers';
 import workspaceRoute from './route';
 import { head, task } from './screen-fixture';
 import { readFixture } from './test-harness';
@@ -27,57 +28,89 @@ function makeGoal(id: string, seq: number, title: string): Row {
   return { id, seq, title, status: 'running', done: 0, total: 2 };
 }
 
-function makeAppFixture(options: {
+type AppFixtureOptions = {
   goalsA?: Row[];
   goalsB?: Row[];
   finishedA?: { rev: string; goals: number };
   finishedB?: { rev: string; goals: number };
-} = {}) {
+  finishedGoals?: Row[];
+  finishedHistory?: { project: string; goal: string; activity_at?: string }[];
+  onDesign?: () => Response | Promise<Response>;
+  onHistory?: (project: string) => Response | Promise<Response>;
+};
+
+const defaultProjects = [{ id: 'A', name: 'Alpha', prefix: 'AL' }, { id: 'B', name: 'Beta', prefix: 'BT' }];
+
+function handleFinishedRequest(
+  url: URL,
+  project: string,
+  options: AppFixtureOptions,
+): Response | Promise<Response> | null {
+  if (url.pathname === '/api/project-board' && url.searchParams.get('finished') === '1') {
+    const goals = options.finishedGoals ?? [{ id: 'G-99', seq: 99, title: `${project} 끝난 Goal`, status: 'done', done: 1, total: 1 }];
+    return Response.json({ goals });
+  }
+  if (url.pathname === '/api/project-done') {
+    if (options.onHistory) return options.onHistory(project);
+    const groups = options.finishedHistory ?? [{ project, goal: 'G-99', activity_at: '2026-11-20T00:00:00Z' }];
+    return Response.json({ groups, page: 1, total: groups.length, projects: [{ id: project, name: project === 'B' ? 'Beta' : 'Alpha' }] });
+  }
+  return null;
+}
+
+function handleDetailRequest(
+  url: URL,
+  project: string,
+  goalsA: Row[],
+  goalsB: Row[],
+  options: AppFixtureOptions,
+): Response | null {
+  if (url.pathname.startsWith('/api/design/')) {
+    const id = Number(url.pathname.slice('/api/design/'.length));
+    return Response.json({ chat: { id, project, goal: id === 12 ? 'G-2' : 'G-1', title: `대화 ${id}` }, turns: [], drafts: [] });
+  }
+  if (url.pathname.startsWith('/api/goal/')) {
+    const goalId = url.pathname.slice('/api/goal/'.length);
+    const list = project === 'B' ? goalsB : [...goalsA, ...(options.finishedGoals ?? [])];
+    const found = list.find(entry => entry.id === goalId) ?? head(goalId, project);
+    return Response.json({ ...found, project, design: '', spec: '', tasks: [task('t', goalId, project)] });
+  }
+  return null;
+}
+
+function handleAppRequest(
+  path: string,
+  goalsA: Row[],
+  goalsB: Row[],
+  options: AppFixtureOptions,
+): Response | Promise<Response> {
+  const url = new URL(path, 'http://fixture');
+  const project = url.searchParams.get('project') || 'A';
+  if (url.pathname === '/api/projects') return Response.json({ projects: defaultProjects });
+  if (url.pathname === '/api/quotas') return Response.json([]);
+  if (url.pathname === '/api/settings') return Response.json({ roles: {}, models: {} });
+  if (url.pathname === '/api/design') {
+    return options.onDesign ? options.onDesign() : Response.json({
+      projects: defaultProjects,
+      chats: [
+        { id: 11, project: 'A', goal: 'G-1', goal_seq: 1, title: '첫 번째 대화' },
+        { id: 12, project: 'A', goal: 'G-2', goal_seq: 2, title: '두 번째 대화' },
+      ],
+    });
+  }
+  return handleDetailRequest(url, project, goalsA, goalsB, options)
+    ?? handleFinishedRequest(url, project, options)
+    ?? Response.json({});
+}
+
+function makeAppFixture(options: AppFixtureOptions = {}) {
   setupLanguage();
   const goalsA = options.goalsA ?? [makeGoal('G-1', 1, '첫 번째 Goal'), makeGoal('G-2', 2, '두 번째 Goal')];
   const goalsB = options.goalsB ?? [makeGoal('G-1', 1, 'B 프로젝트 Goal')];
   const calls: string[] = [];
   const f = readFixture(async path => {
     calls.push(path);
-    const url = new URL(path, 'http://fixture');
-    const project = url.searchParams.get('project') || 'A';
-    if (url.pathname === '/api/projects') {
-      return Response.json({ projects: [{ id: 'A', name: 'Alpha', prefix: 'AL' }, { id: 'B', name: 'Beta', prefix: 'BT' }] });
-    }
-    if (url.pathname === '/api/quotas') return Response.json([]);
-    if (url.pathname === '/api/settings') return Response.json({ roles: {}, models: {} });
-    if (url.pathname === '/api/design') {
-      return Response.json({
-        projects: [{ id: 'A', name: 'Alpha', prefix: 'AL' }, { id: 'B', name: 'Beta', prefix: 'BT' }],
-        chats: [
-          { id: 11, project: 'A', goal: 'G-1', goal_seq: 1, title: '첫 번째 대화' },
-          { id: 12, project: 'A', goal: 'G-2', goal_seq: 2, title: '두 번째 대화' },
-        ],
-      });
-    }
-    if (url.pathname.startsWith('/api/design/')) {
-      const id = Number(url.pathname.slice('/api/design/'.length));
-      const goal = id === 12 ? 'G-2' : 'G-1';
-      return Response.json({ chat: { id, project, goal, title: `대화 ${id}` }, turns: [], drafts: [] });
-    }
-    if (url.pathname.startsWith('/api/goal/')) {
-      const goalId = url.pathname.slice('/api/goal/'.length);
-      const list = project === 'B' ? goalsB : goalsA;
-      const found = list.find(entry => entry.id === goalId) ?? head(goalId, project);
-      return Response.json({ ...found, project, design: '', spec: '', tasks: [task('t', goalId, project)] });
-    }
-    if (url.pathname === '/api/project-board' && url.searchParams.get('finished') === '1') {
-      return Response.json({ goals: [{ id: 'G-99', seq: 99, title: `${project} 끝난 Goal`, status: 'done', done: 1, total: 1 }] });
-    }
-    if (url.pathname === '/api/project-done') {
-      return Response.json({
-        groups: [{ project, goal: 'G-99', activity_at: '2026-11-20T00:00:00Z' }],
-        page: 1,
-        total: 1,
-        projects: [{ id: project, name: project === 'B' ? 'Beta' : 'Alpha' }],
-      });
-    }
-    return Response.json({});
+    return handleAppRequest(path, goalsA, goalsB, options);
   });
   f.seed('A', {
     project: { id: 'A', name: 'Alpha', prefix: 'AL' },
@@ -267,4 +300,217 @@ it('reads finished Goals only for selected project A and never increases finishe
 
   expect(finishedCalls()).toHaveLength(2);
   expect(finishedCalls().some(path => path.includes('project=B'))).toBe(false);
+});
+
+it('shows overflow link for recent ended Goals and searches all known recent items in /?group=recent', async () => {
+  history.replaceState({}, '', '/goal/G-1?project=A');
+  const finishedGoals = Array.from({ length: 7 }, (_, i) => ({
+    id: `G-${101 + i}`, seq: 101 + i, title: `완료 Goal ${i + 1}`, status: 'done', done: 2, total: 2,
+  }));
+  const finishedHistory = finishedGoals.map((goal, i) => ({
+    project: 'A', goal: goal.id, activity_at: `2026-11-${10 + i}T00:00:00Z`,
+  }));
+  const f = makeAppFixture({
+    finishedA: { rev: 'recent-7', goals: 7 },
+    finishedGoals,
+    finishedHistory,
+  });
+  f.mount();
+  const user = userEvent.setup();
+
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  const sidebarList = within(nav).getByRole('region', { name: 'Goal 목록' });
+  await within(sidebarList).findByRole('button', { name: /완료 Goal 7/ });
+  expect(within(sidebarList).getAllByRole('button', { name: /완료 Goal \d+/ })).toHaveLength(5);
+  const moreRecent = within(sidebarList).getByRole('link', { name: '2개 더 보기' });
+  expect(moreRecent.getAttribute('href')).toBe('/?project=A&group=recent');
+
+  await user.click(moreRecent);
+  expect(location.pathname + location.search).toBe('/?project=A&group=recent');
+  const workspace = screen.getByRole('main', { name: 'Goal 작업 공간' });
+  const grid = await within(workspace).findByRole('grid', { name: '최근 끝남' });
+  expect(within(grid).getAllByRole('row')).toHaveLength(8); // 1 header + 7 known recent rows
+
+  // Search for the oldest of the 7 (outside the sidebar's 5-row cap) by Goal number.
+  await user.type(within(workspace).getByRole('textbox', { name: '번호·제목 찾기' }), 'AL-101');
+  expect(within(grid).getAllByRole('row')).toHaveLength(2);
+  expect(within(grid).getByText('완료 Goal 1')).toBeTruthy();
+  await user.click(within(grid).getByText('완료 Goal 1'));
+  expect(location.pathname).toBe('/goal/G-101');
+  await within(workspace).findByRole('heading', { name: '완료 Goal 1' });
+});
+
+it('distinguishes loading, failure, unconfirmed recent activity and confirmed empty in GroupTable while keeping prior rows', async () => {
+  window.innerWidth = 390;
+  history.replaceState({}, '', '/?project=A&group=designing');
+  const firstDesign = deferred<Response>();
+  let designMode: 'defer' | 'fail' | 'ok' | 'refresh-fail' = 'defer';
+  const f = makeAppFixture({
+    onDesign: () => {
+      if (designMode === 'defer') {
+        designMode = 'fail';
+        return firstDesign.promise;
+      }
+      if (designMode === 'fail') return Response.json({ error: 'chats offline' }, { status: 500 });
+      if (designMode === 'ok') {
+        return Response.json({
+          projects: defaultProjects,
+          chats: [{ id: 21, project: 'A', title: '유지되는 설계 대화' }],
+        });
+      }
+      return Response.json({ error: 'chats refresh down' }, { status: 500 });
+    },
+  });
+  f.mount();
+  const user = userEvent.setup();
+
+  const workspace = await screen.findByRole('main', { name: 'Goal 작업 공간' });
+  const groupView = within(workspace).getByRole('region', { name: '설계 중' });
+  expect(within(groupView).getByText('불러오는 중').closest('[role="status"]')).toBeTruthy();
+  expect(within(groupView).queryByText('Goal이 없습니다.')).toBeNull();
+  expect(within(groupView).queryByText('일치하는 항목이 없습니다.')).toBeNull();
+
+  // Searching while loading must still report loading, never confirmed zero matches.
+  const search = within(groupView).getByRole('textbox', { name: '번호·제목 찾기' });
+  await user.type(search, '없는검색어');
+  expect(within(groupView).getByText('불러오는 중')).toBeTruthy();
+  expect(within(groupView).queryByText('일치하는 항목이 없습니다.')).toBeNull();
+
+  // Failing before any rows arrive reports failure + no loaded items, not confirmed empty.
+  await act(async () => firstDesign.resolve(Response.json({ error: 'chats offline' }, { status: 500 })));
+  await waitFor(() => expect(within(groupView).getByText(/일부 자료 미확인.*chats offline/)).toBeTruthy());
+  expect(within(groupView).getByText('불러온 Goal이 없습니다.')).toBeTruthy();
+  expect(within(groupView).queryByText('일치하는 항목이 없습니다.')).toBeNull();
+  expect(within(groupView).queryByText('Goal이 없습니다.')).toBeNull();
+
+  // Recovery loads the chat; clearing search shows it, and a later failure keeps the prior row visible.
+  designMode = 'ok';
+  await user.clear(search);
+  act(() => f.store.tables({ project: 'A', tables: ['design_chats'] }));
+  await within(groupView).findByText('유지되는 설계 대화');
+  expect(within(groupView).queryByText(/일부 자료 미확인/)).toBeNull();
+
+  designMode = 'refresh-fail';
+  act(() => f.store.tables({ project: 'A', tables: ['design_chats'] }));
+  await waitFor(() => expect(within(groupView).getByText(/일부 자료 미확인.*chats refresh down/)).toBeTruthy());
+  expect(within(groupView).getByText('유지되는 설계 대화')).toBeTruthy();
+});
+
+it('shows unconfirmed recent notice instead of empty state when /?group=recent history fails', async () => {
+  window.innerWidth = 390;
+  history.replaceState({}, '', '/?project=A&group=recent');
+  const f = makeAppFixture({
+    finishedA: { rev: 'fail-hist', goals: 2 },
+    onHistory: () => Response.json({ error: 'history down' }, { status: 500 }),
+  });
+  f.mount();
+
+  const workspace = await screen.findByRole('main', { name: 'Goal 작업 공간' });
+  const groupView = within(workspace).getByRole('region', { name: '최근 끝남' });
+  await waitFor(() => expect(within(groupView).getByText(/일부 자료 미확인.*history down/)).toBeTruthy());
+  expect(within(groupView).getByText('최근 활동 미확인')).toBeTruthy();
+  expect(within(groupView).queryByText('Goal이 없습니다.')).toBeNull();
+});
+
+it('preserves GroupTable search, sort, scroll, DOM and row focus across Goal navigation and Back', async () => {
+  history.replaceState({}, '', '/?project=A&group=active');
+  const sevenGoals = Array.from({ length: 7 }, (_, i) => makeGoal(`G-${i + 1}`, i + 1, `진행 Goal ${i + 1}`));
+  const f = makeAppFixture({ goalsA: sevenGoals });
+  f.mount();
+  const user = userEvent.setup();
+
+  const workspace = await screen.findByRole('main', { name: 'Goal 작업 공간' });
+  const grid = await within(workspace).findByRole('grid', { name: '진행 중' });
+  const scroll = grid.closest<HTMLElement>('.table-scroll')!;
+  const search = within(workspace).getByRole('textbox', { name: '번호·제목 찾기' }) as HTMLInputElement;
+  await user.type(search, '진행 Goal');
+  await user.click(within(grid).getByRole('button', { name: '제목' }));
+  expect(within(grid).getByRole('columnheader', { name: /^제목/ }).getAttribute('aria-sort')).toBe('ascending');
+  scroll.scrollTop = 120;
+
+  const targetCell = within(grid).getByText('진행 Goal 7');
+  const targetRow = targetCell.closest<HTMLElement>('tr[data-key]')!;
+  const targetKeyAttr = targetRow.dataset.key;
+  act(() => targetRow.focus());
+  await user.click(targetCell);
+  expect(location.pathname).toBe('/goal/G-7');
+  await within(workspace).findByRole('heading', { name: '진행 Goal 7' });
+  const composer = await within(workspace).findByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
+  await waitFor(() => expect(composer.disabled).toBe(false));
+  await user.type(composer, 'G-7 대화 초안');
+  // Simulate browser blur when Activity hides the table subtree.
+  scroll.scrollTop = 0;
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+
+  await act(async () => { window.history.back(); });
+  await waitFor(() => expect(location.pathname + location.search).toBe('/?project=A&group=active'));
+  await waitFor(() => expect(scroll.scrollTop).toBe(120));
+  expect(grid.isConnected).toBe(true);
+  expect(search.isConnected).toBe(true);
+  expect(search.value).toBe('진행 Goal');
+  expect(within(grid).getByRole('columnheader', { name: /^제목/ }).getAttribute('aria-sort')).toBe('ascending');
+  const restoredRow = within(grid).getByText('진행 Goal 7').closest<HTMLElement>('tr[data-key]')!;
+  expect(restoredRow.dataset.key).toBe(targetKeyAttr);
+  await waitFor(() => expect(document.activeElement).toBe(restoredRow));
+
+  // Re-entering the Goal keeps the existing Goal area draft preserved alongside the GroupTable.
+  await act(async () => { window.history.forward(); });
+  await waitFor(() => expect(location.pathname).toBe('/goal/G-7'));
+  const restoredComposer = await within(workspace).findByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
+  expect(restoredComposer).toBe(composer);
+  expect(restoredComposer.value).toBe('G-7 대화 초안');
+});
+
+it.each(['phone', 'collapsed-pc'] as const)('keeps finished reads zero-delta across / <-> /tasks round trips in %s mode when no signal changes', async mode => {
+  if (mode === 'phone') window.innerWidth = 390;
+  else localStorage.setItem('shell:sidebar', 'true');
+  history.replaceState({}, '', '/?project=A');
+  const f = makeAppFixture({
+    finishedA: { rev: 'rev-a', goals: 2 },
+    finishedB: { rev: 'rev-b', goals: 2 },
+  });
+  f.mount();
+  const user = userEvent.setup();
+
+  const finishedCalls = () => f.calls.filter(path =>
+    path.startsWith('/api/project-board?finished=1') || path.startsWith('/api/project-done?'),
+  );
+  await waitFor(() => expect(finishedCalls()).toHaveLength(2));
+  expect(finishedCalls().every(path => path.includes('project=A'))).toBe(true);
+
+  if (mode === 'phone') {
+    await user.click(screen.getByRole('button', { name: '탐색 열기' }));
+    const drawer = screen.getByRole('dialog', { name: '탐색' });
+    await user.click(within(drawer).getByRole('link', { name: /^Task/ }));
+  } else {
+    const nav = screen.getByRole('navigation', { name: '탐색' });
+    await user.click(within(nav).getByRole('link', { name: /^Task/ }));
+  }
+  await screen.findByRole('heading', { name: 'Task fixture' });
+  expect(finishedCalls()).toHaveLength(2);
+
+  // Return to /?project=A with identical signals: must reuse completed reads with zero extra requests.
+  act(() => {
+    history.pushState({}, '', '/?project=A');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await screen.findByRole('main', { name: 'Goal 작업 공간' });
+  expect(finishedCalls()).toHaveLength(2);
+
+  // Leave again, change finished.rev while inactive (must not fetch while away), then return to refresh once.
+  act(() => {
+    history.pushState({}, '', '/tasks?project=A');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await screen.findByRole('heading', { name: 'Task fixture' });
+  act(() => f.store.rows({ source: 'A', finished: { rev: 'rev-a-2', goals: 2 } }));
+  expect(finishedCalls()).toHaveLength(2);
+
+  act(() => {
+    history.pushState({}, '', '/?project=A');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await screen.findByRole('main', { name: 'Goal 작업 공간' });
+  await waitFor(() => expect(finishedCalls()).toHaveLength(4));
+  expect(finishedCalls().every(path => path.includes('project=A'))).toBe(true);
 });

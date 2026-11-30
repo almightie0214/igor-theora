@@ -18,6 +18,7 @@
 .workspace-more:hover { text-decoration: underline; }
 .workspace-history { display: block; padding: var(--sp-3); }
 .workspace-empty, .workspace-loading, .workspace-pane-body, .workspace-draft { padding: var(--sp-3); }
+.workspace-area > .shell-screen { flex: 1 1 auto; display: flex; flex-direction: column; overflow: hidden; }
 .workspace-group-view { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .workspace-group-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line); }
 .workspace-group-head h1 { margin: 0; font-size: var(--fs-lg); display: inline-flex; align-items: baseline; gap: var(--sp-2); }

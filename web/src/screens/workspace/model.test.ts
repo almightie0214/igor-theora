@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Row } from '../../data';
+import { displayedItems } from './GoalList';
 import { workspaceModel } from './model';
 import { modelInput, ready } from './test-harness';
 import type { ChatSummary } from './types';
@@ -24,7 +25,10 @@ it.each(['done', 'closed', 'missing', 'beyond-five'])('preserves reply obligatio
   expect(result.attention[1].status).toBeUndefined(); expect(result.attention[1].progress).toBeUndefined();
   if (status === 'missing') { expect(result.attention[0].status).toBeUndefined(); expect(result.attention[0].progress).toBeUndefined(); }
   else expect(result.attention[0].progress).toEqual({ done: 2, total: 3 });
-  if (status === 'beyond-five') expect(result.recent).toHaveLength(5);
+  if (status === 'beyond-five') {
+    expect(result.recent).toHaveLength(6);
+    expect(displayedItems(result).filter(item => item.status === 'done' && !item.reasons.length)).toHaveLength(5);
+  }
 });
 
 it.each(['inbox', 'tasks', 'graph_tasks'])('uses SSE %s Goal–chat links before the list arrives or after it fails', origin => {

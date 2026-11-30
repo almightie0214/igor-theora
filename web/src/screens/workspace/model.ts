@@ -140,11 +140,11 @@ function buckets(items: readonly WorkspaceItem[]) {
   }
   return { attention, active, designing, ended, unresolved };
 }
-/** Recent ended Goals are limited; the rest keep their identity for the work history. */
+/** Recent ended Goals keep all known activity items; list surfaces apply display caps. */
 function recentItems(ended: readonly WorkspaceItem[]) {
   const known = ended.filter(item => item.activityAt !== undefined);
   known.sort((a, b) => activity(b) - activity(a) || a.key.localeCompare(b.key));
-  return { recent: known.slice(0, 5), unknownRecent: ended.filter(item => item.activityAt === undefined) };
+  return { recent: known, unknownRecent: ended.filter(item => item.activityAt === undefined) };
 }
 function activity(item: WorkspaceItem) { return Date.parse(item.activityAt ?? ''); }
 function coverage(input: WorkspaceInput, projects: readonly { id: string; error?: string }[]) {

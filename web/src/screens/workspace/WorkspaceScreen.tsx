@@ -1,8 +1,9 @@
 import { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import type { Address } from '../../app/address';
+import type { Address, WorkspaceGroup } from '../../app/address';
 import { CurrentProjectContext, useAddress, useNavigate } from '../../app/navigation';
 import { t } from '../../app/language';
 import { ReloadActivity } from '../../header/ReloadBoundary';
+import { ScreenRegion } from '../../shell/ScreenRegion';
 import { useMedia } from '../../shell/environment';
 import { useDataSelector } from '../../data';
 import { mergeProjectPrefixes } from '../board/model';
@@ -79,8 +80,10 @@ function Notices({ item }: { item?: WorkspaceItem }) {
   </section>;
 }
 type AreaEntry = { key: string; target: Target; address: Address };
+type GroupEntry = { key: string; project: string; group: WorkspaceGroup };
 function WorkspaceContent({ address }: { address: Address }) {
   const [entries, setEntries] = useState<AreaEntry[]>([]);
+  const [groupEntries, setGroupEntries] = useState<GroupEntry[]>([]);
   const { currentProject, model, projects, selection, identities, resolvingChat, chats } = useWorkspace(address, entries);
   const target = address.group || resolvingChat ? undefined : selection.target;
   const key = target ? target.kind === 'new' ? `new:${target.project}` : targetKey(target) : '';
@@ -88,15 +91,23 @@ function WorkspaceContent({ address }: { address: Address }) {
   if (target && current?.address.url.href !== address.url.href) {
     setEntries([...entries.filter(entry => entry.key !== key), { key, target, address }]);
   }
+  const groupKey = address.group ? `${address.project}:${address.group}` : '';
+  if (address.group && !groupEntries.some(entry => entry.key === groupKey)) {
+    setGroupEntries([...groupEntries, { key: groupKey, project: address.project, group: address.group }]);
+  }
   return <WorkspaceLayout listVisible={selection.listVisible} onBack={selection.back} list={
     <GoalList model={model} project={address.project} current={key} select={item => selection.select(item.target)}
       importCard={<GoalImport project={selection.project} />}
       create={() => selection.select({ kind: 'new', project: selection.project || currentProject })} />
   }>
-    {address.group && (
-      <GroupTable group={address.group} model={model} project={address.project}
-        onSelect={item => selection.select(item.target)} />
-    )}
+    {groupEntries.map(entry => (
+      <ReloadActivity key={entry.key} mode={entry.key === groupKey ? 'visible' : 'hidden'}>
+        <ScreenRegion returnScope={entry.key}>
+          <GroupTable group={entry.group} model={model} project={entry.project}
+            onSelect={item => selection.select(item.target)} />
+        </ScreenRegion>
+      </ReloadActivity>
+    ))}
     {!address.group && resolvingChat && <p role="status">{t('불러오는 중…')}</p>}
     {entries.map(entry => <ReloadActivity key={entry.key} mode={!address.group && entry.key === key ? 'visible' : 'hidden'}>
       <WorkspaceArea target={entry.target} address={entry.key === key ? address : entry.address}

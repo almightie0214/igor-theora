@@ -51,8 +51,10 @@ class ReadPool<T> {
       removed = true;
     });
     for (const query of queries) {
+      const queryVisible = visible && query.active !== false;
       let slot = this.slots.get(query.key);
       if (!slot) {
+        if (!queryVisible) continue;
         const reader = new RoundReader<T>();
         slot = { reader, stop: reader.subscribe(this.notify) };
         this.slots.set(query.key, slot);
@@ -60,7 +62,7 @@ class ReadPool<T> {
       slot.reader.sync({
         target: queryTarget(query),
         signal: query.revision,
-        visible,
+        visible: queryVisible,
         run: async (signal, previous) => {
           const data = await this.api.get<T>(query.path, { project: query.project, signal });
           return this.merge ? this.merge(data, previous) : data;
@@ -87,6 +89,6 @@ export function useRead<T>(queries: readonly ReadQuery[], visible: boolean, merg
   return Object.fromEntries(queries.map(query => {
     const reader = pool.reader(query.key);
     if (!reader) return [query.key, empty];
-    return [query.key, toReadState(reader.project(queryTarget(query), query.revision), visible)];
+    return [query.key, toReadState(reader.project(queryTarget(query), query.revision), visible && query.active !== false)];
   }));
 }

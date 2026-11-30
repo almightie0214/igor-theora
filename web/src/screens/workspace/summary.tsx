@@ -14,7 +14,6 @@ import { ComposeOwnerContext } from '../chat/compose/owner';
 const chatTables = ['design_chats', 'design_turns', 'design_drafts', 'runs', 'events', 'goals', 'tasks', 'projects'];
 const emptyRead = unread<DesignList>();
 const emptyFinished: Readonly<Record<string, SourceReads>> = {};
-const emptySourceList: readonly SourceInfo[] = [];
 const noopSubscribe = () => () => {};
 
 function sameRead<T>(a: ReadState<T>, b: ReadState<T>) {
@@ -307,6 +306,8 @@ function SummarySync({ summary, projects, registryPending, registryError, regist
   return null;
 }
 
+const emptyIdSet: ReadonlySet<string> = new Set();
+
 function FinishedSync({ summary, projects }: {
   summary: WorkspaceSummaryStore; projects: readonly SourceInfo[];
 }) {
@@ -315,13 +316,12 @@ function FinishedSync({ summary, projects }: {
     summary.getFinishedScopeKey,
     summary.getFinishedScopeKey,
   );
-  const wanted = useMemo(() => {
-    if (scopeKey === 'none') return emptySourceList;
-    if (scopeKey === 'all') return projects;
-    const allowed = new Set(JSON.parse(scopeKey) as string[]);
-    return projects.filter(project => allowed.has(project.id));
+  const activeIds = useMemo<ReadonlySet<string>>(() => {
+    if (scopeKey === 'none') return emptyIdSet;
+    if (scopeKey === 'all') return new Set(projects.map(project => project.id));
+    return new Set(JSON.parse(scopeKey) as string[]);
   }, [projects, scopeKey]);
-  const finished = useWorkspaceFinished(wanted);
+  const finished = useWorkspaceFinished(projects, activeIds);
   useLayoutEffect(() => {
     summary.setFinished(finished);
   }, [summary, finished]);

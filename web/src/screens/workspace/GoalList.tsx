@@ -34,7 +34,7 @@ export function listGroups(model: WorkspaceModel): readonly ListGroup[] {
 /** Default selection and rendering consume exactly this order and bounded membership.
  * Unobserved ended identities belong to history, not an unbounded extra group. */
 export function displayedItems(model: WorkspaceModel) {
-  return listGroups(model).flatMap(group => group.items);
+  return listGroups(model).flatMap(group => group.items.slice(0, GROUP_LIMIT));
 }
 function unknownActivity(item: WorkspaceItem, model: WorkspaceModel) {
   if (item.target.kind !== 'goal') return false;
@@ -44,7 +44,7 @@ function unknownActivity(item: WorkspaceItem, model: WorkspaceModel) {
   // Outside a successful bounded page is older coverage, not a missing timestamp.
   return listed || model.history.ranges.find(range => range.project === target.project)?.hasMore !== true;
 }
-function recentUnconfirmed(model: WorkspaceModel) {
+export function recentUnconfirmed(model: WorkspaceModel) {
   return model.coverage.some(({ snapshot, finished }) => snapshot && finished && (!readConfirmed(finished.heads) || !readConfirmed(finished.history)))
     || model.unknownRecent.some(item => unknownActivity(item, model));
 }
