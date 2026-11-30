@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { ApiClient } from '../../data/api';
@@ -58,7 +58,7 @@ function Composer({ input, visible = true }: { input: ChatModelInput; visible?: 
   return <div ref={conversationRef}>
     <div ref={composeRef} hidden={!visible}>
       <textarea ref={inputRef} aria-label="작성" defaultValue="미전송 초안" />
-      <ChatModelPicker state={state} settings={input.settings!} providers={providers} context={context}
+      <ChatModelPicker state={state} settings={input.settings!} providers={providers} context={context} usage="누적 사용량 · 입력 1.5k (캐시 500) · 출력 250"
         composeRef={composeRef} inputRef={inputRef} conversationRef={conversationRef} visible={visible} scope={`${input.source}/${input.chat}`} />
     </div><button>바깥</button>
   </div>;
@@ -82,6 +82,8 @@ it.each([false, true])('Fast 지원 확인 %s에서 저장된 다른 tier를 보
   const { requests } = setup({ settings: config, room: { model } });
   await userEvent.setup().click(trigger());
   expect(screen.getByText(known ? '저장 선택 flex · Fast 아님' : '저장 선택 flex')).toBeTruthy();
+  // Cumulative usage is read in the picker surface, under the context reading.
+  expect(within(screen.getByRole('dialog', { name: '모델 선택' })).getByText('누적 사용량 · 입력 1.5k (캐시 500) · 출력 250')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Fast: 추가 사용량이 생길 수 있습니다.' }) !== null).toBe(known);
   expect(requests).toHaveLength(0);
 });

@@ -3,9 +3,15 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../app/language';
 import { readFixture } from '../workspace/test-harness';
-import { WorkEvents } from './WorkEvents';
+import { useWorkCalls } from './WorkEvents';
 import { Progress } from './Progress';
 import type { LogEvent } from '../../data';
+import { ChatToolCalls } from '@astryxdesign/core/Chat';
+
+function WorkEvents({ events, project, active }: { events: readonly LogEvent[]; project: string; active: boolean }) {
+  const { calls } = useWorkCalls([{ run: 1, events }], project, active);
+  return <ChatToolCalls calls={calls} defaultIsExpanded />;
+}
 
 beforeEach(() => {
   applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
@@ -19,12 +25,12 @@ it('reads full event content only on visible expansion, keeps failures readable 
   const events = [{ seq: 9, kind: 'tool_call', label: 'read_file', text: 'summary', more: true }];
   const view = (active: boolean) => <WorkEvents events={events} project="B" active={active} />;
   const mounted = render(view(true), { wrapper: f.Wrapper }); expect(f.requests.calls).toHaveLength(0);
-  await user.click(screen.getByText('read_file · summary'));
+  await user.click(screen.getByRole('button', { name: /read_file/ }));
   await waitFor(() => expect(f.requests.calls).toHaveLength(1));
   expect(f.requests.calls[0].path).toBe('/api/design/log?event=9&project=B');
   await act(async () => f.requests.calls[0].reply({ error: 'body unavailable' }, 500));
   expect(screen.getByRole('alert').textContent).toBe('body unavailable');
-  await user.click(screen.getByText('read_file · summary')); await user.click(screen.getByText('read_file · summary'));
+  await user.click(screen.getByRole('button', { name: /read_file/ })); await user.click(screen.getByRole('button', { name: /read_file/ }));
   await waitFor(() => expect(f.requests.calls).toHaveLength(2));
   mounted.rerender(view(false)); expect(f.requests.calls[1].init.signal?.aborted).toBe(true);
   await act(async () => f.requests.calls[1].reply({ text: 'late hidden body' }));
@@ -44,7 +50,7 @@ it('folds stored commentary identities in tool order, deduplicates seqs and hand
   const view = (events: readonly LogEvent[]) => <WorkEvents events={events} project="B" active />;
   const mounted = render(view(events), { wrapper: f.Wrapper });
   const first = screen.getByText('first continued');
-  const tool = screen.getByText('search · tool between'), second = screen.getByText('second');
+  const tool = screen.getByText('tool between'), second = screen.getByText('second');
   expect(first.compareDocumentPosition(tool) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(tool.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByText('other attempt')).toBeTruthy(); expect(screen.getByText('<script>literal</script>')).toBeTruthy();
@@ -121,7 +127,7 @@ it('resolves project and Goal links inside markdown work event bodies using shel
   f.seed('B', { project: { id: 'B', name: 'Beta' } });
   const events: LogEvent[] = [{ seq: 30, kind: 'model_response', label: '모델', message: 'links', more: true }];
   const { container } = render(<WorkEvents events={events} project="B" active />, { wrapper: f.Wrapper });
-  await user.click(screen.getByText('모델 · links'));
+  await user.click(screen.getByText('links'));
   await waitFor(() => expect(f.requests.calls).toHaveLength(1));
   await act(async () => f.requests.calls[0].reply({
     text: 'theora://design/2?project=Alpha theora://goal/G-7 참고 ![작업 도표](/work-diagram.png)\n\n| 열 | 값 |\n| --- | --- |\n| 하나 | 둘 |',

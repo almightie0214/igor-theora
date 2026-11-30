@@ -1,97 +1,28 @@
-.chat-heading-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--sp-1);
-}
-
-.chat-heading-main {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
-}
-
-.chat-heading-main > h2 {
-  flex: 1;
-  min-width: 0;
-}
-
-.chat-heading-main > :not(h2) {
-  flex: none;
-}
-
-.chat-heading-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
-}
-
-.chat-heading-usage {
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.chat-heading-usage-fold {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
-.chat-fold-arrow {
-  flex: none;
-}
-
-.chat-fold-arrow.folded {
-  transform: rotate(-90deg);
-}
-
-.chat-heading-goals {
+.chat-bar-actions {
+  order: 1;
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--fs-sm);
-}
-
-.chat-goal-link {
-  color: var(--accent-text);
-  text-decoration: none;
-}
-
-.chat-goal-link:hover {
-  text-decoration: underline;
-}
-
-.chat-menu-goal {
-  color: var(--accent-text);
-  text-decoration: none;
-}
-
-.chat-menu-reading {
-  display: flex;
-  flex-direction: column;
   gap: var(--sp-1);
-  padding: var(--sp-2);
-  max-width: 280px;
+  margin-left: auto;
+  flex: none;
+}
+
+.chat-bar-actions:empty {
+  display: none;
+}
+
+/* On a Goal screen the Goal controls already take the free space; the chat menu sits right after them. */
+.header-bar-custom:has(.header-goal-actions) .chat-bar-actions {
+  margin-left: 0;
 }
 
 .chat-menu-title {
   margin: 0;
+  padding: var(--sp-2);
+  max-width: 280px;
   font-size: var(--fs-md);
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-
-.chat-menu-sep {
-  height: 1px;
-  margin: var(--sp-1) 0;
-  background: var(--line);
 }
 
 .chat-scope-form {
@@ -188,10 +119,6 @@
 }
 
 @media (width < 689px) {
-  .chat-heading-main {
-    white-space: nowrap;
-  }
-
   .chat-draft-toolbar,
   .chat-draft-actions {
     flex-wrap: nowrap;

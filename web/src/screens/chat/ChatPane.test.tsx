@@ -5,6 +5,7 @@ import { applyLanguage } from '../../app/language';
 import { followInternalLink } from '../../app/navigation';
 import { deferred } from '../../data/test-helpers';
 import { readFixture, ready } from '../workspace/test-harness';
+import { HeaderBarSlot, HeaderToolsProvider } from '../../header/HeaderTools';
 import { ChatPane } from './ChatPane';
 import { ChatStreamContext } from './LiveResponse';
 import { ChatTestStream, streamEvent } from './test-helpers';
@@ -88,7 +89,7 @@ it('uses graph Task rows for completion and source inbox failure choices without
   expect(f.requests.calls.filter(call => call.path !== '/api/settings')).toHaveLength(0);
 });
 
-it('displays assistant profile photo and name in heading (>=689px) and per answer from /api/settings with no extra request', async () => {
+it('displays assistant profile photo and name per answer from /api/settings with no extra request and no chat pane heading', async () => {
   window.innerWidth = 1200;
   const settingsCalls: string[] = [];
   let nextSettings: ReturnType<typeof deferred<Response>> | null = null;
@@ -110,39 +111,29 @@ it('displays assistant profile photo and name in heading (>=689px) and per answe
   };
   const mounted = render(<ChatPane target={{ kind: 'chat', chat: 7, project: 'B' }} chat={detail.chat} detail={ready(detail)} active attention={false} />, { wrapper: f.Wrapper });
 
-  const header = screen.getByRole('banner');
-  await waitFor(() => expect(within(header).getByText('나래')).toBeTruthy());
-  expect(within(header).getByAltText('나래').getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
+  const answer = (id: number) => document.querySelector(`[data-message="${id}:answer"]`) as HTMLElement;
+  await waitFor(() => expect(within(answer(1)).getByText('나래')).toBeTruthy());
+  expect(screen.queryByRole('banner')).toBeNull();
+  expect(within(screen.getByRole('region', { name: 'Goal 대화' })).queryByRole('heading')).toBeNull();
 
   for (const id of [1, 2]) {
-    const answer = document.querySelector(`[data-message="${id}:answer"]`) as HTMLElement;
-    const avatars = within(answer).getAllByRole('img', { name: '나래' });
+    const avatars = within(answer(id)).getAllByRole('img', { name: '나래' });
     expect(avatars).toHaveLength(1);
     expect(avatars[0].querySelector('img')?.getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
-    expect(within(answer).getByText('나래')).toBeTruthy();
+    expect(within(answer(id)).getByText('나래')).toBeTruthy();
   }
   expect(settingsCalls).toHaveLength(1);
 
-  // Phone (<689px): heading keeps the photo/alt name but hides visible name text.
-  window.innerWidth = 390;
-  act(() => window.dispatchEvent(new Event('resize')));
-  expect(within(header).queryByText('나래')).toBeNull();
-  expect(within(header).getByAltText('나래').getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
-  expect(settingsCalls).toHaveLength(1);
-
   // Switching conversations retains the last confirmed assistant profile until the fresh response arrives.
-  window.innerWidth = 1200;
-  act(() => window.dispatchEvent(new Event('resize')));
   nextSettings = deferred<Response>();
   const other = { ...detail, chat: { id: 8, project: 'B', title: '다른 대화' } };
   mounted.rerender(<ChatPane target={{ kind: 'chat', chat: 8, project: 'B' }} chat={other.chat} detail={ready(other)} active attention={false} />);
   await waitFor(() => expect(settingsCalls).toHaveLength(2));
-  expect(within(header).getByText('나래')).toBeTruthy();
-  expect(within(header).getByAltText('나래').getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
+  expect(within(answer(1)).getByText('나래')).toBeTruthy();
 
   await act(async () => nextSettings!.resolve(Response.json({ roles: {}, models: {}, assistant: { name: '다온', avatar: 'v8' } })));
-  await waitFor(() => expect(within(header).getByText('다온')).toBeTruthy());
-  expect(within(header).getByAltText('다온').getAttribute('src')).toBe('/api/assistant/avatar?v=v8');
+  await waitFor(() => expect(within(answer(1)).getByText('다온')).toBeTruthy());
+  expect(within(answer(1)).getByRole('img', { name: '다온' }).querySelector('img')?.getAttribute('src')).toBe('/api/assistant/avatar?v=v8');
 });
 
 it('resolves theora:// project and Goal links across answer inline contexts and draft reader via shell context', async () => {
@@ -180,7 +171,8 @@ it('resolves theora:// project and Goal links across answer inline contexts and 
   document.addEventListener('click', follow);
   try {
     render(
-      <ChatPane target={{ kind: 'goal', goal: 'G-9', project: 'B' }} chat={detail.chat} detail={ready(detail)} active attention={false} />,
+      // The Goal room's draft reader opens from the page header bar.
+      <HeaderToolsProvider><HeaderBarSlot /><ChatPane target={{ kind: 'goal', goal: 'G-9', project: 'B' }} chat={detail.chat} detail={ready(detail)} active attention={false} /></HeaderToolsProvider>,
       { wrapper: f.Wrapper },
     );
 

@@ -62,12 +62,9 @@ export function chatDisplayTitle(
   return t('Goal 대화');
 }
 
-export function cumulativeUsageText(chat?: Pick<ContentsChat, 'uncached' | 'cached' | 'output'>) {
-  const tokens = formatTurnTokens(chat);
-  return {
-    full: `${t('누적 사용량')} · ${tokens}`,
-    foldLabel: `${t('사용량')} · ${tokens}`,
-  };
+/** Read in the model picker surface, under the context reading. */
+export function cumulativeUsageText(chat: ContentsChat) {
+  return `${t('누적 사용량')} · ${formatTurnTokens(chat)}`;
 }
 
 export function useOptionalToasts(): ToastStore | null {

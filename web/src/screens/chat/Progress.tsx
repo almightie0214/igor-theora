@@ -1,26 +1,22 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent, RefObject } from 'react';
+import { ChatToolCalls } from '@astryxdesign/core/Chat';
+import type { ChatToolCallStatus } from '@astryxdesign/core/Chat';
 import { t } from '../../app/language';
 import { useApi, useDataSelector, useTaskLog } from '../../data';
 import type { ApiClient, LogEvent } from '../../data';
-import { Icon, SmallLabelButton } from '../../parts/controls';
 import { resolveDeliveryStatus } from '../chat-files';
 import { useFollow } from '../log/useFollow';
 import { pendingTurn } from './types';
 import type { Turn } from './types';
-import { RunWork, useWorkChain, validRun } from './RunWork';
-import { workRows } from './workRows';
+import { useWorkChain, validRun, WorkStatus } from './RunWork';
+import { useWorkCalls } from './WorkEvents';
+import { elapsed } from './workRows';
 
 export const ProgressClockContext = createContext({ now: () => Date.now(), start(tick: () => void) {
   const timer = window.setInterval(tick, 1000);
   return () => window.clearInterval(timer);
 } });
-export function elapsed(start?: string, end = Date.now()) {
-  const seconds = Math.max(0, Math.floor((end - Date.parse(start ?? '')) / 1000));
-  if (!Number.isFinite(seconds)) return '—';
-  if (seconds >= 3600) return t('{0}시간 {1}분', Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60));
-  if (seconds >= 60) return t('{0}분 {1}초', Math.floor(seconds / 60), seconds % 60);
-  return t('{0}초', seconds);
-}
 export function toolActivity(event: LogEvent) {
   const labels: Record<string, string> = { read_file: t('파일을 읽는 중'), list_dir: t('폴더를 보는 중'),
     search: t('검색하는 중'), save_draft: t('초안을 저장하는 중'), reply: t('답을 정리하는 중') };
@@ -41,10 +37,14 @@ export function activity(events: readonly LogEvent[]) {
   }
   return text;
 }
-function progressText(turn: Turn, now: number, stopped: boolean) {
-  if (!pendingTurn(turn)) return turn.error ? t('작업 기록') : t('{0} 동안 작업', elapsed(turn.created_at, Date.parse(turn.answered_at ?? '')));
+function progressText(turn: Turn, time: string, stopped: boolean) {
+  if (!pendingTurn(turn)) return turn.error ? t('작업 기록') : t('{0} 동안 작업', time);
   if (stopped) return t('엔진이 꺼져 있습니다. 엔진을 켜면 설계자가 답합니다.');
-  return `${turn.run_id ? t('생각 중') : t('시작하는 중')} · ${elapsed(turn.created_at, now)}`;
+  return `${turn.run_id ? t('생각 중') : t('시작하는 중')} · ${time}`;
+}
+function headStatus(turn: Turn, pending: boolean, stopped: boolean): ChatToolCallStatus {
+  if (pending) return stopped ? 'pending' : 'running';
+  return turn.error ? 'error' : 'complete';
 }
 type EventBody = { kind?: string; text?: string };
 type ConfirmState = { scope: string; checked: Set<number>; applied: boolean };
@@ -130,27 +130,67 @@ function useProgress(turn: Turn, project: string, active: boolean, open: boolean
     if (!active || !visible || !pending || stopped) return;
     return clock.start(() => setNow(clock.now()));
   }, [active, visible, pending, stopped, clock]);
-  return { log, events, run, pending, text: progressText(turn, now, stopped) };
+  const time = elapsed(turn.created_at, pending ? now : Date.parse(turn.answered_at ?? ''));
+  return { log, events, run, pending, time, status: headStatus(turn, pending, stopped), text: progressText(turn, time, stopped) };
 }
+function doingText(commentary: string | undefined, events: readonly LogEvent[]) {
+  return ` · ${commentary?.trimEnd().split('\n').at(-1) || activity(events)}`;
+}
+/** After the log is read (open or pending) the head counts the rows already read; before that it is the progress text. */
+function headLabel(read: boolean, count: number, time: string, text: string) {
+  return read && count > 0 ? t('작업 {0}개 · {1}', count, time) : text;
+}
+/** The summary row stops being a button once the group header appears; keyboard focus is handed over to it. */
+function useWorkToggle(box: RefObject<HTMLDivElement | null>, grouped: boolean, open: boolean, flip: () => void) {
+  const handoff = useRef(false);
+  useLayoutEffect(() => {
+    if (!grouped || !handoff.current) return;
+    handoff.current = false;
+    const node = box.current;
+    if (node && (document.activeElement === node || document.activeElement === document.body)) {
+      node.querySelector<HTMLElement>('[aria-expanded]')?.focus({ preventScroll: true });
+    }
+  }, [box, grouped]);
+  const toggle = () => {
+    handoff.current = !open && document.activeElement === box.current;
+    flip();
+  };
+  const press = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    toggle();
+  };
+  return { toggle, press };
+}
+/** One ChatToolCalls row. Before the log is read (folded finished turn) or with fewer than two rows, its single
+ * summary call carries the progress text and the row itself is the toggle; with two or more rows the Astryx group
+ * header takes over and its label is "작업 n개 · 경과". Counts come only from records already read. */
 export function Progress({ turn, project, active, commentary, applied, onApplied }: {
   turn: Turn; project: string; active: boolean; commentary?: string; applied?: boolean; onApplied?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const visible = useDataSelector(state => state.visible);
-  const { log, events, run, pending, text } = useProgress(turn, project, active, open, applied, onApplied);
+  const { log, events, run, pending, time, status, text } = useProgress(turn, project, active, open, applied, onApplied);
   const workActive = active && visible && open;
   const chain = useWorkChain(log, project, workActive, run);
   const box = useRef<HTMLDivElement>(null);
-  const count = chain.missing ? 0 : chain.runs.reduce((total, item) => total + workRows(item.events).length, 0);
-  const follow = useFollow(box, String(run ?? 'work'), workActive, count, chain.missing ? null : chain.runs, 0, { startAtTop: true });
-  const toggle = () => { if (open) follow.capture(); setOpen(!open); };
-  return <section className="chat-progress" aria-label={t('작업 기록')}>
-    {turn.run_id ? <SmallLabelButton className="chat-progress-head" aria-expanded={open} onPress={toggle}>
-      {pending && <Icon name="spinner" className="chat-working" />}{text}{pending && <span data-user> · {commentary?.trimEnd().split('\n').at(-1) || activity(events)}</span>}
-      <Icon name="down" className={open ? 'chat-progress-arrow' : 'chat-progress-arrow folded'} />
-    </SmallLabelButton> : <p role="status">{text}</p>}
-    <div ref={box} hidden={!open} inert={!open} className="chat-work-log" onScroll={follow.onScroll}>
-      <RunWork chain={chain} project={project} active={workActive} />
-    </div>
+  const doing = pending ? doingText(commentary, events) : '';
+  const runs = chain.missing ? null : chain.runs;
+  const work = useWorkCalls(runs ?? [], project, workActive, doing && time + doing);
+  const follow = useFollow(box, String(run ?? 'work'), workActive, work.count, runs, 0, { startAtTop: true });
+  const label = headLabel(open || pending, work.count, time, text) + doing;
+  const grouped = work.calls.length >= 2;
+  const { toggle, press } = useWorkToggle(box, grouped, open, () => { if (open) follow.capture(); setOpen(!open); });
+  if (!turn.run_id) return <section className="chat-work" aria-label={t('작업 기록')}>
+    <ChatToolCalls role="status" className="chat-work-calls" calls={[{ key: 'progress', name: text, status }]} />
+  </section>;
+  return <section className="chat-work" aria-label={t('작업 기록')}>
+    {grouped
+      ? <ChatToolCalls ref={box} className="chat-work-calls" onScroll={follow.onScroll} calls={work.calls} label={label}
+        isExpanded={open} onExpandedChange={toggle} />
+      : <ChatToolCalls ref={box} className="chat-work-calls" onScroll={follow.onScroll} calls={[{ key: 'summary', name: label, status }]}
+        role="button" tabIndex={0} aria-label={label} aria-expanded={open} onClick={toggle} onKeyDown={press} />}
+    {open && work.calls.length === 1 && <ChatToolCalls calls={work.calls} />}
+    {open && <WorkStatus chain={chain} active={workActive} />}
   </section>;
 }

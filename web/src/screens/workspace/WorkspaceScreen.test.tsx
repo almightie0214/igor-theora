@@ -17,7 +17,8 @@ it.each(['?source=B', '?project=A&source=B', '?project=B&source=A'])('keeps expl
   history.replaceState({}, '', `/design/8${query}`);
   const f = screenFixture(); f.mount();
   const project = query.endsWith('source=A') ? 'A' : 'B';
-  await screen.findByRole('heading', { name: `${project} conversation` });
+  // The Goal room chat has no heading of its own; its detail read marks it loaded.
+  await waitFor(() => expect(f.calls.some(call => call.path === `/api/design/8?project=${project}`)).toBe(true));
   await waitFor(() => expect(within(progress()).getByRole('heading', { name: `${project} g` })).toBeTruthy());
   expect(f.calls.filter(call => call.path.startsWith('/api/design/')).map(call => call.path)).toEqual([`/api/design/8?project=${project}`]);
   expect(f.calls.filter(call => call.path.startsWith('/api/goal/')).map(call => call.path)).toEqual([`/api/goal/g?project=${project}`]);
@@ -36,8 +37,7 @@ it.each(['/goal/g', '/design/8'])('waits for the startup source before any detai
   mounted.rerender(view('A'));
   await screen.findByRole('button', { name: 'A g t' });
   expect(f.calls.filter(call => call.path.startsWith('/api/goal/')).map(call => call.path)).toEqual(['/api/goal/g?project=A']);
-  await screen.findByRole('heading', { name: 'A conversation' });
-  expect(f.calls.filter(call => call.path.startsWith('/api/design/')).map(call => call.path)).toEqual(['/api/design/8?project=A']);
+  await waitFor(() => expect(f.calls.filter(call => call.path.startsWith('/api/design/')).map(call => call.path)).toEqual(['/api/design/8?project=A']));
 });
 
 it('defaults to the first displayed Goal, preserves selection through rows and restores the last Goal', async () => {

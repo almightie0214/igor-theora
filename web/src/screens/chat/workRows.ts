@@ -1,7 +1,15 @@
+import { t } from '../../app/language';
 import type { LogEvent } from '../../data';
 import { foldItems } from './stream';
 import type { StreamEvent, StreamItem } from './types';
 
+export function elapsed(start?: string, end = Date.now()) {
+  const seconds = Math.max(0, Math.floor((end - Date.parse(start ?? '')) / 1000));
+  if (!Number.isFinite(seconds)) return '—';
+  if (seconds >= 3600) return t('{0}시간 {1}분', Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60));
+  if (seconds >= 60) return t('{0}분 {1}초', Math.floor(seconds / 60), seconds % 60);
+  return t('{0}초', seconds);
+}
 type WorkRow = { kind: 'event'; key: string; event: LogEvent }
   | { kind: 'commentary'; key: string; item: StreamItem };
 function commentaryEvent(event: LogEvent): StreamEvent {

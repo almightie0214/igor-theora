@@ -24,6 +24,7 @@
 .chat-context-note { width: 100%; font-size: inherit; overflow-wrap: anywhere; }
 .chat-model-context > span:nth-of-type(3) { color: var(--text-sub); }
 .chat-model-settings > small { font-size: var(--fs-xs); color: var(--text-sub); }
+.chat-model-usage { display: block; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .chat-model-context > span:last-of-type { font-variant-numeric: tabular-nums; }
 .chat-model-name-trigger.control-button { display: none; }
 .chat-model-list-surface { display: flex; flex: 1; min-height: 0; min-width: 0; }

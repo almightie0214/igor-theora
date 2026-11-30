@@ -121,7 +121,7 @@ export function ChatPane(props: ChatPaneProps) {
     <ReplyFocus request={replyRequest} active={shown} />
     <section className="workspace-pane chat-pane" aria-label={t('Goal 대화')} aria-busy={detail.phase === 'loading' || detail.phase === 'refreshing'}>
       <ChatHeading chat={current} drafts={detail.data?.drafts} project={target?.project ?? ''}
-        attention={attention} active={shown} showDraftTrigger={target?.kind === 'goal'} />
+        attention={attention} showDraftTrigger={target?.kind === 'goal'} blank={target?.kind === 'new'} />
       <ReadNotice detail={detail} /><GoalReadNotice goalTasks={goalTasks} />
       <ChatReading owner={owner} active={shown} scrollTarget={scrollTarget}>
         <EmptyChat target={target} chat={current} />

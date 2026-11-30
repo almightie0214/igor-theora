@@ -1,12 +1,9 @@
 .chat-pane { display: flex; flex-direction: column; min-height: 0; height: 100%; overflow: hidden; }
-.chat-pane > .workspace-pane-head { flex: none; }
-.chat-pane > .workspace-pane-head h2 { overflow-wrap: anywhere; }
 .chat-title.control-button { padding: 0; border: 0; width: 100%; height: auto; font: inherit; text-align: left; justify-content: flex-start; }
 .chat-title .control-button-content { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-title[aria-expanded=true] .control-button-content { white-space: normal; overflow-wrap: anywhere; }
 @media (hover: none), (pointer: coarse) {
   .chat-title.control-button { min-height: 44px; }
-  .chat-pane > .workspace-pane-head { padding-block: var(--sp-1); }
 }
 .chat-thread { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; scrollbar-gutter: stable; }
 .chat-messages { font-size: var(--fs-read); line-height: 23px; overflow-wrap: anywhere; }
@@ -14,31 +11,20 @@
 .chat-compose-seat:empty { display: none; }
 .chat-task-news { margin: var(--sp-2) 0; color: var(--text-sub); font-size: var(--fs-sm); }
 .chat-task-news time { font-family: "JetBrains Mono", Consolas, monospace; font-size: var(--fs-xs); }
-.chat-progress { min-width: 0; margin-block: var(--sp-2); color: var(--text-sub); font-size: var(--fs-sm); }
-.chat-progress .chat-progress-head { display: flex; max-width: 100%; height: auto; padding: 0; border: 0; background: none; white-space: nowrap; text-align: left; justify-content: flex-start; }
-.chat-progress-head .control-button-content { min-width: 0; max-width: 100%; }
-.chat-progress-arrow { flex: none; }
-.chat-progress-arrow.folded { transform: rotate(-90deg); }
-.chat-progress-head span { min-width: 0; overflow-wrap: anywhere; }
-.chat-working { animation: chat-working 1s linear infinite; }
-@keyframes chat-working { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .chat-working { animation: none; } }
-.chat-work-log { max-height: 360px; overflow: auto; border-left: 1px solid var(--line); padding-left: var(--sp-2); margin-block: var(--sp-2); }
-.chat-work-log h3 { position: sticky; top: 0; background: var(--bg-sub); padding: var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.chat-work-log pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
-.chat-work-log .task-log-usage { color: var(--muted); font-family: "JetBrains Mono", Consolas, monospace; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-.chat-work-waiting { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; padding: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
-.chat-work-commentary { white-space: pre-wrap; overflow-wrap: anywhere; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-md); color: var(--text-sub); }
-.chat-work-log summary { padding-block: var(--sp-2); overflow-wrap: anywhere; }
+.chat-work { min-width: 0; }
+.chat-work-calls { max-height: 360px; overflow: auto; }
+.chat-work-calls[role=button] { cursor: pointer; }
+.chat-work-calls > [aria-controls] { position: sticky; top: 0; z-index: 1; background: var(--bg); }
+.chat-work-calls[role=status] span { white-space: normal; overflow-wrap: anywhere; }
+.chat-work pre, .chat-work-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.chat-work .task-log-usage { color: var(--muted); font-family: "JetBrains Mono", Consolas, monospace; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.chat-work-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .chat-stream { min-width: 0; margin-block: var(--sp-2); }
 .chat-stream small { display: block; color: var(--muted); font-size: var(--fs-xs); }
 .chat-stream-item { margin-block: var(--sp-2); }
 .chat-stream-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-stream-meta { display: flex; justify-content: flex-end; }
 @media (hover: none), (pointer: coarse) {
-  .chat-work-log summary { min-height: 44px; }
-  .chat-progress .chat-progress-head { overflow-x: auto; }
-  .chat-progress-head .control-button-content { max-width: none; }
-  .chat-progress-head span { flex: none; }
+  .chat-work-calls[role=button], .chat-work-calls [role=button] { min-height: 44px; }
 }
 .chat-jump { flex: none; align-self: center; margin-block: var(--sp-1); }

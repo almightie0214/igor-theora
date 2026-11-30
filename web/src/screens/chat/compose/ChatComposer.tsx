@@ -8,6 +8,7 @@ import { t } from '../../../app/language';
 import { ChatFileInput, DraftAttachmentList, extractPastedImages } from '../../chat-files';
 import { ChatContextText, ChatModelPicker } from '../../chat-models';
 import { useMedia } from '../../../shell/environment';
+import { cumulativeUsageText } from '../contents/model';
 import { useOptionalComposer } from './ComposerSession';
 import type { Composer } from './useComposer';
 import { StopAction } from './StopAction';
@@ -57,7 +58,7 @@ function ComposerFooter({ composer: c, box, conversation, keepFocus }: {
     {c.target.kind === 'new' && <ProjectChoice project={c.target.project} onHiddenFocus={c.focus} />}
     <ChatFileInput isDisabled={!entry.ready} onFiles={files => { void c.addFiles(files); }} />
     {c.settings && <ChatModelPicker state={c.model} settings={c.settings} providers={c.providers}
-      context={c.room} scope={key} visible={c.session.active} composeRef={box} inputRef={c.inputRef} conversationRef={conversation} />}
+      context={c.room} usage={c.session.detail?.chat ? cumulativeUsageText(c.session.detail.chat) : undefined} scope={key} visible={c.session.active} composeRef={box} inputRef={c.inputRef} conversationRef={conversation} />}
     <ChatContextText model={c.model.model} models={c.settings?.models ?? {}} context={c.room} />
   </div>;
 }

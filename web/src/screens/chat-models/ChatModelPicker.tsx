@@ -28,6 +28,8 @@ export type ChatModelPickerProps = ModelComposerRefs & {
   settings: ModelSettings;
   providers: readonly ModelProvider[];
   context?: ChatContext | null;
+  /** Cumulative usage of the chat, read under the context reading. */
+  usage?: string;
   /** Stable chat/source identity. Hiding the composer closes without focusing its hidden trigger. */
   scope: string;
   visible: boolean;
@@ -135,7 +137,7 @@ function PickerSurface(props: SurfaceProps) {
     onOpenChange={value => { if (!value) close(false); }} shouldCloseOnInteractOutside={target => !button.current?.contains(target)}
     placement={pc ? 'top end' : 'top start'} offset={8} containerPadding={8} shouldFlip={!pc} maxHeight={pc || touch ? undefined : 360}
     className="surface-popover chat-model-surface" data-pc={pc || undefined} data-docked={touch || undefined}>
-    <ModelControls pc={pc} state={state} settings={settings} context={context} name={name} search={search} listID={listID} listOpen={listOpen}
+    <ModelControls pc={pc} state={state} settings={settings} context={context} usage={props.usage} name={name} search={search} listID={listID} listOpen={listOpen}
       onToggle={() => { if (listOpen) escapeList(); else setListOpen(true); }} />
     <div id={listID} className="chat-model-list-surface" hidden={pc && !listOpen}>
       <ModelListPanel groups={modelOptions(providers, settings.models, state.model)} pc={pc} inputRef={search}
@@ -144,10 +146,10 @@ function PickerSurface(props: SurfaceProps) {
   </AriaPopover>;
 }
 
-type ControlsProps = Pick<SurfaceProps, 'pc' | 'state' | 'settings' | 'context' | 'listOpen'> & {
+type ControlsProps = Pick<SurfaceProps, 'pc' | 'state' | 'settings' | 'context' | 'usage' | 'listOpen'> & {
   name: React.RefObject<HTMLButtonElement | null>; search: React.RefObject<HTMLInputElement | null>; listID: string; onToggle: () => void;
 };
-function ModelControls({ pc, state, settings, context, name, search, listID, listOpen, onToggle }: ControlsProps) {
+function ModelControls({ pc, state, settings, context, usage, name, search, listID, listOpen, onToggle }: ControlsProps) {
   const display = effortDisplay(settings.models, state.model);
   const modelName = state.model?.model || t('모델 선택');
   const mode = JSON.stringify([pc, display.levels, display.disabled, Boolean(display.fast)]);
@@ -156,6 +158,7 @@ function ModelControls({ pc, state, settings, context, name, search, listID, lis
     return effort || (pc ? name.current : search.current);
   }}><div className="chat-model-settings" role="dialog" aria-label={t('모델 선택')}>
     <ContextDisplay model={state.model} models={settings.models} context={context} />
+    {usage && <small className="chat-model-usage">{usage}</small>}
     <EffortSlider pc={pc} display={display} value={state.model?.effort || ''} onCommit={state.selectEffort}
       modelTrigger={<TooltipTrigger delay={300}><Button ref={name} className="chat-model-name-trigger" aria-expanded={pc && listOpen} aria-controls={listID} onPress={onToggle}>
         {modelName}
