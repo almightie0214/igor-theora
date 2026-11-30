@@ -11,6 +11,8 @@ import { Callout, SurfacePopover } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import type { TableColumn, TableRow } from '../../parts/table';
 import { useMedia } from '../../shell/environment';
+import { LayoutFocus, layoutTarget } from '../../shell/LayoutFocus';
+import type { LayoutFocusSnapshot } from '../../shell/LayoutFocus';
 import type { ProjectPrefix } from '../board/model';
 import { ChatStatus, ItemStatus, itemGoalNumber, itemMeta, itemTitle, listGroups, recentUnconfirmed } from './GoalList';
 import type { WorkspaceItem, WorkspaceModel } from './types';
@@ -165,6 +167,17 @@ function useGroupSearchFold(
   return folded;
 }
 
+function FoldedSearchDialog({ slot, onClosed }: { slot: HTMLElement; onClosed: () => void }) {
+  const closed = useRef(onClosed);
+  useEffect(() => { closed.current = onClosed; });
+  useEffect(() => () => closed.current(), []);
+  return (
+    <Dialog className="surface-popover-dialog" aria-label={t('번호·제목 찾기')}>
+      <SlotHost node={slot} className="workspace-group-search-host" />
+    </Dialog>
+  );
+}
+
 function GroupSearch({ slot, inputRef, folded, filtered, isOpen, onOpenChange }: {
   slot: HTMLElement;
   inputRef: RefObject<HTMLInputElement | null>;
@@ -174,9 +187,27 @@ function GroupSearch({ slot, inputRef, folded, filtered, isOpen, onOpenChange }:
   onOpenChange: (open: boolean) => void;
 }) {
   const pending = useRef(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const foldedRef = useRef(folded);
+  const restoreFrame = useRef(0);
+  useEffect(() => { foldedRef.current = folded; }, [folded]);
+  useEffect(() => () => { if (restoreFrame.current) cancelAnimationFrame(restoreFrame.current); }, []);
   const openWithFocus = (open: boolean) => {
-    if (open) pending.current = true;
+    if (open) {
+      if (restoreFrame.current) { cancelAnimationFrame(restoreFrame.current); restoreFrame.current = 0; }
+      pending.current = true;
+    }
     onOpenChange(open);
+  };
+  const restoreTrigger = () => {
+    if (restoreFrame.current) cancelAnimationFrame(restoreFrame.current);
+    restoreFrame.current = requestAnimationFrame(() => {
+      restoreFrame.current = 0;
+      if (!foldedRef.current) return;
+      if (document.activeElement === document.body || !document.activeElement) {
+        triggerRef.current?.focus({ preventScroll: true });
+      }
+    });
   };
   useEffect(() => {
     if (folded && isOpen && pending.current) {
@@ -188,18 +219,24 @@ function GroupSearch({ slot, inputRef, folded, filtered, isOpen, onOpenChange }:
   return (
     <DialogTrigger isOpen={isOpen} onOpenChange={openWithFocus}>
       <IconButton
+        ref={triggerRef}
         className="workspace-group-search-trigger"
+        data-layout-focus="group-search"
         data-filtered={filtered || undefined}
         icon="search"
         label={t('번호·제목 찾기')}
       />
       <SurfacePopover>
-        <Dialog className="surface-popover-dialog" aria-label={t('번호·제목 찾기')}>
-          <SlotHost node={slot} className="workspace-group-search-host" />
-        </Dialog>
+        <FoldedSearchDialog slot={slot} onClosed={restoreTrigger} />
       </SurfacePopover>
     </DialogTrigger>
   );
+}
+
+function groupHeadFocus(saved: LayoutFocusSnapshot, root: HTMLDivElement) {
+  if (!saved.key.startsWith('group-search')) return null;
+  return root.querySelector<HTMLInputElement>('.workspace-group-search input')
+    ?? layoutTarget(root, 'group-search');
 }
 
 function GroupTableHead({ label, count, query, onQueryChange, searchOpen, onSearchOpenChange }: {
@@ -221,44 +258,47 @@ function GroupTableHead({ label, count, query, onQueryChange, searchOpen, onSear
     restore?.();
   });
   return (
-    <PreservedFocus mode={`${folded}`} slots={[searchSlot]} onRestore={fn => { pendingRestore.current = fn; }}>
-      <PortalSlot slot={searchSlot}>
-        <div
-          className="workspace-group-search"
-          onKeyDown={event => {
-            if (!folded || event.key !== 'Escape' || event.isDefaultPrevented()) return;
-            event.preventDefault();
-            searchSlot.parentElement?.dispatchEvent(
-              new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }),
-            );
-          }}
-        >
-          <TextInput
-            type="search"
-            label={t('번호·제목 찾기')}
-            placeholder={t('번호·제목 찾기')}
-            size="small"
-            value={query}
+    <LayoutFocus mode={`${folded}`} resolve={groupHeadFocus}>
+      <PreservedFocus mode={`${folded}`} slots={[searchSlot]} onRestore={fn => { pendingRestore.current = fn; }}>
+        <PortalSlot slot={searchSlot}>
+          <div
+            className="workspace-group-search"
+            data-layout-focus="group-search-field"
+            onKeyDown={event => {
+              if (!folded || event.key !== 'Escape' || event.isDefaultPrevented()) return;
+              event.preventDefault();
+              searchSlot.parentElement?.dispatchEvent(
+                new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }),
+              );
+            }}
+          >
+            <TextInput
+              type="search"
+              label={t('번호·제목 찾기')}
+              placeholder={t('번호·제목 찾기')}
+              size="small"
+              value={query}
+              inputRef={searchRef}
+              onChange={onQueryChange}
+            />
+          </div>
+        </PortalSlot>
+        <header className="workspace-group-head" ref={headRef}>
+          <h1>
+            <span className="workspace-group-title" title={label}>{label}</span>
+            <span className="workspace-meta">{count}</span>
+          </h1>
+          <GroupSearch
+            slot={searchSlot}
             inputRef={searchRef}
-            onChange={onQueryChange}
+            folded={folded}
+            filtered={Boolean(query.trim())}
+            isOpen={searchOpen}
+            onOpenChange={onSearchOpenChange}
           />
-        </div>
-      </PortalSlot>
-      <header className="workspace-group-head" ref={headRef}>
-        <h1>
-          <span className="workspace-group-title" title={label}>{label}</span>
-          <span className="workspace-meta">{count}</span>
-        </h1>
-        <GroupSearch
-          slot={searchSlot}
-          inputRef={searchRef}
-          folded={folded}
-          filtered={Boolean(query.trim())}
-          isOpen={searchOpen}
-          onOpenChange={onSearchOpenChange}
-        />
-      </header>
-    </PreservedFocus>
+        </header>
+      </PreservedFocus>
+    </LayoutFocus>
   );
 }
 

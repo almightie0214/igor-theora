@@ -584,3 +584,38 @@ it('folds GroupTable search on phone/narrow widths and preserves query, DOM and 
   expect(document.activeElement).toBe(input);
   expect([restoredInline.selectionStart, restoredInline.selectionEnd]).toEqual([1, 3]);
 });
+
+it('hands focus from closed folded search button to inline search input when widening across the PC search fold boundary', async () => {
+  window.innerWidth = 800;
+  history.replaceState({}, '', '/?project=A&group=active');
+  const sevenGoals = Array.from({ length: 7 }, (_, i) => makeGoal(`G-${i + 1}`, i + 1, `진행 Goal ${i + 1}`));
+  const f = makeAppFixture({ goalsA: sevenGoals });
+  f.mount();
+  const user = userEvent.setup();
+
+  const workspace = await screen.findByRole('main', { name: 'Goal 작업 공간' });
+  const groupView = within(workspace).getByRole('region', { name: '진행 중' });
+  const head = groupView.querySelector<HTMLElement>('.workspace-group-head')!;
+  let headWidth = 500;
+  Object.defineProperty(head, 'clientWidth', { configurable: true, get: () => headWidth });
+  await act(async () => { window.dispatchEvent(new Event('resize')); });
+
+  const trigger = await within(groupView).findByRole('button', { name: '번호·제목 찾기' });
+  await user.click(trigger);
+  const input = await screen.findByRole('searchbox', { name: '번호·제목 찾기' }) as HTMLInputElement;
+  await user.type(input, 'AL-7');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '번호·제목 찾기' })).toBeNull());
+  expect(document.activeElement).toBe(trigger);
+
+  // Widen from 800 -> 1000 (both non-phone >= 760px) while the popover is closed and trigger has focus.
+  headWidth = 700;
+  await act(async () => {
+    window.innerWidth = 1000;
+    window.dispatchEvent(new Event('resize'));
+  });
+  const inlineInput = await within(groupView).findByRole('searchbox', { name: '번호·제목 찾기' }) as HTMLInputElement;
+  expect(inlineInput).toBe(input);
+  expect(inlineInput.value).toBe('AL-7');
+  expect(document.activeElement).toBe(inlineInput);
+});

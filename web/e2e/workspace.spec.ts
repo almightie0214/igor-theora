@@ -177,4 +177,15 @@ test('keeps desktop GroupTable header single-line without a stacked label and fo
   await expect(foldedSearch).toBeVisible();
   await expect(foldedSearch).toBeFocused();
   await expect(foldedSearch).toHaveValue('G-1');
+
+  // Closing the popover returns focus to the folded search button; widening back on PC (800 -> 1000, non-phone)
+  // hands focus from the removed button to the inline search input while preserving the query.
+  await page.keyboard.press('Escape');
+  const foldedTrigger = groupView.getByRole('button', { name: '번호·제목 찾기', exact: true });
+  await expect(foldedTrigger).toBeFocused();
+  await page.setViewportSize({ width: 1000, height: 900 });
+  const expandedSearch = groupView.getByRole('searchbox', { name: '번호·제목 찾기', exact: true });
+  await expect(expandedSearch).toBeVisible();
+  await expect(expandedSearch).toBeFocused();
+  await expect(expandedSearch).toHaveValue('G-1');
 });
