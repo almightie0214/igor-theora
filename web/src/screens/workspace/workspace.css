@@ -53,10 +53,9 @@
 .workspace-progress { min-width: 0; }
 .workspace-progress-count { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
 .workspace-progress-count progress { flex: 1; min-width: 0; accent-color: var(--accent); }
-.workspace-questions { position: sticky; top: 0; z-index: 1; max-height: 240px; overflow: auto; background: var(--bg); }
-.workspace-question { padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line); }
-.workspace-question h3 { font-size: var(--fs-md); margin: 0; }
-.workspace-question p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.workspace-questions { position: sticky; top: 0; z-index: 1; padding: var(--sp-2) var(--sp-3); background: var(--bg); }
+.workspace-question p { margin: 0; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.workspace-question-pager { margin-left: auto; }
 .workspace-task-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; border-bottom: 1px solid var(--line); padding-inline: var(--sp-3); }
 .workspace-task-row > a { flex: none; }
 .workspace-task-toggle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }

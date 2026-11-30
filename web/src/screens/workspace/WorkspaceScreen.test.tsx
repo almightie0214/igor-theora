@@ -114,6 +114,25 @@ it('replaces an answered question with receipt even when real rows remove human_
   await waitFor(() => expect(screen.getByRole('region', { name: '질문 #6' }).textContent).toContain('입력 59로 접수'));
 });
 
+it('shows two waiting questions as one card with 1/2 paging instead of stacking them', async () => {
+  const f = screenFixture(), user = userEvent.setup();
+  const question = (seq: number, summary: string) => ({ seq, summary, instruction: '', reason: '', run: 1, at: '' });
+  f.tasks['A/g'] = [{ ...task(), human_questions: [question(6, 'First question'), question(7, 'Second question')] }];
+  f.seed('A', { goals: [head()], tasks: f.tasks['A/g'] }); f.mount();
+  const first = await screen.findByRole('region', { name: '질문 #6' });
+  expect(screen.queryByRole('region', { name: '질문 #7' })).toBeNull();
+  expect(first.textContent).toContain('1/2');
+  const prev = within(first).getByRole('button', { name: '이전' });
+  expect(prev.hasAttribute('disabled') || prev.getAttribute('aria-disabled') === 'true').toBe(true);
+  await user.click(within(first).getByRole('button', { name: '다음' }));
+  const second = screen.getByRole('region', { name: '질문 #7' });
+  expect(second.textContent).toContain('2/2'); expect(second.textContent).toContain('Second question');
+  expect(screen.queryByRole('region', { name: '질문 #6' })).toBeNull();
+  // 첫 질문이 접수되어도 고른 쪽(둘째)은 그대로다.
+  act(() => f.store.rows({ source: 'A', tasks: [{ ...task(), human_questions: [question(7, 'Second question')], pending_inputs: [{ id: 59, kind: 'human_answer', question: 6, at: '' }] }] }));
+  expect(screen.getByRole('region', { name: '질문 #7' }).textContent).toContain('2/2');
+});
+
 it('uses the real phone list, tabs and Back with keyboard focus; widening keeps the current selection', async () => {
   window.innerWidth = 390; const f = screenFixture(); f.mount(); const user = userEvent.setup();
   await screen.findByRole('link', { name: /A g/ });
