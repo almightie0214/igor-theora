@@ -141,8 +141,8 @@ it('shows cross-project attention with prefix chips, expands only running projec
   const list = within(nav).getByRole('region', { name: 'Goal 목록' });
 
   // ① Attention contains A's Goal row and B's unnumbered chat row, each with its project prefix chip.
-  const goalAttention = await within(list).findByRole('button', { name: /Alpha 질문 Goal/ });
-  const chatAttention = await within(list).findByRole('button', { name: /Beta 질문 대화/ });
+  const goalAttention = await within(list).findByRole('link', { name: /AL-2 Alpha 질문 Goal/ });
+  const chatAttention = await within(list).findByRole('link', { name: /Beta 질문 대화/ });
   expect(goalAttention.querySelector('[data-project-chip="A"]')?.textContent).toBe('AL');
   expect(chatAttention.querySelector('[data-project-chip="B"]')?.textContent).toBe('BT');
 
@@ -310,11 +310,10 @@ it('keeps single-project flat groups when project A is selected, caps per-projec
   const list = within(nav).getByRole('region', { name: 'Goal 목록' });
 
   // Per-project active cap at 5 with overflow link to /?project=A&group=active.
-  await within(list).findByRole('button', { name: /Alpha 진행 1/ });
+  await within(list).findByRole('link', { name: /Alpha 진행 1/ });
   const rowA = within(list).getByRole('button', { name: /Alpha.*진행 6/ }).closest<HTMLElement>('[data-project-row="A"]')!;
-  const itemsA = rowA.querySelector<HTMLElement>('.workspace-project-items')!;
-  expect(within(itemsA).getAllByRole('button', { name: /Alpha 진행 \d+/ })).toHaveLength(5);
-  expect(within(itemsA).getByRole('link', { name: '1개 더 보기' }).getAttribute('href')).toBe('/?project=A&group=active');
+  expect(within(rowA).getAllByRole('link', { name: /Alpha 진행 \d+/ })).toHaveLength(5);
+  expect(within(rowA).getByRole('link', { name: '1개 더 보기' }).getAttribute('href')).toBe('/?project=A&group=active');
 
   // All-projects group table shows the project column.
   act(() => {
@@ -331,16 +330,16 @@ it('keeps single-project flat groups when project A is selected, caps per-projec
     history.pushState({}, '', '/?project=A');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
-  await waitFor(() => expect(within(list).queryByRole('heading', { name: /^프로젝트/ })).toBeNull());
-  expect(within(list).getByRole('heading', { name: /답이 필요함/ })).toBeTruthy();
-  expect(within(list).getByRole('heading', { name: /진행 중/ })).toBeTruthy();
-  expect(within(list).getByRole('heading', { name: /설계 중/ })).toBeTruthy();
-  expect(within(list).getByRole('heading', { name: /최근 끝남/ })).toBeTruthy();
+  await waitFor(() => expect(within(list).queryByRole('group', { name: '프로젝트' })).toBeNull());
+  expect(within(list).getByRole('group', { name: '답이 필요함' })).toBeTruthy();
+  expect(within(list).getByRole('group', { name: '진행 중' })).toBeTruthy();
+  expect(within(list).getByRole('group', { name: '설계 중' })).toBeTruthy();
+  expect(within(list).getByRole('group', { name: '최근 끝남' })).toBeTruthy();
   expect(list.querySelector('[data-project-chip]')).toBeNull();
   expect(list.querySelector('[data-project-row]')).toBeNull();
 
   // Clicking a designing item directly works in single-project mode.
-  await user.click(within(list).getByRole('button', { name: /Alpha 설계 대화/ }));
+  await user.click(within(list).getByRole('link', { name: /Alpha 설계 대화/ }));
   expect(location.pathname).toBe('/design/10');
 });
 

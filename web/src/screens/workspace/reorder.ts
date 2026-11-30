@@ -68,7 +68,7 @@ function measureGroupBoxes(root: HTMLElement, groupId: string): MeasuredBox[] {
   let index = 0;
   for (const node of root.querySelectorAll<HTMLElement>('[data-reorder-box]')) {
     if (node.dataset.reorderBox !== groupId) continue;
-    const rectNode = node.closest<HTMLElement>('tr[data-key]') ?? node;
+    const rectNode = node.closest<HTMLElement>('tr[data-key], .astryx-side-nav-item') ?? node;
     const rect = rectNode.getBoundingClientRect();
     boxes.push({ key: node.dataset.reorderItem ?? '', index, rect });
     index++;
@@ -138,14 +138,25 @@ function findDropTarget(
 
 function restoreReorderFocus(root: HTMLElement | null, pending: PendingFocus) {
   if (!root) return;
-  const box = [...root.querySelectorAll<HTMLElement>('[data-reorder-box]')]
-    .find(node => node.dataset.reorderBox === pending.groupId && node.dataset.reorderItem === pending.itemKey);
-  if (!box) return;
-  const tableRow = box.closest<HTMLElement>('tr[data-key]');
-  const row = box.querySelector<HTMLElement>('[data-reorder-row]') ?? box;
-  const target = pending.onHandle
-    ? row.querySelector<HTMLElement>('[data-reorder-handle]')
-    : tableRow ?? row.querySelector<HTMLElement>('button:not([data-reorder-handle])');
+  let target: HTMLElement | null = null;
+  if (pending.onHandle) {
+    target = [...root.querySelectorAll<HTMLElement>('[data-reorder-handle-box]')]
+      .find(node => node.dataset.reorderHandleBox === pending.groupId && node.dataset.reorderHandleItem === pending.itemKey)
+      ?? null;
+  }
+  if (!target) {
+    const box = [...root.querySelectorAll<HTMLElement>('[data-reorder-box]')]
+      .find(node => node.dataset.reorderBox === pending.groupId && node.dataset.reorderItem === pending.itemKey);
+    if (!box) return;
+    if (pending.onHandle) {
+      target = box.querySelector<HTMLElement>('[data-reorder-handle]');
+    } else {
+      target = box.closest<HTMLElement>('tr[data-key]')
+        ?? (box.matches('a[href], button:not([data-reorder-handle])')
+          ? box
+          : box.querySelector<HTMLElement>('a[href], button:not([data-reorder-handle])'));
+    }
+  }
   if (target && document.activeElement !== target) {
     target.focus({ preventScroll: true });
   }
@@ -240,6 +251,27 @@ export type ReorderRowSpec = {
   readonly allKeys: readonly string[];
   readonly onCommit: (next: string[]) => void;
 };
+
+export function reorderSpecKey(groupId: string, itemKey: string): string {
+  return `${groupId}\0${itemKey}`;
+}
+
+export function lookupReorderSpec(
+  target: EventTarget | null,
+  specs: ReadonlyMap<string, ReorderRowSpec>,
+): ReorderRowSpec | undefined {
+  const element = target instanceof Element ? target : null;
+  if (!element) return undefined;
+  const handle = element.closest<HTMLElement>('[data-reorder-handle-box]');
+  if (handle) {
+    const { reorderHandleBox: box, reorderHandleItem: item } = handle.dataset;
+    return box && item ? specs.get(reorderSpecKey(box, item)) : undefined;
+  }
+  const primary = element.closest<HTMLElement>('[data-reorder-box]');
+  if (!primary) return undefined;
+  const { reorderBox: box, reorderItem: item } = primary.dataset;
+  return box && item ? specs.get(reorderSpecKey(box, item)) : undefined;
+}
 
 export function useWorkspaceReorder(rootRef: RefObject<HTMLElement | null>, touchLayout: boolean) {
   const [drag, setDrag] = useState<DragState | null>(null);

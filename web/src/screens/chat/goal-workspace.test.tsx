@@ -69,7 +69,7 @@ it('exposes shared read failures without erasing Task news and cancels/refills o
   await user.click(screen.getByRole('button', { name: '뒤로' }));
   const count = f.requests.calls.length;
   act(() => f.store.tables({ project: 'A', tables: ['tasks'] })); expect(f.requests.calls).toHaveLength(count);
-  await user.click(within(screen.getByRole('region', { name: 'Goal 목록' })).getByRole('button', { name: /A g/ }));
+  await user.click(within(screen.getByRole('region', { name: 'Goal 목록' })).getByRole('link', { name: /A g/ }));
   await waitFor(() => expect(f.requests.calls).toHaveLength(count + 1));
 });
 it.each([{ refresh: false, pane: '진행' }, { refresh: true, pane: '대화' }])('retries a shared Goal error from $pane after refresh=$refresh without SSE and never rereads healthy tab switches', async ({ refresh, pane }) => {

@@ -49,7 +49,7 @@ it('phone Back to the list disconnects hidden conversation work, and reselecting
   await user.click(screen.getByRole('button', { name: '뒤로' })); expect(f.streams[0].closed).toBe(true);
   const list = screen.getByRole('region', { name: 'Goal 목록' });
   expect(screen.queryByRole('region', { name: '내용' })).toBeNull();
-  const opener = within(list).getByRole('button', { name: /A g/ });
+  const opener = within(list).getByRole('link', { name: /A g/ });
   await user.click(opener); // Selecting a Goal defaults to Progress, not an implicit chat switch.
   await screen.findByRole('button', { name: 'A g t' }); expect(f.streams).toHaveLength(1);
   await user.click(screen.getByRole('tab', { name: '대화' }));
