@@ -67,9 +67,9 @@
   --color-icon-error: var(--blocked-icon);
   --color-border-error: var(--blocked-icon);
 
-  --color-info: var(--ready);
+  --color-info: var(--info-fill);
   --color-info-muted: var(--ready-bg);
-  --color-on-info: var(--on-status);
+  --color-on-info: var(--on-info-fill);
   --color-on-info-muted: var(--ready-label);
   --color-text-info: var(--ready-label);
   --color-icon-info: var(--ready-icon);
