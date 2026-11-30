@@ -60,6 +60,17 @@ func checkConfigUnknownKeysIgnored(t *testing.T) {
 	if single, err := Parse(project, home); err != nil || !reflect.DeepEqual(single.Ignored, IgnoredKeys{Home: wantHome}) {
 		t.Fatalf("Parse ignored = %#v, %v", single.Ignored, err)
 	}
+	for _, data := range []string{`{"typo":1`, `{"typo":null}`, `{"limits":{"typo":null}}`} {
+		writeSettingsFile(t, shared, data)
+		if cfg, err := Load(project); err == nil {
+			t.Fatalf("%s: accepted %+v", data, cfg)
+		}
+	}
+	checkProjectFileUnknownKeys(t, shared, project)
+}
+
+// Project file members other than project are ignored and listed as project keys, but still refuse null.
+func checkProjectFileUnknownKeys(t *testing.T, shared, project string) {
 	writeSettingsFile(t, shared, `{}`)
 	for _, tc := range []struct{ name, data, key string }{
 		{"project file top level key", `{"project":{"branch":"main"},"limits":{"no_progress_window":7}}`, "limits"},
@@ -73,10 +84,13 @@ func checkConfigUnknownKeysIgnored(t *testing.T) {
 			}
 		})
 	}
-	for _, data := range []string{`{"typo":1`, `{"typo":null}`, `{"limits":{"typo":null}}`} {
-		writeSettingsFile(t, shared, data)
-		if cfg, err := Load(project); err == nil {
-			t.Fatalf("%s: accepted %+v", data, cfg)
+	for _, data := range []string{`{"project":{"branch":"main"},"limits":null}`, `{"project":{"branch":"main"},"limits":{"extra":null}}`} {
+		writeSettingsFile(t, project, data)
+		if cfg, err := Load(project); err == nil || !strings.Contains(err.Error(), "null") {
+			t.Fatalf("%s: load=%+v err=%v", data, cfg.Ignored, err)
+		}
+		if cfg, err := ParseWith(project, []byte(data), nil); err == nil || !strings.Contains(err.Error(), "null") {
+			t.Fatalf("%s: parse=%+v err=%v", data, cfg.Ignored, err)
 		}
 	}
 }

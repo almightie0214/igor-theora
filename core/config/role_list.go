@@ -23,11 +23,43 @@ func (r Role) MarshalJSON() ([]byte, error) {
 	return json.Marshal(r.Entries())
 }
 
+// A standalone role value (a request body) rejects unknown members; settings files decode roles through fileRole.
 func (r *Role) UnmarshalJSON(data []byte) error {
+	return r.decode(data, strictRoleJSON)
+}
+
+// fileRole is a role read from a settings file, where unknown members are ignored.
+type fileRole Role
+
+func (r *fileRole) UnmarshalJSON(data []byte) error {
+	return (*Role)(r).decode(data, json.Unmarshal)
+}
+
+// Roles in a settings file decode each named role as a fileRole, matching names like encoding/json does.
+func (roles *Roles) UnmarshalJSON(data []byte) error {
+	members, ok := decodeObjectMembers(data)
+	if !ok {
+		return fmt.Errorf("roles must be a JSON object")
+	}
+	value := reflect.ValueOf(roles).Elem()
+	for _, member := range members {
+		field, found := structFieldByJSONName(value.Type(), member.key)
+		if !found {
+			continue
+		}
+		role := value.FieldByIndex(field.Index).Addr().Interface().(*Role)
+		if err := json.Unmarshal(member.value, (*fileRole)(role)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Role) decode(data []byte, unmarshal func([]byte, any) error) error {
 	data = bytes.TrimSpace(data)
 	if len(data) > 0 && data[0] == '[' {
 		var entries []roleValue
-		if err := json.Unmarshal(data, &entries); err != nil {
+		if err := unmarshal(data, &entries); err != nil {
 			return err
 		}
 		if len(entries) == 0 {
@@ -51,7 +83,7 @@ func (r *Role) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	value := roleValue{ServiceTier: r.ServiceTier}
-	if err := json.Unmarshal(data, &value); err != nil {
+	if err := unmarshal(data, &value); err != nil {
 		return err
 	}
 	if err := requiredRoleFields(value); err != nil {
@@ -59,6 +91,12 @@ func (r *Role) UnmarshalJSON(data []byte) error {
 	}
 	*r = Role(value)
 	return nil
+}
+
+func strictRoleJSON(data []byte, value any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(value)
 }
 
 func requiredRoleFields(role roleValue) error {

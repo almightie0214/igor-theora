@@ -266,7 +266,7 @@ type projectFile struct {
 	Project Project `json:"project"`
 }
 
-// A project file is one JSON object; members other than project are ignored.
+// A project file is one JSON object; members other than project are ignored but still follow the null rule.
 func ownSettings(own []byte) error {
 	decoder := json.NewDecoder(bytes.NewReader(own))
 	var fields struct {
@@ -278,7 +278,7 @@ func ownSettings(own []byte) error {
 	if decoder.Decode(new(any)) != io.EOF {
 		return fmt.Errorf("config must contain exactly one JSON object")
 	}
-	return nil
+	return rejectNull(own)
 }
 
 // A map would discard duplicate members that the loader folds field by field.
@@ -558,7 +558,7 @@ func optionalRole(role *Role, name string, fields map[string]json.RawMessage, pa
 		return nil
 	}
 	*role = parent
-	if err := json.Unmarshal(data, role); err != nil {
+	if err := json.Unmarshal(data, (*fileRole)(role)); err != nil {
 		return err
 	}
 	// A zero-valued explicit role must not be mistaken for an absent optional role.
