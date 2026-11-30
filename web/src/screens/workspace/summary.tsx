@@ -222,16 +222,12 @@ class WorkspaceSummaryStore {
     this.finishedListeners.add(listener);
     return () => { this.finishedListeners.delete(listener); };
   };
-  subscribeLoadedFinished = (listener: () => void) => {
-    this.loadedFinishedListeners.add(listener);
-    return () => { this.loadedFinishedListeners.delete(listener); };
-  };
   subscribeLoaded = (listener: () => void) => {
     const stopBase = this.subscribe(listener);
-    const stopFinished = this.subscribeLoadedFinished(listener);
+    this.loadedFinishedListeners.add(listener);
     return () => {
       stopBase();
-      stopFinished();
+      this.loadedFinishedListeners.delete(listener);
     };
   };
   getLoadedModel = () => {
@@ -322,7 +318,7 @@ class WorkspaceSummaryStore {
   }
   setFinished(
     next: Readonly<Record<string, SourceReads>>,
-    loaded: Readonly<Record<string, SourceReads>> = next,
+    loaded: Readonly<Record<string, SourceReads>>,
   ) {
     const active = mergeFinishedMap(this.finished, next);
     if (active.changed) {

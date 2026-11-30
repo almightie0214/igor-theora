@@ -105,13 +105,6 @@ export function useWorkspaceFinishedReads(
     return { active, loaded };
   }, [snapshot, heads, history, activeIds]);
 }
-
-export function useWorkspaceFinished(
-  projects: readonly SourceInfo[],
-  activeIds?: ReadonlySet<string>,
-): Readonly<Record<string, SourceReads>> {
-  return useWorkspaceFinishedReads(projects, activeIds).active;
-}
 /** A failed source keeps its earlier groups; other sources' newer pages stand. */
 function mergeHistory(next: HistoryPage, previous?: HistoryPage): HistoryPage {
   const failed = new Set(next.projects?.filter(project => project.error).map(project => project.id));
