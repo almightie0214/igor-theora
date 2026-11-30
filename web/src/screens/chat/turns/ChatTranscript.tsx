@@ -1,3 +1,4 @@
+import { ChatMessageList } from '@astryxdesign/core/Chat';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useApi, useConsoleData, useDataSelector } from '../../../data';
@@ -125,34 +126,32 @@ export function ChatTranscript(props: ChatTranscriptProps) {
 
   return <PhotoBoundary scope={photoScope}>
     {queue.error && <Callout kind="error">{queue.error}</Callout>}
-    {annotated.map(entry => (
-      <div key={entry.key} data-reading-key={entry.key}>
-        {entry.kind === 'news'
-          ? <>
-            <DateDivider day={entry.dayDivider} />
-            <p className="chat-task-news">
-              <TimeMark at={entry.item.at} /> · <a href={entry.item.news.href} data-user="">{entry.item.news.text}</a>
-            </p>
-          </>
-          : <TurnRow turn={entry.turn} turns={turns} chat={chat} project={project} active={active} live={live === entry.turn.id}
-            scope={photoScope} allPhotos={allPhotos} scopeKey={scopeKey}
-            userDayDivider={entry.userDayDivider} answerDayDivider={entry.answerDayDivider}
-            hasPendingTurn={hasPendingTurn} editing={editingTurnId === entry.turn.id}
-            queueBusy={queue.isTurnLocked(entry.turn.id)} queuePending={queue.isTurnPending(entry.turn.id)}
-            hasAccepted={hasAccepted} isComposing={isComposing}
-            canEdit={Boolean(onQueueAction || onQueueEdit)} onQueueAction={queue.handle}
-            profile={profile} projects={projects}
-            applied={appliedTurns.has(`${scopeKey}:${entry.turn.id}`)} appliedTurns={appliedTurns} onApplied={markApplied} />}
-      </div>
-    ))}
-    {!!localRequests?.length && (
-      <div className="chat-local-messages">
-        {localRequests.map(request => (
-          <LocalBubble key={request.payload.request_id} request={request}
-            activeKey={activeLocalKey ?? request.key} scope={photoScope}
-            scopeKey={scopeKey} onAction={onLocalAction} />
-        ))}
-      </div>
-    )}
+    <ChatMessageList isStreaming={Boolean(live)}>
+      {annotated.map(entry => (
+        <div key={entry.key} data-reading-key={entry.key}>
+          {entry.kind === 'news'
+            ? <>
+              <DateDivider day={entry.dayDivider} />
+              <p className="chat-task-news">
+                <TimeMark at={entry.item.at} /> · <a href={entry.item.news.href} data-user="">{entry.item.news.text}</a>
+              </p>
+            </>
+            : <TurnRow turn={entry.turn} turns={turns} chat={chat} project={project} active={active} live={live === entry.turn.id}
+              scope={photoScope} allPhotos={allPhotos} scopeKey={scopeKey}
+              userDayDivider={entry.userDayDivider} answerDayDivider={entry.answerDayDivider}
+              hasPendingTurn={hasPendingTurn} editing={editingTurnId === entry.turn.id}
+              queueBusy={queue.isTurnLocked(entry.turn.id)} queuePending={queue.isTurnPending(entry.turn.id)}
+              hasAccepted={hasAccepted} isComposing={isComposing}
+              canEdit={Boolean(onQueueAction || onQueueEdit)} onQueueAction={queue.handle}
+              profile={profile} projects={projects}
+              applied={appliedTurns.has(`${scopeKey}:${entry.turn.id}`)} appliedTurns={appliedTurns} onApplied={markApplied} />}
+        </div>
+      ))}
+      {localRequests?.map(request => (
+        <LocalBubble key={request.payload.request_id} request={request}
+          activeKey={activeLocalKey ?? request.key} scope={photoScope}
+          scopeKey={scopeKey} onAction={onLocalAction} />
+      ))}
+    </ChatMessageList>
   </PhotoBoundary>;
 }

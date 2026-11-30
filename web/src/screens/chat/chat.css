@@ -9,7 +9,7 @@
   .chat-pane > .workspace-pane-head { padding-block: var(--sp-1); }
 }
 .chat-thread { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; scrollbar-gutter: stable; }
-.chat-messages { padding: var(--sp-4); font-size: var(--fs-read); line-height: 23px; overflow-wrap: anywhere; }
+.chat-messages { font-size: var(--fs-read); line-height: 23px; overflow-wrap: anywhere; }
 .chat-compose-seat { flex: none; min-height: 0; max-height: 60%; overflow: auto; }
 .chat-compose-seat:empty { display: none; }
 .chat-task-news { margin: var(--sp-2) 0; color: var(--text-sub); font-size: var(--fs-sm); }
@@ -32,7 +32,6 @@
 .chat-work-log summary { padding-block: var(--sp-2); overflow-wrap: anywhere; }
 .chat-stream { min-width: 0; margin-block: var(--sp-2); }
 .chat-stream small { display: block; color: var(--muted); font-size: var(--fs-xs); }
-.chat-stream-bubble { width: fit-content; min-width: 0; max-width: 85%; padding: var(--sp-2) var(--sp-3) var(--sp-1); border-radius: var(--r-lg); background: var(--bg-sub); }
 .chat-stream-item { margin-block: var(--sp-2); }
 .chat-stream-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-stream-meta { display: flex; justify-content: flex-end; }

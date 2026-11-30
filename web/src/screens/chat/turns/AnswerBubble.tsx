@@ -6,7 +6,8 @@ import { CopyBodyButton, turnCopyText } from '../../chat-files';
 import { ChatMarkdown } from './ChatMarkdown';
 import { answerMetaDetail, localTime, reviewText } from './format';
 import { TimeMark } from './TimeMark';
-import type { ForwardProject, TranscriptTurn } from './types';
+import { ResponseMessage } from './ResponseMessage';
+import type { ForwardProject, TranscriptOptions, TranscriptTurn } from './types';
 
 function AnswerBody({ turn, project }: { turn: TranscriptTurn; project: string }) {
   if (turn.error) return <p data-user="" className="chat-error-text">{t(turn.error)}</p>;
@@ -17,7 +18,8 @@ function AnswerBody({ turn, project }: { turn: TranscriptTurn; project: string }
   </div>;
 }
 
-export function AnswerBubble({ turn, chatId, project, scopeKey, projects }: {
+export function AnswerBubble({ turn, chatId, project, scopeKey, projects, profile }: {
+  profile?: TranscriptOptions['profile'];
   turn: TranscriptTurn;
   chatId?: number;
   project: string;
@@ -28,8 +30,7 @@ export function AnswerBubble({ turn, chatId, project, scopeKey, projects }: {
   if (!turn.answer && !turn.error) return null;
   const local = localTime(turn.answered_at);
   const metaLabel = local ? `${t('모델·토큰')} · ${local.clock}` : t('모델·토큰');
-  return <div className="chat-bubble theirs">
-    <AnswerBody turn={turn} project={project} />
+  return <ResponseMessage profile={profile} metadata={
     <div className="chat-bubble-meta chat-answer-meta" data-meta-open={open || undefined}>
       {open && <span className="chat-meta-detail">{answerMetaDetail(turn)}</span>}
       <div className="chat-meta-keep">
@@ -43,5 +44,7 @@ export function AnswerBubble({ turn, chatId, project, scopeKey, projects }: {
         </Button>
       </div>
     </div>
-  </div>;
+  }>
+    <AnswerBody turn={turn} project={project} />
+  </ResponseMessage>;
 }
