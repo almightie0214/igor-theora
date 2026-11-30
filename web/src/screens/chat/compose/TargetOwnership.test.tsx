@@ -126,7 +126,7 @@ it('cancels an old Activity visit waiting for attachment preparation while prese
   const node = input(); await roundTrip(user); expect(input()).toBe(node); await user.type(node, ' new visit');
   const url = location.href; await act(async () => bytes.resolve(new Uint8Array([120]).buffer));
   await screen.findByRole('button', { name: 'pending.txt 제거' });
-  await waitFor(() => expect((screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }).getAttribute('aria-disabled')).not.toBe('true'));
   expect(f.writes()).toHaveLength(0); expect(location.href).toBe(url); expect(node.value).toBe('draft new visit');
   await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' })); await f.arrived.promise;
   expect(f.writes()[0]).toMatchObject({ path: '/design/send?project=B', body: { text: 'draft new visit' } });
@@ -178,7 +178,7 @@ it.each([false, true])('cancels preparation rather than sending a changed projec
   const url = location.href; await user.type(input(), ' new visit');
   await act(async () => bytes.resolve(new Uint8Array([120]).buffer));
   await screen.findByRole('button', { name: 'pending.txt 제거' });
-  await waitFor(() => expect((screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' }).getAttribute('aria-disabled')).not.toBe('true'));
   expect(f.writes()).toHaveLength(0); expect(location.href).toBe(url); expect(input().value).toBe('shared draft new visit');
   await user.click(screen.getByRole('button', { name: '보내기 (Ctrl+Enter)' })); await f.arrived.promise;
   expect(f.writes()[0]).toMatchObject({ path: `/design/send?project=${roundtrip ? 'B' : 'A'}`, body: { text: 'shared draft new visit' } });

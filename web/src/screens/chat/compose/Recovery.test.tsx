@@ -156,7 +156,7 @@ it('keeps an earlier room save failure protected across switching rooms, retains
   expect(input().value).toBe('');
 
   await user.click(screen.getByRole('button', { name: 'Reload' }));
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('disk full'));
+  await waitFor(() => expect(within(screen.getByRole('region', { name: '알림' })).getByRole('alert').textContent).toContain('disk full'));
   expect(f.reloaded()).toBe(0);
 
   mounted.update({ target: { kind: 'chat', project: 'B', chat: 7 }, detail: room(7) });

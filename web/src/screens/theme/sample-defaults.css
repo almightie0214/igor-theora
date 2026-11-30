@@ -30,7 +30,7 @@
 --p-assistant-request-bg:var(--bg-sub);--p-chat-on-bg:var(--accent-soft);--p-chat-on-line:var(--accent-ring);--p-chat-initial-bg:var(--accent);
 --p-state-icon-pending-icon:var(--pending-icon);--p-state-icon-ready-icon:var(--ready-icon);--p-state-icon-done-icon:var(--done-icon);
 --p-state-icon-running-icon:var(--running-icon);--p-state-icon-blocked-icon:var(--blocked-icon);--p-chat-on-text:var(--accent-text);
---p-draft-bg:var(--bg-sub);--p-chat-message-bg:var(--accent-soft);--p-chat-action-icon:var(--accent-text);--p-chat-answer-bg:var(--bg-sub);
+--p-draft-bg:var(--bg-sub);--p-chat-message-bg:var(--accent-soft);--p-chat-answer-bg:var(--bg-sub);
 --p-choice-bg:var(--bg-sub);--p-choice-done-bg:var(--done-bg);--p-attachment-bg:var(--bg-sub);
 --p-ctx-bg:var(--line);--p-ctx-fill:var(--accent);--p-ctx-warn-fill:var(--warn);--p-ctx-crit-fill:var(--blocked);
 --p-model-trigger-bg:var(--bg-hover);--p-trigger-open-bg:var(--bg-active);--p-code-bg:var(--bg-sub);--p-nav-on-icon:var(--accent);

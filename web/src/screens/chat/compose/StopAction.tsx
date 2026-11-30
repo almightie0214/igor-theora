@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { Square } from 'lucide-react';
 import { t } from '../../../app/language';
-import { IconButton } from '../../../parts/controls';
 import { LayoutFocus } from '../../../shell/LayoutFocus';
 import { pendingTurn } from '../types';
 import type { Composer } from './useComposer';
@@ -41,10 +42,15 @@ export function StopAction({ composer: c, empty, children }: { composer: Compose
     return () => { document.removeEventListener('keydown', onEscape); clearTimeout(timer.current); press.current = null; };
   }, [identity]);
   const showStop = (empty || armed) && (!!turn || waiting);
-  return <LayoutFocus mode={String(showStop)} resolve={(_snapshot, root) => root.querySelector<HTMLButtonElement>('button:not(:disabled)')
+  const stopLabel = waiting ? t('생성 정리 중') : t('중지');
+  return <LayoutFocus mode={String(showStop)} resolve={(_snapshot, root) =>
+    root.querySelector<HTMLButtonElement>('button:not(:disabled):not([aria-disabled="true"])')
     ?? root.closest('.chat-pane')?.querySelector<HTMLTextAreaElement>('textarea:not(:disabled)') ?? null}>
-    {showStop ? <IconButton icon="square" className={armed ? 'compose-stop-armed' : ''} label={waiting ? t('생성 정리 중') : t('중지')}
-      isBusy={waiting} isDisabled={c.entry.busy} onPress={() => { void stop(); }} /> : children}
+    {showStop ? <IconButton variant="secondary" size="md" icon={<Square size={14} />}
+      className={armed ? 'compose-stop-armed' : undefined}
+      label={stopLabel} tooltip={stopLabel}
+      isLoading={waiting} isDisabled={c.entry.busy}
+      onClick={() => { void stop(); }} /> : children}
     <span role="status" className="compose-status">{armed && c.session.active ? t('한 번 더 누르면 중지') : ''}</span>
   </LayoutFocus>;
 }

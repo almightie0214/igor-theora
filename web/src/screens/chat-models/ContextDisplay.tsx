@@ -1,5 +1,6 @@
-import type { CSSProperties, ReactNode } from 'react';
-import { Focusable, Tooltip, TooltipTrigger } from 'react-aria-components';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { Text } from '@astryxdesign/core/Text';
+import { Tooltip } from '@astryxdesign/core/Tooltip';
 import { t } from '../../app/language';
 import { contextDisplay } from './model-calc';
 import type { ChatContext, ModelCatalog, ModelChoice } from './types';
@@ -15,18 +16,20 @@ export function ContextDisplay({ model, models, context }: ContextDisplayProps) 
   </div>;
 }
 
-/** The compose send/stop slot owns this on PC; the picker uses it around its button otherwise. */
-export function ChatContextGauge({ model, models, context, children, shape = 'circle' }: ContextDisplayProps & {
-  children: ReactNode; shape?: 'circle' | 'button';
-}) {
+/** Inline composer footer context reading ("문맥 n%" / "문맥 —"), with a leading dot for warning/critical. */
+export function ChatContextText({ model, models, context }: ContextDisplayProps) {
   const display = contextDisplay(model, models, context, t);
-  return <span className="chat-context-gauge" data-shape={shape} data-tone={display.tone || undefined}
-    style={{ '--context-fill': `${display.fill}%` } as CSSProperties}>
-    {shape === 'button' ? <span className="chat-context-reading" aria-hidden="true" />
-      : <TooltipTrigger delay={300}>
-        <Focusable><span className="chat-context-reading" tabIndex={0} role="img" aria-label={display.description} /></Focusable>
-        <Tooltip className="control-tooltip">{display.description}</Tooltip>
-      </TooltipTrigger>}
-    {children}
-  </span>;
+  const label = t('문맥 {0}', display.ratio || '—');
+  const dot = display.tone === 'critical'
+    ? { variant: 'error' as const, label: t('위험') }
+    : display.tone === 'warning'
+      ? { variant: 'warning' as const, label: t('경고') }
+      : null;
+  return <Tooltip content={display.description} delay={300}>
+    <span className="chat-context-text" tabIndex={0} role="note" aria-label={display.description}
+      data-tone={display.tone || undefined}>
+      {dot && <StatusDot variant={dot.variant} label={dot.label} />}
+      <Text color="secondary" size="sm" hasTabularNumbers>{label}</Text>
+    </span>
+  </Tooltip>;
 }

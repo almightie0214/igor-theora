@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { Tooltip, TooltipTrigger } from 'react-aria-components';
+import { Pressable } from 'react-aria-components';
+import { Button } from '@astryxdesign/core/Button';
+import { Folder } from 'lucide-react';
 import { t } from '../../../app/language';
 import { useAddress, useNavigate } from '../../../app/navigation';
 import { useHeaderProjects } from '../../../header/HeaderServices';
-import { Button } from '../../../parts/controls';
 import { Menu } from '../../../parts/surfaces';
 import { href } from '../../workspace/navigation';
 
@@ -21,7 +22,7 @@ export function ProjectChoice({ project, onHiddenFocus }: { project: string; onH
   if (empty) return null;
   const name = projects.find(item => item.id === project)?.name ?? project;
   const items = projects.map(item => ({ id: item.id, label: item.name, isDisabled: !!item.error, description: item.error }));
-  return <div ref={wrapperRef} className="compose-project-line"
+  return <div ref={wrapperRef} className="chat-project-choice"
     onFocusCapture={() => { hadFocusRef.current = true; }}
     onBlurCapture={event => {
       const next = event.relatedTarget as Node | null;
@@ -34,7 +35,11 @@ export function ProjectChoice({ project, onHiddenFocus }: { project: string; onH
         hadFocusRef.current = false;
         navigate(href({ kind: 'new', project: String(key) }, address.project));
       }}
-      trigger={<TooltipTrigger delay={300}><Button icon="folder" className="compose-project" aria-label={`${t('프로젝트 선택')} · ${name}`}>{name || t('프로젝트 선택')}</Button>
-        <Tooltip className="control-tooltip">{name}</Tooltip></TooltipTrigger>} />
+      trigger={<Pressable>
+        <Button variant="ghost" size="sm" icon={<Folder size={16} />} className="chat-project-trigger"
+          label={`${t('프로젝트 선택')} · ${name}`} tooltip={name || undefined}>
+          {name || t('프로젝트 선택')}
+        </Button>
+      </Pressable>} />
   </div>;
 }
