@@ -1,9 +1,12 @@
 import { useLayoutEffect, useRef } from 'react';
-import { FileTrigger, Link } from 'react-aria-components';
+import { Link } from 'react-aria-components';
+import { Button as AstryxButton } from '@astryxdesign/core/Button';
+import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton';
+import { Paperclip, X } from 'lucide-react';
 import { t } from '../../app/language';
 import { projectPath } from '../../data/api';
 import { useApi } from '../../data/context';
-import { Button, IconButton } from '../../parts/controls';
+import { Button } from '../../parts/controls';
 import { usePhotoViewer } from '../chat-photo';
 import type { PhotoItem, PhotoScope } from '../chat-photo';
 import { CHAT_FILE_ACCEPT, formatAttachmentSize, isPhotoMime } from './files';
@@ -14,10 +17,23 @@ import './chat-files.css';
 export function ChatFileInput({ onFiles, isDisabled = false }: {
   onFiles: (files: File[]) => void; isDisabled?: boolean;
 }) {
-  return <FileTrigger allowsMultiple acceptedFileTypes={CHAT_FILE_ACCEPT.split(',')}
-    onSelect={files => { if (files?.length && !isDisabled) onFiles([...files]); }}>
-    <IconButton icon="plus" label={t('파일 첨부')} isDisabled={isDisabled} />
-  </FileTrigger>;
+  const inputRef = useRef<HTMLInputElement>(null);
+  return <>
+    <AstryxIconButton variant="ghost" size="sm" icon={<Paperclip size={16} />} label={t('파일 첨부')}
+      tooltip={t('파일 첨부')} isDisabled={isDisabled}
+      onClick={() => {
+        const node = inputRef.current;
+        if (!node || isDisabled) return;
+        if (node.value) node.value = '';
+        node.click();
+      }} />
+    <input ref={inputRef} type="file" multiple accept={CHAT_FILE_ACCEPT} hidden
+      onClick={event => event.stopPropagation()}
+      onChange={event => {
+        const files = event.target.files;
+        if (files?.length && !isDisabled) onFiles([...files]);
+      }} />
+  </>;
 }
 function PreviewCanvas({ preview, name }: { preview: ImagePreview; name: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -40,6 +56,22 @@ function PhotoButton({ item, items, scope, preview, url, resolveTrigger, size }:
     <span data-user="">{item.name} · {formatAttachmentSize(size)}</span>
   </Button>;
 }
+function DraftPhotoChip({ item, items, scope, preview, resolveTrigger, size }: {
+  item: PhotoItem; items: readonly PhotoItem[]; scope?: PhotoScope; size: number;
+  preview?: ImagePreview | null; resolveTrigger?: () => HTMLElement | null;
+}) {
+  const viewer = usePhotoViewer();
+  const ref = useRef<HTMLButtonElement>(null);
+  return <AstryxButton ref={ref} variant="ghost" size="sm" className="chat-draft-photo"
+    label={`${t('사진 보기')} · ${item.name}`}
+    onClick={() => viewer.open({ items, index: items.indexOf(item), scope, trigger: ref.current,
+      resolveTrigger: () => resolveTrigger?.() ?? ref.current })}>
+    <span className="chat-draft-photo-inner">
+      {preview && <PreviewCanvas preview={preview} name={item.name} />}
+      <span className="chat-draft-label" data-user="">{item.name} · {formatAttachmentSize(size)}</span>
+    </span>
+  </AstryxButton>;
+}
 function localPhotos(files: readonly DraftFile[]): PhotoItem[] {
   return files.filter(file => isPhotoMime(file.mime)).map(file => ({
     id: file.id, name: file.name, mime: file.mime,
@@ -55,13 +87,14 @@ export function DraftAttachmentList({ files, error = '', isDisabled, scope, onRe
   const photos = localPhotos(files);
   return <>
     <div className="chat-files chat-draft-files">
-      {files.map((file, index) => <span key={file.id} className="chat-file">
+      {files.map((file, index) => <span key={file.id} className="chat-draft-chip">
         {isPhotoMime(file.mime)
-          ? <PhotoButton item={photos.find(item => item.id === file.id)!} items={photos} scope={scope}
+          ? <DraftPhotoChip item={photos.find(item => item.id === file.id)!} items={photos} scope={scope}
               preview={file.preview} size={file.bytes.length} resolveTrigger={() => resolvePhotoTrigger?.(file) ?? null} />
-          : <span data-user="">{file.name} · {formatAttachmentSize(file.bytes.length)}</span>}
-        <IconButton size="small" icon="x" label={t('{0} 제거', file.name)} isDisabled={isDisabled}
-          onPress={() => onRemove(index, file)} />
+          : <span className="chat-draft-name" data-user="">{file.name} · {formatAttachmentSize(file.bytes.length)}</span>}
+        <AstryxIconButton variant="ghost" size="sm" icon={<X size={14} />} label={t('{0} 제거', file.name)}
+          tooltip={t('{0} 제거', file.name)} isDisabled={isDisabled}
+          onClick={() => onRemove(index, file)} />
       </span>)}
     </div>
     {error && <p className="chat-file-error" role="alert">{error}</p>}

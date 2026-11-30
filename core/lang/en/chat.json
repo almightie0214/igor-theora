@@ -269,5 +269,8 @@
   "설계 검토 {0}: 수정 요청 — blocking {1}, minor {2}": "Design review {0}: Changes requested — blocking {1}, minor {2}",
   "설계 검토 {0}: PASS (run {1} 재사용).": "Design review {0}: PASS (run {1} reused).",
   "설계 검토 {0}: PASS.": "Design review {0}: PASS.",
-  "예약된 request_id 접두는 사용할 수 없습니다": "Reserved request_id prefixes are not allowed"
+  "예약된 request_id 접두는 사용할 수 없습니다": "Reserved request_id prefixes are not allowed",
+  "메시지": "Message",
+  "문맥 {0}": "Context {0}",
+  "위험": "Critical"
 }

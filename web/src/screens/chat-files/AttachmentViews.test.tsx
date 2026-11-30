@@ -62,8 +62,12 @@ it('opens the picker with keyboard, accepts files, opens local photos, restores 
   fireEvent.change(input, { target: { files: [new File(['bad'], 'bad.zip')] } });
   expect((await screen.findByRole('alert')).textContent).toBe('text, png, jpeg 파일만 첨부할 수 있습니다');
   view.rerender(<DraftHarness locked />);
-  expect((screen.getByRole('button', { name: '파일 첨부' }) as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByRole('button', { name: 'two.jpg 제거' }) as HTMLButtonElement).disabled).toBe(true);
+  const attach = screen.getByRole('button', { name: '파일 첨부' });
+  const remove = screen.getByRole('button', { name: 'two.jpg 제거' });
+  expect(attach.getAttribute('aria-disabled')).toBe('true');
+  expect(remove.getAttribute('aria-disabled')).toBe('true');
+  await user.click(attach); expect(selections).toBe(1);
+  await user.click(remove); expect(screen.getByRole('button', { name: 'two.jpg 제거' })).toBeTruthy();
 });
 it('keeps a local photo session through rerenders and resolves a replacement trigger on close', async () => {
   const user = userEvent.setup();

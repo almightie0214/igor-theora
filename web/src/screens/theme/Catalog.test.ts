@@ -60,6 +60,7 @@ it('exposes unique selectable part ids and maps renamed toast, checkbox, input, 
   expect(byId.get('provider-vertex')?.roles.icon).toBe('--p-provider-vertex-icon');
   expect(byId.has('bottom-nav')).toBe(false);
   expect(byId.has('bottom-nav-on')).toBe(false);
+  expect(byId.has('chat-action')).toBe(false);
 });
 
 it.each([

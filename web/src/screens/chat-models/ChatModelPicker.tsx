@@ -1,11 +1,13 @@
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Popover as AriaPopover, ToggleButton, Tooltip, TooltipTrigger } from 'react-aria-components';
+import { Button as AstryxButton } from '@astryxdesign/core/Button';
+import { ChevronDown } from 'lucide-react';
 import { t } from '../../app/language';
 import { Button, Icon } from '../../parts/controls';
 import { useMedia } from '../../shell/environment';
 import { LayoutFocus } from '../../shell/LayoutFocus';
 import { ModelReading } from './ModelReading';
-import { ContextDisplay, ChatContextGauge } from './ContextDisplay';
+import { ContextDisplay } from './ContextDisplay';
 import { EffortSlider } from './EffortSlider';
 import { ModelListPanel } from './ModelListPanel';
 import { contextDisplay, effortDisplay, modelOptions } from './model-calc';
@@ -61,21 +63,21 @@ export function ChatModelPicker(props: ChatModelPickerProps) {
   };
   const display = contextDisplay(state.model, settings.models, context, t);
   const model = state.model;
-  const trigger = <Button ref={button} className="chat-model-trigger" isDisabled={!model}
-    aria-label={display.modelLabel} aria-expanded={open} aria-haspopup="dialog" aria-describedby={description}
-    onPress={toggle}
-    onKeyDown={event => {
-      if (event.nativeEvent.isComposing) return;
-      if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); close(); }
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); if (!open) toggle(); }
-    }}>
-    {model ? model.model + (model.effort ? ` · ${model.effort}` : '') : t('모델 선택')}
-  </Button>;
+  const triggerText = model ? model.model + (model.effort ? ` · ${model.effort}` : '') : t('모델 선택');
   return <span className="chat-model-picker" data-pc={pc || undefined} hidden={!visible}
     onPointerDownCapture={keyboard.measure}>
-    <ChatContextGauge model={model} models={settings.models} context={context} shape="button">
-      {visible && <TooltipTrigger delay={300}>{trigger}<Tooltip className="control-tooltip chat-model-tip" ref={promoteNative}>{display.modelLabel}</Tooltip></TooltipTrigger>}
-    </ChatContextGauge>
+    {visible && <AstryxButton ref={button} variant="ghost" size="sm" className="chat-model-trigger"
+      isDisabled={!model} label={display.modelLabel} tooltip={display.modelLabel}
+      endContent={<ChevronDown size={14} />}
+      aria-expanded={open} aria-haspopup="dialog" aria-describedby={description}
+      onClick={toggle}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); close(); }
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); if (!open) toggle(); }
+      }}>
+      {triggerText}
+    </AstryxButton>}
     <span id={description} className="chat-model-feedback">
       {state.saving > 0 && <span role="status" aria-label={t('저장 중')}><Icon name="spinner" className="control-spin" /></span>}
       {state.note && <small>{t(state.note)}</small>}

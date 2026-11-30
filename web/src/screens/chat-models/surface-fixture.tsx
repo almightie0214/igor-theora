@@ -1,5 +1,14 @@
+import '@astryxdesign/core/astryx.css';
+import '@astryxdesign/theme-neutral/theme.css';
+import '../../styles/tokens.css';
+import '../../styles/astryx-tokens.css';
+import '../../styles/base.css';
+import '../../parts/controls/controls.css';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ChatComposer } from '@astryxdesign/core/Chat';
+import { Theme } from '@astryxdesign/core/theme';
+import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { ChatModelPicker, useChatModelState } from './index';
 import type { ModelChoice, ModelSettings } from './index';
 import { ConsoleDataProvider } from '../../data/context';
@@ -7,8 +16,6 @@ import { ConsoleStore } from '../../data/store';
 import { ApiClient } from '../../data/api';
 import { useViewport } from '../../shell/environment';
 import { applyLanguage } from '../../app/language';
-import '../../styles/tokens.css';
-import '../../parts/controls/controls.css';
 
 // Real rendered controls and overflowing content. Only media and server data are
 // injected; native layout, top layer, focus, scroll anchoring and Aria are not replaced.
@@ -34,21 +41,27 @@ function settings(levels: readonly string[] = ['low', 'high'], failure = ''): Mo
     status: failure === 'status' ? { codex: { ok: false } } : undefined } };
 }
 
+const noopSubmit = () => {};
+
 function Fixture() {
   useViewport();
   const [config, setConfig] = useState(() => settings());
   const inputRef = useRef<HTMLTextAreaElement>(null), composeRef = useRef<HTMLDivElement>(null), conversationRef = useRef<HTMLDivElement>(null);
   const state = useChatModelState({ chat: 7, source: 'A', settings: config, room: { model: selected } });
   useLayoutEffect(() => { fixture.capability = (levels, failure) => setConfig(settings(levels, failure)); }, []);
-  return <div className="console-shell"><div ref={conversationRef} className="fixture-conversation">
-    <button>바깥</button><div ref={composeRef} className="fixture-compose"><textarea ref={inputRef} aria-label="작성" defaultValue="미전송 초안" />
-      <ChatModelPicker state={state} settings={config} providers={[{ id: 'codex', name: 'OpenAI', connected: true }]} scope="A/7" visible
-        composeRef={composeRef} inputRef={inputRef} conversationRef={conversationRef} />
-    </div></div></div>;
+  return <Theme theme={neutralTheme} mode="light"><div className="console-shell"><div ref={conversationRef} className="fixture-conversation">
+    <button>바깥</button><div className="fixture-compose">
+      <ChatComposer ref={composeRef} elevation="low" density="balanced" onSubmit={noopSubmit}
+        input={<textarea ref={inputRef} aria-label="작성" defaultValue="미전송 초안" />}
+        footerActions={<ChatModelPicker state={state} settings={config} providers={[{ id: 'codex', name: 'OpenAI', connected: true }]} scope="A/7" visible
+          composeRef={composeRef} inputRef={inputRef} conversationRef={conversationRef} />} />
+    </div></div></div></Theme>;
 }
 
 /** Real model picker; the browser test switches pointer media and capabilities through window.modelFixture. */
 export async function mountModelSurfaceFixture() {
+  document.documentElement.dataset.palette = 'light';
+  document.documentElement.dataset.scheme = 'light';
   applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, n: string) => String(args[Number(n)])) });
   const realMedia = window.matchMedia.bind(window);
   Object.defineProperty(media, 'matches', { get: () => touch });

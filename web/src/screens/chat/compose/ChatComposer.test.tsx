@@ -37,10 +37,12 @@ it('connects queued editing and queue commands to the existing transcript with o
   await user.click(screen.getByRole('button', { name: '수정 닫기' })); expect(input().value).toBe('queued');
   await user.clear(input()); await user.click(screen.getByRole('button', { name: '수정' }));
   mounted.update({ detail: { phase: 'ready', fresh: true, data: { ...detail, chat: { ...detail.chat, pending_choice: 6 } } } });
-  expect((send() as HTMLButtonElement).disabled).toBe(true);
+  expect(send().getAttribute('aria-disabled')).toBe('true');
+  await user.click(send()); expect(f.writes()).toHaveLength(0);
   await user.click(screen.getByRole('button', { name: '수정 닫기' })); expect(input().placeholder).toBe('글을 보내면 결정 카드가 닫힙니다');
-  expect((send() as HTMLButtonElement).disabled).toBe(false);
+  expect(send().getAttribute('aria-disabled')).not.toBe('true');
   mounted.update({ detail: { phase: 'ready', fresh: true, data: detail } });
+  expect(input().placeholder).toBe('메시지');
   await user.clear(input()); await user.click(screen.getByRole('button', { name: '수정' })); await user.type(input(), ' changed'); await user.click(send());
   await waitFor(() => expect(f.writes()).toHaveLength(1));
   expect(f.writes()[0]).toMatchObject({ path: '/design/queue/edit?project=B', body: { turn: 8, edit_version: 4, text: 'queued changed' } });

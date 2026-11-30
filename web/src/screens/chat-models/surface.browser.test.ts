@@ -52,10 +52,10 @@ async function closeSuite() {
   await runCleanup(steps);
 }
 
-const style = `body{margin:0;background:var(--bg);color:var(--text);font:13px system-ui}
+const style = `body{margin:0;background:var(--bg);color:var(--text)}
 .console-shell{height:100dvh;display:flex;flex-direction:column}.fixture-conversation{position:relative;flex:1;min-height:0;margin:40px 16px 0}
-.fixture-compose{position:absolute;bottom:0;left:20px;right:20px;border:1px solid var(--line-strong);padding:8px;display:flex;align-items:end;gap:8px;box-sizing:border-box;overflow:auto}
-textarea{flex:1;min-width:0}`;
+.fixture-compose{position:absolute;bottom:0;left:20px;right:20px;box-sizing:border-box}
+textarea{width:100%;min-width:0;border:0;resize:none}`;
 const html = `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${style}</style></head>
 <body><div id="root"></div><script type="module">
 import { mountModelSurfaceFixture } from '/src/screens/chat-models/surface-fixture.tsx';
@@ -201,10 +201,25 @@ describe('model surface', () => {
     await page.setViewportSize({ width, height: 900 });
     const before = await reading(600);
     expect(before.id).not.toBe('codex / Beta');
+    if (width >= 689) {
+      const gap = await page.evaluate(() => {
+        const compose = document.querySelector<HTMLElement>('.astryx-chat-composer')!.getBoundingClientRect();
+        const surface = document.querySelector<HTMLElement>('.chat-model-surface')!.getBoundingClientRect();
+        return compose.top - surface.bottom;
+      });
+      expect(gap).toBeGreaterThanOrEqual(7);
+      expect(gap).toBeLessThanOrEqual(9);
+    }
     await docked(true);
     const touch = await reading(undefined, true);
     expect(touch.id).toBe(before.id);
     expect(Math.abs(touch.offset - before.offset)).toBeLessThan(1);
+    const touchClearance = await page.evaluate(() => {
+      const textarea = document.querySelector<HTMLElement>('textarea')!.getBoundingClientRect();
+      const surface = document.querySelector<HTMLElement>('.chat-model-surface[data-docked]')!.getBoundingClientRect();
+      return surface.top - textarea.bottom;
+    });
+    expect(touchClearance).toBeGreaterThanOrEqual(0);
     const next = await reading(1050, true);
     await docked(false);
     const after = await reading();

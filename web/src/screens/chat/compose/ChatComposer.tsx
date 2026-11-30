@@ -1,9 +1,12 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { ClipboardEvent, PointerEvent } from 'react';
+import { Button } from '@astryxdesign/core/Button';
+import { ChatComposer as AstryxChatComposer, ChatComposerDrawer } from '@astryxdesign/core/Chat';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { ArrowUp, X } from 'lucide-react';
 import { t } from '../../../app/language';
-import { IconButton, MultilineInput, SmallLabelButton } from '../../../parts/controls';
 import { ChatFileInput, DraftAttachmentList, extractPastedImages } from '../../chat-files';
-import { ChatContextGauge, ChatModelPicker } from '../../chat-models';
+import { ChatContextText, ChatModelPicker } from '../../chat-models';
 import { useMedia } from '../../../shell/environment';
 import { useOptionalComposer } from './ComposerSession';
 import type { Composer } from './useComposer';
@@ -11,27 +14,69 @@ import { StopAction } from './StopAction';
 import { ProjectChoice } from './ProjectChoice';
 import './compose.css';
 
+// Astryx ChatComposerProps requires onSubmit; custom input and sendButton own submission.
+const noopSubmit = () => {};
+
 export function ChatComposer() {
   const c = useOptionalComposer();
   return c ? <ComposerBody composer={c} /> : null;
 }
+function ComposerInput({ composer: c, inputRef, send, onSelect, onPaste }: {
+  composer: Composer;
+  inputRef: React.RefObject<HTMLTextAreaElement | null>;
+  send: () => Promise<void>;
+  onSelect: () => void;
+  onPaste: (event: ClipboardEvent) => void;
+}) {
+  const { entry, owner, key } = c;
+  return <textarea ref={inputRef} className="chat-composer-input" rows={1}
+    aria-label={t('메시지 (32 KiB)')} aria-invalid={entry.error ? true : undefined}
+    value={entry.draft.text} disabled={!entry.ready}
+    placeholder={c.environment.pendingChoice ? t('글을 보내면 결정 카드가 닫힙니다') : t('메시지')}
+    onChange={event => owner.change(key, { text: event.target.value })}
+    onCompositionStart={() => owner.patch(key, { composing: true })}
+    onCompositionEnd={() => owner.patch(key, { composing: false })}
+    onSelect={onSelect} onPaste={onPaste}
+    onKeyDown={event => {
+      if (event.key === 'Enter' && event.ctrlKey && !event.nativeEvent.isComposing && !owner.get(key).composing) {
+        event.preventDefault(); void send();
+      }
+    }} />;
+}
+function ComposerFooter({ composer: c, box, conversation, keepFocus }: {
+  composer: Composer;
+  box: React.RefObject<HTMLDivElement | null>;
+  conversation: React.RefObject<HTMLDivElement | null>;
+  keepFocus: (event: PointerEvent) => void;
+}) {
+  const { entry, owner, key } = c, { draft } = entry;
+  return <div className="chat-composer-actions">
+    {draft.edit && <IconButton variant="ghost" size="sm" icon={<X size={16} />} label={t('수정 닫기')}
+      tooltip={t('수정 닫기')} isDisabled={!entry.ready || !!draft.editRequest}
+      onPointerDownCapture={keepFocus} onClick={() => { owner.change(key, { edit: undefined }); c.focus(); }} />}
+    {c.target.kind === 'new' && <ProjectChoice project={c.target.project} onHiddenFocus={c.focus} />}
+    <ChatFileInput isDisabled={!entry.ready} onFiles={files => { void c.addFiles(files); }} />
+    {c.settings && <ChatModelPicker state={c.model} settings={c.settings} providers={c.providers}
+      context={c.room} scope={key} visible={c.session.active} composeRef={box} inputRef={c.inputRef} conversationRef={conversation} />}
+    <ChatContextText model={c.model.model} models={c.settings?.models ?? {}} context={c.room} />
+  </div>;
+}
 function ComposerBody({ composer: c }: { composer: Composer }) {
-  const input = c.inputRef, box = useRef<HTMLDivElement>(null), conversation = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null), conversation = useRef<HTMLDivElement>(null);
   const touch = useMedia('(hover: none), (pointer: coarse)'), narrow = useMedia('(width < 689px)'), pc = !touch && !narrow;
   const { entry, owner, key } = c, { draft } = entry;
   useLayoutEffect(() => {
     const state = owner.get(key);
-    if (state.ready) input.current?.setSelectionRange(state.draft.start, state.draft.end);
-  }, [owner, key, entry.ready, input]);
+    if (state.ready) c.inputRef.current?.setSelectionRange(state.draft.start, state.draft.end);
+  }, [owner, key, entry.ready, c.inputRef]);
   useLayoutEffect(() => { conversation.current = box.current?.closest<HTMLDivElement>('.chat-pane') ?? null; }, []);
-  const focus = c.focus;
-  const keepFocus = (event: PointerEvent) => { if (touch && document.activeElement === input.current) event.preventDefault(); };
+  const keepFocus = (event: PointerEvent) => { if (touch && document.activeElement === c.inputRef.current) event.preventDefault(); };
   const send = () => c.send(() => {
     const state = owner.get(key);
-    if (touch && c.isCurrent() && !state.composing && !state.draft.text && document.activeElement === input.current) input.current?.blur();
-  }, () => { if (c.isCurrent()) focus(); });
+    if (touch && c.isCurrent() && !state.composing && !state.draft.text && document.activeElement === c.inputRef.current) c.inputRef.current?.blur();
+  }, () => { if (c.isCurrent()) c.focus(); });
   const onSelect = () => {
-    const node = input.current, state = owner.get(key);
+    const node = c.inputRef.current, state = owner.get(key);
     if (!node || !state.ready) return;
     if (node.selectionStart !== state.draft.start || node.selectionEnd !== state.draft.end) owner.change(key, { start: node.selectionStart, end: node.selectionEnd });
   };
@@ -40,45 +85,31 @@ function ComposerBody({ composer: c }: { composer: Composer }) {
     if (!files.length) return;
     event.preventDefault(); if (owner.get(key).ready) void c.addFiles(files);
   };
-  return <div className="chat-composer" data-pc={pc || undefined} data-reload-clean>
+  const drawer = draft.files.length > 0 ? <ChatComposerDrawer className="chat-composer-drawer">
     <DraftAttachmentList files={draft.files} isDisabled={!entry.ready}
       onRemove={index => owner.change(key, { files: owner.get(key).draft.files.filter((_, i) => i !== index) })} />
-    <div className="compose-row" ref={box} data-pc={pc || undefined} data-filled={draft.text !== '' || undefined}>
-      {c.target.kind === 'new' && <ProjectChoice project={c.target.project} onHiddenFocus={focus} />}
-      <div className="compose-controls">
-        <div className="compose-attach"><ChatFileInput isDisabled={!entry.ready} onFiles={files => { void c.addFiles(files); }} /></div>
-        <div className="compose-box" onCompositionStart={() => owner.patch(key, { composing: true })} onCompositionEnd={() => owner.patch(key, { composing: false })}
-          onSelect={onSelect} onPaste={onPaste}>
-          {draft.edit && <div className="compose-edit-cancel"><IconButton icon="x" label={t('수정 닫기')} isDisabled={!entry.ready || !!draft.editRequest}
-            onPointerDownCapture={keepFocus} onPress={() => { owner.change(key, { edit: undefined }); focus(); }} /></div>}
-          <MultilineInput label={t('메시지 (32 KiB)')} rows={1} inputRef={input} value={draft.text} isDisabled={!entry.ready}
-            placeholder={c.environment.pendingChoice ? t('글을 보내면 결정 카드가 닫힙니다') : ''}
-            error={entry.error} onChange={text => owner.change(key, { text })}
-            onKeyDown={event => {
-              if (event.key === 'Enter' && event.ctrlKey && !event.nativeEvent.isComposing && !owner.get(key).composing) {
-                event.preventDefault(); void send();
-              } else event.continuePropagation();
-            }} />
-          <div className="compose-model">{c.settings && <ChatModelPicker state={c.model} settings={c.settings} providers={c.providers}
-            context={c.room} scope={key} visible={c.session.active} composeRef={box} inputRef={input} conversationRef={conversation} />}</div>
-        </div>
-        <div className="compose-action"><ComposerAction composer={c} pc={pc} send={send} keepFocus={keepFocus} /></div>
-      </div>
-    </div>
-    {!entry.ready && entry.error && <SmallLabelButton onPress={() => { void owner.load(key); }}>{t('다시 시도')}</SmallLabelButton>}
+  </ChatComposerDrawer> : undefined;
+  return <div className="chat-composer" data-pc={pc || undefined} data-reload-clean>
+    <AstryxChatComposer ref={box} className="chat-composer-shell" elevation="low" density="balanced"
+      onSubmit={noopSubmit} drawer={drawer}
+      input={<ComposerInput composer={c} inputRef={c.inputRef} send={send} onSelect={onSelect} onPaste={onPaste} />}
+      footerActions={<ComposerFooter composer={c} box={box} conversation={conversation} keepFocus={keepFocus} />}
+      sendButton={<ComposerAction composer={c} send={send} keepFocus={keepFocus} />}
+      status={entry.error ? { type: 'error', message: entry.error } : undefined} />
+    {!entry.ready && entry.error && <div className="compose-retry">
+      <Button variant="ghost" size="sm" label={t('다시 시도')} onClick={() => { void owner.load(key); }} />
+    </div>}
     {c.settingsRead.error && <small className="compose-feedback" role="alert">{c.settingsRead.error}</small>}
   </div>;
 }
-function ComposerAction({ composer: c, pc, send, keepFocus }: { composer: Composer; pc: boolean; send: () => Promise<void>; keepFocus: (event: PointerEvent) => void }) {
+function ComposerAction({ composer: c, send, keepFocus }: { composer: Composer; send: () => Promise<void>; keepFocus: (event: PointerEvent) => void }) {
   const { entry, environment } = c, { draft } = entry;
   const pending = draft.requests.some(request => request.state !== 'rejected');
   const empty = !draft.text.trim() && !draft.files.length && !pending && !draft.editRequest;
   const disabled = !entry.ready || entry.busy || pending || environment.accepted || environment.stopping || !!environment.pendingChoice && !!draft.edit;
-  return <>
-    {pc && <ChatContextGauge model={c.model.model} models={c.settings?.models ?? {}} context={c.room} shape="circle">{null}</ChatContextGauge>}
-    <StopAction composer={c} empty={empty}>
-      <IconButton icon="arrowUp" className="compose-send" label={pending ? t('앞 메시지의 전송 결과를 먼저 확인하세요') : t('보내기 (Ctrl+Enter)')}
-        isDisabled={empty || disabled} onPointerDownCapture={keepFocus} onPress={() => { void send(); }} />
-    </StopAction>
-  </>;
+  const label = pending ? t('앞 메시지의 전송 결과를 먼저 확인하세요') : t('보내기 (Ctrl+Enter)');
+  return <StopAction composer={c} empty={empty}>
+    <IconButton variant="primary" size="md" icon={<ArrowUp size={16} />} label={label} tooltip={label}
+      isDisabled={empty || disabled} onPointerDownCapture={keepFocus} onClick={() => { void send(); }} />
+  </StopAction>;
 }
