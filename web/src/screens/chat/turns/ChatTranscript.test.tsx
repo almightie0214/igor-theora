@@ -208,6 +208,7 @@ it('renders answered, closed, pending, register, and inactive decision cards whi
 
   // Answered decision card shows checkmarked lines, flat attachment, and hides duplicate user bubble for turn 11.
   const answered = document.querySelector('[data-choice="10"]') as HTMLElement;
+  expect(answered.matches('.astryx-card[role="region"]')).toBe(true);
   expect(answered.textContent).toContain('✓ 방식: A안 — 빠름\n  추가 메모');
   expect(answered.textContent).toContain('✓ 일정: 지금');
   expect(within(answered).getByRole('link', { name: /spec.txt/ }).getAttribute('href')).toBe('/api/design/attachment/50?project=A');
@@ -217,6 +218,7 @@ it('renders answered, closed, pending, register, and inactive decision cards whi
 
   // Closed card shows question title, 닫음 label, closed timestamp, no answered checkmark/delivery, and no inputs/buttons.
   const closed = document.querySelector('[data-choice="12"]') as HTMLElement;
+  expect(closed.matches('.astryx-card[role="region"]')).toBe(true);
   expect(within(closed).getByRole('heading', { name: '닫힌 질문' })).toBeTruthy();
   expect(within(closed).getByText('닫음')).toBeTruthy();
   expect(closed.querySelector('time')?.textContent).toMatch(/^\d{2}:\d{2}$/);

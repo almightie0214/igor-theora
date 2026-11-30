@@ -92,7 +92,7 @@ test('answers a pending decision card through the fixture API, preserves note no
   await q1.locator('[data-choice-option="x"]').click();
   await expect(q1.getByRole('radio').nth(0)).toBeChecked();
   await q1.getByRole('textbox', { name: '덧붙이기 (선택)', exact: true }).fill(' \n\t ');
-  const sendBtn = q1.getByRole('button', { name: '선택 보내기 (Ctrl+Enter)', exact: true });
+  const sendBtn = card.getByRole('button', { name: '선택 보내기 (Ctrl+Enter)', exact: true });
   await expect(sendBtn).toHaveText('선택 보내기');
 
   const answerReply = page.waitForResponse(response =>
