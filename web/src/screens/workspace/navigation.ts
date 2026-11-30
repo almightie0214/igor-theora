@@ -1,7 +1,8 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useState } from 'react';
 import type { Address, WorkspaceGroup } from '../../app/address';
 import { CurrentProjectContext, useAddress, useNavigate } from '../../app/navigation';
 import { readPreference, useMedia, writePreference } from '../../shell/environment';
+import { useOptionalWorkspaceSummaryStore } from './summary';
 import { targetKey } from './types';
 import { resolveTaskRef } from '../detail/navigation';
 import type { ChatSummary, WorkspaceItem, WorkspaceTarget } from './types';
@@ -55,7 +56,7 @@ export function rememberTarget(target: Target | undefined) {
   writePreference(memoryKey(target.project), targetKey(target));
   if (target.project) writePreference(memoryKey(''), targetKey(target));
 }
-function defaultGoal(project: string, items: readonly WorkspaceItem[], defaults: readonly WorkspaceItem[]) {
+export function defaultGoal(project: string, items: readonly WorkspaceItem[], defaults: readonly WorkspaceItem[]) {
   const belongs = (item: WorkspaceItem) => item.target.kind === 'goal' && (!project || item.target.project === project);
   const saved = readPreference(memoryKey(project));
   return (items.find(item => belongs(item) && targetKey(item.target) === saved) ?? defaults.find(belongs))?.target;
@@ -63,6 +64,15 @@ function defaultGoal(project: string, items: readonly WorkspaceItem[], defaults:
 function rootSelection(url: string, project: string, phone: boolean, items: readonly WorkspaceItem[], defaults: readonly WorkspaceItem[]) {
   const list = phone || window.history.state?.theoraWorkspaceList === true;
   return { url, target: list ? undefined : defaultGoal(project, items, defaults), allowDefault: !list };
+}
+
+function usePublishActiveSelection(url: string, target: Target | undefined) {
+  const summary = useOptionalWorkspaceSummaryStore();
+  const activeTarget = target && target.kind !== 'new' ? target : undefined;
+  useLayoutEffect(() => {
+    if (!summary) return;
+    return summary.registerActiveSelection(url, activeTarget);
+  }, [summary, url, activeTarget]);
 }
 
 /** Selection never navigates on resize. A root visit latches its own list/default intent. */
@@ -83,6 +93,7 @@ export function useSelection(items: readonly WorkspaceItem[], defaults: readonly
   const isRoot = address.path === '/' && !address.list && !address.group;
   const target = explicit ?? (isRoot ? current.target : undefined);
   useEffect(() => { rememberTarget(target); }, [target]);
+  usePublishActiveSelection(url, target);
   function select(next: Target) {
     rememberTarget(next);
     navigate(href(next, project));

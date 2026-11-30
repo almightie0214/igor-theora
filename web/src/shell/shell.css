@@ -38,8 +38,17 @@
 .shell-brand img { width: 24px; height: 24px; flex: none; }
 .shell-brand-choice { width: 8px; height: 8px; border-radius: var(--r-full); background: var(--accent); flex: none; }
 .shell-sidebar-project { min-width: 0; }
+.shell-sidebar-actions-stack { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .shell-sidebar-actions { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
-.shell-sidebar-actions[data-compact=true] { justify-content: center; }
+.shell-sidebar-actions[data-compact=true] { flex-direction: column; justify-content: center; }
+.shell-find-trigger { justify-content: flex-start; min-width: 0; }
+.shell-find-shortcut { margin-left: auto; flex: none; }
+.shell-find-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); width: 100%; min-width: 0; }
+.shell-find-main { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; overflow: hidden; }
+.shell-find-id { flex: none; font-family: var(--font-family-code); font-size: var(--fs-sm); color: var(--text-sub); }
+.shell-find-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-find-meta { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-find-footer-hint { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .shell-drawer-body { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; min-height: 100%; }
 .shell-goal-list { min-width: 0; margin-top: var(--sp-1); border-top: 1px solid var(--p-side-line); }
 .shell-goal-list .workspace-choice.control-button { background: transparent; padding-inline: var(--sp-2); }

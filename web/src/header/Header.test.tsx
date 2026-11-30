@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { ReactNode } from 'react';
 import { applyLanguage } from '../app/language';
 import { RoutedApp } from '../app/RoutedApp';
@@ -30,6 +30,10 @@ beforeEach(() => {
     ],
     t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])),
   });
+});
+
+afterEach(() => {
+  document.querySelectorAll('[data-astryx-live-region]').forEach(node => node.remove());
 });
 
 function fixture(fetcher?: Fetch, children?: ReactNode, application?: ReactNode, registryRead?: () => Response | Promise<Response>) {
@@ -305,13 +309,29 @@ it('shows counts and search in /tasks header bar, keeps input and selection acro
   expect(document.activeElement).toBe(field);
 
   await user.click(document.body);
+  await user.keyboard('/');
+  expect(document.activeElement).toBe(field);
+  await user.type(field, '/');
+  expect(field.value).toBe('needle/');
+  await user.keyboard('{Control>}k{/Control}');
+  expect(screen.queryByRole('dialog', { name: '찾기' })).toBeNull();
+
+  await user.click(document.body);
   await resize(800);
   const trigger = banner.getByRole('button', { name: '검색' });
-  await user.click(trigger);
+  await user.keyboard('/');
+  expect(await screen.findByRole('dialog', { name: '검색' })).toBeTruthy();
   expect(document.activeElement).toBe(field);
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '검색' })).toBeNull());
   expect(document.activeElement).toBe(trigger);
+
+  await user.click(document.body);
+  await user.keyboard('{Control>}k{/Control}');
+  expect(await screen.findByRole('dialog', { name: '찾기' })).toBeTruthy();
+  expect(screen.queryByRole('dialog', { name: '검색' })).toBeNull();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '찾기' })).toBeNull());
 });
 
 it('hosts CompareScreen and ProjectsScreen create tools in the header bar without changing HeaderTools API', async () => {

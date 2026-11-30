@@ -11,13 +11,14 @@ import { AreaError, Callout, ErrorToasts, useOptionalToasts } from '../parts/sur
 import { GoalImportDialog } from '../screens/workspace/GoalImport';
 import { MobileNavigation, SideNavigation, navigationFocusTarget } from './Navigation';
 import { LayoutFocus, layoutTarget } from './LayoutFocus';
-import { focusVisible } from './ScreenRegion';
+import { focusReady, focusVisible } from './ScreenRegion';
 import { readPreference, useMedia, useViewport, writePreference } from './environment';
 import { installedWindowHost, useWindowHost } from './window-host';
 import type { WindowHost, WindowMode } from './window-host';
 import { WindowControls } from './WindowControls';
 import { ClippedTooltip } from './ClippedTooltip';
 import { SideMenuEngineProvider } from './SideMenu';
+import { ShellCommandPalette, useGlobalFindShortcut } from './ShellCommandPalette';
 import { useHeaderProjects } from '../header/HeaderServices';
 import { HeaderNoticeSlot } from '../header/HeaderTools';
 import { useOptionalReload } from '../header/ReloadBoundary';
@@ -34,8 +35,9 @@ function useShellModalFocus(
   setDrawerOpen: (open: boolean) => void,
 ) {
   const [goalImportOpen, setGoalImportOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
   const [closedTick, setClosedTick] = useState(0);
-  const closedTargetRef = useRef<'goal-import' | 'side-menu'>('goal-import');
+  const closedTargetRef = useRef<'goal-import' | 'side-menu' | 'command-palette'>('goal-import');
   const closeMobileDrawerBeforeModal = useCallback(() => {
     const drawer = mobileNavRef.current;
     if (drawer?.open || drawerOpen) {
@@ -51,8 +53,16 @@ function useShellModalFocus(
     closeMobileDrawerBeforeModal();
     setGoalImportOpen(true);
   }, [closeMobileDrawerBeforeModal]);
+  const openFind = useCallback(() => {
+    closeMobileDrawerBeforeModal();
+    setFindOpen(true);
+  }, [closeMobileDrawerBeforeModal]);
   const noteGoalImportClosed = useCallback(() => {
     closedTargetRef.current = 'goal-import';
+    setClosedTick(tick => tick + 1);
+  }, []);
+  const noteFindClosed = useCallback(() => {
+    closedTargetRef.current = 'command-palette';
     setClosedTick(tick => tick + 1);
   }, []);
   const noteSideMenuModalClosed = useCallback(() => {
@@ -60,8 +70,9 @@ function useShellModalFocus(
     setClosedTick(tick => tick + 1);
   }, []);
   useEffect(() => {
-    if (closedTick === 0 || goalImportOpen) return;
-    if (document.activeElement && document.activeElement !== document.body) return;
+    if (closedTick === 0 || goalImportOpen || findOpen) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body && focusReady(active)) return;
     const root = shellRef.current;
     if (!root) return;
     focusVisible(
@@ -69,11 +80,30 @@ function useShellModalFocus(
       ?? layoutTarget(root, 'mobile-nav-toggle')
       ?? layoutTarget(root, 'sidebar-toggle'),
     );
-  }, [closedTick, goalImportOpen, shellRef]);
+  }, [closedTick, goalImportOpen, findOpen, shellRef]);
   return {
-    goalImportOpen, setGoalImportOpen, openGoalImport,
-    noteGoalImportClosed, closeMobileDrawerBeforeModal, noteSideMenuModalClosed,
+    goalImportOpen, setGoalImportOpen, openGoalImport, noteGoalImportClosed,
+    findOpen, setFindOpen, openFind, noteFindClosed,
+    closeMobileDrawerBeforeModal, noteSideMenuModalClosed,
   };
+}
+
+function PhoneNavToggle({ toggleRef, open, onToggle }: {
+  toggleRef: RefObject<HTMLButtonElement | null>; open: boolean; onToggle: () => void;
+}) {
+  return (
+    <IconButton
+      ref={toggleRef}
+      icon={<Icon name="panel" />}
+      label={t('탐색 열기')}
+      variant="ghost"
+      size="sm"
+      className="shell-mobile-nav-toggle"
+      aria-expanded={open}
+      data-layout-focus="mobile-nav-toggle"
+      onClick={onToggle}
+    />
+  );
 }
 
 export function Shell({ children, header, windowHost = installedWindowHost() }: {
@@ -95,32 +125,17 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
   const shellRef = useRef<HTMLDivElement>(null);
   const mobileNavRef = useRef<HTMLDialogElement>(null);
   const phoneToggleRef = useRef<HTMLButtonElement>(null);
-  const {
-    goalImportOpen, setGoalImportOpen, openGoalImport,
-    noteGoalImportClosed, closeMobileDrawerBeforeModal, noteSideMenuModalClosed,
-  } = useShellModalFocus(
-    mobileNavRef, phoneToggleRef, shellRef, drawerOpen, setDrawerOpen,
-  );
+  const modals = useShellModalFocus(mobileNavRef, phoneToggleRef, shellRef, drawerOpen, setDrawerOpen);
+  useGlobalFindShortcut(modals.findOpen, modals.openFind);
   const changeCollapsed = useCallback((next: boolean) => {
     setCompact(next);
     writePreference('shell:sidebar', String(next));
   }, []);
-  const phoneToggle = phone ? (
-    <IconButton
-      ref={phoneToggleRef}
-      icon={<Icon name="panel" />}
-      label={t('탐색 열기')}
-      variant="ghost"
-      size="sm"
-      className="shell-mobile-nav-toggle"
-      aria-expanded={drawerOpen}
-      data-layout-focus="mobile-nav-toggle"
-      onClick={() => setDrawerOpen(open => !open)}
-    />
-  ) : null;
+  const toggleDrawer = useCallback(() => setDrawerOpen(open => !open), []);
+  const phoneToggle = phone ? <PhoneNavToggle toggleRef={phoneToggleRef} open={drawerOpen} onToggle={toggleDrawer} /> : null;
   return (
     <UsagePanelProvider>
-      <SideMenuEngineProvider onBeforeModal={closeMobileDrawerBeforeModal} onModalClosed={noteSideMenuModalClosed}>
+      <SideMenuEngineProvider onBeforeModal={modals.closeMobileDrawerBeforeModal} onModalClosed={modals.noteSideMenuModalClosed}>
         <LayoutFocus mode={`${phone}:${compact}:${Boolean(windowMode)}`} resolve={navigationFocusTarget}>
           <RouterProvider navigate={navigate}>
             {/* usePress and Astryx Layer recognize their stylesheet IDs and do not inject inline copies under CSP. */}
@@ -136,7 +151,8 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
                     address={address}
                     compact={compact}
                     onCollapsedChange={changeCollapsed}
-                    onOpenGoalImport={openGoalImport}
+                    onOpenGoalImport={modals.openGoalImport}
+                    onOpenFind={modals.openFind}
                   />
                 )}
               >
@@ -152,21 +168,28 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
                   address={address}
                   isOpen={drawerOpen}
                   onOpenChange={setDrawerOpen}
-                  onOpenGoalImport={openGoalImport}
-                  onBeforeModal={closeMobileDrawerBeforeModal}
+                  onOpenGoalImport={modals.openGoalImport}
+                  onOpenFind={modals.openFind}
+                  onBeforeModal={modals.closeMobileDrawerBeforeModal}
                   dialogRef={mobileNavRef}
                 />
               )}
               {hasStore && (
                 <GoalImportDialog
                   project={address.project}
-                  isOpen={goalImportOpen}
-                  onOpenChange={setGoalImportOpen}
-                  onClosed={noteGoalImportClosed}
+                  isOpen={modals.goalImportOpen}
+                  onOpenChange={modals.setGoalImportOpen}
+                  onClosed={modals.noteGoalImportClosed}
                 />
               )}
+              <ShellCommandPalette
+                address={address}
+                isOpen={modals.findOpen}
+                onOpenChange={modals.setFindOpen}
+                onClosed={modals.noteFindClosed}
+              />
               <ClippedTooltip />
-              <ReloadDrawerGuard onBusy={closeMobileDrawerBeforeModal} />
+              <ReloadDrawerGuard onBusy={modals.closeMobileDrawerBeforeModal} />
             </div>
           </RouterProvider>
         </LayoutFocus>

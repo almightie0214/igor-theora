@@ -66,5 +66,13 @@
   "모아 보기": "Overview",
   "{0} 진행 중에는 {1} 동작을 실행할 수 없습니다.": "Cannot run {1} while {0} is in progress.",
   "메뉴": "Menu",
-  "사용량 자세히": "Usage details"
+  "사용량 자세히": "Usage details",
+  "찾기": "Find",
+  "찾기 (Ctrl+K)": "Find (Ctrl+K)",
+  "Goal 번호 · 제목, 화면, 동작 찾기": "Find Goal number · title, screen, action",
+  "다음 답이 필요한 것으로 이동": "Go to next needing an answer",
+  "새 Goal 대화 시작": "Start new Goal conversation",
+  "화면": "Screen",
+  "이동": "Move",
+  "열기": "Open"
 }

@@ -4,6 +4,7 @@ import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
 import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { IconButton } from '@astryxdesign/core/IconButton';
+import { Kbd } from '@astryxdesign/core/Kbd';
 import { MobileNav } from '@astryxdesign/core/MobileNav';
 import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
 import { Text } from '@astryxdesign/core/Text';
@@ -143,8 +144,8 @@ function SidebarProject({ address, onNavigate }: { address: Address; onNavigate?
   return <ConnectedSidebarProject address={address} onNavigate={onNavigate} />;
 }
 
-function SidebarActions({ address, compact, onNavigate, onOpenGoalImport }: {
-  address: Address; compact: boolean; onNavigate?: () => void; onOpenGoalImport?: () => void;
+function SidebarActions({ address, compact, onNavigate, onOpenGoalImport, onOpenFind }: {
+  address: Address; compact: boolean; onNavigate?: () => void; onOpenGoalImport?: () => void; onOpenFind?: () => void;
 }) {
   const hasStore = Boolean(useContext(ConsoleDataContext));
   const currentProject = useContext(CurrentProjectContext);
@@ -165,22 +166,49 @@ function SidebarActions({ address, compact, onNavigate, onOpenGoalImport }: {
           data-layout-focus="new-goal-chat"
           onClick={openNewChat}
         />
+        {onOpenFind && (
+          <IconButton
+            icon={<Icon name="search" />}
+            label={t('찾기 (Ctrl+K)')}
+            variant="ghost"
+            size="sm"
+            aria-keyshortcuts="Control+K"
+            data-layout-focus="command-palette"
+            onClick={onOpenFind}
+          />
+        )}
       </div>
     );
   }
   return (
-    <div className="shell-sidebar-actions">
-      <Button
-        variant="primary"
-        size="sm"
-        width="100%"
-        icon={<Icon name="plus" />}
-        label={t('새 Goal 대화')}
-        data-layout-focus="new-goal-chat"
-        onClick={openNewChat}
-      />
-      {hasStore && onOpenGoalImport && (
-        <SmallLabelButton data-layout-focus="goal-import" onPress={onOpenGoalImport}>{t('Goal 추가')}</SmallLabelButton>
+    <div className="shell-sidebar-actions-stack">
+      <div className="shell-sidebar-actions">
+        <Button
+          variant="primary"
+          size="sm"
+          width="100%"
+          icon={<Icon name="plus" />}
+          label={t('새 Goal 대화')}
+          data-layout-focus="new-goal-chat"
+          onClick={openNewChat}
+        />
+        {hasStore && onOpenGoalImport && (
+          <SmallLabelButton data-layout-focus="goal-import" onPress={onOpenGoalImport}>{t('Goal 추가')}</SmallLabelButton>
+        )}
+      </div>
+      {onOpenFind && (
+        <Button
+          variant="ghost"
+          size="sm"
+          width="100%"
+          className="shell-find-trigger"
+          icon={<Icon name="search" />}
+          label={t('찾기')}
+          aria-keyshortcuts="Control+K"
+          endContent={<span className="shell-find-shortcut" aria-hidden="true"><Kbd keys="Ctrl+K" /></span>}
+          data-layout-focus="command-palette"
+          onClick={onOpenFind}
+        />
       )}
     </div>
   );
@@ -362,8 +390,9 @@ function NavigationItems({ address, compact, onNavigate }: {
   );
 }
 
-export function SideNavigation({ address, compact, onCollapsedChange, onOpenGoalImport }: {
-  address: Address; compact: boolean; onCollapsedChange: (collapsed: boolean) => void; onOpenGoalImport?: () => void;
+export function SideNavigation({ address, compact, onCollapsedChange, onOpenGoalImport, onOpenFind }: {
+  address: Address; compact: boolean; onCollapsedChange: (collapsed: boolean) => void;
+  onOpenGoalImport?: () => void; onOpenFind?: () => void;
 }) {
   const collapsible = useMemo(
     () => ({ isCollapsed: compact, onCollapsedChange, hasButton: false }),
@@ -393,7 +422,7 @@ export function SideNavigation({ address, compact, onCollapsedChange, onOpenGoal
     <SideNav
       aria-label={t('탐색')}
       header={header}
-      topContent={<SidebarActions address={address} compact={compact} onOpenGoalImport={onOpenGoalImport} />}
+      topContent={<SidebarActions address={address} compact={compact} onOpenGoalImport={onOpenGoalImport} onOpenFind={onOpenFind} />}
       footer={<SideMenu address={address} compact={compact} />}
       collapsible={collapsible}
       resizable={SIDEBAR_RESIZABLE}
@@ -404,9 +433,9 @@ export function SideNavigation({ address, compact, onCollapsedChange, onOpenGoal
   );
 }
 
-export function MobileNavigation({ address, isOpen, onOpenChange, onOpenGoalImport, onBeforeModal, dialogRef }: {
+export function MobileNavigation({ address, isOpen, onOpenChange, onOpenGoalImport, onOpenFind, onBeforeModal, dialogRef }: {
   address: Address; isOpen: boolean; onOpenChange: (open: boolean) => void;
-  onOpenGoalImport?: () => void; onBeforeModal?: () => void; dialogRef?: Ref<HTMLDialogElement>;
+  onOpenGoalImport?: () => void; onOpenFind?: () => void; onBeforeModal?: () => void; dialogRef?: Ref<HTMLDialogElement>;
 }) {
   const close = () => onOpenChange(false);
   return (
@@ -421,7 +450,7 @@ export function MobileNavigation({ address, isOpen, onOpenChange, onOpenGoalImpo
     >
       <div className="shell-drawer-body">
         <SidebarProject address={address} onNavigate={close} />
-        <SidebarActions address={address} compact={false} onNavigate={close} onOpenGoalImport={onOpenGoalImport} />
+        <SidebarActions address={address} compact={false} onNavigate={close} onOpenGoalImport={onOpenGoalImport} onOpenFind={onOpenFind} />
         <NavigationItems address={address} compact={false} onNavigate={close} />
         {isOpen && <SidebarGoalList address={address} onNavigate={close} />}
         <div className="shell-drawer-footer">

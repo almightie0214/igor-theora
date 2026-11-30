@@ -12,7 +12,7 @@ import { readChatWidth, writeChatWidth } from './paneWidth';
 import { PROJECT_ORDER_KEY, goalOrderKey, readOrder, writeOrder } from './viewOrder';
 import { useRead } from './useRead';
 import { readConfirmed, unread } from './types';
-import type { DesignList, ReadState, SourceInfo, SourceReads, WorkspaceInput, WorkspaceModel } from './types';
+import type { DesignList, ReadState, SourceInfo, SourceReads, WorkspaceInput, WorkspaceModel, WorkspaceTarget } from './types';
 import { ComposeOwnerContext } from '../chat/compose/owner';
 
 const chatTables = ['design_chats', 'design_turns', 'design_drafts', 'runs', 'events', 'goals', 'tasks', 'projects'];
@@ -20,6 +20,7 @@ const emptyRead = unread<DesignList>();
 const emptyFinished: Readonly<Record<string, SourceReads>> = {};
 const emptyExpanded: ProjectExpandedMap = {};
 const noopSubscribe = () => () => {};
+const readNull = () => null;
 
 export type WorkspaceOrderSnapshot = {
   readonly projects: readonly string[];
@@ -84,6 +85,11 @@ function scopedFlags(input: WorkspaceInput, project: string, filtered: readonly 
   };
 }
 
+export type ActiveWorkspaceSelection = {
+  readonly url: string;
+  readonly target?: WorkspaceTarget;
+};
+
 class WorkspaceSummaryStore {
   private projects: readonly SourceInfo[];
   private registry: RegistryStatus;
@@ -99,8 +105,13 @@ class WorkspaceSummaryStore {
   private unsubscribe?: () => void;
   private finished: Readonly<Record<string, SourceReads>> = emptyFinished;
   private finishedListeners = new Set<() => void>();
+  private loadedInput?: WorkspaceInput;
+  private loadedFinished?: Readonly<Record<string, SourceReads>>;
+  private loadedModel?: WorkspaceModel;
   private finishedScopes = new Map<number, string>();
   private nextScopeId = 1;
+  private activeSelections = new Map<number, ActiveWorkspaceSelection>();
+  private nextSelectionId = 1;
   private scopeListeners = new Set<() => void>();
   private scopeKey = 'none';
   private savedExpanded: ProjectExpandedMap = readExpandedProjects();
@@ -216,6 +227,26 @@ class WorkspaceSummaryStore {
     this.finishedListeners.add(listener);
     return () => { this.finishedListeners.delete(listener); };
   };
+  subscribeLoaded = (listener: () => void) => {
+    const stopBase = this.subscribe(listener);
+    const stopFinished = this.subscribeFinished(listener);
+    return () => {
+      stopBase();
+      stopFinished();
+    };
+  };
+  getLoadedModel = () => {
+    const input = this.getInput();
+    if (this.loadedModel && this.loadedInput === input && this.loadedFinished === this.finished) {
+      return this.loadedModel;
+    }
+    this.loadedInput = input;
+    this.loadedFinished = this.finished;
+    this.loadedModel = Object.keys(this.finished).length === 0
+      ? this.model
+      : workspaceModel({ ...input, finished: this.finished });
+    return this.loadedModel;
+  };
   subscribeProjectExpanded = (listener: () => void) => {
     this.expandedListeners.add(listener);
     return () => { this.expandedListeners.delete(listener); };
@@ -277,6 +308,18 @@ class WorkspaceSummaryStore {
       if (!this.finishedScopes.delete(id)) return;
       this.updateScopeKey();
     };
+  }
+  registerActiveSelection(url: string, target?: WorkspaceTarget) {
+    const id = this.nextSelectionId++;
+    this.activeSelections.set(id, { url, target });
+    return () => { this.activeSelections.delete(id); };
+  }
+  getActiveSelection(url: string): ActiveWorkspaceSelection | null {
+    let matched: ActiveWorkspaceSelection | null = null;
+    for (const entry of this.activeSelections.values()) {
+      if (entry.url === url) matched = entry;
+    }
+    return matched;
   }
   setFinished(next: Readonly<Record<string, SourceReads>>) {
     const prevKeys = Object.keys(this.finished);
@@ -480,6 +523,16 @@ export function useWorkspaceSummary(project = '') {
   const summary = useSummaryStore();
   const read = useMemo(() => (project ? summary.selectModel(project) : summary.getModel), [summary, project]);
   return useSyncExternalStore(summary.subscribe, read, read);
+}
+/** Read-only all-project summary including already-loaded finished Goals, without starting reads. */
+export function useWorkspaceLoadedSummary(enabled = true): WorkspaceModel | null {
+  const summary = useContext(SummaryContext);
+  const active = enabled && Boolean(summary);
+  return useSyncExternalStore(
+    active ? summary!.subscribeLoaded : noopSubscribe,
+    active ? summary!.getLoadedModel : readNull,
+    active ? summary!.getLoadedModel : readNull,
+  );
 }
 export function useWorkspaceProjectExpanded() {
   const summary = useContext(SummaryContext);

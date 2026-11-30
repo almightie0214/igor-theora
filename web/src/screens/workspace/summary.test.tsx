@@ -9,7 +9,7 @@ import { Requests } from '../../data/test-helpers';
 import { ExecutionProvider } from '../detail/ExecutionControls';
 import { WorkspaceScreen } from './WorkspaceScreen';
 import { useChatDetail } from './details';
-import { WorkspaceSummaryProvider, useWorkspaceList, useWorkspaceSummary } from './summary';
+import { WorkspaceSummaryProvider, useOptionalWorkspaceSummaryStore, useWorkspaceList, useWorkspaceLoadedSummary, useWorkspaceSummary } from './summary';
 import { readFixture } from './test-harness';
 
 it('exposes loading, first failure, empty success, refresh, refresh failure and partial registry errors through both public hooks', async () => {
@@ -304,4 +304,89 @@ it('isolates same-id chat detail reads across source switches against reverse co
     data: { chat: { project: 'B', title: 'B Room' }, turns: [{ id: 2, answer: 'B latest answer' }], drafts: [{ id: 'g-b', revision: 3, ready: true }] },
   });
   expect(hook.result.current.error).toBeUndefined();
+});
+
+it('reads all-project summary and already-loaded finished Goals via useWorkspaceLoadedSummary without starting new reads', async () => {
+  const f = readFixture();
+  f.seed('A', { goals: [{ id: 'G-1', seq: 1, title: 'Alpha open', status: 'running' }], finished: { rev: 'r1', goals: 1 } });
+  f.seed('B', { goals: [{ id: 'G-2', seq: 2, title: 'Beta open', status: 'running' }], finished: { rev: 'r2', goals: 1 } });
+  const state: { current: ReturnType<typeof useWorkspaceLoadedSummary> } = { current: null };
+  function Probe({ enabled }: { enabled: boolean }) {
+    state.current = useWorkspaceLoadedSummary(enabled);
+    return null;
+  }
+  function ListScope() {
+    useWorkspaceList('A');
+    return null;
+  }
+
+  // Disabled hook returns null and starts no extra requests beyond SummarySync's /api/design.
+  const mounted = render(<f.SummaryWrapper><Probe enabled={false} /></f.SummaryWrapper>);
+  expect(state.current).toBeNull();
+  expect(f.requests.calls.map(call => call.path)).toEqual(['/api/design']);
+  await act(async () => f.requests.calls[0].reply({
+    projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }],
+    chats: [{ project: 'B', id: 5, title: 'Beta draft chat' }],
+  }));
+
+  // Enabling read-only loaded summary exposes both projects' Goals and chats without starting finished reads.
+  mounted.rerender(<f.SummaryWrapper><Probe enabled /></f.SummaryWrapper>);
+  expect(f.requests.calls.map(call => call.path)).toEqual(['/api/design']);
+  expect(state.current?.active.map(item => item.target)).toEqual([
+    { project: 'A', kind: 'goal', goal: 'G-1' },
+    { project: 'B', kind: 'goal', goal: 'G-2' },
+  ]);
+  expect(state.current?.designing.map(item => item.target)).toEqual([
+    { project: 'B', kind: 'chat', chat: 5 },
+  ]);
+
+  // Once a list consumer loads A's finished Goals, useWorkspaceLoadedSummary includes them too without reading B's.
+  mounted.rerender(<f.SummaryWrapper><Probe enabled /><ListScope /></f.SummaryWrapper>);
+  await waitFor(() => expect(f.requests.calls.filter(call => call.path.startsWith('/api/project-board?finished=1'))).toHaveLength(1));
+  await act(async () => {
+    f.requests.calls.find(call => call.path.startsWith('/api/project-board?finished=1'))!.reply({
+      goals: [{ id: 'G-9', seq: 9, title: 'Alpha done', status: 'done' }],
+    });
+    f.requests.calls.find(call => call.path.startsWith('/api/project-done?'))!.reply({
+      groups: [{ project: 'A', goal: 'G-9', activity_at: '2026-11-29T10:00:00Z' }],
+      page: 1, total: 1, projects: [{ id: 'A' }],
+    });
+  });
+  expect(state.current?.recent.map(item => item.target)).toEqual([
+    { project: 'A', kind: 'goal', goal: 'G-9' },
+  ]);
+  expect(f.requests.calls.every(call => !call.path.includes('project=B'))).toBe(true);
+});
+
+it('tracks active workspace selection per URL without notifying listeners or leaking stale entries', () => {
+  const f = readFixture();
+  const hook = renderHook(() => useOptionalWorkspaceSummaryStore(), { wrapper: f.SummaryWrapper });
+  const summary = hook.result.current!;
+  let notifications = 0;
+  const stop = summary.subscribe(() => { notifications++; });
+
+  expect(summary.getActiveSelection('http://localhost/?project=A')).toBeNull();
+  const clearList = summary.registerActiveSelection('http://localhost/?project=A', undefined);
+  expect(summary.getActiveSelection('http://localhost/?project=A')).toEqual({
+    url: 'http://localhost/?project=A',
+    target: undefined,
+  });
+
+  const clearGoal = summary.registerActiveSelection('http://localhost/?project=A', { project: 'A', kind: 'goal', goal: 'G-2' });
+  expect(summary.getActiveSelection('http://localhost/?project=A')).toEqual({
+    url: 'http://localhost/?project=A',
+    target: { project: 'A', kind: 'goal', goal: 'G-2' },
+  });
+  // Cleaning up an older registration must not wipe out the newer active registration.
+  clearList();
+  expect(summary.getActiveSelection('http://localhost/?project=A')).toEqual({
+    url: 'http://localhost/?project=A',
+    target: { project: 'A', kind: 'goal', goal: 'G-2' },
+  });
+  expect(summary.getActiveSelection('http://localhost/?project=B')).toBeNull();
+
+  clearGoal();
+  expect(summary.getActiveSelection('http://localhost/?project=A')).toBeNull();
+  expect(notifications).toBe(0);
+  stop();
 });
