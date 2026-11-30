@@ -330,6 +330,8 @@ func TestConfigWrites(t *testing.T) {
 		{"ShownModelsConfig", checkShownModelsConfig},
 		{"AssistantSave", checkAssistantSave},
 		{"FirstSave", checkFirstConfigSave},
+		{"SaveKeepsUnknownKeys", checkSaveKeepsUnknownKeys},
+		{"UnknownPairKeys", checkUnknownPairKeys},
 	} {
 		t.Run(tc.name, tc.run)
 	}

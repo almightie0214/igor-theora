@@ -216,7 +216,7 @@ Task가 2개 이상인 비비교 Goal에는 등록 때 `goal_review` 속성을 �
 - 키 그룹: `roles`(implementer·reviewer 필수, retro·checker·librarian 선택; provider·model·effort 필수), `models`, `limits`(shared_paths, max_parallel_tasks, compaction_percent, human_wait, no_progress_window, provider backoff), `tools.run_idle_timeout`, `cache`, `retro`, `judge`, `retrieval`, `assistant`.
 - 역할 사슬과 사용 모델 표는 HTTP·CLI provider를 함께 받는다. CLI 모델도 같은 창 규칙을 쓰며 목록·표에 없는 창은 사용 모델 표에 적는다. CLI provider에는 HTTP live 모델 목록을 묻지 않는다.
 - **모르는 키는 무시한다.** 엔진은 설정 파일 내용이 바뀐 뒤 처음 읽을 때 무시한 키를 엔진 로그에 한 번 남긴다. 기본값은 `config.Default` 하나다.
-- 저장은 temp+rename, revision은 원본 바이트 SHA-256이며 불일치는 409다. 다른 아는 키의 원문은 보존한다.
+- 저장은 temp+rename, revision은 원본 바이트 SHA-256이며 불일치는 409다. 저장은 바꾸는 자리만 원문 위에서 바꾸므로 바꾸지 않는 키와 모르는 키의 원문은 보존한다. 요청 값으로 다시 쓰는 역할 사슬과 모델 service tier는 provider+model·id로 항목을 짝지어 보존한다. 지운 항목의 것은 함께 사라진다.
 - 엔진은 wake마다 설정 바이트를 비교해 바뀌면 다음 run·admission부터 적용한다. 열린 run은 시작 snapshot으로 끝난다.
 
 ## 12. 역할

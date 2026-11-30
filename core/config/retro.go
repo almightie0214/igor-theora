@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -43,7 +42,11 @@ func SaveRetro(path string, retro Retro, revision string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	fields["retro"], err = json.Marshal(retro)
+	changes, err := memberChanges(map[string]any{"every": retro.Every, "at": retro.At})
+	if err != nil {
+		return "", err
+	}
+	fields["retro"], err = replaceConfigMembers(fields["retro"], changes)
 	if err != nil {
 		return "", err
 	}

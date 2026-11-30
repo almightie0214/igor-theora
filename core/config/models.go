@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -64,10 +65,12 @@ func SaveShownModels(path string, models Models, revision string) (string, error
 		}
 	}
 	models.Capabilities = selected
-	fields["models"], err = json.Marshal(models)
+	next, err := json.Marshal(models)
 	if err != nil {
 		return "", err
 	}
+	// The request carries no item lineage, so service tier members follow their id.
+	fields["models"] = keepUnknown(fields["models"], next, reflect.TypeOf(Models{}))
 	return writeConfig(path, rawConfig(fields))
 }
 

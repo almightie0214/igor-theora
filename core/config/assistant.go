@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -158,10 +159,17 @@ func SaveAssistantSettings(path string, name, mode string, folders []string, thr
 		next.Name = name
 		next.Mode, next.Folders, next.DetectThreshold = mode, slices.Clone(folders), threshold
 		return &next, nil
+	}, func(raw json.RawMessage, next *Assistant) (json.RawMessage, error) {
+		changes, err := memberChanges(map[string]any{"name": next.Name, "mode": next.Mode, "folders": next.Folders, "detect_threshold": next.DetectThreshold})
+		if err != nil {
+			return nil, err
+		}
+		return replaceConfigMembers(raw, changes)
 	}, after, revision)
 }
 
 func AddAssistantRule(path string, rule AssistantRule, revision *string) error {
+	added := false
 	return changeAssistant(path, func(a *Assistant) (*Assistant, error) {
 		if a == nil {
 			a = DefaultAssistant()
@@ -171,30 +179,88 @@ func AddAssistantRule(path string, rule AssistantRule, revision *string) error {
 		}
 		if slices.IndexFunc(a.Rules, func(r AssistantRule) bool { return assistantRuleEqual(r, rule) }) < 0 {
 			a.Rules = append(a.Rules, rule)
+			added = true
 		}
 		return a, nil
+	}, func(raw json.RawMessage, _ *Assistant) (json.RawMessage, error) {
+		if !added {
+			return raw, nil
+		}
+		item, err := json.Marshal(rule)
+		if err != nil {
+			return nil, err
+		}
+		return editAssistantRules(raw, func(items []json.RawMessage) ([]json.RawMessage, error) {
+			return append(items, item), nil
+		})
 	}, nil, revision)
 }
 
 func DeleteAssistantRule(path string, rule AssistantRule, revision *string) error {
+	index := -1
 	return changeAssistant(path, func(a *Assistant) (*Assistant, error) {
 		if a == nil {
 			a = DefaultAssistant()
 		}
-		i := slices.IndexFunc(a.Rules, func(r AssistantRule) bool { return assistantRuleEqual(r, rule) })
-		if i < 0 {
+		index = slices.IndexFunc(a.Rules, func(r AssistantRule) bool { return assistantRuleEqual(r, rule) })
+		if index < 0 {
 			return nil, fmt.Errorf("assistant rule not found")
 		}
-		a.Rules = slices.Delete(a.Rules, i, i+1)
+		a.Rules = slices.Delete(a.Rules, index, index+1)
 		return a, nil
+	}, func(raw json.RawMessage, _ *Assistant) (json.RawMessage, error) {
+		return editAssistantRules(raw, func(items []json.RawMessage) ([]json.RawMessage, error) {
+			if index >= len(items) {
+				return nil, fmt.Errorf("assistant rules changed while saving")
+			}
+			return slices.Delete(items, index, index+1), nil
+		})
 	}, nil, revision)
+}
+
+// editAssistantRules changes only the chosen items of the stored rules array so the others keep their bytes.
+func editAssistantRules(raw json.RawMessage, edit func([]json.RawMessage) ([]json.RawMessage, error)) (json.RawMessage, error) {
+	members, ok := decodeObjectMembers(raw)
+	if !ok {
+		return nil, fmt.Errorf("assistant must be a JSON object")
+	}
+	var items []json.RawMessage
+	if rules, found := lastMember(members, reflect.TypeOf(Assistant{}), "rules"); found {
+		if err := json.Unmarshal(rules, &items); err != nil {
+			return nil, err
+		}
+	}
+	items, err := edit(items)
+	if err != nil {
+		return nil, err
+	}
+	return replaceConfigMembers(raw, map[string]json.RawMessage{"rules": joinRaw('[', items, ']')})
 }
 
 func assistantRuleEqual(a, b AssistantRule) bool {
 	return a.Kind == b.Kind && a.Outside == b.Outside && a.Action == b.Action && slices.Equal(a.Target, b.Target)
 }
 
-func changeAssistant(path string, change func(*Assistant) (*Assistant, error), after func(*Assistant, *Assistant) error, revision *string) error {
+// nextAssistant applies change and returns the validated value with empty lists spelled as arrays.
+func nextAssistant(change func(*Assistant) (*Assistant, error), old *Assistant) (*Assistant, error) {
+	next, err := change(old)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateAssistant(next); err != nil {
+		return nil, err
+	}
+	if next.Folders == nil {
+		next.Folders = []string{}
+	}
+	if next.Rules == nil {
+		next.Rules = []AssistantRule{}
+	}
+	return next, nil
+}
+
+// A missing assistant object is written whole; an existing one is edited in place through edit.
+func changeAssistant(path string, change func(*Assistant) (*Assistant, error), edit func(json.RawMessage, *Assistant) (json.RawMessage, error), after func(*Assistant, *Assistant) error, revision *string) error {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
 	data, err := readConfigBytes(path)
@@ -212,20 +278,15 @@ func changeAssistant(path string, change func(*Assistant) (*Assistant, error), a
 	if err != nil {
 		return err
 	}
-	next, err := change(cfg.Assistant)
+	next, err := nextAssistant(change, cfg.Assistant)
 	if err != nil {
 		return err
 	}
-	if err := validateAssistant(next); err != nil {
-		return err
+	if raw := fields["assistant"]; raw != nil {
+		fields["assistant"], err = edit(raw, next)
+	} else {
+		fields["assistant"], err = json.Marshal(next)
 	}
-	if next.Folders == nil {
-		next.Folders = []string{}
-	}
-	if next.Rules == nil {
-		next.Rules = []AssistantRule{}
-	}
-	fields["assistant"], err = json.Marshal(next)
 	if err != nil {
 		return err
 	}
