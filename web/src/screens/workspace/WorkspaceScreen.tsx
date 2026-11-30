@@ -123,7 +123,7 @@ function WorkspaceContent({ address }: { address: Address }) {
 /** Target state outlives addresses: root, Goal, linked chat and Task share this area. */
 type AreaProps = { target: Target; address: Address; current: boolean; listVisible: boolean; projects: readonly ProjectPrefix[];
   item?: WorkspaceItem; chats?: readonly ChatSummary[] };
-function useAreaActivity({ address, current, listVisible }: AreaProps) {
+function useAreaActivity({ target, address, current, listVisible }: AreaProps) {
   const documentVisible = useDataSelector(state => state.visible);
   const initialPane = address.path?.startsWith('/design') ? 'chat' : 'progress';
   const [tab, setTab] = useState<{ url: string; pane: Pane }>({ url: address.url.href, pane: initialPane });
@@ -131,8 +131,9 @@ function useAreaActivity({ address, current, listVisible }: AreaProps) {
   const selectPane = (pane: Pane) => setTab({ url: address.url.href, pane });
   const wide = useMedia('(width >= 1100px)'), phone = useMedia('(width < 760px)');
   const displayed = current && !(phone && listVisible), demand = displayed && documentVisible;
-  const progressDisplayed = displayed && (wide || pane === 'progress');
-  return { pane, selectPane, demand, progressDisplayed, chatDemand: demand && (wide || pane === 'chat') };
+  const singleChat = target.kind === 'new';
+  const progressDisplayed = !singleChat && displayed && (wide || pane === 'progress');
+  return { pane, selectPane, demand, progressDisplayed, chatDemand: demand && (singleChat || wide || pane === 'chat') };
 }
 function areaChat(target: Target, chats: readonly ChatSummary[] = []) {
   return chats.find(chat => chat.project === target.project && (target.kind === 'chat' ? chat.id === target.chat
@@ -186,14 +187,15 @@ function WorkspaceArea(props: AreaProps) {
     setReplyRequest(prev => ({ id: (prev?.id ?? 0) + 1, questionSeq }));
   };
   const close = () => { navigate(href(target, address.project)); };
+  const chatPane = <ChatPane target={target} chat={chat} attention={attention}
+    detail={detail} goalTasks={goalTasks} active={chatDemand}
+    replyRequest={replyRequest} onChatBound={bindChat} onChatUnbound={unbindChat} />;
+  if (target.kind === 'new') return <div className="workspace-new-chat">{chatPane}</div>;
   const progress = target.kind === 'goal'
     ? <WorkspaceDetail address={address} visible={progressDisplayed} onClose={close}>
       {lifecycle => <ProgressPane target={target} projects={props.projects} item={item} detail={detail.data} goalTasks={goalTasks!}
         active={lifecycle.progressDemand} onChat={replyInChat} />}
     </WorkspaceDetail>
     : target.kind === 'notice' ? <Notices item={item} /> : <DraftPane target={target} detail={detail} />;
-  return <ResponsivePanes pane={pane} attention={attention} onPaneChange={selectPane} progress={progress}
-    chat={<ChatPane target={target} chat={chat} attention={attention}
-      detail={detail} goalTasks={goalTasks} active={chatDemand}
-      replyRequest={replyRequest} onChatBound={bindChat} onChatUnbound={unbindChat} />} />;
+  return <ResponsivePanes pane={pane} attention={attention} onPaneChange={selectPane} progress={progress} chat={chatPane} />;
 }
