@@ -65,6 +65,11 @@ function fixture(path = '/?project=A', width = 1440, options: { registry?: () =>
 }
 const progress = () => screen.getByRole('region', { name: 'Goal 진행' });
 const detail = () => screen.getByRole('region', { name: 'Task 상세' });
+const shellHeader = () => {
+  const node = document.querySelector<HTMLElement>('header.shell-header');
+  if (!node) throw new Error('Missing shell header bar');
+  return node;
+};
 async function visit(path: string) {
   await act(async () => { history.pushState({}, '', path); window.dispatchEvent(new PopStateEvent('popstate')); });
 }
@@ -145,7 +150,8 @@ it.each([
   expect(calls.some(call => call.path === `/api/task/G-1/T-3?project=${project}`)).toBe(true);
   expect(calls.some(call => call.path === `/api/goal/G-1?project=${project}`)).toBe(true);
   await close(user); expect(location.pathname).toBe('/goal/G-1');
-  expect(within(progress()).getByRole('heading', { name: `${project} Goal` })).toBeTruthy();
+  expect(progress()).toBeTruthy();
+  expect(within(shellHeader()).getByRole('heading', { name: `${project} Goal`, level: 1 })).toBeTruthy();
   expect(new URLSearchParams(location.search).get('project')).toBe(new URLSearchParams(query).get('project'));
 });
 
@@ -153,7 +159,9 @@ it('resolves an explicit linked chat before its source registry arrives without 
   const registry = deferred<Response>(), f = fixture('/design/8?project=A&source=B', 900, { registry: () => registry.promise });
   await screen.findByRole('heading', { name: /B conversation/ });
   await f.user.click(screen.getByRole('tab', { name: '진행' }));
-  const root = progress(); await within(root).findByRole('heading', { name: 'B Goal' });
+  const root = progress();
+  await within(shellHeader()).findByRole('heading', { name: 'B Goal', level: 1 });
+  expect(progress()).toBe(root);
   await act(async () => registry.resolve(Response.json({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] })));
   expect(progress()).toBe(root);
   expect(f.calls.filter(call => call.path.startsWith('/api/design/8')).map(call => [call.init.method ?? 'GET', call.path]))
@@ -254,7 +262,7 @@ it('keeps display separate from document demand, preserves header focus through 
   expect(screen.getByRole('tabpanel', { name: '대화' })).toBeTruthy();
   await user.keyboard('{ArrowLeft}'); expect(progress()).toBe(saved.root);
   await user.click(within(progress()).getByRole('link', { name: 'T-1' })); await screen.findByRole('heading', { name: 'A Task T-1' });
-  const root = detail(), header = screen.getByRole('button', { name: /^엔진 상태/ }); header.focus();
+  const root = detail(), header = within(shellHeader()).getByRole('button', { name: 'Goal 메뉴' }); header.focus();
   const count = f.calls.length;
   act(() => f.store.setVisible(false)); expect(detail()).toBe(root); expect(document.activeElement).toBe(header);
   act(() => {

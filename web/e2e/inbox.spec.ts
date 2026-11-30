@@ -6,6 +6,8 @@ test('opens the auxiliary inbox from the sidebar, navigates with keyboard and re
   const nav = page.getByRole('navigation', { name: '탐색', exact: true });
   await nav.getByRole('link', { name: /^받은편지함(?: \d+)?$/ }).click();
   await expect(page).toHaveURL(/\/inbox$/);
+  await expect(page.getByRole('banner').getByRole('heading', { name: '받은편지함', exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('button', { name: '받은편지함' })).toHaveCount(0);
   const inbox = page.getByRole('region', { name: '받은편지함', exact: true });
   await expect(inbox).toBeVisible();
   await expect(inbox.getByRole('heading', { name: '받은편지함', exact: true })).toBeVisible();

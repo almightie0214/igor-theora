@@ -12,7 +12,8 @@ test('workspace uses three live panes, a single Task expansion and an accessible
   await page.goto('/goal/G-1');
   await expect(page.getByRole('region', { name: 'Goal 목록', exact: true })).toBeVisible();
   const progress = page.getByRole('region', { name: 'Goal 진행', exact: true });
-  await expect(progress.getByRole('heading', { name: boardTitle, exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('heading', { name: boardTitle, exact: true })).toBeVisible();
+  await expect(progress).toBeVisible();
   await expect(page.getByRole('region', { name: 'Goal 대화', exact: true })).toBeVisible();
   await expect(page.getByRole('tablist', { name: 'Goal 작업 공간' })).toBeHidden();
   await expect(progress).toHaveAttribute('aria-busy', 'true');

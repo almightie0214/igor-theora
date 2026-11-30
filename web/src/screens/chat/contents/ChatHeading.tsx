@@ -1,4 +1,5 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import {
   Menu as AriaMenu, MenuItem, MenuTrigger, RouterProvider, Separator, Text,
 } from 'react-aria-components';
@@ -7,6 +8,7 @@ import { t } from '../../../app/language';
 import { useAddress, useNavigate } from '../../../app/navigation';
 import { useApi } from '../../../data';
 import { useProjectPrefix } from '../../../header/HeaderServices';
+import { HeaderBarPortal, useOptionalHeaderBarHost } from '../../../header/HeaderTools';
 import { Icon, IconButton, SmallLabelButton } from '../../../parts/controls';
 import { Callout, SurfacePopover } from '../../../parts/surfaces';
 import { useMedia } from '../../../shell/environment';
@@ -149,7 +151,7 @@ export type ChatHeadingProps = {
   profile?: Pick<AssistantProfile, 'name' | 'avatar'>;
 };
 
-function useChatHeadingController({ chat, project, active }: Pick<ChatHeadingProps, 'chat' | 'project' | 'active'>) {
+function useChatHeadingController({ chat, project, active, inHeaderBar }: Pick<ChatHeadingProps, 'chat' | 'project' | 'active'> & { inHeaderBar: boolean }) {
   const api = useApi(), toasts = useOptionalToasts();
   const address = useAddress(), navigate = useNavigate();
   const session = useContext(ChatSessionContext);
@@ -163,8 +165,9 @@ function useChatHeadingController({ chat, project, active }: Pick<ChatHeadingPro
   const scope = `${project}:${chat?.id ?? 0}`;
   if (prevActive !== active) {
     setPrevActive(active);
-    if (!active && menuOpen) setMenuOpen(false);
+    if (!active && !inHeaderBar && menuOpen) setMenuOpen(false);
   }
+  useLayoutEffect(() => () => { setMenuOpen(false); }, []);
 
   const actionSeq = useRef(0), compactPending = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -180,8 +183,8 @@ function useChatHeadingController({ chat, project, active }: Pick<ChatHeadingPro
   useEffect(() => {
     if (pending || !restoreFocusRef.current) return;
     restoreFocusRef.current = false;
-    if (active) triggerRef.current?.focus({ preventScroll: true });
-  }, [pending, active]);
+    if (active || inHeaderBar) triggerRef.current?.focus({ preventScroll: true });
+  }, [pending, active, inHeaderBar]);
 
   const usageOpen = usageFold.scope === scope && usageFold.open;
   const toggleUsage = () => setUsageFold({ scope, open: !usageOpen });
@@ -284,34 +287,105 @@ function RoomDraftTrigger({ drafts, project, chatId, writeText }: {
     project={project} chatId={resolvedChatId} writeText={writeText} registration={registration} />;
 }
 
-export function ChatHeading({ chat, drafts, project, attention, active, showDraftTrigger, writeText, profile }: ChatHeadingProps) {
-  const phone = useMedia('(width < 689px)'), narrow = useMedia('(width < 1000px)');
-  const ctrl = useChatHeadingController({ chat, project, active });
-  const composer = useOptionalComposer();
-  const resolvedProfile = profile ?? composer?.assistant;
-  const prefix = useProjectPrefix(project);
-  const title = chatDisplayTitle(chat, [{ id: project, prefix }]);
+function ChatHeaderBarView({
+  profile, phone, title, attention, menu, chat, goals, project, listProject, narrow, ctrl,
+}: {
+  profile?: ChatHeadingProps['profile'];
+  phone: boolean;
+  title: string;
+  attention?: boolean;
+  menu: ReactNode;
+  chat?: ContentsChat;
+  goals: readonly string[];
+  project: string;
+  listProject: string;
+  narrow: boolean;
+  ctrl: ReturnType<typeof useChatHeadingController>;
+}) {
   const hasChat = Boolean(chat && chat.id > 0);
-  const goals = registeredDraftGoals(drafts);
-  const draftsActive = activeDrafts(drafts);
-  const hasDraft = Boolean(showDraftTrigger && draftsActive.length > 0);
+  const showSub = (!phone && (hasChat || goals.length > 0)) || Boolean(ctrl.noticeText);
+  return <>
+    <HeaderBarPortal>
+      <AssistantIdentity profile={profile} photoOnly={phone} />
+      <span className="header-title" role="heading" aria-level={1} data-user="">
+        <ReadExpandButton className="chat-title" label={title} />
+      </span>
+      {attention && <span role="status">{t('답이 필요함')}</span>}
+      {menu && <div className="header-chat-actions">{menu}</div>}
+    </HeaderBarPortal>
+    {showSub && (
+      <div className="workspace-pane-head chat-heading-wrap">
+        <HeadingMeta chat={chat} goals={goals} project={project} listProject={listProject}
+          phone={phone} narrow={narrow} usageOpen={ctrl.usageOpen} onToggleUsage={ctrl.toggleUsage} />
+        {ctrl.noticeText && <Callout kind="error">{ctrl.noticeText}</Callout>}
+      </div>
+    )}
+    <ChatActionDialog pending={ctrl.pending} onClose={ctrl.closeDialog}
+      onDeleted={ctrl.handleDeleted} onWarning={ctrl.setWarning} />
+  </>;
+}
 
+function ChatInlineHeadingView({
+  profile, phone, title, attention, hasDraft, draftsActive, project, chat, writeText, menu, goals, listProject, narrow, ctrl,
+}: {
+  profile?: ChatHeadingProps['profile'];
+  phone: boolean;
+  title: string;
+  attention?: boolean;
+  hasDraft: boolean;
+  draftsActive: readonly ContentsDraft[];
+  project: string;
+  chat?: ContentsChat;
+  writeText?: ClipboardWriter;
+  menu: ReactNode;
+  goals: readonly string[];
+  listProject: string;
+  narrow: boolean;
+  ctrl: ReturnType<typeof useChatHeadingController>;
+}) {
   return <header className="workspace-pane-head chat-heading-wrap">
     <div className="chat-heading-main">
-      <AssistantIdentity profile={resolvedProfile} photoOnly={phone} />
+      <AssistantIdentity profile={profile} photoOnly={phone} />
       <h2 data-user=""><ReadExpandButton className="chat-title" label={title} /></h2>
       {attention && <span role="status">{t('답이 필요함')}</span>}
       {hasDraft && <RoomDraftTrigger drafts={draftsActive} project={project} chatId={chat?.id}
         writeText={writeText} />}
-      {hasChat && chat && <ChatActionsMenu chat={chat} title={title} goals={goals} project={project}
-        listProject={ctrl.address.project} phone={phone} menuOpen={active && ctrl.menuOpen}
-        onOpenChange={ctrl.setMenuOpen} triggerRef={ctrl.triggerRef} compactBusy={ctrl.compactBusy}
-        onAction={ctrl.handleAction} navigate={ctrl.navigate} />}
+      {menu}
     </div>
-    <HeadingMeta chat={chat} goals={goals} project={project} listProject={ctrl.address.project}
+    <HeadingMeta chat={chat} goals={goals} project={project} listProject={listProject}
       phone={phone} narrow={narrow} usageOpen={ctrl.usageOpen} onToggleUsage={ctrl.toggleUsage} />
     {ctrl.noticeText && <Callout kind="error">{ctrl.noticeText}</Callout>}
     <ChatActionDialog pending={ctrl.pending} onClose={ctrl.closeDialog}
       onDeleted={ctrl.handleDeleted} onWarning={ctrl.setWarning} />
   </header>;
+}
+
+export function ChatHeading({ chat, drafts, project, attention, active, showDraftTrigger, writeText, profile }: ChatHeadingProps) {
+  const phone = useMedia('(width < 689px)'), narrow = useMedia('(width < 1000px)');
+  const headerBarHost = useOptionalHeaderBarHost();
+  const inHeaderBar = Boolean(headerBarHost && !showDraftTrigger && !chat?.goal);
+  const ctrl = useChatHeadingController({ chat, project, active, inHeaderBar });
+  const composer = useOptionalComposer();
+  const resolvedProfile = profile ?? composer?.assistant;
+  const prefix = useProjectPrefix(project);
+  const title = chatDisplayTitle(chat, [{ id: project, prefix }]);
+  const goals = registeredDraftGoals(drafts);
+  const draftsActive = activeDrafts(drafts);
+  const menu = chat && chat.id > 0 ? (
+    <ChatActionsMenu chat={chat} title={title} goals={goals} project={project}
+      listProject={ctrl.address.project} phone={phone} menuOpen={(active || inHeaderBar) && ctrl.menuOpen}
+      onOpenChange={ctrl.setMenuOpen} triggerRef={ctrl.triggerRef} compactBusy={ctrl.compactBusy}
+      onAction={ctrl.handleAction} navigate={ctrl.navigate} />
+  ) : null;
+
+  if (inHeaderBar) {
+    return <ChatHeaderBarView profile={resolvedProfile} phone={phone} title={title} attention={attention}
+      menu={menu} chat={chat} goals={goals} project={project} listProject={ctrl.address.project}
+      narrow={narrow} ctrl={ctrl} />;
+  }
+
+  return <ChatInlineHeadingView profile={resolvedProfile} phone={phone} title={title} attention={attention}
+    hasDraft={Boolean(showDraftTrigger && draftsActive.length > 0)} draftsActive={draftsActive}
+    project={project} chat={chat} writeText={writeText} menu={menu} goals={goals}
+    listProject={ctrl.address.project} narrow={narrow} ctrl={ctrl} />;
 }

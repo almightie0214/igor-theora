@@ -208,21 +208,25 @@ it('shows identical engine state across header, project table, and project detai
       [{ rebuild: ready, state: 'stopped', parent_restart_required: true }, '엔진 꺼짐 · 엔진을 다시 켜야 합니다'],
     ];
     const baseEngine: EngineState = { state: 'running', restarting: false, parent_restart_required: false, error: '', projects: [{ path: projects[0].path, status: 'running' }] };
+    const nav = screen.getByRole('navigation', { name: '탐색' });
     const tableRow = document.querySelector<HTMLElement>('a[href="/tasks?project=A"]')?.closest<HTMLElement>('[role=row]');
     expect(tableRow).toBeTruthy();
     for (const [patch, label] of cases) {
       const next: EngineState = { ...baseEngine, ...patch };
       act(() => store.rows({ source: 'A', engine: next }));
-      const trigger = screen.getByRole('button', { name: `엔진 상태 · ${label}` });
+      const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const trigger = within(nav).getByRole('button', { name: new RegExp(`^${escaped}(?: · 연결된 계정 없음)?$`) });
       expect(trigger.textContent).toContain(label);
       expect(tableRow!.textContent).toContain(label);
       const detail = screen.getByRole('region', { name: 'Alpha' });
       expect(within(detail).getByText(label)).toBeTruthy();
       await user.click(trigger);
-      const hasToggle = screen.queryByRole('menuitem', { name: /엔진 켜기|엔진 끄기/ }) !== null;
+      const dialog = await screen.findByRole('dialog', { name: '메뉴' });
+      const hasToggle = within(dialog).queryByRole('button', { name: /엔진 켜기|엔진 끄기/ }) !== null;
       expect(hasToggle).toBe(!next.error);
-      if (next.error) expect(within(screen.getByRole('menu', { name: '엔진 제어' }).closest('.header-engine-popover') as HTMLElement).getByText('상태 확인 불가')).toBeTruthy();
+      if (next.error) expect(within(dialog).getAllByText('상태 확인 불가').length).toBeGreaterThan(0);
       await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull());
     }
   } finally {
     window.innerWidth = originalWidth; window.dispatchEvent(new Event('resize'));

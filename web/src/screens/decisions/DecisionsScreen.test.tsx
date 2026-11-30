@@ -175,8 +175,13 @@ it('opens single-source /decisions, marks Task active in navigation, and sorts f
   await waitFor(() => expect(decisionRowIds()).toHaveLength(8));
   expect(screen.getByText('정렬은 현재 페이지 안에만 적용됩니다.')).toBeTruthy();
 
-  await user.click(screen.getByRole('button', { name: /프로젝트$/ }));
-  expect(screen.queryByRole('option', { name: '전체 프로젝트' })).toBeNull();
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  const projectTrigger = within(nav).getByRole('button', { name: /^프로젝트 \(/ });
+  projectTrigger.focus();
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(projectTrigger.getAttribute('aria-expanded')).toBe('true'));
+  expect(screen.getByRole('menuitem', { name: 'Alpha' })).toBeTruthy();
+  expect(screen.queryByRole('menuitem', { name: '전체 프로젝트' })).toBeNull();
   await user.keyboard('{Escape}');
 
   const original = decisionRowIds();
@@ -341,9 +346,19 @@ it('retains rows and last-confirmed time on refresh error, updates on SSE tables
     f.setListOverride(null);
 
     if (rejected) act(() => { f.store.tables({ project: 'B', tables: ['decisions'] }); });
+    const nav = screen.getByRole('navigation', { name: '탐색' });
+    const selectProject = async (name: string) => {
+      const trigger = within(nav).getByRole('button', { name: /^프로젝트 \(/ });
+      trigger.focus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
+      const items = screen.getAllByRole('menuitem');
+      const index = items.findIndex(item => item.textContent?.includes(name));
+      expect(index).toBeGreaterThanOrEqual(0);
+      await user.keyboard(`${'{ArrowDown}'.repeat(index)}{Enter}`);
+    };
     const beforeSwitch = f.listReads().length;
-    await user.click(screen.getByRole('button', { name: /프로젝트$/ }));
-    await user.click(screen.getByRole('option', { name: 'Beta' }));
+    await selectProject('Beta');
     await waitFor(() => expect(decisionRowIds()).toEqual(['8']));
     await waitFor(() => expect(f.listReads()).toHaveLength(beforeSwitch + 1));
     const bParams = new URL(f.listReads().at(-1)!.path, 'http://fixture').searchParams;
@@ -361,8 +376,7 @@ it('retains rows and last-confirmed time on refresh error, updates on SSE tables
     expect(decisionRowIds()).toEqual(['8']);
     expect(screen.queryByRole('alert')).toBeNull();
     if (!rejected) {
-      await user.click(screen.getByRole('button', { name: /프로젝트$/ }));
-      await user.click(screen.getByRole('option', { name: 'Alpha' }));
+      await selectProject('Alpha');
       await waitFor(() => expect(decisionRowIds()).toHaveLength(8));
     }
   }

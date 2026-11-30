@@ -12,13 +12,14 @@ test('opens Goal progress detail in place, synchronizes keyboard tabs and raw, a
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/goal/${goal}`);
   const area = progress(page);
-  await expect(area.getByRole('heading', { name: goalTitle, exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('heading', { name: goalTitle, exact: true })).toBeVisible();
+  await expect(area).toBeVisible();
   const opener = area.getByRole('link', { name: 'T-1', exact: true });
   await opener.click();
   const frame = detail(page);
   await expect(frame.getByRole('heading', { name: taskTitle, exact: true })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe(taskPath);
-  await expect(area.getByRole('heading', { name: goalTitle, exact: true })).toBeHidden();
+  await expect(area).toBeHidden();
   await expect(page.getByRole('region', { name: 'Goal 목록', exact: true })).toBeVisible();
 
   const log = frame.getByRole('tab', { name: '로그', exact: true });
@@ -42,7 +43,8 @@ test('opens Goal progress detail in place, synchronizes keyboard tabs and raw, a
   await expect(frame.getByRole('button', { name: '원본 보기', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   await frame.getByRole('button', { name: '닫기', exact: true }).click();
-  await expect(area.getByRole('heading', { name: goalTitle, exact: true })).toBeVisible();
+  await expect(area).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('heading', { name: goalTitle, exact: true })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe(`/goal/${goal}`);
   await expect(opener).toBeFocused();
   await expect(frame).toBeHidden();
@@ -52,7 +54,8 @@ test('keeps Goal progress DOM, expansion and scroll through browser back and for
   await page.setViewportSize({ width: 1440, height: 620 });
   await page.goto(`/goal/${goal}`);
   const area = progress(page);
-  await expect(area.getByRole('heading', { name: goalTitle, exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('heading', { name: goalTitle, exact: true })).toBeVisible();
+  await expect(area).toBeVisible();
   const row = area.getByRole('button', { name: taskTitle, exact: true });
   await row.click(); await expect(area.getByRole('region', { name: '최근 로그' })).toBeVisible();
   await area.locator('summary:visible').filter({ hasText: '지시 보내기' }).click();
@@ -68,7 +71,8 @@ test('keeps Goal progress DOM, expansion and scroll through browser back and for
   await opener.click();
   await expect(detail(page).getByRole('heading', { name: taskTitle, exact: true })).toBeVisible();
   await page.goBack();
-  await expect(area.getByRole('heading', { name: goalTitle, exact: true })).toBeVisible();
+  await expect(area).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('heading', { name: goalTitle, exact: true })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe(`/goal/${goal}`);
   expect(await owner.evaluate(node => node.isConnected && node.checkVisibility())).toBe(true);
   expect(await owner.evaluate(node => (node as HTMLElement).scrollTop)).toBe(before);
@@ -84,14 +88,15 @@ test('preserves detail draft, open disclosure and scroll through pane arrows and
   await page.setViewportSize({ width: 900, height: 900 });
   await page.goto(`/goal/${goal}`);
   const area = progress(page);
-  await expect(area.getByRole('heading', { name: goalTitle, exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('heading', { name: goalTitle, exact: true })).toBeVisible();
+  await expect(area).toBeVisible();
   const progressTab = page.getByRole('tab', { name: '진행', exact: true });
   const chatTab = page.getByRole('tab', { name: '대화', exact: true });
   await progressTab.focus(); await page.keyboard.press('ArrowRight');
   await expect(chatTab).toBeFocused();
   await expect(chatTab).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tabpanel', { name: '대화', exact: true })).toBeVisible();
-  await expect(area.getByRole('heading', { name: goalTitle, exact: true })).toBeHidden();
+  await expect(area).toBeHidden();
   await page.keyboard.press('ArrowLeft');
   await expect(progressTab).toBeFocused();
   await area.getByRole('link', { name: 'T-1', exact: true }).click();
@@ -123,7 +128,8 @@ test('preserves detail draft, open disclosure and scroll through pane arrows and
   expect(await panel.evaluate(node => node.scrollTop)).toBe(before);
   expect(await summary.evaluate(node => (node.parentElement as HTMLDetailsElement).open)).toBe(true);
   await frame.getByRole('button', { name: '뒤로', exact: true }).click();
-  await expect(area.getByRole('heading', { name: goalTitle, exact: true })).toBeVisible();
+  await expect(area).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('heading', { name: goalTitle, exact: true })).toBeVisible();
   await page.getByRole('button', { name: '뒤로', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Goal 목록', exact: true })).toBeVisible();
 });

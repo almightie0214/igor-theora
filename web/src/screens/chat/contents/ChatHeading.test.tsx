@@ -5,7 +5,9 @@ import { applyLanguage } from '../../../app/language';
 import { deferred } from '../../chat-files/test-helpers';
 import { readFixture } from '../../workspace/test-harness';
 import { ConsoleDataProvider } from '../../../data';
+import { Header } from '../../../header/Header';
 import { HeaderServices } from '../../../header/HeaderServices';
+import { Shell } from '../../../shell/Shell';
 import { ChatHeading } from './ChatHeading';
 import type { ContentsChat, ContentsDraft } from './types';
 
@@ -446,4 +448,49 @@ it('restores focus to the chat menu trigger after modal inert cleanup with reque
     window.requestAnimationFrame = origRaf;
     window.cancelAnimationFrame = origCancelRaf;
   }
+});
+
+it('projects unlinked designing chat title and menu into Shell header bar while keeping Goal-linked chat heading inside chat pane', async () => {
+  const user = userEvent.setup();
+  const f = readFixture(async path => {
+    if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }] });
+    if (path === '/api/design') return Response.json({ chats: [], projects: [{ id: 'A' }, { id: 'B' }] });
+    if (path === '/api/quotas') return Response.json([]);
+    return Response.json({});
+  });
+  const unlinked: ContentsChat = { id: 7, project: 'B', title: '설계 중 대화 제목', uncached: 400, cached: 100, output: 50 };
+  const linked: ContentsChat = { id: 8, project: 'B', goal: 'g-1', goal_seq: 1, goal_title: '연결 Goal', title: 'G-1 · 연결 Goal' };
+
+  const view = render(
+    <ConsoleDataProvider store={f.store}>
+      <HeaderServices>
+        <Shell header={<Header />}>
+          <main><ChatHeading chat={unlinked} drafts={[]} project="B" attention={false} active /></main>
+        </Shell>
+      </HeaderServices>
+    </ConsoleDataProvider>,
+  );
+
+  const banner = within(screen.getByRole('banner'));
+  const main = within(screen.getByRole('main'));
+  expect(await banner.findByRole('heading', { name: '설계 중 대화 제목', level: 1 })).toBeTruthy();
+  const menuTrigger = banner.getByRole('button', { name: '대화 메뉴' });
+  expect(main.queryByRole('heading', { name: '설계 중 대화 제목' })).toBeNull();
+  expect(main.queryByRole('button', { name: '대화 메뉴' })).toBeNull();
+  await user.click(menuTrigger);
+  expect(screen.getByRole('menuitem', { name: '설정' })).toBeTruthy();
+  await user.keyboard('{Escape}');
+
+  view.rerender(
+    <ConsoleDataProvider store={f.store}>
+      <HeaderServices>
+        <Shell header={<Header />}>
+          <main><ChatHeading chat={linked} drafts={[]} project="B" attention={false} active showDraftTrigger /></main>
+        </Shell>
+      </HeaderServices>
+    </ConsoleDataProvider>,
+  );
+  expect(main.getByRole('heading', { name: 'G-1 · 연결 Goal' })).toBeTruthy();
+  expect(main.getByRole('button', { name: '대화 메뉴' })).toBeTruthy();
+  expect(banner.queryByRole('button', { name: '대화 메뉴' })).toBeNull();
 });

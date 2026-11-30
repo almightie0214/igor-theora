@@ -336,12 +336,15 @@ it('skips shell and hidden-screen commits on unrelated notices and updates only 
 
   render(<ConsoleDataProvider store={store}><ShellServices><HeaderServices><ProfiledShell /></HeaderServices></ShellServices></ConsoleDataProvider>);
   await flush();
-  await userEvent.setup().click(within(screen.getByRole('banner')).getByRole('button', { name: '사용량' }));
+  const user = userEvent.setup();
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  await user.click(within(nav).getByRole('button', { name: /엔진|상태 확인 불가/ }));
+  await user.click(within(await screen.findByRole('dialog', { name: '메뉴' })).getByRole('link', { name: '사용량 자세히' }));
   await screen.findByRole('heading', { name: 'Usage fixture' });
   await flush();
   reset();
 
-  // HeaderCounts and TaskNavItem track the selected project (A); unselected B counts and unrelated notices must not commit Header or Shell.
+  // HeaderCounts only mounts on list screens and TaskNavItem tracks the selected project (A); unselected B counts and unrelated notices must not commit Header or Shell.
   act(() => {
     store.rows({ source: 'B', tasks: [{ id: 'tb', goal: 'gb', title: 'Other', status: 'running' }], counts: { running: 4, blocked: 0, pending: 0, done: 0 } });
     store.tables({ project: 'B', tables: ['usage', 'decisions', 'task_edges'] });
@@ -364,14 +367,13 @@ it('skips shell and hidden-screen commits on unrelated notices and updates only 
     store.rows({ source: 'A', counts: { running: 2, blocked: 1, pending: 0, done: 3 } });
   });
   await flush();
-  expect(within(screen.getByRole('banner')).getByRole('link', { name: '완료 3' })).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Task · 실행 중 2' })).toBeTruthy();
-  expect(commits.header).toBeGreaterThan(0);
+  expect(commits.header).toBe(0);
   expect(commits.stage).toBe(0);
   expect(commits.hidden).toBe(0);
 
   // Collapsed rail attention badge updates without committing Header, stage, or hidden screens.
-  await userEvent.setup().click(screen.getByRole('button', { name: '사이드바 접기' }));
+  await user.click(screen.getByRole('button', { name: '사이드바 접기' }));
   await flush(); reset();
   act(() => { store.rows({ source: 'B', tasks: [{ id: 't1', goal: 'g1', status: 'blocked', human_questions: [{ seq: 1 }] }] }); });
   await flush();

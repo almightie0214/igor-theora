@@ -7,7 +7,7 @@ import { useAddress, useNavigate } from '../app/navigation';
 import { t } from '../app/language';
 import { ConsoleDataContext } from '../data';
 import { Icon } from '../parts/controls';
-import { AreaError, ErrorToasts, useOptionalToasts } from '../parts/surfaces';
+import { AreaError, Callout, ErrorToasts, useOptionalToasts } from '../parts/surfaces';
 import { GoalImportDialog } from '../screens/workspace/GoalImport';
 import { MobileNavigation, SideNavigation, navigationFocusTarget } from './Navigation';
 import { LayoutFocus, layoutTarget } from './LayoutFocus';
@@ -18,6 +18,7 @@ import type { WindowHost, WindowMode } from './window-host';
 import { WindowControls } from './WindowControls';
 import { ClippedTooltip } from './ClippedTooltip';
 import { SideMenuEngineProvider } from './SideMenu';
+import { useHeaderProjects } from '../header/HeaderServices';
 import { useOptionalReload } from '../header/ReloadBoundary';
 import { UsagePanelProvider } from '../screens/usage/UsagePanel';
 import astryxSlideStyles from './astryx-slide-rules.css?url&no-inline';
@@ -192,6 +193,11 @@ function ShellHeader({ header, phoneToggle, host, mode }: {
   );
 }
 
+function RegistryAreaError() {
+  const { error } = useHeaderProjects();
+  return error ? <div className="surface-area-error"><Callout kind="error">{error}</Callout></div> : null;
+}
+
 function ShellErrors({ path }: { path: string }) {
   const store = useContext(ConsoleDataContext);
   const toasts = useOptionalToasts();
@@ -201,6 +207,7 @@ function ShellErrors({ path }: { path: string }) {
   if (!store) return null;
   return (
     <>
+      <RegistryAreaError />
       <AreaError errors={store.api.errors} />
       {toasts && <ErrorToasts errors={store.api.errors} />}
     </>

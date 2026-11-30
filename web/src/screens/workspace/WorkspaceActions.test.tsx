@@ -141,3 +141,22 @@ it('does not assert open/zero or offer status-dependent actions while a Goal rea
   await act(async () => f.requests.calls.find(call => call.path === '/api/goal/g?project=B')!.reply({ error: 'offline' }, 500));
   expect(within(area).queryByText('열림')).toBeNull(); expect(within(area).queryByRole('progressbar')).toBeNull();
 });
+
+it('opens the same confirmation dialog from the direct start/pause button, posts once, and restores focus to that button on cancel', async () => {
+  const f = screenFixture(); f.mount();
+  await screen.findByRole('button', { name: 'B g t' });
+  const user = userEvent.setup();
+  const pauseBtn = screen.getByRole('button', { name: '일시정지' });
+  await user.click(pauseBtn);
+  const dialog = screen.getByRole('dialog', { name: '일시정지' });
+  await user.click(within(dialog).getByRole('button', { name: '취소' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(document.activeElement).toBe(pauseBtn);
+  expect(f.writes.calls).toHaveLength(0);
+
+  await user.click(pauseBtn);
+  await user.click(within(screen.getByRole('dialog', { name: '일시정지' })).getByRole('button', { name: '일시정지' }));
+  await waitFor(() => expect(f.writes.calls).toHaveLength(1));
+  expect(f.writes.calls[0].path).toBe('/execution?project=B');
+  expect(JSON.parse(String(f.writes.calls[0].init.body))).toMatchObject({ project: 'B', scope: 'goal', action: 'stop', expected_generation: 1 });
+});
