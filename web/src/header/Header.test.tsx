@@ -12,6 +12,7 @@ import { CompareScreen } from '../screens/compare/CompareScreen';
 import { ExecutionProvider } from '../screens/detail/ExecutionControls';
 import { ProjectsScreen } from '../screens/projects/ProjectsScreen';
 import { WorkspaceScreen } from '../screens/workspace/WorkspaceScreen';
+import workspaceRoute from '../screens/workspace/route';
 import { Shell } from '../shell/Shell';
 import { Header } from './Header';
 import { HeaderServices, useHeaderProjects, useProjectSelectionRevision } from './HeaderServices';
@@ -360,6 +361,103 @@ it('projects Goal number, title heading, status pill, start/pause and Goal menu 
   expect(progress.queryByRole('heading', { name: '헤더 승격 목표' })).toBeNull();
   expect(progress.queryByRole('button', { name: 'Goal 메뉴' })).toBeNull();
   expect(progress.getByRole('progressbar', { name: 'Goal 진행률' })).toBeTruthy();
+});
+
+it('keeps header-bar Goal execution errors and close results visible when progress pane is hidden by chat tab or Task detail', async () => {
+  const user = userEvent.setup();
+  const goalRow = { id: 'G-1', seq: 1, title: '피드백 가시 목표', status: 'running', done: 1, total: 2 };
+  const taskRow = {
+    id: 'T-1', goal: 'G-1', project: 'A', seq: 1, title: '첫 작업', status: 'running',
+    execution: { generation: 1, selected: true, active: true }, human_questions: [], pending_inputs: [],
+  };
+  let rejectMessage = '대화 탭 중 거절';
+
+  // 1. Narrow (< 1100px) on 대화 tab: progress pane is hidden/inert, yet header-bar execution rejection and close status remain visible.
+  window.innerWidth = 900; window.dispatchEvent(new Event('resize'));
+  history.replaceState({}, '', '/goal/G-1?project=A');
+  const first = fixture(async (path, init) => {
+    if (path.startsWith('/api/goal/G-1')) return Response.json({ ...goalRow, project: 'A', design: '', spec: '', tasks: [taskRow] });
+    if (path.startsWith('/api/design/')) return Response.json({ chat: { id: 7, project: 'A', goal: 'G-1', title: '목표 대화' }, drafts: [], turns: [] });
+    if (path.startsWith('/api/task/G-1/T-1')) return Response.json({ ...taskRow, spec: '' });
+    if (path.startsWith('/api/log/')) return Response.json([]);
+    if (path.startsWith('/execution') && init.method === 'POST') {
+      return Response.json({ project: 'A', accepted: false, error: rejectMessage, control: { available: true, generation: 1 } }, { status: 409 });
+    }
+    if (path.startsWith('/goal/close') && init.method === 'POST') {
+      return Response.json({ message: '목표가 닫혔습니다.' });
+    }
+    return Response.json({});
+  }, undefined, <RoutedApp routes={[workspaceRoute]} />);
+  act(() => {
+    first.store.rows({ source: 'A', goals: [goalRow], tasks: [taskRow], execution: { available: true, generation: 1 } });
+  });
+
+  const banner1 = within(document.querySelector<HTMLElement>('header.shell-header')!);
+  await banner1.findByRole('heading', { name: '피드백 가시 목표', level: 1 });
+  await user.click(screen.getByRole('tab', { name: '대화' }));
+  const hiddenProgress1 = document.querySelector<HTMLElement>('.workspace-progress')!;
+  expect(hiddenProgress1.closest('[hidden][inert]')).not.toBeNull();
+
+  await user.click(banner1.getByRole('button', { name: '일시정지' }));
+  const stopDialog1 = await screen.findByRole('dialog', { name: '일시정지' });
+  await user.click(within(stopDialog1).getByRole('button', { name: '일시정지' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '일시정지' })).toBeNull());
+  expect(first.calls.filter(call => call.path.startsWith('/execution') && call.init.method === 'POST')).toHaveLength(1);
+  const chatAlert = await screen.findByRole('alert');
+  expect(chatAlert.textContent).toContain('대화 탭 중 거절');
+  expect(chatAlert.closest('[hidden], [inert]')).toBeNull();
+  expect(chatAlert.closest('.header-notice-slot')).toBeTruthy();
+
+  await user.click(banner1.getByRole('button', { name: 'Goal 메뉴' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Goal 닫기' }));
+  const closeDialog = await screen.findByRole('dialog', { name: 'Goal 닫기' });
+  await user.click(within(closeDialog).getByRole('button', { name: 'Goal 닫기' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Goal 닫기' })).toBeNull());
+  expect(first.calls.filter(call => call.path.startsWith('/goal/close') && call.init.method === 'POST')).toHaveLength(1);
+  const closeStatus = await waitFor(() => {
+    const node = document.querySelector<HTMLElement>('.header-notice-slot [role="status"]');
+    if (!node) throw new Error('Missing header notice status');
+    return node;
+  });
+  expect(closeStatus.textContent).toContain('목표가 닫혔습니다.');
+  expect(closeStatus.closest('[hidden], [inert]')).toBeNull();
+  first.unmount();
+
+  // 2. Wide (1440px) with Task detail open: progress pane is hidden/inert behind detail, yet header-bar execution rejection stays visible.
+  window.innerWidth = 1440; window.dispatchEvent(new Event('resize'));
+  history.replaceState({}, '', '/goal/G-1?project=A');
+  rejectMessage = 'Task 상세 중 거절';
+  const second = fixture(async (path, init) => {
+    if (path.startsWith('/api/goal/G-1')) return Response.json({ ...goalRow, project: 'A', design: '', spec: '', tasks: [taskRow] });
+    if (path.startsWith('/api/design/')) return Response.json({ chat: { id: 7, project: 'A', goal: 'G-1', title: '목표 대화' }, drafts: [], turns: [] });
+    if (path.startsWith('/api/task/G-1/T-1')) return Response.json({ ...taskRow, spec: '' });
+    if (path.startsWith('/api/log/')) return Response.json([]);
+    if (path.startsWith('/execution') && init.method === 'POST') {
+      return Response.json({ project: 'A', accepted: false, error: rejectMessage, control: { available: true, generation: 1 } }, { status: 409 });
+    }
+    return Response.json({});
+  }, undefined, <RoutedApp routes={[workspaceRoute]} />);
+  act(() => {
+    second.store.rows({ source: 'A', goals: [goalRow], tasks: [taskRow], execution: { available: true, generation: 1 } });
+  });
+
+  const banner2 = within(document.querySelector<HTMLElement>('header.shell-header')!);
+  await banner2.findByRole('heading', { name: '피드백 가시 목표', level: 1 });
+  const progressArea = screen.getByRole('region', { name: 'Goal 진행' });
+  await user.click(within(progressArea).getByRole('link', { name: 'T-1' }));
+  await screen.findByRole('region', { name: 'Task 상세' });
+  expect(document.querySelector<HTMLElement>('.workspace-progress')!.closest('[hidden][inert]')).not.toBeNull();
+
+  await user.click(banner2.getByRole('button', { name: '일시정지' }));
+  const stopDialog2 = await screen.findByRole('dialog', { name: '일시정지' });
+  await user.click(within(stopDialog2).getByRole('button', { name: '일시정지' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '일시정지' })).toBeNull());
+  expect(second.calls.filter(call => call.path.startsWith('/execution') && call.init.method === 'POST')).toHaveLength(1);
+  const detailAlert = await screen.findByRole('alert');
+  expect(detailAlert.textContent).toContain('Task 상세 중 거절');
+  expect(detailAlert.closest('[hidden], [inert]')).toBeNull();
+  expect(detailAlert.closest('.header-notice-slot')).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Task 상세' })).toBeTruthy();
 });
 
 it('shows registry error as area error below the header bar and clears it on recovery', async () => {

@@ -142,12 +142,3 @@ export function GoalActionDialog({ state, target, goal, goalCode }: {
     {!current && <Callout kind="warning">{t('대상을 찾을 수 없습니다.')}</Callout>}
   </ModalDialog>;
 }
-
-export function GoalActions(props: GoalActionProps) {
-  const state = useGoalActions(props);
-  return <>
-    <GoalActionControls state={state} />
-    <GoalActionFeedback state={state} />
-    <GoalActionDialog state={state} target={props.target} goal={props.goal} goalCode={props.label} />
-  </>;
-}

@@ -2,9 +2,13 @@ import { useState } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { useAddress } from '../../app/navigation';
+import { useApi } from '../../data';
 import { base } from '../../data/test-helpers';
+import { Actions, ActionsContext } from '../../header/actions';
+import { SideMenu, SideMenuEngineProvider } from '../../shell/SideMenu';
+import { UsagePanelProvider } from '../usage/UsagePanel';
 import { ThemeEditor } from './ThemeEditor';
-import { ThemeMenu } from './ThemeList';
 import { ThemeSettings } from './settings';
 import { inline, memoryStorage, mountTheme, root } from './test-helpers';
 import { hsvOf } from './calc/colors';
@@ -429,7 +433,33 @@ it('reopens invalid palette on built-in Save and blocks touch outside close befo
   expect(within(reopenedHue).getByText('0~360 정수를 입력하세요.')).toBeTruthy();
 });
 
-it('restores saved preview, keeps ThemeMenu open, and reverts color drafts when switch fails', async () => {
+function SideMenuThemeHarness() {
+  const api = useApi();
+  const address = useAddress();
+  const [actions] = useState(() => new Actions(api));
+  return (
+    <ActionsContext value={actions}>
+      <UsagePanelProvider>
+        <SideMenuEngineProvider>
+          <nav aria-label="탐색">
+            <SideMenu address={address} compact={false} />
+          </nav>
+          <ThemeSettings />
+        </SideMenuEngineProvider>
+      </UsagePanelProvider>
+    </ActionsContext>
+  );
+}
+
+async function openSideThemeMenu(user: ReturnType<typeof userEvent.setup>) {
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  await user.click(within(nav).getByRole('button', { name: /엔진|상태 확인 불가/ }));
+  const menu = await screen.findByRole('dialog', { name: '메뉴' });
+  await user.click(within(menu).getByRole('button', { name: /^테마/ }));
+  return menu;
+}
+
+it('restores saved preview, keeps SideMenu open, and reverts color drafts when switch fails', async () => {
   const user = userEvent.setup();
   const initial: CustomTheme = { id: 'custom-7', name: '실패 복원', base: 'light', scheme: 'light', vars: { '--p-primary-bg': '#123456' } };
   const baseStore = savedStorage(initial);
@@ -442,11 +472,7 @@ it('restores saved preview, keeps ThemeMenu open, and reverts color drafts when 
       baseStore.setItem(key, value);
     },
   };
-  function Harness() {
-    const [open, setOpen] = useState(false);
-    return <><ThemeMenu isOpen={open} onOpenChange={setOpen} /><ThemeSettings /></>;
-  }
-  mountTheme(<Harness />, storage);
+  mountTheme(<SideMenuThemeHarness />, storage);
   const pressCard = (card: Element, keepFocus?: Element) => {
     fireEvent.pointerDown(card, { button: 0, pointerId: 1, pointerType: 'mouse' });
     fireEvent.pointerUp(card, { button: 0, pointerId: 1, pointerType: 'mouse' });
@@ -468,10 +494,9 @@ it('restores saved preview, keeps ThemeMenu open, and reverts color drafts when 
   expect(nameInput.value).toBe('실패 복원');
   expect(screen.getByRole('alert').textContent).toContain('disk full');
 
-  // Name flush failure triggered from header ThemeMenu restores light preview, keeps ThemeMenu open,
-  // and exposes the save failure reason + retry button inside the modal menu.
-  await user.click(screen.getByRole('button', { name: '테마' }));
-  const menu = await screen.findByRole('dialog', { name: '테마' });
+  // Name flush failure triggered from SideMenu theme subview restores light preview, keeps SideMenu open,
+  // and exposes the save failure reason + retry button inside the menu dialog.
+  const menu = await openSideThemeMenu(user);
   const menuDark = within(menu).getByRole('button', { name: '기본 다크' });
   fireEvent.change(nameInput, { target: { value: '메뉴 실패 이름' } });
   await user.hover(menuDark);
@@ -479,10 +504,11 @@ it('restores saved preview, keeps ThemeMenu open, and reverts color drafts when 
   await user.click(menuDark);
   expect(root().dataset.palette).toBe('light');
   expect(root().dataset.scheme).toBe('light');
-  expect(screen.getByRole('dialog', { name: '테마' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: '메뉴' })).toBeTruthy();
   expect(within(menu).getByRole('alert').textContent).toContain('disk full');
   expect(within(menu).getByRole('button', { name: '다시 시도' })).toBeTruthy();
   await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull());
 
   // HSV flush failure restores saved theme and reverts the ColorControls input to saved hue.
   const p1 = await openPalette();
@@ -518,22 +544,21 @@ it('restores saved preview, keeps ThemeMenu open, and reverts color drafts when 
   await user.click(screen.getByRole('button', { name: '다시 시도' }));
   expect(screen.queryByRole('alert')).toBeNull();
 
-  // Direct theme-switch storage failure in ThemeMenu restores preview and keeps menu open.
+  // Direct theme-switch storage failure in SideMenu restores preview and keeps menu open without retry.
   failMode = 'theme';
-  await user.click(screen.getByRole('button', { name: '테마' }));
-  const menu2 = await screen.findByRole('dialog', { name: '테마' });
+  const menu2 = await openSideThemeMenu(user);
   const menuDark2 = within(menu2).getByRole('button', { name: '기본 다크' });
   await user.hover(menuDark2);
   expect(root().dataset.palette).toBe('dark');
   await user.click(menuDark2);
   expect(root().dataset.palette).toBe('light');
   expect(root().dataset.scheme).toBe('light');
-  expect(screen.getByRole('dialog', { name: '테마' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: '메뉴' })).toBeTruthy();
   expect(within(menu2).getByRole('alert').textContent).toContain('disk full');
   expect(within(menu2).queryByRole('button', { name: '다시 시도' })).toBeNull();
 });
 
-it('blocks switch after blur-induced custom save failure on real click and shows retry inside modal ThemeMenu', async () => {
+it('blocks switch after blur-induced custom save failure on real click and shows retry inside SideMenu', async () => {
   const user = userEvent.setup();
   const initial: CustomTheme = { id: 'custom-8', name: '클릭 실패', base: 'light', scheme: 'light', vars: { '--p-primary-bg': '#123456' } };
   const baseStore = savedStorage(initial);
@@ -546,11 +571,7 @@ it('blocks switch after blur-induced custom save failure on real click and shows
       baseStore.setItem(key, value);
     },
   };
-  function Harness() {
-    const [open, setOpen] = useState(false);
-    return <><ThemeMenu isOpen={open} onOpenChange={setOpen} /><ThemeSettings /></>;
-  }
-  mountTheme(<Harness />, storage);
+  mountTheme(<SideMenuThemeHarness />, storage);
 
   // Real click on another ThemeCard while editing 이름: blur fails customThemes while theme write would succeed.
   const nameInput = screen.getByRole('textbox', { name: '이름' }) as HTMLInputElement;
@@ -585,16 +606,15 @@ it('blocks switch after blur-induced custom save failure on real click and shows
   expect((JSON.parse(storage.data.get('customThemes')!) as CustomTheme[])[0].vars['--p-primary-bg']).toBe('#654321');
   expect(screen.queryAllByRole('alert')).toEqual([]);
 
-  // Real click on header ThemeMenu trigger after editing 이름 blurs & fails customThemes; modal menu must show error + retry.
+  // Real click on SideMenu trigger after editing 이름 blurs & fails customThemes; SideMenu theme subview must show error + retry.
   await user.clear(nameInput); await user.type(nameInput, '메뉴 재시도 이름');
   failMode = 'custom';
-  await user.click(screen.getByRole('button', { name: '테마' }));
-  const menu = await screen.findByRole('dialog', { name: '테마' });
+  const menu = await openSideThemeMenu(user);
   const menuDark = within(menu).getByRole('button', { name: '기본 다크' });
   await user.click(menuDark);
   expect(storage.data.get('theme')).toBe('custom-8');
   expect(root().dataset.palette).toBe('light');
-  expect(screen.getByRole('dialog', { name: '테마' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: '메뉴' })).toBeTruthy();
   expect(within(menu).getByRole('alert').textContent).toContain('QuotaExceededError');
   failMode = 'none';
   await user.click(within(menu).getByRole('button', { name: '다시 시도' }));
@@ -603,5 +623,5 @@ it('blocks switch after blur-induced custom save failure on real click and shows
   await user.click(menuDark);
   expect(storage.data.get('theme')).toBe('dark');
   expect(root().dataset.palette).toBe('dark');
-  expect(screen.queryByRole('dialog', { name: '테마' })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull());
 });

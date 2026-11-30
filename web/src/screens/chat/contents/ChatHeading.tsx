@@ -8,7 +8,7 @@ import { t } from '../../../app/language';
 import { useAddress, useNavigate } from '../../../app/navigation';
 import { useApi } from '../../../data';
 import { useProjectPrefix } from '../../../header/HeaderServices';
-import { HeaderBarPortal, useOptionalHeaderBarHost } from '../../../header/HeaderTools';
+import { HeaderBarPortal, HeaderNoticePortal, useOptionalHeaderBarHost } from '../../../header/HeaderTools';
 import { Icon, IconButton, SmallLabelButton } from '../../../parts/controls';
 import { Callout, SurfacePopover } from '../../../parts/surfaces';
 import { useMedia } from '../../../shell/environment';
@@ -303,7 +303,7 @@ function ChatHeaderBarView({
   ctrl: ReturnType<typeof useChatHeadingController>;
 }) {
   const hasChat = Boolean(chat && chat.id > 0);
-  const showSub = (!phone && (hasChat || goals.length > 0)) || Boolean(ctrl.noticeText);
+  const showSub = !phone && (hasChat || goals.length > 0);
   return <>
     <HeaderBarPortal>
       <AssistantIdentity profile={profile} photoOnly={phone} />
@@ -313,11 +313,11 @@ function ChatHeaderBarView({
       {attention && <span role="status">{t('답이 필요함')}</span>}
       {menu && <div className="header-chat-actions">{menu}</div>}
     </HeaderBarPortal>
+    {ctrl.noticeText && <HeaderNoticePortal><Callout kind="error">{ctrl.noticeText}</Callout></HeaderNoticePortal>}
     {showSub && (
       <div className="workspace-pane-head chat-heading-wrap">
         <HeadingMeta chat={chat} goals={goals} project={project} listProject={listProject}
           phone={phone} narrow={narrow} usageOpen={ctrl.usageOpen} onToggleUsage={ctrl.toggleUsage} />
-        {ctrl.noticeText && <Callout kind="error">{ctrl.noticeText}</Callout>}
       </div>
     )}
     <ChatActionDialog pending={ctrl.pending} onClose={ctrl.closeDialog}

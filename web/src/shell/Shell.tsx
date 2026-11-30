@@ -19,6 +19,7 @@ import { WindowControls } from './WindowControls';
 import { ClippedTooltip } from './ClippedTooltip';
 import { SideMenuEngineProvider } from './SideMenu';
 import { useHeaderProjects } from '../header/HeaderServices';
+import { HeaderNoticeSlot } from '../header/HeaderTools';
 import { useOptionalReload } from '../header/ReloadBoundary';
 import { UsagePanelProvider } from '../screens/usage/UsagePanel';
 import astryxSlideStyles from './astryx-slide-rules.css?url&no-inline';
@@ -141,6 +142,7 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
               >
                 <div className="shell-workspace">
                   <ShellHeader header={header} phoneToggle={phoneToggle} host={windowHost} mode={windowMode} />
+                  <HeaderNoticeSlot />
                   <ShellErrors path={address.url.pathname + address.url.search} />
                   <div className="shell-stage">{children}</div>
                 </div>

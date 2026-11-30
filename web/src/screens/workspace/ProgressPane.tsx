@@ -4,7 +4,7 @@ import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { t } from '../../app/language';
 import { useDataSelector } from '../../data';
 import type { Row } from '../../data';
-import { HeaderBarPortal, useOptionalHeaderBarHost } from '../../header/HeaderTools';
+import { HeaderBarPortal, HeaderNoticePortal, useOptionalHeaderBarHost } from '../../header/HeaderTools';
 import { Icon } from '../../parts/controls';
 import { goalLabel } from '../board/model';
 import type { ProjectPrefix } from '../board/model';
@@ -96,10 +96,14 @@ export function ProgressPane({ target, projects, item, detail, goalTasks, onChat
   const view = goalView(target, head, item);
   const label = goalLabel({ project: target.project, id: target.goal, seq: view.seq }, projects);
   const actions = useGoalActions({ target, goal: read.data, compare: head?.compare === true, label, status: view.status, tasks });
+  const inHeaderBar = Boolean(headerBarHost);
+  const hasActionFeedback = Boolean(actions.view.execution_error || (actions.result.owner === actions.owner && actions.result.text));
   return <section className="workspace-progress" aria-label={t('Goal 진행')} aria-busy={read.loading}>
-    <GoalHeaderContent label={label} view={view} loading={read.loading} actions={actions} inHeaderBar={Boolean(headerBarHost)} />
+    <GoalHeaderContent label={label} view={view} loading={read.loading} actions={actions} inHeaderBar={inHeaderBar} />
+    {inHeaderBar
+      ? hasActionFeedback && <HeaderNoticePortal><GoalActionFeedback state={actions} /></HeaderNoticePortal>
+      : <GoalActionFeedback state={actions} />}
     <GoalProgressCount view={view} />
-    <GoalActionFeedback state={actions} />
     <GoalReadError goalTasks={goalTasks} />
     <Questions owner={targetKey(target)} tasks={tasks} detail={detail} onChat={onChat} />
     <TaskList owner={targetKey(target)} tasks={tasks} project={target.project} goal={target.goal} projects={projects} active={active} />
