@@ -18,6 +18,7 @@ const emptyRead = unread<DesignList>();
 const emptyFinished: Readonly<Record<string, SourceReads>> = {};
 const emptyExpanded: ProjectExpandedMap = {};
 const noopSubscribe = () => () => {};
+const readNull = () => null;
 
 function sameRead<T>(a: ReadState<T>, b: ReadState<T>) {
   return a === b || (a.phase === b.phase && a.fresh === b.fresh && a.confirmed === b.confirmed
@@ -86,6 +87,9 @@ class WorkspaceSummaryStore {
   private unsubscribe?: () => void;
   private finished: Readonly<Record<string, SourceReads>> = emptyFinished;
   private finishedListeners = new Set<() => void>();
+  private loadedInput?: WorkspaceInput;
+  private loadedFinished?: Readonly<Record<string, SourceReads>>;
+  private loadedModel?: WorkspaceModel;
   private finishedScopes = new Map<number, string>();
   private nextScopeId = 1;
   private scopeListeners = new Set<() => void>();
@@ -198,6 +202,26 @@ class WorkspaceSummaryStore {
   subscribeFinished = (listener: () => void) => {
     this.finishedListeners.add(listener);
     return () => { this.finishedListeners.delete(listener); };
+  };
+  subscribeLoaded = (listener: () => void) => {
+    const stopBase = this.subscribe(listener);
+    const stopFinished = this.subscribeFinished(listener);
+    return () => {
+      stopBase();
+      stopFinished();
+    };
+  };
+  getLoadedModel = () => {
+    const input = this.getInput();
+    if (this.loadedModel && this.loadedInput === input && this.loadedFinished === this.finished) {
+      return this.loadedModel;
+    }
+    this.loadedInput = input;
+    this.loadedFinished = this.finished;
+    this.loadedModel = Object.keys(this.finished).length === 0
+      ? this.model
+      : workspaceModel({ ...input, finished: this.finished });
+    return this.loadedModel;
   };
   subscribeProjectExpanded = (listener: () => void) => {
     this.expandedListeners.add(listener);
@@ -437,6 +461,16 @@ export function useWorkspaceSummary(project = '') {
   const summary = useSummaryStore();
   const read = useMemo(() => (project ? summary.selectModel(project) : summary.getModel), [summary, project]);
   return useSyncExternalStore(summary.subscribe, read, read);
+}
+/** Read-only all-project summary including already-loaded finished Goals, without starting reads. */
+export function useWorkspaceLoadedSummary(enabled = true): WorkspaceModel | null {
+  const summary = useContext(SummaryContext);
+  const active = enabled && Boolean(summary);
+  return useSyncExternalStore(
+    active ? summary!.subscribeLoaded : noopSubscribe,
+    active ? summary!.getLoadedModel : readNull,
+    active ? summary!.getLoadedModel : readNull,
+  );
 }
 export function useWorkspaceProjectExpanded() {
   const summary = useContext(SummaryContext);
