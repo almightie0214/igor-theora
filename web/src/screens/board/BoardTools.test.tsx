@@ -131,7 +131,6 @@ it('links Task screen tabs across board, history, decisions and from=* details w
     },
   });
 
-  const banner = within(screen.getByRole('banner'));
   const nav = within(screen.getByRole('navigation', { name: '탐색' }));
   const tabs = () => within(screen.getByRole('navigation', { name: 'Task' }));
 
