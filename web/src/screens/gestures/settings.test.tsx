@@ -112,3 +112,26 @@ it('reports corrupt local storage without overwriting merely on visiting', () =>
   localStorage.setItem('theora.gestures.browser', '{'); mount();
   expect(screen.getByRole('alert').textContent).toContain('기본값'); expect(localStorage.getItem('theora.gestures.browser')).toBe('{');
 });
+
+it('binds Task · 보드 and Task · 이력 by their updated names and navigates to /tasks and /done', async () => {
+  mount();
+  const user = userEvent.setup();
+
+  await user.click(button('매핑 추가'));
+  await user.click(button('아래쪽 방향 추가')); await user.click(button('오른쪽 방향 추가'));
+  await choose('Task · 보드');
+  await user.click(button('확정'));
+  expect(screen.getByText('Task · 보드')).toBeTruthy();
+
+  await user.click(button('매핑 추가'));
+  await user.click(button('위쪽 방향 추가')); await user.click(button('오른쪽 방향 추가'));
+  await choose('Task · 이력');
+  await user.click(button('확정'));
+  expect(screen.getByText('Task · 이력')).toBeTruthy();
+
+  await act(async () => stroke(screen.getByRole('heading', { name: '조합' }), 'DR'));
+  expect(location.pathname).toBe('/tasks');
+
+  await act(async () => stroke(screen.getByRole('heading', { name: 'Tasks' }), 'UR'));
+  expect(location.pathname).toBe('/done');
+});

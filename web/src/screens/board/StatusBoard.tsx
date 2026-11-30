@@ -10,7 +10,7 @@ import { readPreference, writePreference } from '../../shell/environment';
 import { useProjectSelectionRevision } from '../../header/HeaderServices';
 import { goalKey, taskKey, taskLabel, taskStatus } from './model';
 import type { BoardTask, Project } from './model';
-import { GoalCell, ProgressCell, RowActions, RunningChips, TaskCell } from './TaskCells';
+import { GoalCell, ProgressCell, ProjectCell, RowActions, RunningChips, TaskCell } from './TaskCells';
 import type { BoardRow } from './TaskCells';
 import { GoalFilter } from './GoalFilter';
 import type { GoalFilterProps } from './GoalFilter';
@@ -33,6 +33,7 @@ const projectKey = (id: string) => encodeURIComponent(JSON.stringify(['project',
 const rowKey = (task: BoardTask) => encodeURIComponent(taskKey(task));
 const defaultSort = { column: 'goal', direction: 'ascending' } as const;
 const savedColumns = ['goal', 'stage'] as const;
+const savedAllProjectColumns = ['project', 'goal', 'stage'] as const;
 const GoalFilterContext = createContext<GoalFilterProps | null>(null);
 const StatusDataTable = memo(function StatusDataTable({ scopeRevision: _scopeRevision, ...props }: DataTableProps<RowSlot> & { scopeRevision: number }) {
   void _scopeRevision;
@@ -42,6 +43,9 @@ const StatusDataTable = memo(function StatusDataTable({ scopeRevision: _scopeRev
 function GoalFilterSlot() {
   const props = useContext(GoalFilterContext);
   return props ? <GoalFilter {...props} /> : null;
+}
+function SlotProjectCell({ slot }: { slot: RowSlot }) {
+  return <ProjectCell task={useBoardRow(slot)} />;
 }
 function SlotGoalCell({ slot }: { slot: RowSlot }) {
   return <GoalCell task={useBoardRow(slot)} />;
@@ -64,7 +68,7 @@ function toTableRow(task: BoardRow, prefixByProject: ReadonlyMap<string, string>
   const sortGoal = `${prefixByProject.get(task.project) || 'G'}-${String(task.goal_seq ?? 0).padStart(12, '0')}`;
   return {
     id,
-    value: { key: id, sortGoal, sortSeq: task.seq ?? 0, initial: task },
+    value: { key: id, sortProject: task.project_name || task.project, sortGoal, sortSeq: task.seq ?? 0, initial: task },
     textValue: rowTextValue(task),
   };
 }
@@ -158,7 +162,8 @@ export function StatusBoard(props: StatusBoardProps) {
     {selection.bar}
     {groupExec.resultNode}
     {grouping && <div className="board-chips"><RunningChips tasks={filtered.filter(task => ['running', 'paused'].includes(taskStatus(task)))} value={chip} onChange={onChip} /></div>}
-    <StatusDataTable scopeRevision={scopeRevision} widthKey="board" room="task" saved={savedColumns} label={t('Task 보드')} columns={columns} items={items}
+    <StatusDataTable scopeRevision={scopeRevision} widthKey="board" room="task"
+      saved={address.project ? savedColumns : savedAllProjectColumns} label={t('Task 보드')} columns={columns} items={items}
       collapsedKeys={collapsed} onCollapsedChange={changeFolds} rowText={rowStore.rowText}
       selectionMode={selection.active ? 'multiple' : 'single'} selectionBehavior={selection.active ? 'toggle' : 'replace'}
       selectedKeys={selection.active ? selection.selectedKeys : singleSelected}
@@ -170,8 +175,13 @@ export function StatusBoard(props: StatusBoardProps) {
 
 function useBoardColumns({ address, onOpen }: StatusBoardProps): TableColumn<RowSlot>[] {
   const listHref = boardHref(address, address.boardView ?? 'status');
+  const allProjects = !address.project;
   return useMemo(() => [
-    { id: 'goal', label: 'Goal', minWidth: 140, width: 230, kind: 'meta',
+    ...(allProjects ? [{
+      id: 'project', label: t('프로젝트'), minWidth: 100, width: 140, maxWidth: 140, kind: 'meta' as const,
+      sortValue: (slot: RowSlot) => slot.sortProject, render: (slot: RowSlot) => <SlotProjectCell slot={slot} />,
+    }] : []),
+    { id: 'goal', label: 'Goal', minWidth: 140, width: 230, maxWidth: 230, kind: 'meta',
       sortValue: slot => slot.sortGoal, headerActions: <GoalFilterSlot />,
       render: slot => <SlotGoalCell slot={slot} /> },
     { id: 'task', label: 'Task', minWidth: 160, kind: 'title', rowHeader: true,
@@ -180,7 +190,7 @@ function useBoardColumns({ address, onOpen }: StatusBoardProps): TableColumn<Row
       render: slot => <SlotProgressCell slot={slot} /> },
     { id: 'actions', label: t('동작'), minWidth: 80, kind: 'actions',
       render: slot => <SlotRowActions slot={slot} onOpen={onOpen} /> },
-  ], [listHref, onOpen]);
+  ], [allProjects, listHref, onOpen]);
 }
 
 function statusGroups(

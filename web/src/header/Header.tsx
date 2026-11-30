@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent } from 'react';
+import { Tab, TabList } from '@astryxdesign/core/TabList';
 import { t } from '../app/language';
-import { useAddress, useNavigate } from '../app/navigation';
-import type { Address } from '../app/address';
+import { isCurrentTabClick, useAddress, useNavigate } from '../app/navigation';
+import type { Address, ListScreen } from '../app/address';
 import { TextInput } from '../parts/controls';
 import { LayoutFocus, layoutTarget } from '../shell/LayoutFocus';
 import type { LayoutFocusSnapshot } from '../shell/LayoutFocus';
@@ -10,6 +12,47 @@ import { HeaderCounts } from './HeaderCounts';
 import { HeaderBarSlot, HeaderToolSlot, useHeaderBarClaimed } from './HeaderTools';
 import { HeaderSearch } from './HeaderFilters';
 import { PortalSlot, PreservedFocus } from './slots';
+
+function listTabHref(target: ListScreen, address: Address): string {
+  const params = new URLSearchParams();
+  if (address.project) params.set('project', address.project);
+  if (address.search) params.set('q', address.search);
+  return `/${target}${params.size ? `?${params}` : ''}`;
+}
+
+function HeaderListTabs({ address }: { address: Address }) {
+  const navigate = useNavigate();
+  if (!address.list) return null;
+  const tabs: readonly { id: ListScreen; label: string; href: string }[] = [
+    { id: 'tasks', label: t('보드'), href: listTabHref('tasks', address) },
+    { id: 'done', label: t('이력'), href: listTabHref('done', address) },
+    { id: 'decisions', label: t('결정'), href: listTabHref('decisions', address) },
+  ];
+  const follow = (to: string) => (event: ReactMouseEvent) => {
+    if (!isCurrentTabClick(event)) return;
+    event.preventDefault();
+    navigate(to);
+  };
+  return (
+    <TabList
+      className="header-list-tabs"
+      aria-label="Task"
+      size="sm"
+      value={address.list}
+      onChange={() => {}}
+    >
+      {tabs.map(tab => (
+        <Tab
+          key={tab.id}
+          value={tab.id}
+          label={tab.label}
+          href={tab.href}
+          onClick={follow(tab.href)}
+        />
+      ))}
+    </TabList>
+  );
+}
 
 function title(address: Address) {
   if (address.path === '/' && !address.query.has('view') || address.path?.startsWith('/goal/') || address.taskId && !address.list) return 'Goal';
@@ -68,6 +111,7 @@ export function Header() {
         <div className="header-bar" ref={root} data-reload-clean>
           <HeaderBarSlot />
           {!customBar && <span className="header-title" role="heading" aria-level={1}>{title(address)}</span>}
+          {!customBar && address.list && <HeaderListTabs address={address} />}
           <HeaderToolSlot name="create" />
           <HeaderToolSlot name="tools" />
           {!customBar && address.list && (

@@ -11,7 +11,13 @@ function row(id: string, extra: Partial<BoardRow> = {}): BoardRow {
 }
 
 function slot(task: BoardRow, sortGoal = 'AL-000000000001'): RowSlot {
-  return { key: `${task.project}/${task.goal}/${task.id}`, sortGoal, sortSeq: task.seq ?? 0, initial: task };
+  return {
+    key: `${task.project}/${task.goal}/${task.id}`,
+    sortProject: task.project_name || task.project,
+    sortGoal,
+    sortSeq: task.seq ?? 0,
+    initial: task,
+  };
 }
 
 function group(structuralKey: string, slots: RowSlot[]): StructuralGroup {
@@ -61,12 +67,14 @@ describe('sameStructuralItems', () => {
     const inPlace = [group('ko|대기|2|0||true', [slot(a), slot(row('b', { seq: 2, title: 'Renamed B', hint: 'stage' }))])];
     const reordered = [group('ko|대기|2|0||true', [slot(b), slot(a)])];
     const sortChanged = [group('ko|대기|2|0||true', [slot(a), slot(row('b', { seq: 99 }))])];
+    const projectSortChanged = [group('ko|대기|2|0||true', [slot(a), slot(row('b', { seq: 2, project_name: 'Beta' }))])];
     const countChanged = [group('ko|대기|1|0||true', [slot(a)])];
     const groupMetaChanged = [group('ko|대기|2|1||true', [slot(a), slot(b)])];
 
     expect(sameStructuralItems(base, inPlace)).toBe(true);
     expect(sameStructuralItems(base, reordered)).toBe(false);
     expect(sameStructuralItems(base, sortChanged)).toBe(false);
+    expect(sameStructuralItems(base, projectSortChanged)).toBe(false);
     expect(sameStructuralItems(base, countChanged)).toBe(false);
     expect(sameStructuralItems(base, groupMetaChanged)).toBe(false);
   });

@@ -5,7 +5,11 @@ test('fixture board opens and closes detail, restores its row, and filters Goals
   const table = page.getByRole('grid', { name: 'Task 보드' });
   const row = table.getByRole('row').filter({ has: page.locator('[data-board-key]') }).first();
   await expect(row).toBeVisible(); const title = await row.locator('.board-task a').innerText();
-  await expect(page.getByRole('banner').getByRole('heading', { name: 'Task 보드', exact: true })).toBeVisible();
+  const banner = page.getByRole('banner');
+  await expect(banner.getByRole('heading', { name: 'Task 보드', exact: true })).toBeVisible();
+  const taskTabs = banner.getByRole('navigation', { name: 'Task', exact: true });
+  await expect(taskTabs.getByRole('link', { name: '보드', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(table.locator('th[data-column="project"]')).toBeVisible();
   await row.click();
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
   await expect(table).toBeVisible();
@@ -54,7 +58,7 @@ test.describe('touch board', () => {
       await expect(page.getByRole('button', { name: '검색', exact: true })).toBeVisible();
       await page.getByRole('button', { name: '보드 보기 · 상태별', exact: true }).tap();
       await expect(page.getByRole('menuitemradio', { name: '상태별' })).toHaveAttribute('aria-checked', 'true');
-      const group = page.getByRole('menuitemcheckbox', { name: '프로젝트로 묶기' });
+      const group = page.getByRole('menuitemcheckbox', { name: '프로젝트별' });
       await group.tap(); await expect(group).toHaveAttribute('aria-checked', 'true'); await group.tap();
       await page.getByRole('menuitemradio', { name: '그래프' }).focus();
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -66,7 +70,7 @@ test.describe('touch board', () => {
   test('keeps heading and required controls reachable with longer translated labels on touch', async ({ page }) => {
     await page.route('**/static/lang.js', route => route.fulfill({ contentType: 'text/javascript', body: `
       export const langCode = 'en'; export const languages = [];
-      const labels = {'Task 보드':'Task board','보드 보기':'Board view','상태별':'Tasks grouped by current status',
+      const labels = {'Task 보드':'Task board','보드':'Board','이력':'History','결정':'Decisions','보드 보기':'Board view','상태별':'Tasks grouped by current status',
         'Goal별':'Tasks grouped by Goal','그래프':'Dependency graph','검색':'Search','탐색 열기':'Open navigation'};
       export const t = (id, ...args) => (labels[id] || id).replace(/\\{(\\d+)\\}/g, (_, n) => String(args[Number(n)]));
     ` }));

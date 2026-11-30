@@ -23,6 +23,7 @@ test('opens completed history, expands a Goal and reads completion and merge met
     return url.pathname === '/events' && url.search === '';
   });
   await page.goto('/done');
+  await expect(page.getByRole('banner').getByRole('navigation', { name: 'Task', exact: true }).getByRole('link', { name: '이력', exact: true })).toHaveAttribute('aria-current', 'true');
   await expect(page.getByRole('main').getByRole('heading', { name: '작업 이력', exact: true })).toBeVisible();
   await expect(page.getByText('1–1 / 1 Goal')).toBeVisible();
   // Wait for the initial SSE base snapshot to commit before switching views so a late base revalidation does not shift the table during hover.
@@ -80,6 +81,7 @@ test('opens Task detail beside the history list, toggles close on re-click, and 
   await expect(grid).toBeVisible();
   await expect(taskRow).toHaveAttribute('aria-selected', 'true');
   await expect.poll(() => new URL(page.url()).searchParams.get('from')).toBe('done');
+  await expect(page.getByRole('banner').getByRole('navigation', { name: 'Task', exact: true }).getByRole('link', { name: '이력', exact: true })).toHaveAttribute('aria-current', 'true');
 
   // Reloading direct from=done detail keeps both the history list and Task detail.
   await page.reload();

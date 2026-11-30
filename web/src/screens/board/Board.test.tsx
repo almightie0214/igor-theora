@@ -43,7 +43,7 @@ it.each([false, true])('keeps a single global filter/input/zero-count selection 
   const user = userEvent.setup(); const a = task('a', { goal_title: 'Alpha Goal', goal_seq: 7 });
   const b = task('b', { project: 'B', goal_title: 'Beta Goal', goal_seq: 9 });
   const f = fixture([a], { path: '/tasks', beta: [b] }); const table = await screen.findByRole('grid');
-  if (grouped) await user.click(screen.getByRole('button', { name: '프로젝트로 묶기' }));
+  if (grouped) await user.click(screen.getByRole('button', { name: '프로젝트별' }));
   const trigger = screen.getByRole('button', { name: 'Goal 필터' }); await user.click(trigger);
   const input = screen.getByRole('combobox', { name: 'Goal 필터 값 찾기' });
   await user.type(input, 'Beta'); await user.keyboard('{ArrowDown}{Enter}');
@@ -65,7 +65,7 @@ it.each([false, true])('keeps a single global filter/input/zero-count selection 
 it('retains an open unselected filter when its last source row completes', async () => {
   const user = userEvent.setup(); const a = task('a', { goal_title: 'Alpha Goal' }), b = task('b', { project: 'B', goal_title: 'Beta Goal' });
   const f = fixture([a], { path: '/tasks', beta: [b] }); await screen.findByRole('grid');
-  await user.click(screen.getByRole('button', { name: '프로젝트로 묶기' }));
+  await user.click(screen.getByRole('button', { name: '프로젝트별' }));
   await user.click(screen.getByRole('button', { name: 'Goal 필터' })); const input = screen.getByRole('combobox');
   await user.type(input, 'Alpha');
   act(() => f.store.rows({ source: 'A', tasks: [{ ...a, status: 'done' }] }));
@@ -252,7 +252,7 @@ it.each(['same', 'next', 'empty', 'outside'] as const)('hands focus from a disap
 });
 it('persists project folds but keeps state folds through project hide/show and SSE without persisting them', async () => {
   const f = fixture(undefined, { path: '/tasks' }), user = userEvent.setup(); await screen.findByRole('grid');
-  await user.click(screen.getByRole('button', { name: '프로젝트로 묶기' }));
+  await user.click(screen.getByRole('button', { name: '프로젝트별' }));
   const table = grid(); await user.click(screen.getByRole('button', { name: '막힘 1' }));
   const project = screen.getByRole('button', { name: /Alpha 5/ }); await user.click(project);
   expect(ids()).toEqual([]); expect(localStorage.getItem('boardProjectFolds')).toBe('["A"]'); expect(grid()).toBe(table);
@@ -267,7 +267,7 @@ it('uses the selected platform language for progress and action labels', async (
 });
 it('keeps registry names authoritative across unrelated SSE rows for project bands, row and action names', async () => {
   const a = task('one', { project_name: 'Stale row', execution: {} }), f = fixture([a], { path: '/tasks' });
-  const user = userEvent.setup(); await screen.findByRole('grid'); await user.click(screen.getByRole('button', { name: '프로젝트로 묶기' }));
+  const user = userEvent.setup(); await screen.findByRole('grid'); await user.click(screen.getByRole('button', { name: '프로젝트별' }));
   await act(async () => f.setProjects([{ id: 'A', name: 'New name' }, { id: 'B', name: 'Beta' }]));
   await screen.findByRole('button', { name: /New name 1/ });
   expect(screen.getByRole('button', { name: /New name.*Task one.*시작$/ })).toBeTruthy();
@@ -377,4 +377,41 @@ it('uses /api/projects prefix across status board, Goal filter, Goal board, and 
   expect(await screen.findByText('WM-7 | Column Goal')).toBeTruthy();
   act(() => f.setProjects([{ id: 'A', name: 'Alpha', prefix: 'NW' }, { id: 'B', name: 'Beta', prefix: 'AW' }]));
   expect(await screen.findByText('NW-7 | Column Goal')).toBeTruthy();
+});
+
+it('shows a project column on status and Goal boards only when viewing all projects', async () => {
+  const user = userEvent.setup();
+  const alpha = task('a1', { project: 'A', goal: 'G-7', goal_seq: 7, goal_title: 'Alpha Goal', title: 'Alpha Task', execution: {} });
+  const beta = task('b1', { project: 'B', goal: 'G-9', goal_seq: 9, goal_title: 'Beta Goal', title: 'Beta Task', execution: {} });
+  const f = fixture([alpha], { path: '/tasks?view=status', beta: [beta] });
+  act(() => {
+    f.store.rows({ source: 'A', goals: [{ id: 'G-7', seq: 7, title: 'Alpha Goal', status: 'open', total: 1, done: 0 }] });
+    f.store.rows({ source: 'B', goals: [{ id: 'G-9', seq: 9, title: 'Beta Goal', status: 'open', total: 1, done: 0 }] });
+  });
+
+  // All projects: StatusBoard has 프로젝트 column with project names.
+  await screen.findByRole('grid', { name: 'Task 보드' });
+  expect(within(grid()).getByRole('columnheader', { name: /^프로젝트/ })).toBeTruthy();
+  const alphaRow = screen.getByRole('link', { name: 'Alpha Task' }).closest('tr')!;
+  const betaRow = screen.getByRole('link', { name: 'Beta Task' }).closest('tr')!;
+  expect(alphaRow.querySelector('[data-column="project"]')?.textContent).toBe('Alpha');
+  expect(betaRow.querySelector('[data-column="project"]')?.textContent).toBe('Beta');
+
+  // All projects: GoalBoard also has 프로젝트 column on both Goal header and Task rows.
+  await user.click(screen.getByRole('radio', { name: 'Goal별' }));
+  const goalGrid = await screen.findByRole('grid', { name: 'Goal별' });
+  expect(within(goalGrid).getByRole('columnheader', { name: /^프로젝트/ })).toBeTruthy();
+  expect(within(goalGrid).getByRole('link', { name: 'Beta Task' }).closest('tr')?.querySelector('[data-column="project"]')?.textContent).toBe('Beta');
+
+  // Single project: 프로젝트 column disappears on both GoalBoard and StatusBoard.
+  await act(async () => {
+    history.pushState({}, '', '/tasks?project=A&view=goals');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  const scopedGoalGrid = await screen.findByRole('grid', { name: 'Goal별' });
+  expect(within(scopedGoalGrid).queryByRole('columnheader', { name: /^프로젝트/ })).toBeNull();
+
+  await user.click(screen.getByRole('radio', { name: '상태별' }));
+  await screen.findByRole('grid', { name: 'Task 보드' });
+  expect(within(grid()).queryByRole('columnheader', { name: /^프로젝트/ })).toBeNull();
 });

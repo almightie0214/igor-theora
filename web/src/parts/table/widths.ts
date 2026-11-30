@@ -1,4 +1,5 @@
-export type WidthColumn = { id: string; label: string; minWidth: number; width?: number };
+// maxWidth caps only initial auto-fit from measured content (default 320); headers, saved widths, and manual resize are uncapped.
+export type WidthColumn = { id: string; label: string; minWidth: number; width?: number; maxWidth?: number };
 export type WidthConfig = {
   widthKey: string;
   columns: readonly WidthColumn[];
@@ -35,7 +36,7 @@ export function fitWidths(config: WidthConfig, area: number, saved: Widths = {},
   const ids = config.columns.filter(column => column.id !== config.room);
   const floor = (column: WidthColumn) => Math.max(column.minWidth, heads[column.id] || 0);
   const values = Object.fromEntries(ids.map(column => [column.id, saved[column.id] ?? Math.max(
-    floor(column), content[column.id] > 0 ? Math.min(320, Math.ceil(content[column.id])) : column.width ?? floor(column),
+    floor(column), content[column.id] > 0 ? Math.min(column.maxWidth ?? 320, Math.ceil(content[column.id])) : column.width ?? floor(column),
   )]));
   const roomMin = Math.max(floor(columnOf(config, config.room)), saved[config.room] || 0);
   const spare = ids.filter(column => saved[column.id] === undefined)

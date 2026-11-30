@@ -5,6 +5,7 @@ import type { BoardRow } from './TaskCells';
 
 export type RowSlot = {
   readonly key: string;
+  readonly sortProject: string;
   readonly sortGoal: string;
   readonly sortSeq: number;
   readonly initial: BoardRow;
@@ -82,7 +83,10 @@ export function useBoardRow(slot: RowSlot): BoardRow {
 }
 
 function sameRow(a: TableRow<RowSlot>, b: TableRow<RowSlot>) {
-  return a.id === b.id && a.value.sortGoal === b.value.sortGoal && a.value.sortSeq === b.value.sortSeq;
+  return a.id === b.id
+    && a.value.sortProject === b.value.sortProject
+    && a.value.sortGoal === b.value.sortGoal
+    && a.value.sortSeq === b.value.sortSeq;
 }
 
 function sameGroup(a: StructuralGroup, b: StructuralGroup) {

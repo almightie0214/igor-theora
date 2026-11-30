@@ -18,7 +18,7 @@ import { boardHref, boardTaskHref } from '../addresses';
 import { useBoardRowEvents } from '../rowEvents';
 import { goalKey, goalLabel, taskHint, taskKey, taskLabel, taskStatus } from '../model';
 import type { BoardGoal } from '../model';
-import { boardRows, RowActions } from '../TaskCells';
+import { boardRows, ProjectCell, RowActions } from '../TaskCells';
 import type { BoardRow } from '../TaskCells';
 import { ended, groupKey, headKey, sortGoals, statuses } from './model';
 import { useGoalData } from './projection';
@@ -40,7 +40,7 @@ export function GoalBoard(context: BoardContext) {
   if (consumed !== revision) { setConsumed(revision); setSelected(new Set()); }
   const data = useGoalData(context, folds, selected), navigate = useNavigate();
   const columns = goalColumns(context, <StatusFilter counts={data.counts} selected={selected} onChange={setSelected} />);
-  const config = { widthKey: 'board', room: 'task', saved: ['id', 'status'], columns };
+  const config = { widthKey: 'board', room: 'task', saved: context.address.project ? ['id', 'status'] : ['id', 'project', 'status'], columns };
   const { order } = useTablePreferences(config);
   const { items, collapsed } = goalItems(context, data, folds, order, selected);
   const selection = useBoardSelection(items, collapsed);
@@ -95,6 +95,10 @@ function goalColumns(context: BoardContext, filter: ReactNode): TableColumn<Boar
   const href = boardHref(context.address, 'goals');
   return [
     { id: 'id', label: 'ID', minWidth: 120, width: 150, kind: 'id', sortValue: () => 0, render: task => taskLabel(task) },
+    ...(context.address.project ? [] : [{
+      id: 'project', label: t('프로젝트'), minWidth: 100, width: 140, maxWidth: 140, kind: 'meta' as const,
+      render: (task: BoardRow) => <ProjectCell task={task} />,
+    }]),
     { id: 'task', label: t('제목'), minWidth: 180, kind: 'title', rowHeader: true, sortValue: task => task.title,
       render: task => <span className="board-task" data-board-key={taskKey(task)} data-running={taskStatus(task) === 'running'}>
         <Link href={boardTaskHref(task, href)} onClick={event => {
@@ -126,9 +130,13 @@ function goalItems(context: BoardContext, data: ReturnType<typeof useGoalData>, 
     const rows = boardRows(tasks.filter(task => task.project === goal.project && task.goal === goal.id)
       .filter(task => !selected.size || selected.has(taskStatus(task))).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)), context.projects)
       .map(task => ({ ...task, hint: taskHint(task, context.taskIndex, context.projects) }));
+    const projectLabel = goal.project_name || goal.project;
     const open = add({ type: 'group', id: headKey(goal), label, leading: <span className="board-sr">{goal.project_name} · </span>,
-      cells: { task: <GoalTitle goal={goal} goals={data.allGoals} projects={context.projects} />, status: <GoalStatus goal={goal} />,
-        actions: <GoalActions goal={goal} name={name} tasks={tasksByGoal.get(goalKey(goal)) ?? []} /> },
+      cells: {
+        ...(context.address.project ? {} : { project: <span className="board-project" data-user title={projectLabel}>{projectLabel}</span> }),
+        task: <GoalTitle goal={goal} goals={data.allGoals} projects={context.projects} />, status: <GoalStatus goal={goal} />,
+        actions: <GoalActions goal={goal} name={name} tasks={tasksByGoal.get(goalKey(goal)) ?? []} />,
+      },
       rows: rows.map(task => ({ id: encodeURIComponent(taskKey(task)), value: task, textValue: [task.project_name, taskLabel(task), task.title, statusName(taskStatus(task))].filter(Boolean).join(' · ') })),
     }, ended(goal));
     const feedback = ended(goal) && !context.address.search && taskFeedback(goalKey(goal), label, data.reads[goalKey(goal)]);

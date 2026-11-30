@@ -7,6 +7,7 @@
 .header-notice-slot[data-empty], .header-notice-slot:empty { display: none; }
 .header-notice-slot p[role="status"] { margin: 0; font-size: var(--fs-sm); color: var(--text-sub); }
 .header-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-lg); font-weight: 600; }
+.header-list-tabs { flex: 0 1 auto; min-width: 0; }
 .header-goal-id { flex: none; font-family: "JetBrains Mono", Consolas, monospace; font-size: var(--fs-sm); color: var(--muted); }
 .header-goal-status { flex: none; display: inline-flex; align-items: center; }
 .header-goal-running { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-sub); }
@@ -36,6 +37,7 @@
 @media (width < 760px) {
   .header-bar, .header-bar-custom { gap: var(--sp-1); }
   .header-title { flex: 1 1 auto; min-width: min(3em, 100%); }
+  .header-bar:has(.header-list-tabs) .header-title { flex: 0 2 auto; min-width: 0; }
   .header-tools { flex: 0 1 auto; }
   .header-list-controls { gap: var(--sp-1); flex: 0 2 auto; }
 }
@@ -43,6 +45,7 @@
   .header-work-time.control-button { padding: 0; min-height: 24px; }
 }
 @media (hover: none), (pointer: coarse) {
+  .header-list-tabs [data-tab-value] { min-height: 44px; }
   .header-counts a { min-width: 44px; min-height: 44px; justify-content: center; padding-inline: var(--sp-1); }
   .header-work-time.control-button { padding-inline: var(--sp-1); }
 }

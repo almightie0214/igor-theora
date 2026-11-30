@@ -128,7 +128,7 @@ describe('Goal board integration', () => {
     const view = fixture(rows, { path: '/tasks?view=goals', beta });
     act(() => { view.store.rows({ source: 'A', goals: heads }); view.store.rows({ source: 'B', goals: [{ ...heads[0], project: 'B', title: 'Beta goal' }] }); });
     await screen.findByRole('grid', { name: 'Goal별' });
-    await userEvent.click(screen.getByRole('button', { name: '프로젝트로 묶기' }));
+    await userEvent.click(screen.getByRole('button', { name: '프로젝트별' }));
     await sort('ID'); expect(goalNames()).toEqual(['Early Goal', 'Later Goal', 'Beta goal']);
     await sort('ID'); expect(goalNames()).toEqual(['Later Goal', 'Early Goal', 'Beta goal']);
     await userEvent.click(within(grid()).getByRole('button', { name: 'Alpha 2' }));

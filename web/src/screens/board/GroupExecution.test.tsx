@@ -195,7 +195,7 @@ it('starts Alpha pending group inside project grouping with one atomic write whi
   ];
   const f = fixture(alpha, { path: '/tasks?view=status', beta, fetch: requests.fetch });
   await screen.findByRole('grid');
-  await user.click(screen.getByRole('button', { name: '프로젝트로 묶기' }));
+  await user.click(screen.getByRole('button', { name: '프로젝트별' }));
 
   const alphaPending = groupBtn('A|pending')!;
   const betaPending = groupBtn('B|pending')!;

@@ -11,6 +11,10 @@ import { goalLabel, taskAnswerWaiting, taskLabel, taskStatus } from './model';
 import type { BoardTask, Project } from './model';
 
 export type BoardRow = BoardTask & Task & { hint: string; goalLabel: string };
+export const ProjectCell = memo(function ProjectCell({ task }: { task: BoardRow }) {
+  const name = task.project_name || task.project;
+  return <span className="board-project" data-user title={name}>{name}</span>;
+});
 export const GoalCell = memo(function GoalCell({ task }: { task: BoardRow }) {
   const project = task.project_name || task.project;
   const goalTitle = task.goal_title || '';

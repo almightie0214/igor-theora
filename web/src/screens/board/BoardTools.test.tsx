@@ -28,9 +28,9 @@ async function resize(width: number) {
 it('shares compact view and grouping actions with the wide tools, preserving an open menu and handing focus back after widening', async () => {
   const user = userEvent.setup(); fixture(undefined, { path: '/tasks' });
   const table = await screen.findByRole('grid');
-  await user.click(screen.getByRole('button', { name: '프로젝트로 묶기' })); await resize(390);
+  await user.click(screen.getByRole('button', { name: '프로젝트별' })); await resize(390);
   const trigger = screen.getByRole('button', { name: '보드 보기 · 상태별' }); await user.click(trigger);
-  const group = screen.getByRole('menuitemcheckbox', { name: '프로젝트로 묶기' });
+  const group = screen.getByRole('menuitemcheckbox', { name: '프로젝트별' });
   expect(group.getAttribute('aria-checked')).toBe('true'); await user.click(group);
   expect(group.getAttribute('aria-checked')).toBe('false'); expect(localStorage.getItem('boardProjectGroups')).toBe('off');
   const goal = screen.getByRole('menuitemradio', { name: 'Goal별' }); goal.focus();
@@ -103,4 +103,88 @@ it('shows project bulk toggle and auto-start with tooltip only when a project is
   expect(JSON.parse(String(requests.calls[2].init.body))).toEqual({
     project: 'A', scope: 'project', action: 'start', target: '', expected_generation: 11,
   });
+});
+
+it('links Task screen tabs across board, history, decisions and from=* details while preserving project/q and clearing q on /decisions project switch', async () => {
+  const user = userEvent.setup();
+  const seen: string[] = [];
+  fixture([task('T-1', { goal: 'G-1', title: 'Alpha Task' })], {
+    path: '/tasks?project=A&q=x',
+    routes: [historyRoute, decisionsRoute, graphRoute],
+    fetch: async path => {
+      seen.push(path);
+      const url = new URL(path, 'http://fixture');
+      if (url.pathname === '/api/project-search') {
+        return Response.json(result(url.searchParams.get('q') ?? '', [task('T-1', { goal: 'G-1', title: 'Alpha Task' })]));
+      }
+      if (url.pathname === '/api/project-done') {
+        return Response.json({
+          view: 'goals', groups: [], rows: [], total: 0, page: 1,
+          projects: [{ id: 'A', name: 'Alpha', prefix: 'AL' }],
+        });
+      }
+      if (url.pathname === '/api/decisions') {
+        return Response.json({ project: url.searchParams.get('project') || 'A', rows: [], page: 1, total: 0, goal_options: [] });
+      }
+      return Response.json({});
+    },
+  });
+
+  const banner = within(screen.getByRole('banner'));
+  const nav = within(screen.getByRole('navigation', { name: '탐색' }));
+  const tabs = () => within(banner.getByRole('navigation', { name: 'Task' }));
+
+  await screen.findByRole('grid', { name: 'Task 보드' });
+  expect(tabs().getByRole('link', { name: '보드' }).getAttribute('aria-current')).toBe('true');
+  expect(tabs().getByRole('link', { name: '이력' }).getAttribute('href')).toBe('/done?project=A&q=x');
+  expect(tabs().getByRole('link', { name: '결정' }).getAttribute('href')).toBe('/decisions?project=A&q=x');
+  expect(nav.getByRole('link', { name: /^Task(?: ·|$)/ }).getAttribute('aria-current')).toBe('page');
+
+  // ① Clicking '이력' from /tasks?project=A&q=x moves to /done with project=A&q=x, renders history, and keeps sidebar Task active.
+  await user.click(tabs().getByRole('link', { name: '이력' }));
+  await screen.findByRole('grid', { name: '작업 이력' });
+  expect(location.pathname).toBe('/done');
+  expect(new URLSearchParams(location.search).get('project')).toBe('A');
+  expect(new URLSearchParams(location.search).get('q')).toBe('x');
+  expect(tabs().getByRole('link', { name: '이력' }).getAttribute('aria-current')).toBe('true');
+  expect(tabs().getByRole('link', { name: '보드' }).getAttribute('aria-current')).toBeNull();
+  expect(nav.getByRole('link', { name: /^Task(?: ·|$)/ }).getAttribute('aria-current')).toBe('page');
+  expect(seen.filter(path => path.startsWith('/api/project-done'))).toHaveLength(1);
+
+  // ② On /decisions tab, switching project clears q.
+  await user.click(tabs().getByRole('link', { name: '결정' }));
+  await screen.findByRole('grid', { name: '결정' });
+  expect(location.pathname).toBe('/decisions');
+  expect(new URLSearchParams(location.search).get('project')).toBe('A');
+  expect(new URLSearchParams(location.search).get('q')).toBe('x');
+  expect(tabs().getByRole('link', { name: '결정' }).getAttribute('aria-current')).toBe('true');
+
+  const projectTrigger = nav.getByRole('button', { name: '프로젝트 (Alpha)' });
+  projectTrigger.focus();
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(projectTrigger.getAttribute('aria-expanded')).toBe('true'));
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(location.pathname + location.search).toBe('/decisions?project=B');
+  expect(new URLSearchParams(location.search).has('q')).toBe(false);
+
+  // ③ /task/G-1/T-1?from=done highlights the history tab; from=tasks/decisions and /?view=status match their tabs; direct /task has no tab strip.
+  for (const [path, expected] of [
+    ['/task/G-1/T-1?source=A&from=done', '이력'],
+    ['/task/G-1/T-1?source=A&from=tasks', '보드'],
+    ['/task/G-1/T-1?source=A&from=decisions', '결정'],
+    ['/?view=status', '보드'],
+  ] as const) {
+    await act(async () => {
+      history.pushState({}, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(tabs().getByRole('link', { name: expected }).getAttribute('aria-current')).toBe('true');
+    expect(nav.getByRole('link', { name: /^Task(?: ·|$)/ }).getAttribute('aria-current')).toBe('page');
+  }
+
+  await act(async () => {
+    history.pushState({}, '', '/task/G-1/T-1?source=A');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  expect(banner.queryByRole('navigation', { name: 'Task' })).toBeNull();
 });

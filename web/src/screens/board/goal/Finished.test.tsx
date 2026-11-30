@@ -81,7 +81,7 @@ it.each(['pending', 'failed', 'succeeded'] as const)('keeps %s project heads ind
     view.store.rows({ source: 'B', finished: { rev: 'B-one', goals: 1, total: 2, done: 1 } });
   });
   await screen.findByRole('grid', { name: 'Goal별' });
-  await userEvent.click(screen.getByRole('button', { name: '프로젝트로 묶기' }));
+  await userEvent.click(screen.getByRole('button', { name: '프로젝트별' }));
   const bands = within(table()).getAllByRole('button', { name: /^끝난 Goal/ });
   await userEvent.click(bands[0]); await waitFor(() => expect(requests.calls).toHaveLength(1));
   expect(requests.calls[0].path).toBe('/api/project-board?finished=1&project=A');

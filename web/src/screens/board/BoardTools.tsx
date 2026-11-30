@@ -67,7 +67,7 @@ export function BoardTools({ address, grouped = false, setGrouped, priorityShown
     else changeView(key);
   };
   const extras = [{ id: 'priority', label: t('우선순위') },
-    ...(canGroup ? [{ id: 'group', label: t('프로젝트로 묶기') }] : [])];
+    ...(canGroup ? [{ id: 'group', label: t('프로젝트별') }] : [])];
   const selectedExtras = [priorityShown ? 'priority' : '', canGroup && grouped ? 'group' : ''].filter(Boolean);
   // Keep an open menu's trigger across width changes; hand off only after closing.
   return <HeaderTools><LayoutFocus mode={`${phone}:${open}`} resolve={(_saved, root) =>
@@ -76,7 +76,7 @@ export function BoardTools({ address, grouped = false, setGrouped, priorityShown
       <Segments label={t('보드 보기')} value={view} onChange={changeView} items={views} />
       <SmallLabelButton icon="rank" aria-pressed={priorityShown}
         data-priority-panel="" data-priority-scope={address.project} onPress={() => onTogglePriority()}>{t('우선순위')}</SmallLabelButton>
-      {canGroup && <IconToggle icon="folder" label={t('프로젝트로 묶기')} isSelected={grouped} onChange={changeGroup} />}
+      {canGroup && <IconToggle icon="folder" label={t('프로젝트별')} isSelected={grouped} onChange={changeGroup} />}
     </div>
     <MenuTrigger isOpen={open} onOpenChange={setOpen}>
       <IconButton icon={views.find(item => item.id === view)!.icon} hidden={!phone && !open}

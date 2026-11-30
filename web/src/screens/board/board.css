@@ -2,7 +2,8 @@
 .board-content > [role=status] { margin:0 0 var(--sp-2); }
 .board-loading > span { display:block; height:36px; background:var(--bg-hover); margin-block-end:var(--sp-1); }
 .board-goal,.board-task,.board-progress,.board-row-actions,.board-chips { display:flex; align-items:center; gap:var(--sp-2); min-width:0; }
-.board-goal > span,.board-task > a,.board-progress > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.board-goal > span,.board-task > a,.board-progress > span,.board-project { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.board-project { display:block; }
 .board-goal > a,.board-task > span:first-child,.board-prefix { flex-shrink:0; font-family:"JetBrains Mono",Consolas,monospace; color:var(--text-sub); }
 .board-task > a { color:var(--text); text-decoration:none; }
 .board-goal > a,.board-chat { color:var(--p-link-text,var(--accent-text)); text-decoration:none; }
