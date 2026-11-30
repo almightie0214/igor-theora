@@ -222,7 +222,7 @@ it('caps each group at 5 rows with an overflow link to /?group=... showing a sea
   expect(within(grid).getAllByRole('row')).toHaveLength(8); // 1 header + 7 data rows
   expect(within(grid).queryByRole('columnheader', { name: '프로젝트' })).toBeNull();
 
-  const search = within(workspace).getByRole('textbox', { name: '번호·제목 찾기' });
+  const search = within(workspace).getByRole('searchbox', { name: '번호·제목 찾기' });
   await user.type(search, 'AL-7');
   expect(within(grid).getAllByRole('row')).toHaveLength(2); // 1 header + 1 matched row
   expect(within(grid).getByText('진행 Goal 7')).toBeTruthy();
@@ -332,7 +332,7 @@ it('shows overflow link for recent ended Goals and searches all known recent ite
   expect(within(grid).getAllByRole('row')).toHaveLength(8); // 1 header + 7 known recent rows
 
   // Search for the oldest of the 7 (outside the sidebar's 5-row cap) by Goal number.
-  await user.type(within(workspace).getByRole('textbox', { name: '번호·제목 찾기' }), 'AL-101');
+  await user.type(within(workspace).getByRole('searchbox', { name: '번호·제목 찾기' }), 'AL-101');
   expect(within(grid).getAllByRole('row')).toHaveLength(2);
   expect(within(grid).getByText('완료 Goal 1')).toBeTruthy();
   await user.click(within(grid).getByText('완료 Goal 1'));
@@ -371,7 +371,9 @@ it('distinguishes loading, failure, unconfirmed recent activity and confirmed em
   expect(within(groupView).queryByText('일치하는 항목이 없습니다.')).toBeNull();
 
   // Searching while loading must still report loading, never confirmed zero matches.
-  const search = within(groupView).getByRole('textbox', { name: '번호·제목 찾기' });
+  expect(within(groupView).queryByRole('searchbox', { name: '번호·제목 찾기' })).toBeNull();
+  await user.click(within(groupView).getByRole('button', { name: '번호·제목 찾기' }));
+  const search = await screen.findByRole('searchbox', { name: '번호·제목 찾기' });
   await user.type(search, '없는검색어');
   expect(within(groupView).getByText('불러오는 중')).toBeTruthy();
   expect(within(groupView).queryByText('일치하는 항목이 없습니다.')).toBeNull();
@@ -386,6 +388,7 @@ it('distinguishes loading, failure, unconfirmed recent activity and confirmed em
   // Recovery loads the chat; clearing search shows it, and a later failure keeps the prior row visible.
   designMode = 'ok';
   await user.clear(search);
+  await user.keyboard('{Escape}');
   act(() => f.store.tables({ project: 'A', tables: ['design_chats'] }));
   await within(groupView).findByText('유지되는 설계 대화');
   expect(within(groupView).queryByText(/일부 자료 미확인/)).toBeNull();
@@ -422,7 +425,7 @@ it('preserves GroupTable search, sort, scroll, DOM and row focus across Goal nav
   const workspace = await screen.findByRole('main', { name: 'Goal 작업 공간' });
   const grid = await within(workspace).findByRole('grid', { name: '진행 중' });
   const scroll = grid.closest<HTMLElement>('.table-scroll')!;
-  const search = within(workspace).getByRole('textbox', { name: '번호·제목 찾기' }) as HTMLInputElement;
+  const search = within(workspace).getByRole('searchbox', { name: '번호·제목 찾기' }) as HTMLInputElement;
   await user.type(search, '진행 Goal');
   await user.click(within(grid).getByRole('button', { name: '제목' }));
   expect(within(grid).getByRole('columnheader', { name: /^제목/ }).getAttribute('aria-sort')).toBe('ascending');
@@ -513,4 +516,71 @@ it.each(['phone', 'collapsed-pc'] as const)('keeps finished reads zero-delta acr
   await screen.findByRole('main', { name: 'Goal 작업 공간' });
   await waitFor(() => expect(finishedCalls()).toHaveLength(4));
   expect(finishedCalls().every(path => path.includes('project=A'))).toBe(true);
+});
+
+it('folds GroupTable search on phone/narrow widths and preserves query, DOM and focus across Escape, Back and resize', async () => {
+  window.innerWidth = 390;
+  history.replaceState({}, '', '/?project=A&group=active');
+  const sevenGoals = Array.from({ length: 7 }, (_, i) => makeGoal(`G-${i + 1}`, i + 1, `진행 Goal ${i + 1}`));
+  const f = makeAppFixture({ goalsA: sevenGoals });
+  f.mount();
+  const user = userEvent.setup();
+
+  const workspace = await screen.findByRole('main', { name: 'Goal 작업 공간' });
+  const groupView = within(workspace).getByRole('region', { name: '진행 중' });
+  const grid = await within(groupView).findByRole('grid', { name: '진행 중' });
+  expect(within(groupView).queryByRole('searchbox', { name: '번호·제목 찾기' })).toBeNull();
+
+  const trigger = within(groupView).getByRole('button', { name: '번호·제목 찾기' });
+  await user.click(trigger);
+  const input = await screen.findByRole('searchbox', { name: '번호·제목 찾기' }) as HTMLInputElement;
+  await waitFor(() => expect(document.activeElement).toBe(input));
+
+  await user.type(input, 'AL-7');
+  expect(within(grid).getAllByRole('row')).toHaveLength(2);
+  expect(within(grid).getByText('진행 Goal 7')).toBeTruthy();
+
+  // Escape closes the popover, restores focus to the trigger and keeps the filter active.
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '번호·제목 찾기' })).toBeNull());
+  expect(document.activeElement).toBe(trigger);
+  expect(trigger.dataset.filtered).toBe('true');
+  expect(within(grid).getAllByRole('row')).toHaveLength(2);
+
+  // Navigating to the matched Goal and returning via Back keeps the active folded filter.
+  await user.click(within(grid).getByText('진행 Goal 7'));
+  expect(location.pathname).toBe('/goal/G-7');
+  await within(workspace).findByRole('heading', { name: '진행 Goal 7' });
+  await act(async () => { window.history.back(); });
+  await waitFor(() => expect(location.pathname + location.search).toBe('/?project=A&group=active'));
+  expect(within(groupView).getByRole('button', { name: '번호·제목 찾기' }).dataset.filtered).toBe('true');
+  expect(within(grid).getAllByRole('row')).toHaveLength(2);
+
+  // Widening moves the exact same input inline; narrowing while focused opens the popover keeping node, selection and focus.
+  const resizeTo = async (width: number) => {
+    await act(async () => {
+      window.innerWidth = width;
+      window.dispatchEvent(new Event('resize'));
+    });
+  };
+  await resizeTo(1440);
+  const inlineInput = await within(groupView).findByRole('searchbox', { name: '번호·제목 찾기' }) as HTMLInputElement;
+  expect(inlineInput).toBe(input);
+  expect(inlineInput.value).toBe('AL-7');
+  act(() => {
+    inlineInput.focus();
+    inlineInput.setSelectionRange(1, 3);
+  });
+
+  await resizeTo(390);
+  const foldedInput = await screen.findByRole('searchbox', { name: '번호·제목 찾기' }) as HTMLInputElement;
+  expect(foldedInput).toBe(input);
+  expect(document.activeElement).toBe(input);
+  expect([foldedInput.selectionStart, foldedInput.selectionEnd]).toEqual([1, 3]);
+
+  await resizeTo(1440);
+  const restoredInline = await within(groupView).findByRole('searchbox', { name: '번호·제목 찾기' }) as HTMLInputElement;
+  expect(restoredInline).toBe(input);
+  expect(document.activeElement).toBe(input);
+  expect([restoredInline.selectionStart, restoredInline.selectionEnd]).toEqual([1, 3]);
 });

@@ -20,8 +20,19 @@
 .workspace-empty, .workspace-loading, .workspace-pane-body, .workspace-draft { padding: var(--sp-3); }
 .workspace-area > .shell-screen { flex: 1 1 auto; display: flex; flex-direction: column; overflow: hidden; }
 .workspace-group-view { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
-.workspace-group-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line); }
-.workspace-group-head h1 { margin: 0; font-size: var(--fs-lg); display: inline-flex; align-items: baseline; gap: var(--sp-2); }
+.workspace-group-head { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: var(--sp-2); min-height: 40px; padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--line); }
+.workspace-group-head h1 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--fs-lg); display: inline-flex; align-items: baseline; gap: var(--sp-2); white-space: nowrap; }
+.workspace-group-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.workspace-group-head .workspace-meta { flex: none; }
+.workspace-group-search-host { display: flex; flex: 0 1 240px; min-width: 0; max-width: 100%; }
+.workspace-group-search-host > div,
+.workspace-group-search,
+.workspace-group-search .control-input { min-width: 0; max-width: 100%; width: 100%; }
+.workspace-group-search { width: 240px; }
+.workspace-group-search .control-field { position: relative; gap: 0; }
+.workspace-group-search .control-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.surface-popover .workspace-group-search { padding: var(--sp-1); }
+.workspace-group-search-trigger[data-filtered=true] { background: var(--p-icon-on-bg); color: var(--p-icon-on-icon); }
 .workspace-group-table { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 .workspace-group-cell-title { display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 100%; min-width: 0; }
 .workspace-loading { color: var(--text-sub); }
@@ -48,4 +59,6 @@
 .workspace-attention-dot { display: inline-block; width: 6px; height: 6px; border-radius: var(--r-full); background: var(--accent); margin-left: var(--sp-1); }
 @media (width < 760px), (hover: none), (pointer: coarse) {
   .workspace-choice.control-button, .workspace-more, .workspace-task-row { min-height: 44px; }
+  .workspace-group-head { min-height: 48px; padding-block: 0; }
+  .workspace-group-title { overflow-x: auto; text-overflow: clip; }
 }

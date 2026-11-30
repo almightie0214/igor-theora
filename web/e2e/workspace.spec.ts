@@ -82,3 +82,99 @@ test('phone root opens the list, enters a Goal by keyboard and returns to its op
   await page.getByRole('button', { name: '뒤로', exact: true }).click();
   await expect(list).toBeVisible(); await expect(opener).toBeFocused();
 });
+
+test.describe('group table header budget on touch phone', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 } });
+
+  test('keeps GroupTable header single-line within 52px and folds search into an accessible popover', async ({ page }) => {
+    await page.goto('/?group=active');
+    expect(await page.evaluate(() => matchMedia('(hover: none), (pointer: coarse)').matches)).toBe(true);
+
+    const groupView = page.getByRole('region', { name: '진행 중', exact: true });
+    const head = groupView.locator('.workspace-group-head');
+    await expect(head).toBeVisible();
+    await expect(groupView.getByRole('searchbox', { name: '번호·제목 찾기' })).toHaveCount(0);
+
+    const trigger = groupView.getByRole('button', { name: '번호·제목 찾기', exact: true });
+    await expect(trigger).toBeVisible();
+    const metrics = await head.evaluate(node => {
+      const style = getComputedStyle(node);
+      const headRect = node.getBoundingClientRect();
+      const titleRect = node.querySelector('h1')!.getBoundingClientRect();
+      const btnRect = node.querySelector('button')!.getBoundingClientRect();
+      return {
+        flexWrap: style.flexWrap,
+        headHeight: headRect.height,
+        titleTop: titleRect.top,
+        titleBottom: titleRect.bottom,
+        btnWidth: btnRect.width,
+        btnHeight: btnRect.height,
+        btnTop: btnRect.top,
+        btnBottom: btnRect.bottom,
+      };
+    });
+    expect(metrics.flexWrap).toBe('nowrap');
+    expect(metrics.headHeight).toBeLessThanOrEqual(52);
+    expect(metrics.btnWidth).toBeGreaterThanOrEqual(44);
+    expect(metrics.btnHeight).toBeGreaterThanOrEqual(44);
+    expect(Math.max(metrics.titleTop, metrics.btnTop)).toBeLessThan(Math.min(metrics.titleBottom, metrics.btnBottom));
+
+    await trigger.tap();
+    const search = page.getByRole('searchbox', { name: '번호·제목 찾기', exact: true });
+    await expect(search).toBeVisible();
+    await expect(search).toBeFocused();
+    const inputMetrics = await search.evaluate(node => ({
+      height: node.getBoundingClientRect().height,
+      fontSize: Number.parseFloat(getComputedStyle(node).fontSize),
+    }));
+    expect(inputMetrics.height).toBeGreaterThanOrEqual(44);
+    expect(inputMetrics.fontSize).toBeGreaterThanOrEqual(16);
+
+    await search.fill('G-1');
+    await expect(groupView.getByRole('grid', { name: '진행 중' }).getByText(boardTitle)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(search).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute('data-filtered', 'true');
+    await expect(groupView.getByRole('grid', { name: '진행 중' }).getByText(boardTitle)).toBeVisible();
+  });
+});
+
+test('keeps desktop GroupTable header single-line without a stacked label and folds search when space is narrow', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/?group=active');
+  const groupView = page.getByRole('region', { name: '진행 중', exact: true });
+  const head = groupView.locator('.workspace-group-head');
+  const search = groupView.getByRole('searchbox', { name: '번호·제목 찾기', exact: true });
+  await expect(search).toBeVisible();
+
+  const metrics = await head.evaluate(node => {
+    const headRect = node.getBoundingClientRect();
+    const titleRect = node.querySelector('h1')!.getBoundingClientRect();
+    const inputRect = node.querySelector('input')!.getBoundingClientRect();
+    const labelRect = node.querySelector('.control-label')!.getBoundingClientRect();
+    return {
+      flexWrap: getComputedStyle(node).flexWrap,
+      headHeight: headRect.height,
+      titleTop: titleRect.top,
+      titleBottom: titleRect.bottom,
+      inputTop: inputRect.top,
+      inputBottom: inputRect.bottom,
+      labelWidth: labelRect.width,
+      labelHeight: labelRect.height,
+    };
+  });
+  expect(metrics.flexWrap).toBe('nowrap');
+  expect(metrics.headHeight).toBeLessThanOrEqual(52);
+  expect(metrics.labelWidth).toBeLessThanOrEqual(1);
+  expect(metrics.labelHeight).toBeLessThanOrEqual(1);
+  expect(Math.max(metrics.titleTop, metrics.inputTop)).toBeLessThan(Math.min(metrics.titleBottom, metrics.inputBottom));
+
+  // Narrowing desktop so stage width drops below the fold threshold folds search while preserving query and focus.
+  await search.fill('G-1');
+  await page.setViewportSize({ width: 800, height: 900 });
+  const foldedSearch = page.getByRole('searchbox', { name: '번호·제목 찾기', exact: true });
+  await expect(foldedSearch).toBeVisible();
+  await expect(foldedSearch).toBeFocused();
+  await expect(foldedSearch).toHaveValue('G-1');
+});

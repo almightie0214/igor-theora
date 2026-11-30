@@ -1,14 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { RefObject } from 'react';
+import { Dialog, DialogTrigger } from 'react-aria-components';
 import type { Key } from 'react-aria-components';
 import type { WorkspaceGroup } from '../../app/address';
 import { t } from '../../app/language';
-import { Button, TextInput } from '../../parts/controls';
-import { Callout } from '../../parts/surfaces';
+import { useHeaderWidth } from '../../header/fit';
+import { PortalSlot, PreservedFocus, SlotHost } from '../../header/slots';
+import { Button, IconButton, TextInput } from '../../parts/controls';
+import { Callout, SurfacePopover } from '../../parts/surfaces';
 import { DataTable } from '../../parts/table';
 import type { TableColumn, TableRow } from '../../parts/table';
+import { useMedia } from '../../shell/environment';
 import type { ProjectPrefix } from '../board/model';
 import { ChatStatus, ItemStatus, itemGoalNumber, itemMeta, itemTitle, listGroups, recentUnconfirmed } from './GoalList';
 import type { WorkspaceItem, WorkspaceModel } from './types';
+
+const GROUP_SEARCH_FOLD_WIDTH = 560;
 
 function projectName(id: string, projects: readonly ProjectPrefix[]) {
   const found = projects.find(project => project.id === id);
@@ -137,6 +144,124 @@ function groupFailure(group: WorkspaceGroup, model: WorkspaceModel, recent: Rece
   return { active, detail };
 }
 
+function useGroupSearchFold(
+  headRef: RefObject<HTMLElement | null>,
+  searchSlot: HTMLElement,
+  onSearchOpenChange: (open: boolean) => void,
+) {
+  const phone = useMedia('(width < 760px)');
+  const prevFolded = useRef(phone || window.innerWidth < GROUP_SEARCH_FOLD_WIDTH);
+  const headWidth = useHeaderWidth(headRef, next => {
+    const nextFolded = window.matchMedia('(width < 760px)').matches || next < GROUP_SEARCH_FOLD_WIDTH;
+    const wasFolded = prevFolded.current;
+    prevFolded.current = nextFolded;
+    if (!nextFolded && wasFolded) onSearchOpenChange(false);
+    if (nextFolded && !wasFolded && searchSlot.contains(document.activeElement)) onSearchOpenChange(true);
+  });
+  const folded = phone || headWidth < GROUP_SEARCH_FOLD_WIDTH;
+  useEffect(() => {
+    if (!folded) onSearchOpenChange(false);
+  }, [folded, onSearchOpenChange]);
+  return folded;
+}
+
+function GroupSearch({ slot, inputRef, folded, filtered, isOpen, onOpenChange }: {
+  slot: HTMLElement;
+  inputRef: RefObject<HTMLInputElement | null>;
+  folded: boolean;
+  filtered: boolean;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const pending = useRef(false);
+  const openWithFocus = (open: boolean) => {
+    if (open) pending.current = true;
+    onOpenChange(open);
+  };
+  useEffect(() => {
+    if (folded && isOpen && pending.current) {
+      pending.current = false;
+      if (!slot.contains(document.activeElement)) inputRef.current?.focus({ preventScroll: true });
+    }
+  }, [folded, isOpen, slot, inputRef]);
+  if (!folded) return <SlotHost node={slot} className="workspace-group-search-host" />;
+  return (
+    <DialogTrigger isOpen={isOpen} onOpenChange={openWithFocus}>
+      <IconButton
+        className="workspace-group-search-trigger"
+        data-filtered={filtered || undefined}
+        icon="search"
+        label={t('번호·제목 찾기')}
+      />
+      <SurfacePopover>
+        <Dialog className="surface-popover-dialog" aria-label={t('번호·제목 찾기')}>
+          <SlotHost node={slot} className="workspace-group-search-host" />
+        </Dialog>
+      </SurfacePopover>
+    </DialogTrigger>
+  );
+}
+
+function GroupTableHead({ label, count, query, onQueryChange, searchOpen, onSearchOpenChange }: {
+  label: string;
+  count: number;
+  query: string;
+  onQueryChange: (value: string) => void;
+  searchOpen: boolean;
+  onSearchOpenChange: (open: boolean) => void;
+}) {
+  const headRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [searchSlot] = useState(() => document.createElement('div'));
+  const folded = useGroupSearchFold(headRef, searchSlot, onSearchOpenChange);
+  const pendingRestore = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const restore = pendingRestore.current;
+    pendingRestore.current = null;
+    restore?.();
+  });
+  return (
+    <PreservedFocus mode={`${folded}`} slots={[searchSlot]} onRestore={fn => { pendingRestore.current = fn; }}>
+      <PortalSlot slot={searchSlot}>
+        <div
+          className="workspace-group-search"
+          onKeyDown={event => {
+            if (!folded || event.key !== 'Escape' || event.isDefaultPrevented()) return;
+            event.preventDefault();
+            searchSlot.parentElement?.dispatchEvent(
+              new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }),
+            );
+          }}
+        >
+          <TextInput
+            type="search"
+            label={t('번호·제목 찾기')}
+            placeholder={t('번호·제목 찾기')}
+            size="small"
+            value={query}
+            inputRef={searchRef}
+            onChange={onQueryChange}
+          />
+        </div>
+      </PortalSlot>
+      <header className="workspace-group-head" ref={headRef}>
+        <h1>
+          <span className="workspace-group-title" title={label}>{label}</span>
+          <span className="workspace-meta">{count}</span>
+        </h1>
+        <GroupSearch
+          slot={searchSlot}
+          inputRef={searchRef}
+          folded={folded}
+          filtered={Boolean(query.trim())}
+          isOpen={searchOpen}
+          onOpenChange={onSearchOpenChange}
+        />
+      </header>
+    </PreservedFocus>
+  );
+}
+
 export function GroupTable({ group, model, project, onSelect }: {
   group: WorkspaceGroup;
   model: WorkspaceModel;
@@ -144,6 +269,7 @@ export function GroupTable({ group, model, project, onSelect }: {
   onSelect: (item: WorkspaceItem) => void;
 }) {
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
 
   const currentGroup = listGroups(model).find(entry => entry.id === group)!;
   const recent = recentStatus(model);
@@ -168,7 +294,9 @@ export function GroupTable({ group, model, project, onSelect }: {
 
   const activate = (key: Key) => {
     const row = rows.find(entry => entry.id === key);
-    if (row) onSelect(row.value);
+    if (!row) return;
+    setSearchOpen(false);
+    onSelect(row.value);
   };
 
   const failure = groupFailure(group, model, recent);
@@ -176,10 +304,14 @@ export function GroupTable({ group, model, project, onSelect }: {
 
   return (
     <section className="workspace-group-view" aria-label={currentGroup.label}>
-      <header className="workspace-group-head">
-        <h1>{currentGroup.label} <span className="workspace-meta">{currentGroup.items.length}</span></h1>
-        <TextInput label={t('번호·제목 찾기')} size="small" value={query} onChange={setQuery} />
-      </header>
+      <GroupTableHead
+        label={currentGroup.label}
+        count={currentGroup.items.length}
+        query={query}
+        onQueryChange={setQuery}
+        searchOpen={searchOpen}
+        onSearchOpenChange={setSearchOpen}
+      />
       {failure.active && (
         <Callout kind="warning">{t('일부 자료 미확인')}{failure.detail ? ` · ${failure.detail}` : ''}</Callout>
       )}
