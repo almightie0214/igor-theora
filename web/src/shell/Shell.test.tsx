@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { Profiler, useEffect } from 'react';
@@ -346,8 +346,12 @@ it('skips shell and hidden-screen commits on unrelated notices and updates only 
   await flush();
   const user = userEvent.setup();
   const nav = screen.getByRole('navigation', { name: '탐색' });
-  await user.click(within(nav).getByRole('button', { name: /엔진|상태 확인 불가/ }));
-  await user.click(within(await screen.findByRole('dialog', { name: '메뉴' })).getByRole('link', { name: '사용량 자세히' }));
+  const opener = within(nav).getByRole('button', { name: /엔진|상태 확인 불가/ });
+  await user.click(opener);
+  await waitFor(() => expect(opener.getAttribute('aria-expanded')).toBe('true'));
+  // happy-dom has no hit testing, so the row is activated the way the keyboard does it: a synthesized click.
+  const usageRow = within(document.getElementById(opener.getAttribute('aria-controls')!)!).getByRole('menuitem', { name: '사용량 자세히' });
+  act(() => { fireEvent.click(usageRow); });
   await screen.findByRole('heading', { name: 'Usage fixture' });
   await flush();
   reset();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 
 export function useMedia(query: string) {
   const media = useMemo(() => window.matchMedia(query), [query]);
@@ -40,7 +40,38 @@ export function readPreference(key: string) {
   try { return localStorage.getItem(key); } catch { return null; }
 }
 export function writePreference(key: string, value: string) {
-  try { localStorage.setItem(key, value); } catch { /* Keep the current page preference. */ }
+  try { localStorage.setItem(key, value); return true; } catch { /* Keep the current page preference. */ return false; }
+}
+
+export type TextSize = 'compact' | 'roomy';
+const textSizeKey = 'shell:text-size';
+const textSizeListeners = new Set<() => void>();
+// The choice this page keeps when the browser refuses to store it.
+let unsavedTextSize: TextSize | null = null;
+
+function currentTextSize(): TextSize {
+  return (unsavedTextSize ?? readPreference(textSizeKey)) === 'roomy' ? 'roomy' : 'compact';
+}
+function subscribeTextSize(listener: () => void) {
+  textSizeListeners.add(listener);
+  return () => { textSizeListeners.delete(listener); };
+}
+export function setTextSize(next: TextSize) {
+  unsavedTextSize = writePreference(textSizeKey, next) ? null : next;
+  textSizeListeners.forEach(listener => listener());
+}
+export function useTextSize() {
+  return useSyncExternalStore(subscribeTextSize, currentTextSize);
+}
+/** Compact is the default and leaves no attribute; static CSS reads `html[data-text-size]` (CSP allows no runtime styles). */
+export function useTextSizeAttribute() {
+  const size = useTextSize();
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (size === 'roomy') root.dataset.textSize = size;
+    else delete root.dataset.textSize;
+    return () => { delete root.dataset.textSize; };
+  }, [size]);
 }
 
 const OPEN_SURFACE_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], dialog[open], [popover]';

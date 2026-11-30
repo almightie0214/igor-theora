@@ -215,18 +215,19 @@ it('shows identical engine state across header, project table, and project detai
       const next: EngineState = { ...baseEngine, ...patch };
       act(() => store.rows({ source: 'A', engine: next }));
       const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const trigger = within(nav).getByRole('button', { name: new RegExp(`^${escaped}(?: · 연결된 계정 없음)?$`) });
+      const trigger = within(nav).getByRole('button', { name: new RegExp(`^${escaped}(?: · .+)?$`) });
       expect(trigger.textContent).toContain(label);
       expect(tableRow!.textContent).toContain(label);
       const detail = screen.getByRole('region', { name: 'Alpha' });
       expect(within(detail).getByText(label)).toBeTruthy();
       await user.click(trigger);
-      const dialog = await screen.findByRole('dialog', { name: '메뉴' });
-      const hasToggle = within(dialog).queryByRole('button', { name: /엔진 켜기|엔진 끄기/ }) !== null;
+      await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
+      const menu = document.getElementById(trigger.getAttribute('aria-controls')!)!;
+      const hasToggle = within(menu).queryByRole('menuitem', { name: /엔진 켜기|엔진 끄기/ }) !== null;
       expect(hasToggle).toBe(!next.error);
-      if (next.error) expect(within(dialog).getAllByText('상태 확인 불가').length).toBeGreaterThan(0);
+      if (next.error) expect(within(menu).getAllByText('상태 확인 불가').length).toBeGreaterThan(0);
       await user.keyboard('{Escape}');
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull());
+      await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('false'));
     }
   } finally {
     window.innerWidth = originalWidth; window.dispatchEvent(new Event('resize'));

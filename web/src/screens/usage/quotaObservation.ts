@@ -1,4 +1,4 @@
-import type { QuotaAccount } from './QuotaAccounts';
+import type { QuotaAccount } from './UsagePanel';
 import { dateAt, quotaName } from './charts/time';
 
 /** A transport/refresh failure applies even to untracked accounts. Provider row

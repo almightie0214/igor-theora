@@ -12,7 +12,7 @@ import { GoalImportDialog } from '../screens/workspace/GoalImport';
 import { MobileNavigation, SideNavigation, navigationFocusTarget } from './Navigation';
 import { LayoutFocus, layoutTarget } from './LayoutFocus';
 import { DrawerFocusContext, focusReady, focusVisible, screenHeading } from './ScreenRegion';
-import { readPreference, useMedia, useViewport, writePreference } from './environment';
+import { readPreference, useMedia, useTextSizeAttribute, useViewport, writePreference } from './environment';
 import { installedWindowHost, useWindowHost } from './window-host';
 import type { WindowHost, WindowMode } from './window-host';
 import { WindowControls } from './WindowControls';
@@ -222,6 +222,7 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
   }
   const windowMode = useWindowHost(windowHost);
   useViewport();
+  useTextSizeAttribute();
   const shellRef = useRef<HTMLDivElement>(null);
   const mobileNavRef = useRef<HTMLDialogElement>(null);
   const phoneToggleRef = useRef<HTMLButtonElement>(null);

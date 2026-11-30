@@ -77,5 +77,11 @@
   "열기": "Open",
   "보드 {0}": "Board {0}",
   "알림 {0}개": "{0} notices",
-  "누르면 해당 Goal이나 설정으로 갑니다": "Select one to open its Goal or setting"
+  "누르면 해당 Goal이나 설정으로 갑니다": "Select one to open its Goal or setting",
+  "잔액": "Balance",
+  "엔진 자세히": "Engine details",
+  "크기": "Size",
+  "촘촘": "Compact",
+  "넉넉": "Roomy",
+  "테마 수정": "Edit theme"
 }

@@ -135,9 +135,9 @@ test('binds Astryx Theme tokens and rem sizing to the selected light and dark th
   const chooseTheme = async (label: string) => {
     const nav = page.getByRole('navigation', { name: '탐색', exact: true });
     await nav.getByRole('button', { name: /엔진|상태 확인 불가/ }).click();
-    const menu = page.getByRole('dialog', { name: '메뉴' });
-    await menu.getByRole('button', { name: /^테마/ }).click();
-    await menu.getByRole('button', { name: label, exact: true }).click();
+    const menu = page.getByRole('menu', { name: /^(?:엔진|상태 확인 불가)/ });
+    await menu.getByRole('menuitem', { name: /^테마(?! 수정)/ }).click();
+    await menu.getByRole('menuitemradio', { name: label, exact: true }).click();
     await expect(menu).toBeHidden();
   };
 

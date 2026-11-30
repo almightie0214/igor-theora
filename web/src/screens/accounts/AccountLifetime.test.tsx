@@ -107,10 +107,14 @@ it('keeps hidden key and workspace drafts in the language reload guard, and canc
   await act(async () => { window.history.pushState({}, '', '/tasks'); window.dispatchEvent(new PopStateEvent('popstate')); });
   await screen.findByRole('heading', { name: 'Tasks' });
   const nav = screen.getByRole('navigation', { name: '탐색' });
-  await user.click(within(nav).getByRole('button', { name: /엔진|상태 확인 불가/ }));
-  const menu = await screen.findByRole('dialog', { name: '메뉴' });
-  await user.click(within(menu).getByRole('button', { name: /^언어/ }));
-  await user.click(within(menu).getByRole('menuitemradio', { name: 'English' }));
+  const opener = within(nav).getByRole('button', { name: /엔진|상태 확인 불가/ });
+  await user.click(opener);
+  await waitFor(() => expect(opener.getAttribute('aria-expanded')).toBe('true'));
+  // happy-dom has no hit testing, so menu rows are activated the way the keyboard does it: a synthesized click.
+  const language = within(document.getElementById(opener.getAttribute('aria-controls')!)!).getByRole('menuitem', { name: /^언어/ });
+  act(() => { fireEvent.click(language); });
+  await waitFor(() => expect(language.getAttribute('aria-expanded')).toBe('true'));
+  act(() => { fireEvent.click(within(document.getElementById(language.getAttribute('aria-controls')!)!).getByRole('menuitemradio', { name: 'English' })); });
   const confirm = await screen.findByRole('dialog', { name: '언어 변경' });
   expect(f.posts().some(post => post.path === '/settings/language')).toBe(false);
   await user.click(within(confirm).getByRole('button', { name: '취소' }));

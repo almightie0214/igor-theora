@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { ReactNode } from 'react';
@@ -598,21 +598,30 @@ it('shows unavailable status in SideMenu and isolates conflict vs action toasts 
   const nav = screen.getByRole('navigation', { name: '탐색' });
   const trigger = () => within(nav).getByRole('button', { name: /엔진|상태 확인 불가|켜는 중|끄는 중/ });
   const alerts = () => within(screen.getByRole('region', { name: '알림' })).queryAllByRole('alert');
+  const openMenu = async () => {
+    const opener = trigger();
+    await user.click(opener);
+    await waitFor(() => expect(opener.getAttribute('aria-expanded')).toBe('true'));
+    return document.getElementById(opener.getAttribute('aria-controls')!)!;
+  };
+  // happy-dom has no hit testing, so menu rows are activated the way the keyboard does it: a synthesized click.
+  const pick = async (name: RegExp) => {
+    const row = within(await openMenu()).getByRole('menuitem', { name });
+    act(() => { fireEvent.click(row); });
+  };
 
   act(() => f.store.rows({ source: 'A', engine: { state: undefined, error: 'unreadable', rebuild: { stage: 'ready', head: 'abc' } } }));
   expect(trigger().textContent).toContain('상태 확인 불가');
-  await user.click(trigger());
-  const unavailableDialog = await screen.findByRole('dialog', { name: '메뉴' });
-  expect(within(unavailableDialog).queryByRole('button', { name: /엔진 켜기|엔진 끄기/ })).toBeNull();
-  expect(within(unavailableDialog).getByRole('button', { name: 'UI 재시작' })).toBeTruthy();
+  const unavailableMenu = await openMenu();
+  expect(within(unavailableMenu).queryByRole('menuitem', { name: /엔진 켜기|엔진 끄기/ })).toBeNull();
+  expect(within(unavailableMenu).getByRole('menuitem', { name: '상태 확인 불가' }).getAttribute('aria-disabled')).toBe('true');
+  expect(within(unavailableMenu).getByRole('menuitem', { name: 'UI 재시작' })).toBeTruthy();
   await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull());
+  await waitFor(() => expect(trigger().getAttribute('aria-expanded')).toBe('false'));
 
   act(() => f.store.rows({ source: 'A', engine: { state: 'stopped', error: '' } }));
-  await user.click(trigger());
-  await user.click(within(await screen.findByRole('dialog', { name: '메뉴' })).getByRole('button', { name: '엔진 켜기' }));
-  await user.click(trigger());
-  await user.click(within(await screen.findByRole('dialog', { name: '메뉴' })).getByRole('button', { name: 'UI 재시작' }));
+  await pick(/^엔진 켜기/);
+  await pick(/^UI 재시작/);
   expect(alerts().map(node => node.textContent)).toEqual([expect.stringContaining('엔진 켜기 진행 중에는 UI 재시작 동작을 실행할 수 없습니다.')]);
   await act(async () => initialStart.resolve(new Response('{}')));
   act(() => f.store.rows({ source: 'A', engine: { state: 'running' } }));
@@ -620,29 +629,23 @@ it('shows unavailable status in SideMenu and isolates conflict vs action toasts 
   await user.click(within(alerts()[0]).getByRole('button', { name: '알림 닫기' }));
   expect(alerts()).toHaveLength(0);
 
-  await user.click(trigger());
-  await user.click(within(await screen.findByRole('dialog', { name: '메뉴' })).getByRole('button', { name: 'UI 재시작' }));
+  await pick(/^UI 재시작/);
   await waitFor(() => expect(alerts().map(node => node.textContent)).toEqual([expect.stringContaining('restart failed')]));
-  await user.click(trigger());
-  await user.click(within(await screen.findByRole('dialog', { name: '메뉴' })).getByRole('button', { name: '엔진 끄기' }));
+  await pick(/^엔진 끄기/);
   await user.click(within(await screen.findByRole('dialog', { name: '엔진 끄기' })).getByRole('button', { name: '엔진 끄기' }));
   act(() => f.store.rows({ source: 'A', engine: { state: 'stopped' } }));
   expect(alerts().map(node => node.textContent)).toEqual([expect.stringContaining('restart failed')]);
   restartStatus = 200;
-  await user.click(trigger());
-  await user.click(within(await screen.findByRole('dialog', { name: '메뉴' })).getByRole('button', { name: 'UI 재시작' }));
+  await pick(/^UI 재시작/);
   await waitFor(() => expect(alerts()).toHaveLength(0));
 
   startStatus = 500;
-  await user.click(trigger());
-  await user.click(within(await screen.findByRole('dialog', { name: '메뉴' })).getByRole('button', { name: '엔진 켜기' }));
+  await pick(/^엔진 켜기/);
   await waitFor(() => expect(alerts().map(node => node.textContent)).toEqual([expect.stringContaining('start failed')]));
-  await user.click(trigger());
-  await user.click(within(await screen.findByRole('dialog', { name: '메뉴' })).getByRole('button', { name: 'UI 재시작' }));
+  await pick(/^UI 재시작/);
   expect(alerts().map(node => node.textContent)).toEqual([expect.stringContaining('start failed')]);
   startStatus = 200;
-  await user.click(trigger());
-  await user.click(within(await screen.findByRole('dialog', { name: '메뉴' })).getByRole('button', { name: '엔진 켜기' }));
+  await pick(/^엔진 켜기/);
   act(() => f.store.rows({ source: 'A', engine: { state: 'running' } }));
   await waitFor(() => expect(alerts()).toHaveLength(0));
   expect(posts(f).filter(call => call.path === '/engine/start')).toHaveLength(3);

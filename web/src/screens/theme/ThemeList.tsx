@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { t } from '../../app/language';
-import { useNavigate } from '../../app/navigation';
 import { SmallLabelButton } from '../../parts/controls';
 import { useThemes } from './ThemeServices';
 import { themeVariables } from '../../app/theme';
@@ -23,37 +22,40 @@ function ThemeCard({ theme, chosen, onSelect }: { theme: Theme; chosen: boolean;
   </AriaButton>;
 }
 type BlockedSelect = { error: string; retry?: () => SelectResult };
-export function ThemeList({ onSelected, showBlockedError = false }: {
-  onSelected?: () => void; showBlockedError?: boolean;
-}) {
-  const { themes, selected, select, preview } = useThemes();
+/** Picks a theme and keeps what went wrong. A blocked pick shows its reason only where `showBlockedError` asks. */
+export function useThemePick(showBlockedError: boolean) {
+  const { select } = useThemes();
   const [error, setError] = useState(''), [blocked, setBlocked] = useState<BlockedSelect | null>(null);
-  return <><div className="theme-list" aria-label={t('테마')} onMouseLeave={() => preview()} onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget)) preview();
-  }}>{themes.map(theme => <ThemeCard key={theme.id} theme={theme} chosen={selected.id === theme.id} onSelect={() => {
+  const pick = (id: string) => {
     try {
-      const res = select(theme.id);
+      const res = select(id);
       if (!res.ok) {
         setError('');
         setBlocked(showBlockedError ? { error: res.error, retry: res.retry } : null);
-        return;
+        return false;
       }
       setError(''); setBlocked(null);
-      onSelected?.();
-    } catch (failure) { setBlocked(null); setError(String(failure)); }
+      return true;
+    } catch (failure) { setBlocked(null); setError(String(failure)); return false; }
+  };
+  const retry = blocked?.retry ? () => {
+    const res = blocked.retry!();
+    setBlocked(res.ok ? null : { error: res.error, retry: res.retry });
+  } : undefined;
+  return { pick, blocked: blocked?.error ?? '', error, retry };
+}
+export function ThemeList({ onSelected, showBlockedError = false }: {
+  onSelected?: () => void; showBlockedError?: boolean;
+}) {
+  const { themes, selected, preview } = useThemes();
+  const { pick, blocked, error, retry } = useThemePick(showBlockedError);
+  return <><div className="theme-list" aria-label={t('테마')} onMouseLeave={() => preview()} onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) preview();
+  }}>{themes.map(theme => <ThemeCard key={theme.id} theme={theme} chosen={selected.id === theme.id} onSelect={() => {
+    if (pick(theme.id)) onSelected?.();
   }} />)}</div>
-  {blocked && <p className="theme-error" role="alert"><span>{blocked.error}</span>
-    {blocked.retry && <SmallLabelButton onPress={() => {
-      const res = blocked.retry!();
-      setBlocked(res.ok ? null : { error: res.error, retry: res.retry });
-    }}>{t('다시 시도')}</SmallLabelButton>}
+  {blocked && <p className="theme-error" role="alert"><span>{blocked}</span>
+    {retry && <SmallLabelButton onPress={retry}>{t('다시 시도')}</SmallLabelButton>}
   </p>}
   {error && <p role="alert">{t('저장하지 못했습니다. 다시 시도하세요.')} {error}</p>}</>;
-}
-export function ThemeMenuPanel({ onDone }: { onDone: () => void }) {
-  const navigate = useNavigate();
-  return <>
-    <ThemeList showBlockedError onSelected={onDone} />
-    <SmallLabelButton onPress={() => { onDone(); navigate('/settings/theme'); }}>{t('테마')} · {t('수정')}</SmallLabelButton>
-  </>;
 }

@@ -232,10 +232,12 @@ it('closes the phone drawer and moves focus to the /inbox heading (and bottom-me
   // Opening the drawer and navigating via the bottom menu (사용량 자세히) also closes the drawer and focuses /usage heading.
   await user.click(toggle);
   expect(drawer.open).toBe(true);
-  await user.click(within(drawer).getByRole('button', { name: /엔진 실행 중/ }));
-  const sideMenu = await screen.findByRole('dialog', { name: '메뉴' });
+  const sideMenuTrigger = within(drawer).getByRole('button', { name: /엔진 실행 중/ });
+  await user.click(sideMenuTrigger);
+  await waitFor(() => expect(sideMenuTrigger.getAttribute('aria-expanded')).toBe('true'));
+  const sideMenu = document.getElementById(sideMenuTrigger.getAttribute('aria-controls')!)!;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  fireEvent.click(within(sideMenu).getByRole('link', { name: '사용량 자세히' }));
+  fireEvent.click(within(sideMenu).getByRole('menuitem', { name: '사용량 자세히' }));
   expect(drawer.open).toBe(false);
   expect(location.pathname).toBe('/usage');
   await act(async () => { await vi.advanceTimersByTimeAsync(350); });

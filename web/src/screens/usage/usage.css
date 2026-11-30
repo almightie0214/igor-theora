@@ -9,11 +9,6 @@
 .usage-controls-row .control-field { min-width: 25ch; }
 .usage-facet { display: flex; flex-direction: column; gap: var(--sp-1); }
 .usage-checkbox { display: flex; padding: var(--sp-1) var(--sp-2); }
-.usage-panel-provider h3 { font-size: var(--fs-md); font-weight: 600; margin: var(--sp-2) 0; }
-.usage-panel-account { padding-block: var(--sp-2); border-bottom: 1px solid var(--line); }
-.usage-panel-account[data-selected=true] { background: var(--accent-soft); outline: 1px solid var(--accent-ring); outline-offset: -1px; }
-.usage-panel-account small { color: var(--text-sub); }
-.usage-panel-account > p { margin-block: var(--sp-1); }
 @media (hover:none), (pointer:coarse) {
   .usage-controls-row summary, .usage-checkbox { min-height: 44px; min-width: 44px; }
 }

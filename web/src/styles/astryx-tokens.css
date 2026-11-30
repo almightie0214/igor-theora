@@ -84,6 +84,16 @@
   --color-accent: var(--accent-ring);
 }
 
+/* Roomy text size (mockup roomyTheme): pressable heights 32/38/40. :where() keeps this at the base
+   rule's specificity so the touch 44 rule below still wins by order. */
+:root:where([data-text-size="roomy"]),
+:where([data-text-size="roomy"]) [data-palette],
+:where([data-text-size="roomy"]) [data-astryx-theme] {
+  --size-element-sm: 32px;
+  --size-element-md: 38px;
+  --size-element-lg: 40px;
+}
+
 @media (hover: none), (pointer: coarse) {
   :root,
   [data-palette],
