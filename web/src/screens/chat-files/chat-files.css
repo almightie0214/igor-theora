@@ -10,6 +10,8 @@
   max-width: 100%;
 }
 .chat-draft-files {
+  width: 100%;
+  box-sizing: border-box;
   flex: 0 1 auto;
   gap: var(--sp-1);
   min-height: 28px;
@@ -24,6 +26,7 @@
   gap: var(--sp-1);
   min-width: 0;
   max-width: 100%;
+  box-sizing: border-box;
   padding-inline-start: var(--sp-2);
   border-radius: var(--r-md);
   background: var(--p-attachment-bg, var(--bg));
@@ -31,10 +34,11 @@
 }
 .chat-draft-chip:has(> .chat-draft-photo) { padding-inline-start: 0; }
 .chat-draft-name {
+  flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding-block: var(--sp-1);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .chat-draft-photo { padding-inline: var(--sp-2); }
 .chat-draft-photo-inner {

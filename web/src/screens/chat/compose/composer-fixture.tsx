@@ -49,10 +49,11 @@ function createMemoryStorage(): ComposeStorage {
   };
 }
 
-function createFixtureStore() {
+function createFixtureStore(writes: string[]) {
   const projects = [{ id: 'A', name: 'Alpha' }, { id: 'B', name: 'Beta' }];
   const selected = { provider: 'codex', model: 'hydrogen', effort: 'high', context_tokens: 100000 };
-  const api = new ApiClient(async path => {
+  const api = new ApiClient(async (path, init) => {
+    if (init.method === 'POST') writes.push(path);
     if (path === '/api/projects') return Response.json({ projects });
     if (path === '/api/design') return Response.json({ chats: [], projects });
     if (path.startsWith('/api/settings')) {
@@ -141,7 +142,9 @@ export async function mountComposerFixture() {
     languages: [],
     t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, n: string) => String(args[Number(n)])),
   });
-  const store = createFixtureStore();
+  const writes: string[] = [];
+  Object.assign(window, { composerFixture: { writes } });
+  const store = createFixtureStore(writes);
   const storage = createMemoryStorage();
   createRoot(document.getElementById('root')!).render(
     <ConsoleDataProvider store={store}>

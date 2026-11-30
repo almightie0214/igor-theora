@@ -16,6 +16,8 @@
   margin-inline: auto;
 }
 .chat-composer-shell { flex: none; width: 100%; min-width: 0; }
+.chat-composer-drawer > div { grid-template-columns: minmax(0, 1fr); }
+.chat-composer-drawer :has(> .chat-draft-files) { min-width: 0; width: 100%; }
 .chat-composer-input {
   display: block;
   width: 100%;

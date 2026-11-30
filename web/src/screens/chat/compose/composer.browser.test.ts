@@ -62,10 +62,12 @@ async function startSuite() {
   browser = await chromium.launch({ executablePath: chromiumExecutable(), headless: true, timeout: 0 });
 }
 
-async function openFixture(query = '') {
+async function openFixture(query = '', options: { touch?: boolean } = {}) {
   if (!browser) throw new Error('Browser was not launched');
   messages = [];
-  context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  context = await browser.newContext(options.touch
+    ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
+    : { viewport: { width: 1440, height: 900 } });
   context.setDefaultTimeout(0);
   context.setDefaultNavigationTimeout(0);
   await context.tracing.start({ screenshots: true, snapshots: true });
@@ -155,10 +157,11 @@ async function readContextTone(expectedLabel: string) {
   }, expectedLabel);
 }
 
+beforeAll(async () => { await startSuite(); });
+afterEach(async test => { await closePage(test); });
+afterAll(async () => { await browser?.close(); await server?.close(); });
+
 describe('Astryx ChatComposer layout and tokens', () => {
-  beforeAll(async () => { await startSuite(); });
-  afterEach(async test => { await closePage(test); });
-  afterAll(async () => { await browser?.close(); await server?.close(); });
 
   it.each(['light', 'dark'] as const)('renders Astryx ChatComposer box, full-width textarea, 32x32 accent send button, context text, and zero legacy classes in %s theme', async theme => {
     await openFixture(`theme=${theme}`);
@@ -238,7 +241,49 @@ describe('Astryx ChatComposer layout and tokens', () => {
     expect(placeholder).toBe('글을 보내면 결정 카드가 닫힙니다');
     expect(messages).toEqual([]);
   });
+});
 
+async function inspectTouchDraftFile(name: string, suffix: string) {
+  return requirePage().evaluate(({ targetName, targetSuffix }) => {
+    const list = document.querySelector<HTMLElement>('.chat-draft-files')!;
+    const chips = [...list.querySelectorAll<HTMLElement>('.chat-draft-chip')];
+    const chip = chips.find(node => node.querySelector('.chat-draft-name')?.textContent?.includes(targetName));
+    if (!chip) throw new Error(`Missing draft chip for ${targetName}`);
+    chip.scrollIntoView({ inline: 'start', block: 'nearest' });
+    const nameEl = chip.querySelector<HTMLElement>('.chat-draft-name')!;
+    const removeBtn = chip.querySelector<HTMLElement>('button')!;
+    const textNode = nameEl.firstChild;
+    if (!textNode || textNode.nodeType !== Node.TEXT_NODE) throw new Error('Missing filename text node');
+    const text = textNode.textContent ?? '';
+    const start = text.indexOf(targetSuffix);
+    if (start < 0) throw new Error(`Missing suffix ${targetSuffix} in ${text}`);
+    const fullRange = document.createRange();
+    fullRange.selectNodeContents(nameEl);
+    const range = document.createRange();
+    range.setStart(textNode, start);
+    range.setEnd(textNode, start + targetSuffix.length);
+    const suffixRect = range.getBoundingClientRect();
+    const listRect = list.getBoundingClientRect();
+    const removeRect = removeBtn.getBoundingClientRect();
+    const style = getComputedStyle(nameEl);
+    return {
+      touchMedia: matchMedia('(hover: none), (pointer: coarse)').matches,
+      textOverflow: style.textOverflow,
+      whiteSpace: style.whiteSpace,
+      overflowX: style.overflowX,
+      scrollWidth: nameEl.scrollWidth,
+      clientWidth: nameEl.clientWidth,
+      lineCount: fullRange.getClientRects().length,
+      suffixHeight: suffixRect.height,
+      suffixWithinList: suffixRect.left >= listRect.left - 1 && suffixRect.right <= listRect.right + 1,
+      removeWidth: removeRect.width,
+      removeHeight: removeRect.height,
+      writes: (window as unknown as { composerFixture: { writes: string[] } }).composerFixture.writes.length,
+    };
+  }, { targetName: name, targetSuffix: suffix });
+}
+
+describe('Astryx ChatComposer phone and touch attachments', () => {
   it('keeps the send button inside the composer box on a 390px phone viewport with new-chat controls', async () => {
     await openFixture('kind=new');
     const current = requirePage();
@@ -251,6 +296,58 @@ describe('Astryx ChatComposer layout and tokens', () => {
     });
     expect(bounds.sendWidth).toBe(32);
     expect(bounds.sendRight).toBeLessThanOrEqual(bounds.shellRight + 1);
+    expect(messages).toEqual([]);
+  });
+
+  it('reads distinguishing tails of long non-photo filenames on touch without removing or sending, while keeping photo viewing and removal', async () => {
+    await openFixture('', { touch: true });
+    const current = requirePage();
+    const prefix = 'shared-design-review-attachment-prefix-2026-12-01-section-details-very-long-segment-a-b-c-d-e-f-g-h-i-j-k-l-';
+    const first = `${prefix}variant-alpha.txt`;
+    const second = `${prefix}variant-beta.txt`;
+    const photo = `${prefix}capture.png`;
+    const png = await current.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 4; canvas.height = 4;
+      canvas.getContext('2d')!.fillRect(0, 0, 4, 4);
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    await current.locator('.chat-compose-seat input[type=file]').setInputFiles([
+      { name: first, mimeType: 'text/plain', buffer: Buffer.from('alpha') },
+      { name: second, mimeType: 'text/plain', buffer: Buffer.from('beta') },
+      { name: photo, mimeType: 'image/png', buffer: Buffer.from(png, 'base64') },
+    ]);
+    await current.getByRole('button', { name: `${second} 제거`, exact: true }).waitFor();
+
+    for (const [name, suffix] of [[first, 'variant-alpha.txt'], [second, 'variant-beta.txt']] as const) {
+      const read = await inspectTouchDraftFile(name, suffix);
+      expect(read.touchMedia).toBe(true);
+      expect(read.textOverflow).not.toBe('ellipsis');
+      expect(read.whiteSpace).not.toBe('nowrap');
+      expect(read.overflowX).toBe('visible');
+      expect(read.scrollWidth).toBeLessThanOrEqual(read.clientWidth + 1);
+      expect(read.lineCount).toBeGreaterThan(1);
+      expect(read.suffixHeight).toBeGreaterThan(0);
+      expect(read.suffixWithinList).toBe(true);
+      expect(read.removeWidth).toBeGreaterThanOrEqual(44);
+      expect(read.removeHeight).toBeGreaterThanOrEqual(44);
+      expect(read.writes).toBe(0);
+    }
+
+    const photoBtn = current.getByRole('button', { name: `사진 보기 · ${photo}`, exact: true });
+    await photoBtn.scrollIntoViewIfNeeded();
+    await photoBtn.click();
+    const viewer = current.getByRole('dialog', { name: '사진 보기', exact: true });
+    await viewer.waitFor();
+    await viewer.getByRole('button', { name: '닫기', exact: true }).click();
+    await viewer.waitFor({ state: 'detached' });
+
+    const removeFirst = current.getByRole('button', { name: `${first} 제거`, exact: true });
+    await removeFirst.scrollIntoViewIfNeeded();
+    await removeFirst.click();
+    await removeFirst.waitFor({ state: 'detached' });
+    await current.getByRole('button', { name: `${second} 제거`, exact: true }).waitFor();
+    expect(await countForbiddenInSeat()).toBe(0);
     expect(messages).toEqual([]);
   });
 });
