@@ -248,6 +248,7 @@ function ConnectedSideMenu({ host, address, compact, onNavigate, onBeforeModal }
       width={320}
       padding={2}
       label={t('메뉴')}
+      hasCloseButton={ctrl.open}
       className="shell-side-menu-popover"
       content={ctrl.open ? <SideMenuContent address={address} engineView={engineView} ctrl={ctrl} /> : null}
     >

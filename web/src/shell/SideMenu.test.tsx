@@ -129,9 +129,12 @@ it('shows engine status and first quota in the closed footer button and exposes 
   expect(trigger.textContent).toContain('37% · 5h');
   expect(f.calls.filter(call => call.path === '/api/quotas')).toHaveLength(1);
   expect(f.calls.filter(call => call.path === '/quota/refresh')).toHaveLength(0);
+  // Closed popover must not leak hidden fallback close buttons into <nav>.
+  expect(nav.querySelector('[data-astryx-popover-fallback-close]')).toBeNull();
 
   await user.click(trigger);
   const dialog = await screen.findByRole('dialog', { name: '메뉴' });
+  expect(dialog.querySelector('[data-astryx-popover-fallback-close]')).not.toBeNull();
   await waitFor(() => expect(f.calls.filter(call => call.path === '/quota/refresh')).toHaveLength(1));
   expect(f.calls.filter(call => call.path === '/api/quotas')).toHaveLength(1);
 
