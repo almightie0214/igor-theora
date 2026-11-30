@@ -69,6 +69,8 @@ export type WorkspaceModel = {
   items: WorkspaceItem[];
   attention: WorkspaceItem[]; active: WorkspaceItem[]; designing: WorkspaceItem[];
   recent: WorkspaceItem[]; unknownRecent: WorkspaceItem[]; unresolved: WorkspaceItem[];
+  /** Goal chats whose Goal left the read live snapshot (ended); the side list does not draw them. */
+  endedUnread: WorkspaceItem[];
   attentionCount: number; attentionComplete: boolean;
   loading: boolean; failed: boolean; failureDetail: string;
   projects: readonly ProjectPrefix[];

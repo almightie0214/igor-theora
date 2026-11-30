@@ -145,17 +145,13 @@ function restoreReorderFocus(root: HTMLElement | null, pending: PendingFocus) {
       ?? null;
   }
   if (!target) {
+    // The primary element (side-list link or table title button) carries the box marks; handles are its siblings.
     const box = [...root.querySelectorAll<HTMLElement>('[data-reorder-box]')]
       .find(node => node.dataset.reorderBox === pending.groupId && node.dataset.reorderItem === pending.itemKey);
     if (!box) return;
-    if (pending.onHandle) {
-      target = box.querySelector<HTMLElement>('[data-reorder-handle]');
-    } else {
-      target = box.closest<HTMLElement>('tr[data-key]')
-        ?? (box.matches('a[href], button:not([data-reorder-handle])')
-          ? box
-          : box.querySelector<HTMLElement>('a[href], button:not([data-reorder-handle])'));
-    }
+    target = box.matches('a[href], button:not([data-reorder-handle])')
+      ? box
+      : box.querySelector<HTMLElement>('a[href], button:not([data-reorder-handle])');
   }
   if (target && document.activeElement !== target) {
     target.focus({ preventScroll: true });

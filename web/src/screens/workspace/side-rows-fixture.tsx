@@ -117,6 +117,7 @@ const model: WorkspaceModel = {
   recent: [],
   unknownRecent: [],
   unresolved: [fixtureItems.unknownGoal],
+  endedUnread: [],
   attentionCount: 4,
   attentionComplete: true,
   loading: false,

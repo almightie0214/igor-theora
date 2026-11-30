@@ -96,7 +96,22 @@ it('distinguishes a known zero from unread, error, partial and missing snapshot 
 
 it('does not synthesize open state for a chat-only Goal, and uses SSE decisions before list arrival', () => {
   const input = modelInput(); input.chats.data!.chats.push({ project: 'A', id: 7, goal: 'g', title: 'G' });
-  expect(workspaceModel(input).unresolved[0]).toMatchObject({ target: { kind: 'goal', goal: 'g' } });
+  const goalTarget = { project: 'A', kind: 'goal', goal: 'g' };
+  // A's live data was read and has no open g, so g ended: not unresolved.
+  const ended = workspaceModel(input);
+  expect(ended.unresolved).toEqual([]);
+  expect(ended.endedUnread.map(item => item.target)).toEqual([goalTarget]);
+  // Reading A's finished heads gives g a row, which moves it to recent.
+  const heads = workspaceModel({ ...input, finished: { A: { heads: ready({ goals: [{ id: 'g', status: 'done' }] }),
+    history: ready({ groups: [], page: 1, total: 0, projects: [{ id: 'A' }] }) } } });
+  expect(heads.endedUnread).toEqual([]);
+  expect([...heads.recent, ...heads.unknownRecent].map(item => item.target)).toEqual([goalTarget]);
+  // Without A's live data (unread or failed) the Goal state is truly unknown.
+  for (const patch of [{ sources: { B: {} } }, { projects: [{ id: 'A', error: 'offline' }, { id: 'B' }] }]) {
+    const unknown = workspaceModel({ ...input, ...patch });
+    expect(unknown.endedUnread).toEqual([]);
+    expect(unknown.unresolved.map(item => item.target)).toEqual([goalTarget]);
+  }
   input.sources = { A: { goals: [], design_choices: [7] }, B: {} };
   expect(workspaceModel(input).attention[0].target).toEqual({ project: 'A', kind: 'goal', goal: 'g' });
   expect(workspaceModel({ ...input, chats: { phase: 'unread', fresh: false } }).attention[0].target).toEqual({ project: 'A', kind: 'chat', chat: 7 });

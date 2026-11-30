@@ -155,7 +155,7 @@ function buildWorkspaceItems(model: WorkspaceModel | null): PaletteItem[] {
     { label: t('답이 필요함'), items: model.attention },
     { label: t('진행 중'), items: model.active },
     { label: t('설계 중'), items: model.designing },
-    { label: t('최근 끝남'), items: [...model.recent, ...model.unknownRecent] },
+    { label: t('최근 끝남'), items: [...model.recent, ...model.unknownRecent, ...model.endedUnread] },
     { label: t('미확인'), items: model.unresolved },
   ];
   const result: PaletteItem[] = [];

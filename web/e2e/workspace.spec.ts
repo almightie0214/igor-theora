@@ -203,7 +203,7 @@ test.describe('group table header budget on touch phone', () => {
     expect(await page.evaluate(() => matchMedia('(hover: none), (pointer: coarse)').matches)).toBe(true);
 
     const groupView = page.getByRole('region', { name: '진행 중', exact: true });
-    const head = groupView.locator('.workspace-group-head');
+    const head = groupView.locator('.workspace-group-bar');
     await expect(head).toBeVisible();
     await expect(groupView.getByRole('searchbox', { name: '번호·제목 찾기' })).toHaveCount(0);
 
@@ -212,7 +212,7 @@ test.describe('group table header budget on touch phone', () => {
     const metrics = await head.evaluate(node => {
       const style = getComputedStyle(node);
       const headRect = node.getBoundingClientRect();
-      const titleRect = node.querySelector('h1')!.getBoundingClientRect();
+      const titleRect = node.firstElementChild!.getBoundingClientRect();
       const btnRect = node.querySelector('button')!.getBoundingClientRect();
       return {
         flexWrap: style.flexWrap,
@@ -243,12 +243,12 @@ test.describe('group table header budget on touch phone', () => {
     expect(inputMetrics.fontSize).toBeGreaterThanOrEqual(16);
 
     await search.fill('G-1');
-    await expect(groupView.getByRole('grid', { name: '진행 중' }).getByText(boardTitle)).toBeVisible();
+    await expect(groupView.getByRole('table', { name: '진행 중' }).getByText(boardTitle)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(search).toHaveCount(0);
     await expect(trigger).toBeFocused();
     await expect(trigger).toHaveAttribute('data-filtered', 'true');
-    await expect(groupView.getByRole('grid', { name: '진행 중' }).getByText(boardTitle)).toBeVisible();
+    await expect(groupView.getByRole('table', { name: '진행 중' }).getByText(boardTitle)).toBeVisible();
   });
 });
 
@@ -256,15 +256,16 @@ test('keeps desktop GroupTable header single-line without a stacked label and fo
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/?group=active');
   const groupView = page.getByRole('region', { name: '진행 중', exact: true });
-  const head = groupView.locator('.workspace-group-head');
+  const head = groupView.locator('.workspace-group-bar');
   const search = groupView.getByRole('searchbox', { name: '번호·제목 찾기', exact: true });
   await expect(search).toBeVisible();
 
   const metrics = await head.evaluate(node => {
     const headRect = node.getBoundingClientRect();
-    const titleRect = node.querySelector('h1')!.getBoundingClientRect();
-    const inputRect = node.querySelector('input')!.getBoundingClientRect();
-    const labelRect = node.querySelector('.control-label')!.getBoundingClientRect();
+    const titleRect = node.firstElementChild!.getBoundingClientRect();
+    const input = node.querySelector('input')!;
+    const inputRect = input.getBoundingClientRect();
+    const labelRect = input.labels?.[0]?.getBoundingClientRect() ?? { width: 0, height: 0 };
     return {
       flexWrap: getComputedStyle(node).flexWrap,
       headHeight: headRect.height,

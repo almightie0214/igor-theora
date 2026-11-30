@@ -313,14 +313,13 @@ it('reorders 6th+ active Goals via the full active GroupTable while keeping the 
   expect(moreLink.getAttribute('href')).toBe('/?project=A&group=active');
   await user.click(moreLink);
 
-  const grid = await screen.findByRole('grid', { name: '진행 중' });
+  const grid = await screen.findByRole('table', { name: '진행 중' });
   const tableGoalOrder = () => [...grid.querySelectorAll<HTMLElement>('[data-reorder-box="goals:A"]')]
     .map(node => node.dataset.reorderItem ?? '');
   expect(tableGoalOrder()).toEqual(['G-1', 'G-2', 'G-3', 'G-4', 'G-5', 'G-6', 'G-7']);
 
-  // Move hidden G-6 up to position 1 via Alt+ArrowUp and keep focus on G-6's row.
-  const rowOf = (goalId: string) => grid.querySelector<HTMLElement>(`[data-reorder-box="goals:A"][data-reorder-item="${goalId}"]`)!
-    .closest<HTMLElement>('tr[data-key]')!;
+  // Move hidden G-6 up to position 1 via Alt+ArrowUp and keep focus on G-6's title button.
+  const rowOf = (goalId: string) => grid.querySelector<HTMLElement>(`[data-reorder-box="goals:A"][data-reorder-item="${goalId}"]`)!;
   act(() => rowOf('G-6').focus());
   for (let step = 0; step < 5; step++) {
     fireEvent.keyDown(rowOf('G-6'), { key: 'ArrowUp', altKey: true });
@@ -358,7 +357,7 @@ it('reorders 6th+ active Goals via the full active GroupTable while keeping the 
   const nextList = within(screen.getByRole('navigation', { name: '탐색' })).getByRole('region', { name: 'Goal 목록' });
   await within(nextList).findByRole('link', { name: /Alpha 진행 Goal 6/ });
   expect(goalRowIds(nextList, 'A')).toEqual(['G-6', 'G-1', 'G-2', 'G-3', 'G-4']);
-  const nextGrid = await screen.findByRole('grid', { name: '진행 중' });
+  const nextGrid = await screen.findByRole('table', { name: '진행 중' });
   expect([...nextGrid.querySelectorAll<HTMLElement>('[data-reorder-box="goals:A"]')].map(node => node.dataset.reorderItem))
     .toEqual(['G-6', 'G-1', 'G-2', 'G-3', 'G-4', 'G-7', 'G-5']);
 });

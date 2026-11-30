@@ -178,7 +178,7 @@ it('shows cross-project attention with prefix chips, expands only running projec
 
   await user.click(designLinkB);
   expect(location.pathname + location.search).toBe('/?project=B&group=designing');
-  const grid = await screen.findByRole('grid', { name: '설계 중' });
+  const grid = await screen.findByRole('table', { name: '설계 중' });
   expect(within(grid).getByText('Beta 설계 대화 1')).toBeTruthy();
   expect(within(grid).getByText('Beta 설계 대화 2')).toBeTruthy();
 });
@@ -289,7 +289,7 @@ it('shows project prefix chips in collapsed sidebar with running dot on A and na
 
   await user.click(chipA);
   expect(location.pathname + location.search).toBe('/?project=A&group=active');
-  const grid = await screen.findByRole('grid', { name: '진행 중' });
+  const grid = await screen.findByRole('table', { name: '진행 중' });
   expect(within(grid).getByText('Alpha 실행 Goal')).toBeTruthy();
 });
 
@@ -320,7 +320,7 @@ it('keeps single-project flat groups when project A is selected, caps per-projec
     history.pushState({}, '', '/?group=attention');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
-  const allGrid = await screen.findByRole('grid', { name: '답이 필요함' });
+  const allGrid = await screen.findByRole('table', { name: '답이 필요함' });
   expect(within(allGrid).getByRole('columnheader', { name: /^프로젝트/ })).toBeTruthy();
   expect(within(allGrid).getByText('Alpha')).toBeTruthy();
   expect(within(allGrid).getByText('Beta')).toBeTruthy();

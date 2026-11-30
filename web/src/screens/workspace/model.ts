@@ -128,17 +128,23 @@ function chatCoverage(input: WorkspaceInput, project: string) {
 function chatFresh(input: WorkspaceInput, project: string) {
   return input.visible && readConfirmed(input.chats) && chatCoverage(input, project);
 }
-function buckets(items: readonly WorkspaceItem[]) {
+/** Live `goals` holds only open Goals, so a Goal target without a row in a read live snapshot has ended;
+ * only projects whose live data is unread or failed leave such items unresolved. */
+function snapshotRead(input: WorkspaceInput, project: string) {
+  return !!input.sources[project] && !input.projects.find(entry => entry.id === project)?.error;
+}
+function buckets(input: WorkspaceInput, items: readonly WorkspaceItem[]) {
   const attention: WorkspaceItem[] = [], active: WorkspaceItem[] = [], designing: WorkspaceItem[] = [];
-  const ended: WorkspaceItem[] = [], unresolved: WorkspaceItem[] = [];
+  const ended: WorkspaceItem[] = [], endedUnread: WorkspaceItem[] = [], unresolved: WorkspaceItem[] = [];
   for (const item of items) {
     if (item.reasons.length) attention.push(item);
     else if (item.target.kind === 'chat') designing.push(item);
     else if (item.status === 'done' || item.status === 'closed') ended.push(item);
     else if (item.goal && item.status !== undefined) active.push(item);
+    else if (!item.goal && item.target.kind === 'goal' && snapshotRead(input, item.target.project)) endedUnread.push(item);
     else unresolved.push(item);
   }
-  return { attention, active, designing, ended, unresolved };
+  return { attention, active, designing, ended, endedUnread, unresolved };
 }
 /** Recent ended Goals keep all known activity items; list surfaces apply display caps. */
 function recentItems(ended: readonly WorkspaceItem[]) {
@@ -255,10 +261,10 @@ function sourceStatus(input: WorkspaceInput, projects: readonly SourceInfo[]) {
 export function workspaceModel(input: WorkspaceInput): WorkspaceModel {
   const projects = input.projects.filter(project => !input.project || project.id === input.project);
   const items = projects.flatMap(project => sourceItems(input, project.id, input.chats.data?.chats ?? [], chatFresh(input, project.id)));
-  const { attention, active, designing, ended, unresolved } = buckets(items);
+  const { attention, active, designing, ended, endedUnread, unresolved } = buckets(input, items);
   const known = recentItems(ended);
   const status = sourceStatus(input, projects);
-  return { chats: input.chats, items, attention, active, designing, unresolved, ...known,
+  return { chats: input.chats, items, attention, active, designing, endedUnread, unresolved, ...known,
     attentionCount: attention.length,
     attentionComplete: input.visible && !status.loading && !status.failed && readConfirmed(input.chats) && !input.chats.data?.partial
       && projects.every(project => !project.error && !!input.sources[project.id] && chatCoverage(input, project.id)),
