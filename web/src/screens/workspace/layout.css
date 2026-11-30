@@ -6,12 +6,23 @@
   min-width: 0;
   overflow: hidden;
 }
-.workspace-list, .workspace-area, .workspace-panes-boundary, .workspace-panes, .workspace-pane {
+.workspace-list, .workspace-area, .workspace-panes-boundary, .workspace-panes, .workspace-pane, .workspace-new-chat {
   min-height: 0;
   min-width: 0;
 }
 .workspace-list { overflow: auto; }
 .workspace-area { display: flex; flex-direction: column; overflow: hidden; }
+.workspace-new-chat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+  overflow: hidden;
+}
+.workspace-new-chat > .chat-pane { overflow: hidden; }
 .workspace-panes-boundary { display: flex; flex: 1; overflow: hidden; }
 .workspace-panes { display: flex; flex: 1; flex-direction: column; overflow: hidden; }
 .workspace-pane { flex: 1; overflow: auto; }
