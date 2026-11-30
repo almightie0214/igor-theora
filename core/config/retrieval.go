@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -63,7 +62,11 @@ func SaveRetrieval(path string, retrieval Retrieval, revision string) (string, b
 	if err != nil {
 		return "", false, err
 	}
-	fields["retrieval"], err = json.Marshal(retrieval)
+	changes, err := memberChanges(map[string]any{"method": retrieval.Method, "provider": retrieval.Provider, "model": retrieval.Model, "url": retrieval.URL})
+	if err != nil {
+		return "", false, err
+	}
+	fields["retrieval"], err = replaceConfigMembers(fields["retrieval"], changes)
 	if err != nil {
 		return "", false, err
 	}

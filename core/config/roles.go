@@ -92,10 +92,14 @@ func encodeRoleChange(data []byte, name string, next, parent Role) ([]byte, erro
 	}
 	changes := map[string]json.RawMessage{name: nil}
 	if !rolesEqual(next, Role{}) {
-		changes[name], err = json.Marshal(savedRole(next, parent))
+		saved, err := json.Marshal(savedRole(next, parent))
 		if err != nil {
 			return nil, err
 		}
+		// The request carries no item lineage, so unknown members follow their provider+model item.
+		members, _ := decodeObjectMembers(fields["roles"])
+		prior, _ := lastMember(members, reflect.TypeOf(Roles{}), name)
+		changes[name] = keepUnknown(prior, saved, reflect.TypeOf(Role{}))
 	}
 	fields["roles"], err = replaceConfigMembers(fields["roles"], changes)
 	if err != nil {
@@ -178,6 +182,23 @@ func inheritedRole(role, parent Role) map[string]json.RawMessage {
 		value["service_tier"] = json.RawMessage(`"default"`)
 	}
 	return value
+}
+
+// memberChanges encodes replacement members for replaceConfigMembers; an empty string removes its member.
+func memberChanges(values map[string]any) (map[string]json.RawMessage, error) {
+	changes := make(map[string]json.RawMessage, len(values))
+	for key, value := range values {
+		if value == "" {
+			changes[key] = nil
+			continue
+		}
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+		changes[key] = raw
+	}
+	return changes, nil
 }
 
 func replaceConfigMembers(data []byte, changes map[string]json.RawMessage) ([]byte, error) {
