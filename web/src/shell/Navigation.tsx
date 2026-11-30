@@ -105,7 +105,7 @@ function ConnectedSidebarProject({ address, onNavigate }: { address: Address; on
     onNavigate?.();
   };
   return (
-    <div className="shell-sidebar-project" data-layout-focus="sidebar-project">
+    <div className="shell-sidebar-project">
       <DropdownMenu
         hasChevron
         placement="below"
@@ -116,6 +116,7 @@ function ConnectedSidebarProject({ address, onNavigate }: { address: Address; on
           variant: 'ghost',
           size: 'sm',
           width: '100%',
+          'data-layout-focus': 'sidebar-project',
         }}
         items={items.map(item => ({
           id: item.id || '__all__',
@@ -370,7 +371,7 @@ export function navigationFocusTarget(saved: LayoutFocusSnapshot, root: HTMLDivE
     if (same) return same;
   }
   return layoutTarget(root, 'mobile-nav-toggle')
-    ?? root.querySelector<HTMLElement>('a[data-layout-focus="navigation"][aria-current=page]')
+    ?? [...root.querySelectorAll<HTMLElement>('a[data-layout-focus="navigation"][aria-current=page]')].find(focusReady)
     ?? layoutTarget(root, 'sidebar-toggle')
     ?? layoutTarget(root, 'navigation')
     ?? layoutTarget(root, 'brand');

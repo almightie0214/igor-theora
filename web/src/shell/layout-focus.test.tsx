@@ -1,7 +1,9 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, expect, it } from 'vitest';
+import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../data';
+import { HeaderServices } from '../header/HeaderServices';
 import { PanelLayout } from './PanelLayout';
 import { Shell } from './Shell';
 import { LayoutFocus } from './LayoutFocus';
@@ -162,4 +164,37 @@ it('hands a drawer navigation item to the sidebar and leaves a visible input unt
   expect(document.activeElement).toBe(input); expect(input.value).toBe('draft');
   expect([input.selectionStart, input.selectionEnd, input.selectionDirection]).toEqual([1, 3, 'backward']);
   expect(focused).toBe(0);
+});
+
+it('hands focus from the phone drawer project trigger button to the expanded desktop sidebar project button', async () => {
+  await resizeShell(390);
+  const api = new ApiClient(async path => {
+    if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }] });
+    return Response.json({});
+  });
+  const store = new ConsoleStore(api);
+  store.setVisible(true);
+  store.base({ sources: [{ project: 'A', current: true, after: 1, snapshot: { project: { name: 'Alpha' } } }] });
+  render(
+    <ConsoleDataProvider store={store}>
+      <HeaderServices>
+        <Shell><main /></Shell>
+      </HeaderServices>
+    </ConsoleDataProvider>,
+  );
+  await resizeShell(390);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '탐색 열기' }));
+  const drawer = await screen.findByRole('dialog', { name: '탐색' });
+  const drawerProject = within(drawer).getByRole('button', { name: /^프로젝트 \(/ });
+  await act(async () => drawerProject.focus());
+  expect(document.activeElement).toBe(drawerProject);
+
+  await resizeShell(900);
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  const sidebarProject = within(nav).getByRole('button', { name: /^프로젝트 \(/ });
+  expect(document.activeElement).toBe(sidebarProject);
+
+  await resizeShell(390);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '탐색 열기' }));
 });

@@ -24,6 +24,17 @@ test('sidebar navigation opens screens, hands focus across phone drawer, persist
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(taskLink()).toBeFocused();
 
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(mobileToggle).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(drawer).toBeVisible();
+  const drawerProject = drawer.getByRole('button', { name: /^프로젝트 \(/ });
+  await drawerProject.focus();
+  await expect(drawerProject).toBeFocused();
+  await page.setViewportSize({ width: 900, height: 844 });
+  await expect(navigation.getByRole('button', { name: /^프로젝트 \(/ })).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   await expect(taskLink()).toHaveAttribute('aria-current', 'page');
   await inboxLink().click();
   await expect(page).toHaveURL(/\/inbox$/);
