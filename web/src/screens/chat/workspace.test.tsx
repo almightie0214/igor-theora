@@ -1,24 +1,29 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
+import { HeaderBarSlot, HeaderToolsProvider } from '../../header/HeaderTools';
+import { Shell } from '../../shell/Shell';
 import { WorkspaceScreen } from '../workspace/WorkspaceScreen';
 import { head, screenFixture, task } from '../workspace/screen-fixture';
 import { readFixture } from '../workspace/test-harness';
 import { ChatStreamContext } from './LiveResponse';
 import { ChatTestStream, streamEvent } from './test-helpers';
 
+/** Astryx menu rows act on a release under the pointer, which happy-dom cannot place; a row's click is what a release ends in. */
+const choose = (row: HTMLElement) => act(() => { fireEvent.click(row); });
 beforeEach(() => { localStorage.clear(); history.replaceState({}, '', '/design/8?project=A&source=B'); window.innerWidth = 1000; });
 function workspaceFixture() {
   const f = screenFixture(), streams: ChatTestStream[] = [];
   const turn = { id: 70, run_id: 700, delivery: 'running', created_at: '2026-01-01T00:00:00Z' };
   f.details.B.turns = [turn]; f.details.A.turns = [turn];
   const create = (path: string) => { const stream = new ChatTestStream(path); streams.push(stream); return stream; };
-  f.mount(<><ChatStreamContext value={create}><WorkspaceScreen /></ChatStreamContext></>);
+  // The Goal room is titled by its Goal in the page header bar.
+  f.mount(<HeaderToolsProvider><HeaderBarSlot /><ChatStreamContext value={create}><WorkspaceScreen /></ChatStreamContext></HeaderToolsProvider>);
   return { ...f, streams };
 }
 it('uses the existing workspace route/detail owner and closes/reconnects on tab, document and same-id source changes', async () => {
   const f = workspaceFixture(), user = userEvent.setup();
-  await screen.findByRole('heading', { name: 'B conversation' });
+  await screen.findByRole('heading', { name: 'B g' });
   expect(f.calls.filter(call => call.path.startsWith('/api/design/8')).map(call => call.path)).toEqual(['/api/design/8?project=B']);
   expect(f.streams).toHaveLength(1); expect(f.streams[0].path).toContain('project=B');
   act(() => f.streams[0].emit('snapshot', 5, { chat: 8, turn: 70, run: 700, items: [streamEvent(5, 'end', 'live B')] }));
@@ -38,14 +43,14 @@ it('uses the existing workspace route/detail owner and closes/reconnects on tab,
   act(() => f.store.tables({ project: 'A', tables: ['design_turns'] }));
   await waitFor(() => expect(detailReads()).toHaveLength(2)); expect(f.streams).toHaveLength(3);
   act(() => { history.pushState({}, '', '/design/8?project=B&source=A'); window.dispatchEvent(new PopStateEvent('popstate')); });
-  await screen.findByRole('heading', { name: 'A conversation' });
+  await screen.findByRole('heading', { name: 'A g' });
   expect(f.streams[2].closed).toBe(true); expect(f.streams.at(-1)?.path).toContain('project=A');
   expect(f.streams.at(-1)?.path).toContain('after=0');
 });
 it('phone Back to the list disconnects hidden conversation work, and reselecting returns to the same Goal conversation tab', async () => {
   window.innerWidth = 390;
   const f = workspaceFixture(), user = userEvent.setup();
-  await screen.findByRole('heading', { name: 'B conversation' }); expect(f.streams).toHaveLength(1);
+  await screen.findByRole('heading', { name: 'B g' }); expect(f.streams).toHaveLength(1);
   await user.click(screen.getByRole('button', { name: '뒤로' })); expect(f.streams[0].closed).toBe(true);
   const list = screen.getByRole('region', { name: 'Goal 목록' });
   expect(screen.queryByRole('region', { name: '내용' })).toBeNull();
@@ -132,7 +137,7 @@ it.each([1440, 390])('replying to a question card at width %i shows chat, focuse
   expect(scrolled).toEqual({ block: 'center' });
 });
 
-it('keeps Goal address, DOM identity, assistant profile, model picker, and single /api/settings read on first Goal message send', async () => {
+it('keeps Goal address, DOM identity, model picker, and single /api/settings read on first Goal message send', async () => {
   window.innerWidth = 1440;
   history.replaceState({}, '', '/goal/h?project=A');
   const f = screenFixture({
@@ -145,9 +150,8 @@ it('keeps Goal address, DOM identity, assistant profile, model picker, and singl
   await screen.findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
   const progressNode = screen.getByRole('region', { name: 'Goal 진행' });
   const chatNode = screen.getByRole('region', { name: 'Goal 대화' });
-  const header = within(chatNode).getByRole('banner');
-  await waitFor(() => expect(within(header).getByText('나래')).toBeTruthy());
-  expect(within(header).getByAltText('나래').getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
+  // The chat pane has no heading of its own (no assistant identity above the transcript).
+  expect(within(chatNode).queryByRole('banner')).toBeNull();
   const picker = await within(chatNode).findByRole('button', { name: /^모델 codex\/Beta/ });
   const composer = screen.getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
   await waitFor(() => expect(composer.disabled).toBe(false));
@@ -167,15 +171,13 @@ it('keeps Goal address, DOM identity, assistant profile, model picker, and singl
     input: { id: 101, text: '첫 Goal 질문', created_at: '2026-10-17T01:00:00Z', delivery: 'ready' },
   }));
 
-  // Address stays on the Goal, panes/picker never remount, assistant stays visible, and /api/settings is not re-requested.
+  // Address stays on the Goal, panes/picker never remount, and /api/settings is not re-requested.
   expect(location.pathname).toBe('/goal/h');
   expect(location.search).toBe('?project=A');
   expect(screen.getByRole('region', { name: 'Goal 진행' })).toBe(progressNode);
   expect(screen.getByRole('region', { name: 'Goal 대화' })).toBe(chatNode);
   expect(screen.getByRole('textbox', { name: '메시지 (32 KiB)' })).toBe(composer);
   expect(within(chatNode).getByRole('button', { name: /^모델 / })).toBe(picker);
-  expect(within(header).getByText('나래')).toBeTruthy();
-  expect(within(header).getByAltText('나래').getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
   expect(within(chatNode).getAllByText('첫 Goal 질문')).toHaveLength(1);
   await waitFor(() => expect(f.calls.some(call => call.path === '/api/design/88?project=A')).toBe(true));
   expect(settingsCalls()).toHaveLength(1);
@@ -187,7 +189,6 @@ it('keeps Goal address, DOM identity, assistant profile, model picker, and singl
   })));
   await waitFor(() => expect(within(chatNode).getAllByText('첫 Goal 질문')).toHaveLength(1));
   expect(within(chatNode).getByRole('button', { name: /^모델 / })).toBe(picker);
-  expect(within(header).getByText('나래')).toBeTruthy();
   expect(settingsCalls()).toHaveLength(1);
   expect(location.pathname).toBe('/goal/h');
 });
@@ -208,7 +209,8 @@ it.each(['sse-delete', 'menu-delete'] as const)(
       drafts: [],
       turns: [{ id: 101, text: '첫 질문', answer: '첫 답', delivery: 'done', created_at: '2026-10-17T01:00:00Z', answered_at: '2026-10-17T01:00:05Z' } as unknown as typeof f.details.A.turns[number]],
     };
-    f.mount();
+    // The chat menu lives in the page header bar.
+    f.mount(<HeaderToolsProvider><HeaderBarSlot /><Shell><WorkspaceScreen /></Shell></HeaderToolsProvider>);
 
     await screen.findByText('이 Goal의 대화가 아직 없습니다. 메시지를 보내면 대화가 시작됩니다.');
     const chatNode = screen.getByRole('region', { name: 'Goal 대화' });
@@ -235,8 +237,8 @@ it.each(['sse-delete', 'menu-delete'] as const)(
     if (mode === 'sse-delete') {
       act(() => f.store.tables({ project: 'A', tables: ['design_chats'] }));
     } else {
-      await user.click(within(chatNode).getByRole('button', { name: '대화 메뉴' }));
-      await user.click(screen.getByRole('menuitem', { name: '삭제' }));
+      await user.click(screen.getByRole('button', { name: '대화 메뉴' }));
+      await choose(screen.getByRole('menuitem', { name: '삭제' }));
       const confirmBtn = within(screen.getByRole('dialog', { name: '대화 삭제' })).getByRole('button', { name: '삭제' });
       await user.click(confirmBtn);
       await waitFor(() => expect(f.writes.calls).toHaveLength(2));

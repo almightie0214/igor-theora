@@ -1,7 +1,10 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
+import { HeaderBarSlot, HeaderToolsProvider } from '../../header/HeaderTools';
+import { Shell } from '../../shell/Shell';
 import { screenFixture } from './screen-fixture';
+import { WorkspaceScreen } from './WorkspaceScreen';
 
 beforeEach(() => { localStorage.clear(); history.replaceState({}, '', '/design/8?source=B&project=A'); window.innerWidth = 1440; });
 
@@ -191,7 +194,8 @@ it('registers a ready revised draft from a Goal room reader using the same fresh
     body: { summary: 'Revised summary', design: 'Revised design B', tasks: [] },
   }];
   const first = f.holdDetail(), second = f.holdDetail();
-  f.mount();
+  // The Goal room's draft reader opens from the page header bar.
+  f.mount(<HeaderToolsProvider><HeaderBarSlot /><Shell><WorkspaceScreen /></Shell></HeaderToolsProvider>);
   const user = userEvent.setup();
 
   await waitFor(() => expect(f.calls.filter(call => call.path === '/api/design/8?project=B')).toHaveLength(1));

@@ -114,7 +114,8 @@ it('opens root progress Task detail and returns through its visible close to the
   expect(saved.toggle.getAttribute('aria-expanded')).toBe('true'); expect((saved.summary.parentElement as HTMLDetailsElement).open).toBe(true);
   expect(saved.input.value).toBe('A progress draft'); expect([saved.input.selectionStart, saved.input.selectionEnd]).toEqual([2, 5]);
   expect(saved.scroll.scrollTop).toBe(123); expect(document.activeElement).toBe(opener);
-  await visit('/design/8?project=A'); await screen.findByRole('heading', { name: 'A conversation' });
+  // The Goal room chat has no heading of its own; its menu in the header bar marks it loaded.
+  await visit('/design/8?project=A'); await within(shellHeader()).findByRole('button', { name: '대화 메뉴' });
   expect(progress()).toBe(saved.root);
   await visit('/goal/G-1?project=A'); expect(progress()).toBe(saved.root);
 });
@@ -157,7 +158,7 @@ it.each([
 
 it('resolves an explicit linked chat before its source registry arrives without creating a second detail reader', async () => {
   const registry = deferred<Response>(), f = fixture('/design/8?project=A&source=B', 900, { registry: () => registry.promise });
-  await screen.findByRole('heading', { name: /B conversation/ });
+  await within(shellHeader()).findByRole('button', { name: '대화 메뉴' });
   await f.user.click(screen.getByRole('tab', { name: '진행' }));
   const root = progress();
   await within(shellHeader()).findByRole('heading', { name: 'B Goal', level: 1 });

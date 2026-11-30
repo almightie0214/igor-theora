@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../../app/language';
+import { HeaderBarSlot, HeaderToolsProvider } from '../../../header/HeaderTools';
 import { deferred } from '../../chat-files/test-helpers';
 import { DraftPane } from '../../workspace/DraftPane';
 import type { DesignDetail } from '../../workspace/details';
@@ -10,6 +12,15 @@ import { ChatPane } from '../ChatPane';
 import type { ChatRead } from '../types';
 import type { ContentsChat, ContentsDraft } from './types';
 
+/** ChatPane puts its draft reader and chat menu in the page header bar. */
+function withBar(f: ReturnType<typeof readFixture>) {
+  return { wrapper: ({ children }: { children: ReactNode }) => <f.Wrapper><HeaderToolsProvider>
+    <header><HeaderBarSlot /></header>{children}
+  </HeaderToolsProvider></f.Wrapper> };
+}
+
+/** Astryx menu rows act on a release under the pointer, which happy-dom cannot place; a row's click is what a release ends in. */
+const choose = (row: HTMLElement) => act(() => { fireEvent.click(row); });
 beforeEach(() => {
   history.replaceState({}, '', '/design/7?project=A&source=B');
   window.innerWidth = 1200;
@@ -71,9 +82,10 @@ it('wires ChatHeading into ChatPane while preserving compose draft, open scope d
       detail={ready(makeDetail(nextChat)) as unknown as ChatRead} active attention={false} />
   );
 
-  const view = render(renderPane(chat), { wrapper: f.Wrapper });
-  expect(screen.getByText('누적 사용량 · 입력 1.0k (캐시 400) · 출력 100')).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Goal g-1 확인' }).getAttribute('href')).toBe('/goal/g-1?project=A&source=B');
+  const view = render(renderPane(chat), withBar(f));
+  // The pane has no heading of its own: no usage line or Goal link outside the header bar menu.
+  expect(screen.queryByText(/누적 사용량/)).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Goal g-1 확인' })).toBeNull();
 
   // Goal-linked chat with an active draft opens the shared DraftReader modal.
   await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
@@ -92,7 +104,7 @@ it('wires ChatHeading into ChatPane while preserving compose draft, open scope d
   fireEvent.select(compose);
   const trigger = screen.getByRole('button', { name: '대화 메뉴' });
   await user.click(trigger);
-  await user.click(screen.getByRole('menuitem', { name: '설정' }));
+  await choose(screen.getByRole('menuitem', { name: '설정' }));
   const scopeDialog = screen.getByRole('dialog', { name: '대화 설정' });
   const folders = within(scopeDialog).getByRole('textbox', { name: '작업 폴더 (한 줄에 하나)' }) as HTMLTextAreaElement;
   await user.clear(folders);
@@ -229,7 +241,7 @@ it('preserves draft selection, tab, task spec disclosure, and scroll across moda
     </>
   );
 
-  const chatView = render(renderChatPane(chatSeven), { wrapper: f.Wrapper });
+  const chatView = render(renderChatPane(chatSeven), withBar(f));
   await user.click(screen.getByRole('button', { name: '초안 전체 보기' }));
   let dialog = screen.getByRole('dialog', { name: '초안 전체 보기' });
   await user.click(within(dialog).getByRole('button', { name: 'second · 둘째 초안' }));
@@ -349,7 +361,7 @@ it('shows register only for ready drafts in a Goal room reader, gates on fresh, 
   );
 
   // Registered draft that is not ready is filtered out, leaving no draft reader trigger.
-  const view = render(renderRoom(true, [{ ...revisedGoalDraft, ready: false }]), { wrapper: f.Wrapper });
+  const view = render(renderRoom(true, [{ ...revisedGoalDraft, ready: false }]), withBar(f));
   expect(screen.queryByRole('button', { name: '초안 전체 보기' })).toBeNull();
 
   // Unreviewed draft shows reader with no register button; switching to ready revised draft shows register button.
