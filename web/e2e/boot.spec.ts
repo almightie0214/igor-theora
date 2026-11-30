@@ -187,7 +187,9 @@ test('keeps Theora inherited paragraph and secondary text styles under root Astr
 
     const probeHost = document.createElement('div');
     const system = document.createElement('div');
-    system.className = 'chat-system';
+    // A secondary-text container like the old chat notice; its p and small must inherit, not take the reset.
+    system.style.fontSize = 'var(--fs-sm)';
+    system.style.color = 'var(--muted)';
     const systemP = document.createElement('p');
     systemP.textContent = 'system';
     const systemSmall = document.createElement('small');

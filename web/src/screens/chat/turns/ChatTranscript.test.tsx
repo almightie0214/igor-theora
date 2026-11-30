@@ -294,10 +294,12 @@ it('transitions pending decision cards to answered and closed states on update w
   expect(answeredRegister.textContent).toContain('✓ Goal g1를 등록할까요?: 등록');
   expect(within(answeredRegister).getByRole('img', { name: '반영됨' })).toBeTruthy();
   expect(within(answeredRegister).queryByRole('radiogroup')).toBeNull();
-  expect(screen.getByText('Goal g1를 등록했습니다.')).toBeTruthy();
+  const registered = screen.getByText('Goal g1를 등록했습니다.');
+  expect(registered.closest('.astryx-chat-system-message')).toBeTruthy();
+  expect(registered.closest('.astryx-chat-message')).toBeNull();
 });
 
-it('renders task_question status outside the bubble and updates it live', () => {
+it('renders task_question as a notice with its status notice below and updates it live', () => {
   const initial: TranscriptTurn[] = [{
     id: 20,
     kind: 'task_question',
@@ -310,12 +312,14 @@ it('renders task_question status outside the bubble and updates it live', () => 
   }];
   const { rerender } = renderTranscript({ turns: initial });
   const article = document.querySelector('[data-thread-turn="20"]') as HTMLElement;
-  const bubble = article.querySelector('.chat-bubble.theirs') as HTMLElement;
+  const notice = article.querySelector('[data-message="20:answer"]') as HTMLElement;
   const status = article.querySelector('[data-task-answer-status]') as HTMLElement;
-  expect(within(bubble).getByText('Task 질문')).toBeTruthy();
-  expect(within(bubble).getByText('API 형식을 JSON으로 유지할까요?')).toBeTruthy();
-  expect(bubble.contains(status)).toBe(false);
-  expect(bubble.nextElementSibling).toBe(status);
+  expect(notice.textContent).toContain('Task 질문 · API 형식을 JSON으로 유지할까요?');
+  expect(notice.querySelector('time')).toBeTruthy();
+  expect(within(notice).getByRole('button', { name: '복사' })).toBeTruthy();
+  expect(article.querySelector('.astryx-chat-message')).toBeNull();
+  expect(notice.contains(status)).toBe(false);
+  expect(notice.nextElementSibling).toBe(status);
   expect(status.tagName).toBe('DIV');
   expect(status.textContent).toBe('답 미접수');
 

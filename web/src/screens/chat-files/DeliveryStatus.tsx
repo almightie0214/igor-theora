@@ -2,8 +2,8 @@ import { useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { mergeProps, useFocusable, useFocusRing, usePress } from 'react-aria';
 import { Dialog, Popover, Tooltip, TooltipTrigger } from 'react-aria-components';
+import { CheckCheck, LoaderCircle } from 'lucide-react';
 import { t } from '../../app/language';
-import { Icon } from '../../parts/controls';
 import { useMedia } from '../../shell/environment';
 import type { ChatTurn } from './types';
 
@@ -22,7 +22,7 @@ function StatusTrigger({ triggerRef, status, label, onPress }: {
   const { focusProps, isFocusVisible } = useFocusRing();
   return <span {...mergeProps(focusableProps, pressProps, focusProps)} ref={triggerRef}
     role="img" tabIndex={0} aria-label={label} className="chat-delivery-icon" data-focus-visible={isFocusVisible || undefined}>
-    <Icon name={status === 'applying' ? 'spinner' : 'checkcheck'} className={status === 'applying' ? 'control-spin' : ''} />
+    {status === 'applying' ? <LoaderCircle size={14} className="chat-spin" aria-hidden /> : <CheckCheck size={14} aria-hidden />}
   </span>;
 }
 function StatusBadge({ status }: { status: Status }) {

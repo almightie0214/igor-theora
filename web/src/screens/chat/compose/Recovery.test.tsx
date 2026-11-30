@@ -19,12 +19,12 @@ it.each(['delayed', 'failed'] as const)('prevents edit/paste overwriting stored 
   const key = composeKey(f.props.target, 7), stored = { ...emptyDraft(), text: 'durable draft' }; storage.values.set(key, stored);
   const detail = { ...f.props.detail.data!, turns: [{ id: 8, delivery: 'queued', text: 'queued body', edit_version: 2 }] };
   f.mount({ detail: { phase: 'ready', fresh: true, data: detail } }); if (mode === 'failed') await screen.findByText('read failed');
-  const edit = screen.getByRole('button', { name: '수정' }) as HTMLButtonElement; expect(input().disabled).toBe(true); expect(edit.disabled).toBe(true);
+  const edit = screen.getByRole('button', { name: '수정' }); expect(input().disabled).toBe(true); expect(edit.getAttribute('aria-disabled')).toBe('true');
   await user.click(edit); fireEvent.paste(input(), { clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => new File(['x'], 'clip.png', { type: 'image/png' }) }] } });
   expect(storage.saves).toBe(0); expect(storage.values.get(key)?.text).toBe('durable draft');
   if (mode === 'delayed') await act(async () => gate.resolve(stored));
   else { storage.failed = false; await user.click(screen.getByRole('button', { name: '다시 시도' })); }
-  await waitFor(() => expect(input().value).toBe('durable draft')); expect(edit.disabled).toBe(false); expect(storage.saves).toBe(0);
+  await waitFor(() => expect(input().value).toBe('durable draft')); expect(edit.getAttribute('aria-disabled')).toBeNull(); expect(storage.saves).toBe(0);
 });
 it('retries uncertain requests across Activity without consuming newer draft and isolates late responses on target change', async () => {
   let sends = 0; const held = deferred<Response>();

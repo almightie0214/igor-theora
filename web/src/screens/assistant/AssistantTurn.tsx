@@ -1,8 +1,11 @@
 import { useRef, useState } from 'react';
+import { Pressable } from 'react-aria-components';
+import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton';
+import { Forward } from 'lucide-react';
 import { t } from '../../app/language';
 import { useNavigate } from '../../app/navigation';
 import { useApi } from '../../data';
-import { Button, Icon, IconButton, SmallLabelButton } from '../../parts/controls';
+import { Button, Icon, SmallLabelButton } from '../../parts/controls';
 import { Callout, Dialog, Menu, SourceBox } from '../../parts/surfaces';
 import type { AssistantAsk, AssistantProfile, AssistantRequest, AssistantTurn } from './types';
 import './assistant.css';
@@ -92,7 +95,10 @@ export function AssistantForward({ chat, turn, project, projects }: { chat: numb
     } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
     finally { pending.current = false; setBusy(false); }
   };
-  return <><Menu label={t('다른 프로젝트로 보내기')} trigger={<IconButton size="small" icon="forward" label={t('다른 프로젝트로 보내기')} isDisabled={busy} />}
+  return <><Menu label={t('다른 프로젝트로 보내기')} trigger={<Pressable isDisabled={busy}>
+    <AstryxIconButton variant="ghost" size="sm" icon={<Forward size={14} />} label={t('다른 프로젝트로 보내기')}
+      isDisabled={busy} />
+  </Pressable>}
     items={targets.length ? targets.map(row => ({ id: row.id, label: row.name, isDisabled: busy })) : [{ id: 'empty', label: t('등록된 다른 프로젝트가 없습니다.'), isDisabled: true }]}
     onAction={key => { void forward(String(key)); }} />{error && <Callout kind="error">{error}</Callout>}</>;
 }

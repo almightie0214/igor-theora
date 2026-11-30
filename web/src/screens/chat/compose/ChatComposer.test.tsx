@@ -48,7 +48,7 @@ it('connects queued editing and queue commands to the existing transcript with o
   expect(f.writes()[0]).toMatchObject({ path: '/design/queue/edit?project=B', body: { turn: 8, edit_version: 4, text: 'queued changed' } });
   expect(f.writes()[0].body).not.toHaveProperty('mode');
   await waitFor(() => expect(input().value).toBe(''));
-  expect((screen.getByRole('button', { name: '지금 보내기' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: '지금 보내기' }).getAttribute('aria-disabled')).toBe('true');
   mounted.update({ detail: { phase: 'ready', fresh: true, data: { ...detail, turns: [{ ...detail.turns[0], edit_version: 5, text: 'queued changed' }] } } });
   await user.click(screen.getByRole('button', { name: '지금 보내기' }));
   await waitFor(() => expect(f.writes()).toHaveLength(2));

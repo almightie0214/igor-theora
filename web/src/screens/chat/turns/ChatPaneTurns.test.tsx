@@ -10,6 +10,10 @@ import { ChatTestStream, streamEvent } from '../test-helpers';
 import type { ChatRead } from '../types';
 import type { TranscriptDetail } from './types';
 
+// Astryx buttons stay focusable while locked (aria-disabled) and carry their own hidden live region.
+const off = (button: HTMLElement) => button.getAttribute('aria-disabled') === 'true';
+const queueStatus = (turn: HTMLElement) => turn.querySelector('.chat-queue-status[role="status"]');
+
 beforeEach(() => {
   applyLanguage({
     langCode: 'ko',
@@ -310,18 +314,18 @@ it('handles two waiting turns independently with per-turn busy locks, status dis
   // Start promote on turn 41: turn 41 locks and shows status; turn 42 remains active.
   await user.click(steer41);
   expect(requests).toEqual([{ path: '/design/queue/now?project=A', body: { chat: 7, turn: 41, edit_version: 2 } }]);
-  expect([steer41.disabled, cancel41.disabled]).toEqual([true, true]);
+  expect([off(steer41), off(cancel41)]).toEqual([true, true]);
   expect(turn41.querySelector('[data-message="41:user"]')?.getAttribute('aria-busy')).toBe('true');
-  expect(within(turn41).getByRole('status').textContent).toBe('요청 중…');
-  expect([steer42.disabled, cancel42.disabled]).toEqual([false, false]);
-  expect(within(turn42).queryByRole('status')).toBeNull();
+  expect(queueStatus(turn41)?.textContent).toBe('요청 중…');
+  expect([off(steer42), off(cancel42)]).toEqual([false, false]);
+  expect(queueStatus(turn42)).toBeNull();
 
   // Clicking cancel on turn 42 while turn 41 is in flight sends immediately and locks turn 42.
   await user.click(cancel42);
   expect(requests).toHaveLength(2);
   expect(requests[1]).toEqual({ path: '/design/queue/cancel?project=A', body: { chat: 7, turn: 42, edit_version: 5 } });
-  expect([steer42.disabled, cancel42.disabled]).toEqual([true, true]);
-  expect(within(turn42).getByRole('status').textContent).toBe('요청 중…');
+  expect([off(steer42), off(cancel42)]).toEqual([true, true]);
+  expect(queueStatus(turn42)?.textContent).toBe('요청 중…');
 
   // Failing turn 41 unlocks turn 41 and reports the error while keeping turn 42 locked.
   await act(async () => {
@@ -330,17 +334,17 @@ it('handles two waiting turns independently with per-turn busy locks, status dis
     );
   });
   await waitFor(() => expect(screen.getByText('queue failed')).toBeTruthy());
-  expect([steer41.disabled, cancel41.disabled]).toEqual([false, false]);
-  expect(within(turn41).queryByRole('status')).toBeNull();
-  expect([steer42.disabled, cancel42.disabled]).toEqual([true, true]);
-  expect(within(turn42).getByRole('status').textContent).toBe('요청 중…');
+  expect([off(steer41), off(cancel41)]).toEqual([false, false]);
+  expect(queueStatus(turn41)).toBeNull();
+  expect([off(steer42), off(cancel42)]).toEqual([true, true]);
+  expect(queueStatus(turn42)?.textContent).toBe('요청 중…');
 
   // Resolving turn 42 unlocks turn 42 and invalidates design_turns for project A.
   await act(async () => {
     pending.get('/design/queue/cancel?project=A#42')?.resolve(Response.json({ input: { id: 42, delivery: 'cancelled' } }));
   });
-  await waitFor(() => expect(cancel42.disabled).toBe(false));
-  expect(within(turn42).queryByRole('status')).toBeNull();
+  await waitFor(() => expect(off(cancel42)).toBe(false));
+  expect(queueStatus(turn42)).toBeNull();
   expect(f.store.getSnapshot().signals.A?.tables.design_turns).toBe(1);
 });
 
@@ -395,13 +399,13 @@ it('isolates in-flight queue locks, completions, and errors across conversation 
   view.rerender(renderRoom('B', detailB));
   const b41 = document.querySelector('[data-thread-turn="41"]') as HTMLElement;
   const bCancel = within(b41).getByRole('button', { name: '취소' }) as HTMLButtonElement;
-  expect(bCancel.disabled).toBe(false);
-  expect(within(b41).queryByRole('status')).toBeNull();
+  expect(off(bCancel)).toBe(false);
+  expect(queueStatus(b41)).toBeNull();
 
   await user.click(bCancel);
   expect(requests[2]).toEqual({ path: '/design/queue/cancel?project=B', body: { chat: 8, turn: 41, edit_version: 3 } });
-  expect(bCancel.disabled).toBe(true);
-  expect(within(b41).getByRole('status').textContent).toBe('요청 중…');
+  expect(off(bCancel)).toBe(true);
+  expect(queueStatus(b41)?.textContent).toBe('요청 중…');
 
   // Stale success (A:41) and stale failure (A:42) must not unlock B, reload tables, or leak errors into B.
   await act(async () => {
@@ -410,8 +414,8 @@ it('isolates in-flight queue locks, completions, and errors across conversation 
       new Response(JSON.stringify({ error: 'stale room A error' }), { status: 500 }),
     );
   });
-  expect(bCancel.disabled).toBe(true);
-  expect(within(b41).getByRole('status').textContent).toBe('요청 중…');
+  expect(off(bCancel)).toBe(true);
+  expect(queueStatus(b41)?.textContent).toBe('요청 중…');
   expect(screen.queryByText('stale room A error')).toBeNull();
   expect(f.store.getSnapshot().signals.A?.tables.design_turns ?? 0).toBe(0);
   expect(f.store.getSnapshot().signals.B?.tables.design_turns ?? 0).toBe(0);
@@ -419,16 +423,16 @@ it('isolates in-flight queue locks, completions, and errors across conversation 
   // Returning to Room A while B:41 is still in flight keeps A unlocked (A requests already settled).
   view.rerender(renderRoom('A', detailA));
   const a41Again = document.querySelector('[data-thread-turn="41"]') as HTMLElement;
-  expect((within(a41Again).getByRole('button', { name: '끼어들기' }) as HTMLButtonElement).disabled).toBe(false);
+  expect(off(within(a41Again).getByRole('button', { name: '끼어들기' }))).toBe(false);
 
   // Returning to Room B while B:41 is still in flight preserves B:41's lock until it settles.
   view.rerender(renderRoom('B', detailB));
   const b41Again = document.querySelector('[data-thread-turn="41"]') as HTMLElement;
-  expect((within(b41Again).getByRole('button', { name: '취소' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(off(within(b41Again).getByRole('button', { name: '취소' }))).toBe(true);
   await act(async () => {
     pending.get('/design/queue/cancel?project=B#8:41')?.resolve(Response.json({ input: { id: 41, delivery: 'cancelled' } }));
   });
-  await waitFor(() => expect((within(b41Again).getByRole('button', { name: '취소' }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect(off(within(b41Again).getByRole('button', { name: '취소' }))).toBe(false));
   expect(f.store.getSnapshot().signals.B?.tables.design_turns).toBe(1);
 });
 
@@ -451,10 +455,10 @@ it('disables default queue buttons when no valid chat id is available', () => {
     { wrapper: f.Wrapper },
   );
   const turn41 = document.querySelector('[data-thread-turn="41"]') as HTMLElement;
-  expect((within(turn41).getByRole('button', { name: '끼어들기' }) as HTMLButtonElement).disabled).toBe(true);
-  expect((within(turn41).getByRole('button', { name: '수정' }) as HTMLButtonElement).disabled).toBe(true);
-  expect((within(turn41).getByRole('button', { name: '취소' }) as HTMLButtonElement).disabled).toBe(true);
-  expect(within(turn41).queryByRole('status')).toBeNull();
+  expect(off(within(turn41).getByRole('button', { name: '끼어들기' }))).toBe(true);
+  expect(off(within(turn41).getByRole('button', { name: '수정' }))).toBe(true);
+  expect(off(within(turn41).getByRole('button', { name: '취소' }))).toBe(true);
+  expect(queueStatus(turn41)).toBeNull();
 });
 
 it('skips read marks while document is hidden, reads when visible, and retries a failed read mark on the next draw', async () => {

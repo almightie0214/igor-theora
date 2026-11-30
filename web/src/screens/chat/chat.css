@@ -41,3 +41,4 @@
   .chat-progress-head .control-button-content { max-width: none; }
   .chat-progress-head span { flex: none; }
 }
+.chat-jump { flex: none; align-self: center; margin-block: var(--sp-1); }

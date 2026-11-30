@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FocusScope, mergeProps, useButton, useFocusManager, useFocusRing, useOverlay } from 'react-aria';
+import { Button } from '@astryxdesign/core/Button';
 import { t } from '../../app/language';
-import { SmallLabelButton } from '../../parts/controls';
 import { useMedia } from '../../shell/environment';
 import type { ChatTurn, QueueAction, QueueChat } from './types';
 
@@ -59,9 +59,9 @@ function QueueMessageBody({ turnId, state, children, onAction, isComposing }: Qu
     <div ref={bubbleRef} {...bubbleProps} className="chat-queue-bubble">{children}</div>
     {state.waiting && <div id={actionsId} className="chat-queue-actions" role="group" aria-label={t('대기 메시지 동작')}
       data-always={state.always || undefined} hidden={touch && !state.always && !open}>
-      <SmallLabelButton isDisabled={state.disabled.toggle} onPress={() => onAction('toggle')}>{state.label}</SmallLabelButton>
-      <SmallLabelButton isDisabled={state.disabled.edit} onPress={() => onAction('edit')}>{t('수정')}</SmallLabelButton>
-      <SmallLabelButton isDisabled={state.disabled.cancel} onPress={() => onAction('cancel')}>{t('취소')}</SmallLabelButton>
+      <Button variant="ghost" size="sm" label={state.label} isDisabled={state.disabled.toggle} onClick={() => onAction('toggle')} />
+      <Button variant="ghost" size="sm" label={t('수정')} isDisabled={state.disabled.edit} onClick={() => onAction('edit')} />
+      <Button variant="ghost" size="sm" label={t('취소')} isDisabled={state.disabled.cancel} onClick={() => onAction('cancel')} />
     </div>}
   </div>;
 }

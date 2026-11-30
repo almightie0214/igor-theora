@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from 'react';
+import { Pressable } from 'react-aria-components';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { Copy } from 'lucide-react';
 import { t } from '../../app/language';
-import { IconButton } from '../../parts/controls';
 import { useToasts } from '../../parts/surfaces';
 import { defaultClipboardWriter, isCopyableText } from './copy';
 import type { ClipboardWriter } from './copy';
@@ -35,5 +37,9 @@ export function CopyBodyButton({ kind, copyId, scopeKey, getText, isActive = () 
     }
   };
   if (!isCopyableText(getText())) return null;
-  return <IconButton size="small" icon="copy" label={t('복사')} onPress={() => { void copy(); }} />;
+  // Pressable keeps the press inside the button, so a pressable queue bubble around it does not toggle.
+  // No Astryx tooltip: its layer installs a runtime <style> that the console CSP blocks.
+  return <Pressable onPress={() => { void copy(); }}>
+    <IconButton variant="ghost" size="sm" icon={<Copy size={14} />} label={t('복사')} />
+  </Pressable>;
 }

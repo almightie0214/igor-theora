@@ -73,15 +73,15 @@
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
-.chat-file-photo.control-button {
+.chat-file-photo {
   height: auto;
+  max-width: 100%;
   padding: 0;
-  border: 0;
-  background: transparent;
   white-space: normal;
   font: inherit;
+  text-align: start;
 }
-.chat-file-photo .control-button-content {
+.chat-file-photo-inner {
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
@@ -100,7 +100,7 @@
 .chat-media-cell { flex: 1 1 44px; min-width: 0; max-width: 100%; }
 .chat-bubble-files .chat-file { flex-direction: column; padding: 0; }
 .chat-files a { color: var(--p-chat-file-link-text); }
-.chat-file-photo.control-button[data-hovered], .chat-files a:hover { background: var(--bg-hover); }
+.chat-files a:hover { background: var(--bg-hover); }
 .chat-file-error {
   color: var(--p-chat-file-error-text);
   font-size: var(--fs-sm);
@@ -110,11 +110,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-sm);
   color: var(--text-sub);
   contain: paint;
 }
+.chat-spin { animation: chat-spin 1s linear infinite; }
+@keyframes chat-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .chat-spin { animation: none; } }
 .chat-delivery-icon[data-focus-visible], .chat-queue-bubble[data-focus-visible] {
   outline: 2px solid var(--accent-ring);
   outline-offset: 2px;
@@ -128,13 +132,15 @@
 .chat-queue-row:is(:hover, :focus-within) > .chat-queue-actions,
 .chat-queue-actions[data-always] { opacity: 1; }
 .chat-queue-actions[hidden] { display: none; }
-.chat-queue-actions .control-button { border: 0; }
 @media (hover: none), (pointer: coarse) {
-  .chat-file-photo.control-button, .chat-files a.chat-file, .chat-delivery-icon,
+  .chat-file-photo, .chat-files a.chat-file, .chat-delivery-icon,
   .chat-queue-bubble[role=button] { min-width: 44px; min-height: 44px; }
   .chat-queue-actions { opacity: 1; gap: 0; overflow-x: auto; }
   .chat-queue-actions > * { flex-shrink: 0; }
   .chat-media-cell { min-width: min(44px, 100%); }
   .chat-draft-files { flex-wrap: nowrap; overflow-x: auto; }
   .chat-draft-files > * { flex: none; }
+}
+@media not ((hover: none) or (pointer: coarse)) {
+  .chat-queue-actions { --size-element-sm: 24px; }
 }
