@@ -58,7 +58,7 @@ test('phone root opens the list, enters a Goal by keyboard and returns to its op
   const panel = page.getByRole('tabpanel', { name: '진행', exact: true });
   const scroll = panel.locator('.workspace-detail-progress');
   await expect(scroll).toBeVisible();
-  expect(await scroll.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
+  await expect.poll(() => scroll.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
   const before = await scroll.evaluate(node => node.scrollTop);
   await scroll.hover({ position: { x: 4, y: 4 } });
   const settled = await scroll.evaluateHandle(node => ({

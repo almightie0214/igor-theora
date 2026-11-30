@@ -72,18 +72,24 @@ test('sidebar navigation opens screens, hands focus across phone drawer, persist
   await page.keyboard.press('Enter');
   const drawer = page.getByRole('dialog', { name: '탐색' });
   await expect(drawer).toBeVisible();
-  await drawer.getByRole('link', { name: /^Task(?: ·|$)/ }).focus();
+  await expect(drawer).toHaveAttribute('open', '');
+  const drawerTask = drawer.getByRole('link', { name: /^Task(?: ·|$)/ });
+  await drawerTask.focus();
+  await expect(drawerTask).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(drawer).toBeHidden();
   await expect(taskLink()).toBeFocused();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(mobileToggle).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(drawer).toBeVisible();
+  await expect(drawer).toHaveAttribute('open', '');
   const drawerProject = drawer.getByRole('button', { name: /^프로젝트 \(/ });
   await drawerProject.focus();
   await expect(drawerProject).toBeFocused();
   await page.setViewportSize({ width: 900, height: 844 });
+  await expect(drawer).toBeHidden();
   await expect(navigation.getByRole('button', { name: /^프로젝트 \(/ })).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -357,6 +363,7 @@ test('phone drawer opens GoalImport above top layer, applies sidebar theme parts
   await toggle.click();
   const drawer = page.getByRole('dialog', { name: '탐색' });
   await expect(drawer).toBeVisible();
+  await expect(drawer).toHaveAttribute('open', '');
   await drawer.getByRole('button', { name: 'Goal 추가' }).click();
   await expect(drawer).toBeHidden();
   const importDialog = page.getByRole('dialog', { name: 'Goal 추가' });
