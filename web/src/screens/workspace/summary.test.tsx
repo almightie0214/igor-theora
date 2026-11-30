@@ -160,10 +160,9 @@ it('keeps collapsed attention and brand unread/choices badges on auxiliary direc
   act(() => f.store.rows({ source: 'B', inbox: [{ kind: 'failure_choice', goal: 'g' }] }));
   await waitFor(() => expect(screen.getByRole('link', { name: '답이 필요함 3' })).toBeTruthy());
   expect(screen.getByRole('link', { name: '받은편지함 3' })).toBeTruthy();
-  expect(calls.every(path => path === '/api/design' || path === '/api/projects' || path === '/api/quotas'
-    || path.startsWith('/api/project-board?finished=1') || path.startsWith('/api/project-done?'))).toBe(true);
-  expect(calls.filter(path => path.startsWith('/api/project-board?finished=1'))).toHaveLength(1);
-  expect(calls.filter(path => path.startsWith('/api/project-done?'))).toHaveLength(1);
+  expect(calls.every(path => path === '/api/design' || path === '/api/projects' || path === '/api/quotas')).toBe(true);
+  expect(calls.filter(path => path.startsWith('/api/project-board?finished=1'))).toHaveLength(0);
+  expect(calls.filter(path => path.startsWith('/api/project-done?'))).toHaveLength(0);
   expect(calls.filter(path => path === '/api/quotas')).toHaveLength(1);
   expect(calls.filter(path => path === '/api/design')).toHaveLength(3);
   hook.unmount();

@@ -44,6 +44,10 @@
 .shell-goal-list { min-width: 0; margin-top: var(--sp-1); border-top: 1px solid var(--p-side-line); }
 .shell-goal-list .workspace-choice.control-button { background: transparent; padding-inline: var(--sp-2); }
 .shell-goal-list .workspace-choice.control-button[aria-current=true] { background: var(--p-nav-on-bg); outline-color: var(--p-nav-on-line); }
+.shell-goal-list .workspace-project-toggle.control-button { padding-inline: var(--sp-2); }
+.shell-goal-list .workspace-project-items .workspace-choice.control-button,
+.shell-goal-list .workspace-project-items .workspace-more,
+.shell-goal-list .workspace-project-link { padding-inline: calc(var(--sp-2) + var(--sp-3)) var(--sp-2); }
 .shell-goal-list .workspace-group, .shell-goal-list .workspace-more, .shell-goal-list .workspace-history { padding-inline: var(--sp-2); }
 .shell-drawer-footer { margin-top: auto; padding-top: var(--sp-2); border-top: 1px solid var(--line); }
 .shell-side-menu-trigger { justify-content: flex-start; min-width: 0; }
@@ -77,6 +81,14 @@
   padding-block: 3px;
 }
 .shell-rail-icon { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
+.shell-rail-icon[data-chip=true] { width: auto; height: auto; }
+.shell-rail-chip {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 18px; padding-inline: 4px;
+  border-radius: var(--r-sm); background: var(--bg-group); border: 1px solid var(--line);
+  font-family: "JetBrains Mono", Consolas, monospace; font-size: var(--fs-xs); font-weight: 600; line-height: 1;
+  color: var(--text);
+}
 .shell-rail-icon[data-counted=true] { width: auto; height: auto; align-items: flex-start; gap: 1px; }
 .shell-rail-icon[data-counted=true] > .control-icon { margin-top: 8px; flex: none; }
 .shell-rail-count {

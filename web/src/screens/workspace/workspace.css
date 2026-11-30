@@ -11,6 +11,30 @@
 .workspace-id { font-family: "JetBrains Mono", Consolas, monospace; color: var(--muted); }
 .workspace-meta { color: var(--text-sub); font-size: var(--fs-sm); }
 .workspace-choice .workspace-meta { flex: none; }
+.workspace-project-chip {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 18px; padding-inline: 5px;
+  border-radius: var(--r-sm); background: var(--bg-group); border: 1px solid var(--line);
+  font-family: "JetBrains Mono", Consolas, monospace; font-size: var(--fs-xs); font-weight: 600; line-height: 1;
+  color: var(--text);
+}
+.workspace-project-toggle.control-button {
+  display: flex; width: 100%; min-height: 36px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+  justify-content: start; padding-inline: var(--sp-3); background: transparent;
+}
+.workspace-project-toggle > .control-button-content { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-width: 0; }
+.workspace-project-toggle .workspace-meta { flex: none; }
+.workspace-project-chevron { flex: none; transition: transform 0.12s ease; }
+.workspace-project-toggle[aria-expanded=false] .workspace-project-chevron { transform: rotate(-90deg); }
+.workspace-project-items { list-style: none; margin: 0; padding: 0; }
+.workspace-project-items .workspace-choice.control-button { padding-left: calc(var(--sp-3) + var(--sp-3)); }
+.workspace-project-items .workspace-more { padding-left: calc(var(--sp-3) + var(--sp-3)); }
+.workspace-project-link {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2);
+  min-height: 32px; padding: var(--sp-1) var(--sp-3) var(--sp-1) calc(var(--sp-3) + var(--sp-3));
+  border-bottom: 1px solid var(--line); font-size: var(--fs-sm); color: var(--text-sub); text-decoration: none;
+}
+.workspace-project-link:hover { background: var(--bg-sub); color: var(--text); }
 .workspace-chat-status { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
 .workspace-chat-running { display: inline-flex; align-items: center; color: var(--p-state-icon-running-icon); }
 .workspace-chat-error { display: inline-flex; align-items: center; color: var(--p-state-icon-blocked-icon); }
@@ -58,7 +82,7 @@
 .workspace-goal-actions { flex: none; }
 .workspace-attention-dot { display: inline-block; width: 6px; height: 6px; border-radius: var(--r-full); background: var(--accent); margin-left: var(--sp-1); }
 @media (width < 760px), (hover: none), (pointer: coarse) {
-  .workspace-choice.control-button, .workspace-more, .workspace-task-row { min-height: 44px; }
+  .workspace-choice.control-button, .workspace-project-toggle.control-button, .workspace-project-link, .workspace-more, .workspace-task-row { min-height: 44px; }
   .workspace-group-head { min-height: 48px; padding-block: 0; }
   .workspace-group-title { overflow-x: auto; text-overflow: clip; }
 }

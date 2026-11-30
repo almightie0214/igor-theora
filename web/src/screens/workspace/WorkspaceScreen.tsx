@@ -49,7 +49,7 @@ function foreignTargetProjects(address: Address, currentProject: string, entries
 }
 function useWorkspace(address: Address, entries: readonly AreaEntry[]) {
   const currentProject = useContext(CurrentProjectContext);
-  const model = useWorkspaceList(address.project);
+  const model = useWorkspaceList(address.project, address.group === 'recent');
   const foreignProjects = useMemo(() => foreignTargetProjects(address, currentProject, entries), [address, currentProject, entries]);
   const selectExtra = useCallback((summary: { items: readonly WorkspaceItem[] }) => {
     if (!foreignProjects.length) return emptyItems;

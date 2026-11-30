@@ -85,8 +85,12 @@ function recentStatus(model: WorkspaceModel): RecentStatus {
   let loading = false;
   let failed = false;
   const details: string[] = [];
-  for (const { snapshot, finished } of model.coverage) {
-    if (!snapshot || !finished) continue;
+  for (const { snapshot, finished, finishedGoals } of model.coverage) {
+    if (!snapshot) continue;
+    if (!finished) {
+      if ((finishedGoals ?? 0) > 0) loading = true;
+      continue;
+    }
     for (const read of [finished.heads, finished.history]) {
       if (read.phase === 'loading' || read.phase === 'unread') loading = true;
       if (read.phase === 'error') {
