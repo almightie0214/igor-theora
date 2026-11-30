@@ -10,6 +10,7 @@ export type { ToastInput, ToastKind, ToastNotice, ToastClock } from './toast-sto
 export { AreaError, ErrorToasts, EngineToasts } from './Feedback';
 export { Callout, SourceBox } from './TextSurfaces';
 export { Markdown } from './Markdown';
+export { MarkdownVisual } from './MarkdownVisual';
 export { MarkdownProvider } from './markdown-memory';
-export { MarkdownLinksContext } from './markdown-place';
+export { MarkdownLinksContext, markdownPlace } from './markdown-place';
 export type { MarkdownContext, MarkdownLinks, MarkdownProject } from './markdown-place';

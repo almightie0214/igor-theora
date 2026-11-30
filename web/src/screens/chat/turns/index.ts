@@ -5,6 +5,7 @@ export { TurnRow } from './TurnRow';
 export type { TurnRowProps } from './TurnRow';
 export { UserTurn, LocalBubble } from './UserTurn';
 export { AnswerBubble } from './AnswerBubble';
+export { ChatMarkdown } from './ChatMarkdown';
 export { DecisionCard } from './DecisionCard';
 export { TimeMark, DateDivider } from './TimeMark';
 export { useMarkRead, unreadTurnIds } from './readMark';
