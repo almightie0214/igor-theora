@@ -177,12 +177,54 @@ func checkRoleConfigurationErrors(t *testing.T, path string) {
 		`"implementer":[{"provider":"codex","model":"m","effort":"high"},{"provider":"codex","model":"m","effort":"low"}]`,
 		`"implementer":{"provider":"xai","service_tier":"priority"}`, `"implementer":{"provider":"claude","service_tier":"priority"}`,
 		`"implementer":{"provider":"openai"}`, `"retro":null`, `"retro":[]`,
-		`"curator":{}`, `"curator":{"provider":"codex","model":"m","effort":"high"}`, `"curator":[{"provider":"codex","model":"m","effort":"high"}]`,
 		`"implementer":{"provider":""}`, `"implementer":{"model":""}`, `"implementer":{"effort":""}`,
 		`"retro":{"effort":" "}`, `"checker":{"provider":""}`, `"librarian":{"provider":""}`,
 	} {
 		if _, err := Parse(path, []byte(`{"roles":{`+raw+`}}`)); err == nil {
 			t.Fatalf("accepted %s", raw)
+		}
+	}
+	// A removed role name is an unknown key, so its value is never decoded.
+	for _, raw := range []string{
+		`"curator":{}`, `"curator":{"provider":"codex","model":"m","effort":"high"}`, `"curator":[{"provider":"codex","model":"m","effort":"high"}]`,
+	} {
+		if cfg, err := Parse(path, []byte(`{"roles":{`+raw+`}}`)); err != nil || !reflect.DeepEqual(cfg.Ignored, IgnoredKeys{Home: []string{"roles.curator"}}) {
+			t.Fatalf("%s: ignored=%#v error=%v", raw, cfg.Ignored, err)
+		}
+	}
+	checkRoleUnknownMembers(t, path)
+}
+
+// Settings files ignore unknown role members; a standalone role value, as in a console request body, rejects them.
+func checkRoleUnknownMembers(t *testing.T, path string) {
+	for _, tc := range []struct{ role, entry, location string }{
+		{"implementer", `{"provider":"codex","model":"m","effort":"high","efort":"low"}`, "roles.implementer.efort"},
+		{"implementer", `[{"provider":"codex","model":"m","effort":"high"},{"provider":"claude","model":"n","effort":"low","efort":"low"}]`, "roles.implementer[1].efort"},
+		{"retro", `{"provider":"codex","model":"m","effort":"low","efort":"low"}`, "roles.retro.efort"},
+		{"retro", `[{"provider":"codex","model":"m","effort":"low","efort":"low"}]`, "roles.retro[0].efort"},
+	} {
+		cfg, err := Parse(path, []byte(`{"roles":{"`+tc.role+`":`+tc.entry+`}}`))
+		if err != nil || !reflect.DeepEqual(cfg.Ignored, IgnoredKeys{Home: []string{tc.location}}) {
+			t.Fatalf("settings %s: ignored=%#v error=%v", tc.entry, cfg.Ignored, err)
+		}
+		list := tc.entry
+		if !strings.HasPrefix(list, "[") {
+			list = "[" + list + "]"
+		}
+		for _, body := range []string{`{"before":[],"entries":` + list + `}`, `{"before":` + list + `,"entries":[]}`} {
+			var input struct {
+				Before  []Role `json:"before"`
+				Entries []Role `json:"entries"`
+			}
+			decoder := json.NewDecoder(strings.NewReader(body))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&input); err == nil || !strings.Contains(err.Error(), `unknown field "efort"`) {
+				t.Fatalf("request body %s: %+v error=%v", body, input, err)
+			}
+		}
+		var single Role
+		if err := json.Unmarshal([]byte(tc.entry), &single); err == nil || !strings.Contains(err.Error(), `unknown field "efort"`) {
+			t.Fatalf("standalone role %s: %+v error=%v", tc.entry, single, err)
 		}
 	}
 }

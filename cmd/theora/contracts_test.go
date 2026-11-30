@@ -804,6 +804,7 @@ func TestSettingsReload(t *testing.T) {
 	t.Run("SettingsReloadSingleRead", caseSettingsReloadSingleRead)
 	t.Run("ChatKeepMinutes", caseSettingsReloadChatKeepMinutes)
 	t.Run("SettingsReloadSharedFile", caseSettingsReloadSharedFile)
+	t.Run("SettingsIgnoredKeysLogged", caseSettingsIgnoredKeysLogged)
 }
 
 func caseSettingsReloadChatKeepMinutes(t *testing.T) {

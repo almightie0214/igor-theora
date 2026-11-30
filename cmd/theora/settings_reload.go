@@ -31,11 +31,36 @@ type settingsReader struct {
 	chatMinutes int
 	judge       *config.Judge
 	retrieval   *config.Retrieval
+	ignored     ignoredKeyLog
 	afterRead   func() // test hook: a save between reading and parsing
 }
 
+// ignoredKeyLog warns about ignored settings keys once per file content; the host shares it across projects.
+type ignoredKeyLog struct {
+	mu     sync.Mutex
+	logger *slog.Logger
+	seen   map[string][sha256.Size]byte
+}
+
+// Unparsable bytes are noted with no keys so that restoring the earlier content warns again.
+func (l *ignoredKeyLog) note(file string, data []byte, keys []string) {
+	sum := sha256.Sum256(data)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if prior, ok := l.seen[file]; ok && prior == sum {
+		return
+	}
+	if l.seen == nil {
+		l.seen = make(map[string][sha256.Size]byte)
+	}
+	l.seen[file] = sum
+	if len(keys) > 0 {
+		l.logger.Warn("settings: unknown keys ignored", "file", file, "keys", keys)
+	}
+}
+
 func newSettingsReader(logger *slog.Logger, client func(context.Context, string) (*codex.Client, error)) *settingsReader {
-	return &settingsReader{path: settingsPath(), logger: logger, client: client, chatMinutes: 10}
+	return &settingsReader{path: settingsPath(), logger: logger, client: client, chatMinutes: 10, ignored: ignoredKeyLog{logger: logger}}
 }
 
 func (r *settingsReader) chatKeepMinutes() int {
@@ -74,6 +99,7 @@ func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, e
 	}
 	r.last, r.providers = hash, available
 	cfg, err := config.ParseWith(r.path, []byte("{}"), shared)
+	r.ignored.note(r.path, shared, cfg.Ignored.Home)
 	if err != nil {
 		return r.current, r.version, err
 	}
