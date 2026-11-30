@@ -75,7 +75,7 @@ export function catalog() {
     ['log-ok', t('로그 성공 결과'), 'text'], ['log-error', t('로그 오류 결과'), 'text'], ['run-head', t('실행 머리줄'), 'bg'],
     ['fast-on', t('켜진 Fast 아이콘'), 'icon'], ['fast-compare-on', t('비교의 켜진 Fast 아이콘'), 'icon'], ['drag', t('순서 이동 중인 행'), 'bg'], ['photo', t('대화 사진 자리'), 'bg'],
     ['mode-on', t('고른 대화 방식'), 'bg line'], ['radio', t('선택 라디오'), 'fill'], ['credit', t('크레딧 글자'), 'text'], ['judge-link', t('Jev 링크'), 'text'],
-    ['assistant-request', t('도우미 요청'), 'bg'], ['draft', t('설계 초안 바탕'), 'bg'], ['chat-message', t('내 말풍선'), 'bg'], ['chat-answer', t('답 말풍선'), 'bg'], ['attachment', t('첨부'), 'bg'],
+    ['assistant-request', t('도우미 요청'), 'bg'], ['draft', t('설계 초안 바탕'), 'bg'], ['chat-message', t('내 말풍선'), 'bg'], ['attachment', t('첨부'), 'bg'],
     ['model-trigger', t('모델 버튼'), 'bg'], ['code', t('코드 바탕'), 'bg'], ['danger-hover', t('위험 아이콘 hover'), 'icon'], ['danger-dark-hover', t('다크 위험 아이콘 hover'), 'icon'],
     ['label-on', t('켜진 라벨 버튼'), 'bg text'], ['danger-label', t('위험 라벨 테두리'), 'line'],
     ['folder-on', t('고른 폴더'), 'bg line'], ['source', t('원문 상자'), 'bg'], ['callout-error', t('오류 안내 아이콘'), 'icon'],

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { t } from '../../../app/language';
-import { AssistantApprovals, AssistantIdentity, AssistantUndo } from '../../assistant';
+import { AssistantApprovals, AssistantUndo } from '../../assistant';
 import type { AssistantProfile } from '../../assistant';
 import { CopyBodyButton, turnCopyText } from '../../chat-files';
 import type { ChatAttachment, QueueAction } from '../../chat-files';
@@ -92,21 +92,18 @@ export function TurnRow({ turn, turns, chat, project, active, live, scope, allPh
       hasAccepted={hasAccepted} isComposing={isComposing} canEdit={canEdit} onQueueAction={onQueueAction} applied={isApplied} />
     <DateDivider day={answerDayDivider} />
     {showAnswer && (
-      <div className="chat-answer" data-message={`${turn.id}:answer`}>
-        <div className="chat-avatar"><AssistantIdentity profile={profile} photoOnly /></div>
-        <div className="chat-answer-column">
-          <TurnSeat turn={turn} project={project} chat={chat?.id} active={active} live={live}
-            applied={isApplied} onApplied={handleApplied}
-            renderTurn={(_turn, slots) => <>
-              {slots.progress}
-              <AssistantApprovals turn={turn} project={project} />
-              {slots.response}
-            </>} />
-          <AnswerBubble turn={turn} chatId={chat?.id} project={project} scopeKey={scopeKey} projects={projects} />
-          <AssistantUndo turn={turn} project={project} />
-          <DecisionCard chatId={chat?.id} turn={turn} turns={turns} pending={chat?.pending_choice === turn.id}
-            project={project} allPhotos={allPhotos} scope={scope} scopeKey={scopeKey} appliedTurns={appliedTurns} />
-        </div>
+      <div className="turn-responses" data-message={`${turn.id}:answer`}>
+        <TurnSeat turn={turn} project={project} chat={chat?.id} active={active} live={live} profile={profile}
+          applied={isApplied} onApplied={handleApplied}
+          renderTurn={(_turn, slots) => <>
+            {slots.progress}
+            <AssistantApprovals turn={turn} project={project} />
+            {slots.response}
+          </>} />
+        <AnswerBubble profile={profile} turn={turn} chatId={chat?.id} project={project} scopeKey={scopeKey} projects={projects} />
+        <AssistantUndo turn={turn} project={project} />
+        <DecisionCard chatId={chat?.id} turn={turn} turns={turns} pending={chat?.pending_choice === turn.id}
+          project={project} allPhotos={allPhotos} scope={scope} scopeKey={scopeKey} appliedTurns={appliedTurns} />
       </div>
     )}
   </article>;

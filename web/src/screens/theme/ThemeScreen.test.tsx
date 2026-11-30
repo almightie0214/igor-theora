@@ -12,7 +12,7 @@ const rules: ThemeRule[] = [
     '--mix-hover': '5%', '--mix-active': '9%', '--mix-soft': '16%', '--mix-status-text': '30%',
     '--p-primary-bg': 'var(--accent-fill)', '--p-link-text': 'var(--accent-text)',
     '--p-badge-blocked-bg': 'var(--blocked-bg)', '--p-badge-blocked-text': 'var(--text)',
-    '--p-chat-message-bg': 'var(--accent-soft)',
+    '--p-chat-message-bg': 'var(--bg-active)',
   } },
   { selector: ':root', vars: { '--pending': '#8b8d98', '--ready': '#3b7cf0', '--running': '#0e9bb0' } },
   { selector: '[data-scheme=light]', vars: {

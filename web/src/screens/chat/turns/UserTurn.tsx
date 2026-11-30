@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { ChatMessage, ChatMessageBubble } from '@astryxdesign/core/Chat';
 import { t } from '../../../app/language';
 import { Icon, IconButton } from '../../../parts/controls';
 import { SourceBox } from '../../../parts/surfaces';
@@ -35,18 +36,19 @@ function BubbleContent({ turn, project, scope, allPhotos, scopeKey, applied }: {
   scopeKey: string;
   applied?: boolean;
 }) {
-  return <div className="chat-bubble mine">
-    <div className="chat-user-row">
-      {!!turn.attachments?.length && <SentAttachmentList items={turn.attachments} source={project}
-        scope={scope} allPhotos={allPhotos} layout="bubble" />}
-      {!!turn.text && <p data-user="" className="chat-message">{retroCardText(turn.text)}</p>}
-    </div>
+  return <ChatMessage sender="user" metadata={
     <div className="chat-bubble-meta chat-user-meta">
       <CopyBodyButton kind="user" copyId={turn.id} scopeKey={scopeKey} getText={() => turnCopyText(turn, 'user')} />
       <TimeMark at={turn.created_at} />
       <DeliveryStatusIcon status={resolveDeliveryStatus(turn, Boolean(turn.applied || applied))} />
     </div>
-  </div>;
+  }>
+    <ChatMessageBubble>
+      {!!turn.attachments?.length && <SentAttachmentList items={turn.attachments} source={project}
+        scope={scope} allPhotos={allPhotos} layout="bubble" />}
+      {!!turn.text && <p data-user="" className="turn-text">{retroCardText(turn.text)}</p>}
+    </ChatMessageBubble>
+  </ChatMessage>;
 }
 
 export function UserTurn({ turn, chat, project, scope, allPhotos, scopeKey, hasPendingTurn,
@@ -117,16 +119,17 @@ export function LocalBubble({ request, activeKey, scope, scopeKey, onAction }: {
   scopeKey: string;
   onAction?: (request: LocalRequest) => void;
 }) {
-  return <div className="chat-user" data-local={request.payload.request_id} data-state={request.state}>
-    <div className="chat-bubble mine">
-      {!!request.files.length && <LocalAttachmentList files={request.files} scope={scope} />}
-      {!!request.payload.text && <p data-user="" className="chat-message">{request.payload.text}</p>}
-      <div className="chat-bubble-meta chat-user-meta">
-        <CopyBodyButton kind="local" copyId={request.payload.request_id} scopeKey={scopeKey}
-          getText={() => localCopyText(request, activeKey)} />
-        <TimeMark at={request.at} />
-        <LocalStatus request={request} onAction={onAction} />
-      </div>
+  return <ChatMessage sender="user" data-local={request.payload.request_id} data-state={request.state} metadata={
+    <div className="chat-bubble-meta chat-user-meta">
+      <CopyBodyButton kind="local" copyId={request.payload.request_id} scopeKey={scopeKey}
+        getText={() => localCopyText(request, activeKey)} />
+      <TimeMark at={request.at} />
+      <LocalStatus request={request} onAction={onAction} />
     </div>
-  </div>;
+  }>
+    <ChatMessageBubble>
+      {!!request.files.length && <LocalAttachmentList files={request.files} scope={scope} />}
+      {!!request.payload.text && <p data-user="" className="turn-text">{request.payload.text}</p>}
+    </ChatMessageBubble>
+  </ChatMessage>;
 }

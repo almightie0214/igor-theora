@@ -237,7 +237,8 @@ it.each([
     }), { wrapper: f.Wrapper });
 
     const article = document.querySelector('[data-thread-turn="50"]') as HTMLElement;
-    const bubble = article.querySelector('.chat-bubble.mine') as HTMLElement;
+    const bubble = article.querySelector('.astryx-chat-message-bubble[data-sender="user"]') as HTMLElement;
+    expect(bubble).toBeTruthy();
     const copyButton = within(article).getByRole('button', { name: '복사' });
     if (touch) expect(within(article).getByRole('button', { name: '대기 메시지 동작' })).toBeTruthy();
     else expect(within(article).getByRole('group', { name: '대기 메시지 동작' })).toBeTruthy();
@@ -255,7 +256,7 @@ it.each([
     }));
 
     expect(document.querySelector('[data-thread-turn="50"]')).toBe(article);
-    expect(article.querySelector('.chat-bubble.mine')).toBe(bubble);
+    expect(article.querySelector('.astryx-chat-message-bubble[data-sender="user"]')).toBe(bubble);
     expect(within(article).getByRole('button', { name: '복사' })).toBe(copyButton);
     expect(document.activeElement).toBe(copyButton);
     expect(within(article).queryByRole('group', { name: '대기 메시지 동작' })).toBeNull();

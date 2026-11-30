@@ -116,9 +116,10 @@ it('displays assistant profile photo and name in heading (>=689px) and per answe
 
   for (const id of [1, 2]) {
     const answer = document.querySelector(`[data-message="${id}:answer"]`) as HTMLElement;
-    const avatars = answer.querySelectorAll('.assistant-identity');
+    const avatars = within(answer).getAllByRole('img', { name: '나래' });
     expect(avatars).toHaveLength(1);
-    expect(within(answer).getByAltText('나래').getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
+    expect(avatars[0].querySelector('img')?.getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
+    expect(within(answer).getByText('나래')).toBeTruthy();
   }
   expect(settingsCalls).toHaveLength(1);
 
