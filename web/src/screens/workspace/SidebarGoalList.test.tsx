@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it } from 'vitest';
 import { RoutedApp } from '../../app/RoutedApp';
@@ -218,7 +218,7 @@ it('caps each group at 5 rows with an overflow link to /?group=... showing a sea
   expect(location.pathname + location.search).toBe('/?project=A&group=active');
 
   const workspace = screen.getByRole('main', { name: 'Goal 작업 공간' });
-  const grid = await within(workspace).findByRole('grid', { name: '진행 중' });
+  const grid = await within(workspace).findByRole('table', { name: '진행 중' });
   expect(within(grid).getAllByRole('row')).toHaveLength(8); // 1 header + 7 data rows
   expect(within(grid).queryByRole('columnheader', { name: '프로젝트' })).toBeNull();
 
@@ -237,7 +237,7 @@ it('caps each group at 5 rows with an overflow link to /?group=... showing a sea
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
   const allWorkspace = await screen.findByRole('main', { name: 'Goal 작업 공간' });
-  const allGrid = await within(allWorkspace).findByRole('grid', { name: '진행 중' });
+  const allGrid = await within(allWorkspace).findByRole('table', { name: '진행 중' });
   expect(within(allGrid).getByRole('columnheader', { name: /^프로젝트/ })).toBeTruthy();
   expect(within(allGrid).getAllByRole('row')).toHaveLength(9); // 1 header + 7 from A + 1 from B
 });
@@ -328,7 +328,7 @@ it('shows overflow link for recent ended Goals and searches all known recent ite
   await user.click(moreRecent);
   expect(location.pathname + location.search).toBe('/?project=A&group=recent');
   const workspace = screen.getByRole('main', { name: 'Goal 작업 공간' });
-  const grid = await within(workspace).findByRole('grid', { name: '최근 끝남' });
+  const grid = await within(workspace).findByRole('table', { name: '최근 끝남' });
   expect(within(grid).getAllByRole('row')).toHaveLength(8); // 1 header + 7 known recent rows
 
   // Search for the oldest of the 7 (outside the sidebar's 5-row cap) by Goal number.
@@ -423,19 +423,17 @@ it('preserves GroupTable search, sort, scroll, DOM and row focus across Goal nav
   const user = userEvent.setup();
 
   const workspace = await screen.findByRole('main', { name: 'Goal 작업 공간' });
-  const grid = await within(workspace).findByRole('grid', { name: '진행 중' });
-  const scroll = grid.closest<HTMLElement>('.table-scroll')!;
+  const grid = await within(workspace).findByRole('table', { name: '진행 중' });
+  const scroll = grid.closest<HTMLElement>('.workspace-group-table')!;
   const search = within(workspace).getByRole('searchbox', { name: '번호·제목 찾기' }) as HTMLInputElement;
   await user.type(search, '진행 Goal');
   await user.click(within(grid).getByRole('button', { name: '제목' }));
   expect(within(grid).getByRole('columnheader', { name: /^제목/ }).getAttribute('aria-sort')).toBe('ascending');
   scroll.scrollTop = 120;
 
-  const targetCell = within(grid).getByText('진행 Goal 7');
-  const targetRow = targetCell.closest<HTMLElement>('tr[data-key]')!;
-  const targetKeyAttr = targetRow.dataset.key;
-  act(() => targetRow.focus());
-  await user.click(targetCell);
+  const targetButton = within(grid).getByRole('button', { name: '진행 Goal 7' });
+  const targetKeyAttr = targetButton.closest<HTMLElement>('tr[data-key]')!.dataset.key;
+  await user.click(targetButton);
   expect(location.pathname).toBe('/goal/G-7');
   await screen.findByRole('heading', { name: '진행 Goal 7' });
   const composer = await within(workspace).findByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
@@ -452,9 +450,9 @@ it('preserves GroupTable search, sort, scroll, DOM and row focus across Goal nav
   expect(search.isConnected).toBe(true);
   expect(search.value).toBe('진행 Goal');
   expect(within(grid).getByRole('columnheader', { name: /^제목/ }).getAttribute('aria-sort')).toBe('ascending');
-  const restoredRow = within(grid).getByText('진행 Goal 7').closest<HTMLElement>('tr[data-key]')!;
-  expect(restoredRow.dataset.key).toBe(targetKeyAttr);
-  await waitFor(() => expect(document.activeElement).toBe(restoredRow));
+  const restoredButton = within(grid).getByRole('button', { name: '진행 Goal 7' });
+  expect(restoredButton.closest<HTMLElement>('tr[data-key]')!.dataset.key).toBe(targetKeyAttr);
+  await waitFor(() => expect(document.activeElement).toBe(restoredButton));
 
   // Re-entering the Goal keeps the existing Goal area draft preserved alongside the GroupTable.
   await act(async () => { window.history.forward(); });
@@ -462,6 +460,23 @@ it('preserves GroupTable search, sort, scroll, DOM and row focus across Goal nav
   const restoredComposer = await within(workspace).findByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
   expect(restoredComposer).toBe(composer);
   expect(restoredComposer.value).toBe('G-7 대화 초안');
+});
+
+it('keeps a resized GroupTable column width under the same storage key across remount', async () => {
+  history.replaceState({}, '', '/?project=A&group=active');
+  const f = makeAppFixture();
+  const first = f.mount();
+  const table = await screen.findByRole('table', { name: '진행 중' });
+  const handle = within(table).getAllByRole('separator').find(node => node.getAttribute('aria-label')?.includes('번호'))!;
+  fireEvent.keyDown(handle, { key: 'ArrowRight' });
+  fireEvent.keyDown(handle, { key: 'ArrowRight' });
+  const saved = JSON.parse(localStorage.getItem('theora.table.workspace-group:active') ?? '{}') as Record<string, number>;
+  expect(saved.id).toBeGreaterThan(88);
+  first.unmount();
+
+  f.mount();
+  const again = await screen.findByRole('table', { name: '진행 중' });
+  expect(again.querySelector<HTMLElement>('th[data-column-key="id"]')!.style.width).toBe(`${saved.id}px`);
 });
 
 it.each(['phone', 'collapsed-pc'] as const)('keeps finished reads zero-delta across / <-> /tasks round trips in %s mode when no signal changes', async mode => {
@@ -528,7 +543,7 @@ it('folds GroupTable search on phone/narrow widths and preserves query, DOM and 
 
   const workspace = await screen.findByRole('main', { name: 'Goal 작업 공간' });
   const groupView = within(workspace).getByRole('region', { name: '진행 중' });
-  const grid = await within(groupView).findByRole('grid', { name: '진행 중' });
+  const grid = await within(groupView).findByRole('table', { name: '진행 중' });
   expect(within(groupView).queryByRole('searchbox', { name: '번호·제목 찾기' })).toBeNull();
 
   const trigger = within(groupView).getByRole('button', { name: '번호·제목 찾기' });
@@ -595,7 +610,7 @@ it('hands focus from closed folded search button to inline search input when wid
 
   const workspace = await screen.findByRole('main', { name: 'Goal 작업 공간' });
   const groupView = within(workspace).getByRole('region', { name: '진행 중' });
-  const head = groupView.querySelector<HTMLElement>('.workspace-group-head')!;
+  const head = groupView.querySelector<HTMLElement>('.workspace-group-bar')!;
   let headWidth = 500;
   Object.defineProperty(head, 'clientWidth', { configurable: true, get: () => headWidth });
   await act(async () => { window.dispatchEvent(new Event('resize')); });

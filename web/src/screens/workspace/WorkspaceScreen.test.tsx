@@ -534,7 +534,7 @@ it('shows unread counts and a single answering/error status icon on unlinked cha
 
   // Remaining designing chats beyond the 5-row cap open in the full group table with the same status icons.
   await userEvent.setup().click(list.getByRole('link', { name: '2개 더 보기' }));
-  const groupGrid = await screen.findByRole('grid', { name: '설계 중' });
+  const groupGrid = await screen.findByRole('table', { name: '설계 중' });
   const tableRow = (title: string) => within(groupGrid).getByText(title).closest('tr')!;
 
   // A paused queue whose latest turn failed (pending=true, running=false, error!=empty) shows error triangle, not spinner.
@@ -544,7 +544,7 @@ it('shows unread counts and a single answering/error status icon on unlinked cha
   expect(within(failedQueueRow).getByRole('img', { name: '읽지 않은 답 1개' }).textContent).toBe('1');
 
   const quietRow = tableRow('Quiet chat');
-  expect(within(quietRow).queryByRole('img')).toBeNull();
+  expect(within(quietRow).queryByRole('img', { name: /오류|답하는 중|읽지 않은 답/ })).toBeNull();
   expect(quietRow.textContent).not.toContain('hidden preview');
   expect(quietRow.querySelector('time')).toBeNull();
 });

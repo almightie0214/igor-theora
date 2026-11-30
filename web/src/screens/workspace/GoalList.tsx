@@ -13,8 +13,7 @@ import { t } from '../../app/language';
 import { CurrentProjectContext, isCurrentTabClick, useNavigate } from '../../app/navigation';
 import { ConsoleDataContext } from '../../data';
 import { useProjectPrefix } from '../../header/HeaderServices';
-import { CountBadge, Icon, StatusIndicator } from '../../parts/controls';
-import type { Status } from '../../parts/controls';
+import { Icon } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
 import { useMedia } from '../../shell/environment';
 import { goalLabel } from '../board/model';
@@ -69,9 +68,6 @@ export function recentUnconfirmed(model: WorkspaceModel) {
 export function hasUnreadFinishedGoals(model: WorkspaceModel) {
   return model.coverage.some(({ snapshot, finished, finishedGoals }) => snapshot && !finished && (finishedGoals ?? 0) > 0);
 }
-export function ItemStatus({ item }: { item: WorkspaceItem }) {
-  return item.status ? <StatusIndicator status={item.status as Status} /> : <span>{t('미확인')}</span>;
-}
 export function itemMeta(item: WorkspaceItem) {
   if (item.reasons.includes('design_stalled')) return t('검토 멈춤');
   if (item.reasons.includes('failure_choice')) return t('실패 처리');
@@ -83,16 +79,11 @@ export function itemMeta(item: WorkspaceItem) {
   if (item.chat?.has_draft) return t('초안');
   return '';
 }
-export function ChatStatus({ chat }: { chat: ChatSummary }) {
+/** A failed reply outranks running; a pending choice is not an answer in progress. */
+export function chatActivity(chat: ChatSummary) {
   const failed = Boolean(chat.error) && !chat.running;
   const answering = !failed && (Boolean(chat.running) || (Boolean(chat.pending) && !(chat.pending_choice && chat.pending_choice > 0)));
-  const unread = (chat.unread_answers ?? 0) + (chat.unread_errors ?? 0);
-  if (!failed && !answering && unread <= 0) return null;
-  return <span className="workspace-chat-status">
-    {failed ? <span className="workspace-chat-error" title={chat.error}><Icon name="triangle" label={t('오류')} /></span>
-      : answering && <span className="workspace-chat-running"><Icon name="spinner" className="control-spin" label={t('답하는 중')} /></span>}
-    {unread > 0 && <CountBadge count={unread} label={t('읽지 않은 답 {0}개', unread)} />}
-  </span>;
+  return { failed, answering, unread: (chat.unread_answers ?? 0) + (chat.unread_errors ?? 0) };
 }
 
 type DotSpec =
@@ -117,8 +108,8 @@ function hasBlockedReason(reasons: readonly string[]) {
 function chatDotSpec(item: WorkspaceItem): DotSpec {
   const chat = item.chat;
   if (chat) {
-    if (Boolean(chat.error) && !chat.running) return { kind: 'dot', variant: 'error', label: t('오류') };
-    const answering = Boolean(chat.running) || (Boolean(chat.pending) && !(chat.pending_choice && chat.pending_choice > 0));
+    const { failed, answering } = chatActivity(chat);
+    if (failed) return { kind: 'dot', variant: 'error', label: t('오류') };
     if (answering) return { kind: 'dot', variant: 'accent', label: t('답하는 중'), isPulsing: true };
   }
   if (item.reasons.length > 0) return { kind: 'dot', variant: 'warning', label: t('답 대기') };

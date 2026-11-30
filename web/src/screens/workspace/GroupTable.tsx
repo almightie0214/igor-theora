@@ -1,22 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import { Dialog, DialogTrigger } from 'react-aria-components';
-import type { Key } from 'react-aria-components';
+import { Card } from '@astryxdesign/core/Card';
+import { Table, useTableColumnResize, useTableSortable } from '@astryxdesign/core/Table';
+import type { TablePlugin, TableSortState } from '@astryxdesign/core/Table';
+import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
 import type { WorkspaceGroup } from '../../app/address';
 import { t } from '../../app/language';
 import { useHeaderWidth } from '../../header/fit';
+import { HeaderBarPortal } from '../../header/HeaderTools';
 import { PortalSlot, PreservedFocus, SlotHost } from '../../header/slots';
-import { Button, Icon, IconButton, TextInput } from '../../parts/controls';
+import { Button, Icon, IconButton } from '../../parts/controls';
 import { Callout, SurfacePopover } from '../../parts/surfaces';
-import { DataTable } from '../../parts/table';
-import type { TableColumn, TableRow } from '../../parts/table';
+import { compareValues } from '../../parts/table/order';
+import { useTablePreferences } from '../../parts/table/preferences';
 import { useMedia } from '../../shell/environment';
 import { LayoutFocus, layoutTarget } from '../../shell/LayoutFocus';
 import type { LayoutFocusSnapshot } from '../../shell/LayoutFocus';
-import type { ProjectPrefix } from '../board/model';
-import { ChatStatus, ItemStatus, goalItemId, itemGoalNumber, itemMeta, itemTitle, listGroups, recentUnconfirmed } from './GoalList';
+import { goalItemId, listGroups, recentUnconfirmed } from './GoalList';
+import { groupColumns, groupRow, groupWidthConfig, sizedColumns } from './groupTableColumns';
+import type { GroupRow, TitleCellReorder } from './groupTableColumns';
+import { projectDisplayName } from './projectExpand';
 import { useWorkspaceReorder } from './reorder';
-import type { DragState, ReorderRowSpec } from './reorder';
+import type { ReorderRowSpec } from './reorder';
 import { goalOrderFor, useWorkspaceOrder } from './summary';
 import type { WorkspaceOrderSnapshot } from './summary';
 import type { WorkspaceItem, WorkspaceModel } from './types';
@@ -24,17 +31,10 @@ import { mergeOrder, orderByKeys } from './viewOrder';
 
 const GROUP_SEARCH_FOLD_WIDTH = 560;
 
-function projectName(id: string, projects: readonly ProjectPrefix[]) {
-  const found = projects.find(project => project.id === id);
-  return found?.name || id;
-}
-
-function matchesQuery(item: WorkspaceItem, projects: readonly ProjectPrefix[], needle: string) {
+function matchesQuery(row: GroupRow, needle: string) {
   if (!needle) return true;
-  const number = itemGoalNumber(item, projects).toLowerCase();
-  const rawId = item.target.kind === 'goal' ? item.target.goal.toLowerCase() : '';
-  const title = itemTitle(item).toLowerCase();
-  return number.includes(needle) || rawId.includes(needle) || title.includes(needle);
+  const rawId = row.item.target.kind === 'goal' ? row.item.target.goal.toLowerCase() : '';
+  return row.number.toLowerCase().includes(needle) || rawId.includes(needle) || row.title.toLowerCase().includes(needle);
 }
 
 function orderActiveGroupItems(
@@ -78,119 +78,6 @@ function buildActiveReorderSpecs(
     }
   }
   return specs;
-}
-
-function hasActiveTableSort(root: HTMLElement | null): boolean {
-  return Boolean(root?.querySelector('th[aria-sort="ascending"], th[aria-sort="descending"]'));
-}
-
-function useTableSorted(ref: RefObject<HTMLDivElement | null>): boolean {
-  const [sorted, setSorted] = useState(false);
-  useEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const sync = () => setSorted(hasActiveTableSort(node));
-    sync();
-    const observer = new MutationObserver(sync);
-    observer.observe(node, { subtree: true, attributes: true, attributeFilter: ['aria-sort'] });
-    return () => observer.disconnect();
-  }, [ref]);
-  return sorted;
-}
-
-type TitleCellReorder = {
-  readonly enabled: boolean;
-  readonly touchLayout: boolean;
-  readonly drag: DragState | null;
-};
-
-function titleCellDragAttrs(item: WorkspaceItem, reorder?: TitleCellReorder) {
-  if (!reorder) return { groupId: undefined, itemKey: undefined, dragging: undefined, dropPosition: undefined };
-  const groupId = `goals:${item.target.project}`;
-  const itemKey = goalItemId(item);
-  const sameGroup = reorder.drag?.groupId === groupId;
-  return {
-    groupId,
-    itemKey,
-    dragging: sameGroup && reorder.drag?.fromKey === itemKey ? true : undefined,
-    dropPosition: sameGroup && reorder.drag?.overKey === itemKey ? (reorder.drag?.position ?? undefined) : undefined,
-  };
-}
-
-function GroupTitleCell({ item, reorder }: { item: WorkspaceItem; reorder?: TitleCellReorder }) {
-  const attrs = titleCellDragAttrs(item, reorder);
-  return (
-    <span
-      className="workspace-group-cell-title"
-      data-reorder-box={attrs.groupId}
-      data-reorder-item={attrs.itemKey}
-      data-dragging={attrs.dragging}
-      data-drop-position={attrs.dropPosition}
-    >
-      {reorder?.touchLayout && (
-        <button
-          type="button"
-          className="workspace-reorder-handle"
-          data-reorder-handle=""
-          aria-label={t('순서 이동')}
-          title={t('순서 이동')}
-          disabled={!reorder.enabled}
-          onPointerDown={event => event.stopPropagation()}
-          onClick={event => event.stopPropagation()}
-        >
-          <Icon name="grip" />
-        </button>
-      )}
-      {item.target.kind === 'goal' && <ItemStatus item={item} />}
-      <span className="workspace-choice-title" data-user>{itemTitle(item)}</span>
-      {item.target.kind === 'chat' && item.chat && <ChatStatus chat={item.chat} />}
-    </span>
-  );
-}
-
-function buildColumns(
-  allProjects: boolean,
-  projects: readonly ProjectPrefix[],
-  titleReorder?: TitleCellReorder,
-): readonly TableColumn<WorkspaceItem>[] {
-  return [
-    ...(allProjects ? [{
-      id: 'project',
-      label: t('프로젝트'),
-      minWidth: 100,
-      width: 140,
-      kind: 'meta' as const,
-      sortValue: (item: WorkspaceItem) => projectName(item.target.project, projects),
-      render: (item: WorkspaceItem) => projectName(item.target.project, projects),
-    }] : []),
-    {
-      id: 'id',
-      label: 'ID',
-      minWidth: 88,
-      width: 110,
-      kind: 'id',
-      sortValue: item => item.seq ?? 0,
-      render: item => itemGoalNumber(item, projects),
-    },
-    {
-      id: 'title',
-      label: t('제목'),
-      minWidth: 180,
-      kind: 'title',
-      rowHeader: true,
-      sortValue: item => itemTitle(item),
-      render: item => <GroupTitleCell item={item} reorder={titleReorder} />,
-    },
-    {
-      id: 'status',
-      label: t('상태'),
-      minWidth: 96,
-      width: 120,
-      kind: 'meta',
-      sortValue: item => itemMeta(item),
-      render: item => itemMeta(item),
-    },
-  ];
 }
 
 type RecentStatus = { loading: boolean; failed: boolean; details: string[]; unconfirmed: boolean };
@@ -265,20 +152,20 @@ function groupFailure(group: WorkspaceGroup, model: WorkspaceModel, recent: Rece
 }
 
 function useGroupSearchFold(
-  headRef: RefObject<HTMLElement | null>,
+  barRef: RefObject<HTMLElement | null>,
   searchSlot: HTMLElement,
   onSearchOpenChange: (open: boolean) => void,
 ) {
   const phone = useMedia('(width < 760px)');
   const prevFolded = useRef(phone || window.innerWidth < GROUP_SEARCH_FOLD_WIDTH);
-  const headWidth = useHeaderWidth(headRef, next => {
+  const barWidth = useHeaderWidth(barRef, next => {
     const nextFolded = window.matchMedia('(width < 760px)').matches || next < GROUP_SEARCH_FOLD_WIDTH;
     const wasFolded = prevFolded.current;
     prevFolded.current = nextFolded;
     if (!nextFolded && wasFolded) onSearchOpenChange(false);
     if (nextFolded && !wasFolded && searchSlot.contains(document.activeElement)) onSearchOpenChange(true);
   });
-  const folded = phone || headWidth < GROUP_SEARCH_FOLD_WIDTH;
+  const folded = phone || barWidth < GROUP_SEARCH_FOLD_WIDTH;
   useEffect(() => {
     if (!folded) onSearchOpenChange(false);
   }, [folded, onSearchOpenChange]);
@@ -351,24 +238,24 @@ function GroupSearch({ slot, inputRef, folded, filtered, isOpen, onOpenChange }:
   );
 }
 
-function groupHeadFocus(saved: LayoutFocusSnapshot, root: HTMLDivElement) {
+function groupBarFocus(saved: LayoutFocusSnapshot, root: HTMLDivElement) {
   if (!saved.key.startsWith('group-search')) return null;
   return root.querySelector<HTMLInputElement>('.workspace-group-search input')
     ?? layoutTarget(root, 'group-search');
 }
 
-function GroupTableHead({ label, count, query, onQueryChange, searchOpen, onSearchOpenChange }: {
-  label: string;
+/** First body row: the shown count and the search field, which folds into a popover when narrow. */
+function GroupTableBar({ count, query, onQueryChange, searchOpen, onSearchOpenChange }: {
   count: number;
   query: string;
   onQueryChange: (value: string) => void;
   searchOpen: boolean;
   onSearchOpenChange: (open: boolean) => void;
 }) {
-  const headRef = useRef<HTMLElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [searchSlot] = useState(() => document.createElement('div'));
-  const folded = useGroupSearchFold(headRef, searchSlot, onSearchOpenChange);
+  const folded = useGroupSearchFold(barRef, searchSlot, onSearchOpenChange);
   const pendingRestore = useRef<(() => void) | null>(null);
   useEffect(() => {
     const restore = pendingRestore.current;
@@ -376,7 +263,7 @@ function GroupTableHead({ label, count, query, onQueryChange, searchOpen, onSear
     restore?.();
   });
   return (
-    <LayoutFocus mode={`${folded}`} resolve={groupHeadFocus}>
+    <LayoutFocus mode={`${folded}`} resolve={groupBarFocus}>
       <PreservedFocus mode={`${folded}`} slots={[searchSlot]} onRestore={fn => { pendingRestore.current = fn; }}>
         <PortalSlot slot={searchSlot}>
           <div
@@ -391,21 +278,22 @@ function GroupTableHead({ label, count, query, onQueryChange, searchOpen, onSear
             }}
           >
             <TextInput
+              ref={searchRef}
               type="search"
               label={t('번호·제목 찾기')}
+              isLabelHidden
               placeholder={t('번호·제목 찾기')}
-              size="small"
+              size="sm"
+              width={240}
+              startIcon={<Icon name="search" />}
+              hasClear
               value={query}
-              inputRef={searchRef}
               onChange={onQueryChange}
             />
           </div>
         </PortalSlot>
-        <header className="workspace-group-head" ref={headRef}>
-          <h1>
-            <span className="workspace-group-title" title={label}>{label}</span>
-            <span className="workspace-meta">{count}</span>
-          </h1>
+        <div className="workspace-group-bar" ref={barRef}>
+          <Text color="secondary">{t('{0}개', count)}</Text>
           <GroupSearch
             slot={searchSlot}
             inputRef={searchRef}
@@ -414,7 +302,7 @@ function GroupTableHead({ label, count, query, onQueryChange, searchOpen, onSear
             isOpen={searchOpen}
             onOpenChange={onSearchOpenChange}
           />
-        </header>
+        </div>
       </PreservedFocus>
     </LayoutFocus>
   );
@@ -427,7 +315,7 @@ function lookupRowSpec(
 ): ReorderRowSpec | undefined {
   const element = target instanceof Element ? target : null;
   if (!element) return undefined;
-  if (ignoreHeader && element.closest('thead, .table-resize, .table-group')) return undefined;
+  if (ignoreHeader && element.closest('thead')) return undefined;
   const row = element.closest<HTMLElement>('tbody tr[data-key]');
   return row?.dataset.key ? specs.get(row.dataset.key) : undefined;
 }
@@ -436,19 +324,18 @@ function useGroupTableReorder(
   group: WorkspaceGroup,
   items: readonly WorkspaceItem[],
   project: string,
-  needle: string,
+  locked: boolean,
   tableRef: RefObject<HTMLDivElement | null>,
 ) {
   const touchLayout = useMedia('(hover: none), (pointer: coarse)');
   const reorder = useWorkspaceReorder(tableRef, touchLayout);
   const { order, setGoalOrder } = useWorkspaceOrder();
-  const isSorted = useTableSorted(tableRef);
   const activeGroup = group === 'active';
   const orderedItems = useMemo(
     () => (activeGroup ? orderActiveGroupItems(items, project, order) : items),
     [activeGroup, items, project, order],
   );
-  const canReorder = activeGroup && !needle && !isSorted;
+  const canReorder = activeGroup && !locked;
   const specsByRowId = useMemo(
     () => (canReorder ? buildActiveReorderSpecs(orderedItems, setGoalOrder) : new Map<string, ReorderRowSpec>()),
     [canReorder, orderedItems, setGoalOrder],
@@ -477,6 +364,52 @@ function useGroupTableReorder(
   };
 }
 
+/** Marks each body row with its key so reorder delegation finds rows the way the side list finds its items. */
+const rowKeyPlugin: TablePlugin<GroupRow> = {
+  rowModel: 'flat',
+  transformBodyRow: (props, row) => ({
+    ...props,
+    htmlProps: { ...props.htmlProps, ...{ 'data-key': row.id } },
+  }),
+};
+
+/** Sort order lives in the shell's table preferences (cleared on project change); widths keep the saved storage key. */
+function useGroupTablePlugins(widthKey: string, allProjects: boolean) {
+  const config = useMemo(() => groupWidthConfig(widthKey, allProjects), [widthKey, allProjects]);
+  const { preferences, widths, order } = useTablePreferences(config);
+  const sort = useMemo<TableSortState>(
+    () => (order ? [{ sortKey: String(order.column), direction: order.direction }] : []),
+    [order],
+  );
+  const sortPlugin = useTableSortable<GroupRow>({
+    sort,
+    onSortChange: next => preferences.setOrder(config, next[0] ? { column: next[0].sortKey, direction: next[0].direction } : undefined),
+  });
+  const columnWidths = useMemo(
+    () => Object.fromEntries(Object.entries(widths).filter(([key]) => config.saved.includes(key))),
+    [widths, config],
+  );
+  const sizes = useMemo(() => sizedColumns(allProjects), [allProjects]);
+  const resizePlugin = useTableColumnResize<GroupRow>({
+    columns: sizes,
+    columnWidths,
+    onColumnResizeEnd: updates => preferences.setWidths(config, { ...widths, ...updates }),
+  });
+  const plugins = useMemo(
+    () => ({ sort: sortPlugin, resize: resizePlugin, rowKey: rowKeyPlugin }),
+    [sortPlugin, resizePlugin],
+  );
+  return { sort, plugins };
+}
+
+function sortRows(rows: GroupRow[], sort: TableSortState): GroupRow[] {
+  const entry = sort[0];
+  if (!entry) return rows;
+  const key = entry.sortKey as keyof GroupRow;
+  const sign = entry.direction === 'descending' ? -1 : 1;
+  return rows.sort((a, b) => compareValues(a[key], b[key]) * sign);
+}
+
 export function GroupTable({ group, model, project, onSelect }: {
   group: WorkspaceGroup;
   model: WorkspaceModel;
@@ -486,48 +419,40 @@ export function GroupTable({ group, model, project, onSelect }: {
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const tableRef = useRef<HTMLDivElement>(null);
+  const allProjects = !project;
+  const { sort, plugins } = useGroupTablePlugins(allProjects ? `workspace-group-all:${group}` : `workspace-group:${group}`, allProjects);
 
   const currentGroup = listGroups(model).find(entry => entry.id === group)!;
   const recent = recentStatus(model);
   const needle = query.trim().toLowerCase();
-  const tableReorder = useGroupTableReorder(group, currentGroup.items, project, needle, tableRef);
-  const filtered = useMemo(
-    () => tableReorder.orderedItems.filter(item => matchesQuery(item, model.projects, needle)),
-    [tableReorder.orderedItems, model.projects, needle],
-  );
-  const allProjects = !project;
-  const columns = useMemo(
-    () => buildColumns(allProjects, model.projects, tableReorder.titleReorder),
-    [allProjects, model.projects, tableReorder.titleReorder],
-  );
+  const tableReorder = useGroupTableReorder(group, currentGroup.items, project, Boolean(needle) || sort.length > 0, tableRef);
+  const rows = useMemo(() => sortRows(
+    tableReorder.orderedItems.map(item => groupRow(item, model.projects)).filter(row => matchesQuery(row, needle)),
+    sort,
+  ), [tableReorder.orderedItems, model.projects, needle, sort]);
 
-  const rows = useMemo<TableRow<WorkspaceItem>[]>(() => filtered.map(item => ({
-    id: encodeURIComponent(item.key),
-    value: item,
-    textValue: [
-      allProjects ? projectName(item.target.project, model.projects) : '',
-      itemGoalNumber(item, model.projects),
-      itemTitle(item),
-      itemMeta(item),
-    ].filter(Boolean).join(' '),
-  })), [filtered, allProjects, model.projects]);
-
-  const activate = (key: Key) => {
-    if (tableReorder.consumeDragged()) return;
-    const row = rows.find(entry => entry.id === key);
-    if (!row) return;
+  const { consumeDragged } = tableReorder;
+  const open = useCallback((item: WorkspaceItem) => {
+    if (consumeDragged()) return;
     setSearchOpen(false);
-    onSelect(row.value);
-  };
+    onSelect(item);
+  }, [consumeDragged, onSelect]);
+  const columns = useMemo(
+    () => groupColumns(allProjects, open, tableReorder.titleReorder),
+    [allProjects, open, tableReorder.titleReorder],
+  );
 
   const failure = groupFailure(group, model, recent);
   const isLoading = model.loading || (group === 'recent' && recent.loading);
+  const scope = project ? projectDisplayName(project, model.projects) : t('전체 프로젝트');
 
   return (
     <section className="workspace-group-view" aria-label={currentGroup.label}>
-      <GroupTableHead
-        label={currentGroup.label}
-        count={currentGroup.items.length}
+      <HeaderBarPortal>
+        <span className="header-title" role="heading" aria-level={1}>{`${scope} · ${currentGroup.label}`}</span>
+      </HeaderBarPortal>
+      <GroupTableBar
+        count={rows.length}
         query={query}
         onQueryChange={setQuery}
         searchOpen={searchOpen}
@@ -543,23 +468,26 @@ export function GroupTable({ group, model, project, onSelect }: {
         onPointerDownCapture={tableReorder.onPointerDownCapture}
         onKeyDownCapture={tableReorder.onKeyDownCapture}
       >
-        <DataTable
-          widthKey={allProjects ? `workspace-group-all:${group}` : `workspace-group:${group}`}
-          room="title"
-          saved={allProjects ? ['project', 'id', 'status'] : ['id', 'status']}
-          label={currentGroup.label}
-          columns={columns}
-          items={rows}
-          onRowAction={activate}
-          emptyState={groupEmptyState({
-            group,
-            model,
-            recent,
-            hasItems: currentGroup.items.length > 0,
-            needle,
-            onClear: () => setQuery(''),
-          })}
-        />
+        <Card>
+          <Table<GroupRow>
+            aria-label={currentGroup.label}
+            data={rows}
+            idKey="id"
+            columns={columns}
+            plugins={plugins}
+            density="compact"
+            hasHover
+            textOverflow="truncate"
+            emptyState={groupEmptyState({
+              group,
+              model,
+              recent,
+              hasItems: currentGroup.items.length > 0,
+              needle,
+              onClear: () => setQuery(''),
+            })}
+          />
+        </Card>
       </div>
       {rows.length > 0 && isLoading && <p className="workspace-loading" role="status">{t('불러오는 중')}</p>}
       {rows.length > 0 && group === 'recent' && recent.unconfirmed && <p role="status">{t('최근 활동 미확인')}</p>}
