@@ -24,7 +24,7 @@ export class LayoutFocus extends Component<Props, Record<string, never>, LayoutF
     // React focus capture includes the owner's portalled menus as well.
     if (!this.root.current.contains(node) && node !== this.focused) return null;
     return {
-      node, key: node.closest('[data-layout-focus]')?.getAttribute('data-layout-focus') ?? '',
+      node, key: layoutFocusKey(node),
       href: node.closest('[data-layout-href]')?.getAttribute('data-layout-href')
         ?? node.closest('a[href]')?.getAttribute('href') ?? '',
     };
@@ -64,6 +64,15 @@ export class LayoutFocus extends Component<Props, Record<string, never>, LayoutF
       if (event.target instanceof HTMLElement) this.focused = event.target;
     }}>{this.props.children}</div>;
   }
+}
+
+function layoutFocusKey(node: HTMLElement): string {
+  const direct = node.closest('[data-layout-focus]')?.getAttribute('data-layout-focus');
+  if (direct) return direct;
+  if (node.closest('[data-layout-focus-scope="side-heading"]') && node.tagName === 'BUTTON') {
+    return 'sidebar-project';
+  }
+  return '';
 }
 
 function layoutOwnerVisible(root: HTMLElement) {

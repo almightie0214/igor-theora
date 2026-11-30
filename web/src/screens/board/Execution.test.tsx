@@ -25,14 +25,17 @@ it('sends a row-scoped source/generation command once, never selects the row, an
 });
 async function selectScope(user: ReturnType<typeof userEvent.setup>, name: string) {
   const nav = screen.getByRole('navigation', { name: '탐색' });
-  const trigger = within(nav).getByRole('button', { name: /^프로젝트 \(/ });
+  const heading = nav.querySelector<HTMLElement>('.astryx-side-nav-heading')!;
+  const trigger = within(heading).getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ });
   trigger.focus();
   await user.keyboard('{Enter}');
   await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
-  const items = screen.getAllByRole('menuitem');
+  const menu = screen.getByRole('menu', { name: 'Theora' });
+  const items = within(menu).getAllByRole('menuitem');
   const index = items.findIndex(item => item.textContent?.includes(name));
   expect(index).toBeGreaterThanOrEqual(0);
   await user.keyboard(`${'{ArrowDown}'.repeat(index)}{Enter}`);
+  expect(within(heading).getByText(name)).toBeTruthy();
 }
 const startFor = (id: string, project = 'Alpha') => screen.getByRole('button', { name: new RegExp(`${project}.*Task ${id}.*시작(?: 요청 중…)?$`) });
 it('shares in-flight and accepted commands across A/all scopes and serializes another A Task with the acknowledged generation', async () => {

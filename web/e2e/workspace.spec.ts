@@ -567,11 +567,14 @@ test.describe('touch phone first screen and drawer', () => {
     await expect(drawer).toBeVisible();
     assertTargetsTouchSafe(await collectVisibleTargets(drawer));
 
-    await drawer.getByRole('button', { name: /^프로젝트 \(/ }).tap();
-    const projectMenu = page.getByRole('menu');
+    await drawer.getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ }).tap();
+    const projectMenu = page.getByRole('menu', { name: 'Theora', exact: true });
     await expect(projectMenu).toBeVisible();
+    await expect(projectMenu.getByRole('menuitem').first()).toBeVisible();
     await waitAnimationsSettled(projectMenu);
-    assertTargetsTouchSafe(await collectVisibleTargets(projectMenu, '[role="menuitem"]'));
+    const projectMenuItems = await collectVisibleTargets(projectMenu, '[role="menuitem"]');
+    expect(projectMenuItems.length).toBeGreaterThan(0);
+    assertTargetsTouchSafe(projectMenuItems);
     await page.keyboard.press('Escape');
     await expect(projectMenu).toBeHidden();
 

@@ -100,10 +100,20 @@ it('keeps untitled unlinked chats and standalone inbox obligations usable withou
   expect(f.calls.filter(call => call.path.startsWith('/api/design/'))).toHaveLength(0);
 });
 
+async function openGoalImport(user: ReturnType<typeof userEvent.setup>) {
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  expect(within(nav).queryByRole('button', { name: 'Goal 추가' })).toBeNull();
+  await user.click(within(nav).getByRole('button', { name: '찾기' }));
+  const palette = await screen.findByRole('dialog', { name: '찾기' });
+  await user.type(within(palette).getByRole('combobox', { name: '찾기' }), 'Goal 추가');
+  await user.click(await within(palette).findByRole('option', { name: /Goal 추가/ }));
+  return screen.findByRole('dialog', { name: 'Goal 추가' });
+}
+
 it('validates manual Goal JSON locally, retains rejected input, and registers with the chosen source only after confirmation', async () => {
   const f = screenFixture(); f.mount(); const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Goal 추가' }));
-  const dialog = screen.getByRole('dialog'), input = within(dialog).getByRole('textbox', { name: 'Goal JSON' }) as HTMLTextAreaElement;
+  const dialog = await openGoalImport(user);
+  const input = within(dialog).getByRole('textbox', { name: 'Goal JSON' }) as HTMLTextAreaElement;
   await user.type(input, 'invalid'); await user.click(within(dialog).getByRole('button', { name: '추가' }));
   expect(f.writes.calls).toHaveLength(0); expect(input.value).toBe('invalid');
   await user.clear(input); await user.paste('{"id":"new","tasks":[]}');
@@ -118,11 +128,10 @@ it('validates manual Goal JSON locally, retains rejected input, and registers wi
   expect(f.writes.calls).toHaveLength(1);
 });
 
-it('requires an explicit project choice for Goal import in all-projects view, and shows Goal import immediately on direct foreign project entry', async () => {
+it('requires an explicit project choice for Goal import in all-projects view, and opens Goal import immediately on direct foreign project entry', async () => {
   history.replaceState({}, '', '/');
   const f = screenFixture(); f.mount(); const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Goal 추가' }));
-  let dialog = screen.getByRole('dialog');
+  let dialog = await openGoalImport(user);
   await user.click(within(dialog).getByRole('textbox', { name: 'Goal JSON' }));
   await user.paste('{"id":"all-scope","tasks":[]}');
   await user.click(within(dialog).getByRole('button', { name: '추가' }));
@@ -135,15 +144,14 @@ it('requires an explicit project choice for Goal import in all-projects view, an
   expect(f.writes.calls[0].path).toBe('/goal/add?project=B');
   expect(JSON.parse(String(f.writes.calls[0].init.body))).toEqual({ id: 'all-scope', tasks: [] });
   await act(async () => f.writes.calls[0].reply({}));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Goal 추가' })).toBeNull());
 
-  // Switching to a direct foreign project filter shows Goal import immediately and targets that project without waiting for project list.
+  // Switching to a direct foreign project filter opens Goal import immediately via Find and targets that project without waiting for project list.
   act(() => {
     history.pushState({}, '', '/?project=C');
     window.dispatchEvent(new Event('theora:navigate'));
   });
-  await user.click(screen.getByRole('button', { name: 'Goal 추가' }));
-  dialog = screen.getByRole('dialog');
+  dialog = await openGoalImport(user);
   await user.click(within(dialog).getByRole('textbox', { name: 'Goal JSON' }));
   await user.paste('{"id":"direct-c","tasks":[]}');
   await user.click(within(dialog).getByRole('button', { name: '추가' }));

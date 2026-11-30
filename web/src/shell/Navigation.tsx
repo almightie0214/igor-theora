@@ -1,12 +1,25 @@
-import { useContext, useMemo } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode, Ref } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  ComponentPropsWithoutRef,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  ReactNode,
+  Ref,
+} from 'react';
 import { Badge } from '@astryxdesign/core/Badge';
 import { Button } from '@astryxdesign/core/Button';
-import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { IconButton } from '@astryxdesign/core/IconButton';
+import { Item } from '@astryxdesign/core/Item';
 import { Kbd } from '@astryxdesign/core/Kbd';
+import { List } from '@astryxdesign/core/List';
 import { MobileNav } from '@astryxdesign/core/MobileNav';
-import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
+import {
+  SideNav,
+  SideNavCollapseButton,
+  SideNavHeading,
+  SideNavItem,
+  SideNavSection,
+} from '@astryxdesign/core/SideNav';
 import { Text } from '@astryxdesign/core/Text';
 import type { Address } from '../app/address';
 import { t } from '../app/language';
@@ -14,7 +27,7 @@ import { CurrentProjectContext, isCurrentTabClick, useNavigate } from '../app/na
 import { ConsoleDataContext, useDataSelector } from '../data';
 import { useHeaderInboxCount, useHeaderProjects, useHeaderRunningCount, useHeaderUnread } from '../header/HeaderServices';
 import type { Project } from '../header/HeaderServices';
-import { Icon, SmallLabelButton } from '../parts/controls';
+import { Icon } from '../parts/controls';
 import type { IconName } from '../parts/controls';
 import { ProjectPrefixText, SidebarGoalList } from '../screens/workspace/GoalList';
 import { groupHref, href as workspaceHref } from '../screens/workspace/navigation';
@@ -36,6 +49,11 @@ const SIDEBAR_RESIZABLE = {
   maxWidth: 440,
   autoSaveId: 'theora-side',
 } as const;
+
+type BrandLinkProps = ComponentPropsWithoutRef<'a'> & { ref?: Ref<HTMLAnchorElement> };
+const BrandLinkContext = createContext<{ ariaLabel: string; onNavigate?: () => void }>({
+  ariaLabel: 'Theora',
+});
 
 export function isTaskDestination(address: Address): boolean {
   return address.list === 'tasks' || address.list === 'done' || address.list === 'decisions';
@@ -64,35 +82,98 @@ function brandAriaLabel(unread: number, choices: number) {
     + (choices > 0 ? t(' · 답할 결정 카드 {0}개', choices) : '');
 }
 
-function BrandLinkView({ unread, choices, onNavigate }: {
-  unread: number; choices: number; onNavigate?: () => void;
-}) {
+function SideNavBrandLink({
+  href = '/',
+  onClick,
+  'aria-label': incomingLabel,
+  children,
+  className,
+  style,
+  ref,
+  ...rest
+}: BrandLinkProps) {
+  const { ariaLabel, onNavigate } = useContext(BrandLinkContext);
   const follow = useFollowLink(onNavigate);
+  const [inPopover, setInPopover] = useState(false);
+  const setAnchorRef = useCallback((node: HTMLAnchorElement | null) => {
+    if (typeof ref === 'function') ref(node);
+    else if (ref) ref.current = node;
+    if (node?.closest('[popover], button')) setInPopover(true);
+  }, [ref]);
+  // SideNavHeading mixed mode wraps the icon (aria-label={heading}) and also
+  // clones the heading text inside popoverHeadingContent's close <button>.
+  // Render those secondary copies as non-interactive spans so only one brand
+  // link exists in the accessibility tree, tab order, and touch checks.
+  if (inPopover || (incomingLabel !== undefined && typeof children !== 'string')) {
+    return <span className={className} style={style} aria-hidden="true">{children}</span>;
+  }
+  const handleClick = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    event.stopPropagation();
+    onClick?.(event);
+    if (!event.defaultPrevented) follow(href)(event);
+  };
   return (
-    <a className="shell-brand" href="/" aria-label={brandAriaLabel(unread, choices)}
-      data-layout-focus="brand" onClick={follow('/')}>
-      <img src="/icon-32.png" alt="" width={24} height={24} />
-      <span>Theora</span>
-      {unread > 0 && <Badge variant="info" label={String(unread)} />}
-      {choices > 0 && <span className="shell-brand-choice" data-brand-choice aria-hidden="true" />}
+    <a
+      {...rest}
+      ref={setAnchorRef}
+      href={href}
+      className={className}
+      style={style}
+      aria-label={ariaLabel}
+      data-layout-focus="brand"
+      onClick={handleClick}
+    >
+      {children}
     </a>
   );
 }
 
-function ConnectedBrandLink({ onNavigate }: { onNavigate?: () => void }) {
-  const counts = useHeaderUnread();
-  return <BrandLinkView unread={counts.unread} choices={counts.choices} onNavigate={onNavigate} />;
+function closeHeadingMenu(target: Element) {
+  const closeButton = target.closest('[role="menu"]')?.previousElementSibling;
+  if (closeButton instanceof HTMLButtonElement) closeButton.click();
 }
 
-function SidebarBrand({ onNavigate }: { onNavigate?: () => void }) {
-  const hasStore = Boolean(useContext(ConsoleDataContext));
-  return hasStore
-    ? <ConnectedBrandLink onNavigate={onNavigate} />
-    : <BrandLinkView unread={0} choices={0} onNavigate={onNavigate} />;
+function SidebarHeadingView({
+  unread,
+  choices,
+  subheading,
+  menu,
+  onNavigate,
+}: {
+  unread: number;
+  choices: number;
+  subheading?: string;
+  menu?: ReactNode;
+  onNavigate?: () => void;
+}) {
+  const linkContext = useMemo(
+    () => ({ ariaLabel: brandAriaLabel(unread, choices), onNavigate }),
+    [unread, choices, onNavigate],
+  );
+  const endContent = unread > 0 || choices > 0 ? (
+    <span className="shell-heading-end">
+      {unread > 0 && <Badge variant="info" label={String(unread)} />}
+      {choices > 0 && <span className="shell-heading-choice" data-brand-choice aria-hidden="true" />}
+    </span>
+  ) : undefined;
+  return (
+    <BrandLinkContext value={linkContext}>
+      <SideNavHeading
+        as={SideNavBrandLink}
+        icon={<img className="shell-heading-logo" src="/icon-32.png" alt="" width={24} height={24} />}
+        heading="Theora"
+        headingHref="/"
+        subheading={subheading}
+        headerEndContent={endContent}
+        menu={menu}
+      />
+    </BrandLinkContext>
+  );
 }
 
-function ConnectedSidebarProject({ address, onNavigate }: { address: Address; onNavigate?: () => void }) {
+function ConnectedSidebarHeading({ address, onNavigate }: { address: Address; onNavigate?: () => void }) {
   const navigate = useNavigate();
+  const counts = useHeaderUnread();
   const { projects } = useHeaderProjects();
   const projectName = useDataSelector(state => state.sources[address.project]?.project?.name);
   const missing = address.project && !projects.some(project => project.id === address.project)
@@ -104,8 +185,10 @@ function ConnectedSidebarProject({ address, onNavigate }: { address: Address; on
     ...projects,
   ];
   const current = items.find(item => item.id === address.project) ?? items[0];
+  const currentId = current?.id ?? address.project;
   const currentLabel = current?.name || t('전체 프로젝트');
-  const changeProject = (value: string) => {
+  const changeProject = (value: string, target: Element) => {
+    closeHeadingMenu(target);
     const url = new URL(address.url);
     url.searchParams.set('project', value);
     url.searchParams.delete('page');
@@ -113,41 +196,48 @@ function ConnectedSidebarProject({ address, onNavigate }: { address: Address; on
     onNavigate?.();
     navigate(url.pathname + url.search);
   };
+  const handleItemKeyDown = (value: string) => (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    changeProject(value, event.currentTarget);
+  };
+  const menu = (
+    <List density="compact" className="shell-project-menu">
+      {items.map(item => (
+        <Item
+          key={item.id || '__all__'}
+          as="li"
+          role="menuitem"
+          tabIndex={-1}
+          label={<span className="shell-project-menu-label">{item.name}</span>}
+          description={item.error ? <span className="shell-project-menu-description">{item.error}</span> : undefined}
+          isSelected={item.id === currentId}
+          onClick={event => changeProject(item.id, event.currentTarget)}
+          onKeyDown={handleItemKeyDown(item.id)}
+        />
+      ))}
+    </List>
+  );
   return (
-    <div className="shell-sidebar-project">
-      <DropdownMenu
-        hasChevron
-        placement="below"
-        alignment="start"
-        button={{
-          label: currentLabel,
-          'aria-label': `${t('프로젝트')} (${currentLabel})`,
-          variant: 'ghost',
-          size: 'sm',
-          width: '100%',
-          'data-layout-focus': 'sidebar-project',
-        }}
-        items={items.map(item => ({
-          id: item.id || '__all__',
-          label: item.name,
-          description: item.error || undefined,
-          endContent: item.id === address.project ? <Icon name="check" /> : undefined,
-          onClick: () => changeProject(item.id),
-        }))}
-      />
-    </div>
+    <SidebarHeadingView
+      unread={counts.unread}
+      choices={counts.choices}
+      subheading={currentLabel}
+      menu={menu}
+      onNavigate={onNavigate}
+    />
   );
 }
 
-function SidebarProject({ address, onNavigate }: { address: Address; onNavigate?: () => void }) {
-  if (!useContext(ConsoleDataContext)) return null;
-  return <ConnectedSidebarProject address={address} onNavigate={onNavigate} />;
+function SidebarHeading({ address, onNavigate }: { address: Address; onNavigate?: () => void }) {
+  return useContext(ConsoleDataContext)
+    ? <ConnectedSidebarHeading address={address} onNavigate={onNavigate} />
+    : <SidebarHeadingView unread={0} choices={0} onNavigate={onNavigate} />;
 }
 
-function SidebarActions({ address, compact, onNavigate, onOpenGoalImport, onOpenFind }: {
-  address: Address; compact: boolean; onNavigate?: () => void; onOpenGoalImport?: () => void; onOpenFind?: () => void;
+function SidebarActions({ address, compact, onNavigate, onOpenFind }: {
+  address: Address; compact: boolean; onNavigate?: () => void; onOpenFind?: () => void;
 }) {
-  const hasStore = Boolean(useContext(ConsoleDataContext));
   const currentProject = useContext(CurrentProjectContext);
   const navigate = useNavigate();
   const openNewChat = () => {
@@ -161,7 +251,7 @@ function SidebarActions({ address, compact, onNavigate, onOpenGoalImport, onOpen
         <IconButton
           icon={<Icon name="plus" />}
           label={t('새 Goal 대화')}
-          variant="primary"
+          variant="secondary"
           size="sm"
           data-layout-focus="new-goal-chat"
           onClick={openNewChat}
@@ -182,20 +272,15 @@ function SidebarActions({ address, compact, onNavigate, onOpenGoalImport, onOpen
   }
   return (
     <div className="shell-sidebar-actions-stack">
-      <div className="shell-sidebar-actions">
-        <Button
-          variant="primary"
-          size="sm"
-          width="100%"
-          icon={<Icon name="plus" />}
-          label={t('새 Goal 대화')}
-          data-layout-focus="new-goal-chat"
-          onClick={openNewChat}
-        />
-        {hasStore && onOpenGoalImport && (
-          <SmallLabelButton data-layout-focus="goal-import" onPress={onOpenGoalImport}>{t('Goal 추가')}</SmallLabelButton>
-        )}
-      </div>
+      <Button
+        variant="secondary"
+        size="sm"
+        width="100%"
+        icon={<Icon name="plus" />}
+        label={t('새 Goal 대화')}
+        data-layout-focus="new-goal-chat"
+        onClick={openNewChat}
+      />
       {onOpenFind && (
         <Button
           variant="ghost"
@@ -237,7 +322,6 @@ function InboxNavItemView({ active, compact, count, onNavigate }: {
       href="/inbox"
       label={label}
       aria-label={ariaLabel}
-      size="sm"
       isSelected={active}
       icon={compact ? <RailIcon icon="bell" count={count} /> : <Icon name="bell" />}
       endContent={!compact && count > 0 ? <Badge variant="info" label={String(count)} /> : undefined}
@@ -273,7 +357,6 @@ function AttentionNavItem({ active, onNavigate }: { active: boolean; onNavigate?
       href="/"
       label={label}
       aria-label={ariaLabel}
-      size="sm"
       isSelected={active}
       icon={<RailIcon icon="alert" count={count} tone="warn" />}
       data-layout-focus="navigation"
@@ -286,17 +369,16 @@ function TaskNavItemView({ active, compact, running, onNavigate }: {
   active: boolean; compact: boolean; running: number; onNavigate?: () => void;
 }) {
   const follow = useFollowLink(onNavigate);
-  const ariaLabel = running > 0 ? `Task · ${t('실행 중 {0}', running)}` : 'Task';
+  const ariaLabel = running > 0 ? `Task · ${t('실행 {0}', running)}` : 'Task';
   return (
     <SideNavItem
       href="/tasks"
       label="Task"
       aria-label={ariaLabel}
-      size="sm"
       isSelected={active}
       icon={compact ? <RailIcon icon="board" dot={running > 0} /> : <Icon name="board" />}
       endContent={!compact && running > 0
-        ? <Text type="supporting" size="sm" hasTabularNumbers>{t('실행 중 {0}', running)}</Text>
+        ? <Text type="supporting" size="sm" hasTabularNumbers>{t('실행 {0}', running)}</Text>
         : undefined}
       data-layout-focus="navigation"
       onClick={follow('/tasks')}
@@ -351,7 +433,6 @@ function ConnectedCollapsedProjectItems({ address, onNavigate }: {
           href={to}
           label={label}
           aria-label={label}
-          size="sm"
           isSelected={selected}
           icon={
             <span className="shell-rail-icon" data-chip="true">
@@ -383,46 +464,84 @@ function NavigationItems({ address, compact, onNavigate }: {
   return (
     <SideNavSection title={t('모아 보기')} isHeaderHidden>
       <InboxNavItem active={address.path === '/inbox'} compact={compact} onNavigate={onNavigate} />
-      {compact && <AttentionNavItem active={isWorkspaceDestination(address) && !projectActiveSelected} onNavigate={onNavigate} />}
       <TaskNavItem address={address} active={isTaskDestination(address)} compact={compact} onNavigate={onNavigate} />
+      {compact && <AttentionNavItem active={isWorkspaceDestination(address) && !projectActiveSelected} onNavigate={onNavigate} />}
       {compact && <CollapsedProjectItems address={address} onNavigate={onNavigate} />}
     </SideNavSection>
   );
 }
 
-export function SideNavigation({ address, compact, onCollapsedChange, onOpenGoalImport, onOpenFind }: {
+function SidebarHeadWrap({ compact, children }: { compact?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const inHeading = (target: EventTarget | null) =>
+      target instanceof Element
+      && node.contains(target)
+      && Boolean(target.closest('.astryx-side-nav-heading'))
+      && !target.closest('[popover]');
+    // SideNavHeading uses 0ms hover-open with an overlapping popover. React
+    // synthesizes onMouseEnter from root capture mouseout(relatedTarget) and
+    // mouseover(target), so redirect entries into the heading to its wrapper
+    // while keeping click/keyboard menu opening and leave events elsewhere intact.
+    const stopMouseOver = (event: MouseEvent) => {
+      if (inHeading(event.target)) event.stopPropagation();
+    };
+    const stopMouseOut = (event: MouseEvent) => {
+      if (!inHeading(event.relatedTarget)) return;
+      event.stopPropagation();
+      if (event.target instanceof Element && !inHeading(event.target) && event.target !== node) {
+        event.target.dispatchEvent(new MouseEvent('mouseout', {
+          bubbles: true,
+          cancelable: true,
+          clientX: event.clientX,
+          clientY: event.clientY,
+          relatedTarget: node,
+        }));
+      }
+    };
+    document.addEventListener('mouseover', stopMouseOver, true);
+    document.addEventListener('mouseout', stopMouseOut, true);
+    return () => {
+      document.removeEventListener('mouseover', stopMouseOver, true);
+      document.removeEventListener('mouseout', stopMouseOut, true);
+    };
+  }, []);
+  return (
+    <div ref={ref} className="shell-sidebar-head" data-compact={compact} data-layout-focus-scope="side-heading">
+      {children}
+    </div>
+  );
+}
+
+export function SideNavigation({ address, compact, onCollapsedChange, onOpenFind }: {
   address: Address; compact: boolean; onCollapsedChange: (collapsed: boolean) => void;
-  onOpenGoalImport?: () => void; onOpenFind?: () => void;
+  onOpenFind?: () => void;
 }) {
   const collapsible = useMemo(
     () => ({ isCollapsed: compact, onCollapsedChange, hasButton: false }),
     [compact, onCollapsedChange],
   );
   const collapseToggle = (
-    <IconButton
-      icon={<Icon name="panel" />}
+    <SideNavCollapseButton
+      size="md"
       label={compact ? t('사이드바 펼치기') : t('사이드바 접기')}
-      variant="ghost"
-      size="sm"
       aria-expanded={!compact}
       data-layout-focus="sidebar-toggle"
-      onClick={() => onCollapsedChange(!compact)}
     />
   );
   const header: ReactNode = (
-    <div className="shell-sidebar-head" data-compact={compact}>
-      <div className="shell-sidebar-brand-row">
-        {collapseToggle}
-        {!compact && <SidebarBrand />}
-      </div>
-      {!compact && <SidebarProject address={address} />}
-    </div>
+    <SidebarHeadWrap compact={compact}>
+      {collapseToggle}
+      {!compact && <SidebarHeading address={address} />}
+    </SidebarHeadWrap>
   );
   return (
     <SideNav
       aria-label={t('탐색')}
       header={header}
-      topContent={<SidebarActions address={address} compact={compact} onOpenGoalImport={onOpenGoalImport} onOpenFind={onOpenFind} />}
+      topContent={<SidebarActions address={address} compact={compact} onOpenFind={onOpenFind} />}
       footer={<SideMenu address={address} compact={compact} />}
       collapsible={collapsible}
       resizable={SIDEBAR_RESIZABLE}
@@ -433,9 +552,9 @@ export function SideNavigation({ address, compact, onCollapsedChange, onOpenGoal
   );
 }
 
-export function MobileNavigation({ address, isOpen, onOpenChange, onNavigate, onOpenGoalImport, onOpenFind, onBeforeModal, dialogRef }: {
+export function MobileNavigation({ address, isOpen, onOpenChange, onNavigate, onOpenFind, onBeforeModal, dialogRef }: {
   address: Address; isOpen: boolean; onOpenChange: (open: boolean) => void;
-  onNavigate?: () => void; onOpenGoalImport?: () => void; onOpenFind?: () => void; onBeforeModal?: () => void; dialogRef?: Ref<HTMLDialogElement>;
+  onNavigate?: () => void; onOpenFind?: () => void; onBeforeModal?: () => void; dialogRef?: Ref<HTMLDialogElement>;
 }) {
   const close = () => onOpenChange(false);
   const navigateOut = onNavigate ?? close;
@@ -447,11 +566,14 @@ export function MobileNavigation({ address, isOpen, onOpenChange, onNavigate, on
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       label={t('탐색')}
-      header={<SidebarBrand onNavigate={navigateOut} />}
+      header={
+        <SidebarHeadWrap>
+          <SidebarHeading address={address} onNavigate={navigateOut} />
+        </SidebarHeadWrap>
+      }
     >
       <div className="shell-drawer-body">
-        <SidebarProject address={address} onNavigate={navigateOut} />
-        <SidebarActions address={address} compact={false} onNavigate={navigateOut} onOpenGoalImport={onOpenGoalImport} onOpenFind={onOpenFind} />
+        <SidebarActions address={address} compact={false} onNavigate={navigateOut} onOpenFind={onOpenFind} />
         <NavigationItems address={address} compact={false} onNavigate={navigateOut} />
         {isOpen && <SidebarGoalList address={address} onNavigate={navigateOut} />}
         <div className="shell-drawer-footer">
@@ -462,11 +584,20 @@ export function MobileNavigation({ address, isOpen, onOpenChange, onNavigate, on
   );
 }
 
+function sideHeadingMenuButton(root: HTMLElement): HTMLElement | null {
+  return [...root.querySelectorAll<HTMLElement>('[data-layout-focus-scope="side-heading"] .astryx-side-nav-heading button')]
+    .find(focusReady) ?? null;
+}
+
 export function navigationFocusTarget(saved: LayoutFocusSnapshot, root: HTMLDivElement) {
   if (saved.href) {
     const link = [...root.querySelectorAll<HTMLElement>('a[href][data-layout-focus]')]
       .find(node => node.getAttribute('href') === saved.href && focusReady(node));
     if (link) return link;
+  }
+  if (saved.key === 'sidebar-project') {
+    const menuButton = sideHeadingMenuButton(root);
+    if (menuButton) return menuButton;
   }
   if (saved.key && saved.key !== 'navigation') {
     const same = layoutTarget(root, saved.key);

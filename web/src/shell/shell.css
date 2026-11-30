@@ -13,6 +13,9 @@
   padding-left: var(--safe-left); padding-right: var(--safe-right);
 }
 .shell-layout { flex: 1; min-width: 0; min-height: 0; }
+@layer reset {
+  .console-shell :where(a.astryx-side-nav-item) { color: var(--color-text-primary); }
+}
 .console-shell .astryx-side-nav {
   background: var(--p-side-bg);
   border-right: 1px solid var(--p-side-line);
@@ -23,21 +26,27 @@
   background: var(--p-side-bg);
   border-right: 1px solid var(--p-side-line);
 }
-.console-shell .astryx-side-nav-item[aria-current="page"] {
-  background: var(--p-nav-on-bg);
-  color: var(--p-nav-on-text);
-  box-shadow: inset 0 0 0 1px var(--p-nav-on-line);
+.shell-sidebar-head { display: flex; align-items: center; gap: var(--sp-1); flex: 1; min-width: 0; }
+.shell-sidebar-head[data-compact=true] { justify-content: center; }
+.shell-sidebar-head > .astryx-side-nav-heading { flex: 1; min-width: 0; }
+.shell-heading-logo { width: 24px; height: 24px; flex: none; }
+.shell-heading-end { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
+.shell-heading-choice { width: 8px; height: 8px; border-radius: var(--r-full); background: var(--accent); flex: none; }
+.shell-project-menu {
+  max-width: min(360px, calc(var(--view-width, 100vw) - var(--safe-left, 0px) - var(--safe-right, 0px) - 32px));
+  max-height: min(360px, calc(var(--view-height, 100dvh) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 80px));
+  overflow-y: auto;
 }
-.shell-sidebar-head { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
-.shell-sidebar-head[data-compact=true] { align-items: center; }
-.shell-sidebar-brand-row { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
-.shell-brand {
-  display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 28px; min-width: 0;
+.shell-project-menu .astryx-item span { min-width: 0; }
+.shell-project-menu-label,
+.shell-project-menu-description {
+  display: block; min-width: 0; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.shell-header-brand {
+  display: inline-flex; align-items: center; min-height: 28px; min-width: 0;
   color: var(--text); text-decoration: none; font-size: var(--fs-lg); font-weight: 600;
 }
-.shell-brand img { width: 24px; height: 24px; flex: none; }
-.shell-brand-choice { width: 8px; height: 8px; border-radius: var(--r-full); background: var(--accent); flex: none; }
-.shell-sidebar-project { min-width: 0; }
 .shell-sidebar-actions-stack { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .shell-sidebar-actions { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
 .shell-sidebar-actions[data-compact=true] { flex-direction: column; justify-content: center; }
@@ -85,12 +94,6 @@
 .console-shell[data-compact=true] .astryx-side-nav > div { padding-inline: var(--sp-1); }
 .console-shell[data-compact=true] .astryx-side-nav-section { width: 100%; }
 .console-shell[data-compact=true] .astryx-side-nav-section > div { align-items: center; }
-.console-shell[data-compact=true] .astryx-side-nav-item:has(.shell-rail-count) {
-  width: 100%;
-  height: auto;
-  min-height: 34px;
-  padding-block: 3px;
-}
 .shell-rail-icon { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
 .shell-rail-icon[data-chip=true] { width: auto; height: auto; }
 .shell-rail-chip {
@@ -100,9 +103,9 @@
   font-family: "JetBrains Mono", Consolas, monospace; font-size: var(--fs-xs); font-weight: 600; line-height: 1;
   color: var(--text);
 }
-.shell-rail-icon[data-counted=true] { width: auto; height: auto; align-items: flex-start; gap: 1px; }
-.shell-rail-icon[data-counted=true] > .control-icon { margin-top: 8px; flex: none; }
+.shell-rail-icon[data-counted=true] > .control-icon { transform: translate(-5px, 3px); flex: none; }
 .shell-rail-count {
+  position: absolute; top: -5px; left: 11px;
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   min-width: 16px; min-height: 15px; padding-inline: 3px; border-radius: var(--r-full);
   background: var(--p-unread-bg); color: var(--p-unread-text);
@@ -131,18 +134,24 @@
   .shell-header :is(.control-icon-button, .shell-mobile-nav-toggle) { min-width: 44px; min-height: 44px; }
   .shell-header .header-tools { min-width: 44px; }
 }
+@media (width < 760px), (hover: none), (pointer: coarse) {
+  .shell-project-menu .astryx-item { padding-block: var(--sp-2); }
+  .shell-project-menu-label,
+  .shell-project-menu-description {
+    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+  }
+}
 @media (hover: none), (pointer: coarse) {
   .console-shell[data-compact=true] .astryx-side-nav > div { padding-inline: 1px; }
   .console-shell .astryx-side-nav-item { min-height: 44px; }
-  .console-shell[data-compact=true] .astryx-side-nav-item:has(.shell-rail-count) {
-    min-width: 44px;
-    min-height: 44px;
-  }
+  .console-shell [data-layout-focus="brand"] { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+  .console-shell [data-layout-focus-scope="side-heading"] .astryx-side-nav-heading button { min-width: 44px; min-height: 44px; }
+  .shell-project-menu .astryx-item,
+  .astryx-popover [role="menu"] .astryx-item { min-height: 44px; }
   .astryx-dropdown-menu-item,
   .astryx-command-palette-item {
     min-height: 44px;
   }
-  .shell-brand { min-width: 44px; min-height: 44px; }
   .shell-header { min-height: 52px; }
 }
 @media (prefers-reduced-motion: reduce) { .console-shell * { transition-duration: 0s; animation: none; } }

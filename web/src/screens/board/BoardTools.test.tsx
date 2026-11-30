@@ -159,10 +159,13 @@ it('links Task screen tabs across board, history, decisions and from=* details w
   expect(new URLSearchParams(location.search).get('q')).toBe('x');
   expect(tabs().getByRole('link', { name: '결정' }).getAttribute('aria-current')).toBe('true');
 
-  const projectTrigger = nav.getByRole('button', { name: '프로젝트 (Alpha)' });
+  const heading = screen.getByRole('navigation', { name: '탐색' }).querySelector<HTMLElement>('.astryx-side-nav-heading')!;
+  expect(within(heading).getByText('Alpha')).toBeTruthy();
+  const projectTrigger = within(heading).getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ });
   projectTrigger.focus();
   await user.keyboard('{Enter}');
   await waitFor(() => expect(projectTrigger.getAttribute('aria-expanded')).toBe('true'));
+  expect(screen.getByRole('menuitem', { name: 'Beta' })).toBeTruthy();
   await user.keyboard('{ArrowDown}{Enter}');
   expect(location.pathname + location.search).toBe('/decisions?project=B');
   expect(new URLSearchParams(location.search).has('q')).toBe(false);

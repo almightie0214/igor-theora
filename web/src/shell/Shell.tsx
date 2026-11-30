@@ -132,7 +132,7 @@ function useShellModalFocus(
   const [goalImportOpen, setGoalImportOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [closedTick, setClosedTick] = useState(0);
-  const closedTargetRef = useRef<'goal-import' | 'side-menu' | 'command-palette'>('goal-import');
+  const closedTargetRef = useRef<'side-menu' | 'command-palette'>('command-palette');
   const { drawerFocus, clearPending, closeMobileDrawerForNavigation } = useDrawerNavigationFocus(
     mobileNavRef, shellRef, drawerOpen, setDrawerOpen, goalImportOpen || findOpen,
   );
@@ -157,7 +157,7 @@ function useShellModalFocus(
     setFindOpen(true);
   }, [closeMobileDrawerBeforeModal]);
   const noteGoalImportClosed = useCallback(() => {
-    closedTargetRef.current = 'goal-import';
+    closedTargetRef.current = 'command-palette';
     setClosedTick(tick => tick + 1);
   }, []);
   const noteFindClosed = useCallback(() => {
@@ -250,7 +250,6 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
                     address={address}
                     compact={compact}
                     onCollapsedChange={changeCollapsed}
-                    onOpenGoalImport={modals.openGoalImport}
                     onOpenFind={modals.openFind}
                   />
                 )}
@@ -270,7 +269,6 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
                   isOpen={drawerOpen}
                   onOpenChange={setDrawerOpen}
                   onNavigate={modals.closeMobileDrawerForNavigation}
-                  onOpenGoalImport={modals.openGoalImport}
                   onOpenFind={modals.openFind}
                   onBeforeModal={modals.closeMobileDrawerBeforeModal}
                   dialogRef={mobileNavRef}
@@ -289,6 +287,7 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
                 isOpen={modals.findOpen}
                 onOpenChange={modals.setFindOpen}
                 onClosed={modals.noteFindClosed}
+                onOpenGoalImport={hasStore ? modals.openGoalImport : undefined}
               />
               <ClippedTooltip />
               <ReloadDrawerGuard onBusy={modals.closeMobileDrawerBeforeModal} />
@@ -314,7 +313,7 @@ function ShellHeader({ header, phoneToggle, host, mode }: {
   return (
     <header className="shell-header">
       {phoneToggle}
-      {header ?? (phoneToggle ? <a href="/" className="shell-brand" data-layout-focus="brand">Theora</a> : null)}
+      {header ?? (phoneToggle ? <a href="/" className="shell-header-brand" data-layout-focus="brand">Theora</a> : null)}
       {host && mode && <WindowControls host={host} mode={mode} />}
     </header>
   );

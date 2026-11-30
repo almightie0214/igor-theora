@@ -196,7 +196,9 @@ it('resets sort/filter on A → B → A and all → A → all but preserves them
   expect(sortMark('시도')).toBe('descending');
   const nav = screen.getByRole('navigation', { name: '탐색' });
   const selectProject = async (from: string, to: string) => {
-    const trigger = within(nav).getByRole('button', { name: `프로젝트 (${from})` });
+    const heading = nav.querySelector<HTMLElement>('.astryx-side-nav-heading')!;
+    expect(within(heading).getByText(from)).toBeTruthy();
+    const trigger = within(heading).getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ });
     trigger.focus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));

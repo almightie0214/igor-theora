@@ -219,14 +219,18 @@ it.each(['Beta', '전체 프로젝트'])('resets filters and sort after hidden A
   expect(screen.getByRole('button', { name: /Goal 필터.*1개 선택/ }).getAttribute('aria-pressed')).toBe('true');
   await go('/?project=A');
   const nav = screen.getByRole('navigation', { name: '탐색' });
+  const heading = nav.querySelector<HTMLElement>('.astryx-side-nav-heading')!;
+  expect(within(heading).getByText('Alpha')).toBeTruthy();
   for (const name of [scope, 'Alpha']) {
-    const trigger = within(nav).getByRole('button', { name: /^프로젝트 \(/ });
+    const trigger = within(heading).getByRole('button', { name: /^Theora, (?:Open menu|메뉴 열기)$/ });
     trigger.focus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
-    expect(screen.getByRole('menuitem', { name })).toBeTruthy();
+    const menu = screen.getByRole('menu', { name: 'Theora' });
+    expect(within(menu).getByRole('menuitem', { name })).toBeTruthy();
     const steps = name === '전체 프로젝트' ? '' : name === 'Alpha' ? '{ArrowDown}' : '{ArrowDown}{ArrowDown}';
     await user.keyboard(`${steps}{Enter}`);
+    expect(within(heading).getByText(name)).toBeTruthy();
   }
   await act(async () => history.back()); await waitFor(() => expect(new URLSearchParams(location.search).get('project')).toBe(scope === 'Beta' ? 'B' : ''));
   await act(async () => history.back()); await waitFor(() => expect(new URLSearchParams(location.search).get('project')).toBe('A'));

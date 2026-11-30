@@ -166,7 +166,7 @@ it('hands a drawer navigation item to the sidebar and leaves a visible input unt
   expect(focused).toBe(0);
 });
 
-it('hands focus from the phone drawer project trigger button to the expanded desktop sidebar project button', async () => {
+it('hands focus on the SideNavHeading project menu button across phone drawer, 1440-900-1440 resizes, and collapse transitions', async () => {
   await resizeShell(390);
   const api = new ApiClient(async path => {
     if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }] });
@@ -184,17 +184,34 @@ it('hands focus from the phone drawer project trigger button to the expanded des
   );
   await resizeShell(390);
   const user = userEvent.setup();
+  const projectMenuName = /^Theora, (?:Open menu|메뉴 열기)$/;
   await user.click(screen.getByRole('button', { name: '탐색 열기' }));
   const drawer = await screen.findByRole('dialog', { name: '탐색' });
-  const drawerProject = within(drawer).getByRole('button', { name: /^프로젝트 \(/ });
+  const drawerProject = within(drawer).getByRole('button', { name: projectMenuName });
   await act(async () => drawerProject.focus());
   expect(document.activeElement).toBe(drawerProject);
 
   await resizeShell(900);
   const nav = screen.getByRole('navigation', { name: '탐색' });
-  const sidebarProject = within(nav).getByRole('button', { name: /^프로젝트 \(/ });
+  const sidebarProject = within(nav).getByRole('button', { name: projectMenuName });
   expect(document.activeElement).toBe(sidebarProject);
 
+  await resizeShell(1440);
+  expect(document.activeElement).toBe(within(nav).getByRole('button', { name: projectMenuName }));
+  await resizeShell(900);
+  expect(document.activeElement).toBe(within(nav).getByRole('button', { name: projectMenuName }));
+  await resizeShell(1440);
+  expect(document.activeElement).toBe(within(nav).getByRole('button', { name: projectMenuName }));
+
+  await act(async () => within(nav).getByRole('button', { name: projectMenuName }).focus());
+  await user.click(within(nav).getByRole('button', { name: '사이드바 접기' }));
+  expect(document.activeElement).not.toBe(document.body);
+  expect(nav.contains(document.activeElement)).toBe(true);
+  await user.click(within(nav).getByRole('button', { name: '사이드바 펼치기' }));
+  expect(document.activeElement).not.toBe(document.body);
+  expect(nav.contains(document.activeElement)).toBe(true);
+
+  await act(async () => within(nav).getByRole('button', { name: projectMenuName }).focus());
   await resizeShell(390);
   expect(document.activeElement).toBe(screen.getByRole('button', { name: '탐색 열기' }));
 });
