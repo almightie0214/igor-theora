@@ -117,6 +117,15 @@ async function openSub(menu: HTMLElement, name: RegExp) {
   await waitFor(() => expect(row.getAttribute('aria-expanded')).toBe('true'));
   return document.getElementById(row.getAttribute('aria-controls') ?? '') as HTMLElement;
 }
+/** 엔진 줄은 맨 아래 하위 메뉴다. 끄기·켜기, UI 재시작, 자세히는 그 안에 있다. */
+const engineRow = (menu: HTMLElement) =>
+  [...menu.querySelectorAll<HTMLElement>('[role="menuitem"][aria-haspopup="menu"]')].at(-1)!;
+async function openEngine(menu: HTMLElement) {
+  const row = engineRow(menu);
+  press(row);
+  await waitFor(() => expect(row.getAttribute('aria-expanded')).toBe('true'));
+  return document.getElementById(row.getAttribute('aria-controls') ?? '') as HTMLElement;
+}
 const menuClosed = (opener: HTMLElement) => waitFor(() => expect(opener.getAttribute('aria-expanded')).toBe('false'));
 
 beforeEach(() => {
@@ -168,13 +177,16 @@ it('shows the tightest provider without an account name and lists one row per pr
   expect(rows[4]).toMatch(/^Hive · 1w8% · /);
   expect(rows[5]).toBe('조회 중…');
   expect(menu.textContent).not.toContain('@example.invalid');
-  for (const label of ['엔진 끄기', 'UI 재시작', '엔진 자세히', '프로젝트', '비교', '설정']) {
+  for (const label of ['프로젝트', '비교', '설정']) {
     expect(within(menu).getByRole('menuitem', { name: label })).toBeTruthy();
   }
   expect(within(menu).getByRole('menuitem', { name: '프로젝트' }).getAttribute('href')).toBe('/projects');
   expect(within(menu).getByRole('menuitem', { name: /^테마(?! 수정)/ }).getAttribute('aria-haspopup')).toBe('menu');
   expect(within(menu).getByRole('menuitem', { name: /^크기/ }).textContent).toBe('크기촘촘');
   expect(within(menu).getByRole('menuitem', { name: /^언어/ }).textContent).toBe('언어한국어');
+  expect(engineRow(menu).textContent).toMatch(/^엔진 실행 중/);
+  const engineItems = await openEngine(menu);
+  expect(within(engineItems).getAllByRole('menuitem').map(row => row.textContent)).toEqual(['엔진 끄기', 'UI 재시작', '엔진 자세히']);
 
   const details = within(usage).getByRole('menuitem', { name: '사용량 자세히' });
   expect(details.getAttribute('href')).toBe('/usage');
@@ -192,7 +204,7 @@ it('confirms engine stop once, shows the details window, and explains blocked UI
   const toasts = () => screen.getByRole('region', { name: '알림' });
 
   // ③ 엔진 자세히 opens a small window with the pid line and the project the engine could not take.
-  press(within(await openMenu(user)).getByRole('menuitem', { name: '엔진 자세히' }));
+  press(within(await openEngine(await openMenu(user))).getByRole('menuitem', { name: '엔진 자세히' }));
   const details = await screen.findByRole('dialog', { name: '엔진 자세히' });
   expect(details.textContent).toContain('pid 42');
   expect(details.textContent).toContain('Beta · 맡지 못함 · locked by another engine');
@@ -200,7 +212,7 @@ it('confirms engine stop once, shows the details window, and explains blocked UI
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '엔진 자세히' })).toBeNull());
 
   // ② Engine stop requires confirmation and posts /engine/stop once.
-  press(within(await openMenu(user)).getByRole('menuitem', { name: '엔진 끄기' }));
+  press(within(await openEngine(await openMenu(user))).getByRole('menuitem', { name: '엔진 끄기' }));
   expect(f.posts().filter(call => call.path === '/engine/stop')).toHaveLength(0);
   const confirmDialog = await screen.findByRole('dialog', { name: '엔진 끄기' });
   await user.click(within(confirmDialog).getByRole('button', { name: '엔진 끄기' }));
@@ -208,14 +220,14 @@ it('confirms engine stop once, shows the details window, and explains blocked UI
 
   act(() => f.store.rows({ source: 'A', engine: { state: 'stopped' } }));
   await waitFor(() => expect(trigger().textContent).toContain('엔진 꺼짐'));
-  const stoppedMenu = await openMenu(user);
+  const stoppedMenu = await openEngine(await openMenu(user));
   const start = within(stoppedMenu).getByRole('menuitem', { name: /^엔진 켜기/ });
   expect(start.textContent).toContain('엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.');
   press(start);
   expect(f.posts().map(call => call.path)).toEqual(['/quota/refresh', '/engine/stop', '/engine/start']);
   expect(trigger().textContent).toContain('켜는 중…');
 
-  const whileStarting = await openMenu(user);
+  const whileStarting = await openEngine(await openMenu(user));
   expect(within(whileStarting).getByRole('menuitem', { name: /^켜는 중…/ }).getAttribute('aria-disabled')).toBe('true');
   press(within(whileStarting).getByRole('menuitem', { name: 'UI 재시작' }));
   expect(f.posts().filter(call => call.path === '/ui/restart')).toHaveLength(0);
@@ -229,7 +241,9 @@ it('confirms engine stop once, shows the details window, and explains blocked UI
 it('shows 상태 확인 불가 as a disabled engine row when the engine cannot be read', async () => {
   const user = userEvent.setup();
   mountSideMenu({ engine: { error: 'engine unreachable' } });
-  const menu = await openMenu(user, await within(nav()).findByRole('button', { name: /^상태 확인 불가/ }));
+  const top = await openMenu(user, await within(nav()).findByRole('button', { name: /^상태 확인 불가/ }));
+  expect(engineRow(top).textContent).toBe('상태 확인 불가');
+  const menu = await openEngine(top);
   expect(within(menu).getByRole('menuitem', { name: '상태 확인 불가' }).getAttribute('aria-disabled')).toBe('true');
   expect(within(menu).queryByRole('menuitem', { name: '엔진 끄기' })).toBeNull();
 });
@@ -330,8 +344,8 @@ it('opens the same menu from the collapsed sidebar icon and returns focus to the
 
   // ⑦ Open from the collapsed rail, then Escape returns focus to the trigger.
   const menu = await openMenu(user, collapsed);
-  expect(within(menu).getByRole('menuitem', { name: '엔진 끄기' })).toBeTruthy();
   expect(within(menu).getByRole('menuitem', { name: '사용량 자세히' })).toBeTruthy();
+  expect(engineRow(menu).textContent).toMatch(/^엔진 실행 중/);
   await user.keyboard('{Escape}');
   await menuClosed(collapsed);
   await waitFor(() => expect(document.activeElement).toBe(collapsed));
@@ -343,7 +357,7 @@ it('keeps the bottom menu reachable inside the phone drawer and closes the drawe
   await user.click(screen.getByRole('button', { name: '탐색 열기' }));
   const drawer = await screen.findByRole('dialog', { name: '탐색' }) as HTMLDialogElement;
   const menu = await openMenu(user, await within(drawer).findByRole('button', { name: '엔진 실행 중 · Claude 64%' }));
-  press(within(menu).getByRole('menuitem', { name: '엔진 끄기' }));
+  press(within(await openEngine(menu)).getByRole('menuitem', { name: '엔진 끄기' }));
   expect(drawer.open).toBe(false);
 
   const confirmDialog = await screen.findByRole('dialog', { name: '엔진 끄기' });
@@ -374,7 +388,7 @@ it('closes the phone drawer before UI restart so a later ui_page reload confirma
   const drawer = await screen.findByRole('dialog', { name: '탐색' }) as HTMLDialogElement;
   expect(drawer.open).toBe(true);
   const menu = await openMenu(user, await within(drawer).findByRole('button', { name: /엔진 실행 중/ }));
-  press(within(menu).getByRole('menuitem', { name: 'UI 재시작' }));
+  press(within(await openEngine(menu)).getByRole('menuitem', { name: 'UI 재시작' }));
   expect(drawer.open).toBe(false);
   expect(document.activeElement).toBe(toggle);
   await waitFor(() => expect(f.posts().filter(call => call.path === '/ui/restart')).toHaveLength(1));

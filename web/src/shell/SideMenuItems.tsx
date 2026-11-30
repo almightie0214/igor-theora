@@ -43,7 +43,6 @@ export function SideMenuItems({ address, engineView, ctrl }: {
   const here = (path: string) => (address.path === path ? 'page' : undefined);
   return (
     <>
-      <EngineGroup engineView={engineView} ctrl={ctrl} />
       <UsageGroup open={ctrl.open} current={here('/usage')} follow={ctrl.follow} />
       <DropdownMenuDivider />
       <DropdownMenuItem label={t('프로젝트')} icon={<Icon name="folder" />} href="/projects"
@@ -56,14 +55,17 @@ export function SideMenuItems({ address, engineView, ctrl }: {
       <ThemeSubMenu ctrl={ctrl} />
       <TextSizeSubMenu />
       <LanguageSubMenu ctrl={ctrl} />
+      <DropdownMenuDivider />
+      <EngineSubMenu engineView={engineView} ctrl={ctrl} />
     </>
   );
 }
 
-function EngineGroup({ engineView, ctrl }: { engineView: EngineViewState; ctrl: SideMenuController }) {
+/** 엔진은 맨 아래 한 줄이다. 줄에는 상태와 일하는 이름만 보이고 끄기·켜기, UI 재시작, 자세히는 하위 메뉴에 둔다. */
+function EngineSubMenu({ engineView, ctrl }: { engineView: EngineViewState; ctrl: SideMenuController }) {
   const { pending, label, names, readable, stopped, engineBusy, restartBusy } = engineView;
   return (
-    <DropdownMenuGroup title={[t('엔진'), label, names].filter(Boolean).join(' · ')}>
+    <DropdownMenuSubMenu icon={<Icon name="cpu" />} label={<SubLabel label={label} value={names} />}>
       {readable ? (
         <DropdownMenuItem
           icon={<Icon name="power" />}
@@ -77,8 +79,8 @@ function EngineGroup({ engineView, ctrl }: { engineView: EngineViewState; ctrl: 
         <DropdownMenuItem label={t('상태 확인 불가')} isDisabled />
       )}
       <DropdownMenuItem icon={<Icon name="refresh" />} label={t('UI 재시작')} isDisabled={restartBusy} onClick={ctrl.handleRestartAction} />
-      <DropdownMenuItem icon={<Icon name="cpu" />} label={t('엔진 자세히')} onClick={ctrl.handleDetails} />
-    </DropdownMenuGroup>
+      <DropdownMenuItem icon={<Icon name="list" />} label={t('엔진 자세히')} onClick={ctrl.handleDetails} />
+    </DropdownMenuSubMenu>
   );
 }
 

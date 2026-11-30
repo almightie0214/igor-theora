@@ -603,13 +603,12 @@ it('shows unavailable status in SideMenu and isolates conflict vs action toasts 
     const opener = trigger();
     await user.click(opener);
     await waitFor(() => expect(opener.getAttribute('aria-expanded')).toBe('true'));
-    return document.getElementById(opener.getAttribute('aria-controls')!)!;
-  };
-  // happy-dom has no hit testing, so menu rows are activated the way the keyboard does it: a synthesized click.
-  const pick = async (name: RegExp) => {
-    const row = within(await openMenu()).getByRole('menuitem', { name });
+    const row = [...document.getElementById(opener.getAttribute('aria-controls')!)!.querySelectorAll<HTMLElement>('[aria-haspopup="menu"]')].at(-1)!;
     act(() => { fireEvent.click(row); });
+    return document.getElementById(row.getAttribute('aria-controls')!)!;
   };
+  // happy-dom has no hit testing, so rows get a synthesized click. 엔진 항목은 맨 아래 엔진 하위 메뉴 안에 있다.
+  const pick = async (name: RegExp) => { fireEvent.click(within(await openMenu()).getByRole('menuitem', { name })); };
 
   act(() => f.store.rows({ source: 'A', engine: { state: undefined, error: 'unreadable', rebuild: { stage: 'ready', head: 'abc' } } }));
   expect(trigger().textContent).toContain('상태 확인 불가');
@@ -617,7 +616,7 @@ it('shows unavailable status in SideMenu and isolates conflict vs action toasts 
   expect(within(unavailableMenu).queryByRole('menuitem', { name: /엔진 켜기|엔진 끄기/ })).toBeNull();
   expect(within(unavailableMenu).getByRole('menuitem', { name: '상태 확인 불가' }).getAttribute('aria-disabled')).toBe('true');
   expect(within(unavailableMenu).getByRole('menuitem', { name: 'UI 재시작' })).toBeTruthy();
-  await user.keyboard('{Escape}');
+  await user.keyboard('{Escape}{Escape}');
   await waitFor(() => expect(trigger().getAttribute('aria-expanded')).toBe('false'));
 
   act(() => f.store.rows({ source: 'A', engine: { state: 'stopped', error: '' } }));
