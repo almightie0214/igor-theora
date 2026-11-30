@@ -1,10 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { ReactNode, RefObject } from 'react';
-import { Dialog, Heading } from 'react-aria-components';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import { t } from '../../app/language';
 import { ConsoleDataContext, useDataSelector } from '../../data';
-import { Button, IconButton, SmallLabelButton } from '../../parts/controls';
-import { SurfacePopover } from '../../parts/surfaces';
+import { SmallLabelButton } from '../../parts/controls';
 import { judgeBudget } from './charts/JudgeUsageSection';
 import { keyCredits, quotaName, stamp } from './charts/time';
 import { quotaObservation } from './quotaObservation';
@@ -72,36 +70,24 @@ class SummaryStore {
 }
 
 const emptySummary = new SummaryStore();
-const PanelContext = createContext<((anchor: HTMLButtonElement, menu?: boolean) => void) | null>(null);
 const SummaryContext = createContext<SummaryStore>(emptySummary);
-export function useUsagePanel() { return useContext(PanelContext); }
+
 export function useUsageSummary() {
   const summaryStore = useContext(SummaryContext);
   return useSyncExternalStore(summaryStore.subscribe, summaryStore.getSnapshot, summaryStore.getSnapshot);
 }
+
 export function UsagePanelProvider({ children }: { children: ReactNode }) {
   const store = useContext(ConsoleDataContext);
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [summaryStore] = useState(() => new SummaryStore());
-  const frame = useRef(0), trigger = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
-  const open = useCallback((button: HTMLButtonElement, menu = false) => {
-    const show = () => { trigger.current = button; setAnchor(button); };
-    // Let the menu's FocusScope close before mounting the dialog FocusScope.
-    if (menu) frame.current = requestAnimationFrame(show); else show();
-  }, []);
-  const close = useCallback(() => setAnchor(null), []);
-  return <PanelContext value={open}><SummaryContext value={summaryStore}>{children}</SummaryContext>
-    {store && <QuotaPanel anchor={anchor} trigger={trigger} close={close} summaryStore={summaryStore} />}
-  </PanelContext>;
+  return (
+    <SummaryContext value={summaryStore}>
+      {children}
+      {store && <UsageQuotaOwner summaryStore={summaryStore} />}
+    </SummaryContext>
+  );
 }
-export function UsagePanelTrigger({ compact = false }: { compact?: boolean }) {
-  const open = useUsagePanel(), ref = useRef<HTMLButtonElement>(null), summaryId = useId();
-  const summary = useUsageSummary();
-  return <><Button ref={ref} className="usage-panel-trigger" aria-label={t('사용현황')} icon="chart" aria-haspopup="dialog" aria-describedby={summary ? summaryId : undefined}
-    onPress={() => { if (ref.current) open?.(ref.current); }}><span title={summary || undefined}>{compact ? '' : summary || t('사용현황')}</span></Button>
-    {summary && <span id={summaryId} className="usage-visually-hidden">{summary}</span>}</>;
-}
+
 export function UsagePanelBody({ active }: { active: boolean }) {
   const summaryStore = useContext(SummaryContext);
   const [surfaceId] = useState(() => Symbol('usage-panel-body'));
@@ -120,6 +106,7 @@ export function UsagePanelBody({ active }: { active: boolean }) {
     </div>
   );
 }
+
 function chosenAccount(rows: readonly QuotaAccount[], choice: string) {
   return rows.find(row => row.key === choice) || rows.find(row => row.provider === choice && row.state === 'active') || rows.find(row => row.provider === choice) || rows[0];
 }
@@ -177,12 +164,10 @@ function useQuotaState(panelVisible: boolean, summaryStore: SummaryStore) {
   const retryRead = useCallback(() => { if (read.error) setRetry(value => value + 1); else refresh.retry(); }, [read.error, refresh]);
   return { engine, judge, providers, data, rows, chosen, refresh, read, status, choose, retryRead };
 }
-function QuotaPanel({ anchor, trigger, close, summaryStore }: {
-  anchor: HTMLButtonElement | null; trigger: RefObject<HTMLButtonElement | null>; close: () => void; summaryStore: SummaryStore;
-}) {
+function UsageQuotaOwner({ summaryStore }: { summaryStore: SummaryStore }) {
   const documentVisible = useDataSelector(state => state.visible);
-  const externalOpen = useSyncExternalStore(summaryStore.subscribeOpen, summaryStore.isAnyOpen, summaryStore.isAnyOpen);
-  const panelVisible = (Boolean(anchor) || externalOpen) && documentVisible;
+  const panelOpen = useSyncExternalStore(summaryStore.subscribeOpen, summaryStore.isAnyOpen, summaryStore.isAnyOpen);
+  const panelVisible = panelOpen && documentVisible;
   const [now, setNow] = useState(Date.now);
   const { engine, judge, providers, data, rows, chosen, refresh, read, status, choose, retryRead } = useQuotaState(panelVisible, summaryStore);
   useEffect(() => {
@@ -197,15 +182,5 @@ function QuotaPanel({ anchor, trigger, close, summaryStore }: {
       now, choose, retryRead,
     });
   }, [summaryStore, engine, judge, providers, data, rows, chosen, refresh.pending, status.error, read.busy, now, choose, retryRead]);
-  const expandedSide = !!anchor?.closest('.console-shell[data-compact=false] .astryx-side-nav');
-  return <SurfacePopover isOpen={!!anchor} onOpenChange={value => { if (!value) close(); }} triggerRef={trigger}
-    placement="top start" className="usage-panel" data-expanded-side={expandedSide}>
-    <Dialog aria-label={t('사용현황')} className="surface-popover-dialog"><div className="usage-panel-head"><Heading slot="title">{t('사용현황')}</Heading>
-      <IconButton icon="x" label={t('닫기')} onPress={close} /></div>
-      <PanelStatus stopped={engine === 'stopped'} pending={refresh.pending} error={status.error}
-        loading={!data && read.busy} empty={!!data && !rows.length} retry={retryRead} />
-      <QuotaAccounts rows={rows} choice={chosen?.key} choose={choose} now={now} providers={providers} error={status.error} />
-      <JudgeLine judge={judge} /><a href="/usage">{t('사용량')}</a>
-    </Dialog>
-  </SurfacePopover>;
+  return null;
 }

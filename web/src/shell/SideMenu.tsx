@@ -21,7 +21,7 @@ import {
   useEngineMenuView,
 } from '../header/EngineMenu';
 import type { SharedEngineHost } from '../header/EngineMenu';
-import { selectLanguage } from '../header/LanguageMenu';
+import { LanguageMenuList, selectLanguage } from '../header/LanguageMenu';
 import { useOptionalReload } from '../header/ReloadBoundary';
 import { Icon } from '../parts/controls';
 import { EngineToasts, useOptionalToasts } from '../parts/surfaces';
@@ -310,7 +310,7 @@ function SideMenuContent({ address, engineView, ctrl }: {
       )}
       {ctrl.view === 'language' && (
         <SideMenuSubView title={t('언어')} backRef={ctrl.backRef} onBack={ctrl.leaveSubView}>
-          <LanguageMenuList busy={Boolean(ctrl.reload?.busy)} onPick={ctrl.handleLanguagePick} />
+          <LanguageMenuList disabled={Boolean(ctrl.reload?.busy)} onSelect={ctrl.handleLanguagePick} />
         </SideMenuSubView>
       )}
     </div>
@@ -330,31 +330,6 @@ function SideMenuSubView({ title, backRef, onBack, children }: {
         <Text type="label">{title}</Text>
       </div>
       {children}
-    </div>
-  );
-}
-
-function LanguageMenuList({ busy, onPick }: { busy: boolean; onPick: (code: string) => void }) {
-  return (
-    <div className="shell-side-menu-lang-list" role="menu" aria-label={t('언어')}>
-      {languages.map(language => {
-        const selected = language.code === langCode;
-        return (
-          <button
-            key={language.code}
-            type="button"
-            role="menuitemradio"
-            aria-checked={selected}
-            disabled={busy}
-            className="surface-item shell-side-menu-lang-item"
-            data-selected={selected || undefined}
-            onClick={() => onPick(language.code)}
-          >
-            <span className="surface-check">{selected && <Icon name="check" />}</span>
-            <span className="surface-label">{language.name}</span>
-          </button>
-        );
-      })}
     </div>
   );
 }

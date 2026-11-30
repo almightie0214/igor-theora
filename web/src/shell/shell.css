@@ -49,7 +49,7 @@
   max-height: min(640px, calc(var(--view-height, 100dvh) - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 16px));
   overflow: auto;
 }
-.shell-side-menu-body, .shell-side-menu-section, .shell-side-menu-subview, .shell-side-menu-lang-list {
+.shell-side-menu-body, .shell-side-menu-section, .shell-side-menu-subview {
   display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0;
 }
 .shell-side-menu-heading {
@@ -63,8 +63,6 @@
 .shell-side-menu-item-end { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .shell-side-menu-note { margin: 0; padding: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-sm); color: var(--muted); white-space: normal; }
 .shell-side-menu-subhead { display: flex; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-1); border-bottom: 1px solid var(--line); }
-.shell-side-menu-lang-item { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
-.shell-side-menu-lang-item:hover:not(:disabled), .shell-side-menu-lang-item:focus-visible { background: var(--p-menu-hover-bg); }
 .console-shell[data-compact=true] .astryx-side-nav > div { padding-inline: var(--sp-1); }
 .console-shell[data-compact=true] .astryx-side-nav-section { width: 100%; }
 .console-shell[data-compact=true] .astryx-side-nav-section > div { align-items: center; }

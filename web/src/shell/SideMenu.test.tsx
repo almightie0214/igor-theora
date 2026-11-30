@@ -236,6 +236,48 @@ it('confirms language change while editing, preserves draft on Escape, and sends
   await waitFor(() => expect(f.reloads()).toBe(1));
 });
 
+it('navigates language items with Arrow, Home and End keys, dismisses on Escape without posting, and selects with Enter', async () => {
+  const user = userEvent.setup();
+  const response = deferred<Response>();
+  const f = mountSideMenu({
+    fetcher: async path => (path === '/settings/language' ? response.promise : Response.json({})),
+  });
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  const trigger = () => within(nav).getByRole('button', { name: /엔진 실행 중/ });
+
+  await user.click(trigger());
+  const dialog = await screen.findByRole('dialog', { name: '메뉴' });
+  await user.click(within(dialog).getByRole('button', { name: /언어/ }));
+
+  // Tab moves from Back into the React Aria menu at 한국어, then Arrow/End/Home navigate items.
+  await user.tab();
+  expect(document.activeElement).toBe(within(dialog).getByRole('menuitemradio', { name: '한국어' }));
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(within(dialog).getByRole('menuitemradio', { name: 'English' }));
+  await user.keyboard('{End}');
+  expect(document.activeElement).toBe(within(dialog).getByRole('menuitemradio', { name: '繁體中文' }));
+  await user.keyboard('{Home}');
+  expect(document.activeElement).toBe(within(dialog).getByRole('menuitemradio', { name: '한국어' }));
+
+  // Escape closes the menu without posting and returns focus to the menu trigger.
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '메뉴' })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(trigger()));
+  expect(f.posts().filter(call => call.path === '/settings/language')).toHaveLength(0);
+
+  // Reopen, move to English with ArrowDown, and confirm with Enter -> single POST + reload after ack.
+  await user.click(trigger());
+  const reopened = await screen.findByRole('dialog', { name: '메뉴' });
+  await user.click(within(reopened).getByRole('button', { name: /언어/ }));
+  await user.tab();
+  await user.keyboard('{ArrowDown}{Enter}');
+  const langPosts = f.posts().filter(call => call.path === '/settings/language');
+  expect(langPosts.map(call => [call.path, JSON.parse(String(call.init.body))])).toEqual([['/settings/language', { language: 'en' }]]);
+  expect(f.reloads()).toBe(0);
+  await act(async () => response.resolve(Response.json({})));
+  await waitFor(() => expect(f.reloads()).toBe(1));
+});
+
 it('updates data-palette when picking a theme and restores preview when dismissing without selection', async () => {
   const user = userEvent.setup();
   mountSideMenu();
