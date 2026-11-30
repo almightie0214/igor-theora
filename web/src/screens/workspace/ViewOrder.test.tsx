@@ -8,6 +8,7 @@ import { canStartWorkspaceDrag } from './reorder';
 import workspaceRoute from './route';
 import { head, task } from './screen-fixture';
 import { readFixture } from './test-harness';
+import { CHAT_WIDTH_KEY } from './paneWidth';
 import { PROJECT_ORDER_KEY, goalOrderKey, mergeOrder, moveOrder } from './viewOrder';
 
 type ProjectInfo = { id: string; name: string; prefix: string };
@@ -108,8 +109,20 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+function blockLocalStorage() {
+  vi.stubGlobal('localStorage', {
+    length: 0,
+    clear() {},
+    key() { return null; },
+    removeItem() { throw new Error('storage blocked'); },
+    getItem() { throw new Error('storage blocked'); },
+    setItem() { throw new Error('storage blocked'); },
+  });
+}
 
 it('reorders project row A after B with Alt+ArrowDown, preserves focus, syncs collapsed chips, and persists across remount', async () => {
   const first = makeOrderFixture();
@@ -239,8 +252,7 @@ it('reorders active Goals within a project in all-projects and single-project vi
 });
 
 it('keeps reordered view state in memory for the current screen when localStorage throws', async () => {
-  vi.spyOn(localStorage, 'getItem').mockImplementation(() => { throw new Error('storage blocked'); });
-  vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('storage blocked'); });
+  blockLocalStorage();
   expect(() => localStorage.setItem('probe', '1')).toThrow('storage blocked');
 
   const first = makeOrderFixture();
@@ -278,3 +290,114 @@ it('gates drag start by pointer type and touch layout handle contract', () => {
   expect(canStartWorkspaceDrag({ touchLayout: true, pointerType: 'pen', button: 0, onHandle: true })).toBe(true);
   expect(canStartWorkspaceDrag({ touchLayout: true, pointerType: 'mouse', button: 2, onHandle: true })).toBe(false);
 });
+
+it('reorders 6th+ active Goals via the full active GroupTable while keeping the sidebar capped at 5 and restores across remount', async () => {
+  const sevenGoals = Array.from({ length: 7 }, (_, i) => makeGoal(`G-${i + 1}`, i + 1, `Alpha 진행 Goal ${i + 1}`));
+  const first = makeOrderFixture({
+    goalsByProject: {
+      A: sevenGoals,
+      B: [makeGoal('G-10', 10, 'Beta 첫 번째 Goal')],
+      C: [],
+    },
+  });
+  const mounted = first.mount();
+  const user = userEvent.setup();
+
+  const nav = screen.getByRole('navigation', { name: '탐색' });
+  const list = within(nav).getByRole('region', { name: 'Goal 목록' });
+  await within(list).findByRole('button', { name: /Alpha 진행 Goal 1/ });
+
+  // Sidebar stays capped at 5 rows and links to the full active list.
+  expect(goalRowIds(list, 'A')).toEqual(['G-1', 'G-2', 'G-3', 'G-4', 'G-5']);
+  const moreLink = within(list).getByRole('link', { name: '2개 더 보기' });
+  expect(moreLink.getAttribute('href')).toBe('/?project=A&group=active');
+  await user.click(moreLink);
+
+  const grid = await screen.findByRole('grid', { name: '진행 중' });
+  const tableGoalOrder = () => [...grid.querySelectorAll<HTMLElement>('[data-reorder-box="goals:A"]')]
+    .map(node => node.dataset.reorderItem ?? '');
+  expect(tableGoalOrder()).toEqual(['G-1', 'G-2', 'G-3', 'G-4', 'G-5', 'G-6', 'G-7']);
+
+  // Move hidden G-6 up to position 1 via Alt+ArrowUp and keep focus on G-6's row.
+  const rowOf = (goalId: string) => grid.querySelector<HTMLElement>(`[data-reorder-box="goals:A"][data-reorder-item="${goalId}"]`)!
+    .closest<HTMLElement>('tr[data-key]')!;
+  act(() => rowOf('G-6').focus());
+  for (let step = 0; step < 5; step++) {
+    fireEvent.keyDown(rowOf('G-6'), { key: 'ArrowUp', altKey: true });
+    expect(document.activeElement).toBe(rowOf('G-6'));
+  }
+  expect(tableGoalOrder()).toEqual(['G-6', 'G-1', 'G-2', 'G-3', 'G-4', 'G-5', 'G-7']);
+  // Sidebar top 5 updates immediately to show G-6 first.
+  expect(goalRowIds(list, 'A')).toEqual(['G-6', 'G-1', 'G-2', 'G-3', 'G-4']);
+
+  // Move G-5 past G-7 via Alt+ArrowDown.
+  act(() => rowOf('G-5').focus());
+  fireEvent.keyDown(rowOf('G-5'), { key: 'ArrowDown', altKey: true });
+  expect(tableGoalOrder()).toEqual(['G-6', 'G-1', 'G-2', 'G-3', 'G-4', 'G-7', 'G-5']);
+  expect(document.activeElement).toBe(rowOf('G-5'));
+
+  // Active column sort disables view-order edits until cleared.
+  await user.click(within(grid).getByRole('button', { name: '제목' }));
+  expect(within(grid).getByRole('columnheader', { name: /^제목/ }).getAttribute('aria-sort')).toBe('ascending');
+  fireEvent.keyDown(rowOf('G-1'), { key: 'ArrowDown', altKey: true });
+  expect(JSON.parse(localStorage.getItem(goalOrderKey('A')) ?? '[]')).toEqual(['G-6', 'G-1', 'G-2', 'G-3', 'G-4', 'G-7', 'G-5']);
+
+  expect(first.calls.filter(path => path.includes('/execution/priority'))).toHaveLength(0);
+  mounted.unmount();
+
+  // Fresh remount restores G-6 first in both single-project sidebar and full GroupTable.
+  history.replaceState({}, '', '/?project=A&group=active');
+  const second = makeOrderFixture({
+    goalsByProject: {
+      A: sevenGoals,
+      B: [makeGoal('G-10', 10, 'Beta 첫 번째 Goal')],
+      C: [],
+    },
+  });
+  second.mount();
+  const nextList = within(screen.getByRole('navigation', { name: '탐색' })).getByRole('region', { name: 'Goal 목록' });
+  await within(nextList).findByRole('button', { name: /Alpha 진행 Goal 6/ });
+  expect(goalRowIds(nextList, 'A')).toEqual(['G-6', 'G-1', 'G-2', 'G-3', 'G-4']);
+  const nextGrid = await screen.findByRole('grid', { name: '진행 중' });
+  expect([...nextGrid.querySelectorAll<HTMLElement>('[data-reorder-box="goals:A"]')].map(node => node.dataset.reorderItem))
+    .toEqual(['G-6', 'G-1', 'G-2', 'G-3', 'G-4', 'G-7', 'G-5']);
+});
+
+it.each(['persisted', 'storage-blocked'] as const)(
+  'shares updated chat pane width immediately when returning to a ReloadActivity-preserved Goal (%s)',
+  async mode => {
+    if (mode === 'storage-blocked') blockLocalStorage();
+    history.replaceState({}, '', '/goal/G-1?project=A');
+    const f = makeOrderFixture();
+    f.mount();
+    const user = userEvent.setup();
+
+    const nav = screen.getByRole('navigation', { name: '탐색' });
+    const list = within(nav).getByRole('region', { name: 'Goal 목록' });
+    await screen.findByRole('heading', { name: 'Alpha 첫 번째 Goal' });
+
+    const visibleSeparator = () => screen.getAllByRole('separator', { name: '대화 칸 폭 조절' })
+      .find(node => !node.closest('[hidden]') && !node.closest('[inert]'))!;
+    expect(visibleSeparator().getAttribute('aria-valuenow')).toBe('460');
+
+    // Visit G-2 (G-1 stays preserved inside hidden ReloadActivity) and widen chat pane to 600.
+    await user.click(within(list).getByRole('button', { name: /Alpha 두 번째 Goal/ }));
+    await screen.findByRole('heading', { name: 'Alpha 두 번째 Goal' });
+    const sepB = visibleSeparator();
+    for (let step = 0; step < 7; step++) fireEvent.keyDown(sepB, { key: 'ArrowLeft' });
+    expect(sepB.getAttribute('aria-valuenow')).toBe('600');
+    if (mode === 'persisted') expect(localStorage.getItem(CHAT_WIDTH_KEY)).toBe('600');
+
+    // Return to previously visited G-1: must immediately reflect 600, not stale 460.
+    await user.click(within(list).getByRole('button', { name: /Alpha 첫 번째 Goal/ }));
+    await screen.findByRole('heading', { name: 'Alpha 첫 번째 Goal' });
+    const sepA = visibleSeparator();
+    expect(sepA.getAttribute('aria-valuenow')).toBe('600');
+    expect(sepA.closest<HTMLElement>('.workspace-panes')!.style.getPropertyValue('--workspace-chat-width')).toBe('600px');
+
+    // Adjusting from G-1 steps from 600 -> 620 instead of overwriting with stale 460 -> 480.
+    fireEvent.keyDown(sepA, { key: 'ArrowLeft' });
+    expect(sepA.getAttribute('aria-valuenow')).toBe('620');
+    if (mode === 'persisted') expect(localStorage.getItem(CHAT_WIDTH_KEY)).toBe('620');
+  },
+);

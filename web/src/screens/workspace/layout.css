@@ -18,7 +18,7 @@
 .workspace-pane-tabs, .workspace-back { flex: none; padding: var(--sp-2); }
 .workspace-panes[data-wide] {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 1px min(var(--workspace-chat-width, 460px), max(340px, calc(100% - 240px)));
+  grid-template-columns: minmax(0, 1fr) 1px var(--workspace-chat-width, 460px);
 }
 .workspace-pane-resizer {
   position: relative;

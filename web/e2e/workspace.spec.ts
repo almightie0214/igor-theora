@@ -407,4 +407,30 @@ test('drags the progress/chat separator to resize the chat pane and persists wid
   await expect(separator).toBeVisible();
   const reloadedWidth = (await chatRegion.boundingBox())!.width;
   expect(Math.abs(reloadedWidth - widened)).toBeLessThanOrEqual(2);
+
+  // Shrink viewport to 1100px with a saved 760px preference: separator must clamp to available space and respond on the first step/drag.
+  await page.evaluate(() => localStorage.setItem('workspace:chat-width', '760'));
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.reload();
+  await expect(separator).toBeVisible();
+  await expect.poll(async () => Number(await separator.getAttribute('aria-valuenow'))).toBeLessThan(760);
+  const clampedAria = Number(await separator.getAttribute('aria-valuenow'));
+  const clampedRect = (await chatRegion.boundingBox())!.width;
+  expect(Math.abs(clampedAria - clampedRect)).toBeLessThanOrEqual(2);
+
+  await separator.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(separator).toHaveAttribute('aria-valuenow', String(clampedAria - 20));
+  const afterKeyRect = (await chatRegion.boundingBox())!.width;
+  expect(Math.abs(afterKeyRect - (clampedRect - 20))).toBeLessThanOrEqual(2);
+
+  const narrowSepBox = (await separator.boundingBox())!;
+  const narrowStartX = narrowSepBox.x + narrowSepBox.width / 2;
+  const narrowStartY = narrowSepBox.y + narrowSepBox.height / 2;
+  await page.mouse.move(narrowStartX, narrowStartY);
+  await page.mouse.down();
+  await page.mouse.move(narrowStartX + 80, narrowStartY, { steps: 8 });
+  await page.mouse.up();
+  const afterDragRect = (await chatRegion.boundingBox())!.width;
+  expect(Math.abs(afterDragRect - (afterKeyRect - 80))).toBeLessThanOrEqual(4);
 });

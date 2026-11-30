@@ -8,6 +8,7 @@ import { useWorkspaceFinished } from './finished';
 import { workspaceModel } from './model';
 import { expandedProjectIds, projectHasRunningGoal, readExpandedProjects, writeExpandedProjects } from './projectExpand';
 import type { ProjectExpandedMap } from './projectExpand';
+import { readChatWidth, writeChatWidth } from './paneWidth';
 import { PROJECT_ORDER_KEY, goalOrderKey, readOrder, writeOrder } from './viewOrder';
 import { useRead } from './useRead';
 import { readConfirmed, unread } from './types';
@@ -108,6 +109,8 @@ class WorkspaceSummaryStore {
   private expandedListeners = new Set<() => void>();
   private order: WorkspaceOrderSnapshot = { projects: readOrder(PROJECT_ORDER_KEY), goals: {} };
   private orderListeners = new Set<() => void>();
+  private chatWidth: number = readChatWidth();
+  private chatWidthListeners = new Set<() => void>();
 
   constructor(private store: ConsoleStore, projects: readonly SourceInfo[], registry: RegistryStatus) {
     this.projects = projects;
@@ -249,6 +252,17 @@ class WorkspaceSummaryStore {
     this.order = { ...this.order, goals: { ...this.order.goals, [projectId]: [...next] } };
     writeOrder(goalOrderKey(projectId), next);
     this.orderListeners.forEach(listener => listener());
+  }
+  subscribeChatWidth = (listener: () => void) => {
+    this.chatWidthListeners.add(listener);
+    return () => { this.chatWidthListeners.delete(listener); };
+  };
+  getChatWidth = () => this.chatWidth;
+  setChatWidth(width: number) {
+    const next = writeChatWidth(width);
+    if (next === this.chatWidth) return;
+    this.chatWidth = next;
+    this.chatWidthListeners.forEach(listener => listener());
   }
   subscribeFinishedScopes = (listener: () => void) => {
     this.scopeListeners.add(listener);
@@ -505,6 +519,24 @@ export function useWorkspaceOrder() {
     }
   }, [summary]);
   return { order, setProjectOrder, setGoalOrder };
+}
+export function useWorkspaceChatWidth() {
+  const summary = useContext(SummaryContext);
+  const [localWidth, setLocalWidth] = useState<number>(() => readChatWidth());
+  const readLocal = useCallback(() => localWidth, [localWidth]);
+  const width = useSyncExternalStore(
+    summary ? summary.subscribeChatWidth : noopSubscribe,
+    summary ? summary.getChatWidth : readLocal,
+    summary ? summary.getChatWidth : readLocal,
+  );
+  const setWidth = useCallback((next: number) => {
+    if (summary) {
+      summary.setChatWidth(next);
+    } else {
+      setLocalWidth(writeChatWidth(next));
+    }
+  }, [summary]);
+  return { width, setWidth };
 }
 /** Shared list model with scoped finished-Goal reads owned by WorkspaceSummaryProvider. */
 export function useWorkspaceList(project = '', includeAllFinished = false) {

@@ -3,9 +3,11 @@ import type { CSSProperties, ReactNode } from 'react';
 import { Tabs, TabList, Tab, TabPanel } from 'react-aria-components';
 import { t } from '../../app/language';
 import { useMedia } from '../../shell/environment';
+import { usePanelWidth } from '../../shell/panel-sizing';
 import { WorkspaceFocusBoundary } from './WorkspaceLayout';
 import type { Pane } from './navigation';
-import { MAX_CHAT_WIDTH, MIN_CHAT_WIDTH, useChatPaneWidth } from './paneWidth';
+import { useChatPaneResize } from './paneWidth';
+import { useWorkspaceChatWidth } from './summary';
 
 export type ResponsivePanesProps = {
   progress: ReactNode; chat: ReactNode; attention?: boolean;
@@ -17,7 +19,14 @@ export function ResponsivePanes({ progress, chat, attention, initialPane = 'prog
   const wide = useMedia('(width >= 1100px)');
   const [localPane, setLocalPane] = useState<Pane>(initialPane);
   const selected = pane ?? localPane;
-  const { width: chatWidth, handle: resizeHandle } = useChatPaneWidth();
+  const panesRef = useRef<HTMLDivElement>(null);
+  const containerWidth = usePanelWidth(panesRef);
+  const { width: preferredWidth, setWidth: setPreferredWidth } = useWorkspaceChatWidth();
+  const { width: chatWidth, min: minWidth, max: maxWidth, handle: resizeHandle } = useChatPaneResize(
+    preferredWidth,
+    setPreferredWidth,
+    containerWidth,
+  );
   const progressRef = useRef<HTMLDivElement>(null), chatRef = useRef<HTMLDivElement>(null);
   const tabListRef = useRef<HTMLDivElement>(null);
   function select(next: Pane) { setLocalPane(next); onPaneChange?.(next); }
@@ -32,7 +41,7 @@ export function ResponsivePanes({ progress, chat, attention, initialPane = 'prog
   }
   const wideStyle = wide ? ({ '--workspace-chat-width': `${chatWidth}px` } as CSSProperties) : undefined;
   return <WorkspaceFocusBoundary className="workspace-panes-boundary" onHiddenFocus={handoff}>
-    <Tabs selectedKey={selected} onSelectionChange={key => select(key as Pane)}
+    <Tabs ref={panesRef} selectedKey={selected} onSelectionChange={key => select(key as Pane)}
       className="workspace-panes control-tabs" data-wide={wide || undefined} style={wideStyle}>
       <div ref={tabListRef} hidden={wide} inert={wide} className="workspace-pane-tabs">
         <TabList aria-label={t('Goal 작업 공간')} className="control-tab-list">
@@ -55,8 +64,8 @@ export function ResponsivePanes({ progress, chat, attention, initialPane = 'prog
         aria-label={t('대화 칸 폭 조절')}
         aria-orientation="vertical"
         aria-valuenow={chatWidth}
-        aria-valuemin={MIN_CHAT_WIDTH}
-        aria-valuemax={MAX_CHAT_WIDTH}
+        aria-valuemin={minWidth}
+        aria-valuemax={maxWidth}
         aria-valuetext={`${chatWidth}px`}
         {...resizeHandle}
       />

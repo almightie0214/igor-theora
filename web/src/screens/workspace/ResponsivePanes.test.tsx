@@ -162,3 +162,55 @@ it('resizes the chat pane between 340 and 760 with separator ArrowLeft/ArrowRigh
   const panes = restored.closest<HTMLElement>('.workspace-panes')!;
   expect(panes.style.getPropertyValue('--workspace-chat-width')).toBe('600px');
 });
+
+it('uses effective container-clamped width for ARIA, keyboard steps, and pointer drag when available space is narrower than saved preference', async () => {
+  localStorage.setItem(CHAT_WIDTH_KEY, '760');
+  window.innerWidth = 1100;
+  const originalRect = HTMLDivElement.prototype.getBoundingClientRect;
+  const originalObserver = globalThis.ResizeObserver;
+  let containerWidth = 812;
+  const observers = new Set<() => void>();
+  HTMLDivElement.prototype.getBoundingClientRect = () => DOMRect.fromRect({ width: containerWidth, height: 800 });
+  globalThis.ResizeObserver = class {
+    #notify: () => void;
+    constructor(cb: ResizeObserverCallback) { this.#notify = () => cb([], this as unknown as ResizeObserver); }
+    observe() { observers.add(this.#notify); }
+    unobserve() {}
+    disconnect() { observers.delete(this.#notify); }
+  } as unknown as typeof ResizeObserver;
+  try {
+    render(<Fixture />);
+    const separator = screen.getByRole('separator', { name: '대화 칸 폭 조절' });
+    // Available max at 812px container = 812 - 240 - 1 = 571.
+    expect(separator.getAttribute('aria-valuenow')).toBe('571');
+    expect(separator.getAttribute('aria-valuemax')).toBe('571');
+    expect(separator.closest<HTMLElement>('.workspace-panes')!.style.getPropertyValue('--workspace-chat-width')).toBe('571px');
+
+    // Widening back before editing preserves the saved 760 preference.
+    containerWidth = 1152;
+    await act(async () => { observers.forEach(notify => notify()); });
+    expect(separator.getAttribute('aria-valuenow')).toBe('760');
+    expect(separator.getAttribute('aria-valuemax')).toBe('760');
+
+    // Narrowing again clamps effective width to 571; first ArrowRight steps immediately to 551.
+    containerWidth = 812;
+    await act(async () => { observers.forEach(notify => notify()); });
+    expect(separator.getAttribute('aria-valuenow')).toBe('571');
+
+    // Dragging right 100px from effective 571 immediately moves to 471; cancel restores saved 760 (effective 571).
+    fireEvent.pointerDown(separator, { button: 0, pointerId: 1, clientX: 400, pointerType: 'mouse' });
+    fireEvent.pointerMove(separator, { pointerId: 1, clientX: 500, pointerType: 'mouse' });
+    expect(separator.getAttribute('aria-valuenow')).toBe('471');
+    fireEvent.pointerCancel(separator, { pointerId: 1, pointerType: 'mouse' });
+    expect(separator.getAttribute('aria-valuenow')).toBe('571');
+    expect(localStorage.getItem(CHAT_WIDTH_KEY)).toBe('760');
+
+    // First ArrowRight steps immediately from 571 -> 551 without dead presses.
+    fireEvent.keyDown(separator, { key: 'ArrowRight' });
+    expect(separator.getAttribute('aria-valuenow')).toBe('551');
+    expect(localStorage.getItem(CHAT_WIDTH_KEY)).toBe('551');
+  } finally {
+    HTMLDivElement.prototype.getBoundingClientRect = originalRect;
+    globalThis.ResizeObserver = originalObserver;
+  }
+});

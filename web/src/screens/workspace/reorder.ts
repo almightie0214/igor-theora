@@ -68,7 +68,8 @@ function measureGroupBoxes(root: HTMLElement, groupId: string): MeasuredBox[] {
   let index = 0;
   for (const node of root.querySelectorAll<HTMLElement>('[data-reorder-box]')) {
     if (node.dataset.reorderBox !== groupId) continue;
-    const rect = node.getBoundingClientRect();
+    const rectNode = node.closest<HTMLElement>('tr[data-key]') ?? node;
+    const rect = rectNode.getBoundingClientRect();
     boxes.push({ key: node.dataset.reorderItem ?? '', index, rect });
     index++;
   }
@@ -140,10 +141,11 @@ function restoreReorderFocus(root: HTMLElement | null, pending: PendingFocus) {
   const box = [...root.querySelectorAll<HTMLElement>('[data-reorder-box]')]
     .find(node => node.dataset.reorderBox === pending.groupId && node.dataset.reorderItem === pending.itemKey);
   if (!box) return;
+  const tableRow = box.closest<HTMLElement>('tr[data-key]');
   const row = box.querySelector<HTMLElement>('[data-reorder-row]') ?? box;
   const target = pending.onHandle
     ? row.querySelector<HTMLElement>('[data-reorder-handle]')
-    : row.querySelector<HTMLElement>('button:not([data-reorder-handle])');
+    : tableRow ?? row.querySelector<HTMLElement>('button:not([data-reorder-handle])');
   if (target && document.activeElement !== target) {
     target.focus({ preventScroll: true });
   }
