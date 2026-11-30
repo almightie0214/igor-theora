@@ -1,6 +1,6 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RoutedApp } from '../../app/RoutedApp';
 import { applyLanguage } from '../../app/language';
 import type { Route } from '../../app/route';
@@ -137,6 +137,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   localStorage.clear();
   window.innerWidth = initialWidth;
   history.replaceState({}, '', '/');
@@ -181,11 +182,13 @@ it('renders all-projects Goal list as phone first screen without bottom nav, ope
   const rowB = toggleB.closest<HTMLElement>('[data-project-row="B"]')!;
   expect(within(rowB).getByRole('link', { name: /설계 중.*1/ }).getAttribute('href')).toBe('/?project=B&group=designing');
 
-  // ② Clicking a Goal row enters Goal screen (progress/chat tabs + Back) and Back restores focus to that opener.
+  // ② Clicking a Goal row directly in the phone list enters Goal screen (progress/chat tabs + Back),
+  // focuses the progress region, and Back restores focus to that opener.
   const opener = within(list).getByRole('button', { name: /Alpha 실행 Goal/ });
   await user.click(opener);
   expect(location.pathname).toBe('/goal/G-1');
   await waitFor(() => expect(within(banner).getByRole('heading', { name: 'Alpha 실행 Goal' })).toBeTruthy());
+  expect(document.activeElement).toBe(within(workspace).getByRole('region', { name: '진행' }));
   expect(within(workspace).getByRole('tab', { name: '진행' })).toBeTruthy();
   expect(within(workspace).getByRole('tab', { name: '대화' })).toBeTruthy();
   expect(within(workspace).queryByRole('region', { name: 'Goal 목록' })).toBeNull();
@@ -210,30 +213,85 @@ it('closes the phone drawer and moves focus to the /inbox heading (and bottom-me
   expect(within(drawer).getByRole('button', { name: /엔진 실행 중/ })).toBeTruthy();
 
   // ③ Choosing 받은편지함 from the drawer closes the drawer synchronously and focuses /inbox's heading.
-  await user.click(within(drawer).getByRole('link', { name: /^받은편지함/ }));
+  // Use fake timers before triggering drawer close so any MobileNav delayed close timer (<=250ms) runs deterministically.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.click(within(drawer).getByRole('link', { name: /^받은편지함/ }));
   expect(drawer.open).toBe(false);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(location.pathname).toBe('/inbox');
 
+  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+  vi.useRealTimers();
   const inboxRegion = await screen.findByRole('region', { name: '받은편지함' });
   const screenHeading = within(inboxRegion).getByRole('heading', { name: '받은편지함', level: 1 });
   expect(within(screen.getByRole('banner')).getByRole('heading', { name: '받은편지함', level: 1 })).toBeTruthy();
   await waitFor(() => expect(document.activeElement).toBe(screenHeading));
-
-  // Wait past Astryx MobileNav's MAX_CLOSE_DELAY_MS (250ms) to confirm focus is never stolen back to 탐색 열기.
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 320)); });
-  expect(document.activeElement).toBe(screenHeading);
 
   // Opening the drawer and navigating via the bottom menu (사용량 자세히) also closes the drawer and focuses /usage heading.
   await user.click(toggle);
   expect(drawer.open).toBe(true);
   await user.click(within(drawer).getByRole('button', { name: /엔진 실행 중/ }));
   const sideMenu = await screen.findByRole('dialog', { name: '메뉴' });
-  await user.click(within(sideMenu).getByRole('link', { name: '사용량 자세히' }));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.click(within(sideMenu).getByRole('link', { name: '사용량 자세히' }));
   expect(drawer.open).toBe(false);
   expect(location.pathname).toBe('/usage');
-  const usageHeading = await within(screen.getByRole('main', { name: 'Usage fixture' })).findByRole('heading', { name: '사용량' });
-  await waitFor(() => expect(document.activeElement).toBe(usageHeading));
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 320)); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+  const usageHeading = within(screen.getByRole('main', { name: 'Usage fixture' })).getByRole('heading', { name: '사용량' });
   expect(document.activeElement).toBe(usageHeading);
+  vi.useRealTimers();
+});
+
+it('focuses the portalled Goal heading when navigating from the phone drawer on / and between Goals', async () => {
+  const f = makePhoneFixture();
+  f.mount();
+  const user = userEvent.setup();
+
+  const banner = screen.getByRole('banner');
+  const toggle = within(banner).getByRole('button', { name: '탐색 열기' });
+
+  // From /, open the phone drawer and pick Alpha 실행 Goal: focus lands on its portalled header heading, not .workspace-area.
+  await user.click(toggle);
+  const drawer = await screen.findByRole('dialog', { name: '탐색' }) as HTMLDialogElement;
+  const firstGoalBtn = await within(drawer).findByRole('button', { name: /Alpha 실행 Goal/ });
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.click(firstGoalBtn);
+  expect(drawer.open).toBe(false);
+  expect(location.pathname).toBe('/goal/G-1');
+  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+  const firstHeading = within(banner).getByRole('heading', { name: 'Alpha 실행 Goal', level: 1 });
+  expect(document.activeElement).toBe(firstHeading);
+  vi.useRealTimers();
+
+  // From /goal/G-1, open the phone drawer and pick Alpha 질문 Goal: focus moves to the new Goal's portalled heading.
+  await user.click(toggle);
+  expect(drawer.open).toBe(true);
+  const secondGoalBtn = await within(drawer).findByRole('button', { name: /Alpha 질문 Goal/ });
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.click(secondGoalBtn);
+  expect(drawer.open).toBe(false);
+  expect(location.pathname).toBe('/goal/G-2');
+  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+  const secondHeading = within(banner).getByRole('heading', { name: 'Alpha 질문 Goal', level: 1 });
+  expect(document.activeElement).toBe(secondHeading);
+  vi.useRealTimers();
+
+  // Navigating away to /inbox and returning via drawer to /goal/G-1 also focuses the portalled Goal heading.
+  await user.click(toggle);
+  expect(drawer.open).toBe(true);
+  await user.click(within(drawer).getByRole('link', { name: /^받은편지함/ }));
+  await screen.findByRole('region', { name: '받은편지함' });
+  await user.click(toggle);
+  expect(drawer.open).toBe(true);
+  const backToFirstBtn = await within(drawer).findByRole('button', { name: /Alpha 실행 Goal/ });
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.click(backToFirstBtn);
+  expect(drawer.open).toBe(false);
+  expect(location.pathname).toBe('/goal/G-1');
+  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+  expect(document.activeElement).toBe(within(banner).getByRole('heading', { name: 'Alpha 실행 Goal', level: 1 }));
+  vi.useRealTimers();
 });

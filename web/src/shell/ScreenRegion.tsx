@@ -7,9 +7,11 @@ import type { Route } from '../app/route';
 import { ReloadActivity } from '../header/ReloadBoundary';
 import { TablePublicationContext } from '../parts/table/types';
 import { ScreenReturn, focusVisible, visibleHeading } from './ScreenReturn';
-export { activePanelTitle, focusReady, focusVisible, visibleHeading } from './ScreenReturn';
+export { activePanelTitle, focusReady, focusVisible, screenHeading, visibleHeading } from './ScreenReturn';
 
 type Position = { node: HTMLElement; top: number; left: number };
+export type DrawerFocusController = { isPending: () => boolean; notifyReady: () => void };
+export const DrawerFocusContext = createContext<DrawerFocusController | null>(null);
 const ScreenReadyContext = createContext<(() => void) | null>(null);
 
 /** Activity keeps drafts/selection/DOM, while disconnecting hidden screens' effects.
@@ -20,12 +22,13 @@ export function ScreenRegion({ children, returnScope }: { children: ReactNode; r
 }
 function ReturningRegion({ children, scope }: { children: ReactNode; scope: string }) {
   const ref = useRef<HTMLDivElement>(null), [returning] = useState(() => new ScreenReturn());
+  const drawerFocus = useContext(DrawerFocusContext);
   useLayoutEffect(() => {
     const root = ref.current;
     if (!root) return;
-    returning.start(root, scope);
+    returning.start(root, scope, Boolean(drawerFocus?.isPending()));
     return () => returning.leave(root);
-  }, [returning, scope]);
+  }, [returning, scope, drawerFocus]);
   return <ScreenReadyContext value={returning.promoteHeading}>
     <TablePublicationContext value={returning.publish}>
       <div className="shell-screen" ref={ref} tabIndex={-1} onFocusCapture={event => {
@@ -38,21 +41,24 @@ function RetainedRegion({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const memory = useRef<{ focus: HTMLElement | null; positions: Position[] }>({ focus: null, positions: [] });
   const fellBackToBox = useRef(false);
+  const drawerFocus = useContext(DrawerFocusContext);
   const promoteHeading = useCallback(() => {
     const box = ref.current;
-    if (!box || !fellBackToBox.current) return;
+    if (!box || !fellBackToBox.current || drawerFocus?.isPending()) return;
     fellBackToBox.current = false;
     if (!box.checkVisibility() || box.closest('[hidden],[inert]')) return;
     if (document.activeElement !== box && document.activeElement !== document.body) return;
     focusVisible(visibleHeading(box));
-  }, []);
+  }, [drawerFocus]);
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
     const saved = memory.current;
     const restore = () => {
       if (!box.checkVisibility() || box.closest('[hidden],[inert]')) return;
-      if (focusVisible(saved.focus)) {
+      if (drawerFocus?.isPending()) {
+        fellBackToBox.current = false;
+      } else if (focusVisible(saved.focus)) {
         fellBackToBox.current = false;
       } else if (focusVisible(visibleHeading(box))) {
         fellBackToBox.current = false;
@@ -70,7 +76,7 @@ function RetainedRegion({ children }: { children: ReactNode }) {
         .filter(node => node.scrollTop !== 0 || node.scrollLeft !== 0)
         .map(node => ({ node, top: node.scrollTop, left: node.scrollLeft }));
     };
-  }, []);
+  }, [drawerFocus]);
   return <ScreenReadyContext value={promoteHeading}>
     <div className="shell-screen" ref={ref} tabIndex={-1} onFocusCapture={event => {
       if (event.target instanceof HTMLElement) memory.current.focus = event.target;
@@ -100,8 +106,12 @@ function screenKey(route: Route, address: Address) {
 
 function ScreenContent({ route, address, onReady }: { route: Route; address: Address; onReady?: () => void }) {
   const promoteHeading = useContext(ScreenReadyContext);
+  const drawerFocus = useContext(DrawerFocusContext);
   useLayoutEffect(() => { promoteHeading?.(); }, [promoteHeading]);
-  useEffect(() => { onReady?.(); }, [onReady]);
+  useEffect(() => {
+    onReady?.();
+    drawerFocus?.notifyReady();
+  }, [onReady, drawerFocus]);
   return <route.Screen address={address} />;
 }
 
@@ -131,7 +141,7 @@ export function RegisteredScreens({ route, address, fallback, onScreenReady, onS
       return <ReloadActivity key={entry.key} mode={active ? 'visible' : 'hidden'}>
         <ScreenRegion returnScope={returnScope(entry.route, entryAddress)}>
           <ErrorBoundary resetKey={`${entry.visit}:${entryAddress.url.href}`} onError={onScreenError}>
-            <Suspense fallback={<main role="status" className="app-message">{t('불러오는 중')}</main>}>
+            <Suspense fallback={<main role="status" className="app-message" data-screen-loading="">{t('불러오는 중')}</main>}>
               <ScreenContent route={entry.route} address={entryAddress} onReady={active ? onScreenReady : undefined} />
             </Suspense>
           </ErrorBoundary>

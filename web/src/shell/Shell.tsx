@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { IconButton } from '@astryxdesign/core/IconButton';
 import { Layout } from '@astryxdesign/core/Layout';
@@ -11,7 +11,7 @@ import { AreaError, Callout, ErrorToasts, useOptionalToasts } from '../parts/sur
 import { GoalImportDialog } from '../screens/workspace/GoalImport';
 import { MobileNavigation, SideNavigation, navigationFocusTarget } from './Navigation';
 import { LayoutFocus, layoutTarget } from './LayoutFocus';
-import { focusReady, focusVisible, visibleHeading } from './ScreenRegion';
+import { DrawerFocusContext, focusReady, focusVisible, screenHeading } from './ScreenRegion';
 import { readPreference, useMedia, useViewport, writePreference } from './environment';
 import { installedWindowHost, useWindowHost } from './window-host';
 import type { WindowHost, WindowMode } from './window-host';
@@ -27,6 +27,101 @@ import astryxSlideStyles from './astryx-slide-rules.css?url&no-inline';
 import pressableStyles from './pressable.css?url&no-inline';
 import './shell.css';
 
+function headerBarSettling(root: HTMLElement): HTMLElement | null {
+  const bar = root.querySelector<HTMLElement>('.shell-header .header-bar-custom');
+  if (!bar) return null;
+  const headings = [...bar.querySelectorAll<HTMLElement>('[role="heading"]')];
+  const hasActiveHeading = headings.some(node => node.style.display !== 'none' && !node.closest('[hidden],[inert]'));
+  return bar.hasAttribute('data-empty') === hasActiveHeading ? bar : null;
+}
+
+function useDrawerNavigationFocus(
+  mobileNavRef: RefObject<HTMLDialogElement | null>,
+  shellRef: RefObject<HTMLDivElement | null>,
+  drawerOpen: boolean,
+  setDrawerOpen: (open: boolean) => void,
+  blocked: boolean,
+) {
+  const [drawerNavTick, setDrawerNavTick] = useState(0);
+  const pendingRef = useRef(false);
+  const openRef = useRef(drawerOpen);
+  const blockedRef = useRef(blocked);
+  useLayoutEffect(() => {
+    openRef.current = drawerOpen;
+    blockedRef.current = blocked;
+  }, [drawerOpen, blocked]);
+  const cancelRef = useRef<(() => void) | null>(null);
+  const barObserverRef = useRef<MutationObserver | null>(null);
+  const clearPending = useCallback(() => {
+    pendingRef.current = false;
+    barObserverRef.current?.disconnect();
+    barObserverRef.current = null;
+    cancelRef.current?.();
+    cancelRef.current = null;
+  }, []);
+  const finishFocus = useCallback(() => {
+    if (!pendingRef.current || openRef.current || blockedRef.current) return;
+    const root = shellRef.current;
+    if (!root) return;
+    const isLoading = () => {
+      const stage = root.querySelector<HTMLElement>('.shell-stage');
+      return [...(stage?.querySelectorAll<HTMLElement>('[data-screen-loading]') ?? [])].some(focusReady);
+    };
+    if (isLoading()) return;
+    const applyFocus = () => {
+      clearPending();
+      if (focusVisible(screenHeading(root))) return;
+      focusVisible(layoutTarget(root, 'mobile-nav-toggle') ?? layoutTarget(root, 'sidebar-toggle'));
+    };
+    const settlingBar = headerBarSettling(root);
+    if (settlingBar) {
+      barObserverRef.current?.disconnect();
+      const observer = new MutationObserver(() => {
+        if (!pendingRef.current || openRef.current || blockedRef.current || isLoading() || headerBarSettling(root)) return;
+        applyFocus();
+      });
+      observer.observe(settlingBar, { attributes: true, attributeFilter: ['data-empty'] });
+      barObserverRef.current = observer;
+      return;
+    }
+    applyFocus();
+  }, [clearPending, shellRef]);
+  const drawerFocus = useMemo(
+    () => ({ isPending: () => pendingRef.current, notifyReady: finishFocus }),
+    [finishFocus],
+  );
+  const closeMobileDrawerForNavigation = useCallback(() => {
+    const drawer = mobileNavRef.current;
+    if (drawer?.open || drawerOpen) {
+      // Close synchronously so top-layer inertness clears before the new screen mounts
+      // and MobileNav's delayed close timer never steals focus back to the drawer toggle.
+      if (drawer?.open) drawer.close();
+      setDrawerOpen(false);
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body) active.blur();
+      clearPending();
+      pendingRef.current = true;
+      const cancel = () => clearPending();
+      document.addEventListener('pointerdown', cancel, true);
+      document.addEventListener('keydown', cancel, true);
+      cancelRef.current = () => {
+        document.removeEventListener('pointerdown', cancel, true);
+        document.removeEventListener('keydown', cancel, true);
+      };
+      setDrawerNavTick(tick => tick + 1);
+    }
+  }, [clearPending, drawerOpen, mobileNavRef, setDrawerOpen]);
+  useEffect(() => {
+    if (drawerNavTick === 0) return;
+    finishFocus();
+  }, [drawerNavTick, finishFocus]);
+  useEffect(() => {
+    if (drawerOpen || blocked) clearPending();
+  }, [drawerOpen, blocked, clearPending]);
+  useEffect(() => clearPending, [clearPending]);
+  return { drawerFocus, clearPending, closeMobileDrawerForNavigation };
+}
+
 function useShellModalFocus(
   mobileNavRef: RefObject<HTMLDialogElement | null>,
   phoneToggleRef: RefObject<HTMLButtonElement | null>,
@@ -37,9 +132,12 @@ function useShellModalFocus(
   const [goalImportOpen, setGoalImportOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [closedTick, setClosedTick] = useState(0);
-  const [drawerNavTick, setDrawerNavTick] = useState(0);
   const closedTargetRef = useRef<'goal-import' | 'side-menu' | 'command-palette'>('goal-import');
+  const { drawerFocus, clearPending, closeMobileDrawerForNavigation } = useDrawerNavigationFocus(
+    mobileNavRef, shellRef, drawerOpen, setDrawerOpen, goalImportOpen || findOpen,
+  );
   const closeMobileDrawerBeforeModal = useCallback(() => {
+    clearPending();
     const drawer = mobileNavRef.current;
     if (drawer?.open || drawerOpen) {
       // Close the native modal drawer synchronously before opening the portalled
@@ -49,29 +147,7 @@ function useShellModalFocus(
       setDrawerOpen(false);
       phoneToggleRef.current?.focus({ preventScroll: true });
     }
-  }, [drawerOpen, mobileNavRef, phoneToggleRef, setDrawerOpen]);
-  const closeMobileDrawerForNavigation = useCallback(() => {
-    const drawer = mobileNavRef.current;
-    if (drawer?.open || drawerOpen) {
-      // Close synchronously so top-layer inertness clears before the new screen mounts
-      // and MobileNav's delayed close timer never steals focus back to the drawer toggle.
-      if (drawer?.open) drawer.close();
-      setDrawerOpen(false);
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && active !== document.body) active.blur();
-      setDrawerNavTick(tick => tick + 1);
-    }
-  }, [drawerOpen, mobileNavRef, setDrawerOpen]);
-  useEffect(() => {
-    if (drawerNavTick === 0 || drawerOpen || goalImportOpen || findOpen) return;
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && active !== document.body && focusReady(active)) return;
-    const root = shellRef.current;
-    if (!root) return;
-    const stage = root.querySelector<HTMLElement>('.shell-stage');
-    if (focusVisible(stage ? visibleHeading(stage) : null)) return;
-    focusVisible(layoutTarget(root, 'mobile-nav-toggle') ?? layoutTarget(root, 'sidebar-toggle'));
-  }, [drawerNavTick, drawerOpen, goalImportOpen, findOpen, shellRef]);
+  }, [clearPending, drawerOpen, mobileNavRef, phoneToggleRef, setDrawerOpen]);
   const openGoalImport = useCallback(() => {
     closeMobileDrawerBeforeModal();
     setGoalImportOpen(true);
@@ -106,7 +182,7 @@ function useShellModalFocus(
   }, [closedTick, goalImportOpen, findOpen, shellRef]);
   return {
     goalImportOpen, setGoalImportOpen, openGoalImport, noteGoalImportClosed,
-    findOpen, setFindOpen, openFind, noteFindClosed,
+    findOpen, setFindOpen, openFind, noteFindClosed, drawerFocus,
     closeMobileDrawerBeforeModal, closeMobileDrawerForNavigation, noteSideMenuModalClosed,
   };
 }
@@ -183,7 +259,9 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
                   <ShellHeader header={header} phoneToggle={phoneToggle} host={windowHost} mode={windowMode} />
                   <HeaderNoticeSlot />
                   <ShellErrors path={address.url.pathname + address.url.search} />
-                  <div className="shell-stage">{children}</div>
+                  <div className="shell-stage">
+                    <DrawerFocusContext value={modals.drawerFocus}>{children}</DrawerFocusContext>
+                  </div>
                 </div>
               </Layout>
               {phone && (

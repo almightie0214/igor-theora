@@ -1,9 +1,9 @@
-import { Component, createRef, useEffect, useRef } from 'react';
+import { Component, createRef, useContext, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { t } from '../../app/language';
 import { Button } from '../../parts/controls';
 import { useMedia } from '../../shell/environment';
-import { focusReady } from '../../shell/ScreenRegion';
+import { DrawerFocusContext, focusReady } from '../../shell/ScreenRegion';
 import './layout.css';
 
 type FocusProps = {
@@ -42,6 +42,7 @@ export type WorkspaceLayoutProps = {
 
 export function WorkspaceLayout({ list, children, listVisible, onBack }: WorkspaceLayoutProps) {
   const phone = useMedia('(width < 760px)');
+  const drawerFocus = useContext(DrawerFocusContext);
   const listRef = useRef<HTMLDivElement>(null), areaRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null), opener = useRef<HTMLElement | null>(null);
   const hideList = phone && !listVisible, hideArea = phone && listVisible;
@@ -49,13 +50,13 @@ export function WorkspaceLayout({ list, children, listVisible, onBack }: Workspa
   useEffect(() => {
     const was = prevListVisible.current;
     prevListVisible.current = listVisible;
-    if (!phone || listVisible || was === false) return;
-    // A newly visited explicit phone route, or an entry triggered outside listRef (e.g. mobile drawer).
+    if (!phone || listVisible || was === false || drawerFocus?.isPending()) return;
+    // A newly visited explicit phone route, or a non-drawer transition into the workspace area.
     const active = document.activeElement;
     if (!(active instanceof HTMLElement && areaRef.current?.contains(active) && focusReady(active))) {
       areaRef.current?.focus({ preventScroll: true });
     }
-  }, [phone, listVisible]);
+  }, [phone, listVisible, drawerFocus]);
   function handoff(previous: HTMLElement) {
     if (!phone) {
       if (!previous.isConnected || previous === backRef.current) {

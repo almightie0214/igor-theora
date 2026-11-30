@@ -7,11 +7,24 @@ export function focusVisible(node: HTMLElement | null | undefined) {
   node.focus({ preventScroll: true });
   return document.activeElement === node;
 }
-export function visibleHeading(root: HTMLElement): HTMLElement | null {
-  // Hidden Activity branches keep their headings in the DOM; return focus only to one the user can see.
-  const heading = [...root.querySelectorAll<HTMLElement>('h1,h2')].find(focusReady) ?? null;
+function focusableHeading(heading: HTMLElement | null): HTMLElement | null {
   if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
   return heading;
+}
+export function visibleHeading(root: HTMLElement): HTMLElement | null {
+  // Hidden Activity branches keep their headings in the DOM; return focus only to one the user can see.
+  return focusableHeading([...root.querySelectorAll<HTMLElement>('h1,h2')].find(focusReady) ?? null);
+}
+export function screenHeading(root: HTMLElement): HTMLElement | null {
+  const header = root.querySelector<HTMLElement>('.shell-header');
+  const stage = root.querySelector<HTMLElement>('.shell-stage') ?? root;
+  const custom = [...(header?.querySelectorAll<HTMLElement>('.header-bar-custom [role="heading"]') ?? [])].find(focusReady);
+  if (custom) return focusableHeading(custom);
+  const stageH1 = [...stage.querySelectorAll<HTMLElement>('h1')].find(focusReady);
+  if (stageH1) return focusableHeading(stageH1);
+  const headerHeading = [...(header?.querySelectorAll<HTMLElement>('[role="heading"]') ?? [])].find(focusReady);
+  if (headerHeading) return focusableHeading(headerHeading);
+  return visibleHeading(stage);
 }
 export function activePanelTitle(root: Element | null | undefined): HTMLElement | null {
   return [...root?.querySelectorAll<HTMLElement>('[data-layout-focus="panel-title"]') ?? []].find(focusReady) ?? null;
@@ -54,10 +67,11 @@ export class ScreenReturn {
         && (node.scrollTop !== 0 || node.scrollLeft !== 0))
       .map(node => ({ node, top: node.scrollTop, left: node.scrollLeft }));
   }
-  start(root: HTMLElement, scope: string) {
+  start(root: HTMLElement, scope: string, skipFocus = false) {
     const reconnecting = this.reconnecting;
     this.cancel(); this.root = root; this.reconnecting = reconnecting;
     if (this.saved && this.saved.scope !== scope) { this.saved = null; this.positions = []; }
+    if (skipFocus) { this.reconnecting = false; return; }
     // A child layout owner may already have handed focus to a valid destination.
     const active = document.activeElement;
     if (active instanceof HTMLElement && active !== document.body && active !== this.saved?.node

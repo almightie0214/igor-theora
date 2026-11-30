@@ -3,7 +3,7 @@ import type { Address, WorkspaceGroup } from '../../app/address';
 import { CurrentProjectContext, useAddress, useNavigate } from '../../app/navigation';
 import { t } from '../../app/language';
 import { ReloadActivity } from '../../header/ReloadBoundary';
-import { ScreenRegion } from '../../shell/ScreenRegion';
+import { DrawerFocusContext, ScreenRegion } from '../../shell/ScreenRegion';
 import { useMedia } from '../../shell/environment';
 import { useDataSelector } from '../../data';
 import { mergeProjectPrefixes } from '../board/model';
@@ -82,9 +82,13 @@ function Notices({ item }: { item?: WorkspaceItem }) {
 type AreaEntry = { key: string; target: Target; address: Address };
 type GroupEntry = { key: string; project: string; group: WorkspaceGroup };
 function WorkspaceContent({ address }: { address: Address }) {
+  const drawerFocus = useContext(DrawerFocusContext);
   const [entries, setEntries] = useState<AreaEntry[]>([]);
   const [groupEntries, setGroupEntries] = useState<GroupEntry[]>([]);
   const { currentProject, model, projects, selection, identities, resolvingChat, chats } = useWorkspace(address, entries);
+  useEffect(() => {
+    if (!resolvingChat) drawerFocus?.notifyReady();
+  }, [resolvingChat, drawerFocus]);
   const target = address.group || resolvingChat ? undefined : selection.target;
   const key = target ? target.kind === 'new' ? `new:${target.project}` : targetKey(target) : '';
   const current = entries.find(entry => entry.key === key);
@@ -108,7 +112,7 @@ function WorkspaceContent({ address }: { address: Address }) {
         </ScreenRegion>
       </ReloadActivity>
     ))}
-    {!address.group && resolvingChat && <p role="status">{t('불러오는 중…')}</p>}
+    {!address.group && resolvingChat && <p role="status" data-screen-loading="">{t('불러오는 중…')}</p>}
     {entries.map(entry => <ReloadActivity key={entry.key} mode={!address.group && entry.key === key ? 'visible' : 'hidden'}>
       <WorkspaceArea target={entry.target} address={entry.key === key ? address : entry.address}
         current={!address.group && entry.key === key} listVisible={selection.listVisible} projects={projects}
