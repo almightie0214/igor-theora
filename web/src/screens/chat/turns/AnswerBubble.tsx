@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { t } from '../../../app/language';
 import { Button } from '../../../parts/controls';
-import { Markdown } from '../../../parts/surfaces';
 import { AssistantForward } from '../../assistant';
 import { CopyBodyButton, turnCopyText } from '../../chat-files';
+import { ChatMarkdown } from './ChatMarkdown';
 import { answerMetaDetail, localTime, reviewText } from './format';
 import { TimeMark } from './TimeMark';
 import type { ForwardProject, TranscriptTurn } from './types';
@@ -13,7 +13,7 @@ function AnswerBody({ turn, project }: { turn: TranscriptTurn; project: string }
   if (turn.delivery === 'steered') return <p data-user="" className="chat-steered-text">{turn.answer}</p>;
   const content = turn.kind === 'review' ? reviewText(turn.answer ?? '') : (turn.answer ?? '');
   return <div data-user="" className="chat-answer-body">
-    <Markdown text={content} project={project} scope={`design-turn-${project}/${turn.id}`} />
+    <ChatMarkdown text={content} project={project} />
   </div>;
 }
 

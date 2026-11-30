@@ -1,22 +1,23 @@
 import { useState } from 'react';
 import { t } from '../../app/language';
 import type { LogEvent } from '../../data';
-import { Callout, Markdown } from '../../parts/surfaces';
+import { Callout } from '../../parts/surfaces';
 import { UsageDetail, UsageSummary } from '../log/EventBody';
 import { useRead } from '../workspace/useRead';
 import type { ReadState } from '../workspace/types';
+import { ChatMarkdown } from './turns/ChatMarkdown';
 import { workRows } from './workRows';
 
 type EventBody = { text: string; format?: string };
-function EventContent({ read, fallback, usageTitle, project, seq }: {
-  read?: ReadState<EventBody>; fallback: string; usageTitle?: string; project: string; seq: number;
+function EventContent({ read, fallback, usageTitle, project }: {
+  read?: ReadState<EventBody>; fallback: string; usageTitle?: string; project: string;
 }) {
   const body = read?.data?.text ?? fallback;
   return <>
     {read?.phase === 'loading' && <p role="status">{t('불러오는 중…')}</p>}
     {read?.error && <Callout kind="error">{read.error}</Callout>}
     {read?.data?.format === 'markdown'
-      ? <Markdown text={body} project={project} scope={`work-event-${project}/${seq}`} />
+      ? <ChatMarkdown text={body} project={project} />
       : body && <pre data-user>{body}</pre>}
     <UsageDetail title={usageTitle} />
   </>;
@@ -35,7 +36,7 @@ function WorkEvent({ event, project, active }: { event: LogEvent; project: strin
       <span data-user>{String(event.label ?? event.kind ?? '')} · {text}</span>
       {usage && <> <UsageSummary usage={usage} title={usageTitle} /></>}
     </summary>
-    {open && <EventContent read={read} fallback={text} usageTitle={usageTitle} project={project} seq={event.seq} />}
+    {open && <EventContent read={read} fallback={text} usageTitle={usageTitle} project={project} />}
   </details>;
 }
 export function WorkEvents({ project, events, active }: { project: string; events: readonly LogEvent[]; active: boolean }) {

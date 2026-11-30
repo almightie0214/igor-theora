@@ -66,10 +66,21 @@
 .chat-bubble.mine { background: var(--p-chat-message-bg); }
 .chat-bubble.theirs { background: var(--p-chat-answer-bg); }
 
-.chat-bubble.theirs > .chat-answer-body > .surface-markdown > :last-child,
-.chat-bubble.theirs > .chat-answer-body > .surface-markdown > :last-child > :last-child {
-  margin-bottom: 0;
+.chat-markdown-code {
+  max-width: 100%;
+  overflow: auto;
+  margin: var(--sp-2) 0;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-sub);
+  border-radius: var(--r-lg);
+  white-space: pre;
+  font-family: var(--font-family-code, "JetBrains Mono", Consolas, monospace);
 }
+.chat-markdown > .surface-markdown-visual { margin: var(--sp-2) 0; }
+.chat-markdown > .chat-markdown-code:first-child,
+.chat-markdown > .surface-markdown-visual:first-child { margin-top: 0; }
+.chat-markdown > .chat-markdown-code:last-child,
+.chat-markdown > .surface-markdown-visual:last-child { margin-bottom: 0; }
 
 .chat-message {
   white-space: pre-wrap;

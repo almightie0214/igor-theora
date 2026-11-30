@@ -120,13 +120,19 @@ it('resolves project and Goal links inside markdown work event bodies using shel
   f.seed('A', { project: { id: 'A', name: 'Alpha' } });
   f.seed('B', { project: { id: 'B', name: 'Beta' } });
   const events: LogEvent[] = [{ seq: 30, kind: 'model_response', label: '모델', message: 'links', more: true }];
-  render(<WorkEvents events={events} project="B" active />, { wrapper: f.Wrapper });
+  const { container } = render(<WorkEvents events={events} project="B" active />, { wrapper: f.Wrapper });
   await user.click(screen.getByText('모델 · links'));
   await waitFor(() => expect(f.requests.calls).toHaveLength(1));
   await act(async () => f.requests.calls[0].reply({
-    text: 'theora://design/2?project=Alpha theora://goal/G-7',
+    text: 'theora://design/2?project=Alpha theora://goal/G-7 참고 ![작업 도표](/work-diagram.png)\n\n| 열 | 값 |\n| --- | --- |\n| 하나 | 둘 |',
     format: 'markdown',
   }));
+  expect(container.querySelector('.surface-markdown')).toBeNull();
+  expect(container.querySelector('.surface-markdown-table')).toBeNull();
+  expect(container.querySelector('img')).toBeNull();
+  expect(screen.getByRole('link', { name: '작업 도표' }).getAttribute('href')).toBe('/work-diagram.png');
+  expect(f.requests.calls).toHaveLength(1);
+  expect(screen.getByRole('table')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Alpha 대화 2' }).getAttribute('href')).toBe('/design/2?source=A');
   await user.click(screen.getByRole('link', { name: 'Goal G-7' }));
   expect(location.pathname).toBe('/goal/G-7');

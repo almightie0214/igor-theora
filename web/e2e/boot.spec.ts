@@ -176,15 +176,13 @@ test('binds Astryx Theme tokens and rem sizing to the selected light and dark th
 
 test('keeps Theora inherited paragraph and secondary text styles under root Astryx neutral Theme', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/design/2');
-  const paragraph = page.locator('.surface-markdown p').filter({ hasText: '아래 선택지에서 골라 주세요.' }).first();
+  await page.goto('/task/G-1/T-1?tab=goal');
+  const paragraph = page.locator('.surface-markdown p').filter({ hasText: 'uicheck fixture board' }).first();
   await expect(paragraph).toBeVisible();
 
-  const readTypography = () => page.evaluate(() => {
+  const readTypography = () => paragraph.evaluate(mdParagraph => {
     const wrapper = document.querySelector('#root [data-astryx-theme="neutral"]');
     if (!wrapper) throw new Error('Missing neutral Theme wrapper');
-    const mdParagraph = document.querySelector('.surface-markdown p');
-    if (!mdParagraph) throw new Error('Missing markdown paragraph');
     const mdStyle = getComputedStyle(mdParagraph);
 
     const probeHost = document.createElement('div');
