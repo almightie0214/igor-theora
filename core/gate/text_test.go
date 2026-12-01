@@ -472,7 +472,7 @@ func checkFailureTextNormalization(t *testing.T) {
 			`{"time":"2026-11-25T16:10:00.123456+09:00","msg":"boom"}` + "\n",
 			[]string{"checker"}, true},
 		{"engine temp paths windows and unix",
-			`open I:\project\igor-theora\.theora\tmp\run-5289-gate\changed-1.txt: denied` + "\n",
+			`open C:\repo\.theora\tmp\run-5289-gate\changed-1.txt: denied` + "\n",
 			`open /home/dev/repo/.theora/tmp/run-5290-gate/changed-2.txt: denied` + "\n",
 			[]string{"checker"}, true},
 		{"engine temp path relative",
