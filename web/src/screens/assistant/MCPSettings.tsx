@@ -105,7 +105,7 @@ export function MCPSettings() {
       trigger={<IconButton label={t('삭제')} icon="trash" isDisabled={busy} />} onConfirm={() => write('delete', { name: server.name })} /> },
   ];
   return <Section id="mcp-section" title="MCP">
-    <p>{t('서버 도구는 대화에서 씁니다. 구현·리뷰 run에는 명령 또는 환경 변수에 {worktree}가 있는 command 서버의 읽기 도구만 붙습니다.')} {t('명령 또는 환경 변수에 {serve}가 있고 {worktree}는 없는 command 서버는 착륙 확인에만 붙으며 쓰기 도구를 포함한 모든 도구를 승인 없이 씁니다.')}</p>
+    <p>{t('서버 도구는 대화에서 씁니다. 구현·리뷰 run에는 명령 또는 환경 변수에 {worktree}가 있는 command 서버의 읽기 도구만 붙습니다.')}</p>
     {mcp.error && <Callout kind="error">{mcp.error}</Callout>}
     <DataTable label="MCP" columns={columns} widthKey="assistant-mcp" room="name" saved={[]}
       items={mcp.servers.map(server => ({ id: server.name, value: server, textValue: server.name }))} emptyState={mcp.loading ? t('불러오는 중…') : mcp.error ? t('조회 실패') : t('서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.')} />

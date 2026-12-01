@@ -241,7 +241,6 @@ func checkUsageReservedLocalized(t *testing.T, home, project string, s *store.St
 		{store.DesignGoal, store.DesignTask, "design", "설계 대화", "Design chat"},
 		{store.RetroGoal, store.RetroTask, "retro", "회고", "Retrospective"},
 		{store.LanesGoal, store.LanesTask, "implement", "보조 실행", "Helper runs"},
-		{store.CheckGoal, store.CheckTask, "check", "착륙 점검", "Landing check"},
 		{store.WikiGoal, store.WikiTask, "wiki", "위키", "Wiki"},
 	}
 	seedReservedUsageRuns(t, s, cases, at)
@@ -260,8 +259,6 @@ func seedReservedUsageRuns(t *testing.T, s *store.Store, cases []reservedUsageCa
 		var runID int64
 		var err error
 		switch tc.goal {
-		case store.CheckGoal:
-			runID, err = s.StartCheckRun(ctx, store.Run{StartedAt: at})
 		case store.WikiGoal:
 			runID, err = s.StartWikiRun(ctx, store.Run{StartedAt: at})
 		default:

@@ -149,8 +149,8 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 	}
 	packet.Lane = &agent.LanePacket{Index: lane.index, Count: len(lanes), Brief: lanes[lane.index-1].Brief, Paths: lane.paths, Others: others}
 	spec.Packet = agent.BuildPacket(packet)
-	if a.task.GoalReview && a.goalAssetText != "" {
-		spec.Packet += a.goalAssetText
+	if a.task.GoalReview && a.goalEvidence != "" {
+		spec.Packet += a.goalEvidence
 	}
 	fillAllowed(&spec, lane.paths)
 	spec.Locked = func(rel string) bool { return !graph.CoversPath(lane.paths, rel) }
@@ -170,7 +170,6 @@ func (e *Engine) laneSpec(ctx context.Context, a *attemptState, lane *laneState,
 		spec.Look = e.taskLook(WebCacheDir(e.deps.ProjectPath, a.task.GoalID, a.task.ID), spec.RunID)
 	}
 	e.bindSkillSelection(&spec, a, lane.runID)
-	e.bindAssets(ctx, &spec, a, lane.runID)
 	e.bindDecision(&spec, a, lane.runID, true)
 	spec.CacheKey = fmt.Sprintf("%s/%s/a%d/lane%d", a.task.GoalID, a.task.ID, a.task.Attempt, lane.index)
 	spec.TempDir = filepath.Join(e.runTemp(a.runID, "implementer"), fmt.Sprintf("lane%d", lane.index))

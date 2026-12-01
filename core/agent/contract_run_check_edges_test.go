@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -139,16 +138,14 @@ func checkOpaqueRunID(t *testing.T, id string) {
 }
 
 func checkLogicalRunArgv(t *testing.T) {
-	argv := []string{"node", "verify.mjs", "{tmp}", "{tools}/shared/main.txt"}
+	argv := []string{"node", "verify.mjs", "{tmp}", "scripts/main.txt"}
 	for _, cli := range []bool{false, true} {
 		t.Run(fmt.Sprint(cli), func(t *testing.T) {
 			raw, _ := json.Marshal(map[string]any{"argv": argv})
 			first := response(call("run", string(raw)))
 			first.Agent = cli
 			s, _ := testSpec(t, first, response(roleEnd("implementer")))
-			s.RunID, s.TempDir, s.AssetHome = "42", t.TempDir(), t.TempDir()
-			putSkillText(t, filepath.Join(s.AssetHome, "tools", "shared", "main.txt"), "tool")
-			putSkillText(t, filepath.Join(s.AssetHome, "tools", "shared", "tool.json"), `{"name":"shared","description":"tool"}`)
+			s.RunID, s.TempDir = "42", t.TempDir()
 			s.ObserveRun = func(context.Context) func(context.Context) RunCheck {
 				return func(context.Context) RunCheck { return RunCheck{} }
 			}
@@ -162,7 +159,7 @@ func checkLogicalRunArgv(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := []string{"node", "verify.mjs", s.TempDir, filepath.Join(s.AssetHome, "tools", "shared", "main.txt")}
+			want := []string{"node", "verify.mjs", s.TempDir, "scripts/main.txt"}
 			if !reflect.DeepEqual(executed, want) {
 				t.Fatalf("executed=%q want=%q", executed, want)
 			}

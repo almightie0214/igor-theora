@@ -55,7 +55,6 @@ func checkCLIDirectories(t *testing.T) {
 			s, _ := testSpec(t)
 			s.Role, s.TempDir = tc.role, filepath.Join(t.TempDir(), "run")
 			s.CheckCards = func(cards []Card) error { return ValidateCards(cards, nil) }
-			s.AssetRoot, s.AssetHome = t.TempDir(), t.TempDir()
 			s.RunIdleTimeout = 17 * time.Minute
 			want := s.Worktree
 			if tc.role == "designer" {
@@ -595,7 +594,7 @@ func cliContextError(req codex.Request, spec Spec, dir string) error {
 	if req.CLI == nil {
 		return errors.New("missing CLI context")
 	}
-	if req.CLI.Dir != dir || req.CLI.Paths["{tmp}"] != spec.TempDir || req.CLI.Paths["{assets}"] != spec.AssetRoot || req.CLI.Paths["{tools}"] != filepath.Join(spec.AssetHome, "tools") || req.CLI.IdleTimeout != spec.RunIdleTimeout || req.CLI.Tool == nil {
+	if req.CLI.Dir != dir || req.CLI.Paths["{tmp}"] != spec.TempDir || len(req.CLI.Paths) != 1 || req.CLI.IdleTimeout != spec.RunIdleTimeout || req.CLI.Tool == nil {
 		return fmt.Errorf("CLI = %+v, want dir %s", req.CLI, dir)
 	}
 	return nil

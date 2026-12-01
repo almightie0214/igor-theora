@@ -93,9 +93,6 @@ func (e *Engine) executeGrade(ctx context.Context, a *attemptState, s Settings) 
 	if err == nil && answer.Review == nil {
 		err = &agent.RunError{Failure: string(graph.NoSubmit)}
 	}
-	if err == nil {
-		_, err = e.reviewAssetSnapshot(a)
-	}
 	if answer.Review != nil {
 		a.result = gradeResult{Review: answer.Review, Lines: lines}
 	}
@@ -128,9 +125,6 @@ func (e *Engine) gradePacket(ctx context.Context, a *attemptState) error {
 	}
 	if value != nil {
 		a.checks = value.Checks
-	}
-	if err := loadAssetCapture(a, runs); err != nil {
-		return err
 	}
 	return e.reviewPacket(ctx, a)
 }

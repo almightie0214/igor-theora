@@ -159,7 +159,6 @@ func checkRequiredRoleFields(t *testing.T, path string) {
 		{"reviewer", `{"effort":"high"}`, "provider"},
 		{"retro", `{"provider":"codex","model":"m"}`, "effort"},
 		{"retro", `{"provider":"codex","effort":"low"}`, "model"},
-		{"checker", `{"model":"m","effort":"low"}`, "provider"},
 		{"librarian", `{"provider":"codex","model":"m"}`, "effort"},
 	} {
 		raw := `{"roles":{"implementer":{"provider":"codex","model":"m","effort":"high"},"reviewer":{"provider":"codex","model":"parent","effort":"max","service_tier":"priority"},"` + tc.role + `":` + tc.entry + `}}`
@@ -178,7 +177,7 @@ func checkRoleConfigurationErrors(t *testing.T, path string) {
 		`"implementer":{"provider":"xai","service_tier":"priority"}`, `"implementer":{"provider":"claude","service_tier":"priority"}`,
 		`"implementer":{"provider":"openai"}`, `"retro":null`, `"retro":[]`,
 		`"implementer":{"provider":""}`, `"implementer":{"model":""}`, `"implementer":{"effort":""}`,
-		`"retro":{"effort":" "}`, `"checker":{"provider":""}`, `"librarian":{"provider":""}`,
+		`"retro":{"effort":" "}`, `"librarian":{"provider":""}`,
 	} {
 		if _, err := Parse(path, []byte(`{"roles":{`+raw+`}}`)); err == nil {
 			t.Fatalf("accepted %s", raw)
@@ -232,7 +231,6 @@ func checkRoleUnknownMembers(t *testing.T, path string) {
 func checkOptionalRoleConfiguration(t *testing.T) {
 	for name, read := range map[string]func(Roles) Role{
 		"retro":     func(r Roles) Role { return r.Retro },
-		"checker":   func(r Roles) Role { return r.Checker },
 		"librarian": func(r Roles) Role { return r.Librarian },
 	} {
 		parents := `"reviewer":[{"provider":"codex","model":"parent","effort":"max","service_tier":"priority"},{"provider":"xai","model":"fallback","effort":"high"}]`
@@ -293,7 +291,7 @@ func checkOptionalRoleSave(t *testing.T, name string) {
 			}
 			data := readSettingsFile(t, path)
 			cfg, err := Load(own)
-			role := map[string]Role{"retro": cfg.Roles.Retro, "checker": cfg.Roles.Checker, "librarian": cfg.Roles.Librarian}[name]
+			role := map[string]Role{"retro": cfg.Roles.Retro, "librarian": cfg.Roles.Librarian}[name]
 			if err != nil || !rolesEqual(role, want) || revision != rolesRevision(data) {
 				t.Fatal(role, want, revision, err)
 			}

@@ -288,7 +288,7 @@ func TestConfigWrites(t *testing.T) {
 		{"SaveRoleConcurrent", checkSaveRoleConcurrent},
 		{"SaveRoleConflict", checkSaveRoleConflict},
 		{"OptionalRoleWrites", func(t *testing.T) {
-			for _, name := range []string{"retro", "checker", "librarian"} {
+			for _, name := range []string{"retro", "librarian"} {
 				t.Run(name, func(t *testing.T) { checkOptionalRoleSave(t, name) })
 			}
 		}},

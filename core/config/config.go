@@ -108,7 +108,6 @@ type Roles struct {
 	Implementer Role `json:"implementer"`
 	Reviewer    Role `json:"reviewer"`
 	Retro       Role `json:"retro,omitempty"`
-	Checker     Role `json:"checker,omitempty"`
 	Librarian   Role `json:"librarian,omitempty"`
 }
 
@@ -524,9 +523,6 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 		}
 	}
 	if err := optionalRole(&roles.Retro, "retro", fields, roles.Reviewer); err != nil {
-		return err
-	}
-	if err := optionalRole(&roles.Checker, "checker", fields, roles.Reviewer); err != nil {
 		return err
 	}
 	if err := optionalRole(&roles.Librarian, "librarian", fields, roles.Reviewer); err != nil {

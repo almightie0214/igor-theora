@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -30,7 +29,6 @@ func TestSkillSelection(t *testing.T) {
 	t.Run("lane_identity", checkSkillLane)
 	t.Run("goal_review", checkSkillGoalReview)
 	t.Run("no_task", checkSkillNoTask)
-	t.Run("candidate_versions", checkSkillVersions)
 	t.Run("run_snapshot", checkSkillRun)
 }
 
@@ -285,29 +283,6 @@ func bubblecheckSkillGoalReview(t *testing.T) {
 	}
 }
 
-func checkSkillVersions(t *testing.T) { synctest.Test(t, bubblecheckSkillVersions) }
-
-func bubblecheckSkillVersions(t *testing.T) {
-	f := newFixture(t, oneTask(), nil)
-	a := f.e.newAttempt(f.task("T-1"), nil)
-	a.task.Attempt = 1
-	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
-		t.Fatal(err)
-	}
-	first := a.runID
-	for _, digest := range []string{strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("a", 64)} {
-		note := map[string]any{"asset_candidate": map[string]string{"owner": fmt.Sprint(first), "kind": "skill", "role": "implementer", "name": "aa", "digest": digest}}
-		if err := f.e.writeNote(f.ctx, first, note); err != nil {
-			t.Fatal(err)
-		}
-	}
-	spec := f.e.roleSpec(f.ctx, a, "implementer", f.e.settings())
-	versions, err := spec.SkillVersions(f.ctx)
-	if err != nil || versions["aa"] != strings.Repeat("a", 64) {
-		t.Fatalf("latest recorded version=%v err=%v", versions, err)
-	}
-}
-
 func checkSkillRun(t *testing.T) { synctest.Test(t, bubblecheckSkillRun) }
 
 func bubblecheckSkillRun(t *testing.T) {
@@ -321,21 +296,10 @@ func bubblecheckSkillRun(t *testing.T) {
 	}
 	contract := filepath.Join(f.deps.RoleContractsDir, "implementer", "skills", "aa.md")
 	f.write(filepath.Join(".theora", "roles", "implementer", "skills", "aa.md"), "---\ndescription: contract\n---\ncontract body")
-	home := t.TempDir()
-	dir := filepath.Join(home, "skills", "implementer")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	for name, body := range map[string]string{"aa": "home body", "bb": "other body"} {
-		if err := os.WriteFile(filepath.Join(dir, name+".md"), []byte("---\ndescription: home\n---\n"+body), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
 	spec := f.e.roleSpec(f.ctx, a, "implementer", f.e.settings())
-	spec.AssetHome = home
 	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, step int) (codex.Response, error) {
 		if step == 0 {
-			if !strings.Contains(req.Instructions, "aa: contract") || strings.Contains(req.Instructions, "bb: home") {
+			if !strings.Contains(req.Instructions, "aa: contract") {
 				t.Fatalf("selection: %s", req.Instructions)
 			}
 			if err := os.WriteFile(contract, []byte("---\ndescription: changed\n---\nchanged body"), 0600); err != nil {
@@ -367,18 +331,10 @@ func bubblecheckSkillNoTask(t *testing.T) {
 	}
 	f.write(filepath.Join(".theora", "roles", "reviewer", "agent.md"), strings.Repeat("Follow the task contract. ", 180))
 	f.write(filepath.Join(".theora", "roles", "reviewer", "skills", "aa.md"), "---\ndescription: contract\n---\nbody")
-	home := t.TempDir()
-	dir := filepath.Join(home, "skills", "reviewer")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "bb.md"), []byte("---\ndescription: home\n---\nhome body"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	spec := f.e.roleSpec(f.ctx, a, "reviewer", f.e.settings())
-	spec.AssetHome, spec.Sink = home, nil
+	spec.Sink = nil
 	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if !strings.Contains(req.Instructions, "aa: contract") || !strings.Contains(req.Instructions, "bb: home") {
+		if !strings.Contains(req.Instructions, "aa: contract") {
 			t.Fatalf("taskless skills: %s", req.Instructions)
 		}
 		return passReview(), nil

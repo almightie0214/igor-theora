@@ -20,7 +20,7 @@ import (
 func ContractSources(projectPath, roles, harness string) (map[string]string, error) {
 	s := agent.Spec{ProjectContracts: filepath.Join(projectPath, ".theora"), RoleContracts: roles, HarnessContract: harness}
 	sources := make(map[string]string)
-	for _, name := range []string{"harness", "project_rules", "implementer", "reviewer", "cause", "advisor", "designer", "retro", "checker", "librarian"} {
+	for _, name := range []string{"harness", "project_rules", "implementer", "reviewer", "cause", "advisor", "designer", "retro", "librarian"} {
 		relative := filepath.Join("roles", name)
 		if name == "harness" {
 			relative = "AGENTS.md"
@@ -173,7 +173,6 @@ type Engine struct {
 	answerMu              sync.Mutex          // input wake broadcasting, independent of scheduler consumption
 	answerChanged         chan struct{}
 	retro                 *backgroundJob
-	check                 *backgroundJob
 	grade                 *backgroundJob
 	wiki                  *backgroundJob
 	wikiIdle              wikiVerdict // idle publication/admission judgment, guarded by mu
@@ -248,7 +247,7 @@ type backgroundSlot struct {
 
 // The slot inventory is shared by collection, shutdown and safe binary switching.
 func (e *Engine) backgroundSlots() []backgroundSlot {
-	return []backgroundSlot{{"card_sync", &e.cardSync}, {"issue", &e.issue}, {"retro", &e.retro}, {"check", &e.check}, {"grade", &e.grade}, {"wiki", &e.wiki}, {"goal_review", &e.goalReview}, {"curate", &e.curator}}
+	return []backgroundSlot{{"card_sync", &e.cardSync}, {"issue", &e.issue}, {"retro", &e.retro}, {"grade", &e.grade}, {"wiki", &e.wiki}, {"goal_review", &e.goalReview}, {"curate", &e.curator}}
 }
 
 func (e *Engine) backgroundWorkers() []*backgroundJob {

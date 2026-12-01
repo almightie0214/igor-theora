@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -242,12 +241,8 @@ func (g *switchGate) Run(ctx context.Context, path string, commands [][]string, 
 
 func caseRebuildSwitchPoints(t *testing.T) {
 	t.Parallel()
-	for _, stage := range []string{"checks", "gate", "merged-gate", "landing-check"} {
+	for _, stage := range []string{"checks", "gate", "merged-gate"} {
 		t.Run(stage, parallelFixtureBubble(func(t *testing.T) {
-			if stage == "landing-check" {
-				checkRebuildSwitchLandingCheck(t)
-				return
-			}
 			checkRebuildSwitchAttemptStage(t, stage)
 		}))
 	}
@@ -330,46 +325,6 @@ func assertSwitchResumedFromCapture(t *testing.T, f *fixture, stage string) {
 	if stage == "merged-gate" && len(runsAt(runs, "merge")) != 2 {
 		t.Fatalf("merged-gate restart merge count: %+v", runsAt(runs, "merge"))
 	}
-}
-
-func checkRebuildSwitchLandingCheck(t *testing.T) {
-	f := newCheckFixture(t, `{"run_allow":[]}`)
-	enableBuild(f)
-	entered := make(chan struct{})
-	f.provider.set("check/checker", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			closeOnce(entered)
-			<-ctx.Done()
-			return codex.Response{}, ctx.Err()
-		}
-		return response(toolCall("submit_check", agent.Check{Items: []agent.CheckItem{{Item: "확인", Result: "pass", Reason: "ok", Evidence: []string{}}}})), nil
-	})
-	f.tick()
-	awaitSignal(t, f.waitCtx, entered)
-	commitBuildFile(f, "core/change.go", "new binary\n")
-	f.tick()
-	awaitBuild(f, f.e.building)
-	f.e.LockSwitch()
-	safe, err := f.e.CanSwitch(f.ctx)
-	f.e.UnlockSwitch()
-	if err != nil || !safe {
-		t.Fatalf("landing check blocked switch: safe=%t err=%v", safe, err)
-	}
-	switchBuild(t, f)
-	runs := checkRuns(t, f)
-	if len(runs) != 1 || runs[0].Status != "interrupted" || runs[0].Failure != graph.Interrupted {
-		t.Fatalf("switch did not interrupt landing check: %+v", runs)
-	}
-	checkLandingPending(t, f, 1)
-	head := f.e.switching.head
-	f.deps.Revision = func() string { return head }
-	f.e = New(f.deps)
-	f.tick()
-	run := finishCheck(t, f)
-	if run.Status != "succeeded" {
-		t.Fatalf("landing check did not run again after switch: %+v", run)
-	}
-	checkLandingPending(t, f, 0)
 }
 
 func caseRebuildWaitWithWorkers(t *testing.T) {

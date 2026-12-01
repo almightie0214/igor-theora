@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -32,7 +33,6 @@ func TestBrowserRoles(t *testing.T) {
 			{role: "reviewer", stage: "design_review"},
 			{role: "reviewer", stage: "grade", done: true},
 			{role: "implementer", stage: "implement", noTask: true},
-			{role: "checker", stage: "check"},
 			{role: "retro", stage: "retro"},
 			{role: "librarian", stage: "wiki"},
 			{role: "retro", stage: "curate"},
@@ -293,4 +293,21 @@ func checkBrowserLookDone(t *testing.T) {
 	requireWebCacheAbsent(t, spec.Web.Cache)
 	requireWebCacheAbsent(t, filepath.Join(spec.Web.Cache, "look"))
 	requireWebCacheAbsent(t, spec.Browser.Root)
+}
+
+type browserTestProcess struct {
+	done   chan struct{}
+	once   sync.Once
+	server *memoryServer
+}
+
+func (s *browserTestProcess) Done() <-chan struct{} { return s.done }
+func (s *browserTestProcess) Stop() error {
+	s.once.Do(func() {
+		if s.server != nil {
+			_ = s.server.Close()
+		}
+		close(s.done)
+	})
+	return nil
 }

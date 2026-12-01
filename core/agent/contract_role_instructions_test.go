@@ -21,7 +21,6 @@ func TestRoleInstructions(t *testing.T) {
 		{"TheoraRulesInstructionOrder", checkTheoraRulesInstructionOrder},
 		{"LessonsExcludedRoles", checkLessonsExcludedRoles},
 		{"SharedToolsForRepositoryRoles", checkSharedToolsForRepositoryRoles},
-		{"CheckerContractAndConstantTools", checkCheckerContractAndConstantTools},
 		{"RetroStageContracts", checkRetroStageContracts},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -74,37 +73,6 @@ func checkRetroStageContracts(t *testing.T) {
 	}
 }
 
-func checkCheckerContractAndConstantTools(t *testing.T) {
-	t.Parallel()
-	for _, source := range []string{"theora", "project"} {
-		t.Run(source, func(t *testing.T) {
-			s, p := skillRunSpec(t, "checker", response(call("submit_check", `{"items":[]}`)))
-			contract := toolAsset(t, "checker/agent.md")
-			putSkillText(t, filepath.Join(s.RoleContracts, "checker", "agent.md"), contract)
-			s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
-			putSkillText(t, s.HarnessContract, "Checker harness marker")
-			s.ProjectContracts = t.TempDir()
-			putSkillText(t, filepath.Join(s.ProjectContracts, "AGENTS.md"), "Checker project marker")
-			putSkillText(t, filepath.Join(s.Worktree, "AGENTS.md"), "Must not attach worktree harness")
-			if source == "project" {
-				contract = strings.Repeat("Project checker contract. ", 200)
-				putSkillText(t, filepath.Join(s.ProjectContracts, "roles", "checker", "agent.md"), contract)
-			}
-			if err := os.Remove(filepath.Join(s.RoleContracts, "tools.md")); err != nil {
-				t.Fatal(err)
-			}
-			s.CheckItems = func([]CheckItem) error { return nil }
-			if _, err := Run(t.Context(), s); err != nil {
-				t.Fatal(err)
-			}
-			want := repositoryInstructions + "\n\nChecker harness marker\n\n# Project rules (.theora/AGENTS.md)\n\nChecker project marker\n\n" + contract + "\n\n" + checkerToolInstructions + languageSection()
-			if len(p.requests) != 1 || p.requests[0].Instructions != want {
-				t.Fatal("checker must receive common and project rules before its own contract and constant tools")
-			}
-		})
-	}
-}
-
 func checkProjectRoleContractOverridesTheora(t *testing.T) {
 	t.Parallel()
 	for _, role := range []string{"reviewer", "implementer"} {
@@ -143,7 +111,7 @@ func checkProjectRoleContractOverridesTheora(t *testing.T) {
 func checkCommonAndProjectLayersForEveryRole(t *testing.T) {
 	t.Parallel()
 	for _, entry := range []struct{ role, stage string }{
-		{"implementer", "implement"}, {"reviewer", "review"}, {"cause", "cause"}, {"advisor", "advisor"}, {"designer", "design"}, {"retro", "curate"}, {"retro", "retro"}, {"checker", "check"}, {"librarian", "wiki"},
+		{"implementer", "implement"}, {"reviewer", "review"}, {"cause", "cause"}, {"advisor", "advisor"}, {"designer", "design"}, {"retro", "curate"}, {"retro", "retro"}, {"librarian", "wiki"},
 	} {
 		role := entry.role
 		t.Run(entry.stage, func(t *testing.T) {

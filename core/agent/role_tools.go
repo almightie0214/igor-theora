@@ -68,9 +68,6 @@ func (l *loop) acceptTerminal(ctx context.Context, call codex.Item) (bool, strin
 	if l.spec.Role == "implementer" && call.Name == "record_decision" {
 		return l.recordDecision(ctx, call)
 	}
-	if l.spec.Role == "implementer" && (call.Name == "save_skill" || call.Name == "save_tool") {
-		return l.saveAsset(call)
-	}
 	if call.Name == "skill" && len(l.spec.Skills) > 0 {
 		return false, loadSkill(l.spec.Skills, call.Arguments), nil
 	}

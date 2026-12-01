@@ -197,9 +197,6 @@ func checkFileWrite(spec Spec, path, name string) error {
 	if spec.Role == "librarian" && !wikiWritable(filepath.ToSlash(path)) {
 		return pathDenial("librarian may only write under docs/wiki outside human/")
 	}
-	if spec.Role == "checker" {
-		return pathDenial("checker may only write under {tmp}")
-	}
 	if spec.Locked != nil && spec.Locked(filepath.ToSlash(path)) {
 		if spec.Lane {
 			return pathDenial(path + " is outside this lane's paths")
@@ -226,8 +223,8 @@ func isTempPath(name string) bool {
 }
 
 func runTempBase(spec Spec) (string, error) {
-	if spec.Role != "implementer" && spec.Role != "checker" {
-		return "", fmt.Errorf("{tmp} is only available to implementer and checker")
+	if spec.Role != "implementer" {
+		return "", fmt.Errorf("{tmp} is only available to implementer")
 	}
 	if spec.TempDir == "" {
 		return "", fmt.Errorf("run temp directory is unavailable")
@@ -238,13 +235,7 @@ func runTempBase(spec Spec) (string, error) {
 func expandTempArgs(spec Spec, argv []string) ([]string, error) {
 	expanded := append([]string(nil), argv...)
 	for i, arg := range expanded {
-		if arg == "{tools}" || strings.HasPrefix(arg, "{tools}/") {
-			path, err := expandAssetArg(spec, arg)
-			if err != nil {
-				return nil, err
-			}
-			expanded[i] = path
-		} else if isTempPath(arg) {
+		if isTempPath(arg) {
 			base, err := runTempBase(spec)
 			if err != nil {
 				return nil, err

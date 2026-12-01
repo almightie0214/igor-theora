@@ -32,7 +32,7 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		return append(tools, toolSchema("diff", "Read from..to diff, optionally one path (512 KiB cap). Without to, compare to candidate; from defaults to base. Explicit from/to must be an authorized packet pair.", "", map[string]any{"from": field("string"), "to": field("string"), "path": field("string")}), end)
 	}
 	switch role {
-	case "implementer", "checker", "librarian":
+	case "implementer", "librarian":
 	default:
 		return nil
 	}
@@ -45,14 +45,8 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	if role == "librarian" {
 		return append([]codex.ToolSpec{tools[0], tools[2], tools[3], tools[4], tools[5], tools[6]}, toolSchema("submit_wiki", "Submit the wiki changes for validation; correct rejections and submit again.", "summary", map[string]any{"summary": field("string")}))
 	}
-	if role == "checker" {
-		tools = append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, tools[4:]...)
-		tools = append(tools, checkSchema())
-	} else {
-		tools = append(tools, submitSchema())
-	}
+	tools = append(tools, submitSchema())
 	if role == "implementer" {
-		tools = append(tools, assetSchemas()...)
 		tools = append(tools, toolSchema("ask_reviewer", "검토자에게 비동기 질문을 보내고 요청 ID를 즉시 받는다. allowed 밖 경로 승인 요청은 paths에 저장소 상대 경로를 적는다(각 200바이트 이하, {tmp} 불가). 점유 충돌이면 요청을 만들지 않고 엔진이 attempt를 끝낸다. 그 밖에는 다른 작업을 계속하며 답은 Task 입력으로 받는다.", "question", map[string]any{"question": field("string"), "context": field("string"), "source_decision": decisionReferenceSchema(), "paths": map[string]any{"type": "array", "maxItems": 16, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 200}}}), decisionSchema(), toolSchema("wait_answer", "대기 중인 답을 기다린다. 입력이 도착하면 다음 요청에서 읽고, 사람 답 기한이 지나면 자리를 내준다.", "", map[string]any{}))
 		lanes := array(object("paths brief", map[string]any{"paths": array(field("string")), "brief": field("string")}))
 		lanes["minItems"], lanes["maxItems"] = 1, 4
@@ -63,7 +57,7 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		case "read_file", "list_dir", "write_file", "edit_file", "delete_file":
 			tools[i].Description += " Paths {tmp} and {tmp}/... use this run's temp directory."
 		case "run":
-			tools[i].Description = runDescription(role)
+			tools[i].Description = runDescription()
 		}
 	}
 	return tools
@@ -73,10 +67,7 @@ func digestSchema() codex.ToolSpec {
 	return toolSchema("submit_digest", "Return the complete new digest, with the input's last log line as through.", "content", map[string]any{"content": field("string")})
 }
 
-func runDescription(role string) string {
-	if role == "checker" {
-		return "Execute an allowed argv prefix with the run timeout and 64 KiB output cap. After prefix checking, argv {tmp} and {tmp}/... expand to this run's temp directory."
-	}
+func runDescription() string {
 	return "이 호스트의 run PATH에는 grep·ls·cat·sed·bash 같은 POSIX 도구가 없다(rg는 있다). 파일 찾기·읽기·목록은 search·read_file·list_dir를 쓴다. run은 빌드·테스트·프로젝트 도구와 스크립트용이다. Execute argv in the worktree with a 64 KiB output cap; direct risky Git, gh and theora commands are rejected. argv {tmp} and {tmp}/... expand to this run's temp directory. 구현자·lane 실행은 시작·끝 tree와 동시 쓰기 run을 기록하고 끝줄에 tests_run에 인용할 <run_id>/<call_id>를 반환한다."
 }
 
@@ -117,15 +108,15 @@ func toolAvailable(role, name string) bool {
 	switch name {
 	case "read_file", "list_dir", "search":
 		switch role {
-		case "implementer", "reviewer", "cause", "advisor", "designer", "retro", "checker", "librarian":
+		case "implementer", "reviewer", "cause", "advisor", "designer", "retro", "librarian":
 			return true
 		}
 	case "read_output":
 		return writerRole(role) || role == "reviewer" || role == "cause" || role == "advisor"
 	case "write_file", "edit_file", "delete_file":
-		return writerRole(role) || role == "checker" || role == "librarian"
+		return writerRole(role) || role == "librarian"
 	case "run":
-		return writerRole(role) || role == "checker"
+		return writerRole(role)
 	case "diff":
 		return role == "reviewer" || role == "cause"
 	}

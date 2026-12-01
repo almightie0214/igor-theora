@@ -23,7 +23,7 @@ import { saveRole } from './saves';
 import { Read } from './reading';
 
 type RoleRow = { name: string; entry: Entry; index: number; count: number; openRequest: number; dragging: boolean; dropTarget: boolean };
-const notes: Record<string, string> = { implementer: 'Task worktree에서 구현', reviewer: '독립 diff 검토', retro: '교훈 갱신 · 운영 회고 · 모델의 끄기를 선택하면 끄기', checker: '착륙 뒤 앱 확인 · 모델의 끄기를 선택하면 끄기', librarian: '프로젝트 위키 갱신 · 모델의 끄기를 선택하면 끄기' };
+const notes: Record<string, string> = { implementer: 'Task worktree에서 구현', reviewer: '독립 diff 검토', retro: '교훈 갱신 · 운영 회고 · 모델의 끄기를 선택하면 끄기', librarian: '프로젝트 위키 갱신 · 모델의 끄기를 선택하면 끄기' };
 function ModelPick({ row, change }: { row: RoleRow; change: (entry: Entry | null) => void }) {
   const { live, providers } = useModels(), settings = useRoleSettings(), { controller } = useSettings();
   const [open, setOpen] = useState(!!row.openRequest), [request, setRequest] = useState(row.openRequest);

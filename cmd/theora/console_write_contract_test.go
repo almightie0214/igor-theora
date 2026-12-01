@@ -130,9 +130,9 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	testHome(t)
 	dir, _, _, h := writeConsole(t)
 	path := settingsFileIn("theora.json")
-	writeTestFile(t, path, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"checker":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"librarian":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}}}`)
+	writeTestFile(t, path, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"},"librarian":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}}}`)
 	settings, err := consoleSettings(dir)
-	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 5 {
+	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 4 {
 		t.Fatal(settings, err)
 	}
 	roles := settings["roles"].(map[string][]config.Role)
@@ -148,7 +148,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	if json.Unmarshal(out.Body.Bytes(), &response) != nil || err != nil || !reflect.DeepEqual(cfg.Roles.Reviewer.Entries(), roles["reviewer"]) || !reflect.DeepEqual(response.Roles, consoleRoleLists(cfg.Roles)) || response.Revision == "" || len(response.Inherited) != 0 {
 		t.Fatalf("saved %+v response %+v: %v", cfg.Roles, response, err)
 	}
-	for _, name := range []string{"retro", "checker", "librarian"} {
+	for _, name := range []string{"retro", "librarian"} {
 		if response.Roles[name][0].ServiceTier != "priority" || response.Roles[name][0].Effort != "low" {
 			t.Fatal("optional tier must follow reviewer without claiming whole-role inheritance", name, response)
 		}
@@ -157,7 +157,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	if r := consolePost(h, "/settings/roles", string(body)); r.Code != 409 || readFileString(t, path) != saved {
 		t.Fatal(r.Code, r.Body)
 	}
-	t.Run("CheckerSelectAndDisable", caseConsoleCheckerSelectAndDisable)
+	t.Run("OptionalRoleSelectAndDisable", caseConsoleOptionalRoleSelectAndDisable)
 }
 
 func caseConsoleRemovedFixRoundsKey(t *testing.T) {
@@ -207,21 +207,21 @@ func caseLimitLanguages(t *testing.T) {
 	}
 }
 
-func caseConsoleCheckerSelectAndDisable(t *testing.T) {
+func caseConsoleOptionalRoleSelectAndDisable(t *testing.T) {
 	testHome(t)
 	dir, _, _, h := writeConsole(t)
 	path := settingsFileIn("theora.json")
 	writeTestFile(t, path, `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"}}}`)
 	original := readFileString(t, path)
-	if out := consolePost(h, "/settings/roles", `{"role":"maestro","before":[],"entries":[]}`); out.Code != 400 || !strings.Contains(out.Body.String(), "unknown role") || readFileString(t, path) != original {
+	if out := consolePost(h, "/settings/roles", `{"role":"checker","before":[],"entries":[]}`); out.Code != 400 || !strings.Contains(out.Body.String(), "unknown role") || readFileString(t, path) != original {
 		t.Fatal("deleted role write must leave the file intact", out.Code, out.Body)
 	}
 	var snapshot consoleRolesSnapshot
 	designOK(t, json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &snapshot))
-	if len(snapshot.Roles) != 5 || len(snapshot.Roles["implementer"]) != 1 || len(snapshot.Roles["reviewer"]) != 1 || len(snapshot.Inherited) != 0 {
+	if len(snapshot.Roles) != 4 || len(snapshot.Roles["implementer"]) != 1 || len(snapshot.Roles["reviewer"]) != 1 || len(snapshot.Inherited) != 0 {
 		t.Fatal("two required roles must load without filling optional roles", snapshot)
 	}
-	for _, name := range []string{"retro", "checker", "librarian"} {
+	for _, name := range []string{"retro", "librarian"} {
 		for _, selected := range []bool{true, false} {
 			settings, err := consoleSettings(dir)
 			if err != nil {

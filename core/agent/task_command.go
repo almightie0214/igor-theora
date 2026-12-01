@@ -182,9 +182,6 @@ func runFileToolHint(executable string) string {
 }
 
 func runTool(ctx context.Context, spec Spec, argv []string, callID string) (string, bool) {
-	if spec.Role == "checker" && !argvAllowed(argv, spec.RunAllow) {
-		return "tool_denied: argv does not match run_allow", true
-	}
 	if err := validateTaskArgv(argv); err != nil {
 		return "tool_error: " + err.Error(), false
 	}
@@ -201,23 +198,20 @@ func runTool(ctx context.Context, spec Spec, argv []string, callID string) (stri
 	if err != nil {
 		return toolFailure("run", err)
 	}
-	// A landing-check command runs until it finishes; only the checker's own stop ends it.
 	opts := gate.Options{OutputLimit: 1 << 20}
-	if spec.Role != "checker" {
-		if err := TaskCommandPolicy(argv); err != nil {
+	if err := TaskCommandPolicy(argv); err != nil {
+		return "tool_error: " + err.Error(), false
+	}
+	if spec.Role == "implementer" {
+		if err := implementerTestPolicy(argv); err != nil {
 			return "tool_error: " + err.Error(), false
 		}
-		if spec.Role == "implementer" {
-			if err := implementerTestPolicy(argv); err != nil {
-				return "tool_error: " + err.Error(), false
-			}
-		}
-		opts.IdleTimeout = spec.RunIdleTimeout
-		if opts.IdleTimeout == 0 {
-			opts.IdleTimeout = 30 * time.Minute
-		}
-		opts.Clock, opts.TaskEnv = spec.Clock, true
 	}
+	opts.IdleTimeout = spec.RunIdleTimeout
+	if opts.IdleTimeout == 0 {
+		opts.IdleTimeout = 30 * time.Minute
+	}
+	opts.Clock, opts.TaskEnv = spec.Clock, true
 	if spec.TempDir != "" {
 		opts.Env = map[string]string{"TMP": spec.TempDir, "TEMP": spec.TempDir, "TMPDIR": spec.TempDir}
 	}

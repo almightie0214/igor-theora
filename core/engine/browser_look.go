@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 var taskLookName = regexp.MustCompile(`^r[0-9]+-[0-9]+\.(png|jpg)$`)
@@ -57,4 +59,17 @@ func (e *Engine) taskLook(taskDir, run string) func(context.Context, agent.LookR
 		next++
 		return name, image, nil
 	}
+}
+
+func checkImage(data []byte, ext string) (codex.Image, error) {
+	mime := "image/png"
+	if strings.EqualFold(ext, ".jpg") || strings.EqualFold(ext, ".jpeg") {
+		mime = "image/jpeg"
+	} else if !strings.EqualFold(ext, ".png") {
+		return codex.Image{}, errors.New("look requires PNG or JPEG")
+	}
+	if err := store.CheckImage(mime, data); err != nil {
+		return codex.Image{}, err
+	}
+	return codex.Image{Mime: mime, Data: data}, nil
 }

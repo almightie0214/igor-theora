@@ -80,7 +80,6 @@ type Spec struct {
 	refreshPath                                       func() error
 	runCheck                                          *RunCheck
 	runArgv                                           []string
-	assetOps                                          *assetOps
 	fixedSkills                                       []skillSnapshot
 	Role, Worktree, BaseCommit, CandidateCommit       string
 	Stage                                             string
@@ -112,7 +111,6 @@ type Spec struct {
 	Lessons                                           string
 	Skills                                            []Skill
 	SelectSkills                                      func(context.Context, []Skill) ([]string, error)
-	SkillVersions                                     func(context.Context) (map[string]string, error)
 	SkillContext                                      context.Context
 	Images                                            []codex.Image
 	RoundImages                                       []codex.Image
@@ -127,7 +125,6 @@ type Spec struct {
 	CacheKey                                          string
 	ServiceTier                                       string
 	Limits                                            Limits
-	RunAllow                                          [][]string
 	RunIdleTimeout                                    time.Duration
 	ReadDeny                                          []string
 	OutsideReadOff                                    bool
@@ -140,7 +137,6 @@ type Spec struct {
 	OutputDir                                         string
 	RunOutputDir                                      string
 	TempDir                                           string
-	AssetRoot, AssetHome                              string
 	Logger                                            *slog.Logger
 	ReadOutput                                        func(callID string) (string, error)
 	Look                                              func(context.Context, LookRequest) (string, codex.Image, error)
@@ -165,7 +161,6 @@ type Spec struct {
 	Lane        bool
 	CheckDigest func(string) error
 	CheckCards  func([]Card) error
-	CheckItems  func([]CheckItem) error
 	CheckWiki   func() error
 	// Accepted steering belongs to the next run, not this run's model input.
 	ChatBoundary func(context.Context) (bool, error)
@@ -213,7 +208,6 @@ type Result struct {
 	Reply          *ReplyResult
 	Digest         *Digest
 	Cards          *Cards
-	Check          *Check
 	Wiki           *Wiki
 	RejectedDigest *Digest
 	Conversation   Conversation

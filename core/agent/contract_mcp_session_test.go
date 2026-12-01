@@ -31,7 +31,7 @@ func TestMCPSession(t *testing.T) {
 		{"task run and failure note", checkMCPTaskRun},
 		{"command process", checkMCPCommandProcess},
 		{"command start failure", checkMCPStartFailure},
-		{"checker run and close", checkMCPCheckerRun},
+		{"serve run and close", checkMCPServeRun},
 		{"image content and delivery", checkMCPImages},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -335,7 +335,7 @@ func checkMCPWorktree(t *testing.T) {
 	}{
 		{"conversation", MCPScope{Worktree: "/work", Approval: true}, []string{"cmd", "env", "fixed", "url"}, "cmd"},
 		{"task", MCPScope{Worktree: "/work", Required: "{worktree}", ReadOnly: true}, []string{"cmd", "env"}, "cmd"},
-		{"checker", MCPScope{Serve: "http://127.0.0.1:4321", Required: "{serve}"}, []string{"serve", "serveenv"}, "serve"},
+		{"serve", MCPScope{Serve: "http://127.0.0.1:4321", Required: "{serve}"}, []string{"serve", "serveenv"}, "serve"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := mcpScopeServer()
@@ -366,7 +366,7 @@ func checkMCPWorktree(t *testing.T) {
 			if !reflect.DeepEqual(names, tc.want) || len(statuses) != len(tc.want) {
 				t.Fatal(names, statuses)
 			}
-			if tc.name == "checker" {
+			if tc.name == "serve" {
 				if connected[0].Command[1] != "--origin="+tc.scope.Serve || connected[0].Env["ORIGIN"] != "pre-"+tc.scope.Serve+"-"+tc.scope.Serve || connected[1].Env["ORIGIN"] != tc.scope.Serve {
 					t.Fatal(connected)
 				}
@@ -560,10 +560,9 @@ func (p *mcpClosedPipe) Write(b []byte) (int, error) { return len(b), nil }
 func (p *mcpClosedPipe) Close() error                { p.closed = true; return nil }
 
 func checkMCPStartFailure(t *testing.T) {
-	spec, _ := skillRunSpec(t, "checker", response(call("submit_check", `{"items":[]}`)))
+	spec, _ := skillRunSpec(t, "implementer", response(roleEnd("implementer")))
 	spec.MCPServers = []MCPServer{{Name: "srv", Command: []string{"server", "{serve}"}}}
 	spec.MCPScope = MCPScope{Serve: "http://127.0.0.1:1234", Required: "{serve}"}
-	spec.CheckItems = func([]CheckItem) error { return nil }
 	input, output := &mcpClosedPipe{}, &mcpClosedPipe{}
 	stopped := 0
 	spec.StartMCPCommand = func(context.Context, []string, []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
@@ -577,7 +576,7 @@ func checkMCPStartFailure(t *testing.T) {
 		return nil
 	}
 	result, err := Run(t.Context(), spec)
-	if err != nil || result.Kind != "submit_check" || !strings.Contains(strings.Join(notes, "\n"), "start failed") {
+	if err != nil || result.Kind != "submit" || !strings.Contains(strings.Join(notes, "\n"), "start failed") {
 		t.Fatal(result.Kind, notes, err)
 	}
 	if !input.closed || !output.closed || stopped != 1 {
@@ -585,13 +584,12 @@ func checkMCPStartFailure(t *testing.T) {
 	}
 }
 
-func checkMCPCheckerRun(t *testing.T) {
+func checkMCPServeRun(t *testing.T) {
 	ctx := loopContext(t)
 	const origin = "http://127.0.0.1:4321"
-	spec, provider := skillRunSpec(t, "checker", response(call("mcp__srv__write", `{"reason":42}`)), response(call("submit_check", `{"items":[]}`)))
+	spec, provider := skillRunSpec(t, "implementer", response(call("mcp__srv__write", `{"reason":42}`)), response(roleEnd("implementer")))
 	spec.MCPScope = MCPScope{Serve: origin, Required: "{serve}"}
 	spec.MCPServers = []MCPServer{{Name: "srv", Command: []string{"fake", "{serve}"}}}
-	spec.CheckItems = func([]CheckItem) error { return nil }
 	var session *MCPSession
 	var peer *mcp.ServerSession
 	var input string
@@ -604,7 +602,7 @@ func checkMCPCheckerRun(t *testing.T) {
 		var states []MCPServerStatus
 		session, states = openMCP(ctx, entries, scope, func(entry MCPServer) mcp.Transport {
 			if entry.Command[1] != origin {
-				t.Fatal("checker origin not substituted", entry.Command)
+				t.Fatal("serve origin not substituted", entry.Command)
 			}
 			client, transport := mcp.NewInMemoryTransports()
 			var err error
@@ -617,21 +615,18 @@ func checkMCPCheckerRun(t *testing.T) {
 		return session, states
 	}
 	result, err := runMCP(ctx, spec, open)
-	if err != nil || result.Kind != "submit_check" || len(provider.requests) != 2 || input != `{"reason":42}` {
+	if err != nil || result.Kind != "submit" || len(provider.requests) != 2 || input != `{"reason":42}` {
 		t.Fatal(result.Kind, input, err)
 	}
-	if !strings.Contains(provider.requests[0].Instructions, "evidence an array of names provided by look or MCP screenshots in this run") {
-		t.Fatal("checker request did not permit both evidence sources", provider.requests[0].Instructions)
-	}
 	if skillOutput(t, provider.requests[1].Items, "mcp__srv__write") != "clicked" || session.Call(t.Context(), "mcp__srv__write", `{}`) != "tool_error: unknown MCP tool" {
-		t.Fatal("checker write did not run or session remained callable")
+		t.Fatal("MCP write did not run or session remained callable")
 	}
 	done := make(chan error, 1)
 	go func() { done <- peer.Wait() }()
 	select {
 	case <-done:
 	case <-ctx.Done():
-		t.Fatal("checker MCP peer remained connected", ctx.Err())
+		t.Fatal("MCP peer remained connected", ctx.Err())
 	}
 }
 
@@ -650,9 +645,8 @@ func checkMCPImages(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := mcpImageSession(t)
-			spec, provider := skillRunSpec(t, "checker", response(call("mcp__srv__screen", `{}`)), response(call("submit_check", `{"items":[]}`)))
-			spec.Role, spec.MCP = "checker", s
-			spec.CheckItems = func([]CheckItem) error { return nil }
+			spec, provider := skillRunSpec(t, "implementer", response(call("mcp__srv__screen", `{}`)), response(roleEnd("implementer")))
+			spec.MCP = s
 			if tc.callback {
 				spec.Look = func(_ context.Context, req LookRequest) (string, codex.Image, error) {
 					if req.Image == nil {
@@ -682,7 +676,7 @@ func checkMCPImages(t *testing.T) {
 				return nil
 			}
 			result, err := Run(t.Context(), spec)
-			if err != nil || result.Kind != "submit_check" || len(provider.requests) != 2 {
+			if err != nil || result.Kind != "submit" || len(provider.requests) != 2 {
 				t.Fatal(result.Kind, err)
 			}
 			if got := skillOutput(t, provider.requests[1].Items, "mcp__srv__screen"); got != tc.wantOutput {
@@ -805,9 +799,8 @@ func checkMCPImageCompaction(t *testing.T, message codex.Item) {
 
 func checkMCPImageRevisit(t *testing.T) {
 	s := mcpImageSession(t)
-	spec, provider := skillRunSpec(t, "checker", response(call("mcp__srv__screen", `{}`)), response(call("look", `{"evidence":"look-1.png"}`)), response(call("submit_check", `{"items":[]}`)))
-	spec.Role, spec.MCP = "checker", s
-	spec.CheckItems = func([]CheckItem) error { return nil }
+	spec, provider := skillRunSpec(t, "implementer", response(call("mcp__srv__screen", `{}`)), response(call("look", `{"evidence":"look-1.png"}`)), response(roleEnd("implementer")))
+	spec.MCP = s
 	first := codex.Image{Mime: "image/png", Data: []byte("one")}
 	spec.Look = func(_ context.Context, req LookRequest) (string, codex.Image, error) {
 		if req.Evidence == "look-1.png" {
@@ -822,7 +815,7 @@ func checkMCPImageRevisit(t *testing.T) {
 		return "look-2.jpg", *req.Image, nil
 	}
 	result, err := Run(t.Context(), spec)
-	if err != nil || result.Kind != "submit_check" || len(provider.requests) != 3 {
+	if err != nil || result.Kind != "submit" || len(provider.requests) != 3 {
 		t.Fatal(result.Kind, err)
 	}
 	var reminder bool

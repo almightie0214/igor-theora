@@ -165,7 +165,6 @@ func testRuleRunWrites(t *testing.T) {
 	t.Parallel()
 	s, p, events := newRuleSpec(t, response(call("run", `{"argv":["go","run","main.go"]}`)), response(ruleEnd("implementer")))
 	s.Allowed, s.AllowedPath = []string{"allowed/"}, func(string) bool { return false }
-	s.RunAllow = [][]string{{"go", "run"}}
 	s.executor = &scriptedExecutor{run: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
 		if err := os.Remove(filepath.Join(s.Worktree, "a_test.go")); err != nil {
 			return gate.CommandResult{}, err
@@ -193,7 +192,6 @@ func testRuleRun(t *testing.T) {
 		s, p, events := newRuleSpec(t, response(ruleCall("run", map[string]any{"argv": argv})), response(ruleEnd("implementer")))
 		s.Allowed, s.AllowedPath = []string{"allowed/"}, func(string) bool { return false }
 		if reflect.DeepEqual(argv, []string{"go", "version"}) {
-			s.RunAllow = [][]string{{"go", "version"}}
 			s.executor = &scriptedExecutor{run: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
 				return gate.CommandResult{}, nil
 			}}

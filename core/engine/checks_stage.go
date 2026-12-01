@@ -35,7 +35,6 @@ type candidateChecks struct {
 
 type reviewEvidenceRecord struct {
 	Verdict string           `json:"verdict"`
-	Digest  string           `json:"asset_digest"`
 	Checks  *candidateChecks `json:"candidate_checks"`
 }
 

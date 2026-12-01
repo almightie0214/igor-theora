@@ -14,7 +14,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 type Skill struct {
@@ -23,7 +22,7 @@ type Skill struct {
 
 type skillSnapshot struct {
 	Skill
-	Source, Digest string
+	Source string
 }
 
 func runFrame(ctx context.Context, spec Spec) (Spec, codex.Request, error) {
@@ -53,16 +52,8 @@ func selectGuidance(s Spec) (Spec, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	var versions map[string]string
-	if s.Role == "implementer" && s.AssetRoot != "" && s.SkillVersions != nil {
-		var err error
-		versions, err = s.SkillVersions(ctx)
-		if err != nil {
-			return s, err
-		}
-	}
 	var origins map[string]skillSnapshot
-	s.Skills, origins = readSkills(s, versions)
+	s.Skills, origins = readSkills(s)
 	if s.SelectSkills != nil && len(s.Skills) > 0 {
 		names, err := s.SelectSkills(ctx, append([]Skill(nil), s.Skills...))
 		if err != nil {
@@ -109,7 +100,7 @@ func guidanceWarning(s Spec, message, file string, err error) {
 	logger.Warn(message, "run", s.RunID, "role", s.Role, "file", file, "reason", err.Error())
 }
 
-func readSkills(s Spec, versions map[string]string) ([]Skill, map[string]skillSnapshot) {
+func readSkills(s Spec) ([]Skill, map[string]skillSnapshot) {
 	byName := make(map[string]skillSnapshot)
 	base, source, root, err := s.ContractPath(filepath.Join("roles", s.Role))
 	if err == nil && base != "" {
@@ -123,12 +114,6 @@ func readSkills(s Spec, versions map[string]string) ([]Skill, map[string]skillSn
 			guidanceWarning(s, "role skill skipped", dir, err)
 		}
 	}
-	if s.AssetHome != "" {
-		readSkillDirectory(s, filepath.Join(s.AssetHome, "skills", s.Role), "home", "", byName)
-	}
-	if s.Role == "implementer" && s.AssetRoot != "" {
-		readCandidateSkills(s, byName, versions)
-	}
 	skills := make([]Skill, 0, len(byName))
 	for _, skill := range byName {
 		skills = append(skills, skill.Skill)
@@ -138,12 +123,6 @@ func readSkills(s Spec, versions map[string]string) ([]Skill, map[string]skillSn
 }
 
 func readSkillDirectory(s Spec, dir, source, root string, byName map[string]skillSnapshot) {
-	if source == "home" {
-		if err := InspectAssetPath(dir); err != nil {
-			guidanceWarning(s, "role skill skipped", dir, err)
-			return
-		}
-	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
@@ -156,16 +135,9 @@ func readSkillDirectory(s Spec, dir, source, root string, byName map[string]skil
 			continue
 		}
 		file := filepath.Join(dir, entry.Name())
-		if source == "home" {
-			err = InspectAssetPath(file)
-		}
-		var skill Skill
-		if err == nil {
-			skill, err = readSelectedSkill(s, source, root, file)
-		}
+		skill, err := readSelectedSkill(s, source, root, file)
 		if err != nil {
 			guidanceWarning(s, "role skill skipped", file, err)
-			err = nil
 			continue
 		}
 		if _, exists := byName[skill.Name]; !exists {
@@ -174,75 +146,11 @@ func readSkillDirectory(s Spec, dir, source, root string, byName map[string]skil
 	}
 }
 
-func readCandidateSkills(s Spec, byName map[string]skillSnapshot, versions map[string]string) {
-	dir := filepath.Join(s.AssetRoot, "skills", s.Role)
-	if err := InspectAssetPath(dir); err != nil {
-		guidanceWarning(s, "role skill skipped", dir, err)
-		return
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			guidanceWarning(s, "role skill skipped", dir, err)
-		}
-		return
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() || !skillNameValid(entry.Name()) {
-			continue
-		}
-		base := filepath.Join(dir, entry.Name())
-		version, recorded := versions[entry.Name()]
-		if versions != nil && !recorded {
-			continue
-		}
-		skill, err := readCandidateSkill(base, entry.Name(), version)
-		if err != nil {
-			guidanceWarning(s, "role skill skipped", base, err)
-			continue
-		}
-		if skill.Name != "" {
-			if _, exists := byName[skill.Name]; !exists {
-				byName[skill.Name] = skill
-			}
-		}
-	}
-}
-
-func readCandidateSkill(base, name, version string) (skillSnapshot, error) {
-	versions, err := assetVersions(base)
-	if err != nil || len(versions) == 0 {
-		return skillSnapshot{}, err
-	}
-	if version == "" && len(versions) == 1 {
-		version = versions[0]
-	}
-	if !slices.Contains(versions, version) {
-		return skillSnapshot{}, errors.New("recorded skill candidate is unavailable")
-	}
-	file := filepath.Join(base, version, name+".md")
-	if err := InspectAssetPath(file); err != nil {
-		return skillSnapshot{}, err
-	}
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return skillSnapshot{}, err
-	}
-	if assetDigest(map[string][]byte{name + ".md": data}) != version {
-		return skillSnapshot{}, errors.New("candidate digest mismatch")
-	}
-	skill, err := parseSkill(name, data)
-	return skillSnapshot{Skill: skill, Source: "candidate", Digest: version}, err
-}
-
 func readSelectedSkill(s Spec, source, root, file string) (Skill, error) {
 	if source == "arm" || source == "project" {
 		if _, err := projectContractPath(root, filepath.Join("roles", s.Role, "skills", filepath.Base(file))); err != nil {
 			return Skill{}, err
 		}
-	}
-	if source == "home" {
-		return readSkillWith(file, fileio.ReadFile)
 	}
 	return readSkill(file)
 }
@@ -252,15 +160,11 @@ func skillNameValid(name string) bool {
 }
 
 func readSkill(file string) (Skill, error) {
-	return readSkillWith(file, os.ReadFile)
-}
-
-func readSkillWith(file string, read func(string) ([]byte, error)) (Skill, error) {
 	name := strings.TrimSuffix(filepath.Base(file), ".md")
 	if !skillNameValid(name) {
 		return Skill{}, errors.New("invalid skill name")
 	}
-	data, err := read(file)
+	data, err := os.ReadFile(file)
 	if err != nil {
 		return Skill{}, err
 	}

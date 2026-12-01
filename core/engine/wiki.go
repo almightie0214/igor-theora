@@ -18,6 +18,26 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+// Persist before done so initialization can finish the Task without losing its request.
+func (e *Engine) requestWiki(ctx context.Context, task graph.Task) error {
+	if task.Status == graph.Done {
+		return nil
+	}
+	tasks, err := e.deps.Store.Tasks(ctx, task.GoalID)
+	if err != nil {
+		return err
+	}
+	for _, other := range tasks {
+		if other.ID != task.ID && other.Status != graph.Done {
+			return nil
+		}
+	}
+	if err := e.deps.Store.RequestWiki(ctx, task.GoalID); err != nil {
+		return err
+	}
+	return nil
+}
+
 func wikiRef() graph.TaskRef { return graph.TaskRef{GoalID: store.WikiGoal, ID: store.WikiTask} }
 func (e *Engine) wikiTree() string {
 	return filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "wiki")

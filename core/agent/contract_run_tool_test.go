@@ -244,32 +244,17 @@ func checkRunOtherCallers(t *testing.T, argv []string) {
 		t.Fatalf("shared policy changed for %q: %v", argv, err)
 	}
 	calls := 0
-	var options []gate.Options
 	executor := &scriptedExecutor{run: func(_ context.Context, _ string, got []string, opts gate.Options) (gate.CommandResult, error) {
 		calls++
-		options = append(options, opts)
 		if !reflect.DeepEqual(got, argv) {
 			t.Errorf("argv changed: %q", got)
 		}
 		return gate.CommandResult{}, nil
 	}}
-	s := Spec{Role: "checker", RunAllow: [][]string{argv}, executor: executor}
-	out, denied := runTool(context.Background(), s, argv, "checker")
-	if denied || out != "\n[exit 0]" || calls != 1 {
-		t.Fatalf("checker: out=%q denied=%t calls=%d", out, denied, calls)
-	}
-	// A landing-check command keeps no time limit; only the checker's own stop ends it.
-	if options[0].Timeout != 0 || options[0].IdleTimeout != 0 {
-		t.Fatalf("checker run gained a limit: %+v", options[0])
-	}
-	s.RunAllow = nil
-	if _, denied := runTool(context.Background(), s, argv, "checker-denied"); !denied || calls != 1 {
-		t.Fatalf("checker run_allow changed: denied=%t calls=%d", denied, calls)
-	}
 	a := &Assistant{ProjectDir: t.TempDir(), Policy: AssistantPolicy{Mode: "unrestricted", Rules: []AssistantRule{{Kind: "run", Target: argv, Action: "allow"}}}}
 	l := &loop{spec: Spec{Role: "designer", executor: executor, Assistant: a}}
 	out, err := l.assistantRun(context.Background(), toolArguments{Argv: argv}, "assistant")
-	if err != nil || out != "\n[exit 0]" || calls != 2 {
+	if err != nil || out != "\n[exit 0]" || calls != 1 {
 		t.Fatalf("assistant: out=%q err=%v calls=%d", out, err, calls)
 	}
 }

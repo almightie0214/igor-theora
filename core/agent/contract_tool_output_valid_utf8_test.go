@@ -45,7 +45,7 @@ func checkUTF8OutputPages(t *testing.T) {
 
 func checkUTF8RunOutput(t *testing.T) {
 	rawBytes := strings.Repeat("A", toolOutputLimit-64) + strings.Repeat("\xffA", 32) + "\xed\x95"
-	s := Spec{Role: "implementer", Worktree: t.TempDir(), OutputDir: t.TempDir(), RunAllow: [][]string{{"print"}},
+	s := Spec{Role: "implementer", Worktree: t.TempDir(), OutputDir: t.TempDir(),
 		executor: &scriptedExecutor{run: func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
 			return gate.CommandResult{Stdout: []byte(rawBytes), ExitCode: 7}, nil
 		}}}

@@ -23,7 +23,7 @@ func checkReservedNegativeSeedsAndFirstSeqOne(t *testing.T) {
 	ctx := context.Background()
 	assertReservedSeq(t, s)
 	designError(t, func() error {
-		_, err := s.StartCheckRun(ctx, Run{StartedAt: time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)})
+		_, err := s.StartWikiRun(ctx, Run{StartedAt: time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)})
 		return err
 	}(), nil)
 	designError(t, func() error {

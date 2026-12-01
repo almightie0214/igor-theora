@@ -53,7 +53,6 @@ func validateRoles(roles Roles) error {
 		{"implementer", roles.Implementer},
 		{"reviewer", roles.Reviewer},
 		{"retro", roles.Retro},
-		{"checker", roles.Checker},
 		{"librarian", roles.Librarian},
 	} {
 		if err := validateRoleList(entry.name, entry.role); err != nil {

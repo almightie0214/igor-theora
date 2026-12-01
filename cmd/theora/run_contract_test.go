@@ -29,37 +29,37 @@ func TestRoleConfiguration(t *testing.T) {
 	t.Run("comparison arms without accounts", roleCompareAccounts)
 	for _, raw := range []string{
 		`{}`,
-		`{"roles":{"checker":[{"provider":"hive","model":"check-model","effort":"high"},{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}]}}`,
+		`{"roles":{"librarian":[{"provider":"hive","model":"wiki-model","effort":"high"},{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}]}}`,
 	} {
 		cfg, err := config.Parse(filepath.Join(t.TempDir(), "theora.json"), []byte(raw))
 		designOK(t, err)
 		roles, err := runRoles(context.Background(), cfg.Roles, cfg.Models, map[string]bool{"hive": true, "codex": true}, func(provider string) (map[string]int, error) {
 			if provider == "hive" {
-				return map[string]int{"check-model": 50000}, nil
+				return map[string]int{"wiki-model": 50000}, nil
 			}
 			return nil, nil
 		}, quietLogger())
 		designOK(t, err)
 		want := engine.Role{}
-		if cfg.Roles.Checker.Provider != "" {
-			want = engine.Role{Provider: "hive", Model: "check-model", Effort: "high", ContextTokens: 50000,
+		if cfg.Roles.Librarian.Provider != "" {
+			want = engine.Role{Provider: "hive", Model: "wiki-model", Effort: "high", ContextTokens: 50000,
 				Fallback: []codex.Target{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "low", ContextTokens: 1050000}}}
 		}
-		if !reflect.DeepEqual(roles.Checker, want) {
-			t.Fatalf("checker = %+v; want %+v", roles.Checker, want)
+		if !reflect.DeepEqual(roles.Librarian, want) {
+			t.Fatalf("librarian = %+v; want %+v", roles.Librarian, want)
 		}
 	}
 	t.Run("contract source", func(t *testing.T) {
 		project := t.TempDir()
-		writeTestFile(t, filepath.Join(project, ".theora", "roles", "checker", "agent.md"), "project checker")
+		writeTestFile(t, filepath.Join(project, ".theora", "roles", "librarian", "agent.md"), "project librarian")
 		harness := filepath.Join(t.TempDir(), "AGENTS.md")
 		writeTestFile(t, harness, "harness")
 		var logs bytes.Buffer
 		designOK(t, logContractSources(config.Project{Path: project, RoleContracts: config.DefaultRoles(project), HarnessContract: harness}, slog.New(slog.NewJSONHandler(&logs, nil))))
 		var record map[string]any
 		designOK(t, json.Unmarshal(logs.Bytes(), &record))
-		if record["checker"] != "project" {
-			t.Fatalf("checker contract source = %v", record)
+		if record["librarian"] != "project" {
+			t.Fatalf("librarian contract source = %v", record)
 		}
 	})
 }

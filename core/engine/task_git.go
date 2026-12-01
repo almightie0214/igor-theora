@@ -36,7 +36,7 @@ func (e *Engine) acceptCaptureHead(ctx context.Context, a *attemptState, head st
 	if err != nil {
 		return err
 	}
-	if prior == "" && same && a.assetDigest == "" {
+	if prior == "" && same {
 		allowed, err := e.unchangedGoalFix(ctx, a)
 		if err != nil {
 			return err

@@ -139,16 +139,16 @@ func (q *reviewGuardFixture) start(_ context.Context, dir string, argv []string,
 		return nil, errors.New("serve started outside review worktree")
 	}
 	_, _ = io.WriteString(out, "serve ready\n")
-	return &reviewGuardProcess{checkServer: checkServer{done: make(chan struct{}), server: server}, stopped: q.stopped}, nil
+	return &reviewGuardProcess{browserTestProcess: browserTestProcess{done: make(chan struct{}), server: server}, stopped: q.stopped}, nil
 }
 
 type reviewGuardProcess struct {
-	checkServer
+	browserTestProcess
 	stopped chan struct{}
 }
 
 func (p *reviewGuardProcess) Stop() error {
-	err := p.checkServer.Stop()
+	err := p.browserTestProcess.Stop()
 	close(p.stopped)
 	return err
 }

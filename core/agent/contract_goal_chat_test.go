@@ -21,7 +21,7 @@ func TestGoalChatTool(t *testing.T) {
 }
 
 func checkGoalChatVisibility(t *testing.T) {
-	for _, role := range []string{"implementer", "reviewer", "advisor", "cause", "designer", "retro", "checker", "librarian"} {
+	for _, role := range []string{"implementer", "reviewer", "advisor", "cause", "designer", "retro", "librarian"} {
 		for _, enabled := range []bool{false, true} {
 			s := Spec{Role: role}
 			if enabled {

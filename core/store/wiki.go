@@ -13,6 +13,32 @@ func (s *Store) StartWikiRun(ctx context.Context, run Run) (int64, error) {
 	return s.startSideRun(ctx, run)
 }
 
+func (s *Store) startSideRun(ctx context.Context, run Run) (id int64, err error) {
+	if err := checkSideRunStart(run); err != nil {
+		return 0, err
+	}
+	result, err := s.db.ExecContext(ctx, `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at,worktree,base_commit,candidate_commit,merged_commit,parent_run)
+ VALUES(?,?,?,?,?,'running',?,NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,0))`, run.GoalID, run.TaskID, run.Attempt, run.Round, run.Stage, timestamp(run.StartedAt), run.Worktree, run.BaseCommit, run.CandidateCommit, run.MergedCommit, run.ParentRun)
+	if err != nil {
+		return 0, fmt.Errorf("start %s run: %w", run.Stage, err)
+	}
+	id, err = result.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("read %s run id: %w", run.Stage, err)
+	}
+	return id, nil
+}
+
+func checkSideRunStart(run Run) error {
+	if run.ID != 0 || run.Failure != "" || !run.FinishedAt.IsZero() || run.Result != "" || run.Progress != "" || run.Model != "" {
+		return fmt.Errorf("start %s run requires empty output fields", run.Stage)
+	}
+	if (run.Status != "" && run.Status != "running") || run.StartedAt.IsZero() {
+		return fmt.Errorf("start %s run requires running status and a nonzero start time", run.Stage)
+	}
+	return checkRunStage(run)
+}
+
 func (s *Store) RequestWiki(ctx context.Context, goal string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE goals
  SET wiki_request=(SELECT COALESCE(MAX(wiki_request),0)+1 FROM goals)

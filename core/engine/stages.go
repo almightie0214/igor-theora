@@ -122,7 +122,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		if a.stage != "design_review" {
 			spec.ReviewScope = reviewScope(a.task.Allowed, a.reviewFiles)
 		}
-		reviewAssetSpec(a, &spec)
+		reviewGoalEvidence(a, &spec)
 		if spec.Prior != nil && a.packet.Decisions != "" {
 			spec.RoundMessage += fmt.Sprintf("\n# Decisions\n\n현재 attempt: %d. 다른 attempt의 기록은 이력이다.\n\n%s", a.task.Attempt, a.packet.Decisions)
 		}
@@ -130,13 +130,12 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		if role == "implementer" {
 			e.bindTaskInputs(&spec, a.runID)
 			e.bindRunChecks(&spec, a.task, a.worktree, a.base, a.runID, a.runID, false)
-			e.bindAssets(ctx, &spec, a, 0)
 			e.bindDecision(&spec, a, a.runID, false)
 			e.bindLanes(&spec, a, s)
 			spec.Lessons = a.lessons
 			fillAllowed(&spec, a.task.Allowed)
 			spec.SubmitNotice = func(ctx context.Context, submit agent.Submit) (string, error) { return e.submitNotice(ctx, a, submit) }
-			implementAssetSpec(a, &spec)
+			implementGoalEvidence(a, &spec)
 		}
 		spec.Prior, spec.RoundMessage, spec.PriorTarget = a.conversation, a.feedback, a.priorTarget
 	}
@@ -171,7 +170,7 @@ func reviewScope(allowed, files []string) func(string) (bool, error) {
 
 func agentModel(s Settings, role string) Role {
 	model := s.Roles.Implementer
-	if selected, ok := (map[string]Role{"advisor": s.Roles.Reviewer, "cause": s.Roles.Reviewer, "reviewer": s.Roles.Reviewer, "retro": s.Roles.Retro, "checker": s.Roles.Checker, "librarian": s.Roles.Librarian})[role]; ok {
+	if selected, ok := (map[string]Role{"advisor": s.Roles.Reviewer, "cause": s.Roles.Reviewer, "reviewer": s.Roles.Reviewer, "retro": s.Roles.Retro, "librarian": s.Roles.Librarian})[role]; ok {
 		model = selected
 	}
 	return model
@@ -412,9 +411,6 @@ func (events *gateEvents) observe(p gate.Progress) {
 }
 
 func (e *Engine) reviewPacket(ctx context.Context, a *attemptState) error {
-	if _, err := e.reviewAssetSnapshot(a); err != nil {
-		return err
-	}
 	stat, err := e.deps.Git.DiffStat(ctx, a.base, a.candidate)
 	if err != nil {
 		return err
@@ -427,7 +423,6 @@ func (e *Engine) reviewPacket(ctx context.Context, a *attemptState) error {
 	if err := e.reviewDecisions(ctx, a); err != nil {
 		return err
 	}
-	a.packet.AssetManifest = a.assetManifest
 	a.packet.CandidateCommit, a.packet.DiffStat = a.candidate, string(stat)
 	a.packet.ChecksSummary, a.packet.ImplementerSummary = checkSummary(a.checks), a.submit.Summary
 	a.packet.ImplementerChecks, a.diffBases, err = e.implementerChecks(ctx, a)
@@ -464,9 +459,6 @@ func (e *Engine) review(ctx context.Context, a *attemptState) error {
 	}
 	if result.Review == nil {
 		return &agent.RunError{Failure: string(graph.NoSubmit)}
-	}
-	if _, err := e.reviewAssetSnapshot(a); err != nil {
-		return err
 	}
 	a.findings = result.Review.Findings
 	if result.Review.Verdict == "changes_requested" {

@@ -257,16 +257,16 @@ it('reflects measure and clear results immediately on the role row window and ef
 
 it('shows one model picker row per empty required role and setting implementer does not fill reviewer', async () => {
   const data = initial();
-  data.roles = { implementer: [], reviewer: [], retro: [], checker: [], librarian: [] };
+  data.roles = { implementer: [], reviewer: [], retro: [], librarian: [] };
   const f = await mount(data), user = userEvent.setup();
   const triggers = within(roles()).getAllByRole('button', { name: '모델 선택 모델' });
-  expect(triggers).toHaveLength(5);
+  expect(triggers).toHaveLength(4);
 
   await user.click(triggers[0]);
   await user.click(await screen.findByRole('option', { name: 'sol' }));
   await flush(f);
   expect(f.posts().filter(call => call.path === '/settings/roles').map(call => call.body.role)).toEqual(['implementer']);
-  expect(within(roles()).getAllByRole('button', { name: '모델 선택 모델' })).toHaveLength(4);
+  expect(within(roles()).getAllByRole('button', { name: '모델 선택 모델' })).toHaveLength(3);
   expect(within(roleRow('sol')).getByRole('button', { name: 'sol 모델' })).toBeTruthy();
 });
 

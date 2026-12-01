@@ -14,6 +14,11 @@ import (
 
 const DesignGoal = "-1"
 const DesignTask = "-1"
+
+// Schema reservation retained until the schema cleanup.
+const CheckGoal = "-4"
+const CheckTask = "-4"
+
 const reservedGoals = "('-1','-2','-3','-4','-5')"
 
 // ReservedGoal reports whether id is an internal non-user Goal key.

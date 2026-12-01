@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -20,10 +19,7 @@ func (l *loop) cliContext() *codex.CLIContext {
 			}
 		}
 	}
-	paths := map[string]string{"{tmp}": l.spec.TempDir, "{assets}": l.spec.AssetRoot}
-	if l.spec.AssetHome != "" {
-		paths["{tools}"] = filepath.Join(l.spec.AssetHome, "tools")
-	}
+	paths := map[string]string{"{tmp}": l.spec.TempDir}
 	return &codex.CLIContext{Dir: dir, Paths: paths, IdleTimeout: l.spec.RunIdleTimeout, Tool: l.cliTool}
 }
 

@@ -30,8 +30,7 @@ type attemptState struct {
 	designPrior                               *designContinuation
 	compareErr                                error
 	worktree, branch, base, candidate, merged string
-	assetManifest, assetRoot, assetDigest     string
-	goalAssetText, reviewAssetRoot            string
+	goalEvidence                              string
 	round                                     int
 	packet                                    agent.PacketInput
 	conversation                              *agent.Conversation
@@ -359,10 +358,6 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 	if err != nil {
 		return err
 	}
-	data, err = assetStageResult(data, a)
-	if err != nil {
-		return err
-	}
 	status, kind := "succeeded", graph.Failure("")
 	if cause != nil {
 		status, kind = "failed", failure(cause)
@@ -574,4 +569,8 @@ func (e *Engine) finish(ctx context.Context, a *attemptState) error {
 	defer cancel()
 	e.dropPriorGate(a.task)
 	return errors.Join(os.RemoveAll(e.attemptOutputs(a.task, a.task.Attempt)), e.removeTaskTree(cleanup, a.worktree, a.branch), e.removeTaskWebCache(a.task.GoalID, a.task.ID))
+}
+
+func stageRecordsError(kind graph.Failure) bool {
+	return kind == graph.InternalError || kind == graph.ContextOverflow
 }

@@ -124,9 +124,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "cause", "advisor", "designer", "retro", "checker", "librarian":
+	case "implementer", "reviewer", "cause", "advisor", "designer", "retro", "librarian":
 	default:
-		return s, errors.New("role must be implementer, reviewer, cause, advisor, designer, retro, checker, or librarian")
+		return s, errors.New("role must be implementer, reviewer, cause, advisor, designer, retro, or librarian")
 	}
 	if s.Role == "advisor" {
 		if err := validateAdviceRequest(s.AdviceRequest); err != nil {
@@ -177,8 +177,6 @@ func toolGuidance(s Spec) string {
 	switch s.Role {
 	case "retro":
 		return retroToolInstructions
-	case "checker":
-		return checkerToolInstructions
 	case "librarian":
 		return librarianToolInstructions
 	case "implementer", "reviewer", "cause", "designer":
@@ -365,7 +363,7 @@ func (l *loop) finishTools() string {
 	}
 	names := map[string]string{
 		"implementer": "`submit`", "reviewer": "`submit_review`", "cause": "`submit_cause`",
-		"retro": "`submit_cards`", "checker": "`submit_check`", "librarian": "`submit_wiki`", "designer": "`reply`", "advisor": "`submit_advice`"}
+		"retro": "`submit_cards`", "librarian": "`submit_wiki`", "designer": "`reply`", "advisor": "`submit_advice`"}
 	if name := names[l.spec.Role]; name != "" {
 		return name
 	}
@@ -490,8 +488,6 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 			return l.digestCall(call)
 		}
 		return l.retroCall(call)
-	case "checker":
-		return l.checkCall(call)
 	case "librarian":
 		return l.wikiCall(call)
 	case "designer":

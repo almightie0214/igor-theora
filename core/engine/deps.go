@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"net"
 	"time"
@@ -53,15 +52,11 @@ type Deps struct {
 	// BinaryPath is the entry path fixed by the parent at process startup.
 	BinaryPath string
 	// Nil means BinaryRevision and gate.RunCommand.
-	Revision        func() string
-	BuildCommand    func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
-	ApprovedCommand func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
-	Screenshot      func(context.Context, string, string, int, int) error
-	Listen          func(network, address string) (net.Listener, error)
-	DialContext     func(ctx context.Context, network, address string) (net.Conn, error)
-	// Tests replace process launch; production uses gate.Start.
-	startCheckProcess func(context.Context, string, []string, map[string]string, io.Writer) (checkProcess, error)
-	startMCPCommand   func(context.Context, []string, []string) (io.WriteCloser, io.ReadCloser, func() error, error)
+	Revision          func() string
+	BuildCommand      func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
+	ApprovedCommand   func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
+	Listen            func(network, address string) (net.Listener, error)
+	DialContext       func(ctx context.Context, network, address string) (net.Conn, error)
 	startBrowserServe agent.BrowserLaunch
 	// AfterTick observes completed ticks; it does not participate in scheduling.
 	AfterTick    func()

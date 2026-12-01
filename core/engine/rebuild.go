@@ -114,7 +114,7 @@ func (e *Engine) switchWaits(ctx context.Context) ([]workState, error) {
 		waits = append(waits, workState{Stage: "build"})
 	}
 	for _, work := range e.background() {
-		if work.Stage != "curate" && work.Stage != "check" {
+		if work.Stage != "curate" {
 			waits = append(waits, work)
 		}
 	}
@@ -144,9 +144,6 @@ func (e *Engine) switchWaits(ctx context.Context) ([]workState, error) {
 func (e *Engine) CancelSwitch() {
 	e.stopping = true
 	e.closeChats()
-	if e.check != nil {
-		e.check.cancel()
-	}
 	for _, j := range e.active {
 		j.mu.Lock()
 		j.switching = true

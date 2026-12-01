@@ -184,7 +184,6 @@ func checkGoalChatRoleExposure(t *testing.T) {
 		{name: "cause", role: "cause", stage: "review", want: false},
 		{name: "design-review", role: "reviewer", stage: "design_review", want: false},
 		{name: "done-task", role: "reviewer", stage: "grade", done: true, want: false},
-		{name: "checker", role: "checker", stage: "check", want: false},
 		{name: "retro", role: "retro", stage: "retro", want: false},
 		{name: "curate", role: "retro", stage: "curate", want: false},
 		{name: "librarian", role: "librarian", stage: "wiki", want: false},

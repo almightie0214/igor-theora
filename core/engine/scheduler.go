@@ -47,9 +47,6 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 	if err := e.prunePriorGates(ctx); err != nil {
 		return err
 	}
-	if err := e.publishAssets(ctx); err != nil {
-		return err
-	}
 	return e.schedule(ctx)
 }
 
@@ -128,7 +125,7 @@ func (e *Engine) admit(ctx context.Context) error {
 
 // Admits the non-Task roles before the Task occupancy snapshot.
 func (e *Engine) startAncillary(ctx context.Context) error {
-	for _, start := range []func(context.Context) error{e.startRetro, e.startCheck, e.startGrade} {
+	for _, start := range []func(context.Context) error{e.startRetro, e.startGrade} {
 		if e.pendingSwitch() {
 			return nil
 		}
@@ -348,18 +345,7 @@ func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result out
 		return e.applyAnswerWait(ctx, task)
 	}
 	if result.event.Kind == graph.AttemptMerged || result.event.Kind == graph.ReviewPassed {
-		stage := "merge"
-		if result.event.Kind == graph.ReviewPassed {
-			stage = "review"
-		}
-		run, err := e.deps.Store.LastRun(ctx, ref(task), stage)
-		if err != nil {
-			return err
-		}
-		if err := e.requestCheck(ctx, task, run.ID, result.event.Commit); err != nil {
-			return err
-		}
-		if err := e.requestAssets(ctx, task, run.ID, result.event.Commit); err != nil {
+		if err := e.requestWiki(ctx, task); err != nil {
 			return err
 		}
 	}

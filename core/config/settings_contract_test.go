@@ -290,12 +290,12 @@ func checkFoldedUpdates(t *testing.T) {
 				return err
 			},
 			func(c Config) bool { return c.Roles.Implementer.Model == "second" && c.Roles.Reviewer.Model == "new" }},
-		{"role off", "roles", `{"roles":{"implementer":{"provider":"codex","model":"first","effort":"high"},"checker":{"provider":"codex","model":"assist","effort":"high"},"checKer":{"provider":"codex","model":"other","effort":"high"}}}`, "checker", []string{"implementer"},
+		{"role off", "roles", `{"roles":{"implementer":{"provider":"codex","model":"first","effort":"high"},"librarian":{"provider":"codex","model":"assist","effort":"high"},"LIBRARIAN":{"provider":"codex","model":"other","effort":"high"}}}`, "librarian", []string{"implementer"},
 			func(path string, c Config) error {
-				_, err := SaveRole(path, "checker", c.Roles.Checker.Entries(), nil, nil)
+				_, err := SaveRole(path, "librarian", c.Roles.Librarian.Entries(), nil, nil)
 				return err
 			},
-			func(c Config) bool { return rolesEqual(c.Roles.Checker, Role{}) }},
+			func(c Config) bool { return rolesEqual(c.Roles.Librarian, Role{}) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "theora.json")
@@ -405,10 +405,11 @@ func checkRemovedRoleKey(t *testing.T) {
 	shared := configHome(t)
 	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 	writeSettingsFile(t, path, `{"project":{"branch":"main"}}`)
-	roles := `"implementer":` + listJSON + `,"reviewer":{"provider":"codex","model":"chosen","effort":"high","service_tier":"priority"},"checker":{"provider":"codex","model":"chosen","effort":"low"}`
+	roles := `"implementer":` + listJSON + `,"reviewer":{"provider":"codex","model":"chosen","effort":"high","service_tier":"priority"},"librarian":{"provider":"codex","model":"chosen","effort":"low"}`
 	for _, entry := range []struct{ name, value string }{
 		{"briefer", `{"provider":"codex","model":"old","effort":"high"}`},
 		{"maestro", `{"provider":"codex","model":"old","effort":"high"}`},
+		{"checker", `{"provider":"codex","model":"old","effort":"high"}`},
 	} {
 		value := entry.value
 		data := []byte(`{"roles":{` + roles + `,"` + entry.name + `":` + value + `},"limits":{"no_progress_window":7}}`)

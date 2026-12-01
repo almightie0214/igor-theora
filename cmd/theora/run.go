@@ -287,14 +287,7 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 		Embedder: liveEmbedder{dir: secretsDir(), settings: cfg.Retrieval},
 		Store:    s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
 		MeasureDuplicates: measureDuplicates,
-		Screenshot: func(ctx context.Context, url, png string, width, height int) error {
-			browser := uicheckBrowser()
-			if browser == "" {
-				return errors.New("no headless browser")
-			}
-			return uicheckCapture(ctx, browser, url, png, width, height)
-		},
-		Limits: engineLimits(cfg), RunIdleTimeout: time.Duration(cfg.Tools.RunIdleTimeout),
+		Limits:            engineLimits(cfg), RunIdleTimeout: time.Duration(cfg.Tools.RunIdleTimeout),
 		Roles: roles, Retro: cfg.Retro,
 		TaskChatDefaults: func(ctx context.Context) (string, string, error) {
 			return taskChatDefaults(cfg.Project.Path)
@@ -314,7 +307,7 @@ func logContractSources(project config.Project, logger *slog.Logger) error {
 		return err
 	}
 	attrs := []any{"harness_file", file}
-	for _, name := range []string{"harness", "implementer", "reviewer", "designer", "retro", "checker", "librarian"} {
+	for _, name := range []string{"harness", "implementer", "reviewer", "designer", "retro", "librarian"} {
 		attrs = append(attrs, name, sources[name])
 	}
 	if source := sources["project_rules"]; source != "" {
@@ -359,7 +352,7 @@ func runRoles(ctx context.Context, roles config.Roles, models config.Models, ava
 		name string
 		role config.Role
 		dest *engine.Role
-	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"retro", roles.Retro, &result.Retro}, {"checker", roles.Checker, &result.Checker}, {"librarian", roles.Librarian, &result.Librarian}} {
+	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"retro", roles.Retro, &result.Retro}, {"librarian", roles.Librarian, &result.Librarian}} {
 		if entry.role.Provider == "" {
 			continue
 		}

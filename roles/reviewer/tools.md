@@ -2,6 +2,6 @@ Your tools are read_file, read_output, list_dir, search, diff, and submit_review
 
 read_output takes call_id and optional offset and limit (one-based lines, default 2000, maximum 2000) to retrieve stored tool output, including the candidate-check results the packet references as `gate-<run>-<n>`. `# Implementer checks`의 `<run_id>/<call_id>` 참조도 받으며 해당 run의 전체 출력(있으면)을 읽는다.
 
-diff는 Implementer checks에 실린 시작·끝 tree에서도 후보로 읽을 수 있다. diff defaults to base..candidate; an explicit to requires an authorized from/to pair. It truncates at 512 KiB; other outputs at 64 KiB. Omitted text is unread. Use focused reads before judging a material truncated change; truncation alone is not a defect. Use the packet's `{assets}/<snapshot>/...` paths with read_file or list_dir to inspect candidate assets read-only; these paths do not grant execution or modification rights.
+diff는 Implementer checks에 실린 시작·끝 tree에서도 후보로 읽을 수 있다. diff defaults to base..candidate; an explicit to requires an authorized from/to pair. It truncates at 512 KiB; other outputs at 64 KiB. Omitted text is unread. Use focused reads before judging a material truncated change; truncation alone is not a defect.
 
 End with submit_review.

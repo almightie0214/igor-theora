@@ -447,7 +447,7 @@ func checkCLIGoalDir(t *testing.T, original bool) {
 		if err != nil {
 			return nil, err
 		}
-		return &checkServer{done: make(chan struct{}), server: server}, nil
+		return &browserTestProcess{done: make(chan struct{}), server: server}, nil
 	}
 	requests := make(chan codex.Request, 1)
 	f.provider.set("T-3/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {

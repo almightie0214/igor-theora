@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -146,11 +145,11 @@ func checkGoalReviewIndex80Tasks(t *testing.T) {
 	assert80TaskIndexPacket(t, f, fixReviewPacket, ranges, "reviewer", true)
 	assert80TaskIndexPacket(t, f, implRound1.Items[0].Text, ranges, "implementer", true)
 	assertNoRoundEvidenceDuplication(t, implRound1, implRound2)
-	// Confirm reviewAssetSpec itself never duplicates evidence onto RoundMessage even with Prior set.
+	// Confirm reviewGoalEvidence itself never duplicates evidence onto RoundMessage even with Prior set.
 	probe := agent.Spec{Packet: "base", RoundMessage: "# Round 2\n", Prior: &agent.Conversation{}}
-	reviewAssetSpec(&attemptState{goalAssetText: "\n# Goal review evidence\nindex"}, &probe)
+	reviewGoalEvidence(&attemptState{goalEvidence: "\n# Goal review evidence\nindex"}, &probe)
 	if strings.Contains(probe.RoundMessage, "# Goal review evidence") || strings.Contains(probe.Packet, "# Goal review evidence") {
-		t.Fatalf("reviewAssetSpec duplicated evidence on prior conversation: packet=%q round=%q", probe.Packet, probe.RoundMessage)
+		t.Fatalf("reviewGoalEvidence duplicated evidence on prior conversation: packet=%q round=%q", probe.Packet, probe.RoundMessage)
 	}
 }
 
@@ -320,13 +319,8 @@ func buildGoalReviewSpecForTest(t *testing.T, f *fixture) (*attemptState, agent.
 		t.Fatal(err)
 	}
 	a := &attemptState{task: reviewTask, stage: "goal_review", goalMerges: merges}
-	assets, assetRoot, err := f.e.goalReviewAssets(f.ctx, a)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.assetRoot = assetRoot
 	spec := f.e.agentSpec(f.ctx, a, "reviewer")
-	spec.Packet, spec.DiffRanges, spec.OutputDir, spec.Worktree, spec.Sink = packet+assets, goalMergeRanges(merges), "", "", nil
+	spec.Packet, spec.DiffRanges, spec.OutputDir, spec.Worktree, spec.Sink = packet, goalMergeRanges(merges), "", "", nil
 	return a, spec
 }
 
@@ -539,46 +533,8 @@ func runImplementerCompactionCheck(t *testing.T, f *fixture, a *attemptState, sp
 	}
 }
 
-func seedCapturedTaskAsset(t *testing.T, f *fixture, taskID string) {
-	t.Helper()
-	base := filepath.Join(f.dir, ".theora", "agent-assets", "G-1", taskID, "a1")
-	rel := "skills/implementer/fixture-only/SKILL.md"
-	body := []byte("---\nname: fixture-only\ndescription: fixture\n---\nbody\n")
-	if err := os.MkdirAll(filepath.Dir(filepath.Join(base, filepath.FromSlash(rel))), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(base, filepath.FromSlash(rel)), body, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	fileSum := fmt.Sprintf("%x", sha256.Sum256(body))
-	manifest, err := json.Marshal([]reviewAsset{{
-		Owner: "1", Kind: "skill", Role: "implementer", Name: "fixture-only", Digest: fileSum,
-		Files: []reviewAssetFile{{Path: "{assets}/" + rel, Digest: fileSum}},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest := fmt.Sprintf("%x", sha256.Sum256(manifest))
-	result, err := json.Marshal(map[string]string{
-		"asset_manifest": string(manifest),
-		"asset_root":     base,
-		"asset_digest":   digest,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	runID, err := f.db.StartRun(f.ctx, store.Run{GoalID: "G-1", TaskID: taskID, Attempt: 1, Round: 1, Stage: "capture", StartedAt: f.clock.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.FinishRun(f.ctx, runID, "succeeded", "", string(result), f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func checkGoalFixRestartImplementerGuide(t *testing.T) {
 	f, _ := seedIndexedGoalTasks(t, 2, func(int) bool { return false })
-	seedCapturedTaskAsset(t, f, "T-1")
 	f.provider.set("T-3/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return goalFileFindings("pkg01/a.go"), nil
 	})
@@ -610,7 +566,7 @@ func checkGoalFixRestartImplementerGuide(t *testing.T) {
 	f.provider.set("T-3/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		reviewCalls++
 		if reviewCalls == 1 {
-			requireText(t, req.Items[0].Text, "# Goal review evidence", "`diff` 도구", "# Asset manifest: T-1")
+			requireText(t, req.Items[0].Text, "# Goal review evidence", "`diff` 도구")
 			return rejectReview(1), nil
 		}
 		return passPacketReview(req), nil
@@ -624,7 +580,7 @@ func checkGoalFixRestartImplementerGuide(t *testing.T) {
 	})
 	designOK(t, f.e.rounds(f.ctx, resumed))
 	requireText(t, round2Packet, "# Goal review evidence", "`run` 도구", `["git","diff","<from>..<to>"]`)
-	for _, forbidden := range []string{"`diff` 도구", "# Asset manifest: T-1"} {
+	for _, forbidden := range []string{"`diff` 도구"} {
 		if strings.Contains(round2Packet, forbidden) {
 			t.Fatalf("round 2 implementer after capture restart inherited reviewer evidence %q", forbidden)
 		}
@@ -709,9 +665,6 @@ func checkGoalReviewIndexPerformance(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &attemptState{task: reviewTask, goalMerges: merges}
-	if _, _, err := f.e.goalReviewAssets(f.ctx, a); err != nil {
-		t.Fatal(err)
-	}
 	counts := readCounts()
 	if counts["decisions"] != 1 {
 		t.Fatalf("decisions table reads = %d for 20 tasks, want 1", counts["decisions"])
@@ -721,11 +674,11 @@ func checkGoalReviewIndexPerformance(t *testing.T) {
 	}
 	// Goal fix review reusing loaded goalMerges must make 0 additional ChangedFiles calls.
 	beforeFixGit := len(f.calls("ChangedFiles"))
-	if err := f.e.goalFixAssets(f.ctx, a); err != nil {
+	if err := f.e.goalFixReviewEvidence(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(f.calls("ChangedFiles")) - beforeFixGit; got != 0 {
-		t.Fatalf("goalFixAssets made %d extra ChangedFiles calls", got)
+		t.Fatalf("goalFixReviewEvidence made %d extra ChangedFiles calls", got)
 	}
 	if !strings.Contains(packet, "# Task index") {
 		t.Fatal("missing # Task index")

@@ -42,10 +42,6 @@ If you change a value asserted by existing tests (a string, CSS, message, or con
 
 Create executable temporary files, such as bulk-edit scripts, only under `{tmp}/`, never in the source tree. Delete them when finished.
 
-## Development assets
-
-Use `save_skill` (`role`, `name`, `description`, `body`) or `save_tool` (`name`, `description`, `files` of `path` and `content`) for reusable development assets, not product diff or direct home writes. Both save author-owned candidates without publishing. Read your own candidates via `{assets}`; list tools with `list_dir` on `{tools}` and use `{tools}/<name>/...` as an exact run argv argument. Independent review reads the fixed candidate manifest; only reviewed candidates are published after done. Keep one-off executable files in `{tmp}`.
-
 ## Required check evidence
 
 자기 확인에 쓸 필요한 검사는 `run`으로 돌리고 결과 끝줄의 엔진 참조(`<run_id>/<call_id>`)만 submit `tests_run`에 인용한다. 빈 목록도 가능하다. 같은 attempt의 자기 구현자 run(이전 round 포함)과 그 lane run의 실행만 인용할 수 있고, lane은 자기 run만 인용한다. 없는 참조는 tool_error로 거부되므로 같은 run에서 고친다. CLI 구현자도 인용할 검사는 Theora `run`으로 돌린다(native 명령은 인용 불가). summary에 명령·revision·출력을 다시 적지 않는다. 실행하지 않았거나 중단됐거나 출력이 없는 검사는 미확인이며, 필수 검사를 확인할 수 없으면 그 한계를 알린다. 제출 뒤 엔진은 후보에서 Task checks와 2a 회귀 검사를 실행하고 검토자에게 전달한다. 프로젝트 gate는 리뷰 PASS 뒤 실행된다. 필요한 원문은 `read_output`으로 읽는다. 착륙 뒤 운영 관찰은 미실행 항목과 담당을 별도로 보고한다.

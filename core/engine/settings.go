@@ -18,7 +18,7 @@ type Settings struct {
 }
 
 func validateSettings(s Settings) error {
-	for name, role := range map[string]Role{"implementer": s.Roles.Implementer, "reviewer": s.Roles.Reviewer, "retro": s.Roles.Retro, "checker": s.Roles.Checker, "librarian": s.Roles.Librarian} {
+	for name, role := range map[string]Role{"implementer": s.Roles.Implementer, "reviewer": s.Roles.Reviewer, "retro": s.Roles.Retro, "librarian": s.Roles.Librarian} {
 		if role.Model != "" && role.ContextTokens <= 0 {
 			return fmt.Errorf("engine role %s ContextTokens must be positive", name)
 		}

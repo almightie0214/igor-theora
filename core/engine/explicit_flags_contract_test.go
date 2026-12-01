@@ -3,8 +3,6 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -24,7 +22,7 @@ func bubbleExplicitGoalAndReviewFlags(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 
-	// GoalReview task with numeric ID (NOT "goal-review") runs full goal_review -> fix -> pass with goal_assets.
+	// GoalReview task with numeric ID (NOT "goal-review") runs full goal_review -> fix -> pass with Goal review evidence.
 	f := newFixture(t, nil, nil)
 	f.goalID = "G-2"
 	tasks := []graph.Task{
@@ -42,12 +40,10 @@ func bubbleExplicitGoalAndReviewFlags(t *testing.T) {
 	_, err = f.db.SelectExecution(f.ctx, store.ExecutionRequest{Scope: "goal", Action: "start", Target: "G-2", ExpectedGeneration: ctrl.Generation})
 	designOK(t, err)
 
-	// t1 saves a skill candidate so goalFixAssets builds a review asset root under T-3/reviews/.
 	f.provider.set("T-1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(
 				toolCall("write_file", map[string]any{"path": "t1.txt", "content": "one\n"}),
-				toolCall("save_skill", map[string]any{"role": "implementer", "name": "s1", "description": "desc", "body": "body"}),
 			), nil
 		}
 		return response(toolCall("submit", map[string]any{"summary": "t1 done", "tests_run": []string{}})), nil
@@ -86,15 +82,7 @@ func bubbleExplicitGoalAndReviewFlags(t *testing.T) {
 		t.Fatalf("goalReviewPacket used wrong ID: %s", reviewPacket)
 	}
 	if !strings.Contains(fixImplPacket, "# Goal review evidence") {
-		t.Fatalf("implementAssetSpec omitted Goal review evidence for GoalReview task; packet=%q", fixImplPacket)
-	}
-	reviewsDir := filepath.Join(f.dir, ".theora", "agent-assets", "G-2", "T-3", "reviews")
-	entries, err := os.ReadDir(reviewsDir)
-	if err != nil || len(entries) == 0 {
-		t.Fatalf("goalFixAssets did not write under T-3/reviews: err=%v entries=%v", err, entries)
-	}
-	if _, err := os.Stat(filepath.Join(f.dir, ".theora", "agent-assets", "G-2", "goal-review")); !os.IsNotExist(err) {
-		t.Fatalf("hardcoded goal-review asset path still created: %v", err)
+		t.Fatalf("implementGoalEvidence omitted Goal review evidence for GoalReview task; packet=%q", fixImplPacket)
 	}
 }
 

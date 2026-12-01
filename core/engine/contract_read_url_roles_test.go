@@ -27,7 +27,6 @@ func TestReadURLRoles(t *testing.T) {
 		done, noTask, blockedDir bool
 	}{
 		{name: "design-review", role: "reviewer", stage: "design_review"},
-		{name: "checker", role: "checker", stage: "check"},
 		{name: "retro", role: "retro", stage: "retro"},
 		{name: "librarian", role: "librarian", stage: "wiki"},
 		{name: "curate", role: "retro", stage: "curate"},

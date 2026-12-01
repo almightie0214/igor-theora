@@ -203,23 +203,6 @@ func TestGoalReview(t *testing.T) {
 	})
 }
 
-func TestLandingCheck(t *testing.T) {
-	checkLandingMCP(t)
-	checkInputs(t, []contractInput{
-		{"RequestBeforeCompletion", caseCheckRequestBeforeCompletion},
-		{"RequestConditions", caseCheckRequestConditions},
-		{"AlreadyDone", caseCheckAlreadyDone},
-		{"DefinitionReadFailure", caseCheckDefinitionReadFailure},
-		{"DefinitionAtMergedHead", caseCheckDefinitionAtMergedHead},
-		{"RunEvidence", caseCheckRunEvidence},
-		{"AppStart", caseCheckAppStart},
-		{"RunFailures", caseCheckRunFailures},
-		{"Reset", caseCheckReset},
-		{"LookAccess", caseCheckLookAccess},
-		{"Stop", caseCheckStop},
-	})
-}
-
 func TestGoalIssueCopy(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{

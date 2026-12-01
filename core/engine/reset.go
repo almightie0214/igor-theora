@@ -37,9 +37,6 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if err := os.RemoveAll(filepath.Join(e.deps.ProjectPath, ".theora", "browser")); err != nil {
 		e.deps.Logger.Warn("remove browser profiles", "error", err)
 	}
-	if err := e.resetAssetState(ctx); err != nil {
-		return err
-	}
 	if err := e.resetSideRuns(ctx); err != nil {
 		return err
 	}
@@ -92,7 +89,7 @@ func (e *Engine) interruptPausedComparisons(ctx context.Context) error {
 
 // Slot-free runs need initialization independently of running Task attempts.
 func (e *Engine) resetSideRuns(ctx context.Context) error {
-	for _, reset := range []func(context.Context) error{e.resetLanes, e.resetDesigner, e.resetRetro, e.resetCheck, e.resetGrade, e.resetWiki, e.resetCurator, e.resetGoalReview} {
+	for _, reset := range []func(context.Context) error{e.resetLanes, e.resetDesigner, e.resetRetro, e.resetGrade, e.resetWiki, e.resetCurator, e.resetGoalReview} {
 		if err := reset(ctx); err != nil {
 			return err
 		}

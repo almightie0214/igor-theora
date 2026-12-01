@@ -23,7 +23,7 @@ func TestSkillLoading(t *testing.T) {
 		{"SkillsListedAndLoaded", checkSkillsListedAndLoaded},
 		{"SkillFilesInvalidSkipped", checkSkillFilesInvalidSkipped},
 		{"SkillArgumentsRejected", checkSkillArgumentsRejected},
-		{"MergedSelectedSkills", checkMergedSelectedSkills},
+		{"SelectedSkillsSnapshot", checkSelectedSkillsSnapshot},
 		{"SelectionCancellation", checkSkillSelectionCancellation},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -190,36 +190,28 @@ func testSkillFileLimit(t *testing.T) {
 	}
 }
 
-func checkMergedSelectedSkills(t *testing.T) {
-	alpha, candidate := call("skill", `{"name":"alpha"}`), call("skill", `{"name":"candidate"}`)
-	alpha.CallID, candidate.CallID = "alpha", "candidate"
-	s, p := skillRunSpec(t, "implementer", response(alpha, candidate), response(roleEnd("implementer")))
-	s.AssetHome, s.AssetRoot = t.TempDir(), t.TempDir()
+func checkSelectedSkillsSnapshot(t *testing.T) {
+	alpha, beta := call("skill", `{"name":"alpha"}`), call("skill", `{"name":"beta"}`)
+	alpha.CallID, beta.CallID = "alpha", "beta"
+	s, p := skillRunSpec(t, "implementer", response(alpha, beta), response(roleEnd("implementer")))
 	s.Delegate = func(context.Context, []Lane) (string, error) { return "", nil }
 	s.RecordDecision = func(context.Context, string, Decision) (string, error) { return "D1", nil }
 	s.WaitAnswer = func(context.Context) (bool, string, error) { return false, "", nil }
 	s.AskReviewer = func(context.Context, string, ReviewQuestion) (int64, error) { return 1, nil }
 	contract := filepath.Join(s.RoleContracts, s.Role, "skills", "alpha.md")
 	putSkillText(t, contract, skillFileText("contract description", "contract body"))
-	putSkillText(t, filepath.Join(s.AssetHome, "skills", s.Role, "alpha.md"), skillFileText("home description", "home body"))
-	putSkillText(t, filepath.Join(s.AssetHome, "skills", s.Role, "home.md"), skillFileText("home only", "home"))
-	data := []byte(skillFileText("candidate description", "candidate body"))
-	digest := assetDigest(map[string][]byte{"candidate.md": data})
-	putSkillText(t, filepath.Join(s.AssetRoot, "skills", s.Role, "candidate", digest, "candidate.md"), string(data))
-	old := []byte(skillFileText("old candidate", "old body"))
-	oldDigest := assetDigest(map[string][]byte{"candidate.md": old})
-	putSkillText(t, filepath.Join(s.AssetRoot, "skills", s.Role, "candidate", oldDigest, "candidate.md"), string(old))
-	s.SkillVersions = func(context.Context) (map[string]string, error) { return map[string]string{"candidate": digest}, nil }
+	putSkillText(t, filepath.Join(s.RoleContracts, s.Role, "skills", "beta.md"), skillFileText("beta description", "beta body"))
+	putSkillText(t, filepath.Join(s.RoleContracts, s.Role, "skills", "unused.md"), skillFileText("unused description", "unused body"))
 	s.SelectSkills = func(ctx context.Context, skills []Skill) ([]string, error) {
-		if len(skills) != 3 || skills[0].Name != "alpha" || skills[0].Description != "contract description" || skills[1].Name != "candidate" || skills[2].Name != "home" {
-			t.Fatalf("merged candidates: %+v", skills)
+		if len(skills) != 3 || skills[0].Name != "alpha" || skills[0].Description != "contract description" || skills[1].Name != "beta" || skills[2].Name != "unused" {
+			t.Fatalf("available skills: %+v", skills)
 		}
-		return []string{"candidate", "alpha"}, nil
+		return []string{"beta", "alpha"}, nil
 	}
 	if _, err := RequestFrame(&s); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.fixedSkills) != 2 || s.fixedSkills[0].Source != "theora" || s.fixedSkills[1].Source != "candidate" || s.fixedSkills[1].Digest != digest {
+	if len(s.fixedSkills) != 2 || s.fixedSkills[0].Source != "theora" || s.fixedSkills[1].Source != "theora" {
 		t.Fatalf("fixed provenance: %+v", s.fixedSkills)
 	}
 	p.before = func() {
@@ -233,12 +225,12 @@ func checkMergedSelectedSkills(t *testing.T) {
 	if _, err := Run(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}
-	assertSkillSchema(t, p.requests[0].Tools, []string{"alpha", "candidate"})
-	if strings.Contains(p.requests[0].Instructions, "home only") || skillOutput(t, p.requests[1].Items, "alpha") != "contract body" {
+	assertSkillSchema(t, p.requests[0].Tools, []string{"alpha", "beta"})
+	if strings.Contains(p.requests[0].Instructions, "unused description") || skillOutput(t, p.requests[1].Items, "alpha") != "contract body" {
 		t.Fatal("selected snapshot did not retain contract body")
 	}
-	if got := skillOutput(t, p.requests[1].Items, "candidate"); got != "candidate body" {
-		t.Fatalf("recorded candidate body: %q", got)
+	if got := skillOutput(t, p.requests[1].Items, "beta"); got != "beta body" {
+		t.Fatalf("selected beta body: %q", got)
 	}
 }
 

@@ -177,7 +177,7 @@ func wikiRequest(t *testing.T, review bool) {
 	}
 	request, failures := wikiState(t, f)
 	if request <= 0 || failures != 0 {
-		t.Fatalf("checker-off completion lost wiki request: %d, failures=%d", request, failures)
+		t.Fatalf("Goal completion lost wiki request: %d, failures=%d", request, failures)
 	}
 	f.waitJobs()
 	executionSQL(t, f, "DROP TRIGGER hold_wiki_done")
@@ -588,5 +588,21 @@ func wikiFailures(t *testing.T) {
 				t.Fatalf("wrong exhausted request: request=%d failures=%d", request, failures)
 			}
 		}))
+	}
+}
+
+func waitLandingError(t *testing.T, f *fixture, text string) {
+	for {
+		if err := f.e.Tick(f.ctx); err != nil {
+			if !strings.Contains(err.Error(), text) {
+				t.Fatalf("unexpected completion failure: %v", err)
+			}
+			return
+		}
+		select {
+		case <-f.woken:
+		case <-f.ctx.Done():
+			t.Fatalf("completion failure did not arrive: %s", f.log.String())
+		}
 	}
 }

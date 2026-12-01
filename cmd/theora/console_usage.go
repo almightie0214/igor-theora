@@ -20,8 +20,6 @@ func reservedGoalLabel(id string) string {
 		return lang.Text(code, "회고")
 	case store.LanesGoal:
 		return lang.Text(code, "보조 실행")
-	case store.CheckGoal:
-		return lang.Text(code, "착륙 점검")
 	case store.WikiGoal:
 		return lang.Text(code, "위키")
 	default:

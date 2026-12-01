@@ -73,11 +73,6 @@ func (e *Engine) reviewRound(ctx context.Context, a *attemptState) error {
 
 // Mark the final capture base, including main synchronization, before the capture row closes so review can continue after a process restart.
 func (e *Engine) captureForRound(ctx context.Context, a *attemptState) error {
-	manifest, root, digest, err := e.freezeAssets(ctx, a)
-	if err != nil {
-		return err
-	}
-	a.assetManifest, a.assetRoot, a.assetDigest = manifest, root, digest
 	if err := e.capture(ctx, a); err != nil {
 		return err
 	}
@@ -108,7 +103,7 @@ func (e *Engine) roundGate(ctx context.Context, a *attemptState) error {
 }
 
 // A candidate may be skipped only when its candidate-only checks and its review both passed on that exact
-// candidate with the current check inputs and asset snapshot, and the gate already succeeded on it too.
+// candidate with the current check inputs, and the gate already succeeded on it too.
 func (e *Engine) reviewPassedCandidate(ctx context.Context, a *attemptState, candidate string) (bool, error) {
 	key, err := candidateChecksKey(a)
 	if err != nil {
@@ -122,7 +117,7 @@ func (e *Engine) reviewPassedCandidate(ctx context.Context, a *attemptState, can
 	if err != nil || value == nil {
 		return false, err
 	}
-	if value.Verdict != "pass" || value.Digest != a.assetDigest || value.Checks == nil || value.Checks.ChecksKey != key {
+	if value.Verdict != "pass" || value.Checks == nil || value.Checks.ChecksKey != key {
 		return false, nil
 	}
 	if !succeededCandidate(runs, candidate) {
@@ -130,18 +125,6 @@ func (e *Engine) reviewPassedCandidate(ctx context.Context, a *attemptState, can
 	}
 	a.checks = value.Checks
 	return true, nil
-}
-
-func (e *Engine) assetReviewPassed(ctx context.Context, a *attemptState, candidate string) (bool, error) {
-	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
-	if err != nil {
-		return false, err
-	}
-	value, err := reviewEvidence(runs, candidate)
-	if err != nil || value == nil {
-		return false, err
-	}
-	return value.Verdict == "pass" && value.Digest == a.assetDigest, nil
 }
 
 // The merged-tree gate runs in the integration worktree, not the Task's.

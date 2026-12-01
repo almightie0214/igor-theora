@@ -191,11 +191,7 @@ func (e *Engine) completeGoalReview(ctx context.Context, r graph.TaskRef) error 
 	if err != nil {
 		return err
 	}
-	run, err := e.deps.Store.LastRun(ctx, r, "goal_review")
-	if err != nil {
-		return err
-	}
-	if err := e.requestCheck(ctx, task, run.ID, head); err != nil {
+	if err := e.requestWiki(ctx, task); err != nil {
 		return err
 	}
 	if err := e.deps.Store.CompleteReviewedTask(ctx, r.GoalID, r.ID, head, e.deps.Clock.Now()); err != nil {
@@ -287,11 +283,6 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 			ranges = append(ranges, merge.DiffRange)
 			a.reviewFiles = append(a.reviewFiles, merge.Files...)
 		}
-	}
-	if err == nil {
-		var assets string
-		assets, a.assetRoot, err = e.goalReviewAssets(ctx, a)
-		packet += assets
 	}
 	if err == nil {
 		err = e.removeTaskTree(ctx, a.worktree, "")
@@ -594,7 +585,7 @@ func (e *Engine) unchangedGoalFix(ctx context.Context, a *attemptState) (bool, e
 
 func (e *Engine) goalFixReview(ctx context.Context, a *attemptState) error {
 	a.packet.UnchangedFix = false
-	a.goalAssetText, a.reviewAssetRoot = "", ""
+	a.goalEvidence = ""
 	value, err := e.taskGoalReview(ctx, a.task)
 	if err != nil || value == nil {
 		return err
@@ -604,7 +595,7 @@ func (e *Engine) goalFixReview(ctx context.Context, a *attemptState) error {
 		if err != nil {
 			return err
 		}
-		return e.goalFixAssets(ctx, a)
+		return e.goalFixReviewEvidence(ctx, a)
 	}
 	return nil
 }

@@ -92,7 +92,6 @@ func InitialRequestFits(spec Spec, window int, ratio float64) (fits bool, protec
 	probe.Without = append([]string(nil), spec.Without...)
 	probe.Prior = nil
 	probe.SelectSkills = nil
-	probe.SkillVersions = nil
 	probe.Sink = nil
 	probe.Logger = slog.New(slog.DiscardHandler)
 	_, req, err := requestFrame(probe)
