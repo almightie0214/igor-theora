@@ -12,5 +12,5 @@ export { Tabs, Segments } from './Tabs';
 export type { TabsProps, TabItem, SegmentsProps, SegmentItem } from './Tabs';
 export { StepSlider } from './StepSlider';
 export type { StepSliderProps } from './StepSlider';
-export { StatusIndicator, Badge, CountBadge, taskStatus } from './Status';
+export { StatusIndicator, Badge, CountBadge, statusLabel, taskStatus } from './Status';
 export type { Status, TaskStatus } from './Status';

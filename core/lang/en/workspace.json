@@ -52,5 +52,12 @@
   "진행 {0}": "In progress {0}",
   "조용함": "Quiet",
   "대화 칸 폭 조절": "Resize conversation pane",
-  "번호": "Number"
+  "번호": "Number",
+  "Goal 단계": "Goal stages",
+  "독립 검토": "Independent review",
+  "Task 실행": "Task run",
+  "최종 검토": "Final review",
+  "착륙": "Landing",
+  "Goal 검토": "Goal review",
+  "{0}차": "Wave {0}"
 }

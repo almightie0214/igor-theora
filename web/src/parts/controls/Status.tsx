@@ -9,7 +9,7 @@ export function taskStatus(task: { status: TaskStatus; execution?: { active?: bo
   return task.status === 'ready' ? 'pending' : task.status;
 }
 export type Status = TaskStatus | 'open' | 'warn';
-function statusLabel(status: Status) {
+export function statusLabel(status: Status) {
   const labels = {
     pending: t('대기'), ready: t('대기'), running: t('실행 중'), blocked: t('막힘'),
     done: t('완료'), paused: t('일시정지'), closed: t('닫힘'), open: t('열림'), warn: t('경고'),

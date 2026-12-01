@@ -14,6 +14,8 @@ import type { ProjectPrefix } from '../board/model';
 import type { GoalTasks } from '../chat/useGoalTasks';
 import { GoalReadError } from '../chat/GoalReadError';
 import { GoalActionControls, GoalActionDialog, GoalActionFeedback, useGoalActions } from './GoalActions';
+import { itemMeta } from './GoalList';
+import { GoalStages } from './GoalStages';
 import { goalBadges } from './groupTableColumns';
 import { projectDisplayName } from './projectExpand';
 import type { GoalActionsState } from './GoalActions';
@@ -47,11 +49,9 @@ function GoalStatusPill({ status }: { status?: string }) {
   const entry = goalBadges[status];
   return <Badge variant={entry?.variant ?? 'neutral'} label={entry?.label() ?? status} />;
 }
-function GoalProgressCount({ view }: { view: WorkspaceItem }) {
-  return <div className="workspace-progress-count">{view.progress ? <>
-    <progress aria-label={t('Goal 진행률')} value={view.progress.done} max={view.progress.total || 1} />
-    <span>{t('{0}/{1} Task', view.progress.done, view.progress.total)}</span>
-  </> : <span>{t('미확인')}</span>}</div>;
+/** 지금 단계 아래 글: 목록의 오른쪽 글과 같고, 목록에 없으면 끝난 Task 수다. */
+function stageNote(view: WorkspaceItem, item?: WorkspaceItem) {
+  return (item && itemMeta(item)) || (view.progress ? t('{0}/{1} Task', view.progress.done, view.progress.total) : '');
 }
 function GoalHeaderContent({ label, view, loading, actions, inHeaderBar, projectName }: {
   label: string; view: WorkspaceItem; loading: boolean; actions: GoalActionsState; inHeaderBar: boolean;
@@ -102,7 +102,7 @@ export function ProgressPane({ target, projects, item, detail, goalTasks, onChat
     {inHeaderBar
       ? hasActionFeedback && <HeaderNoticePortal><GoalActionFeedback state={actions} /></HeaderNoticePortal>
       : <GoalActionFeedback state={actions} />}
-    <GoalProgressCount view={view} />
+    <div className="workspace-progress-stages"><GoalStages status={view.status} tasks={tasks} note={stageNote(view, item)} /></div>
     <GoalReadError goalTasks={goalTasks} />
     <Questions owner={targetKey(target)} tasks={tasks} detail={detail} onChat={onChat} />
     <TaskList owner={targetKey(target)} tasks={tasks} project={target.project} goal={target.goal} projects={projects} active={active} />

@@ -426,7 +426,7 @@ it('projects Goal number, title heading, status pill, start/pause and Goal menu 
   const progress = within(screen.getByRole('region', { name: 'Goal 진행' }));
   expect(progress.queryByRole('heading', { name: '헤더 승격 목표' })).toBeNull();
   expect(progress.queryByRole('button', { name: 'Goal 메뉴' })).toBeNull();
-  expect(progress.getByRole('progressbar', { name: 'Goal 진행률' })).toBeTruthy();
+  expect(progress.getByRole('list', { name: 'Goal 단계' }).textContent).toContain('Task 실행');
 });
 
 it('keeps header-bar Goal execution errors and close results visible when progress pane is hidden by chat tab or Task detail', async () => {

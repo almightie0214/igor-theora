@@ -435,19 +435,19 @@ it('shows project prefixes from /api/projects (HeaderServices) in Goal list and 
   expect(pane.queryByText('G-1')).toBeNull();
 
   // Done Task renders updated_at; running Task renders stage hint without any time tag (even when expanded).
-  const doneRow = pane.getByRole('button', { name: 'A g t' }).closest('li')!;
+  const doneRow = pane.getByRole('button', { name: 'A g t' }).closest('tr')!;
   const doneTime = doneRow.querySelector('time');
   expect(doneTime?.getAttribute('datetime')).toBe('2026-01-02T03:04:05.000Z');
-  const runningItem = pane.getByRole('button', { name: 'A g u' }).closest('li')!;
+  const runningItem = pane.getByRole('button', { name: 'A g u' }).closest('tr')!;
   expect(runningItem.querySelector('time')).toBeNull();
   expect(runningItem.textContent).toContain('구현');
   await userEvent.setup().click(pane.getByRole('button', { name: 'A g u' }));
   expect(runningItem.querySelector('time')).toBeNull();
 
   // Dependency hints resolve same-Goal to T-n and cross-Goal to <prefix>-n T-n.
-  const samePendingRow = pane.getByRole('button', { name: 'A g v' }).closest('li')!;
+  const samePendingRow = pane.getByRole('button', { name: 'A g v' }).closest('tr')!;
   expect(samePendingRow.textContent).toContain('선행 대기: T-1');
-  const otherPendingRow = pane.getByRole('button', { name: 'A g w' }).closest('li')!;
+  const otherPendingRow = pane.getByRole('button', { name: 'A g w' }).closest('tr')!;
   expect(otherPendingRow.textContent).toContain('선행 대기: WM-2 T-7');
 
   // Explicit foreign source uses its own prefix (AW-3) from /api/projects even under ?project=A.
