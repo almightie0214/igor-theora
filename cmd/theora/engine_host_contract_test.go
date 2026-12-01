@@ -25,7 +25,7 @@ import (
 func TestEngineHost(t *testing.T) {
 	t.Run("lazy prepare", hostLazyPrepare)
 	t.Run("membership and shared provider", hostMembership)
-	t.Run("shared lessons home", hostSharedLessonsHome)
+	t.Run("project cache keys", hostProjectKeys)
 	t.Run("cold start", hostColdStart)
 	t.Run("isolated store failures", hostAdmissionFailures)
 	t.Run("settings versions", hostSettingsVersions)
@@ -251,14 +251,14 @@ func hostLazyPrepare(t *testing.T) {
 	}
 }
 
-func hostSharedLessonsHome(t *testing.T) {
+func hostProjectKeys(t *testing.T) {
 	h, _ := newHostFixture(t)
 	a, b := hostEntry(t, "one"), hostEntry(t, "two")
 	hostRegistry(t, a, b)
 	designOK(t, h.refresh(contractContext(t)))
 	first, second := h.projects[strings.ToLower(a.Path)].deps, h.projects[strings.ToLower(b.Path)].deps
-	if first.SharedLessonsDir != filepath.Join(h.home, "lessons") || second.SharedLessonsDir != first.SharedLessonsDir || first.ProjectKey == "" || second.ProjectKey == "" || first.ProjectKey == second.ProjectKey {
-		t.Fatal("shared lessons require host home and distinct project keys", first.SharedLessonsDir, second.SharedLessonsDir, first.ProjectKey, second.ProjectKey)
+	if first.ProjectKey == "" || second.ProjectKey == "" || first.ProjectKey == second.ProjectKey {
+		t.Fatal("distinct project keys", first.ProjectKey, second.ProjectKey)
 	}
 }
 

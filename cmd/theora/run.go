@@ -286,9 +286,8 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 		Judge:        judge, Hosting: hosting,
 		Embedder: liveEmbedder{dir: secretsDir(), settings: cfg.Retrieval},
 		Store:    s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
-		MeasureDuplicates: measureDuplicates,
-		Limits:            engineLimits(cfg), RunIdleTimeout: time.Duration(cfg.Tools.RunIdleTimeout),
-		Roles: roles, Retro: cfg.Retro,
+		Limits: engineLimits(cfg), RunIdleTimeout: time.Duration(cfg.Tools.RunIdleTimeout),
+		Roles: roles,
 		TaskChatDefaults: func(ctx context.Context) (string, string, error) {
 			return taskChatDefaults(cfg.Project.Path)
 		},
@@ -307,7 +306,7 @@ func logContractSources(project config.Project, logger *slog.Logger) error {
 		return err
 	}
 	attrs := []any{"harness_file", file}
-	for _, name := range []string{"harness", "implementer", "reviewer", "designer", "retro", "librarian"} {
+	for _, name := range []string{"harness", "implementer", "reviewer", "designer", "librarian"} {
 		attrs = append(attrs, name, sources[name])
 	}
 	if source := sources["project_rules"]; source != "" {
@@ -352,11 +351,11 @@ func runRoles(ctx context.Context, roles config.Roles, models config.Models, ava
 		name string
 		role config.Role
 		dest *engine.Role
-	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"retro", roles.Retro, &result.Retro}, {"librarian", roles.Librarian, &result.Librarian}} {
+	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"librarian", roles.Librarian, &result.Librarian}} {
 		if entry.role.Provider == "" {
 			continue
 		}
-		resolved, err := resolveRoleList(entry.name, entry.role, catalog, true, logger)
+		resolved, err := resolveRoleList(entry.name, entry.role, catalog, logger)
 		if err != nil {
 			return engine.Roles{}, err
 		}

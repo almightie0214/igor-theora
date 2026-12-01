@@ -132,7 +132,7 @@ func consoleSettings(project string) (consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	return consoleRow{"language": language, "design_model": designModel, "assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent, "human_wait": cfg.Limits.HumanWait}, "tools": cfg.Tools, "roles": roleLists, "roles_inherited": map[string]string{}, "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "credits": consoleCredits(secretsDir(), accounts), "judge": judge, "retrieval": consoleRetrieval(cfg.Retrieval)}, nil
+	return consoleRow{"language": language, "design_model": designModel, "assistant": assistant, "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent, "human_wait": cfg.Limits.HumanWait}, "tools": cfg.Tools, "roles": roleLists, "roles_inherited": map[string]string{}, "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "credits": consoleCredits(secretsDir(), accounts), "judge": judge, "retrieval": consoleRetrieval(cfg.Retrieval)}, nil
 }
 
 type consoleModelItem struct {

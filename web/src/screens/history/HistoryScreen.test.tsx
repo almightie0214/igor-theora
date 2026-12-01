@@ -168,7 +168,7 @@ it('keeps sort and Goal filter across non-selection screens without re-fetching,
   await user.keyboard('{ArrowDown}{Enter}{Escape}');
   await screen.findByRole('button', { name: 'ID 필터 · 1개 선택' });
   const readsBefore = server.reads().length;
-  for (const path of ['/settings', '/projects', '/compare', '/inbox', '/usage', '/task/G-1/T-1?source=A&from=tasks']) {
+  for (const path of ['/settings', '/projects', '/inbox', '/usage', '/task/G-1/T-1?source=A&from=tasks']) {
     await act(async () => { history.pushState({}, '', path); window.dispatchEvent(new PopStateEvent('popstate')); });
     await act(async () => { history.pushState({}, '', '/done?project=A'); window.dispatchEvent(new PopStateEvent('popstate')); });
     await screen.findByText('1–2 / 2 Goal');

@@ -57,7 +57,7 @@ func caseJudgeSettingsSnapshot(t *testing.T) {
 		testCase := func(t *testing.T) {
 
 			f, old := relevantFixture(t)
-			next := passingLessonJudge()
+			next := passingSelectionJudge()
 			choice := &judgeChoice{Judge: old, settings: config.Judge{Provider: "typesafe", Model: "old"}}
 			choice.afterSnapshot = func() {
 				choice.Judge = next
@@ -94,9 +94,10 @@ func snapshotSelection(t *testing.T, f *fixture, a *attemptState, purpose string
 		_, err = f.e.relevantScores(f.ctx, a, relevantPlan{judge: true, pool: []string{"file"}}, "", []codex.JudgeQuestion{{ID: "file"}}, nil, &note)
 		input = note.Input
 	case "lessons":
-		note := lessonsGiven{}
-		_, err = f.e.lessonScores(f.ctx, a, []lessonType{{id: "lesson"}}, &note)
-		input = note.Input
+		var result rankResult
+		result, err = f.e.rankCandidates(f.ctx, rankRequest{purpose: "lessons", goal: a.task.GoalID, task: a.task.ID, state: a.judgeInput.state,
+			candidates: []rankCandidate{{Document: "skill guidance", Question: codex.JudgeQuestion{ID: "skill"}}}, attempt: a})
+		input = result.Input
 	case "memory":
 		_, err = f.e.memoryScores(f.ctx, 0, "memory request", []memoryTopic{{file: "topic.md", description: "topic"}})
 	}
@@ -614,4 +615,14 @@ func checkRequestValues(t *testing.T, item codex.RequestUsage, settings config.J
 	if output.Valid && output.Int64 != int64(item.Usage.Output) {
 		t.Fatalf("reported output lost: request=%+v output=%v", item, output)
 	}
+}
+
+func passingSelectionJudge() *testJudge {
+	return &testJudge{run: func(_ context.Context, qs []codex.JudgeQuestion) (map[string]float64, error) {
+		answers := map[string]float64{}
+		for _, q := range qs {
+			answers[q.ID] = .9
+		}
+		return answers, nil
+	}}
 }

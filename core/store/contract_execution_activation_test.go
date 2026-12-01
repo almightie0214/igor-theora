@@ -3,64 +3,12 @@ package store
 import (
 	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
-
-func checkCompareSelection(t *testing.T) {
-	for _, stopped := range []bool{false, true} {
-		t.Run(fmt.Sprintf("stopped=%t", stopped), func(t *testing.T) {
-			s, path := newExecutionStore(t)
-			ctx := context.Background()
-			created, assigned, err := s.RegisterGoal(ctx, graph.Goal{Compare: true}, []graph.Task{{Status: graph.ReadyStatus, Compare: `{"pair":1}`}}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			goal, taskID := created.ID, assigned[0].ID
-			if _, err := s.db.Exec("UPDATE run_control SET auto_start=1,command_generation=7 WHERE id=1"); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := s.db.Exec("UPDATE goals SET stopped=? WHERE id=?", stopped, goal); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := s.db.Exec("UPDATE tasks SET execution_selected=? WHERE goal_id=?", stopped, goal); err != nil {
-				t.Fatal(err)
-			}
-			other, err := Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer other.Close()
-			checkExecutionSelected(t, other, goal, taskID, stopped, 0)
-			if _, err := other.db.Exec(`CREATE TRIGGER reject_compare BEFORE UPDATE OF command_generation ON run_control BEGIN SELECT RAISE(ABORT,'compare rejected'); END`); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := other.SetGoalStopped(ctx, goal, stopped); err == nil {
-				t.Fatal("selection failure ignored")
-			}
-			checkExecutionSelected(t, other, goal, taskID, stopped, 0)
-			checkGoalPositions(t, other, 7, map[string]int{goal: 0})
-			if _, err := other.db.Exec("DROP TRIGGER reject_compare"); err != nil {
-				t.Fatal(err)
-			}
-			changed, err := other.SetGoalStopped(ctx, goal, stopped)
-			if err != nil || !changed {
-				t.Fatal(changed, err)
-			}
-			checkExecutionSelected(t, other, goal, taskID, !stopped, 8)
-			checkGoalPositions(t, other, 8, map[string]int{goal: 0})
-			changed, err = other.SetGoalStopped(ctx, goal, stopped)
-			if err != nil || changed {
-				t.Fatal(changed, err)
-			}
-			checkGoalPositions(t, other, 8, map[string]int{goal: 0})
-		})
-	}
-}
 
 func checkExecutionParentReset(t *testing.T) {
 	s, _ := newExecutionStore(t)
@@ -88,7 +36,7 @@ func checkExecutionParentReset(t *testing.T) {
 func checkExecutionParentResetRollback(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
-	ref := runningResetComparison(t, s)
+	ref := runningResetTask(t, s)
 	before := executionState(t, s, ref.GoalID, ref.ID)
 	if _, err := s.db.Exec("CREATE TRIGGER stop_reset BEFORE UPDATE OF auto_start ON run_control BEGIN SELECT RAISE(ABORT,'reset failure'); END"); err != nil {
 		t.Fatal(err)
@@ -105,12 +53,12 @@ func checkExecutionParentResetRollback(t *testing.T) {
 	}
 	state := executionState(t, s, ref.GoalID, ref.ID)
 	g, err := s.Goal(ctx, ref.GoalID)
-	if err != nil || !g.Stopped || state.Selected {
-		t.Fatal("manual cold start left comparison selected", g, state, err)
+	if err != nil || g.Stopped || state.Selected {
+		t.Fatal("manual cold start left task selected", g, state, err)
 	}
 	task, err := s.Task(ctx, ref)
-	if err != nil || task.Status != graph.Paused || task.Attempt != 1 {
-		t.Fatal("manual cold start left comparison running", task, err)
+	if err != nil || task.Status != graph.Running || task.Attempt != 1 {
+		t.Fatal("manual cold start left task running", task, err)
 	}
 }
 
@@ -121,17 +69,17 @@ func checkFailedExecutionReset(t *testing.T, s *Store, ref graph.TaskRef, before
 	}
 	task, err := s.Task(ctx, ref)
 	if err != nil || task.Status != graph.Running || task.Attempt != 1 {
-		t.Fatal("failed reset changed comparison lifecycle", task, err)
+		t.Fatal("failed reset changed task lifecycle", task, err)
 	}
 	g, err := s.Goal(ctx, ref.GoalID)
 	if err != nil || g.Stopped {
-		t.Fatal("failed reset stopped comparison", g, err)
+		t.Fatal("failed reset stopped task", g, err)
 	}
 }
 
-func runningResetComparison(t *testing.T, s *Store) graph.TaskRef {
+func runningResetTask(t *testing.T, s *Store) graph.TaskRef {
 	ctx := context.Background()
-	created, assigned, err := s.RegisterGoal(ctx, graph.Goal{}, []graph.Task{{Status: graph.ReadyStatus, Compare: `{"pair":1,"arm":"a"}`}}, nil)
+	created, assigned, err := s.RegisterGoal(ctx, graph.Goal{}, []graph.Task{{Status: graph.ReadyStatus}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -25,7 +25,6 @@ func TestAdvisorFlow(t *testing.T) {
 	t.Run("submit waits for human", checkAdvisorHumanSubmit)
 	t.Run("lane decision joins before parent", checkAdvisorLaneFlow)
 	t.Run("parent execution lifetime", checkAdvisorLifetime)
-	t.Run("comparison continuation", checkAdvisorCompareContinuation)
 }
 
 func flowFixture(t *testing.T) *fixture {

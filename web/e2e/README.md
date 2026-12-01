@@ -10,7 +10,6 @@
 {
   "accounts.spec.ts": ["accounts"],
   "boot.spec.ts": ["boot", "usage", "workspace"],
-  "compare.spec.ts": ["compare"],
   "log.spec.ts": ["log", "workspace"]
 }
 ```

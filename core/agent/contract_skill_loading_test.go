@@ -44,7 +44,6 @@ func checkSkillsListedAndLoaded(t *testing.T) {
 	bad.CallID = "bad"
 	s, p := skillRunSpec(t, "implementer", response(first), response(second, other, unknown, bad), response(call("submit", `{"summary":"done","tests_run":[]}`)))
 	contract := s.Instructions
-	s.Lessons = "# Lessons\nLesson at the end."
 	s.Delegate = func(context.Context, []Lane) (string, error) { return "", nil }
 	s.RecordDecision = func(context.Context, string, Decision) (string, error) { return "D1", nil }
 	s.WaitAnswer = func(context.Context) (bool, string, error) { return false, "", nil }
@@ -66,7 +65,7 @@ func checkSkillsListedAndLoaded(t *testing.T) {
 		t.Fatalf("result=%+v err=%v requests=%d", r, err, len(p.requests))
 	}
 	block := "# Skills\n\n- alpha: First situation\n- zulu: Last situation"
-	want := repositoryInstructions + "\n\nTest harness marker\n\n" + contract + "\n\n" + roleToolText(s.Role) + "\n\n" + block + languageSection() + "\n\n" + s.Lessons
+	want := repositoryInstructions + "\n\nTest harness marker\n\n" + contract + "\n\n" + roleToolText(s.Role) + "\n\n" + block + languageSection()
 	for _, req := range p.requests {
 		if req.Instructions != want {
 			t.Fatalf("instructions differ: %q", req.Instructions)

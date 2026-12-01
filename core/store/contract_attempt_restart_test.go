@@ -374,16 +374,4 @@ func checkPrerequisiteStates(t *testing.T) {
 			}
 		})
 	}
-	t.Run("compare refused", func(t *testing.T) {
-		s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "compare.sqlite3"), false)
-		if _, err := s.db.Exec("UPDATE tasks SET compare='fixed' WHERE goal_id=? AND id=?", ref.GoalID, ref.ID); err != nil {
-			t.Fatal(err)
-		}
-		before := goalUpdateSnapshot(t, s)
-		_, err := s.UpdateGoal(t.Context(), []byte(`{"id":"G-2","update":[{"id":"T-5","add_deps":["G-1/T-3"]}]}`), "human")
-		var se *graph.SpecError
-		if !errors.As(err, &se) || se.Rule != "deps_changed" || before != goalUpdateSnapshot(t, s) {
-			t.Fatalf("compare deps: %v", err)
-		}
-	})
 }

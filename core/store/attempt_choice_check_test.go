@@ -13,7 +13,7 @@ import (
 func TestAttemptSplitCheck(t *testing.T) {
 	for _, row := range []struct {
 		name, children, mutation, alter string
-		compare, rejected, fault        bool
+		rejected, fault                 bool
 	}{
 		{name: "valid without finalized advisor"},
 		{name: "missing submit identity", alter: "call", rejected: true},
@@ -22,7 +22,6 @@ func TestAttemptSplitCheck(t *testing.T) {
 		{name: "child with id", children: `[{"id":"T-6","title":"Again","spec":"replace","touches":["core/"]}]`, rejected: true},
 		{name: "local cycle", children: strings.Replace(splitChildren, "G-1/T-2", "T-5", 1), rejected: true},
 		{name: "cross Goal cycle", mutation: `INSERT INTO task_edges(goal_id,from_goal,from_task,to_task) VALUES('G-1','G-2','T-5','T-2')`, rejected: true},
-		{name: "comparison", compare: true, rejected: true},
 		{name: "review started", mutation: `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at) VALUES('G-2','T-7',0,0,'goal_review','running','2026-01-01T00:00:00Z')`, rejected: true},
 		{name: "invalid child type", children: `[{"id":42}]`, rejected: true},
 		{name: "supplied review", children: `[{"id":"T-7"}]`, rejected: true},
@@ -37,11 +36,6 @@ func TestAttemptSplitCheck(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "check.sqlite3"), true)
-			if row.compare {
-				if _, err := s.db.Exec(`UPDATE tasks SET compare='fixed arm' WHERE goal_id='G-2' AND id='T-5'`); err != nil {
-					t.Fatal(err)
-				}
-			}
 			ctx := context.Background()
 			source := newAttemptSource(t, s, ref, Run{Stage: "capture"}, "failed", graph.EmptyCandidate, "{}")
 			event, err := s.RecordAttemptAdvice(ctx, ref, source, designAt())

@@ -23,7 +23,6 @@ function heading(address: Address) {
     case 'done': return t('작업 이력');
     case 'decisions': return t('결정');
     case 'design': return t('대화');
-    case 'compare': return t('비교');
     case 'usage': return t('사용량');
     case 'settings': return t('설정');
     case 'projects': return t('프로젝트');

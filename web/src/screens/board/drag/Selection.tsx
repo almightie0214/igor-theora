@@ -9,7 +9,7 @@ import { taskEnded, taskKey } from '../model';
 import type { BoardRow } from '../TaskCells';
 import './selection.css';
 
-export const selectable = (task: BoardRow) => !taskEnded(task) && !task.closed && !task.compare;
+export const selectable = (task: BoardRow) => !taskEnded(task) && !task.closed;
 export const selectionKey = (task: BoardRow) => encodeURIComponent(taskKey(task));
 
 export function useBoardSelection<T = BoardRow>(

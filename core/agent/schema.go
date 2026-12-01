@@ -18,9 +18,6 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	if role == "advisor" {
 		return append(tools, adviceSchema())
 	}
-	if role == "retro" {
-		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, retroSchema())
-	}
 	if role == "designer" {
 		return append(pcSchemas(), designerSchemas(acceptsChoices...)...)
 	}
@@ -63,23 +60,8 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	return tools
 }
 
-func digestSchema() codex.ToolSpec {
-	return toolSchema("submit_digest", "Return the complete new digest, with the input's last log line as through.", "content", map[string]any{"content": field("string")})
-}
-
 func runDescription() string {
 	return "이 호스트의 run PATH에는 grep·ls·cat·sed·bash 같은 POSIX 도구가 없다(rg는 있다). 파일 찾기·읽기·목록은 search·read_file·list_dir를 쓴다. run은 빌드·테스트·프로젝트 도구와 스크립트용이다. Execute argv in the worktree with a 64 KiB output cap; direct risky Git, gh and theora commands are rejected. argv {tmp} and {tmp}/... expand to this run's temp directory. 구현자·lane 실행은 시작·끝 tree와 동시 쓰기 run을 기록하고 끝줄에 tests_run에 인용할 <run_id>/<call_id>를 반환한다."
-}
-
-// OmittableTools is the implementer tool domain, excluding its required finish tool.
-func OmittableTools() []string {
-	var names []string
-	for _, tool := range append(toolSpecs("implementer"), lookSchema(), skillSchema(nil)) {
-		if tool.Name != "submit" {
-			names = append(names, tool.Name)
-		}
-	}
-	return names
 }
 
 type toolArguments struct {
@@ -108,7 +90,7 @@ func toolAvailable(role, name string) bool {
 	switch name {
 	case "read_file", "list_dir", "search":
 		switch role {
-		case "implementer", "reviewer", "cause", "advisor", "designer", "retro", "librarian":
+		case "implementer", "reviewer", "cause", "advisor", "designer", "librarian":
 			return true
 		}
 	case "read_output":

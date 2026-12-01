@@ -7,4 +7,7 @@ type Role struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer, Retro, Librarian Role }
+type Roles struct{ Implementer, Reviewer, Librarian Role }
+
+// Relevant selection retains its reserved-task predicate without a curator runtime.
+func curatorTask(string) bool { return false }

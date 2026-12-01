@@ -16,7 +16,7 @@ import (
 
 func TestAttemptBaseFetch(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []string{"fresh", "inherited", "compare", "fetch failure"} {
+	for _, kind := range []string{"fresh", "inherited", "fetch failure"} {
 		t.Run(kind, parallelFixtureBubble(func(t *testing.T) {
 
 			checkAttemptBaseFetch(t, kind)
@@ -25,12 +25,7 @@ func TestAttemptBaseFetch(t *testing.T) {
 }
 
 func checkAttemptBaseFetch(t *testing.T, kind string) {
-	var f *fixture
-	if kind == "compare" {
-		f = newCompareFixture(t, "T-1")
-	} else {
-		f = newFixture(t, oneTask(), nil)
-	}
+	f := newFixture(t, oneTask(), nil)
 	if kind == "inherited" {
 		continueAttemptChoices(t, f)
 		f.setGate(gateArgs("fail"))
@@ -48,9 +43,6 @@ func checkAttemptBaseFetch(t *testing.T, kind string) {
 	f.git.(*fakeGit).moveRemote("main", next) // Do not refresh the engine's tracking ref.
 	want := next
 	model := "implementer"
-	if kind == "compare" {
-		want, model = f.base, "arm-a"
-	}
 	if kind == "fetch failure" {
 		want = old
 		f.e.deps.Git = publicationGit{Git: f.git, fetch: func(context.Context, string, string) (gitops.CommandResult, error) {
@@ -83,9 +75,6 @@ func checkAttemptBaseFetch(t *testing.T, kind string) {
 	})
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	if kind == "compare" && len(f.calls("Fetch")) != 0 {
-		t.Fatal("fixed comparison base fetched upstream")
-	}
 	if kind == "fetch failure" {
 		requireText(t, f.log.String(), "attempt base fetch failed")
 	}

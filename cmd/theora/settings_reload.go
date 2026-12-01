@@ -134,7 +134,7 @@ func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, e
 	if err != nil {
 		return r.current, r.version, err
 	}
-	r.current = engine.Settings{Roles: roles, Retro: cfg.Retro, Limits: engineLimits(cfg), RunIdleTimeout: time.Duration(cfg.Tools.RunIdleTimeout)}
+	r.current = engine.Settings{Roles: roles, Limits: engineLimits(cfg), RunIdleTimeout: time.Duration(cfg.Tools.RunIdleTimeout)}
 	r.shared = shared
 	r.cacheMu.Lock()
 	r.judge = judgeSettings(cfg.Judge)

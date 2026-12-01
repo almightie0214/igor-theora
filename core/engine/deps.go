@@ -8,7 +8,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -22,27 +21,24 @@ type Embedder interface {
 }
 
 type Deps struct {
-	Slots             Slots
-	Switch            Switch
-	ProjectKey        string
-	SharedLessonsDir  string
-	HostState         func(HostState) error
-	ForwardChat       func(ctx context.Context, chat, turn int64, target, text string) (ForwardedChat, error)
-	MeasureDuplicates func(string) ([]Duplicate, error)
-	TheoraRules       bool
-	Store             *store.Store
-	Git               Git
-	Gate              Gate
-	Hosting           Hosting
-	Judge             Judge
-	Embedder          Embedder
-	Provider          agent.Provider
-	TaskChatDefaults  func(context.Context) (model, mode string, err error)
-	Clock             Clock
-	Limits            Limits
-	Roles             Roles
-	Retro             config.Retro
-	RunIdleTimeout    time.Duration
+	Slots            Slots
+	Switch           Switch
+	ProjectKey       string
+	HostState        func(HostState) error
+	ForwardChat      func(ctx context.Context, chat, turn int64, target, text string) (ForwardedChat, error)
+	TheoraRules      bool
+	Store            *store.Store
+	Git              Git
+	Gate             Gate
+	Hosting          Hosting
+	Judge            Judge
+	Embedder         Embedder
+	Provider         agent.Provider
+	TaskChatDefaults func(context.Context) (model, mode string, err error)
+	Clock            Clock
+	Limits           Limits
+	Roles            Roles
+	RunIdleTimeout   time.Duration
 	// Version zero means no successfully loaded settings yet.
 	Reload                                                 func(context.Context) (Settings, uint64, error)
 	ProjectPath, Branch, RoleContractsDir, HarnessContract string

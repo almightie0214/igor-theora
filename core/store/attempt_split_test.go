@@ -222,8 +222,8 @@ func splitOtherState(t *testing.T, s *Store, existing bool) string {
 
 func checkAttemptSplitRefusals(t *testing.T) {
 	for _, row := range []struct {
-		name, children, mutation              string
-		compare, wrongSource, missingDecision bool
+		name, children, mutation     string
+		wrongSource, missingDecision bool
 	}{
 		{name: "child with id", children: `[{"id":"T-8","title":"Again","spec":"same","touches":["core/"]}]`},
 		{name: "out of range dep", children: `[{"title":"Again","spec":"replace","deps":["2"],"touches":["core/"]}]`},
@@ -237,7 +237,6 @@ func checkAttemptSplitRefusals(t *testing.T) {
 		{name: "Goal definition", mutation: `UPDATE goals SET spec='changed' WHERE id='G-2'`},
 		{name: "generation", mutation: `UPDATE tasks SET command_generation=command_generation+1 WHERE goal_id='G-2' AND id='T-5'`},
 		{name: "stop", mutation: `UPDATE tasks SET execution_selected=0 WHERE goal_id='G-2' AND id='T-5'`},
-		{name: "compare", compare: true},
 		{name: "other Goal addition", children: `[{"goal_id":"G-1","title":"bad","spec":"bad","touches":["core/"]}]`},
 		{name: "self dep", children: `[{"title":"bad","spec":"bad","deps":["1"],"touches":["core/"]}]`},
 		{name: "applied note error", mutation: `CREATE TRIGGER deny_split BEFORE UPDATE OF applied_decision ON attempt_advice BEGIN SELECT RAISE(ABORT,'note failed'); END`},
@@ -246,11 +245,6 @@ func checkAttemptSplitRefusals(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s, ref := newSplitStore(t, filepath.Join(t.TempDir(), "refuse.sqlite3"), true)
-			if row.compare {
-				if _, err := s.db.Exec(`UPDATE tasks SET compare='fixed arm' WHERE goal_id='G-2' AND id='T-5'`); err != nil {
-					t.Fatal(err)
-				}
-			}
 			children := row.children
 			if children == "" {
 				children = splitChildren

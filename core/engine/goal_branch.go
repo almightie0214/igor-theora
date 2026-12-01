@@ -45,12 +45,3 @@ func (e *Engine) publishMain(ctx context.Context, remote, next string) error {
 func (e *Engine) goalRepo(ctx context.Context, goal string) (Git, error) {
 	return e.repo(ctx, e.deps.Branch)
 }
-
-func (e *Engine) syncDocuments(ctx context.Context) error {
-	goals, err := e.deps.Store.DefectGoals(ctx)
-	if err != nil {
-		return err
-	}
-	e.recordDefectLessons(ctx, goals)
-	return e.startWiki(ctx)
-}

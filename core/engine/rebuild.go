@@ -113,11 +113,7 @@ func (e *Engine) switchWaits(ctx context.Context) ([]workState, error) {
 	if e.building != nil {
 		waits = append(waits, workState{Stage: "build"})
 	}
-	for _, work := range e.background() {
-		if work.Stage != "curate" {
-			waits = append(waits, work)
-		}
-	}
+	waits = append(waits, e.background()...)
 	keys := make([]taskKey, 0, len(e.active))
 	for key := range e.active {
 		keys = append(keys, key)
@@ -187,12 +183,7 @@ func (e *Engine) collectBuild(ctx context.Context) error {
 }
 
 func (e *Engine) readWorkersActive() bool {
-	for _, work := range e.background() {
-		if work.Stage != "curate" {
-			return true
-		}
-	}
-	return false
+	return len(e.background()) > 0
 }
 
 func (e *Engine) waitingRuns() []int64 {
@@ -327,7 +318,7 @@ func (e *Engine) unbuiltSwitch(ctx context.Context, head string) (bool, error) {
 		done[id] = graph.GoalStatus(part) == "done"
 	}
 	for _, task := range tasks {
-		if task.Status != graph.Done || task.Compare != "" || !unbuilt[task.MergedCommit] || !done[task.GoalID] || e.buildUnchanged[task.MergedCommit] {
+		if task.Status != graph.Done || !unbuilt[task.MergedCommit] || !done[task.GoalID] || e.buildUnchanged[task.MergedCommit] {
 			continue
 		}
 		changed, err := e.deps.Git.BuildChanged(ctx, e.buildTried, task.MergedCommit)

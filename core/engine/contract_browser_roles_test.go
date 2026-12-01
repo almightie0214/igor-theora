@@ -31,11 +31,9 @@ func TestBrowserRoles(t *testing.T) {
 			{role: "advisor", stage: "advisor", access: true},
 			{role: "cause", stage: "cause", access: true},
 			{role: "reviewer", stage: "design_review"},
-			{role: "reviewer", stage: "grade", done: true},
+			{role: "reviewer", stage: "review", done: true},
 			{role: "implementer", stage: "implement", noTask: true},
-			{role: "retro", stage: "retro"},
 			{role: "librarian", stage: "wiki"},
-			{role: "retro", stage: "curate"},
 		} {
 			name := fmt.Sprintf("external=%t/%s/%s/done=%t/noTask=%t", external, tc.role, tc.stage, tc.done, tc.noTask)
 			t.Run(name, parallelFixtureBubble(func(t *testing.T) {

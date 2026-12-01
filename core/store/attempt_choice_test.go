@@ -36,21 +36,14 @@ func checkAttemptContinue(t *testing.T) {
 	for _, row := range []struct {
 		name    string
 		failure graph.Failure
-		compare bool
 	}{
-		{"capture empty", graph.EmptyCandidate, false},
-		{"capture internal", graph.InternalError, false},
-		{"capture exhausted conflict", graph.MergeConflict, false},
-		{"fixed comparison", graph.EmptyCandidate, true},
+		{"capture empty", graph.EmptyCandidate},
+		{"capture internal", graph.InternalError},
+		{"capture exhausted conflict", graph.MergeConflict},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "choice.sqlite3")
 			s, ref := newSplitStore(t, path, false)
-			if row.compare {
-				if _, err := s.db.Exec(`UPDATE tasks SET compare='fixed arm' WHERE goal_id='G-2' AND id='T-5'`); err != nil {
-					t.Fatal(err)
-				}
-			}
 			source, plan := storedContinueChoice(t, s, ref, row.failure)
 			ctx := context.Background()
 			if pending, err := s.PendingAttemptChoice(ctx, ref); err != nil || pending != source {

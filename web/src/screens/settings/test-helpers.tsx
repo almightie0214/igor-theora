@@ -13,7 +13,6 @@ export const initialSettings = (): SettingsData => ({
   tools: { run_idle_timeout: '30m' },
   judge: { mode: 'jev', enabled: true, ready: false, monthly_usd_cap: 5, key: false, google_key: false, unused: ['uicheck'] },
   retrieval: { method: 'decision', provider: 'gemini', model: 'gemini-embedding-001', url: '' },
-  retro: { every: '1d', at: '03:00', configured: true },
   accounts: [{ provider: 'codex', connected: true }, { provider: 'agy', connected: true }],
 });
 export function language() {
@@ -59,11 +58,10 @@ function saveResponse(path: string, body: Record<string, unknown>, state: { data
   if ('revision' in body && body.revision !== before) return Response.json({ error: 'conflict' }, { status: 409 });
   applyWrite(path, body, state);
   if ('revision' in body) state.data.revision = after;
-  if (['/judge/key', '/judge/delete', '/retro/run'].includes(path)) return Response.json({});
+  if (['/judge/key', '/judge/delete'].includes(path)) return Response.json({});
   if (path === '/judge/enabled') return Response.json({ enabled: body.enabled });
-  if (path === '/settings/retro') return Response.json({ previous_revision: before, revision: after });
   return Response.json({ previous_revision: before, revision: state.data.revision, snapshot_revision: state.data.revision,
-    judge: state.data.judge, retrieval: state.data.retrieval, retro: state.data.retro });
+    judge: state.data.judge, retrieval: state.data.retrieval });
 }
 function applyWrite(path: string, body: Record<string, unknown>, state: { data: SettingsData }) {
   const keyField = body.service === 'google' ? 'google_key' : 'key';
@@ -74,8 +72,6 @@ function applyWrite(path: string, body: Record<string, unknown>, state: { data: 
   }
   if (path === '/judge/settings') state.data.judge = { ...state.data.judge, ...body };
   if (path === '/retrieval/save') state.data.retrieval = { ...body } as SettingsData['retrieval'];
-  if (path === '/settings/retro') state.data.retro = body.retro as SettingsData['retro'];
-  if (path === '/retro/run') state.data.retro = { ...state.data.retro, running: true };
   if (path === '/judge/cap') state.data.judge = { ...state.data.judge, monthly_usd_cap: Number(body.monthly_usd_cap) };
   if (path === '/judge/key') state.data.judge = { ...state.data.judge, [keyField]: true };
   if (path === '/judge/delete') state.data.judge = { ...state.data.judge, [keyField]: false };

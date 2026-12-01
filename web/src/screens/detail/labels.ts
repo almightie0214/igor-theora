@@ -7,10 +7,10 @@ export { executionName, processText, roleName, stageName, statusName } from '../
 
 export const taskEnded = (task: Pick<Task, 'status' | 'blocked_reason'>) =>
   task.status === 'done' || (task.status === 'blocked' && !!task.blocked_reason?.startsWith('closed: '));
-export type BulkExecutionTask = Pick<Task, 'status' | 'closed' | 'goal' | 'compare' | 'blocked_reason' | 'execution'>
+export type BulkExecutionTask = Pick<Task, 'status' | 'closed' | 'goal' | 'blocked_reason' | 'execution'>
   & Partial<Pick<ExecutionDecoration, 'execution_pending'>>;
-export const executionExcluded = (task: Pick<Task, 'status' | 'closed' | 'compare' | 'blocked_reason'>) =>
-  !!task.closed || taskEnded(task) || !!task.compare;
+export const executionExcluded = (task: Pick<Task, 'status' | 'closed' | 'blocked_reason'>) =>
+  !!task.closed || taskEnded(task);
 export const taskExecutionOn = (task: Pick<BulkExecutionTask, 'execution' | 'execution_pending'>) =>
   task.execution_pending ? task.execution_pending !== 'stop'
     : !task.execution?.stopping && !!(task.execution?.selected || task.execution?.active);
@@ -44,7 +44,7 @@ export const actionLabel = (action: ExecutionAction) => {
   if (action === 'restart') return t('다시 시작');
   return t('시작');
 };
-export const taskExecutable = (task: Task) => !!task.execution && !taskEnded(task) && !task.closed && !task.compare;
+export const taskExecutable = (task: Task) => !!task.execution && !taskEnded(task) && !task.closed;
 export function taskAction(task: Task, view: ExecutionDecoration): TaskAction {
   if (view.execution_busy && !task.execution?.stopping) return view.execution_pending as TaskAction;
   if (task.status === 'blocked') return 'restart';

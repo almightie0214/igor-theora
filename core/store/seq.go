@@ -71,7 +71,7 @@ func revertGoalRow(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, goalID string) (string, bool, error) {
 	var id string
-	err := q.QueryRowContext(ctx, `SELECT t.goal_id FROM tasks t JOIN goals g ON g.id=t.goal_id WHERE g.compare=0 AND substr(t.reverts,1,length(?1)+1)=?1||'/' ORDER BY t.seq LIMIT 1`, goalID).Scan(&id)
+	err := q.QueryRowContext(ctx, `SELECT t.goal_id FROM tasks t JOIN goals g ON g.id=t.goal_id WHERE substr(t.reverts,1,length(?1)+1)=?1||'/' ORDER BY t.seq LIMIT 1`, goalID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -84,7 +84,7 @@ func revertGoalRow(ctx context.Context, q interface {
 func scanGoal(row interface{ Scan(...any) error }) (graph.Goal, error) {
 	var goal graph.Goal
 	var related string
-	err := row.Scan(&goal.ID, &goal.Title, &goal.Spec, &goal.Summary, &goal.DefectOf, &goal.Seq, &goal.Design, &goal.Issue, &goal.Stopped, &goal.Priority, &related, &goal.Compare)
+	err := row.Scan(&goal.ID, &goal.Title, &goal.Spec, &goal.Summary, &goal.DefectOf, &goal.Seq, &goal.Design, &goal.Issue, &goal.Stopped, &goal.Priority, &related)
 	if errors.Is(err, sql.ErrNoRows) {
 		return graph.Goal{}, fmt.Errorf("read goal: %w", ErrGoalNotFound)
 	}

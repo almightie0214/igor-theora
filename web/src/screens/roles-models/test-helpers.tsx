@@ -13,7 +13,7 @@ import type { RoleAccount } from './RoleAccounts';
 
 export const entry = (model = 'sol', effort = 'high', provider: Entry['provider'] = 'codex'): Entry => ({ provider, model, effort, service_tier: '' });
 export function initial(): RoleSettings {
-  return { revision: 'r0', roles: { implementer: [entry()], reviewer: [entry('retired')], retro: [], librarian: [] },
+  return { revision: 'r0', roles: { implementer: [entry()], reviewer: [entry('retired')], librarian: [] },
     roles_inherited: {}, models_shown: ['codex:sol', 'codex:unknown', 'claudecode:manual'],
     models: { codex: [{ id: 'sol', context_tokens: 100, reasoning_efforts: ['low', 'medium', 'high', 'xhigh', 'max'], service_tiers: [{ id: 'priority', name: 'Fast' }] },
       { id: 'unknown', context_tokens: 300 }], claudecode: [{ id: 'manual', context_tokens: 200 }] },

@@ -24,7 +24,6 @@ func TestRoleLanguage(t *testing.T) {
 	}{
 		{"task_and_goal_reviews", caseLanguageTasks},
 		{"designer_and_design_review", caseLanguageDesign},
-		{"retro", caseLanguageRetro},
 	} {
 		t.Run(row.name, row.run)
 	}
@@ -85,21 +84,6 @@ func bubblecaseLanguageDesign(t *testing.T) {
 	finishDesigner(t, f)
 	if row := readDesignTurn(t, f, turn); row.Answer == "" || row.Error != "" || f.provider.count("/reviewer") != 1 {
 		t.Fatal(row)
-	}
-}
-
-func caseLanguageRetro(t *testing.T) { synctest.Test(t, bubblecaseLanguageRetro) }
-
-func bubblecaseLanguageRetro(t *testing.T) {
-	f := newRetro(t)
-	f.provider.set("retro/retro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		checkLanguageRequest(t, req, "日本語")
-		return response(toolCall("submit_cards", agent.Cards{Cards: []agent.Card{}})), nil
-	})
-	f.tick()
-	waitRetro(t, f)
-	if runs := retroRuns(t, f); len(runs) != 1 || runs[0].Status != "succeeded" || f.provider.count("retro/retro") != 1 {
-		t.Fatal(runs)
 	}
 }
 

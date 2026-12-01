@@ -95,7 +95,7 @@ func caseRestartTickErrors(t *testing.T) {
 				}
 				return tc.cause
 			}
-			f.e.cardSync = j
+			f.e.issue = j
 			done := make(chan error, 1)
 			go func() { done <- f.e.Run(f.ctx) }()
 			awaitSignal(t, f.waitCtx, entered)
@@ -208,7 +208,7 @@ func bubblecheckRestartWaitError(t *testing.T) {
 		}
 		return nil
 	}
-	f.e.cardSync = j
+	f.e.issue = j
 	f.e.deps.AfterTick = f.cancel
 	if err := f.e.Run(f.ctx); !errors.Is(err, failure) || errors.Is(err, context.Canceled) {
 		t.Fatal("wait cancellation hid final collection failure", err)

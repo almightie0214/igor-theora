@@ -15,7 +15,9 @@ import (
 const DesignGoal = "-1"
 const DesignTask = "-1"
 
-// Schema reservation retained until the schema cleanup.
+// Schema reservations retained until the schema cleanup.
+const RetroGoal = "-2"
+const RetroTask = "-2"
 const CheckGoal = "-4"
 const CheckTask = "-4"
 

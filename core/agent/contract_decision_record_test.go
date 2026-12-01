@@ -219,22 +219,18 @@ func checkDecisionReferenceSchema(t *testing.T, raw json.RawMessage, names ...st
 
 func checkDecisionVisibility(t *testing.T) {
 	for _, tc := range []struct {
-		role                          string
-		lane, without, callback, want bool
+		role                 string
+		lane, callback, want bool
 	}{
-		{"implementer", false, false, true, true},
-		{"implementer", true, false, true, true},
-		{"implementer", false, true, true, false},
-		{"implementer", false, false, false, false},
-		{"reviewer", false, false, true, false},
-		{"designer", false, false, true, false},
+		{"implementer", false, true, true},
+		{"implementer", true, true, true},
+		{"implementer", false, false, false},
+		{"reviewer", false, true, false},
+		{"designer", false, true, false},
 	} {
 		s := Spec{Role: tc.role, Lane: tc.lane}
 		if tc.callback {
 			s.RecordDecision = func(context.Context, string, Decision) (string, error) { return "D1", nil }
-		}
-		if tc.without {
-			s.Without = []string{"record_decision"}
 		}
 		found := false
 		for _, tool := range specTools(s) {

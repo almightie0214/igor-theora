@@ -31,11 +31,10 @@ func (s *Store) SetGoalStopped(ctx context.Context, goal string, stopped bool) (
 	if err != nil {
 		return false, err
 	}
-	var exists, compare, unfinished bool
+	var exists, unfinished bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM goals WHERE id=?),
- COALESCE((SELECT compare FROM goals WHERE id=?),0),
  EXISTS(SELECT 1 FROM tasks WHERE goal_id=? AND status<>'done'
- AND NOT (status='blocked' AND substr(COALESCE(blocked_reason,''),1,8)='closed: '))`, goal, goal, goal).Scan(&exists, &compare, &unfinished)
+ AND NOT (status='blocked' AND substr(COALESCE(blocked_reason,''),1,8)='closed: '))`, goal, goal).Scan(&exists, &unfinished)
 	if err != nil {
 		return false, fmt.Errorf("check goal stop: %w", err)
 	}
@@ -46,12 +45,6 @@ func (s *Store) SetGoalStopped(ctx context.Context, goal string, stopped bool) (
 		return false, ErrGoalFinished
 	}
 	changed = n != 0
-	if compare {
-		changed, err = selectCompareGoal(ctx, tx, goal, stopped, changed)
-		if err != nil {
-			return false, err
-		}
-	}
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("commit goal stop: %w", err)
 	}

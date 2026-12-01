@@ -36,15 +36,15 @@ type consoleRoute struct {
 func consoleRoutes() []consoleRoute {
 	return consoleJoinRoutes(
 		consoleTaskRoutes(), consoleGoalRoutes(), consoleDoneRoutes(), consoleUsageRoutes(), consoleUsageAPIRoutes(), consoleSnapshotRoutes(), consoleDecisionRoutes(),
-		consoleAssetRoutes(), consoleAssistantRoutes(), consoleCompareRoutes(), consoleDesignRoutes(), consoleDesignStreamRoutes(),
+		consoleAssetRoutes(), consoleAssistantRoutes(), consoleDesignRoutes(), consoleDesignStreamRoutes(),
 		consoleEventsRoutes(), consoleExecutionRoutes(), consoleStatusRoutes(), consoleLogRoutes(), consoleManifestRoutes(), consoleMCPRoutes(), consoleProjectRoutes(),
-		consoleProjectsRoutes(), consoleProviderRoutes(), consoleRetroRoutes(), consoleRolesRoutes(), consoleQuotaRoutes(), consoleSettingsRoutes(), projectFoldersRoutes(),
+		consoleProjectsRoutes(), consoleProviderRoutes(), consoleRolesRoutes(), consoleQuotaRoutes(), consoleSettingsRoutes(), projectFoldersRoutes(),
 		consoleTaskWriteRoutes(), consoleGoalWriteRoutes(), consoleGoalAddWriteRoutes(),
-		consoleAssistantWriteRoutes(), consoleCompareWriteRoutes(), consoleDesignWriteRoutes(), consoleDesignQueueWriteRoutes(),
+		consoleAssistantWriteRoutes(), consoleDesignWriteRoutes(), consoleDesignQueueWriteRoutes(),
 		consoleExecutionWriteRoutes(), consoleInboxWriteRoutes(), consoleJudgeWriteRoutes(), consoleLanguageWriteRoutes(), consoleLifecycleWriteRoutes(),
 		consoleLimitsWriteRoutes(), consoleMCPWriteRoutes(), consoleModelMeasureWriteRoutes(), consoleOrderWriteRoutes(), consoleProjectWriteRoutes(),
-		consoleProviderWriteRoutes(), consoleRetroWriteRoutes(), consoleRolesWriteRoutes(), consoleShownWriteRoutes(),
-		consoleGoalStopWriteRoutes(), projectFoldersWriteRoutes(),
+		consoleProviderWriteRoutes(), consoleRolesWriteRoutes(), consoleShownWriteRoutes(),
+		projectFoldersWriteRoutes(),
 	)
 }
 

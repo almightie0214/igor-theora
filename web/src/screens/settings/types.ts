@@ -16,7 +16,7 @@ export type ModelsSnapshot = {
 export const settingsMenus = [
   ['accounts', () => t('Provider 계정')], ['roles', () => t('Role·모델')],
   ['execution', () => t('실행 설정')], ['mcp', () => 'MCP'], ['chat', () => t('대화')],
-  ['notify', () => t('알림')], ['theme', () => t('테마')], ['gestures', () => t('마우스 제스처')],
+  ['theme', () => t('테마')], ['gestures', () => t('마우스 제스처')],
 ] as const;
 export type SettingsTab = (typeof settingsMenus)[number][0];
 export type Values = Record<string, string | number | boolean | undefined>;
@@ -31,10 +31,6 @@ export type SettingsData = {
     unused?: readonly string[];
   };
   retrieval?: Values;
-  retro?: {
-    every?: string; at?: string; configured?: boolean; next?: string | null; running?: boolean;
-    last?: { id: number; finished_at: string; status: string; trigger: string; cards: number; failure?: string } | null;
-  };
   accounts?: readonly { provider: string; connected?: boolean }[];
   models?: ModelCatalog;
   [key: string]: unknown;

@@ -1,4 +1,4 @@
-//theora:reads roles/*/agent.md roles/retro/digest.md roles/*/skills/*.md roles/cause/** roles/tools.md
+//theora:reads roles/*/agent.md roles/*/skills/*.md roles/cause/** roles/tools.md
 
 package agent
 
@@ -50,7 +50,6 @@ func checkRoleContractsLength(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("role contracts: %v %d", err, len(files))
 	}
-	files = append(files, filepath.Join(repoRoot(), "roles", "retro", "digest.md"))
 	for _, file := range files {
 		data, err := os.ReadFile(file)
 		if err != nil {
@@ -64,7 +63,7 @@ func checkRoleContractsLength(t *testing.T) {
 
 func checkRoleSkillFilesValid(t *testing.T) {
 	t.Parallel()
-	for _, role := range []string{"retro", "reviewer", "implementer", "designer"} {
+	for _, role := range []string{"reviewer", "implementer", "designer"} {
 		files, err := filepath.Glob(filepath.Join(repoRoot(), "roles", role, "skills", "*.md"))
 		if err != nil {
 			t.Fatal(err)

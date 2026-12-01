@@ -61,19 +61,19 @@ func TestRoleConfiguration(t *testing.T) {
 			if len(entries) != 3 || entries[0].Provider != "xai" || entries[1].Provider != "codex" || entries[2].Provider != "claude" {
 				t.Fatal(entries)
 			}
-			if !rolesEqual(r.Retro, Role{}) || !rolesEqual(r.Reviewer, Role{}) {
+			if !rolesEqual(r.Librarian, Role{}) || !rolesEqual(r.Reviewer, Role{}) {
 				t.Fatal(r)
 			}
 		}},
-		{"single item array does not inherit", `"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"},"retro":[{"provider":"xai","model":"one","effort":"high"}]`, func(t *testing.T, r Roles) {
-			entries := r.Retro.Entries()
+		{"single item array does not inherit", `"reviewer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"},"librarian":[{"provider":"xai","model":"one","effort":"high"}]`, func(t *testing.T, r Roles) {
+			entries := r.Librarian.Entries()
 			if len(entries) != 1 || entries[0].ServiceTier != "" {
 				t.Fatal(entries)
 			}
 		}},
-		{"optional without reviewer", `"retro":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}`, func(t *testing.T, r Roles) {
+		{"optional without reviewer", `"librarian":{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}`, func(t *testing.T, r Roles) {
 			want := Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "low"}
-			if !reflect.DeepEqual(r.Retro, want) {
+			if !reflect.DeepEqual(r.Librarian, want) {
 				t.Fatal(r)
 			}
 		}},
@@ -157,8 +157,7 @@ func checkRequiredRoleFields(t *testing.T, path string) {
 		{"implementer", `{"provider":"codex","effort":"high"}`, "model"},
 		{"implementer", `{"provider":"codex","model":"m"}`, "effort"},
 		{"reviewer", `{"effort":"high"}`, "provider"},
-		{"retro", `{"provider":"codex","model":"m"}`, "effort"},
-		{"retro", `{"provider":"codex","effort":"low"}`, "model"},
+		{"librarian", `{"provider":"codex","effort":"low"}`, "model"},
 		{"librarian", `{"provider":"codex","model":"m"}`, "effort"},
 	} {
 		raw := `{"roles":{"implementer":{"provider":"codex","model":"m","effort":"high"},"reviewer":{"provider":"codex","model":"parent","effort":"max","service_tier":"priority"},"` + tc.role + `":` + tc.entry + `}}`
@@ -175,9 +174,9 @@ func checkRoleConfigurationErrors(t *testing.T, path string) {
 		`"implementer":[{"provider":"codex","model":"m"}]`,
 		`"implementer":[{"provider":"codex","model":"m","effort":"high"},{"provider":"codex","model":"m","effort":"low"}]`,
 		`"implementer":{"provider":"xai","service_tier":"priority"}`, `"implementer":{"provider":"claude","service_tier":"priority"}`,
-		`"implementer":{"provider":"openai"}`, `"retro":null`, `"retro":[]`,
+		`"implementer":{"provider":"openai"}`, `"librarian":null`, `"librarian":[]`,
 		`"implementer":{"provider":""}`, `"implementer":{"model":""}`, `"implementer":{"effort":""}`,
-		`"retro":{"effort":" "}`, `"librarian":{"provider":""}`,
+		`"librarian":{"effort":" "}`, `"librarian":{"provider":""}`,
 	} {
 		if _, err := Parse(path, []byte(`{"roles":{`+raw+`}}`)); err == nil {
 			t.Fatalf("accepted %s", raw)
@@ -199,8 +198,8 @@ func checkRoleUnknownMembers(t *testing.T, path string) {
 	for _, tc := range []struct{ role, entry, location string }{
 		{"implementer", `{"provider":"codex","model":"m","effort":"high","efort":"low"}`, "roles.implementer.efort"},
 		{"implementer", `[{"provider":"codex","model":"m","effort":"high"},{"provider":"claude","model":"n","effort":"low","efort":"low"}]`, "roles.implementer[1].efort"},
-		{"retro", `{"provider":"codex","model":"m","effort":"low","efort":"low"}`, "roles.retro.efort"},
-		{"retro", `[{"provider":"codex","model":"m","effort":"low","efort":"low"}]`, "roles.retro[0].efort"},
+		{"librarian", `{"provider":"codex","model":"m","effort":"low","efort":"low"}`, "roles.librarian.efort"},
+		{"librarian", `[{"provider":"codex","model":"m","effort":"low","efort":"low"}]`, "roles.librarian[0].efort"},
 	} {
 		cfg, err := Parse(path, []byte(`{"roles":{"`+tc.role+`":`+tc.entry+`}}`))
 		if err != nil || !reflect.DeepEqual(cfg.Ignored, IgnoredKeys{Home: []string{tc.location}}) {
@@ -230,7 +229,6 @@ func checkRoleUnknownMembers(t *testing.T, path string) {
 
 func checkOptionalRoleConfiguration(t *testing.T) {
 	for name, read := range map[string]func(Roles) Role{
-		"retro":     func(r Roles) Role { return r.Retro },
 		"librarian": func(r Roles) Role { return r.Librarian },
 	} {
 		parents := `"reviewer":[{"provider":"codex","model":"parent","effort":"max","service_tier":"priority"},{"provider":"xai","model":"fallback","effort":"high"}]`
@@ -291,7 +289,7 @@ func checkOptionalRoleSave(t *testing.T, name string) {
 			}
 			data := readSettingsFile(t, path)
 			cfg, err := Load(own)
-			role := map[string]Role{"retro": cfg.Roles.Retro, "librarian": cfg.Roles.Librarian}[name]
+			role := map[string]Role{"librarian": cfg.Roles.Librarian}[name]
 			if err != nil || !rolesEqual(role, want) || revision != rolesRevision(data) {
 				t.Fatal(role, want, revision, err)
 			}

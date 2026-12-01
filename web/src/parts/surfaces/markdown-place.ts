@@ -14,9 +14,9 @@ type Place = { href: string; name: string; scoped?: 'project' | 'source'; task?:
 function placeRoute(path: string): Place | undefined {
   const plain: Record<string, string> = {
     design: t('대화'), tasks: t('Task 보드'), done: t('작업 이력'), projects: t('프로젝트'),
-    usage: t('사용량'), compare: t('비교'), settings: t('설정'),
+    usage: t('사용량'), settings: t('설정'),
   };
-  if (Object.hasOwn(plain, path)) return { href: '/' + path, name: plain[path], scoped: ['tasks', 'done', 'compare'].includes(path) ? 'project' : undefined };
+  if (Object.hasOwn(plain, path)) return { href: '/' + path, name: plain[path], scoped: ['tasks', 'done'].includes(path) ? 'project' : undefined };
   const chat = /^design\/([1-9]\d*)$/.exec(path);
   if (chat) return { href: '/' + path, name: t('대화 {0}', chat[1]), scoped: 'source' };
   const goalId = 'G-[1-9]\\d*', taskId = 'T-[1-9]\\d*';
@@ -24,11 +24,9 @@ function placeRoute(path: string): Place | undefined {
   if (task) return { href: '/' + path, name: 'Task ' + task[2], scoped: 'source', task: true };
   const goal = new RegExp('^goal/(' + goalId + ')$').exec(path);
   if (goal) return { href: '/projects', name: 'Goal ' + goal[1], scoped: 'source', goal: goal[1] };
-  const report = new RegExp('^compare/report/(' + goalId + ')$').exec(path);
-  if (report) return { href: '/' + path, name: t('비교 {0}', report[1]), scoped: 'project' };
   const tabs: Record<string, string> = {
     accounts: t('Provider 계정'), roles: t('Role·모델'), execution: t('실행 설정'), mcp: 'MCP',
-    chat: t('대화'), notify: t('알림'), theme: t('테마'), gestures: t('마우스 제스처'),
+    chat: t('대화'), theme: t('테마'), gestures: t('마우스 제스처'),
   };
   const tab = /^settings\/([^/]+)$/.exec(path)?.[1];
   if (tab && Object.hasOwn(tabs, tab)) return { href: '/' + path, name: t('설정 · {0}', tabs[tab]) };

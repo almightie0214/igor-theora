@@ -144,9 +144,6 @@ it('joins concurrent identical settings GETs and does not send hidden refreshes'
 it.each([1, 3])('recover shares its GET with refresh and commits before draining %s signals', async signals => {
   const f = fixture(), c = f.controller;
   await c.refresh(); c.edit('explicit', 'discard'); c.edit('unrelated', 'keep');
-  f.state.status = 409;
-  c.schedule('explicit', { ...compaction(12), path: '/settings/retro' });
-  await c.flush(); f.state.status = 200;
   const first = deferred<Response>(), trailing = deferred<Response>(); f.state.heldGet = first.promise;
   const field = c.reloadConflict('explicit');
   const joined = c.refresh();

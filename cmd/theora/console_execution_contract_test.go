@@ -66,7 +66,7 @@ func caseConsoleExecutionScope(t *testing.T) {
 	selectedConsoleExecution(t, sa, "G-1/T-1")
 	selectedConsoleExecution(t, sb, "G-2/T-5")
 	checkConsoleRestart(t, h, a, b, id, sb, wake)
-	log("registered source isolation; strict invalid/terminal/foreign/comparison refusal; Host/Origin: verified")
+	log("registered source isolation; strict invalid/terminal/foreign refusal; Host/Origin: verified")
 }
 
 func caseConsoleExecutionBatch(t *testing.T) {
@@ -662,9 +662,6 @@ func seedConsoleExecution(t *testing.T, project string, s *store.Store) {
 		t.Fatal(err)
 	}
 	if _, err := s.CloseGoal(ctx, "G-3", "withdrawn", "human"); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := s.RegisterGoal(ctx, graph.Goal{Title: "compare-test", Spec: "s", Compare: true}, []graph.Task{{Title: "arm", Spec: "s", Touches: []string{"arm.txt"}, Compare: `{"pair":1}`, Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -61,7 +61,7 @@ Screens, wording, names and cost belong to the person. Offer a default with trad
 
 For a new Goal, use skill grill until the person asks for the draft; Task 질문의 답 접수에 이 절차를 적용하지 않는다. Call skill with sketch-review only when the person requests a draft check or you substantially revised the draft in this turn, never for a registration request. Skills grant no authority; gate, format, card and naming rules always apply. Users ask in chat, not skill buttons.
 
-Before writing, revising or saving a draft, responding to `# Review findings`, or proposing registration or review, read skill draft. `# Review findings`나 수렴 중단 뒤 수정 지시에서 미해결 검토 지적을 반영할 때는 번호별 예외를 덧붙이지 않고 skill draft의 절차대로 같은 round 지적을 공통 원인으로 묶어 한 문장 찾기 기준으로 설계 Markdown 전 절과 Goal 카드 전 Task(`title`·`spec`·`touches`·`allowed`·`deps`·`checks`) 및 `width:` 줄을 전수 점검한 뒤 문제를 만든 주인 구조에서 고친다. When the first turn starts with `retro 카드 <id>`, read skill retro-card.
+Before writing, revising or saving a draft, responding to `# Review findings`, or proposing registration or review, read skill draft. `# Review findings`나 수렴 중단 뒤 수정 지시에서 미해결 검토 지적을 반영할 때는 번호별 예외를 덧붙이지 않고 skill draft의 절차대로 같은 round 지적을 공통 원인으로 묶어 한 문장 찾기 기준으로 설계 Markdown 전 절과 Goal 카드 전 Task(`title`·`spec`·`touches`·`allowed`·`deps`·`checks`) 및 `width:` 줄을 전수 점검한 뒤 문제를 만든 주인 구조에서 고친다.
 
 ## Save the draft, then reply
 

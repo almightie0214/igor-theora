@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +14,7 @@ func TestExplicitGoalAndReviewFlags(t *testing.T) {
 	t.Run("CustomGoalReviewIDLifecycle", checkCustomGoalReviewIDLifecycle)
 	t.Run("OrdinaryTaskNamedGoalReviewAvoidsCollision", checkOrdinaryTaskNamedGoalReviewAvoidsCollision)
 	t.Run("DuplicateGoalReviewRejectedByDB", checkDuplicateGoalReviewRejectedByDB)
-	t.Run("CompareFlagControlsSelection", checkCompareFlagControlsSelection)
+	t.Run("OrdinaryGoalControlsSelection", checkOrdinaryGoalControlsSelection)
 }
 
 func checkReservedNegativeSeedsAndFirstSeqOne(t *testing.T) {
@@ -130,34 +129,10 @@ func checkDuplicateGoalReviewRejectedByDB(t *testing.T) {
 	}
 }
 
-func checkCompareFlagControlsSelection(t *testing.T) {
+func checkOrdinaryGoalControlsSelection(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	checkCompareFlagGoalSelection(t, s, ctx)
 	checkOrdinaryGoalSelection(t, s, ctx)
-}
-
-func checkCompareFlagGoalSelection(t *testing.T, s *Store, ctx context.Context) {
-	t.Helper()
-	cmpTask := graph.Task{Title: "A", Spec: "s", Status: graph.ReadyStatus, Compare: `{"pair":1}`}
-	cmpCreated, cmpAssigned, err := s.RegisterGoal(ctx, graph.Goal{Title: "Compare", Spec: "s", Compare: true}, []graph.Task{cmpTask}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmpGoal, err := s.Goal(ctx, cmpCreated.ID)
-	if err != nil || !cmpGoal.Compare || !cmpGoal.Stopped {
-		t.Fatalf("compare goal initial state: %+v %v", cmpGoal, err)
-	}
-	if changed, err := s.SetGoalStopped(ctx, cmpCreated.ID, false); err != nil || !changed {
-		t.Fatalf("SetGoalStopped(%s, false): changed=%v err=%v", cmpCreated.ID, changed, err)
-	}
-	state, err := s.TaskExecution(ctx, graph.TaskRef{GoalID: cmpCreated.ID, ID: cmpAssigned[0].ID})
-	if err != nil || !state.Selected {
-		t.Fatalf("compare arm not selected after SetGoalStopped(false): %+v %v", state, err)
-	}
-	if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "goal", Action: "start", Target: cmpCreated.ID, ExpectedGeneration: 1}); !errors.Is(err, graph.ErrExecutionTargetUnknown) {
-		t.Fatalf("compare goal accepted by ordinary execution selection: %v", err)
-	}
 }
 
 func checkOrdinaryGoalSelection(t *testing.T, s *Store, ctx context.Context) {

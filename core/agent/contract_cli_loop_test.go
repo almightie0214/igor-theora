@@ -44,28 +44,23 @@ func cliResponse(items ...codex.Item) codex.Response {
 
 func checkCLIDirectories(t *testing.T) {
 	for _, tc := range []struct {
-		role                   string
-		explicit, withoutWrite bool
+		role     string
+		explicit bool
 	}{
-		{role: "implementer"}, {role: "designer"}, {role: "reviewer"}, {role: "retro"},
+		{role: "implementer"}, {role: "designer"}, {role: "reviewer"},
 		{role: "reviewer", explicit: true}, {role: "implementer", explicit: true},
-		{role: "implementer", withoutWrite: true},
 	} {
-		t.Run(fmt.Sprintf("%s/explicit=%t/no-write=%t", tc.role, tc.explicit, tc.withoutWrite), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s/explicit=%t", tc.role, tc.explicit), func(t *testing.T) {
 			s, _ := testSpec(t)
 			s.Role, s.TempDir = tc.role, filepath.Join(t.TempDir(), "run")
-			s.CheckCards = func(cards []Card) error { return ValidateCards(cards, nil) }
 			s.RunIdleTimeout = 17 * time.Minute
 			want := s.Worktree
 			if tc.role == "designer" {
 				s.Assistant = &Assistant{ProjectDir: t.TempDir()}
 				want = s.Assistant.ProjectDir
 			}
-			if tc.role == "reviewer" || tc.role == "retro" || tc.withoutWrite {
+			if tc.role == "reviewer" {
 				want = s.TempDir
-			}
-			if tc.withoutWrite {
-				s.Without = []string{"write_file"}
 			}
 			if tc.explicit {
 				s.CLIDir = t.TempDir()

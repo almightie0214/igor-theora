@@ -132,7 +132,7 @@ func usageFilterChoices(key string) ([]string, bool) {
 	case "provider":
 		return config.Providers, true
 	case "stage":
-		return []string{"prepare", "implement", "capture", "gate", "review", "merge", "curate", "goal_review", "design", "retro", "design_review", "check", "wiki", "grade", "advisor"}, true
+		return []string{"prepare", "implement", "capture", "gate", "review", "merge", "goal_review", "design", "design_review", "check", "wiki", "advisor"}, true
 	case "request_kind":
 		return []string{"response", "refresh", "tried"}, true
 	case "status":

@@ -92,7 +92,7 @@ func (l *loop) assistantCall(ctx context.Context, call codex.Item) (bool, string
 			}
 		}
 		return false, out, nil
-	case "save_draft", "update_card", "reply":
+	case "save_draft", "reply":
 		return l.designerCall(ctx, call)
 	}
 	if strings.HasPrefix(call.Name, "mcp__") {

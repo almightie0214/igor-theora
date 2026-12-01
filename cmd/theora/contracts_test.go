@@ -118,42 +118,6 @@ func TestCLICommands(t *testing.T) {
 	})
 }
 
-func TestComparisonViews(t *testing.T) {
-	testHome(t)
-	t.Run("CompareAddRegistersInterleavedPairs", caseCompareAddRegistersInterleavedPairs)
-	t.Run("CompareAddRejections", caseCompareAddRejections)
-	t.Run("CompareArmSettings", caseCompareArmSettings)
-	t.Run("CompareContractRejections", caseCompareContractRejections)
-	t.Run("CompareTaskFields", caseCompareTaskFields)
-	t.Run("ConsoleComparePlan", caseConsoleComparePlan)
-	t.Run("CompareProjection", caseCompareProjection)
-	t.Run("CompareLaneCost", caseCompareLaneCost)
-}
-
-func caseCompareLaneCost(t *testing.T) {
-	testHome(t)
-	_, s, db := consoleCompareFixture(t, "lane-cost", "G-1/T-1")
-	ctx := context.Background()
-	compareSQL(t, db, "UPDATE tasks SET status='done',attempt=1 WHERE goal_id='G-2' AND id='T-5'")
-	parent, err := s.StartRun(ctx, store.Run{GoalID: "G-2", TaskID: "T-5", Attempt: 1, Round: 1, Stage: "implement", StartedAt: compareAt(1)})
-	designOK(t, err)
-	for _, usage := range []store.Usage{{Input: 200, CachedInput: 50, Output: 20}, {Input: 300, CachedInput: 70, Output: 30}} {
-		lane, err := s.StartRun(ctx, store.Run{GoalID: store.LanesGoal, TaskID: store.LanesTask, ParentRun: parent, Attempt: 1, Round: 1, Stage: "implement", StartedAt: compareAt(2)})
-		designOK(t, err)
-		appendUsageRow(t, s, lane, compareAt(3), usage)
-		designOK(t, s.FinishRun(ctx, lane, "succeeded", "", "", compareAt(3)))
-	}
-	appendUsageRow(t, s, parent, compareAt(4), store.Usage{Input: 100, CachedInput: 40, Output: 10})
-	designOK(t, s.FinishRun(ctx, parent, "succeeded", "", "", compareAt(4)))
-	report, err := consoleCompareReport(ctx, s, "G-2", compareAt(100))
-	designOK(t, err)
-	summary := report["summary"].([]compareSummary)
-	compareEqual(t, []any{summary[0].Arm, summary[0].N, summary[0].ImplementUncached, summary[0].ImplementOutput}, []any{"a", 1, 440, 60})
-	compareEqual(t, []any{summary[1].Arm, summary[1].ImplementUncached, summary[1].ImplementOutput}, []any{"b", 0, 0})
-	cell := report["pairs"].([]consoleRow)[0]["arms"].(consoleRow)["a"].(consoleRow)
-	compareEqual(t, []any{cell["implement_uncached"], cell["implement_output"]}, []any{440, 60})
-}
-
 func TestConsoleAccounts(t *testing.T) {
 	testHome(t)
 	t.Run("ProviderSnapshots", caseProviderSnapshots)
@@ -207,7 +171,6 @@ func TestConsoleDesign(t *testing.T) {
 	t.Run("ConsoleDesignAllProjects", caseConsoleDesignAllProjects)
 	t.Run("ConsoleDesignListPreview", caseConsoleDesignListPreview)
 	t.Run("ConsoleDesignStartPathScope", checkDesignStartPathScope)
-	t.Run("ConsoleDesignCompareScope", checkDesignCompareScope)
 	t.Run("ConsoleDesignAttachment", caseConsoleDesignAttachment)
 	t.Run("ConsoleDesignRegisterLocks", caseConsoleDesignRegisterLocks)
 	t.Run("ConsoleDesignStop", caseConsoleDesignStop)
@@ -222,7 +185,6 @@ func TestConsoleEngine(t *testing.T) {
 	t.Run("ConsoleEngineMenuStart", caseConsoleEngineMenuStart)
 	t.Run("ConsoleEngineSignals", caseConsoleEngineSignals)
 	t.Run("ConsoleEngineObservation", caseConsoleEngineObservation)
-	t.Run("ConsoleComparison", caseConsoleComparison)
 }
 
 func TestConsoleExecution(t *testing.T) {
@@ -431,8 +393,6 @@ func TestExecutionRequests(t *testing.T) {
 	testHome(t)
 	t.Run("GoalPriority", caseExecutionPriorityRequests)
 	t.Run("ExecutionCommandScopes", caseExecutionCommandScopes)
-	t.Run("ExecutionComparisonCommands", caseExecutionComparisonCommands)
-	t.Run("ComparisonStartOldDatabase", caseComparisonStartOldDatabase)
 }
 
 func TestGateCommand(t *testing.T) {
@@ -532,14 +492,6 @@ func TestQuotaRefresh(t *testing.T) {
 	t.Run("QuotaPerAccount", caseQuotaPerAccount)
 	t.Run("CreditRecovery", caseCreditRecovery)
 	t.Run("QuotaSkipsAccountDeletedDuringRefresh", caseQuotaSkipsAccountDeletedDuringRefresh)
-}
-
-func TestRetroControls(t *testing.T) {
-	testHome(t)
-	t.Run("ConsoleRetroSettings", caseConsoleRetroSettings)
-	t.Run("ConsoleRetroRunNow", caseConsoleRetroRunNow)
-	t.Run("ConsoleRetroInbox", caseConsoleRetroInbox)
-	t.Run("RetroMetricsDuplicates", caseRetroMetricsDuplicates)
 }
 
 func TestSettingsReload(t *testing.T) {
@@ -643,8 +595,6 @@ func TestUsageOutput(t *testing.T) {
 	testHome(t)
 	t.Run("UsageOutput", caseUsageOutput)
 	t.Run("ChatUsage", caseChatUsage)
-	t.Run("RetroMetricsCommand", caseRetroMetricsCommand)
-	t.Run("RetroAttemptsCommand", caseRetroAttemptsCommand)
 }
 
 func caseStreamProjection(t *testing.T) {

@@ -120,7 +120,6 @@ func mergeGoalPatch(ctx context.Context, tx *sql.Tx, old graph.Goal, patch graph
 		return graph.Goal{}, nil, nil, paths, err
 	}
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
-	goal.Compare = old.Compare
 	// Re-encoding rewrites whitespace and escapes; definitions retain submitted or stored JSON bytes.
 	for i := range tasks {
 		if raw, ok := defs[i]["checks"].(json.RawMessage); ok {
@@ -380,7 +379,6 @@ func goalUpdateTasks(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []g
 		if !task.AllowedSet {
 			task.Allowed = old.Allowed
 		}
-		task.Compare = old.Compare
 		task.Status = old.Status
 		task.GoalReview = old.GoalReview
 		tasks[i] = task
@@ -553,7 +551,7 @@ func checkPrerequisiteTarget(task graph.Task, added, automatic bool) error {
 	if added || automatic {
 		return nil
 	}
-	if task.GoalReview || task.Status == graph.Done || task.Compare != "" {
+	if task.GoalReview || task.Status == graph.Done {
 		return &graph.SpecError{Rule: "deps_changed", Path: task.ID + ".deps", Detail: fmt.Sprintf("cannot change dependencies of %s (%s)", task.ID, task.Status)}
 	}
 	return nil

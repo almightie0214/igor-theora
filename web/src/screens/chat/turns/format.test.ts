@@ -4,7 +4,7 @@ import type { TimelineItem } from '../timeline';
 import {
   annotateTimelineDays, answerMetaDetail, choiceAnswerLines, collectSentPhotos,
   completedDuration, formatTokenCount, formatTurnTokens, localTime,
-  orderedChoiceOptions, retroCardText, reviewText, reviseRevision,
+  orderedChoiceOptions, reviewText, reviseRevision,
 } from './format';
 
 beforeEach(() => {
@@ -69,13 +69,10 @@ it.each([
     expect(reviewText(input)).toBe(expected);
   });
 
-  it('extracts revise revision and formats retro card text', () => {
+  it('extracts revise revision', () => {
     expect(reviseRevision('머리\n설계 리뷰 r7 (run 88)\n내용')).toBe('r7');
     expect(reviseRevision('설계 검토 r2 (run 3)')).toBe('r2');
     expect(reviseRevision('없음')).toBe('');
-    expect(retroCardText('retro 카드 c-12')).toBe('회고 카드 c-12');
-    expect(retroCardText('retro 카드 c-12를 상담하자')).toBe('회고 카드 c-12를 상담하자');
-    expect(retroCardText('일반 메시지')).toBe('일반 메시지');
   });
 
   it('splits decision answer lines per question and orders recommended option first', () => {

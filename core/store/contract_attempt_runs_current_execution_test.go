@@ -42,7 +42,7 @@ func TestAttemptRunsCurrentExecution(t *testing.T) {
 		{name: "running_before_prepare", attempt: 1, start: 1, runs: []Run{
 			{Stage: "prepare", Status: "running"}, {Stage: "prepare"},
 		}},
-		{name: "no_prepare", runs: []Run{{Stage: "design"}, {Stage: "retro"}}},
+		{name: "no_prepare", runs: []Run{{Stage: "design"}, {Stage: "wiki"}}},
 		{name: "empty", attempt: 1},
 		{name: "reopen_same_number_without_prepare", attempt: 1, start: 2, runs: []Run{
 			{Stage: "implement"}, {Stage: "capture", Status: "failed", Failure: graph.EmptyCandidate},

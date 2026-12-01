@@ -37,19 +37,19 @@ const mixedGoals: readonly PriorityGoal[] = [
   goal('c', { priority: 3 }),
   goal('closed-status', { status: 'closed', priority: 4 }),
   goal('closed-flag', { closed: true, priority: 5 }),
-  goal('theora-compare-1', { compare: true, priority: 6 }),
+  goal('closed-internal', { closed: true, priority: 6 }),
   goal('z', { priority: 0 }),
   goal('b', { project: 'B', priority: 2 }),
   goal('c', { project: 'B', priority: 1 }),
 ];
 
 it.each([
-  { name: 'normal gapped numbers 2,3 map to display ranks 1,2 and exclude ended/internal', project: 'A', pending: null, ids: ['b', 'c'],
-    ranks: [['A', 'b', 1], ['A', 'c', 2], ['A', 'finished', 0], ['A', 'closed-status', 0], ['A', 'closed-flag', 0], ['A', 'theora-compare-1', 0], ['A', 'z', 0], ['B', 'b', 0]] as const },
+  { name: 'normal gapped numbers 2,3 map to display ranks 1,2 and exclude ended/closed', project: 'A', pending: null, ids: ['b', 'c'],
+    ranks: [['A', 'b', 1], ['A', 'c', 2], ['A', 'finished', 0], ['A', 'closed-status', 0], ['A', 'closed-flag', 0], ['A', 'closed-internal', 0], ['A', 'z', 0], ['B', 'b', 0]] as const },
   { name: 'same Goal ids in project B are isolated from project A', project: 'B', pending: null, ids: ['c', 'b'],
     ranks: [['B', 'c', 1], ['B', 'b', 2], ['A', 'c', 0], ['A', 'b', 0]] as const },
-  { name: 'pending order uses list position during save and excludes ended/internal/duplicates', project: 'A', pending: ['z', 'c', 'finished', 'b', 'c', 'theora-compare-1'], ids: ['z', 'c', 'b'],
-    ranks: [['A', 'z', 1], ['A', 'c', 2], ['A', 'b', 3], ['A', 'finished', 0], ['A', 'theora-compare-1', 0]] as const },
+  { name: 'pending order uses list position during save and excludes ended/closed/duplicates', project: 'A', pending: ['z', 'c', 'finished', 'b', 'c', 'closed-internal'], ids: ['z', 'c', 'b'],
+    ranks: [['A', 'z', 1], ['A', 'c', 2], ['A', 'b', 3], ['A', 'finished', 0], ['A', 'closed-internal', 0]] as const },
   { name: 'empty pending order yields empty display list and rank 0', project: 'A', pending: [] as string[], ids: [],
     ranks: [['A', 'b', 0], ['A', 'c', 0]] as const },
 ])('pure priority list and rank: $name', ({ project, pending, ids, ranks }) => {
@@ -63,8 +63,7 @@ it.each([
   ['done', goal('g', { status: 'done' }), false],
   ['closed status', goal('g', { status: 'closed' }), false],
   ['closed flag', goal('g', { closed: true }), false],
-  ['compare', goal('cmp-1', { compare: true }), false],
-  ['theora prefix non-compare', goal('theora-ordinary'), true],
+  ['theora prefix ordinary', goal('theora-ordinary'), true],
   ['empty id', goal(''), false],
 ])('priority eligibility checks %s', (_label, item, expected) => {
   expect(priorityEligible(item)).toBe(expected);
@@ -75,7 +74,7 @@ it.each([
   { op: 'toggle remove', result: togglePriorityOrder(mixedGoals, 'A', ['b', 'c'], 'b'), expected: ['c'] },
   { op: 'toggle done rejected', result: togglePriorityOrder(mixedGoals, 'A', ['b', 'c'], 'finished'), expected: null },
   { op: 'toggle closed rejected', result: togglePriorityOrder(mixedGoals, 'A', ['b', 'c'], 'closed-status'), expected: null },
-  { op: 'toggle internal rejected', result: togglePriorityOrder(mixedGoals, 'A', ['b', 'c'], 'theora-compare-1'), expected: null },
+  { op: 'toggle closed flag rejected', result: togglePriorityOrder(mixedGoals, 'A', ['b', 'c'], 'closed-internal'), expected: null },
   { op: 'toggle unknown rejected', result: togglePriorityOrder(mixedGoals, 'A', ['b', 'c'], 'missing'), expected: null },
   { op: 'remove present', result: removePriorityOrder(mixedGoals, 'A', ['b', 'c'], 'c'), expected: ['b'] },
   { op: 'remove absent rejected', result: removePriorityOrder(mixedGoals, 'A', ['b', 'c'], 'z'), expected: null },
@@ -112,7 +111,7 @@ function harness(options: {
           goal('done-first', { status: 'done', priority: 1 }),
           goal('b', { priority: 2 }), goal('c', { priority: 3 }),
           goal('closed-goal', { status: 'closed', priority: 4 }),
-          goal('theora-internal', { compare: true, priority: 5 }), goal('z', { priority: 0 }),
+          goal('theora-internal', { closed: true, priority: 5 }), goal('z', { priority: 0 }),
         ],
       } },
       { project: 'B', after: 1, snapshot: {

@@ -124,9 +124,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "cause", "advisor", "designer", "retro", "librarian":
+	case "implementer", "reviewer", "cause", "advisor", "designer", "librarian":
 	default:
-		return s, errors.New("role must be implementer, reviewer, cause, advisor, designer, retro, or librarian")
+		return s, errors.New("role must be implementer, reviewer, cause, advisor, designer, or librarian")
 	}
 	if s.Role == "advisor" {
 		if err := validateAdviceRequest(s.AdviceRequest); err != nil {
@@ -148,20 +148,14 @@ func prepareSpec(s Spec) (Spec, error) {
 }
 
 func finishSpec(s Spec) Spec {
-	if s.WaitAnswer == nil || s.Lane {
-		s.Without = append(s.Without, "wait_answer")
-	}
 	s.Instructions += languageSection()
-	if (s.Role == "implementer" || s.Role == "reviewer") && s.Lessons != "" {
-		s.Instructions += "\n\n" + s.Lessons
-	}
 	return s
 }
 
 func languageSection() string {
 	code := lang.Current()
 	line := "In text written for a person, call roles "
-	for i, id := range []string{"설계자", "구현자", "검토자", "조율자", "보고자", "회고자", "착륙 확인"} {
+	for i, id := range []string{"설계자", "구현자", "검토자", "조율자", "보고자", "착륙 확인"} {
 		if i > 0 {
 			line += "·"
 		}
@@ -171,12 +165,7 @@ func languageSection() string {
 }
 
 func toolGuidance(s Spec) string {
-	if s.Role == "retro" && s.Stage == "curate" {
-		return "Return the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
-	}
 	switch s.Role {
-	case "retro":
-		return retroToolInstructions
 	case "librarian":
 		return librarianToolInstructions
 	case "implementer", "reviewer", "cause", "designer":
@@ -358,12 +347,9 @@ func (l *loop) notice(body string) {
 }
 
 func (l *loop) finishTools() string {
-	if l.spec.Role == "retro" && l.spec.Stage == "curate" {
-		return "`submit_digest`"
-	}
 	names := map[string]string{
 		"implementer": "`submit`", "reviewer": "`submit_review`", "cause": "`submit_cause`",
-		"retro": "`submit_cards`", "librarian": "`submit_wiki`", "designer": "`reply`", "advisor": "`submit_advice`"}
+		"librarian": "`submit_wiki`", "designer": "`reply`", "advisor": "`submit_advice`"}
 	if name := names[l.spec.Role]; name != "" {
 		return name
 	}
@@ -483,11 +469,6 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 	switch l.spec.Role {
 	case "advisor":
 		return l.advisorCall(ctx, call)
-	case "retro":
-		if l.spec.Stage == "curate" {
-			return l.digestCall(call)
-		}
-		return l.retroCall(call)
 	case "librarian":
 		return l.wikiCall(call)
 	case "designer":
@@ -523,25 +504,6 @@ func (l *loop) implementerCall(ctx context.Context, call codex.Item) (bool, stri
 
 func isWrite(name string) bool {
 	return name == "write_file" || name == "edit_file" || name == "delete_file"
-}
-
-func (l *loop) digestCall(call codex.Item) (bool, string, error) {
-	if call.Name != "submit_digest" {
-		l.denials++
-		return false, "tool_denied: curate only has submit_digest", nil
-	}
-	var value Digest
-	if err := decodeArguments(call.Arguments, &value); err != nil {
-		return false, "submit_digest rejected: " + err.Error(), nil
-	}
-	if l.spec.CheckDigest != nil {
-		if err := l.spec.CheckDigest(value.Content); err != nil {
-			l.result.RejectedDigest = &value
-			return false, "submit_digest rejected: " + err.Error() + ". Fix it and call submit_digest again.", nil
-		}
-	}
-	l.result.Kind, l.result.Digest = "submit_digest", &value
-	return true, "digest submitted", nil
 }
 
 func writerRole(role string) bool { return role == "implementer" }

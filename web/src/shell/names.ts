@@ -6,11 +6,11 @@ const statuses: Record<string, string> = {
   interrupted: '중단됨', open: '열림', draining: '정지 중', starting: '시작 중', idle: '대기',
 };
 const roles: Record<string, string> = {
-  designer: '설계자', implementer: '구현자', reviewer: '검토자', advisor: '검토자', retro: '회고자', librarian: '사서',
+  designer: '설계자', implementer: '구현자', reviewer: '검토자', advisor: '검토자', librarian: '사서',
 };
 const stages: Record<string, string> = {
   implement: '구현', review: '검토', advisor: '검토', merge: '병합', goal_review: 'Goal 최종 검토',
-  design: '설계', design_review: '설계 검토', prepare: '준비', capture: '후보 기록', curate: '정리', retro: '회고', grade: '심판',
+  design: '설계', design_review: '설계 검토', prepare: '준비', capture: '후보 기록',
 };
 const execution: Record<string, string> = {
   unselected: '미선택', waiting: '실행 대기', paused: '일시정지', active: '실행 중', stopping: '일시정지 중',
@@ -38,7 +38,7 @@ export function runHeading(header: string) {
 export function runRole(stage: string) {
   const stageRoles: Record<string, string> = {
     implement: 'implementer', review: 'reviewer', advisor: 'reviewer', design: 'designer',
-    design_review: 'reviewer', curate: 'retro', retro: 'retro', goal_review: 'reviewer',
+    design_review: 'reviewer', goal_review: 'reviewer',
   };
   if (stage === 'merge') return t('조율자');
   return stageRoles[stage] ? roleName(stageRoles[stage]) : stageName(stage);

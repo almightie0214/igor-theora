@@ -40,7 +40,6 @@ func TestTaskTransitions(t *testing.T) {
 		{"NextRejectsMissingConditions", checkNextRejectsMissingConditions},
 		{"ExecutionPausedTransition", checkExecutionPausedTransition},
 		{"PauseReasons", checkPauseReasons},
-		{"ReviewPassedForCompareTask", checkReviewPassedForCompareTask},
 		{"ChooseFailure", checkChooseFailure},
 	} {
 		t.Run(tc.name, tc.run)
@@ -52,22 +51,18 @@ func checkChooseFailure(t *testing.T) {
 		name    string
 		failure Failure
 		step    int
-		compare bool
 		want    FailureChoice
 	}{
-		{"nonconsuming failure step 0", Interrupted, 0, false, ChoiceNone},
-		{"nonconsuming failure step 2", Interrupted, 2, false, ChoiceNone},
-		{"first exhausted failure step 0", GateFailed, 0, false, ChoiceRetry},
-		{"second exhausted failure step 1", GateFailed, 1, false, ChoiceRetry},
-		{"third exhausted failure step 2", GateFailed, 2, false, ChoiceSplit},
-		{"further exhausted failure step 3", GateFailed, 3, false, ChoiceSplit},
-		{"comparison first exhausted failure", ReviewRejected, 0, true, ChoiceRetry},
-		{"comparison retries at step 1", EmptyCandidate, 1, true, ChoiceRetry},
-		{"comparison retries at step 2", EmptyCandidate, 2, true, ChoiceRetry},
+		{"nonconsuming failure step 0", Interrupted, 0, ChoiceNone},
+		{"nonconsuming failure step 2", Interrupted, 2, ChoiceNone},
+		{"first exhausted failure step 0", GateFailed, 0, ChoiceRetry},
+		{"second exhausted failure step 1", GateFailed, 1, ChoiceRetry},
+		{"third exhausted failure step 2", GateFailed, 2, ChoiceSplit},
+		{"further exhausted failure step 3", GateFailed, 3, ChoiceSplit},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := ChooseFailure(tc.failure, tc.step, tc.compare); got != tc.want {
-				t.Fatalf("ChooseFailure(%q, %d, %v) = %q; want %q", tc.failure, tc.step, tc.compare, got, tc.want)
+			if got := ChooseFailure(tc.failure, tc.step); got != tc.want {
+				t.Fatalf("ChooseFailure(%q, %d) = %q; want %q", tc.failure, tc.step, got, tc.want)
 			}
 		})
 	}
@@ -112,7 +107,6 @@ func TestTaskReadiness(t *testing.T) {
 		{"StartableExcludesOverlappingTouches", checkStartableExcludesOverlappingTouches},
 		{"StartableBlocksClaims", checkStartableBlocksClaims},
 		{"StartableIgnoresSharedPaths", checkStartableIgnoresSharedPaths},
-		{"IsolatedTasksSkipTouchBlocking", checkIsolatedTasksSkipTouchBlocking},
 		{"ReadyWaitsForOtherGoal", checkReadyWaitsForOtherGoal},
 		{"UnfinishedChainLengths", checkUnfinishedChainLengths},
 		{"GraphWidthCountsChainStartAndReviewDeps", checkGraphWidthCountsChainStartAndReviewDeps},
@@ -525,7 +519,6 @@ func checkWithGoalReviewSkipsReservedGoals(t *testing.T) {
 		goal Goal
 		skip bool
 	}{
-		{"compare goal", Goal{ID: "G-1", Compare: true}, true},
 		{"ordinary", Goal{ID: "G-2"}, false},
 		{"new goal without id", Goal{}, false},
 	} {
@@ -696,61 +689,6 @@ func checkGoalStatus(t *testing.T) {
 		if got := GoalStatus(tc.tasks); got != tc.want {
 			t.Fatalf("got %s; want %s", got, tc.want)
 		}
-	}
-}
-
-func checkIsolatedTasksSkipTouchBlocking(t *testing.T) {
-	t.Parallel()
-	tasks := []Task{
-		{GoalID: "theora-compare-x", ID: "p1-a", Status: Pending, Compare: `{"pair":1}`, Touches: []string{"core/"}},
-		{GoalID: "theora-compare-x", ID: "p1-b", Status: ReadyStatus, Compare: `{"pair":1}`, Touches: []string{"core/"}},
-		{GoalID: "ordinary", ID: "t", Status: ReadyStatus, Touches: []string{"core/"}},
-	}
-	ready := Ready(tasks, nil)
-	want := []TaskRef{
-		{GoalID: "theora-compare-x", ID: "p1-a", Touches: []string{"core/"}, Isolated: true, Pair: "theora-compare-x#1"},
-		{GoalID: "theora-compare-x", ID: "p1-b", Touches: []string{"core/"}, Isolated: true, Pair: "theora-compare-x#1"},
-		{GoalID: "ordinary", ID: "t", Touches: []string{"core/"}},
-	}
-	if !reflect.DeepEqual(ready, want) {
-		t.Fatal("Ready metadata", ready)
-	}
-	ready[0].Touches[0] = "changed"
-	if tasks[0].Touches[0] != "core/" {
-		t.Fatal("Ready aliases input")
-	}
-	ready = Ready(tasks, nil)
-	if got := Startable(ready, nil, nil); !reflect.DeepEqual(got, ready) {
-		t.Fatal("isolated arms blocked each other", got)
-	}
-	for _, tc := range []struct {
-		name    string
-		waiting []TaskRef
-		running []Task
-		want    []TaskRef
-	}{
-		{"ordinary running", ready[:2], []Task{{GoalID: "normal", ID: "active", Status: Running, Touches: []string{"core/"}}}, ready[:2]},
-		{"isolated running", ready[2:], []Task{{GoalID: tasks[0].GoalID, ID: tasks[0].ID, Compare: tasks[0].Compare, Status: Running, Touches: tasks[0].Touches}}, ready[2:]},
-		{"same task running", ready[:2], []Task{{GoalID: tasks[0].GoalID, ID: tasks[0].ID, Compare: tasks[0].Compare, Status: Running, Touches: tasks[0].Touches}}, ready[1:2]},
-		{"ordinary overlap", ready[2:], []Task{{GoalID: "normal", ID: "active", Status: Running, Touches: []string{"core/"}}}, nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := Startable(tc.waiting, tc.running, nil); !reflect.DeepEqual(got, tc.want) {
-				t.Fatal(got)
-			}
-		})
-	}
-
-	if got := TouchWaits(ready, ready, nil); len(got) != 0 {
-		t.Fatal("isolated touch waits", got)
-	}
-	active := []TaskRef{{GoalID: "normal", ID: "active", Touches: []string{"core/"}}}
-	if got := TouchWaits(ready, active, nil); !reflect.DeepEqual(got, map[string][]string{"ordinary/t": {"normal/active"}}) {
-		t.Fatal(got)
-	}
-
-	if got := Startable([]TaskRef{{GoalID: "empty", ID: "e", Isolated: true}, ready[2]}, nil, nil); len(got) != 2 {
-		t.Fatal(got)
 	}
 }
 

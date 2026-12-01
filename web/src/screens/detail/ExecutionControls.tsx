@@ -88,12 +88,7 @@ export function latestExecutableTask(store: ConsoleStore, ref: TaskTarget): Task
   const row = sourceTask(source, ref);
   if (!row) return;
   const task = { ...row, project: ref.project, execution_control: source?.execution } as Task;
-  return task.closed || taskEnded(task) || !!task.compare ? undefined : task;
-}
-function sourceGoalCompare(source: SourceSnapshot | undefined, target: ExecutionTarget) {
-  return target.execution_scope === 'goal' && target.goal
-    ? Boolean(target.compare || source?.goals?.find(goal => goal.id === target.goal)?.compare)
-    : undefined;
+  return task.closed || taskEnded(task) ? undefined : task;
 }
 function targetFromState<T extends ExecutionTarget>(state: ConsoleState, target: T, precomputed?: Row) {
   const source = state.sources[target.project];
@@ -101,10 +96,8 @@ function targetFromState<T extends ExecutionTarget>(state: ConsoleState, target:
   const row = isTask ? (precomputed !== undefined ? precomputed : sourceTask(source, target)) : undefined;
   const missing = Boolean(isTask && hasRows(source) && !row);
   const name = (target as ExecutionTarget & { project_name?: string }).project_name;
-  const compare = sourceGoalCompare(source, target);
   return { ...target, ...row, project: target.project, missing,
     ...(name === undefined ? {} : { project_name: name }),
-    ...(compare === undefined ? {} : { compare }),
     execution_control: source?.execution as ExecutionControl | undefined ?? target.execution_control };
 }
 type TargetSnapshot<T extends ExecutionTarget> = ReturnType<typeof targetFromState<T>>;
@@ -112,7 +105,6 @@ function createTargetReader<T extends ExecutionTarget>() {
   let prevTarget: T | null = null;
   let prevSource: SourceSnapshot | undefined;
   let prevRow: Row | undefined;
-  let prevCompare: boolean | undefined;
   let prevExecution: SourceSnapshot['execution'];
   let prevResult: TargetSnapshot<T> | null = null;
   return (state: ConsoleState, target: T | null): TargetSnapshot<T> | null => {
@@ -122,13 +114,12 @@ function createTargetReader<T extends ExecutionTarget>() {
     if (sameInput && prevSource === source) return prevResult;
     const isTask = !target.execution_scope || target.execution_scope === 'task';
     const row = isTask ? sourceTask(source, target) : undefined;
-    const compare = sourceGoalCompare(source, target);
     const execution = source?.execution;
-    if (sameInput && prevRow === row && prevCompare === compare && prevExecution === execution && hasRows(source) === hasRows(prevSource)) {
+    if (sameInput && prevRow === row && prevExecution === execution && hasRows(source) === hasRows(prevSource)) {
       prevSource = source;
       return prevResult;
     }
-    prevTarget = target; prevSource = source; prevRow = row; prevCompare = compare; prevExecution = execution;
+    prevTarget = target; prevSource = source; prevRow = row; prevExecution = execution;
     prevResult = targetFromState(state, target, row);
     return prevResult;
   };
@@ -151,7 +142,7 @@ function ExecutionButton({ label, name, description, action, startIcon = 'play',
 type BulkTarget = ExecutionTarget & { execution_scope: 'goal' | 'project' };
 type ConfirmationTarget = Task | BulkTarget;
 function confirmationReason(owner: ExecutionController, current: ConfirmationTarget & { missing: boolean }, action: string) {
-  if (current.missing || bulkExcluded(current)) return t('대상을 찾을 수 없습니다.');
+  if (current.missing) return t('대상을 찾을 수 없습니다.');
   if (!current.execution_control?.available) return t('실행 제어를 사용할 수 없습니다.');
   if (current.execution?.stopping) return t('일시정지 확인을 기다리는 중입니다.');
   if (owner.decorate(current).execution_busy) return t('이미 진행 중인 요청이 있습니다.');
@@ -188,7 +179,6 @@ function ConfirmedCommand({ trigger, target, action, title, description, require
     {reason && <Callout kind="warning">{reason}</Callout>}
   </Dialog>;
 }
-const bulkExcluded = (target: ExecutionTarget) => target.execution_scope === 'goal' && !!target.compare;
 function ExecutionFeedback({ error, note }: { error: string; note?: string }) {
   return <>{note && <small>{note}</small>}{error && <small role="status" className="detail-execution-error">{error}</small>}</>;
 }
@@ -230,7 +220,7 @@ export function BulkExecutionControls({ target, name, next = 'start', auto = fal
   target: BulkTarget; name: string; next?: 'start' | 'stop'; auto?: boolean; compact?: boolean;
 }) {
   const owner = useExecution(), current = useTarget(target), view = owner.decorate(current);
-  const visible = !!current.execution_control?.available && !bulkExcluded(current);
+  const visible = !!current.execution_control?.available;
   const action = view.execution_pending === 'start' || view.execution_pending === 'stop' ? view.execution_pending : next;
   const label = action === 'stop' ? t('전체 일시정지') : t('전체 시작');
   const busy = view.execution_pending === action;

@@ -67,7 +67,7 @@ func (e *Engine) loadModelTurn(ctx context.Context, a *attemptState) error {
 
 // Only the apply writer may persist this plan.
 func (e *Engine) nextModelTurn(ctx context.Context, a *attemptState, source, generation int64) (store.ModelTurn, error) {
-	role, _, _ := e.attemptRole(a, e.settings(), "implementer")
+	role := e.attemptRole(a, e.settings(), "implementer")
 	step := 1
 	if a.modelTurn != nil {
 		step = a.modelTurn.Step + 1
@@ -204,7 +204,7 @@ func (e *Engine) recordModelStart(ctx context.Context, a *attemptState, settings
 	if settings != nil {
 		s = *settings
 	}
-	role, _, _ := e.attemptRole(a, s, "implementer")
+	role := e.attemptRole(a, s, "implementer")
 	chain := modelChain(role)
 	if len(chain) == 0 {
 		return nil
@@ -289,9 +289,6 @@ func unrecordedRunTurn(r store.ImplementRunTurn) bool {
 }
 
 func (e *Engine) implementChain(a *attemptState, s Settings) []codex.Target {
-	if a.compare != nil {
-		return modelChain(a.compare.Role)
-	}
 	return modelChain(agentModel(s, "implementer"))
 }
 
@@ -376,10 +373,6 @@ func (e *Engine) decideRunTurn(ctx context.Context, a *attemptState, section []s
 	}
 	if prevStreak+1 >= 2 {
 		state.streak = 0
-		if a.compare != nil {
-			state.entry = "fresh"
-			return state
-		}
 		state.entry = "next"
 		state.turn = store.ModelTurn{BasisProvider: prevModel.Provider, BasisModel: prevModel.Model, Keep: false}
 		return state

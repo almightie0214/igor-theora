@@ -93,7 +93,7 @@ export function ProgressPane({ target, projects, item, detail, goalTasks, onChat
   const head = liveHead ?? read.data ?? item?.goal;
   const view = goalView(target, head, item);
   const label = goalLabel({ project: target.project, id: target.goal, seq: view.seq }, projects);
-  const actions = useGoalActions({ target, goal: read.data, compare: head?.compare === true, label, status: view.status, tasks });
+  const actions = useGoalActions({ target, goal: read.data, label, status: view.status, tasks });
   const inHeaderBar = Boolean(headerBarHost);
   const hasActionFeedback = Boolean(actions.view.execution_error || (actions.result.owner === actions.owner && actions.result.text));
   return <section className="workspace-progress" aria-label={t('Goal 진행')} aria-busy={read.loading}>

@@ -341,9 +341,6 @@ func (e *Engine) finishGoalReviewWithMeta(ctx context.Context, a *attemptState, 
 	}
 	finishErr := e.deps.Store.FinishRun(writeCtx, id, status, kind, string(encoded), e.deps.Clock.Now())
 	cleanupErr := e.removeTaskTree(writeCtx, a.worktree, "")
-	if finishErr == nil {
-		e.recordReviewLessons(ctx, a, result.Review, missed)
-	}
 	return errors.Join(finishErr, cleanupErr)
 }
 

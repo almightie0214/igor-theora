@@ -33,7 +33,6 @@ func TestRoleWindows(t *testing.T) {
 	t.Run("ChainWindows", roleWindowChains)
 	t.Run("StartAndReloadWindows", roleWindowStart)
 	t.Run("account filter before window filter", roleWindowAccounts)
-	t.Run("CompareWindows", roleWindowCompare)
 }
 
 func roleChain(entries []config.Role) config.Role {
@@ -95,7 +94,6 @@ type roleWindowCase struct {
 	models      config.Models
 	chain       []config.Role
 	live        func(string) (map[string]int, error)
-	compare     bool
 	want        engine.Role
 	wantSources []string
 	wantWarn    []int
@@ -133,9 +131,6 @@ func roleWindowChains(t *testing.T) {
 			chain:       []config.Role{sharedCoral, sharedXAI},
 			want:        engine.Role{Provider: "coral", Model: "shared", Effort: "high", ContextTokens: 1048576, Fallback: []codex.Target{{Provider: "xai", Model: "shared", Effort: "low", ContextTokens: 200000}}},
 			wantSources: []string{"catalog", "catalog"}},
-		{name: "compare keeps the requested chain", models: savedWindows(), live: failedCatalog, compare: true,
-			chain:   []config.Role{cancel, sol},
-			wantErr: "unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			role := roleChain(tc.chain)
@@ -145,7 +140,7 @@ func roleWindowChains(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := resolveRoleList("implementer", role, catalogs, !tc.compare, logger)
+			got, err := resolveRoleList("implementer", role, catalogs, logger)
 			warns, infos := roleWindowLogs(t, log)
 			if !reflect.DeepEqual(warns, tc.wantWarn) {
 				t.Fatalf("warned entries: %v want %v", warns, tc.wantWarn)
@@ -232,47 +227,5 @@ func roleWindowAccounts(t *testing.T) {
 	warns, _ := roleWindowLogs(t, &log)
 	if !reflect.DeepEqual(warns, []int{0}) {
 		t.Fatal("accountless entry reached window validation", warns, log.String())
-	}
-}
-
-func roleWindowCompare(t *testing.T) {
-	testHome(t)
-	ctx := context.Background()
-	_, s, cfg := compareFixture(t)
-	models := config.Models{
-		Shown: []string{"codex:first", "claude:second", "codex:other", "codex:reviewer", "claude:grader"},
-		Capabilities: map[string]config.ModelCapability{
-			"codex:first": {ContextTokens: 400000}, "claude:second": {ContextTokens: 200000}, "codex:other": {ContextTokens: 300000},
-			"codex:reviewer": {ContextTokens: 250000}, "claude:grader": {ContextTokens: 200000},
-		},
-	}
-	catalog := func(role config.Role) (map[string]map[string]int, error) {
-		catalogs, err := runRoleCatalog(ctx, config.Roles{Implementer: role}, models, failedCatalog, quietLogger())
-		return catalogs, err
-	}
-	if code, err := addCompare(ctx, s, comparePlanJSON("windows", "a", "b"), cfg, io.Discard, "127.0.0.1:0", catalog, quietLogger()); code != 0 || err != nil {
-		t.Fatalf("compare with saved windows: %d %v", code, err)
-	}
-	tasks, err := s.Tasks(ctx, "G-2")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, task := range tasks {
-		var meta compareTaskMeta
-		if err := json.Unmarshal([]byte(task.Compare), &meta); err != nil {
-			t.Fatal(err)
-		}
-		want := engine.Role{Provider: "codex", Model: "other", Effort: "low", ContextTokens: 300000}
-		if meta.Arm == "a" {
-			want = engine.Role{Provider: "codex", Model: "first", Effort: "high", ServiceTier: "default", ContextTokens: 400000, Fallback: []codex.Target{{Provider: "claude", Model: "second", Effort: "medium", ContextTokens: 200000}}}
-		}
-		if !reflect.DeepEqual(meta.Role, want) {
-			t.Fatalf("compare window: %+v", meta.Role)
-		}
-	}
-	// An arm entry with no known window refuses the comparison.
-	unknownArm := strings.ReplaceAll(string(comparePlanJSON("unknown", "a", "b")), `"second"`, `"unlisted"`)
-	if code, err := addCompare(ctx, s, []byte(unknownArm), cfg, io.Discard, "127.0.0.1:0", catalog, quietLogger()); code != 2 || !errors.Is(err, errRunContextInvalid) {
-		t.Fatalf("compare with an unknown entry: %d %v", code, err)
 	}
 }

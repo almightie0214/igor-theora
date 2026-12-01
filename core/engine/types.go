@@ -20,7 +20,7 @@ import (
 func ContractSources(projectPath, roles, harness string) (map[string]string, error) {
 	s := agent.Spec{ProjectContracts: filepath.Join(projectPath, ".theora"), RoleContracts: roles, HarnessContract: harness}
 	sources := make(map[string]string)
-	for _, name := range []string{"harness", "project_rules", "implementer", "reviewer", "cause", "advisor", "designer", "retro", "librarian"} {
+	for _, name := range []string{"harness", "project_rules", "implementer", "reviewer", "cause", "advisor", "designer", "librarian"} {
 		relative := filepath.Join("roles", name)
 		if name == "harness" {
 			relative = "AGENTS.md"
@@ -36,14 +36,6 @@ func ContractSources(projectPath, roles, harness string) (map[string]string, err
 		}
 	}
 	return sources, nil
-}
-
-// CompareTools exposes the agent-owned tool domain at the CLI boundary.
-func CompareTools() []string { return agent.OmittableTools() }
-
-func CompareContract(root, role string) (string, error) {
-	path, _, _, err := (agent.Spec{ArmContracts: root}).ContractPath(filepath.Join("roles", role))
-	return path, err
 }
 
 type Clock interface {
@@ -77,22 +69,7 @@ func (CommandGate) Run(ctx context.Context, dir string, commands [][]string, opt
 	return gate.Run(ctx, dir, commands, opts)
 }
 
-// Lines is the smallest member of the set.
-type Duplicate struct {
-	Lines     int
-	Functions []string
-}
-
-// Both dup_groups and dup_lines are present even when nothing was measured.
-func DuplicateValues(groups []Duplicate) map[string]float64 {
-	values := map[string]float64{"dup_groups": float64(len(groups)), "dup_lines": 0}
-	for _, group := range groups {
-		values["dup_lines"] += float64(group.Lines * (len(group.Functions) - 1))
-	}
-	return values
-}
-
-// Available includes this project's occupied slots; Take reserves a whole group.
+// Available includes this project's occupied slots; Take reserves task slots.
 type Slots interface {
 	Available() int
 	Take(int) bool
@@ -147,8 +124,6 @@ type Engine struct {
 	}
 	deps                  Deps
 	wake                  chan struct{}
-	curateDue             chan struct{} // merge notices, coalesced until the next tick
-	lockLessons           func(context.Context, string) (func() error, error)
 	runCtx                context.Context // guarded by providerMu
 	mu, providerMu        sync.Mutex
 	mergeMu               chan struct{}
@@ -172,22 +147,13 @@ type Engine struct {
 	chatWaits             map[int64]*chatWait // completed provider waits, guarded by chatMu
 	answerMu              sync.Mutex          // input wake broadcasting, independent of scheduler consumption
 	answerChanged         chan struct{}
-	retro                 *backgroundJob
-	grade                 *backgroundJob
 	wiki                  *backgroundJob
 	wikiIdle              wikiVerdict // idle publication/admission judgment, guarded by mu
 	issue                 *backgroundJob
-	cardSync              *backgroundJob
-	cardMu                sync.Mutex
-	cardLocks             map[string]*sync.Mutex
 	web                   agent.WebFlight
-	cardRetry             map[string]time.Time
 	retryMu               sync.Mutex
 	retryAt               map[string]time.Time
-	retroWake             time.Time // guarded by mu
-	retroCancel           context.CancelFunc
 	goalReview            *backgroundJob
-	curator               *backgroundJob            // one digest run outside the attempt slots
 	prerequisiteCommits   map[prerequisitePair]bool // immutable ancestry, guarded by mu
 	active                map[taskKey]*job
 	gateMu                sync.Mutex             // guards the gate reuse caches below; never held during gate work
@@ -196,7 +162,6 @@ type Engine struct {
 	baseGraphs            []baseGraphEntry           // recent base commit graphs, newest last
 	baseBuilds            map[string]*baseGraphBuild // base graphs being built, shared by every caller of the same key
 	stopDeferred          map[taskKey]bool           // this tick's deferred stop checks while mergeMu is held, guarded by mu
-	defectRecorded        map[int]bool               // defect goal seqs already recorded, guarded by mu
 	touchWaits            map[string][]string        // this tick's write-only observation, guarded by mu
 	switchHeld            []string                   // this tick's deferred Tasks, guarded by mu
 	reset, stopping       bool
@@ -226,8 +191,6 @@ type Engine struct {
 	switchPending         chan struct{} // closed once when a standalone candidate is ready
 	// After an inherit merge selects the incorporated head, and before that head is recorded as the prepare base.
 	afterSelectedHead func(ctx context.Context, head string)
-	// Test hook between arms of an admitted group.
-	afterGroupArm func(graph.TaskRef)
 	// Test hook before the worker opens its first stage.
 	beforeAttempt func()
 	// Test hook after the input read, before waiting for a child or input signal.
@@ -247,7 +210,7 @@ type backgroundSlot struct {
 
 // The slot inventory is shared by collection, shutdown and safe binary switching.
 func (e *Engine) backgroundSlots() []backgroundSlot {
-	return []backgroundSlot{{"card_sync", &e.cardSync}, {"issue", &e.issue}, {"retro", &e.retro}, {"grade", &e.grade}, {"wiki", &e.wiki}, {"goal_review", &e.goalReview}, {"curate", &e.curator}}
+	return []backgroundSlot{{"issue", &e.issue}, {"wiki", &e.wiki}, {"goal_review", &e.goalReview}}
 }
 
 func (e *Engine) backgroundWorkers() []*backgroundJob {
@@ -284,7 +247,7 @@ func New(deps Deps) *Engine {
 	if deps.ApprovedCommand == nil {
 		deps.ApprovedCommand = gate.RunCommand
 	}
-	return &Engine{deps: deps, lockLessons: codex.LockFile, mergeMu: make(chan struct{}, 1), settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), chatWake: make(chan struct{}, 1), answerChanged: make(chan struct{}), curateDue: make(chan struct{}, 1), switchPending: make(chan struct{}), active: make(map[taskKey]*job),
+	return &Engine{deps: deps, mergeMu: make(chan struct{}, 1), settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), chatWake: make(chan struct{}, 1), answerChanged: make(chan struct{}), switchPending: make(chan struct{}), active: make(map[taskKey]*job),
 		state: runState{HostState: HostState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}}
 }
 
@@ -304,5 +267,5 @@ func validateDeps(deps Deps) error {
 	if deps.Store == nil || deps.Git == nil || deps.Provider == nil || deps.Clock == nil || deps.ProjectPath == "" || deps.Branch == "" {
 		return fmt.Errorf("store, git, provider, clock, project path and branch are required")
 	}
-	return validateSettings(Settings{Roles: deps.Roles, Limits: deps.Limits, RunIdleTimeout: deps.RunIdleTimeout, Retro: deps.Retro})
+	return validateSettings(Settings{Roles: deps.Roles, Limits: deps.Limits, RunIdleTimeout: deps.RunIdleTimeout})
 }

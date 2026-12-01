@@ -171,14 +171,14 @@ it.each([
   }
 });
 
-it.each(['status', 'goals'])('excludes internal, completed and closed Tasks and separates identical project/Task ids in %s view', async view => {
+it.each(['status', 'goals'])('excludes completed and closed Tasks and separates identical project/Task ids in %s view', async view => {
   const sameA = task('same', { seq: 1, execution: {} }), sameB = task('same', { project: 'B', seq: 2, execution: {} });
-  const internal = task('internal', { goal: 'theora-wiki', compare: true, seq: 3, execution: {} });
+  const internal = task('internal', { goal: 'theora-wiki', closed: true, seq: 3, execution: {} });
   const done = task('done', { seq: 4, status: 'done' }), closed = task('closed', { seq: 5, closed: true });
   const f = fixture([sameA, internal, done, closed], { path: `/tasks?view=${view}`, beta: [sameB] });
   if (view === 'goals') {
     act(() => {
-      f.store.rows({ source: 'A', goals: [{ id: 'G-7', title: 'Alpha Goal', status: 'open' }, { id: 'theora-wiki', compare: true, title: 'Wiki', status: 'open' }] });
+      f.store.rows({ source: 'A', goals: [{ id: 'G-7', title: 'Alpha Goal', status: 'open' }, { id: 'theora-wiki', closed: true, title: 'Wiki', status: 'open' }] });
       f.store.rows({ source: 'B', goals: [{ id: 'G-7', title: 'Beta Goal', status: 'open' }] });
     });
   }
@@ -186,10 +186,10 @@ it.each(['status', 'goals'])('excludes internal, completed and closed Tasks and 
   await user.click(screen.getByRole('button', { name: 'Task 선택' }));
   await user.click(within(bar()).getByRole('button', { name: '전체' }));
   expect(within(bar()).getByText('선택 2개')).toBeTruthy();
-  const internalRow = screen.getByRole('link', { name: 'Task internal' }).closest('tr')!;
-  await user.click(internalRow.querySelector('[data-board-key]')!);
-  expect(internalRow.getAttribute('aria-selected')).toBe('false');
   if (view === 'goals') {
+    const internalRow = screen.getByRole('link', { name: 'Task internal' }).closest('tr')!;
+    await user.click(internalRow.querySelector('[data-board-key]')!);
+    expect(internalRow.getAttribute('aria-selected')).toBe('false');
     const doneRow = screen.getByRole('link', { name: 'Task done' }).closest('tr')!;
     await user.click(doneRow.querySelector('[data-board-key]')!);
     expect(doneRow.getAttribute('aria-selected')).toBe('false');

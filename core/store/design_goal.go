@@ -13,7 +13,7 @@ import (
 )
 
 func DesignGoalUpdatable(goal graph.Goal) bool {
-	return !ReservedGoal(goal.ID) && !goal.Compare
+	return !ReservedGoal(goal.ID)
 }
 
 func writeDesignGoal(ctx context.Context, tx *sql.Tx, chat int64, body []byte) (string, []byte, error) {
@@ -36,16 +36,16 @@ func writeDesignGoal(ctx context.Context, tx *sql.Tx, chat int64, body []byte) (
 		updated, err := rewriteDraftBodyIDs(body, created.ID, idMap)
 		return created.ID, updated, err
 	}
-	var compare bool
-	err = tx.QueryRowContext(ctx, `SELECT compare FROM goals WHERE id=?`, goal.ID).Scan(&compare)
+	var id string
+	err = tx.QueryRowContext(ctx, `SELECT id FROM goals WHERE id=?`, goal.ID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil, &graph.SpecError{Rule: "goal_unregistered", Path: "$.id", Detail: "goal is not registered"}
 	}
 	if err != nil {
 		return "", nil, err
 	}
-	if !DesignGoalUpdatable(graph.Goal{ID: goal.ID, Compare: compare}) {
-		return "", nil, &graph.SpecError{Rule: "goal_compare", Path: "$.id", Detail: "compare goal cannot be updated by a draft"}
+	if !DesignGoalUpdatable(goal) {
+		return "", nil, &graph.SpecError{Rule: "goal_reserved", Path: "$.id", Detail: "reserved goal cannot be updated by a draft"}
 	}
 	patchBody, addOrdinals, err := designGoalUpdate(ctx, tx, body, goal.ID, tasks)
 	if err != nil {
@@ -228,11 +228,7 @@ func startDesignTasks(ctx context.Context, tx *sql.Tx, goal string, before map[s
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&generation); err != nil {
 		return false, err
 	}
-	var compare bool
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT compare FROM goals WHERE id=?),0)`, goal).Scan(&compare); err != nil {
-		return false, err
-	}
-	if !DesignGoalUpdatable(graph.Goal{ID: goal, Compare: compare}) {
+	if !DesignGoalUpdatable(graph.Goal{ID: goal}) {
 		return false, nil
 	}
 	tasks, edges, err := executionSnapshot(ctx, tx)

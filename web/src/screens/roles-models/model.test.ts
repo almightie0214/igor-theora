@@ -32,10 +32,10 @@ it('keeps configured unlisted choices, connected CLI and explicit shown filterin
   expect(users({ reviewer: [entry(), entry()], implementer: [entry()] }, 'codex:sol')).toBe('구현자 1 · 검토자 2');
 });
 it('propagates inherited role previews without mutating the saved snapshot or an explicitly edited child', () => {
-  const data = initial(); data.roles_inherited = { retro: 'reviewer', librarian: 'retro' };
+  const data = initial(); data.roles_inherited = { librarian: 'reviewer' };
   const first = applyRole(data, { role: 'reviewer', entries: [entry('next')] });
   expect(first.roles?.librarian[0].model).toBe('next'); expect(data.roles?.reviewer[0].model).toBe('retired');
-  const child = applyRole(first, { role: 'retro', entries: [entry('own')] });
+  const child = applyRole(first, { role: 'librarian', entries: [entry('own')] });
   const changed = applyRole(child, { role: 'reviewer', entries: [entry('later')] });
-  expect(changed.roles?.retro[0].model).toBe('own'); expect(changed.roles?.librarian[0].model).toBe('own');
+  expect(changed.roles?.librarian[0].model).toBe('own');
 });

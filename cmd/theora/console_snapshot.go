@@ -114,9 +114,6 @@ func consoleSnapshotRepo(ctx context.Context, s *store.Store, project, repo stri
 	if d.Judge, err = judgeView(ctx, s, cfg.Judge, project, time.Now()); err != nil {
 		return d, err
 	}
-	if err := consoleRetroInbox(&d, project, repo); err != nil {
-		return d, err
-	}
 	consoleSystemInbox(&d)
 	if err := consoleInboxHide(ctx, s, &d, project); err != nil {
 		return d, err
@@ -441,7 +438,7 @@ func consoleTaskRow(t graph.Task, beforeEdges, afterEdges []graph.Edge, done map
 		}
 		after = append(after, to)
 	}
-	return consoleRow{"goal": t.GoalID, "id": t.ID, "seq": t.Seq, "title": t.Title, "status": t.Status, "attempt": t.Attempt, "blocked_reason": t.BlockedReason, "pause_reason": t.PauseReason, "touches": t.Touches, "deps": deps, "before": before, "after": after, "merged_commit": t.MergedCommit, "stage": "", "round": 0, "compare": t.Compare != "", "goal_review": t.GoalReview}
+	return consoleRow{"goal": t.GoalID, "id": t.ID, "seq": t.Seq, "title": t.Title, "status": t.Status, "attempt": t.Attempt, "blocked_reason": t.BlockedReason, "pause_reason": t.PauseReason, "touches": t.Touches, "deps": deps, "before": before, "after": after, "merged_commit": t.MergedCommit, "stage": "", "round": 0, "goal_review": t.GoalReview}
 }
 
 func consoleTaskSpecs(ctx context.Context, s *store.Store, rows []consoleRow) error {

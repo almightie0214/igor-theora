@@ -652,7 +652,6 @@ it('puts Goal number, chat error/answering/unread count in accessible names and 
     goals: [makeGoal('G-1', 1, '실행 Goal'), makeGoal('G-2', 2, '실패 Goal')],
     tasks: [],
     inbox: [
-      { key: 'retro-1', kind: 'retro', title: '회고 제안' },
       { key: 'fail-1', kind: 'failure_choice', goal: 'G-2', title: '실패 Goal' },
     ],
     execution: { available: true, generation: 1 },
@@ -671,8 +670,6 @@ it('puts Goal number, chat error/answering/unread count in accessible names and 
   const answeringChat = within(list).getByRole('link', { name: '응답 대화 · 답하는 중' });
   expect(within(answeringChat).getByRole('img', { name: '답하는 중' })).toBeTruthy();
 
-  const retroRow = within(list).getByRole('link', { name: '회고 제안 · 답 대기 · 자가개선' });
-  expect(within(retroRow).getByText('자가개선')).toBeTruthy();
   const failureRow = within(list).getByRole('link', { name: 'AL-2 실패 Goal · 막힘 · 실패 처리' });
   expect(within(failureRow).getByText('실패 처리')).toBeTruthy();
 });

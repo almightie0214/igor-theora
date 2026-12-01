@@ -37,7 +37,6 @@ func cliCommands() []cliCommand {
 		{"log", "<goal/task> [--attempt <n>] [--run <id>] [--raw]", "실행 로그 조회", 1, 1},
 		{"goal add", "<goal.json>", "Goal 등록", 1, 1},
 		{"goal show", "<goal> [--design]", "Goal 카드 조회", 1, 1},
-		{"compare add", "<comparison.json>", "비교 Goal 등록", 1, 1},
 		{"goal update", "<patch.json>", "Goal 부분 갱신", 1, 1},
 		{"goal close", "<goal> <reason>", "미완료 Task 닫기", 2, 2},
 		{"goal revert", "<goal>", "되돌림 Goal 등록", 1, 1},
@@ -46,8 +45,6 @@ func cliCommands() []cliCommand {
 		{"task reopen", "<goal/task>", "닫힌 Task 다시 열기", 1, 1},
 		{"task tell", "<goal/task> <text>", "Task 입력 저장", 2, 2},
 		{"gate", "[--all]", "프로젝트 gate 실행", 0, 0},
-		{"retro metrics", "[--since <duration>] [--json]", "회고 지표 조회", 0, 0},
-		{"retro attempts", "[--since <duration>] [--json]", "시도별 회고 조회", 0, 0},
 		{"uicheck", "[--out <path>] [--browser <path>] [--calibrate] [--serve <port>]", "UI 판정", 0, 0},
 		{"version", "", "판본 조회", 0, 0},
 		{"help", "", "명령 목록과 인자 조회", 0, 0},
@@ -57,7 +54,7 @@ func cliCommands() []cliCommand {
 func commandWords(words []string) (string, []string) {
 	command, values := words[0], words[1:]
 	switch command {
-	case "goal", "task", "ui", "retro", "compare", "project":
+	case "goal", "task", "ui", "project":
 		if len(values) > 0 {
 			return command + " " + values[0], values[1:]
 		}

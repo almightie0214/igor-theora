@@ -66,8 +66,8 @@ func addGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.T
 	}
 	goal.Seq = goalSeq
 	now := timestamp(time.Now())
-	if _, err := tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,defect_of,design,issue,related_goals,seq,created_at,stopped,compare) VALUES(?,?,?,?,?,?,?,?,?,?,CASE WHEN ? THEN 1 ELSE 0 END,CASE WHEN ? THEN 1 ELSE 0 END)`,
-		goal.ID, goal.Title, goal.Spec, goal.Summary, goal.DefectOf, goal.Design, goal.Issue, related, goal.Seq, now, goal.Compare, goal.Compare); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,defect_of,design,issue,related_goals,seq,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		goal.ID, goal.Title, goal.Spec, goal.Summary, goal.DefectOf, goal.Design, goal.Issue, related, goal.Seq, now); err != nil {
 		return graph.Goal{}, nil, fmt.Errorf("insert goal: %w", err)
 	}
 	assignedTasks, assignedEdges, err := assignNewTasks(goal.ID, origGoalID, nextTaskSeq, tasks, edges)
@@ -112,9 +112,9 @@ func insertTask(ctx context.Context, tx *sql.Tx, task graph.Task, now string, au
 			return fmt.Errorf("allocate task seq: %w", err)
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,allowed,status,attempt,blocked_reason,merged_commit,brief,compare,reverts,checks,goal_review,seq,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?,?,?,?,?,?,?)`,
-		task.GoalID, task.ID, task.Title, task.Spec, string(data), string(allowed), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, task.Brief, task.Compare, task.Reverts, checks, task.GoalReview, seq, now, now)
+	_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,allowed,status,attempt,blocked_reason,merged_commit,brief,reverts,checks,goal_review,seq,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,?,?,?,?,?,?)`,
+		task.GoalID, task.ID, task.Title, task.Spec, string(data), string(allowed), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, task.Brief, task.Reverts, checks, task.GoalReview, seq, now, now)
 	if err != nil {
 		return fmt.Errorf("insert task %s: %w", task.ID, err)
 	}
@@ -213,15 +213,15 @@ func encodeTaskChecks(task graph.Task) (string, error) {
 	return string(data), nil
 }
 
-const goalColumns = "id,title,spec,summary,defect_of,seq,design,issue,stopped,priority,related_goals,compare"
-const taskBaseColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,compare,reverts,checks,goal_review"
-const goalListColumns = "id,title,'',summary,defect_of,seq,'',issue,stopped,priority,related_goals,compare"
+const goalColumns = "id,title,spec,summary,defect_of,seq,design,issue,stopped,priority,related_goals"
+const taskBaseColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed,reverts,checks,goal_review"
+const goalListColumns = "id,title,'',summary,defect_of,seq,'',issue,stopped,priority,related_goals"
 const taskPauseColumn = ",CASE WHEN status='paused' THEN COALESCE(NULLIF(pause_reason,''),'user_stop') ELSE '' END"
 const taskClaimColumns = `,(SELECT json_group_array(path) FROM task_claims c WHERE c.goal_id=tasks.goal_id AND c.task_id=tasks.id),
  CASE WHEN status='running' THEN EXISTS(SELECT 1 FROM task_claims c WHERE c.goal_id=tasks.goal_id AND c.task_id=tasks.id AND c.restart_attempt=tasks.attempt) ELSE 0 END`
 const taskColumns = taskBaseColumns + taskPauseColumn + taskClaimColumns
 const taskListPrefix = "goal_id,id,title,'',status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,'',"
-const taskListSuffix = ",compare,reverts,'[]',goal_review" + taskPauseColumn + taskClaimColumns
+const taskListSuffix = ",reverts,'[]',goal_review" + taskPauseColumn + taskClaimColumns
 const taskListColumns = taskListPrefix + "'[]'" + taskListSuffix
 const taskUnfinishedColumns = taskListPrefix + "allowed" + taskListSuffix
 const taskGraphSQL = " FROM tasks WHERE goal_id NOT IN " + reservedGoals + " ORDER BY seq"
@@ -230,7 +230,7 @@ const edgeGraphSQL = "SELECT goal_id,from_goal,from_task,to_task FROM task_edges
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 	var task graph.Task
 	var touches, allowed, claims string
-	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq, &task.Brief, &allowed, &task.Compare, &task.Reverts, &task.ChecksRaw, &task.GoalReview, &task.PauseReason, &claims, &task.ClaimRestart); err != nil {
+	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq, &task.Brief, &allowed, &task.Reverts, &task.ChecksRaw, &task.GoalReview, &task.PauseReason, &claims, &task.ClaimRestart); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return task, fmt.Errorf("read task: %w", ErrTaskNotFound)
 		}

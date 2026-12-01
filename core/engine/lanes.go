@@ -43,11 +43,6 @@ func (e *Engine) bindLanes(spec *agent.Spec, a *attemptState, s Settings) {
 		return
 	}
 	spec.Delegate = func(ctx context.Context, lanes []agent.Lane) (string, error) { return e.delegate(ctx, a, lanes, s) }
-	for _, name := range spec.Without {
-		if name == "delegate" {
-			spec.Delegate = nil
-		}
-	}
 	spec.Join = func(ctx context.Context) (string, error) { return joinLanes(ctx, a) }
 	spec.Close = func() { closeLanes(a) }
 	spec.Locked = func(rel string) bool { return lockedLane(a, rel) }
@@ -100,7 +95,7 @@ func (e *Engine) delegate(ctx context.Context, a *attemptState, lanes []agent.La
 		return "", err
 	}
 	s = *next
-	model, _, _ := e.attemptRole(a, s, "implementer")
+	model := e.attemptRole(a, s, "implementer")
 	if cliChain(s.Roles.Implementer.Provider, s.Roles.Implementer.Fallback) || cliChain(model.Provider, model.Fallback) {
 		return "tool_error: delegate is unavailable with CLI targets in the implementer chain", nil
 	}

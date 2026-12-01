@@ -260,7 +260,7 @@ func checkConsoleGoalRoomReserved(t *testing.T) {
 	_, err := s.StartWikiRun(ctx, run)
 	designOK(t, err)
 	h := designFresh(dir, s)
-	for _, goal := range []string{store.DesignGoal, store.RetroGoal, store.LanesGoal, store.CheckGoal, store.WikiGoal} {
+	for _, goal := range []string{store.DesignGoal, "-2", store.LanesGoal, store.CheckGoal, store.WikiGoal} {
 		t.Run(goal, func(t *testing.T) {
 			_, err := s.Goal(t.Context(), goal)
 			designOK(t, err)
@@ -280,15 +280,13 @@ func checkConsoleGoalRoomDerived(t *testing.T) {
 	ref := seedTask(t, s)
 	h := designFresh(dir, s)
 	for _, tc := range []struct {
-		name    string
-		compare bool
-		task    graph.Task
+		name string
+		task graph.Task
 	}{
-		{"compare", true, graph.Task{Title: "arm", Spec: "s", Touches: []string{"a.txt"}, Compare: `{"source":"G-1/T-1","pair":1,"arm":"a"}`, Status: graph.ReadyStatus}},
-		{"revert", false, graph.Task{Title: "revert", Spec: "s", Touches: []string{"a.txt"}, Reverts: ref.GoalID + "/" + ref.ID, Status: graph.ReadyStatus}},
+		{"revert", graph.Task{Title: "revert", Spec: "s", Touches: []string{"a.txt"}, Reverts: ref.GoalID + "/" + ref.ID, Status: graph.ReadyStatus}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			created, _, err := s.RegisterGoal(t.Context(), graph.Goal{Title: tc.name, Spec: "s", Compare: tc.compare}, []graph.Task{tc.task}, nil)
+			created, _, err := s.RegisterGoal(t.Context(), graph.Goal{Title: tc.name, Spec: "s"}, []graph.Task{tc.task}, nil)
 			designOK(t, err)
 			body := fmt.Sprintf(`{"goal":%q,"text":"First message","request_id":%q}`, created.ID, created.ID)
 			chat, turn := consoleRoomSendResult(t, consolePost(h, "/design/send", body))
@@ -299,7 +297,7 @@ func checkConsoleGoalRoomDerived(t *testing.T) {
 			}
 		})
 	}
-	checkConsoleRoomCount(t, h, 2)
+	checkConsoleRoomCount(t, h, 1)
 }
 
 func checkConsoleGoalRoomConcurrent(t *testing.T) {

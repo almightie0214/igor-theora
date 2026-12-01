@@ -230,7 +230,7 @@ func caseConsoleRoutesAndHeaders(t *testing.T) {
 	seedTask(t, s)
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	jsPath, cssPath := consoleIndexAssets(t, consoleIndex(t, dir))
-	for _, path := range []string{"/", "/tasks", "/goal/G-1", "/inbox", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/theme", "/static/lang.js", jsPath, cssPath, "/api/snapshot", "/api/done", "/api/task/G-1/T-1", "/api/goal-tasks/G-1", "/api/log/G-1/T-1", "/api/usage?mode=analysis", "/api/quotas", "/api/settings"} {
+	for _, path := range []string{"/", "/tasks", "/goal/G-1", "/inbox", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/theme", "/static/lang.js", jsPath, cssPath, "/api/snapshot", "/api/done", "/api/task/G-1/T-1", "/api/goal-tasks/G-1", "/api/log/G-1/T-1", "/api/usage?mode=analysis", "/api/quotas", "/api/settings"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 			out := httptest.NewRecorder()

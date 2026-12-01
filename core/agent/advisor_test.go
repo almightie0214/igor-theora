@@ -195,7 +195,7 @@ func checkAdvisorInvalidRequest(t *testing.T) {
 }
 
 func checkAdvisorInstructions(t *testing.T) {
-	for _, source := range []string{"arm", "project", "theora", "short", "missing-tools"} {
+	for _, source := range []string{"project", "theora", "short", "missing-tools"} {
 		t.Run(source, func(t *testing.T) { checkAdvisorContractSource(t, source) })
 	}
 }
@@ -205,13 +205,10 @@ func checkAdvisorContractSource(t *testing.T, source string) {
 	s.RoleContracts = filepath.Join(repoRoot(), "roles")
 	s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
 	putSkillText(t, s.HarnessContract, "Advisor harness marker")
-	s.ProjectContracts, s.ArmContracts = t.TempDir(), t.TempDir()
+	s.ProjectContracts = t.TempDir()
 	contract := toolAsset(t, "advisor/agent.md")
-	if source == "arm" || source == "project" || source == "short" {
+	if source == "project" || source == "short" {
 		root := s.ProjectContracts
-		if source == "arm" {
-			root = s.ArmContracts
-		}
 		contract = strings.Repeat(source+" advisor contract. ", 300)
 		if source == "short" {
 			contract = "short advisor contract"

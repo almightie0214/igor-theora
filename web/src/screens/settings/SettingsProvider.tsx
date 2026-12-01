@@ -16,19 +16,16 @@ export function SettingsProvider({ children, needsServer, tab }: { children: Rea
   const project = useDataSelector(state => state.currentProject);
   const visible = useDataSelector(state => state.visible);
   const loginRevision = usePanelRevision(project, ['login']);
-  const runsRevision = usePanelRevision(project, ['runs']);
   const observedLogin = useRef(loginRevision);
-  const observedRuns = useRef(runsRevision);
-  const latest = useRef({ tab, loginRevision, runsRevision });
-  useLayoutEffect(() => { latest.current = { tab, loginRevision, runsRevision }; }, [tab, loginRevision, runsRevision]);
+  const latest = useRef({ loginRevision });
+  useLayoutEffect(() => { latest.current = { loginRevision }; }, [loginRevision]);
   useReloadDraft(controller.dirty, controller.flush);
   useEffect(() => () => { void controller.flush(); }, [controller]);
   useEffect(() => {
     controller.setVisible(visible && needsServer);
     if (visible && needsServer) {
       observedLogin.current = latest.current.loginRevision;
-      observedRuns.current = latest.current.runsRevision;
-      void controller.refresh(false, !controller.savedData() && latest.current.tab !== 'notify');
+      void controller.refresh(false, !controller.savedData());
     }
     return () => controller.setVisible(false);
   }, [controller, visible, needsServer]);
@@ -37,11 +34,6 @@ export function SettingsProvider({ children, needsServer, tab }: { children: Rea
     observedLogin.current = loginRevision;
     controller.invalidate(tab === 'accounts' && visible && needsServer);
   }, [controller, loginRevision, tab, visible, needsServer]);
-  useEffect(() => {
-    if (observedRuns.current === runsRevision) return;
-    observedRuns.current = runsRevision;
-    if (tab === 'notify') controller.invalidate(false);
-  }, [controller, runsRevision, tab]);
   return <SettingsContext value={{ controller, snapshot }}>{children}</SettingsContext>;
 }
 

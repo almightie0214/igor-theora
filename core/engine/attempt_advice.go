@@ -115,7 +115,7 @@ func (e *Engine) attemptAdviceHistory(ctx context.Context, a *attemptState) (str
 			}
 		}
 	}
-	model, _, _ := e.attemptRole(a, e.settings(), "implementer")
+	model := e.attemptRole(a, e.settings(), "implementer")
 	fmt.Fprintf(&text, "\nImplementation chain: %+v\nLast sent target: %+v\n", model, target)
 	return text.String(), nil
 }

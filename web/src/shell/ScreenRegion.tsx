@@ -100,7 +100,7 @@ function screenKey(route: Route, address: Address) {
     || route.name === 'decisions' && address.list === 'decisions') {
     return JSON.stringify([route.name, address.project]);
   }
-  const target = address.taskId || address.chatId || address.reportId || address.path?.startsWith('/goal/');
+  const target = address.taskId || address.chatId || address.path?.startsWith('/goal/');
   return JSON.stringify([route.name, address.project, address.source, target ? address.path : '']);
 }
 

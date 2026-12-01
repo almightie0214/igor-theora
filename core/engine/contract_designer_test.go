@@ -467,18 +467,15 @@ func draftGoal(id string, deps ...string) map[string]any {
 }
 
 func caseChatDraftCollision(t *testing.T) {
-	for _, name := range []string{"same-chat", "other-chat", "registered", "reserved"} {
+	for _, name := range []string{"same-chat", "other-chat", "registered"} {
 		testBody := func(t *testing.T) {
 
 			f := newDesignFixture(t, nil)
 			other := name == "other-chat"
 			id := "G-2"
-			if name == "registered" || name == "reserved" {
+			if name == "registered" {
 				goal, tasks, edges, err := graph.ParseGoalSpec([]byte(briefJSON(draftGoal("sample"))))
 				designOK(t, err)
-				if name == "reserved" {
-					goal.Compare = true
-				}
 				created, _, err := f.db.RegisterGoal(f.ctx, goal, tasks, edges)
 				designOK(t, err)
 				id = created.ID

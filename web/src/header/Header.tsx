@@ -9,7 +9,7 @@ function title(address: Address) {
   if (address.list) return 'Task';
   if (address.path === '/inbox') return t('받은편지함');
   const titles: Record<string, string> = {
-    design: t('대화'), compare: t('비교'), usage: t('사용량'), settings: t('설정'), projects: t('프로젝트'),
+    design: t('대화'), usage: t('사용량'), settings: t('설정'), projects: t('프로젝트'),
   };
   return titles[address.legacyScreen ?? ''] ?? t('로컬 콘솔');
 }

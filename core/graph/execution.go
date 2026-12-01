@@ -13,7 +13,7 @@ func controlTaskEnded(task Task) bool {
 	return task.Status == Done || (task.Status == Blocked && strings.HasPrefix(task.BlockedReason, "closed: "))
 }
 
-// The store excludes comparisons and reserved roles before calling this.
+// The store excludes reserved roles before calling this.
 func ExecutionScope(tasks []Task, edges []Edge, scope string, targets []string, start bool) ([]TaskRef, error) {
 	wanted, err := checkExecutionTargets(scope, targets)
 	if err != nil {

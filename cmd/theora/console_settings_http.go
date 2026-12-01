@@ -3,18 +3,14 @@ package main
 import (
 	"errors"
 	"net/http"
-	"time"
-
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func consoleSettingsRoutes() []consoleRoute {
 	read := func(w http.ResponseWriter, r *http.Request, target consoleTarget, c *consoleControl) {
-		c.settings(w, r, target.Store)
+		c.settings(w, r)
 	}
 	return []consoleRoute{
 		{path: "/settings", method: http.MethodGet, shell: true},
-		{path: "/settings/notify", method: http.MethodGet, shell: true},
 		{path: "/settings/theme", method: http.MethodGet, shell: true},
 		{path: "/settings/gestures", method: http.MethodGet, shell: true},
 		{path: "/api/settings", method: http.MethodGet, fetchSite: true, owned: true, serve: read},
@@ -22,7 +18,7 @@ func consoleSettingsRoutes() []consoleRoute {
 	}
 }
 
-func (c *consoleControl) settings(w http.ResponseWriter, r *http.Request, s *store.Store) {
+func (c *consoleControl) settings(w http.ResponseWriter, r *http.Request) {
 	if !consoleReadSite(r) {
 		consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
 		return
@@ -32,7 +28,10 @@ func (c *consoleControl) settings(w http.ResponseWriter, r *http.Request, s *sto
 		consoleJSON(w, value, err, statusForError(err))
 		return
 	}
-	value, err := consoleSettingsView(r.Context(), s, c.home, time.Now(), r.URL.Query().Get("profiles") == "1")
+	if r.URL.Query().Get("profiles") == "1" {
+		refreshProfiles(r.Context(), c.home, accountProfileURLs)
+	}
+	value, err := consoleSettings(c.home)
 	if err == nil {
 		c.mu.Lock()
 		value["login_error"] = c.loginError

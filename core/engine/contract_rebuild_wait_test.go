@@ -49,22 +49,9 @@ func bubblecaseRebuildWaitStartsAttempt(t *testing.T) {
 }
 
 func caseRebuildWaitDefersJobs(t *testing.T) {
-	for _, kind := range []string{"card", "goal-review", "goal-fix", "gate", "paused gate"} {
+	for _, kind := range []string{"goal-review", "goal-fix", "gate", "paused gate"} {
 		t.Run(kind, fixtureBubble(func(t *testing.T) {
 			switch kind {
-			case "card":
-				f, h := newCardFixture(t)
-				s := &testSwitch{pending: true}
-				f.e.deps.Switch = s
-				f.tick()
-				if calls, _ := h.snapshot(); f.e.cardSync != nil || calls != "" {
-					t.Fatal("replacement wait started card sync", calls)
-				}
-				s.pending = false
-				cardCycle(t, f)
-				if calls, _ := h.snapshot(); calls != "issue" {
-					t.Fatal("fixture had no eligible card sync", calls)
-				}
 			case "goal-review", "goal-fix":
 				checkRebuildWaitGoal(t, kind == "goal-fix")
 			case "gate", "paused gate":

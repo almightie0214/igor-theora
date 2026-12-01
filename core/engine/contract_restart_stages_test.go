@@ -340,7 +340,7 @@ func checkStoppedResumeAndLoop(t *testing.T) {
 
 func checkNonTaskMergeLockState(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	for _, owner := range []mergeLockOwner{{Holder: "wiki", Run: 7}, {Holder: "curator"}} {
+	for _, owner := range []mergeLockOwner{{Holder: "wiki", Run: 7}, {Holder: "issue"}} {
 		if !f.e.tryLockMerge(owner) {
 			t.Fatalf("tryLockMerge(%+v) failed", owner)
 		}

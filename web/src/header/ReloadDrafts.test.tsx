@@ -12,7 +12,6 @@ import { ComposeProvider } from '../screens/chat/compose/ComposeProvider';
 import { ComposeStorageContext } from '../screens/chat/compose/storage';
 import type { ComposeStorage, Draft } from '../screens/chat/compose/storage';
 import { ChatActionDialog } from '../screens/chat/contents/ChatActionDialog';
-import { CreateComparison } from '../screens/compare/CreateComparison';
 import { ExecutionProvider } from '../screens/detail/ExecutionControls';
 import { TaskCompose } from '../screens/detail/TaskCompose';
 import type { TaskRow } from '../screens/detail/useTaskDetail';
@@ -20,7 +19,6 @@ import { FolderPickerDialog } from '../screens/folder-picker';
 import { GestureEditor } from '../screens/gestures/GestureEditor';
 import { GestureServices } from '../screens/gestures/GestureServices';
 import { GesturePreferences } from '../screens/gestures/preferences';
-import { RetroStart } from '../screens/inbox/RetroStart';
 import { ProjectDialog } from '../screens/projects/ProjectDialog';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
 import { ThemeEditor } from '../screens/theme/ThemeEditor';
@@ -233,7 +231,7 @@ it('protects FolderPickerDialog new folder name draft on ui_page change', async 
   expect(reloads()).toBe(0);
 });
 
-it('protects PendingChoiceCard in-memory selection and GestureEditor / RetroStart modal drafts', async () => {
+it('protects PendingChoiceCard in-memory selection and GestureEditor modal drafts', async () => {
   const user = userEvent.setup();
   const choice = mountBoundary(
     <PendingChoiceCard
@@ -267,30 +265,6 @@ it('protects PendingChoiceCard in-memory selection and GestureEditor / RetroStar
   expect(gesture.reloads()).toBe(0);
   gesture.unmount();
 
-  const retroStore = makeStore(async () => new Response(JSON.stringify({
-    models_shown: ['openai:gpt-5', 'anthropic:claude-sonnet'],
-    models: {
-      openai: [{ id: 'gpt-5', reasoning_efforts: ['low', 'high'] }],
-      anthropic: [{ id: 'claude-sonnet', reasoning_efforts: ['low', 'high'] }],
-    },
-    roles: { designer: [{ provider: 'openai', model: 'gpt-5', effort: 'high' }] },
-  }), { headers: { 'Content-Type': 'application/json' } }));
-  const retro = mountBoundary(
-    <RetroStart
-      row={{ key: 'retro:r1', kind: 'retro', id: 'r1', project: 'p1', projectName: 'Project 1', identity: 'p1:r1', label: 'Retro' }}
-      close={() => {}}
-      navigate={() => {}}
-    />,
-    retroStore,
-  );
-  const select = await screen.findByRole('button', { name: /모델/ });
-  await waitFor(() => expect(select.hasAttribute('disabled')).toBe(false));
-  await user.click(select);
-  await user.click(await screen.findByRole('option', { name: 'anthropic / claude-sonnet' }));
-  pushPage(retroStore, 'page-2');
-  await screen.findByRole('dialog', { name: '새로고침' });
-  expect(retro.reloads()).toBe(0);
-  retro.unmount();
 });
 
 it('keeps WorkspaceScreen inner-Activity TaskCompose drafts protected across Goal switches', async () => {
@@ -372,7 +346,7 @@ it('keeps WorkspaceScreen inner-Activity TaskCompose drafts protected across Goa
   view.unmount();
 });
 
-it('keeps SettingsProvider uncommitted forms and CreateComparison drafts protected while hidden in Activity', async () => {
+it('keeps SettingsProvider uncommitted forms drafts protected while hidden in Activity', async () => {
   const user = userEvent.setup();
   const settingsStore = makeStore(async input => {
     const url = new URL(String(input), 'http://local');
@@ -410,33 +384,6 @@ it('keeps SettingsProvider uncommitted forms and CreateComparison drafts protect
   expect((screen.getByRole('textbox', { name: '명령' }) as HTMLInputElement).value).toBe('git status');
   settingsView.unmount();
 
-  const compareStore = makeStore(async input => {
-    const url = new URL(String(input), 'http://local');
-    if (url.pathname === '/api/settings') return Response.json({ models: {} });
-    if (url.pathname === '/api/compare/candidates') return Response.json({ rows: [], page: 1, total: 0, without_tools: [] });
-    return Response.json({});
-  });
-  function CompareHost() {
-    const [hidden, setHidden] = useState(false);
-    return <>
-      <button type="button" onClick={() => setHidden(value => !value)}>toggle-compare</button>
-      <ReloadActivity mode={hidden ? 'hidden' : 'visible'}>
-        <CreateComparison project="p1" titles={[]} />
-      </ReloadActivity>
-    </>;
-  }
-  const compareView = mountBoundary(<CompareHost />, compareStore);
-  await user.click(screen.getByRole('button', { name: '비교 만들기' }));
-  const titleInput = await screen.findByRole('textbox', { name: '제목' }) as HTMLInputElement;
-  await user.clear(titleInput);
-  await user.type(titleInput, 'unsaved-cmp');
-  await user.click(screen.getByRole('button', { name: 'toggle-compare' }));
-
-  pushPage(compareStore, 'page-2');
-  const confirmCompare = await screen.findByRole('dialog', { name: '새로고침' });
-  expect(compareView.reloads()).toBe(0);
-  await user.click(within(confirmCompare).getByRole('button', { name: '취소' }));
-  compareView.unmount();
 });
 
 it('protects ThemeEditor drafts across tab/screen Activity hides and incomplete ColorControls hex input', async () => {

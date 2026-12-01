@@ -43,7 +43,7 @@ func humanExecutionSQL(task string) string {
  AND NOT EXISTS(SELECT 1 FROM runs p WHERE p.goal_id=a.goal_id AND p.task_id=a.task_id
  AND p.attempt=a.attempt AND p.stage='prepare' AND p.id>a.id
  AND EXISTS(SELECT 1 FROM runs prior WHERE prior.goal_id=p.goal_id AND prior.task_id=p.task_id
- AND prior.attempt=p.attempt AND prior.id<p.id AND prior.stage<>'grade' AND prior.status<>'interrupted'
+ AND prior.attempt=p.attempt AND prior.id<p.id AND prior.status<>'interrupted'
  AND NOT EXISTS(SELECT 1 FROM runs between_run WHERE between_run.goal_id=p.goal_id AND between_run.task_id=p.task_id
  AND between_run.attempt=p.attempt AND between_run.stage='prepare' AND between_run.id>prior.id AND between_run.id<p.id)))
  UNION ALL

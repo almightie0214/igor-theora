@@ -11,7 +11,7 @@ export { TimeMark, DateDivider } from './TimeMark';
 export { useMarkRead, unreadTurnIds } from './readMark';
 export {
   formatTokenCount, formatTurnTokens, localTime, completedDuration, reviewText,
-  reviseRevision, retroCardText, choiceAnswerLines, orderedChoiceOptions,
+  reviseRevision, choiceAnswerLines, orderedChoiceOptions,
   answerMetaDetail, annotateTimelineDays, collectSentPhotos,
 } from './format';
 export type { AnnotatedTimelineItem, LocalTimeParts } from './format';

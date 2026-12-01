@@ -4,7 +4,7 @@ import {
   Power, Filter, CheckCheck, Reply, Forward, Maximize2, Minimize2, ChevronDown,
   SquarePen, Bell, CircleAlert, TriangleAlert, Check, List, ListOrdered, Layers,
   Users, Cpu, Network, Ellipsis, GripVertical, Folder, Columns3, MessageCircle,
-  ChartLine, Scale, Settings, Search, LoaderCircle, Globe, Moon, Menu, ALargeSmall,
+  ChartLine, Settings, Search, LoaderCircle, Globe, Moon, Menu, ALargeSmall,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import './controls.css';
@@ -21,7 +21,7 @@ const lucideIcons = {
   alert: CircleAlert, triangle: TriangleAlert, check: Check, list: List,
   rank: ListOrdered, layers: Layers, users: Users, cpu: Cpu, graph: Network,
   more: Ellipsis, grip: GripVertical, folder: Folder, board: Columns3,
-  chat: MessageCircle, chart: ChartLine, compare: Scale, settings: Settings,
+  chat: MessageCircle, chart: ChartLine, settings: Settings,
   search: Search, spinner: LoaderCircle, globe: Globe, moon: Moon,
   menu: Menu, textSize: ALargeSmall,
 };

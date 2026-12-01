@@ -77,7 +77,7 @@ func TestDesignLogAPI(t *testing.T) {
 }
 
 func checkReservedGoalPredicate(t *testing.T) {
-	for _, id := range []string{store.DesignGoal, store.RetroGoal, store.LanesGoal, store.CheckGoal, store.WikiGoal} {
+	for _, id := range []string{store.DesignGoal, "-2", store.LanesGoal, store.CheckGoal, store.WikiGoal} {
 		if !store.ReservedGoal(id) {
 			t.Fatalf("ReservedGoal(%q) = false; want true", id)
 		}
@@ -166,7 +166,7 @@ func checkDesignLogErrors(t *testing.T, f designLogFixture) {
 func checkTaskLogRejectsReserved(t *testing.T, f designLogFixture) {
 	for _, pair := range [][2]string{
 		{store.DesignGoal, store.DesignTask},
-		{store.RetroGoal, store.RetroTask},
+		{"-2", "-2"},
 		{store.LanesGoal, store.LanesTask},
 		{store.CheckGoal, store.CheckTask},
 		{store.WikiGoal, store.WikiTask},
@@ -185,9 +185,9 @@ func checkTaskLogRejectsReserved(t *testing.T, f designLogFixture) {
 
 func checkSSEDesignLog(t *testing.T, f designLogFixture) {
 	ctx := contractContext(t)
-	retroRun, err := f.sa.StartRun(ctx, store.Run{GoalID: store.RetroGoal, TaskID: store.RetroTask, Stage: "retro", StartedAt: f.at.Add(3 * time.Second)})
+	wikiRun, err := f.sa.StartRun(ctx, store.Run{GoalID: store.WikiGoal, TaskID: store.WikiTask, Stage: "wiki", StartedAt: f.at.Add(3 * time.Second)})
 	designOK(t, err)
-	designOK(t, f.sa.AppendEvent(ctx, retroRun, "note", `{"text":"retro note"}`, f.at.Add(3*time.Second)))
+	designOK(t, f.sa.AppendEvent(ctx, wikiRun, "note", `{"text":"wiki note"}`, f.at.Add(3*time.Second)))
 	runs, err := f.sa.ScreenRuns(ctx, nil, 0)
 	designOK(t, err)
 	events, err := f.sa.ScreenEvents(ctx, 0)
@@ -223,7 +223,7 @@ func checkSSEDesignLog(t *testing.T, f designLogFixture) {
 
 func assertNoReservedKeys(t *testing.T, raw string) {
 	t.Helper()
-	for _, reserved := range []string{store.DesignGoal, store.RetroGoal, store.LanesGoal, store.CheckGoal, store.WikiGoal} {
+	for _, reserved := range []string{store.DesignGoal, "-2", store.LanesGoal, store.CheckGoal, store.WikiGoal} {
 		if strings.Contains(raw, fmt.Sprintf("%q", reserved)) {
 			t.Fatalf("SSE log leaked reserved goal %q: %s", reserved, raw)
 		}
@@ -239,7 +239,6 @@ func checkUsageReservedLocalized(t *testing.T, home, project string, s *store.St
 	designOK(t, err)
 	cases := []reservedUsageCase{
 		{store.DesignGoal, store.DesignTask, "design", "설계 대화", "Design chat"},
-		{store.RetroGoal, store.RetroTask, "retro", "회고", "Retrospective"},
 		{store.LanesGoal, store.LanesTask, "implement", "보조 실행", "Helper runs"},
 		{store.WikiGoal, store.WikiTask, "wiki", "위키", "Wiki"},
 	}

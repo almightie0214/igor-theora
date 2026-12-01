@@ -30,7 +30,7 @@ function noticeTitle(notice: Notice, source?: SourceSnapshot) {
   return notice.kind === 'engine_stopped' ? title.replace(/^🛑 /, '') : title;
 }
 const kindNames: Record<string, string> = {
-  failure_choice: '실패 처리', human_question: '질문', blocked: '막힘', retro: '자가개선', design_ready: '설계 등록',
+  failure_choice: '실패 처리', human_question: '질문', blocked: '막힘', design_ready: '설계 등록',
   design_stalled: '검토 멈춤', engine_stopped: '엔진 정지', auth_paused: '계정', push_failed: '전송 실패',
 };
 export function noticeKind(notice: Notice) {

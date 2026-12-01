@@ -47,7 +47,6 @@ func TestModelTurn(t *testing.T) {
 	t.Run("refresh and checkpoint are not the basis", caseTurnNonMain)
 	t.Run("last run basis", caseTurnLastRunBasis)
 	t.Run("failure cause", caseTurnCause)
-	t.Run("compare stays fixed", caseTurnCompare)
 	t.Run("interrupted attempt reentry", caseTurnReentry)
 	t.Run("missing chain waits for setup", fixtureBubble(func(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
@@ -418,51 +417,5 @@ func caseTurnLastRunBasis(t *testing.T) {
 			}
 			assertTurnRequest(t, awaitSignal(t, f.waitCtx, seen), row.wantChain, f.e.deps.Roles.Implementer)
 		}))
-	}
-}
-
-func caseTurnCompare(t *testing.T) { synctest.Test(t, bubblecaseTurnCompare) }
-
-func bubblecaseTurnCompare(t *testing.T) {
-	f := newFixture(t, oneTask(), nil)
-	meta := compareMeta{Source: "source/task", Pair: 1, Base: f.base, Arm: "arm", Role: turnTestRole([]string{"a", "b"}),
-		Reviewer: f.e.deps.Roles.Reviewer, Grader: f.e.deps.Roles.Reviewer, Without: []string{"delegate"}}
-	before, err := json.Marshal(meta)
-	designOK(t, err)
-	task := f.task("T-1")
-	task.Compare, task.Attempt = string(before), 1
-	a := f.e.newAttempt(task, nil)
-	plan, err := f.e.nextModelTurn(f.ctx, a, 1, 0)
-	designOK(t, err)
-	a.modelTurn = &plan
-	f.e.deps.Roles.Implementer = turnTestRole([]string{"changed"})
-	spec := f.e.roleSpec(f.ctx, a, "implementer", f.e.settings())
-	assertTurnRequest(t, codex.Request{Provider: spec.ProviderName, Model: spec.Model, Effort: spec.Effort, ServiceTier: spec.ServiceTier, ContextTokens: spec.ContextTokens, Fallback: spec.Fallback}, []string{"a", "b"}, meta.Role)
-	after, err := json.Marshal(a.compare)
-	designOK(t, err)
-	if string(after) != string(before) || a.task.Compare != string(before) {
-		t.Fatal("comparison metadata changed")
-	}
-	seen := make(chan codex.Request, 1)
-	f.provider.set("T-1/a", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		seen <- req
-		resp := writeSubmit("t1.txt", "compare\n")
-		resp.Provider, resp.Model = req.Provider, req.Model
-		return resp, nil
-	})
-	next := a.task
-	next.Attempt = 2
-	executionSQL(t, f, `UPDATE tasks SET attempt=?,status='running',execution_selected=1 WHERE goal_id='G-1' AND id='T-1'`, next.Attempt)
-	a = f.e.newAttempt(next, nil)
-	a.modelTurn = &store.ModelTurn{SourceRun: 1, Attempt: 2, BasisProvider: "codex", BasisModel: "a"}
-	out := f.e.runAttempt(f.ctx, a, true)
-	if out.err != nil || out.event.Kind != graph.ReviewPassed {
-		t.Fatalf("compare next attempt = %+v; %s", out, f.log.String())
-	}
-	assertTurnRequest(t, awaitSignal(t, f.waitCtx, seen), []string{"a", "b"}, meta.Role)
-	after, err = json.Marshal(a.compare)
-	designOK(t, err)
-	if string(after) != string(before) || a.base != meta.Base {
-		t.Fatal("compare request changed fixed metadata/base")
 	}
 }

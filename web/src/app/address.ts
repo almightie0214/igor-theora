@@ -6,8 +6,7 @@ export type ListScreen = 'tasks' | 'done' | 'decisions';
 const taskPath = /^\/task\/(G-[1-9]\d*)\/(T-[1-9]\d*)$/;
 const designPrefix = '/design/';
 const maxInt64 = '9223372036854775807';
-const reportPath = /^\/compare\/report\/(G-[1-9]\d*)$/;
-const settingsPath = /^\/settings\/(accounts|roles|execution|mcp|chat|notify|theme|gestures)$/;
+const settingsPath = /^\/settings\/(accounts|roles|execution|mcp|chat|theme|gestures)$/;
 const settingsAnyPath = /^\/settings\/[^/]+$/;
 
 export function boardView(value: string | null): BoardView | undefined {
@@ -50,7 +49,6 @@ function legacyScreen(path: string, chatId: string, list?: ListScreen) {
   if (list) return list;
   if (path === '/projects' || path === '/usage') return path.slice(1);
   if (path === '/design' || chatId) return 'design';
-  if (path === '/compare' || reportPath.test(path)) return 'compare';
   if (path === '/settings' || settingsAnyPath.test(path)) return 'settings';
 }
 
@@ -106,7 +104,6 @@ export function readAddress(url: URL, context: AddressContext = {}) {
     url, path, query, goal, taskId, list, group, chatId,
     project: projectSelection(path, list, query, context),
     legacyScreen: legacyScreen(matchPath, chatId, list),
-    reportId: reportPath.exec(matchPath)?.[1] ?? '',
     settingsTab: matchPath === '/settings' ? 'accounts' : settingsPath.exec(matchPath)?.[1],
     ...listQuery(query, list, context),
     run: taskId ? positiveInt64(run) : '',

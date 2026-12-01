@@ -508,9 +508,7 @@ func checkCrossChatDraftRefusals(t *testing.T, s *Store, chat int64) {
 	ctx, at := context.Background(), designAt()
 	addGoalText(t, s, seqGoal("h", "work"))
 	designError(t, completeGoal(t, s, "G-2"), nil)
-	// Keep the comparison Goal unfinished so DesignGoalUpdatable, not completion, must refuse it.
-	designError(t, s.AddGoal(ctx, graph.Goal{Title: "Compare", Spec: "Compare", Compare: true}, []graph.Task{{Title: "Work", Spec: "Work", Status: graph.ReadyStatus, Touches: []string{"sample.go"}, Allowed: []string{"sample.go"}}}, nil), nil)
-	for _, target := range []struct{ goal, task string }{{"G-2", "T-4"}, {"G-3", "T-5"}} {
+	for _, target := range []struct{ goal, task string }{{"G-2", "T-4"}} {
 		id := target.goal
 		draftID, _ := passDraftCard(t, s, chat, "", id, "replacement", target.task, 1)
 		before, err := s.Goal(ctx, id)

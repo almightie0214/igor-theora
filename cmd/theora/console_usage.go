@@ -16,8 +16,6 @@ func reservedGoalLabel(id string) string {
 	switch id {
 	case store.DesignGoal:
 		return lang.Text(code, "설계 대화")
-	case store.RetroGoal:
-		return lang.Text(code, "회고")
 	case store.LanesGoal:
 		return lang.Text(code, "보조 실행")
 	case store.WikiGoal:

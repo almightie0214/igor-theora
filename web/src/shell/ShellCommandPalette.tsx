@@ -113,7 +113,6 @@ function buildScreenItems(): PaletteItem[] {
     { id: 'screen:tasks', path: '/tasks', title: 'Task' },
     { id: 'screen:usage', path: '/usage', title: t('사용량') },
     { id: 'screen:projects', path: '/projects', title: t('프로젝트') },
-    { id: 'screen:compare', path: '/compare', title: t('비교') },
     { id: 'screen:settings', path: '/settings', title: t('설정') },
   ];
   return screens.map(screen => ({

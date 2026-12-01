@@ -52,17 +52,14 @@ func runRoleCatalog(ctx context.Context, roles config.Roles, models config.Model
 	return catalogs, nil
 }
 
-// dropUnknown skips an unknown window; otherwise the whole list is refused.
-func resolveRoleList(name string, role config.Role, catalogs map[string]map[string]int, dropUnknown bool, logger *slog.Logger) (engine.Role, error) {
+// Unknown windows are skipped while retaining the remaining role entries.
+func resolveRoleList(name string, role config.Role, catalogs map[string]map[string]int, logger *slog.Logger) (engine.Role, error) {
 	var targets []codex.Target
 	var sources []string
 	var lastErr error
 	for i, entry := range role.Entries() {
 		window, source, err := config.ResolveContextTokens(name, entry, catalogs[entry.Provider])
 		if err != nil {
-			if !dropUnknown {
-				return engine.Role{}, fmt.Errorf("%w: %v", errRunContextInvalid, err)
-			}
 			logger.Warn("role context window unknown", "role", name, "index", i, "provider", entry.Provider, "model", entry.Model)
 			lastErr = err
 			continue
@@ -98,7 +95,7 @@ func roleProviders(ctx context.Context, client func(context.Context, string) (*c
 }
 
 func availableRoles(roles config.Roles, available map[string]bool) config.Roles {
-	for _, role := range []*config.Role{&roles.Implementer, &roles.Reviewer, &roles.Retro, &roles.Librarian} {
+	for _, role := range []*config.Role{&roles.Implementer, &roles.Reviewer, &roles.Librarian} {
 		var entries []config.Role
 		for _, entry := range role.Entries() {
 			if available[entry.Provider] {

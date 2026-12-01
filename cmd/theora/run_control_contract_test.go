@@ -6,12 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func caseExecutionCommandScopes(t *testing.T) {
@@ -63,88 +59,6 @@ func caseExecutionCommandScopes(t *testing.T) {
 	after, err := sa.ExecutionControl(context.Background())
 	if err != nil || before != after {
 		t.Fatal(before, after, err)
-	}
-}
-
-func caseExecutionComparisonCommands(t *testing.T) {
-	testHome(t)
-	a, sa, _, _, _, _, _ := consoleExecutionFixture(t)
-	ctx := context.Background()
-	for _, action := range []string{"start", "start", "stop", "stop"} {
-		code, out, stderr := invoke(t, a, "goal", action, "G-4")
-		if code != 0 || stderr != "" || !strings.Contains(out, "G-4") {
-			t.Fatal(code, out, stderr)
-		}
-		state, err := sa.TaskExecution(ctx, graph.TaskRef{GoalID: "G-4", ID: "T-7"})
-		if err != nil || state.Selected != (action == "start") {
-			t.Fatal(state, err)
-		}
-	}
-	selectedConsoleExecution(t, sa)
-}
-
-func caseComparisonStartOldDatabase(t *testing.T) {
-	for _, mode := range []string{"cli", "http"} {
-		t.Run(mode, func(t *testing.T) {
-			h, _ := newHostFixture(t)
-			ctx := contractContext(t)
-			entry := hostEntry(t, "comparison")
-			s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))
-			designOK(t, err)
-			goal := "G-1"
-			ref := graph.TaskRef{GoalID: goal, ID: "T-1"}
-			designOK(t, s.AddGoal(ctx, graph.Goal{ID: goal, Compare: true}, []graph.Task{{GoalID: goal, ID: "T-1", Compare: `{"pair":1}`, Status: graph.ReadyStatus}}, nil))
-			designOK(t, s.Close())
-			projectionSQL(t, entry.Path, `ALTER TABLE run_control ADD COLUMN mode TEXT NOT NULL DEFAULT 'running';
-ALTER TABLE run_control ADD COLUMN target TEXT NOT NULL DEFAULT '';
-ALTER TABLE run_control ADD COLUMN execution_contract INTEGER NOT NULL DEFAULT 0;
-UPDATE goals SET stopped=0 WHERE id='G-1';
-UPDATE tasks SET execution_selected=0 WHERE goal_id='G-1'`)
-			designOK(t, h.loadSettings(ctx))
-			key := strings.ToLower(entry.Path)
-			h.order = []string{key}
-			h.include(ctx, key, entry)
-			p := h.projects[key]
-			if p == nil {
-				t.Fatal("project did not enter", h.states)
-			}
-			h.startProjects(ctx, false)
-			awaitSignal(t, h.notice)
-			select {
-			case err := <-p.runDone:
-				p.runDone <- err
-				t.Fatal("host engine exited", err)
-			default:
-			}
-			state, err := p.deps.Store.TaskExecution(ctx, ref)
-			designOK(t, err)
-			task, err := p.deps.Store.Task(ctx, ref)
-			designOK(t, err)
-			saved, err := p.deps.Store.Goal(ctx, goal)
-			designOK(t, err)
-			if saved.Stopped || state.Selected || task.Attempt != 0 {
-				t.Fatal("host changed old comparison before start", saved, state, task)
-			}
-			if mode == "cli" {
-				code, out, stderr := invoke(t, entry.Path, "goal", "start", goal)
-				if code != 0 || stderr != "" || !strings.Contains(out, goal) {
-					t.Fatal(code, out, stderr)
-				}
-			} else {
-				signals := newConsoleSignals(ctx)
-				c := newConsoleControl(ctx, entry.Path, "", signals)
-				c.wakeEngine = func(string, string) {}
-				handler := uiHandlerControl(p.deps.Store, entry.Path, "127.0.0.1:1234", "", signals, c)
-				out := consolePost(handler, "/run/goal", `{"goal":"G-1","action":"start"}`)
-				if out.Code != 200 {
-					t.Fatal(out.Code, out.Body)
-				}
-			}
-			state, err = p.deps.Store.TaskExecution(ctx, ref)
-			if err != nil || !state.Selected {
-				t.Fatal("start did not persist arm selection", state, err)
-			}
-		})
 	}
 }
 

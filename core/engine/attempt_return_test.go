@@ -28,7 +28,6 @@ func TestAttemptReturn(t *testing.T) {
 	t.Run("nonconsuming and continuation", checkAttemptReturnExcluded)
 	t.Run("stale authority", checkAttemptReturnStale)
 	t.Run("failure produces choice", checkAttemptReturnProduction)
-	t.Run("fixed compare", checkAttemptReturnCompare)
 	t.Run("later failures after return", checkAttemptReturnLater)
 	t.Run("cold selection stays off", checkAttemptReturnCold)
 	t.Run("fresh conversation with inherited tree", checkAttemptReturnConversation)

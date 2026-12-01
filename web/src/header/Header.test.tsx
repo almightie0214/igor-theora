@@ -4,11 +4,10 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { ReactNode } from 'react';
 import { applyLanguage } from '../app/language';
 import { RoutedApp } from '../app/RoutedApp';
-import { CurrentProjectContext, useAddress } from '../app/navigation';
+import { CurrentProjectContext } from '../app/navigation';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../data';
 import type { Fetch } from '../data';
 import { base, deferred } from '../data/test-helpers';
-import { CompareScreen } from '../screens/compare/CompareScreen';
 import { ExecutionProvider } from '../screens/detail/ExecutionControls';
 import { ProjectsScreen } from '../screens/projects/ProjectsScreen';
 import { WorkspaceScreen } from '../screens/workspace/WorkspaceScreen';
@@ -241,7 +240,6 @@ it.each([
   ['/decisions', 'Task'],
   ['/usage', '사용량'],
   ['/projects', '프로젝트'],
-  ['/compare', '비교'],
   ['/settings', '설정'],
 ] as const)('shows %s screen title in banner heading without console-header top bar', (path, title) => {
   history.replaceState({}, '', path);
@@ -369,19 +367,7 @@ it('carries project and q on list tabs, hosts list-screen tools in the list bar 
   const query = new URLSearchParams(location.search); expect([query.get('project'), query.has('q')]).toEqual(['B', false]);
 });
 
-it('hosts CompareScreen and ProjectsScreen create tools in the header bar without changing HeaderTools API', async () => {
-  history.replaceState({}, '', '/compare?project=A');
-  function CompareRoute() { return <CompareScreen address={useAddress()} />; }
-  const first = fixture(async path => {
-    if (path.startsWith('/api/compare')) return Response.json({ compares: [] });
-    if (path === '/api/settings') return Response.json({ models: {} });
-    return Response.json({});
-  }, <CompareRoute />);
-  const compareBanner = within(screen.getByRole('banner'));
-  expect(compareBanner.getByRole('heading', { name: '비교', level: 1 })).toBeTruthy();
-  expect(await compareBanner.findByRole('button', { name: '비교 만들기' })).toBeTruthy();
-  first.unmount();
-
+it('hosts ProjectsScreen create tools in the header bar without changing HeaderTools API', async () => {
   history.replaceState({}, '', '/projects');
   fixture(async path => {
     if (path.includes('/api/project-board')) return Response.json({ goals: [] });

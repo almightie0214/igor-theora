@@ -69,7 +69,7 @@ func checkAdvisorOutcomes(t *testing.T) {
 				kind = "question"
 			}
 			request := advisorSource(t, f, a, kind, "원래 요청을 유지한다")
-			a.compare = &compareMeta{Reviewer: Role{Provider: "claude", Model: "fixed-reviewer", ContextTokens: 120000, Fallback: []codex.Target{{Provider: "codex", Model: "review-fallback", ContextTokens: 100000}}}}
+			f.e.deps.Roles.Reviewer = Role{Provider: "claude", Model: "fixed-reviewer", ContextTokens: 120000, Fallback: []codex.Target{{Provider: "codex", Model: "review-fallback", ContextTokens: 100000}}}
 			q.owner = *a
 			f.provider.set("T-1/fixed-reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				if req.Provider != "claude" || len(req.Fallback) != 1 || req.Fallback[0].Model != "review-fallback" || req.RunID == fmt.Sprint(a.runID) {

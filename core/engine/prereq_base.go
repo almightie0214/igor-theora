@@ -13,7 +13,7 @@ type prerequisitePair struct{ base, commit string }
 
 // The Store owns the execution interval; the engine adds only immutable Git ancestry.
 func (e *Engine) prerequisitesMissing(ctx context.Context, task graph.Task) (bool, error) {
-	if task.Compare != "" || task.GoalReview {
+	if task.GoalReview {
 		return false, nil
 	}
 	state, err := e.deps.Store.ExecutionPrerequisites(ctx, ref(task))
@@ -58,7 +58,7 @@ func (e *Engine) prerequisiteIncluded(ctx context.Context, base, commit string) 
 // Lost choice authority retires prerequisite- or claim-invalidated executions.
 // Other write and cleanup failures must still reach collection, including joins.
 func (e *Engine) attemptChoiceOutcome(parent context.Context, a *attemptState, err error) outcome {
-	if changedChoiceSource(err) && a.compare == nil && !a.task.GoalReview {
+	if changedChoiceSource(err) && !a.task.GoalReview {
 		ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 		defer cancel()
 		state, readErr := e.deps.Store.ExecutionPrerequisites(ctx, ref(a.task))

@@ -4,7 +4,6 @@ import type { ConsoleState } from '../../data/store';
 import { goalLabel, taskLabel as boardTaskLabel } from '../board/model';
 import { boardRows } from '../board/TaskCells';
 import { taskNews } from '../chat/timeline';
-import { candidateLabel } from '../compare/types';
 import { inboxRows } from '../inbox/model';
 import { withNames } from '../usage/UsageScreen';
 import type { UsageAnalysisData } from '../usage/charts';
@@ -19,7 +18,7 @@ beforeEach(() => {
   });
 });
 
-it('omits English slug fallbacks across label helpers, board rows, chat timeline, workspace, inbox, compare and usage names', () => {
+it('omits English slug fallbacks across label helpers, board rows, chat timeline, workspace, inbox and usage names', () => {
   const projects = [{ id: 'A', name: 'Alpha', prefix: 'AL' }];
 
   expect(boardTaskLabel({ id: 'english-task-slug' })).toBe('');
@@ -46,8 +45,6 @@ it('omits English slug fallbacks across label helpers, board rows, chat timeline
   expect(news[0].text).toBe('완료된 일 · 완료');
   expect(news[0].text).not.toContain('english-task-slug');
 
-  expect(candidateLabel({ goal: 'english-goal-slug', id: 'english-task-slug', title: '후보 작업', touches: 1 }, 'A', projects)).toBe('후보 작업');
-  expect(candidateLabel({ goal: 'english-goal-slug', id: 'english-task-slug', goal_seq: 2, seq: 5, title: '후보 작업', touches: 1 }, 'A', projects)).toBe('AL-2/T-5 | 후보 작업');
 
   const state: ConsoleState = {
     currentProject: 'A', currentBase: 1, cursors: {}, signals: {}, streamErrors: {}, primaryStreamError: false, visible: true, uiRestart: 0,

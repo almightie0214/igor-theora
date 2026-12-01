@@ -8,7 +8,6 @@
   "chat-compose.spec.ts": ["boot", "workspace"],
   "chat.spec.ts": ["workspace"],
   "chunks.spec.ts": ["accounts", "board", "boot", "graph", "projects", "settings", "theme", "usage", "workspace"],
-  "compare.spec.ts": ["compare"],
   "decisions.spec.ts": ["board", "boot", "decisions", "log"],
   "detail-return.spec.ts": ["board", "log", "workspace"],
   "detail.spec.ts": ["log", "workspace"],

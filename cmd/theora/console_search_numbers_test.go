@@ -110,7 +110,7 @@ func checkConsoleSearchExplicitProject(t *testing.T) {
 			assertAllSearchEndpoints(t, h, tc.project, tc.q, tc.want)
 		})
 	}
-	for _, bad := range []string{"/api/done?project=unknown-source&q=G-1", "/api/compare/candidates?project=unknown-source&q=G-1"} {
+	for _, bad := range []string{"/api/done?project=unknown-source&q=G-1"} {
 		out := consoleGetRequest(h, bad)
 		if out.Code != http.StatusBadRequest {
 			t.Fatalf("%s: got %d (%s); want 400", bad, out.Code, out.Body)
@@ -140,7 +140,6 @@ func assertAllSearchEndpoints(t *testing.T, h http.Handler, project, q string, w
 	compareEqual(t, searchEndpointKeys(t, h, "/api/project-done?view=tasks&"+qs, "rows"), want)
 	compareEqual(t, searchGroupKeys(t, h, "/api/project-done?view=goals&"+qs), want)
 	compareEqual(t, searchEndpointKeys(t, h, "/api/done?"+qs, "rows"), want)
-	compareEqual(t, searchEndpointKeys(t, h, "/api/compare/candidates?"+qs, "rows"), want)
 }
 
 func searchEndpointKeys(t *testing.T, h http.Handler, path, field string) []string {

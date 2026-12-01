@@ -62,9 +62,6 @@ func attemptSplitExecution(ctx context.Context, tx *sql.Tx, source Run, choice D
 	if err != nil {
 		return task, 0, err
 	}
-	if task.Compare != "" {
-		return task, 0, &graph.SpecError{Rule: "split_compare", Path: "$.split", Detail: "split requires an ordinary failed Task execution"}
-	}
 	_, err = lockExecutionRequest(ctx, tx, generation)
 	return task, generation, err
 }

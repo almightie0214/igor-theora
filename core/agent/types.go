@@ -105,10 +105,7 @@ type Spec struct {
 	RoundInPrior                                      bool
 	HarnessContract                                   string
 	ProjectContracts                                  string
-	ArmContracts                                      string
-	Without                                           []string
 	TheoraRules                                       bool
-	Lessons                                           string
 	Skills                                            []Skill
 	SelectSkills                                      func(context.Context, []Skill) ([]string, error)
 	SkillContext                                      context.Context
@@ -156,12 +153,10 @@ type Spec struct {
 	TaskInputs                                        func(context.Context) ([]TaskInput, error)
 	TaskRequest                                       func(context.Context, json.RawMessage, []int64) error
 	// Lanes must finish before their temporary files are removed.
-	Close       func()
-	Locked      func(rel string) bool
-	Lane        bool
-	CheckDigest func(string) error
-	CheckCards  func([]Card) error
-	CheckWiki   func() error
+	Close     func()
+	Locked    func(rel string) bool
+	Lane      bool
+	CheckWiki func() error
 	// Accepted steering belongs to the next run, not this run's model input.
 	ChatBoundary func(context.Context) (bool, error)
 	// Events already stored in this run before the loop starts.
@@ -199,27 +194,20 @@ func (c *Conversation) MeasureInput(req codex.Request, resp codex.Response) {
 }
 
 type Result struct {
-	BrowserServed  bool
-	Kind           string
-	Submit         *Submit
-	Review         *Review
-	Advice         *Advice
-	Cause          *Cause
-	Reply          *ReplyResult
-	Digest         *Digest
-	Cards          *Cards
-	Wiki           *Wiki
-	RejectedDigest *Digest
-	Conversation   Conversation
-	Usage          codex.Usage
-	Last           struct {
+	BrowserServed bool
+	Kind          string
+	Submit        *Submit
+	Review        *Review
+	Advice        *Advice
+	Cause         *Cause
+	Reply         *ReplyResult
+	Wiki          *Wiki
+	Conversation  Conversation
+	Usage         codex.Usage
+	Last          struct {
 		Provider, Model string
 		Input           int
 	}
-}
-
-type Digest struct {
-	Content string `json:"content"`
 }
 
 type Submit struct {

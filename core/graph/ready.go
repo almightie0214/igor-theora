@@ -2,10 +2,8 @@ package graph
 
 import (
 	"cmp"
-	"encoding/json"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -62,17 +60,7 @@ func ExclusionTouches(task Task) []string {
 }
 
 func taskRef(task Task) TaskRef {
-	r := TaskRef{GoalID: task.GoalID, ID: task.ID, Touches: ExclusionTouches(task), Isolated: task.Compare != "", GoalReview: task.GoalReview}
-	if r.Isolated {
-		var meta struct {
-			Pair int `json:"pair"`
-		}
-		// Invalid metadata remains isolated; the attempt validates it before use.
-		if err := json.Unmarshal([]byte(task.Compare), &meta); err == nil && meta.Pair > 0 {
-			r.Pair = task.GoalID + "#" + strconv.Itoa(meta.Pair)
-		}
-	}
-	return r
+	return TaskRef{GoalID: task.GoalID, ID: task.ID, Touches: ExclusionTouches(task), GoalReview: task.GoalReview}
 }
 
 // Slot limits belong to the caller.
@@ -101,7 +89,7 @@ func TouchWaits(waiting, active []TaskRef, shared []string) map[string][]string 
 			if task.GoalID == other.GoalID && task.ID == other.ID {
 				continue
 			}
-			if !task.Isolated && !other.Isolated && TouchesBlock(task.Touches, other.Touches, shared) {
+			if TouchesBlock(task.Touches, other.Touches, shared) {
 				waits[key] = append(waits[key], other.GoalID+"/"+other.ID)
 			}
 		}
@@ -114,7 +102,7 @@ func blockedBy(task TaskRef, active []TaskRef, shared []string) bool {
 		if task.GoalID == other.GoalID && task.ID == other.ID {
 			return true
 		}
-		if !task.Isolated && !other.Isolated && TouchesBlock(task.Touches, other.Touches, shared) {
+		if TouchesBlock(task.Touches, other.Touches, shared) {
 			return true
 		}
 	}

@@ -50,9 +50,9 @@ const sourceGeneration = (source?: Pick<SourceSnapshot, 'execution'>) => generat
 const sourceAvailable = (source?: Pick<SourceSnapshot, 'execution'>) => Boolean(source?.execution?.available);
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, index) => id === b[index]);
 
-export function priorityEligible(goal: Pick<PriorityGoal, 'id' | 'status' | 'closed' | 'compare'>): boolean {
+export function priorityEligible(goal: Pick<PriorityGoal, 'id' | 'status' | 'closed'>): boolean {
   return Boolean(goal.id) && goal.status !== 'done' && goal.status !== 'closed'
-    && !goal.closed && !goal.compare;
+    && !goal.closed;
 }
 
 export function eligiblePriorityItems(

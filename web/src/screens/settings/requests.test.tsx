@@ -5,11 +5,11 @@ import { deferred } from '../../data/test-helpers';
 import { language, mountSettings } from './test-helpers';
 
 beforeEach(language);
-type Endpoint = '/judge/key' | '/judge/delete' | '/judge/enabled' | '/settings/retro' | '/retro/run';
-const endpoints: Endpoint[] = ['/judge/key', '/judge/delete', '/judge/enabled', '/settings/retro', '/retro/run'];
+type Endpoint = '/judge/key' | '/judge/delete' | '/judge/enabled';
+const endpoints: Endpoint[] = ['/judge/key', '/judge/delete', '/judge/enabled'];
 async function ready(path: Endpoint) {
-  const f = mountSettings(path.startsWith('/judge') ? '/settings/accounts' : '/settings/notify');
-  await screen.findByRole('heading', { name: path.startsWith('/judge') ? '판정' : '자가개선' });
+  const f = mountSettings('/settings/accounts');
+  await screen.findByRole('heading', { name: '판정' });
   if (path === '/judge/delete') {
     f.state.data.judge = { ...f.state.data.judge, google_key: true };
     act(() => f.store.tables({ project: 'A', tables: ['login'] }));
@@ -29,11 +29,6 @@ async function perform(path: Endpoint) {
     await user.click(googleArea().getByRole('button', { name: '키 삭제' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '삭제' }));
   } else if (path === '/judge/enabled') await user.click(screen.getByRole('button', { name: '판정 사용' }));
-  else if (path === '/settings/retro') {
-    const time = screen.getByLabelText('시각');
-    fireEvent.change(time, { target: { value: '04:15' } });
-    fireEvent.blur(time);
-  } else await user.click(screen.getByRole('button', { name: '지금 한 번 실행' }));
 }
 it.each(endpoints)('%s sends exactly one POST and one follow-up GET on success', async path => {
   const f = await ready(path);
@@ -152,61 +147,5 @@ it.each(['/judge/settings', '/judge/cap'])('%s adds no direct follow-up read and
   expect(f.calls).toHaveLength(1);
   act(() => f.store.tables({ project: 'A', tables: ['login'] }));
   await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(1));
-  expect(f.calls).toHaveLength(2);
-});
-
-it.each([1, 4])(
-  'recover-retro with %s signals during its GET restores fields and observes the newer snapshot', async signals => {
-    const f = await ready('/judge/delete'), user = userEvent.setup();
-    const key = screen.getByLabelText('Google API 키') as HTMLInputElement;
-    fireEvent.change(key, { target: { value: 'keep-key' } });
-    await user.click(screen.getByRole('button', { name: /판정 방식/ }));
-    await user.click(await screen.findByRole('option', { name: '로컬 서버' }));
-    const judge = within(document.getElementById('judge')!);
-    const judgeModel = judge.getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
-    fireEvent.change(judgeModel, { target: { value: 'keep-judge' } });
-    await user.click(screen.getByRole('button', { name: /검색 방식/ }));
-    await user.click(await screen.findByRole('option', { name: 'embedding' }));
-    await user.click(screen.getByRole('button', { name: /Embedding 공급자/ }));
-    await user.click(await screen.findByRole('option', { name: '로컬 Ollama' }));
-    const retrieval = within(document.getElementById('retrieval')!);
-    const retrievalModel = retrieval.getByRole('textbox', { name: '모델 이름' }) as HTMLInputElement;
-    fireEvent.change(retrievalModel, { target: { value: 'keep-retrieval' } });
-    await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
-    f.state.status = 409;
-    const time = screen.getByLabelText('시각');
-    fireEvent.change(time, { target: { value: '04:15' } });
-    fireEvent.blur(time);
-    await within(document.getElementById('retro')!).findByText('save refused');
-    f.state.status = 200;
-    const old = structuredClone(f.state.data), first = deferred<Response>(), trailing = deferred<Response>();
-    f.state.read = first.promise; f.calls.length = 0;
-    await user.click(within(document.getElementById('retro')!).getByRole('button', { name: '새로고침' }));
-    await waitFor(() => expect(f.calls).toHaveLength(1));
-    f.state.data = { ...f.state.data, judge: { ...f.state.data.judge, google_key: false } };
-    for (let i = 0; i < signals; i++) act(() => f.store.tables({ project: 'A', tables: ['login'] }));
-    expect(f.calls).toHaveLength(1);
-    f.state.read = trailing.promise;
-    await act(async () => first.resolve(Response.json(old)));
-    await waitFor(() => expect(f.calls).toHaveLength(2));
-    expect(judgeModel.value).toBe('keep-judge');
-    expect(retrievalModel.value).toBe('keep-retrieval');
-    expect((screen.getByLabelText('시각') as HTMLInputElement).value).toBe('03:00');
-    await act(async () => trailing.resolve(Response.json(f.state.data)));
-    await waitFor(() => expect(key.closest('.settings-stack')?.textContent).toContain('키 없음'));
-    expect(key.value).toBe('keep-key');
-    expect(f.calls.filter(call => call.path === '/api/settings' && call.method === 'GET')).toHaveLength(2);
-    expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(0);
-  },
-);
-
-it('reports retro acknowledgement separately and waits for settings observation before showing running', async () => {
-  const f = await ready('/retro/run'), held = deferred<Response>();
-  f.state.read = held.promise;
-  await perform('/retro/run');
-  await screen.findByText('실행 1개 중 접수 1');
-  expect(screen.queryByText('실행 중')).toBeNull();
-  await act(async () => held.resolve(Response.json({ ...f.state.data, retro: { ...f.state.data.retro, running: true } })));
-  await screen.findByText('실행 중');
   expect(f.calls).toHaveLength(2);
 });

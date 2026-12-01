@@ -11,7 +11,7 @@ import {
 } from '../../chat-files';
 import type { ChatAttachment, QueueAction, QueueActionsState } from '../../chat-files';
 import type { PhotoScope } from '../../chat-photo';
-import { retroCardText, reviewText, reviseRevision } from './format';
+import { reviewText, reviseRevision } from './format';
 import { TimeMark } from './TimeMark';
 import type { LocalRequest, TranscriptChat, TranscriptTurn } from './types';
 
@@ -47,7 +47,7 @@ function BubbleContent({ turn, project, scope, allPhotos, scopeKey, applied }: {
     <ChatMessageBubble>
       {!!turn.attachments?.length && <SentAttachmentList items={turn.attachments} source={project}
         scope={scope} allPhotos={allPhotos} layout="bubble" />}
-      {!!turn.text && <p data-user="" className="turn-text">{retroCardText(turn.text)}</p>}
+      {!!turn.text && <p data-user="" className="turn-text">{turn.text}</p>}
     </ChatMessageBubble>
   </ChatMessage>;
 }

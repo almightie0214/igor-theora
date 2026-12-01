@@ -14,20 +14,20 @@ it('links an older same-role acceptance to a newer draft without dropping entrie
   expect(c.getSnapshot().saves.size).toBe(0); expect(f.calls.filter(call => call.method === 'GET')).toHaveLength(1);
 });
 it.each(['linked', 'snapshot-mismatch', 'external-before-write'])('preserves inherited child drafts with %s snapshot boundaries', async mode => {
-  const data = initial(); data.roles = { ...data.roles, retro: [entry('retired')] }; data.roles_inherited = { retro: 'reviewer' };
+  const data = initial(); data.roles = { ...data.roles, librarian: [entry('retired')] }; data.roles_inherited = { librarian: 'reviewer' };
   const f = await fixture(data), c = f.controller, held = f.deferred<Response>();
   f.state.post = held.promise; saveRole(c, 'reviewer', [entry('parent-new')]);
   const flushing = c.flush(); await f.started.promise;
-  saveRole(c, 'retro', [entry('child-own', 'max')]);
-  const child = c.getSnapshot().saves.get('role:retro')!;
+  saveRole(c, 'librarian', [entry('child-own', 'max')]);
+  const child = c.getSnapshot().saves.get('role:librarian')!;
   // Keep dispatch paused after the acceptance so the pending CAS is directly observable.
   c.setPaused(true);
   held.resolve(Response.json({ previous_revision: mode === 'external-before-write' ? 'external' : 'r0', revision: 'r1',
-    snapshot_revision: mode === 'snapshot-mismatch' ? 'r2' : 'r1', roles: { ...data.roles, reviewer: [entry('parent-new')], retro: [entry('parent-new')] } }));
+    snapshot_revision: mode === 'snapshot-mismatch' ? 'r2' : 'r1', roles: { ...data.roles, reviewer: [entry('parent-new')], librarian: [entry('parent-new')] } }));
   await flushing;
   expect(child.payload.entries).toEqual([entry('child-own', 'max')]);
   expect(child.payload.before).toEqual([entry(mode === 'linked' ? 'parent-new' : 'retired')]);
-  c.clear('role:retro');
+  c.clear('role:librarian');
 });
 it('does not write unfinished required rows, writes valid changes immediately, and reverts failed input while keeping retry and CAS conflict recovery', async () => {
   const f = await fixture(), c = f.controller;
@@ -48,8 +48,8 @@ it('does not write unfinished required rows, writes valid changes immediately, a
 
 it('cancels conflicted or invalid non-inherited role reverts without posting while still posting inherited overrides', async () => {
   const data = initial();
-  data.roles = { ...data.roles, retro: [entry('retired')] };
-  data.roles_inherited = { retro: 'reviewer' };
+  data.roles = { ...data.roles, librarian: [entry('retired')] };
+  data.roles_inherited = { librarian: 'reviewer' };
   const f = await fixture(data), c = f.controller;
 
   // Reverting an invalid unsent empty row cancels without POST.
@@ -75,23 +75,23 @@ it('cancels conflicted or invalid non-inherited role reverts without posting whi
   // Choosing the same entries for an inherited role still posts to break inheritance.
   f.state.status = 200;
   f.state.settingsRead = null;
-  saveRole(c, 'retro', [entry('retired')]);
+  saveRole(c, 'librarian', [entry('retired')]);
   await c.flush();
   expect(f.posts()).toHaveLength(postsBeforeRevert + 1);
-  expect(f.posts().at(-1)?.body.role).toBe('retro');
+  expect(f.posts().at(-1)?.body.role).toBe('librarian');
 
   // Explicitly turning off an already-empty unprojected optional role still posts, while reverting a projected invalid row cancels without posting.
   const emptyData = initial();
-  emptyData.roles = { ...emptyData.roles, retro: [] };
+  emptyData.roles = { ...emptyData.roles, librarian: [] };
   const f2 = await fixture(emptyData), c2 = f2.controller;
-  saveRole(c2, 'retro', []);
+  saveRole(c2, 'librarian', []);
   await c2.flush();
   expect(f2.posts()).toHaveLength(1);
-  expect(f2.posts()[0].body).toEqual({ role: 'retro', before: [], entries: [] });
-  saveRole(c2, 'retro', [entry('')]);
-  expect(c2.getSnapshot().saves.get('role:retro')?.phase).toBe('invalid');
-  saveRole(c2, 'retro', []);
+  expect(f2.posts()[0].body).toEqual({ role: 'librarian', before: [], entries: [] });
+  saveRole(c2, 'librarian', [entry('')]);
+  expect(c2.getSnapshot().saves.get('role:librarian')?.phase).toBe('invalid');
+  saveRole(c2, 'librarian', []);
   await c2.flush();
-  expect(c2.getSnapshot().saves.get('role:retro')).toBeUndefined();
+  expect(c2.getSnapshot().saves.get('role:librarian')).toBeUndefined();
   expect(f2.posts()).toHaveLength(1);
 });

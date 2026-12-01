@@ -14,12 +14,12 @@ const ok = (project: string, generation: number) => ({
   project, generation, accepted: true, control: { available: true, generation },
 });
 
-it('confirms filtered and folded pending/running status heads, excludes blocked/reserved, cancels without sending and sends one atomic POST per project', async () => {
+it('confirms filtered and folded pending/running status heads, excludes blocked/closed, cancels without sending and sends one atomic POST per project', async () => {
   const requests = new Requests(), user = userEvent.setup();
   const alpha: BoardTask[] = [
     task('p1', { seq: 1, goal: 'g', goal_seq: 7, goal_title: 'Goal g', status: 'ready', execution: {} }),
     task('p2', { seq: 2, goal: 'h', goal_seq: 8, goal_title: 'Goal h', status: 'pending', execution: {} }),
-    task('res', { seq: 3, goal: 'theora-compare', compare: true, goal_seq: 9, status: 'ready', execution: {} }),
+    task('res', { seq: 3, goal: 'closed-goal', closed: true, goal_seq: 9, status: 'ready', execution: {} }),
     task('blk', { seq: 4, goal: 'g', status: 'blocked', execution: {} }),
     task('r1', { seq: 5, goal: 'g', status: 'running', execution: { selected: true, active: true } }),
   ];
@@ -38,7 +38,7 @@ it('confirms filtered and folded pending/running status heads, excludes blocked/
   expect(dialog.textContent).toContain('시작할 Task 3개');
   expect(dialog.textContent).toContain('Alpha');
   expect(dialog.textContent).toContain('Beta');
-  expect(dialog.textContent).not.toContain('theora-');
+  expect(dialog.textContent).not.toContain('closed-goal');
   expect(location.pathname).toBe('/tasks');
   await user.click(within(dialog).getByRole('button', { name: '취소' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -51,7 +51,7 @@ it('confirms filtered and folded pending/running status heads, excludes blocked/
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(requests.calls).toHaveLength(0);
 
-  const pendingFold = screen.getByRole('button', { name: '대기 4' });
+  const pendingFold = screen.getByRole('button', { name: '대기 3' });
   await user.click(pendingFold);
   expect(pendingFold.getAttribute('aria-expanded')).toBe('false');
   await user.click(groupBtn('pending')!);

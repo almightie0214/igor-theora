@@ -19,57 +19,9 @@ func TestRoleInstructions(t *testing.T) {
 		{"CommonContractUnreadableFails", checkCommonContractUnreadableFails},
 		{"ProjectContractUnreadableFails", checkProjectContractUnreadableFails},
 		{"TheoraRulesInstructionOrder", checkTheoraRulesInstructionOrder},
-		{"LessonsExcludedRoles", checkLessonsExcludedRoles},
 		{"SharedToolsForRepositoryRoles", checkSharedToolsForRepositoryRoles},
-		{"RetroStageContracts", checkRetroStageContracts},
 	} {
 		t.Run(scenario.name, scenario.check)
-	}
-}
-
-func checkRetroStageContracts(t *testing.T) {
-	t.Parallel()
-	for _, stage := range []string{"curate", "retro"} {
-		for _, source := range []string{"theora", "project", "arm"} {
-			t.Run(stage+"/"+source, func(t *testing.T) {
-				s, _ := skillRunSpec(t, "retro")
-				s.Stage = stage
-				s.ProjectContracts, s.ArmContracts = t.TempDir(), t.TempDir()
-				for _, entry := range []struct{ root, name string }{
-					{s.RoleContracts, "theora"}, {filepath.Join(s.ProjectContracts, "roles"), "project"}, {filepath.Join(s.ArmContracts, "roles"), "arm"},
-				} {
-					for _, file := range []string{"agent.md", "digest.md"} {
-						putSkillText(t, filepath.Join(entry.root, "retro", file), strings.Repeat(entry.name+"/"+file+" marker. ", 300))
-					}
-					if entry.name == source {
-						break
-					}
-				}
-				frame, err := RequestFrame(&s)
-				if err != nil {
-					t.Fatal(err)
-				}
-				file, other := "agent.md", "digest.md"
-				if stage == "curate" {
-					file, other = other, file
-				}
-				if !strings.HasPrefix(frame.Instructions, repositoryInstructions+"\n\nTest harness marker\n\n"+source+"/"+file+" marker.") || strings.Contains(frame.Instructions, other+" marker.") {
-					t.Fatal("wrong stage contract", frame.Instructions)
-				}
-			})
-		}
-	}
-	for _, stage := range []string{"curate", "retro"} {
-		s, _ := skillRunSpec(t, "retro")
-		s.Stage, s.ProjectContracts = stage, t.TempDir()
-		other := "agent.md"
-		if stage == "retro" {
-			other = "digest.md"
-		}
-		putSkillText(t, filepath.Join(s.ProjectContracts, "roles", "retro", other), s.Instructions)
-		if _, err := RequestFrame(&s); err == nil {
-			t.Fatal("missing stage contract fell back", stage)
-		}
 	}
 }
 
@@ -111,7 +63,7 @@ func checkProjectRoleContractOverridesTheora(t *testing.T) {
 func checkCommonAndProjectLayersForEveryRole(t *testing.T) {
 	t.Parallel()
 	for _, entry := range []struct{ role, stage string }{
-		{"implementer", "implement"}, {"reviewer", "review"}, {"cause", "cause"}, {"advisor", "advisor"}, {"designer", "design"}, {"retro", "curate"}, {"retro", "retro"}, {"librarian", "wiki"},
+		{"implementer", "implement"}, {"reviewer", "review"}, {"cause", "cause"}, {"advisor", "advisor"}, {"designer", "design"}, {"librarian", "wiki"},
 	} {
 		role := entry.role
 		t.Run(entry.stage, func(t *testing.T) {
@@ -235,7 +187,6 @@ func checkTheoraRulesInstructionOrder(t *testing.T) {
 	for _, role := range []string{"implementer", "reviewer"} {
 		t.Run(role, func(t *testing.T) {
 			s, p, contract := theoraRuleSpec(t, role, "enabled")
-			s.Lessons = "# Lessons\nFinal lesson marker."
 			putSkillText(t, filepath.Join(s.RoleContracts, s.Role, "skills", "check.md"), skillFileText("Check the change", "Check body"))
 			if _, err := Run(context.Background(), s); err != nil {
 				t.Fatal(err)
@@ -243,35 +194,9 @@ func checkTheoraRulesInstructionOrder(t *testing.T) {
 			want := repositoryInstructions + "\n\nHarness marker\n\n" + contract +
 				"\n\n# Theora repository rules\n\n" + theoraRuleText +
 				"\n\n" + roleToolText(s.Role) + "\n\n# Skills\n\n- check: Check the change" +
-				languageSection() + "\n\n" + s.Lessons
+				languageSection()
 			if len(p.requests) != 1 || p.requests[0].Instructions != want {
-				t.Fatal("expected harness, contract, Theora rules, tool guidance, skills, lessons")
-			}
-		})
-	}
-}
-
-func checkLessonsExcludedRoles(t *testing.T) {
-	for _, entry := range []struct{ role, stage string }{{"cause", "cause"}, {"designer", "design"}, {"retro", "curate"}, {"retro", "retro"}} {
-		role := entry.role
-		t.Run(entry.stage, func(t *testing.T) {
-			end := roleEnd(role)
-			if role == "cause" {
-				end = call("submit_cause", `{"prior":[]}`)
-			} else if entry.stage == "curate" {
-				end = call("submit_digest", `{"content":"done"}`)
-			}
-			s, p := skillRunSpec(t, role, response(end))
-			s.Stage = entry.stage
-			if role == "cause" {
-				putSkillText(t, filepath.Join(s.RoleContracts, role, "tools.md"), toolAsset(t, role+"/tools.md"))
-			}
-			s.Lessons = "# Lessons\nMust not enter this role."
-			if _, err := Run(t.Context(), s); err != nil {
-				t.Fatal(err)
-			}
-			if len(p.requests) != 1 || strings.Contains(p.requests[0].Instructions, s.Lessons) {
-				t.Fatal("lessons entered a role without independent code review or implementation")
+				t.Fatal("expected harness, contract, Theora rules, tool guidance, skills")
 			}
 		})
 	}
@@ -284,7 +209,6 @@ func checkSharedToolsForRepositoryRoles(t *testing.T) {
 			t.Run(name+"/"+mode, func(t *testing.T) { sharedToolsRun(t, name, mode) })
 		}
 	}
-	t.Run("other-roles", sharedToolsOtherRoles)
 	t.Run("unreadable", sharedToolsUnreadable)
 }
 
@@ -333,30 +257,6 @@ func sharedToolsFailure(t *testing.T, role, source, relative, mode string) {
 	}
 	if err == nil || !strings.Contains(err.Error(), "role contract unreadable") || len(p.requests) != 0 {
 		t.Fatalf("error=%v requests=%d", err, len(p.requests))
-	}
-}
-
-func sharedToolsOtherRoles(t *testing.T) {
-	for _, stage := range []string{"retro", "curate"} {
-		t.Run(stage, func(t *testing.T) {
-			end := call("submit_cards", `{"cards":[]}`)
-			if stage == "curate" {
-				end = call("submit_digest", `{"content":"done"}`)
-			}
-			s, p := skillRunSpec(t, "retro", response(end))
-			s.Stage = stage
-			putSkillText(t, filepath.Join(s.RoleContracts, "retro", "digest.md"), s.Instructions)
-			s.CheckCards = func(cards []Card) error { return ValidateCards(cards, nil) }
-			if err := os.Remove(filepath.Join(s.RoleContracts, "tools.md")); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := Run(context.Background(), s); err != nil {
-				t.Fatal(err)
-			}
-			if len(p.requests) != 1 || p.requests[0].Instructions != repositoryInstructions+"\n\nTest harness marker\n\n"+s.Instructions+"\n\n"+toolGuidance(s)+languageSection() {
-				t.Fatal("tools changed a non-repository role")
-			}
-		})
 	}
 }
 

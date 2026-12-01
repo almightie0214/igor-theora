@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Text } from '@astryxdesign/core/Text';
 import { t } from '../../app/language';
-import { useNavigate } from '../../app/navigation';
 import { useApi, useDataSelector } from '../../data';
 import { SmallLabelButton } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
 import { focusVisible, screenHeading } from '../../shell/ScreenRegion';
 import { NoticeRow } from './NoticeRow';
 import { SetupNotice, useSetupNotice } from './SetupNotice';
-import { RetroStart } from './RetroStart';
 import { useInbox } from './useInbox';
 import type { InboxRow } from './model';
 import './inbox.css';
@@ -17,10 +15,10 @@ import './inbox.css';
 const headerHeading = () => screenHeading(document.body);
 
 export function InboxScreen() {
-  const { shown, dismiss, error } = useInbox(), api = useApi(), navigate = useNavigate();
+  const { shown, dismiss, error } = useInbox(), api = useApi();
   const visible = useDataSelector(state => state.visible), setup = useSetupNotice();
   const count = shown.length + Number(setup.needed);
-  const [now, setNow] = useState(Date.now), [retro, setRetro] = useState<InboxRow | null>(null);
+  const [now, setNow] = useState(Date.now);
   const [actionError, setActionError] = useState(''), [result, setResult] = useState(''), [busy, setBusy] = useState(false);
   const pending = useRef(false), buttons = useRef(new Map<string, HTMLButtonElement>());
   useEffect(() => {
@@ -58,8 +56,7 @@ export function InboxScreen() {
     {result && <p role="status">{result}</p>}
     <SetupNotice setup={setup} />
     {!count && <p className="inbox-empty">{t('볼 것이 없습니다')}</p>}
-    <ul className="inbox-list">{shown.map(row => <NoticeRow key={row.identity} row={row} now={now} busy={busy || !!retro}
-      buttons={buttons} onDismiss={remove} onAction={act} onRetro={setRetro} />)}</ul>
-    {retro && <RetroStart row={retro} close={() => setRetro(null)} navigate={navigate} />}
+    <ul className="inbox-list">{shown.map(row => <NoticeRow key={row.identity} row={row} now={now} busy={busy}
+      buttons={buttons} onDismiss={remove} onAction={act} />)}</ul>
   </section>;
 }

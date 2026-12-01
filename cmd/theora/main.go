@@ -13,7 +13,6 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -32,10 +31,9 @@ type arguments struct {
 	attempt                                     int
 	run                                         int64
 	newBranch                                   bool
-	raw, child, all, start, jsonOutput, design  bool
+	raw, child, all, start, design              bool
 	calibrate                                   bool
 	serve                                       int
-	since                                       string
 	childArgs                                   []string
 	wakeAt                                      string
 	stderr                                      io.Writer
@@ -97,8 +95,6 @@ func parseArguments(args []string, cwd string) (a arguments, err error) {
 	fs.IntVar(&a.serve, "serve", 0, "uicheck fixture console port")
 	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
 	fs.BoolVar(&a.design, "design", false, "stored Goal design text")
-	fs.StringVar(&a.since, "since", "7d", "metrics lookback duration")
-	fs.BoolVar(&a.jsonOutput, "json", false, "metrics as JSON")
 	fs.BoolVar(&a.child, "child", false, "")
 	fs.IntVar(&a.coldStart, "cold-start", 0, "")
 	fs.StringVar(&a.binary, "binary", "", "")
@@ -118,7 +114,7 @@ func parseArguments(args []string, cwd string) (a arguments, err error) {
 		}
 		flags = append(flags, word)
 		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
-		if !map[string]bool{"raw": true, "child": true, "all": true, "start": true, "json": true, "calibrate": true, "new-branch": true, "design": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
+		if !map[string]bool{"raw": true, "child": true, "all": true, "start": true, "calibrate": true, "new-branch": true, "design": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
 			i++
 			flags = append(flags, args[i])
 		}
@@ -163,10 +159,6 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 			err = fmt.Errorf("--%s must be positive", f.Name)
 		}
 	})
-	if a.command == "retro metrics" || a.command == "retro attempts" {
-		_, sinceErr := retroDuration(a.since)
-		err = errors.Join(err, sinceErr)
-	}
 	return errors.Join(err, validateRunFlags(a, fs), validateUICheckFlags(a, fs), projectArguments(a))
 }
 
@@ -199,18 +191,16 @@ func validateUICheckFlags(a arguments, fs *flag.FlagSet) error {
 // Each command has a closed flag set; only the shared data-directory flag is open to every other command.
 func flagAllowed(command, name string) bool {
 	flags := map[string][]string{
-		"project add":    {"project", "name", "clone", "branch", "new-branch"},
-		"project path":   {"project", "clone"},
-		"run":            {"project", "child", "cold-start", "binary", "start"},
-		"gate":           {"project", "all"},
-		"status":         {"project", "all"},
-		"goal show":      {"project", "design"},
-		"uicheck":        {"project", "out", "browser", "calibrate", "serve"},
-		"retro metrics":  {"project", "since", "json"},
-		"retro attempts": {"project", "since", "json"},
-		"log":            {"project", "attempt", "run", "raw"},
-		"login":          {"project", "provider"},
-		"logout":         {"project", "provider", "account"},
+		"project add":  {"project", "name", "clone", "branch", "new-branch"},
+		"project path": {"project", "clone"},
+		"run":          {"project", "child", "cold-start", "binary", "start"},
+		"gate":         {"project", "all"},
+		"status":       {"project", "all"},
+		"goal show":    {"project", "design"},
+		"uicheck":      {"project", "out", "browser", "calibrate", "serve"},
+		"log":          {"project", "attempt", "run", "raw"},
+		"login":        {"project", "provider"},
+		"logout":       {"project", "provider", "account"},
 	}
 	if allowed, ok := flags[command]; ok {
 		return slices.Contains(allowed, name)
@@ -236,12 +226,6 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 	if map[string]bool{"start": true, "stop": true}[a.command] {
 		return runControlCommand(ctx, a, cfg.Project.Path, out)
 	}
-	if a.command == "retro metrics" {
-		return retroMetricsCommand(ctx, a, cfg, out, time.Now())
-	}
-	if a.command == "retro attempts" {
-		return retroAttemptsCommand(ctx, a, cfg, out, time.Now())
-	}
 	if a.command == "usage" || a.command == "usage chat" {
 		s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
 		if err != nil {
@@ -258,7 +242,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 	if a.command == "goal show" {
 		return goalShowCommand(ctx, cfg.Project.Path, a.values[0], a.design, out)
 	}
-	return databaseWithCompare(ctx, a, cfg, cwd, out, logger)
+	return databaseCommand(ctx, a, cfg.Project.Path, cwd, out)
 }
 
 // These commands work without project settings, so a gate worktree without .theora/config still runs uicheck (§10.1).

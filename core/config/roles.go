@@ -24,7 +24,7 @@ var rolesMu sync.Mutex
 
 func (roles Roles) MarshalJSON() ([]byte, error) {
 	values := map[string]Role{"implementer": roles.Implementer, "reviewer": roles.Reviewer,
-		"retro": roles.Retro, "librarian": roles.Librarian}
+		"librarian": roles.Librarian}
 	for name, role := range values {
 		if rolesEqual(role, Role{}) {
 			delete(values, name)
@@ -49,7 +49,7 @@ func SaveRole(path, name string, before, entries []Role, previous *string) (stri
 	if err != nil {
 		return "", err
 	}
-	current := map[string]Role{"implementer": cfg.Roles.Implementer, "reviewer": cfg.Roles.Reviewer, "retro": cfg.Roles.Retro, "librarian": cfg.Roles.Librarian}
+	current := map[string]Role{"implementer": cfg.Roles.Implementer, "reviewer": cfg.Roles.Reviewer, "librarian": cfg.Roles.Librarian}
 	role, ok := current[name]
 	if !ok {
 		return "", errors.New("unknown role: " + name)
@@ -73,7 +73,7 @@ func SaveRole(path, name string, before, entries []Role, previous *string) (stri
 	} else if name == "implementer" || name == "reviewer" {
 		return "", errors.New("role list must not be empty")
 	}
-	parent := current[map[string]string{"retro": "reviewer", "librarian": "reviewer"}[name]]
+	parent := current[map[string]string{"librarian": "reviewer"}[name]]
 	updated, err := encodeRoleChange(data, name, next, parent)
 	if err != nil {
 		return "", err

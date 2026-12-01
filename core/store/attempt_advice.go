@@ -147,7 +147,7 @@ func AttemptExecutionRoot(run Run) bool {
 		return false
 	}
 	switch run.Stage {
-	case "grade", "goal_review", "curate", "design", "retro", "design_review", "check", "wiki", "advisor":
+	case "goal_review", "design", "design_review", "check", "wiki", "advisor":
 		return false
 	}
 	return true
@@ -157,7 +157,7 @@ func attemptAdviceIdentity(ctx context.Context, tx *sql.Tx, run Run) (AttemptAdv
 	identity := AttemptAdvice{SourceRun: run.ID, Goal: run.GoalID, Task: run.TaskID, Attempt: run.Attempt}
 	var definition string
 	err := tx.QueryRowContext(ctx, humanExecutionSQL(runTaskSQL("?1"))+`SELECT t.command_generation,
- json_array(g.title,g.spec,g.design,t.title,t.spec,t.touches,t.allowed,t.checks,t.brief,t.compare,t.reverts,
+ json_array(g.title,g.spec,g.design,t.title,t.spec,t.touches,t.allowed,t.checks,t.brief,t.reverts,
  (SELECT json_group_array(json_array(from_goal,from_task)) FROM (SELECT from_goal,from_task FROM task_edges WHERE goal_id=t.goal_id AND to_task=t.id ORDER BY from_goal,from_task)))
  FROM execution_runs r JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id JOIN goals g ON g.id=t.goal_id
  WHERE r.id=?1 AND t.status IN ('running','paused','ready','blocked')

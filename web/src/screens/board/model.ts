@@ -36,7 +36,7 @@ export function mergeProjectPrefixes(
 export type BoardTask = Row & {
   readonly project: string; readonly goal: string; readonly status: TaskStatus;
   readonly title?: string; readonly project_name?: string; readonly goal_title?: string; readonly goal_seq?: number;
-  readonly compare?: boolean; readonly goal_review?: boolean;
+  readonly goal_review?: boolean;
   readonly closed?: boolean; readonly blocked_reason?: string; readonly pause_reason?: string;
   readonly stage?: string; readonly attempt?: number; readonly round?: number; readonly switch_wait?: boolean;
   readonly execution?: { readonly active?: boolean; readonly stopping?: boolean; readonly selected?: boolean };
@@ -47,7 +47,6 @@ export type BoardTask = Row & {
 };
 export type BoardGoal = Row & {
   readonly project: string; readonly project_name?: string; readonly title?: string; readonly status: string;
-  readonly compare?: boolean;
   readonly total?: number; readonly done?: number; readonly execution?: SourceSnapshot['execution'];
 };
 export type SearchResult = {

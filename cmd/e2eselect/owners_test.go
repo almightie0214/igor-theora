@@ -42,7 +42,7 @@ func TestValidateOwners(t *testing.T) {
 			name: "stale_deleted_spec_entry",
 			mutate: func(t *testing.T, root string) {
 				writeFiles(t, root, map[string]string{
-					"web/e2e/owners.json": `{"boot.spec.ts":["boot"],"usage.spec.ts":["usage"],"compare.spec.ts":["compare"],"board.spec.ts":["board"],"graph.spec.ts":["graph"],"inbox.spec.ts":["inbox"],"projects.spec.ts":["projects"],"workspace.spec.ts":["workspace"],"settings.spec.ts":["settings"],"accounts.spec.ts":["accounts"],"assistant.spec.ts":["assistant"],"theme.spec.ts":["theme"],"decisions.spec.ts":["decisions"],"log.spec.ts":["log"],"ghost.spec.ts":["boot"]}`,
+					"web/e2e/owners.json": `{"boot.spec.ts":["boot"],"usage.spec.ts":["usage"],"history.spec.ts":["history"],"board.spec.ts":["board"],"graph.spec.ts":["graph"],"inbox.spec.ts":["inbox"],"projects.spec.ts":["projects"],"workspace.spec.ts":["workspace"],"settings.spec.ts":["settings"],"accounts.spec.ts":["accounts"],"assistant.spec.ts":["assistant"],"theme.spec.ts":["theme"],"decisions.spec.ts":["decisions"],"log.spec.ts":["log"],"ghost.spec.ts":["boot"]}`,
 				})
 			},
 			wantError: "ghost.spec.ts",
@@ -51,7 +51,7 @@ func TestValidateOwners(t *testing.T) {
 			name: "empty_target_array",
 			mutate: func(t *testing.T, root string) {
 				writeFiles(t, root, map[string]string{
-					"web/e2e/owners.json": `{"boot.spec.ts":[],"usage.spec.ts":["usage"],"compare.spec.ts":["compare"],"board.spec.ts":["board"],"graph.spec.ts":["graph"],"inbox.spec.ts":["inbox"],"projects.spec.ts":["projects"],"workspace.spec.ts":["workspace"],"settings.spec.ts":["settings"],"accounts.spec.ts":["accounts"],"assistant.spec.ts":["assistant"],"theme.spec.ts":["theme"],"decisions.spec.ts":["decisions"],"log.spec.ts":["log"]}`,
+					"web/e2e/owners.json": `{"boot.spec.ts":[],"usage.spec.ts":["usage"],"history.spec.ts":["history"],"board.spec.ts":["board"],"graph.spec.ts":["graph"],"inbox.spec.ts":["inbox"],"projects.spec.ts":["projects"],"workspace.spec.ts":["workspace"],"settings.spec.ts":["settings"],"accounts.spec.ts":["accounts"],"assistant.spec.ts":["assistant"],"theme.spec.ts":["theme"],"decisions.spec.ts":["decisions"],"log.spec.ts":["log"]}`,
 				})
 			},
 			wantError: "boot.spec.ts",
@@ -60,7 +60,7 @@ func TestValidateOwners(t *testing.T) {
 			name: "duplicate_target",
 			mutate: func(t *testing.T, root string) {
 				writeFiles(t, root, map[string]string{
-					"web/e2e/owners.json": `{"boot.spec.ts":["boot","boot"],"usage.spec.ts":["usage"],"compare.spec.ts":["compare"],"board.spec.ts":["board"],"graph.spec.ts":["graph"],"inbox.spec.ts":["inbox"],"projects.spec.ts":["projects"],"workspace.spec.ts":["workspace"],"settings.spec.ts":["settings"],"accounts.spec.ts":["accounts"],"assistant.spec.ts":["assistant"],"theme.spec.ts":["theme"],"decisions.spec.ts":["decisions"],"log.spec.ts":["log"]}`,
+					"web/e2e/owners.json": `{"boot.spec.ts":["boot","boot"],"usage.spec.ts":["usage"],"history.spec.ts":["history"],"board.spec.ts":["board"],"graph.spec.ts":["graph"],"inbox.spec.ts":["inbox"],"projects.spec.ts":["projects"],"workspace.spec.ts":["workspace"],"settings.spec.ts":["settings"],"accounts.spec.ts":["accounts"],"assistant.spec.ts":["assistant"],"theme.spec.ts":["theme"],"decisions.spec.ts":["decisions"],"log.spec.ts":["log"]}`,
 				})
 			},
 			wantError: "boot.spec.ts",
@@ -70,7 +70,7 @@ func TestValidateOwners(t *testing.T) {
 			mutate: func(t *testing.T, root string) {
 				writeFiles(t, root, map[string]string{
 					"web/src/screens/helper/util.ts": "export const u = 1;\n",
-					"web/e2e/owners.json":            `{"boot.spec.ts":["boot"],"usage.spec.ts":["helper"],"compare.spec.ts":["compare"],"board.spec.ts":["board"],"graph.spec.ts":["graph"],"inbox.spec.ts":["inbox"],"projects.spec.ts":["projects"],"workspace.spec.ts":["workspace"],"settings.spec.ts":["settings"],"accounts.spec.ts":["accounts"],"assistant.spec.ts":["assistant"],"theme.spec.ts":["theme"],"decisions.spec.ts":["decisions"],"log.spec.ts":["log"]}`,
+					"web/e2e/owners.json":            `{"boot.spec.ts":["boot"],"usage.spec.ts":["helper"],"history.spec.ts":["history"],"board.spec.ts":["board"],"graph.spec.ts":["graph"],"inbox.spec.ts":["inbox"],"projects.spec.ts":["projects"],"workspace.spec.ts":["workspace"],"settings.spec.ts":["settings"],"accounts.spec.ts":["accounts"],"assistant.spec.ts":["assistant"],"theme.spec.ts":["theme"],"decisions.spec.ts":["decisions"],"log.spec.ts":["log"]}`,
 				})
 			},
 			wantError: "usage.spec.ts",

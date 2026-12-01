@@ -356,14 +356,14 @@ func bubblecaseRebuildWaitWithWorkers(t *testing.T) {
 		}
 		reading.done <- nil
 	}()
-	f.e.building, f.e.retro = building, reading
+	f.e.building, f.e.wiki = building, reading
 	f.clock.advance(4 * time.Minute)
 	f.tick()
 	state := readState(t, f)
-	if want := []workState{{Stage: "build"}, {Stage: "retro"}}; !reflect.DeepEqual(state.SwitchWaits, want) {
+	if want := []workState{{Stage: "build"}, {Stage: "wiki"}}; !reflect.DeepEqual(state.SwitchWaits, want) {
 		t.Fatalf("worker waits = %+v, want %+v", state.SwitchWaits, want)
 	}
-	if want := []workState{{Stage: "retro"}}; !reflect.DeepEqual(state.Background, want) {
+	if want := []workState{{Stage: "wiki"}}; !reflect.DeepEqual(state.Background, want) {
 		t.Fatalf("background = %+v, want %+v", state.Background, want)
 	}
 	f.e.LockSwitch()
@@ -381,7 +381,7 @@ func bubblecaseRebuildWaitWithWorkers(t *testing.T) {
 		t.Fatalf("reader must still block after build completes: %t %v", safe, err)
 	}
 	f.tick()
-	if got, want := readState(t, f).SwitchWaits, []workState{{Stage: "retro"}}; !reflect.DeepEqual(got, want) {
+	if got, want := readState(t, f).SwitchWaits, []workState{{Stage: "wiki"}}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("completed build left waits = %+v, want %+v", got, want)
 	}
 	close(finishRead)

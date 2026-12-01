@@ -99,7 +99,7 @@ func executionTransition(task Task, ev Event) (Transition, error) {
 	if task.Attempt < 0 {
 		return Transition{}, &EventError{"negative_attempt"}
 	}
-	background := task.GoalReview && task.Compare == "" && task.Attempt == 0
+	background := task.GoalReview && task.Attempt == 0
 	switch ev.Kind {
 	case UserStopped, AnswerWaitExpired:
 		return pauseTask(task, ev)
@@ -120,7 +120,7 @@ func executionTransition(task Task, ev Event) (Transition, error) {
 
 func pauseTask(task Task, ev Event) (Transition, error) {
 	running := task.Status == Running && task.Attempt > 0
-	background := task.GoalReview && task.Compare == "" && task.Attempt == 0 && task.Status == ReadyStatus && ev.GoalReviewRunning
+	background := task.GoalReview && task.Attempt == 0 && task.Status == ReadyStatus && ev.GoalReviewRunning
 	waiting := task.Status == Paused && task.PauseReason == AnswerWait
 	reason := AnswerWait
 	allowed := running
@@ -172,9 +172,6 @@ func eventStates(task Task, kind EventKind) (Status, Status) {
 	case AttemptSplit:
 		return Running, Pending
 	case ReviewPassed:
-		if task.Compare != "" {
-			return Running, Done
-		}
 		return ReadyStatus, Done
 	case AttemptMerged:
 		return Running, Done
@@ -184,7 +181,7 @@ func eventStates(task Task, kind EventKind) (Status, Status) {
 }
 
 func validateReviewPass(task Task, ev Event) error {
-	if (!task.GoalReview && task.Compare == "") || strings.TrimSpace(ev.Commit) == "" {
+	if !task.GoalReview || strings.TrimSpace(ev.Commit) == "" {
 		return &EventError{"invalid_goal_review_pass"}
 	}
 	return nil
@@ -223,10 +220,6 @@ func validateEvent(task Task, ev Event) error {
 		if strings.TrimSpace(ev.Commit) == "" {
 			return &EventError{"missing_merged_commit"}
 		}
-	case AttemptSplit:
-		if task.Compare != "" {
-			return &EventError{"compare_split"}
-		}
 	}
 	return nil
 }
@@ -251,12 +244,9 @@ const (
 )
 
 // ChooseFailure is the only rule after an exhausted failure: retry on step 0 and 1, then split.
-func ChooseFailure(failure Failure, step int, compare bool) FailureChoice {
+func ChooseFailure(failure Failure, step int) FailureChoice {
 	if !ConsumesAttempt(failure) {
 		return ChoiceNone
-	}
-	if compare {
-		return ChoiceRetry
 	}
 	if step >= 2 {
 		return ChoiceSplit

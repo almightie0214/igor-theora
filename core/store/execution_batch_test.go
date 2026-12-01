@@ -83,14 +83,13 @@ func checkExecutionBatchCommand(t *testing.T, s *Store, request ExecutionRequest
 func checkExecutionBatchErrors(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
-	// G-1/T-1=open, G-2/T-2=done, G-3/T-3=closed, G-4/T-4=comparison, G-5/T-5=other
+	// G-1/T-1=open, G-2/T-2=done, G-3/T-3=closed, G-4/T-4=open, G-5/T-5=other
 	for range 5 {
 		addExecutionGoal(t, s, 1)
 	}
 	for _, query := range []string{
 		`UPDATE tasks SET status='done' WHERE goal_id='G-2'`,
 		`UPDATE tasks SET status='blocked',blocked_reason='closed: withdrawn' WHERE goal_id='G-3'`,
-		`UPDATE tasks SET compare='{}' WHERE goal_id='G-4'`,
 	} {
 		if _, err := s.db.Exec(query); err != nil {
 			t.Fatal(err)
@@ -106,7 +105,6 @@ func checkExecutionBatchErrors(t *testing.T) {
 		{"Missing", ExecutionRequest{Scope: "tasks", Action: "start", Targets: []string{"G-1/T-1", "G-1/T-99"}}},
 		{"Done", ExecutionRequest{Scope: "tasks", Action: "start", Targets: []string{"G-1/T-1", "G-2/T-2"}}},
 		{"Closed", ExecutionRequest{Scope: "tasks", Action: "stop", Targets: []string{"G-1/T-1", "G-3/T-3"}}},
-		{"Comparison", ExecutionRequest{Scope: "tasks", Action: "start", Targets: []string{"G-1/T-1", "G-4/T-4"}}},
 		{"Reserved", ExecutionRequest{Scope: "tasks", Action: "stop", Targets: []string{"G-1/T-1", DesignGoal + "/" + DesignTask}}},
 		{"Restart", ExecutionRequest{Scope: "tasks", Action: "restart", Targets: []string{"G-1/T-1"}}},
 		{"Auto", ExecutionRequest{Scope: "tasks", Action: "auto", Targets: []string{"G-1/T-1"}}},

@@ -95,12 +95,12 @@ func checkIgnoredTestsAndDirectE2ESpecs(t *testing.T) {
 	assertDecision(t, readsRes.Decision, "skip", nil)
 
 	// Direct e2e/*.spec.ts edit selects only that spec in e2e mode and skips in -uicheck.
-	specE2E := f.runSelect(t, []string{"M\tweb/e2e/compare.spec.ts"}, false, false)
-	assertDecision(t, specE2E.Decision, "specs", []string{"web/e2e/compare.spec.ts"})
+	specE2E := f.runSelect(t, []string{"M\tweb/e2e/history.spec.ts"}, false, false)
+	assertDecision(t, specE2E.Decision, "specs", []string{"web/e2e/history.spec.ts"})
 	if specE2E.BuiltGraph {
 		t.Fatal("direct spec edit must not build graph")
 	}
-	specUI := f.runSelect(t, []string{"M\tweb/e2e/compare.spec.ts"}, true, false)
+	specUI := f.runSelect(t, []string{"M\tweb/e2e/history.spec.ts"}, true, false)
 	assertDecision(t, specUI.Decision, "skip", nil)
 }
 
@@ -121,9 +121,9 @@ func checkPriorCandidateAndRevertBoost(t *testing.T) {
 				crlf := strings.ReplaceAll(files["web/src/screens/usage/UsageScreen.tsx"], "\n", "\r\n")
 				f.write(t, "web/src/screens/usage/UsageScreen.tsx", crlf)
 			}
-			// Round 1 modified compare; round 2 leaves compare modified (already passed in round 1)
+			// Round 1 modified history; round 2 leaves history modified (already passed in round 1)
 			// and reverts usage back to base commit content. prior..candidate lists ONLY usage.
-			f.write(t, "web/src/screens/compare/CompareScreen.tsx", "import { readCompareMetric } from '../../data';\nexport function CompareScreen() { return readCompareMetric() + 'round1'; }\n")
+			f.write(t, "web/src/screens/history/HistoryScreen.tsx", "import { readHistoryMetric } from '../../data';\nexport function HistoryScreen() { return readHistoryMetric() + 'round1'; }\n")
 			res := f.runSelect(t, []string{"M\tweb/src/screens/usage/UsageScreen.tsx"}, false, false)
 			assertDecision(t, res.Decision, "specs", []string{"web/e2e/usage.spec.ts"})
 		})

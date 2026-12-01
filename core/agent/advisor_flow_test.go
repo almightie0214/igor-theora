@@ -66,7 +66,7 @@ func checkAdvisorQuestionContinues(t *testing.T, key, source string) {
 }
 
 func checkAdvisorQuestionAvailability(t *testing.T) {
-	for _, mode := range []string{"absent callback", "lane", "without"} {
+	for _, mode := range []string{"absent callback", "lane"} {
 		t.Run(mode, func(t *testing.T) {
 			s, p := testSpec(t, response(call("ask_reviewer", `{"question":"질문"}`)), response(roleEnd("implementer")))
 			s.AskReviewer = func(context.Context, string, ReviewQuestion) (int64, error) {
@@ -77,8 +77,6 @@ func checkAdvisorQuestionAvailability(t *testing.T) {
 				s.AskReviewer = nil
 			case "lane":
 				s.Lane = true
-			case "without":
-				s.Without = []string{"ask_reviewer"}
 			}
 			r, err := Run(t.Context(), s)
 			if err != nil || r.Kind != "submit" || len(p.requests) != 2 {

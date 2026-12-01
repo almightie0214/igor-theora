@@ -40,9 +40,6 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if err := e.resetSideRuns(ctx); err != nil {
 		return err
 	}
-	if err := e.interruptPausedComparisons(ctx); err != nil {
-		return err
-	}
 	if err := e.resetRunningTasks(ctx); err != nil {
 		return err
 	}
@@ -69,27 +66,9 @@ func (e *Engine) resetRunningTasks(ctx context.Context) error {
 	return nil
 }
 
-// Manual cold startup pauses comparisons before the child exists; their open runs still need the process-death close, including event provenance.
-// Do not put these Tasks into the running restart loop or admit them.
-func (e *Engine) interruptPausedComparisons(ctx context.Context) error {
-	tasks, _, err := e.graph(ctx)
-	if err != nil {
-		return err
-	}
-	for _, task := range tasks {
-		if task.Status != graph.Paused || task.Compare == "" {
-			continue
-		}
-		if err := e.interruptOpenRuns(ctx, task); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // Slot-free runs need initialization independently of running Task attempts.
 func (e *Engine) resetSideRuns(ctx context.Context) error {
-	for _, reset := range []func(context.Context) error{e.resetLanes, e.resetDesigner, e.resetRetro, e.resetGrade, e.resetWiki, e.resetCurator, e.resetGoalReview} {
+	for _, reset := range []func(context.Context) error{e.resetLanes, e.resetDesigner, e.resetWiki, e.resetGoalReview} {
 		if err := reset(ctx); err != nil {
 			return err
 		}

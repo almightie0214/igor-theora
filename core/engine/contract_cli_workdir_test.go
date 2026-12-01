@@ -33,9 +33,6 @@ func TestCLIWorkDir(t *testing.T) {
 	for _, original := range []bool{false, true} {
 		t.Run(fmt.Sprintf("goal-review/original=%t", original), parallelFixtureBubble(func(t *testing.T) { checkCLIGoalDir(t, original) }))
 	}
-	t.Run("grade", parallelFixtureBubble(checkCLIGradeDir))
-	t.Run("retro", parallelFixtureBubble(checkCLIRetroDir))
-	t.Run("curator", parallelFixtureBubble(checkCLICuratorDir))
 	t.Run("delegate-settings-change", parallelFixtureBubble(checkCLIDelegateReload))
 	for _, mode := range []string{"provider", "cancel", "checkout"} {
 		t.Run("cleanup/"+mode, parallelFixtureBubble(func(t *testing.T) { checkCLIFailureCleanup(t, mode) }))
@@ -496,63 +493,6 @@ func checkCLIGoalDir(t *testing.T, original bool) {
 	checkCLIClean(t, f, awaitSignal(t, f.waitCtx, requests))
 }
 
-func checkCLIRetroDir(t *testing.T) {
-	f := newRetro(t)
-	f.e.deps.Roles.Retro = cliTestRole(f.e.deps.Roles.Retro, "primary")
-	requests := make(chan codex.Request, 1)
-	f.provider.set("retro/retro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		head, err := f.git.WorktreeHead(f.ctx, f.e.retroTree())
-		if err != nil {
-			return codex.Response{}, err
-		}
-		checkCLITree(t, f, req, head)
-		if req.CLI.Dir == f.e.retroTree() {
-			t.Error("retro native writes share Theora tree")
-		}
-		requests <- req
-		return response(toolCall("submit_cards", map[string]any{"cards": []agent.Card{}})), nil
-	})
-	f.tick()
-	waitRetro(t, f)
-	if run := retroRuns(t, f)[0]; run.Status != "succeeded" {
-		t.Fatal(run)
-	}
-	checkCLIClean(t, f, awaitSignal(t, f.waitCtx, requests))
-}
-
-func checkCLICuratorDir(t *testing.T) {
-	f := newCurator(t)
-	f.e.deps.Roles.Retro = cliTestRole(f.e.deps.Roles.Retro, "primary")
-	seedCurator(f, 20)
-	requests := make(chan codex.Request, 1)
-	f.provider.set("T-1/curator", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		want := filepath.Join(f.dir, ".theora", "tmp", "run-"+req.RunID+"-retro")
-		if req.CLI == nil || req.CLI.Dir != want || req.CLI.Dir == f.dir {
-			return codex.Response{}, fmt.Errorf("curator CLI dir = %+v; want %s", req.CLI, want)
-		}
-		if err := os.WriteFile(filepath.Join(req.CLI.Dir, "native.txt"), []byte("temporary"), 0600); err != nil {
-			return codex.Response{}, err
-		}
-		requests <- req
-		return digestReply(digestText("20", "New digest")), nil
-	})
-	checkCurator(t, f)
-	waitCurator(t, f)
-	awaitSignal(t, f.waitCtx, requests)
-	if _, err := os.Stat(filepath.Join(f.dir, "native.txt")); !os.IsNotExist(err) {
-		t.Error("curator native write entered checkout", err)
-	}
-	runs := curateRuns(t, f)
-	if len(runs) != 1 || runs[0].Status != "succeeded" {
-		t.Fatal(runs)
-	}
-	for _, call := range f.calls("AddWorktree") {
-		if strings.Contains(call, "-cli ") {
-			t.Error("curator created detached tree", call)
-		}
-	}
-}
-
 func checkCLIDelegateReload(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := laneAttempt(t, f)
@@ -583,36 +523,6 @@ func (g cliCheckoutFailure) AddWorktree(ctx context.Context, path, branch, base 
 		return err
 	}
 	return fmt.Errorf("checkout interrupted after registration")
-}
-
-func checkCLIGradeDir(t *testing.T) {
-	f := newCompareFixture(t, "T-1")
-	meta, err := readCompare(f.task("T-1").Compare)
-	if err != nil {
-		t.Fatal(err)
-	}
-	meta.Grader = cliTestRole(meta.Grader, "fallback")
-	scopeSQL(t, f, "UPDATE tasks SET compare=? WHERE goal_id=? AND id='T-1'", briefJSON(meta), f.goalID)
-	requests := make(chan codex.Request, 1)
-	f.provider.set("T-1/grader", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		head, err := f.git.WorktreeHead(f.ctx, f.e.gradeTree())
-		if err != nil {
-			return codex.Response{}, err
-		}
-		checkCLITree(t, f, req, head)
-		if req.CLI.Dir == f.e.gradeTree() {
-			t.Error("grade native tools share Theora worktree")
-		}
-		requests <- req
-		return passReview(), nil
-	})
-	f.done()
-	f.until(func() bool { return f.e.grade == nil })
-	rows := runsAt(f.runs("T-1"), "grade")
-	if len(rows) != 1 || rows[0].Status != "succeeded" {
-		t.Fatal("grade failed", rows)
-	}
-	checkCLIClean(t, f, awaitSignal(t, f.waitCtx, requests))
 }
 
 func checkCLIFailureCleanup(t *testing.T, mode string) {

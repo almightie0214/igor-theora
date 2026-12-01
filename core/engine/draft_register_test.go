@@ -21,7 +21,7 @@ func TestDraftRegister(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 
-	for _, mode := range []string{"success", "changed", "atomic", "duplicate", "update", "update-atomic", "completed", "gate-missing"} {
+	for _, mode := range []string{"success", "changed", "atomic", "update", "update-atomic", "completed", "gate-missing"} {
 		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDraftRegistration(t, mode) }))
 	}
 	for _, mode := range []string{"console-first", "console-reset"} {
@@ -46,14 +46,6 @@ func checkDraftRegistration(t *testing.T, mode string) {
 	updating := mode == "update" || mode == "completed" || mode == "update-atomic"
 	if updating {
 		card["tasks"] = append(card["tasks"].([]any), map[string]any{"title": "Second", "spec": "second work", "touches": []string{"core/"}})
-	}
-	if mode == "duplicate" {
-		g, tasks, edges, err := graph.ParseGoalSpec([]byte(briefJSON(card)))
-		designOK(t, err)
-		g.Compare = true
-		created, _, err := f.db.RegisterGoal(f.ctx, g, tasks, edges)
-		designOK(t, err)
-		card["id"] = created.ID
 	}
 	turn := requestDraftReview(t, f, 0, card)
 	if updating {

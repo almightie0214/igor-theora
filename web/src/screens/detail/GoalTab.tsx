@@ -25,7 +25,7 @@ const ownerKey = (target: Pick<Goal, 'project' | 'id'>) => JSON.stringify([targe
 const actionName = (action: GoalAction) => action === 'close' ? t('Goal 닫기') : t('Goal 되돌리기');
 const contentLabel = (goal: ContentGoal) => [goalLabel(goal, [{ id: goal.project, prefix: goal.prefix }]), goal.title].filter(Boolean).join(' | ');
 function eligible(goal: ContentGoal | undefined, action: GoalAction) {
-  if (!goal || goal.compare) return false;
+  if (!goal) return false;
   if (action === 'close') return goal.status !== 'done' && goal.status !== 'closed';
   return goal.status === 'done' || goal.status === 'closed' && goal.tasks.some(task => task.status === 'done');
 }
@@ -107,7 +107,7 @@ function GoalContent({ goal, selected, onOpenTask }: { goal: ContentGoal; select
       {!!goal.issue && (issue ? <a href={issue} target="_blank" rel="noopener noreferrer">issue #{goal.issue}</a> : <span>issue #{goal.issue}</span>)}
       <span>{progress(goal.tasks.length, goal.tasks.filter(task => task.status === 'done').length)}</span>
       {!['done', 'closed'].includes(goal.status ?? '') && <BulkExecutionControls name={contentLabel(goal)} next={next}
-        target={{ project: goal.project, goal: goal.id, compare: goal.compare, execution_scope: 'goal', execution_control: goal.execution }} />}
+        target={{ project: goal.project, goal: goal.id, execution_scope: 'goal', execution_control: goal.execution }} />}
     </div>
     <DataTable label="Task" widthKey="detail-goal-tasks" room="task" saved={['status']} selectionMode="single"
       selectedKeys={selected?.project === goal.project && selected.goal === goal.id ? new Set([selected.id]) : new Set()}

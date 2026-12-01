@@ -297,32 +297,3 @@ func checkConsoleSwitchWaits(t *testing.T, rows []consoleRow, project string, en
 		t.Fatal("held Task missing from view", project, rows)
 	}
 }
-
-func caseConsoleComparison(t *testing.T) {
-	testHome(t)
-	a, _, b, sb, id, c, h := consoleExecutionFixture(t)
-	wakes := 0
-	c.wakeEngine = func(project, _ string) {
-		wakes++
-		if project != b {
-			t.Error("wrong wake", project)
-		}
-	}
-	beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
-	for _, action := range []string{"start", "stop"} {
-		out := consolePost(h, "/run/goal?project="+id, `{"goal":"G-1","action":"`+action+`"}`)
-		if out.Code != 409 || !strings.Contains(out.Body.String(), "/execution") || wakes != 0 || projectDBImage(t, b) != beforeB {
-			t.Fatal(action, out.Code, out.Body, wakes)
-		}
-	}
-	for _, action := range []string{"start", "stop"} {
-		out := consolePost(h, "/run/goal?project="+id, `{"goal":"G-4","action":"`+action+`"}`)
-		goal, err := sb.Goal(t.Context(), "G-4")
-		if out.Code != 200 || err != nil || goal.Stopped != (action == "stop") {
-			t.Fatal(action, out.Code, out.Body, goal, err)
-		}
-	}
-	if wakes != 2 || projectDBImage(t, a) != beforeA {
-		t.Fatal("comparison scope", wakes)
-	}
-}

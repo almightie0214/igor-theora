@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -19,7 +20,6 @@ import (
 
 type attemptState struct {
 	task                                      graph.Task
-	compare                                   *compareMeta
 	goalMerges                                []goalReviewMerge
 	reviewFiles                               []string
 	modelTurn                                 *store.ModelTurn
@@ -28,7 +28,6 @@ type attemptState struct {
 	designModel                               *Role
 	designWait                                *chatWait
 	designPrior                               *designContinuation
-	compareErr                                error
 	worktree, branch, base, candidate, merged string
 	goalEvidence                              string
 	round                                     int
@@ -55,9 +54,7 @@ type attemptState struct {
 	conflictTree                              *mergedTree
 	afterAbort                                *mergedNext
 	syncHead                                  bool
-	packetBase                                string
 	judgeInput                                *judgeInput
-	lessons                                   string
 	lanes                                     []*laneState
 	job                                       *job
 	checking                                  bool // guarded by job.mu and Engine.stageMu
@@ -72,7 +69,6 @@ func (e *Engine) newAttempt(task graph.Task, prior *attemptState) *attemptState 
 	}
 	path, branch := e.taskTree(task, task.Attempt)
 	a := &attemptState{task: task, round: 1, worktree: path, branch: branch}
-	a.compare, a.compareErr = readCompare(task.Compare)
 	return a
 }
 
@@ -85,9 +81,6 @@ func (e *Engine) runAttemptStages(ctx context.Context, a *attemptState, prepare 
 	var err error
 	if prepare {
 		err = e.stage(ctx, a, "prepare", func() error {
-			if a.compareErr != nil {
-				return a.compareErr
-			}
 			return e.prepare(ctx, a)
 		})
 	}
@@ -95,7 +88,7 @@ func (e *Engine) runAttemptStages(ctx context.Context, a *attemptState, prepare 
 		if a.entry != "merge" {
 			err = e.rounds(ctx, a)
 		}
-		if err != nil || a.compare != nil {
+		if err != nil {
 			break
 		}
 		err = e.stage(ctx, a, "merge", func() error { return e.merge(ctx, a) })
@@ -125,9 +118,6 @@ func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) 
 	// A wrapped control marker must not hide a recording or cleanup failure.
 	if err == errAnswerWait && ctx.Err() == nil {
 		return e.finishAnswerWait(ctx, a)
-	}
-	if err == nil && a.compare != nil {
-		return outcome{event: graph.Event{Kind: graph.ReviewPassed, Commit: a.candidate}}
 	}
 	if a.merged != "" && err == nil {
 		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}}
@@ -297,11 +287,6 @@ func (e *Engine) stage(ctx context.Context, a *attemptState, stage string, execu
 	if stage == "implement" && e.holdFinishedImplement(a) {
 		<-ctx.Done()
 		return ctx.Err()
-	}
-	if stage == "review" && a.compare != nil {
-		if _, err := e.deps.Git.CompareRef(ctx, a.task.GoalID, a.task.ID, a.candidate); err != nil {
-			return err
-		}
 	}
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
@@ -544,11 +529,11 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	err = errors.Join(err, e.closeStage(ctx, a, cause, patch))
 	if kind == graph.ProviderRejected {
 		e.providerMu.Lock()
-		role := implementRole(a.task.GoalID)
+		role := "implementer"
 		if a.stage == "review" {
 			role = "reviewer"
 		}
-		model, _, _ := e.attemptRole(a, e.settings(), role)
+		model := e.attemptRole(a, e.settings(), role)
 		e.pauseAuth(a.task.GoalID+"/"+a.task.ID, failedRun, a.stage, cause, &model)
 		e.providerMu.Unlock()
 	}
@@ -573,4 +558,11 @@ func (e *Engine) finish(ctx context.Context, a *attemptState) error {
 
 func stageRecordsError(kind graph.Failure) bool {
 	return kind == graph.InternalError || kind == graph.ContextOverflow
+}
+
+func cutRunes(text string, limit int) string {
+	if utf8.RuneCountInString(text) <= limit {
+		return text
+	}
+	return string([]rune(text)[:limit])
 }

@@ -28,7 +28,7 @@ it('loads general settings and keeps the same input across SSE and disclosure ch
   expect(parallel.value).toBe('17');
   expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(0);
   // Switching tabs is navigation, not a write or replacement of the visited form.
-  await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
+  await user.click(screen.getByRole('link', { name: '실행 설정', hidden: true }));
   await user.click(screen.getByRole('link', { name: '실행 설정', hidden: true }));
   expect(input('최대 병렬작업 허용 설정값')).toBe(parallel);
   expect(parallel.value).toBe('17');
@@ -125,7 +125,7 @@ it('requests quota once per screen entry, not tabs or row updates, and never wit
   const user = userEvent.setup(), f = mountSettings('/settings/execution', { running: true });
   await screen.findByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });
   expect(f.calls.filter(call => call.path === '/quota/refresh')).toHaveLength(1);
-  await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
+  await user.click(screen.getByRole('link', { name: '실행 설정', hidden: true }));
   act(() => f.store.rows({ source: 'A', engine: { state: 'running', pid: 2 } }));
   expect(f.calls.filter(call => call.path === '/quota/refresh')).toHaveLength(1);
   f.unmount();
@@ -176,52 +176,7 @@ it('settles pending saves before language reload and reverts failed save with er
   expect(f.calls.some(call => call.path === '/settings/language')).toBe(false);
 });
 
-it('saves retro frequency immediately and time on blur/Enter, reverts failed saves with retry, and reports run failure', async () => {
-  const user = userEvent.setup(), f = mountSettings('/settings/notify');
-  await screen.findByRole('button', { name: '지금 한 번 실행' });
-  const time = screen.getByLabelText('시각') as HTMLInputElement;
-  change(time, ''); expect(screen.getByText('빈도와 시각을 확인하세요.')).toBeTruthy();
-  fireEvent.blur(time);
-  expect(time.value).toBe('');
-  expect(f.calls.filter(call => call.path === '/settings/retro')).toHaveLength(0);
-
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
-  change(time, '04:15');
-  act(() => { vi.advanceTimersByTime(1000); });
-  expect(f.calls.filter(call => call.path === '/settings/retro')).toHaveLength(0);
-  vi.useRealTimers();
-
-  f.state.status = 500;
-  fireEvent.blur(time);
-  await screen.findByText('save refused');
-  expect(time.value).toBe('03:00');
-  f.state.status = 200;
-  await user.click(screen.getByRole('button', { name: '다시 시도' }));
-  await waitFor(() => expect(screen.queryByText('save refused')).toBeNull());
-  expect(time.value).toBe('04:15');
-
-  // Frequency choosing control saves immediately without a timer.
-  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings')).toHaveLength(2));
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
-  const freqButton = screen.getByRole('button', { name: /빈도/ });
-  fireEvent.pointerDown(freqButton); fireEvent.pointerUp(freqButton); fireEvent.click(freqButton);
-  const opt = screen.getByRole('option', { name: '3d' });
-  fireEvent.pointerDown(opt); fireEvent.pointerUp(opt); fireEvent.click(opt);
-  expect(f.calls.filter(call => call.path === '/settings/retro')).toHaveLength(3);
-  expect(f.calls.filter(call => call.path === '/settings/retro')[2]?.body.retro).toEqual({ every: '3d', at: '04:15' });
-  vi.useRealTimers();
-  await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings').length).toBeGreaterThanOrEqual(3));
-
-  f.state.status = 500;
-  await user.click(screen.getByRole('button', { name: '지금 한 번 실행' }));
-  await screen.findByText('save refused');
-  f.state.status = 200;
-  await user.click(screen.getByRole('button', { name: '지금 한 번 실행' }));
-  await screen.findByText('실행 중');
-  expect(screen.queryByText('save refused')).toBeNull();
-});
-
-it('uses profiles=1 on accounts entry and login signals, but not on notify tab or off-screen reads', async () => {
+it('uses profiles=1 on accounts entry and login signals, but not on execution tab or off-screen reads', async () => {
   const user = userEvent.setup(), f = mountSettings('/settings/accounts');
   await screen.findByRole('heading', { name: '판정' });
   const settingsCalls = () => f.calls.filter(call => call.path === '/api/settings').map(call => call.full);
@@ -231,21 +186,20 @@ it('uses profiles=1 on accounts entry and login signals, but not on notify tab o
   await waitFor(() => expect(settingsCalls()).toHaveLength(2));
   expect(settingsCalls().at(-1)).toBe('/api/settings?profiles=1');
 
-  await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
-  await screen.findByRole('heading', { name: '자가개선' });
+  await user.click(screen.getByRole('link', { name: '실행 설정', hidden: true }));
+  await screen.findByRole('heading', { name: '최대 병렬작업 허용 설정값' });
   act(() => f.store.tables({ project: 'A', tables: ['login'] }));
   await waitFor(() => expect(settingsCalls()).toHaveLength(3));
   expect(settingsCalls().at(-1)).toBe('/api/settings');
   act(() => f.store.tables({ project: 'A', tables: ['runs'] }));
-  await waitFor(() => expect(settingsCalls()).toHaveLength(4));
-  expect(settingsCalls().at(-1)).toBe('/api/settings');
+  expect(settingsCalls()).toHaveLength(3);
 
   await user.click(screen.getByRole('link', { name: 'Provider 계정', hidden: true }));
   act(() => f.store.setVisible(false));
   act(() => f.store.tables({ project: 'A', tables: ['login'] }));
-  expect(settingsCalls()).toHaveLength(4);
+  expect(settingsCalls()).toHaveLength(3);
   act(() => f.store.setVisible(true));
-  await waitFor(() => expect(settingsCalls()).toHaveLength(5));
+  await waitFor(() => expect(settingsCalls()).toHaveLength(4));
   expect(settingsCalls().at(-1)).toBe('/api/settings');
 });
 
@@ -424,7 +378,7 @@ it('isolates IME composition state per judge/retrieval input and commits on blur
   expect(f.calls.filter(call => call.path === '/retrieval/save')[2].body).toMatchObject({ model: '임베딩' });
 });
 
-it('cancels conflicted compaction slider on revert and preserves conflict reload on blur across retro, limits, judge, and retrieval', async () => {
+it('cancels conflicted compaction slider on revert and preserves conflict reload on blur across limits, judge, and retrieval', async () => {
   const user = userEvent.setup({ delay: null }), f = mountSettings();
   await screen.findByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });
 
@@ -455,19 +409,6 @@ it('cancels conflicted compaction slider on revert and preserves conflict reload
   await user.click(limitsReload);
   await waitFor(() => expect(parallel.value).toBe('7'));
   expect(f.calls.filter(call => call.path === '/settings/limits')).toHaveLength(limitsPosts);
-
-  // RetroSection (#retro-at): Enter->409 does not auto-reload; clicking 새로고침 blurs input without resending and reloads.
-  await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
-  const retroTime = await screen.findByLabelText('시각') as HTMLInputElement;
-  retroTime.focus();
-  change(retroTime, '04:15');
-  fireEvent.keyDown(retroTime, { key: 'Enter' });
-  const retroReload = await within(document.getElementById('retro')!).findByRole('button', { name: '새로고침' });
-  const retroPosts = f.calls.filter(call => call.path === '/settings/retro').length;
-  f.state.data = { ...f.state.data, revision: 'r-ret', retro: { ...f.state.data.retro, at: '05:30' } };
-  await user.click(retroReload);
-  await waitFor(() => expect(retroTime.value).toBe('05:30'));
-  expect(f.calls.filter(call => call.path === '/settings/retro')).toHaveLength(retroPosts);
 
   // JudgeCap + JudgeMethod + RetrievalSection: Enter->409 then blur/새로고침 neither reopens modal nor resends stale revision.
   await user.click(screen.getByRole('link', { name: 'Provider 계정', hidden: true }));

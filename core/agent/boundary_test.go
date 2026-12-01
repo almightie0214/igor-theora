@@ -88,7 +88,7 @@ func checkOutsidePathBoundary(t *testing.T, spec Spec, outside string) {
 	toolDirectoryLink(t, outside, filepath.Join(linked, "reference"))
 	for _, base := range []string{outside, filepath.Join(linked, "reference")} {
 		path := filepath.Join(base, "secret")
-		for _, role := range []string{"implementer", "reviewer", "cause", "advisor", "retro", "librarian"} {
+		for _, role := range []string{"implementer", "reviewer", "cause", "advisor", "librarian"} {
 			current := spec
 			current.Role = role
 			out, denied := invokeTool(t, current, "read_file", map[string]any{"path": path})

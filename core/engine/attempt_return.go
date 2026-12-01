@@ -38,7 +38,7 @@ func (e *Engine) returnAttempt(ctx context.Context, a *attemptState) outcome {
 	if a.modelTurn != nil {
 		step = a.modelTurn.Step
 	}
-	if graph.ChooseFailure(run.Failure, step, a.compare != nil) != graph.ChoiceSplit {
+	if graph.ChooseFailure(run.Failure, step) != graph.ChoiceSplit {
 		return e.retryAttempt(ctx, a, false)
 	}
 	seq, err := e.splitDecision(ctx, a)

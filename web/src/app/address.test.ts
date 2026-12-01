@@ -17,8 +17,8 @@ describe('legacy addresses', () => {
     ['/design/9223372036854775807', 'design'], ['/design/0', undefined], ['/design/+000', undefined],
     ['/design/-1', undefined], ['/design/9223372036854775808', undefined], ['/design/10000000000000000000', undefined],
     ['/design/1e2', undefined], ['/design/1%0A', undefined], ['/design/1%2F2', undefined], ['/design/%2531', undefined],
-    ['/compare', 'compare'], ['/compare/report/G-2', 'compare'], ['/compare/report/baseline-2', undefined], ['/settings', 'settings'],
-    ...['accounts', 'roles', 'execution', 'mcp', 'chat', 'notify', 'theme', 'gestures'].map((tab): [string, string] => [`/settings/${tab}`, 'settings']),
+    ['/compare/report/baseline-2', undefined], ['/settings', 'settings'],
+    ...['accounts', 'roles', 'execution', 'mcp', 'chat', 'theme', 'gestures'].map((tab): [string, string] => [`/settings/${tab}`, 'settings']),
     ['/settings-other', undefined], ['/task/G-1/T-2/extra', undefined], ['/task/G-1', undefined],
     ['/design/send', undefined], ['/compare/report/has_underscore', undefined], ['/absent', undefined],
   ])('%s resolves to %s', (path, screen) => {

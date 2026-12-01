@@ -338,33 +338,6 @@ func (s *slotBook) count() int { s.mu.Lock(); defer s.mu.Unlock(); return s.used
 
 func caseSharedSlotReservations(t *testing.T) {
 	t.Run("shared limit converges after natural completion", testSharedConvergence)
-	t.Run("pair denied atomically and returned on finish", fixtureBubble(func(t *testing.T) {
-		f := newCompareFixture(t, "T-1", "T-2")
-		book := &slotBook{limit: 2, deny: true}
-		f.e.deps.Slots = book
-		f.tick()
-		if len(f.e.active) != 0 || book.count() != 0 {
-			t.Fatal("denied pair occupied slots", f.e.active, book.count())
-		}
-		book.deny = false
-		first, _ := holdControlTask(f, "T-1")
-		// Comparison tasks use their pinned model.
-		f.provider.set("T-1/arm-a", f.provider.scripts["T-1/implementer"])
-		second, _ := holdControlTask(f, "T-2")
-		f.provider.set("T-2/arm-a", f.provider.scripts["T-2/implementer"])
-		f.tick()
-		awaitSignal(t, f.waitCtx, first)
-		awaitSignal(t, f.waitCtx, second)
-		if book.count() != 2 {
-			t.Fatal("pair not reserved", book.count())
-		}
-		if err := f.e.Leave(f.ctx); err != nil {
-			t.Fatal(err)
-		}
-		if book.count() != 0 {
-			t.Fatal("finished jobs kept slots", book.count())
-		}
-	}))
 	t.Run("selection change returns unused reservation", fixtureBubble(func(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
 		clearSelection(t, f)
@@ -409,12 +382,11 @@ func bubblecaseHostStateRouting(t *testing.T) {
 	f.e.deps.Switch = &testSwitch{pending: true}
 	work := func(ctx context.Context) error { <-ctx.Done(); return nil }
 	f.e.startBackground(f.ctx, &f.e.wiki, &backgroundJob{runID: 36}, work)
-	f.e.startBackground(f.ctx, &f.e.curator, &backgroundJob{runID: 37}, work)
 	touch, held := map[string][]string{"g/t": {"g/other"}}, []string{"g/z", "g/t"}
 	f.e.stateWork(touch, held)
-	want := []workState{{Stage: "wiki", Run: 36, Since: f.clock.Now()}, {Stage: "curate", Run: 37, Since: f.clock.Now()}}
-	if !reflect.DeepEqual(host.Background, want) || !reflect.DeepEqual(host.SwitchWaits, want[:1]) {
-		t.Fatal("host work observations missing or curator blocked switch", host)
+	want := []workState{{Stage: "wiki", Run: 36, Since: f.clock.Now()}}
+	if !reflect.DeepEqual(host.Background, want) || !reflect.DeepEqual(host.SwitchWaits, want) {
+		t.Fatal("host work observations missing", host)
 	}
 	if got := readState(t, f).SwitchHeld; !reflect.DeepEqual(got, []string{"g/t", "g/z"}) {
 		t.Fatal("project held Tasks missing or unsorted", got)
@@ -433,7 +405,7 @@ func bubblecaseHostStateRouting(t *testing.T) {
 	checkProjectStateRouting(t, f)
 	f.e.deps.Switch = &testSwitch{}
 	f.e.stateWork(touch, held)
-	if len(host.Background) != 2 || len(host.SwitchWaits) != 0 {
+	if len(host.Background) != 1 || len(host.SwitchWaits) != 0 {
 		t.Fatal("ended switch wait was retained or hid background work", host)
 	}
 	if err := f.e.Leave(f.ctx); err != nil {

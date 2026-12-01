@@ -90,10 +90,7 @@ func claimOwner(ctx context.Context, tx *sql.Tx, runID int64) (graph.Task, error
 
 // Both claims and starts use the same running snapshot under the SQLite writer.
 func touchesHolders(ctx context.Context, tx *sql.Tx, task graph.Task, paths, shared []string) ([]graph.TaskRef, error) {
-	if task.Compare != "" {
-		return nil, nil
-	}
-	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE status='running' AND compare='' AND NOT (goal_id=? AND id=?) ORDER BY goal_id,id", task.GoalID, task.ID)
+	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE status='running' AND NOT (goal_id=? AND id=?) ORDER BY goal_id,id", task.GoalID, task.ID)
 	if err != nil {
 		return nil, err
 	}

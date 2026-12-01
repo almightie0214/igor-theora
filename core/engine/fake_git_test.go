@@ -547,8 +547,6 @@ func (g *fakeGitBound) Local(ctx context.Context, path string, args ...string) (
 		return "", err
 	}
 	switch {
-	case len(args) == 8 && slices.Equal(args[:6], []string{"diff", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", "-z"}) && args[7] == "--":
-		return g.localGradeStat(args[6])
 	case len(args) == 3 && slices.Equal(args[:2], []string{"checkout", "--detach"}):
 		return g.localCheckout(path, args[2])
 	case slices.Equal(args, []string{"rev-parse", "--verify", "HEAD^{commit}"}):

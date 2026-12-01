@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -181,56 +180,12 @@ func TestGateTaskChecks(t *testing.T) {
 		t.Run("unchanged_"+mode, parallelFixtureBubble(func(t *testing.T) { checkUnchangedChecks(t, mode) }))
 	}
 	t.Run("packages", checkTaskCheckPackages)
-	t.Run("metric_byte_identity", parallelFixtureBubble(checkGateMetricByteIdentity))
 	for _, mode := range []string{"review_pass", "review_fail", "requestless_fix"} {
 		t.Run("restart_"+mode, parallelFixtureBubble(func(t *testing.T) { checkTaskChecksRestart(t, mode) }))
 	}
 	t.Run("earlier_results", checkEarlierCheckResults)
 	for _, check := range []string{"A", "B"} {
 		t.Run("reused_review_restart_"+check, parallelFixtureBubble(func(t *testing.T) { checkReusedReviewRestart(t, check) }))
-	}
-}
-
-func checkGateMetricByteIdentity(t *testing.T) {
-	f := newFixture(t, oneTask(), nil)
-	var ids []int64
-	for i, suffix := range []string{"\x80", "\x81", "\x80", "\x81"} {
-		goal := graph.GoalID(i + 2)
-		taskID := graph.TaskID(i + 2)
-		addExecutionGoal(t, f, goal, []graph.Task{{ID: taskID}}, nil)
-		task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: goal, ID: taskID})
-		if err != nil {
-			t.Fatal(err)
-		}
-		task.Attempt = 1
-		a := f.e.newAttempt(task, nil)
-		command := gate.CommandResult{Argv: []string{"check", fmt.Sprint(i)}, ExitCode: 1,
-			Stdout: []byte("--- FAIL: TestX/" + suffix + " (0.00s)\nFAIL\tm/pkg\n")}
-		f.e.deps.Gate = adviceDiagnosticGate{command}
-		f.setGate(command.Argv)
-		a.base = f.base
-		cause := f.e.roundGate(f.ctx, a)
-		if failure(cause) != graph.GateFailed {
-			t.Fatalf("gate did not fail: %v", cause)
-		}
-		ids = append(ids, a.runID)
-		designOK(t, f.e.closeStage(f.ctx, a, cause, ""))
-	}
-	metrics, err := f.db.RetroMetrics(f.ctx, f.clock.Now(), f.clock.Now().Add(time.Minute), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := make(map[string]bool)
-	for key, metric := range metrics.Values {
-		if strings.HasPrefix(key, "test_failed_goals@") {
-			if metric.Value != 2 {
-				t.Fatalf("different raw names combined: %s = %+v", key, metric)
-			}
-			got[fmt.Sprint(metric.Runs)] = true
-		}
-	}
-	if len(got) != 2 || !got[fmt.Sprint([]int64{ids[0], ids[2]})] || !got[fmt.Sprint([]int64{ids[1], ids[3]})] {
-		t.Fatalf("test identity must ignore argv and retain raw names: got %v from runs %v", got, ids)
 	}
 }
 

@@ -7,7 +7,6 @@ test.describe('touch settings input', () => {
     const fields = [
       ['/settings/execution', '최대 병렬작업 허용 설정값', '17'],
       ['/settings/accounts', '월 상한 (USD)', '-1'],
-      ['/settings/notify', '시각', ''],
     ];
     for (const [path, label, value] of fields) {
       await page.goto(path);

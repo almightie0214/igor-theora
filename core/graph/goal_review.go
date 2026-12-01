@@ -10,13 +10,13 @@ import (
 const reviewTouchLimit = 50
 
 func WithGoalReview(goal Goal, tasks []Task, edges []Edge, title string) ([]Task, []Edge) {
-	if goal.Compare || len(tasks) < 2 {
+	if len(tasks) < 2 {
 		return tasks, edges
 	}
 	out := append([]Task(nil), tasks...)
 	used := make(map[string]bool, len(out))
 	for _, task := range out {
-		if task.GoalReview || task.Compare != "" {
+		if task.GoalReview {
 			return tasks, edges
 		}
 		if task.ID != "" {

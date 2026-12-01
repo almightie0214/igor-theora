@@ -440,7 +440,7 @@ func checkRemovedRoleWrites(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "theora.json")
-			raw := `{"roles":{"implementer":` + listJSON + `,"retro":{"provider":"codex","model":"chosen","effort":"high"}},"limits":{"no_progress_window":7}}`
+			raw := `{"roles":{"implementer":` + listJSON + `,"librarian":{"provider":"codex","model":"chosen","effort":"high"}},"limits":{"no_progress_window":7}}`
 			writeSettingsFile(t, path, raw)
 			cfg, err := Parse(path, []byte(raw))
 			if err != nil {
@@ -539,8 +539,7 @@ func checkConfigSharedSettings(t *testing.T) {
 	writeSettingsFile(t, shared, `{
  "project":{"branch":"other","role_contracts":"/elsewhere/roles"},
  "roles":{"reviewer":{"provider":"claude","model":"claude-opus-5-5","effort":"high"}},
- "limits":{"no_progress_window":7},
- "retro":{"every":"off"}
+ "limits":{"no_progress_window":7}
 }`)
 	writeSettingsFile(t, own, `{"project":{"branch":"main"}}`)
 	cfg, err := Load(own)
@@ -550,7 +549,6 @@ func checkConfigSharedSettings(t *testing.T) {
 	want := Default(root, DefaultRoles(root))
 	want.Roles.Reviewer = Role{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}
 	want.Limits.NoProgressWindow = 7
-	want.Retro.Every = "off"
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("Load = %+v; want %+v", cfg, want)
 	}
@@ -633,10 +631,7 @@ func checkFirstConfigSave(t *testing.T) {
 			_, err := SaveShownModels(path, Models{Shown: []string{"codex:custom"}}, rolesRevision([]byte("{}")))
 			return err
 		}, func(cfg Config) bool { return reflect.DeepEqual(cfg.Models.Shown, []string{"codex:custom"}) }},
-		{"retro", func(path string, _ Config) error {
-			_, err := SaveRetro(path, Retro{Every: "off", At: "12:34"}, rolesRevision([]byte("{}")))
-			return err
-		}, func(cfg Config) bool { return cfg.Retro.Every == "off" && cfg.Retro.At == "12:34" }},
+
 		{"assistant", func(path string, _ Config) error {
 			return SaveAssistantSettings(path, "", "sandbox", nil, 0.8, nil, nil)
 		}, func(cfg Config) bool { return cfg.Assistant != nil && cfg.Assistant.DetectThreshold == 0.8 }},
@@ -666,10 +661,6 @@ func checkFirstConfigSave(t *testing.T) {
 	}{
 		{"models stale initial revision", func(path string) error {
 			_, err := SaveShownModels(path, Models{}, "")
-			return err
-		}},
-		{"retro stale initial revision", func(path string) error {
-			_, err := SaveRetro(path, Retro{Every: "off", At: "12:34"}, "")
 			return err
 		}},
 	} {

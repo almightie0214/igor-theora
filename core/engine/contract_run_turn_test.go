@@ -27,7 +27,7 @@ func TestRunTurn(t *testing.T) {
 	t.Run("requestless_and_crash_boundaries", caseRunTurnRequestless)
 	t.Run("input_release", caseRunTurnInputRelease)
 	t.Run("merge_aborted_and_tree_replace", caseRunTurnMergeAbortedAndReplace)
-	t.Run("events_read_once_and_compare", caseRunTurnEventsAndCompare)
+	t.Run("events_read_once", caseRunTurnEvents)
 	t.Run("incident_reproduction", parallelFixtureBubble(checkRunTurnIncident))
 }
 
@@ -747,7 +747,7 @@ func caseRunTurnMergeAbortedAndReplace(t *testing.T) {
 	}))
 }
 
-func caseRunTurnEventsAndCompare(t *testing.T) {
+func caseRunTurnEvents(t *testing.T) {
 	t.Parallel()
 	t.Run("events_read_at_most_one_run", parallelFixtureBubble(func(t *testing.T) {
 		for _, lastHasReq := range []bool{false, true} {
@@ -777,30 +777,6 @@ func caseRunTurnEventsAndCompare(t *testing.T) {
 			if got := reads()["events"]; got != queryReads+1 || next.conversation == nil {
 				t.Fatalf("lastHasReq=%v: events reads=%d (query=%d) conv=%v, want query+1", lastHasReq, got, queryReads, next.conversation != nil)
 			}
-		}
-	}))
-	t.Run("compare_keeps_model_at_streak_2", parallelFixtureBubble(func(t *testing.T) {
-		f := newFixture(t, oneTask(), nil)
-		meta := compareMeta{Source: "s/t", Pair: 1, Base: f.base, Arm: "arm", Role: turnTestRole([]string{"arm-a", "arm-b"}), Reviewer: f.deps.Roles.Reviewer, Grader: f.deps.Roles.Reviewer}
-		raw, err := json.Marshal(meta)
-		designOK(t, err)
-		scopeSQL(t, f, `UPDATE tasks SET compare=? WHERE goal_id='G-1' AND id='T-1'`, string(raw))
-		a := startPreparedAttempt(t, f, []string{"other-a", "other-b"})
-		provErr := &agent.RunError{Failure: string(graph.ProviderUnavailable)}
-		for i := range 3 {
-			cur := a
-			if i > 0 {
-				cur = resumeImplementAttempt(t, f)
-			}
-			designOK(t, f.e.openStage(f.ctx, cur, "implement"))
-			f.e.recordRunTree(f.ctx, cur)
-			if i == 2 {
-				assertTurnState(t, f, cur, "arm-a", "fresh", 0, false)
-			} else if runModelStart(t, f, cur.runID) != "arm-a" {
-				t.Fatalf("compare run %d model = %q, want arm-a", i+1, runModelStart(t, f, cur.runID))
-			}
-			seedImplementRequest(t, f, cur, "arm-a", "cmp")
-			designOK(t, f.e.closeStage(f.ctx, cur, provErr, ""))
 		}
 	}))
 }

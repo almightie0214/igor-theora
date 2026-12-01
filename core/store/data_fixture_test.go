@@ -207,7 +207,7 @@ func newTaskLogPair(t *testing.T) (*Store, *Store, graph.TaskRef, int64, int64) 
 	})
 	ref := addTasks(t, reader)
 	ids := []int64{}
-	for _, stage := range []string{"implement", "retro"} {
+	for _, stage := range []string{"implement", "wiki"} {
 		id, err := writer.StartRun(context.Background(), Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 2, Stage: stage, StartedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)})
 		if err != nil {
 			t.Fatal(err)

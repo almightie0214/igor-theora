@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
@@ -30,7 +29,7 @@ func (s *Store) ExecutionControl(ctx context.Context) (ExecutionControl, error) 
 	return c, nil
 }
 
-// A manual parent cold start, not child replacement. Clears intent and pauses running comparisons; keeps request order, paused state, attempts and runs.
+// A manual parent cold start, not child replacement. Clears intent; keeps request order, paused state, attempts and runs.
 // Writer authority invalidates stale UI commands.
 func (s *Store) ResetExecution(ctx context.Context) (generation int64, err error) {
 	control, err := s.ExecutionControl(ctx)
@@ -46,16 +45,10 @@ func (s *Store) ResetExecution(ctx context.Context) (generation int64, err error
 	if err != nil {
 		return generation, err
 	}
-	if err = pauseColdComparisons(ctx, tx); err != nil {
-		return 0, err
-	}
 	generation++
 	if _, err = tx.ExecContext(ctx, `UPDATE tasks SET execution_selected=0,command_generation=?
 		WHERE goal_id NOT IN `+reservedGoals, generation); err != nil {
 		return 0, fmt.Errorf("reset task execution: %w", err)
-	}
-	if _, err = tx.ExecContext(ctx, "UPDATE goals SET stopped=1 WHERE compare=1 OR id IN (SELECT goal_id FROM tasks WHERE compare<>'')"); err != nil {
-		return 0, fmt.Errorf("reset comparison execution: %w", err)
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE run_control SET auto_start=0,command_generation=? WHERE id=1", generation); err != nil {
 		return 0, fmt.Errorf("reset execution control: %w", err)
@@ -64,37 +57,6 @@ func (s *Store) ResetExecution(ctx context.Context) (generation int64, err error
 		return 0, fmt.Errorf("commit execution reset: %w", err)
 	}
 	return generation, nil
-}
-
-// Pauses running arms before the child exists, so they stay unadmitted until a comparison-only start; keep the attempt, runs, events and worktree.
-func pauseColdComparisons(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE compare<>'' AND status='running'")
-	if err != nil {
-		return fmt.Errorf("read cold comparisons: %w", err)
-	}
-	defer rows.Close()
-	var tasks []graph.Task
-	for rows.Next() {
-		task, err := scanTask(rows)
-		if err != nil {
-			return err
-		}
-		tasks = append(tasks, task)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return err
-	}
-	now := time.Now()
-	for _, task := range tasks {
-		tr, err := graph.Next(task, graph.Event{Kind: graph.UserStopped})
-		if err != nil {
-			return err
-		}
-		if err := applyTransition(ctx, tx, task, tr, now); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // One statement for the whole admission read, keyed by {goal, task}; GoalReviewRunID stays with TaskExecution.

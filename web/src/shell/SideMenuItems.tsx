@@ -47,8 +47,6 @@ export function SideMenuItems({ address, engineView, ctrl }: {
       <DropdownMenuDivider />
       <DropdownMenuItem label={t('프로젝트')} icon={<Icon name="folder" />} href="/projects"
         aria-current={here('/projects')} onClick={ctrl.follow('/projects')} />
-      <DropdownMenuItem label={t('비교')} icon={<Icon name="compare" />} href="/compare"
-        aria-current={here('/compare')} onClick={ctrl.follow('/compare')} />
       <DropdownMenuItem label={t('설정')} icon={<Icon name="settings" />} href="/settings"
         aria-current={address.path?.startsWith('/settings') ? 'page' : undefined} onClick={ctrl.follow('/settings')} />
       <DropdownMenuDivider />

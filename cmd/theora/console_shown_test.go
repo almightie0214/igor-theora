@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -62,74 +61,5 @@ func TestSavedModelChoices(t *testing.T) {
 	for _, fields := range []string{`"shown":["bad:x"]`, `"shown":["codex:chosen"],"capabilities":{"codex:chosen":{"context_tokens":-1}}`, `"capabilities":{"codex:chosen":{"unknown":1}}`} {
 		revision := designRead(t, h, "/api/settings")["revision"].(string)
 		designStatus(t, consolePost(h, "/settings/models", `{"revision":"`+revision+`",`+fields+`}`), 400, "")
-	}
-	checkSavedCompareModels(t)
-}
-
-func checkDesignCompareScope(t *testing.T) {
-	testHome(t)
-	a, sa := executionTestProject(t)
-	b, sb, _ := compareFixture(t)
-	home := filepath.Join(a, "home")
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
-	wake := readyConsoleExecution(t, a)
-	writeTestFile(t, settingsFileIn("theora.json"), `{"roles":{"reviewer":[{"provider":"codex","model":"reviewer","effort":"high"}]},"models":{"shown":["codex:first","claude:second","codex:other","codex:reviewer","claude:grader"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000},"codex:reviewer":{"context_tokens":250000},"claude:grader":{"context_tokens":200000}}}}`)
-	signals := newConsoleSignals(context.Background())
-	c := newConsoleControl(context.Background(), a, "", signals)
-	if address, err := projectWakeAddress(context.Background(), b, ""); err != nil || address == wakeAddress {
-		t.Fatalf("requested project endpoint %q %v", address, err)
-	}
-	h := uiHandlerControl(sa, a, "127.0.0.1:1234", "", signals, c)
-	id := consoleProjectSources(a).Sources[1].ID
-	out := projectRequest(h, "POST", "/compare/add?project="+id, "application/json", string(comparePlanJSON("scope", "a", "b")))
-	if out.Code != 200 {
-		t.Fatal(out.Code, out.Body)
-	}
-	awaitSignal(t, wake)
-	if goals, err := sa.Goals(context.Background()); err != nil || consoleHasGoal(goals, "G-2") {
-		t.Fatal("comparison changed the console project", goals, err)
-	}
-	if goals, err := sb.Goals(context.Background()); err != nil || !consoleHasGoal(goals, "G-2") {
-		t.Fatal("comparison did not land in the requested project", goals, err)
-	}
-}
-
-func checkSavedCompareModels(t *testing.T) {
-	dir, s, _ := compareFixture(t)
-	path := settingsFileIn("theora.json")
-	writeTestFile(t, path, `{"roles":{"reviewer":[{"provider":"codex","model":"reviewer","effort":"high"}]},"models":{"shown":["codex:first","claude:second","codex:other","codex:reviewer","claude:grader"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000},"codex:reviewer":{"context_tokens":250000},"claude:grader":{"context_tokens":200000}}}}`)
-	c := &consoleControl{home: dir, models: func(context.Context, string, string) (consoleModelList, error) {
-		t.Error("comparison queried provider")
-		return consoleModelList{}, nil
-	}}
-	c.wakeEngine = func(string, string) {}
-	target := consoleTarget{Path: dir, Store: s}
-	plan := comparePlanJSON("saved", "a", "b")
-	if _, code, err := c.compareAdd(context.Background(), plan, target); code != 200 || err != nil {
-		t.Fatal(code, err)
-	}
-	writeTestFile(t, path, `{"roles":{"reviewer":[{"provider":"codex","model":"reviewer","effort":"high"}]},"models":{"shown":["codex:first","claude:first","codex:other","codex:reviewer","claude:grader"],"capabilities":{"codex:first":{"context_tokens":100000},"claude:first":{"context_tokens":400000},"codex:other":{"context_tokens":300000},"codex:reviewer":{"context_tokens":250000},"claude:grader":{"context_tokens":200000}}}}`)
-	shared := strings.ReplaceAll(string(comparePlanJSON("shared", "a", "b")), `"second"`, `"first"`)
-	if _, code, err := c.compareAdd(context.Background(), []byte(shared), target); code != 200 || err != nil {
-		t.Fatal(code, err)
-	}
-	tasks, err := s.Tasks(context.Background(), "G-3")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, task := range tasks {
-		var meta compareTaskMeta
-		if err := json.Unmarshal([]byte(task.Compare), &meta); err != nil {
-			t.Fatal(err)
-		}
-		if meta.Arm == "a" && meta.Role.ContextTokens != 100000 {
-			t.Fatal(meta)
-		}
-	}
-	bad := strings.ReplaceAll(string(comparePlanJSON("outside", "a", "b")), `"second"`, `"outside"`)
-	if _, code, err := c.compareAdd(context.Background(), []byte(bad), target); code != 400 || err == nil {
-		t.Fatal(code, err)
 	}
 }

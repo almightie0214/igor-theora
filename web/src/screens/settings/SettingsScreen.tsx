@@ -13,7 +13,6 @@ import { settingsMenus } from './types';
 import type { SettingsTab } from './types';
 import { LimitsSection } from './ExecutionSections';
 import { JudgeSection, RetrievalSection } from './RankingSections';
-import { RetroSection } from './RetroSection';
 import { SettingsTime } from './fields';
 import './settings.css';
 
@@ -21,7 +20,6 @@ const builtIn: readonly SettingsSection[] = [
   { id: 'limits', tab: 'execution', order: 10, Component: LimitsSection },
   { id: 'judge', tab: 'accounts', order: 20, Component: JudgeSection },
   { id: 'retrieval', tab: 'accounts', order: 30, Component: RetrievalSection },
-  { id: 'retro', tab: 'notify', order: 20, Component: RetroSection },
 ];
 function SettingsNav({ tab }: { tab: SettingsTab }) {
   const navigate = useNavigate(), trigger = useRef<HTMLButtonElement>(null);

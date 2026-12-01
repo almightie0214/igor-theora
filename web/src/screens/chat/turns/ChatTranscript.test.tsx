@@ -61,7 +61,7 @@ it('renders user/answer/review/revise/error/steered turns, toggles meta without 
   const turns: TranscriptTurn[] = [
     {
       id: 1,
-      text: 'retro 카드 c-7를 상담하자',
+      text: '이 변경을 상담하자',
       created_at: '2026-10-17T01:00:00Z',
       answer: '**굵은 답**\n\n본문 내용',
       answered_at: '2026-10-17T01:01:10Z',
@@ -111,7 +111,7 @@ it('renders user/answer/review/revise/error/steered turns, toggles meta without 
     return Response.json({ ok: true });
   });
 
-  expect(screen.getByText('회고 카드 c-7를 상담하자')).toBeTruthy();
+  expect(screen.getByText('이 변경을 상담하자')).toBeTruthy();
   expect(screen.getByText('굵은 답').tagName).toBe('STRONG');
   expect(screen.getByText('설계 검토 · g1 r1')).toBeTruthy();
   expect(screen.getByText('설계 검토 r1: PASS.')).toBeTruthy();

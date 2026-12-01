@@ -73,7 +73,7 @@ export function catalog() {
     ['chip', t('종류 칩'), 'bg'], ['unread', t('안 읽은 수'), 'bg text'], ['card', t('카드 바탕'), 'bg line'], ['detail', t('상세 패널'), 'bg line'],
     ['log', t('로그 바탕'), 'bg'], ['log-new', t('새 로그 안내'), 'bg'], ['log-open', t('펼친 로그 행'), 'bg'],
     ['log-ok', t('로그 성공 결과'), 'text'], ['log-error', t('로그 오류 결과'), 'text'], ['run-head', t('실행 머리줄'), 'bg'],
-    ['fast-on', t('켜진 Fast 아이콘'), 'icon'], ['fast-compare-on', t('비교의 켜진 Fast 아이콘'), 'icon'], ['drag', t('순서 이동 중인 행'), 'bg'], ['photo', t('대화 사진 자리'), 'bg'],
+    ['fast-on', t('켜진 Fast 아이콘'), 'icon'], ['drag', t('순서 이동 중인 행'), 'bg'], ['photo', t('대화 사진 자리'), 'bg'],
     ['mode-on', t('고른 대화 방식'), 'bg line'], ['radio', t('선택 라디오'), 'fill'], ['credit', t('크레딧 글자'), 'text'], ['judge-link', t('Jev 링크'), 'text'],
     ['assistant-request', t('도우미 요청'), 'bg'], ['draft', t('설계 초안 바탕'), 'bg'], ['chat-message', t('내 말풍선'), 'bg'], ['attachment', t('첨부'), 'bg'],
     ['model-trigger', t('모델 버튼'), 'bg'], ['code', t('코드 바탕'), 'bg'], ['danger-hover', t('위험 아이콘 hover'), 'icon'], ['danger-dark-hover', t('다크 위험 아이콘 hover'), 'icon'],

@@ -233,7 +233,7 @@ func checkSkillLane(t *testing.T) { synctest.Test(t, bubblecheckSkillLane) }
 
 func bubblecheckSkillLane(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	f.deps.Judge = passingLessonJudge()
+	f.deps.Judge = passingSelectionJudge()
 	f.e = New(f.deps)
 	a := f.e.newAttempt(f.task("T-1"), nil)
 	a.task.Attempt = 1
@@ -262,7 +262,7 @@ func checkSkillGoalReview(t *testing.T) { synctest.Test(t, bubblecheckSkillGoalR
 
 func bubblecheckSkillGoalReview(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
-	j := passingLessonJudge()
+	j := passingSelectionJudge()
 	f.deps.Judge = j
 	f.e = New(f.deps)
 	a := f.e.newAttempt(f.task("T-1"), nil)
@@ -323,7 +323,7 @@ func checkSkillNoTask(t *testing.T) { synctest.Test(t, bubblecheckSkillNoTask) }
 func bubblecheckSkillNoTask(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := &attemptState{}
-	for _, role := range []string{"designer", "reviewer", "retro"} {
+	for _, role := range []string{"designer", "reviewer"} {
 		spec := f.e.roleSpec(f.ctx, a, role, f.e.settings())
 		if spec.SelectSkills != nil {
 			t.Fatalf("%s: taskless selection enabled", role)

@@ -284,7 +284,7 @@ func caseSettingsBackgroundSnapshot(t *testing.T) {
 
 func bubbleCaseSettingsBackgroundSnapshot(t *testing.T) {
 	f := newFixture(t, nil, nil)
-	f.e.deps.Roles.Retro = f.e.deps.Roles.Reviewer
+	f.e.deps.Roles.Librarian = f.e.deps.Roles.Reviewer
 	entered, release := make(chan struct{}), make(chan struct{})
 	selected := make(chan agent.Spec, 1)
 	var slot *backgroundJob
@@ -292,7 +292,7 @@ func bubbleCaseSettingsBackgroundSnapshot(t *testing.T) {
 		close(entered)
 		select {
 		case <-release:
-			selected <- f.e.agentSpec(ctx, &attemptState{stage: "retro"}, "retro")
+			selected <- f.e.agentSpec(ctx, &attemptState{stage: "wiki"}, "librarian")
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
@@ -306,7 +306,7 @@ func bubbleCaseSettingsBackgroundSnapshot(t *testing.T) {
 	}()
 	awaitSignal(t, f.waitCtx, entered)
 	next := f.e.settings()
-	next.Roles.Retro = Role{}
+	next.Roles.Librarian = Role{}
 	useSettings(f, next)
 	f.e.reloadSettings(f.ctx)
 	close(release)

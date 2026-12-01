@@ -28,7 +28,7 @@ func (s Spec) ContractPath(relative string) (path, source, root string, err erro
 			return "", "", "", nil
 		}
 		if err == nil {
-			err = checkProjectContract(s.ProjectContracts, "AGENTS.md", s.roleContractFile())
+			err = checkProjectContract(s.ProjectContracts, "AGENTS.md", "agent.md")
 		}
 		return file, "project", s.ProjectContracts, err
 	}
@@ -36,16 +36,13 @@ func (s Spec) ContractPath(relative string) (path, source, root string, err erro
 	if role == relative || role == "" || strings.ContainsAny(role, `/\`) || strings.Contains(role, "..") {
 		return "", "", "", errors.New("invalid contract selector")
 	}
-	for _, entry := range []struct{ root, source string }{{s.ArmContracts, "arm"}, {s.ProjectContracts, "project"}} {
-		if entry.root == "" {
-			continue
-		}
-		file, err := projectContractPath(entry.root, relative)
+	if s.ProjectContracts != "" {
+		file, err := projectContractPath(s.ProjectContracts, relative)
 		if err == nil {
-			return file, entry.source, entry.root, checkProjectContract(entry.root, relative, s.roleContractFile())
+			return file, "project", s.ProjectContracts, checkProjectContract(s.ProjectContracts, relative, "agent.md")
 		}
 		if !errors.Is(err, os.ErrNotExist) {
-			return file, entry.source, entry.root, err
+			return file, "project", s.ProjectContracts, err
 		}
 	}
 	if s.RoleContracts == "" {
@@ -85,13 +82,6 @@ func checkProjectContract(root, relative, filename string) error {
 	return err
 }
 
-func (s Spec) roleContractFile() string {
-	if s.Role == "retro" && s.Stage == "curate" {
-		return "digest.md"
-	}
-	return "agent.md"
-}
-
 func readRoleContract(s *Spec) (string, error) {
 	dir, source, _, err := s.ContractPath(filepath.Join("roles", s.Role))
 	if err != nil {
@@ -100,7 +90,7 @@ func readRoleContract(s *Spec) (string, error) {
 	if dir == "" {
 		return source, nil
 	}
-	data, err := os.ReadFile(filepath.Join(dir, s.roleContractFile()))
+	data, err := os.ReadFile(filepath.Join(dir, "agent.md"))
 	if err != nil {
 		return source, fmt.Errorf("role contract unreadable: %w", err)
 	}

@@ -39,7 +39,6 @@ type Git interface {
 	IntegrationHead(context.Context) (string, error)
 	BranchHead(context.Context, string) (string, bool, error)
 	CommitExists(context.Context, string) (bool, error)
-	CompareRef(context.Context, string, string, string) (string, error)
 	BuildChanged(context.Context, string, string) (bool, error)
 	IsAncestor(context.Context, string, string) (bool, error)
 	CommitsBetween(context.Context, string, string) ([]string, error)

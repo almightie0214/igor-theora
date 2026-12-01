@@ -77,15 +77,10 @@ func modelTurnFixture(t *testing.T) (*Store, graph.TaskRef, ModelTurn, time.Time
 }
 
 func checkModelTurnHistory(t *testing.T) {
-	for _, name := range []string{"ordinary", "comparison", "unknown basis", "step two"} {
+	for _, name := range []string{"ordinary", "unknown basis", "step two"} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			s, ref, plan, at := modelTurnFixture(t)
-			if name == "comparison" {
-				if _, err := s.db.Exec(`UPDATE tasks SET compare='{}' WHERE goal_id='G-1' AND id='T-1'`); err != nil {
-					t.Fatal(err)
-				}
-			}
 			if name == "unknown basis" {
 				plan.BasisProvider, plan.BasisModel = "", ""
 			}

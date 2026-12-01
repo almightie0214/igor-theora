@@ -23,7 +23,6 @@ type Config struct {
 	Models    Models      `json:"models"`
 	Judge     *Judge      `json:"judge,omitempty"`
 	Retrieval *Retrieval  `json:"retrieval,omitempty"`
-	Retro     Retro       `json:"retro"`
 	Assistant *Assistant  `json:"assistant,omitempty"`
 	Ignored   IgnoredKeys `json:"-"`
 }
@@ -107,7 +106,6 @@ type Role struct {
 type Roles struct {
 	Implementer Role `json:"implementer"`
 	Reviewer    Role `json:"reviewer"`
-	Retro       Role `json:"retro,omitempty"`
 	Librarian   Role `json:"librarian,omitempty"`
 }
 
@@ -150,7 +148,6 @@ func Default(projectPath, roleContracts string) Config {
 		Models:    Models{Shown: []string{}},
 		Judge:     &Judge{Provider: "typesafe", Model: "jev-preview", MonthlyUSDCap: DefaultJudgeMonthlyUSDCap},
 		Retrieval: &Retrieval{Method: "decision"},
-		Retro:     Retro{Every: "1d", At: "09:00"},
 		Limits: Limits{
 			SharedPaths:      []string{"docs/"},
 			MaxParallelTasks: 2, CompactionPercent: 50,
@@ -474,9 +471,6 @@ func (c Config) validate() error {
 	if err := validateRetrieval(c.Retrieval); err != nil {
 		return err
 	}
-	if err := c.Retro.Validate(); err != nil {
-		return err
-	}
 	if err := validateAssistant(c.Assistant); err != nil {
 		return err
 	}
@@ -521,9 +515,6 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 		if err := json.Unmarshal(raw, &fields); err != nil {
 			return err
 		}
-	}
-	if err := optionalRole(&roles.Retro, "retro", fields, roles.Reviewer); err != nil {
-		return err
 	}
 	if err := optionalRole(&roles.Librarian, "librarian", fields, roles.Reviewer); err != nil {
 		return err

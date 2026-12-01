@@ -15,9 +15,9 @@ import type { WorkspaceTarget } from './types';
 type Action = 'start' | 'stop' | 'close' | 'revert' | 'card';
 const label = (action: Action) => ({ start: t('시작'), stop: t('일시정지'), close: t('Goal 닫기'),
   revert: t('Goal 되돌리기'), card: t('Goal 카드 보기') })[action];
-function available(compare: boolean, status: string | undefined, tasks: readonly TaskRow[], action: Action) {
+function available(status: string | undefined, tasks: readonly TaskRow[], action: Action) {
   if (action === 'card') return true;
-  if (!status || compare) return false;
+  if (!status) return false;
   if (action === 'revert') return status === 'done' || status === 'closed' && tasks.some(task => task.status === 'done');
   return status !== 'done' && status !== 'closed';
 }
@@ -34,20 +34,19 @@ function ActionBody({ action, goal, target, reason, goalCode }: { action: Action
   </>;
 }
 function needsExecution(action: Action) { return action === 'start' || action === 'stop'; }
-function menuItems(compare: boolean, next: Action, status: string | undefined, tasks: readonly TaskRow[], busy: boolean, control?: ExecutionControl) {
+function menuItems(next: Action, status: string | undefined, tasks: readonly TaskRow[], busy: boolean, control?: ExecutionControl) {
   const actions: Action[] = [next, 'close', 'revert', 'card'];
-  return actions.filter(action => available(compare, status, tasks, action)).map(action => ({ id: action, label: label(action),
+  return actions.filter(action => available(status, tasks, action)).map(action => ({ id: action, label: label(action),
     isDisabled: busy || needsExecution(action) && !control?.available, danger: action === 'close' || action === 'revert' }));
 }
-export type GoalActionProps = { target: Extract<WorkspaceTarget, { kind: 'goal' }>; goal?: GoalDetail; compare?: boolean; label?: string; status?: string; tasks: readonly TaskRow[] };
-export function useGoalActions({ target, goal, compare, status, tasks }: GoalActionProps) {
+export type GoalActionProps = { target: Extract<WorkspaceTarget, { kind: 'goal' }>; goal?: GoalDetail; label?: string; status?: string; tasks: readonly TaskRow[] };
+export function useGoalActions({ target, status, tasks }: GoalActionProps) {
   const api = useApi(), execution = useExecution();
-  const isCompare = Boolean(compare || goal?.compare || tasks.some(task => task.compare));
   const control = useDataSelector(useCallback(
     state => state.sources[target.project]?.execution as ExecutionControl | undefined,
     [target.project],
   ));
-  const ref: ExecutionTarget = { project: target.project, goal: target.goal, compare: isCompare, execution_scope: 'goal', execution_control: control };
+  const ref: ExecutionTarget = { project: target.project, goal: target.goal, execution_scope: 'goal', execution_control: control };
   const view = execution.decorate(ref);
   const owner = JSON.stringify([target.project, target.goal]);
   const reason = useOwnedDraft(owner), trigger = useRef<HTMLButtonElement>(null), primaryTrigger = useRef<HTMLButtonElement>(null);
@@ -57,7 +56,7 @@ export function useGoalActions({ target, goal, compare, status, tasks }: GoalAct
   const [result, setResult] = useState<{ owner: string; text?: string; error?: string }>({ owner });
   const [busy, setBusy] = useState(false);
   const action = plan?.action ?? 'card', current = plan?.owner === owner;
-  const allowed = current && available(isCompare, status, tasks, action) && !view.execution_busy && !busy
+  const allowed = current && available(status, tasks, action) && !view.execution_busy && !busy
     && (!needsExecution(action) || !!control?.available);
   const next: Action = tasks.some(task => task.execution?.selected || task.execution?.active) ? 'stop' : 'start';
   useEffect(() => {
@@ -88,7 +87,7 @@ export function useGoalActions({ target, goal, compare, status, tasks }: GoalAct
     finally { pending.current = false; setBusy(false); }
   }
   return {
-    action, current, allowed, isCompare, next, status, tasks, close, send,
+    action, current, allowed, next, status, tasks, close, send,
     trigger, primaryTrigger, openAction, reason, plan, result, owner, busy, view, control,
   };
 }
@@ -97,8 +96,8 @@ export type GoalActionsState = ReturnType<typeof useGoalActions>;
 export function GoalActionControls({ state, className = 'workspace-goal-actions' }: {
   state: GoalActionsState; className?: string;
 }) {
-  const { isCompare, next, status, tasks, busy, view, control, trigger, primaryTrigger, openAction } = state;
-  const showPrimary = available(isCompare, status, tasks, next);
+  const { next, status, tasks, busy, view, control, trigger, primaryTrigger, openAction } = state;
+  const showPrimary = available(status, tasks, next);
   const primaryDisabled = busy || view.execution_busy || !control?.available;
   return <div className={className}>
     {showPrimary && (
@@ -113,7 +112,7 @@ export function GoalActionControls({ state, className = 'workspace-goal-actions'
       />
     )}
     <Menu label={t('Goal 메뉴')} trigger={<IconButton ref={trigger} icon="more" label={t('Goal 메뉴')} />}
-      items={menuItems(isCompare, next, status, tasks, busy || view.execution_busy, control)}
+      items={menuItems(next, status, tasks, busy || view.execution_busy, control)}
       onAction={action => openAction(action as Action, trigger)} />
   </div>;
 }

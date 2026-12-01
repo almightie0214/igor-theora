@@ -117,7 +117,7 @@ func seedUsageAggregation(t *testing.T, s *Store, at time.Time) {
 		goal, task, status, stage string
 		usage                     Usage
 	}{
-		{"G-1", "T-1", "succeeded", "retro", Usage{Input: 20, CachedInput: 12, Output: 8}},
+		{"G-1", "T-1", "succeeded", "wiki", Usage{Input: 20, CachedInput: 12, Output: 8}},
 		{"G-2", "T-5", "succeeded", "implement", Usage{Input: 5, CachedInput: 2, Output: 3}},
 		{"G-2", "T-6", "failed", "implement", Usage{Input: 7, CachedInput: 4, Output: 2}},
 		{"G-2", "T-5", "failed", "implement", Usage{Input: 9, CachedInput: 6, Output: 4}},

@@ -25,7 +25,7 @@ export async function mountRoleReorderFixture() {
   applyLanguage({ langCode: 'ko', languages: [], t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, n: string) => String(args[Number(n)])) });
   let data = {
     revision: 'r0',
-    roles: { implementer: [role('one'), role('two')], reviewer: [role('three'), role('four')], retro: [], librarian: [] } as Record<string, unknown>,
+    roles: { implementer: [role('one'), role('two')], reviewer: [role('three'), role('four')], librarian: [] } as Record<string, unknown>,
     models: { codex: modelIDs.map(id => ({ id, context_tokens: 100, reasoning_efforts: ['low', 'high'] })) },
     accounts: [],
   };

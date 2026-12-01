@@ -253,7 +253,7 @@ it('toggles Goal head bulk execution only when all unfinished Tasks are on, excl
   const goals: BoardGoal[] = [
     { id: 'g', project: 'A', seq: 7, title: 'Main Goal', status: 'open', total: 4, done: 1 },
     { id: 'peer', project: 'A', seq: 8, title: 'Peer Goal', status: 'open', total: 1, done: 0 },
-    { id: 'theora-wiki', project: 'A', seq: 9, title: 'Reserved', status: 'open', compare: true, total: 1, done: 0 },
+    { id: 'theora-wiki', project: 'A', seq: 9, title: 'Reserved', status: 'open', closed: true, total: 1, done: 0 },
     { id: 'closed-g', project: 'A', seq: 10, title: 'Closed Goal', status: 'closed', total: 1, done: 0 },
   ];
   const initialTasks: BoardTask[] = [
@@ -262,7 +262,7 @@ it('toggles Goal head bulk execution only when all unfinished Tasks are on, excl
     task('t3', { goal: 'g', seq: 3, status: 'done' }),
     task('t4', { goal: 'g', seq: 4, status: 'ready', closed: true }),
     task('p1', { goal: 'peer', seq: 5, status: 'ready', execution: { selected: false } }),
-    task('r1', { goal: 'theora-wiki', compare: true, seq: 6, status: 'ready', execution: { selected: false } }),
+    task('r1', { goal: 'theora-wiki', closed: true, seq: 6, status: 'ready', execution: { selected: false } }),
   ];
   const view = fixture(initialTasks, { path: '/tasks?project=A&view=goals', fetch: requests.fetch });
   act(() => view.store.rows({ source: 'A', goals }));

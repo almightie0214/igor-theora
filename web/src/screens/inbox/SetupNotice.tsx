@@ -8,7 +8,7 @@ import { Callout } from '../../parts/surfaces';
 import { roleName } from '../../shell/names';
 
 type Hosting = { name: string; hosting_reason?: string };
-const roleOrder = ['implementer', 'reviewer', 'retro', 'librarian'];
+const roleOrder = ['implementer', 'reviewer', 'librarian'];
 const readable = (engine?: EngineState) => !engine?.error && Array.isArray(engine?.setup_needed);
 function useSetup() {
   const sources = useDataSelector(state => state.sources), current = useDataSelector(state => state.currentProject);

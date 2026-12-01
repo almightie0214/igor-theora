@@ -342,7 +342,7 @@ export class SettingsController {
     if (this.saves.get(id) === entry) { entry.phase = 'conflict'; entry.error = error; }
     this.blockRevisionQueue(error);
     const unchangedForm = (!this.forms.has(id) || this.matchesForm(id, entry)) && this.unchangedBoundForms(entry.boundForms);
-    if (this.saves.get(id) === entry && unchangedForm && entry.path !== '/settings/retro') {
+    if (this.saves.get(id) === entry && unchangedForm) {
       await this.reloadConflict(id);
     }
   }
@@ -353,7 +353,7 @@ export class SettingsController {
     if (this.raw) this.raw = entry.apply?.(this.raw, body) ?? this.raw;
     const current = !result.snapshot_revision || result.snapshot_revision === after;
     if (current && this.raw) {
-      for (const key of ['judge', 'retrieval', 'roles', 'roles_inherited', 'retro']) {
+      for (const key of ['judge', 'retrieval', 'roles', 'roles_inherited']) {
         if (result[key]) this.raw = { ...this.raw, [key]: result[key] };
       }
     } else this.refreshDeferred = true;

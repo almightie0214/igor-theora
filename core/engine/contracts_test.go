@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -293,18 +292,6 @@ func TestRetrievalRank(t *testing.T) {
 	})
 }
 
-func TestLessonSelection(t *testing.T) {
-	t.Parallel()
-	checkInputs(t, []contractInput{
-		{"LessonsPickByJudge", caseLessonsPickByJudge},
-		{"LessonsPickEmbedding", caseLessonsPickEmbedding},
-		{"LessonsPickFallback", caseLessonsPickFallback},
-		{"LessonsPickSnapshot", caseLessonsPickSnapshot},
-		{"SharedLessonsPick", caseSharedLessonsPick},
-		{"SharedLessonsPickLag", caseSharedLessonsPickLag},
-	})
-}
-
 func TestRelevantFiles(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
@@ -325,33 +312,6 @@ func TestJudgeAdmission(t *testing.T) {
 		{"JudgeOldSnapshotAdmission", caseJudgeOldSnapshotAdmission},
 		{"JudgeRequestRevision", caseJudgeRequestRevision},
 		{"JudgePurpose", caseJudgePurpose},
-	})
-}
-
-func TestRetroCards(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-
-	checkInputs(t, []contractInput{
-		{"RetroGoalsReads", caseRetroGoalsReads},
-		{"RetroWritesCardFiles", caseRetroWritesCardFiles},
-		{"RetroCardAdoptedByRegistration", caseRetroCardAdoptedByRegistration},
-		{"RetroCardGhFailureRetries", caseRetroCardGhFailureRetries},
-		{"RetroDuplicateMetrics", caseRetroDuplicateMetrics},
-	})
-}
-
-func TestComparison(t *testing.T) {
-	t.Parallel()
-	checkInputs(t, []contractInput{
-		{"CompareAttemptPinsBaseAndModel", caseCompareAttemptPinsBaseAndModel},
-		{"CompareMetadataRejected", caseCompareMetadataRejected},
-		{"CompareRoleRuns", caseCompareRoleRuns},
-		{"CompareAuthModels", caseCompareAuthModels},
-		{"CompareStopPausesRunningArms", caseCompareStopPausesRunningArms},
-		{"CompareGrade", caseCompareGrade},
-		{"CompareGradeFailures", caseCompareGradeFailures},
 	})
 }
 
@@ -411,79 +371,6 @@ type contractInput struct {
 }
 
 // An empty measurement reports zero for both keys, not an absent key.
-func caseRetroDuplicateMetrics(t *testing.T) { synctest.Test(t, bubblecaseRetroDuplicateMetrics) }
-
-func bubblecaseRetroDuplicateMetrics(t *testing.T) {
-	zero := agent.Card{Title: "중복 확인", Problem: "같은 본문 함수가 없다", Improvement: "그대로 둔다", Effect: "0줄",
-		Evidence: []agent.Evidence{{Metric: "dup_groups", Value: 0}, {Metric: "dup_lines", Value: 0}}, Proposal: "Task 초안과 테스트"}
-	empty, emptyPacket, _ := retroDuplicateFixture(t, func(string) ([]Duplicate, error) { return nil, nil }, []agent.Card{zero})
-	emptyRun := retroRuns(t, empty)[0]
-	requireText(t, emptyRun.Result, `"dup_groups":{"value":0`, `"dup_lines":{"value":0`)
-	requireText(t, emptyPacket, "# Duplicates\nFunctions whose normalized bodies are identical (body ≥ 6 lines); evidence metrics dup_groups, dup_lines.\n\n")
-	if emptyRun.Status != "succeeded" {
-		t.Fatalf("empty measurement run %+v", emptyRun)
-	}
-
-	card := agent.Card{Title: "중복 합치기", Problem: "같은 본문 함수가 둘이다", Improvement: "하나로 합친다", Effect: "12줄을 줄인다",
-		Evidence: []agent.Evidence{{Metric: "dup_groups", Value: 1}, {Metric: "dup_lines", Value: 12}}, Proposal: "Task 초안과 테스트"}
-	f, packet, root := retroDuplicateFixture(t, func(string) ([]Duplicate, error) {
-		return []Duplicate{{Lines: 12, Functions: []string{"a.go:3 one", "b.go:3 two"}}}, nil
-	}, []agent.Card{card})
-	run := retroRuns(t, f)[0]
-	if run.Status != "succeeded" || root != f.e.retroTree() {
-		t.Fatalf("run %+v measured %q; want the retro worktree", run, root)
-	}
-	requireText(t, packet, "# Metrics", "# Reviews", "\"dup_groups\":{\"value\":1,\"runs\":[]", "# Duplicates\nFunctions whose normalized bodies are identical (body ≥ 6 lines); evidence metrics dup_groups, dup_lines.\n12 lines: a.go:3 one, b.go:3 two\n")
-	if strings.Index(packet, "# Duplicates") < strings.Index(packet, "# Metrics") || strings.Index(packet, "# Duplicates") > strings.Index(packet, "# Reviews") {
-		t.Fatalf("# Duplicates is not between Metrics and Reviews: %s", packet)
-	}
-	requireText(t, run.Result, `"dup_groups":{"value":1`, `"dup_lines":{"value":12`)
-
-	bare, barePacket, _ := retroDuplicateFixture(t, nil, []agent.Card{})
-	if bareRun := retroRuns(t, bare)[0]; bareRun.Status != "succeeded" {
-		t.Fatalf("unmeasured run %+v", bareRun)
-	}
-	for _, text := range []string{"# Duplicates", "dup_groups", "dup_lines"} {
-		if strings.Contains(barePacket, text) {
-			t.Fatalf("unmeasured packet carries %q: %s", text, barePacket)
-		}
-	}
-
-	broken, _, _ := retroDuplicateFixture(t, func(string) ([]Duplicate, error) {
-		return nil, errors.New("parse failure")
-	}, []agent.Card{})
-	if brokenRun := retroRuns(t, broken)[0]; brokenRun.Status != "failed" || brokenRun.Failure != graph.InternalError {
-		t.Fatalf("measurement error run %+v", brokenRun)
-	}
-
-	var many []Duplicate
-	for i := 0; i < 51; i++ {
-		many = append(many, Duplicate{Lines: 6, Functions: []string{"a.go:3 one", "b.go:3 two"}})
-	}
-	_, longPacket, _ := retroDuplicateFixture(t, func(string) ([]Duplicate, error) { return many, nil }, []agent.Card{})
-	if strings.Count(longPacket, "6 lines: a.go:3 one, b.go:3 two") != 50 || !strings.Contains(longPacket, "(+1 more)") {
-		t.Fatalf("50 groups plus a count line: %s", longPacket)
-	}
-}
-
-// The measurement is the injected function, not a repository walk.
-func retroDuplicateFixture(t *testing.T, measure func(string) ([]Duplicate, error), cards []agent.Card) (*fixture, string, string) {
-	f := newRetro(t)
-	var packet, root string
-	if measure != nil {
-		f.e.deps.MeasureDuplicates = func(path string) ([]Duplicate, error) {
-			root = path
-			return measure(path)
-		}
-	}
-	f.provider.set("retro/retro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		packet = requestText(req)
-		return response(toolCall("submit_cards", agent.Cards{Cards: cards})), nil
-	})
-	f.tick()
-	waitRetro(t, f)
-	return f, packet, root
-}
 
 func caseGoalReviewFixNarrowsTouches(t *testing.T) {
 	t.Parallel()
@@ -767,11 +654,6 @@ func bubbleSettingsReloadCompactionSnapshot(t *testing.T) {
 	f.e.reloadSettings(f.ctx)
 	later := f.e.agentSpec(f.ctx, a, "implementer")
 	lane := f.e.laneSpec(f.ctx, a, &laneState{index: 1}, []agent.Lane{{Paths: []string{"t1.txt"}}}, f.e.settings())
-	a.compare = &compareMeta{Role: f.e.settings().Roles.Implementer}
-	comparison := f.e.agentSpec(f.ctx, a, "implementer")
-	if comparison.RunIdleTimeout != 45*time.Minute {
-		t.Fatalf("comparison idle timeout=%v", comparison.RunIdleTimeout)
-	}
 	if opened.Limits.CompactionPercent != 50 || later.Limits.CompactionPercent != 80 || lane.Limits.CompactionPercent != 80 {
 		t.Fatal(opened.Limits, later.Limits, lane.Limits)
 	}

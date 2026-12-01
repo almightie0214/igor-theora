@@ -47,10 +47,10 @@ it('keeps sorted edits attached to saved indexes and only reorders the default c
   expect((f.posts().at(-1)?.body.entries as { service_tier?: string }[])[1].service_tier).toBe('priority');
 });
 it('turns an optional multi-entry role off atomically', async () => {
-  const data = initial(); data.roles = { ...data.roles, retro: [entry('first'), entry('second')] };
+  const data = initial(); data.roles = { ...data.roles, librarian: [entry('first'), entry('second')] };
   const f = await mount(data), user = userEvent.setup();
   await user.click(within(roleRow('first')).getByRole('button', { name: 'first 모델' })); await user.click(screen.getByRole('option', { name: '끄기' })); await flush(f);
-  expect(f.posts().at(-1)?.body).toEqual({ role: 'retro', before: [entry('first'), entry('second')], entries: [] });
+  expect(f.posts().at(-1)?.body).toEqual({ role: 'librarian', before: [entry('first'), entry('second')], entries: [] });
 });
 it('saves role changes immediately, reverts failed saves to stored values with retry, and commits effort only on finished interaction', async () => {
   const f = await mount(), user = userEvent.setup();
@@ -257,16 +257,16 @@ it('reflects measure and clear results immediately on the role row window and ef
 
 it('shows one model picker row per empty required role and setting implementer does not fill reviewer', async () => {
   const data = initial();
-  data.roles = { implementer: [], reviewer: [], retro: [], librarian: [] };
+  data.roles = { implementer: [], reviewer: [], librarian: [] };
   const f = await mount(data), user = userEvent.setup();
   const triggers = within(roles()).getAllByRole('button', { name: '모델 선택 모델' });
-  expect(triggers).toHaveLength(4);
+  expect(triggers).toHaveLength(3);
 
   await user.click(triggers[0]);
   await user.click(await screen.findByRole('option', { name: 'sol' }));
   await flush(f);
   expect(f.posts().filter(call => call.path === '/settings/roles').map(call => call.body.role)).toEqual(['implementer']);
-  expect(within(roles()).getAllByRole('button', { name: '모델 선택 모델' })).toHaveLength(3);
+  expect(within(roles()).getAllByRole('button', { name: '모델 선택 모델' })).toHaveLength(2);
   expect(within(roleRow('sol')).getByRole('button', { name: 'sol 모델' })).toBeTruthy();
 });
 

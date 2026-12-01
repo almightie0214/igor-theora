@@ -110,10 +110,7 @@ func unknownSaveCases() []unknownSaveCase {
 				t.Fatalf("hidden model capabilities kept: %s", data)
 			}
 		}},
-		{name: "retro", top: []string{"retro"}, save: func(path, revision string) error {
-			_, err := SaveRetro(path, Retro{Every: "off", At: "12:00"}, revision)
-			return err
-		}},
+
 		{name: "assistant settings", top: []string{"assistant"}, save: func(path, _ string) error {
 			return SaveAssistantSettings(path, "나래", "unrestricted", nil, 0.9, nil, nil)
 		}, check: func(t *testing.T, data []byte) {

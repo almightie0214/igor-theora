@@ -272,10 +272,9 @@ func ruleWriteArgs(tool, path, old, next string) map[string]any {
 
 func newRoleFiles(t *testing.T, text string) string {
 	dir := t.TempDir()
-	for _, role := range []string{"implementer", "reviewer", "designer", "retro"} {
+	for _, role := range []string{"implementer", "reviewer", "designer"} {
 		putSkillText(t, filepath.Join(dir, role, "agent.md"), text)
 	}
-	putSkillText(t, filepath.Join(dir, "retro", "digest.md"), text)
 	putToolFiles(t, dir)
 	return dir
 }
@@ -330,9 +329,6 @@ func skillFileText(description, body string) string {
 func skillRunSpec(t *testing.T, role string, replies ...codex.Response) (Spec, *queuedProvider) {
 	s, p := testSpec(t, replies...)
 	s.Role = role
-	if role == "retro" {
-		s.CheckCards = func(cards []Card) error { return ValidateCards(cards, nil) }
-	}
 	putSkillText(t, filepath.Join(s.RoleContracts, role, "agent.md"), s.Instructions)
 	return s, p
 }
@@ -352,8 +348,6 @@ func roleEnd(role string) codex.Item {
 		return call("reply", `{"text":"done"}`)
 	case "reviewer":
 		return call("submit_review", `{"verdict":"pass","findings":[],"summary":"ok","prior":[]}`)
-	case "retro":
-		return call("submit_cards", `{"cards":[]}`)
 	default:
 		return call("submit", `{"summary":"done","tests_run":[]}`)
 	}

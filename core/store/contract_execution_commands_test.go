@@ -26,7 +26,6 @@ func TestExecutionCommands(t *testing.T) {
 		{"BatchRace", checkExecutionBatchRace},
 		{"ExecutionParentReset", checkExecutionParentReset},
 		{"ExecutionParentResetRollback", checkExecutionParentResetRollback},
-		{"CompareSelection", checkCompareSelection},
 		{"TaskRestart", checkExecutionTaskRestart},
 		{"TaskRestartErrors", checkExecutionTaskRestartErrors},
 		{"ExecutionAutoStart", checkExecutionAutoStart},
@@ -462,16 +461,6 @@ func testExecutionAutoSwitches(t *testing.T) {
 		checkExecutionSelected(t, s, after, id, true, generation)
 	}
 	checkExecutionOrders(t, s, []graph.TaskRef{{GoalID: after, ID: afterIDs[0]}})
-	cmpGoal, cmpTasks, err := s.RegisterGoal(context.Background(), graph.Goal{Title: "compare-goal", Spec: "s", Compare: true}, []graph.Task{{Title: "a", Spec: "s", Status: graph.ReadyStatus}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkExecutionSelected(t, s, cmpGoal.ID, cmpTasks[0].ID, false, 0)
-	cmp2Goal, cmp2Tasks, err := s.RegisterGoal(context.Background(), graph.Goal{Title: "comparison", Spec: "s"}, []graph.Task{{Title: "arm", Spec: "s", Status: graph.ReadyStatus, Compare: `{"pair":1}`}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkExecutionSelected(t, s, cmp2Goal.ID, cmp2Tasks[0].ID, false, 0)
 	generation = autoStartCommand(t, s, false, generation)
 	checkExecutionSelected(t, s, after, afterIDs[0], true, 1)
 	off, offIDs := addExecutionGoal(t, s, 1)
@@ -539,9 +528,7 @@ func testExecutionRestart(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()
 	g, gIDs := addExecutionGoal(t, s, 3)
-	cmp, cmpIDs := addExecutionGoal(t, s, 1)
 	for _, query := range []string{
-		`UPDATE tasks SET compare='{"pair":1}',execution_selected=1,command_generation=19 WHERE goal_id='G-2'`,
 		`UPDATE tasks SET status='ready',blocked_reason=NULL,execution_selected=1,command_generation=20 WHERE goal_id IN ` + reservedGoals,
 		`UPDATE tasks SET status='blocked',blocked_reason='needs_input: explain' WHERE goal_id='G-1' AND id='T-2'`,
 		`UPDATE tasks SET status='done',merged_commit='published' WHERE goal_id='G-1' AND id='T-1'`,
@@ -578,11 +565,10 @@ func testExecutionRestart(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("selection overwrote lifecycle: %+v %v", after, err)
 	}
-	checkExecutionSelected(t, s, cmp, cmpIDs[0], true, 19)
 	for _, ref := range []graph.TaskRef{{GoalID: DesignGoal, ID: DesignTask}, {GoalID: RetroGoal, ID: RetroTask}} {
 		checkExecutionSelected(t, s, ref.GoalID, ref.ID, true, 20)
 	}
-	for _, target := range []string{cmp + "/" + cmpIDs[0], DesignGoal + "/" + DesignTask} {
+	for _, target := range []string{DesignGoal + "/" + DesignTask} {
 		if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "task", Action: "stop", Target: target, ExpectedGeneration: generation}); err == nil {
 			t.Fatalf("explicit excluded target %s: %v", target, err)
 		}
@@ -760,12 +746,10 @@ func checkGoalPriorityErrors(t *testing.T) {
 	gb, _ := addExecutionGoal(t, s, 1)
 	doneG, _ := addExecutionGoal(t, s, 1)
 	closedG, _ := addExecutionGoal(t, s, 1)
-	cmpG, _ := addExecutionGoal(t, s, 1)
 	addExecutionGoal(t, s, 1)
 	for _, query := range []string{
 		"UPDATE tasks SET status='done' WHERE goal_id='" + doneG + "'",
 		"UPDATE tasks SET status='blocked',blocked_reason='closed: withdrawn' WHERE goal_id='" + closedG + "'",
-		"UPDATE tasks SET compare='{}' WHERE goal_id='" + cmpG + "'",
 	} {
 		if _, err := s.db.Exec(query); err != nil {
 			t.Fatal(err)
@@ -783,7 +767,6 @@ func checkGoalPriorityErrors(t *testing.T) {
 		{"stale", []string{gb}, 0},
 		{"unknown", []string{gb, "G-999"}, 1},
 		{"reserved", []string{gb, DesignGoal}, 1},
-		{"comparison", []string{gb, cmpG}, 1},
 		{"done", []string{gb, doneG}, 1},
 		{"closed", []string{gb, closedG}, 1},
 		{"duplicate", []string{gb, gb}, 1},

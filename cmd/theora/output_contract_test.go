@@ -395,7 +395,7 @@ func caseConsoleSearchDefinitions(t *testing.T) {
 	compareRun(t, f.s, "T-1", "merge", 1, 1, strings.Repeat("b", 40), "succeeded")
 	finishWaitsTask(t, f.s, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	f.install(t)
-	for _, path := range []string{"/api/project-done", "/api/project-done?view=tasks", "/api/done", "/api/compare/candidates"} {
+	for _, path := range []string{"/api/project-done", "/api/project-done?view=tasks", "/api/done"} {
 		t.Run(path, func(t *testing.T) {
 			consoleGet(t, f.s, f.project, path)
 			plain := f.counts()
@@ -589,7 +589,6 @@ func checkStatusMergeLock(t *testing.T, s *store.Store, dir string) {
 	}{
 		{"task holder", fmt.Sprintf(`{"merge_lock":{"holder":"G-1/T-1","run":42,"since":%q}}`, since), "병합 잠금: G-1/T-1 run 42 1분"},
 		{"wiki holder", fmt.Sprintf(`{"merge_lock":{"holder":"wiki","run":7,"since":%q}}`, since), "병합 잠금: wiki run 7 1분"},
-		{"lessons holder", fmt.Sprintf(`{"merge_lock":{"holder":"lessons","since":%q}}`, since), "병합 잠금: lessons 1분"},
 	} {
 		writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.state"), tc.state)
 		var out bytes.Buffer

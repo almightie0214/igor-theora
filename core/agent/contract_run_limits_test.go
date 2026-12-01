@@ -105,8 +105,6 @@ func checkEmptyResponseNotices(t *testing.T) {
 		{name: "lane", role: "implementer", lane: true, want: "`submit`"},
 		{name: "designer", role: "designer", want: "`reply`", not: "`submit`"},
 		{name: "reviewer", role: "reviewer", want: "`submit_review`", not: "`submit`"},
-		{name: "curate", role: "retro", stage: "curate", want: "`submit_digest`", not: "`submit`"},
-		{name: "retro", role: "retro", want: "`submit_cards`", not: "`submit`"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := testSpec(t, response(), response())

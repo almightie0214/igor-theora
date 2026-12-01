@@ -2,15 +2,11 @@ package agent
 
 import (
 	"context"
-	"slices"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
 func specTools(s Spec) []codex.ToolSpec {
-	if s.Role == "retro" && s.Stage == "curate" {
-		return []codex.ToolSpec{digestSchema()}
-	}
 	tools := toolSpecs(s.Role, s.AcceptsChoices, s.CheckTaskAnswers != nil)
 	if s.Browser != nil {
 		tools = append(tools, browserSchema())
@@ -32,7 +28,7 @@ func specTools(s Spec) []codex.ToolSpec {
 	}
 	visible := tools[:0]
 	for _, tool := range tools {
-		if slices.Contains(s.Without, tool.Name) || s.unavailableTool(tool.Name) {
+		if s.unavailableTool(tool.Name) {
 			continue
 		}
 		visible = append(visible, tool)
@@ -44,6 +40,8 @@ func (s Spec) unavailableTool(name string) bool {
 	switch name {
 	case "ask_reviewer":
 		return s.AskReviewer == nil || s.Lane
+	case "wait_answer":
+		return s.WaitAnswer == nil || s.Lane
 	case "delegate":
 		return s.Delegate == nil
 	case "record_decision":

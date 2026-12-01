@@ -62,9 +62,8 @@ func (c *consoleControl) roles(ctx context.Context, data []byte, target consoleT
 func consoleRoleName(code, value string) string {
 	name := map[string]string{
 		"designer": "설계자", "implementer": "구현자", "reviewer": "검토자",
-		"retro": "회고자", "librarian": "사서",
 		"implement": "구현자", "review": "검토자", "advisor": "검토자", "design": "설계자", "design_review": "검토자",
-		"curate": "회고자", "grade": "심판", "goal_review": "검토자",
+		"librarian": "사서", "goal_review": "검토자",
 		"gate": "Gate", "merge": "조율자",
 	}[value]
 	if name == "" {
@@ -77,7 +76,6 @@ func consoleRoleLists(roles config.Roles) map[string][]config.Role {
 	return map[string][]config.Role{
 		"implementer": consoleWatchEntries(roles.Implementer),
 		"reviewer":    consoleWatchEntries(roles.Reviewer),
-		"retro":       consoleWatchEntries(roles.Retro),
 		"librarian":   consoleWatchEntries(roles.Librarian),
 	}
 }
@@ -91,7 +89,7 @@ func consoleWatchEntries(role config.Role) []config.Role {
 
 func consoleRoleEntries(lists map[string][]config.Role) []config.Role {
 	var entries []config.Role
-	for _, name := range []string{"implementer", "reviewer", "retro", "librarian"} {
+	for _, name := range []string{"implementer", "reviewer", "librarian"} {
 		entries = append(entries, lists[name]...)
 	}
 	return entries

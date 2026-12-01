@@ -183,9 +183,7 @@ func checkGoalChatRoleExposure(t *testing.T) {
 		{name: "advisor", role: "advisor", stage: "advisor", want: true},
 		{name: "cause", role: "cause", stage: "review", want: false},
 		{name: "design-review", role: "reviewer", stage: "design_review", want: false},
-		{name: "done-task", role: "reviewer", stage: "grade", done: true, want: false},
-		{name: "retro", role: "retro", stage: "retro", want: false},
-		{name: "curate", role: "retro", stage: "curate", want: false},
+		{name: "done-task", role: "reviewer", stage: "review", done: true, want: false},
 		{name: "librarian", role: "librarian", stage: "wiki", want: false},
 		{name: "designer", role: "designer", stage: "design", want: false},
 		{name: "no-task", role: "implementer", stage: "implement", noTask: true, want: false},
@@ -212,7 +210,7 @@ func checkGoalChatRoleExposure(t *testing.T) {
 		{name: "task-review", role: "reviewer", stage: "review", model: "reviewer", finish: "submit_review", args: map[string]any{"verdict": "pass", "findings": []any{}, "summary": "ok", "prior": []any{}}, want: true},
 		{name: "cause", role: "cause", stage: "review", model: "reviewer", finish: "submit_cause", args: map[string]any{"prior": []any{}}, want: false},
 		{name: "design-review", role: "reviewer", stage: "design_review", model: "reviewer", finish: "submit_review", args: map[string]any{"verdict": "pass", "findings": []any{}, "summary": "ok", "prior": []any{}}, want: false},
-		{name: "done-task", role: "reviewer", stage: "grade", model: "reviewer", finish: "submit_review", args: map[string]any{"verdict": "pass", "findings": []any{}, "summary": "ok", "prior": []any{}}, done: true, want: false},
+		{name: "done-task", role: "reviewer", stage: "review", model: "reviewer", finish: "submit_review", args: map[string]any{"verdict": "pass", "findings": []any{}, "summary": "ok", "prior": []any{}}, done: true, want: false},
 	} {
 		copyAttempt := *a
 		copyAttempt.stage = tc.stage

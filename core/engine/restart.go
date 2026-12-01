@@ -192,9 +192,6 @@ func (e *Engine) resume(ctx context.Context, task graph.Task) (*attemptState, er
 		return nil, nil
 	}
 	a := e.newAttempt(task, nil)
-	if a.compareErr != nil {
-		return nil, a.compareErr
-	}
 	if entry == "attempt_choice" || entry == "loop" {
 		a.entry, a.choiceSource = entry, pending
 		if entry == "loop" {
@@ -212,7 +209,6 @@ func (e *Engine) restoreResumedContext(ctx context.Context, a *attemptState, run
 	if entry == "implement" && fixRoundEnd(last) {
 		a.round++
 	}
-	a.packetBase = resumeBase(prepare)
 	// A capture repeats the submission of its implement run.
 	a.submit = resumeSubmit(runs)
 	if err := e.historyBefore(ctx, a, prepare.ID); err != nil {
@@ -358,8 +354,8 @@ func (e *Engine) salvageResumed(ctx context.Context, a *attemptState) error {
 
 // prepareFromScratch restarts the same attempt in a new worktree.
 func (a *attemptState) prepareFromScratch() {
-	job, compare, compareErr := a.job, a.compare, a.compareErr
-	*a = attemptState{task: a.task, compare: compare, compareErr: compareErr, round: 1, worktree: a.worktree, branch: a.branch, job: job}
+	job := a.job
+	*a = attemptState{task: a.task, round: 1, worktree: a.worktree, branch: a.branch, job: job}
 }
 
 // confirmPublication finishes a merge whose push the dead process may already have completed.

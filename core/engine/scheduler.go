@@ -20,11 +20,6 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 	if e.stopping {
 		return nil
 	}
-	defer func() {
-		if err == nil && !e.stopping {
-			err = e.planRetroWake(ctx)
-		}
-	}()
 	e.touchWaits, e.switchHeld = map[string][]string{}, nil
 	defer func() { e.stateWork(e.touchWaits, e.switchHeld) }()
 	if err := ctx.Err(); err != nil {
@@ -56,7 +51,7 @@ func (e *Engine) schedule(ctx context.Context) error {
 		return err
 	}
 	e.advanceLocal(ctx)
-	if err := e.syncDocuments(ctx); err != nil {
+	if err := e.startWiki(ctx); err != nil {
 		return err
 	}
 	if err := e.startIssues(ctx); err != nil {
@@ -64,14 +59,6 @@ func (e *Engine) schedule(ctx context.Context) error {
 	}
 	if err := e.checkRebuild(ctx); err != nil {
 		return err
-	}
-	if err := e.checkCurator(ctx); err != nil {
-		return err
-	}
-	if !e.pendingSwitch() {
-		if err := e.startCardSync(ctx); err != nil {
-			return err
-		}
 	}
 	return e.admit(ctx)
 }
@@ -102,9 +89,6 @@ func (e *Engine) admit(ctx context.Context) error {
 		candidates, occupied = e.controlCandidates(ready, running)
 		return nil
 	}
-	if err := e.startAncillary(ctx); err != nil {
-		return err
-	}
 	running, err = e.deps.Store.RunningTasks(ctx)
 	if err != nil {
 		return err
@@ -120,20 +104,7 @@ func (e *Engine) admit(ctx context.Context) error {
 		limit = e.deps.Slots.Available()
 	}
 	slots := max(0, limit-len(occupied))
-	return e.startCandidates(ctx, ready, e.startableCandidates(candidates, running, occupied, limits.SharedPaths), slots)
-}
-
-// Admits the non-Task roles before the Task occupancy snapshot.
-func (e *Engine) startAncillary(ctx context.Context) error {
-	for _, start := range []func(context.Context) error{e.startRetro, e.startGrade} {
-		if e.pendingSwitch() {
-			return nil
-		}
-		if err := start(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
+	return e.startCandidates(ctx, e.startableCandidates(candidates, running, occupied, limits.SharedPaths), slots)
 }
 
 func touchWaitsAfterAdmit(candidates []graph.TaskRef, running []graph.Task, started func(graph.TaskRef) bool, shared []string) map[string][]string {
@@ -195,28 +166,18 @@ func (e *Engine) transition(ctx context.Context, task graph.Task, event graph.Ev
 }
 
 func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
-	task, allowed, err := e.startEligible(ctx, r, true)
+	task, allowed, err := e.startEligible(ctx, r)
 	if err != nil || !allowed {
 		return err
 	}
 	return e.startTask(ctx, task)
 }
 
-func (e *Engine) startAdmitted(ctx context.Context, r graph.TaskRef) error {
-	task, allowed, err := e.startEligible(ctx, r, false)
-	if err != nil || !allowed {
-		return err
-	}
-	return e.startTask(ctx, task)
-}
-
-// A comparison group has already accepted selection as a unit; ordinary starts must recheck it.
-func (e *Engine) startEligible(ctx context.Context, r graph.TaskRef, selection bool) (graph.Task, bool, error) {
-	if selection {
-		selected, err := e.executionSelected(ctx, r)
-		if err != nil || !selected {
-			return graph.Task{}, false, err
-		}
+// Recheck durable selection immediately before starting work.
+func (e *Engine) startEligible(ctx context.Context, r graph.TaskRef) (graph.Task, bool, error) {
+	selected, err := e.executionSelected(ctx, r)
+	if err != nil || !selected {
+		return graph.Task{}, false, err
 	}
 	task, err := e.deps.Store.Task(ctx, r)
 	if err != nil {

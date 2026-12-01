@@ -84,19 +84,13 @@ func checkClaimHolders(t *testing.T) {
 		{"Shared", "shared/file", []string{"shared/"}, false},
 		{"Self", "own/file", nil, false},
 		{"Ready", "c/file", nil, false},
-		{"Compare", "isolated/file", nil, false},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s := newStore(t)
-			seedClaimTasks(t, s, "a", "b", "c", "isolated")
+			seedClaimTasks(t, s, "a", "b", "c")
 			a, b := claimRun(t, s, "T-1"), claimRun(t, s, "T-2")
-			if _, err := s.db.Exec(`UPDATE tasks SET compare='{"pair":1}' WHERE goal_id='G-1' AND id='T-4'`); err != nil {
-				t.Fatal(err)
-			}
-			isolated := claimRun(t, s, "T-4")
 			mustClaim(t, s, b, []string{"extension/", "shared/"}, nil)
 			mustClaim(t, s, a, []string{"own/"}, nil)
-			mustClaim(t, s, isolated, []string{"b/file"}, nil) // isolated claimant never yields
 			var want []string
 			if row.holder {
 				want = []string{"G-1/T-2"}
@@ -416,7 +410,7 @@ func checkClaimStartRules(t *testing.T) {
 			t.Fatalf("invalid start: %v", err)
 		}
 	})
-	for _, kind := range []string{"Disjoint", "CompareStart", "CompareHolder", "Shared", "Global", "StartingClaims"} {
+	for _, kind := range []string{"Disjoint", "Shared", "Global", "StartingClaims"} {
 		t.Run(kind, func(t *testing.T) {
 			s := newStore(t)
 			seedClaimTasks(t, s, "a", "b")
@@ -448,16 +442,6 @@ func claimStartFixture(t *testing.T, s *Store, a int64, kind string) ([]string, 
 	switch kind {
 	case "Disjoint":
 		mustClaim(t, s, a, []string{"extension/"}, nil)
-	case "CompareStart":
-		mustClaim(t, s, a, []string{"b/"}, nil)
-		if _, err := s.db.Exec(`UPDATE tasks SET compare='{"pair":1}' WHERE goal_id='G-1' AND id='T-2'`); err != nil {
-			t.Fatal(err)
-		}
-	case "CompareHolder":
-		mustClaim(t, s, a, []string{"b/"}, nil)
-		if _, err := s.db.Exec(`UPDATE tasks SET compare='{"pair":1}' WHERE goal_id='G-1' AND id='T-1'`); err != nil {
-			t.Fatal(err)
-		}
 	case "Shared":
 		mustClaim(t, s, a, []string{"b/"}, nil)
 		shared = []string{"b/"}

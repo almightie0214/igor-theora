@@ -320,7 +320,7 @@ func analysisOrdinalFixture(t *testing.T) (string, *store.Store) {
 	compareEqual(t, err, nil)
 	runs := []store.Run{
 		{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "design", Attempt: 0, Round: 3, StartedAt: at},
-		{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "retro", Attempt: 0, Round: 0, StartedAt: at},
+		{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "wiki", Attempt: 0, Round: 0, StartedAt: at},
 		{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "implement", Attempt: 2, Round: 1, StartedAt: at},
 		{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "review", Attempt: 9, Round: 9, StartedAt: at},
 	}

@@ -59,12 +59,6 @@ export function reviseRevision(text: string): string {
   return text.match(/^설계 (?:리뷰|검토) (r\d+) \(run \d+\)/m)?.[1] ?? '';
 }
 
-export function retroCardText(text: string): string {
-  const match = String(text ?? '').match(/^retro 카드 (\S+?)(를 상담하자)?$/);
-  if (!match) return text;
-  return match[2] ? t('회고 카드 {0}를 상담하자', match[1]) : t('회고 카드 {0}', match[1]);
-}
-
 export function choiceAnswerLines(text: string, titles: readonly string[]): string[] {
   const parts: string[] = [];
   let current: string[] = [];

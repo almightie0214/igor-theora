@@ -22,15 +22,7 @@ type mergeResult struct {
 	Gate               string      `json:"gate,omitempty"`
 }
 
-func (e *Engine) merge(ctx context.Context, a *attemptState) error {
-	err := e.mergeLocked(ctx, a)
-	if err == nil && a.merged != "" {
-		e.lessonsDue()
-	}
-	return err
-}
-
-func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
+func (e *Engine) merge(ctx context.Context, a *attemptState) (err error) {
 	result := &mergeResult{}
 	a.result = result
 	err = e.lockAttemptMerge(ctx, a)
@@ -118,7 +110,6 @@ func (e *Engine) finishDirectMerge(ctx context.Context, a *attemptState, result 
 	}
 	if err == nil && a.merged != "" {
 		e.advanceLocal(context.WithoutCancel(ctx))
-		e.recordLessons(ctx, a)
 	}
 	return err
 }

@@ -16,7 +16,7 @@ import (
 )
 
 func TestReadDeny(t *testing.T) {
-	for _, role := range []string{"implementer", "lane", "reviewer", "advisor", "cause", "retro", "librarian"} {
+	for _, role := range []string{"implementer", "lane", "reviewer", "advisor", "cause", "librarian"} {
 		t.Run(role, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) { checkReadDenyRole(t, role) })
 		})

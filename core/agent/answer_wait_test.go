@@ -126,7 +126,7 @@ func checkWaitAnswerArguments(t *testing.T) {
 }
 
 func checkWaitAnswerAvailability(t *testing.T) {
-	for _, mode := range []string{"absent", "lane", "reviewer", "without"} {
+	for _, mode := range []string{"absent", "lane", "reviewer"} {
 		t.Run(mode, func(t *testing.T) {
 			s, p := testSpec(t, response(call("wait_answer", `{}`)), response(roleEnd("implementer")))
 			s.WaitAnswer = func(context.Context) (bool, string, error) {
@@ -141,8 +141,6 @@ func checkWaitAnswerAvailability(t *testing.T) {
 			case "reviewer":
 				s.Role = "reviewer"
 				p.responses[1] = response(roleEnd("reviewer"))
-			case "without":
-				s.Without = []string{"wait_answer"}
 			}
 			_, err := Run(loopContext(t), s)
 			loopEqual(t, err, nil)

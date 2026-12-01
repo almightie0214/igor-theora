@@ -203,16 +203,12 @@ func checkConsoleListRead(t *testing.T) {
 }
 
 func checkListDetails(t *testing.T, s *store.Store, project, spec string) {
-	var task, goal, candidates, search map[string]any
+	var task, goal, search map[string]any
 	decodeProjectJSON(t, consoleGet(t, s, project, "/api/task/G-1/T-1"), &task)
 	compareEqual(t, task["spec"], spec)
 	compareEqual(t, task["touches"], []any{"core/", "docs/"})
 	decodeProjectJSON(t, consoleGet(t, s, project, "/api/goal/G-1"), &goal)
 	compareEqual(t, []any{goal["spec"], goal["design"]}, []any{"goal full text", "goal design text"})
-	decodeProjectJSON(t, consoleGet(t, s, project, "/api/compare/candidates?q=body-only-needle"), &candidates)
-	rows := candidates["rows"].([]any)
-	compareEqual(t, len(rows), 1)
-	compareEqual(t, rows[0].(map[string]any)["touches"], float64(2))
 	decodeProjectJSON(t, consoleGet(t, s, project, "/api/project-search?q="+url.QueryEscape("body-only-needle")), &search)
 	matches := search["matches"].([]any)
 	compareEqual(t, len(matches), 1)

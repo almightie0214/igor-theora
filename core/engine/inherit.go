@@ -11,8 +11,6 @@ func (e *Engine) prepare(ctx context.Context, a *attemptState) error {
 	if err := e.freshTree(ctx, a); err != nil {
 		return err
 	}
-	// Lessons for every round of this attempt come from this base.
-	a.packetBase = a.base
 	if err := e.taskPacket(ctx, a); err != nil {
 		return err
 	}

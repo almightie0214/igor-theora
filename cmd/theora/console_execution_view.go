@@ -61,7 +61,7 @@ func taskExecutionLabel(c store.ExecutionControl, task graph.Task, execution sto
 	var active store.Run
 	for _, run := range runs {
 		switch run.Stage {
-		case "design", "retro", "check", "wiki":
+		case "design", "check", "wiki":
 			continue
 		}
 		active = run

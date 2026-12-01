@@ -18,8 +18,6 @@ func TestRoleTools(t *testing.T) {
 		name  string
 		check func(*testing.T)
 	}{
-		{"SubmitDigestEndsRun", checkSubmitDigestEndsRun},
-		{"RetroCardsValidation", checkRetroCardsValidation},
 		{"LibrarianFiles", checkLibrarianFiles},
 		{"LibrarianSubmission", checkLibrarianSubmission},
 		{"LibrarianInvalidSubmission", checkLibrarianInvalidSubmission},
@@ -31,9 +29,6 @@ func TestRoleTools(t *testing.T) {
 		{"DesignerNewChat", checkDesignerNewChat},
 		{"DesignerNewChatArguments", checkDesignerNewChatArguments},
 		{"hidden lane tools", checkHiddenLaneTools},
-		{"fixed tools exclusion", checkExcludedTools},
-		{"arm contracts", checkArmContracts},
-		{"invalid arm contracts", checkInvalidArmContracts},
 		{"look input boundary", checkLookInputBoundary},
 		{"look image lifetime", checkLookImageLifetime},
 		{"web disabled", func(t *testing.T) { checkReadURLToolVisibility(t, false) }},
@@ -251,225 +246,6 @@ func checkHiddenLaneTools(t *testing.T) {
 	}
 }
 
-func checkExcludedTools(t *testing.T) {
-	hidden := []codex.Item{
-		call("write_file", `{"path":"hidden.txt","content":"bad"}`),
-		call("delegate", `{"lanes":[{"paths":["a"],"brief":"work"}]}`),
-		call("look", `{"evidence":"look-1.png"}`),
-		call("skill", `{"name":"check"}`),
-		call("mcp__arm__hidden", `{}`),
-	}
-	s, p := testSpec(t, response(hidden...), response(roleEnd("implementer")))
-	s.Delegate = func(context.Context, []Lane) (string, error) {
-		t.Fatal("hidden delegate called")
-		return "", nil
-	}
-	s.Look = func(context.Context, LookRequest) (string, codex.Image, error) {
-		t.Fatal("hidden look called")
-		return "", codex.Image{}, nil
-	}
-	putSkillText(t, filepath.Join(s.RoleContracts, "implementer", "skills", "check.md"), skillFileText("Check", "Hidden body"))
-	s.MCP = &MCPSession{tools: map[string]mcpTool{"mcp__arm__hidden": {spec: codex.ToolSpec{Name: "mcp__arm__hidden"}}}}
-	for _, item := range hidden {
-		s.Without = append(s.Without, item.Name)
-	}
-	frame, err := RequestFrame(&s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tool := range frame.Tools {
-		for _, item := range hidden {
-			if tool.Name == item.Name {
-				t.Fatalf("excluded tool advertised: %s", tool.Name)
-			}
-		}
-	}
-	// Execution must use the fixed frame, not reassemble tools from this field.
-	s.Without = nil
-	r, err := Run(t.Context(), s)
-	if err != nil || r.Kind != "submit" || len(p.requests) != 2 {
-		t.Fatalf("excluded calls: result=%+v err=%v requests=%d", r, err, len(p.requests))
-	}
-	for _, item := range hidden {
-		if out := skillOutput(t, p.requests[1].Items, item.CallID); out != "unknown tool: "+item.Name {
-			t.Fatalf("excluded %s: %s", item.Name, out)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(s.Worktree, "hidden.txt")); !os.IsNotExist(err) {
-		t.Fatalf("excluded write executed: %v", err)
-	}
-}
-
-func checkArmContracts(t *testing.T) {
-	for _, source := range []string{"arm", "project", "theora"} {
-		for _, projectHarness := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/harness=%t", source, projectHarness), func(t *testing.T) {
-				armContractRun(t, source, projectHarness)
-			})
-		}
-	}
-}
-
-func armContractRun(t *testing.T, source string, projectHarness bool) {
-	s, p := skillRunSpec(t, "reviewer", response(call("skill", `{"name":"check"}`)), response(roleEnd("reviewer")))
-	s.ArmContracts, s.ProjectContracts = t.TempDir(), t.TempDir()
-	s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
-	s.TheoraRules = true
-	putSkillText(t, s.HarnessContract, "Theora harness")
-	putSkillText(t, filepath.Join(s.ArmContracts, "AGENTS.md"), "Arm harness must not enter")
-	if source == "arm" {
-		putSkillText(t, filepath.Join(s.ArmContracts, "roles", "reviewer", "tools.md"), "Arm tools must not enter")
-	}
-	harness := "Theora harness"
-	if projectHarness {
-		putSkillText(t, filepath.Join(s.ProjectContracts, "AGENTS.md"), "Project harness")
-		harness += "\n\n# Project rules (.theora/AGENTS.md)\n\nProject harness"
-	}
-	selected := map[string]string{"arm": s.ArmContracts, "project": s.ProjectContracts, "theora": s.RoleContracts}[source]
-	contract := strings.Repeat(source+" role contract. ", 300)
-	for _, entry := range []struct{ dir, name string }{
-		{filepath.Join(s.RoleContracts, "reviewer"), "theora"},
-		{filepath.Join(s.ProjectContracts, "roles", "reviewer"), "project"},
-		{filepath.Join(s.ArmContracts, "roles", "reviewer"), "arm"},
-	} {
-		putSkillText(t, filepath.Join(entry.dir, "agent.md"), strings.Repeat(entry.name+" role contract. ", 300))
-		putSkillText(t, filepath.Join(entry.dir, "skills", "check.md"), skillFileText("Check", entry.name+" skill body"))
-		if entry.name == source {
-			break
-		}
-	}
-	path, origin, root, err := s.ContractPath(filepath.Join("roles", "reviewer"))
-	if err != nil || path == "" || origin != source || root != selected {
-		t.Fatalf("selected path=%s source=%s root=%s err=%v", path, origin, root, err)
-	}
-	if _, err := Run(t.Context(), s); err != nil {
-		t.Fatal(err)
-	}
-	text := p.requests[0].Instructions
-	if !strings.HasPrefix(text, repositoryInstructions+"\n\n"+harness+"\n\n"+contract) || !strings.Contains(text, sharedToolBlock("reviewer")) || strings.Contains(text, "Arm harness must not enter") || strings.Contains(text, "Arm tools must not enter") {
-		t.Fatalf("wrong contract assembly: %s", text)
-	}
-	if out := skillOutput(t, p.requests[1].Items, "skill"); out != source+" skill body" {
-		t.Fatalf("wrong selected skill body: %s", out)
-	}
-}
-
-func checkInvalidArmContracts(t *testing.T) {
-	for _, mode := range []string{"missing-agent", "agent-directory", "root-link", "short-agent", "skill-link"} {
-		t.Run(mode, func(t *testing.T) {
-			invalidArmContractRun(t, mode)
-		})
-	}
-}
-
-func invalidArmContractRun(t *testing.T, mode string) {
-	s, p := skillRunSpec(t, "reviewer", response(roleEnd("reviewer")))
-	s.ArmContracts = t.TempDir()
-	dir := filepath.Join(s.ArmContracts, "roles", "reviewer")
-	putSkillText(t, filepath.Join(dir, "agent.md"), s.Instructions)
-	putSkillText(t, filepath.Join(s.RoleContracts, "reviewer", "skills", "check.md"), skillFileText("Check", "Must not mix"))
-	switch mode {
-	case "missing-agent", "agent-directory":
-		if err := os.Remove(filepath.Join(dir, "agent.md")); err != nil {
-			t.Fatal(err)
-		}
-		if mode == "agent-directory" {
-			if err := os.Mkdir(filepath.Join(dir, "agent.md"), 0700); err != nil {
-				t.Fatal(err)
-			}
-		}
-	case "root-link":
-		link := filepath.Join(t.TempDir(), "contracts")
-		toolDirectoryLink(t, s.ArmContracts, link)
-		s.ArmContracts = link
-	case "short-agent":
-		putSkillText(t, filepath.Join(dir, "agent.md"), "short")
-	case "skill-link":
-		toolDirectoryLink(t, filepath.Join(s.RoleContracts, "reviewer", "skills"), filepath.Join(dir, "skills"))
-	}
-	_, err := Run(t.Context(), s)
-	if mode == "skill-link" {
-		if err != nil || len(p.requests) != 1 || strings.Contains(p.requests[0].Instructions, "# Skills") {
-			t.Fatalf("invalid skill followed: err=%v requests=%d", err, len(p.requests))
-		}
-	} else if err == nil || len(p.requests) != 0 {
-		t.Fatalf("invalid arm started: err=%v requests=%d", err, len(p.requests))
-	}
-}
-
-func checkSubmitDigestEndsRun(t *testing.T) {
-	t.Parallel()
-	s, p := testSpec(t, response(call("submit_cards", `{"cards":[]}`), call("read_file", `{"path":"bad"}`)), response(call("submit_digest", `{"content":"<!-- theora-lessons through=20 -->\n# Lessons\nNew digest\n"}`), call("write_file", `{"path":"bad","content":"bad"}`)))
-	s.Role, s.Stage = "retro", "curate"
-	r, err := Run(context.Background(), s)
-	if err != nil || r.Kind != "submit_digest" || r.Digest == nil || !strings.Contains(r.Digest.Content, "through=20") || r.Submit != nil || len(p.requests) != 2 {
-		t.Fatalf("digest result: %+v %v", r, err)
-	}
-	for _, name := range []string{"submit_cards", "read_file"} {
-		if got := skillOutput(t, p.requests[1].Items, name); got != "unknown tool: "+name {
-			t.Fatalf("curate accepted %s: %s", name, got)
-		}
-	}
-	if len(p.requests[0].Tools) != 1 || p.requests[0].Tools[0].Name != "submit_digest" || strings.Contains(p.requests[0].Instructions, "End with submit (implementer)") {
-		t.Fatal("wrong digest tools or instructions")
-	}
-	if _, err := os.Stat(filepath.Join(s.Worktree, "bad")); !os.IsNotExist(err) {
-		t.Fatalf("executed trailing call: %v", err)
-	}
-}
-
-func checkRetroCardsValidation(t *testing.T) {
-	t.Parallel()
-	valid := Card{Title: "Waiting is visible", Problem: "Wait 12 minutes", Improvement: "Show pending answers", Effect: "Reduce waiting minutes", Proposal: "Task: show pending answers with tests", Evidence: []Evidence{{Metric: "wait", Value: 12.34}}}
-	values := map[string]float64{"wait": 12.34}
-	for name, change := range map[string]func(*Card){
-		"unknown metric": func(c *Card) { c.Evidence = []Evidence{{Metric: "absent", Value: 12.34}} },
-		"wrong value":    func(c *Card) { c.Evidence = []Evidence{{Metric: "wait", Value: 12.35}} },
-		"empty evidence": func(c *Card) { c.Evidence = []Evidence{} },
-		"long title":     func(c *Card) { c.Title = strings.Repeat("제", 81) },
-		"empty problem":  func(c *Card) { c.Problem = "" },
-		"long proposal":  func(c *Card) { c.Proposal = strings.Repeat("가", 6001) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			c := valid
-			change(&c)
-			s, p := testSpec(t, response(call("submit_cards", cardJSON(Cards{Cards: []Card{c}}))), response(call("submit_cards", cardJSON(Cards{Cards: []Card{valid}}))))
-			s.Role = "retro"
-			s.CheckCards = func(cards []Card) error { return ValidateCards(cards, values) }
-			r, err := Run(t.Context(), s)
-			if err != nil || r.Cards == nil || len(r.Cards.Cards) != 1 || len(p.requests) != 2 {
-				t.Fatalf("result %+v %v requests %d", r, err, len(p.requests))
-			}
-			out := p.requests[1].Items[len(p.requests[1].Items)-1].Output
-			if !strings.HasPrefix(out, "tool_error:") {
-				t.Fatalf("no validation error: %s", out)
-			}
-			tools := p.requests[0].Tools
-			if len(tools) != 4 || tools[3].Name != "submit_cards" {
-				t.Fatalf("tools %+v", tools)
-			}
-		})
-	}
-	if err := ValidateCards([]Card{valid, valid, valid, valid, valid, valid}, values); err == nil {
-		t.Fatal("accepted six")
-	}
-	s, p := testSpec(t, response(call("submit_digest", `{"content":"wrong stage"}`)), response(call("submit_cards", `{"cards":[]}`)))
-	s.Role = "retro"
-	s.CheckCards = func(cards []Card) error { return ValidateCards(cards, values) }
-	r, err := Run(t.Context(), s)
-	if err != nil || r.Cards == nil || len(r.Cards.Cards) != 0 || len(p.requests) != 2 {
-		t.Fatalf("empty %+v %v", r, err)
-	}
-	if got := skillOutput(t, p.requests[1].Items, "submit_digest"); got != "unknown tool: submit_digest" {
-		t.Fatal("retro accepted digest", got)
-	}
-	for _, name := range []string{"write_file", "edit_file", "delete_file", "run", "read_output", "submit", "reply"} {
-		if toolAvailable("retro", name) {
-			t.Fatalf("retro has %s", name)
-		}
-	}
-}
-
 func checkReviewerHasNoWriteOrRunTools(t *testing.T) {
 	t.Parallel()
 	spec := Spec{Role: "reviewer", Worktree: t.TempDir()}
@@ -481,10 +257,8 @@ func checkReviewerHasNoWriteOrRunTools(t *testing.T) {
 	}
 }
 
-func cardJSON(cards Cards) string { data, _ := json.Marshal(cards); return string(data) }
-
 func checkLookInputBoundary(t *testing.T) {
-	for _, role := range []string{"implementer", "reviewer", "cause", "designer", "retro"} {
+	for _, role := range []string{"implementer", "reviewer", "cause", "designer"} {
 		for _, enabled := range []bool{false, true} {
 			s := Spec{Role: role}
 			if enabled {
@@ -539,7 +313,6 @@ func checkLookImageLifetime(t *testing.T) {
 		{"implementer", "submit", `{"summary":"done","tests_run":[]}`},
 		{"reviewer", "submit_review", `{"verdict":"pass","summary":"done","findings":[],"prior":[]}`},
 		{"designer", "reply", `{"text":"done"}`},
-		{"retro", "submit_cards", `{"cards":[]}`},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
 			first := call("look", `{"path":"screen.png"}`)
@@ -547,7 +320,6 @@ func checkLookImageLifetime(t *testing.T) {
 			second.CallID = "look-again"
 			s, p := testSpec(t, response(first), response(second), response(call(tc.terminal, tc.args)))
 			s.Role = tc.role
-			s.CheckCards = func(cards []Card) error { return ValidateCards(cards, nil) }
 			s.Sink = func(string, json.RawMessage) error { return nil }
 			image := codex.Image{Mime: "image/png", Data: []byte("exact stored bytes")}
 			var seen []LookRequest

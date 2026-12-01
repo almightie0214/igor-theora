@@ -162,44 +162,6 @@ func checkParseMatchesLoad(t *testing.T) {
 	}
 }
 
-func checkSaveRetro(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "theora.json")
-	original := []byte(`{"roles": {"retro": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"no_progress_window":7}, "tools": {"run_idle_timeout":"45m"}}`)
-	if err := os.WriteFile(path, original, 0600); err != nil {
-		t.Fatal(err)
-	}
-	revision := rolesRevision(original)
-	var before map[string]json.RawMessage
-	if err := json.Unmarshal(original, &before); err != nil {
-		t.Fatal(err)
-	}
-	for _, every := range []string{"off", "12h", "1d", "3d", "7d"} {
-		next, err := SaveRetro(path, Retro{Every: every, At: "18:35"}, revision)
-		if err != nil {
-			t.Fatal(every, err)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil || next != rolesRevision(data) {
-			t.Fatal(next, err)
-		}
-		var after map[string]json.RawMessage
-		if err := json.Unmarshal(data, &after); err != nil {
-			t.Fatal(err)
-		}
-		for key, raw := range before {
-			if !bytes.Equal(raw, after[key]) {
-				t.Fatal("other key changed", key)
-			}
-		}
-		cfg, err := Parse(path, assistantData(t, path))
-		if err != nil || cfg.Retro.Every != every || cfg.Retro.At != "18:35" || cfg.Limits.NoProgressWindow != 7 || cfg.Roles.Retro.Provider == "" {
-			t.Fatal(cfg, err)
-		}
-		revision = next
-	}
-}
-
 const listJSON = `[{"provider":"xai","model":"grok-4.7","effort":"high"},{"provider":"codex","model":"gpt-6.1-sol","effort":"low","service_tier":"default"},{"provider":"claude","model":"claude-opus-next","effort":"high"}]`
 
 func checkAmbiguousTopLevelKeys(t *testing.T) {
@@ -213,10 +175,7 @@ func checkAmbiguousTopLevelKeys(t *testing.T) {
 				name string
 				save func(string, Config, string) error
 			}{
-				{"retro", func(path string, _ Config, revision string) error {
-					_, err := SaveRetro(path, Retro{Every: "off", At: "18:35"}, revision)
-					return err
-				}},
+
 				{"models", func(path string, _ Config, revision string) error {
 					_, err := SaveShownModels(path, Models{Shown: []string{"codex:new"}}, revision)
 					return err
@@ -257,14 +216,14 @@ func rolesFile(t *testing.T, text string) (string, Config, string) {
 }
 
 func checkSaveRoleKeepsOtherKeys(t *testing.T) {
-	text := `{"project": { "branch" : "main" }, "limits": {"no_progress_window" : 7}, "tools": { "run_idle_timeout": "45m" }, "roles": {"implementer":{"provider":"codex","model":"custom","effort":"high"}, "reviewer": { "provider":"codex", "model":"gpt-6.1-sol", "effort" : "low" }, "retro": {"provider":"codex","model":"custom","effort":"high"}}}`
+	text := `{"project": { "branch" : "main" }, "limits": {"no_progress_window" : 7}, "tools": { "run_idle_timeout": "45m" }, "roles": {"implementer":{"provider":"codex","model":"custom","effort":"high"}, "reviewer": { "provider":"codex", "model":"gpt-6.1-sol", "effort" : "low" }, "librarian": {"provider":"codex","model":"custom","effort":"high"}}}`
 	path, cfg, _ := rolesFile(t, text)
-	for _, name := range []string{"implementer", "retro"} {
+	for _, name := range []string{"implementer", "librarian"} {
 		before := cfg.Roles.Implementer.Entries()
 		next := append([]Role{}, before...)
 		next[0].Effort = "max"
-		if name == "retro" {
-			before = cfg.Roles.Retro.Entries()
+		if name == "librarian" {
+			before = cfg.Roles.Librarian.Entries()
 			next = []Role{}
 		}
 		prior := rolesRevision(assistantData(t, path))
@@ -284,7 +243,7 @@ func checkSaveRoleKeepsOtherKeys(t *testing.T) {
 		}
 		_ = json.Unmarshal(old["roles"], &old)
 		_ = json.Unmarshal(after["roles"], &after)
-		if !bytes.Equal(old["reviewer"], after["reviewer"]) || after["maestro"] != nil || after["designer"] != nil || (name == "retro" && after["retro"] != nil) || bytes.Contains(data, []byte("tick_interval")) || revision != rolesRevision(data) {
+		if !bytes.Equal(old["reviewer"], after["reviewer"]) || after["maestro"] != nil || after["designer"] != nil || (name == "librarian" && after["librarian"] != nil) || bytes.Contains(data, []byte("tick_interval")) || revision != rolesRevision(data) {
 			t.Fatalf("other role or revision changed: %s", data)
 		}
 		cfg.Roles.Implementer.Effort = "max"

@@ -9,7 +9,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Comparison selection is only comparison rows, and a comparison stop pauses running arms like any Task.
 func (e *Engine) readExecution(ctx context.Context) error {
 	_, err := e.deps.Store.ExecutionControl(ctx)
 	if err != nil {
@@ -60,22 +59,14 @@ func (e *Engine) readExecution(ctx context.Context) error {
 	return nil
 }
 
-// Comparisons remain behind ordinary tasks and never borrow a project's Goal rank.
 func (c control) orderExecution(candidates []graph.TaskRef) []graph.TaskRef {
-	var project, comparisons []graph.TaskRef
-	for _, r := range candidates {
-		if r.Isolated {
-			comparisons = append(comparisons, r)
-		} else {
-			project = append(project, r)
-		}
-	}
-	sort.SliceStable(project, func(i, j int) bool {
-		x, y := project[i].GoalID+"/"+project[i].ID, project[j].GoalID+"/"+project[j].ID
+	ordered := append([]graph.TaskRef(nil), candidates...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		x, y := ordered[i].GoalID+"/"+ordered[i].ID, ordered[j].GoalID+"/"+ordered[j].ID
 		if c.priority[x] != c.priority[y] {
 			return c.priority[x] > 0 && (c.priority[y] == 0 || c.priority[x] < c.priority[y])
 		}
-		a, b := taskKey{project[i].GoalID, project[i].ID}, taskKey{project[j].GoalID, project[j].ID}
+		a, b := taskKey{ordered[i].GoalID, ordered[i].ID}, taskKey{ordered[j].GoalID, ordered[j].ID}
 		if c.continued[a] != c.continued[b] {
 			return c.continued[a]
 		}
@@ -87,7 +78,6 @@ func (c control) orderExecution(candidates []graph.TaskRef) []graph.TaskRef {
 		}
 		return c.seq[a] < c.seq[b]
 	})
-	ordered := append(project, comparisons...)
 	sort.SliceStable(ordered, func(i, j int) bool {
 		a := c.answers[taskKey{ordered[i].GoalID, ordered[i].ID}]
 		b := c.answers[taskKey{ordered[j].GoalID, ordered[j].ID}]
@@ -102,8 +92,7 @@ func (e *Engine) executionReady(tasks []graph.Task, edges []graph.Edge) []graph.
 		if task.Status == graph.Paused && task.PauseReason == graph.AnswerWait && e.ctl.answers[taskKey{task.GoalID, task.ID}] == 0 {
 			continue
 		}
-		// Keep every ready comparison peer visible; filtering here would make a partially selected pair look complete.
-		if task.Compare != "" || e.ctl.scope[taskKey{task.GoalID, task.ID}] {
+		if e.ctl.scope[taskKey{task.GoalID, task.ID}] {
 			selected = append(selected, ref(task))
 		}
 	}
@@ -114,22 +103,6 @@ func (e *Engine) executionReady(tasks []graph.Task, edges []graph.Edge) []graph.
 func (e *Engine) executionSelected(ctx context.Context, r graph.TaskRef) (bool, error) {
 	state, err := e.deps.Store.TaskExecution(ctx, r)
 	return state.Selected, err
-}
-
-// Generation brackets make the row reads one selection; movement holds the group for the next tick, with no retry.
-func (e *Engine) executionGroup(ctx context.Context, group []graph.TaskRef) (bool, error) {
-	before, err := e.deps.Store.ExecutionControl(ctx)
-	if err != nil {
-		return false, err
-	}
-	for _, r := range group {
-		selected, err := e.executionSelected(ctx, r)
-		if err != nil || !selected {
-			return false, err
-		}
-	}
-	after, err := e.deps.Store.ExecutionControl(ctx)
-	return err == nil && before.Generation == after.Generation, err
 }
 
 func (e *Engine) startPaused(ctx context.Context, task graph.Task) error {

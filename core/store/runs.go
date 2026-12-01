@@ -53,8 +53,8 @@ func checkRunStage(run Run) error {
 	if run.Stage == "advisor" {
 		return fmt.Errorf("advisor requires StartAdvisor to pin source")
 	}
-	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"curate": true, "design": true, "retro": true, "design_review": true, "wiki": true}[run.Stage]) || run.Round < 0 {
-		return fmt.Errorf("start run requires positive attempt (curate, design, retro, design_review and wiki may use zero) and nonnegative round")
+	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"design": true, "design_review": true, "wiki": true}[run.Stage]) || run.Round < 0 {
+		return fmt.Errorf("start run requires positive attempt (design, design_review and wiki may use zero) and nonnegative round")
 	}
 	return nil
 }
@@ -163,35 +163,6 @@ func (s *Store) RunningStageRuns(ctx context.Context, stage string) ([]Run, erro
 	return s.runs(ctx, "stage=? AND status='running' AND goal_id NOT IN "+reservedGoals, stage)
 }
 
-type CurateRun struct {
-	ID           int64
-	Status, Note string
-}
-
-// Only the first material/through note describes a curate run's starting position.
-func (s *Store) CurateHistory(ctx context.Context) ([]CurateRun, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.id,r.status,COALESCE((SELECT e.payload FROM events e
-	 WHERE e.run_id=r.id AND e.kind='note' AND CASE WHEN json_valid(e.payload) THEN
-	 COALESCE(json_type(e.payload,'$.material'),'null') IN ('text','null') AND
-	 COALESCE(json_type(e.payload,'$.through'),'null') IN ('integer','null') AND
-	 (COALESCE(json_extract(e.payload,'$.material'),'')<>'' OR COALESCE(json_extract(e.payload,'$.through'),0)<>0)
-	 ELSE 0 END ORDER BY e.seq LIMIT 1),'')
-	 FROM runs r WHERE r.stage='curate' AND r.goal_id NOT IN `+reservedGoals+` ORDER BY r.id DESC`)
-	if err != nil {
-		return nil, fmt.Errorf("query curate history: %w", err)
-	}
-	defer rows.Close()
-	var runs []CurateRun
-	for rows.Next() {
-		var run CurateRun
-		if err := rows.Scan(&run.ID, &run.Status, &run.Note); err != nil {
-			return nil, fmt.Errorf("read curate history: %w", err)
-		}
-		runs = append(runs, run)
-	}
-	return runs, rows.Err()
-}
-
 func (s *Store) Runs(ctx context.Context, ref graph.TaskRef, attempt *int) ([]Run, error) {
 	if attempt == nil {
 		return s.runs(ctx, "goal_id=? AND task_id=?", ref.GoalID, ref.ID)
@@ -208,9 +179,6 @@ func (s *Store) Runs(ctx context.Context, ref graph.TaskRef, attempt *int) ([]Ru
 	}
 	start, onlyInterrupted := 0, true
 	for i, run := range runs {
-		if run.Stage == "grade" {
-			continue
-		}
 		if run.Stage == "prepare" && !onlyInterrupted {
 			start, onlyInterrupted = i, true
 		}

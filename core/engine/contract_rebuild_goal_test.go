@@ -250,7 +250,7 @@ func caseRebuildGoalBoundary(t *testing.T) {
 }
 
 func caseRebuildCompletionOrder(t *testing.T) {
-	for _, order := range []string{"docs before code", "code before docs", "code before review", "comparison candidate", "comparison on main"} {
+	for _, order := range []string{"docs before code", "code before docs", "code before review"} {
 		t.Run(order, parallelFixtureBubble(func(t *testing.T) {
 
 			f, s := newGoalBuild(t, twoReviewTasks())
@@ -276,24 +276,9 @@ func caseRebuildCompletionOrder(t *testing.T) {
 				finishBuildTask(f, docsGoal, dtasks[0].ID, docs)
 				finishBuildTask(f, docsGoal, dtasks[1].ID, docs)
 			}
-			candidate := ""
-			if order == "comparison candidate" {
-				candidate = f.commit(map[string]string{"core/arm.go": "unmerged candidate\n"})
-				f.resetHead(f.base)
-			}
 			head := f.commit(map[string]string{"core/change.go": "intermediate source\n"})
 			f.moveMain(head)
 			finishBuildTask(f, "G-1", "T-1", head)
-			if order == "comparison candidate" || order == "comparison on main" {
-				if candidate == "" {
-					candidate = head
-				}
-				cg, ctasks, err := f.db.RegisterGoal(f.ctx, graph.Goal{Title: "compared", Spec: "Admission", Compare: true}, []graph.Task{{Title: "arm", Spec: "Implement arm", Status: graph.Pending, Touches: []string{"core/"}, Compare: `{}`}}, nil)
-				if err != nil {
-					t.Fatal(err)
-				}
-				finishBuildTask(f, cg.ID, ctasks[0].ID, candidate)
-			}
 			f.tick()
 			assertNoGoalBuild(f)
 			if order != "code before docs" && order != "code before review" {

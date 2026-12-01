@@ -110,14 +110,6 @@ func casePrefixOutputs(t *testing.T) {
 			t.Fatal(code, out, stderr)
 		}
 	})
-	t.Run("attempts", func(t *testing.T) {
-		_, project, s := prefixProject(t)
-		seedRetroAttempt(t, s)
-		code, out, stderr := invoke(t, project, "retro", "attempts")
-		if code != 0 || stderr != "" || !strings.HasPrefix(strings.Split(strings.TrimSpace(out), "\n")[1], "IT-1/T-1 ") {
-			t.Fatal(code, out, stderr)
-		}
-	})
 	for _, mode := range []string{"unregistered", "invalid"} {
 		t.Run(mode, func(t *testing.T) {
 			path, project, s := prefixProject(t)

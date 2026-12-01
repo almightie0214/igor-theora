@@ -154,7 +154,7 @@ func checkGoalCloseAllowsDoneRun(t *testing.T) {
 	s := newClosePausedStore(t)
 	ctx := t.Context()
 	at := time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
-	id, err := s.StartRun(ctx, Run{GoalID: "G-1", TaskID: "T-5", Attempt: 1, Stage: "grade", StartedAt: at})
+	id, err := s.StartRun(ctx, Run{GoalID: "G-1", TaskID: "T-5", Attempt: 1, Stage: "wiki", StartedAt: at})
 	if err != nil {
 		t.Fatal(err)
 	}

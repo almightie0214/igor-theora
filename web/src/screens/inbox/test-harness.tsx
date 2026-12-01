@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { applyLanguage } from '../../app/language';
 import { CurrentProjectContext } from '../../app/navigation';
@@ -32,17 +32,4 @@ export function fixture(a: readonly Notice[] = [], b: readonly Notice[] = [], ho
     call: (path: string) => requests.calls.find(call => call.path === path)!,
   };
 }
-export async function openRetro(f: ReturnType<typeof fixture>, settings: object, project = 'Beta') {
-  await f.user.click(await screen.findByRole('button', { name: new RegExp(`${project} 자가개선`) }));
-  await waitFor(() => { if (!f.call('/api/settings')) throw new Error('settings not requested'); });
-  await act(async () => f.call('/api/settings').reply(settings));
-  return screen.getByRole('dialog', { name: '설계 상담 시작' });
-}
-export const retro: Notice = { kind: 'retro', key: 'retro', id: 'same-card', title: 'Card', text: 'Description' };
-export const settings = {
-  roles: { reviewer: [{ provider: 'codex', model: 'A', effort: 'xhigh', service_tier: 'priority', context_tokens: 99999 }],
-    implementer: [{ provider: 'claude', model: 'B', effort: 'xhigh' }] },
-  models_shown: ['claude:B', 'claude:C'], models: { codex: [{ id: 'A', reasoning_efforts: ['low', 'high', 'xhigh'] }],
-    claude: [{ id: 'B', reasoning_efforts: ['low', 'high'] }, { id: 'C', reasoning_efforts: ['low', 'high'] }] },
-};
 export const body = (call: Requests['calls'][number]) => JSON.parse(String(call.init.body));

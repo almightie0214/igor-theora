@@ -33,11 +33,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	definition, gateErr := e.loadGate(ctx, a.base)
 	a.packet.GateAbsent = errors.Is(gateErr, gitops.ErrFileNotFound)
 	a.packet.GateCommands = definition.CommandArgvs()
-	base := a.packetBase
-	if base == "" {
-		base = a.base
-	}
-	if err := e.selectionPacket(ctx, a, base); err != nil {
+	if err := e.selectionPacket(ctx, a); err != nil {
 		return err
 	}
 	edges, err := e.deps.Store.Edges(ctx, a.task.GoalID)
@@ -64,17 +60,12 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	return e.goalFixInput(ctx, a)
 }
 
-func (e *Engine) selectionPacket(ctx context.Context, a *attemptState, base string) error {
-	a.lessons = ""
-	if curatorTask(a.task.GoalID) {
-		return nil
-	}
+func (e *Engine) selectionPacket(ctx context.Context, a *attemptState) error {
 	if a.stage == "prepare" && a.runID != 0 {
 		if err := e.prepareJudgeInput(ctx, a); err != nil {
 			return err
 		}
 	}
-	a.lessons = e.readLessons(ctx, a, base)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -115,9 +106,8 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		spec.MCPServers, spec.MCPInvalid = e.runMCPServers()
 		spec.MCPScope = agent.MCPScope{Worktree: a.worktree, Required: "{worktree}", ReadOnly: true}
 	}
-	writer := role == "implementer" || a.stage == "curate"
+	writer := role == "implementer"
 	if role == "reviewer" {
-		spec.Lessons = e.reviewerLessons(ctx, a)
 		spec.DiffBases = a.diffBases
 		if a.stage != "design_review" {
 			spec.ReviewScope = reviewScope(a.task.Allowed, a.reviewFiles)
@@ -132,7 +122,6 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 			e.bindRunChecks(&spec, a.task, a.worktree, a.base, a.runID, a.runID, false)
 			e.bindDecision(&spec, a, a.runID, false)
 			e.bindLanes(&spec, a, s)
-			spec.Lessons = a.lessons
 			fillAllowed(&spec, a.task.Allowed)
 			spec.SubmitNotice = func(ctx context.Context, submit agent.Submit) (string, error) { return e.submitNotice(ctx, a, submit) }
 			implementGoalEvidence(a, &spec)
@@ -170,7 +159,7 @@ func reviewScope(allowed, files []string) func(string) (bool, error) {
 
 func agentModel(s Settings, role string) Role {
 	model := s.Roles.Implementer
-	if selected, ok := (map[string]Role{"advisor": s.Roles.Reviewer, "cause": s.Roles.Reviewer, "reviewer": s.Roles.Reviewer, "retro": s.Roles.Retro, "librarian": s.Roles.Librarian})[role]; ok {
+	if selected, ok := (map[string]Role{"advisor": s.Roles.Reviewer, "cause": s.Roles.Reviewer, "reviewer": s.Roles.Reviewer, "librarian": s.Roles.Librarian})[role]; ok {
 		model = selected
 	}
 	return model
@@ -211,7 +200,7 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 		return nil
 	}
 	e.recordRunTree(ctx, a)
-	result, err := e.agent(ctx, a, implementRole(a.task.GoalID))
+	result, err := e.agent(ctx, a, "implementer")
 	return e.finishImplement(ctx, a, result, err)
 }
 

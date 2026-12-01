@@ -147,14 +147,7 @@ func (s *Store) SetExecutionAutoStart(ctx context.Context, enabled bool, expecte
 
 // insertTask already holds the writer lock; never expand to prerequisites or existing Tasks, including a selected Goal review's new inputs.
 func selectRegisteredTask(ctx context.Context, tx *sql.Tx, task graph.Task) error {
-	if task.Compare != "" || ReservedGoal(task.GoalID) {
-		return nil
-	}
-	var compare bool
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT compare FROM goals WHERE id=?),0)`, task.GoalID).Scan(&compare); err != nil {
-		return fmt.Errorf("read registration compare flag: %w", err)
-	}
-	if compare {
+	if ReservedGoal(task.GoalID) {
 		return nil
 	}
 	var enabled bool
@@ -174,33 +167,6 @@ func selectRegisteredTask(ctx context.Context, tx *sql.Tx, task graph.Task) erro
 		return fmt.Errorf("select registered task: %w", err)
 	}
 	return nil
-}
-
-const compareUnfinished = `goal_id=? AND compare<>'' AND status<>'done'
-	AND NOT (status='blocked' AND substr(COALESCE(blocked_reason,''),1,8)='closed: ')`
-
-func selectCompareGoal(ctx context.Context, tx *sql.Tx, goal string, stopped, changed bool) (bool, error) {
-	var mismatch bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE `+compareUnfinished+` AND execution_selected<>?)`, goal, !stopped).Scan(&mismatch); err != nil {
-		return false, fmt.Errorf("check comparison selection: %w", err)
-	}
-	if !changed && !mismatch {
-		return false, nil
-	}
-	var generation int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&generation); err != nil {
-		return false, fmt.Errorf("read comparison generation: %w", err)
-	}
-	if _, err := lockExecutionRequest(ctx, tx, generation); err != nil {
-		return false, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET execution_selected=?,command_generation=? WHERE `+compareUnfinished, !stopped, generation+1, goal); err != nil {
-		return false, fmt.Errorf("write comparison selection: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, "UPDATE run_control SET command_generation=? WHERE id=1", generation+1); err != nil {
-		return false, fmt.Errorf("write comparison generation: %w", err)
-	}
-	return true, nil
 }
 
 func lockExecutionRequest(ctx context.Context, tx *sql.Tx, expected int64) (int64, error) {
@@ -234,7 +200,7 @@ func clearReopenedSelection(ctx context.Context, tx *sql.Tx, task graph.Task) er
 }
 
 func executionSnapshot(ctx context.Context, tx *sql.Tx) ([]graph.Task, []graph.Edge, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE compare='' AND goal_id IN (SELECT id FROM goals WHERE compare=0 AND id NOT IN "+reservedGoals+") ORDER BY seq,goal_id,id")
+	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id IN (SELECT id FROM goals WHERE id NOT IN "+reservedGoals+") ORDER BY seq,goal_id,id")
 	if err != nil {
 		return nil, nil, fmt.Errorf("query execution tasks: %w", err)
 	}

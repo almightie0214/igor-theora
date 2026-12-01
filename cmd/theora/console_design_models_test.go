@@ -154,9 +154,9 @@ func checkDesignReviewerStart(t *testing.T) {
 			if len(turns) != 1 || turns[0].Model != room.Model || !reflect.DeepEqual(model, initial) {
 				t.Fatal(room, turns, model, initial)
 			}
-			// Retro's start payload carries the target without a context window.
+			// A start payload carries the target without a context window.
 			delete(initial, "context_tokens")
-			body, err := json.Marshal(map[string]any{"chat": 0, "text": "retro start", "model": initial})
+			body, err := json.Marshal(map[string]any{"chat": 0, "text": "new chat", "model": initial})
 			designOK(t, err)
 			designStatus(t, consolePost(h, "/design/send", string(body)), 200, "")
 			if saved == "missing" {

@@ -33,8 +33,6 @@ func TestDesignRegistrationStart(t *testing.T) {
 		{name: "UpdateRefused", route: "ready", change: "refused"},
 		{name: "GenerationFull", route: "review", change: "generation", failure: ErrExecutionSequenceFull},
 		{name: "OrderFull", route: "ready", change: "order", cross: true, failure: ErrExecutionSequenceFull},
-		{name: "ReservedPredecessorReady", route: "ready", change: "reserved-dep", cross: true, selected: []string{"G-1/T-1", "G-1/T-2", "G-3/T-7", "G-3/T-8", "G-3/T-9"}},
-		{name: "ReservedPredecessorReview", route: "review", change: "reserved-dep", cross: true, selected: []string{"G-1/T-1", "G-1/T-2", "G-3/T-7", "G-3/T-8", "G-3/T-9"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkDesignStart(t, tc) })
 	}
@@ -85,9 +83,6 @@ func designStartCard(goal, title, change string, cross bool) string {
 	deps := `[]`
 	if cross {
 		deps = `["G-1/T-2","G-1/T-3"]`
-	}
-	if change == "reserved-dep" {
-		deps = `["G-1/T-2","G-1/T-3","G-2/T-6"]`
 	}
 	firstTitle := "One"
 	if change == "refused" {
@@ -140,12 +135,6 @@ func prepareDesignStart(t *testing.T, s *Store, tc designStartCase) (string, str
 		_, err = s.db.Exec(`UPDATE goals SET first_request_order=? WHERE id='G-1'`, int64(math.MaxInt64))
 		designError(t, err, nil)
 	}
-	if tc.change == "reserved-dep" {
-		if err := s.AddGoal(context.Background(), graph.Goal{Title: "Compare", Compare: true}, []graph.Task{{Title: "One", Status: graph.ReadyStatus}}, nil); err != nil {
-			t.Fatal(err)
-		}
-		goal = "G-3"
-	}
 	return goal, designStartCard(goal, "Registered", tc.change, tc.cross)
 }
 
@@ -197,9 +186,6 @@ func checkDesignStart(t *testing.T, tc designStartCase) {
 	}
 	after := readDesignStartState(t, s)
 	checkDesignStartRows(t, tc, before, after, goal)
-	if tc.change == "reserved-dep" {
-		checkDesignStartReservedTarget(t, s, after)
-	}
 	if tc.route == "ready" {
 		want := fmt.Sprintf("Goal %s를 등록했습니다. [Goal 확인](/projects).", goal)
 		if wantStarted {
@@ -213,30 +199,12 @@ func checkDesignStart(t *testing.T, tc designStartCase) {
 		firstTask := "T-1"
 		if tc.cross {
 			firstTask = "T-6"
-			if tc.change == "reserved-dep" {
-				firstTask = "T-7"
-			}
 		}
 		_, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "task", Action: "stop", Target: goal + "/" + firstTask, ExpectedGeneration: before.Generation})
 		designError(t, err, ErrExecutionGeneration)
 		if got := readDesignStartState(t, s); !reflect.DeepEqual(got, after) {
 			t.Fatalf("stale request changed DB: %+v", got)
 		}
-	}
-}
-
-func checkDesignStartReservedTarget(t *testing.T, s *Store, before designStartState) {
-	ctx := context.Background()
-	for _, request := range []ExecutionRequest{
-		{Scope: "task", Action: "start", Target: "G-2/T-6", ExpectedGeneration: before.Generation},
-		{Scope: "goal", Action: "start", Target: "G-2", ExpectedGeneration: before.Generation},
-	} {
-		designError(t, s.CheckExecution(ctx, request), graph.ErrExecutionTargetUnknown)
-		_, err := s.SelectExecution(ctx, request)
-		designError(t, err, graph.ErrExecutionTargetUnknown)
-	}
-	if after := readDesignStartState(t, s); !reflect.DeepEqual(after, before) {
-		t.Fatalf("reserved target changed DB: before=%+v after=%+v", before, after)
 	}
 }
 

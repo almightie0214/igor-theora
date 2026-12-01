@@ -26,7 +26,6 @@ func TestRoleConfiguration(t *testing.T) {
 	testHome(t)
 	t.Run("account availability", roleAccounts)
 	t.Run("account files", roleAccountFiles)
-	t.Run("comparison arms without accounts", roleCompareAccounts)
 	for _, raw := range []string{
 		`{}`,
 		`{"roles":{"librarian":[{"provider":"hive","model":"wiki-model","effort":"high"},{"provider":"codex","model":"gpt-6.1-sol","effort":"low"}]}}`,
@@ -120,39 +119,6 @@ func roleAccountFiles(t *testing.T) {
 				t.Fatal("setup check changed request state", p.state)
 			}
 		})
-	}
-}
-
-func roleCompareAccounts(t *testing.T) {
-	testHome(t)
-	_, s, cfg := compareFixture(t)
-	var plan map[string]any
-	designOK(t, json.Unmarshal(comparePlanJSON("accountless", "a", "b"), &plan))
-	cfg.Roles.Reviewer = config.Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}
-	plan["grader"] = []config.Role{{Provider: "xai", Model: "grok-4.7", Effort: "high"}}
-	plan["arms"] = map[string]any{
-		"a": map[string]any{"implementer": []config.Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}}},
-		"b": map[string]any{"implementer": []config.Role{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}}},
-	}
-	catalog := func(role config.Role) (map[string]map[string]int, error) {
-		return runRoleCatalog(context.Background(), config.Roles{Implementer: role}, config.Models{}, failedCatalog, quietLogger())
-	}
-	code, err := addCompare(context.Background(), s, mustJSON(t, plan), cfg, &bytes.Buffer{}, "127.0.0.1:0", catalog, quietLogger())
-	if code != 0 || err != nil {
-		t.Fatal("accountless comparison failed", code, err)
-	}
-	tasks, err := s.Tasks(context.Background(), "G-2")
-	designOK(t, err)
-	if len(tasks) != 4 {
-		t.Fatal("comparison dropped accountless arms", tasks)
-	}
-	for _, task := range tasks {
-		var meta compareTaskMeta
-		designOK(t, json.Unmarshal([]byte(task.Compare), &meta))
-		want := map[string]string{"a": "claude-opus-5-5", "b": "gpt-6.1-sol"}[meta.Arm]
-		if meta.Role.Model != want || meta.Role.ContextTokens == 0 || meta.Reviewer.Model != "gpt-6.1-sol" || meta.Grader.Model != "grok-4.7" {
-			t.Fatal("comparison did not freeze accountless models", meta)
-		}
 	}
 }
 
