@@ -214,3 +214,30 @@ it('uses effective container-clamped width for ARIA, keyboard steps, and pointer
     globalThis.ResizeObserver = originalObserver;
   }
 });
+
+it.each([1050, 1150])('shows only the chat at %ipx while there is no progress pane, then splits without remounting it', async width => {
+  const chat = <textarea aria-label="Compose" defaultValue="unsent draft" />;
+  const view = render(<ResponsivePanes pane="progress" chat={chat} />);
+  await resize(width);
+  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.queryByRole('separator')).toBeNull();
+  expect(screen.queryByRole('region', { name: '진행' })).toBeNull();
+  const compose = screen.getByRole('textbox', { name: 'Compose' });
+  expect(compose.closest('[hidden],[inert]')).toBeNull();
+  expect(compose.closest('.workspace-panes')!.hasAttribute('data-solo')).toBe(true);
+  await userEvent.setup().type(compose, '!');
+  view.rerender(<ResponsivePanes pane="chat" progress={<p>Draft</p>} chat={chat} />);
+  expect(screen.getByRole('textbox', { name: 'Compose' })).toBe(compose);
+  expect((compose as HTMLTextAreaElement).value).toBe('unsent draft!');
+  expect(screen.getByText('Draft').closest('.workspace-panes')!.hasAttribute('data-solo')).toBe(false);
+});
+
+it('puts a design chat first and its draft in the sized right panel', async () => {
+  render(<ResponsivePanes draftSide progress={<p>Draft</p>} chat={<p>Chat</p>} />);
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['대화', '초안']);
+  await resize(1150);
+  const chat = screen.getByRole('region', { name: '대화' }), draft = screen.getByRole('region', { name: '초안' });
+  const separator = screen.getByRole('separator', { name: '초안 칸 폭 조절' });
+  expect(chat.compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(separator.compareDocumentPosition(draft) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

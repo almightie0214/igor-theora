@@ -244,7 +244,7 @@ it('registers a ready revised draft from a Goal room reader using the same fresh
   expect((within(reopened).getByRole('button', { name: '등록' }) as HTMLButtonElement).disabled).toBe(true);
 });
 
-it('renders /design?project=A as one chat pane without draft or tabs across widths, then opens draft and chat keeping unsent text and attachment after first send', async () => {
+it('renders /design?project=A as one chat pane without draft or tabs across widths, then stays one chat pane keeping unsent text and attachment after first send (no draft yet)', async () => {
   history.replaceState({}, '', '/design?project=A');
   const f = screenFixture();
   f.chatDetails['A/12'] = {
@@ -288,10 +288,14 @@ it('renders /design?project=A as one chat pane without draft or tabs across widt
   await act(async () => { f.writes.calls[0].reply({ chat: 12, turn: 1 }); });
   await waitFor(() => expect(location.pathname).toBe('/design/12'));
 
-  const draftPane = await screen.findByRole('region', { name: '초안' });
-  expect(draftPane).toBeTruthy();
-  const visibleChat = screen.getByRole('region', { name: 'Goal 대화' });
-  expect(visibleChat.closest('.workspace-panes')).toBeTruthy();
+  // No draft yet: the started chat stays the only pane; the draft side panel waits for a saved draft.
+  const visibleChat = await waitFor(() => {
+    const chat = screen.getByRole('region', { name: 'Goal 대화' });
+    expect(chat.closest('.workspace-panes[data-solo]')).toBeTruthy();
+    return chat;
+  });
+  expect(screen.queryByRole('region', { name: '초안' })).toBeNull();
+  expect(screen.queryByRole('tablist')).toBeNull();
   const nextInput = within(visibleChat).getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
   await waitFor(() => expect(nextInput.value).toBe('이어 쓰던 글'));
   expect(within(visibleChat).getByRole('button', { name: 'note.txt 제거' })).toBeTruthy();

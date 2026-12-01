@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { t } from '../../app/language';
 import { useApi } from '../../data';
-import { SmallLabelButton } from '../../parts/controls';
+import { IconButton, SmallLabelButton } from '../../parts/controls';
 import { Callout } from '../../parts/surfaces';
 import {
   CopyDraftJsonButton, DraftReaderDialog, activeDrafts, resolveSelectedDraft,
@@ -70,7 +70,7 @@ function useReviewRequest(project: string, chatId: number | undefined, draft: Co
   }
   return { busy: entry.busy, disabled, error: entry.error, result: entry.result, submit: () => { void run(); } };
 }
-export function DraftPane({ target, detail }: { target?: Target; detail: ReadState<DesignDetail> }) {
+export function DraftPane({ target, detail, onClose }: { target?: Target; detail: ReadState<DesignDetail>; onClose?: () => void }) {
   const project = target?.project ?? '';
   const chatId = draftChatId(target, detail);
   const detailChatId = detail.data?.chat.id;
@@ -82,10 +82,10 @@ export function DraftPane({ target, detail }: { target?: Target; detail: ReadSta
   const review = useReviewRequest(project, detailChatId, draft, detail.fresh);
   const action = draft?.ready ? registration : review;
   return <section className="workspace-draft" aria-label={t('초안')}>
-    <h2>{t('초안')}</h2>
+    <header className="workspace-draft-head"><h2>{t('초안')}</h2>
+      {onClose && <IconButton size="small" icon="x" label={t('초안 닫기')} onPress={onClose} />}</header>
     {!target && <p>{t('Goal을 선택하세요')}</p>}
     <ReadFeedback detail={detail} />
-    {!draft && target && <p>{t('설계자가 초안을 저장하면 여기에 보입니다.')}</p>}
     <DraftSummary draft={draft} drafts={drafts} project={project} chatId={chatId} select={setSelected}
       disabled={action.disabled} busy={action.busy} send={action.submit} onCopyError={setCopyError} />
     <DraftNotices copyError={copyError} error={action.error} result={action.result} />

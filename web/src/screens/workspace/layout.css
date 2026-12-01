@@ -31,6 +31,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 1px var(--workspace-chat-width, 460px);
 }
+/* No open draft panel: the chat is the only pane, laid out like the new-chat page. */
+.workspace-panes[data-solo] > .workspace-pane { width: 100%; max-width: 760px; margin-inline: auto; }
 .workspace-pane-resizer {
   position: relative;
   z-index: 1;

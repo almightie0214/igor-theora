@@ -11,6 +11,7 @@ import type { ProjectPrefix } from '../board/model';
 import { WorkspaceDetail } from '../detail/WorkspaceDetail';
 import { ChatPane } from './ChatPane';
 import { composeKey } from '../chat/compose/actions';
+import { activeDrafts } from '../chat/contents';
 import { ComposeOwnerContext } from '../chat/compose/owner';
 import { useGoalTasks } from '../chat/useGoalTasks';
 import { DraftPane } from './DraftPane';
@@ -176,7 +177,12 @@ function WorkspaceArea(props: AreaProps) {
   const [replyRequest, setReplyRequest] = useState<{ id: number; questionSeq: number } | null>(null);
   const summary = item?.chat ?? areaChat(target, props.chats);
   const { boundChatId, bindChat, unbindChat, clearBound } = useGoalChatBinding(target, summary?.id);
-  const { pane, selectPane, progressDisplayed, chatDemand, goalTasks, detail, boundNotFound, attention, chat } = useAreaModel(props, summary, boundChatId);
+  const { pane, selectPane, demand, progressDisplayed, chatDemand, goalTasks, detail, boundNotFound, attention, chat } = useAreaModel(props, summary, boundChatId);
+  // A design chat is the page; its draft is a right side panel the reader opens and closes.
+  const [draftClosed, setDraftClosed] = useState(false);
+  const hasDraft = target.kind === 'chat' && activeDrafts(detail.data?.drafts).length > 0;
+  const chatOnly = target.kind === 'chat' && (!hasDraft || draftClosed);
+  const toggleDraft = () => { if (draftClosed) selectPane('progress'); setDraftClosed(!draftClosed); };
   useEffect(() => {
     if (boundNotFound && boundChatId !== undefined) clearBound(boundChatId);
   }, [boundNotFound, boundChatId, clearBound]);
@@ -186,14 +192,15 @@ function WorkspaceArea(props: AreaProps) {
   };
   const close = () => { navigate(href(target, address.project)); };
   const chatPane = <ChatPane target={target} chat={chat} attention={attention}
-    detail={detail} goalTasks={goalTasks} active={chatDemand}
-    replyRequest={replyRequest} onChatBound={bindChat} onChatUnbound={unbindChat} />;
+    detail={detail} goalTasks={goalTasks} active={chatOnly ? demand : chatDemand}
+    replyRequest={replyRequest} onChatBound={bindChat} onChatUnbound={unbindChat}
+    draftPanel={hasDraft ? { open: !draftClosed, toggle: toggleDraft } : undefined} />;
   if (target.kind === 'new') return <div className="workspace-new-chat">{chatPane}</div>;
   const progress = target.kind === 'goal'
     ? <WorkspaceDetail address={address} visible={progressDisplayed} onClose={close}>
       {lifecycle => <ProgressPane target={target} projects={props.projects} item={item} detail={detail.data} goalTasks={goalTasks!}
         active={lifecycle.progressDemand} onChat={replyInChat} />}
     </WorkspaceDetail>
-    : target.kind === 'notice' ? <Notices item={item} /> : <DraftPane target={target} detail={detail} />;
-  return <ResponsivePanes pane={pane} attention={attention} onPaneChange={selectPane} progress={progress} chat={chatPane} />;
+    : target.kind === 'notice' ? <Notices item={item} /> : chatOnly ? undefined : <DraftPane target={target} detail={detail} onClose={toggleDraft} />;
+  return <ResponsivePanes draftSide={target.kind === 'chat'} pane={pane} attention={attention} onPaneChange={selectPane} progress={progress} chat={chatPane} />;
 }

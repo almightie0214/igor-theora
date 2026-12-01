@@ -25,6 +25,8 @@ export type ChatPaneProps = {
   replyRequest?: ReplyRequest | null;
   onChatBound?: (target: Target, chatId: number) => void;
   onChatUnbound?: (target: Target, chatId: number) => void;
+  /** A design chat with a draft: the header bar toggles the draft side panel. */
+  draftPanel?: { open: boolean; toggle: () => void };
 };
 function newsFor(inbox: readonly InboxItem[] | undefined, project: string, goal: string | undefined, tasks: readonly Row[]) {
   return [...taskNews(tasks, project, goal), ...failureNews(inbox ?? [], project, goal)];
@@ -121,7 +123,7 @@ export function ChatPane(props: ChatPaneProps) {
     <ReplyFocus request={replyRequest} active={shown} />
     <section className="workspace-pane chat-pane" aria-label={t('Goal 대화')} aria-busy={detail.phase === 'loading' || detail.phase === 'refreshing'}>
       <ChatHeading chat={current} drafts={detail.data?.drafts} project={target?.project ?? ''}
-        attention={attention} showDraftTrigger={target?.kind === 'goal'} blank={target?.kind === 'new'} />
+        attention={attention} showDraftTrigger={target?.kind === 'goal'} blank={target?.kind === 'new'} draftPanel={props.draftPanel} />
       <ReadNotice detail={detail} /><GoalReadNotice goalTasks={goalTasks} />
       <ChatReading owner={owner} active={shown} scrollTarget={scrollTarget}>
         <EmptyChat target={target} chat={current} />

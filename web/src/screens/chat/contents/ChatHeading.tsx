@@ -7,6 +7,7 @@ import { useAddress, useNavigate } from '../../../app/navigation';
 import { useApi } from '../../../data';
 import { useProjectPrefix } from '../../../header/HeaderServices';
 import { HeaderBarPortal, HeaderNoticePortal } from '../../../header/HeaderTools';
+import { SmallLabelButton } from '../../../parts/controls';
 import { Callout } from '../../../parts/surfaces';
 import { useMedia } from '../../../shell/environment';
 import type { ClipboardWriter } from '../../chat-files';
@@ -67,6 +68,8 @@ export type ChatHeadingProps = {
   showDraftTrigger?: boolean;
   /** The new Goal chat before its first message. */
   blank?: boolean;
+  /** A design chat with a draft: opens and closes the draft side panel. */
+  draftPanel?: { open: boolean; toggle: () => void };
   writeText?: ClipboardWriter;
 };
 
@@ -178,7 +181,7 @@ function RoomDraftTrigger({ drafts, project, chatId, writeText }: {
 
 /** The chat pane has no heading of its own: its title (outside a Goal room), "답이 필요함", the draft reader and the
  * chat menu go to the page header bar. The chat group sits after the Goal pane's own controls (chat-bar-actions). */
-export function ChatHeading({ chat, drafts, project, attention, showDraftTrigger, blank, writeText }: ChatHeadingProps) {
+export function ChatHeading({ chat, drafts, project, attention, showDraftTrigger, blank, draftPanel, writeText }: ChatHeadingProps) {
   const phone = useMedia('(width < 689px)');
   const ctrl = useChatHeadingController({ chat, project });
   const prefix = useProjectPrefix(project);
@@ -193,6 +196,7 @@ export function ChatHeading({ chat, drafts, project, attention, showDraftTrigger
         {attention && <span role="status">{t('답이 필요함')}</span>}
         {showDraftTrigger && draftsActive.length > 0 && <RoomDraftTrigger drafts={draftsActive} project={project}
           chatId={chat?.id} writeText={writeText} />}
+        {draftPanel && <SmallLabelButton aria-pressed={draftPanel.open} onPress={draftPanel.toggle}>{t('초안')}</SmallLabelButton>}
         {chat && chat.id > 0 && <ChatActionsMenu chat={chat} title={title} goals={registeredDraftGoals(drafts)}
           project={project} listProject={ctrl.address.project} phone={phone} triggerRef={ctrl.triggerRef}
           compactBusy={ctrl.compactBusy} onAction={ctrl.handleAction} navigate={ctrl.navigate} />}
