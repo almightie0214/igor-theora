@@ -155,8 +155,8 @@ Docs (Korean): [Design](docs/core/DESIGN.md) · [Operator brief](docs/core/OPERA
 
 ## Lineage
 
-- [Auto Relay](https://github.com/almightie0214/Auto-Relay): queue, wave/member, worktree, review/fix, rotation, salvage, integration
-- [Igor-sir](https://github.com/almightie0214/igor-sir): direct provider protocol, durable conversation ledger, compaction, Tool authority and RPC boundaries
-- [Igor-Thrago](https://github.com/almightie0214/igor-thrago): Role routing, shared Tool model, UI, Task Graph, worktree, provenance
+- Auto Relay: queue, wave/member, worktree, review/fix, rotation, salvage, integration
+- Igor-sir: direct provider protocol, durable conversation ledger, compaction, Tool authority and RPC boundaries
+- Igor-Thrago: Role routing, shared Tool model, UI, Task Graph, worktree, provenance
 
 None of these are runtime dependencies or compatibility references. Igor Theora's current docs and code are the only authority.

@@ -155,8 +155,8 @@ Theora 자신은 자격을 홈의 자체 파일과 메모리에서만 다루고 
 
 ## 참고 계보
 
-- [Auto Relay](https://github.com/almightie0214/Auto-Relay): queue, wave/member, worktree, review/fix, rotation, salvage, integration
-- [Igor-sir](https://github.com/almightie0214/igor-sir): 직접 provider protocol, 지속 대화 기록, compaction, Tool 권한과 RPC 경계
-- [Igor-Thrago](https://github.com/almightie0214/igor-thrago): Role routing, 공용 Tool 모델, UI, Task Graph, worktree, provenance
+- Auto Relay: queue, wave/member, worktree, review/fix, rotation, salvage, integration
+- Igor-sir: 직접 provider protocol, 지속 대화 기록, compaction, Tool 권한과 RPC 경계
+- Igor-Thrago: Role routing, 공용 Tool 모델, UI, Task Graph, worktree, provenance
 
 이들은 runtime 의존성이나 호환 기준이 아니다. Igor Theora의 현재 문서와 구현만이 기준이다.

@@ -6,3 +6,4 @@
 !/cmd/theora/console/dist/.keep
 /core/codegraph/dist/*
 !/core/codegraph/dist/.keep
+/node_modules/
