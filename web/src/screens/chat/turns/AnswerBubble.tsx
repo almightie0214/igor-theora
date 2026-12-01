@@ -13,9 +13,14 @@ function AnswerBody({ turn, project }: { turn: TranscriptTurn; project: string }
   if (turn.error) return <p data-user="" className="chat-error-text">{t(turn.error)}</p>;
   if (turn.delivery === 'steered') return <p data-user="" className="chat-steered-text">{turn.answer}</p>;
   const content = turn.kind === 'review' ? reviewText(turn.answer ?? '') : (turn.answer ?? '');
-  return <div data-user="" className="chat-answer-body">
-    <ChatMarkdown text={content} project={project} />
-  </div>;
+  return <>
+    {turn.said?.map((text, index) => <div key={index} data-user="" className="chat-said">
+      <ChatMarkdown text={text} project={project} />
+    </div>)}
+    <div data-user="" className="chat-answer-body">
+      <ChatMarkdown text={content} project={project} />
+    </div>
+  </>;
 }
 
 export function AnswerBubble({ turn, chatId, project, scopeKey, projects, profile }: {

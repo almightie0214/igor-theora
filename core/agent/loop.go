@@ -36,6 +36,7 @@ type loop struct {
 	designRequests             int
 	responseCalls              int
 	stream                     *designStream
+	said                       []string
 	tainted                    bool
 	patternOnly                bool
 	trustedRead                bool
@@ -376,8 +377,9 @@ func (l *loop) finishTools() string {
 	return "종료 tool"
 }
 
-func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, error) {
+func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (done bool, err error) {
 	defer l.ruleMessage()
+	defer func() { l.keepSaid(items, done, err) }()
 	l.pauseCalls, l.responseCalls = false, 0
 	start := len(l.result.Conversation.Items) - len(items)
 	if done, err := l.chatBoundary(ctx); done || err != nil {

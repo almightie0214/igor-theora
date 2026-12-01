@@ -369,6 +369,9 @@ func designTurnRow(t store.DesignTurn, stopping bool) (consoleRow, error) {
 	}
 	row["accepts_choices"] = t.AcceptsChoices
 	row["forwardable"] = t.Answer != ""
+	if len(t.Said) != 0 {
+		row["said"] = t.Said
+	}
 	if len(t.Decision) != 0 {
 		row["decision"] = t.Decision
 	}

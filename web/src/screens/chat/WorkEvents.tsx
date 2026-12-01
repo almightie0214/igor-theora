@@ -60,8 +60,10 @@ export function useWorkCalls(runs: readonly LogRun[], project: string, active: b
     const usage = typeof event.usage === 'string' ? event.usage : '';
     const usageTitle = typeof event.usage_title === 'string' ? event.usage_title : '';
     const text = String(event.text ?? event.message ?? '');
+    // The model's own words are already on screen (said lines, thinking rows); its row keeps the usage.
+    const target = event.kind === 'model_response' ? '' : text;
     return {
-      key, name: String(event.label ?? event.kind ?? ''), target: text, ...eventState(event, run.events, run.open === true),
+      key, name: String(event.label ?? event.kind ?? ''), target, ...eventState(event, run.events, run.open === true),
       ...(usage ? { stats: <UsageSummary usage={usage} title={usageTitle} /> } : {}),
       resultDetail: <OpenSignal id={key} onOpen={mark}>
         <EventContent read={reads[key]} fallback={text} usageTitle={usageTitle} project={project} />

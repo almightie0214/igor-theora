@@ -155,7 +155,9 @@ func (s *designStream) append(event codex.StreamEvent) error {
 
 func (s *designStream) previewKind(event codex.StreamEvent) string {
 	switch event.Kind {
-	case "text", "summary":
+	case "text":
+		return "say" // written for the person; the console shows it outside the work record
+	case "summary":
 		return "commentary"
 	case "arguments":
 		if event.Name != "reply" {
@@ -192,7 +194,7 @@ func (s *designStream) publish(item *designStreamItem, event codex.StreamEvent) 
 }
 
 func (item *designStreamItem) preview(event codex.StreamEvent) (string, bool, bool) {
-	if item.kind == "commentary" && item.capped {
+	if item.kind != "reply" && item.capped {
 		return item.text, true, true
 	}
 	if event.Kind == "summary" && item.part != event.Part {
@@ -287,7 +289,7 @@ func (s *designStream) close(invalid bool) error {
 	}
 	for _, index := range s.order {
 		item := s.items[index]
-		if !invalid && item.ended && item.kind == "commentary" {
+		if !invalid && item.ended && item.kind != "reply" {
 			continue
 		}
 		if err := s.reset(item); err != nil {

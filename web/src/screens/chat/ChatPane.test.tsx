@@ -19,6 +19,26 @@ afterEach(() => {
   applyLanguage({ langCode: 'ko', languages: [], t: id => id });
 });
 
+it('shows what the designer said on the way above the answer, live and saved, and copies only the answer', async () => {
+  const f = readFixture(async () => Response.json({})), sources: ChatTestStream[] = [], user = userEvent.setup();
+  const create = (path: string) => { const source = new ChatTestStream(path); sources.push(source); return source; };
+  const chat = { id: 7, project: 'B', title: 'Room' };
+  const running = { id: 70, run_id: 700, delivery: 'running', created_at: '2026-01-01T00:00:00Z' };
+  const view = (turn: typeof running & { said?: string[]; answer?: string; answered_at?: string }) => <ChatStreamContext value={create}>
+    <ChatPane target={{ kind: 'chat', chat: 7, project: 'B' }} chat={chat} detail={ready({ chat, drafts: [], turns: [turn] })} active attention={false} />
+  </ChatStreamContext>;
+  const mounted = render(view(running), { wrapper: f.Wrapper });
+  act(() => sources[0].emit('snapshot', 1, { chat: 7, turn: 70, run: 700, items: [streamEvent(1, 'end', '카드를 읽습니다', 'say')] }));
+  const provisional = screen.getByRole('region', { name: '실시간 응답 · 미확정' });
+  expect(within(provisional).getByText('카드를 읽습니다').classList.contains('chat-said')).toBe(true);
+  expect(within(provisional).queryByRole('button', { name: '복사' })).toBeNull();
+  mounted.rerender(view({ ...running, delivery: 'done', said: ['카드를 읽습니다'], answer: '정리했습니다', answered_at: '2026-01-01T00:01:00Z' }));
+  const said = screen.getByText('카드를 읽습니다').closest('.chat-said'), answer = screen.getByText('정리했습니다');
+  expect(said && said.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '복사' }));
+  expect(await navigator.clipboard.readText()).toBe('정리했습니다');
+});
+
 it('keeps reply candidate identity/copy/focus across detail and SSE updates, separates commentary and provisional from saved content', async () => {
   const f = readFixture(async () => Response.json({})), sources: ChatTestStream[] = [], user = userEvent.setup();
   const create = (path: string) => { const source = new ChatTestStream(path); sources.push(source); return source; };

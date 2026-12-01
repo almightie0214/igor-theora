@@ -13,6 +13,8 @@ export type ChatTurn = {
   kind?: string;
   text?: string;
   answer?: string;
+  /** What the designer wrote on the way, before the answer; shown dimmed and left out of copy. */
+  said?: readonly string[];
   error?: string;
   delivery?: string;
   edit_version?: number;

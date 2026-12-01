@@ -75,6 +75,9 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* What the designer wrote on the way to the answer: read in order, dimmer than the answer. */
+/* Astryx Markdown paints its root with the primary text token, so the token is what gets dimmed here. */
+.chat-said { margin: 0 0 var(--sp-2); color: var(--text-sub); --color-text-primary: var(--text-sub); }
 .chat-steered-text {
   margin: 0;
   color: var(--muted);

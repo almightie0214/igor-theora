@@ -94,7 +94,7 @@ func designStreamEvent(seq int64, kind, payload string) (e DesignStreamEvent, ok
 		return e, false
 	}
 	e.Seq = seq
-	if kind != "note" || e.Request < 1 || e.Attempt < 1 || e.Item < 0 || (e.Kind != "reply" && e.Kind != "commentary") {
+	if kind != "note" || e.Request < 1 || e.Attempt < 1 || e.Item < 0 || (e.Kind != "reply" && e.Kind != "commentary" && e.Kind != "say") {
 		return e, false
 	}
 	switch e.Op {

@@ -23,15 +23,18 @@ export function LiveResponse({ identity, active, state, stream, profile }: {
   profile?: TranscriptOptions['profile'];
   identity: StreamIdentity; active: boolean; state: StreamState; stream: DesignStream;
 }) {
+  const said = state.items.filter(item => item.kind === 'say' && item.text.trim());
   const replies = state.items.filter(item => item.kind === 'reply');
   const text = streamCopyText(state.items);
   return <section className="chat-stream" aria-label={t('실시간 응답 · 미확정')}>
     <small role="status">{state.status}</small>
-    {!!replies.length && <ResponseMessage profile={profile} metadata={!!text && !state.done && (
+    {!!(said.length + replies.length) && <ResponseMessage profile={profile} metadata={!!text && !state.done && (
       <div className="chat-stream-meta"><CopyBodyButton kind="stream" copyId={identity.turn}
         scopeKey={JSON.stringify(identity)} getText={() => streamCopyText(stream.getSnapshot().items)}
         isActive={() => active && !stream.getSnapshot().done} /></div>
     )}>
+      {said.map(item => <div key={JSON.stringify([item.request, item.attempt, item.kind, item.item])}
+        className="chat-stream-text chat-said" data-user>{item.text.trimEnd()}</div>)}
       {replies.map(item => <div key={JSON.stringify([item.request, item.attempt, item.kind, item.item])} className="chat-stream-item">
         <small>{t('답변 작성 중 · 미확정')}{item.truncated && t(' · 미리보기 한도 도달')}</small>
         <div className="chat-stream-text" data-user>{item.text.trimEnd()}</div>

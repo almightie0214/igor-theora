@@ -55,6 +55,7 @@ type DesignChat struct {
 type DesignTurn struct {
 	ID, ChatID, RunID                                  int64
 	Kind, Text, Answer, Notice, Error                  string
+	Said                                               []string // what the designer wrote before the answer
 	CreatedAt, AnsweredAt, CompactedAt, ChoiceClosedAt time.Time
 	Uncached, Cached, Output                           int
 	Model, AnsweredModel                               string
@@ -506,6 +507,12 @@ func readDesignTurns(ctx context.Context, q designQuery, where string, args ...a
 			t.Answers = json.RawMessage(answers)
 		}
 		t.readDraftAction(result)
+		var reply struct {
+			Said []string `json:"said"`
+		}
+		if result != "" && json.Unmarshal([]byte(result), &reply) == nil {
+			t.Said = reply.Said
+		}
 		turns = append(turns, d)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {

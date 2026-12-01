@@ -127,7 +127,9 @@ it('resolves project and Goal links inside markdown work event bodies using shel
   f.seed('B', { project: { id: 'B', name: 'Beta' } });
   const events: LogEvent[] = [{ seq: 30, kind: 'model_response', label: '모델', message: 'links', more: true }];
   const { container } = render(<WorkEvents events={events} project="B" active />, { wrapper: f.Wrapper });
-  await user.click(screen.getByText('links'));
+  // The model row shows no words of its own; they are read as said lines or thinking rows.
+  expect(screen.queryByText('links')).toBeNull();
+  await user.click(screen.getByText('모델'));
   await waitFor(() => expect(f.requests.calls).toHaveLength(1));
   await act(async () => f.requests.calls[0].reply({
     text: 'theora://design/2?project=Alpha theora://goal/G-7 참고 ![작업 도표](/work-diagram.png)\n\n| 열 | 값 |\n| --- | --- |\n| 하나 | 둘 |',
