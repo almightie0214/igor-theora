@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -34,6 +35,7 @@ type relevantNote struct {
 	Probabilities map[string]float64 `json:"probabilities,omitempty"`
 	Bonuses       map[string]float64 `json:"bonuses,omitempty"`
 	Direct        []string           `json:"direct,omitempty"`
+	GraphExpanded []string           `json:"graph_expanded,omitempty"`
 	Truncated     int                `json:"truncated,omitempty"`
 }
 
@@ -96,6 +98,7 @@ func (e *Engine) rankRelevant(ctx context.Context, a *attemptState) (relevantNot
 		text = ""
 	}
 	pick := relevantTargets(candidates, text, a)
+	note.GraphExpanded = e.expandRelevantGraph(ctx, a, candidates, &pick)
 	note.Named, note.Direct = pick.named, pick.direct
 	if pick.named == 0 {
 		note.Selection = "no_targets"
@@ -119,6 +122,9 @@ func (e *Engine) relevantScores(ctx context.Context, a *attemptState, pick relev
 	scores := map[string]float64{}
 	for _, name := range pick.pool {
 		note.Bonuses[name] = pathBonus(name, text)
+		if note.Bonuses[name] == 0 && slices.Contains(note.GraphExpanded, name) {
+			note.Bonuses[name] = .5
+		}
 		scores[name] = note.Bonuses[name]
 	}
 	note.Selection = "explicit"
