@@ -152,7 +152,7 @@ function SidebarHeadingView({
   );
   const endContent = unread > 0 || choices > 0 ? (
     <span className="shell-heading-end">
-      {unread > 0 && <Badge variant="info" label={String(unread)} />}
+      {unread > 0 && <Badge className="badge-count" variant="info" label={String(unread)} />}
       {choices > 0 && <span className="shell-heading-choice" data-brand-choice aria-hidden="true" />}
     </span>
   ) : undefined;
@@ -324,7 +324,7 @@ function InboxNavItemView({ active, compact, count, onNavigate }: {
       aria-label={ariaLabel}
       isSelected={active}
       icon={compact ? <RailIcon icon="bell" count={count} /> : <Icon name="bell" />}
-      endContent={!compact && count > 0 ? <Badge variant="info" label={String(count)} /> : undefined}
+      endContent={!compact && count > 0 ? <Badge className="badge-count" variant="info" label={String(count)} /> : undefined}
       data-layout-focus="navigation"
       onClick={follow('/inbox')}
     />

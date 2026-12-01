@@ -196,7 +196,7 @@ function itemEndContent(item: WorkspaceItem, projects: readonly ProjectPrefix[],
   if (!meta && unread <= 0 && !showProjectChip) return undefined;
   return (
     <HStack gap={1} align="center">
-      {unread > 0 && <Badge variant="info" label={String(unread)} role="img" aria-label={t('읽지 않은 답 {0}개', unread)} />}
+      {unread > 0 && <Badge className="badge-count" variant="info" label={String(unread)} role="img" aria-label={t('읽지 않은 답 {0}개', unread)} />}
       {meta && <Text size="sm" color="secondary">{meta}</Text>}
       {showProjectChip && (
         <Code data-project-chip={item.target.project}><ProjectPrefixText projectId={item.target.project} projects={projects} /></Code>

@@ -7,7 +7,7 @@
   --p-danger-text-text: var(--danger-text);
   --p-danger-label-line: var(--danger);
   --p-danger-bg: var(--danger-fill);
-  --p-danger-text: var(--on-accent);
+  --p-danger-text: var(--on-danger);
   --p-danger-hover-icon: var(--danger-icon);
   --p-danger-dark-hover-icon: var(--danger);
   --p-icon-on-bg: var(--accent-soft);

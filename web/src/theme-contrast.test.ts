@@ -189,6 +189,10 @@ function assertContrast(values: Declarations, ink: string, surface: ThemeColor, 
   }
 }
 
+const solidFills: readonly [string, string][] = [
+  ['--accent-fill', '--on-accent'], ['--danger-fill', '--on-danger'], ['--info-fill', '--on-info-fill'],
+];
+
 function checkBaseSurfaceContrast(values: Declarations, base: string, errors: string[]) {
   const surface = resolveColor(values, `var(${base})`);
   if (surface.a !== 1) throw new Error(`${base} must be opaque`);
@@ -218,8 +222,8 @@ function checkThemeContrast(values: Declarations, errors: string[]) {
   for (const ink of ['--text', '--text-sub', '--muted']) {
     assertContrast(values, ink, resolveColor(values, 'var(--bg-group)'), '--bg-group', 4.5, errors);
   }
-  for (const fill of ['--accent-fill', '--danger-fill']) {
-    assertContrast(values, '--on-accent', resolveColor(values, `var(${fill})`), fill, 4.5, errors);
+  for (const [fill, ink] of solidFills) {
+    assertContrast(values, ink, resolveColor(values, `var(${fill})`), fill, 4.5, errors);
   }
   const faces = [
     { face: resolveColor(values, 'var(--bg)'), label: '--bg' },
@@ -452,15 +456,18 @@ const parsed = parseThemeRules(combinedCSS);
 const astryxBindings = parseAstryxBindings(cssFiles['./styles/astryx-tokens.css'] ?? '');
 
 // OKLab lightness (0 black – 100 white) and chroma; surface steps are judged perceptually, not by WCAG ratio.
-function oklab(c: ThemeColor): { l: number; chroma: number } {
+function oklab(c: ThemeColor): { l: number; chroma: number; hue: number } {
   const linear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   const r = linear(c.r), g = linear(c.g), b = linear(c.b);
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const labA = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const labB = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
   return {
     l: 100 * (0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s),
-    chroma: Math.hypot(1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s),
+    chroma: Math.hypot(labA, labB),
+    hue: (Math.atan2(labB, labA) * 180 / Math.PI + 360) % 360,
   };
 }
 
@@ -487,6 +494,28 @@ function checkSurfaceLadder(values: Declarations, scheme: 'light' | 'dark', erro
   }
   const text = contrastRatio(resolveColor(values, 'var(--text)'), resolveColor(values, 'var(--bg)'));
   if (text < 12) errors.push(`--text on --bg: ${text.toFixed(2)} < 12`);
+}
+
+// A saturated fill of middle lightness takes white text; dark text belongs on light fills only.
+// The button fill shares the accent hue, and on light themes it is not a glowing near-white colour.
+function checkSolidFills(values: Declarations, scheme: 'light' | 'dark', errors: string[]) {
+  for (const [fillName, inkName] of solidFills) {
+    const fill = oklab(resolveColor(values, `var(${fillName})`));
+    const ink = oklab(resolveColor(values, `var(${inkName})`));
+    if (fill.chroma >= 0.09 && fill.l < 72 && ink.l < 50) {
+      errors.push(`${inkName} is dark on ${fillName} of lightness ${fill.l.toFixed(1)}`);
+    }
+    if (fill.l >= 78 && ink.l > 85) errors.push(`${inkName} is light on ${fillName} of lightness ${fill.l.toFixed(1)}`);
+  }
+  const fill = oklab(resolveColor(values, 'var(--accent-fill)'));
+  const accent = oklab(resolveColor(values, 'var(--accent-text)'));
+  const gap = Math.abs(fill.hue - accent.hue) % 360;
+  if (fill.chroma >= 0.06 && accent.chroma >= 0.06 && Math.min(gap, 360 - gap) > 40) {
+    errors.push(`--accent-fill hue ${fill.hue.toFixed(0)} differs from --accent-text hue ${accent.hue.toFixed(0)}`);
+  }
+  if (scheme === 'light' && fill.chroma >= 0.09 && fill.l > 78.5) {
+    errors.push(`--accent-fill lightness ${fill.l.toFixed(1)} is above 78 on a light theme`);
+  }
 }
 
 it('loads web CSS sources and parses all 24 themes, shared declarations, 2 schemes and Astryx bindings', () => {
@@ -518,7 +547,19 @@ it.each(Object.entries(parsed.themes))('theme %s keeps the surface order, step s
   const values: Declarations = { ...parsed.shared, ...parsed.schemes[scheme], ...theme };
   const errors: string[] = [];
   checkSurfaceLadder(values, scheme, errors);
+  checkSolidFills(values, scheme, errors);
   expect(errors).toEqual([]);
+});
+
+it('fails the fill checks for dark text on a strong fill, a second accent hue and a glowing light-theme fill', () => {
+  const lightValues: Declarations = { ...parsed.shared, ...parsed.schemes.light, ...parsed.themes.lavender };
+  const darkInk: string[] = [];
+  checkSolidFills({ ...lightValues, '--accent-fill': '#2f9e5e', '--on-accent': '#111111' }, 'light', darkInk);
+  expect(darkInk.some(msg => msg.startsWith('--on-accent is dark on --accent-fill'))).toBe(true);
+  const lime: string[] = [];
+  checkSolidFills({ ...lightValues, '--accent-fill': '#c1ff00', '--on-accent': '#000000' }, 'light', lime);
+  expect(lime.some(msg => msg.startsWith('--accent-fill hue'))).toBe(true);
+  expect(lime.some(msg => msg.includes('above 78 on a light theme'))).toBe(true);
 });
 
 it('fails the surface checks when the raised surface drops below the page or the line fades', () => {
@@ -544,9 +585,9 @@ it('fails Astryx contrast checks when a status fill, muted pair, surface accent 
   checkAstryxContrast({ ...lightValues, '--blocked-label': '#cccccc' }, astryxBindings, badMuted);
   expect(badMuted.some(msg => msg.includes('--color-on-error-muted on --color-error-muted'))).toBe(true);
 
-  const tealDeepValues: Declarations = { ...parsed.shared, ...parsed.schemes.dark, ...parsed.themes['teal-deep'] };
+  const weakAccentValues: Declarations = { ...parsed.shared, ...parsed.schemes.light, ...parsed.themes.newsprint };
   const missingIndicatorOverride: string[] = [];
-  checkAstryxContrast(tealDeepValues, { base: astryxBindings.base, overrides: {} }, missingIndicatorOverride);
+  checkAstryxContrast(weakAccentValues, { base: astryxBindings.base, overrides: {} }, missingIndicatorOverride);
   expect(missingIndicatorOverride.some(msg => msg.includes('.astryx-tab-indicator[data-selected="selected"]'))).toBe(true);
   expect(missingIndicatorOverride.some(msg => msg.includes('.astryx-status-dot[data-variant="accent"]'))).toBe(true);
 

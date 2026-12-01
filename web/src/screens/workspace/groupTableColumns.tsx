@@ -79,7 +79,7 @@ function GroupStatus({ row }: { row: GroupRow }) {
     <span className="workspace-group-status">
       <ItemDot item={item} />
       {row.status && <span title={item.chat?.error}>{row.status}</span>}
-      {unread > 0 && <Badge variant="info" label={String(unread)} role="img" aria-label={t('읽지 않은 답 {0}개', unread)} />}
+      {unread > 0 && <Badge className="badge-count" variant="info" label={String(unread)} role="img" aria-label={t('읽지 않은 답 {0}개', unread)} />}
     </span>
   );
 }

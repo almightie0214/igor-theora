@@ -23,7 +23,9 @@ function SampleFace({ part }: { part: Part }) {
     if (bg) style.setProperty('background', `var(${bg})`);
     if (text) style.setProperty('color', `var(${text})`);
     if (line) style.setProperty('border', `1px solid var(${line})`);
-    if (icon || fill) style.setProperty('color', `var(${icon ?? fill})`);
+    // The icon role colours the glyph only; the label keeps the text role so the tile reads like the real part.
+    if (fill) style.setProperty('color', `var(${fill})`);
+    if (icon) style.setProperty('--sample-icon', `var(${icon})`);
   }, [part]);
   return <span ref={ref} className="theme-sample-face">
     {part.roles.icon && <Icon name={part.id.includes('error') || part.id.includes('warn') ? 'triangle' : 'check'} />}

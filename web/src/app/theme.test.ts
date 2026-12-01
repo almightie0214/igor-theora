@@ -53,11 +53,11 @@ it('keeps computed theme tokens when external code mutates or removes data-theme
     applyTheme('custom-apricot');
     expect(root.dataset).toMatchObject({ palette: 'apricot', scheme: 'dark' });
     expect(root.hasAttribute('data-theme')).toBe(false);
-    expect(read()).toEqual({ bg: '#333333', accent: '#0061ef' });
+    expect(read()).toEqual({ bg: '#333333', accent: '#e16c18' });
     root.dataset.theme = 'light';
-    expect(read()).toEqual({ bg: '#333333', accent: '#0061ef' });
+    expect(read()).toEqual({ bg: '#333333', accent: '#e16c18' });
     root.removeAttribute('data-theme');
-    expect(read()).toEqual({ bg: '#333333', accent: '#0061ef' });
+    expect(read()).toEqual({ bg: '#333333', accent: '#e16c18' });
   } finally { style.remove(); }
 });
 it.each([

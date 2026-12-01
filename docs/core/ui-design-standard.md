@@ -9,7 +9,7 @@
 - 대화 칸과 새 Goal 대화의 모양·자리는 [대화 UI 표준](ui-chat.md)에 있습니다.
 
 ## 2. 시각 원칙
-1. **강조색은 테마의 accent 하나**이고, 선택, 포커스, 주 동작에만 씁니다. 인디고는 기본 테마의 값입니다.
+1. **강조색은 테마의 accent 하나**이고, 선택, 포커스, 주 동작에만 씁니다. 인디고는 기본 테마의 값입니다. 주 동작 채움(`--accent-fill`)은 강조 글자(`--accent-text`)와 같은 색상이거나 무채색이고, 밝은 테마에서는 밝기 78(OKLab)을 넘지 않습니다.
 2. **나눌 때는 이 순서를 따릅니다**: 여백 → 배경 톤 → 1px 선 → 그림자(떠 있는 레이어만).
 3. **위계는 4단계**(제목 → 본문 → 보조 → 메타)이고, 흑백으로 봐도 읽혀야 합니다.
 4. **한쪽 색 띠는 쓰지 않습니다.** 선택과 상태는 전체 틴트, 점, 아이콘으로 나타냅니다. 예외는 §10에 있습니다.
@@ -41,7 +41,7 @@
 | `--accent` | #5B5BD6 | #7C7CF0 | 켜짐 아이콘, 슬라이더 채움 |
 | `--accent-text` | #4848B8 | #9A9AFF | 글자 링크, 강조색 작은 글자 |
 | `--accent-fill` | #5B5BD6 | #5B5BD6 | 주 동작 채움(위 글자는 `--on-accent`) |
-| `--on-accent` | #FFFFFF | #FFFFFF | `--accent-fill`·`--danger-fill` 위 글자·아이콘 |
+| `--on-accent` | #FFFFFF | #FFFFFF | `--accent-fill` 위 글자·아이콘. 채움의 밝기가 72 미만이면 흰색, 이상이면 어두운 색 |
 | `--accent-soft` | 강조색 16% + 투명 | 강조색 16% + 투명 | 켜짐, 선택 행 틴트 |
 | `--accent-ring` | = `--accent` | = `--accent` | 포커스 외곽선, 선택 행 1px 안쪽 테두리. 테마의 `--accent`가 기본·보조·hover·누름·선택 배경에서 3:1 미달이면 테마 블록이 `--text` 쪽으로 섞은 값을 덧씌운다 |
 
@@ -61,7 +61,7 @@
 ### 3.2 상태 색
 상태 기본색은 scheme별 값이며, 연한 배경과 단독 아이콘·diff 글자는 §3.1의 비율 변수와 파생 규칙으로 만든다. 테마는 §3.9 미달 보정 또는 사용자 값을 덧씌울 수 있다.
 
-상태 색은 **점(6px), 아이콘, 연한 배경, Astryx 상태 알약(머리 줄·Astryx 표 상태 칸) 채움**에만 씁니다. 작은 글자에는 쓰지 않습니다. 표·요약 안의 상태 라벨 글자는 `--text-sub`, Theora 상태 뱃지 글자는 `--<상태>-label`(기본 `--text`), Astryx 상태 채움 위 글자는 `--on-status`(#111111)입니다. 정보(파랑) 채움만 따로 `--info-fill` 위에 `--on-info-fill`을 씁니다: 밝은 테마는 진한 파랑 #2b6be0에 흰 글자, 어두운 테마는 `--ready`에 `--on-status` 그대로입니다.
+상태 색은 **점(6px), 아이콘, 연한 배경**에만 씁니다. 작은 글자에는 쓰지 않고, 글자를 얹는 진한 채움으로도 쓰지 않습니다. 표·요약 안의 상태 라벨 글자는 `--text-sub`, 상태 뱃지 글자는 `--<상태>-label`(기본 `--text`)입니다. Astryx 상태 알약(머리 줄·Astryx 표 상태 칸)은 연한 배경 `--<상태>-bg` + 상태 점 `--<상태>-icon` + 글자 `--<상태>-label`입니다(완료·경고·막힘·정보). 숫자 알약(안 읽은 수)만 진한 채움이며 `--accent-fill` 위에 `--on-accent`입니다.
 
 | 상태 | 토큰 | 라이트 기본색 | 다크 기본색 | 연한 배경 / 단독 아이콘 |
 |---|---|---|---|---|
@@ -93,7 +93,7 @@
 | 토큰 | 기본 규칙 | 용도 |
 |---|---|---|
 | `--danger-text` / `--del-text` | 막힘색을 글자색 쪽으로 30% 섞음 | 오류 문구, 위험 메뉴 항목, 위험 테두리 버튼 글자 / 변경량 `−n` |
-| `--danger-fill` | #C9343B (양쪽 scheme) | 위험(마지막 확인) 버튼 채움. 검정 `--on-accent` 테마는 대비를 위해 `--blocked`로 덧씌움 |
+| `--danger-fill` | #C9343B (양쪽 scheme) | 위험(마지막 확인) 버튼 채움. 위 글자는 `--on-danger`(#FFFFFF) |
 | `--add-text` | 완료색을 글자색 쪽으로 30% 섞음 | 변경량 `+n`(diff 글자는 `--bg`·`--bg-sub` 위에서만) |
 
 **로그 종류 별칭**은 상태 토큰과 따로 둡니다. 종류 색은 태그의 **연한 배경**에만 쓰고, 태그 글자는 `--text-sub`입니다.
@@ -225,7 +225,8 @@
   - 면과 선: 바탕의 밝기와 채도, 올라온 면과 물러난 면의 단계, 세 면 각각에서의 `--line` 대비가 §3.6 "면 세 톤"·"테두리"의 범위 안. `--text`는 바탕에서 12:1.
   - 모든 scheme의 상태 6종 `--*-icon`: 기본·보조면에서 3:1(점은 라벨과 짝이라 판정하지 않음).
   - 상태 6종 `--*-label`: 자기 뱃지 바탕(자기 바탕을 기본·보조·선택 면 위에 얹은 색) 위에서 4.5:1.
-  - `--on-accent`: `--accent-fill`·`--danger-fill` 위에서 4.5:1.
+  - `--on-accent`는 `--accent-fill`, `--on-danger`는 `--danger-fill`, `--on-info-fill`은 `--info-fill` 위에서 4.5:1.
+  - 진한 채움과 글자: 채도가 있는 채움의 밝기가 72 미만이면 위 글자는 밝은 색이어야 하고, 78 이상이면 어두운 색이어야 합니다. `--accent-fill`과 `--accent-text`의 색상 차이는 40° 이내이고, 밝은 테마의 `--accent-fill` 밝기는 78 이하입니다.
   - Astryx 연결 토큰(`web/src/styles/astryx-tokens.css`): 모든 색 토큰은 Theora 변수로 풀리며, 표면·오버레이·중립·선택·상태 연한 배경(`--color-*-muted`) 위 전경과 강조·상태 진한 채움(`--color-accent`·`--color-info/success/warning/error`) 위 `--color-on-*` 글자는 4.5:1, 강조 테두리(`--color-border-emphasized`)·포커스 링(`--focus-outline-color`)·상태 아이콘/테두리·표면 위 선택/실행 중 강조 표시(`.astryx-tab-indicator[data-selected="selected"]`·`.astryx-status-dot[data-variant="accent"]`, `--accent-ring` 연결)는 3:1입니다.
 - 부분 토큰은 역할 접미사가 아니라 위 공통 색 조합에 대응하는 쓰임으로 판정합니다. 정의된 부분 역할에 다음 면·기준을 적용합니다.
   - 4.5:1: `link` text와 `nav-on`·`tab-on` text(기본값이 `--accent-text`·`--text`·`--text-sub`인 경우)는 다섯 면, `danger-text`·`halt` text·`diff-add`·`diff-del` text·`quota-reset` text는 기본·보조면, `table-head` text는 보조면, `segment-on` text는 누름 면입니다.

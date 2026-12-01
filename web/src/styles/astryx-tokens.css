@@ -89,6 +89,48 @@
   --color-accent: var(--accent-ring);
 }
 
+/* Status badges are a soft tint with a status dot and body text; a solid status fill with dark text
+   reads as a warning sign. Count badges (.badge-count) are the one solid kind and take the theme accent. */
+.astryx-badge.badge-count[data-variant="info"] {
+  --color-info: var(--accent-fill);
+  --color-on-info: var(--on-accent);
+}
+.astryx-badge:not(.badge-count)[data-variant="success"] {
+  --color-success: var(--done-bg);
+  --color-on-success: var(--done-label);
+  --badge-dot: var(--done-icon);
+}
+.astryx-badge:not(.badge-count)[data-variant="warning"] {
+  --color-warning: var(--warn-bg);
+  --color-on-warning: var(--warn-label);
+  --badge-dot: var(--warn-icon);
+}
+.astryx-badge:not(.badge-count)[data-variant="error"] {
+  --color-error: var(--blocked-bg);
+  --color-on-error: var(--blocked-label);
+  --badge-dot: var(--blocked-icon);
+}
+.astryx-badge:not(.badge-count)[data-variant="info"] {
+  --color-info: var(--ready-bg);
+  --color-on-info: var(--ready-label);
+  --badge-dot: var(--ready-icon);
+}
+.astryx-badge:not(.badge-count)[data-variant]::before {
+  content: "";
+  display: var(--badge-dot-display, none);
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--badge-dot);
+}
+.astryx-badge:not(.badge-count)[data-variant="success"],
+.astryx-badge:not(.badge-count)[data-variant="warning"],
+.astryx-badge:not(.badge-count)[data-variant="error"],
+.astryx-badge:not(.badge-count)[data-variant="info"] {
+  --badge-dot-display: block;
+}
+
 /* Roomy text size (mockup roomyTheme): pressable heights 32/38/40. :where() keeps this at the base
    rule's specificity so the touch 44 rule below still wins by order. */
 :root:where([data-text-size="roomy"]),
