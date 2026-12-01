@@ -26,8 +26,8 @@ func validateSettings(s Settings) error {
 
 // Slices are replaced as whole values, never modified in place.
 func (e *Engine) settings() Settings {
-	e.settingsMu.Lock()
-	defer e.settingsMu.Unlock()
+	e.settingsState.mu.Lock()
+	defer e.settingsState.mu.Unlock()
 	return e.settingsLocked()
 }
 
@@ -80,10 +80,10 @@ func (e *Engine) modelSettings(ctx context.Context, stage string) (*Settings, er
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		e.settingsMu.Lock()
+		e.settingsState.mu.Lock()
 		s := e.settingsLocked()
-		changed := e.settingsChanged
-		e.settingsMu.Unlock()
+		changed := e.settingsState.changed
+		e.settingsState.mu.Unlock()
 		if len(setupRoles(s.Roles)) == 0 {
 			return &s, nil
 		}
@@ -108,16 +108,16 @@ func equalLimits(a, b Limits) bool {
 }
 
 func (e *Engine) reloadSettings(ctx context.Context) {
-	e.reloadMu.Lock()
-	defer e.reloadMu.Unlock()
+	e.settingsState.reloadMu.Lock()
+	defer e.settingsState.reloadMu.Unlock()
 	if ctx.Err() != nil || e.deps.Reload == nil {
 		return
 	}
 	next, version, err := e.deps.Reload(ctx)
 	if err == nil {
-		e.settingsMu.Lock()
-		unchanged := e.settingsVersion == version
-		e.settingsMu.Unlock()
+		e.settingsState.mu.Lock()
+		unchanged := e.settingsState.version == version
+		e.settingsState.mu.Unlock()
 		if unchanged {
 			return
 		}
@@ -129,7 +129,7 @@ func (e *Engine) reloadSettings(ctx context.Context) {
 		}
 		return
 	}
-	e.settingsMu.Lock()
+	e.settingsState.mu.Lock()
 	changed := []string{}
 	if !reflect.DeepEqual(e.deps.Roles, next.Roles) {
 		changed = append(changed, "roles")
@@ -143,12 +143,12 @@ func (e *Engine) reloadSettings(ctx context.Context) {
 	if e.deps.OutsideReadOff != next.OutsideReadOff {
 		changed = append(changed, "outside_read_off")
 	}
-	e.settingsVersion = version
+	e.settingsState.version = version
 	e.deps.Roles, e.deps.Limits, e.deps.RunIdleTimeout = next.Roles, next.Limits, next.RunIdleTimeout
 	e.deps.OutsideReadOff = next.OutsideReadOff
-	close(e.settingsChanged)
-	e.settingsChanged = make(chan struct{})
-	e.settingsMu.Unlock()
+	close(e.settingsState.changed)
+	e.settingsState.changed = make(chan struct{})
+	e.settingsState.mu.Unlock()
 	if len(changed) != 0 {
 		e.deps.Logger.Info("settings reloaded", "changed", changed)
 	}

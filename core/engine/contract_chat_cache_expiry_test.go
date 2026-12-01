@@ -123,7 +123,7 @@ func queueCacheChat(t *testing.T, f *fixture, chat int64) store.DesignTurn {
 }
 
 func collectCacheChat(t *testing.T, f *fixture, turn store.DesignTurn, delay time.Duration) {
-	job := f.e.designers[turn.ChatID]
+	job := f.e.chat.designers[turn.ChatID]
 	if job == nil {
 		t.Fatal("chat job missing")
 	}

@@ -29,9 +29,9 @@ func (e *Engine) runLoops(ctx context.Context, cancel context.CancelFunc) error 
 
 // Direct Tick callers use the same owner when Run has not started its loop.
 func (e *Engine) tickChats(ctx context.Context, direct bool) error {
-	e.chatMu.Lock()
-	defer e.chatMu.Unlock()
-	if e.chatStopping || direct && e.chatRunning {
+	e.chat.mu.Lock()
+	defer e.chat.mu.Unlock()
+	if e.chat.stopping || direct && e.chat.running {
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -53,9 +53,9 @@ func (e *Engine) tickChats(ctx context.Context, direct bool) error {
 
 // Run cancels and joins this loop before the final job/cache collection.
 func (e *Engine) startChatLoop(ctx context.Context, cancel context.CancelFunc) <-chan error {
-	e.chatMu.Lock()
-	e.chatRunning = true
-	e.chatMu.Unlock()
+	e.chat.mu.Lock()
+	e.chat.running = true
+	e.chat.mu.Unlock()
 	done := make(chan error, 1)
 	go func() {
 		err := e.chatLoop(ctx)
@@ -72,7 +72,7 @@ func (e *Engine) chatLoop(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-e.chatWake:
+		case <-e.chat.wake:
 		}
 		e.reloadSettings(ctx)
 		if err := e.tickChats(ctx, false); err != nil {
@@ -82,13 +82,13 @@ func (e *Engine) chatLoop(ctx context.Context) error {
 }
 
 func (e *Engine) closeChats() {
-	e.chatMu.Lock()
-	defer e.chatMu.Unlock()
-	e.chatStopping = true
+	e.chat.mu.Lock()
+	defer e.chat.mu.Unlock()
+	e.chat.stopping = true
 }
 
 func (e *Engine) collectStoppedChats(ctx context.Context) error {
-	e.chatMu.Lock()
-	defer e.chatMu.Unlock()
+	e.chat.mu.Lock()
+	defer e.chat.mu.Unlock()
 	return e.collectDesigners(ctx)
 }

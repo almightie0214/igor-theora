@@ -314,14 +314,14 @@ func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result out
 func (e *Engine) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	e.runMu.Lock()
-	if e.leaving {
-		e.runMu.Unlock()
+	e.lifecycle.runMu.Lock()
+	if e.lifecycle.leaving {
+		e.lifecycle.runMu.Unlock()
 		return nil
 	}
-	e.runCancel, e.runDone = cancel, make(chan struct{})
-	defer close(e.runDone)
-	e.runMu.Unlock()
+	e.lifecycle.runCancel, e.lifecycle.runDone = cancel, make(chan struct{})
+	defer close(e.lifecycle.runDone)
+	e.lifecycle.runMu.Unlock()
 	e.mu.Lock()
 	stopping := e.stopping
 	e.mu.Unlock()
@@ -396,13 +396,13 @@ func runFailure(ctx context.Context, err error) error {
 
 // Leave keeps the Store owned until Run and all workers have stopped.
 func (e *Engine) Leave(ctx context.Context) error {
-	e.runMu.Lock()
-	e.leaving = true
-	cancel, done := e.runCancel, e.runDone
+	e.lifecycle.runMu.Lock()
+	e.lifecycle.leaving = true
+	cancel, done := e.lifecycle.runCancel, e.lifecycle.runDone
 	if cancel != nil {
 		cancel()
 	}
-	e.runMu.Unlock()
+	e.lifecycle.runMu.Unlock()
 	e.mu.Lock()
 	e.stopping = true
 	e.closeChats()
@@ -414,14 +414,14 @@ func (e *Engine) Leave(ctx context.Context) error {
 }
 
 func (e *Engine) stop(parent context.Context) error {
-	e.stopMu.Lock()
-	defer e.stopMu.Unlock()
-	if e.stopped {
-		return e.stopResult
+	e.lifecycle.stopMu.Lock()
+	defer e.lifecycle.stopMu.Unlock()
+	if e.lifecycle.stopped {
+		return e.lifecycle.stopResult
 	}
-	e.runMu.Lock()
-	leaving := e.leaving
-	e.runMu.Unlock()
+	e.lifecycle.runMu.Lock()
+	leaving := e.lifecycle.leaving
+	e.lifecycle.runMu.Unlock()
 	e.mu.Lock()
 	e.stopping = true
 	ctx := context.WithoutCancel(parent)
@@ -430,11 +430,11 @@ func (e *Engine) stop(parent context.Context) error {
 		ctx, cancel = e.deps.Clock.WithTimeout(ctx, 30*time.Second)
 	}
 	defer cancel()
-	e.stopResult = e.stopWorkers(ctx)
-	if failure := runFailure(ctx, e.stopResult); failure != nil || ctx.Err() == nil {
-		e.stopResult = failure
+	e.lifecycle.stopResult = e.stopWorkers(ctx)
+	if failure := runFailure(ctx, e.lifecycle.stopResult); failure != nil || ctx.Err() == nil {
+		e.lifecycle.stopResult = failure
 	}
-	return e.stopResult
+	return e.lifecycle.stopResult
 }
 
 // Called with mu held; releases it before joining because Actions also take mu.
@@ -464,7 +464,7 @@ func (e *Engine) stopWorkers(ctx context.Context) error {
 	if err := waitBackground(ctx, reads...); err != nil {
 		return err
 	}
-	e.stopped = true
+	e.lifecycle.stopped = true
 	e.mu.Lock()
 	defer e.tickDone()
 	defer e.mu.Unlock()

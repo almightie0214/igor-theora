@@ -110,7 +110,7 @@ func judgeRevision(judge Judge) string {
 	return ""
 }
 
-// judgeMu is held across the run.state write so a stop and a key change cannot reorder.
+// judge.mu is held across the run.state write so a stop and a key change cannot reorder.
 func (e *Engine) judgeAdmit(judge Judge, purpose, task string, runID int64) (string, error) {
 	if judge == nil {
 		return "", ErrJudgeOff
@@ -122,36 +122,36 @@ func (e *Engine) judgeAdmit(judge Judge, purpose, task string, runID int64) (str
 		return "", ErrJudgeOff
 	}
 	key := judgeRevision(judge)
-	e.judgeMu.Lock()
-	if e.judgeStopped && e.judgeStoppedKey == key {
-		e.judgeMu.Unlock()
+	e.judge.mu.Lock()
+	if e.judge.stopped && e.judge.stoppedKey == key {
+		e.judge.mu.Unlock()
 		return key, errJudgeUnauthorized
 	}
-	if e.judgeStopped && key == judgeRevision(e.deps.Judge) {
-		e.judgeStopped = false
+	if e.judge.stopped && key == judgeRevision(e.deps.Judge) {
+		e.judge.stopped = false
 		e.deps.Logger.Info("judge restarted after key change", "task", task, "run", runID)
-		e.stateMu.Lock()
-		e.state.JudgeUnauthorized = nil
+		e.snapshot.mu.Lock()
+		e.snapshot.state.JudgeUnauthorized = nil
 		e.writeStateLocked()
-		e.stateMu.Unlock()
+		e.snapshot.mu.Unlock()
 	}
-	e.judgeMu.Unlock()
+	e.judge.mu.Unlock()
 	return key, nil
 }
 
 // A 401 stops judging only for the key the request was sent with (§12.9).
 // A late 401 after the key changed is ignored; a 401 for the current key replaces a stop left by an earlier key.
 func (e *Engine) judgeStop(task string, runID int64, key string) {
-	e.judgeMu.Lock()
-	defer e.judgeMu.Unlock()
-	if key != judgeRevision(e.deps.Judge) || e.judgeStopped && e.judgeStoppedKey == key {
+	e.judge.mu.Lock()
+	defer e.judge.mu.Unlock()
+	if key != judgeRevision(e.deps.Judge) || e.judge.stopped && e.judge.stoppedKey == key {
 		return
 	}
-	e.judgeStopped, e.judgeStoppedKey = true, key
+	e.judge.stopped, e.judge.stoppedKey = true, key
 	e.deps.Logger.Warn("judge stopped until the key changes", "task", task, "run", runID, "reason", "HTTP 401")
-	e.stateMu.Lock()
-	defer e.stateMu.Unlock()
+	e.snapshot.mu.Lock()
+	defer e.snapshot.mu.Unlock()
 	at := e.deps.Clock.Now().UTC()
-	e.state.JudgeUnauthorized = &at
+	e.snapshot.state.JudgeUnauthorized = &at
 	e.writeStateLocked()
 }

@@ -30,7 +30,7 @@ func (e *Engine) designStopped(ctx context.Context, chat, turn int64) (bool, err
 // The chat owner retains the job until completion; a turn stop cancels only its request.
 func (e *Engine) stopDesigner(ctx context.Context) error {
 	var errs error
-	for _, j := range e.designers {
+	for _, j := range e.chat.designers {
 		stopped, err := e.designStopped(ctx, j.chatID, j.turnID)
 		if stopped {
 			j.cancel()
@@ -42,13 +42,13 @@ func (e *Engine) stopDesigner(ctx context.Context) error {
 
 func (e *Engine) collectDesigners(ctx context.Context) error {
 	var errs error
-	for chat, slot := range e.designers {
+	for chat, slot := range e.chat.designers {
 		job := slot
 		err := collectBackground(&slot)
 		errs = errors.Join(errs, err)
 		if slot == nil {
 			e.keepChatWait(chat, job)
-			delete(e.designers, chat)
+			delete(e.chat.designers, chat)
 		}
 	}
 	return errs

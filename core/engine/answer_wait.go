@@ -31,16 +31,16 @@ func (e *Engine) readAnswerCandidates(ctx context.Context, tasks []graph.Task, a
 }
 
 func (e *Engine) answerSignal() <-chan struct{} {
-	e.answerMu.Lock()
-	defer e.answerMu.Unlock()
-	return e.answerChanged
+	e.answers.mu.Lock()
+	defer e.answers.mu.Unlock()
+	return e.answers.changed
 }
 
 func (e *Engine) notifyAnswers() {
-	e.answerMu.Lock()
-	defer e.answerMu.Unlock()
-	close(e.answerChanged)
-	e.answerChanged = make(chan struct{})
+	e.answers.mu.Lock()
+	defer e.answers.mu.Unlock()
+	close(e.answers.changed)
+	e.answers.changed = make(chan struct{})
 }
 
 func (e *Engine) bindAnswerWait(spec *agent.Spec, a *attemptState, q *advisorQueue) {

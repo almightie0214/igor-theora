@@ -124,7 +124,7 @@ func checkRestartTickResult(t *testing.T, f *fixture, err error, tc restartTickC
 	if tc.finish == context.DeadlineExceeded && !errors.Is(err, tc.finish) {
 		t.Fatal("worker deadline was hidden as normal cancellation", err)
 	}
-	if !f.e.stopped {
+	if !f.e.lifecycle.stopped {
 		t.Fatal("Run returned before joining workers")
 	}
 }
@@ -172,14 +172,14 @@ func caseRestartWorkerErrors(t *testing.T) {
 			}
 			j := &backgroundJob{cancel: func() {}, done: make(chan error, 1), chatID: chat, turnID: turn, runID: run}
 			j.done <- result
-			f.e.designers = map[int64]*backgroundJob{chat: j}
+			f.e.chat.designers = map[int64]*backgroundJob{chat: j}
 			f.e.deps.AfterTick = f.cancel
 			err = f.e.Run(f.ctx)
 			if !errors.Is(err, cause) || errors.Is(err, context.Canceled) || f.ctx.Err() == nil {
 				t.Fatal("Run cancellation hid a worker recording failure", err, cause, f.ctx.Err())
 			}
-			if len(f.e.designers) != 0 || f.e.stopResult != nil {
-				t.Fatal("the worker was not already collected before stop", f.e.designers, f.e.stopResult)
+			if len(f.e.chat.designers) != 0 || f.e.lifecycle.stopResult != nil {
+				t.Fatal("the worker was not already collected before stop", f.e.chat.designers, f.e.lifecycle.stopResult)
 			}
 			runs, readErr := f.db.ScreenRuns(f.waitCtx, []int64{run}, 1<<63-1)
 			if readErr != nil || len(runs) != 1 || runs[0].Status != "running" {

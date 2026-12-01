@@ -656,7 +656,7 @@ func checkDesignDraftCompacted(t *testing.T, restart bool) {
 	f.tick()
 	if restart {
 		awaitSignal(t, f.waitCtx, entered)
-		f.e.designers[first.ChatID].cancel()
+		f.e.chat.designers[first.ChatID].cancel()
 	}
 	finishDesigner(t, f)
 	if row := readDesignTurn(t, f, third); row.Error != "" {

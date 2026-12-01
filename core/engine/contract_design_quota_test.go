@@ -64,14 +64,14 @@ func bubbleCheckDesignQuotaUnanswered(t *testing.T) {
 	first, err := f.db.AcceptDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "answered question", Model: snapshot}, f.clock.Now())
 	designOK(t, err)
 	f.tick()
-	if len(f.e.designers) == 0 {
+	if len(f.e.chat.designers) == 0 {
 		t.Fatalf("no job: %s", f.log.String())
 	}
 	finishDesigner(t, f)
 	awaitSignal(t, f.waitCtx, requests)
 	failed := queueDesign(t, f, first.ChatID, "unanswered question")
 	f.tick()
-	if len(f.e.designers) == 0 {
+	if len(f.e.chat.designers) == 0 {
 		t.Fatalf("no job: %s", f.log.String())
 	}
 	finishDesigner(t, f)
@@ -89,7 +89,7 @@ func bubbleCheckDesignQuotaUnanswered(t *testing.T) {
 	f.clock.advance(f.e.settings().Limits.ProviderBackoffInitial)
 	next := queueDesign(t, f, first.ChatID, "anything at all")
 	f.tick()
-	if len(f.e.designers) == 0 {
+	if len(f.e.chat.designers) == 0 {
 		t.Fatalf("no job: %s", f.log.String())
 	}
 	finishDesigner(t, f)

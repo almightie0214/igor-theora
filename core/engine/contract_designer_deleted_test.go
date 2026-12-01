@@ -21,7 +21,7 @@ func checkDeletedDesignerJob(t *testing.T) { synctest.Test(t, bubblecheckDeleted
 func bubblecheckDeletedDesignerJob(t *testing.T) {
 
 	f, turns, releases, cancelled := newParallelDesigns(t)
-	job := f.e.designers[turns[0].ChatID]
+	job := f.e.chat.designers[turns[0].ChatID]
 	stopDesign(t, f, turns[0])
 	// Run just the tick's stop phase so collection cannot race the deletion.
 	designOK(t, f.e.stopDesigner(f.ctx))
@@ -35,14 +35,14 @@ func bubblecheckDeletedDesignerJob(t *testing.T) {
 		t.Fatal(runs)
 	}
 	designOK(t, f.db.DeleteDesignChat(f.ctx, turns[0].ChatID))
-	if f.e.designers[turns[0].ChatID] != job {
+	if f.e.chat.designers[turns[0].ChatID] != job {
 		t.Fatal("job collected before deletion")
 	}
 	if _, _, err := f.db.DesignChat(f.ctx, turns[0].ChatID); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("chat not deleted", err)
 	}
 	f.tick()
-	if f.e.designers[turns[0].ChatID] != nil || f.e.designers[turns[1].ChatID] == nil {
+	if f.e.chat.designers[turns[0].ChatID] != nil || f.e.chat.designers[turns[1].ChatID] == nil {
 		t.Fatal("tick did not collect only the deleted chat")
 	}
 	select {

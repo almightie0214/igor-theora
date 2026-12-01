@@ -110,7 +110,7 @@ func bubblecheckChatNewChatPacket(t *testing.T) {
 		return response(toolCall("reply", map[string]any{"text": "continued plan"})), nil
 	})
 	f.tick()
-	if f.e.designers[origin.ChatID] == nil {
+	if f.e.chat.designers[origin.ChatID] == nil {
 		t.Fatal("original chat run did not start", f.log.String())
 	}
 	finishDesigner(t, f)

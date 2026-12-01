@@ -15,7 +15,7 @@ func (e *Engine) tickDone() {
 func (e *Engine) Wake() {
 	e.notifyAnswers()
 	select {
-	case e.chatWake <- struct{}{}:
+	case e.chat.wake <- struct{}{}:
 	default:
 	}
 	select {
@@ -50,22 +50,22 @@ func (e *Engine) wakeInRun(delay time.Duration) context.CancelFunc {
 }
 
 func (e *Engine) retryReady(key string) bool {
-	e.retryMu.Lock()
-	defer e.retryMu.Unlock()
-	return !e.deps.Clock.Now().Before(e.retryAt[key])
+	e.retry.mu.Lock()
+	defer e.retry.mu.Unlock()
+	return !e.deps.Clock.Now().Before(e.retry.at[key])
 }
 
 func (e *Engine) retryLater(key string) {
-	e.retryMu.Lock()
-	defer e.retryMu.Unlock()
-	if e.deps.Clock.Now().Before(e.retryAt[key]) {
+	e.retry.mu.Lock()
+	defer e.retry.mu.Unlock()
+	if e.deps.Clock.Now().Before(e.retry.at[key]) {
 		return
 	}
-	if e.retryAt == nil {
-		e.retryAt = map[string]time.Time{}
+	if e.retry.at == nil {
+		e.retry.at = map[string]time.Time{}
 	}
-	e.retryAt[key] = e.deps.Clock.Now().Add(time.Minute)
-	e.wakeInRun(e.retryAt[key].Sub(e.deps.Clock.Now()))
+	e.retry.at[key] = e.deps.Clock.Now().Add(time.Minute)
+	e.wakeInRun(e.retry.at[key].Sub(e.deps.Clock.Now()))
 }
 
 func (e *Engine) lockMerge(ctx context.Context, owner mergeLockOwner) error {
@@ -110,16 +110,16 @@ type mergeLockOwner struct {
 
 // recordMergeLock publishes the holder in this project's run.state; the writer clears it on unlock.
 func (e *Engine) recordMergeLock(owner mergeLockOwner) {
-	e.stateMu.Lock()
-	defer e.stateMu.Unlock()
+	e.snapshot.mu.Lock()
+	defer e.snapshot.mu.Unlock()
 	var next *mergeLockState
 	if owner.Holder != "" {
 		next = &mergeLockState{Holder: owner.Holder, Run: owner.Run, Since: e.deps.Clock.Now().UTC()}
 	}
-	if next == nil && e.state.MergeLock == nil {
+	if next == nil && e.snapshot.state.MergeLock == nil {
 		return
 	}
-	e.state.MergeLock = next
+	e.snapshot.state.MergeLock = next
 	e.writeStateLocked()
 }
 

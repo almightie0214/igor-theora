@@ -24,7 +24,7 @@ func bubblecaseDesignerStopOnlyThatChat(t *testing.T) {
 func checkParallelDesigners(t *testing.T, stop bool) {
 	f, turns, releases, cancelled := newParallelDesigns(t)
 	runs, err := f.db.Runs(f.ctx, designRef(), nil)
-	if err != nil || len(runs) != 2 || len(f.e.designers) != 2 || len(f.e.background()) != 0 {
+	if err != nil || len(runs) != 2 || len(f.e.chat.designers) != 2 || len(f.e.background()) != 0 {
 		t.Fatal(runs, err)
 	}
 	for i, turn := range turns {
@@ -41,7 +41,7 @@ func checkParallelDesigners(t *testing.T, stop bool) {
 	} else {
 		close(releases[0])
 	}
-	if f.e.designers[turns[0].ChatID] != nil {
+	if f.e.chat.designers[turns[0].ChatID] != nil {
 		finishDesignerChat(t, f, turns[0].ChatID)
 	}
 	f.tick()
@@ -64,7 +64,7 @@ func checkParallelDesignStart(t *testing.T, f *fixture, turn store.DesignTurn, r
 	if entries, err := designWorktrees(f.dir); err != nil || len(entries) != 0 {
 		t.Fatal("design chat created a worktree", entries, err)
 	}
-	if job := f.e.designers[turn.ChatID]; job == nil || job.runID != row.RunID {
+	if job := f.e.chat.designers[turn.ChatID]; job == nil || job.runID != row.RunID {
 		t.Fatal("chat job not linked", job, row)
 	}
 }
@@ -110,7 +110,7 @@ func checkParallelDesignFinished(t *testing.T, f *fixture, turns []store.DesignT
 	if err != nil || runs[1].Status != "succeeded" || readDesignTurn(t, f, turns[1]).Answer != "대화 B 답" {
 		t.Fatal(runs, err)
 	}
-	if len(f.e.designers) != 0 || len(f.e.background()) != 0 {
+	if len(f.e.chat.designers) != 0 || len(f.e.background()) != 0 {
 		t.Fatal("finished chat jobs remain")
 	}
 	if found, err := designWorktrees(f.dir); err != nil || len(found) != 0 {

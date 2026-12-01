@@ -99,7 +99,7 @@ func bubblecaseDesignStreamCancel(t *testing.T) {
 	})
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	f.e.designers[turn.ChatID].cancel()
+	f.e.chat.designers[turn.ChatID].cancel()
 	finishDesignerChat(t, f, turn.ChatID)
 	row := readDesignTurn(t, f, turn)
 	events, err := f.db.Events(f.ctx, row.RunID)

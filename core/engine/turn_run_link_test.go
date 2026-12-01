@@ -90,7 +90,7 @@ func interruptRunLinkTurn(t *testing.T, f *fixture, turn store.DesignTurn, kind 
 		return codex.Response{}, ctx.Err()
 	})
 	f.tick()
-	job := f.e.designers[turn.ChatID]
+	job := f.e.chat.designers[turn.ChatID]
 	if job == nil {
 		t.Fatal("turn did not start", f.log.String())
 	}

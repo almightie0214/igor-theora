@@ -177,8 +177,8 @@ func checkStandbyJoined(t *testing.T, f *fixture, err, fault error, calls int) {
 	} else if !errors.Is(err, context.Canceled) {
 		t.Error("Run cancellation result", err)
 	}
-	if !f.e.stopped || len(f.e.designers) != 0 || f.provider.count("/designer") != calls {
-		t.Error("Run did not join/collect chat jobs or duplicate wake executed a turn", f.e.stopped, len(f.e.designers), f.provider.count("/designer"))
+	if !f.e.lifecycle.stopped || len(f.e.chat.designers) != 0 || f.provider.count("/designer") != calls {
+		t.Error("Run did not join/collect chat jobs or duplicate wake executed a turn", f.e.lifecycle.stopped, len(f.e.chat.designers), f.provider.count("/designer"))
 	}
 	runs, readErr := f.db.Runs(f.waitCtx, designRef(), nil)
 	if readErr != nil {

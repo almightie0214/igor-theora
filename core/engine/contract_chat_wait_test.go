@@ -32,7 +32,7 @@ func checkChatFailureWait(t *testing.T, cause, kind string) {
 	scans := make(chan int, 64)
 	f.e.afterChat = func() {
 		select {
-		case scans <- len(f.e.designers):
+		case scans <- len(f.e.chat.designers):
 		default:
 		}
 	}
@@ -108,7 +108,7 @@ func checkChatTerminalFailure(t *testing.T, cause, kind string) {
 	requests, scans := make(chan codex.Request, 8), make(chan int, 64)
 	f.e.afterChat = func() {
 		select {
-		case scans <- len(f.e.designers):
+		case scans <- len(f.e.chat.designers):
 		default:
 		}
 	}

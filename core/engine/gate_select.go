@@ -525,34 +525,34 @@ func (e *Engine) baseGraph(ctx context.Context, a *attemptState, commit string, 
 
 // claimBaseGraph returns the cached graph, a build in progress to wait for, or a new build the caller owns.
 func (e *Engine) claimBaseGraph(key string) (*codegraph.Graph, *baseGraphBuild, bool) {
-	e.gateMu.Lock()
-	defer e.gateMu.Unlock()
-	for _, entry := range e.baseGraphs {
+	e.gates.mu.Lock()
+	defer e.gates.mu.Unlock()
+	for _, entry := range e.gates.baseGraphs {
 		if entry.key == key {
 			return entry.graph, nil, false
 		}
 	}
-	if build, ok := e.baseBuilds[key]; ok {
+	if build, ok := e.gates.baseBuilds[key]; ok {
 		return nil, build, false
 	}
-	if e.baseBuilds == nil {
-		e.baseBuilds = make(map[string]*baseGraphBuild)
+	if e.gates.baseBuilds == nil {
+		e.gates.baseBuilds = make(map[string]*baseGraphBuild)
 	}
 	build := &baseGraphBuild{done: make(chan struct{})}
-	e.baseBuilds[key] = build
+	e.gates.baseBuilds[key] = build
 	return nil, build, true
 }
 
 func (e *Engine) publishBaseGraph(key string, build *baseGraphBuild) {
-	e.gateMu.Lock()
-	delete(e.baseBuilds, key)
+	e.gates.mu.Lock()
+	delete(e.gates.baseBuilds, key)
 	if build.err == nil {
-		e.baseGraphs = append(e.baseGraphs, baseGraphEntry{key: key, graph: build.graph})
-		if len(e.baseGraphs) > maxBaseGraphs {
-			e.baseGraphs = slices.Delete(e.baseGraphs, 0, len(e.baseGraphs)-maxBaseGraphs)
+		e.gates.baseGraphs = append(e.gates.baseGraphs, baseGraphEntry{key: key, graph: build.graph})
+		if len(e.gates.baseGraphs) > maxBaseGraphs {
+			e.gates.baseGraphs = slices.Delete(e.gates.baseGraphs, 0, len(e.gates.baseGraphs)-maxBaseGraphs)
 		}
 	}
-	e.gateMu.Unlock()
+	e.gates.mu.Unlock()
 	close(build.done)
 }
 
@@ -594,24 +594,24 @@ func (e *Engine) buildCheckout(ctx context.Context, path, commit string, definit
 // keepPriorGate publishes the attempt's last candidate gate so a later job of the same attempt can reuse it.
 func (e *Engine) keepPriorGate(a *attemptState) {
 	key := taskKey{a.task.GoalID, a.task.ID}
-	e.gateMu.Lock()
-	defer e.gateMu.Unlock()
-	if e.priorGates == nil {
-		e.priorGates = make(map[taskKey]*priorGate)
+	e.gates.mu.Lock()
+	defer e.gates.mu.Unlock()
+	if e.gates.priorGates == nil {
+		e.gates.priorGates = make(map[taskKey]*priorGate)
 	}
-	if _, ok := e.priorGates[key]; !ok && len(e.priorGates) >= maxPriorGates {
+	if _, ok := e.gates.priorGates[key]; !ok && len(e.gates.priorGates) >= maxPriorGates {
 		var oldest taskKey
 		var seq uint64
-		for k, prior := range e.priorGates {
+		for k, prior := range e.gates.priorGates {
 			if seq == 0 || prior.seq < seq {
 				oldest, seq = k, prior.seq
 			}
 		}
-		delete(e.priorGates, oldest)
+		delete(e.gates.priorGates, oldest)
 	}
-	e.priorSeq++
-	a.priorGate.seq = e.priorSeq
-	e.priorGates[key] = a.priorGate
+	e.gates.priorSeq++
+	a.priorGate.seq = e.gates.priorSeq
+	e.gates.priorGates[key] = a.priorGate
 }
 
 // claimPriorGate runs when an attempt's stages start. A new worktree drops the prior gate even when the
@@ -619,11 +619,11 @@ func (e *Engine) keepPriorGate(a *attemptState) {
 // restores it.
 func (e *Engine) claimPriorGate(a *attemptState, prepare bool) {
 	key := taskKey{a.task.GoalID, a.task.ID}
-	e.gateMu.Lock()
-	defer e.gateMu.Unlock()
-	prior := e.priorGates[key]
+	e.gates.mu.Lock()
+	defer e.gates.mu.Unlock()
+	prior := e.gates.priorGates[key]
 	if prepare || (prior != nil && prior.attempt != a.task.Attempt) {
-		delete(e.priorGates, key)
+		delete(e.gates.priorGates, key)
 		if prepare {
 			a.priorGate = nil
 		}
@@ -635,16 +635,16 @@ func (e *Engine) claimPriorGate(a *attemptState, prepare bool) {
 }
 
 func (e *Engine) dropPriorGate(task graph.Task) {
-	e.gateMu.Lock()
-	defer e.gateMu.Unlock()
-	delete(e.priorGates, taskKey{task.GoalID, task.ID})
+	e.gates.mu.Lock()
+	defer e.gates.mu.Unlock()
+	delete(e.gates.priorGates, taskKey{task.GoalID, task.ID})
 }
 
 // prunePriorGates forgets Tasks whose worktree can no longer continue: pending after a split, done or blocked.
 func (e *Engine) prunePriorGates(ctx context.Context) error {
-	e.gateMu.Lock()
-	empty := len(e.priorGates) == 0
-	e.gateMu.Unlock()
+	e.gates.mu.Lock()
+	empty := len(e.gates.priorGates) == 0
+	e.gates.mu.Unlock()
 	if empty {
 		return nil
 	}
@@ -652,12 +652,12 @@ func (e *Engine) prunePriorGates(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	e.gateMu.Lock()
-	defer e.gateMu.Unlock()
+	e.gates.mu.Lock()
+	defer e.gates.mu.Unlock()
 	for _, task := range tasks {
 		switch task.Status {
 		case graph.Pending, graph.Done, graph.Blocked:
-			delete(e.priorGates, taskKey{task.GoalID, task.ID})
+			delete(e.gates.priorGates, taskKey{task.GoalID, task.ID})
 		}
 	}
 	return nil

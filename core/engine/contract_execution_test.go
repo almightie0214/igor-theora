@@ -398,7 +398,7 @@ func bubblecaseHostStateRouting(t *testing.T) {
 	if writes != 0 {
 		t.Fatal("unchanged work observation was published again", writes)
 	}
-	if host.AuthPaused == nil || host.AuthPaused.Provider != "codex" || host.BinaryRevision != f.e.state.BinaryRevision {
+	if host.AuthPaused == nil || host.AuthPaused.Provider != "codex" || host.BinaryRevision != f.e.snapshot.state.BinaryRevision {
 		t.Fatal("host observation missing", host)
 	}
 	checkProjectStateRouting(t, f)

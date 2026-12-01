@@ -61,10 +61,10 @@ type runState struct {
 
 // Serializes snapshots from admission and merge workers; no engine decision reads run.state.
 func (e *Engine) writeStateLocked() {
-	e.state.WriterPID = os.Getpid()
-	var local any = e.state
+	e.snapshot.state.WriterPID = os.Getpid()
+	var local any = e.snapshot.state
 	if e.deps.HostState != nil {
-		s := e.state
+		s := e.snapshot.state
 		if err := e.deps.HostState(s.HostState); err != nil {
 			e.deps.Logger.Warn("host run.state write failed", "error", err)
 		}
@@ -80,8 +80,8 @@ func (e *Engine) stateJudgeReset() {
 	if e.deps.HostState != nil {
 		return // The host resets its process observation once, not once per project.
 	}
-	e.stateMu.Lock()
-	defer e.stateMu.Unlock()
+	e.snapshot.mu.Lock()
+	defer e.snapshot.mu.Unlock()
 	data, err := fileio.ReadFile(filepath.Join(e.deps.ProjectPath, ".theora", "data", "run.state"))
 	state := map[string]json.RawMessage{}
 	if err != nil || json.Unmarshal(data, &state) != nil || state["judge_unauthorized"] == nil {
@@ -123,43 +123,43 @@ func (e *Engine) writeRunState(state any) error {
 // Called under mu at the end of admission or final collection; all inputs are memory observations.
 func (e *Engine) stateWork(touch map[string][]string) {
 	background := e.background()
-	e.stateMu.Lock()
-	defer e.stateMu.Unlock()
-	if !reflect.DeepEqual(e.state.TouchWaits, touch) || !reflect.DeepEqual(e.state.Background, background) {
-		e.state.TouchWaits, e.state.Background = touch, background
+	e.snapshot.mu.Lock()
+	defer e.snapshot.mu.Unlock()
+	if !reflect.DeepEqual(e.snapshot.state.TouchWaits, touch) || !reflect.DeepEqual(e.snapshot.state.Background, background) {
+		e.snapshot.state.TouchWaits, e.snapshot.state.Background = touch, background
 		e.writeStateLocked()
 	}
 }
 
 func (e *Engine) stateSetup(needed []string) {
-	e.stateMu.Lock()
-	defer e.stateMu.Unlock()
-	if !reflect.DeepEqual(e.state.SetupNeeded, needed) {
-		e.state.SetupNeeded = needed
+	e.snapshot.mu.Lock()
+	defer e.snapshot.mu.Unlock()
+	if !reflect.DeepEqual(e.snapshot.state.SetupNeeded, needed) {
+		e.snapshot.state.SetupNeeded = needed
 		e.writeStateLocked()
 	}
 }
 
 func (e *Engine) stateAuth(paused bool, provider string) {
-	e.stateMu.Lock()
-	defer e.stateMu.Unlock()
-	e.state.AuthPaused = nil
+	e.snapshot.mu.Lock()
+	defer e.snapshot.mu.Unlock()
+	e.snapshot.state.AuthPaused = nil
 	if paused {
-		e.state.AuthPaused = &authState{provider, e.deps.Clock.Now().UTC()}
+		e.snapshot.state.AuthPaused = &authState{provider, e.deps.Clock.Now().UTC()}
 	}
 	e.writeStateLocked()
 }
 
 func (e *Engine) statePush(failed bool) {
-	e.stateMu.Lock()
-	defer e.stateMu.Unlock()
+	e.snapshot.mu.Lock()
+	defer e.snapshot.mu.Unlock()
 	if failed {
-		if e.state.PushFailed == nil {
-			e.state.PushFailed = &pushState{Since: e.deps.Clock.Now().UTC()}
+		if e.snapshot.state.PushFailed == nil {
+			e.snapshot.state.PushFailed = &pushState{Since: e.deps.Clock.Now().UTC()}
 		}
-		e.state.PushFailed.Count++
+		e.snapshot.state.PushFailed.Count++
 	} else {
-		e.state.PushFailed = nil
+		e.snapshot.state.PushFailed = nil
 	}
 	e.writeStateLocked()
 }

@@ -19,7 +19,7 @@ type chatWait struct {
 }
 
 func (e *Engine) chatReady(turn store.DesignTurn) bool {
-	wait := e.chatWaits[turn.ChatID]
+	wait := e.chat.waits[turn.ChatID]
 	if wait == nil || wait.turn != turn.ID {
 		return true
 	}
@@ -73,11 +73,11 @@ func (e *Engine) rejectChatWait(wait *chatWait, provider string, role *Role) {
 
 func (e *Engine) keepChatWait(chat int64, job *backgroundJob) {
 	wait := job.chatWait
-	delete(e.chatWaits, chat)
+	delete(e.chat.waits, chat)
 	if wait != nil && (!wait.after.IsZero() || wait.provider != "") {
-		if e.chatWaits == nil {
-			e.chatWaits = make(map[int64]*chatWait)
+		if e.chat.waits == nil {
+			e.chat.waits = make(map[int64]*chatWait)
 		}
-		e.chatWaits[chat] = wait
+		e.chat.waits[chat] = wait
 	}
 }

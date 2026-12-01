@@ -409,16 +409,16 @@ func queueDesign(t *testing.T, f *fixture, chat int64, text string) store.Design
 }
 
 func finishDesigner(t *testing.T, f *fixture) {
-	if len(f.e.designers) != 1 {
-		t.Fatal("expected one design job", len(f.e.designers))
+	if len(f.e.chat.designers) != 1 {
+		t.Fatal("expected one design job", len(f.e.chat.designers))
 	}
-	for chat := range f.e.designers {
+	for chat := range f.e.chat.designers {
 		finishDesignerChat(t, f, chat)
 	}
 }
 
 func finishDesignerChat(t *testing.T, f *fixture, chat int64) {
-	slot := f.e.designers[chat]
+	slot := f.e.chat.designers[chat]
 	if slot == nil {
 		t.Fatal("design job missing", chat)
 	}
@@ -426,7 +426,7 @@ func finishDesignerChat(t *testing.T, f *fixture, chat int64) {
 
 	slot.done <- err
 	err = collectBackground(&slot)
-	delete(f.e.designers, chat)
+	delete(f.e.chat.designers, chat)
 	designOK(t, err)
 }
 

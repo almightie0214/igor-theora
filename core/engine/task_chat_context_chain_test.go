@@ -45,7 +45,7 @@ func checkTaskContextResetChain(t *testing.T, mode string) {
 		}
 		return
 	}
-	f.e.designers[chat].cancel()
+	f.e.chat.designers[chat].cancel()
 	finishDesigner(t, f)
 	reopenDesignQueue(t, f)
 	if mode == "reset again" {

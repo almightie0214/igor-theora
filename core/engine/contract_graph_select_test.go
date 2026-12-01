@@ -226,7 +226,7 @@ func checkPriorGateLifetime(t *testing.T) {
 	} {
 		e := &Engine{}
 		prior := &priorGate{attempt: tc.attempt}
-		e.priorGates = map[taskKey]*priorGate{key: prior}
+		e.gates.priorGates = map[taskKey]*priorGate{key: prior}
 		a := &attemptState{task: task, round: tc.round}
 		if tc.previouslyKnown {
 			a.priorGate = prior
@@ -238,7 +238,7 @@ func checkPriorGateLifetime(t *testing.T) {
 		if restored := a.priorGate == prior; restored != tc.restored {
 			t.Errorf("%s: restored = %t", tc.name, restored)
 		}
-		if _, kept := e.priorGates[key]; kept != tc.kept {
+		if _, kept := e.gates.priorGates[key]; kept != tc.kept {
 			t.Errorf("%s: kept = %t", tc.name, kept)
 		}
 	}
@@ -246,11 +246,11 @@ func checkPriorGateLifetime(t *testing.T) {
 	for i := range maxPriorGates + 1 {
 		e.keepPriorGate(&attemptState{task: graph.Task{GoalID: "G-1", ID: fmt.Sprint(i)}, priorGate: &priorGate{}})
 	}
-	if _, first := e.priorGates[taskKey{"G-1", "0"}]; len(e.priorGates) != maxPriorGates || first {
-		t.Fatalf("prior gates after overflow = %d (oldest kept %t)", len(e.priorGates), first)
+	if _, first := e.gates.priorGates[taskKey{"G-1", "0"}]; len(e.gates.priorGates) != maxPriorGates || first {
+		t.Fatalf("prior gates after overflow = %d (oldest kept %t)", len(e.gates.priorGates), first)
 	}
 	e.dropPriorGate(graph.Task{GoalID: "G-1", ID: "1"})
-	if _, ok := e.priorGates[taskKey{"G-1", "1"}]; ok {
+	if _, ok := e.gates.priorGates[taskKey{"G-1", "1"}]; ok {
 		t.Fatal("finished Task kept its prior gate")
 	}
 }
@@ -259,12 +259,12 @@ func checkPriorGateLifetime(t *testing.T) {
 func checkPendingPrune(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	clearSelection(t, f)
-	f.e.priorGates = map[taskKey]*priorGate{{"G-1", "T-1"}: {attempt: 1}, {"G-1", "running"}: {attempt: 1}}
+	f.e.gates.priorGates = map[taskKey]*priorGate{{"G-1", "T-1"}: {attempt: 1}, {"G-1", "running"}: {attempt: 1}}
 	f.tick()
-	if _, ok := f.e.priorGates[taskKey{"G-1", "T-1"}]; ok || f.task("T-1").Status != graph.Pending {
-		t.Fatalf("pending Task kept its prior gate: %+v", f.e.priorGates)
+	if _, ok := f.e.gates.priorGates[taskKey{"G-1", "T-1"}]; ok || f.task("T-1").Status != graph.Pending {
+		t.Fatalf("pending Task kept its prior gate: %+v", f.e.gates.priorGates)
 	}
-	if _, ok := f.e.priorGates[taskKey{"G-1", "running"}]; !ok {
+	if _, ok := f.e.gates.priorGates[taskKey{"G-1", "running"}]; !ok {
 		t.Fatal("prune removed a gate whose Task is not listed")
 	}
 }
@@ -450,8 +450,8 @@ func checkGraphSelectRounds(t *testing.T) {
 	assertSelectCalls(t, g.calls)
 	assertSelectPrepare(t, f, g)
 	assertSelectEvents(t, f)
-	if len(f.e.priorGates) != 0 {
-		t.Fatalf("finished Task kept prior gates: %+v", f.e.priorGates)
+	if len(f.e.gates.priorGates) != 0 {
+		t.Fatalf("finished Task kept prior gates: %+v", f.e.gates.priorGates)
 	}
 }
 
@@ -714,7 +714,7 @@ func checkSharedBaseGraph(t *testing.T) {
 			checkouts = append(checkouts, call)
 		}
 	}
-	if len(checkouts) != 1 || len(g.prepared) != 1 || len(f.e.baseGraphs) != 1 || len(f.e.baseBuilds) != 0 {
-		t.Fatalf("checkouts = %q prepared = %q cached = %d building = %d", checkouts, g.prepared, len(f.e.baseGraphs), len(f.e.baseBuilds))
+	if len(checkouts) != 1 || len(g.prepared) != 1 || len(f.e.gates.baseGraphs) != 1 || len(f.e.gates.baseBuilds) != 0 {
+		t.Fatalf("checkouts = %q prepared = %q cached = %d building = %d", checkouts, g.prepared, len(f.e.gates.baseGraphs), len(f.e.gates.baseBuilds))
 	}
 }

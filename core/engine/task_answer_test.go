@@ -155,12 +155,12 @@ func checkHumanReplyFailure(t *testing.T) {
 		return response(toolCall("reply", map[string]any{"text": "Task가 이 답으로 다시 진행합니다.", "task_answers": []map[string]any{{"question": question.Seq, "text": "사람의 답"}}})), nil
 	})
 	designOK(t, f.e.startDesigner(f.ctx))
-	slot := f.e.designers[chat]
+	slot := f.e.chat.designers[chat]
 	err = waitDesigner(t, f, slot)
 	if err == nil || !strings.Contains(err.Error(), "reply write failed") {
 		t.Fatal("completion write failure not propagated", err)
 	}
-	delete(f.e.designers, chat)
+	delete(f.e.chat.designers, chat)
 	row := readDesignTurn(t, f, turn)
 	assertDesignInternalFailure(t, f, row)
 	inputs, err := f.db.TaskInputHistory(f.ctx, ref(f.task("T-1")))

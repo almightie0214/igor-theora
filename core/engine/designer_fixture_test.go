@@ -54,9 +54,9 @@ func interruptDesignChat(t *testing.T, f *fixture, turn store.DesignTurn, mode s
 	})
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	run := f.e.designers[turn.ChatID].runID
+	run := f.e.chat.designers[turn.ChatID].runID
 	if mode != "provider failure" {
-		f.e.designers[turn.ChatID].cancel()
+		f.e.chat.designers[turn.ChatID].cancel()
 	}
 	finishDesigner(t, f)
 	row := readDesignTurn(t, f, turn)

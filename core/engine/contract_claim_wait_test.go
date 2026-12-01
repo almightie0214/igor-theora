@@ -139,9 +139,9 @@ func sharedClaimRestartFixture(t *testing.T) *fixture {
 	checkTouchClaimTaskState(t, f, "shared", "vendor/shared.js")
 	// Remove the shared exception, then simulate process replacement without
 	// applying the old workers' returned outcomes to the durable running Tasks.
-	f.e.settingsMu.Lock()
+	f.e.settingsState.mu.Lock()
 	f.e.deps.Limits.SharedPaths = nil
-	f.e.settingsMu.Unlock()
+	f.e.settingsState.mu.Unlock()
 	f.deps.Limits.SharedPaths = nil
 	f.cancel()
 	f.waitJobs()

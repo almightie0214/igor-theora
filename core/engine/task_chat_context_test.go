@@ -268,7 +268,7 @@ func interruptTaskContext(t *testing.T, f *fixture, turn store.DesignTurn, seq i
 	f.tick()
 	req := awaitSignal(t, f.waitCtx, entered)
 	assertTaskContextMaterial(t, requestText(req), seq)
-	f.e.designers[turn.ChatID].cancel()
+	f.e.chat.designers[turn.ChatID].cancel()
 	finishDesigner(t, f)
 	if row := readDesignTurn(t, f, turn); row.Answer != "" || row.Error != "" {
 		t.Fatal("interruption closed the input", row)

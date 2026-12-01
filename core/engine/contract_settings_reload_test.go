@@ -481,6 +481,6 @@ func bubbleCaseSettingsUnsetOpenRun(t *testing.T) {
 }
 
 func useSettings(f *fixture, s Settings) {
-	version := f.e.settingsVersion + 1
+	version := f.e.settingsState.version + 1
 	f.e.deps.Reload = func(context.Context) (Settings, uint64, error) { return s, version, nil }
 }

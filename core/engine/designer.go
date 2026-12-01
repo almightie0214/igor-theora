@@ -31,16 +31,16 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 	pending := make(map[int64]bool, len(turns))
 	for _, turn := range turns {
 		pending[turn.ID] = true
-		if e.designers[turn.ChatID] != nil || !e.chatReady(turn) {
+		if e.chat.designers[turn.ChatID] != nil || !e.chatReady(turn) {
 			continue
 		}
 		if err := e.startDesignTurn(ctx, turn); err != nil {
 			return err
 		}
 	}
-	for chat, wait := range e.chatWaits {
+	for chat, wait := range e.chat.waits {
 		if !pending[wait.turn] {
-			delete(e.chatWaits, chat)
+			delete(e.chat.waits, chat)
 		}
 	}
 	return nil
@@ -89,10 +89,10 @@ func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) err
 	e.startBackground(ctx, &slot, &backgroundJob{runID: a.runID, chatID: turn.ChatID, turnID: turn.ID, chatWait: a.designWait}, func(workCtx context.Context) error {
 		return e.runDesigner(workCtx, a, turn)
 	})
-	if e.designers == nil {
-		e.designers = make(map[int64]*backgroundJob)
+	if e.chat.designers == nil {
+		e.chat.designers = make(map[int64]*backgroundJob)
 	}
-	e.designers[turn.ChatID] = slot
+	e.chat.designers[turn.ChatID] = slot
 	return nil
 }
 
@@ -120,7 +120,7 @@ func (e *Engine) openDesignTurn(ctx context.Context, turn store.DesignTurn) (*at
 		return nil, err
 	}
 	a := &attemptState{task: task, stage: stage, round: round, base: base, designWait: &chatWait{turn: turn.ID}}
-	if prior := e.chatWaits[turn.ChatID]; prior != nil && prior.turn == turn.ID {
+	if prior := e.chat.waits[turn.ChatID]; prior != nil && prior.turn == turn.ID {
 		a.designWait.backoff = prior.backoff
 	}
 	a.runID, err = e.deps.Store.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: stage, Round: round, BaseCommit: base, StartedAt: e.deps.Clock.Now()})
@@ -250,8 +250,8 @@ func (e *Engine) openDesignMCP(ctx context.Context) (*agent.MCPSession, error) {
 }
 
 func (e *Engine) writeDesignMCPStatus(states map[string]agent.MCPServerStatus) error {
-	e.stateMu.Lock()
-	defer e.stateMu.Unlock()
+	e.snapshot.mu.Lock()
+	defer e.snapshot.mu.Unlock()
 	data, err := json.Marshal(map[string]any{"at": e.deps.Clock.Now(), "servers": states})
 	if err != nil {
 		return err

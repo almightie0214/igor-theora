@@ -51,9 +51,9 @@ func checkTouchClaimQuestions(t *testing.T, mode string) {
 	}
 	if mode == "shared" {
 		// 이미 시작한 run의 설정이 아니라 요청 시점의 shared_paths를 쓴다.
-		f.e.settingsMu.Lock()
+		f.e.settingsState.mu.Lock()
 		f.e.deps.Limits.SharedPaths = []string{"vendor/"}
-		f.e.settingsMu.Unlock()
+		f.e.settingsState.mu.Unlock()
 	}
 	close(askA)
 	first := awaitSignal(t, f.waitCtx, outA)

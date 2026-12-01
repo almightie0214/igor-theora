@@ -265,7 +265,7 @@ func interruptGoalRoomPacket(t *testing.T, f *fixture, turn store.DesignTurn) {
 	})
 	designOK(t, f.e.startDesigner(f.ctx))
 	awaitSignal(t, f.waitCtx, entered)
-	f.e.designers[turn.ChatID].cancel()
+	f.e.chat.designers[turn.ChatID].cancel()
 	finishDesigner(t, f)
 	reopenDesignQueue(t, f)
 }

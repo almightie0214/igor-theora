@@ -378,7 +378,7 @@ func bubblecheckChatCompactedTurnRestart(t *testing.T) {
 		return codex.Response{}, ctx.Err()
 	})
 	f.tick()
-	job := f.e.designers[chat]
+	job := f.e.chat.designers[chat]
 	select {
 	case <-entered:
 	case err := <-job.done:
