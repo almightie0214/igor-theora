@@ -308,6 +308,30 @@ it('previews a focused theme, restores it when the sub-menu closes unpicked, and
   expect(localStorage.getItem('theme')).toBe('dark');
 });
 
+it('keeps the menu open after a theme is picked by touch, so another can be tried', async () => {
+  const originalMedia = window.matchMedia;
+  window.matchMedia = query => {
+    const media = originalMedia.call(window, query);
+    if (query.includes('pointer: coarse')) Object.defineProperty(media, 'matches', { value: true });
+    return media;
+  };
+  try {
+    const user = userEvent.setup();
+    mountSideMenu();
+    const opener = trigger();
+    const themes = await openSub(await openMenu(user, opener), /^테마(?! 수정)/);
+    press(within(themes).getByRole('menuitemradio', { name: '기본 다크' }));
+    expect(localStorage.getItem('theme')).toBe('dark');
+    expect(opener.getAttribute('aria-expanded')).toBe('true');
+    press(within(themes).getByRole('menuitemradio', { name: '기본 라이트' }));
+    expect(localStorage.getItem('theme')).toBe('light');
+    expect(opener.getAttribute('aria-expanded')).toBe('true');
+    await user.keyboard('{Escape}{Escape}');
+    await menuClosed(opener);
+    expect(document.documentElement.dataset.palette).toBe('light');
+  } finally { window.matchMedia = originalMedia; }
+});
+
 it('stores the chosen text size on <html>, and keeps it for this page only when storage refuses', async () => {
   const user = userEvent.setup();
   mountSideMenu();

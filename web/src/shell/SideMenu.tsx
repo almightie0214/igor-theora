@@ -26,6 +26,7 @@ import { EngineToasts, useOptionalToasts } from '../parts/surfaces';
 import { useThemes } from '../screens/theme/ThemeServices';
 import type { Theme } from '../screens/theme/ThemeServices';
 import { useUsageSummary } from '../screens/usage/UsagePanel';
+import { useMedia } from './environment';
 import { SideMenuItems } from './SideMenuItems';
 
 export type EngineViewState = ReturnType<typeof useEngineMenuView>;
@@ -168,6 +169,7 @@ function useSideMenuController({ engineView, onNavigate, onClose, onBeforeModal,
   const navigate = useNavigate();
   const reload = useOptionalReload();
   const { preview } = useThemes();
+  const touch = useMedia('(hover: none), (pointer: coarse)');
   const [open, setOpen] = useState(false);
   const [maxHeight, setMaxHeight] = useState(visibleMenuHeight);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -227,6 +229,8 @@ function useSideMenuController({ engineView, onNavigate, onClose, onBeforeModal,
 
   const handleThemePicked = () => {
     previewedRef.current = false;
+    // Touch has no hover preview, so a tap applies the theme and the menu stays open to try another.
+    if (touch) return;
     setOpen(false);
     (onClose ?? onNavigate)?.();
   };

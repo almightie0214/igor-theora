@@ -2,6 +2,8 @@
 *, *::before, *::after { box-sizing: border-box; }
 [data-scheme=light] { color-scheme: light; }
 [data-scheme=dark] { color-scheme: dark; }
+/* The shell is fixed and scrolls inside; without this iOS drags the whole page when a swipe reaches the document. */
+html, body { overscroll-behavior: none; }
 body { margin: 0; font: 400 var(--fs-md)/20px Pretendard, system-ui, "Malgun Gothic", sans-serif; background: var(--bg); color: var(--text); }
 @layer reset {
   :where(a) { color: var(--accent-text); text-decoration: none; }
