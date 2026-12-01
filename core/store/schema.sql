@@ -4,7 +4,6 @@ CREATE TABLE IF NOT EXISTS goals (
   defect_of TEXT NOT NULL DEFAULT '',
   related_goals TEXT NOT NULL DEFAULT '[]',
   stopped INTEGER NOT NULL DEFAULT 0,
-  compare INTEGER NOT NULL DEFAULT 0 CHECK (compare IN (0,1)),
   priority INTEGER NOT NULL DEFAULT 0 CHECK (priority >= 0),
   first_request_order INTEGER NOT NULL DEFAULT 0 CHECK (first_request_order >= 0),
   design TEXT NOT NULL DEFAULT '',
@@ -15,7 +14,7 @@ CREATE TABLE IF NOT EXISTS goals (
   wiki_failures INTEGER NOT NULL DEFAULT 0,
   issue_card TEXT NOT NULL DEFAULT '',
   issue_closed INTEGER NOT NULL DEFAULT 0 CHECK (issue_closed IN (-1,0,1)),
-  CHECK ((seq > 0 AND id = 'G-' || seq) OR (seq IN (-1,-2,-3,-4,-5) AND id = CAST(seq AS TEXT) AND compare = 0)));
+  CHECK ((seq > 0 AND id = 'G-' || seq) OR (seq IN (-1,-3,-5) AND id = CAST(seq AS TEXT))));
 CREATE TABLE IF NOT EXISTS tasks (
   goal_id TEXT NOT NULL REFERENCES goals(id), id TEXT NOT NULL UNIQUE,
   title TEXT NOT NULL, spec TEXT NOT NULL,
@@ -23,7 +22,6 @@ CREATE TABLE IF NOT EXISTS tasks (
   allowed TEXT NOT NULL DEFAULT '[]',
   checks TEXT NOT NULL DEFAULT '[]',
   brief TEXT NOT NULL DEFAULT '',
-  compare TEXT NOT NULL DEFAULT '',
   reverts TEXT NOT NULL DEFAULT '',
   goal_review INTEGER NOT NULL DEFAULT 0 CHECK (goal_review IN (0,1)),
   execution_selected INTEGER NOT NULL DEFAULT 0 CHECK (execution_selected IN (0,1)),
@@ -36,7 +34,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
   issue_noted INTEGER NOT NULL DEFAULT 0 CHECK (issue_noted IN (0,1)),
   PRIMARY KEY (goal_id, id),
-  CHECK ((seq > 0 AND id = 'T-' || seq AND substr(goal_id,1,2) = 'G-') OR (seq IN (-1,-2,-3,-4,-5) AND id = CAST(seq AS TEXT) AND goal_id = id AND goal_review = 0)));
+  CHECK ((seq > 0 AND id = 'T-' || seq AND substr(goal_id,1,2) = 'G-') OR (seq IN (-1,-3,-5) AND id = CAST(seq AS TEXT) AND goal_id = id AND goal_review = 0)));
 CREATE TABLE IF NOT EXISTS task_claims (
   goal_id TEXT NOT NULL, task_id TEXT NOT NULL, path TEXT NOT NULL,
   restart_attempt INTEGER NOT NULL DEFAULT 0,
@@ -51,7 +49,7 @@ CREATE TABLE IF NOT EXISTS task_edges (
 CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
   attempt INTEGER NOT NULL, round INTEGER NOT NULL,
-  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','curate','goal_review','design','retro','design_review','check','wiki','grade','advisor')),
+  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','goal_review','design','design_review','wiki','advisor')),
   status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','interrupted')),
   failure TEXT, started_at TEXT NOT NULL, finished_at TEXT,
   worktree TEXT, base_commit TEXT, candidate_commit TEXT, merged_commit TEXT,
@@ -69,7 +67,7 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS usage (
   id INTEGER PRIMARY KEY,
   at TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('response','tried','refresh','judge')),
+  kind TEXT NOT NULL CHECK (kind IN ('response','tried','judge')),
   run_id INTEGER REFERENCES runs(id),
   owner_run INTEGER REFERENCES runs(id),
   goal_id TEXT, task_id TEXT,
@@ -78,7 +76,6 @@ CREATE TABLE IF NOT EXISTS usage (
   input INTEGER, cached_input INTEGER, output INTEGER,
   cache_write_5m INTEGER, cache_write_1h INTEGER,
   cache_result TEXT,
-  cache_kept INTEGER NOT NULL DEFAULT 0 CHECK (cache_kept IN (0,1)),
   prev_input INTEGER,
   estimated_usd REAL CHECK (estimated_usd >= 0),
   CHECK ((run_id IS NULL) = (owner_run IS NULL)),
@@ -174,10 +171,6 @@ CREATE TABLE IF NOT EXISTS run_control (
   auto_start INTEGER NOT NULL DEFAULT 0 CHECK (auto_start IN (0,1)),
   command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0));
 INSERT OR IGNORE INTO run_control(id) VALUES(1);
-CREATE TABLE IF NOT EXISTS landing_check_cancels (
-  request_seq INTEGER PRIMARY KEY REFERENCES events(seq),
-  goal_id TEXT NOT NULL REFERENCES goals(id),
-  at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS design_chats (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   model TEXT NOT NULL DEFAULT '',
@@ -192,10 +185,7 @@ CREATE TABLE IF NOT EXISTS design_chats (
   last_design_turn_id INTEGER,
   queue_paused INTEGER NOT NULL DEFAULT 0,
   registering_turn_id INTEGER,
-  mode TEXT NOT NULL DEFAULT 'sandbox',
-  folders TEXT NOT NULL DEFAULT '[]',
   checkpoint TEXT NOT NULL DEFAULT '',
-  checkpoint_tainted INTEGER NOT NULL DEFAULT 0,
   context_version INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL);
@@ -254,11 +244,6 @@ CREATE INDEX IF NOT EXISTS events_run_kind ON events(run_id, kind);
 CREATE INDEX IF NOT EXISTS events_kind ON events(kind);
 CREATE INDEX IF NOT EXISTS events_failure_choices ON events(kind,seq)
   WHERE kind='note' AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.failure_choice')='object' ELSE 0 END;
-CREATE INDEX IF NOT EXISTS events_check_requests ON events(kind,seq,run_id,json_extract(payload,'$.landing_check_request'))
-  WHERE kind='note' AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.landing_check_request')='text' ELSE 0 END;
-CREATE INDEX IF NOT EXISTS events_check_results ON events(kind,json_extract(payload,'$.landing_check'),json_extract(payload,'$.request'),run_id)
-  WHERE kind='note' AND CASE WHEN json_valid(payload) THEN
-  json_extract(payload,'$.request') IS NOT NULL AND json_extract(payload,'$.landing_check') IS NOT NULL ELSE 0 END;
 CREATE UNIQUE INDEX IF NOT EXISTS goals_seq ON goals(seq);
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_seq ON tasks(seq);
 CREATE UNIQUE INDEX IF NOT EXISTS tasks_goal_review ON tasks(goal_id) WHERE goal_review = 1;
@@ -310,17 +295,13 @@ SELECT key,goal_id,task_id,at FROM fields WHERE
   AND substr(a,instr(a,'/')+1,2)='T-' AND CAST(CAST(substr(a,instr(a,'/')+3) AS INTEGER) AS TEXT)=substr(a,instr(a,'/')+3) AND CAST(substr(a,instr(a,'/')+3) AS INTEGER)>0
   AND CAST(CAST(b AS INTEGER) AS TEXT)=b AND CAST(b AS INTEGER)>0)) SELECT 1 FROM valid)
  THEN RAISE(ABORT,'invalid chat mark') END; END;
--- All five reserved internal roles are seeded with negative seq so user Goals and Tasks start at 1.
+-- The three reserved internal roles are seeded with negative seq so user Goals and Tasks start at 1.
 INSERT OR IGNORE INTO goals(id,title,spec,seq,created_at) VALUES
  ('-1','Design chats','Reserved for design runs',-1,strftime('%Y-%m-%dT%H:%M:%SZ','now')),
- ('-2','Retrospectives','Reserved for retro runs',-2,strftime('%Y-%m-%dT%H:%M:%SZ','now')),
  ('-3','Delegate lanes','Reserved for lane runs',-3,strftime('%Y-%m-%dT%H:%M:%SZ','now')),
- ('-4','Landing checks','Reserved for landing checks',-4,strftime('%Y-%m-%dT%H:%M:%SZ','now')),
  ('-5','Project wiki','Reserved for wiki runs',-5,strftime('%Y-%m-%dT%H:%M:%SZ','now'));
 INSERT OR IGNORE INTO tasks(goal_id,id,title,spec,status,blocked_reason,seq,created_at,updated_at) VALUES
  ('-1','-1','Design chats','Reserved for design runs','blocked','closed: reserved for design runs',-1,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now')),
- ('-2','-2','Retrospectives','Reserved for retro runs','blocked','closed: reserved for retro runs',-2,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now')),
  ('-3','-3','Delegate lanes','Reserved for lane runs','blocked','closed: reserved for lane runs',-3,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now')),
- ('-4','-4','Landing checks','Reserved for landing checks','blocked','closed: reserved for landing checks',-4,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now')),
  ('-5','-5','Project wiki','Reserved for wiki runs','blocked','closed: reserved for wiki runs',-5,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now'));
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;

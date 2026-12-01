@@ -177,7 +177,7 @@ it('shows the tightest provider without an account name and lists one row per pr
   expect(rows[4]).toMatch(/^Hive · 1w8% · /);
   expect(rows[5]).toBe('조회 중…');
   expect(menu.textContent).not.toContain('@example.invalid');
-  for (const label of ['프로젝트', '비교', '설정']) {
+  for (const label of ['프로젝트', '설정']) {
     expect(within(menu).getByRole('menuitem', { name: label })).toBeTruthy();
   }
   expect(within(menu).getByRole('menuitem', { name: '프로젝트' }).getAttribute('href')).toBe('/projects');

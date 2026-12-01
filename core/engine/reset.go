@@ -37,6 +37,9 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if err := os.RemoveAll(filepath.Join(e.deps.ProjectPath, ".theora", "browser")); err != nil {
 		e.deps.Logger.Warn("remove browser profiles", "error", err)
 	}
+	if err := e.resetDecisions(ctx); err != nil {
+		return err
+	}
 	if err := e.resetSideRuns(ctx); err != nil {
 		return err
 	}

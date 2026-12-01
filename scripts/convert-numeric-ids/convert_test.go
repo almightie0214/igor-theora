@@ -168,7 +168,7 @@ func verifyStageResults(t *testing.T, ctx context.Context, s *store.Store, f v3F
 	if err != nil || len(grRuns) != 1 || !strings.Contains(grRuns[0].Result, `"added_task":"T-4"`) || !strings.Contains(grRuns[0].Result, `"task":"T-4"`) {
 		t.Fatalf("goal_review result = %+v, %v", grRuns, err)
 	}
-	checkRuns, err := s.Runs(ctx, graph.TaskRef{GoalID: store.CheckGoal, ID: store.CheckTask}, nil)
+	checkRuns, err := s.Runs(ctx, graph.TaskRef{GoalID: "-4", ID: "-4"}, nil)
 	if err != nil || len(checkRuns) != 1 || !strings.Contains(checkRuns[0].Result, `"goal":"G-4"`) {
 		t.Fatalf("check run result = %+v, %v", checkRuns, err)
 	}

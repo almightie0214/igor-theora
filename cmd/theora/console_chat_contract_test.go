@@ -17,13 +17,13 @@ func caseConsoleChatActions(t *testing.T) {
 	_, s, c, h := designConsole(t)
 	ctx, at := t.Context(), time.Now()
 	c.wakeEngine = func(string, string) {}
-	first, err := s.AddDesignChat(ctx, at)
-	designOK(t, err)
-	checkConsoleChatReservedInput(t, s, h, at)
 	chat, turn, run := designConsoleRun(t, s, at)
 	designFinished(t, s, turn, run)
 	checkConsoleChatCheckpoint(t, s, c, h, chat)
+	first, err := s.AddDesignChat(ctx, at)
+	designOK(t, err)
 	checkConsoleChatDelete(t, s, h, first)
+	checkConsoleChatReservedInput(t, s, h, at)
 }
 
 func checkConsoleChatReservedInput(t *testing.T, s *store.Store, h http.Handler, at time.Time) {

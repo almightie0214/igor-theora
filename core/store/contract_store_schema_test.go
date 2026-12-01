@@ -11,9 +11,7 @@ type reservedSeed struct{ goal, task, title, spec, reason string }
 
 var reservedSeeds = []reservedSeed{
 	{DesignGoal, DesignTask, "Design chats", "Reserved for design runs", "closed: reserved for design runs"},
-	{RetroGoal, RetroTask, "Retrospectives", "Reserved for retro runs", "closed: reserved for retro runs"},
 	{LanesGoal, LanesTask, "Delegate lanes", "Reserved for lane runs", "closed: reserved for lane runs"},
-	{CheckGoal, CheckTask, "Landing checks", "Reserved for landing checks", "closed: reserved for landing checks"},
 	{WikiGoal, WikiTask, "Project wiki", "Reserved for wiki runs", "closed: reserved for wiki runs"},
 }
 
@@ -96,6 +94,7 @@ func assertCanonicalObjects(t *testing.T, db *sql.DB) {
 		{"index", "decisions_task"}, {"index", "human_questions_task"},
 		{"index", "task_inputs_answer"}, {"index", "task_inputs_advisor"},
 		{"index", "advisor_requests_decision"}, {"index", "advisor_requests_question"},
+		{"index", "events_failure_choices"},
 	} {
 		inputCount(t, db, `SELECT COUNT(*) FROM sqlite_master WHERE type='`+object[0]+`' AND name='`+object[1]+`'`, 1)
 	}
@@ -110,9 +109,31 @@ func assertCanonicalSeeds(t *testing.T, db *sql.DB) {
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != schemaVersion {
 		t.Fatalf("user_version = %d, %v; want %d", version, err, schemaVersion)
 	}
-	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM goals WHERE id IN `+reservedGoals+`),
-	 (SELECT COUNT(*) FROM tasks WHERE goal_id IN `+reservedGoals+`)`).Scan(&goals, &tasks); err != nil || goals != 5 || tasks != 5 {
-		t.Fatalf("reserved rows = %d/%d, %v; want 5/5", goals, tasks, err)
+	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM goals WHERE seq < 0),
+	 (SELECT COUNT(*) FROM tasks WHERE seq < 0)`).Scan(&goals, &tasks); err != nil || goals != 3 || tasks != 3 {
+		t.Fatalf("reserved rows = %d/%d, %v; want 3/3", goals, tasks, err)
+	}
+}
+
+func checkRemovedSchemaArtifacts(t *testing.T) {
+	s := newStore(t)
+	for _, table := range []struct{ name, columns string }{
+		{"goals", "'compare'"}, {"tasks", "'compare'"}, {"usage", "'cache_kept'"},
+		{"design_chats", "'mode','folders','checkpoint_tainted'"},
+	} {
+		inputCount(t, s.db, `SELECT COUNT(*) FROM pragma_table_info('`+table.name+`') WHERE name IN (`+table.columns+`)`, 0)
+	}
+	inputCount(t, s.db, `SELECT COUNT(*) FROM sqlite_master WHERE name IN ('landing_check_cancels','events_check_requests','events_check_results')`, 0)
+	ref := addTasks(t, s)
+	for _, stage := range []string{"curate", "retro", "check", "grade"} {
+		if _, err := s.StartRun(t.Context(), Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: stage, StartedAt: designAt()}); err == nil {
+			t.Fatalf("removed stage %q accepted", stage)
+		}
+	}
+	run, err := s.StartRun(t.Context(), Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "implement", StartedAt: designAt()})
+	designError(t, err, nil)
+	if _, err := s.db.Exec(`INSERT INTO usage(at,kind,run_id,owner_run,goal_id,task_id,stage) VALUES(?,'refresh',?,?,?,?,'implement')`, timestamp(designAt()), run, run, ref.GoalID, ref.ID); err == nil {
+		t.Fatal("removed refresh usage accepted")
 	}
 }
 

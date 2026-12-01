@@ -565,7 +565,7 @@ func testExecutionRestart(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("selection overwrote lifecycle: %+v %v", after, err)
 	}
-	for _, ref := range []graph.TaskRef{{GoalID: DesignGoal, ID: DesignTask}, {GoalID: RetroGoal, ID: RetroTask}} {
+	for _, ref := range []graph.TaskRef{{GoalID: DesignGoal, ID: DesignTask}, {GoalID: LanesGoal, ID: LanesTask}} {
 		checkExecutionSelected(t, s, ref.GoalID, ref.ID, true, 20)
 	}
 	for _, target := range []string{DesignGoal + "/" + DesignTask} {

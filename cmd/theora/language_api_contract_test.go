@@ -42,10 +42,8 @@ func checkLanguageAPIErrors(t *testing.T) {
 		{"/design/read", `{"chat":0}`, "Check chat and turns"},
 		{"/design/send", `{"text":""}`, "A message requires text or attachments"},
 		{"/design/stop", `{"chat":0,"turn":0}`, "chat and turn must be positive"},
-		{"/design/decide", `{}`, "Check run, seq, and decision"},
-		{"/design/undo", `{}`, "Check turn"},
+		{"/design/reset", `{}`, "chat must be positive"},
 		{"/settings/models/measure", `{"provider":"unknown","model":"x","window":true}`, "is not a known provider"},
-		{"/project/folder", string(mustJSON(t, consoleRow{"path": t.TempDir(), "name": ""})), "Enter a folder name"},
 	} {
 		out := consolePost(h, tc.path, tc.body)
 		if out.Code != 400 || !strings.Contains(out.Body.String(), tc.text) {

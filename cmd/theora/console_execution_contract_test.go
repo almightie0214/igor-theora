@@ -443,12 +443,12 @@ func caseConsoleExecutionWriteScope(t *testing.T) {
 	if _, _, err := sb.RegisterGoal(ctx, graph.Goal{Title: "w", Spec: "s"}, []graph.Task{{Title: "w", Spec: "s", Touches: []string{"w.txt"}, Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	consoleTransition(t, sb, graph.TaskRef{GoalID: "G-5", ID: "T-8"}, graph.Event{Kind: graph.AttemptStarted})
-	compareSQL(t, compareDB(t, b), `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?`, string(graph.GateFailed), "G-5", "T-8")
+	consoleTransition(t, sb, graph.TaskRef{GoalID: "G-4", ID: "T-7"}, graph.Event{Kind: graph.AttemptStarted})
+	compareSQL(t, compareDB(t, b), `UPDATE tasks SET status='blocked',blocked_reason=? WHERE goal_id=? AND id=?`, string(graph.GateFailed), "G-4", "T-7")
 	beforeA, beforeB := projectDBImage(t, a), projectDBImage(t, b)
 	for _, tc := range []struct {
 		path, media, body string
-	}{{"/task/tell", "application/x-www-form-urlencoded", "task=G-5/T-8&text=continue"},
+	}{{"/task/tell", "application/x-www-form-urlencoded", "task=G-4/T-7&text=continue"},
 		{"/goal/add", "application/json", `{"title":"Added","spec":"s","tasks":[{"title":"One","spec":"s","touches":["x.txt"]}]}`},
 		{"/goal/close", "application/x-www-form-urlencoded", "goal=G-2&reason=withdrawn"},
 	} {

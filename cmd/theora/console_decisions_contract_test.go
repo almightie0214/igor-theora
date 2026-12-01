@@ -315,7 +315,7 @@ func decisionReadSources(t *testing.T, project string) decisionReadIDs {
 		switch {
 		case source.Current:
 			ids.current = source.ID
-		case strings.Contains(source.Error, "DB 초기화 필요"):
+		case strings.Contains(source.Error, "DB schema version mismatch"):
 			ids.broken = source.ID
 		case source.Error == "":
 			ids.other = source.ID
@@ -549,7 +549,7 @@ func decisionReadBroken(t *testing.T, h http.Handler, s *store.Store, project, i
 
 func decisionReadSchema(t *testing.T, h http.Handler, id, before, project string) {
 	out := decisionRequest(h, http.MethodGet, "/api/decisions?project="+url.QueryEscape(id), "localhost:1234", nil)
-	if out.Code == 200 || strings.Contains(out.Body.String(), `"rows"`) || !strings.Contains(out.Body.String(), "DB 초기화 필요") {
+	if out.Code == 200 || strings.Contains(out.Body.String(), `"rows"`) || !strings.Contains(out.Body.String(), "DB schema version mismatch") {
 		t.Fatal(out.Code, out.Body)
 	}
 	if decisionSchemaNames(t, project) != before {

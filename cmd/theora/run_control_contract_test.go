@@ -29,9 +29,9 @@ func caseExecutionCommandScopes(t *testing.T) {
 		{[]string{"stop", "G-1"}, []string{"G-2/T-5"}},
 		{[]string{"start", "G-1"}, []string{"G-1/T-1", "G-1/T-2", "G-2/T-5"}},
 		{[]string{"stop"}, nil},
-		{[]string{"start"}, []string{"G-1/T-1", "G-1/T-2", "G-2/T-5", "G-5/T-8"}},
-		{[]string{"goal", "stop", "G-1"}, []string{"G-2/T-5", "G-5/T-8"}},
-		{[]string{"goal", "start", fmt.Sprintf("%s-%d", consoleProjectSources(a).Sources[0].Prefix, goal.Seq)}, []string{"G-1/T-1", "G-1/T-2", "G-2/T-5", "G-5/T-8"}},
+		{[]string{"start"}, []string{"G-1/T-1", "G-1/T-2", "G-2/T-5", "G-4/T-7"}},
+		{[]string{"goal", "stop", "G-1"}, []string{"G-2/T-5", "G-4/T-7"}},
+		{[]string{"goal", "start", fmt.Sprintf("%s-%d", consoleProjectSources(a).Sources[0].Prefix, goal.Seq)}, []string{"G-1/T-1", "G-1/T-2", "G-2/T-5", "G-4/T-7"}},
 		{[]string{"stop"}, nil},
 		{[]string{"start", "G-1/T-1"}, []string{"G-1/T-1"}},
 	} {
@@ -48,7 +48,7 @@ func caseExecutionCommandScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"start", "G-1", "extra"}, {"stop", "G-1", "extra"}, {"start", "G-1/"}, {"stop", "G-1/T-1/x"}, {"stop", "G"}, {"stop", ""}, {"start", "missing"}, {"stop", "G-1/T-99"}, {"start", "G-1/T-3"}, {"stop", "G-3"}, {"start", "G-4"}} {
+	for _, args := range [][]string{{"start", "G-1", "extra"}, {"stop", "G-1", "extra"}, {"start", "G-1/"}, {"stop", "G-1/T-1/x"}, {"stop", "G"}, {"stop", ""}, {"start", "missing"}, {"stop", "G-1/T-99"}, {"start", "G-1/T-3"}, {"stop", "G-3"}, {"start", "G-99"}} {
 		code, out, stderr := invoke(t, a, args...)
 		log("rejected CLI %q: exit=%d stdout=%q stderr=%q", args, code, out, stderr)
 		if code == 0 || out != "" || stderr == "" {

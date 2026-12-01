@@ -303,7 +303,7 @@ it('navigates to screen destinations including /settings and hides next-attentio
   await user.click(within(screen.getByRole('navigation', { name: '탐색' })).getByRole('button', { name: '찾기' }));
   const dialog = await screen.findByRole('dialog', { name: '찾기' });
   expect(within(dialog).queryByRole('option', { name: /다음 답이 필요한 것으로 이동/ })).toBeNull();
-  for (const label of ['받은편지함', 'Task', '사용량', '프로젝트', '비교', '설정']) {
+  for (const label of ['받은편지함', 'Task', '사용량', '프로젝트', '설정']) {
     expect(within(dialog).getByRole('option', { name: new RegExp(label) })).toBeTruthy();
   }
 

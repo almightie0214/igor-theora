@@ -77,12 +77,12 @@ func TestDesignLogAPI(t *testing.T) {
 }
 
 func checkReservedGoalPredicate(t *testing.T) {
-	for _, id := range []string{store.DesignGoal, "-2", store.LanesGoal, store.CheckGoal, store.WikiGoal} {
+	for _, id := range []string{store.DesignGoal, store.LanesGoal, store.WikiGoal} {
 		if !store.ReservedGoal(id) {
 			t.Fatalf("ReservedGoal(%q) = false; want true", id)
 		}
 	}
-	for _, id := range []string{"g", "G-1", "", "theora-compare-1"} {
+	for _, id := range []string{"g", "G-1", "", "-2", "-4", "theora-compare-1"} {
 		if store.ReservedGoal(id) {
 			t.Fatalf("ReservedGoal(%q) = true; want false", id)
 		}
@@ -166,9 +166,7 @@ func checkDesignLogErrors(t *testing.T, f designLogFixture) {
 func checkTaskLogRejectsReserved(t *testing.T, f designLogFixture) {
 	for _, pair := range [][2]string{
 		{store.DesignGoal, store.DesignTask},
-		{"-2", "-2"},
 		{store.LanesGoal, store.LanesTask},
-		{store.CheckGoal, store.CheckTask},
 		{store.WikiGoal, store.WikiTask},
 	} {
 		for _, path := range []string{
@@ -223,7 +221,7 @@ func checkSSEDesignLog(t *testing.T, f designLogFixture) {
 
 func assertNoReservedKeys(t *testing.T, raw string) {
 	t.Helper()
-	for _, reserved := range []string{store.DesignGoal, "-2", store.LanesGoal, store.CheckGoal, store.WikiGoal} {
+	for _, reserved := range []string{store.DesignGoal, store.LanesGoal, store.WikiGoal} {
 		if strings.Contains(raw, fmt.Sprintf("%q", reserved)) {
 			t.Fatalf("SSE log leaked reserved goal %q: %s", reserved, raw)
 		}

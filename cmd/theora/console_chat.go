@@ -43,7 +43,7 @@ func (c *consoleControl) designChange(ctx context.Context, route string, data []
 		return nil, 400, err
 	}
 	if input.Chat <= 0 {
-		return nil, 400, errors.New(lang.Text(lang.Current(), "chat? ???? ???"))
+		return nil, 400, errors.New(lang.Text(lang.Current(), "chat은 양수여야 합니다"))
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

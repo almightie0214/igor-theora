@@ -15,18 +15,12 @@ import (
 const DesignGoal = "-1"
 const DesignTask = "-1"
 
-// Schema reservations retained until the schema cleanup.
-const RetroGoal = "-2"
-const RetroTask = "-2"
-const CheckGoal = "-4"
-const CheckTask = "-4"
-
-const reservedGoals = "('-1','-2','-3','-4','-5')"
+const reservedGoals = "('-1','-3','-5')"
 
 // ReservedGoal reports whether id is an internal non-user Goal key.
 func ReservedGoal(id string) bool {
 	switch id {
-	case DesignGoal, RetroGoal, LanesGoal, CheckGoal, WikiGoal:
+	case DesignGoal, LanesGoal, WikiGoal:
 		return true
 	default:
 		return false

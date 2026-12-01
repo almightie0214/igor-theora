@@ -50,7 +50,7 @@ const insertEventUsageSQL = usageOwnerCTE + `,
    ELSE '[]' END) j
  )
 INSERT INTO usage(at,kind,run_id,owner_run,goal_id,task_id,stage,provider,account,model,effort,tier,status,input,cached_input,
- output,cache_write_5m,cache_write_1h,cache_result,cache_kept,prev_input,estimated_usd)
+ output,cache_write_5m,cache_write_1h,cache_result,prev_input,estimated_usd)
 SELECT ?2,CASE WHEN position>0 THEN 'tried' ELSE 'response' END,
  NULLIF(?1,0),owner.id,owner.goal_id,owner.task_id,owner.stage,
  NULLIF(json_extract(body,'$.Provider'),''),NULLIF(json_extract(body,'$.Account'),''),NULLIF(json_extract(body,'$.Model'),''),
@@ -60,14 +60,14 @@ SELECT ?2,CASE WHEN position>0 THEN 'tried' ELSE 'response' END,
  CASE WHEN json_extract(body,'$.Usage.Known.Output') THEN json_extract(body,'$.Usage.Output') END,
  CASE WHEN json_extract(body,'$.Usage.Known.CacheWrite5m') THEN json_extract(body,'$.Usage.CacheWrite5m') END,
  CASE WHEN json_extract(body,'$.Usage.Known.CacheWrite1h') THEN json_extract(body,'$.Usage.CacheWrite1h') END,
- NULLIF(json_extract(body,'$.Cache.Result'),''),0,
+ NULLIF(json_extract(body,'$.Cache.Result'),''),
  CASE WHEN json_extract(body,'$.Cache.PrevInputKnown') THEN json_extract(body,'$.Cache.PrevInput') END,NULL
 FROM bodies LEFT JOIN owner ON 1`
 
 const insertJudgeUsageSQL = usageOwnerCTE + `
 INSERT INTO usage(at,kind,run_id,owner_run,goal_id,task_id,stage,provider,account,model,effort,tier,status,input,cached_input,
- output,cache_write_5m,cache_write_1h,cache_result,cache_kept,prev_input,estimated_usd)
-SELECT ?2,'judge',NULLIF(?1,0),owner.id,COALESCE(NULLIF(?3,''),owner.goal_id),COALESCE(NULLIF(?4,''),owner.task_id),?5,NULLIF(?6,''),NULL,NULLIF(?7,''),NULL,NULL,NULLIF(?8,''),?9,NULL,?10,NULL,NULL,NULL,0,NULL,?11
+ output,cache_write_5m,cache_write_1h,cache_result,prev_input,estimated_usd)
+SELECT ?2,'judge',NULLIF(?1,0),owner.id,COALESCE(NULLIF(?3,''),owner.goal_id),COALESCE(NULLIF(?4,''),owner.task_id),?5,NULLIF(?6,''),NULL,NULLIF(?7,''),NULL,NULL,NULLIF(?8,''),?9,NULL,?10,NULL,NULL,NULL,NULL,?11
 FROM (SELECT 1) LEFT JOIN owner ON 1`
 
 // The event and the usage rows it implies share one transaction.

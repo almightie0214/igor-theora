@@ -53,15 +53,15 @@ func TestUsageRows(t *testing.T) {
 		}
 	}
 	if got, want := usageStored(t, s), strings.Join([]string{
-		`["response",1,1,"G-1","T-1","implement","codex","acct","m","high","fast","completed",100,40,5,null,null,"hit_5_60",0,80,null]`,
-		`["tried",1,1,"G-1","T-1","implement","xai","x1","mx",null,null,null,20,null,null,null,null,null,0,null,null]`,
-		`["tried",1,1,"G-1","T-1","implement","xai",null,"mx",null,null,null,null,null,null,null,null,null,0,null,null]`,
-		`["response",1,1,"G-1","T-1","implement","claude",null,"m",null,null,null,3,null,1,null,null,null,0,null,null]`,
-		`["tried",2,1,"G-1","T-1","review","xai","x1","mx",null,null,null,9,null,null,null,null,null,0,null,null]`,
-		`["judge",null,null,"G-1","T-1","relevant_files","typesafe",null,"jev",null,null,null,70,null,23,null,null,null,0,null,0.5]`,
-		`["judge",1,1,"-1","-1","memory","codex",null,"chat",null,null,"failed",null,null,null,null,null,null,0,null,null]`,
-		`["judge",null,null,null,null,"memory","local",null,"zero",null,null,null,0,null,0,null,null,null,0,null,null]`,
-		`["judge",1,1,"G-1","T-1","inherit","codex",null,"own",null,null,null,11,null,4,null,null,null,0,null,null]`,
+		`["response",1,1,"G-1","T-1","implement","codex","acct","m","high","fast","completed",100,40,5,null,null,"hit_5_60",80,null]`,
+		`["tried",1,1,"G-1","T-1","implement","xai","x1","mx",null,null,null,20,null,null,null,null,null,null,null]`,
+		`["tried",1,1,"G-1","T-1","implement","xai",null,"mx",null,null,null,null,null,null,null,null,null,null,null]`,
+		`["response",1,1,"G-1","T-1","implement","claude",null,"m",null,null,null,3,null,1,null,null,null,null,null]`,
+		`["tried",2,1,"G-1","T-1","review","xai","x1","mx",null,null,null,9,null,null,null,null,null,null,null]`,
+		`["judge",null,null,"G-1","T-1","relevant_files","typesafe",null,"jev",null,null,null,70,null,23,null,null,null,null,0.5]`,
+		`["judge",1,1,"-1","-1","memory","codex",null,"chat",null,null,"failed",null,null,null,null,null,null,null,null]`,
+		`["judge",null,null,null,null,"memory","local",null,"zero",null,null,null,0,null,0,null,null,null,null,null]`,
+		`["judge",1,1,"G-1","T-1","inherit","codex",null,"own",null,null,null,11,null,4,null,null,null,null,null]`,
 	}, ","); got != want {
 		t.Fatalf("usage rows:\n%s\nwant:\n%s", got, want)
 	}
@@ -199,6 +199,6 @@ func checkChatUsagePlan(t *testing.T, s *Store, chat int64) {
 
 func usageStored(t *testing.T, s *Store) string {
 	return seqRows(t, s, `SELECT json_array(kind,run_id,owner_run,goal_id,task_id,stage,provider,account,model,effort,tier,
-	 status,input,cached_input,output,cache_write_5m,cache_write_1h,cache_result,cache_kept,prev_input,estimated_usd)
+	 status,input,cached_input,output,cache_write_5m,cache_write_1h,cache_result,prev_input,estimated_usd)
 	 FROM usage ORDER BY id`)
 }

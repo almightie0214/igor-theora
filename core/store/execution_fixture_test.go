@@ -133,14 +133,14 @@ func executionRunningRunsFixture(t *testing.T, s *Store, refs []graph.TaskRef) [
 	at := time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)
 	var want []Run
 	for _, ref := range refs {
-		for _, stage := range []string{"implement", "review", "check"} {
+		for _, stage := range []string{"implement", "review", "gate"} {
 			run := Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 2, Round: 3, Stage: stage,
 				StartedAt: at, Worktree: "tree", BaseCommit: "base", CandidateCommit: "candidate", MergedCommit: "merged"}
 			id, err := s.StartRun(ctx, run)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if stage == "check" {
+			if stage == "gate" {
 				if err := s.FinishRun(ctx, id, "succeeded", "", "finished", at.Add(time.Minute)); err != nil {
 					t.Fatal(err)
 				}

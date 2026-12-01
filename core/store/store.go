@@ -15,7 +15,7 @@ import (
 //go:embed schema.sql
 var schema string
 
-const schemaVersion = 4
+const schemaVersion = 5
 
 type Store struct {
 	db      *sql.DB
@@ -65,7 +65,7 @@ func Open(path string) (_ *Store, err error) {
 		valid = !tables
 	}
 	if !valid {
-		return nil, fmt.Errorf("DB 초기화 필요: user_version=%d (expected %d)", version, schemaVersion)
+		return nil, fmt.Errorf("DB schema version mismatch: user_version=%d (expected %d). DB를 백업한 뒤 해당 버전의 업그레이드 절차를 따르세요; 자동 마이그레이션은 지원하지 않습니다", version, schemaVersion)
 	}
 	if _, err = tx.ExecContext(ctx, schema); err != nil {
 		return nil, fmt.Errorf("apply schema: %w", err)

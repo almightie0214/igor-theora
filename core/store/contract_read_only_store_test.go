@@ -132,9 +132,7 @@ func checkReadOnlyVersion(t *testing.T) {
 		if r != nil {
 			r.Close()
 		}
-		if err == nil || !strings.Contains(err.Error(), "DB 초기화 필요") {
-			t.Fatalf("unsupported version accepted: %v", err)
-		}
+		assertSchemaVersionMismatch(t, err, schemaVersion+1)
 		if !bytes.Equal(before, readDatabaseBytes(t, path)) {
 			t.Fatal("rejected read changed the database")
 		}

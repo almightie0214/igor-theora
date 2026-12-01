@@ -51,7 +51,7 @@ func openReadOnly(path string) (*Store, error) {
 		return nil, errors.Join(fmt.Errorf("read schema version: %w", err), db.Close())
 	}
 	if version != schemaVersion {
-		return nil, errors.Join(fmt.Errorf("DB 초기화 필요: user_version=%d (expected %d)", version, schemaVersion), db.Close())
+		return nil, errors.Join(fmt.Errorf("DB schema version mismatch: user_version=%d (expected %d). DB를 백업한 뒤 해당 버전의 업그레이드 절차를 따르세요; 자동 마이그레이션은 지원하지 않습니다", version, schemaVersion), db.Close())
 	}
 	return &Store{db: db}, nil
 }

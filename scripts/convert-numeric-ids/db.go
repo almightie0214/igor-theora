@@ -68,9 +68,9 @@ var reservedGoalMap = map[string]struct {
 	seq int64
 }{
 	"theora-designer": {store.DesignGoal, -1},
-	"theora-retro":    {store.RetroGoal, -2},
+	"theora-retro":    {"-2", -2},
 	"theora-lanes":    {store.LanesGoal, -3},
-	"theora-check":    {store.CheckGoal, -4},
+	"theora-check":    {"-4", -4},
 	"theora-wiki":     {store.WikiGoal, -5},
 }
 
@@ -79,9 +79,9 @@ var reservedTaskMap = map[taskKey]struct {
 	seq int64
 }{
 	{"theora-designer", "designer"}: {store.DesignTask, -1},
-	{"theora-retro", "retro"}:       {store.RetroTask, -2},
+	{"theora-retro", "retro"}:       {"-2", -2},
 	{"theora-lanes", "lanes"}:       {store.LanesTask, -3},
-	{"theora-check", "check"}:       {store.CheckTask, -4},
+	{"theora-check", "check"}:       {"-4", -4},
 	{"theora-wiki", "wiki"}:         {store.WikiTask, -5},
 }
 

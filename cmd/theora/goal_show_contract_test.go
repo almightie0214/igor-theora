@@ -297,7 +297,7 @@ func caseGoalShowReadOnly(t *testing.T) {
 		}
 		before := projectDBRows(t, db, "SELECT name FROM sqlite_master ORDER BY name")
 		code, out, stderr := invoke(t, dir, "goal", "show", "G-1")
-		if code != 1 || out != "" || !strings.Contains(stderr, "DB 초기화 필요") {
+		if code != 1 || out != "" || !strings.Contains(stderr, "DB schema version mismatch") {
 			t.Fatalf("unsupported schema: %d %q %s", code, out, stderr)
 		}
 		if after := projectDBRows(t, db, "SELECT name FROM sqlite_master ORDER BY name"); !reflect.DeepEqual(before, after) {

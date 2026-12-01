@@ -214,7 +214,7 @@ func checkConsoleGoalRoomReserved(t *testing.T) {
 	_, err := s.StartWikiRun(ctx, run)
 	designOK(t, err)
 	h := designFresh(dir, s)
-	for _, goal := range []string{store.DesignGoal, "-2", store.LanesGoal, store.CheckGoal, store.WikiGoal} {
+	for _, goal := range []string{store.DesignGoal, store.LanesGoal, store.WikiGoal} {
 		t.Run(goal, func(t *testing.T) {
 			_, err := s.Goal(t.Context(), goal)
 			designOK(t, err)

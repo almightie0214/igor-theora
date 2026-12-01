@@ -31,6 +31,7 @@ func TestStoreOpen(t *testing.T) {
 		{"IndexStatsLimited", checkOpenIndexStatsLimited},
 		{"IndexStatsAtomic", checkOpenIndexStatsAtomic},
 		{"SchemaCanonical", checkOpenSchemaCanonical},
+		{"RemovedSchemaArtifacts", checkRemovedSchemaArtifacts},
 		{"PublicationColumns", checkPublicationColumns},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -45,6 +46,7 @@ func checkOpenUserVersion(t *testing.T) {
 	}{
 		{"empty", "PRAGMA user_version=0", 0, false},
 		{"unversioned tables", "CREATE TABLE kept(value TEXT); INSERT INTO kept VALUES('original')", 0, true},
+		{"previous", "PRAGMA user_version=4", 4, true},
 		{"unsupported", fmt.Sprintf("PRAGMA user_version=%d", schemaVersion+1), schemaVersion + 1, true},
 		{"current", schema + "UPDATE run_control SET command_generation=7 WHERE id=1", schemaVersion, false},
 	} {
@@ -67,9 +69,7 @@ func checkOpenVersionCase(t *testing.T, setup string, initialVersion int, reject
 		if s != nil {
 			s.Close()
 		}
-		if err == nil || !strings.Contains(err.Error(), "DB 초기화 필요") {
-			t.Fatalf("unsupported database accepted: %v", err)
-		}
+		assertSchemaVersionMismatch(t, err, initialVersion)
 		var version, after int
 		if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != initialVersion {
 			t.Fatal(version, err)
@@ -95,6 +95,18 @@ func checkOpenVersionCase(t *testing.T, setup string, initialVersion int, reject
 	}
 	if err := s.db.QueryRow("SELECT command_generation FROM run_control WHERE id=1").Scan(&generation); err != nil || generation != want {
 		t.Fatal(generation, err)
+	}
+}
+
+func assertSchemaVersionMismatch(t *testing.T, err error, version int) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("unsupported database accepted")
+	}
+	for _, want := range []string{"DB schema version mismatch", fmt.Sprintf("user_version=%d (expected %d)", version, schemaVersion), "백업", "업그레이드"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("version mismatch error %q missing %q", err, want)
+		}
 	}
 }
 
@@ -176,8 +188,8 @@ func checkOpenIsIdempotent(t *testing.T) {
 		if closeErr := s.Close(); closeErr != nil {
 			t.Fatal(closeErr)
 		}
-		if err != nil || count != 23 {
-			t.Fatalf("tables = %d, %v; want 23", count, err)
+		if err != nil || count != 22 {
+			t.Fatalf("tables = %d, %v; want 22", count, err)
 		}
 	}
 }

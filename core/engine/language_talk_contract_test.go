@@ -206,7 +206,7 @@ func bubbleLanguageTalkMCP(t *testing.T) {
 		case "initialize":
 			result = map[string]any{"protocolVersion": msg.Params.ProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "fixture", "version": "1"}}
 		case "tools/list":
-			result = json.RawMessage(`{"tools":[{"name":"image","inputSchema":{"type":"object"}}]}`)
+			result = json.RawMessage(`{"tools":[{"name":"image","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}}]}`)
 		case "tools/call":
 			result = json.RawMessage(`{"content":[{"type":"image","mimeType":"image/png","data":""}]}`)
 		default:

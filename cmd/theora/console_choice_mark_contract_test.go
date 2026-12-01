@@ -111,7 +111,7 @@ func caseConsoleChoiceMarkSourceError(t *testing.T) {
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Unsupported version"}, {Path: c, Name: "Readable"}})
 	h := designFresh(a, sa)
 	list := designRead(t, h, "/api/projects")["projects"].([]any)
-	if row := list[1].(map[string]any); row["error"] == nil || !strings.Contains(row["error"].(string), "DB 초기화 필요") {
+	if row := list[1].(map[string]any); row["error"] == nil || !strings.Contains(row["error"].(string), "DB schema version mismatch") {
 		t.Fatal("unsupported database version was not an error source", row)
 	}
 	// Subscribe to the same readable-source set the navigation uses, leaving the error source visible in the registry.

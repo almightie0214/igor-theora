@@ -30,7 +30,7 @@ func checkSchemaNumericAndReservedSeeds(t *testing.T) {
 	ctx := context.Background()
 	now := timestamp(time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC))
 
-	for _, id := range []string{"-1", "-2", "-3", "-4", "-5"} {
+	for _, id := range []string{DesignGoal, LanesGoal, WikiGoal} {
 		var seq int
 		if err := s.db.QueryRowContext(ctx, `SELECT seq FROM goals WHERE id=?`, id).Scan(&seq); err != nil || seq >= 0 {
 			t.Fatalf("reserved goal %s: seq=%d err=%v", id, seq, err)
@@ -42,7 +42,8 @@ func checkSchemaNumericAndReservedSeeds(t *testing.T) {
 	for _, stmt := range []string{
 		`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('slug-id','Bad','s',1,'` + now + `')`,
 		`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('G-2','Mismatch','s',1,'` + now + `')`,
-		`UPDATE goals SET compare=1 WHERE id='-1'`,
+		`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('-2','Removed','s',-2,'` + now + `')`,
+		`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('-4','Removed','s',-4,'` + now + `')`,
 		`UPDATE tasks SET goal_review=1 WHERE id='-1'`,
 		`INSERT INTO chat_marks(key,goal_id,task_id,at) VALUES('handover:slug/t:1','-1','-1','` + now + `')`,
 	} {

@@ -253,7 +253,7 @@ func checkGoalSeqAssignedInOrder(t *testing.T) {
 	addSeqGoal(t, s, seqGoal("g", "c", "a", "b"))
 	addSeqGoal(t, s, seqGoal("h", "e", "d"))
 	before := seqState(t, s)
-	want := "-5:-5,-4:-4,-3:-3,-2:-2,-1:-1,1:G-1,2:G-2\n-5:-5/-5,-4:-4/-4,-3:-3/-3,-2:-2/-2,-1:-1/-1,1:G-1/T-1,2:G-1/T-2,3:G-1/T-3,4:G-1/T-4,5:G-2/T-5,6:G-2/T-6,7:G-2/T-7"
+	want := "-5:-5,-3:-3,-1:-1,1:G-1,2:G-2\n-5:-5/-5,-3:-3/-3,-1:-1/-1,1:G-1/T-1,2:G-1/T-2,3:G-1/T-3,4:G-1/T-4,5:G-2/T-5,6:G-2/T-6,7:G-2/T-7"
 	if before != want {
 		t.Fatalf("%s; want %s", before, want)
 	}
@@ -376,8 +376,8 @@ func seqRows(t *testing.T, s *Store, query string) string {
 
 func assertReservedSeq(t *testing.T, s *Store) {
 	ctx := context.Background()
-	for i, id := range []string{DesignGoal, RetroGoal, LanesGoal, CheckGoal, WikiGoal} {
-		seq := -(i + 1)
+	for i, id := range []string{DesignGoal, LanesGoal, WikiGoal} {
+		seq := -(2*i + 1)
 		goal, err := s.GoalBySeq(ctx, seq)
 		task, taskErr := s.TaskBySeq(ctx, seq)
 		if err != nil || taskErr != nil || goal.ID != id || task.GoalID != id || task.ID != id {
