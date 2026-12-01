@@ -171,7 +171,7 @@ func uiExitFixture(t *testing.T) (*consoleControl, *uiTestClock, context.CancelF
 	writeTestFile(t, runtimePath(c.home, "next"), other)
 	result := make(chan string, 1)
 	go func() {
-		next, err := consoleUIExitWait(ctx, c, nil, f.after, nil)
+		next, err := consoleUIExitWait(ctx, c, nil, f.after)
 		defer close(result)
 		if err != nil {
 			result <- "error: " + err.Error()
@@ -484,7 +484,7 @@ func checkUIStateJoin(t *testing.T) {
 			return time.Unix(100, 0)
 		}
 		exited := make(chan struct{})
-		go func() { defer close(exited); _, _ = consoleUIExitWait(ctx, c, nil, uiUpdateAfter, nil) }()
+		go func() { defer close(exited); _, _ = consoleUIExitWait(ctx, c, nil, uiUpdateAfter) }()
 		<-entered
 		cancel()
 		<-exited
@@ -692,7 +692,6 @@ func newUIShutdown(t *testing.T, configure func(*uiShutdownTest)) *uiShutdownTes
 	project, s := projectStore(t)
 	ctx, cancel := context.WithCancel(context.WithValue(contractContext(t), uiShutdownValue{}, "ui value"))
 	c := newConsoleControl(ctx, project, "", newConsoleSignals(ctx))
-	c.tray = trayNoop
 	c.shutdownWait = 20 * time.Millisecond
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

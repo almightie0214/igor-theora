@@ -90,12 +90,12 @@ func newJudgeScreenFor(t *testing.T, second, wantReady bool, prepare func(*judge
 			p.peerMarks <- struct{}{}
 			return
 		}
-		signals.hub.incoming(project, tables)
+		signals.hub.receive(project, tables)
 		select {
 		case p.changes <- tables:
 		case <-signals.ctx.Done():
 		}
-	}, nil)
+	})
 	designOK(t, err)
 	t.Cleanup(stop)
 	registry := consoleProjectSources(f.project)

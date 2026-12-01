@@ -426,28 +426,23 @@ func engineLimits(c config.Config) engine.Limits {
 }
 
 type fileProvider struct {
-	mu         sync.Mutex
-	files      map[string]*providerFile
-	cli        map[string]*codex.CLIClient
-	agy        *agySlot
-	agyClients map[string]*codex.CLIClient
-	agyQuotaMu sync.Mutex
-	agyStamp   time.Time
-	dir        string
-	project    string
-	order      accountOrderCache
-	state      accountsState
-	statePath  string
-	logger     *slog.Logger
-	store      *store.Store
-	wake       string
-	now        func() time.Time
-	latest     func(context.Context, string) (string, error)
-	portalBase string // empty reads codex.HivePortalBase; a test owns its own value
-	quotas     map[string]codex.Quota
-	credits    creditsCache
-	skipping   map[string]codex.QuotaWindow
-	queried    map[string]time.Time
+	mu        sync.Mutex
+	files     map[string]*providerFile
+	cli       map[string]*codex.CLIClient
+	dir       string
+	project   string
+	order     accountOrderCache
+	state     accountsState
+	statePath string
+	logger    *slog.Logger
+	store     *store.Store
+	wake      string
+	now       func() time.Time
+	latest    func(context.Context, string) (string, error)
+	quotas    map[string]codex.Quota
+	credits   creditsCache
+	skipping  map[string]codex.QuotaWindow
+	queried   map[string]time.Time
 }
 
 type providerFile struct {
@@ -481,10 +476,6 @@ func newFileProviderState(project, statePath string, logger *slog.Logger, now fu
 	p.cli = make(map[string]*codex.CLIClient)
 	for _, provider := range config.CLIProviders {
 		p.cli[provider] = &codex.CLIClient{Provider: provider, StartAgent: startCLIAgent, IdleTimeout: time.Duration(config.Default("", "").Tools.RunIdleTimeout)}
-	}
-	if codex.CLISlotSupported {
-		p.agy = newAgySlot(p.dir)
-		p.agy.wake = func() { accountChanged(p.dir); connectProjectWake(p.project, p.wake) }
 	}
 	p.resetAccountState()
 	return p

@@ -38,7 +38,7 @@ function Commands({ work }: { work: ReloadWork }) {
 }
 function mountAction(action: string, work: ReloadWork, reload = () => {}) {
   window.history.replaceState({ marker: 'kept' }, '', '/tasks?project=A&q=needle&view=status');
-  const preferences = new GesturePreferences(false, () => ({ getItem: () => JSON.stringify({ enabled: true, bindings: [{ sequence: 'LR', action }] }), setItem() {} }));
+  const preferences = new GesturePreferences(() => ({ getItem: () => JSON.stringify({ enabled: true, bindings: [{ sequence: 'LR', action }] }), setItem() {} }));
   const view = render(<ConsoleDataProvider store={new ConsoleStore(new ApiClient(async () => Response.json({})))}>
     <ReloadBoundary reload={reload}><GestureServices preferences={preferences}><Commands work={work} /></GestureServices></ReloadBoundary>
   </ConsoleDataProvider>);

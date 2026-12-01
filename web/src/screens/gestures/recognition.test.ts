@@ -20,7 +20,7 @@ it.each([
   { enabled: false, bindings: [{ sequence: 'U', action: 'run' }] },
   { enabled: true, bindings: [{ sequence: 'L', action: 'back' }, { sequence: '← l', action: 'top' }] },
 ])('rejects invalid snapshots atomically: %j', input => {
-  const preferences = new GesturePreferences(false, () => ({ getItem: () => null, setItem: () => { throw new Error('must not write'); } }));
+  const preferences = new GesturePreferences(() => ({ getItem: () => null, setItem: () => { throw new Error('must not write'); } }));
   const before = preferences.read();
   expect(() => preferences.apply(input)).toThrow(TypeError); expect(preferences.read()).toEqual(before);
   expect(preferences.getSnapshot().pending).toBe(false);
@@ -30,25 +30,22 @@ it('validates all actions, prefixes and empty preferences without implicitly add
   expect(validatePreferences(value)).toEqual(value);
   expect(validatePreferences({ enabled: true, bindings: [] })).toEqual({ enabled: true, bindings: [] });
 });
-it('separates environment keys, preserves detached memory and autosaves only confirmed latest values', async () => {
+it('preserves detached memory and autosaves only confirmed latest browser values', async () => {
   const values = new Map<string, string>();
   const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
-  const browser = new GesturePreferences(false, () => storage), app = new GesturePreferences(true, () => storage);
+  const browser = new GesturePreferences(() => storage);
   expect(browser.read().enabled).toBe(true); expect(browser.read().bindings).toHaveLength(4); expect(values.size).toBe(0);
   const value = { enabled: false, bindings: [{ sequence: '↓ d →r', action: 'usage' }] };
   browser.apply(value); value.bindings[0].sequence = 'U';
   const detached = browser.read(); detached.enabled = true; detached.bindings.length = 0;
   expect(browser.read()).toEqual({ enabled: false, bindings: [{ sequence: 'DR', action: 'usage' }] }); expect(values.size).toBe(0);
   await new Promise<void>(resolve => { const stop = browser.subscribe(() => { if (!browser.getSnapshot().pending) { stop(); resolve(); } }); });
-  expect(new GesturePreferences(false, () => storage).read()).toEqual(browser.read());
-  expect(app.read().enabled).toBe(true);
-  app.apply({ enabled: true, bindings: [] }); await app.flush();
-  expect(new GesturePreferences(true, () => storage).read().bindings).toEqual([]);
-  expect(new GesturePreferences(false, () => storage).read().enabled).toBe(false);
+  expect(new GesturePreferences(() => storage).read()).toEqual(browser.read());
+  expect(new GesturePreferences(() => storage).read().enabled).toBe(false);
 });
 it.each(['{', JSON.stringify({ enabled: false, bindings: [{ sequence: 'U', action: 'delete' }] }), 'access', 'read'])('reports bad storage %s without overwriting on read', saved => {
   let writes = 0;
-  const preferences = new GesturePreferences(false, () => {
+  const preferences = new GesturePreferences(() => {
     if (saved === 'access') throw new Error('access denied');
     return { getItem: () => { if (saved === 'read') throw new Error('read denied'); return saved; }, setItem: () => { writes++; } };
   });
@@ -56,7 +53,7 @@ it.each(['{', JSON.stringify({ enabled: false, bindings: [{ sequence: 'U', actio
 });
 it('retains OFF and valid mappings on failed persistence and retries the latest state', async () => {
   let denied = true, saved: string | null = null;
-  const preferences = new GesturePreferences(false, () => ({ getItem: () => saved, setItem: (_, value) => {
+  const preferences = new GesturePreferences(() => ({ getItem: () => saved, setItem: (_, value) => {
     if (denied) throw new Error('write denied'); saved = value;
   } }));
   preferences.apply({ enabled: false, bindings: [{ sequence: 'D', action: 'back' }] }); await preferences.flush();

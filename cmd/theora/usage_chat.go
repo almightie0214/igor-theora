@@ -49,7 +49,6 @@ func cliCommands() []cliCommand {
 		{"retro metrics", "[--since <duration>] [--json]", "회고 지표 조회", 0, 0},
 		{"retro attempts", "[--since <duration>] [--json]", "시도별 회고 조회", 0, 0},
 		{"uicheck", "[--out <path>] [--browser <path>] [--calibrate] [--serve <port>]", "UI 판정", 0, 0},
-		{"window", "", "앱 창 열기", 0, 0},
 		{"version", "", "판본 조회", 0, 0},
 		{"help", "", "명령 목록과 인자 조회", 0, 0},
 	}
@@ -98,7 +97,7 @@ func helpOutput(out io.Writer) error {
 	if err := table.Flush(); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintln(out, "공통: --project <path>로 대상 프로젝트를 지정한다(window 제외).")
+	_, err := fmt.Fprintln(out, "공통: --project <path>로 대상 프로젝트를 지정한다.")
 	return err
 }
 

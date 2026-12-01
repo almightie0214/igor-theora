@@ -228,7 +228,7 @@ func caseJudgeUsageNoAvailability(t *testing.T) {
 		compareSQL(t, db, "UPDATE tasks SET title='Must stay unread' WHERE goal_id='g'")
 	}
 	designOK(t, sb.AppendEvent(t.Context(), run, "model_response", `{"Provider":"codex","Model":"cheap-model","Usage":{"Input":17,"Known":{"Input":true}}}`, time.Now()))
-	signals.hub.incoming(b, []string{"usage"})
+	signals.hub.receive(b, []string{"usage"})
 	for i, events := range []<-chan screenWire{first, second} {
 		batch := screenBatch(t, events)
 		for _, message := range batch {

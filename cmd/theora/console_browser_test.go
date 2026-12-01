@@ -1,4 +1,4 @@
-//theora:reads web/public/push-worker.js web/vite.config.ts web/package-lock.json
+//theora:reads web/vite.config.ts web/package-lock.json
 
 package main
 
@@ -9,13 +9,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 type screenGitBoundaryWriter struct {
@@ -89,35 +86,6 @@ func checkScreenBaseGit(t *testing.T) {
 		}
 	}
 	t.Fatal("missing repo delta", scanner.Err())
-}
-
-func TestConsolePushWorker(t *testing.T) {
-	testHome(t)
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = lang.Save(home, "en"); err != nil {
-		t.Fatal(err)
-	}
-	handler := uiHandler(nil, "", "127.0.0.1:7470", "")
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		r := httptest.NewRequest(method, "http://localhost:7470/push-worker.js", nil)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if method == http.MethodGet {
-			if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Type"), "javascript") {
-				t.Fatalf("worker response: %d %s", w.Code, w.Header().Get("Content-Type"))
-			}
-			want := lang.Text("en", "Theora에 새 알림이 있습니다")
-			if !strings.Contains(w.Body.String(), want) || strings.Contains(w.Body.String(), "Theora에 새 알림이 있습니다") {
-				t.Fatalf("worker fallback not localized: %s", w.Body.String())
-			}
-		}
-		if method == http.MethodPost && w.Code != http.StatusMethodNotAllowed {
-			t.Fatalf("worker POST: %d", w.Code)
-		}
-	}
 }
 
 func TestConsoleTaskQuestion(t *testing.T) {

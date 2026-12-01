@@ -21,35 +21,18 @@ type creditsCache struct {
 }
 
 type blockedTargets struct {
-	slotSkipped map[string]string
-	slot        string
-	missing     string
-	until       time.Time
-	usage       bool
-	changed     bool
-	windows     []blockedWindow
-	cooldown    cliCooldown
-	skipped     []codex.Skipped
+	missing  string
+	until    time.Time
+	usage    bool
+	changed  bool
+	windows  []blockedWindow
+	cooldown cliCooldown
+	skipped  []codex.Skipped
 }
 
 type blockedWindow struct {
 	account string
 	window  codex.QuotaWindow
-}
-
-func (b *blockedTargets) addSlot(account, reason string) {
-	if b.slotSkipped == nil {
-		b.slotSkipped = make(map[string]string)
-	}
-	b.slotSkipped[account] = reason
-	b.slot = reason
-}
-
-func (b blockedTargets) switchState(from codex.TargetAccount, state accountState) accountState {
-	if reason := b.slotSkipped[from.Account]; from.Provider == "agy" && state.State == "order" && reason != "" {
-		return accountState{State: "slot", Reason: accountDetail(reason)}
-	}
-	return state
 }
 
 func (b *blockedTargets) addWindow(account string, window codex.QuotaWindow) {
@@ -189,14 +172,10 @@ func (p *fileProvider) quotaRecheck(ctx context.Context, provider, key, model st
 		return false
 	}
 	if last.IsZero() || !p.now().Before(last.Add(time.Minute)) {
-		timeout := 15 * time.Second
-		if provider == "agy" {
-			timeout = 30 * time.Second
-		}
-		queryCtx, cancel := context.WithTimeout(ctx, timeout)
+		queryCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		q, err := p.quota(queryCtx, key)
 		cancel()
-		if provider != "agy" && p.store != nil && ctx.Err() == nil {
+		if p.store != nil && ctx.Err() == nil {
 			saveQueried(ctx, p.store, key, q, err, p.now())
 		}
 		connectProjectWake(p.project, p.wake)
@@ -205,22 +184,6 @@ func (p *fileProvider) quotaRecheck(ctx context.Context, provider, key, model st
 	defer p.mu.Unlock()
 	_, skip = p.quotaSkip(provider, key, model, p.now())
 	return !skip
-}
-
-func (p *fileProvider) agyFailureResult(ctx context.Context, key, model string) (accountState, string) {
-	available := p.quotaRecheck(ctx, "agy", key, model)
-	p.mu.Lock()
-	state := p.state.Accounts[key]
-	p.mu.Unlock()
-	if state.State == "rejected" {
-		return state, key
-	}
-	if !available {
-		return accountState{State: "quota"}, key + "\x00" + model
-	}
-	// A status outage is not an account outcome or a reason to retry a turn
-	// on another account. Keep the original provider-unavailable failure.
-	return accountState{}, ""
 }
 
 func saveQueried(ctx context.Context, s *store.Store, key string, q codex.Quota, err error, at time.Time) {

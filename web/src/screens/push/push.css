@@ -1,2 +1,0 @@
-.push-actions { display: flex; gap: var(--sp-1); overflow-x: auto; }
-.push-actions > button { flex-shrink: 0; }

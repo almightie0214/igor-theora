@@ -31,20 +31,28 @@ func TestConsoleRouteContract(t *testing.T) {
 	t.Run("sensitive reads", checkRouteSensitiveReads)
 	t.Run("live settings", checkRouteSettings)
 	t.Run("raw status and log", checkRouteRaw)
-	t.Run("push policy order", func(t *testing.T) {
-		testHome(t)
-		project, s := projectStore(t)
-		h := uiHandler(s, project, "127.0.0.1:1234", "")
-		r := httptest.NewRequest("GET", "https://pc.tailnet.ts.net/api/push", nil)
-		r.Header.Set("Origin", "http://localhost:1234")
-		r.Header.Set("Sec-Fetch-Site", "cross-site")
-		out := httptest.NewRecorder()
-		h.ServeHTTP(out, r)
-		var row map[string]any
-		if out.Code != 403 || json.Unmarshal(out.Body.Bytes(), &row) != nil || row["error"] != "허용되지 않은 출처입니다" {
-			t.Fatalf("%d %s", out.Code, out.Body)
+	t.Run("removed infrastructure", checkRemovedInfrastructureRoutes)
+}
+
+func checkRemovedInfrastructureRoutes(t *testing.T) {
+	testHome(t)
+	project, s := projectStore(t)
+	h := uiHandler(s, project, "127.0.0.1:1234", "")
+	for _, path := range []string{"/api/push", "/push-worker.js", "/settings/push/subscribe", "/settings/push/unsubscribe", "/settings/push/test", "/provider/portal", "/provider/cli/add", "/provider/cli/adopt", "/provider/cli/cancel"} {
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			r := httptest.NewRequest(method, "http://localhost:1234"+path, strings.NewReader(`{}`))
+			r.Header.Set("Content-Type", "application/json")
+			out := httptest.NewRecorder()
+			h.ServeHTTP(out, r)
+			want := http.StatusNotFound
+			if method == http.MethodPost {
+				want = http.StatusMethodNotAllowed
+			}
+			if out.Code != want {
+				t.Fatalf("%s %s: got %d, want %d", method, path, out.Code, want)
+			}
 		}
-	})
+	}
 }
 
 func routeHandler(t *testing.T, s *store.Store, project string, routes []consoleRoute) http.Handler {
@@ -641,14 +649,5 @@ func checkRouteWriteBodies(t *testing.T) {
 	if out.Code != 400 || !strings.Contains(out.Body.String(), "duplicate execution field") || before != afterControl {
 		t.Fatal(out.Code, out.Body, before, afterControl)
 	}
-	r := httptest.NewRequest("POST", "https://pc.tailnet.ts.net/settings/push/subscribe", strings.NewReader(`{"endpoint":"https://fcm.googleapis.com/push"}`))
-	r.Header.Set("Origin", "http://localhost:1234")
-	r.Header.Set("Sec-Fetch-Site", "cross-site")
-	out = httptest.NewRecorder()
-	uiHandlerRoutes(s, project, "127.0.0.1:1234", "", c.signals, c, consoleRoutes()).ServeHTTP(out, r)
-	var row map[string]any
-	designOK(t, json.Unmarshal(out.Body.Bytes(), &row))
-	if out.Code != 403 || row["error"] != "허용되지 않은 출처입니다" || c.push != nil {
-		t.Fatal(out.Code, row, c.push)
-	}
+
 }

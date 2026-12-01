@@ -22,7 +22,7 @@ type uiStopOptions struct {
 }
 
 func stopUI(ctx context.Context, project string) error {
-	return stopUIAt(ctx, uiStopOptions{address: appHost, path: runtimePath(project, "ui.pid"), timeout: 5 * time.Second, alive: processAlive, kill: killUI, wait: waitUIExit})
+	return stopUIAt(ctx, uiStopOptions{address: consoleHost, path: runtimePath(project, "ui.pid"), timeout: 5 * time.Second, alive: processAlive, kill: killUI, wait: waitUIExit})
 }
 
 func killUI(pid int) error {

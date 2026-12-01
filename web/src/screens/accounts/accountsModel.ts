@@ -5,9 +5,7 @@ import { dateAt, quotaCredits, stamp } from '../usage/charts/time';
 export type ProviderInfo = {
   readonly id: string; readonly name?: string; readonly login?: boolean; readonly key?: boolean;
   readonly cli?: boolean; readonly command?: string; readonly connected?: boolean;
-  readonly accounts?: boolean; readonly adding?: boolean;
 };
-export type PortalLogin = { readonly pending?: boolean; readonly error?: string };
 export type LoginState = { readonly seq: number; readonly active: boolean };
 export type LoginError = { readonly providerId: string; readonly message: string; readonly at: string };
 /** /api/settings carries the server's provider id, not the display name. */
@@ -21,7 +19,7 @@ export type AccountRow = {
   readonly provider: string; readonly key: string; readonly rank: number; readonly name?: string; readonly kind?: string;
   readonly connected?: boolean; readonly account_id?: string; readonly expires_at?: string | null; readonly plan?: string;
   readonly subscription_until?: string; readonly state?: string; readonly until?: string; readonly reason?: string;
-  readonly error?: string; readonly tracked?: boolean; readonly portal?: boolean; readonly active?: boolean;
+  readonly error?: string; readonly tracked?: boolean;
 };
 /** /api/quotas row: the last observation kept for one account key. */
 export type QuotaRow = {
@@ -34,8 +32,6 @@ export type AccountsData = {
   readonly credits?: Readonly<Record<string, boolean>>;
   readonly login?: LoginState;
   readonly login_error?: LoginErrorBody | null;
-  readonly agy_refresh_error?: string;
-  readonly portal_logins?: Readonly<Record<string, PortalLogin>>;
 };
 export type StatusView = {
   readonly status: Status; readonly label: string;
@@ -53,13 +49,13 @@ export function accountStatus(account: AccountRow): StatusView {
       detail: account.until ? { until: account.until } : undefined,
     };
   }
-  return (account.provider === 'agy' ? account.active === true : account.state === 'active')
+  return account.state === 'active'
     ? { status: 'done', label: t('사용 중') }
     : { status: 'pending', label: t('대기') };
 }
 
 export function tokenText(account: AccountRow, now: number) {
-  if (account.kind === 'api_key' || account.provider === 'agy') return '';
+  if (account.kind === 'api_key') return '';
   const at = String(account.expires_at ?? '');
   const past = Boolean(at) && !at.startsWith('0001') && Date.parse(at) < now;
   return past ? t('토큰 만료됨 · 다음 사용 때 갱신 ({0})', stamp(at)) : t('토큰 만료 {0}', stamp(at));
@@ -68,8 +64,8 @@ export function tokenText(account: AccountRow, now: number) {
 export type AccountView = {
   readonly account: AccountRow; readonly quota?: QuotaRow;
   readonly provider: string; readonly key: string; readonly rank: number; readonly name: string;
-  readonly apiKey: boolean; readonly portal: boolean; readonly tracked: boolean;
-  readonly portalLogin?: PortalLogin; readonly status: StatusView; readonly token: string;
+  readonly apiKey: boolean; readonly tracked: boolean;
+  readonly status: StatusView; readonly token: string;
   readonly creditsEnabled: boolean; readonly planText: string; readonly subscriptionText: string;
   readonly subscriptionExpired: boolean; readonly creditText: string;
   readonly windows: readonly QuotaWindow[];
@@ -82,13 +78,13 @@ function creditText(kind: string | undefined, credits: string | number | null | 
 }
 
 export function accountView(account: AccountRow, quota: QuotaRow | undefined, credits: boolean,
-  portalLogin: PortalLogin | undefined, now: number): AccountView {
+  now: number): AccountView {
   const apiKey = account.kind === 'api_key';
   return {
     account, quota, provider: account.provider, key: account.key, rank: account.rank,
     name: account.name || t('계정 {0}', account.rank),
-    apiKey: account.kind === 'api_key', portal: Object.hasOwn(account, 'portal'),
-    tracked: (quota?.tracked ?? account.tracked) !== false, portalLogin,
+    apiKey: account.kind === 'api_key',
+    tracked: (quota?.tracked ?? account.tracked) !== false,
     status: accountStatus(account), token: tokenText(account, now), creditsEnabled: credits,
     ...subscription(account, quota, now),
     creditText: creditText(account.kind, quota?.credits, quota?.credit_state),
@@ -127,9 +123,9 @@ export function applyOrder(accounts: readonly AccountRow[], previews: Readonly<R
 }
 
 export function accountViews(accounts: readonly AccountRow[], quotas: readonly QuotaRow[],
-  credits: Readonly<Record<string, boolean>>, portalLogins: Readonly<Record<string, PortalLogin>>, now: number) {
+  credits: Readonly<Record<string, boolean>>, now: number) {
   return accounts.map(account => accountView(account, quotas.find(row => row.key === account.key),
-    credits[account.key] === true, portalLogins[account.key], now));
+    credits[account.key] === true, now));
 }
 
 export function balanceText(view: AccountView) {
@@ -150,15 +146,10 @@ export function quotaLines(view: AccountView, now: number): QuotaLine[] {
   return view.windows.map((window, index) => ({ id: `${window.label}:${index}`, skip: skipChip(view, window, now) }));
 }
 
-export type LoginAction = { readonly kind: 'login' | 'portal'; readonly label: string; readonly busy: boolean };
+export type LoginAction = { readonly label: string };
 
-/** An API key account signs in again only through its provider portal session. */
 export function loginAction(view: AccountView): LoginAction | null {
-  if (view.provider === 'agy') return null;
-  if (!view.apiKey) return { kind: 'login', label: t('다시 로그인'), busy: false };
-  if (!view.portal) return null;
-  if (view.portalLogin?.pending) return { kind: 'portal', label: t('브라우저에서 로그인 중…'), busy: true };
-  return { kind: 'portal', label: view.account.portal ? t('다시 로그인') : t('포털 로그인'), busy: false };
+  return view.apiKey ? null : { label: t('다시 로그인') };
 }
 
 /** The POST supplies the login identity; reads taken before it never complete the login. */
@@ -197,7 +188,7 @@ export function accountGroups(providers: readonly ProviderInfo[], views: readonl
     const label = provider.name || provider.id;
     const rows = views.filter(view => view.provider === provider.id);
     if (provider.cli) {
-      groups.push({ provider, label, rows, count: rows.length || undefined, cli: rows.length ? undefined : cliStatus(provider) }); continue;
+      groups.push({ provider, label, rows: [], cli: cliStatus(provider) }); continue;
     }
     const error = errors.find(item => item.providerId === provider.id);
     if (rows.length || error) groups.push({ provider, label, rows, count: rows.length || undefined, error });

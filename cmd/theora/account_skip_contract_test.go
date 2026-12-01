@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -26,7 +25,6 @@ func caseSkippedTargetsRecord(t *testing.T) {
 	t.Run("credit rejected missing and cli cooldown", checkSkipOtherReasons)
 	t.Run("tried and skipped stay separate", checkSkipTriedSeparation)
 	t.Run("same-provider multi-model in-request skip", checkSkipSameProviderInRequest)
-	t.Run("agy pre-process slot and quota skips", checkSkipAgyPreProcess)
 }
 
 func newSkipProviders(t *testing.T, endpoint string, providers ...string) *fileProvider {
@@ -242,7 +240,7 @@ func checkSkipSameProviderInRequest(t *testing.T) {
 	t.Run("windowless quota fallback and noTarget", checkSkipInRequestWindowlessQuota)
 	t.Run("unpersisted rejection skips subsequent same-provider model", checkSkipInRequestUnpersistedRejection)
 	t.Run("mid-request expired cooldown still records skip", checkSkipInRequestExpiredCooldown)
-	t.Run("mid-request expired cli cooldown still records skip", checkSkipInRequestExpiredCLICooldown)
+	t.Run("mid-request expired CLI cooldown stays skipped", checkSkipInRequestExpiredCLICooldown)
 }
 
 func checkSkipInRequestWindowlessQuota(t *testing.T) {
@@ -379,9 +377,8 @@ func checkSkipInRequestExpiredCLICooldown(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { sendCompleted(w) }))
 	defer srv.Close()
 
-	p, f := newAgyFixture(t)
-	seedAgy(t, f, "one@example.com")
-	seedAgy(t, f, "two@example.com")
+	cliRoutePATH(t, true)
+	p, _, _ := cliRouteProvider(t, 200)
 	path := filepath.Join(p.dir, accountFileName("xai", 1, ".json"))
 	writeProviderLogin(t, path, "xai", "xai", p.now().Add(24*time.Hour), p.now())
 	p.files["xai"] = &providerFile{path: path}
@@ -390,7 +387,6 @@ func checkSkipInRequestExpiredCLICooldown(t *testing.T) {
 	switchClient(p, "xai", srv.URL, nil)
 
 	base := p.now().UTC().Truncate(time.Second)
-	wantUntil := base.Add(modelUnsupportedCooldown)
 	p.now = func() time.Time {
 		if data, err := os.ReadFile(p.statePath); err == nil && strings.Contains(string(data), "cli_cooldowns") {
 			return base.Add(2 * time.Hour)
@@ -405,69 +401,16 @@ func checkSkipInRequestExpiredCLICooldown(t *testing.T) {
 
 	req := skipChainRequest(
 		codex.Target{Provider: "agy", Model: "claude-opus", Effort: "high"},
+		codex.Target{Provider: "agy", Model: "claude-opus", Effort: "high"},
 		codex.Target{Provider: "xai", Model: "grok-4", Effort: "low"},
 	)
 	resp, err := p.Complete(contractContext(t), req)
 	if err != nil || resp.Provider != "xai" || launches != 1 {
 		t.Fatalf("resp=%+v err=%v launches=%d", resp, err, launches)
 	}
-	want := []codex.Skipped{{Provider: "agy", Model: "claude-opus", Account: "agy-2", Reason: "cooldown", ResetsAt: wantUntil}}
+	want := []codex.Skipped(nil)
 	if !reflect.DeepEqual(resp.Skipped, want) {
 		t.Fatalf("skipped=%+v, want %+v", resp.Skipped, want)
-	}
-}
-
-func checkSkipAgyPreProcess(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { sendCompleted(w) }))
-	defer srv.Close()
-
-	p, f := newAgyFixture(t)
-	seedAgy(t, f, "one@example.com")
-	// Add an xai fallback account on the same provider.
-	path := filepath.Join(p.dir, accountFileName("xai", 1, ".json"))
-	writeProviderLogin(t, path, "xai", "xai", p.now().Add(24*time.Hour), p.now())
-	p.files["xai"] = &providerFile{path: path}
-	_, err := p.loadClient("xai", p.files["xai"])
-	designOK(t, err)
-	switchClient(p, "xai", srv.URL, nil)
-
-	// Mark agy slot held by a different account to trigger pre-request slot skip.
-	state := agyState(t, f)
-	state.Holders = []agyHolder{{PID: os.Getpid(), ID: "busy", Key: "agy-2"}}
-	designOK(t, f.slot.save(&state))
-
-	req := skipChainRequest(
-		codex.Target{Provider: "agy", Model: "claude-opus", Effort: "high"},
-		codex.Target{Provider: "xai", Model: "grok-4", Effort: "low"},
-	)
-	resp, err := p.Complete(contractContext(t), req)
-	if err != nil || resp.Provider != "xai" || len(resp.Tried) != 0 {
-		t.Fatalf("slot skip resp=%+v err=%v", resp, err)
-	}
-	wantSlot := []codex.Skipped{{Provider: "agy", Model: "claude-opus", Account: "agy", Reason: "slot"}}
-	if !reflect.DeepEqual(resp.Skipped, wantSlot) {
-		t.Fatalf("slot skipped=%+v, want %+v", resp.Skipped, wantSlot)
-	}
-
-	// Clear holder, make startAgy fail via replacement quota observation (errAgyQuotaSkip) before starting a process.
-	state.Holders = nil
-	designOK(t, f.slot.save(&state))
-	reset := p.now().Add(2 * time.Hour).UTC()
-	f.cred = agyCredential("one@example.com", "changed-token")
-	f.slot.identify = func(context.Context) (string, codex.Quota, error) {
-		return "one@example.com", codex.Quota{Windows: []codex.QuotaWindow{{Label: "1주 · Claude", UsedPercent: 100, ResetsAt: reset}}}, nil
-	}
-	p.cli["agy"] = &codex.CLIClient{Provider: "agy", StartAgent: func(context.Context, string, []string, []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
-		return nil, nil, nil, errors.New("agy process must not launch when quota skipped")
-	}}
-
-	resp, err = p.Complete(contractContext(t), req)
-	if err != nil || resp.Provider != "xai" || len(resp.Tried) != 0 {
-		t.Fatalf("agy quota skip resp=%+v err=%v", resp, err)
-	}
-	wantQuota := []codex.Skipped{{Provider: "agy", Model: "claude-opus", Account: "agy", Reason: "quota", Window: "1주 · Claude", ResetsAt: reset}}
-	if !reflect.DeepEqual(resp.Skipped, wantQuota) {
-		t.Fatalf("agy quota skipped=%+v, want %+v", resp.Skipped, wantQuota)
 	}
 }
 
@@ -507,14 +450,14 @@ func caseLogModelSkipSummary(t *testing.T) {
 	// Later-turn skip after an earlier successful turn on the planned target preserves the planned target.
 	run3 := seedRun(t, s, "review", 2)
 	designOK(t, s.AppendEvent(ctx, run3, "model_response", `{"Provider":"codex","Model":"gpt-6.1-sol","Account":"codex","Status":"completed"}`, at.Add(20*time.Second)))
-	designOK(t, s.AppendEvent(ctx, run3, "note", `{"planned":{"provider":"codex","model":"gpt-6.1-sol"},"provider_skipped":[{"provider":"agy","model":"claude-opus","account":"agy","reason":"slot"}]}`, at.Add(21*time.Second)))
+	designOK(t, s.AppendEvent(ctx, run3, "note", `{"planned":{"provider":"codex","model":"gpt-6.1-sol"},"provider_skipped":[{"provider":"agy","model":"claude-opus","account":"agy","reason":"cooldown"}]}`, at.Add(21*time.Second)))
 	designOK(t, s.AppendEvent(ctx, run3, "model_response", `{"Provider":"hive","Model":"deepseek","Account":"hive","Status":"completed"}`, at.Add(22*time.Second)))
-	assertLogContains(t, dir, []string{"log", "G-1/T-1", "--run", fmt.Sprint(run3)}, "model codex/gpt-6.1-sol → agy/claude-opus@agy(slot) → codex/gpt-6.1-sol@codex, hive/deepseek@hive\n", true)
+	assertLogContains(t, dir, []string{"log", "G-1/T-1", "--run", fmt.Sprint(run3)}, "model codex/gpt-6.1-sol → agy/claude-opus@agy(cooldown) → codex/gpt-6.1-sol@codex, hive/deepseek@hive\n", true)
 
 	// Legacy note without model_start or planned still formats first skipped → -.
 	run4 := seedRun(t, s, "review", 3)
-	designOK(t, s.AppendEvent(ctx, run4, "note", `{"provider_skipped":[{"provider":"agy","model":"claude-opus","account":"agy","reason":"slot"}]}`, at.Add(30*time.Second)))
-	assertLogContains(t, dir, []string{"log", "G-1/T-1", "--run", fmt.Sprint(run4)}, "model agy/claude-opus → agy/claude-opus@agy(slot) → -\n", true)
+	designOK(t, s.AppendEvent(ctx, run4, "note", `{"provider_skipped":[{"provider":"agy","model":"claude-opus","account":"agy","reason":"cooldown"}]}`, at.Add(30*time.Second)))
+	assertLogContains(t, dir, []string{"log", "G-1/T-1", "--run", fmt.Sprint(run4)}, "model agy/claude-opus → agy/claude-opus@agy(cooldown) → -\n", true)
 }
 
 func assertSkipUsageRows(t *testing.T, dir string, runID int64, want int) {

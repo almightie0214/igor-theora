@@ -22,7 +22,6 @@ import (
 func TestAccountSecrets(t *testing.T) {
 	t.Run("provider and snapshot", checkSecretsProvider)
 	t.Run("account writes", checkSecretsAccountWrites)
-	t.Run("portal", checkSecretsPortal)
 	t.Run("judge and toggle", checkSecretsJudge)
 	t.Run("embedding", checkSecretsEmbedding)
 	t.Run("console keys", checkSecretsConsoleKeys)
@@ -111,37 +110,6 @@ func checkSecretsAccountWrites(t *testing.T) {
 	for _, name := range []string{"accounts.json", "credits.json"} {
 		assertPrivateFile(t, secretsFileIn(name))
 		assertFileAbsent(t, settingsFileIn(name))
-	}
-	assertSecretsSettings(t)
-}
-
-func checkSecretsPortal(t *testing.T) {
-	testHome(t)
-	project, _, c, _ := writeConsole(t)
-	c.closing = true
-	const auth = `{"provider":"hive","api_key":"portal-key"}`
-	const session = `{"org_id":"77"}`
-	writeTestFile(t, settingsFileIn("hive-auth.json"), auth)
-	writeTestFile(t, settingsFileIn("hive-auth.portal.json"), session)
-	body := []byte(`{"provider":"hive","key":"hive"}`)
-	_, code, err := c.portalLogin(t.Context(), body, consoleTarget{})
-	if code != 400 || !errors.Is(err, errInvalidAccount) {
-		t.Fatal("legacy portal account accepted", code, err)
-	}
-	writeTestFile(t, secretsFileIn("hive-auth.json"), auth)
-	if row := consoleAccount(project, "hive", "hive", 1, accountState{}); row["portal"] != false {
-		t.Fatal("legacy portal session visible", row)
-	}
-	writeTestFile(t, secretsFileIn("hive-auth.portal.json"), session)
-	if row := consoleAccount(project, "hive", "hive", 1, accountState{}); row["portal"] != true {
-		t.Fatal("secrets portal session missing", row)
-	}
-	_, code, err = c.portalLogin(t.Context(), body, consoleTarget{})
-	if code != 409 || errors.Is(err, errInvalidAccount) {
-		t.Fatal("secrets account failed validation", code, err)
-	}
-	for _, name := range []string{"hive-auth.json", "hive-auth.portal.json"} {
-		designOK(t, os.Remove(settingsFileIn(name)))
 	}
 	assertSecretsSettings(t)
 }

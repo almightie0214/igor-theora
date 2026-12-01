@@ -41,15 +41,3 @@ func consoleCycleInbox(ctx context.Context, s *store.Store, d *consoleData) erro
 	}
 	return nil
 }
-
-func pushCycleNotices(ctx context.Context, s *store.Store, source consoleProjectSource) ([]pushNotice, error) {
-	rows, err := s.OpenFailureChoiceNotices(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var notices []pushNotice
-	for _, n := range rows {
-		notices = append(notices, pushNotice{Key: n.Key, Project: source.ID})
-	}
-	return notices, nil
-}

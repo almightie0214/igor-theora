@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,7 +27,6 @@ func TestLanguageApi(t *testing.T) {
 	t.Run("key rejection", checkLanguageAPIKeys)
 	t.Run("TypeSafe key rejection", checkLanguageAPIJudge)
 	t.Run("quota display fields", func(t *testing.T) { checkLanguageAPIQuotas(t, home) })
-	t.Run("portal error identity", checkLanguageAPIPortal)
 }
 
 func checkLanguageAPIErrors(t *testing.T) {
@@ -39,7 +37,6 @@ func checkLanguageAPIErrors(t *testing.T) {
 		{"/mcp/add", `{"preset":"fetch","name":"x"}`, "A preset and manual entry cannot be used together"},
 		{"/mcp/delete", `{}`, "The name of the MCP server to delete is required"},
 		{"/provider/key", `{"provider":"claude","key":"short"}`, "Invalid API key format"},
-		{"/provider/portal", `{"extra":true}`, "Invalid portal login request format"},
 		{"/judge/key", `{"key":""}`, "Invalid API key format"},
 		{"/judge/enabled", `{}`, "Invalid Jev request format"},
 		{"/design/read", `{"chat":0}`, "Check chat and turns"},
@@ -185,18 +182,4 @@ func checkLanguageAPIQuotaFields(t *testing.T, body string, labels, text []strin
 	if !found {
 		t.Fatal("missing quota account")
 	}
-}
-
-func checkLanguageAPIPortal(t *testing.T) {
-	testHome(t)
-	for _, err := range []error{errBrowserMissing, errBrowserNotStarted, errLoginTimeout, errBrowserPlatform, errBrowserProfile, errBrowserDebug} {
-		shown := portalBrowserError(err)
-		if !errors.Is(shown, err) {
-			t.Fatal("translated error lost identity", err)
-		}
-		logNoKorean(t, shown.Error())
-	}
-	logNoKorean(t, errPortalBusy.Error())
-	logNoKorean(t, errPortalSessionWrite.Error())
-	logNoKorean(t, (&portalRejected{}).Error())
 }

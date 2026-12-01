@@ -42,9 +42,6 @@
 .accounts-dot[data-provider=vertex] { background: var(--p-accounts-dot-vertex); }
 .accounts-cli { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--text-sub); font-size: var(--fs-sm); white-space: nowrap; }
 .accounts-cli-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.accounts-cli-login { margin-block: var(--sp-2); }
-.accounts-cli-login p { margin: 0; }
-.accounts-cli-buttons { display: flex; gap: var(--sp-1); margin-top: var(--sp-2); }
 .accounts-usage { min-width: 0; }
 .accounts-usage > small { color: var(--text-sub); }
 .accounts-quota-line { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-2); min-width: 0; }

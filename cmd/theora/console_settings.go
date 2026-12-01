@@ -45,15 +45,15 @@ func consoleQuotas(ctx context.Context, project string) ([]consoleRow, error) {
 	rows := []consoleRow{}
 	states := consoleAccountStates(project)
 	dir := secretsDir()
-	for _, provider := range append(append([]string{}, accountProviders...), "agy") {
+	for _, provider := range accountProviders {
 		keys := readAccountOrder(dir, provider, nil)
 		// Retain the last observation for disconnected accounts, after live keys.
 		for _, saved := range quotas {
-			if _, _, ok := accountNumberFromKey(provider, saved.Provider); provider != "agy" && ok && !containsAccount(keys, saved.Provider) {
+			if _, _, ok := accountNumberFromKey(provider, saved.Provider); ok && !containsAccount(keys, saved.Provider) {
 				keys = append(keys, saved.Provider)
 			}
 		}
-		if len(keys) == 0 && provider != "agy" {
+		if len(keys) == 0 {
 			keys = []string{provider}
 		}
 		for i, key := range keys {
@@ -64,14 +64,11 @@ func consoleQuotas(ctx context.Context, project string) ([]consoleRow, error) {
 					q = saved
 				}
 			}
-			if provider == "agy" {
-				q.Error = localizeAgyText(lang.Current(), q.Error)
-			}
 			windows := []consoleQuotaWindow{}
 			for _, window := range q.Windows {
 				windows = append(windows, consoleQuotaWindow{QuotaWindow: window, LabelText: quotaLabelText(window.Label)})
 			}
-			rows = append(rows, consoleRow{"provider": provider, "key": key, "name": account["name"], "kind": account["kind"], "tracked": account["tracked"], "active": account["active"], "reason": account["reason"], "rank": i + 1, "state": account["state"], "until": account["until"], "connected": account["connected"], "account": account["account_id"], "plan": q.Plan, "credits": q.Credits, "credit_state": q.CreditState, "windows": windows, "observed_at": q.ObservedAt, "error": q.Error, "error_at": q.ErrorAt})
+			rows = append(rows, consoleRow{"provider": provider, "key": key, "name": account["name"], "kind": account["kind"], "tracked": account["tracked"], "reason": account["reason"], "rank": i + 1, "state": account["state"], "until": account["until"], "connected": account["connected"], "account": account["account_id"], "plan": q.Plan, "credits": q.Credits, "credit_state": q.CreditState, "windows": windows, "observed_at": q.ObservedAt, "error": q.Error, "error_at": q.ErrorAt})
 		}
 	}
 	return rows, nil
@@ -110,7 +107,6 @@ func consoleSettings(project string) (consoleRow, error) {
 	}
 	digest := sha256.Sum256(shared)
 	accounts := consoleAccounts(project)
-	refreshError := consoleAgyRefreshError()
 	roleLists := consoleRoleLists(cfg.Roles)
 	choices := consoleSavedModels(cfg.Models)
 	if cfg.Assistant == nil {
@@ -136,7 +132,7 @@ func consoleSettings(project string) (consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	return consoleRow{"language": language, "design_model": designModel, "assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent, "human_wait": cfg.Limits.HumanWait}, "tools": cfg.Tools, "roles": roleLists, "roles_inherited": map[string]string{}, "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "agy_refresh_error": refreshError, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "credits": consoleCredits(secretsDir(), accounts), "judge": judge, "retrieval": consoleRetrieval(cfg.Retrieval)}, nil
+	return consoleRow{"language": language, "design_model": designModel, "assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent, "human_wait": cfg.Limits.HumanWait}, "tools": cfg.Tools, "roles": roleLists, "roles_inherited": map[string]string{}, "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "credits": consoleCredits(secretsDir(), accounts), "judge": judge, "retrieval": consoleRetrieval(cfg.Retrieval)}, nil
 }
 
 type consoleModelItem struct {
@@ -225,9 +221,6 @@ func (c *consoleControl) lookupCLIModels(ctx context.Context, provider string) (
 		return consoleModelStatus{}, false
 	}
 	err := c.queryModels(ctx, provider, c.cliModelLookup)
-	if provider == "agy" && err != nil {
-		err = localizeAgyError(lang.Current(), err)
-	}
 	return modelListStatus(err), true
 }
 
@@ -375,9 +368,6 @@ func (c *consoleControl) httpModelLookup(ctx context.Context, provider string) (
 
 func (c *consoleControl) cliModelLookup(ctx context.Context, provider string) (consoleModelList, error) {
 	start := c.modelAgent
-	if provider == "agy" && c.agy != nil {
-		start = c.agy.start("", start)
-	}
 	caps, err := codex.CLIModels(ctx, provider, start)
 	return consoleModelList{IDs: slices.Sorted(maps.Keys(caps)), Capabilities: caps}, err
 }

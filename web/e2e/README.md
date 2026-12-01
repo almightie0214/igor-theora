@@ -16,7 +16,7 @@
 ```
 
 - **유효 대상(`validTargets`)**:
-  - `"boot"`: 앱 부팅(`web/src/main.tsx`), 공통 셸·탐색·헤더·전역 서비스(`GestureServices`·`PushServices`·`ThemeServices`·`ComposeProvider`), 청크 적재, 공통 fixture 응답을 검증할 때 적습니다.
+  - `"boot"`: 앱 부팅(`web/src/main.tsx`), 공통 셸·탐색·헤더·전역 서비스(`GestureServices`·`ThemeServices`·`ComposeProvider`), 청크 적재, 공통 fixture 응답을 검증할 때 적습니다.
   - `<target>`: `web/src/screens/<target>/` 아래 `route.tsx`, `settings.tsx`, `detailTab.tsx` 중 하나 이상을 가진 화면·플러그인 디렉터리 이름입니다.
 - **전수 1:1 검증**: 선택기는 실행할 때마다 디스크의 `web/e2e/*.spec.ts` 집합과 `owners.json` 키 집합이 정확히 일치하는지 검사합니다. 미등록 spec, 삭제된 spec 잔류, 빈 배열, 중복 대상, 유효하지 않은 대상 키가 하나라도 있으면 stderr에 원인을 쓰고 exit 1로 종료합니다.
 

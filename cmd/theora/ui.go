@@ -19,6 +19,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+const (
+	consoleHost    = "127.0.0.1:7470"
+	consoleAddress = "http://" + consoleHost
+)
+
 func uiCommand(ctx context.Context, command, project, wakeAt string) error {
 	if command == "ui stop" {
 		return stopUI(ctx, project)
@@ -27,7 +32,7 @@ func uiCommand(ctx context.Context, command, project, wakeAt string) error {
 }
 
 func ui(ctx context.Context, project, wakeAt string) error {
-	return uiAtAddress(ctx, project, appHost, wakeAt)
+	return uiAtAddress(ctx, project, consoleHost, wakeAt)
 }
 
 func uiAtAddress(ctx context.Context, project, address, wakeAt string) (err error) {

@@ -82,7 +82,7 @@ func checkConsoleAppManifest(t *testing.T, h http.Handler, base string) {
 	for _, icon := range manifest.Icons {
 		listed = append(listed, checkConsoleAppIcon(t, h, base, icon.Src, icon.Sizes, icon.Type, icon.Purpose))
 	}
-	if want := slices.DeleteFunc(slices.Clone(appIconSizes), func(n int) bool { return n == 180 }); !slices.Equal(listed, want) {
+	if want := slices.DeleteFunc(slices.Clone(consoleIconSizes), func(n int) bool { return n == 180 }); !slices.Equal(listed, want) {
 		t.Fatalf("manifest icons %v, want %v", listed, want)
 	}
 	checkConsoleAppPNG(t, h, base+"/icon-180.png", 180)

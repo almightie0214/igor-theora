@@ -4,7 +4,6 @@ import { createPortal } from 'react-dom';
 import { t } from '../../app/language';
 import { useAddress, useNavigate } from '../../app/navigation';
 import { useReload } from '../../header/ReloadBoundary';
-import { installedWindowHost } from '../../shell/window-host';
 import { useToasts } from '../../parts/surfaces';
 import { GesturePreferences } from './preferences';
 import { GestureInput } from './input';
@@ -23,7 +22,7 @@ export function useGestures() {
   return value;
 }
 export function GestureServices({ children, preferences: supplied }: { children: ReactNode; preferences?: GesturePreferences }) {
-  const [preferences] = useState(() => supplied ?? new GesturePreferences(!!installedWindowHost()));
+  const [preferences] = useState(() => supplied ?? new GesturePreferences());
   const input = useRef<GestureInput | null>(null);
   const [preview, paint] = useState<Preview | null>(null);
   const address = useAddress(), navigate = useNavigate(), reload = useReload(), toasts = useToasts();

@@ -83,7 +83,7 @@ it('records while OFF, keeps the completed draft on cancelled strokes and preser
 });
 it('keeps OFF on failed storage, retries latest confirmed mapping and does not POST', async () => {
   const user = userEvent.setup(); let denied = true, calls = 0;
-  const preferences = new GesturePreferences(false, () => ({ getItem: key => localStorage.getItem(key), setItem: (key, value) => {
+  const preferences = new GesturePreferences(() => ({ getItem: key => localStorage.getItem(key), setItem: (key, value) => {
     if (denied) throw new Error('denied'); localStorage.setItem(key, value);
   } }));
   render(<ConsoleDataProvider store={new ConsoleStore(new ApiClient(async () => { calls++; return Response.json({}); }))}>

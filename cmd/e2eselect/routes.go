@@ -79,7 +79,7 @@ var shellRouteTargets = map[string][]string{
 	"/settings/roles":     {"roles-models"},
 	"/settings/theme":     {"theme"},
 	"/settings/gestures":  {"gestures"},
-	"/settings/notify":    {"push"},
+	"/settings/notify":    {"settings"},
 }
 
 func resolveGoServerChanges(root string, goSeeds []codegraph.DeclID, layout targetLayout, candGraph *codegraph.Graph) (goServerResult, error) {

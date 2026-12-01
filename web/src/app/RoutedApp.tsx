@@ -15,7 +15,6 @@ import { HeaderServices } from '../header/HeaderServices';
 import { PullRefresh } from '../header/PullRefresh';
 import { useOptionalReload } from '../header/ReloadBoundary';
 import { GestureServices } from '../screens/gestures/GestureServices';
-import { PushServices } from '../screens/push/PushServices';
 
 function heading(address: Address) {
   if (address.path === '/' && !address.query.has('view')) return t('로컬 콘솔');
@@ -95,7 +94,7 @@ export function RoutedApp({ routes, reload, loadAstryxLocale }: {
 }) {
   return (
     <AstryxRoot loadMessages={loadAstryxLocale}>
-      <ShellServices><HeaderServices reload={reload}><PushServices><GestureServices><RoutedShell routes={routes} /></GestureServices></PushServices></HeaderServices></ShellServices>
+      <ShellServices><HeaderServices reload={reload}><GestureServices><RoutedShell routes={routes} /></GestureServices></HeaderServices></ShellServices>
     </AstryxRoot>
   );
 }

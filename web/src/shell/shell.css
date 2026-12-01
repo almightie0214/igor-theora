@@ -106,8 +106,8 @@
 }
 /* PC: 본문 여백 16 안에 놓인 28 높이 한 줄, 아래 선 없음. 휴대폰과 자체 창 모드는 위 규칙 그대로다. */
 @media (width >= 760px) {
-  .console-shell:not([data-app-window=true]) .shell-header { min-height: 0; padding: calc(var(--safe-top) + var(--sp-4)) var(--sp-4) 0; border-bottom: 0; }
-  .console-shell:not([data-app-window=true]) .shell-header .header-bar { min-height: 28px; }
+  .console-shell .shell-header { min-height: 0; padding: calc(var(--safe-top) + var(--sp-4)) var(--sp-4) 0; border-bottom: 0; }
+  .console-shell .shell-header .header-bar { min-height: 28px; }
 }
 .shell-stage { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
 .shell-screen { height: 100%; min-width: 0; min-height: 0; overflow: auto; }

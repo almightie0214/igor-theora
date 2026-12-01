@@ -255,7 +255,7 @@ it('protects PendingChoiceCard in-memory selection and GestureEditor / RetroStar
   expect(choice.reloads()).toBe(0);
   choice.unmount();
 
-  const prefs = new GesturePreferences(false);
+  const prefs = new GesturePreferences();
   const gesture = mountBoundary(
     <GestureServices preferences={prefs}>
       <GestureEditor close={() => {}} />

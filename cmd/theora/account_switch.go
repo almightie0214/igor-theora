@@ -26,7 +26,6 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 	}
 	attempted := make(map[string]attemptSkip)
 	sentTargets := make(map[codex.TargetAccount]bool)
-	slotFailure := p.prepareAgySkips(ctx, req, attempted)
 	var quota *codex.ErrQuotaReached
 	var result codex.Response
 	var err error
@@ -36,7 +35,7 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		if ctx.Err() != nil {
 			return triedError(tried, result, ctx.Err())
 		}
-		sent, file, key, blocked := p.nextModel(req, attempted, slotFailure)
+		sent, file, key, blocked := p.nextModel(req, attempted)
 		if file == nil {
 			resp, err := noTarget(req, len(attempted) > 0, blocked, quota, tried, result, err)
 			resp.Skipped = filterSkipped(blocked.skipped, sentTargets)
@@ -49,22 +48,9 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 			return resp, err
 		}
 		tried = appendFailed(tried, result)
-		result, err = p.sendAccount(ctx, sent, file, key, from, blocked.switchState(from, state))
-		if errors.Is(err, errAgyQuotaSkip) {
-			from = codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}
-			state = accountState{State: "quota"}
-			result, err = codex.Response{}, nil // The replacement observation, not a failed turn, owns this skip.
-			continue
-		}
+		result, err = p.sendAccount(ctx, sent, file, key, from, state)
 		if ctx.Err() != nil {
 			return triedError(tried, result, ctx.Err())
-		}
-		if errors.Is(err, errAgyAcquire) {
-			slotFailure = err.Error()
-			from, state = agyAcquireFailure(sent, key, slotFailure)
-			attempted[key] = attemptSkip{reason: "slot"}
-			result = codex.Response{} // No process ran; do not attribute a failed usage row.
-			continue
 		}
 		sentTargets[codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}] = true
 		var scope string
@@ -109,19 +95,6 @@ func attemptSkipFromState(state accountState) attemptSkip {
 	}
 }
 
-func (p *fileProvider) prepareAgySkips(ctx context.Context, req codex.Request, attempted map[string]attemptSkip) string {
-	agyTried := make(map[string]bool)
-	failure := p.prepareAgyAttempts(ctx, req, agyTried)
-	for key := range agyTried {
-		attempted[key] = attemptSkip{reason: "slot"}
-	}
-	return failure
-}
-
-func agyAcquireFailure(sent codex.Request, key, failure string) (codex.TargetAccount, accountState) {
-	return codex.TargetAccount{Provider: sent.Provider, Model: sent.Model, Account: key}, accountState{State: "slot", Reason: accountDetail(failure)}
-}
-
 // Only the last selection's blocks are current; a received usage stop remains a request fact (§8).
 func noTarget(req codex.Request, attempted bool, blocked blockedTargets, quota *codex.ErrQuotaReached, tried []codex.Tried, result codex.Response, err error) (codex.Response, error) {
 	if quota != nil || len(blocked.windows) > 0 {
@@ -135,9 +108,6 @@ func noTarget(req codex.Request, attempted bool, blocked blockedTargets, quota *
 	}
 	if blocked.usage {
 		return triedError(tried, result, &codex.ErrAccountExhausted{Until: blocked.until, Body: blocked.cooldown.Body})
-	}
-	if blocked.slot != "" {
-		return triedError(tried, result, fmt.Errorf("%w: %s", codex.ErrProviderUnavailable, blocked.slot))
 	}
 	if blocked.missing != "" {
 		binary := cliBinary(blocked.missing)
@@ -220,7 +190,7 @@ func triedError(tried []codex.Tried, result codex.Response, err error) (codex.Re
 	return codex.Response{Tried: appendFailed(tried, result)}, err
 }
 
-func (p *fileProvider) nextModel(req codex.Request, attempted map[string]attemptSkip, slotFailure string) (codex.Request, *providerFile, string, blockedTargets) {
+func (p *fileProvider) nextModel(req codex.Request, attempted map[string]attemptSkip) (codex.Request, *providerFile, string, blockedTargets) {
 	var blocked blockedTargets
 	targets := append([]codex.Target{{Provider: req.Provider, Model: req.Model, Effort: req.Effort, ServiceTier: req.ServiceTier, ContextTokens: req.ContextTokens}}, req.Fallback...)
 	defer func() {
@@ -230,10 +200,7 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]attempt
 		}
 	}()
 	for _, target := range targets {
-		file, key, seen := p.selectTargetAccount(target, attempted, true, slotFailure)
-		for account, reason := range seen.slotSkipped {
-			blocked.addSlot(account, reason)
-		}
+		file, key, seen := p.selectTargetAccount(target, attempted, true)
 		blocked.addCooldown(seen.cooldown)
 		if seen.usage {
 			blocked.add(seen.until)
@@ -245,9 +212,6 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]attempt
 			blocked.addSkip(skip)
 		}
 		blocked.changed = blocked.changed || seen.changed
-		if seen.slot != "" {
-			blocked.slot = seen.slot
-		}
 		if seen.missing != "" {
 			blocked.missing = seen.missing
 		}
@@ -256,9 +220,6 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]attempt
 			req.Fallback = nil
 			return req, file, key, blocked
 		}
-	}
-	if slotFailure != "" {
-		blocked.slot = slotFailure
 	}
 	return req, nil, "", blocked
 }
@@ -317,9 +278,6 @@ func (p *fileProvider) accountResult(ctx context.Context, provider, key, model s
 	}
 	p.noteModelUnsupported(provider, key, model, err)
 	state := accountOutcome(result, err, p.now())
-	if state.State == "" && provider == "agy" && p.agy != nil && errors.Is(err, codex.ErrProviderUnavailable) {
-		return p.agyFailureResult(ctx, key, model)
-	}
 	return p.applyAccountOutcome(ctx, provider, key, model, result, err, state)
 }
 
@@ -338,7 +296,7 @@ func (p *fileProvider) applyAccountOutcome(ctx context.Context, provider, key, m
 			p.saveQuota(ctx, key, reached.Quota)
 		}
 		// Without a verified window, agy limits only this account and model in this request so other model families stay eligible.
-		if p.quotaRecheck(ctx, provider, key, model) && provider != "agy" {
+		if provider != "agy" && p.quotaRecheck(ctx, provider, key, model) {
 			return state, key
 		}
 		return state, key + "\x00" + model
@@ -403,12 +361,11 @@ func (p *fileProvider) selectAccount(provider, model string, tried map[string]bo
 			}
 		}
 	}
-	return p.selectTargetAccount(codex.Target{Provider: provider, Model: model}, skipped, record, "")
+	return p.selectTargetAccount(codex.Target{Provider: provider, Model: model}, skipped, record)
 }
 
-func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string]attemptSkip, record bool, slotFailure string) (*providerFile, string, blockedTargets) {
+func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string]attemptSkip, record bool) (*providerFile, string, blockedTargets) {
 	provider, model := target.Provider, target.Model
-	slotBlocks := p.agyBlocks(provider)
 	var stale map[string]accountState
 	if model != "" {
 		stale = p.replacedRejections(provider, record)
@@ -417,24 +374,10 @@ func (p *fileProvider) selectTargetAccount(target codex.Target, tried map[string
 	defer p.mu.Unlock()
 	keys, blocked := p.accountOrder(provider)
 	if len(keys) == 0 {
-		reason := "missing"
-		if blocked.slot != "" {
-			reason = "slot"
-		}
-		addTargetSkip(&blocked, target, "", reason)
+		addTargetSkip(&blocked, target, "", "missing")
 	}
 	now := p.now()
 	for _, key := range keys {
-		if slotBlocks(key) {
-			blocked.addSlot(key, errSlotBusy.Error())
-			addTargetSkip(&blocked, target, key, "slot")
-			continue
-		}
-		if skip, ok := tried[key]; ok && provider == "agy" && skip.reason == "slot" {
-			blocked.addSlot(key, slotFailure)
-			addTargetSkip(&blocked, target, key, "slot")
-			continue
-		}
 		if p.accountBlocked(target, key, tried, stale, record, &blocked, now) {
 			continue
 		}

@@ -92,7 +92,6 @@ func caseConsoleModelsConcurrent(t *testing.T) {
 	testHome(t)
 	_, _, c, h := writeConsole(t)
 	cliRouteInstall(t, cliRoutePATH(t, false))
-	c.agy = fakeAgyBoundary(t, secretsDir()).slot
 	httpStarted, cliStarted := make(chan struct{}), make(chan struct{})
 	var httpOnce, cliOnce sync.Once
 	c.models = func(ctx context.Context, _, provider string) (consoleModelList, error) {

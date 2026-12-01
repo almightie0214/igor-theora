@@ -21,26 +21,16 @@ import (
 // home is the console's startup project; settings and credentials belong to the user's Theora home.
 type consoleControl struct {
 	mu                sync.Mutex
-	push              *pushStore
-	noticeMu          sync.Locker
 	ctx               context.Context
 	home              string
 	signals           *consoleSignals
 	login             bool
 	loginSeq          uint64
 	loginError        *consoleLoginError
-	portalLogins      map[string]portalLoginState
 	workWG            sync.WaitGroup
 	closing           bool
 	shutdownWait      time.Duration
 	logger            *slog.Logger
-	tray              func(func() trayMenu, func(int, string)) (func() error, <-chan error, error)
-	openApp           func() error
-	openLogin         func(context.Context, string, string) error
-	readCookies       func(context.Context, string) ([]cdpCookie, error)
-	readCodexSession  func(context.Context, string) (codex.Portal, error)
-	portalBase        string
-	portalClient      *http.Client
 	now               func() time.Time
 	uiUpdate          consoleUIUpdate
 	engineState       func(context.Context, string) (consoleRow, error)
@@ -55,7 +45,6 @@ type consoleControl struct {
 	projectPath       func(context.Context, string, string, string, string, io.Writer, projectInspect, projectCloneBoundary) (int, error)
 	models            func(context.Context, string, string) (consoleModelList, error)
 	modelAgent        codex.StartAgent
-	agy               *agySlot
 	modelMu           sync.Mutex
 	measureMu         sync.Mutex
 	measureGate       chan struct{}
@@ -77,22 +66,13 @@ func newConsoleControl(ctx context.Context, home, wake string, signals *consoleS
 }
 
 func newConsoleControlAt(ctx context.Context, home, wake string, signals *consoleSignals, binary, current string, binaryError error) *consoleControl {
-	c := &consoleControl{noticeMu: &sync.Mutex{}, tray: desktopTray, openApp: func() error {
-		entry, err := binaryEntry()
-		if err != nil {
-			return err
-		}
-		return startAppWindow(entry, []string{"window"})
-	}, logger: slog.Default(), shutdownWait: 5 * time.Second, openLogin: openLogin, readCookies: readCookies, readCodexSession: readCodexSession, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: func(ctx context.Context, project string) (consoleRow, error) {
+	c := &consoleControl{logger: slog.Default(), shutdownWait: 5 * time.Second, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: func(ctx context.Context, project string) (consoleRow, error) {
 		return consoleEngineAt(ctx, project, current, binary, consoleGitMetadata)
 	}, wakeEngine: connectConsoleWake, models: consoleModels, modelAgent: startCLIAgent, now: time.Now, judgeModels: judgeModelsURL, googleModels: googleModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), binary: binary, binaryError: binaryError, start: func(binary string, args []string, project, logName string) (int, func() error, error) {
 		return startConsoleCommand(binary, args, project, logName)
 	}, loginRun: func(ctx context.Context, provider, account, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, account, project, out)
 	}}
-	if codex.CLISlotSupported {
-		c.agy = newAgySlot(secretsDir())
-	}
 	return c
 }
 

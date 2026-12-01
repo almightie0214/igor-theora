@@ -160,8 +160,6 @@ func TestConsoleAccounts(t *testing.T) {
 	t.Run("ProviderKeys", caseProviderKeys)
 	t.Run("ProviderKeyRejections", caseProviderKeyRejections)
 	t.Run("ConsoleSettingsListsAccounts", caseConsoleSettingsListsAccounts)
-	t.Run("HivePortalSessionTracked", caseHivePortalSessionTracked)
-	t.Run("ClaudePortalSessionTracked", caseClaudePortalSessionTracked)
 	t.Run("ConsoleProviderDisconnectAccount", caseConsoleProviderDisconnectAccount)
 }
 
@@ -534,8 +532,6 @@ func TestQuotaRefresh(t *testing.T) {
 	t.Run("QuotaPerAccount", caseQuotaPerAccount)
 	t.Run("CreditRecovery", caseCreditRecovery)
 	t.Run("QuotaSkipsAccountDeletedDuringRefresh", caseQuotaSkipsAccountDeletedDuringRefresh)
-	t.Run("HivePortalPoll", caseHivePortalPoll)
-	t.Run("ClaudePortalPoll", caseClaudePortalPoll)
 }
 
 func TestRetroControls(t *testing.T) {

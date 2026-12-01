@@ -19,9 +19,8 @@ import (
 type changeHubKey struct{}
 
 type changeNotice struct {
-	Project string      `json:"project"`
-	Tables  []string    `json:"tables"`
-	Jev     *jevWarning `json:"jev,omitempty"`
+	Project string   `json:"project"`
+	Tables  []string `json:"tables"`
 }
 
 // The startup callback stays fixed; the UI attaches its destination before serving, and other commands use the address file.
@@ -38,20 +37,10 @@ func (h *changeHub) commit(path string, tables []string) {
 	local := h.signals != nil
 	h.mu.Unlock()
 	if local {
-		h.incoming(project, tables)
+		h.receive(project, tables)
 	} else {
 		sendChange(project, tables)
 	}
-}
-
-func (h *changeHub) incoming(project string, tables []string) {
-	h.mu.Lock()
-	signals := h.signals
-	h.mu.Unlock()
-	if signals != nil {
-		signals.committed(project, tables)
-	}
-	h.receive(project, tables)
 }
 
 func (h *changeHub) receive(project string, tables []string) {
@@ -154,7 +143,7 @@ func sendChangeNotice(path string, notice changeNotice) {
 	_ = json.NewEncoder(conn).Encode(notice)
 }
 
-func openChangeHub(handle func(string, []string), judge func(jevWarning)) (func(), error) {
+func openChangeHub(handle func(string, []string)) (func(), error) {
 	path, err := changeAddressPath()
 	if err != nil {
 		return nil, err
@@ -176,7 +165,7 @@ func openChangeHub(handle func(string, []string), judge func(jevWarning)) (func(
 			if err != nil {
 				return
 			}
-			readChanges(conn, handle, judge)
+			readChanges(conn, handle)
 		}
 	}()
 	return func() {
@@ -196,7 +185,7 @@ func writeChangeAddress(path, address string) error {
 	return fileio.WriteFile(path, []byte(address), 0600)
 }
 
-func readChanges(conn net.Conn, handle func(string, []string), judge func(jevWarning)) {
+func readChanges(conn net.Conn, handle func(string, []string)) {
 	defer conn.Close()
 	_ = conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
 	reader := bufio.NewReaderSize(conn, 65537)
@@ -207,12 +196,6 @@ func readChanges(conn net.Conn, handle func(string, []string), judge func(jevWar
 		}
 		var notice changeNotice
 		if len(line) > 65536 || decodeConsole(line, &notice) != nil {
-			continue
-		}
-		if notice.Jev != nil {
-			if judge != nil && notice.Jev.valid() {
-				judge(*notice.Jev)
-			}
 			continue
 		}
 		if !filepath.IsAbs(notice.Project) || len(notice.Tables) == 0 || slices.Contains(notice.Tables, "") {
@@ -231,12 +214,5 @@ func startChangeHub(ctx context.Context, project string, signals *consoleSignals
 	hub.project, hub.signals, hub.sources = project, signals, consoleProjectSources(project)
 	signals.hub = hub
 	hub.mu.Unlock()
-	return openChangeHub(hub.incoming, func(w jevWarning) {
-		hub.mu.Lock()
-		signals := hub.signals
-		hub.mu.Unlock()
-		if signals != nil {
-			signals.judgeWarning(w)
-		}
-	})
+	return openChangeHub(hub.receive)
 }

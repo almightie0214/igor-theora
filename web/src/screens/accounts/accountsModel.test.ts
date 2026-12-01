@@ -31,17 +31,17 @@ it('shows the token expiry only for subscription accounts and keeps an expired o
 
 it('keeps credits, plan and subscription separate and prefers the quota observation', () => {
   const now = Date.parse('2026-01-01T00:00:00Z');
-  const view = accountView(accounts[0], quotas[0], true, undefined, now);
+  const view = accountView(accounts[0], quotas[0], true, now);
   expect(view.name).toBe('Codex user');
   expect(view.planText).toBe('플랜 {0}#Pro');
   expect(view.creditText).toBe('크레딧 {0}#12.34');
   expect(view.subscriptionExpired).toBe(false);
   expect(view.status.label).toBe('사용 중');
-  const expired = accountView(accounts[2], quotas[2], false, undefined, now);
+  const expired = accountView(accounts[2], quotas[2], false, now);
   expect(expired.subscriptionExpired).toBe(true);
   expect(expired.creditText).toBe('크레딧 {0}#0');
   const creditText = (credits: QuotaRow['credits'], state: string) =>
-    accountView(accounts[0], { ...quotas[0], credits, credit_state: state }, false, undefined, now).creditText;
+    accountView(accounts[0], { ...quotas[0], credits, credit_state: state }, false, now).creditText;
   expect(creditText(' ', 'straight')).toBe('');
   expect(creditText(' ', 'usable')).toBe('크레딧 있음');
   expect(creditText('', 'none')).toBe('');
@@ -51,24 +51,21 @@ it('keeps credits, plan and subscription separate and prefers the quota observat
 
 it('marks only full windows with future resets as credits or skipped', () => {
   const now = Date.parse('2026-01-01T00:00:00Z');
-  const view = accountView(accounts[0], quotas[0], true, undefined, now);
+  const view = accountView(accounts[0], quotas[0], true, now);
   const lines = quotaLines(view, now);
   expect(lines.map(line => line.skip)).toEqual(['credits', '']);
-  expect(quotaLines(accountView(accounts[0], quotas[0], false, undefined, now), now)[0].skip).toBe('skipped');
-  expect(quotaLines(accountView(accounts[0], { ...quotas[0], credit_state: 'none' }, true, undefined, now), now)[0].skip)
+  expect(quotaLines(accountView(accounts[0], quotas[0], false, now), now)[0].skip).toBe('skipped');
+  expect(quotaLines(accountView(accounts[0], { ...quotas[0], credit_state: 'none' }, true, now), now)[0].skip)
     .toBe('skipped');
   const expired = { ...quotas[0], windows: [{ label: '5h', used_percent: 100, resets_at: '2020-01-01T00:00:00Z' }] };
-  expect(quotaLines(accountView(accounts[0], expired, false, undefined, now), now)[0].skip).toBe('');
+  expect(quotaLines(accountView(accounts[0], expired, false, now), now)[0].skip).toBe('');
 });
 
-it('offers a portal login only where the account has a portal session and reports its pending state', () => {
-  const view = (row: AccountRow, portal?: { pending?: boolean }) => accountView(row, undefined, false, portal, 0);
-  expect(loginAction(view(accounts[0]))).toEqual({ kind: 'login', label: '다시 로그인', busy: false });
-  expect(loginAction({ ...view(accounts[4]), portal: false })).toBeNull();
-  expect(loginAction(view({ ...accounts[3], portal: false }))).toEqual({ kind: 'portal', label: '포털 로그인', busy: false });
-  expect(loginAction(view({ ...accounts[3], portal: true }))).toEqual({ kind: 'portal', label: '다시 로그인', busy: false });
-  expect(loginAction(view(accounts[3], { pending: true })))
-    .toEqual({ kind: 'portal', label: '브라우저에서 로그인 중…', busy: true });
+it('offers another login only for OAuth accounts', () => {
+  const view = (row: AccountRow) => accountView(row, undefined, false, 0);
+  expect(loginAction(view(accounts[0]))).toEqual({ label: '다시 로그인' });
+  expect(loginAction(view(accounts[3]))).toBeNull();
+  expect(loginAction(view(accounts[4]))).toBeNull();
 });
 
 it('completes a login only for a sequence supplied after the POST and never for an earlier read', () => {
@@ -79,23 +76,23 @@ it('completes a login only for a sequence supplied after the POST and never for 
 });
 
 it('keeps a transport error on every row while a provider error only describes tracked observations', () => {
-  const [first, second] = accountViews(accounts, quotas, {}, {}, 0);
+  const [first, second] = accountViews(accounts, quotas, {}, 0);
   expect(observation(first, '')).toBeNull();
   expect(observation(first, 'transport')).toEqual({ error: 'transport', at: '2026-01-01T00:00:00Z' });
   expect(observation(second, '')).toBeNull();
-  const untracked = accountView(accounts[2], quotas[2], false, undefined, 0);
+  const untracked = accountView(accounts[2], quotas[2], false, 0);
   expect(untracked.tracked).toBe(false);
   expect(observation(untracked, '')).toBeNull();
   expect(observation(untracked, 'transport')).toEqual({ error: 'transport', at: undefined });
 });
 
 it('groups providers in provider order, keeps CLI rows, and keeps a saved login error', () => {
-  const views = accountViews(accounts, quotas, {}, {}, 0);
-  const error = { providerId: 'coral', message: 'portal login failed', at: '2026-01-01T00:00:00Z' };
+  const views = accountViews(accounts, quotas, {}, 0);
+  const error = { providerId: 'coral', message: 'login failed', at: '2026-01-01T00:00:00Z' };
   const groups = accountGroups(providerRows, views, [error]);
   expect(groups.map(group => group.provider.id)).toEqual(['codex', 'claude', 'coral', 'claudecode', 'agy']);
   expect(groups[0].rows.map(row => row.key)).toEqual(['codex', 'codex-2']);
-  expect(groups[2].error?.message).toBe('portal login failed');
+  expect(groups[2].error?.message).toBe('login failed');
   // A provider with neither accounts nor an error is not a band of its own.
   expect(accountGroups(providerRows.filter(provider => provider.id === 'hive'), views, [])).toEqual([]);
 });
@@ -132,7 +129,7 @@ it('keeps the workspace field for a provider refusal and the key field for every
 });
 
 it('sorts usage by the largest window and compares the detail text', () => {
-  const views = accountViews(accounts, quotas, {}, {}, 0);
+  const views = accountViews(accounts, quotas, {}, 0);
   expect(usageSort(views[0])).toBe(100);
   expect(usageSort(views[3])).toBe(0);
   expect(detailSort(views[0])).toContain('플랜');
@@ -141,9 +138,9 @@ it('sorts usage by the largest window and compares the detail text', () => {
 });
 
 it('shows the balance with its observation only for tracked accounts', () => {
-  const views = accountViews(accounts, quotas, {}, {}, 0);
+  const views = accountViews(accounts, quotas, {}, 0);
   expect(balanceText(views[4])).toContain('잔액 {0}#$166.89 · 관측 {0}#');
-  expect(balanceText(accountView(accounts[2], { ...quotas[2], credits: '' }, false, undefined, 0))).toBe('API 크레딧');
-  expect(balanceText(accountView(accounts[4], { ...quotas[4], credits: '', tracked: false }, false, undefined, 0))).toBe('API 크레딧');
+  expect(balanceText(accountView(accounts[2], { ...quotas[2], credits: '' }, false, 0))).toBe('API 크레딧');
+  expect(balanceText(accountView(accounts[4], { ...quotas[4], credits: '', tracked: false }, false, 0))).toBe('API 크레딧');
   expect(initial().credits).toEqual({ codex: true });
 });

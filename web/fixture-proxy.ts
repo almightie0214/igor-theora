@@ -13,7 +13,7 @@ function servesFixture(req: IncomingMessage): boolean {
     return !req.headers.accept?.split(',').some(value => value.split(';')[0].trim().toLowerCase() === 'text/html');
   }
   if (/^\/(?:api|static|log|status|usage)(?:\/|$)/.test(path)) return true;
-  return /^\/(?:events|run|visual|manifest\.webmanifest|push-worker\.js|icon-\d+\.png|favicon\.ico)$/.test(path);
+  return /^\/(?:events|run|visual|manifest\.webmanifest|icon-\d+\.png|favicon\.ico)$/.test(path);
 }
 
 function forward(req: IncomingMessage, res: ServerResponse, port: number) {

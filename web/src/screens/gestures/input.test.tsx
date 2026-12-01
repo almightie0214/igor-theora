@@ -13,7 +13,7 @@ function mount() {
   const root = view.container.firstElementChild as HTMLElement, inner = root.firstElementChild as HTMLElement;
   const target = inner.querySelector('p')!;
   scrollMetrics(root); scrollMetrics(inner);
-  const preferences = new GesturePreferences(false, () => ({ getItem: () => null, setItem() {} }));
+  const preferences = new GesturePreferences(() => ({ getItem: () => null, setItem() {} }));
   const executed: { action: Action; g: Candidate; signal: AbortSignal }[] = [], previews: (Preview | null)[] = [];
   const input = new GestureInput(preferences, { blocked: () => false, paint: value => previews.push(value),
     run: async (action, g, signal) => { executed.push({ action, g, signal }); } });

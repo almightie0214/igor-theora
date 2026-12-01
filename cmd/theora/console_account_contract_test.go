@@ -113,73 +113,6 @@ func caseConsoleSettingsListsAccounts(t *testing.T) {
 	}
 }
 
-func caseHivePortalSessionTracked(t *testing.T) {
-	testHome(t)
-	_, _, _, h := writeConsole(t)
-	for _, key := range []string{"hive", "hive-2"} {
-		_, n, _ := accountNumberFromKey("hive", key)
-		writeTestFile(t, filepath.Join(secretsDir(), accountFileName("hive", n, ".json")), `{"provider":"hive","api_key":"test-key-123456789012345"}`)
-	}
-	if err := writeConfigJSON(secretsDir(), "hive-auth.portal.json", consoleRow{"org_id": "77"}); err != nil {
-		t.Fatal(err)
-	}
-	keys := map[string]bool{}
-	for _, row := range consoleRows(t, h, "/api/settings") {
-		keys[row["key"].(string)] = row["tracked"] == true
-	}
-	if !reflect.DeepEqual(keys, map[string]bool{"hive": true, "hive-2": false}) {
-		t.Fatal("the session file decided the tracked rows wrong", keys)
-	}
-	if r := consolePost(h, "/provider/disconnect", `{"provider":"hive","account":"hive-auth.portal"}`); r.Code != 400 {
-		t.Fatal("the session file name was accepted as an account", r.Code, r.Body)
-	}
-}
-
-func caseClaudePortalSessionTracked(t *testing.T) {
-	for _, provider := range []string{"claude", "codex"} {
-		t.Run(provider, func(t *testing.T) { checkKeyPortalTracked(t, provider) })
-	}
-}
-
-func checkKeyPortalTracked(t *testing.T, provider string) {
-	testHome(t)
-	project, _, _, h := writeConsole(t)
-	dir := secretsDir()
-	for _, n := range []int{1, 2} {
-		writeTestFile(t, filepath.Join(dir, accountFileName(provider, n, ".json")), fmt.Sprintf(`{"provider":%q,"api_key":"test-key-123456789012345"}`, provider))
-	}
-	consoleAccountFile(t, project, provider, provider+"-3", "", "subscription")
-	for _, n := range []int{1, 3} {
-		stem := strings.TrimSuffix(accountFileName(provider, n, ".json"), ".json")
-		if err := writeConfigJSON(dir, stem+".portal.json", consoleRow{"org_id": "77"}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, path := range []string{"/api/settings", "/api/quotas"} {
-		rows := map[string]consoleRow{}
-		for _, row := range consoleRows(t, h, path) {
-			rows[row["key"].(string)] = row
-		}
-		for _, tc := range []struct {
-			key     string
-			tracked bool
-			portal  any
-		}{
-			{provider, true, true},
-			{provider + "-2", false, false},
-			{provider + "-3", true, nil},
-		} {
-			row := rows[tc.key]
-			if row["tracked"] != tc.tracked || path == "/api/settings" && row["portal"] != tc.portal {
-				t.Fatal(path, tc.key, "the session or auth kind was interpreted incorrectly", row)
-			}
-		}
-	}
-	if r := consolePost(h, "/provider/disconnect", fmt.Sprintf(`{"provider":%q,"account":%q}`, provider, provider+"-auth.portal")); r.Code != 400 {
-		t.Fatal("the session file was accepted as an account", r.Code, r.Body)
-	}
-}
-
 func consoleAccountFile(t *testing.T, dir, provider, key, email, id string) string {
 	_, n, ok := accountNumberFromKey(provider, key)
 	if !ok {
@@ -218,7 +151,6 @@ func caseProviderSnapshots(t *testing.T) {
 	shared := settingsDir()
 	writeTestFile(t, filepath.Join(shared, "theora.json"), `{}`)
 	writeTestFile(t, secretsFileIn("codex-auth.json"), `{"access_token":"shared-token","refresh_token":"shared-refresh","expires_at":"2099-01-01T00:00:00Z"}`)
-	designOK(t, writeConfigJSON(secretsDir(), "agy-slot.json", agySlotState{Adding: true}))
 	writeTestFile(t, projectConfigPath(project), sharedOwnSettings(t, shared))
 	assertFileAbsent(t, filepath.Join(project, ".theora", "config", "codex-auth.json"))
 	out := httptest.NewRecorder()
@@ -240,7 +172,7 @@ func caseProviderSnapshots(t *testing.T) {
 		want = append(want, map[string]any{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key, "connected": p.ID == "codex"})
 	}
 	want = append(want,
-		map[string]any{"id": "agy", "name": "Antigravity CLI", "cli": true, "command": "agy", "connected": false, "accounts": codex.CLISlotSupported, "adding": codex.CLISlotSupported},
+		map[string]any{"id": "agy", "name": "Antigravity CLI", "cli": true, "command": "agy", "connected": false},
 		map[string]any{"id": "claudecode", "name": "Claude Code CLI", "cli": true, "command": "claude", "connected": false},
 	)
 	for name, got := range map[string]any{"api": api["providers"], "events": stream["providers"]} {

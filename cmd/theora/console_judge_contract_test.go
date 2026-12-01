@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -494,7 +493,7 @@ func caseJudgeScreenPCUsage(t *testing.T) {
 	}
 	usd = .8
 	designOK(t, sb.AddJudgeCall(t.Context(), store.JudgeCall{At: time.Now(), Provider: "typesafe", Input: new(int64(11)), EstimatedUSD: &usd}))
-	signals.hub.incoming(b, []string{"usage"})
+	signals.hub.receive(b, []string{"usage"})
 	for i, events := range []<-chan screenWire{first, second} {
 		batch := screenBatch(t, events)
 		rows := screenFind(t, batch, "rows").data
@@ -517,16 +516,16 @@ func caseJudgeScreenPCUsage(t *testing.T) {
 			data, want = registry, "$1.0500"
 		}
 		writeTestFile(t, registryPath, data)
-		signals.hub.incoming(b, []string{"usage"})
+		signals.hub.receive(b, []string{"usage"})
 		for _, events := range []<-chan screenWire{first, second} {
 			row := screenFind(t, screenBatch(t, events), "rows").data["judge"].(map[string]any)
 			compareEqual(t, row["pc_month_cost"], want)
 		}
 	}
 	// A project-local task notice must not leak into the other stream.
-	signals.hub.incoming(b, []string{"tasks"})
+	signals.hub.receive(b, []string{"tasks"})
 	compareEqual(t, screenFind(t, screenBatch(t, second), "tables").data["tables"], []any{"tasks"})
-	signals.hub.incoming(b, []string{"usage"})
+	signals.hub.receive(b, []string{"usage"})
 	batch := screenBatch(t, first)
 	compareEqual(t, len(batch), 1)
 	compareEqual(t, batch[0].data["tables"], []any{"usage.pc"})
@@ -697,11 +696,10 @@ func judgeAccountCommand(t *testing.T, project string, args []string, login ...f
 }
 
 func caseJudgeChildStateChanges(t *testing.T) {
-	t.Run("Jev notice wire", checkJudgeNoticeWire)
 	testHome(t)
 	project := t.TempDir()
 	notices := make(chan []string, 8)
-	stop, err := openChangeHub(func(_ string, tables []string) { notices <- tables }, nil)
+	stop, err := openChangeHub(func(_ string, tables []string) { notices <- tables })
 	designOK(t, err)
 	defer stop()
 	state := map[string]json.RawMessage{"value": json.RawMessage("1")}
@@ -733,39 +731,6 @@ func caseJudgeChildStateChanges(t *testing.T) {
 	}
 	sendChange(project, []string{"marker"})
 	checkChildNotice(t, notices, "marker")
-}
-
-func checkJudgeNoticeWire(t *testing.T) {
-	server, client := net.Pipe()
-	defer server.Close()
-	defer client.Close()
-	if deadline, ok := contractDeadline(t); ok {
-		designOK(t, server.SetDeadline(deadline))
-		designOK(t, client.SetDeadline(deadline))
-	}
-	var warnings []jevWarning
-	var tables [][]string
-	go func() {
-		defer client.Close()
-		for _, raw := range []string{
-			`{"jev":{"month":"2026-13","total":1,"cap":1}}`,
-			`{"jev":{"month":"2026-06","total":-1,"cap":1}}`,
-			`{"jev":{"month":"2026-06","total":1,"cap":0}}`,
-			`{"jev":{"month":"2026-06","total":1,"cap":-1}}`,
-			`{"jev":{"month":"2026-06","total":1e309,"cap":1}}`,
-			`{"jev":{"month":"2026-06","total":1,"cap":1e309}}`,
-			`{"jev":{"month":"2026-06","total":0.9,"cap":1},"tables":["must-not-repaint"]}`,
-		} {
-			if _, err := fmt.Fprintln(client, raw); err != nil {
-				t.Error(err)
-				return
-			}
-		}
-	}()
-	readChanges(server, func(_ string, ts []string) { tables = append(tables, ts) }, func(w jevWarning) { warnings = append(warnings, w) })
-	if !reflect.DeepEqual(warnings, []jevWarning{{Month: "2026-06", Total: .9, Cap: 1}}) || len(tables) != 0 {
-		t.Fatal("invalid warning accepted or entered tables path", warnings, tables)
-	}
 }
 
 func checkChildNotice(t *testing.T, notices <-chan []string, want string) {

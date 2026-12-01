@@ -70,22 +70,12 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 		return "", err
 	}
 	defer stopWatches()
-	push, err := control.pushStore()
-	if err != nil {
-		return "", err
-	}
-	noticesDone := make(chan error, 1)
-	go func() { noticesDone <- control.watchNotices(ctx, push) }()
-	defer func() { cancel(); err = errors.Join(err, <-noticesDone) }()
 	requests, cancelRequests := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelRequests()
 	server := &http.Server{Handler: control.handler(uiHandlerControl(s, project, listener.Addr().String(), wake, signals, control)), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return requests }}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
-	stopTray, trayDone, exitErr := control.tray(control.trayMenu, control.traySelect)
-	if exitErr == nil {
-		next, exitErr = consoleUIExitWait(ctx, control, done, after, trayDone)
-	}
+	next, exitErr := consoleUIExitWait(ctx, control, done, after)
 	if next != "" {
 		signals.publish(4)
 		_ = (clock{}).Wait(ctx, uiNoticeWait)
@@ -104,15 +94,12 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 	control.mu.Lock()
 	control.closing = true
 	control.mu.Unlock()
-	if stopTray != nil {
-		err = errors.Join(err, stopTray())
-	}
 	if exitErr == nil {
 		if serveErr := <-done; !errors.Is(serveErr, http.ErrServerClosed) {
 			err = errors.Join(err, serveErr)
 		}
 	}
-	err = errors.Join(err, control.joinUI(trayDone))
+	control.joinWork()
 	return next, err
 }
 
@@ -125,17 +112,6 @@ func (c *consoleControl) handler(next http.Handler) http.Handler {
 		defer c.workWG.Done()
 		next.ServeHTTP(w, r)
 	})
-}
-
-func (c *consoleControl) joinUI(tray <-chan error) error {
-	var err error
-	if tray != nil {
-		for result := range tray {
-			err = errors.Join(err, result)
-		}
-	}
-	c.joinWork()
-	return err
 }
 
 func (c *consoleControl) admitWork() bool {
@@ -178,7 +154,7 @@ func uiUpdateAfter(delay time.Duration) (<-chan time.Time, func()) {
 	return timer.C, func() { timer.Stop() }
 }
 
-func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error, after uiUpdateTimer, tray <-chan error) (string, error) {
+func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error, after uiUpdateTimer) (string, error) {
 	changes, remove, err := c.signals.subscribeChanges(c.home, []string{"run.state"})
 	if err != nil {
 		return "", err
@@ -220,8 +196,6 @@ func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error
 	check()
 	for {
 		select {
-		case err := <-tray:
-			return "", errors.Join(errors.New("tray loop exited"), err)
 		case err := <-done:
 			return "", err
 		case <-ctx.Done():

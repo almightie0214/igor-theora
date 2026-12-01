@@ -16,7 +16,6 @@ const suites = [
   ['web/src/screens/chat-models/surface.browser.test.ts', 'web/src/screens/chat-models/index.ts'],
   ['web/src/screens/chat/reading.browser.test.ts', 'web/src/screens/chat/ChatReading.tsx'],
   ['web/src/screens/roles-models/reorder.browser.test.ts', 'web/src/screens/roles-models/settings.tsx'],
-  ['web/src/screens/push/record.browser.test.ts', 'web/src/screens/push/browser.ts'],
 ];
 
 function sourceFiles(dir) {

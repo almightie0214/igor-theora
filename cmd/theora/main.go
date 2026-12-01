@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -43,10 +42,6 @@ type arguments struct {
 }
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "window" {
-		runtime.LockOSThread()
-		os.Exit(appWindowRun(os.Stderr))
-	}
 	hub := &changeHub{}
 	store.SetCommitNotifier(hub.commit)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -61,9 +56,6 @@ func main() {
 }
 
 func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string) int {
-	if len(args) == 0 {
-		return appLaunch(ctx, cwd, stderr, appLaunchSettings())
-	}
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
 	arg, err := parseArguments(args, cwd)
 	if err != nil {
@@ -207,7 +199,6 @@ func validateUICheckFlags(a arguments, fs *flag.FlagSet) error {
 // Each command has a closed flag set; only the shared data-directory flag is open to every other command.
 func flagAllowed(command, name string) bool {
 	flags := map[string][]string{
-		"window":         {},
 		"project add":    {"project", "name", "clone", "branch", "new-branch"},
 		"project path":   {"project", "clone"},
 		"run":            {"project", "child", "cold-start", "binary", "start"},
@@ -279,8 +270,6 @@ func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, std
 	case "login", "logout":
 		err := authenticate(ctx, a.command, a.provider, a.account, a.project, out, logins...)
 		return resultCode(err), true, err
-	case "window":
-		return appWindowRun(stderr), true, nil
 	case "version":
 		code, err := versionCommand(out)
 		return code, true, err

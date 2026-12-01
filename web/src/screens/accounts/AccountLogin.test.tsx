@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { deferred } from '../../data/test-helpers';
@@ -50,21 +50,4 @@ it('shows a device code even when its popup opens, and closes a blank popup with
     await user.click(within(screen.getByRole('row', { name: /Codex user/ })).getByRole('button', { name: '다시 로그인' }));
     expect(screen.getByText(/efgh/)).toBeTruthy(); expect(closed).toBe(1);
   } finally { if (descriptor) Object.defineProperty(window, 'open', descriptor); else Reflect.deleteProperty(window, 'open'); }
-});
-
-it('retains per-key portal pending through old reads, settles failure and permits a second portal attempt', async () => {
-  const f = await mount(), user = userEvent.setup();
-  const row = screen.getByRole('row', { name: /Claude second/ });
-  const before = f.calls.length;
-  await user.click(within(row).getByRole('button', { name: '다시 로그인' }));
-  expect(f.calls.slice(before).map(call => call.path)).toEqual(['/provider/portal']);
-  expect(within(row).getByText('브라우저에서 로그인 중…')).toBeTruthy();
-  await act(async () => { await f.controller.refresh(true); });
-  expect(within(row).getByText('브라우저에서 로그인 중…')).toBeTruthy();
-  f.state.data = { ...f.state.data, portal_logins: { 'claude-2': { error: 'browser closed' } } };
-  await act(async () => { await f.controller.refresh(true); });
-  await waitFor(() => expect(within(row).queryByText('브라우저에서 로그인 중…')).toBeNull());
-  expect(within(row).getByText('browser closed')).toBeTruthy();
-  await user.click(within(row).getByRole('button', { name: '다시 로그인' }));
-  expect(f.posts().filter(post => post.path === '/provider/portal')).toHaveLength(2);
 });

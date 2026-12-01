@@ -28,6 +28,7 @@ import (
 
 func TestCLIRoute(t *testing.T) {
 	t.Run("selection", checkCLISelection)
+	t.Run("singleAccount", checkCLISingleAccount)
 	t.Run("failures", checkCLIRouteFailures)
 	t.Run("settingsAndInstall", checkCLISettingsInstall)
 	t.Run("HTTPFailures", checkCLIHTTPFailures)
@@ -164,6 +165,27 @@ func cliRouteRequest() codex.Request {
 	return codex.Request{Provider: "claudecode", Model: "sonnet", Effort: "high", CacheKey: "route-cache", RunID: "route-run",
 		Items:    []codex.Item{{Kind: "message", Role: "user", Text: "route question"}},
 		Fallback: []codex.Target{{Provider: "codex", Model: "http-model", Effort: "high"}}}
+}
+
+func checkCLISingleAccount(t *testing.T) {
+	p, _, _ := cliRouteProvider(t, 200)
+	cliRoutePATH(t, true)
+	for _, provider := range config.CLIProviders {
+		writeTestFile(t, filepath.Join(p.dir, accountFileName(provider, 1, ".json")), "invalid credentials must not be read")
+		writeTestFile(t, filepath.Join(p.dir, accountFileName(provider, 2, ".json")), "invalid credentials must not be read")
+		writeTestFile(t, filepath.Join(p.dir, accountFileName(provider, 1, ".used")), "")
+		writeOrder(t, p.dir, fmt.Sprintf(`{"%s":["%s-2","%s"]}`, provider, provider, provider))
+		keys, _ := p.accountOrder(provider)
+		if !slices.Equal(keys, []string{provider}) {
+			t.Fatalf("CLI provider %s selected credential files: %v", provider, keys)
+		}
+	}
+	peer := &acpRoutePeer{t: t}
+	p.cli["agy"].StartAgent = peer.start
+	resp, err := p.Complete(t.Context(), agyRouteRequest(false))
+	if err != nil || resp.Provider != "agy" || resp.Account != "agy" || resp.Status != "completed" || peer.starts != 1 {
+		t.Fatalf("single-account agy did not complete: resp=%+v err=%v starts=%d", resp, err, peer.starts)
+	}
 }
 
 func checkCLISelection(t *testing.T) {
@@ -617,7 +639,11 @@ func (p *acpRoutePeer) serve(in *json.Decoder, out *json.Encoder) error {
 }
 
 func (p *acpRoutePeer) replyPrompt(out *json.Encoder, id json.RawMessage) error {
-	for _, chunk := range []string{"⚠ Individual quota reached. ", "Please upgrade your subscription to increase your limits. Resets in 4h45m22s."} {
+	chunks := []string{"route answer"}
+	if p.mode != "" {
+		chunks = []string{"⚠ Individual quota reached. ", "Please upgrade your subscription to increase your limits. Resets in 4h45m22s."}
+	}
+	for _, chunk := range chunks {
 		if err := out.Encode(consoleRow{
 			"jsonrpc": "2.0",
 			"method":  "session/update",
@@ -640,9 +666,6 @@ func checkCLIRouteAgyQuota(t *testing.T) {
 	t.Run("httpFallback", checkCLIRouteAgyHTTPFallback)
 	t.Run("allLimited", checkCLIRouteAgyAllLimited)
 	t.Run("generalFailureNoFallback", checkCLIRouteAgyGeneralNoFallback)
-	for _, mode := range []string{"quota", "rejected", "healthy"} {
-		t.Run("generalRecheck/"+mode, func(t *testing.T) { checkCLIRouteAgyGeneralRecheck(t, mode) })
-	}
 }
 
 func agyRouteRequest(withFallback bool) codex.Request {
@@ -658,8 +681,6 @@ func agyRouteRequest(withFallback bool) codex.Request {
 
 func checkCLIRouteAgyHTTPFallback(t *testing.T) {
 	p, _, calls := cliRouteProvider(t, 200)
-	// Clear the OS credential slot so the route test never touches host credentials and covers unsupported-OS fallback.
-	p.agy = nil
 	cliRoutePATH(t, true)
 	peer := &acpRoutePeer{t: t, mode: "quota"}
 	p.cli["agy"].StartAgent = peer.start
@@ -680,7 +701,6 @@ func checkCLIRouteAgyHTTPFallback(t *testing.T) {
 
 func checkCLIRouteAgyAllLimited(t *testing.T) {
 	p, _, calls := cliRouteProvider(t, 200)
-	p.agy = nil
 	cliRoutePATH(t, true)
 	peer := &acpRoutePeer{t: t, mode: "quota"}
 	p.cli["agy"].StartAgent = peer.start
@@ -694,7 +714,6 @@ func checkCLIRouteAgyAllLimited(t *testing.T) {
 
 func checkCLIRouteAgyGeneralNoFallback(t *testing.T) {
 	p, _, calls := cliRouteProvider(t, 200)
-	p.agy = nil
 	cliRoutePATH(t, true)
 	peer := &acpRoutePeer{t: t, mode: "rpcError"}
 	p.cli["agy"].StartAgent = peer.start
@@ -702,38 +721,6 @@ func checkCLIRouteAgyGeneralNoFallback(t *testing.T) {
 	var quota *codex.ErrQuotaReached
 	if !errors.Is(err, codex.ErrProviderUnavailable) || errors.As(err, &quota) || *calls != 0 || len(resp.Tried) != 1 {
 		t.Fatalf("general ACP failure fell back or became quota: resp %+v err %v calls %d", resp, err, *calls)
-	}
-}
-
-func checkCLIRouteAgyGeneralRecheck(t *testing.T, mode string) {
-	p, _, calls := cliRouteProvider(t, 200)
-	cliRoutePATH(t, true)
-	slot := fakeAgyBoundary(t, p.dir)
-	p.agy = slot.slot
-	p.useStore(t.Context(), homeQuotaStore(t))
-	seedAgy(t, slot, "a")
-	slot.slot.identify = func(context.Context) (string, codex.Quota, error) {
-		switch mode {
-		case "rejected":
-			return "", codex.Quota{}, errAgyRejected
-		case "quota":
-			return "a", codex.Quota{Windows: []codex.QuotaWindow{{Label: "1주 · Claude/GPT", UsedPercent: 100, ResetsAt: p.now().Add(time.Hour)}}}, nil
-		default:
-			return "a", codex.Quota{Windows: []codex.QuotaWindow{{Label: "1주 · Claude/GPT", UsedPercent: 20, ResetsAt: p.now().Add(time.Hour)}}}, nil
-		}
-	}
-	peer := &acpRoutePeer{t: t, mode: "rpcError"}
-	p.cli["agy"].StartAgent = peer.start
-	resp, err := p.Complete(t.Context(), agyRouteRequest(true))
-	if mode == "healthy" {
-		var quota *codex.ErrQuotaReached
-		if !errors.Is(err, codex.ErrProviderUnavailable) || errors.As(err, &quota) || *calls != 0 {
-			t.Fatalf("healthy recheck unexpectedly fell back: resp %+v err %v calls %d", resp, err, *calls)
-		}
-		return
-	}
-	if err != nil || resp.Account != "codex" || *calls != 1 || len(resp.Tried) != 1 {
-		t.Fatalf("confirmed %s did not switch to HTTP: resp %+v err %v calls %d", mode, resp, err, *calls)
 	}
 }
 

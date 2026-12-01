@@ -10,7 +10,6 @@ import type { AccountView, LoginAction } from './accountsModel';
 export type AccountActions = {
   readonly loginBusy: boolean;
   readonly login: (provider: string, account: string) => Promise<void>;
-  readonly portal: (view: AccountView) => Promise<void>;
   readonly credits: (view: AccountView, allow: boolean) => Promise<void>;
   readonly disconnect: (view: AccountView) => Promise<void>;
   readonly creditState: (key: string) => { error: string; busy: boolean; retry: () => void };
@@ -29,7 +28,6 @@ export function AccountName({ view, now, ordered = true, dragging, dropTarget }:
       <span data-user>{`${view.rank}. ${view.name}`}</span>
     </AriaButton>
     <AccountStatus view={view} now={now} />
-    {view.account.active && (view.account.state === 'rejected' || view.account.state === 'exhausted') && <StatusIndicator status="done" label={t('사용 중')} />}
     {!view.account.connected && <small>{t('연결 안 됨')}</small>}
   </span>;
 }
@@ -43,7 +41,7 @@ function AccountStatus({ view, now }: { view: AccountView; now: number }) {
       <StatusIndicator status={view.status.status} label={view.status.label} />
     </AriaButton>
     {open && <span className="accounts-status-detail">{detail.reason !== undefined
-      ? <>{view.provider !== 'agy' && t('다시 로그인 필요')} <span data-user>{detail.reason}</span></>
+      ? <>{t('다시 로그인 필요')} <span data-user>{detail.reason}</span></>
       : formatNodes(t('{0}까지', '{0}'), <TimeTag at={detail.until!} now={now} />)}</span>}
   </span>;
 }
@@ -55,11 +53,7 @@ export function AccountIdentity({ view, now, ordered, dragging, dropTarget }: {
   return <>
     <AccountName view={view} now={now} ordered={ordered} dragging={dragging} dropTarget={dropTarget} />
     {details && <details className="accounts-meta"><summary>{t('상세')}</summary><span>{details}</span></details>}
-    {view.provider === 'agy' && view.account.state === 'rejected' && <p className="accounts-error">
-      {t('이 로그인이 더는 유효하지 않습니다. 추가로 다시 로그인하세요')}
-    </p>}
     {view.account.error && <p className="accounts-error" role="alert">{view.account.error}</p>}
-    {view.portalLogin?.error && <p className="accounts-error" role="alert">{view.portalLogin.error}</p>}
   </>;
 }
 
@@ -78,9 +72,6 @@ export function AccountUsage({ view, now, readError }: { view: AccountView; now:
       <span className="accounts-quota-mark">{line.skip === 'credits' ? <span className="accounts-chip">{t('크레딧')}</span>
         : line.skip === 'skipped' ? <span className="accounts-chip" data-tone="warn">{t('건너뜀')}</span> : null}</span>
     </div>) : <small>{t('한도 정보 없음')}</small>}
-    {view.provider === 'agy' && view.quota?.observed_at && <small>
-      {formatNodes(t('관측 {0}', '{0}'), <TimeTag at={view.quota.observed_at} now={now} />)}
-    </small>}
     {issue && <Observation issue={issue} now={now} />}
   </div>;
 }
@@ -117,9 +108,9 @@ function AccountMore({ action, creditsSupported, busy, loginPending, creditPendi
 export function AccountActionsCell({ view, actions }: { view: AccountView; actions: AccountActions }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const action = loginAction(view), credit = actions.creditState(view.key);
-  const creditsSupported = !view.apiKey && view.provider !== 'agy';
-  const pending = busy || action?.busy === true;
-  const loginPending = pending || action?.kind === 'login' && actions.loginBusy;
+  const creditsSupported = !view.apiKey;
+  const pending = busy;
+  const loginPending = pending || actions.loginBusy;
   const run = async (work: () => Promise<void>) => {
     if (pending) return;
     setBusy(true); setError('');
@@ -130,8 +121,8 @@ export function AccountActionsCell({ view, actions }: { view: AccountView; actio
   const name = `${view.name} (${view.key})`;
   return <div className="accounts-actions">
     {action && <SmallLabelButton className="accounts-secondary-action" isBusy={loginPending} isDisabled={loginPending}
-      onPress={() => { void run(() => action.kind === 'login' ? actions.login(view.provider, view.key) : actions.portal(view)); }}>
-      {action.busy ? t('브라우저에서 로그인 중…') : action.label}
+      onPress={() => { void run(() => actions.login(view.provider, view.key)); }}>
+      {action.label}
     </SmallLabelButton>}
     {creditsSupported && <SmallLabelButton className="accounts-secondary-action" aria-pressed={view.creditsEnabled} isBusy={credit.busy} isDisabled={pending || credit.busy}
       onPress={() => { void run(() => actions.credits(view, !view.creditsEnabled)); }}>{t('한도 뒤 크레딧')}</SmallLabelButton>}
@@ -142,7 +133,7 @@ export function AccountActionsCell({ view, actions }: { view: AccountView; actio
       creditsEnabled={view.creditsEnabled}
       onAction={key => {
         if (key === 'credits') void run(() => actions.credits(view, !view.creditsEnabled));
-        else if (action) void run(() => action.kind === 'login' ? actions.login(view.provider, view.key) : actions.portal(view));
+        else if (action) void run(() => actions.login(view.provider, view.key));
       }} />
     {error && <p className="accounts-error" role="alert">{error}</p>}
     {credit.error && <p className="accounts-error" role="alert">{credit.error}

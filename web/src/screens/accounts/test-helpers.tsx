@@ -32,7 +32,7 @@ export const accounts: AccountRow[] = [
     expires_at: '2020-01-01T00:00:00Z', state: 'exhausted', until: '2099-01-01T00:00:00Z' },
   { provider: 'claude', key: 'claude', rank: 1, name: 'Claude first', kind: 'oauth', connected: true,
     plan: 'Max', subscription_until: '2020-01-01T00:00:00Z', state: 'rejected', reason: 'invalid_grant' },
-  { provider: 'claude', key: 'claude-2', rank: 2, name: 'Claude second', kind: 'api_key', connected: true, portal: true },
+  { provider: 'claude', key: 'claude-2', rank: 2, name: 'Claude second', kind: 'api_key', connected: true },
   { provider: 'coral', key: 'coral', rank: 1, name: 'Coral key', kind: 'api_key', connected: true },
 ];
 
@@ -47,24 +47,12 @@ export const quotas: QuotaRow[] = [
   { provider: 'coral', key: 'coral', tracked: true, credits: '$166.89', credit_state: 'usable', observed_at: '2026-01-01T00:00:00Z' },
 ];
 
-export const agyProvider: ProviderInfo = { id: 'agy', name: 'Antigravity CLI', cli: true, command: 'agy', connected: true, accounts: true, adding: false };
-export const agyAccounts: AccountRow[] = [
-  { provider: 'agy', key: 'agy', rank: 1, name: 'first@example.test', connected: true, tracked: true, active: true },
-  { provider: 'agy', key: 'agy-2', rank: 2, name: 'second@example.test', connected: true, tracked: true, active: false, state: 'active' },
-];
-export const agyQuotas: QuotaRow[] = agyAccounts.map((account, index) => ({
-  provider: 'agy', key: account.key, tracked: true, observed_at: `2026-01-0${index + 1}T00:00:00Z`,
-  windows: ['1주 · Gemini', '5h · Gemini', '1주 · Claude/GPT', '5h · Claude/GPT'].map((label, window) => ({
-    label: `raw-${window}`, label_text: label, used_percent: 10 * (window + 1 + index), resets_at: '2099-02-01T00:00:00Z',
-  })),
-}));
-
 export type FixtureData = AccountsData & { readonly revision: string };
 
 export function initial(): FixtureData {
   return {
     revision: 'r0', accounts, credits: { codex: true },
-    login: { seq: 0, active: false }, login_error: null, portal_logins: {},
+    login: { seq: 0, active: false }, login_error: null,
   };
 }
 

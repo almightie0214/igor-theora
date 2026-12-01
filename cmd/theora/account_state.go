@@ -15,10 +15,9 @@ import (
 )
 
 type accountsState struct {
-	AgyRefreshError string                  `json:"agy_refresh_error,omitempty"`
-	Accounts        map[string]accountState `json:"accounts"`
-	CacheKeys       map[string]accountCache `json:"cache_keys"`
-	CLICooldowns    map[string]cliCooldown  `json:"cli_cooldowns,omitempty"`
+	Accounts     map[string]accountState `json:"accounts"`
+	CacheKeys    map[string]accountCache `json:"cache_keys"`
+	CLICooldowns map[string]cliCooldown  `json:"cli_cooldowns,omitempty"`
 }
 
 type cliCooldown struct {
@@ -104,15 +103,13 @@ func resetAccounts(saved accountsState, now time.Time) accountsState {
 	state := accountsState{Accounts: make(map[string]accountState), CacheKeys: make(map[string]accountCache)}
 	for key, account := range saved.Accounts {
 		until, err := time.Parse(time.RFC3339, account.Until)
-		_, _, agy := accountNumberFromKey("agy", key)
-		if (agy && account.State == "rejected") || creditExhausted(account) || (account.State == "exhausted" && err == nil && until.After(now) && strings.HasPrefix(account.Reason, "model_unsupported: ")) {
+		if creditExhausted(account) || (account.State == "exhausted" && err == nil && until.After(now) && strings.HasPrefix(account.Reason, "model_unsupported: ")) {
 			state.Accounts[key] = account
 		}
 	}
 	for key, cache := range saved.CacheKeys {
 		state.CacheKeys[key] = accountCacheFromRecord(cache)
 	}
-	state.AgyRefreshError = saved.AgyRefreshError
 	state.CLICooldowns = saved.CLICooldowns
 	pruneCLICooldowns(state.CLICooldowns, now)
 	return state
@@ -259,9 +256,6 @@ func (p *fileProvider) markAccountActive(provider, key string) {
 
 // Reuse loadClient's file-change detection without holding the selection mutex across Reload.
 func (p *fileProvider) accountRevision(provider, key string) string {
-	if provider == "agy" {
-		return agyAccountRevision(p.dir, key)
-	}
 	p.mu.Lock()
 	file := p.files[key]
 	if file == nil {
@@ -292,9 +286,7 @@ func (p *fileProvider) replacedRejections(provider string, record bool) map[stri
 	stale := make(map[string]accountState)
 	for key, state := range rejected {
 		revision := ""
-		if provider == "agy" {
-			revision = agyAccountRevision(p.dir, key)
-		} else if record {
+		if record {
 			revision = p.accountRevision(provider, key)
 		} else {
 			_, number, _ := accountNumberFromKey(provider, key)
@@ -319,14 +311,6 @@ func (p *fileProvider) replacedRejections(provider string, record bool) map[stri
 		accountChanged(p.dir)
 	}
 	return stale
-}
-
-func agyAccountRevision(dir, key string) string {
-	account, err := newAgySlot(dir).account(key)
-	if err != nil {
-		return ""
-	}
-	return agyDigest(account.Credential)
 }
 
 func creditExhausted(state accountState) bool {

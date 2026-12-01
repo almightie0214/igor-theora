@@ -1,16 +1,17 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
+	"embed"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
-
-	"github.com/almightie0214/igor-theora/cmd/theora/console"
-	"github.com/almightie0214/igor-theora/core/lang"
 )
+
+//go:embed brand/icon-*.png
+var brandIcons embed.FS
+
+var consoleIconSizes = []int{16, 20, 24, 30, 32, 36, 40, 48, 64, 180, 192, 256, 512}
 
 // The manifest lists every embedded size but the apple-touch one, so browsers that build
 // taskbar and shortcut icons from it pick a drawn size instead of shrinking a large one.
@@ -29,7 +30,6 @@ var consoleAppManifest = fmt.Sprintf(`{
 func consoleManifestRoutes() []consoleRoute {
 	return []consoleRoute{
 		{path: "/manifest.webmanifest", method: http.MethodGet, serve: consoleManifestRead},
-		{path: "/push-worker.js", method: http.MethodGet, serve: consoleManifestRead},
 		{match: func(path string) bool { return consoleAppIconSize(path) != 0 }, method: http.MethodGet, serve: consoleManifestRead},
 	}
 }
@@ -40,7 +40,7 @@ func consoleManifestRead(w http.ResponseWriter, r *http.Request, _ consoleTarget
 
 func consoleAppManifestIcons() string {
 	var icons []string
-	for _, size := range appIconSizes {
+	for _, size := range consoleIconSizes {
 		if size != 180 {
 			icons = append(icons, fmt.Sprintf(`{"src": "/icon-%d.png", "sizes": "%dx%d", "type": "image/png", "purpose": "any"}`, size, size, size))
 		}
@@ -49,7 +49,7 @@ func consoleAppManifestIcons() string {
 }
 
 func consoleAppIconSize(path string) int {
-	for _, size := range appIconSizes {
+	for _, size := range consoleIconSizes {
 		if path == "/icon-"+strconv.Itoa(size)+".png" {
 			return size
 		}
@@ -58,18 +58,6 @@ func consoleAppIconSize(path string) int {
 }
 
 func consoleAppAsset(w http.ResponseWriter, r *http.Request) bool {
-	if r.URL.Path == "/push-worker.js" {
-		data, err := console.DistFile(consoleFiles, "push-worker.js")
-		if err != nil {
-			http.NotFound(w, r)
-			return true
-		}
-		text, _ := json.Marshal(lang.Text(lang.Current(), "Theora에 새 알림이 있습니다"))
-		data = bytes.Replace(data, []byte(`"Theora에 새 알림이 있습니다"`), text, 1)
-		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		_, _ = w.Write(data)
-		return true
-	}
 	if r.URL.Path == "/manifest.webmanifest" {
 		w.Header().Set("Content-Type", "application/manifest+json")
 		_, _ = w.Write([]byte(consoleAppManifest))
@@ -79,7 +67,7 @@ func consoleAppAsset(w http.ResponseWriter, r *http.Request) bool {
 	if size == 0 {
 		return false
 	}
-	data, err := appIcon(size)
+	data, err := brandIcons.ReadFile(fmt.Sprintf("brand/icon-%d.png", size))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return true

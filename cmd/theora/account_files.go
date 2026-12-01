@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -188,9 +187,6 @@ func readAccountOrderIfChanged(dir, provider string, cache *accountOrderCache, l
 		if gate.LookPath(cliBinary(provider)) != nil {
 			return nil
 		}
-		if provider == "agy" && codex.CLISlotSupported {
-			return agyAccountOrder(dir, logger)
-		}
 		return []string{provider}
 	}
 	path := filepath.Join(dir, "accounts.json")
@@ -226,76 +222,11 @@ func readAccountOrderIfChanged(dir, provider string, cache *accountOrderCache, l
 // Caller holds the selection mutex; CLI absence is recoverable without new credentials.
 func (p *fileProvider) accountOrder(provider string) ([]string, blockedTargets) {
 	keys := readAccountOrderIfChanged(p.dir, provider, &p.order, p.logger)
-	if provider == "agy" && p.agy != nil && gate.LookPath("agy") == nil {
-		keys = agyAccountOrder(p.dir, p.logger)
-	}
 	var blocked blockedTargets
-	if provider == "agy" && p.agy != nil && len(keys) == 0 && gate.LookPath("agy") == nil {
-		blocked.slot = errAccountGone.Error()
-		return keys, blocked
-	}
 	if len(keys) == 0 && slices.Contains(config.CLIProviders, provider) {
 		blocked.missing = provider
 	}
 	return keys, blocked
-}
-
-func agyAccountOrder(dir string, logger *slog.Logger) []string {
-	keys := readAccountOrder(dir, "agy", logger)
-	if len(keys) == 0 && len(usedAccountNumbers(dir, "agy")) == 0 {
-		return []string{"agy"}
-	}
-	return keys
-}
-
-func (p *fileProvider) agyClient(key string, base *codex.CLIClient) *codex.CLIClient {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.agyClients == nil {
-		p.agyClients = make(map[string]*codex.CLIClient)
-	}
-	if p.agyClients[key] == nil {
-		p.agyClients[key] = &codex.CLIClient{Provider: "agy", IdleTimeout: base.IdleTimeout, StartAgent: p.startAgy(key, base.StartAgent)}
-	}
-	return p.agyClients[key]
-}
-
-type agyModelKey struct{}
-
-var errAgyQuotaSkip = errors.New("agy 선택 대상의 사용량 창이 소진되었습니다")
-
-func (p *fileProvider) startAgy(key string, start codex.StartAgent) codex.StartAgent {
-	return agyStart(start, func(ctx context.Context) (func() error, error) {
-		release, observed, err := p.agy.acquire(ctx, key)
-		if err == nil {
-			p.keepAgyObservation(observed)
-			if skipped := p.agyLaunchQuota(ctx, key); skipped != nil {
-				if err := release(); err != nil {
-					return nil, err
-				}
-				return nil, skipped
-			}
-		}
-		return release, err
-	})
-}
-
-func (p *fileProvider) agyLaunchQuota(ctx context.Context, key string) error {
-	model, _ := ctx.Value(agyModelKey{}).(string)
-	p.mu.Lock()
-	window, skip := p.quotaSkip("agy", key, model, p.now())
-	p.mu.Unlock()
-	if !skip {
-		return nil
-	}
-	return errors.Join(errAgyQuotaSkip, &codex.ErrQuotaReached{Quota: codex.Quota{Windows: []codex.QuotaWindow{window}}})
-}
-
-func (p *fileProvider) keepAgyObservation(observed *agyObservation) {
-	if observed != nil {
-		p.keepQueried(observed.Key, observed.Quota, p.now())
-		p.publishAgyRefreshError("")
-	}
 }
 
 func cliBinary(provider string) string {
@@ -307,13 +238,6 @@ func cliBinary(provider string) string {
 
 func (p *fileProvider) accountClient(ctx context.Context, provider string, file *providerFile) (func(context.Context, codex.Request) (codex.Response, error), error) {
 	if client := p.cli[provider]; client != nil {
-		if provider == "agy" && p.agy != nil {
-			key, _, _ := accountNumberFromFile("agy", filepath.Base(file.path), ".json")
-			client = p.agyClient(key, client)
-			return func(ctx context.Context, req codex.Request) (codex.Response, error) {
-				return client.Complete(context.WithValue(ctx, agyModelKey{}, req.Model), req)
-			}, nil
-		}
 		return client.Complete, nil
 	}
 	client, err := p.loadClient(provider, file)

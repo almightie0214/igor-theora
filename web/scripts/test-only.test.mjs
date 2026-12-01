@@ -28,7 +28,6 @@ test('eager glob registry targets (settings.tsx, detailTab.tsx, route.tsx) are n
     'web/src/screens/accounts/settings.tsx',
     'web/src/screens/assistant/settings.tsx',
     'web/src/screens/gestures/settings.tsx',
-    'web/src/screens/push/settings.tsx',
     'web/src/screens/roles-models/settings.tsx',
     'web/src/screens/theme/settings.tsx',
     'web/src/screens/decisions/detailTab.tsx',
@@ -42,13 +41,12 @@ test('eager glob registry targets (settings.tsx, detailTab.tsx, route.tsx) are n
   }
 });
 
-test('browser test page entries (fixture modules, push browser.ts) are browser-entry reachable and not test-only', () => {
+test('browser test page entries (fixture modules) are browser-entry reachable and not test-only', () => {
   const entries = [
     'web/src/screens/accounts/accounts-fixture.tsx',
     'web/src/screens/chat-models/surface-fixture.tsx',
     'web/src/screens/chat/reading-fixture.tsx',
     'web/src/screens/roles-models/reorder-fixture.tsx',
-    'web/src/screens/push/browser.ts',
   ];
   for (const filePath of entries) {
     assert.ok(graph.browserEntryReachable.has(filePath), `expected browserEntryReachable to include ${filePath}`);

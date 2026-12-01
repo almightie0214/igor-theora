@@ -135,7 +135,7 @@ it('returns to the provider list with focus on the key button and clears the key
   expect((await screen.findByLabelText('API 키') as HTMLInputElement).value).toBe('');
 });
 
-it('relogins one account, ignores a second request while pending, and never opens a popup for portal logins', async () => {
+it('relogins one OAuth account and ignores a second request while pending', async () => {
   const user = userEvent.setup();
   const held = deferred<Response>(), opened: string[] = [];
   const f = await mount(undefined, value => { value.state.post = held.promise; });
@@ -154,17 +154,11 @@ it('relogins one account, ignores a second request while pending, and never open
   } finally { window.open = original; }
 });
 
-it('posts a portal login once, shows its pending state, and clears it on a saved portal result', async () => {
-  const user = userEvent.setup();
-  const held = deferred<Response>();
-  const f = await mount(undefined, value => { value.state.post = held.promise; });
-  await screen.findByRole('grid', { name: 'Provider 계정' });
+it('keeps API key accounts free of browser login actions', async () => {
+  await mount();
   const row = screen.getByRole('row', { name: /Claude second/ });
-  await user.click(within(row).getByRole('button', { name: '다시 로그인' }));
-  expect(f.posts()).toEqual([{ path: '/provider/portal', method: 'POST', body: { provider: 'claude', key: 'claude-2' } }]);
-  expect(within(row).getByText('브라우저에서 로그인 중…')).toBeTruthy();
-  await act(async () => held.resolve(Response.json({})));
-  expect(f.posts()).toHaveLength(1);
+  expect(within(row).queryByRole('button', { name: '다시 로그인' })).toBeNull();
+  expect(within(row).getByRole('button', { name: '연결 해제' })).toBeTruthy();
 });
 
 it('saves credit toggle immediately, reverts to the saved state on failure and retries explicitly', async () => {
@@ -356,35 +350,23 @@ it('closes only the account refresh failure toast on recovery and keeps stale re
   expect(toastStore.getSnapshot()).toHaveLength(0);
 });
 
-it.each([true, false])('handles WebView=%s login clicks without blank WebView popups and offers the result link', async hosted => {
+it('opens a browser login popup and sends it to the returned URL', async () => {
   const user = userEvent.setup();
   const originalOpen = window.open;
-  const hostWindow = window as Window & { chrome?: { webview?: unknown } };
-  const originalChrome = hostWindow.chrome;
   let opens = 0;
   const popup = { close: () => {}, opener: {}, location: { href: '' } };
   window.open = (() => { opens++; return popup as unknown as Window; }) as typeof window.open;
-  hostWindow.chrome = hosted ? { webview: { addEventListener() {}, removeEventListener() {}, postMessage() {} } } : undefined;
   try {
     const f = await mount();
-    await screen.findByRole('grid', { name: 'Provider 계정' });
-    f.state.post = Promise.resolve(Response.json({ seq: 3, url: 'https://login.invalid/window' }));
+    f.state.post = Promise.resolve(Response.json({ seq: 3, url: 'https://login.invalid/browser' }));
     await user.click(screen.getByRole('button', { name: '계정 추가' }));
     await user.click(within(await screen.findByRole('dialog', { name: '계정 추가' })).getByRole('button', { name: 'Codex 로그인' }));
-    expect(opens).toBe(hosted ? 0 : 1);
+    expect(opens).toBe(1);
+    expect(popup.opener).toBeNull();
+    expect(popup.location.href).toBe('https://login.invalid/browser');
     const toasts = screen.getByRole('region', { name: '알림' });
-    if (hosted) {
-      const link = within(toasts).getByRole('link', { name: '로그인 페이지 열기' }) as HTMLAnchorElement;
-      expect(link.href).toBe('https://login.invalid/window');
-      expect(link.rel).toBe('noopener noreferrer');
-    } else {
-      expect(popup.location.href).toBe('https://login.invalid/window');
-      expect(within(toasts).queryByRole('link', { name: '로그인 페이지 열기' })).toBeNull();
-    }
-  } finally {
-    window.open = originalOpen;
-    hostWindow.chrome = originalChrome;
-  }
+    expect(within(toasts).queryByRole('link', { name: '로그인 페이지 열기' })).toBeNull();
+  } finally { window.open = originalOpen; }
 });
 
 it('keeps login link and code across repeated clicks, new keys, and 4s, closes on error/failure, and expires plain pending hints', async () => {

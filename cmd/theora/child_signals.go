@@ -25,7 +25,6 @@ type childSignals struct {
 	cancel        context.CancelFunc
 	store         *store.Store
 	query         func(context.Context, string) (codex.Quota, error)
-	refreshCLI    func(context.Context)
 	done          chan struct{}
 	stopSeen      bool
 	interrupted   bool
@@ -176,9 +175,6 @@ func (s *childSignals) refresh() {
 			s.queryAccount(dir, name, key)
 		}
 	}
-	if s.ctx.Err() == nil && s.refreshCLI != nil {
-		s.refreshCLI(s.ctx)
-	}
 }
 
 func (s *childSignals) queryAccount(dir, name, key string) {
@@ -187,10 +183,7 @@ func (s *childSignals) queryAccount(dir, name, key string) {
 	}
 	_, number, _ := accountNumberFromKey(name, key)
 	if auth, err := codex.LoadAuth(filepath.Join(dir, accountFileName(name, number, ".json"))); err == nil && providerOptions(name, auth).QuotaURL == "" {
-		// A portal account without a session file has no balance to read.
-		if _, err := readPortalSession(dir, name, key); err != nil {
-			return
-		}
+		return
 	}
 	s.pollAccount(key)
 }
@@ -220,96 +213,8 @@ func storedQuota(q codex.Quota) store.Quota {
 	return value
 }
 
-func (p *fileProvider) refreshAgyQuota(ctx context.Context) {
-	if p.agy == nil {
-		return
-	}
-	_, queried, err := p.queryAgyQuota(ctx, "")
-	if err == nil && !queried {
-		return // A skipped refresh cannot resolve an earlier failure.
-	}
-	message := ""
-	if err != nil {
-		message, _ = codex.Redact(err.Error()).(string)
-	}
-	p.publishAgyRefreshError(message)
-}
-
-func (p *fileProvider) publishAgyRefreshError(message string) {
-	p.mu.Lock()
-	previous := p.state.AgyRefreshError
-	changed := previous != message
-	if changed {
-		p.state.AgyRefreshError = message
-		if p.saveAccountState() != nil {
-			// Only a published result may suppress the next identical refresh.
-			p.state.AgyRefreshError = previous
-			changed = false
-		}
-	}
-	p.mu.Unlock()
-	if changed {
-		accountChanged(p.dir)
-	}
-}
-
-// The idle acquisition never switches accounts. Settlement may already have
-// queried the slot, in which case its observation is the whole refresh.
-func (p *fileProvider) queryAgyQuota(ctx context.Context, expected string) (q codex.Quota, queried bool, err error) {
-	snapshot, err := p.agy.snapshot()
-	if err != nil || len(snapshot.Holders) != 0 {
-		return q, false, err
-	}
-	release, observed, snapshot, err := p.agy.acquireQuota(ctx, expected)
-	key := snapshot.Active
-	if release != nil {
-		defer func() { err = errors.Join(err, release()) }()
-	}
-	if errors.Is(err, errSlotBusy) || (errors.Is(err, errAccountGone) && observed == nil) {
-		return q, false, nil
-	}
-	if errors.Is(err, errAccountGone) {
-		err = nil // Settlement found another account; keep only its observation.
-	}
-	if err != nil || key == "" {
-		return q, false, err // Failed acquisition does not establish a query identity.
-	}
-	started := p.now()
-	if observed == nil {
-		observed, err = p.agy.queryStatus(ctx, snapshot)
-	}
-	if observed == nil {
-		return q, false, err // The next settlement owns this unverified login.
-	}
-	p.recordAgyQuery(ctx, observed, snapshot.Digest, started, err)
-	return observed.Quota, true, err
-}
-
-func (p *fileProvider) recordAgyQuery(ctx context.Context, observed *agyObservation, digest string, started time.Time, err error) {
-	key, q := observed.Key, observed.Quota
-	p.mu.Lock()
-	p.queried[key] = started
-	p.mu.Unlock()
-	if errors.Is(err, errAgyRejected) {
-		p.recordAccountOutcome("agy", key, accountState{State: "rejected", Reason: "agy 저장 자격이 거절되었습니다. 추가로 다시 로그인하세요", AuthRevision: digest, At: started.UTC()})
-	}
-	if err == nil {
-		p.keepQueried(key, q, started)
-		p.publishAgyRefreshError("")
-	}
-	if p.store != nil {
-		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		saveQueried(saveCtx, p.store, key, q, err, p.now())
-		cancel()
-	}
-}
-
 // Success and failure both count as the account's last query (§8.5).
 func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, error) {
-	if _, _, agy := accountNumberFromKey("agy", key); agy && p.agy != nil {
-		q, _, err := p.queryAgyQuota(ctx, key)
-		return q, err
-	}
 	name, _, _ := strings.Cut(key, "-")
 	_, number, ok := accountNumberFromKey(name, key)
 	if !ok || !loginProviderName(name) {
@@ -327,12 +232,6 @@ func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, erro
 		p.files[key] = file
 	}
 	p.mu.Unlock()
-	if q, used, err := portalRound(ctx, p.dir, key, p.portalBase, p.now()); used {
-		if err == nil {
-			p.keepQueried(key, q, started)
-		}
-		return q, err
-	}
 	client, err := p.loadClient(name, file)
 	if err != nil {
 		return codex.Quota{}, err

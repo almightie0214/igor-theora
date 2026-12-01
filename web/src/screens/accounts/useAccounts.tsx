@@ -100,7 +100,7 @@ export function useAccounts() {
   return {
     data, quotas: read.data ?? [], quotaError: read.error ?? '',
     quotaLoading: read.phase === 'loading' || read.phase === 'refreshing', orders,
-    portalLogins: logins.portalLogins, credits: data.credits ?? {},
+    credits: data.credits ?? {},
     writes: {
       ...logins, credits, creditState,
       saveKey: async (provider: string, key: string, workspace: string) => {

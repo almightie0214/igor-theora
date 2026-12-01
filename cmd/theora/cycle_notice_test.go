@@ -2,13 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
-	"io"
-	"net/http"
-	"path/filepath"
 	"reflect"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -23,7 +17,6 @@ func TestCycleNotice(t *testing.T) {
 	t.Run("goal review stopped", checkGoalReviewStoppedNotice)
 	t.Run("keep and next wording", checkChoiceNoticeKeep)
 	t.Run("project isolation and dismiss", checkChoiceNoticeSources)
-	t.Run("key record and delivery", checkChoiceNoticeWatch)
 }
 
 func checkChoiceNoticeKeep(t *testing.T) {
@@ -132,17 +125,15 @@ func checkChoiceNoticeHistory(t *testing.T) {
 	if first[0]["text"] != "task: empty_candidate — 다음 모델로 다시 시도한다" {
 		t.Fatal(first[0]["text"])
 	}
-	p := checkChoiceNoticeLanguages(t, home, dir, s, notices[0])
-	checkChoiceNoticeCompletion(t, dir, s, p, key)
+	checkChoiceNoticeLanguages(t, home, dir, s, notices[0])
+	checkChoiceNoticeCompletion(t, dir, s, key)
 	task, err := s.Task(t.Context(), ref)
 	if err != nil || task.Status != graph.Done {
 		t.Fatal(task, err)
 	}
 }
 
-func checkChoiceNoticeLanguages(t *testing.T, home, dir string, s *store.Store, notice store.FailureChoiceNotice) *pushStore {
-	p := newPushStore(t.TempDir())
-	source := consoleProjectSources(dir).Sources[0]
+func checkChoiceNoticeLanguages(t *testing.T, home, dir string, s *store.Store, notice store.FailureChoiceNotice) {
 	for _, language := range lang.Languages() {
 		designOK(t, lang.Save(home, language.Code))
 		rows := consoleInboxOf(t, s, dir)
@@ -153,21 +144,7 @@ func checkChoiceNoticeLanguages(t *testing.T, home, dir string, s *store.Store, 
 		if language.Code != "ko" && text == choiceNoticeText("ko", notice) {
 			t.Fatal("missing choice translation", language.Code)
 		}
-		notices, err := pushProjectNotices(t.Context(), s, source)
-		designOK(t, err)
-		want := []pushNotice{{Key: notice.Key, Project: source.ID}}
-		if !reflect.DeepEqual(notices, want) {
-			t.Fatal("wrong choice key", notices, want)
-		}
-		err = p.recordNotices(notices)
-		designOK(t, err)
-		p = newPushStore(p.home)
-		d, err := p.data()
-		if err != nil || !d.Keys[source.ID+"\x00"+notice.Key] {
-			t.Fatal("language/restart lost the key", d, err)
-		}
 	}
-	return p
 }
 
 func choiceNoticeKeys(rows []consoleRow) []string {
@@ -180,17 +157,7 @@ func choiceNoticeKeys(rows []consoleRow) []string {
 	return keys
 }
 
-func pushChoiceKeys(notices []pushNotice) []string {
-	keys := []string{}
-	for _, n := range notices {
-		if strings.HasPrefix(n.Key, "failure-choice:") {
-			keys = append(keys, n.Key)
-		}
-	}
-	return keys
-}
-
-func assertChoiceState(t *testing.T, dir string, s, read *store.Store, source consoleProjectSource, wantKeys []string, wantInbox int) {
+func assertChoiceState(t *testing.T, dir string, s *store.Store, wantKeys []string, wantInbox int) {
 	t.Helper()
 	rows := consoleInboxOf(t, s, dir)
 	if wantInbox >= 0 && len(rows) != wantInbox {
@@ -199,14 +166,9 @@ func assertChoiceState(t *testing.T, dir string, s, read *store.Store, source co
 	if got := choiceNoticeKeys(rows); !reflect.DeepEqual(got, wantKeys) {
 		t.Fatalf("inbox choice keys = %v, want %v", got, wantKeys)
 	}
-	notices, err := pushProjectNotices(t.Context(), read, source)
-	designOK(t, err)
-	if got := pushChoiceKeys(notices); !reflect.DeepEqual(got, wantKeys) {
-		t.Fatalf("push choice keys = %v, want %v", got, wantKeys)
-	}
 }
 
-func checkChoiceNoticeCompletion(t *testing.T, dir string, s *store.Store, p *pushStore, key string) {
+func checkChoiceNoticeCompletion(t *testing.T, dir string, s *store.Store, key string) {
 	writeChoiceFixture(t, dir, s, 2, "split")
 	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET title='renamed' WHERE goal_id='G-1' AND id='T-1'`)
 	rows := consoleInboxOf(t, s, dir)
@@ -215,24 +177,15 @@ func checkChoiceNoticeCompletion(t *testing.T, dir string, s *store.Store, p *pu
 	if len(split) != 2 || len(rows) != 2 || rows[0]["key"] != key || rows[0]["task_title"] != "renamed" || rows[1]["text"] != choiceNoticeText(lang.Current(), split[1]) {
 		t.Fatal("later step or rename changed an earlier event", rows)
 	}
-	read, err := store.OpenReadOnly(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
-	designOK(t, err)
-	defer read.Close()
-	source := consoleProjectSources(dir).Sources[0]
-	notices, err := pushProjectNotices(t.Context(), read, source)
-	designOK(t, err)
-	recordPushNotices(t, p, notices, true)
-	recordPushNotices(t, p, notices, false)
-
 	wantKeys := []string{key, split[1].Key}
 	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET status='blocked',blocked_reason='manual hold' WHERE goal_id='G-1' AND id='T-1'`)
-	assertChoiceState(t, dir, s, read, source, wantKeys, -1)
+	assertChoiceState(t, dir, s, wantKeys, -1)
 
 	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET status='blocked',blocked_reason='closed: user closed' WHERE goal_id='G-1' AND id='T-1'`)
-	assertChoiceState(t, dir, s, read, source, []string{}, 0)
+	assertChoiceState(t, dir, s, []string{}, 0)
 
 	compareSQL(t, compareDB(t, dir), `UPDATE tasks SET status='done',blocked_reason='' WHERE goal_id='G-1' AND id='T-1'`)
-	assertChoiceState(t, dir, s, read, source, []string{}, 0)
+	assertChoiceState(t, dir, s, []string{}, 0)
 
 	history, err := s.FailureChoiceNotices(t.Context())
 	designOK(t, err)
@@ -253,84 +206,11 @@ func checkChoiceNoticeSources(t *testing.T) {
 	if len(rowsA) != 1 || len(rowsB) != 1 || rowsA[0]["key"] != rowsB[0]["key"] {
 		t.Fatal("expected colliding source events", rowsA, rowsB)
 	}
-	p := newPushStore(t.TempDir())
-	for i, s := range []*store.Store{sa, sb} {
-		notices, err := pushProjectNotices(t.Context(), s, consoleProjectSource{ID: []string{"a", "b"}[i]})
-		designOK(t, err)
-		err = p.recordNotices(notices)
-		designOK(t, err)
-	}
 	before, err := sb.Task(t.Context(), graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	designOK(t, err)
 	dismissConsoleKeys(t, designFresh(b, sb), rowsB[0]["key"].(string))
 	after, err := sb.Task(t.Context(), graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	if err != nil || !reflect.DeepEqual(before, after) || len(consoleInboxOf(t, sb, b)) != 0 || len(consoleInboxOf(t, sa, a)) != 1 {
 		t.Fatal("dismiss crossed source or changed Task", before, after, err)
-	}
-	d, err := p.data()
-	if err != nil || !d.Keys["a\x00"+rowsA[0]["key"].(string)] || !d.Keys["b\x00"+rowsB[0]["key"].(string)] {
-		t.Fatal("project key collision", d, err)
-	}
-}
-
-func checkChoiceNoticeWatch(t *testing.T) {
-	ctx := contractContext(t)
-	p := newPushStore(t.TempDir())
-	w := newPushWatchCase(t, p)
-	seedTask(t, w.home)
-	seedTask(t, w.other)
-	writeChoiceFixture(t, w.b, w.other, 1, "continue")
-	addPushDevice(t, p, "https://one.ts.net", "choice")
-	// Both initial history and later additions use the real watcher read/record boundary.
-	w.control.signals.commits = &noticeCommits{paths: map[string]bool{}, pending: map[string]bool{}, wake: make(chan struct{}, 1)}
-	watch := &noticeWatch{projects: map[string]*noticeProjectWatch{}, failed: map[string]bool{}, push: p, control: w.control}
-	designOK(t, watch.refresh(true))
-	defer func() {
-		for _, project := range watch.projects {
-			designOK(t, watch.close(project))
-		}
-	}()
-	watch.check(ctx, map[string]bool{}, true)
-	baseline := pushWatchData(t, p)
-	writeChoiceFixture(t, w.project, w.home, 1, "continue")
-	before, err := w.home.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
-	designOK(t, err)
-	p.write = func(string, any) error { return errors.New("journal denied") }
-	watch.check(ctx, map[string]bool{}, true)
-	if d := pushWatchData(t, p); !reflect.DeepEqual(d, baseline) {
-		t.Fatal("failed record advanced key", d)
-	}
-	inbox := consoleData{}
-	designOK(t, consoleCycleInbox(ctx, w.home, &inbox))
-	if len(watch.failed) != 1 || len(inbox.Inbox) != 1 {
-		t.Fatal("record failure affected source", watch.failed, inbox.Inbox)
-	}
-	p.write = pushWrite
-	watch.check(ctx, map[string]bool{}, false)
-	d := pushWatchData(t, p)
-	if len(d.Keys) != len(baseline.Keys)+1 || len(watch.failed) != 0 {
-		t.Fatal("watch did not complete failed record", d, watch.failed)
-	}
-	watch.check(ctx, map[string]bool{}, true)
-	if d := pushWatchData(t, p); len(d.Keys) != len(baseline.Keys)+1 {
-		t.Fatal("watch duplicated the first event", d)
-	}
-	status := http.StatusServiceUnavailable
-	p.transport = pushTestTransport(func(*http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
-	})
-	var sends sync.WaitGroup
-	designOK(t, p.sendPending(ctx, &sends))
-	awaitGroup(t, &sends)
-	if config, _, err := p.config(); err != nil || len(config.Devices) != 1 {
-		t.Fatal("send failure removed the device", config.Devices, err)
-	}
-	status = http.StatusCreated
-	designOK(t, p.recordNotices([]pushNotice{{Key: "next-general"}}))
-	designOK(t, p.sendPending(ctx, &sends))
-	awaitGroup(t, &sends)
-	after, err := w.home.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
-	if err != nil || !reflect.DeepEqual(before, after) {
-		t.Fatal("notification failure changed Task", before, after, err)
 	}
 }

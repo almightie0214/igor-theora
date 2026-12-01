@@ -13,9 +13,6 @@ import { MobileNavigation, SideNavigation, navigationFocusTarget } from './Navig
 import { LayoutFocus, layoutTarget } from './LayoutFocus';
 import { DrawerFocusContext, focusReady, focusVisible, screenHeading } from './ScreenRegion';
 import { readPreference, useMedia, useTextSizeAttribute, useViewport, writePreference } from './environment';
-import { installedWindowHost, useWindowHost } from './window-host';
-import type { WindowHost, WindowMode } from './window-host';
-import { WindowControls } from './WindowControls';
 import { ClippedTooltip } from './ClippedTooltip';
 import { SideMenuEngineProvider } from './SideMenu';
 import { ShellCommandPalette, useGlobalFindShortcut } from './ShellCommandPalette';
@@ -206,8 +203,8 @@ function PhoneNavToggle({ toggleRef, open, onToggle }: {
   );
 }
 
-export function Shell({ children, header, windowHost = installedWindowHost() }: {
-  children: ReactNode; header?: ReactNode; windowHost?: WindowHost;
+export function Shell({ children, header }: {
+  children: ReactNode; header?: ReactNode;
 }) {
   const address = useAddress();
   const navigate = useNavigate();
@@ -220,7 +217,6 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
     setPreviousPhone(phone);
     if (!phone && drawerOpen) setDrawerOpen(false);
   }
-  const windowMode = useWindowHost(windowHost);
   useViewport();
   useTextSizeAttribute();
   const shellRef = useRef<HTMLDivElement>(null);
@@ -237,12 +233,12 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
   return (
     <UsagePanelProvider>
       <SideMenuEngineProvider onBeforeModal={modals.closeMobileDrawerBeforeModal} onModalClosed={modals.noteSideMenuModalClosed}>
-        <LayoutFocus mode={`${phone}:${compact}:${Boolean(windowMode)}`} resolve={navigationFocusTarget}>
+        <LayoutFocus mode={`${phone}:${compact}`} resolve={navigationFocusTarget}>
           <RouterProvider navigate={navigate}>
             {/* usePress and Astryx Layer recognize their stylesheet IDs and do not inject inline copies under CSP. */}
             <link id="react-aria-pressable-style" rel="stylesheet" href={pressableStyles || undefined} />
             <link id="astryx-layer-slide-rules" rel="stylesheet" href={astryxSlideStyles || undefined} />
-            <div ref={shellRef} className="console-shell" data-compact={compact} data-app-window={Boolean(windowMode)}>
+            <div ref={shellRef} className="console-shell" data-compact={compact}>
               <Layout
                 className="shell-layout"
                 height="fill"
@@ -257,7 +253,7 @@ export function Shell({ children, header, windowHost = installedWindowHost() }: 
                 )}
               >
                 <div className="shell-workspace">
-                  <ShellHeader header={header} phoneToggle={phoneToggle} host={windowHost} mode={windowMode} />
+                  <ShellHeader header={header} phoneToggle={phoneToggle} />
                   {header && address.list && <HeaderListBar />}
                   <HeaderNoticeSlot />
                   <ShellErrors path={address.url.pathname + address.url.search} />
@@ -310,14 +306,13 @@ function ReloadDrawerGuard({ onBusy }: { onBusy: () => void }) {
   return null;
 }
 
-function ShellHeader({ header, phoneToggle, host, mode }: {
-  header?: ReactNode; phoneToggle: ReactNode; host?: WindowHost; mode?: WindowMode;
+function ShellHeader({ header, phoneToggle }: {
+  header?: ReactNode; phoneToggle: ReactNode;
 }) {
   return (
     <header className="shell-header">
       {phoneToggle}
       {header ?? (phoneToggle ? <a href="/" className="shell-header-brand" data-layout-focus="brand">Theora</a> : null)}
-      {host && mode && <WindowControls host={host} mode={mode} />}
     </header>
   );
 }

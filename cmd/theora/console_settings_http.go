@@ -14,6 +14,7 @@ func consoleSettingsRoutes() []consoleRoute {
 	}
 	return []consoleRoute{
 		{path: "/settings", method: http.MethodGet, shell: true},
+		{path: "/settings/notify", method: http.MethodGet, shell: true},
 		{path: "/settings/theme", method: http.MethodGet, shell: true},
 		{path: "/settings/gestures", method: http.MethodGet, shell: true},
 		{path: "/api/settings", method: http.MethodGet, fetchSite: true, owned: true, serve: read},
@@ -36,11 +37,6 @@ func (c *consoleControl) settings(w http.ResponseWriter, r *http.Request, s *sto
 		c.mu.Lock()
 		value["login_error"] = c.loginError
 		value["login"] = consoleRow{"seq": c.loginSeq, "active": c.login}
-		logins := make(map[string]portalLoginState, len(c.portalLogins))
-		for key, state := range c.portalLogins {
-			logins[key] = state
-		}
-		value["portal_logins"] = logins
 		c.mu.Unlock()
 	}
 	consoleJSON(w, value, err, statusForError(err))

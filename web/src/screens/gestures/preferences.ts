@@ -10,9 +10,8 @@ export class GesturePreferences {
   private listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private state = { revision: 0, pending: false, error: false, readError: false };
-  private key: string;
-  constructor(appWindow: boolean, private storage: StorageAccess = () => localStorage) {
-    this.key = appWindow ? 'theora.gestures.app' : 'theora.gestures.browser';
+  private key = 'theora.gestures.browser';
+  constructor(private storage: StorageAccess = () => localStorage) {
     try {
       const saved = storage().getItem(this.key);
       if (saved !== null) this.value = validatePreferences(JSON.parse(saved));

@@ -36,9 +36,6 @@ func (c *jevCall) admit(ctx context.Context, settings *config.Judge) error {
 	if err != nil {
 		return fmt.Errorf("%w: read PC Jev spending: %w", engine.ErrJudgeOff, err)
 	}
-	if len(judgeNotices(at, total, settings.MonthlyUSDCap)) != 0 {
-		sendChangeNotice(filepath.Join(home, "ui-changes.addr"), changeNotice{Jev: &jevWarning{Month: at.Format("2006-01"), Total: total, Cap: settings.MonthlyUSDCap}})
-	}
 	if settings.MonthlyUSDCap > 0 && total >= settings.MonthlyUSDCap {
 		return fmt.Errorf("%w: PC Jev monthly cap reached", engine.ErrJudgeOff)
 	}

@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -20,9 +19,6 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 	if !ok {
 		return row
 	}
-	if provider == "agy" {
-		return consoleAgyAccount(row, key, state)
-	}
 	auth, err := codex.LoadAuth(filepath.Join(secretsDir(), accountFileName(provider, n, ".json")))
 	if errors.Is(err, codex.ErrNotLoggedIn) {
 		return row
@@ -35,12 +31,8 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 		return row
 	}
 	row["connected"] = true
-	portal := portalSessionExists(secretsDir(), provider, key)
-	row["tracked"] = providerOptions(provider, auth).QuotaURL != "" || portal
+	row["tracked"] = providerOptions(provider, auth).QuotaURL != ""
 	if auth.IsAPIKey() {
-		if _, ok := portalSessionPath(secretsDir(), provider, key); ok {
-			row["portal"] = portal
-		}
 		row["kind"], row["name"] = "api_key", auth.DisplayName(key)
 		return row
 	}
@@ -63,23 +55,6 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 	return row
 }
 
-func consoleAgyAccount(row consoleRow, key string, state accountState) consoleRow {
-	row["reason"] = localizeAgyText(lang.Current(), state.Reason)
-	slot := newAgySlot(secretsDir())
-	account, err := slot.account(key)
-	if err != nil {
-		row["error"] = localizeAgyText(lang.Current(), errSlotIO.Error())
-		return row
-	}
-	row["name"], row["connected"], row["tracked"] = account.Email, true, true
-	snapshot, err := slot.snapshot()
-	row["active"] = err == nil && snapshot.Active == key
-	if state.State == "rejected" && state.AuthRevision != agyDigest(account.Credential) {
-		row["state"], row["reason"], row["until"] = "", "", ""
-	}
-	return row
-}
-
 func consoleAccountStates(project string) map[string]accountState {
 	var state accountsState
 	root, err := engineRoot()
@@ -93,27 +68,11 @@ func consoleAccountStates(project string) map[string]accountState {
 	return state.Accounts
 }
 
-// A failed refresh observation must not hide independently readable settings.
-func consoleAgyRefreshError() string {
-	root, err := engineRoot()
-	if err != nil {
-		return localizeAgyText(lang.Current(), errSlotIO.Error())
-	}
-	state, err := readAccountState(filepath.Join(root, ".theora", "data", "accounts.state"))
-	if errors.Is(err, os.ErrNotExist) {
-		return ""
-	}
-	if err != nil {
-		return localizeAgyText(lang.Current(), errSlotIO.Error())
-	}
-	return localizeAgyText(lang.Current(), state.AgyRefreshError)
-}
-
 func consoleAccounts(project string) []consoleRow {
 	rows := []consoleRow{}
 	states := consoleAccountStates(project)
 	dir := secretsDir()
-	for _, provider := range append(append([]string{}, accountProviders...), "agy") {
+	for _, provider := range accountProviders {
 		for i, key := range readAccountOrder(dir, provider, nil) {
 			rows = append(rows, consoleAccount(project, provider, key, i+1, states[key]))
 		}
