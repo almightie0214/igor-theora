@@ -36,7 +36,7 @@
 .header-engine-observation p { margin-block: var(--sp-1); }
 .header-work-time.control-button { border: 0; background: transparent; color: var(--text-sub); font-size: var(--fs-sm); }
 .header-slot-portal { display: contents; }
-.header-pull-state { position: absolute; top: var(--sp-2); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); max-width: calc(100% - var(--sp-6)); border-radius: var(--r-lg); background: var(--bg); color: var(--text); box-shadow: var(--shadow-pop); font-size: var(--fs-sm); pointer-events: none; z-index: 8; }
+.header-pull-state { position: absolute; top: var(--sp-2); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); max-width: calc(100% - var(--sp-6)); border-radius: var(--r-lg); background: var(--bg-raised); color: var(--text); box-shadow: var(--shadow-pop); font-size: var(--fs-sm); pointer-events: none; z-index: 8; }
 @media (width < 760px) {
   .header-bar, .header-bar-custom { gap: var(--sp-1); }
   .header-title { flex: 1 1 auto; min-width: min(3em, 100%); }

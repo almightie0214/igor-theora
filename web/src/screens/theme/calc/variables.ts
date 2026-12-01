@@ -5,7 +5,7 @@ export type ThemeEdit = { base: string; scheme: Scheme; vars: Variables };
 export type Mix = { source: string; amount: number; target: string };
 
 export const ratioDefaults = {
-  hover: 5, active: 9, soft: 16, 'status-bg': 12, 'status-ink': 25, 'status-text': 30,
+  hover: 5, active: 9, line: 10, soft: 16, 'status-bg': 12, 'status-ink': 25, 'status-text': 30,
 } as const;
 export type RatioKey = keyof typeof ratioDefaults;
 
@@ -50,6 +50,7 @@ export function cyclic(declared: Variables, overrides: Variables): boolean {
 export function ratioAmount(key: RatioKey, edit: ThemeEdit, declared: Variables): number {
   const value = Number.parseFloat(edit.vars['--mix-' + key] || declared['--mix-' + key]);
   if (Number.isFinite(value)) return value;
+  if (edit.scheme === 'dark' && key === 'line') return 14;
   if (edit.scheme === 'dark' && key === 'status-bg') return 18;
   if (edit.scheme === 'dark' && key === 'status-ink') return 0;
   return ratioDefaults[key];

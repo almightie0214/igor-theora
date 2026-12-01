@@ -5,7 +5,7 @@
 --p-scope-row-bg:var(--bg-sub);--p-until-text:var(--accent-text);--p-until-on-bg:var(--accent-soft);--p-until-on-line:var(--accent);
 --p-button-bg:var(--bg);--p-range-fill:var(--accent);--p-table-head-meta-text:var(--muted);--p-table-head-line:var(--line);
 --p-running-row-bg:var(--running-bg);--p-link-text:var(--accent-text);--p-state-icon-warn-icon:var(--warn-icon);
---p-card-bg:var(--bg);--p-card-line:var(--line);--p-tab-accent-text:var(--accent-text);
+--p-card-bg:var(--bg-raised);--p-card-line:var(--line);--p-tab-accent-text:var(--accent-text);
 --p-usage-fill:var(--accent);--p-usage-bg:transparent;--p-usage-warn-fill:var(--warn);--p-usage-crit-fill:var(--blocked);
 --p-avatar-bg:var(--accent-fill);--p-avatar-text:var(--on-accent);--p-quota-summary-bg:var(--bg);--p-quota-summary-line:var(--line);--p-quota-account-on-line:var(--accent-ring);--p-quota-account-on-text:var(--accent-text);
 --p-chip-bg:var(--bg-sub);--p-quota-account-on-bg:var(--accent-soft);--p-quota-text:var(--text);--p-quota-reset-text:var(--text-sub);

@@ -6,7 +6,7 @@
   padding: var(--sp-3) var(--sp-1) 28px var(--sp-4);
 }
 :root, [data-palette] {
-  --p-graph-node-bg: var(--bg);
+  --p-graph-node-bg: var(--bg-raised);
   --p-graph-node-line: var(--line);
   --p-graph-edge-line: var(--line-strong);
   --p-graph-highlight-line: var(--accent);

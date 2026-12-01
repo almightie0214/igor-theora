@@ -15,7 +15,7 @@
   --font-family-code: "JetBrains Mono", Consolas, monospace;
 
   --color-background-body: var(--bg-sub);
-  --color-background-surface: var(--bg);
+  --color-background-surface: var(--bg-raised);
   --color-background-card: var(--color-background-surface);
   --color-background-popover: var(--color-background-surface);
   --color-background-muted: var(--bg-group);
@@ -25,6 +25,11 @@
   --color-background-gray: var(--bg-active);
   --color-text-gray: var(--text);
   --color-tint-hover: var(--text);
+
+  /* Astryx light shadows carry no edge; a raised or floating surface always gets the weak line. */
+  --shadow-low: 0 0 0 1px var(--line), 0 2px 8px rgb(0 0 0 / .06);
+  --shadow-med: var(--shadow-pop);
+  --shadow-high: var(--shadow-pop);
 
   --color-border: var(--line);
   --color-border-emphasized: var(--line-strong);

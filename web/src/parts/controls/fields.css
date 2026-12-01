@@ -1,5 +1,5 @@
 :root, [data-palette] {
-  --p-input-bg: var(--bg);
+  --p-input-bg: var(--bg-raised);
   --p-input-line: var(--line-strong);
   --p-input-focus-line: var(--accent);
   --p-input-error-line: var(--danger);

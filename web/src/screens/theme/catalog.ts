@@ -12,7 +12,7 @@ export function catalog() {
     ['blocked', t('막힘')], ['done', t('완료')], ['warn', t('경고')]];
   const badgeName = (key: string, name: string) => key === 'ready' ? t('열림') : name;
   const tokenRows = [
-    ['bg', t('기본 배경')], ['bg-sub', t('보조 배경')], ['bg-group', t('그룹 행 바탕')],
+    ['bg', t('기본 배경')], ['bg-sub', t('보조 배경')], ['bg-raised', t('올라온 면')], ['bg-group', t('그룹 행 바탕')],
     ['bg-hover', t('hover 바탕')], ['bg-active', t('누름 바탕')], ['accent-soft', t('선택 바탕')],
     ['line', t('구분선')], ['line-strong', t('입력 선')], ['accent-ring', t('선택 링')],
     ['text', t('본문')], ['text-sub', t('보조 글자')], ['muted', t('메타 글자')],
@@ -87,7 +87,7 @@ export function catalog() {
   return { tokens, parts };
 }
 export const ratios = () => [
-  ['hover', t('hover 바탕 = 글자색을 바탕에 얹는 양')], ['active', t('누름 바탕 = 글자색을 바탕에 얹는 양')],
+  ['hover', t('hover 바탕 = 글자색을 바탕에 얹는 양')], ['active', t('누름 바탕 = 글자색을 바탕에 얹는 양')], ['line', t('구분선 = 글자색을 바탕에 얹는 양')],
   ['soft', t('선택 바탕 = 강조색을 바탕에 얹는 양')], ['status-bg', t('상태 바탕 = 상태색을 바탕에 얹는 양')],
   ['status-ink', t('단독 아이콘 = 글자색 쪽으로 섞는 양')], ['status-text', t('위험·변경량 글자 = 글자색 쪽으로 섞는 양')],
 ];

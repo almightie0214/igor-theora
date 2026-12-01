@@ -47,7 +47,7 @@ it.each([
 });
 it.each(['light', 'dark'] as Scheme[])('uses ratio defaults for %s', scheme => {
   for (const key of Object.keys(ratioDefaults) as (keyof typeof ratioDefaults)[]) {
-    const expected = scheme === 'dark' && key === 'status-bg' ? 18
+    const expected = scheme === 'dark' && key === 'line' ? 14 : scheme === 'dark' && key === 'status-bg' ? 18
       : scheme === 'dark' && key === 'status-ink' ? 0 : ratioDefaults[key];
     expect(ratioAmount(key, { ...edit, scheme }, {})).toBe(expected);
     expect(ratioAmount(key, { ...edit, scheme, vars: { ['--mix-' + key]: '0%' } }, {})).toBe(0);

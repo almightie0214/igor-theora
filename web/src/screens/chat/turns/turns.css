@@ -1,6 +1,6 @@
 :root, [data-palette] {
   --p-chat-message-bg: var(--bg-active);
-  --p-choice-bg: var(--bg);
+  --p-choice-bg: var(--bg-raised);
   --p-choice-done-bg: var(--done-bg);
 }
 

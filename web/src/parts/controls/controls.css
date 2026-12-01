@@ -17,13 +17,13 @@
   --p-tab-on-bg: var(--bg-active);
   --p-tab-on-text: var(--text);
   --p-segment-bg: var(--bg-sub);
-  --p-segment-on-bg: var(--bg);
+  --p-segment-on-bg: var(--bg-raised);
   --p-segment-on-line: var(--line);
   --p-segment-on-text: var(--text);
   --p-tooltip-bg: var(--text);
   --p-tooltip-text: var(--bg);
   --p-check-line: var(--line-strong);
-  --p-check-off-bg: var(--bg);
+  --p-check-off-bg: var(--bg-raised);
   --p-check-bg: var(--accent-fill);
   --p-check-icon: var(--on-accent);
 }

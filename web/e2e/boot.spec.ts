@@ -122,7 +122,7 @@ test('binds Astryx Theme tokens and rem sizing to the selected light and dark th
       textPrimary: style.getPropertyValue('--color-text-primary').trim(),
       theoraText: style.getPropertyValue('--text').trim(),
       bgSurface: style.getPropertyValue('--color-background-surface').trim(),
-      theoraBg: style.getPropertyValue('--bg').trim(),
+      theoraRaised: style.getPropertyValue('--bg-raised').trim(),
       radiusSm: style.getPropertyValue('--r-sm').trim(),
       radiusMd: style.getPropertyValue('--r-md').trim(),
       radiusLg: style.getPropertyValue('--r-lg').trim(),
@@ -158,7 +158,7 @@ test('binds Astryx Theme tokens and rem sizing to the selected light and dark th
   expect(light.textPrimary).not.toBe('');
   expect(light.bgSurface).not.toBe('');
   expect(light.textPrimary).toBe(light.theoraText);
-  expect(light.bgSurface).toBe(light.theoraBg);
+  expect(light.bgSurface).toBe(light.theoraRaised);
 
   await chooseTheme('기본 다크');
   const dark = await readTokens();
@@ -169,7 +169,7 @@ test('binds Astryx Theme tokens and rem sizing to the selected light and dark th
     bodyFontSize: '14px',
   });
   expect(dark.textPrimary).toBe(dark.theoraText);
-  expect(dark.bgSurface).toBe(dark.theoraBg);
+  expect(dark.bgSurface).toBe(dark.theoraRaised);
   expect(dark.bgSurface).not.toBe(light.bgSurface);
   expect(dark.textPrimary).not.toBe(light.textPrimary);
 });

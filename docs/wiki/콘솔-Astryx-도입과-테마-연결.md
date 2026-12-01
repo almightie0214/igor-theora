@@ -29,7 +29,7 @@ Theora는 `<html>`의 `data-theme`에 테마 이름을 썼는데, Astryx 루트 
 
 ## 토큰 연결: `astryx-tokens.css`
 
-`web/src/styles/astryx-tokens.css`는 Astryx 의미 토큰을 Theora 변수에 잇는다. 28개 기본 테마와 사용자 테마(CSSOM으로 붙는 변수, `theme.ts`의 `applyVariables`)가 따로 손대지 않아도 Astryx 부품에 적용된다.
+`web/src/styles/astryx-tokens.css`는 Astryx 의미 토큰을 Theora 변수에 잇는다. 24개 기본 테마와 사용자 테마(CSSOM으로 붙는 변수, `theme.ts`의 `applyVariables`)가 따로 손대지 않아도 Astryx 부품에 적용된다.
 
 - **선택자는 `:root, [data-palette], [data-astryx-theme]`다.** Theora 변수는 `<html>`에서 정해지고 Astryx 토큰은 `Theme` 감싸개와 포털에서 정해지므로, 둘 다에서 Theora 값으로 풀리려면 neutral 테마 CSS보다 **뒤에** 불러오고 그 선택자를 이기는 선택자에 둬야 한다.
 - 연결: 바탕(`--color-background-body`←`--bg-sub`, surface←`--bg`), 선(`--color-border`←`--line`, 강조선←`--line-strong`), 글자·아이콘(`--text`·`--text-sub`·`--muted`), 강조(`--color-accent`←`--accent-fill`, `--color-on-accent`←`--on-accent`, 강조 글자←`--accent-text`), 상태(성공←`--done`, 경고←`--warn`, 오류←`--blocked`, 정보←`--ready`와 각 `-bg`·`-label`·`-icon`). 글꼴은 Pretendard·JetBrains Mono다.
@@ -46,7 +46,7 @@ Theora는 `<html>`의 `data-theme`에 테마 이름을 썼는데, Astryx 루트 
 
 ## 대비 검사
 
-`web/src/theme-contrast.test.ts`는 Theora 변수 조합에 더해 `astryx-tokens.css`의 연결(`parseAstryxBindings`)을 읽어 Astryx 부품이 쓰는 조합을 28개 테마마다 확인한다(`checkAstryxContrast`).
+`web/src/theme-contrast.test.ts`는 Theora 변수 조합에 더해 `astryx-tokens.css`의 연결(`parseAstryxBindings`)을 읽어 Astryx 부품이 쓰는 조합을 24개 테마마다 확인한다(`checkAstryxContrast`).
 
 - 연결된 값이 모두 Theora 변수로 풀리는지(`assertAstryxMappedToTheora`), 없는 변수를 가리키지 않는지.
 - 바탕(surface·body) 위에서 비활성·오류·성공·정보·경고 글자 4.5:1, 강조선·아이콘·테두리 3:1, 회색 면 글자, 상태 muted 면과 그 글자 4.5:1, 호버·눌림·중립·강조 muted 겹침 면 위 기본·보조·강조 글자 4.5:1과 초점 윤곽 3:1.

@@ -10,7 +10,7 @@ const cssFiles = import.meta.glob<string>('./**/*.css', {
 });
 
 const statusStates = ['pending', 'ready', 'running', 'blocked', 'done', 'warn'] as const;
-const baseSurfaces = ['--bg', '--bg-sub'] as const;
+const baseSurfaces = ['--bg', '--bg-sub', '--bg-raised'] as const;
 const surfaceOverlays = ['', '--bg-hover', '--bg-active', '--accent-soft'] as const;
 const blockPattern = /(:root\s*,\s*\[data-palette\]|(?::root\s*,\s*)?\[data-(?:palette|scheme)=[\w-]+\])\s*\{([^{}]*)\}/g;
 
@@ -451,11 +451,49 @@ const combinedCSS = cssKeys.map(key => cssFiles[key]).join('\n');
 const parsed = parseThemeRules(combinedCSS);
 const astryxBindings = parseAstryxBindings(cssFiles['./styles/astryx-tokens.css'] ?? '');
 
-it('loads web CSS sources and parses all 28 themes, shared declarations, 2 schemes and Astryx bindings', () => {
+// OKLab lightness (0 black – 100 white) and chroma; surface steps are judged perceptually, not by WCAG ratio.
+function oklab(c: ThemeColor): { l: number; chroma: number } {
+  const linear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const r = linear(c.r), g = linear(c.g), b = linear(c.b);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return {
+    l: 100 * (0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s),
+    chroma: Math.hypot(1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s),
+  };
+}
+
+const surfaceBounds = {
+  light: { base: [91, 100], raisedStep: [0, 6], subStep: [-6, -2], line: [1.15, 1.5], baseChroma: 0.03 },
+  dark: { base: [0, 24], raisedStep: [3, 7], subStep: [-100, 100], line: [1.25, 1.8], baseChroma: 1 },
+} as const;
+
+function assertRange(value: number, [low, high]: readonly [number, number], label: string, errors: string[]) {
+  // Half a hex step of slack: the bounds are written to one decimal.
+  if (value < low - 0.05 || value > high + 0.05) errors.push(`${label}: ${value.toFixed(2)} outside ${low}..${high}`);
+}
+
+function checkSurfaceLadder(values: Declarations, scheme: 'light' | 'dark', errors: string[]) {
+  const bounds = surfaceBounds[scheme];
+  const base = oklab(resolveColor(values, 'var(--bg)'));
+  assertRange(base.l, bounds.base, '--bg lightness', errors);
+  assertRange(base.chroma, [0, bounds.baseChroma], '--bg chroma', errors);
+  assertRange(oklab(resolveColor(values, 'var(--bg-raised)')).l - base.l, bounds.raisedStep, '--bg-raised minus --bg', errors);
+  assertRange(oklab(resolveColor(values, 'var(--bg-sub)')).l - base.l, bounds.subStep, '--bg-sub minus --bg', errors);
+  for (const name of baseSurfaces) {
+    const surface = resolveColor(values, `var(${name})`);
+    assertRange(contrastRatio(over(resolveColor(values, 'var(--line)'), surface), surface), bounds.line, `--line on ${name}`, errors);
+  }
+  const text = contrastRatio(resolveColor(values, 'var(--text)'), resolveColor(values, 'var(--bg)'));
+  if (text < 12) errors.push(`--text on --bg: ${text.toFixed(2)} < 12`);
+}
+
+it('loads web CSS sources and parses all 24 themes, shared declarations, 2 schemes and Astryx bindings', () => {
   expect(cssKeys.length).toBeGreaterThan(0);
   expect(cssFiles['./styles/tokens.css']?.length ?? 0).toBeGreaterThan(0);
   expect(cssFiles['./styles/astryx-tokens.css']?.length ?? 0).toBeGreaterThan(0);
-  expect(Object.keys(parsed.themes)).toHaveLength(28);
+  expect(Object.keys(parsed.themes)).toHaveLength(24);
   expect(Object.keys(parsed.shared).length).toBeGreaterThan(0);
   expect(Object.keys(parsed.schemes)).toHaveLength(2);
   expect(Object.keys(astryxBindings.base).length).toBeGreaterThan(0);
@@ -473,6 +511,27 @@ it.each(Object.entries(parsed.themes))('theme %s satisfies WCAG contrast bounds'
   checkThemePartContrast(values, errors);
   checkAstryxContrast(values, astryxBindings, errors);
   expect(errors).toEqual([]);
+});
+
+it.each(Object.entries(parsed.themes))('theme %s keeps the surface order, step sizes and weak line contrast', (_id, theme) => {
+  const scheme = theme['color-scheme'] === 'dark' ? 'dark' : 'light';
+  const values: Declarations = { ...parsed.shared, ...parsed.schemes[scheme], ...theme };
+  const errors: string[] = [];
+  checkSurfaceLadder(values, scheme, errors);
+  expect(errors).toEqual([]);
+});
+
+it('fails the surface checks when the raised surface drops below the page or the line fades', () => {
+  const lightValues: Declarations = { ...parsed.shared, ...parsed.schemes.light, ...parsed.themes.lavender };
+  const sunken: string[] = [];
+  checkSurfaceLadder({ ...lightValues, '--bg-raised': '#e5e6ef' }, 'light', sunken);
+  expect(sunken.some(msg => msg.startsWith('--bg-raised minus --bg'))).toBe(true);
+  const brightSide: string[] = [];
+  checkSurfaceLadder({ ...lightValues, '--bg-sub': '#ffffff' }, 'light', brightSide);
+  expect(brightSide.some(msg => msg.startsWith('--bg-sub minus --bg'))).toBe(true);
+  const faint: string[] = [];
+  checkSurfaceLadder({ ...lightValues, '--mix-line': '3%' }, 'light', faint);
+  expect(faint.some(msg => msg.startsWith('--line on --bg'))).toBe(true);
 });
 
 it('fails Astryx contrast checks when a status fill, muted pair, surface accent indicator, or Theora reference breaks', () => {

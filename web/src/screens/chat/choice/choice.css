@@ -2,7 +2,7 @@
   width: min(100%, var(--compose-width, 100%));
   min-width: 0;
   margin: var(--sp-4) auto 0;
-  --color-background-card: var(--p-choice-bg, var(--bg));
+  --color-background-card: var(--p-choice-bg, var(--bg-raised));
   overflow-wrap: anywhere;
 }
 .chat-answer-column > [data-choice].astryx-card { grid-column: 1 / -1; }
