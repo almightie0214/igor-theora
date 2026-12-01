@@ -226,7 +226,7 @@ func (feed designStreamFeed) wait(w http.ResponseWriter, ctx context.Context) bo
 
 // A reconnect rebuilds only through the requested cursor; a fresh connection starts at the current high water.
 func designStreamProjection(ctx context.Context, s *store.Store, a designStreamAddress) ([]store.DesignStreamEvent, int64, error) {
-	var items []store.DesignStreamEvent
+	items := []store.DesignStreamEvent{} // the console reads a list; null ends its live connection
 	var cursor int64
 	target := a.after
 	for {

@@ -886,6 +886,12 @@ func caseStreamProjection(t *testing.T) {
 	designOK(t, err)
 	_, err = s.ClaimDesignQueue(ctx, chat, turn, 0, run, at)
 	designOK(t, err)
+	// A connection that opens before the first preview, as every turn's does, still gets a list.
+	empty, _, err := designStreamProjection(ctx, s, designStreamAddress{chat: chat, turn: turn, run: run, cursor: true})
+	designOK(t, err)
+	if data, err := json.Marshal(empty); err != nil || string(data) != "[]" {
+		t.Fatal("empty projection", string(data), err)
+	}
 	for _, kind := range []string{"tool_call", "tool_result"} {
 		designOK(t, s.AppendEvent(ctx, run, kind, `{"call_id":"call","name":"read_file","arguments":"private","output":"private"}`, at))
 	}
