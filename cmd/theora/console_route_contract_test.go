@@ -420,7 +420,7 @@ func checkRouteWritePolicies(t *testing.T) {
 	seedTask(t, sb)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
 	foreign := consoleProjectSources(a).Sources[1].ID
-	writeTestFile(t, settingsPath(), `{"cache":{"chat_minutes":8}}`)
+	writeTestFile(t, settingsPath(), `{"limits":{"max_parallel_tasks":8}}`)
 	designOK(t, consoleInboxWrite(a, []string{"local"}))
 	designOK(t, consoleInboxWrite(b, []string{"prior"}))
 	signals := newConsoleSignals(contractContext(t))
@@ -432,11 +432,11 @@ func checkRouteWritePolicies(t *testing.T) {
 			t.Errorf("shared settings woke %s, want %s", project, a)
 		}
 	}
-	features := []consoleRoute{consoleCacheWriteRoutes()[0], consoleInboxWriteRoutes()[0]}
+	features := []consoleRoute{consoleLimitsWriteRoutes()[0], consoleInboxWriteRoutes()[0]}
 	var opened *store.Store
 	for i := range features {
 		serve := features[i].serve
-		features[i].path = []string{"/contract/cache", "/contract/dismiss"}[i]
+		features[i].path = []string{"/contract/limits", "/contract/dismiss"}[i]
 		features[i].serve = func(w http.ResponseWriter, r *http.Request, target consoleTarget, c *consoleControl) {
 			calls[i]++
 			if i == 1 {
@@ -446,14 +446,14 @@ func checkRouteWritePolicies(t *testing.T) {
 		}
 	}
 	h := uiHandlerRoutes(sa, a, "127.0.0.1:1234", "", signals, c, consoleJoinRoutes(consoleRoutes(), features))
-	out := consolePost(h, features[0].path, `{"chat_minutes":7,"chat_minutes":12,"chat_minutes":null}`)
+	out := consolePost(h, features[0].path, `{"max_parallel_tasks":7,"max_parallel_tasks":12,"max_parallel_tasks":null,"compaction_percent":80,"run_idle_timeout":"30m","human_wait":"20m"}`)
 	var saved struct {
-		Cache struct {
-			ChatMinutes int `json:"chat_minutes"`
+		Limits struct {
+			MaxParallelTasks int `json:"max_parallel_tasks"`
 		}
 	}
 	designOK(t, json.Unmarshal([]byte(readFileString(t, settingsPath())), &saved))
-	if out.Code != 200 || out.Body.String() != "{\"chat_minutes\":12}\n" || wakes != 1 || calls[0] != 1 || saved.Cache.ChatMinutes != 12 {
+	if out.Code != 200 || out.Body.String() != "{\"compaction_percent\":80,\"human_wait\":\"20m\",\"max_parallel_tasks\":12,\"run_idle_timeout\":\"30m\"}\n" || wakes != 1 || calls[0] != 1 || saved.Limits.MaxParallelTasks != 12 {
 		t.Fatal("shared JSON declaration", out.Code, out.Body, wakes, calls, saved)
 	}
 	out = consolePost(h, features[1].path+"?project="+foreign, `{"keys":null,"keys":["foreign"]}`)
@@ -498,19 +498,19 @@ func checkRouteWriteGuards(t *testing.T, h http.Handler, a, b, foreign string, w
 		path, method, host, header, value, body, message, allow string
 		code                                                    int
 	}{
-		{"/contract/cache", "POST", "foreign.test", "Origin", "https://foreign.test", `{"chat_minutes":20}`, "forbidden host", "", 403},
-		{"/contract/cache", "POST", "", "Tailscale-Funnel-Request", "1", `{"chat_minutes":20}`, "forbidden host", "", 403},
-		{"/contract/cache?project=unknown", "POST", "", "Origin", "https://foreign.test", `{"chat_minutes":20}`, "forbidden origin", "", 403},
-		{"/contract/cache?project=unknown", "PUT", "", "", "", `{"chat_minutes":20}`, "POST only", "POST", 405},
-		{"/contract/cache", "GET", "", "", "", `{"chat_minutes":20}`, "POST only", "POST", 405},
-		{"/contract/cache", "POST", "", "Sec-Fetch-Site", "cross-site", `{"chat_minutes":20}`, "forbidden fetch site", "", 403},
-		{"/contract/cache?project=" + foreign, "POST", "", "", "", `{"chat_minutes":20}`, "not a write target", "", 400},
+		{"/contract/limits", "POST", "foreign.test", "Origin", "https://foreign.test", `{"max_parallel_tasks":20}`, "forbidden host", "", 403},
+		{"/contract/limits", "POST", "", "Tailscale-Funnel-Request", "1", `{"max_parallel_tasks":20}`, "forbidden host", "", 403},
+		{"/contract/limits?project=unknown", "POST", "", "Origin", "https://foreign.test", `{"max_parallel_tasks":20}`, "forbidden origin", "", 403},
+		{"/contract/limits?project=unknown", "PUT", "", "", "", `{"max_parallel_tasks":20}`, "POST only", "POST", 405},
+		{"/contract/limits", "GET", "", "", "", `{"max_parallel_tasks":20}`, "POST only", "POST", 405},
+		{"/contract/limits", "POST", "", "Sec-Fetch-Site", "cross-site", `{"max_parallel_tasks":20}`, "forbidden fetch site", "", 403},
+		{"/contract/limits?project=" + foreign, "POST", "", "", "", `{"max_parallel_tasks":20}`, "not a write target", "", 400},
 		{"/contract/dismiss?project=" + foreign + "&project=" + foreign, "POST", "", "", "", `{"keys":["changed"]}`, "project must occur once", "", 400},
 		{"/contract/dismiss?project=unknown", "POST", "", "", "", `{"keys":["changed"]}`, "", "", 400},
 		{"/contract/dismiss?project=%ZZ", "POST", "", "", "", `{"keys":["changed"]}`, "", "", 400},
 		{"/contract/dismiss?project=" + foreign + "&extra=1", "POST", "", "", "", `{"keys":["changed"]}`, "unexpected write query parameter", "", 400},
-		{"/contract/cache", "POST", "", "", "", strings.Repeat(" ", 64*1024) + `{"chat_minutes":20}`, "exceeds", "", 400},
-		{"/contract/cache", "POST", "", "", "", `{"chat_minutes":0}`, "chat_minutes", "", 400},
+		{"/contract/limits", "POST", "", "", "", strings.Repeat(" ", 64*1024) + `{"max_parallel_tasks":20}`, "exceeds", "", 400},
+		{"/contract/limits", "POST", "", "", "", `{"max_parallel_tasks":0}`, "max_parallel_tasks", "", 400},
 		{"/contract/dismiss?project=" + foreign, "POST", "", "", "", `{"keys":[]}`, "keys required", "", 400},
 		{"/contract/dismiss?project=" + foreign, "POST", "", "", "", `{"keys":["changed"],"extra":1}`, "unknown field", "", 400},
 	} {

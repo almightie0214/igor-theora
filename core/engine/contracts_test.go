@@ -73,7 +73,6 @@ func TestTaskAttempt(t *testing.T) {
 		{"RoundsExhaustedConsumeAttempt", caseRoundsExhaustedConsumeAttempt},
 		{"LoopBoundaries", caseAttemptLoopBoundaries},
 		{"NoSubmitFailsAttempt", caseNoSubmitFailsAttempt},
-		{"RoundCache", caseRoundCache},
 		{"CauseCheck", caseCauseCheck},
 		{"CauseParentLimit", caseCauseParentLimit},
 		{"ContextOverflow", caseContextOverflow},
@@ -152,9 +151,7 @@ func TestProviderContinuation(t *testing.T) {
 
 func TestAnswerContinuation(t *testing.T) {
 	t.Parallel()
-	checkInputs(t, []contractInput{
-		{"AnswerCache", caseAnswerCache},
-	})
+	checkInputs(t, []contractInput{})
 }
 
 func TestTaskStop(t *testing.T) {

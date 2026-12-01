@@ -21,9 +21,6 @@ func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 	if ctx.Value(judgeRequestKey{}) != nil {
 		return p.judgeComplete(ctx, req)
 	}
-	if req.Refresh {
-		return p.refreshAccount(ctx, req)
-	}
 	if req.Provider == "" {
 		req.Provider = "codex"
 	}
@@ -178,35 +175,6 @@ func (p *fileProvider) previousTarget(req codex.Request) (codex.TargetAccount, a
 	return codex.TargetAccount{Provider: provider, Model: cache.Model, Account: cache.Account}, state
 }
 
-// Reading another account's prefix would create a different cache instead of extending this one.
-func (p *fileProvider) refreshAccount(ctx context.Context, req codex.Request) (codex.Response, error) {
-	from, state := p.previousTarget(req)
-	if from.Account == "" || from.Provider != req.Provider || from.Model != req.Model || state.State == "rejected" || state.State == "exhausted" {
-		return codex.Response{}, codex.ErrRefreshSkipped
-	}
-	p.mu.Lock()
-	_, skip := p.quotaSkip(req.Provider, from.Account, req.Model, p.now())
-	file := p.files[from.Account]
-	if !skip && file == nil {
-		_, number, _ := accountNumberFromKey(req.Provider, from.Account)
-		file = &providerFile{path: filepath.Join(p.dir, accountFileName(req.Provider, number, ".json"))}
-		p.files[from.Account] = file
-	}
-	p.mu.Unlock()
-	if skip {
-		return codex.Response{}, codex.ErrRefreshSkipped
-	}
-	result, err := p.sendAccount(ctx, req, file, from.Account, from, state)
-	if result.Quota != nil {
-		p.saveQuota(ctx, from.Account, *result.Quota)
-	}
-	var reached *codex.ErrQuotaReached
-	if errors.As(err, &reached) && (len(reached.Quota.Windows) > 0 || reached.Quota.CreditState != "") {
-		p.saveQuota(ctx, from.Account, reached.Quota)
-	}
-	return result, err
-}
-
 type judgeRequestKey struct{}
 
 // Judging reads account eligibility but is not a turn of the account's conversation (§8.4).
@@ -327,7 +295,6 @@ func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file 
 	if err == nil || result.Status == "failed" {
 		result.Provider, result.Model, result.Account = req.Provider, req.Model, key
 		result.CacheTTL, result.Effort, result.ServiceTier = req.CacheTTL, req.Effort, req.ServiceTier
-		result.Refresh = req.Refresh
 	}
 	return result, err
 }

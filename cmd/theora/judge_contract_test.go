@@ -741,7 +741,7 @@ func caseGoogleJudge(t *testing.T) {
 func checkGoogleJudgeUsage(t *testing.T, j liveJudge) {
 	ctx := contractContext(t)
 	project, s := projectStore(t)
-	clock := &usageWireClock{at: time.Now(), waits: make(chan time.Duration), advance: make(chan struct{})}
+	clock := &usageWireClock{at: time.Now()}
 	clock.end, _ = contractDeadline(t)
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

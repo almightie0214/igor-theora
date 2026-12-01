@@ -3,7 +3,6 @@ import { t } from '../../app/language';
 import { TextInput } from '../../parts/controls';
 import { useSettings } from './contract';
 import { Compaction, integerError, RawField, SaveState, Section, useCommitField } from './fields';
-import { CacheReport } from './CacheReport';
 import type { SettingsData, Values } from './types';
 
 function limitsBody(raw: SettingsData, patch: Values) {
@@ -99,26 +98,4 @@ export function LimitsSection() {
       <SaveState id="compaction" />
     </Section>
   </>;
-}
-export function CacheSection() {
-  const { controller, snapshot } = useSettings();
-  const savedMinutes = String((controller.savedData() ?? snapshot.data)?.cache?.chat_minutes ?? 10);
-  const validate = (value: string) => integerError(value, 1, 60, t('대화 캐시 유지 시간은 1~60 정수입니다.'));
-  const field = useCommitField({
-    id: 'cache',
-    saved: savedMinutes,
-    validate,
-    same: (raw, prev) => !validate(raw) && Number(raw) === Number(prev),
-    samePending: (raw, payload) => !validate(raw) && Number(raw) === payload.chat_minutes,
-    spec: raw => ({
-      path: '/settings/cache', revision: true, payload: { chat_minutes: Number(raw) },
-      apply: (data: SettingsData, payload) => ({ ...data, cache: payload as Values }),
-    }),
-  });
-  return <Section id="cache-section" title={t('프롬프트 캐시')}>
-    <p>{t('Claude 대화방은 5분 캐시와 답 뒤 {0}분의 KA를 사용합니다.', field.value)}</p>
-    <RawField saveId="cache" id="chat-minutes" label={t('대화 캐시 유지 시간')} type="number"
-      value={field.value} error={field.error} onChange={field.onChange} {...field.handlers} />
-    {!field.error && <SaveState id="cache" />}<CacheReport />
-  </Section>;
 }

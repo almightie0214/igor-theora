@@ -91,8 +91,6 @@ func checkGeminiBody(t *testing.T) {
 	if bare["generationConfig"] != nil || bare["tools"] != nil || bare["toolConfig"] != nil {
 		t.Fatal(bare)
 	}
-	refresh := geminiWire(t, Request{Refresh: true, MaxOutputTokens: 999})
-	geminiEqualJSON(t, refresh["generationConfig"], `{"maxOutputTokens":16}`)
 	for _, effort := range []string{"minimal", "medium", "xhigh", "unsupported"} {
 		body, err := geminiBody(Request{Effort: effort})
 		if err != nil || !strings.Contains(string(body), `"thinkingLevel":"`+strings.ToUpper(effort)+`"`) {

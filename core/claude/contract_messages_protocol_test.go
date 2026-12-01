@@ -28,7 +28,6 @@ func TestMessagesProtocol(t *testing.T) {
 		{"EncodeInvalidItems", checkEncodeInvalidItems},
 		{"EncodeImages", checkEncodeImages},
 		{"ClaudePacketCacheBreakpoint", checkClaudePacketCacheBreakpoint},
-		{"RefreshBody", checkRefreshBody},
 		{"CacheCreationUsage", checkCacheCreationUsage},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -325,57 +324,6 @@ func testToolResultOrder(t *testing.T) {
 			}
 			if !reflect.DeepEqual(messages, want) {
 				t.Fatalf("messages = %v; want %v", messages, want)
-			}
-		})
-	}
-}
-
-func checkRefreshBody(t *testing.T) {
-	req := codex.Request{
-		Model: "claude-opus-4-6", Effort: "high", ServiceTier: "priority", CacheTTL: "5m",
-		Instructions: "rules", CacheKey: "cache", RunID: "run",
-		OutputSchema: json.RawMessage(`{"type":"object"}`),
-		Items: []codex.Item{
-			{Kind: "message", Role: "user", Text: "packet"},
-			{Kind: "reasoning", Raw: json.RawMessage(`{"type":"thinking","thinking":"plan","signature":"signed"}`)},
-			{Kind: "function_call", CallID: "call", Name: "read_file", Arguments: `{"path":"a.go"}`},
-			{Kind: "function_call_output", CallID: "call", Output: "contents"},
-		},
-		Tools: []codex.ToolSpec{{Name: "read_file", Parameters: json.RawMessage(`{"type":"object"}`)}},
-	}
-	for _, tc := range []struct {
-		name   string
-		opts   codex.Options
-		claude bool
-	}{
-		{"Messages", Options(nil), true},
-		{"Responses", codex.CodexOptions(nil), false},
-		{"Completions", codex.HiveOptions(), false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			req.Refresh, req.MaxOutputTokens = false, 0
-			if !tc.claude {
-				req.MaxOutputTokens = 16
-			}
-			plain, err := tc.opts.Encode(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			req.Refresh, req.MaxOutputTokens = true, 0
-			got, err := tc.opts.Encode(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := plain
-			if tc.claude {
-				want = bytes.Replace(plain, []byte(`"max_tokens":64000`), []byte(`"max_tokens":1`), 1)
-				body := jsonValue(t, got).(map[string]any)
-				if body["max_tokens"] != json.Number("1") || body["tool_choice"] != nil {
-					t.Fatalf("refresh output control = %s", got)
-				}
-			}
-			if !bytes.Equal(got, want) {
-				t.Fatalf("refresh body differs:\ngot %s\nwant %s", got, want)
 			}
 		})
 	}

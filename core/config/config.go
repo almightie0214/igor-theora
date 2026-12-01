@@ -25,7 +25,6 @@ type Config struct {
 	Retrieval *Retrieval  `json:"retrieval,omitempty"`
 	Retro     Retro       `json:"retro"`
 	Assistant *Assistant  `json:"assistant,omitempty"`
-	Cache     Cache       `json:"cache"`
 	Ignored   IgnoredKeys `json:"-"`
 }
 
@@ -33,17 +32,6 @@ type Config struct {
 type IgnoredKeys struct {
 	Home    []string
 	Project []string
-}
-
-type Cache struct {
-	ChatMinutes int `json:"chat_minutes"`
-}
-
-func (c Cache) validate() error {
-	if c.ChatMinutes < 1 || c.ChatMinutes > 60 {
-		return fmt.Errorf("cache.chat_minutes must be an integer from 1 to 60")
-	}
-	return nil
 }
 
 type Project struct {
@@ -164,7 +152,6 @@ func Default(projectPath, roleContracts string) Config {
 		Judge:     &Judge{Provider: "typesafe", Model: "jev-preview", MonthlyUSDCap: DefaultJudgeMonthlyUSDCap},
 		Retrieval: &Retrieval{Method: "decision"},
 		Retro:     Retro{Every: "1d", At: "09:00"},
-		Cache:     Cache{ChatMinutes: 10},
 		Limits: Limits{
 			SharedPaths:      []string{"docs/"},
 			MaxParallelTasks: 2, CompactionPercent: 50,
@@ -492,9 +479,6 @@ func (c Config) validate() error {
 		return err
 	}
 	if err := validateAssistant(c.Assistant); err != nil {
-		return err
-	}
-	if err := c.Cache.validate(); err != nil {
 		return err
 	}
 	return nil

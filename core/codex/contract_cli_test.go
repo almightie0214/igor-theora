@@ -29,7 +29,7 @@ func TestCLITurn(t *testing.T) {
 		{"resumeFailures", checkCLIResumeFailures},
 		{"failures", checkCLIFailures},
 		{"temporaryResources", checkCLITemporaryResources},
-		{"refreshAndModels", checkCLIRefreshAndModels},
+		{"models", checkCLIModels},
 		{"observerFailure", checkCLIObserverFailure},
 		{"usageKnown", checkCLIUsageKnown},
 		{"observedUsage", checkCLIObservedUsage},
@@ -806,14 +806,10 @@ func checkCLITemporaryResources(t *testing.T) {
 	}
 }
 
-func checkCLIRefreshAndModels(t *testing.T) {
+func checkCLIModels(t *testing.T) {
 	start := func(context.Context, string, []string, []string) (io.WriteCloser, io.ReadCloser, func() error, error) {
 		t.Error("unexpected binary start")
 		return nil, nil, nil, errors.New("unexpected start")
-	}
-	client := &CLIClient{Provider: "claudecode", StartAgent: start}
-	if _, err := client.Complete(context.Background(), Request{Refresh: true}); !errors.Is(err, ErrRefreshSkipped) {
-		t.Fatalf("refresh error %v", err)
 	}
 	models, err := CLIModels(context.Background(), "claudecode", start)
 	if err != nil || len(models) != 4 {

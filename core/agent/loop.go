@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"time"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -27,7 +26,6 @@ type loop struct {
 	lastInput                  int
 	skipInput                  bool
 	lastRequest                codex.Request
-	lastRequestAt              time.Time
 	lastSent                   codex.Response
 	cache                      cacheState
 	requests                   requestLog
@@ -219,11 +217,8 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 	if err := l.designObserver(&req); err != nil {
 		return codex.Response{}, err
 	}
-	l.lastRequestAt = l.spec.Clock.Now()
-	stop := l.keepBusyCache(ctx)
+	sent := l.spec.Clock.Now()
 	resp, err = l.spec.Provider.Complete(ctx, req)
-	finish := stop()
-	defer func() { err = finish(err) }()
 	if streamErr := l.stream.finish(err != nil || resp.Status != "completed"); streamErr != nil {
 		// Keep accounting even if preview publication failed, but do not execute tools.
 		defer func() { err = recordingFailure(streamErr, err) }()
@@ -251,8 +246,8 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 		l.lastInput = resp.Usage.Input
 	}
 	l.result.Last.Provider, l.result.Last.Model, l.result.Last.Input = resp.Provider, resp.Model, l.lastInput
-	record, judged := l.cache.judge(req, l.lastRequestAt, resp)
-	l.cache = cacheNext(req, l.lastRequestAt, resp)
+	record, judged := l.cache.judge(req, sent, resp)
+	l.cache = cacheNext(req, sent, resp)
 	resp.Skipped = nil
 	return resp, l.recordMainResponse(req, resp, record, judged)
 }
@@ -458,7 +453,6 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 		l.denials++
 		return false, l.finishCall(call, unknownTool(call.Name), batchStats{})
 	}
-	stop := l.keepCache(ctx)
 	done, out, err := l.acceptTerminal(ctx, call)
 	if err != nil {
 		err = requestFailure(parent, ctx, err)
@@ -471,9 +465,6 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 		if denied {
 			l.denials++
 		}
-	}
-	if refreshErr := stop(); refreshErr != nil {
-		return false, errors.Join(refreshErr, err)
 	}
 	if sinkErr := l.finishCall(call, out, stats); sinkErr != nil {
 		return false, sinkErr
@@ -593,4 +584,20 @@ func inputChars(items []codex.Item) int {
 		}
 	}
 	return total
+}
+
+// Distinguish a failed event write from ordinary cancellation of a tool or join.
+// Both can arrive as internal_error, but only recording must take precedence.
+type recordingError struct{ cause error }
+
+func (e recordingError) Error() string { return e.cause.Error() }
+func (e recordingError) Unwrap() error { return e.cause }
+
+// Never wrap a request failure in a recording failure: request retries window
+// errors found anywhere in the chain, even when recording has already failed.
+func recordingFailure(recordErr, requestErr error) error {
+	if requestErr == nil {
+		return recordErr
+	}
+	return fmt.Errorf("%w (request error: %v)", recordErr, requestErr)
 }

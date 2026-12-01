@@ -117,9 +117,8 @@ func seedChatUsage(t *testing.T, dir string, s *store.Store, at time.Time) (int6
 	first := chatUsageRun(t, s, at)
 	compareSQL(t, db, "UPDATE design_turns SET run_id=?,answer='answer' WHERE id=?", first, ids[0])
 	designOK(t, s.AppendEvent(ctx, first, "model_response", `{"Provider":"codex","Model":"main","Usage":{"Input":10,"CachedInput":4,"Output":2,"CacheWrite5m":2,"CacheWrite1h":3,"Known":{"Input":true,"CachedInput":true,"Output":true,"CacheWrite5m":true,"CacheWrite1h":true}},"Tried":[{"Provider":"xai","Model":"tried","Usage":{"Input":3,"Known":{"Input":true}}}]}`, at))
-	designOK(t, s.FinishRun(ctx, first, "succeeded", "", "{}", at))
-	// Cache refresh is recorded after the turn's answer and run completion.
-	designOK(t, s.AppendEvent(ctx, first, "model_response", `{"Provider":"claude","Model":"main","Refresh":true,"Usage":{"Input":5,"CachedInput":0,"Output":0,"CacheWrite5m":7,"Known":{"Input":true,"CachedInput":true,"Output":true,"CacheWrite5m":true}}}`, at.Add(time.Minute)))
+	designOK(t, s.AppendEvent(ctx, first, "model_response", `{"Provider":"claude","Model":"main","Usage":{"Input":5,"CachedInput":0,"Output":0,"CacheWrite5m":7,"Known":{"Input":true,"CachedInput":true,"Output":true,"CacheWrite5m":true}}}`, at.Add(time.Minute)))
+	designOK(t, s.FinishRun(ctx, first, "succeeded", "", "{}", at.Add(time.Minute)))
 	designOK(t, s.AddJudgeCall(ctx, store.JudgeCall{RunID: first, At: at, Provider: "typesafe", Model: "jev", Input: new(int64(100)), Output: new(int64(11))}))
 	compareSQL(t, db, "UPDATE design_turns SET run_id=? WHERE id=?", chatUsageChain(t, s, at, []int{1, 2, 4}), ids[1])
 	compareSQL(t, db, "UPDATE design_turns SET run_id=? WHERE id=?", chatUsageChain(t, s, at, []int{8, 16}), ids[6])

@@ -39,7 +39,6 @@ type Deps struct {
 	Embedder          Embedder
 	Provider          agent.Provider
 	TaskChatDefaults  func(context.Context) (model, mode string, err error)
-	ChatKeepMinutes   func() int
 	Clock             Clock
 	Limits            Limits
 	Roles             Roles

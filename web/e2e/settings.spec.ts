@@ -6,7 +6,6 @@ test.describe('touch settings input', () => {
     const zoom = await page.context().newCDPSession(page);
     const fields = [
       ['/settings/execution', '최대 병렬작업 허용 설정값', '17'],
-      ['/settings/execution', '대화 캐시 유지 시간', '61'],
       ['/settings/accounts', '월 상한 (USD)', '-1'],
       ['/settings/notify', '시각', ''],
     ];

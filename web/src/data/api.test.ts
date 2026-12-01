@@ -27,12 +27,12 @@ describe('API client', () => {
     expect(requests.calls[0].path).toBe('/task/tell?project=B');
     expect(String(requests.calls[0].init.body)).toBe('text=hello');
     expect(requests.calls[0].init.headers).toEqual({ 'Content-Type': 'application/x-www-form-urlencoded' });
-    const home = api.post('/settings/cache', { ttl: '1h' });
+    const home = api.post('/settings/limits', { max_parallel_tasks: 4 });
     requests.calls[1].reply({ revision: 'next' });
     await home;
-    expect(requests.calls[1].path).toBe('/settings/cache');
+    expect(requests.calls[1].path).toBe('/settings/limits');
     expect(requests.calls[1].init.keepalive).toBe(true);
-    expect(requests.calls[1].init.body).toBe('{"ttl":"1h"}');
+    expect(requests.calls[1].init.body).toBe('{"max_parallel_tasks":4}');
     expect(requests.calls[1].init.headers).toEqual({ 'Content-Type': 'application/json' });
     expect(requests.calls).toHaveLength(2);
   });

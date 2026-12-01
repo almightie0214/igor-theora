@@ -485,7 +485,7 @@ func caseLogModelSkipSummary(t *testing.T) {
 		{"note", `{"model_start":{"Provider":"codex","Model":"gpt-6.1-sol","Effort":"high"}}`},
 		{"note", `{"provider_skipped":[{"provider":"codex","model":"gpt-6.1-sol","account":"codex","reason":"quota","window":"1주","resets_at":"2026-11-25T00:00:00Z"},{"provider":"claude","model":"claude-opus","account":"claude","reason":"cooldown","resets_at":"2026-11-24T16:00:00Z"}]}`},
 		{"model_response", `{"Provider":"xai","Model":"grok-4","Account":"xai","Status":"completed","Usage":{"Input":100,"Output":10,"Known":{"Input":true,"Output":true}}}`},
-		{"model_response", `{"Provider":"xai","Model":"grok-4","Account":"xai","Refresh":true,"Status":"completed","Usage":{"Input":50,"Output":1,"Known":{"Input":true,"Output":true}}}`},
+		{"model_response", `{"Provider":"xai","Model":"grok-4","Account":"xai","Status":"completed","Usage":{"Input":50,"Output":1,"Known":{"Input":true,"Output":true}}}`},
 		{"model_response", `{"Provider":"xai","Model":"grok-4","Account":"xai","Status":"completed","Usage":{"Input":120,"Output":12,"Known":{"Input":true,"Output":true}}}`},
 	}
 	for i, ev := range events {

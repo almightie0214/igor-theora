@@ -135,7 +135,7 @@ func (e *Engine) runCandidateChecks(ctx context.Context, a *attemptState) (check
 }
 
 func (e *Engine) checkOptions(a *attemptState) (gate.Options, func(), error) {
-	opts := gate.Options{}
+	opts := gate.Options{IdleTimeout: e.settings().RunIdleTimeout, Clock: e.deps.Clock}
 	dir := e.runTemp(a.runID, "checks")
 	if dir == "" {
 		return opts, func() {}, nil

@@ -24,7 +24,6 @@ func TestCLILoop(t *testing.T) {
 	t.Run("unmeasured transition compacts", checkCLIWindow)
 	t.Run("assistant exposure", checkCLIExposure)
 	t.Run("recording failure", checkCLIRecordingFailure)
-	t.Run("refresh context", checkCLIRefreshContext)
 }
 
 func cliEvents(spec *Spec) *[]EventRecord {
@@ -600,58 +599,6 @@ func cliContextError(req codex.Request, spec Spec, dir string) error {
 		return fmt.Errorf("CLI = %+v, want dir %s", req.CLI, dir)
 	}
 	return nil
-}
-
-func checkCLIRefreshContext(t *testing.T) {
-	s, _ := testSpec(t)
-	s.TempDir, s.CLIDir, s.AssetRoot, s.AssetHome = filepath.Join(t.TempDir(), "run"), t.TempDir(), t.TempDir(), t.TempDir()
-	s.RunIdleTimeout = 13 * time.Minute
-	clock := &toolClock{armed: make(chan toolAlarm, 8)}
-	s.Clock = clock
-	cliEvents(&s)
-	refreshed := make(chan error, 1)
-	main := 0
-	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
-		if req.Refresh {
-			err := cliContextError(req, s, s.CLIDir)
-			if req.Observer != nil {
-				err = errors.New("refresh acquired HTTP observer")
-			}
-			refreshed <- err
-			return codex.Response{}, codex.ErrRefreshSkipped
-		}
-		main++
-		if main == 1 {
-			r := response(call("submit", `{}`))
-			r.Provider, r.Model, r.Account, r.CacheTTL = "claude", "fable-5.2", "claude", "5m"
-			r.Usage.Input = 5000
-			return r, nil
-		}
-		// Tool keep-alive was joined before this request. Wait for the live busy timer.
-		for {
-			alarm, err := clock.next(t.Context())
-			if err != nil {
-				return codex.Response{}, err
-			}
-			if alarm.ctx.Err() == nil {
-				break
-			}
-		}
-		clock.advance(cacheRefreshInterval)
-		select {
-		case err := <-refreshed:
-			if err != nil {
-				return codex.Response{}, err
-			}
-		case <-t.Context().Done():
-			return codex.Response{}, t.Context().Err()
-		}
-		return cliResponse(roleEnd("implementer")), nil
-	})
-	r, err := Run(t.Context(), s)
-	if err != nil || r.Kind != "submit" || main != 2 {
-		t.Fatalf("kind=%s main=%d err=%v", r.Kind, main, err)
-	}
 }
 
 func checkCLIRecordingFailure(t *testing.T) {

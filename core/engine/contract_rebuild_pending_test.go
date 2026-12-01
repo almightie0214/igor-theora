@@ -6,6 +6,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"os"
 	"path/filepath"
@@ -88,7 +89,7 @@ func bubblecaseRebuildPendingWait(t *testing.T) {
 
 	f := newFixture(t, oneTask(), nil)
 	entered, finish := make(chan struct{}), make(chan struct{})
-	f.deps.Git = cacheGit{f.git, func(ctx context.Context) {
+	f.deps.Git = captureWaitGit{f.git, func(ctx context.Context) {
 		close(entered)
 		select {
 		case <-finish:
@@ -527,4 +528,14 @@ func bubblecaseRebuildMergeAfterLock(t *testing.T) {
 	if task := f.task("T-1"); task.Status != graph.Done {
 		t.Fatalf("restart did not finish the Task: %+v", task)
 	}
+}
+
+type captureWaitGit struct {
+	Git
+	hold func(context.Context)
+}
+
+func (g captureWaitGit) Capture(ctx context.Context, path string, msg gitops.Message) (string, error) {
+	g.hold(ctx)
+	return g.Git.Capture(ctx, path, msg)
 }

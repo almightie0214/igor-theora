@@ -28,8 +28,8 @@ func checkRealRepoConsoleRoutesAST(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseConsoleAST(repo): %v", err)
 	}
-	if len(parsed.routeGroups) < 53 {
-		t.Fatalf("routeGroups count = %d; want >= 53", len(parsed.routeGroups))
+	if len(parsed.routeGroups) < 51 {
+		t.Fatalf("routeGroups count = %d; want >= 51", len(parsed.routeGroups))
 	}
 	names := make([]string, 0, len(parsed.routeGroups))
 	for name := range parsed.routeGroups {

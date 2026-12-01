@@ -510,7 +510,6 @@ func (e *Engine) stop(parent context.Context) error {
 // Called with mu held; releases it before joining because Actions also take mu.
 func (e *Engine) stopWorkers(ctx context.Context) error {
 	e.closeChats()
-	joinCaches := e.cancelChatCaches()
 	reads := e.backgroundWorkers()
 	for _, j := range reads {
 		if j != nil {
@@ -528,7 +527,6 @@ func (e *Engine) stopWorkers(ctx context.Context) error {
 	}
 	// Actions also take mu; release it before waiting so a cancelled action can finish without a shutdown lock cycle.
 	e.mu.Unlock()
-	defer joinCaches()
 	if building != nil {
 		select {
 		case out := <-building.done:

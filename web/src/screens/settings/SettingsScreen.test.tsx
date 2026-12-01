@@ -11,37 +11,32 @@ afterEach(() => { vi.useRealTimers(); window.history.replaceState({}, '', '/'); 
 const input = (name: string) => screen.getByRole('spinbutton', { name }) as HTMLInputElement;
 const change = (node: HTMLElement, value: string) => fireEvent.change(node, { target: { value } });
 
-it('loads general settings and cache aggregates, keeps the same input across SSE and disclosure changes', async () => {
+it('loads general settings and keeps the same input across SSE and disclosure changes', async () => {
   const user = userEvent.setup(), f = mountSettings();
-  await screen.findByText('opus');
-  const row = screen.getByText('opus').closest('tr')!;
-  expect(row.textContent).toContain('3');
-  expect(row.textContent).toContain('2,000');
-  expect(row.textContent).toContain('압축 2');
-  expect(row.textContent).toContain('앞부분 변경 1');
-  const cache = input('대화 캐시 유지 시간');
-  change(cache, '61'); cache.focus();
+  await screen.findByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });
+  const parallel = input('최대 병렬작업 허용 설정값');
+  change(parallel, '17'); parallel.focus();
   act(() => f.store.tables({ project: 'A', tables: ['login'] }));
   await waitFor(() => expect(f.calls.filter(call => call.path === '/api/settings').length).toBeGreaterThan(1));
-  expect(input('대화 캐시 유지 시간')).toBe(cache);
-  expect(cache.value).toBe('61');
-  expect(document.activeElement).toBe(cache);
+  expect(input('최대 병렬작업 허용 설정값')).toBe(parallel);
+  expect(parallel.value).toBe('17');
+  expect(document.activeElement).toBe(parallel);
   const toggle = screen.getByRole('button', { name: '실행 설정', hidden: true });
   fireEvent.click(toggle);
   fireEvent.keyDown(toggle, { key: 'Escape' });
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  expect(cache.value).toBe('61');
+  expect(parallel.value).toBe('17');
   expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(0);
   // Switching tabs is navigation, not a write or replacement of the visited form.
   await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
   await user.click(screen.getByRole('link', { name: '실행 설정', hidden: true }));
-  expect(input('대화 캐시 유지 시간')).toBe(cache);
-  expect(cache.value).toBe('61');
+  expect(input('최대 병렬작업 허용 설정값')).toBe(parallel);
+  expect(parallel.value).toBe('17');
 });
 
 it('validates raw numbers, commits on blur/Enter without saving while typing, reverts on failure and retries only failed saves', async () => {
   const user = userEvent.setup(), f = mountSettings();
-  await screen.findByText('opus');
+  await screen.findByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });
   const parallel = input('최대 병렬작업 허용 설정값');
   for (const raw of ['', '0', '17', '2.5']) {
     change(parallel, raw);
@@ -96,12 +91,12 @@ it('validates raw numbers, commits on blur/Enter without saving while typing, re
 
 it('flushes queued settings on leaving the screen and links revisions between independent saves', async () => {
   const user = userEvent.setup(), f = mountSettings();
-  await screen.findByText('opus');
+  await screen.findByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });
   const held = deferred<Response>(); f.state.post = held.promise;
-  const cacheField = input('대화 캐시 유지 시간');
+  const idleField = screen.getByRole('textbox', { name: '명령 무출력 한도' });
   const parallelField = input('최대 병렬작업 허용 설정값');
-  change(cacheField, '12');
-  fireEvent.blur(cacheField);
+  change(idleField, '40m');
+  fireEvent.blur(idleField);
   change(parallelField, '4');
   fireEvent.blur(parallelField);
   await user.click(screen.getByRole('link', { name: /^Task(?: ·|$)/ }));
@@ -109,13 +104,13 @@ it('flushes queued settings on leaving the screen and links revisions between in
   await act(async () => held.resolve(Response.json({ previous_revision: 'r0', revision: 'r0x' })));
   await waitFor(() => expect(f.calls.filter(call => call.path.startsWith('/settings/'))).toHaveLength(2));
   const posts = f.calls.filter(call => call.path.startsWith('/settings/'));
-  expect(posts[0].body).toEqual({ chat_minutes: 12, revision: 'r0' });
+  expect(posts[0].body).toEqual({ max_parallel_tasks: 2, compaction_percent: 50, human_wait: '20m', run_idle_timeout: '40m', revision: 'r0' });
   expect(posts[1].body.revision).toBe('r0x');
 });
 
 it('shows settings read failure with old values and last confirmation, then recovers by retry', async () => {
   const user = userEvent.setup(), f = mountSettings();
-  await screen.findByText('opus');
+  await screen.findByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });
   f.state.read = Promise.resolve(Response.json({ error: 'read unavailable' }, { status: 500 }));
   act(() => f.store.tables({ project: 'A', tables: ['login'] }));
   await screen.findByText(/read unavailable/);
@@ -128,13 +123,13 @@ it('shows settings read failure with old values and last confirmation, then reco
 
 it('requests quota once per screen entry, not tabs or row updates, and never with stopped engine', async () => {
   const user = userEvent.setup(), f = mountSettings('/settings/execution', { running: true });
-  await screen.findByText('opus');
+  await screen.findByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });
   expect(f.calls.filter(call => call.path === '/quota/refresh')).toHaveLength(1);
   await user.click(screen.getByRole('link', { name: '알림', hidden: true }));
   act(() => f.store.rows({ source: 'A', engine: { state: 'running', pid: 2 } }));
   expect(f.calls.filter(call => call.path === '/quota/refresh')).toHaveLength(1);
   f.unmount();
-  const stopped = mountSettings(); await screen.findByText('opus');
+  const stopped = mountSettings(); await screen.findByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });
   expect(stopped.calls.filter(call => call.path === '/quota/refresh')).toHaveLength(0);
 });
 
@@ -163,19 +158,19 @@ it('settles pending saves before language reload and reverts failed save with er
     return <button onClick={() => { void reload.leave({ language: 'en' }); }}>change language</button>;
   }
   const user = userEvent.setup(), f = mountSettings('/settings/execution', { sections: [{ id: 'language', tab: 'execution', order: 40, Component: LanguageAction }] });
-  await screen.findByText('opus');
+  await screen.findByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });
   const held = deferred<Response>(); f.state.post = held.promise;
-  const cacheField = input('대화 캐시 유지 시간');
-  change(cacheField, '12');
-  fireEvent.blur(cacheField);
+  const parallelField = input('최대 병렬작업 허용 설정값');
+  change(parallelField, '12');
+  fireEvent.blur(parallelField);
   await user.click(screen.getByRole('button', { name: 'change language' }));
-  expect(f.calls.filter(call => call.path === '/settings/cache')).toHaveLength(1);
+  expect(f.calls.filter(call => call.path === '/settings/limits')).toHaveLength(1);
   expect(f.calls.some(call => call.path === '/settings/language')).toBe(false);
   await act(async () => held.resolve(Response.json({ error: 'save refused' }, { status: 500 })));
   const dialog = await screen.findByRole('dialog', { name: '언어 변경' });
   await user.keyboard('{Escape}');
   await waitFor(() => expect(dialog.isConnected).toBe(false));
-  expect(input('대화 캐시 유지 시간').value).toBe('10');
+  expect(input('최대 병렬작업 허용 설정값').value).toBe('2');
   expect(screen.getByText('save refused')).toBeTruthy();
   expect(screen.getByRole('button', { name: '다시 시도' })).toBeTruthy();
   expect(f.calls.some(call => call.path === '/settings/language')).toBe(false);
@@ -226,27 +221,6 @@ it('saves retro frequency immediately and time on blur/Enter, reverts failed sav
   expect(screen.queryByText('save refused')).toBeNull();
 });
 
-it('groups cache statistics by provider display name, shows empty provider rows and collection start footer', async () => {
-  mountSettings('/settings/execution', {
-    providers: [
-      { id: 'codex', name: 'Codex', connected: true },
-      { id: 'claude', name: 'Claude', connected: true },
-      { id: 'hive', name: 'Hive', connected: false },
-    ],
-  });
-  await screen.findByText('opus');
-  const grid = screen.getByRole('grid', { name: '프롬프트 캐시' });
-  const rows = within(grid).getAllByRole('row').map(row => row.textContent ?? '');
-  expect(rows.some(text => text.includes('Codex'))).toBe(true);
-  expect(rows.some(text => text.includes('Claude'))).toBe(true);
-  expect(rows.some(text => text.includes('Hive'))).toBe(true);
-  expect(within(grid).getAllByText('최근 7일 기록 없음')).toHaveLength(2);
-  expect(within(grid).queryByRole('button', { name: /Codex|Claude|Hive/ })).toBeNull();
-  const note = document.querySelector('#cache-section p.settings-note')!;
-  expect(note.textContent).toContain('집계 시작');
-  expect(note.querySelector('time')?.getAttribute('datetime')).toBe('2026-01-01T00:00:00.000Z');
-});
-
 it('uses profiles=1 on accounts entry and login signals, but not on notify tab or off-screen reads', async () => {
   const user = userEvent.setup(), f = mountSettings('/settings/accounts');
   await screen.findByRole('heading', { name: '판정' });
@@ -277,7 +251,7 @@ it('uses profiles=1 on accounts entry and login signals, but not on notify tab o
 
 it('updates compaction slider display without saving on input, commits integer on change end, keeps value/focus across late reads, and keeps saved integer on other limit saves', async () => {
   const user = userEvent.setup(), f = mountSettings();
-  await screen.findByText('opus');
+  await screen.findByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });
   const slider = screen.getByRole('slider', { name: '압축 시작' }) as HTMLInputElement;
   expect(slider.value).toBe('50');
 
@@ -340,7 +314,7 @@ it('shows default 20m human_wait guidance, preserves unrelated no_progress_windo
     data: initial,
     sections: [{ id: 'limits-probe', tab: 'execution', order: 50, Component: LimitsProbe }],
   });
-  await screen.findByText('opus');
+  await screen.findByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });
   expect(screen.getByTestId('no-progress').textContent).toBe('12');
   const humanWait = screen.getByRole('textbox', { name: '답변 대기 제한 시간' }) as HTMLInputElement;
   const idle = screen.getByRole('textbox', { name: '명령 무출력 한도' }) as HTMLInputElement;
@@ -452,7 +426,7 @@ it('isolates IME composition state per judge/retrieval input and commits on blur
 
 it('cancels conflicted compaction slider on revert and preserves conflict reload on blur across retro, limits, judge, and retrieval', async () => {
   const user = userEvent.setup({ delay: null }), f = mountSettings();
-  await screen.findByText('opus');
+  await screen.findByRole('spinbutton', { name: '최대 병렬작업 허용 설정값' });
 
   // Compaction slider revert cancels conflict without posting.
   const slider = screen.getByRole('slider', { name: '압축 시작' }) as HTMLInputElement;

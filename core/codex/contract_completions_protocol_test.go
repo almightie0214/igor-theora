@@ -22,7 +22,7 @@ func TestCompletionsProtocol(t *testing.T) {
 	}{
 		{"RequestBody", checkCompletionsRequestBody},
 		{"BodyOptions", checkCompletionsBodyOptions},
-		{"RefreshOutputLimit", func(t *testing.T) { checkRefreshOutputLimit(t, completionsBody, "max_tokens") }},
+		{"OutputLimit", func(t *testing.T) { checkOutputLimit(t, completionsBody, "max_tokens") }},
 		{"UnsupportedItems", checkCompletionsUnsupportedItems},
 		{"DecodeStream", checkCompletionsDecodeStream},
 		{"ServedModels", checkCompletionsServedModels},
@@ -367,19 +367,6 @@ func checkCompletionsBrokenRetries(t *testing.T) {
 		}
 		if !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
 			t.Fatalf("waits %v", waits)
-		}
-	})
-	t.Run("refresh partial", func(t *testing.T) {
-		calls := 0
-		client := completionClient(t, func(w http.ResponseWriter, r *http.Request) {
-			calls++
-			w.Header().Set("OpenAI-Model", "partial-header")
-			fmt.Fprint(w, partial)
-		})
-		got, err := client.Complete(context.Background(), Request{Model: "m", Refresh: true})
-		if calls != 1 || !errors.Is(err, ErrStreamBroken) || !reflect.DeepEqual(got.Served, []string{"partial-model"}) ||
-			!reflect.DeepEqual(got.ModelHeaders, map[string][]string{"Openai-Model": {"partial-header"}}) {
-			t.Fatalf("calls %d response %+v error %v", calls, got, err)
 		}
 	})
 	t.Run("retry limit", func(t *testing.T) {

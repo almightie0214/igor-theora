@@ -32,8 +32,8 @@ func TestUsageRows(t *testing.T) {
 		{run, "model_response", `{"Provider":"codex","Model":"m","Account":"acct","Effort":"high","ServiceTier":"fast","Status":"completed",
 		 "Usage":{"Input":100,"CachedInput":40,"Output":5,"Known":{"Input":true,"CachedInput":true,"Output":true}},
 		 "Tried":[{"Provider":"xai","Model":"mx","Account":"x1","Usage":{"Input":20,"Known":{"Input":true}}},{"Provider":"xai","Model":"mx"}],
-		 "Cache":{"Result":"hit_5_60","PrevInput":80,"PrevInputKnown":true,"Kept":true}}`},
-		{run, "model_response", `{"Provider":"claude","Model":"m","Refresh":true,"Usage":{"Input":3,"Output":1,"Known":{"Input":true,"Output":true}}}`},
+		 "Cache":{"Result":"hit_5_60","PrevInput":80,"PrevInputKnown":true}}`},
+		{run, "model_response", `{"Provider":"claude","Model":"m","Usage":{"Input":3,"Output":1,"Known":{"Input":true,"Output":true}}}`},
 		{lane, "note", `{"provider_tried":[{"Provider":"xai","Model":"mx","Account":"x1","Usage":{"Input":9,"Known":{"Input":true}}}]}`},
 		{run, "model_request", `{"Provider":"codex","Model":"m"}`},
 	} {
@@ -53,10 +53,10 @@ func TestUsageRows(t *testing.T) {
 		}
 	}
 	if got, want := usageStored(t, s), strings.Join([]string{
-		`["response",1,1,"G-1","T-1","implement","codex","acct","m","high","fast","completed",100,40,5,null,null,"hit_5_60",1,80,null]`,
+		`["response",1,1,"G-1","T-1","implement","codex","acct","m","high","fast","completed",100,40,5,null,null,"hit_5_60",0,80,null]`,
 		`["tried",1,1,"G-1","T-1","implement","xai","x1","mx",null,null,null,20,null,null,null,null,null,0,null,null]`,
 		`["tried",1,1,"G-1","T-1","implement","xai",null,"mx",null,null,null,null,null,null,null,null,null,0,null,null]`,
-		`["refresh",1,1,"G-1","T-1","implement","claude",null,"m",null,null,null,3,null,1,null,null,null,0,null,null]`,
+		`["response",1,1,"G-1","T-1","implement","claude",null,"m",null,null,null,3,null,1,null,null,null,0,null,null]`,
 		`["tried",2,1,"G-1","T-1","review","xai","x1","mx",null,null,null,9,null,null,null,null,null,0,null,null]`,
 		`["judge",null,null,"G-1","T-1","relevant_files","typesafe",null,"jev",null,null,null,70,null,23,null,null,null,0,null,0.5]`,
 		`["judge",1,1,"-1","-1","memory","codex",null,"chat",null,null,"failed",null,null,null,null,null,null,0,null,null]`,
@@ -118,7 +118,7 @@ func checkChatUsage(t *testing.T) {
 		designError(t, s.AppendEvent(ctx, runs[i], "note", fmt.Sprintf(`{"turn_prior_run":%d}`, runs[i-1]), at), nil)
 	}
 	designError(t, s.AppendEvent(ctx, runs[3], "note", fmt.Sprintf(`{"continued_from":%d}`, runs[4]), at), nil)
-	designError(t, s.AppendEvent(ctx, runs[2], "model_response", `{"Provider":"claude","Model":"refresh","Refresh":true,"Usage":{"CacheWrite5m":3,"CacheWrite1h":4,"Known":{"CacheWrite5m":true,"CacheWrite1h":true}},"Tried":[{"Provider":"codex","Model":"tried"}]}`, at.Add(time.Hour)), nil)
+	designError(t, s.AppendEvent(ctx, runs[2], "model_response", `{"Provider":"claude","Model":"followup","Usage":{"CacheWrite5m":3,"CacheWrite1h":4,"Known":{"CacheWrite5m":true,"CacheWrite1h":true}},"Tried":[{"Provider":"codex","Model":"tried"}]}`, at.Add(time.Hour)), nil)
 	designError(t, s.AddJudgeCall(ctx, JudgeCall{At: at, RunID: runs[0], Provider: "codex", Model: "judge", Status: "failed"}), nil)
 	// An unrelated child owned by this run must not be counted by owner_run.
 	_, err = s.db.Exec(`INSERT INTO usage(at,kind,run_id,owner_run,input,goal_id,task_id,stage) VALUES(?,'judge',?,?,999,'','','')`, timestamp(at), fieldRun(t, s, "design", "", true), runs[2])
@@ -143,7 +143,7 @@ func checkChatUsage(t *testing.T) {
 		t.Fatalf("statements=%d rows=%+v", *statements, rows)
 	}
 	checkChatUsageRows(t, rows)
-	if rows[0].CreatedAt != timestamp(at) || !strings.Contains(rows[0].Models, "claude/refresh") || !strings.Contains(rows[0].Models, "codex/tried") {
+	if rows[0].CreatedAt != timestamp(at) || !strings.Contains(rows[0].Models, "claude/followup") || !strings.Contains(rows[0].Models, "codex/tried") {
 		t.Fatal(rows[0])
 	}
 	checkChatUsagePlan(t, s, chat)

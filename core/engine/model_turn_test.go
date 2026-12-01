@@ -353,11 +353,7 @@ func bubblecaseTurnNonMain(t *testing.T) {
 	for _, request := range []codex.Request{{Refresh: true}, {Instructions: agent.CheckpointInstructions, OutputSchema: json.RawMessage(`{}`)}} {
 		appendRestartEvent(t, f, run, agent.ModelRequest, request, f.clock.Now())
 		resp := codex.Response{Provider: "codex", Model: "c", Refresh: request.Refresh}
-		var recorded any = resp
-		if request.Refresh {
-			recorded = agent.RefreshResponse(resp, f.clock.Now())
-		}
-		appendRestartEvent(t, f, run, agent.ModelResponse, recorded, f.clock.Now())
+		appendRestartEvent(t, f, run, agent.ModelResponse, resp, f.clock.Now())
 	}
 	plan, err := f.e.nextModelTurn(f.ctx, a, source, 0)
 	designOK(t, err)

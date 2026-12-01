@@ -22,7 +22,6 @@ func TestWaitAnswer(t *testing.T) {
 		{"arguments", checkWaitAnswerArguments},
 		{"availability", checkWaitAnswerAvailability},
 		{"errors", checkWaitAnswerErrors},
-		{"cache refresh", checkWaitAnswerRefresh},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -205,25 +204,4 @@ func checkWaitAnswerErrors(t *testing.T) {
 			}
 		})
 	}
-}
-
-func checkWaitAnswerRefresh(t *testing.T) {
-	ctx := loopContext(t)
-	x := &toolRefreshTrial{mode: "delegate", clock: &toolClock{armed: make(chan toolAlarm, 16)}, signal: make(chan string, 16)}
-	s, _ := testSpec(t)
-	s.Clock, s.Sink = x.clock, x.sink
-	s.WaitAnswer = func(ctx context.Context) (bool, string, error) {
-		_, err := x.block(ctx)
-		return false, "", err
-	}
-	s.Provider = designStreamProvider(func(ctx context.Context, req codex.Request) (codex.Response, error) {
-		r, err := x.complete(ctx, req)
-		if !req.Refresh && x.main == 1 {
-			r.Items = []codex.Item{call("wait_answer", `{}`)}
-		}
-		return r, err
-	})
-	r, err := Run(ctx, s)
-	loopEqual(t, err, nil)
-	x.check(t, r)
 }

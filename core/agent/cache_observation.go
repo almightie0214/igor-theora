@@ -28,14 +28,11 @@ const (
 )
 
 type CacheBasis struct {
-	Request        codex.Request
-	At             time.Time
-	Response       codex.Response
-	RespondedAt    time.Time
-	RefreshRequest *codex.Request
-	RefreshTarget  codex.TargetAccount
-	RefreshAt      time.Time
-	Compacted      bool
+	Request     codex.Request
+	At          time.Time
+	Response    codex.Response
+	RespondedAt time.Time
+	Compacted   bool
 }
 
 type cacheRecord struct {
@@ -44,7 +41,6 @@ type cacheRecord struct {
 	TTL            string `json:"TTL"`
 	PrevInput      int    `json:"PrevInput"`
 	PrevInputKnown bool   `json:"PrevInputKnown"`
-	Kept           bool   `json:"Kept,omitempty"`
 }
 
 type responseRecord struct {
@@ -65,16 +61,12 @@ type cacheState struct {
 	inputKnown   bool
 	used         bool
 	compacted    bool
-	refresh      *cacheState
 }
 
 func (prev cacheState) judge(req codex.Request, sent time.Time, resp codex.Response) (cacheRecord, bool) {
 	record := cacheRecord{}
 	if resp.Agent {
 		return record, false
-	}
-	if kept := prev.keptTokens(req, sent, resp); kept > 0 {
-		record.Kept = true
 	}
 	if !prev.used || prev.input < cacheMinInput || prev.ttl != resp.CacheTTL {
 		return record, false
@@ -160,18 +152,9 @@ func toolsKey(tools []codex.ToolSpec) []byte {
 
 func storedResponse(resp codex.Response, record cacheRecord, judged bool) responseRecord {
 	if !judged {
-		return responseRecord{Response: resp, Cache: struct {
-			Kept bool `json:"Kept,omitempty"`
-		}{record.Kept}}
+		return responseRecord{Response: resp, Cache: struct{}{}}
 	}
 	return responseRecord{Response: resp, Cache: record}
-}
-
-func RefreshResponse(resp codex.Response, sent time.Time) any {
-	return struct {
-		responseRecord
-		Sent time.Time
-	}{responseRecord{Response: resp, Cache: struct{}{}}, sent}
 }
 
 func (b *CacheBasis) state() cacheState {
@@ -180,20 +163,5 @@ func (b *CacheBasis) state() cacheState {
 	}
 	state := cacheNext(b.Request, b.At, b.Response)
 	state.compacted = b.Compacted
-	if b.RefreshRequest != nil {
-		refresh := cacheNext(*b.RefreshRequest, b.RefreshAt, codex.Response{})
-		refresh.target = b.RefreshTarget
-		state.refresh = &refresh
-	}
 	return state
-}
-
-func (prev cacheState) keptTokens(req codex.Request, sent time.Time, resp codex.Response) int {
-	ref := prev.refresh
-	if ref == nil || resp.CacheTTL != "5m" || sent.Sub(ref.sent) < 0 || sent.Sub(ref.sent) >= cacheHitGap ||
-		sent.Sub(prev.sent) < cacheHitGap || resp.Target() != ref.target ||
-		req.Instructions != ref.instructions || !bytes.Equal(toolsKey(req.Tools), ref.tools) || ref.kept(req) < len(ref.items) {
-		return 0
-	}
-	return resp.Usage.CachedInput
 }

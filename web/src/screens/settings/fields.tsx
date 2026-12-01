@@ -1,15 +1,21 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Input, Label, TextField, Slider, SliderTrack, SliderThumb, SliderFill, SliderOutput } from 'react-aria-components';
 import { t } from '../../app/language';
-import { Icon, SmallLabelButton } from '../../parts/controls';
+import { Icon, SmallLabelButton, TimeTag } from '../../parts/controls';
+import { useDataSelector } from '../../data';
 import { useSettings } from './contract';
 import { isActiveSave } from './SettingsController';
 import type { SaveSpec } from './types';
 
-export function TranslatedSlot({ text, children }: { text: string; children: ReactNode }) {
-  const index = text.indexOf('\u0000');
-  return index < 0 ? <>{text}</> : <>{text.slice(0, index)}{children}{text.slice(index + 1)}</>;
+export function SettingsTime({ at }: { at?: string | null }) {
+  const visible = useDataSelector(state => state.visible), [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!visible) return;
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, [visible]);
+  return <TimeTag at={at ?? undefined} now={now} />;
 }
 export function SaveState({ id }: { id: string }) {
   const { controller, snapshot } = useSettings(), entry = snapshot.saves.get(id);

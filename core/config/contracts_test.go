@@ -37,8 +37,6 @@ func TestConfigParsing(t *testing.T) {
 		{"SaveJudgeRejected", checkJudgeSaveRejected},
 		{"SaveJudgeCap", checkJudgeCapSave},
 		{"SaveJudgeCapRejected", checkJudgeCapRejected},
-		{"CacheDefault", checkConfigCacheDefault},
-		{"CacheChatMinutes", checkConfigCacheChatMinutes},
 		{"SharedSettings", checkConfigSharedSettings},
 		{"SharedSettingsKeyCase", checkConfigSharedSettingsKeyCase},
 		{"SharedSettingsDuplicates", checkConfigSharedSettingsDuplicates},
@@ -324,8 +322,6 @@ func TestConfigWrites(t *testing.T) {
 				}
 			}
 		}},
-		{"SaveChatMinutesKeepsOtherKeys", checkSaveChatMinutesKeepsOtherKeys},
-		{"SaveChatMinutesValues", checkSaveChatMinutesValues},
 		{"SaveRetro", checkSaveRetro},
 		{"ShownModelsConfig", checkShownModelsConfig},
 		{"AssistantSave", checkAssistantSave},
@@ -751,46 +747,6 @@ func checkLimitsRaw(t *testing.T, original, data []byte) {
 	}
 }
 
-func checkSaveChatMinutesKeepsOtherKeys(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "theora.json")
-	original := []byte(`{
- "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
- "limits": { "max_parallel_tasks":2 },
- "tools": { "run_idle_timeout": "19m" },
- "cache": { "chat_minutes":20 }
-}`)
-	if err := os.WriteFile(path, original, 0600); err != nil {
-		t.Fatal(err)
-	}
-	old := filepath.Join(filepath.Dir(path), "old.json")
-	if err := os.Link(path, old); err != nil {
-		t.Fatal(err)
-	}
-	if err := SaveChatMinutes(path, 12, nil); err != nil {
-		t.Fatal(err)
-	}
-	data := assistantData(t, path)
-	before, after := rawFields(t, original), rawFields(t, data)
-	for _, key := range []string{"roles", "limits", "tools"} {
-		if string(before[key]) != string(after[key]) {
-			t.Fatalf("%s raw content changed: %s", key, data)
-		}
-	}
-	cfg, err := Parse(path, assistantData(t, path))
-	if err != nil || cfg.Cache.ChatMinutes != 12 {
-		t.Fatal(cfg.Cache, err)
-	}
-	prior, err := os.ReadFile(old)
-	if err != nil || string(prior) != string(original) {
-		t.Fatalf("non-atomic replacement: %s %v", prior, err)
-	}
-	cache := rawFields(t, after["cache"])
-	if len(cache) != 1 || string(cache["chat_minutes"]) != "12" {
-		t.Fatalf("cache save did not drop unknown keys: %s", after["cache"])
-	}
-}
-
 func rawFields(t *testing.T, data []byte) map[string]json.RawMessage {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
@@ -799,74 +755,13 @@ func rawFields(t *testing.T, data []byte) map[string]json.RawMessage {
 	return fields
 }
 
-func checkSaveChatMinutesValues(t *testing.T) {
-	t.Parallel()
-	original := []byte(`{"roles":{"implementer":{"provider":"codex","model":"custom","effort":"high"}}}`)
-	for _, minutes := range []int{1, 60, 0, 61} {
-		path := filepath.Join(t.TempDir(), "theora.json")
-		if err := os.WriteFile(path, original, 0600); err != nil {
-			t.Fatal(err)
-		}
-		err := SaveChatMinutes(path, minutes, nil)
-		if minutes == 1 || minutes == 60 {
-			if err != nil {
-				t.Fatal(err)
-			}
-			cfg, err := Parse(path, assistantData(t, path))
-			if err != nil || cfg.Cache.ChatMinutes != minutes {
-				t.Fatal(cfg.Cache, err)
-			}
-			continue
-		}
-		if err == nil {
-			t.Fatalf("accepted chat_minutes %d", minutes)
-		}
-		if data, err := os.ReadFile(path); err != nil || string(data) != string(original) {
-			t.Fatalf("rejected %d changed the file: %s %v", minutes, data, err)
-		}
-	}
-}
-
-func checkConfigCacheChatMinutes(t *testing.T) {
+func TestRemovedCacheSettingsIgnored(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theora.json")
-	for _, tc := range []struct {
-		value string
-		want  int
-	}{
-		{"1", 1}, {"20", 20}, {"60", 60},
-		{"0", 0}, {"61", 0}, {"1.5", 0}, {`"20"`, 0}, {"null", 0},
-	} {
-		t.Run(tc.value, func(t *testing.T) {
-			cfg, err := Parse(path, []byte(`{"cache":{"chat_minutes":`+tc.value+`}}`))
-			if tc.want == 0 {
-				if err == nil {
-					t.Fatalf("accepted chat_minutes=%s", tc.value)
-				}
-				return
-			}
-			if err != nil || cfg.Cache.ChatMinutes != tc.want {
-				t.Fatalf("chat_minutes=%s: cache=%+v error=%v", tc.value, cfg.Cache, err)
-			}
-		})
+	cfg, err := Parse(path, []byte(`{"cache":{"chat_minutes":20}}`))
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func checkConfigCacheDefault(t *testing.T) {
-	shared := configHome(t)
-	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
-	writeSettingsFile(t, path, `{}`)
-	for _, tc := range []struct {
-		data    string
-		minutes int
-	}{
-		{`{}`, 10},
-		{`{"cache":{}}`, 10},
-		{`{"cache":{"chat_minutes":20}}`, 20},
-	} {
-		writeSettingsFile(t, shared, tc.data)
-		cfg, err := Load(path)
-		if err != nil || cfg.Cache.ChatMinutes != tc.minutes {
-			t.Fatalf("%s: cache=%+v err=%v", tc.data, cfg.Cache, err)
-		}
+	if !reflect.DeepEqual(cfg.Ignored.Home, []string{"cache"}) {
+		t.Fatalf("removed cache settings not reported: %+v", cfg.Ignored)
 	}
 }

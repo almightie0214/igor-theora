@@ -13,7 +13,7 @@ import (
 
 func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 	testHome(t)
-	dir, _, c, h := cacheConsole(t)
+	dir, _, c, h := writeConsoleWake(t, "127.0.0.1:1234")
 	path := settingsFileIn("theora.json")
 	original := `{"roles": {"implementer": {"provider":"codex","model":"custom","effort":"high"}}, "limits": {"no_progress_window": 7}, "tools": {"run_idle_timeout": "45m"}}`
 	if settings, err := consoleSettings(dir); err != nil || settings["tools"].(config.Tools).RunIdleTimeout != config.Duration(30*time.Minute) || settings["limits"].(consoleRow)["human_wait"] != config.Duration(20*time.Minute) {
@@ -131,12 +131,12 @@ func limitsSaveRejections(t *testing.T, h http.Handler, path, original string, w
 }
 
 func limitsSaveFailure(t *testing.T, h http.Handler, path string, wakes *int) {
-	writeTestFile(t, path, `{"cache":{"chat_minutes":0}}`)
+	writeTestFile(t, path, `{"limits":{"no_progress_window":0}}`)
 	if r := consolePost(h, "/settings/limits", `{"human_wait":"20m","max_parallel_tasks":2,"compaction_percent":50,"run_idle_timeout":"30m"}`); r.Code != 500 {
 		t.Fatal(r.Code, r.Body)
 	}
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != `{"cache":{"chat_minutes":0}}` {
+	if err != nil || string(data) != `{"limits":{"no_progress_window":0}}` {
 		t.Fatal("failed validation published file", string(data), err)
 	}
 	if err := os.Remove(path); err != nil {

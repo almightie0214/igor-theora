@@ -89,7 +89,6 @@ func marshalRequestRefs(fields map[string]json.RawMessage, keep int, added []any
 
 // Keep a request snapshot so conversation mutations cannot change the comparison basis.
 type requestLog struct {
-	events    []EventRecord // Used by refreshSpend to enforce the cache refresh cost cap.
 	previous  *codex.Request
 	responses int
 	refs      map[string]any
@@ -97,38 +96,35 @@ type requestLog struct {
 }
 
 func (log *requestLog) record(kind string, data json.RawMessage) error {
-	if kind != ModelRequest && kind != ModelResponse && kind != ToolResult {
+	if kind != ModelResponse && kind != ToolResult {
 		return nil
 	}
-	if kind == ModelResponse || kind == ToolResult {
-		items, err := EventItems(EventRecord{Kind: kind, Payload: string(data)})
-		if err != nil {
-			return err
+	items, err := EventItems(EventRecord{Kind: kind, Payload: string(data)})
+	if err != nil {
+		return err
+	}
+	if kind == ModelResponse {
+		if log.refs == nil {
+			log.refs = make(map[string]any)
 		}
-		if kind == ModelResponse {
-			if log.refs == nil {
-				log.refs = make(map[string]any)
+		for i, item := range items {
+			raw, err := json.Marshal(item)
+			if err != nil {
+				return err
 			}
-			for i, item := range items {
-				raw, err := json.Marshal(item)
-				if err != nil {
-					return err
-				}
-				if log.refs[string(raw)] == nil {
-					log.refs[string(raw)] = map[string]int{"response": log.responses, "index": i}
-				}
+			if log.refs[string(raw)] == nil {
+				log.refs[string(raw)] = map[string]int{"response": log.responses, "index": i}
 			}
-			log.responses++
-		} else {
-			if log.outputs == nil {
-				log.outputs = make(map[string]codex.Item)
-			}
-			for _, item := range items {
-				log.outputs[item.CallID] = item
-			}
+		}
+		log.responses++
+	} else {
+		if log.outputs == nil {
+			log.outputs = make(map[string]codex.Item)
+		}
+		for _, item := range items {
+			log.outputs[item.CallID] = item
 		}
 	}
-	log.events = append(log.events, EventRecord{Kind: kind, Payload: string(data)})
 	return nil
 }
 

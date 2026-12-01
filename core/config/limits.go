@@ -47,13 +47,6 @@ func validateCompactionPercent(percent int) error {
 	return nil
 }
 
-func SaveChatMinutes(path string, minutes int, revision *string) error {
-	if err := (Cache{ChatMinutes: minutes}).validate(); err != nil {
-		return err
-	}
-	return saveKeys(path, map[string]map[string]json.RawMessage{"cache": {"chat_minutes": json.RawMessage(fmt.Sprint(minutes))}}, revision)
-}
-
 func saveKeys(path string, changes map[string]map[string]json.RawMessage, revision *string) error {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()

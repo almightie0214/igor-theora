@@ -24,7 +24,6 @@ export type SettingsData = {
   revision: string;
   limits?: Values;
   tools?: Values;
-  cache?: Values;
   judge?: {
     mode?: string; provider?: string; model?: string; url?: string;
     enabled?: boolean; ready?: boolean; key?: boolean; google_key?: boolean;

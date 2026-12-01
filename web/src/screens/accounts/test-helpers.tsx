@@ -92,7 +92,6 @@ export async function fixture(data = initial()) {
     }
     if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }] });
     if (path === '/api/settings/models') return Response.json({});
-    if (path === '/api/settings/cache') return Response.json({ rows: [] });
     if (method === 'GET') return settingsReply(path);
     started.resolve();
     if (state.post) return state.post;

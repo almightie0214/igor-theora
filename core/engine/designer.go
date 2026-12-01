@@ -173,7 +173,6 @@ func (e *Engine) runDesignWork(ctx context.Context, a *attemptState, turn store.
 	if turn.Kind == "review" {
 		return e.runDesignReview(ctx, a, turn)
 	}
-	e.stopChatCache(turn.ChatID)
 	if turn.Kind == "compact" {
 		return e.runChatCompact(ctx, a, turn)
 	}

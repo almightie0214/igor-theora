@@ -73,9 +73,6 @@ var cliDrivers = map[string]cliDriver{
 }
 
 func (c *CLIClient) Complete(ctx context.Context, req Request) (resp Response, err error) {
-	if req.Refresh {
-		return Response{}, ErrRefreshSkipped
-	}
 	driver, ok := cliDrivers[c.Provider]
 	if !ok {
 		return Response{}, cliUnavailable(c.Provider, "unknown CLI provider")

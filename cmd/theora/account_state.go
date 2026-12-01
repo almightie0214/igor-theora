@@ -159,7 +159,7 @@ func (p *fileProvider) accountRequest(account string, req codex.Request) codex.R
 	cache, found := p.state.CacheKeys[key]
 	cache = accountCacheFromRecord(cache)
 	// A compaction delta fills OutputSchema, the same rule as agent.CheckpointRequest.
-	if len(req.OutputSchema) == 0 && !req.Refresh {
+	if len(req.OutputSchema) == 0 {
 		previous, known := cache.Accounts[req.Provider]
 		changed := (known && previous != account) || (!known && requestHasReasoning(req.Items, req.Provider))
 		if changed && !slices.Contains(cache.SwitchedProviders, req.Provider) {

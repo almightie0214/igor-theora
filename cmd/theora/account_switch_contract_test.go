@@ -363,13 +363,13 @@ func failureRequestModes(code, state string, stream bool) []string {
 	if state != "exhausted" {
 		return modes
 	}
-	modes = append(modes, "judge", "refresh")
+	modes = append(modes, "judge")
 	if code == "insufficient_quota" {
 		kind := "empty hook"
 		if stream {
 			kind = "empty stream"
 		}
-		for _, mode := range []string{"role", "judge", "refresh"} {
+		for _, mode := range []string{"role", "judge"} {
 			modes = append(modes, kind+" "+mode)
 		}
 	}
@@ -414,7 +414,7 @@ func checkAccountFailureCause(t *testing.T, code, state string, status int, stre
 	}
 	ctx, req := failureCauseRequest(t, p, mode)
 	resp, err := p.Complete(ctx, req)
-	if strings.HasSuffix(mode, "judge") || req.Refresh {
+	if strings.HasSuffix(mode, "judge") {
 		if accountOutcome(resp, err, p.now()).State != "exhausted" {
 			t.Fatal("special request lost credit failure", resp, err)
 		}
@@ -448,10 +448,6 @@ func failureCauseRequest(t *testing.T, p *fileProvider, mode string) (context.Co
 	req.Provider = "codex"
 	if strings.HasSuffix(mode, "judge") {
 		ctx = context.WithValue(ctx, judgeRequestKey{}, true)
-	}
-	if strings.HasSuffix(mode, "refresh") {
-		req.Refresh = true
-		p.state.CacheKeys[req.CacheKey] = accountCache{Account: "codex", Model: req.Model, At: p.now()}
 	}
 	return ctx, req
 }

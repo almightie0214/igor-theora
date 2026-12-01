@@ -11,15 +11,14 @@ import type { SettingsSection } from './contract';
 import { QuotaRefresh, SettingsProvider } from './SettingsProvider';
 import { settingsMenus } from './types';
 import type { SettingsTab } from './types';
-import { LimitsSection, CacheSection } from './ExecutionSections';
+import { LimitsSection } from './ExecutionSections';
 import { JudgeSection, RetrievalSection } from './RankingSections';
 import { RetroSection } from './RetroSection';
-import { SettingsTime } from './CacheReport';
+import { SettingsTime } from './fields';
 import './settings.css';
 
 const builtIn: readonly SettingsSection[] = [
   { id: 'limits', tab: 'execution', order: 10, Component: LimitsSection },
-  { id: 'cache', tab: 'execution', order: 20, Component: CacheSection },
   { id: 'judge', tab: 'accounts', order: 20, Component: JudgeSection },
   { id: 'retrieval', tab: 'accounts', order: 30, Component: RetrievalSection },
   { id: 'retro', tab: 'notify', order: 20, Component: RetroSection },

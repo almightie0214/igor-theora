@@ -4,8 +4,7 @@ import { SmallLabelButton } from '../../parts/controls';
 import { Callout, SelectionList } from '../../parts/surfaces';
 import { statusName } from '../../shell/names';
 import { useSettings, useSettingsForm } from './contract';
-import { RawField, SaveState, Section, useCommitHandlers } from './fields';
-import { SettingsTime } from './CacheReport';
+import { RawField, SaveState, Section, SettingsTime, useCommitHandlers } from './fields';
 import { isActiveSave, message } from './SettingsController';
 import type { SettingsData } from './types';
 

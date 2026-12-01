@@ -51,7 +51,7 @@ const insertEventUsageSQL = usageOwnerCTE + `,
  )
 INSERT INTO usage(at,kind,run_id,owner_run,goal_id,task_id,stage,provider,account,model,effort,tier,status,input,cached_input,
  output,cache_write_5m,cache_write_1h,cache_result,cache_kept,prev_input,estimated_usd)
-SELECT ?2,CASE WHEN position>0 THEN 'tried' WHEN json_extract(body,'$.Refresh') THEN 'refresh' ELSE 'response' END,
+SELECT ?2,CASE WHEN position>0 THEN 'tried' ELSE 'response' END,
  NULLIF(?1,0),owner.id,owner.goal_id,owner.task_id,owner.stage,
  NULLIF(json_extract(body,'$.Provider'),''),NULLIF(json_extract(body,'$.Account'),''),NULLIF(json_extract(body,'$.Model'),''),
  NULLIF(json_extract(body,'$.Effort'),''),NULLIF(json_extract(body,'$.ServiceTier'),''),NULLIF(json_extract(body,'$.Status'),''),
@@ -60,7 +60,7 @@ SELECT ?2,CASE WHEN position>0 THEN 'tried' WHEN json_extract(body,'$.Refresh') 
  CASE WHEN json_extract(body,'$.Usage.Known.Output') THEN json_extract(body,'$.Usage.Output') END,
  CASE WHEN json_extract(body,'$.Usage.Known.CacheWrite5m') THEN json_extract(body,'$.Usage.CacheWrite5m') END,
  CASE WHEN json_extract(body,'$.Usage.Known.CacheWrite1h') THEN json_extract(body,'$.Usage.CacheWrite1h') END,
- NULLIF(json_extract(body,'$.Cache.Result'),''),CASE WHEN json_extract(body,'$.Cache.Kept') THEN 1 ELSE 0 END,
+ NULLIF(json_extract(body,'$.Cache.Result'),''),0,
  CASE WHEN json_extract(body,'$.Cache.PrevInputKnown') THEN json_extract(body,'$.Cache.PrevInput') END,NULL
 FROM bodies LEFT JOIN owner ON 1`
 

@@ -170,9 +170,7 @@ type Engine struct {
 	chatStopping          bool // guarded by chatMu
 	designers             map[int64]*backgroundJob
 	chatWaits             map[int64]*chatWait // completed provider waits, guarded by chatMu
-	chatCacheMu           sync.Mutex          // joins from chat jobs must not take the tick mutex
-	chatCaches            map[int64]*chatCacheWorker
-	answerMu              sync.Mutex // input wake broadcasting, independent of scheduler consumption
+	answerMu              sync.Mutex          // input wake broadcasting, independent of scheduler consumption
 	answerChanged         chan struct{}
 	retro                 *backgroundJob
 	check                 *backgroundJob
@@ -272,9 +270,6 @@ func New(deps Deps) *Engine {
 	if deps.ProjectKey != "" && deps.Provider != nil {
 		deps.Provider = projectProvider{deps.Provider, deps.ProjectKey}
 	}
-	if deps.ChatKeepMinutes == nil {
-		deps.ChatKeepMinutes = func() int { return 10 }
-	}
 	if deps.Gate == nil {
 		deps.Gate = CommandGate{}
 	}
@@ -294,7 +289,7 @@ func New(deps Deps) *Engine {
 		state: runState{HostState: HostState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}}
 }
 
-// Prefix only at the provider boundary so child runs and cache refreshes use the same namespace.
+// Prefix only at the provider boundary so child runs use the same namespace.
 type projectProvider struct {
 	provider agent.Provider
 	key      string

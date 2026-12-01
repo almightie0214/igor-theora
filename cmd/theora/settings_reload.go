@@ -19,21 +19,20 @@ import (
 
 // The host calls reload serially; consumers each track the returned version (§15.5).
 type settingsReader struct {
-	path        string
-	last        string
-	providers   map[string]bool
-	current     engine.Settings
-	version     uint64
-	shared      []byte
-	logger      *slog.Logger
-	client      func(context.Context, string) (*codex.Client, error)
-	cacheMu     sync.Mutex
-	chatMinutes int
-	judge       *config.Judge
-	retrieval   *config.Retrieval
-	ignored     ignoredKeyLog
-	afterRead   func() // test hook: a save between reading and parsing
-	catalogs    map[string]catalogResult
+	path      string
+	last      string
+	providers map[string]bool
+	current   engine.Settings
+	version   uint64
+	shared    []byte
+	logger    *slog.Logger
+	client    func(context.Context, string) (*codex.Client, error)
+	cacheMu   sync.Mutex
+	judge     *config.Judge
+	retrieval *config.Retrieval
+	ignored   ignoredKeyLog
+	afterRead func() // test hook: a save between reading and parsing
+	catalogs  map[string]catalogResult
 }
 
 type catalogResult struct {
@@ -91,13 +90,7 @@ func (l *ignoredKeyLog) note(file string, data []byte, keys []string) {
 }
 
 func newSettingsReader(logger *slog.Logger, client func(context.Context, string) (*codex.Client, error)) *settingsReader {
-	return &settingsReader{path: settingsPath(), logger: logger, client: client, chatMinutes: 10, ignored: ignoredKeyLog{logger: logger}}
-}
-
-func (r *settingsReader) chatKeepMinutes() int {
-	r.cacheMu.Lock()
-	defer r.cacheMu.Unlock()
-	return r.chatMinutes
+	return &settingsReader{path: settingsPath(), logger: logger, client: client, ignored: ignoredKeyLog{logger: logger}}
 }
 
 func (r *settingsReader) judgeSettings() *config.Judge {
@@ -144,7 +137,6 @@ func (r *settingsReader) reload(ctx context.Context) (engine.Settings, uint64, e
 	r.current = engine.Settings{Roles: roles, Retro: cfg.Retro, Limits: engineLimits(cfg), RunIdleTimeout: time.Duration(cfg.Tools.RunIdleTimeout)}
 	r.shared = shared
 	r.cacheMu.Lock()
-	r.chatMinutes = cfg.Cache.ChatMinutes
 	r.judge = judgeSettings(cfg.Judge)
 	r.retrieval = retrievalSettings(cfg.Retrieval)
 	r.cacheMu.Unlock()

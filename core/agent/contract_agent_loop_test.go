@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/gate"
 )
 
 func TestAgentLoop(t *testing.T) {
@@ -33,8 +32,6 @@ func TestAgentLoop(t *testing.T) {
 		{"lane summary bounds", checkLaneSummaryBounds},
 		{"cache records", checkCacheRecord},
 		{"batch result counts", checkBatchResultCounts},
-		{"tool refresh", checkToolRefresh},
-		{"stream refresh", checkStreamRefresh},
 		{"continuation frame", checkContinuationFrame},
 		{"resume tail", checkResumeTail},
 		{"changed reads", checkChangedReads},
@@ -286,9 +283,6 @@ func checkCacheRecord(t *testing.T) {
 		base := codex.Request{Instructions: "contract", Tools: []codex.ToolSpec{{Name: "read_file"}}, Items: []codex.Item{packet, answer}}
 		at := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
 		prev := cacheNext(base, at, codex.Response{Provider: "claude", Model: "m", Account: "a", CacheTTL: "1h", Usage: codex.Usage{Input: 5000}})
-		ref := prev
-		ref.sent = at.Add(9 * time.Minute)
-		prev.refresh = &ref
 		// Identical items isolate instruction and tool changes as prefix-break causes.
 		for _, changed := range []codex.Request{
 			{Instructions: "amended", Tools: base.Tools, Items: base.Items},
@@ -297,7 +291,6 @@ func checkCacheRecord(t *testing.T) {
 		} {
 			record, judged := prev.judge(changed, at.Add(time.Minute), codex.Response{Provider: "claude", Model: "m", Account: "a", CacheTTL: "1h"})
 			loopEqual(t, []any{judged, record.Result}, []any{true, "prefix"})
-			loopEqual(t, prev.keptTokens(changed, at.Add(10*time.Minute), codex.Response{Provider: "claude", Model: "m", Account: "a", CacheTTL: "5m", Usage: codex.Usage{CachedInput: 5000}}), 0)
 		}
 		appended := codex.Request{Instructions: base.Instructions, Tools: base.Tools, Items: append(append([]codex.Item(nil), base.Items...), codex.Item{Kind: "function_call_output", CallID: "x", Output: "out"})}
 		loopEqual(t, prev.kept(appended), len(base.Items))
@@ -311,28 +304,31 @@ func checkCacheRecord(t *testing.T) {
 func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 	s, _ := compactionSpec(t, 500000, 700000)
 	s.Prior.CharsPerToken = 0
-	x := &toolRefreshTrial{mode: "delegate", clock: &toolClock{armed: make(chan toolAlarm, 16)}, signal: make(chan string, 16)}
-	s.Clock, s.Sink = x.clock, x.sink
+	clock := &toolClock{armed: make(chan toolAlarm, 16)}
+	var events []EventRecord
+	s.Clock = clock
+	s.Sink = func(kind string, payload json.RawMessage) error {
+		events = append(events, EventRecord{Kind: kind, Payload: string(payload)})
+		return nil
+	}
 	s.Delegate = func(ctx context.Context, _ []Lane) (string, error) {
-		_, err := x.block(ctx)
-		return strings.Repeat("x", 20000), err
+		clock.advance(4*time.Minute + 10*time.Second)
+		return strings.Repeat("x", 20000), nil
 	}
 	tail, prevInput := -1, 0
 	s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
 		var r codex.Response
 		switch {
-		case req.Refresh:
-			return x.complete(ctx, req)
 		case CheckpointRequest(req):
 			r = deltaResponse(`{"notes":["summary"]}`)
 			r.CacheTTL, r.Usage = "1h", codex.Usage{Input: 5000, CachedInput: 5000}
-			x.clock.advance(10 * time.Minute)
+			clock.advance(10 * time.Minute)
 		case tail < 0:
 			tail = 0
 			r = response(codex.Item{Kind: "message", Role: "assistant", Text: strings.Repeat("a", 289000)}, call("delegate", `{"lanes":[{"paths":["a"],"brief":"change"}]}`))
 			r.CacheTTL, r.Usage = "1h", codex.Usage{Input: requestChars(req) / 4}
 			r.Usage.CachedInput, prevInput = r.Usage.Input, r.Usage.Input
-			x.clock.advance(30 * time.Second)
+			clock.advance(30 * time.Second)
 		case tail == 0:
 			tail = 1
 			return codex.Response{}, &codex.ErrWindowTooSmall{Provider: "claude", Model: "small", ContextTokens: 600000}
@@ -345,9 +341,8 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 	})
 	_, err := Run(ctx, s)
 	loopEqual(t, err, nil)
-	loopEqual(t, x.refresh, 1)
 	judged := []*cacheRecord{}
-	for _, event := range x.events {
+	for _, event := range events {
 		if event.Kind != ModelResponse {
 			continue
 		}
@@ -355,7 +350,7 @@ func checkCacheAcrossCompaction(t *testing.T, ctx context.Context) {
 		loopEqual(t, json.Unmarshal([]byte(event.Payload), &value), nil)
 		judged = append(judged, value.Cache)
 	}
-	want := []*cacheRecord{{}, {}, nil, {Result: "compaction", GapSeconds: 880, TTL: "1h", PrevInput: prevInput}}
+	want := []*cacheRecord{{}, nil, {Result: "compaction", GapSeconds: 880, TTL: "1h", PrevInput: prevInput}}
 	loopEqual(t, judged, want)
 }
 
@@ -566,362 +561,6 @@ func (c *toolClock) next(ctx context.Context) (toolAlarm, error) {
 		return a, nil
 	case <-ctx.Done():
 		return toolAlarm{}, ctx.Err()
-	}
-}
-
-type toolRefreshTrial struct {
-	mode, role    string
-	sent          []time.Time
-	recorded      []time.Time
-	note          chan struct{}
-	clock         *toolClock
-	events        []EventRecord
-	requests      []codex.Request
-	main, refresh int
-	signal        chan string
-	stopped       chan struct{}
-	cancel        context.CancelFunc
-	sinkErr       error
-}
-
-func checkToolRefresh(t *testing.T) {
-	for _, mode := range []string{"cost cap", "rewrite cap", "empty usage cap", "delegate", "submit join", "error", "failed", "skipped", "tool error", "inflight", "parent cancel", "ttl codex", "changed account", "empty ttl claude", "designer", "kept six minutes", "expired refresh", "empty next ttl", "one hour ttl", "model_request sink", "model_response sink", "note sink"} {
-		t.Run(mode, func(t *testing.T) {
-			if mode == "designer" {
-				checkBufferedToolRefresh(t)
-				return
-			}
-			ctx := loopContext(t)
-			ctx, stop := context.WithCancel(ctx)
-			defer stop()
-			x := &toolRefreshTrial{mode: mode, clock: &toolClock{armed: make(chan toolAlarm, 16)}, signal: make(chan string, 16), stopped: make(chan struct{}), cancel: stop, sinkErr: errors.New("refresh sink failed")}
-			s, _ := testSpec(t)
-			s.Clock, s.Provider, s.Sink = x.clock, designStreamProvider(x.complete), x.sink
-			s.ProviderName, s.Model, s.Effort, s.ServiceTier = map[bool]string{true: "claude", false: "codex"}[mode == "ttl codex"], "configured", "high", "priority"
-			s.RunID, s.CacheKey, s.Fallback = "run", "cache", []codex.Target{{Provider: "codex", Model: "fallback"}}
-			s.Delegate = func(ctx context.Context, _ []Lane) (string, error) { return x.block(ctx) }
-			joined := false
-			s.Join = func(ctx context.Context) (string, error) {
-				if joined || !strings.HasSuffix(mode, "join") {
-					return "", nil
-				}
-				joined = true
-				return x.block(ctx)
-			}
-			s.RunAllow = [][]string{{"go"}}
-			s.executor = &scriptedExecutor{run: func(ctx context.Context, _ string, _ []string, _ gate.Options) (gate.CommandResult, error) {
-				out, err := x.block(ctx)
-				return gate.CommandResult{Stdout: []byte(out)}, err
-			}}
-			r, err := Run(ctx, s)
-			if strings.HasSuffix(mode, " sink") {
-				assertFailure(t, err, "internal_error")
-				if !errors.Is(err, x.sinkErr) || x.main != 1 || r.Kind != "" {
-					t.Fatalf("kind=%s main=%d err=%v", r.Kind, x.main, err)
-				}
-				x.checkRequests(t)
-				return
-			}
-			if failure := map[string]string{"tool error": "internal_error", "parent cancel": "interrupted"}[mode]; failure != "" {
-				assertFailure(t, err, failure)
-			} else if err != nil || r.Kind != "submit" {
-				t.Fatalf("kind=%s err=%v", r.Kind, err)
-			}
-			x.check(t, r)
-		})
-	}
-}
-
-func (x *toolRefreshTrial) complete(ctx context.Context, req codex.Request) (codex.Response, error) {
-	req.Items = append([]codex.Item(nil), req.Items...)
-	req.Observer = nil
-	x.requests = append(x.requests, req)
-	if req.Refresh {
-		x.refresh++
-		if x.role != "" {
-			x.sent = append(x.sent, x.clock.Now())
-			defer func() { x.signal <- "provider" }()
-		}
-		if x.mode == "note" && x.refresh == 2 {
-			x.signal <- "started"
-			select {
-			case <-x.note:
-			case <-ctx.Done():
-				return codex.Response{}, ctx.Err()
-			}
-		}
-		if x.canceling() && (x.role == "" || x.refresh == 2) {
-			x.signal <- "started"
-			<-ctx.Done()
-			close(x.stopped)
-			return codex.Response{}, ctx.Err()
-		}
-		switch x.mode {
-		case "error", "note sink":
-			return codex.Response{}, errors.New("refresh unavailable")
-		case "skipped":
-			return codex.Response{}, codex.ErrRefreshSkipped
-		}
-		x.clock.advance(10 * time.Second)
-		r := codex.Response{Status: "incomplete", Provider: req.Provider, Model: "actual", Account: "account", Usage: codex.Usage{Input: 5000, Output: 7, CachedInput: 4995, CacheWrite5m: 2, CacheWrite1h: 3}, Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "discard refresh"}}, Tried: []codex.Tried{{Usage: codex.Usage{Input: 999999}}}}
-		switch x.mode {
-		case "failed":
-			r.Status, r.Error = "failed", "refresh refused"
-		case "rewrite cap":
-			r.Usage.CachedInput, r.Usage.CacheWrite5m, r.Usage.CacheWrite1h = 0, 5000, 0
-		case "empty usage cap":
-			r.Usage = codex.Usage{}
-		}
-		return r, nil
-	}
-	return x.mainResponse(), nil
-}
-
-func (x *toolRefreshTrial) mainResponse() codex.Response {
-	x.main++
-	r := response(call("list_dir", `{"path":"."}`))
-	if x.main == 1 {
-		r = response(call("delegate", `{"lanes":[{"paths":["a"],"brief":"change"}]}`))
-		switch x.mode {
-		case "cost cap", "ttl codex", "empty ttl claude":
-			r = response(call("run", `{"argv":["go","test","-run","^TestX$"]}`))
-		case "submit join":
-			r = response(roleEnd("implementer"))
-		}
-	} else if x.main == 3 {
-		r = response(roleEnd("implementer"))
-	}
-	if x.role != "" {
-		r = response(call("run", `{"argv":["go","test","-run","^TestX$"]}`))
-		if x.role == "reviewer" {
-			r = response(call("read_output", `{"call_id":"waiting"}`))
-		}
-		if x.main > 1 {
-			r = response(roleEnd(x.role))
-		}
-	}
-	r.Provider, r.Model, r.Account = "claude", "actual", "account"
-	if strings.Contains(x.mode, "codex") {
-		r.Provider = "codex"
-	}
-	if x.mode == "changed account" && x.main > 1 {
-		r.Account = "changed"
-	}
-	r.Effort, r.ServiceTier, r.CacheTTL = "low", "auto", "5m"
-	if x.mode == "empty ttl claude" || x.mode == "empty next ttl" && x.main > 1 {
-		r.CacheTTL = ""
-	}
-	if x.mode == "one hour ttl" {
-		r.CacheTTL = "1h"
-	}
-	r.Usage = codex.Usage{Input: 5000, CachedInput: 4999, Output: 1}
-	x.clock.advance(30 * time.Second)
-	return r
-}
-
-func (x *toolRefreshTrial) sink(kind string, data json.RawMessage) error {
-	if x.mode == kind+" sink" && (strings.Contains(string(data), `"Refresh":true`) || strings.Contains(string(data), "cache_refresh_error")) {
-		x.signal <- "sink"
-		return x.sinkErr
-	}
-	x.events = append(x.events, EventRecord{Kind: kind, Payload: string(data)})
-	if kind == ModelResponse && strings.Contains(string(data), `"Refresh":true`) {
-		x.recorded = append(x.recorded, x.clock.Now())
-		x.signal <- "response"
-	}
-	if kind == Note && strings.Contains(string(data), "cache") {
-		x.signal <- "note"
-	}
-	if kind == ToolResult && x.main == 1 {
-		switch x.mode {
-		case "kept six minutes", "empty next ttl", "one hour ttl":
-			x.clock.advance(6*time.Minute - x.clock.Now().Sub(time.Time{}))
-		case "expired refresh":
-			x.clock.advance(10*time.Minute - x.clock.Now().Sub(time.Time{}))
-		}
-	}
-	if kind == ToolResult && x.canceling() {
-		select {
-		case <-x.stopped:
-		default:
-			return errors.New("tool result recorded before refresh joined")
-		}
-	}
-	return nil
-}
-
-func (x *toolRefreshTrial) block(ctx context.Context) (string, error) {
-	if x.mode == "empty ttl claude" {
-		x.clock.advance(10 * time.Minute)
-		return "tool done", nil
-	}
-	rounds := map[string]int{"cost cap": 12, "rewrite cap": 2, "empty usage cap": 2}[x.mode]
-	if rounds == 0 {
-		rounds = 1
-	}
-	for range rounds {
-		if err := x.tick(ctx); err != nil {
-			return "", err
-		}
-		if x.canceling() {
-			if x.mode == "parent cancel" {
-				x.cancel()
-				return "", ctx.Err()
-			}
-			return "tool done", nil
-		}
-		if x.failed() || strings.HasSuffix(x.mode, " sink") {
-			x.clock.advance(10 * time.Minute)
-			return "tool done", nil
-		}
-	}
-	if strings.HasSuffix(x.mode, " cap") {
-		return "tool done", nil
-	}
-	// Wait for the worker's next timer so ending the tool really cancels
-	// an active worker rather than racing its startup.
-	if _, err := x.clock.next(ctx); err != nil {
-		return "", err
-	}
-	if x.mode == "ttl codex" || x.mode == "changed account" {
-		x.clock.advance(30 * time.Second)
-	}
-	if x.mode == "tool error" {
-		return "", errors.New("lane tool failed")
-	}
-	return "tool done", nil
-}
-
-func (x *toolRefreshTrial) tick(ctx context.Context) error {
-	a, err := x.clock.next(ctx)
-	if err != nil {
-		return err
-	}
-	// Timers start at request send, before the main response's 30s or the
-	// refresh response's 10s elapsed time.
-	want := 240 * time.Second
-	if x.refresh > 0 {
-		want = 260 * time.Second
-	}
-	if got := a.at.Sub(x.clock.Now()); got != want {
-		return errors.New("refresh not scheduled from request start")
-	}
-	x.clock.advance(want - time.Nanosecond)
-	select {
-	case <-x.signal:
-		return errors.New("refresh before interval")
-	default:
-	}
-	x.clock.advance(time.Nanosecond)
-	select {
-	case <-x.signal:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func (x *toolRefreshTrial) check(t *testing.T, r Result) {
-	want, named := map[string]int{"cost cap": 11, "empty ttl claude": 0}[x.mode]
-	if !named {
-		want = 1
-	}
-	if x.role != "" {
-		want = map[string]int{"ten minutes": 2, "note": 2, "inflight": 2, "parent cancel": 2, "short": 0, "empty ttl claude": 0}[x.mode]
-		if strings.HasSuffix(x.mode, " sink") || x.failed() && !x.canceling() {
-			want = 1
-		}
-	}
-	loopEqual(t, x.refresh, want)
-	charged := want
-	if x.failed() && x.mode != "failed" || x.mode == "empty usage cap" {
-		charged = 0
-	}
-	if x.role != "" && x.canceling() {
-		charged = 1
-	}
-	wantUsage := codex.Usage{Input: (x.main + charged) * 5000, Output: x.main + charged*7, CachedInput: x.main*4999 + charged*4995}
-	if x.mode == "rewrite cap" {
-		wantUsage.CachedInput = x.main * 4999
-	}
-	loopEqual(t, r.Usage, wantUsage)
-	loopEqual(t, []any{r.Last.Input, r.Last.Model}, []any{5000, "actual"})
-	for _, item := range r.Conversation.Items {
-		loopEqual(t, item.Text == "discard refresh", false)
-	}
-	x.checkRequests(t)
-	x.checkEvents(t, want)
-}
-
-func (x *toolRefreshTrial) checkRequests(t *testing.T) {
-	if x.mode == "empty ttl claude" && len(x.clock.armed) != 0 {
-		t.Fatal("empty TTL scheduled a cache refresh")
-	}
-	for _, req := range x.requests {
-		if !req.Refresh {
-			continue
-		}
-		first := x.requests[0]
-		first.Provider, first.Model, first.Effort, first.ServiceTier = map[bool]string{true: "codex", false: "claude"}[x.mode == "ttl codex"], "actual", "low", "auto"
-		first.CacheTTL = map[bool]string{true: "1h", false: "5m"}[x.mode == "one hour ttl"]
-		first.Fallback, first.Refresh = nil, true
-		loopEqual(t, req, first)
-	}
-	for _, alarm := range x.clock.timers {
-		loopEqual(t, alarm.ctx.Err() != nil, true)
-	}
-}
-
-func (x *toolRefreshTrial) failed() bool {
-	return map[string]bool{"error": true, "failed": true, "skipped": true, "inflight": true, "parent cancel": true}[x.mode]
-}
-
-func (x *toolRefreshTrial) canceling() bool { return x.mode == "inflight" || x.mode == "parent cancel" }
-
-func (x *toolRefreshTrial) checkEvents(t *testing.T, want int) {
-	notes, results := 0, 0
-	var judgments []bool
-	for _, event := range x.events {
-		var fields map[string]json.RawMessage
-		loopEqual(t, json.Unmarshal([]byte(event.Payload), &fields), nil)
-		refresh := string(fields["Refresh"]) == "true"
-		if refresh {
-			if results != 0 {
-				t.Fatal("refresh recorded after tool result")
-			}
-			if x.mode != "rewrite cap" && x.mode != "empty usage cap" {
-				checkToolRefreshEvent(t, event, fields)
-			}
-			continue
-		}
-		switch event.Kind {
-		case Note:
-			if fields["cache_refresh_error"] != nil || strings.Contains(string(fields["message"]), "cost cap") {
-				notes++
-			}
-		case ToolResult:
-			results++
-		case ModelResponse:
-			_, judged := cacheEvent(t, json.RawMessage(event.Payload))
-			judgments = append(judgments, judged)
-		}
-	}
-	wantJudgments := []bool{false, x.mode != "empty next ttl", true}
-	loopEqual(t, judgments, wantJudgments[:x.main])
-	wantNote := x.failed() || strings.HasSuffix(x.mode, " cap")
-	if x.role != "" && x.mode == "skipped" {
-		wantNote = false
-	}
-	loopEqual(t, notes, map[bool]int{true: 1, false: 0}[wantNote])
-}
-
-func checkToolRefreshEvent(t *testing.T, event EventRecord, fields map[string]json.RawMessage) {
-	switch event.Kind {
-	case ModelRequest:
-		loopEqual(t, []string{string(fields["Keep"]), string(fields["Append"])}, []string{"1", "[]"})
-	case ModelResponse:
-		_, judged := cacheEvent(t, json.RawMessage(event.Payload))
-		loopEqual(t, []any{string(fields["Items"]), judged}, []any{"null", false})
 	}
 }
 

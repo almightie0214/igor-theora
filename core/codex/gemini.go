@@ -36,9 +36,7 @@ func geminiBody(req Request) ([]byte, error) {
 		body["toolConfig"] = map[string]any{"functionCallingConfig": map[string]string{"mode": "AUTO"}}
 	}
 	config := map[string]any{}
-	if req.Refresh {
-		config["maxOutputTokens"] = 16
-	} else if req.MaxOutputTokens > 0 {
+	if req.MaxOutputTokens > 0 {
 		config["maxOutputTokens"] = req.MaxOutputTokens
 	}
 	if req.Effort != "" {

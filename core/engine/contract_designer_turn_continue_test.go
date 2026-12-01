@@ -32,7 +32,7 @@ func TestDesignConversation(t *testing.T) {
 		{"DesignerContinuesPriorTurn", caseDesignerContinuesPriorTurn},
 		{"TurnRunLink", caseTurnRunLink},
 		{"HandoverHistory", checkDesignHandoverCarry},
-		{"DesignerChatCacheKeep", caseDesignerChatCacheKeep},
+		{"DesignerChatCacheExpiry", caseDesignerChatCacheExpiry},
 	})
 }
 

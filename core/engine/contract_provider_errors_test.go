@@ -21,38 +21,29 @@ func TestProviderAdmission(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	for _, tc := range []struct {
-		name    string
-		resp    codex.Response
-		err     error
-		pause   bool
-		refresh bool
+		name  string
+		resp  codex.Response
+		err   error
+		pause bool
 	}{
-		{"model unsupported", codex.Response{}, &codex.ErrModelUnsupported{Status: 400, Body: "The 'm' model is not supported"}, false, false},
-		{"overloaded", codex.Response{}, fmt.Errorf("server_is_overloaded: busy: %w", codex.ErrProviderUnavailable), false, false},
-		{"usage limit", codex.Response{Status: "failed", ErrorCode: "usage_limit_reached", Error: "usage limit"}, nil, false, false},
-		{"rate limit", codex.Response{Status: "failed", ErrorCode: "rate_limit_exceeded", Error: "rate limit"}, nil, false, false},
-		{"credit", codex.Response{Status: "failed", ErrorCode: "credit_balance_exhausted", Error: "no credits"}, nil, false, false},
-		{"insufficient quota credit", codex.Response{Status: "failed", ErrorCode: "insufficient_quota", Error: "no credits"}, nil, false, false},
-		{"organization spend", codex.Response{Status: "failed", ErrorCode: "organization_spend_limit_exceeded", Error: "no credits"}, nil, false, false},
-		{"project spend", codex.Response{Status: "failed", ErrorCode: "project_spend_limit_exceeded", Error: "no credits"}, nil, false, false},
-		{"organization usage", codex.Response{Status: "failed", ErrorCode: "organization_usage_limit_exceeded", Error: "no credits"}, nil, false, false},
-		{"coral credit", codex.Response{Status: "failed", ErrorCode: "insufficient_credits", Error: "no credits"}, nil, false, false},
-		{"claude spend", codex.Response{Status: "failed", ErrorCode: "enforced_spend_limit_reached", Error: "no credits"}, nil, false, false},
-		{"http quota", codex.Response{}, &codex.ErrQuotaReached{Body: "usage limit"}, false, false},
-		{"http credit", codex.Response{}, &codex.ErrCreditExhausted{Status: 429, Body: "no credits"}, false, false},
-		{"usage not included", codex.Response{Status: "failed", ErrorCode: "usage_not_included", Error: "subscription"}, nil, true, false},
-		{"rejected", codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "denied"}, true, false},
-		{"refresh unavailable", codex.Response{}, codex.ErrProviderUnavailable, false, true},
-		{"refresh rejected", codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "denied"}, false, true},
-		{"refresh failed", codex.Response{Status: "failed", Error: "refusal"}, nil, false, true},
-		{"refresh completed", codex.Response{Status: "completed"}, nil, true, true},
+		{"model unsupported", codex.Response{}, &codex.ErrModelUnsupported{Status: 400, Body: "The 'm' model is not supported"}, false},
+		{"overloaded", codex.Response{}, fmt.Errorf("server_is_overloaded: busy: %w", codex.ErrProviderUnavailable), false},
+		{"usage limit", codex.Response{Status: "failed", ErrorCode: "usage_limit_reached", Error: "usage limit"}, nil, false},
+		{"rate limit", codex.Response{Status: "failed", ErrorCode: "rate_limit_exceeded", Error: "rate limit"}, nil, false},
+		{"credit", codex.Response{Status: "failed", ErrorCode: "credit_balance_exhausted", Error: "no credits"}, nil, false},
+		{"insufficient quota credit", codex.Response{Status: "failed", ErrorCode: "insufficient_quota", Error: "no credits"}, nil, false},
+		{"organization spend", codex.Response{Status: "failed", ErrorCode: "organization_spend_limit_exceeded", Error: "no credits"}, nil, false},
+		{"project spend", codex.Response{Status: "failed", ErrorCode: "project_spend_limit_exceeded", Error: "no credits"}, nil, false},
+		{"organization usage", codex.Response{Status: "failed", ErrorCode: "organization_usage_limit_exceeded", Error: "no credits"}, nil, false},
+		{"coral credit", codex.Response{Status: "failed", ErrorCode: "insufficient_credits", Error: "no credits"}, nil, false},
+		{"claude spend", codex.Response{Status: "failed", ErrorCode: "enforced_spend_limit_reached", Error: "no credits"}, nil, false},
+		{"http quota", codex.Response{}, &codex.ErrQuotaReached{Body: "usage limit"}, false},
+		{"http credit", codex.Response{}, &codex.ErrCreditExhausted{Status: 429, Body: "no credits"}, false},
+		{"usage not included", codex.Response{Status: "failed", ErrorCode: "usage_not_included", Error: "subscription"}, nil, true},
+		{"rejected", codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "denied"}, true},
 	} {
 		t.Run(tc.name, fixtureBubble(func(t *testing.T) {
 
-			if tc.refresh {
-				checkRefreshAdmission(t, tc.resp, tc.err, tc.pause)
-				return
-			}
 			checkProviderAdmission(t, tc.resp, tc.err, tc.pause)
 		}))
 	}
@@ -143,33 +134,6 @@ func assertSetupAdmission(t *testing.T, f *fixture, needed []string) {
 	f.e.deps.StateChanged = func() { writes++ }
 	if f.e.canStart() || f.e.canStart() || writes != 0 {
 		t.Fatal("unchanged setup admitted work or rewrote state", writes)
-	}
-}
-
-func checkRefreshAdmission(t *testing.T, resp codex.Response, cause error, paused bool) {
-	f := newFixture(t, oneTask(), nil)
-	f.e.authPaused = paused
-	if paused {
-		f.e.backoff = time.Minute
-		f.e.startAfter = f.clock.Now().Add(time.Minute)
-	}
-	backoff, startAfter := f.e.backoff, f.e.startAfter
-	f.provider.set("T-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if req.Refresh {
-			return resp, cause
-		}
-		return writeSubmit("t1.txt", "complete\n"), nil
-	})
-	req := codex.Request{Refresh: true, Provider: "claude", Model: "implementer", Items: []codex.Item{{Kind: "message", Role: "user", Text: "ID: T-1"}}}
-	got, err := (observedProvider{engine: f.e, task: "G-1/T-1", stage: "implement"}).Complete(f.ctx, req)
-	if !reflect.DeepEqual(got, resp) || err != cause {
-		t.Fatalf("refresh changed provider result: %+v %v", got, err)
-	}
-	if f.e.backoff != backoff || f.e.startAfter != startAfter || f.e.authPaused != paused || len(f.e.authNotified) != 0 {
-		t.Fatalf("refresh changed admission: backoff=%s after=%s auth=%v", f.e.backoff, f.e.startAfter, f.e.authPaused)
-	}
-	if !paused {
-		f.done()
 	}
 }
 

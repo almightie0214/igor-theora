@@ -24,8 +24,8 @@ import (
 )
 
 type usageWireCase struct {
-	name, provider, cached                          string
-	unknown, split, refresh, switched, failed, past bool
+	name, provider, cached                 string
+	unknown, split, switched, failed, past bool
 }
 
 func TestUsageWire(t *testing.T) {
@@ -39,7 +39,6 @@ func TestUsageWire(t *testing.T) {
 		{name: "messages/aggregate", provider: "claude", cached: "4000"},
 		{name: "messages/split_zero", provider: "claude", cached: "4000", split: true},
 		{name: "messages/unknown_previous", provider: "claude", cached: "4000", unknown: true},
-		{name: "messages/refresh", provider: "claude", cached: "4000", refresh: true},
 		{name: "switch/response_tried", provider: "codex", cached: "4000", switched: true},
 		{name: "switch/messages_tried", provider: "claude", cached: "4000", switched: true},
 		{name: "switch/error_note", provider: "codex", cached: "null", failed: true},
@@ -49,16 +48,11 @@ func TestUsageWire(t *testing.T) {
 }
 
 type usageWireClock struct {
-	mu      sync.Mutex
-	at      time.Time
-	end     time.Time
-	waits   chan time.Duration
-	advance chan struct{}
+	at  time.Time
+	end time.Time
 }
 
 func (c *usageWireClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	return c.at
 }
 func (c *usageWireClock) WithTimeout(ctx context.Context, _ time.Duration) (context.Context, context.CancelFunc) {
@@ -67,28 +61,16 @@ func (c *usageWireClock) WithTimeout(ctx context.Context, _ time.Duration) (cont
 	}
 	return context.WithDeadline(ctx, c.end)
 }
-func (c *usageWireClock) Wait(ctx context.Context, d time.Duration) error {
-	select {
-	case c.waits <- d:
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	select {
-	case <-c.advance:
-		c.mu.Lock()
-		c.at = c.at.Add(d)
-		c.mu.Unlock()
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+func (c *usageWireClock) Wait(ctx context.Context, _ time.Duration) error {
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 func checkUsageWire(t *testing.T, row usageWireCase) {
 	ctx := contractContext(t)
 	home := projectHome(t)
 	project, s := projectStore(t)
-	clock := &usageWireClock{at: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), waits: make(chan time.Duration), advance: make(chan struct{})}
+	clock := &usageWireClock{at: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
 	clock.end, _ = contractDeadline(t)
 	frames := usageWireFrames(row, project)
 	calls := 0
@@ -167,7 +149,7 @@ func usageWireRun(t *testing.T, ctx context.Context, s *store.Store, project str
 		Git: chatWriteGit{dir: project}, Provider: p, Clock: clock, Limits: engineLimits(cfg),
 		Roles:    engine.Roles{Implementer: role, Reviewer: role},
 		Revision: func() string { return "" }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		ChatKeepMinutes: func() int { return 10 }, AfterWake: func() { wake <- struct{}{} },
+		AfterWake: func() { wake <- struct{}{} },
 	})
 	defer e.Leave(ctx)
 	model := fmt.Sprintf(`{"provider":%q,"model":"test","context_tokens":200000}`, row.provider)
@@ -196,38 +178,8 @@ func usageWireRun(t *testing.T, ctx context.Context, s *store.Store, project str
 	if !row.failed {
 		designOK(t, err)
 	}
-	if row.refresh {
-		for waiting := true; waiting; {
-			select {
-			case d := <-clock.waits:
-				compareEqual(t, d, 4*time.Minute+30*time.Second)
-				waiting = false
-			case <-wake:
-				designOK(t, e.Tick(ctx))
-			case <-ctx.Done():
-				t.Fatal(ctx.Err())
-			}
-		}
-		select {
-		case clock.advance <- struct{}{}:
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
-		// The next wait is reached only after RefreshResponse and its usage commit.
-		usageWireWait(t, ctx, clock.waits)
-	}
 	designOK(t, e.Leave(ctx))
 	return turns[0].RunID
-}
-
-func usageWireWait(t *testing.T, ctx context.Context, waits <-chan time.Duration) {
-	t.Helper()
-	select {
-	case d := <-waits:
-		compareEqual(t, d, 4*time.Minute+30*time.Second)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
 }
 
 func usageWireFrames(row usageWireCase, project string) []string {
@@ -261,9 +213,6 @@ func usageWireFrames(row usageWireCase, project string) []string {
 		code = "usage_limit_reached"
 	}
 	frames = append(frames, usageWireFrame(row.provider, current, "reply", `{"text":"answer"}`, code))
-	if row.refresh {
-		frames = append(frames, usageWireFrame(row.provider, `{"input_tokens":0,"cache_read_input_tokens":10000,"cache_creation_input_tokens":0,"output_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0}}`, "", "", ""))
-	}
 	return frames
 }
 
@@ -312,12 +261,12 @@ func checkUsageWireRecords(t *testing.T, ctx context.Context, s *store.Store, ru
 			entries, _ := raw[key].([]any)
 			for i, entry := range entries {
 				tried++
-				checkUsageWireJSON(t, entry.(map[string]any)["Usage"], true, true, !row.failed || i == 0, row, 2)
+				checkUsageWireJSON(t, entry.(map[string]any)["Usage"], true, true, !row.failed || i == 0, row)
 			}
 		}
 	}
 	wantResponses, wantTried := 2, 0
-	if row.refresh || row.past {
+	if row.past {
 		wantResponses++
 	}
 	if row.switched {
@@ -333,7 +282,7 @@ func checkUsageWireRecords(t *testing.T, ctx context.Context, s *store.Store, ru
 func checkUsageWireResponse(t *testing.T, raw map[string]any, row usageWireCase, response int) {
 	old := row.past && response == 3
 	cached := response == 1 || row.cached != "missing" && row.cached != "null"
-	checkUsageWireJSON(t, raw["Usage"], !old, !row.unknown || response > 1, cached, row, response)
+	checkUsageWireJSON(t, raw["Usage"], !old, !row.unknown || response > 1, cached, row)
 	if response == 2 && !row.failed {
 		cache := raw["Cache"].(map[string]any)
 		compareEqual(t, cache["PrevInput"], float64(8000))
@@ -359,15 +308,12 @@ func checkUsageWireSamples(t *testing.T, ctx context.Context, s *store.Store, ro
 				t.Fatalf("tried identity or markers lost: %+v", sample)
 			}
 		}
-		if sample.RequestKind == "refresh" {
-			compareEqual(t, sample.PrevInput, (*int64)(nil))
-		}
 	}
 }
 
-func checkUsageWireJSON(t *testing.T, value any, known, input, cached bool, row usageWireCase, response int) {
+func checkUsageWireJSON(t *testing.T, value any, known, input, cached bool, row usageWireCase) {
 	u := value.(map[string]any)
-	want := any(map[string]any{"Input": input, "CachedInput": cached, "Output": true, "CacheWrite5m": row.split || row.refresh && response == 3, "CacheWrite1h": row.split || row.refresh && response == 3})
+	want := any(map[string]any{"Input": input, "CachedInput": cached, "Output": true, "CacheWrite5m": row.split, "CacheWrite1h": row.split})
 	if !known {
 		want = nil
 	}
@@ -397,9 +343,6 @@ func checkUsageWireAnalysis(t *testing.T, ctx context.Context, s *store.Store, p
 	if row.failed {
 		wantM, hitN, reuseN, input, output = 3, 2, 0, 28000, 16
 	}
-	if row.refresh {
-		wantM, hitN, input, cached = 3, 3, 28000, 14000
-	}
 	if row.past {
 		// A record without availability flags stores no counts.
 		wantM = 3
@@ -427,7 +370,7 @@ func checkUsageWireRates(t *testing.T, total *analysisTotal, row usageWireCase, 
 	if row.unknown {
 		wantHit = .4
 	}
-	if row.switched || row.refresh {
+	if row.switched {
 		wantHit = float64(cached) / 28000
 	}
 	if total.Hit == nil || math.Abs(*total.Hit-wantHit) > 1e-12 {
@@ -454,9 +397,6 @@ func checkUsageWireWrites(t *testing.T, total *analysisTotal, row usageWireCase)
 	splitN := int64(0)
 	if row.split {
 		splitN = 2
-	}
-	if row.refresh {
-		splitN = 1
 	}
 	for _, key := range []string{"write", "write_5m", "write_1h"} {
 		compareEqual(t, total.Tokens[key], analysisMetric{ConfirmedN: splitN, MissingN: total.Coverage.Total - splitN})
@@ -522,9 +462,5 @@ func checkUsageWireLog(t *testing.T, s *store.Store, project string, run int64, 
 		if !strings.Contains(fmt.Sprint(responses[2]["usage_title"]), "제공 여부 미확인") {
 			t.Fatal(responses[2])
 		}
-	}
-	if row.refresh {
-		compareEqual(t, responses[2]["usage"], "입력 10k · 히트 100.0% · 재사용 — · 출력 0")
-		compareEqual(t, responses[2]["refresh"], true)
 	}
 }

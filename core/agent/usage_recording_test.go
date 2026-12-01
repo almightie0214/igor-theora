@@ -14,10 +14,8 @@ func TestUsageRecording(t *testing.T) {
 	t.Run("response and tried", checkUsageResponse)
 	t.Run("observed zero", checkUsageZero)
 	t.Run("failed tried note", checkUsageTriedNote)
-	t.Run("refresh", checkUsageRefresh)
 	t.Run("compaction", checkUsageCompaction)
 	t.Run("previous input", checkUsagePreviousInput)
-	t.Run("cache kept", checkUsageCacheKept)
 }
 
 func recordingUsage() codex.Usage {
@@ -102,40 +100,6 @@ func checkUsageTriedNote(t *testing.T) {
 	checkRecordedUsage(t, tried["Usage"])
 }
 
-func checkUsageRefresh(t *testing.T) {
-	ctx := loopContext(t)
-	x := &toolRefreshTrial{mode: "delegate", clock: &toolClock{armed: make(chan toolAlarm, 16)}, signal: make(chan string, 16)}
-	s, _ := testSpec(t)
-	s.Clock, s.Sink = x.clock, x.sink
-	s.Delegate = func(ctx context.Context, _ []Lane) (string, error) { return x.block(ctx) }
-	s.Provider = designStreamProvider(func(ctx context.Context, req codex.Request) (codex.Response, error) {
-		r, err := x.complete(ctx, req)
-		if req.Refresh {
-			r.Usage = recordingUsage()
-		}
-		return r, err
-	})
-	_, err := Run(ctx, s)
-	loopEqual(t, err, nil)
-	found, compared := 0, 0
-	for _, event := range x.events {
-		if event.Kind != ModelResponse {
-			continue
-		}
-		value := usageObject(t, json.RawMessage(event.Payload))
-		if value["Refresh"] == true {
-			found++
-			checkRecordedUsage(t, value["Usage"])
-			loopEqual(t, value["Sent"], time.Time{}.Add(cacheRefreshInterval).Format(time.RFC3339Nano))
-		} else if cache := value["Cache"].(map[string]any); cache["PrevInput"] != nil {
-			compared++
-			loopEqual(t, cache["PrevInputKnown"], false)
-		}
-	}
-	loopEqual(t, found, 1)
-	loopEqual(t, compared, 2)
-}
-
 func checkUsageCompaction(t *testing.T) {
 	s, p := compactionSpec(t, 30000, 50000, deltaResponse(`{"notes":["summary"]}`), response(roleEnd("implementer")))
 	s.Provider = designStreamProvider(func(ctx context.Context, req codex.Request) (codex.Response, error) {
@@ -156,42 +120,6 @@ func checkUsageCompaction(t *testing.T) {
 	loopEqual(t, err, nil)
 	loopEqual(t, len(payloads), 2)
 	checkRecordedUsage(t, usageObject(t, payloads[0])["Usage"])
-}
-
-func checkUsageCacheKept(t *testing.T) {
-	at := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
-	target := codex.TargetAccount{Provider: "claude", Model: "m", Account: "a"}
-	req := codex.Request{Instructions: "contract", Items: []codex.Item{{Kind: "message", Role: "user", Text: "packet"}}}
-	resp := codex.Response{Provider: target.Provider, Model: target.Model, Account: target.Account,
-		CacheTTL: "5m", Usage: codex.Usage{Input: 5000, CachedInput: 4000, Known: codex.UsageKnown{Input: true, CachedInput: true}}}
-	for _, tc := range []struct {
-		name   string
-		ttl    string
-		judged bool
-	}{
-		{"judged", "5m", true},
-		{"unjudged", "1h", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			prev := cacheNext(req, at.Add(-10*time.Minute), codex.Response{Provider: target.Provider, Model: target.Model, Account: target.Account,
-				CacheTTL: tc.ttl, Usage: codex.Usage{Input: 5000}})
-			refreshData, err := json.Marshal(RefreshResponse(resp, at))
-			loopEqual(t, err, nil)
-			var refreshRecord struct {
-				codex.Response
-				Sent time.Time
-			}
-			loopEqual(t, json.Unmarshal(refreshData, &refreshRecord), nil)
-			refresh := cacheNext(req, refreshRecord.Sent, refreshRecord.Response)
-			refresh.target = target
-			prev.refresh = &refresh
-			record, judged := prev.judge(req, at.Add(time.Minute), resp)
-			loopEqual(t, []any{judged, record.Kept}, []any{tc.judged, true})
-			stored, err := json.Marshal(storedResponse(resp, record, judged))
-			loopEqual(t, err, nil)
-			loopEqual(t, usageObject(t, stored)["Cache"].(map[string]any)["Kept"], true)
-		})
-	}
 }
 
 func checkUsagePreviousInput(t *testing.T) {

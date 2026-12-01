@@ -42,7 +42,7 @@ var unknownSettingsMembers = []struct {
 }{
 	{[]any{"top_extra"}, `{"a": 1}`},
 	{[]any{"limits", "limits_extra"}, `"L"`},
-	{[]any{"cache", "cache_extra"}, `[1, 2]`},
+	{[]any{"cache"}, `{"chat_minutes": 20, "cache_extra": [1, 2]}`},
 	{[]any{"models", "models_extra"}, `true`},
 	{[]any{"models", "capabilities", "codex:a", "cap_extra"}, `"C"`},
 	{[]any{"models", "capabilities", "codex:a", "service_tiers", 0, "tier_extra"}, `"T1"`},
@@ -102,7 +102,6 @@ func unknownSaveCases() []unknownSaveCase {
 	tiers := []ModelServiceTier{{ID: "priority", Name: "Fast"}, {ID: "flex", Name: "Flex"}}
 	return []unknownSaveCase{
 		{name: "limits", top: []string{"limits", "tools"}, save: func(path, _ string) error { return SaveLimits(path, 3, 80, "30m", "20m", nil) }},
-		{name: "cache", top: []string{"cache"}, save: func(path, _ string) error { return SaveChatMinutes(path, 12, nil) }},
 		{name: "shown models", top: []string{"models"}, skip: []string{"models.capabilities.codex:hidden"}, save: func(path, revision string) error {
 			_, err := SaveShownModels(path, Models{Shown: []string{"codex:a"}, Capabilities: map[string]ModelCapability{"codex:a": {ContextTokens: 10, ServiceTiers: tiers}}}, revision)
 			return err

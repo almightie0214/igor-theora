@@ -284,9 +284,6 @@ func checkFoldedUpdates(t *testing.T) {
 		{"tools", "tools", `{"tools":{"RUN_IDLE_TIMEOUT":"2h","run_idle_timeout":"3h"}}`, "run_idle_timeout", nil,
 			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m", nil) },
 			func(c Config) bool { return c.Tools.RunIdleTimeout == Duration(45*time.Minute) }},
-		{"cache", "cache", `{"cache":{"chat_minuteſ":20}}`, "chat_minutes", nil,
-			func(path string, _ Config) error { return SaveChatMinutes(path, 12, nil) },
-			func(c Config) bool { return c.Cache.ChatMinutes == 12 }},
 		{"role", "roles", `{"roles":{"implementer":{"provider":"codex","model":"first","effort":"high"},"IMPLEMENTER":{"provider":"codex","model":"second","effort":"high"},"REVIEWER":{"provider":"codex","model":"old","effort":"high"}}}`, "reviewer", []string{"implementer", "IMPLEMENTER"},
 			func(path string, c Config) error {
 				_, err := SaveRole(path, "reviewer", c.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "new", Effort: "high"}}, nil)
@@ -313,7 +310,7 @@ func checkFoldedUpdates(t *testing.T) {
 			data := readSettingsFile(t, path)
 			after, err := Parse(path, data)
 			if err != nil || !tc.correct(after) {
-				t.Fatalf("selection or unrelated field changed: parallel=%d no_progress=%d cache=%d implementer=%s reviewer=%s err=%v", after.Limits.MaxParallelTasks, after.Limits.NoProgressWindow, after.Cache.ChatMinutes, after.Roles.Implementer.Model, after.Roles.Reviewer.Model, err)
+				t.Fatalf("selection or unrelated field changed: parallel=%d no_progress=%d implementer=%s reviewer=%s err=%v", after.Limits.MaxParallelTasks, after.Limits.NoProgressWindow, after.Roles.Implementer.Model, after.Roles.Reviewer.Model, err)
 			}
 			prior := rawFields(t, rawFields(t, []byte(tc.raw))[tc.object])
 			updated := rawFields(t, rawFields(t, data)[tc.object])
@@ -340,7 +337,6 @@ func checkPartialSaveRevision(t *testing.T) {
 		{"limits", func(path string, revision *string) error {
 			return SaveLimits(path, 4, 80, "45m", "25m", revision)
 		}},
-		{"cache", func(path string, revision *string) error { return SaveChatMinutes(path, 12, revision) }},
 		{"assistant", func(path string, revision *string) error {
 			return SaveAssistantSettings(path, "new", "sandbox", nil, 0.8, nil, revision)
 		}},
@@ -632,8 +628,6 @@ func checkFirstConfigSave(t *testing.T) {
 			func(cfg Config) bool {
 				return cfg.Limits.MaxParallelTasks == 4 && cfg.Limits.CompactionPercent == 80 && cfg.Tools.RunIdleTimeout == Duration(45*time.Minute) && cfg.Limits.HumanWait == Duration(25*time.Minute)
 			}},
-		{"cache", func(path string, _ Config) error { return SaveChatMinutes(path, 12, nil) },
-			func(cfg Config) bool { return cfg.Cache.ChatMinutes == 12 }},
 		{"models", func(path string, _ Config) error {
 			_, err := SaveShownModels(path, Models{Shown: []string{"codex:custom"}}, rolesRevision([]byte("{}")))
 			return err

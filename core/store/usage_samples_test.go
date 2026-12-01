@@ -55,7 +55,7 @@ func checkSampleProjection(t *testing.T) {
 	parent := sampleRun(t, s, 0, "implement", at.Add(-time.Hour))
 	child := sampleRun(t, s, parent, "implement", at)
 	appendSample(t, s, parent, "model_response", `{"Provider":"a","Model":"m","Account":"a-1","Effort":"high","ServiceTier":"fast","Status":"completed","Usage":{"Input":100,"CachedInput":40,"Output":10,"CacheWrite5m":2,"CacheWrite1h":3,"Known":{"Input":true,"CachedInput":true,"Output":true,"CacheWrite5m":true,"CacheWrite1h":true}},"Cache":{"PrevInput":80,"PrevInputKnown":true},"Tried":[{"Provider":"b","Model":"n","Account":"b-1","Usage":{"Input":20,"CachedInput":4,"Output":2,"Known":{"Input":true,"CachedInput":true,"Output":true}}}]}`, at)
-	appendSample(t, s, child, "model_response", `{"Provider":"b","Model":"n","Account":"b-2","Refresh":true,"Status":"completed","Usage":{"Input":30,"CachedInput":10,"Output":1,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Tried":null}`, at)
+	appendSample(t, s, child, "model_response", `{"Provider":"b","Model":"n","Account":"b-2","Status":"completed","Usage":{"Input":30,"CachedInput":10,"Output":1,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Tried":null}`, at)
 	appendSample(t, s, parent, "note", `{"provider_tried":[{"Provider":"b","Model":"n","Account":"b-1","Status":"failed","Usage":{"Input":7,"Output":1,"Known":{"Input":true,"Output":true}}}]}`, at)
 	appendSample(t, s, parent, "model_request", `{"Usage":{"Input":99999}}`, at)
 	got := collectSamples(t, s, nil, nil)
@@ -70,7 +70,7 @@ func checkSampleProjection(t *testing.T) {
 			RequestKind: "tried", Provider: new("b"), Model: new("n"), Account: new("b-1"),
 			Usage: SampleUsage{Input: new(int64(20)), CachedInput: new(int64(4)), Output: new(int64(2))}},
 		{At: at, Goal: "G-1", Task: "T-1", Stage: "implement", Attempt: 3, Round: 2,
-			RequestKind: "refresh", Provider: new("b"), Model: new("n"), Account: new("b-2"), Status: new("completed"), Usage: SampleUsage{Input: new(int64(30)), CachedInput: new(int64(10)), Output: new(int64(1))}},
+			RequestKind: "response", Provider: new("b"), Model: new("n"), Account: new("b-2"), Status: new("completed"), Usage: SampleUsage{Input: new(int64(30)), CachedInput: new(int64(10)), Output: new(int64(1))}},
 		{At: at, Goal: "G-1", Task: "T-1", Stage: "implement", Attempt: 3, Round: 2,
 			RequestKind: "tried", Provider: new("b"), Model: new("n"), Account: new("b-1"), Status: new("failed"),
 			Usage: SampleUsage{Input: new(int64(7)), Output: new(int64(1))}},

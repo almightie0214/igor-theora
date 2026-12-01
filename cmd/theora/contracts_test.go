@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -52,10 +51,6 @@ func TestAccountSelection(t *testing.T) {
 	t.Run("FileProviderFallsToNextModel", caseFileProviderFallsToNextModel)
 	t.Run("FileProviderDropsReasoningAfterSwitch", caseFileProviderDropsReasoningAfterSwitch)
 	t.Run("FileProviderCacheTTL", caseFileProviderCacheTTL)
-	t.Run("RefreshPinnedAccount", caseRefreshPinnedAccount)
-	t.Run("RefreshOtherProviders", caseRefreshOtherProviders)
-	t.Run("RefreshSkipped", caseRefreshSkipped)
-	t.Run("RefreshOutcomes", caseRefreshOutcomes)
 	t.Run("ScopedWindowSkipsOnlyThatModel", caseScopedWindowSkipsOnlyThatModel)
 	t.Run("QuotaNoTargetWindows", caseQuotaNoTargetWindows)
 	t.Run("QuotaNoTargetWithoutWindows", caseQuotaNoTargetWithoutWindows)
@@ -97,153 +92,6 @@ func TestAccountSelection(t *testing.T) {
 			})
 		}
 	})
-}
-
-func cacheRefreshProvider(t *testing.T, handler http.HandlerFunc) (*fileProvider, codex.Request, *[]codex.Request) {
-	srv := httptest.NewServer(handler)
-	t.Cleanup(srv.Close)
-	p := newAccountProvider(t, "claude", srv.URL)
-	var sent []codex.Request
-	for _, file := range p.files {
-		if file.auth == nil {
-			continue
-		}
-		opts := providerOptions("claude", file.auth)
-		opts.URL, opts.QuotaURL, opts.TokenURL, opts.Now = srv.URL+"/model", srv.URL+"/quota", srv.URL+"/token", p.now
-		encode := opts.Encode
-		opts.Encode = func(req codex.Request) ([]byte, error) {
-			sent = append(sent, req)
-			return encode(req)
-		}
-		file.current = codex.NewClient(file.auth, opts)
-	}
-	req := cacheTTLRequest("claude")
-	req.Effort, req.ServiceTier, req.Refresh, req.CacheTTL = "low", "default", true, "5m"
-	req.Fallback = []codex.Target{{Provider: "claude", Model: "other-model", Effort: "high"}}
-	return p, req, &sent
-}
-
-func cacheRefreshReply(w http.ResponseWriter, stop string) {
-	fmt.Fprint(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"refresh\",\"usage\":{\"input_tokens\":2}}}\n\n")
-	fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":%q},\"usage\":{\"output_tokens\":1}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n", stop)
-}
-
-func caseRefreshPinnedAccount(t *testing.T) {
-	testHome(t)
-	var calls []string
-	p, req, sent := cacheRefreshProvider(t, func(w http.ResponseWriter, r *http.Request) {
-		calls = append(calls, r.Header.Get("Authorization"))
-		cacheRefreshReply(w, "max_tokens")
-	})
-	writeProviderOrder(t, p, `{"claude":["claude-2","claude"]}`, p.now())
-	req.Refresh = false
-	resp, err := p.Complete(contractContext(t), req)
-	if err != nil || !reflect.DeepEqual([]string{resp.Account, resp.Effort, resp.ServiceTier, resp.CacheTTL}, []string{"claude-2", "low", "default", "5m"}) {
-		t.Fatal(resp, err)
-	}
-	before := readFileString(t, p.statePath)
-	writeProviderOrder(t, p, `{"claude":["claude","claude-2"]}`, p.now().Add(time.Second))
-	req.Refresh = true
-	req.Items = append(req.Items, codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","id":"rs_codex","encrypted_content":"private"}`)})
-	resp, err = p.Complete(contractContext(t), req)
-	if err != nil || !reflect.DeepEqual([]any{resp.Account, resp.Model, resp.Effort, resp.ServiceTier, resp.CacheTTL, resp.Refresh, len(resp.Tried)}, []any{"claude-2", req.Model, req.Effort, req.ServiceTier, req.CacheTTL, true, 0}) {
-		t.Fatal(resp, err)
-	}
-	if len(calls) != 2 || calls[0] != calls[1] || len(*sent) != 2 {
-		t.Fatal("refresh did not use the last account", calls, *sent)
-	}
-	got := (*sent)[1]
-	if !reflect.DeepEqual([]any{got.Model, got.Effort, got.ServiceTier, got.CacheTTL, len(got.Items)}, []any{req.Model, req.Effort, req.ServiceTier, "5m", len(req.Items) - 1}) {
-		t.Fatal("refresh changed request values or skipped reasoning filtering", got)
-	}
-	if readFileString(t, p.statePath) != before {
-		t.Fatal("refresh changed the saved account record")
-	}
-}
-
-func caseRefreshSkipped(t *testing.T) {
-	testHome(t)
-	for _, name := range []string{"missing", "rejected", "exhausted", "provider", "model", "quota"} {
-		t.Run(name, func(t *testing.T) {
-			p, req, sent := cacheRefreshProvider(t, func(w http.ResponseWriter, r *http.Request) { t.Error("skipped refresh reached HTTP") })
-			p.state.CacheKeys[req.CacheKey] = accountCache{Account: "claude-2", Model: req.Model, At: p.now()}
-			switch name {
-			case "missing":
-				delete(p.state.CacheKeys, req.CacheKey)
-				req.Provider, req.Model = "", ""
-			case "rejected", "exhausted":
-				p.state.Accounts["claude-2"] = accountState{State: name}
-			case "provider":
-				p.state.CacheKeys[req.CacheKey] = accountCache{Account: "codex", Model: req.Model}
-			case "model":
-				req.Model = "different"
-			case "quota":
-				p.quotas["claude-2"] = codex.Quota{Windows: []codex.QuotaWindow{{Label: "5h", UsedPercent: 100, ResetsAt: p.now().Add(time.Hour)}}}
-			}
-			p.saveAccountState()
-			before := readFileString(t, p.statePath)
-			resp, err := p.Complete(contractContext(t), req)
-			if !errors.Is(err, codex.ErrRefreshSkipped) || len(*sent) != 0 || len(resp.Tried) != 0 || readFileString(t, p.statePath) != before {
-				t.Fatal(resp, err, *sent)
-			}
-		})
-	}
-}
-
-func caseRefreshOutcomes(t *testing.T) {
-	testHome(t)
-	for _, name := range []string{"success", "failed", "unsupported", "quota"} {
-		wantError := name != "success" && name != "failed"
-		t.Run(name, func(t *testing.T) {
-			calls := 0
-			p, req, _ := cacheRefreshProvider(t, func(w http.ResponseWriter, r *http.Request) {
-				calls++
-				if r.URL.Path != "/model" {
-					t.Error("refresh queried quota or tokens", r.URL.Path)
-				}
-				w.Header().Set("anthropic-ratelimit-unified-5h-utilization", "0.42")
-				w.Header().Set("anthropic-ratelimit-unified-5h-reset", "1893459600")
-				switch name {
-				case "unsupported":
-					w.WriteHeader(400)
-					fmt.Fprint(w, `{"error":{"message":"model is not supported"}}`)
-				case "quota":
-					w.Header().Set("anthropic-ratelimit-unified-5h-utilization", "1")
-					w.WriteHeader(429)
-					fmt.Fprint(w, `{"error":{"type":"rate_limit_error","message":"usage limit"}}`)
-				case "failed":
-					cacheRefreshReply(w, "refusal")
-				default:
-					cacheRefreshReply(w, "max_tokens")
-				}
-			})
-			_, s := projectStore(t)
-			p.useStore(contractContext(t), s)
-			p.state.CacheKeys[req.CacheKey] = accountCache{Account: "claude-2", Model: req.Model, Accounts: map[string]string{}, At: p.now()}
-			req.Items = append(req.Items, codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"thinking","thinking":"thought","signature":"signed"}`)})
-			p.state.Accounts["claude"] = accountState{State: "active"}
-			p.saveAccountState()
-			before := readFileString(t, p.statePath)
-			resp, err := p.Complete(contractContext(t), req)
-			if (err != nil) != wantError || name == "failed" && resp.Status != "failed" {
-				t.Fatal(resp, err)
-			}
-			if calls != 1 || len(resp.Tried) != 0 || readFileString(t, p.statePath) != before || p.state.Accounts["claude-2"].State != "" {
-				t.Fatal("refresh changed account selection or state", calls, resp, p.state)
-			}
-			if name == "unsupported" {
-				return
-			}
-			rows, readErr := s.Quotas(contractContext(t))
-			want := 42.0
-			if name == "quota" {
-				want = 100
-			}
-			if readErr != nil || len(rows) != 1 || rows[0].Provider != "claude-2" || len(rows[0].Windows) != 1 || rows[0].Windows[0].UsedPercent != want {
-				t.Fatal("refresh quota headers were not saved", rows, readErr)
-			}
-		})
-	}
 }
 
 func TestCLICommands(t *testing.T) {
@@ -504,45 +352,7 @@ func TestConsoleSettings(t *testing.T) {
 	testHome(t)
 	t.Run("ConsoleRolesSaveAndConflict", caseConsoleRolesSaveAndConflict)
 	t.Run("SaveLimitsKeepsOtherKeys", caseSaveLimitsKeepsOtherKeys)
-	t.Run("ConsoleCacheSettings", caseConsoleCacheSettings)
-	t.Run("CacheModelRows", caseCacheModelRows)
-	t.Run("CacheEffects", caseCacheEffects)
 	t.Run("ConsoleSharedSettingsWrite", caseConsoleSharedSettingsWrite)
-}
-
-func caseCacheModelRows(t *testing.T) {
-	testHome(t)
-	_, s, _, h := cacheConsole(t)
-	ref := seedTask(t, s)
-	ctx := contractContext(t)
-	oldAt := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
-	newAt := oldAt.Add(24 * time.Hour)
-	for _, sample := range []struct {
-		at      time.Time
-		payload string
-	}{
-		{oldAt, `{"Provider":"claude","Model":"old","Cache":{"Result":"prefix","TTL":"1h"}}`},
-		{newAt, `{"Provider":"claude","Model":"new","Usage":{"Input":0,"CachedInput":0,"CacheWrite5m":0,"CacheWrite1h":0,"Known":{"Input":true,"CachedInput":true,"CacheWrite5m":true,"CacheWrite1h":true}}}`},
-	} {
-		id, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: sample.at})
-		designOK(t, err)
-		designOK(t, s.AppendEvent(ctx, id, "model_response", sample.payload, sample.at))
-		report := cacheReadReport(t, h, "")
-		if sample.at.Equal(oldAt) {
-			if report["since"] != nil || len(report["rows"].([]any)) != 0 {
-				t.Fatal("cost-free rows entered model statistics", report)
-			}
-			continue
-		}
-		rows := report["rows"].([]any)
-		if report["since"] != newAt.Format(time.RFC3339) || len(rows) != 1 {
-			t.Fatal("old rows affected model statistics", report)
-		}
-		row := rows[0].(map[string]any)
-		if row["provider"] != "claude" || row["model"] != "new" || !reflect.DeepEqual(row["counts"], map[string]any{"input": float64(0), "cached": float64(0), "write": float64(0)}) {
-			t.Fatal("unjudged cost row was not passed through", row)
-		}
-	}
 }
 
 func TestEngineParent(t *testing.T) {
@@ -802,43 +612,8 @@ func TestSettingsReload(t *testing.T) {
 	t.Run("JudgeSnapshot", caseSettingsReloadJudge)
 	t.Run("SettingsReloadInvalidJSON", caseSettingsReloadInvalidJSON)
 	t.Run("SettingsReloadSingleRead", caseSettingsReloadSingleRead)
-	t.Run("ChatKeepMinutes", caseSettingsReloadChatKeepMinutes)
 	t.Run("SettingsReloadSharedFile", caseSettingsReloadSharedFile)
 	t.Run("SettingsIgnoredKeysLogged", caseSettingsIgnoredKeysLogged)
-}
-
-func caseSettingsReloadChatKeepMinutes(t *testing.T) {
-	ctx := context.Background()
-	h, _ := newHostFixture(t)
-	designOK(t, h.loadSettings(ctx))
-	entry := hostEntry(t, "chat-minutes")
-	p, err := h.enter(ctx, "chat-minutes", entry)
-	designOK(t, err)
-	defer func() { designOK(t, p.close()) }()
-	if p.deps.ChatKeepMinutes == nil {
-		t.Fatal("project has no live chat cache minutes callback")
-	}
-	for _, tc := range []struct {
-		name, data string
-		want       int
-		rejected   bool
-	}{
-		{"default", `{}`, 10, false},
-		{"changed", `{"cache":{"chat_minutes":20}}`, 20, false},
-		{"invalid keeps accepted minutes", `{"cache":{"chat_minutes":61}}`, 20, true},
-		{"absent key", `{}`, 10, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			putSettings(t, h.reader, tc.data)
-			err := h.loadSettings(ctx)
-			if (err != nil) != tc.rejected {
-				t.Fatalf("reload error=%v", err)
-			}
-			if got := p.deps.ChatKeepMinutes(); got != tc.want {
-				t.Fatalf("next cache worker minutes=%d, want %d", got, tc.want)
-			}
-		})
-	}
 }
 
 func TestStatusOutput(t *testing.T) {

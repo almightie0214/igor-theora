@@ -167,16 +167,6 @@ func (e *Engine) continueAnswerWait(ctx context.Context, a *attemptState) (expir
 			expired, err = false, &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
 		}
 	}()
-	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
-	if err != nil {
-		return false, err
-	}
-	cache, err := e.latestImplementCache(ctx, a.task, runs, a.runID)
-	if err != nil {
-		return false, err
-	}
-	join := e.startCache(ctx, cache, time.Time{})
-	defer join()
 	return e.waitHumanAnswer(ctx, a)
 }
 

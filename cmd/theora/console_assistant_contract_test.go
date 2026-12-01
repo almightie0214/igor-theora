@@ -24,7 +24,6 @@ func caseConsolePartialRevision(t *testing.T) {
 		body        consoleRow
 	}{
 		{"limits", "/settings/limits", consoleRow{"max_parallel_tasks": 3, "compaction_percent": 80, "run_idle_timeout": "30m", "human_wait": "20m"}},
-		{"cache", "/settings/cache", consoleRow{"chat_minutes": 12}},
 		{"assistant", "/settings/assistant", consoleRow{"name": "new", "mode": "sandbox", "detect_threshold": 0.8}},
 		{"rule add", "/settings/assistant/rule", consoleRow{"op": "add", "rule": config.AssistantRule{Kind: "send", Target: []string{"mail"}, Action: "ask"}}},
 		{"rule delete", "/settings/assistant/rule", consoleRow{"op": "delete", "rule": config.DefaultAssistant().Rules[0]}},

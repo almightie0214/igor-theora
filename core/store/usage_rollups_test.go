@@ -145,11 +145,13 @@ func checkRollupCoverage(t *testing.T) {
 		`{"Usage":{"Input":100,"CachedInput":0,"Output":0,"CacheWrite5m":0,"CacheWrite1h":0,"Known":{"Input":true,"CachedInput":true,"Output":true,"CacheWrite5m":true,"CacheWrite1h":true}},"Cache":{"PrevInput":50,"PrevInputKnown":true}}`,
 		`{"Usage":{"Input":1000000,"CachedInput":100,"Output":10},"Cache":{"PrevInput":100,"PrevInputKnown":true}}`,
 		`{"Usage":{"Input":2000000,"Output":20,"Known":{"Input":true,"Output":true}},"Cache":{"PrevInput":80,"PrevInputKnown":true}}`,
-		`{"Refresh":true,"Usage":{"Input":100,"CachedInput":50,"Output":10,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":80,"PrevInputKnown":true}}`,
-		`{"Refresh":true,"Usage":{"Input":20,"CachedInput":10,"Output":2,"Known":{"Input":true,"CachedInput":true,"Output":true}},"Cache":{"PrevInput":10,"PrevInputKnown":true}}`,
 	} {
 		appendSample(t, s, run, "model_response", payload, at)
 	}
+	appendSample(t, s, run, "note", `{"provider_tried":[
+	 {"Usage":{"Input":100,"CachedInput":50,"Output":10,"Known":{"Input":true,"CachedInput":true,"Output":true}}},
+	 {"Usage":{"Input":20,"CachedInput":10,"Output":2,"Known":{"Input":true,"CachedInput":true,"Output":true}}}
+	]}`, at)
 	var visited []UsageMeasure
 	got := readRollup(t, s, UsageRollupQuery{Source: "p", By: "model", Visit: func(_ UsageSample, one UsageAggregate) {
 		visited = append(visited, one.Tokens["input_output"])

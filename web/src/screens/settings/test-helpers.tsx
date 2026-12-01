@@ -10,7 +10,7 @@ import type { ModelCatalog, SettingsData } from './types';
 
 export const initialSettings = (): SettingsData => ({
   revision: 'r0', limits: { max_parallel_tasks: 2, compaction_percent: 50, human_wait: '20m' },
-  tools: { run_idle_timeout: '30m' }, cache: { chat_minutes: 10 },
+  tools: { run_idle_timeout: '30m' },
   judge: { mode: 'jev', enabled: true, ready: false, monthly_usd_cap: 5, key: false, google_key: false, unused: ['uicheck'] },
   retrieval: { method: 'decision', provider: 'gemini', model: 'gemini-embedding-001', url: '' },
   retro: { every: '1d', at: '03:00', configured: true },
@@ -39,9 +39,6 @@ export function mountSettings(path = '/settings/execution', options: {
     calls.push({ path, full, method, body });
     if (path === '/api/projects') return Response.json({ projects: [{ id: 'A', name: 'Alpha' }] });
     if (path === '/api/settings/models') return state.modelsRead ?? Response.json(state.models);
-    if (path === '/api/settings/cache') return Response.json({ since: '2026-01-01T00:00:00Z', rows: [
-      { provider: 'claude', model: 'opus', effect: null, counts: { compaction: 2, prefix: 1, reinput: 6000 } },
-    ] });
     if (method === 'GET' && path === '/api/settings') return state.read ?? Response.json(state.data);
     if (state.post) return state.post;
     if (state.status !== 200) return Response.json({ error: 'save refused' }, { status: state.status });
@@ -75,7 +72,6 @@ function applyWrite(path: string, body: Record<string, unknown>, state: { data: 
     state.data.limits = { ...state.data.limits, ...limits } as SettingsData['limits'];
     if ('run_idle_timeout' in body) state.data.tools = { ...state.data.tools, run_idle_timeout: String(body.run_idle_timeout) };
   }
-  if (path === '/settings/cache') state.data.cache = { chat_minutes: Number(body.chat_minutes) };
   if (path === '/judge/settings') state.data.judge = { ...state.data.judge, ...body };
   if (path === '/retrieval/save') state.data.retrieval = { ...body } as SettingsData['retrieval'];
   if (path === '/settings/retro') state.data.retro = body.retro as SettingsData['retro'];

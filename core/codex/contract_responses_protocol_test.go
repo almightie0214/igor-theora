@@ -34,7 +34,7 @@ func TestResponsesProtocol(t *testing.T) {
 		{"XAIOptionsMatchDesign", checkXAIOptionsMatchDesign},
 		{"CoralWireAndReasoning", checkCoralWireAndReasoning},
 		{"ServiceTierDefaultNotSent", checkServiceTierDefaultNotSent},
-		{"RefreshOutputLimit", checkResponsesRefreshOutputLimit},
+		{"OutputLimit", checkResponsesOutputLimit},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -47,16 +47,14 @@ func checkResponsesCacheIdentity(t *testing.T) {
 	task := project + "/cache-goal/wire-cache-id/a1/implement"
 	for _, tc := range []struct {
 		name, cache, run, source string
-		refresh                  bool
 	}{
-		{"chat", chat, project + "/101", chat, false},
-		{"chat followup", chat, project + "/102", chat, false},
-		{"other chat", project + "/design-chat:43", project + "/103", project + "/design-chat:43", false},
-		{"task", task, project + "/201", task, false},
-		{"other project", other + "/cache-goal/wire-cache-id/a1/implement", other + "/201", other + "/cache-goal/wire-cache-id/a1/implement", false},
-		{"other role", project + "/cache-goal/wire-cache-id/a1/review", project + "/202", project + "/cache-goal/wire-cache-id/a1/review", false},
-		{"RunID", "", task, task, false},
-		{"refresh", task, project + "/203", task, true},
+		{"chat", chat, project + "/101", chat},
+		{"chat followup", chat, project + "/102", chat},
+		{"other chat", project + "/design-chat:43", project + "/103", project + "/design-chat:43"},
+		{"task", task, project + "/201", task},
+		{"other project", other + "/cache-goal/wire-cache-id/a1/implement", other + "/201", other + "/cache-goal/wire-cache-id/a1/implement"},
+		{"other role", project + "/cache-goal/wire-cache-id/a1/review", project + "/202", project + "/cache-goal/wire-cache-id/a1/review"},
+		{"RunID", "", task, task},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := fmt.Sprintf("%x", sha256.Sum256([]byte(tc.source)))
@@ -89,7 +87,7 @@ func checkResponsesCacheIdentity(t *testing.T) {
 					defer server.Close()
 					opts := CodexOptions(auth)
 					opts.URL = server.URL
-					req := Request{Model: "m", CacheKey: tc.cache, RunID: tc.run, Refresh: tc.refresh,
+					req := Request{Model: "m", CacheKey: tc.cache, RunID: tc.run,
 						Items: []Item{{Kind: "message", Role: "user", Text: "hello"}}}
 					got, err := NewClient(auth, opts).Complete(context.Background(), req)
 					if err != nil || got.Status != "completed" {
@@ -174,44 +172,39 @@ func assertFailureCode(t *testing.T, got, want error) {
 	}
 }
 
-func checkResponsesRefreshOutputLimit(t *testing.T) {
+func checkResponsesOutputLimit(t *testing.T) {
 	for _, enc := range []struct {
 		name string
 		fn   func(Request) ([]byte, error)
 	}{{"codex", requestBody}, {"xai", XAIOptions().Encode}, {"coral", CoralOptions().Encode}} {
 		t.Run(enc.name, func(t *testing.T) {
-			checkRefreshOutputLimit(t, enc.fn, "max_output_tokens")
+			checkOutputLimit(t, enc.fn, "max_output_tokens")
 		})
 	}
 }
 
-func checkRefreshOutputLimit(t *testing.T, encode func(Request) ([]byte, error), key string) {
+func checkOutputLimit(t *testing.T, encode func(Request) ([]byte, error), key string) {
 	for _, cap := range []int{0, 23} {
 		request := Request{Model: "m", Effort: "high", ServiceTier: "priority", Instructions: "rules", RunID: "run", CacheKey: "cache",
 			Items: []Item{{Kind: "message", Role: "user", Text: "hello"},
 				{Kind: "function_call", CallID: "c", Name: "read", Arguments: "{}"},
 				{Kind: "function_call_output", CallID: "c", Output: "contents"}},
 			Tools:        []ToolSpec{{Name: "read", Description: "read file", Parameters: json.RawMessage(`{"type":"object"}`)}},
-			OutputSchema: json.RawMessage(`{"type":"object"}`), Refresh: true, MaxOutputTokens: cap}
+			OutputSchema: json.RawMessage(`{"type":"object"}`), MaxOutputTokens: cap}
 		got, err := encode(request)
 		if err != nil {
 			t.Fatal(err)
-		}
-		wantCap := cap
-		if wantCap == 0 {
-			wantCap = 16
 		}
 		var body map[string]any
 		if err := json.Unmarshal(got, &body); err != nil {
 			t.Fatal(err)
 		}
-		if body[key] != float64(wantCap) {
-			t.Fatalf("%s = %v; want %d", key, body[key], wantCap)
-		}
-		request.Refresh, request.MaxOutputTokens = false, wantCap
-		want, err := encode(request)
-		if err != nil || !bytes.Equal(got, want) {
-			t.Fatalf("refresh changed the rest of the body: %s != %s; %v", got, want, err)
+		if cap == 0 {
+			if _, present := body[key]; present {
+				t.Fatalf("unset output limit sent: %s", got)
+			}
+		} else if body[key] != float64(cap) {
+			t.Fatalf("%s = %v; want %d", key, body[key], cap)
 		}
 	}
 }
