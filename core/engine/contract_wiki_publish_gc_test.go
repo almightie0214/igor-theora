@@ -18,12 +18,6 @@ func bubblewikiPublishPendingReset(t *testing.T) {
 	designOK(t, err)
 	moved := f.commit(map[string]string{"outside.txt": "Main advanced\n"})
 	f.moveMain(moved)
-	close(f.e.switchPending)
-	history, fetches := len(f.calls("WikiHistory")), len(f.calls("Fetch"))
-	f.tick()
-	if f.e.wiki != nil || len(f.calls("WikiHistory")) != history || len(f.calls("Fetch")) != fetches {
-		t.Fatal("교체 대기 중 게시 판정 또는 게시 job 시작")
-	}
 	f.e = New(f.deps)
 	designOK(t, f.e.resetWiki(f.ctx))
 	wikiPublishHeld(t, f, run.ID, true)
@@ -65,12 +59,6 @@ func wikiPublishWorkerLifetime(t *testing.T) {
 		}
 		if len(f.calls("WikiHistory")) != history || len(f.calls("ReleaseWiki")) != releases {
 			t.Fatal("게시 job 동안 판정 반복")
-		}
-		f.e.LockSwitch()
-		safe, err := f.e.CanSwitch(f.ctx)
-		f.e.UnlockSwitch()
-		if err != nil || safe {
-			t.Fatal("교체 판정이 게시 job을 무시함", safe, err)
 		}
 		designOK(t, f.e.Leave(f.waitCtx))
 		awaitSignal(t, f.waitCtx, cancelled)

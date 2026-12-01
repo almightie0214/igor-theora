@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
@@ -40,49 +39,40 @@ type hostProjectState struct {
 	Observation   engine.HostState `json:"observation"`
 }
 
-type hostRestartState struct {
-	At     time.Time `json:"at"`
-	Reason string    `json:"reason"`
-}
-
 // Membership is owned by Run; callbacks only publish observations or coalesced notices.
 type engineHost struct {
-	home, binary     string
-	coldStart        int
-	startAll         bool
-	signals          *childSignals
-	clock            engine.Clock
-	logger           *slog.Logger
-	provider         *fileProvider
-	quota            *store.Store
-	judge            engine.Judge
-	embedder         engine.Embedder
-	projects         map[string]*hostProject
-	failed           map[string]string
-	order            []string
-	wake, notice     chan struct{}
-	wakeMu           sync.Mutex
-	wakeProjects     map[*engine.Engine]struct{}
-	judgeReads       chan chan judgeReading
-	slots            hostSlots
-	replace          hostReplace
-	build            func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error)
-	checkGh          func(context.Context, string) error
-	ghOK             bool            // Owned by the host loop, like membership.
-	wanted           map[string]bool // Projects asked for; guarded by stateMu.
-	prepareAll       bool            // Prepare every registered project without being asked (host tests).
-	revision         func() string
-	binaryRevision   func(context.Context, string) (string, error)
-	candidateChecked bool
-	settingsMu       sync.RWMutex
-	settings         engine.Settings
-	version          uint64
-	shared           []byte
-	reader           *settingsReader
-	stateMu          sync.Mutex
-	states           map[string]hostProjectState
-	coldDone         int
-	lastRestart      *hostRestartState
+	home         string
+	coldStart    int
+	startAll     bool
+	signals      *childSignals
+	clock        engine.Clock
+	logger       *slog.Logger
+	provider     *fileProvider
+	quota        *store.Store
+	judge        engine.Judge
+	embedder     engine.Embedder
+	projects     map[string]*hostProject
+	failed       map[string]string
+	order        []string
+	wake, notice chan struct{}
+	wakeMu       sync.Mutex
+	wakeProjects map[*engine.Engine]struct{}
+	judgeReads   chan chan judgeReading
+	slots        hostSlots
+	build        func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error)
+	checkGh      func(context.Context, string) error
+	ghOK         bool            // Owned by the host loop, like membership.
+	wanted       map[string]bool // Projects asked for; guarded by stateMu.
+	prepareAll   bool            // Prepare every registered project without being asked (host tests).
+	revision     func() string
+	settingsMu   sync.RWMutex
+	settings     engine.Settings
+	version      uint64
+	shared       []byte
+	reader       *settingsReader
+	stateMu      sync.Mutex
+	states       map[string]hostProjectState
+	coldDone     int
 }
 
 func newEngineHost(logger *slog.Logger) (*engineHost, error) {
@@ -107,8 +97,7 @@ func newEngineHost(logger *slog.Logger) (*engineHost, error) {
 	}
 	h := &engineHost{home: home, logger: logger, quota: s, clock: clock{}, revision: engine.BinaryRevision, coldDone: coldDone,
 		projects: make(map[string]*hostProject), failed: make(map[string]string), states: make(map[string]hostProjectState), wake: make(chan struct{}, 1), notice: make(chan struct{}, 1), wakeProjects: make(map[*engine.Engine]struct{})}
-	// A replaced child keeps preparing what its predecessor had prepared; a cold start clears this (runHost).
-	// The predecessor's last write during a switch marks its projects "leaving".
+	// A restarted child resumes prepared projects; a cold start clears this (runHost).
 	var previous []hostProjectState
 	_ = json.Unmarshal(state["projects"], &previous)
 	for _, row := range previous {
@@ -119,7 +108,6 @@ func newEngineHost(logger *slog.Logger) (*engineHost, error) {
 	h.provider = newFileProviderState(filepath.Dir(home), filepath.Join(home, "data", "accounts.state"), logger, h.clock.Now)
 	h.provider.useStore(context.Background(), s)
 	h.slots.wake = h.Wake
-	h.replace.now, h.replace.wake, h.replace.logger = h.clock.Now, h.Wake, logger
 	h.build = h.buildProject
 	h.checkGh = ghAuthStatus
 	return h, nil
@@ -130,7 +118,6 @@ func (h *engineHost) Wake() {
 	case h.wake <- struct{}{}:
 	default:
 	}
-	// The host loop can be waiting for a project's admission lock during a switch check.
 	h.wakeMu.Lock()
 	projects := make([]*engine.Engine, 0, len(h.wakeProjects))
 	for e := range h.wakeProjects {
@@ -224,11 +211,6 @@ func (h *engineHost) update(ctx context.Context, wakeExisting bool) error {
 	h.stateMu.Lock()
 	h.order = order
 	h.stateMu.Unlock()
-	h.chooseSource(ctx)
-	if !h.candidateChecked {
-		h.checkCandidate(ctx)
-		h.candidateChecked = true
-	}
 	// No engine writes project snapshots until all cold markers and the host completion are durable.
 	h.stateMu.Lock()
 	if h.coldStart != 0 {
@@ -379,8 +361,8 @@ func (h *engineHost) enter(ctx context.Context, key string, entry projectEntry) 
 		return h.forwardChat(ctx, entry, deps.Store, chat, turn, target, text)
 	}
 	deps.ProjectKey = fmt.Sprintf("project:%x", sha256.Sum256([]byte(key)))
-	deps.Slots, deps.Switch = h.slots.project(key), h.replace.project(key)
-	deps.BinaryPath, deps.Reload, deps.ColdDone = h.binary, h.readSettings, 0
+	deps.Slots = h.slots.project(key)
+	deps.Reload, deps.ColdDone = h.readSettings, 0
 	afterTick := deps.AfterTick
 	deps.AfterTick = func() {
 		if afterTick != nil {
@@ -473,39 +455,6 @@ func (h *engineHost) resetColdStart(ctx context.Context, project string) (err er
 	return writeChildState(project, state)
 }
 
-func (h *engineHost) chooseSource(ctx context.Context) {
-	// Pending candidates stay owned until the host switches; draining builders until Leave joins them.
-	h.replace.mu.Lock()
-	source := h.replace.source
-	h.replace.mu.Unlock()
-	if p := h.projects[source]; p != nil && p.left != nil {
-		return
-	}
-	if h.replace.project(source).Pending() {
-		return
-	}
-	for _, key := range h.order {
-		p := h.projects[key]
-		if p == nil || p.left != nil {
-			continue
-		}
-		revision := h.revision()
-		if revision == "" {
-			break
-		}
-		exists, err := p.deps.Git.CommitExists(ctx, revision)
-		if err != nil {
-			h.logger.Warn("find build source", "project", p.entry.Path, "error", err)
-			continue
-		}
-		if exists {
-			h.assignSource(key)
-			return
-		}
-	}
-	h.assignSource("")
-}
-
 func (h *engineHost) record(key string, entry projectEntry, status, reason string) {
 	h.stateMu.Lock()
 	defer h.stateMu.Unlock()
@@ -548,9 +497,6 @@ func (h *engineHost) writeStateLocked() error {
 		if row.Observation.JudgeUnauthorized != nil {
 			state.JudgeUnauthorized = row.Observation.JudgeUnauthorized
 		}
-		if row.Observation.Rebuild != nil {
-			state.Rebuild = row.Observation.Rebuild
-		}
 	}
 	h.settingsMu.RLock()
 	roles := h.settings.Roles
@@ -565,23 +511,13 @@ func (h *engineHost) writeStateLocked() error {
 	}
 	data, err := json.Marshal(struct {
 		engine.HostState
-		Projects      []hostProjectState `json:"projects"`
-		SourceProject string             `json:"source_project"`
-		LastRestart   *hostRestartState  `json:"last_restart"`
-	}{state, rows, h.sourceProjectLocked(), h.lastRestart})
+		Projects []hostProjectState `json:"projects"`
+	}{state, rows})
 	if err != nil {
 		return err
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
-	}
-	h.replace.mu.Lock()
-	if h.replace.pending {
-		fields["rebuild"], err = json.Marshal(map[string]any{"stage": "ready", "head": h.replace.head, "at": h.replace.since})
-	}
-	h.replace.mu.Unlock()
-	if err != nil {
 		return err
 	}
 	return writeChildState(filepath.Dir(h.home), fields)
@@ -625,9 +561,6 @@ func (h *engineHost) collect() {
 					h.failed[key] = err.Error()
 					h.record(key, p.entry, "unavailable", err.Error())
 				}
-				if p.deps.Switch.BuildEnabled() {
-					h.replace.setSource("")
-				}
 				delete(h.projects, key)
 			default:
 			}
@@ -643,29 +576,6 @@ func (h *engineHost) collect() {
 		default:
 		}
 	}
-}
-
-// CanSwitch can start builds, so only engines still accepting work may participate.
-func (h *engineHost) switchProjects() []hostSwitchProject {
-	projects := []hostSwitchProject{}
-	for _, key := range h.order {
-		if p := h.projects[key]; p != nil && p.left == nil {
-			projects = append(projects, hostSwitchProject{path: p.entry.Path, engine: p.engine})
-		}
-	}
-	return projects
-}
-
-func (h *engineHost) restart() error {
-	h.stateMu.Lock()
-	defer h.stateMu.Unlock()
-	h.replace.mu.Lock()
-	h.lastRestart = &hostRestartState{At: h.clock.Now().UTC(), Reason: "rebuild: " + h.replace.head}
-	h.replace.mu.Unlock()
-	if err := h.writeStateLocked(); err != nil {
-		return err
-	}
-	return &engine.ErrRestartInto{}
 }
 
 func (h *engineHost) Run(ctx context.Context) (err error) {
@@ -693,13 +603,6 @@ func (h *engineHost) Run(ctx context.Context) (err error) {
 			if err := h.update(ctx, false); err != nil {
 				h.logger.Warn("refresh engine projects", "error", err)
 			}
-		}
-		ready, err := h.replace.decide(ctx, h.switchProjects())
-		if err != nil {
-			h.logger.Warn("engine switch check", "error", err)
-		}
-		if ready {
-			return h.restart()
 		}
 	}
 }

@@ -48,11 +48,6 @@ type gateRepository interface {
 	IntegrationHead(context.Context) (string, error)
 	FileAt(context.Context, string, string) ([]byte, error)
 }
-type statusRepository interface {
-	IntegrationHead(context.Context) (string, error)
-	BuildChanged(context.Context, string, string) (bool, error)
-	CommitExists(context.Context, string) (bool, error)
-}
 type gitMetadata func(context.Context, string, ...string) ([]byte, error)
 
 type projectGit func(index string, args ...string) (string, error)

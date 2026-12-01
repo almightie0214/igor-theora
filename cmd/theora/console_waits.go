@@ -76,7 +76,6 @@ func consoleAncestors(key string, before map[string][]string) map[string]bool {
 
 func consoleTaskWaits(tasks []consoleRow, engine consoleRow) {
 	waits, _ := engine["touch_waits"].(map[string][]string)
-	consoleSwitchWaits(tasks, engine)
 	for _, t := range tasks {
 		t["waits"] = []string{}
 		if engine["state"] == "running" && engine["restarting"] != true {
@@ -84,20 +83,6 @@ func consoleTaskWaits(tasks []consoleRow, engine consoleRow) {
 			if ids := waits[key]; len(ids) > 0 {
 				t["waits"] = ids
 			}
-		}
-	}
-}
-
-func consoleSwitchWaits(tasks []consoleRow, engine consoleRow) {
-	held, _ := engine["switch_held"].([]string)
-	switchHeld := map[string]bool{}
-	for _, key := range held {
-		switchHeld[key] = true
-	}
-	for _, t := range tasks {
-		delete(t, "switch_wait")
-		if engine["state"] == "running" && engine["restarting"] != true && switchHeld[consoleRefKey(t["goal"].(string), t["id"].(string))] {
-			t["switch_wait"] = true
 		}
 	}
 }

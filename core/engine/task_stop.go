@@ -15,7 +15,7 @@ import (
 
 var errMergeLockBusy = errors.New("merge lock busy")
 
-// Selection is already durable before this tick signals a worker; do not use switching, because process replacement leaves running Tasks for startup.
+// Selection is already durable before this tick signals a worker.
 func (e *Engine) stopTasks(ctx context.Context) error {
 	e.stopDeferred = nil
 	tasks, err := e.deps.Store.RunningTasks(ctx)

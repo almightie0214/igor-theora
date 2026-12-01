@@ -38,7 +38,7 @@ export type BoardTask = Row & {
   readonly title?: string; readonly project_name?: string; readonly goal_title?: string; readonly goal_seq?: number;
   readonly goal_review?: boolean;
   readonly closed?: boolean; readonly blocked_reason?: string; readonly pause_reason?: string;
-  readonly stage?: string; readonly attempt?: number; readonly round?: number; readonly switch_wait?: boolean;
+  readonly stage?: string; readonly attempt?: number; readonly round?: number;
   readonly execution?: { readonly active?: boolean; readonly stopping?: boolean; readonly selected?: boolean };
   readonly execution_control?: SourceSnapshot['execution'];
   readonly deps?: readonly string[]; readonly waits?: readonly string[]; readonly before?: readonly string[];
@@ -104,7 +104,6 @@ function executionProgress(task: BoardTask, refs: (ids: readonly string[]) => st
 }
 export function taskProgress(task: BoardTask, tasks: readonly BoardTask[] | TaskIndex = [], projects: readonly ProjectPrefix[] = []) {
   if (taskAnswerWaiting(task)) return t('답 대기');
-  if (task.switch_wait) return t('엔진 교체 대기');
   const refs = (ids: readonly string[]) => references(ids, task, tasks, projects);
   if (task.execution) return executionProgress(task, refs);
   if (task.status === 'blocked') return (task.blocked_reason ?? '').split('\n')[0];

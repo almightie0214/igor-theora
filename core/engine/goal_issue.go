@@ -17,7 +17,7 @@ import (
 )
 
 func (e *Engine) startIssues(ctx context.Context) error {
-	if e.deps.Hosting == nil || e.issue != nil || e.pendingSwitch() || !e.retryReady("issue") {
+	if e.deps.Hosting == nil || e.issue != nil || !e.retryReady("issue") {
 		return nil
 	}
 	copies, err := e.deps.Store.IssueCopies(ctx)

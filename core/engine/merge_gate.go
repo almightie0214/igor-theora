@@ -45,13 +45,6 @@ func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, co
 	var failedID int64
 	defer func() {
 		*a = outer
-		if a.job != nil && outer.runID != 0 {
-			e.stageMu.Lock()
-			a.job.mu.Lock()
-			a.job.last = attemptRun{id: outer.runID, stage: outer.stage, open: true, round: outer.round}
-			a.job.mu.Unlock()
-			e.stageMu.Unlock()
-		}
 	}()
 	a.worktree = tree
 	err = e.stage(ctx, a, "gate", func() error {

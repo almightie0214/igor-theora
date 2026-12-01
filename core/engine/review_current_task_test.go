@@ -24,7 +24,6 @@ func TestReviewCurrentTask(t *testing.T) {
 			checkReviewLineageAfterRestart(t, stage)
 		}))
 	}
-	t.Run("review_evidence/held_implement", parallelFixtureBubble(checkReviewLineageAfterSwitch))
 	t.Run("execution_evidence", checkReviewExecutionEvidence)
 	t.Run("execution_ids", parallelFixtureBubble(checkExecutionIDs))
 	t.Run("output_identity_collision", parallelFixtureBubble(checkOutputIdentityCollision))
@@ -280,79 +279,6 @@ func lineageFixSubmit(content string) codex.Response {
 		Summary: "Address review", TestsRun: []string{},
 		Dispositions: []agent.Disposition{{Finding: 1, Action: "fixed", Reason: "Documented current candidate", Cause: "Missing evidence in the original candidate"}},
 	}))
-}
-
-func checkReviewLineageAfterSwitch(t *testing.T) {
-	f := newFixture(t, oneTask(), nil)
-	s := &testSwitch{}
-	f.e.deps.Switch = s
-	f.write(".theora/roles/cause/agent.md", "Judge only fixed causes.")
-	f.write(".theora/roles/cause/tools.md", "Use read-only tools and submit_cause.")
-	entered, release := make(chan struct{}), make(chan struct{})
-	f.provider.set("T-1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return writeSubmit("t1.txt", "first\n"), nil
-		}
-		requireText(t, requestText(req), "# Round 2", "Check behavior")
-		if n == 1 {
-			close(entered)
-			select {
-			case <-release:
-			case <-ctx.Done():
-				return codex.Response{}, ctx.Err()
-			}
-		}
-		return lineageFixSubmit("fixed\n"), nil
-	})
-	f.provider.set("T-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		packet := req.Items[0].Text
-		if n == 0 {
-			return rejectReview(), nil
-		}
-		if strings.Contains(packet, "# Cause check") {
-			return causeReply(true), nil
-		}
-		_, prior, _ := strings.Cut(packet, "# Prior findings\n\n")
-		requireText(t, prior, `1. {"rule":`, "Check behavior", "Dispositions:\n1. fixed: Documented current candidate", "cause: Missing evidence in the original candidate")
-		requireText(t, packet, "Address review", "# Implementer checks\n\n(없음)")
-		return passReview(1), nil
-	})
-	f.tick()
-	awaitSignal(t, f.waitCtx, entered)
-	s.pending = true
-	close(release)
-	awaitHeld(f, "T-1", "implement")
-	finishHeldReviewSwitch(t, f)
-
-	f.e = New(f.deps)
-	f.done()
-	runs := f.runs("T-1")
-	implements, reviews := runsAt(runs, "implement"), runsAt(runs, "review")
-	if len(implements) != 2 || len(reviews) != 2 || reviews[1].Status != "succeeded" || reviews[1].Round != 2 || reviews[1].Worktree != implements[1].Worktree || f.task("T-1").Attempt != 1 {
-		t.Fatal("switch did not continue to review in the same round and worktree", runs)
-	}
-}
-
-func finishHeldReviewSwitch(t *testing.T, f *fixture) {
-	t.Helper()
-	if captures := runsAt(f.runs("T-1"), "capture"); len(captures) != 1 || captures[0].Round != 1 {
-		t.Fatal("held submission opened capture before switch", captures)
-	}
-	f.e.LockSwitch()
-	safe, err := f.e.CanSwitch(f.ctx)
-	if err == nil && safe {
-		f.e.CancelSwitch()
-	}
-	f.e.UnlockSwitch()
-	if err != nil || !safe {
-		t.Fatalf("held implementation did not allow a switch: safe=%t err=%v", safe, err)
-	}
-	designOK(t, f.e.Leave(f.ctx))
-	implements := runsAt(f.runs("T-1"), "implement")
-	if len(implements) != 2 || implements[1].Round != 2 || implements[1].Status != "interrupted" {
-		t.Fatal("switch did not record an interrupted fix round", implements)
-	}
-	requireText(t, implements[1].Result, `"summary":"Address review"`, `"dispositions":[{"finding":1,"action":"fixed"`)
 }
 
 func recordLineageFailure(t *testing.T, f *fixture, a *attemptState, want graph.Failure, stage string) {

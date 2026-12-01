@@ -498,11 +498,11 @@ func caseStatusObservations(t *testing.T) {
 	designOK(t, err)
 	homeState := filepath.Join(root, ".theora", "data", "run.state")
 	localState := filepath.Join(dir, ".theora", "data", "run.state")
-	writeTestFile(t, homeState, `{"auth_paused":{"provider":"codex"},"setup_needed":["reviewer"],"judge_unauthorized":true,"binary_revision":"","parent":{},"rebuild":{},"writer_pid":0,"empty":[],"absent":null}`)
-	writeTestFile(t, localState, `{"push_failed":{"error":"publish failed"},"switch_held":["G-1/T-1"]}`)
+	writeTestFile(t, homeState, `{"auth_paused":{"provider":"codex"},"setup_needed":["reviewer"],"judge_unauthorized":true,"binary_revision":"","parent":{},"writer_pid":0,"empty":[],"absent":null}`)
+	writeTestFile(t, localState, `{"push_failed":{"error":"publish failed"}}`)
 	for _, args := range [][]string{nil, {"--all"}, {"G-1"}} {
 		code, text, stderr := invoke(t, dir, append([]string{"status"}, args...)...)
-		want := "auth_paused: {\"provider\":\"codex\"}\njudge_unauthorized: true\npush_failed: {\"error\":\"publish failed\"}\nsetup_needed: [\"reviewer\"]\nswitch_held: [\"G-1/T-1\"]\nNO"
+		want := "auth_paused: {\"provider\":\"codex\"}\njudge_unauthorized: true\npush_failed: {\"error\":\"publish failed\"}\nsetup_needed: [\"reviewer\"]\nNO"
 		if code != 0 || stderr != "" || !strings.Contains(text, want) || !strings.Contains(text, "T-1") {
 			t.Fatal(code, text, stderr)
 		}

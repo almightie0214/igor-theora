@@ -133,7 +133,7 @@ func TestRestart(t *testing.T) {
 		{"LookResponseSaved", caseRestartLookResponse},
 		{"HumanWaitDeadline", caseHumanWaitRestart},
 		{"StoppedCheckMergedGate", caseStoppedCheckMergedGate},
-		{"StoppedCheckSwitchAndLoop", caseStoppedCheckSwitchAndLoop},
+		{"StoppedCheckShutdownAndLoop", caseStoppedCheckShutdownAndLoop},
 	})
 }
 
@@ -209,7 +209,7 @@ func TestGoalIssueCopy(t *testing.T) {
 		{"IssueFailureDoesNotBlockMerge", caseIssueFailureDoesNotBlockMerge},
 		{"IssueClosedWhenLastTaskDone", caseIssueClosedWhenLastTaskDone},
 		{"IssueJobCancellation", caseIssueJobCancellation},
-		{"IssueJobReplacement", caseIssueJobReplacement},
+		{"IssueJobRestart", caseIssueJobRestart},
 		{"IssueJobState", caseIssueJobState},
 		{"IssueJobIsolation", caseIssueJobIsolation},
 	})
@@ -322,27 +322,6 @@ func TestSettingsReload(t *testing.T) {
 		{"SettingsReloadCompactionSnapshot", checkSettingsReloadCompactionSnapshot},
 		{"SettingsReloadRejected", caseSettingsReloadRejected},
 	})
-}
-
-func TestRebuild(t *testing.T) {
-	checkInputs(t, append([]contractInput{
-		{"RebuildGoalBoundary", caseRebuildGoalBoundary},
-		{"RebuildCompletionOrder", caseRebuildCompletionOrder},
-		{"RebuildHistoryBatch", caseRebuildHistoryBatch},
-		{"RebuildIntermediateDiff", caseRebuildIntermediateDiff},
-		{"RebuildGitRetry", caseRebuildGitRetry},
-		{"RebuildGitCancel", caseRebuildGitCancel},
-		{"RebuildWorkerAllowsCompletedAttempts", caseRebuildWorkerAllowsCompletedAttempts},
-		{"RebuildPendingWait", caseRebuildPendingWait},
-		{"RebuildWaitStartsAttempt", caseRebuildWaitStartsAttempt},
-		{"RebuildWaitDefersJobs", caseRebuildWaitDefersJobs},
-		{"RebuildWaitDesigner", caseRebuildWaitDesigner},
-		{"RebuildPublication", caseRebuildPublication},
-		{"RebuildStartupFiles", caseRebuildStartupFiles},
-		{"RebuildPendingCandidate", caseRebuildPendingCandidate},
-		{"HostSource", caseRebuildHostSource},
-		{"HostSafety", caseRebuildHostSafety},
-	}, rebuildStageInputs()...))
 }
 
 func TestEventWake(t *testing.T) {

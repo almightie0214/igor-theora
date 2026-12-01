@@ -44,12 +44,6 @@ func (e *Engine) checkGoalReviews(ctx context.Context, ready []graph.TaskRef) ([
 			out = append(out, r)
 			continue
 		}
-		if e.pendingSwitch() {
-			if e.ctl.allows(r) && e.goalReview == nil {
-				e.switchHeld = append(e.switchHeld, r.GoalID+"/"+r.ID)
-			}
-			continue
-		}
 		fix, err := e.checkGoalReview(ctx, r)
 		if err != nil {
 			return nil, err
@@ -202,7 +196,7 @@ func (e *Engine) completeGoalReview(ctx context.Context, r graph.TaskRef) error 
 }
 
 func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {
-	if e.pendingSwitch() || e.goalReview != nil || !e.canStart() || !e.ctl.allows(r) {
+	if e.goalReview != nil || !e.canStart() || !e.ctl.allows(r) {
 		return nil
 	}
 	goal, err := e.deps.Store.Goal(ctx, r.GoalID)

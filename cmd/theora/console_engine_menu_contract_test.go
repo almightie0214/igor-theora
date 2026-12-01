@@ -193,7 +193,6 @@ func caseConsoleEngineSignals(t *testing.T) {
 }
 
 func caseConsoleEngineObservation(t *testing.T) {
-	t.Run("source-project", caseConsoleHostSource)
 	testHome(t)
 	a, sa, b, _, id, _, _ := consoleExecutionFixture(t)
 	root, err := engineRoot()
@@ -230,70 +229,4 @@ func caseConsoleEngineObservation(t *testing.T) {
 		}
 	}
 	compareEqual(t, after.Execution, before.Execution)
-	t.Run("switch-held", caseConsoleSwitchHeldObservation)
-}
-
-func caseConsoleSwitchHeldObservation(t *testing.T) {
-	testHome(t)
-	a, sa, b, sb, id, _, _ := consoleExecutionFixture(t)
-	root, err := engineRoot()
-	designOK(t, err)
-	statePath := filepath.Join(b, ".theora", "data", "run.state")
-	for _, mode := range []string{"running", "restarting", "stopped", "cleared"} {
-		t.Run(mode, func(t *testing.T) {
-			readyConsoleExecution(t, b)
-			writeTestFile(t, statePath, `{"switch_held":["G-1/T-1"]}`)
-			switch mode {
-			case "restarting":
-				designOK(t, os.Remove(runtimePath(root, "execution.json")))
-			case "stopped":
-				designOK(t, os.Remove(runtimePath(root, "execution.json")))
-				designOK(t, writeParentState(parentState{}))
-			case "cleared":
-				writeTestFile(t, statePath, `{}`)
-			}
-			enabled := mode == "running"
-			snapshot, err := consoleSnapshot(t.Context(), sb, b)
-			designOK(t, err)
-			checkConsoleSwitchWaits(t, snapshot.Tasks, "", enabled)
-			if _, exists := snapshot.Engine["switch_held"]; exists {
-				t.Fatal("internal switch_held exposed", snapshot.Engine)
-			}
-			other, err := consoleSnapshot(t.Context(), sa, a)
-			designOK(t, err)
-			checkConsoleSwitchWaits(t, other.Tasks, "", false)
-			var search struct{ Matches []consoleRow }
-			searchPath := "/api/project-search?q=" + urlQuery(filepath.Base(b)) + "&project=" + id
-			decodeProjectJSON(t, consoleGet(t, sa, a, searchPath), &search)
-			checkConsoleSwitchWaits(t, search.Matches, id, enabled)
-			var list consoleProjectData
-			decodeProjectJSON(t, consoleGet(t, sa, a, "/api/projects"), &list)
-			for _, row := range list.Engines {
-				if _, exists := row["switch_held"]; exists {
-					t.Fatal("internal switch_held exposed", row)
-				}
-			}
-		})
-	}
-	writeTestFile(t, statePath, `{"switch_held":{}}`)
-	row := consoleEngineView(b)
-	if message, _ := row["error"].(string); !strings.Contains(message, "decode switch_held") {
-		t.Fatal("invalid switch_held must retain observation error", row)
-	}
-}
-
-func checkConsoleSwitchWaits(t *testing.T, rows []consoleRow, project string, enabled bool) {
-	t.Helper()
-	found := false
-	for _, row := range rows {
-		target := row["goal"] == "G-1" && row["id"] == "T-1" && (project == "" || row["project"] == project)
-		found = found || target
-		value, exists := row["switch_wait"]
-		if want := enabled && target; exists != want || want && value != true {
-			t.Fatal("switch_wait must exist only on held Task while engine runs", row, enabled)
-		}
-	}
-	if !found {
-		t.Fatal("held Task missing from view", project, rows)
-	}
 }

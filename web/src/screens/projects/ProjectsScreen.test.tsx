@@ -196,16 +196,12 @@ it('shows identical engine state across header, project table, and project detai
     await screen.findByRole('link', { name: 'Alpha' });
     await user.click(within(alphaRow()).getByRole('button', { name: 'Goal · 개요' }));
 
-    const ready = { stage: 'ready', head: 'candidate' };
     const cases: readonly [Partial<EngineState>, string][] = [
-      [{ rebuild: undefined }, '엔진 실행 중'],
-      [{ rebuild: ready }, '엔진 재시작 대기 중'],
-      [{ rebuild: ready, restarting: true }, '엔진 재시작 중'],
-      [{ rebuild: { stage: 'building' } }, '엔진 실행 중'],
-      [{ rebuild: { stage: 'failed', head: 'abc', error: 'compile' } }, '엔진 실행 중'],
-      [{ rebuild: ready, state: undefined, error: 'unreadable' }, '상태 확인 불가'],
-      [{ rebuild: ready, state: 'stopped', restarting: true }, '엔진 꺼짐'],
-      [{ rebuild: ready, state: 'stopped', parent_restart_required: true }, '엔진 꺼짐 · 엔진을 다시 켜야 합니다'],
+      [{}, '엔진 실행 중'],
+      [{ restarting: true }, '엔진 재시작 중'],
+      [{ state: undefined, error: 'unreadable' }, '상태 확인 불가'],
+      [{ state: 'stopped', restarting: true }, '엔진 꺼짐'],
+      [{ state: 'stopped', parent_restart_required: true }, '엔진 꺼짐 · 엔진을 다시 켜야 합니다'],
     ];
     const baseEngine: EngineState = { state: 'running', restarting: false, parent_restart_required: false, error: '', projects: [{ path: projects[0].path, status: 'running' }] };
     const nav = screen.getByRole('navigation', { name: '탐색' });

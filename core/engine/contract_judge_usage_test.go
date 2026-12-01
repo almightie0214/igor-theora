@@ -456,7 +456,7 @@ func bubbleCaseJudgeStopsAfterUnauthorized(t *testing.T) {
 
 func checkJudgeStateReset(t *testing.T, f *fixture) {
 	path := filepath.Join(f.dir, ".theora", "data", "run.state")
-	old := `{"parent":{"pid":7},"last_restart":{"at":"2026-10-01T00:00:00Z","reason":"rebuild: x"},"judge_unauthorized":"2026-10-01T00:00:00Z"}`
+	old := `{"parent":{"pid":7},"cold_done":7,"judge_unauthorized":"2026-10-01T00:00:00Z"}`
 	if err := os.WriteFile(path, []byte(old), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +469,7 @@ func checkJudgeStateReset(t *testing.T, f *fixture) {
 	if err != nil || json.Unmarshal(data, &state) != nil {
 		t.Fatalf("run.state: %s %v", data, err)
 	}
-	if _, ok := state["judge_unauthorized"]; ok || string(state["parent"]) != `{"pid":7}` || state["last_restart"] == nil {
+	if _, ok := state["judge_unauthorized"]; ok || string(state["parent"]) != `{"pid":7}` || string(state["cold_done"]) != "7" {
 		t.Fatalf("new child kept judge 401 or lost keys: %s", data)
 	}
 }

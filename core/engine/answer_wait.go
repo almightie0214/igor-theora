@@ -130,8 +130,6 @@ func (e *Engine) waitHumanAnswer(ctx context.Context, a *attemptState) (bool, er
 	if err != nil || wait.ID == 0 {
 		return false, err
 	}
-	e.setAnswerWaiting(a, true)
-	defer e.setAnswerWaiting(a, false)
 	deadline, cancel := e.deps.Clock.WithTimeout(ctx, max(0, wait.Deadline.Sub(e.deps.Clock.Now())))
 	defer cancel()
 	for {
@@ -168,20 +166,6 @@ func (e *Engine) continueAnswerWait(ctx context.Context, a *attemptState) (expir
 		}
 	}()
 	return e.waitHumanAnswer(ctx, a)
-}
-
-func (e *Engine) setAnswerWaiting(a *attemptState, waiting bool) {
-	if a.job == nil {
-		return
-	}
-	e.stageMu.Lock()
-	a.job.mu.Lock()
-	a.job.answerWaiting = waiting
-	a.job.mu.Unlock()
-	e.stageMu.Unlock()
-	if waiting {
-		e.Wake()
-	}
 }
 
 func (e *Engine) finishAnswerWait(parent context.Context, a *attemptState) outcome {

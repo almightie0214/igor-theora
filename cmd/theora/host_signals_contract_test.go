@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -22,23 +21,12 @@ import (
 
 func caseHostShutdown(t *testing.T) {
 	for _, tc := range []struct {
-		name, signal           string
-		pending, badCandidate  bool
-		decided, keepCandidate bool
-		code                   int
-	}{
-		{name: "stop", signal: "stop"},
-		{name: "stop project close error", signal: "stop", badCandidate: true, code: 1},
-		{name: "stop with pending candidate", signal: "stop", pending: true},
-		{name: "context cancellation"},
-		{name: "context cancellation with pending candidate", pending: true},
-		{name: "switch decision without signal", pending: true, decided: true, keepCandidate: true, code: 3},
-		{name: "stop after switch decision", signal: "stop", pending: true, decided: true},
-		{name: "interrupt after switch decision", pending: true, decided: true},
-	} {
+		name, signal string
+		closeError   bool
+	}{{"stop", "stop", false}, {"stop project close error", "stop", true}, {"context cancellation", "", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, model, entry := hostShutdownFixture(t)
-			if tc.badCandidate {
+			if tc.closeError {
 				build := h.build
 				h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
 					deps, close, err := build(ctx, cfg, logger)
@@ -46,6 +34,7 @@ func caseHostShutdown(t *testing.T) {
 				}
 			}
 			ctx, cancel := context.WithCancel(contractContext(t))
+			defer cancel()
 			port, _, err := openExecutionPort(ctx, "", []string{"127.0.0.1:0"})
 			designOK(t, err)
 			remove, err := publishExecutionEndpoint(port)
@@ -53,51 +42,22 @@ func caseHostShutdown(t *testing.T) {
 			defer remove()
 			done := make(chan error, 1)
 			go func() { done <- serveHost(ctx, h, port) }()
-			defer func() {
-				cancel()
-				select {
-				case <-model.exit:
-				default:
-					close(model.exit)
-				}
-			}()
+			defer model.stop()
 			hostCall(t, model.calls)
-			var released sync.Once
-			release := func() {}
-			// Ready가 host를 깨워도 미결정 입력의 종료 신호보다 교체가 앞서지 않게 한다.
-			if tc.pending && !tc.decided {
-				worker := h.projects[strings.ToLower(entry.Path)].engine
-				worker.LockSwitch()
-				release = func() { released.Do(worker.UnlockSwitch) }
-			}
-			defer release()
-			writeTestFile(t, h.binary+".new", "pending image")
-			if tc.pending {
-				h.replace.project(strings.ToLower(entry.Path)).Ready("next")
-			}
-			if tc.decided {
-				h.Wake()
-			} else {
-				hostSendShutdown(t, tc.signal, cancel)
-			}
+			hostSendShutdown(t, tc.signal, cancel)
 			select {
 			case <-model.cancelled:
 			case <-contractContext(t).Done():
 				t.Fatal("host worker was not cancelled")
 			}
-			release()
-			if tc.decided && !tc.keepCandidate {
-				hostSendShutdown(t, tc.signal, cancel)
-			}
-			close(model.exit)
+			model.stop()
 			select {
 			case err := <-done:
-				checkHostShutdown(t, err, h.binary, entry, tc.code, tc.badCandidate, tc.keepCandidate)
-				checkHostShutdownLog(t, model.logs.records(t), filepath.Dir(h.home), entry.Path, tc.signal, tc.pending, tc.decided, tc.badCandidate, tc.keepCandidate)
+				checkHostShutdown(t, err, entry, tc.closeError)
+				checkHostShutdownLog(t, model.logs.records(t), filepath.Dir(h.home), entry.Path, tc.signal, tc.closeError)
 			case <-contractContext(t).Done():
 				t.Fatal("host did not join its worker")
 			}
-
 		})
 	}
 }
@@ -157,70 +117,31 @@ func hostLogIndex(t *testing.T, rows []map[string]any, after int, want map[strin
 	return -1
 }
 
-func checkHostShutdownLog(t *testing.T, rows []map[string]any, root, project, signal string, pending, decided, bad, kept bool) {
+func checkHostShutdownLog(t *testing.T, rows []map[string]any, root, project, signal string, bad bool) {
 	enter := hostLogIndex(t, rows, -1, map[string]any{"msg": "host project", "project": project, "event": "enter", "error": nil, "level": "INFO"})
 	leave := hostLogIndex(t, rows, enter, map[string]any{"msg": "host project", "project": project, "event": "leave"})
 	left := hostLogIndex(t, rows, leave, map[string]any{"msg": "host project", "project": project, "event": "left"})
-	cause := signal
+	cause, path := signal, ""
 	if cause == "" {
 		cause = "interrupt"
+	} else {
+		path = runtimePath(root, signal)
 	}
-	last := -1
-	if pending {
-		last = hostLogIndex(t, rows, last, map[string]any{"msg": "switch pending", "head": "next", "source": strings.ToLower(project)})
-		if rows[last]["since"] == nil {
-			t.Fatal("missing pending time")
-		}
+	hostLogIndex(t, rows, -1, map[string]any{"msg": "host signal", "signal": cause, "action": "seen", "path": path})
+	result, level := "stop", "INFO"
+	if bad {
+		result, level = "failure", "WARN"
 	}
-	if decided {
-		last = hostLogIndex(t, rows, last, map[string]any{"msg": "switch check", "head": "next", "ready": true, "projects": []any{project}, "verdicts": []any{"safe"}, "error": nil})
-		last = hostLogIndex(t, rows, last, map[string]any{"msg": "switch decided", "head": "next", "projects": []any{project}})
+	last := hostLogIndex(t, rows, left, map[string]any{"msg": "host shutdown", "level": level, "cause": cause, "stop_seen": signal == "stop", "result": result})
+	if (rows[last]["cleanup_error"] != nil) != bad || rows[last]["error"] == nil {
+		t.Fatal("shutdown lost original or cleanup error", rows[last])
 	}
-	if !kept {
-		action, path := "seen", ""
-		if signal != "" {
-			path = runtimePath(root, signal)
-		}
-		last = hostLogIndex(t, rows, last, map[string]any{"msg": "host signal", "signal": cause, "action": action, "path": path})
-	}
-	if left > last {
-		last = left
-	}
-	checkHostShutdownSummary(t, rows, last, signal, pending, decided, bad, kept)
 	counts := map[any]int{}
 	for _, row := range rows {
 		counts[row["msg"]]++
 	}
-	wantSignals := 1
-	if kept {
-		wantSignals = 0
-	}
-	if counts["host signal"] != wantSignals || counts["host shutdown"] != 1 {
+	if counts["host signal"] != 1 || counts["host shutdown"] != 1 {
 		t.Fatal("duplicate shutdown or signal log", rows)
-	}
-}
-
-func checkHostShutdownSummary(t *testing.T, rows []map[string]any, last int, signal string, pending, decided, bad, kept bool) {
-	cause, result, candidate := signal, "stop", "not_pending"
-	if cause == "" {
-		cause = "interrupt"
-	}
-	if bad {
-		result = "failure"
-	}
-	if pending {
-		candidate = "kept"
-	}
-	if kept {
-		cause, result, candidate = "switch", "restart", "kept"
-	}
-	level := "INFO"
-	if bad {
-		level = "WARN"
-	}
-	last = hostLogIndex(t, rows, last, map[string]any{"msg": "host shutdown", "level": level, "cause": cause, "stop_seen": signal == "stop", "pending": pending, "switching": decided, "candidate": candidate, "result": result})
-	if (rows[last]["cleanup_error"] != nil) != bad || rows[last]["error"] == nil {
-		t.Fatal("shutdown lost original or cleanup error", rows[last])
 	}
 }
 
@@ -304,19 +225,14 @@ func caseHostSignalLog(t *testing.T) {
 	}
 }
 
-func checkHostShutdown(t *testing.T, err error, binary string, entry projectEntry, wantCode int, badCandidate, keepCandidate bool) {
+func checkHostShutdown(t *testing.T, err error, entry projectEntry, closeError bool) {
 	code, failure := runChild(context.Background(), "", err)
-	if code != wantCode || (failure != nil) != badCandidate {
+	wantCode := 0
+	if closeError {
+		wantCode = 1
+	}
+	if code != wantCode || (failure != nil) != closeError {
 		t.Fatal("host lost shutdown meaning", code, failure)
-	}
-	if code == 3 {
-		if _, err, reason := parentExit(context.Background(), "", code, nil, nil); err != nil || reason != "" {
-			t.Fatal("parent would stop instead of starting the next child", reason, err)
-		}
-	}
-	_, err = os.Stat(binary + ".new")
-	if err != nil {
-		t.Fatal("host shutdown candidate ownership", err)
 	}
 	s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)
@@ -332,14 +248,7 @@ func checkHostShutdown(t *testing.T, err error, binary string, entry projectEntr
 
 func hostShutdownFixture(t *testing.T) (*engineHost, *hostModel, projectEntry) {
 	h, model := newHostFixture(t)
-	h.binary = filepath.Join(t.TempDir(), "theora.exe")
 	h.revision = func() string { return "base" }
-	build := h.build
-	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
-		deps, close, err := build(ctx, cfg, logger)
-		deps.Git = hostSourceGit{hostGit: hostGit{chatWriteGit: chatWriteGit{dir: cfg.Project.Path}}, present: true}
-		return deps, close, err
-	}
 	entry := hostEntry(t, "source")
 	s, err := store.Open(filepath.Join(entry.Path, ".theora", "data", "core.sqlite3"))
 	designOK(t, err)

@@ -444,13 +444,6 @@ func bubblewikiWorkerLifetime(t *testing.T) {
 	if len(runs) != 1 || runs[0].Status != "running" {
 		t.Fatalf("running librarian was duplicated: %+v", runs)
 	}
-	f.e.LockSwitch()
-	safe, err := f.e.CanSwitch(f.ctx)
-	waiting := f.e.waitingRuns()
-	f.e.UnlockSwitch()
-	if err != nil || safe || !reflect.DeepEqual(waiting, []int64{runs[0].ID}) {
-		t.Fatalf("switch ignored librarian: safe=%t waiting=%v err=%v", safe, waiting, err)
-	}
 	if err := f.e.Leave(f.waitCtx); err != nil {
 		t.Fatal(err)
 	}

@@ -76,13 +76,6 @@ type Slots interface {
 	Give(int)
 }
 
-// The host owns the pending candidate and the all-project switch decision.
-type Switch interface {
-	BuildEnabled() bool
-	Ready(string)
-	Pending() bool
-}
-
 type ForwardedChat struct {
 	Chat, Turn int64
 }
@@ -94,26 +87,14 @@ type outcome struct {
 	restartStop bool
 }
 type job struct {
-	state         *attemptState // read by collection only after the done channel
-	task          graph.Task
-	cancel        context.CancelFunc
-	done          chan outcome
-	mu            sync.Mutex
-	last          attemptRun
-	runSettings   *Settings // guarded by mu; fixed when the model stage opens
-	switching     bool      // guarded by mu and the engine's stageMu
-	held          bool      // guarded by mu and the engine's stageMu
-	answerWaiting bool      // durable wait, guarded by mu and stageMu
-	userStop      bool      // set under stageMu and mu; scheduler reads under Engine.mu
-	restartStop   bool      // same locking; selects only the final lifecycle writer
-}
-
-// Kept after close, until the worker opens its next run.
-type attemptRun struct {
-	id    int64
-	stage string
-	open  bool
-	round int
+	state       *attemptState // read by collection only after the done channel
+	task        graph.Task
+	cancel      context.CancelFunc
+	done        chan outcome
+	mu          sync.Mutex
+	runSettings *Settings // guarded by mu; fixed when the model stage opens
+	userStop    bool      // set under stageMu and mu; scheduler reads under Engine.mu
+	restartStop bool      // same locking; selects only the final lifecycle writer
 }
 
 type Engine struct {
@@ -122,73 +103,62 @@ type Engine struct {
 		name  string
 		known bool
 	}
-	deps                  Deps
-	wake                  chan struct{}
-	runCtx                context.Context // guarded by providerMu
-	mu, providerMu        sync.Mutex
-	mergeMu               chan struct{}
-	reloadMu              sync.Mutex // serializes settings reads from the two loops
-	settingsMu            sync.Mutex // guards settings after New
-	settingsVersion       uint64
-	settingsChanged       chan struct{}
-	stopMu                sync.Mutex         // serializes Run shutdown and Leave
-	runMu                 sync.Mutex         // lifetime publication only; never held during tick work
-	leaving               bool               // guarded by runMu
-	runCancel             context.CancelFunc // guarded by runMu
-	runDone               chan struct{}      // guarded by runMu
-	stopped               bool               // guarded by stopMu
-	stopResult            error              // guarded by stopMu
-	stageMu               sync.Mutex         // serializes attempt run transitions and switch commitment
-	chatMu                sync.Mutex         // designers and chat admission; never takes mu
-	chatWake              chan struct{}
-	chatRunning           bool // guarded by chatMu
-	chatStopping          bool // guarded by chatMu
-	designers             map[int64]*backgroundJob
-	chatWaits             map[int64]*chatWait // completed provider waits, guarded by chatMu
-	answerMu              sync.Mutex          // input wake broadcasting, independent of scheduler consumption
-	answerChanged         chan struct{}
-	wiki                  *backgroundJob
-	wikiIdle              wikiVerdict // idle publication/admission judgment, guarded by mu
-	issue                 *backgroundJob
-	web                   agent.WebFlight
-	retryMu               sync.Mutex
-	retryAt               map[string]time.Time
-	goalReview            *backgroundJob
-	prerequisiteCommits   map[prerequisitePair]bool // immutable ancestry, guarded by mu
-	active                map[taskKey]*job
-	gateMu                sync.Mutex             // guards the gate reuse caches below; never held during gate work
-	priorGates            map[taskKey]*priorGate // last candidate gate per Task, across jobs of one attempt
-	priorSeq              uint64
-	baseGraphs            []baseGraphEntry           // recent base commit graphs, newest last
-	baseBuilds            map[string]*baseGraphBuild // base graphs being built, shared by every caller of the same key
-	stopDeferred          map[taskKey]bool           // this tick's deferred stop checks while mergeMu is held, guarded by mu
-	touchWaits            map[string][]string        // this tick's write-only observation, guarded by mu
-	switchHeld            []string                   // this tick's deferred Tasks, guarded by mu
-	reset, stopping       bool
-	ctl                   control // fixed for the current tick under mu
-	backoff               time.Duration
-	startAfter            time.Time
-	authPaused            bool
-	authStamp             time.Time
-	authProvider          string
-	authStage             string
-	authModel             *Role // guarded by providerMu; nil uses settings
-	authNotified          map[int64]bool
-	judgeMu               sync.Mutex
-	judgeStopped          bool   // a 401 stops judging until the key changes
-	judgeStoppedKey       string // settings and credentials revision at the 401
-	stateMu               sync.Mutex
-	state                 runState
-	uncheckedHead         string // guarded by stateMu
-	buildChecked, buildOn bool
-	buildHead, buildTried string
-	buildCommits          map[string]bool // reachable from buildCommitsHead but not from buildTried
-	buildCommitsHead      string
-	buildUnchanged        map[string]bool // commits whose build diff from buildTried was asked and false
-	skippedHead           string
-	building              *buildJob
-	switching             *buildReady
-	switchPending         chan struct{} // closed once when a standalone candidate is ready
+	deps                Deps
+	wake                chan struct{}
+	runCtx              context.Context // guarded by providerMu
+	mu, providerMu      sync.Mutex
+	mergeMu             chan struct{}
+	reloadMu            sync.Mutex // serializes settings reads from the two loops
+	settingsMu          sync.Mutex // guards settings after New
+	settingsVersion     uint64
+	settingsChanged     chan struct{}
+	stopMu              sync.Mutex         // serializes Run shutdown and Leave
+	runMu               sync.Mutex         // lifetime publication only; never held during tick work
+	leaving             bool               // guarded by runMu
+	runCancel           context.CancelFunc // guarded by runMu
+	runDone             chan struct{}      // guarded by runMu
+	stopped             bool               // guarded by stopMu
+	stopResult          error              // guarded by stopMu
+	stageMu             sync.Mutex         // serializes attempt run transitions and stop requests
+	chatMu              sync.Mutex         // designers and chat admission; never takes mu
+	chatWake            chan struct{}
+	chatRunning         bool // guarded by chatMu
+	chatStopping        bool // guarded by chatMu
+	designers           map[int64]*backgroundJob
+	chatWaits           map[int64]*chatWait // completed provider waits, guarded by chatMu
+	answerMu            sync.Mutex          // input wake broadcasting, independent of scheduler consumption
+	answerChanged       chan struct{}
+	wiki                *backgroundJob
+	wikiIdle            wikiVerdict // idle publication/admission judgment, guarded by mu
+	issue               *backgroundJob
+	web                 agent.WebFlight
+	retryMu             sync.Mutex
+	retryAt             map[string]time.Time
+	goalReview          *backgroundJob
+	prerequisiteCommits map[prerequisitePair]bool // immutable ancestry, guarded by mu
+	active              map[taskKey]*job
+	gateMu              sync.Mutex             // guards the gate reuse caches below; never held during gate work
+	priorGates          map[taskKey]*priorGate // last candidate gate per Task, across jobs of one attempt
+	priorSeq            uint64
+	baseGraphs          []baseGraphEntry           // recent base commit graphs, newest last
+	baseBuilds          map[string]*baseGraphBuild // base graphs being built, shared by every caller of the same key
+	stopDeferred        map[taskKey]bool           // this tick's deferred stop checks while mergeMu is held, guarded by mu
+	touchWaits          map[string][]string        // this tick's write-only observation, guarded by mu
+	reset, stopping     bool
+	ctl                 control // fixed for the current tick under mu
+	backoff             time.Duration
+	startAfter          time.Time
+	authPaused          bool
+	authStamp           time.Time
+	authProvider        string
+	authStage           string
+	authModel           *Role // guarded by providerMu; nil uses settings
+	authNotified        map[int64]bool
+	judgeMu             sync.Mutex
+	judgeStopped        bool   // a 401 stops judging until the key changes
+	judgeStoppedKey     string // settings and credentials revision at the 401
+	stateMu             sync.Mutex
+	state               runState
 	// After an inherit merge selects the incorporated head, and before that head is recorded as the prepare base.
 	afterSelectedHead func(ctx context.Context, head string)
 	// Test hook before the worker opens its first stage.
@@ -208,7 +178,7 @@ type backgroundSlot struct {
 	job   **backgroundJob
 }
 
-// The slot inventory is shared by collection, shutdown and safe binary switching.
+// The slot inventory is shared by collection and shutdown.
 func (e *Engine) backgroundSlots() []backgroundSlot {
 	return []backgroundSlot{{"issue", &e.issue}, {"wiki", &e.wiki}, {"goal_review", &e.goalReview}}
 }
@@ -241,13 +211,10 @@ func New(deps Deps) *Engine {
 	if deps.Revision == nil {
 		deps.Revision = BinaryRevision
 	}
-	if deps.BuildCommand == nil {
-		deps.BuildCommand = gate.RunCommand
-	}
 	if deps.ApprovedCommand == nil {
 		deps.ApprovedCommand = gate.RunCommand
 	}
-	return &Engine{deps: deps, mergeMu: make(chan struct{}, 1), settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), chatWake: make(chan struct{}, 1), answerChanged: make(chan struct{}), switchPending: make(chan struct{}), active: make(map[taskKey]*job),
+	return &Engine{deps: deps, mergeMu: make(chan struct{}, 1), settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), chatWake: make(chan struct{}, 1), answerChanged: make(chan struct{}), active: make(map[taskKey]*job),
 		state: runState{HostState: HostState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}}
 }
 

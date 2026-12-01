@@ -54,7 +54,7 @@ func designListFixture(t *testing.T, count int) *fixture {
 	}
 	edges := []graph.Edge{{From: "T-4", To: "T-1"}, {From: "T-1", To: "T-2"}}
 	f := newFixture(t, tasks, edges, "goals", "tasks", "task_edges")
-	finishBuildTask(f, "G-1", "T-4", f.base)
+	finishDesignTask(f, "G-1", "T-4", f.base)
 	for i := 2; i <= count; i++ {
 		rows := []graph.Task{
 			{ID: "1", Title: "T-1", Spec: "Implement T-1", Status: graph.Pending, Touches: []string{"elsewhere/"}, Allowed: []string{"core/engine/"}},
@@ -65,7 +65,7 @@ func designListFixture(t *testing.T, count int) *fixture {
 		deps := []graph.Edge{{From: "4", To: "1"}, {From: "1", To: "2"}}
 		created, assigned, err := f.db.RegisterGoal(f.ctx, graph.Goal{Title: "Fixture", Spec: "Goal body"}, rows, deps)
 		designOK(t, err)
-		finishBuildTask(f, created.ID, assigned[3].ID, f.base)
+		finishDesignTask(f, created.ID, assigned[3].ID, f.base)
 	}
 	return f
 }
@@ -876,5 +876,28 @@ func checkDesignReviewAuth(t *testing.T, f *fixture, run store.Run) {
 	f.e.providerMu.Unlock()
 	if provider != "review-auth" {
 		t.Fatal(provider)
+	}
+}
+
+func finishDesignTask(f *fixture, goal, id, head string) {
+	for _, event := range []graph.Event{{Kind: graph.DependenciesDone, AllDependenciesDone: true}, {Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: head}} {
+		task := reviewTask(f, goal, id)
+		if event.Kind == graph.DependenciesDone && task.Status == graph.ReadyStatus {
+			continue
+		}
+		tr, err := graph.Next(task, event)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		if err := f.db.ApplyTransition(f.ctx, ref(task), tr, f.clock.Now()); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	idRun, err := f.db.StartRun(f.ctx, store.Run{GoalID: goal, TaskID: id, Attempt: 1, Round: 1, Stage: "merge", StartedAt: f.clock.Now()})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := f.db.FinishRun(f.ctx, idRun, "succeeded", "", `{"expected_old":"`+f.base+`","new":"`+head+`"}`, f.clock.Now()); err != nil {
+		f.t.Fatal(err)
 	}
 }

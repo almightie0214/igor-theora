@@ -28,7 +28,6 @@ type childSignals struct {
 	done          chan struct{}
 	stopSeen      bool
 	interrupted   bool
-	replaceSeen   bool
 	now           func() time.Time
 	// A quota signal asks for one full round over the accounts.
 	request bool
@@ -57,33 +56,11 @@ func (s *childSignals) check() {
 	if s.control() {
 		return
 	}
-	s.consumeReplace()
 	if err := os.Remove(runtimePath(s.project, "quota")); err != nil {
 		return
 	}
 	s.logSignal("quota", "consumed", runtimePath(s.project, "quota"))
 	s.mark()
-}
-
-func (s *childSignals) consumeReplace() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	path := runtimePath(s.project, "replace")
-	if err := os.Remove(path); err == nil {
-		s.logSignal("replace", "consumed", path)
-		s.replaceSeen = true
-	}
-}
-
-func (s *childSignals) takeReplace() bool {
-	if s == nil {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	seen := s.replaceSeen
-	s.replaceSeen = false
-	return seen
 }
 
 // Caller holds no mutex.

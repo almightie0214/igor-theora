@@ -28,7 +28,7 @@ func serveConsole(ctx context.Context, s *store.Store, project, address, wake st
 }
 
 func (c *consoleControl) serveConsole(ctx context.Context, cancel context.CancelFunc, s *store.Store, address, wake string) error {
-	next, err := serveConsoleControl(ctx, cancel, s, c.home, address, wake, c, uiUpdateAfter)
+	next, err := serveConsoleControl(ctx, cancel, s, c.home, address, wake, c)
 	if err == nil && next != "" {
 		_, wait, startErr := c.start(next, []string{"ui"}, c.home, "ui.log")
 		if startErr != nil {
@@ -39,9 +39,7 @@ func (c *consoleControl) serveConsole(ctx context.Context, cancel context.Cancel
 	return err
 }
 
-type uiUpdateTimer func(time.Duration) (<-chan time.Time, func())
-
-func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *store.Store, project, address, wake string, control *consoleControl, after uiUpdateTimer) (next string, err error) {
+func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *store.Store, project, address, wake string, control *consoleControl) (next string, err error) {
 	defer func() { cancel(); control.joinWork() }()
 	if err := console.CheckBuild(consoleFiles); err != nil {
 		return "", err
@@ -75,7 +73,7 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 	server := &http.Server{Handler: control.handler(uiHandlerControl(s, project, listener.Addr().String(), wake, signals, control)), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return requests }}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
-	next, exitErr := consoleUIExitWait(ctx, control, done, after)
+	next, exitErr := consoleUIExitWait(ctx, control, done)
 	if next != "" {
 		signals.publish(4)
 		_ = (clock{}).Wait(ctx, uiNoticeWait)
@@ -132,94 +130,14 @@ func (c *consoleControl) joinWork() {
 	c.workWG.Wait()
 }
 
-type consoleUIUpdate struct {
-	pid   int
-	since time.Time
-}
-
-func (u *consoleUIUpdate) ready(state consoleRow, now time.Time) bool {
-	pid, _ := state["pid"].(int)
-	if state["next_ready"] != true {
-		*u = consoleUIUpdate{}
-		return false
-	}
-	if u.pid != pid || u.since.IsZero() {
-		u.pid, u.since = pid, now
-	}
-	return now.Sub(u.since) >= 15*time.Second
-}
-
-func uiUpdateAfter(delay time.Duration) (<-chan time.Time, func()) {
-	timer := time.NewTimer(delay)
-	return timer.C, func() { timer.Stop() }
-}
-
-func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error, after uiUpdateTimer) (string, error) {
-	changes, remove, err := c.signals.subscribeChanges(c.home, []string{"run.state"})
-	if err != nil {
+func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error) (string, error) {
+	select {
+	case err := <-done:
 		return "", err
-	}
-	defer remove()
-	var alarm <-chan time.Time
-	stop := func() {}
-	defer func() { stop() }()
-	type update struct {
-		next  string
-		ready bool
-		delay time.Duration
-	}
-	results := make(chan update, 1)
-	var pending <-chan struct{}
-	check := func() {
-		alarm, pending = nil, nil // The subscription retains a notice while a check is running.
-		if ctx.Err() != nil {
-			return
-		}
-		c.workWG.Go(func() {
-			row, _, err := c.lifecycle(ctx, "/ui/update", consoleTarget{Path: c.home})
-			if err == nil {
-				results <- update{next: row["next"].(string), ready: true}
-				return
-			}
-			c.mu.Lock()
-			since := c.uiUpdate.since
-			c.mu.Unlock()
-			result := update{}
-			if !since.IsZero() {
-				result.delay = since.Add(15 * time.Second).Sub(c.now())
-			}
-			results <- result
-		})
-		stop()
-	}
-	// Subscribe before the startup read so readiness already present is not lost.
-	check()
-	for {
-		select {
-		case err := <-done:
-			return "", err
-		case <-ctx.Done():
-			return "", nil
-		case next := <-c.exit:
-			return next, nil
-		case result := <-results:
-			if result.ready {
-				select {
-				case next := <-c.exit:
-					return next, nil
-				default:
-					return result.next, nil
-				}
-			}
-			pending = changes
-			if result.delay > 0 {
-				alarm, stop = after(result.delay)
-			}
-		case <-pending:
-			check()
-		case <-alarm:
-			check()
-		}
+	case <-ctx.Done():
+		return "", nil
+	case next := <-c.exit:
+		return next, nil
 	}
 }
 

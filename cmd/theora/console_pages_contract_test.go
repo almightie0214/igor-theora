@@ -78,7 +78,7 @@ func TestConsoleStartupWithoutWebBuild(t *testing.T) {
 	ctx, cancel := context.WithCancel(contractContext(t))
 	defer cancel()
 	control := newConsoleControl(ctx, dir, "", newConsoleSignals(ctx))
-	if _, err := serveConsoleControl(ctx, cancel, s, dir, address, "", control, uiUpdateAfter); !errors.Is(err, console.ErrNoWebBuild) {
+	if _, err := serveConsoleControl(ctx, cancel, s, dir, address, "", control); !errors.Is(err, console.ErrNoWebBuild) {
 		t.Fatalf("serveConsoleControl error = %v, want %v", err, console.ErrNoWebBuild)
 	}
 	if _, _, err := (uicheck{}).serve(contractContext(t), s, dir, ""); !errors.Is(err, console.ErrNoWebBuild) {

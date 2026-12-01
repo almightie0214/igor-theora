@@ -57,7 +57,6 @@ type attemptState struct {
 	judgeInput                                *judgeInput
 	lanes                                     []*laneState
 	job                                       *job
-	checking                                  bool // guarded by job.mu and Engine.stageMu
 	stopped                                   *gate.StoppedCheck
 	roundEnd                                  *attemptEnd
 	choiceSource                              int64
@@ -249,10 +248,9 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 		defer e.stageMu.Unlock()
 		a.job.mu.Lock()
 		defer a.job.mu.Unlock()
-		if a.job.switching || a.job.userStop || a.job.restartStop {
+		if a.job.userStop || a.job.restartStop {
 			return context.Canceled
 		}
-		a.checking = false
 		a.job.runSettings = settings
 	}
 	a.stage, a.result, a.roundEnd, a.stopped = stage, nil, nil, nil
@@ -263,13 +261,6 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 		return err
 	}
 	a.runID = id
-	if a.job != nil {
-		a.job.last = attemptRun{id: id, stage: stage, open: true, round: a.round}
-		// The switch decision depends on the newly opened implement or gate run.
-		if stage == "implement" || stage == "gate" {
-			e.Wake()
-		}
-	}
 	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", id, "stage", stage)
 	if err := e.recordModelStart(ctx, a, settings); err != nil {
 		return err
@@ -284,45 +275,12 @@ func (e *Engine) stage(ctx context.Context, a *attemptState, stage string, execu
 	if err := execute(); err != nil {
 		return err
 	}
-	if stage == "implement" && e.holdFinishedImplement(a) {
-		<-ctx.Done()
-		return ctx.Err()
-	}
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	if err := e.closeStage(writeCtx, a, nil, ""); err != nil {
 		return err
 	}
-	if a.job != nil && a.merged == "" && e.attemptSwitching(a.job) {
-		return context.Canceled
-	}
 	return nil
-}
-
-func (e *Engine) attemptSwitching(j *job) bool {
-	e.stageMu.Lock()
-	defer e.stageMu.Unlock()
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.switching
-}
-
-func (e *Engine) holdFinishedImplement(a *attemptState) bool {
-	if a.job == nil {
-		return false
-	}
-	e.stageMu.Lock()
-	a.job.mu.Lock()
-	held := e.pendingSwitch()
-	if held {
-		a.job.held = true
-	}
-	a.job.mu.Unlock()
-	e.stageMu.Unlock()
-	if held {
-		e.Wake()
-	}
-	return held
 }
 
 func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, patch string) error {
@@ -331,10 +289,6 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 		defer e.stageMu.Unlock()
 		a.job.mu.Lock()
 		defer a.job.mu.Unlock()
-		a.checking = false
-		if a.job.switching && cause == nil && a.merged == "" {
-			cause = context.Canceled
-		}
 	}
 	if a.runID == 0 {
 		return nil
@@ -360,9 +314,6 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 	if err := e.deps.Store.FinishRun(ctx, a.runID, status, kind, string(data), e.deps.Clock.Now()); err != nil {
 		return err
 	}
-	if a.job != nil && a.job.last.id == a.runID {
-		a.job.last.open = false
-	}
 	a.runID = 0
 	e.Wake()
 	return nil
@@ -374,10 +325,6 @@ func stageResult(a *attemptState, patch string, cause error) ([]byte, error) {
 		return nil, fmt.Errorf("encode stage result: %w", err)
 	}
 	data, err = stoppedStageResult(data, a)
-	if err != nil {
-		return nil, err
-	}
-	data, err = heldStageResult(data, a, cause)
 	if err != nil {
 		return nil, err
 	}
@@ -430,13 +377,6 @@ func attemptAbortResult(data []byte, next *mergedNext) ([]byte, error) {
 	}
 	value["after_abort"], _ = json.Marshal(next)
 	return json.Marshal(value)
-}
-
-func heldStageResult(data []byte, a *attemptState, cause error) ([]byte, error) {
-	if a.stage == "merge" && a.job != nil && a.job.held && failure(cause) == graph.Interrupted {
-		return withBoolField(data, "held")
-	}
-	return data, nil
 }
 
 func withErrorField(data []byte, cause error) ([]byte, error) {

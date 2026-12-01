@@ -71,7 +71,7 @@ func checkClaimStop(t *testing.T, mode string) {
 	}
 	// Keep admission off only when the holder has already finished, to expose ready.
 	if mode == "holder done before tick" {
-		f.e.deps.Switch = &testSwitch{pending: true}
+		f.e.deps.Roles.Implementer = Role{}
 	}
 	f.tick()
 	if mode != "engine restart" {

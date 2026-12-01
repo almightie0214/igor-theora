@@ -120,7 +120,8 @@ func (e *Engine) advanceLocal(parent context.Context) {
 	}
 	if _, err := e.deps.Git.AdvanceBranch(ctx, e.deps.Branch, head, local); err != nil {
 		if errors.Is(err, gitops.ErrBranchNotCheckedOut) {
-			e.stateUncheckedBranch(head)
+			e.retryLater("main")
+			e.deps.Logger.Warn("local "+e.deps.Branch+" not checked out; not advanced", "stage", "main")
 			return
 		}
 		e.retryLater("main")

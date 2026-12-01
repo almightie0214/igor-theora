@@ -12,8 +12,7 @@ beforeEach(() => applyLanguage({ langCode: 'ko', languages: [],
 it.each([
   [undefined, '상태 확인 불가'], [{ error: 'unreadable', state: 'running' }, '상태 확인 불가'],
   [{ state: 'stopped', restarting: true }, '엔진 꺼짐'], [{ state: 'stopped', parent_restart_required: true }, '엔진 꺼짐 · 엔진을 다시 켜야 합니다'],
-  [{ state: 'running', restarting: true }, '엔진 재시작 중'], [{ state: 'running', rebuild: { stage: 'ready' } }, '엔진 재시작 대기 중'],
-  [{ state: 'running', rebuild: { stage: 'failed' } }, '엔진 실행 중'],
+  [{ state: 'running', restarting: true }, '엔진 재시작 중'], [{ state: 'running' }, '엔진 실행 중'],
   [{ state: 'running', preparing: { done: 0, total: 0 } }, '준비 중...'], [{ state: 'running', preparing: { done: 1, total: 4 } }, '준비 중... 1/4'],
 ])('uses engine state precedence for %o', (engine, label) => {
   expect(engineLabel(engine)).toBe(label); expect(workingProjects(engine)).toEqual([]);

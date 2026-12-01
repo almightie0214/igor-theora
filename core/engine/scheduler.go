@@ -20,8 +20,8 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 	if e.stopping {
 		return nil
 	}
-	e.touchWaits, e.switchHeld = map[string][]string{}, nil
-	defer func() { e.stateWork(e.touchWaits, e.switchHeld) }()
+	e.touchWaits = map[string][]string{}
+	defer func() { e.stateWork(e.touchWaits) }()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -55,9 +55,6 @@ func (e *Engine) schedule(ctx context.Context) error {
 		return err
 	}
 	if err := e.startIssues(ctx); err != nil {
-		return err
-	}
-	if err := e.checkRebuild(ctx); err != nil {
 		return err
 	}
 	return e.admit(ctx)
@@ -94,10 +91,6 @@ func (e *Engine) admit(ctx context.Context) error {
 		return err
 	}
 	candidates, occupied = e.controlCandidates(ready, running)
-	candidates, err = e.switchCandidates(ctx, candidates)
-	if err != nil {
-		return err
-	}
 	limits = e.settings().Limits
 	limit := limits.MaxParallelTasks
 	if e.deps.Slots != nil {
@@ -190,9 +183,6 @@ func (e *Engine) startEligible(ctx context.Context, r graph.TaskRef) (graph.Task
 }
 
 func (e *Engine) startTask(ctx context.Context, task graph.Task) error {
-	if e.pendingSwitch() && task.GoalReview {
-		return nil
-	}
 	if task.Status == graph.Paused {
 		return e.startPaused(ctx, task)
 	}
@@ -202,9 +192,6 @@ func (e *Engine) startTask(ctx context.Context, task graph.Task) error {
 	prior, err := e.resume(ctx, task)
 	if err != nil {
 		return err
-	}
-	if e.pendingSwitch() && !implementEntry(prior) {
-		return nil
 	}
 	e.launch(ctx, task, prior)
 	return nil
@@ -229,9 +216,6 @@ func (e *Engine) startReady(ctx context.Context, task graph.Task) error {
 	prior, err := e.resume(ctx, task)
 	if err != nil {
 		return err
-	}
-	if e.pendingSwitch() && !implementEntry(prior) {
-		return nil
 	}
 	if started, err := e.startTransition(ctx, task, graph.Event{Kind: graph.AttemptStarted}); err != nil || !started {
 		return err
@@ -358,16 +342,12 @@ func (e *Engine) endRun(ctx context.Context, err error) error {
 	} else if ctx.Err() != nil {
 		err = ctx.Err()
 	}
-	var restart *ErrRestartInto
 	if stopErr := e.stop(ctx); stopErr != nil {
 		// A cancellation marker must not let the host discard a real final-collection failure.
-		if cause == nil || errors.As(err, &restart) {
+		if cause == nil {
 			return stopErr
 		}
 		return runFailure(context.WithoutCancel(ctx), errors.Join(err, stopErr))
-	}
-	if errors.As(err, &restart) {
-		e.stateRestart("rebuild: " + e.switching.head)
 	}
 	return err
 }
@@ -463,10 +443,6 @@ func (e *Engine) stopWorkers(ctx context.Context) error {
 			j.cancel()
 		}
 	}
-	building := e.building
-	if building != nil {
-		building.cancel()
-	}
 	jobs := make([]*job, 0, len(e.active))
 	for _, j := range e.active {
 		j.cancel()
@@ -474,14 +450,6 @@ func (e *Engine) stopWorkers(ctx context.Context) error {
 	}
 	// Actions also take mu; release it before waiting so a cancelled action can finish without a shutdown lock cycle.
 	e.mu.Unlock()
-	if building != nil {
-		select {
-		case out := <-building.done:
-			building.done <- out
-		case <-ctx.Done():
-			return fmt.Errorf("build shutdown exceeded 30s: %w", ctx.Err())
-		}
-	}
 	for _, j := range jobs {
 		select {
 		case out := <-j.done:
@@ -497,7 +465,7 @@ func (e *Engine) stopWorkers(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.tickDone()
 	defer e.mu.Unlock()
-	defer e.stateWork(map[string][]string{}, nil)
+	defer e.stateWork(map[string][]string{})
 	// Collect directly: a stopped engine never admits or reloads project work.
 	return errors.Join(e.collectCompleted(ctx), e.collectStoppedChats(ctx))
 }

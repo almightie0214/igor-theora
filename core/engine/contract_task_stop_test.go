@@ -482,7 +482,7 @@ func checkStopWaitingMergeLock(t *testing.T) {
 
 	selectExecution(t, f, "task", "start", "G-1/T-2")
 	f.tick()
-	awaitHeld(f, "T-2", "merge")
+	awaitMergeWait(f, "T-2")
 	j2 := f.e.active[taskKey{"G-1", "T-2"}]
 	selectExecution(t, f, "task", "stop", "G-1/T-2")
 	f.tick()
@@ -554,7 +554,7 @@ func checkStopPublicationDeferred(t *testing.T, published bool) {
 
 	selectExecution(t, f, "task", "start", "G-1/T-2")
 	f.tick()
-	awaitHeld(f, "T-2", "merge")
+	awaitMergeWait(f, "T-2")
 
 	mu.Lock()
 	failFetches = 2
@@ -638,7 +638,7 @@ func checkStopValidatedMergeLock(t *testing.T) {
 	awaitSignal(t, f.waitCtx, mg.entered)
 
 	closeOnce(round2Release)
-	awaitHeld(f, "T-1", "merge")
+	awaitMergeWait(f, "T-1")
 	j1 := f.e.active[taskKey{"G-1", "T-1"}]
 	selectExecution(t, f, "task", "stop", "G-1/T-1")
 	f.tick()

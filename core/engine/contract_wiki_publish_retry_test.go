@@ -60,10 +60,8 @@ func wikiPublishJudgmentFailure(t *testing.T) {
 			}
 			g := &wikiJudgmentGit{Git: f.git, method: method, err: errors.New("wiki read failed")}
 			f.e.deps.Git = g
-			// checkRebuild follows syncDocuments; reaching its initialization proves Tick continued.
-			f.e.buildChecked = false
 			f.tick()
-			if !f.e.buildChecked || f.e.wiki != nil || f.e.wikiIdle.head != "" {
+			if f.e.wiki != nil || f.e.wikiIdle.head != "" {
 				t.Fatal("위키 판정 실패가 뒤 작업을 막거나 성공으로 기억됨")
 			}
 			warnings := strings.Count(f.log.String(), `"msg":"wiki publication failed"`)

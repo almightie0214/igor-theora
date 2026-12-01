@@ -95,7 +95,7 @@ func (e *Engine) wikiNote(ctx context.Context, run int64) (wikiNote, error) {
 }
 
 func (e *Engine) startWiki(ctx context.Context) error {
-	if e.wiki != nil || e.pendingSwitch() || !e.retryReady("wiki") {
+	if e.wiki != nil || !e.retryReady("wiki") {
 		return nil
 	}
 	base, err := e.goalHead(ctx, "")

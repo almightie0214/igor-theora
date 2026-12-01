@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -20,212 +19,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/store"
 )
-
-func (f *uiTestClock) after(delay time.Duration) (<-chan time.Time, func()) {
-	alarm := uiTestAlarm{delay, make(chan time.Time, 1), make(chan struct{})}
-	f.alarms <- alarm
-	return alarm.fire, func() {
-		select {
-		case <-alarm.stopped:
-		default:
-			close(alarm.stopped)
-		}
-	}
-}
-
-func (f *uiTestClock) now() time.Time {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.at
-}
-
-func (f *uiTestClock) set(seconds int, pid int, ready bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.at = time.Unix(100+int64(seconds), 0)
-	f.row = consoleRow{"pid": pid, "next_ready": ready}
-}
-
-func (f *uiTestClock) state(context.Context, string) (consoleRow, error) {
-	f.mu.Lock()
-	row := consoleRow{"pid": f.row["pid"], "next_ready": f.row["next_ready"]}
-	f.mu.Unlock()
-	f.reads <- row
-	return row, nil
-}
-
-func caseUIExitOnStateNotice(t *testing.T) {
-	testHome(t)
-	c, f, cancel, result := uiExitFixture(t)
-	defer cancel()
-	expected := c.binary
-	t.Run("installed-revision", uiInstalledRevision)
-	t.Run("source-project", uiSourceRevision)
-	f.set(0, 10, true)
-	c.signals.change(c.home, []string{"run.state"})
-	alarm := nextUIAlarm(t, f, 15*time.Second)
-	awaitSignal(t, f.reads)
-	c.signals.change(c.home, []string{"events"})
-	c.signals.change(c.home+"-other", []string{"run.state"})
-	f.set(15, 10, true)
-	alarm.fire <- f.now()
-	select {
-	case next := <-result:
-		if next != expected {
-			t.Fatal(next)
-		}
-	case <-contractContext(t).Done():
-		row, code, err := c.lifecycle(t.Context(), "/ui/update", consoleTarget{Path: c.home})
-		t.Fatalf("no replacement after one notice and fifteen fake seconds: %v %d %v", row, code, err)
-	}
-	awaitSignal(t, f.reads)
-	select {
-	case <-f.reads:
-		t.Fatal("unrelated notice read UI state")
-	default:
-	}
-	select {
-	case <-alarm.stopped:
-	default:
-		t.Fatal("timer not stopped on exit")
-	}
-	for suffix, expected := range map[string]string{".build": "building", ".new": "candidate"} {
-		data, err := os.ReadFile(c.binary + suffix)
-		if err != nil || string(data) != expected {
-			t.Fatal("UI changed build engine files", suffix, string(data), err)
-		}
-	}
-	t.Log("one run.state notice, one 15s deadline, no further writes: fixed binary selected; build files and unrelated notices untouched")
-}
-
-func caseUIExitStateDeadlineReset(t *testing.T) {
-	testHome(t)
-	c, f, cancel, result := uiExitFixture(t)
-	defer cancel()
-	f.set(0, 10, true)
-	c.signals.change(c.home, []string{"run.state"})
-	first := nextUIAlarm(t, f, 15*time.Second)
-	f.set(5, 11, true)
-	c.signals.change(c.home, []string{"run.state"})
-	second := nextUIAlarm(t, f, 15*time.Second)
-	awaitSignal(t, first.stopped)
-	f.set(10, 11, true)
-	c.signals.change(c.home, []string{"run.state"})
-	third := nextUIAlarm(t, f, 10*time.Second)
-	awaitSignal(t, second.stopped)
-	f.set(20, 11, false)
-	third.fire <- f.now()
-
-	for i := 0; i < 4; i++ {
-		select {
-		case <-f.reads:
-		case <-contractContext(t).Done():
-			t.Fatal("missing state recheck")
-		}
-	}
-	select {
-	case next := <-result:
-		t.Fatal("unready child replaced UI", next)
-	default:
-	}
-	cancel()
-	select {
-	case next := <-result:
-		if next != "" {
-			t.Fatal(next)
-		}
-	case <-contractContext(t).Done():
-		t.Fatal("cancel did not exit")
-	}
-	awaitSignal(t, third.stopped)
-}
-
-func nextUIAlarm(t *testing.T, f *uiTestClock, delay time.Duration) uiTestAlarm {
-	t.Helper()
-	select {
-	case alarm := <-f.alarms:
-		if alarm.delay != delay {
-			t.Fatal("deadline", alarm.delay, delay)
-		}
-		return alarm
-	case <-contractContext(t).Done():
-		t.Fatal("readiness did not schedule one check")
-		return uiTestAlarm{}
-	}
-}
-
-func uiExitFixture(t *testing.T) (*consoleControl, *uiTestClock, context.CancelFunc, <-chan string) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
-	project := t.TempDir()
-	c := newConsoleControl(ctx, project, "", screenSignals(ctx, project))
-	f := &uiTestClock{reads: make(chan consoleRow, 16), alarms: make(chan uiTestAlarm, 16)}
-	f.set(0, 10, false)
-	c.now, c.engineState = f.now, f.state
-	c.binary = filepath.Join(project, "theora.exe")
-	writeTestFile(t, c.binary, "installed UI")
-	writeTestFile(t, c.binary+".build", "building")
-	writeTestFile(t, c.binary+".new", "candidate")
-	other := runtimePath(c.home, "new.exe")
-	writeTestFile(t, other, "other UI")
-	writeTestFile(t, runtimePath(c.home, "next"), other)
-	result := make(chan string, 1)
-	go func() {
-		next, err := consoleUIExitWait(ctx, c, nil, f.after)
-		defer close(result)
-		if err != nil {
-			result <- "error: " + err.Error()
-		} else {
-			result <- next
-		}
-	}()
-	t.Cleanup(func() {
-		cancel()
-		for range result {
-		}
-		c.joinWork()
-	})
-	select {
-	case <-f.reads:
-	case <-contractContext(t).Done():
-		t.Fatal("startup state was not read")
-	}
-	return c, f, cancel, result
-}
-
-func uiInstalledRevision(t *testing.T) {
-	testHome(t)
-	for _, tc := range []struct {
-		name, current, installed string
-		ancestor                 bool
-		want                     bool
-	}{
-		{"descendant", "ui-head", "installed-head", true, true},
-		{"diverged", "ui-head", "installed-head", false, false},
-		{"same", "ui-head", "ui-head", true, false},
-		{"missing-installed", "ui-head", "", true, false},
-		{"missing-ui", "", "installed-head", true, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			binary, err := binaryEntry()
-			designOK(t, err)
-			parent := parentState{Binary: binary, Installed: tc.installed, Revision: "parent-head"}
-			source := t.TempDir()
-			metadata := func(_ context.Context, project string, args ...string) ([]byte, error) {
-				if project != source || !reflect.DeepEqual(args, []string{"merge-base", "--is-ancestor", tc.current, tc.installed}) {
-					t.Fatal("readiness must compare UI startup revision to installed revision", project, args)
-				}
-				if !tc.ancestor {
-					return nil, errors.New("not an ancestor")
-				}
-				return nil, nil
-			}
-			if got := consoleNextReady(t.Context(), source, tc.current, binary, parent, metadata); got != tc.want {
-				t.Fatal("readiness", got, tc.want)
-			}
-		})
-	}
-}
 
 func caseUIShutdown(t *testing.T) {
 	for _, tc := range []struct {
@@ -279,8 +72,6 @@ func caseUIShutdownWork(t *testing.T) {
 		t.Run("join", checkUIReadJoin)
 		t.Run("forced", func(t *testing.T) { checkUIWorkClose(t, "read") })
 	})
-	t.Run("locked state check", checkUIExitLocked)
-	t.Run("state check join", checkUIStateJoin)
 	t.Run("streams", checkUIStreamsDrain)
 	for _, kind := range []string{"OAuth", "write", "screen"} {
 		t.Run(kind, func(t *testing.T) {
@@ -374,127 +165,6 @@ func checkUIStreamsDrain(t *testing.T) {
 			t.Error("stream did not end with server shutdown", err)
 		}
 	}
-}
-
-func checkUIExitLocked(t *testing.T) {
-	testHome(t)
-	clock := &uiTestClock{alarms: make(chan uiTestAlarm, 2)}
-	locked, rescue := make(chan struct{}), make(chan struct{})
-	type observation struct {
-		at  time.Time
-		err error
-	}
-	returned := make(chan observation, 1)
-	checking, checked := make(chan struct{}), make(chan struct{})
-	release := make(chan struct{})
-	var releaseOnce sync.Once
-	releaseCheck := func() { releaseOnce.Do(func() { close(release) }) }
-	f := newUIShutdown(t, func(f *uiShutdownTest) {
-		f.after = clock.after
-		f.c.shutdownWait = 300 * time.Millisecond
-		initialState := f.c.engineState
-		f.c.engineState = func(ctx context.Context, project string) (consoleRow, error) {
-			_, err := initialState(ctx, project)
-			return consoleRow{"pid": 1, "next_ready": true}, err
-		}
-		nowCalls := 0
-		f.c.now = func() time.Time {
-			nowCalls++
-			if nowCalls == 4 { // The notified check computes its deadline outside control.mu.
-				close(checking)
-				<-release
-				close(checked)
-			}
-			return time.Unix(100, 0)
-		}
-		f.c.projectAdd = func(ctx context.Context, _ arguments, _ string, _ io.Writer) (int, error) {
-			f.c.mu.Lock()
-			defer f.c.mu.Unlock()
-			close(locked)
-			select {
-			case <-ctx.Done():
-				returned <- observation{time.Now(), ctx.Err()}
-			case <-rescue:
-			}
-			return 1, ctx.Err()
-		}
-	})
-	// Only a failing test releases the request without server cancellation.
-	defer close(rescue)
-	defer releaseCheck()
-	alarm := nextUIAlarm(t, clock, 15*time.Second)
-	client := make(chan observation, 1)
-	body := fmt.Sprintf(`{"name":"new","path":%q}`, t.TempDir())
-	go func() {
-		resp, err := f.request(t, "POST", "/project/add", body)
-		at := time.Now()
-		if resp != nil {
-			resp.Body.Close()
-		}
-		client <- observation{at, err}
-	}()
-	awaitSignal(t, locked)
-	f.c.signals.change(f.c.home, []string{"run.state"})
-	awaitSignal(t, alarm.stopped) // The notified check was dispatched while the request held control.mu.
-	started := time.Now()
-	f.stop()
-	observe := func(event string, signal <-chan observation) error {
-		t.Helper()
-		result := awaitSignal(t, signal)
-		elapsed, wait := result.at.Sub(started), f.c.shutdownWait
-		// Give the server, client, and timers scheduling slack, not another drain window.
-		if latest := wait + 150*time.Millisecond; elapsed < wait || elapsed > latest {
-			t.Errorf("%s %v after UI cancellation, want [%v, %v]", event, elapsed, wait, latest)
-		}
-		return result.err
-	}
-	if err := observe("request canceled", returned); !errors.Is(err, context.Canceled) {
-		t.Fatal("forced shutdown did not cancel the locked request", err)
-	}
-	if err := observe("connection closed", client); err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		t.Fatal("locked HTTP request was not disconnected by the server", err)
-	}
-	f.forceWarning(t)
-	awaitSignal(t, checking)
-	releaseCheck()
-	f.finish(t, nil, false)
-	select {
-	case <-checked:
-	default:
-		t.Error("UI exited before the pending state check finished")
-	}
-}
-
-func checkUIStateJoin(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		c := newConsoleControl(ctx, t.TempDir(), "", newConsoleSignals(ctx))
-		c.engineState = func(context.Context, string) (consoleRow, error) {
-			return consoleRow{"pid": 1, "next_ready": true}, nil
-		}
-		entered, release := make(chan struct{}), make(chan struct{})
-		nowCalls := 0
-		c.now = func() time.Time {
-			nowCalls++
-			if nowCalls == 2 { // Hold deadline calculation after the check has released control.mu.
-				close(entered)
-				<-release
-			}
-			return time.Unix(100, 0)
-		}
-		exited := make(chan struct{})
-		go func() { defer close(exited); _, _ = consoleUIExitWait(ctx, c, nil, uiUpdateAfter) }()
-		<-entered
-		cancel()
-		<-exited
-		joined := make(chan struct{})
-		go func() { c.joinWork(); close(joined) }()
-		synctest.Wait()
-		screenStillWaiting(t, joined)
-		close(release)
-		<-joined
-	})
 }
 
 func checkUIWorkClose(t *testing.T, kind string) {
@@ -675,7 +345,6 @@ type uiShutdownTest struct {
 	c          *consoleControl
 	store      *store.Store
 	stop       context.CancelFunc
-	after      uiUpdateTimer
 	address    string
 	client     *http.Client
 	done       chan error
@@ -703,12 +372,6 @@ func newUIShutdown(t *testing.T, configure func(*uiShutdownTest)) *uiShutdownTes
 	}
 	f := &uiShutdownTest{c: c, store: s, stop: cancel, address: address, client: &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}, done: make(chan error, 1), logs: make(chan string, 4)}
 	c.logger = slog.New(slog.NewJSONHandler(accountLogSink(func(data []byte) { f.logs <- string(data) }), nil))
-	ready := make(chan struct{})
-	var once sync.Once
-	c.engineState = func(context.Context, string) (consoleRow, error) {
-		once.Do(func() { close(ready) })
-		return consoleRow{"state": "stopped"}, nil
-	}
 	c.start = func(binary string, args []string, dir, log string) (int, func() error, error) {
 		f.starts++
 		if binary != c.binary || !reflect.DeepEqual(args, []string{"ui"}) || dir != project || log != "ui.log" {
@@ -730,27 +393,26 @@ func newUIShutdown(t *testing.T, configure func(*uiShutdownTest)) *uiShutdownTes
 	closed := make(chan struct{})
 	go func() {
 		defer close(closed)
-		if f.after == nil {
-			f.done <- c.serveConsole(ctx, cancel, s, address, "")
-			return
-		}
-		next, err := serveConsoleControl(ctx, cancel, s, project, address, "", c, f.after)
-		if next != "" {
-			t.Error("external cancellation selected a replacement", next)
-		}
-		f.done <- err
+		f.done <- c.serveConsole(ctx, cancel, s, address, "")
 	}()
 	t.Cleanup(func() {
 		cancel()
 		awaitSignal(t, closed)
 		f.client.CloseIdleConnections()
 	})
-	select {
-	case <-ready:
-	case err := <-f.done:
-		t.Fatal("UI startup failed", err)
-	case <-contractContext(t).Done():
-		t.Fatal("UI startup timed out")
+	for {
+		response, err := f.request(t, "GET", "/run", "")
+		if err == nil {
+			response.Body.Close()
+			break
+		}
+		select {
+		case err := <-f.done:
+			t.Fatal("UI startup failed", err)
+		case <-contractContext(t).Done():
+			t.Fatal("UI startup timed out")
+		default:
+		}
 	}
 	if readUIPID(runtimePath(project, "ui.pid")) != os.Getpid() {
 		t.Fatal("missing live UI pid")
@@ -890,18 +552,4 @@ func (f *uiShutdownTest) cleaned(t *testing.T) bool {
 		clean = false
 	}
 	return clean
-}
-
-type uiTestAlarm struct {
-	delay   time.Duration
-	fire    chan time.Time
-	stopped chan struct{}
-}
-
-type uiTestClock struct {
-	mu     sync.Mutex
-	at     time.Time
-	row    consoleRow
-	reads  chan consoleRow
-	alarms chan uiTestAlarm
 }

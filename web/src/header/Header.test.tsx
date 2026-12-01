@@ -596,7 +596,7 @@ it('shows unavailable status in SideMenu and isolates conflict vs action toasts 
   // happy-dom has no hit testing, so rows get a synthesized click. 엔진 항목은 맨 아래 엔진 하위 메뉴 안에 있다.
   const pick = async (name: RegExp) => { fireEvent.click(within(await openMenu()).getByRole('menuitem', { name })); };
 
-  act(() => f.store.rows({ source: 'A', engine: { state: undefined, error: 'unreadable', rebuild: { stage: 'ready', head: 'abc' } } }));
+  act(() => f.store.rows({ source: 'A', engine: { state: undefined, error: 'unreadable' } }));
   expect(trigger().textContent).toContain('상태 확인 불가');
   const unavailableMenu = await openMenu();
   expect(within(unavailableMenu).queryByRole('menuitem', { name: /엔진 켜기|엔진 끄기/ })).toBeNull();

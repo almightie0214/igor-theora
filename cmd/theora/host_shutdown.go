@@ -5,8 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"time"
-
-	"github.com/almightie0214/igor-theora/core/engine"
 )
 
 func (h *engineHost) shutdown(err error) (result error) {
@@ -22,22 +20,8 @@ func (h *engineHost) shutdown(err error) (result error) {
 		delete(h.projects, key)
 	}
 	original := err
-	var restart *engine.ErrRestartInto
-	switching := errors.As(err, &restart)
-	if switching {
-		h.checkShutdownSignal()
-		switch h.signals.cause() {
-		case "stop", "interrupt":
-			err = context.Canceled
-		}
-	}
-	pending := h.replace.project("").Pending()
-	candidate := "not_pending"
-	if pending {
-		candidate = "kept"
-	}
 	closeErr = errors.Join(closeErr, h.quota.Close())
-	defer func() { h.logShutdown(original, result, closeErr, switching, pending, candidate) }()
+	defer func() { h.logShutdown(original, result, closeErr) }()
 	if closeErr != nil {
 		return closeErr
 	}
@@ -64,39 +48,10 @@ func (s *childSignals) logSignal(signal, action, path string) {
 	}
 }
 
-func (r *hostReplace) logPending() {
-	if r.logger != nil {
-		r.logger.Info("switch pending", "head", r.head, "source", r.source, "since", r.since)
-	}
-}
-
-func switchVerdict(safe bool, err error) string {
-	if err != nil {
-		return "error: " + err.Error()
-	}
-	if safe {
-		return "safe"
-	}
-	return "unsafe"
-}
-
-func (r *hostReplace) logCheck(head string, projects, verdicts []string, ready bool, err error) {
-	if r.logger == nil {
-		return
-	}
-	r.logger.Info("switch check", "head", head, "projects", projects, "verdicts", verdicts, "ready", ready, "error", err)
-	if ready {
-		r.logger.Info("switch decided", "head", head, "projects", projects)
-	}
-}
-
-func (h *engineHost) logShutdown(original, result, cleanup error, switching, pending bool, candidate string) {
+func (h *engineHost) logShutdown(original, result, cleanup error) {
 	cause := h.signals.cause()
 	if cause == "" {
 		cause = "error"
-		if switching {
-			cause = "switch"
-		}
 	}
 	stopSeen := false
 	if h.signals != nil {
@@ -109,15 +64,10 @@ func (h *engineHost) logShutdown(original, result, cleanup error, switching, pen
 		level = slog.LevelWarn
 	}
 	h.logger.Log(context.Background(), level, "host shutdown", "cause", cause, "error", original,
-		"stop_seen", stopSeen, "pending", pending, "switching", switching,
-		"candidate", candidate, "result", shutdownResult(result), "cleanup_error", cleanup)
+		"stop_seen", stopSeen, "result", shutdownResult(result), "cleanup_error", cleanup)
 }
 
 func shutdownResult(err error) string {
-	var restart *engine.ErrRestartInto
-	if errors.As(err, &restart) {
-		return "restart"
-	}
 	if err == nil || errors.Is(err, context.Canceled) {
 		return "stop"
 	}

@@ -336,8 +336,8 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 	return nil
 }
 
-// A command a person stopped ends its stage as stopped_check, so the round keeps where it stopped. A switch,
-// a restart or engine shutdown keeps the existing interrupted path.
+// A command a person stopped ends its stage as stopped_check, so the round keeps where it stopped. A restart
+// or engine shutdown keeps the existing interrupted path.
 func (e *Engine) stageStop(a *attemptState, report gate.Report, cause error) error {
 	if !e.humanStop(a.job) {
 		return cause

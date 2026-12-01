@@ -27,7 +27,6 @@ type arguments struct {
 	out, browser                                string
 	values                                      []string
 	coldStart                                   int
-	binary                                      string
 	attempt                                     int
 	run                                         int64
 	newBranch                                   bool
@@ -97,7 +96,6 @@ func parseArguments(args []string, cwd string) (a arguments, err error) {
 	fs.BoolVar(&a.design, "design", false, "stored Goal design text")
 	fs.BoolVar(&a.child, "child", false, "")
 	fs.IntVar(&a.coldStart, "cold-start", 0, "")
-	fs.StringVar(&a.binary, "binary", "", "")
 	var flags, words []string
 	for i := 0; i < len(args); i++ {
 		word := args[i]
@@ -149,7 +147,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	var err error
 	fs.Visit(func(f *flag.Flag) {
 		allowed := flagAllowed(a.command, f.Name)
-		if (f.Name == "child" || f.Name == "binary") && !a.child {
+		if f.Name == "child" && !a.child {
 			allowed = false
 		}
 		if !allowed {
@@ -193,7 +191,7 @@ func flagAllowed(command, name string) bool {
 	flags := map[string][]string{
 		"project add":  {"project", "name", "clone", "branch", "new-branch"},
 		"project path": {"project", "clone"},
-		"run":          {"project", "child", "cold-start", "binary", "start"},
+		"run":          {"project", "child", "cold-start", "start"},
 		"gate":         {"project", "all"},
 		"status":       {"project", "all"},
 		"goal show":    {"project", "design"},

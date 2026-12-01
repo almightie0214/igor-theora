@@ -341,7 +341,7 @@ func caseIssueJobCancellation(t *testing.T) {
 			f.done() // The collecting Tick must record done and return while EditIssue blocks.
 			awaitSignal(t, f.waitCtx, entered)
 			f.tick()
-			if f.task("T-1").Status != graph.Done || !f.e.readWorkersActive() {
+			if f.task("T-1").Status != graph.Done || len(f.e.background()) == 0 {
 				t.Fatal("lost durable merge or background ownership")
 			}
 			if timeout {
@@ -364,17 +364,16 @@ func caseIssueJobCancellation(t *testing.T) {
 	}
 }
 
-func caseIssueJobReplacement(t *testing.T) {
+func caseIssueJobRestart(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f := newFixture(t, oneTask(), nil)
 		h := &issueJobHost{}
-		// Start the Task without scheduling a copy; collect its done while switching.
+		// Finish the Task without scheduling a copy, then publish after restarting.
 		f.until(func() bool { return len(f.e.active) == 1 })
 		f.waitJobs()
 		f.e.deps.Hosting = h
-		close(f.e.switchPending)
-		f.tick()
+		designOK(t, f.e.collectCompleted(f.ctx))
 		if calls, _ := h.snapshot(); calls != "" || f.task("T-1").Status != graph.Done {
 			t.Fatal(calls, f.task("T-1"))
 		}

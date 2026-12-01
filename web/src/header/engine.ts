@@ -6,13 +6,13 @@ import { roleName, stageName } from '../shell/names';
 import type { Actions } from './actions';
 
 export type Work = { stage: string; run?: number; task?: string; since?: string };
-export type EngineProject = { name: string; status: string; reason?: string; observation?: { background?: Work[]; switch_waits?: Work[] } };
+export type EngineProject = { name: string; status: string; reason?: string; observation?: { background?: Work[] } };
 export function engineLabel(engine?: EngineState) {
   if (!engine || engine.error) return t('상태 확인 불가');
   if (engine.state === 'stopped') return t('엔진 꺼짐') + (engine.parent_restart_required ? ' · ' + t('엔진을 다시 켜야 합니다') : '');
   if (engine.restarting) return t('엔진 재시작 중');
   if (engine.preparing) return engine.preparing.total ? t('준비 중... {0}/{1}', engine.preparing.done, engine.preparing.total) : t('준비 중...');
-  return engine.state === 'running' && engine.rebuild?.stage === 'ready' ? t('엔진 재시작 대기 중') : t('엔진 실행 중');
+  return t('엔진 실행 중');
 }
 export function engineStatus(engine?: EngineState): Status {
   if (!engine || engine.error || engine.state === 'stopped') return 'pending';
@@ -27,7 +27,7 @@ function engineActionLabel(action: string) {
   return labels[action] ?? action;
 }
 export function workName(stage: string) {
-  const labels: Record<string, string> = { wiki: roleName('librarian'), card_sync: t('회고 카드 동기화'), issue: t('Goal issue 사본'), build: t('빌드') };
+  const labels: Record<string, string> = { wiki: roleName('librarian'), card_sync: t('회고 카드 동기화'), issue: t('Goal issue 사본') };
   return labels[stage] ?? stageName(stage);
 }
 export function workItem(work: Work, separator = ' ') {

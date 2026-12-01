@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,13 +24,7 @@ func parentTestOptions(t *testing.T, binary string, out, stderr io.Writer) paren
 	writeTestFile(t, binary, strings.Repeat("0", 40))
 	return parentOptions{ui: &parentUIOptions{address: "http://127.0.0.1:0", start: func(string, string, string, string) (int, func() error, error) {
 		return 0, func() error { return nil }, nil
-	}}, revision: func(_ context.Context, path string) (string, error) {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return "", err
-		}
-		return binaryVersion(string(data))
-	}, binary: binary, stdin: strings.NewReader("console input"), stdout: out, stderr: stderr, clock: &parentClock{at: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}, logger: slog.New(slog.NewTextHandler(stderr, nil))}
+	}}, binary: binary, stdin: strings.NewReader("console input"), stdout: out, stderr: stderr, clock: &parentClock{at: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}, logger: slog.New(slog.NewTextHandler(stderr, nil))}
 }
 
 type parentClock struct {

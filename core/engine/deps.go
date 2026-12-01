@@ -22,7 +22,6 @@ type Embedder interface {
 
 type Deps struct {
 	Slots            Slots
-	Switch           Switch
 	ProjectKey       string
 	HostState        func(HostState) error
 	ForwardChat      func(ctx context.Context, chat, turn int64, target, text string) (ForwardedChat, error)
@@ -45,11 +44,8 @@ type Deps struct {
 	Logger                                                 *slog.Logger
 	// ColdDone identifies the parent whose cold start this child completed.
 	ColdDone int
-	// BinaryPath is the entry path fixed by the parent at process startup.
-	BinaryPath string
-	// Nil means BinaryRevision and gate.RunCommand.
+	// Nil means BinaryRevision.
 	Revision          func() string
-	BuildCommand      func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
 	ApprovedCommand   func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
 	Listen            func(network, address string) (net.Listener, error)
 	DialContext       func(ctx context.Context, network, address string) (net.Conn, error)

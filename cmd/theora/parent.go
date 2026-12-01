@@ -21,18 +21,14 @@ type parentOptions struct {
 	stdout, stderr io.Writer
 	clock          engine.Clock
 	cold           bool
-	steady         func() error
 	logger         *slog.Logger
 	launch         func(string, []string, parentOptions, *childStderr) (int, error)
-	revision       func(context.Context, string) (string, error)
 	ui             *parentUIOptions
 }
 
 type parentState struct {
 	Restarts   int    `json:"restarts"`
 	LastExit   int    `json:"last_exit"`
-	Installed  string `json:"installed"`
-	Binary     string `json:"binary"`
 	Revision   string `json:"binary_revision"`
 	PID        int    `json:"pid"`
 	StoppedAt  string `json:"stopped_at,omitempty"`
@@ -66,25 +62,7 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 
 func superviseChildren(ctx context.Context, cfg config.Config, args []string, opts parentOptions) (code int, err error) {
 	binary := opts.binary
-	if opts.revision == nil {
-		opts.revision = readBinaryRevision
-	}
-	replacement := parentReplacement{}
-	defer func() {
-		if endErr := replacement.complete(binary, opts); endErr != nil {
-			code, err = 1, errors.Join(err, endErr)
-		}
-	}()
-	if cleanErr := cleanBinary(binary, os.Remove); cleanErr != nil {
-		opts.logger.Warn("binary cleanup failed", "error", cleanErr)
-	}
 	state := parentIdentity(opts.cold)
-	state.Binary = opts.binary
-	installed, probeErr := opts.revision(ctx, binary)
-	state.Installed = installed
-	if probeErr != nil {
-		opts.logger.Warn("installed binary revision unavailable", "error", probeErr)
-	}
 	reason := "exit"
 	defer func() {
 		if writeErr := recordParentStop(ctx, cfg.Project.Path, opts.clock, state, reason); writeErr != nil {
@@ -102,13 +80,11 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 		}
 		start := opts.clock.Now()
 		tail.data = nil
-		launchOpts := opts
-		launchOpts.steady = parentSteady(cfg.Project.Path, opts, &state, &replacement)
-		launchArgs, readErr := parentChildArgs(cfg.Project.Path, append(append([]string(nil), args...), "--binary", binary), state.ColdStart)
+		launchArgs, readErr := parentChildArgs(cfg.Project.Path, args, state.ColdStart)
 		if readErr != nil {
 			return 1, readErr
 		}
-		code, err := opts.launch(binary, launchArgs, launchOpts, tail)
+		code, err := opts.launch(binary, launchArgs, opts, tail)
 		state.LastExit = code
 		if writeErr := writeParentState(state); writeErr != nil {
 			return 1, writeErr
@@ -118,7 +94,7 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 			logChildExit(opts.logger, code, opts.clock.Now().Sub(start), "stop", stopReason)
 			return exit, cause
 		}
-		if nextCode, nextErr := replacement.next(ctx, opts, &state, code, opts.clock.Now().Sub(start)); nextCode != 0 {
+		if nextCode, nextErr := parentNext(ctx, opts, code, opts.clock.Now().Sub(start)); nextCode != 0 {
 			return nextCode, errors.Join(err, nextErr)
 		}
 
@@ -158,21 +134,8 @@ func launchChild(binary string, args []string, opts parentOptions, tail *childSt
 		pipe.Close()
 		return 1, err
 	}
-	done := make(chan error, 1)
-	go func() {
-		_, copyErr := io.Copy(tail, pipe)
-		done <- errors.Join(cmd.Wait(), copyErr)
-	}()
-	steady, cancel := opts.clock.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	select {
-	case err = <-done:
-	case <-steady.Done():
-		if opts.steady != nil {
-			err = opts.steady()
-		}
-		err = errors.Join(err, <-done)
-	}
+	_, copyErr := io.Copy(tail, pipe)
+	err = errors.Join(cmd.Wait(), copyErr)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return exit.ExitCode(), err
@@ -210,10 +173,6 @@ func runChild(ctx context.Context, project string, err error) (int, error) {
 	if errors.As(err, &required) {
 		return 0, nil
 	}
-	var restart *engine.ErrRestartInto
-	if errors.As(err, &restart) {
-		return 3, nil
-	}
 	var settings runSettingsError
 	if runConfigurationError(err) || errors.Is(err, errEngineRunning) || errors.As(err, &settings) {
 		return 2, err
@@ -224,41 +183,14 @@ func runChild(ctx context.Context, project string, err error) (int, error) {
 	return resultCode(err), err
 }
 
-func parentSteady(project string, opts parentOptions, state *parentState, replacement *parentReplacement) func() error {
-	return func() error {
-		if replacement.old != "" {
-			if err := replacement.complete(opts.binary, opts); err != nil {
-				return err
-			}
-		}
-		return writeParentState(*state)
-	}
-}
-
-func (r *parentReplacement) next(ctx context.Context, opts parentOptions, state *parentState, code int, elapsed time.Duration) (int, error) {
+func parentNext(ctx context.Context, opts parentOptions, code int, elapsed time.Duration) (int, error) {
 	if code == 2 {
 		logChildExit(opts.logger, code, elapsed, "config", "")
 		return 2, nil
-	} else if code == 3 {
-		action := "restart"
-		if err := r.accept(ctx, opts.binary, opts); err != nil {
-			opts.logger.Warn("replacement not accepted; returning to requesting binary", "error", err)
-		} else if r.old != "" {
-			state.Installed = r.head
-			action = "replace"
-		}
-		logChildExit(opts.logger, code, elapsed, action, "")
-	} else {
-		logChildExit(opts.logger, code, elapsed, "retry", "")
-		if err := r.complete(opts.binary, opts); err != nil {
-			return 1, err
-		}
-		if err := writeParentState(*state); err != nil {
-			return 1, err
-		}
-		if err := opts.clock.Wait(ctx, 10*time.Second); err != nil && ctx.Err() == nil {
-			return 1, err
-		}
+	}
+	logChildExit(opts.logger, code, elapsed, "retry", "")
+	if err := opts.clock.Wait(ctx, 10*time.Second); err != nil && ctx.Err() == nil {
+		return 1, err
 	}
 	return 0, nil
 }

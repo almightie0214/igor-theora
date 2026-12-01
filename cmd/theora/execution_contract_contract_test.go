@@ -1,17 +1,14 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -57,14 +54,13 @@ func caseExecutionColdStart(t *testing.T) {
 				}
 				if calls == 1 {
 					firstGeneration = c.Generation
-					return runChild(ctx, dir, &engine.ErrRestartInto{})
+					return 1, fmt.Errorf("child crash")
 				}
 				if c.Generation != firstGeneration {
-					t.Fatal("automatic replacement reset execution intent", firstGeneration, c.Generation)
+					t.Fatal("automatic restart reset execution intent", firstGeneration, c.Generation)
 				}
 				return 0, nil
 			}
-			writeTestFile(t, opts.binary+".new", strings.Repeat("a", 40))
 			code, err := runParent(ctx, config.Default(dir, ""), append([]string{"run", "--child"}, flags...), opts)
 			if code != 0 || err != nil || calls != 2 {
 				t.Fatal(code, err, calls)
@@ -73,49 +69,9 @@ func caseExecutionColdStart(t *testing.T) {
 			if err != nil || len(backups) != 0 {
 				t.Fatal("cold start created backup", backups, err)
 			}
-			log("manual flags=%v: scoped selection checked before both launches; automatic replacement retained selection", flags)
+			log("manual flags=%v: scoped selection checked before both launches; automatic restart retained selection", flags)
 		})
 	}
 }
 
 func parentContractEvidence(t *testing.T) func(string, ...any) { return t.Logf }
-
-func caseReplacementAdmission(t *testing.T) {
-	testHome(t)
-	for _, mode := range []string{"missing", "short", "nonhex", "unsupported"} {
-		t.Run(mode, func(t *testing.T) {
-			ctx := contractContext(t)
-			dir, s := executionTestProject(t)
-			head := strings.Repeat("c", 40)
-			var logs bytes.Buffer
-			opts := parentTestOptions(t, "theora.exe", io.Discard, &logs)
-			bad := map[string]string{"missing": "", "short": "abcd", "nonhex": strings.Repeat("z", 40), "unsupported": "unknown command"}[mode]
-			writeTestFile(t, opts.binary+".new", bad)
-			calls := 0
-			opts.launch = func(binary string, _ []string, launch parentOptions, _ *childStderr) (int, error) {
-				calls++
-				if calls > 3 {
-					t.Fatal("replacement did not converge")
-				}
-				if binary != opts.binary {
-					t.Fatal(calls, binary)
-				}
-				if calls == 2 {
-					goals, err := s.Goals(ctx)
-					if err != nil || len(goals) != 0 || !strings.Contains(logs.String(), "WARN") {
-						t.Fatal(goals, err, logs.String())
-					}
-					writeTestFile(t, opts.binary+".new", head)
-				}
-				if calls == 3 {
-					return 0, nil
-				}
-				return runChild(ctx, dir, &engine.ErrRestartInto{})
-			}
-			code, err := superviseChildren(ctx, config.Default(dir, ""), []string{"run", "--child"}, opts)
-			if code != 0 || err != nil || calls != 3 {
-				t.Fatal(code, err, calls)
-			}
-		})
-	}
-}

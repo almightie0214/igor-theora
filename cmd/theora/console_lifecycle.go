@@ -77,11 +77,6 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string, target cons
 		}
 		c.wakeEngine(root, "")
 		return consoleRow{}, 200, nil
-	case "/ui/update":
-		if !c.uiUpdate.ready(state, c.now()) {
-			return nil, 409, errors.New(lang.Text(language, "새 UI 버전이 없다"))
-		}
-		return consoleRow{"next": c.binary}, statusForError(c.binaryError), c.binaryError
 	}
 	return nil, 404, errors.New("not found")
 }

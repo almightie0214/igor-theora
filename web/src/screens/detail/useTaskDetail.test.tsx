@@ -183,7 +183,7 @@ it.each(['task', 'goal'] as const)('%s keeps the first read running when SSE ove
 
 it('uses newer Task SSE state without replacing detail-owned input bodies or position-independent question links', async () => {
   const { store, requests, reply } = fixture();
-  const full = detail({ human_questions: [question(1, 51), question(2, 51), question(3, 51)], pending_inputs: [input(7, 'full input')], spec: 'Full spec', switch_wait: true });
+  const full = detail({ human_questions: [question(1, 51), question(2, 51), question(3, 51)], pending_inputs: [input(7, 'full input')], spec: 'Full spec', waits: ['T-2'] });
   const summary = task({ status: 'running', title: 'Live', human_questions: [question(1), question(2), question(3, 51)], pending_inputs: [input(7)] });
   act(() => {
     store.rows({ source: 'A', tasks: [task({ ...summary, human_questions: [question(1), question(2), question(3), question(4, 51)] })] });
@@ -191,7 +191,7 @@ it('uses newer Task SSE state without replacing detail-owned input bodies or pos
   });
   await reply(0, full);
   expect(view().data).toMatchObject({ title: 'Live', status: 'running', spec: 'Full spec', runs: [], related: [], pending_inputs: [input(7, 'full input')], human_questions: [question(1, 51), question(2, 51), question(3, 51), question(4, 51), question(5, 51)], execution_control: { generation: 4 } });
-  expect(view().data?.switch_wait).toBeUndefined();
+  expect(view().data?.waits).toBeUndefined();
   act(() => store.rows({ source: 'A', tasks: [task({ ...summary, human_questions: [question(2), question(3), question(4, 51)], pending_inputs: [input(8)] })] }));
   expect(view().data).toMatchObject({ human_questions: [question(2, 51), question(3, 51), question(4, 51)], pending_inputs: [input(7, 'full input')] });
   act(() => {

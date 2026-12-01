@@ -9,7 +9,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -25,16 +24,11 @@ func bubblecaseDesignerStopOnlyThatChat(t *testing.T) {
 func checkParallelDesigners(t *testing.T, stop bool) {
 	f, turns, releases, cancelled := newParallelDesigns(t)
 	runs, err := f.db.Runs(f.ctx, designRef(), nil)
-	if err != nil || len(runs) != 2 || len(f.e.designers) != 2 || f.e.readWorkersActive() {
+	if err != nil || len(runs) != 2 || len(f.e.designers) != 2 || len(f.e.background()) != 0 {
 		t.Fatal(runs, err)
 	}
 	for i, turn := range turns {
 		checkParallelDesignStart(t, f, turn, runs[i], i+1)
-	}
-	ids := f.e.waitingRuns()
-	slices.Sort(ids)
-	if !slices.Equal(ids, []int64{runs[0].ID, runs[1].ID}) {
-		t.Fatal("rebuild misses chat runs", ids)
 	}
 	f.tick()
 	if f.provider.count("/designer") != 2 {
@@ -109,9 +103,6 @@ func checkParallelDesignOutcome(t *testing.T, f *fixture, turns []store.DesignTu
 	if found, err := designWorktrees(f.dir); err != nil || len(found) != 0 {
 		t.Fatal("design chat created a worktree", found, err)
 	}
-	if ids := f.e.waitingRuns(); !slices.Equal(ids, []int64{runs[1].ID}) {
-		t.Fatal("remaining chat missing from rebuild", ids)
-	}
 }
 
 func checkParallelDesignFinished(t *testing.T, f *fixture, turns []store.DesignTurn) {
@@ -119,7 +110,7 @@ func checkParallelDesignFinished(t *testing.T, f *fixture, turns []store.DesignT
 	if err != nil || runs[1].Status != "succeeded" || readDesignTurn(t, f, turns[1]).Answer != "대화 B 답" {
 		t.Fatal(runs, err)
 	}
-	if len(f.e.designers) != 0 || f.e.readWorkersActive() || len(f.e.waitingRuns()) != 0 {
+	if len(f.e.designers) != 0 || len(f.e.background()) != 0 {
 		t.Fatal("finished chat jobs remain")
 	}
 	if found, err := designWorktrees(f.dir); err != nil || len(found) != 0 {

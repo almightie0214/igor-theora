@@ -38,10 +38,7 @@ type Git interface {
 	Head(context.Context) (string, error)
 	IntegrationHead(context.Context) (string, error)
 	BranchHead(context.Context, string) (string, bool, error)
-	CommitExists(context.Context, string) (bool, error)
-	BuildChanged(context.Context, string, string) (bool, error)
 	IsAncestor(context.Context, string, string) (bool, error)
-	CommitsBetween(context.Context, string, string) ([]string, error)
 	Upstream(context.Context, string) (string, bool, error)
 	PushCommit(context.Context, string, string, string) error
 	Fetch(context.Context, string, string) (gitops.CommandResult, error)

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -95,7 +94,6 @@ func consoleSnapshotRepo(ctx context.Context, s *store.Store, project, repo stri
 	}
 	consoleTaskWaits(tasks, d.Engine)
 	delete(d.Engine, "touch_waits") // internal inputs; public observations belong to Task rows
-	delete(d.Engine, "switch_held")
 	d.Goals, d.Finished, err = consoleScreenGoals(goals)
 	if err != nil {
 		return d, err
@@ -504,26 +502,8 @@ func consoleEngineView(project string) consoleRow {
 }
 
 func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
-	return consoleEngineFromGit(ctx, project, engine.BinaryRevision(), consoleGitMetadata)
-}
-
-func consoleEngineFromGit(ctx context.Context, project, current string, metadata gitMetadata) (consoleRow, error) {
-	binary, err := binaryEntry()
-	if err != nil {
-		return nil, err
-	}
-	return consoleEngineAt(ctx, project, current, binary, metadata)
-}
-
-func consoleEngineAt(ctx context.Context, project, current, binary string, metadata gitMetadata) (consoleRow, error) {
-	row, parent, err := consoleEngineObservation(project, current)
-	if err != nil {
-		return nil, err
-	}
-	var source string
-	_ = json.Unmarshal(row["source_project"].(json.RawMessage), &source)
-	row["next_ready"] = consoleNextReady(ctx, source, current, binary, parent, metadata)
-	return row, nil
+	row, _, err := consoleEngineObservation(project, engine.BinaryRevision())
+	return row, err
 }
 
 func consoleEngineObservation(project, current string) (consoleRow, parentState, error) {
@@ -545,7 +525,7 @@ func consoleEngineObservation(project, current string) (consoleRow, parentState,
 	if pid > 0 {
 		status = "running"
 	}
-	row := consoleRow{"rebuild": nil, "state": status, "pid": pid, "restarting": restarting, "revision": revision, "ui_revision": current, "ui_page": consolePageHash, "ui_style": consoleStyleHash, "restarts": parent.Restarts, "last_exit": parent.LastExit, "stopped_at": parent.StoppedAt, "stop_reason": parent.StopReason, "auth_paused": nil, "push_failed": nil}
+	row := consoleRow{"state": status, "pid": pid, "restarting": restarting, "revision": revision, "ui_revision": current, "ui_page": consolePageHash, "ui_style": consoleStyleHash, "restarts": parent.Restarts, "last_exit": parent.LastExit, "stopped_at": parent.StoppedAt, "stop_reason": parent.StopReason, "auth_paused": nil, "push_failed": nil}
 	if raw := state["auth_paused"]; len(raw) > 0 && string(raw) != "null" {
 		row["auth_paused"] = raw
 	}
@@ -569,13 +549,6 @@ func consoleEngineObservation(project, current string) (consoleRow, parentState,
 		return nil, parentState{}, fmt.Errorf("decode touch_waits: %w", err)
 	}
 	row["touch_waits"] = waits
-	var held []string
-	if err := json.Unmarshal(local["switch_held"], &held); len(local["switch_held"]) > 0 && err != nil {
-		return nil, parentState{}, fmt.Errorf("decode switch_held: %w", err)
-	}
-	row["switch_held"] = held
-	row["source_project"] = state["source_project"]
-	consoleEngineUpdate(state, row)
 	return row, parent, nil
 }
 
@@ -588,37 +561,4 @@ func consoleEngineProcess(parent parentState) (pid int, restarting bool) {
 		return parent.PID, true
 	}
 	return 0, false
-}
-
-func consoleEngineUpdate(state map[string]json.RawMessage, row consoleRow) {
-	var writer int
-	_ = json.Unmarshal(state["writer_pid"], &writer)
-	if row["state"] != "running" || row["restarting"] == true || writer != row["pid"] {
-		return
-	}
-	if raw := state["rebuild"]; len(raw) > 0 {
-		row["rebuild"] = raw
-	}
-}
-
-func consoleNextReady(ctx context.Context, project, current, binary string, parent parentState, metadata gitMetadata) bool {
-	if current == "" || parent.Installed == "" || current == parent.Installed {
-		return false
-	}
-	binary, err := filepath.EvalSymlinks(binary)
-	if err != nil {
-		return false
-	}
-	installed, err := filepath.EvalSymlinks(parent.Binary)
-	if err != nil || !sameProjectPath(binary, installed) {
-		return false
-	}
-	if project == "" {
-		return true
-	}
-	if consoleProjectPathError(project) != nil {
-		return false
-	}
-	_, err = metadata(ctx, project, "merge-base", "--is-ancestor", current, parent.Installed)
-	return err == nil
 }

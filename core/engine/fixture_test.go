@@ -320,9 +320,6 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 		}
 	}
 	f.deps.Limits = fixtureLimits()
-	f.deps.BuildCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
-		return gate.CommandResult{}, fmt.Errorf("unexpected build execution")
-	}
 	f.deps.ApprovedCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
 		return gate.CommandResult{}, fmt.Errorf("unexpected approved execution")
 	}
@@ -437,9 +434,6 @@ func (f *fixture) waitJobs() {
 	jobs := f.e.backgroundWorkers()
 	if err := waitBackground(f.waitCtx, jobs...); err != nil {
 		f.t.Fatal(err)
-	}
-	if f.e.building != nil {
-		awaitBuild(f, f.e.building)
 	}
 }
 

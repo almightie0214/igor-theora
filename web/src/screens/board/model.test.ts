@@ -20,8 +20,6 @@ it.each<[Partial<BoardTask>, string, string]>([
   [{ status: 'paused', pause_reason: 'answer_wait', human_questions: [{ seq: 1 }] }, 'paused', '답 대기'],
   [{ status: 'paused', pause_reason: 'answer_wait', human_questions: [], execution: {} }, 'paused', '일시정지 · 시작 대기'],
   [{ status: 'paused', execution: { selected: true } }, 'paused', '일시정지 · 실행 대기'],
-  [{ status: 'paused', switch_wait: true, execution: { selected: true } }, 'paused', '엔진 교체 대기'],
-  [{ status: 'paused', switch_wait: true, pause_reason: 'answer_wait', human_questions: [{ seq: 1 }] }, 'paused', '답 대기'],
   [{ status: 'done', pending_inputs: [{ id: 1, kind: 'tell' }] }, 'done', ''],
 ])('uses shared status and progress precedence for %o', (fields, status, hint) => {
   const row = task(fields);

@@ -276,35 +276,25 @@ func assertStoppedMergedState(t *testing.T, f *fixture, task graph.Task, next *m
 	}
 }
 
-func caseStoppedCheckSwitchAndLoop(t *testing.T) {
+func caseStoppedCheckShutdownAndLoop(t *testing.T) {
 	t.Parallel()
-	t.Run("switch_interrupted", parallelFixtureBubble(checkSwitchGateInterrupted))
+	t.Run("shutdown_interrupted", parallelFixtureBubble(checkShutdownGateInterrupted))
 	t.Run("resume_and_loop", checkStoppedResumeAndLoop)
 	t.Run("non_task_merge_lock", parallelFixtureBubble(checkNonTaskMergeLockState))
 }
 
-func checkSwitchGateInterrupted(t *testing.T) {
+func checkShutdownGateInterrupted(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	g := &stoppedCheckGate{stopAt: 1, entered: make(chan struct{}), tail: []byte("tail"), units: []string{"u1"}, elapsed: 5 * time.Second}
 	f.e.deps.Gate = g
-	sw := &testSwitch{enabled: false}
-	f.e.deps.Switch = sw
 	f.tick()
 	awaitSignal(t, f.waitCtx, g.entered)
 	j := f.e.active[taskKey{"G-1", "T-1"}]
-	sw.pending = true
-	f.e.LockSwitch()
-	safe, err := f.e.CanSwitch(f.ctx)
-	if err != nil || !safe {
-		f.e.UnlockSwitch()
-		t.Fatalf("gate stage not switchable: safe=%v err=%v", safe, err)
-	}
-	f.e.CancelSwitch()
-	f.e.UnlockSwitch()
+	designOK(t, f.e.Leave(f.waitCtx))
 	awaitAttempt(f, j)
 	gates := runsAt(f.runs("T-1"), "gate")
 	if len(gates) != 1 || gates[0].Status != "interrupted" || gates[0].Failure != graph.Interrupted {
-		t.Fatalf("rebuild switch closed gate as %+v, want interrupted", gates)
+		t.Fatalf("shutdown closed gate as %+v, want interrupted", gates)
 	}
 }
 

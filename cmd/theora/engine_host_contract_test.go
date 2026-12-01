@@ -9,14 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
-	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -36,7 +34,7 @@ func TestEngineHost(t *testing.T) {
 	t.Run("home process locks", hostWireLocks)
 	t.Run("home endpoint and protocol", caseExecutionHomeBoundary)
 	t.Run("registry wakes home", caseProjectRegistryHomeWake)
-	t.Run("chat wake during switch check", hostChatWakeDuringSwitch)
+	t.Run("chat wake", hostChatWake)
 	t.Run("shutdown signal meaning", caseHostShutdown)
 	t.Run("shutdown log", caseHostShutdownLog)
 	t.Run("integration rules marker", hostRulesMarker)
@@ -241,13 +239,13 @@ func hostLazyPrepare(t *testing.T) {
 	if h.projects[strings.ToLower(a.Path)] == nil || h.projects[strings.ToLower(b.Path)] != nil || h.states[strings.ToLower(a.Path)].Status != "running" {
 		t.Fatal("asked project not prepared alone", len(h.projects), h.states[strings.ToLower(a.Path)].Status)
 	}
-	// A replacement child carries over what its predecessor prepared; mid-switch it reads "leaving".
+	// A restarted child carries over what its predecessor prepared; during shutdown it reads "leaving".
 	designOK(t, writeChildState(filepath.Dir(h.home), map[string]json.RawMessage{"projects": json.RawMessage(fmt.Sprintf(`[{"path":%q,"status":"leaving"}]`, a.Path))}))
 	next, err := newEngineHost(discardLogger())
 	designOK(t, err)
 	defer next.quota.Close()
 	if !next.wanted[strings.ToLower(a.Path)] {
-		t.Fatal("replacement dropped a project its predecessor was leaving")
+		t.Fatal("restart dropped a project its predecessor was leaving")
 	}
 }
 
@@ -416,7 +414,7 @@ func hostColdStart(t *testing.T) {
 		cold, done, changed, start bool
 	}{
 		{"manual cold start", true, false, true, false},
-		{"automatic replacement", false, false, false, false},
+		{"automatic restart", false, false, false, false},
 		{"partial cold retry", true, true, false, false},
 		{"cold start with start flag", true, false, true, true},
 	} {
@@ -531,309 +529,4 @@ func startHostFixture(t *testing.T, h *engineHost, model *hostModel) {
 			t.Error(err)
 		}
 	})
-}
-
-type hostSwitchFixture struct {
-	mu        sync.Mutex
-	safe      bool
-	err       error
-	cancelled bool
-}
-
-func (p *hostSwitchFixture) LockSwitch()                             { p.mu.Lock() }
-func (p *hostSwitchFixture) UnlockSwitch()                           { p.mu.Unlock() }
-func (p *hostSwitchFixture) CanSwitch(context.Context) (bool, error) { return p.safe, p.err }
-func (p *hostSwitchFixture) CancelSwitch()                           { p.cancelled = true }
-
-type hostSourceGit struct {
-	hostGit
-	present bool
-}
-
-func (g hostSourceGit) CommitExists(context.Context, string) (bool, error) { return g.present, nil }
-
-func hostBuildSource(t *testing.T) {
-	h, _ := newHostFixture(t)
-	ctx := contractContext(t)
-	h.revision = func() string { return "installed" }
-	build := h.build
-	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
-		deps, close, err := build(ctx, cfg, logger)
-		deps.Git = hostSourceGit{hostGit: hostGit{chatWriteGit: chatWriteGit{dir: cfg.Project.Path}}, present: filepath.Base(cfg.Project.Path) != "other"}
-		return deps, close, err
-	}
-	designOK(t, h.loadSettings(ctx))
-	entries := []projectEntry{hostEntry(t, "other"), hostEntry(t, "first-source"), hostEntry(t, "second-source")}
-	for _, entry := range entries {
-		key := strings.ToLower(entry.Path)
-		h.order = append(h.order, key)
-		h.include(ctx, key, entry)
-	}
-	h.chooseSource(ctx)
-	for i, key := range h.order {
-		if h.projects[key].deps.Switch.BuildEnabled() != (i == 1) {
-			t.Fatal("host did not select only the first registered source", i)
-		}
-	}
-	for _, key := range h.order[1:] {
-		p := h.projects[key]
-		h.leave(key, p)
-		designOK(t, awaitSignal(t, p.left))
-		delete(h.projects, key)
-	}
-	h.chooseSource(ctx)
-	if h.projects[h.order[0]].deps.Switch.BuildEnabled() {
-		t.Fatal("an unrelated main became a build source")
-	}
-}
-
-type hostBuildGit struct {
-	hostGit
-	head *string
-}
-
-func (g hostBuildGit) CommitExists(context.Context, string) (bool, error) { return true, nil }
-func (g hostBuildGit) RemoteHead(context.Context, string, string) (string, error) {
-	return *g.head, nil
-}
-func (g hostBuildGit) BranchHead(context.Context, string) (string, bool, error) {
-	return *g.head, true, nil
-}
-func (g hostBuildGit) BuildChanged(context.Context, string, string) (bool, error) { return true, nil }
-func (g hostBuildGit) CommitsBetween(ctx context.Context, revision, head string) ([]string, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if revision == head {
-		return nil, nil
-	}
-	return []string{head}, nil
-}
-func (g hostBuildGit) IsAncestor(_ context.Context, from, to string) (bool, error) {
-	return from == to || to != strings.Repeat("a", 40), nil
-}
-
-type hostBuildCalls struct {
-	mu        sync.Mutex
-	wakes     map[string]int
-	started   chan string
-	ticks     chan string
-	cancelled chan struct{}
-	release   chan struct{}
-	finish    bool
-}
-
-func newHostBuildFixture(t *testing.T) (*engineHost, *hostBuildCalls) {
-	h, _ := newHostFixture(t)
-	h.binary = filepath.Join(t.TempDir(), "theora.exe")
-	h.revision = func() string { return strings.Repeat("a", 40) }
-	calls := &hostBuildCalls{wakes: make(map[string]int), started: make(chan string, 8), ticks: make(chan string, 32), cancelled: make(chan struct{}, 1), release: make(chan struct{})}
-	t.Cleanup(func() {
-		select {
-		case <-calls.release:
-		default:
-			close(calls.release)
-		}
-	})
-	build := h.build
-	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
-		deps, close, err := build(ctx, cfg, logger)
-		if err != nil {
-			return deps, close, err
-		}
-		name := filepath.Base(cfg.Project.Path)
-		head := strings.Repeat("b", 40)
-		hostBuildGoal(t, ctx, deps.Store, head)
-		deps.Git = hostBuildGit{hostGit: hostGit{chatWriteGit: chatWriteGit{dir: cfg.Project.Path}}, head: &head}
-		deps.AfterTick = func() { calls.ticks <- name }
-		deps.AfterWake = func() { calls.mu.Lock(); calls.wakes[name]++; calls.mu.Unlock() }
-		deps.BuildCommand = func(ctx context.Context, _ string, argv []string, _ gate.Options) (gate.CommandResult, error) {
-			if argv[0] == "npm" {
-				return gate.CommandResult{}, nil
-			}
-			if argv[0] != "go" {
-				return gate.CommandResult{Stdout: []byte(strings.Repeat("b", 40))}, nil
-			}
-			if err := os.WriteFile(h.binary+".build", []byte(name), 0600); err != nil {
-				return gate.CommandResult{}, err
-			}
-			calls.started <- name
-			if calls.finish {
-				return gate.CommandResult{}, nil
-			}
-			<-ctx.Done()
-			if name == "b" {
-				calls.cancelled <- struct{}{}
-				<-calls.release
-			}
-			return gate.CommandResult{}, ctx.Err()
-		}
-		return deps, close, err
-	}
-	return h, calls
-}
-
-func hostBuildGoal(t *testing.T, ctx context.Context, s *store.Store, head string) {
-	if _, err := s.Goal(ctx, "G-1"); err == nil {
-		return
-	}
-	_, tasks, err := s.RegisterGoal(ctx, graph.Goal{Title: "built", Spec: "built"}, []graph.Task{{Title: "built", Spec: "built", Touches: []string{"core/"}, Status: graph.ReadyStatus}}, nil)
-	designOK(t, err)
-	task := tasks[0]
-	for _, event := range []graph.Event{{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: head}} {
-		tr, err := graph.Next(task, event)
-		designOK(t, err)
-		designOK(t, s.ApplyTransition(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, tr, time.Time{}))
-		task, err = s.Task(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
-		designOK(t, err)
-	}
-}
-
-func hostBuildSignal(t *testing.T, ch <-chan string) string {
-	t.Helper()
-	select {
-	case value := <-ch:
-		return value
-	case <-contractContext(t).Done():
-		t.Fatal("build signal missing")
-		return ""
-	}
-}
-
-func hostPendingCandidate(t *testing.T) {
-	h, calls := newHostBuildFixture(t)
-	calls.finish = true
-	ctx := contractContext(t)
-	a, b := hostEntry(t, "a"), hostEntry(t, "b")
-	writeTestFile(t, projectConfigPath(a.Path), `{"project":{"branch":""}}`)
-	hostRegistry(t, a, b)
-	designOK(t, h.refresh(ctx))
-	if got := hostBuildSignal(t, calls.started); got != "b" {
-		t.Fatal(got)
-	}
-	for !h.replace.project("").Pending() {
-		hostBuildSignal(t, calls.ticks)
-	}
-	since := h.replace.since
-	old := h.projects[strings.ToLower(b.Path)]
-	writeTestProjectConfig(t, projectConfigPath(a.Path), config.Default(a.Path, config.DefaultRoles(a.Path)).Project)
-	hostRegistry(t, a)
-	designOK(t, h.refresh(ctx))
-	select {
-	case err := <-old.left:
-		old.left <- err
-		designOK(t, err)
-	case <-ctx.Done():
-		t.Fatal("source did not leave")
-	}
-	// Move the old source's head after Leave, before its completion is collected.
-	*old.deps.Git.(hostBuildGit).head = strings.Repeat("c", 40)
-	ready, err := h.replace.decide(ctx, h.switchProjects())
-	designOK(t, err)
-	if !ready {
-		t.Fatal("stopped source restarted a builder during switch checks")
-	}
-	h.collect()
-	designOK(t, h.update(ctx, false))
-	if data := readFileString(t, h.binary+".new"); data != "b" {
-		t.Fatal("source handoff erased the accepted candidate", data)
-	}
-	if !h.replace.since.Equal(since) {
-		t.Fatal("source departure changed the switch start time")
-	}
-}
-
-func hostSourceHandoff(t *testing.T) {
-	for _, earlier := range []bool{true, false} {
-		name := "source leaves"
-		if earlier {
-			name = "earlier source becomes available"
-		}
-		t.Run(name, func(t *testing.T) { checkHostSourceHandoff(t, earlier) })
-	}
-}
-
-func checkHostSourceHandoff(t *testing.T, earlier bool) {
-	h, calls := newHostBuildFixture(t)
-	ctx := contractContext(t)
-	a, b, c := hostEntry(t, "a"), hostEntry(t, "b"), hostEntry(t, "c")
-	if earlier {
-		writeTestFile(t, projectConfigPath(a.Path), `{"project":{"branch":""}}`)
-		hostRegistry(t, a, b, c)
-	} else {
-		hostRegistry(t, b, c)
-	}
-	designOK(t, h.refresh(ctx))
-	if got := hostBuildSignal(t, calls.started); got != "b" {
-		t.Fatal("wrong initial source", got)
-	}
-	for hostBuildSignal(t, calls.ticks) != "c" {
-	}
-	old := h.projects[strings.ToLower(b.Path)]
-	next := c
-	if earlier {
-		next = a
-		writeTestProjectConfig(t, projectConfigPath(a.Path), config.Default(a.Path, config.DefaultRoles(a.Path)).Project)
-	} else {
-		hostRegistry(t, c)
-	}
-	designOK(t, h.refresh(ctx))
-	select {
-	case <-calls.cancelled:
-	case got := <-calls.started:
-		t.Fatal("new builder started before the old builder was joined", got)
-	case <-ctx.Done():
-		t.Fatal("old builder was not cancelled for handoff")
-	}
-	if data := readFileString(t, h.binary+".build"); data != "b" {
-		t.Fatal("new source deleted an active build", data)
-	}
-	designOK(t, h.update(ctx, false))
-	calls.mu.Lock()
-	before := calls.wakes[next.Name]
-	calls.mu.Unlock()
-	close(calls.release)
-	select {
-	case err := <-old.left:
-		old.left <- err
-		designOK(t, err)
-	case <-ctx.Done():
-		t.Fatal("old source did not join")
-	}
-	h.collect()
-	designOK(t, h.update(ctx, false))
-	calls.mu.Lock()
-	after := calls.wakes[next.Name]
-	calls.mu.Unlock()
-	if after <= before {
-		t.Fatal("notice handoff did not wake the existing next source", next.Name)
-	}
-	if got := hostBuildSignal(t, calls.started); got != next.Name {
-		t.Fatal("handoff chose the wrong builder", got)
-	}
-}
-
-func hostPendingAdmission(t *testing.T) {
-	h, model := newHostFixture(t)
-	ctx := contractContext(t)
-	designOK(t, h.loadSettings(ctx))
-	for _, entry := range []projectEntry{hostEntry(t, "one"), hostEntry(t, "two")} {
-		hostSelectedTask(t, entry, "g")
-		key := strings.ToLower(entry.Path)
-		h.order = append(h.order, key)
-		h.include(ctx, key, entry)
-	}
-	h.replace.setSource("source")
-	h.replace.project("source").Ready("next")
-	for _, key := range h.order {
-		p := h.projects[key]
-		designOK(t, p.engine.Tick(ctx))
-		task, err := p.deps.Store.Task(ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
-		designOK(t, err)
-		if task.Attempt != 1 || task.Status != graph.Running {
-			t.Fatal("pending switch did not admit an attempt", task)
-		}
-	}
-	hostCall(t, model.calls)
-	hostCall(t, model.calls)
 }

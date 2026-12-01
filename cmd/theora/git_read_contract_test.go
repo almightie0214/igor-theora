@@ -16,7 +16,7 @@ import (
 
 type readStub struct {
 	head              string
-	changed, exists   bool
+	exists            bool
 	files, localFiles map[string][]byte
 	err               error
 	githubErr         error
@@ -27,10 +27,6 @@ func (f readStub) Head(context.Context) (string, error) { return "local-head", f
 func (f readStub) IntegrationHead(context.Context) (string, error) { return f.head, f.err }
 
 func (f readStub) CommitExists(context.Context, string) (bool, error) { return f.exists, f.err }
-
-func (f readStub) BuildChanged(context.Context, string, string) (bool, error) {
-	return f.changed, f.err
-}
 
 func (f readStub) FileAt(_ context.Context, head, path string) ([]byte, error) {
 	if f.err != nil {
@@ -54,51 +50,6 @@ func (f readStub) Upstream(context.Context, string) (string, bool, error) {
 
 func (f readStub) GitHubRepo(context.Context, string) (string, error) {
 	return "github.example/owner/project", f.githubErr
-}
-
-func statusGitCases(t *testing.T) {
-	testHome(t)
-	for _, tc := range []struct {
-		name, revision, want string
-		exists, changed      bool
-		err                  error
-	}{
-		{name: "equal", revision: "head", want: " = main"},
-		{name: "behind", revision: "old", exists: true, changed: true, want: " · main보다 2 commit 뒤, 빌드 대상 변경 있음"},
-		{name: "missing", revision: "old", want: "error"},
-		{name: "read-error", revision: "head", err: errors.New("injected read failure"), want: "error"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			repo := readStub{head: "head", exists: tc.exists, changed: tc.changed, err: tc.err}
-			metadata := func(_ context.Context, _ string, args ...string) ([]byte, error) {
-				switch args[0] {
-				case "merge-base":
-					if args[len(args)-1] != "head" {
-						t.Fatal("ancestor comparison did not use integration head", args)
-					}
-					return nil, nil
-				case "rev-list":
-					if args[len(args)-1] != "old..head" {
-						t.Fatal("commit count did not use integration head", args)
-					}
-					return []byte("2\n"), nil
-
-				}
-				t.Fatalf("unexpected metadata read %q", args)
-				return nil, nil
-			}
-			got, err := engineFactsFromGit(contractContext(t), repo, "project", tc.revision, true, metadata)
-			if tc.want == "error" {
-				if err == nil {
-					t.Fatal("read error hidden", got)
-				}
-				return
-			}
-			if err != nil || got != tc.want {
-				t.Fatal(got, err, tc.want)
-			}
-		})
-	}
 }
 
 func gateGitCases(t *testing.T) {

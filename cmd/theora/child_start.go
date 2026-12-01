@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -40,25 +38,6 @@ func writeChildControl(ctx context.Context, project string, a arguments) (code i
 		return 1, err
 	}
 	return 0, nil
-}
-
-func readBinaryRevision(ctx context.Context, binary string) (string, error) {
-	info, err := os.Lstat(binary)
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("binary must be a regular file")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "version")
-	output := childStderr{out: io.Discard}
-	cmd.Stdout, cmd.Stderr = &output, io.Discard
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("read binary revision: %w", err)
-	}
-	return binaryVersion(string(output.data))
 }
 
 func checkChildExecution(_ context.Context, _ string) error {

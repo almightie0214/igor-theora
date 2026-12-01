@@ -56,7 +56,7 @@ func runHost(ctx context.Context, a arguments, logger *slog.Logger) (err error) 
 	if err != nil {
 		return err
 	}
-	h.binary, h.coldStart, h.startAll = a.binary, a.coldStart, a.start
+	h.coldStart, h.startAll = a.coldStart, a.start
 	if h.coldStart != 0 {
 		h.wanted = nil // The cold reset leaves nothing selected, so nothing needs preparing until asked.
 	}
@@ -95,9 +95,6 @@ func serveHost(ctx context.Context, h *engineHost, port *wakePort) error {
 }
 
 func (h *engineHost) handleWake(ctx context.Context) error {
-	if h.signals.takeReplace() {
-		h.checkCandidate(ctx)
-	}
 	clear(h.failed)
 	return h.refresh(ctx)
 }

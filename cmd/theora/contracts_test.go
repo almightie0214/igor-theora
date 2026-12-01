@@ -319,8 +319,6 @@ func TestEngineParent(t *testing.T) {
 	testHome(t)
 	t.Run("hostingGitCases", hostingGitCases)
 	t.Run("ExecutionColdStart", caseExecutionColdStart)
-	t.Run("ExternalColdCandidate", caseExternalColdCandidate)
-	t.Run("ReplacementAdmission", caseReplacementAdmission)
 	t.Run("RunParentRefusesSecondParent", caseRunParentRefusesSecondParent)
 	t.Run("RunHarnessFile", caseRunHarnessFile)
 	t.Run("ChildMixedTickFailure", caseChildMixedTickFailure)
@@ -567,8 +565,6 @@ func TestSettingsReload(t *testing.T) {
 func TestStatusOutput(t *testing.T) {
 	testHome(t)
 	t.Run("StatusReads", caseStatusReads)
-	t.Run("statusGitCases", statusGitCases)
-	t.Run("host-source", statusHostSource)
 	t.Run("StatusHidesFinishedGoals", caseStatusHidesFinishedGoals)
 	t.Run("StatusWithoutControlRow", caseStatusWithoutControlRow)
 	t.Run("Observations", caseStatusObservations)
@@ -585,9 +581,6 @@ func TestUILifecycle(t *testing.T) {
 	testHome(t)
 	t.Run("shutdown", caseUIShutdown)
 	t.Run("shutdown work", caseUIShutdownWork)
-	t.Run("UIExitOnStateNotice", caseUIExitOnStateNotice)
-	t.Run("ExternalInstalledRevision", caseExternalInstalledRevision)
-	t.Run("UIExitStateDeadlineReset", caseUIExitStateDeadlineReset)
 	t.Run("ConsoleEngineMenuRestart", caseConsoleEngineMenuRestart)
 }
 

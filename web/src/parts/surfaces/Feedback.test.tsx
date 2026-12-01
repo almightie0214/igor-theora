@@ -1,5 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
+import { applyLanguage } from '../../app/language';
 import { ApiClient } from '../../data/api';
 import { ApiError, ErrorStore } from '../../data/errors';
 import { AreaError, ErrorToasts, engineToasts } from './Feedback';
@@ -160,30 +161,34 @@ it('keeps newer write failures against late reads and suppresses old reports aft
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-it('projects engine build, read, restart, exit and replacement changes without duplicate notices', () => {
+it('projects engine read, restart, stop and crash changes without duplicate notices', () => {
+  applyLanguage({ langCode: 'ko', languages: [],
+    t: (id, ...args) => id.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])) });
   const store = new ToastStore();
   let previous = engineToasts(store, { state: 'running', pid: 1 });
   expect(store.getSnapshot()).toHaveLength(0);
-  const building = { state: 'running', pid: 1, rebuild: { stage: 'building', head: 'abc' } };
-  previous = engineToasts(store, building, previous);
+  const restarting = { state: 'running', pid: 1, restarting: true };
+  previous = engineToasts(store, restarting, previous);
   const notice = store.getSnapshot()[0];
-  previous = engineToasts(store, building, previous);
+  previous = engineToasts(store, restarting, previous);
   expect(store.getSnapshot()[0]).toBe(notice);
-  previous = engineToasts(store, { ...building, rebuild: { stage: 'failed', head: 'abc', error: '원인' } }, previous);
-  expect(store.getSnapshot()[0].kind).toBe('error');
-  previous = engineToasts(store, { state: 'running', pid: 1 }, previous);
-  expect(store.getSnapshot()[0].kind).toBe('error');
-  previous = engineToasts(store, { ...building, rebuild: { stage: 'ready' }, restarting: true }, previous);
   expect(store.getSnapshot().map(item => item.key)).toEqual(['engine-restart']);
   previous = engineToasts(store, { state: 'running', pid: 2 }, previous);
-  expect(store.getSnapshot().map(item => item.title).join()).toContain('엔진 교체 완료');
+  expect(store.getSnapshot().map(item => item.key)).toEqual(['engine-state']);
+  expect(store.getSnapshot()[0].title).toContain('엔진 실행 중');
   previous = engineToasts(store, { error: '상태 실패' }, previous);
   previous = engineToasts(store, { error: '상태 실패' }, previous);
   expect(store.getSnapshot().filter(item => item.key === 'engine-read')).toHaveLength(1);
   previous = engineToasts(store, { state: 'stopped', last_exit: 9 }, previous);
   expect(store.getSnapshot().filter(item => item.key === 'engine-read')).toHaveLength(0);
   expect(store.getSnapshot().find(item => item.key === 'engine-state')?.kind).toBe('error');
-  engineToasts(store, { state: 'running', pid: 3, last_exit: 3 }, previous);
+  previous = engineToasts(store, { state: 'running', pid: 3, last_exit: 3 }, previous);
+  expect(store.getSnapshot().find(item => item.key === 'engine-state')).toMatchObject({ kind: 'error', title: '엔진 · 엔진 오류 · exit 3' });
+  const crash = store.getSnapshot().find(item => item.key === 'engine-state');
+  previous = engineToasts(store, { state: 'running', pid: 3, last_exit: 3 }, previous);
+  expect(store.getSnapshot().find(item => item.key === 'engine-state')).toBe(crash);
+  engineToasts(store, { state: 'stopped', last_exit: 0 }, previous);
   expect(store.getSnapshot().find(item => item.key === 'engine-state')?.kind).toBe('info');
+  expect(store.getSnapshot().find(item => item.key === 'engine-state')?.title).toContain('엔진 꺼짐');
   store.closeKey('engine-state');
 });

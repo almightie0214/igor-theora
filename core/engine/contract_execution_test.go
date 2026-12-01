@@ -379,23 +379,22 @@ func bubblecaseHostStateRouting(t *testing.T) {
 	f.e.deps.HostState = func(s HostState) error { host = s; return nil }
 	f.e.stateAuth(true, "codex")
 	f.e.statePush(true)
-	f.e.deps.Switch = &testSwitch{pending: true}
 	work := func(ctx context.Context) error { <-ctx.Done(); return nil }
 	f.e.startBackground(f.ctx, &f.e.wiki, &backgroundJob{runID: 36}, work)
-	touch, held := map[string][]string{"g/t": {"g/other"}}, []string{"g/z", "g/t"}
-	f.e.stateWork(touch, held)
+	touch := map[string][]string{"g/t": {"g/other"}}
+	f.e.stateWork(touch)
 	want := []workState{{Stage: "wiki", Run: 36, Since: f.clock.Now()}}
-	if !reflect.DeepEqual(host.Background, want) || !reflect.DeepEqual(host.SwitchWaits, want) {
+	if !reflect.DeepEqual(host.Background, want) {
 		t.Fatal("host work observations missing", host)
 	}
-	if got := readState(t, f).SwitchHeld; !reflect.DeepEqual(got, []string{"g/t", "g/z"}) {
-		t.Fatal("project held Tasks missing or unsorted", got)
+	if got := readState(t, f).TouchWaits; !reflect.DeepEqual(got, touch) {
+		t.Fatal("project touch waits missing", got)
 	}
 	writes := 0
 	f.e.deps.HostState = func(s HostState) error { host = s; writes++; return nil }
 	f.e.deps.StateChanged = func() { writes++ }
 	f.clock.advance(time.Minute)
-	f.e.stateWork(touch, held)
+	f.e.stateWork(touch)
 	if writes != 0 {
 		t.Fatal("unchanged work observation was published again", writes)
 	}
@@ -403,15 +402,10 @@ func bubblecaseHostStateRouting(t *testing.T) {
 		t.Fatal("host observation missing", host)
 	}
 	checkProjectStateRouting(t, f)
-	f.e.deps.Switch = &testSwitch{}
-	f.e.stateWork(touch, held)
-	if len(host.Background) != 1 || len(host.SwitchWaits) != 0 {
-		t.Fatal("ended switch wait was retained or hid background work", host)
-	}
 	if err := f.e.Leave(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(host.Background) != 0 || len(host.SwitchWaits) != 0 || len(readState(t, f).SwitchHeld) != 0 {
+	if len(host.Background) != 0 {
 		t.Fatal("shutdown left work observations", host, readState(t, f))
 	}
 	f.e.deps.HostState = func(HostState) error { return errors.New("host unavailable") }
@@ -432,12 +426,12 @@ func checkProjectStateRouting(t *testing.T, f *fixture) {
 	if err := json.Unmarshal(data, &local); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"background", "switch_waits", "auth_paused", "binary_revision", "rebuild"} {
+	for _, key := range []string{"background", "auth_paused", "binary_revision"} {
 		if local[key] != nil {
 			t.Fatalf("host key %s in project observations: %s", key, data)
 		}
 	}
-	for _, key := range []string{"switch_held", "push_failed", "touch_waits"} {
+	for _, key := range []string{"push_failed", "touch_waits"} {
 		if local[key] == nil {
 			t.Fatalf("project key %s missing: %s", key, data)
 		}

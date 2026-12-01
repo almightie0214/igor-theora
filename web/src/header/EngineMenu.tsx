@@ -72,7 +72,6 @@ export function EngineObservations({ engine }: { engine?: EngineState }) {
     {engine && <p>{engine.error || `revision ${engine.revision} · UI ${engine.ui_revision} · restarts ${engine.restarts} · last exit ${engine.last_exit} · pid ${engine.pid ?? '—'}`}</p>}
     {workingProjects(engine).map((project, i) => <div key={i}>
       {(project.observation?.background ?? []).map((work, j) => <p key={j}>{multiple && project.name + ' · '}{workItem(work, ' · ')}{work.since && <> · <WorkTime since={work.since} /></>}</p>)}
-      {engine?.rebuild?.stage === 'ready' && !!project.observation?.switch_waits?.length && <p>{multiple && project.name + ' · '}{t('교체 대기 · {0} 기다리는 중', project.observation.switch_waits.map(work => workItem(work)).join(', '))}</p>}
     </div>)}
     {engineProjects(engine).filter(project => project.status !== 'running').map((project, i) => <p key={i}>{project.name} · {project.status === 'leaving' ? t('내보내는 중') : t('맡지 못함')} · {project.reason}</p>)}
   </div>;

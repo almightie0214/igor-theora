@@ -1,7 +1,7 @@
 export type Row = { readonly id: string; readonly goal?: string; readonly seq?: number; readonly [key: string]: unknown };
 export type EngineState = {
   readonly state?: string; readonly pid?: number; readonly restarting?: boolean; readonly error?: string;
-  readonly last_exit?: number; readonly rebuild?: Readonly<Record<string, unknown>>;
+  readonly last_exit?: number;
   readonly preparing?: { readonly done: number; readonly total: number };
   readonly ui_revision?: string; readonly ui_page?: string; readonly ui_style?: string;
   readonly [key: string]: unknown;

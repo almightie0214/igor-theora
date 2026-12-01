@@ -25,7 +25,7 @@ type mergeResult struct {
 func (e *Engine) merge(ctx context.Context, a *attemptState) (err error) {
 	result := &mergeResult{}
 	a.result = result
-	err = e.lockAttemptMerge(ctx, a)
+	err = e.lockMerge(ctx, e.attemptMergeOwner(a))
 	if err != nil {
 		if len(a.validated) == 0 {
 			return err
@@ -112,43 +112,6 @@ func (e *Engine) finishDirectMerge(ctx context.Context, a *attemptState, result 
 		e.advanceLocal(context.WithoutCancel(ctx))
 	}
 	return err
-}
-
-// A waiter never holds stageMu while acquiring mergeMu; the decision uses the same stage snapshot.
-func (e *Engine) holdAttempt(a *attemptState, held bool) {
-	if a.job == nil {
-		return
-	}
-	e.stageMu.Lock()
-	a.job.mu.Lock()
-	a.job.held = held
-	a.job.mu.Unlock()
-	e.stageMu.Unlock()
-	if held {
-		e.Wake()
-	}
-}
-
-func (e *Engine) lockAttemptMerge(ctx context.Context, a *attemptState) error {
-	e.holdAttempt(a, true)
-	if err := e.lockMerge(ctx, e.attemptMergeOwner(a)); err != nil {
-		return err
-	}
-	if a.job == nil {
-		return nil
-	}
-	e.stageMu.Lock()
-	a.job.mu.Lock()
-	held := e.pendingSwitch() || ctx.Err() != nil
-	a.job.held = held
-	a.job.mu.Unlock()
-	e.stageMu.Unlock()
-	if !held {
-		return nil
-	}
-	e.unlockMerge()
-	<-ctx.Done()
-	return ctx.Err()
 }
 
 func (e *Engine) attemptMergeOwner(a *attemptState) mergeLockOwner {

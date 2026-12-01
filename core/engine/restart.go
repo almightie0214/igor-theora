@@ -25,10 +25,6 @@ type attemptRunResult struct {
 	Synced          *syncedTree        `json:"synced"`
 }
 
-func implementEntry(a *attemptState) bool {
-	return a == nil || a.entry == "" || a.entry == "implement"
-}
-
 // resumeEntry names where an attempt without a job starts again, reading only run rows.
 func resumeEntry(task graph.Task, runs []store.Run, pendingChoice int64) string {
 	if task.Attempt == 0 {
@@ -365,31 +361,6 @@ func (e *Engine) confirmPublication(ctx context.Context, a *attemptState) (strin
 		return "", err
 	}
 	return e.stoppedPublication(ctx, a.task, runs)
-}
-
-// Filter before allocating slots so a deferred gate cannot displace a fresh implementation.
-func (e *Engine) switchCandidates(ctx context.Context, candidates []graph.TaskRef) ([]graph.TaskRef, error) {
-	if !e.pendingSwitch() {
-		return candidates, nil
-	}
-	var out []graph.TaskRef
-	for _, r := range candidates {
-		if r.GoalReview {
-			e.switchHeld = append(e.switchHeld, r.GoalID+"/"+r.ID)
-			continue
-		}
-		task, err := e.deps.Store.Task(ctx, r)
-		if err != nil {
-			return nil, err
-		}
-		// An open attempt resumes from its own runs after the replacement.
-		if task.Attempt == 0 {
-			out = append(out, r)
-		} else {
-			e.switchHeld = append(e.switchHeld, r.GoalID+"/"+r.ID)
-		}
-	}
-	return out, nil
 }
 
 func (e *Engine) interruptOpenRuns(ctx context.Context, task graph.Task) error {

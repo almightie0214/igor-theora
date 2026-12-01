@@ -316,9 +316,6 @@ func checkHumanWaitRestart(t *testing.T, answered bool) {
 		t.Fatal("restart extended deadline", d)
 	}
 	j = f.e.active[taskKey{"G-1", "T-1"}]
-	if safe, err := f.e.canSwitchAttempt(f.ctx, j); err != nil || !safe {
-		t.Fatal("durable wait prevented safe switch", safe, err)
-	}
 	if !answered {
 		f.clock.advance(8 * time.Minute)
 		awaitAttempt(f, j)
