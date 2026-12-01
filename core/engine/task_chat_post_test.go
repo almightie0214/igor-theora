@@ -94,15 +94,14 @@ func bubblecheckPostedTaskContext(t *testing.T) {
 	turn := queueDesign(t, f, chat, taskContextUser)
 	req := runTaskContextActions(t, f, turn)
 	requireText(t, requestText(req), fmt.Sprintf("다른 agent 자료 · Task G-1/T-1 · 질문 seq %d", questions[0].Seq), turns[0].Answer)
-	assertTaskContextTaint(t, f, readDesignTurn(t, f, turn), "task_question")
 }
 
 func checkTaskQuestionPending(t *testing.T) { synctest.Test(t, bubblecheckTaskQuestionPending) }
 
 func bubblecheckTaskQuestionPending(t *testing.T) {
 	f, chat, a, spec := newTaskPost(t)
-	f.e.deps.TaskChatDefaults = func(context.Context) (string, string, error) {
-		return "", "", errors.New("assistant settings unreadable")
+	f.e.deps.TaskChatDefaults = func(context.Context) (string, error) {
+		return "", errors.New("assistant settings unreadable")
 	}
 	request := advisorSource(t, f, a, "question", "keep question after settings error")
 	f.provider.set("T-1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
@@ -120,7 +119,7 @@ func bubblecheckTaskQuestionPending(t *testing.T) {
 	if len(questions) != 1 || len(turns) != 0 {
 		t.Fatal("canonical question was lost or display claimed success", questions, turns)
 	}
-	f.e.deps.TaskChatDefaults = func(context.Context) (string, string, error) { return "", "sandbox", nil }
+	f.e.deps.TaskChatDefaults = func(context.Context) (string, error) { return "", nil }
 	executionSQL(t, f, `UPDATE tasks SET status='paused',pause_reason='user_stop',execution_selected=0 WHERE goal_id='G-1' AND id='T-1'`)
 	designOK(t, f.e.Reset(f.ctx))
 	room, turns, err := f.db.DesignChat(f.ctx, chat)
@@ -143,13 +142,13 @@ func checkTaskQuestionCancelRow(t *testing.T, fault bool) {
 	f, chat, a, spec := newTaskPost(t)
 	entered := make(chan struct{})
 	settingsErr := errors.New("assistant settings unreadable after cancellation")
-	f.e.deps.TaskChatDefaults = func(ctx context.Context) (string, string, error) {
+	f.e.deps.TaskChatDefaults = func(ctx context.Context) (string, error) {
 		close(entered)
 		<-ctx.Done()
 		if fault {
-			return "", "", errors.Join(ctx.Err(), settingsErr)
+			return "", errors.Join(ctx.Err(), settingsErr)
 		}
-		return "", "", ctx.Err()
+		return "", ctx.Err()
 	}
 	request := advisorSource(t, f, a, "question", "cancel before posting")
 	f.provider.set("T-1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
@@ -221,13 +220,13 @@ func checkTaskQuestionResetChange(t *testing.T, change string) {
 	designOK(t, err)
 	defer writer.Close()
 	entered, release := make(chan struct{}), make(chan struct{})
-	f.e.deps.TaskChatDefaults = func(ctx context.Context) (string, string, error) {
+	f.e.deps.TaskChatDefaults = func(ctx context.Context) (string, error) {
 		close(entered)
 		select {
 		case <-release:
-			return "", "sandbox", nil
+			return "", nil
 		case <-ctx.Done():
-			return "", "", ctx.Err()
+			return "", ctx.Err()
 		}
 	}
 	ctx, cancel := context.WithCancel(f.ctx)
@@ -285,8 +284,8 @@ func checkTaskQuestionLanguage(t *testing.T, home string, overflow bool) {
 			"need": "need", "reason": "reason", "recommendation": recommendation,
 		})), nil
 	})
-	f.e.deps.TaskChatDefaults = func(context.Context) (string, string, error) {
-		return "", "sandbox", lang.Save(home, "ja")
+	f.e.deps.TaskChatDefaults = func(context.Context) (string, error) {
+		return "", lang.Save(home, "ja")
 	}
 	_, err := spec.RequestAdvice(f.ctx, request)
 	designOK(t, err)
@@ -309,7 +308,7 @@ func checkTaskQuestionLanguage(t *testing.T, home string, overflow bool) {
 		t.Fatal("translated overflow did not continue the same child")
 	}
 	designOK(t, lang.Save(home, "ko"))
-	f.e.deps.TaskChatDefaults = func(context.Context) (string, string, error) { return "", "sandbox", nil }
+	f.e.deps.TaskChatDefaults = func(context.Context) (string, error) { return "", nil }
 	executionSQL(t, f, `UPDATE tasks SET status='paused',pause_reason='user_stop',execution_selected=0 WHERE goal_id='G-1' AND id='T-1'`)
 	designOK(t, f.e.Reset(f.ctx))
 	_, after, err := f.db.DesignChat(f.ctx, chat)

@@ -107,7 +107,7 @@ type DesignNotice struct {
 	Baseline bool
 }
 
-// A snapshot prevents an approval from being paired with a different turn state.
+// Notices share one consistent snapshot of turn state.
 func (s *Store) DesignNotices(ctx context.Context) (notices []DesignNotice, err error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -118,11 +118,7 @@ func (s *Store) DesignNotices(ctx context.Context) (notices []DesignNotice, err 
 	if err != nil {
 		return nil, err
 	}
-	asks, err := designNoticeAsks(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	return append(notices, asks...), tx.Commit()
+	return notices, tx.Commit()
 }
 
 const designNoticeDeliverySQL = `EXISTS(SELECT 1 FROM chat_marks m WHERE m.key='delivery:'||t.chat_id||':'||t.id)`
@@ -160,37 +156,6 @@ func designNoticeTurns(ctx context.Context, tx *sql.Tx) ([]DesignNotice, error) 
 			}
 			notices = append(notices, n)
 		}
-	}
-	return notices, rows.Err()
-}
-
-func designNoticeAsks(ctx context.Context, tx *sql.Tx) ([]DesignNotice, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT t.chat_id,COALESCE(g.title,c.title),e.run_id,json_extract(e.payload,'$.assistant_ask')
- FROM runs r JOIN design_turns t ON t.run_id=r.id JOIN design_chats c ON c.id=t.chat_id
- LEFT JOIN goals g ON g.id=c.goal_id JOIN events e ON e.run_id=r.id AND e.kind='note'
- WHERE r.status='running' AND r.stage='design' AND t.answer IS NULL AND t.error=''
- AND json_valid(e.payload) AND json_type(e.payload,'$.assistant_ask')='object'
- AND NOT EXISTS(SELECT 1 FROM events d WHERE d.run_id=e.run_id AND d.kind='note' AND json_valid(d.payload)
- AND json_extract(d.payload,'$.assistant_decision.seq')=json_extract(e.payload,'$.assistant_ask.seq')) ORDER BY e.seq`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var notices []DesignNotice
-	for rows.Next() {
-		var n DesignNotice
-		var run int64
-		var raw string
-		if err := rows.Scan(&n.ChatID, &n.Title, &run, &raw); err != nil {
-			return nil, err
-		}
-		var ask AssistantAsk
-		if err := json.Unmarshal([]byte(raw), &ask); err != nil {
-			return nil, err
-		}
-		n.Key = fmt.Sprintf("approval:%d:%d", run, ask.Seq)
-		n.Text = ask.Reason
-		notices = append(notices, n)
 	}
 	return notices, rows.Err()
 }

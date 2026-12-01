@@ -441,7 +441,7 @@ func checkDesignDraftGoalRoom(t *testing.T) {
 	}
 	ref := graph.TaskRef{GoalID: "G-1", ID: "T-1"}
 	question := goalRoomQuestion(t, s, ref)
-	chat, turn, err := s.CompleteTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+	chat, turn, err := s.CompleteTaskQuestion(ctx, ref, question, "", taskQuestionBody, at)
 	designError(t, err, nil)
 	if chat != b || turn == 0 {
 		t.Fatal("first Task question did not join the registration conversation", chat, turn)

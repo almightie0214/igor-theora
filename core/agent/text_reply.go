@@ -37,6 +37,10 @@ func (l *loop) keepSaid(items []codex.Item, done bool, err error) {
 		return
 	}
 	text := assistantText(items)
+	// CLI message text is the decoded call envelope, not commentary for the person.
+	if l.lastSent.Agent && l.responseCalls > 0 {
+		text = ""
+	}
 	if !done {
 		if strings.TrimSpace(text) != "" {
 			l.said = append(l.said, text)

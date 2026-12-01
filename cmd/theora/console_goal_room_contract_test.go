@@ -19,7 +19,6 @@ func TestConsoleGoalRoomSend(t *testing.T) {
 	t.Run("first message and retry", checkConsoleGoalRoomFirst)
 	t.Run("strict target and rollback", checkConsoleGoalRoomRejects)
 	t.Run("stored model and open card by chat and goal", checkConsoleGoalRoomModel)
-	t.Run("scope failure only blocks creation", checkConsoleGoalRoomScope)
 	t.Run("Goal number uses the source prefix", checkConsoleGoalRoomPrefix)
 	t.Run("reserved goals are not send targets", checkConsoleGoalRoomReserved)
 	t.Run("compare and revert goals are send targets", checkConsoleGoalRoomDerived)
@@ -28,8 +27,8 @@ func TestConsoleGoalRoomSend(t *testing.T) {
 
 const (
 	goalRoomUnresolvedModel = `{"roles":{"reviewer":{"provider":"codex","model":"unknown-window","effort":"high"}}}`
-	// Valid JSON with an assistant scope the console refuses, so a new chat cannot be prepared.
-	goalRoomInvalidScope = `{"assistant":{"mode":"invalid","detect_threshold":0.8}}`
+	// Invalid configuration exercises stored-model admission without a prepared default.
+	goalRoomInvalidScope = `{"limits":{"max_parallel_tasks":null}}`
 )
 
 // Both addresses run one admission rule: a stored model outranks a prepared default,
@@ -79,51 +78,6 @@ func designOpenCard(t *testing.T, s *store.Store, chat int64) int64 {
 }
 
 // A broken scope default only blocks the room it would have to create.
-func checkConsoleGoalRoomScope(t *testing.T) {
-	home := projectHome(t)
-	startup, startupStore := projectStore(t)
-	dir, s := projectStore(t)
-	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: dir}})
-	source := consoleProjectSources(startup).Sources[1].ID
-	sendPath := "/design/send?project=" + source
-	ctx := t.Context()
-	ref := seedTask(t, s)
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	question := consoleHumanQuestion(t, s, ref)
-	transitionTask(t, s, ref, graph.Event{Kind: graph.UserStopped})
-	writeTestFile(t, settingsPath(), designRoomConfig)
-	chat := consoleQuestionLink(t, s, ref, question)
-	h := designFresh(startup, startupStore)
-	// Only the target's own config is broken; model preparation reads the valid startup/home config.
-	writeTestFile(t, projectConfigPath(dir), `{"project":{"branch":null}}`)
-	// A new message addressed to the existing Goal room is admitted: no chat would be created.
-	accepted, turn := consoleRoomSendResult(t, consolePost(h, sendPath, fmt.Sprintf(`{"goal":%q,"text":"Existing room","request_id":"existing-reply"}`, ref.GoalID)))
-	if accepted != chat {
-		t.Fatal("existing room moved", accepted, chat)
-	}
-	if stored, err := s.DesignTurn(ctx, turn); err != nil || stored.Text != "Existing room" {
-		t.Fatal("existing room rejected a new message under a broken scope default", stored, err)
-	}
-	// A Goal that has no room yet needs the scope, so it is refused and leaves no room or turn.
-	freshGoal, _, err := s.RegisterGoal(ctx, graph.Goal{Title: "Fresh Goal", Spec: "s"}, []graph.Task{{Title: "t", Spec: "s", Touches: []string{"t.txt"}, Status: graph.ReadyStatus}}, nil)
-	designOK(t, err)
-	var rooms, turns int
-	designOK(t, compareDB(t, dir).QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM design_chats), (SELECT COUNT(*) FROM design_turns)`).Scan(&rooms, &turns))
-	fresh := fmt.Sprintf(`{"goal":%q,"text":"New room","request_id":"fresh-reply"}`, freshGoal.ID)
-	designStatus(t, consolePost(h, sendPath, fresh), 500, "config values must not be null")
-	var afterRooms, afterTurns int
-	designOK(t, compareDB(t, dir).QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM design_chats), (SELECT COUNT(*) FROM design_turns)`).Scan(&afterRooms, &afterTurns))
-	if afterRooms != rooms || afterTurns != turns {
-		t.Fatalf("refused creation wrote a room or turn: %d/%d -> %d/%d", rooms, turns, afterRooms, afterTurns)
-	}
-	// Repair only the target scope source: the identical first message now creates its room.
-	writeTestFile(t, projectConfigPath(dir), `{}`)
-	created, _ := consoleRoomSendResult(t, consolePost(h, sendPath, fresh))
-	if created == chat {
-		t.Fatal("fresh Goal reused another Goal's room", created)
-	}
-}
-
 // A Goal room exposes its Goal seq and title, so the source's own prefix can name it.
 func checkConsoleGoalRoomPrefix(t *testing.T) {
 	home := projectHome(t)

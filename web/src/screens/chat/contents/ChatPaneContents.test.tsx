@@ -19,8 +19,6 @@ function withBar(f: ReturnType<typeof readFixture>) {
   </HeaderToolsProvider></f.Wrapper> };
 }
 
-/** Astryx menu rows act on a release under the pointer, which happy-dom cannot place; a row's click is what a release ends in. */
-const choose = (row: HTMLElement) => act(() => { fireEvent.click(row); });
 beforeEach(() => {
   history.replaceState({}, '', '/design/7?project=A&source=B');
   window.innerWidth = 1200;
@@ -35,19 +33,10 @@ afterEach(() => {
   applyLanguage({ langCode: 'ko', languages: [], t: id => id });
 });
 
-it('wires ChatHeading into ChatPane while preserving compose draft, open scope dialog, and Goal draft reader across SSE updates', async () => {
+it('wires ChatHeading into ChatPane while preserving compose draft and Goal draft reader across SSE updates', async () => {
   const user = userEvent.setup();
   const calls: { path: string; body: unknown }[] = [];
-  let failScope = true;
-  const f = readFixture(async (path, init) => {
-    if (init.method !== 'POST') return Response.json({});
-    calls.push({ path: String(path), body: init.body ? JSON.parse(String(init.body)) : null });
-    if (failScope) {
-      failScope = false;
-      return Response.json({ error: 'invalid folder' }, { status: 400 });
-    }
-    return Response.json({ chat: 7 });
-  });
+  const f = readFixture(async () => Response.json({}));
 
   const activeDraft: ContentsDraft = {
     id: 'goal-draft',
@@ -68,7 +57,7 @@ it('wires ChatHeading into ChatPane while preserving compose draft, open scope d
     goal_id: 'g-1',
   };
   const chat: ContentsChat = {
-    id: 7, project: 'B', title: '연결 대화', goal: 'g-1', mode: 'sandbox', folders: ['/repo'],
+    id: 7, project: 'B', title: '연결 대화', goal: 'g-1',
     uncached: 600, cached: 400, output: 100,
   };
   const makeDetail = (nextChat: ContentsChat) => ({
@@ -96,34 +85,17 @@ it('wires ChatHeading into ChatPane while preserving compose draft, open scope d
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '초안 전체 보기' })).toBeNull());
 
-  // Compose input and scope dialog survive an SSE update; failed scope retries with a single POST each time.
   const compose = screen.getByRole('textbox', { name: '메시지 (32 KiB)' }) as HTMLTextAreaElement;
   await waitFor(() => expect(compose.disabled).toBe(false));
   await user.type(compose, '작성 중');
   compose.setSelectionRange(1, 3);
   fireEvent.select(compose);
-  const trigger = screen.getByRole('button', { name: '대화 메뉴' });
-  await user.click(trigger);
-  await choose(screen.getByRole('menuitem', { name: '설정' }));
-  const scopeDialog = screen.getByRole('dialog', { name: '대화 설정' });
-  const folders = within(scopeDialog).getByRole('textbox', { name: '작업 폴더 (한 줄에 하나)' }) as HTMLTextAreaElement;
-  await user.clear(folders);
-  await user.type(folders, '/next');
-  await user.click(within(scopeDialog).getByRole('button', { name: '저장' }));
-  expect(await within(scopeDialog).findByRole('alert')).toHaveProperty('textContent', 'invalid folder');
-
-  // SSE update arrives while dialog is open.
   act(() => f.store.rows({ source: 'B', inbox: [] }));
   view.rerender(renderPane({ ...chat, title: 'SSE 갱신 제목' }));
-  expect(screen.getByRole('dialog', { name: '대화 설정' })).toBe(scopeDialog);
-  expect(folders.value).toBe('/next');
   expect([compose.value, compose.selectionStart, compose.selectionEnd]).toEqual(['작성 중', 1, 3]);
-
-  await user.click(within(scopeDialog).getByRole('button', { name: '저장' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: '대화 설정' })).toBeNull());
-  expect(calls).toHaveLength(2);
-  expect(calls[1]).toEqual({ path: '/design/scope?project=B', body: { chat: 7, mode: 'sandbox', folders: ['/next'] } });
-  expect(document.activeElement).toBe(trigger);
+  await user.click(screen.getByRole('button', { name: '대화 메뉴' }));
+  expect(screen.queryByRole('menuitem', { name: '설정' })).toBeNull();
+  expect(calls).toHaveLength(0);
 });
 
 it('wires DraftReader and active draft filtering into DraftPane with single-POST register, toast, and SSE continuity', async () => {

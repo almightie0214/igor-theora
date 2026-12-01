@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -38,13 +37,13 @@ func (s *Store) seedDesignDraft(ctx context.Context, chat int64, id string, body
 	return draftID, revision, tx.Commit()
 }
 
-func (s *Store) seedTaskQuestion(ctx context.Context, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (chat, turn int64, err error) {
+func (s *Store) seedTaskQuestion(ctx context.Context, ref graph.TaskRef, question int64, model, body string, at time.Time) (chat, turn int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, 0, err
 	}
 	defer rollback(tx, &err)
-	chat, turn, err = putTaskQuestion(ctx, tx, ref, question, model, mode, body, at)
+	chat, turn, err = putTaskQuestion(ctx, tx, ref, question, model, body, at)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -76,30 +75,3 @@ func (s *Store) seedChatMark(ctx context.Context, key string, ref graph.TaskRef,
 }
 
 // Decision tests observe the surviving state reader and the canonical ask row.
-func (s *Store) openAssistantAsks(ctx context.Context) ([]AssistantAsk, error) {
-	events, err := s.ScreenEvents(ctx, 0)
-	if err != nil {
-		return nil, err
-	}
-	var asks []AssistantAsk
-	for _, event := range events {
-		var note struct {
-			Ask *AssistantAsk `json:"assistant_ask"`
-		}
-		if event.Kind != "note" || json.Unmarshal([]byte(event.Payload), &note) != nil || note.Ask == nil {
-			continue
-		}
-		state, err := assistantAskState(ctx, s.db, event.RunID, note.Ask.Seq)
-		if err != nil {
-			return nil, err
-		}
-		if state == "open" {
-			ask, err := readAssistantAsk(ctx, s.db, event.RunID, note.Ask.Seq)
-			if err != nil {
-				return nil, err
-			}
-			asks = append(asks, ask)
-		}
-	}
-	return asks, nil
-}

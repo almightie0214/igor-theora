@@ -343,7 +343,7 @@ func seedInputProjectionCase(t *testing.T, s *Store, ref graph.TaskRef, question
 		return inputID, 0, 0, 0
 	}
 	var err error
-	chat, qTurn, err = s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+	chat, qTurn, err = s.seedTaskQuestion(ctx, ref, question, "", taskQuestionBody, at)
 	designError(t, err, nil)
 	turn, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: humanWords}, at)
 	designError(t, err, nil)
@@ -472,7 +472,7 @@ func inputDecisionMessage(t *testing.T, s *Store, ref graph.TaskRef, run int64, 
 	if kind == "tell answer" {
 		designError(t, s.Tell(ctx, ref, "Choice B", "human"), nil)
 	} else {
-		chat, _, err := s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+		chat, _, err := s.seedTaskQuestion(ctx, ref, question, "", taskQuestionBody, at)
 		designError(t, err, nil)
 		turn, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: "Choice B"}, at)
 		designError(t, err, nil)
@@ -751,7 +751,7 @@ func seedChatAnswerForTask(t *testing.T, s *Store, ref graph.TaskRef, question i
 	t.Helper()
 	ctx, at := t.Context(), designAt()
 	var err error
-	chat, qTurn, err = s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+	chat, qTurn, err = s.seedTaskQuestion(ctx, ref, question, "", taskQuestionBody, at)
 	designError(t, err, nil)
 	turn, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: humanWords}, at)
 	designError(t, err, nil)

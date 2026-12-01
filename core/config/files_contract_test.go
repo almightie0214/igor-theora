@@ -63,7 +63,7 @@ func checkShownModelsConfig(t *testing.T) {
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Parse(path, assistantData(t, path)); err == nil {
+		if _, err := Parse(path, readSettingsFile(t, path)); err == nil {
 			t.Fatal("invalid models loaded", text, revision)
 		}
 	}
@@ -87,7 +87,7 @@ func checkShownModelsSave(t *testing.T) {
 			t.Fatal("changed key or array order", key, string(data))
 		}
 	}
-	cfg, err := Parse(path, assistantData(t, path))
+	cfg, err := Parse(path, readSettingsFile(t, path))
 	if err != nil || !reflect.DeepEqual(cfg.Models.Shown, shown) || next != rolesRevision(data) {
 		t.Fatal(cfg.Models, next, err)
 	}
@@ -104,7 +104,7 @@ func checkShownModelsSave(t *testing.T) {
 	if _, err := SaveShownModels(path, Models{}, next); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = Parse(path, assistantData(t, path))
+	cfg, err = Parse(path, readSettingsFile(t, path))
 	if err != nil || cfg.Models.Shown == nil || len(cfg.Models.Shown) != 0 {
 		t.Fatal(cfg.Models, err)
 	}
@@ -181,9 +181,6 @@ func checkAmbiguousTopLevelKeys(t *testing.T) {
 					return err
 				}},
 				{"limits", func(path string, _ Config, _ string) error { return SaveLimits(path, 4, 80, "30m", "20m", nil) }},
-				{"assistant", func(path string, _ Config, _ string) error {
-					return SaveAssistantSettings(path, "", "sandbox", nil, 0.8, nil, nil)
-				}},
 				{"role", func(path string, cfg Config, _ string) error {
 					_, err := SaveRole(path, "reviewer", cfg.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "new", Effort: "high"}}, nil)
 					return err
@@ -208,7 +205,7 @@ func rolesFile(t *testing.T, text string) (string, Config, string) {
 	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := Parse(path, assistantData(t, path))
+	cfg, err := Parse(path, readSettingsFile(t, path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +223,7 @@ func checkSaveRoleKeepsOtherKeys(t *testing.T) {
 			before = cfg.Roles.Librarian.Entries()
 			next = []Role{}
 		}
-		prior := rolesRevision(assistantData(t, path))
+		prior := rolesRevision(readSettingsFile(t, path))
 		previous := "untouched"
 		revision, err := SaveRole(path, name, before, next, &previous)
 		if err != nil || previous != prior {
@@ -297,7 +294,7 @@ func checkSaveRoleValidatesPublishedVersion(t *testing.T) {
 	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := Parse(path, assistantData(t, path))
+	cfg, err := Parse(path, readSettingsFile(t, path))
 	if err != nil || cfg.Roles.Reviewer.Model != "gpt-6.1-sol" {
 		t.Fatal(cfg, err)
 	}
@@ -309,14 +306,14 @@ func checkSaveRoleValidatesPublishedVersion(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || string(data) != original {
 		t.Fatalf("failed save changed the file: %s %v", data, err)
 	}
-	if _, err := Parse(path, assistantData(t, path)); err != nil {
+	if _, err := Parse(path, readSettingsFile(t, path)); err != nil {
 		t.Fatalf("the file no longer loads: %v", err)
 	}
 	valid := []Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}}
 	if _, err := SaveRole(path, "reviewer", before, valid, nil); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err := Parse(path, assistantData(t, path)); err != nil || cfg.Roles.Reviewer.Model != "claude-opus-5-5" {
+	if cfg, err := Parse(path, readSettingsFile(t, path)); err != nil || cfg.Roles.Reviewer.Model != "claude-opus-5-5" {
 		t.Fatal(cfg, err)
 	}
 }

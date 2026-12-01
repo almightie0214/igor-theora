@@ -8,7 +8,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -24,6 +23,7 @@ type Deps struct {
 	Slots            Slots
 	ProjectKey       string
 	HostState        func(HostState) error
+	ProjectList      func(context.Context) (string, error)
 	ForwardChat      func(ctx context.Context, chat, turn int64, target, text string) (ForwardedChat, error)
 	TheoraRules      bool
 	Store            *store.Store
@@ -33,7 +33,7 @@ type Deps struct {
 	Judge            Judge
 	Embedder         Embedder
 	Provider         agent.Provider
-	TaskChatDefaults func(context.Context) (model, mode string, err error)
+	TaskChatDefaults func(context.Context) (model string, err error)
 	Clock            Clock
 	Limits           Limits
 	Roles            Roles
@@ -46,7 +46,6 @@ type Deps struct {
 	ColdDone int
 	// Nil means BinaryRevision.
 	Revision          func() string
-	ApprovedCommand   func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
 	Listen            func(network, address string) (net.Listener, error)
 	DialContext       func(ctx context.Context, network, address string) (net.Conn, error)
 	startBrowserServe agent.BrowserLaunch

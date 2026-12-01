@@ -13,9 +13,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (e *Engine) taskChatDefaults(ctx context.Context) (string, string, error) {
+func (e *Engine) taskChatDefaults(ctx context.Context) (string, error) {
 	if e.deps.TaskChatDefaults == nil {
-		return "", "sandbox", nil
+		return "", nil
 	}
 	return e.deps.TaskChatDefaults(ctx)
 }
@@ -28,7 +28,7 @@ func (e *Engine) storeTaskAdvice(ctx context.Context, id int64, status string, f
 	if status != "succeeded" || value.Verdict != "human" {
 		return 0, 0, e.deps.Store.FinishAdvisor(ctx, id, status, fail, result, at)
 	}
-	model, mode, err := e.taskChatDefaults(ctx)
+	model, err := e.taskChatDefaults(ctx)
 	if err != nil {
 		// Keep the canonical result pending display when settings cannot be read.
 		return 0, 0, errors.Join(err, e.deps.Store.FinishAdvisor(ctx, id, status, fail, result, at))
@@ -36,7 +36,7 @@ func (e *Engine) storeTaskAdvice(ctx context.Context, id int64, status string, f
 	if value.Display == "" {
 		value.Display = priorTaskQuestion(value)
 	}
-	return e.deps.Store.FinishTaskAdvisor(ctx, id, status, fail, result, at, model, mode, value.Display)
+	return e.deps.Store.FinishTaskAdvisor(ctx, id, status, fail, result, at, model, value.Display)
 }
 
 func priorTaskQuestion(value agent.Advice) string {
@@ -70,11 +70,11 @@ func (e *Engine) displayTaskQuestion(ctx context.Context, task graph.Task, quest
 	if body == "" {
 		body = priorTaskQuestion(agent.Advice{Summary: question.Summary, Reason: question.Reason, Instruction: question.Instruction})
 	}
-	model, mode, err := e.taskChatDefaults(ctx)
+	model, err := e.taskChatDefaults(ctx)
 	if err != nil {
 		return err
 	}
-	_, _, err = e.deps.Store.CompleteTaskQuestion(ctx, ref(task), question.Seq, model, mode, body, question.At)
+	_, _, err = e.deps.Store.CompleteTaskQuestion(ctx, ref(task), question.Seq, model, body, question.At)
 	if err != nil {
 		return fmt.Errorf("display task question %d: %w", question.Seq, err)
 	}

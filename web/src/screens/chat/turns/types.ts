@@ -1,4 +1,3 @@
-import type { AssistantProfile, AssistantTurn } from '../../assistant/types';
 import type { ChatAttachment, DraftFile, QueueAction, QueueChat } from '../../chat-files/types';
 import type { Chat, ChatDetail, Turn } from '../types';
 
@@ -20,7 +19,7 @@ export type DecisionSpec = {
   readonly questions: readonly ChoiceQuestion[];
 };
 
-export type TranscriptTurn = Turn & Omit<AssistantTurn, 'id'> & {
+export type TranscriptTurn = Turn & {
   readonly unread?: boolean;
   readonly uncached?: number;
   readonly cached?: number;
@@ -74,7 +73,6 @@ export type TranscriptOptions = {
   readonly isComposing?: boolean;
   readonly onQueueAction?: (turn: TranscriptTurn, action: QueueAction) => void;
   readonly onQueueEdit?: (turn: TranscriptTurn) => void;
-  readonly profile?: Pick<AssistantProfile, 'name' | 'avatar'>;
   readonly projects?: readonly ForwardProject[];
   readonly allPhotos?: readonly ChatAttachment[];
 };

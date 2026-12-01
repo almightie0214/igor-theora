@@ -91,7 +91,7 @@ func prepareGoalRoomPacketQuestion(t *testing.T, f *fixture, task string) func()
 	need := "Decide for " + task
 	result := fmt.Sprintf(`{"request_id":%d,"verdict":"human","category":"outcome","need":%q,"reason":"User choice","recommendation":"Continue"}`, event.Seq, need)
 	return func() (int64, int64) {
-		seq, chat, err := f.db.FinishTaskAdvisor(f.ctx, child.ID, "succeeded", "", result, f.clock.Now(), taskContextModel, "sandbox", need)
+		seq, chat, err := f.db.FinishTaskAdvisor(f.ctx, child.ID, "succeeded", "", result, f.clock.Now(), taskContextModel, need)
 		designOK(t, err)
 		return seq, chat
 	}
@@ -141,30 +141,26 @@ func lateGoalQuestion(t *testing.T, mode string) {
 			return ctx.Err()
 		}
 	}
-	kind := "task_question"
+	var seq, chat int64
 	if mode == "restart" {
-		// The recovery preamble reads Git after taking its chat snapshot.
 		f.e.deps.Git = goalRoomPacketGit{Git: f.deps.Git, beforeStatus: wait}
-		kind = "continued"
 	} else {
-		// Memory ranking comes after the chat snapshot and before reading live questions.
-		f.write(".theora/assistant/memory/MEMORY.md", "- [Note](note.md) — Context\n")
-		f.e.deps.Judge = &testJudge{run: func(ctx context.Context, _ []codex.JudgeQuestion) (map[string]float64, error) {
-			return map[string]float64{"note.md": 0}, wait(ctx)
-		}}
+		seq, chat = publish()
 	}
 	requests := captureGoalRoomPacket(f)
 	designOK(t, f.e.startDesigner(f.ctx))
-	awaitSignal(t, f.waitCtx, entered)
-	seq, chat := publish()
-	close(posted)
+	if mode == "restart" {
+		awaitSignal(t, f.waitCtx, entered)
+		seq, chat = publish()
+		close(posted)
+	}
 	finishDesigner(t, f)
 	if chat != turn.ChatID {
 		t.Fatal("question was not posted in the active Goal room", seq, chat, turn)
 	}
 	req := awaitSignal(t, f.waitCtx, requests)
 	text := req.Items[len(req.Items)-1].Text
-	heading := map[string]string{"fresh": "# Chat\n", "continue": "# Turn\n", "restart": "# Restart\n"}[mode]
+	heading := map[string]string{"fresh": "# Chat\n", "continue": "# Chat\n", "restart": "# Restart\n"}[mode]
 	if !strings.HasPrefix(text, heading) {
 		t.Fatal("did not exercise the requested packet path", text)
 	}
@@ -174,7 +170,6 @@ func lateGoalQuestion(t *testing.T, mode string) {
 	if row.Answer != "packet read" || row.Error != "" {
 		t.Fatal("late-question turn failed", row)
 	}
-	assertTaskContextTaint(t, f, row, kind)
 }
 
 func assertLateGoalQuestionBody(t *testing.T, block string, seq int64) {

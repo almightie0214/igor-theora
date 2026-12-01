@@ -11,7 +11,7 @@ import (
 )
 
 func checkpointChangedFiles(ctx context.Context, spec Spec) ([]string, error) {
-	if spec.Worktree == "" {
+	if spec.Worktree == "" || spec.Role == "designer" {
 		return []string{}, nil
 	}
 	var status, stat strings.Builder

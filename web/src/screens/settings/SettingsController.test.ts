@@ -419,7 +419,7 @@ it('pins revertOnError and 409 conflict checks to schedule-time formGeneration a
   const blocker = deferred<void>();
   const tracking = c.track(blocker.promise);
   c.edit('name', 'A');
-  c.schedule('name', { path: '/settings/assistant', revision: true, revertOnError: true, payload: { name: 'A' } });
+  c.schedule('name', { path: '/settings/limits', revision: true, revertOnError: true, payload: { name: 'A' } });
   // Edit to unsent B while A is still pending in queue (send has not started yet).
   c.edit('name', 'B');
   f.state.status = 500;
@@ -449,7 +449,7 @@ it('pins revertOnError and 409 conflict checks to schedule-time formGeneration a
   c.edit('name', 'same');
   let clearedGen: number | undefined;
   c.schedule('name', {
-    path: '/settings/assistant', revision: true, revertOnError: true, payload: { name: 'same' },
+    path: '/settings/limits', revision: true, revertOnError: true, payload: { name: 'same' },
     onSuccess: (_res, gen) => { clearedGen = gen; if (gen !== undefined) c.clearForm('name', gen); },
   });
   c.clearForm('name');

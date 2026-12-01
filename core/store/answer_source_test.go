@@ -22,13 +22,13 @@ func checkAnswerSourceRange(t *testing.T) {
 	ref, _, question := humanQuestionTask(t, s)
 	ctx, at := t.Context(), designAt()
 
-	before, err := s.AcceptDesignTurn(ctx, 0, DesignTurnInput{GoalID: ref.GoalID, Text: "before question", ScopeMode: "sandbox"}, at)
+	before, err := s.AcceptDesignTurn(ctx, 0, DesignTurnInput{GoalID: ref.GoalID, Text: "before question"}, at)
 	designError(t, err, nil)
 	beforeRun := claimAnswerSourceTurn(t, s, before.ChatID, before.ID, before.EditVersion)
 	designError(t, s.AnswerDesignTurn(ctx, before.ID, beforeRun, "before reply", DesignTurnMeta{}, at), nil)
 	designError(t, s.FinishRun(ctx, beforeRun, "succeeded", "", "", at), nil)
 
-	chat, qTurn, err := s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+	chat, qTurn, err := s.seedTaskQuestion(ctx, ref, question, "", taskQuestionBody, at)
 	designError(t, err, nil)
 	if chat != before.ChatID {
 		t.Fatalf("question chat=%d; want=%d", chat, before.ChatID)
@@ -177,7 +177,7 @@ func checkAnswerSourceFallback(t *testing.T) {
 			ref, _, question := humanQuestionTask(t, s)
 			ctx, at := t.Context(), designAt()
 
-			prior, err := s.AcceptDesignTurn(ctx, 0, DesignTurnInput{GoalID: ref.GoalID, Text: "earlier chat", ScopeMode: "sandbox"}, at)
+			prior, err := s.AcceptDesignTurn(ctx, 0, DesignTurnInput{GoalID: ref.GoalID, Text: "earlier chat"}, at)
 			designError(t, err, nil)
 			priorRun := claimAnswerSourceTurn(t, s, prior.ChatID, prior.ID, prior.EditVersion)
 			designError(t, s.AnswerDesignTurn(ctx, prior.ID, priorRun, "earlier reply", DesignTurnMeta{}, at), nil)

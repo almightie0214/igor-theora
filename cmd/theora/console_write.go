@@ -15,7 +15,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/engine"
-	"github.com/almightie0214/igor-theora/core/gate"
 )
 
 // home is the console's startup project; settings and credentials belong to the user's Theora home.
@@ -53,8 +52,6 @@ type consoleControl struct {
 	judgeModels       string
 	googleModels      string
 	providerPreset    func(string, *codex.Auth) codex.Options
-	labelLow          func(string) error
-	unlabelLow        func(string) error
 	execution         *consoleExecutionProcess
 	wakeEngine        func(string, string)
 }
@@ -65,7 +62,7 @@ func newConsoleControl(ctx context.Context, home, wake string, signals *consoleS
 }
 
 func newConsoleControlAt(ctx context.Context, home, wake string, signals *consoleSignals, binary, current string, binaryError error) *consoleControl {
-	c := &consoleControl{logger: slog.Default(), shutdownWait: 5 * time.Second, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: func(ctx context.Context, project string) (consoleRow, error) {
+	c := &consoleControl{logger: slog.Default(), shutdownWait: 5 * time.Second, projectAdd: projectAdd, projectRemove: projectRemove, projectRename: projectRename, projectPath: projectPathMove, engineState: func(ctx context.Context, project string) (consoleRow, error) {
 		row, _, err := consoleEngineObservation(project, current)
 		return row, err
 	}, wakeEngine: connectConsoleWake, models: consoleModels, modelAgent: startCLIAgent, now: time.Now, judgeModels: judgeModelsURL, googleModels: googleModelsURL, providerPreset: providerOptions, ctx: ctx, home: home, signals: signals, exit: make(chan string, 1), binary: binary, binaryError: binaryError, start: func(binary string, args []string, project, logName string) (int, func() error, error) {

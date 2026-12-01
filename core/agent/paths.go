@@ -46,7 +46,7 @@ func outsideRead(tool, path string) bool {
 }
 
 func outsideDenied(spec Spec, name string) error {
-	if spec.OutsideReadOff {
+	if spec.OutsideReadOff || spec.Role == "designer" {
 		return pathDenial("outside reads are unavailable")
 	}
 	real, err := resolveExisting(name, 0)

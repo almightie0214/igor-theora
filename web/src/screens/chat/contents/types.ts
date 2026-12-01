@@ -25,8 +25,6 @@ export type ContentsDraft = {
 };
 
 export type ContentsChat = Chat & {
-  readonly mode?: string;
-  readonly folders?: readonly string[];
   readonly delete_reason?: string;
   readonly running?: boolean;
   readonly uncached?: number;
@@ -39,7 +37,7 @@ export type ContentsDetail = {
   readonly drafts?: readonly ContentsDraft[];
 };
 
-export type ChatActionKind = 'scope' | 'compact' | 'reset' | 'delete';
+export type ChatActionKind = 'compact' | 'reset' | 'delete';
 export type DialogActionKind = Exclude<ChatActionKind, 'compact'>;
 
 export type ChatWarning = {

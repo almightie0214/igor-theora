@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -14,9 +13,7 @@ import (
 
 func TestRunTool(t *testing.T) {
 	t.Run("installed command", checkRunPath)
-	t.Run("assistant injected command", checkAssistantRunPath)
 	t.Run("go test policy", checkRunGoTestPolicy)
-	t.Run("go test other callers", checkGoTestOtherCallers)
 	t.Run("file tool guidance", checkRunFileTools)
 	t.Run("file tool passthrough", checkRunFileToolPassthrough)
 	for _, tc := range []struct {
@@ -229,123 +226,5 @@ func checkRunGoTestPolicy(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func checkGoTestOtherCallers(t *testing.T) {
-	checkRunOtherCallers(t, []string{"go", "test", "./...", "-count=100"})
-	for _, name := range strings.Fields("grep awk cat head tail sed ls wc bash sh pwd") {
-		checkRunOtherCallers(t, []string{name})
-	}
-}
-
-func checkRunOtherCallers(t *testing.T, argv []string) {
-	if err := TaskCommandPolicy(argv); err != nil {
-		t.Fatalf("shared policy changed for %q: %v", argv, err)
-	}
-	calls := 0
-	executor := &scriptedExecutor{run: func(_ context.Context, _ string, got []string, opts gate.Options) (gate.CommandResult, error) {
-		calls++
-		if !reflect.DeepEqual(got, argv) {
-			t.Errorf("argv changed: %q", got)
-		}
-		return gate.CommandResult{}, nil
-	}}
-	a := &Assistant{ProjectDir: t.TempDir(), Policy: AssistantPolicy{Mode: "unrestricted", Rules: []AssistantRule{{Kind: "run", Target: argv, Action: "allow"}}}}
-	l := &loop{spec: Spec{Role: "designer", executor: executor, Assistant: a}}
-	out, err := l.assistantRun(context.Background(), toolArguments{Argv: argv}, "assistant")
-	if err != nil || out != "\n[exit 0]" || calls != 1 {
-		t.Fatalf("assistant: out=%q err=%v calls=%d", out, err, calls)
-	}
-}
-
-type assistantPathCase struct {
-	name                 string
-	first, last, refresh error
-	exit, calls, updates int
-	want                 string
-}
-
-func checkAssistantRunPath(t *testing.T) {
-	_, missing := gate.RunCommand(context.Background(), t.TempDir(), []string{"theora-absent-command-fixture"}, gate.Options{})
-	if missing == nil {
-		t.Fatal("missing executable fixture exists")
-	}
-	fault := errors.New("installation path read failed")
-	cases := []assistantPathCase{
-		{"installed", missing, nil, nil, 0, 2, 1, "installed\n[exit 0]"},
-		{"still absent", missing, missing, nil, -1, 2, 1, "\n" + missing.Error() + "\n[exit -1]"},
-		{"refresh failure", missing, nil, fault, -1, 1, 1, "\n" + errors.Join(missing, fault).Error() + "\n[exit -1]"},
-		{"other failure", fault, nil, nil, -1, 1, 0, "\n" + fault.Error() + "\n[exit -1]"},
-		{"nonzero", nil, nil, nil, 7, 1, 0, "\n[exit 7]"},
-		{"success", nil, nil, nil, 0, 1, 0, "\n[exit 0]"},
-	}
-	for _, decision := range []string{"allow", "ask"} {
-		for _, tc := range cases {
-			t.Run(decision+"/"+tc.name, func(t *testing.T) { checkAssistantPathCase(t, decision, tc) })
-		}
-	}
-	t.Run("default executor has one retry", func(t *testing.T) { checkAssistantPathCase(t, "default", cases[1]) })
-}
-
-func checkAssistantPathCase(t *testing.T, decision string, tc assistantPathCase) {
-	old, installed := t.TempDir(), t.TempDir()
-	t.Setenv("PATH", old)
-	argv := []string{"gh", "pr", "list", "--repo", "owner/repo"}
-	calls, updates, asks := 0, 0, 0
-	refresh := func() error {
-		updates++
-		if tc.refresh != nil {
-			return tc.refresh
-		}
-		return os.Setenv("PATH", old+string(os.PathListSeparator)+installed)
-	}
-	ctx := context.Background()
-	opts := gate.Options{Timeout: time.Minute, OutputLimit: 1 << 20}
-	run := func(got context.Context, dir string, args []string, options gate.Options) (gate.CommandResult, error) {
-		calls++
-		if got != ctx || dir != old || !reflect.DeepEqual(args, argv) || !reflect.DeepEqual(options, opts) {
-			t.Fatalf("command changed: %s %v %+v", dir, args, options)
-		}
-		if calls == 1 {
-			exit := tc.exit
-			if tc.first != nil {
-				exit = -1
-			}
-			return gate.CommandResult{ExitCode: exit}, tc.first
-		}
-		if os.Getenv("PATH") != old+string(os.PathListSeparator)+installed {
-			t.Fatal("new PATH not used")
-		}
-		result := gate.CommandResult{ExitCode: tc.exit}
-		if tc.last == nil {
-			result.Stdout = []byte("installed")
-		}
-		return result, tc.last
-	}
-	a := &Assistant{ProjectDir: old, Command: run, Policy: AssistantPolicy{Mode: "unrestricted", Rules: []AssistantRule{{Kind: "run", Target: argv, Action: decision}}}}
-	a.Ask = func(_ context.Context, ask AssistantAsk) string {
-		asks++
-		if ask.Cwd != old || !reflect.DeepEqual(ask.Argv, argv) {
-			t.Fatal("approval changed command", ask)
-		}
-		return "allow"
-	}
-	l := &loop{spec: Spec{Assistant: a, Limits: Limits{RunTimeout: time.Minute}, refreshPath: refresh}}
-	if decision == "default" {
-		a.Policy.Rules[0].Action = "allow"
-		a.Command = nil
-		l.spec.executor = commandExecutor{run: run, refreshPath: refresh}
-	}
-	out, err := l.assistantRun(ctx, toolArguments{Argv: argv, Cwd: old, Reason: "list PRs"}, "installed-command")
-	if err != nil || out != tc.want || calls != tc.calls || updates != tc.updates {
-		t.Fatalf("out=%q err=%v calls=%d updates=%d; want %q %d %d", out, err, calls, updates, tc.want, tc.calls, tc.updates)
-	}
-	wantAsks := 0
-	if decision == "ask" {
-		wantAsks = 1
-	}
-	if asks != wantAsks {
-		t.Fatalf("approval calls=%d; want %d", asks, wantAsks)
 	}
 }

@@ -14,7 +14,7 @@ func checkCLIRunCall(t *testing.T) {
 		t.Fatalf("response=%+v err=%v", resp, err)
 	}
 	item := resp.Items[1]
-	if item.Name != "run" || item.CallID == "" || !CLIToolAllowed(item.Name) || !cliEqualJSONOrText(item.Arguments, `{"argv":["go","version"]}`) {
+	if item.Name != "run" || item.CallID == "" || !CLIToolAllowed(item.Name, false) || !cliEqualJSONOrText(item.Arguments, `{"argv":["go","version"]}`) {
 		t.Fatalf("run call=%+v", item)
 	}
 	cliAssertStopped(t, fixture)

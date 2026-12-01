@@ -10,6 +10,7 @@ import { externalSections, useSettings } from './contract';
 import type { SettingsSection } from './contract';
 import { QuotaRefresh, SettingsProvider } from './SettingsProvider';
 import { settingsMenus } from './types';
+import { MCPSettings } from './MCPSettings';
 import type { SettingsTab } from './types';
 import { LimitsSection } from './ExecutionSections';
 import { JudgeSection, RetrievalSection } from './RankingSections';
@@ -17,6 +18,7 @@ import { SettingsTime } from './fields';
 import './settings.css';
 
 const builtIn: readonly SettingsSection[] = [
+  { id: 'mcp', tab: 'mcp', order: 10, needsServerSettings: false, Component: MCPSettings },
   { id: 'limits', tab: 'execution', order: 10, Component: LimitsSection },
   { id: 'judge', tab: 'accounts', order: 20, Component: JudgeSection },
   { id: 'retrieval', tab: 'accounts', order: 30, Component: RetrievalSection },

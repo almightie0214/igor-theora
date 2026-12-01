@@ -133,14 +133,14 @@ func checkRegisterCardPending(t *testing.T, f *fixture, turn store.DesignTurn, w
 	}
 }
 
-func caseAssistantRegisterCard(t *testing.T) {
+func caseDesignChatRegisterCard(t *testing.T) {
 	for _, mode := range []string{"fresh", "continued", "later"} {
-		t.Run(mode, fixtureBubble(func(t *testing.T) { checkAssistantRegisterCard(t, mode) }))
+		t.Run(mode, fixtureBubble(func(t *testing.T) { checkDesignChatRegisterCard(t, mode) }))
 	}
 }
 
-func checkAssistantRegisterCard(t *testing.T, mode string) {
-	f, chat := newAssistantFixture(t)
+func checkDesignChatRegisterCard(t *testing.T, mode string) {
+	f, chat := newDesignChatFixture(t)
 	input, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{RequestID: "draft", Text: "초안을 검토해 주세요", AcceptsChoices: true, Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`}, f.clock.Now())
 	designOK(t, err)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {

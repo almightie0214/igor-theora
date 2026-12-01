@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -352,7 +351,8 @@ func checkReplyAfterCalls(t *testing.T) {
 			t.Parallel()
 			folder := t.TempDir()
 			path := filepath.Join(folder, "note")
-			write := call("write_file", string(choiceJSON(t, map[string]string{"path": path, "content": "saved"})))
+			putSkillText(t, path, "saved")
+			write := call("read_file", string(choiceJSON(t, map[string]string{"path": "note"})))
 			write.CallID = "write"
 			if mode == "error" {
 				write.Arguments = `{}`
@@ -365,15 +365,10 @@ func checkReplyAfterCalls(t *testing.T) {
 			}
 			s, p := testSpec(t, first, response(call("reply", `{"text":"after results"}`)))
 			s.Role = "designer"
-			s.Assistant = newAssistantLoop(t, folder).spec.Assistant
-			s.Assistant.Tainted, s.Assistant.MemoryDir = true, folder
-			s.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
-				return map[string]float64{"destructive": 1}, nil
-			}
-			asked := 0
-			s.Assistant.Ask = func(context.Context, AssistantAsk) string {
-				asked++
-				return mode
+			s.Worktree = folder
+			if mode == "deny" {
+				write.Arguments = `{"path":"../note"}`
+				p.responses[0] = response(write, early)
 			}
 			r, err := Run(t.Context(), s)
 			want, requests := "after results", 2
@@ -387,16 +382,10 @@ func checkReplyAfterCalls(t *testing.T) {
 			if requests == 2 {
 				out := skillOutput(t, p.requests[1].Items, "early")
 				loopEqual(t, out, "tool_error: reply는 다른 호출과 한 응답에 보낼 수 없다. 호출 결과를 읽고 reply만 보낸다")
-				prefix := map[string]string{"allow": "ok", "deny": "tool_denied:", "error": "tool_error:"}[mode]
+				prefix := map[string]string{"allow": "note:", "deny": "tool_denied:", "error": "tool_error:"}[mode]
 				if out := skillOutput(t, p.requests[1].Items, "write"); !strings.HasPrefix(out, prefix) {
 					t.Fatal("missing preceding call result", out)
 				}
-			}
-			loopEqual(t, asked, map[string]int{"allow": 1, "deny": 1}[mode])
-			if mode == "allow" {
-				assistantContents(t, path, "saved")
-			} else if _, err := os.Stat(path); !os.IsNotExist(err) {
-				t.Fatal("write executed", err)
 			}
 		})
 	}

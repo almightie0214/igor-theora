@@ -19,7 +19,7 @@ type taskAnswerFixture struct {
 func newTaskAnswer(t *testing.T, s *Store) taskAnswerFixture {
 	ref, _, question := humanQuestionTask(t, s)
 	ctx, at := context.Background(), designAt()
-	chat, _, err := s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+	chat, _, err := s.seedTaskQuestion(ctx, ref, question, "", taskQuestionBody, at)
 	designError(t, err, nil)
 	d, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: "確定した回答", AcceptsChoices: true}, at)
 	designError(t, err, nil)
@@ -63,7 +63,7 @@ func checkTaskAnswerAccept(t *testing.T) {
 	ctx, at := context.Background(), designAt()
 	other := graph.TaskRef{GoalID: f.ref.GoalID, ID: "T-2"}
 	later := goalRoomQuestion(t, s, other)
-	chat, display, err := s.seedTaskQuestion(ctx, other, later, "", "sandbox", "second task", at)
+	chat, display, err := s.seedTaskQuestion(ctx, other, later, "", "second task", at)
 	designError(t, err, nil)
 	if chat != f.chat {
 		t.Fatal("second question did not join the first room", chat, f.chat)

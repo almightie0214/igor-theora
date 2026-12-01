@@ -14,7 +14,7 @@ import (
 )
 
 // FinishTaskAdvisor commits the canonical result and question display together.
-func (s *Store) FinishTaskAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, at time.Time, model, mode, display string) (question, chat int64, err error) {
+func (s *Store) FinishTaskAdvisor(ctx context.Context, id int64, status string, fail graph.Failure, result string, at time.Time, model, display string) (question, chat int64, err error) {
 	if err = checkRunFinish(status, fail); err != nil {
 		return 0, 0, err
 	}
@@ -35,7 +35,7 @@ func (s *Store) FinishTaskAdvisor(ctx context.Context, id int64, status string, 
 		return 0, 0, err
 	}
 	if value.Verdict == "human" {
-		question, chat, err = taskAdvisorDisplay(ctx, tx, run, model, mode, display, at)
+		question, chat, err = taskAdvisorDisplay(ctx, tx, run, model, display, at)
 		if err != nil {
 			return 0, 0, err
 		}
@@ -69,7 +69,7 @@ func taskQuestionExecution(ctx context.Context, tx *sql.Tx, parent int64) error 
 	return nil
 }
 
-func taskAdvisorDisplay(ctx context.Context, tx *sql.Tx, run Run, model, mode, display string, at time.Time) (int64, int64, error) {
+func taskAdvisorDisplay(ctx context.Context, tx *sql.Tx, run Run, model, display string, at time.Time) (int64, int64, error) {
 	var ref graph.TaskRef
 	if err := tx.QueryRowContext(ctx, runTaskSQL("?1"), run.ParentRun).Scan(&ref.GoalID, &ref.ID); err != nil {
 		return 0, 0, err
@@ -78,7 +78,7 @@ func taskAdvisorDisplay(ctx context.Context, tx *sql.Tx, run Run, model, mode, d
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM human_questions WHERE advisor_run=?`, run.ID).Scan(&question); err != nil {
 		return 0, 0, err
 	}
-	chat, _, err := completeTaskQuestion(ctx, tx, ref, question, model, mode, display, at)
+	chat, _, err := completeTaskQuestion(ctx, tx, ref, question, model, display, at)
 	if chat == 0 || err != nil {
 		return 0, 0, err
 	}
@@ -109,20 +109,20 @@ const goalRoomQuestionDisplaySQL = ` FROM design_turns t JOIN design_chats c ON 
 
 // CompleteTaskQuestion omits an unshown question that is no longer current.
 // Its writer lock keeps a concurrent answer or new execution from reviving the question.
-func (s *Store) CompleteTaskQuestion(ctx context.Context, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (chat, turn int64, err error) {
+func (s *Store) CompleteTaskQuestion(ctx context.Context, ref graph.TaskRef, question int64, model, body string, at time.Time) (chat, turn int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, 0, err
 	}
 	defer rollback(tx, &err)
-	chat, turn, err = completeTaskQuestion(ctx, tx, ref, question, model, mode, body, at)
+	chat, turn, err = completeTaskQuestion(ctx, tx, ref, question, model, body, at)
 	if err != nil {
 		return 0, 0, err
 	}
 	return chat, turn, tx.Commit()
 }
 
-func completeTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (int64, int64, error) {
+func completeTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, question int64, model, body string, at time.Time) (int64, int64, error) {
 	var current, shown bool
 	if err := tx.QueryRowContext(ctx, humanQuestionsSQL(humanTaskSQL)+`SELECT EXISTS(`+taskQuestionSourceSQL+`),EXISTS(SELECT 1 FROM design_turns WHERE task_question_seq=?3)`, ref.GoalID, ref.ID, question).Scan(&current, &shown); err != nil {
 		return 0, 0, err
@@ -130,7 +130,7 @@ func completeTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, qu
 	if !current && !shown {
 		return 0, 0, nil
 	}
-	return putTaskQuestion(ctx, tx, ref, question, model, mode, body, at)
+	return putTaskQuestion(ctx, tx, ref, question, model, body, at)
 }
 
 func existingTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, question int64, body string) (chat, turn int64, err error) {
@@ -147,7 +147,7 @@ func existingTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, qu
 	return chat, turn, nil
 }
 
-func putTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, question int64, model, mode, body string, at time.Time) (chat, turn int64, err error) {
+func putTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, question int64, model, body string, at time.Time) (chat, turn int64, err error) {
 	if ref.GoalID == "" || ref.ID == "" || question <= 0 || strings.TrimSpace(body) == "" {
 		return 0, 0, errors.New("task question requires a task, question seq and display body")
 	}
@@ -161,7 +161,7 @@ func putTaskQuestion(ctx context.Context, tx *sql.Tx, ref graph.TaskRef, questio
 	if err != nil {
 		return 0, 0, fmt.Errorf("read task question source: %w", err)
 	}
-	chat, err = findOrCreateGoalRoom(ctx, tx, ref.GoalID, model, mode, at)
+	chat, err = findOrCreateGoalRoom(ctx, tx, ref.GoalID, model, at)
 	if err != nil {
 		return 0, 0, err
 	}

@@ -352,7 +352,7 @@ func checkDecisionViewAnswerSources(t *testing.T) {
 				designError(t, s.Tell(ctx, ref, "직접 tell 답", "human"), nil)
 			} else {
 				var err error
-				chat, qTurn, err = s.seedTaskQuestion(ctx, ref, seq, "", "sandbox", taskQuestionBody, at)
+				chat, qTurn, err = s.seedTaskQuestion(ctx, ref, seq, "", taskQuestionBody, at)
 				designError(t, err, nil)
 				turn, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{
 					Text:        humanWords,

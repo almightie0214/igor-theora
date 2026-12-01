@@ -10,7 +10,7 @@ describe('API client', () => {
       for (const send of [() => api.get('/api/task/g/t', { project: 'B' }),
         () => api.getArrayBuffer('/api/design/attachment/1', { project: 'B' }),
         () => api.post('/execution', { action: 'start' }, { project: 'B' }),
-        () => api.post('/settings/assistant/avatar', {}, { raw: { body: new Blob(['PNG']), contentType: 'image/png' } })]) {
+        () => api.post('/design/photo', {}, { raw: { body: new Blob(['PNG']), contentType: 'image/png' } })]) {
         const promise = send();
         requests.calls.at(-1)!.reply({ error: 'reason', field: 'value' }, status);
         await expect(promise).rejects.toMatchObject({ kind, status, body: { error: 'reason', field: 'value' }, message: 'reason' });
@@ -71,7 +71,7 @@ describe('raw API writes', () => {
     const requests = new Requests(), api = new ApiClient(requests.fetch);
     const bytes = new Uint8Array(70_000); bytes.set([137, 80, 78, 71, 0, 255]);
     const body = new Blob([bytes], { type: 'image/png' });
-    const write = api.post('/settings/assistant/avatar', {}, { raw: { body, contentType: 'image/png' } });
+    const write = api.post('/design/photo', {}, { raw: { body, contentType: 'image/png' } });
     const call = requests.calls[0];
     expect(call.init.body).toBe(body);
     expect(new Uint8Array(await (call.init.body as Blob).arrayBuffer())).toEqual(bytes);
@@ -84,9 +84,9 @@ describe('raw API writes', () => {
   it('reuses network failure and explicit cancellation handling for raw writes', async () => {
     const raw = { body: new Blob(['png']), contentType: 'image/png' };
     const offline = new ApiClient(async () => { throw new TypeError('offline'); });
-    await expect(offline.post('/settings/assistant/avatar', {}, { raw })).rejects.toMatchObject({ kind: 'network', message: 'offline' });
+    await expect(offline.post('/design/photo', {}, { raw })).rejects.toMatchObject({ kind: 'network', message: 'offline' });
     const requests = new Requests(), api = new ApiClient(requests.fetch), controller = new AbortController();
-    const write = api.post('/settings/assistant/avatar', {}, { raw, signal: controller.signal });
+    const write = api.post('/design/photo', {}, { raw, signal: controller.signal });
     const cancelled = expect(write).rejects.toMatchObject({ kind: 'cancelled' });
     api.setAddress('/other');
     expect(requests.calls[0].init.signal?.aborted).toBe(false);

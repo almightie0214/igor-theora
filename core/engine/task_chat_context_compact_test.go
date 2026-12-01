@@ -54,13 +54,13 @@ func checkTaskContextResetCompact(t *testing.T, mode string) {
 	c, turns, err := f.db.DesignChat(f.ctx, chat)
 	designOK(t, err)
 	if mode == "reset during summary" {
-		if c.Checkpoint != "" || c.CheckpointTainted || !turns[0].CompactedAt.IsZero() {
+		if c.Checkpoint != "" || !turns[0].CompactedAt.IsZero() {
 			t.Fatal("late summary superseded a newer reset", c, turns[0])
 		}
 		if row := readDesignTurn(t, f, compact); row.Answer != "압축하지 못했습니다." {
 			t.Fatal("stale summary was published", row)
 		}
-	} else if !c.CheckpointTainted || turns[0].CompactedAt.IsZero() || !strings.Contains(c.Checkpoint, "QUESTION-RAW") {
+	} else if turns[0].CompactedAt.IsZero() || !strings.Contains(c.Checkpoint, "QUESTION-RAW") {
 		t.Fatal("compression lost the active Task question", c, turns[0])
 	}
 	next := queueDesign(t, f, chat, "continue after compression")
@@ -68,12 +68,6 @@ func checkTaskContextResetCompact(t *testing.T, mode string) {
 	requireText(t, requestText(req), taskContextBody)
 	if mode == "reset during summary" {
 		assertTaskContextMaterial(t, requestText(req), seq)
-	} else {
-		kind := "checkpoint"
-		if mode == "automatic" {
-			kind = "continued"
-		}
-		assertTaskContextTaint(t, f, readDesignTurn(t, f, next), kind)
 	}
 }
 

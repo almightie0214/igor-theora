@@ -1,22 +1,12 @@
 import { useRef, useState } from 'react';
-import type { Key } from 'react-aria-components';
 import { t } from '../../../app/language';
 import { useApi } from '../../../data';
-import { useReloadDraft } from '../../../header/ReloadBoundary';
-import { Button, MultilineInput } from '../../../parts/controls';
-import { Callout, ModalDialog, SelectionList } from '../../../parts/surfaces';
-import { executeChatChange, parseScopeFolders, useOptionalToasts } from './model';
+import { Button } from '../../../parts/controls';
+import { Callout, ModalDialog } from '../../../parts/surfaces';
+import { executeChatChange, useOptionalToasts } from './model';
 import type { DialogActionKind, PendingChatAction } from './types';
 
 function dialogCopy(kind: DialogActionKind) {
-  if (kind === 'scope') {
-    return {
-      title: t('대화 설정'),
-      description: t('이 대화의 범위만 바꿉니다.'),
-      confirm: t('저장'),
-      variant: 'primary' as const,
-    };
-  }
   if (kind === 'delete') {
     return {
       title: t('대화 삭제'),
@@ -33,25 +23,6 @@ function dialogCopy(kind: DialogActionKind) {
   };
 }
 
-function ScopeFields({ mode, folders, busy, onModeChange, onFoldersChange }: {
-  mode: string;
-  folders: string;
-  busy: boolean;
-  onModeChange: (value: string) => void;
-  onFoldersChange: (value: string) => void;
-}) {
-  const modes = [
-    { id: 'sandbox', label: t('안전 모드') },
-    { id: 'unrestricted', label: t('자유 모드') },
-  ];
-  return <div className="chat-scope-form">
-    <SelectionList label={t('모드')} items={modes} selectedKey={mode} isDisabled={busy}
-      onSelectionChange={(key: Key | null) => { if (key !== null) onModeChange(String(key)); }} />
-    <MultilineInput label={t('작업 폴더 (한 줄에 하나)')} value={folders} onChange={onFoldersChange}
-      isDisabled={busy} rows={4} />
-  </div>;
-}
-
 function ActionDialogContent({ pending, onClose, onDeleted, onWarning }: {
   pending: PendingChatAction;
   onClose: () => void;
@@ -59,28 +30,17 @@ function ActionDialogContent({ pending, onClose, onDeleted, onWarning }: {
   onWarning?: (message: string) => void;
 }) {
   const api = useApi(), toasts = useOptionalToasts();
-  const initialMode = pending.chat.mode === 'unrestricted' ? 'unrestricted' : 'sandbox';
-  const initialFolders = (pending.chat.folders ?? []).join('\n');
-  const [mode, setMode] = useState(initialMode);
-  const [folders, setFolders] = useState(initialFolders);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inFlight = useRef<Promise<void> | null>(null);
   const copy = dialogCopy(pending.kind);
-  useReloadDraft(
-    () => pending.kind === 'scope' && (mode !== initialMode || folders !== initialFolders),
-    () => inFlight.current ?? Promise.resolve(),
-  );
 
   async function confirm() {
     if (inFlight.current) return;
     setBusy(true);
     setError('');
-    const fields = pending.kind === 'scope'
-      ? { mode, folders: parseScopeFolders(folders) }
-      : undefined;
     const request = executeChatChange(api, {
-      chatId: pending.chat.id, source: pending.source, action: pending.kind, fields,
+      chatId: pending.chat.id, source: pending.source, action: pending.kind,
     }).then(({ warnings }) => {
       if (warnings) {
         toasts?.show({ kind: 'error', title: warnings });
@@ -103,11 +63,9 @@ function ActionDialogContent({ pending, onClose, onDeleted, onWarning }: {
   return <ModalDialog isOpen onOpenChange={open => { if (!open && !busy) onClose(); }}
     title={copy.title} description={copy.description} isKeyboardDismissDisabled={busy}
     footer={<>
-      <Button autoFocus={pending.kind !== 'scope'} isDisabled={busy} onPress={onClose}>{t('취소')}</Button>
+      <Button autoFocus isDisabled={busy} onPress={onClose}>{t('취소')}</Button>
       <Button variant={copy.variant} isBusy={busy} onPress={() => { void confirm(); }}>{copy.confirm}</Button>
     </>}>
-    {pending.kind === 'scope' && <ScopeFields mode={mode} folders={folders} busy={busy}
-      onModeChange={setMode} onFoldersChange={setFolders} />}
     {error && <Callout kind="error">{error}</Callout>}
   </ModalDialog>;
 }

@@ -68,7 +68,7 @@ func checkRetrievalSave(t *testing.T) {
 			{Method: "decision"},
 			{Method: "decision"},
 		} {
-			prior := assistantData(t, path)
+			prior := readSettingsFile(t, path)
 			before, err := Parse(path, prior)
 			if err != nil {
 				t.Fatal(err)
@@ -77,7 +77,7 @@ func checkRetrievalSave(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			data := assistantData(t, path)
+			data := readSettingsFile(t, path)
 			cfg, err := Parse(path, data)
 			if next.Provider == "gemini" && next.Model == "" {
 				next.Model = "gemini-embedding-001"
@@ -98,11 +98,11 @@ func checkRetrievalSave(t *testing.T) {
 }
 
 func checkRetrievalSaveRejected(t *testing.T, path, revision string) {
-	prior := assistantData(t, path)
-	if _, changed, err := SaveRetrieval(path, Retrieval{Method: "decision"}, "stale"); err != ErrConfigChanged || changed || string(assistantData(t, path)) != string(prior) {
+	prior := readSettingsFile(t, path)
+	if _, changed, err := SaveRetrieval(path, Retrieval{Method: "decision"}, "stale"); err != ErrConfigChanged || changed || string(readSettingsFile(t, path)) != string(prior) {
 		t.Fatalf("stale save changed=%v error=%v", changed, err)
 	}
-	if _, changed, err := SaveRetrieval(path, Retrieval{Method: "embedding", Provider: "local"}, revision); err == nil || changed || string(assistantData(t, path)) != string(prior) {
+	if _, changed, err := SaveRetrieval(path, Retrieval{Method: "embedding", Provider: "local"}, revision); err == nil || changed || string(readSettingsFile(t, path)) != string(prior) {
 		t.Fatalf("invalid save changed=%v error=%v", changed, err)
 	}
 }
@@ -120,13 +120,13 @@ func checkJudgeCapSave(t *testing.T) {
 		}
 		revision := rolesRevision([]byte(initial))
 		for _, capUSD := range []float64{0, 0, 8.25} {
-			prior := assistantData(t, path)
+			prior := readSettingsFile(t, path)
 			priorJudge := before.Judge
 			next, changed, err := SaveJudgeCap(path, capUSD, revision)
 			if err != nil || changed != (priorJudge.MonthlyUSDCap != capUSD) {
 				t.Fatalf("cap=%g changed=%v error=%v", capUSD, changed, err)
 			}
-			data := assistantData(t, path)
+			data := readSettingsFile(t, path)
 			cfg, err := Parse(path, data)
 			if err != nil || cfg.Judge.MonthlyUSDCap != capUSD || cfg.Judge.Provider != priorJudge.Provider || cfg.Judge.Model != priorJudge.Model || cfg.Judge.URL != priorJudge.URL || next != rolesRevision(data) {
 				t.Fatalf("cap reload=%+v revision=%q error=%v", cfg.Judge, next, err)
@@ -159,11 +159,11 @@ func checkJudgeCapRejected(t *testing.T) {
 		if _, changed, err := SaveJudgeCap(path, capUSD, rolesRevision([]byte(original))); err == nil || changed {
 			t.Fatalf("accepted cap %g changed=%v error=%v", capUSD, changed, err)
 		}
-		if string(assistantData(t, path)) != original {
+		if string(readSettingsFile(t, path)) != original {
 			t.Fatal("invalid cap changed file")
 		}
 	}
-	if _, changed, err := SaveJudgeCap(path, 0, "stale"); err != ErrConfigChanged || changed || string(assistantData(t, path)) != original {
+	if _, changed, err := SaveJudgeCap(path, 0, "stale"); err != ErrConfigChanged || changed || string(readSettingsFile(t, path)) != original {
 		t.Fatalf("stale cap changed=%v error=%v", changed, err)
 	}
 }
@@ -207,7 +207,7 @@ func checkJudgeMonthlyCap(t *testing.T) {
 			t.Fatal(err)
 		}
 		writeSettingsFile(t, path, string(data))
-		got, err := Parse(path, assistantData(t, path))
+		got, err := Parse(path, readSettingsFile(t, path))
 		if err != nil || !reflect.DeepEqual(got.Judge, cfg.Judge) {
 			t.Fatalf("cap round trip: got=%+v want=%+v error=%v", got.Judge, cfg.Judge, err)
 		}
@@ -329,7 +329,6 @@ func checkFoldedUpdates(t *testing.T) {
 }
 
 func checkPartialSaveRevision(t *testing.T) {
-	rule := DefaultAssistant().Rules[0]
 	for _, tc := range []struct {
 		name string
 		save func(string, *string) error
@@ -337,11 +336,6 @@ func checkPartialSaveRevision(t *testing.T) {
 		{"limits", func(path string, revision *string) error {
 			return SaveLimits(path, 4, 80, "45m", "25m", revision)
 		}},
-		{"assistant", func(path string, revision *string) error {
-			return SaveAssistantSettings(path, "new", "sandbox", nil, 0.8, nil, revision)
-		}},
-		{"rule add", func(path string, revision *string) error { return AddAssistantRule(path, rule, revision) }},
-		{"rule delete", func(path string, revision *string) error { return DeleteAssistantRule(path, rule, revision) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "theora.json")
@@ -349,7 +343,7 @@ func checkPartialSaveRevision(t *testing.T) {
 			if err := tc.save(path, &revision); err != nil {
 				t.Fatal(err)
 			}
-			published := assistantData(t, path)
+			published := readSettingsFile(t, path)
 			if revision != rolesRevision(published) {
 				t.Fatal("success did not return published revision", revision, string(published))
 			}
@@ -357,9 +351,9 @@ func checkPartialSaveRevision(t *testing.T) {
 			if err != nil {
 				t.Fatal("returned revision did not chain into another writer", err)
 			}
-			before := assistantData(t, path)
+			before := readSettingsFile(t, path)
 			stale := revision
-			if err := tc.save(path, &stale); !errors.Is(err, ErrConfigChanged) || stale != revision || string(assistantData(t, path)) != string(before) {
+			if err := tc.save(path, &stale); !errors.Is(err, ErrConfigChanged) || stale != revision || string(readSettingsFile(t, path)) != string(before) {
 				t.Fatal("stale save changed file or revision", err, stale)
 			}
 			if next != rolesRevision(before) {
@@ -368,7 +362,7 @@ func checkPartialSaveRevision(t *testing.T) {
 			invalid := `{"limits":{"no_progress_window":-1}}`
 			writeSettingsFile(t, path, invalid)
 			revision = rolesRevision([]byte(invalid))
-			if err := tc.save(path, &revision); err == nil || revision != rolesRevision([]byte(invalid)) || string(assistantData(t, path)) != invalid {
+			if err := tc.save(path, &revision); err == nil || revision != rolesRevision([]byte(invalid)) || string(readSettingsFile(t, path)) != invalid {
 				t.Fatal("failed validation changed file or revision", err, revision)
 			}
 		})
@@ -631,10 +625,6 @@ func checkFirstConfigSave(t *testing.T) {
 			_, err := SaveShownModels(path, Models{Shown: []string{"codex:custom"}}, rolesRevision([]byte("{}")))
 			return err
 		}, func(cfg Config) bool { return reflect.DeepEqual(cfg.Models.Shown, []string{"codex:custom"}) }},
-
-		{"assistant", func(path string, _ Config) error {
-			return SaveAssistantSettings(path, "", "sandbox", nil, 0.8, nil, nil)
-		}, func(cfg Config) bool { return cfg.Assistant != nil && cfg.Assistant.DetectThreshold == 0.8 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := configHome(t)

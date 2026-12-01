@@ -63,6 +63,9 @@ type acpState struct {
 }
 
 func acpTurn(ctx context.Context, client *CLIClient, req Request, session cliSession) (cliTurnResult, error) {
+	if req.CLI.NoNativeTools {
+		return cliTurnResult{}, fmt.Errorf("%w: AGY CLI cannot disable native tools for read-only Design Chat; choose an API provider or Claude Code", ErrProviderUnavailable)
+	}
 	return client.process(ctx, req, []string{"agy", "acp", "--disable-telemetry"}, func(wire *cliWire) (cliTurnResult, error) {
 		s := &acpState{wire: wire, req: req, tools: make(map[string]string)}
 		opened, retry, err := s.open(session.id)

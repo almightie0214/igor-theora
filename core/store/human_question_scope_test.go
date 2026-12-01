@@ -29,7 +29,7 @@ func checkHumanQuestionScope(t *testing.T) {
 	if err != nil || wait.ID != question {
 		t.Fatal(wait, err)
 	}
-	chat, _, err := s.seedTaskQuestion(ctx, ref, question, "", "sandbox", taskQuestionBody, at)
+	chat, _, err := s.seedTaskQuestion(ctx, ref, question, "", taskQuestionBody, at)
 	designError(t, err, nil)
 	for _, count := range []int{24, 80} {
 		seedHumanQuestionNoise(t, s, graph.TaskRef{GoalID: ref.GoalID, ID: "T-3"}, count)

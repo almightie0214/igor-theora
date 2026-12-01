@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -109,21 +108,6 @@ func consoleSettings(project string) (consoleRow, error) {
 	accounts := consoleAccounts(project)
 	roleLists := consoleRoleLists(cfg.Roles)
 	choices := consoleSavedModels(cfg.Models)
-	if cfg.Assistant == nil {
-		cfg.Assistant = config.DefaultAssistant()
-	}
-	avatar := ""
-	info, err := os.Stat(filepath.Join(project, ".theora", "data", "assistant-avatar"))
-	if err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	if err == nil {
-		avatar = strconv.FormatInt(info.ModTime().UnixNano(), 10)
-	}
-	assistant := struct {
-		*config.Assistant
-		Avatar string `json:"avatar"`
-	}{cfg.Assistant, avatar}
 	var designModel json.RawMessage
 	if model, _, err := designInitialModel(project); err == nil {
 		designModel = json.RawMessage(model)
@@ -132,7 +116,7 @@ func consoleSettings(project string) (consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	return consoleRow{"language": language, "design_model": designModel, "assistant": assistant, "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent, "human_wait": cfg.Limits.HumanWait}, "tools": cfg.Tools, "roles": roleLists, "roles_inherited": map[string]string{}, "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "credits": consoleCredits(secretsDir(), accounts), "judge": judge, "retrieval": consoleRetrieval(cfg.Retrieval)}, nil
+	return consoleRow{"language": language, "design_model": designModel, "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks, "compaction_percent": cfg.Limits.CompactionPercent, "human_wait": cfg.Limits.HumanWait}, "tools": cfg.Tools, "roles": roleLists, "roles_inherited": map[string]string{}, "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "credits": consoleCredits(secretsDir(), accounts), "judge": judge, "retrieval": consoleRetrieval(cfg.Retrieval)}, nil
 }
 
 type consoleModelItem struct {

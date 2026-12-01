@@ -24,10 +24,10 @@
 --p-fast-on-icon:var(--accent);--p-menu-on-icon:var(--accent-text);
 --p-provider-codex-icon:var(--accent);--p-provider-claude-icon:var(--warn);--p-provider-coral-icon:var(--accent);
 --p-provider-hive-icon:var(--done);--p-provider-tokenharbor-icon:var(--accent);--p-provider-vertex-icon:var(--accent);--p-provider-xai-icon:var(--text);
---p-drag-bg:var(--bg-sub);--p-icon-accent-icon:var(--accent);--p-photo-bg:var(--bg-sub);--p-mode-on-bg:var(--accent-soft);--p-mode-on-line:var(--accent);
+--p-drag-bg:var(--bg-sub);--p-icon-accent-icon:var(--accent);--p-photo-bg:var(--bg-sub);
 --p-radio-fill:var(--accent);--p-credit-text:var(--accent);--p-judge-link-text:var(--accent);
 --p-graph-goal-bg:var(--bg-sub);--p-graph-goal-line:var(--line);--p-graph-node-text:var(--text);--p-graph-match-bg:var(--accent-soft);
---p-assistant-request-bg:var(--bg-sub);--p-chat-on-bg:var(--accent-soft);--p-chat-on-line:var(--accent-ring);--p-chat-initial-bg:var(--accent);
+--p-chat-on-bg:var(--accent-soft);--p-chat-on-line:var(--accent-ring);--p-chat-initial-bg:var(--accent);
 --p-state-icon-pending-icon:var(--pending-icon);--p-state-icon-ready-icon:var(--ready-icon);--p-state-icon-done-icon:var(--done-icon);
 --p-state-icon-running-icon:var(--running-icon);--p-state-icon-blocked-icon:var(--blocked-icon);--p-chat-on-text:var(--accent-text);
 --p-draft-bg:var(--bg-sub);--p-chat-message-bg:var(--bg-active);

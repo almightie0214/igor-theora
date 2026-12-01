@@ -219,7 +219,7 @@ func seedDraftEditCase(t *testing.T, f *fixture, turn store.DesignTurn, card map
 		designOK(t, err)
 		designOK(t, f.db.AddGoal(f.ctx, g, tasks, edges))
 	case "other chat":
-		chat, err := f.db.AddDesignChat(f.ctx, "sandbox", nil, f.clock.Now())
+		chat, err := f.db.AddDesignChat(f.ctx, f.clock.Now())
 		designOK(t, err)
 		_, _, err = seedIdleDesignDraft(t, f, chat, "", []byte(briefJSON(card)))
 		designOK(t, err)
@@ -484,7 +484,7 @@ func caseChatDraftCollision(t *testing.T) {
 			chat := turn.ChatID
 			if other {
 				var err error
-				chat, err = f.db.AddDesignChat(f.ctx, "sandbox", nil, f.clock.Now())
+				chat, err = f.db.AddDesignChat(f.ctx, f.clock.Now())
 				designOK(t, err)
 			}
 			if other {
@@ -627,7 +627,7 @@ func checkDesignRelatedSection(t *testing.T, f *fixture, rel relatedFixture, sec
 		designOK(t, err)
 		requireText(t, section, fmt.Sprintf("G-%d %s", goal.Seq, id))
 		requireText(t, section, id+" (title-"+role+"); status ", "summary: summary-"+role, "responsibility-"+role,
-			"design: 있음 (theora goal show "+id+" --design으로 현재 등록본 확인)", "supply-"+role, "consume-"+role,
+			"design: 있음 (goal_show(goal:\""+id+"\", design:true)로 현재 등록본 확인)", "supply-"+role, "consume-"+role,
 			"supply-contract-"+role, "consume-contract-"+role)
 	}
 	if strings.Contains(section, rel.done+" (") {

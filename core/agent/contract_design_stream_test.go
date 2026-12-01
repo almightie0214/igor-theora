@@ -133,14 +133,11 @@ func checkMixedCallStream(t *testing.T) {
 		t.Run(fmt.Sprint(fragments), func(t *testing.T) {
 			t.Parallel()
 			folder := t.TempDir()
-			path := filepath.Join(folder, "memory")
+			path := filepath.Join(folder, "note")
+			putSkillText(t, path, "content")
 			s, _ := testSpec(t)
 			s.Role = "designer"
-			s.Assistant = newAssistantLoop(t, folder).spec.Assistant
-			s.Assistant.MemoryDir, s.Assistant.Tainted = folder, true
-			s.Assistant.Review = func(context.Context, AssistantAsk) (map[string]float64, error) {
-				return map[string]float64{"destructive": 1}, nil
-			}
+			s.Worktree = folder
 			var notes []designStreamNote
 			s.Sink = func(kind string, data json.RawMessage) error {
 				var n struct {
@@ -151,23 +148,7 @@ func checkMixedCallStream(t *testing.T) {
 				}
 				return nil
 			}
-			asked, resets := 0, 0
-			s.Assistant.Ask = func(context.Context, AssistantAsk) string {
-				asked++
-				if streamText(notes) != "working" {
-					t.Error("reply visible at approval, or ended commentary lost", notes)
-				}
-				for _, n := range notes {
-					if n.Kind == "reply" && n.Op == "reset" {
-						resets++
-					}
-				}
-				if want := map[bool]int{false: 1}[fragments]; resets != want {
-					t.Errorf("reply resets before approval = %d, want %d", resets, want)
-				}
-				return "deny"
-			}
-			write := call("write_file", string(choiceJSON(t, map[string]string{"path": path, "content": "new"})))
+			write := call("read_file", `{"path":"note"}`)
 			requests := 0
 			s.Provider = designStreamProvider(func(_ context.Context, req codex.Request) (codex.Response, error) {
 				requests++
@@ -175,7 +156,7 @@ func checkMixedCallStream(t *testing.T) {
 				if requests == 1 {
 					events = append(events, codex.StreamEvent{Op: "append", Kind: "summary", Item: 0, Text: "working"})
 					if fragments {
-						events = append(events, codex.StreamEvent{Op: "append", Kind: "arguments", Name: "write_file", Item: 2, Text: `{"path":`})
+						events = append(events, codex.StreamEvent{Op: "append", Kind: "arguments", Name: "read_file", Item: 2, Text: `{"path":`})
 					}
 				}
 				events = append(events, replyFragment(`{"text":"candidate"}`))
@@ -202,8 +183,8 @@ func checkMixedCallStream(t *testing.T) {
 				return response(call("reply", `{"text":"final"}`)), nil
 			})
 			r, err := Run(t.Context(), s)
-			if err != nil || requests != 2 || asked != 1 || r.Reply == nil || r.Reply.Text != "final" {
-				t.Fatal(r, err, requests, asked)
+			if err != nil || requests != 2 || r.Reply == nil || r.Reply.Text != "final" {
+				t.Fatal(r, err, requests)
 			}
 		})
 	}

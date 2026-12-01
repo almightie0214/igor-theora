@@ -14,7 +14,7 @@ func TestDesignAsks(t *testing.T) {
 			s, path := newExecutionStore(t)
 			want := make([]DesignAsk, 0)
 			for range count {
-				chat, err := s.AddDesignChat(t.Context(), "sandbox", nil, designAt())
+				chat, err := s.AddDesignChat(t.Context(), designAt())
 				designError(t, err, nil)
 				for _, kind := range []string{"draft", "revise"} {
 					turn := seedDesignAsk(t, s, chat, kind)
@@ -35,9 +35,9 @@ func TestDesignAsks(t *testing.T) {
 func checkDesignAsksPending(t *testing.T) {
 	s := newStore(t)
 	ctx, at := t.Context(), designAt()
-	first, err := s.AddDesignChat(ctx, "sandbox", nil, at)
+	first, err := s.AddDesignChat(ctx, at)
 	designError(t, err, nil)
-	second, err := s.AddDesignChat(ctx, "sandbox", nil, at)
+	second, err := s.AddDesignChat(ctx, at)
 	designError(t, err, nil)
 	_, err = s.db.Exec(`UPDATE design_chats SET title=CASE id WHEN ? THEN '먼저' ELSE '다음' END`, first)
 	designError(t, err, nil)

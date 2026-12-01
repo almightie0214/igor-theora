@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { applyLanguage } from '../../../app/language';
 import {
   activeDrafts, chatDeleteReason, chatDisplayTitle, cumulativeUsageText,
-  formatDraftJson, formatWarnings, parseScopeFolders, registeredDraftGoals,
+  formatDraftJson, formatWarnings, registeredDraftGoals,
   resolveSelectedDraft,
 } from './model';
 import type { ContentsDraft } from './types';
@@ -59,16 +59,7 @@ describe('draft selection helpers', () => {
 });
 
 describe('formatting helpers', () => {
-  it.each([
-    { input: '', want: [] },
-    { input: '\n\n', want: [] },
-    { input: '/first\n\n/second\n', want: ['/first', '/second'] },
-    { input: 'D:\\repo', want: ['D:\\repo'] },
-  ])('parses scope folders for %j', ({ input, want }) => {
-    expect(parseScopeFolders(input)).toEqual(want);
-  });
-
-  it('formats scope/delete warnings and draft JSON', () => {
+  it('formats deletion warnings and draft JSON', () => {
     expect(formatWarnings(undefined)).toBe('');
     expect(formatWarnings([])).toBe('');
     expect(formatWarnings([

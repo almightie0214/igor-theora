@@ -27,9 +27,9 @@ func TestNoticeDataChange(t *testing.T) {
 	checkNoticeDataKeys(t, s)
 	checkNoticeDataDeletion(t, s)
 	before := noticeDataSnapshot(t, s.db)
-	chat, turn, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "ordinary input", ScopeMode: "sandbox"}, at)
+	chat, turn, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "ordinary input"}, at)
 	designError(t, err, nil)
-	target, source, err := s.AddTopicChat(ctx, chat, turn, false, DesignTurnInput{Text: "new source", ScopeMode: "sandbox"}, at)
+	target, source, err := s.AddTopicChat(ctx, chat, turn, DesignTurnInput{Text: "new source"}, at)
 	designError(t, err, nil)
 	designError(t, s.seedChatMark(ctx, "handover-chat:900", graph.TaskRef{GoalID: "G-20", ID: "T-21"}, at), nil)
 	designError(t, s.Close(), nil)
@@ -65,18 +65,18 @@ func noticeDataFixture(t *testing.T, path string) ([][2]int64, string) {
  UPDATE sqlite_sequence SET seq=150 WHERE name='design_turns'`)
 	designError(t, err, nil)
 	sources := make([][2]int64, 0)
-	for _, tainted := range []bool{false, true} {
-		chat, turn, err := s.AddTopicChat(ctx, 71, 72+int64(len(sources)), tainted, DesignTurnInput{Text: "actual topic", ScopeMode: "sandbox"}, at)
+	for range 2 {
+		chat, turn, err := s.AddTopicChat(ctx, 71, 72+int64(len(sources)), DesignTurnInput{Text: "actual topic"}, at)
 		designError(t, err, nil)
 		sources = append(sources, [2]int64{chat, turn})
 	}
 	for _, keep := range []bool{false, true} {
 		key := fmt.Sprintf("forward:src:71:%d:dst", len(sources)+80)
-		chat, turn, err := s.AddForwardChat(ctx, key, DesignTurnInput{Text: "actual forward", ScopeMode: "sandbox"}, at, keep)
+		chat, turn, err := s.AddForwardChat(ctx, key, DesignTurnInput{Text: "actual forward"}, at, keep)
 		designError(t, err, nil)
 		sources = append(sources, [2]int64{chat, turn})
 	}
-	deleted, _, err := s.AddTopicChat(ctx, 31, 32, false, DesignTurnInput{Text: "deleted topic", ScopeMode: "sandbox"}, at)
+	deleted, _, err := s.AddTopicChat(ctx, 31, 32, DesignTurnInput{Text: "deleted topic"}, at)
 	designError(t, err, nil)
 	designError(t, s.DeleteDesignChat(ctx, deleted), nil)
 	_, err = s.db.Exec(`UPDATE chat_marks SET goal_id=NULL,task_id=NULL WHERE key=?`, fmt.Sprintf("delivery:%d:%d", sources[0][0], sources[0][1]))
@@ -162,12 +162,12 @@ func checkNoticeDataKeys(t *testing.T, s *Store) {
 
 func checkNoticeDataDeletion(t *testing.T, s *Store) {
 	ctx, at := context.Background(), designAt()
-	_, _, err := s.AddTopicChat(ctx, 31, 32, false, DesignTurnInput{Text: "must not recreate", ScopeMode: "sandbox"}, at)
+	_, _, err := s.AddTopicChat(ctx, 31, 32, DesignTurnInput{Text: "must not recreate"}, at)
 	if !errors.Is(err, ErrForwardDeleted) {
 		t.Fatal("deletion mark lost", err)
 	}
 	// Existing input wins, but an old writer's input gains no target provenance.
-	chat, turn, err := s.AddTopicChat(ctx, 8, 9, false, DesignTurnInput{Text: "not rewritten", ScopeMode: "sandbox"}, at)
+	chat, turn, err := s.AddTopicChat(ctx, 8, 9, DesignTurnInput{Text: "not rewritten"}, at)
 	if err != nil || chat != 71 || turn != 73 {
 		t.Fatal("old input not reused", chat, turn, err)
 	}

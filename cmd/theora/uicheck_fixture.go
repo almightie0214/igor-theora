@@ -156,7 +156,7 @@ func uicheckRuns(ctx context.Context, s *store.Store, ref graph.TaskRef, now tim
 }
 
 func uicheckChat(ctx context.Context, s *store.Store, project string, now time.Time) (int64, error) {
-	chat, err := s.AddDesignChat(ctx, "sandbox", []string{project}, now.Add(-3*time.Hour))
+	chat, err := s.AddDesignChat(ctx, now.Add(-3*time.Hour))
 	if err != nil {
 		return 0, err
 	}
@@ -181,7 +181,7 @@ func uicheckChoiceChats(ctx context.Context, s *store.Store, project string, now
 		{"설계 방향을 정해 주세요.", "아래 선택지에서 골라 주세요.", uicheckChoiceAnswerDecision, -80 * time.Minute},
 		{"닫을 질문입니다.", "선택해 주세요.", uicheckChoiceCloseDecision, -70 * time.Minute},
 	} {
-		chat, err := s.AddDesignChat(ctx, "sandbox", []string{project}, now.Add(item.at))
+		chat, err := s.AddDesignChat(ctx, now.Add(item.at))
 		if err != nil {
 			return err
 		}

@@ -73,7 +73,6 @@ var shellRouteTargets = map[string][]string{
 	"/settings/execution": {"settings"},
 	"/settings/mcp":       {"settings"},
 	"/settings/accounts":  {"accounts"},
-	"/settings/chat":      {"assistant"},
 	"/settings/roles":     {"roles-models"},
 	"/settings/theme":     {"theme"},
 	"/settings/gestures":  {"gestures"},

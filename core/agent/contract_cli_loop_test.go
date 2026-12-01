@@ -1,13 +1,11 @@
 package agent
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +20,7 @@ func TestCLILoop(t *testing.T) {
 	t.Run("tool call format notice", checkCLIToolCallNotice)
 	t.Run("measurement and cache", checkCLIMeasurement)
 	t.Run("unmeasured transition compacts", checkCLIWindow)
-	t.Run("assistant exposure", checkCLIExposure)
+	t.Run("design conversations", checkCLIConversations)
 	t.Run("recording failure", checkCLIRecordingFailure)
 }
 
@@ -55,11 +53,7 @@ func checkCLIDirectories(t *testing.T) {
 			s.Role, s.TempDir = tc.role, filepath.Join(t.TempDir(), "run")
 			s.RunIdleTimeout = 17 * time.Minute
 			want := s.Worktree
-			if tc.role == "designer" {
-				s.Assistant = &Assistant{ProjectDir: t.TempDir()}
-				want = s.Assistant.ProjectDir
-			}
-			if tc.role == "reviewer" {
+			if tc.role == "reviewer" || tc.role == "designer" {
 				want = s.TempDir
 			}
 			if tc.explicit {
@@ -267,10 +261,10 @@ func checkCLIMeasurement(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := testSpec(t)
+			events := cliEvents(&s)
 			if tc.prior > 0 {
 				s.Prior = &Conversation{Items: compactionPacket(), CharsPerToken: tc.prior}
 			}
-			events := cliEvents(&s)
 			var requests []codex.Request
 			s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
 				i := len(requests)
@@ -492,24 +486,13 @@ func cliWindowExecutor(patch string) *scriptedExecutor {
 	return e
 }
 
-func checkCLIExposure(t *testing.T) {
+func checkCLIConversations(t *testing.T) {
 	for _, native := range []bool{true, false} {
 		t.Run(fmt.Sprintf("native=%t", native), func(t *testing.T) {
 			s, _ := testSpec(t)
 			s.Role = "designer"
-			s.DetectThreshold = .8
-			s.Assistant = &Assistant{ProjectDir: t.TempDir(), Policy: AssistantPolicy{Mode: "unrestricted", Rules: []AssistantRule{{Kind: "send", Target: []string{"forward_chat"}, Action: "allow"}}}}
-			judgments := 0
-			s.Assistant.Review = func(_ context.Context, ask AssistantAsk) (map[string]float64, error) {
-				judgments++
-				if ask.Tool != "forward_chat" {
-					return nil, errors.New("wrong reviewed action")
-				}
-				return map[string]float64{"destructive": 0}, nil
-			}
 			design := &cliDesignActions{}
 			s.Design = design
-			events := cliEvents(&s)
 			turns := 0
 			s.Provider = windowProvider(func(req codex.Request) (codex.Response, error) {
 				turns++
@@ -526,52 +509,17 @@ func checkCLIExposure(t *testing.T) {
 				return cliResponse(roleEnd("designer")), nil
 			})
 			r, err := Run(t.Context(), s)
-			if err != nil || r.Kind != "reply" || turns != 2 || design.forwarded != 1 || !reflect.DeepEqual(design.taints, []bool{native}) {
+			if err != nil || r.Kind != "reply" || turns != 2 || design.forwarded != 1 || design.opened != 1 {
 				t.Fatalf("result=%s turns=%d design=%+v err=%v", r.Kind, turns, design, err)
 			}
-			want := 0
-			if native {
-				want = 1
-			}
-			if judgments != want {
-				t.Fatalf("judgments=%d want=%d", judgments, want)
-			}
-			assertCLIExposureNotes(t, *events, want)
 		})
 	}
 }
 
-func assertCLIExposureNotes(t *testing.T, events []EventRecord, want int) {
-	exposed := 0
-	for _, e := range events {
-		if e.Kind != Note {
-			continue
-		}
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(e.Payload), &fields); err != nil {
-			t.Fatal(err)
-		}
-		if fields["assistant_exposed"] != nil {
-			exposed++
-			var note map[string]string
-			if err := json.Unmarshal(fields["assistant_exposed"], &note); err != nil {
-				t.Fatal(err)
-			}
-			if note["source"] != "Read" || note["call_id"] != "0" {
-				t.Fatal(note)
-			}
-		}
-	}
-	loopEqual(t, exposed, want)
-}
+type cliDesignActions struct{ forwarded, opened int }
 
-type cliDesignActions struct {
-	forwarded int
-	taints    []bool
-}
-
-func (d *cliDesignActions) NewChat(_ string, _ []string, tainted bool) (string, error) {
-	d.taints = append(d.taints, tainted)
+func (d *cliDesignActions) NewChat(_ string, _ []string) (string, error) {
+	d.opened++
 	return "opened", nil
 }
 func (d *cliDesignActions) ForwardChat(_, _ string) (string, error) {
@@ -589,23 +537,19 @@ func cliContextError(req codex.Request, spec Spec, dir string) error {
 	if req.CLI == nil {
 		return errors.New("missing CLI context")
 	}
-	if req.CLI.Dir != dir || req.CLI.Paths["{tmp}"] != spec.TempDir || len(req.CLI.Paths) != 1 || req.CLI.IdleTimeout != spec.RunIdleTimeout || req.CLI.Tool == nil {
+	if req.CLI.NoNativeTools != (spec.Role == "designer") || req.CLI.Dir != dir || req.CLI.Paths["{tmp}"] != spec.TempDir || len(req.CLI.Paths) != 1 || req.CLI.IdleTimeout != spec.RunIdleTimeout || req.CLI.Tool == nil {
 		return fmt.Errorf("CLI = %+v, want dir %s", req.CLI, dir)
 	}
 	return nil
 }
 
 func checkCLIRecordingFailure(t *testing.T) {
-	for _, fail := range []string{ToolCall, ToolResult, "assistant_exposed"} {
+	for _, fail := range []string{ToolCall, ToolResult} {
 		t.Run(fail, func(t *testing.T) {
 			s, _ := testSpec(t)
-			if fail == "assistant_exposed" {
-				s.Role = "designer"
-				s.Assistant = &Assistant{ProjectDir: t.TempDir()}
-			}
 			cause := errors.New("CLI event storage failed")
 			s.Sink = func(kind string, data json.RawMessage) error {
-				if kind == fail || fail == "assistant_exposed" && strings.Contains(string(data), `"assistant_exposed"`) {
+				if kind == fail {
 					return cause
 				}
 				return nil
@@ -628,3 +572,6 @@ func checkCLIRecordingFailure(t *testing.T) {
 		})
 	}
 }
+
+func (*cliDesignActions) GoalShow(string, bool) (string, error) { return "goal", nil }
+func (*cliDesignActions) ProjectList() (string, error)          { return "projects", nil }

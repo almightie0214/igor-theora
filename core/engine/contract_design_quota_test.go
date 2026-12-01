@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -52,7 +51,7 @@ func bubbleCheckDesignQuotaUnanswered(t *testing.T) {
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		requests <- req
 		if n == 1 {
-			return response(toolCall("read_file", map[string]any{"path": filepath.Join(f.dir, "read.txt")})), nil
+			return response(toolCall("read_file", map[string]any{"path": "read.txt"})), nil
 		}
 		if n == 2 {
 			requireText(t, briefJSON(req.Items), "unfinished tool result")
@@ -214,7 +213,7 @@ func TestDesignUnansweredContext(t *testing.T) {
 	for _, line := range []string{"quota", "stopped", "arbitrary display error"} {
 		rows := []store.DesignDelivery{{DesignTurn: store.DesignTurn{ID: 1, Answer: "prior answer"}}, {DesignTurn: store.DesignTurn{ID: 2, Text: "question and answer", Error: line, Attachments: []store.DesignAttachmentInfo{{Name: "file.txt"}}}}, {DesignTurn: store.DesignTurn{ID: 3}}}
 		turns := designTurns(rows)
-		text := assistantConversation(turns, 3, "Theora")
+		text := designChatConversation(turns, 3, "Theora")
 		requireText(t, text, "question and answer", "## 답하지 못한 메시지", "첨부 1개는 다시 보내지 않았다", "prior answer")
 		if strings.Contains(text, line) {
 			t.Fatal("display error leaked", text)

@@ -100,7 +100,11 @@ func checkRunTempPathErrors(t *testing.T) {
 			other.TempDir = ""
 		}
 		out, denied := invokeTool(t, other, "read_file", map[string]any{"path": "{tmp}/a/b.js"})
-		if denied || !strings.HasPrefix(out, "tool_error:") {
+		prefix := "tool_error:"
+		if role == "designer" {
+			prefix = "tool_denied:"
+		}
+		if denied != (role == "designer") || !strings.HasPrefix(out, prefix) {
 			t.Fatalf("role=%s output=%q denied=%v", role, out, denied)
 		}
 	}

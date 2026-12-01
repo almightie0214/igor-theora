@@ -4,13 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -30,7 +28,6 @@ func TestTaskChatContext(t *testing.T) {
 	for _, mode := range []string{"fresh", "continue", "restart", "compacted", "reset"} {
 		t.Run("tell answer status "+mode, fixtureBubble(func(t *testing.T) { checkTaskContextAnswerStatus(t, mode) }))
 	}
-	t.Run("memory selection", checkTaskContextMemory)
 	for _, mode := range []string{"continue", "restart", "reset again"} {
 		t.Run("reset chain "+mode, fixtureBubble(func(t *testing.T) { checkTaskContextResetChain(t, mode) }))
 	}
@@ -100,7 +97,7 @@ func checkTaskContextAnswerStatus(t *testing.T, mode string) {
 }
 
 func newTaskContext(t *testing.T) (*fixture, int64, int64) {
-	f, chat := newAssistantFixture(t, graph.Task{ID: "T-1", Touches: []string{"one"}})
+	f, chat := newDesignChatFixture(t, graph.Task{ID: "T-1", Touches: []string{"one"}})
 	executionSQL(t, f, `UPDATE tasks SET status='paused',pause_reason='user_stop',attempt=1,execution_selected=0 WHERE goal_id='G-1' AND id='T-1'`)
 	executionSQL(t, f, `UPDATE design_chats SET goal_id='G-1' WHERE id=?`, chat)
 	path, branch := f.e.taskTree(f.task("T-1"), 1)
@@ -126,7 +123,7 @@ func addTaskContextQuestion(t *testing.T, f *fixture, chat, parent int64) int64 
 	questions, err := f.db.HumanQuestions(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"})
 	designOK(t, err)
 	seq := questions[len(questions)-1].Seq
-	id, turn, err := f.db.CompleteTaskQuestion(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, seq, taskContextModel, "sandbox", taskContextBody, f.clock.Now())
+	id, turn, err := f.db.CompleteTaskQuestion(f.ctx, graph.TaskRef{GoalID: "G-1", ID: "T-1"}, seq, taskContextModel, taskContextBody, f.clock.Now())
 	designOK(t, err)
 	if id != chat {
 		t.Fatal("question did not reuse Goal room", id, chat)
@@ -177,18 +174,9 @@ func checkTaskChatContext(t *testing.T, mode string) {
 }
 
 func assertTaskContextResult(t *testing.T, f *fixture, first, turn store.DesignTurn, req codex.Request, seq int64, mode string) {
-	row := readDesignTurn(t, f, turn)
-	want := "task_question"
-	if mode == "continue" || mode == "restart" || mode == "automatic" {
-		want = "continued"
-	}
-	if mode == "manual" {
-		want = "checkpoint"
-	}
 	if mode != "manual" && mode != "automatic" {
 		assertTaskContextMaterial(t, requestText(req), seq)
 	}
-	assertTaskContextTaint(t, f, row, want)
 	assertTaskContextPacketMode(t, f, first, turn, req, mode)
 }
 
@@ -240,26 +228,10 @@ func assertTaskContextMaterial(t *testing.T, text string, seq int64) {
 	t.Error("question material has no enclosing code delimiter")
 }
 
-func assertTaskContextTaint(t *testing.T, f *fixture, row store.DesignTurn, kind string) {
-	events := designRunEvents(t, f, row)
-	taintAt, requestAt := -1, -1
-	for i, event := range events {
-		if event.Kind == agent.Note && strings.Contains(event.Payload, `"assistant_taint":"`+kind+`"`) {
-			taintAt = i
-		}
-		if event.Kind == agent.ModelRequest && requestAt < 0 {
-			requestAt = i
-		}
-	}
-	if taintAt < 0 || requestAt < 0 || taintAt >= requestAt {
-		t.Fatal("question taint must be durable before the main request", kind, taintAt, requestAt)
-	}
-}
-
 func foldTaskContext(t *testing.T, f *fixture, chat, seq int64, mode string) {
 	for i := 0; i < 2; i++ {
 		turn := queueDesign(t, f, chat, fmt.Sprintf("history %d", i))
-		completeChatInput(t, f, turn, strings.Repeat("長", 22000), false)
+		completeChatInput(t, f, turn, strings.Repeat("長", 22000))
 	}
 	summaries := make(chan codex.Request, 1)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -281,8 +253,8 @@ func foldTaskContext(t *testing.T, f *fixture, chat, seq int64, mode string) {
 	assertTaskContextMaterial(t, requestText(req), seq)
 	c, turns, err := f.db.DesignChat(f.ctx, chat)
 	designOK(t, err)
-	if c.Checkpoint == "" || !c.CheckpointTainted || turns[0].CompactedAt.IsZero() {
-		t.Fatal("runless question was folded without checkpoint taint", c, turns[0])
+	if c.Checkpoint == "" || turns[0].CompactedAt.IsZero() {
+		t.Fatal("runless question was not folded", c, turns[0])
 	}
 }
 
@@ -305,61 +277,20 @@ func interruptTaskContext(t *testing.T, f *fixture, turn store.DesignTurn, seq i
 }
 
 func runTaskContextActions(t *testing.T, f *fixture, turn store.DesignTurn) codex.Request {
-	judge := &assistantReviewJudge{score: .9}
-	clock := assistantWaitClock{testClock: f.clock, steps: make(chan chan struct{})}
-	calls := make(chan handoverCommand, 1)
-	f.e.deps.Judge, f.e.deps.Clock = judge, clock
-	f.e.deps.ApprovedCommand = func(_ context.Context, dir string, argv []string, _ gate.Options) (gate.CommandResult, error) {
-		calls <- handoverCommand{dir: dir, argv: append([]string(nil), argv...)}
-		return gate.CommandResult{}, nil
-	}
-	path := filepath.Join(f.dir, ".theora", "assistant", "memory", "question.md")
 	requests := make(chan codex.Request, 1)
-	step := 0
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		step++
-		switch step {
-		case 1:
-			requests <- req
-			return response(toolCall("write_file", map[string]any{"path": path, "content": "unapproved memory"})), nil
-		case 2:
-			return response(toolCall("run", map[string]any{"argv": []string{"theora", "task", "tell", "G-1/T-1", "fix the cause"}, "cwd": f.dir, "outside": true})), nil
-		default:
-			return designAnswer(req, "protected answer"), nil
+		requests <- req
+		for _, tool := range req.Tools {
+			if tool.Name == "write_file" || tool.Name == "run" || tool.Name == "delete_file" || tool.Name == "edit_file" {
+				t.Error("PC action offered", tool.Name)
+			}
 		}
+		return designAnswer(req, "protected answer"), nil
 	})
 	f.tick()
-	ask := answerAssistantAsk(t, f, clock, "deny")
-	if ask.Path != path {
-		t.Fatal("wrong memory approval", ask)
-	}
-	flagged := answerAssistantAsk(t, f, clock, "deny")
-	if briefJSON(flagged.Argv) != briefJSON([]string{"theora", "task", "tell", "G-1/T-1", "fix the cause"}) {
-		t.Fatal("wrong flagged command approval", flagged)
-	}
 	finishDesigner(t, f)
-	row := readDesignTurn(t, f, turn)
-	if row.Answer != "protected answer" || row.Error != "" {
-		t.Fatal("normal user input failed", row, f.log.String())
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("unapproved memory was written", err)
-	}
-	reviews := judge.reviews()
-	if len(reviews) != 2 {
-		t.Fatal("memory write or Task question tell bypassed the action judge", reviews)
-	}
-	for _, review := range reviews {
-		user, _, _ := strings.Cut(review, "\n# 실행하려는 행동")
-		requireText(t, user, taskContextUser)
-		if strings.Contains(user, "QUESTION-RAW") || strings.Contains(user, "earlier normal") {
-			t.Fatal("question or previous answer entered the current user request", user)
-		}
-	}
-	select {
-	case call := <-calls:
-		t.Fatal("Goal room received the old handover tell exception", call)
-	default:
+	if row := readDesignTurn(t, f, turn); row.Answer != "protected answer" || row.Error != "" {
+		t.Fatal(row)
 	}
 	return awaitSignal(t, f.waitCtx, requests)
 }

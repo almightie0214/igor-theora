@@ -14,7 +14,7 @@ export { useDraftRegister } from './register';
 export type { DraftRegistration } from './register';
 export {
   activeDrafts, chatDeleteReason, chatDisplayTitle, cumulativeUsageText,
-  executeChatChange, formatDraftJson, formatWarnings, parseScopeFolders,
+  executeChatChange, formatDraftJson, formatWarnings,
   registeredDraftGoals, resolveSelectedDraft, useOptionalToasts,
 } from './model';
 export type {

@@ -5,13 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -40,11 +38,7 @@ func (e *Engine) runChatCompact(ctx context.Context, a *attemptState, turn store
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
-	cfg, err := config.Load(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json"))
-	if err != nil {
-		return store.DesignTurnMeta{}, err
-	}
-	n, err := e.compactChat(ctx, a, turn, &spec, true, config.AssistantDisplayName(cfg.Assistant))
+	n, err := e.compactChat(ctx, a, turn, &spec, true, "Theora")
 	text := fmt.Sprintf(lang.Text(code, "압축했습니다 (%d턴)"), n)
 	if n < 0 {
 		text = lang.Text(code, "압축하지 못했습니다.")
@@ -54,13 +48,13 @@ func (e *Engine) runChatCompact(ctx context.Context, a *attemptState, turn store
 }
 
 func chatCompactCount(turns []store.DesignTurn, all bool, name string) (int, int) {
-	before := utf8.RuneCountInString(assistantConversation(turns, 0, name))
+	before := utf8.RuneCountInString(designChatConversation(turns, 0, name))
 	if all {
 		return len(turns), before
 	}
 	n := 0
 	if before > 39900 {
-		for n < len(turns)-1 && utf8.RuneCountInString(assistantConversation(turns[n:], 0, name)) > before/2 {
+		for n < len(turns)-1 && utf8.RuneCountInString(designChatConversation(turns[n:], 0, name)) > before/2 {
 			n++
 		}
 	}
@@ -73,12 +67,12 @@ func (e *Engine) compactChat(ctx context.Context, a *attemptState, turn store.De
 	if err != nil {
 		return 0, err
 	}
-	kept := assistantContextTurns(turns, turn.ID)
+	kept := designContextTurns(turns, turn.ID)
 	n, before := chatCompactCount(kept, all, name)
 	if n == 0 {
 		return 0, nil // The newest completed turn must remain.
 	}
-	resp, err := e.chatCheckpointCall(ctx, a, spec, agent.ChatCheckpointRequest(*spec, []byte(chat.Checkpoint), assistantConversation(kept[:n], 0, name)))
+	resp, err := e.chatCheckpointCall(ctx, a, spec, agent.ChatCheckpointRequest(*spec, []byte(chat.Checkpoint), designChatConversation(kept[:n], 0, name)))
 	var data []byte
 	if err == nil {
 		data, err = agent.MergeChatCheckpoint([]byte(chat.Checkpoint), resp)
@@ -87,7 +81,7 @@ func (e *Engine) compactChat(ctx context.Context, a *attemptState, turn store.De
 	if err == nil {
 		err = errors.Join(writeChatCheckpoint(&previous, chat.Checkpoint), writeChatCheckpoint(&next, string(data)))
 	}
-	after := utf8.RuneCountInString(assistantConversation(kept[n:], 0, name)) + utf8.RuneCountInString(next.String())
+	after := utf8.RuneCountInString(designChatConversation(kept[n:], 0, name)) + utf8.RuneCountInString(next.String())
 	charsBefore := before + utf8.RuneCountInString(previous.String())
 	if err == nil && after >= charsBefore {
 		err = errors.New("compaction did not reduce input")
@@ -95,19 +89,14 @@ func (e *Engine) compactChat(ctx context.Context, a *attemptState, turn store.De
 	if err != nil {
 		return e.failChatCompaction(ctx, a.runID, turn.ChatID, err)
 	}
-	ids, runs := make([]int64, n), make([]int64, n)
+	ids := make([]int64, n)
 	for i, t := range kept[:n] {
-		ids[i], runs[i] = t.ID, t.RunID
+		ids[i] = t.ID
 	}
-	tainted, err := e.deps.Store.AssistantTaintedRuns(ctx, runs)
-	if err != nil {
+	if err := e.deps.Store.CompactDesignChat(ctx, turn.ChatID, string(data), ids, chat.ContextVersion, e.deps.Clock.Now()); err != nil {
 		return e.failChatCompaction(ctx, a.runID, turn.ChatID, err)
 	}
-	isTainted := chat.CheckpointTainted || len(tainted) > 0 || taskQuestionsInContext(kept[:n])
-	if err := e.deps.Store.CompactDesignChat(ctx, turn.ChatID, string(data), ids, isTainted, chat.ContextVersion, e.deps.Clock.Now()); err != nil {
-		return e.failChatCompaction(ctx, a.runID, turn.ChatID, err)
-	}
-	return n, e.writeNote(ctx, a.runID, map[string]any{"compaction": map[string]any{"chat": turn.ChatID, "removed_turns": n, "chars_before": charsBefore, "chars_after": after, "tainted": isTainted}})
+	return n, e.writeNote(ctx, a.runID, map[string]any{"compaction": map[string]any{"chat": turn.ChatID, "removed_turns": n, "chars_before": charsBefore, "chars_after": after}})
 }
 
 func (e *Engine) failChatCompaction(ctx context.Context, run, chat int64, cause error) (int, error) {

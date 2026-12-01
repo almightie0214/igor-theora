@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,8 +13,8 @@ func checkTaskContextResetChain(t *testing.T, mode string) {
 	f, chat, parent := newTaskContext(t)
 	seq := addTaskContextQuestion(t, f, chat, parent)
 	designOK(t, f.db.ResetDesignChat(f.ctx, chat, f.clock.Now()))
-	path := filepath.Join(f.dir, ".theora", "assistant", "memory", "context.txt")
-	f.write(".theora/assistant/memory/context.txt", "RECORDED-CONTEXT-RESULT")
+	path := "context.txt"
+	f.write("context.txt", "RECORDED-CONTEXT-RESULT")
 	turn := queueDesign(t, f, chat, "read the saved context")
 	requests := make(chan codex.Request, 2)
 	step := 0

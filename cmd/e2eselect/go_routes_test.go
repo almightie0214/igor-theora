@@ -295,7 +295,7 @@ func checkConsoleRoutesMatchersDynamicI18nRoles(t *testing.T) {
 		{"status_segment_route_to_e2e", "cmd/theora/handlers.go", "func statusHandler() int        { return 1 }", "func statusHandler() int        { return 2 }", []string{"web/e2e/boot.spec.ts"}},
 		{"header_runtime_lifecycle_to_boot", "cmd/theora/handlers.go", "func lifecycleHandler() int     { return 1 }", "func lifecycleHandler() int     { return 2 }", []string{"web/e2e/boot.spec.ts"}},
 		{"project_plus_concat_dynamic_scan", "cmd/theora/handlers.go", "func projectWriteHandler() int  { return 1 }", "func projectWriteHandler() int  { return 2 }", []string{"web/e2e/projects.spec.ts"}},
-		{"mcp_template_head_dynamic_scan", "cmd/theora/handlers.go", "func mcpWriteHandler() int      { return 1 }", "func mcpWriteHandler() int      { return 2 }", []string{"web/e2e/assistant.spec.ts"}},
+		{"mcp_template_head_dynamic_scan", "cmd/theora/handlers.go", "func mcpWriteHandler() int      { return 1 }", "func mcpWriteHandler() int      { return 2 }", []string{"web/e2e/accounts.spec.ts", "web/e2e/settings.spec.ts", "web/e2e/theme.spec.ts"}},
 		{"execution_plus_concat_dynamic_scan", "cmd/theora/handlers.go", "func executionHandler() int     { return 1 }", "func executionHandler() int     { return 2 }", []string{"web/e2e/board.spec.ts", "web/e2e/decisions.spec.ts", "web/e2e/log.spec.ts"}},
 		{"translation_json_single_key", "core/lang/en/api.json", `"usage.title": "Usage v1"`, `"usage.title": "Usage v2"`, []string{"web/e2e/usage.spec.ts"}},
 	}

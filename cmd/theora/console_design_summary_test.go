@@ -14,25 +14,14 @@ import (
 
 func TestConsoleDesignListSummary(t *testing.T) {
 	testHome(t)
-	dir, s, _, h := assistantConsole(t)
+	dir, s, _, h := designConsole(t)
 	ctx, at := t.Context(), time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)
-	chat, turn, run := assistantConsoleAsk(t, s, at)
+	chat, turn, run := designConsoleRun(t, s, at)
 	_, _, err := s.SaveDesignTurnDraft(ctx, chat, turn, "", []byte(issueSpec), at)
 	designOK(t, err)
-	for seq := int64(2); seq <= 4; seq++ {
-		assistantNote(t, s, run, map[string]any{"assistant_ask": store.AssistantAsk{Seq: seq, At: at, Kind: "write", Path: "notes.txt"}}, at)
-	}
-	for i, decision := range []string{"allow", "deny", "closed"} {
-		by := "human"
-		if decision == "closed" {
-			by = "engine"
-		}
-		_, err := s.DecideAssistantAsk(ctx, run, int64(i+1), decision, by, at)
-		designOK(t, err)
-	}
 	// A continued designer run is projected on each referencing turn in detail, but counted once in a list.
 	compareSQL(t, compareDB(t, dir), `INSERT INTO design_turns(chat_id,text,created_at,run_id,answer,delivery) VALUES(?,'prior',?,?,'done','done')`, chat, at.Format(time.RFC3339), run)
-	empty, err := s.AddDesignChat(ctx, "sandbox", nil, at)
+	empty, err := s.AddDesignChat(ctx, at)
 	designOK(t, err)
 	choiceChat, choiceTurn := seedConsoleSummaryChoice(t, s, at)
 	list := designRead(t, h, "/api/design")
@@ -78,7 +67,7 @@ func checkConsoleSummaryRow(t *testing.T, list map[string]any, chat int64, draft
 	for _, raw := range list["chats"].([]any) {
 		row := raw.(map[string]any)
 		if row["id"] == float64(chat) {
-			if row["has_draft"] != draft || row["asks"] != float64(asks) || row["pending_choice"] != float64(choice) {
+			if row["has_draft"] != draft || row["pending_choice"] != float64(choice) {
 				t.Fatalf("list summary=%v want draft=%t asks=%d choice=%d", row, draft, asks, choice)
 			}
 			return
@@ -91,20 +80,15 @@ func checkConsoleSummaryDetail(t *testing.T, detail map[string]any, want int) {
 	t.Helper()
 	chat := detail["chat"].(map[string]any)
 	checkConsoleSummaryBoundary(t, chat)
-	pending := map[string]bool{}
 	for _, raw := range detail["turns"].([]any) {
 		row := raw.(map[string]any)
-		for _, rawAsk := range row["asks"].([]any) {
-			ask := rawAsk.(map[string]any)
-			if ask["status"] == "pending" {
-				seq := ask["request"].(map[string]any)["seq"]
-				pending[fmt.Sprint(ask["run"], "/", seq)] = true
+		for _, key := range []string{"asks", "undo", "blocked"} {
+			if _, exists := row[key]; exists {
+				t.Fatalf("removed PC field %s remains: %v", key, row)
 			}
 		}
 	}
-	if len(pending) != want {
-		t.Fatalf("detail pending=%v want=%d", pending, want)
-	}
+
 }
 
 func checkConsoleSummaryBoundary(t *testing.T, chat map[string]any) {
@@ -151,7 +135,7 @@ func TestConsoleDesignSummarySources(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b, Name: "Beta"}})
 	at := time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC)
-	chat, _, _ := assistantConsoleAsk(t, sa, at)
+	chat, _, _ := designConsoleRun(t, sa, at)
 	other := designDraft(t, sb, issueSpec)
 	h := designFresh(a, sa)
 	list := designRead(t, h, "/api/design")
@@ -160,14 +144,14 @@ func TestConsoleDesignSummarySources(t *testing.T) {
 	}
 	sources := consoleProjectSources(a).Sources
 	want := map[string][]any{
-		sources[0].ID: {float64(chat), false, float64(1)},
-		sources[1].ID: {float64(other), true, float64(0)},
+		sources[0].ID: {float64(chat), false},
+		sources[1].ID: {float64(other), true},
 	}
 	for _, raw := range list["chats"].([]any) {
 		row := raw.(map[string]any)
-		compareEqual(t, []any{row["id"], row["has_draft"], row["asks"]}, want[row["project"].(string)])
+		compareEqual(t, []any{row["id"], row["has_draft"]}, want[row["project"].(string)])
 	}
-	compareSQL(t, compareDB(t, b), `DROP TABLE events`)
+	compareSQL(t, compareDB(t, b), `DROP TABLE design_drafts`)
 	list = designRead(t, h, "/api/design")
 	if list["partial"] != true || len(list["chats"].([]any)) != 1 {
 		t.Fatal("source failure became an empty success", list)

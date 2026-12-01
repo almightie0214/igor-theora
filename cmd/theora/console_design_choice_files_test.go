@@ -13,7 +13,7 @@ import (
 
 func caseConsoleDesignChoiceAnswers(t *testing.T) {
 	testHome(t)
-	_, s, c, h := assistantConsole(t)
+	_, s, c, h := designConsole(t)
 	designStatus(t, consolePost(h, "/settings/language", `{"language":"en"}`), 200, "")
 	ctx := contractContext(t)
 	wakes := 0

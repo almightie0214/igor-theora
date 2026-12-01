@@ -158,9 +158,9 @@ func seedDraftWidthGoals(t *testing.T, f *fixture) {
 
 func checkDraftWidthMatchesPacket(t *testing.T, f *fixture, card map[string]any, want string, warn bool) {
 	t.Helper()
-	chatID, err := f.db.AddDesignChat(f.ctx, "sandbox", nil, f.clock.Now())
+	chatID, err := f.db.AddDesignChat(f.ctx, f.clock.Now())
 	designOK(t, err)
-	in, err := f.db.AcceptDesignTurn(f.ctx, chatID, store.DesignTurnInput{Text: "check width", ScopeMode: "sandbox"}, f.clock.Now())
+	in, err := f.db.AcceptDesignTurn(f.ctx, chatID, store.DesignTurnInput{Text: "check width"}, f.clock.Now())
 	designOK(t, err)
 	rawGoal, err := json.Marshal(card)
 	designOK(t, err)

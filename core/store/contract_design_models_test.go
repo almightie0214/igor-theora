@@ -45,18 +45,18 @@ func TestDesignChatModels(t *testing.T) {
 	if turns[len(turns)-1].Model != second {
 		t.Fatal("revise did not snapshot room", turns)
 	}
-	assistant, err := s.AddDesignChat(ctx, "sandbox", nil, at)
+	chat, err := s.AddDesignChat(ctx, at)
 	designError(t, err, nil)
-	designError(t, s.SetDesignChatModel(ctx, assistant, second, at), nil)
+	designError(t, s.SetDesignChatModel(ctx, chat, second, at), nil)
 	input := DesignTurnInput{Text: "question", Model: first, RequestID: "stored-input"}
-	id, err := s.AcceptDesignTurn(ctx, assistant, input, at)
+	id, err := s.AcceptDesignTurn(ctx, chat, input, at)
 	designError(t, err, nil)
-	_, turns = readDesignChat(t, s, assistant)
+	_, turns = readDesignChat(t, s, chat)
 	if turns[0].Model != second {
 		t.Fatal("Telegram ignored room", turns)
 	}
-	designError(t, s.SetDesignChatModel(ctx, assistant, first, at), nil)
-	again, err := s.AcceptDesignTurn(ctx, assistant, input, at)
+	designError(t, s.SetDesignChatModel(ctx, chat, first, at), nil)
+	again, err := s.AcceptDesignTurn(ctx, chat, input, at)
 	designError(t, err, nil)
 	if again.ID != id.ID {
 		t.Fatal("Telegram duplicated input", again, id)

@@ -29,7 +29,7 @@ export function mountBubbles() {
   createRoot(document.getElementById('root')!).render(<Theme theme={neutralTheme} mode="light"><ConsoleDataProvider store={store}>
     <ToastProvider><main style={{ width: 'min(460px, 100%)' }}><ChatReading owner="A:1" active>
       <ChatTranscript project="A" turns={[turn]} items={timeline([turn], [])} active={false}
-        profile={{ name: '코리스', avatar: 'sample photo' }} localRequests={[local]} />
+        localRequests={[local]} />
       <LiveResponse identity={identity} state={state} stream={stream} active />
     </ChatReading></main></ToastProvider>
   </ConsoleDataProvider></Theme>);

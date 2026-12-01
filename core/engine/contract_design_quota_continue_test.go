@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -36,7 +35,7 @@ func bubbleCheckDesignQuotaFreshStart(t *testing.T) {
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		requests <- req
 		if n == 1 {
-			return response(toolCall("read_file", map[string]any{"path": filepath.Join(f.dir, "read.txt")})), nil
+			return response(toolCall("read_file", map[string]any{"path": "read.txt"})), nil
 		}
 		if n == 2 {
 			requireText(t, briefJSON(req.Items), "unfinished tool result")

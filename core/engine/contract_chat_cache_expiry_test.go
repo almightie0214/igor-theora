@@ -13,11 +13,10 @@ import (
 
 func caseDesignerChatCacheExpiry(t *testing.T) {
 	for _, tc := range []chatCacheTurnCase{
-		{name: "expired", gap: 5 * time.Minute, fresh: true, memory: true},
+		{name: "expired", gap: 5 * time.Minute, fresh: true},
 		{name: "warm", gap: 5*time.Minute - time.Second},
 		{name: "recorded refresh warm", gap: 90 * time.Second, recordedRefresh: true},
 		{name: "recorded refresh expired", gap: 5 * time.Minute, recordedRefresh: true, fresh: true},
-		{name: "expires during memory selection", gap: 5*time.Minute - time.Second, selection: 2 * time.Second, memory: true, fresh: true},
 		{name: "ttl unknown", gap: time.Hour, noTTL: true},
 		{name: "slow main warm", mainDelay: 4 * time.Minute, gap: 2 * time.Minute},
 		{name: "slow main expired", mainDelay: 4 * time.Minute, gap: 5 * time.Minute, fresh: true},
@@ -29,10 +28,10 @@ func caseDesignerChatCacheExpiry(t *testing.T) {
 }
 
 type chatCacheTurnCase struct {
-	name                        string
-	recordedRefresh             bool
-	gap, mainDelay, selection   time.Duration
-	fresh, noTTL, tried, memory bool
+	name                string
+	recordedRefresh     bool
+	gap, mainDelay      time.Duration
+	fresh, noTTL, tried bool
 }
 
 func chatCacheTurnProvider(f *fixture, sent chan<- codex.Request, tc chatCacheTurnCase) script {
@@ -69,30 +68,11 @@ func checkChatCacheTurn(t *testing.T, tc chatCacheTurnCase) {
 		appendRestartEvent(t, f, first.RunID, agent.ModelResponse, codex.Response{Refresh: true, Status: "incomplete", Provider: "claude", Model: "designer", Account: "account-a"}, f.clock.Now())
 	}
 	f.clock.advance(tc.gap)
-	selections := 0
-	if tc.memory {
-		f.write(".theora/assistant/memory/MEMORY.md", "- [Topic](topic.md) — topic\n")
-		f.write(".theora/assistant/memory/topic.md", "topic")
-		f.e.deps.Judge = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
-			selections++
-			f.clock.advance(tc.selection)
-			return map[string]float64{"topic.md": .9}, nil
-		}}
-	}
 	next := queueCacheChat(t, f, first.ChatID)
 	f.tick()
 	finishDesigner(t, f)
 	req := awaitSignal(t, f.waitCtx, sent)
 	checkChatCacheTurnRequest(t, f, first, next, req, tc.fresh)
-	if tc.memory {
-		want := 1
-		if tc.selection > 0 {
-			want = 2
-		}
-		if selections != want {
-			t.Fatalf("memory selections=%d want=%d", selections, want)
-		}
-	}
 	if tc.name == "expired" {
 		third := queueCacheChat(t, f, first.ChatID)
 		f.tick()

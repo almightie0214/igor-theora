@@ -249,7 +249,7 @@ const partRows = [
   { parts: 'danger-text-text halt-text diff-add-text diff-del-text quota-reset-text log-ok-text log-error-text', overlay: '', minimum: 4.5 },
   { parts: 'table-head-meta-text', overlay: 'sub', minimum: 4.5 },
   { parts: 'input-line', overlay: '', minimum: 3 },
-  { parts: 'selected-row-line nav-on-line chat-on-line quota-account-on-line graph-selected-line folder-on-line', overlay: 'all', minimum: 3 },
+  { parts: 'selected-row-line nav-on-line chat-on-line quota-account-on-line graph-selected-line', overlay: 'all', minimum: 3 },
   { parts: 'state-icon-pending-icon state-icon-ready-icon state-icon-running-icon state-icon-blocked-icon state-icon-done-icon state-icon-warn-icon', overlay: '', minimum: 3 },
 ] as const;
 

@@ -199,7 +199,7 @@ func checkCLIConsoleDesignSave(t *testing.T, f *cliConsoleFixture, agyCatalog js
 	revision := designRead(t, f.http, "/api/settings")["revision"]
 	body := mustJSON(t, consoleRow{"revision": revision, "shown": cfg.Models.Shown, "capabilities": cfg.Models.Capabilities})
 	designStatus(t, consolePost(f.http, "/settings/models", string(body)), 200, "")
-	chat, err := f.store.AddDesignChat(t.Context(), "sandbox", nil, time.Now())
+	chat, err := f.store.AddDesignChat(t.Context(), time.Now())
 	designOK(t, err)
 	// The picker inherits the previous effort when the new model has no slider choice.
 	pick := fmt.Sprintf(`{"chat":%d,"model":{"provider":"agy","model":%q,"effort":"high"}}`, chat, cliNoEffortModel)

@@ -16,7 +16,7 @@ func checkGoalRoomQuestionFlow(t *testing.T) {
 	f := newDesignFixture(t, []graph.Task{{ID: "T-1", Touches: []string{"t1.txt"}}, {ID: "T-2", Touches: []string{"t2.txt"}}})
 	f.write(".theora/roles/advisor/agent.md", strings.Repeat("Judge only the supplied question. ", 150))
 	f.write(".theora/roles/advisor/tools.md", "Read only; end with submit_advice.")
-	f.deps.TaskChatDefaults = func(context.Context) (string, string, error) { return taskContextModel, "sandbox", nil }
+	f.deps.TaskChatDefaults = func(context.Context) (string, error) { return taskContextModel, nil }
 	f.e = New(f.deps)
 
 	tasks := []string{"T-1", "T-2"}

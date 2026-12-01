@@ -6,16 +6,13 @@ import { expect, it } from 'vitest';
 import { readAddress } from '../app/address';
 import { CurrentProjectContext } from '../app/navigation';
 import { ApiClient, ConsoleDataProvider, ConsoleStore } from '../data';
-import { ProfileSettings } from '../screens/assistant/ProfileSettings';
 import { PendingChoiceCard } from '../screens/chat/choice';
 import { ComposeProvider } from '../screens/chat/compose/ComposeProvider';
 import { ComposeStorageContext } from '../screens/chat/compose/storage';
 import type { ComposeStorage, Draft } from '../screens/chat/compose/storage';
-import { ChatActionDialog } from '../screens/chat/contents/ChatActionDialog';
 import { ExecutionProvider } from '../screens/detail/ExecutionControls';
 import { TaskCompose } from '../screens/detail/TaskCompose';
 import type { TaskRow } from '../screens/detail/useTaskDetail';
-import { FolderPickerDialog } from '../screens/folder-picker';
 import { GestureEditor } from '../screens/gestures/GestureEditor';
 import { GestureServices } from '../screens/gestures/GestureServices';
 import { GesturePreferences } from '../screens/gestures/preferences';
@@ -195,42 +192,6 @@ it('protects ProjectDialog edits in portal and unregisters on close', async () =
   await waitFor(() => expect(reloads()).toBe(1));
 });
 
-it('protects ChatActionDialog scope edits on ui_page change', async () => {
-  const user = userEvent.setup();
-  const { store, reloads } = mountBoundary(
-    <ChatActionDialog
-      pending={{ id: 1, kind: 'scope', source: 'p1', chat: { id: 7, project: 'p1', title: 'Chat', mode: 'sandbox', folders: ['/work'] } }}
-      onClose={() => {}}
-    />,
-  );
-  const folders = await screen.findByLabelText('작업 폴더 (한 줄에 하나)') as HTMLTextAreaElement;
-  await user.type(folders, '\n/extra');
-  pushPage(store, 'page-2');
-  await screen.findByRole('dialog', { name: '새로고침' });
-  expect(reloads()).toBe(0);
-});
-
-it('protects FolderPickerDialog new folder name draft on ui_page change', async () => {
-  const user = userEvent.setup();
-  const store = makeStore(async () => new Response(JSON.stringify({
-    path: '/root',
-    parent: '',
-    folders: [],
-  }), { headers: { 'Content-Type': 'application/json' } }));
-  const { reloads } = mountBoundary(
-    <FolderPickerDialog isOpen onOpenChange={() => {}} initialPath="/root" onPick={() => {}} />,
-    store,
-  );
-  const newButton = await screen.findByRole('button', { name: '새 폴더' });
-  await waitFor(() => expect(newButton.hasAttribute('disabled')).toBe(false));
-  await user.click(newButton);
-  const input = await screen.findByLabelText('새 폴더 이름') as HTMLInputElement;
-  await user.type(input, 'new-sub');
-  pushPage(store, 'page-2');
-  await screen.findByRole('dialog', { name: '새로고침' });
-  expect(reloads()).toBe(0);
-});
-
 it('protects PendingChoiceCard in-memory selection and GestureEditor modal drafts', async () => {
   const user = userEvent.setup();
   const choice = mountBoundary(
@@ -353,26 +314,25 @@ it('keeps SettingsProvider uncommitted forms drafts protected while hidden in Ac
     if (url.pathname.startsWith('/api/settings')) {
       return Response.json({
         revision: 'r1',
-        assistant: { name: 'Theora', mode: 'sandbox', folders: [], detect_threshold: 0.65, rules: [] },
         models: {},
       });
     }
     if (url.pathname === '/api/mcp') return Response.json({ servers: [] });
     return Response.json({});
   });
-  const settingsAddress = readAddress(new URL('/settings/chat', 'http://local'), { currentProject: 'p1' });
-  const assistantSection = { id: 'assistant-profile', tab: 'chat' as const, order: 10, Component: ProfileSettings };
+  const settingsAddress = readAddress(new URL('/settings/mcp', 'http://local'), { currentProject: 'p1' });
   function SettingsHost() {
     const [hidden, setHidden] = useState(false);
     return <>
       <button type="button" onClick={() => setHidden(value => !value)}>toggle-settings</button>
       <ReloadActivity mode={hidden ? 'hidden' : 'visible'}>
-        <SettingsScreen address={settingsAddress} sections={[assistantSection]} />
+        <SettingsScreen address={settingsAddress} sections={[]} />
       </ReloadActivity>
     </>;
   }
   const settingsView = mountBoundary(<SettingsHost />, settingsStore);
-  const commandInput = await screen.findByRole('textbox', { name: '명령' }) as HTMLInputElement;
+  await user.click(await screen.findByText('직접 추가'));
+  const commandInput = await screen.findByRole('textbox', { name: '명령 (공백으로 구분)' }) as HTMLInputElement;
   await user.type(commandInput, 'git status');
   await user.click(screen.getByRole('button', { name: 'toggle-settings' }));
 
@@ -381,7 +341,7 @@ it('keeps SettingsProvider uncommitted forms drafts protected while hidden in Ac
   expect(settingsView.reloads()).toBe(0);
   await user.click(within(confirmSettings).getByRole('button', { name: '취소' }));
   await user.click(screen.getByRole('button', { name: 'toggle-settings' }));
-  expect((screen.getByRole('textbox', { name: '명령' }) as HTMLInputElement).value).toBe('git status');
+  expect((screen.getByRole('textbox', { name: '명령 (공백으로 구분)' }) as HTMLInputElement).value).toBe('git status');
   settingsView.unmount();
 
 });

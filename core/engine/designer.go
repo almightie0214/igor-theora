@@ -69,7 +69,7 @@ func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) err
 		}
 		prior, err = e.designContinuation(ctx, turn.RunID)
 		if err != nil {
-			return e.deps.Store.FailDesignTurn(ctx, turn.ID, turn.RunID, lang.Text(lang.Current(), assistantInterrupted), store.DesignTurnMeta{})
+			return e.deps.Store.FailDesignTurn(ctx, turn.ID, turn.RunID, lang.Text(lang.Current(), designInterrupted), store.DesignTurnMeta{})
 		}
 	}
 	a, err := e.openDesignTurn(ctx, turn)
@@ -213,45 +213,16 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 	return meta, err
 }
 
-// Every chat gets the same policy, memory and packet; mode and folders set the range, and a missing settings key uses defaults.
 func (e *Engine) designChatContext(ctx context.Context, a *attemptState, turn store.DesignTurn, spec *agent.Spec) error {
-	chat, _, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
-	if err != nil {
+	spec.Worktree = e.deps.ProjectPath
+	if continued, err := e.continueDesignChat(ctx, a, turn, spec, "Theora"); continued || err != nil {
 		return err
 	}
-	cfg, err := config.Load(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json"))
-	if err != nil {
+	if _, err := e.compactChat(ctx, a, turn, spec, false, "Theora"); err != nil {
 		return err
 	}
-	settings := cfg.Assistant
-	if settings == nil {
-		settings = config.DefaultAssistant()
-	}
-	name := config.AssistantDisplayName(settings)
-	memory := filepath.Join(e.deps.ProjectPath, ".theora", "assistant", "memory")
-	if err := os.MkdirAll(memory, 0700); err != nil {
-		return err
-	}
-	if err := e.pruneAssistantUndo(); err != nil {
-		return err
-	}
-	policy := agent.AssistantPolicy{Mode: chat.Mode, Folders: append(append([]string{}, chat.Folders...), memory)}
-	for _, rule := range settings.Rules {
-		policy.Rules = append(policy.Rules, agent.AssistantRule{Kind: rule.Kind, Target: append([]string{}, rule.Target...), Outside: rule.Outside, Action: rule.Action})
-	}
-	spec.DetectThreshold = settings.DetectThreshold
-	spec.Assistant = &agent.Assistant{Policy: policy, MemoryDir: memory, UndoDir: assistantUndo(e.deps.ProjectPath, turn.ID), ProjectDir: e.deps.ProjectPath, TmpDir: filepath.Join(e.deps.ProjectPath, ".theora", "assistant", "tmp"), Command: e.deps.ApprovedCommand}
-	e.assistantCallbacks(a.runID, spec.Assistant, turn)
-	if continued, err := e.continueDesignChat(ctx, a, turn, spec, name); continued || err != nil {
-		return err
-	}
-	if _, err := e.compactChat(ctx, a, turn, spec, false, name); err != nil {
-		return err
-	}
-	if err := e.assistantStartTaint(ctx, a.runID, spec.Assistant, turn.ChatID, turn.ID); err != nil {
-		return err
-	}
-	spec.Packet, spec.Images, err = e.designPacket(ctx, a.runID, turn, *spec, name)
+	var err error
+	spec.Packet, spec.Images, err = e.designPacket(ctx, a.runID, turn, *spec, "Theora")
 	return err
 }
 
@@ -264,7 +235,7 @@ func (e *Engine) openDesignMCP(ctx context.Context) (*agent.MCPSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	session, statuses := agent.OpenMCP(ctx, entries, agent.MCPScope{Worktree: e.deps.ProjectPath, Approval: true})
+	session, statuses := agent.OpenMCP(ctx, entries, agent.MCPScope{Worktree: e.deps.ProjectPath, ReadOnly: true})
 	states := make(map[string]agent.MCPServerStatus)
 	for _, status := range statuses {
 		states[status.Name] = status

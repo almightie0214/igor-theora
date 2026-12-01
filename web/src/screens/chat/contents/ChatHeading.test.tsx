@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../../app/language';
-import { deferred } from '../../chat-files/test-helpers';
 import { readFixture } from '../../workspace/test-harness';
 import { ConsoleDataProvider } from '../../../data';
 import { Header } from '../../../header/Header';
@@ -65,7 +64,7 @@ it('puts a Goal room\'s attention, draft reader and chat menu in the header bar,
   const trigger = banner().getByRole('button', { name: '대화 메뉴' });
 
   await user.click(trigger);
-  expect(items()).toEqual(['Goal g-one 확인', '설정', '압축', '초기화', '삭제']);
+  expect(items()).toEqual(['Goal g-one 확인', '압축', '초기화', '삭제']);
   const goalItem = screen.getByRole('menuitem', { name: 'Goal g-one 확인' });
   expect(goalItem.getAttribute('href')).toBe('/goal/g-one?project=A&source=B');
   await choose(goalItem);
@@ -88,75 +87,11 @@ it('titles a designing chat in the header bar without an avatar, names a new cha
   await user.click(banner().getByRole('button', { name: '대화 메뉴' }));
   expect(screen.getAllByText('긴 설계 대화 제목')).toHaveLength(2);
   expect(screen.queryByText(/누적 사용량/)).toBeNull();
-  expect(items()).toEqual(['설정', '압축', '초기화', '삭제']);
+  expect(items()).toEqual(['압축', '초기화', '삭제']);
 
   view.rerender(<ChatHeading drafts={[]} project="B" attention={false} blank />);
   expect(banner().getByRole('heading', { name: '새 Goal 대화', level: 1 })).toBeTruthy();
   expect(banner().queryByRole('button', { name: '대화 메뉴' })).toBeNull();
-});
-
-it('handles scope errors across SSE rerenders, prevents duplicate submission while busy, and restores focus to the trigger', async () => {
-  const user = userEvent.setup();
-  const calls: { path: string; body: unknown }[] = [];
-  const pending = deferred<Response>();
-  let attempt = 0;
-  const f = readFixture(async (path, init) => {
-    calls.push({ path: String(path), body: init.body ? JSON.parse(String(init.body)) : null });
-    attempt++;
-    if (attempt === 1) return Response.json({ error: 'invalid folder' }, { status: 400 });
-    return pending.promise;
-  });
-
-  const baseChat: ContentsChat = {
-    id: 7, project: 'B', title: '한 대화', mode: 'sandbox', folders: ['/old'],
-  };
-  const ui = (chat: ContentsChat) => <ChatHeading chat={chat} drafts={[]} project="B" attention={false} />;
-
-  const view = render(ui(baseChat), withBar(f));
-  const trigger = screen.getByRole('button', { name: '대화 메뉴' });
-  await user.click(trigger);
-  await choose(screen.getByRole('menuitem', { name: '설정' }));
-
-  const dialog = screen.getByRole('dialog', { name: '대화 설정' });
-  const modeTrigger = within(dialog).getByRole('button', { name: /모드/ });
-  await user.click(modeTrigger);
-  await user.click(screen.getByRole('option', { name: '자유 모드' }));
-
-  const folders = within(dialog).getByRole('textbox', { name: '작업 폴더 (한 줄에 하나)' }) as HTMLTextAreaElement;
-  await user.clear(folders);
-  await user.type(folders, '/first{enter}/second');
-  folders.setSelectionRange(1, 5);
-
-  // First submission fails with 400 and preserves input, selection, and error across SSE title update.
-  const save = within(dialog).getByRole('button', { name: '저장' });
-  await user.click(save);
-  expect(await within(dialog).findByRole('alert')).toHaveProperty('textContent', 'invalid folder');
-  view.rerender(ui({ ...baseChat, title: '갱신된 대화', mode: 'sandbox', folders: ['/reset-by-sse'] }));
-  expect(screen.getByRole('dialog', { name: '대화 설정' })).toBe(dialog);
-  expect(folders.value).toBe('/first\n/second');
-  expect(within(dialog).getByRole('alert').textContent).toBe('invalid folder');
-
-  // Second submission locks confirm & Escape while in flight and surfaces warnings on 200.
-  await user.click(save);
-  await waitFor(() => expect(calls).toHaveLength(2));
-  expect(calls[1]).toEqual({
-    path: '/design/scope?project=B',
-    body: { chat: 7, mode: 'unrestricted', folders: ['/first', '/second'] },
-  });
-  expect((within(dialog).getByRole('button', { name: '취소' }) as HTMLButtonElement).disabled).toBe(true);
-  await user.keyboard('{Escape}');
-  expect(screen.getByRole('dialog', { name: '대화 설정' })).toBeTruthy();
-
-  await act(async () => {
-    pending.resolve(Response.json({
-      chat: 7,
-      warnings: [{ folder: '/first', operation: 'label', error: 'access denied' }],
-    }));
-  });
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(document.activeElement).toBe(trigger);
-  expect(calls).toHaveLength(2);
-  expect(screen.getByRole('region', { name: '알림' }).textContent).toContain('/first (label): access denied');
 });
 
 it('runs compact directly, confirms reset and delete with navigation, and blocks delete when running or guarded by delete_reason', async () => {
@@ -313,7 +248,7 @@ it.each([
 it('restores focus to the chat menu trigger after modal inert cleanup with requestAnimationFrame held', async () => {
   const user = userEvent.setup();
   const f = readFixture(async () => Response.json({ chat: 7 }));
-  const chat: ContentsChat = { id: 7, project: 'B', title: '포커스 대화', mode: 'sandbox', folders: [] };
+  const chat: ContentsChat = { id: 7, project: 'B', title: '포커스 대화' };
   render(<ChatHeading chat={chat} drafts={[]} project="B" attention={false} />, withBar(f));
   const trigger = screen.getByRole('button', { name: '대화 메뉴' });
   const open = async (row: string) => { await user.click(trigger); await choose(screen.getByRole('menuitem', { name: row })); };
@@ -333,13 +268,13 @@ it('restores focus to the chat menu trigger after modal inert cleanup with reque
   };
   const press = (dialog: string, button: string) => () => user.click(within(screen.getByRole('dialog', { name: dialog })).getByRole('button', { name: button }));
 
-  // Scope: Escape, cancel, and confirm each restore focus immediately after modal inert cleanup.
-  await open('설정');
+  // Reset: Escape, cancel, and confirm restore focus after modal inert cleanup.
+  await open('초기화');
   await closeHeld(() => user.keyboard('{Escape}'));
-  await open('설정');
-  await closeHeld(press('대화 설정', '취소'));
-  await open('설정');
-  await closeHeld(press('대화 설정', '저장'));
+  await open('초기화');
+  await closeHeld(press('대화 초기화', '취소'));
+  await open('초기화');
+  await closeHeld(press('대화 초기화', '초기화'));
   // Reset: confirm restores focus immediately.
   await open('초기화');
   await closeHeld(press('대화 초기화', '초기화'));});

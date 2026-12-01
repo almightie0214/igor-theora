@@ -11,10 +11,7 @@ import (
 )
 
 // Visibility and owner-bound jobs are Windows only; Unix callers must stop the process group.
-func startProcess(_ context.Context, cmd *exec.Cmd, low, desktop, owned bool) (processGroup, error) {
-	if low {
-		return processGroup{}, fmt.Errorf("low integrity requires Windows")
-	}
+func startProcess(_ context.Context, cmd *exec.Cmd, desktop, owned bool) (processGroup, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	terminate := func() error {
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)

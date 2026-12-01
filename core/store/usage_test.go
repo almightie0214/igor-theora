@@ -100,7 +100,7 @@ func checkJudgeUsageByNulls(t *testing.T, s *Store, run int64, at time.Time) {
 func checkChatUsage(t *testing.T) {
 	s, path := newExecutionStore(t)
 	ctx, at := t.Context(), designAt()
-	chat, err := s.AddDesignChat(ctx, "sandbox", nil, at)
+	chat, err := s.AddDesignChat(ctx, at)
 	designError(t, err, nil)
 	rows, err := s.ChatUsage(ctx, chat)
 	designError(t, err, nil)

@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"encoding/json"
 	"path/filepath"
 	"reflect"
@@ -22,7 +21,6 @@ func checkContinuationFrame(t *testing.T) {
 	s.Role = "designer"
 	skillPath := filepath.Join(s.RoleContracts, s.Role, "skills", "inspect.md")
 	putSkillText(t, skillPath, skillFileText("inspect before", "body before"))
-	s.Assistant = &Assistant{ProjectDir: s.Worktree}
 	s.Prior = &Conversation{Items: []codex.Item{{Kind: "message", Role: "user", Text: "prior"}}, CharsPerToken: 4}
 	s.RoundMessage = "# Turn\nnext"
 	s.RoundImages = []codex.Image{{Data: []byte("new image")}}
@@ -73,7 +71,6 @@ func checkContinuationFrame(t *testing.T) {
 func checkChangedReads(t *testing.T) {
 	s, p := testSpec(t)
 	s.Role = "designer"
-	s.Assistant = &Assistant{ProjectDir: s.Worktree, Policy: AssistantPolicy{Folders: []string{s.Worktree}}}
 	var calls []codex.Item
 	for _, name := range []string{"changed", "stable", "back", "missing", "injection", "binary"} {
 		text := "A\n"
@@ -90,7 +87,7 @@ func checkChangedReads(t *testing.T) {
 		if name != "missing" {
 			putSkillText(t, path, text)
 		}
-		raw, err := json.Marshal(map[string]string{"path": path})
+		raw, err := json.Marshal(map[string]string{"path": name})
 		loopEqual(t, err, nil)
 		c := call("read_file", string(raw))
 		c.CallID = name
@@ -98,7 +95,7 @@ func checkChangedReads(t *testing.T) {
 	}
 	dir := filepath.Join(s.Worktree, "dir")
 	putSkillText(t, filepath.Join(dir, "old"), "old")
-	raw, err := json.Marshal(map[string]string{"path": dir})
+	raw, err := json.Marshal(map[string]string{"path": "dir"})
 	loopEqual(t, err, nil)
 	calls = append(calls, call("list_dir", string(raw)))
 	p.responses = []codex.Response{response(calls...), response(roleEnd("designer"))}
@@ -109,7 +106,7 @@ func checkChangedReads(t *testing.T) {
 	putSkillText(t, filepath.Join(s.Worktree, "changed"), "changed")
 	putSkillText(t, filepath.Join(s.Worktree, "back"), "A\n")
 	putSkillText(t, filepath.Join(dir, "new"), "new")
-	want := []string{filepath.Join(s.Worktree, "changed"), filepath.Join(s.Worktree, "back"), filepath.Join(s.Worktree, "missing"), dir}
+	want := []string{"changed", "back", "missing", "dir"}
 	loopEqual(t, ChangedReads(t.Context(), s, items), want)
 	// A call without its result and a search result are not inherited file contents.
 	gone := call("read_file", calls[0].Arguments)
@@ -126,28 +123,18 @@ func checkChangedReads(t *testing.T) {
 func checkChangedReadsRejectedTools(t *testing.T) {
 	s, _ := testSpec(t)
 	s.Role = "designer"
-	s.Assistant = &Assistant{ProjectDir: s.Worktree}
 	external := t.TempDir()
 	file := filepath.Join(external, "untrusted.txt")
 	putSkillText(t, file, "untrusted but ordinary content")
-	detected := 0
-	s.Detect = func(context.Context, string) (float64, error) {
-		detected++
-		return 0, nil
-	}
 	for _, entry := range []struct{ name, path string }{{"read_file", file}, {"list_dir", external}} {
 		t.Run(entry.name, func(t *testing.T) {
 			args, err := json.Marshal(map[string]string{"path": entry.path})
 			loopEqual(t, err, nil)
 			c := call(entry.name, string(args))
 			out := codex.Item{Kind: "function_call_output", CallID: c.CallID, Output: "prior contents"}
-			detected = 0
 			loopEqual(t, ChangedReads(t.Context(), s, []codex.Item{c, out}), []string{entry.path})
-			loopEqual(t, detected, 1)
 			out.Output = "unknown tool: " + entry.name
-			detected = 0
 			loopEqual(t, ChangedReads(t.Context(), s, []codex.Item{c, out}), []string(nil))
-			loopEqual(t, detected, 0)
 		})
 	}
 }

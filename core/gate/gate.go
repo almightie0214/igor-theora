@@ -37,7 +37,6 @@ type Options struct {
 	Changes         []FileChange // Default M/D entries when CommandOptions[i].Input is nil.
 	All             bool
 	TempDir         string // Directory for {changed-file} input files; empty uses os.MkdirTemp.
-	LowIntegrity    bool   // Windows Low token; other platforms reject execution.
 	Stdin           string
 	Observe         func(Progress)
 	CommandOptions  []CommandOptions // Indexed by commands.
@@ -314,7 +313,7 @@ func runCommandExec(ctx context.Context, dir string, argv []string, opts Options
 	}
 	// Bound pipe draining if a descendant keeps inherited output handles open.
 	cmd.WaitDelay = time.Second
-	group, err := startProcess(ctx, cmd, opts.LowIntegrity, false, false)
+	group, err := startProcess(ctx, cmd, false, false)
 	if err == nil {
 		err = cmd.Wait()
 		watch.close()
@@ -398,7 +397,7 @@ func StartPipe(ctx context.Context, dir string, argv []string, env []string, std
 
 func startBackground(ctx context.Context, cmd *exec.Cmd) (*Background, error) {
 	cmd.WaitDelay = time.Second
-	group, err := startProcess(ctx, cmd, false, false, true)
+	group, err := startProcess(ctx, cmd, false, true)
 	if err != nil {
 		return nil, fmt.Errorf("execute %q: %w", cmd.Args[0], err)
 	}
@@ -442,7 +441,7 @@ func StartDesktop(ctx context.Context, path string, args []string) (func() error
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.WaitDelay = time.Second
-	group, err := startProcess(ctx, cmd, false, true, true)
+	group, err := startProcess(ctx, cmd, true, true)
 	if err != nil {
 		return nil, fmt.Errorf("execute %q: %w", path, err)
 	}

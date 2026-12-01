@@ -24,7 +24,6 @@ func TestAgentLoop(t *testing.T) {
 		{"TerminalConversationCanStartNextRound", checkTerminalConversationCanStartNextRound},
 		{"IncompleteConversationDropsUnexecutedCalls", checkIncompleteConversationDropsUnexecutedCalls},
 		{"EventsRetainRawResponseAndSinkFailure", checkEventsRetainRawResponseAndSinkFailure},
-		{"assistant exposure", checkAssistantExposure},
 		{"delegate calls", checkDelegateCalls},
 		{"join notices", checkJoinNotices},
 		{"join errors", checkJoinErrors},

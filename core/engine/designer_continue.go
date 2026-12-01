@@ -15,7 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-const designRestartMessage = "# Restart\n엔진이 재시작돼 이 요청을 이어서 처리한다. 마지막 기록 뒤의 도구 호출은 실행되지 않았거나 실행됐지만 결과가 기록되지 않았을 수 있다. 파일 쓰기·명령·초안 저장은 현재 상태를 먼저 확인한 뒤 다시 할지 정하라. 같은 사용자 요청을 끝내고 reply로 답하라."
+const designRestartMessage = "# Restart\n엔진이 재시작돼 이 요청을 이어서 처리한다. 마지막 기록 뒤의 도구 호출은 실행되지 않았거나 실행됐지만 결과가 기록되지 않았을 수 있다. 새 대화·전달·초안 저장은 현재 상태를 먼저 확인한 뒤 다시 할지 정하라. 같은 사용자 요청을 끝내고 reply로 답하라."
 
 // A repeated delivery belongs to the earlier run that recorded it.
 func continuedNote(events []store.Event) int64 {
@@ -141,7 +141,7 @@ func designUncarried(turns []store.DesignTurn, carried []int64) []store.DesignTu
 
 func designReadNotice(ctx context.Context, spec agent.Spec) string {
 	changed := agent.ChangedReads(ctx, spec, spec.Prior.Items)
-	text := "\n검색·명령·웹·MCP 결과는 다시 확인하지 않았다."
+	text := "\n검색·웹·MCP 결과는 다시 확인하지 않았다."
 	if len(changed) > 0 {
 		text = "\n" + strings.Join(changed, "\n") + "\n전에 읽은 결과가 지금과 다르다. 이 경로는 근거로 쓰기 전에 다시 읽는다." + text
 	}
@@ -150,24 +150,20 @@ func designReadNotice(ctx context.Context, spec agent.Spec) string {
 
 type designContinuation struct {
 	conversation *agent.Conversation
-	tainted      bool
-	exposed      bool
 	chain        *designChain
 	target       codex.TargetAccount
 	cache        *agent.CacheBasis
 }
 
-// The latest actual request owns the conversation; every linked run keeps its exposure evidence, including calls removed by compaction.
+// The latest actual request owns the conversation across linked runs.
 func (e *Engine) designContinuation(ctx context.Context, id int64) (*designContinuation, error) {
 	prior := &designContinuation{}
-	var runs []int64
 	seen := make(map[int64]bool)
 	for id != 0 {
 		if seen[id] {
 			return nil, fmt.Errorf("design continuation cycle at run %d", id)
 		}
 		seen[id] = true
-		runs = append(runs, id)
 		events, err := e.deps.Store.Events(ctx, id)
 		if err != nil {
 			return nil, err
@@ -190,19 +186,7 @@ func (e *Engine) designContinuation(ctx context.Context, id int64) (*designConti
 				return nil, err
 			}
 		}
-		exposed, err := designCallsExposed(events)
-		if err != nil {
-			return nil, err
-		}
-		prior.exposed = prior.exposed || exposed
 		id = continuedNote(events)
-	}
-	tainted, err := e.deps.Store.AssistantExposedRuns(ctx, runs)
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range runs {
-		prior.tainted = prior.tainted || tainted[id]
 	}
 	if prior.conversation == nil {
 		return nil, nil
@@ -258,9 +242,7 @@ func (e *Engine) continueDesignChat(ctx context.Context, a *attemptState, turn s
 		return false, err
 	}
 	*spec = candidate
-	_, inputTainted := untrustedInput(current.RequestID)
-	prior.tainted = prior.tainted || chat.CheckpointTainted || inputTainted
-	return true, e.assistantContinuedTaint(ctx, a.runID, spec.Assistant, prior)
+	return true, nil
 }
 
 func designDeliveryAt(turns []store.DesignDelivery, id int64) store.DesignDelivery {
@@ -270,27 +252,6 @@ func designDeliveryAt(turns []store.DesignDelivery, id int64) store.DesignDelive
 		}
 	}
 	return store.DesignDelivery{}
-}
-
-func designCallsExposed(events []store.Event) (bool, error) {
-	for _, event := range events {
-		if event.Kind != agent.ToolCall {
-			continue
-		}
-		var call struct{ Name, Type string }
-		if err := json.Unmarshal([]byte(event.Payload), &call); err != nil {
-			return false, err
-		}
-		if call.Type == "cli_tool_call" {
-			return true, nil
-		}
-		switch call.Name {
-		case "reply", "save_draft", "update_card", "skill":
-		default:
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 func (e *Engine) restartDesignChat(ctx context.Context, a *attemptState, turn store.DesignTurn, spec *agent.Spec, chat store.DesignChat, turns []store.DesignDelivery) (bool, error) {
@@ -304,7 +265,7 @@ func (e *Engine) restartDesignChat(ctx context.Context, a *attemptState, turn st
 	chatTurns := designTurns(turns)
 	var message strings.Builder
 	message.WriteString(designRestartMessage + "\n\n## Base: " + e.designBase(ctx) + designReadNotice(ctx, *spec) + taskQuestionAnswers(chatTurns))
-	questionMaterial, err := e.restartGoalRoom(ctx, &message, chat.GoalID)
+	_, err := e.restartGoalRoom(ctx, &message, chat.GoalID)
 	if err != nil {
 		return false, err
 	}
@@ -312,14 +273,7 @@ func (e *Engine) restartDesignChat(ctx context.Context, a *attemptState, turn st
 	if err := e.writeNote(ctx, a.runID, map[string]any{"chat_chain": prior.chain}); err != nil {
 		return false, err
 	}
-	// The room block may also carry a question posted after the interrupted request.
-	prior.tainted = prior.tainted || chat.CheckpointTainted || questionMaterial
-	for _, row := range turns {
-		if row.Kind == "task_question" && slices.Contains(prior.chain.Turns, row.ID) {
-			prior.tainted = true
-		}
-	}
-	return true, e.assistantContinuedTaint(ctx, a.runID, spec.Assistant, prior)
+	return true, nil
 }
 
 func (e *Engine) designFresh(turn store.DesignTurn, run int64, reason string) {
@@ -369,8 +323,7 @@ func (e *Engine) designTurnPrior(ctx context.Context, chat store.DesignChat, tur
 	if basis.Expired(e.deps.Clock.Now()) {
 		return nil, "prior cache expired", nil
 	}
-	exposed, err := e.deps.Store.AssistantExposedRuns(ctx, []int64{previous.RunID})
-	return &designContinuation{conversation: conversation, chain: chain, target: target, cache: basis, tainted: exposed[previous.RunID]}, "", err
+	return &designContinuation{conversation: conversation, chain: chain, target: target, cache: basis}, "", nil
 }
 
 func (e *Engine) designBoundary(turn int64) func(context.Context) (bool, error) {

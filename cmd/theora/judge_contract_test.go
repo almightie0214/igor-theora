@@ -739,16 +739,8 @@ func caseGoogleJudge(t *testing.T) {
 }
 
 func checkGoogleJudgeUsage(t *testing.T, j liveJudge) {
-	ctx := contractContext(t)
-	project, s := projectStore(t)
-	clock := &usageWireClock{at: time.Now()}
-	clock.end, _ = contractDeadline(t)
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/model" {
-			fmt.Fprint(w, usageWireFrame("codex", `{"input_tokens":1,"output_tokens":1}`, "reply", `{"text":"answer"}`, ""))
-			return
-		}
 		calls.Add(1)
 		if r.URL.Path != "/v1beta/decisions" || r.Header.Get("x-goog-api-key") != "new-google-secret" {
 			t.Error("wrong live Google request")
@@ -757,52 +749,10 @@ func checkGoogleJudgeUsage(t *testing.T, j liveJudge) {
 	}))
 	defer server.Close()
 	j.http = judgeTestHTTP(server.URL)
-	roles := filepath.Join(project, ".theora", "roles")
-	writeTestFile(t, filepath.Join(roles, "AGENTS.md"), "Common harness instructions.")
-	writeTestFile(t, filepath.Join(roles, "designer", "agent.md"), strings.Repeat("Read memory then reply. ", 200))
-	writeTestFile(t, filepath.Join(roles, "designer", "tools.md"), "Use reply to finish.")
-	memory := filepath.Join(project, ".theora", "assistant", "memory")
-	writeTestFile(t, filepath.Join(memory, "MEMORY.md"), "- [Topic](topic.md) — description\n")
-	writeTestFile(t, filepath.Join(memory, "topic.md"), "topic body")
-	wake := make(chan struct{}, 32)
-	cfg := config.Default(project, roles)
-	role := engine.Role{Provider: "codex", Model: "test", ContextTokens: 200000}
-	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles, HarnessContract: filepath.Join(roles, "AGENTS.md"),
-		Git: chatWriteGit{dir: project}, Provider: usageWireProvider(t, "codex", server.URL, clock), Judge: j,
-		Clock: clock, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role},
-		Revision: func() string { return "" }, Logger: quietLogger(), AfterWake: func() { wake <- struct{}{} },
-	})
-	defer e.Leave(ctx)
-	chat, _, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "Read topic then answer", Model: `{"provider":"codex","model":"test","context_tokens":200000}`, ScopeMode: "sandbox"}, clock.Now())
+	scores, usage, err := j.Nouls(t.Context(), "rank relevant repository evidence", []codex.JudgeQuestion{{ID: "q0", Instructions: "relevant?"}})
 	designOK(t, err)
-	designOK(t, e.Tick(ctx))
-	for {
-		select {
-		case <-wake:
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
-		_, turns, err := s.DesignChat(ctx, chat)
-		designOK(t, err)
-		if len(turns) == 1 && turns[0].Complete() {
-			if turns[0].Answer != "answer" {
-				events, _ := s.Events(ctx, turns[0].RunID)
-				t.Fatal("chat failed", turns[0], events)
-			}
-			break
-		}
-	}
-	designOK(t, e.Leave(ctx))
-	if calls.Load() != 1 {
-		t.Fatal("Google request count", calls.Load())
-	}
-	db := compareDB(t, project)
-	var provider, model string
-	var input int
-	var output, cost any
-	designOK(t, db.QueryRowContext(ctx, "SELECT provider,model,input,output,estimated_usd FROM usage WHERE kind='judge'").Scan(&provider, &model, &input, &output, &cost))
-	if provider != "google" || model != "gemini-decision-1" || input != 17 || output != nil || cost != nil {
-		t.Fatal("Google usage mismatch", provider, model, input, output, cost)
+	if calls.Load() != 1 || scores["q0"] != 0.9 || len(usage) != 1 || usage[0].Usage.Input != 17 || !usage[0].Usage.Known.Input || usage[0].Usage.Known.Output {
+		t.Fatal("Google usage mismatch", calls.Load(), scores, usage)
 	}
 }
 

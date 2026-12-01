@@ -21,13 +21,13 @@ func TestConsoleDesignDefaultReads(t *testing.T) {
 	testHome(t)
 	for _, shown := range []bool{false, true} {
 		t.Run(fmt.Sprint("shown=", shown), func(t *testing.T) {
-			_, s, _, h := assistantConsole(t)
+			_, s, _, h := designConsole(t)
 			path := settingsFileIn("theora.json")
 			names := `[]`
 			if shown {
 				names = `["codex:catalog-only"]`
 			}
-			writeTestFile(t, path, `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"reviewer":{"provider":"codex","model":"catalog-only","effort":"high"}},"models":{"shown":`+names+`,"capabilities":{"codex:catalog-only":{"context_tokens":1234}}}}`)
+			writeTestFile(t, path, `{"roles":{"reviewer":{"provider":"codex","model":"catalog-only","effort":"high"}},"models":{"shown":`+names+`,"capabilities":{"codex:catalog-only":{"context_tokens":1234}}}}`)
 			ctx := context.Background()
 			chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "saved question"}, time.Now())
 			designOK(t, err)
@@ -60,7 +60,7 @@ func TestConsoleDesignDefaultReads(t *testing.T) {
 	}
 }
 
-const designRoomConfig = `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":[{"provider":"codex","model":"first","effort":"high"},{"provider":"codex","model":"other","effort":"high"}]},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`
+const designRoomConfig = `{"roles":{"implementer":{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},"reviewer":[{"provider":"codex","model":"first","effort":"high"},{"provider":"codex","model":"other","effort":"high"}]},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`
 
 const designSecondPick = `{"provider":"codex","model":"second","effort":"low","service_tier":"priority"}`
 const designFirstPick = `{"provider":"codex","model":"first","effort":"high"}`
@@ -69,14 +69,14 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 	testHome(t)
 	t.Run("last pick", checkDesignLastPick)
 	t.Run("reviewer start", checkDesignReviewerStart)
-	dir, s, c, h := assistantConsole(t)
+	dir, s, c, h := designConsole(t)
 	path := settingsFileIn("theora.json")
 	writeTestFile(t, path, designRoomConfig)
 	c.models = func(context.Context, string, string) (consoleModelList, error) {
 		t.Error("room selection queried provider")
 		return consoleModelList{}, nil
 	}
-	empty, err := s.AddDesignChat(context.Background(), "sandbox", nil, time.Now())
+	empty, err := s.AddDesignChat(context.Background(), time.Now())
 	designOK(t, err)
 	initial := designRead(t, h, fmt.Sprintf("/api/design/%d", empty))["chat"].(map[string]any)["model"].(map[string]any)
 	if initial["model"] != "first" || initial["fallback"] != nil || initial["context_tokens"] != float64(1234) {
@@ -126,7 +126,7 @@ func checkDesignReviewerStart(t *testing.T) {
 	testHome(t)
 	for _, saved := range []string{"missing", "invalid"} {
 		t.Run(saved, func(t *testing.T) {
-			_, s, _, h := assistantConsole(t)
+			_, s, _, h := designConsole(t)
 			shown := `[]`
 			if saved == "invalid" {
 				shown = `["codex:second"]`
@@ -189,11 +189,11 @@ func checkDesignReviewerLimits(t *testing.T, h http.Handler, initial map[string]
 
 func checkDesignLastPick(t *testing.T) {
 	testHome(t)
-	dir, s, c, h := assistantConsole(t)
+	dir, s, c, h := designConsole(t)
 	path := settingsPath()
 	writeTestFile(t, path, designRoomConfig)
 	ctx := context.Background()
-	empty, err := s.AddDesignChat(ctx, "sandbox", nil, c.now())
+	empty, err := s.AddDesignChat(ctx, c.now())
 	designOK(t, err)
 	address := fmt.Sprintf("/api/design/%d", empty)
 	file := settingsFileIn("design-model.json")
@@ -219,7 +219,7 @@ func checkDesignLastPick(t *testing.T) {
 	}
 	checkDesignPick(t, designRead(t, h, "/api/settings")["design_model"], "second")
 	checkDesignPick(t, designRead(t, designFresh(dir, s), address)["chat"].(map[string]any)["model"], "second")
-	telegram, err := s.AddDesignChat(ctx, "sandbox", nil, c.now())
+	telegram, err := s.AddDesignChat(ctx, c.now())
 	designOK(t, err)
 	raw, code, err := c.designInputModel(ctx, nil, s, telegram)
 	if err != nil || code != 200 {
@@ -301,7 +301,7 @@ func checkDesignPickFallbacks(t *testing.T, dir string, s *store.Store, h http.H
 }
 
 func checkDesignPickShared(t *testing.T, dir string, h http.Handler) {
-	other, _, _, otherHTTP := assistantConsole(t)
+	other, _, _, otherHTTP := designConsole(t)
 	data, err := json.Marshal(map[string]any{"project": map[string]any{}})
 	designOK(t, err)
 	writeTestFile(t, projectConfigPath(other), string(data))

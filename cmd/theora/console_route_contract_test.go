@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -23,7 +22,6 @@ func TestConsoleRouteContract(t *testing.T) {
 	t.Run("write declaration policies", checkRouteWritePolicies)
 	t.Run("prepared form", checkRoutePreparedForm)
 	t.Run("prepared large JSON", checkRoutePreparedJSON)
-	t.Run("prepared binary and special bodies", checkRouteWriteBodies)
 	t.Run("catalog conflicts", checkRouteConflicts)
 	t.Run("dynamic addresses", checkRouteAddresses)
 	t.Run("usage representations", checkRouteUsage)
@@ -38,7 +36,7 @@ func checkRemovedInfrastructureRoutes(t *testing.T) {
 	testHome(t)
 	project, s := projectStore(t)
 	h := uiHandler(s, project, "127.0.0.1:1234", "")
-	for _, path := range []string{"/api/push", "/push-worker.js", "/settings/push/subscribe", "/settings/push/unsubscribe", "/settings/push/test", "/provider/portal", "/provider/cli/add", "/provider/cli/adopt", "/provider/cli/cancel"} {
+	for _, path := range []string{"/api/assistant/avatar", "/api/assistant", "/assistant/approve", "/assistant/deny", "/design/decide", "/design/undo", "/design/scope", "/settings/assistant", "/settings/assistant/avatar", "/settings/assistant/rule", "/api/project/folders", "/project/folder", "/api/push", "/push-worker.js", "/settings/push/subscribe", "/settings/push/unsubscribe", "/settings/push/test", "/provider/portal", "/provider/cli/add", "/provider/cli/adopt", "/provider/cli/cancel"} {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
 			r := httptest.NewRequest(method, "http://localhost:1234"+path, strings.NewReader(`{}`))
 			r.Header.Set("Content-Type", "application/json")
@@ -270,7 +268,7 @@ func checkRouteSensitiveReads(t *testing.T) {
 	testHome(t)
 	project, s := projectStore(t)
 	h := uiHandler(s, project, "127.0.0.1:1234", "")
-	for _, path := range []string{"/api/assistant/avatar", "/api/design", "/api/design/1", "/api/design/stream/1", "/api/mcp", "/api/settings/models"} {
+	for _, path := range []string{"/api/design", "/api/design/1", "/api/design/stream/1", "/api/mcp", "/api/settings/models"} {
 		for _, site := range []string{"same-site", "cross-site"} {
 			r := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 			r.Header.Set("Sec-Fetch-Site", site)
@@ -603,42 +601,4 @@ func checkRoutePreparedJSON(t *testing.T) {
 	if out.Code != 200 || len(turns) != 2 || turns[1].Text != "second" || wakes != 2 {
 		t.Fatal(out.Code, out.Body, turns, wakes)
 	}
-}
-
-func checkRouteWriteBodies(t *testing.T) {
-	testHome(t)
-	project, s, c, _ := writeConsole(t)
-	target := consoleTarget{Path: project, Store: s, Home: project}
-	wakes := 0
-	c.wakeEngine = func(string, string) { wakes++ }
-	c.labelLow = func(string) error { return nil }
-	c.unlabelLow = func(string) error { return nil }
-	png := designImage(t)
-	data := append(png, make([]byte, 1024*1024-len(png))...)
-	out := runDeclaredWrite(t, c, target, "/settings/assistant/avatar", "image/png", string(data))
-	file := filepath.Join(project, ".theora", "data", "assistant-avatar")
-	saved, err := os.ReadFile(file)
-	designOK(t, err)
-	if out.Code != 200 || !bytes.Equal(data, saved) {
-		t.Fatal(out.Code, out.Body, len(saved))
-	}
-	out = runDeclaredWrite(t, c, target, "/settings/assistant/avatar", "image/png", string(data)+"x")
-	after, err := os.ReadFile(file)
-	designOK(t, err)
-	if out.Code != 400 || !bytes.Equal(after, saved) {
-		t.Fatal("oversize avatar changed file", out.Code)
-	}
-	out = runDeclaredWrite(t, c, target, "/settings/language", "application/json", strings.Repeat(" ", 64*1024)+`{"language":"en"}`)
-	if out.Code != 400 || wakes != 0 {
-		t.Fatal(out.Code, out.Body, wakes)
-	}
-	before, err := s.ExecutionControl(contractContext(t))
-	designOK(t, err)
-	out = runDeclaredWrite(t, c, target, "/execution", "application/json", `{"project":"p","scope":"project","action":"start","target":"","expected_generation":0,"expected_generation":0}`)
-	afterControl, err := s.ExecutionControl(contractContext(t))
-	designOK(t, err)
-	if out.Code != 400 || !strings.Contains(out.Body.String(), "duplicate execution field") || before != afterControl {
-		t.Fatal(out.Code, out.Body, before, afterControl)
-	}
-
 }

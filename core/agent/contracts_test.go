@@ -3,9 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -71,61 +69,4 @@ func checkRunPath(t *testing.T) {
 			}
 		})
 	}
-}
-
-func checkAssistantGitHubRules(t *testing.T) {
-	policy := assistantDefaultPolicy(t)
-	for _, tc := range []struct {
-		command, want string
-	}{
-		{"gh pr list --json number", "allow"},
-		{"gh run view 1 --log", "allow"},
-		{"gh secret list", "allow"},
-		{"gh issue comment 1 -b x", "allow"},
-		{"gh pr create --title t --body-file f", "allow"},
-		{"gh pr close 1 --delete-branch", "allow"},
-		{"gh workflow run ci", "allow"},
-		{"gh pr merge 1 --admin", "review"},
-		{"gh repo clone o/r", "review"},
-		{"gh pr co 1", "review"},
-		{"gh repo clone o/r d -- --config=core.sshCommand=x", "review"},
-		{"gh api -X DELETE repos/o/r", "review"},
-		{"gh config get oauth_token", "review"},
-		{"gh auth status --show-token", "review"},
-		{"gh issue delete 1", "review"},
-		{"gh issue -R o/r delete 1", "review"},
-	} {
-		for _, outside := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/outside=%t", tc.command, outside), func(t *testing.T) {
-				action := AssistantAction{Kind: "run", Argv: strings.Fields(tc.command), Outside: outside}
-				loopEqual(t, Decide(policy, action), tc.want)
-			})
-		}
-	}
-	l := &loop{spec: Spec{Assistant: &Assistant{Policy: policy}}, tainted: true}
-	action := AssistantAction{Kind: "run", Argv: []string{"gh", "issue", "comment", "1", "-b", "x"}}
-	loopEqual(t, l.assistantDecision(action), "review")
-}
-
-// Mirrors config.DefaultAssistant's gh rules; agent cannot import config.
-func assistantDefaultPolicy(t *testing.T) AssistantPolicy {
-	var policy AssistantPolicy
-	for _, command := range []string{
-		"gh status",
-		"gh issue list", "gh issue view", "gh issue status",
-		"gh pr list", "gh pr view", "gh pr status", "gh pr diff", "gh pr checks",
-		"gh run list", "gh run view", "gh run watch",
-		"gh workflow list", "gh workflow view",
-		"gh search issues", "gh search prs", "gh search repos", "gh search code", "gh search commits",
-		"gh repo view", "gh repo list", "gh release list", "gh release view",
-		"gh label list", "gh extension list", "gh secret list", "gh variable list",
-		"gh issue create", "gh issue comment", "gh issue edit", "gh issue close", "gh issue reopen",
-		"gh pr create", "gh pr comment", "gh pr edit", "gh pr close", "gh pr reopen",
-		"gh pr review", "gh pr ready", "gh run rerun", "gh run cancel", "gh workflow run",
-	} {
-		for _, outside := range []bool{false, true} {
-			policy.Rules = append(policy.Rules, AssistantRule{Kind: "run", Target: strings.Fields(command), Outside: outside, Action: "allow"})
-		}
-	}
-	return policy
 }

@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { applyLanguage } from '../../app/language';
 import { followInternalLink } from '../../app/navigation';
-import { deferred } from '../../data/test-helpers';
 import { readFixture, ready } from '../workspace/test-harness';
 import { HeaderBarSlot, HeaderToolsProvider } from '../../header/HeaderTools';
 import { ChatPane } from './ChatPane';
@@ -45,7 +44,6 @@ it('keeps reply candidate identity/copy/focus across detail and SSE updates, sep
   const detail = { chat: { id: 7, project: 'B', title: 'Room' }, drafts: [],
     turns: [{
       id: 70, run_id: 700, delivery: 'running', created_at: '2026-01-01T00:00:00Z',
-      asks: [{ run: 700, status: 'allow', request: { seq: 1, kind: 'write' as const, tool: 'edit_file', path: 'notes.md', bytes: 10 } }],
     }] };
   const view = (read: ChatRead = ready(detail), active = true) => <><ChatStreamContext value={create}>
     <ChatPane target={{ kind: 'chat', chat: 7, project: 'B' }} chat={detail.chat} detail={read} active={active} attention={false} />
@@ -63,7 +61,6 @@ it('keeps reply candidate identity/copy/focus across detail and SSE updates, sep
   expect(document.activeElement).toBe(copy); expect(screen.getByRole('button', { name: /생각 중/ }).textContent).toContain('commentary only');
   await user.click(copy); expect(await navigator.clipboard.readText()).toBe('  first\n  next ');
   expect(provisional.textContent).not.toContain('commentary only');
-  expect(screen.getByText(/notes\.md/).compareDocumentPosition(provisional) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const progressHead = screen.getByRole('button', { name: /생각 중/ });
   await user.click(progressHead); expect(progressHead.getAttribute('aria-expanded')).toBe('true');
   const input = screen.getByRole('textbox') as HTMLTextAreaElement;
@@ -109,51 +106,13 @@ it('uses graph Task rows for completion and source inbox failure choices without
   expect(f.requests.calls.filter(call => call.path !== '/api/settings')).toHaveLength(0);
 });
 
-it('displays assistant profile photo and name per answer from /api/settings with no extra request and no chat pane heading', async () => {
-  window.innerWidth = 1200;
-  const settingsCalls: string[] = [];
-  let nextSettings: ReturnType<typeof deferred<Response>> | null = null;
-  const f = readFixture(async path => {
-    if (path === '/api/settings') {
-      settingsCalls.push(path);
-      if (nextSettings) return nextSettings.promise;
-      return Response.json({ roles: {}, models: {}, assistant: { name: '나래', avatar: 'v7' } });
-    }
-    return Response.json({});
-  });
-  const detail = {
-    chat: { id: 7, project: 'B', title: '프로필 대화' },
-    drafts: [],
-    turns: [
-      { id: 1, text: '첫 질문', answer: '첫 답', delivery: 'done', created_at: '2026-10-17T01:00:00Z', answered_at: '2026-10-17T01:00:05Z' },
-      { id: 2, text: '둘째 질문', answer: '둘째 답', delivery: 'done', created_at: '2026-10-17T01:01:00Z', answered_at: '2026-10-17T01:01:05Z' },
-    ],
-  };
-  const mounted = render(<ChatPane target={{ kind: 'chat', chat: 7, project: 'B' }} chat={detail.chat} detail={ready(detail)} active attention={false} />, { wrapper: f.Wrapper });
-
-  const answer = (id: number) => document.querySelector(`[data-message="${id}:answer"]`) as HTMLElement;
-  await waitFor(() => expect(within(answer(1)).getByText('나래')).toBeTruthy());
-  expect(screen.queryByRole('banner')).toBeNull();
-  expect(within(screen.getByRole('region', { name: 'Goal 대화' })).queryByRole('heading')).toBeNull();
-
-  for (const id of [1, 2]) {
-    const avatars = within(answer(id)).getAllByRole('img', { name: '나래' });
-    expect(avatars).toHaveLength(1);
-    expect(avatars[0].querySelector('img')?.getAttribute('src')).toBe('/api/assistant/avatar?v=v7');
-    expect(within(answer(id)).getByText('나래')).toBeTruthy();
-  }
-  expect(settingsCalls).toHaveLength(1);
-
-  // Switching conversations retains the last confirmed assistant profile until the fresh response arrives.
-  nextSettings = deferred<Response>();
-  const other = { ...detail, chat: { id: 8, project: 'B', title: '다른 대화' } };
-  mounted.rerender(<ChatPane target={{ kind: 'chat', chat: 8, project: 'B' }} chat={other.chat} detail={ready(other)} active attention={false} />);
-  await waitFor(() => expect(settingsCalls).toHaveLength(2));
-  expect(within(answer(1)).getByText('나래')).toBeTruthy();
-
-  await act(async () => nextSettings!.resolve(Response.json({ roles: {}, models: {}, assistant: { name: '다온', avatar: 'v8' } })));
-  await waitFor(() => expect(within(answer(1)).getByText('다온')).toBeTruthy());
-  expect(within(answer(1)).getByRole('img', { name: '다온' }).querySelector('img')?.getAttribute('src')).toBe('/api/assistant/avatar?v=v8');
+it('renders designer answers without a PC profile or avatar', async () => {
+  const f = readFixture(async () => Response.json({ roles: {}, models: {} }));
+  const detail = { chat: { id: 7, project: 'B', title: 'Goal 대화' }, drafts: [],
+    turns: [{ id: 1, text: '질문', answer: '설계 답변', delivery: 'done' }] };
+  render(<ChatPane target={{ kind: 'chat', chat: 7, project: 'B' }} chat={detail.chat} detail={ready(detail)} active attention={false} />, { wrapper: f.Wrapper });
+  expect(await screen.findByText('설계 답변')).toBeTruthy();
+  expect(document.querySelector('.astryx-avatar')).toBeNull();
 });
 
 it('resolves theora:// project and Goal links across answer inline contexts and draft reader via shell context', async () => {

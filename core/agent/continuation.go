@@ -111,21 +111,6 @@ func (l *loop) readAgain(ctx context.Context, call codex.Item, args toolArgument
 	if ctx.Err() != nil {
 		return "", true
 	}
-	if l.spec.Assistant != nil {
-		a := *l.spec.Assistant
-		if err := prepareAssistant(&a); err != nil {
-			return "", true
-		}
-		l.spec.Assistant = &a
-	}
-	if l.spec.Role != "designer" {
-		out, denied, stats := executeTextTool(ctx, l.spec, call, nil)
-		return clipOutput(strings.ToValidUTF8(out, "\uFFFD"), toolOutputLimit), denied || stats.failed > 0
-	}
-	l.trustedRead = false
-	out, err := l.assistantFileTool(ctx, args, call)
-	if err == nil {
-		out, err = l.assistantOutput(ctx, call, out)
-	}
-	return clipOutput(strings.ToValidUTF8(out, "\uFFFD"), toolOutputLimit), err != nil
+	out, denied, stats := executeTextTool(ctx, l.spec, call, nil)
+	return clipOutput(strings.ToValidUTF8(out, "\uFFFD"), toolOutputLimit), denied || stats.failed > 0
 }

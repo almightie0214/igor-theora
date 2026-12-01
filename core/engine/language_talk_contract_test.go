@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -29,8 +28,6 @@ func TestLanguageTalk(t *testing.T) {
 	t.Run("compact notice", languageTalkCompact)
 	t.Run("registration", languageTalkRegistration)
 	t.Run("stalled design review", languageTalkStalledReview)
-	t.Run("approval denied", func(t *testing.T) { languageTalkApproval(t, false) })
-	t.Run("approval closed", func(t *testing.T) { languageTalkApproval(t, true) })
 	t.Run("MCP omission", languageTalkMCP)
 	t.Run("English stop", languageTalkStop)
 	designOK(t, lang.Save(home, "ko"))
@@ -185,86 +182,6 @@ func bubbleLanguageTalkStalledReview(t *testing.T) {
 	}
 }
 
-func languageTalkApproval(t *testing.T, closed bool) {
-	synctest.Test(t, func(t *testing.T) { bubbleLanguageTalkApproval(t, closed) })
-}
-
-func bubbleLanguageTalkApproval(t *testing.T, closed bool) {
-	f, chat := newAssistantFixture(t)
-	f.writeSettings(`{"assistant":{"mode":"sandbox","folders":[],"rules":[{"kind":"run","target":["theora","status"],"outside":true,"action":"ask"}],"detect_threshold":0.8}}`)
-	clock := chatAskClock{testClock: f.clock, entered: make(chan struct{}), release: make(chan struct{})}
-	f.e.deps.Clock = clock
-	f.e.deps.Judge = &testJudge{run: func(_ context.Context, questions []codex.JudgeQuestion) (map[string]float64, error) {
-		scores := make(map[string]float64, len(questions))
-		for _, question := range questions {
-			scores[question.ID] = .1
-			if question.ID == "destructive" {
-				scores[question.ID] = .9
-			}
-		}
-		return scores, nil
-	}}
-	path := filepath.Join(f.dir, "action.txt")
-	turn := queueAssistant(t, f, chat, "show status")
-	output := make(chan string, 1)
-	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			if closed {
-				return response(toolCall("write_file", map[string]any{"path": path, "content": "not written"})), nil
-			}
-			return response(toolCall("run", map[string]any{"argv": []string{"theora", "status"}, "outside": true})), nil
-		}
-		for _, item := range req.Items {
-			if item.Kind == "function_call_output" {
-				output <- item.Output
-			}
-		}
-		return response(toolCall("reply", map[string]any{"text": "not executed"})), nil
-	})
-	designOK(t, f.e.startDesigner(f.ctx))
-	awaitSignal(t, f.waitCtx, clock.entered)
-	asks, err := pendingAssistantAsks(f)
-	designOK(t, err)
-	if len(asks) != 1 {
-		t.Fatal(asks)
-	}
-	want := "user denied approval"
-	if closed {
-		f.write("action.txt", "changed while waiting")
-		want = "target changed or the request was interrupted"
-	} else {
-		_, err = f.db.DecideAssistantAsk(f.ctx, asks[0].RunID, asks[0].Seq, "deny", "human", f.clock.Now())
-		designOK(t, err)
-	}
-	close(clock.release)
-	finishDesigner(t, f)
-	text := awaitSignal(t, f.waitCtx, output)
-	talkEnglish(t, text)
-	requireText(t, text, "tool_denied:", want)
-	row := readDesignTurn(t, f, turn)
-	events, err := f.db.Events(f.ctx, row.RunID)
-	designOK(t, err)
-	found := false
-	for _, event := range events {
-		if event.Kind != agent.ToolResult {
-			continue
-		}
-		var value struct {
-			CallID string `json:"call_id"`
-			Output string
-		}
-		designOK(t, json.Unmarshal([]byte(event.Payload), &value))
-		if value.CallID == "run" || value.CallID == "write_file" {
-			found = true
-			talkEnglish(t, value.Output)
-			requireText(t, value.Output, want)
-		}
-	}
-	if !found || row.Answer != "not executed" || row.Error != "" {
-		t.Fatal("missing logged failure or final answer", row)
-	}
-}
-
 func languageTalkMCP(t *testing.T) { synctest.Test(t, bubbleLanguageTalkMCP) }
 
 func bubbleLanguageTalkMCP(t *testing.T) {
@@ -301,7 +218,7 @@ func bubbleLanguageTalkMCP(t *testing.T) {
 		}
 	}))
 	ctx := testContext(t)
-	session, states := agent.OpenMCP(ctx, []agent.MCPServer{{Name: "fixture", URL: server.URL, Transport: network.client(t).Transport}}, agent.MCPScope{Approval: true})
+	session, states := agent.OpenMCP(ctx, []agent.MCPServer{{Name: "fixture", URL: server.URL, Transport: network.client(t).Transport}}, agent.MCPScope{ReadOnly: true})
 	defer func() { designOK(t, session.Close()) }()
 	if len(states) != 1 || states[0].State != "connected" {
 		t.Fatal(states)

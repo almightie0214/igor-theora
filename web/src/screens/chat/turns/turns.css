@@ -141,8 +141,7 @@
 }
 
 .turn-responses { display: grid; grid-template-columns: minmax(0, 1fr); }
-.turn-responses > .chat-choice,
-.turn-responses > .assistant-approval {
+.turn-responses > .chat-choice {
   grid-column: 1 / -1;
   width: min(100%, var(--compose-width, 100%));
   margin-inline: auto;

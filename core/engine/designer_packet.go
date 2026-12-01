@@ -44,16 +44,8 @@ func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.Desi
 		return "", nil, err
 	}
 	chatTurns := designTurns(turns)
-	state, err := e.memoryState(ctx, turn, chatTurns)
-	if err != nil {
-		return "", nil, err
-	}
-	memory, err := e.pickMemory(ctx, runID, spec.Assistant.MemoryDir, state, !continuing)
-	if err != nil {
-		return "", nil, err
-	}
 	var out strings.Builder
-	history := assistantContextTurns(chatTurns, turn.ID)
+	history := designContextTurns(chatTurns, turn.ID)
 	files = designHistoryFiles(files, history, turn.ID)
 	heading := "#"
 	var prior []codex.Item
@@ -69,16 +61,9 @@ func (e *Engine) designMessage(ctx context.Context, runID int64, turn store.Desi
 	if err := e.designLiveDrafts(ctx, &out, drafts, heading, prior); err != nil {
 		return "", nil, err
 	}
-	questionMaterial, err := e.designGoals(ctx, &out, heading, chat.GoalID)
+	_, err = e.designGoals(ctx, &out, heading, chat.GoalID)
 	if err != nil {
 		return "", nil, err
-	}
-	if err := e.applyTaskQuestionTaint(ctx, runID, spec.Assistant, history, questionMaterial); err != nil {
-		return "", nil, err
-	}
-	if !continuing || memory != "" {
-		out.WriteString("\n" + heading + " Memory\n")
-		out.WriteString(memory)
 	}
 	if !continuing {
 		out.WriteString("\n# Turn\n")
@@ -109,7 +94,7 @@ func writeDesignContext(out *strings.Builder, chat store.DesignChat, history []s
 		history = designUncarried(history, chain.Turns)
 		if len(history) > 0 {
 			out.WriteString("\n## 그 사이 대화\n")
-			out.WriteString(assistantConversation(history, current, name))
+			out.WriteString(designChatConversation(history, current, name))
 		}
 	} else {
 		fmt.Fprintf(out, "# Chat\n%d — %s\n", chat.ID, chat.Title)
@@ -119,7 +104,7 @@ func writeDesignContext(out *strings.Builder, chat store.DesignChat, history []s
 		chain.Checkpoint = designCheckpointHash(chat.Checkpoint)
 		chain.ContextVersion = chat.ContextVersion
 		out.WriteString("\n# Conversation\n")
-		out.WriteString(assistantConversation(history, current, name))
+		out.WriteString(designChatConversation(history, current, name))
 	}
 	for _, row := range history {
 		chain.Turns = append(chain.Turns, row.ID)
@@ -129,24 +114,20 @@ func writeDesignContext(out *strings.Builder, chat store.DesignChat, history []s
 }
 
 func (e *Engine) writeDesignMessage(ctx context.Context, out *strings.Builder, chat store.DesignChat, turn store.DesignTurn, spec agent.Spec, name string, continuing bool) error {
-	folders := "없음"
-	if len(chat.Folders) > 0 {
-		folders = strings.Join(chat.Folders, ", ")
-	}
 	base := e.designBase(ctx)
 	if continuing {
 		base += designReadNotice(ctx, spec)
 	}
-	message, err := e.assistantRequest(ctx, turn)
+	message, err := e.designRequest(ctx, turn)
 	if err != nil {
 		return err
 	}
-	writeDesignTurn(out, e.deps.Clock.Now(), name, chat.Mode, folders, spec.Assistant.MemoryDir, e.deps.ProjectPath, message, base)
+	writeDesignTurn(out, e.deps.Clock.Now(), name, e.deps.ProjectPath, message, base)
 	return nil
 }
 
-func writeDesignTurn(out *strings.Builder, now time.Time, name, mode, folders, memory, project, text, base string) {
-	fmt.Fprintf(out, "네 이름: %s\n지금: %s\n모드: %s\n지정 폴더: %s\n메모리 폴더: %s\n프로젝트 경로: %s\n## Base: %s\n\n## Message\n%s\n", name, now.Format(time.RFC3339), mode, folders, memory, project, base, text)
+func writeDesignTurn(out *strings.Builder, now time.Time, name, project, text, base string) {
+	fmt.Fprintf(out, "네 이름: %s\n지금: %s\n프로젝트 경로: %s\n## Base: %s\n\n## Message\n%s\n", name, now.Format(time.RFC3339), project, base, text)
 }
 
 // A read failure is written into the packet and never blocks the turn.
@@ -183,13 +164,14 @@ func designPriorContains(prior []codex.Item, block string) bool {
 func designShownGoalCards(prior []codex.Item) []string {
 	calls := make(map[string]bool)
 	for _, item := range prior {
-		if item.Kind != "function_call" || item.Name != "run" || item.CallID == "" {
+		if item.Kind != "function_call" || item.Name != "goal_show" || item.CallID == "" {
 			continue
 		}
 		var args struct {
-			Argv []string `json:"argv"`
+			Goal   string `json:"goal"`
+			Design bool   `json:"design"`
 		}
-		if json.Unmarshal([]byte(item.Arguments), &args) == nil && len(args.Argv) == 4 && args.Argv[0] == "theora" && args.Argv[1] == "goal" && args.Argv[2] == "show" {
+		if json.Unmarshal([]byte(item.Arguments), &args) == nil && args.Goal != "" && !args.Design {
 			calls[item.CallID] = true
 		}
 	}
@@ -378,7 +360,6 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 	if err := e.bindTaskAnswer(ctx, &spec, turn, a.runID); err != nil {
 		return spec, err
 	}
-	spec.Detect = func(ctx context.Context, text string) (float64, error) { return e.detectAssistant(ctx, a.runID, text) }
 	if err := e.designChatContext(ctx, a, turn, &spec); err != nil {
 		return spec, err
 	}

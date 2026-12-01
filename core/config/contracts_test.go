@@ -112,14 +112,14 @@ func checkJudgeSave(t *testing.T) {
 			{Provider: "google", Model: "gemini-decision-1"},
 			{Provider: "typesafe", Model: "jev-preview"},
 		} {
-			before := rawFields(t, assistantData(t, path))
+			before := rawFields(t, readSettingsFile(t, path))
 			var err error
 			var changed bool
 			revision, changed, err = SaveJudge(path, next, revision)
 			if err != nil || !changed {
 				t.Fatalf("save changed=%v err=%v", changed, err)
 			}
-			data := assistantData(t, path)
+			data := readSettingsFile(t, path)
 			cfg, err := Parse(path, data)
 			if err != nil || cfg.Judge == nil {
 				t.Fatalf("saved judge=%+v err=%v", cfg.Judge, err)
@@ -175,12 +175,12 @@ func checkJudgeSaveRejected(t *testing.T) {
 		attempted = data
 		return "", writeErr
 	})
-	if err != writeErr || changed || revision != "" || len(attempted) == 0 || string(assistantData(t, path)) != original {
+	if err != writeErr || changed || revision != "" || len(attempted) == 0 || string(readSettingsFile(t, path)) != original {
 		t.Fatalf("write revision=%q changed=%v error=%v", revision, changed, err)
 	}
 	original = `{"judge":{"provider":"typesafe","model":"jev-preview","usd_per_million_input":-1}}`
 	writeSettingsFile(t, path, original)
-	if _, changed, err := SaveJudge(path, valid, rolesRevision([]byte(original))); err == nil || changed || string(assistantData(t, path)) != original {
+	if _, changed, err := SaveJudge(path, valid, rolesRevision([]byte(original))); err == nil || changed || string(readSettingsFile(t, path)) != original {
 		t.Fatalf("invalid candidate changed=%v error=%v", changed, err)
 	}
 }
@@ -207,7 +207,7 @@ func checkJudgeSaveChanged(t *testing.T) {
 		if err != nil || changed != tc.changed {
 			t.Fatalf("%s: changed=%v want=%v error=%v", tc.name, changed, tc.changed, err)
 		}
-		data := assistantData(t, path)
+		data := readSettingsFile(t, path)
 		cfg, err := Parse(path, data)
 		if err != nil || cfg.Judge == nil || cfg.Judge.Provider != tc.next.Provider || cfg.Judge.Model != tc.next.Model || cfg.Judge.URL != tc.next.URL || revision != rolesRevision(data) {
 			t.Fatalf("%s: saved judge=%+v revision=%q error=%v", tc.name, cfg.Judge, revision, err)
@@ -298,12 +298,12 @@ func TestConfigWrites(t *testing.T) {
 		{"RemovedFixRoundsKey", checkRemovedFixRoundsKey},
 		{"PartialSaveRevision", checkPartialSaveRevision},
 		{"SaveLimitsInvalidLeavesFile", func(t *testing.T) {
-			path, unchanged := assistantFile(t)
+			path, unchanged := settingsFixture(t)
 			for _, limits := range [][2]int{{0, 80}, {17, 80}, {3, 49}, {3, 96}} {
 				if err := SaveLimits(path, limits[0], limits[1], "30m", "20m", nil); err == nil {
 					t.Fatalf("accepted invalid limits %v", limits)
 				}
-				if got := assistantData(t, path); string(got) != string(unchanged) {
+				if got := readSettingsFile(t, path); string(got) != string(unchanged) {
 					t.Fatalf("invalid limits %v changed file: %s", limits, got)
 				}
 			}
@@ -311,19 +311,18 @@ func TestConfigWrites(t *testing.T) {
 				if err := SaveLimits(path, 3, 80, idle, "20m", nil); err == nil {
 					t.Fatalf("accepted invalid idle duration %q", idle)
 				}
-				if got := assistantData(t, path); string(got) != string(unchanged) {
+				if got := readSettingsFile(t, path); string(got) != string(unchanged) {
 					t.Fatalf("invalid idle duration %q changed file: %s", idle, got)
 				}
 				if err := SaveLimits(path, 3, 80, "30m", idle, nil); err == nil {
 					t.Fatalf("accepted invalid human wait duration %q", idle)
 				}
-				if got := assistantData(t, path); string(got) != string(unchanged) {
+				if got := readSettingsFile(t, path); string(got) != string(unchanged) {
 					t.Fatalf("invalid human wait duration %q changed file: %s", idle, got)
 				}
 			}
 		}},
 		{"ShownModelsConfig", checkShownModelsConfig},
-		{"AssistantSave", checkAssistantSave},
 		{"FirstSave", checkFirstConfigSave},
 		{"SaveKeepsUnknownKeys", checkSaveKeepsUnknownKeys},
 		{"UnknownPairKeys", checkUnknownPairKeys},
@@ -342,234 +341,8 @@ func TestHarnessConfiguration(t *testing.T) {
 		{"ConfigSharedPathsDefault", checkConfigSharedPathsDefault},
 		{"ConfigSharedPathsRejectsInvalid", checkConfigSharedPathsRejectsInvalid},
 		{"LoadMCP", checkLoadMCP},
-		{"AssistantConfig", checkAssistantConfig},
-		{"AssistantDefaults", checkAssistantDefaults},
 	} {
 		t.Run(tc.name, tc.run)
-	}
-}
-
-func checkAssistantDefaults(t *testing.T) {
-	want := &Assistant{Mode: "sandbox", Folders: []string{}, DetectThreshold: 0.65,
-		Rules: []AssistantRule{
-			{Kind: "run", Target: []string{"theora", "status"}, Outside: true, Action: "allow"},
-			{Kind: "run", Target: []string{"theora", "usage"}, Outside: true, Action: "allow"},
-		}}
-	for _, command := range []string{
-		"gh status",
-		"gh issue list", "gh issue view", "gh issue status",
-		"gh pr list", "gh pr view", "gh pr status", "gh pr diff", "gh pr checks",
-		"gh run list", "gh run view", "gh run watch",
-		"gh workflow list", "gh workflow view",
-		"gh search issues", "gh search prs", "gh search repos", "gh search code", "gh search commits",
-		"gh repo view", "gh repo list", "gh release list", "gh release view",
-		"gh label list", "gh extension list", "gh secret list", "gh variable list",
-		"gh issue create", "gh issue comment", "gh issue edit", "gh issue close", "gh issue reopen",
-		"gh pr create", "gh pr comment", "gh pr edit", "gh pr close", "gh pr reopen",
-		"gh pr review", "gh pr ready", "gh run rerun", "gh run cancel", "gh workflow run",
-	} {
-		for _, outside := range []bool{false, true} {
-			want.Rules = append(want.Rules, AssistantRule{Kind: "run", Target: strings.Fields(command), Outside: outside, Action: "allow"})
-		}
-	}
-	if got := DefaultAssistant(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("assistant defaults = %#v; want %#v", got, want)
-	}
-	for _, tc := range []struct {
-		a    *Assistant
-		want string
-	}{
-		{&Assistant{Name: "  코리스  "}, "코리스"},
-		{&Assistant{Name: " \u2003 "}, "Theora"},
-		{&Assistant{}, "Theora"},
-		{nil, "Theora"},
-	} {
-		if got := AssistantDisplayName(tc.a); got != tc.want {
-			t.Fatalf("display name for %+v = %q; want %q", tc.a, got, tc.want)
-		}
-	}
-}
-
-func assistantInvalidValues() []Assistant {
-	folder := filepath.Join(os.TempDir(), "AssistantFolder")
-	var values []Assistant
-	for _, edit := range []func(*Assistant){
-		func(a *Assistant) { a.Mode = "other" },
-		func(a *Assistant) { a.Folders = []string{"relative"} },
-		func(a *Assistant) { a.Folders = []string{folder, folder} },
-		func(a *Assistant) { a.Folders = []string{folder, strings.ToUpper(folder)} },
-		func(a *Assistant) {
-			a.Folders = []string{folder, filepath.Join(folder, "child") + string(filepath.Separator) + ".."}
-		},
-		func(a *Assistant) { a.DetectThreshold = 0 },
-		func(a *Assistant) { a.DetectThreshold = -0.1 },
-		func(a *Assistant) { a.DetectThreshold = 1.1 },
-		func(a *Assistant) { a.Rules[0].Target = nil },
-		func(a *Assistant) { a.Rules[0].Target = []string{""} },
-		func(a *Assistant) { a.Rules[0].Target = []string{"cmd", "\x00"} },
-		func(a *Assistant) { a.Rules[0].Kind = "write" },
-		func(a *Assistant) { a.Rules[0].Action = "other" },
-		func(a *Assistant) {
-			a.Rules[0] = AssistantRule{Kind: "send", Target: []string{"mail"}, Outside: true, Action: "allow"}
-		},
-		func(a *Assistant) {
-			a.Rules[0] = AssistantRule{Kind: "send", Target: []string{"mail", "send"}, Action: "ask"}
-		},
-		func(a *Assistant) { a.Rules[0] = AssistantRule{Kind: "send", Target: []string{""}, Action: "deny"} },
-	} {
-		a := DefaultAssistant()
-		edit(a)
-		values = append(values, *a)
-	}
-	return values
-}
-
-func checkAssistantConfig(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "theora.json")
-	cfg, err := Parse(path, []byte(`{}`))
-	if err != nil || cfg.Assistant != nil || Default("", "").Assistant != nil {
-		t.Fatalf("absent assistant: %#v, %v", cfg.Assistant, err)
-	}
-	for i, a := range assistantInvalidValues() {
-		t.Run(fmt.Sprint(i), func(t *testing.T) {
-			data, err := json.Marshal(map[string]any{"assistant": a})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := Parse(path, data); err == nil {
-				t.Fatalf("accepted invalid assistant: %s", data)
-			}
-		})
-	}
-	for _, raw := range []string{`null`, `{}`, `{"mode":"sandbox","detect_threshold":0.8,"name":"   "}`, `{"mode":"sandbox","detect_threshold":0.8,"name":"` + strings.Repeat("별", 21) + `"}`, `{"mode":"sandbox","detect_threshold":0.8,"name":"\t나\u0000래\u0085\n"}`} {
-		if _, err := Parse(path, []byte(`{"assistant":`+raw+`}`)); err == nil {
-			t.Fatalf("accepted %s", raw)
-		}
-	}
-	for _, mode := range []string{"sandbox", "unrestricted"} {
-		for _, threshold := range []float64{0.01, 0.8, 1} {
-			a := DefaultAssistant()
-			a.Name, a.Mode, a.DetectThreshold = strings.Repeat("별", 20), mode, threshold
-			a.Folders = []string{filepath.Join(t.TempDir(), "folder")}
-			a.Rules = append(a.Rules, AssistantRule{Kind: "send", Target: []string{"mail_send"}, Action: "deny"})
-			data, err := json.Marshal(map[string]any{"assistant": a})
-			if err != nil {
-				t.Fatal(err)
-			}
-			cfg, err := Parse(path, data)
-			if err != nil || !reflect.DeepEqual(cfg.Assistant, a) {
-				t.Fatalf("valid assistant: %#v, %v", cfg.Assistant, err)
-			}
-		}
-	}
-}
-
-func assistantFile(t *testing.T) (string, []byte) {
-	path := filepath.Join(t.TempDir(), "theora.json")
-	data := []byte(`{
- "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
- "limits": { "max_parallel_tasks":2, "no_progress_window": 7 },
- "tools": { "run_idle_timeout": "19m" },
- "models": { "shown": ["codex:custom"] }
-}`)
-	writeSettingsFile(t, path, string(data))
-	return path, data
-}
-
-func assistantData(t *testing.T, path string) []byte {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
-}
-
-func loadAssistant(t *testing.T, path string) *Assistant {
-	cfg, err := Parse(path, assistantData(t, path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return cfg.Assistant
-}
-
-func checkAssistantFields(t *testing.T, original, data []byte) {
-	var before, after map[string]json.RawMessage
-	if err := json.Unmarshal(original, &before); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &after); err != nil {
-		t.Fatal(err)
-	}
-	delete(before, "assistant")
-	delete(after, "assistant")
-	if !reflect.DeepEqual(before, after) {
-		t.Fatalf("other raw fields changed: %s", data)
-	}
-}
-
-func checkAssistantSave(t *testing.T) {
-	path, original := assistantFile(t)
-	folder := filepath.Join(t.TempDir(), "writable")
-	calls := 0
-	after := func(old, next *Assistant) error {
-		calls++
-		if old != nil || !reflect.DeepEqual(next.Rules, DefaultAssistant().Rules) || next.Mode != "sandbox" || next.DetectThreshold != 0.8 || !reflect.DeepEqual(next.Folders, []string{folder}) {
-			return fmt.Errorf("unexpected initial save callback: %#v -> %#v", old, next)
-		}
-		if !reflect.DeepEqual(loadAssistant(t, path), next) {
-			return fmt.Errorf("callback preceded publication")
-		}
-		return nil
-	}
-	if err := SaveAssistantSettings(path, "", "sandbox", []string{folder}, 0.8, after, nil); err != nil {
-		t.Fatal(err)
-	}
-	if calls != 1 || strings.Contains(string(assistantData(t, path)), `"name"`) {
-		t.Fatalf("callback calls = %d", calls)
-	}
-	checkAssistantFields(t, original, assistantData(t, path))
-	testAssistantSavedRules(t, path, original)
-	if err := SaveAssistantSettings(path, "", "sandbox", nil, 0.65, func(old, next *Assistant) error {
-		calls++
-		if old == nil || old.Mode != "unrestricted" || next == nil || next.Mode != "sandbox" {
-			return fmt.Errorf("unexpected defaults save callback: %#v -> %#v", old, next)
-		}
-		return nil
-	}, nil); err != nil {
-		t.Fatal(err)
-	}
-	data := assistantData(t, path)
-	checkAssistantFields(t, original, data)
-	if calls != 2 || loadAssistant(t, path) == nil || !strings.Contains(string(data), `"assistant"`) {
-		t.Fatalf("save lost key or callback count: %s, %d", data, calls)
-	}
-}
-
-func testAssistantSavedRules(t *testing.T, path string, original []byte) {
-	rule := AssistantRule{Kind: "send", Target: []string{"mail_send"}, Action: "allow"}
-	defaults := len(DefaultAssistant().Rules)
-	for i := 0; i < 2; i++ {
-		if err := AddAssistantRule(path, rule, nil); err != nil {
-			t.Fatal(err)
-		}
-		checkAssistantFields(t, original, assistantData(t, path))
-	}
-	if a := loadAssistant(t, path); len(a.Rules) != defaults+1 || !reflect.DeepEqual(a.Rules[defaults], rule) {
-		t.Fatalf("duplicate rule or wrong target: %#v", a)
-	}
-	if err := SaveAssistantSettings(path, "  나래  ", "unrestricted", nil, 1, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	if a := loadAssistant(t, path); len(a.Rules) != defaults+1 || a.Name != "나래" || a.Mode != "unrestricted" || a.DetectThreshold != 1 || len(a.Folders) != 0 || strings.Contains(string(assistantData(t, path)), "  나래  ") {
-		t.Fatalf("settings lost rules or were not updated: %#v", a)
-	}
-	checkAssistantFields(t, original, assistantData(t, path))
-	if err := DeleteAssistantRule(path, rule, nil); err != nil {
-		t.Fatal(err)
-	}
-	checkAssistantFields(t, original, assistantData(t, path))
-	if a := loadAssistant(t, path); !reflect.DeepEqual(a.Rules, DefaultAssistant().Rules) {
-		t.Fatal("wrong rule deleted", a)
 	}
 }
 
@@ -688,21 +461,21 @@ func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err := SaveLimits(path, 16, 95, "1h30m", "35m", nil); err != nil {
 		t.Fatal(err)
 	}
-	data := assistantData(t, path)
+	data := readSettingsFile(t, path)
 	checkLimitsRaw(t, original, data)
 
 	prior, err := os.ReadFile(old)
 	if err != nil || string(prior) != string(original) {
 		t.Fatalf("non-atomic replacement: %s %v", prior, err)
 	}
-	cfg, err := Parse(path, assistantData(t, path))
+	cfg, err := Parse(path, readSettingsFile(t, path))
 	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{16, 95} || [2]Duration{cfg.Tools.RunIdleTimeout, cfg.Limits.HumanWait} != [2]Duration{Duration(90 * time.Minute), Duration(35 * time.Minute)} {
 		t.Fatal(cfg, err)
 	}
 	if err := SaveLimits(path, 1, 50, "1ns", "1ns", nil); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err = Parse(path, assistantData(t, path))
+	cfg, err = Parse(path, readSettingsFile(t, path))
 	if err != nil || [2]int{cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent} != [2]int{1, 50} || [2]Duration{cfg.Tools.RunIdleTimeout, cfg.Limits.HumanWait} != [2]Duration{Duration(time.Nanosecond), Duration(time.Nanosecond)} {
 		t.Fatal(cfg, err)
 	}
@@ -763,4 +536,16 @@ func TestRemovedCacheSettingsIgnored(t *testing.T) {
 	if !reflect.DeepEqual(cfg.Ignored.Home, []string{"cache"}) {
 		t.Fatalf("removed cache settings not reported: %+v", cfg.Ignored)
 	}
+}
+
+func settingsFixture(t *testing.T) (string, []byte) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	data := []byte(`{
+ "roles": { "implementer": {"provider":"codex","model":"custom","effort":"high"} },
+ "limits": { "max_parallel_tasks":2, "no_progress_window": 7 },
+ "tools": { "run_idle_timeout": "19m" },
+ "models": { "shown": ["codex:custom"] }
+}`)
+	writeSettingsFile(t, path, string(data))
+	return path, data
 }

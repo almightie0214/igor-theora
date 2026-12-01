@@ -251,7 +251,7 @@ func seedReadOnlyDeliveries(t *testing.T, path string) (int64, int64) {
 	designError(t, s.AnswerDesignTurnThen(ctx, d.ID, run, "proposal", DesignTurnMeta{}, at, &DesignTurnNext{Kind: "review", Text: "review"}), nil)
 	_, err = s.AcceptDesignTurn(ctx, d.ChatID, queueInput("read-only-queue"), at)
 	designError(t, err, nil)
-	empty, err := s.AddDesignChat(ctx, "sandbox", nil, at)
+	empty, err := s.AddDesignChat(ctx, at)
 	designError(t, err, nil)
 	designError(t, s.Close(), nil)
 	return d.ChatID, empty

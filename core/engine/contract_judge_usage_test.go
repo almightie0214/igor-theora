@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -48,12 +47,12 @@ func (j *judgeChoice) Revision() string {
 	return j.settings.ModelID()
 }
 func (j *judgeChoice) Supports(purpose string) bool {
-	return j.settings.IsJev() || purpose != "assistant_review" && purpose != "assistant_detect" && purpose != "uicheck"
+	return j.settings.IsJev() || purpose != "uicheck"
 }
 
 func caseJudgeSettingsSnapshot(t *testing.T) {
 	t.Parallel()
-	for _, purpose := range []string{"relevant_files", "lessons", "memory"} {
+	for _, purpose := range []string{"relevant_files", "lessons"} {
 		testCase := func(t *testing.T) {
 
 			f, old := relevantFixture(t)
@@ -98,8 +97,6 @@ func snapshotSelection(t *testing.T, f *fixture, a *attemptState, purpose string
 		result, err = f.e.rankCandidates(f.ctx, rankRequest{purpose: "lessons", goal: a.task.GoalID, task: a.task.ID, state: a.judgeInput.state,
 			candidates: []rankCandidate{{Document: "skill guidance", Question: codex.JudgeQuestion{ID: "skill"}}}, attempt: a})
 		input = result.Input
-	case "memory":
-		_, err = f.e.memoryScores(f.ctx, 0, "memory request", []memoryTopic{{file: "topic.md", description: "topic"}})
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -188,11 +185,11 @@ func bubbleCaseJudgeOldSnapshotAdmission(t *testing.T) {
 	}
 	f.deps.Judge = choice
 	f.e = New(f.deps)
-	topics := []memoryTopic{{file: "topic.md", description: "topic"}}
+	topics := []rankCandidate{{Document: "topic", Question: codex.JudgeQuestion{ID: "topic.md"}}}
 	finished, joined := make(chan error, 1), make(chan struct{})
 	go func() {
 		defer close(joined)
-		_, err := f.e.memoryScores(f.ctx, 0, "old request", topics)
+		_, err := f.e.rankCandidates(f.ctx, rankRequest{purpose: "lessons", state: "old request", candidates: topics})
 		finished <- err
 	}()
 	t.Cleanup(func() { f.cancel(); <-joined })
@@ -202,7 +199,7 @@ func bubbleCaseJudgeOldSnapshotAdmission(t *testing.T) {
 		t.Fatal(f.ctx.Err())
 	}
 	choice.Judge, choice.revision = next, "current"
-	if _, err := f.e.memoryScores(f.ctx, 0, "new request", topics); err == nil {
+	if _, err := f.e.rankCandidates(f.ctx, rankRequest{purpose: "lessons", state: "new request", candidates: topics}); err == nil {
 		t.Fatal("new credential did not return 401")
 	}
 	stopped := readState(t, f).JudgeUnauthorized
@@ -219,7 +216,7 @@ func bubbleCaseJudgeOldSnapshotAdmission(t *testing.T) {
 	case <-f.ctx.Done():
 		t.Fatal(f.ctx.Err())
 	}
-	if _, err := f.e.memoryScores(f.ctx, 0, "current request", topics); !errors.Is(err, errJudgeUnauthorized) || next.calls != 1 || old.calls != 1 {
+	if _, err := f.e.rankCandidates(f.ctx, rankRequest{purpose: "lessons", state: "current request", candidates: topics}); !errors.Is(err, errJudgeUnauthorized) || next.calls != 1 || old.calls != 1 {
 		t.Fatalf("old admission cleared current 401: err=%v calls old=%d current=%d", err, old.calls, next.calls)
 	}
 	if at := readState(t, f).JudgeUnauthorized; at == nil || !at.Equal(*stopped) {
@@ -254,56 +251,20 @@ func caseJudgeRequestRevision(t *testing.T) {
 			f.write(".theora/data/run.state", "{}")
 			f.deps.Judge = choice
 			f.e = New(f.deps)
-			topics := []memoryTopic{{file: "topic.md", description: "topic"}}
-			if _, err := f.e.memoryScores(f.ctx, 0, "first request", topics); err == nil {
+			topics := []rankCandidate{{Document: "topic", Question: codex.JudgeQuestion{ID: "topic.md"}}}
+			if _, err := f.e.rankCandidates(f.ctx, rankRequest{purpose: "lessons", state: "first request", candidates: topics}); err == nil {
 				t.Fatal("request did not return 401")
 			}
 			if at := readState(t, f).JudgeUnauthorized; (at == nil) != late || at != nil && !at.Equal(f.clock.Now()) {
 				t.Fatalf("late=%t unauthorized=%v", late, at)
 			}
 			j.run = nil
-			_, err := f.e.memoryScores(f.ctx, 0, "next request", topics)
+			_, err := f.e.rankCandidates(f.ctx, rankRequest{purpose: "lessons", state: "next request", candidates: topics})
 			if late && (err != nil || j.calls != 2) || !late && (!errors.Is(err, errJudgeUnauthorized) || j.calls != 1) {
 				t.Fatalf("late=%t request credential not honored: err=%v calls=%d", late, err, j.calls)
 			}
 		}
 		t.Run(fmt.Sprintf("late=%t", late), func(t *testing.T) { t.Parallel(); synctest.Test(t, testCase) })
-	}
-}
-
-func caseJudgePurpose(t *testing.T) {
-	t.Parallel()
-	for _, settings := range []config.Judge{{Provider: "codex", Model: "chat"}, {Provider: "typesafe", Model: "local", URL: "http://localhost/"}} {
-		testCase := func(t *testing.T) {
-
-			f, j := relevantFixture(t)
-			f.deps.Judge = &judgeChoice{Judge: j, settings: settings}
-			f.e = New(f.deps)
-			if _, err := f.e.reviewAssistant(f.ctx, 0, "write the file", agent.AssistantAsk{Kind: "write"}); !errors.Is(err, ErrJudgeOff) {
-				t.Fatalf("review=%v", err)
-			}
-			if _, err := f.e.detectAssistant(f.ctx, 0, "tool result"); !errors.Is(err, ErrJudgeOff) {
-				t.Fatalf("detect=%v", err)
-			}
-			totals, err := f.db.JudgeTotals(f.ctx, f.clock.Now())
-			if err != nil || totals.All.Requests != 0 || j.calls != 0 {
-				t.Fatalf("unsupported purpose sent or recorded: %+v calls=%d %v", totals, j.calls, err)
-			}
-		}
-		t.Run(settings.Model, func(t *testing.T) { t.Parallel(); synctest.Test(t, testCase) })
-	}
-}
-
-func assistantModeJudge(mode string) Judge {
-	switch mode {
-	case "chat judge":
-		return &judgeChoice{Judge: &testJudge{}, settings: config.Judge{Provider: "codex", Model: "chat"}}
-	case "local judge":
-		return &judgeChoice{Judge: &testJudge{}, settings: config.Judge{Provider: "typesafe", Model: "local", URL: "http://localhost/"}}
-	default:
-		return &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
-			return nil, errors.New("judge unavailable")
-		}}
 	}
 }
 
@@ -332,7 +293,7 @@ func caseJudgeOutputUsage(t *testing.T) {
 				}}
 				f.deps.Judge = &judgeChoice{Judge: j, settings: settings}
 				f.e = New(f.deps)
-				err := f.e.judgeCall(ctx, "memory", "G-1", "T-1", 0, func(ctx context.Context, judge Judge, _ *config.Judge) ([]codex.RequestUsage, error) {
+				err := f.e.judgeCall(ctx, "lessons", "G-1", "T-1", 0, func(ctx context.Context, judge Judge, _ *config.Judge) ([]codex.RequestUsage, error) {
 					_, usage, err := judge.Nouls(ctx, "request", []codex.JudgeQuestion{{ID: "answer"}})
 					return usage, err
 				})
@@ -404,7 +365,7 @@ func checkJudgeUsageRow(t *testing.T, db *sql.DB, settings config.Judge, wantErr
 	if settings.IsJev() {
 		wantCost = sql.NullFloat64{Float64: settings.Cost(70), Valid: true}
 	}
-	if rows != 1 || stage != "memory" || provider != judgeProvider(settings) || model != settings.Model ||
+	if rows != 1 || stage != "lessons" || provider != judgeProvider(settings) || model != settings.Model ||
 		input != 70 || output != 23 || status != wantStatus || estimated != wantCost {
 		t.Fatalf("judge usage rows=%d stage=%q provider=%q model=%q input=%d output=%d status=%v estimated=%v want cost %v",
 			rows, stage, provider, model, input, output, status, estimated, wantCost)
@@ -554,7 +515,7 @@ func caseJudgeRequestRows(t *testing.T) {
 			f := newFixture(t, oneTask(), nil)
 			settings := config.Judge{Provider: "typesafe", Model: "jev-preview"}
 			f.e.deps.Judge = &judgeChoice{Judge: &testJudge{}, settings: settings}
-			err := f.e.judgeCall(f.ctx, "memory", "G-1", "T-1", 0, func(context.Context, Judge, *config.Judge) ([]codex.RequestUsage, error) {
+			err := f.e.judgeCall(f.ctx, "lessons", "G-1", "T-1", 0, func(context.Context, Judge, *config.Judge) ([]codex.RequestUsage, error) {
 				return tc.items, tc.err
 			})
 			if !errors.Is(err, tc.err) {

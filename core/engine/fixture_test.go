@@ -10,7 +10,6 @@ import (
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	"log/slog"
@@ -320,9 +319,7 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 		}
 	}
 	f.deps.Limits = fixtureLimits()
-	f.deps.ApprovedCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
-		return gate.CommandResult{}, fmt.Errorf("unexpected approved execution")
-	}
+
 	f.e = New(f.deps)
 	return f
 }

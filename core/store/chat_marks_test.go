@@ -43,11 +43,11 @@ func checkChatMarkCreation(t *testing.T) {
 	defer b.Close()
 	ctx, at := context.Background(), designAt()
 	for _, topic := range []bool{true, false} {
-		input := DesignTurnInput{Text: "first", ScopeMode: "sandbox"}
+		input := DesignTurnInput{Text: "first"}
 		key := "forward:source:1:2:target"
 		create := func(s *Store, in DesignTurnInput) (int64, int64, error) {
 			if topic {
-				return s.AddTopicChat(ctx, 21, 22, false, in, at)
+				return s.AddTopicChat(ctx, 21, 22, in, at)
 			}
 			return s.AddForwardChat(ctx, key, in, at, true)
 		}
@@ -145,7 +145,7 @@ func checkChatMarkRollback(t *testing.T, a, b *Store) {
 	_, err := a.db.Exec(`CREATE TRIGGER reject_mark_turn BEFORE INSERT ON design_turns BEGIN SELECT RAISE(ABORT,'turn write failed'); END`)
 	designError(t, err, nil)
 	key := "forward:source:10:20:target"
-	input := DesignTurnInput{Text: "will fail", ScopeMode: "sandbox"}
+	input := DesignTurnInput{Text: "will fail"}
 	if _, _, err := a.AddForwardChat(ctx, key, input, at, true); err == nil {
 		t.Fatal("turn failure ignored")
 	}
@@ -169,7 +169,7 @@ func checkDeliveryMarkRollback(t *testing.T, a, b *Store) {
 	ctx, at := context.Background(), designAt()
 	_, err := a.db.Exec(`CREATE TRIGGER reject_delivery BEFORE INSERT ON chat_marks WHEN NEW.key LIKE 'delivery:%' BEGIN SELECT RAISE(ABORT,'delivery write failed'); END`)
 	designError(t, err, nil)
-	input := DesignTurnInput{Text: "will fail", ScopeMode: "sandbox", Attachments: []DesignAttachment{{Name: "note.txt", Mime: "text/plain", Data: []byte("body")}}}
+	input := DesignTurnInput{Text: "will fail", Attachments: []DesignAttachment{{Name: "note.txt", Mime: "text/plain", Data: []byte("body")}}}
 	for _, topic := range []bool{false, true} {
 		counts := make(map[string]int)
 		for _, table := range []string{"design_chats", "design_turns", "design_attachments", "chat_marks"} {
@@ -178,7 +178,7 @@ func checkDeliveryMarkRollback(t *testing.T, a, b *Store) {
 			counts[table] = count
 		}
 		if topic {
-			_, _, err = a.AddTopicChat(ctx, 100, 200, true, input, at)
+			_, _, err = a.AddTopicChat(ctx, 100, 200, input, at)
 		} else {
 			_, _, err = a.AddForwardChat(ctx, "forward:src:100:200:dst", input, at, true)
 		}

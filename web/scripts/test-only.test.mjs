@@ -26,7 +26,6 @@ test('all graph-derived test-only web/src files match eslint testOnlyFiles globs
 test('eager glob registry targets (settings.tsx, detailTab.tsx, route.tsx) are not test-only', () => {
   const registryTargets = [
     'web/src/screens/accounts/settings.tsx',
-    'web/src/screens/assistant/settings.tsx',
     'web/src/screens/gestures/settings.tsx',
     'web/src/screens/roles-models/settings.tsx',
     'web/src/screens/theme/settings.tsx',

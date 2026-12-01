@@ -103,7 +103,6 @@ describe('registered screen router table', () => {
     ['/settings/roles', 'settings'],
     ['/settings/execution', 'settings'],
     ['/settings/mcp', 'settings'],
-    ['/settings/chat', 'settings'],
     ['/settings/theme', 'settings'],
     ['/settings/gestures', 'settings'],
     ['/unknown', undefined],

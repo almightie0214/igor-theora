@@ -64,12 +64,9 @@ func caseConsoleDesignForward(t *testing.T) {
 func forwardChatLifetime(t *testing.T, configured bool) {
 	a, b, sa, sb, c, h := forwardConsole(t)
 	ctx, at := contractContext(t), time.Now()
-	defaults := config.DefaultAssistant()
 	if configured {
 		writeTestFile(t, settingsPath(), designRoomConfig)
 		writeTestFile(t, settingsFileIn("design-model.json"), designSecondPick)
-		defaults.Mode, defaults.Folders = "unrestricted", []string{t.TempDir()}
-		designOK(t, config.SaveAssistantSettings(settingsPath(), "", defaults.Mode, defaults.Folders, defaults.DetectThreshold, nil, nil))
 	}
 	model, _, err := designInitialModel(b)
 	designOK(t, err)
@@ -102,7 +99,7 @@ func forwardChatLifetime(t *testing.T, configured bool) {
 	}
 	want := fmt.Sprintf("# 다른 프로젝트 대화에서 보낸 답\n\n프로젝트: %s\n경로: %s\n대화: %d\n제목: 보낼 답 제목\n턴: %d\n\n## 답\n%s", from.Name, from.Path, chat, turn, answer)
 	key := fmt.Sprintf("forward:%s:%d:%d:%s", from.ID, chat, turn, to.ID)
-	forwardChatContents(t, sb, ids.Chat, ids.Turn, defaults, model, key, want)
+	forwardChatContents(t, sb, ids.Chat, ids.Turn, model, key, want)
 	api := designRead(t, h, fmt.Sprintf("/api/design/%d?project=%s", chat, from.ID))["turns"].([]any)[0].(map[string]any)
 	if api["forwardable"] != true || api["answer"] != answer+"\n\n이 안내는 보내지 않는다" {
 		t.Fatal(api)
@@ -132,7 +129,7 @@ func forwardChatLifetime(t *testing.T, configured bool) {
 	}
 }
 
-func forwardChatContents(t *testing.T, s *store.Store, chat, turn int64, defaults *config.Assistant, model, key, attachment string) {
+func forwardChatContents(t *testing.T, s *store.Store, chat, turn int64, model, key, attachment string) {
 	ctx := contractContext(t)
 	room, turns, err := s.DesignChat(ctx, chat)
 	designOK(t, err)
@@ -140,8 +137,8 @@ func forwardChatContents(t *testing.T, s *store.Store, chat, turn int64, default
 	if len(turns) != 1 {
 		t.Fatal(turns)
 	}
-	if !reflect.DeepEqual([]any{room.Kind, room.Mode, room.Folders, room.Model, turns[0].Text, turns[0].AcceptsChoices, turns[0].Model, turns[0].ID}, []any{"", defaults.Mode, []string{}, model, text, false, model, turn}) {
-		t.Fatal(room, turns, defaults, model)
+	if !reflect.DeepEqual([]any{room.Kind, room.Model, turns[0].Text, turns[0].AcceptsChoices, turns[0].Model, turns[0].ID}, []any{"", model, text, false, model, turn}) {
+		t.Fatal(room, turns, model)
 	}
 	files, err := s.DesignAttachments(ctx, chat)
 	designOK(t, err)
@@ -326,9 +323,6 @@ func hostForwardLifetime(t *testing.T) {
 	a, b := hostEntry(t, "Alpha"), hostEntry(t, "Beta")
 	writeTestFile(t, settingsPath(), designRoomConfig)
 	writeTestFile(t, settingsFileIn("design-model.json"), designSecondPick)
-	defaults := config.DefaultAssistant()
-	defaults.Mode, defaults.Folders = "unrestricted", []string{t.TempDir()}
-	designOK(t, config.SaveAssistantSettings(settingsPath(), "", defaults.Mode, defaults.Folders, defaults.DetectThreshold, nil, nil))
 	wakes := make(chan struct{}, 10)
 	build := h.build
 	h.build = func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
@@ -358,7 +352,7 @@ func hostForwardLifetime(t *testing.T) {
 	want := fmt.Sprintf("# 다른 프로젝트 대화에서 보낸 글\n\n프로젝트: Alpha\n경로: %s\n대화: %d\n제목: 전달할 주제\n턴: %d\n\n## 글\n%s", a.Path, chat, turn, text)
 	initial, _, err := designInitialModel(b.Path)
 	designOK(t, err)
-	forwardChatContents(t, pb.deps.Store, opened.Chat, opened.Turn, defaults, initial, key, want)
+	forwardChatContents(t, pb.deps.Store, opened.Chat, opened.Turn, initial, key, want)
 	handoverChatRecord(t, b.Path, key, opened.Turn)
 	again, err := pa.deps.ForwardChat(ctx, chat, turn, "Beta", "재호출 글")
 	if err != nil || again != opened {

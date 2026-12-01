@@ -62,7 +62,9 @@ type DraftEdit struct {
 }
 
 type DesignActions interface {
-	NewChat(text string, attachments []string, tainted bool) (string, error)
+	GoalShow(goal string, design bool) (string, error)
+	ProjectList() (string, error)
+	NewChat(text string, attachments []string) (string, error)
 	ForwardChat(project, text string) (string, error)
 	SaveDraft(args DraftArguments) (string, error)
 }
@@ -79,9 +81,11 @@ func designerSchemas(acceptsChoices ...bool) []codex.ToolSpec {
 		description += " task_answers accepts confirmed Task answers when this reply ends the conversation without decision or draft_action."
 	}
 	return []codex.ToolSpec{
+		toolSchema("goal_show", "Read an existing Goal card with Task specs, or its design text when design is true.", "goal", map[string]any{"goal": field("string"), "design": field("boolean")}),
+		toolSchema("project_list", "List registered projects and their checkout paths without changing them.", "", map[string]any{}),
 		toolSchema("save_draft", "Save a validated draft, not a registered Goal; continue on success or error. Omit id with complete design and goal to create a new draft D-<k>. Supply id (D-<k>) to update an existing draft; omitted design or goal reuses that saved draft. Use edits for changed design text, applied in order with each old matching exactly once; design and edits cannot coexist. goal is a complete object without design. null is invalid.", "", map[string]any{"id": field("string"), "design": field("string"), "edits": map[string]any{"type": "array", "minItems": 1, "items": object("old new", map[string]any{"old": map[string]any{"type": "string", "minLength": 1}, "new": field("string")})}, "goal": designerGoalSchema()}),
-		toolSchema("new_chat", "Open one chat in this project only when the user chooses new-chat or requests a new chat. text must cover only that topic and stand alone; attachments names select files from this chat. No approval or action review. Continue here after linking to the returned chat id.", "text", map[string]any{"text": field("string"), "attachments": array(field("string"))}),
-		toolSchema("forward_chat", "Open a chat in another running registered project only at the user's request. project is its name from theora project list; text must stand alone for the recipient. On success, link to the returned chat id using that project name.", "project text", map[string]any{"project": field("string"), "text": field("string"), "reason": field("string")}),
+		toolSchema("new_chat", "Open one chat in this project only when the user chooses new-chat or requests a new chat. text must cover only that topic and stand alone; attachments names select files from this chat. Continue here after linking to the returned chat id.", "text", map[string]any{"text": field("string"), "attachments": array(field("string"))}),
+		toolSchema("forward_chat", "Open a chat in another running registered project only at the user's request. project is its name from project_list; text must stand alone for the recipient. On success, link to the returned chat id using that project name.", "project text", map[string]any{"project": field("string"), "text": field("string"), "reason": field("string")}),
 		toolSchema("reply", description, "text", properties),
 	}
 }
@@ -96,6 +100,14 @@ func designerGoalSchema() map[string]any {
 
 func (l *loop) designerCall(ctx context.Context, call codex.Item) (bool, string, error) {
 	switch call.Name {
+	case "new_chat":
+		out, err := l.newChat(call)
+		return false, out, err
+	case "forward_chat":
+		out, err := l.forwardChat(call)
+		return false, out, err
+	case "goal_show", "project_list":
+		return l.designerReadCall(call)
 	case "reply":
 		if l.responseCalls > 0 {
 			return false, "tool_error: reply는 다른 호출과 한 응답에 보낼 수 없다. 호출 결과를 읽고 reply만 보낸다", l.stream.close(true)
@@ -131,6 +143,30 @@ func (l *loop) designerCall(ctx context.Context, call codex.Item) (bool, string,
 	}
 }
 
+func (l *loop) designerReadCall(call codex.Item) (bool, string, error) {
+	var args struct {
+		Goal   string `json:"goal"`
+		Design bool   `json:"design"`
+	}
+	if err := decodeArguments(call.Arguments, &args); err != nil {
+		return false, "tool_error: " + err.Error(), nil
+	}
+	if l.spec.Design == nil {
+		return false, "tool_error: design actions unavailable", nil
+	}
+	var out string
+	var err error
+	if call.Name == "goal_show" {
+		out, err = l.spec.Design.GoalShow(args.Goal, args.Design)
+	} else {
+		out, err = l.spec.Design.ProjectList()
+	}
+	if err != nil {
+		out = "tool_error: " + err.Error()
+	}
+	return false, clipOutput(out, toolOutputLimit), nil
+}
+
 func (l *loop) newChat(call codex.Item) (string, error) {
 	var args struct {
 		Text        string          `json:"text"`
@@ -153,26 +189,17 @@ func (l *loop) newChat(call codex.Item) (string, error) {
 			attachments = append(attachments, *name)
 		}
 	}
-	return l.spec.Design.NewChat(args.Text, attachments, l.assistantTainted())
+	return l.spec.Design.NewChat(args.Text, attachments)
 }
 
-func (l *loop) forwardChat(ctx context.Context, call codex.Item) (string, error) {
+func (l *loop) forwardChat(call codex.Item) (string, error) {
 	var args struct {
 		Project string `json:"project"`
 		Text    string `json:"text"`
 		Reason  string `json:"reason"`
 	}
-	if err := decodeArguments(call.Arguments, &args); err != nil || strings.TrimSpace(args.Project) == "" || strings.TrimSpace(args.Text) == "" || l.spec.Design == nil || l.spec.Assistant == nil {
+	if err := decodeArguments(call.Arguments, &args); err != nil || strings.TrimSpace(args.Project) == "" || strings.TrimSpace(args.Text) == "" || l.spec.Design == nil {
 		return "tool_error: " + lang.Text(lang.Current(), "대화를 열지 못했습니다"), nil
-	}
-	input, err := json.Marshal(map[string]string{"project": args.Project, "text": assistantPrefix(args.Text, 2000)})
-	if err != nil {
-		return "", err
-	}
-	action := AssistantAction{Kind: "send", Tool: "forward_chat"}
-	ask := AssistantAsk{Kind: "send", Tool: "forward_chat", Input: string(input), Reason: args.Reason}
-	if err := l.assistantPermit(ctx, action, ask); err != nil {
-		return "", err
 	}
 	return l.spec.Design.ForwardChat(args.Project, args.Text)
 }

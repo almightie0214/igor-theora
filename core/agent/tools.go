@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -107,6 +108,9 @@ func toolFailure(name string, err error) (string, bool) {
 }
 
 func fileTool(spec Spec, args toolArguments, name string, rules *ruleState, budget int) (string, error) {
+	if spec.Role == "designer" && (filepath.IsAbs(args.Path) || isTempPath(args.Path)) {
+		return "", pathDenial("designer paths must stay inside the project checkout")
+	}
 	requested := args.Path
 	output, rel, err := fileToolPath(spec, args, name, rules, budget)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -616,4 +620,14 @@ func outputBoundary(text string, kept int) int {
 		kept--
 	}
 	return kept
+}
+
+func jsonString(text string) string {
+	var encoded bytes.Buffer
+	encoder := json.NewEncoder(&encoded)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(text); err != nil {
+		return `""`
+	}
+	return strings.TrimSuffix(encoded.String(), "\n")
 }

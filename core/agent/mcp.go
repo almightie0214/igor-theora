@@ -32,7 +32,7 @@ type MCPServer struct {
 
 type MCPScope struct {
 	Worktree, Serve, Required string
-	ReadOnly, Approval        bool
+	ReadOnly                  bool
 }
 
 type MCPServerStatus struct {
@@ -43,11 +43,10 @@ type MCPServerStatus struct {
 }
 
 type mcpTool struct {
-	spec        codex.ToolSpec
-	name        string
-	session     *mcp.ClientSession
-	readOnly    bool
-	reasonAdded bool
+	spec     codex.ToolSpec
+	name     string
+	session  *mcp.ClientSession
+	readOnly bool
 }
 
 type mcpConnection struct {
@@ -236,7 +235,7 @@ func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mc
 		if scope.ReadOnly && !mcpReadOnly(server, tool) {
 			continue
 		}
-		entry, reason := s.mcpToolEntry(server, cs, tool, scope.Approval)
+		entry, reason := s.mcpToolEntry(server, cs, tool)
 		if reason != "" {
 			status.Error = reason
 			continue
@@ -251,7 +250,7 @@ func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mc
 	return status
 }
 
-func (s *MCPSession) mcpToolEntry(server MCPServer, cs *mcp.ClientSession, tool *mcp.Tool, approval bool) (mcpTool, string) {
+func (s *MCPSession) mcpToolEntry(server MCPServer, cs *mcp.ClientSession, tool *mcp.Tool) (mcpTool, string) {
 	name := "mcp__" + server.Name + "__" + tool.Name
 	if len(name) > 64 || !regexp.MustCompile(`^[a-zA-Z0-9_-]+$`).MatchString(name) {
 		return mcpTool{}, "omitted MCP tool with invalid or overlong exposed name"
@@ -261,17 +260,13 @@ func (s *MCPSession) mcpToolEntry(server MCPServer, cs *mcp.ClientSession, tool 
 		return mcpTool{}, "omitted MCP tool with sensitive metadata"
 	}
 	readOnly := mcpReadOnly(server, tool)
-	reasonAdded := false
-	if approval && !readOnly {
-		schema, reasonAdded = mcpReason(schema)
-	}
 	var metadata any
 	description := s.redact(tool.Description)
 	// Redacting schema keys or constraints would change their meaning; decode too so escaping cannot hide secrets.
 	if json.Unmarshal(schema, &metadata) != nil || s.mcpMetadataSecret([]any{name, description, string(schema), metadata}) {
 		return mcpTool{}, "omitted MCP tool with sensitive metadata"
 	}
-	return mcpTool{spec: codex.ToolSpec{Name: name, Description: description, Parameters: schema}, name: tool.Name, session: cs, readOnly: readOnly, reasonAdded: reasonAdded}, ""
+	return mcpTool{spec: codex.ToolSpec{Name: name, Description: description, Parameters: schema}, name: tool.Name, session: cs, readOnly: readOnly}, ""
 }
 
 func (s *MCPSession) mcpMetadataSecret(value any) bool {
@@ -308,83 +303,6 @@ func mcpReadOnly(server MCPServer, tool *mcp.Tool) bool {
 }
 
 func (s *MCPSession) ReadOnly(name string) bool { return s.tools[name].readOnly }
-
-func mcpReason(schema []byte) ([]byte, bool) {
-	var value map[string]any
-	if json.Unmarshal(schema, &value) != nil || value == nil {
-		return nil, false
-	}
-	properties, _ := value["properties"].(map[string]any)
-	if properties == nil {
-		properties = map[string]any{}
-		value["properties"] = properties
-	}
-	if _, exists := properties["reason"]; exists {
-		return schema, false
-	}
-	properties["reason"] = map[string]any{"type": "string", "description": "Reason for this action, displayed on an approval card."}
-	data, err := json.Marshal(value)
-	if err != nil {
-		return schema, false
-	}
-	return data, true
-}
-
-func (s *MCPSession) assistantInput(name, arguments string) (string, string, error) {
-	tool, ok := s.tools[name]
-	if !ok {
-		return "", "", errors.New("unknown MCP tool")
-	}
-	var value map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(arguments), &value); err != nil {
-		return "", "", err
-	}
-	if value == nil {
-		return "", "", errors.New("MCP arguments must be an object")
-	}
-	if !tool.reasonAdded {
-		return arguments, "", nil
-	}
-	var reason string
-	if raw, ok := value["reason"]; ok {
-		if err := json.Unmarshal(raw, &reason); err != nil {
-			return "", "", err
-		}
-	}
-	delete(value, "reason")
-	data, err := json.Marshal(value)
-	return string(data), reason, err
-}
-
-func (s *MCPSession) redactJSON(arguments string) string {
-	var value any
-	if json.Unmarshal([]byte(arguments), &value) != nil {
-		return "[invalid JSON]"
-	}
-	data, err := json.Marshal(s.mcpDisplay(value))
-	if err != nil {
-		return "[invalid JSON]"
-	}
-	return s.redact(string(data))
-}
-
-func (s *MCPSession) mcpDisplay(value any) any {
-	switch v := value.(type) {
-	case string:
-		return s.redact(v)
-	case map[string]any:
-		result := map[string]any{}
-		for k, item := range v {
-			result[s.redact(k)] = s.mcpDisplay(item)
-		}
-		return result
-	case []any:
-		for i := range v {
-			v[i] = s.mcpDisplay(v[i])
-		}
-	}
-	return value
-}
 
 func (s *MCPSession) Tools() []codex.ToolSpec {
 	var tools []codex.ToolSpec

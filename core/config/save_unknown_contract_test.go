@@ -22,10 +22,6 @@ const unknownSettingsJSON = `{
    {"id": "flex", "name": "Flex", "description": "", "tier_extra": "T2"}]},
   "codex:hidden": {"context_tokens": 5, "cap_extra": "H"}}},
  "retro": {"every": "1d", "at": "09:00", "retro_extra": "R"},
- "assistant": {"mode": "sandbox", "folders": [], "detect_threshold": 0.65, "assistant_extra": "S", "rules": [
-  {"kind": "send", "target": ["mail"], "action": "deny", "extra": "A"},
-  {"kind": "send", "target": ["mail"], "action": "deny", "extra": "B"},
-  {"kind": "run", "target": ["git", "status"], "outside": false, "action": "allow", "extra": "G"}]},
  "retrieval": {"method": "decision", "retrieval_extra": "Q"},
  "judge": {"provider": "typesafe", "model": "jev-preview", "url": "http://localhost:9", "judge_extra": "J"},
  "roles": {"roles_extra": "X",
@@ -49,10 +45,6 @@ var unknownSettingsMembers = []struct {
 	{[]any{"models", "capabilities", "codex:a", "service_tiers", 1, "tier_extra"}, `"T2"`},
 	{[]any{"models", "capabilities", "codex:hidden", "cap_extra"}, `"H"`},
 	{[]any{"retro", "retro_extra"}, `"R"`},
-	{[]any{"assistant", "assistant_extra"}, `"S"`},
-	{[]any{"assistant", "rules", 0, "extra"}, `"A"`},
-	{[]any{"assistant", "rules", 1, "extra"}, `"B"`},
-	{[]any{"assistant", "rules", 2, "extra"}, `"G"`},
 	{[]any{"retrieval", "retrieval_extra"}, `"Q"`},
 	{[]any{"judge", "judge_extra"}, `"J"`},
 	{[]any{"roles", "roles_extra"}, `"X"`},
@@ -111,17 +103,6 @@ func unknownSaveCases() []unknownSaveCase {
 			}
 		}},
 
-		{name: "assistant settings", top: []string{"assistant"}, save: func(path, _ string) error {
-			return SaveAssistantSettings(path, "나래", "unrestricted", nil, 0.9, nil, nil)
-		}, check: func(t *testing.T, data []byte) {
-			checkRawEqual(t, data, []any{"assistant", "rules"}, []any{"assistant", "rules"})
-		}},
-		{name: "add rule", top: []string{"assistant"}, save: func(path, _ string) error {
-			return AddAssistantRule(path, AssistantRule{Kind: "send", Target: []string{"slack"}, Action: "deny"}, nil)
-		}, check: checkAddedRuleRaw},
-		{name: "delete rule", top: []string{"assistant"}, skip: []string{"assistant.rules"}, save: func(path, _ string) error {
-			return DeleteAssistantRule(path, AssistantRule{Kind: "send", Target: []string{"mail"}, Action: "deny"}, nil)
-		}, check: checkDeletedRuleRaw},
 		{name: "retrieval", top: []string{"retrieval"}, save: func(path, revision string) error {
 			next, _, err := SaveRetrieval(path, Retrieval{Method: "embedding", Provider: "local", Model: "nomic", URL: "http://localhost:8"}, revision)
 			if err != nil {
@@ -145,28 +126,6 @@ func unknownSaveCases() []unknownSaveCase {
 			_, err = SaveRole(path, "reviewer", entries, next, nil)
 			return err
 		}},
-	}
-}
-
-func checkAddedRuleRaw(t *testing.T, data []byte) {
-	for i := range 3 {
-		checkRawEqual(t, data, []any{"assistant", "rules", i}, []any{"assistant", "rules", i})
-	}
-	added, found := rawAt(data, "assistant", "rules", 3)
-	var rule AssistantRule
-	if !found || json.Unmarshal(added, &rule) != nil || !reflect.DeepEqual(rule, AssistantRule{Kind: "send", Target: []string{"slack"}, Action: "deny"}) {
-		t.Fatalf("rule not appended: %s", data)
-	}
-	if _, extra := rawAt(data, "assistant", "rules", 4); extra {
-		t.Fatalf("extra rule: %s", data)
-	}
-}
-
-func checkDeletedRuleRaw(t *testing.T, data []byte) {
-	checkRawEqual(t, data, []any{"assistant", "rules", 0}, []any{"assistant", "rules", 1})
-	checkRawEqual(t, data, []any{"assistant", "rules", 1}, []any{"assistant", "rules", 2})
-	if _, extra := rawAt(data, "assistant", "rules", 2); extra || bytes.Contains(data, []byte(`"A"`)) {
-		t.Fatalf("deleted rule kept: %s", data)
 	}
 }
 

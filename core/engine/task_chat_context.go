@@ -1,11 +1,9 @@
 package engine
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
-	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -32,21 +30,4 @@ func taskQuestionAnswers(turns []store.DesignTurn) string {
 		return ""
 	}
 	return "\n## Task 질문 답 접수 현황 (현재 정본)\n" + out.String()
-}
-
-func taskQuestionsInContext(turns []store.DesignTurn) bool {
-	for _, turn := range turns {
-		if turn.Kind == "task_question" {
-			return true
-		}
-	}
-	return false
-}
-
-func (e *Engine) applyTaskQuestionTaint(ctx context.Context, run int64, a *agent.Assistant, history []store.DesignTurn, liveQuestions bool) error {
-	if !liveQuestions && !taskQuestionsInContext(history) {
-		return nil
-	}
-	a.Tainted = true
-	return e.writeNote(ctx, run, map[string]any{"assistant_taint": "task_question"})
 }

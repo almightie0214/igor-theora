@@ -1,8 +1,6 @@
 import { useCallback, useState } from 'react';
 import { ChatSystemMessage } from '@astryxdesign/core/Chat';
 import { t } from '../../../app/language';
-import { AssistantApprovals, AssistantUndo } from '../../assistant';
-import type { AssistantProfile } from '../../assistant';
 import { CopyBodyButton, turnCopyText } from '../../chat-files';
 import type { ChatAttachment, QueueAction } from '../../chat-files';
 import type { PhotoScope } from '../../chat-photo';
@@ -36,8 +34,7 @@ function TaskQuestionTurn({ turn, scopeKey, userDayDivider }: {
 function hasAnswerContent(turn: TranscriptTurn): boolean {
   return Boolean(
     pendingTurn(turn) || turn.run_id || turn.answer || turn.error
-    || turn.asks?.length || turn.blocked?.length
-    || turn.undo?.length || turn.undo_result || turn.decision?.questions?.length,
+    || turn.decision?.questions?.length,
   );
 }
 
@@ -61,7 +58,6 @@ export type TurnRowProps = {
   isComposing?: boolean;
   canEdit: boolean;
   onQueueAction: (turn: TranscriptTurn, action: QueueAction) => void;
-  profile?: Pick<AssistantProfile, 'name' | 'avatar'>;
   projects: readonly ForwardProject[];
   applied?: boolean;
   appliedTurns?: ReadonlySet<string>;
@@ -70,7 +66,7 @@ export type TurnRowProps = {
 
 export function TurnRow({ turn, turns, chat, project, active, live, scope, allPhotos, scopeKey,
   userDayDivider, answerDayDivider, hasPendingTurn, editing, queueBusy, queuePending, hasAccepted,
-  isComposing, canEdit, onQueueAction, profile, projects, applied, appliedTurns, onApplied }: TurnRowProps) {
+  isComposing, canEdit, onQueueAction, projects, applied, appliedTurns, onApplied }: TurnRowProps) {
   const [localApplied, setLocalApplied] = useState<string | null>(null);
   const turnKey = `${scopeKey}:${turn.id}`;
   const isApplied = Boolean(turn.applied || applied || localApplied === turnKey);
@@ -93,17 +89,15 @@ export function TurnRow({ turn, turns, chat, project, active, live, scope, allPh
     <DateDivider day={answerDayDivider} />
     {showAnswer && (
       <div className="turn-responses" data-message={`${turn.id}:answer`}>
-        <TurnSeat turn={turn} project={project} chat={chat?.id} active={active} live={live} profile={profile}
+        <TurnSeat turn={turn} project={project} chat={chat?.id} active={active} live={live}
           applied={isApplied} onApplied={handleApplied}
           renderTurn={(_turn, slots) => <>
             {slots.progress}
-            <AssistantApprovals turn={turn} project={project} />
             {slots.response}
           </>} />
         {registered
           ? <ChatSystemMessage className="chat-notice"><span data-user="" className="chat-notice-text">{turn.answer}</span></ChatSystemMessage>
-          : <AnswerBubble profile={profile} turn={turn} chatId={chat?.id} project={project} scopeKey={scopeKey} projects={projects} />}
-        <AssistantUndo turn={turn} project={project} />
+          : <AnswerBubble turn={turn} chatId={chat?.id} project={project} scopeKey={scopeKey} projects={projects} />}
         <DecisionCard chatId={chat?.id} turn={turn} turns={turns} pending={chat?.pending_choice === turn.id}
           project={project} allPhotos={allPhotos} scope={scope} scopeKey={scopeKey} appliedTurns={appliedTurns} />
       </div>

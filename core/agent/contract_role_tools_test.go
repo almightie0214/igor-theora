@@ -199,11 +199,11 @@ func checkDesignerNewChat(t *testing.T) {
 }
 
 func checkDesignerNewChatArguments(t *testing.T) {
-	l := newAssistantLoop(t, t.TempDir())
+	l := &loop{spec: Spec{Role: "designer", Worktree: t.TempDir()}}
 	l.spec.Design = &draftRecorder{out: "unexpected"}
 	for _, raw := range []string{`{}`, `null`, `{"text":null}`, `{"text":" "}`, `{"text":4}`, `{"text":"topic","extra":1}`, `{"text":"topic"} {}`, `{"text":"topic","attachments":"memo.txt"}`, `{"text":"topic","attachments":[4]}`, `{"text":"topic","attachments":[null]}`, `{"text":"topic","attachments":null}`} {
 		t.Run(raw, func(t *testing.T) {
-			done, out, err := l.assistantCall(t.Context(), call("new_chat", raw))
+			done, out, err := l.designerCall(t.Context(), call("new_chat", raw))
 			if err != nil || done || !strings.HasPrefix(out, "tool_error: ") || strings.Contains(out, "extra") {
 				t.Fatalf("invalid new_chat: done=%v out=%q err=%v", done, out, err)
 			}

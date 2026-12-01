@@ -52,7 +52,7 @@ func (e *Engine) designGoalContext(ctx context.Context, out *strings.Builder, bo
 func writeDesignGoal(out *strings.Builder, goal graph.Goal, tasks []graph.Task, edges []graph.Edge, bodyRead bool) {
 	ref := "없음"
 	if goal.Design != "" {
-		ref = "있음 (theora goal show " + goal.ID + " --design으로 현재 등록본 확인)"
+		ref = "있음 (goal_show(goal:\"" + goal.ID + "\", design:true)로 현재 등록본 확인)"
 	}
 	spec := goal.Spec
 	if bodyRead {

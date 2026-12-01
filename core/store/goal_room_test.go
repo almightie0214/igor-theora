@@ -22,7 +22,7 @@ func checkGoalRoomInputFailure(t *testing.T) {
 	r, err := OpenReadOnly(path)
 	designError(t, err, nil)
 	defer r.Close()
-	input := DesignTurnInput{GoalID: ref.GoalID, RequestID: "first", Text: "question", Model: "first model", ScopeMode: "unrestricted"}
+	input := DesignTurnInput{GoalID: ref.GoalID, RequestID: "first", Text: "question", Model: "first model"}
 	_, err = s.db.Exec(`CREATE TRIGGER reject_first BEFORE INSERT ON design_turns BEGIN SELECT RAISE(ABORT,'turn not saved'); END`)
 	designError(t, err, nil)
 	if _, err := s.AcceptDesignTurn(ctx, 0, input, at); err == nil || !strings.Contains(err.Error(), "turn not saved") {
@@ -34,7 +34,7 @@ func checkGoalRoomInputFailure(t *testing.T) {
 	accepted, err := s.AcceptDesignTurn(ctx, 0, input, at)
 	designError(t, err, nil)
 	room, turns := readDesignChat(t, r, accepted.ChatID)
-	if room.GoalID != ref.GoalID || room.Mode != "unrestricted" || room.Model != input.Model || len(turns) != 1 || turns[0].ID != accepted.ID {
+	if room.GoalID != ref.GoalID || room.Model != input.Model || len(turns) != 1 || turns[0].ID != accepted.ID {
 		t.Fatal("room and retried first turn not published together", room, turns)
 	}
 }

@@ -129,12 +129,8 @@ func TestConsoleAccounts(t *testing.T) {
 
 func TestConsoleChat(t *testing.T) {
 	testHome(t)
-	t.Run("ConsoleAssistantAPI", caseConsoleAssistantAPI)
 	t.Run("ConsoleDesignForward", caseConsoleDesignForward)
 	t.Run("ChatActions", caseConsoleChatActions)
-	t.Run("scope serialization", checkConsoleChatScopeSerialization)
-	t.Run("label warning", checkConsoleChatLabelError)
-	t.Run("shared default labels", checkConsoleChatSharedDefaults)
 	t.Run("reserved input", func(t *testing.T) {
 		for _, id := range []string{"handover:g/t:1", "forward:project:1:2:target"} {
 			if _, err := (designInput{Text: "forged", RequestID: id}).turnInput(false); err == nil {
@@ -142,8 +138,6 @@ func TestConsoleChat(t *testing.T) {
 			}
 		}
 	})
-	t.Run("ConsoleAssistantDecide", caseConsoleAssistantDecide)
-	t.Run("ConsoleAssistantUndo", caseConsoleAssistantUndo)
 }
 
 func TestConsoleData(t *testing.T) {
@@ -170,7 +164,6 @@ func TestConsoleDesign(t *testing.T) {
 	t.Run("ConsoleDesignSourceScope", caseConsoleDesignSourceScope)
 	t.Run("ConsoleDesignAllProjects", caseConsoleDesignAllProjects)
 	t.Run("ConsoleDesignListPreview", caseConsoleDesignListPreview)
-	t.Run("ConsoleDesignStartPathScope", checkDesignStartPathScope)
 	t.Run("ConsoleDesignAttachment", caseConsoleDesignAttachment)
 	t.Run("ConsoleDesignRegisterLocks", caseConsoleDesignRegisterLocks)
 	t.Run("ConsoleDesignStop", caseConsoleDesignStop)

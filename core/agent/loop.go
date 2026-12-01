@@ -35,9 +35,6 @@ type loop struct {
 	responseCalls              int
 	stream                     *designStream
 	said                       []string
-	tainted                    bool
-	patternOnly                bool
-	trustedRead                bool
 }
 
 func runLoop(ctx context.Context, spec Spec, statuses []MCPServerStatus) (Result, error) {
@@ -61,11 +58,6 @@ func runLoop(ctx context.Context, spec Spec, statuses []MCPServerStatus) (Result
 			return Result{}, &RunError{Failure: "internal_error", Cause: fmt.Errorf("create agent run temp: %w", err)}
 		}
 		tempDir = spec.TempDir
-	}
-	if spec.Assistant != nil {
-		if err := prepareAssistant(spec.Assistant); err != nil {
-			return Result{}, &RunError{Failure: "internal_error", Cause: err}
-		}
 	}
 	spec, frame, err := runFrame(ctx, spec)
 	if err != nil {
@@ -441,9 +433,15 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 	if err != nil {
 		err = requestFailure(parent, ctx, err)
 	}
-	// Chat tools already produced their results inside assistantCall.
 	stats := batchStats{}
-	if out == "" && !done && err == nil && (l.spec.Role != "designer" || call.Name == "look") && (l.spec.Role != "implementer" || call.Name != "delegate") {
+	dispatch := true
+	if l.spec.Role == "designer" {
+		switch call.Name {
+		case "new_chat", "forward_chat", "goal_show", "project_list", "save_draft", "reply":
+			dispatch = false
+		}
+	}
+	if dispatch && out == "" && !done && err == nil && (l.spec.Role != "implementer" || call.Name != "delegate") {
 		var denied bool
 		out, denied, stats = executeToolObserved(ctx, l.spec, call, &l.rules)
 		if denied {
@@ -457,7 +455,7 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 }
 
 func (l *loop) responseToolAllowed(name string) bool {
-	return l.hasTool(name) && (!l.lastSent.Agent || codex.CLIToolAllowed(name))
+	return l.hasTool(name) && (!l.lastSent.Agent || codex.CLIToolAllowed(name, l.spec.Role == "designer"))
 }
 
 func unknownTool(name string) string { return "unknown tool: " + name }
@@ -472,7 +470,7 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 	case "librarian":
 		return l.wikiCall(call)
 	case "designer":
-		return l.assistantCall(ctx, call)
+		return l.designerCall(ctx, call)
 	case "implementer":
 		return l.implementerCall(ctx, call)
 	default:

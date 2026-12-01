@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -28,7 +29,7 @@ func specTools(s Spec) []codex.ToolSpec {
 	}
 	visible := tools[:0]
 	for _, tool := range tools {
-		if s.unavailableTool(tool.Name) {
+		if s.unavailableTool(tool.Name) || s.Role == "designer" && strings.HasPrefix(tool.Name, "mcp__") && !s.MCP.ReadOnly(tool.Name) {
 			continue
 		}
 		visible = append(visible, tool)

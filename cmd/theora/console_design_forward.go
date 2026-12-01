@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -83,19 +82,11 @@ func openForwardChat(ctx context.Context, from, to consoleProjectSource, chat st
 }
 
 func designForwardInput(project string, file store.DesignAttachment) (store.DesignTurnInput, int, error) {
-	cfg, err := config.Load(projectConfigPath(project))
-	if err != nil {
-		return store.DesignTurnInput{}, 500, err
-	}
-	defaults := cfg.Assistant
-	if defaults == nil {
-		defaults = config.DefaultAssistant()
-	}
 	model, code, err := designInitialModel(project)
 	if err != nil {
 		return store.DesignTurnInput{}, code, err
 	}
-	return store.DesignTurnInput{Text: designForwardText, Attachments: []store.DesignAttachment{file}, Model: model, Mode: "queue", ScopeMode: defaults.Mode}, 200, nil
+	return store.DesignTurnInput{Text: designForwardText, Attachments: []store.DesignAttachment{file}, Model: model, Mode: "queue"}, 200, nil
 }
 
 func designForwardAnswer(ctx context.Context, s *store.Store, chatID, turnID int64) (store.DesignChat, string, int, error) {

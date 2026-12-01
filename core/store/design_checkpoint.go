@@ -28,7 +28,7 @@ func (s *Store) RequestDesignCompact(ctx context.Context, chat int64, at time.Ti
 }
 
 // Mark exactly the summarized turns; a maximum turn id would include queued inputs that finish out of order.
-func (s *Store) CompactDesignChat(ctx context.Context, chat int64, checkpoint string, turns []int64, tainted bool, version int64, at time.Time) (err error) {
+func (s *Store) CompactDesignChat(ctx context.Context, chat int64, checkpoint string, turns []int64, version int64, at time.Time) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -47,7 +47,7 @@ func (s *Store) CompactDesignChat(ctx context.Context, chat int64, checkpoint st
 			return err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET checkpoint=?,checkpoint_tainted=(checkpoint_tainted OR ?),context_version=context_version+1,updated_at=? WHERE id=?`, checkpoint, tainted, timestamp(at), chat); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET checkpoint=?,context_version=context_version+1,updated_at=? WHERE id=?`, checkpoint, timestamp(at), chat); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -75,7 +75,7 @@ func (s *Store) ResetDesignChat(ctx context.Context, chat int64, at time.Time) (
 			return err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET checkpoint='',checkpoint_tainted=0,context_version=context_version+1,updated_at=? WHERE id=?`, timestamp(at), chat); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET checkpoint='',context_version=context_version+1,updated_at=? WHERE id=?`, timestamp(at), chat); err != nil {
 		return err
 	}
 	return tx.Commit()

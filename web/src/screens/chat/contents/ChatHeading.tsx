@@ -45,7 +45,6 @@ function ChatActionsMenu({ chat, title, goals, project, listProject, phone, trig
       return { id: `goal:${goal}`, label: t('Goal {0} 확인', goal), href: to,
         onClick: (event: React.MouseEvent) => { event.preventDefault(); navigate(to); } };
     }),
-    { id: 'scope', label: t('설정'), onClick: () => onAction('scope') },
     { id: 'compact', label: t('압축'), isDisabled: compactBusy, onClick: () => onAction('compact') },
     { id: 'reset', label: t('초기화'), onClick: () => onAction('reset') },
     { type: 'divider' },

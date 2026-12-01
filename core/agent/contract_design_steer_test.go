@@ -91,7 +91,7 @@ func (d *draftRecorder) SaveDraft(args DraftArguments) (string, error) {
 	return d.out, d.err
 }
 
-func (d *draftRecorder) NewChat(text string, attachments []string, tainted bool) (string, error) {
+func (d *draftRecorder) NewChat(text string, attachments []string) (string, error) {
 	return d.out, d.err
 }
 
@@ -102,3 +102,6 @@ func (d *draftRecorder) ForwardChat(project, text string) (string, error) {
 func (d *draftRecorder) UpdateCard(id, status, reason string, body *string) (string, error) {
 	return d.out, d.err
 }
+
+func (d *draftRecorder) GoalShow(string, bool) (string, error) { return d.out, d.err }
+func (d *draftRecorder) ProjectList() (string, error)          { return d.out, d.err }

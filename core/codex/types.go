@@ -58,10 +58,11 @@ type ErrStreamObserver struct{ Cause error }
 func (e *ErrStreamObserver) Error() string { return "stream observer: " + e.Cause.Error() }
 
 type CLIContext struct {
-	Dir         string
-	Paths       map[string]string
-	IdleTimeout time.Duration
-	Tool        StreamObserver
+	NoNativeTools bool
+	Dir           string
+	Paths         map[string]string
+	IdleTimeout   time.Duration
+	Tool          StreamObserver
 }
 
 type Request struct {

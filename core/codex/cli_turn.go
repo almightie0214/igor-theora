@@ -80,6 +80,7 @@ func (c *CLIClient) Complete(ctx context.Context, req Request) (resp Response, e
 	if ctx.Err() != nil {
 		return Response{}, ctx.Err()
 	}
+
 	key := c.Provider + ":" + req.cacheID()
 	session := c.takeSession(key, req.Items)
 	original := req.Items
@@ -182,9 +183,15 @@ func CLIModels(ctx context.Context, provider string, start StartAgent) (map[stri
 func cliInstructions(req Request) string {
 	var text strings.Builder
 	text.WriteString(req.Instructions)
-	text.WriteString("\n\n탐색·편집·일반 명령에는 native 도구를 쓰되, submit에 인용할 검사는 Theora `run`으로 실행한다. native 명령은 엔진 검사 기록이 아니므로 tests_run에 인용할 수 없다. 역할 계약을 계속 따른다.\n")
-	paths, _ := json.Marshal(req.CLI.Paths)
-	text.WriteString("Path aliases (use the real paths with native tools): " + string(paths) + "\n")
+	if req.CLI.NoNativeTools {
+		text.WriteString("\n\nNative tools are disabled. Inspect the repository only with the provided Theora read_file, list_dir and search tools; use repository-relative paths. Do not execute commands or modify repository files.\n")
+	} else {
+		text.WriteString("\n\n탐색·편집·일반 명령에는 native 도구를 쓰되, submit에 인용할 검사는 Theora `run`으로 실행한다. native 명령은 엔진 검사 기록이 아니므로 tests_run에 인용할 수 없다. 역할 계약을 계속 따른다.\n")
+	}
+	if !req.CLI.NoNativeTools {
+		paths, _ := json.Marshal(req.CLI.Paths)
+		text.WriteString("Path aliases (use the real paths with native tools): " + string(paths) + "\n")
+	}
 	const finalAnswer = "Your final answer ends the Theora turn: background commands, subagents and tasks you started stop then and their results never arrive, so wait for any result you need before answering.\n"
 	if len(req.OutputSchema) > 0 {
 		text.WriteString(finalAnswer)
@@ -195,7 +202,7 @@ func cliInstructions(req Request) string {
 	text.WriteString(finalAnswer)
 	text.WriteString("Available Theora tools:\n")
 	for _, tool := range req.Tools {
-		if !CLIToolAllowed(tool.Name) {
+		if !CLIToolAllowed(tool.Name, req.CLI.NoNativeTools) {
 			continue
 		}
 		data, _ := json.Marshal(tool)
@@ -207,7 +214,15 @@ func cliInstructions(req Request) string {
 
 // CLIToolAllowed reports whether CLI turns may call a Theora tool, in addition
 // to the role's usual tool permissions.
-func CLIToolAllowed(name string) bool {
+func CLIToolAllowed(name string, noNative bool) bool {
+	if noNative {
+		switch name {
+		case "read_file", "list_dir", "search":
+			return true
+		case "run":
+			return false
+		}
+	}
 	switch name {
 	case "read_file", "list_dir", "search", "write_file", "edit_file", "delete_file", "delegate":
 		return false

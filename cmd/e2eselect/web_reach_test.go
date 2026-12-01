@@ -86,7 +86,7 @@ func checkPluginDeleteAndHostExpand(t *testing.T) {
 		f.remove(t, "web/e2e/accounts.spec.ts")
 		f.write(t, "web/e2e/owners.json", removeOwnerKey(t, baseConsoleFiles()["web/e2e/owners.json"], "accounts.spec.ts"))
 		res := f.runSelect(t, []string{"D\tweb/src/screens/accounts/settings.tsx"}, false, false)
-		assertDecision(t, res.Decision, "specs", []string{"web/e2e/assistant.spec.ts", "web/e2e/settings.spec.ts", "web/e2e/theme.spec.ts"})
+		assertDecision(t, res.Decision, "specs", []string{"web/e2e/settings.spec.ts", "web/e2e/theme.spec.ts"})
 	})
 
 	t.Run("delete_detailTab_plugin_expands_detail_tabs", func(t *testing.T) {
@@ -104,7 +104,7 @@ func checkPluginDeleteAndHostExpand(t *testing.T) {
 		f := newTestFixture(t, baseConsoleFiles())
 		f.write(t, "web/src/screens/settings/SettingsScreen.tsx", "import { externalSections } from './contract';\nexport function SettingsScreen() { return externalSections().length + 42; }\n")
 		res := f.runSelect(t, []string{"M\tweb/src/screens/settings/SettingsScreen.tsx"}, false, false)
-		assertDecision(t, res.Decision, "specs", []string{"web/e2e/accounts.spec.ts", "web/e2e/assistant.spec.ts", "web/e2e/settings.spec.ts", "web/e2e/theme.spec.ts"})
+		assertDecision(t, res.Decision, "specs", []string{"web/e2e/accounts.spec.ts", "web/e2e/settings.spec.ts", "web/e2e/theme.spec.ts"})
 	})
 
 	t.Run("modify_detail_host_expands_all_detail_plugins", func(t *testing.T) {

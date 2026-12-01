@@ -23,7 +23,6 @@ type Config struct {
 	Models    Models      `json:"models"`
 	Judge     *Judge      `json:"judge,omitempty"`
 	Retrieval *Retrieval  `json:"retrieval,omitempty"`
-	Assistant *Assistant  `json:"assistant,omitempty"`
 	Ignored   IgnoredKeys `json:"-"`
 }
 
@@ -469,9 +468,6 @@ func (c Config) validate() error {
 		return err
 	}
 	if err := validateRetrieval(c.Retrieval); err != nil {
-		return err
-	}
-	if err := validateAssistant(c.Assistant); err != nil {
 		return err
 	}
 	return nil

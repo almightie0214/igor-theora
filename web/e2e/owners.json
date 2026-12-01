@@ -1,6 +1,5 @@
 {
   "accounts.spec.ts": ["accounts"],
-  "assistant.spec.ts": ["assistant"],
   "board-goal.spec.ts": ["board", "log", "workspace"],
   "board.spec.ts": ["board", "boot", "log"],
   "boot.spec.ts": ["boot", "usage", "workspace"],

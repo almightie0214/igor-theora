@@ -24,16 +24,8 @@ func HiddenConsole(cmd *exec.Cmd) {
 
 // Assign before execution so a fast child cannot spawn outside the job.
 // Window visibility and job ownership are independent: background servers need owner-bound jobs too.
-func startProcess(ctx context.Context, cmd *exec.Cmd, low, desktop, owned bool) (processGroup, error) {
+func startProcess(ctx context.Context, cmd *exec.Cmd, desktop, owned bool) (processGroup, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000004, HideWindow: !desktop} // CREATE_SUSPENDED
-	if low {
-		token, err := lowToken()
-		if err != nil {
-			return processGroup{}, err
-		}
-		defer token.Close()
-		cmd.SysProcAttr.Token = syscall.Token(token)
-	}
 	dll := syscall.NewLazyDLL("kernel32.dll")
 	job, _, callErr := dll.NewProc("CreateJobObjectW").Call(0, 0)
 	if job == 0 {

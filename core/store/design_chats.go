@@ -40,23 +40,20 @@ var (
 )
 
 type DesignChat struct {
-	Model                                                 string
-	ID, Revision, GoalSeq, ContextVersion                 int64
-	Title, DraftID, DraftTitle, GoalID, Error, Kind, Mode string
-	GoalTitle                                             string
-	Checkpoint, Preview                                   string
-	PreviewMine                                           bool
-	HasDraft                                              bool
-	Asks                                                  int64
-	CheckpointTainted                                     bool
-	Draft                                                 []byte
-	GoalRoomUnfinished                                    bool
-	Folders                                               []string
-	RegisteringRevision                                   *int64
-	Pending, Running                                      bool
-	PendingChoiceID                                       int64
-	CreatedAt, UpdatedAt, RegisteredAt                    time.Time
-	UnreadAnswers, UnreadErrors                           int64
+	Model                                           string
+	ID, Revision, GoalSeq, ContextVersion           int64
+	Title, DraftID, DraftTitle, GoalID, Error, Kind string
+	GoalTitle                                       string
+	Checkpoint, Preview                             string
+	PreviewMine                                     bool
+	HasDraft                                        bool
+	Draft                                           []byte
+	GoalRoomUnfinished                              bool
+	RegisteringRevision                             *int64
+	Pending, Running                                bool
+	PendingChoiceID                                 int64
+	CreatedAt, UpdatedAt, RegisteredAt              time.Time
+	UnreadAnswers, UnreadErrors                     int64
 }
 
 type DesignTurn struct {
@@ -85,9 +82,6 @@ type DesignTurnInput struct {
 	RequestedModel  json.RawMessage // nil means the client omitted model selection.
 	ModelError      error           // Prepared model failure, reported when no stored selection applies.
 	AcceptsChoices  bool
-	ScopeMode       string // New chat defaults supplied by the console.
-	ScopeFolders    []string
-	ScopeError      error // Prepared scope failure, applied only when this input creates a chat.
 }
 
 type DesignTurnMeta struct {
@@ -168,11 +162,7 @@ func (s *Store) AcceptDesignTurn(ctx context.Context, chat int64, input DesignTu
 
 func insertAcceptedDesignTurn(ctx context.Context, tx *sql.Tx, chat int64, input DesignTurnInput, hash string, at time.Time) (int64, error) {
 	if input.GoalID != "" {
-		mode := input.ScopeMode
-		if mode == "" {
-			mode = "sandbox"
-		}
-		room, err := findOrCreateGoalRoomWithScope(ctx, tx, input.GoalID, input.Model, mode, input.ScopeError, at)
+		room, err := findOrCreateGoalRoom(ctx, tx, input.GoalID, input.Model, at)
 		if err != nil {
 			return 0, err
 		}
@@ -365,30 +355,27 @@ const designChatColumns = `c.model,c.kind,c.id,COALESCE(` + goalRoomTitleSQL + `
  c.draft_id,COALESCE(json_extract(NULLIF(c.draft,''),'$.title'),''),
  EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error='' AND t.delivery NOT IN ('cancelled','done','steered')),` + designChatRunning + `,
  COALESCE((SELECT error FROM design_turns t WHERE t.chat_id=c.id ORDER BY t.id DESC LIMIT 1),''),
- COALESCE((SELECT q.id FROM design_turns q WHERE q.chat_id=c.id AND ` + designChoicePending + ` LIMIT 1),0),c.mode,c.folders,c.checkpoint,c.checkpoint_tainted,c.context_version,
+ COALESCE((SELECT q.id FROM design_turns q WHERE q.chat_id=c.id AND ` + designChoicePending + ` LIMIT 1),0),c.checkpoint,c.context_version,
  (SELECT count(*) FROM design_turns t WHERE t.chat_id=c.id AND t.unread=1 AND t.error=''),
  (SELECT count(*) FROM design_turns t WHERE t.chat_id=c.id AND t.unread=1 AND t.error<>''),` + goalRoomUnfinishedSQL
 
 const designChatPreviewColumns = `,
  COALESCE((SELECT substr(CASE WHEN COALESCE(t.answer,'')<>'' THEN t.answer WHEN t.error<>'' THEN t.error ELSE t.text END,1,1000) FROM design_turns t WHERE t.chat_id=c.id AND t.delivery<>'cancelled' ORDER BY t.id DESC LIMIT 1),''),
  COALESCE((SELECT COALESCE(t.answer,'')='' AND t.error='' FROM design_turns t WHERE t.chat_id=c.id AND t.delivery<>'cancelled' ORDER BY t.id DESC LIMIT 1),0),
- EXISTS(SELECT 1 FROM design_drafts d WHERE d.chat_id=c.id),` + assistantChatAsksSQL
+ EXISTS(SELECT 1 FROM design_drafts d WHERE d.chat_id=c.id)`
 
 func scanDesignChat(row interface{ Scan(...any) error }, preview bool) (DesignChat, error) {
 	var c DesignChat
-	var draft, created, updated, registered, folders string
-	fields := []any{&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &c.GoalTitle, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Running, &c.Error, &c.PendingChoiceID, &c.Mode, &folders, &c.Checkpoint, &c.CheckpointTainted, &c.ContextVersion, &c.UnreadAnswers, &c.UnreadErrors, &c.GoalRoomUnfinished}
+	var draft, created, updated, registered string
+	fields := []any{&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &c.GoalTitle, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Running, &c.Error, &c.PendingChoiceID, &c.Checkpoint, &c.ContextVersion, &c.UnreadAnswers, &c.UnreadErrors, &c.GoalRoomUnfinished}
 	if preview {
-		fields = append(fields, &c.Preview, &c.PreviewMine, &c.HasDraft, &c.Asks)
+		fields = append(fields, &c.Preview, &c.PreviewMine, &c.HasDraft)
 	}
 	err := row.Scan(fields...)
 	if err != nil {
 		return c, err
 	}
 	c.Draft = []byte(draft)
-	if err = json.Unmarshal([]byte(folders), &c.Folders); err != nil {
-		return c, err
-	}
 	c.Pending = c.Pending || c.PendingChoiceID != 0
 	for _, entry := range []struct {
 		text   string
@@ -531,7 +518,7 @@ func readDesignTurns(ctx context.Context, q designQuery, where string, args ...a
 	return turns, nil
 }
 
-// DesignTurn reads a turn regardless of chat kind for console undo.
+// DesignTurn reads a turn regardless of chat kind.
 func (s *Store) DesignTurn(ctx context.Context, id int64) (DesignTurn, error) {
 	turns, err := designTurns(ctx, s.db, "t.id=?", id)
 	if err != nil {
@@ -544,9 +531,6 @@ func (s *Store) DesignTurn(ctx context.Context, id int64) (DesignTurn, error) {
 }
 
 func createDesignInputChat(ctx context.Context, tx *sql.Tx, input DesignTurnInput, at time.Time) (int64, error) {
-	if input.ScopeError != nil {
-		return 0, input.ScopeError
-	}
 	chat, err := createDesignChat(ctx, tx, input.Text, at)
 	if err != nil {
 		return 0, err
@@ -562,16 +546,5 @@ func createDesignInputChat(ctx context.Context, tx *sql.Tx, input DesignTurnInpu
 			}
 		}
 	}
-	if input.ScopeMode == "" {
-		return chat, nil
-	}
-	if err := checkDesignChatScope(input.ScopeMode, input.ScopeFolders); err != nil {
-		return 0, err
-	}
-	folders, err := designScopeFolders(input.ScopeFolders)
-	if err != nil {
-		return 0, err
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE design_chats SET mode=?,folders=? WHERE id=?`, input.ScopeMode, folders, chat)
-	return chat, err
+	return chat, nil
 }

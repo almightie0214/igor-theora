@@ -211,9 +211,7 @@ func New(deps Deps) *Engine {
 	if deps.Revision == nil {
 		deps.Revision = BinaryRevision
 	}
-	if deps.ApprovedCommand == nil {
-		deps.ApprovedCommand = gate.RunCommand
-	}
+
 	return &Engine{deps: deps, mergeMu: make(chan struct{}, 1), settingsChanged: make(chan struct{}), wake: make(chan struct{}, 1), chatWake: make(chan struct{}, 1), answerChanged: make(chan struct{}), active: make(map[taskKey]*job),
 		state: runState{HostState: HostState{BinaryRevision: deps.Revision(), ColdDone: deps.ColdDone}}}
 }

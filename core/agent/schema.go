@@ -19,7 +19,11 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		return append(tools, adviceSchema())
 	}
 	if role == "designer" {
-		return append(pcSchemas(), designerSchemas(acceptsChoices...)...)
+		tools = []codex.ToolSpec{tools[0], tools[2], tools[3]}
+		for i := range tools {
+			tools[i].Description = strings.Split(tools[i].Description, " 절대 경로")[0] + " Paths must be relative to the project checkout; outside and temporary paths are unavailable."
+		}
+		return append(tools, designerSchemas(acceptsChoices...)...)
 	}
 	if role == "reviewer" || role == "cause" {
 		end := reviewSchema()
@@ -66,7 +70,6 @@ func runDescription() string {
 
 type toolArguments struct {
 	Edits   []toolEdit `json:"edits"`
-	Reason  string     `json:"reason"`
 	From    string     `json:"from"`
 	To      string     `json:"to"`
 	CallID  string     `json:"call_id"`
@@ -82,8 +85,6 @@ type toolArguments struct {
 	Old     string     `json:"old"`
 	New     string     `json:"new"`
 	Argv    []string   `json:"argv"`
-	Cwd     string     `json:"cwd"`
-	Outside bool       `json:"outside"`
 }
 
 func toolAvailable(role, name string) bool {
@@ -276,7 +277,7 @@ func parseToolArguments(role string, call codex.Item) (toolArguments, error) {
 	if err := decodeArguments(call.Arguments, &args); err != nil {
 		return args, err
 	}
-	if call.Name == "read_file" && role != "designer" {
+	if call.Name == "read_file" {
 		return args, readFileArguments(values, args.Paths)
 	}
 	if call.Name == "edit_file" && role != "designer" {

@@ -1,22 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Radio, RadioGroup } from 'react-aria-components';
 import { t } from '../../app/language';
-import { Button, SmallLabelButton, TextInput } from '../../parts/controls';
+import { Button, TextInput } from '../../parts/controls';
 import { Callout, ModalDialog, SelectionList } from '../../parts/surfaces';
-import { FolderPickerDialog } from '../folder-picker';
 import { canClone, editTitle, existingRepo, inspectActions, inspectBranches, inspectStatus } from './model';
 import type { Edit } from './model';
 import { useProjectForm } from './useProjectForm';
 
 type Form = ReturnType<typeof useProjectForm>;
 function PathFields({ form, add }: { form: Form; add: boolean }) {
-  const [picker, setPicker] = useState(false), input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   useEffect(() => { input.current?.focus(); }, []);
   return <>
     <div className="project-path-field"><TextInput label={t('경로')} value={form.path} inputRef={input}
-      isDisabled={form.busy} onChange={form.changePath} isRequired />
-      <SmallLabelButton isDisabled={form.busy} onPress={() => setPicker(true)}>{t('찾아보기')}</SmallLabelButton></div>
-    <FolderPickerDialog isOpen={picker} onOpenChange={setPicker} initialPath={form.path} onPick={form.changePath} />
+      isDisabled={form.busy} onChange={form.changePath} isRequired /></div>
     {form.data && <>
       <p role="status">{inspectStatus(form.data)}</p>
       {canClone(form.data) && <RadioGroup className="project-start" aria-label={t('새 저장소')} value={form.start}

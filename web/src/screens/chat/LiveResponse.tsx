@@ -5,7 +5,6 @@ import type { EventFactory } from '../../data/events';
 import { CopyBodyButton } from '../chat-files/CopyButton';
 import { streamCopyText } from '../chat-files/copy';
 import { ResponseMessage } from './turns/ResponseMessage';
-import type { TranscriptOptions } from './turns/types';
 import { DesignStream } from './stream';
 import type { StreamIdentity, StreamState } from './types';
 
@@ -19,8 +18,7 @@ export function useDesignStream(identity: StreamIdentity, active: boolean) {
   const state = useSyncExternalStore(stream.subscribe, stream.getSnapshot, stream.getSnapshot);
   return { state, stream };
 }
-export function LiveResponse({ identity, active, state, stream, profile }: {
-  profile?: TranscriptOptions['profile'];
+export function LiveResponse({ identity, active, state, stream }: {
   identity: StreamIdentity; active: boolean; state: StreamState; stream: DesignStream;
 }) {
   const said = state.items.filter(item => item.kind === 'say' && item.text.trim());
@@ -28,7 +26,7 @@ export function LiveResponse({ identity, active, state, stream, profile }: {
   const text = streamCopyText(state.items);
   return <section className="chat-stream" aria-label={t('실시간 응답 · 미확정')}>
     <small role="status">{state.status}</small>
-    {!!(said.length + replies.length) && <ResponseMessage profile={profile} metadata={!!text && !state.done && (
+    {!!(said.length + replies.length) && <ResponseMessage metadata={!!text && !state.done && (
       <div className="chat-stream-meta"><CopyBodyButton kind="stream" copyId={identity.turn}
         scopeKey={JSON.stringify(identity)} getText={() => streamCopyText(stream.getSnapshot().items)}
         isActive={() => active && !stream.getSnapshot().done} /></div>

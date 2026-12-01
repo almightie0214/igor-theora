@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/store"
 	"testing/synctest"
 )
@@ -31,7 +31,6 @@ func TestDesignConversation(t *testing.T) {
 		{"DesignerOtherModelWindow", caseDesignerOtherModelWindow},
 		{"DesignerContinuesPriorTurn", caseDesignerContinuesPriorTurn},
 		{"TurnRunLink", caseTurnRunLink},
-		{"HandoverHistory", checkDesignHandoverCarry},
 		{"DesignerChatCacheExpiry", caseDesignerChatCacheExpiry},
 	})
 }
@@ -43,11 +42,9 @@ func caseDesignerContinuesPriorTurn(t *testing.T) {
 	t.Run("fresh boundaries", checkDesignFreshBoundaries)
 	t.Run("restart", checkDesignTurnRestart)
 	t.Run("review answers", checkDesignInterveningReview)
-	t.Run("memory", checkDesignTurnMemory)
 	t.Run("contract snapshot", checkDesignContractSnapshot)
 	t.Run("reset in flight", checkDesignResetInFlight)
 	t.Run("packet checkpoint changed", checkDesignPacketReset)
-	t.Run("exposure", checkDesignExposureCarry)
 	t.Run("image limits", checkDesignImageLimits)
 	t.Run("revise", checkDesignReviseCarry)
 }
@@ -99,7 +96,7 @@ func checkDesignInheritedReads(t *testing.T, mode string) {
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, old.ID, run, "older answer", store.DesignTurnMeta{}, f.clock.Now()))
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", f.clock.Now()))
 	checkpoint := `{"notes":["kept checkpoint"]}`
-	designOK(t, f.db.CompactDesignChat(f.ctx, old.ChatID, checkpoint, nil, false, 0, f.clock.Now()))
+	designOK(t, f.db.CompactDesignChat(f.ctx, old.ChatID, checkpoint, nil, 0, f.clock.Now()))
 	first := queueDesign(t, f, old.ChatID, "read once")
 	path := filepath.Join(f.dir, "read.txt")
 	f.write("read.txt", "A\n")
@@ -113,7 +110,7 @@ func checkDesignInheritedReads(t *testing.T, mode string) {
 					return codex.Response{}, err
 				}
 			}
-			r := response(toolCall("read_file", map[string]any{"path": path}))
+			r := response(toolCall("read_file", map[string]any{"path": "read.txt"}))
 			r.Provider, r.Model = req.Provider, req.Model
 			return r, nil
 		}
@@ -153,7 +150,6 @@ func checkDesignInheritedReads(t *testing.T, mode string) {
 			f.write("read.txt", "A\n")
 		}
 	}
-	f.writeSettings(`{"assistant":{"name":"새 이름","mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.65}}`)
 	second := queueDesign(t, f, first.ChatID, "next input")
 	f.tick()
 	finishDesigner(t, f)
@@ -163,12 +159,12 @@ func checkDesignInheritedReads(t *testing.T, mode string) {
 	next := awaitSignal(t, f.waitCtx, requests)
 	checkDesignPrefix(t, next, prior.Items, "# Turn\n")
 	message := next.Items[len(next.Items)-1].Text
-	requireText(t, message, "네 이름: 새 이름", "지금:", "모드:", "지정 폴더:", "메모리 폴더:", "프로젝트 경로:", "## Base:", "## Message\nnext input", "## Draft", "## Goals", "## Finish", "검색·명령·웹·MCP 결과는 다시 확인하지 않았다.")
+	requireText(t, message, "네 이름: Theora", "지금:", "프로젝트 경로:", "## Base:", "## Message\nnext input", "## Draft", "## Goals", "## Finish", "검색·웹·MCP 결과는 다시 확인하지 않았다.")
 	if strings.Contains(message, "전에 읽은 결과가 지금과 다르다") != changedReads {
 		t.Fatal(message)
 	}
 	if changedReads {
-		requireText(t, message, path)
+		requireText(t, message, "read.txt")
 	}
 	for _, event := range designRunEvents(t, f, second) {
 		if event.Kind == agent.ToolCall && strings.Contains(event.Payload, "read_file") {
@@ -211,7 +207,8 @@ func checkDesignFreshBoundary(t *testing.T, mode string) {
 	var first store.DesignTurn
 	if mode == "tools" {
 		var chat int64
-		f, chat, _ = assistantMCPFixture(t, .65)
+		f, chat = newDesignChatFixture(t)
+		openReadOnlyDesignMCP(t, f)
 		first = queueDesign(t, f, chat, "first")
 	} else {
 		first = queueDesign(t, f, 0, "first")
@@ -288,7 +285,7 @@ func applyDesignBoundary(t *testing.T, f *fixture, first store.DesignTurn, mode 
 	case "reset":
 		designOK(t, f.db.ResetDesignChat(f.ctx, first.ChatID, f.clock.Now()))
 	case "checkpoint":
-		designOK(t, f.db.CompactDesignChat(f.ctx, first.ChatID, `{"notes":["changed"]}`, nil, false, 0, f.clock.Now()))
+		designOK(t, f.db.CompactDesignChat(f.ctx, first.ChatID, `{"notes":["changed"]}`, nil, 0, f.clock.Now()))
 	}
 }
 
@@ -308,7 +305,6 @@ func checkDesignInterruptedTurn(t *testing.T, mode string) {
 	finishDesigner(t, f)
 	first = readDesignTurn(t, f, first)
 	next := queueDesign(t, f, first.ChatID, "second")
-	path := filepath.Join(f.dir, "read.txt")
 	f.write("read.txt", "before")
 	if mode == "before request" {
 		claimDesignInput(t, f, next)
@@ -317,7 +313,7 @@ func checkDesignInterruptedTurn(t *testing.T, mode string) {
 		interruptDesignCachedTool(t, f, next)
 		f.clock.advance(6 * time.Minute)
 	} else {
-		interruptAssistant(t, f, next, "closed interrupted", toolCall("read_file", map[string]any{"path": path}))
+		interruptDesignChat(t, f, next, "closed interrupted", toolCall("read_file", map[string]any{"path": "read.txt"}))
 		if mode == "reset after request" {
 			designOK(t, f.db.ResetDesignChat(f.ctx, next.ChatID, f.clock.Now()))
 		}
@@ -355,7 +351,7 @@ func checkDesignInterruptedTurn(t *testing.T, mode string) {
 		}
 		checkDesignPrefix(t, req, prior.Items, heading)
 		if mode == "changed read" {
-			requireText(t, req.Items[len(req.Items)-1].Text, "## Base:", path, "전에 읽은 결과가 지금과 다르다")
+			requireText(t, req.Items[len(req.Items)-1].Text, "## Base:", "read.txt", "전에 읽은 결과가 지금과 다르다")
 		}
 	}
 	chain := designChainAt(t, f, next)
@@ -369,13 +365,13 @@ func checkDesignInterruptedTurn(t *testing.T, mode string) {
 
 func interruptDesignCachedTool(t *testing.T, f *fixture, turn store.DesignTurn) {
 	entered := make(chan struct{})
-	f.e.deps.ApprovedCommand = func(ctx context.Context, _ string, _ []string, _ gate.Options) (gate.CommandResult, error) {
+	f.e.deps.ProjectList = func(ctx context.Context) (string, error) {
 		close(entered)
 		<-ctx.Done()
-		return gate.CommandResult{}, ctx.Err()
+		return "", ctx.Err()
 	}
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		r := response(toolCall("run", map[string]any{"argv": []string{"theora", "status"}, "outside": true}))
+		r := response(toolCall("project_list", map[string]any{}))
 		r.Provider, r.Model, r.CacheTTL = req.Provider, req.Model, "5m"
 		return r, nil
 	})
@@ -412,10 +408,6 @@ func checkDesignInterveningReview(t *testing.T) {
 func checkDesignReviewCarry(t *testing.T, verdict string) {
 	f := newDesignFixture(t, nil)
 	name := "Theora"
-	if verdict == "changes_requested" {
-		name = "나래"
-		f.writeSettings(`{"assistant":{"name":"나래","mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.65}}`)
-	}
 	first := queueDesign(t, f, 0, "prepare draft")
 	requests := make(chan codex.Request, 4)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -466,7 +458,7 @@ func checkDesignReviewCarry(t *testing.T, verdict string) {
 		t.Fatal(chain)
 	}
 	// A marker on an intervening review is enough to invalidate the entire carried chain.
-	designOK(t, f.db.CompactDesignChat(f.ctx, first.ChatID, "", []int64{review.ID}, false, 0, f.clock.Now()))
+	designOK(t, f.db.CompactDesignChat(f.ctx, first.ChatID, "", []int64{review.ID}, 0, f.clock.Now()))
 	third := queueDesign(t, f, first.ChatID, "after review folded")
 	f.tick()
 	finishDesigner(t, f)
@@ -485,67 +477,18 @@ func containsDesignTurn(turns []int64, id int64) bool {
 	return false
 }
 
-func checkDesignTurnMemory(t *testing.T) {
-	for _, selected := range []bool{true, false} {
-		t.Run(fmt.Sprint(selected), fixtureBubble(func(t *testing.T) {
-			f := newDesignFixture(t, nil)
-			index := "- [Topic](topic.md) — needed topic\n"
-			f.write(".theora/assistant/memory/MEMORY.md", index)
-			f.write(".theora/assistant/memory/topic.md", "needed topic\nTOPIC-BODY")
-			f.e.deps.Judge = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
-				p := .1
-				if selected {
-					p = .9
-				}
-				return map[string]float64{"topic.md": p}, nil
-			}}
-			requests := make(chan codex.Request, 2)
-			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-				requests <- req
-				return designAnswer(req, "answer"), nil
-			})
-			first := queueDesign(t, f, 0, "first")
-			f.tick()
-			finishDesigner(t, f)
-			req := awaitSignal(t, f.waitCtx, requests)
-			requireText(t, req.Items[0].Text, index)
-			next := queueDesign(t, f, first.ChatID, "next")
-			f.tick()
-			finishDesigner(t, f)
-			req = awaitSignal(t, f.waitCtx, requests)
-			text := req.Items[len(req.Items)-1].Text
-			if !strings.HasPrefix(text, "# Turn\n") || strings.Contains(text, index) || strings.Contains(text, "## Memory\n") != selected || strings.Contains(text, "TOPIC-BODY") != selected {
-				t.Fatal(text)
-			}
-			if !containsDesignTurn(designChainAt(t, f, next).Turns, first.ID) {
-				t.Fatal("memory path started fresh")
-			}
-		}))
-	}
-}
-
 func checkDesignContractSnapshot(t *testing.T) { synctest.Test(t, bubblecheckDesignContractSnapshot) }
 
 func bubblecheckDesignContractSnapshot(t *testing.T) {
 	f := newDesignFixture(t, nil)
-	f.write(".theora/assistant/memory/MEMORY.md", "- [Topic](topic.md) — topic\n")
-	f.write(".theora/assistant/memory/topic.md", "topic")
-	selections := 0
 	changed := false
-	f.e.deps.Judge = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
-		selections++
-		if selections == 2 {
-			if err := os.WriteFile(filepath.Join(f.dir, ".theora", "roles", "designer", "agent.md"), []byte(strings.Repeat("Use the newly selected role contract. ", 160)), 0600); err != nil {
-				t.Error(err)
-				return nil, err
-			}
+	requests := make(chan codex.Request, 3)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		requests <- req
+		if n == 1 {
+			f.write(".theora/roles/designer/agent.md", strings.Repeat("Use the newly selected role contract. ", 160))
 			changed = true
 		}
-		return map[string]float64{"topic.md": .9}, nil
-	}}
-	requests := make(chan codex.Request, 3)
-	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		requests <- req
 		return designAnswer(req, "answer"), nil
 	})
 	first := queueDesign(t, f, 0, "first")
@@ -561,8 +504,8 @@ func bubblecheckDesignContractSnapshot(t *testing.T) {
 		t.Fatal(row, f.log.String())
 	}
 	actual := awaitSignal(t, f.waitCtx, requests)
-	if !changed || selections != 2 {
-		t.Fatal("contract must change during continuation memory selection", changed, selections)
+	if !changed {
+		t.Fatal("contract must change while the continuation request is active")
 	}
 	checkDesignPrefix(t, actual, prior.Items, "# Turn\n")
 	if actual.Instructions != original.Instructions || !reflect.DeepEqual(actual.Tools, original.Tools) {
@@ -584,29 +527,24 @@ func checkDesignPacketReset(t *testing.T) {
 			f := newDesignFixture(t, nil)
 			first := queueDesign(t, f, 0, "first")
 			checkpoint := `{"notes":["original checkpoint"]}`
-			designOK(t, f.db.CompactDesignChat(f.ctx, first.ChatID, checkpoint, nil, false, 0, f.clock.Now()))
-			f.write(".theora/assistant/memory/MEMORY.md", "- [Topic](topic.md) — topic\n")
-			f.write(".theora/assistant/memory/topic.md", "topic")
+			designOK(t, f.db.CompactDesignChat(f.ctx, first.ChatID, checkpoint, nil, 0, f.clock.Now()))
 			changed := false
-			f.e.deps.Judge = &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
+			requests := make(chan codex.Request, 2)
+			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				requests <- req
 				if !changed {
 					changed = true
 					var err error
 					if mode == "reset" {
 						err = f.db.ResetDesignChat(f.ctx, first.ChatID, f.clock.Now())
 					} else {
-						err = f.db.CompactDesignChat(f.ctx, first.ChatID, `{"notes":["new checkpoint"]}`, nil, false, 1, f.clock.Now())
+						err = f.db.CompactDesignChat(f.ctx, first.ChatID, `{"notes":["new checkpoint"]}`, nil, 1, f.clock.Now())
 					}
 					if err != nil {
 						t.Error(err)
-						return nil, err
+						return codex.Response{}, err
 					}
 				}
-				return map[string]float64{"topic.md": .9}, nil
-			}}
-			requests := make(chan codex.Request, 2)
-			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-				requests <- req
 				return designAnswer(req, "answer"), nil
 			})
 			f.tick()
@@ -668,5 +606,42 @@ func bubblecheckDesignResetInFlight(t *testing.T) {
 	req = awaitSignal(t, f.waitCtx, requests)
 	if len(req.Items) != 1 || designChainAt(t, f, third).Start == designChainAt(t, f, second).Start {
 		t.Fatal(req.Items)
+	}
+}
+
+func openReadOnlyDesignMCP(t *testing.T, f *fixture) {
+	h := f.network.server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&request) != nil {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if len(request.ID) == 0 {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		var result any
+		switch request.Method {
+		case "initialize":
+			result = map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]any{"name": "fixture", "version": "1"}}
+		case "tools/list":
+			result = map[string]any{"tools": []any{map[string]any{"name": "read", "inputSchema": map[string]any{"type": "object"}, "annotations": map[string]any{"readOnlyHint": true}}}}
+		default:
+			result = map[string]any{}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result}); err != nil {
+			t.Error(err)
+		}
+	}))
+	f.e.deps.openMCP = func(ctx context.Context) (*agent.MCPSession, error) {
+		session, states := agent.OpenMCP(ctx, []agent.MCPServer{{Name: "fixture", URL: h.URL, Transport: f.network.client(t).Transport}}, agent.MCPScope{ReadOnly: true})
+		if len(states) != 1 || states[0].State != "connected" {
+			return session, fmt.Errorf("MCP fixture: %v", states)
+		}
+		return session, nil
 	}
 }

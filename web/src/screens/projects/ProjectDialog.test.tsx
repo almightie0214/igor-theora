@@ -149,27 +149,15 @@ it('shows inspect failures, initializes a new repository and validates clone add
   expect(JSON.parse(String(posts(h)[0].init.body))).toEqual({ path: '/new', name: 'new', clone: 'https://example.org/repo.git' });
 });
 
-it('reuses the folder picker, keeps parent edits on cancel and selects a folder for one current-path inspection', async () => {
+it('uses direct path entry for changing a project directory', async () => {
   const user = userEvent.setup();
-  const h = harness(async path => {
-    if (path.startsWith('/api/project/folders')) {
-      const value = new URL(path, 'http://fixture.invalid').searchParams.get('path') ?? '';
-      if (value === '/work/alpha') return json({ error: 'missing' }, 404);
-      return json(value === '/work/chosen' ? { path: value, parent: '/work', folders: [] } : value === '/work' ? { path: '/work', parent: '/', folders: [{ path: '/work/chosen', name: 'chosen' }] } :
-        value === '/' ? { path: '/', parent: '', folders: [{ path: '/work', name: 'work' }] } :
-          { path: '', parent: '', folders: [{ path: '/', name: '/' }] });
-    }
-  }); await h.show(); const dialog = await openAction(user, '디렉터리 바꾸기');
-  await user.click(within(dialog).getByRole('button', { name: '찾아보기' }));
-  const picker = screen.getByRole('dialog', { name: '폴더 찾기' });
-  await screen.findByText('chosen');
-  await user.click(within(picker).getByText('chosen'));
-  await user.click(within(picker).getByRole('button', { name: '선택' }));
+  const h = harness(); await h.show();
+  const dialog = await openAction(user, '디렉터리 바꾸기');
+  const path = within(dialog).getByRole('textbox', { name: '경로' });
+  await user.clear(path); await user.type(path, '/work/chosen');
   expect(value('경로')).toBe('/work/chosen');
+  expect(within(dialog).queryByRole('button', { name: '찾아보기' })).toBeNull();
   expect(posts(h)).toHaveLength(0);
-  await user.click(within(dialog).getByRole('button', { name: '찾아보기' }));
-  await user.keyboard('{Escape}');
-  expect(value('경로')).toBe('/work/chosen');
   await user.click(within(dialog).getByRole('button', { name: '취소' }));
   expect(screen.queryByRole('dialog')).toBeNull();
 });

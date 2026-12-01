@@ -34,10 +34,6 @@ export function resolveSelectedDraft(drafts: readonly ContentsDraft[], selectedI
   return drafts.find(draft => draft.id === selectedId) ?? drafts[0];
 }
 
-export function parseScopeFolders(text: string): string[] {
-  return text.split('\n').filter(line => line !== '');
-}
-
 export function formatWarnings(warnings?: readonly ChatWarning[]): string {
   if (!warnings?.length) return '';
   return warnings.map(warning => `${warning.folder} (${warning.operation}): ${warning.error}`).join('\n');
@@ -81,12 +77,11 @@ export async function executeChatChange(
     chatId: number;
     source: string;
     action: ChatActionKind;
-    fields?: { mode?: string; folders?: string[] };
   },
 ): Promise<{ warnings: string }> {
   const result = await api.post<ChatChangeResult>(
     `/design/${params.action}`,
-    { chat: params.chatId, ...params.fields },
+    { chat: params.chatId },
     { project: params.source },
   );
   if (result.status !== 200) {

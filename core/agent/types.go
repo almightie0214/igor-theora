@@ -89,7 +89,6 @@ type Spec struct {
 	AcceptsChoices                                    bool
 	Design                                            DesignActions
 	CheckTaskAnswers                                  func(context.Context, []TaskAnswer) error
-	Assistant                                         *Assistant
 	Web                                               *WebAccess
 	GoalChat                                          func(context.Context, int64) (string, error)
 	Browser                                           *BrowserAccess
@@ -98,8 +97,6 @@ type Spec struct {
 	MCPServers                                        []MCPServer
 	MCPInvalid                                        []MCPServerStatus
 	StartMCPCommand                                   func(context.Context, []string, []string) (io.WriteCloser, io.ReadCloser, func() error, error)
-	Detect                                            func(context.Context, string) (float64, error)
-	DetectThreshold                                   float64
 	Instructions, RoleContracts, Packet, RoundMessage string
 	ResumeNote                                        string
 	RoundInPrior                                      bool

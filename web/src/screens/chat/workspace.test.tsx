@@ -143,7 +143,6 @@ it('keeps Goal address, DOM identity, model picker, and single /api/settings rea
   const f = screenFixture({
     roles: { reviewer: [{ provider: 'codex', model: 'Beta', effort: 'high' }] },
     models: { codex: [{ id: 'Beta', reasoning_efforts: ['high'], service_tiers: [] }] },
-    assistant: { name: '나래', avatar: 'v7' },
   }), user = userEvent.setup();
   f.mount();
 

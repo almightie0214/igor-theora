@@ -104,7 +104,7 @@ export type ChatTranscriptProps = TranscriptOptions & {
 export function ChatTranscript(props: ChatTranscriptProps) {
   const { items, turns, chat, project, active, live, localRequests,
     activeLocalKey, onLocalAction, editingTurnId, queueBusy, hasAccepted, isComposing,
-    onQueueAction, onQueueEdit, profile, projects: projectOverride, allPhotos: photosOverride } = props;
+    onQueueAction, onQueueEdit, projects: projectOverride, allPhotos: photosOverride } = props;
   useMarkRead({ chatId: chat?.id, chatProject: chat?.project, project, turns, active });
   const projects = useStoreProjects(projectOverride);
   const allPhotos = useMemo(() => photosOverride ?? collectSentPhotos(turns), [photosOverride, turns]);
@@ -143,7 +143,7 @@ export function ChatTranscript(props: ChatTranscriptProps) {
               queueBusy={queue.isTurnLocked(entry.turn.id)} queuePending={queue.isTurnPending(entry.turn.id)}
               hasAccepted={hasAccepted} isComposing={isComposing}
               canEdit={Boolean(onQueueAction || onQueueEdit)} onQueueAction={queue.handle}
-              profile={profile} projects={projects}
+              projects={projects}
               applied={appliedTurns.has(`${scopeKey}:${entry.turn.id}`)} appliedTurns={appliedTurns} onApplied={markApplied} />}
         </div>
       ))}

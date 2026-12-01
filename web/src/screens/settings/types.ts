@@ -15,7 +15,7 @@ export type ModelsSnapshot = {
 
 export const settingsMenus = [
   ['accounts', () => t('Provider 계정')], ['roles', () => t('Role·모델')],
-  ['execution', () => t('실행 설정')], ['mcp', () => 'MCP'], ['chat', () => t('대화')],
+  ['execution', () => t('실행 설정')], ['mcp', () => 'MCP'],
   ['theme', () => t('테마')], ['gestures', () => t('마우스 제스처')],
 ] as const;
 export type SettingsTab = (typeof settingsMenus)[number][0];

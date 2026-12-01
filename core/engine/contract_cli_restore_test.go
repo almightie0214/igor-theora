@@ -18,7 +18,6 @@ import (
 
 func TestCLIRestore(t *testing.T) {
 	t.Parallel()
-	t.Run("native exposure names", checkCLINativeExposureNames)
 	t.Run("designer resumes after draft", fixtureBubble(checkCLIDesignerResume))
 	for _, native := range []bool{false, true} {
 		t.Run(fmt.Sprintf("designer continuation/native=%t", native), fixtureBubble(func(t *testing.T) { checkDesignerCLIContinuation(t, native) }))
@@ -28,21 +27,6 @@ func TestCLIRestore(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) { checkCLIRestore(t, measured) })
 		})
-	}
-}
-
-func checkCLINativeExposureNames(t *testing.T) {
-	for _, name := range []string{"reply", "save_draft", "update_card", "skill"} {
-		for _, kind := range []string{"cli_tool_call", "function_call"} {
-			events := []store.Event{{Kind: agent.ToolCall, Payload: briefJSON(map[string]string{"type": kind, "name": name, "call_id": "native", "arguments": "{}"})}}
-			exposed, err := designCallsExposed(events)
-			if err != nil || exposed != (kind == "cli_tool_call") {
-				t.Fatalf("name=%s kind=%s exposed=%t err=%v", name, kind, exposed, err)
-			}
-		}
-	}
-	if _, err := designCallsExposed([]store.Event{{Kind: agent.ToolCall, Payload: "{"}}); err == nil {
-		t.Fatal("invalid JSON accepted")
 	}
 }
 
@@ -68,11 +52,6 @@ func checkDesignerCLIContinuation(t *testing.T, native bool) {
 	if first.Error != "" || first.Answer != "CLI answer" {
 		t.Fatal(first)
 	}
-	exposed, err := f.db.AssistantExposedRuns(f.ctx, []int64{first.RunID})
-	designOK(t, err)
-	if exposed[first.RunID] != native {
-		t.Fatalf("exposure=%v want=%t", exposed, native)
-	}
 	second := queueDesign(t, f, first.ChatID, "CLI next turn")
 	f.tick()
 	finishDesigner(t, f)
@@ -83,15 +62,7 @@ func checkDesignerCLIContinuation(t *testing.T, native bool) {
 	if chain := designChainAt(t, f, second); chain.Prior != first.RunID {
 		t.Fatalf("continuation lost first turn: %+v", chain)
 	}
-	continued := false
-	for _, event := range designRunEvents(t, f, second) {
-		if event.Kind == agent.Note && strings.Contains(event.Payload, `"assistant_taint":"continued"`) {
-			continued = true
-		}
-	}
-	if continued != native {
-		t.Fatalf("continued taint=%t want=%t", continued, native)
-	}
+
 }
 
 type cliDesignPrompt struct {
@@ -109,7 +80,7 @@ func checkCLIDesignerResume(t *testing.T) {
 	var chatID int64
 	for i, text := range []string{"write the draft", "continue after draft", "continue after compaction"} {
 		if i == 2 {
-			designOK(t, f.db.CompactDesignChat(f.ctx, chatID, `{"notes":["replacement checkpoint"]}`, nil, false, 0, f.clock.Now()))
+			designOK(t, f.db.CompactDesignChat(f.ctx, chatID, `{"notes":["replacement checkpoint"]}`, nil, 0, f.clock.Now()))
 		}
 		chat, id, err := f.db.AddDesignTurn(f.ctx, chatID, store.DesignTurnInput{
 			Text: text, Model: `{"provider":"claudecode","model":"sonnet","effort":"high","context_tokens":166667}`,

@@ -225,7 +225,7 @@ func checkAttemptAdviceHuman(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := fmt.Sprintf(`{"request_id":%d,"call_id":"human-submit","verdict":"human","category":"outcome","need":"choose result","reason":"requires user","recommendation":"prefer smaller result"}`, source.SourceRun)
-	question, chat, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, at, "", "sandbox", "need\nreason\nrecommendation")
+	question, chat, err := s.FinishTaskAdvisor(ctx, child.ID, "succeeded", "", result, at, "", "need\nreason\nrecommendation")
 	if err != nil || question <= 0 || chat <= 0 {
 		t.Fatal(question, chat, err)
 	}

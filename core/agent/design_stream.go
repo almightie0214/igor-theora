@@ -14,13 +14,10 @@ func (l *loop) cliContext() *codex.CLIContext {
 		dir = l.spec.TempDir
 		if l.hasTool("write_file") {
 			dir = l.spec.Worktree
-			if l.spec.Assistant != nil {
-				dir = l.spec.Assistant.ProjectDir
-			}
 		}
 	}
 	paths := map[string]string{"{tmp}": l.spec.TempDir}
-	return &codex.CLIContext{Dir: dir, Paths: paths, IdleTimeout: l.spec.RunIdleTimeout, Tool: l.cliTool}
+	return &codex.CLIContext{NoNativeTools: l.spec.Role == "designer", Dir: dir, Paths: paths, IdleTimeout: l.spec.RunIdleTimeout, Tool: l.cliTool}
 }
 
 func (l *loop) cliTool(event codex.StreamEvent) error {
@@ -28,9 +25,6 @@ func (l *loop) cliTool(event codex.StreamEvent) error {
 	case "tool_call":
 		if err := l.emit(ToolCall, map[string]string{"type": "cli_tool_call", "call_id": event.CallID, "name": event.Name, "arguments": event.Text}); err != nil {
 			return err
-		}
-		if l.spec.Assistant != nil {
-			return l.taint(codex.Item{CallID: event.CallID, Name: event.Name})
 		}
 	case "tool_result":
 		return l.emit(ToolResult, map[string]string{"type": "cli_tool_output", "call_id": event.CallID,

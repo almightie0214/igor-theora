@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,7 +25,7 @@ func checkTurnRunLink(t *testing.T, kind string) {
 		var run int64
 		if kind == "chat" {
 			f.write("read.txt", "recorded before interruption")
-			run, _ = interruptAssistant(t, f, turn, "closed interrupted", toolCall("read_file", map[string]any{"path": filepath.Join(f.dir, "read.txt")}))
+			run, _ = interruptDesignChat(t, f, turn, "closed interrupted", toolCall("read_file", map[string]any{"path": "read.txt"}))
 		} else {
 			run = interruptRunLinkTurn(t, f, turn, kind)
 		}
@@ -69,7 +68,7 @@ func runLinkTurn(t *testing.T, f *fixture, kind string) store.DesignTurn {
 	for i := 0; i < 2; i++ {
 		history := queueDesign(t, f, chat, "history")
 		chat = history.ChatID
-		completeChatInput(t, f, history, strings.Repeat("文", 21000), false)
+		completeChatInput(t, f, history, strings.Repeat("文", 21000))
 	}
 	if kind == "precompact" {
 		return queueDesign(t, f, chat, "interrupt before the main request")

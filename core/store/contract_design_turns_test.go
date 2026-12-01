@@ -123,7 +123,7 @@ func checkDesignTurnReadStatements(t *testing.T) {
 
 func seedDesignReadTurns(t *testing.T, s *Store, count int) (int64, []DesignDelivery) {
 	ctx, at := t.Context(), designAt()
-	chat, err := s.AddDesignChat(ctx, "sandbox", nil, at)
+	chat, err := s.AddDesignChat(ctx, at)
 	designError(t, err, nil)
 	_, err = s.AcceptDesignTurn(ctx, 0, DesignTurnInput{Text: "other chat", Attachments: []DesignAttachment{{Name: "outside.txt", Mime: "text/plain"}}}, at)
 	designError(t, err, nil)
@@ -352,7 +352,7 @@ func checkStoreDesignChatSnapshot(t *testing.T) {
 	nextRun := fieldRun(t, writer, "design", "", true)
 	claimed, err := writer.ClaimDesignQueue(ctx, d.ChatID, queued.ID, queued.EditVersion, nextRun, at)
 	designError(t, err, nil)
-	designError(t, writer.CompactDesignChat(ctx, d.ChatID, "checkpoint", nil, true, 0, at), nil)
+	designError(t, writer.CompactDesignChat(ctx, d.ChatID, "checkpoint", nil, 0, at), nil)
 	wantChat, _ := readDesignChat(t, writer, d.ChatID)
 	wantTurns, err := writer.DesignDeliveries(ctx, d.ChatID)
 	designError(t, err, nil)
@@ -374,7 +374,7 @@ func checkStoreDesignChatSnapshot(t *testing.T) {
 	}
 	chat, turns, err = reader.DesignChatSnapshot(ctx, d.ChatID)
 	designError(t, err, nil)
-	if chat.Checkpoint != "" || chat.CheckpointTainted || turns[0].CompactedAt.IsZero() || !turns[1].CompactedAt.IsZero() {
+	if chat.Checkpoint != "" || turns[0].CompactedAt.IsZero() || !turns[1].CompactedAt.IsZero() {
 		t.Fatal("next snapshot did not observe reset", chat, turns)
 	}
 }
@@ -382,7 +382,7 @@ func checkStoreDesignChatSnapshot(t *testing.T) {
 func checkStoreDesignChatSnapshotErrors(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	empty, err := s.AddDesignChat(ctx, "sandbox", nil, designAt())
+	empty, err := s.AddDesignChat(ctx, designAt())
 	designError(t, err, nil)
 	chat, turns, err := s.DesignChatSnapshot(ctx, empty)
 	designError(t, err, nil)

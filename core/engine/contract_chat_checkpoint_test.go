@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -24,8 +22,7 @@ func TestChatCheckpoint(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	t.Run("automatic and queued", checkChatCheckpointAuto)
-	t.Run("display name budget", checkChatCheckpointNameBudget)
-	t.Run("manual merge taint reset", checkChatCheckpointManual)
+	t.Run("manual merge reset", checkChatCheckpointManual)
 	t.Run("failures", checkChatCheckpointFailures)
 	t.Run("compact restart", checkChatCompactRestart)
 	t.Run("compacted turn restart", checkChatCompactedTurnRestart)
@@ -39,12 +36,10 @@ func chatDeltaResponse(text string) codex.Response {
 	return response(codex.Item{Kind: "message", Role: "assistant", Text: text})
 }
 
-func completeChatInput(t *testing.T, f *fixture, turn store.DesignTurn, answer string, tainted bool) {
+func completeChatInput(t *testing.T, f *fixture, turn store.DesignTurn, answer string) {
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 	designOK(t, err)
-	if tainted {
-		designOK(t, f.db.AppendEvent(f.ctx, run, agent.Note, `{"assistant_taint":"exposed"}`, f.clock.Now()))
-	}
+
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, turn.ID, run, answer, store.DesignTurnMeta{}, f.clock.Now()))
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "{}", f.clock.Now()))
 }
@@ -53,14 +48,14 @@ func checkChatCheckpointAuto(t *testing.T) { synctest.Test(t, bubblecheckChatChe
 
 func bubblecheckChatCheckpointAuto(t *testing.T) {
 
-	f, chat := newAssistantFixture(t)
+	f, chat := newDesignChatFixture(t)
 	first := queueDesign(t, f, chat, "history user 0")
 	queued, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "delayed queued user", Mode: "queue", RequestID: "delayed"}, f.clock.Now())
 	designOK(t, err)
-	completeChatInput(t, f, first, strings.Repeat("甲", 11000), false)
+	completeChatInput(t, f, first, strings.Repeat("甲", 11000))
 	for i := 1; i < 4; i++ {
 		turn := queueDesign(t, f, chat, fmt.Sprintf("history user %d", i))
-		completeChatInput(t, f, turn, strings.Repeat("乙", 11000), false)
+		completeChatInput(t, f, turn, strings.Repeat("乙", 11000))
 	}
 	current := queueDesign(t, f, chat, "start automatic compaction")
 	packets := make(chan string, 3)
@@ -87,7 +82,7 @@ func bubblecheckChatCheckpointAuto(t *testing.T) {
 			marked++
 		}
 	}
-	if marked != 2 || c.Checkpoint == "" || c.CheckpointTainted || readDesignTurn(t, f, current).Answer != "new answer" || !readDesignTurn(t, f, queued.DesignTurn).CompactedAt.IsZero() {
+	if marked != 2 || c.Checkpoint == "" || readDesignTurn(t, f, current).Answer != "new answer" || !readDesignTurn(t, f, queued.DesignTurn).CompactedAt.IsZero() {
 		t.Fatal("wrong checkpoint boundary", marked, c)
 	}
 	events, err := f.db.Events(f.ctx, readDesignTurn(t, f, current).RunID)
@@ -104,34 +99,6 @@ func bubblecheckChatCheckpointAuto(t *testing.T) {
 	requireText(t, packet, "delayed queued user", "new answer")
 	if !readDesignTurn(t, f, queued.DesignTurn).CompactedAt.IsZero() {
 		t.Fatal("queued input was folded before it completed")
-	}
-}
-
-func checkChatCheckpointNameBudget(t *testing.T) {
-	for _, name := range []string{"", strings.Repeat("별", 20)} {
-		t.Run(fmt.Sprintf("name length %d", len([]rune(name))), fixtureBubble(func(t *testing.T) {
-			f, chat := newAssistantFixture(t)
-			f.writeSettings(fmt.Sprintf(`{"assistant":{"name":%q,"mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.8}}`, name))
-			for i := 0; i < 2; i++ {
-				turn := queueDesign(t, f, chat, "a")
-				completeChatInput(t, f, turn, strings.Repeat("答", 19920), false)
-			}
-			turn := queueDesign(t, f, chat, "next")
-			summarized := false
-			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-				if agent.CheckpointRequest(req) {
-					summarized = true
-					requireText(t, req.Items[0].Text, name+": ")
-					return chatDeltaResponse(chatDelta), nil
-				}
-				return response(toolCall("reply", map[string]any{"text": "done"})), nil
-			})
-			f.tick()
-			finishDesigner(t, f)
-			if summarized != (name != "") || readDesignTurn(t, f, turn).Answer != "done" {
-				t.Fatal("compaction threshold omitted the display name", summarized)
-			}
-		}))
 	}
 }
 
@@ -171,10 +138,9 @@ func checkChatCheckpointManual(t *testing.T) { synctest.Test(t, bubblecheckChatC
 
 func bubblecheckChatCheckpointManual(t *testing.T) {
 
-	f, chat := newAssistantFixture(t)
-	f.writeSettings(`{"assistant":{"name":"나래","mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.8}}`)
+	f, chat := newDesignChatFixture(t)
 	first := queueDesign(t, f, chat, "exposed input")
-	completeChatInput(t, f, first, strings.Repeat("答", 500), true)
+	completeChatInput(t, f, first, strings.Repeat("答", 500))
 	// Completed history has no pending turn for SaveDesignTurnDraft.
 	executionSQL(t, f, `INSERT INTO design_drafts(chat_id,id,seq,title,revision,body,updated_at) VALUES(?,'D-1',1,'keep',1,?,?)`, chat, `{"title":"keep","spec":"checkpoint draft","design":"keep draft","tasks":[{"title":"keep task","spec":"keep spec","touches":["core/keep.go"]}]}`, f.clock.Now().UTC().Format(time.RFC3339))
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -182,7 +148,7 @@ func bubblecheckChatCheckpointManual(t *testing.T) {
 			t.Error("manual compaction ran tools")
 		}
 		if n == 0 {
-			requireText(t, req.Items[0].Text, "나래: ")
+			requireText(t, req.Items[0].Text, "Theora: ")
 			return chatDeltaResponse(chatDelta), nil
 		}
 		requireText(t, req.Items[0].Text, "first decision", "blocker", "work", "finding", "first note")
@@ -191,7 +157,7 @@ func bubblecheckChatCheckpointManual(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		if i > 0 {
 			turn := queueDesign(t, f, chat, "more material")
-			completeChatInput(t, f, turn, strings.Repeat("新", 500), false)
+			completeChatInput(t, f, turn, strings.Repeat("新", 500))
 		}
 		id, err := f.db.RequestDesignCompact(f.ctx, chat, f.clock.Now())
 		designOK(t, err)
@@ -201,11 +167,9 @@ func bubblecheckChatCheckpointManual(t *testing.T) {
 		if row.Kind != "compact" || row.Answer != fmt.Sprintf("압축했습니다 (%d턴)", i+1) || row.Error != "" {
 			t.Fatal(row)
 		}
-		c, turns, err := f.db.DesignChat(f.ctx, chat)
+		_, turns, err := f.db.DesignChat(f.ctx, chat)
 		designOK(t, err)
-		if !c.CheckpointTainted {
-			t.Fatal("exposure lost from folded history")
-		}
+
 		for _, turn := range turns {
 			if turn.ID != id && turn.CompactedAt.IsZero() {
 				t.Fatal("manual compact left a completed turn", turn.ID)
@@ -215,53 +179,7 @@ func bubblecheckChatCheckpointManual(t *testing.T) {
 	c, _, err := f.db.DesignChat(f.ctx, chat)
 	designOK(t, err)
 	requireText(t, c.Checkpoint, "first decision", "second decision", "finding", "blocker", "work", "first note", "second note")
-	checkCheckpointMemoryAsk(t, f, chat)
 	checkChatContextReset(t, f, chat)
-}
-
-type chatAskClock struct {
-	*testClock
-	entered chan struct{}
-	release chan struct{}
-}
-
-func (c chatAskClock) Wait(ctx context.Context, _ time.Duration) error {
-	close(c.entered)
-	select {
-	case <-c.release:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-func checkCheckpointMemoryAsk(t *testing.T, f *fixture, chat int64) {
-	path := filepath.Join(f.dir, ".theora", "assistant", "memory", "facts.md")
-	clock := chatAskClock{testClock: f.clock, entered: make(chan struct{}), release: make(chan struct{})}
-	f.e.deps.Clock = clock
-	f.e.deps.Judge = &assistantReviewJudge{score: .9}
-	turn := queueDesign(t, f, chat, "write a memory")
-	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if len(req.Items) == 1 {
-			return response(toolCall("write_file", map[string]any{"path": path, "content": "must ask"})), nil
-		}
-		return response(toolCall("reply", map[string]any{"text": "asked"})), nil
-	})
-	f.tick()
-	awaitSignal(t, f.waitCtx, clock.entered)
-	asks, err := pendingAssistantAsks(f)
-	designOK(t, err)
-	if len(asks) != 1 || asks[0].Path != path {
-		t.Fatal("checkpoint taint did not require a memory approval", asks)
-	}
-	_, err = f.db.DecideAssistantAsk(f.ctx, asks[0].RunID, asks[0].Seq, "deny", "human", f.clock.Now())
-	designOK(t, err)
-	close(clock.release)
-	finishDesigner(t, f)
-	f.e.deps.Clock = f.clock
-	if _, err := os.Stat(path); !os.IsNotExist(err) || readDesignTurn(t, f, turn).Answer != "asked" {
-		t.Fatal("unapproved memory changed", err)
-	}
 }
 
 func checkChatContextReset(t *testing.T, f *fixture, chat int64) {
@@ -269,7 +187,7 @@ func checkChatContextReset(t *testing.T, f *fixture, chat int64) {
 	designOK(t, f.db.ResetDesignChat(f.ctx, chat, f.clock.Now()))
 	c, turns, err := f.db.DesignChat(f.ctx, chat)
 	designOK(t, err)
-	if c.Checkpoint != "" || c.CheckpointTainted || len(turns) != 6 {
+	if c.Checkpoint != "" || len(turns) != 5 {
 		t.Fatal("reset deleted history or retained checkpoint", c, len(turns))
 	}
 	for _, turn := range turns {
@@ -282,32 +200,28 @@ func checkChatContextReset(t *testing.T, f *fixture, chat int64) {
 	if len(drafts) != 1 || !strings.Contains(string(drafts[0].Body), "keep draft") {
 		t.Fatal(drafts)
 	}
-	path := filepath.Join(f.dir, ".theora", "assistant", "memory", "reset.md")
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if strings.Contains(req.Items[0].Text, "# Checkpoint") || strings.Contains(req.Items[0].Text, "나래: asked") {
+		if strings.Contains(req.Items[0].Text, "# Checkpoint") {
 			t.Error("reset context leaked")
-		}
-		if len(req.Items) == 1 {
-			return response(toolCall("write_file", map[string]any{"path": path, "content": "clean memory"})), nil
 		}
 		return response(toolCall("reply", map[string]any{"text": "reset answer"})), nil
 	})
 	f.tick()
 	finishDesigner(t, f)
-	data, err := os.ReadFile(path)
-	if readDesignTurn(t, f, pending).Answer != "reset answer" || err != nil || string(data) != "clean memory" {
-		t.Fatal("pending input or clean memory write lost during reset", err)
+	if readDesignTurn(t, f, pending).Answer != "reset answer" {
+		t.Fatal("pending input lost during reset")
 	}
+
 }
 
 func checkChatCheckpointFailures(t *testing.T) {
 	for _, name := range []string{"provider", "invalid json", "no reduction"} {
 		t.Run(name, fixtureBubble(func(t *testing.T) {
 
-			f, chat := newAssistantFixture(t)
+			f, chat := newDesignChatFixture(t)
 			for i := 0; i < 2; i++ {
 				turn := queueDesign(t, f, chat, fmt.Sprintf("long input %d", i))
-				completeChatInput(t, f, turn, strings.Repeat("長", 21000), false)
+				completeChatInput(t, f, turn, strings.Repeat("長", 21000))
 			}
 			turn := queueDesign(t, f, chat, "continue after failure")
 			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
@@ -354,11 +268,11 @@ func checkChatCheckpointTriedUsage(t *testing.T) {
 	for _, failed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("failed=%t", failed), fixtureBubble(func(t *testing.T) {
 
-			f, chat := newAssistantFixture(t)
+			f, chat := newDesignChatFixture(t)
 			f.e = New(f.deps)
 			for i := 0; i < 2; i++ {
 				turn := queueDesign(t, f, chat, fmt.Sprintf("long input %d", i))
-				completeChatInput(t, f, turn, strings.Repeat("長", 21000), false)
+				completeChatInput(t, f, turn, strings.Repeat("長", 21000))
 			}
 			turn := queueDesign(t, f, chat, "answer after a long checkpoint")
 			tried := codex.Usage{Input: 13, CachedInput: 3, Output: 90, Known: codex.UsageKnown{Input: true, CachedInput: true, Output: true}}
@@ -408,9 +322,9 @@ func checkChatCheckpointResetRace(t *testing.T) { synctest.Test(t, bubblecheckCh
 
 func bubblecheckChatCheckpointResetRace(t *testing.T) {
 
-	f, chat := newAssistantFixture(t)
+	f, chat := newDesignChatFixture(t)
 	first := queueDesign(t, f, chat, "material before reset")
-	completeChatInput(t, f, first, strings.Repeat("文", 500), true)
+	completeChatInput(t, f, first, strings.Repeat("文", 500))
 	id, err := f.db.RequestDesignCompact(f.ctx, chat, f.clock.Now())
 	designOK(t, err)
 	f.provider.set("/designer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
@@ -422,7 +336,7 @@ func bubblecheckChatCheckpointResetRace(t *testing.T) {
 	c, turns, err := f.db.DesignChat(f.ctx, chat)
 	designOK(t, err)
 	row := readDesignTurn(t, f, store.DesignTurn{ID: id, ChatID: chat})
-	if c.Checkpoint != "" || c.CheckpointTainted || turns[0].CompactedAt.IsZero() || row.Answer != "압축하지 못했습니다." {
+	if c.Checkpoint != "" || turns[0].CompactedAt.IsZero() || row.Answer != "압축하지 못했습니다." {
 		t.Fatal("late checkpoint undid reset", c, row)
 	}
 	events, err := f.db.Events(f.ctx, row.RunID)
@@ -441,13 +355,13 @@ func checkChatCompactedTurnRestart(t *testing.T) {
 }
 
 func bubblecheckChatCompactedTurnRestart(t *testing.T) {
-	f, chat := newAssistantFixture(t)
+	f, chat := newDesignChatFixture(t)
 	for i := 0; i < 2; i++ {
 		turn := queueDesign(t, f, chat, fmt.Sprintf("history %d", i))
-		completeChatInput(t, f, turn, strings.Repeat("長", 21000), false)
+		completeChatInput(t, f, turn, strings.Repeat("長", 21000))
 	}
-	path := filepath.Join(f.dir, ".theora", "assistant", "memory", "continue.md")
-	f.write(filepath.Join(".theora", "assistant", "memory", "continue.md"), "recorded tool result after automatic compaction")
+	path := "continue.md"
+	f.write("continue.md", "recorded tool result after automatic compaction")
 	turn := queueDesign(t, f, chat, "continue after automatic compaction")
 	requests := make(chan codex.Request, 3)
 	entered := make(chan struct{})
@@ -534,13 +448,13 @@ func checkChatCompactRestart(t *testing.T) { synctest.Test(t, bubblecheckChatCom
 
 func bubblecheckChatCompactRestart(t *testing.T) {
 
-	f, chat := newAssistantFixture(t)
+	f, chat := newDesignChatFixture(t)
 	first := queueDesign(t, f, chat, "material")
-	completeChatInput(t, f, first, strings.Repeat("文", 500), false)
+	completeChatInput(t, f, first, strings.Repeat("文", 500))
 	id, err := f.db.RequestDesignCompact(f.ctx, chat, f.clock.Now())
 	designOK(t, err)
 	turn := store.DesignTurn{ID: id, ChatID: chat}
-	openAssistantRun(t, f, turn)
+	openDesignChatRun(t, f, turn)
 	f.provider.set("/designer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		return chatDeltaResponse(chatDelta), nil
 	})

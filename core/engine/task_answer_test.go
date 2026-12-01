@@ -26,7 +26,7 @@ func answerTaskInChat(t *testing.T, f *fixture, task, text string, target ...int
 	if display == "" {
 		display = priorTaskQuestion(agent.Advice{Summary: selected.Summary, Reason: selected.Reason, Instruction: selected.Instruction})
 	}
-	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, graph.TaskRef{GoalID: "G-1", ID: task}, question, taskContextModel, "sandbox", display, f.clock.Now())
+	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, graph.TaskRef{GoalID: "G-1", ID: task}, question, taskContextModel, display, f.clock.Now())
 	designOK(t, err)
 	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
 	turn := queueDesign(t, f, chat, text)
@@ -85,7 +85,7 @@ func checkHumanCardConclusion(t *testing.T, rejected bool) {
 	question := currentTaskAnswerQuestion(t, f, "T-1", nil)
 	f.write(".theora/config/theora.json", `{}`)
 	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
-	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, ref(f.task("T-1")), question.Seq, taskContextModel, "sandbox", "human decides", f.clock.Now())
+	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, ref(f.task("T-1")), question.Seq, taskContextModel, "human decides", f.clock.Now())
 	designOK(t, err)
 	input, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "그렇게 해", Model: taskContextModel, AcceptsChoices: true}, f.clock.Now())
 	designOK(t, err)
@@ -147,7 +147,7 @@ func checkHumanReplyFailure(t *testing.T) {
 	question := currentTaskAnswerQuestion(t, f, "T-1", nil)
 	f.write(".theora/config/theora.json", `{}`)
 	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
-	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, ref(f.task("T-1")), question.Seq, taskContextModel, "sandbox", "human decides", f.clock.Now())
+	chat, _, err := f.db.CompleteTaskQuestion(f.ctx, ref(f.task("T-1")), question.Seq, taskContextModel, "human decides", f.clock.Now())
 	designOK(t, err)
 	turn := queueDesign(t, f, chat, "사람의 답")
 	executionSQL(t, f, fmt.Sprintf(`CREATE TRIGGER fail_answer_reply BEFORE UPDATE OF answer ON design_turns WHEN NEW.id=%d AND NEW.answer IS NOT NULL BEGIN SELECT RAISE(FAIL,'reply write failed'); END`, turn.ID))
@@ -192,7 +192,7 @@ func checkChatAnswerScope(t *testing.T) {
 	for _, kind := range []string{"general", "forward", "questionless Goal"} {
 		t.Run(kind, parallelFixtureBubble(func(t *testing.T) {
 			f := newDesignFixture(t, oneTask())
-			input := store.DesignTurnInput{Text: "ordinary design request", Model: taskContextModel, ScopeMode: "sandbox"}
+			input := store.DesignTurnInput{Text: "ordinary design request", Model: taskContextModel}
 			var chat int64
 			var err error
 			switch kind {

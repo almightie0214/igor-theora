@@ -288,7 +288,12 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 		Store:    s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunIdleTimeout: time.Duration(cfg.Tools.RunIdleTimeout),
 		Roles: roles,
-		TaskChatDefaults: func(ctx context.Context) (string, string, error) {
+		ProjectList: func(context.Context) (string, error) {
+			var out strings.Builder
+			err := projectList(&out)
+			return out.String(), err
+		},
+		TaskChatDefaults: func(ctx context.Context) (string, error) {
 			return taskChatDefaults(cfg.Project.Path)
 		},
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,

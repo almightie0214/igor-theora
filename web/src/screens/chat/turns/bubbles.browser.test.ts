@@ -35,7 +35,6 @@ afterAll(async () => { await browser?.close(); await server?.close(); });
 it('draws saved, local and streaming messages with the neutral theme', async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(0);
-  await page.route('**/api/assistant/avatar?*', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" />' }));
   await page.goto(new URL('fixture', server.resolvedUrls!.local[0]).href);
   const list = page.locator('[data-astryx-theme="neutral"]').getByRole('region', { name: '내용' });
   await list.getByRole('log').waitFor();
@@ -64,9 +63,9 @@ it('draws saved, local and streaming messages with the neutral theme', async () 
   const responses = list.locator('.astryx-chat-message[data-sender="assistant"]');
   expect(await responses.count()).toBe(2);
   for (const [i, response] of (await responses.all()).entries()) {
-    const name = response.getByText(i ? 'Theora' : '코리스', { exact: true });
+    const name = response.getByText('Theora', { exact: true });
     const avatar = response.locator('.astryx-avatar');
-    expect(await avatar.isVisible()).toBe(true);
+    expect(await avatar.count()).toBe(0);
     expect(await name.evaluate(el => {
       const style = getComputedStyle(el);
       const secondary = document.createElement('span');
@@ -81,9 +80,7 @@ it('draws saved, local and streaming messages with the neutral theme', async () 
     expect((await name.boundingBox())!.y).toBeLessThan((await body.boundingBox())!.y);
     expect(await response.locator('.astryx-chat-message-bubble').evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
   }
-  expect(await responses.first().locator('img').getAttribute('src')).toBe('/api/assistant/avatar?v=sample%20photo');
-  expect(await responses.last().locator('.astryx-avatar-fallback').evaluate(el => getComputedStyle(el, '::before').content)).toContain('"T"');
   await page.setViewportSize({ width: 688, height: 900 });
-  expect(await responses.first().locator('.astryx-avatar').isVisible()).toBe(false);
-  expect(await responses.first().getByText('코리스', { exact: true }).isVisible()).toBe(true);
+  expect(await responses.first().locator('.astryx-avatar').count()).toBe(0);
+  expect(await responses.first().getByText('Theora', { exact: true }).isVisible()).toBe(true);
 });

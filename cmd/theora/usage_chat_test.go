@@ -76,7 +76,7 @@ func caseChatUsage(t *testing.T) {
 		"합계 - - - - 11 149 4 12 13",
 	}
 	assertChatUsageLines(t, text, want)
-	empty, err := s.AddDesignChat(t.Context(), "sandbox", nil, at)
+	empty, err := s.AddDesignChat(t.Context(), at)
 	designOK(t, err)
 	code, text, stderr = invoke(t, dir, "usage", "chat", fmt.Sprint(empty))
 	if code != 0 || stderr != "" {
@@ -104,7 +104,7 @@ func caseChatUsage(t *testing.T) {
 func seedChatUsage(t *testing.T, dir string, s *store.Store, at time.Time) (int64, []int64) {
 	t.Helper()
 	ctx := t.Context()
-	chat, err := s.AddDesignChat(ctx, "sandbox", nil, at)
+	chat, err := s.AddDesignChat(ctx, at)
 	designOK(t, err)
 	db := compareDB(t, dir)
 	var ids []int64

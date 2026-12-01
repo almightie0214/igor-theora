@@ -2,8 +2,6 @@ package engine
 
 import (
 	"database/sql"
-	"encoding/json"
-	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -49,40 +47,6 @@ func seedIdleDesignDraft(t *testing.T, f *fixture, chat int64, id string, body [
 }
 
 // Notices own pending approval selection; events retain the complete card.
-func pendingAssistantAsks(f *fixture) ([]store.AssistantAsk, error) {
-	notices, err := f.db.DesignNotices(f.ctx)
-	if err != nil {
-		return nil, err
-	}
-	var asks []store.AssistantAsk
-	for _, notice := range notices {
-		var run, seq int64
-		if _, err := fmt.Sscanf(notice.Key, "approval:%d:%d", &run, &seq); err != nil {
-			continue
-		}
-		events, err := f.db.Events(f.ctx, run)
-		if err != nil {
-			return nil, err
-		}
-		for _, event := range events {
-			var note struct {
-				Ask *store.AssistantAsk `json:"assistant_ask"`
-			}
-			if event.Kind != "note" {
-				continue
-			}
-			if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
-				return nil, err
-			}
-			if note.Ask != nil && note.Ask.Seq == seq {
-				note.Ask.RunID = run
-				asks = append(asks, *note.Ask)
-			}
-		}
-	}
-	return asks, nil
-}
-
 func claimDesignTurn(t *testing.T, f *fixture, id, run int64) error {
 	t.Helper()
 	turn, err := f.db.DesignTurn(f.ctx, id)

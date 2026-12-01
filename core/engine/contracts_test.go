@@ -13,7 +13,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/store"
 	"testing/synctest"
 )
 
@@ -267,18 +266,15 @@ func TestChatTurn(t *testing.T) {
 	})
 }
 
-func TestAssistantTurn(t *testing.T) {
+func TestDesignChatTools(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 
 	checkInputs(t, []contractInput{
-		{"AssistantTurn", caseAssistantTurn},
-		{"AssistantTurnContinues", caseAssistantTurnContinues},
-		{"AssistantTurnReview", caseAssistantTurnReview},
-		{"ForwardChat", caseAssistantForwardChat},
-		{"NewChat", caseAssistantNewChat},
-		{"AssistantExposedRuns", checkAssistantExposedRuns},
+		{"ForwardChat", caseDesignForwardChat},
+		{"NewChat", caseDesignNewChat},
+		{"RegisterCard", caseDesignChatRegisterCard},
 	})
 }
 
@@ -311,7 +307,6 @@ func TestJudgeAdmission(t *testing.T) {
 		{"JudgeModeSwitch", caseJudgeModeSwitch},
 		{"JudgeOldSnapshotAdmission", caseJudgeOldSnapshotAdmission},
 		{"JudgeRequestRevision", caseJudgeRequestRevision},
-		{"JudgePurpose", caseJudgePurpose},
 	})
 }
 
@@ -660,22 +655,6 @@ func bubbleSettingsReloadCompactionSnapshot(t *testing.T) {
 		f.e.reloadSettings(f.ctx)
 		if f.e.settings().Limits.CompactionPercent != 80 {
 			t.Fatal("invalid reload replaced active percent", percent)
-		}
-	}
-}
-
-func checkAssistantExposedRuns(t *testing.T) { synctest.Test(t, bubbleAssistantExposedRuns) }
-
-func bubbleAssistantExposedRuns(t *testing.T) {
-	f, _ := newAssistantFixture(t)
-	for i, payload := range []string{`{"assistant_blocked":{}}`, `{"assistant_taint":"continued"}`, `{"assistant_exposed":{"source":"read_file","call_id":"read"}}`, `{"assistant_blocked":"text","assistant_taint":{},"assistant_exposed":"text"}`, `{}`} {
-		run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
-		designOK(t, err)
-		designOK(t, f.db.AppendEvent(f.ctx, run, agent.Note, payload, f.clock.Now()))
-		exposed, err := f.db.AssistantExposedRuns(f.ctx, []int64{run, run, 0})
-		designOK(t, err)
-		if exposed[run] != (i < 3) || len(exposed) > 1 {
-			t.Fatal("exposure query selected the wrong runs", i, exposed)
 		}
 	}
 }

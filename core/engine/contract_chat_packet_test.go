@@ -31,8 +31,8 @@ func checkChatPacket(t *testing.T) { synctest.Test(t, bubblecheckChatPacket) }
 
 func bubblecheckChatPacket(t *testing.T) {
 
-	f := newDesignFixture(t, nil) // No assistant key: defaults still run a chat.
-	chat, err := f.db.AddDesignChat(f.ctx, "unrestricted", []string{f.dir}, f.clock.Now())
+	f := newDesignFixture(t, nil)
+	chat, err := f.db.AddDesignChat(f.ctx, f.clock.Now())
 	designOK(t, err)
 	first := queueDesign(t, f, chat, "earlier user")
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
@@ -47,7 +47,6 @@ func bubblecheckChatPacket(t *testing.T) {
 		t.Fatalf("open draft id = %q, want D-1", openDraft)
 	}
 	registerContextDraft(t, f, chat, map[string]any{"title": "registered", "spec": "packet draft", "design": "BODY-registered", "tasks": []any{map[string]any{"title": "registered task", "spec": "registered spec", "touches": []string{"core/reg.go"}}}})
-	f.write(".theora/assistant/memory/MEMORY.md", "memory index")
 	f.write("uncommitted.txt", "change")
 	next := queueDesign(t, f, chat, "current user")
 	requests := make(chan codex.Request, 1)
@@ -69,14 +68,14 @@ func bubblecheckChatPacket(t *testing.T) {
 		t.Fatal("chat identity is stable; current time belongs only to Turn", text)
 	}
 	last := -1
-	for _, heading := range []string{"# Chat\n", "# Conversation\n", "# Draft\n", "# Goals\n", "# Memory\n", "# Turn\n"} {
+	for _, heading := range []string{"# Chat\n", "# Conversation\n", "# Draft\n", "# Goals\n", "# Turn\n"} {
 		at := strings.Index(text, heading)
 		if at <= last {
 			t.Fatal("packet order", heading, text)
 		}
 		last = at
 	}
-	requireText(t, text, "네 이름: Theora\n", "earlier user", "Theora: earlier answer\n", "## D-1 revision 1", "BODY-open", "memory index", "모드: unrestricted", "지정 폴더: "+f.dir+"\n", "메모리 폴더: ", "## Base: "+f.head()[:12]+", 미커밋 변경 1건", "## Message\ncurrent user")
+	requireText(t, text, "네 이름: Theora\n", "earlier user", "Theora: earlier answer\n", "## D-1 revision 1", "BODY-open", "## Base: "+f.head()[:12]+", 미커밋 변경 1건", "## Message\ncurrent user")
 	for _, private := range []string{"PRIVATE-TOOL", "PRIVATE-NOTICE", "BODY-registered"} {
 		if strings.Contains(text, private) {
 			t.Fatal("excluded content entered packet", private, text)

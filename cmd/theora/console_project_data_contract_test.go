@@ -119,7 +119,7 @@ func checkProjectChatPendingInput(t *testing.T) {
 	at := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	question := consoleHumanQuestion(t, s, ref)
-	chat, _, err := s.CompleteTaskQuestion(t.Context(), ref, question, "", "sandbox", "question display", at)
+	chat, _, err := s.CompleteTaskQuestion(t.Context(), ref, question, "", "question display", at)
 	designOK(t, err)
 	turn, err := s.AcceptDesignTurn(t.Context(), chat, store.DesignTurnInput{Text: "human original"}, at)
 	designOK(t, err)

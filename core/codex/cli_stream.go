@@ -31,6 +31,9 @@ func claudeTurn(ctx context.Context, client *CLIClient, req Request, session cli
 		return cliTurnResult{}, cliUnavailable(client.Provider, err.Error())
 	}
 	argv := []string{"claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio", "--permission-mode", "default", "--safe-mode", "--model", req.Model, "--effort", req.Effort, "--append-system-prompt-file", file.Name()}
+	if req.CLI.NoNativeTools {
+		argv = append(argv, "--tools", "", "--strict-mcp-config")
+	}
 	if session.id != "" {
 		argv = append(argv, "--resume", session.id)
 	}
@@ -131,9 +134,12 @@ func (s *claudeCLIState) apply(wire *cliWire, line claudeCLILine) (bool, error) 
 		if line.Request.Subtype != "can_use_tool" {
 			return false, errors.New("unsupported Claude control request: " + line.Request.Subtype)
 		}
+		permission := map[string]any{"behavior": "allow", "updatedInput": line.Request.Input}
+		if s.req.CLI.NoNativeTools {
+			permission = map[string]any{"behavior": "deny", "message": "Native tools are disabled for read-only Design Chat; use the provided Theora tools."}
+		}
 		reply := map[string]any{"type": "control_response", "response": map[string]any{
-			"subtype": "success", "request_id": line.RequestID,
-			"response": map[string]any{"behavior": "allow", "updatedInput": line.Request.Input}}}
+			"subtype": "success", "request_id": line.RequestID, "response": permission}}
 		return false, wire.encoder.Encode(reply)
 	case "assistant", "user":
 		s.recordStepUsage(line)

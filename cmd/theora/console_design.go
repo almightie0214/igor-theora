@@ -37,7 +37,7 @@ func consoleDesignRoutes() []consoleRoute {
 func consoleDesignWriteRoutes() []consoleRoute {
 	action := (*consoleControl).designAction
 	var routes []consoleRoute
-	for _, path := range []string{"/design/choice/answer", "/design/choice/close", "/design/compact", "/design/decide", "/design/delete", "/design/forward", "/design/model", "/design/read", "/design/register", "/design/reset", "/design/scope", "/design/send", "/design/stop", "/design/undo"} {
+	for _, path := range []string{"/design/choice/answer", "/design/choice/close", "/design/compact", "/design/delete", "/design/forward", "/design/model", "/design/read", "/design/register", "/design/reset", "/design/send", "/design/stop"} {
 		body := consoleRouteBody{media: "application/json", limit: 64 * 1024}
 		if path == "/design/send" {
 			body.limit = 16 * 1024 * 1024
@@ -57,13 +57,7 @@ func designAddress(path, prefix string) (int64, bool) {
 
 func (c *consoleControl) designAction(ctx context.Context, path string, data []byte, target consoleTarget) (consoleRow, int, error) {
 	s := target.Store
-	if path == "/design/decide" {
-		return c.assistantDecide(ctx, data, target)
-	}
-	if path == "/design/undo" {
-		return c.assistantUndo(ctx, data, target)
-	}
-	if path == "/design/delete" || path == "/design/scope" || path == "/design/compact" || path == "/design/reset" {
+	if path == "/design/delete" || path == "/design/compact" || path == "/design/reset" {
 		return c.designChange(ctx, path, data, s, target)
 	}
 	if path == "/design/model" {
@@ -108,7 +102,7 @@ func designChatRow(c store.DesignChat) consoleRow {
 	if c.Model != "" {
 		model = json.RawMessage(c.Model)
 	}
-	return consoleRow{"kind": c.Kind, "goal": c.GoalID, "goal_seq": c.GoalSeq, "goal_title": c.GoalTitle, "mode": c.Mode, "folders": c.Folders, "checkpoint": c.Checkpoint != "", "model": model, "id": c.ID, "title": c.Title, "pending": c.Pending, "running": c.Running, "pending_choice": c.PendingChoiceID, "error": c.Error, "unread_answers": c.UnreadAnswers, "unread_errors": c.UnreadErrors, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
+	return consoleRow{"kind": c.Kind, "goal": c.GoalID, "goal_seq": c.GoalSeq, "goal_title": c.GoalTitle, "checkpoint": c.Checkpoint != "", "model": model, "id": c.ID, "title": c.Title, "pending": c.Pending, "running": c.Running, "pending_choice": c.PendingChoiceID, "error": c.Error, "unread_answers": c.UnreadAnswers, "unread_errors": c.UnreadErrors, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
 }
 
 // Stores the read mark only; the store commit already tells the console, so this wakes no engine.
@@ -253,7 +247,7 @@ func consoleSourceChats(ctx context.Context, s *store.Store, sources consoleProj
 	for _, chat := range chats {
 		row := designChatRow(chat)
 		row["preview"], row["preview_mine"] = designListPreview(chat.Preview), chat.PreviewMine
-		row["has_draft"], row["asks"] = chat.HasDraft, chat.Asks
+		row["has_draft"] = chat.HasDraft
 		consoleGoalRoomFields(row, chat)
 		rows = append(rows, row)
 	}
@@ -264,12 +258,6 @@ func consoleDesignAPI(r *http.Request, s *store.Store, project, home string) (an
 	value, err, code := consoleDesignDetail(r, s)
 	if err == nil {
 		detail := value.(consoleRow)
-		runs := map[int64]assistantRunRead{}
-		for _, row := range detail["turns"].([]consoleRow) {
-			if err := assistantTurnFields(r.Context(), s, project, row, runs); err != nil {
-				return nil, err, 500
-			}
-		}
 		designDetailModel(detail, home)
 	}
 	return value, err, code
@@ -421,7 +409,7 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 	}
 }
 
-// Serialize chat admission with scope and label changes.
+// Serialize chat admission with other console writes.
 func (c *consoleControl) designSend(ctx context.Context, data []byte, target consoleTarget) (consoleRow, int, error) {
 	s := target.Store
 	chat, input, err := designSendInput(data)
@@ -434,33 +422,17 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, target con
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.prepareDesignSend(chat, &input, target.Path)
+	c.prepareDesignSend(&input)
 	turn, err := s.AcceptDesignTurn(ctx, chat, input, c.now())
 	return c.designDeliveryResult(ctx, s, chat, turn, err, target)
 }
 
 // The store decides whether the stored model or this prepared selection applies.
-// Scope defaults are prepared here too; they only matter when this input creates a chat.
-func (c *consoleControl) prepareDesignSend(chat int64, input *store.DesignTurnInput, project string) {
+func (c *consoleControl) prepareDesignSend(input *store.DesignTurnInput) {
 	model, code, err := designRequestedModel(c.home, input.RequestedModel)
 	input.Model = model
 	if err != nil {
 		input.ModelError = &designSendModelError{error: err, status: code}
-	}
-	if chat != 0 {
-		return
-	}
-	if input.GoalID == "" {
-		project = c.home
-	}
-	defaults, err := designAssistantDefaults(project)
-	if err != nil {
-		input.ScopeError = err
-		return
-	}
-	input.ScopeMode = defaults.Mode
-	if input.GoalID == "" {
-		input.ScopeFolders = defaults.Folders
 	}
 }
 

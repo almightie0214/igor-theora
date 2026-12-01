@@ -75,6 +75,6 @@ export function ComposerTranscript(props: ChatTranscriptProps) {
   const options: TranscriptOptions = { localRequests, activeLocalKey: c.key, onLocalAction: localAction,
     editingTurnId: c.entry.draft.edit?.id, queueBusy: c.entry.busy, hasAccepted: !!c.acceptedTurn,
     isComposing: c.entry.composing, onQueueEdit: c.entry.ready ? turn => { void startEdit(c, turn); } : undefined,
-    profile: props.profile ?? c.assistant };
+  };
   return <ChatTranscript {...props} {...options} items={merged.items} turns={merged.turns} />;
 }

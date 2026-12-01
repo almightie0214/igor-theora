@@ -100,11 +100,11 @@ func seedGoalChatConversation(t *testing.T, f *fixture, ref graph.TaskRef) seede
 	designOK(t, err)
 	question := questions[len(questions)-1].Seq
 
-	before, err := f.db.AcceptDesignTurn(ctx, 0, store.DesignTurnInput{GoalID: ref.GoalID, Text: "질문 이전 대화", Model: taskContextModel, ScopeMode: "sandbox"}, at)
+	before, err := f.db.AcceptDesignTurn(ctx, 0, store.DesignTurnInput{GoalID: ref.GoalID, Text: "질문 이전 대화", Model: taskContextModel}, at)
 	designOK(t, err)
 	finishSeedDesignTurn(t, f, before.ChatID, before.ID, before.EditVersion, "질문 이전 응답", nil)
 
-	chat, qTurn, err := f.db.CompleteTaskQuestion(ctx, ref, question, taskContextModel, "sandbox", "질문 본문: 정확도와 속도 중 우선?", at)
+	chat, qTurn, err := f.db.CompleteTaskQuestion(ctx, ref, question, taskContextModel, "질문 본문: 정확도와 속도 중 우선?", at)
 	designOK(t, err)
 	if chat != before.ChatID {
 		t.Fatalf("question chat=%d; want %d", chat, before.ChatID)
@@ -384,7 +384,7 @@ func seedExtraGoalChatAnswer(t *testing.T, f *fixture, ref graph.TaskRef, humanW
 	questions, err := f.db.HumanQuestions(ctx, ref)
 	designOK(t, err)
 	question := questions[len(questions)-1].Seq
-	chat, _, err := f.db.CompleteTaskQuestion(ctx, ref, question, taskContextModel, "sandbox", "추가 질문 본문", at)
+	chat, _, err := f.db.CompleteTaskQuestion(ctx, ref, question, taskContextModel, "추가 질문 본문", at)
 	designOK(t, err)
 	turn, err := f.db.AcceptDesignTurn(ctx, chat, store.DesignTurnInput{Text: humanWords, Model: taskContextModel}, at)
 	designOK(t, err)

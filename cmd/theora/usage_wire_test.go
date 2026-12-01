@@ -153,7 +153,7 @@ func usageWireRun(t *testing.T, ctx context.Context, s *store.Store, project str
 	})
 	defer e.Leave(ctx)
 	model := fmt.Sprintf(`{"provider":%q,"model":"test","context_tokens":200000}`, row.provider)
-	chat, _, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "Read the directory then answer", Model: model, ScopeMode: "sandbox"}, clock.Now())
+	chat, _, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "Read the directory then answer", Model: model}, clock.Now())
 	designOK(t, err)
 	designOK(t, e.Tick(ctx))
 	var turns []store.DesignTurn

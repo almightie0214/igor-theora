@@ -439,14 +439,8 @@ it('interleaves Task news with turns in chronological order and keeps §5.18 ans
       text: '작업해줘',
       created_at: '2026-10-17T01:00:00Z',
       delivery: 'running',
-      asks: [{
-        run: 600,
-        status: 'pending',
-        request: { seq: 1, kind: 'run', argv: ['git', 'status'], cwd: '/repo', outside: false, reason: '상태 확인' },
-      }],
       answer: '저장된 답변',
       answered_at: '2026-10-17T01:02:00Z',
-      undo: ['a.ts'],
       decision: { questions: [{ title: '계속할까요?', options: [{ id: 'y', label: '예' }] }] },
     },
   ];
@@ -464,14 +458,12 @@ it('interleaves Task news with turns in chronological order and keeps §5.18 ans
   act(() => sources[0].emit('snapshot', 1, { chat: 7, turn: 60, run: 600, items: [streamEvent(1, 'end', '임시 응답')] }));
 
   const progress = screen.getByRole('region', { name: '작업 기록' });
-  const approval = screen.getByRole('region', { name: '승인 요청' });
   const liveRegion = screen.getByRole('region', { name: '실시간 응답 · 미확정' });
   const saved = screen.getByText('저장된 답변');
-  const undo = screen.getByRole('button', { name: '되돌리기' });
   const choice = screen.getByRole('region', { name: '결정 질문' });
   const newsLink = screen.getByRole('link', { name: 'T-1 · 완료' });
 
-  const ordered = [progress, approval, liveRegion, saved, undo, choice, newsLink];
+  const ordered = [progress, liveRegion, saved, choice, newsLink];
   for (let i = 0; i < ordered.length - 1; i++) {
     expect(ordered[i].compareDocumentPosition(ordered[i + 1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }

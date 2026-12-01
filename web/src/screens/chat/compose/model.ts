@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDataSelector } from '../../../data';
-import type { AssistantProfile } from '../../assistant';
 import { useChatModelState } from '../../chat-models';
 import type { ChatContext, ModelChoice, ModelProvider, ModelSettings } from '../../chat-models';
 import type { QueueChat } from '../../chat-files';
@@ -10,23 +9,13 @@ import type { SendEnvironment } from './actions';
 import type { ComposeOwner } from './owner';
 
 const emptyProviders: readonly ModelProvider[] = [];
-type AssistantSummary = Pick<AssistantProfile, 'name' | 'avatar'>;
-type ComposeSettings = ModelSettings & { readonly assistant?: AssistantSummary };
+type ComposeSettings = ModelSettings;
 
-function sameAssistant(a?: AssistantSummary, b?: AssistantSummary) {
-  return a?.name === b?.name && a?.avatar === b?.avatar;
-}
 function useSettingsSnapshot(identity: string, data: ComposeSettings | undefined, fresh: boolean) {
   const valid = fresh && data?.roles && data?.models ? data : null;
   const [saved, setSaved] = useState<{ identity: string; data: ComposeSettings } | null>(null);
   if (valid && (saved?.identity !== identity || saved.data !== valid)) setSaved({ identity, data: valid });
   return valid ?? (saved?.identity === identity ? saved.data : null);
-}
-function useAssistantSnapshot(data: ComposeSettings | undefined, fresh: boolean) {
-  const valid = fresh ? data?.assistant : undefined;
-  const [saved, setSaved] = useState<AssistantSummary | undefined>(undefined);
-  if (fresh && !sameAssistant(saved, valid)) setSaved(valid);
-  return fresh ? valid : saved;
 }
 export function useComposeModel(session: ChatSession, editing: boolean, owner: ComposeOwner, key: string) {
   const target = session.target!, chat = session.chatId ?? session.detail?.chat.id ?? (target.kind === 'chat' ? target.chat : undefined);
@@ -52,7 +41,6 @@ export function useComposeModel(session: ChatSession, editing: boolean, owner: C
     return () => { if (settledRef.current) setVisit(count => count + 1); };
   }, [active]);
   const settings = useSettingsSnapshot(identity, settingsRead.data, settingsRead.fresh);
-  const assistant = useAssistantSnapshot(settingsRead.data, settingsRead.fresh);
   const room = session.detail?.chat as ({ model?: ModelChoice } & QueueChat & ChatContext) | undefined;
   const model = useChatModelState({ chat: chat ?? 0, source: target.project, settings, room, editing });
   const { waitForWrites } = model;
@@ -65,7 +53,7 @@ export function useComposeModel(session: ChatSession, editing: boolean, owner: C
     selectModel: (choice: Pick<ModelChoice, 'provider' | 'model'>) => { model.selectModel(choice); owner.trackModel(key, model.waitForWrites()); },
     selectEffort: (index: number) => { model.selectEffort(index); owner.trackModel(key, model.waitForWrites()); },
     toggleFast: () => { model.toggleFast(); owner.trackModel(key, model.waitForWrites()); } };
-  return { model: trackedModel, settings, settingsRead, assistant, room, providers };
+  return { model: trackedModel, settings, settingsRead, room, providers };
 }
 export function sendEnvironment(session: ChatSession, selection: Pick<ReturnType<typeof useComposeModel>, 'model' | 'room'>): SendEnvironment {
   const target = session.target!;

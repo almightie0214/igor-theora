@@ -69,7 +69,7 @@ func checkUnreadCounts(t *testing.T) {
 		t.Fatalf("steered counts = %d/%d", c.UnreadAnswers, c.UnreadErrors)
 	}
 	newDesignChat(t, s, "pending only", at)
-	_, err = s.AddDesignChat(ctx, "sandbox", nil, at)
+	_, err = s.AddDesignChat(ctx, at)
 	designError(t, err, nil)
 	checkUnreadByChat(t, s, map[int64]int64{chat: 3})
 }
