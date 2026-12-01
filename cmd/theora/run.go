@@ -286,7 +286,7 @@ func assembleProjectDeps(ctx context.Context, cfg config.Config, logger *slog.Lo
 		Judge:        judge, Hosting: hosting,
 		Embedder: liveEmbedder{dir: secretsDir(), settings: cfg.Retrieval},
 		Store:    s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
-		Limits: engineLimits(cfg), RunIdleTimeout: time.Duration(cfg.Tools.RunIdleTimeout),
+		Limits: engineLimits(cfg), RunIdleTimeout: time.Duration(cfg.Tools.RunIdleTimeout), OutsideReadOff: cfg.Tools.OutsideReadOff,
 		Roles: roles,
 		ProjectList: func(context.Context) (string, error) {
 			var out strings.Builder
@@ -421,6 +421,7 @@ func warnAbsentGate(ctx context.Context, repo gateRepository, head string, logge
 func engineLimits(c config.Config) engine.Limits {
 	l := c.Limits
 	return engine.Limits{
+		MaxSplitDepth: l.MaxSplitDepth, GoalBudgetUSD: l.GoalBudgetUSD,
 		SharedPaths:      l.SharedPaths,
 		MaxParallelTasks: l.MaxParallelTasks,
 		NoProgressWindow: l.NoProgressWindow, CompactionPercent: l.CompactionPercent,

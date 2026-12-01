@@ -38,6 +38,7 @@ type Deps struct {
 	Limits           Limits
 	Roles            Roles
 	RunIdleTimeout   time.Duration
+	OutsideReadOff   bool
 	// Version zero means no successfully loaded settings yet.
 	Reload                                                 func(context.Context) (Settings, uint64, error)
 	ProjectPath, Branch, RoleContractsDir, HarnessContract string

@@ -19,8 +19,12 @@ func TestSecretDirs(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := filepath.Join(home, ".theora", "secrets")
-	if !slices.Equal(dirs, []string{want}) || secret != want {
-		t.Fatalf("SecretDirs = %v, SecretsDir = %q, want [%q]", dirs, secret, want)
+	wantDirs := []string{want}
+	for _, name := range []string{".ssh", ".aws", ".gnupg", ".codex", ".claude"} {
+		wantDirs = append(wantDirs, filepath.Join(home, name))
+	}
+	if !slices.Equal(dirs, wantDirs) || secret != want {
+		t.Fatalf("SecretDirs = %v, SecretsDir = %q, want %v", dirs, secret, wantDirs)
 	}
 	settings, err := SettingsDir()
 	if err != nil {

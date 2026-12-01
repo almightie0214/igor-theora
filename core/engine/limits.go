@@ -3,9 +3,13 @@ package engine
 import (
 	"fmt"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 type Limits struct {
+	MaxSplitDepth                              int
+	GoalBudgetUSD                              float64
 	SharedPaths                                []string
 	MaxParallelTasks                           int
 	NoProgressWindow                           int
@@ -15,6 +19,9 @@ type Limits struct {
 }
 
 func validateLimits(l Limits) error {
+	if err := config.ValidateGoalLimits(l.MaxSplitDepth, l.GoalBudgetUSD); err != nil {
+		return err
+	}
 	if l.CompactionPercent < 50 || l.CompactionPercent > 95 {
 		return fmt.Errorf("engine CompactionPercent must be from 50 to 95")
 	}

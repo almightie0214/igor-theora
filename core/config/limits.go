@@ -3,10 +3,41 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"time"
 )
 
-func SaveLimits(path string, maxParallel, compactionPercent int, idle, humanWait string, revision *string) error {
+func ValidateGoalLimits(depth int, budget float64) error {
+	if depth < 0 {
+		return fmt.Errorf("max_split_depth must be nonnegative (0 = unlimited)")
+	}
+	if budget < 0 || math.IsNaN(budget) || math.IsInf(budget, 0) {
+		return fmt.Errorf("goal_budget_usd must be finite and nonnegative (0 = unlimited)")
+	}
+	return nil
+}
+
+type GoalLimitsUpdate struct {
+	MaxSplitDepth *int     `json:"max_split_depth"`
+	GoalBudgetUSD *float64 `json:"goal_budget_usd"`
+}
+
+func (g GoalLimitsUpdate) Validate() error {
+	var depth int
+	var budget float64
+	if g.MaxSplitDepth != nil {
+		depth = *g.MaxSplitDepth
+	}
+	if g.GoalBudgetUSD != nil {
+		budget = *g.GoalBudgetUSD
+	}
+	return ValidateGoalLimits(depth, budget)
+}
+
+func SaveLimits(path string, maxParallel, compactionPercent int, idle, humanWait string, goals GoalLimitsUpdate, revision *string) error {
+	if err := goals.Validate(); err != nil {
+		return err
+	}
 	if maxParallel < 1 || maxParallel > 16 {
 		return fmt.Errorf("max_parallel_tasks must be an integer from 1 to 16")
 	}
@@ -36,6 +67,12 @@ func SaveLimits(path string, maxParallel, compactionPercent int, idle, humanWait
 			"human_wait":         wait,
 		},
 		"tools": {"run_idle_timeout": raw},
+	}
+	if goals.MaxSplitDepth != nil {
+		changes["limits"]["max_split_depth"] = json.RawMessage(fmt.Sprint(*goals.MaxSplitDepth))
+	}
+	if goals.GoalBudgetUSD != nil {
+		changes["limits"]["goal_budget_usd"] = json.RawMessage(fmt.Sprint(*goals.GoalBudgetUSD))
 	}
 	return saveKeys(path, changes, revision)
 }

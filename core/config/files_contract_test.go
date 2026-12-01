@@ -180,7 +180,9 @@ func checkAmbiguousTopLevelKeys(t *testing.T) {
 					_, err := SaveShownModels(path, Models{Shown: []string{"codex:new"}}, revision)
 					return err
 				}},
-				{"limits", func(path string, _ Config, _ string) error { return SaveLimits(path, 4, 80, "30m", "20m", nil) }},
+				{"limits", func(path string, _ Config, _ string) error {
+					return SaveLimits(path, 4, 80, "30m", "20m", GoalLimitsUpdate{}, nil)
+				}},
 				{"role", func(path string, cfg Config, _ string) error {
 					_, err := SaveRole(path, "reviewer", cfg.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "new", Effort: "high"}}, nil)
 					return err

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codegraph"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -105,12 +106,16 @@ func (p *reusePlan) mark(incremental bool) {
 
 func (e *Engine) gateOptions(ctx context.Context, a *attemptState, root string, definition config.Gate, compared []string, candidateGate bool, envHash string, run gate.Options) (gate.Options, *gateSkipRecord, *codegraph.Graph, error) {
 	opts := GateOptions(definition)
-	if !definition.UsesChanges() {
-		return opts, nil, nil, nil
-	}
 	base, target := a.base, a.candidate
 	if len(compared) == 2 {
 		base, target = compared[0], compared[1]
+	}
+	if a.task.GoalReview {
+		err := e.fullGateOptions(ctx, definition, target, &opts)
+		return opts, nil, nil, err
+	}
+	if !definition.UsesChanges() {
+		return opts, nil, nil, nil
 	}
 	var prior *priorGate
 	if candidateGate && a.candidate != a.base && a.priorGate.matches(root, a.base, definition, envHash) {
@@ -139,6 +144,35 @@ func (e *Engine) gateOptions(ctx context.Context, a *attemptState, root string, 
 		return opts, nil, graph, nil
 	}
 	return opts, &gateSkipRecord{GateRun: prior.runID, Diff: prior.candidate + ".." + a.candidate, Commands: append(skipCommands, testSkips...)}, graph, nil
+}
+
+// Goal reviews verify the whole release, including paths unchanged by the final Task.
+func (e *Engine) fullGateOptions(ctx context.Context, definition config.Gate, target string, opts *gate.Options) error {
+	opts.All = true
+	for i := range opts.Tests {
+		opts.Tests[i].All = true
+	}
+	if !definition.UsesChangedFile() {
+		return nil
+	}
+	files, err := e.deps.Git.BaseTreeFiles(ctx, target)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if file != ".theora" && !strings.HasPrefix(file, ".theora/") {
+			opts.Changes = append(opts.Changes, gate.FileChange{Status: "M", Path: file})
+		}
+	}
+	return nil
+}
+
+func (e *Engine) goalReviewGate(ctx context.Context, a *attemptState) error {
+	absent, err := e.gateAbsent(ctx, a.candidate)
+	if err != nil || absent {
+		return err
+	}
+	return e.gate(ctx, a, a.worktree, a.candidate, false, a.base, a.candidate)
 }
 
 // selectGateTests picks every test entry's cases over base..candidate or prior..candidate and returns the

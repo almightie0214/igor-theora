@@ -73,6 +73,7 @@ func checkAttemptSplitAgain(t *testing.T, f *fixture, task graph.TaskRef, source
 		t.Fatal(err)
 	}
 	f.deps.Store = f.db
+	f.deps.Limits.MaxSplitDepth = 1
 	f.e = New(f.deps)
 	after := attemptSplitSnapshot(t, f, source)
 	if err := f.e.applyAttemptSplit(f.ctx, task, source, seq); err != nil {

@@ -177,7 +177,7 @@ func checkRemovedFixRoundsKey(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(cfg.Ignored, IgnoredKeys{Home: []string{"limits.max_fix_rounds"}}) {
 		t.Fatalf("removed key: ignored=%#v err=%v", cfg.Ignored, err)
 	}
-	if err := SaveLimits(shared, 3, 80, "30m", "20m", nil); err != nil {
+	if err := SaveLimits(shared, 3, 80, "30m", "20m", GoalLimitsUpdate{}, nil); err != nil {
 		t.Fatalf("save with removed key: %v", err)
 	}
 	if got := readSettingsFile(t, shared); !strings.Contains(string(got), `"max_fix_rounds":5`) {
@@ -272,17 +272,23 @@ func checkFoldedUpdates(t *testing.T) {
 		correct                  func(Config) bool
 	}{
 		{"limits", "limits", `{"limits":{"no_progress_window":5,"NO_PROGRESS_WINDOW":7,"max_parallel_taſks":4}}`, "max_parallel_tasks", []string{"no_progress_window", "NO_PROGRESS_WINDOW"},
-			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m", nil) },
+			func(path string, _ Config) error {
+				return SaveLimits(path, 6, 80, "45m", "20m", GoalLimitsUpdate{}, nil)
+			},
 			func(c Config) bool {
 				return c.Limits.MaxParallelTasks == 6 && c.Limits.CompactionPercent == 80 && c.Limits.NoProgressWindow == 7
 			}},
 		{"human wait", "limits", `{"limits":{"HUMAN_WAIT":"2h","human_wait":"3h","no_progress_window":7}}`, "human_wait", []string{"no_progress_window"},
-			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "25m", nil) },
+			func(path string, _ Config) error {
+				return SaveLimits(path, 6, 80, "45m", "25m", GoalLimitsUpdate{}, nil)
+			},
 			func(c Config) bool {
 				return c.Limits.HumanWait == Duration(25*time.Minute) && c.Limits.NoProgressWindow == 7
 			}},
 		{"tools", "tools", `{"tools":{"RUN_IDLE_TIMEOUT":"2h","run_idle_timeout":"3h"}}`, "run_idle_timeout", nil,
-			func(path string, _ Config) error { return SaveLimits(path, 6, 80, "45m", "20m", nil) },
+			func(path string, _ Config) error {
+				return SaveLimits(path, 6, 80, "45m", "20m", GoalLimitsUpdate{}, nil)
+			},
 			func(c Config) bool { return c.Tools.RunIdleTimeout == Duration(45*time.Minute) }},
 		{"role", "roles", `{"roles":{"implementer":{"provider":"codex","model":"first","effort":"high"},"IMPLEMENTER":{"provider":"codex","model":"second","effort":"high"},"REVIEWER":{"provider":"codex","model":"old","effort":"high"}}}`, "reviewer", []string{"implementer", "IMPLEMENTER"},
 			func(path string, c Config) error {
@@ -334,7 +340,7 @@ func checkPartialSaveRevision(t *testing.T) {
 		save func(string, *string) error
 	}{
 		{"limits", func(path string, revision *string) error {
-			return SaveLimits(path, 4, 80, "45m", "25m", revision)
+			return SaveLimits(path, 4, 80, "45m", "25m", GoalLimitsUpdate{}, revision)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -429,7 +435,7 @@ func checkRemovedRoleWrites(t *testing.T) {
 			return err
 		}},
 		{"limits", func(path string, cfg Config) error {
-			return SaveLimits(path, cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent, "30m", "20m", nil)
+			return SaveLimits(path, cfg.Limits.MaxParallelTasks, cfg.Limits.CompactionPercent, "30m", "20m", GoalLimitsUpdate{}, nil)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -617,7 +623,9 @@ func checkFirstConfigSave(t *testing.T) {
 			_, err := SaveRole(path, "reviewer", cfg.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: "custom", Effort: "high"}}, nil)
 			return err
 		}, func(cfg Config) bool { return cfg.Roles.Reviewer.Model == "custom" }},
-		{"limits", func(path string, _ Config) error { return SaveLimits(path, 4, 80, "45m", "25m", nil) },
+		{"limits", func(path string, _ Config) error {
+			return SaveLimits(path, 4, 80, "45m", "25m", GoalLimitsUpdate{}, nil)
+		},
 			func(cfg Config) bool {
 				return cfg.Limits.MaxParallelTasks == 4 && cfg.Limits.CompactionPercent == 80 && cfg.Tools.RunIdleTimeout == Duration(45*time.Minute) && cfg.Limits.HumanWait == Duration(25*time.Minute)
 			}},

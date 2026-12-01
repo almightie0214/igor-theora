@@ -199,6 +199,9 @@ func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {
 	if e.goalReview != nil || !e.canStart() || !e.ctl.allows(r) {
 		return nil
 	}
+	if stopped, err := e.checkGoalBudget(ctx, r); err != nil || stopped {
+		return err
+	}
 	goal, err := e.deps.Store.Goal(ctx, r.GoalID)
 	if err != nil {
 		return err
@@ -296,6 +299,9 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 		if err == nil && result.Review == nil {
 			err = &agent.RunError{Failure: string(graph.NoSubmit)}
 		}
+	}
+	if err == nil && result.Review.Verdict == "pass" {
+		err = e.goalReviewGate(ctx, a)
 	}
 	if ctx.Err() != nil {
 		j.mu.Lock()

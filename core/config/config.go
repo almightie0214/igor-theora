@@ -109,6 +109,8 @@ type Roles struct {
 }
 
 type Limits struct {
+	MaxSplitDepth          int      `json:"max_split_depth"`
+	GoalBudgetUSD          float64  `json:"goal_budget_usd"`
 	SharedPaths            []string `json:"shared_paths"`
 	MaxParallelTasks       int      `json:"max_parallel_tasks"`
 	CompactionPercent      int      `json:"compaction_percent"`
@@ -119,6 +121,7 @@ type Limits struct {
 }
 
 type Tools struct {
+	OutsideReadOff bool     `json:"outside_read_off"`
 	RunIdleTimeout Duration `json:"run_idle_timeout"`
 }
 
@@ -425,6 +428,9 @@ func (c Config) validateProject() error {
 }
 
 func (c Config) validate() error {
+	if err := ValidateGoalLimits(c.Limits.MaxSplitDepth, c.Limits.GoalBudgetUSD); err != nil {
+		return err
+	}
 	if err := c.validateProject(); err != nil {
 		return err
 	}

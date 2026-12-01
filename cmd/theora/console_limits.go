@@ -17,6 +17,7 @@ func consoleLimitsWriteRoutes() []consoleRoute {
 
 func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, int, error) {
 	var input struct {
+		config.GoalLimitsUpdate
 		MaxParallel       int     `json:"max_parallel_tasks"`
 		CompactionPercent int     `json:"compaction_percent"`
 		RunIdleTimeout    *string `json:"run_idle_timeout"`
@@ -24,6 +25,9 @@ func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, 
 		Revision          *string `json:"revision"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if err := input.GoalLimitsUpdate.Validate(); err != nil {
 		return nil, 400, err
 	}
 	if input.MaxParallel < 1 || input.MaxParallel > 16 {
@@ -44,7 +48,7 @@ func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, 
 	if input.Revision != nil {
 		previous = *input.Revision
 	}
-	if err := config.SaveLimits(settingsPath(), input.MaxParallel, input.CompactionPercent, idle, humanWait, input.Revision); err != nil {
+	if err := config.SaveLimits(settingsPath(), input.MaxParallel, input.CompactionPercent, idle, humanWait, input.GoalLimitsUpdate, input.Revision); err != nil {
 		if errors.Is(err, config.ErrConfigChanged) {
 			return nil, 409, err
 		}
@@ -52,6 +56,12 @@ func (c *consoleControl) limits(data []byte, target consoleTarget) (consoleRow, 
 	}
 	c.wakeEngine(c.home, target.Wake)
 	row := consoleRow{"max_parallel_tasks": input.MaxParallel, "compaction_percent": input.CompactionPercent, "run_idle_timeout": idle, "human_wait": humanWait}
+	if input.MaxSplitDepth != nil {
+		row["max_split_depth"] = *input.MaxSplitDepth
+	}
+	if input.GoalBudgetUSD != nil {
+		row["goal_budget_usd"] = *input.GoalBudgetUSD
+	}
 	if input.Revision != nil {
 		row["previous_revision"], row["revision"] = previous, *input.Revision
 	}

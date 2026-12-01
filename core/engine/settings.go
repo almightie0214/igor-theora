@@ -12,6 +12,7 @@ type Settings struct {
 	Roles          Roles
 	Limits         Limits
 	RunIdleTimeout time.Duration
+	OutsideReadOff bool
 }
 
 func validateSettings(s Settings) error {
@@ -31,7 +32,7 @@ func (e *Engine) settings() Settings {
 }
 
 func (e *Engine) settingsLocked() Settings {
-	return Settings{Roles: e.deps.Roles, Limits: e.deps.Limits, RunIdleTimeout: e.deps.RunIdleTimeout}
+	return Settings{Roles: e.deps.Roles, Limits: e.deps.Limits, RunIdleTimeout: e.deps.RunIdleTimeout, OutsideReadOff: e.deps.OutsideReadOff}
 }
 
 type modelSettingsKey struct{}
@@ -139,8 +140,12 @@ func (e *Engine) reloadSettings(ctx context.Context) {
 	if e.deps.RunIdleTimeout != next.RunIdleTimeout {
 		changed = append(changed, "run_idle_timeout")
 	}
+	if e.deps.OutsideReadOff != next.OutsideReadOff {
+		changed = append(changed, "outside_read_off")
+	}
 	e.settingsVersion = version
 	e.deps.Roles, e.deps.Limits, e.deps.RunIdleTimeout = next.Roles, next.Limits, next.RunIdleTimeout
+	e.deps.OutsideReadOff = next.OutsideReadOff
 	close(e.settingsChanged)
 	e.settingsChanged = make(chan struct{})
 	e.settingsMu.Unlock()

@@ -11,6 +11,8 @@ import (
 // choiceNoticeText names the inbox row of one failure choice: retry, split, its fallback, or a stopped Goal review.
 func choiceNoticeText(code string, n store.FailureChoiceNotice) string {
 	switch {
+	case n.Choice == "split_limit_reached":
+		return fmt.Sprintf("%s: %s", n.TaskTitle, n.Failure)
 	case n.Fallback && n.Keep:
 		return fmt.Sprintf(lang.Text(code, "%s: 나누기 실패 — 같은 모델로 새로 시도한다"), n.TaskTitle)
 	case n.Fallback:

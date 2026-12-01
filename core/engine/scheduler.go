@@ -163,6 +163,9 @@ func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
 	if err != nil || !allowed {
 		return err
 	}
+	if stopped, err := e.checkGoalBudget(ctx, r); err != nil || stopped {
+		return err
+	}
 	return e.startTask(ctx, task)
 }
 

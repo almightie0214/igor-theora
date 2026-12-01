@@ -107,6 +107,7 @@ type Engine struct {
 	wake                chan struct{}
 	runCtx              context.Context // guarded by providerMu
 	mu, providerMu      sync.Mutex
+	splitMu             sync.Mutex // serializes the Goal-wide split limit check and application
 	mergeMu             chan struct{}
 	reloadMu            sync.Mutex // serializes settings reads from the two loops
 	settingsMu          sync.Mutex // guards settings after New

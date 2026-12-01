@@ -13,6 +13,59 @@ import (
 // Input includes CachedInput, which counts tokens read from the cache.
 type Usage struct{ Input, Output, CachedInput int }
 
+// Unknown costs (NULL) contribute nothing; every recorded estimate for the Goal counts.
+func (s *Store) GoalSpendUSD(ctx context.Context, goalID string) (float64, error) {
+	var spend float64
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(estimated_usd),0) FROM usage WHERE goal_id=?`, goalID).Scan(&spend)
+	return spend, err
+}
+
+// Applied splits remain charged to the Goal even when their prerequisite Tasks finish.
+func (s *Store) GoalSplitUsage(ctx context.Context, goalID string, sourceID int64) (int, bool, error) {
+	var count int
+	var applied bool
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(MAX(a.run_id=?),0) FROM attempt_advice a JOIN runs r ON r.id=a.run_id
+ WHERE r.goal_id=? AND a.applied_verdict='split'`, sourceID, goalID).Scan(&count, &applied)
+	return count, applied, err
+}
+
+func (s *Store) StopTaskForSplitLimit(ctx context.Context, ref graph.TaskRef, sourceID, generation int64, reason string, at time.Time) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	request := ExecutionRequest{Scope: "task", Action: "stop", Target: ref.GoalID + "/" + ref.ID, ExpectedGeneration: generation}
+	if _, err = executionSelectionTx(ctx, tx, request, true); err != nil {
+		return err
+	}
+	if err = appendNote(ctx, tx, sourceID, map[string]any{"failure_choice": map[string]any{
+		"choice": "split_limit_reached", "failure": reason,
+	}}, at); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Persist the explanation with deselection, including when no Task run exists yet.
+// A plain engine instruction must not answer an outstanding human question.
+func (s *Store) StopGoalForBudget(ctx context.Context, ref graph.TaskRef, generation int64, reason string, at time.Time) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	request := ExecutionRequest{Scope: "goal", Action: "stop", Target: ref.GoalID, ExpectedGeneration: generation}
+	if _, err = executionSelectionTx(ctx, tx, request, true); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO task_inputs(goal_id,task_id,kind,body,created_at)
+ VALUES(?,?,'tell',?,?)`, ref.GoalID, ref.ID, reason, timestamp(at)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 type UsageRow struct {
 	ID                                  string
 	Runs, Failed, Input, Cached, Output int

@@ -83,6 +83,7 @@ func (e *Engine) roleSpec(ctx context.Context, a *attemptState, role string, s S
 		e.bindSkillSelection(&spec, a, a.runID)
 	}
 	var err error
+	spec.OutsideReadOff = s.OutsideReadOff
 	spec.ReadDeny, err = config.SecretDirs()
 	if err != nil {
 		spec.Logger.Warn("secret read deny unavailable", "error", err)

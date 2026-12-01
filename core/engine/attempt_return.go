@@ -41,6 +41,9 @@ func (e *Engine) returnAttempt(ctx context.Context, a *attemptState) outcome {
 	if graph.ChooseFailure(run.Failure, step) != graph.ChoiceSplit {
 		return e.retryAttempt(ctx, a, false)
 	}
+	if err := e.checkSplitLimit(ctx, ref(a.task), a.choiceSource); err != nil {
+		return e.attemptChoiceOutcome(ctx, a, err)
+	}
 	seq, err := e.splitDecision(ctx, a)
 	if err != nil {
 		if choiceInterrupted(ctx, err) {

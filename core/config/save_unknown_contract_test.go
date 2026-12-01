@@ -93,7 +93,7 @@ func checkSaveKeepsUnknownKeys(t *testing.T) {
 func unknownSaveCases() []unknownSaveCase {
 	tiers := []ModelServiceTier{{ID: "priority", Name: "Fast"}, {ID: "flex", Name: "Flex"}}
 	return []unknownSaveCase{
-		{name: "limits", top: []string{"limits", "tools"}, save: func(path, _ string) error { return SaveLimits(path, 3, 80, "30m", "20m", nil) }},
+		{name: "limits", top: []string{"limits", "tools"}, save: func(path, _ string) error { return SaveLimits(path, 3, 80, "30m", "20m", GoalLimitsUpdate{}, nil) }},
 		{name: "shown models", top: []string{"models"}, skip: []string{"models.capabilities.codex:hidden"}, save: func(path, revision string) error {
 			_, err := SaveShownModels(path, Models{Shown: []string{"codex:a"}, Capabilities: map[string]ModelCapability{"codex:a": {ContextTokens: 10, ServiceTiers: tiers}}}, revision)
 			return err
