@@ -19,6 +19,9 @@ type cliCommand struct {
 
 func cliCommands() []cliCommand {
 	return []cliCommand{
+		{"db backup", "[--out <path>] [--home | --project <dir>]", "DB 스냅샷 백업", 0, 0},
+		{"db migrate", "[--home | --project <dir>]", "DB 백업 후 버전 업그레이드", 0, 0},
+		{"db restore", "<backup-path> [--home | --project <dir>]", "DB 안전 백업 후 복원 (엔진·콘솔 종료 필요)", 1, 1},
 		{"project add", "<path> [--name <name>] [--clone <url>] [--branch <branch>] [--new-branch]", "프로젝트 등록", 1, 1},
 		{"project list", "", "프로젝트 목록", 0, 0},
 		{"project remove", "<name>", "목록에서 프로젝트 제거(파일 유지)", 1, 1},
@@ -54,7 +57,7 @@ func cliCommands() []cliCommand {
 func commandWords(words []string) (string, []string) {
 	command, values := words[0], words[1:]
 	switch command {
-	case "goal", "task", "ui", "project":
+	case "goal", "task", "ui", "project", "db":
 		if len(values) > 0 {
 			return command + " " + values[0], values[1:]
 		}

@@ -304,4 +304,3 @@ INSERT OR IGNORE INTO tasks(goal_id,id,title,spec,status,blocked_reason,seq,crea
  ('-1','-1','Design chats','Reserved for design runs','blocked','closed: reserved for design runs',-1,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now')),
  ('-3','-3','Delegate lanes','Reserved for lane runs','blocked','closed: reserved for lane runs',-3,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now')),
  ('-5','-5','Project wiki','Reserved for wiki runs','blocked','closed: reserved for wiki runs',-5,strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now'));
-PRAGMA user_version = 5;

@@ -23,12 +23,13 @@ Each skill below is guidance for one situation. When your current step matches a
 - 관리형 Agent Run에는 step·토큰·누적시간 상한을 두지 않는다. 부모 취소·무진전·provider 한계가 수명을 정한다.
   프로젝트 gate·checks 명령에는 시간 상한이 없다.
 
-## 호환 코드 없음
+## 계약 전환과 DB 이관
 
-- 활성화 표식·호환 분기·직전 바이너리 복귀·옛 자료 판독·이관 코드를 바이너리에 두지 않는다.
+- 활성화 표식·호환 분기·직전 바이너리 복귀 경로를 바이너리에 두지 않는다.
   전환은 한 Task 안에서 끝내거나 Goal 전체로 착륙한다.
-- DB 형식 변경은 schema를 고치고, 기존 자료는 바이너리 밖 일회성 스크립트로 옮기거나 초기화한다.
-  업데이트가 실패하면 백업을 복원한다.
+- DB 형식 변경은 `schemaVersion`·`schema.sql`과 순차 이관 registry를 함께 갱신한다. 현재 지원 경로는 v4 → v5이며 이후 v6·v7도 기존 단계를 유지하고 N → N+1 단계를 추가한다.
+  쓰기 Open은 먼저 WAL-safe 백업을 만들고 모든 단계를 한 트랜잭션에서 실행한다. FK·무결성 검증 뒤 commit하며 실패하면 rollback하고 백업 경로를 알린다. 지원하지 않는 옛 버전·더 새로운 버전은 거부하고 읽기 전용 Open은 이관하지 않는다.
+- 명시적 DB 작업은 `theora db backup|migrate|restore`를 사용한다. `--home` 또는 `--project <dir>`로 대상을 고른다. 복원 전 엔진·콘솔 등 모든 DB 사용자를 종료하고, 검증·안전 백업·WAL/SHM 정리·원자적 교체 경로를 따른다. 운영 DB 작업은 사용자가 승인한 범위에서만 한다.
 
 ## 검사와 착륙
 

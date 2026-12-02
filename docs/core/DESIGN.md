@@ -5,7 +5,7 @@
 ## 0. 원칙
 
 - **작은 구현.** 현재 결과에 필요한 코드만 두고 기존 책임 주인에서 해결한다. 사용하지 않는 분기·추상화·확장점은 만들지 않는다.
-- **호환 코드 없음.** 계약과 구현을 함께 바꾼다. DB 변경은 schema를 고치고 기존 자료는 백업 뒤 바이너리 밖의 해당 버전 업그레이드 절차로 옮긴다. 실패하면 백업을 복원한다.
+- **계약 전환.** 계약과 구현을 함께 바꾸며 활성화 표식·호환 분기를 두지 않는다. DB 변경은 버전·schema와 순차 이관 단계를 함께 추가한다. 기존 자료는 WAL-safe 백업 뒤 한 트랜잭션에서 이관·검증하며 실패하면 rollback한다.
 - **범위.** Task의 `allowed`가 수정 범위다. 밖 경로는 reviewer 승인 뒤에만 변경하고, 범위 밖 같은 원인은 후속으로 남긴다. `touches`는 동시 실행 배제 선언이며 수정 허가를 대신하지 않는다.
 - **책임 분리.** 사람은 결과·확인 방법·권한·비용·환경을 정한다. 구현자는 worktree에서 구현하고 엔진이 후보 고정·검사·독립 검토·통합을 소유한다. gate 실패나 blocking finding을 남긴 채 통합하지 않는다.
 - **완료 증거.** 초안·등록·명령 접수·닫힘은 완료가 아니다. `done`은 통합된 상태이며 검사 생략은 통과 증거가 아니다.
@@ -22,7 +22,7 @@
 | 패키지 | 책임 |
 | --- | --- |
 | `core/graph` | Goal·Task·edge, DAG, ready 계산, 순수 상태 전이 |
-| `core/store` | SQLite schema·도메인별 쿼리·트랜잭션 |
+| `core/store` | SQLite schema·순차 이관·백업·복원·도메인별 쿼리·트랜잭션 |
 | `core/gitops` | worktree·capture·merge·non-force upstream 게시·로컬 bare 원격·GitHub issue |
 | `core/gate` | argv 실행·출력 캡처·무출력 감시·process tree 종료 |
 | `core/codegraph` | 다중 언어 선언·호출·참조 그래프, 내용 해시 캐시, 변경 도달·이웃 파일 계산 |
@@ -100,7 +100,15 @@
 
 인덱스는 사용량 시각·run·Task, 질문·입력, 실행 로그, 대화 조회 등 이 도메인에 한정한다. 질문·결정·비용의 정본을 events JSON에서 복원하지 않는다. Goal 대화는 Goal당 최대 하나이며 미완료 작업이 있는 대화 삭제는 금지한다.
 
-Open은 v5 또는 표가 전혀 없는 version 0 DB만 받는다. 다른 버전은 `DB schema version mismatch` 오류에 실제/기대 버전과 **백업 뒤 해당 버전 업그레이드 절차를 따르라는 안내**를 담는다. read-only Open도 버전을 검사한다. 실행 중 ALTER·backfill·자동 이관은 없다. 새 schema를 오래된 DB에 적용해 정리해 준다고 가정하지 않는다.
+`schemaVersion = 5`가 목표 버전의 단일 정본이며 `schema.sql`에는 최신 DDL·인덱스·trigger·seed를 둔다. `migrate.go`의 ordered registry는 `{from, to, name, apply(ctx, tx)}` 단계로 구성한다. `planMigrations`는 현재 버전부터 목표까지 연속된 N → N+1 경로를 만들고 중복·누락·역행·cycle을 거부한다. 최소 지원 버전은 v4다. v6·v7 확장은 목표 버전 상수와 `schema.sql`을 갱신하고 5 → 6, 6 → 7 단계를 덧붙인다. 기존 단계의 목적지 DDL은 고정해 이후 schema 변경에 영향을 받지 않게 한다.
+
+쓰기 `Open`은 schema 객체가 전혀 없는 version 0 DB를 초기화하고 최신 DB에는 schema를 재적용한다. 기존 v4 DB는 경로를 계획한 뒤 `<db>.bak-v4-<UTC-timestamp>`로 먼저 백업한다. `VACUUM INTO`가 WAL의 commit된 내용까지 임시 파일에 저장하며, 백업의 `quick_check`가 `ok`인지 확인하고 sync한 파일을 `core/fileio.Replace`로 게시한다. 홈 DB에도 같은 경로를 사용한다.
+
+이관은 단일 writer connection을 고정하고 **BeginTx 전에** `PRAGMA foreign_keys=OFF`를 설정한다(SQLite는 트랜잭션 안의 변경을 무시한다). 하나의 immediate 트랜잭션에서 단계를 순서대로 실행하고 각 단계의 `user_version`을 기록한 뒤 최신 schema·인덱스·trigger·seed를 적용한다. `verifyDatabase`의 `foreign_key_check`에 위반이 없고 `quick_check`가 `ok`일 때 commit한다. 실패하면 전체 트랜잭션을 rollback하고 원인과 정확한 백업 경로를 반환하며, connection의 FK 검사는 다시 켠다. `rebuildTable`은 임시 표 생성 → 명시 열 복사 → 원본 삭제 → 이름 변경을 공통 처리하고 AUTOINCREMENT의 기존 최대 번호도 보존한다.
+
+v4 → v5는 폐기된 `curate`·`retro`·`check`·`grade` run과 관련 행, `refresh` usage, `-2`·`-4` 예약 Goal/Task, landing-check 표·인덱스를 제거한다. 변경된 5개 표를 재구성해 compare·cache_kept·옛 design-chat 설정 열과 CHECK를 정리한다. 유지되는 사용자 자료·설계 대화·첨부는 보존하고 삭제되는 자료에 대한 선택적 provenance FK는 해제한다. 지원하지 않는 옛 DB와 더 새로운 DB는 명시적으로 거부하며 downgrade하지 않는다. `OpenReadOnly`는 변경 없이 버전만 검사하고 오래된 DB에는 `theora db migrate`(또는 `theora run`), 더 새로운 DB에는 새 Theora 바이너리를 안내한다.
+
+`Backup(dbPath, outPath)`는 버전 변경 없이 WAL-safe snapshot을 만들고 출력 경로를 반환한다. 빈 출력 경로는 버전·UTC 시각을 붙여 같은 디렉터리에 만들며 기존 파일은 덮어쓰지 않는다. `Migrate(dbPath)`는 Open과 같은 경로로 `{FromVersion, ToVersion, Steps, BackupPath, Migrated}`를 반환한다. `Restore(dbPath, backupPath)`는 백업의 무결성·버전을 확인해 교체 파일을 준비하고, 기존 DB의 안전 백업과 WAL checkpoint를 완료한 뒤 `-wal`·`-shm`을 제거하고 원자적으로 교체한다. 복원 전 엔진·콘솔을 포함한 모든 DB 사용자를 종료해야 한다. 복원은 백업의 버전을 유지하며 업그레이드와 별도 작업이다.
 
 ## 6. Gate
 
@@ -164,7 +172,10 @@ Open은 v5 또는 표가 전혀 없는 version 0 DB만 받는다. 다른 버전�
 | Goal | `goal add <goal.json>`, `goal show G-<n> [--design]`, `goal update <patch.json>`, `goal close G-<n> <reason>`, `goal revert G-<n>` |
 | Task | `task tell G-<n>/T-<m> <text>`, `task reopen G-<n>/T-<m>` |
 | 관찰 | `status [G-<n>] [--all]`, `log G-<n>/T-<m>`, `usage [G-<n>]`, `usage chat <id>` |
+| DB | `db backup [--out <path>]`, `db migrate`, `db restore <backup-path>` |
 | 콘솔·검사 | `ui`, `ui stop`, `gate [--all]`, `uicheck`, `version`, `help` |
+
+DB 명령은 프로젝트 설정 파일 없이 동작한다. 기본 대상은 현재 프로젝트이며 `--home` 또는 `--project <dir>`로 바꾼다(동시 사용 불가). 백업·복원 파일의 상대 경로는 실행 디렉터리 기준이다. 종료 코드는 성공 0, 실행 오류 1, 인자 오류 2다. `db migrate`는 적용 단계·버전·백업 경로 또는 이미 최신임을 출력한다. `db restore`는 복원 버전·안전 백업 경로를 출력하며, 먼저 모든 DB 사용자를 종료해야 한다. `theora stop`은 프로세스 종료 명령이 아니다.
 
 `project add`는 기존 저장소 또는 빈 디렉터리를 등록한다. 통합 브랜치는 명시 설정·현재 HEAD·새 저장소의 main 순서로 정하며, `--branch`·`--new-branch`는 checkout도 바꿀 수 있다. `.gitignore`와 언어별 gate 초안을 만들고 이 변경만 commit해 upstream에 게시한다. 원격이 없으면 로컬 bare 원격을 만든다. `project remove`는 등록만 제거하고 파일은 남긴다.
 

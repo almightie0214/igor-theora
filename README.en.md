@@ -42,7 +42,7 @@ Findings and failed checks return to a repair round. During implementation, `cau
 | Implementer | Theora file writes stay inside the Task worktree. Default `ReadDeny`: `~/.theora/secrets/`, `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.codex`, `~/.claude`. `tools.outside_read_off: true` disables all outside reads. |
 | Progress and cost | Both gate and candidate checks use `RunIdleTimeout` plus an injected `Clock`. `limits.max_split_depth` counts applied splits across a Goal; `limits.goal_budget_usd` checks recorded spend. Limits pause work with an inbox handoff notice. Both default to 0 (unlimited); spend checks are not real-time billing caps. |
 | Final verification | Both direct PASS and repair paths of `goal_review` run the configured full suite with `--all` semantics, backing up selective Task tests. No gate definition means skipped checks, not verification. |
-| Storage | Schema v5 rejects version mismatches with explicit backup/upgrade guidance. No silent in-process migration. |
+| Storage | Schema v5. Writable Open upgrades from v4 through consecutive steps after taking a WAL-safe backup. All steps commit in one transaction after integrity and FK checks, or roll back on failure. Unsupported older and newer databases are rejected. |
 
 **This is not an OS sandbox for untrusted repositories or scripts.** Commands and external CLIs execute with the user's OS permissions; file-tool restrictions do not contain their entire execution.
 
@@ -71,6 +71,11 @@ Below, `theora` denotes the built binary. Run in the target checkout or add `--p
 | Stop and direct | `theora stop G-1` · `theora task tell G-1/T-1 "<instruction>"` |
 | Inspect | `theora status G-1` · `theora log G-1/T-1` · `theora usage G-1` |
 | Design, checks, help | `theora goal show G-1 --design` · `theora gate --all` · `theora help` |
+| Database management | `theora db backup [--out <path>]` · `theora db migrate` · `theora db restore <backup-path>` |
+
+Database commands default to the current project; choose `--project <dir>` or `--home`, never both. `backup` preserves the schema version and includes committed WAL contents. Default backups are named `<db>.bak-v<version>-<UTC-timestamp>`; existing output files are not overwritten. `migrate` and writable Open during `run` share the same upgrade pipeline. Read-only access instead asks you to migrate. Future versions require updating the version constant and schema, then appending consecutive migration steps.
+
+Stop both the engine and console before `restore`; `theora stop` alone does not exit those processes. Restore validates and stages the backup, takes a safety snapshot of the existing database, cleans WAL/SHM files, and atomically replaces the database. It retains the backup's schema version: run `db migrate` to upgrade again after restoring v4. Database backups do not include project files, settings, or credentials.
 
 Registration, request acceptance, and closing are not completion. Check every Task's `done`, `MERGED_COMMIT`, upstream, and actual outcome. JSON, settings, and recovery: [DESIGN](docs/core/DESIGN.md) and [operator brief](docs/core/OPERATOR-BRIEF.md).
 

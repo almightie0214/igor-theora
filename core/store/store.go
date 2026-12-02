@@ -13,7 +13,9 @@ import (
 )
 
 //go:embed schema.sql
-var schema string
+var schemaDDL string
+
+var schema = schemaDDL + fmt.Sprintf("\nPRAGMA user_version=%d;", schemaVersion)
 
 const schemaVersion = 5
 
@@ -29,17 +31,22 @@ var (
 )
 
 // Connection pragmas also apply if database/sql replaces a connection after a driver error.
-func Open(path string) (_ *Store, err error) {
+func Open(path string) (*Store, error) {
+	s, _, err := openStore(path)
+	return s, err
+}
+
+func openStore(path string) (_ *Store, report MigrateReport, err error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		return nil, fmt.Errorf("resolve database path: %w", err)
+		return nil, report, fmt.Errorf("resolve database path: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(abs), 0700); err != nil {
-		return nil, fmt.Errorf("create database directory: %w", err)
+	if err = os.MkdirAll(filepath.Dir(abs), 0700); err != nil {
+		return nil, report, fmt.Errorf("create database directory: %w", err)
 	}
 	s, err := openChanges(writerDSN(abs), abs)
 	if err != nil {
-		return nil, fmt.Errorf("open database: %w", err)
+		return nil, report, fmt.Errorf("open database: %w", err)
 	}
 	defer func() {
 		if err != nil {
@@ -47,37 +54,62 @@ func Open(path string) (_ *Store, err error) {
 		}
 	}()
 	ctx := context.Background()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("begin schema: %w", err)
-	}
-	defer rollback(tx, &err)
 	var version int
-	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-		return nil, fmt.Errorf("read schema version: %w", err)
+	if err = s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return nil, report, fmt.Errorf("read schema version: %w", err)
 	}
-	valid := version == schemaVersion
+	report = MigrateReport{FromVersion: version, ToVersion: version}
+	empty := false
 	if version == 0 {
-		var tables bool
-		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table')").Scan(&tables); err != nil {
-			return nil, fmt.Errorf("inspect empty database: %w", err)
+		if err = s.db.QueryRowContext(ctx, "SELECT NOT EXISTS(SELECT 1 FROM sqlite_master)").Scan(&empty); err != nil {
+			return nil, report, fmt.Errorf("inspect empty database: %w", err)
 		}
-		valid = !tables
 	}
-	if !valid {
-		return nil, fmt.Errorf("DB schema version mismatch: user_version=%d (expected %d). DB를 백업한 뒤 해당 버전의 업그레이드 절차를 따르세요; 자동 마이그레이션은 지원하지 않습니다", version, schemaVersion)
+	if !empty && version != schemaVersion {
+		report, err = migrateDatabase(ctx, s.db, abs, version, schemaVersion, migrations, schema)
+	} else {
+		err = initializeSchema(ctx, s.db)
+		if err == nil {
+			report.ToVersion = schemaVersion
+		}
 	}
-	if _, err = tx.ExecContext(ctx, schema); err != nil {
-		return nil, fmt.Errorf("apply schema: %w", err)
-	}
-	if err = tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit schema: %w", err)
+	if err != nil {
+		return nil, report, err
 	}
 	// Include unqueried tables (0x10000) and bound (0x10) any needed analysis (0x02).
 	if _, err = s.db.Exec("PRAGMA optimize=0x10012"); err != nil {
-		return nil, fmt.Errorf("optimize database: %w", err)
+		return nil, report, fmt.Errorf("optimize database: %w", err)
 	}
-	return s, nil
+	return s, report, nil
+}
+
+func initializeSchema(ctx context.Context, db *sql.DB) (err error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin schema: %w", err)
+	}
+	defer rollback(tx, &err)
+	// A second process may have installed or upgraded the database since inspection.
+	var version int
+	if err = tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version != 0 && version != schemaVersion {
+		return versionMismatch(version, schemaVersion, "database changed during open; retry")
+	}
+	if version == 0 {
+		var empty bool
+		if err = tx.QueryRowContext(ctx, "SELECT NOT EXISTS(SELECT 1 FROM sqlite_master)").Scan(&empty); err != nil {
+			return err
+		}
+		if !empty {
+			return versionMismatch(version, schemaVersion, "unversioned database is not empty; back up and use an external upgrade procedure")
+		}
+	}
+	if _, err = tx.ExecContext(ctx, schema); err != nil {
+		return fmt.Errorf("apply schema: %w", err)
+	}
+	return tx.Commit()
 }
 
 func writerDSN(path string) string {

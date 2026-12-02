@@ -42,7 +42,7 @@ flowchart LR
 | Implementer | Theora 파일 쓰기 도구는 Task worktree 안으로 제한한다. 기본 `ReadDeny`는 `~/.theora/secrets/`, `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.codex`, `~/.claude`를 막는다. `tools.outside_read_off: true`로 밖 읽기 전체를 끈다. |
 | 무진전·비용 | gate와 candidate checks 모두 `RunIdleTimeout` + 주입된 `Clock`을 사용한다. `limits.max_split_depth`(Goal 내 적용된 분할 횟수)·`limits.goal_budget_usd`(기록된 비용)는 일시정지와 받은편지함 인계 안내를 만든다. 둘 다 기본 0은 무제한이며 비용은 실시간 과금 상한이 아니다. |
 | 최종 검증 | `goal_review`의 직접 PASS와 수정 경로 모두 정의된 전체 gate를 `--all` 의미로 실행한다. Task별 선택 검사의 안전망이다. gate 정의가 없으면 검사 생략이며 통과 증거가 아니다. |
-| 저장 형식 | schema v5. 버전 불일치는 명시적 오류와 백업·업그레이드 안내로 끝나며 실행 중 자동 이관하지 않는다. |
+| 저장 형식 | schema v5. 쓰기 Open은 v4부터 순차 이관하며 먼저 WAL을 포함한 백업을 만든다. 전체 이관은 한 트랜잭션에서 무결성·FK 검증 뒤 commit하고 실패하면 rollback한다. 더 오래되거나 더 새로운 DB는 거부한다. |
 
 **신뢰하지 않는 저장소·스크립트를 위한 OS sandbox는 아니다.** 명령과 외부 CLI는 사용자 OS 권한으로 실행되며, 도구의 경로 제한이 그 실행 전체를 격리하지 않는다.
 
@@ -71,6 +71,11 @@ go build -o .theora/bin/theora.exe ./cmd/theora
 | 정지·지시 | `theora stop G-1` · `theora task tell G-1/T-1 "<지시>"` |
 | 확인 | `theora status G-1` · `theora log G-1/T-1` · `theora usage G-1` |
 | 설계·검사·도움말 | `theora goal show G-1 --design` · `theora gate --all` · `theora help` |
+| DB 관리 | `theora db backup [--out <path>]` · `theora db migrate` · `theora db restore <backup-path>` |
+
+DB 명령은 현재 프로젝트가 기본이며 `--project <dir>` 또는 `--home`으로 대상을 고른다(동시 사용 불가). `backup`은 DB 버전을 바꾸지 않고 WAL의 commit된 내용까지 저장한다. 자동 백업 이름은 `<db>.bak-v<version>-<UTC-timestamp>`이며 기존 출력 파일은 덮어쓰지 않는다. `migrate`와 `run`의 쓰기 Open은 같은 이관 경로를 사용하고, 읽기 전용 조회는 이관 명령을 안내한다. v6 이후는 버전 상수·schema를 갱신하고 순차 이관 단계를 추가한다.
+
+`restore` 전에는 엔진과 콘솔을 모두 종료한다. `theora stop`만으로는 프로세스가 종료되지 않는다. 복원은 검증된 백업을 준비하고 기존 DB의 안전 백업을 만든 뒤 WAL/SHM을 정리해 DB를 원자적으로 교체한다. 백업의 schema 버전을 그대로 복원하므로 v4를 복원한 뒤 다시 업그레이드하려면 `db migrate`를 실행한다. DB 백업에는 프로젝트 파일·설정·자격이 포함되지 않는다.
 
 등록·요청 접수·닫힘은 완료가 아니다. 모든 Task의 `done`, `MERGED_COMMIT`, upstream과 실제 결과를 확인한다. JSON 형식·설정·복구는 [DESIGN](docs/core/DESIGN.md)과 [운영 브리프](docs/core/OPERATOR-BRIEF.md)에 있다.
 

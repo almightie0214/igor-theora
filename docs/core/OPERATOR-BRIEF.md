@@ -19,9 +19,19 @@ theora status --all
 - 일반 설정은 `~/.theora/config/theora.json`, 프로젝트 `.theora/config/theora.json`은 `project` 블록만, 자격은 홈 `secrets/`에 둔다. 모르는 설정 키는 무시되고 경고되며 잘못된 값은 오류다. Goal JSON의 모르는 키는 거부한다.
 - 개발 빌드의 직접 Go 의존은 `modernc.org/sqlite`, `golang.org/x/sys`, `github.com/modelcontextprotocol/go-sdk` 3개다. Engine 내부 소유권은 8개 상태 struct로 나뉘며, 개발 시 [잠금 순서](DESIGN.md#17-engine-상태와-잠금)를 따른다.
 
-**업데이트·DB 버전 확인.** 현재 schema는 v5이고 내부 예약 seed는 `-1`(설계), `-3`(lane), `-5`(위키)다. 버전 불일치는 백업·업그레이드 안내가 있는 명시적 오류이며 자동 이관되지 않는다. 엔진 부모(Ctrl+C 또는 콘솔 엔진 중지)와 콘솔(`theora ui stop`)을 각각 종료하고 프로세스 종료를 확인한다. `theora stop`은 Task 선택 해제이므로 프로세스 종료 증거가 아니다.
+**업데이트·DB 버전 확인.** 현재 schema는 v5이고 내부 예약 seed는 `-1`(설계), `-3`(lane), `-5`(위키)다. 쓰기 Open(`theora run` 포함)과 `theora db migrate`는 v4 → v5를 자동 이관한다. 이후 버전도 registry에 등록된 순차 단계를 따른다. 먼저 WAL의 commit된 내용까지 백업하고, 모든 단계와 최신 schema 적용을 한 트랜잭션에서 실행한 뒤 FK·무결성을 검사한다. 실패하면 rollback하고 오류에 백업 경로를 남긴다. v4보다 오래된 DB와 바이너리보다 새로운 DB는 거부한다. 읽기 전용 조회는 이관하지 않고 `db migrate` 또는 새 바이너리를 안내한다.
 
-종료 확인 뒤 프로젝트·홈 DB(`core.sqlite3`와 남아 있는 `-wal`·`-shm`), 프로젝트 `.theora/`, 홈 설정·자격, 사용 중 바이너리를 안전하게 백업한다. 해당 버전에 맞는 외부 업그레이드 절차를 확인한 뒤 새 바이너리를 설치한다. 준비된 절차가 없으면 DB를 임의 수정하거나 버전 숫자만 바꾸지 않는다. 실패하면 백업 바이너리·DB를 복원한다. 현재 표·열·인덱스 계약은 [DESIGN §5](DESIGN.md#5-저장)와 schema가 정본이다.
+바이너리 교체·복원 전에는 엔진 부모(Ctrl+C 또는 콘솔 엔진 중지)와 콘솔(`theora ui stop`)을 각각 종료하고 모든 DB 사용자의 종료를 확인한다. `theora stop`은 Task 선택 해제이므로 프로세스 종료 증거가 아니다. 프로젝트 `.theora/`, 홈 설정·자격과 사용 중 바이너리는 DB와 별도로 백업한다.
+
+```text
+theora db backup [--out <path>] [--home | --project <dir>]
+theora db migrate [--home | --project <dir>]
+theora db restore <backup-path> [--home | --project <dir>]
+```
+
+기본 대상은 현재 checkout의 `.theora/data/core.sqlite3`, `--home`은 `~/.theora/data/core.sqlite3`다. 프로젝트 설정 파일 없이도 실행되며 `--home`과 `--project`는 함께 쓸 수 없다. `backup`은 버전을 바꾸지 않으며 기본 이름은 `<db>.bak-v<version>-<UTC-timestamp>`다. 기존 출력은 덮어쓰지 않는다. `migrate`는 적용 단계·이전/현재 버전·백업 경로 또는 이미 최신임을 출력한다. DB가 없으면 최신 schema로 초기화한다.
+
+`restore`는 백업의 `quick_check`·버전을 확인하고 교체 파일을 준비한 뒤, 기존 DB가 있으면 안전 백업을 만든다. 기존 WAL을 checkpoint하고 `-wal`·`-shm`을 정리한 뒤 원자적으로 교체한다. 손상된 백업은 live DB를 바꾸기 전에 거부한다. 복원된 DB는 백업의 버전을 유지한다. v4 복원 뒤 새 바이너리를 계속 쓰려면 `db migrate`로 다시 이관한다. 명령 종료 코드는 성공 0, 실행 오류 1, 인자 오류 2다. 버전 숫자만 임의 수정하지 않는다. 현재 표·열·인덱스 계약은 [DESIGN §5](DESIGN.md#5-저장)와 schema가 정본이다.
 
 ## 2. Goal 작성 체크리스트 (등록 전)
 
@@ -33,7 +43,7 @@ theora status --all
 - **관련 Goal:** 다른 미완료 작업과 책임이 겹치면 먼저 사양을 정리한다.
 - **Task와 의존:** 한 구현 실행에 맞는 크기로 나눈다. `deps`는 실제 소비 계약에만 두고 파일 겹침·서술 순서만으로 선행을 만들지 않는다.
 - **경로:** `allowed`에 필요한 수정 경로를 모두 넣고 밖 경로를 섞지 않는다. 구현 중 추가 경로는 reviewer 승인이 필요하다. `touches`는 동시 실행 배제 선언이다.
-- **전환:** 호환 분기·활성화 표식을 계획하지 않는다. 한 Task 또는 Goal 전체로 전환한다. DB 변경은 schema와 바이너리 밖 업그레이드 절차로 계획한다.
+- **전환:** 호환 분기·활성화 표식을 계획하지 않는다. 한 Task 또는 Goal 전체로 전환한다. DB 변경은 버전 상수·schema·순차 이관 단계와 백업·rollback·검증 테스트를 함께 계획한다.
 - **검사:** spec에 “전체 검사는 gate가 한다”를 적는다. 엔진은 리뷰 전에 Task `checks`와 2a base/candidate 회귀 검사를 실행하고, 리뷰 PASS 뒤 프로젝트 gate를 실행한다. gate 파일이 없어도 Task checks는 돈다.
 - **등록 전 검증:** 필수 argv를 `checks`에 넣고 현재 통합 브랜치에서 exit 0을 확인한다. `go test`는 `-timeout=0`을 명시한다. gate 정의가 있으면 `theora gate --all`을 실행한다. 실행 파일·정의 문제로 시작할 수 없는 검사는 먼저 고친다.
 - **최종 안전망:** 구현 Task가 2개 이상이면 마지막 `goal_review`가 추가된다. 직접 PASS와 수정 경로 모두 정의된 전체 gate를 `--all` 의미로 실행한 뒤 완료된다. gate 정의 부재는 검사 생략이다.
@@ -78,6 +88,6 @@ theora status --all
 - Theora 파일 쓰기는 Task worktree 안으로 제한한다. 기본 `ReadDeny`는 `~/.theora/secrets/`, `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.codex`, `~/.claude`를 보호한다. `tools.outside_read_off: true`로 Task 도구의 밖 읽기 전체를 끈다. Designer는 설정과 관계없이 checkout 안만 읽는다.
 - **OS sandbox가 아니다.** 명령·저장소 스크립트·외부 CLI는 사용자 OS 권한으로 실행된다. 파일 도구의 제한이 그 실행 내부까지 막는다고 가정하지 않는다. 신뢰하지 않는 저장소 실행의 격리는 별도 환경이 필요하다.
 - 토큰·자격을 읽어 출력·전송하거나 대화·첨부·증거에 넣지 않는다. 브라우저 로그인·비밀 입력을 대행하지 않는다.
-- 운영 DB·설정·events, 사용자 작업물·stash·worktree·salvage를 임의로 수정·삭제하지 않는다. DB 버전 불일치를 in-process 자동 이관으로 해결하려 하지 않는다.
+- 운영 DB·설정·events, 사용자 작업물·stash·worktree·salvage를 임의로 수정·삭제하지 않는다. 승인된 DB 업그레이드는 Store의 백업·순차 이관·검증 경로를 사용하며 버전 숫자 변경으로 우회하지 않는다.
 - gate·독립 리뷰를 건너뛰어 통합하거나 통합 브랜치에 직접 commit·push하지 않는다. force push로 우회하지 않는다.
 - 요청 접수·검사 생략을 구현 완료나 운영 검증 성공으로 보고하지 않는다.

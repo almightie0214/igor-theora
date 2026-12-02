@@ -32,6 +32,7 @@ type arguments struct {
 	newBranch                                   bool
 	raw, child, all, start, design              bool
 	calibrate                                   bool
+	home                                        bool
 	serve                                       int
 	childArgs                                   []string
 	wakeAt                                      string
@@ -78,6 +79,7 @@ func parseArguments(args []string, cwd string) (a arguments, err error) {
 	fs := flag.NewFlagSet("theora", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&a.project, "project", cwd, "project directory")
+	fs.BoolVar(&a.home, "home", false, "home database")
 	fs.StringVar(&a.name, "name", "", "project name")
 	fs.StringVar(&a.clone, "clone", "", "repository address to clone into the project")
 	fs.StringVar(&a.branch, "branch", "", "integration branch for project add")
@@ -88,7 +90,7 @@ func parseArguments(args []string, cwd string) (a arguments, err error) {
 	fs.Int64Var(&a.run, "run", 0, "run id")
 	fs.BoolVar(&a.start, "start", false, "start work with the engine")
 	fs.BoolVar(&a.all, "all", false, "test all packages for gate")
-	fs.StringVar(&a.out, "out", "", "uicheck capture directory")
+	fs.StringVar(&a.out, "out", "", "output path")
 	fs.StringVar(&a.browser, "browser", "", "uicheck headless browser executable")
 	fs.BoolVar(&a.calibrate, "calibrate", false, "uicheck question calibration")
 	fs.IntVar(&a.serve, "serve", 0, "uicheck fixture console port")
@@ -112,7 +114,7 @@ func parseArguments(args []string, cwd string) (a arguments, err error) {
 		}
 		flags = append(flags, word)
 		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
-		if !map[string]bool{"raw": true, "child": true, "all": true, "start": true, "calibrate": true, "new-branch": true, "design": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
+		if !map[string]bool{"raw": true, "child": true, "all": true, "start": true, "calibrate": true, "new-branch": true, "design": true, "home": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
 			i++
 			flags = append(flags, args[i])
 		}
@@ -157,7 +159,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 			err = fmt.Errorf("--%s must be positive", f.Name)
 		}
 	})
-	return errors.Join(err, validateRunFlags(a, fs), validateUICheckFlags(a, fs), projectArguments(a))
+	return errors.Join(err, validateRunFlags(a, fs), validateUICheckFlags(a, fs), validateDBFlags(a, fs), projectArguments(a))
 }
 
 func validateRunFlags(a arguments, fs *flag.FlagSet) error {
@@ -189,6 +191,9 @@ func validateUICheckFlags(a arguments, fs *flag.FlagSet) error {
 // Each command has a closed flag set; only the shared data-directory flag is open to every other command.
 func flagAllowed(command, name string) bool {
 	flags := map[string][]string{
+		"db backup":    {"project", "home", "out"},
+		"db migrate":   {"project", "home"},
+		"db restore":   {"project", "home"},
 		"project add":  {"project", "name", "clone", "branch", "new-branch"},
 		"project path": {"project", "clone"},
 		"run":          {"project", "child", "cold-start", "start"},
@@ -246,6 +251,9 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 // These commands work without project settings, so a gate worktree without .theora/config still runs uicheck (§10.1).
 func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logins ...func(context.Context, string) error) (int, bool, error) {
 	switch a.command {
+	case "db backup", "db migrate", "db restore":
+		code, err := dbCommand(a, cwd, out)
+		return code, true, err
 	case "help":
 		err := helpOutput(out)
 		return resultCode(err), true, err
