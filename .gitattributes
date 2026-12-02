@@ -1,0 +1,6 @@
+# Keep source and text files identical across platforms, including for gofmt.
+* text=auto eol=lf
+
+# Windows command scripts use native line endings.
+*.bat text eol=crlf
+*.cmd text eol=crlf
