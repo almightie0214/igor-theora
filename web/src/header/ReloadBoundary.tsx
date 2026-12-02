@@ -19,7 +19,11 @@ type ReloadService = {
   register: (work: ReloadWork) => () => void;
   reportChunkError: () => void;
 };
-type ActivityBoundary = { isHidden: () => boolean; onUnmount: (cleanup: () => void) => () => void };
+type ActivityBoundary = {
+  isHidden: () => boolean;
+  onUnmount: (cleanup: () => void) => () => void;
+  registerDirty: (dirty: () => boolean) => () => void;
+};
 const ReloadContext = createContext<ReloadService | null>(null);
 const ReloadActivityContext = createContext<ActivityBoundary | null>(null);
 const noopSettle = () => Promise.resolve();
@@ -33,20 +37,48 @@ export function useReload() {
 }
 /** Composes nested Activity boundaries so hidden retained drafts keep reload protection
  * while true unmounts still release their registration. */
-export function ReloadActivity({ mode, children }: { mode: 'visible' | 'hidden'; children: ReactNode }) {
+export function ReloadActivity({ mode, children, onDirtyProbe }: {
+  mode: 'visible' | 'hidden';
+  children: ReactNode;
+  onDirtyProbe?: (probe: (() => boolean) | null) => void;
+}) {
   const parent = useContext(ReloadActivityContext);
   const hidden = mode === 'hidden';
   const hiddenRef = useRef(hidden);
+  const probeRef = useRef(onDirtyProbe);
   const [cleanups] = useState(() => new Set<() => void>());
+  const [dirtyChecks] = useState(() => new Set<() => boolean>());
   const parentDeferred = useRef<(() => void) | null>(null);
-  useLayoutEffect(() => { hiddenRef.current = hidden; }, [hidden]);
+  const parentDirty = useRef<{ parent: ActivityBoundary; remove: () => void } | null>(null);
+  useLayoutEffect(() => {
+    hiddenRef.current = hidden;
+    probeRef.current = onDirtyProbe;
+  }, [hidden, onDirtyProbe]);
+  const hasDirty = useCallback(() => {
+    for (const check of dirtyChecks) {
+      if (check()) return true;
+    }
+    return false;
+  }, [dirtyChecks]);
   useEffect(() => {
     parentDeferred.current?.();
     parentDeferred.current = null;
+    if (parentDirty.current && parentDirty.current.parent !== parent) {
+      parentDirty.current.remove();
+      parentDirty.current = null;
+    }
+    if (parent && !parentDirty.current) {
+      parentDirty.current = { parent, remove: parent.registerDirty(hasDirty) };
+    }
+    probeRef.current?.(hasDirty);
     return () => {
       const release = () => {
+        probeRef.current?.(null);
+        parentDirty.current?.remove();
+        parentDirty.current = null;
         for (const fn of [...cleanups]) fn();
         cleanups.clear();
+        dirtyChecks.clear();
       };
       if (parent?.isHidden()) {
         parentDeferred.current = parent.onUnmount(release);
@@ -54,17 +86,55 @@ export function ReloadActivity({ mode, children }: { mode: 'visible' | 'hidden';
       }
       release();
     };
-  }, [parent, cleanups]);
+  }, [parent, cleanups, dirtyChecks, hasDirty]);
   const isHidden = useCallback(() => Boolean(parent?.isHidden() || hiddenRef.current), [parent]);
   const onUnmount = useCallback((cleanup: () => void) => {
     cleanups.add(cleanup);
     return () => { cleanups.delete(cleanup); };
   }, [cleanups]);
-  const boundary = useMemo<ActivityBoundary>(() => ({ isHidden, onUnmount }), [isHidden, onUnmount]);
+  const registerDirty = useCallback((dirty: () => boolean) => {
+    dirtyChecks.add(dirty);
+    return () => { dirtyChecks.delete(dirty); };
+  }, [dirtyChecks]);
+  const boundary = useMemo<ActivityBoundary>(() => ({ isHidden, onUnmount, registerDirty }), [isHidden, onUnmount, registerDirty]);
   return <ReloadActivityContext value={boundary}><Activity mode={mode}>{children}</Activity></ReloadActivityContext>;
+}
+/** Registers a screen-local dirty check with the enclosing ReloadActivity,
+ * staying active while hidden and releasing on true unmount. */
+export function useActivityDirty(dirty: () => boolean) {
+  const boundary = useContext(ReloadActivityContext);
+  const latest = useRef(dirty);
+  const registered = useRef<{ boundary: ActivityBoundary; remove: () => void } | null>(null);
+  const deferred = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => { latest.current = dirty; });
+  useEffect(() => {
+    deferred.current?.();
+    deferred.current = null;
+    if (registered.current && registered.current.boundary !== boundary) {
+      registered.current.remove();
+      registered.current = null;
+    }
+    if (!boundary) return;
+    if (!registered.current) {
+      registered.current = { boundary, remove: boundary.registerDirty(() => latest.current()) };
+    }
+    return () => {
+      const release = () => {
+        registered.current?.remove();
+        registered.current = null;
+        deferred.current = null;
+      };
+      if (boundary.isHidden()) {
+        deferred.current = boundary.onUnmount(release);
+        return;
+      }
+      release();
+    };
+  }, [boundary]);
 }
 /** Registers React-owned draft/form state with ReloadBoundary when present (safe in isolated tests). */
 export function useReloadDraft(dirty: () => boolean, settle: () => Promise<void> = noopSettle) {
+  useActivityDirty(dirty);
   const service = useContext(ReloadContext);
   const boundary = useContext(ReloadActivityContext);
   const latest = useRef({ dirty, settle });
@@ -102,7 +172,7 @@ export function useReloadDraft(dirty: () => boolean, settle: () => Promise<void>
     };
   }, [service, boundary]);
 }
-function hasEdits(root: HTMLElement) {
+export function hasEdits(root: HTMLElement) {
   return [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input,textarea,select,[contenteditable]')].some(field => {
     if (field.closest('[data-reload-clean]')) return false;
     if (field instanceof HTMLSelectElement) {
