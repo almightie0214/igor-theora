@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -724,22 +725,6 @@ func openInterruptListener(t *testing.T, ctx context.Context) net.Listener {
 	return ln
 }
 
-func checkGoInterruptMode(t *testing.T, idleMode bool) {
-	ctx, cancel := processContext(t)
-	defer cancel()
-	ln := openInterruptListener(t, ctx)
-	dir := t.TempDir()
-	writeTestFiles(t, dir, map[string]string{
-		"go.mod":    "module example.org/intr\n\ngo 1.26\n",
-		"a_test.go": fmt.Sprintf("package intr\nimport (\"io\"; \"net\"; \"testing\")\nfunc Test1Pass(t *testing.T) {}\nfunc Test2Block(t *testing.T) {\n\tc, err := net.Dial(\"tcp\", %q)\n\tif err != nil { t.Fatal(err) }\n\tdefer c.Close()\n\t_, _ = io.Copy(io.Discard, c)\n}\n", ln.Addr().String()),
-	})
-	opt := TestOption{Runner: "go", Cases: []TestCase{
-		{ID: ".::Test1Pass", File: "a_test.go", Name: "Test1Pass"},
-		{ID: ".::Test2Block", File: "a_test.go", Name: "Test2Block"},
-	}}
-	runInterruptCase(t, ctx, cancel, ln, dir, opt, idleMode, ".::Test1Pass", ".::Test2Block")
-}
-
 func checkVitestInterruptMode(t *testing.T, vitestNM string, idleMode bool) {
 	ctx, cancel := processContext(t)
 	defer cancel()
@@ -797,6 +782,20 @@ func runInterruptCase(t *testing.T, ctx context.Context, cancel context.CancelFu
 	t.Helper()
 	clock := newTestClock()
 	opts := Options{TempDir: t.TempDir(), Tests: []TestOption{opt}}
+	ready := make(chan struct{})
+	signalReady := sync.OnceFunc(func() { close(ready) })
+	if opt.Runner == "go" {
+		_, passedName, _ := strings.Cut(wantPassed, "::")
+		_, runningName, _ := strings.Cut(wantUnit, "::")
+		passed, running := false, false
+		opts.observeGoEvent = func(ev goTestEvent) {
+			passed = passed || ev.Action == "pass" && ev.Test == passedName
+			running = running || ev.Action == "run" && ev.Test == runningName
+			if passed && running && ev.Action == "output" && ev.Test == runningName {
+				signalReady()
+			}
+		}
+	}
 	if idleMode {
 		opts.IdleTimeout, opts.Clock = time.Second, clock
 	}
@@ -816,6 +815,10 @@ func runInterruptCase(t *testing.T, ctx context.Context, cancel context.CancelFu
 		t.Fatal(errors.Join(err, (<-done).err))
 	}
 	defer conn.Close()
+	if opt.Runner == "go" {
+		// Child readiness precedes go test's JSON flush and the collector's event processing.
+		awaitSignal(t, ctx, ready, "Go pass and running events")
+	}
 	if idleMode {
 		awaitSignal(t, ctx, clock.calls, "idle timer setup")
 		clock.advance(opts.IdleTimeout)

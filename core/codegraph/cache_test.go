@@ -602,3 +602,18 @@ func assertRelPaths(t *testing.T, label string, files []sourceFile, want []strin
 		t.Fatalf("%s = %v, want %v", label, got, want)
 	}
 }
+
+func testTSCacheDirectoryAlias(t *testing.T) {
+	root, storage := t.TempDir(), t.TempDir()
+	alias := filepath.Join(t.TempDir(), "cache-link")
+	createDirLink(t, storage, alias)
+	writeFile(t, filepath.Join(root, "src", "view.tsx"), "export const view = <div />;\n")
+	writeFile(t, filepath.Join(root, "tsconfig.json"), `{"compilerOptions":{"jsx":"react-jsx","module":"ESNext","moduleResolution":"Bundler"}}`)
+	cold := mustBuild(t, root, alias, SourceSpec{}, BuildOptions{})
+	t.Setenv("PATH", t.TempDir())
+	warm := mustBuild(t, root, alias, SourceSpec{}, BuildOptions{})
+	if warm.Stats.Files == 0 || warm.Stats.CacheHits != warm.Stats.Files {
+		t.Fatalf("aliased cache: hits=%d files=%d", warm.Stats.CacheHits, warm.Stats.Files)
+	}
+	assertGraphsEqualIgnoringCacheHits(t, cold, warm)
+}

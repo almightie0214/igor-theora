@@ -20,6 +20,7 @@ func TestBuildMultiLanguageAndCache(t *testing.T) {
 	t.Run("multi_language_flow_changes_assets_json_dynamic_and_resolver", testMultiLanguageFlow)
 	t.Run("cache_hits_mtime_invariance_and_single_language_edit", testCacheAndPartialLanguageHit)
 	t.Run("relative_root_and_cache_dir", testRelativeRootAndCacheDir)
+	t.Run("ts_cache_directory_alias", testTSCacheDirectoryAlias)
 	t.Run("ts_concurrent_mutation_never_poisons_cache", testTSConcurrentMutationNoCachePoisoning)
 	t.Run("ts_workspace_and_non_workspace_type_and_json_deps", testTSWorkspaceAndLocalTypeDeps)
 	t.Run("ts_tsconfig_extends_pkg_tsconfig_field_and_css_closure", testTSConfigExtendsAndNarrowRootsCSS)

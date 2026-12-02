@@ -452,37 +452,6 @@ func prepareTSRunFiles(snap tsSnapshot, bundleBytes []byte, cache *diskCache) (r
 	return runnerPath, cfgPath, snapRoot, respPath, depsPath, cleanup, nil
 }
 
-func initTSRunDir(bundleBytes []byte, cache *diskCache) (scriptPath, runDir string, cleanup func(), err error) {
-	baseTmp := ""
-	if cache != nil && cache.dir != "" {
-		if baseTmp, err = filepath.Abs(cache.dir); err != nil {
-			return "", "", nil, err
-		}
-		if err = os.MkdirAll(baseTmp, 0700); err != nil {
-			return "", "", nil, err
-		}
-		if scriptPath, err = newDiskCache(baseTmp).publishTool("ts-analyzer", ".mjs", bundleBytes); err != nil {
-			return "", "", nil, err
-		}
-	}
-	if runDir, err = os.MkdirTemp(baseTmp, "ts-run-*"); err != nil {
-		return "", "", nil, err
-	}
-	cleanup = func() { _ = os.RemoveAll(runDir) }
-	if runDir, err = filepath.Abs(runDir); err != nil {
-		cleanup()
-		return "", "", nil, err
-	}
-	if scriptPath == "" {
-		scriptPath = filepath.Join(runDir, "ts_analyzer.mjs")
-		if err = fileio.WriteFile(scriptPath, bundleBytes, 0600); err != nil {
-			cleanup()
-			return "", "", nil, err
-		}
-	}
-	return scriptPath, runDir, cleanup, nil
-}
-
 func writeTSRunnerFiles(reqPath, runnerPath, cfgPath, scriptPath, respPath, depsPath, runDir, snapRoot string, snap tsSnapshot) error {
 	reqBytes, err := json.Marshal(tsBatchRequest{Root: snapRoot, Files: snap.rels})
 	if err != nil {

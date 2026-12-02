@@ -139,3 +139,44 @@ func sha256Hex(parts ...[]byte) string {
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
+
+func initTSRunDir(bundleBytes []byte, cache *diskCache) (scriptPath, runDir string, cleanup func(), err error) {
+	baseTmp := ""
+	if cache != nil && cache.dir != "" {
+		if baseTmp, err = filepath.Abs(cache.dir); err != nil {
+			return "", "", nil, err
+		}
+		if err = os.MkdirAll(baseTmp, 0700); err != nil {
+			return "", "", nil, err
+		}
+		if baseTmp, err = resolveLinkTarget(baseTmp); err != nil {
+			return "", "", nil, fmt.Errorf("resolve TS cache directory: %w", err)
+		}
+		if scriptPath, err = newDiskCache(baseTmp).publishTool("ts-analyzer", ".mjs", bundleBytes); err != nil {
+			return "", "", nil, err
+		}
+	}
+	if runDir, err = os.MkdirTemp(baseTmp, "ts-run-*"); err != nil {
+		return "", "", nil, err
+	}
+	cleanup = func() { _ = os.RemoveAll(runDir) }
+	if runDir, err = filepath.Abs(runDir); err != nil {
+		cleanup()
+		return "", "", nil, err
+	}
+	// Snapshot and runner identities must agree, including Windows short-path aliases.
+	physicalRun, err := resolveLinkTarget(runDir)
+	if err != nil {
+		cleanup()
+		return "", "", nil, fmt.Errorf("resolve TS runner directory: %w", err)
+	}
+	runDir = physicalRun
+	if scriptPath == "" {
+		scriptPath = filepath.Join(runDir, "ts_analyzer.mjs")
+		if err = fileio.WriteFile(scriptPath, bundleBytes, 0600); err != nil {
+			cleanup()
+			return "", "", nil, err
+		}
+	}
+	return scriptPath, runDir, cleanup, nil
+}

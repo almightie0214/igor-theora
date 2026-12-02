@@ -42,10 +42,11 @@ type (
 		regexLen          int
 	}
 	goJSONStream struct {
-		idle  *idleWatch
-		plain *cappedOutput
-		coll  *goTestCollector
-		buf   []byte
+		idle    *idleWatch
+		plain   *cappedOutput
+		coll    *goTestCollector
+		buf     []byte
+		observe func(goTestEvent)
 	}
 )
 
@@ -96,7 +97,7 @@ func buildGoBatchArgv(extraArgs []string, batch goTestBatch) []string {
 func runOneGoBatch(ctx context.Context, commandDir string, argv []string, opts Options, coll *goTestCollector) (CommandResult, error) {
 	var stream *goJSONStream
 	res, err := runCommandExec(ctx, commandDir, argv, opts, CommandOptions{}, "", nil, func(idle *idleWatch, plain *cappedOutput) io.Writer {
-		stream = &goJSONStream{idle: idle, plain: plain, coll: coll}
+		stream = &goJSONStream{idle: idle, plain: plain, coll: coll, observe: opts.observeGoEvent}
 		return stream
 	})
 	if stream != nil {
@@ -450,8 +451,12 @@ func (s *goJSONStream) consumeLine(raw []byte) {
 		_, _ = s.plain.Write(append(slices.Clone(raw), '\n'))
 		return
 	}
-	if extra := s.coll.record(ev); ev.Output != "" || extra != "" {
+	extra := s.coll.record(ev)
+	if ev.Output != "" || extra != "" {
 		_, _ = s.plain.Write([]byte(ev.Output + extra))
+	}
+	if s.observe != nil {
+		s.observe(ev)
 	}
 }
 

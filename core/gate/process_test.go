@@ -54,7 +54,7 @@ func processChild(args []string) error {
 		os.Exit(7)
 	case "tree", "open-tree", "hold-tree", "pipe-tree", "hold-pipe", "spawning-tree":
 		return treeChild(args[0], args[1], args[2:]...)
-	case "connected", "pipe-connected", "spawning-connected":
+	case "connected", "parent-exited", "pipe-connected", "spawning-connected":
 		return connectedChild(args[0], args[1], args[2:]...)
 	case "delay":
 		return delayChild(args[1])
@@ -104,6 +104,9 @@ func killChild() error {
 
 func treeChild(mode, address string, resources ...string) error {
 	child := "connected"
+	if mode == "open-tree" {
+		child = "parent-exited"
+	}
 	if mode == "pipe-tree" || mode == "hold-pipe" {
 		child = "pipe-connected"
 	}
@@ -113,11 +116,24 @@ func treeChild(mode, address string, resources ...string) error {
 	argv := childArgs(child, append([]string{address}, resources...)...)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if mode == "open-tree" {
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			return err
+		}
+		defer reader.Close()
+		defer writer.Close()
+		cmd.Stdin = reader
+	}
 	if mode == "tree" {
 		return cmd.Run()
 	}
 	if err := cmd.Start(); err != nil {
 		return err
+	}
+	if mode == "open-tree" {
+		// Only OS exit closes the writer; the descendant acknowledges that EOF before dialing.
+		os.Exit(0)
 	}
 	if mode == "hold-pipe" {
 		return cmd.Wait()
@@ -150,6 +166,11 @@ func pipeChild() error {
 }
 
 func connectedChild(mode, address string, resources ...string) error {
+	if mode == "parent-exited" {
+		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+			return err
+		}
+	}
 	if len(resources) != 0 {
 		held, err := os.OpenFile(resources[0], os.O_CREATE|os.O_RDWR, 0600)
 		if err != nil {

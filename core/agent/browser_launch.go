@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 )
 
@@ -130,7 +131,7 @@ func awaitBrowserPort(ctx context.Context, clock Clock, profile string, process 
 			return "", "", fmt.Errorf("browser exited before DevTools was ready: %s", out.tail(490))
 		default:
 		}
-		data, err := os.ReadFile(filepath.Join(profile, "DevToolsActivePort"))
+		data, err := fileio.ReadFile(filepath.Join(profile, "DevToolsActivePort"))
 		if err == nil {
 			lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
 			if len(lines) >= 2 && lines[0] != "" && lines[1] != "" {

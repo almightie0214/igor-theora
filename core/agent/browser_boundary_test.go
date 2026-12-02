@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 )
 
@@ -231,7 +232,7 @@ func (s *browserBoundaryRun) opened(req codex.Request) error {
 	if err := browserBoundaryContains(req, "boundary-2", `"status":200`); err != nil {
 		return err
 	}
-	data, err := os.ReadFile(filepath.Join(s.profile, "DevToolsActivePort"))
+	data, err := fileio.ReadFile(filepath.Join(s.profile, "DevToolsActivePort"))
 	if err != nil {
 		return err
 	}

@@ -39,6 +39,7 @@ type Options struct {
 	TempDir         string // Directory for {changed-file} input files; empty uses os.MkdirTemp.
 	Stdin           string
 	Observe         func(Progress)
+	observeGoEvent  func(goTestEvent)
 	CommandOptions  []CommandOptions // Indexed by commands.
 	Tests           []TestOption
 	Prepare         []PrepareOption

@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -264,4 +265,20 @@ func assertGoDiscoveryCases(t *testing.T, dir string) {
 			t.Fatalf("GoFileExecutableTests(%s, %v, %v) = %v, %v; want %v", tc.file, tc.args, tc.env, got, err, tc.want)
 		}
 	}
+}
+
+func checkGoInterruptMode(t *testing.T, idleMode bool) {
+	ctx, cancel := processContext(t)
+	defer cancel()
+	ln := openInterruptListener(t, ctx)
+	dir := t.TempDir()
+	writeTestFiles(t, dir, map[string]string{
+		"go.mod":    "module example.org/intr\n\ngo 1.26\n",
+		"a_test.go": fmt.Sprintf("package intr\nimport (\"io\"; \"net\"; \"testing\")\nfunc Test1Pass(t *testing.T) {}\nfunc Test2Block(t *testing.T) {\n\tc, err := net.Dial(\"tcp\", %q)\n\tif err != nil { t.Fatal(err) }\n\tdefer c.Close()\n\t_, _ = io.Copy(io.Discard, c)\n}\n", ln.Addr().String()),
+	})
+	opt := TestOption{Runner: "go", Cases: []TestCase{
+		{ID: ".::Test1Pass", File: "a_test.go", Name: "Test1Pass"},
+		{ID: ".::Test2Block", File: "a_test.go", Name: "Test2Block"},
+	}}
+	runInterruptCase(t, ctx, cancel, ln, dir, opt, idleMode, ".::Test1Pass", ".::Test2Block")
 }
