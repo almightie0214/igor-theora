@@ -55,7 +55,7 @@ for (const l of cfg.links || []) {
 }
 
 const win = process.platform === 'win32';
-const toSlash = p => resolve(p instanceof URL ? fileURLToPath(p) : String(p)).replace(/\\/g, '/').replace(/\/+$/, '');
+const toSlash = p => resolve(p instanceof URL ? fileURLToPath(p) : String(p)).replace(/\\/g, '/').replace(/\/+$/, '') || '/';
 const canon = s => (win ? s.toLowerCase() : s);
 const under = (p, dir) => p === dir || p.startsWith(dir + '/');
 const snapS = toSlash(cfg.snap_root), realS = toSlash(cfg.real_root);

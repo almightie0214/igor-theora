@@ -182,7 +182,7 @@ func checkOutsideSearchFailures(t *testing.T) {
 	}
 	out, denied := invokeTool(t, s, "search", map[string]any{"path": outside, "pattern": "needle"})
 	if denied || !strings.HasPrefix(out, "tool_error:") || !strings.Contains(out, "fatal:") ||
-		!strings.Contains(out, "not a git repository") || !strings.Contains(out, "list_dir") || !strings.Contains(out, "read_file") {
+		!strings.Contains(out, err.Error()) || !strings.Contains(out, "list_dir") || !strings.Contains(out, "read_file") {
 		t.Fatalf("outside non-Git search: %q denied=%v", out, denied)
 	}
 	e := &scriptedExecutor{git: func([]string) (string, error) { return "", errors.New("fatal: fixture permission denied") }}

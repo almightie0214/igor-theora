@@ -617,7 +617,7 @@ func hashReaddirNames(bound depBoundary, dir string) string {
 
 func normalizeRealpathTarget(realRoot, resolved string) string {
 	norm := func(p string) string {
-		s := strings.TrimRight(filepath.ToSlash(filepath.Clean(p)), "/")
+		s := cmp.Or(strings.TrimRight(filepath.ToSlash(filepath.Clean(p)), "/"), "/")
 		if runtime.GOOS == "windows" {
 			return strings.ToLower(s)
 		}

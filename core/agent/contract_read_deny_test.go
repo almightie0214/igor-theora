@@ -167,7 +167,8 @@ func checkSecretSearchCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	toolDirectoryLink(t, filepath.Join(secret, "sub"), filepath.Dir(path))
-	out, denied := invokeTool(t, s, "search", map[string]any{"path": sibling, "pattern": "needle"})
+	// Git also lists the untracked directory symlink on Unix; select the page candidates on either OS.
+	out, denied := invokeTool(t, s, "search", map[string]any{"path": sibling, "pattern": "needle", "glob": "page"})
 	if denied || out != filepath.Join(sibling, "page")+":1:needle public\n[excluded 1 denied files]\n" {
 		t.Fatalf("candidate exclusion: %q denied=%v", out, denied)
 	}

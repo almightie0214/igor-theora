@@ -28,6 +28,11 @@ func TestDiskCacheContentHash(t *testing.T) {
 	t.Run("concurrent_corrupt_cache_and_tool_recovery_preserves_valid_file", testConcurrentCorruptRecovery)
 	t.Run("publish_tool_reuses_hash_and_recovers_corruption", testPublishTool)
 	t.Run("sha256_multi_part_length_delimited", testSHA256Boundary)
+	t.Run("filesystem_root_realpath_identity", func(t *testing.T) {
+		if got := normalizeRealpathTarget(t.TempDir(), string(filepath.Separator)); got != "abs:/" {
+			t.Fatalf("filesystem root identity = %q; want abs:/", got)
+		}
+	})
 	t.Run("glob_braces_negation_and_prefix", testSlashGlobMatcher)
 	t.Run("discover_files_filters_exclusions_symlinks_and_roots", testDiscoverFiles)
 	t.Run("explicit_roots_enforce_link_forbidden_and_exclude_boundaries", testExplicitRootBoundaries)
