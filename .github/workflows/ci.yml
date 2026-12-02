@@ -5,12 +5,20 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
 
 jobs:
   go:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -23,15 +31,25 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
       - run: npm --prefix web run build
+      - run: go build ./...
       - run: go vet ./...
       - run: go run ./cmd/structurecheck -root .
-      - name: Race tests
+      - name: Race tests (Linux)
+        if: matrix.os == 'ubuntu-latest'
         run: go test -race -timeout=0 ./core/graph ./core/gate ./core/codegraph ./core/agent ./core/config ./core/store ./core/policy ./cmd/e2eselect
-      - name: Engine and CLI tests
-        run: go test -timeout=0 ./core/engine ./cmd/theora
+      - name: Remaining Go tests (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: go test -timeout=0 ./core/engine ./cmd/theora ./cmd/structurecheck ./core/claude ./core/codex ./core/fileio ./core/gitops ./core/lang
+      - name: Full Go tests (Windows)
+        if: matrix.os == 'windows-latest'
+        run: go test -timeout=0 ./...
 
   web:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

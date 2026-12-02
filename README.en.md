@@ -1,5 +1,7 @@
 # Igor Theora
 
+[![CI](https://github.com/almightie0214/igor-theora/actions/workflows/ci.yml/badge.svg)](https://github.com/almightie0214/igor-theora/actions/workflows/ci.yml)
+
 English · [한국어](README.md)
 
 **A local harness for Agentic Software Engineering.** Theora combines Hybrid Code GraphRAG for task context with LLM execution governance that separates design, implementation, verification, and integration.
@@ -74,7 +76,7 @@ Registration, request acceptance, and closing are not completion. Check every Ta
 
 ## Verification & Benchmarks
 
-[CI](.github/workflows/ci.yml) defines Go vet, `structurecheck`, `-race` tests for selected core packages, engine/CLI tests, and Web typecheck, lint, unit tests, and build. It does not run every Go package under `-race` or verify UI behavior with live accounts.
+[CI](.github/workflows/ci.yml) runs on both `ubuntu-latest` and `windows-latest`: `go build ./...`, `go vet ./...`, `structurecheck`, Go tests (`-race` for selected core packages plus all remaining packages on Linux, full `go test ./...` on Windows), and Web typecheck, lint, unit tests, and build. It does not run every Go package under `-race` or verify UI behavior with live accounts.
 
 [`benchmarks/swebench/`](benchmarks/swebench/) contains a prepared, locally unit-tested harness for data preparation, patch extraction, and official evaluation integration. **Live Docker + Provider SWE-bench runs remain a separate, unverified evaluation step. No benchmark scores or solve rates are claimed.**
 

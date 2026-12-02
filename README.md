@@ -1,5 +1,7 @@
 # Igor Theora
 
+[![CI](https://github.com/almightie0214/igor-theora/actions/workflows/ci.yml/badge.svg)](https://github.com/almightie0214/igor-theora/actions/workflows/ci.yml)
+
 [English](README.en.md) · 한국어
 
 **Agentic Software Engineering을 위한 로컬 실행 하네스.** Theora는 Hybrid Code GraphRAG로 작업 문맥을 찾고, LLM execution governance로 설계·구현·검증·병합의 책임을 분리한다.
@@ -74,7 +76,7 @@ go build -o .theora/bin/theora.exe ./cmd/theora
 
 ## Verification & Benchmarks
 
-[CI](.github/workflows/ci.yml)는 Go vet·`structurecheck`·선택된 core 패키지의 `-race` 테스트, 엔진·CLI 테스트, Web typecheck·lint·단위 테스트·빌드를 정의한다. 모든 Go 패키지에 `-race`를 실행하거나 실계정 UI 검증을 한다는 뜻은 아니다.
+[CI](.github/workflows/ci.yml)는 `ubuntu-latest`·`windows-latest`에서 `go build ./...`·`go vet ./...`·`structurecheck`·Go 테스트(Linux는 선택된 core 패키지 `-race` + 나머지 패키지 전체, Windows는 `go test ./...`)와 Web typecheck·lint·단위 테스트·빌드를 실행한다. 모든 Go 패키지에 `-race`를 실행하거나 실계정 UI 검증을 한다는 뜻은 아니다.
 
 [`benchmarks/swebench/`](benchmarks/swebench/)는 데이터 준비·패치 추출·공식 평가 연결용 하네스이며 로컬 단위 검증을 갖췄다. **실제 Docker + Provider SWE-bench 실행은 별도 평가 단계로 아직 검증되지 않았다. 해결률·성능 점수는 주장하지 않는다.**
 
