@@ -23,7 +23,7 @@ go test -count=1 ./...
 ## 코드
 
 - 호환 코드를 두지 않는다. 활성화 표식, 호환 분기, 옛 형식 읽기, DB 이관 코드가 모두 해당한다. 바꿀 때는 한 번에 바꾼다.
-- 쓰지 않는 확장점과 구현이 하나뿐인 추상을 만들지 않는다. `cmd/theora-run`, `cmd/theora-worker`, `cmd/structurecheck`에서 닿지 않는 코드는 지운다(`deadcode`로 확인).
+- 쓰지 않는 확장점과 구현이 하나뿐인 추상을 만들지 않는다. `cmd/theora-run`, `cmd/theora-worker`, `cmd/structurecheck`에서 닿지 않는 코드는 지운다. 확인: `go run golang.org/x/tools/cmd/deadcode@latest ./cmd/theora-run ./cmd/theora-worker ./cmd/structurecheck`
 - 의존 방향은 인터페이스 문서를 따른다. 예를 들어 store는 loop와 theora만 쓰고, session·gate·sandbox·snapshot은 DB를 모른다.
 - 코드 주석은 영어로 쓴다.
 
