@@ -3,7 +3,6 @@ package sandbox
 import (
 	"context"
 	"os/exec"
-	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -12,21 +11,20 @@ import (
 )
 
 // Assign the suspended process before its first instruction.
-// A job per shell lets a timeout kill descendants without killing the worker.
-func runJob(ctx context.Context, cmd *exec.Cmd) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+func startJob(cmd *exec.Cmd) (_ windows.Handle, err error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	closeJob := sync.OnceFunc(func() { windows.CloseHandle(job) })
-	defer closeJob()
+	defer func() {
+		if err != nil {
+			windows.CloseHandle(job)
+		}
+	}()
 	var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 	limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
-		return err
+		return 0, err
 	}
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
@@ -35,21 +33,52 @@ func runJob(ctx context.Context, cmd *exec.Cmd) error {
 	cmd.SysProcAttr.HideWindow = true
 	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
-		return err
+		return 0, err
 	}
 	pid := uint32(cmd.Process.Pid)
 	if err := assignAndResume(job, pid); err != nil {
 		cmd.Process.Kill()
 		cmd.Wait()
+		return 0, err
+	}
+	return job, nil
+}
+
+func runJob(ctx context.Context, cmd *exec.Cmd) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	stop := context.AfterFunc(ctx, closeJob)
-	defer stop()
+	job, err := startJob(cmd)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(job)
+	// Join the cancellation callback before releasing its handle.
+	finished := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { windows.TerminateJobObject(job, 1); close(finished) })
 	err = cmd.Wait()
-	if ctx.Err() != nil {
+	if !stop() {
+		<-finished
 		return ctx.Err()
 	}
 	return err
+}
+
+type accounting struct {
+	user, kernel, periodUser, periodKernel int64
+	faults, processes, active, terminated  uint32
+	io                                     windows.IO_COUNTERS
+}
+
+type progress struct {
+	cpu        int64
+	io, output uint64
+}
+
+func sample(job windows.Handle, output uint64) (progress, error) {
+	var a accounting
+	err := windows.QueryInformationJobObject(job, windows.JobObjectBasicAndIoAccountingInformation, uintptr(unsafe.Pointer(&a)), uint32(unsafe.Sizeof(a)), nil)
+	return progress{a.user + a.kernel, a.io.ReadTransferCount + a.io.WriteTransferCount, output}, err
 }
 
 func assignAndResume(job windows.Handle, pid uint32) error {

@@ -1,6 +1,7 @@
 package implement
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +16,10 @@ import (
 )
 
 type Executor interface {
-	Run(command, dir string, env map[string]string, timeout time.Duration) (sandbox.Result, error)
+	Background(sandbox.Command) (uint64, error)
+	Output(uint64) (sandbox.Result, bool, error)
+	Stop(uint64) error
+	Run(context.Context, sandbox.Command) (sandbox.Result, error)
 	ReadFile(path string) ([]byte, error)
 	WriteFile(path string, data []byte) error
 	Edit(path, old, replacement string) error
@@ -29,7 +33,9 @@ type tool struct {
 }
 
 var tools = []tool{
-	{"shell", "Run a cmd.exe command in the sandbox. Zero timeout means no deadline.", []string{"command"}, []string{"dir", "env", "timeout_seconds"}},
+	{"shell", "Run a cmd.exe command.", []string{"command"}, []string{"dir", "env", "timeout_seconds", "background"}},
+	{"shell_output", "Read new background output.", []string{"id"}, nil},
+	{"shell_stop", "Stop a background command.", []string{"id"}, nil},
 	{"read", "Read a file as text.", []string{"path"}, nil},
 	{"write", "Write text to a file.", []string{"path", "content"}, nil},
 	{"edit", "Replace one occurrence of old with new.", []string{"path", "old", "new"}, nil},
@@ -48,6 +54,10 @@ func toolSpecs() []codex.ToolSpec {
 				properties[key] = map[string]any{"type": "object", "additionalProperties": map[string]string{"type": "string"}}
 			case "timeout_seconds":
 				properties[key] = map[string]any{"type": "integer", "minimum": 0, "maximum": maxTimeoutSeconds}
+			case "background":
+				properties[key] = map[string]string{"type": "boolean"}
+			case "id":
+				properties[key] = map[string]any{"type": "integer", "minimum": 1}
 			case "status":
 				properties[key] = map[string]any{"type": "string", "enum": []string{"done", "blocked", "question"}}
 			default:
@@ -62,9 +72,11 @@ func toolSpecs() []codex.ToolSpec {
 }
 
 type arguments struct {
-	text    map[string]string
-	env     map[string]string
-	timeout time.Duration
+	background bool
+	id         uint64
+	text       map[string]string
+	env        map[string]string
+	timeout    time.Duration
 }
 
 func (t tool) parse(input string) (arguments, error) {
@@ -91,18 +103,16 @@ func (t tool) parse(input string) (arguments, error) {
 
 func (a *arguments) set(key string, value json.RawMessage) error {
 	switch key {
+	case "background":
+		if string(value) == "null" || json.Unmarshal(value, &a.background) != nil {
+			return errors.New("background must be a boolean")
+		}
+	case "id":
+		if json.Unmarshal(value, &a.id) != nil || a.id == 0 {
+			return errors.New("id must be a positive integer")
+		}
 	case "env":
-		var env map[string]*string
-		if err := json.Unmarshal(value, &env); err != nil || env == nil {
-			return errors.New("env must be an object with string values")
-		}
-		a.env = make(map[string]string, len(env))
-		for name, val := range env {
-			if val == nil {
-				return fmt.Errorf("env[%q] must be a string", name)
-			}
-			a.env[name] = *val
-		}
+		return a.setEnv(value)
 	case "timeout_seconds":
 		var seconds *int64
 		if err := json.Unmarshal(value, &seconds); err != nil || seconds == nil || *seconds < 0 || *seconds > maxTimeoutSeconds {
@@ -119,7 +129,7 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 	return nil
 }
 
-func execute(e Executor, call codex.Item) (string, *Report) {
+func (s Session) execute(ctx context.Context, call codex.Item) (string, *Report) {
 	index := slices.IndexFunc(tools, func(t tool) bool { return t.name == call.Name })
 	if index < 0 {
 		return fmt.Sprintf("error: unknown tool %q", call.Name), nil
@@ -128,14 +138,25 @@ func execute(e Executor, call codex.Item) (string, *Report) {
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}
+	e := s.Executor
 	switch call.Name {
 	case "shell":
-		res, runErr := e.Run(a.text["command"], a.text["dir"], a.env, a.timeout)
-		output := fmt.Sprintf("exit_code=%d\nstdout:\n%s\nstderr:\n%s", res.ExitCode, excerpt(res.Stdout), excerpt(res.Stderr))
-		if runErr != nil {
-			output += "\nerror: " + runErr.Error()
+		c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Env: a.env, Timeout: a.timeout, Stall: s.Stall}
+		if a.background {
+			var id uint64
+			id, err = e.Background(c)
+			if err == nil {
+				return fmt.Sprintf("id=%d", id), nil
+			}
+			break
 		}
-		return output, nil
+		res, runErr := e.Run(ctx, c)
+		return shellResult(res, true, runErr), nil
+	case "shell_output":
+		res, done, outErr := e.Output(a.id)
+		return shellResult(res, done, outErr), nil
+	case "shell_stop":
+		err = e.Stop(a.id)
 	case "read":
 		var data []byte
 		data, err = e.ReadFile(a.text["path"])
@@ -147,19 +168,27 @@ func execute(e Executor, call codex.Item) (string, *Report) {
 	case "edit":
 		err = e.Edit(a.text["path"], a.text["old"], a.text["new"])
 	case "report":
-		status, summary := a.text["status"], a.text["summary"]
-		if status != "done" && status != "blocked" && status != "question" {
-			return "error: status must be done, blocked or question", nil
-		}
-		if strings.TrimSpace(summary) == "" {
-			return "error: summary must contain a brief interpretation or question", nil
-		}
-		return "ok", &Report{Status: status, Summary: summary}
+		return a.report()
 	}
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}
 	return "ok", nil
+}
+
+func shellResult(res sandbox.Result, done bool, err error) string {
+	status := "running"
+	if done {
+		status = fmt.Sprintf("exit_code=%d", res.Exit)
+	}
+	if res.Stopped != "" {
+		status += " stopped=" + res.Stopped
+	}
+	out := fmt.Sprintf("%s\nstdout:\n%s\nstderr:\n%s", status, excerpt(res.Stdout), excerpt(res.Stderr))
+	if err != nil {
+		out += "\nerror: " + err.Error()
+	}
+	return out
 }
 
 func excerpt(data []byte) string {
@@ -175,4 +204,30 @@ func excerpt(data []byte) string {
 		tail++
 	}
 	return fmt.Sprintf("%s\n[… truncated %d bytes …]\n%s", data[:head], tail-head, data[tail:])
+}
+
+func (a *arguments) setEnv(value json.RawMessage) error {
+	var env map[string]*string
+	if err := json.Unmarshal(value, &env); err != nil || env == nil {
+		return errors.New("env must be an object with string values")
+	}
+	a.env = make(map[string]string, len(env))
+	for name, val := range env {
+		if val == nil {
+			return fmt.Errorf("env[%q] must be a string", name)
+		}
+		a.env[name] = *val
+	}
+	return nil
+}
+
+func (a arguments) report() (string, *Report) {
+	status, summary := a.text["status"], a.text["summary"]
+	if status != "done" && status != "blocked" && status != "question" {
+		return "error: status must be done, blocked or question", nil
+	}
+	if strings.TrimSpace(summary) == "" {
+		return "error: summary must contain a brief interpretation or question", nil
+	}
+	return "ok", &Report{Status: status, Summary: summary}
 }

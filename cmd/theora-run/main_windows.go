@@ -14,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/goalloop"
 	"github.com/almightie0214/igor-theora/core/provider"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
 func main() {
@@ -68,6 +69,10 @@ func run(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	stall, err := config.NoProgressLimit(home, sandbox.DefaultStall)
+	if err != nil {
+		return err
+	}
 	roles, err := provider.Load(home, os.Stderr, nil)
 	if err != nil {
 		return err
@@ -77,7 +82,7 @@ func run(ctx context.Context, path string) error {
 		return err
 	}
 	_, err = goalloop.Run(ctx, g, goalloop.Options{
-		Home: home, WorkerExe: filepath.Join(filepath.Dir(exe), "theora-worker.exe"),
+		Stall: stall, Home: home, WorkerExe: filepath.Join(filepath.Dir(exe), "theora-worker.exe"),
 		Implementer: roles.Implementer, Reviewer: roles.Reviewer, Progress: os.Stderr,
 	})
 	return err

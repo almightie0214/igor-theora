@@ -1,0 +1,124 @@
+package sandbox
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+)
+
+func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
+	defer reader.Close()
+	for {
+		var res response
+		err := dec.Decode(&res)
+		w.mu.Lock()
+		if err != nil {
+			w.broken = fmt.Errorf("worker connection: %w", err)
+			for _, ch := range w.pending {
+				close(ch)
+			}
+			clear(w.pending)
+			w.mu.Unlock()
+			w.input.Close()
+			return
+		}
+		ch := w.pending[res.ID]
+		delete(w.pending, res.ID)
+		w.mu.Unlock()
+		if ch != nil {
+			ch <- res
+		}
+	}
+}
+
+func (w *Worker) send(req request) (<-chan response, error) {
+	ch := make(chan response, 1)
+	w.mu.Lock()
+	if err := w.broken; err != nil {
+		w.mu.Unlock()
+		return nil, err
+	}
+	w.pending[req.ID] = ch
+	w.mu.Unlock()
+	w.writeMu.Lock()
+	err := json.NewEncoder(w.input).Encode(req)
+	w.writeMu.Unlock()
+	if err != nil {
+		w.input.Close()
+		return nil, err
+	}
+	return ch, nil
+}
+
+func (w *Worker) reply(ch <-chan response) (response, error) {
+	res, ok := <-ch
+	if !ok {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return res, w.broken
+	}
+	if res.Error != "" {
+		return res, errors.New(res.Error)
+	}
+	return res, nil
+}
+
+func (w *Worker) call(req request) (response, error) {
+	req.ID = w.next.Add(1)
+	ch, err := w.send(req)
+	if err != nil {
+		return response{}, err
+	}
+	return w.reply(ch)
+}
+
+func (w *Worker) Run(ctx context.Context, c Command) (Result, error) {
+	if ctx.Err() != nil {
+		return Result{Stopped: "canceled", Exit: -1}, nil
+	}
+	id := w.next.Add(1)
+	ch, err := w.send(request{ID: id, Op: "run", Command: c})
+	if err != nil {
+		return Result{}, err
+	}
+	stop := context.AfterFunc(ctx, func() { _, _ = w.call(request{Op: "cancel", Target: id}) })
+	defer stop()
+	res, err := w.reply(ch)
+	return res.Result, err
+}
+
+func (w *Worker) Background(c Command) (uint64, error) {
+	res, err := w.call(request{Op: "background", Command: c})
+	if err != nil {
+		return 0, err
+	}
+	return res.ID, nil
+}
+
+// Output consumes new output. The final read releases the command ID.
+func (w *Worker) Output(id uint64) (Result, bool, error) {
+	res, err := w.call(request{Op: "output", Target: id})
+	return res.Result, res.Done, err
+}
+
+func (w *Worker) Stop(id uint64) error {
+	_, err := w.call(request{Op: "stop", Target: id})
+	return err
+}
+
+func (w *Worker) ReadFile(path string) ([]byte, error) {
+	res, err := w.call(request{Op: "read", Path: path})
+	return res.Data, err
+}
+
+func (w *Worker) WriteFile(path string, data []byte) error {
+	_, err := w.call(request{Op: "write", Path: path, Data: data})
+	return err
+}
+
+func (w *Worker) Edit(path, old, replacement string) error {
+	_, err := w.call(request{Op: "edit", Path: path, Old: old, New: replacement})
+	return err
+}

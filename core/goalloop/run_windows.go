@@ -21,9 +21,9 @@ import (
 )
 
 type Goal struct {
-	ID, Repo, Base, Goal     string
-	Checks, Network, Exclude []string
-	Wheels                   int
+	ID, Repo, Base, Goal string
+	Checks, Exclude      []string
+	Wheels               int
 }
 
 // Load resolves relative repository paths against the human-authored Goal file.
@@ -67,14 +67,16 @@ func (g Goal) validate() error {
 }
 
 type Options struct {
-	Home, WorkerExe       string
-	Implementer, Reviewer implement.Provider
-	Progress              io.Writer
-	StartWorker           func(context.Context, string, string, sandbox.Policy) (Worker, error)
+	Home, WorkerExe, WorkRoot string
+	Implementer, Reviewer     implement.Provider
+	Progress                  io.Writer
+	Stall                     time.Duration
+	StartWorker               func(context.Context, string, string, sandbox.Policy, sandbox.Env) (Worker, error)
 }
 
 type Result struct {
 	Dir    string `json:"dir"`
+	Work   string `json:"work"`
 	Wheel  int    `json:"wheel"`
 	Reason string `json:"reason"`
 	Detail string `json:"detail,omitempty"`
@@ -117,7 +119,7 @@ func Run(ctx context.Context, goal Goal, opts Options) (result Result, err error
 	if err != nil {
 		return result, err
 	}
-	result.Dir = r.dir
+	result.Dir, result.Work = r.dir, r.work
 	defer func() {
 		result.Wheel = r.wheel
 		if err != nil {
@@ -158,8 +160,8 @@ func newRun(goal Goal, opts Options) (*run, error) {
 		opts.Progress = io.Discard
 	}
 	if opts.StartWorker == nil {
-		opts.StartWorker = func(ctx context.Context, exe, dir string, p sandbox.Policy) (Worker, error) {
-			return sandbox.Start(ctx, exe, dir, p)
+		opts.StartWorker = func(ctx context.Context, exe, dir string, p sandbox.Policy, env sandbox.Env) (Worker, error) {
+			return sandbox.Start(ctx, exe, dir, p, env)
 		}
 	}
 	runs := filepath.Join(opts.Home, "runs")
@@ -170,7 +172,11 @@ func newRun(goal Goal, opts Options) (*run, error) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		return nil, err
 	}
-	return &run{goal: goal, opts: opts, dir: dir, work: filepath.Join(dir, "work"), cache: filepath.Join(dir, "cache")}, nil
+	workspace, err := workspaceDir(opts.WorkRoot)
+	if err != nil {
+		return nil, errors.Join(err, os.Remove(dir))
+	}
+	return &run{goal: goal, opts: opts, dir: dir, work: filepath.Join(workspace, "work"), cache: filepath.Join(workspace, "cache")}, nil
 }
 
 func (r *run) runWheels(ctx context.Context, result Result) (Result, error) {

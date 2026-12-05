@@ -19,6 +19,7 @@ import (
 )
 
 type check struct {
+	Stopped string `json:"stopped,omitempty"`
 	Command string `json:"command"`
 	Exit    int    `json:"exit"`
 	Stdout  string `json:"stdout"`
@@ -62,6 +63,7 @@ func (r *run) take(ctx context.Context) error {
 func (r *run) session(ctx context.Context, role string, s implement.Session, start string) (implement.Result, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	s.Stall = r.opts.Stall
 	s.Provider = r.opts.Implementer
 	if role == "reviewer" {
 		s.Provider = r.opts.Reviewer
@@ -139,7 +141,7 @@ func (r *run) implementAndCheck(ctx context.Context, last handoff, h *handoff) (
 		}
 		return nil, errors.Join(err, r.changes(ctx, start, h))
 	}
-	return r.checks(e, h)
+	return r.checks(ctx, e, h)
 }
 
 func (r *run) turn(ctx context.Context, last handoff) (handoff, error) {
@@ -183,16 +185,16 @@ func (r *run) turn(ctx context.Context, last handoff) (handoff, error) {
 	return h, nil
 }
 
-func (r *run) checks(e executor, h *handoff) ([]check, error) {
+func (r *run) checks(ctx context.Context, e Worker, h *handoff) ([]check, error) {
 	results := make([]check, 0, len(r.goal.Checks))
 	for _, command := range r.goal.Checks {
-		res, err := e.Run(command, "", nil, 0)
-		c := check{Command: command, Exit: res.ExitCode, Stdout: string(res.Stdout), Stderr: string(res.Stderr)}
+		res, err := e.Run(ctx, sandbox.Command{Line: command, Stall: r.opts.Stall})
+		c := check{Command: command, Stopped: res.Stopped, Exit: res.Exit, Stdout: string(res.Stdout), Stderr: string(res.Stderr)}
 		if logErr := r.event("check", c); logErr != nil {
 			return nil, errors.Join(err, logErr)
 		}
 		results = append(results, c)
-		if c.Exit != 0 || err != nil {
+		if c.Exit != 0 || c.Stopped != "" || err != nil {
 			c.Stdout, c.Stderr = tail(c.Stdout), tail(c.Stderr)
 			h.Failed = append(h.Failed, c)
 		}
@@ -218,7 +220,7 @@ func (r *run) review(ctx context.Context, results []check) (ok bool, reason stri
 	if err != nil {
 		return false, "", err
 	}
-	cache := filepath.Join(r.dir, "review-cache")
+	cache := filepath.Join(filepath.Dir(r.work), "review-cache")
 	if err := os.MkdirAll(cache, 0700); err != nil {
 		return false, "", err
 	}

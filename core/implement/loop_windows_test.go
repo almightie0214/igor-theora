@@ -42,6 +42,7 @@ func (p *provider) Complete(ctx context.Context, req codex.Request) (codex.Respo
 }
 
 type worker struct {
+	stall       time.Duration
 	calls       []string
 	dir         string
 	env         map[string]string
@@ -51,9 +52,9 @@ type worker struct {
 	editErr     error
 }
 
-func (w *worker) Run(command, dir string, env map[string]string, timeout time.Duration) (sandbox.Result, error) {
-	w.calls = append(w.calls, "shell "+command)
-	w.dir, w.env, w.timeout = dir, env, timeout
+func (w *worker) Run(_ context.Context, c sandbox.Command) (sandbox.Result, error) {
+	w.calls = append(w.calls, "shell "+c.Line)
+	w.dir, w.env, w.timeout, w.stall = c.Dir, c.Env, c.Timeout, c.Stall
 	return w.shellResult, w.shellErr
 }
 
@@ -104,12 +105,12 @@ func TestSession(t *testing.T) {
 	first.Usage = codex.Usage{Input: 7, Output: 3, CachedInput: 2, Known: codex.UsageKnown{Input: true, Output: true}}
 	second.Usage = codex.Usage{Input: 9, Output: 1, CacheWrite5m: 2, CacheWrite1h: 3, Known: codex.UsageKnown{Input: true}}
 	p := &provider{replies: []codex.Response{first, second}}
-	w := &worker{shellResult: sandbox.Result{Stdout: []byte("out"), Stderr: []byte("err"), ExitCode: 9}}
+	w := &worker{shellResult: sandbox.Result{Stdout: []byte("out"), Stderr: []byte("err"), Exit: 9}}
 	var order []string
 	var requests []codex.Request
 	var responses []codex.Response
 	s := implement.Session{
-		Provider: p, Executor: w, Contract: "세션 계약", AgentsMD: "rules A\n", ClaudeMD: "rules C\n", Goal: "goal\n", Handoff: "지난 바퀴\n",
+		Provider: p, Executor: w, Stall: 3 * time.Minute, Contract: "세션 계약", AgentsMD: "rules A\n", ClaudeMD: "rules C\n", Goal: "goal\n", Handoff: "지난 바퀴\n",
 		Record: func(e implement.Event) {
 			switch {
 			case e.Request != nil:
@@ -175,7 +176,7 @@ func checkSessionRequest(t *testing.T, req codex.Request, s implement.Session) {
 		}
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"edit", "read", "report", "shell", "write"}) {
+	if !slices.Equal(names, []string{"edit", "read", "report", "shell", "shell_output", "shell_stop", "write"}) {
 		t.Fatalf("tools %v", names)
 	}
 }
@@ -190,7 +191,7 @@ func checkToolExchange(t *testing.T, req codex.Request, first codex.Response, w 
 		t.Fatalf("tool outputs %v", got)
 	}
 	wantCalls := []string{"shell go test", "read a", `write b "원문\n"`, `edit b "원문" ""`}
-	if !slices.Equal(w.calls, wantCalls) || w.dir != "src" || !maps.Equal(w.env, map[string]string{"LANG": "ko"}) || w.timeout != 7*time.Second {
+	if !slices.Equal(w.calls, wantCalls) || w.dir != "src" || !maps.Equal(w.env, map[string]string{"LANG": "ko"}) || w.timeout != 7*time.Second || w.stall != 3*time.Minute {
 		t.Fatalf("worker %+v", w)
 	}
 }
@@ -246,7 +247,7 @@ func TestShellExcerpt(t *testing.T) {
 	stream := func(prefix string) []byte {
 		return []byte(prefix + "START" + strings.Repeat("가", 2000) + "HIDDEN" + strings.Repeat("나", 2000) + prefix + "END")
 	}
-	w := &worker{shellResult: sandbox.Result{Stdout: stream("out"), Stderr: stream("err"), ExitCode: -1}, shellErr: errors.New("command interrupted")}
+	w := &worker{shellResult: sandbox.Result{Stdout: stream("out"), Stderr: stream("err"), Exit: -1}, shellErr: errors.New("command interrupted")}
 	p := &provider{replies: []codex.Response{reply(call("s", "shell", `{"command":"cmd"}`)), reply(report("blocked"))}}
 	result, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: w})
 	if err != nil || result.Report == nil || result.Report.Status != "blocked" {
@@ -393,5 +394,36 @@ func TestStopBetweenCalls(t *testing.T) {
 				t.Fatalf("result %+v, err %v, requests %d, snapshots %d, worker %v", result, err, len(p.requests), count, w.calls)
 			}
 		})
+	}
+}
+
+func (w *worker) Background(c sandbox.Command) (uint64, error) {
+	w.calls = append(w.calls, "background "+c.Line)
+	return 42, nil
+}
+
+func (w *worker) Output(id uint64) (sandbox.Result, bool, error) {
+	w.calls = append(w.calls, fmt.Sprint("output ", id))
+	return sandbox.Result{Stdout: []byte("listening")}, false, nil
+}
+
+func (w *worker) Stop(id uint64) error {
+	w.calls = append(w.calls, fmt.Sprint("stop ", id))
+	return nil
+}
+
+func TestBackgroundSession(t *testing.T) {
+	p := &provider{replies: []codex.Response{
+		reply(call("a", "shell", `{"command":"server","background":true}`)),
+		reply(call("b", "shell_output", `{"id":42}`)),
+		reply(call("c", "shell_stop", `{"id":42}`)), reply(report("done"))}}
+	w := new(worker)
+	r, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: w})
+	if err != nil || r.Reason != implement.Reported || !slices.Equal(w.calls, []string{"background server", "output 42", "stop 42"}) {
+		t.Fatalf("%+v %v %v", r, w.calls, err)
+	}
+	out := outputs(p.requests[3])
+	if out["a"] != "id=42" || !strings.Contains(out["b"], "listening") || out["c"] != "ok" {
+		t.Fatal(out)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	_ "embed"
 	"errors"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -21,6 +22,7 @@ type Provider interface {
 type Session struct {
 	Provider                          Provider
 	Executor                          Executor
+	Stall                             time.Duration
 	Contract                          string // Empty uses the embedded Theora contract.
 	AgentsMD, ClaudeMD, Goal, Handoff string
 
@@ -61,8 +63,7 @@ type Result struct {
 
 const noProgressLimit = 3
 
-// Run starts a fresh session. Start the worker with the same context so
-// cancellation also interrupts an in-flight sandbox command.
+// Run starts a fresh session.
 func Run(ctx context.Context, s Session) (Result, error) {
 	result := Result{Reason: Failed}
 	if s.Provider == nil || s.Executor == nil {
@@ -93,7 +94,7 @@ func Run(ctx context.Context, s Session) (Result, error) {
 				result.Reason = Canceled
 				return result, ctx.Err()
 			}
-			out, report, err := s.finishCall(call, resp.Status == "incomplete")
+			out, report, err := s.finishCall(ctx, call, resp.Status == "incomplete")
 			if err != nil {
 				return result, err
 			}
@@ -161,11 +162,11 @@ func (s Session) complete(ctx context.Context, req codex.Request, usage *codex.U
 	return resp, "", nil
 }
 
-func (s Session) finishCall(call codex.Item, incomplete bool) (codex.Item, *Report, error) {
+func (s Session) finishCall(ctx context.Context, call codex.Item, incomplete bool) (codex.Item, *Report, error) {
 	var report *Report
 	text := "error: model output was truncated; retry the tool call"
 	if !incomplete {
-		text, report = execute(s.Executor, call)
+		text, report = s.execute(ctx, call)
 	}
 	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: text}
 	s.record(Event{Item: &out})

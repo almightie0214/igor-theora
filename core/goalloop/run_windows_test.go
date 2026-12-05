@@ -55,8 +55,9 @@ func reply(items ...codex.Item) codex.Response {
 }
 
 type worker struct {
-	dir, cache string
-	t          *testing.T
+	*sandbox.Worker
+	dir string
+	t   *testing.T
 }
 
 func (w worker) Close() error                         { return nil }
@@ -65,19 +66,17 @@ func (w worker) WriteFile(name string, data []byte) error {
 	return os.WriteFile(filepath.Join(w.dir, name), data, 0600)
 }
 func (w worker) Edit(string, string, string) error { return errors.New("unexpected edit") }
-func (w worker) Run(command, dir string, env map[string]string, _ time.Duration) (sandbox.Result, error) {
-	for _, k := range []string{"GOCACHE", "GOMODCACHE", "NPM_CONFIG_CACHE"} {
-		if filepath.Dir(env[k]) != w.cache {
-			w.t.Fatalf("shell %s missing cache %s", command, k)
-		}
+func (w worker) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, error) {
+	if c.Stall != 3*time.Minute {
+		w.t.Fatalf("command %q stall %s", c.Line, c.Stall)
 	}
-	cmd := exec.CommandContext(w.t.Context(), "cmd.exe", "/d", "/c", command)
-	cmd.Dir = filepath.Join(w.dir, dir)
+	cmd := exec.CommandContext(ctx, "cmd.exe", "/d", "/c", c.Line)
+	cmd.Dir = filepath.Join(w.dir, c.Dir)
 	out, err := cmd.CombinedOutput()
 	if _, ok := errors.AsType[*exec.ExitError](err); ok {
 		err = nil
 	}
-	return sandbox.Result{Stdout: out, ExitCode: cmd.ProcessState.ExitCode()}, err
+	return sandbox.Result{Stdout: out, Exit: cmd.ProcessState.ExitCode()}, err
 }
 
 func git(t *testing.T, dir string, args ...string) string {
@@ -108,19 +107,19 @@ func fixture(t *testing.T, root string) (goalloop.Goal, goalloop.Options, *scrip
 	}
 	git(t, repo, "add", ".")
 	git(t, repo, "commit", "-m", "base")
-	g := goalloop.Goal{ID: "sample", Repo: repo, Base: "main", Goal: "요청 원문\nsecond line\n", Checks: []string{"echo test-result"}, Network: []string{"example.test"}, Exclude: []string{"large"}, Wheels: 2}
+	g := goalloop.Goal{ID: "sample", Repo: repo, Base: "main", Goal: "요청 원문\nsecond line\n", Checks: []string{"echo test-result"}, Exclude: []string{"large"}, Wheels: 2}
 	p := new(script)
-	o := goalloop.Options{Home: filepath.Join(root, "home"), Implementer: p, Reviewer: p, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy) (goalloop.Worker, error) {
+	o := goalloop.Options{WorkRoot: root, Stall: 3 * time.Minute, Home: filepath.Join(root, "home"), Implementer: p, Reviewer: p, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy, env sandbox.Env) (goalloop.Worker, error) {
 		cache := filepath.Join(filepath.Dir(dir), "cache")
 		writable := []string{dir, cache}
 		if slices.Equal(policy.ReadOnly, []string{dir}) {
 			cache = filepath.Join(filepath.Dir(dir), "review-cache")
 			writable = []string{cache}
 		}
-		if !slices.Equal(policy.AllowWrite, writable) || !slices.Equal(policy.AllowedDomains, g.Network) || !slices.Contains(policy.DenyRead, filepath.Join(root, "home", "secrets")) {
+		if !slices.Equal(policy.AllowWrite, append(writable, env.State)) || env.Cache != cache || filepath.Dir(env.State) != filepath.Dir(dir) || !strings.HasPrefix(filepath.Base(env.State), "state-") || !slices.Contains(policy.DenyRead, filepath.Join(root, "home", "secrets")) {
 			t.Fatalf("worker policy %+v", policy)
 		}
-		return worker{dir, cache, t}, nil
+		return worker{dir: dir, t: t}, nil
 	}}
 	return g, o, p
 }
@@ -401,7 +400,7 @@ func TestGoalWithSRT(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, filepath.Join(secrets, "sentinel"), "test fixture")
-	g.Checks = []string{"git add result.txt", "if not exist result.txt exit /b 1", "echo checked>check-output", "echo %GOCACHE%"}
+	g.Checks = []string{"git init && git add result.txt && git -c user.name=Fixture -c user.email=test@localhost commit -m fixture && git status --short", "if not exist result.txt exit /b 1", "echo checked>check-output", "echo %GOCACHE%"}
 	p.turns = []codex.Response{
 		reply(write("result.txt", "from worker"), report("done", "implemented")),
 		reply(tool("shell", map[string]string{"command": "echo changed>result.txt"}),
@@ -416,7 +415,7 @@ func TestGoalWithSRT(t *testing.T) {
 	output := messages(p.requests[2])
 	if !strings.Contains(messages(p.requests[1]), "go-build") || !strings.Contains(messages(p.requests[1]), "+checked") ||
 		!strings.Contains(output, "exit_code=1\n") || !strings.Contains(output, "exit_code=0\nstdout:\nfrom worker") ||
-		get(t, filepath.Join(res.Dir, "work"), "result.txt") != "from worker" || git(t, g.Repo, "show", res.Branch+":result.txt") != "from worker" ||
+		get(t, res.Work, "result.txt") != "from worker" || git(t, g.Repo, "show", res.Branch+":result.txt") != "from worker" ||
 		git(t, g.Repo, "show", res.Branch+":check-output") != "checked" {
 		t.Fatal("missing cache, reviewer shell output, or worker result")
 	}
