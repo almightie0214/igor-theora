@@ -20,9 +20,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
 
-const DefaultModel = "gpt-6.2-astra"
-const DefaultEffort = "high"
-
 type Goal struct {
 	ID, Repo, Base, Goal     string
 	Checks, Network, Exclude []string
@@ -70,10 +67,10 @@ func (g Goal) validate() error {
 }
 
 type Options struct {
-	Home, WorkerExe, Model, Effort string
-	Provider                       implement.Provider
-	Progress                       io.Writer
-	StartWorker                    func(context.Context, string, string, sandbox.Policy) (Worker, error)
+	Home, WorkerExe       string
+	Implementer, Reviewer implement.Provider
+	Progress              io.Writer
+	StartWorker           func(context.Context, string, string, sandbox.Policy) (Worker, error)
 }
 
 type Result struct {
@@ -149,7 +146,7 @@ func newRun(goal Goal, opts Options) (*run, error) {
 	if err := goal.validate(); err != nil {
 		return nil, err
 	}
-	if opts.Provider == nil || !filepath.IsAbs(opts.Home) {
+	if opts.Implementer == nil || opts.Reviewer == nil || !filepath.IsAbs(opts.Home) {
 		return nil, errors.New("provider and absolute Theora home are required")
 	}
 	repo, err := filepath.Abs(goal.Repo)
@@ -157,7 +154,6 @@ func newRun(goal Goal, opts Options) (*run, error) {
 		return nil, err
 	}
 	goal.Repo = repo
-	opts.Model, opts.Effort = cmp.Or(opts.Model, DefaultModel), cmp.Or(opts.Effort, DefaultEffort)
 	if opts.Progress == nil {
 		opts.Progress = io.Discard
 	}

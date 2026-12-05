@@ -6,19 +6,6 @@ import (
 	"strings"
 )
 
-// HTTP headers are never recorded.
-func Redact(value any) any {
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return "[unserializable]"
-	}
-	var out any
-	if json.Unmarshal(raw, &out) != nil {
-		return "[unserializable]"
-	}
-	return redactOwned(out)
-}
-
 func redactOwned(value any) any {
 	var secrets []string
 	collectSecrets(value, &secrets)

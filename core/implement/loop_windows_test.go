@@ -109,7 +109,7 @@ func TestSession(t *testing.T) {
 	var requests []codex.Request
 	var responses []codex.Response
 	s := implement.Session{
-		Provider: p, Executor: w, Model: "model", Effort: "high", Contract: "세션 계약", AgentsMD: "rules A\n", ClaudeMD: "rules C\n", Goal: "goal\n", Handoff: "지난 바퀴\n",
+		Provider: p, Executor: w, Contract: "세션 계약", AgentsMD: "rules A\n", ClaudeMD: "rules C\n", Goal: "goal\n", Handoff: "지난 바퀴\n",
 		Record: func(e implement.Event) {
 			switch {
 			case e.Request != nil:
@@ -159,7 +159,7 @@ func TestSession(t *testing.T) {
 
 func checkSessionRequest(t *testing.T, req codex.Request, s implement.Session) {
 	t.Helper()
-	if req.Model != s.Model || req.Effort != s.Effort || req.Instructions != s.Contract || req.CLI == nil || !req.CLI.NoNativeTools {
+	if req.Instructions != s.Contract {
 		t.Fatalf("request settings %+v", req)
 	}
 	for i, want := range []string{"# AGENTS.md\n" + s.AgentsMD, "# CLAUDE.md\n" + s.ClaudeMD, "# Goal\n" + s.Goal, "# Handoff\n" + s.Handoff} {

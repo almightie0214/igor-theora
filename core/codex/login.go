@@ -23,7 +23,7 @@ var (
 	ErrStateMismatch            = errors.New("OAuth state mismatch")
 	ErrLoginTimeout             = errors.New("login timed out")
 	ErrAuthorizationCodeMissing = errors.New("OAuth authorization code missing")
-	ErrAlreadyLoggedIn          = errors.New("authentication file already exists; run theora logout first")
+	ErrAlreadyLoggedIn          = errors.New("authentication file already exists")
 )
 
 type loginPortError struct{ text string }
@@ -209,7 +209,7 @@ func finishLogin(ctx context.Context, opts LoginOptions, query url.Values, state
 	}
 	opts = loginDefaults(opts)
 	contentType, body := loginExchange(opts.Config, query.Get("code"), redirect, verifier, state)
-	client := newHTTPClient(120 * time.Second)
+	client := NewHTTPClient(120 * time.Second)
 	defer client.CloseIdleConnections()
 	token, err := exchangeTokens(ctx, client, opts.TokenURL, contentType, body, nil, 0)
 	if err != nil {

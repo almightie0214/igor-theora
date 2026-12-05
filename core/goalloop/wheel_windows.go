@@ -62,7 +62,10 @@ func (r *run) take(ctx context.Context) error {
 func (r *run) session(ctx context.Context, role string, s implement.Session, start string) (implement.Result, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s.Provider, s.Model, s.Effort = r.opts.Provider, r.opts.Model, r.opts.Effort
+	s.Provider = r.opts.Implementer
+	if role == "reviewer" {
+		s.Provider = r.opts.Reviewer
+	}
 	s.Record = func(e implement.Event) {
 		var kind string
 		var value any

@@ -61,12 +61,9 @@ func loginAuth(ctx context.Context, opts LoginOptions, token tokenResponse) (*Au
 			return nil, err
 		}
 	}
-	ua := CLIUserAgent(opts.Config.Provider, "")
-	if ua != "" {
-		version, err := LatestCLIVersion(ctx, opts.Config.Provider, opts.ReleaseBaseURL)
-		if err == nil && higherCLIVersion(version, userAgentVersion(opts.Config.Provider, ua)) {
-			ua = CLIUserAgent(opts.Config.Provider, version)
-		}
+	ua := ""
+	if opts.Config.Provider == "claude" {
+		ua = claudeOAuthUserAgent(ctx, opts.ReleaseBaseURL)
 	}
 	email := token.Account.Email
 	if opts.Config.Provider == "codex" || opts.Config.Provider == "xai" {

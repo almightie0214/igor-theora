@@ -8,83 +8,23 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 )
-
-// ContextTokens 0 means the window is unknown, not a small one.
-type Target struct {
-	Provider, Model, Effort, ServiceTier string
-	ContextTokens                        int
-}
-
-type TargetAccount struct{ Provider, Model, Account string }
-
-func (t TargetAccount) Changed(next TargetAccount) bool {
-	return t.Provider != "" && t.Model != "" && t.Account != "" &&
-		next.Provider != "" && next.Model != "" && next.Account != "" && t != next
-}
-
-func (r Response) Target() TargetAccount {
-	return TargetAccount{Provider: r.Provider, Model: r.Model, Account: r.Account}
-}
 
 type Tried struct {
 	Provider, Model, Account, ErrorCode string
 	Usage                               Usage
 }
 
-type Skipped struct {
-	Provider string    `json:"provider"`
-	Model    string    `json:"model"`
-	Account  string    `json:"account,omitempty"`
-	Reason   string    `json:"reason"`
-	Window   string    `json:"window,omitempty"`
-	ResetsAt time.Time `json:"resets_at,omitzero"`
-}
-
-// Runs synchronously for one request, never on a shared Client.
-type StreamObserver func(StreamEvent) error
-
-// Consumers increment their request-local attempt number on each begin, including account or model switches.
-type StreamEvent struct {
-	Op, Kind, Text, ItemID, CallID, Name string
-	Item, Part                           int
-	Target                               TargetAccount
-}
-
-// A local delivery failure, not a provider failure; Cause is not unwrapped into provider or auth retry classification.
-type ErrStreamObserver struct{ Cause error }
-
-func (e *ErrStreamObserver) Error() string { return "stream observer: " + e.Cause.Error() }
-
-type CLIContext struct {
-	NoNativeTools bool
-	Dir           string
-	Paths         map[string]string
-	IdleTimeout   time.Duration
-	Tool          StreamObserver
-}
-
 type Request struct {
-	CLI      *CLIContext    `json:"-"`
-	Observer StreamObserver `json:"-"`
-	Fallback []Target       `json:"-"`
-	Provider string         `json:"-"`
-	// ContextTokens is the first target's window. NeedsWindow is the smallest window that sends Items without their own compaction; 0 means no measure yet.
-	ContextTokens                      int `json:"-"`
-	NeedsWindow                        int `json:"-"`
 	Model, Effort, Instructions, RunID string
-	CacheKey                           string
 	ServiceTier                        string
-	OutputSchema                       json.RawMessage `json:",omitempty"`
 	Items                              []Item
 	Tools                              []ToolSpec
 	CacheTTL                           string `json:"CacheTTL,omitempty"`
-	Refresh                            bool   `json:"Refresh,omitempty"`
-	MaxOutputTokens                    int    `json:"MaxOutputTokens,omitempty"`
 }
 
 type Item struct {
+	ReasoningAccount                                  string `json:"-"`
 	Kind, Role, Text, CallID, Name, Arguments, Output string
 	Raw                                               json.RawMessage
 	Images                                            []Image
@@ -105,22 +45,6 @@ type Usage struct {
 	Known                                                  UsageKnown
 }
 
-type RequestUsage struct {
-	Model  string
-	Usage  Usage
-	Failed bool
-}
-
-func ReportedInput(requests []RequestUsage) int {
-	var input int
-	for _, request := range requests {
-		if request.Usage.Known.Input {
-			input += request.Usage.Input
-		}
-	}
-	return input
-}
-
 // A false field means the producer did not observe that field.
 type UsageKnown struct {
 	Input, CachedInput, Output, CacheWrite5m, CacheWrite1h bool
@@ -130,7 +54,6 @@ type Response struct {
 	AuthRevision             string `json:"-"`
 	Provider, Model, Account string
 	Tried                    []Tried
-	Skipped                  []Skipped `json:"Skipped,omitempty"`
 	Quota                    *Quota
 	Items                    []Item
 	Usage                    Usage
@@ -138,8 +61,6 @@ type Response struct {
 	Served                   []string            `json:"Served,omitempty"`
 	ModelHeaders             map[string][]string `json:"ModelHeaders,omitempty"`
 	CacheTTL                 string              `json:"CacheTTL,omitempty"`
-	Refresh                  bool                `json:"Refresh,omitempty"`
-	Agent                    bool                `json:"Agent,omitempty"`
 	Effort, ServiceTier      string
 }
 
@@ -154,11 +75,7 @@ var ErrProviderUnavailable = errors.New("provider_unavailable")
 var ErrContextOverflow = errors.New("provider context window exceeded")
 
 func (r Request) cacheID() string {
-	id := r.CacheKey
-	if id == "" {
-		id = r.RunID
-	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(id)))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(r.RunID)))
 }
 
 type ErrProviderRejected struct {
@@ -215,19 +132,6 @@ func (e *ErrCreditExhausted) Unwrap() error { return ErrProviderUnavailable }
 
 func (e *ErrCreditExhausted) Error() string {
 	return fmt.Sprintf("credit_exhausted (HTTP %d): %s", e.Status, e.Body)
-}
-
-// A zero Until means the reset time was absent or invalid.
-// With no other account, exhaustion should be classified like a retry limit.
-type ErrAccountExhausted struct {
-	Until time.Time
-	Body  string
-}
-
-func (e *ErrAccountExhausted) Unwrap() error { return ErrProviderUnavailable }
-
-func (e *ErrAccountExhausted) Error() string {
-	return fmt.Sprintf("account_exhausted until %s: %s", e.Until.UTC().Format(time.RFC3339), e.Body)
 }
 
 // A usage stop, including a 429 with a window at 100% or above or a usage_limit_reached body; Quota holds the response windows.
@@ -339,9 +243,6 @@ func responsesBody(req Request, include bool) ([]byte, error) {
 		"prompt_cache_key": req.cacheID(),
 		"reasoning":        map[string]string{"effort": req.Effort, "summary": "auto"},
 		"store":            false, "stream": true}
-	if req.MaxOutputTokens > 0 {
-		body["max_output_tokens"] = req.MaxOutputTokens
-	}
 	// Codex always sends tool_choice; xAI rejects it when no tools are supplied.
 	if include || len(req.Tools) > 0 {
 		body["tool_choice"] = "auto"
@@ -351,11 +252,6 @@ func responsesBody(req Request, include bool) ([]byte, error) {
 		if req.ServiceTier != "" && req.ServiceTier != "default" {
 			body["service_tier"] = req.ServiceTier
 		}
-	}
-	if len(req.OutputSchema) > 0 {
-		body["text"] = map[string]any{"format": map[string]any{
-			"type": "json_schema", "name": "output", "schema": req.OutputSchema, "strict": true,
-		}}
 	}
 	return json.Marshal(body)
 }

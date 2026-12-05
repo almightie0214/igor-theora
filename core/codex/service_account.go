@@ -58,12 +58,6 @@ func (a *Auth) validateServiceAccount(provider Provider) error {
 	return err
 }
 
-// ValidateServiceAccount shares the file parser with the console key boundary.
-func ValidateServiceAccount(raw []byte) error {
-	_, err := parseServiceAccount(raw)
-	return err
-}
-
 func (v authValues) key() bool { return v.apiKey != "" || len(v.serviceAccount) > 0 }
 
 // KeyIdentity is independent of formatting and derived access tokens.
@@ -91,7 +85,7 @@ func (a *Auth) bearer(ctx context.Context, client *Client, sent authValues, stal
 	a.tokenMu.Lock()
 	defer a.tokenMu.Unlock()
 	revision := sent.revision()
-	now := client.opts.Now()
+	now := time.Now()
 	if a.tokenFor == revision && now.Add(60*time.Second).Before(a.tokenUntil) && a.token != stale {
 		return a.token, nil
 	}
@@ -103,10 +97,7 @@ func (a *Auth) bearer(ctx context.Context, client *Client, sent authValues, stal
 	if err != nil {
 		return "", errors.New("sign service account assertion failed")
 	}
-	endpoint := client.opts.TokenURL
-	if endpoint == "" {
-		endpoint = serviceTokenURL
-	}
+	endpoint := serviceTokenURL
 	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "assertion": {assertion}}
 	token, err := postToken(ctx, client.http, endpoint, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), nil, 3600)
 	if err != nil {

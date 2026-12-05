@@ -8,25 +8,32 @@ import (
 	"os/signal"
 	"path/filepath"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/goalloop"
+	"github.com/almightie0214/igor-theora/core/provider"
 )
 
 func main() {
-	model := flag.String("model", goalloop.DefaultModel, "Codex model")
-	effort := flag.String("effort", goalloop.DefaultEffort, "reasoning effort")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora-run [flags] <goal.json>")
-		flag.PrintDefaults()
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora-run <goal.json> | theora-run login <provider>")
 	}
 	flag.Parse()
-	if flag.NArg() != 1 {
+	args := flag.Args()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	var err error
+	switch {
+	case len(args) == 2 && args[0] == "login":
+		err = login(ctx, args[1])
+	case len(args) == 1 && args[0] != "login":
+		err = run(ctx, args[0])
+	default:
 		flag.Usage()
+		stop()
 		os.Exit(2)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	err := run(ctx, flag.Arg(0), *model, *effort)
 	stop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -34,7 +41,25 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, path, model, effort string) error {
+func login(ctx context.Context, name string) error {
+	dir, err := config.SecretsDir()
+	if err != nil {
+		return err
+	}
+	if p, ok := codex.ProviderByID(name); ok && p.KeyOnly {
+		handle := windows.Handle(os.Stdin.Fd())
+		var mode uint32
+		if windows.GetConsoleMode(handle, &mode) == nil {
+			if err := windows.SetConsoleMode(handle, mode&^windows.ENABLE_ECHO_INPUT); err != nil {
+				return err
+			}
+			defer windows.SetConsoleMode(handle, mode)
+		}
+	}
+	return provider.Login(ctx, dir, name, os.Stdin, os.Stderr)
+}
+
+func run(ctx context.Context, path string) error {
 	g, err := goalloop.Load(path)
 	if err != nil {
 		return err
@@ -43,11 +68,7 @@ func run(ctx context.Context, path, model, effort string) error {
 	if err != nil {
 		return err
 	}
-	secrets, err := config.SecretsDir()
-	if err != nil {
-		return err
-	}
-	auth, err := codex.LoadAuth(filepath.Join(secrets, "codex-auth.json"))
+	roles, err := provider.Load(home, os.Stderr, nil)
 	if err != nil {
 		return err
 	}
@@ -56,8 +77,8 @@ func run(ctx context.Context, path, model, effort string) error {
 		return err
 	}
 	_, err = goalloop.Run(ctx, g, goalloop.Options{
-		Home: home, WorkerExe: filepath.Join(filepath.Dir(exe), "theora-worker.exe"), Model: model, Effort: effort,
-		Provider: codex.NewClient(auth, codex.CodexOptions(auth)), Progress: os.Stderr,
+		Home: home, WorkerExe: filepath.Join(filepath.Dir(exe), "theora-worker.exe"),
+		Implementer: roles.Implementer, Reviewer: roles.Reviewer, Progress: os.Stderr,
 	})
 	return err
 }

@@ -110,7 +110,7 @@ func fixture(t *testing.T, root string) (goalloop.Goal, goalloop.Options, *scrip
 	git(t, repo, "commit", "-m", "base")
 	g := goalloop.Goal{ID: "sample", Repo: repo, Base: "main", Goal: "요청 원문\nsecond line\n", Checks: []string{"echo test-result"}, Network: []string{"example.test"}, Exclude: []string{"large"}, Wheels: 2}
 	p := new(script)
-	o := goalloop.Options{Home: filepath.Join(root, "home"), Provider: p, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy) (goalloop.Worker, error) {
+	o := goalloop.Options{Home: filepath.Join(root, "home"), Implementer: p, Reviewer: p, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy) (goalloop.Worker, error) {
 		cache := filepath.Join(filepath.Dir(dir), "cache")
 		writable := []string{dir, cache}
 		if slices.Equal(policy.ReadOnly, []string{dir}) {
@@ -165,6 +165,10 @@ func TestReviewedTreeExport(t *testing.T) {
 		reply(write(".gitignore", "*.tmp\n"), write("new.tmp", "ignored"), write("large", "excluded"), write("patch", long),
 			write(".gitattributes", "*.raw text eol=lf\n"), write("bytes.raw", "a\r\nb\r\n"),
 			write(".git/config", "invalid git config"), report("done", "private interpretation")),
+	}
+	reviewer := &script{}
+	o.Reviewer = reviewer
+	reviewer.turns = []codex.Response{
 		reply(tool("read", map[string]string{"path": "base"}), write("forbidden", "x"),
 			tool("edit", map[string]string{"path": "base", "old": "base", "new": "bad"}),
 			tool("shell", map[string]string{"command": "findstr base base"})),
@@ -187,7 +191,10 @@ func TestReviewedTreeExport(t *testing.T) {
 		t.Fatalf("inherited Git trace: %v", err)
 	}
 	checkExportedTree(t, g.Repo, res, parent, long)
-	checkReviewRequests(t, p.requests, g.Goal, long)
+	if len(p.requests) != 1 || len(reviewer.requests) != 2 {
+		t.Fatalf("implementer/reviewer requests %d/%d", len(p.requests), len(reviewer.requests))
+	}
+	checkReviewRequests(t, slices.Concat(p.requests, reviewer.requests), g.Goal, long)
 	if !strings.Contains(progress.String(), "wheel 1: pass") || evidence(t, res.Dir, "result.json")["commit"] != res.Commit {
 		t.Fatal("missing progress or result")
 	}
@@ -237,7 +244,7 @@ func checkExportedTree(t *testing.T, repo string, res goalloop.Result, parent, l
 func checkReviewRequests(t *testing.T, requests []codex.Request, goal, long string) {
 	t.Helper()
 	first, review := requests[0], requests[1]
-	if first.Model != "gpt-6.2-astra" || first.Effort != "high" || !strings.Contains(messages(first), "# AGENTS.md\nsource A\n# CLAUDE.md\nsource C\n# Goal\n"+goal) {
+	if !strings.Contains(messages(first), "# AGENTS.md\nsource A\n# CLAUDE.md\nsource C\n# Goal\n"+goal) {
 		t.Fatalf("implementer input %+v", first)
 	}
 	prompt := messages(review)
@@ -292,7 +299,6 @@ func TestWheelDecisions(t *testing.T) {
 			if tc.command != "" {
 				g.Checks = []string{tc.command}
 			}
-			o.Model, o.Effort = "fixture", "low"
 			p.turns = tc.responses
 			res, err := goalloop.Run(t.Context(), g, o)
 			if (err == nil) != (tc.reason == "passed") || res.Reason != tc.reason || res.Wheel != tc.endWheel || len(p.turns) != 0 {
@@ -328,11 +334,6 @@ func checkWheelRequests(t *testing.T, requests []codex.Request, nextInput string
 		}
 		if !found {
 			t.Fatal("missing next session evidence", nextInput)
-		}
-	}
-	for _, req := range requests {
-		if req.Model != "fixture" || req.Effort != "low" {
-			t.Fatal("model/effort override")
 		}
 	}
 }

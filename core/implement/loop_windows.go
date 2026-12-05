@@ -21,7 +21,6 @@ type Provider interface {
 type Session struct {
 	Provider                          Provider
 	Executor                          Executor
-	Model, Effort                     string
 	Contract                          string // Empty uses the embedded Theora contract.
 	AgentsMD, ClaudeMD, Goal, Handoff string
 
@@ -120,8 +119,7 @@ func Run(ctx context.Context, s Session) (Result, error) {
 
 func (s Session) initialRequest() codex.Request {
 	req := codex.Request{
-		Model: s.Model, Effort: s.Effort, RunID: rand.Text(),
-		CLI:          &codex.CLIContext{NoNativeTools: true},
+		RunID:        rand.Text(),
 		Instructions: cmp.Or(s.Contract, defaultContract), Tools: toolSpecs(),
 	}
 	for _, doc := range []struct{ name, text string }{

@@ -45,7 +45,7 @@ type geminiChunk struct {
 
 // Gemini has no [DONE] frame: clean EOF after a finish reason completes the stream.
 // Continue reading after that reason so a later usageMetadata frame is not lost.
-func decodeGemini(r io.Reader, observer StreamObserver) (Response, error) {
+func decodeGemini(r io.Reader) (Response, error) {
 	result := Response{}
 	var text strings.Builder
 	var calls []Item
@@ -64,7 +64,7 @@ func decodeGemini(r io.Reader, observer StreamObserver) (Response, error) {
 		}
 		geminiMetadata(&result, chunk)
 		if len(chunk.Candidates) > 0 {
-			err = geminiParts(observer, chunk.Candidates[0].Content.Parts, &text, &calls)
+			err = geminiParts(chunk.Candidates[0].Content.Parts, &text, &calls)
 		}
 		if err != nil || chunk.Error != nil || chunk.Feedback.Block != "" {
 			break
@@ -127,18 +127,10 @@ func geminiMetadata(result *Response, chunk geminiChunk) {
 	}
 }
 
-func geminiParts(observer StreamObserver, parts []geminiPart, text *strings.Builder, calls *[]Item) error {
+func geminiParts(parts []geminiPart, text *strings.Builder, calls *[]Item) error {
 	for _, part := range parts {
-		if part.Text != "" {
-			event := StreamEvent{Op: "append", Kind: "text", Item: 1, Text: part.Text}
-			if part.Thought {
-				event.Kind, event.Item = "summary", 0
-			} else {
-				text.WriteString(part.Text)
-			}
-			if err := observe(observer, event); err != nil {
-				return err
-			}
+		if !part.Thought {
+			text.WriteString(part.Text)
 		}
 		if part.Call == nil {
 			continue
@@ -151,21 +143,11 @@ func geminiParts(observer StreamObserver, parts []geminiPart, text *strings.Buil
 		if call.Arguments == "" {
 			call.Arguments = "{}"
 		}
-		index := 0
-		for _, item := range *calls {
-			if item.Kind == "function_call" {
-				index++
-			}
-		}
 		if part.Signature != "" {
 			raw, _ := json.Marshal(geminiSignature{Type: "reasoning", Signature: part.Signature, CallID: call.CallID})
 			*calls = append(*calls, Item{Kind: "reasoning", Raw: raw})
 		}
 		*calls = append(*calls, call)
-		if err := observe(observer, StreamEvent{Op: "append", Kind: "arguments", Item: 2 + index,
-			ItemID: call.CallID, CallID: call.CallID, Name: call.Name, Text: call.Arguments}); err != nil {
-			return err
-		}
 	}
 	return nil
 }

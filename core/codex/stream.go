@@ -92,3 +92,19 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 	result.ErrorCode = event.Response.Error.Code
 	return true, nil
 }
+
+func decodeResponses(r io.Reader) (Response, error) {
+	var result Response
+	err := Frames(r, func(name, data string) (bool, error) { return applyEvent(&result, name, data) })
+	return result, err
+}
+
+func eventName(name, data string) string {
+	if name == "" {
+		var envelope struct{ Type string }
+		if json.Unmarshal([]byte(data), &envelope) == nil {
+			return envelope.Type
+		}
+	}
+	return name
+}

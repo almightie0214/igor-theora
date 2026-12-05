@@ -19,7 +19,8 @@ func (c *idleConn) Read(p []byte) (int, error) {
 	return c.Conn.Read(p)
 }
 
-func newHTTPClient(idle time.Duration) *http.Client {
+// NewHTTPClient disables redirects and limits idle time between stream reads.
+func NewHTTPClient(idle time.Duration) *http.Client {
 	dialer := &net.Dialer{Timeout: 60 * time.Second, KeepAlive: 30 * time.Second}
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 60 * time.Second,
