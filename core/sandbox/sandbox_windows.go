@@ -101,8 +101,10 @@ func Start(ctx context.Context, executable, dir string, policy Policy) (*Worker,
 		return nil, err
 	}
 	defer os.Remove(settings.Name())
+	// The worker usually lives under the user's home, which the sandbox account
+	// cannot read. Grant read on that one file only, never its directory.
 	settingsErr := json.NewEncoder(settings).Encode(map[string]any{
-		"filesystem": map[string][]string{"allowWrite": append([]string{}, policy.AllowWrite...), "denyRead": append([]string{}, policy.DenyRead...), "allowRead": {}, "denyWrite": {}},
+		"filesystem": map[string][]string{"allowWrite": append([]string{}, policy.AllowWrite...), "denyRead": append([]string{}, policy.DenyRead...), "allowRead": {executable}, "denyWrite": {}},
 		"network":    map[string][]string{"allowedDomains": append([]string{}, policy.AllowedDomains...), "deniedDomains": {}},
 	})
 	if err := errors.Join(settingsErr, settings.Close()); err != nil {
@@ -218,14 +220,12 @@ func (w *Worker) Edit(path, old, replacement string) error {
 
 func (w *Worker) Close() error {
 	w.closeOnce.Do(func() {
-		w.input.Close() // EOF lets srt unwind its ACL session normally
+		// EOF lets srt unwind its ACL session normally. Killing it early can
+		// leave grants behind, so wait however long that takes; the caller's
+		// context still bounds it.
+		w.input.Close()
 		w.stdout.Close()
-		select {
-		case <-w.done:
-		case <-time.After(3 * time.Second):
-			w.cancel()
-			<-w.done
-		}
+		<-w.done
 		w.cancel()
 	})
 	return w.err
