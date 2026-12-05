@@ -1,0 +1,208 @@
+// Package goalloop runs one Goal in a private working copy.
+package goalloop
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/implement"
+	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/snapshot"
+)
+
+const DefaultModel = "gpt-6.2-astra"
+const DefaultEffort = "high"
+
+type Goal struct {
+	ID, Repo, Base, Goal     string
+	Checks, Network, Exclude []string
+	Wheels                   int
+}
+
+// Load resolves relative repository paths against the human-authored Goal file.
+func Load(path string) (Goal, error) {
+	var g Goal
+	f, err := os.Open(path)
+	if err != nil {
+		return g, err
+	}
+	defer f.Close()
+	d := json.NewDecoder(f)
+	d.DisallowUnknownFields()
+	if err := d.Decode(&g); err != nil {
+		return g, err
+	}
+	if err := d.Decode(new(any)); err != io.EOF {
+		return g, errors.New("expected one Goal JSON object")
+	}
+	if err := g.validate(); err != nil {
+		return g, err
+	}
+	if !filepath.IsAbs(g.Repo) {
+		g.Repo = filepath.Join(filepath.Dir(path), g.Repo)
+	}
+	g.Repo, err = filepath.Abs(g.Repo)
+	return g, err
+}
+
+var goalID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+
+func (g Goal) validate() error {
+	if !goalID.MatchString(g.ID) || strings.TrimSpace(g.Repo) == "" || strings.TrimSpace(g.Base) == "" || strings.TrimSpace(g.Goal) == "" || g.Wheels < 1 {
+		return errors.New("Goal requires an alphanumeric id (hyphen and underscore allowed), repo, base, goal and positive wheels")
+	}
+	for _, cmd := range g.Checks {
+		if strings.TrimSpace(cmd) == "" {
+			return errors.New("empty check command")
+		}
+	}
+	return nil
+}
+
+type Options struct {
+	Home, WorkerExe, Model, Effort string
+	Provider                       implement.Provider
+	Progress                       io.Writer
+	StartWorker                    func(context.Context, string, string, sandbox.Policy) (Worker, error)
+}
+
+type Result struct {
+	Dir    string `json:"dir"`
+	Wheel  int    `json:"wheel"`
+	Reason string `json:"reason"`
+	Detail string `json:"detail,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Commit string `json:"commit,omitempty"`
+}
+
+type run struct {
+	goal                  Goal
+	opts                  Options
+	dir, work, cache      string
+	git                   localGit
+	store                 *snapshot.Repo
+	parent, base, current string
+	agents, claude        string
+	wheel                 int
+	events                *json.Encoder
+	logErr                error
+}
+
+func jsonFile(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return fileio.WriteFile(path, append(data, '\n'), 0600)
+}
+
+func (r *run) event(kind string, data any) error {
+	if r.logErr == nil {
+		r.logErr = r.events.Encode(map[string]any{"time": time.Now().UTC(), "wheel": r.wheel, "event": kind, "data": data})
+	}
+	return r.logErr
+}
+
+// Run returns a non-nil error for every human stop as well as operational
+// failures. Once a run directory exists its path is returned even on failure.
+func Run(ctx context.Context, goal Goal, opts Options) (result Result, err error) {
+	if err := goal.validate(); err != nil {
+		return result, err
+	}
+	if opts.Provider == nil || !filepath.IsAbs(opts.Home) {
+		return result, errors.New("provider and absolute Theora home are required")
+	}
+	goal.Repo, err = filepath.Abs(goal.Repo)
+	if err != nil {
+		return result, err
+	}
+	opts.Model, opts.Effort = cmp.Or(opts.Model, DefaultModel), cmp.Or(opts.Effort, DefaultEffort)
+	if opts.Progress == nil {
+		opts.Progress = io.Discard
+	}
+	if opts.StartWorker == nil {
+		opts.StartWorker = func(ctx context.Context, exe, dir string, p sandbox.Policy) (Worker, error) {
+			return sandbox.Start(ctx, exe, dir, p)
+		}
+	}
+	runs := filepath.Join(opts.Home, "runs")
+	if err := os.MkdirAll(runs, 0700); err != nil {
+		return result, err
+	}
+	dir := filepath.Join(runs, goal.ID+"-"+time.Now().UTC().Format("20060102T150405.000000000Z"))
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return result, err
+	}
+	r := run{goal: goal, opts: opts, dir: dir, work: filepath.Join(dir, "work"), cache: filepath.Join(dir, "cache")}
+	result.Dir = dir
+	defer func() {
+		result.Wheel = r.wheel
+		if err != nil {
+			result.Reason = cmp.Or(result.Reason, "error")
+			result.Detail = err.Error()
+		}
+		err = errors.Join(err, jsonFile(filepath.Join(dir, "result.json"), result))
+		fmt.Fprintf(opts.Progress, "%s (%s)\n", result.Reason, dir)
+	}()
+	f, err := os.OpenFile(filepath.Join(dir, "events.jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return result, err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	r.events = json.NewEncoder(f)
+	if err := os.Mkdir(r.cache, 0700); err != nil {
+		return result, err
+	}
+	if err := r.prepare(ctx); err != nil {
+		return result, err
+	}
+	var last handoff
+	for r.wheel = 1; ; r.wheel++ {
+		fmt.Fprintf(opts.Progress, "wheel %d/%d\n", r.wheel, goal.Wheels)
+		if err := r.event("wheel_start", r.current); err != nil {
+			return result, err
+		}
+		h, err := r.turn(ctx, last)
+		if err != nil {
+			h.Decision, h.Detail = "error", err.Error()
+			if ctx.Err() != nil {
+				h.Decision = "canceled"
+			}
+		} else if h.Decision == "retry" && r.wheel == goal.Wheels {
+			h.Decision, h.Detail = "wheel_limit", fmt.Sprintf("wheel limit reached (%d)", goal.Wheels)
+		}
+		if saveErr := r.saveHandoff(h, ""); saveErr != nil {
+			return result, errors.Join(err, saveErr)
+		}
+		if logErr := r.event("wheel_verdict", h); logErr != nil {
+			return result, errors.Join(err, logErr)
+		}
+		fmt.Fprintf(opts.Progress, "wheel %d: %s\n", r.wheel, h.Decision)
+		switch {
+		case err != nil:
+			result.Reason = h.Decision
+			return result, err
+		case h.Decision == "pass":
+			oid, err := r.export(ctx)
+			if err != nil {
+				return result, err
+			}
+			result.Reason, result.Branch, result.Commit = "passed", "theora/"+goal.ID, oid
+			return result, nil
+		case h.Decision != "retry":
+			result.Reason = h.Decision
+			return result, errors.New(cmp.Or(h.Detail, h.Interpretation, h.Decision))
+		}
+		last = h
+	}
+}
