@@ -1,0 +1,388 @@
+package implement_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/implement"
+	"github.com/almightie0214/igor-theora/core/sandbox"
+)
+
+type provider struct {
+	replies   []codex.Response
+	requests  []codex.Request
+	lastErr   error
+	onRequest func(context.Context)
+}
+
+func (p *provider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+	p.requests = append(p.requests, req)
+	if p.onRequest != nil {
+		p.onRequest(ctx)
+	}
+	if len(p.replies) == 0 {
+		return codex.Response{}, errors.New("unexpected additional request")
+	}
+	r := p.replies[0]
+	p.replies = p.replies[1:]
+	if len(p.replies) == 0 {
+		return r, p.lastErr
+	}
+	return r, nil
+}
+
+type worker struct {
+	calls       []string
+	dir         string
+	env         map[string]string
+	timeout     time.Duration
+	shellResult sandbox.Result
+	shellErr    error
+	editErr     error
+}
+
+func (w *worker) Run(command, dir string, env map[string]string, timeout time.Duration) (sandbox.Result, error) {
+	w.calls = append(w.calls, "shell "+command)
+	w.dir, w.env, w.timeout = dir, env, timeout
+	return w.shellResult, w.shellErr
+}
+
+func (w *worker) ReadFile(path string) ([]byte, error) {
+	w.calls = append(w.calls, "read "+path)
+	return []byte("원문\n"), nil
+}
+
+func (w *worker) WriteFile(path string, content []byte) error {
+	w.calls = append(w.calls, fmt.Sprintf("write %s %q", path, content))
+	return nil
+}
+
+func (w *worker) Edit(path, old, replacement string) error {
+	w.calls = append(w.calls, fmt.Sprintf("edit %s %q %q", path, old, replacement))
+	return w.editErr
+}
+
+func call(id, name, args string) codex.Item {
+	return codex.Item{Kind: "function_call", CallID: id, Name: name, Arguments: args}
+}
+
+func reply(items ...codex.Item) codex.Response {
+	return codex.Response{Status: "completed", Items: items}
+}
+
+func report(status string) codex.Item {
+	return call("end", "report", fmt.Sprintf(`{"status":%q,"summary":"해석"}`, status))
+}
+
+func outputs(req codex.Request) map[string]string {
+	byID := map[string]string{}
+	for _, item := range req.Items {
+		if item.Kind == "function_call_output" {
+			byID[item.CallID] = item.Output
+		}
+	}
+	return byID
+}
+
+func TestSession(t *testing.T) {
+	reasoning := codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","id":"r"}`)}
+	first := reply(reasoning, call("1", "shell", `{"command":"go test","dir":"src","env":{"LANG":"ko"},"timeout_seconds":7}`),
+		call("2", "read", `{"path":"a"}`), call("3", "write", `{"path":"b","content":"원문\n"}`),
+		call("4", "edit", `{"path":"b","old":"원문","new":""}`))
+	second := reply(report("done"), call("late", "write", `{"path":"b","content":"too late"}`))
+	first.Tried = []codex.Tried{{Usage: codex.Usage{Input: 4, Known: codex.UsageKnown{Input: true}}}}
+	first.Usage = codex.Usage{Input: 7, Output: 3, CachedInput: 2, Known: codex.UsageKnown{Input: true, Output: true}}
+	second.Usage = codex.Usage{Input: 9, Output: 1, CacheWrite5m: 2, CacheWrite1h: 3, Known: codex.UsageKnown{Input: true}}
+	p := &provider{replies: []codex.Response{first, second}}
+	w := &worker{shellResult: sandbox.Result{Stdout: []byte("out"), Stderr: []byte("err"), ExitCode: 9}}
+	var order []string
+	var requests []codex.Request
+	var responses []codex.Response
+	s := implement.Session{
+		Provider: p, Executor: w, Model: "model", Effort: "high", Contract: "세션 계약", AgentsMD: "rules A\n", ClaudeMD: "rules C\n", Goal: "goal\n", Handoff: "지난 바퀴\n",
+		Record: func(e implement.Event) {
+			switch {
+			case e.Request != nil:
+				order = append(order, "request")
+				requests = append(requests, *e.Request)
+			case e.Response != nil:
+				order = append(order, "response")
+				responses = append(responses, *e.Response)
+			case e.Item != nil:
+				order = append(order, e.Item.Kind+" "+e.Item.CallID)
+			default:
+				t.Fatal("empty record")
+			}
+		},
+		AfterTool: func(c, out codex.Item) error {
+			if c.CallID != out.CallID || out.Output == "" {
+				t.Fatalf("callback pair %+v %+v", c, out)
+			}
+			order = append(order, "snapshot "+c.CallID)
+			return nil
+		},
+	}
+	result, err := implement.Run(t.Context(), s)
+	if err != nil || result.Reason != implement.Reported || result.Report == nil || *result.Report != (implement.Report{Status: "done", Summary: "해석"}) {
+		t.Fatalf("result %+v, report %v, err %v", result, result.Report, err)
+	}
+	wantUsage := codex.Usage{Input: 20, Output: 4, CachedInput: 2, CacheWrite5m: 2, CacheWrite1h: 3, Known: codex.UsageKnown{Input: true}}
+	if result.Usage != wantUsage {
+		t.Fatalf("usage %+v, want %+v", result.Usage, wantUsage)
+	}
+	if len(p.requests) != 2 || !reflect.DeepEqual(requests, p.requests) || !reflect.DeepEqual(responses, []codex.Response{first, second}) {
+		t.Fatal("requests or response records differ")
+	}
+	req := requests[0]
+	if req.Model != s.Model || req.Effort != s.Effort || req.Instructions != s.Contract || req.CLI == nil || !req.CLI.NoNativeTools {
+		t.Fatalf("request settings %+v", req)
+	}
+	for i, want := range []string{"# AGENTS.md\n" + s.AgentsMD, "# CLAUDE.md\n" + s.ClaudeMD, "# Goal\n" + s.Goal, "# Handoff\n" + s.Handoff} {
+		if len(req.Items) != 4 || req.Items[i].Role != "user" || req.Items[i].Text != want {
+			t.Fatalf("prompt items %+v", req.Items)
+		}
+	}
+	var names []string
+	for _, tool := range req.Tools {
+		names = append(names, tool.Name)
+		if !json.Valid(tool.Parameters) {
+			t.Fatalf("invalid %s schema", tool.Name)
+		}
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"edit", "read", "report", "shell", "write"}) {
+		t.Fatalf("tools %v", names)
+	}
+	if !reflect.DeepEqual(requests[1].Items[4:9], first.Items) {
+		t.Fatal("assistant items lost between turns")
+	}
+	wantOut := map[string]string{"1": "exit_code=9\nstdout:\nout\nstderr:\nerr", "2": "원문\n", "3": "ok", "4": "ok"}
+	if got := outputs(requests[1]); !maps.Equal(got, wantOut) {
+		t.Fatalf("tool outputs %v", got)
+	}
+	wantCalls := []string{"shell go test", "read a", `write b "원문\n"`, `edit b "원문" ""`}
+	if !slices.Equal(w.calls, wantCalls) || w.dir != "src" || !maps.Equal(w.env, map[string]string{"LANG": "ko"}) || w.timeout != 7*time.Second {
+		t.Fatalf("worker %+v", w)
+	}
+	wantOrder := []string{"request", "response"}
+	for _, id := range []string{"1", "2", "3", "4", "end"} {
+		if id == "end" {
+			wantOrder = append(wantOrder, "request", "response")
+		}
+		wantOrder = append(wantOrder, "function_call "+id, "function_call_output "+id, "snapshot "+id)
+	}
+	if !slices.Equal(order, wantOrder) {
+		t.Fatalf("event order %v", order)
+	}
+}
+
+func TestTruncatedCallCanBeRetried(t *testing.T) {
+	write := call("first", "write", `{"path":"a","content":"x"}`)
+	incomplete := reply(write)
+	incomplete.Status = "incomplete"
+	write.CallID = "retry"
+	p := &provider{replies: []codex.Response{incomplete, reply(write), reply(report("done"))}}
+	w := &worker{}
+	result, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: w})
+	if err != nil || result.Reason != implement.Reported || !slices.Equal(w.calls, []string{`write a "x"`}) {
+		t.Fatalf("result %+v, err %v, worker %v", result, err, w.calls)
+	}
+	if out := outputs(p.requests[1])["first"]; !strings.Contains(out, "truncated") {
+		t.Fatalf("missing retry diagnostic: %q", out)
+	}
+}
+
+func TestToolErrorsReturnToModel(t *testing.T) {
+	editErr := errors.New(`edit "a": expected exactly one occurrence`)
+	bad := []codex.Item{
+		call("unknown", "other", "{}"), call("broken", "shell", "{"), call("trailing", "write", `{"path":"a","content":"ok"}{}`),
+		call("missing", "write", `{"path":"a"}`), call("null", "edit", `{"path":"a","old":"x","new":null}`),
+		call("extra", "read", `{"path":"a","offset":1}`), call("badEnv", "shell", `{"command":"dir","env":{"X":null}}`),
+		call("overflow", "shell", `{"command":"dir","timeout_seconds":99999999999}`),
+		call("badStatus", "report", `{"status":"maybe","summary":"x"}`), call("blank", "report", `{"status":"done","summary":" "}`),
+		call("worker", "edit", `{"path":"a","old":"x","new":"y"}`),
+	}
+	p := &provider{replies: []codex.Response{reply(bad...), reply(report("question"))}}
+	w := &worker{editErr: editErr}
+	var after []string
+	result, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: w, AfterTool: func(c, out codex.Item) error {
+		after = append(after, out.CallID)
+		return nil
+	}})
+	if err != nil || result.Report == nil || result.Report.Status != "question" {
+		t.Fatalf("report %v, err %v", result.Report, err)
+	}
+	got := outputs(p.requests[1])
+	for i, c := range bad {
+		if !strings.HasPrefix(got[c.CallID], "error: ") || len(after) != len(bad)+1 || after[i] != c.CallID {
+			t.Fatalf("call %s: %q, after %v", c.CallID, got[c.CallID], after)
+		}
+	}
+	if !strings.Contains(got["worker"], editErr.Error()) || !slices.Equal(w.calls, []string{`edit a "x" "y"`}) {
+		t.Fatalf("worker %+v, output %q", w, got["worker"])
+	}
+}
+
+func TestShellExcerpt(t *testing.T) {
+	stream := func(prefix string) []byte {
+		return []byte(prefix + "START" + strings.Repeat("가", 2000) + "HIDDEN" + strings.Repeat("나", 2000) + prefix + "END")
+	}
+	w := &worker{shellResult: sandbox.Result{Stdout: stream("out"), Stderr: stream("err"), ExitCode: -1}, shellErr: errors.New("command interrupted")}
+	p := &provider{replies: []codex.Response{reply(call("s", "shell", `{"command":"cmd"}`)), reply(report("blocked"))}}
+	result, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: w})
+	if err != nil || result.Report == nil || result.Report.Status != "blocked" {
+		t.Fatalf("result %+v, err %v", result, err)
+	}
+	out := outputs(p.requests[1])["s"]
+	for _, part := range []string{"outSTART", "outEND", "errSTART", "errEND", "truncated", "exit_code=-1", w.shellErr.Error()} {
+		if !strings.Contains(out, part) {
+			t.Fatalf("missing %q", part)
+		}
+	}
+	if strings.Contains(out, "HIDDEN") || !utf8.ValidString(out) || len(out) >= len(w.shellResult.Stdout)+len(w.shellResult.Stderr) || w.timeout != 0 {
+		t.Fatal("invalid shell excerpt or default timeout")
+	}
+}
+
+func TestNoProgressCountsConsecutiveReplies(t *testing.T) {
+	msg := reply(codex.Item{Kind: "message", Role: "assistant", Text: "진행 중"})
+	read := reply(call("r", "read", `{"path":"a"}`))
+	p := &provider{replies: []codex.Response{msg, msg, read, msg, msg, msg}}
+	result, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: &worker{}})
+	if err != nil || result.Reason != implement.NoProgress || result.Report != nil || len(p.requests) != 6 {
+		t.Fatalf("result %+v, requests %d, err %v", result, len(p.requests), err)
+	}
+	contract := p.requests[0].Instructions
+	for _, term := range []string{"샌드박스", "계획", "탐색", "구현", "테스트", "AGENTS.md", "CLAUDE.md", "공개 인터페이스", "report", "done", "blocked", "question", "하네스"} {
+		if !strings.Contains(contract, term) {
+			t.Fatalf("default contract lacks %q", term)
+		}
+	}
+}
+
+func TestProviderFailure(t *testing.T) {
+	other := errors.New("provider unavailable")
+	for _, tc := range []struct {
+		name     string
+		response codex.Response
+		err      error
+		reason   implement.Reason
+	}{
+		{"overflow", reply(), fmt.Errorf("request: %w", codex.ErrContextOverflow), implement.ContextFull},
+		{"window", reply(), &codex.ErrWindowTooSmall{ContextTokens: 1024}, implement.ContextFull},
+		{"stream", codex.Response{Status: "failed", ErrorCode: "context_length_exceeded"}, nil, implement.ContextFull},
+		{"ordinary", reply(), other, implement.Failed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.response.Usage.Input = 8
+			p := &provider{replies: []codex.Response{tc.response}, lastErr: tc.err}
+			result, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: &worker{}})
+			var wantErr error
+			if tc.reason == implement.Failed {
+				wantErr = other
+			}
+			if result.Reason != tc.reason || result.Report != nil || result.Usage.Input != 8 || len(p.requests) != 1 || !errors.Is(err, wantErr) {
+				t.Fatalf("result %+v, err %v", result, err)
+			}
+		})
+	}
+}
+
+func TestProductiveSessionKeepsCallerDeadline(t *testing.T) {
+	ctx := t.Context()
+	p := &provider{onRequest: func(sent context.Context) {
+		want, hasDeadline := ctx.Deadline()
+		if got, ok := sent.Deadline(); ok != hasDeadline || !got.Equal(want) {
+			t.Fatalf("provider deadline %v, want %v", got, want)
+		}
+	}}
+	for i := range 128 {
+		p.replies = append(p.replies, reply(call(fmt.Sprint(i), "read", `{"path":"a"}`)))
+	}
+	p.replies = append(p.replies, reply(report("done")))
+	w := &worker{}
+	result, err := implement.Run(ctx, implement.Session{Provider: p, Executor: w})
+	if err != nil || result.Reason != implement.Reported || len(w.calls) != 128 {
+		t.Fatalf("result %+v, err %v, reads %d", result, err, len(w.calls))
+	}
+}
+
+func TestCancellationDuringRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	p := &provider{
+		replies: []codex.Response{reply(call("w", "write", `{"path":"a","content":"late"}`))},
+		onRequest: func(sent context.Context) {
+			cancel()
+			if !errors.Is(sent.Err(), context.Canceled) {
+				t.Fatal("provider did not receive caller cancellation")
+			}
+		},
+	}
+	w := &worker{}
+	result, err := implement.Run(ctx, implement.Session{Provider: p, Executor: w})
+	if !errors.Is(err, context.Canceled) || result.Reason != implement.Canceled || len(w.calls) != 0 {
+		t.Fatalf("result %+v, err %v, worker %v", result, err, w.calls)
+	}
+}
+
+func TestUsageWhenOnlyFailedAttemptsAreReported(t *testing.T) {
+	usage := codex.Usage{Output: 9, Known: codex.UsageKnown{Output: true}}
+	p := &provider{replies: []codex.Response{{Tried: []codex.Tried{{Usage: usage}}}}, lastErr: codex.ErrContextOverflow}
+	result, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: &worker{}})
+	if err != nil || result.Reason != implement.ContextFull || result.Usage != usage {
+		t.Fatalf("result %+v, err %v", result, err)
+	}
+}
+
+func TestStopBetweenCalls(t *testing.T) {
+	snapshotErr := errors.New("snapshot failed")
+	read := call("r", "read", `{"path":"a"}`)
+	for _, tc := range []struct {
+		name          string
+		first         codex.Item
+		reason        implement.Reason
+		wantErr       error
+		wantSnapshots int
+	}{
+		{"canceled before request", read, implement.Canceled, context.Canceled, 0},
+		{"canceled after tool", read, implement.Canceled, context.Canceled, 1},
+		{"snapshot error", read, implement.Failed, snapshotErr, 1},
+		{"snapshot error on report", report("done"), implement.Failed, snapshotErr, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			p := &provider{replies: []codex.Response{reply(tc.first, call("w", "write", `{"path":"b","content":"late"}`))}}
+			w := &worker{}
+			if tc.wantSnapshots == 0 {
+				cancel()
+			}
+			count := 0
+			result, err := implement.Run(ctx, implement.Session{Provider: p, Executor: w, AfterTool: func(_, _ codex.Item) error {
+				count++
+				if tc.reason == implement.Canceled {
+					cancel()
+					return nil
+				}
+				return snapshotErr
+			}})
+			if !errors.Is(err, tc.wantErr) || result.Reason != tc.reason || result.Report != nil {
+				t.Fatalf("result %+v, err %v", result, err)
+			}
+			if len(p.requests) != tc.wantSnapshots || count != tc.wantSnapshots || slices.Contains(w.calls, `write b "late"`) {
+				t.Fatalf("result %+v, err %v, requests %d, snapshots %d, worker %v", result, err, len(p.requests), count, w.calls)
+			}
+		})
+	}
+}
