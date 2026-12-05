@@ -30,6 +30,28 @@ type Repo struct {
 // Open creates or reopens a private store. Exclusions name files or subtrees
 // relative to the work directory. A .git entry is protected at every depth.
 func Open(ctx context.Context, workDir, gitDir string, excludes []string) (*Repo, error) {
+	r, err := resolveRepo(workDir, gitDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range excludes {
+		name = filepath.Clean(name)
+		if !filepath.IsLocal(name) || name == "." {
+			return nil, fmt.Errorf("invalid exclusion %q", name)
+		}
+		r.excludes[pathKey(filepath.ToSlash(name))] = true
+	}
+	r.git, err = gitops.Executable()
+	if err != nil {
+		return nil, err
+	}
+	if err := r.initStore(ctx); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func resolveRepo(workDir, gitDir string) (*Repo, error) {
 	work, err := gitops.PhysicalPath(workDir)
 	if err != nil {
 		return nil, err
@@ -55,32 +77,25 @@ func Open(ctx context.Context, workDir, gitDir string, excludes []string) (*Repo
 			return nil, errors.New("work directory and Git directory must be disjoint")
 		}
 	}
-	r := &Repo{work: work, dir: dir, excludes: make(map[string]bool)}
-	for _, name := range excludes {
-		name = filepath.Clean(name)
-		if !filepath.IsLocal(name) || name == "." {
-			return nil, fmt.Errorf("invalid exclusion %q", name)
-		}
-		r.excludes[pathKey(filepath.ToSlash(name))] = true
-	}
-	r.git, err = gitops.Executable()
-	if err != nil {
-		return nil, err
-	}
+	return &Repo{work: work, dir: dir, excludes: make(map[string]bool)}, nil
+}
+
+func (r *Repo) initStore(ctx context.Context) error {
+	dir := r.dir
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, err
+		return err
 	}
 	config := filepath.Join(dir, "snapshot-empty-config")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(entries) == 0 {
 		if err := os.WriteFile(config, nil, 0600); err != nil {
-			return nil, err
+			return err
 		}
 	} else if info, err := os.Lstat(config); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
-		return nil, errors.New("Git directory is not a harness snapshot store")
+		return errors.New("Git directory is not a harness snapshot store")
 	}
 	// Allowlist the host environment. In particular no inherited GIT_* setting
 	// (including command-line config, alternates, templates or tracing) survives.
@@ -96,12 +111,12 @@ func Open(ctx context.Context, workDir, gitDir string, excludes []string) (*Repo
 	if _, err := os.Stat(filepath.Join(dir, "HEAD")); errors.Is(err, os.ErrNotExist) {
 		_, err = r.output(ctx, "init", "--bare", "--template=", "--object-format=sha1", "--initial-branch=snapshots")
 		if err != nil {
-			return nil, err
+			return err
 		}
 	} else if err != nil {
-		return nil, err
+		return err
 	}
-	return r, nil
+	return nil
 }
 
 // Resolve the existing prefix before creating anything below it.

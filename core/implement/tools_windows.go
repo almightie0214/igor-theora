@@ -82,34 +82,41 @@ func (t tool) parse(input string) (arguments, error) {
 		if !slices.Contains(t.required, key) && !slices.Contains(t.optional, key) {
 			return a, fmt.Errorf("unknown argument %q", key)
 		}
-		switch key {
-		case "env":
-			var env map[string]*string
-			if err := json.Unmarshal(value, &env); err != nil || env == nil {
-				return a, errors.New("env must be an object with string values")
-			}
-			a.env = make(map[string]string, len(env))
-			for name, val := range env {
-				if val == nil {
-					return a, fmt.Errorf("env[%q] must be a string", name)
-				}
-				a.env[name] = *val
-			}
-		case "timeout_seconds":
-			var seconds *int64
-			if err := json.Unmarshal(value, &seconds); err != nil || seconds == nil || *seconds < 0 || *seconds > maxTimeoutSeconds {
-				return a, fmt.Errorf("timeout_seconds must be an integer from 0 to %d", maxTimeoutSeconds)
-			}
-			a.timeout = time.Duration(*seconds) * time.Second
-		default:
-			var text *string
-			if err := json.Unmarshal(value, &text); err != nil || text == nil {
-				return a, fmt.Errorf("%s must be a string", key)
-			}
-			a.text[key] = *text
+		if err := a.set(key, value); err != nil {
+			return a, err
 		}
 	}
 	return a, nil
+}
+
+func (a *arguments) set(key string, value json.RawMessage) error {
+	switch key {
+	case "env":
+		var env map[string]*string
+		if err := json.Unmarshal(value, &env); err != nil || env == nil {
+			return errors.New("env must be an object with string values")
+		}
+		a.env = make(map[string]string, len(env))
+		for name, val := range env {
+			if val == nil {
+				return fmt.Errorf("env[%q] must be a string", name)
+			}
+			a.env[name] = *val
+		}
+	case "timeout_seconds":
+		var seconds *int64
+		if err := json.Unmarshal(value, &seconds); err != nil || seconds == nil || *seconds < 0 || *seconds > maxTimeoutSeconds {
+			return fmt.Errorf("timeout_seconds must be an integer from 0 to %d", maxTimeoutSeconds)
+		}
+		a.timeout = time.Duration(*seconds) * time.Second
+	default:
+		var text *string
+		if err := json.Unmarshal(value, &text); err != nil || text == nil {
+			return fmt.Errorf("%s must be a string", key)
+		}
+		a.text[key] = *text
+	}
+	return nil
 }
 
 func execute(e Executor, call codex.Item) (string, *Report) {

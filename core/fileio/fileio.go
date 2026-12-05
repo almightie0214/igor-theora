@@ -29,17 +29,6 @@ func WriteFile(path string, data []byte, mode os.FileMode) error {
 	return writeFile(path, data, mode, Rename)
 }
 
-// PublishFile links complete contents to a new name. An existing name is left intact.
-func PublishFile(path string, data []byte, mode os.FileMode) error {
-	return writeFile(path, data, mode, func(oldpath, newpath string) error {
-		err := retry(func() error { return os.Link(oldpath, newpath) }, time.Sleep, transientError)
-		if errors.Is(err, os.ErrExist) {
-			return nil
-		}
-		return err
-	})
-}
-
 func writeFile(path string, data []byte, mode os.FileMode, publish func(string, string) error) (err error) {
 	f, err := os.CreateTemp(filepath.Dir(path), ".fileio-*")
 	if err != nil {

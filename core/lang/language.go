@@ -52,18 +52,3 @@ func Current() string {
 	}
 	return Read(home)
 }
-
-func Save(home, code string) error {
-	if !valid(tables, code) {
-		return fmt.Errorf("unknown language %q", code)
-	}
-	dir := filepath.Join(home, ".theora")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("create language directory: %w", err)
-	}
-	data := []byte(fmt.Sprintf("{\"language\":%q}\n", code))
-	if err := fileio.WriteFile(filepath.Join(dir, "language.json"), data, 0600); err != nil {
-		return fmt.Errorf("publish language file: %w", err)
-	}
-	return nil
-}

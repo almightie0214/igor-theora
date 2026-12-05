@@ -16,8 +16,6 @@ type Language struct {
 	Name string `json:"name"`
 }
 
-func Languages() []Language { return languages(tables) }
-
 func languages(fsys fs.FS) []Language {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
@@ -40,16 +38,6 @@ func languages(fsys fs.FS) []Language {
 		}
 	}
 	return result
-}
-
-func Name(code string) string {
-	list := Languages()
-	for _, language := range list {
-		if language.Code == code {
-			return language.Name
-		}
-	}
-	return list[0].Name
 }
 
 func Table(code string) map[string]string { return table(tables, code) }
@@ -84,18 +72,4 @@ func Text(code, id string) string {
 		return text
 	}
 	return id
-}
-
-func All(id string) []string { return all(tables, id) }
-
-func all(fsys fs.FS, id string) []string {
-	result := []string{}
-	for _, language := range languages(fsys) {
-		text, ok := table(fsys, language.Code)[id]
-		if !ok {
-			text = id
-		}
-		result = append(result, text)
-	}
-	return result
 }

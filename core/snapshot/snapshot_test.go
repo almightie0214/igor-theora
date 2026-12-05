@@ -85,15 +85,7 @@ func TestSnapshotDiffRestore(t *testing.T) {
 		put(t, work, name, "private")
 	}
 	first := take(t, r)
-	added, err := r.Diff(t.Context(), empty, first, 0)
-	if err != nil || len(added.Changes) != len(files) || len(added.Patch) != 0 || !added.Truncated {
-		t.Fatalf("initial diff: %+v, %v", added, err)
-	}
-	for _, c := range added.Changes {
-		if _, ok := files[c.Path]; !ok || c.Status != "A" {
-			t.Fatalf("unexpected initial change: %+v", c)
-		}
-	}
+	checkInitialDiff(t, r, empty, first, files)
 	for _, name := range protected {
 		put(t, work, name, "private v2")
 	}
@@ -110,6 +102,40 @@ func TestSnapshotDiffRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := take(t, r)
+	checkEditedDiff(t, r, first, second)
+	put(t, work, "extra/deeper/junk", "unrecorded")
+	put(t, work, "nested/lib/ignored.bin", "changed")
+	restore(t, r, first)
+	for name, data := range files {
+		want(t, work, name, data)
+	}
+	for _, name := range protected {
+		want(t, work, name, "private v2")
+	}
+	for _, name := range []string{"added", "새 이름", "extra"} {
+		absent(t, filepath.Join(work, name))
+	}
+	restore(t, r, second)
+	if got := take(t, r); got != second {
+		t.Fatalf("restored latest snapshot changed ID: %s", got)
+	}
+}
+
+func checkInitialDiff(t *testing.T, r *snapshot.Repo, empty, first string, files map[string]string) {
+	t.Helper()
+	added, err := r.Diff(t.Context(), empty, first, 0)
+	if err != nil || len(added.Changes) != len(files) || len(added.Patch) != 0 || !added.Truncated {
+		t.Fatalf("initial diff: %+v, %v", added, err)
+	}
+	for _, c := range added.Changes {
+		if _, ok := files[c.Path]; !ok || c.Status != "A" {
+			t.Fatalf("unexpected initial change: %+v", c)
+		}
+	}
+}
+
+func checkEditedDiff(t *testing.T, r *snapshot.Repo, first, second string) {
+	t.Helper()
 	diff, err := r.Diff(t.Context(), first, second, 1<<20)
 	if err != nil || diff.Truncated || !bytes.Contains(diff.Patch, []byte("-before\n+after!\n")) {
 		t.Fatalf("full patch %q: %v", diff.Patch, err)
@@ -129,22 +155,6 @@ func TestSnapshotDiffRestore(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(short.Changes, diff.Changes) || !bytes.Equal(short.Patch, diff.Patch[:limit]) || short.Truncated != (limit < len(diff.Patch)) {
 			t.Fatalf("diff at %d: %+v, %v", limit, short, err)
 		}
-	}
-	put(t, work, "extra/deeper/junk", "unrecorded")
-	put(t, work, "nested/lib/ignored.bin", "changed")
-	restore(t, r, first)
-	for name, data := range files {
-		want(t, work, name, data)
-	}
-	for _, name := range protected {
-		want(t, work, name, "private v2")
-	}
-	for _, name := range []string{"added", "새 이름", "extra"} {
-		absent(t, filepath.Join(work, name))
-	}
-	restore(t, r, second)
-	if got := take(t, r); got != second {
-		t.Fatalf("restored latest snapshot changed ID: %s", got)
 	}
 }
 

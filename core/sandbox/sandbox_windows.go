@@ -59,29 +59,9 @@ type Worker struct {
 // paths are absolute, and dir is the base for relative tool paths. ctx owns
 // the lifetime of the session. Call Close to release it.
 func Start(ctx context.Context, executable, dir string, policy Policy) (*Worker, error) {
-	if !filepath.IsAbs(executable) || strings.ContainsAny(executable, "%!\"\r\n") {
-		return nil, fmt.Errorf("worker needs an absolute path representable in cmd.exe: %q", executable)
-	}
-	if !filepath.IsAbs(dir) {
-		return nil, fmt.Errorf("worker directory must be absolute: %q", dir)
-	}
-	for _, paths := range [][]string{policy.AllowWrite, policy.ReadOnly, policy.DenyRead} {
-		for _, path := range paths {
-			if !filepath.IsAbs(path) || strings.ContainsAny(path, "*?") {
-				return nil, fmt.Errorf("expected a literal absolute policy path: %q", path)
-			}
-		}
-	}
-	home, err := os.UserHomeDir()
+	secrets, err := policy.secretPaths(executable, dir)
 	if err != nil {
 		return nil, err
-	}
-	if !filepath.IsAbs(home) {
-		return nil, fmt.Errorf("user profile must be absolute: %q", home)
-	}
-	secrets := append([]string{}, policy.DenyRead...)
-	for _, name := range []string{".theora", ".ssh", ".codex", ".claude", ".aws", ".azure", ".gnupg"} {
-		secrets = append(secrets, filepath.Join(home, name))
 	}
 
 	// Invoke the npm-installed srt CLI directly so the host never interprets
@@ -144,6 +124,34 @@ func Start(ctx context.Context, executable, dir string, policy Policy) (*Worker,
 		return nil, errors.Join(err, w.Close())
 	}
 	return w, nil
+}
+
+func (policy Policy) secretPaths(executable, dir string) ([]string, error) {
+	if !filepath.IsAbs(executable) || strings.ContainsAny(executable, "%!\"\r\n") {
+		return nil, fmt.Errorf("worker needs an absolute path representable in cmd.exe: %q", executable)
+	}
+	if !filepath.IsAbs(dir) {
+		return nil, fmt.Errorf("worker directory must be absolute: %q", dir)
+	}
+	for _, paths := range [][]string{policy.AllowWrite, policy.ReadOnly, policy.DenyRead} {
+		for _, path := range paths {
+			if !filepath.IsAbs(path) || strings.ContainsAny(path, "*?") {
+				return nil, fmt.Errorf("expected a literal absolute policy path: %q", path)
+			}
+		}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(home) {
+		return nil, fmt.Errorf("user profile must be absolute: %q", home)
+	}
+	secrets := append([]string{}, policy.DenyRead...)
+	for _, name := range []string{".theora", ".ssh", ".codex", ".claude", ".aws", ".azure", ".gnupg"} {
+		secrets = append(secrets, filepath.Join(home, name))
+	}
+	return secrets, nil
 }
 
 func requestPipe() (*os.File, error) {

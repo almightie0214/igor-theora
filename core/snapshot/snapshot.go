@@ -79,41 +79,45 @@ func (r *Repo) scan(ctx context.Context, restoring map[string]entry) (inventory,
 			inv.remove = append(inv.remove, name)
 			return nil
 		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		mode := "100644"
-		switch {
-		case info.Mode()&os.ModeSymlink != 0:
-			mode = "120000"
-		case !info.Mode().IsRegular():
-			if restoring != nil {
-				inv.remove = append(inv.remove, name)
-				return nil
-			}
-			return fmt.Errorf("unsupported file type at %q: %s", name, info.Mode())
-		case info.Mode().Perm()&0100 != 0:
-			mode = "100755"
-		}
-		f, size, err := content(path, mode)
-		if err != nil {
-			return err
-		}
-		h := sha1.New() // Git SHA-1 blob identity includes the header.
-		fmt.Fprintf(h, "blob %d\x00", size)
-		n, err := io.CopyBuffer(h, struct{ io.Reader }{f}, buf)
-		f.Close()
-		if err != nil {
-			return err
-		}
-		if n != size {
-			return fmt.Errorf("file changed during snapshot: %q", name)
-		}
-		inv.files[name] = entry{mode, hex.EncodeToString(h.Sum(nil))}
-		return nil
+		return inv.scanFile(path, name, d, restoring != nil, buf)
 	})
 	return inv, err
+}
+
+func (inv *inventory) scanFile(path, name string, d fs.DirEntry, restoring bool, buf []byte) error {
+	info, err := d.Info()
+	if err != nil {
+		return err
+	}
+	mode := "100644"
+	switch {
+	case info.Mode()&os.ModeSymlink != 0:
+		mode = "120000"
+	case !info.Mode().IsRegular():
+		if restoring {
+			inv.remove = append(inv.remove, name)
+			return nil
+		}
+		return fmt.Errorf("unsupported file type at %q: %s", name, info.Mode())
+	case info.Mode().Perm()&0100 != 0:
+		mode = "100755"
+	}
+	f, size, err := content(path, mode)
+	if err != nil {
+		return err
+	}
+	h := sha1.New() // Git SHA-1 blob identity includes the header.
+	fmt.Fprintf(h, "blob %d\x00", size)
+	n, err := io.CopyBuffer(h, struct{ io.Reader }{f}, buf)
+	f.Close()
+	if err != nil {
+		return err
+	}
+	if n != size {
+		return fmt.Errorf("file changed during snapshot: %q", name)
+	}
+	inv.files[name] = entry{mode, hex.EncodeToString(h.Sum(nil))}
+	return nil
 }
 
 // Snapshot records regular files, executable bits and symlink targets. Empty

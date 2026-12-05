@@ -143,7 +143,22 @@ func TestSession(t *testing.T) {
 	if len(p.requests) != 2 || !reflect.DeepEqual(requests, p.requests) || !reflect.DeepEqual(responses, []codex.Response{first, second}) {
 		t.Fatal("requests or response records differ")
 	}
-	req := requests[0]
+	checkSessionRequest(t, requests[0], s)
+	checkToolExchange(t, requests[1], first, w)
+	wantOrder := []string{"request", "response"}
+	for _, id := range []string{"1", "2", "3", "4", "end"} {
+		if id == "end" {
+			wantOrder = append(wantOrder, "request", "response")
+		}
+		wantOrder = append(wantOrder, "function_call "+id, "function_call_output "+id, "snapshot "+id)
+	}
+	if !slices.Equal(order, wantOrder) {
+		t.Fatalf("event order %v", order)
+	}
+}
+
+func checkSessionRequest(t *testing.T, req codex.Request, s implement.Session) {
+	t.Helper()
 	if req.Model != s.Model || req.Effort != s.Effort || req.Instructions != s.Contract || req.CLI == nil || !req.CLI.NoNativeTools {
 		t.Fatalf("request settings %+v", req)
 	}
@@ -163,26 +178,20 @@ func TestSession(t *testing.T) {
 	if !slices.Equal(names, []string{"edit", "read", "report", "shell", "write"}) {
 		t.Fatalf("tools %v", names)
 	}
-	if !reflect.DeepEqual(requests[1].Items[4:9], first.Items) {
+}
+
+func checkToolExchange(t *testing.T, req codex.Request, first codex.Response, w *worker) {
+	t.Helper()
+	if !reflect.DeepEqual(req.Items[4:9], first.Items) {
 		t.Fatal("assistant items lost between turns")
 	}
 	wantOut := map[string]string{"1": "exit_code=9\nstdout:\nout\nstderr:\nerr", "2": "원문\n", "3": "ok", "4": "ok"}
-	if got := outputs(requests[1]); !maps.Equal(got, wantOut) {
+	if got := outputs(req); !maps.Equal(got, wantOut) {
 		t.Fatalf("tool outputs %v", got)
 	}
 	wantCalls := []string{"shell go test", "read a", `write b "원문\n"`, `edit b "원문" ""`}
 	if !slices.Equal(w.calls, wantCalls) || w.dir != "src" || !maps.Equal(w.env, map[string]string{"LANG": "ko"}) || w.timeout != 7*time.Second {
 		t.Fatalf("worker %+v", w)
-	}
-	wantOrder := []string{"request", "response"}
-	for _, id := range []string{"1", "2", "3", "4", "end"} {
-		if id == "end" {
-			wantOrder = append(wantOrder, "request", "response")
-		}
-		wantOrder = append(wantOrder, "function_call "+id, "function_call_output "+id, "snapshot "+id)
-	}
-	if !slices.Equal(order, wantOrder) {
-		t.Fatalf("event order %v", order)
 	}
 }
 

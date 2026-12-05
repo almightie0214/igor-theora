@@ -186,38 +186,8 @@ func TestReviewedTreeExport(t *testing.T) {
 	if _, err := os.Stat(trace); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("inherited Git trace: %v", err)
 	}
-	if got := git(t, g.Repo, "rev-parse", res.Branch+"^"); got != parent {
-		t.Fatal(got)
-	}
-	if got := git(t, filepath.Join(res.Dir, "export"), "rev-parse", "HEAD"); got != res.Commit {
-		t.Fatalf("export HEAD %s, published %s", got, res.Commit)
-	}
-	if got := git(t, g.Repo, "show", res.Branch+":patch"); got != strings.TrimSpace(long) {
-		t.Fatal("wrong exported patch")
-	}
-	if got := git(t, g.Repo, "show", res.Branch+":bytes.raw"); got != "a\r\nb" {
-		t.Fatalf("raw bytes %q", got)
-	}
-	if got := git(t, g.Repo, "show", res.Branch+":base"); got != "base" || get(t, g.Repo, "base") != "uncommitted" {
-		t.Fatal("wrong base or source checkout changed")
-	}
-	names := strings.Fields(git(t, g.Repo, "ls-tree", "-r", "--name-only", res.Branch))
-	for _, n := range []string{"large", "new.tmp", "tracked.tmp", "forbidden"} {
-		if slices.Contains(names, n) {
-			t.Fatalf("unexpected export %q", n)
-		}
-	}
-	first, review := p.requests[0], p.requests[1]
-	if first.Model != "gpt-6.2-astra" || first.Effort != "high" || !strings.Contains(messages(first), "# AGENTS.md\nsource A\n# CLAUDE.md\nsource C\n# Goal\n"+g.Goal) {
-		t.Fatalf("implementer input %+v", first)
-	}
-	prompt := messages(review)
-	if first.RunID == review.RunID || !strings.Contains(prompt, strings.ReplaceAll(strings.TrimSuffix(long, "\n"), "\n", "\n+")) || !strings.Contains(prompt, "test-result") || !strings.Contains(prompt, g.Goal) || strings.Contains(prompt, "private interpretation") {
-		t.Fatal("incomplete or shared reviewer context")
-	}
-	if out := messages(p.requests[2]); strings.Count(out, "error: review is read-only") != 2 || !strings.Contains(out, "exit_code=0\nstdout:\nbase") {
-		t.Fatal("unexpected reviewer tool results")
-	}
+	checkExportedTree(t, g.Repo, res, parent, long)
+	checkReviewRequests(t, p.requests, g.Goal, long)
 	if !strings.Contains(progress.String(), "wheel 1: pass") || evidence(t, res.Dir, "result.json")["commit"] != res.Commit {
 		t.Fatal("missing progress or result")
 	}
@@ -236,6 +206,46 @@ func TestReviewedTreeExport(t *testing.T) {
 	}
 	if !maps.Equal(counts, map[string]int{"wheel_start": 1, "wheel_verdict": 1, "model_request": 3, "model_response": 3, "function_call": 13, "function_call_output": 13, "snapshot": 13, "check": 1}) {
 		t.Fatal(counts)
+	}
+}
+
+func checkExportedTree(t *testing.T, repo string, res goalloop.Result, parent, long string) {
+	t.Helper()
+	if got := git(t, repo, "rev-parse", res.Branch+"^"); got != parent {
+		t.Fatal(got)
+	}
+	if got := git(t, filepath.Join(res.Dir, "export"), "rev-parse", "HEAD"); got != res.Commit {
+		t.Fatalf("export HEAD %s, published %s", got, res.Commit)
+	}
+	if got := git(t, repo, "show", res.Branch+":patch"); got != strings.TrimSpace(long) {
+		t.Fatal("wrong exported patch")
+	}
+	if got := git(t, repo, "show", res.Branch+":bytes.raw"); got != "a\r\nb" {
+		t.Fatalf("raw bytes %q", got)
+	}
+	if got := git(t, repo, "show", res.Branch+":base"); got != "base" || get(t, repo, "base") != "uncommitted" {
+		t.Fatal("wrong base or source checkout changed")
+	}
+	names := strings.Fields(git(t, repo, "ls-tree", "-r", "--name-only", res.Branch))
+	for _, n := range []string{"large", "new.tmp", "tracked.tmp", "forbidden"} {
+		if slices.Contains(names, n) {
+			t.Fatalf("unexpected export %q", n)
+		}
+	}
+}
+
+func checkReviewRequests(t *testing.T, requests []codex.Request, goal, long string) {
+	t.Helper()
+	first, review := requests[0], requests[1]
+	if first.Model != "gpt-6.2-astra" || first.Effort != "high" || !strings.Contains(messages(first), "# AGENTS.md\nsource A\n# CLAUDE.md\nsource C\n# Goal\n"+goal) {
+		t.Fatalf("implementer input %+v", first)
+	}
+	prompt := messages(review)
+	if first.RunID == review.RunID || !strings.Contains(prompt, strings.ReplaceAll(strings.TrimSuffix(long, "\n"), "\n", "\n+")) || !strings.Contains(prompt, "test-result") || !strings.Contains(prompt, goal) || strings.Contains(prompt, "private interpretation") {
+		t.Fatal("incomplete or shared reviewer context")
+	}
+	if out := messages(requests[2]); strings.Count(out, "error: review is read-only") != 2 || !strings.Contains(out, "exit_code=0\nstdout:\nbase") {
+		t.Fatal("unexpected reviewer tool results")
 	}
 }
 
@@ -294,22 +304,7 @@ func TestWheelDecisions(t *testing.T) {
 			if err != nil && git(t, g.Repo, "branch", "--list", "theora/*") != "" {
 				t.Fatal("published on stop")
 			}
-			if tc.nextInput != "" {
-				found := false
-				for _, req := range p.requests {
-					if strings.Contains(messages(req), "# Handoff\n") && strings.Contains(messages(req), tc.nextInput) {
-						found = true
-					}
-				}
-				if !found {
-					t.Fatal("missing next session evidence", tc.nextInput)
-				}
-			}
-			for _, req := range p.requests {
-				if req.Model != "fixture" || req.Effort != "low" {
-					t.Fatal("model/effort override")
-				}
-			}
+			checkWheelRequests(t, p.requests, tc.nextInput)
 			if tc.name == "check retry" {
 				h := get(t, res.Dir, "wheel-001.json")
 				for _, str := range []string{"needs-fix", "exit /b 7", "implementer summary", `"Path": "work"`} {
@@ -319,6 +314,26 @@ func TestWheelDecisions(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func checkWheelRequests(t *testing.T, requests []codex.Request, nextInput string) {
+	t.Helper()
+	if nextInput != "" {
+		found := false
+		for _, req := range requests {
+			if strings.Contains(messages(req), "# Handoff\n") && strings.Contains(messages(req), nextInput) {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("missing next session evidence", nextInput)
+		}
+	}
+	for _, req := range requests {
+		if req.Model != "fixture" || req.Effort != "low" {
+			t.Fatal("model/effort override")
+		}
 	}
 }
 

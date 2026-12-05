@@ -29,6 +29,13 @@ func (r *Repo) Restore(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	if err := r.restoreDirectories(current, target); err != nil {
+		return err
+	}
+	return r.restoreFiles(ctx, current.files, target)
+}
+
+func (r *Repo) restoreDirectories(current inventory, target map[string]entry) error {
 	dirs := make(map[string]bool)
 	keepParents := func(name string) {
 		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
@@ -71,10 +78,14 @@ func (r *Repo) Restore(ctx context.Context, id string) error {
 			return err
 		}
 	}
+	return nil
+}
+
+func (r *Repo) restoreFiles(ctx context.Context, files, target map[string]entry) error {
 	var names []string
 	var ids strings.Builder
 	for _, name := range slices.Sorted(maps.Keys(target)) {
-		existing, ok := current.files[name]
+		existing, ok := files[name]
 		if existing == target[name] {
 			continue
 		}

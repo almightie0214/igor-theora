@@ -69,19 +69,7 @@ func Run(ctx context.Context, s Session) (Result, error) {
 	if s.Provider == nil || s.Executor == nil {
 		return result, errors.New("implement: provider and executor are required")
 	}
-	req := codex.Request{
-		Model: s.Model, Effort: s.Effort, RunID: rand.Text(),
-		CLI:          &codex.CLIContext{NoNativeTools: true},
-		Instructions: cmp.Or(s.Contract, defaultContract), Tools: toolSpecs(),
-	}
-	for _, doc := range []struct{ name, text string }{
-		{"AGENTS.md", s.AgentsMD}, {"CLAUDE.md", s.ClaudeMD},
-		{"Goal", s.Goal}, {"Handoff", s.Handoff},
-	} {
-		if doc.text != "" {
-			req.Items = append(req.Items, message("# "+doc.name+"\n"+doc.text))
-		}
-	}
+	req := s.initialRequest()
 	var idle int
 	first := true
 	for {
@@ -89,30 +77,9 @@ func Run(ctx context.Context, s Session) (Result, error) {
 			result.Reason = Canceled
 			return result, ctx.Err()
 		}
-		s.record(Event{Request: new(req)})
-		resp, err := s.Provider.Complete(ctx, req)
-		s.record(Event{Response: &resp, Err: err})
-		for _, tried := range resp.Tried {
-			addUsage(&result.Usage, tried.Usage, first)
-			first = false
-		}
-		// Some providers return only Tried when every attempt failed.
-		if len(resp.Tried) == 0 || err == nil || resp.Status != "" || resp.Usage != (codex.Usage{}) {
-			addUsage(&result.Usage, resp.Usage, first)
-			first = false
-		}
-		if ctx.Err() != nil {
-			result.Reason = Canceled
-			return result, ctx.Err()
-		}
-		if err == nil && resp.Status == "failed" {
-			err = codex.FailedResponseError(resp)
-		}
-		if _, small := errors.AsType[*codex.ErrWindowTooSmall](err); small || errors.Is(err, codex.ErrContextOverflow) {
-			result.Reason = ContextFull
-			return result, nil
-		}
-		if err != nil {
+		resp, reason, err := s.complete(ctx, req, &result.Usage, &first)
+		if reason != "" {
+			result.Reason = reason
 			return result, err
 		}
 		idle++
@@ -149,6 +116,51 @@ func Run(ctx context.Context, s Session) (Result, error) {
 			req.Items = append(req.Items, message("작업을 계속 진행하거나 report로 결과를 남기세요."))
 		}
 	}
+}
+
+func (s Session) initialRequest() codex.Request {
+	req := codex.Request{
+		Model: s.Model, Effort: s.Effort, RunID: rand.Text(),
+		CLI:          &codex.CLIContext{NoNativeTools: true},
+		Instructions: cmp.Or(s.Contract, defaultContract), Tools: toolSpecs(),
+	}
+	for _, doc := range []struct{ name, text string }{
+		{"AGENTS.md", s.AgentsMD}, {"CLAUDE.md", s.ClaudeMD},
+		{"Goal", s.Goal}, {"Handoff", s.Handoff},
+	} {
+		if doc.text != "" {
+			req.Items = append(req.Items, message("# "+doc.name+"\n"+doc.text))
+		}
+	}
+	return req
+}
+
+func (s Session) complete(ctx context.Context, req codex.Request, usage *codex.Usage, first *bool) (codex.Response, Reason, error) {
+	s.record(Event{Request: new(req)})
+	resp, err := s.Provider.Complete(ctx, req)
+	s.record(Event{Response: &resp, Err: err})
+	for _, tried := range resp.Tried {
+		addUsage(usage, tried.Usage, *first)
+		*first = false
+	}
+	// Some providers return only Tried when every attempt failed.
+	if len(resp.Tried) == 0 || err == nil || resp.Status != "" || resp.Usage != (codex.Usage{}) {
+		addUsage(usage, resp.Usage, *first)
+		*first = false
+	}
+	if ctx.Err() != nil {
+		return resp, Canceled, ctx.Err()
+	}
+	if err == nil && resp.Status == "failed" {
+		err = codex.FailedResponseError(resp)
+	}
+	if _, small := errors.AsType[*codex.ErrWindowTooSmall](err); small || errors.Is(err, codex.ErrContextOverflow) {
+		return resp, ContextFull, nil
+	}
+	if err != nil {
+		return resp, Failed, err
+	}
+	return resp, "", nil
 }
 
 func (s Session) finishCall(call codex.Item, incomplete bool) (codex.Item, *Report, error) {

@@ -11,7 +11,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// As in core/gate, assign the suspended process before its first instruction.
+// Assign the suspended process before its first instruction.
 // A job per shell lets a timeout kill descendants without killing the worker.
 func runJob(ctx context.Context, cmd *exec.Cmd) error {
 	if err := ctx.Err(); err != nil {

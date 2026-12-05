@@ -116,45 +116,21 @@ func (r *run) event(kind string, data any) error {
 // Run returns a non-nil error for every human stop as well as operational
 // failures. Once a run directory exists its path is returned even on failure.
 func Run(ctx context.Context, goal Goal, opts Options) (result Result, err error) {
-	if err := goal.validate(); err != nil {
-		return result, err
-	}
-	if opts.Provider == nil || !filepath.IsAbs(opts.Home) {
-		return result, errors.New("provider and absolute Theora home are required")
-	}
-	goal.Repo, err = filepath.Abs(goal.Repo)
+	r, err := newRun(goal, opts)
 	if err != nil {
 		return result, err
 	}
-	opts.Model, opts.Effort = cmp.Or(opts.Model, DefaultModel), cmp.Or(opts.Effort, DefaultEffort)
-	if opts.Progress == nil {
-		opts.Progress = io.Discard
-	}
-	if opts.StartWorker == nil {
-		opts.StartWorker = func(ctx context.Context, exe, dir string, p sandbox.Policy) (Worker, error) {
-			return sandbox.Start(ctx, exe, dir, p)
-		}
-	}
-	runs := filepath.Join(opts.Home, "runs")
-	if err := os.MkdirAll(runs, 0700); err != nil {
-		return result, err
-	}
-	dir := filepath.Join(runs, goal.ID+"-"+time.Now().UTC().Format("20060102T150405.000000000Z"))
-	if err := os.Mkdir(dir, 0700); err != nil {
-		return result, err
-	}
-	r := run{goal: goal, opts: opts, dir: dir, work: filepath.Join(dir, "work"), cache: filepath.Join(dir, "cache")}
-	result.Dir = dir
+	result.Dir = r.dir
 	defer func() {
 		result.Wheel = r.wheel
 		if err != nil {
 			result.Reason = cmp.Or(result.Reason, "error")
 			result.Detail = err.Error()
 		}
-		err = errors.Join(err, jsonFile(filepath.Join(dir, "result.json"), result))
-		fmt.Fprintf(opts.Progress, "%s (%s)\n", result.Reason, dir)
+		err = errors.Join(err, jsonFile(filepath.Join(r.dir, "result.json"), result))
+		fmt.Fprintf(r.opts.Progress, "%s (%s)\n", result.Reason, r.dir)
 	}()
-	f, err := os.OpenFile(filepath.Join(dir, "events.jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	f, err := os.OpenFile(filepath.Join(r.dir, "events.jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return result, err
 	}
@@ -166,9 +142,45 @@ func Run(ctx context.Context, goal Goal, opts Options) (result Result, err error
 	if err := r.prepare(ctx); err != nil {
 		return result, err
 	}
+	return r.runWheels(ctx, result)
+}
+
+func newRun(goal Goal, opts Options) (*run, error) {
+	if err := goal.validate(); err != nil {
+		return nil, err
+	}
+	if opts.Provider == nil || !filepath.IsAbs(opts.Home) {
+		return nil, errors.New("provider and absolute Theora home are required")
+	}
+	repo, err := filepath.Abs(goal.Repo)
+	if err != nil {
+		return nil, err
+	}
+	goal.Repo = repo
+	opts.Model, opts.Effort = cmp.Or(opts.Model, DefaultModel), cmp.Or(opts.Effort, DefaultEffort)
+	if opts.Progress == nil {
+		opts.Progress = io.Discard
+	}
+	if opts.StartWorker == nil {
+		opts.StartWorker = func(ctx context.Context, exe, dir string, p sandbox.Policy) (Worker, error) {
+			return sandbox.Start(ctx, exe, dir, p)
+		}
+	}
+	runs := filepath.Join(opts.Home, "runs")
+	if err := os.MkdirAll(runs, 0700); err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(runs, goal.ID+"-"+time.Now().UTC().Format("20060102T150405.000000000Z"))
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return nil, err
+	}
+	return &run{goal: goal, opts: opts, dir: dir, work: filepath.Join(dir, "work"), cache: filepath.Join(dir, "cache")}, nil
+}
+
+func (r *run) runWheels(ctx context.Context, result Result) (Result, error) {
 	var last handoff
 	for r.wheel = 1; ; r.wheel++ {
-		fmt.Fprintf(opts.Progress, "wheel %d/%d\n", r.wheel, goal.Wheels)
+		fmt.Fprintf(r.opts.Progress, "wheel %d/%d\n", r.wheel, r.goal.Wheels)
 		if err := r.event("wheel_start", r.current); err != nil {
 			return result, err
 		}
@@ -178,8 +190,8 @@ func Run(ctx context.Context, goal Goal, opts Options) (result Result, err error
 			if ctx.Err() != nil {
 				h.Decision = "canceled"
 			}
-		} else if h.Decision == "retry" && r.wheel == goal.Wheels {
-			h.Decision, h.Detail = "wheel_limit", fmt.Sprintf("wheel limit reached (%d)", goal.Wheels)
+		} else if h.Decision == "retry" && r.wheel == r.goal.Wheels {
+			h.Decision, h.Detail = "wheel_limit", fmt.Sprintf("wheel limit reached (%d)", r.goal.Wheels)
 		}
 		if saveErr := r.saveHandoff(h, ""); saveErr != nil {
 			return result, errors.Join(err, saveErr)
@@ -187,7 +199,7 @@ func Run(ctx context.Context, goal Goal, opts Options) (result Result, err error
 		if logErr := r.event("wheel_verdict", h); logErr != nil {
 			return result, errors.Join(err, logErr)
 		}
-		fmt.Fprintf(opts.Progress, "wheel %d: %s\n", r.wheel, h.Decision)
+		fmt.Fprintf(r.opts.Progress, "wheel %d: %s\n", r.wheel, h.Decision)
 		switch {
 		case err != nil:
 			result.Reason = h.Decision
@@ -197,7 +209,7 @@ func Run(ctx context.Context, goal Goal, opts Options) (result Result, err error
 			if err != nil {
 				return result, err
 			}
-			result.Reason, result.Branch, result.Commit = "passed", "theora/"+goal.ID, oid
+			result.Reason, result.Branch, result.Commit = "passed", "theora/"+r.goal.ID, oid
 			return result, nil
 		case h.Decision != "retry":
 			result.Reason = h.Decision
