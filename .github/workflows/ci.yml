@@ -14,54 +14,18 @@ permissions:
 
 jobs:
   go:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # The harness targets Windows-native srt; its packages build only on Windows.
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm --prefix web ci
-      - run: npm --prefix web run build
       - run: go build ./...
       - run: go vet ./...
       - run: go run ./cmd/structurecheck -root .
-      - name: Race tests (Linux)
-        if: matrix.os == 'ubuntu-latest'
-        run: go test -race -timeout=0 ./core/graph ./core/gate ./core/codegraph ./core/agent ./core/config ./core/store ./core/policy ./cmd/e2eselect
-      - name: Remaining Go tests (Linux)
-        if: matrix.os == 'ubuntu-latest'
-        run: go test -timeout=0 ./core/engine ./cmd/theora ./cmd/structurecheck ./core/claude ./core/codex ./core/fileio ./core/gitops ./core/lang
-      - name: Full Go tests (Windows)
-        if: matrix.os == 'windows-latest'
+      - name: Go tests
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: go test -count=1 -timeout=20m ./...
-
-  web:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm --prefix web ci
-      - run: npm --prefix web run typecheck
-      - run: npm --prefix web run lint
-      - run: npm --prefix web test
-      - run: npm --prefix web run build

@@ -1,1 +1,0 @@
-export type MCPServer = { name: string; kind: string; command?: string[]; url?: string; tools?: string[]; state: string; error?: string; token_configured?: boolean; env_configured?: boolean; tool_count?: number };

@@ -146,7 +146,7 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 
 func Default(projectPath, roleContracts string) Config {
 	return Config{
-		Project:   Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts, HarnessContract: DefaultHarness()},
+		Project:   Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts, HarnessContract: ""},
 		Models:    Models{Shown: []string{}},
 		Judge:     &Judge{Provider: "typesafe", Model: "jev-preview", MonthlyUSDCap: DefaultJudgeMonthlyUSDCap},
 		Retrieval: &Retrieval{Method: "decision"},
@@ -341,7 +341,7 @@ func parseKnown(path string, data []byte) (Config, error) {
 		return Config{}, err
 	}
 	root := filepath.Dir(filepath.Dir(filepath.Dir(abs)))
-	roleContracts, contractsErr := contractPath(sourceCheckout(), "roles")
+	roleContracts, contractsErr := "", error(nil)
 	cfg := Default(root, roleContracts)
 	for key := range fields {
 		if strings.EqualFold(key, "judge") {
