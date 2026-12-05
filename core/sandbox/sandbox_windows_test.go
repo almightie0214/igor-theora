@@ -109,6 +109,25 @@ func TestSRT(t *testing.T) {
 				t.Fatalf("code=%d stdout=%q stderr=%q err=%v", r.ExitCode, r.Stdout, r.Stderr, err)
 			}
 		})
+		t.Run("bounded shell output", func(t *testing.T) {
+			const limit = 8 << 10
+			r, err := w.Run(`node -e "const w=require('fs').writeSync; const b=Buffer.alloc(65536,120); for(const fd of [1,2]){w(fd,'head'+fd); for(let i=0;i<512;i++) w(fd,b); w(fd,'tail'+fd)} process.exitCode=37"`, "", nil, 0)
+			if err != nil || r.ExitCode != 37 {
+				t.Fatalf("exit %d: %v", r.ExitCode, err)
+			}
+			for i, out := range [][]byte{r.Stdout, r.Stderr} {
+				fd := i + 1
+				if len(out) > limit || !bytes.Contains(out, []byte("truncated")) ||
+					!bytes.HasPrefix(out, []byte(fmt.Sprintf("head%d", fd))) || !bytes.HasSuffix(out, []byte(fmt.Sprintf("tail%d", fd))) {
+					t.Fatalf("stream %d: unexpected excerpt (%d bytes)", fd, len(out))
+				}
+			}
+			r, err = w.Run(`node -e "process.stdout.write('x'.repeat(8192));process.stderr.write('y'.repeat(8193))"`, "", nil, 0)
+			if err != nil || r.ExitCode != 0 || !bytes.Equal(r.Stdout, bytes.Repeat([]byte("x"), limit)) ||
+				len(r.Stderr) > limit || !bytes.Contains(r.Stderr, []byte("truncated")) {
+				t.Fatalf("at limit: exit %d, stdout %d bytes, stderr %d bytes, err %v", r.ExitCode, len(r.Stdout), len(r.Stderr), err)
+			}
+		})
 		t.Run("timeout", func(t *testing.T) {
 			name := "late-" + rand.Text()
 			script := fmt.Sprintf("console.log('started');setTimeout(()=>require('fs').writeFileSync('%s','late'),1400)", name)

@@ -1,11 +1,10 @@
 package goalloop
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -40,35 +39,16 @@ func shellDefaults(work, cache string) map[string]string {
 	}
 }
 
-// Use only cmd builtins with a reconstructed, quoted literal argument. A
-// reviewer never runs scripts, executables, command chains or redirections in
-// the implementer's writable worker.
+func (r *run) startWorker(ctx context.Context, cache string, policy sandbox.Policy) (executor, error) {
+	policy.DenyRead = []string{filepath.Join(r.opts.Home, "secrets")}
+	policy.AllowedDomains = r.goal.Network
+	w, err := r.opts.StartWorker(ctx, r.opts.WorkerExe, r.work, policy)
+	return executor{Worker: w, defaults: shellDefaults(r.work, cache)}, err
+}
+
 type reviewerTools struct{ executor }
 
-var readCommand = regexp.MustCompile(`(?i)^(dir|type)([ \t]+/[bs]([ \t]+/[bs])?)?([ \t]+(.+))?$`)
-var errReadOnly = errors.New("review is read-only: use read, dir [/b] [/s] [path], or type path")
-
-func (e reviewerTools) Run(command, dir string, env map[string]string, timeout time.Duration) (sandbox.Result, error) {
-	m := readCommand.FindStringSubmatch(strings.TrimSpace(command))
-	if m == nil || len(env) != 0 || (dir != "" && !filepath.IsLocal(dir)) {
-		return sandbox.Result{ExitCode: -1}, errReadOnly
-	}
-	path := m[5]
-	if len(path) >= 2 && path[0] == '"' && path[len(path)-1] == '"' {
-		path = path[1 : len(path)-1]
-	}
-	if strings.EqualFold(m[1], "type") && (path == "" || m[2] != "") {
-		return sandbox.Result{ExitCode: -1}, errReadOnly
-	}
-	cmd := m[1] + m[2]
-	if path != "" {
-		if !filepath.IsLocal(path) || strings.ContainsAny(path, "\x00\r\n\"%!:&|<>^") {
-			return sandbox.Result{ExitCode: -1}, errReadOnly
-		}
-		cmd += fmt.Sprintf(" \"%s\"", filepath.FromSlash(path))
-	}
-	return e.executor.Run(cmd, dir, nil, timeout)
-}
+var errReadOnly = errors.New("review is read-only")
 
 func (reviewerTools) WriteFile(string, []byte) error    { return errReadOnly }
 func (reviewerTools) Edit(string, string, string) error { return errReadOnly }

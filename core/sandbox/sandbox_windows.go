@@ -20,7 +20,7 @@ import (
 )
 
 type Policy struct {
-	AllowWrite, DenyRead, AllowedDomains []string
+	AllowWrite, ReadOnly, DenyRead, AllowedDomains []string
 }
 
 type Result struct {
@@ -65,7 +65,7 @@ func Start(ctx context.Context, executable, dir string, policy Policy) (*Worker,
 	if !filepath.IsAbs(dir) {
 		return nil, fmt.Errorf("worker directory must be absolute: %q", dir)
 	}
-	for _, paths := range [][]string{policy.AllowWrite, policy.DenyRead} {
+	for _, paths := range [][]string{policy.AllowWrite, policy.ReadOnly, policy.DenyRead} {
 		for _, path := range paths {
 			if !filepath.IsAbs(path) || strings.ContainsAny(path, "*?") {
 				return nil, fmt.Errorf("expected a literal absolute policy path: %q", path)
@@ -104,8 +104,11 @@ func Start(ctx context.Context, executable, dir string, policy Policy) (*Worker,
 	// The worker usually lives under the user's home, which the sandbox account
 	// cannot read. Grant read on that one file only, never its directory.
 	settingsErr := json.NewEncoder(settings).Encode(map[string]any{
-		"filesystem": map[string][]string{"allowWrite": append([]string{}, policy.AllowWrite...), "denyRead": append([]string{}, policy.DenyRead...), "allowRead": {executable}, "denyWrite": {}},
-		"network":    map[string][]string{"allowedDomains": append([]string{}, policy.AllowedDomains...), "deniedDomains": {}},
+		"filesystem": map[string][]string{
+			"allowWrite": append([]string{}, policy.AllowWrite...), "denyRead": append([]string{}, policy.DenyRead...),
+			"allowRead": append([]string{executable}, policy.ReadOnly...), "denyWrite": append([]string{}, policy.ReadOnly...),
+		},
+		"network": map[string][]string{"allowedDomains": append([]string{}, policy.AllowedDomains...), "deniedDomains": {}},
 	})
 	if err := errors.Join(settingsErr, settings.Close()); err != nil {
 		input.Close()

@@ -55,8 +55,8 @@ func reply(items ...codex.Item) codex.Response {
 }
 
 type worker struct {
-	dir string
-	t   *testing.T
+	dir, cache string
+	t          *testing.T
 }
 
 func (w worker) Close() error                         { return nil }
@@ -67,7 +67,7 @@ func (w worker) WriteFile(name string, data []byte) error {
 func (w worker) Edit(string, string, string) error { return errors.New("unexpected edit") }
 func (w worker) Run(command, dir string, env map[string]string, _ time.Duration) (sandbox.Result, error) {
 	for _, k := range []string{"GOCACHE", "GOMODCACHE", "NPM_CONFIG_CACHE"} {
-		if filepath.Dir(env[k]) != filepath.Join(filepath.Dir(w.dir), "cache") {
+		if filepath.Dir(env[k]) != w.cache {
 			w.t.Fatalf("shell %s missing cache %s", command, k)
 		}
 	}
@@ -111,10 +111,16 @@ func fixture(t *testing.T, root string) (goalloop.Goal, goalloop.Options, *scrip
 	g := goalloop.Goal{ID: "sample", Repo: repo, Base: "main", Goal: "요청 원문\nsecond line\n", Checks: []string{"echo test-result"}, Network: []string{"example.test"}, Exclude: []string{"large"}, Wheels: 2}
 	p := new(script)
 	o := goalloop.Options{Home: filepath.Join(root, "home"), Provider: p, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy) (goalloop.Worker, error) {
-		if !slices.Equal(policy.AllowWrite, []string{dir, filepath.Join(filepath.Dir(dir), "cache")}) || !slices.Equal(policy.AllowedDomains, g.Network) || !slices.Contains(policy.DenyRead, filepath.Join(root, "home", "secrets")) {
+		cache := filepath.Join(filepath.Dir(dir), "cache")
+		writable := []string{dir, cache}
+		if slices.Equal(policy.ReadOnly, []string{dir}) {
+			cache = filepath.Join(filepath.Dir(dir), "review-cache")
+			writable = []string{cache}
+		}
+		if !slices.Equal(policy.AllowWrite, writable) || !slices.Equal(policy.AllowedDomains, g.Network) || !slices.Contains(policy.DenyRead, filepath.Join(root, "home", "secrets")) {
 			t.Fatalf("worker policy %+v", policy)
 		}
-		return worker{dir, t}, nil
+		return worker{dir, cache, t}, nil
 	}}
 	return g, o, p
 }
@@ -161,7 +167,7 @@ func TestReviewedTreeExport(t *testing.T) {
 			write(".git/config", "invalid git config"), report("done", "private interpretation")),
 		reply(tool("read", map[string]string{"path": "base"}), write("forbidden", "x"),
 			tool("edit", map[string]string{"path": "base", "old": "base", "new": "bad"}),
-			tool("shell", map[string]string{"command": "echo bad > forbidden"})),
+			tool("shell", map[string]string{"command": "findstr base base"})),
 		reply(report("done", "verified the result")),
 	}
 	var progress bytes.Buffer
@@ -209,8 +215,8 @@ func TestReviewedTreeExport(t *testing.T) {
 	if first.RunID == review.RunID || !strings.Contains(prompt, strings.ReplaceAll(strings.TrimSuffix(long, "\n"), "\n", "\n+")) || !strings.Contains(prompt, "test-result") || !strings.Contains(prompt, g.Goal) || strings.Contains(prompt, "private interpretation") {
 		t.Fatal("incomplete or shared reviewer context")
 	}
-	if strings.Count(messages(p.requests[2]), "review is read-only") != 3 {
-		t.Fatal("review tool restrictions missing")
+	if out := messages(p.requests[2]); strings.Count(out, "error: review is read-only") != 2 || !strings.Contains(out, "exit_code=0\nstdout:\nbase") {
+		t.Fatal("unexpected reviewer tool results")
 	}
 	if !strings.Contains(progress.String(), "wheel 1: pass") || evidence(t, res.Dir, "result.json")["commit"] != res.Commit {
 		t.Fatal("missing progress or result")
@@ -230,6 +236,19 @@ func TestReviewedTreeExport(t *testing.T) {
 	}
 	if !maps.Equal(counts, map[string]int{"wheel_start": 1, "wheel_verdict": 1, "model_request": 3, "model_response": 3, "function_call": 13, "function_call_output": 13, "snapshot": 13, "check": 1}) {
 		t.Fatal(counts)
+	}
+}
+
+func TestChangedReviewSnapshot(t *testing.T) {
+	g, o, p := fixture(t, t.TempDir())
+	// The fixture worker has no OS sandbox. A change must still stop export.
+	p.turns = []codex.Response{
+		reply(write("result", "candidate"), report("done", "ready")),
+		reply(tool("shell", map[string]string{"command": "echo changed>result"}), report("done", "accepted")),
+	}
+	res, err := goalloop.Run(t.Context(), g, o)
+	if err == nil || !strings.Contains(err.Error(), "reviewed snapshot changed during review") || res.Commit != "" {
+		t.Fatalf("changed snapshot: %+v, %v", res, err)
 	}
 }
 
@@ -369,15 +388,19 @@ func TestGoalWithSRT(t *testing.T) {
 	g.Checks = []string{"git add result.txt", "if not exist result.txt exit /b 1", "echo checked>check-output", "echo %GOCACHE%"}
 	p.turns = []codex.Response{
 		reply(write("result.txt", "from worker"), report("done", "implemented")),
-		reply(tool("shell", map[string]string{"command": "type result.txt"}), tool("read", map[string]string{"path": "result.txt"})),
+		reply(tool("shell", map[string]string{"command": "echo changed>result.txt"}),
+			tool("shell", map[string]string{"command": "findstr worker result.txt"}),
+			tool("read", map[string]string{"path": "result.txt"})),
 		reply(report("done", "read result")),
 	}
 	res, err := goalloop.Run(t.Context(), g, o)
 	if err != nil {
 		t.Fatalf("run: %+v, %v; handoff: %s", res, err, get(t, res.Dir, "wheel-001.json"))
 	}
+	output := messages(p.requests[2])
 	if !strings.Contains(messages(p.requests[1]), "go-build") || !strings.Contains(messages(p.requests[1]), "+checked") ||
-		!strings.Contains(messages(p.requests[2]), "stdout:\nfrom worker") || git(t, g.Repo, "show", res.Branch+":result.txt") != "from worker" ||
+		!strings.Contains(output, "exit_code=1\n") || !strings.Contains(output, "exit_code=0\nstdout:\nfrom worker") ||
+		get(t, filepath.Join(res.Dir, "work"), "result.txt") != "from worker" || git(t, g.Repo, "show", res.Branch+":result.txt") != "from worker" ||
 		git(t, g.Repo, "show", res.Branch+":check-output") != "checked" {
 		t.Fatal("missing cache, reviewer shell output, or worker result")
 	}

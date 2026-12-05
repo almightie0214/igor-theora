@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"golang.org/x/sys/windows"
@@ -97,6 +98,49 @@ func handle(req request, res *response) error {
 	}
 }
 
+// Match the model's 8 KiB excerpt budget, including the truncation marker.
+const (
+	shellOutputLimit = 8 << 10
+	truncationMarker = "\n[... truncated ...]\n"
+	headEnd          = (shellOutputLimit - len(truncationMarker)) / 2
+	tailStart        = headEnd + len(truncationMarker)
+)
+
+type shellOutput struct {
+	data      []byte
+	truncated bool
+}
+
+func (b *shellOutput) Write(p []byte) (int, error) {
+	n := len(p)
+	fill := min(n, shellOutputLimit-len(b.data))
+	b.data = append(b.data, p[:fill]...)
+	if fill < n {
+		b.truncated = true
+		tail := b.data[tailStart:]
+		fresh := p[max(fill, n-len(tail)):]
+		kept := copy(tail, tail[len(fresh):])
+		copy(tail[kept:], fresh)
+	}
+	return n, nil
+}
+
+func (b *shellOutput) bytes() []byte {
+	if !b.truncated {
+		return b.data
+	}
+	// Keep UTF-8 characters whole at the two cut points.
+	head, tail := headEnd, tailStart
+	for head > headEnd-utf8.UTFMax+1 && !utf8.RuneStart(b.data[head]) {
+		head--
+	}
+	for tail < tailStart+utf8.UTFMax-1 && !utf8.RuneStart(b.data[tail]) {
+		tail++
+	}
+	out := append(b.data[:head], truncationMarker...)
+	return append(out, b.data[tail:]...)
+}
+
 func runShell(req request, result *Result) error {
 	result.ExitCode = -1
 	system, err := windows.GetSystemDirectory()
@@ -115,7 +159,7 @@ func runShell(req request, result *Result) error {
 		}
 		cmd.Env = append(cmd.Env, key+"="+value)
 	}
-	var stdout, stderr bytes.Buffer
+	var stdout, stderr shellOutput
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	ctx := context.Background()
 	if req.Timeout < 0 {
@@ -127,7 +171,7 @@ func runShell(req request, result *Result) error {
 		defer cancel()
 	}
 	err = runJob(ctx, cmd)
-	result.Stdout, result.Stderr = stdout.Bytes(), stderr.Bytes()
+	result.Stdout, result.Stderr = stdout.bytes(), stderr.bytes()
 	if cmd.ProcessState != nil {
 		result.ExitCode = cmd.ProcessState.ExitCode()
 	}
