@@ -75,13 +75,13 @@ type Options struct {
 }
 
 type Result struct {
-	Dir    string `json:"dir"`
-	Work   string `json:"work"`
-	Wheel  int    `json:"wheel"`
-	Reason string `json:"reason"`
-	Detail string `json:"detail,omitempty"`
-	Branch string `json:"branch,omitempty"`
-	Commit string `json:"commit,omitempty"`
+	Dir          string `json:"dir"`
+	CleanupError string `json:"cleanup_error,omitempty"`
+	Wheel        int    `json:"wheel"`
+	Reason       string `json:"reason"`
+	Detail       string `json:"detail,omitempty"`
+	Branch       string `json:"branch,omitempty"`
+	Commit       string `json:"commit,omitempty"`
 }
 
 type run struct {
@@ -119,12 +119,18 @@ func Run(ctx context.Context, goal Goal, opts Options) (result Result, err error
 	if err != nil {
 		return result, err
 	}
-	result.Dir, result.Work = r.dir, r.work
+	result.Dir = r.dir
+	workspace := filepath.Dir(r.work)
+	fmt.Fprintf(r.opts.Progress, "workspace %s\n", workspace)
 	defer func() {
 		result.Wheel = r.wheel
 		if err != nil {
 			result.Reason = cmp.Or(result.Reason, "error")
 			result.Detail = err.Error()
+		}
+		if cleanupErr := os.RemoveAll(workspace); cleanupErr != nil {
+			result.CleanupError = fmt.Sprintf("remove workspace %s: %v", workspace, cleanupErr)
+			fmt.Fprintln(r.opts.Progress, result.CleanupError)
 		}
 		err = errors.Join(err, jsonFile(filepath.Join(r.dir, "result.json"), result))
 		fmt.Fprintf(r.opts.Progress, "%s (%s)\n", result.Reason, r.dir)
@@ -172,7 +178,7 @@ func newRun(goal Goal, opts Options) (*run, error) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		return nil, err
 	}
-	workspace, err := workspaceDir(opts.WorkRoot)
+	workspace, err := workspaceDir(repo, opts.WorkRoot)
 	if err != nil {
 		return nil, errors.Join(err, os.Remove(dir))
 	}

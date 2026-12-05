@@ -133,6 +133,19 @@ func get(t *testing.T, dir, name string) string {
 	return string(data)
 }
 
+func checkWorkspaceRemoved(t *testing.T, progress, root string) string {
+	t.Helper()
+	line, _, _ := strings.Cut(progress, "\n")
+	dir, ok := strings.CutPrefix(line, "workspace ")
+	if !ok || filepath.Dir(dir) != filepath.Join(root, "theora-work") {
+		t.Fatalf("unexpected workspace: %q", line)
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("workspace %s after Run: %v", dir, err)
+	}
+	return dir
+}
+
 func evidence(t *testing.T, dir, name string) map[string]any {
 	t.Helper()
 	var m map[string]any
@@ -190,6 +203,7 @@ func TestReviewedTreeExport(t *testing.T) {
 		t.Fatalf("inherited Git trace: %v", err)
 	}
 	checkExportedTree(t, g.Repo, res, parent, long)
+	checkWorkspaceRemoved(t, progress.String(), root)
 	if len(p.requests) != 1 || len(reviewer.requests) != 2 {
 		t.Fatalf("implementer/reviewer requests %d/%d", len(p.requests), len(reviewer.requests))
 	}
@@ -299,6 +313,8 @@ func TestWheelDecisions(t *testing.T) {
 				g.Checks = []string{tc.command}
 			}
 			p.turns = tc.responses
+			var progress bytes.Buffer
+			o.Progress = &progress
 			res, err := goalloop.Run(t.Context(), g, o)
 			if (err == nil) != (tc.reason == "passed") || res.Reason != tc.reason || res.Wheel != tc.endWheel || len(p.turns) != 0 {
 				t.Fatalf("%+v, %v, %d unused replies", res, err, len(p.turns))
@@ -306,6 +322,7 @@ func TestWheelDecisions(t *testing.T) {
 			if evidence(t, res.Dir, "result.json")["reason"] != tc.reason {
 				t.Fatal("stop reason missing")
 			}
+			checkWorkspaceRemoved(t, progress.String(), o.WorkRoot)
 			if err != nil && git(t, g.Repo, "branch", "--list", "theora/*") != "" {
 				t.Fatal("published on stop")
 			}
@@ -345,6 +362,45 @@ func TestExistingOutputBranch(t *testing.T) {
 	res, err := goalloop.Run(t.Context(), g, o)
 	if err == nil || res.Reason != "error" || git(t, g.Repo, "rev-parse", "theora/sample") != parent {
 		t.Fatalf("existing branch: %+v, %v", res, err)
+	}
+}
+
+func TestWorkspaceCleanupFailure(t *testing.T) {
+	g, o, p := fixture(t, t.TempDir())
+	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready")), reply(report("done", "pass"))}
+	start := o.StartWorker
+	var locked string
+	o.StartWorker = func(ctx context.Context, exe, dir string, policy sandbox.Policy, env sandbox.Env) (goalloop.Worker, error) {
+		if locked == "" {
+			locked = filepath.Join(env.Cache, "held-open")
+			f, err := os.Create(locked)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { f.Close() })
+		}
+		return start(ctx, exe, dir, policy, env)
+	}
+	var progress bytes.Buffer
+	o.Progress = &progress
+	res, err := goalloop.Run(t.Context(), g, o)
+	if err != nil || res.Reason != "passed" || res.Branch != "theora/"+g.ID || git(t, g.Repo, "rev-parse", res.Branch) != res.Commit {
+		t.Fatalf("export: %+v, %v", res, err)
+	}
+	saved := evidence(t, res.Dir, "result.json")
+	if !strings.Contains(res.CleanupError, locked) || !strings.Contains(progress.String(), res.CleanupError) ||
+		saved["cleanup_error"] != res.CleanupError || saved["reason"] != res.Reason || saved["branch"] != res.Branch {
+		t.Fatalf("cleanup failure: %+v\n%s", saved, progress.String())
+	}
+}
+
+func TestWorkspaceParentUnavailable(t *testing.T) {
+	g, o, p := fixture(t, t.TempDir())
+	parent := filepath.Join(o.WorkRoot, "theora-work")
+	put(t, parent, "occupied")
+	res, err := goalloop.Run(t.Context(), g, o)
+	if err == nil || !strings.Contains(err.Error(), parent) || res.Dir != "" || len(p.requests) != 0 || get(t, o.WorkRoot, "theora-work") != "occupied" {
+		t.Fatalf("workspace setup: %+v, %v", res, err)
 	}
 }
 
@@ -388,7 +444,10 @@ func TestGoalWithSRT(t *testing.T) {
 	t.Setenv("TEMP", root)
 	t.Setenv("TMP", root)
 	g, o, p := fixture(t, root)
+	o.WorkRoot = ""
 	o.StartWorker = nil
+	var progress bytes.Buffer
+	o.Progress = &progress
 	o.WorkerExe = filepath.Join(root, "theora-worker.exe")
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", o.WorkerExe, "./cmd/theora-worker")
 	build.Dir = project
@@ -400,7 +459,7 @@ func TestGoalWithSRT(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, filepath.Join(secrets, "sentinel"), "test fixture")
-	g.Checks = []string{"git init && git add result.txt && git -c user.name=Fixture -c user.email=test@localhost commit -m fixture && git status --short", "if not exist result.txt exit /b 1", "echo checked>check-output", "echo %GOCACHE%"}
+	g.Checks = []string{"git init && git add result.txt && git -c user.name=Fixture -c user.email=test@localhost commit -m fixture && git status --short", "if not exist result.txt exit /b 1", "echo checked>check-output", `echo %GOCACHE:\=/%`}
 	p.turns = []codex.Response{
 		reply(write("result.txt", "from worker"), report("done", "implemented")),
 		reply(tool("shell", map[string]string{"command": "echo changed>result.txt"}),
@@ -410,12 +469,14 @@ func TestGoalWithSRT(t *testing.T) {
 	}
 	res, err := goalloop.Run(t.Context(), g, o)
 	if err != nil {
-		t.Fatalf("run: %+v, %v; handoff: %s", res, err, get(t, res.Dir, "wheel-001.json"))
+		t.Fatalf("run: %+v, %v\n%s", res, err, progress.String())
 	}
+	dir := checkWorkspaceRemoved(t, progress.String(), filepath.VolumeName(g.Repo)+`\`)
+	t.Logf("removed workspace %s", dir)
 	output := messages(p.requests[2])
-	if !strings.Contains(messages(p.requests[1]), "go-build") || !strings.Contains(messages(p.requests[1]), "+checked") ||
+	if !strings.Contains(messages(p.requests[1]), filepath.ToSlash(filepath.Join(dir, "cache", "go-build"))) || !strings.Contains(messages(p.requests[1]), "+checked") ||
 		!strings.Contains(output, "exit_code=1\n") || !strings.Contains(output, "exit_code=0\nstdout:\nfrom worker") ||
-		get(t, res.Work, "result.txt") != "from worker" || git(t, g.Repo, "show", res.Branch+":result.txt") != "from worker" ||
+		git(t, g.Repo, "show", res.Branch+":result.txt") != "from worker" ||
 		git(t, g.Repo, "show", res.Branch+":check-output") != "checked" {
 		t.Fatal("missing cache, reviewer shell output, or worker result")
 	}
