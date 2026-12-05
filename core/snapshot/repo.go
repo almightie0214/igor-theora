@@ -1,0 +1,195 @@
+// Package snapshot records an implementer's files in a separate, harness-owned
+// bare Git repository. The caller must quiesce the work directory during
+// Snapshot and Restore, and serialize writers to the same repository.
+package snapshot
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/gitops"
+)
+
+const ref = "refs/heads/snapshots"
+
+type Repo struct {
+	work, dir, git string
+	env            []string
+	excludes       map[string]bool
+}
+
+// Open creates or reopens a private store. Exclusions name files or subtrees
+// relative to the work directory. A .git entry is protected at every depth.
+func Open(ctx context.Context, workDir, gitDir string, excludes []string) (*Repo, error) {
+	work, err := gitops.PhysicalPath(workDir)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(work)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("work directory is not a directory: %s", work)
+	}
+	dir, err := filepath.Abs(gitDir)
+	if err != nil {
+		return nil, err
+	}
+	dir, err = resolveDestination(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, pair := range [][2]string{{work, dir}, {dir, work}} {
+		rel, err := filepath.Rel(pathKey(pair[0]), pathKey(pair[1]))
+		if err == nil && filepath.IsLocal(rel) {
+			return nil, errors.New("work directory and Git directory must be disjoint")
+		}
+	}
+	r := &Repo{work: work, dir: dir, excludes: make(map[string]bool)}
+	for _, name := range excludes {
+		name = filepath.Clean(name)
+		if !filepath.IsLocal(name) || name == "." {
+			return nil, fmt.Errorf("invalid exclusion %q", name)
+		}
+		r.excludes[pathKey(filepath.ToSlash(name))] = true
+	}
+	r.git, err = gitops.Executable()
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	config := filepath.Join(dir, "snapshot-empty-config")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		if err := os.WriteFile(config, nil, 0600); err != nil {
+			return nil, err
+		}
+	} else if info, err := os.Lstat(config); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+		return nil, errors.New("Git directory is not a harness snapshot store")
+	}
+	// Allowlist the host environment. In particular no inherited GIT_* setting
+	// (including command-line config, alternates, templates or tracing) survives.
+	for _, key := range []string{"PATH", "SystemRoot", "WINDIR"} {
+		if value, ok := os.LookupEnv(key); ok {
+			r.env = append(r.env, key+"="+value)
+		}
+	}
+	r.env = append(r.env, "GIT_DIR="+dir, "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL="+config, "GIT_ATTR_NOSYSTEM=1", "LC_ALL=C",
+		"GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904", // empty SHA-1 tree
+		"HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir)
+	if _, err := os.Stat(filepath.Join(dir, "HEAD")); errors.Is(err, os.ErrNotExist) {
+		_, err = r.output(ctx, "init", "--bare", "--template=", "--object-format=sha1", "--initial-branch=snapshots")
+		if err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// Resolve the existing prefix before creating anything below it.
+func resolveDestination(path string) (string, error) {
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) && filepath.Dir(path) != path {
+		parent, err := resolveDestination(filepath.Dir(path))
+		return filepath.Join(parent, filepath.Base(path)), err
+	}
+	return gitops.PhysicalPath(path)
+}
+
+func pathKey(name string) string {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.ToLower(name)
+	}
+	return name
+}
+
+func (r *Repo) excluded(name string) bool {
+	name = pathKey(name)
+	var prefix string
+	for part := range strings.SplitSeq(name, "/") {
+		prefix += part
+		if strings.EqualFold(part, ".git") || r.excludes[prefix] {
+			return true
+		}
+		prefix += "/"
+	}
+	return false
+}
+
+func (r *Repo) command(ctx context.Context, args ...string) *exec.Cmd {
+	empty := filepath.Join(r.dir, "snapshot-empty-config")
+	cmd := exec.CommandContext(ctx, r.git, append([]string{
+		"-c", "core.hooksPath=" + empty, "-c", "core.attributesFile=" + empty,
+		"-c", "core.fsmonitor=false", "-c", "gc.auto=0",
+	}, args...)...)
+	cmd.Dir, cmd.Env = r.dir, r.env
+	return cmd
+}
+
+func (r *Repo) run(ctx context.Context, out io.Writer, args ...string) error {
+	cmd := r.command(ctx, args...)
+	var stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = out, &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git %s: %w: %s", args[0], err, stderr.String())
+	}
+	return nil
+}
+
+func (r *Repo) output(ctx context.Context, args ...string) ([]byte, error) {
+	var out bytes.Buffer
+	err := r.run(ctx, &out, args...)
+	return out.Bytes(), err
+}
+
+func checkID(id string) error {
+	if len(id) == 40 {
+		if _, err := hex.DecodeString(id); err == nil {
+			return nil
+		}
+	}
+	return errors.New("expected a full snapshot ID")
+}
+
+type entry struct{ mode, oid string }
+
+func (r *Repo) tree(ctx context.Context, id string) (map[string]entry, error) {
+	files := make(map[string]entry)
+	if err := checkID(id); err != nil {
+		return nil, err
+	}
+	out, err := r.output(ctx, "ls-tree", "-rz", id+"^{commit}")
+	if err != nil {
+		return nil, err
+	}
+	for row := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		if row == "" {
+			continue
+		}
+		header, name, ok := strings.Cut(row, "\t")
+		h := strings.Fields(header)
+		local := filepath.FromSlash(name)
+		if !ok || len(h) != 3 || h[1] != "blob" || !filepath.IsLocal(local) || local == "." || filepath.ToSlash(filepath.Clean(local)) != name {
+			return nil, fmt.Errorf("invalid snapshot entry %q", row)
+		}
+		files[name] = entry{h[0], h[2]}
+	}
+	return files, nil
+}

@@ -1,0 +1,166 @@
+package snapshot
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Restore materializes id without moving the latest snapshot ref. Protected
+// entries stay in place. A protected directory-to-file conflict is reported
+// before any changes. After an I/O error it is safe to retry the same restore.
+func (r *Repo) Restore(ctx context.Context, id string) error {
+	target, err := r.tree(ctx, id)
+	if err != nil {
+		return err
+	}
+	maps.DeleteFunc(target, func(name string, _ entry) bool { return r.excluded(name) })
+	current, err := r.scan(ctx, target)
+	if err != nil {
+		return err
+	}
+	dirs := make(map[string]bool)
+	keepParents := func(name string) {
+		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+			dirs[dir] = true
+		}
+	}
+	for _, name := range current.protected {
+		keepParents(name)
+	}
+	protectedDirs := make(map[string]bool)
+	for dir := range dirs {
+		protectedDirs[pathKey(dir)] = true
+	}
+	for name := range target {
+		if protectedDirs[pathKey(name)] {
+			return fmt.Errorf("restoring %q would remove a protected entry", name)
+		}
+	}
+	for name := range target {
+		keepParents(name)
+	}
+	for _, name := range current.remove {
+		if err := os.Remove(filepath.Join(r.work, name)); err != nil {
+			return err
+		}
+	}
+	for _, dir := range slices.Backward(current.dirs) {
+		if dirs[dir] {
+			delete(dirs, dir)
+		} else {
+			if err := os.Remove(filepath.Join(r.work, dir)); err != nil {
+				return err
+			}
+		}
+	}
+	// Create missing parents in order. An existing entry under an unexpected
+	// spelling (e.g. an NTFS short name for an excluded directory) is a conflict.
+	for _, dir := range slices.Sorted(maps.Keys(dirs)) {
+		if err := os.Mkdir(filepath.Join(r.work, dir), 0755); err != nil {
+			return err
+		}
+	}
+	var names []string
+	var ids strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(target)) {
+		existing, ok := current.files[name]
+		if existing == target[name] {
+			continue
+		}
+		if !ok {
+			_, err := os.Lstat(filepath.Join(r.work, name))
+			if err == nil {
+				return fmt.Errorf("unrecognized existing path for snapshot entry %q", name)
+			}
+			if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+		names = append(names, name)
+		fmt.Fprintln(&ids, target[name].oid)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	cmd := r.command(ctx, "cat-file", "--batch")
+	var stderr bytes.Buffer
+	cmd.Stdin, cmd.Stderr = strings.NewReader(ids.String()), &stderr
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	reader := bufio.NewReader(out)
+	for _, name := range names {
+		if err = restoreBlob(reader, filepath.Join(r.work, name), target[name]); err != nil {
+			break
+		}
+	}
+	out.Close()
+	if waitErr := cmd.Wait(); waitErr != nil {
+		return fmt.Errorf("read snapshot: %w: %s", errors.Join(err, waitErr), stderr.String())
+	}
+	return err
+}
+
+func restoreBlob(r *bufio.Reader, dest string, e entry) error {
+	header, err := r.ReadString('\n')
+	if err != nil {
+		return err
+	}
+	size, ok := strings.CutPrefix(strings.TrimSuffix(header, "\n"), e.oid+" blob ")
+	n, err := strconv.ParseInt(size, 10, 64)
+	if !ok || err != nil || n < 0 {
+		return fmt.Errorf("unexpected blob header %q", header)
+	}
+	dir := filepath.Dir(dest)
+	// Replace the directory entry. Writing through an existing symlink or hard
+	// link could alter a protected file, even when dest itself is in scope.
+	f, err := os.CreateTemp(dir, ".snapshot-*")
+	if err != nil {
+		return err
+	}
+	temp := f.Name()
+	defer os.Remove(temp)
+	if e.mode == "120000" {
+		if err := f.Close(); err != nil {
+			return err
+		}
+		var link strings.Builder
+		if _, err := io.CopyN(&link, r, n); err != nil {
+			return err
+		}
+		if err := os.Remove(temp); err != nil {
+			return err
+		}
+		if err := os.Symlink(link.String(), temp); err != nil {
+			return err
+		}
+	} else {
+		mode := os.FileMode(0644)
+		if e.mode == "100755" {
+			mode = 0755
+		}
+		_, copyErr := io.CopyN(f, r, n)
+		if err := errors.Join(copyErr, f.Chmod(mode), f.Close()); err != nil {
+			return err
+		}
+	}
+	if end, err := r.ReadByte(); err != nil || end != '\n' {
+		return errors.New("incomplete Git blob")
+	}
+	return os.Rename(temp, dest)
+}
