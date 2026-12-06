@@ -76,7 +76,11 @@ func TestLandingUpdatesBaseWorktreeAndOrigin(t *testing.T) {
 	p.turns = []codex.Response{reply(write("result", "landed\n"), write("lines.txt", "one\ntwo\n"), report("done", "ready")), reply(report("done", "pass"))}
 	res := runPassed(t, g, o)
 	checkLandingRecord(t, g, res)
-	if got := get(t, work, "local.tmp"); got != "ignored" || res.Backup != "" || res.Worktree != "실제 폴더 갱신" {
+	var note string
+	if err := taskDB(t).QueryRow("select choice from decisions where task_id=? and kind='landing'", g.ID).Scan(&note); err != nil || note != "commit "+res.Commit+", push 성공, 실제 폴더 갱신" {
+		t.Fatalf("landing decision %q: %v", note, err)
+	}
+	if got := get(t, work, "local.tmp"); got != "ignored" || res.Backup != "" || res.Worktree != "갱신" {
 		t.Fatalf("ignored-only landing: local.tmp=%q backup=%q worktree=%q", got, res.Backup, res.Worktree)
 	}
 	if git(t, origin, "rev-parse", g.Base) != res.Commit || git(t, work, "rev-parse", "HEAD") != res.Commit || strings.TrimSpace(get(t, work, "result")) != "checked-out" || get(t, work, "lines.txt") != "one\r\ntwo\r\n" || git(t, origin, "show", res.Commit+":result") != "landed" {

@@ -1,8 +1,10 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
+	"strings"
 )
 
 type Landing struct {
@@ -11,6 +13,19 @@ type Landing struct {
 	Push     string `json:"push,omitempty"`
 	Worktree string `json:"worktree,omitempty"`
 	Backup   string `json:"backup,omitempty"`
+}
+
+// Summary names each landing step once and leaves out steps with no value.
+func (l Landing) Summary() string {
+	push := map[string]string{"pushed": "성공", "no_origin": "origin 없음"}[l.Push]
+	parts := []string{"commit " + l.Commit, "push " + cmp.Or(push, l.Push)}
+	if l.Worktree != "" {
+		parts = append(parts, "실제 폴더 "+l.Worktree)
+	}
+	if l.Backup != "" {
+		parts = append(parts, "백업 "+l.Backup)
+	}
+	return strings.Join(parts, ", ")
 }
 
 func (s *Store) Landing(task, repo, base string, round int) (Landing, error) {

@@ -3,7 +3,6 @@ package taskloop
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
@@ -247,7 +246,7 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 		}
 	}
 	r.landing.Complete = t.origin || err == nil
-	note := fmt.Sprintf("commit %s, push %s, 실제 폴더 %s, 백업 %s", r.landing.Commit, r.landing.Push, r.landing.Worktree, r.landing.Backup)
+	note := r.landing.Summary()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := r.newDecision("landing", "harness", "착륙", note, "착륙 단계별 처리 결과")

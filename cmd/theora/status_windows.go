@@ -46,7 +46,7 @@ func status(ctx context.Context, args []string, db *store.Store, out io.Writer) 
 			if err != nil {
 				return err
 			}
-			if _, err = fmt.Fprintf(out, "%s  %s  회차 %d  종료 %s  토큰 %d  새 결정 %d\n", t.ID, state, t.Round, cmp.Or(t.Reason, "-"), t.Tokens, t.Unseen); err != nil {
+			if _, err = fmt.Fprintf(out, "%s  %s  회차 %d  토큰 %d  새 결정 %d\n", t.ID, stateText(state, t.Reason), t.Round, t.Tokens, t.Unseen); err != nil {
 				return err
 			}
 		}
@@ -70,13 +70,21 @@ func status(ctx context.Context, args []string, db *store.Store, out io.Writer) 
 	return nil
 }
 
+// stateText names why an ended Task ended. The store keeps "stopped" and the reason apart.
+func stateText(state, reason string) string {
+	if state == "stopped" {
+		return "끝남: " + oneLine(reason)
+	}
+	return state
+}
+
 func oneLine(text string) string {
 	return cmp.Or(strings.Join(strings.Fields(text), " "), "-")
 }
 
 func detailText(d store.TaskDetail) (string, int64) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s  %s  종료 %s\n저장소 %s  base %s\n실행 폴더 %s\n", d.ID, d.Status, oneLine(d.Reason), d.Repo, d.Base, cmp.Or(d.Dir, "-"))
+	fmt.Fprintf(&b, "%s  %s\n저장소 %s  base %s\n실행 폴더 %s\n", d.ID, stateText(d.Status, d.Reason), d.Repo, d.Base, cmp.Or(d.Dir, "-"))
 	for _, r := range d.Rounds {
 		verdict := "판정 전"
 		if r.Pass != nil {
@@ -101,7 +109,8 @@ func detailText(d store.TaskDetail) (string, int64) {
 		fmt.Fprintf(&b, "결정%s  %s  회차 %d  %s  %s → %s  이유 %s\n", mark, v.RecordedAt, v.Round, oneLine(v.Actor), oneLine(v.Situation), oneLine(v.Choice), oneLine(v.Reason))
 	}
 	if l := d.Landing; l != nil {
-		fmt.Fprintf(&b, "착륙  commit %s  push %s  실제 폴더 %s  백업 %s  완료 %t\n", oneLine(l.Commit), oneLine(l.Push), oneLine(l.Worktree), oneLine(l.Backup), l.Complete)
+		done := map[bool]string{true: "끝남", false: "끝나지 않음"}[l.Complete]
+		fmt.Fprintf(&b, "착륙  %s  (%s)\n", oneLine(l.Summary()), done)
 	} else {
 		fmt.Fprintln(&b, "착륙 기록 없음")
 	}

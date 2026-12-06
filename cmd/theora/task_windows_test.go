@@ -169,7 +169,7 @@ func TestQueuedTellAndSessionStatus(t *testing.T) {
 		t.Fatal("expected output failure")
 	}
 	out := c.command("status", "demo")
-	for _, want := range []string{"demo  stopped", "all_blocked", "결정 [새]", "continue", "토큰 합계 105", "orchestrator 105", "캐시 적중률 40.0%", "압축 0회"} {
+	for _, want := range []string{"demo  끝남: all_blocked", "all_blocked", "결정 [새]", "continue", "토큰 합계 105", "orchestrator 105", "캐시 적중률 40.0%", "압축 0회"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in %s", want, out)
 		}
