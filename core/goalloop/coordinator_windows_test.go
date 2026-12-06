@@ -230,7 +230,7 @@ func TestRestartOrchestrator(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	var n int
-	if err := goalDB(t).QueryRow("select count(*) from decisions where actor='harness'").Scan(&n); err != nil || n != 1 {
+	if err := goalDB(t).QueryRow("select count(*) from decisions where actor='harness' and choice='조율자 세션 교체'").Scan(&n); err != nil || n != 1 {
 		t.Fatalf("restart decisions %d %v", n, err)
 	}
 }

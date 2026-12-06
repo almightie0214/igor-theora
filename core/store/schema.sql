@@ -117,7 +117,10 @@ CREATE TABLE IF NOT EXISTS verdicts (
 );
 
 CREATE TABLE IF NOT EXISTS landings (
-    goal_id TEXT NOT NULL REFERENCES goals(id),
+    goal_id TEXT PRIMARY KEY NOT NULL REFERENCES goals(id),
+    wheel INTEGER NOT NULL,
+    repository TEXT NOT NULL,
+    complete INTEGER NOT NULL,
     base_branch TEXT NOT NULL,
     commit_hash TEXT NOT NULL,
     push_result TEXT NOT NULL,

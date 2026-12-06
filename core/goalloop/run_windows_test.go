@@ -129,6 +129,7 @@ func put(t *testing.T, path, data string) {
 func fixture(t *testing.T, root string) (goalloop.Goal, goalloop.Options, *script) {
 	t.Helper()
 	home := testdir.Home(t)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
 	profile := os.Getenv("USERPROFILE")
 	repo := filepath.Join(root, "target")
 	git(t, root, "init", "--template=", "-b", "main", repo)
@@ -226,14 +227,11 @@ func messages(req codex.Request) string {
 	return b.String()
 }
 
-func TestReviewedTreeExport(t *testing.T) {
+func TestReviewedTreeLanding(t *testing.T) {
 	root := testdir.New(t)
 	g, o, p := fixture(t, root)
 	parent := git(t, g.Repo, "rev-parse", "HEAD")
-	g.Base = parent
-	put(t, filepath.Join(g.Repo, "base"), "later commit")
-	git(t, g.Repo, "commit", "-am", "advance source branch")
-	put(t, filepath.Join(g.Repo, "base"), "uncommitted")
+
 	long := strings.Repeat("diff evidence\n", 2048) + "end-of-diff\n"
 	p.turns = []codex.Response{
 		reply(write(".gitignore", "patch\n"), write("new.tmp", "ignored"), write("large", "excluded"), write("patch", long),
@@ -250,21 +248,15 @@ func TestReviewedTreeExport(t *testing.T) {
 	}
 	var progress bytes.Buffer
 	o.Progress = &progress
-	// Host environment must never control the harness Git process.
+	// Internal Git must ignore the host environment when preparing the candidate.
 	t.Setenv("GIT_CONFIG_COUNT", "1")
-	t.Setenv("GIT_CONFIG_KEY_0", "init.defaultBranch")
-	t.Setenv("GIT_CONFIG_VALUE_0", "invalid branch")
-	trace := filepath.Join(root, "trace")
-	t.Setenv("GIT_TRACE", trace)
+	t.Setenv("GIT_CONFIG_KEY_0", "user.name")
+	t.Setenv("GIT_CONFIG_VALUE_0", "Host checkout")
 	res, err := goalloop.Run(t.Context(), g, o)
-	t.Setenv("GIT_TRACE", "")
 	if err != nil || res.Reason != "passed" || res.Wheel != 1 {
 		t.Fatalf("%+v %v", res, err)
 	}
-	if _, err := os.Stat(trace); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("inherited Git trace: %v", err)
-	}
-	checkExportedTree(t, g.Repo, res, parent, long)
+	checkLandedTree(t, g.Repo, res, parent, long)
 	checkWorkspaceRemoved(t, progress.String(), o.Home)
 	if len(p.requests) != 1 || len(reviewer.requests) != 2 {
 		t.Fatalf("implementer/reviewer requests %d/%d", len(p.requests), len(reviewer.requests))
@@ -275,24 +267,27 @@ func TestReviewedTreeExport(t *testing.T) {
 	}
 }
 
-func checkExportedTree(t *testing.T, repo string, res goalloop.Result, parent, long string) {
+func checkLandedTree(t *testing.T, repo string, res goalloop.Result, parent, long string) {
 	t.Helper()
-	if got := git(t, repo, "rev-parse", res.Branch+"^"); got != parent {
+	if got := git(t, repo, "rev-parse", res.Commit+"^"); got != parent {
 		t.Fatal(got)
 	}
-	if got := git(t, filepath.Join(res.Dir, "export"), "rev-parse", "HEAD"); got != res.Commit {
-		t.Fatalf("export HEAD %s, published %s", got, res.Commit)
+	if got := git(t, repo, "rev-parse", "HEAD"); got != res.Commit {
+		t.Fatalf("HEAD %s, landed %s", got, res.Commit)
 	}
-	if got := git(t, repo, "show", res.Branch+":patch"); got != strings.TrimSpace(long) {
+	if got := git(t, repo, "show", "-s", "--format=%an", res.Commit); got != "Theora" {
+		t.Fatal("host configuration changed the landing author", got)
+	}
+	if got := git(t, repo, "show", res.Commit+":patch"); got != strings.TrimSpace(long) {
 		t.Fatal("wrong exported patch")
 	}
-	if got := git(t, repo, "show", res.Branch+":bytes.raw"); got != "a\r\nb" {
+	if got := git(t, repo, "show", res.Commit+":bytes.raw"); got != "a\r\nb" {
 		t.Fatalf("raw bytes %q", got)
 	}
-	if got := git(t, repo, "show", res.Branch+":base"); got != "base" || get(t, repo, "base") != "uncommitted" {
+	if got := git(t, repo, "show", res.Commit+":base"); got != "base" || get(t, repo, "base") != "base" {
 		t.Fatal("wrong base or source checkout changed")
 	}
-	names := strings.Fields(git(t, repo, "ls-tree", "-r", "--name-only", res.Branch))
+	names := strings.Fields(git(t, repo, "ls-tree", "-r", "--name-only", res.Commit))
 	for _, n := range []string{"large", "new.tmp", "tracked.tmp", "forbidden"} {
 		if slices.Contains(names, n) {
 			t.Fatalf("unexpected export %q", n)
@@ -346,12 +341,12 @@ func TestWorkspaceCleanupFailure(t *testing.T) {
 	var progress bytes.Buffer
 	o.Progress = &progress
 	res, err := goalloop.Run(t.Context(), g, o)
-	if err != nil || res.Reason != "passed" || res.Branch != "theora/"+g.ID || git(t, g.Repo, "rev-parse", res.Branch) != res.Commit {
+	if err != nil || res.Reason != "passed" || git(t, g.Repo, "rev-parse", g.Base) != res.Commit {
 		t.Fatalf("export: %+v, %v", res, err)
 	}
 	saved := evidence(t, res.Dir, "result.json")
 	if !strings.Contains(res.CleanupError, locked) || !strings.Contains(progress.String(), res.CleanupError) ||
-		saved["cleanup_error"] != res.CleanupError || saved["reason"] != res.Reason || saved["branch"] != res.Branch {
+		saved["cleanup_error"] != res.CleanupError || saved["reason"] != res.Reason || saved["commit"] != res.Commit {
 		t.Fatalf("cleanup failure: %+v\n%s", saved, progress.String())
 	}
 }
@@ -436,8 +431,8 @@ func TestGoalWithSRT(t *testing.T) {
 	reviewOutput := messages(p.requests[2])
 	if strings.Contains(messages(p.requests[1]), filepath.ToSlash(filepath.Join(dir, "cache", "go-build"))) || !strings.Contains(messages(p.requests[1]), "/go-build") || !strings.Contains(reviewOutput, "checked") ||
 		!strings.Contains(reviewOutput, "exit_code=1\n") || !strings.Contains(reviewOutput, "exit_code=0\nstdout:\nfrom worker") ||
-		git(t, g.Repo, "show", res.Branch+":result.txt") != "from worker" ||
-		strings.Contains(git(t, g.Repo, "ls-tree", "--name-only", res.Branch), "check-output") {
+		git(t, g.Repo, "show", res.Commit+":result.txt") != "from worker" ||
+		strings.Contains(git(t, g.Repo, "ls-tree", "--name-only", res.Commit), "check-output") {
 		t.Fatal("missing cache, reviewer shell output, or worker result")
 	}
 	t.Run("inherited home", func(t *testing.T) {

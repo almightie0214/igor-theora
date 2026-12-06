@@ -45,8 +45,8 @@ func TestConcurrentGoals(t *testing.T) {
 		goal, opts := g, o
 		goal.ID = id
 		opts.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
-		p := &script{turns: []codex.Response{reply(write(id, id), report("done", "ready")), reply(report("done", "pass"))}}
-		opts.Implementer, opts.Reviewer = p, p
+		opts.Implementer = &script{turns: []codex.Response{reply(write(id, id), report("done", "ready"))}}
+		opts.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass")), reply(report("done", "pass after catch-up"))}}
 		wg.Go(func() {
 			<-start
 			res, err := goalloop.Run(t.Context(), goal, opts)
@@ -73,18 +73,14 @@ func TestConcurrentGoals(t *testing.T) {
 		t.Fatal(entries, err)
 	}
 	refs := strings.Fields(git(t, store, "for-each-ref", "--format=%(refname)"))
-	if len(refs) != 2 {
-		t.Fatal(refs)
-	}
 	for i, id := range goals {
 		dir := results[i].Dir
 		ref := snapshotRef(id, dir)
 		if filepath.Dir(dir) != runs || !slices.Contains(refs, ref) {
 			t.Fatal(dir, refs)
 		}
-		files := git(t, store, "ls-tree", "--name-only", ref, "--", goals[0], goals[1])
-		if files != id || git(t, store, "show", ref+":"+id) != id {
-			t.Fatal(ref, files)
+		if git(t, store, "show", ref+":"+id) != id || get(t, g.Repo, id) != id {
+			t.Fatal("missing Goal result", ref, id)
 		}
 	}
 }

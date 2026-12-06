@@ -284,9 +284,11 @@ func TestBlockedMemoStopsSession(t *testing.T) {
 		t.Run(fmt.Sprintf("while_closing_%v", closing), func(t *testing.T) {
 			api := &sessionAPI{window: 100}
 			calls := 0
+			memoStarted := make(chan struct{})
 			api.send = func(ctx context.Context, r codex.Request) (codex.Response, error) {
 				if isMemo(r) {
 					if closing {
+						close(memoStarted)
 						<-ctx.Done()
 					}
 					return codex.Response{}, authprovider.ErrAllBlocked
@@ -296,6 +298,7 @@ func TestBlockedMemoStopsSession(t *testing.T) {
 					return answer(65, call("start", "read", `{"path":"file"}`)), nil
 				}
 				if closing {
+					<-memoStarted // Exercise an in-flight provider response during shutdown.
 					return answer(10, report("done")), nil
 				}
 				<-ctx.Done()

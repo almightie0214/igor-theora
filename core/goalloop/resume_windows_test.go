@@ -164,17 +164,21 @@ func TestResumePinnedCheckout(t *testing.T) {
 	if err == nil || first.Reason != "error" {
 		t.Fatal(first, err)
 	}
-	parent := git(t, filepath.Join(first.Dir, "export"), "rev-parse", "HEAD")
+	source := g.Repo
 	g.Repo, g.Base = filepath.Join(root, "other"), "changed-base"
-	git(t, root, "init", "--template=", "-b", "main", g.Repo)
+	git(t, root, "clone", "--local", source, g.Repo)
+	git(t, g.Repo, "remote", "remove", "origin")
+	git(t, g.Repo, "switch", "-c", g.Base)
+	git(t, g.Repo, "commit", "--allow-empty", "-m", "new base")
+	parent := git(t, g.Repo, "rev-parse", "HEAD")
 	o.Orchestrator = &script{turns: []codex.Response{reply(propose())}}
 	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "ok"))}}
 	res, err := goalloop.Run(t.Context(), g, o)
 	if err != nil || res.Dir != first.Dir || res.Reason != "passed" || len(impl.requests) != 1 {
 		t.Fatal(res, err)
 	}
-	if git(t, g.Repo, "rev-parse", res.Commit+"^") != parent || strings.Contains(git(t, g.Repo, "ls-tree", "--name-only", res.Commit), "settings.tmp") {
-		t.Fatal("pinned export changed")
+	if git(t, g.Repo, "rev-parse", res.Commit+"^^") != parent || strings.Contains(git(t, g.Repo, "ls-tree", "--name-only", res.Commit), "settings.tmp") {
+		t.Fatal("generated definition was not replayed on the new base")
 	}
 }
 

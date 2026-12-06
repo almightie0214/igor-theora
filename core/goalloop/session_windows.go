@@ -75,7 +75,7 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 			}
 		}
 	}
-	if s.Role == "implementer" {
+	if s.Role == "implementer" && piece != "" {
 		s.AfterTool = func(call, _ codex.Item) error {
 			id, err := r.store.Snapshot(ctx)
 			if err != nil {

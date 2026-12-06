@@ -38,11 +38,13 @@ type Result struct {
 	Wheel        int    `json:"wheel"`
 	Reason       string `json:"reason"`
 	Detail       string `json:"detail,omitempty"`
-	Branch       string `json:"branch,omitempty"`
-	Commit       string `json:"commit,omitempty"`
+	store.Landing
 }
 
 type run struct {
+	conflicts                      []string
+	gateConflict                   bool
+	resolvedGate                   *gate.Definition
 	goal                           Goal
 	opts                           Options
 	dir, work, cache, project, ref string
@@ -52,6 +54,10 @@ type run struct {
 	definition                     gate.Definition
 	localFiles                     []string
 	parent, base, current          string
+	heads                          baseHeads
+	generated                      bool
+	landing                        store.Landing
+	landingErr                     error
 	agents, claude                 string
 	ctx                            context.Context
 	cancel                         context.CancelFunc
@@ -107,7 +113,10 @@ func Run(ctx context.Context, goal Goal, opts Options) (result Result, err error
 		return result, err
 	}
 	if previous != nil && previous.EndReason == "passed" {
-		return result, fmt.Errorf("이미 통과한 Goal: %s", goal.ID)
+		return result, fmt.Errorf("이미 착륙한 Goal: %s", goal.ID)
+	}
+	if err := validateBase(ctx, goal); err != nil {
+		return result, err
 	}
 	if opts.Progress == nil {
 		opts.Progress = io.Discard
@@ -165,19 +174,9 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	if err = r.startWheels(); err != nil {
 		return result, err
 	}
-	reason, err := r.coordinate()
-	if err != nil {
-		return result, err
-	}
-	if reason != "passed" {
-		result.Reason = reason
-		return result, nil
-	}
-	result.Commit, err = r.export(r.ctx)
-	if err == nil {
-		result.Branch = "theora/" + r.goal.ID
-	}
-	return result, err
+	result.Reason, err = r.drive()
+	result.Landing = r.landing
+	return result, errors.Join(err, r.landingErr)
 }
 
 // Keep worker failures through shutdown, even if the parent canceled first.

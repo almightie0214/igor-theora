@@ -67,9 +67,10 @@ type Report struct {
 }
 
 type Result struct {
-	Reason Reason
-	Report *Report
-	Usage  codex.Usage
+	Destination codex.Destination
+	Reason      Reason
+	Report      *Report
+	Usage       codex.Usage
 }
 
 const noProgressLimit = 3
@@ -94,6 +95,7 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	if blocked := s.finalProviderError(ctx); blocked != nil {
 		result.Reason, result.Report, err = Failed, nil, blocked
 	}
+	result.Destination = s.lastReply
 	result.Usage = s.usage
 	if err = errors.Join(err, s.finishBackground(), s.log.err, s.log.file.Close()); err != nil && result.Reason != Canceled {
 		result.Reason = Failed
@@ -323,6 +325,9 @@ func (s *conversation) initialRequest() codex.Request {
 }
 
 func (s *conversation) observe(resp codex.Response, err error, memo bool) {
+	if !memo && resp.Model != "" {
+		s.lastReply = destination(resp)
+	}
 	s.record(Event{Response: &resp, Err: err, Memo: memo})
 	for _, tried := range resp.Tried {
 		addUsage(&s.usage, tried.Usage, !s.used)

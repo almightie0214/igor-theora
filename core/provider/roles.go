@@ -134,3 +134,18 @@ func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writ
 	}
 	return errors.Join(failures...)
 }
+
+// RetryTarget restricts a fresh conflict session to one configured model.
+func (r *Role) RetryTarget(answer codex.Destination, next bool) *Role {
+	i := slices.IndexFunc(r.targets, func(t target) bool { return t.Provider == answer.Provider && t.Model == answer.Model })
+	if i < 0 {
+		return nil
+	}
+	if next {
+		i++
+	}
+	if i == len(r.targets) {
+		return nil
+	}
+	return &Role{targets: r.targets[i : i+1], accounts: r.accounts}
+}

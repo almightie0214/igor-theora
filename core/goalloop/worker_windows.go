@@ -13,6 +13,10 @@ import (
 type Worker = gate.Worker
 
 func (r *run) startWorker(ctx context.Context, dir, cache string, readOnly bool) (Worker, error) {
+	return r.workerWithDeny(ctx, dir, cache, readOnly, nil)
+}
+
+func (r *run) workerWithDeny(ctx context.Context, dir, cache string, readOnly bool, deny []string) (Worker, error) {
 	policy := sandbox.Policy{AllowWrite: []string{dir, cache}}
 	if readOnly {
 		policy = sandbox.Policy{AllowWrite: []string{cache}, ReadOnly: []string{dir}}
@@ -32,6 +36,7 @@ func (r *run) startWorker(ctx context.Context, dir, cache string, readOnly bool)
 		return nil, err
 	}
 	policy.DenyRead = append([]string{secrets}, r.goal.DenyRead...)
+	policy.DenyRead = append(policy.DenyRead, deny...)
 	policy.Private = r.private
 	return r.opts.StartWorker(ctx, r.opts.WorkerExe, dir, policy, sandbox.Env{State: state, Cache: cache})
 }

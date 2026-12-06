@@ -81,6 +81,9 @@ func TestRoleOrder(t *testing.T) {
 			if err != nil || res.Status != "completed" || !slices.Equal(calls, tc.want) {
 				t.Fatalf("%v %v calls %v", res, err, calls)
 			}
+			if tc.name == "first" {
+				checkRetryTargets(t, roles.Implementer)
+			}
 			calls = nil
 			res, err = roles.Reviewer.Complete(t.Context(), codex.Request{})
 			if err != nil || res.Model != "review" || !slices.Equal(calls, []string{"D/review"}) {
@@ -264,5 +267,26 @@ func roleTransport(t *testing.T, stops []string, calls *[]string) transport {
 			return r
 		}
 		return reply(200, completed)
+	}
+}
+
+func checkRetryTargets(t *testing.T, role *provider.Role) {
+	t.Helper()
+	first := codex.Destination{Provider: "codex", Model: "first"}
+	for _, tc := range []struct {
+		next  bool
+		model string
+	}{{false, "first"}, {true, "next"}} {
+		retry := role.RetryTarget(first, tc.next)
+		if retry == nil {
+			t.Fatalf("missing retry target %s", tc.model)
+		}
+		result, err := retry.Complete(t.Context(), codex.Request{})
+		if err != nil || result.Model != tc.model {
+			t.Fatalf("retry target %s: %s, %v", tc.model, result.Model, err)
+		}
+	}
+	if role.RetryTarget(codex.Destination{Provider: "claude", Model: "next"}, true) != nil {
+		t.Fatal("unexpected third target")
 	}
 }

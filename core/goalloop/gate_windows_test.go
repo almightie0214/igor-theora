@@ -67,7 +67,7 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 	if !slices.ContainsFunc(vs[1].Flags, func(f gate.Flag) bool { return f.Kind == "gate" && f.Path == gate.Filename }) {
 		t.Fatal(vs[1].Flags)
 	}
-	files := git(t, g.Repo, "ls-tree", "--name-only", res.Branch)
+	files := git(t, g.Repo, "ls-tree", "--name-only", res.Commit)
 	if strings.Contains(files, ".env") || strings.Contains(files, "build.tmp") {
 		t.Fatal(files)
 	}
@@ -172,14 +172,14 @@ func checkGeneratedCommit(t *testing.T, repo, parent string, res goalloop.Result
 		t.Fatal("wrong generated ancestor")
 	}
 	var n int
-	if err := goalDB(t).QueryRow("select count(*) from decisions where actor='harness' and choice <> '' and reason <> ''").Scan(&n); err != nil || n != 1 {
+	if err := goalDB(t).QueryRow("select count(*) from decisions where actor='harness' and situation='base에 gate 정의가 없음' and choice <> '' and reason <> ''").Scan(&n); err != nil || n != 1 {
 		t.Fatal("gate definition decision", n, err)
 	}
 	v := gateResults(t)[0]
 	if !v.Pass || len(v.Checks) != 2 {
 		t.Fatal(v)
 	}
-	if git(t, repo, "show", res.Branch+":result") != "yes" {
+	if git(t, repo, "show", res.Commit+":result") != "yes" {
 		t.Fatal("implementer did not see tracked definition")
 	}
 }

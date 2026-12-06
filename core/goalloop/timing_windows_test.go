@@ -23,13 +23,14 @@ func TestPreviousPassCheckTimes(t *testing.T) {
 	git(t, g.Repo, "commit", "-am", "gate commands")
 	first, other := g.Repo, filepath.Join(root, "other")
 	git(t, root, "clone", "--local", first, other)
+	git(t, other, "remote", "remove", "origin")
 	previous := make(map[string]gate.CheckTimes)
 	for i, repo := range []string{first, other, first, first} {
 		g.ID, g.Repo = []string{"first", "other", "second", "third"}[i], repo
 		coord := &script{turns: []codex.Response{reply(accept("write acceptance"), call("wait"), propose())}}
 		reviewer := &script{turns: []codex.Response{reply(report("done", "criterion met"))}}
 		o.Orchestrator, o.Reviewer = coord, reviewer
-		impl.turns = []codex.Response{reply(write("check.cmd", "@echo accepted\r\n"), call("report", "status", "done", "summary", "checker", "command", command))}
+		impl.turns = []codex.Response{reply(write("check.cmd", "@echo accepted "+g.ID+"\r\n"), call("report", "status", "done", "summary", "checker", "command", command))}
 		res, err := goalloop.Run(t.Context(), g, o)
 		if err != nil || res.Reason != "passed" {
 			t.Fatalf("%s: %+v %v; gate: %s", g.ID, res, err, output(coord.requests[len(coord.requests)-1], "propose_done"))

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
@@ -50,7 +51,7 @@ func (g localGit) run(ctx context.Context, dir string, stdin []byte, args ...str
 	cmd.Dir, cmd.Env, cmd.Stdin = dir, g.env, bytes.NewReader(stdin)
 	out, err := cmd.Output()
 	if e, ok := errors.AsType[*exec.ExitError](err); ok {
-		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(e.Stderr)))
+		return out, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(e.Stderr)))
 	}
 	return out, err
 }
@@ -95,7 +96,9 @@ func (r *run) prepare(ctx context.Context) error {
 	}
 	g.env = append(g.env, "GIT_ATTR_SOURCE="+strings.TrimSpace(string(emptyTree)))
 	r.git = g
-	if err := r.pinExport(ctx, g, pinned.Parent); err != nil {
+	r.heads, r.generated = pinned.Heads, pinned.Generated
+	r.conflicts = pinned.Conflicts
+	if err := r.pinBase(ctx, g, pinned.Parent); err != nil {
 		return err
 	}
 	if err := g.copyBase(ctx, r.work, export, r.parent); err != nil {
@@ -116,76 +119,66 @@ func (r *run) prepare(ctx context.Context) error {
 	if err = r.prepareTree(ctx, root, pinned); err != nil {
 		return err
 	}
+	return r.restoreGate(ctx, pinned)
+}
+
+func (r *run) restoreGate(ctx context.Context, pinned checkout) error {
+	r.gateConflict, r.resolvedGate = pinned.GateConflict, pinned.ResolvedGate
+	if pinned.Pending != "" {
+		if err := r.applyCatchUp(ctx, pinned.Pending); err != nil {
+			return err
+		}
+	}
+	if len(r.conflicts) > 0 {
+		r.notice += "\nbase 병합 충돌: " + strings.Join(r.conflicts, ", ")
+	}
+	if r.gateConflict {
+		return nil
+	}
+	if r.resolvedGate != nil {
+		r.definition = *r.resolvedGate
+		return nil
+	}
 	return r.prepareDefinition(ctx)
 }
 
 func (r *run) storeDir() string  { return filepath.Join(r.project, "internal.git") }
 func (r *run) exportDir() string { return filepath.Join(r.dir, "export") }
 
-func (r *run) export(ctx context.Context) (string, error) {
-	dir := r.exportDir()
-	g := r.git
-	if err := r.store.Materialize(ctx, r.current, dir, true); err != nil {
-		return "", err
-	}
-	// Seed the clean index with base modes (Windows has no executable bit).
-	if _, err := g.run(ctx, dir, nil, "read-tree", r.parent); err != nil {
-		return "", err
-	}
-	if _, err := g.run(ctx, dir, nil, "add", "-f", "-A", "--", "."); err != nil {
-		return "", err
-	}
-	oid, err := r.exportCommit(ctx)
-	if err != nil {
-		return "", err
-	}
-	if err := g.fetch(ctx, r.goal.Repo, dir, oid); err != nil {
-		return "", err
-	}
-	// An interrupted publication may already point to this exact commit.
-	ref := "refs/heads/theora/" + r.goal.ID
-	if r.previous != nil {
-		out, err := g.run(ctx, r.goal.Repo, nil, "rev-parse", "--verify", ref)
-		if err == nil && strings.TrimSpace(string(out)) == oid {
-			return oid, nil
-		}
-	}
-	// Create only. A concurrent or earlier run owns any other existing branch.
-	_, err = g.run(ctx, r.goal.Repo, nil, "update-ref", ref, oid, strings.Repeat("0", len(oid)))
-	return oid, err
-}
-
 type checkout struct {
+	Pending      string
+	Conflicts    []string
+	GateConflict bool
+	ResolvedGate *gate.Definition
 	Parent, Base string
 	Local        []string
+	Heads        baseHeads
+	Generated    bool
 }
 
-func (r *run) pinExport(ctx context.Context, g localGit, parent string) error {
+func (r *run) pinBase(ctx context.Context, g localGit, parent string) error {
 	dir := r.exportDir()
 	if parent != "" {
 		r.parent = parent
 		if r.saved.Wheel == 0 {
 			return nil
-		}
-		// Export can have stopped after materializing or committing a candidate.
-		// Restore base ignore rules and the index, retaining HEAD for a retried export.
-		if _, err := g.run(ctx, dir, nil, "read-tree", "--reset", "-u", parent); err != nil {
-			return err
-		}
-		_, err := g.run(ctx, dir, nil, "clean", "-fdx")
+		} // Preserve an interrupted gate-definition commit until it is recorded.
+		_, err := g.run(ctx, dir, nil, "checkout", "--force", "--detach", parent, "--")
 		return err
 	}
 	if r.previous != nil {
 		if out, err := g.run(ctx, dir, nil, "rev-parse", "--verify", "HEAD^{commit}"); err == nil {
 			r.parent = strings.TrimSpace(string(out))
+			r.heads.Local = r.parent
 			return nil
 		}
 	}
-	out, err := g.run(ctx, r.goal.Repo, nil, "rev-parse", "--verify", "--end-of-options", r.goal.Base+"^{commit}")
+	out, err := g.run(ctx, r.goal.Repo, nil, "rev-parse", "--verify", "--end-of-options", "refs/heads/"+r.goal.Base)
 	if err != nil {
 		return err
 	}
 	r.parent = strings.TrimSpace(string(out))
+	r.heads.Local = r.parent
 	if err := g.copyBase(ctx, dir, r.goal.Repo, r.parent); err != nil {
 		return err
 	}
@@ -232,32 +225,6 @@ func (r *run) prepareTree(ctx context.Context, root *os.Root, pinned checkout) e
 	return r.store.Restore(ctx, tip)
 }
 
-func (r *run) exportCommit(ctx context.Context) (string, error) {
-	dir := r.exportDir()
-	g := r.git
-	head, err := g.run(ctx, dir, nil, "rev-parse", "HEAD")
-	if err != nil {
-		return "", err
-	}
-	if prior := strings.TrimSpace(string(head)); prior != r.parent {
-		tree, err := g.run(ctx, dir, nil, "write-tree")
-		if err != nil {
-			return "", err
-		}
-		priorTree, err := g.run(ctx, dir, nil, "rev-parse", "HEAD^{tree}")
-		if err != nil {
-			return "", err
-		}
-		if bytes.Equal(tree, priorTree) {
-			return prior, nil
-		}
-		if _, err := g.run(ctx, dir, nil, "update-ref", "HEAD", r.parent, prior); err != nil {
-			return "", err
-		}
-	}
-	if _, err := g.run(ctx, dir, nil, "commit", "--allow-empty", "-m", "Theora: "+r.goal.ID); err != nil {
-		return "", err
-	}
-	out, err := g.run(ctx, dir, nil, "rev-parse", "HEAD")
-	return strings.TrimSpace(string(out)), err
+func (r *run) checkoutRecord() checkout {
+	return checkout{Conflicts: r.conflicts, GateConflict: r.gateConflict, ResolvedGate: r.resolvedGate, Parent: r.parent, Base: r.base, Local: r.localFiles, Heads: r.heads, Generated: r.generated}
 }

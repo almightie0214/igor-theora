@@ -98,6 +98,7 @@ func TestResumeCrashedHarness(t *testing.T) {
 	g, o, _ := fixture(t, root)
 	dir, ref, start := killRunningHarness(t, g, o, root)
 	git(t, g.Repo, "commit", "--allow-empty", "-m", "advance base")
+	latest := git(t, g.Repo, "rev-parse", g.Base)
 	internal := filepath.Join(filepath.Dir(filepath.Dir(dir)), "internal.git")
 	tip := git(t, internal, "rev-parse", ref)
 	c := &script{turns: []codex.Response{reply(call("wait")), reply(propose())}}
@@ -108,8 +109,8 @@ func TestResumeCrashedHarness(t *testing.T) {
 	if err != nil || res.Dir != dir || res.Wheel != 1 || res.Reason != "passed" {
 		t.Fatalf("resume %+v %v", res, err)
 	}
-	if git(t, g.Repo, "rev-parse", res.Commit+"^") != git(t, g.Repo, "rev-parse", "main^") {
-		t.Fatal("base advanced on resume")
+	if git(t, g.Repo, "rev-parse", res.Commit+"^") != latest {
+		t.Fatal("resume did not catch up to the latest base")
 	}
 	expectOutput(t, c.requests[0], "wait", "error:")
 	expectOutput(t, c.requests[1], "wait", "resumed report", start)

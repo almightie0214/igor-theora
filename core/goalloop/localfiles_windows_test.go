@@ -21,7 +21,9 @@ import (
 
 func TestGoalLocalFiles(t *testing.T) {
 	g, o, p := fixture(t, testdir.New(t))
+	git(t, g.Repo, "switch", "-c", "working")
 	prepareLocalFixture(t, g.Repo)
+	git(t, g.Repo, "branch", "-f", g.Base, "HEAD")
 	before := checkoutContents(t, g.Repo)
 	status := git(t, g.Repo, "status", "--porcelain", "-uall")
 	start := o.StartWorker
@@ -51,13 +53,13 @@ func TestGoalLocalFiles(t *testing.T) {
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("Run = %+v, %v", res, err)
 	}
-	files := strings.Split(git(t, g.Repo, "ls-tree", "-r", "--name-only", res.Branch), "\n")
+	files := strings.Split(git(t, g.Repo, "ls-tree", "-r", "--name-only", res.Commit), "\n")
 	for _, name := range []string{".env", "config/local.json", "live.only"} {
 		if slices.Contains(files, name) {
 			t.Errorf("published local file %q", name)
 		}
 	}
-	if got := git(t, g.Repo, "show", res.Branch+":result"); got != "published" {
+	if got := git(t, g.Repo, "show", res.Commit+":result"); got != "published" {
 		t.Fatalf("published result = %q", got)
 	}
 	checkLocalRestore(t, res.Dir)

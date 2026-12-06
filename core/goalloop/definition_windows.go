@@ -34,7 +34,7 @@ func (r *run) prepareDefinition(ctx context.Context) error {
 		return r.loadDefinition(ctx, string(row))
 	}
 	// Pin the pre-generation checkout too: the gate-init session can stop.
-	if err := r.opts.Store.SaveCheckout(r.goal.ID, checkout{r.parent, r.base, r.localFiles}, nil); err != nil {
+	if err := r.opts.Store.SaveCheckout(r.goal.ID, r.checkoutRecord(), nil); err != nil {
 		return err
 	}
 	if r.previous != nil {
@@ -74,7 +74,7 @@ func (r *run) recordDefinition(ctx context.Context) error {
 		return err
 	}
 	d := r.newDecision("harness", "base에 gate 정의가 없음", "gate 정의 생성 "+r.parent+" "+strings.TrimSpace(string(data)), "깨끗한 base에서 prepare를 확인하고 고정함")
-	if err = r.opts.Store.SaveCheckout(r.goal.ID, checkout{r.parent, r.base, r.localFiles}, new(store.Decision(d))); err != nil {
+	if err = r.opts.Store.SaveCheckout(r.goal.ID, r.checkoutRecord(), new(store.Decision(d))); err != nil {
 		return err
 	}
 	r.decisions = append(r.decisions, d)
@@ -118,6 +118,7 @@ func (r *run) adoptDefinition(ctx context.Context, parent string) error {
 	}
 	r.localFiles = slices.DeleteFunc(r.localFiles, func(name string) bool { return strings.EqualFold(name, gate.Filename) })
 	r.store.SetExportBase(dir, r.localFiles)
+	r.generated = true
 	r.parent = parent
 	r.base, err = r.store.Snapshot(ctx)
 	r.current = r.base
@@ -139,5 +140,5 @@ func (r *run) loadDefinition(ctx context.Context, entry string) error {
 	if r.previous != nil && len(r.previous.Checkout) > 0 {
 		return nil
 	}
-	return r.opts.Store.SaveCheckout(r.goal.ID, checkout{r.parent, r.base, r.localFiles}, nil)
+	return r.opts.Store.SaveCheckout(r.goal.ID, r.checkoutRecord(), nil)
 }

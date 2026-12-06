@@ -135,6 +135,10 @@ func (r *Repo) exportTree(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return r.writeTree(ctx, files)
+}
+
+func (r *Repo) writeTree(ctx context.Context, files map[string]entry) (string, error) {
 	dir, err := os.MkdirTemp(r.dir, "index-")
 	if err != nil {
 		return "", err

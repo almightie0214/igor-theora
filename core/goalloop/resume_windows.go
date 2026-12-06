@@ -84,6 +84,9 @@ func (r *run) startWheels() error {
 	if err != nil {
 		return err
 	}
+	if r.pendingPass() {
+		return nil
+	}
 	r.coordinator, err = r.checkpoint("", "orchestrator")
 	if err != nil {
 		return err

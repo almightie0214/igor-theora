@@ -112,8 +112,8 @@ func (r *run) coordinate() (string, error) {
 			return "", err
 		}
 		switch res.Reason {
-		case "passed":
-			return "passed", nil
+		case "passed", "landing_failed":
+			return string(res.Reason), nil
 		case "wheel_no_progress":
 			return "no_progress", nil
 		case "wheel_handoff":
@@ -138,6 +138,11 @@ func (r *run) propose(ctx context.Context, reason string) toolResult {
 	if r.goal.needsAcceptance() && acceptance == nil {
 		return reject("acceptance tests have not been pinned")
 	}
+	return r.proposalLoop(ctx, reason, false)
+}
+
+func (r *run) judge(ctx context.Context, reason string) toolResult {
+	acceptance := r.acceptance
 	candidate, err := r.store.Snapshot(ctx)
 	if err != nil {
 		return output("", err)
