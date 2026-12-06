@@ -26,6 +26,19 @@ type Rule struct {
 type Decision struct {
 	Effect string `json:"effect"`
 	Rule   *Rule  `json:"rule,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+func (r *Rule) decision() Decision {
+	d := Decision{Effect: r.Effect, Rule: r}
+	if r.Locked && r.Effect == "ask" {
+		if r.Action == "write" {
+			d.Reason = "Git 설정이나 훅을 바꿀 수 있는 경로"
+		} else {
+			d.Reason = "Task 등록에는 승인이 필요함"
+		}
+	}
+	return d
 }
 
 type Rules struct {
@@ -64,6 +77,9 @@ func Load(home string) (*Rules, error) {
 		r.lockPaths[locked] = filepath.Join(real, readers)
 	}
 	r.entries = append(r.entries, Rule{Action: "theora", Target: "task_add", Effect: "ask", Locked: true})
+	for _, target := range []string{"**/.git", "**/.git/**/config", "**/.git/**/config.worktree", "**/.git/**/hooks/**"} {
+		r.entries = append(r.entries, Rule{Action: "write", Target: target, Effect: "ask", Locked: true})
+	}
 	if err := r.loadFile(home); err != nil {
 		return nil, err
 	}
@@ -139,6 +155,9 @@ func (r *Rules) append(rule Rule) error {
 	}
 	if rule.Project != "" && !filepath.IsAbs(rule.Project) {
 		return errors.New("규칙의 프로젝트는 절대 경로여야 합니다")
+	}
+	if err := rule.normalizeHost(); err != nil {
+		return err
 	}
 	for _, lock := range r.entries {
 		if lock.Locked && r.conflict(lock, rule) {

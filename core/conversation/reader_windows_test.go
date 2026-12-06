@@ -21,6 +21,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -250,5 +251,46 @@ func TestExternalMCPReader(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(tr, "transcript.jsonl"))
 	if err != nil || bytes.Contains(data, []byte("raw-MCP")) {
 		t.Fatal("주 transcript에 외부 원문", err)
+	}
+}
+
+// Every reader fetch and redirect passes the web rules. The person's approval
+// of the first address covers that host and its subdomains, and the reader
+// never asks the person.
+func TestReaderFetchFollowsWebRules(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.URL.Path == "/hop" {
+			http.Redirect(w, r, "http://blocked.example.co.uk/", 302)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, "본문 표식")
+	}))
+	defer srv.Close()
+	tr := &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, network, srv.Listener.Addr().String())
+	}}
+	old := http.DefaultTransport
+	http.DefaultTransport = tr
+	defer func() { http.DefaultTransport = old; tr.CloseIdleConnections() }()
+	c, r := readerChat(t)
+	if err := c.engine.AddRule(permission.Rule{Action: "web", Target: "blocked.example.co.uk", Effect: "deny"}); err != nil {
+		t.Fatal(err)
+	}
+	c.first()
+	c.reply(call("read", "web_read", `{"url":"http://WWW.Example.co.uk./","question":"본문?"}`))
+	c.allow("web", "www.example.co.uk")
+	r.req()
+	for n, bad := range []string{"http://blocked.example.co.uk/", "http://www.example.co.uk/hop", "http://example.co.uk/", "http://other.example.co.uk/"} {
+		id := fmt.Sprintf("bad%d", n)
+		r.reply(call(id, "fetch", fmt.Sprintf(`{"url":%q}`, bad)))
+		checkOutput(t, r.req(), id, "error:")
+	}
+	r.reply(call("ok", "fetch", `{"url":"http://docs.www.example.co.uk/"}`))
+	checkOutput(t, r.req(), "ok", "본문 표식")
+	if hits.Load() != 2 {
+		t.Fatalf("GET %d", hits.Load())
 	}
 }

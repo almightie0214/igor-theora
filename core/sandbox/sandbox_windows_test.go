@@ -37,6 +37,9 @@ func TestStartHost(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "large.txt"), []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
+	// The harness may inherit the setting; the worker must not depend on it.
+	t.Setenv("NoDefaultCurrentDirectoryInExePath", "")
+	os.Unsetenv("NoDefaultCurrentDirectoryInExePath")
 	w, err := sandbox.StartHost(t.Context(), exe, dir, state)
 	if err != nil {
 		t.Fatal(err)
@@ -45,6 +48,7 @@ func TestStartHost(t *testing.T) {
 	if err != nil || profile.Exit != 0 || strings.TrimSpace(string(profile.Stdout)) != os.Getenv("USERPROFILE") {
 		t.Fatalf("profile %q %v", profile.Stdout, err)
 	}
+	checkHostLookup(t, w, dir)
 	r, err := w.Run(t.Context(), sandbox.Command{Line: "type large.txt"})
 	if err != nil || !r.Truncated {
 		t.Fatalf("run exit=%d truncated=%t: %v", r.Exit, r.Truncated, err)
@@ -56,6 +60,18 @@ func TestStartHost(t *testing.T) {
 	}
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func checkHostLookup(t *testing.T, w *sandbox.Worker, dir string) {
+	t.Helper()
+	// A program written into the project must not shadow a PATH command.
+	if err := os.WriteFile(filepath.Join(dir, "planted-probe.bat"), []byte("@echo planted"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	planted, err := w.Run(t.Context(), sandbox.Command{Line: "planted-probe"})
+	if err != nil || strings.Contains(string(planted.Stdout), "planted") {
+		t.Fatalf("current directory searched: %q %v", planted.Stdout, err)
 	}
 }
 

@@ -40,13 +40,16 @@ export function Permission({p, conversation, repo, mode, refresh}: {p: Pending; 
   }
   return <section className="card permit" aria-labelledby={'permit-'+p.id}>
     <h3 tabIndex={-1} ref={title} id={'permit-'+p.id}>허락 기다림 · {toolName(p.tool)} <code>{p.target}</code></h3>
-    <div>{p.rule ? <>규칙: {p.rule.action} <code>{p.rule.target}</code> 묻기</> : <>권한 모드: {modes[mode]} — 규칙에 없음</>}</div>
+    {p.reason && <div>{p.reason}</div>}
+    {p.rule ? <div>규칙: {p.rule.action} <code>{p.rule.target}</code> 묻기</div> : !p.reason && <div>권한 모드: {modes[mode]} — 규칙에 없음</div>}
+    {p.dir && <div>작업 폴더 <code>{p.dir}</code></div>}
+    {p.env && Object.keys(p.env).length > 0 && <pre aria-label="모델이 준 환경 변수">{Object.entries(p.env).map(([name,value]) => `${name}=${value}`).join('\n')}</pre>}
     {p.summary.length > 90 ? <details><summary>인자 요약</summary><pre>{p.summary}</pre></details> : <pre>{p.summary}</pre>}
     {p.spec && <Specification p={p}/>}
     <fieldset disabled={busy}><div className="permit-actions">
       <button className="btn" onClick={() => reply('allow_once')}>{p.tool === 'task_add' ? '등록' : '이번만 허용'}</button>
       <button className="btn" onClick={() => setForm(form === 'deny' ? '' : 'deny')}>거부</button>
-      {p.tool !== 'task_add' && !p.rule?.locked && <button className="btn" onClick={() => setForm(form === 'rule' ? '' : 'rule')}>규칙으로 허용…</button>}
+      {p.tool !== 'task_add' && !p.reason && !p.rule?.locked && <button className="btn" onClick={() => setForm(form === 'rule' ? '' : 'rule')}>규칙으로 허용…</button>}
     </div>{form === 'deny' && <div className="permit-fields"><input aria-label="거부 이유" placeholder="거부 이유" value={reason} onChange={e => setReason(e.target.value)}/>
       <button className="btn" onClick={() => reply('deny')}>거부 보내기</button></div>}
     {form === 'rule' && <div className="permit-fields"><span>{p.action}</span><input aria-label="규칙 대상" value={target} onChange={e => setTarget(e.target.value)}/>

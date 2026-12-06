@@ -295,3 +295,33 @@ func TestPermissionChangeDuringQuestion(t *testing.T) {
 		t.Fatalf("%q %v", data, err)
 	}
 }
+
+// The rules judge the command line only. Model-supplied environment variables
+// change what that line runs, so the person sees them in every mode.
+func TestShellEnvironmentAsksInEveryMode(t *testing.T) {
+	c := setup(t)
+	record, err := c.engine.Create(c.ctx, c.repo, "", "auto", "명령 실행", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.id = record.ID
+	c.req()
+	c.reply(call("plain", "shell", `{"command":"git status"}`))
+	checkOutput(t, c.req(), "plain", "exit")
+	c.reply(call("env", "shell", `{"command":"git status %X%","env":{"X":"& echo injected"}}`))
+	p := c.wait("permission").Pending
+	if p == nil || p.Action != "shell" || p.Env["X"] != "& echo injected" || p.Rule != nil && !p.Rule.Locked {
+		t.Fatalf("%+v", p)
+	}
+	if err := c.engine.Reply(c.id, p.ID, conversation.Answer{Decision: "rule", Rule: &permission.Rule{Action: "shell", Target: "git status", Effect: "allow"}}); err == nil {
+		t.Fatal("규칙으로 환경 변수 호출을 허용함")
+	}
+	if err := c.engine.Reply(c.id, p.ID, conversation.Answer{Decision: "deny"}); err != nil {
+		t.Fatal(err)
+	}
+	checkOutput(t, c.req(), "env", "사람이 거부함")
+	c.reply(call("git", "shell", `{"command":"git status","env":{"GIT_CONFIG_COUNT":"1","GIT_CONFIG_KEY_0":"core.fsmonitor","GIT_CONFIG_VALUE_0":"echo"}}`))
+	if p := c.wait("permission").Pending; p == nil || p.Env["GIT_CONFIG_COUNT"] != "1" {
+		t.Fatalf("%+v", p)
+	}
+}

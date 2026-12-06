@@ -17,14 +17,17 @@ import (
 )
 
 type Pending struct {
-	ID      string           `json:"id"`
-	Action  string           `json:"action"`
-	Target  string           `json:"target"`
-	Rule    *permission.Rule `json:"rule"`
-	Tool    string           `json:"tool"`
-	Summary string           `json:"summary"`
-	Spec    *taskloop.Task   `json:"spec,omitempty"`
-	Words   []int            `json:"human_words,omitempty"`
+	ID      string            `json:"id"`
+	Action  string            `json:"action"`
+	Target  string            `json:"target"`
+	Rule    *permission.Rule  `json:"rule"`
+	Tool    string            `json:"tool"`
+	Summary string            `json:"summary"`
+	Reason  string            `json:"reason,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	Dir     string            `json:"dir,omitempty"`
+	Spec    *taskloop.Task    `json:"spec,omitempty"`
+	Words   []int             `json:"human_words,omitempty"`
 }
 type Answer struct {
 	Decision string           `json:"decision"`
@@ -32,12 +35,15 @@ type Answer struct {
 	Rule     *permission.Rule `json:"rule,omitempty"`
 }
 
-func target(call codex.Item) (string, string, error) {
+func target(call codex.Item, p *Pending) (string, string, error) {
 	if name, ok := strings.CutPrefix(call.Name, "mcp__"); ok {
 		server, tool, _ := strings.Cut(name, "__")
 		return "mcp", server + "/" + tool, nil
 	}
-	var a struct{ Path, Command, URL string }
+	var a struct {
+		Path, Command, URL, Dir string
+		Env                     json.RawMessage
+	}
 	if err := json.Unmarshal([]byte(call.Arguments), &a); err != nil {
 		return "", "", err
 	}
@@ -47,6 +53,12 @@ func target(call codex.Item) (string, string, error) {
 	case "write", "edit":
 		return "write", a.Path, nil
 	case "shell":
+		p.Dir = a.Dir
+		if a.Env != nil {
+			if err := json.Unmarshal(a.Env, &p.Env); err != nil {
+				return "", "", err
+			}
+		}
 		return "shell", a.Command, nil
 	case "shell_output", "shell_stop", "recall":
 		return "", "", nil
@@ -57,19 +69,21 @@ func target(call codex.Item) (string, string, error) {
 		if err != nil || u.Hostname() == "" {
 			return "", "", errors.New("올바른 웹 주소가 필요함")
 		}
-		return "web", u.Hostname(), nil
+		host, err := permission.NormalizeHost(u.Hostname())
+		return "web", host, err
 	}
 	return "theora", call.Name, nil
 }
 func (l *live) permit(ctx context.Context, call codex.Item) (string, error) {
-	action, t, err := target(call)
+	p := Pending{ID: rand.Text(), Tool: call.Name, Summary: short(call.Arguments)}
+	action, t, err := target(call, &p)
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}
 	if action == "" {
 		return "", nil
 	}
-	p := Pending{ID: rand.Text(), Action: action, Target: t, Tool: call.Name, Summary: short(call.Arguments)}
+	p.Action, p.Target = action, t
 	if call.Name == "task_add" {
 		a, err := parseTask(l.c.Repo, []byte(call.Arguments))
 		if err != nil {
@@ -102,7 +116,7 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 	case "deny":
 		return "error: 권한 규칙으로 거부됨", nil
 	}
-	p.Rule = d.Rule
+	p.Rule, p.Reason = d.Rule, d.Reason
 	out, err := l.ask(ctx, &p)
 	if err != nil || out != "" {
 		return out, err
@@ -119,13 +133,18 @@ func (l *live) decision(p Pending) (permission.Decision, error) {
 	mode := l.mode
 	l.mu.Unlock()
 	l.settings.Lock()
+	defer l.settings.Unlock()
 	rules, err := l.loadRules()
 	if err != nil {
-		l.settings.Unlock()
 		return permission.Decision{}, err
 	}
-	d := rules.Decide(l.c.Repo, mode, p.Action, p.Target)
-	l.settings.Unlock()
+	if p.Action != "shell" {
+		return rules.Decide(l.c.Repo, mode, p.Action, p.Target), nil
+	}
+	d := rules.DecideShell(l.c.Repo, mode, p.Target, p.Dir)
+	if len(p.Env) > 0 && d.Effect != "deny" {
+		d = permission.Decision{Effect: "ask", Reason: "모델이 준 환경 변수"}
+	}
 	return d, nil
 }
 
@@ -178,7 +197,7 @@ func (e *Engine) Reply(id, pid string, a Answer) error {
 			output += ": " + a.Reason
 		}
 	case "rule":
-		if a.Rule == nil || a.Rule.Effect != "allow" || p.Rule != nil && p.Rule.Locked {
+		if a.Rule == nil || a.Rule.Effect != "allow" || p.Reason != "" || p.Rule != nil && p.Rule.Locked {
 			return errors.New("이번 호출을 허용할 수 있는 규칙이 필요함")
 		}
 		if err := e.changeRule(func(r *permission.Rules) error {

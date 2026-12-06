@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ func (c *mcpServer) harness(s *conversation, name string, spec codex.ToolSpec) (
 	if err != nil {
 		return HarnessTool{}, err
 	}
+	spec.Description = ""
 	spec.Parameters = schema
 	return HarnessTool{ToolSpec: spec, Verbatim: true, Run: func(ctx context.Context, args json.RawMessage) (string, Reason, error) {
 		if s.Tools.ExternalMCP == nil {
@@ -50,29 +52,25 @@ func (c *mcpServer) harness(s *conversation, name string, spec codex.ToolSpec) (
 }
 
 func questionSchema(raw json.RawMessage) (string, json.RawMessage, error) {
-	var schema map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &schema); err != nil || schema == nil {
+	var source map[string]any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&source); err != nil || source == nil {
 		return "", nil, errors.New("MCP 입력 스키마에 객체가 필요함")
 	}
-	props := map[string]json.RawMessage{}
-	var required []string
-	if data := schema["properties"]; data != nil {
-		if err := json.Unmarshal(data, &props); err != nil || props == nil {
-			return "", nil, errors.New("MCP properties에 객체가 필요함")
-		}
-	}
-	if data := schema["required"]; data != nil {
-		if err := json.Unmarshal(data, &required); err != nil {
-			return "", nil, err
-		}
+	schema := externalSchema(source)
+	props, _ := schema["properties"].(map[string]any)
+	if props == nil {
+		props = map[string]any{}
 	}
 	key := "question"
 	for props[key] != nil {
 		key = "theora_" + key
 	}
-	props[key] = json.RawMessage(`{"type":"string","description":"외부 출력에서 읽는 모델이 확인할 질문"}`)
-	schema["properties"], _ = json.Marshal(props)
-	schema["required"], _ = json.Marshal(append(required, key))
+	props[key] = map[string]string{"type": "string", "description": "외부 출력에서 읽는 모델이 확인할 질문"}
+	schema["properties"] = props
+	required, _ := schema["required"].([]string)
+	schema["required"] = append(required, key)
 	data, err := json.Marshal(schema)
 	return key, data, err
 }

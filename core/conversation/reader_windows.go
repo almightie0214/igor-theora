@@ -25,7 +25,7 @@ func webAddress(raw string) (*url.URL, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, err = site(u)
+	_, _, err = site(u)
 	return u, err
 }
 
@@ -51,11 +51,11 @@ func (l *live) webTool(name, param, description string) session.HarnessTool {
 			if err != nil {
 				return "", err
 			}
-			domain, err := site(u)
+			host, domain, err := site(u)
 			if err != nil {
 				return "", err
 			}
-			p := webPage{site: domain, sources: r.sources}
+			p := webPage{live: l, host: host, site: domain, sources: r.sources}
 			tool = harness("fetch", "같은 사이트의 글을 읽는다. offset은 글자 단위다.", map[string]any{"url": str, "offset": map[string]string{"type": "integer"}}, []string{"url"}, p.fetch)
 		}
 		text, err := l.readExternal(ctx, &r, string(args), tool)

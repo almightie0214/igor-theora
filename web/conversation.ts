@@ -10,7 +10,7 @@ export interface Rule { action: string; target: string; effect: string; project?
 export interface Pending {
   id: string; action: string; target: string; tool: string; rule: Rule | null; summary: string
   spec?: {outcome: string; criteria: {text: string; verify: string}[]; out_of_scope: string[]; constraints: string[]; base: string}
-  human_words?: number[]
+  human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string
 }
 export interface Answer {id: string; decision: string; reason?: string}
 export interface ToolCall {name: string; summary: string; exit_code: number | null; paths: string[]}

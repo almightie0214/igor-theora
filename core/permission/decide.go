@@ -3,8 +3,6 @@ package permission
 import (
 	"path/filepath"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 )
 
 func ValidMode(mode string) bool { return mode == "default" || mode == "edit" || mode == "auto" }
@@ -21,60 +19,31 @@ func priority(effect string) int {
 	return 0
 }
 
-func shellParts(line string) []string {
-	var parts []string
-	var quote rune
-	start := 0
-	add := func(end int) {
-		if part := strings.TrimSpace(line[start:end]); part != "" {
-			parts = append(parts, part)
-		}
-	}
-	for i, ch := range line {
-		if quote != 0 {
-			if ch == quote {
-				quote = 0
-			}
-			continue
-		}
-		switch ch {
-		case '"':
-			quote = ch
-		case '&', '|', ';', '\r', '\n':
-			add(i)
-			start = i + 1
-		}
-	}
-	add(len(line))
-	return parts
-}
-
-func shellPrefix(pattern, line string) bool {
-	normalize := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
-	rest, ok := strings.CutPrefix(normalize(line), normalize(pattern))
-	if !ok || rest == "" {
-		return ok
-	}
-	next, _ := utf8.DecodeRuneInString(rest)
-	return unicode.IsSpace(next) || next == '<' || next == '>'
-}
-
 type request struct {
 	project, action, target, actual string
+	command, switchPrefix           shellCommand
+	reason                          string
 }
 
 func (r *Rules) request(project, action, target string) (request, bool) {
 	q := request{project: project, action: action, target: target}
-	if action != "read" && action != "write" {
-		return q, true
+	switch action {
+	case "shell":
+		q.command = commandPrefix(target)
+		q.switchPrefix = q.command.beforeSwitch()
+		if q.command.runner() || q.switchPrefix.runner() {
+			q.reason = "셸 실행기 안의 명령은 판정할 수 없음"
+		}
+	case "read", "write":
+		return r.fileRequest(q)
+	case "web":
+		if target != "web_search" {
+			var err error
+			q.target, err = NormalizeHost(target)
+			return q, err == nil
+		}
 	}
-	if !normalPath(target) {
-		return q, false
-	}
-	q.target = absolute(project, r.profile, target)
-	var err error
-	q.actual, err = physical(q.target)
-	return q, err == nil
+	return q, true
 }
 
 func (r *Rules) matches(rule Rule, q request) bool {
@@ -85,30 +54,33 @@ func (r *Rules) matches(rule Rule, q request) bool {
 	case "read", "write":
 		return r.fileMatches(rule, q)
 	case "shell":
-		return shellPrefix(rule.Target, q.target)
+		pattern := commandPrefix(rule.Target)
+		restrict := rule.Effect != "allow"
+		return q.command.matches(pattern, restrict) || restrict && q.switchPrefix.matches(pattern, true)
 	case "mcp":
 		return rule.Target == "*" || q.target == rule.Target || strings.HasPrefix(q.target, rule.Target+"/")
 	case "web":
-		if rule.Target == "*" {
-			return q.target != "web_search"
-		}
-		return matchComponent(strings.ToLower(rule.Target), strings.ToLower(q.target))
+		return webMatches(rule.Target, q.target)
 	default:
 		return rule.Target == "*" || rule.Target == q.target
 	}
 }
 
 func (r *Rules) Matches(rule Rule, project, action, target string) bool {
-	q, ok := r.request(project, action, target)
-	if !ok {
+	if rule.Action != action || rule.normalizeHost() != nil {
 		return false
 	}
-	if action != "shell" {
-		return r.matches(rule, q)
+	parts := []shellPart{{action, target}}
+	if action == "shell" {
+		var reason string
+		parts, reason = shellParts(target)
+		if reason != "" {
+			return false
+		}
 	}
-	for _, part := range shellParts(target) {
-		q.target = part
-		if r.matches(rule, q) {
+	for _, part := range parts {
+		q, ok := r.request(project, part.action, part.target)
+		if ok && q.reason == "" && r.matches(rule, q) {
 			return true
 		}
 	}
@@ -116,22 +88,57 @@ func (r *Rules) Matches(rule Rule, project, action, target string) bool {
 }
 
 func (r *Rules) Decide(project, mode, action, target string) Decision {
+	if action == "shell" {
+		return r.DecideShell(project, mode, target, "")
+	}
 	q, ok := r.request(project, action, target)
 	if !ok {
 		return Decision{Effect: "deny"}
 	}
-	if action != "shell" {
-		return r.decide(mode, q)
+	return r.decide(mode, q)
+}
+
+func (r *Rules) DecideShell(project, mode, line, dir string) Decision {
+	parts, reason := shellParts(line)
+	if reason != "" {
+		return Decision{Effect: "ask", Reason: reason}
 	}
 	result := Decision{Effect: "allow"}
-	for _, part := range shellParts(target) {
-		q.target = part
-		d := r.decide(mode, q)
-		if priority(d.Effect) > priority(result.Effect) || d.Effect == result.Effect && result.Rule == nil {
-			result = d
+	for _, part := range parts {
+		target := part.target
+		if part.action != "shell" && dir != "" && !filepath.IsAbs(target) {
+			var ok bool
+			target, ok = redirectPath(project, dir, target)
+			if !ok {
+				return Decision{Effect: "deny"}
+			}
+		}
+		q, ok := r.request(project, part.action, target)
+		if !ok {
+			return Decision{Effect: "deny"}
+		}
+		result = stronger(result, r.decide(mode, q))
+		if result.Effect == "deny" {
+			break
 		}
 	}
 	return result
+}
+
+func stronger(a, b Decision) Decision {
+	if a.Effect != b.Effect {
+		if priority(a.Effect) > priority(b.Effect) {
+			return a
+		}
+		return b
+	}
+	if a.Reason != "" || b.Reason == "" && a.Rule != nil && a.Rule.Locked {
+		return a
+	}
+	if b.Reason != "" || b.Rule != nil {
+		return b
+	}
+	return a
 }
 
 func (r *Rules) decide(mode string, q request) Decision {
@@ -140,22 +147,25 @@ func (r *Rules) decide(mode string, q request) Decision {
 		if !r.matches(rule, q) {
 			continue
 		}
-		if rule.Locked {
-			return Decision{Effect: rule.Effect, Rule: &rule}
+		if rule.Effect == "deny" {
+			return rule.decision()
 		}
 		if rule.Default && rule.Action == "web" && rule.Target == "*" {
 			fallback = &rule
 			continue
 		}
-		if found == nil || priority(rule.Effect) > priority(found.Effect) {
+		if found == nil || priority(rule.Effect) > priority(found.Effect) || rule.Locked {
 			found = &rule
 		}
+	}
+	if q.reason != "" {
+		return Decision{Effect: "ask", Reason: q.reason}
 	}
 	if found == nil {
 		found = fallback
 	}
 	if found != nil {
-		return Decision{Effect: found.Effect, Rule: found}
+		return found.decision()
 	}
 	return modeDecision(mode, q)
 }

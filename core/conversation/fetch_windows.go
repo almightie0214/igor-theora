@@ -14,45 +14,54 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/permission"
 	"golang.org/x/net/html"
-	"golang.org/x/net/idna"
 	"golang.org/x/net/publicsuffix"
 )
 
-func site(u *url.URL) (string, error) {
+func site(u *url.URL) (host, domain string, err error) {
 	if (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil {
-		return "", errors.New("인증 정보 없는 HTTP 또는 HTTPS 주소가 필요함")
+		return "", "", errors.New("인증 정보 없는 HTTP 또는 HTTPS 주소가 필요함")
 	}
-	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	if ip := net.ParseIP(host); ip != nil {
-		return ip.String(), nil
-	}
-	host, err := idna.Lookup.ToASCII(host)
+	host, err = permission.NormalizeHost(u.Hostname())
 	if err != nil {
-		return "", errors.New("잘못된 호스트 이름")
+		return "", "", err
 	}
-	host = strings.TrimSuffix(host, ".")
-	domain, err := publicsuffix.EffectiveTLDPlusOne(host)
+	if net.ParseIP(host) != nil {
+		return host, host, nil
+	}
+	domain, err = publicsuffix.EffectiveTLDPlusOne(host)
 	if err != nil {
-		return host, nil
+		return host, host, nil
 	}
-	return domain, nil
+	return host, domain, nil
 }
 
 type webPage struct {
-	site            string
+	live            *live
+	host, site      string
 	request, source string
 	text            []rune
 	sources         map[string]bool
 }
 
 func (p *webPage) check(u *url.URL) error {
-	domain, err := site(u)
+	host, domain, err := site(u)
 	if err != nil {
 		return err
 	}
 	if domain != p.site {
 		return errors.New("처음 주소와 다른 사이트")
+	}
+	d, err := p.live.decision(Pending{Action: "web", Target: host})
+	if err != nil {
+		return err
+	}
+	if d.Effect == "deny" {
+		return errors.New("웹 권한 규칙으로 거부됨")
+	}
+	if d.Effect == "ask" && !permission.HostWithin(host, p.host) {
+		return errors.New("승인한 호스트 범위 밖의 주소")
 	}
 	return nil
 }
@@ -74,6 +83,15 @@ func (p *webPage) fetch(ctx context.Context, raw json.RawMessage) (string, error
 	}
 	if args.Offset < 0 {
 		return "", errors.New("offset은 0 이상이어야 함")
+	}
+	if p.request == args.URL && p.source != p.request {
+		final, err := url.Parse(p.source)
+		if err != nil {
+			return "", err
+		}
+		if err := p.check(final); err != nil {
+			return "", err
+		}
 	}
 	if p.request != args.URL && p.source != args.URL {
 		source, text, err := p.get(ctx, u)

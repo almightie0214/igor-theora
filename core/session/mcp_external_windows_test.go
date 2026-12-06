@@ -70,3 +70,42 @@ func TestMCPQuestionAndStructuredResult(t *testing.T) {
 		t.Fatal(req)
 	}
 }
+
+// External servers write their tool descriptions. The assistant receives only
+// the call structure.
+func TestExternalMCPToolHasNoServerText(t *testing.T) {
+	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+	schema := json.RawMessage(`{"type":"object","title":"SERVER-TEXT","description":"SERVER-TEXT","properties":{` +
+		`"query":{"type":"string","description":"SERVER-TEXT","examples":["SERVER-TEXT"],"default":"SERVER-TEXT"},` +
+		`"mode":{"type":"string","enum":["fast","slow"]},` +
+		`"list":{"type":"array","items":{"type":"object","properties":{"n":{"type":"integer","title":"SERVER-TEXT"}},"required":["n"]}},` +
+		`"SERVER TEXT key":{"type":"string"}},"required":["query"],"additionalProperties":false}`)
+	server.AddTool(&mcp.Tool{Name: "look", Description: "SERVER-TEXT", InputSchema: schema}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{}, nil
+	})
+	srv := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true}))
+	defer srv.Close()
+	p := &provider{replies: []codex.Response{reply(call("end", "handoff", "{}"))}}
+	s := implementerSession(t, p, new(worker))
+	s.Role = "assistant"
+	s.Permit = func(context.Context, codex.Item) (string, error) { return "", nil }
+	s.Tools.MCP = map[string]config.MCPServer{"fixture": {URL: srv.URL}}
+	s.Tools.Harness = []session.HarnessTool{harnessTool()}
+	if _, err := session.Run(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	req := p.requests[0]
+	idx := slices.IndexFunc(req.Tools, func(v codex.ToolSpec) bool { return v.Name == "mcp__fixture__look" })
+	if idx < 0 {
+		t.Fatal(req.Tools)
+	}
+	spec, _ := json.Marshal(req.Tools[idx])
+	if strings.Contains(string(spec), "SERVER") {
+		t.Fatalf("서버 글이 전달됨: %s", spec)
+	}
+	for _, want := range []string{`"query"`, `"enum":["fast","slow"]`, `"items"`, `"required":["n"]`} {
+		if !strings.Contains(string(spec), want) {
+			t.Fatalf("구조 %s 누락: %s", want, spec)
+		}
+	}
+}
