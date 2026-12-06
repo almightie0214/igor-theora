@@ -138,7 +138,7 @@ func fixture(t *testing.T, root string) (taskloop.Task, taskloop.Options, *scrip
 	}
 	git(t, repo, "add", "-f", ".")
 	git(t, repo, "commit", "-m", "base")
-	g := taskloop.Task{ID: "sample", Repo: repo, Base: "main", Outcome: "요청 원문", Criteria: []gate.Criterion{{Text: "작업 결과를 확인", Verify: "review"}}, OutOfScope: []string{"범위 밖"}, Constraints: []string{"제약 조건"}, DenyRead: []string{filepath.Join(root, "private")}, Exclude: []string{"large"}}
+	g := taskloop.Task{Repo: repo, Base: "main", Outcome: "요청 원문", Criteria: []gate.Criterion{{Text: "작업 결과를 확인", Verify: "review"}}, OutOfScope: []string{"범위 밖"}, Constraints: []string{"제약 조건"}, DenyRead: []string{filepath.Join(root, "private")}, Exclude: []string{"large"}}
 	db, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)
@@ -174,11 +174,11 @@ func fixture(t *testing.T, root string) (taskloop.Task, taskloop.Options, *scrip
 		}
 		return worker{dir: dir, cache: cache}, nil
 	}}
-	addTask(t, g, o)
+	addTask(t, &g, o)
 	return g, o, p
 }
 
-func addTask(t *testing.T, g taskloop.Task, o taskloop.Options) {
+func addTask(t *testing.T, g *taskloop.Task, o taskloop.Options) {
 	t.Helper()
 	if _, err := taskloop.Add(t.Context(), g, o.Store); err != nil {
 		t.Fatal(err)
@@ -372,7 +372,7 @@ func TestWorkspaceParentUnavailable(t *testing.T) {
 func TestLoadTask(t *testing.T) {
 	dir := testdir.New(t)
 	path := filepath.Join(dir, "task.json")
-	valid := map[string]any{"id": "a-2", "repo": "repo", "base": "main", "outcome": "line\n", "criteria": []map[string]string{{"text": "does work", "verify": "auto"}}}
+	valid := map[string]any{"repo": "repo", "base": "main", "outcome": "line\n", "criteria": []map[string]string{{"text": "does work", "verify": "auto"}}}
 	check := func(spec map[string]any) (taskloop.Task, error) {
 		data, err := json.Marshal(spec)
 		if err != nil {
@@ -394,7 +394,7 @@ func TestLoadTask(t *testing.T) {
 		key   string
 		value any
 	}{
-		{"id", "../elsewhere"}, {"id", ""}, {"repo", " "}, {"base", ""}, {"outcome", " "}, {"criteria", []any{}}, {"criteria", []map[string]string{{"text": " ", "verify": "auto"}}}, {"criteria", []map[string]string{{"text": "a", "verify": "manual"}}}, {"tokens", -1}, {"deny_read", []string{"relative"}}, {"rounds", 1}, {"task", "old"}, {"mode", "off"}, {"unknown", 42},
+		{"repo", " "}, {"base", ""}, {"outcome", " "}, {"criteria", []any{}}, {"criteria", []map[string]string{{"text": " ", "verify": "auto"}}}, {"criteria", []map[string]string{{"text": "a", "verify": "manual"}}}, {"tokens", -1}, {"deny_read", []string{"relative"}}, {"rounds", 1}, {"task", "old"}, {"mode", "off"}, {"unknown", 42},
 	} {
 		spec := maps.Clone(valid)
 		spec[tc.key] = tc.value
@@ -462,7 +462,8 @@ func TestTaskWithSRT(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer o.Store.Close()
-		addTask(t, g, o)
+		g.ID = ""
+		addTask(t, &g, o)
 		before := len(p.requests)
 		observer := &script{turns: []codex.Response{reply(spawn("check isolation"), call("wait"))}}
 		o.Orchestrator = observer

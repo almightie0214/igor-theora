@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -21,7 +22,7 @@ import (
 
 func main() {
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--addr IP:PORT] | task add <file> | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--addr IP:PORT] | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]")
 	}
 	flag.Parse()
 	args := flag.Args()
@@ -80,7 +81,7 @@ func checkArgs(args []string) error {
 	case "console":
 		return nil
 	case "task":
-		if len(args) == 3 && args[1] == "add" {
+		if (len(args) == 3 || len(args) == 4 && validTaskNumber(args[3])) && args[1] == "add" {
 			return nil
 		}
 	case "run", "login":
@@ -100,6 +101,11 @@ func checkArgs(args []string) error {
 	return flag.ErrHelp
 }
 
+func validTaskNumber(id string) bool {
+	number, err := strconv.ParseUint(strings.TrimPrefix(id, "T-"), 10, 63)
+	return err == nil && number != 0 && id == fmt.Sprintf("T-%d", number)
+}
+
 func execute(ctx context.Context, args []string, home string, db *store.Store, client *http.Client, out io.Writer) error {
 	switch args[0] {
 	case "task":
@@ -107,7 +113,10 @@ func execute(ctx context.Context, args []string, home string, db *store.Store, c
 		if err != nil {
 			return err
 		}
-		msg, err := taskloop.Add(ctx, task, db)
+		if len(args) == 4 {
+			task.ID = args[3]
+		}
+		msg, err := taskloop.Add(ctx, &task, db)
 		if err != nil {
 			return err
 		}

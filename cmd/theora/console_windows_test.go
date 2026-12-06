@@ -148,7 +148,7 @@ func TestConsoleBoundaries(t *testing.T) {
 	c.check("POST", read, `{"all":true}`, "", map[string]string{"Origin": c.url}, 200)
 	c.check("POST", read, `{"all":true}`, "node.ts.net", map[string]string{"Origin": "https://node.ts.net"}, 200)
 	c.check("POST", read, `{"ids":[1],"all":true}`, "", nil, 400)
-	if body := c.check("POST", "/api/tasks/t/stop", "", "", nil, 409); !strings.Contains(body, "도는 하네스 없음: t") {
+	if body := c.check("POST", "/api/tasks/T-12/stop", "", "", nil, 409); !strings.Contains(body, "도는 하네스 없음: T-12") {
 		t.Fatal(body)
 	}
 	abs, err := filepath.Abs(c.home)
@@ -156,7 +156,7 @@ func TestConsoleBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(abs))))
-	task := sha256.Sum256([]byte("t"))
+	task := sha256.Sum256([]byte("T-12"))
 	name, err := windows.UTF16PtrFromString(fmt.Sprintf("Local\\theora-stop-%x-%x", key[:6], task[:6]))
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func TestConsoleBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer windows.CloseHandle(h)
-	c.check("POST", "/api/tasks/t/stop", "", "", nil, 200)
+	c.check("POST", "/api/tasks/T-12/stop", "", "", nil, 200)
 	if result, err := windows.WaitForSingleObject(h, 0); err != nil || result != windows.WAIT_OBJECT_0 {
 		t.Fatal(result, err)
 	}
@@ -203,12 +203,13 @@ func readFrame(t *testing.T, r *bufio.Reader) frame {
 }
 func TestConsoleEventStreams(t *testing.T) {
 	c := startConsole(t)
-	if _, err := c.db.AddTask("t", "repo", "base", nil); err != nil {
+	id, err := c.db.AddTask("repo", "base", nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	emit := func() {
 		t.Helper()
-		if err := c.db.Event("t", 1, "", "harness", "tick", "fact", ""); err != nil {
+		if err := c.db.Event(id, 1, "", "harness", "tick", "fact", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -264,19 +265,19 @@ func TestConsoleTaskFacts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := db.AddTask("t", "repo", "main", map[string]string{"outcome": "제목\n둘째 줄"})
+	id, err := db.AddTask("repo", "main", map[string]string{"outcome": "제목\n둘째 줄"})
 	must(err)
-	must(db.StartTask("t", "dir", "ref", "workspace"))
-	must(db.StartRound("t", 1))
-	cp, err := db.StartSession("t", 1, "", "orchestrator", c.home)
+	must(db.StartTask(id, "dir", "ref", "workspace"))
+	must(db.StartRound(id, 1))
+	cp, err := db.StartSession(id, 1, "", "orchestrator", c.home)
 	must(err)
-	must(db.Event("t", 1, "", "orchestrator", "function_call", "wait c1", cp.Path))
-	must(db.Event("t", 1, "", "orchestrator", "model_response", "provider/model failed, 0 items 실패 원문", cp.Path))
-	must(db.StartPiece("t", 1, "p", "설명", false, "start"))
-	must(db.StopTask("t", "error", "첫 줄\n둘째 줄"))
+	must(db.Event(id, 1, "", "orchestrator", "function_call", "wait c1", cp.Path))
+	must(db.Event(id, 1, "", "orchestrator", "model_response", "provider/model failed, 0 items 실패 원문", cp.Path))
+	must(db.StartPiece(id, 1, "p", "설명", false, "start"))
+	must(db.StopTask(id, "error", "첫 줄\n둘째 줄"))
 	c.check("GET", "/api/tasks/absent", "", "", nil, 404)
 	c.check("GET", fmt.Sprintf("/api/tasks/absent/sessions/%d/transcript", cp.ID), "", "", nil, 404)
-	for _, path := range []string{"/api/projects", "/api/tasks?project=repo", "/api/tasks/t/diff", "/api/accounts", "/api/inbox?unread=1"} {
+	for _, path := range []string{"/api/projects", "/api/tasks?project=repo", "/api/tasks/" + id + "/diff", "/api/accounts", "/api/inbox?unread=1"} {
 		body := c.check("GET", path, "", "", nil, 200)
 		if !json.Valid([]byte(body)) {
 			t.Fatal(body)
@@ -285,14 +286,14 @@ func TestConsoleTaskFacts(t *testing.T) {
 	if body := c.check("GET", "/api/tasks", "", "", nil, 200); !strings.Contains(body, `"stop_reason":"첫 줄\n둘째 줄"`) {
 		t.Fatal(body)
 	}
-	body := c.check("GET", "/api/tasks/t", "", "", nil, 200)
+	body := c.check("GET", "/api/tasks/"+id, "", "", nil, 200)
 	for _, want := range []string{`"title":"제목"`, `"kind":"stop"`, `"reason":"첫 줄\n둘째 줄"`, `"name":"wait"`, "실패 원문", `"context_usage":null`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("%s missing from %s", want, body)
 		}
 	}
-	must(db.Event("t", 1, "", "orchestrator", "model_response", "provider/model completed, 1 items", cp.Path))
-	if !strings.Contains(c.check("GET", "/api/tasks/t", "", "", nil, 200), `"provider_error":null`) {
+	must(db.Event(id, 1, "", "orchestrator", "model_response", "provider/model completed, 1 items", cp.Path))
+	if !strings.Contains(c.check("GET", "/api/tasks/"+id, "", "", nil, 200), `"provider_error":null`) {
 		t.Fatal("resolved error still visible")
 	}
 	c.check("POST", "/api/inbox/read", `{"ids":[1]}`, "", nil, 200)

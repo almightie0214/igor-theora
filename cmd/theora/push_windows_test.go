@@ -99,12 +99,13 @@ func TestConsolePush(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.AddTask("t", "repo", "base", nil); err != nil {
+	id, err := db.AddTask("repo", "base", nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	decide := func(kind string) {
 		t.Helper()
-		if err := db.Decision("t", store.Decision{Kind: kind}); err != nil {
+		if err := db.Decision(id, store.Decision{Kind: kind}); err != nil {
 			t.Fatal(err)
 		}
 	}

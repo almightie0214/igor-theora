@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -18,7 +17,7 @@ import (
 )
 
 type Task struct {
-	ID          string           `json:"id"`
+	ID          string           `json:"-"`
 	Repo        string           `json:"repo"`
 	Base        string           `json:"base"`
 	Outcome     string           `json:"outcome"`
@@ -54,7 +53,7 @@ func Load(path string) (Task, error) {
 	return g, err
 }
 
-func Add(ctx context.Context, g Task, db *store.Store) (string, error) {
+func Add(ctx context.Context, g *Task, db *store.Store) (string, error) {
 	if err := g.validate(); err != nil {
 		return "", err
 	}
@@ -63,17 +62,24 @@ func Add(ctx context.Context, g Task, db *store.Store) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := validateBase(ctx, g); err != nil {
+	if err := validateBase(ctx, *g); err != nil {
 		return "", err
 	}
-	return db.AddTask(g.ID, fileio.NormalizedPath(g.Repo), g.Base, g)
+	repo := fileio.NormalizedPath(g.Repo)
+	if g.ID != "" {
+		return db.UpdateTask(g.ID, repo, g.Base, g)
+	}
+	id, err := db.AddTask(repo, g.Base, g)
+	if err != nil {
+		return "", err
+	}
+	g.ID = id
+	return "등록", nil
 }
 
-var taskID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
-
 func (g Task) validate() error {
-	if !taskID.MatchString(g.ID) || strings.TrimSpace(g.Repo) == "" || strings.TrimSpace(g.Base) == "" || strings.TrimSpace(g.Outcome) == "" {
-		return errors.New("Task requires a valid id and nonempty repo, base and outcome")
+	if strings.TrimSpace(g.Repo) == "" || strings.TrimSpace(g.Base) == "" || strings.TrimSpace(g.Outcome) == "" {
+		return errors.New("Task requires nonempty repo, base and outcome")
 	}
 	if len(g.Criteria) == 0 {
 		return errors.New("Task requires at least one criterion")

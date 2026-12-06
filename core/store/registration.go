@@ -35,7 +35,7 @@ func (s *Store) Running(id string) (bool, error) {
 	return false, release()
 }
 
-func (s *Store) AddTask(id, repo, base string, spec any) (string, error) {
+func (s *Store) UpdateTask(id, repo, base string, spec any) (string, error) {
 	data, err := json.Marshal(spec)
 	if err != nil {
 		return "", err
@@ -57,7 +57,7 @@ func (s *Store) AddTask(id, repo, base string, spec any) (string, error) {
 		return "", err
 	}
 	if old == nil {
-		return s.registerTask(tx, id, repo, base, data)
+		return "", fmt.Errorf("없는 Task: %s", id)
 	}
 	if old.EndReason == "passed" {
 		return "", fmt.Errorf("이미 착륙한 Task: %s", id)
@@ -83,15 +83,24 @@ func (s *Store) AddTask(id, repo, base string, spec any) (string, error) {
 	return "명세를 바꿈", s.commit(tx)
 }
 
-func (s *Store) registerTask(tx *sql.Tx, id, repo, base string, data []byte) (string, error) {
-	_, err := tx.Exec("INSERT INTO tasks(id,repo,base,spec,status) VALUES(?,?,?,?,'waiting')", id, repo, base, string(data))
+func (s *Store) AddTask(repo, base string, spec any) (string, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var id string
+	err = tx.QueryRow(`INSERT INTO tasks(id,repo,base,spec,status)
+		SELECT 'T-' || (coalesce(max(CAST(substr(id,3) AS INTEGER)),0)+1),?,?,?,'waiting'
+		FROM tasks WHERE id GLOB 'T-[0-9]*' AND substr(id,3) NOT GLOB '*[^0-9]*'
+		RETURNING id`, repo, base, jsonText{spec}).Scan(&id)
 	if err != nil {
 		return "", err
 	}
 	if err := harnessEvent(tx, id, 0, "", "task_status", "등록함"); err != nil {
 		return "", err
 	}
-	return "등록함", s.commit(tx)
+	return id, s.commit(tx)
 }
 
 func recordSpecChange(tx *sql.Tx, id string, change Decision) error {

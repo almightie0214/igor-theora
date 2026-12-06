@@ -18,7 +18,7 @@ type Options struct {
 	ModelsURL        string
 	URL              string
 	Encode           func(Request) ([]byte, error)
-	Decode           func(io.Reader) (Response, error)
+	Decode           func(io.Reader, Stream) (Response, error)
 	Headers          func(run string) map[string]string
 	Limit            func(http.Header, []byte) error
 	Quota            func([]byte) (Quota, error)
@@ -56,7 +56,10 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 func (c *Client) complete(ctx context.Context, req Request, body []byte, refreshed bool) (Response, error) {
 	var known []string
 	var seen *Quota
-	for retries := 0; ; {
+	for retries, first := 0, true; ; first = false {
+		if !first && req.Stream != nil {
+			req.Stream(StreamEvent{Restart: true})
+		}
 		resp, sent, err := c.send(ctx, req.cacheID(), req.Model, body)
 		known = append(known, sent.secrets...)
 		if ctx.Err() != nil {
@@ -146,7 +149,7 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 		return false, Response{}, stop
 	}
 	if sendErr == nil && resp != nil && !retryStatus(resp.StatusCode) {
-		result, err := c.readResponse(ctx, resp, known)
+		result, err := c.readResponse(ctx, resp, known, req.Stream)
 		if errors.Is(err, ErrStreamBroken) {
 			return c.retryBroken(ctx, req, retries, err)
 		}
@@ -238,7 +241,7 @@ func (c *Client) send(ctx context.Context, run, model string, body []byte) (*htt
 	return response, sent, err
 }
 
-func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets []string) (Response, error) {
+func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets []string, stream Stream) (Response, error) {
 	defer resp.Body.Close()
 	secrets = append(secrets, c.auth.secretValues()...)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -251,7 +254,7 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 		}
 		return Response{}, c.rejection(resp.StatusCode, body, secrets)
 	}
-	result, err := c.opts.Decode(resp.Body)
+	result, err := c.opts.Decode(resp.Body, stream)
 	if ctx.Err() != nil {
 		return Response{}, ctx.Err()
 	}

@@ -150,6 +150,7 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (codex.Response,
 	}
 	var tried []codex.Tried
 	var last error
+	var attempted bool
 	skipped := map[string]bool{}
 	list, err := r.candidates(order, req)
 	if err != nil {
@@ -164,7 +165,8 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (codex.Response,
 		if skipped[f.key] {
 			continue
 		}
-		res, err, advance := r.attempt(ctx, req, t, f, skipped)
+		res, err, advance := r.attempt(ctx, req, t, f, skipped, attempted)
+		attempted = attempted || res.Account != ""
 		if !advance {
 			res.Tried = tried
 			return res, err
@@ -184,7 +186,7 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (codex.Response,
 	return codex.Response{Tried: tried}, last
 }
 
-func (r *Role) attempt(ctx context.Context, req codex.Request, t target, f accountFile, skipped map[string]bool) (codex.Response, error, bool) {
+func (r *Role) attempt(ctx context.Context, req codex.Request, t target, f accountFile, skipped map[string]bool, restart bool) (codex.Response, error, bool) {
 	a := r.accounts.get(t.Provider, f.key)
 	client, err := a.available(t, f, r.accounts.http)
 	if err != nil {
@@ -199,6 +201,9 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t target, f accou
 		return codex.Response{}, err, true
 	}
 	req.Items = reasoningFor(req.Items, f.key)
+	if restart && req.Stream != nil {
+		req.Stream(codex.StreamEvent{Restart: true})
+	}
 	res, err := client.Complete(ctx, req)
 	res.Provider, res.Model, res.Account = t.Provider, t.Model, f.key
 	res.Effort, res.ServiceTier = t.Effort, t.ServiceTier

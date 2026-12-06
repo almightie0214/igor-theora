@@ -78,12 +78,16 @@ func TestAccountRetriedOnNextComplete(t *testing.T) {
 				if key == "A" {
 					return reply(tc.status, tc.body)
 				}
-				return reply(200, completed)
+				return reply(200, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n"+completed)
 			})
 			run := func(role *provider.Role) {
 				t.Helper()
 				calls = nil
-				res, err := role.Complete(t.Context(), codex.Request{})
+				var events []codex.StreamEvent
+				res, err := role.Complete(t.Context(), codex.Request{Stream: func(e codex.StreamEvent) { events = append(events, e) }})
+				if !slices.Equal(events, []codex.StreamEvent{{Restart: true}, {Text: "ok"}}) {
+					t.Fatalf("account switch events %v", events)
+				}
 				if err != nil || res.Account != "codex-2" || !slices.Equal(calls, []string{"POST A", "POST B"}) {
 					t.Fatalf("account %q, calls %v, err %v", res.Account, calls, err)
 				}

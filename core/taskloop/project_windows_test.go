@@ -37,14 +37,16 @@ func TestProjectKey(t *testing.T) {
 
 func TestConcurrentTasks(t *testing.T) {
 	g, o, _ := fixture(t, testdir.New(t))
-	tasks := []string{"first", "second"}
+	var tasks [2]string
 	var results [2]taskloop.Result
 	var wg sync.WaitGroup
 	start := make(chan struct{})
-	for i, id := range tasks {
+	for i := range tasks {
 		task, opts := g, o
-		task.ID = id
-		addTask(t, task, opts)
+		task.ID = ""
+		addTask(t, &task, opts)
+		id := task.ID
+		tasks[i] = id
 		opts.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
 		opts.Implementer = &script{turns: []codex.Response{reply(write(id, id), report("done", "ready"))}}
 		opts.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass")), reply(report("done", "pass after catch-up"))}}

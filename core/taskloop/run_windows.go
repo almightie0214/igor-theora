@@ -112,7 +112,7 @@ func Run(ctx context.Context, id string, opts Options) (result Result, err error
 	if previous.EndReason == "passed" {
 		return result, fmt.Errorf("이미 착륙한 Task: %s", id)
 	}
-	var task Task
+	task := Task{ID: id}
 	if err := json.Unmarshal(previous.Spec, &task); err != nil {
 		return result, err
 	}

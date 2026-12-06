@@ -48,7 +48,7 @@ type completionCall struct {
 }
 
 // [DONE] is the only terminal frame, so a stream that stops earlier is broken even when it carried text or a finish reason.
-func decodeCompletions(r io.Reader) (Response, error) {
+func decodeCompletions(r io.Reader, stream Stream) (Response, error) {
 	result := Response{}
 	var body strings.Builder
 	calls := make(map[int]*completionCall)
@@ -79,6 +79,7 @@ func decodeCompletions(r io.Reader) (Response, error) {
 			return false, nil
 		}
 		choice := chunk.Choices[0]
+		stream.Text(choice.Delta.Content)
 		applyCompletionDelta(&body, calls, choice.Delta)
 		if choice.FinishReason != nil {
 			finished = true

@@ -29,7 +29,7 @@ func TestCommittedEventStream(t *testing.T) {
 	defer cancel()
 	awoke := make(chan error, 1)
 	go func() { awoke <- reader.WaitChange(ctx) }()
-	_, err = writer.AddTask("t", "repo", "main", map[string]string{"outcome": "first"})
+	id, err := writer.AddTask("repo", "main", map[string]string{"outcome": "first"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestCommittedEventStream(t *testing.T) {
 		}
 		var got []string
 		for _, v := range rows {
-			if v.ID <= after || v.Role != "harness" || v.Task != "t" {
+			if v.ID <= after || v.Role != "harness" || v.Task != id {
 				t.Fatal(v)
 			}
 			after = v.ID
@@ -63,26 +63,26 @@ func TestCommittedEventStream(t *testing.T) {
 		}
 	}
 	d := store.Decision{Kind: "decision", Actor: "harness", Choice: "선택", Reason: "원인", RecordedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-	_, err = writer.AddTask("t", "repo", "main", map[string]string{"outcome": "second"})
+	_, err = writer.UpdateTask(id, "repo", "main", map[string]string{"outcome": "second"})
 	check(err, "task_status")
-	check(writer.StartTask("t", "dir", "ref", "work"), "task_status")
-	check(writer.StartRound("t", 1))
+	check(writer.StartTask(id, "dir", "ref", "work"), "task_status")
+	check(writer.StartRound(id, 1))
 	d.Round = 1
-	check(writer.Decision("t", d), "decision")
-	check(writer.StartPiece("t", 1, "p", "text", true, "start"), "piece")
-	check(writer.PieceStatus("t", "p", "asking"), "piece")
-	check(writer.FinishPiece("t", "p", "done", "end", nil, &store.Pin{Command: "test", Decision: d}), "decision", "piece")
-	check(writer.RestartPiece("t", "p"), "piece")
-	check(writer.FinishRound("t", 1, store.RoundResult{Decision: &d}), "decision", "round_end")
-	check(writer.TaskStatus("t", "landing"), "task_status")
+	check(writer.Decision(id, d), "decision")
+	check(writer.StartPiece(id, 1, "p", "text", true, "start"), "piece")
+	check(writer.PieceStatus(id, "p", "asking"), "piece")
+	check(writer.FinishPiece(id, "p", "done", "end", nil, &store.Pin{Command: "test", Decision: d}), "decision", "piece")
+	check(writer.RestartPiece(id, "p"), "piece")
+	check(writer.FinishRound(id, 1, store.RoundResult{Decision: &d}), "decision", "round_end")
+	check(writer.TaskStatus(id, "landing"), "task_status")
 	d.Kind = "landing"
-	check(writer.SaveLanding("t", "repo", "main", 1, store.Landing{Commit: "ok"}, &d), "decision", "landing")
-	_, err = writer.Tell("t", "내용")
+	check(writer.SaveLanding(id, "repo", "main", 1, store.Landing{Commit: "ok"}, &d), "decision", "landing")
+	_, err = writer.Tell(id, "내용")
 	check(err, "message")
-	check(writer.Delivered("t", 1), "message")
-	check(writer.Delivered("t", 1))
-	check(writer.StopTask("t", "canceled", "중단 원인"), "decision", "task_status")
-	detail, err := reader.History("t")
+	check(writer.Delivered(id, 1), "message")
+	check(writer.Delivered(id, 1))
+	check(writer.StopTask(id, "canceled", "중단 원인"), "decision", "task_status")
+	detail, err := reader.History(id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,8 +91,8 @@ func TestCommittedEventStream(t *testing.T) {
 		t.Fatal(last)
 	}
 	d.Kind = "intervention"
-	check(writer.ResumeTask("t", "work", d), "decision", "task_status")
-	check(writer.StopTask("t", "passed", ""), "task_status")
+	check(writer.ResumeTask(id, "work", d), "decision", "task_status")
+	check(writer.StopTask(id, "passed", ""), "task_status")
 }
 func TestEventInsertFailureRollsBackState(t *testing.T) {
 	home := testdir.New(t)
@@ -101,7 +101,8 @@ func TestEventInsertFailureRollsBackState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if _, err := s.AddTask("t", "repo", "main", nil); err != nil {
+	id, err := s.AddTask("repo", "main", nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	db, err := sql.Open("sqlite", filepath.Join(home, "data", "theora.sqlite3"))
@@ -112,7 +113,7 @@ func TestEventInsertFailureRollsBackState(t *testing.T) {
 	if _, err := db.Exec("CREATE TRIGGER reject_event BEFORE INSERT ON events WHEN NEW.kind='task_status' BEGIN SELECT RAISE(ABORT,'event failed');END"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.StopTask("t", "error", "original cause"); err == nil {
+	if err := s.StopTask(id, "error", "original cause"); err == nil {
 		t.Fatal("expected rollback")
 	}
 	var status string

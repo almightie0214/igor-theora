@@ -81,6 +81,12 @@ type contentBlock struct {
 	Arguments string
 }
 
+func (b *contentBlock) streamText(stream codex.Stream, text string) {
+	if b.Type == "text" {
+		stream.Text(text)
+	}
+}
+
 func (b *contentBlock) item() (codex.Item, bool) {
 	switch b.Type {
 	case "text":
@@ -127,18 +133,18 @@ type messageEvent struct {
 }
 
 // Attempt boundaries come from the shared client; blocks stay request-local.
-func decodeMessages(r io.Reader) (codex.Response, error) {
+func decodeMessages(r io.Reader, stream codex.Stream) (codex.Response, error) {
 	var result codex.Response
 	var usage messageUsage
 	blocks := make(map[int]*contentBlock)
 	err := codex.Frames(r, func(name, data string) (bool, error) {
-		return applyMessageEvent(&result, &usage, blocks, name, data)
+		return applyMessageEvent(&result, &usage, blocks, name, data, stream)
 	})
 	result.Usage = usage.normalized()
 	return result, err
 }
 
-func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[int]*contentBlock, name, data string) (bool, error) {
+func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[int]*contentBlock, name, data string, stream codex.Stream) (bool, error) {
 	switch name {
 	case "message_start", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop", "error":
 	default:
@@ -153,9 +159,10 @@ func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[i
 		applyMessageStart(result, usage, event)
 	case "content_block_start":
 		blocks[event.Index] = &event.Block
+		event.Block.streamText(stream, event.Block.Text)
 	case "content_block_delta":
 		if block := blocks[event.Index]; block != nil {
-			applyBlockDelta(block, event)
+			applyBlockDelta(block, event, stream)
 		}
 	case "content_block_stop":
 		if block := blocks[event.Index]; block != nil {
@@ -188,10 +195,11 @@ func applyMessageStart(result *codex.Response, usage *messageUsage, event messag
 	usage.merge(event.Message.Usage)
 }
 
-func applyBlockDelta(block *contentBlock, event messageEvent) {
+func applyBlockDelta(block *contentBlock, event messageEvent, stream codex.Stream) {
 	switch event.Delta.Type {
 	case "text_delta":
 		block.Text += event.Delta.Text
+		block.streamText(stream, event.Delta.Text)
 	case "input_json_delta":
 		block.Arguments += event.Delta.JSON
 	case "thinking_delta":

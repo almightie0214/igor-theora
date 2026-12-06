@@ -16,7 +16,7 @@ import (
 func TestUnpinnedAcceptanceRetry(t *testing.T) {
 	g, o, p := fixture(t, testdir.New(t))
 	g.Criteria[0].Verify = "auto"
-	addTask(t, g, o)
+	addTask(t, &g, o)
 	coordinator := &script{turns: []codex.Response{
 		reply(accept("blocked"), call("wait"), propose()),
 		reply(accept("empty tree"), call("wait"), propose()),

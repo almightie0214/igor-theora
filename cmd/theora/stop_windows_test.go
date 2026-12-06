@@ -27,7 +27,7 @@ func (p pendingRequest) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestConsoleStopsRun(t *testing.T) {
 	fixture := newTaskCLI(t)
-	fixture.command("task", "add", fixture.path)
+	id := fixture.add()
 	fixture.fakeProvider("")
 	c := startHomeConsole(t, fixture.home)
 	pending := pendingRequest{started: make(chan struct{}), other: fixture.client.Transport}
@@ -35,7 +35,7 @@ func TestConsoleStopsRun(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- cli.Command(ctx, []string{"run", "demo"}, &http.Client{Transport: pending}, io.Discard)
+		done <- cli.Command(ctx, []string{"run", id}, &http.Client{Transport: pending}, io.Discard)
 	}()
 	select {
 	case <-pending.started:
@@ -44,7 +44,7 @@ func TestConsoleStopsRun(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	c.check("POST", "/api/tasks/demo/stop", "", "", nil, 200)
+	c.check("POST", "/api/tasks/"+id+"/stop", "", "", nil, 200)
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.Canceled) {
@@ -55,5 +55,5 @@ func TestConsoleStopsRun(t *testing.T) {
 	}
 	fixture.count(1, "SELECT count(*) FROM tasks WHERE end_reason='canceled'")
 	fixture.count(1, "SELECT count(*) FROM decisions WHERE kind='stop' AND choice='canceled' AND reason<>''")
-	c.check("POST", "/api/tasks/demo/stop", "", "", nil, 409)
+	c.check("POST", "/api/tasks/"+id+"/stop", "", "", nil, 409)
 }

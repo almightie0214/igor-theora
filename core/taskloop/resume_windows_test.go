@@ -48,7 +48,7 @@ func TestResumeAcceptance(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			g, o, _ := fixture(t, testdir.New(t))
 			g.Criteria = []gate.Criterion{{Text: "old criterion", Verify: "auto"}}
-			addTask(t, g, o)
+			addTask(t, &g, o)
 			o.Orchestrator = &script{turns: []codex.Response{reply(accept("pin tests"), call("wait"))}}
 			done := call("report", "status", "done", "summary", "tests ready", "command", "echo verified")
 			o.Implementer = &script{turns: []codex.Response{reply(write("checker", "old"), done)}}
@@ -58,7 +58,7 @@ func TestResumeAcceptance(t *testing.T) {
 			}
 			if change {
 				g.Criteria = []gate.Criterion{{Text: "new criterion", Verify: "auto"}}
-				addTask(t, g, o)
+				addTask(t, &g, o)
 			}
 			c := &script{turns: []codex.Response{reply(accept("already pinned")), reply(propose())}}
 			if change {
@@ -172,7 +172,7 @@ func TestResumePinnedCheckout(t *testing.T) {
 	git(t, g.Repo, "remote", "remove", "origin")
 	git(t, g.Repo, "switch", "-c", g.Base)
 	git(t, g.Repo, "commit", "--allow-empty", "-m", "new base")
-	addTask(t, g, o)
+	addTask(t, &g, o)
 	parent := git(t, g.Repo, "rev-parse", "HEAD")
 	o.Orchestrator = &script{turns: []codex.Response{reply(propose())}}
 	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "ok"))}}

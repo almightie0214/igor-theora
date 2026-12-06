@@ -62,7 +62,7 @@ func TestTaskLocalFiles(t *testing.T) {
 	if got := git(t, g.Repo, "show", res.Commit+":result"); got != "published" {
 		t.Fatalf("published result = %q", got)
 	}
-	checkLocalRestore(t, res.Dir)
+	checkLocalRestore(t, g.ID, res.Dir)
 	if after := checkoutContents(t, g.Repo); !maps.Equal(before, after) {
 		t.Errorf("source checkout changed: before %q, after %q", before, after)
 	}
@@ -152,15 +152,15 @@ func checkAbsent(t *testing.T, dir string, names ...string) {
 	}
 }
 
-func checkLocalRestore(t *testing.T, runDir string) {
+func checkLocalRestore(t *testing.T, id, runDir string) {
 	t.Helper()
 	storeDir := filepath.Join(filepath.Dir(filepath.Dir(runDir)), "internal.git")
 	work := testdir.New(t)
-	store, err := snapshot.Open(t.Context(), work, storeDir, snapshotRef("sample", runDir), nil)
+	store, err := snapshot.Open(t.Context(), work, storeDir, snapshotRef(id, runDir), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids := strings.Fields(git(t, storeDir, "rev-list", "--reverse", snapshotRef("sample", runDir)))
+	ids := strings.Fields(git(t, storeDir, "rev-list", "--reverse", snapshotRef(id, runDir)))
 	if len(ids) < 2 {
 		t.Fatal("missing tool snapshots", ids)
 	}

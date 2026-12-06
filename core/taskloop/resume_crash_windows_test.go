@@ -3,7 +3,6 @@ package taskloop_test
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -33,11 +32,7 @@ func (w interruptedWriter) WriteFile(name string, data []byte) error {
 	return nil
 }
 
-func crashChild(t *testing.T, spec string) {
-	g, err := taskloop.Load(spec)
-	if err != nil {
-		t.Fatal(err)
-	}
+func crashChild(t *testing.T, id string) {
 	home := os.Getenv("THEORA_HOME")
 	db, err := store.Open(home)
 	if err != nil {
@@ -50,20 +45,14 @@ func crashChild(t *testing.T, spec string) {
 		StartWorker: func(_ context.Context, _ string, dir string, _ sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
 			return interruptedWriter{worker{dir: dir, cache: env.Cache}}, nil
 		}}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := taskloop.Run(t.Context(), id, o)
 	t.Fatalf("child returned %+v %v", res, err)
 }
 
-func startCrashChild(t *testing.T, g taskloop.Task, root string) *exec.Cmd {
+func startCrashChild(t *testing.T, id string) *exec.Cmd {
 	t.Helper()
-	data, err := json.Marshal(g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec := filepath.Join(root, "task.json")
-	put(t, spec, string(data))
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestResumeCrashedHarness$")
-	cmd.Env = append(os.Environ(), "THEORA_CRASH_TEST_SPEC="+spec)
+	cmd.Env = append(os.Environ(), "THEORA_CRASH_TEST_TASK="+id)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -90,13 +79,13 @@ func startCrashChild(t *testing.T, g taskloop.Task, root string) *exec.Cmd {
 }
 
 func TestResumeCrashedHarness(t *testing.T) {
-	if spec := os.Getenv("THEORA_CRASH_TEST_SPEC"); spec != "" {
-		crashChild(t, spec)
+	if id := os.Getenv("THEORA_CRASH_TEST_TASK"); id != "" {
+		crashChild(t, id)
 		return
 	}
 	root := testdir.New(t)
 	g, o, _ := fixture(t, root)
-	dir, ref, start := killRunningHarness(t, g, o, root)
+	dir, ref, start := killRunningHarness(t, g, o)
 	git(t, g.Repo, "commit", "--allow-empty", "-m", "advance base")
 	latest := git(t, g.Repo, "rev-parse", g.Base)
 	internal := filepath.Join(filepath.Dir(filepath.Dir(dir)), "internal.git")
@@ -124,9 +113,9 @@ func TestResumeCrashedHarness(t *testing.T) {
 	}
 }
 
-func killRunningHarness(t *testing.T, g taskloop.Task, o taskloop.Options, root string) (dir, ref, start string) {
+func killRunningHarness(t *testing.T, g taskloop.Task, o taskloop.Options) (dir, ref, start string) {
 	t.Helper()
-	cmd := startCrashChild(t, g, root)
+	cmd := startCrashChild(t, g.ID)
 	db := taskDB(t)
 	var workspace string
 	if err := db.QueryRow(`select run_dir,snapshot_ref,start_snapshot,workspace from tasks join pieces on tasks.id=pieces.task_id where tasks.status='running' and pieces.status='running'`).Scan(&dir, &ref, &start, &workspace); err != nil {

@@ -62,7 +62,7 @@ func newTaskCLI(t *testing.T) *taskCLI {
 	return c
 }
 func (c *taskCLI) spec(outcome string) {
-	writeFile(c.t, c.path, fmt.Sprintf(`{"id":"demo","repo":"repo","base":"main","outcome":%q,"criteria":[{"text":"verify","verify":"review"}]}`, outcome))
+	writeFile(c.t, c.path, fmt.Sprintf(`{"repo":"repo","base":"main","outcome":%q,"criteria":[{"text":"verify","verify":"review"}]}`, outcome))
 }
 func (c *taskCLI) command(args ...string) string {
 	c.t.Helper()
@@ -71,6 +71,15 @@ func (c *taskCLI) command(args ...string) string {
 		c.t.Fatalf("%v: %v", args, err)
 	}
 	return out.String()
+}
+func (c *taskCLI) add() string {
+	c.t.Helper()
+	out := c.command("task", "add", c.path)
+	id, ok := strings.CutSuffix(out, " 등록\n")
+	if !ok || id != "T-1" {
+		c.t.Fatalf("unexpected registration %q", out)
+	}
+	return id
 }
 func (c *taskCLI) fails(want string, args ...string) {
 	c.t.Helper()
@@ -91,28 +100,29 @@ func TestTaskCommands(t *testing.T) {
 	c := newTaskCLI(t)
 	c.fails("없는 Task", "run", "absent")
 	c.fails("없는 Task", "tell", "absent", "text")
-	writeFile(t, c.path, `{"unexpected":1}`)
-	c.fails(`unknown field "unexpected"`, "task", "add", c.path)
-	writeFile(t, c.path, `{"id":"demo","repo":"repo","base":"missing","outcome":"test","criteria":[{"text":"x","verify":"auto"}]}`)
+	writeFile(t, c.path, `{"id":"demo"}`)
+	c.fails(`unknown field "id"`, "task", "add", c.path)
+	writeFile(t, c.path, `{"repo":"repo","base":"missing","outcome":"test","criteria":[{"text":"x","verify":"auto"}]}`)
 	c.fails("missing", "task", "add", c.path)
 	c.spec("original")
-	c.command("task", "add", c.path)
+	id := c.add()
 	c.count(1, "select count(*) from tasks where status='waiting' and run_dir is null and snapshot_ref is null and workspace is null")
-	if out := c.command("task", "add", c.path); !strings.Contains(out, "변경 없음") {
+	c.fails("없는 Task", "task", "add", c.path, "T-999")
+	if out := c.command("task", "add", c.path, id); !strings.Contains(out, "변경 없음") {
 		t.Fatal(out)
 	}
 	c.spec("waiting update")
-	c.command("task", "add", c.path)
+	c.command("task", "add", c.path, id)
 	c.count(0, "select count(*) from decisions")
 	if _, err := c.db.Exec(`UPDATE tasks SET status='stopped',end_reason='canceled';
-		INSERT INTO acceptance VALUES('demo','run tests','{}','snapshot','now')`); err != nil {
+		INSERT INTO acceptance VALUES(?,'run tests','{}','snapshot','now')`, id); err != nil {
 		t.Fatal(err)
 	}
 	c.spec("changed")
-	c.command("task", "add", c.path)
+	c.command("task", "add", c.path, id)
 	c.count(0, "select count(*) from acceptance")
 	c.count(1, "select count(*) from tasks where spec_notice like '%waiting update%' and spec_notice like '%changed%' and status='stopped'")
-	if out := c.command("status", "demo"); !strings.Contains(out, "결정 [새]") || !strings.Contains(out, "waiting update") || !strings.Contains(out, "changed") {
+	if out := c.command("status", id); !strings.Contains(out, "결정 [새]") || !strings.Contains(out, "waiting update") || !strings.Contains(out, "changed") {
 		t.Fatal(out)
 	}
 	if _, err := c.db.Exec("update tasks set status='landing'"); err != nil {
@@ -124,15 +134,15 @@ func TestTaskCommands(t *testing.T) {
 	if _, err := c.db.Exec("update tasks set status='stopped',end_reason='passed'"); err != nil {
 		t.Fatal(err)
 	}
-	c.fails("이미 착륙한 Task", "tell", "demo", "late")
-	c.fails("이미 착륙한 Task", "run", "demo")
-	c.fails("이미 착륙한 Task", "task", "add", c.path)
+	c.fails("이미 착륙한 Task", "tell", id, "late")
+	c.fails("이미 착륙한 Task", "run", id)
+	c.fails("이미 착륙한 Task", "task", "add", c.path, id)
 	c.count(0, "select count(*) from messages")
 }
 
 func TestRunAfterBaseBranchDeleted(t *testing.T) {
 	c := newTaskCLI(t)
-	c.command("task", "add", c.path)
+	id := c.add()
 	for _, args := range [][]string{{"switch", "--detach"}, {"branch", "-d", "main"}} {
 		cmd := exec.CommandContext(t.Context(), "git", args...)
 		cmd.Dir = filepath.Join(filepath.Dir(c.path), "repo")
@@ -140,22 +150,22 @@ func TestRunAfterBaseBranchDeleted(t *testing.T) {
 			t.Fatal(string(out), err)
 		}
 	}
-	c.fails(`로컬 base 브랜치 "main"`, "run", "demo")
+	c.fails(`로컬 base 브랜치 "main"`, "run", id)
 }
 
 func TestQueuedTellAndSessionStatus(t *testing.T) {
 	c := newTaskCLI(t)
-	c.command("task", "add", c.path)
-	c.fails("내용", "tell", "demo", "  ")
+	id := c.add()
+	c.fails("내용", "tell", id, "  ")
 	const human = "follow this instruction"
-	if out := c.command("tell", "demo", "follow", "this", "instruction"); !strings.Contains(out, "다음 run") {
+	if out := c.command("tell", id, "follow", "this", "instruction"); !strings.Contains(out, "다음 run") {
 		t.Fatal(out)
 	}
-	if out := c.command("status", "demo"); !strings.Contains(out, "미전달 tell  "+human) {
+	if out := c.command("status", id); !strings.Contains(out, "미전달 tell  "+human) {
 		t.Fatal(out)
 	}
 	c.fakeProvider(human)
-	c.fails("blocked", "run", "demo")
+	c.fails("blocked", "run", id)
 	c.count(1, "select count(*) from messages where delivered_at is not null")
 	var path string
 	if err := c.db.QueryRow("select checkpoint_path from sessions where role='orchestrator'").Scan(&path); err != nil {
@@ -165,16 +175,16 @@ func TestQueuedTellAndSessionStatus(t *testing.T) {
 	if err != nil || !bytes.Contains(transcript, []byte(`"source":"human"`)) {
 		t.Fatal("missing human transcript entry", err)
 	}
-	if err := cli.Command(t.Context(), []string{"status", "demo"}, nil, failedWrite{}); err == nil {
+	if err := cli.Command(t.Context(), []string{"status", id}, nil, failedWrite{}); err == nil {
 		t.Fatal("expected output failure")
 	}
-	out := c.command("status", "demo")
-	for _, want := range []string{"demo  stopped", "all_blocked", "결정 [새]", "continue", "토큰 합계 105", "orchestrator 105", "캐시 적중률 40.0%", "압축 0회"} {
+	out := c.command("status", id)
+	for _, want := range []string{id + "  stopped", "all_blocked", "결정 [새]", "continue", "토큰 합계 105", "orchestrator 105", "캐시 적중률 40.0%", "압축 0회"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in %s", want, out)
 		}
 	}
-	if strings.Contains(out, "미전달 tell") || strings.Contains(c.command("status", "demo"), "[새]") {
+	if strings.Contains(out, "미전달 tell") || strings.Contains(c.command("status", id), "[새]") {
 		t.Fatal(out)
 	}
 }

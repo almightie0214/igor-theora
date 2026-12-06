@@ -20,7 +20,7 @@ import (
 func TestAcceptanceRoundsAndStore(t *testing.T) {
 	g, o, _ := fixture(t, testdir.New(t))
 	g.Criteria[0] = gate.Criterion{Text: "result.txt contains green", Verify: "auto"}
-	addTask(t, g, o)
+	addTask(t, &g, o)
 	const command = "call ./check.cmd"
 	const testCode = "@findstr /x green result.txt || (echo missing-green & exit /b 1)\r\n"
 	o.Implementer = model(func(ctx context.Context, r codex.Request) (codex.Response, error) {

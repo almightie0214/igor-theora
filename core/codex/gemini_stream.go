@@ -45,7 +45,7 @@ type geminiChunk struct {
 
 // Gemini has no [DONE] frame: clean EOF after a finish reason completes the stream.
 // Continue reading after that reason so a later usageMetadata frame is not lost.
-func decodeGemini(r io.Reader) (Response, error) {
+func decodeGemini(r io.Reader, stream Stream) (Response, error) {
 	result := Response{}
 	var text strings.Builder
 	var calls []Item
@@ -64,7 +64,7 @@ func decodeGemini(r io.Reader) (Response, error) {
 		}
 		geminiMetadata(&result, chunk)
 		if len(chunk.Candidates) > 0 {
-			err = geminiParts(chunk.Candidates[0].Content.Parts, &text, &calls)
+			err = geminiParts(chunk.Candidates[0].Content.Parts, &text, &calls, stream)
 		}
 		if err != nil || chunk.Error != nil || chunk.Feedback.Block != "" {
 			break
@@ -127,9 +127,10 @@ func geminiMetadata(result *Response, chunk geminiChunk) {
 	}
 }
 
-func geminiParts(parts []geminiPart, text *strings.Builder, calls *[]Item) error {
+func geminiParts(parts []geminiPart, text *strings.Builder, calls *[]Item, stream Stream) error {
 	for _, part := range parts {
 		if !part.Thought {
+			stream.Text(part.Text)
 			text.WriteString(part.Text)
 		}
 		if part.Call == nil {

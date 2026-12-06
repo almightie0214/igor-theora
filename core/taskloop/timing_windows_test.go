@@ -25,9 +25,9 @@ func TestPreviousPassCheckTimes(t *testing.T) {
 	git(t, root, "clone", "--local", first, other)
 	git(t, other, "remote", "remove", "origin")
 	previous := make(map[string]gate.CheckTimes)
-	for i, repo := range []string{first, other, first, first} {
-		g.ID, g.Repo = []string{"first", "other", "second", "third"}[i], repo
-		addTask(t, g, o)
+	for _, repo := range []string{first, other, first, first} {
+		g.ID, g.Repo = "", repo
+		addTask(t, &g, o)
 		coord := &script{turns: []codex.Response{reply(accept("write acceptance"), call("wait"), propose())}}
 		reviewer := &script{turns: []codex.Response{reply(report("done", "criterion met"))}}
 		o.Orchestrator, o.Reviewer = coord, reviewer

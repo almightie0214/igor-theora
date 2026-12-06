@@ -263,7 +263,7 @@ func TestHumanMessageBeforeNextOrchestratorRequest(t *testing.T) {
 		requests++
 		switch requests {
 		case 1:
-			if _, err := taskloop.Add(t.Context(), g, o.Store); err == nil || !strings.Contains(err.Error(), "이미 도는 중") {
+			if _, err := taskloop.Add(t.Context(), &g, o.Store); err == nil || !strings.Contains(err.Error(), "이미 도는 중") {
 				t.Fatalf("add during run: %v", err)
 			}
 			if _, err := o.Store.Tell(g.ID, body); err != nil {

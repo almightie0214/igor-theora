@@ -30,5 +30,5 @@ go test -count=1 ./...
 홈은 `THEORA_HOME` 또는 실행 파일이 든 `<홈>\bin\`의 상위 폴더다. secrets는 `~/.theora/secrets`에 둔다.
 
 ```text
-theora console [--addr IP:PORT] | task add <file> | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]
+theora console [--addr IP:PORT] | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]
 ```

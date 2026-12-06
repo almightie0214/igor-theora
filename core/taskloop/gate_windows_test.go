@@ -19,7 +19,7 @@ func gateResults(t *testing.T) []gate.Verdict {
 	t.Helper()
 	var verdicts []gate.Verdict
 	db := taskDB(t)
-	rows, err := db.Query("select verdict from verdicts where task_id=? order by round", "sample")
+	rows, err := db.Query("select verdict from verdicts order by round")
 	if err != nil {
 		t.Fatal(err)
 	}

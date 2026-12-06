@@ -69,8 +69,8 @@ func CoralOptions() Options {
 	}
 }
 
-func decodeWithoutReasoning(r io.Reader) (Response, error) {
-	result, err := decodeResponses(r)
+func decodeWithoutReasoning(r io.Reader, stream Stream) (Response, error) {
+	result, err := decodeResponses(r, stream)
 	result.Items = slices.DeleteFunc(result.Items, func(item Item) bool { return item.Kind == "reasoning" })
 	return result, err
 }

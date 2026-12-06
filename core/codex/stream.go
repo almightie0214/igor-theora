@@ -43,7 +43,7 @@ func Frames(r io.Reader, fn func(event, data string) (terminal bool, err error))
 	return fmt.Errorf("stream ended without a terminal event: %w", ErrStreamBroken)
 }
 
-func applyEvent(result *Response, name, data string) (bool, error) {
+func applyEvent(result *Response, name, data string, stream Stream) (bool, error) {
 	var reported struct {
 		Response struct {
 			Model string `json:"model"`
@@ -54,6 +54,12 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 	}
 	name = eventName(name, data)
 	switch name {
+	case "response.output_text.delta":
+		var part struct{ Delta string }
+		if stream != nil && json.Unmarshal([]byte(data), &part) == nil {
+			stream.Text(part.Delta)
+		}
+		return false, nil
 	case "response.created", "response.queued", "response.in_progress", "response.output_item.done", "response.completed", "response.failed", "response.incomplete":
 	default:
 		return false, nil
@@ -98,9 +104,9 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 	return true, nil
 }
 
-func decodeResponses(r io.Reader) (Response, error) {
+func decodeResponses(r io.Reader, stream Stream) (Response, error) {
 	var result Response
-	err := Frames(r, func(name, data string) (bool, error) { return applyEvent(&result, name, data) })
+	err := Frames(r, func(name, data string) (bool, error) { return applyEvent(&result, name, data, stream) })
 	return result, err
 }
 

@@ -19,35 +19,35 @@ func (c *consoleTest) getJSON(path string, into any) {
 	}
 }
 
-func consoleSession(t *testing.T) (*consoleTest, store.Checkpoint) {
+func consoleSession(t *testing.T) (*consoleTest, string, store.Checkpoint) {
 	t.Helper()
 	c := startConsole(t)
-	_, err := c.db.AddTask("t", "repo", "main", nil)
+	id, err := c.db.AddTask("repo", "main", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.db.StartRound("t", 1); err != nil {
+	if err := c.db.StartRound(id, 1); err != nil {
 		t.Fatal(err)
 	}
-	cp, err := c.db.StartSession("t", 1, "", "orchestrator", c.home)
+	cp, err := c.db.StartSession(id, 1, "", "orchestrator", c.home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c, cp
+	return c, id, cp
 }
 
 func TestConsoleSessionUsage(t *testing.T) {
-	c, cp := consoleSession(t)
+	c, id, cp := consoleSession(t)
 	if err := c.db.SaveModels(t.Context(), "p", map[string]int{"m": 100}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	for _, input := range []int{10, 50} {
-		if err := c.db.Usage("t", 1, "", "orchestrator", cp.ID, "p", "m", "a", codex.Usage{Input: input, Output: 3}); err != nil {
+		if err := c.db.Usage(id, 1, "", "orchestrator", cp.ID, "p", "m", "a", codex.Usage{Input: input, Output: 3}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var detail struct{ Sessions []map[string]any }
-	c.getJSON("/api/tasks/t", &detail)
+	c.getJSON("/api/tasks/"+id, &detail)
 	for key, want := range map[string]float64{"context_tokens": 50, "context_window": 100, "tokens": 66, "context_usage": 0.5} {
 		if got := detail.Sessions[0][key]; got != want {
 			t.Errorf("%s = %v, want %v", key, got, want)
@@ -56,8 +56,8 @@ func TestConsoleSessionUsage(t *testing.T) {
 }
 
 func TestConsoleCommandOrder(t *testing.T) {
-	c, first := consoleSession(t)
-	second, err := c.db.StartSession("t", 1, "", "implementer", c.home)
+	c, id, first := consoleSession(t)
+	second, err := c.db.StartSession(id, 1, "", "implementer", c.home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestConsoleCommandOrder(t *testing.T) {
 	writeFile(t, first.Path, fmt.Sprintf(call, 1, "a")+fmt.Sprintf(call, 2, "c"))
 	writeFile(t, second.Path, fmt.Sprintf(call, 1, "b"))
 	for _, e := range []struct{ path, call string }{{first.Path, "a"}, {second.Path, "b"}, {first.Path, "c"}} {
-		if err := c.db.Event("t", 1, "", "implementer", "function_call", "shell "+e.call, e.path); err != nil {
+		if err := c.db.Event(id, 1, "", "implementer", "function_call", "shell "+e.call, e.path); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -76,7 +76,7 @@ func TestConsoleCommandOrder(t *testing.T) {
 				Event int64 `json:"event_id"`
 			}
 		}
-		c.getJSON(fmt.Sprintf("/api/tasks/t/sessions/%d/transcript", cp.ID), &view)
+		c.getJSON(fmt.Sprintf("/api/tasks/%s/sessions/%d/transcript", id, cp.ID), &view)
 		var ids []int64
 		for _, row := range view.Commands {
 			ids = append(ids, row.Event)
@@ -90,7 +90,7 @@ func TestConsoleCommandOrder(t *testing.T) {
 }
 
 func TestConsoleSessionReads(t *testing.T) {
-	c, cp := consoleSession(t)
+	c, id, cp := consoleSession(t)
 	const limit = 256 << 10
 	large := strings.Repeat("x", limit)
 	writeFile(t, cp.Path, fmt.Sprintf(`{"id":1,"source":"instructions","item":"%s"}
@@ -99,7 +99,7 @@ func TestConsoleSessionReads(t *testing.T) {
 {"id":4,"source":"session","item":{}}
 {"id":5,"source":"human","item":{"Text":"hello"}}
 `, large))
-	path := fmt.Sprintf("/api/tasks/t/sessions/%d/", cp.ID)
+	path := fmt.Sprintf("/api/tasks/%s/sessions/%d/", id, cp.ID)
 	type item struct {
 		ID, Bytes int
 		Source    string
@@ -130,7 +130,7 @@ func TestConsoleSessionReads(t *testing.T) {
 	if got.Truncated || got.Source != "human" || string(got.Item) != `{"Text":"hello"}` {
 		t.Fatal(got)
 	}
-	for _, endpoint := range []string{path + "entries/6", path + "entries/bad", strings.Replace(path, "/t/", "/other/", 1) + "head", strings.Replace(path, "/t/", "/other/", 1) + "entries/1"} {
+	for _, endpoint := range []string{path + "entries/6", path + "entries/bad", strings.Replace(path, "/"+id+"/", "/other/", 1) + "head", strings.Replace(path, "/"+id+"/", "/other/", 1) + "entries/1"} {
 		c.check("GET", endpoint, "", "", nil, 404)
 	}
 }

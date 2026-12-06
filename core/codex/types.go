@@ -17,7 +17,23 @@ type Tried struct {
 
 type Destination struct{ Provider, Model, Account string }
 
+type StreamEvent struct {
+	Text string
+	// Restart marks a new attempt. Discard any text from earlier attempts.
+	Restart bool
+}
+
+// Stream runs synchronously on the response reader goroutine. A slow callback delays reads.
+type Stream func(StreamEvent)
+
+func (s Stream) Text(text string) {
+	if s != nil && text != "" {
+		s(StreamEvent{Text: text})
+	}
+}
+
 type Request struct {
+	Stream                             Stream `json:"-"`
 	Model, Effort, Instructions, RunID string
 	ServiceTier                        string
 	Items                              []Item

@@ -2,7 +2,6 @@ package taskloop_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -19,8 +18,8 @@ import (
 )
 
 func TestResumeInterruptedLocalLanding(t *testing.T) {
-	if spec := os.Getenv("THEORA_TEST_LANDING_SPEC"); spec != "" {
-		runLandingChild(t, spec)
+	if id := os.Getenv("THEORA_TEST_LANDING_TASK"); id != "" {
+		runLandingChild(t, id)
 		return
 	}
 	root := testdir.New(t)
@@ -62,12 +61,8 @@ func resumeAfterLocalInterruption(t *testing.T, g taskloop.Task, o taskloop.Opti
 	}
 }
 
-func runLandingChild(t *testing.T, spec string) {
+func runLandingChild(t *testing.T, id string) {
 	t.Helper()
-	g, err := taskloop.Load(spec)
-	if err != nil {
-		t.Fatal(err)
-	}
 	home := os.Getenv("THEORA_HOME")
 	db, err := store.Open(home)
 	if err != nil {
@@ -81,7 +76,7 @@ func runLandingChild(t *testing.T, spec string) {
 		StartWorker: func(_ context.Context, _ string, dir string, _ sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
 			return worker{dir: dir, cache: env.Cache}, nil
 		}}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := taskloop.Run(t.Context(), id, o)
 	t.Fatalf("harness returned before interruption: %+v: %v", res, err)
 }
 
@@ -100,15 +95,9 @@ while ! test -f "$THEORA_TEST_HOOK_DIR/release"; do sleep 0.05; done
 exit 1
 `)
 	git(t, g.Repo, "config", "core.hooksPath", hooks)
-	spec := filepath.Join(root, "task.json")
-	data, err := json.Marshal(g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	put(t, spec, string(data))
 	t.Setenv("THEORA_TEST_HOOK_DIR", filepath.ToSlash(hooks))
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestResumeInterruptedLocalLanding$")
-	cmd.Env = append(os.Environ(), "THEORA_TEST_LANDING_SPEC="+spec)
+	cmd.Env = append(os.Environ(), "THEORA_TEST_LANDING_TASK="+g.ID)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

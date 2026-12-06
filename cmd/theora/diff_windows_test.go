@@ -43,30 +43,30 @@ func TestConsoleSnapshotRange(t *testing.T) {
 	piece := snap()
 	writeFile(t, filepath.Join(work, "other.txt"), strings.Repeat("long line\n", 32000))
 	candidate := snap()
-	_, err = c.db.AddTask("t", work, "main", nil)
+	id, err := c.db.AddTask(work, "main", nil)
 	must(err)
-	must(c.db.StartTask("t", filepath.Join(project, "runs", "t"), "refs/test", "work"))
-	must(c.db.SaveCheckout("t", map[string]string{"Base": base}, nil))
-	must(c.db.StartRound("t", 1))
-	must(c.db.StartPiece("t", 1, "p", "desc", false, base))
-	must(c.db.FinishPiece("t", "p", "done", piece, nil, nil))
-	body := c.check("GET", "/api/tasks/t/diff", "", "", nil, 200)
+	must(c.db.StartTask(id, filepath.Join(project, "runs", id), "refs/test", "work"))
+	must(c.db.SaveCheckout(id, map[string]string{"Base": base}, nil))
+	must(c.db.StartRound(id, 1))
+	must(c.db.StartPiece(id, 1, "p", "desc", false, base))
+	must(c.db.FinishPiece(id, "p", "done", piece, nil, nil))
+	body := c.check("GET", "/api/tasks/"+id+"/diff", "", "", nil, 200)
 	for _, want := range []string{base, piece, `"added":1`, `"deleted":1`} {
 		if !strings.Contains(body, want) {
 			t.Fatal(body)
 		}
 	}
-	must(c.db.FinishRound("t", 1, store.RoundResult{Snapshot: candidate}))
-	c.check("GET", "/api/tasks/t/diff?piece=missing", "", "", nil, 404)
-	c.check("GET", "/api/tasks/t/diff?piece=", "", "", nil, 404)
-	must(c.db.StartPiece("t", 1, "live", "live", false, piece))
-	if raw := c.check("GET", "/api/tasks/t/diff?piece=live", "", "", nil, 200); !strings.Contains(raw, `"end":""`) || !strings.Contains(raw, `"files":[]`) || !strings.Contains(raw, piece) {
+	must(c.db.FinishRound(id, 1, store.RoundResult{Snapshot: candidate}))
+	c.check("GET", "/api/tasks/"+id+"/diff?piece=missing", "", "", nil, 404)
+	c.check("GET", "/api/tasks/"+id+"/diff?piece=", "", "", nil, 404)
+	must(c.db.StartPiece(id, 1, "live", "live", false, piece))
+	if raw := c.check("GET", "/api/tasks/"+id+"/diff?piece=live", "", "", nil, 200); !strings.Contains(raw, `"end":""`) || !strings.Contains(raw, `"files":[]`) || !strings.Contains(raw, piece) {
 		t.Fatal(raw)
 	}
-	if raw := c.check("GET", "/api/tasks/t/diff?piece=p&file=a.txt", "", "", nil, 200); !strings.Contains(raw, piece) || !strings.Contains(raw, "+new") || strings.Contains(raw, candidate) {
+	if raw := c.check("GET", "/api/tasks/"+id+"/diff?piece=p&file=a.txt", "", "", nil, 200); !strings.Contains(raw, piece) || !strings.Contains(raw, "+new") || strings.Contains(raw, candidate) {
 		t.Fatal(raw)
 	}
-	data := c.check("GET", "/api/tasks/t/diff?file=other.txt", "", "", nil, 200)
+	data := c.check("GET", "/api/tasks/"+id+"/diff?file=other.txt", "", "", nil, 200)
 	var diff struct {
 		Patch, Base, End string
 		Truncated        bool
@@ -75,7 +75,7 @@ func TestConsoleSnapshotRange(t *testing.T) {
 	if !diff.Truncated || diff.End != candidate || diff.Base != base || len(diff.Patch) > 256<<10 || strings.Contains(diff.Patch, "a/a.txt") {
 		t.Fatal("incorrect file patch", len(diff.Patch), diff.Truncated, diff.End)
 	}
-	c.check("GET", "/api/tasks/t/diff?file="+url.QueryEscape("../outside"), "", "", nil, 400)
+	c.check("GET", "/api/tasks/"+id+"/diff?file="+url.QueryEscape("../outside"), "", "", nil, 400)
 }
 
 func TestConsoleHealthAfterNotificationFailure(t *testing.T) {
@@ -93,7 +93,8 @@ func TestConsoleHealthAfterNotificationFailure(t *testing.T) {
 	defer windows.CloseHandle(mutex)
 	c := startHomeConsole(t, home)
 	db := c.db
-	if _, err := db.AddTask("t", "repo", "main", nil); err != nil {
+	_, err = db.AddTask("repo", "main", nil)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if db.NotificationError() == nil {
