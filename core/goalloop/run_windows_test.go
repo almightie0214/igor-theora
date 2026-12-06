@@ -369,7 +369,7 @@ func TestWorkspaceParentUnavailable(t *testing.T) {
 func TestLoadGoal(t *testing.T) {
 	dir := testdir.New(t)
 	path := filepath.Join(dir, "goal.json")
-	valid := map[string]any{"id": "a-2", "repo": "repo", "base": "main", "outcome": "line\n", "criteria": []map[string]string{{"text": "does work", "verify": "auto"}}, "tokens": 11}
+	valid := map[string]any{"id": "a-2", "repo": "repo", "base": "main", "outcome": "line\n", "criteria": []map[string]string{{"text": "does work", "verify": "auto"}}}
 	check := func(spec map[string]any) (goalloop.Goal, error) {
 		data, err := json.Marshal(spec)
 		if err != nil {
@@ -379,8 +379,13 @@ func TestLoadGoal(t *testing.T) {
 		return goalloop.Load(path)
 	}
 	g, err := check(valid)
-	if err != nil || g.Repo != filepath.Join(dir, "repo") || g.Outcome != "line\n" || g.Tokens != 11 {
+	if err != nil || g.Repo != filepath.Join(dir, "repo") || g.Outcome != "line\n" {
 		t.Fatalf("%+v %v", g, err)
+	}
+	withBudget := maps.Clone(valid)
+	withBudget["tokens"] = 11
+	if _, err := check(withBudget); err == nil || !strings.Contains(err.Error(), `unknown field "tokens"`) {
+		t.Fatalf("Goal with tokens: %v", err)
 	}
 	for _, tc := range []struct {
 		key   string

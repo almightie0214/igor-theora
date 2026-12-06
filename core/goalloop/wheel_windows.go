@@ -3,31 +3,42 @@ package goalloop
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 //go:embed orchestrator.md
 var orchestratorContract string
 
 type wheelVerdict struct {
-	Wheel    int                `json:"wheel"`
-	Snapshot string             `json:"snapshot"`
-	Proposal string             `json:"proposal"`
-	Pass     bool               `json:"pass"`
-	Reason   string             `json:"reason"`
-	Failed   []gate.CheckResult `json:"failed_checks,omitempty"`
-	Review   gate.ReviewResult  `json:"review"`
-	Flags    []gate.Flag        `json:"flags"`
-	Changes  []snapshot.Change  `json:"changes"`
+	intervention
+	tree        string
+	FailureKeys []string           `json:"failure_keys,omitempty"`
+	Wheel       int                `json:"wheel"`
+	Snapshot    string             `json:"snapshot"`
+	Proposal    string             `json:"proposal"`
+	Pass        bool               `json:"pass"`
+	Reason      string             `json:"reason"`
+	Failed      []gate.CheckResult `json:"failed_checks,omitempty"`
+	Review      gate.ReviewResult  `json:"review"`
+	Flags       []gate.Flag        `json:"flags"`
+	Changes     []snapshot.Change  `json:"changes"`
 }
 
 func (r *run) factsLocked() any {
-	return map[string]any{"verdicts": r.verdicts, "pieces": r.pieces, "decisions": r.decisions}
+	var latest intervention
+	if n := len(r.verdicts); n > 0 {
+		latest = r.verdicts[n-1].intervention
+	}
+	return map[string]any{"verdicts": r.verdicts, "pieces": r.pieces, "decisions": r.decisions,
+		"intervention_stage": latest.Stage, "repeat_count": latest.Count}
 }
 func (r *run) handoffTextLocked() string {
 	return jsonText(map[string]any{"wheel": r.wheel, "facts": r.factsLocked(), "interpretation": r.interpretation})
@@ -62,18 +73,24 @@ func (r *run) decide(actor, situation, choice, reason string) error {
 	return r.saveLocked()
 }
 func (r *run) decisionLocked(actor, situation, choice, reason string) error {
-	stamp := time.Now().UTC().Format(time.RFC3339Nano)
-	err := r.opts.Store.Decision(r.goal.ID, r.wheel, actor, situation, choice, reason, stamp)
-	if err != nil {
+	d := r.newDecision(actor, situation, choice, reason)
+	if err := r.opts.Store.Decision(r.goal.ID, store.Decision(d)); err != nil {
 		return err
 	}
-	d := gate.Decision{Actor: actor, Situation: situation, Choice: choice, Reason: reason, Wheel: r.wheel, RecordedAt: stamp}
 	r.decisions = append(r.decisions, d)
-	fmt.Fprintf(r.opts.Progress, "%s: %s (%s)\n", actor, choice, reason)
+	r.notifyDecision(d)
 	return nil
 }
 
-func (r *run) coordinate() error {
+func (r *run) newDecision(actor, situation, choice, reason string) gate.Decision {
+	return gate.Decision{Actor: actor, Situation: situation, Choice: choice, Reason: reason, Wheel: r.wheel, RecordedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+}
+
+func (r *run) notifyDecision(d gate.Decision) {
+	fmt.Fprintf(r.opts.Progress, "%s: %s (%s)\n", d.Actor, d.Choice, d.Reason)
+}
+
+func (r *run) coordinate() (string, error) {
 	s := session.Session{Role: "orchestrator", Provider: r.opts.Orchestrator, Contract: orchestratorContract, Tools: session.Tools{Harness: r.tools()}}
 	for {
 		r.mu.Lock()
@@ -81,17 +98,21 @@ func (r *run) coordinate() error {
 		r.mu.Unlock()
 		res, err := r.session(r.ctx, "", s, nil)
 		if err != nil {
-			return err
+			return "", err
 		}
 		switch res.Reason {
 		case "passed":
-			return nil
+			return "passed", nil
+		case "wheel_no_progress":
+			return "no_progress", nil
+		case "wheel_handoff":
+			continue
 		case session.NoProgress, session.ContextFull:
 			if err := r.decide("harness", string(res.Reason), "조율자 세션 교체", "진행 중인 조각을 유지하고 Goal과 핸드오프로 다시 시작함"); err != nil {
-				return err
+				return "", err
 			}
 		default:
-			return fmt.Errorf("orchestrator stopped: %s", res.Reason)
+			return "", fmt.Errorf("orchestrator stopped: %s", res.Reason)
 		}
 	}
 }
@@ -112,39 +133,70 @@ func (r *run) propose(ctx context.Context, reason string) toolResult {
 	}
 	in := gate.Input{Outcome: r.goal.Outcome, Criteria: r.goal.Criteria, OutOfScope: r.goal.OutOfScope, Constraints: r.goal.Constraints, Base: r.base,
 		Candidate: candidate, Definition: r.definition, Decisions: r.decisions, Acceptance: acceptance}
+	data, err := r.opts.Store.LatestPairMetrics(filepath.Base(r.project))
+	if err != nil {
+		return output("", err)
+	}
+	if data != nil {
+		var previous gate.PairMetrics
+		if err := json.Unmarshal(data, &previous); err != nil {
+			return output("", err)
+		}
+		in.PreviousTimes = &previous.Times
+	}
 	v, err := gate.Run(ctx, in, r.gateDeps())
 	if err != nil {
 		return output("", err)
 	}
-	summary, err := r.recordVerdict(ctx, reason, v)
+	result := r.recordVerdict(ctx, reason, v)
+	if result.err == nil && (result.end == "" || result.end == "wheel_handoff") {
+		result.err = r.nextWheel()
+	}
+	return result
+}
+
+func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) toolResult {
+	diff, err := r.store.Diff(ctx, r.base, v.Snapshot, 0)
 	if err != nil {
 		return output("", err)
 	}
-	if v.Pass {
-		return toolResult{text: summary, end: "passed"}
-	}
-	return output(summary, r.nextWheel())
-}
-func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) (string, error) {
-	diff, err := r.store.Diff(ctx, r.base, v.Snapshot, 0)
+	tree, err := r.store.TreeID(ctx, v.Snapshot)
 	if err != nil {
-		return "", err
+		return output("", err)
 	}
-	h := wheelVerdict{Wheel: r.wheel, Snapshot: v.Snapshot, Proposal: reason, Pass: v.Pass, Reason: v.Reason, Review: v.Review, Flags: v.Flags, Changes: diff.Changes}
+	h := wheelVerdict{Wheel: r.wheel, Snapshot: v.Snapshot, tree: tree, Proposal: reason, Pass: v.Pass, Reason: v.Reason, Review: v.Review, Flags: v.Flags, Changes: diff.Changes}
 	for _, c := range v.Checks {
 		if len(c.Keys) > 0 {
 			h.Failed = append(h.Failed, c)
+			h.FailureKeys = append(h.FailureKeys, c.Keys...)
 		}
-	}
-	if err := r.opts.Store.FinishWheel(r.goal.ID, r.wheel, v.Snapshot, v); err != nil {
-		return "", err
-	}
-	if err := r.event("", "harness", "gate_verdict", fmt.Sprintf("pass=%t %s", v.Pass, v.Reason), ""); err != nil {
-		return "", err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.current = v.Snapshot
+	h.compare(r.verdicts)
 	r.verdicts = append(r.verdicts, h)
-	return jsonText(h), r.saveLocked()
+	result, decision := r.interveneLocked(h)
+	record := store.WheelResult{Snapshot: v.Snapshot, Stage: h.Stage, Verdict: struct {
+		gate.Verdict
+		intervention
+	}{v, h.intervention}}
+	if decision != nil {
+		r.decisions = append(r.decisions, *decision)
+		record.Decision = new(store.Decision(*decision))
+	}
+	record.Facts, record.Interpretation = r.factsLocked(), r.interpretation
+	if v.Pass {
+		record.Project, record.PairMetrics = filepath.Base(r.project), v.Pairs
+	}
+	if err := r.opts.Store.FinishWheel(r.goal.ID, r.wheel, record); err != nil {
+		return output("", err)
+	}
+	if decision != nil {
+		r.notifyDecision(*decision)
+	}
+	if err := r.event("", "harness", "gate_verdict", fmt.Sprintf("pass=%t %s", v.Pass, v.Reason), ""); err != nil {
+		return output("", err)
+	}
+	r.current = v.Snapshot
+	return result
 }

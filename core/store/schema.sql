@@ -123,7 +123,8 @@ CREATE TABLE IF NOT EXISTS landings (
 CREATE TABLE IF NOT EXISTS pair_metrics (
     project TEXT NOT NULL,
     goal_id TEXT NOT NULL REFERENCES goals(id),
-    metrics TEXT NOT NULL
+    metrics TEXT NOT NULL,
+    recorded_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS accounts (

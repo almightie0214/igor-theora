@@ -28,6 +28,7 @@ type Input struct {
 	OutOfScope, Constraints []string
 	Acceptance              *Acceptance
 	Decisions               []Decision
+	PreviousTimes           *CheckTimes
 }
 
 type Criterion struct {
@@ -103,11 +104,7 @@ func verify(ctx context.Context, in Input, d Deps, prepareOnly bool) (v Verdict,
 	if err = d.Repo.AddLocalFiles(ctx, in.Base, dir); err != nil {
 		return v, err
 	}
-	def := in.Definition
-	if in.Acceptance != nil {
-		def.Checks = append(slices.Clone(def.Checks), in.Acceptance.Command)
-	}
-	if err = d.check(ctx, dir, def, prepareOnly, &v); err != nil {
+	if err = d.check(ctx, dir, in, prepareOnly, &v); err != nil {
 		return v, err
 	}
 	if prepareOnly {
@@ -117,7 +114,12 @@ func verify(ctx context.Context, in Input, d Deps, prepareOnly bool) (v Verdict,
 	if err != nil {
 		return v, err
 	}
+	def := in.Definition
+	if in.Acceptance != nil {
+		def.Checks = append(slices.Clone(def.Checks), in.Acceptance.Command)
+	}
 	v.Flags, v.Pairs = analyze(diff, metricPatch, def)
+	v.Pairs.Times = checkTimes(v.Checks)
 	if in.Acceptance != nil {
 		flags, err := in.Acceptance.changed(ctx, d.Repo, in.Candidate)
 		if err != nil {
@@ -168,12 +170,16 @@ func (d Deps) withWorker(ctx context.Context, dir string, readOnly bool, run fun
 	return run(w, cache)
 }
 
-func (d Deps) check(ctx context.Context, dir string, def Definition, prepareOnly bool, v *Verdict) error {
+func (d Deps) check(ctx context.Context, dir string, in Input, prepareOnly bool, v *Verdict) error {
+	var acceptance []string
+	if in.Acceptance != nil {
+		acceptance = []string{in.Acceptance.Command}
+	}
 	return d.withWorker(ctx, dir, false, func(w Worker, cache string) error {
 		for _, stage := range []struct {
 			name     string
 			commands []string
-		}{{"prepare", def.Prepare}, {"checks", def.Checks}} {
+		}{{"prepare", in.Definition.Prepare}, {"checks", in.Definition.Checks}, {"acceptance", acceptance}} {
 			if prepareOnly && stage.name == "checks" {
 				break
 			}

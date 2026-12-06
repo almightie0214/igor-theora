@@ -28,6 +28,31 @@ type CheckResult struct {
 	Output  string        `json:"output_file"`
 }
 
+type CommandTime struct {
+	Command string        `json:"command"`
+	Elapsed time.Duration `json:"elapsed_ns"`
+}
+
+type CheckTimes struct {
+	Checks     []CommandTime `json:"checks"`
+	Total      time.Duration `json:"checks_total_ns"`
+	Acceptance *CommandTime  `json:"acceptance,omitempty"`
+}
+
+func checkTimes(results []CheckResult) (times CheckTimes) {
+	for _, c := range results {
+		command := CommandTime{c.Command, c.Elapsed}
+		switch c.Stage {
+		case "checks":
+			times.Checks = append(times.Checks, command)
+			times.Total += c.Elapsed
+		case "acceptance":
+			times.Acceptance = &command
+		}
+	}
+	return times
+}
+
 // Keep the original file handle across execution. Never reopen a pathname
 // supplied or potentially replaced by the sandbox with harness privileges.
 func (d Deps) command(ctx context.Context, w Worker, cache, stage, command string) (CheckResult, error) {

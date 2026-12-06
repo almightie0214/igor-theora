@@ -47,7 +47,26 @@ func (s *Store) StartWheel(goal string, wheel int) error {
 	return changedOne(s.db.Exec(`INSERT INTO wheels(goal_id, number, started_at) VALUES(?, ?, ?)`, goal, wheel, stamp()))
 }
 
-func (s *Store) FinishWheel(goal string, wheel int, snapshot string, verdict any) error {
+type WheelResult struct {
+	Snapshot, Stage string
+	Verdict         any
+	Project         string
+	PairMetrics     any
+	Facts           any
+	Interpretation  string
+	Decision        *Decision
+}
+
+func (s *Store) LatestPairMetrics(project string) ([]byte, error) {
+	var data []byte
+	err := s.db.QueryRow("SELECT metrics FROM pair_metrics WHERE project=? ORDER BY rowid DESC LIMIT 1", project).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return data, err
+}
+
+func (s *Store) FinishWheel(goal string, wheel int, result WheelResult) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -55,11 +74,25 @@ func (s *Store) FinishWheel(goal string, wheel int, snapshot string, verdict any
 	defer tx.Rollback()
 	now := stamp()
 	if _, err := tx.Exec(`INSERT INTO verdicts(goal_id, wheel, snapshot, verdict, recorded_at) VALUES(?, ?, ?, ?, ?)`,
-		goal, wheel, snapshot, jsonText{verdict}, now); err != nil {
+		goal, wheel, result.Snapshot, jsonText{result.Verdict}, now); err != nil {
 		return err
 	}
-	if err := changedOne(tx.Exec(`UPDATE wheels SET ended_at=?, candidate_snapshot=?, verdict=?
-		WHERE goal_id=? AND number=?`, now, snapshot, jsonText{verdict}, goal, wheel)); err != nil {
+	if err := changedOne(tx.Exec(`UPDATE wheels SET ended_at=?, candidate_snapshot=?, verdict=?, intervention_stage=NULLIF(?, '')
+		WHERE goal_id=? AND number=?`, now, result.Snapshot, jsonText{result.Verdict}, result.Stage, goal, wheel)); err != nil {
+		return err
+	}
+	if result.PairMetrics != nil {
+		if _, err := tx.Exec("INSERT INTO pair_metrics(project, goal_id, metrics, recorded_at) VALUES(?, ?, ?, ?)",
+			result.Project, goal, jsonText{result.PairMetrics}, now); err != nil {
+			return err
+		}
+	}
+	if d := result.Decision; d != nil {
+		if err := changedOne(tx.Exec(insertDecision, d.values(goal)...)); err != nil {
+			return err
+		}
+	}
+	if err := changedOne(tx.Exec(upsertHandoff, goal, wheel, jsonText{result.Facts}, result.Interpretation)); err != nil {
 		return err
 	}
 	return tx.Commit()

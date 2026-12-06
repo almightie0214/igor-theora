@@ -18,6 +18,7 @@ type PairMetrics struct {
 	Added, Deleted                 int
 	IndentDelta, MaxIndent, StdDev float64
 	Test, Other                    LineCounts
+	Times                          CheckTimes `json:"current_check_times"`
 }
 
 var (

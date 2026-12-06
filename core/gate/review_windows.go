@@ -36,6 +36,13 @@ func (d Deps) review(ctx context.Context, dir string, in Input, patch []byte, v 
 	if in.Acceptance != nil {
 		acceptance = &acceptanceTest{in.Acceptance.Command, slices.Sorted(maps.Keys(in.Acceptance.FileHashes))}
 	}
+	pairs := struct {
+		PairMetrics
+		Previous any `json:"previous_pass_check_times"`
+	}{v.Pairs, "이전 통과 없음"}
+	if in.PreviousTimes != nil {
+		pairs.Previous = in.PreviousTimes
+	}
 	facts, err := json.Marshal(struct {
 		Outcome     string          `json:"outcome"`
 		Criteria    []Criterion     `json:"criteria"`
@@ -45,8 +52,8 @@ func (d Deps) review(ctx context.Context, dir string, in Input, patch []byte, v 
 		Decisions   []Decision      `json:"decisions"`
 		Checks      []CheckResult
 		Flags       []Flag
-		Pairs       PairMetrics
-	}{in.Outcome, in.Criteria, in.OutOfScope, in.Constraints, acceptance, in.Decisions, v.Checks, v.Flags, v.Pairs})
+		Pairs       any
+	}{in.Outcome, in.Criteria, in.OutOfScope, in.Constraints, acceptance, in.Decisions, v.Checks, v.Flags, pairs})
 	if err != nil {
 		return ReviewResult{}, err
 	}

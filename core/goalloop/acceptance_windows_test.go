@@ -20,7 +20,6 @@ import (
 func TestAcceptanceWheelsAndStore(t *testing.T) {
 	g, o, _ := fixture(t, testdir.New(t))
 	g.Criteria[0] = gate.Criterion{Text: "result.txt contains green", Verify: "auto"}
-	g.Tokens = 123
 	const command = "call ./check.cmd"
 	const testCode = "@findstr /x green result.txt || (echo missing-green & exit /b 1)\r\n"
 	o.Implementer = model(func(ctx context.Context, r codex.Request) (codex.Response, error) {
@@ -103,7 +102,7 @@ func checkGoalRows(t *testing.T, res goalloop.Result, command string) {
 		query string
 		want  int
 	}{
-		{"select count(*) from goals where status='stopped' and end_reason='passed' and json_extract(spec,'$.tokens')=123", 1},
+		{"select count(*) from goals where status='stopped' and end_reason='passed'", 1},
 		{"select count(*) from wheels where started_at is not null and ended_at is not null and candidate_snapshot <> '' and verdict is not null", 2},
 		{"select count(*) from pieces where status='done' and start_snapshot <> '' and end_snapshot <> '' and json_valid(report)", 2},
 		{"select count(*) from pieces where id='p2' and json_extract(report,'$.tokens')=76 and json_extract(report,'$.commands[0].command')='echo implementation-command' and json_extract(report,'$.commands[0].exit_code')=0", 1},

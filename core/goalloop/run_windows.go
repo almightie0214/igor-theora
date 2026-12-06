@@ -142,8 +142,13 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	if err = r.nextWheel(); err != nil {
 		return result, err
 	}
-	if err = r.coordinate(); err != nil {
+	reason, err := r.coordinate()
+	if err != nil {
 		return result, err
+	}
+	if reason != "passed" {
+		result.Reason = reason
+		return result, nil
 	}
 	result.Commit, err = r.export(r.ctx)
 	if err == nil {

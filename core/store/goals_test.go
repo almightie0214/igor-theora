@@ -16,7 +16,7 @@ func TestWheelVerdictIsAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.StartGoal("goal", "repo", "main", map[string]int{"tokens": 10}); err != nil {
+	if err := s.StartGoal("goal", "repo", "main", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.StartGoal("goal", "repo", "main", nil); err == nil {
@@ -30,15 +30,23 @@ func TestWheelVerdictIsAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec("CREATE TRIGGER failed BEFORE UPDATE ON wheels BEGIN SELECT RAISE(ABORT, 'failed'); END"); err != nil {
+	if _, err := db.Exec("CREATE TRIGGER failed_handoff BEFORE INSERT ON handoffs BEGIN SELECT RAISE(ABORT, 'failed'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishWheel("goal", 1, "candidate", map[string]bool{"pass": true}); err == nil {
+	result := store.WheelResult{Snapshot: "candidate", Verdict: map[string]bool{"pass": true}, Project: "project",
+		PairMetrics: map[string]int{"added": 2}, Decision: &store.Decision{Wheel: 1, Actor: "harness", Choice: "reset"}}
+	if err := s.FinishWheel("goal", 1, result); err == nil {
 		t.Fatal("wheel write error lost")
 	}
 	var count int
-	if err := db.QueryRow("SELECT count(*) FROM verdicts").Scan(&count); err != nil || count != 0 {
-		t.Fatalf("partial verdict: count %d, err %v", count, err)
+	for _, query := range []string{"SELECT count(*) FROM verdicts", "SELECT count(*) FROM wheels WHERE ended_at IS NOT NULL",
+		"SELECT count(*) FROM decisions", "SELECT count(*) FROM pair_metrics"} {
+		if err := db.QueryRow(query).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("partial write: %s = %d, %v", query, count, err)
+		}
+	}
+	if _, err := db.Exec("CREATE TRIGGER failed BEFORE UPDATE ON wheels BEGIN SELECT RAISE(ABORT, 'failed'); END"); err != nil {
+		t.Fatal(err)
 	}
 	if err := s.StopGoal("goal", "error"); err == nil {
 		t.Fatal("failed wheel update suppressed")

@@ -1,14 +1,26 @@
 package store
 
+const upsertHandoff = `INSERT INTO handoffs(goal_id, wheel, facts, interpretation) VALUES(?, ?, ?, ?)
+	ON CONFLICT(goal_id, wheel) DO UPDATE SET facts=excluded.facts, interpretation=excluded.interpretation`
+
 func (s *Store) Handoff(goal string, wheel int, facts any, interpretation string) error {
-	return changedOne(s.db.Exec(`INSERT INTO handoffs(goal_id, wheel, facts, interpretation) VALUES(?, ?, ?, ?)
-		ON CONFLICT(goal_id, wheel) DO UPDATE SET facts=excluded.facts, interpretation=excluded.interpretation`,
-		goal, wheel, jsonText{facts}, interpretation))
+	return changedOne(s.db.Exec(upsertHandoff, goal, wheel, jsonText{facts}, interpretation))
 }
 
-func (s *Store) Decision(goal string, wheel int, actor, situation, choice, reason, recordedAt string) error {
-	return changedOne(s.db.Exec(`INSERT INTO decisions(goal_id, wheel, actor, situation, choice, reason, recorded_at, notified)
-		VALUES(?, NULLIF(?, 0), ?, ?, ?, ?, ?, 0)`, goal, wheel, actor, situation, choice, reason, recordedAt))
+type Decision struct {
+	Wheel                                        int
+	RecordedAt, Actor, Situation, Choice, Reason string
+}
+
+const insertDecision = `INSERT INTO decisions(goal_id, wheel, actor, situation, choice, reason, recorded_at, notified)
+	VALUES(?, NULLIF(?, 0), ?, ?, ?, ?, ?, 0)`
+
+func (d Decision) values(goal string) []any {
+	return []any{goal, d.Wheel, d.Actor, d.Situation, d.Choice, d.Reason, d.RecordedAt}
+}
+
+func (s *Store) Decision(goal string, d Decision) error {
+	return changedOne(s.db.Exec(insertDecision, d.values(goal)...))
 }
 
 func (s *Store) Event(goal string, wheel int, piece, role, kind, summary, transcript string) error {

@@ -224,6 +224,15 @@ func checkID(id string) error {
 
 type entry struct{ mode, oid string }
 
+// TreeID identifies a snapshot's contents independently of its history.
+func (r *Repo) TreeID(ctx context.Context, id string) (string, error) {
+	if err := checkID(id); err != nil {
+		return "", err
+	}
+	out, err := r.output(ctx, "rev-parse", "--verify", id+"^{tree}")
+	return strings.TrimSpace(string(out)), err
+}
+
 // FileHashes returns the Git blob IDs of requested paths present in the snapshot.
 func (r *Repo) FileHashes(ctx context.Context, id string, paths []string) (map[string]string, error) {
 	files, err := r.tree(ctx, id)

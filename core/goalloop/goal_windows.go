@@ -24,7 +24,6 @@ type Goal struct {
 	Constraints []string         `json:"constraints"`
 	DenyRead    []string         `json:"deny_read"`
 	Exclude     []string         `json:"exclude"`
-	Tokens      int              `json:"tokens"`
 }
 
 func Load(path string) (Goal, error) {
@@ -58,8 +57,8 @@ func (g Goal) validate() error {
 	if !goalID.MatchString(g.ID) || strings.TrimSpace(g.Repo) == "" || strings.TrimSpace(g.Base) == "" || strings.TrimSpace(g.Outcome) == "" {
 		return errors.New("Goal requires a valid id and nonempty repo, base and outcome")
 	}
-	if g.Tokens < 0 || len(g.Criteria) == 0 {
-		return errors.New("Goal requires nonnegative tokens and at least one criterion")
+	if len(g.Criteria) == 0 {
+		return errors.New("Goal requires at least one criterion")
 	}
 	for _, c := range g.Criteria {
 		if strings.TrimSpace(c.Text) == "" || (c.Verify != "auto" && c.Verify != "review") {
