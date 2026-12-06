@@ -88,7 +88,7 @@ func startHomeConsole(t *testing.T, home string) *consoleTest {
 	if err != nil {
 		t.Fatal(line, err)
 	}
-	url, ok := strings.CutPrefix(strings.TrimSpace(line), "console: ")
+	login, ok := strings.CutPrefix(strings.TrimSpace(line), "console: ")
 	if !ok {
 		t.Fatal(line)
 	}
@@ -97,7 +97,19 @@ func startHomeConsole(t *testing.T, home string) *consoleTest {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	return &consoleTest{t, db, strings.TrimSuffix(url, "/"), home}
+	base, token, ok := strings.Cut(login, "/login?token=")
+	if !ok || token != readConsoleToken(t, home) {
+		t.Fatal("잘못된 로그인 주소")
+	}
+	return &consoleTest{t, db, base, home}
+}
+func readConsoleToken(t *testing.T, home string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(home, "config", "console-token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 func (c *consoleTest) request(method, path, body, host string, headers map[string]string) *http.Response {
 	c.t.Helper()
@@ -105,13 +117,21 @@ func (c *consoleTest) request(method, path, body, host string, headers map[strin
 	if err != nil {
 		c.t.Fatal(err)
 	}
+	req.AddCookie(&http.Cookie{Name: "theora_console", Value: readConsoleToken(c.t, c.home)})
+	if method != "GET" {
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+	}
 	if host != "" {
 		req.Host = host
 	}
 	for k, v := range headers {
-		req.Header.Set(k, v)
+		if v == "" && (k == "Cookie" || k == "Sec-Fetch-Site") {
+			req.Header.Del(k)
+		} else {
+			req.Header.Set(k, v)
+		}
 	}
-	resp, err := (&http.Client{Timeout: 8 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -170,6 +190,47 @@ func TestConsoleBoundaries(t *testing.T) {
 	if result, err := windows.WaitForSingleObject(h, 0); err != nil || result != windows.WAIT_OBJECT_0 {
 		t.Fatal(result, err)
 	}
+}
+
+func TestConsoleLogin(t *testing.T) {
+	c := startConsole(t)
+	anon := map[string]string{"Cookie": ""}
+	for _, path := range []string{"/", "/sw.js", "/manifest.webmanifest", "/api/health", "/api/events"} {
+		resp := c.request("GET", path, "", "", anon)
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != 401 || !strings.Contains(string(body), "콘솔 토큰 없음") {
+			t.Fatal(path, resp.StatusCode, err)
+		}
+		if strings.HasPrefix(path, "/api/") && !json.Valid(body) {
+			t.Fatal(path, "JSON 필요")
+		}
+	}
+	c.check("GET", "/api/health", "", "", map[string]string{"Cookie": "theora_console=invalid"}, 401)
+	c.check("GET", "/login?token=wrong", "", "", anon, 401)
+	token := readConsoleToken(t, c.home)
+	for _, host := range []string{"", "node.ts.net"} {
+		c.checkLoginCookie(token, host)
+	}
+	c.check("GET", "/login?token="+token, "", "bad.invalid", anon, 403)
+	c.check("POST", "/api/inbox/read", `{"all":true}`, "", map[string]string{"Sec-Fetch-Site": ""}, 403)
+	c.check("POST", "/api/inbox/read", `{"all":true}`, "node.ts.net", map[string]string{"Origin": c.url}, 403)
+}
+
+func (c *consoleTest) checkLoginCookie(token, host string) {
+	t := c.t
+	t.Helper()
+	resp := c.request("GET", "/login?token="+token, "", host, map[string]string{"Cookie": ""})
+	resp.Body.Close()
+	cookies := resp.Cookies()
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/" || len(cookies) != 1 {
+		t.Fatal("로그인 응답", resp.StatusCode)
+	}
+	k := cookies[0]
+	if k.Name != "theora_console" || k.Value != token || !k.HttpOnly || k.Path != "/" || k.SameSite != http.SameSiteStrictMode || k.Secure != (host != "") || time.Until(k.Expires) < 364*24*time.Hour || time.Until(k.Expires) > 367*24*time.Hour {
+		t.Fatal("로그인 쿠키 속성")
+	}
+	c.check("GET", "/api/health", "", host, map[string]string{"Cookie": k.Name + "=" + k.Value}, 200)
 }
 
 type frame struct {

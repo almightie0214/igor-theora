@@ -53,6 +53,8 @@ func TestDecisions(t *testing.T) {
 		{"edit", "write", "sub/../x", "allow", false},
 		{"edit", "write", "../elsewhere/x", "ask", false},
 		{"auto", "write", "../elsewhere/x", "allow", false},
+		{"auto", "read", filepath.Join(home, "config", "console-token"), "deny", true},
+		{"auto", "write", filepath.Join(home, "config", "console-token"), "deny", true},
 		{"auto", "read", "~/.ssh/id_ed25519", "deny", true},
 		{"auto", "write", "~/.netrc", "deny", true},
 		{"auto", "read", "~/.theora/secrets/claude-auth-2.json", "deny", true},
@@ -80,7 +82,7 @@ func TestRuleEditsNeedSave(t *testing.T) {
 	if err := r.Add(permission.Rule{Action: "shell", Target: "git status", Effect: "allow"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Delete(0); err == nil {
+	if err := r.Delete(0, r.List()[0]); err == nil {
 		t.Fatal("removed locked rule")
 	}
 	if err := r.Add(permission.Rule{Action: "theora", Target: "task_add", Effect: "allow"}); err == nil {
@@ -105,7 +107,7 @@ func TestRuleEditsNeedSave(t *testing.T) {
 	}
 	check("allow")
 	index := slices.IndexFunc(r.List(), func(rule permission.Rule) bool { return rule.Action == "shell" && rule.Target == "git status" })
-	if err := r.Delete(index); err != nil {
+	if err := r.Delete(index, r.List()[index]); err != nil {
 		t.Fatal(err)
 	}
 	check("allow")

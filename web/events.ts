@@ -1,3 +1,5 @@
+import { request } from './api'
+
 const stateKinds = ['decision', 'piece', 'round_end', 'task_status', 'landing', 'message']
 
 // EventSource only dispatches named events to listeners for that exact name.
@@ -111,6 +113,8 @@ export function connectEvents(hooks: Hooks) {
       if (stream !== source) return
       interrupted()
       hooks.connection('error')
+      // EventSource hides the HTTP status. Check the same authenticated origin.
+      void request('/api/health').catch(() => {})
     }
     const receive = (event: MessageEvent<string>) => {
       if (stream !== source) return

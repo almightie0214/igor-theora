@@ -54,12 +54,34 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
 	defer l.mu.Unlock()
 	return l.pending, l.stream.String()
 }
-func (e *Engine) List(project string) ([]store.Conversation, error) {
-	list, err := e.Store.Conversations(project)
-	for i := range list {
-		e.snapshot(&list[i])
+
+type ListEntry struct {
+	store.Conversation
+	PermissionID      string `json:"permission_id,omitempty"`
+	PermissionSummary string `json:"permission_summary,omitempty"`
+}
+
+func (e *Engine) List(project string) ([]ListEntry, error) {
+	rows, err := e.Store.Conversations(project)
+	if err != nil {
+		return nil, err
 	}
-	return list, err
+	list := make([]ListEntry, len(rows))
+	for i, c := range rows {
+		pending, _ := e.snapshot(&c)
+		entry := ListEntry{Conversation: c}
+		if pending != nil {
+			entry.Status = "permission"
+			entry.PermissionID = pending.ID
+			target := pending.Target
+			if pending.Spec != nil {
+				target = pending.Spec.Outcome
+			}
+			entry.PermissionSummary = pending.Tool + " " + short(target)
+		}
+		list[i] = entry
+	}
+	return list, nil
 }
 func (e *Engine) Image(id, name string) (codex.Image, error) {
 	c, err := e.Store.Conversation(id)

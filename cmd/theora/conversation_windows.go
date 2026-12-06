@@ -187,7 +187,11 @@ func (a *consoleAPI) deleteRule(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, &apiError{400, "잘못된 규칙 번호"}
 	}
-	return okResult(a.conversations.DeleteRule(n))
+	var expected permission.Rule
+	if err := decode(r, &expected, 1<<20); err != nil {
+		return nil, err
+	}
+	return okResult(a.conversations.DeleteRule(n, expected))
 }
 func (a *consoleAPI) withdraw(r *http.Request) (any, error) {
 	n, err := cursor(r.PathValue("mid"))

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { createRoot } from 'react-dom/client'
 import { InternationalizationProvider } from '@astryxdesign/core/i18n'
 import koKR from '@astryxdesign/core/locales/ko-KR.generated.js'
@@ -14,11 +14,12 @@ import { Composer } from './Composer'
 import { Picker, Todos } from './Todos'
 import type { Conversation, View } from './conversation'
 import { readRoute } from './route'
-import { type Account, type Project, type Task, conversationEndpoint, conversationPath, request, taskPath, isRunning, taskEndpoint } from './api'
+import { loginMessage, needsLogin, onLoginRequired, type Account, type Project, type Task, conversationEndpoint, conversationPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme, type Mode } from './theme'
 import { connectEvents, streamText } from './events'
 import { Sidebar } from './Sidebar'
 import { Panel, ErrorBand } from './Panel'
+import { PermissionSettings } from './PermissionSettings'
 import { Inbox } from './Inbox'
 import { type Detail } from './detail'
 import { IconButton } from './icons'
@@ -137,7 +138,7 @@ function App() {
   }, [tasks?.data,conversations?.data,allConversations?.data])
   const phone = viewWidth < 760
   const chatTasks = view ? view.tasks.map(t => allTasks.find(row => row.id === t.id) || t) : selected ? [selected] : []
-  const panelOpen = route.panel !== false && (!!route.id || route.todos || !phone && !!view?.todos.length && !chatTasks.length)
+  const panelOpen = !route.permissions && route.panel !== false && (!!route.id || route.todos || !phone && !!view?.todos.length && !chatTasks.length)
   function navigate(path: string, state: {panel?:boolean; todos?:boolean} = {}) {
     if (location.pathname + location.search + location.hash !== path || history.state?.panel !== state.panel || history.state?.todos !== state.todos)
       history.pushState(state,'',path)
@@ -227,13 +228,17 @@ function App() {
       style={{'--sw': sidebarWidth + 'px', '--pw': width + 'px'} as CSSProperties}>
       {overlaySide && drawer && <div className="drawer-shade" onClick={() => setDrawer(false)}/>}
       <div className="side-wrap" inert={!sideVisible}>
-        <Sidebar conversations={convList} conversation={route.conversation} inbox={route.inbox} project={project} projects={projects?.data || []} tasks={scoped} accounts={accounts?.data || []}
+        <Sidebar conversations={convList} conversation={route.conversation} inbox={route.inbox} permissions={route.permissions} project={project} projects={projects?.data || []} tasks={scoped} accounts={accounts?.data || []}
           current={route.id} unread={unread} online={online} connection={status}
-          selectProject={repo => { setProject(repo); if (repo) chooseRepo(repo); if (repo && repo !== (view?.repo || selected?.repo) && !route.inbox) navigate('/') }}
+          selectProject={repo => { setProject(repo); if (repo) chooseRepo(repo); if (repo && repo !== (view?.repo || selected?.repo) && !route.inbox && !route.permissions) navigate('/') }}
           navigate={navigate} collapse={() => overlaySide ? setDrawer(false) : setCollapsed(true)}
           find={() => { setDrawer(false); setFinding(true) }} mode={mode} setMode={value => { setMode(value); savePreference('theora.theme', value) }} />
       </div>
-      {!route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
+      {route.permissions ? <main className="main" inert={overlaySide && drawer}>
+        <header className="head">{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}<h1>권한</h1></header>
+        {projects?.error && <div className="banner err" role="alert">{projects.error}</div>}
+        <PermissionSettings projects={projects?.data || []}/>
+      </main> : !route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
         <header className={phone ? 'ptop' : 'head'}>{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}
           {!phone && repoName && <span className="crumb">{repoName}</span>}<h1 className="ttl">{chatTitle}</h1>
           <div className="meta">{view && !phone && <><span>Task {chatTasks.length}개</span><span>{Intl.NumberFormat('en',{notation:'compact'}).format(view.tokens).toLowerCase()} 토큰</span></>}
@@ -250,7 +255,7 @@ function App() {
         {error && <div className="banner err" role="alert">{error}</div>}
         <Inbox project={project} version={version} resetVersion={resetVersion} unread={unread} navigate={navigate} connectionError={connectionError} refresh={refresh} openSidebar={openSidebar}/>
       </div>}
-      {!route.inbox && <aside className={phone ? 'panel sheet' : 'panel'} aria-label="Task 패널" inert={!panelOpen || overlaySide && drawer}>
+      {!route.inbox && !route.permissions && <aside className={phone ? 'panel sheet' : 'panel'} aria-label="Task 패널" inert={!panelOpen || overlaySide && drawer}>
         <div className="grab"/>
         {panelOpen && !phone && <div className="grip" role="separator" aria-label="패널 폭 (끌거나 ←/→)" aria-orientation="vertical"
           aria-valuemin={360} aria-valuemax={panelWidth(760, viewWidth, sidebarWidth)} aria-valuenow={width} tabIndex={0}
@@ -272,4 +277,9 @@ function App() {
     </div>
   </Theme></InternationalizationProvider>
 }
-createRoot(document.getElementById('root')!).render(<App/>)
+function Console() {
+  const blocked = useSyncExternalStore(onLoginRequired, needsLogin)
+  if (blocked) return <main className="login-required"><div className="banner" role="alert"><b>연결</b><span>{loginMessage}</span></div></main>
+  return <App/>
+}
+createRoot(document.getElementById('root')!).render(<Console/>)

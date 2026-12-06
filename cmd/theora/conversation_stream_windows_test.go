@@ -82,7 +82,7 @@ func newConversationServer(t *testing.T, model *http.Client) (*consoleTest, stri
 	}
 	t.Cleanup(func() { db.Close() })
 	srv := httptest.NewUnstartedServer(nil)
-	handler, stop, err := cli.ConsoleHandler(t.Context(), db, home, srv.Listener.Addr().String(), exe, model)
+	handler, _, stop, err := cli.ConsoleHandler(t.Context(), db, home, srv.Listener.Addr().String(), exe, model)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,6 +198,11 @@ func TestConversationDeltaAndDetachedRun(t *testing.T) {
 	c.getJSON(path, &view)
 	if view.Pending == nil || view.Pending.Tool != "task_add" {
 		t.Fatal(view.Pending)
+	}
+	var entries []conversation.ListEntry
+	c.getJSON("/api/conversations", &entries)
+	if len(entries) != 1 || entries[0].Status != "permission" || entries[0].PermissionID != view.Pending.ID || entries[0].PermissionSummary != "task_add 적용" {
+		t.Fatal(entries)
 	}
 	log := filepath.Join(c.home, "data", "run-logs", "T-1.log")
 	writeFile(t, log, "prior\n")

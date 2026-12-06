@@ -44,7 +44,7 @@ func Load(home string) (*Rules, error) {
 		return nil, err
 	}
 	r := &Rules{file: filepath.Join(home, "config", "permissions.json"), profile: profile, lockPaths: make(map[string]string)}
-	for _, target := range []string{filepath.Join(secrets, "**"), "~/.ssh/**", "~/.aws/**", "~/.azure/**", "~/.gnupg/**", "~/.config/gh/**", "~/.git-credentials", "~/.netrc", "~/.codex/auth.json", "~/.claude/.credentials.json"} {
+	for _, target := range []string{filepath.Join(home, "config", "console-token"), filepath.Join(secrets, "**"), "~/.ssh/**", "~/.aws/**", "~/.azure/**", "~/.gnupg/**", "~/.config/gh/**", "~/.git-credentials", "~/.netrc", "~/.codex/auth.json", "~/.claude/.credentials.json"} {
 		name := absolute("", profile, target)
 		root, tree := strings.CutSuffix(folded(name), "/**")
 		if real, err := physical(filepath.FromSlash(root)); err == nil && folded(real) != root {
@@ -149,12 +149,15 @@ func (r *Rules) append(rule Rule) error {
 	return nil
 }
 
-func (r *Rules) Delete(index int) error {
+func (r *Rules) Delete(index int, expected Rule) error {
 	if index < 0 || index >= len(r.entries) {
 		return errors.New("없는 규칙 번호입니다")
 	}
 	if r.entries[index].Locked {
 		return errors.New("잠금 규칙은 지울 수 없습니다")
+	}
+	if r.entries[index] != expected {
+		return errors.New("규칙이 바뀌었습니다. 목록을 다시 확인하세요")
 	}
 	r.entries = slices.Delete(r.entries, index, index+1)
 	return nil

@@ -64,7 +64,7 @@ func console(ctx context.Context, home string, args []string, client *http.Clien
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	handler, closeAPI, err := ConsoleHandler(ctx, db, home, actual, exe, client)
+	handler, token, closeAPI, err := ConsoleHandler(ctx, db, home, actual, exe, client)
 	if err != nil {
 		return err
 	}
@@ -72,7 +72,7 @@ func console(ctx context.Context, home string, args []string, client *http.Clien
 	server := http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	var wg sync.WaitGroup
 	wg.Go(func() { <-ctx.Done(); server.Close() })
-	fmt.Fprintf(stderr, "console: http://%s/\n", actual)
+	fmt.Fprintf(stderr, "console: http://%s/login?token=%s\nTailscale serve 주소 뒤에 /login?token=%s을 붙여 여세요\n", actual, token, token)
 	err = server.Serve(listener)
 	cancel()
 	wg.Wait()
@@ -83,10 +83,14 @@ func console(ctx context.Context, home string, args []string, client *http.Clien
 }
 
 // ConsoleHandler binds the API to one home and listener. Close it before its store.
-func ConsoleHandler(ctx context.Context, db *store.Store, home, addr, executable string, client *http.Client) (http.Handler, func(), error) {
-	cursor, err := db.LastDecisionID()
+func ConsoleHandler(ctx context.Context, db *store.Store, home, addr, executable string, client *http.Client) (http.Handler, string, func(), error) {
+	token, err := consoleToken(home)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", nil, err
+	}
+	cursor, err := db.PushTip()
+	if err != nil {
+		return nil, "", nil, err
 	}
 	pushClient := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if client != nil {
@@ -97,7 +101,7 @@ func ConsoleHandler(ctx context.Context, db *store.Store, home, addr, executable
 	api.openConversations(ctx, executable, client)
 	var wg sync.WaitGroup
 	wg.Go(func() { api.watch(ctx, cursor) })
-	return api.routes(), func() { cancel(); api.conversations.Close(); wg.Wait() }, nil
+	return api.authorize(token, api.routes()), token, func() { cancel(); api.conversations.Close(); wg.Wait() }, nil
 }
 
 // Serialize address publication with competing startups. This byte is beyond the address.
@@ -166,7 +170,7 @@ func publishAddress(f *os.File, addr string) error {
 	return f.Truncate(int64(1 + len(data)))
 }
 
-func (a *consoleAPI) watch(ctx context.Context, cursor int64) {
+func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor) {
 	var sends sync.WaitGroup
 	defer sends.Wait()
 	for ctx.Err() == nil {

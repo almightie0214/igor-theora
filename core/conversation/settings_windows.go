@@ -141,6 +141,6 @@ func (e *Engine) Permissions() (any, error) {
 func (e *Engine) AddRule(rule permission.Rule) error {
 	return e.changeRule(func(r *permission.Rules) error { return r.Add(rule) })
 }
-func (e *Engine) DeleteRule(n int) error {
-	return e.changeRule(func(r *permission.Rules) error { return r.Delete(n) })
+func (e *Engine) DeleteRule(n int, expected permission.Rule) error {
+	return e.changeRule(func(r *permission.Rules) error { return r.Delete(n, expected) })
 }

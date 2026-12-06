@@ -6,7 +6,7 @@ export interface Conversation {
   id: string; repo: string; title: string; task?: string; status: string; error?: string
   active_at: string; unread: boolean; tokens: number; mode: Mode
 }
-export interface Rule { action: string; target: string; effect: string; locked?: boolean }
+export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }
 export interface Pending {
   id: string; action: string; target: string; tool: string; rule: Rule | null; summary: string
   spec?: {outcome: string; criteria: {text: string; verify: string}[]; out_of_scope: string[]; constraints: string[]; base: string}

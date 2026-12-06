@@ -13,8 +13,22 @@ async function latestNotice() {
 
 self.addEventListener('push', event => {
   event.waitUntil((async () => {
-    const decision = await latestNotice().catch(() => null);
+    const [decision, conversations] = await Promise.all([
+      latestNotice().catch(() => null),
+      fetch('/api/conversations', { cache: 'no-store' })
+        .then(response => response.ok ? response.json() : []).catch(() => []),
+    ]);
+    const waiting = conversations.filter(row => row.status === 'permission' && row.permission_id);
+    for (const row of waiting) {
+      await self.registration.showNotification('허락 기다림', {
+        body: (row.title || row.id) + ' · ' + row.permission_summary,
+        tag: row.id + '/' + row.permission_id,
+        data: { conversation: row.id },
+      });
+    }
+
     if (!decision) {
+      if (waiting.length) return;
       await self.registration.showNotification('Theora 알림', {
         body: '콘솔을 열어 확인하세요',
         data: { task: null },
@@ -37,12 +51,12 @@ self.addEventListener('notificationclick', event => {
   const task = event.notification.data?.task;
   const conversation = event.notification.data?.conversation;
   const prefix = conversation ? '/c/' + encodeURIComponent(conversation) : '';
-  const url = new URL(task ? prefix + '/task/' + encodeURIComponent(task) : '/inbox', self.location.origin);
+  const url = new URL(task ? prefix + '/task/' + encodeURIComponent(task) : prefix || '/inbox', self.location.origin);
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const consoleWindow = windows.find(client => {
       const current = new URL(client.url);
-      return current.origin === url.origin && (/^(?:\/|\/inbox)$/.test(current.pathname) || /^\/(?:c|task)\//.test(current.pathname));
+      return current.origin === url.origin;
     });
     if (consoleWindow) {
       const focused = await consoleWindow.focus().catch(() => null);

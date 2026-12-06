@@ -32,6 +32,7 @@ class Visibility extends EventTarget {
 function setup() {
   vi.useFakeTimers()
   const doc = new Visibility()
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}')))
   vi.stubGlobal('document', doc)
   vi.stubGlobal('EventSource', FakeSource)
   vi.stubGlobal('requestAnimationFrame', (fn: () => void) => setTimeout(fn, 16))

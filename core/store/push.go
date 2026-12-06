@@ -33,16 +33,22 @@ func (s *Store) PushSubscriptions() ([]PushSubscription, error) {
 	return subs, rows.Err()
 }
 
-func (s *Store) LastDecisionID() (int64, error) {
-	var id int64
-	err := s.db.QueryRow("SELECT coalesce(max(rowid),0) FROM decisions").Scan(&id)
-	return id, err
+type PushCursor struct {
+	decision, event int64
 }
 
-func (s *Store) PushDecisionsAfter(after int64) (int64, bool, error) {
-	var id int64
+func (s *Store) PushTip() (PushCursor, error) {
+	var c PushCursor
+	err := s.db.QueryRow("SELECT (SELECT coalesce(max(rowid),0) FROM decisions), (SELECT coalesce(max(id),0) FROM events)").Scan(&c.decision, &c.event)
+	return c, err
+}
+
+func (s *Store) PushAfter(after PushCursor) (PushCursor, bool, error) {
+	var c PushCursor
 	var send bool
-	err := s.db.QueryRow(`SELECT coalesce(max(rowid),?), coalesce(max(kind IN ('landing','stop')),0)
-		FROM decisions WHERE rowid>?`, after, after).Scan(&id, &send)
-	return id, send, err
+	err := s.db.QueryRow(`SELECT d,e,
+        EXISTS(SELECT 1 FROM decisions WHERE rowid>?1 AND kind IN ('landing','stop')) OR
+        EXISTS(SELECT 1 FROM events WHERE id>?2 AND kind='permission' AND role='ask' AND conversation_id IS NOT NULL)
+        FROM (SELECT coalesce(max(rowid),0) d FROM decisions), (SELECT coalesce(max(id),0) e FROM events)`, after.decision, after.event).Scan(&c.decision, &c.event, &send)
+	return c, send, err
 }

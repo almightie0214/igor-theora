@@ -49,11 +49,7 @@ func (a *consoleAPI) subscribePush(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return nil, &apiError{400, "구독에 Origin 헤더가 필요함"}
-	}
-	return map[string]bool{"ok": true}, a.db.SubscribePush(endpoint, origin)
+	return map[string]bool{"ok": true}, a.db.SubscribePush(endpoint, consoleOrigin(r))
 }
 
 func (a *consoleAPI) unsubscribePush(r *http.Request) (any, error) {
@@ -64,8 +60,8 @@ func (a *consoleAPI) unsubscribePush(r *http.Request) (any, error) {
 	return map[string]bool{"ok": true}, a.db.UnsubscribePush(endpoint, "")
 }
 
-func (a *consoleAPI) dispatchPush(ctx context.Context, cursor int64, sends *sync.WaitGroup) int64 {
-	id, send, err := a.db.PushDecisionsAfter(cursor)
+func (a *consoleAPI) dispatchPush(ctx context.Context, cursor store.PushCursor, sends *sync.WaitGroup) store.PushCursor {
+	id, send, err := a.db.PushAfter(cursor)
 	if err != nil {
 		a.pushFailed("", 0, fmt.Errorf("결정 조회 실패: %w", err))
 		return cursor

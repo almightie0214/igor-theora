@@ -39,13 +39,27 @@ export interface Account {
   windows: { label: string; remaining_percent: number | null }[]
 }
 
+export const loginMessage = '콘솔 토큰이 없습니다 · theora console이 출력한 주소로 다시 여세요'
+let loginRequired = false
+export const needsLogin = () => loginRequired
+export function onLoginRequired(listener: () => void) {
+  window.addEventListener('theora-login-required', listener)
+  return () => window.removeEventListener('theora-login-required', listener)
+}
+
 export async function request<T>(path: string, body?: unknown, signal?: AbortSignal, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
+  if (loginRequired) throw new Error(loginMessage)
   const response = await fetch(path, {
     cache: 'no-store', signal, method,
     ...(body === undefined ? {} : {
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }),
   })
+  if (response.status === 401) {
+    loginRequired = true
+    window.dispatchEvent(new Event('theora-login-required'))
+    throw new Error(loginMessage)
+  }
   if (!response.ok) {
     const error = await response.text()
     let reason = error

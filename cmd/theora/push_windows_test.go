@@ -142,6 +142,7 @@ func TestConsolePush(t *testing.T) {
 			t.Fatal("missing push")
 		}
 	}
+	c.checkPermissionPush(expect, received)
 	decide("stop")
 	expect()
 	status.Store(503)
@@ -176,6 +177,27 @@ func TestConsolePush(t *testing.T) {
 	c.check("POST", "/api/push/unsubscribe", body, "node.ts.net", headers, 200)
 	if subs, err := db.PushSubscriptions(); err != nil || len(subs) != 0 {
 		t.Fatal(subs, err)
+	}
+}
+
+func (c *consoleTest) checkPermissionPush(expect func(), received <-chan struct{}) {
+	t := c.t
+	t.Helper()
+	conv, err := c.db.CreateConversation(c.home, "", c.home, "default", store.HumanWord{Body: "대화"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.db.ConversationEvent(conv.ID, "ask", "permission", "허락 기다림", map[string]string{"id": "ask1"}); err != nil {
+		t.Fatal(err)
+	}
+	expect()
+	if err := c.db.ConversationEvent(conv.ID, "answer", "permission", "권한 답", map[string]string{"id": "ask1"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-received:
+		t.Fatal("같은 묻기에 두 번째 신호")
+	case <-time.After(300 * time.Millisecond):
 	}
 }
 

@@ -15,7 +15,7 @@ function relative(at: string | null) {
 }
 
 interface Props {
-  conversations: Conversation[]; conversation: string; inbox: boolean
+  conversations: Conversation[]; conversation: string; inbox: boolean; permissions: boolean
   project: string; projects: Project[]; selectProject: (project: string) => void
   tasks: Task[]; accounts: Account[]; current: string; unread: number
   navigate: (path: string) => void; collapse: () => void; find: () => void
@@ -51,7 +51,7 @@ export function Sidebar(props: Props) {
         <option value="">전체</option>{props.projects.map(p => <option key={p.repo} value={p.repo}>{p.name}</option>)}
       </select><Icon name="down" /></label>
     </div>
-    <button className={'srow big ' + (!current && !props.conversation && !props.inbox ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">새 대화</span></button>
+    <button className={'srow big ' + (!current && !props.conversation && !props.inbox && !props.permissions ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">새 대화</span></button>
     <button className="srow" onClick={props.find}><Icon name="search"/><span className="t">찾기</span><kbd className="kbd">Ctrl K</kbd></button>
     <button className={'srow ' + (props.inbox ? 'cur' : '')} onClick={() => navigate('/inbox')}><Icon name="inbox"/><span className="t">받은편지함</span><span className="cnt">{props.unread}</span></button>
     <div className="task-scroll"><div className="shead">Task</div>
@@ -80,7 +80,8 @@ export function Sidebar(props: Props) {
       <div className="srow status" role="status" title={props.connection}><span className={'dot ' + (props.online ? 'ok' : 'warn')}/><span className="t">{props.connection}</span></div>
       <IconButton name="gear" label="설정" aria-expanded={settings} onClick={() => setSettings(!settings)}/>
     </div>
-    {settings && <div className="menu on card theme-menu" aria-label="테마">
+    {settings && <div className="menu on card theme-menu" aria-label="설정">
+      <button aria-current={props.permissions ? 'page' : undefined} onClick={() => { setSettings(false); navigate('/settings/permissions') }}><Icon name="lock"/>권한</button>
       {(['light','dark','system'] as const).map((mode, i) => <button key={mode} aria-pressed={mode === props.mode} onClick={() => { props.setMode(mode); setSettings(false) }}>
         <span className={'dot ' + (props.mode === mode ? 'run' : 'ring')}/>{['라이트','다크','시스템'][i]}
       </button>)}

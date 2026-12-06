@@ -135,8 +135,11 @@ func (c *consoleTest) checkRulesAndWithdrawal(conversationID, repo string) {
 	if cfg.Mode != "edit" || index < 0 || locked < 0 {
 		t.Fatal(cfg)
 	}
-	c.check("DELETE", "/api/permissions/"+strconv.Itoa(locked), "", "", nil, 400)
-	c.check("DELETE", "/api/permissions/"+strconv.Itoa(index), "", "", nil, 200)
+	lockedRule, _ := json.Marshal(cfg.Rules[locked])
+	rule, _ := json.Marshal(cfg.Rules[index])
+	c.check("DELETE", "/api/permissions/"+strconv.Itoa(locked), string(lockedRule), "", nil, 400)
+	c.check("DELETE", "/api/permissions/"+strconv.Itoa(index), string(lockedRule), "", nil, 400)
+	c.check("DELETE", "/api/permissions/"+strconv.Itoa(index), string(rule), "", nil, 200)
 	id, err := c.db.AddConversationTask(conversationID, repo, "main", map[string]string{"outcome": "확인"}, []int{1})
 	if err != nil {
 		t.Fatal(err)

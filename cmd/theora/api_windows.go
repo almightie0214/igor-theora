@@ -47,15 +47,6 @@ func jsonHandler(fn endpoint) http.HandlerFunc {
 
 var tailHost = regexp.MustCompile(`(?i)^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+ts\.net$`)
 
-func (a *consoleAPI) allowed(r *http.Request) bool {
-	tail := tailHost.MatchString(r.Host)
-	if _, funnel := r.Header["Tailscale-Funnel-Request"]; funnel || (!tail && r.Host != a.addr) {
-		return false
-	}
-	origin := r.Header.Values("Origin")
-	return r.Method == "GET" || r.Method == "HEAD" || len(origin) == 0 || (len(origin) == 1 && (origin[0] == "http://"+a.addr || tail && origin[0] == "https://"+r.Host))
-}
-
 func (a *consoleAPI) routes() http.Handler {
 	mux := http.NewServeMux()
 	a.conversationRoutes(mux)
@@ -83,10 +74,6 @@ func (a *consoleAPI) routes() http.Handler {
 	}
 	mux.HandleFunc("GET /api/events", a.events)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !a.allowed(r) {
-			respond(w, nil, &apiError{403, "허용되지 않은 요청 출처"})
-			return
-		}
 		if r.Method == http.MethodGet && !strings.HasPrefix(r.URL.Path, "/api/") {
 			serveConsoleFile(w, r)
 			return

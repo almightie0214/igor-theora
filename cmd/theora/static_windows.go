@@ -53,7 +53,7 @@ func serveConsoleFile(w http.ResponseWriter, r *http.Request) {
 		content = bytes.NewReader(indexHTML)
 	}
 	if strings.HasPrefix(name, "assets/") {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	}
 	ext := path.Ext(name)
 	// Windows registry MIME entries vary by machine (.js can be text/plain), so known build outputs are fixed here.
