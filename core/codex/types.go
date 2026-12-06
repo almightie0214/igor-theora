@@ -216,7 +216,8 @@ func (i *Item) UnmarshalJSON(raw []byte) error {
 		}
 	}
 	i.Text = text.String()
-	if i.Kind == "reasoning" {
+	if i.Kind == "reasoning" || i.Kind == "thinking" || i.Kind == "redacted_thinking" {
+		i.Kind = "reasoning"
 		i.Raw = append(json.RawMessage(nil), raw...)
 	}
 	return nil

@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 
@@ -30,6 +29,7 @@ type Session struct {
 	AgentsMD, ClaudeMD, Brief string
 	Compact                   int
 	Transcript                string
+	Resume                    bool
 	Inbox                     <-chan Message
 
 	// Both callbacks run synchronously. Their arguments are read-only.
@@ -73,35 +73,20 @@ type Result struct {
 }
 
 const noProgressLimit = 3
+const continuePrompt = "사용할 수 있는 도구로 작업을 이어가세요."
 
-// Run starts a fresh session.
+// Run starts a session or continues its transcript.
 func Run(ctx context.Context, spec Session) (Result, error) {
 	s := conversation{Session: spec}
-	if s.Provider == nil || strings.TrimSpace(s.Contract) == "" {
+	if s.Provider == nil || (!s.Resume && strings.TrimSpace(s.Contract) == "") {
 		return Result{Reason: Failed}, errors.New("session requires a provider and a contract")
-	}
-	var err error
-	s.builtins, err = s.Tools.forRole(s.Role)
-	if err != nil {
-		return Result{Reason: Failed}, err
 	}
 	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
 	if s.Compact < 1 || s.Compact > 100 {
 		return Result{Reason: Failed}, errors.New("invalid compaction percentage")
 	}
-	file, err := os.OpenFile(s.Transcript, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
+	if err := s.open(); err != nil {
 		return Result{Reason: Failed}, err
-	}
-	s.log = transcript{file: file, ends: []int64{0}}
-	s.background = make(map[uint64]WorkFact)
-	s.head = s.initialRequest()
-	s.log.add("instructions", s.head.Instructions, nil)
-	for _, tool := range s.head.Tools {
-		s.log.add("tool", tool, nil)
-	}
-	for _, item := range s.head.Items {
-		s.log.add("head", item, nil)
 	}
 	ctx, s.cancel = context.WithCancelCause(ctx)
 	result, err := s.run(ctx)
@@ -110,7 +95,7 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 		result.Reason, result.Report, err = Failed, nil, blocked
 	}
 	result.Usage = s.usage
-	if err = errors.Join(err, s.finishBackground(), s.log.err, file.Close()); err != nil && result.Reason != Canceled {
+	if err = errors.Join(err, s.finishBackground(), s.log.err, s.log.file.Close()); err != nil && result.Reason != Canceled {
 		result.Reason = Failed
 	}
 	return result, err
@@ -140,6 +125,9 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 		req := s.request()
 		s.sent = req
 		s.record(Event{Request: &req})
+		if s.log.err != nil {
+			return failed(ctx, s.log.err)
+		}
 		resp, err := s.call(ctx, req)
 		s.observe(resp, err, false)
 		ids := make([]int, 0, len(resp.Items))
@@ -166,20 +154,31 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 		if err != nil {
 			return failed(ctx, err)
 		}
-		s.pin = codex.Destination{Provider: resp.Provider, Model: resp.Model, Account: resp.Account}
-		s.input = resp.Usage.Input
-		s.window, err = s.Provider.Window(ctx, resp.Provider, resp.Model)
+		s.acceptResponse(resp)
+		window, err := s.Provider.Window(ctx, resp.Provider, resp.Model)
 		if err != nil {
 			return failed(ctx, err)
 		}
-		s.recent = len(s.tail)
+		s.setWindow(window)
 		s.tail = append(s.tail, resp.Items...)
 		s.ids = append(s.ids, ids...)
+		if s.log.err != nil {
+			return failed(ctx, s.log.err)
+		}
 		report, reason, err := s.applyResponse(ctx, resp)
 		if reason != "" {
 			return Result{Reason: reason, Report: report}, err
 		}
 	}
+}
+
+func (s *conversation) acceptResponse(resp codex.Response) {
+	if s.pin.Provider != resp.Provider || s.pin.Model != resp.Model {
+		s.window = 0
+	}
+	s.pin = destination(resp)
+	s.input = resp.Usage.Input
+	s.recent = len(s.tail)
 }
 
 func failed(ctx context.Context, err error) (Result, error) {
@@ -261,8 +260,9 @@ func (s *conversation) refresh(ctx context.Context, resp codex.Response) bool {
 	if !event.Window.changed(event.Err) {
 		return false
 	}
+	s.log.add("overflow_window", event.Window.New, nil)
 	s.window = event.Window.New
-	s.pin = codex.Destination{Provider: resp.Provider, Model: resp.Model, Account: resp.Account}
+	s.pin = destination(resp)
 	return true
 }
 
@@ -281,7 +281,6 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (
 		if err != nil {
 			return nil, Failed, err
 		}
-
 		if ctx.Err() != nil {
 			return nil, Canceled, ctx.Err()
 		}
@@ -293,11 +292,11 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (
 		s.appendItem("harness", item, nil)
 	}
 	s.images = nil
-	if s.idle == noProgressLimit {
+	if s.idle >= noProgressLimit {
 		return nil, NoProgress, nil
 	}
 	if s.idle > 0 {
-		s.appendItem("harness", message("사용할 수 있는 도구로 작업을 이어가세요."), nil)
+		s.appendItem("harness", message(continuePrompt), nil)
 	}
 	return nil, "", nil
 }
@@ -344,16 +343,30 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomple
 	if !incomplete {
 		text, report, reason, err = s.execute(ctx, call)
 	}
-	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: text}
 	if s.work != nil {
 		s.work.Item = len(s.log.ends)
 		if s.work.Background != 0 && s.work.Exit == nil && s.work.Error == "" {
 			s.background[s.work.Background] = *s.work
 		}
 	}
-	s.appendItem("tool_output", out, s.work)
+	if ctx.Err() != nil {
+		return nil, Canceled, nil
+	}
+	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: text}
+	row := entry[any]{Source: "tool_output", Item: out, Work: s.work}
+	if s.toolImage != nil {
+		row.Image = s.toolImage
+		s.images = append(s.images, *s.toolImage)
+		s.toolImage = nil
+	}
+	id := s.log.writeEntry(row)
+	s.tail = append(s.tail, out)
+	s.ids = append(s.ids, id)
 	s.record(Event{Item: &out, Work: s.work})
 	s.work = nil
+	if s.log.err != nil {
+		return nil, Failed, s.log.err
+	}
 	if s.AfterTool != nil {
 		err = errors.Join(err, s.AfterTool(call, out))
 	}

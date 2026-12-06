@@ -42,6 +42,6 @@ func (s *conversation) read(path string) (string, *Report) {
 	}
 	item := message(path)
 	item.Images = []codex.Image{{Mime: "image/" + format, Data: data}}
-	s.images = append(s.images, item)
+	s.toolImage = &item
 	return path, nil
 }

@@ -18,24 +18,44 @@ type transcript struct {
 	err  error
 }
 type entry[T any] struct {
-	ID     int       `json:"id"`
-	Source string    `json:"source"`
-	Item   T         `json:"item,omitempty"`
-	Work   *WorkFact `json:"work,omitempty"`
+	ID      int         `json:"id"`
+	Source  string      `json:"source"`
+	Item    T           `json:"item,omitempty"`
+	Image   *codex.Item `json:"image,omitempty"`
+	Segment *segment    `json:"segment,omitempty"`
+	Work    *WorkFact   `json:"work,omitempty"`
 }
 
 func (t *transcript) add(source string, item any, work *WorkFact) int {
-	return t.write(entry[any]{ID: len(t.ends), Source: source, Item: item, Work: work})
+	return t.writeEntry(entry[any]{Source: source, Item: item, Work: work})
+}
+
+func (t *transcript) writeEntry(row entry[any]) int {
+	row.ID = len(t.ends)
+	return t.write(row)
+}
+
+type exchangeRow[T any] struct {
+	entry[T]
+	Exchange          T              `json:"exchange"`
+	Memo              bool           `json:"memo,omitzero"`
+	Error             string         `json:"error,omitempty"`
+	ReasoningAccounts map[int]string `json:"reasoning_accounts,omitempty"`
 }
 
 // Provider envelopes are archived alongside items, but recall only reads items.
 func (t *transcript) exchange(source string, value any, memo bool, err error) {
-	line := struct {
-		entry[any]
-		Exchange any    `json:"exchange"`
-		Memo     bool   `json:"memo,omitzero"`
-		Error    string `json:"error,omitempty"`
-	}{entry: entry[any]{ID: len(t.ends), Source: source}, Exchange: value, Memo: memo}
+	line := exchangeRow[any]{entry: entry[any]{ID: len(t.ends), Source: source}, Exchange: value, Memo: memo}
+	if resp, ok := value.(*codex.Response); ok && !memo {
+		for i, item := range resp.Items {
+			if item.ReasoningAccount != "" {
+				if line.ReasoningAccounts == nil {
+					line.ReasoningAccounts = make(map[int]string)
+				}
+				line.ReasoningAccounts[i] = item.ReasoningAccount
+			}
+		}
+	}
 	if err != nil {
 		line.Error = err.Error()
 	}

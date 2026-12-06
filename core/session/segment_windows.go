@@ -23,7 +23,7 @@ func (s *conversation) render(segments []segment, event *Compaction) (codex.Item
 			return codex.Item{}, err
 		}
 	}
-	event.First, event.Last = segments[0].first, segments[len(segments)-1].last
+	event.First, event.Last = segments[0].First, segments[len(segments)-1].Last
 	var text strings.Builder
 	text.WriteString("# 작업 기록\n")
 	facts := workRecords(contents.work, event.Merged)
@@ -55,7 +55,7 @@ func (s *conversation) render(segments []segment, event *Compaction) (codex.Item
 }
 
 func (s *conversation) readSegment(seg segment, contents *segmentText, event *Compaction) error {
-	for id := seg.first; id <= seg.last; id++ {
+	for id := seg.First; id <= seg.Last; id++ {
 		e, err := s.log.get(id)
 		if err != nil {
 			return err
@@ -71,7 +71,7 @@ func (s *conversation) readSegment(seg segment, contents *segmentText, event *Co
 			fmt.Fprintf(&contents.people, "# %s #%d\n%s\n", e.Source, id, item.Text)
 		}
 	}
-	for _, id := range seg.backgroundIDs {
+	for _, id := range seg.BackgroundIDs {
 		e, err := s.log.get(id)
 		if err != nil {
 			return err
@@ -84,7 +84,7 @@ func (s *conversation) readSegment(seg segment, contents *segmentText, event *Co
 	if err != nil || note == nil {
 		return err
 	}
-	mergeMemo(contents, note, seg.maxID, event)
+	mergeMemo(contents, note, seg.MaxID, event)
 	return nil
 }
 

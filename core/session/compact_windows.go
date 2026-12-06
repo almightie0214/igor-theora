@@ -24,6 +24,9 @@ type conversation struct {
 	log                  transcript
 	work                 *WorkFact
 	background           map[uint64]WorkFact
+	backgroundIDs        map[uint64]uint64 // Transcript ID to worker ID; zero means a previous worker.
+	toolImage            *codex.Item
+	replaced, prepared   bool // Work already committed before an interrupted request.
 	pending              *memoJob
 	segments             []segment
 	usage                codex.Usage
@@ -44,11 +47,11 @@ type Compaction struct {
 }
 
 type segment struct {
-	first, last   int
-	memoIDs       []int
-	backgroundIDs []int
+	First, Last   int
+	MemoIDs       []int
+	BackgroundIDs []int
 	// IDs that existed in the request when this memo was solicited.
-	maxID int
+	MaxID int
 }
 
 func (s *conversation) limit() int { return s.window/100*s.Compact + s.window%100*s.Compact/100 }
@@ -64,11 +67,24 @@ func (s *conversation) prepare(ctx context.Context) error {
 	if s.log.err != nil {
 		return s.log.err
 	}
-	limit := s.limit()
-	if s.window == 0 {
+	if s.window != 0 {
+		limit := s.limit()
+		if err := s.compactTail(ctx, limit); err != nil {
+			return err
+		}
+		if s.input <= limit && float64(s.input) >= float64(limit)*memoPercent/100 && s.pending == nil && len(s.tail) > 0 {
+			s.pending = s.startMemo(ctx, len(s.tail))
+		}
+	}
+	s.replaced, s.prepared = false, false
+	return s.log.err
+}
+
+func (s *conversation) compactTail(ctx context.Context, limit int) error {
+	if s.prepared {
 		return nil
 	}
-	if s.input > limit {
+	if !s.replaced && s.input > limit {
 		if err := s.replace(ctx); err != nil {
 			return err
 		}
@@ -82,9 +98,6 @@ func (s *conversation) prepare(ctx context.Context) error {
 		s.log.add("memory", item, nil)
 		s.memory = []codex.Item{item}
 		s.record(Event{Compaction: &e})
-	}
-	if s.input <= limit && float64(s.input) >= float64(limit)*memoPercent/100 && s.pending == nil && len(s.tail) > 0 {
-		s.pending = s.startMemo(ctx, len(s.tail))
 	}
 	return s.log.err
 }
@@ -132,15 +145,15 @@ func (s *conversation) replace(ctx context.Context) error {
 	if s.input <= s.limit() {
 		return nil
 	}
-	seg.first, seg.last = s.ids[0], s.ids[cut-1]
+	seg.First, seg.Last = s.ids[0], s.ids[cut-1]
 	for _, f := range s.backgroundFacts() {
-		seg.backgroundIDs = append(seg.backgroundIDs, f.Item)
+		seg.BackgroundIDs = append(seg.BackgroundIDs, f.Item)
 	}
 	item, err := s.render([]segment{seg}, &e)
 	if err != nil {
 		return err
 	}
-	s.log.add("memory", item, nil)
+	s.log.writeEntry(entry[any]{Source: "memory", Item: item, Segment: &seg})
 	s.segments = append(s.segments, seg)
 	s.memory = append(s.memory, item)
 	s.tail = slices.Clone(s.tail[cut:])

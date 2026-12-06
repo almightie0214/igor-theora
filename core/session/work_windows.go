@@ -69,8 +69,16 @@ func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report)
 			fact.Error = err.Error()
 			return "error: " + err.Error(), nil
 		}
-		fact.Background = id
-		return fmt.Sprintf("id=%d", id), nil
+		public := id
+		for {
+			if _, used := s.backgroundIDs[public]; !used {
+				break
+			}
+			public++
+		}
+		s.backgroundIDs[public] = id
+		fact.Background = public
+		return fmt.Sprintf("id=%d", public), nil
 	}
 	res, err := s.Tools.Executor.Run(ctx, c)
 	fact.finish(res, err)
@@ -78,7 +86,11 @@ func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report)
 }
 
 func (s *conversation) shellOutput(id uint64) string {
-	res, done, err := s.Tools.Executor.Output(id)
+	workerID, err := s.backgroundID(id)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	res, done, err := s.Tools.Executor.Output(workerID)
 	if fact, ok := s.background[id]; ok {
 		if done {
 			fact.finish(res, err)
@@ -94,7 +106,11 @@ func (s *conversation) shellOutput(id uint64) string {
 }
 
 func (s *conversation) stopBackground(id uint64) error {
-	if err := s.Tools.Executor.Stop(id); err != nil {
+	workerID, err := s.backgroundID(id)
+	if err != nil {
+		return err
+	}
+	if err := s.Tools.Executor.Stop(workerID); err != nil {
 		return err
 	}
 	fact, tracked := s.background[id]
@@ -103,7 +119,7 @@ func (s *conversation) stopBackground(id uint64) error {
 	}
 	// Stop waits for process exit. Leave its output available to shell_output.
 	delete(s.background, id)
-	res, done, err := s.Tools.Executor.Status(id)
+	res, done, err := s.Tools.Executor.Status(workerID)
 	if done {
 		fact.finish(res, err)
 		s.work = &fact
@@ -135,7 +151,7 @@ func (s *conversation) backgroundFacts() []WorkFact {
 		if fact.Exit != nil {
 			continue
 		}
-		res, done, err := s.Tools.Executor.Status(id)
+		res, done, err := s.Tools.Executor.Status(s.backgroundIDs[id])
 		if done {
 			fact.finish(res, err)
 		} else if err != nil {
@@ -152,4 +168,15 @@ func (s *conversation) backgroundFacts() []WorkFact {
 	}
 	slices.SortFunc(facts, func(a, b WorkFact) int { return cmp.Compare(a.Background, b.Background) })
 	return facts
+}
+
+func (s *conversation) backgroundID(id uint64) (uint64, error) {
+	workerID, ok := s.backgroundIDs[id]
+	if !ok {
+		return id, nil
+	}
+	if workerID == 0 {
+		return 0, fmt.Errorf("백그라운드 명령 %d은 하네스가 다시 시작되어 끊겼다", id)
+	}
+	return workerID, nil
 }

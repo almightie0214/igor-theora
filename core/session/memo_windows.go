@@ -85,7 +85,7 @@ func (s *conversation) archiveJob(job *memoJob) segment {
 			s.record(*event)
 			w := event.Window
 			if w.changed(event.Err) && s.pin.Provider == w.Provider && s.pin.Model == w.Model && s.window == w.Old {
-				s.window = w.New
+				s.setWindow(w.New)
 			}
 		}
 	}
@@ -96,12 +96,12 @@ func (s *conversation) archiveJob(job *memoJob) segment {
 }
 
 func (s *conversation) archiveMemo(maxID int, resp codex.Response, err error) (segment, error) {
-	seg := segment{maxID: maxID}
+	seg := segment{MaxID: maxID}
 	var text strings.Builder
 	for _, item := range resp.Items {
 		id := s.log.add("memo_response", item, nil)
 		if item.Kind == "message" && item.Role == "assistant" {
-			seg.memoIDs = append(seg.memoIDs, id)
+			seg.MemoIDs = append(seg.MemoIDs, id)
 			text.WriteString(item.Text)
 		}
 	}
@@ -110,17 +110,17 @@ func (s *conversation) archiveMemo(maxID int, resp codex.Response, err error) (s
 		err = errors.New("no complete JSON memo")
 	}
 	if err != nil {
-		seg.memoIDs = nil
+		seg.MemoIDs = nil
 	}
 	return seg, err
 }
 
 func (s *conversation) originalMemo(seg segment) (*memo, error) {
-	if len(seg.memoIDs) == 0 {
+	if len(seg.MemoIDs) == 0 {
 		return nil, nil
 	}
 	var text strings.Builder
-	for _, id := range seg.memoIDs {
+	for _, id := range seg.MemoIDs {
 		e, err := s.log.get(id)
 		if err != nil {
 			return nil, err
