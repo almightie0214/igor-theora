@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/lang"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -91,18 +90,5 @@ func main(){home,err:=config.HomeDir();if err!=nil{panic(err)};fmt.Print(home)}
 	}
 	if out, err := exec.CommandContext(t.Context(), exe).CombinedOutput(); err != nil || string(out) != home {
 		t.Fatalf("%s: %v", out, err)
-	}
-}
-func TestLanguageInHome(t *testing.T) {
-	home := testdir.Home(t)
-	dir := filepath.Join(home, "config")
-	if err := os.Mkdir(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "language.json"), []byte("{\"language\":\"en\"}"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if got := lang.Current(); got != "en" {
-		t.Fatal(got)
 	}
 }

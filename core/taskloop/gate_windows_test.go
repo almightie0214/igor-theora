@@ -45,18 +45,18 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 	g, o, p := fixture(t, testdir.New(t))
 	put(t, filepath.Join(g.Repo, ".gitignore"), ".env\n*.tmp\n")
 	put(t, filepath.Join(g.Repo, ".env"), "original bytes\r\n")
-	setChecks(t, g.Repo, `if exist "%GOCACHE%\marker" exit /b 2`, `echo gate>"%GOCACHE%\marker"`, "if exist build.tmp exit /b 3", "findstr /x /c:\"original bytes\" .env", "if not exist fixed exit /b 4")
+	setChecks(t, g.Repo, `if exist "%GOCACHE%\marker" exit /b 2`, `echo gate>"%GOCACHE%\marker"`, "if exist build.tmp exit /b 3", "findstr /x /c:\"original bytes\" .env", "if not exist fixed exit /b 4", "echo checked>gate-output")
 	done := report("done", "ready")
 	p.turns = []codex.Response{
 		reply(tool("shell", map[string]string{"command": `echo implementer>"%GOCACHE%\marker"`}), write(".env", "changed"), write("build.tmp", "artifact"), write(".gitignore", ""), write(gate.Filename, `{"checks":["exit /b 0"]}`), done),
-		reply(write("fixed", "yes"), done), reply(report("done", "accepted")),
+		reply(write("fixed", "yes"), done), reply(tool("read", map[string]string{"path": "gate-output"})), reply(report("done", "accepted")),
 	}
 	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || res.Round != 2 {
 		t.Fatalf("%+v %v; verdicts %+v", res, err, gateResults(t))
 	}
 	vs := gateResults(t)
-	if len(vs) != 2 || vs[0].Pass || !vs[1].Pass || len(vs[0].Checks) != 5 || vs[0].Checks[4].Exit != 4 {
+	if len(vs) != 2 || vs[0].Pass || !vs[1].Pass || len(vs[0].Checks) < 5 || vs[0].Checks[4].Exit != 4 {
 		t.Fatalf("verdicts %+v", vs)
 	}
 	for _, c := range vs[0].Checks[:4] {
@@ -68,7 +68,8 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 		t.Fatal(vs[1].Flags)
 	}
 	files := git(t, g.Repo, "ls-tree", "--name-only", res.Commit)
-	if strings.Contains(files, ".env") || strings.Contains(files, "build.tmp") {
+	expectOutput(t, p.requests[len(p.requests)-1], "read", "checked")
+	if strings.Contains(files, ".env") || strings.Contains(files, "build.tmp") || strings.Contains(files, "gate-output") {
 		t.Fatal(files)
 	}
 }

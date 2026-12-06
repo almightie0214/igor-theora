@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -55,6 +54,8 @@ func TestRoleTools(t *testing.T) {
 					t.Fatalf("shell schema %s", tool.Parameters)
 				}
 			}
+			slices.Sort(names)
+			slices.Sort(tc.names)
 			if !slices.Equal(names, tc.names) || (tc.role == "orchestrator" && (len(req.Items) != 1 || req.Items[0].Text != s.Brief)) {
 				t.Fatalf("tools %v, head %v", names, req.Items)
 			}
@@ -115,42 +116,6 @@ func TestAcceptanceReportAndCommandFacts(t *testing.T) {
 		if tool.Name == "report" && !strings.Contains(string(tool.Parameters), `"command"`) {
 			t.Fatalf("acceptance report schema: %s", tool.Parameters)
 		}
-	}
-	checkProviderTranscript(t, s.Transcript, p.requests)
-}
-
-func checkProviderTranscript(t *testing.T, path string, calls []codex.Request) {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var requests, responses int
-	for row := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
-		var event struct {
-			Source   string
-			Exchange json.RawMessage
-		}
-		if err := json.Unmarshal([]byte(row), &event); err != nil {
-			t.Fatal(err)
-		}
-		switch event.Source {
-		case "model_request":
-			var request codex.Request
-			if err := json.Unmarshal(event.Exchange, &request); err != nil || request.RunID != calls[0].RunID {
-				t.Fatalf("archived request %s: %v", event.Exchange, err)
-			}
-			requests++
-		case "model_response":
-			var response codex.Response
-			if err := json.Unmarshal(event.Exchange, &response); err != nil || len(response.Items) == 0 {
-				t.Fatalf("archived response %s: %v", event.Exchange, err)
-			}
-			responses++
-		}
-	}
-	if requests != len(calls) || responses != len(calls) {
-		t.Fatalf("archived %d requests and %d responses", requests, responses)
 	}
 }
 

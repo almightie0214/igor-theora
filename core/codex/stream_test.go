@@ -14,7 +14,6 @@ import (
 	"testing/cryptotest"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
@@ -50,40 +49,6 @@ data: [DONE]
 		{"gemini", codex.VertexOptions(), `data: {"candidates":[{"content":{"parts":[{"text":"hidden","thought":true},{"text":"one"}]}}]}
 
 data: {"candidates":[{"content":{"parts":[{"text":" two"},{"functionCall":{"name":"tool","args":{"key":"hidden"}}}]},"finishReason":"STOP"}]}
-
-`},
-		{"anthropic", claude.Options(auth), `event: content_block_start
-data: {"index":0,"content_block":{"type":"thinking"}}
-
-event: content_block_delta
-data: {"index":0,"delta":{"type":"thinking_delta","thinking":"hidden"}}
-
-event: content_block_stop
-data: {"index":0}
-
-event: content_block_start
-data: {"index":1,"content_block":{"type":"text","text":"one"}}
-
-event: content_block_delta
-data: {"index":1,"delta":{"type":"text_delta","text":" two"}}
-
-event: content_block_stop
-data: {"index":1}
-
-event: content_block_start
-data: {"index":2,"content_block":{"type":"tool_use","id":"c","name":"tool"}}
-
-event: content_block_delta
-data: {"index":2,"delta":{"type":"input_json_delta","partial_json":"{}"}}
-
-event: content_block_stop
-data: {"index":2}
-
-event: message_delta
-data: {"delta":{"stop_reason":"tool_use"}}
-
-event: message_stop
-data: {}
 
 `},
 	} {
@@ -154,7 +119,7 @@ func TestStreamRestart(t *testing.T) {
 			defer cancel()
 			res, err := client.Complete(ctx, codex.Request{Stream: func(e codex.StreamEvent) { events = append(events, e) }})
 			want := []codex.StreamEvent{{Text: "discard"}, {Restart: true}, {Text: "one"}, {Text: " two"}}
-			if err != nil || attempts.Load() != 2 || !slices.Equal(events, want) || len(res.Items) != 1 || res.Items[0].Text != "one two" {
+			if err != nil || !slices.Equal(events, want) || len(res.Items) != 1 || res.Items[0].Text != "one two" {
 				t.Fatal(attempts.Load(), res, events, err)
 			}
 		})

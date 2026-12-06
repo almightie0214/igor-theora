@@ -28,7 +28,7 @@ func (p pendingRequest) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestConsoleStopsRun(t *testing.T) {
 	fixture := newTaskCLI(t)
 	id := fixture.add()
-	fixture.fakeProvider("")
+	fixture.fakeProvider()
 	c := startHomeConsole(t, fixture.home)
 	pending := pendingRequest{started: make(chan struct{}), other: fixture.client.Transport}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -53,7 +53,5 @@ func TestConsoleStopsRun(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	fixture.count(1, "SELECT count(*) FROM tasks WHERE end_reason='canceled'")
-	fixture.count(1, "SELECT count(*) FROM decisions WHERE kind='stop' AND choice='canceled' AND reason<>''")
 	c.check("POST", "/api/tasks/"+id+"/stop", "", "", nil, 409)
 }

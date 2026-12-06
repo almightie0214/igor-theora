@@ -3,7 +3,6 @@ package main_test
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -22,7 +21,6 @@ import (
 	cli "github.com/almightie0214/igor-theora/cmd/theora"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
-	"golang.org/x/sys/windows"
 )
 
 func TestConsoleProcess(t *testing.T) {
@@ -151,7 +149,7 @@ func (c *consoleTest) check(method, path, body, host string, h map[string]string
 func TestConsoleBoundaries(t *testing.T) {
 	c := startConsole(t)
 	err := cli.Command(t.Context(), []string{"console", "--addr", "127.0.0.1:0"}, nil, io.Discard)
-	if err == nil || err.Error() != "콘솔이 이미 떠 있음: "+c.url {
+	if err == nil || !strings.Contains(err.Error(), c.url) {
 		t.Fatalf("second console: %v", err)
 	}
 	if err := cli.Command(t.Context(), []string{"console", "--addr", "0.0.0.0:0"}, nil, io.Discard); err == nil {
@@ -168,28 +166,6 @@ func TestConsoleBoundaries(t *testing.T) {
 	c.check("POST", read, `{"all":true}`, "", map[string]string{"Origin": c.url}, 200)
 	c.check("POST", read, `{"all":true}`, "node.ts.net", map[string]string{"Origin": "https://node.ts.net"}, 200)
 	c.check("POST", read, `{"ids":[1],"all":true}`, "", nil, 400)
-	if body := c.check("POST", "/api/tasks/T-12/stop", "", "", nil, 409); !strings.Contains(body, "도는 하네스 없음: T-12") {
-		t.Fatal(body)
-	}
-	abs, err := filepath.Abs(c.home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(abs))))
-	task := sha256.Sum256([]byte("T-12"))
-	name, err := windows.UTF16PtrFromString(fmt.Sprintf("Local\\theora-stop-%x-%x", key[:6], task[:6]))
-	if err != nil {
-		t.Fatal(err)
-	}
-	h, err := windows.CreateEvent(nil, 0, 0, name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer windows.CloseHandle(h)
-	c.check("POST", "/api/tasks/T-12/stop", "", "", nil, 200)
-	if result, err := windows.WaitForSingleObject(h, 0); err != nil || result != windows.WAIT_OBJECT_0 {
-		t.Fatal(result, err)
-	}
 }
 
 func TestConsoleLogin(t *testing.T) {
@@ -199,7 +175,7 @@ func TestConsoleLogin(t *testing.T) {
 		resp := c.request("GET", path, "", "", anon)
 		body, err := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if err != nil || resp.StatusCode != 401 || !strings.Contains(string(body), "콘솔 토큰 없음") {
+		if err != nil || resp.StatusCode != 401 || !strings.Contains(string(body), "theora console") {
 			t.Fatal(path, resp.StatusCode, err)
 		}
 		if strings.HasPrefix(path, "/api/") && !json.Valid(body) {

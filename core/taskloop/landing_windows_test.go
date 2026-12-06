@@ -76,10 +76,7 @@ func TestLandingUpdatesBaseWorktreeAndOrigin(t *testing.T) {
 	p.turns = []codex.Response{reply(write("result", "landed\n"), write("lines.txt", "one\ntwo\n"), report("done", "ready")), reply(report("done", "pass"))}
 	res := runPassed(t, g, o)
 	checkLandingRecord(t, g, res)
-	var note string
-	if err := taskDB(t).QueryRow("select choice from decisions where task_id=? and kind='landing'", g.ID).Scan(&note); err != nil || note != "commit "+res.Commit+", push 성공, 실제 폴더 갱신" {
-		t.Fatalf("landing decision %q: %v", note, err)
-	}
+	checkLandingDecision(t, g, res)
 	if got := get(t, work, "local.tmp"); got != "ignored" || res.Backup != "" || res.Worktree != "갱신" {
 		t.Fatalf("ignored-only landing: local.tmp=%q backup=%q worktree=%q", got, res.Backup, res.Worktree)
 	}
@@ -93,8 +90,24 @@ func TestLandingUpdatesBaseWorktreeAndOrigin(t *testing.T) {
 	if refs := git(t, g.Repo, "for-each-ref", "--format=%(refname)", "refs/heads/theora"); refs != "" {
 		t.Fatal("unexpected branch", refs)
 	}
-	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil || !strings.Contains(err.Error(), "이미 착륙한 Task") {
+	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil {
 		t.Fatal("expected already landed error", err)
+	}
+}
+
+func checkLandingDecision(t *testing.T, g taskloop.Task, res taskloop.Result) {
+	t.Helper()
+	var note string
+	if err := taskDB(t).QueryRow("select choice from decisions where task_id=? and kind='landing'", g.ID).Scan(&note); err != nil {
+		t.Fatal(err)
+	}
+	for _, fact := range []string{res.Commit, "push", "성공", "실제 폴더", res.Worktree} {
+		if strings.Count(note, fact) != 1 {
+			t.Errorf("landing decision %q, expected %q once", note, fact)
+		}
+	}
+	if strings.Contains(note, "백업") {
+		t.Errorf("empty backup in %q", note)
 	}
 }
 

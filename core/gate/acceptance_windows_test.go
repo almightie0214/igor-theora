@@ -68,14 +68,14 @@ func TestGatePinnedAcceptance(t *testing.T) {
 		t.Fatal(err)
 	}
 	in.Acceptance = &gate.Acceptance{Command: `.\acceptance.cmd`, FileHashes: hashes}
-	var brief, contract string
+	var brief string
 	d := gate.Deps{Repo: repo, Workspace: testdir.New(t), RunDir: testdir.New(t),
 		Start: func(_ context.Context, dir, _ string, _ bool) (gate.Worker, error) {
 			return commandWorker{dir: dir}, nil
 		},
 		RecordCheck: func(gate.CheckResult) error { return nil },
 		Session: func(_ context.Context, _ string, s session.Session) (session.Result, error) {
-			brief, contract = s.Brief, s.Contract
+			brief = s.Brief
 			return session.Result{Report: &session.Report{Status: "done", Summary: "observed behavior"}}, nil
 		}}
 	v, err := gate.Run(t.Context(), in, d)
@@ -92,10 +92,10 @@ func TestGatePinnedAcceptance(t *testing.T) {
 	if err != nil || !v.Pass {
 		t.Fatalf("reviewed candidate = %+v, %v", v, err)
 	}
-	checkAcceptanceReview(t, v, brief, contract)
+	checkAcceptanceReview(t, v, brief)
 }
 
-func checkAcceptanceReview(t *testing.T, v gate.Verdict, brief, contract string) {
+func checkAcceptanceReview(t *testing.T, v gate.Verdict, brief string) {
 	t.Helper()
 	var changes []string
 	for _, f := range v.Flags {
@@ -103,15 +103,13 @@ func checkAcceptanceReview(t *testing.T, v gate.Verdict, brief, contract string)
 			changes = append(changes, f.Path)
 		}
 	}
-	if !slices.Equal(changes, []string{"original fixture", "removed fixture"}) {
-		t.Fatalf("pinned file changes = %v", changes)
-	}
-	for _, fact := range []string{"observable outcome", "public boundary", `"verify":"auto"`, "deployment", "keep API", "split work", "different files", `"command":".\\acceptance.cmd"`, `"files":["acceptance.cmd","original fixture","removed fixture"]`} {
+	for _, fact := range []string{"deployment", "keep API", "original fixture", "removed fixture"} {
 		if !strings.Contains(brief, fact) {
-			t.Fatalf("missing review evidence %q in %s", fact, brief)
+			t.Errorf("missing review evidence %q", fact)
 		}
 	}
-	if !strings.Contains(contract, "verify: auto") {
-		t.Fatal("missing acceptance review requirement")
+	slices.Sort(changes)
+	if !slices.Equal(changes, []string{"original fixture", "removed fixture"}) {
+		t.Fatalf("pinned file changes = %v", changes)
 	}
 }

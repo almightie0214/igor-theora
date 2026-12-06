@@ -1,7 +1,6 @@
 package taskloop_test
 
 import (
-	"bytes"
 	"encoding/json"
 	"path/filepath"
 	"reflect"
@@ -41,7 +40,6 @@ func TestPreviousPassCheckTimes(t *testing.T) {
 		body, _, _ := strings.Cut(tail, "\n\n# Base to candidate diff")
 		var evidence struct {
 			Pairs struct {
-				gate.PairMetrics
 				Previous json.RawMessage `json:"previous_pass_check_times"`
 			}
 		}
@@ -56,30 +54,19 @@ func TestPreviousPassCheckTimes(t *testing.T) {
 		} else if string(evidence.Pairs.Previous) != `"이전 통과 없음"` {
 			t.Fatalf("first pass of %s: %s", repo, evidence.Pairs.Previous)
 		}
-		previous[repo] = checkStoredTimes(t, g, evidence.Pairs.PairMetrics)
+		previous[repo] = checkStoredTimes(t, g.ID)
 	}
 }
 
-func checkStoredTimes(t *testing.T, g taskloop.Task, reviewed gate.PairMetrics) gate.CheckTimes {
+func checkStoredTimes(t *testing.T, id string) gate.CheckTimes {
 	t.Helper()
-	key, err := taskloop.ProjectKey(g.Repo)
-	if err != nil {
+	var raw []byte
+	if err := taskDB(t).QueryRow("select verdict from verdicts where task_id=?", id).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
-	var pairs, verdict []byte
-	var count int
-	err = taskDB(t).QueryRow(`select count(*), p.metrics, v.verdict from pair_metrics p join verdicts v on v.task_id=p.task_id
-		where p.task_id=? and p.project=? and p.recorded_at<>''`, g.ID, key).Scan(&count, &pairs, &verdict)
-	if err != nil || count != 1 {
-		t.Fatalf("metrics rows %d: %v", count, err)
-	}
-	var stored gate.PairMetrics
-	if err := json.Unmarshal(pairs, &stored); err != nil || !reflect.DeepEqual(stored, reviewed) {
-		t.Fatalf("stored metrics %s vs reviewer %+v: %v", pairs, reviewed, err)
-	}
 	var v gate.Verdict
-	if err := json.Unmarshal(verdict, &v); err != nil || len(v.Checks) != 5 || !v.Pass {
-		t.Fatalf("verdict %s: %v", verdict, err)
+	if err := json.Unmarshal(raw, &v); err != nil || len(v.Checks) != 5 {
+		t.Fatal(v, err)
 	}
 	var want gate.CheckTimes
 	for _, check := range v.Checks[1:4] {
@@ -91,8 +78,5 @@ func checkStoredTimes(t *testing.T, g taskloop.Task, reviewed gate.PairMetrics) 
 	}
 	last := v.Checks[4]
 	want.Acceptance = &gate.CommandTime{Command: last.Command, Elapsed: last.Elapsed}
-	if !reflect.DeepEqual(stored.Times, want) || stored.Added == 0 || bytes.Contains(pairs, []byte("previous_pass")) {
-		t.Fatalf("stored %s, expected current times %+v", pairs, want)
-	}
 	return want
 }

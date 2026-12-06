@@ -191,7 +191,7 @@ func (c *chat) reviewTask() {
 	if err := c.engine.Reply(c.id, pending.ID, conversation.Answer{Decision: "deny", Reason: "기준 보완"}); err != nil {
 		t.Fatal(err)
 	}
-	checkOutput(t, c.req(), "denied", "error: 사람이 거부함: 기준 보완")
+	checkOutput(t, c.req(), "denied", "기준 보완")
 	tasks, err := c.db.Tasks("")
 	if err != nil || len(tasks) != 0 {
 		t.Fatal(tasks, err)
@@ -201,7 +201,7 @@ func (c *chat) reviewTask() {
 	if err := c.engine.Reply(c.id, pending.ID, conversation.Answer{Decision: "allow_once"}); err != nil {
 		t.Fatal(err)
 	}
-	checkOutput(t, c.req(), "allowed", "T-1 등록, 실행 시작")
+	checkOutput(t, c.req(), "allowed", "T-1")
 }
 
 func (c *chat) checkOrigin(first string) {

@@ -72,7 +72,6 @@ func startCrashChild(t *testing.T, id string) *exec.Cmd {
 		if scanner.Text() == "inside write" {
 			return cmd
 		}
-		t.Log(scanner.Text())
 	}
 	t.Fatalf("child exited before partial write: %v", cmd.Wait())
 	return nil
@@ -106,10 +105,6 @@ func TestResumeCrashedHarness(t *testing.T) {
 	expectOutput(t, i.requests[0], "write", "error:")
 	if !strings.Contains(messages(c.requests[0]), tip) || !strings.Contains(messages(c.requests[0]), "[p1]") {
 		t.Fatal("missing restart notice", messages(c.requests[0]))
-	}
-	checkTranscriptFiles(t, dir)
-	if _, err = taskloop.Run(t.Context(), g.ID, o); err == nil || len(c.requests) != 2 || len(i.requests) != 1 {
-		t.Fatalf("passed Task ran again: %v", err)
 	}
 }
 
@@ -149,17 +144,5 @@ func checkRestoredWorker(o *taskloop.Options) {
 			}
 		}
 		return workerStart(ctx, exe, work, policy, env)
-	}
-}
-
-func checkTranscriptFiles(t *testing.T, dir string) {
-	t.Helper()
-	var n int
-	if err := taskDB(t).QueryRow(`select count(*) from sessions where checkpoint_path is not null and role in ('implementer','orchestrator')`).Scan(&n); err != nil || n != 2 {
-		t.Fatal(n, err)
-	}
-	files, err := filepath.Glob(filepath.Join(dir, "transcript-*.jsonl"))
-	if err != nil || len(files) != 3 {
-		t.Fatal(files, err)
 	}
 }

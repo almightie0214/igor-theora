@@ -2,12 +2,39 @@ package testdir
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/windows"
 )
+
+// SRT serializes tests that share the machine's srt proxy ports.
+func SRT(t *testing.T) {
+	t.Helper()
+	f, err := os.OpenFile(filepath.Join(os.TempDir(), "theora-srt-test.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := f.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	h := windows.Handle(f.Fd())
+	var offset windows.Overlapped
+	if err := windows.LockFileEx(h, windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &offset); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := windows.UnlockFileEx(h, 0, 1, 0, &offset); err != nil {
+			t.Error(err)
+		}
+	})
+}
 
 // KeptRoots reads srt-win's records independently of the sandbox cleanup code.
 func KeptRoots(t *testing.T, dir string) []string {

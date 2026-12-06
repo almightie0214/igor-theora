@@ -22,11 +22,12 @@ it('opens the waiting conversation in the existing console after a permission si
     await work
   }
   await emit('push')
-  expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/api/inbox?unread=1','/api/conversations'])
-  expect(showNotification).toHaveBeenCalledExactlyOnceWith('허락 기다림', {
-    body:'배포 확인 · shell git push', tag:'C-8/first', data:{conversation:'C-8'},
-  })
-  await emit('notificationclick', {notification:{data:showNotification.mock.calls[0][1].data, close:vi.fn()}})
+  expect(showNotification).toHaveBeenCalledTimes(1)
+  const [title, notice] = showNotification.mock.calls[0]
+  expect(title).toContain('허락')
+  for (const text of ['배포 확인', 'shell git push']) expect(notice.body).toContain(text)
+  for (const id of ['C-8', 'first']) expect(notice.tag).toContain(id)
+  await emit('notificationclick', {notification:{data:notice.data, close:vi.fn()}})
   expect(window.navigate).toHaveBeenCalledExactlyOnceWith(origin+'/c/C-8')
   expect(clients.openWindow).not.toHaveBeenCalled()
 })

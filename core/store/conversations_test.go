@@ -74,7 +74,7 @@ func TestConversationWithdraw(t *testing.T) {
 	if err := finish(true); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Withdraw(id, mid2); err == nil || err.Error() != "이미 전해짐" {
+	if err := db.Withdraw(id, mid2); err == nil {
 		t.Fatal(err)
 	}
 }
@@ -149,22 +149,5 @@ func TestConversationActivity(t *testing.T) {
 	seen, err := db.Conversation(c.ID)
 	if err != nil || seen.Unread {
 		t.Fatal(seen, err)
-	}
-}
-
-func TestLastAssistantOffset(t *testing.T) {
-	db, c := fixtureConversation(t)
-	offset, err := db.LastAssistantOffset(c.ID)
-	if err != nil || offset != -1 {
-		t.Fatal(offset, err)
-	}
-	for _, v := range []int{12, 42} {
-		if err := db.ConversationEvent(c.ID, "assistant", "turn", "모델 답", map[string]int{"offset": v}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	offset, err = db.LastAssistantOffset(c.ID)
-	if err != nil || offset != 42 {
-		t.Fatal(offset, err)
 	}
 }

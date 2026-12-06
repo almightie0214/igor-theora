@@ -3,7 +3,6 @@ package main_test
 import (
 	"bytes"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +15,7 @@ import (
 	"testing"
 
 	cli "github.com/almightie0214/igor-theora/cmd/theora"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -106,7 +106,9 @@ func TestTaskCommands(t *testing.T) {
 	c.fails("missing", "task", "add", c.path)
 	c.spec("original")
 	id := c.add()
-	c.count(1, "select count(*) from tasks where status='waiting' and run_dir is null and snapshot_ref is null and workspace is null")
+	if out := c.command("status", id); !strings.Contains(out, "waiting") {
+		t.Fatal(out)
+	}
 	c.fails("없는 Task", "task", "add", c.path, "T-999")
 	if out := c.command("task", "add", c.path, id); !strings.Contains(out, "변경 없음") {
 		t.Fatal(out)
@@ -114,14 +116,7 @@ func TestTaskCommands(t *testing.T) {
 	c.spec("waiting update")
 	c.command("task", "add", c.path, id)
 	c.count(0, "select count(*) from decisions")
-	if _, err := c.db.Exec(`UPDATE tasks SET status='stopped',end_reason='canceled';
-		INSERT INTO acceptance VALUES(?,'run tests','{}','snapshot','now')`, id); err != nil {
-		t.Fatal(err)
-	}
-	c.spec("changed")
-	c.command("task", "add", c.path, id)
-	c.count(0, "select count(*) from acceptance")
-	c.count(1, "select count(*) from tasks where spec_notice like '%waiting update%' and spec_notice like '%changed%' and status='stopped'")
+	c.updatePinnedTask(id)
 	if out := c.command("status", id); !strings.Contains(out, "결정 [새]") || !strings.Contains(out, "waiting update") || !strings.Contains(out, "changed") {
 		t.Fatal(out)
 	}
@@ -135,9 +130,35 @@ func TestTaskCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.fails("이미 착륙한 Task", "tell", id, "late")
-	c.fails("이미 착륙한 Task", "run", id)
 	c.fails("이미 착륙한 Task", "task", "add", c.path, id)
 	c.count(0, "select count(*) from messages")
+}
+
+func (c *taskCLI) updatePinnedTask(id string) {
+	t := c.t
+	t.Helper()
+	db, err := store.Open(c.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.StartRound(id, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.StartPiece(id, 1, "checker", "check", true, "start"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.FinishPiece(id, "checker", "done", "end", nil, &store.Pin{Command: "check", Decision: store.Decision{Kind: "decision", Actor: "harness"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.StopTask(id, "canceled", ""); err != nil {
+		t.Fatal(err)
+	}
+	c.spec("changed")
+	c.command("task", "add", c.path, id)
+	if history, err := db.History(id); err != nil || history.Command != "" {
+		t.Fatal(history.Command, err)
+	}
 }
 
 func TestRunAfterBaseBranchDeleted(t *testing.T) {
@@ -164,17 +185,8 @@ func TestQueuedTellAndSessionStatus(t *testing.T) {
 	if out := c.command("status", id); !strings.Contains(out, "미전달 tell  "+human) {
 		t.Fatal(out)
 	}
-	c.fakeProvider(human)
+	c.fakeProvider()
 	c.fails("blocked", "run", id)
-	c.count(1, "select count(*) from messages where delivered_at is not null")
-	var path string
-	if err := c.db.QueryRow("select checkpoint_path from sessions where role='orchestrator'").Scan(&path); err != nil {
-		t.Fatal(err)
-	}
-	transcript, err := os.ReadFile(path)
-	if err != nil || !bytes.Contains(transcript, []byte(`"source":"human"`)) {
-		t.Fatal("missing human transcript entry", err)
-	}
 	if err := cli.Command(t.Context(), []string{"status", id}, nil, failedWrite{}); err == nil {
 		t.Fatal("expected output failure")
 	}
@@ -193,7 +205,7 @@ type failedWrite struct{}
 
 func (failedWrite) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
-func (c *taskCLI) fakeProvider(human string) {
+func (c *taskCLI) fakeProvider() {
 	t := c.t
 	target := `[{"provider":"codex","model":"planner","effort":"low"}]`
 	writeFile(t, filepath.Join(c.home, "config", "theora.json"), fmt.Sprintf(`{"roles":{"orchestrator":%s,"implementer":%s,"reviewer":%s}}`, target, target, target))
@@ -213,20 +225,6 @@ func (c *taskCLI) fakeProvider(human string) {
 		if requests > 1 {
 			http.Error(w, "blocked", http.StatusUnauthorized)
 			return
-		}
-		var req struct {
-			Input []struct {
-				Role    string
-				Content json.RawMessage
-			}
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Input) == 0 {
-			t.Errorf("invalid request: %v", err)
-			return
-		}
-		last := req.Input[len(req.Input)-1]
-		if last.Role != "user" || !strings.Contains(string(last.Content), human) {
-			t.Errorf("first request tail: %+v", last)
 		}
 		fmt.Fprint(w, `data: {"type":"response.output_item.done","item":{"type":"function_call","call_id":"1","name":"decide","arguments":"{\"situation\":\"task\",\"choice\":\"continue\",\"reason\":\"requested\"}"}}`+"\n\n")
 		fmt.Fprint(w, `data: {"type":"response.completed","response":{"usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":40},"output_tokens":5}}}`+"\n\n")

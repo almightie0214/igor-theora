@@ -1,14 +1,13 @@
 package main_test
 
 import (
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -81,8 +80,7 @@ func TestConsoleSnapshotRange(t *testing.T) {
 func TestConsoleHealthAfterNotificationFailure(t *testing.T) {
 	home := testdir.Home(t)
 	// A different kernel object type at this name denies CreateEvent.
-	key := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(home))))
-	name, err := windows.UTF16PtrFromString(fmt.Sprintf("Local\\theora-store-%x", key[:6]))
+	name, err := fileio.EventName(home, "store", "")
 	if err != nil {
 		t.Fatal(err)
 	}

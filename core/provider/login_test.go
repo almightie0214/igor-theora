@@ -75,7 +75,7 @@ func TestAPIProviders(t *testing.T) {
 				}
 				return reply(200, tc.stream)
 			})
-			roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, openStore(t, home))
+			roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, newStore())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +98,7 @@ func TestLoginAddsDistinctAccounts(t *testing.T) {
 	const target = `[{"provider":"coral","model":"test-model","effort":"high"}]`
 	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s}}`, target))
 	var calls []string
-	role := loadImplementer(t, home, openStore(t, home), func(r *http.Request) *http.Response {
+	role := loadImplementer(t, home, newStore(), func(r *http.Request) *http.Response {
 		calls = append(calls, r.Header.Get("Authorization"))
 		return reply(http.StatusUnauthorized, "denied")
 	})
@@ -121,7 +121,7 @@ func TestReloginReplacesAccount(t *testing.T) {
 	login(strings.Replace(serviceAccount(t), "test@", "other@", 1))
 	const target = `[{"provider":"vertex","model":"test-model","effort":"high"}]`
 	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s}}`, target))
-	db := openStore(t, home)
+	db := newStore()
 	status := http.StatusUnauthorized
 	send := transport(func(r *http.Request) *http.Response {
 		if r.URL.Host == "oauth2.googleapis.com" {

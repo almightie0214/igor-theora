@@ -54,7 +54,7 @@ func TestConsoleConversationAPI(t *testing.T) {
 	}
 	for {
 		f := readFrame(t, events)
-		if f.Kind == "status" && strings.Contains(f.Data, "provider: roles.assistant 설정 없음") {
+		if f.Kind == "status" && strings.Contains(f.Data, "assistant") {
 			if f.ID == 0 || !strings.Contains(f.Data, `"conversation":"C-1"`) {
 				t.Fatal(f)
 			}

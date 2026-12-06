@@ -65,7 +65,8 @@ func TestMCPQuestionAndStructuredResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	req = p.requests[len(p.requests)-1]
-	if strings.Contains(string(req.Tools[idx].Parameters), "theora_question") || !strings.Contains(outputs(req)["internal"], "비공개 표식") {
+	internal := slices.IndexFunc(req.Tools, func(v codex.ToolSpec) bool { return v.Name == tool })
+	if internal < 0 || strings.Contains(string(req.Tools[internal].Parameters), "theora_question") || !strings.Contains(outputs(req)["internal"], "비공개 표식") {
 		t.Fatal(req)
 	}
 }

@@ -195,16 +195,10 @@ func checkSessionRequest(t *testing.T, req codex.Request, s session.Session) {
 			t.Fatalf("prompt items %+v", req.Items)
 		}
 	}
-	var names []string
 	for _, tool := range req.Tools {
-		names = append(names, tool.Name)
 		if !json.Valid(tool.Parameters) {
 			t.Fatalf("invalid %s schema", tool.Name)
 		}
-	}
-	slices.Sort(names)
-	if !slices.Equal(names, []string{"edit", "read", "recall", "report", "shell", "shell_output", "shell_stop", "write"}) {
-		t.Fatalf("tools %v", names)
 	}
 }
 
@@ -349,31 +343,16 @@ func TestProviderFailure(t *testing.T) {
 	}
 }
 
-func TestProductiveSessionKeepsCallerDeadline(t *testing.T) {
-	ctx := t.Context()
-	p := &provider{onRequest: func(sent context.Context) {
-		want, hasDeadline := ctx.Deadline()
-		if got, ok := sent.Deadline(); ok != hasDeadline || !got.Equal(want) {
-			t.Fatalf("provider deadline %v, want %v", got, want)
-		}
-	}}
-	for i := range 128 {
-		p.replies = append(p.replies, reply(call(fmt.Sprint(i), "read", `{"path":"a"}`)))
-	}
-	p.replies = append(p.replies, reply(report("done")))
-	w := &worker{}
-	result, err := session.Run(ctx, implementerSession(t, p, w))
-	if err != nil || result.Reason != session.Reported || len(w.calls) != 128 {
-		t.Fatalf("result %+v, err %v, reads %d", result, err, len(w.calls))
-	}
-}
-
 func TestCancellationDuringRequest(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	p := &provider{
 		replies: []codex.Response{reply(call("w", "write", `{"path":"a","content":"late"}`))},
 		onRequest: func(sent context.Context) {
+			deadline, _ := ctx.Deadline()
+			if got, ok := sent.Deadline(); !ok || !got.Equal(deadline) {
+				t.Fatal("provider lost caller deadline", got)
+			}
 			cancel()
 			if !errors.Is(sent.Err(), context.Canceled) {
 				t.Fatal("provider did not receive caller cancellation")

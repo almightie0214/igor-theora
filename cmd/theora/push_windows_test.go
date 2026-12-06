@@ -54,7 +54,7 @@ func verifyClaims(t *testing.T, parts []string, audience, origin string) {
 		Exp      int64
 	}
 	b, err := raw.DecodeString(parts[1])
-	if err != nil || json.Unmarshal(b, &claims) != nil || claims.Aud != audience || claims.Sub != origin || time.Until(time.Unix(claims.Exp, 0).Add(-12*time.Hour)).Abs() > 5*time.Second {
+	if err != nil || json.Unmarshal(b, &claims) != nil || claims.Aud != audience || claims.Sub != origin || time.Until(time.Unix(claims.Exp, 0)) <= 0 || time.Until(time.Unix(claims.Exp, 0)) > 24*time.Hour {
 		t.Errorf("claims %s: %v", b, err)
 	}
 }

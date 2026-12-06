@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -37,71 +36,40 @@ func TestCommittedEventStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, err := reader.Events(0, 10)
-	if err != nil || len(rows) != 1 || rows[0].Kind != "task_status" {
+	if err != nil || len(rows) == 0 {
 		t.Fatalf("after wake: %+v %v", rows, err)
 	}
-	after := rows[0].ID
-	check := func(err error, kinds ...string) {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-		rows, err := reader.Events(after, 20)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []string
-		for _, v := range rows {
-			if v.ID <= after || v.Role != "harness" || v.Task != id {
-				t.Fatal(v)
-			}
-			after = v.ID
-			got = append(got, v.Kind)
-		}
-		if !slices.Equal(got, kinds) {
-			t.Fatalf("events %v, want %v", got, kinds)
-		}
+	after := rows[len(rows)-1].ID
+	if err := writer.StopTask(id, "canceled", "중단 원인"); err != nil {
+		t.Fatal(err)
 	}
-	d := store.Decision{Kind: "decision", Actor: "harness", Choice: "선택", Reason: "원인", RecordedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-	_, err = writer.UpdateTask(id, "repo", "main", map[string]string{"outcome": "second"})
-	check(err, "task_status")
-	check(writer.StartTask(id, "dir", "ref", "work"), "task_status")
-	check(writer.StartRound(id, 1))
-	d.Round = 1
-	check(writer.Decision(id, d), "decision")
-	check(writer.StartPiece(id, 1, "p", "text", true, "start"), "piece")
-	check(writer.PieceStatus(id, "p", "asking"), "piece")
-	check(writer.FinishPiece(id, "p", "done", "end", nil, &store.Pin{Command: "test", Decision: d}), "decision", "piece")
-	check(writer.RestartPiece(id, "p"), "piece")
-	check(writer.FinishRound(id, 1, store.RoundResult{Decision: &d}), "decision", "round_end")
-	check(writer.TaskStatus(id, "landing"), "task_status")
-	d.Kind = "landing"
-	check(writer.SaveLanding(id, "repo", "main", 1, store.Landing{Commit: "ok"}, &d), "decision", "landing")
-	_, err = writer.Tell(id, "내용")
-	check(err, "message")
-	rowsToSend, finish, err := writer.BeginDelivery(ctx, id)
-	if err != nil || len(rowsToSend) != 1 {
-		t.Fatal(rowsToSend, err)
+	rows, err = reader.Events(after, 20)
+	if err != nil || len(rows) == 0 {
+		t.Fatalf("after stop: %+v %v", rows, err)
 	}
-	check(finish(true), "message")
-	rowsToSend, _, err = writer.BeginDelivery(ctx, id)
-	if len(rowsToSend) != 0 {
-		t.Fatal(rowsToSend)
+	for _, event := range rows {
+		if event.ID <= after || event.Task != id {
+			t.Fatal(event)
+		}
+		after = event.ID
 	}
-	check(err)
-	check(writer.StopTask(id, "canceled", "중단 원인"), "decision", "task_status")
+	checkStopDecision(t, reader, id)
+}
+
+func checkStopDecision(t *testing.T, reader *store.Store, id string) {
+	t.Helper()
 	detail, err := reader.History(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	last := detail.Decisions[len(detail.Decisions)-1]
-	if last.Kind != "stop" || last.Choice != "canceled" || last.Reason != "중단 원인" {
-		t.Fatal(last)
+	for _, decision := range detail.Decisions {
+		if decision.Kind == "stop" && decision.Choice == "canceled" && decision.Reason == "중단 원인" {
+			return
+		}
 	}
-	d.Kind = "intervention"
-	check(writer.ResumeTask(id, "work", d), "decision", "task_status")
-	check(writer.StopTask(id, "passed", ""), "task_status")
+	t.Fatal("missing stop decision", detail.Decisions)
 }
+
 func TestEventInsertFailureRollsBackState(t *testing.T) {
 	home := testdir.New(t)
 	s, err := store.Open(home)

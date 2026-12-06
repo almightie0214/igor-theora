@@ -2,9 +2,11 @@ package provider_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -14,18 +16,42 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/provider"
-	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func openStore(t *testing.T, home string) *store.Store {
-	t.Helper()
-	db, err := store.Open(home)
-	if err != nil {
-		t.Fatal(err)
+type accountState struct {
+	quota codex.Quota
+	state provider.State
+}
+
+type memoryStore struct {
+	accounts map[[2]string]accountState
+	models   map[string]map[string]int
+}
+
+func newStore() *memoryStore {
+	return &memoryStore{accounts: make(map[[2]string]accountState), models: make(map[string]map[string]int)}
+}
+
+func (m *memoryStore) Load(p, a string) (codex.Quota, provider.State, bool) {
+	entry, ok := m.accounts[[2]string{p, a}]
+	entry.quota.Windows = slices.Clone(entry.quota.Windows)
+	return entry.quota, entry.state, ok
+}
+func (m *memoryStore) Save(p, a string, q codex.Quota, s provider.State) error {
+	q.Windows = slices.Clone(q.Windows)
+	m.accounts[[2]string{p, a}] = accountState{q, s}
+	return nil
+}
+func (m *memoryStore) LoadModels(_ context.Context, p string) (map[string]int, error) {
+	return maps.Clone(m.models[p]), nil
+}
+func (m *memoryStore) SaveModels(_ context.Context, p string, values map[string]int, _ time.Time) error {
+	if m.models[p] == nil {
+		m.models[p] = make(map[string]int)
 	}
-	t.Cleanup(func() { db.Close() })
-	return db
+	maps.Copy(m.models[p], values)
+	return nil
 }
 
 func accountHome(t *testing.T, oauth bool) string {
@@ -50,7 +76,7 @@ func fullWindow(r *http.Response) *http.Response {
 	return r
 }
 
-func loadImplementer(t *testing.T, home string, db *store.Store, send transport) *provider.Role {
+func loadImplementer(t *testing.T, home string, db provider.StateStore, send transport) *provider.Role {
 	t.Helper()
 	roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, db)
 	if err != nil {
@@ -70,7 +96,7 @@ func TestAccountRetriedOnNextComplete(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := accountHome(t, false)
-			db := openStore(t, home)
+			db := newStore()
 			var calls []string
 			send := transport(func(req *http.Request) *http.Response {
 				key := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
@@ -107,7 +133,7 @@ func TestAccountRestart(t *testing.T) {
 	for _, reason := range []string{"window", "recheck", "rejected"} {
 		t.Run(reason, func(t *testing.T) {
 			home := accountHome(t, reason == "window" || reason == "recheck")
-			db := openStore(t, home)
+			db := newStore()
 			var calls []string
 			first := true
 			send := transport(func(req *http.Request) *http.Response {
@@ -136,13 +162,13 @@ func TestAccountRestart(t *testing.T) {
 			first = false
 			run("codex-2", "POST B")
 
-			key := unblockAccount(t, db, home, reason, start)
+			key := unblockAccount(t, db, reason, start)
 			run("codex", "POST "+key)
 		})
 	}
 }
 
-func unblockAccount(t *testing.T, db *store.Store, home, reason string, start time.Time) string {
+func unblockAccount(t *testing.T, db provider.StateStore, reason string, start time.Time) string {
 	t.Helper()
 	q, s, ok := db.Load("codex", "codex")
 	if !ok {
@@ -192,7 +218,7 @@ func TestSaveFailure(t *testing.T) {
 	}
 	send := transport(func(*http.Request) *http.Response { return fullWindow(reply(200, completed)) })
 	var progress bytes.Buffer
-	roles, err := provider.Load(home, &progress, &http.Client{Transport: send}, failedStore{openStore(t, home)})
+	roles, err := provider.Load(home, &progress, &http.Client{Transport: send}, failedStore{newStore()})
 	if err != nil {
 		t.Fatal(err)
 	}

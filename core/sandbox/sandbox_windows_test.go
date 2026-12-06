@@ -6,12 +6,14 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -58,10 +60,11 @@ func TestStartHost(t *testing.T) {
 }
 
 func TestSRT(t *testing.T) {
+	testdir.SRT(t)
 	if _, err := exec.LookPath("srt.cmd"); err != nil {
 		t.Skipf("Windows npm srt unavailable: %v", err)
 	}
-	repo, base, work, secret, exe, env, policy := srtFixture(t)
+	base, work, secret, exe, env, policy := srtFixture(t)
 	start := func(t *testing.T) *sandbox.Worker {
 		t.Helper()
 		w, err := sandbox.Start(t.Context(), exe, work, policy, env)
@@ -74,15 +77,13 @@ func TestSRT(t *testing.T) {
 	t.Run("forget under", func(t *testing.T) { checkForgetUnder(t, exe, work, env) })
 	t.Run("overlapping grants", func(t *testing.T) { checkOverlappingGrants(t, exe, work, policy, env) })
 	t.Run("resident", func(t *testing.T) {
-		began := time.Now()
 		w := start(t)
 		defer func() {
 			if err := w.Close(); err != nil {
 				t.Error(err)
 			}
 		}()
-		t.Logf("srt + worker + secret probe: %s", time.Since(began))
-		checkResident(t, w, repo, base, work, secret, env.State)
+		checkResident(t, w, base, work, secret, env.State)
 		checkCommands(t, w, work, env)
 		t.Run("spawn", func(t *testing.T) { checkSpawn(t, w, false) })
 	})
@@ -120,7 +121,6 @@ func TestSRT(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), path) {
 			t.Fatalf("expected refusal naming %s, got %v", path, err)
 		}
-		t.Log(err)
 	})
 	t.Run("private", func(t *testing.T) {
 		checkPrivatePaths(t, base, exe, work, policy, env)
@@ -128,7 +128,8 @@ func TestSRT(t *testing.T) {
 	t.Run("worker-death", func(t *testing.T) {
 		w := start(t)
 		defer w.Close()
-		kill := fmt.Sprintf(`powershell -NoProfile -Command "Stop-Process -Name '%s' -Force"`, strings.TrimSuffix(filepath.Base(exe), ".exe"))
+		pid := workerPID(t, w)
+		kill := fmt.Sprintf(`powershell -NoProfile -Command "Stop-Process -Id %d -Force"`, pid)
 		if r, err := run(t, w, kill, "", nil, 5*time.Second); err == nil {
 			t.Fatalf("worker survived: exit %d, %s%s", r.Exit, r.Stdout, r.Stderr)
 		}
@@ -140,12 +141,32 @@ func TestSRT(t *testing.T) {
 				if err == nil {
 					t.Fatal("dead worker returned success")
 				}
-				t.Log(err)
 			case <-time.After(5 * time.Second):
 				t.Fatal("dead worker did not return")
 			}
 		}
 	})
+}
+
+func workerPID(t *testing.T, w *sandbox.Worker) uint64 {
+	t.Helper()
+	child, _, err := w.Spawn([]string{"node.exe", "-p", "process.ppid"}, nil, "parent.log", func(b []byte) { t.Errorf("worker PID probe: %s", b) })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := io.ReadAll(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Close(); err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 32)
+	if err != nil || pid == 0 {
+		t.Fatalf("worker PID %q: %v", raw, err)
+	}
+	return pid
 }
 
 func checkOverlappingGrants(t *testing.T, exe, work string, policy sandbox.Policy, env sandbox.Env) {
@@ -177,7 +198,7 @@ func checkForgetUnder(t *testing.T, exe, work string, env sandbox.Env) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{work, env.State, env.Cache} {
-		if got := testdir.KeptRoots(t, path); len(got) != 1 || !strings.EqualFold(got[0], path) {
+		if got := testdir.KeptRoots(t, path); !slices.ContainsFunc(got, func(root string) bool { return strings.EqualFold(root, path) }) {
 			t.Fatalf("expected kept root %s, got %v", path, got)
 		}
 	}
@@ -189,12 +210,12 @@ func checkForgetUnder(t *testing.T, exe, work string, env sandbox.Env) {
 			t.Errorf("remaining kept roots: %v", got)
 		}
 	}
-	if got := testdir.KeptRoots(t, env.Cache); len(got) != 1 || !strings.EqualFold(got[0], env.Cache) {
+	if got := testdir.KeptRoots(t, env.Cache); !slices.ContainsFunc(got, func(root string) bool { return strings.EqualFold(root, env.Cache) }) {
 		t.Errorf("sibling kept root %s: %v", env.Cache, got)
 	}
 }
 
-func checkResident(t *testing.T, w *sandbox.Worker, repo, base, work, secret, state string) {
+func checkResident(t *testing.T, w *sandbox.Worker, base, work, secret, state string) {
 	t.Helper()
 	t.Run("files", func(t *testing.T) {
 		checkFiles(t, w, work, base, secret)
@@ -221,7 +242,6 @@ func checkResident(t *testing.T, w *sandbox.Worker, repo, base, work, secret, st
 		if err != nil || r.Exit != 23 || !r.Truncated || len(r.Stdout) > 8192 || marker == nil || !bytes.HasSuffix(r.Stdout, []byte("finished")) {
 			t.Fatalf("save failure: exit %d, stdout %q, err %v", r.Exit, r.Stdout, err)
 		}
-		t.Log(strings.TrimSpace(string(marker)))
 	})
 	t.Run("bounded shell output", func(t *testing.T) {
 		checkBoundedOutput(t, w, state)
@@ -274,7 +294,6 @@ func checkResident(t *testing.T, w *sandbox.Worker, repo, base, work, secret, st
 			resp.Body.Close()
 			cmd := fmt.Sprintf(`node -e "fetch('https://%s').then(r=>{console.log(r.status);process.exitCode=r.ok?0:1}).catch(e=>{console.log(e.message,e.cause?.code);process.exitCode=1})"`, domain)
 			r, err := run(t, w, cmd, "", nil, 20*time.Second)
-			t.Logf("%s: exit %d, %s %s", domain, r.Exit, r.Stdout, r.Stderr)
 			if err != nil || r.Exit != 0 || strings.TrimSpace(string(r.Stdout)) != "200" {
 				t.Fatalf("%s: %v, exit %d", domain, err, r.Exit)
 			}
@@ -282,7 +301,7 @@ func checkResident(t *testing.T, w *sandbox.Worker, repo, base, work, secret, st
 	})
 	t.Run("loopback", func(t *testing.T) { checkLoopback(t, w) })
 	t.Run("build", func(t *testing.T) {
-		checkBuild(t, w, repo, work)
+		checkBuild(t, w, work)
 	})
 }
 
@@ -294,7 +313,6 @@ func savedOutput(t *testing.T, out []byte, size int) string {
 	if len(out) > 8192 || m == nil || string(m[1]) != strconv.Itoa(size) || !filepath.IsAbs(string(m[2])) {
 		t.Fatalf("expected marker for %d raw bytes, got %d bytes: %q", size, len(out), out)
 	}
-	t.Log(strings.TrimSpace(string(m[0])))
 	return string(m[2])
 }
 
@@ -451,16 +469,12 @@ func checkFiles(t *testing.T, w *sandbox.Worker, work, base, secret string) {
 	if err := w.WriteFile(outside, []byte("unexpected")); err == nil {
 		os.Remove(outside)
 		t.Fatal("write outside allowWrite succeeded")
-	} else {
-		t.Logf("outside write: %s", err)
 	}
 	if _, err := os.Stat(outside); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("outside file state: %v", err)
 	}
 	if _, err := w.ReadFile(secret, 0); err == nil {
 		t.Fatal("read under denyRead succeeded")
-	} else {
-		t.Logf("denyRead: %s", err)
 	}
 }
 
@@ -490,38 +504,22 @@ func run(t *testing.T, w *sandbox.Worker, line, dir string, env map[string]strin
 	return w.Run(t.Context(), sandbox.Command{Line: line, Dir: dir, Env: env, Timeout: timeout})
 }
 
-func checkBuild(t *testing.T, w *sandbox.Worker, repo, work string) {
+func checkBuild(t *testing.T, w *sandbox.Worker, work string) {
 	t.Helper()
-	src := filepath.Join(work, "source")
-	for _, name := range []string{"core", "cmd", "internal"} {
-		if err := os.CopyFS(filepath.Join(src, name), os.DirFS(filepath.Join(repo, name))); err != nil {
+	for name, data := range map[string]string{"go.mod": "module example.test/probe\n\ngo 1.22\n", "main.go": "package main\nfunc main() {}\n"} {
+		if err := w.WriteFile(name, []byte(data)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"go.mod", "go.sum"} {
-		data, err := os.ReadFile(filepath.Join(repo, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = os.WriteFile(filepath.Join(src, name), data, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	vendor := exec.CommandContext(t.Context(), "go", "mod", "vendor")
-	vendor.Dir = src
-	if out, err := vendor.CombinedOutput(); err != nil {
-		t.Fatalf("vendor: %v: %s", err, out)
-	}
-	r, err := run(t, w, "go build ./...", src, map[string]string{"GOTELEMETRY": "off", "GOPROXY": "off"}, 4*time.Minute)
+	r, err := run(t, w, "go build .", work, map[string]string{"GOTELEMETRY": "off", "GOPROXY": "off"}, time.Minute)
 	if err != nil || r.Exit != 0 {
-		t.Fatalf("sandbox build: %v, %+v: %s", err, r, r.Stderr)
+		t.Fatalf("sandbox build: %v, %+v", err, r)
 	}
 }
 
-func srtFixture(t *testing.T) (repo, base, work, secret, exe string, env sandbox.Env, policy sandbox.Policy) {
+func srtFixture(t *testing.T) (base, work, secret, exe string, env sandbox.Env, policy sandbox.Policy) {
 	t.Helper()
-	var err error
-	repo, err = filepath.Abs("../..")
+	repo, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -594,7 +592,6 @@ func checkPrivatePaths(t *testing.T, base, exe, work string, policy sandbox.Poli
 		if err == nil || !strings.Contains(err.Error(), path) {
 			t.Fatal(path, err)
 		}
-		t.Log(err)
 	}
 }
 

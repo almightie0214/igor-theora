@@ -24,7 +24,7 @@ func (local localCatalog) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func TestWindow(t *testing.T) {
 	home := accountHome(t, true)
-	db := openStore(t, home)
+	db := newStore()
 	quota := codex.Quota{Windows: []codex.QuotaWindow{{UsedPercent: 100, ResetsAt: time.Now().Add(time.Hour)}}}
 	if err := db.Save("codex", "codex", quota, provider.State{}); err != nil {
 		t.Fatal(err)

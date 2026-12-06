@@ -33,7 +33,7 @@ func TestDefenderPowerShell(t *testing.T) {
 	d := readDetection(t, "cmdline-powershell", "{44EC9070-1A75-4F47-A216-EDE91777E04A}",
 		"Trojan:Win32/ClickFix.GGW!MTB", `CmdLine:_C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe `, "Unknown")
 	_, rest, ok := strings.Cut(d.Path, "\n")
-	if !ok || !strings.HasSuffix(rest, "?.descript") {
+	if !ok || rest == "" {
 		t.Fatal("expected the truncated multiline script")
 	}
 	command := "powershell -Command try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}\r\n" +

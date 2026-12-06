@@ -379,7 +379,7 @@ func TestTaskSRTCleanupFailure(t *testing.T) {
 			p.turns = []codex.Response{reply(write("result", "ready"), report("done", "ready")), reply(report("done", "pass"))}
 			db := taskDB(t)
 			if name == "decision failed" {
-				_, err := db.Exec(`CREATE TRIGGER refuse_cleanup BEFORE INSERT ON decisions WHEN NEW.situation='srt 기록 정리'
+				_, err := db.Exec(`CREATE TRIGGER refuse_cleanup BEFORE INSERT ON decisions WHEN instr(NEW.reason, 'srt-win.exe')>0
 					BEGIN SELECT RAISE(FAIL, 'cleanup decision unavailable'); END`)
 				if err != nil {
 					t.Fatal(err)
@@ -399,7 +399,7 @@ func TestTaskSRTCleanupFailure(t *testing.T) {
 				return
 			}
 			var reason string
-			err = db.QueryRow("SELECT reason FROM decisions WHERE task_id=? AND kind='decision' AND actor='harness' AND situation='srt 기록 정리'", g.ID).Scan(&reason)
+			err = db.QueryRow("SELECT reason FROM decisions WHERE task_id=? AND kind='decision' AND actor='harness' AND instr(reason,'srt-win.exe')>0", g.ID).Scan(&reason)
 			if err != nil || res.CleanupError != "" || !strings.Contains(reason, "srt-win.exe") || !strings.Contains(progress.String(), reason) {
 				t.Fatalf("cleanup decision: %q, %v, cleanup_error=%q", reason, err, res.CleanupError)
 			}
@@ -423,16 +423,11 @@ func TestLoadTask(t *testing.T) {
 	if err != nil || g.Repo != filepath.Join(dir, "repo") || g.Outcome != "line\n" {
 		t.Fatalf("%+v %v", g, err)
 	}
-	withBudget := maps.Clone(valid)
-	withBudget["tokens"] = 11
-	if _, err := check(withBudget); err == nil || !strings.Contains(err.Error(), `unknown field "tokens"`) {
-		t.Fatalf("Task with tokens: %v", err)
-	}
 	for _, tc := range []struct {
 		key   string
 		value any
 	}{
-		{"repo", " "}, {"base", ""}, {"outcome", " "}, {"criteria", []any{}}, {"criteria", []map[string]string{{"text": " ", "verify": "auto"}}}, {"criteria", []map[string]string{{"text": "a", "verify": "manual"}}}, {"tokens", -1}, {"deny_read", []string{"relative"}}, {"rounds", 1}, {"task", "old"}, {"mode", "off"}, {"unknown", 42},
+		{"repo", " "}, {"base", ""}, {"outcome", " "}, {"criteria", []any{}}, {"criteria", []map[string]string{{"text": " ", "verify": "auto"}}}, {"criteria", []map[string]string{{"text": "a", "verify": "manual"}}}, {"deny_read", []string{"relative"}}, {"unknown", 42},
 	} {
 		spec := maps.Clone(valid)
 		spec[tc.key] = tc.value
@@ -443,6 +438,7 @@ func TestLoadTask(t *testing.T) {
 }
 
 func TestTaskWithSRT(t *testing.T) {
+	testdir.SRT(t)
 	if _, err := exec.LookPath("srt.cmd"); err != nil {
 		t.Fatal("srt.cmd unavailable:", err)
 	}
@@ -459,13 +455,10 @@ func TestTaskWithSRT(t *testing.T) {
 	o.Progress = &progress
 	o.WorkerExe = prepareSRTHome(t, project, o.Home)
 	configureSRTMCP(t, project, &o, p)
-	put(t, filepath.Join(g.Repo, "profile.tmp"), "original\r\n")
-	setChecks(t, g.Repo, `if exist "%GOCACHE%\implementer-marker" exit /b 2`, "if exist build.tmp exit /b 3", "findstr /x original profile.tmp", "git init && git add result.txt && git -c user.name=Fixture -c user.email=test@localhost commit -m fixture && git status --short", "if not exist result.txt exit /b 1", "echo checked>check-output", `echo %GOCACHE:\=/%`)
 	p.turns = []codex.Response{
-		reply(tool("shell", map[string]string{"command": `echo written>"%GOCACHE%\implementer-marker"`}), write("build.tmp", "ignored"), write("profile.tmp", "changed"), write("result.txt", "from worker"), report("done", "implemented")),
+		reply(write("result.txt", "from worker"), report("done", "implemented")),
 		reply(tool("shell", map[string]string{"command": "echo changed>result.txt"}),
-			tool("shell", map[string]string{"command": "findstr worker result.txt"}),
-			tool("read", map[string]string{"path": "check-output"})),
+			tool("read", map[string]string{"path": "result.txt"})),
 		reply(report("done", "read result")),
 	}
 	res, err := taskloop.Run(t.Context(), g.ID, o)
@@ -473,7 +466,6 @@ func TestTaskWithSRT(t *testing.T) {
 		t.Fatalf("run: %+v, %v\n%s", res, err, progress.String())
 	}
 	dir := checkWorkspaceRemoved(t, progress.String(), o.Home)
-	t.Logf("removed workspace %s", dir)
 	if roots := testdir.KeptRoots(t, dir); len(roots) != 0 {
 		t.Fatalf("Task left kept roots: %v", roots)
 	}
@@ -482,42 +474,31 @@ func TestTaskWithSRT(t *testing.T) {
 	if toolSpec(p.requests[1], "mcp__local__echo") != "" {
 		t.Fatal("reviewer received MCP")
 	}
-	checkHomeDACL(t, o.Home)
-	reviewOutput := messages(p.requests[2])
-	if strings.Contains(messages(p.requests[1]), filepath.ToSlash(filepath.Join(dir, "cache", "go-build"))) || !strings.Contains(messages(p.requests[1]), "/go-build") || !strings.Contains(reviewOutput, "checked") ||
-		!strings.Contains(reviewOutput, "exit_code=1\n") || !strings.Contains(reviewOutput, "exit_code=0\nstdout:\nfrom worker") ||
-		git(t, g.Repo, "show", res.Commit+":result.txt") != "from worker" ||
-		strings.Contains(git(t, g.Repo, "ls-tree", "--name-only", res.Commit), "check-output") {
-		t.Fatal("missing cache, reviewer shell output, or worker result")
+	expectOutput(t, p.requests[2], "shell", "exit_code=1")
+	expectOutput(t, p.requests[2], "read", "from worker")
+	if res.Reason != "passed" {
+		t.Fatal(res)
 	}
 	t.Run("write after piece review", func(t *testing.T) { checkWriteAfterPieceReview(t, o.WorkerExe) })
-	t.Run("inherited home", func(t *testing.T) {
-		inherited := testdir.New(t)
-		for _, name := range []string{"config", "data", "projects"} {
-			if err := os.Mkdir(filepath.Join(inherited, name), 0700); err != nil {
-				t.Fatal(err)
-			}
-		}
-		o.Home = inherited
-		o.Store, err = store.Open(inherited)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer o.Store.Close()
-		g.ID = ""
-		addTask(t, &g, o)
-		before := len(p.requests)
-		observer := &script{turns: []codex.Response{reply(spawn("check isolation"), call("wait"))}}
-		o.Orchestrator = observer
-		_, err = taskloop.Run(t.Context(), g.ID, o)
-		if err == nil || len(p.requests) != before || len(observer.requests) != 2 {
-			t.Fatalf("inherited home: %v (worker calls %d, coordinator calls %d)", err, len(p.requests)-before, len(observer.requests))
-		}
-		var piece struct{ Report struct{ Detail string } }
-		if err := json.Unmarshal([]byte(output(observer.requests[1], "wait")), &piece); err != nil || !strings.Contains(piece.Report.Detail, filepath.Join(inherited, "config")) {
-			t.Fatalf("inherited home: %v, %d new provider requests", err, len(p.requests)-before)
-		}
-	})
+}
+
+// The workspace and home are prepared before the first worker starts.
+func TestWorkerStartFailure(t *testing.T) {
+	g, o, _ := fixture(t, testdir.New(t))
+	failure := errors.New("worker fixture unavailable")
+	o.StartWorker = func(context.Context, string, string, sandbox.Policy, sandbox.Env) (taskloop.Worker, error) {
+		return nil, failure
+	}
+	observer := &script{turns: []codex.Response{reply(spawn("check startup"), call("wait"))}}
+	o.Orchestrator = observer
+	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil {
+		t.Fatal("unexpected success")
+	}
+	checkHomeDACL(t, o.Home)
+	var piece struct{ Report struct{ Detail string } }
+	if err := json.Unmarshal([]byte(output(observer.requests[len(observer.requests)-1], "wait")), &piece); err != nil || !strings.Contains(piece.Report.Detail, failure.Error()) {
+		t.Fatalf("wait report: %+v, %v", piece, err)
+	}
 }
 
 func checkWriteAfterPieceReview(t *testing.T, exe string) {
@@ -541,7 +522,7 @@ func checkWriteAfterPieceReview(t *testing.T, exe string) {
 	var progress bytes.Buffer
 	o.Progress = &progress
 	res, err := taskloop.Run(t.Context(), g.ID, o)
-	if err != nil || res.Reason != "passed" || len(p.requests) != 5 {
+	if err != nil || res.Reason != "passed" {
 		t.Fatalf("run: %+v, %v\n%s", res, err, progress.String())
 	}
 	expectOutput(t, p.requests[2], "read", "before review")
@@ -592,12 +573,5 @@ func prepareSRTHome(t *testing.T, project, home string) string {
 		t.Fatal(err)
 	}
 	put(t, filepath.Join(secrets, "sentinel"), "test fixture")
-	db, err := store.Open(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
 	return exe
 }

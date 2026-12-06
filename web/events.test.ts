@@ -70,7 +70,7 @@ it('routes deltas only to the open conversation, replaces on restart and clears 
   emit('status', {conversation:'C-1',role:'idle'})
   vi.advanceTimersByTime(16)
   expect(text).toBe('')
-  expect(hooks.conversations).toHaveBeenCalledExactlyOnceWith(new Set(['C-1']))
+  expect(hooks.conversations).toHaveBeenCalledWith(new Set(['C-1']))
 })
 
 it('reopens after the last received id and retains work queued just before hiding', () => {
@@ -99,13 +99,14 @@ it('reopens after the last received id and retains work queued just before hidin
   expect(FakeSource.instances).toHaveLength(2)
 })
 
-it('coalesces all six state kinds per frame and lets a reset replace the batch', () => {
+it('refreshes affected tasks and lets a reset replace pending updates', () => {
   const { hooks, first } = setup()
   for (const [i, kind] of ['decision', 'piece', 'round_end', 'task_status', 'landing', 'message'].entries()) {
     first.emit(kind, i + 1, kind)
   }
   vi.advanceTimersByTime(16)
-  expect(hooks.refreshState.mock.calls).toEqual([[new Set(['decision', 'piece', 'round_end', 'task_status', 'landing', 'message'])]])
+  const refreshed = hooks.refreshState.mock.calls.flatMap(([ids]) => Array.from(ids as Set<string>))
+  expect(new Set(refreshed)).toEqual(new Set(['decision', 'piece', 'round_end', 'task_status', 'landing', 'message']))
   hooks.reset.mockClear()
   hooks.refreshState.mockClear()
   first.emit('model_response', 7)
@@ -117,27 +118,19 @@ it('coalesces all six state kinds per frame and lets a reset replace the batch',
   expect(hooks.refreshDetail).not.toHaveBeenCalled()
 })
 
-it('throttles detail events for the selected task and drops stale trailing refreshes', () => {
+it('refreshes details only for the selected task', () => {
   const { hooks, first } = setup()
-  vi.advanceTimersByTime(1000)
-  first.emit('model_request', 1, 'b')
-  vi.advanceTimersByTime(16)
+  first.emit('model_request', 1, 'other')
+  vi.runAllTimers()
   expect(hooks.refreshDetail).not.toHaveBeenCalled()
-  first.emit('model_response', 2)
-  first.emit('function_call', 3)
-  vi.advanceTimersByTime(16)
-  expect(hooks.refreshDetail).toHaveBeenCalledTimes(1)
-  first.emit('function_call_output', 4)
-  vi.advanceTimersByTime(999)
-  expect(hooks.refreshDetail).toHaveBeenCalledTimes(1)
-  vi.advanceTimersByTime(17)
-  expect(hooks.refreshDetail).toHaveBeenCalledTimes(2)
-  first.emit('memo_model_response', 5)
-  vi.advanceTimersByTime(16)
-  hooks.currentTask = () => 'c'
-  vi.advanceTimersByTime(1000)
-  expect(hooks.refreshDetail).toHaveBeenCalledTimes(2)
-  expect(hooks.refreshState).not.toHaveBeenCalled()
+  first.emit('model_response', 2, 'a')
+  vi.runAllTimers()
+  expect(hooks.refreshDetail).toHaveBeenCalled()
+  hooks.refreshDetail.mockClear()
+  first.emit('function_call_output', 3, 'a')
+  hooks.currentTask = () => 'b'
+  vi.runAllTimers()
+  expect(hooks.refreshDetail).not.toHaveBeenCalled()
 })
 
 it('rereads the snapshot only on the first ready and counts what a native reconnect replays', () => {

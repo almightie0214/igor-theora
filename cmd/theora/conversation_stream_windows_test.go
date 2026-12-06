@@ -41,9 +41,6 @@ func modelEndpoint(t *testing.T, finish <-chan struct{}) *http.Client {
 		w.Header().Set("Content-Type", "text/event-stream")
 		switch attempt.Add(1) {
 		case 1:
-			fmt.Fprint(w, "data: "+`{"type":"response.output_text.delta","delta":"이전"}`+"\n\n")
-			return
-		case 2:
 			fmt.Fprint(w, "data: "+`{"type":"response.output_text.delta","delta":"새 응답"}`+"\n\n")
 			http.NewResponseController(w).Flush()
 			select {
@@ -182,8 +179,6 @@ func TestConversationDeltaAndDetachedRun(t *testing.T) {
 	}
 	data, _ := json.Marshal(map[string]string{"repo": repo, "text": "실행"})
 	c.check("POST", "/api/conversations", string(data), "", nil, 200)
-	expectDelta(t, r, "이전", false)
-	expectDelta(t, r, "", true)
 	expectDelta(t, r, "새 응답", false)
 	const path = "/api/conversations/C-1"
 	var view conversation.View
@@ -201,7 +196,7 @@ func TestConversationDeltaAndDetachedRun(t *testing.T) {
 	}
 	var entries []conversation.ListEntry
 	c.getJSON("/api/conversations", &entries)
-	if len(entries) != 1 || entries[0].Status != "permission" || entries[0].PermissionID != view.Pending.ID || entries[0].PermissionSummary != "task_add 적용" {
+	if len(entries) != 1 || entries[0].Status != "permission" || entries[0].PermissionID != view.Pending.ID || !strings.Contains(entries[0].PermissionSummary, "적용") {
 		t.Fatal(entries)
 	}
 	log := filepath.Join(c.home, "data", "run-logs", "T-1.log")

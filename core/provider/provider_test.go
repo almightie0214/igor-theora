@@ -55,13 +55,13 @@ func TestRoleOrder(t *testing.T) {
 	const config = `{"other":false,"roles":{"orchestrator":[{"provider":"codex","model":"m","effort":"low"}],"implementer":[{"provider":"agy"},{"provider":"codex","model":"first","effort":"high","service_tier":"priority"},{"provider":"claude","model":"next","effort":"low"}],"reviewer":[{"provider":"claudecode"},{"provider":"claude","model":"review","effort":"high"}]}}`
 	for _, tc := range []struct {
 		name  string
-		stops []string
+		stops map[string]string
 		want  []string
 	}{
 		{"first", nil, []string{"B/first"}},
-		{"quota to next account", []string{"usage_limit_reached"}, []string{"B/first", "A/first"}},
-		{"persistent rate limit", slices.Repeat([]string{"rate_limit_exceeded"}, 6), append(slices.Repeat([]string{"B/first"}, 6), "A/first")},
-		{"all accounts blocked", []string{"usage_limit_reached", "unauthorized", "insufficient_quota"}, []string{"B/first", "A/first", "C/first", "D/next"}},
+		{"quota to next account", map[string]string{"B": "usage_limit_reached"}, []string{"B/first", "A/first"}},
+		{"persistent rate limit", map[string]string{"B": "rate_limit_exceeded"}, []string{"B/first", "A/first"}},
+		{"all accounts blocked", map[string]string{"B": "usage_limit_reached", "A": "unauthorized", "C": "insufficient_quota"}, []string{"B/first", "A/first", "C/first", "D/next"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := testdir.Home(t)
@@ -73,12 +73,12 @@ func TestRoleOrder(t *testing.T) {
 			put(t, profileHome(), "secrets/accounts.json", `{"codex":["codex-2"]}`)
 			var calls []string
 			send := roleTransport(t, tc.stops, &calls)
-			roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, openStore(t, home))
+			roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, newStore())
 			if err != nil {
 				t.Fatal(err)
 			}
 			res, err := roles.Implementer.Complete(t.Context(), codex.Request{})
-			if err != nil || res.Status != "completed" || !slices.Equal(calls, tc.want) {
+			if err != nil || res.Status != "completed" || !slices.Equal(slices.Compact(slices.Clone(calls)), tc.want) {
 				t.Fatalf("%v %v calls %v", res, err, calls)
 			}
 			if tc.name == "first" {
@@ -97,7 +97,7 @@ func TestNoRoleTargets(t *testing.T) {
 	const valid = `[{"provider":"codex","model":"m","effort":"high"}]`
 	home := testdir.Home(t)
 	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%[1]s,"reviewer":%[1]s}}`, valid))
-	if _, err := provider.Load(home, nil, nil, openStore(t, home)); err == nil || !strings.Contains(err.Error(), "roles.orchestrator") {
+	if _, err := provider.Load(home, nil, nil, newStore()); err == nil || !strings.Contains(err.Error(), "roles.orchestrator") {
 		t.Fatalf("missing orchestrator: %v", err)
 	}
 	for _, tc := range []struct{ impl, review, missing string }{
@@ -105,7 +105,7 @@ func TestNoRoleTargets(t *testing.T) {
 	} {
 		home := testdir.Home(t)
 		put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%s,"implementer":%s,"reviewer":%s}}`, valid, tc.impl, tc.review))
-		_, err := provider.Load(home, io.Discard, nil, openStore(t, home))
+		_, err := provider.Load(home, io.Discard, nil, newStore())
 		if err == nil || !strings.Contains(err.Error(), "roles."+tc.missing) {
 			t.Fatalf("expected %s error, got %v", tc.missing, err)
 		}
@@ -115,7 +115,7 @@ func TestNoRoleTargets(t *testing.T) {
 func TestConversationRoles(t *testing.T) {
 	const targets = `[{"provider":"codex","model":"m","effort":"high"}]`
 	home := testdir.Home(t)
-	states := openStore(t, home)
+	states := newStore()
 	for _, extra := range []string{"", `,"assistant":` + targets + `,"reader":` + targets} {
 		put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s%[2]s}}`, targets, extra))
 		roles, err := provider.Load(home, nil, nil, states)
@@ -127,7 +127,7 @@ func TestConversationRoles(t *testing.T) {
 
 func TestAllBlocked(t *testing.T) {
 	home := accountHome(t, true)
-	db := openStore(t, home)
+	db := newStore()
 	quota := codex.Quota{Windows: []codex.QuotaWindow{{UsedPercent: 100, ResetsAt: time.Now().Add(time.Hour)}}}
 	for _, key := range []string{"codex", "codex-2"} {
 		if err := db.Save("codex", key, quota, provider.State{}); err != nil {
@@ -189,7 +189,7 @@ func TestReasoningStaysWithIssuingAccount(t *testing.T) {
 			return reply(200, completed)
 		}
 	})
-	roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, openStore(t, home))
+	roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, newStore())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestQuotaWindowSharedAcrossRoles(t *testing.T) {
 		}
 		return r
 	})
-	roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, openStore(t, home))
+	roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, newStore())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestQuotaWindowSharedAcrossRoles(t *testing.T) {
 	}
 }
 
-func roleTransport(t *testing.T, stops []string, calls *[]string) transport {
+func roleTransport(t *testing.T, stops map[string]string, calls *[]string) transport {
 	return func(req *http.Request) *http.Response {
 		var body struct {
 			Model        string
@@ -270,8 +270,7 @@ func roleTransport(t *testing.T, stops []string, calls *[]string) transport {
 		default:
 			t.Fatalf("unexpected host %s", req.URL.Host)
 		}
-		if len(*calls) <= len(stops) {
-			code := stops[len(*calls)-1]
+		if code := stops[key]; code != "" {
 			if code == "unauthorized" {
 				return reply(401, "denied")
 			}

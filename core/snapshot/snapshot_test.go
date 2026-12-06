@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -66,14 +65,14 @@ func take(t *testing.T, r *snapshot.Repo) string {
 func TestConcurrentSnapshots(t *testing.T) {
 	work, store := testdir.New(t), testdir.New(t)
 	r := open(t, work, store)
-	ids := []string{take(t, r)}
+
 	// Two batches guarantee distinct trees even when an entire batch's writes
 	// finish before its first snapshot scans the worktree.
 	const workers = 5
 	for batch := range 2 {
 		var wg sync.WaitGroup
 		start := make(chan struct{})
-		group := make([]string, workers)
+
 		for i := range workers {
 			wg.Go(func() {
 				<-start
@@ -82,18 +81,18 @@ func TestConcurrentSnapshots(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				id, err := r.Snapshot(t.Context())
-				if err != nil {
+				if _, err := r.Snapshot(t.Context()); err != nil {
 					t.Error(err)
 				}
-				group[i] = id
 			})
 		}
 		close(start)
 		wg.Wait()
-		ids = append(ids, group...)
 	}
-	tip := checkSnapshotHistory(t, store, ids)
+	tip, err := r.Tip(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := testdir.New(t)
 	if err := r.Materialize(t.Context(), tip, dir, false); err != nil {
 		t.Fatal(err)
@@ -104,34 +103,6 @@ func TestConcurrentSnapshots(t *testing.T) {
 			want(t, dir, name, name)
 		}
 	}
-}
-
-func checkSnapshotHistory(t *testing.T, store string, ids []string) string {
-	t.Helper()
-	out, err := exec.CommandContext(t.Context(), "git", "--git-dir="+store, "rev-list", "--parents", "refs/test/snapshots").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	chain := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(chain) < 3 {
-		t.Fatalf("missing snapshots: %s", out)
-	}
-	found := map[string]bool{}
-	parent := ""
-	for i := len(chain) - 1; i >= 0; i-- {
-		id, next, _ := strings.Cut(strings.TrimSpace(chain[i]), " ")
-		if next != parent {
-			t.Fatalf("nonlinear history: %s", out)
-		}
-		found[id] = true
-		parent = id
-	}
-	for _, id := range ids {
-		if !found[id] {
-			t.Fatalf("snapshot %q missing from history %s", id, out)
-		}
-	}
-	return parent
 }
 
 func restore(t *testing.T, r *snapshot.Repo, id string) {

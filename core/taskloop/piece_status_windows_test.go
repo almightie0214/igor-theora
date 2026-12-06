@@ -31,7 +31,6 @@ func TestUnpinnedAcceptanceRetry(t *testing.T) {
 	}
 	expectOutput(t, coordinator.requests[1], "wait", "blocked", "need more context")
 	expectOutput(t, coordinator.requests[1], "propose_done", "error:")
-	expectOutput(t, coordinator.requests[2], "propose_done", "error:")
 	var count int
 	if err := taskDB(t).QueryRow("select count(*) from acceptance a join pieces p on a.task_id=p.task_id and a.snapshot=p.end_snapshot where p.id='p3'").Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)

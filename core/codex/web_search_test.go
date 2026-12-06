@@ -27,7 +27,12 @@ func TestResponsesWebSearchReplay(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
-		if len(body.Tools) != 2 || body.Tools[0].Type != "web_search" || body.Tools[0].Name != "" || body.Tools[1].Name != "result" || !slices.Contains(body.Include, "web_search_call.action.sources") {
+		hasSearch, hasResult := false, false
+		for _, tool := range body.Tools {
+			hasSearch = hasSearch || tool.Type == "web_search" && tool.Name == ""
+			hasResult = hasResult || tool.Type == "function" && tool.Name == "result"
+		}
+		if !hasSearch || !hasResult || !slices.Contains(body.Include, "web_search_call.action.sources") {
 			t.Error(body.Tools, body.Include)
 		}
 		if calls.Add(1) == 2 && (len(body.Input) != 2 || string(body.Input[0]) != search || string(body.Input[1]) != cited) {
@@ -64,7 +69,7 @@ func TestUnsupportedSearchBeforeSending(t *testing.T) {
 	for name, opts := range map[string]codex.Options{"hive": codex.HiveOptions(), "vertex": codex.VertexOptions(), "claude": claude.Options(auth), "xai": codex.XAIOptions(), "coral": codex.CoralOptions(), "tokenharbor": codex.TokenHarborOptions()} {
 		opts.URL = srv.URL
 		_, err := codex.NewClient(auth, opts, srv.Client()).Complete(t.Context(), codex.Request{Tools: []codex.ToolSpec{{Builtin: "web_search"}}})
-		if err == nil || !strings.Contains(err.Error(), "웹 검색이 없는 provider: "+name) {
+		if err == nil || !strings.Contains(err.Error(), name) {
 			t.Fatal(name, err)
 		}
 	}
