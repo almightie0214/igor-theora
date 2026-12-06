@@ -369,6 +369,44 @@ func TestWorkspaceParentUnavailable(t *testing.T) {
 	}
 }
 
+func TestTaskSRTCleanupFailure(t *testing.T) {
+	for _, name := range []string{"decision saved", "decision failed"} {
+		t.Run(name, func(t *testing.T) {
+			root := testdir.New(t)
+			g, o, p := fixture(t, root)
+			put(t, filepath.Join(root, "srt.cmd"), "")
+			t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
+			p.turns = []codex.Response{reply(write("result", "ready"), report("done", "ready")), reply(report("done", "pass"))}
+			db := taskDB(t)
+			if name == "decision failed" {
+				_, err := db.Exec(`CREATE TRIGGER refuse_cleanup BEFORE INSERT ON decisions WHEN NEW.situation='srt 기록 정리'
+					BEGIN SELECT RAISE(FAIL, 'cleanup decision unavailable'); END`)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			var progress bytes.Buffer
+			o.Progress = &progress
+			res, err := taskloop.Run(t.Context(), g.ID, o)
+			if err != nil || res.Reason != "passed" || res.Commit == "" || !strings.Contains(progress.String(), "srt-win.exe") {
+				t.Fatalf("cleanup: %+v, %v\n%s", res, err, progress.String())
+			}
+			checkWorkspaceRemoved(t, progress.String(), o.Home)
+			if name == "decision failed" {
+				if !strings.Contains(res.CleanupError, "cleanup decision unavailable") || !strings.Contains(res.CleanupError, "srt-win.exe") {
+					t.Fatal("missing cleanup errors:", res.CleanupError)
+				}
+				return
+			}
+			var reason string
+			err = db.QueryRow("SELECT reason FROM decisions WHERE task_id=? AND kind='decision' AND actor='harness' AND situation='srt 기록 정리'", g.ID).Scan(&reason)
+			if err != nil || res.CleanupError != "" || !strings.Contains(reason, "srt-win.exe") || !strings.Contains(progress.String(), reason) {
+				t.Fatalf("cleanup decision: %q, %v, cleanup_error=%q", reason, err, res.CleanupError)
+			}
+		})
+	}
+}
+
 func TestLoadTask(t *testing.T) {
 	dir := testdir.New(t)
 	path := filepath.Join(dir, "task.json")
@@ -436,6 +474,9 @@ func TestTaskWithSRT(t *testing.T) {
 	}
 	dir := checkWorkspaceRemoved(t, progress.String(), o.Home)
 	t.Logf("removed workspace %s", dir)
+	if roots := testdir.KeptRoots(t, dir); len(roots) != 0 {
+		t.Fatalf("Task left kept roots: %v", roots)
+	}
 	requireMCPFailure(t, progress.String(), "missing-mcp-fixture.exe")
 	checkMCPStderr(t, progress.String())
 	if toolSpec(p.requests[1], "mcp__local__echo") != "" {
@@ -449,6 +490,7 @@ func TestTaskWithSRT(t *testing.T) {
 		strings.Contains(git(t, g.Repo, "ls-tree", "--name-only", res.Commit), "check-output") {
 		t.Fatal("missing cache, reviewer shell output, or worker result")
 	}
+	t.Run("write after piece review", func(t *testing.T) { checkWriteAfterPieceReview(t, o.WorkerExe) })
 	t.Run("inherited home", func(t *testing.T) {
 		inherited := testdir.New(t)
 		for _, name := range []string{"config", "data", "projects"} {
@@ -475,6 +517,36 @@ func TestTaskWithSRT(t *testing.T) {
 			t.Fatalf("inherited home: %v, %d new provider requests", err, len(p.requests)-before)
 		}
 	})
+}
+
+func checkWriteAfterPieceReview(t *testing.T, exe string) {
+	t.Helper()
+	g, o, p := fixture(t, testdir.New(t))
+	o.WorkerExe, o.StartWorker = exe, nil
+	if err := fileio.EnsurePrivateDirectory(filepath.Join(os.Getenv("USERPROFILE"), ".theora")); err != nil {
+		t.Fatal(err)
+	}
+	o.Orchestrator = &script{turns: []codex.Response{
+		reply(spawn("first write"), call("wait"), call("review", "piece", "p1", "focus", "read result")),
+		reply(spawn("write after review"), call("wait"), propose()),
+	}}
+	p.turns = []codex.Response{
+		reply(write("result.txt", "before review"), report("done", "written")),
+		reply(tool("read", map[string]string{"path": "result.txt"})),
+		reply(report("done", "read result")),
+		reply(write("result.txt", "after review"), report("done", "updated")),
+		reply(report("done", "accepted")),
+	}
+	var progress bytes.Buffer
+	o.Progress = &progress
+	res, err := taskloop.Run(t.Context(), g.ID, o)
+	if err != nil || res.Reason != "passed" || len(p.requests) != 5 {
+		t.Fatalf("run: %+v, %v\n%s", res, err, progress.String())
+	}
+	expectOutput(t, p.requests[2], "read", "before review")
+	if got := git(t, g.Repo, "show", res.Commit+":result.txt"); got != "after review" {
+		t.Fatalf("write after piece review: %q", got)
+	}
 }
 
 func checkHomeDACL(t *testing.T, home string) {

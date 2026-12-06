@@ -2,6 +2,7 @@ package sandbox_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 func TestSRT(t *testing.T) {
@@ -34,6 +36,8 @@ func TestSRT(t *testing.T) {
 		return w
 	}
 
+	t.Run("forget under", func(t *testing.T) { checkForgetUnder(t, exe, work, env) })
+	t.Run("overlapping grants", func(t *testing.T) { checkOverlappingGrants(t, exe, work, policy, env) })
 	t.Run("resident", func(t *testing.T) {
 		began := time.Now()
 		w := start(t)
@@ -107,6 +111,52 @@ func TestSRT(t *testing.T) {
 			}
 		}
 	})
+}
+
+func checkOverlappingGrants(t *testing.T, exe, work string, policy sandbox.Policy, env sandbox.Env) {
+	t.Helper()
+	for _, path := range []string{work, filepath.Join(work, "nested"), filepath.Dir(work)} {
+		policy.ReadOnly = []string{path}
+		w, err := sandbox.Start(t.Context(), exe, work, policy, env)
+		if w != nil {
+			w.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "overlaps AllowWrite") {
+			t.Fatalf("ReadOnly %s: %v", path, err)
+		}
+	}
+}
+
+func checkForgetUnder(t *testing.T, exe, work string, env sandbox.Env) {
+	t.Helper()
+	parent := filepath.Dir(work)
+	env.Cache = parent + "-other"
+	if err := os.Mkdir(env.Cache, 0700); err != nil {
+		t.Fatal(err)
+	}
+	w, err := sandbox.Start(t.Context(), exe, work, sandbox.Policy{AllowWrite: []string{work, env.State, env.Cache}}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{work, env.State, env.Cache} {
+		if got := testdir.KeptRoots(t, path); len(got) != 1 || !strings.EqualFold(got[0], path) {
+			t.Fatalf("expected kept root %s, got %v", path, got)
+		}
+	}
+	if err := sandbox.ForgetUnder(t.Context(), filepath.ToSlash(strings.ToUpper(parent)), env.State); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{parent, env.State} {
+		if got := testdir.KeptRoots(t, path); len(got) != 0 {
+			t.Errorf("remaining kept roots: %v", got)
+		}
+	}
+	if got := testdir.KeptRoots(t, env.Cache); len(got) != 1 || !strings.EqualFold(got[0], env.Cache) {
+		t.Errorf("sibling kept root %s: %v", env.Cache, got)
+	}
 }
 
 func checkResident(t *testing.T, w *sandbox.Worker, repo, base, work, secret, state string) {
@@ -449,6 +499,9 @@ func srtFixture(t *testing.T) (repo, base, work, secret, exe string, env sandbox
 	}
 	t.Cleanup(func() {
 		if err := os.RemoveAll(base); err != nil {
+			t.Error(err)
+		}
+		if err := sandbox.ForgetUnder(context.Background(), base); err != nil {
 			t.Error(err)
 		}
 	})

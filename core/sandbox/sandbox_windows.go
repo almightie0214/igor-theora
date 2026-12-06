@@ -21,6 +21,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Policy grants reads on ReadOnly paths. Keep them disjoint from AllowWrite roots.
 type Policy struct {
 	AllowWrite, ReadOnly, DenyRead []string
 	Private                        []string // Required unreadable paths, probed only by the worker.
@@ -90,11 +91,11 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 		return nil, err
 	}
 
-	shim, err := exec.LookPath("srt.cmd")
+	runtimeDir, err := srtRuntimeDir()
 	if err != nil {
 		return nil, err
 	}
-	index := filepath.Join(filepath.Dir(shim), "node_modules", "@anthropic-ai", "sandbox-runtime", "dist", "index.js")
+	index := filepath.Join(runtimeDir, "dist", "index.js")
 	return startWithPorts(ctx, func(low, high int) (*Worker, error) {
 		return start(ctx, executable, dir, policy, env, index, secrets, low, high)
 	})
@@ -110,7 +111,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 	settings, err := json.Marshal(map[string]any{
 		"filesystem": map[string][]string{
 			"allowWrite": append([]string{}, policy.AllowWrite...), "denyRead": append([]string{}, policy.DenyRead...),
-			"allowRead": append([]string{executable}, policy.ReadOnly...), "denyWrite": append([]string{}, policy.ReadOnly...),
+			"allowRead": append([]string{executable}, policy.ReadOnly...), "denyWrite": {},
 		},
 		// Loopback is open so that stdio MCP servers and test servers can use
 		// local sockets; srt-win must be installed with --allow-loopback to match.

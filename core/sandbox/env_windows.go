@@ -26,6 +26,26 @@ func resolved(path string) (string, error) {
 }
 
 func (env Env) validate(p Policy) error {
+	var writable []string
+	for _, root := range p.AllowWrite {
+		path, err := resolved(root)
+		if err != nil {
+			return err
+		}
+		writable = append(writable, normalizedRoot(path))
+	}
+	for _, root := range p.ReadOnly {
+		path, err := resolved(root)
+		if err != nil {
+			return err
+		}
+		path = normalizedRoot(path)
+		for _, base := range writable {
+			if underRoot(path, base) || underRoot(base, path) {
+				return fmt.Errorf("ReadOnly path %q overlaps AllowWrite root %q", root, base)
+			}
+		}
+	}
 	for _, dir := range []string{env.State, env.Cache} {
 		if !filepath.IsAbs(dir) {
 			return fmt.Errorf("state and cache must be absolute: %q", dir)
@@ -34,14 +54,8 @@ func (env Env) validate(p Policy) error {
 		if err != nil {
 			return err
 		}
-		allowed := slices.ContainsFunc(p.AllowWrite, func(root string) bool {
-			base, err := resolved(root)
-			if err != nil {
-				return false
-			}
-			rel, err := filepath.Rel(base, path)
-			return err == nil && filepath.IsLocal(rel)
-		})
+		path = normalizedRoot(path)
+		allowed := slices.ContainsFunc(writable, func(base string) bool { return underRoot(path, base) })
 		if !allowed {
 			return fmt.Errorf("state or cache outside AllowWrite: %s", dir)
 		}

@@ -171,7 +171,8 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 			result.Reason = stopReason(context.Background(), r.workerFailure)
 		}
 		result.Round = r.round
-		if e := errors.Join(r.oldCleanup, os.RemoveAll(workspace)); e != nil {
+		grantsErr := r.forgetWorkspaceGrants(context.WithoutCancel(ctx), workspace)
+		if e := errors.Join(grantsErr, r.oldCleanup, os.RemoveAll(workspace)); e != nil {
 			result.CleanupError = e.Error()
 			fmt.Fprintln(r.opts.Progress, result.CleanupError)
 		}
@@ -201,6 +202,21 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	}
 	result.Landing = r.landing
 	return result, errors.Join(err, r.landingErr)
+}
+
+func (r *run) forgetWorkspaceGrants(ctx context.Context, workspace string) error {
+	dirs := []string{workspace}
+	if r.previous != nil {
+		dirs = append(dirs, filepath.Join(r.opts.Home, "theora-work", r.previous.Workspace))
+	}
+	if err := sandbox.ForgetUnder(ctx, dirs...); err != nil {
+		d := r.newDecision("decision", "harness", "srt 기록 정리", "srt 기록 정리 실패", err.Error())
+		r.notifyDecision(d)
+		if recordErr := r.opts.Store.Decision(r.task.ID, store.Decision(d)); recordErr != nil {
+			return errors.Join(err, recordErr)
+		}
+	}
+	return nil
 }
 
 // Keep worker failures through shutdown, even if the parent canceled first.
