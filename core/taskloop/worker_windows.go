@@ -38,5 +38,30 @@ func (r *run) workerWithDeny(ctx context.Context, dir, cache string, readOnly bo
 	policy.DenyRead = append([]string{secrets}, r.task.DenyRead...)
 	policy.DenyRead = append(policy.DenyRead, deny...)
 	policy.Private = r.private
-	return r.opts.StartWorker(ctx, r.opts.WorkerExe, dir, policy, sandbox.Env{State: state, Cache: cache})
+	w, err := r.opts.StartWorker(ctx, r.opts.WorkerExe, dir, policy, sandbox.Env{State: state, Cache: cache})
+	if err != nil {
+		return nil, err
+	}
+	return commandWorker{Worker: w, run: r}, nil
+}
+
+type commandWorker struct {
+	Worker
+	run *run
+}
+
+func (w commandWorker) record(line string) {
+	w.run.commandsMu.Lock()
+	defer w.run.commandsMu.Unlock()
+	w.run.commands = append(w.run.commands, line)
+}
+
+func (w commandWorker) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, error) {
+	w.record(c.Line)
+	return w.Worker.Run(ctx, c)
+}
+
+func (w commandWorker) Background(c sandbox.Command) (uint64, error) {
+	w.record(c.Line)
+	return w.Worker.Background(c)
 }

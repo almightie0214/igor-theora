@@ -44,6 +44,17 @@ type Result struct {
 	store.Landing
 }
 
+type progressWriter struct {
+	w  io.Writer
+	mu sync.Mutex
+}
+
+func (p *progressWriter) Write(data []byte) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.w.Write(data)
+}
+
 type run struct {
 	mcp                            map[string]config.MCPServer // replaced, never mutated: sessions keep the map they started with
 	mcpDropped                     map[string]bool
@@ -69,6 +80,8 @@ type run struct {
 	cancel                         context.CancelFunc
 	workerFailure                  error
 	workers                        sync.WaitGroup
+	commandsMu                     sync.Mutex
+	commands                       []string
 	mu                             sync.Mutex // Protects piece state, pending events and handoff facts.
 	pieces                         []*piece
 	pending                        []pieceEvent
@@ -123,11 +136,13 @@ func Run(ctx context.Context, id string, opts Options) (result Result, err error
 	if previous.Status == "waiting" {
 		previous = nil
 	}
-	if err := opts.configure(); err != nil {
-		return result, err
-	}
 	if opts.Progress == nil {
 		opts.Progress = io.Discard
+	} else {
+		opts.Progress = &progressWriter{w: opts.Progress}
+	}
+	if err := opts.configure(); err != nil {
+		return result, err
 	}
 	r, err := newRun(task, opts, previous)
 	if err != nil {
@@ -163,9 +178,11 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	workspace := filepath.Dir(r.work)
 	fmt.Fprintf(r.opts.Progress, "workspace %s\n", workspace)
 	r.ctx, r.cancel = context.WithCancel(ctx)
+	stopDefender := func() {}
 	defer func() {
 		r.cancel()
 		r.workers.Wait()
+		stopDefender()
 		if r.workerFailure != nil {
 			err = errors.Join(err, r.workerFailure)
 			result.Reason = stopReason(context.Background(), r.workerFailure)
@@ -189,6 +206,7 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	if err = r.startRounds(); err != nil {
 		return result, err
 	}
+	stopDefender = r.watchDefender(workspace)
 	result.Reason, err = r.drive()
 	if result.Reason == "no_progress" {
 		r.mu.Lock()

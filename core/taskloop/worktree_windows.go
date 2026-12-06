@@ -187,7 +187,7 @@ func (r *run) reapply(ctx context.Context, dir, old string, b folderBackup, dirt
 	plan := localUpdate{Dir: dir, Base: old, Commit: r.landing.Commit, Before: b.raw, Index: b.index, Excludes: b.excludes}
 	work := old
 	target := r.landing.Commit
-	action := "실제 폴더 갱신"
+	action := "갱신"
 	plan.NewIndex, err = r.git.value(ctx, dir, "rev-parse", target+"^{tree}")
 	if err != nil {
 		return false, "", err
