@@ -2,35 +2,53 @@ package sandbox
 
 import (
 	"bytes"
+	"cmp"
+	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"unicode/utf8"
 )
 
-// Match the model's 8 KiB excerpt budget, including the truncation marker.
-const (
-	shellOutputLimit = 8 << 10
-	truncationMarker = "\n[... truncated ...]\n"
-	headEnd          = (shellOutputLimit - len(truncationMarker)) / 2
-	tailStart        = headEnd + len(truncationMarker)
-)
+// Match the model's excerpt budget, including the marker and any hint.
+const shellOutputLimit = 8 << 10
 
 type shellOutput struct {
-	mu        sync.Mutex
-	total     uint64
-	data      []byte
-	truncated bool
+	mu         sync.Mutex
+	state      string
+	stem       string
+	outputFile string
+	number     uint64
+	file       *os.File
+	window     outputWindow
+}
+
+type outputWindow struct {
+	size uint64
+	data []byte // contiguous until overflow, then the first and last 4 KiB
+	path string
+	err  error
 }
 
 func (b *shellOutput) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	w := &b.window
 	n := len(p)
-	b.total += uint64(n)
-	fill := min(n, shellOutputLimit-len(b.data))
-	b.data = append(b.data, p[:fill]...)
+	w.size += uint64(n)
+	if w.size > shellOutputLimit && b.outputFile == "" && w.err == nil {
+		if b.file == nil {
+			w.err = b.startFile()
+		}
+		if w.err == nil {
+			_, w.err = b.file.Write(p)
+		}
+	}
+
+	fill := min(n, shellOutputLimit-len(w.data))
+	w.data = append(w.data, p[:fill]...)
 	if fill < n {
-		b.truncated = true
-		tail := b.data[tailStart:]
+		tail := w.data[shellOutputLimit/2:]
 		fresh := p[max(fill, n-len(tail)):]
 		kept := copy(tail, tail[len(fresh):])
 		copy(tail[kept:], fresh)
@@ -38,33 +56,93 @@ func (b *shellOutput) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-func (b *shellOutput) count() uint64 { b.mu.Lock(); defer b.mu.Unlock(); return b.total }
+func (b *shellOutput) startFile() error {
+	root, err := os.OpenRoot(b.state)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := root.MkdirAll("shell-output", 0700); err != nil {
+		return err
+	}
+	name := filepath.Join("shell-output", fmt.Sprintf("%s-%d.log", b.stem, b.number+1))
+	file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	b.file = file
+	b.window.path = filepath.Join(b.state, name)
+	_, err = file.Write(b.window.data)
+	return err
+}
 
-func (b *shellOutput) drain() ([]byte, bool) {
+func (b *shellOutput) count() uint64 { b.mu.Lock(); defer b.mu.Unlock(); return b.window.size }
+
+func (b *shellOutput) closeFile() {
+	if b.file != nil {
+		b.window.err = cmp.Or(b.window.err, b.file.Close())
+		b.file = nil
+	}
+}
+
+func (b *shellOutput) finish() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	defer func() { b.data = nil; b.truncated = false }()
-	if !b.truncated {
-		return b.data, false
+	b.closeFile()
+}
+
+func (b *shellOutput) drain() outputWindow {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closeFile()
+	w := b.window
+	w.path = cmp.Or(b.outputFile, w.path)
+	b.window = outputWindow{}
+	b.number++
+	return w
+}
+
+func (w outputWindow) excerpt(suffix string) ([]byte, bool) {
+	budget := shellOutputLimit - len(suffix)
+	if w.size <= uint64(budget) {
+		return append(w.data, suffix...), false
 	}
-	// Keep UTF-8 characters whole at the two cut points.
-	head, tail := headEnd, tailStart
-	for head > headEnd-utf8.UTFMax+1 && !utf8.RuneStart(b.data[head]) {
+	marker := w.marker()
+	room := budget - len(marker)
+	head := room / 2
+	tail := len(w.data) - (room - head)
+	for end := max(0, head-utf8.UTFMax+1); head > end && !utf8.RuneStart(w.data[head]); {
 		head--
 	}
-	for tail < tailStart+utf8.UTFMax-1 && !utf8.RuneStart(b.data[tail]) {
+	for end := min(len(w.data), tail+utf8.UTFMax-1); tail < end && !utf8.RuneStart(w.data[tail]); {
 		tail++
 	}
-	out := append(b.data[:head], truncationMarker...)
-	return append(out, b.data[tail:]...), true
+	out := make([]byte, 0, shellOutputLimit)
+	out = append(out, w.data[:head]...)
+	out = append(out, marker...)
+	out = append(out, w.data[tail:]...)
+	return append(out, suffix...), true
+}
+
+func (w outputWindow) marker() string {
+	prefix := fmt.Sprintf("\n[... truncated: %d bytes; ", w.size)
+	const end = " ...]\n"
+	if w.err != nil {
+		return prefix + "full output not saved: " + w.err.Error() + end
+	}
+	if w.path == "" {
+		return prefix + "full output not saved: output fit before network hint" + end
+	}
+	return prefix + "full output in " + w.path + end
 }
 
 // prefix copies the retained beginning without consuming a background stream.
 func (b *shellOutput) prefix() []byte {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.truncated {
-		return bytes.Clone(b.data[:headEnd])
+	data := b.window.data
+	if b.window.size > shellOutputLimit {
+		data = data[:shellOutputLimit/2]
 	}
-	return bytes.Clone(b.data)
+	return bytes.Clone(data)
 }

@@ -9,9 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
@@ -39,7 +42,7 @@ func TestSRT(t *testing.T) {
 			}
 		}()
 		t.Logf("srt + worker + secret probe: %s", time.Since(began))
-		checkResident(t, w, repo, base, work, secret)
+		checkResident(t, w, repo, base, work, secret, env.State)
 		checkCommands(t, w, work, env)
 	})
 	t.Run("outside-state", func(t *testing.T) {
@@ -103,7 +106,7 @@ func TestSRT(t *testing.T) {
 	})
 }
 
-func checkResident(t *testing.T, w *sandbox.Worker, repo, base, work, secret string) {
+func checkResident(t *testing.T, w *sandbox.Worker, repo, base, work, secret, state string) {
 	t.Helper()
 	t.Run("files", func(t *testing.T) {
 		checkFiles(t, w, work, base, secret)
@@ -115,25 +118,28 @@ func checkResident(t *testing.T, w *sandbox.Worker, repo, base, work, secret str
 			t.Fatalf("code=%d stdout=%q stderr=%q err=%v", r.Exit, r.Stdout, r.Stderr, err)
 		}
 	})
-	t.Run("bounded shell output", func(t *testing.T) {
-		const limit = 8 << 10
-		r, err := run(t, w, `node -e "const w=require('fs').writeSync; const b=Buffer.alloc(65536,120); for(const fd of [1,2]){w(fd,'head'+fd); for(let i=0;i<512;i++) w(fd,b); w(fd,'tail'+fd)} process.exitCode=37"`, "", nil, 0)
-		if err != nil || !r.Truncated || r.Exit != 37 {
-			t.Fatalf("exit %d: %v", r.Exit, err)
+	t.Run("output save failure", func(t *testing.T) {
+		path := filepath.Join(state, "shell-output")
+		if err := w.WriteFile(path, []byte("occupied")); err != nil {
+			t.Fatal(err)
 		}
-		for i, out := range [][]byte{r.Stdout, r.Stderr} {
-			fd := i + 1
-			if len(out) > limit || !bytes.Contains(out, []byte("truncated")) ||
-				!bytes.HasPrefix(out, []byte(fmt.Sprintf("head%d", fd))) || !bytes.HasSuffix(out, []byte(fmt.Sprintf("tail%d", fd))) {
-				t.Fatalf("stream %d: unexpected excerpt (%d bytes)", fd, len(out))
+		t.Cleanup(func() {
+			if err := os.Remove(path); err != nil {
+				t.Error(err)
 			}
+		})
+		r, err := run(t, w, `node -e "process.stdout.write('x'.repeat(100000)+'finished');process.exitCode=23"`, "", nil, 0)
+		marker := regexp.MustCompile(`\n\[\.\.\. truncated: 100008 bytes; full output not saved: [^\r\n]+ \.\.\.\]\n`).Find(r.Stdout)
+		if err != nil || r.Exit != 23 || !r.Truncated || len(r.Stdout) > 8192 || marker == nil || !bytes.HasSuffix(r.Stdout, []byte("finished")) {
+			t.Fatalf("save failure: exit %d, stdout %q, err %v", r.Exit, r.Stdout, err)
 		}
-		r, err = run(t, w, `node -e "process.stdout.write('x'.repeat(8192));process.stderr.write('y'.repeat(8193))"`, "", nil, 0)
-		if err != nil || r.Exit != 0 || !bytes.Equal(r.Stdout, bytes.Repeat([]byte("x"), limit)) ||
-			len(r.Stderr) > limit || !bytes.Contains(r.Stderr, []byte("truncated")) {
-			t.Fatalf("at limit: exit %d, stdout %d bytes, stderr %d bytes, err %v", r.Exit, len(r.Stdout), len(r.Stderr), err)
-		}
+		t.Log(strings.TrimSpace(string(marker)))
 	})
+	t.Run("bounded shell output", func(t *testing.T) {
+		checkBoundedOutput(t, w, state)
+	})
+	t.Run("background output windows", func(t *testing.T) { checkOutputWindows(t, w, state) })
+	t.Run("command output file", func(t *testing.T) { checkOutputFile(t, w, state) })
 	t.Run("timeout", func(t *testing.T) {
 		name := "late-" + rand.Text()
 		script := fmt.Sprintf("console.log('started');setTimeout(()=>require('fs').writeFileSync('%s','late'),1400)", name)
@@ -158,6 +164,18 @@ func checkResident(t *testing.T, w *sandbox.Worker, repo, base, work, secret str
 			}
 		}
 	})
+	t.Run("bounded network error", func(t *testing.T) {
+		const signal = "SEC_E_NO_CREDENTIALS"
+		r, err := run(t, w, `node -e "process.stderr.write('\u20ac'.repeat(3000)+'SEC_E_NO_CREDENTIALS');process.exitCode=1"`, "", nil, 0)
+		if err != nil || r.Exit != 1 || !r.Truncated || !utf8.Valid(r.Stderr) || !bytes.Contains(r.Stderr, []byte("Schannel")) {
+			t.Fatalf("network hint: exit %d, stderr %q, err %v", r.Exit, r.Stderr, err)
+		}
+		path := savedOutput(t, r.Stderr, 9000+len(signal))
+		want := strings.Repeat("€", 3000) + signal
+		if data, err := w.ReadFile(path, 0); err != nil || string(data) != want {
+			t.Fatalf("raw network error: %d bytes, err %v", len(data), err)
+		}
+	})
 	t.Run("network", func(t *testing.T) {
 		for _, domain := range []string{"registry.npmjs.org"} {
 			client := http.Client{Timeout: 10 * time.Second}
@@ -177,6 +195,144 @@ func checkResident(t *testing.T, w *sandbox.Worker, repo, base, work, secret str
 	t.Run("build", func(t *testing.T) {
 		checkBuild(t, w, repo, work)
 	})
+}
+
+var savedMarker = regexp.MustCompile(`\n\[\.\.\. truncated: (\d+) bytes; full output in ([^\r\n]+) \.\.\.\]\n`)
+
+func savedOutput(t *testing.T, out []byte, size int) string {
+	t.Helper()
+	m := savedMarker.FindSubmatch(out)
+	if len(out) > 8192 || m == nil || string(m[1]) != strconv.Itoa(size) || !filepath.IsAbs(string(m[2])) {
+		t.Fatalf("expected marker for %d raw bytes, got %d bytes: %q", size, len(out), out)
+	}
+	t.Log(strings.TrimSpace(string(m[0])))
+	return string(m[2])
+}
+
+func checkBoundedOutput(t *testing.T, w *sandbox.Worker, state string) {
+	const size = 4 + 512*65536 + 5
+	// Put the fd in the first payload byte. Short lines also let findstr select just the tail.
+	cmd := `node -e "const w=require('fs').writeSync; const b=Buffer.from(('x'.repeat(1023)+'\n').repeat(64)); for(const fd of [1,2]){w(fd,'head');b[0]=48+fd;for(let i=0;i<512;i++) w(fd,b);w(fd,'tail'+fd)} process.exitCode=37"`
+	r, err := run(t, w, cmd, "", nil, 0)
+	if err != nil || !r.Truncated || r.Exit != 37 {
+		t.Fatalf("exit %d: %v", r.Exit, err)
+	}
+	dir := filepath.Join(state, "shell-output")
+	for i, out := range [][]byte{r.Stdout, r.Stderr} {
+		fd := strconv.Itoa(i + 1)
+		tail := "tail" + fd
+		path := savedOutput(t, out, size)
+		stream := []string{"stdout", "stderr"}[i]
+		if filepath.Dir(path) != dir || !strings.HasSuffix(path, "-"+stream+"-1.log") ||
+			!bytes.HasPrefix(out, []byte("head"+fd)) || !bytes.HasSuffix(out, []byte(tail)) {
+			t.Fatalf("stream %s: unexpected excerpt or path %s", fd, path)
+		}
+		checkRawFile(t, w, path, fd)
+	}
+	checkOutputLimit(t, w)
+}
+
+func checkRawFile(t *testing.T, w *sandbox.Worker, path, fd string) {
+	t.Helper()
+	tail := "tail" + fd
+	block := []byte(strings.Repeat(strings.Repeat("x", 1023)+"\n", 64))
+	block[0] = fd[0]
+	data, err := w.ReadFile(path, 0)
+	if err != nil || len(data) != 4+512*len(block)+len(tail) || string(data[:4]) != "head" || !bytes.HasSuffix(data, []byte(tail)) {
+		t.Fatalf("read %s: %d bytes, err %v", path, len(data), err)
+	}
+	for i := range 512 {
+		start := 4 + i*len(block)
+		if !bytes.Equal(data[start:start+len(block)], block) {
+			t.Fatalf("block %d of %s differs", i, path)
+		}
+	}
+	match, err := run(t, w, fmt.Sprintf(`findstr /c:%s "%s"`, tail, path), "", nil, 0)
+	if err != nil || match.Exit != 0 || strings.TrimSpace(string(match.Stdout)) != tail {
+		t.Fatalf("findstr %s: exit %d, err %v", path, match.Exit, err)
+	}
+}
+
+func checkOutputLimit(t *testing.T, w *sandbox.Worker) {
+	r, err := run(t, w, `node -e "process.stdout.write('x'.repeat(8192));process.stderr.write('y'.repeat(8193))"`, "", nil, 0)
+	if err != nil || r.Exit != 0 || !r.Truncated || !bytes.Equal(r.Stdout, bytes.Repeat([]byte("x"), 8192)) {
+		t.Fatalf("at limit: exit %d, stdout %d bytes, err %v", r.Exit, len(r.Stdout), err)
+	}
+	path := savedOutput(t, r.Stderr, 8193)
+	if data, err := w.ReadFile(path, 0); err != nil || !bytes.Equal(data, bytes.Repeat([]byte("y"), 8193)) {
+		t.Fatalf("stderr at limit: %d bytes, err %v", len(data), err)
+	}
+	if _, err := os.Stat(strings.TrimSuffix(path, "-stderr-1.log") + "-stdout-1.log"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stdout at limit: %v", err)
+	}
+}
+
+func checkOutputWindows(t *testing.T, w *sandbox.Worker, state string) {
+	const cmd = `node -e "const fs=require('fs');fs.writeSync(1,'a'.repeat(9000));const timer=setInterval(()=>{if(fs.existsSync('next-window')){clearInterval(timer);fs.writeSync(1,'b'.repeat(10000))}},20)"`
+	id, err := w.Background(sandbox.Command{Line: cmd, Timeout: 20 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, n := range []int{9000, 10000} {
+		path := filepath.Join(state, "shell-output", fmt.Sprintf("%d-stdout-%d.log", id, i+1))
+		waitForWindow(t, w, id, path, n, i == 1)
+		r, done, err := w.Output(id)
+		if err != nil || done != (i == 1) || !r.Truncated || savedOutput(t, r.Stdout, n) != path {
+			t.Fatalf("window %d: done %t, err %v", i+1, done, err)
+		}
+		data, err := w.ReadFile(path, 0)
+		if err != nil || !bytes.Equal(data, bytes.Repeat([]byte{byte('a' + i)}, n)) {
+			t.Fatalf("window %d: %d bytes, err %v", i+1, len(data), err)
+		}
+		if i == 0 {
+			if err := w.WriteFile("next-window", nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func waitForWindow(t *testing.T, w *sandbox.Worker, id uint64, path string, size int, final bool) {
+	t.Helper()
+	for until := time.Now().Add(10 * time.Second); time.Now().Before(until); {
+		_, done, err := w.Status(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err == nil && info.Size() == int64(size) && done == final {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for", path)
+}
+
+func checkOutputFile(t *testing.T, w *sandbox.Worker, state string) {
+	dir := filepath.Join(state, "shell-output")
+	logCount := func() int {
+		entries, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		return len(entries)
+	}
+	before := logCount()
+	path := filepath.Join(state, "combined output.log")
+	if err := w.WriteFile(path, nil); err != nil {
+		t.Fatal(err)
+	}
+	r, err := w.Run(t.Context(), sandbox.Command{Line: `node -e "process.stdout.write('x'.repeat(9000));process.stderr.write('y'.repeat(10000))"`, OutputFile: path})
+	if err != nil || r.Exit != 0 || !r.Truncated || logCount() != before {
+		t.Fatalf("command output file: exit %d, err %v", r.Exit, err)
+	}
+	if savedOutput(t, r.Stdout, 9000) != path || savedOutput(t, r.Stderr, 10000) != path {
+		t.Fatal("expected both markers to name", path)
+	}
+	data, err := w.ReadFile(path, 0)
+	if err != nil || len(data) != 19000 || bytes.Count(data, []byte("x")) != 9000 || bytes.Count(data, []byte("y")) != 10000 {
+		t.Fatalf("combined output: %d bytes, err %v", len(data), err)
+	}
 }
 
 func checkFiles(t *testing.T, w *sandbox.Worker, work, base, secret string) {
