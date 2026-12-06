@@ -22,7 +22,7 @@ func (r *run) drive() (string, error) {
 		h := r.verdicts[len(r.verdicts)-1]
 		r.current = h.Snapshot
 		var err error
-		r.landing, err = r.opts.Store.Landing(r.task.ID, normalizedPath(r.task.Repo), r.task.Base, r.round)
+		r.landing, err = r.opts.Store.Landing(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round)
 		if err != nil {
 			return "", err
 		}
@@ -57,7 +57,7 @@ func (r *run) proposalLoop(ctx context.Context, reason string, passed bool) tool
 				return output("", ctx.Err())
 			}
 			r.landingErr = err
-			if logErr := r.decide("harness", "착륙 실패", "landing_failed "+jsonText(r.landing), err.Error()); logErr != nil {
+			if logErr := r.decide("landing", "harness", "착륙 실패", "landing_failed "+jsonText(r.landing), err.Error()); logErr != nil {
 				return output("", logErr)
 			}
 			return toolResult{text: err.Error(), end: "landing_failed"}
@@ -134,7 +134,7 @@ func (r *run) landLocked(ctx context.Context) (again bool, err error) {
 	}
 }
 func (r *run) saveLanding() error {
-	return r.opts.Store.SaveLanding(r.task.ID, normalizedPath(r.task.Repo), r.task.Base, r.round, r.landing, nil)
+	return r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, r.landing, nil)
 }
 func (r *run) land(ctx context.Context) (bool, error) {
 	t, err := r.target(ctx)
@@ -248,8 +248,8 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 	}
 	r.landing.Complete = t.origin || err == nil
 	note := fmt.Sprintf("commit %s, push %s, 실제 폴더 %s, 백업 %s", r.landing.Commit, r.landing.Push, r.landing.Worktree, r.landing.Backup)
-	d := r.newDecision("harness", "착륙", note, "착륙 단계별 처리 결과")
-	if recordErr := r.opts.Store.SaveLanding(r.task.ID, normalizedPath(r.task.Repo), r.task.Base, r.round, r.landing, new(store.Decision(d))); recordErr != nil {
+	d := r.newDecision("landing", "harness", "착륙", note, "착륙 단계별 처리 결과")
+	if recordErr := r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, r.landing, new(store.Decision(d))); recordErr != nil {
 		return errors.Join(err, recordErr)
 	}
 	r.decisions = append(r.decisions, d)

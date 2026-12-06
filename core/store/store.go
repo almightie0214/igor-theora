@@ -25,8 +25,9 @@ import (
 var schema string
 
 type Store struct {
-	db   *sql.DB
-	home string
+	db     *sql.DB
+	home   string
+	signal changeSignal
 }
 
 func Open(home string) (*Store, error) {
@@ -48,7 +49,7 @@ func Open(home string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("open %s: %w", filepath.Join(dir, "theora.sqlite3"), err)
 	}
-	return &Store{db: db, home: home}, nil
+	return newStore(db, home), nil
 }
 
 // OpenExisting opens an existing database without initializing the schema.
@@ -64,7 +65,7 @@ func OpenExisting(home string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{db: db, home: home}, nil
+	return newStore(db, home), nil
 }
 
 func connect(dir, mode string) (*sql.DB, error) {
@@ -95,8 +96,6 @@ func enableWAL(db *sql.DB) error {
 	}
 }
 
-func (s *Store) Close() error { return s.db.Close() }
-
 func (s *Store) Load(providerID, account string) (codex.Quota, provider.State, bool) {
 	var quota, state string
 	err := s.db.QueryRow("SELECT quota, state FROM accounts WHERE provider = ? AND account = ?", providerID, account).Scan(&quota, &state)
@@ -122,7 +121,7 @@ func (s *Store) Save(providerID, account string, q codex.Quota, st provider.Stat
 		return err
 	}
 	// ponytail: Concurrent processes keep the last saved snapshot for each account.
-	_, err = s.db.Exec(`INSERT INTO accounts (provider, account, quota, state) VALUES (?, ?, ?, ?)
+	_, err = s.exec(`INSERT INTO accounts (provider, account, quota, state) VALUES (?, ?, ?, ?)
 		ON CONFLICT (provider, account) DO UPDATE SET quota = excluded.quota, state = excluded.state`,
 		providerID, account, string(quota), string(state))
 	return err

@@ -48,11 +48,11 @@ func (s *Store) SaveCheckout(id string, checkout any, decision *Decision) error 
 		return err
 	}
 	if decision != nil {
-		if err := changedOne(tx.Exec(insertDecision, decision.values(id)...)); err != nil {
+		if err := decision.insert(tx, id); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return s.commit(tx)
 }
 
 func (s *Store) ResumeTask(id, workspace string, reset Decision) error {
@@ -70,10 +70,13 @@ func (s *Store) ResumeTask(id, workspace string, reset Decision) error {
 	if _, err := tx.Exec("UPDATE sessions SET ended_at=?,end_reason='interrupted' WHERE task_id=? AND ended_at IS NULL", stamp(), id); err != nil {
 		return err
 	}
-	if err := changedOne(tx.Exec(insertDecision, reset.values(id)...)); err != nil {
+	if err := reset.insert(tx, id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := harnessEvent(tx, id, reset.Round, "", "task_status", "running"); err != nil {
+		return err
+	}
+	return s.commit(tx)
 }
 
 type History struct {
@@ -112,8 +115,8 @@ func (s *Store) History(task string) (History, error) {
 		return h, err
 	}
 	h.Facts, h.Hashes = facts, hashes
-	h.Decisions, err = readRows(s.db, task, `SELECT coalesce(round,0),recorded_at,actor,situation,choice,reason FROM decisions WHERE task_id=? ORDER BY rowid`, func(row *sql.Rows, d *Decision) error {
-		return row.Scan(&d.Round, &d.RecordedAt, &d.Actor, &d.Situation, &d.Choice, &d.Reason)
+	h.Decisions, err = readRows(s.db, task, `SELECT kind,coalesce(round,0),recorded_at,actor,situation,choice,reason FROM decisions WHERE task_id=? ORDER BY rowid`, func(row *sql.Rows, d *Decision) error {
+		return row.Scan(&d.Kind, &d.Round, &d.RecordedAt, &d.Actor, &d.Situation, &d.Choice, &d.Reason)
 	})
 	if err != nil {
 		return h, err
@@ -136,13 +139,13 @@ type queryer interface {
 	Query(string, ...any) (*sql.Rows, error)
 }
 
-func readRows[T any](db queryer, task, query string, scan func(*sql.Rows, *T) error) ([]T, error) {
-	rows, err := db.Query(query, task)
+func readRows[T any](db queryer, task, query string, scan func(*sql.Rows, *T) error, extra ...any) ([]T, error) {
+	rows, err := db.Query(query, append([]any{task}, extra...)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var values []T
+	values := []T{}
 	for rows.Next() {
 		var v T
 		if err := scan(rows, &v); err != nil {
@@ -171,16 +174,16 @@ func (s *Store) LastSession(task, piece, role string) (Checkpoint, error) {
 	return c, err
 }
 func (s *Store) ReopenSession(id int64) error {
-	return changedOne(s.db.Exec("UPDATE sessions SET ended_at=NULL,end_reason=NULL WHERE id=?", id))
+	return changedOne(s.exec("UPDATE sessions SET ended_at=NULL,end_reason=NULL WHERE id=?", id))
 }
 
 func (s *Store) RestartPiece(task, id string) error {
-	return changedOne(s.db.Exec("UPDATE pieces SET status='running',end_snapshot=NULL,report=NULL WHERE task_id=? AND id=?", task, id))
+	return s.updateEvent(task, 0, id, "piece", "running", "UPDATE pieces SET status='running',end_snapshot=NULL,report=NULL WHERE task_id=? AND id=?", task, id)
 }
 func (s *Store) PieceCommands(task, id string, commands any) error {
-	return changedOne(s.db.Exec("UPDATE pieces SET commands=? WHERE task_id=? AND id=?", jsonText{commands}, task, id))
+	return changedOne(s.exec("UPDATE pieces SET commands=? WHERE task_id=? AND id=?", jsonText{commands}, task, id))
 }
 
 func (s *Store) SpecNotified(task string) error {
-	return changedOne(s.db.Exec("UPDATE tasks SET spec_notice='' WHERE id=?", task))
+	return changedOne(s.exec("UPDATE tasks SET spec_notice='' WHERE id=?", task))
 }

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -65,7 +66,7 @@ func Add(ctx context.Context, g Task, db *store.Store) (string, error) {
 	if err := validateBase(ctx, g); err != nil {
 		return "", err
 	}
-	return db.AddTask(g.ID, normalizedPath(g.Repo), g.Base, g)
+	return db.AddTask(g.ID, fileio.NormalizedPath(g.Repo), g.Base, g)
 }
 
 var taskID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)

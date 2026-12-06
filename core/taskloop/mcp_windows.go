@@ -33,7 +33,7 @@ func (r *run) recordMCP(piece, role, path string, status session.MCPStatus) erro
 		}
 		return nil
 	}
-	return r.decide("harness", strings.TrimSpace(piece+" MCP 설정"), "MCP "+status.Name+" 제외 후 계속", status.Detail())
+	return r.decide("decision", "harness", strings.TrimSpace(piece+" MCP 설정"), "MCP "+status.Name+" 제외 후 계속", status.Detail())
 }
 
 func (r *run) mcpProgress(line string) {

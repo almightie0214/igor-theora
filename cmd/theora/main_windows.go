@@ -11,18 +11,17 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/sys/windows"
-
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
+	"golang.org/x/sys/windows"
 )
 
 func main() {
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora task add <file> | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--addr IP:PORT] | task add <file> | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]")
 	}
 	flag.Parse()
 	args := flag.Args()
@@ -50,6 +49,9 @@ func Command(ctx context.Context, args []string, client *http.Client, out io.Wri
 	if err != nil {
 		return err
 	}
+	if args[0] == "console" {
+		return console(ctx, home, args[1:], os.Stderr)
+	}
 	open := store.OpenExisting
 	if args[0] == "task" || args[0] == "models" {
 		open = store.Open
@@ -75,6 +77,8 @@ func checkArgs(args []string) error {
 		return flag.ErrHelp
 	}
 	switch args[0] {
+	case "console":
+		return nil
 	case "task":
 		if len(args) == 3 && args[1] == "add" {
 			return nil
@@ -121,6 +125,11 @@ func execute(ctx context.Context, args []string, home string, db *store.Store, c
 		_, err = fmt.Fprintln(out, when)
 		return err
 	case "run":
+		ctx, release, err := stopContext(ctx, home, args[1])
+		if err != nil {
+			return err
+		}
+		defer release()
 		exe, err := os.Executable()
 		if err != nil {
 			return err

@@ -1,0 +1,89 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"time"
+)
+
+func (a *consoleAPI) startCursor(r *http.Request) (int64, error) {
+	if ids, ok := r.Header["Last-Event-Id"]; ok {
+		return cursor(ids[0])
+	}
+	if q := r.URL.Query(); q.Has("after") {
+		return cursor(q.Get("after"))
+	}
+	return a.db.LastEventID()
+}
+func (a *consoleAPI) events(w http.ResponseWriter, r *http.Request) {
+	after, err := a.startCursor(r)
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	changed, err := a.subscription()
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	controller := http.NewResponseController(w)
+	ping := time.NewTicker(30 * time.Second)
+	defer ping.Stop()
+	for {
+		after, err = a.sendEvents(w, after)
+		if err != nil || controller.Flush() != nil {
+			return
+		}
+		if !waitForChange(r.Context(), changed, ping.C, w, controller) {
+			return
+		}
+		changed, err = a.subscription()
+		if err != nil {
+			return
+		}
+	}
+}
+func waitForChange(ctx context.Context, changed <-chan struct{}, ping <-chan time.Time, w http.ResponseWriter, controller *http.ResponseController) bool {
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-changed:
+			return true
+		case <-ping:
+			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil || controller.Flush() != nil {
+				return false
+			}
+		}
+	}
+}
+func (a *consoleAPI) sendEvents(w http.ResponseWriter, after int64) (int64, error) {
+	const batch = 500
+	events, err := a.db.Events(after, batch+1)
+	if err != nil {
+		return after, err
+	}
+	if len(events) > batch {
+		last, err := a.db.LastEventID()
+		if err != nil {
+			return after, err
+		}
+		_, err = fmt.Fprintf(w, "id: %d\nevent: reset\ndata: %d\n\n", last, last)
+		return last, err
+	}
+	for _, e := range events {
+		data, err := json.Marshal(e)
+		if err != nil {
+			return after, err
+		}
+		if _, err = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", e.ID, e.Kind, data); err != nil {
+			return after, err
+		}
+		after = e.ID
+	}
+	return after, nil
+}

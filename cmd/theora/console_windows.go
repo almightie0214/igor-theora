@@ -1,0 +1,154 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/store"
+	"golang.org/x/sys/windows"
+)
+
+type consoleAPI struct {
+	db         *store.Store
+	addr, home string
+	mu         sync.Mutex
+	changed    chan struct{}
+	waitErr    error
+}
+
+func console(ctx context.Context, home string, args []string, stderr io.Writer) error {
+	flags := flag.NewFlagSet("console", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	addr := flags.String("addr", "127.0.0.1:7317", "루프백 IP와 포트")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	endpoint, err := netip.ParseAddrPort(*addr)
+	if err != nil || !endpoint.Addr().IsLoopback() || flags.NArg() != 0 {
+		return errors.New("콘솔 주소에는 루프백 IP와 포트를 지정하세요")
+	}
+	db, err := store.Open(home)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	path := filepath.Join(home, "data", "console.lock")
+	listener, release, err := listenConsole(path, endpoint.String())
+	if err != nil {
+		return err
+	}
+	defer release()
+	defer listener.Close()
+	actual := listener.Addr().String()
+	api := &consoleAPI{db: db, home: home, addr: actual, changed: make(chan struct{})}
+	ctx, cancel := context.WithCancel(ctx)
+	server := http.Server{Handler: api.routes(), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	var wg sync.WaitGroup
+	wg.Go(func() { api.watch(ctx) })
+	wg.Go(func() { <-ctx.Done(); server.Close() })
+	fmt.Fprintf(stderr, "console: http://%s/\n", actual)
+	err = server.Serve(listener)
+	cancel()
+	wg.Wait()
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+// Serialize address publication with competing startups. This byte is beyond the address.
+func listenConsole(path, addr string) (net.Listener, func() error, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	region := windows.Overlapped{Offset: 512}
+	h := windows.Handle(f.Fd())
+	if err := windows.LockFileEx(h, windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &region); err != nil {
+		return nil, nil, err
+	}
+	defer windows.UnlockFileEx(h, 0, 1, 0, &region)
+	info, err := f.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if info.Size() == 0 {
+		if _, err := f.WriteAt([]byte("\n"), 0); err != nil {
+			return nil, nil, err
+		}
+	}
+	release, held, err := fileio.TryLockFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !held {
+		return nil, nil, existingConsole(path)
+	}
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	if err := publishAddress(f, listener.Addr().String()); err != nil {
+		listener.Close()
+		release()
+		return nil, nil, err
+	}
+	return listener, release, nil
+}
+
+func existingConsole(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err = f.Seek(1, io.SeekStart); err != nil {
+		return err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 256))
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("콘솔이 이미 떠 있음: http://%s", strings.TrimSpace(string(data)))
+}
+
+func publishAddress(f *os.File, addr string) error {
+	data := []byte(addr + "\n")
+	if _, err := f.WriteAt(data, 1); err != nil {
+		return err
+	}
+	return f.Truncate(int64(1 + len(data)))
+}
+
+func (a *consoleAPI) watch(ctx context.Context) {
+	for ctx.Err() == nil {
+		err := a.db.WaitChange(ctx)
+		a.mu.Lock()
+		a.waitErr = err
+		close(a.changed)
+		a.changed = make(chan struct{})
+		a.mu.Unlock()
+		if err != nil {
+			return
+		}
+	}
+}
+func (a *consoleAPI) subscription() (<-chan struct{}, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.changed, a.waitErr
+}

@@ -5,24 +5,46 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 type TaskSummary struct {
-	ID, Status, Reason, Repo, Base, Dir string
-	Round, Tokens, Unseen               int
+	ID        string  `json:"id"`
+	Status    string  `json:"status"`
+	Display   string  `json:"display_status"`
+	Reason    string  `json:"end_reason"`
+	Repo      string  `json:"repo"`
+	Base      string  `json:"base"`
+	Dir       string  `json:"-"`
+	Title     string  `json:"title"`
+	Round     int     `json:"round"`
+	Stage     *string `json:"intervention_stage"`
+	Tokens    int     `json:"tokens"`
+	Unseen    int     `json:"unread"`
+	Started   *string `json:"started_at"`
+	Ended     *string `json:"ended_at"`
+	LastEvent *string `json:"last_event_at"`
 }
 
-func summaries(db queryer, id string) ([]TaskSummary, error) {
+func summaries(db queryer, id, project string) ([]TaskSummary, error) {
 	return readRows(db, id, `SELECT id,status,coalesce(end_reason,''),repo,base,coalesce(run_dir,''),
 		(SELECT coalesce(max(number),0) FROM rounds WHERE task_id=t.id),
 		(SELECT coalesce(sum(input+output),0) FROM usage WHERE task_id=t.id),
 		(SELECT count(*) FROM decisions WHERE task_id=t.id AND notified=0)
-		FROM tasks t WHERE ?1='' OR id=?1 ORDER BY id`, func(r *sql.Rows, t *TaskSummary) error {
-		return r.Scan(&t.ID, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Tokens, &t.Unseen)
-	})
+		 ,coalesce(json_extract(spec,'$.outcome'),''),
+ (SELECT nullif(choice,'reset') FROM decisions WHERE task_id=t.id AND kind='intervention' ORDER BY rowid DESC LIMIT 1),
+ (SELECT started_at FROM rounds WHERE task_id=t.id ORDER BY number LIMIT 1),
+ (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary=t.end_reason ORDER BY id DESC LIMIT 1),
+ (SELECT recorded_at FROM events WHERE task_id=t.id ORDER BY sequence DESC LIMIT 1)
+ FROM tasks t WHERE (?1='' OR id=?1) AND (?2='' OR repo=?2) ORDER BY id`, func(r *sql.Rows, t *TaskSummary) error {
+		err := r.Scan(&t.ID, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Tokens, &t.Unseen, &t.Title, &t.Stage, &t.Started, &t.Ended, &t.LastEvent)
+		t.Title, _, _ = strings.Cut(t.Title, "\n")
+		t.Title = strings.TrimSuffix(t.Title, "\r")
+		return err
+	}, project)
 }
 
-func (s *Store) Tasks() ([]TaskSummary, error) { return summaries(s.db, "") }
+func (s *Store) Tasks(project string) ([]TaskSummary, error) { return summaries(s.db, "", project) }
 
 type RoundStatus struct {
 	Number        int
@@ -67,7 +89,7 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 		return d, err
 	}
 	defer tx.Rollback()
-	tasks, err := summaries(tx, id)
+	tasks, err := summaries(tx, id, "")
 	if err != nil {
 		return d, err
 	}
@@ -88,9 +110,9 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 	if err != nil {
 		return d, err
 	}
-	d.Decisions, err = readRows(tx, id, `SELECT rowid,notified=0,coalesce(round,0),recorded_at,actor,situation,choice,reason
+	d.Decisions, err = readRows(tx, id, `SELECT rowid,notified=0,coalesce(round,0),recorded_at,kind,actor,situation,choice,reason
 		FROM decisions WHERE task_id=? ORDER BY rowid`, func(r *sql.Rows, v *DecisionStatus) error {
-		return r.Scan(&v.ID, &v.New, &v.Round, &v.RecordedAt, &v.Actor, &v.Situation, &v.Choice, &v.Reason)
+		return r.Scan(&v.ID, &v.New, &v.Round, &v.RecordedAt, &v.Kind, &v.Actor, &v.Situation, &v.Choice, &v.Reason)
 	})
 	if err != nil {
 		return d, err
@@ -122,6 +144,6 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 }
 
 func (s *Store) NotifyDecisions(task string, through int64) error {
-	_, err := s.db.Exec("UPDATE decisions SET notified=1 WHERE task_id=? AND rowid<=? AND notified=0", task, through)
+	_, err := s.exec("UPDATE decisions SET notified=1 WHERE task_id=? AND rowid<=? AND notified=0", task, through)
 	return err
 }

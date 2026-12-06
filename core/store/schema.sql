@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS handoffs (
 );
 
 CREATE TABLE IF NOT EXISTS decisions (
+    kind TEXT NOT NULL CHECK (kind IN ('decision','intervention','landing','stop')),
     task_id TEXT NOT NULL REFERENCES tasks(id),
     round INTEGER,
     actor TEXT NOT NULL,
@@ -73,6 +74,7 @@ CREATE TABLE IF NOT EXISTS decisions (
 );
 
 CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY,
     task_id TEXT NOT NULL REFERENCES tasks(id),
     round INTEGER,
     piece_id TEXT,
@@ -83,8 +85,11 @@ CREATE TABLE IF NOT EXISTS events (
     summary TEXT NOT NULL,
     transcript_path TEXT,
     transcript_line INTEGER,
-    PRIMARY KEY (task_id, sequence)
+    UNIQUE (task_id, sequence)
 );
+
+CREATE INDEX IF NOT EXISTS session_events ON events(task_id, transcript_path, kind, id);
+CREATE INDEX IF NOT EXISTS task_decisions ON decisions(task_id, notified);
 
 CREATE TABLE IF NOT EXISTS usage (
     task_id TEXT NOT NULL REFERENCES tasks(id),
@@ -100,6 +105,9 @@ CREATE TABLE IF NOT EXISTS usage (
     output INTEGER NOT NULL,
     recorded_at TEXT NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS session_usage ON usage(session_id);
+CREATE INDEX IF NOT EXISTS task_usage ON usage(task_id);
 
 CREATE TABLE IF NOT EXISTS messages (
     task_id TEXT NOT NULL REFERENCES tasks(id),

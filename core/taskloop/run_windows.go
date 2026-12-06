@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -138,7 +139,10 @@ func Run(ctx context.Context, id string, opts Options) (result Result, err error
 		if result.Reason == "" {
 			result.Reason = stopReason(ctx, err)
 		}
-		if stopErr := opts.Store.StopTask(task.ID, result.Reason); stopErr != nil {
+		if result.Detail == "" && err != nil {
+			result.Detail = err.Error()
+		}
+		if stopErr := opts.Store.StopTask(task.ID, result.Reason, result.Detail); stopErr != nil {
 			result.Reason = "error"
 			err = errors.Join(err, stopErr)
 		}
@@ -184,6 +188,16 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 		return result, err
 	}
 	result.Reason, err = r.drive()
+	if result.Reason == "no_progress" {
+		r.mu.Lock()
+		for _, d := range slices.Backward(r.decisions) {
+			if d.Kind == "intervention" {
+				result.Detail = d.Reason
+				break
+			}
+		}
+		r.mu.Unlock()
+	}
 	result.Landing = r.landing
 	return result, errors.Join(err, r.landingErr)
 }

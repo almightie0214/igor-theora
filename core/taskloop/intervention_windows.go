@@ -93,5 +93,5 @@ func (r *run) interveneLocked(h roundVerdict) (toolResult, *gate.Decision) {
 		return result, nil
 	}
 	situation := fmt.Sprintf("signals=[%s], repeat_count=%d", strings.Join(h.Signals, ", "), h.Count)
-	return result, new(r.newDecision("harness", situation, choice, reason))
+	return result, new(r.newDecision("intervention", "harness", situation, choice, reason))
 }

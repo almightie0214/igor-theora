@@ -31,7 +31,7 @@ func TestRoundVerdictIsAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := store.RoundResult{Snapshot: "candidate", Verdict: map[string]bool{"pass": true}, Project: "project",
-		PairMetrics: map[string]int{"added": 2}, Decision: &store.Decision{Round: 1, Actor: "harness", Choice: "reset"}}
+		PairMetrics: map[string]int{"added": 2}, Decision: &store.Decision{Kind: "intervention", Round: 1, Actor: "harness", Choice: "reset"}}
 	if err := s.FinishRound("task", 1, result); err == nil {
 		t.Fatal("round write error lost")
 	}
@@ -45,7 +45,7 @@ func TestRoundVerdictIsAtomic(t *testing.T) {
 	if _, err := db.Exec("CREATE TRIGGER failed BEFORE UPDATE ON rounds BEGIN SELECT RAISE(ABORT, 'failed'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.StopTask("task", "error"); err == nil {
+	if err := s.StopTask("task", "error", "테스트"); err == nil {
 		t.Fatal("failed round update suppressed")
 	}
 	var reason string

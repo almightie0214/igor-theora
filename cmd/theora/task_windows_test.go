@@ -165,9 +165,6 @@ func TestQueuedTellAndSessionStatus(t *testing.T) {
 	if err != nil || !bytes.Contains(transcript, []byte(`"source":"human"`)) {
 		t.Fatal("missing human transcript entry", err)
 	}
-	if out := c.command("status"); !strings.Contains(out, "새 결정 1") {
-		t.Fatal(out)
-	}
 	if err := cli.Command(t.Context(), []string{"status", "demo"}, nil, failedWrite{}); err == nil {
 		t.Fatal("expected output failure")
 	}

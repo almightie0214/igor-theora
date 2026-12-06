@@ -207,7 +207,7 @@ func (r *run) acceptancePin(ctx context.Context, report *pieceReport, command st
 		report.Detail = "추가·수정된 파일이 없어 인수 테스트를 고정하지 않았습니다."
 		return nil, nil
 	}
-	d := r.newDecision("harness", "인수 테스트 조각 완료", "인수 테스트 고정 "+report.End, "완료 보고의 명령과 끝 스냅샷의 파일 내용을 고정함")
+	d := r.newDecision("decision", "harness", "인수 테스트 조각 완료", "인수 테스트 고정 "+report.End, "완료 보고의 명령과 끝 스냅샷의 파일 내용을 고정함")
 	return &store.Pin{Command: command, Hashes: hashes, Decision: store.Decision(d)}, nil
 }
 

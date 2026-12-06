@@ -145,6 +145,7 @@ func TestPrefetchAndRecall(t *testing.T) {
 	if len(comp) != 1 || !comp[0].Prefetched || !slices.Contains(comp[0].Empty, "hypothesis") || !slices.Equal(comp[0].Dropped, []int{99999}) {
 		t.Fatal(comp)
 	}
+	checkTranscript(t, path, ordinary[0], comp[0])
 	checkMemoPrefix(t, ordinary, memoReq)
 	if selected.Usage == "" || removed.Usage != "" || strings.Contains(string(selected.Item), "usage:") ||
 		outputs(ordinary[1])["keep"] != "원문\n\n"+selected.Usage {
@@ -154,6 +155,21 @@ func TestPrefetchAndRecall(t *testing.T) {
 	lines := transcriptLines(t, path)
 	if lines[len(lines)-1].Source != "tool_output" {
 		t.Fatal("terminal tool output missing")
+	}
+}
+
+func checkTranscript(t *testing.T, path string, req codex.Request, comp session.Compaction) {
+	t.Helper()
+	view, err := session.ReadTranscript(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Head.ContractBytes != len(req.Instructions) || view.Head.ToolCount != len(req.Tools) || len(view.Segments) != 1 || len(view.Commands) != 1 || len(view.Tail) == 0 {
+		t.Fatalf("transcript summary: %+v", view)
+	}
+	seg := view.Segments[0]
+	if seg.First != comp.First || seg.Last != comp.Last || seg.Reads != 2 || seg.Memo.Plan != "계획" || !slices.Equal(seg.Dropped, comp.Dropped) || !slices.Equal(seg.Empty, comp.Empty) || view.Commands[0].Command != "dir" || view.Tail[0].ID <= seg.Last {
+		t.Fatalf("transcript segment or tail: %+v", view)
 	}
 }
 
@@ -271,14 +287,22 @@ func TestFailedMemo(t *testing.T) {
 			return answer(1, report("done")), nil
 		}
 	}
+	path := filepath.Join(testdir.New(t), "log")
 	var event session.Compaction
-	res, err := session.Run(t.Context(), session.Session{Role: "implementer", Contract: "contract", Transcript: filepath.Join(testdir.New(t), "log"), Brief: "task", Provider: api, Tools: session.Tools{Executor: new(worker)}, Record: func(e session.Event) {
+	res, err := session.Run(t.Context(), session.Session{Role: "implementer", Contract: "contract", Transcript: path, Brief: "task", Provider: api, Tools: session.Tools{Executor: new(worker)}, Record: func(e session.Event) {
 		if e.Compaction != nil {
 			event = *e.Compaction
 		}
 	}})
 	if err != nil || res.Reason != session.Reported || memos != 2 || event.MemoError == "" || !event.Waited {
 		t.Fatal(res, err, memos, event)
+	}
+	view, err := session.ReadTranscript(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seg := view.Segments[0]; seg.MemoError != event.MemoError || !slices.Equal(seg.Changed, []string{"saved"}) {
+		t.Fatal(seg)
 	}
 }
 

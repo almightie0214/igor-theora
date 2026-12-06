@@ -67,16 +67,16 @@ func (r *run) nextRound() error {
 	}
 	return r.saveLocked()
 }
-func (r *run) decide(actor, situation, choice, reason string) error {
+func (r *run) decide(kind, actor, situation, choice, reason string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if err := r.decisionLocked(actor, situation, choice, reason); err != nil {
+	if err := r.decisionLocked(kind, actor, situation, choice, reason); err != nil {
 		return err
 	}
 	return r.saveLocked()
 }
-func (r *run) decisionLocked(actor, situation, choice, reason string) error {
-	d := r.newDecision(actor, situation, choice, reason)
+func (r *run) decisionLocked(kind, actor, situation, choice, reason string) error {
+	d := r.newDecision(kind, actor, situation, choice, reason)
 	if err := r.opts.Store.Decision(r.task.ID, store.Decision(d)); err != nil {
 		return err
 	}
@@ -85,8 +85,8 @@ func (r *run) decisionLocked(actor, situation, choice, reason string) error {
 	return nil
 }
 
-func (r *run) newDecision(actor, situation, choice, reason string) gate.Decision {
-	return gate.Decision{Actor: actor, Situation: situation, Choice: choice, Reason: reason, Round: r.round, RecordedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+func (r *run) newDecision(kind, actor, situation, choice, reason string) gate.Decision {
+	return gate.Decision{Kind: kind, Actor: actor, Situation: situation, Choice: choice, Reason: reason, Round: r.round, RecordedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 }
 
 func (r *run) notifyDecision(d gate.Decision) {
@@ -119,7 +119,7 @@ func (r *run) coordinate() (string, error) {
 		case "round_handoff":
 			continue
 		case session.NoProgress, session.ContextFull:
-			if err := r.decide("harness", string(res.Reason), "조율자 세션 교체", "진행 중인 조각을 유지하고 Task와 핸드오프로 다시 시작함"); err != nil {
+			if err := r.decide("decision", "harness", string(res.Reason), "조율자 세션 교체", "진행 중인 조각을 유지하고 Task와 핸드오프로 다시 시작함"); err != nil {
 				return "", err
 			}
 		default:

@@ -84,7 +84,7 @@ func (r *run) tools() []session.HarnessTool {
 			return r.review(ctx, a.values["piece"], a.values["focus"])
 		}),
 		harnessTool("decide", "Record a choice and its reason.", []string{"situation", "choice", "reason"}, nil, func(_ context.Context, a toolArgs) toolResult {
-			return output("ok", r.decide("orchestrator", a.values["situation"], a.values["choice"], a.values["reason"]))
+			return output("ok", r.decide("decision", "orchestrator", a.values["situation"], a.values["choice"], a.values["reason"]))
 		}),
 		harnessTool("rollback", "Restore a workspace snapshot.", []string{"snapshot"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.rollback(ctx, a.values["snapshot"]) }),
 		harnessTool("propose_done", "Submit a candidate to the gate.", []string{"reason"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.propose(ctx, a.values["reason"]) }),

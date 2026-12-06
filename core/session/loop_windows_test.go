@@ -281,9 +281,18 @@ func TestShellExcerpt(t *testing.T) {
 	}
 	w := &worker{shellResult: sandbox.Result{Stdout: stream("out"), Stderr: stream("err"), Exit: -1}, shellErr: errors.New("command interrupted")}
 	p := &provider{replies: []codex.Response{reply(call("s", "shell", `{"command":"cmd"}`)), reply(report("blocked"))}}
-	result, err := session.Run(t.Context(), implementerSession(t, p, w))
+	spec := implementerSession(t, p, w)
+	result, err := session.Run(t.Context(), spec)
 	if err != nil || result.Report == nil || result.Report.Status != "blocked" {
 		t.Fatalf("result %+v, err %v", result, err)
+	}
+	view, err := session.ReadTranscript(spec.Transcript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := view.Commands[0]
+	if !c.Truncated || c.OutputBytes != int64(len(w.shellResult.Stdout)+len(w.shellResult.Stderr)) || *c.Exit != -1 {
+		t.Fatal(c)
 	}
 	out := outputs(p.requests[1])["s"]
 	for _, part := range []string{"outSTART", "outEND", "errSTART", "errEND", "truncated", "exit_code=-1", w.shellErr.Error()} {

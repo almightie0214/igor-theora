@@ -33,13 +33,16 @@ func (s *Store) SaveLanding(task, repo, base string, round int, l Landing, d *De
 		return err
 	}
 	if d != nil {
-		if err = changedOne(tx.Exec(insertDecision, d.values(task)...)); err != nil {
+		if err = d.insert(tx, task); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := harnessEvent(tx, task, round, "", "landing", l.Commit+" "+l.Push); err != nil {
+		return err
+	}
+	return s.commit(tx)
 }
 
 func (s *Store) TaskStatus(task, status string) error {
-	return changedOne(s.db.Exec("UPDATE tasks SET status=? WHERE id=?", status, task))
+	return s.updateEvent(task, 0, "", "task_status", status, "UPDATE tasks SET status=? WHERE id=?", status, task)
 }

@@ -37,5 +37,5 @@ func (s *Store) SaveModels(ctx context.Context, provider string, windows map[str
 			return err
 		}
 	}
-	return tx.Commit()
+	return s.commit(tx)
 }

@@ -28,7 +28,7 @@ func (r *run) register() error {
 		return err
 	}
 	r.round = r.saved.Round
-	reset := r.newDecision("harness", "하네스 다시 시작", "reset", "개입 단계를 처음으로 돌려 무진전 반복 횟수를 0으로 초기화함")
+	reset := r.newDecision("intervention", "harness", "하네스 다시 시작", "reset", "개입 단계를 처음으로 돌려 무진전 반복 횟수를 0으로 초기화함")
 	r.notice = r.previous.SpecNotice
 	if err = db.ResumeTask(g.ID, workspace, store.Decision(reset)); err != nil {
 		return err

@@ -32,20 +32,36 @@ func changedOne(result sql.Result, err error) error {
 }
 
 func (s *Store) StartTask(id, dir, ref, workspace string) error {
-	return changedOne(s.db.Exec("UPDATE tasks SET run_dir=?,snapshot_ref=?,workspace=?,status='running' WHERE id=? AND status='waiting'", dir, ref, workspace, id))
+	return s.updateEvent(id, 0, "", "task_status", "running", "UPDATE tasks SET run_dir=?,snapshot_ref=?,workspace=?,status='running' WHERE id=? AND status='waiting'", dir, ref, workspace, id)
 }
 
-func (s *Store) StopTask(id, reason string) error {
-	_, err := s.db.Exec(`UPDATE rounds SET ended_at=? WHERE task_id=? AND ended_at IS NULL`, stamp(), id)
-	if err != nil {
-		reason = "error"
-	}
-	// A failed round write must still stop the Task if its row is writable.
-	return errors.Join(err, changedOne(s.db.Exec(`UPDATE tasks SET status='stopped', end_reason=? WHERE id=?`, reason, id)))
+func (s *Store) StopTask(id, reason, detail string) error {
+	var roundErr error
+	err := s.write(func(tx *sql.Tx) error {
+		_, roundErr = tx.Exec("UPDATE rounds SET ended_at=? WHERE task_id=? AND ended_at IS NULL", stamp(), id)
+		if roundErr != nil {
+			reason = "error"
+			detail = errors.Join(errors.New(detail), roundErr).Error()
+		}
+		if err := changedOne(tx.Exec("UPDATE tasks SET status='stopped',end_reason=? WHERE id=?", reason, id)); err != nil {
+			return err
+		}
+		if reason != "passed" {
+			d := Decision{Kind: "stop", Actor: "harness", Situation: "Task 끝남", Choice: reason, Reason: detail, RecordedAt: stamp()}
+			if err := tx.QueryRow("SELECT coalesce(max(number),0) FROM rounds WHERE task_id=?", id).Scan(&d.Round); err != nil {
+				return err
+			}
+			if err := d.insert(tx, id); err != nil {
+				return err
+			}
+		}
+		return harnessEvent(tx, id, 0, "", "task_status", reason)
+	})
+	return errors.Join(roundErr, err)
 }
 
 func (s *Store) StartRound(task string, round int) error {
-	return changedOne(s.db.Exec(`INSERT INTO rounds(task_id, number, started_at) VALUES(?, ?, ?)`, task, round, stamp()))
+	return changedOne(s.exec(`INSERT INTO rounds(task_id, number, started_at) VALUES(?, ?, ?)`, task, round, stamp()))
 }
 
 type RoundResult struct {
@@ -89,23 +105,26 @@ func (s *Store) FinishRound(task string, round int, result RoundResult) error {
 		}
 	}
 	if d := result.Decision; d != nil {
-		if err := changedOne(tx.Exec(insertDecision, d.values(task)...)); err != nil {
+		if err := d.insert(tx, task); err != nil {
 			return err
 		}
 	}
 	if err := changedOne(tx.Exec(upsertHandoff, task, round, jsonText{result.Facts}, result.Interpretation)); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := harnessEvent(tx, task, round, "", "round_end", result.Snapshot); err != nil {
+		return err
+	}
+	return s.commit(tx)
 }
 
 func (s *Store) StartPiece(task string, round int, id, description string, acceptance bool, start string) error {
-	return changedOne(s.db.Exec(`INSERT INTO pieces(task_id, round, id, description, acceptance, start_snapshot, status)
-		VALUES(?, ?, ?, ?, ?, ?, 'running')`, task, round, id, description, acceptance, start))
+	return s.updateEvent(task, round, id, "piece", "running", `INSERT INTO pieces(task_id, round, id, description, acceptance, start_snapshot, status)
+		VALUES(?, ?, ?, ?, ?, ?, 'running')`, task, round, id, description, acceptance, start)
 }
 
 func (s *Store) PieceStatus(task, id, status string) error {
-	return changedOne(s.db.Exec(`UPDATE pieces SET status=? WHERE task_id=? AND id=?`, status, task, id))
+	return s.updateEvent(task, 0, id, "piece", status, `UPDATE pieces SET status=? WHERE task_id=? AND id=?`, status, task, id)
 }
 
 type Pin struct {
@@ -124,14 +143,17 @@ func (s *Store) FinishPiece(task, id, status, end string, report any, pin *Pin) 
 		if err := changedOne(tx.Exec("INSERT INTO acceptance(task_id,command,file_hashes,snapshot,pinned_at) VALUES(?,?,?,?,?)", task, pin.Command, jsonText{pin.Hashes}, end, stamp())); err != nil {
 			return err
 		}
-		if err := changedOne(tx.Exec(insertDecision, pin.Decision.values(task)...)); err != nil {
+		if err := pin.Decision.insert(tx, task); err != nil {
 			return err
 		}
 	}
 	if err := changedOne(tx.Exec(`UPDATE pieces SET status=?, end_snapshot=?, report=? WHERE task_id=? AND id=?`, status, end, jsonText{report}, task, id)); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := harnessEvent(tx, task, 0, id, "piece", status+" "+end); err != nil {
+		return err
+	}
+	return s.commit(tx)
 }
 
 func (s *Store) StartSession(task string, round int, piece, role, dir string) (Checkpoint, error) {
@@ -153,9 +175,9 @@ func (s *Store) StartSession(task string, round int, piece, role, dir string) (C
 	if err := changedOne(tx.Exec("UPDATE sessions SET checkpoint_path=? WHERE id=?", c.Path, id)); err != nil {
 		return c, err
 	}
-	return c, tx.Commit()
+	return c, s.commit(tx)
 }
 
 func (s *Store) EndSession(id int64, reason string) error {
-	return changedOne(s.db.Exec(`UPDATE sessions SET ended_at=?, end_reason=? WHERE id=?`, stamp(), reason, id))
+	return changedOne(s.exec(`UPDATE sessions SET ended_at=?, end_reason=? WHERE id=?`, stamp(), reason, id))
 }
