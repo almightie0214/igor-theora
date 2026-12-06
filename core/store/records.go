@@ -1,5 +1,7 @@
 package store
 
+import "github.com/almightie0214/igor-theora/core/codex"
+
 const upsertHandoff = `INSERT INTO handoffs(task_id, round, facts, interpretation) VALUES(?, ?, ?, ?)
 	ON CONFLICT(task_id, round) DO UPDATE SET facts=excluded.facts, interpretation=excluded.interpretation`
 
@@ -29,7 +31,12 @@ func (s *Store) Event(task string, round int, piece, role, kind, summary, transc
 		FROM events WHERE task_id=?`, task, round, piece, role, kind, summary, transcript, stamp(), task))
 }
 
-func (s *Store) Usage(task string, round int, piece, role, provider, model, account string, tokens int) error {
-	return changedOne(s.db.Exec(`INSERT INTO usage(task_id, round, piece_id, role, provider, model, account, tokens, recorded_at)
-		VALUES(?, NULLIF(?, 0), NULLIF(?, ''), ?, ?, ?, ?, ?, ?)`, task, round, piece, role, provider, model, account, tokens, stamp()))
+func (s *Store) Usage(task string, round int, piece, role string, sessionID int64, provider, model, account string, usage codex.Usage) error {
+	var cached *int
+	if usage.Known.CachedInput {
+		cached = &usage.CachedInput
+	}
+	return changedOne(s.db.Exec(`INSERT INTO usage(task_id,round,piece_id,role,session_id,provider,model,account,input,cached_input,output,recorded_at)
+		VALUES(?, NULLIF(?,0), NULLIF(?,''), ?, NULLIF(?,0), ?, ?, ?, ?, ?, ?, ?)`,
+		task, round, piece, role, sessionID, provider, model, account, usage.Input, cached, usage.Output, stamp()))
 }

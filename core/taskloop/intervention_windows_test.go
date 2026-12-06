@@ -37,7 +37,7 @@ func TestRoundInterventions(t *testing.T) {
 			review.turns = append(review.turns, reply(report("blocked", "review "+desc)))
 		}
 	}
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "no_progress" || res.Round != 7 || res.Commit != "" || res.CleanupError != "" {
 		t.Fatalf("stopped Task %+v: %v", res, err)
 	}

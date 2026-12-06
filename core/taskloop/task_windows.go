@@ -1,6 +1,7 @@
 package taskloop
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type Task struct {
@@ -49,6 +51,21 @@ func Load(path string) (Task, error) {
 	}
 	g.Repo, err = filepath.Abs(g.Repo)
 	return g, err
+}
+
+func Add(ctx context.Context, g Task, db *store.Store) (string, error) {
+	if err := g.validate(); err != nil {
+		return "", err
+	}
+	var err error
+	g.Repo, err = filepath.Abs(g.Repo)
+	if err != nil {
+		return "", err
+	}
+	if err := validateBase(ctx, g); err != nil {
+		return "", err
+	}
+	return db.AddTask(g.ID, normalizedPath(g.Repo), g.Base, g)
 }
 
 var taskID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)

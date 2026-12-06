@@ -7,15 +7,30 @@ import (
 )
 
 type TaskRun struct {
-	Dir, Ref, Workspace, EndReason, SpecNotice string
-	Spec, Checkout                             json.RawMessage
+	Status, Dir, Ref, Workspace, EndReason, SpecNotice string
+	Spec, Checkout                                     json.RawMessage
 }
 
 func (s *Store) TaskRun(id string) (*TaskRun, error) {
+	// Registration releases its file-lock probe before committing the spec.
+	// Acquire the same SQLite writer reservation before selecting the run input.
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	task, err := readTaskRun(tx, id)
+	if err != nil {
+		return nil, err
+	}
+	return task, tx.Commit()
+}
+
+func readTaskRun(tx *sql.Tx, id string) (*TaskRun, error) {
 	var g TaskRun
 	var spec, checkout []byte
-	err := s.db.QueryRow(`SELECT run_dir,snapshot_ref,workspace,coalesce(end_reason,''),spec,checkout,spec_notice FROM tasks WHERE id=?`, id).
-		Scan(&g.Dir, &g.Ref, &g.Workspace, &g.EndReason, &spec, &checkout, &g.SpecNotice)
+	err := tx.QueryRow(`SELECT status,coalesce(run_dir,''),coalesce(snapshot_ref,''),coalesce(workspace,''),coalesce(end_reason,''),spec,checkout,spec_notice FROM tasks WHERE id=?`, id).
+		Scan(&g.Status, &g.Dir, &g.Ref, &g.Workspace, &g.EndReason, &spec, &checkout, &g.SpecNotice)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -40,13 +55,13 @@ func (s *Store) SaveCheckout(id string, checkout any, decision *Decision) error 
 	return tx.Commit()
 }
 
-func (s *Store) ResumeTask(id, repo, base, workspace, notice string, spec any, reset Decision, change *Decision) error {
+func (s *Store) ResumeTask(id, workspace string, reset Decision) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := changedOne(tx.Exec("UPDATE tasks SET status='running',end_reason=NULL,workspace=?,repo=?,base=?,spec=?,spec_notice=? WHERE id=?", workspace, repo, base, jsonText{spec}, notice, id)); err != nil {
+	if err := changedOne(tx.Exec("UPDATE tasks SET status='running',end_reason=NULL,workspace=? WHERE id=?", workspace, id)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("UPDATE rounds SET ended_at=NULL WHERE task_id=? AND verdict IS NULL", id); err != nil {
@@ -57,14 +72,6 @@ func (s *Store) ResumeTask(id, repo, base, workspace, notice string, spec any, r
 	}
 	if err := changedOne(tx.Exec(insertDecision, reset.values(id)...)); err != nil {
 		return err
-	}
-	if change != nil {
-		if _, err := tx.Exec("DELETE FROM acceptance WHERE task_id=?", id); err != nil {
-			return err
-		}
-		if err := changedOne(tx.Exec(insertDecision, change.values(id)...)); err != nil {
-			return err
-		}
 	}
 	return tx.Commit()
 }
@@ -118,14 +125,18 @@ func (s *Store) History(task string) (History, error) {
 		return h, err
 	}
 	h.Pieces, err = readRows(s.db, task, `SELECT id,round,description,acceptance,status,start_snapshot,report,commands,
-		(SELECT coalesce(sum(tokens),0) FROM usage u WHERE u.task_id=p.task_id AND u.piece_id=p.id AND u.role='implementer')
+		(SELECT coalesce(sum(input+output),0) FROM usage u WHERE u.task_id=p.task_id AND u.piece_id=p.id AND u.role='implementer')
 		FROM pieces p WHERE task_id=? ORDER BY rowid`, func(row *sql.Rows, p *SavedPiece) error {
 		return row.Scan(&p.ID, &p.Round, &p.Description, &p.Acceptance, &p.Status, &p.Start, &p.Report, &p.Commands, &p.Tokens)
 	})
 	return h, err
 }
 
-func readRows[T any](db *sql.DB, task, query string, scan func(*sql.Rows, *T) error) ([]T, error) {
+type queryer interface {
+	Query(string, ...any) (*sql.Rows, error)
+}
+
+func readRows[T any](db queryer, task, query string, scan func(*sql.Rows, *T) error) ([]T, error) {
 	rows, err := db.Query(query, task)
 	if err != nil {
 		return nil, err

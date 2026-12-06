@@ -114,7 +114,7 @@ func TestTaskBrokenMCP(t *testing.T) {
 	var progress bytes.Buffer
 	o.Progress = &progress
 	p.turns = []codex.Response{reply(write("result.txt", "ok"), report("done", "ready")), reply(report("done", "accepted"))}
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("%+v %v %s", res, err, progress.String())
 	}

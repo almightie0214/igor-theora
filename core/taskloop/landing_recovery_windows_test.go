@@ -81,7 +81,7 @@ func runLandingChild(t *testing.T, spec string) {
 		StartWorker: func(_ context.Context, _ string, dir string, _ sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
 			return worker{dir: dir, cache: env.Cache}, nil
 		}}
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	t.Fatalf("harness returned before interruption: %+v: %v", res, err)
 }
 

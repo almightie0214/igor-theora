@@ -131,7 +131,7 @@ func TestParallelPiecesAskAndReview(t *testing.T) {
 	})
 	reviewer := &script{turns: []codex.Response{reply(report("done", "green verified")), reply(report("done", "final verdict"))}}
 	o.Reviewer = reviewer
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("result %+v: %v", res, err)
 	}
@@ -226,7 +226,7 @@ func TestRestartOrchestrator(t *testing.T) {
 		return codex.Response{}, errors.New("extra turn")
 	})
 	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "accepted"))}}
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -243,7 +243,7 @@ func TestAllBlockedStopsTask(t *testing.T) {
 	o.Implementer = model(func(context.Context, codex.Request) (codex.Response, error) {
 		return codex.Response{}, fmt.Errorf("implementer: %w", provider.ErrAllBlocked)
 	})
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err == nil || res.Reason != "all_blocked" || !strings.Contains(progress.String(), "all_blocked") {
 		t.Fatalf("%+v %v %s", res, err, progress.String())
 	}
@@ -251,5 +251,51 @@ func TestAllBlockedStopsTask(t *testing.T) {
 	var reason string
 	if err := taskDB(t).QueryRow("select end_reason from tasks where id=?", g.ID).Scan(&reason); err != nil || reason != res.Reason {
 		t.Fatal(reason, err)
+	}
+}
+
+func TestHumanMessageBeforeNextOrchestratorRequest(t *testing.T) {
+	g, o, _ := fixture(t, testdir.New(t))
+	const body = "check this during the same round"
+	stop := errors.New("end fixture")
+	requests := 0
+	o.Orchestrator = model(func(_ context.Context, req codex.Request) (codex.Response, error) {
+		requests++
+		switch requests {
+		case 1:
+			if _, err := taskloop.Add(t.Context(), g, o.Store); err == nil || !strings.Contains(err.Error(), "이미 도는 중") {
+				t.Fatalf("add during run: %v", err)
+			}
+			if _, err := o.Store.Tell(g.ID, body); err != nil {
+				return codex.Response{}, err
+			}
+			return reply(call("decide", "situation", "test", "choice", "continue", "reason", "check inbox")), nil
+		case 2:
+			if tail := req.Items[len(req.Items)-1]; tail.Role != "user" || tail.Text != body {
+				t.Fatalf("next request tail %+v", tail)
+			}
+		}
+		return codex.Response{}, stop
+	})
+	res, err := taskloop.Run(t.Context(), g.ID, o)
+	if !errors.Is(err, stop) || res.Round != 1 || requests != 2 {
+		t.Fatal(res, requests, err)
+	}
+	pending, err := o.Store.PendingMessages(g.ID)
+	if err != nil || len(pending) != 0 {
+		t.Fatal(pending, err)
+	}
+	const followup = "while stopped"
+	if _, err := o.Store.Tell(g.ID, followup); err != nil {
+		t.Fatal(err)
+	}
+	o.Orchestrator = model(func(_ context.Context, req codex.Request) (codex.Response, error) {
+		if tail := req.Items[len(req.Items)-1]; tail.Text != followup || strings.Count(messages(req), body) != 1 {
+			t.Fatalf("resumed request did not retain both messages: %+v", req.Items)
+		}
+		return codex.Response{}, stop
+	})
+	if _, err := taskloop.Run(t.Context(), g.ID, o); !errors.Is(err, stop) {
+		t.Fatal(err)
 	}
 }

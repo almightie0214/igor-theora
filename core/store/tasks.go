@@ -31,9 +31,8 @@ func changedOne(result sql.Result, err error) error {
 	return err
 }
 
-func (s *Store) StartTask(id, repo, base, dir, ref, workspace string, spec any) error {
-	return changedOne(s.db.Exec(`INSERT INTO tasks(id, repo, base, spec, run_dir, snapshot_ref, workspace, status)
-		VALUES(?, ?, ?, ?, ?, ?, ?, 'running')`, id, repo, base, jsonText{spec}, dir, ref, workspace))
+func (s *Store) StartTask(id, dir, ref, workspace string) error {
+	return changedOne(s.db.Exec("UPDATE tasks SET run_dir=?,snapshot_ref=?,workspace=?,status='running' WHERE id=? AND status='waiting'", dir, ref, workspace, id))
 }
 
 func (s *Store) StopTask(id, reason string) error {

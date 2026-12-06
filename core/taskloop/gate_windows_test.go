@@ -51,7 +51,7 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 		reply(tool("shell", map[string]string{"command": `echo implementer>"%GOCACHE%\marker"`}), write(".env", "changed"), write("build.tmp", "artifact"), write(".gitignore", ""), write(gate.Filename, `{"checks":["exit /b 0"]}`), done),
 		reply(write("fixed", "yes"), done), reply(report("done", "accepted")),
 	}
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || res.Round != 2 {
 		t.Fatalf("%+v %v; verdicts %+v", res, err, gateResults(t))
 	}
@@ -82,7 +82,7 @@ func TestGateFailureKeysAndLogs(t *testing.T) {
 	goCmd := "(for /L %i in (1,1,1200) do @echo prefix-%i) & " + failGo + " & exit /b 1"
 	other := "type work & exit /b 3"
 	setChecks(t, g.Repo, goCmd, other)
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err == nil || res.Reason != "error" {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -111,7 +111,7 @@ func TestGatePrepareFailure(t *testing.T) {
 	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["echo failed-install & exit /b 7"],"checks":["echo unexpected-check"]}`)
 	git(t, g.Repo, "commit", "-am", "prepare")
 	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready"))}
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err == nil || res.Reason != "error" {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -143,7 +143,7 @@ func TestGeneratedGateDefinition(t *testing.T) {
 				p.turns = append(p.turns, reply(report("done", `{"prepare":["echo prepared>install"],"checks":["if not exist install exit /b 1"]}`)),
 					reply(tool("shell", map[string]string{"command": "git ls-files --error-unmatch theora.gate.json && echo yes>result"}), report("done", "ready")), reply(report("done", "accepted")))
 			}
-			res, err := taskloop.Run(t.Context(), g, o)
+			res, err := taskloop.Run(t.Context(), g.ID, o)
 			if tc.stop {
 				if err == nil || res.Reason != "error" || !strings.Contains(res.Detail, "unknown gate field") || res.Round != 0 || res.Commit != "" || len(p.requests) != 2 {
 					t.Fatalf("%+v %v", res, err)
@@ -199,7 +199,7 @@ func TestGateClassification(t *testing.T) {
 	setChecks(t, g.Repo, "echo ./tools ./... || go test ./...")
 	token := "AKIA" + strings.Repeat("X", 16)
 	p.turns = []codex.Response{reply(write("go.mod", "module example\n"), write("package.json", "{}"), write(".github/workflows/ci.yml", "ci"), write("install.ps1", "echo build"), write("tools/check.go", "file"), write("tools-alt/check.go", "file"), write("test/added", "test"), write("testdata/input", "data"), write("tests/short", "first\n"), write("new_test.go", "test"), write("config.txt", token), write("README", "harmless"), tool("shell", map[string]string{"command": "del old.spec.ts"}), report("done", "ready")), reply(report("done", "accepted"))}
-	_, err := taskloop.Run(t.Context(), g, o)
+	_, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestGatePairMetrics(t *testing.T) {
 	git(t, g.Repo, "add", ".")
 	git(t, g.Repo, "commit", "-m", "metrics base")
 	p.turns = []codex.Response{reply(write("example.go", "\tupdated\nunchanged\n\n"), write("example_test.go", "flat\n\t    nested\n"), write("binary.bin", "\x00binary"), report("done", "ready")), reply(report("done", "accepted"))}
-	_, err := taskloop.Run(t.Context(), g, o)
+	_, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil {
 		t.Fatal(err)
 	}

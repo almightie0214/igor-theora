@@ -20,6 +20,7 @@ import (
 func TestAcceptanceRoundsAndStore(t *testing.T) {
 	g, o, _ := fixture(t, testdir.New(t))
 	g.Criteria[0] = gate.Criterion{Text: "result.txt contains green", Verify: "auto"}
+	addTask(t, g, o)
 	const command = "call ./check.cmd"
 	const testCode = "@findstr /x green result.txt || (echo missing-green & exit /b 1)\r\n"
 	o.Implementer = model(func(ctx context.Context, r codex.Request) (codex.Response, error) {
@@ -58,7 +59,7 @@ func TestAcceptanceRoundsAndStore(t *testing.T) {
 	o.Orchestrator = orchestrator
 	reviewer := &script{turns: []codex.Response{reply(report("done", "test remains effective"))}}
 	o.Reviewer = reviewer
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" || res.Round != 2 {
 		t.Fatalf("%+v %v; verdicts: %+v", res, err, gateResults(t))
 	}
@@ -90,7 +91,7 @@ func TestAcceptanceRoundsAndStore(t *testing.T) {
 		t.Fatalf("verdicts %+v", vs)
 	}
 	checkTaskRows(t, res, command)
-	if _, err := taskloop.Run(t.Context(), g, o); err == nil {
+	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil {
 		t.Fatal("duplicate task started")
 	}
 }
@@ -110,7 +111,7 @@ func checkTaskRows(t *testing.T, res taskloop.Result, command string) {
 		{"select count(*) from decisions where actor='harness' and situation='인수 테스트 조각 완료'", 1},
 		{"select count(*) from decisions where actor='orchestrator' and choice='use green'", 1},
 		{"select count(*) from verdicts where snapshot <> '' and json_valid(verdict)", 2},
-		{"select count(*) from usage where provider='sample-provider' and model='sample-model' and account='sample-account' and tokens=76 and piece_id='p2' and role='implementer' and round=2", 1},
+		{"select count(*) from usage where provider='sample-provider' and model='sample-model' and account='sample-account' and input+output=76 and piece_id='p2' and role='implementer' and round=2", 1},
 	} {
 		var got int
 		if err := db.QueryRow(tc.query).Scan(&got); err != nil || got != tc.want {
@@ -178,7 +179,7 @@ func TestRollbackSnapshot(t *testing.T) {
 		}
 		return codex.Response{}, errors.New("extra turn")
 	})
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || git(t, g.Repo, "show", res.Commit+":base") != "base" || git(t, g.Repo, "show", res.Commit+":final") != "published" {
 		t.Fatalf("%+v %v", res, err)
 	}

@@ -44,12 +44,13 @@ func TestConcurrentTasks(t *testing.T) {
 	for i, id := range tasks {
 		task, opts := g, o
 		task.ID = id
+		addTask(t, task, opts)
 		opts.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
 		opts.Implementer = &script{turns: []codex.Response{reply(write(id, id), report("done", "ready"))}}
 		opts.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass")), reply(report("done", "pass after catch-up"))}}
 		wg.Go(func() {
 			<-start
-			res, err := taskloop.Run(t.Context(), task, opts)
+			res, err := taskloop.Run(t.Context(), task.ID, opts)
 			results[i] = res
 			if err != nil || res.Reason != "passed" {
 				t.Errorf("%s: %+v %v", id, res, err)

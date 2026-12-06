@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,7 +24,10 @@ import (
 //go:embed schema.sql
 var schema string
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db   *sql.DB
+	home string
+}
 
 func Open(home string) (*Store, error) {
 	dir, err := filepath.Abs(filepath.Join(home, "data"))
@@ -33,21 +37,45 @@ func Open(home string) (*Store, error) {
 	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
 		return nil, err
 	}
-	path := filepath.ToSlash(filepath.Join(dir, "theora.sqlite3"))
-	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(path, "/"), RawQuery: "_busy_timeout=5000&_foreign_keys=on"}
-	db, err := sql.Open("sqlite", u.String())
+	db, err := connect(dir, "rwc")
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
 	if err = enableWAL(db); err == nil {
 		_, err = db.Exec(schema)
 	}
 	if err != nil {
 		db.Close()
-		return nil, fmt.Errorf("open %s: %w", path, err)
+		return nil, fmt.Errorf("open %s: %w", filepath.Join(dir, "theora.sqlite3"), err)
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, home: home}, nil
+}
+
+// OpenExisting opens an existing database without initializing the schema.
+func OpenExisting(home string) (*Store, error) {
+	dir := filepath.Join(home, "data")
+	if _, err := os.Stat(filepath.Join(dir, "theora.sqlite3")); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	db, err := connect(dir, "rw")
+	if err != nil {
+		return nil, err
+	}
+	return &Store{db: db, home: home}, nil
+}
+
+func connect(dir, mode string) (*sql.DB, error) {
+	path := filepath.ToSlash(filepath.Join(dir, "theora.sqlite3"))
+	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(path, "/"), RawQuery: "mode=" + mode + "&_txlock=immediate&_busy_timeout=5000&_foreign_keys=on"}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	return db, nil
 }
 
 func enableWAL(db *sql.DB) error {

@@ -50,7 +50,7 @@ func crashChild(t *testing.T, spec string) {
 		StartWorker: func(_ context.Context, _ string, dir string, _ sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
 			return interruptedWriter{worker{dir: dir, cache: env.Cache}}, nil
 		}}
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	t.Fatalf("child returned %+v %v", res, err)
 }
 
@@ -105,7 +105,7 @@ func TestResumeCrashedHarness(t *testing.T) {
 	i := &script{turns: []codex.Response{reply(report("done", "resumed report"))}}
 	o.Orchestrator, o.Implementer, o.Reviewer = c, i, &script{turns: []codex.Response{reply(report("done", "pass"))}}
 	checkRestoredWorker(&o)
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || res.Dir != dir || res.Round != 1 || res.Reason != "passed" {
 		t.Fatalf("resume %+v %v", res, err)
 	}
@@ -119,7 +119,7 @@ func TestResumeCrashedHarness(t *testing.T) {
 		t.Fatal("missing restart notice", messages(c.requests[0]))
 	}
 	checkTranscriptFiles(t, dir)
-	if _, err = taskloop.Run(t.Context(), g, o); err == nil || len(c.requests) != 2 || len(i.requests) != 1 {
+	if _, err = taskloop.Run(t.Context(), g.ID, o); err == nil || len(c.requests) != 2 || len(i.requests) != 1 {
 		t.Fatalf("passed Task ran again: %v", err)
 	}
 }
@@ -135,7 +135,7 @@ func killRunningHarness(t *testing.T, g taskloop.Task, o taskloop.Options, root 
 	if get(t, filepath.Join(o.Home, "theora-work", workspace, "work"), "partial") != "half" {
 		t.Fatal("missing partial write")
 	}
-	if _, err := taskloop.Run(t.Context(), g, o); err == nil || !strings.Contains(err.Error(), "이미 도는 중") {
+	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil || !strings.Contains(err.Error(), "이미 도는 중") {
 		t.Fatalf("duplicate Run: %v", err)
 	}
 	if err := cmd.Process.Kill(); err != nil {

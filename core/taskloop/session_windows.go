@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/store"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (r *run) event(piece, role, kind, summary, path string) error {
@@ -48,20 +48,32 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		return session.Result{}, err
 	}
 	s.Compact, s.Tools.Stall = r.opts.Compact, r.opts.Stall
+	var through int64
+	if s.Role == "orchestrator" {
+		s.BeforeReceive = func() ([]session.Message, error) {
+			rows, err := r.opts.Store.PendingMessages(r.task.ID)
+			var inbox []session.Message
+			for _, row := range rows {
+				inbox = append(inbox, session.Message{From: "human", Text: row.Body})
+				through = row.ID
+			}
+			return inbox, err
+		}
+	}
 	var recordErr error
 	backgrounds := map[uint64]int{}
 	s.Record = func(e session.Event) {
 		if recordErr != nil {
 			return
 		}
-		recordErr = r.recordEvent(piece, s.Role, s.Transcript, e)
+		recordErr = r.recordEvent(piece, s.Role, checkpoint, e)
 		if recordErr != nil {
 			r.abort(recordErr)
 			return
 		}
-		if s.Role == "orchestrator" && e.Request != nil && !e.Memo && r.previous != nil && r.notice != "" {
-			recordErr = r.opts.Store.SpecNotified(r.task.ID)
-			r.notice = ""
+		if e.Request != nil && !e.Memo && s.Role == "orchestrator" {
+			recordErr = r.acknowledge(through)
+			through = 0
 			if recordErr != nil {
 				r.abort(recordErr)
 				return
@@ -99,6 +111,19 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 	return res, errors.Join(err, recordErr, endErr)
 }
 
+func (r *run) acknowledge(through int64) error {
+	if through != 0 {
+		if err := r.opts.Store.Delivered(r.task.ID, through); err != nil {
+			return err
+		}
+	}
+	if r.previous != nil && r.notice != "" {
+		r.notice = ""
+		return r.opts.Store.SpecNotified(r.task.ID)
+	}
+	return nil
+}
+
 func (p *pieceReport) command(w *session.WorkFact, backgrounds map[uint64]int) {
 	f := commandFact{Command: w.Command, Exit: w.Exit, Stopped: w.Stopped}
 	if w.Background != 0 {
@@ -111,7 +136,8 @@ func (p *pieceReport) command(w *session.WorkFact, backgrounds map[uint64]int) {
 	p.Commands = append(p.Commands, f)
 }
 
-func (r *run) recordEvent(piece, role, path string, e session.Event) error {
+func (r *run) recordEvent(piece, role string, checkpoint store.Checkpoint, e session.Event) error {
+	path := checkpoint.Path
 	if e.MCP != nil {
 		return r.recordMCP(piece, role, path, *e.MCP)
 	}
@@ -130,14 +156,14 @@ func (r *run) recordEvent(piece, role, path string, e session.Event) error {
 		return nil
 	}
 	for _, t := range resp.Tried {
-		if err := r.opts.Store.Usage(r.task.ID, r.round, piece, role, t.Provider, t.Model, t.Account, t.Usage.Input+t.Usage.Output); err != nil {
+		if err := r.opts.Store.Usage(r.task.ID, r.round, piece, role, checkpoint.ID, t.Provider, t.Model, t.Account, t.Usage); err != nil {
 			return err
 		}
 	}
 	if e.Err != nil && resp.Status == "" && len(resp.Items) == 0 && resp.Usage == (codex.Usage{}) {
 		return nil
 	}
-	return r.opts.Store.Usage(r.task.ID, r.round, piece, role, resp.Provider, resp.Model, resp.Account, resp.Usage.Input+resp.Usage.Output)
+	return r.opts.Store.Usage(r.task.ID, r.round, piece, role, checkpoint.ID, resp.Provider, resp.Model, resp.Account, resp.Usage)
 }
 
 func eventSummary(e session.Event) (kind, summary string) {

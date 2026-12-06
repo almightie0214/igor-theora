@@ -5,11 +5,11 @@ CREATE TABLE IF NOT EXISTS tasks (
     repo TEXT NOT NULL,
     base TEXT NOT NULL,
     spec TEXT NOT NULL,
-    run_dir TEXT NOT NULL,
-    snapshot_ref TEXT NOT NULL,
+    run_dir TEXT,
+    snapshot_ref TEXT,
     checkout TEXT,
     spec_notice TEXT NOT NULL DEFAULT '',
-    workspace TEXT NOT NULL,
+    workspace TEXT,
     status TEXT NOT NULL,
     end_reason TEXT
 );
@@ -94,9 +94,21 @@ CREATE TABLE IF NOT EXISTS usage (
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
     account TEXT NOT NULL,
-    tokens INTEGER NOT NULL,
+    session_id INTEGER REFERENCES sessions(id),
+    input INTEGER NOT NULL,
+    cached_input INTEGER,
+    output INTEGER NOT NULL,
     recorded_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS messages (
+    task_id TEXT NOT NULL REFERENCES tasks(id),
+    body TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    delivered_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS pending_messages ON messages(task_id) WHERE delivered_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS acceptance (
     task_id TEXT PRIMARY KEY NOT NULL REFERENCES tasks(id),

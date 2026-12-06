@@ -31,6 +31,7 @@ type Session struct {
 	Transcript                string
 	Resume                    bool
 	Inbox                     <-chan Message
+	BeforeReceive             func() ([]Message, error)
 
 	// Both callbacks run synchronously. Their arguments are read-only.
 	Record    func(Event)
@@ -135,15 +136,9 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 			return Result{Reason: Canceled}, err
 		}
 		s.checkMCP()
-		s.receive()
-		if err := s.prepare(ctx); err != nil {
+		req, err := s.nextRequest(ctx)
+		if err != nil {
 			return failed(ctx, err)
-		}
-		req := s.request()
-		s.sent = req
-		s.record(Event{Request: &req})
-		if s.log.err != nil {
-			return failed(ctx, s.log.err)
 		}
 		resp, err := s.call(ctx, req)
 		s.observe(resp, err, false)
@@ -187,6 +182,19 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 			return Result{Reason: reason, Report: report}, err
 		}
 	}
+}
+
+func (s *conversation) nextRequest(ctx context.Context) (codex.Request, error) {
+	if err := s.prepare(ctx); err != nil {
+		return codex.Request{}, err
+	}
+	if err := s.receive(); err != nil {
+		return codex.Request{}, err
+	}
+	req := s.request()
+	s.sent = req
+	s.record(Event{Request: &req})
+	return req, s.log.err
 }
 
 func (s *conversation) acceptResponse(resp codex.Response) {
@@ -238,23 +246,39 @@ func (s *conversation) appendItem(source string, item codex.Item, work *WorkFact
 	s.ids = append(s.ids, id)
 }
 
-func (s *conversation) receive() {
+func (s *conversation) receive() error {
+	var pending []Message
+	if s.BeforeReceive != nil {
+		var err error
+		pending, err = s.BeforeReceive()
+		if err != nil {
+			return err
+		}
+	}
 	for {
 		select {
 		case m, ok := <-s.Inbox:
-			if !ok {
-				s.Inbox = nil
-				return
+			if ok {
+				s.appendMessage(m)
+				continue
 			}
-			if m.From != "human" && m.From != "coordinator" && m.From != "harness" {
-				s.log.err = errors.New("unknown inbox sender")
-				return
-			}
-			s.appendItem(m.From, message(m.Text), nil)
+			s.Inbox = nil
 		default:
-			return
 		}
+		break
 	}
+	for _, m := range pending {
+		s.appendMessage(m)
+	}
+	return s.log.err
+}
+
+func (s *conversation) appendMessage(m Message) {
+	if m.From != "human" && m.From != "coordinator" && m.From != "harness" {
+		s.log.err = errors.New("unknown inbox sender")
+		return
+	}
+	s.appendItem(m.From, message(m.Text), nil)
 }
 
 type WindowChange struct {
@@ -407,7 +431,7 @@ func (s *conversation) record(event Event) {
 	if event.Response != nil {
 		s.log.exchange("model_response", event.Response, event.Memo, event.Err)
 	}
-	if s.Record != nil {
+	if s.Record != nil && s.log.err == nil {
 		s.Record(event)
 	}
 }

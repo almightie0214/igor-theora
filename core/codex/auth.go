@@ -26,7 +26,7 @@ const defaultAuthorizeURL = "https://auth.openai.com/oauth/authorize"
 const lockPollInterval = 100 * time.Millisecond
 
 var (
-	ErrNotLoggedIn      = errors.New("not logged in; run theora-run login <provider>")
+	ErrNotLoggedIn      = errors.New("not logged in; run theora login <provider>")
 	ErrAuthFileInvalid  = errors.New("authentication file is invalid")
 	ErrAccountIDMissing = errors.New("account_id_missing")
 )
@@ -289,7 +289,7 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 	}
 	next.UserAgent = a.UserAgent
 	if err := saveAuth(next); err != nil {
-		return &ErrProviderRejected{Body: "cannot persist refreshed authentication; run theora-run login <provider>", Cause: err}
+		return &ErrProviderRejected{Body: "cannot persist refreshed authentication; run theora login <provider>", Cause: err}
 	}
 	return a.adopt(next)
 }
@@ -298,7 +298,7 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 func (a *Auth) adoptFileRefresh(sent string) (bool, error) {
 	current, err := LoadAuth(a.path)
 	if err != nil {
-		return false, &ErrProviderRejected{Body: "cannot read authentication before saving refresh; run theora-run login <provider>", Cause: err}
+		return false, &ErrProviderRejected{Body: "cannot read authentication before saving refresh; run theora login <provider>", Cause: err}
 	}
 	return current.Revision() != sent, a.adopt(current)
 }
@@ -399,7 +399,7 @@ func exchangeTokens(ctx context.Context, client *http.Client, endpoint, contentT
 	if errors.As(err, &invalid) {
 		status, message = invalid.Status, invalid.Error()
 	}
-	return token, &ErrProviderRejected{Status: status, Body: message + "; run theora-run login <provider>"}
+	return token, &ErrProviderRejected{Status: status, Body: message + "; run theora login <provider>"}
 }
 
 // Records transport facts without retaining an upstream body or choosing an auth policy.

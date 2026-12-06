@@ -16,6 +16,7 @@ import (
 func TestUnpinnedAcceptanceRetry(t *testing.T) {
 	g, o, p := fixture(t, testdir.New(t))
 	g.Criteria[0].Verify = "auto"
+	addTask(t, g, o)
 	coordinator := &script{turns: []codex.Response{
 		reply(accept("blocked"), call("wait"), propose()),
 		reply(accept("empty tree"), call("wait"), propose()),
@@ -24,7 +25,7 @@ func TestUnpinnedAcceptanceRetry(t *testing.T) {
 	o.Orchestrator = coordinator
 	done := call("report", "status", "done", "summary", "ready", "command", "type check.txt")
 	p.turns = []codex.Response{reply(report("blocked", "need more context")), reply(done), reply(write("check.txt", "check"), done), reply(report("done", "pass"))}
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" || len(coordinator.requests) != 3 {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -64,7 +65,7 @@ func TestPieceSessionRecovery(t *testing.T) {
 		}
 	})
 	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass"))}}
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -80,7 +81,7 @@ func TestStoreWriteStopsTask(t *testing.T) {
 	}
 	var progress bytes.Buffer
 	o.Progress = &progress
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err == nil || res.Reason != "error" || res.Commit != "" || !strings.Contains(err.Error(), "cannot persist event") {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -105,7 +106,7 @@ func TestCancelWhilePieceWaitsForAnswer(t *testing.T) {
 	})
 	var progress bytes.Buffer
 	o.Progress = &progress
-	res, err := taskloop.Run(ctx, g, o)
+	res, err := taskloop.Run(ctx, g.ID, o)
 	if !errors.Is(err, context.Canceled) || res.Reason != "canceled" {
 		t.Fatalf("%+v %v", res, err)
 	}

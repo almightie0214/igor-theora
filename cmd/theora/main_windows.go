@@ -1,0 +1,159 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/sys/windows"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/provider"
+	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/core/taskloop"
+)
+
+func main() {
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora task add <file> | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]")
+	}
+	flag.Parse()
+	args := flag.Args()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	err := Command(ctx, args, nil, os.Stdout)
+	stop()
+	if err == flag.ErrHelp {
+		flag.Usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func Command(ctx context.Context, args []string, client *http.Client, out io.Writer) error {
+	if err := checkArgs(args); err != nil {
+		return err
+	}
+	if args[0] == "login" {
+		return login(ctx, args[1])
+	}
+	home, err := config.HomeDir()
+	if err != nil {
+		return err
+	}
+	open := store.OpenExisting
+	if args[0] == "task" || args[0] == "models" {
+		open = store.Open
+	}
+	db, err := open(home)
+	if err != nil {
+		return err
+	}
+	if db != nil {
+		defer db.Close()
+	}
+	if args[0] == "status" {
+		return status(ctx, args[1:], db, out)
+	}
+	if db == nil {
+		return fmt.Errorf("없는 Task: %s", args[1])
+	}
+	return execute(ctx, args, home, db, client, out)
+}
+
+func checkArgs(args []string) error {
+	if len(args) == 0 {
+		return flag.ErrHelp
+	}
+	switch args[0] {
+	case "task":
+		if len(args) == 3 && args[1] == "add" {
+			return nil
+		}
+	case "run", "login":
+		if len(args) == 2 {
+			return nil
+		}
+	case "status", "models":
+		if len(args) <= 2 {
+			return nil
+		}
+	case "tell":
+		if len(args) >= 3 && strings.TrimSpace(strings.Join(args[2:], " ")) != "" {
+			return nil
+		}
+		return fmt.Errorf("tell 내용을 입력하세요")
+	}
+	return flag.ErrHelp
+}
+
+func execute(ctx context.Context, args []string, home string, db *store.Store, client *http.Client, out io.Writer) error {
+	switch args[0] {
+	case "task":
+		task, err := taskloop.Load(args[2])
+		if err != nil {
+			return err
+		}
+		msg, err := taskloop.Add(ctx, task, db)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(out, task.ID, msg)
+		return err
+	case "tell":
+		state, err := db.Tell(args[1], strings.Join(args[2:], " "))
+		if err != nil {
+			return err
+		}
+		when := "다음 run의 첫 조율자 요청 전에 전달합니다."
+		if state == "running" || state == "landing" {
+			when = "조율자의 다음 요청 전에 전달합니다. 실행이 끊겼으면 다음 run의 첫 요청 전에 전달합니다."
+		}
+		_, err = fmt.Fprintln(out, when)
+		return err
+	case "run":
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		_, err = taskloop.Run(ctx, args[1], taskloop.Options{Home: home, WorkerExe: filepath.Join(filepath.Dir(exe), "theora-worker.exe"), Store: db, Client: client, Progress: os.Stderr})
+		return err
+	default:
+		filter := ""
+		if len(args) == 2 {
+			filter = args[1]
+		}
+		roles, err := provider.Load(home, os.Stderr, client, db)
+		if err != nil {
+			return err
+		}
+		return roles.RefreshModels(ctx, filter, out)
+	}
+}
+
+func login(ctx context.Context, name string) error {
+	dir, err := config.SecretsDir()
+	if err != nil {
+		return err
+	}
+	if p, ok := codex.ProviderByID(name); ok && p.KeyOnly {
+		handle := windows.Handle(os.Stdin.Fd())
+		var mode uint32
+		if windows.GetConsoleMode(handle, &mode) == nil {
+			if err := windows.SetConsoleMode(handle, mode&^windows.ENABLE_ECHO_INPUT); err != nil {
+				return err
+			}
+			defer windows.SetConsoleMode(handle, mode)
+		}
+	}
+	return provider.Login(ctx, dir, name, os.Stdin, os.Stderr)
+}

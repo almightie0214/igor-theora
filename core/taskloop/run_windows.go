@@ -3,11 +3,11 @@ package taskloop
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -27,6 +27,7 @@ type Options struct {
 	Home, WorkerExe                     string
 	Store                               *store.Store
 	Orchestrator, Implementer, Reviewer session.Provider
+	Client                              *http.Client
 	Progress                            io.Writer
 	Stall                               time.Duration
 	Compact                             int
@@ -91,34 +92,36 @@ func jsonFile(path string, v any) error {
 	return fileio.WriteFile(path, append(data, '\n'), 0600)
 }
 
-func Run(ctx context.Context, task Task, opts Options) (result Result, err error) {
-	if err = task.validate(); err != nil {
-		return result, err
+func Run(ctx context.Context, id string, opts Options) (result Result, err error) {
+	if opts.Store == nil || !filepath.IsAbs(opts.Home) {
+		return result, errors.New("store and absolute Theora home are required")
 	}
-	if err = opts.validate(); err != nil {
-		return result, err
-	}
-	task.Repo, err = filepath.Abs(task.Repo)
+	release, err := opts.Store.LockTask(id)
 	if err != nil {
 		return result, err
-	}
-	lock := fmt.Sprintf("%x.lock", sha256.Sum256([]byte(task.ID)))
-	release, acquired, err := fileio.TryLockFile(filepath.Join(opts.Home, "data", "task-locks", lock))
-	if err != nil {
-		return result, err
-	}
-	if !acquired {
-		return result, fmt.Errorf("Task %s 이미 도는 중", task.ID)
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	previous, err := opts.Store.TaskRun(task.ID)
+	previous, err := opts.Store.TaskRun(id)
 	if err != nil {
 		return result, err
 	}
-	if previous != nil && previous.EndReason == "passed" {
-		return result, fmt.Errorf("이미 착륙한 Task: %s", task.ID)
+	if previous == nil {
+		return result, fmt.Errorf("없는 Task: %s", id)
+	}
+	if previous.EndReason == "passed" {
+		return result, fmt.Errorf("이미 착륙한 Task: %s", id)
+	}
+	var task Task
+	if err := json.Unmarshal(previous.Spec, &task); err != nil {
+		return result, err
 	}
 	if err := validateBase(ctx, task); err != nil {
+		return result, err
+	}
+	if previous.Status == "waiting" {
+		previous = nil
+	}
+	if err := opts.configure(); err != nil {
 		return result, err
 	}
 	if opts.Progress == nil {
@@ -262,9 +265,26 @@ func newRunDir(task Task, home string) (string, string, error) {
 	return dir, "refs/theora/" + task.ID + "/" + stamp + "/snapshots", nil
 }
 
-func (opts Options) validate() error {
-	if opts.Store == nil || opts.Orchestrator == nil || opts.Implementer == nil || opts.Reviewer == nil || !filepath.IsAbs(opts.Home) {
-		return errors.New("store, all role providers and absolute Theora home are required")
+func (opts *Options) configure() error {
+	if opts.Orchestrator != nil || opts.Implementer != nil || opts.Reviewer != nil {
+		if opts.Orchestrator == nil || opts.Implementer == nil || opts.Reviewer == nil {
+			return errors.New("all role providers are required")
+		}
+		return nil
 	}
+	var err error
+	opts.Stall, err = config.NoProgressLimit(opts.Home, sandbox.DefaultStall)
+	if err != nil {
+		return err
+	}
+	opts.Compact, err = config.CompactionPercent(opts.Home)
+	if err != nil {
+		return err
+	}
+	roles, err := provider.Load(opts.Home, opts.Progress, opts.Client, opts.Store)
+	if err != nil {
+		return err
+	}
+	opts.Orchestrator, opts.Implementer, opts.Reviewer = roles.Orchestrator, roles.Implementer, roles.Reviewer
 	return nil
 }

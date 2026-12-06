@@ -1,15 +1,11 @@
 package taskloop
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/session"
@@ -20,7 +16,7 @@ func (r *run) register() error {
 	g, db := r.task, r.opts.Store
 	workspace := filepath.Base(filepath.Dir(r.work))
 	if r.previous == nil {
-		return db.StartTask(g.ID, normalizedPath(g.Repo), g.Base, r.dir, r.ref, workspace, g)
+		return db.StartTask(g.ID, r.dir, r.ref, workspace)
 	}
 	if !filepath.IsLocal(r.previous.Workspace) || filepath.Base(r.previous.Workspace) != r.previous.Workspace || r.previous.Workspace == "." {
 		return errors.New("invalid saved workspace")
@@ -33,17 +29,8 @@ func (r *run) register() error {
 	}
 	r.round = r.saved.Round
 	reset := r.newDecision("harness", "하네스 다시 시작", "reset", "개입 단계를 처음으로 돌려 무진전 반복 횟수를 0으로 초기화함")
-	diffs, err := specChanges(r.previous.Spec, g)
-	if err != nil {
-		return err
-	}
 	r.notice = r.previous.SpecNotice
-	var change *store.Decision
-	if diffs != "" {
-		change = new(store.Decision(r.newDecision("harness", "Task 명세 변경", diffs, "새 명세를 적용하고 인수 테스트 고정을 풀었음")))
-		r.notice += "\n" + change.Choice + "\n" + change.Reason
-	}
-	if err = db.ResumeTask(g.ID, normalizedPath(g.Repo), g.Base, workspace, r.notice, g, store.Decision(reset), change); err != nil {
+	if err = db.ResumeTask(g.ID, workspace, store.Decision(reset)); err != nil {
 		return err
 	}
 	for _, d := range r.saved.Decisions {
@@ -51,29 +38,7 @@ func (r *run) register() error {
 	}
 	r.decisions = append(r.decisions, reset)
 	r.notifyDecision(reset)
-	if change != nil {
-		r.saved.Hashes = nil
-		r.decisions = append(r.decisions, gate.Decision(*change))
-		r.notifyDecision(gate.Decision(*change))
-	}
 	return nil
-}
-
-func specChanges(old json.RawMessage, g Task) (string, error) {
-	var before, after map[string]json.RawMessage
-	if err := json.Unmarshal(old, &before); err != nil {
-		return "", err
-	}
-	if err := json.Unmarshal([]byte(jsonText(g)), &after); err != nil {
-		return "", err
-	}
-	var changes []string
-	for _, field := range slices.Sorted(maps.Keys(after)) {
-		if !bytes.Equal(before[field], after[field]) {
-			changes = append(changes, fmt.Sprintf("%s: %s → %s", field, before[field], after[field]))
-		}
-	}
-	return strings.Join(changes, "\n"), nil
 }
 
 func (r *run) startRounds() error {

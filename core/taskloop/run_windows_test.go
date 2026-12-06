@@ -174,7 +174,15 @@ func fixture(t *testing.T, root string) (taskloop.Task, taskloop.Options, *scrip
 		}
 		return worker{dir: dir, cache: cache}, nil
 	}}
+	addTask(t, g, o)
 	return g, o, p
+}
+
+func addTask(t *testing.T, g taskloop.Task, o taskloop.Options) {
+	t.Helper()
+	if _, err := taskloop.Add(t.Context(), g, o.Store); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func setChecks(t *testing.T, repo string, commands ...string) {
@@ -252,7 +260,7 @@ func TestReviewedTreeLanding(t *testing.T) {
 	t.Setenv("GIT_CONFIG_COUNT", "1")
 	t.Setenv("GIT_CONFIG_KEY_0", "user.name")
 	t.Setenv("GIT_CONFIG_VALUE_0", "Host checkout")
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" || res.Round != 1 {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -340,7 +348,7 @@ func TestWorkspaceCleanupFailure(t *testing.T) {
 	}
 	var progress bytes.Buffer
 	o.Progress = &progress
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" || git(t, g.Repo, "rev-parse", g.Base) != res.Commit {
 		t.Fatalf("export: %+v, %v", res, err)
 	}
@@ -355,7 +363,7 @@ func TestWorkspaceParentUnavailable(t *testing.T) {
 	g, o, p := fixture(t, testdir.New(t))
 	parent := filepath.Join(o.Home, "theora-work")
 	put(t, parent, "occupied")
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err == nil || !strings.Contains(err.Error(), parent) || res.Dir != "" || len(p.requests) != 0 || get(t, o.Home, "theora-work") != "occupied" {
 		t.Fatalf("workspace setup: %+v, %v", res, err)
 	}
@@ -422,7 +430,7 @@ func TestTaskWithSRT(t *testing.T) {
 			tool("read", map[string]string{"path": "check-output"})),
 		reply(report("done", "read result")),
 	}
-	res, err := taskloop.Run(t.Context(), g, o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil {
 		t.Fatalf("run: %+v, %v\n%s", res, err, progress.String())
 	}
@@ -454,10 +462,11 @@ func TestTaskWithSRT(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer o.Store.Close()
+		addTask(t, g, o)
 		before := len(p.requests)
 		observer := &script{turns: []codex.Response{reply(spawn("check isolation"), call("wait"))}}
 		o.Orchestrator = observer
-		_, err = taskloop.Run(t.Context(), g, o)
+		_, err = taskloop.Run(t.Context(), g.ID, o)
 		if err == nil || len(p.requests) != before || len(observer.requests) != 2 {
 			t.Fatalf("inherited home: %v (worker calls %d, coordinator calls %d)", err, len(p.requests)-before, len(observer.requests))
 		}

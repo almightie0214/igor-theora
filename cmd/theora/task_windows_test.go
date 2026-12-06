@@ -1,0 +1,233 @@
+package main_test
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	cli "github.com/almightie0214/igor-theora/cmd/theora"
+	"github.com/almightie0214/igor-theora/internal/testdir"
+)
+
+type taskCLI struct {
+	t          *testing.T
+	db         *sql.DB
+	home, path string
+	client     *http.Client
+}
+
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func newTaskCLI(t *testing.T) *taskCLI {
+	t.Helper()
+	home := testdir.Home(t)
+	root := testdir.New(t)
+	repo := filepath.Join(root, "repo")
+	t.Setenv("GIT_CONFIG_GLOBAL", "NUL")
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	writeFile(t, filepath.Join(repo, "theora.gate.json"), `{"checks":["echo test"]}`)
+	for _, args := range [][]string{{"init", "--template=", "-b", "main"}, {"add", "."}, {"-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "-m", "base"}} {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(string(out), err)
+		}
+	}
+	db, err := sql.Open("sqlite", filepath.Join(home, "data", "theora.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	c := &taskCLI{t: t, home: home, path: filepath.Join(root, "task.json"), db: db}
+	c.spec("original")
+	return c
+}
+func (c *taskCLI) spec(outcome string) {
+	writeFile(c.t, c.path, fmt.Sprintf(`{"id":"demo","repo":"repo","base":"main","outcome":%q,"criteria":[{"text":"verify","verify":"review"}]}`, outcome))
+}
+func (c *taskCLI) command(args ...string) string {
+	c.t.Helper()
+	var out bytes.Buffer
+	if err := cli.Command(c.t.Context(), args, c.client, &out); err != nil {
+		c.t.Fatalf("%v: %v", args, err)
+	}
+	return out.String()
+}
+func (c *taskCLI) fails(want string, args ...string) {
+	c.t.Helper()
+	err := cli.Command(c.t.Context(), args, c.client, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), want) {
+		c.t.Fatalf("%v: %v, want %s", args, err, want)
+	}
+}
+func (c *taskCLI) count(want int, query string) {
+	c.t.Helper()
+	var n int
+	if err := c.db.QueryRow(query).Scan(&n); err != nil || n != want {
+		c.t.Fatalf("%s = %d: %v", query, n, err)
+	}
+}
+
+func TestTaskCommands(t *testing.T) {
+	c := newTaskCLI(t)
+	c.fails("없는 Task", "run", "absent")
+	c.fails("없는 Task", "tell", "absent", "text")
+	writeFile(t, c.path, `{"unexpected":1}`)
+	c.fails(`unknown field "unexpected"`, "task", "add", c.path)
+	writeFile(t, c.path, `{"id":"demo","repo":"repo","base":"missing","outcome":"test","criteria":[{"text":"x","verify":"auto"}]}`)
+	c.fails("missing", "task", "add", c.path)
+	c.spec("original")
+	c.command("task", "add", c.path)
+	c.count(1, "select count(*) from tasks where status='waiting' and run_dir is null and snapshot_ref is null and workspace is null")
+	if out := c.command("task", "add", c.path); !strings.Contains(out, "변경 없음") {
+		t.Fatal(out)
+	}
+	c.spec("waiting update")
+	c.command("task", "add", c.path)
+	c.count(0, "select count(*) from decisions")
+	if _, err := c.db.Exec(`UPDATE tasks SET status='stopped',end_reason='canceled';
+		INSERT INTO acceptance VALUES('demo','run tests','{}','snapshot','now')`); err != nil {
+		t.Fatal(err)
+	}
+	c.spec("changed")
+	c.command("task", "add", c.path)
+	c.count(0, "select count(*) from acceptance")
+	c.count(1, "select count(*) from tasks where spec_notice like '%waiting update%' and spec_notice like '%changed%' and status='stopped'")
+	if out := c.command("status", "demo"); !strings.Contains(out, "결정 [새]") || !strings.Contains(out, "waiting update") || !strings.Contains(out, "changed") {
+		t.Fatal(out)
+	}
+	if _, err := c.db.Exec("update tasks set status='landing'"); err != nil {
+		t.Fatal(err)
+	}
+	if out := c.command("status"); !strings.Contains(out, "끊김") {
+		t.Fatal(out)
+	}
+	if _, err := c.db.Exec("update tasks set status='stopped',end_reason='passed'"); err != nil {
+		t.Fatal(err)
+	}
+	c.fails("이미 착륙한 Task", "tell", "demo", "late")
+	c.fails("이미 착륙한 Task", "run", "demo")
+	c.fails("이미 착륙한 Task", "task", "add", c.path)
+	c.count(0, "select count(*) from messages")
+}
+
+func TestRunAfterBaseBranchDeleted(t *testing.T) {
+	c := newTaskCLI(t)
+	c.command("task", "add", c.path)
+	for _, args := range [][]string{{"switch", "--detach"}, {"branch", "-d", "main"}} {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = filepath.Join(filepath.Dir(c.path), "repo")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(string(out), err)
+		}
+	}
+	c.fails(`로컬 base 브랜치 "main"`, "run", "demo")
+}
+
+func TestQueuedTellAndSessionStatus(t *testing.T) {
+	c := newTaskCLI(t)
+	c.command("task", "add", c.path)
+	c.fails("내용", "tell", "demo", "  ")
+	const human = "follow this instruction"
+	if out := c.command("tell", "demo", "follow", "this", "instruction"); !strings.Contains(out, "다음 run") {
+		t.Fatal(out)
+	}
+	if out := c.command("status", "demo"); !strings.Contains(out, "미전달 tell  "+human) {
+		t.Fatal(out)
+	}
+	c.fakeProvider(human)
+	c.fails("blocked", "run", "demo")
+	c.count(1, "select count(*) from messages where delivered_at is not null")
+	var path string
+	if err := c.db.QueryRow("select checkpoint_path from sessions where role='orchestrator'").Scan(&path); err != nil {
+		t.Fatal(err)
+	}
+	transcript, err := os.ReadFile(path)
+	if err != nil || !bytes.Contains(transcript, []byte(`"source":"human"`)) {
+		t.Fatal("missing human transcript entry", err)
+	}
+	if out := c.command("status"); !strings.Contains(out, "새 결정 1") {
+		t.Fatal(out)
+	}
+	if err := cli.Command(t.Context(), []string{"status", "demo"}, nil, failedWrite{}); err == nil {
+		t.Fatal("expected output failure")
+	}
+	out := c.command("status", "demo")
+	for _, want := range []string{"demo  stopped", "all_blocked", "결정 [새]", "continue", "토큰 합계 105", "orchestrator 105", "캐시 적중률 40.0%", "압축 0회"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in %s", want, out)
+		}
+	}
+	if strings.Contains(out, "미전달 tell") || strings.Contains(c.command("status", "demo"), "[새]") {
+		t.Fatal(out)
+	}
+}
+
+type failedWrite struct{}
+
+func (failedWrite) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func (c *taskCLI) fakeProvider(human string) {
+	t := c.t
+	target := `[{"provider":"codex","model":"planner","effort":"low"}]`
+	writeFile(t, filepath.Join(c.home, "config", "theora.json"), fmt.Sprintf(`{"roles":{"orchestrator":%s,"implementer":%s,"reviewer":%s}}`, target, target, target))
+	writeFile(t, filepath.Join(os.Getenv("USERPROFILE"), ".theora", "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"fixture"}`)
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			fmt.Fprint(w, `{"data":[{"id":"planner","context_length":40000}]}`)
+			return
+		}
+		if r.Method != "POST" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		requests++
+		if requests > 1 {
+			http.Error(w, "blocked", http.StatusUnauthorized)
+			return
+		}
+		var req struct {
+			Input []struct {
+				Role    string
+				Content json.RawMessage
+			}
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Input) == 0 {
+			t.Errorf("invalid request: %v", err)
+			return
+		}
+		last := req.Input[len(req.Input)-1]
+		if last.Role != "user" || !strings.Contains(string(last.Content), human) {
+			t.Errorf("first request tail: %+v", last)
+		}
+		fmt.Fprint(w, `data: {"type":"response.output_item.done","item":{"type":"function_call","call_id":"1","name":"decide","arguments":"{\"situation\":\"task\",\"choice\":\"continue\",\"reason\":\"requested\"}"}}`+"\n\n")
+		fmt.Fprint(w, `data: {"type":"response.completed","response":{"usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":40},"output_tokens":5}}}`+"\n\n")
+	}))
+	t.Cleanup(server.Close)
+	local, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.client = &http.Client{Transport: localTransport{local}}
+}

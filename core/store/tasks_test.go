@@ -16,11 +16,8 @@ func TestRoundVerdictIsAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.StartTask("task", "repo", "main", "run", "ref", "work", nil); err != nil {
+	if _, err := s.AddTask("task", "repo", "main", nil); err != nil {
 		t.Fatal(err)
-	}
-	if err := s.StartTask("task", "repo", "main", "run", "ref", "work", nil); err == nil {
-		t.Fatal("duplicate Task accepted")
 	}
 	if err := s.StartRound("task", 1); err != nil {
 		t.Fatal(err)
