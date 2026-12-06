@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -62,6 +63,9 @@ func TestSRT(t *testing.T) {
 		checkSpawn(t, w, true)
 		checkGone(t, pid)
 		checkGone(t, second)
+	})
+	t.Run("proxy ports taken", func(t *testing.T) {
+		checkProxyPortsTaken(t, start, func() (*sandbox.Worker, error) { return sandbox.Start(t.Context(), exe, work, policy, env) })
 	})
 	t.Run("readable-secret", func(t *testing.T) {
 		profile := filepath.Join(base, "fixture-home")
@@ -481,5 +485,47 @@ func checkPrivatePaths(t *testing.T, base, exe, work string, policy sandbox.Poli
 			t.Fatal(path, err)
 		}
 		t.Log(err)
+	}
+}
+
+// srt's proxy needs two ports in the range srt-win permits; another program holds the rest.
+func checkProxyPortsTaken(t *testing.T, start func(*testing.T) *sandbox.Worker, startAgain func() (*sandbox.Worker, error)) {
+	var held []net.Listener
+	defer func() {
+		for _, l := range held {
+			l.Close()
+		}
+	}()
+	for port := 60080; port <= 60089; port++ {
+		if l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port)); err == nil {
+			held = append(held, l)
+		}
+	}
+	if len(held) < 2 {
+		t.Fatalf("only %d proxy ports free", len(held))
+	}
+	held[0].Close()
+	held[1].Close()
+	held = held[2:]
+	first := start(t)
+	second := make(chan error, 1)
+	go func() {
+		w, err := startAgain()
+		if err == nil {
+			err = w.Close()
+		}
+		second <- err
+	}()
+	time.Sleep(2 * time.Second) // let the second Start find every port taken
+	select {
+	case err := <-second:
+		t.Fatalf("second worker did not wait for a proxy port: %v", err)
+	default:
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; err != nil {
+		t.Fatal(err)
 	}
 }

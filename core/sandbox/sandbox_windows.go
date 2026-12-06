@@ -95,6 +95,12 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 		return nil, err
 	}
 	index := filepath.Join(filepath.Dir(shim), "node_modules", "@anthropic-ai", "sandbox-runtime", "dist", "index.js")
+	return startWithPorts(ctx, func(low, high int) (*Worker, error) {
+		return start(ctx, executable, dir, policy, env, index, secrets, low, high)
+	})
+}
+
+func start(ctx context.Context, executable, dir string, policy Policy, env Env, index string, secrets []string, low, high int) (*Worker, error) {
 	input, err := requestPipe()
 	if err != nil {
 		return nil, err
@@ -107,6 +113,7 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 			"allowRead": append([]string{executable}, policy.ReadOnly...), "denyWrite": append([]string{}, policy.ReadOnly...),
 		},
 		"network": map[string][]string{"allowedDomains": {}, "deniedDomains": {}},
+		"windows": map[string][]int{"proxyPortRange": {low, high}},
 	})
 	if err != nil {
 		input.Close()
@@ -125,8 +132,10 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 	ctx, cancel := context.WithCancel(ctx)
 	w := &Worker{input: input, cancel: cancel, done: make(chan struct{}), pending: make(map[uint64]chan response)}
 	decoder := json.NewDecoder(reader)
+	liveSRT.Add(1)
 	go func() {
 		err := runJob(ctx, cmd)
+		liveSRT.Add(-1)
 		if err != nil {
 			err = fmt.Errorf("srt: %w: %s", err, strings.TrimSpace(stderr.String()))
 		}
