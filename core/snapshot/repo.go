@@ -135,7 +135,8 @@ func pathKey(name string) string {
 	return name
 }
 
-func (r *Repo) excluded(name string) bool {
+// Excluded reports whether a slash-separated worktree path is protected.
+func (r *Repo) Excluded(name string) bool {
 	name = pathKey(name)
 	var prefix string
 	for part := range strings.SplitSeq(name, "/") {

@@ -90,6 +90,7 @@ type run struct {
 	dir, work, cache      string
 	git                   localGit
 	store                 *snapshot.Repo
+	localFiles            []string
 	parent, base, current string
 	agents, claude        string
 	wheel                 int

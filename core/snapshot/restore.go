@@ -24,7 +24,7 @@ func (r *Repo) Restore(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	maps.DeleteFunc(target, func(name string, _ entry) bool { return r.excluded(name) })
+	maps.DeleteFunc(target, func(name string, _ entry) bool { return r.Excluded(name) })
 	current, err := r.scan(ctx, target)
 	if err != nil {
 		return err

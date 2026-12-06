@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -44,7 +45,7 @@ func isolatedGit(dir string) (localGit, error) {
 func (g localGit) run(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
 	flags := []string{"-c", "core.hooksPath=" + g.empty, "-c", "core.attributesFile=" + g.empty,
 		"-c", "core.excludesFile=" + g.empty, "-c", "core.fsmonitor=false", "-c", "core.autocrlf=false",
-		"-c", "gc.auto=0", "-c", "maintenance.auto=false", "--no-replace-objects"}
+		"-c", "gc.auto=0", "-c", "maintenance.auto=false", "--no-optional-locks", "--no-replace-objects"}
 	cmd := exec.CommandContext(ctx, g.exe, append(flags, args...)...)
 	cmd.Dir, cmd.Env, cmd.Stdin = dir, g.env, bytes.NewReader(stdin)
 	out, err := cmd.Output()
@@ -108,16 +109,19 @@ func (r *run) prepare(ctx context.Context) error {
 		return err
 	}
 	defer root.Close()
+	r.store, err = snapshot.Open(ctx, r.work, r.storeDir(), r.goal.Exclude)
+	if err != nil {
+		return err
+	}
+	if err := r.prepareLocalFiles(ctx, root); err != nil {
+		return err
+	}
 	for name, dest := range map[string]*string{"AGENTS.md": &r.agents, "CLAUDE.md": &r.claude} {
 		data, err := root.ReadFile(name)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		*dest = string(data)
-	}
-	r.store, err = snapshot.Open(ctx, r.work, r.storeDir(), r.goal.Exclude)
-	if err != nil {
-		return err
 	}
 	r.base, err = r.store.Snapshot(ctx)
 	r.current = r.base
@@ -130,7 +134,7 @@ func (r *run) exportDir() string { return filepath.Join(r.dir, "export") }
 func (r *run) export(ctx context.Context) (string, error) {
 	dir := r.exportDir()
 	g := r.git
-	repo, err := snapshot.Open(ctx, dir, r.storeDir(), r.goal.Exclude)
+	repo, err := snapshot.Open(ctx, dir, r.storeDir(), slices.Concat(r.goal.Exclude, r.localFiles))
 	if err != nil {
 		return "", err
 	}

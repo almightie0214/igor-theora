@@ -63,7 +63,7 @@ func (r *Repo) scan(ctx context.Context, restoring map[string]entry) (inventory,
 			return err
 		}
 		name := filepath.ToSlash(rel)
-		if r.excluded(name) {
+		if r.Excluded(name) {
 			inv.protected = append(inv.protected, name)
 			if d.IsDir() {
 				return filepath.SkipDir
