@@ -47,7 +47,7 @@ func Login(ctx context.Context, dir, name string, in io.Reader, out io.Writer) (
 		return err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	return register(dir, name, temp, auth)
+	return register(ctx, dir, name, temp, auth)
 }
 
 func authenticate(ctx context.Context, p codex.Provider, path string, in io.Reader, out io.Writer) error {
@@ -90,7 +90,7 @@ func authenticate(ctx context.Context, p codex.Provider, path string, in io.Read
 	return err
 }
 
-func register(dir, provider, temp string, auth *codex.Auth) error {
+func register(ctx context.Context, dir, provider, temp string, auth *codex.Auth) error {
 	order, err := readOrder(dir)
 	if err != nil {
 		return err
@@ -99,9 +99,9 @@ func register(dir, provider, temp string, auth *codex.Auth) error {
 	if err != nil {
 		return err
 	}
-	keys, duplicate, err := existingAccounts(files, provider, auth)
-	if err != nil || duplicate {
-		return err
+	keys, same := existingAccounts(files, provider, auth)
+	if same != nil {
+		return replace(ctx, temp, same.path)
 	}
 	if highest == math.MaxInt {
 		return errors.New("account numbers exhausted")
@@ -130,19 +130,30 @@ func register(dir, provider, temp string, auth *codex.Auth) error {
 	return nil
 }
 
-func existingAccounts(files []accountFile, provider string, auth *codex.Auth) ([]string, bool, error) {
+// existingAccounts returns the registered keys, or the file already holding
+// this account so that a new login replaces its credential in place.
+func existingAccounts(files []accountFile, provider string, auth *codex.Auth) ([]string, *accountFile) {
 	var keys []string
 	for _, f := range files {
 		other, err := codex.LoadAuth(f.path)
 		if err == nil && other.Provider == provider {
-			if auth.IsAPIKey() && other.IsAPIKey() && auth.KeyIdentity() == other.KeyIdentity() {
-				return nil, true, nil
-			}
-			if auth.AccountID != "" && auth.AccountID == other.AccountID || auth.Email != "" && auth.Email == other.Email {
-				return nil, false, fmt.Errorf("account_already_registered: %s", f.key)
+			if auth.IsAPIKey() && other.IsAPIKey() && auth.KeyIdentity() == other.KeyIdentity() ||
+				auth.AccountID != "" && auth.AccountID == other.AccountID || auth.Email != "" && auth.Email == other.Email {
+				return nil, &f
 			}
 		}
 		keys = append(keys, f.key)
 	}
-	return keys, false, nil
+	return keys, nil
+}
+
+// replace keeps the account's number and order. It holds the refresh lock so
+// an in-flight token exchange adopts the new login instead of overwriting it.
+func replace(ctx context.Context, temp, path string) (err error) {
+	release, err := codex.LockFile(ctx, path+".lock")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	return fileio.Rename(temp, path)
 }
