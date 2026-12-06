@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -104,5 +105,49 @@ func TestLoginAddsDistinctAccounts(t *testing.T) {
 	_, err := role.Complete(t.Context(), codex.Request{})
 	if err == nil || !slices.Equal(calls, []string{"Bearer first", "Bearer second"}) {
 		t.Fatalf("account attempts %v, err %v", calls, err)
+	}
+}
+
+func TestReloginReplacesAccount(t *testing.T) {
+	home := testdir.Home(t)
+	dir := filepath.Join(profileHome(), "secrets")
+	login := func(account string) {
+		t.Helper()
+		if err := provider.Login(t.Context(), dir, "vertex", strings.NewReader(account), io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	login(serviceAccount(t))
+	login(strings.Replace(serviceAccount(t), "test@", "other@", 1))
+	const target = `[{"provider":"vertex","model":"test-model","effort":"high"}]`
+	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s}}`, target))
+	db := openStore(t, home)
+	status := http.StatusUnauthorized
+	send := transport(func(r *http.Request) *http.Response {
+		if r.URL.Host == "oauth2.googleapis.com" {
+			return reply(200, `{"access_token":"test-token","expires_in":3600}`)
+		}
+		return reply(status, "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n")
+	})
+	if _, err := loadImplementer(t, home, db, send).Complete(t.Context(), codex.Request{}); err == nil {
+		t.Fatal("rejected accounts completed")
+	}
+	if _, s, _ := db.Load("vertex", "vertex"); s.RejectedRevision == "" {
+		t.Fatalf("missing rejection: %+v", s)
+	}
+
+	login(serviceAccount(t)) // same client email: replaces vertex-auth.json in place
+	names, err := filepath.Glob(filepath.Join(dir, "vertex-auth*.json"))
+	if err != nil || len(names) != 2 {
+		t.Fatalf("account files %v, err %v", names, err)
+	}
+	order, err := os.ReadFile(filepath.Join(dir, "accounts.json"))
+	if err != nil || strings.TrimSpace(string(order)) != `{"vertex":["vertex","vertex-2"]}` {
+		t.Fatalf("order %s, err %v", order, err)
+	}
+	status = http.StatusOK
+	res, err := loadImplementer(t, home, db, send).Complete(t.Context(), codex.Request{})
+	if err != nil || res.Account != "vertex" {
+		t.Fatalf("account %q, err %v", res.Account, err)
 	}
 }

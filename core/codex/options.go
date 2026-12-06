@@ -26,7 +26,7 @@ func CodexOptions(auth *Auth) Options {
 	}
 	return Options{
 		URL:              "https://chatgpt.com/backend-api/codex/responses",
-		ModelsURL:        "https://chatgpt.com/backend-api/codex/models?client_version=0.159.0",
+		ModelsURL:        "https://chatgpt.com/backend-api/codex/models?client_version=0.172.0", // the server hides models newer than client_version
 		QuotaURL:         "https://chatgpt.com/backend-api/wham/usage",
 		Quota:            codexQuota,
 		QuotaFromHeaders: codexQuotaHeaders,

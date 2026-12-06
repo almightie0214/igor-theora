@@ -62,10 +62,29 @@ func (env Env) prepare(dir string) (map[string]string, error) {
 	}); err != nil {
 		return nil, err
 	}
-	vars["GIT_CONFIG_COUNT"] = "1"
-	vars["GIT_CONFIG_KEY_0"] = "safe.directory"
-	vars["GIT_CONFIG_VALUE_0"] = filepath.ToSlash(dir)
+	if err := trustDirectory(filepath.Join(env.State, ".gitconfig"), dir); err != nil {
+		return nil, err
+	}
 	return vars, verifyEnv(vars)
+}
+
+// trustDirectory records safe.directory in the child's global Git config (HOME
+// is the state folder). Go tools that clear GIT_* variables still read it.
+func trustDirectory(path, dir string) error {
+	entry := "[safe]\n\tdirectory = \"" + filepath.ToSlash(dir) + "\"\n"
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if strings.Contains(string(data), entry) {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(entry)
+	return errors.Join(err, f.Close())
 }
 
 func systemShell() (string, error) {

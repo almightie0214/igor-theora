@@ -112,7 +112,9 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 			"allowWrite": append([]string{}, policy.AllowWrite...), "denyRead": append([]string{}, policy.DenyRead...),
 			"allowRead": append([]string{executable}, policy.ReadOnly...), "denyWrite": append([]string{}, policy.ReadOnly...),
 		},
-		"network": map[string][]string{"allowedDomains": {}, "deniedDomains": {}},
+		// Loopback is open so that stdio MCP servers and test servers can use
+		// local sockets; srt-win must be installed with --allow-loopback to match.
+		"network": map[string]any{"allowedDomains": []string{}, "deniedDomains": []string{}, "allowLocalBinding": true},
 		"windows": map[string][]int{"proxyPortRange": {low, high}},
 	})
 	if err != nil {
@@ -145,6 +147,9 @@ func launchWorker(ctx context.Context, input *os.File, cmd *exec.Cmd, init reque
 			liveSRT.Add(-1)
 			if err != nil {
 				err = fmt.Errorf("srt: %w: %s", err, strings.TrimSpace(stderr.String()))
+				if strings.Contains(stderr.String(), "wfp_loopback_mismatch") {
+					err = fmt.Errorf("%w\nsrt-win을 --allow-loopback으로 다시 설치해야 함 (관리자 승인 한 번): srt windows-install --allow-loopback --force", err)
+				}
 			}
 		} else if err != nil {
 			err = fmt.Errorf("대화 워커: %w: %s", err, strings.TrimSpace(stderr.String()))
