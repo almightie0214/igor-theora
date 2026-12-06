@@ -27,7 +27,7 @@ var contract string
 type Options struct {
 	Home, Worker      string
 	Store             *store.Store
-	Assistant         session.Provider
+	Assistant, Reader session.Provider
 	ProviderError     error
 	Delta             func(id string, d codex.StreamEvent)
 	TaskStatus        func(context.Context, string) (string, error)
@@ -72,7 +72,8 @@ func (e *Engine) Close() {
 	e.wg.Wait()
 }
 
-func (e *Engine) Create(ctx context.Context, repo, task, text string, images []codex.Image) (store.Conversation, error) {
+// Create starts a conversation in mode, or in the saved default when mode is empty.
+func (e *Engine) Create(ctx context.Context, repo, task, mode, text string, images []codex.Image) (store.Conversation, error) {
 	w, err := prepareWord(text, images)
 	if err != nil {
 		return store.Conversation{}, err
@@ -85,7 +86,13 @@ func (e *Engine) Create(ctx context.Context, repo, task, text string, images []c
 	if err != nil {
 		return store.Conversation{}, err
 	}
-	mode, err := e.defaultMode()
+	if mode == "" {
+		mode, err = e.defaultMode()
+	} else if !permission.ValidMode(mode) {
+		err = errors.New("알 수 없는 권한 모드")
+	} else {
+		err = e.SetDefaultMode(mode)
+	}
 	if err != nil {
 		return store.Conversation{}, err
 	}
@@ -252,6 +259,9 @@ func (l *live) spec(ctx context.Context, branch, path string, resume bool, worke
 		s.Brief += "\nMCP " + name + ": " + msg
 	}
 	s.Tools = session.Tools{Executor: worker, Harness: l.tools(), MCP: servers, Stall: stall}
+	if l.Reader != nil {
+		s.Tools.ExternalMCP = l.externalMCP
+	}
 	return s, nil
 }
 func (l *live) messages(seq int) ([]session.Message, error) {

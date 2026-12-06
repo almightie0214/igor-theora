@@ -43,14 +43,15 @@ func (s MCPStatus) Detail() string {
 }
 
 type mcpServer struct {
-	name    string
-	ctx     context.Context
-	watch   mcpWatch
-	stderr  mcpStderr
-	process io.ReadWriteCloser
-	client  *mcp.ClientSession
-	tools   []HarnessTool
-	err     error
+	name     string
+	external bool
+	ctx      context.Context
+	watch    mcpWatch
+	stderr   mcpStderr
+	process  io.ReadWriteCloser
+	client   *mcp.ClientSession
+	tools    []HarnessTool
+	err      error
 }
 
 func (s *conversation) startMCP(ctx context.Context) (string, func()) {
@@ -59,6 +60,8 @@ func (s *conversation) startMCP(ctx context.Context) (string, func()) {
 	for _, name := range slices.Sorted(maps.Keys(s.Tools.MCP)) {
 		life, cancel := context.WithCancelCause(ctx)
 		c := &mcpServer{name: name, ctx: life, watch: mcpWatch{stall: cmp.Or(s.Tools.Stall, sandbox.DefaultStall), cancel: cancel}}
+		external := s.Tools.MCP[name].External
+		c.external = s.Role == "assistant" && (external == nil || *external)
 		c.stderr.prefix = "[mcp " + name + "] "
 		c.stderr.progress = s.Tools.MCPProgress
 		s.mcpServers = append(s.mcpServers, c)
@@ -71,7 +74,11 @@ func (s *conversation) startMCP(ctx context.Context) (string, func()) {
 		status := MCPStatus{Name: c.name}
 		if c.err != nil {
 			status.Error, status.Diagnostic = c.err.Error(), c.stderr.diagnostic()
-			warnings = append(warnings, status.Detail())
+			if c.external {
+				warnings = append(warnings, "MCP "+c.name+": 연결 실패")
+			} else {
+				warnings = append(warnings, status.Detail())
+			}
 		} else {
 			tools = append(tools, c.tools...)
 			status.Tools = len(c.tools)
@@ -145,14 +152,11 @@ func (c *mcpServer) listTools(s *conversation, allowed []string) error {
 			return err
 		}
 		spec := codex.ToolSpec{Name: name, Description: t.Description, Parameters: schema}
-		c.tools = append(c.tools, HarnessTool{ToolSpec: spec, Run: func(ctx context.Context, args json.RawMessage) (string, Reason, error) {
-			text := c.call(ctx, s, t.Name, args)
-			formatted, err := s.Tools.Executor.FormatOutput([]byte(text))
-			if err != nil {
-				return "error: " + err.Error(), "", nil
-			}
-			return string(formatted), "", nil
-		}})
+		h, err := c.harness(s, t.Name, spec)
+		if err != nil {
+			return err
+		}
+		c.tools = append(c.tools, h)
 	}
 	return context.Cause(c.ctx)
 }
@@ -192,6 +196,9 @@ func (c *mcpServer) call(ctx context.Context, s *conversation, name string, args
 		}
 		return exited(c.failure(s, cmp.Or(c.pipeError(), err)))
 	}
+	if c.external {
+		return externalOutput(result)
+	}
 	return s.mcpResult(name, result)
 }
 
@@ -199,7 +206,11 @@ func (c *mcpServer) call(ctx context.Context, s *conversation, name string, args
 func (s *conversation) checkMCP() {
 	for _, c := range s.mcpServers {
 		if err := c.pipeError(); c.err == nil && err != nil {
-			s.appendItem("harness", message("MCP "+c.name+": "+c.failure(s, err).Error()), nil)
+			failure := c.failure(s, err).Error()
+			if c.external {
+				failure = "연결 종료"
+			}
+			s.appendItem("harness", message("MCP "+c.name+": "+failure), nil)
 		}
 	}
 }

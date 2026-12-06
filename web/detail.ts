@@ -87,7 +87,8 @@ export interface Detail {
   pieces: Piece[]
   sessions: Session[]
   decisions: Decision[]
-  messages: { body: string; recorded_at: string; delivered_at: string | null }[]
+  origin: {conversation_id: string; words: {seq:number; body:string; recorded_at:string; images:string[]}[]} | null
+  messages: { id: number; conversation_id: string | null; conversation_title: string | null; body: string; recorded_at: string; delivered_at: string | null }[]
   coordinator: { id: number; context_usage: number | null; last_tool: { name: string; recorded_at: string } | null } | null
   acceptance: { snapshot: string; command: string; pinned_at: string } | null
   landing: Landing | null

@@ -60,6 +60,9 @@ type segment struct {
 func (s *conversation) limit() int { return s.window/100*s.Compact + s.window%100*s.Compact/100 }
 
 func (s *conversation) prepare(ctx context.Context) error {
+	if s.Role == "reader" {
+		return s.log.err
+	}
 	s.archiveReadyMemo()
 	if s.log.err != nil {
 		return s.log.err

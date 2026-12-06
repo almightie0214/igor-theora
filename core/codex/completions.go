@@ -112,6 +112,9 @@ func completionToolsFirst(messages []map[string]any) []any {
 }
 
 func completionsBody(req Request) ([]byte, error) {
+	if err := req.CheckBuiltin("hive"); err != nil {
+		return nil, err
+	}
 	chat := &completionChat{}
 	if req.Instructions != "" {
 		chat.output(map[string]any{"role": "system", "content": req.Instructions})

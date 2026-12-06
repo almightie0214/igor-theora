@@ -1,7 +1,7 @@
 import type { ShellCommand } from './transcript'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Icon, IconButton } from './icons'
-import { isRunning, isStopped, request, taskEndpoint, taskPath } from './api'
+import { isRunning, isStopped, request, taskEndpoint } from './api'
 import { byteSize, DecisionAge, Elapsed, duration, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
 
 const stages = [
@@ -120,8 +120,8 @@ function LastFailure({ task, sessions }: { task: string; sessions: string }) {
     {command.output_files?.map((file, index) => <OutputPath key={index} path={file.path} bytes={file.bytes} />)}</>
 }
 
-type PieceNavigation = { navigate: (path: string) => void; returnPiece?: string }
-function Pieces({ detail, pieces, live, navigate }: { detail: Detail; pieces: Piece[]; live: boolean } & PieceNavigation) {
+type PieceNavigation = { path: string; navigate: (path: string) => void; returnPiece?: string }
+function Pieces({ detail, pieces, live, navigate, path: taskURL }: { detail: Detail; pieces: Piece[]; live: boolean } & PieceNavigation) {
   if (!pieces.length) return null
   return <table className="piece-table"><colgroup><col className="c-dot" /><col className="c-id" /><col /><col className="c-num" /><col className="c-ctx" /></colgroup>
     <thead><tr><th aria-label="상태" /><th>조각</th><th>설명 · 마지막 명령</th><th className="num">시간</th><th>맥락</th></tr></thead>
@@ -134,7 +134,7 @@ function Pieces({ detail, pieces, live, navigate }: { detail: Detail; pieces: Pi
       const hasFailedCommand = piece.commands?.some(c => c.stopped || (c.exit_code != null && c.exit_code !== 0))
       const sessions = failed && hasFailedCommand ? detail.sessions.filter(s => s.role === 'implementer' && s.piece === piece.id)
         .map(s => s.id).reverse().join(',') : ''
-      const path = taskPath(detail.summary.id) + '/piece/' + encodeURIComponent(piece.id)
+      const path = taskURL + '/piece/' + encodeURIComponent(piece.id)
       return <Fragment key={piece.id}><tr className="piece-row" onClick={() => navigate(path)}><td className="c-dot"><i className={'dot ' + tone} title={label} /></td>
         <td className="id" title={piece.id}><a className="piece-link" id={'piece-' + piece.id} href={path} aria-label={piece.id + ' 조각 상세 열기'}
           onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(path) }}>{piece.id}</a></td>
@@ -194,7 +194,7 @@ function Gate({ verdict }: { verdict: Verdict }) {
   </div>
 }
 
-function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPiece }: {
+function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPiece, path }: {
   detail: Detail; round: Round; pieces: Piece[]; live: boolean; stopReason: string
 } & PieceNavigation) {
   const v = round.verdict
@@ -209,11 +209,11 @@ function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPi
       <span className="wname">회차 {round.number}</span><span className="why" title={cause}>{label}{cause && <span className="round-inline-reason"> · {cause}</span>}</span>
       <span className="dim">조각 {pieces.length}{running && ' · 도는 것 ' + pieces.filter(p => p.status === 'running').length}</span>
       {!running && cause && <span className="round-phone-reason dim" title={cause}>{cause.split('\n')[0]}</span>}</summary>
-    {open && <div className="wbody"><Pieces detail={detail} pieces={pieces} live={running} navigate={navigate} />{v && <Gate verdict={v} />}</div>}</details>
+    {open && <div className="wbody"><Pieces path={path} detail={detail} pieces={pieces} live={running} navigate={navigate} />{v && <Gate verdict={v} />}</div>}</details>
     {v && !v.Pass && cause && <div className="cause" title={cause}>{cause.split('\n')[0]}</div>}</>
 }
 
-export function Progress({ detail, navigate, returnPiece }: { detail: Detail } & PieceNavigation) {
+export function Progress({ detail, navigate, returnPiece, path }: { detail: Detail } & PieceNavigation) {
   const { rounds, acceptance, landing, summary: task } = detail
   const stopReason = detail.decisions.findLast(d => d.kind === 'stop')?.reason || task.end_reason
   const pinnedPiece = acceptance && detail.pieces.find(p => p.acceptance && p.end_snapshot === acceptance.snapshot)
@@ -227,7 +227,7 @@ export function Progress({ detail, navigate, returnPiece }: { detail: Detail } &
     else byRound.set(piece.round, [piece])
   }
   return <><Now detail={detail} />
-    {rounds.toReversed().map(round => <RoundCard key={round.number + ':' + (round.ended_at ?? task.display_status)} detail={detail} round={round} navigate={navigate} returnPiece={returnPiece} live={isRunning(task)}
+    {rounds.toReversed().map(round => <RoundCard path={path} key={round.number + ':' + (round.ended_at ?? task.display_status)} detail={detail} round={round} navigate={navigate} returnPiece={returnPiece} live={isRunning(task)}
       stopReason={round.number === task.round && isStopped(task) ? stopReason : ''} pieces={byRound.get(round.number) ?? []} />)}
     {acceptance && <div className="land"><i className="dot ring neu" />인수 테스트 고정{pinnedPiece && ' · ' + pinnedPiece.id}
       {' · ' + timeOf(acceptance.pinned_at)} · <span className="mono" title={acceptance.snapshot}>{acceptance.snapshot.slice(0, 9)}</span>

@@ -1,0 +1,106 @@
+.chat{flex:1;overflow:auto;padding:20px 24px 12px;min-height:0}
+.chat>div,.ccol>div{max-width:760px;margin:0 auto}
+.msg{margin:0 0 14px;font-size:14px;line-height:1.6}
+.msg.me{display:flex;justify-content:flex-end}
+.msg.me>div{background:var(--recess);border-radius:12px;padding:8px 12px;max-width:80%}
+.toolsum{display:inline-flex;align-items:center;gap:4px;min-height:28px;border-radius:6px;padding-right:6px;font-size:13px;color:var(--muted);margin-bottom:4px;cursor:pointer}
+.dayl{font-size:12px;color:var(--muted);text-align:center;margin:4px 0 14px}
+.working{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
+/* a Task registered in this conversation: one folded line; click = show it in the panel */
+.tline{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 6px 0 10px;margin:0 0 14px;border:1px solid var(--line);border-radius:8px;background:var(--raised);font-size:13px;color:var(--soft);cursor:pointer;text-align:left;white-space:nowrap}
+.tline:hover{background:var(--hover)}
+.tline b{color:var(--ink);font-weight:600;flex:none}
+.tline .tt{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.tline .st{flex:none;color:var(--soft)}
+.tline .when{flex:none;color:var(--muted);font-size:12px}
+.tline svg.i{color:var(--muted)}
+.tline[aria-current=true]{background:var(--sel);border-color:color-mix(in oklab, var(--accent-fg) 45%, transparent)}
+/* a tell the conversation agent passed to a Task's orchestrator */
+.tell{display:flex;align-items:center;gap:8px;min-height:28px;margin:-6px 0 14px;font-size:13px;color:var(--soft);flex-wrap:wrap}
+.tell svg.i{color:var(--muted)}
+.tell b{color:var(--ink);font-weight:600}
+.ccol{flex:none;padding:0 24px 14px}
+.cbox{background:var(--raised);border:1px solid var(--line-strong);border-radius:12px;padding:8px 8px 8px 12px}
+.cbox textarea{width:100%;border:0;outline:0;background:transparent;resize:none;font:14px/1.5 var(--sans);color:var(--ink);height:44px}
+.cbox textarea::placeholder{color:var(--muted)}
+.cbox .row{display:flex;align-items:center;gap:8px}
+.cbox .hint{font-size:12px;color:var(--muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty .lead{font-size:13px;color:var(--soft);text-align:center;margin:-6px 0 14px}
+.tagcli{font:10px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 3px}
+.frame .ib.send{width:32px;height:32px;background:var(--accent);color:var(--on-accent);border-radius:8px}
+.frame .ib.send:hover{background:var(--accent);filter:brightness(1.08)}
+.srow.big{height:32px}
+.dot.pulse{animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.3}}
+.ctx{width:100%;border:0;background:transparent;text-align:left;cursor:pointer}
+.ctx:disabled{cursor:default;opacity:1}
+.msg.me>div,.input-error,.permit td{white-space:pre-wrap;overflow-wrap:anywhere}
+.chat{overflow-anchor:none}
+.chat,.empty{overscroll-behavior:contain}
+.empty{overflow:auto}
+.empty>div{flex-shrink:0}
+.markdown{overflow-wrap:anywhere}
+.markdown p{margin:0}
+.markdown p+p,.markdown :is(pre,ul,ol,.md-table){margin:8px 0}
+.markdown h1,.markdown h2,.markdown h3,.markdown h4,.markdown h5,.markdown h6{margin:10px 0 4px;font-weight:600;line-height:1.4}
+.markdown h1{font-size:20px}.markdown h2{font-size:18px}.markdown h3{font-size:16px}
+.markdown ul,.markdown ol{padding-inline-start:24px;list-style:revert}
+.markdown pre,.permit pre{overflow:auto;background:var(--recess);border-radius:8px;padding:8px 10px}
+.markdown code,.permit code,.permit pre,.tool-call code{font:12px/1.6 var(--mono)}
+.markdown pre{white-space:pre;overflow-wrap:normal}
+.markdown a,.source-text a{color:var(--accent-fg);text-decoration:underline}
+.md-table{overflow:auto}
+.md-table table{width:auto;table-layout:auto}
+.md-table td,.md-table th{white-space:normal}
+.toolgroup summary{list-style:none;line-height:1.6}
+.toolgroup summary::-webkit-details-marker{display:none}
+.tool-call,.permission-line,.notice{font-size:13px;color:var(--soft);margin-bottom:8px;overflow-wrap:anywhere}
+.notice>summary{cursor:pointer}
+.tool-call{padding-left:20px}
+.failure,.input-error,[role=alert].input-error{color:var(--err)}
+.cbox select,.project-list input,.permit-fields input:not([type=checkbox]){font:inherit;color:var(--soft);border:1px solid var(--line);border-radius:6px;background:var(--raised);min-width:0}
+.cbox select{height:28px;font-size:12px}
+.thumbs,.thumbs>span{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.thumbs img,.attached{max-width:96px;max-height:72px;border-radius:6px;object-fit:contain}
+.attached{display:block;margin-top:4px}
+.project-list,.permit{padding:10px 12px}
+.project-list>button:not(.btn){display:block;width:100%;text-align:left;color:var(--soft);padding:4px;background:transparent;border:0}
+.project-list small{color:var(--muted);overflow-wrap:anywhere}
+.project-list label{display:inline-flex;align-items:center;gap:6px}
+.permit{font-size:13px;margin:10px 0;overflow-wrap:anywhere}
+.permit h3{font-size:14px;font-weight:600;margin:0 0 4px}
+.permit pre{white-space:pre-wrap}
+.permit th{width:32%;white-space:normal}
+.permit td{white-space:pre-wrap;padding:4px}
+.permit fieldset{border:0;margin:0;padding:0}
+.permit-actions,.permit-fields{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.task-picker{position:relative;flex:1;min-width:0}
+.tpick{width:100%;cursor:pointer;border:0;background:transparent;border-radius:6px}
+.tpick:hover{background:var(--hover)}
+.task-picker .menu{top:100%;left:0;max-width:min(360px,85vw);max-height:50vh;overflow:auto}
+.task-picker .menu button{overflow:hidden;text-overflow:ellipsis}
+.todo-list{padding-inline-start:20px;list-style:decimal}
+.todo-list li{margin-bottom:6px;border-bottom:1px solid var(--line);padding:4px}
+.todo-list label{display:inline-flex;align-items:center;gap:6px}
+.todo-list li{display:flex;align-items:center;gap:6px}
+.todo-list input[type=text]{min-width:0;flex:1;background:transparent;border:0;color:var(--ink);font:inherit}
+.todo-list select{background:var(--raised);color:var(--soft);border:1px solid var(--line);border-radius:6px;font-size:12px}
+@media (max-width:759.98px){.todo-list :is(select,input){min-height:44px}.todo-list input[type=checkbox]{min-width:24px}}
+.todo-list small{color:var(--muted);margin:0 6px}
+.tline .st{max-width:48%;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:759.98px){
+  .ptop{height:48px;flex:none;display:flex;align-items:center;gap:2px;padding:0 4px;border-bottom:1px solid var(--line)}
+  .ptop .ttl{font-weight:600;font-size:14px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px}
+  .ptop .meta{display:flex;align-items:center}
+  .frame .ib,.frame .ib.send{width:44px;height:44px;border-radius:10px}
+  .chat{padding:14px 12px 8px}
+  .tline{height:44px}
+  .ccol{padding:0 10px calc(10px + env(safe-area-inset-bottom))}
+  .cbox{padding:4px 4px 4px 12px}
+  .cbox .row{align-items:flex-end}
+  .cbox textarea{height:40px;padding-top:8px}
+  .frame>.sheet{position:absolute;inset:calc(28px + env(safe-area-inset-top)) 0 0;grid-area:auto}
+  .sheet .ptab{flex:1}
+  .sheet .ptabs .meta{display:none}
+  .toolsum,.ctx,.cbox select,.project-list button,.project-list input,.todo-list label,.permit label,.permit input:not([type=checkbox]){min-height:44px}
+}

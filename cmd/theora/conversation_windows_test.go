@@ -61,6 +61,11 @@ func TestConsoleConversationAPI(t *testing.T) {
 			break
 		}
 	}
+	branch := c.check("GET", "/api/projects/branch?repo="+url.QueryEscape(repo), "", "", nil, 200)
+	if !strings.Contains(branch, `"branch":"main"`) {
+		t.Fatal(branch)
+	}
+	c.check("PUT", "/api/conversations/mode", `{"mode":"edit"}`, "", nil, 200)
 	c.checkConversationView(repo, created.ID, image)
 	c.checkRulesAndWithdrawal(created.ID, repo)
 }

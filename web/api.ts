@@ -1,4 +1,5 @@
 export interface Task {
+  origin_conversation?: string
   id: string
   title: string
   repo: string
@@ -17,6 +18,7 @@ export interface Task {
 }
 
 export interface Decision {
+  origin_conversation?: string
   id: number
   task: string
   round: number | null
@@ -37,11 +39,11 @@ export interface Account {
   windows: { label: string; remaining_percent: number | null }[]
 }
 
-export async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+export async function request<T>(path: string, body?: unknown, signal?: AbortSignal, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
   const response = await fetch(path, {
-    cache: 'no-store', signal,
+    cache: 'no-store', signal, method,
     ...(body === undefined ? {} : {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }),
   })
   if (!response.ok) {
@@ -56,5 +58,7 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
 export const isRunning = (task: Task) => ['running', 'landing'].includes(task.display_status)
 export const isStopped = (task: Task) => task.display_status === '끊김' ||
   (task.display_status === 'stopped' && task.end_reason !== 'passed')
-export const taskPath = (id: string) => '/task/' + encodeURIComponent(id)
+export const conversationPath = (id: string) => '/c/' + encodeURIComponent(id)
+export const conversationEndpoint = (id: string) => '/api/conversations/' + encodeURIComponent(id)
+export const taskPath = (id: string, conversation?: string) => (conversation ? conversationPath(conversation) : '') + '/task/' + encodeURIComponent(id)
 export const taskEndpoint = (id: string) => '/api/tasks/' + encodeURIComponent(id)

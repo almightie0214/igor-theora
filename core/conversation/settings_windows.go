@@ -48,6 +48,7 @@ func (e *Engine) defaultMode() (string, error) {
 	return mode, nil
 }
 
+// SetMode changes one conversation's mode and makes it the default for new conversations.
 func (e *Engine) SetMode(id, mode string) error {
 	if !permission.ValidMode(mode) {
 		return errors.New("알 수 없는 권한 모드")
@@ -58,21 +59,37 @@ func (e *Engine) SetMode(id, mode string) error {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 	}
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return err
+	}
+	if err = e.Store.SetConversationMode(id, mode); err != nil {
+		return err
+	}
+	if err = e.SetDefaultMode(mode); err != nil {
+		return errors.Join(err, e.Store.SetConversationMode(id, c.Mode))
+	}
+	if l := e.active[id]; l != nil {
+		l.mode = mode
+	}
+	return nil
+}
+
+// SetDefaultMode saves the mode new conversations start with.
+func (e *Engine) SetDefaultMode(mode string) error {
+	if !permission.ValidMode(mode) {
+		return errors.New("알 수 없는 권한 모드")
+	}
 	e.settings.Lock()
 	defer e.settings.Unlock()
 	settings, err := e.consoleSettings()
 	if err != nil {
 		return err
 	}
-	settings["permission_mode"], err = json.Marshal(mode)
-	if err != nil {
+	if settings["permission_mode"], err = json.Marshal(mode); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
-		return err
-	}
-	c, err := e.Store.Conversation(id)
 	if err != nil {
 		return err
 	}
@@ -80,16 +97,7 @@ func (e *Engine) SetMode(id, mode string) error {
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	if err = e.Store.SetConversationMode(id, mode); err != nil {
-		return err
-	}
-	if err = fileio.WriteFile(filepath.Join(dir, "console.json"), append(data, '\n'), 0600); err != nil {
-		return errors.Join(err, e.Store.SetConversationMode(id, c.Mode))
-	}
-	if l := e.active[id]; l != nil {
-		l.mode = mode
-	}
-	return nil
+	return fileio.WriteFile(filepath.Join(dir, "console.json"), append(data, '\n'), 0600)
 }
 func (e *Engine) loadRules() (*permission.Rules, error) {
 	if e.rules != nil {

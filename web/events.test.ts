@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { connectEvents } from './events'
+import { connectEvents, streamText } from './events'
 
 class FakeSource extends EventTarget {
   static instances: FakeSource[] = []
@@ -37,6 +37,7 @@ function setup() {
   vi.stubGlobal('requestAnimationFrame', (fn: () => void) => setTimeout(fn, 16))
   vi.stubGlobal('cancelAnimationFrame', clearTimeout)
   const hooks = {
+    currentConversation: () => 'C-1', stream: vi.fn(), conversations: vi.fn(),
     currentTask: () => 'a', refreshState: vi.fn(), refreshDetail: vi.fn(),
     reset: vi.fn(), connection: vi.fn(),
   }
@@ -52,6 +53,23 @@ afterEach(() => {
   vi.clearAllTimers()
   vi.useRealTimers()
   vi.unstubAllGlobals()
+})
+
+it('routes deltas only to the open conversation, replaces on restart and clears on completion', () => {
+  const {first,hooks} = setup()
+  let text = '지금'
+  hooks.stream.mockImplementation(delta => { text = streamText(text, delta) })
+  const emit = (kind: string, data: unknown) => first.dispatchEvent(new MessageEvent(kind, {data:JSON.stringify(data)}))
+  emit('delta', {conversation:'C-2', text:'다른 답'})
+  emit('delta', {conversation:'C-1', text:' 답'})
+  expect(text).toBe('지금 답')
+  emit('delta', {conversation:'C-1', restart:true, text:'다시'})
+  expect(text).toBe('다시')
+  emit('turn', {conversation:'C-1',role:'assistant'})
+  emit('status', {conversation:'C-1',role:'idle'})
+  vi.advanceTimersByTime(16)
+  expect(text).toBe('')
+  expect(hooks.conversations).toHaveBeenCalledExactlyOnceWith(new Set(['C-1']))
 })
 
 it('reopens after the last received id and retains work queued just before hiding', () => {

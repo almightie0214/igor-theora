@@ -39,8 +39,12 @@ func (a *consoleAPI) openConversations(ctx context.Context, exe string, client *
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		opts.ProviderError = err
 	}
+	// Typed nil roles must stay nil interfaces.
 	if roles.Assistant != nil {
 		opts.Assistant = roles.Assistant
+	}
+	if roles.Reader != nil {
+		opts.Reader = roles.Reader
 	}
 	a.conversations = conversation.New(ctx, opts)
 }
@@ -78,6 +82,8 @@ func (a *consoleAPI) startDetached(exe, id string) error {
 
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
+		"GET /api/projects/branch":                       projectBranch,
+		"PUT /api/conversations/mode":                    a.changeMode,
 		"GET /api/conversations":                         func(r *http.Request) (any, error) { return a.conversations.List(r.URL.Query().Get("project")) },
 		"POST /api/conversations":                        a.createConversation,
 		"GET /api/conversations/{id}":                    a.conversationView,
@@ -124,12 +130,12 @@ type wordBody struct {
 func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	var b struct {
 		wordBody
-		Repo, Task string
+		Repo, Task, Mode string
 	}
 	if err := decode(r, &b, 80<<20); err != nil {
 		return nil, err
 	}
-	c, err := a.conversations.Create(r.Context(), b.Repo, b.Task, b.Text, b.Images)
+	c, err := a.conversations.Create(r.Context(), b.Repo, b.Task, b.Mode, b.Text, b.Images)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, &apiError{400, err.Error()}
 	}
@@ -153,6 +159,9 @@ func (a *consoleAPI) changeMode(r *http.Request) (any, error) {
 	var b struct{ Mode string }
 	if err := decode(r, &b, 1024); err != nil {
 		return nil, err
+	}
+	if r.PathValue("id") == "" {
+		return okResult(a.conversations.SetDefaultMode(b.Mode))
 	}
 	return okResult(a.conversations.SetMode(r.PathValue("id"), b.Mode))
 }

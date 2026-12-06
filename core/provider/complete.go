@@ -144,6 +144,9 @@ func (a *account) recheck(ctx context.Context, client *codex.Client) {
 }
 
 func (r *Role) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+	if err := req.CheckBuiltin(r.targets[0].Provider); err != nil {
+		return codex.Response{}, err
+	}
 	order, err := readOrder(r.accounts.dir)
 	if err != nil {
 		return codex.Response{}, err
@@ -191,6 +194,9 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t target, f accou
 	client, err := a.available(t, f, r.accounts.http)
 	if err != nil {
 		return codex.Response{}, err, true
+	}
+	if err := req.CheckBuiltin(t.Provider); err != nil {
+		return codex.Response{}, err, false
 	}
 	if _, err := r.Window(ctx, t.Provider, t.Model); err != nil {
 		return codex.Response{}, err, false

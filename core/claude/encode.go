@@ -51,6 +51,9 @@ func encodeMessages(req codex.Request) ([]message, error) {
 }
 
 func encodeRequest(req codex.Request, identity bool) ([]byte, error) {
+	if err := req.CheckBuiltin("claude"); err != nil {
+		return nil, err
+	}
 	messages, err := encodeMessages(req)
 	if err != nil {
 		return nil, err

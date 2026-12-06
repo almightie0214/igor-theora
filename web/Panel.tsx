@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AlertDialog } from '@astryxdesign/core/AlertDialog'
-import { isRunning, isStopped, request, taskEndpoint, taskPath, type Decision } from './api'
+import { isRunning, request, taskEndpoint, taskPath, type Decision } from './api'
 import { Clock, Elapsed, timeOf, type Detail } from './detail'
+import { Picker } from './Todos'
+import { Withdraw } from './Chat'
+import { conversationPath, type Task } from './api'
 import { IconButton } from './icons'
 import { Progress } from './progress'
 import { PanelTabs } from './PanelTabs'
@@ -31,10 +34,10 @@ function VisibleClock({ active, children }: { active: boolean; children: ReactNo
   return <Clock value={now}>{children}</Clock>
 }
 
-function ErrorBand({ stage, text }: { stage: string; text: string }) {
+export function ErrorBand({ stage, text, message = text }: { stage: string; text: string; message?: string }) {
   const [copyError, setCopyError] = useState('')
   return <><div className={'banner' + (stage === '연결' ? '' : ' err')} role="alert"><i className="dot" />
-    <b>{stage}</b><span className="bt source-text" title={text}>{text}</span>
+    <b>{stage}</b><span className="bt source-text" title={text}>{message}</span>
     <IconButton name="copy" label="진단 복사" onClick={async () => {
       try { await navigator.clipboard.writeText(text); setCopyError('') }
       catch { setCopyError('클립보드에 복사할 수 없음') }
@@ -44,31 +47,35 @@ function ErrorBand({ stage, text }: { stage: string; text: string }) {
 const kinds = {
   decision: ['결정', 'info'], intervention: ['개입', 'warn'], stop: ['멈춤', 'err'], landing: ['착륙', 'ok'],
 }
-function RecordTab({ detail }: { detail: Detail }) {
-  type Entry = { time: string; key: string; decision?: Decision; body?: string }
+function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void }) {
+  type Entry = { time: string; key: string; decision?: Decision; message?: Detail['messages'][number] }
   const entries: Entry[] = detail.decisions.map(d => ({ time: d.recorded_at, key: 'd' + d.id, decision: d }))
-  const pending: string[] = []
+  const pending: Detail['messages'] = []
   detail.messages.forEach((message, index) => {
-    if (message.delivered_at) entries.push({ time: message.delivered_at, key: 'm' + index, body: message.body })
-    else pending.push(message.body)
+    if (message.delivered_at) entries.push({ time: message.delivered_at, key: 'm' + index, message })
+    else pending.push(message)
   })
   entries.sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
-  return <>{entries.map(({ time, key, decision, body }) => {
+  return <>{detail.origin && <details className="blk" open><summary>사람 원문(참고, 완료 기준은 명세가 정본)</summary>
+    {detail.origin.words.map(w => <div key={w.seq} className="source-text"><a href={conversationPath(detail.origin!.conversation_id)+'#word-'+w.seq}>원문 {w.seq} · {timeOf(w.recorded_at)}</a> {w.body}
+      {w.images?.map(name => <a key={name} target="_blank" rel="noopener noreferrer" href={'/api/conversations/'+encodeURIComponent(detail.origin!.conversation_id)+'/images/'+encodeURIComponent(name)}> {name}</a>)}</div>)}</details>}
+    {entries.map(({ time, key, decision, message }) => {
     const [kind, tone] = decision ? kinds[decision.kind] : ['tell', 'info']
     return <div className={'ev' + (decision ? '' : ' me')} key={key}>
       <time className="tm" dateTime={time} title={time}>{timeOf(time)}</time>
       <span className="who"><i className={'dot ' + tone} /><b>{decision ?
         (decision.actor === 'orchestrator' ? '조율자' : decision.actor === 'harness' ? '하네스' : decision.actor) : '전해진 말'}</b>{kind}</span>
       <div className="txt source-text">{decision ? <>{decision.choice}
-        <span className="r">이유: {decision.reason}</span></> : body}</div></div>
+        <span className="r">이유: {decision.reason}</span></> : <>{message?.body} {message?.conversation_id && <a href={conversationPath(message.conversation_id)}>{message.conversation_title || message.conversation_id}</a>}</>}</div></div>
   })}
   {!!pending.length && <div className="queue"><div className="qh"><i className="dot ring neu" />아직 전해지지 않음 · {isRunning(detail.summary) ? '조율자 다음 요청 때 들어감' : '다음 실행의 첫 요청 때 들어감'}</div>
-    {pending.map((body, i) => <div className="qi source-text" key={i}>{body}</div>)}</div>}</>
+    {pending.map(m => <div className="qi source-text" key={m.id}>{m.body} <Withdraw task={detail.summary.id} id={m.id} refresh={refresh}/></div>)}</div>}</>
 }
 
 interface PanelProps {
   detail: Detail
-  route: { tab: string; piece: string; session: string | null }
+  tasks: Task[]; chooseTask: (id:string) => void
+  route: { conversation:string; tab: string; piece: string; session: string | null }
   version: number
   navigate: (path: string) => void
   close: () => void
@@ -76,9 +83,9 @@ interface PanelProps {
   refresh: () => void
 }
 
-export function Panel({ detail, route, version, navigate, close, connectionError, refresh }: PanelProps) {
+export function Panel({ detail, route, version, navigate, close, connectionError, refresh, tasks, chooseTask }: PanelProps) {
   const task = detail.summary
-  const path = taskPath(task.id)
+  const path = taskPath(task.id,route.conversation)
   const active = isRunning(task)
   const [confirm, setConfirm] = useState(false)
   const [sending, setSending] = useState(false)
@@ -105,9 +112,6 @@ export function Panel({ detail, route, version, navigate, close, connectionError
       if (mounted.current) { setSending(false); setConfirm(false) }
     }
   }
-  const dot = active ? 'run pulse' : isStopped(task) ? 'ring err' : task.end_reason === 'passed' ? 'ring ok' : 'ring neu'
-  const status = active ? '진행 중' : task.display_status === '끊김' ? '끊김' : isStopped(task) ? '멈춤' : task.end_reason === 'passed' ? '착륙' : '대기'
-  const title = task.id + ' ' + task.title
   const selected = route.tab
   const previousPiece = useRef('')
   useEffect(() => {
@@ -125,20 +129,19 @@ export function Panel({ detail, route, version, navigate, close, connectionError
     back={() => navigate(path)}/></VisibleClock>
   const tokens = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 }).format(task.tokens).replace('K', 'k')
   return <VisibleClock active={active}>
-    <div className="phead"><div className="tpick" title={title + ' · ' + status}>
-      <i className={'dot ' + dot} aria-label={status} /><span className="id">{task.id}</span><span className="tt">{task.title}</span></div>
+    <div className="phead"><Picker task={task} tasks={tasks} choose={chooseTask}/>
       {active && <IconButton name="stop" label="멈춤…" onClick={() => setConfirm(true)} />}
       <IconButton name="close" label="패널 닫기" onClick={close} /></div>
     <PanelTabs selected={selected} choose={choose}>
       <div className="meta">회차 {task.round}
         {task.started_at && (active || task.ended_at) && <> · <Elapsed start={task.started_at} end={task.ended_at} /></>} · <span title={task.tokens.toLocaleString() + ' 토큰'}>{tokens}</span></div></PanelTabs>
     <div className="pbody" id="panel-body" key={selected} role="tabpanel" aria-labelledby={'tab-' + selected}>
-      {selected === 'record' && <RecordTab detail={detail} />}
+      {selected === 'record' && <RecordTab detail={detail} refresh={refresh} />}
       {selected === 'progress' && <>
         {detail.provider_error && <ErrorBand stage="provider" text={detail.provider_error.summary} />}
         {connectionError && <ErrorBand stage="연결" text={connectionError} />}
         {stopError && <ErrorBand stage="멈춤" text={stopError} />}
-        <Progress detail={detail} navigate={navigate} returnPiece={previousPiece.current}/></>}
+        <Progress detail={detail} path={path} navigate={navigate} returnPiece={previousPiece.current}/></>}
       {selected === 'log' && <Commands task={task.id} sessions={sessions.filter(s => s.role === 'implementer')} version={version} round={task.round}/>}
       {selected === 'context' && <><SessionPicker sessions={sessions} selected={current} choose={chooseSession}/>
         {current ? <><Usage s={current}/><Context key={current.id} task={task.id} s={current} version={version}/></> : <div className="dim">세션 없음</div>}</>}

@@ -21,7 +21,7 @@ export default defineConfig({
         target, changeOrigin: true,
         configure(proxy) {
           proxy.on('proxyReq', (outgoing, incoming) => {
-            if (incoming.method === 'POST' && incoming.headers.origin === 'http://' + incoming.headers.host) {
+            if (['POST','PUT','DELETE'].includes(incoming.method || '') && incoming.headers.origin === 'http://' + incoming.headers.host) {
               outgoing.setHeader('Origin', target)
             }
           })

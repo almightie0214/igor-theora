@@ -174,6 +174,18 @@ func (r *replay) bind(data json.RawMessage) error {
 	}
 	r.head.RunID, r.Tools.Acceptance = h.RunID, h.Acceptance
 	r.started = h.Started
+	if r.Role == "assistant" {
+		var err error
+		r.builtins, err = r.Tools.forRole(r.Role)
+		if err != nil {
+			return err
+		}
+		r.head.Tools = r.toolSpecs()
+		if r.Contract != "" {
+			r.head.Instructions = r.Contract
+		}
+		return nil
+	}
 	callbacks := r.Tools.Harness
 	r.Tools.Harness = nil
 	var err error

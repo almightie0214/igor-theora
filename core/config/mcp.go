@@ -16,11 +16,12 @@ import (
 )
 
 type MCPServer struct {
-	Command []string          `json:"command,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
-	URL     string            `json:"url,omitempty"`
-	Token   string            `json:"token,omitempty"`
-	Tools   []string          `json:"tools,omitempty"`
+	External *bool             `json:"external,omitempty"`
+	Command  []string          `json:"command,omitempty"`
+	Env      map[string]string `json:"env,omitempty"`
+	URL      string            `json:"url,omitempty"`
+	Token    string            `json:"token,omitempty"`
+	Tools    []string          `json:"tools,omitempty"`
 }
 
 var serverName = regexp.MustCompile(`^[a-z0-9-]{1,16}$`)

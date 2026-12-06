@@ -1,0 +1,57 @@
+import { useEffect, useRef, useState } from 'react'
+import { conversationEndpoint, request } from './api'
+import { modes, toolName, type Mode, type Pending } from './conversation'
+
+function ruleTarget(p: Pending) {
+  if (p.action === 'shell') return p.target.trim().split(/\s+/).slice(0,2).join(' ')
+  if (p.action === 'read' || p.action === 'write') {
+    const path = p.target.replaceAll('/','\\')
+    return (path.includes('\\') ? path.slice(0,path.lastIndexOf('\\')) : '.') + '\\**'
+  }
+  return p.target
+}
+function Specification({p}: {p: Pending}) {
+  const spec = p.spec!
+  const words = p.human_words
+  const rows = [
+    ['바라는 결과',spec.outcome],
+    ['완료 기준',spec.criteria.map((c,i) => <div key={i}>{c.text} <span className="tag">{c.verify === 'auto' ? '자동 검사' : '리뷰'}</span></div>)],
+    ['범위 밖',spec.out_of_scope?.join('\n') || '없음'],['제약',spec.constraints?.join('\n') || '없음'],
+    ['base',spec.base],['근거 사람 원문 순번',words?.join(', ') || '마지막 등록 뒤의 사람 원문'],
+  ] as const
+  return <table><tbody>{rows.map(([label,value]) => <tr key={label}><th>{label}</th><td>{value}</td></tr>)}</tbody></table>
+}
+export function Permission({p, conversation, repo, mode, refresh}: {p: Pending; conversation: string; repo: string; mode: Mode; refresh: () => void}) {
+  const [form,setForm] = useState('')
+  const [target,setTarget] = useState(() => ruleTarget(p))
+  const [local,setLocal] = useState(true)
+  const [reason,setReason] = useState('')
+  const [error,setError] = useState('')
+  const [busy,setBusy] = useState(false)
+  const title = useRef<HTMLHeadingElement>(null)
+  useEffect(() => { if (document.activeElement === document.body) title.current?.focus({preventScroll:true}) }, [])
+  async function reply(decision: string) {
+    setBusy(true); setError('')
+    try {
+      await request(conversationEndpoint(conversation)+'/permissions/'+encodeURIComponent(p.id), {decision,
+        ...(decision === 'deny' ? {reason} : {}), ...(decision === 'rule' ? {rule:{action:p.action,target,effect:'allow',project:local ? repo : ''}} : {})})
+      refresh()
+    } catch (err) { setError(String(err)); setBusy(false) }
+  }
+  return <section className="card permit" aria-labelledby={'permit-'+p.id}>
+    <h3 tabIndex={-1} ref={title} id={'permit-'+p.id}>허락 기다림 · {toolName(p.tool)} <code>{p.target}</code></h3>
+    <div>{p.rule ? <>규칙: {p.rule.action} <code>{p.rule.target}</code> 묻기</> : <>권한 모드: {modes[mode]} — 규칙에 없음</>}</div>
+    {p.summary.length > 90 ? <details><summary>인자 요약</summary><pre>{p.summary}</pre></details> : <pre>{p.summary}</pre>}
+    {p.spec && <Specification p={p}/>}
+    <fieldset disabled={busy}><div className="permit-actions">
+      <button className="btn" onClick={() => reply('allow_once')}>{p.tool === 'task_add' ? '등록' : '이번만 허용'}</button>
+      <button className="btn" onClick={() => setForm(form === 'deny' ? '' : 'deny')}>거부</button>
+      {p.tool !== 'task_add' && !p.rule?.locked && <button className="btn" onClick={() => setForm(form === 'rule' ? '' : 'rule')}>규칙으로 허용…</button>}
+    </div>{form === 'deny' && <div className="permit-fields"><input aria-label="거부 이유" placeholder="거부 이유" value={reason} onChange={e => setReason(e.target.value)}/>
+      <button className="btn" onClick={() => reply('deny')}>거부 보내기</button></div>}
+    {form === 'rule' && <div className="permit-fields"><span>{p.action}</span><input aria-label="규칙 대상" value={target} onChange={e => setTarget(e.target.value)}/>
+      <label><input type="checkbox" checked={local} onChange={e => setLocal(e.target.checked)}/> 이 프로젝트만</label>
+      <button className="btn" disabled={!target.trim()} onClick={() => reply('rule')}>저장</button></div>}</fieldset>
+    {error && <div role="alert">{error}</div>}
+  </section>
+}

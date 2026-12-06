@@ -32,7 +32,7 @@ func (l *live) record(ev session.Event) {
 			l.Delta(l.c.ID, *ev.Delta)
 		}
 	case ev.Response != nil:
-		if err := l.Store.ConversationUsage(l.c.ID, *ev.Response); err != nil {
+		if err := l.Store.ConversationUsage(l.c.ID, "assistant", *ev.Response); err != nil {
 			l.cancel(err)
 		}
 	case ev.Idle:
@@ -74,6 +74,11 @@ func (l *live) recordItem(ev session.Event) error {
 		}
 		if exit != nil {
 			line += fmt.Sprintf(" (종료 %d)", *exit)
+		} else if data, ok := strings.CutPrefix(item.Output, externalLabel); ok {
+			var result struct{ Found bool }
+			if json.Unmarshal([]byte(data), &result) == nil {
+				line += fmt.Sprintf(" · found=%t", result.Found)
+			}
 		} else if strings.HasPrefix(item.Output, "error:") {
 			line += " · " + short(item.Output)
 		}
@@ -90,6 +95,16 @@ func (l *live) recordItem(ev session.Event) error {
 	return nil
 }
 func callSummary(call codex.Item) string {
+	if call.Name == "web_read" || call.Name == "web_search" {
+		var web struct{ URL, Query string }
+		_ = json.Unmarshal([]byte(call.Arguments), &web)
+		if call.Name == "web_search" {
+			return fmt.Sprintf("web_search %q", short(web.Query))
+		}
+		if u, err := webAddress(web.URL); err == nil {
+			return "web_read " + u.Hostname()
+		}
+	}
 	var a struct{ Path, Command, Pattern, ID, Outcome json.RawMessage }
 	_ = json.Unmarshal([]byte(call.Arguments), &a)
 	data := cmp.Or(string(a.Command), string(a.Path), string(a.Pattern), string(a.ID), string(a.Outcome))

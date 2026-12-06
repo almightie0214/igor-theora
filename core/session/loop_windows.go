@@ -89,12 +89,22 @@ type Result struct {
 const noProgressLimit = 3
 const continuePrompt = "사용할 수 있는 도구로 작업을 이어가세요."
 
+func (s Session) validateInput() error {
+	if s.Provider == nil || (!s.Resume && strings.TrimSpace(s.Contract) == "") {
+		return errors.New("session requires a provider and a contract")
+	}
+	if s.Role == "reader" && (s.Resume || s.AgentsMD != "" || s.ClaudeMD != "" || s.BeforeReceive != nil || s.Inbox != nil) {
+		return errors.New("reader는 격리된 새 세션에서만 실행 가능")
+	}
+	return nil
+}
+
 // Run starts a session or continues its transcript.
 func Run(ctx context.Context, spec Session) (Result, error) {
-	s := conversation{Session: spec}
-	if s.Provider == nil || (!s.Resume && strings.TrimSpace(s.Contract) == "") {
-		return Result{Reason: Failed}, errors.New("session requires a provider and a contract")
+	if err := spec.validateInput(); err != nil {
+		return Result{Reason: Failed}, err
 	}
+	s := conversation{Session: spec}
 	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
 	if s.Compact < 1 || s.Compact > 100 {
 		return Result{Reason: Failed}, errors.New("invalid compaction percentage")
@@ -366,6 +376,9 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (
 	}
 	s.idle++
 	for i, call := range resp.Items {
+		if call.Kind == "web_search_call" {
+			s.idle = 0
+		}
 		if call.Kind != "function_call" {
 			continue
 		}
@@ -401,10 +414,7 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (
 func (s *conversation) initialRequest() codex.Request {
 	req := codex.Request{
 		RunID:        rand.Text(),
-		Instructions: s.Contract, Tools: toolSpecs(s.builtins),
-	}
-	for _, h := range s.Tools.Harness {
-		req.Tools = append(req.Tools, h.ToolSpec)
+		Instructions: s.Contract, Tools: s.toolSpecs(),
 	}
 	for _, doc := range []struct{ name, text string }{
 		{"AGENTS.md", s.AgentsMD}, {"CLAUDE.md", s.ClaudeMD},
@@ -436,7 +446,7 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomple
 		text, report, reason, err = s.execute(ctx, call)
 	}
 	var line string
-	if last {
+	if last && !slices.ContainsFunc(s.Tools.Harness, func(h HarnessTool) bool { return h.Name == call.Name && h.Verbatim }) {
 		line = s.usageLine()
 	}
 	if s.work != nil {

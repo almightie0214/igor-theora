@@ -56,6 +56,7 @@ type Image struct {
 }
 
 type ToolSpec struct {
+	Builtin           string `json:",omitempty"`
 	Name, Description string
 	Parameters        json.RawMessage
 }
@@ -166,7 +167,31 @@ func (e *ErrQuotaReached) Error() string {
 	return fmt.Sprintf("quota_reached: %s", e.Body)
 }
 
+type ErrWebSearchUnsupported struct{ Provider string }
+
+func (e *ErrWebSearchUnsupported) Error() string {
+	return "웹 검색이 없는 provider: " + e.Provider
+}
+
+func (r Request) CheckBuiltin(provider string) error {
+	for _, tool := range r.Tools {
+		if tool.Builtin == "" {
+			continue
+		}
+		if provider != "codex" {
+			return &ErrWebSearchUnsupported{Provider: provider}
+		}
+		if tool.Builtin != "web_search" {
+			return fmt.Errorf("알 수 없는 내장 도구: %s", tool.Builtin)
+		}
+	}
+	return nil
+}
+
 func (i Item) MarshalJSON() ([]byte, error) {
+	if len(i.Raw) != 0 && (i.Kind == "web_search_call" || i.Kind == "message") {
+		return i.Raw, nil
+	}
 	switch i.Kind {
 	case "reasoning":
 		if !json.Valid(i.Raw) {
@@ -211,8 +236,9 @@ func (i *Item) UnmarshalJSON(raw []byte) error {
 		Arguments string `json:"arguments"`
 		Output    string `json:"output"`
 		Content   []struct {
-			Type, Text string
-			ImageURL   string `json:"image_url"`
+			Type, Text  string
+			Annotations []json.RawMessage
+			ImageURL    string `json:"image_url"`
 		} `json:"content"`
 	}
 	if err := json.Unmarshal(raw, &v); err != nil {
@@ -229,9 +255,15 @@ func (i *Item) UnmarshalJSON(raw []byte) error {
 			i.Images = append(i.Images, image)
 		} else {
 			text.WriteString(part.Text)
+			if i.Role == "assistant" && len(part.Annotations) != 0 {
+				i.Raw = slices.Clone(raw)
+			}
 		}
 	}
 	i.Text = text.String()
+	if i.Kind == "web_search_call" {
+		i.Raw = slices.Clone(raw)
+	}
 	if i.Kind == "reasoning" || i.Kind == "thinking" || i.Kind == "redacted_thinking" {
 		i.Kind = "reasoning"
 		i.Raw = append(json.RawMessage(nil), raw...)
@@ -253,8 +285,21 @@ func decodeImage(url string) (Image, error) {
 
 func responsesBody(req Request, endpoint string) ([]byte, error) {
 	include := endpoint == "openai" || endpoint == "chatgpt"
+	provider := endpoint
+	if include {
+		provider = "codex"
+	}
+	if err := req.CheckBuiltin(provider); err != nil {
+		return nil, err
+	}
+	includes := []string{"reasoning.encrypted_content"}
 	toolList := make([]any, 0, len(req.Tools))
 	for _, tool := range req.Tools {
+		if tool.Builtin != "" {
+			toolList = append(toolList, map[string]string{"type": tool.Builtin})
+			includes = append(includes, "web_search_call.action.sources")
+			continue
+		}
 		toolList = append(toolList, map[string]any{"type": "function", "name": tool.Name,
 			"description": tool.Description, "parameters": tool.Parameters, "strict": false})
 	}
@@ -272,7 +317,7 @@ func responsesBody(req Request, endpoint string) ([]byte, error) {
 		body["tool_choice"] = "auto"
 	}
 	if include {
-		body["include"] = []string{"reasoning.encrypted_content"}
+		body["include"] = includes
 		if req.ServiceTier != "" && req.ServiceTier != "default" {
 			body["service_tier"] = req.ServiceTier
 		}

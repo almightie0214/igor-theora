@@ -2,6 +2,11 @@ import type { ButtonHTMLAttributes } from 'react'
 import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton'
 
 const shapes = {
+  send: <path d="M8 13V3M4 7l4-4 4 4"/>,
+  newc: <><path d="M13.5 8.5V12a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5h3.5"/><path d="M11.5 2.5l2 2L8 10H6V8z"/></>,
+  arrow: <path d="M3 8h10M9 4l4 4-4 4"/>,
+  undo: <><path d="M5.5 4L2.5 7l3 3"/><path d="M2.5 7h7a4 4 0 0 1 0 8H7"/></>,
+  clip: <path d="M6 9.5l4.5-4.5a1.5 1.5 0 0 1 2 2l-6 6a3 3 0 0 1-4-4l7-7"/>,
   stop: <><rect x="4" y="4" width="8" height="8" rx="1.5"/></>,
   chev: <><path d="M6 4l4 4-4 4"/></>,
   down: <><path d="M4 6l4 4 4-4"/></>,

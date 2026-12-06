@@ -1,0 +1,32 @@
+import { isRunning, isStopped, type Task } from './api'
+
+export const modes = {default: '기본', edit: '편집 자동', auto: '모두 자동'}
+export type Mode = keyof typeof modes
+export interface Conversation {
+  id: string; repo: string; title: string; task?: string; status: string; error?: string
+  active_at: string; unread: boolean; tokens: number; mode: Mode
+}
+export interface Rule { action: string; target: string; effect: string; locked?: boolean }
+export interface Pending {
+  id: string; action: string; target: string; tool: string; rule: Rule | null; summary: string
+  spec?: {outcome: string; criteria: {text: string; verify: string}[]; out_of_scope: string[]; constraints: string[]; base: string}
+  human_words?: number[]
+}
+export interface Answer {id: string; decision: string; reason?: string}
+export interface ToolCall {name: string; summary: string; exit_code: number | null; paths: string[]}
+export interface Item {
+  id: number; kind: string; text?: string; seq?: number; images?: string[]; task?: string; recorded_at: string
+  message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
+}
+export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
+export interface View extends Conversation {
+  items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: string; branch: string
+}
+export const taskDot = (t: Task) => isRunning(t) ? 'run pulse' : isStopped(t) ? 'ring err' : t.end_reason === 'passed' ? 'ok' : 'ring neu'
+export function toolName(name: string) {
+  const names: Record<string,string> = {read:'읽기',write:'쓰기',edit:'편집',search:'찾기',shell:'셸',shell_stop:'셸',shell_output:'셸',todo:'할 일',tell:'전달',recall:'기억'}
+  if (name.startsWith('mcp__')) return 'MCP'
+  if (name.startsWith('task_')) return 'Task'
+  if (name.startsWith('web_')) return '웹'
+  return names[name] || name
+}

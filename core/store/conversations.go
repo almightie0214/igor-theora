@@ -23,6 +23,7 @@ type Conversation struct {
 	Mode      string `json:"mode"`
 	Dir       string `json:"-"`
 	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
 	Unread    bool   `json:"unread"`
 	Tokens    int    `json:"tokens"`
 }
@@ -80,12 +81,13 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, first Hum
 
 const conversationColumns = `SELECT c.id,repo,coalesce(task_id,''),title,created_at,active_at,seen_at,mode,dir,
  coalesce((SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'working'),
+ coalesce((SELECT CASE WHEN role='error' THEN summary END FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),''),
  coalesce((SELECT role='assistant' AND recorded_at>c.seen_at FROM events WHERE conversation_id=c.id AND kind='turn' AND role IN ('assistant','human') ORDER BY id DESC LIMIT 1),0),
  (SELECT coalesce(sum(input+output),0) FROM usage WHERE conversation_id=c.id) FROM conversations c`
 
 func readConversations(db queryer, query, key string) ([]Conversation, error) {
 	return readRows(db, key, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
-		return r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Dir, &c.Status, &c.Unread, &c.Tokens)
+		return r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Dir, &c.Status, &c.Error, &c.Unread, &c.Tokens)
 	})
 }
 func (s *Store) Conversations(project string) ([]Conversation, error) {
@@ -195,24 +197,24 @@ func (s *Store) ConversationEvent(id, role, kind, summary string, data ...any) e
 	return s.write(func(tx *sql.Tx) error { return conversationEvent(tx, id, role, kind, summary, stamp(), value) })
 }
 
-func (s *Store) ConversationUsage(id string, resp codex.Response) error {
+func (s *Store) ConversationUsage(id, role string, resp codex.Response) error {
 	return s.write(func(tx *sql.Tx) error {
 		for _, attempt := range resp.Tried {
-			if err := insertConversationUsage(tx, id, attempt.Provider, attempt.Model, attempt.Account, attempt.Usage); err != nil {
+			if err := insertConversationUsage(tx, id, role, attempt.Provider, attempt.Model, attempt.Account, attempt.Usage); err != nil {
 				return err
 			}
 		}
 		if resp.Usage == (codex.Usage{}) && resp.Model == "" {
 			return nil
 		}
-		return insertConversationUsage(tx, id, resp.Provider, resp.Model, resp.Account, resp.Usage)
+		return insertConversationUsage(tx, id, role, resp.Provider, resp.Model, resp.Account, resp.Usage)
 	})
 }
-func insertConversationUsage(tx *sql.Tx, id, provider, model, account string, u codex.Usage) error {
+func insertConversationUsage(tx *sql.Tx, id, role, provider, model, account string, u codex.Usage) error {
 	var cached *int
 	if u.Known.CachedInput {
 		cached = &u.CachedInput
 	}
-	_, err := tx.Exec(`INSERT INTO usage(conversation_id,role,provider,model,account,input,cached_input,output,recorded_at) VALUES(?,'assistant',?,?,?,?,?,?,?)`, id, provider, model, account, u.Input, cached, u.Output, stamp())
+	_, err := tx.Exec(`INSERT INTO usage(conversation_id,role,provider,model,account,input,cached_input,output,recorded_at) VALUES(?,?,?,?,?,?,?,?,?)`, id, role, provider, model, account, u.Input, cached, u.Output, stamp())
 	return err
 }

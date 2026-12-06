@@ -26,7 +26,7 @@ self.addEventListener('push', event => {
       {
         body: (decision.kind === 'stop' ? decision.choice + ' · ' + decision.reason : decision.summary).replace(/\s+/g, ' ').trim(),
         tag: decision.task,
-        data: { task: decision.task },
+        data: { task: decision.task, conversation: decision.origin_conversation },
       },
     );
   })());
@@ -35,12 +35,14 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const task = event.notification.data?.task;
-  const url = new URL(task ? '/task/' + encodeURIComponent(task) : '/inbox', self.location.origin);
+  const conversation = event.notification.data?.conversation;
+  const prefix = conversation ? '/c/' + encodeURIComponent(conversation) : '';
+  const url = new URL(task ? prefix + '/task/' + encodeURIComponent(task) : '/inbox', self.location.origin);
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const consoleWindow = windows.find(client => {
       const current = new URL(client.url);
-      return current.origin === url.origin && /^(?:\/|\/inbox|\/task\/[^/]+(?:\/record)?)$/.test(current.pathname);
+      return current.origin === url.origin && (/^(?:\/|\/inbox)$/.test(current.pathname) || /^\/(?:c|task)\//.test(current.pathname));
     });
     if (consoleWindow) {
       const focused = await consoleWindow.focus().catch(() => null);

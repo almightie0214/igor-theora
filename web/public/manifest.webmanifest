@@ -3,7 +3,7 @@
   "name": "Theora",
   "short_name": "Theora",
   "lang": "ko",
-  "start_url": "/inbox",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f9f9f8",

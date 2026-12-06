@@ -147,7 +147,7 @@ func TestConversationTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record, err := c.engine.Create(c.ctx, c.repo, "", first, []codex.Image{{Mime: "image/gif", Data: img}})
+	record, err := c.engine.Create(c.ctx, c.repo, "", "", first, []codex.Image{{Mime: "image/gif", Data: img}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func (c *chat) resumeTurn() {
 
 func TestPermissionChangeDuringQuestion(t *testing.T) {
 	c := setup(t)
-	record, err := c.engine.Create(c.ctx, c.repo, "", "파일 편집", nil)
+	record, err := c.engine.Create(c.ctx, c.repo, "", "", "파일 편집", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

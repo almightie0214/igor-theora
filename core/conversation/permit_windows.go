@@ -24,6 +24,7 @@ type Pending struct {
 	Tool    string           `json:"tool"`
 	Summary string           `json:"summary"`
 	Spec    *taskloop.Task   `json:"spec,omitempty"`
+	Words   []int            `json:"human_words,omitempty"`
 }
 type Answer struct {
 	Decision string           `json:"decision"`
@@ -85,7 +86,7 @@ func (l *live) permit(ctx context.Context, call codex.Item) (string, error) {
 				return "error: 사람 원문을 확인할 수 없음: " + err.Error(), nil
 			}
 		}
-		p.Spec = &a.Task
+		p.Spec, p.Words = &a.Task, a.Words
 	}
 	return l.authorize(ctx, p)
 }

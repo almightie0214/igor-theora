@@ -274,7 +274,7 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
         {rows.map(row => {
           const kind = categories[kindOf(row.kind)];
           const isOpen = expanded === row.id;
-          const path = taskPath(row.task);
+          const path = taskPath(row.task,row.origin_conversation);
           return <div key={row.id}>
             <button className={'irow' + (row.read ? ' read' : '')} type="button" aria-expanded={isOpen}
               onClick={() => {

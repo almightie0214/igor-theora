@@ -9,6 +9,7 @@ import (
 )
 
 type TaskSummary struct {
+	Origin    string  `json:"origin_conversation,omitempty"`
 	ID        string  `json:"id"`
 	Status    string  `json:"status"`
 	Display   string  `json:"display_status"`
@@ -28,7 +29,7 @@ type TaskSummary struct {
 }
 
 func summaries(db queryer, id, project string) ([]TaskSummary, error) {
-	return readRows(db, id, `SELECT id,status,coalesce(end_reason,''),repo,base,coalesce(run_dir,''),
+	return readRows(db, id, `SELECT id,coalesce(origin_conversation,''),status,coalesce(end_reason,''),repo,base,coalesce(run_dir,''),
 		(SELECT coalesce(max(number),0) FROM rounds WHERE task_id=t.id),
 		(SELECT coalesce(sum(input+output),0) FROM usage WHERE task_id=t.id),
 		(SELECT count(*) FROM decisions WHERE task_id=t.id AND notified=0)
@@ -39,7 +40,7 @@ func summaries(db queryer, id, project string) ([]TaskSummary, error) {
  (SELECT recorded_at FROM events WHERE task_id=t.id ORDER BY sequence DESC LIMIT 1),
  (SELECT reason FROM decisions WHERE task_id=t.id AND kind='stop' AND t.status='stopped' ORDER BY rowid DESC LIMIT 1)
  FROM tasks t WHERE (?1='' OR id=?1) AND (?2='' OR repo=?2) ORDER BY id`, func(r *sql.Rows, t *TaskSummary) error {
-		err := r.Scan(&t.ID, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Tokens, &t.Unseen, &t.Title, &t.Stage, &t.Started, &t.Ended, &t.LastEvent, &t.Stop)
+		err := r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Tokens, &t.Unseen, &t.Title, &t.Stage, &t.Started, &t.Ended, &t.LastEvent, &t.Stop)
 		t.Title, _, _ = strings.Cut(t.Title, "\n")
 		t.Title = strings.TrimSuffix(t.Title, "\r")
 		return err

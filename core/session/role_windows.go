@@ -13,6 +13,7 @@ import (
 )
 
 type Tools struct {
+	ExternalMCP func(ctx context.Context, question, output string) (string, error)
 	Executor    Executor
 	MCP         map[string]config.MCPServer
 	MCPProgress func(string) // May be called concurrently by starting servers.
@@ -23,6 +24,7 @@ type Tools struct {
 
 type HarnessTool struct {
 	codex.ToolSpec
+	Verbatim bool // Keep the output parseable when it carries structured data.
 	// Model-correctable errors belong in the output. An error ends the session.
 	Run func(context.Context, json.RawMessage) (string, Reason, error)
 }
@@ -47,6 +49,8 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 		foreground := shell
 		foreground.optional = []string{"dir", "env", "timeout_seconds"}
 		builtins = []tool{foreground, readFile, recall, report}
+	case "reader":
+		// All reader capabilities come from the harness.
 	case "orchestrator":
 		builtins = []tool{recall}
 	default:
@@ -55,25 +59,35 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 	if err := tools.validateRole(role); err != nil {
 		return nil, err
 	}
-	return builtins, tools.validateNames()
+	return builtins, tools.validateNames(role)
 }
 
 func (tools Tools) validateRole(role string) error {
 	if (tools.Acceptance || len(tools.MCP) > 0) && role != "implementer" && role != "assistant" {
 		return fmt.Errorf("acceptance tools or MCP require an implementer or assistant session")
 	}
-	if (role == "orchestrator") != (tools.Executor == nil) {
+	if tools.ExternalMCP != nil && role != "assistant" {
+		return fmt.Errorf("외부 MCP 경유는 assistant 역할에서만 사용 가능")
+	}
+	if (role == "orchestrator" || role == "reader") != (tools.Executor == nil) {
 		return fmt.Errorf("invalid executor for role %q", role)
 	}
 	return nil
 }
 
-func (tools Tools) validateNames() error {
+func (tools Tools) validateNames(role string) error {
 	names := map[string]bool{report.name: true}
 	for _, t := range implementerTools {
 		names[t.name] = true
 	}
 	for _, h := range tools.Harness {
+		if h.Builtin != "" {
+			if role != "reader" || h.Builtin != "web_search" || names[h.Builtin] || h.Run != nil || h.Name != "" {
+				return fmt.Errorf("잘못된 내장 도구 %q", h.Builtin)
+			}
+			names[h.Builtin] = true
+			continue
+		}
 		if names[h.Name] {
 			return fmt.Errorf("duplicate tool name %q", h.Name)
 		}
@@ -83,6 +97,14 @@ func (tools Tools) validateNames() error {
 		names[h.Name] = true
 	}
 	return nil
+}
+
+func (s *conversation) toolSpecs() []codex.ToolSpec {
+	specs := toolSpecs(s.builtins)
+	for _, h := range s.Tools.Harness {
+		specs = append(specs, h.ToolSpec)
+	}
+	return specs
 }
 
 func (s *conversation) execute(ctx context.Context, call codex.Item) (string, *Report, Reason, error) {
@@ -99,7 +121,7 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (string, *R
 		}
 	}
 	for _, h := range s.Tools.Harness {
-		if h.Name == call.Name {
+		if h.Run != nil && h.Name == call.Name {
 			args := json.RawMessage(call.Arguments)
 			if !json.Valid(args) {
 				return "error: invalid JSON arguments", nil, "", nil

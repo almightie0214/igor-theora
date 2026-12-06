@@ -7,7 +7,15 @@ const detailKinds = [
   'window_refresh', 'memo_model_request', 'memo_model_response', 'memo_window_refresh',
 ]
 
+export interface Delta { conversation: string; restart: boolean; text: string }
+export function streamText(previous: string, delta?: Delta) {
+  return delta ? (delta.restart ? '' : previous) + delta.text : ''
+}
+
 type Hooks = {
+  currentConversation?(): string
+  conversations?(affected: Set<string>): void
+  stream?(delta?: Delta): void
   currentTask(): string
   refreshState(taskIds: Set<string>): void
   refreshDetail(): void
@@ -27,6 +35,7 @@ export function connectEvents(hooks: Hooks) {
   let lastDetail = -Infinity
   let dirtyTask = ''
   let dirtyState = new Set<string>()
+  let conversations = new Set<string>()
   let resetPending = false
 
   function schedule() {
@@ -43,6 +52,10 @@ export function connectEvents(hooks: Hooks) {
       lastDetail = Date.now()
       clearTimeout(detailTimer)
       detailTimer = undefined
+    }
+    if (conversations.size) {
+      hooks.conversations?.(conversations)
+      conversations = new Set()
     }
     if (resetPending) {
       resetPending = false
@@ -101,25 +114,37 @@ export function connectEvents(hooks: Hooks) {
     }
     const receive = (event: MessageEvent<string>) => {
       if (stream !== source) return
-      // The server always sends an id. ready marks the end of the replay with its count.
+      if (event.type === 'delta') {
+        const delta: Delta = JSON.parse(event.data)
+        if (delta.conversation === hooks.currentConversation?.()) hooks.stream?.(delta)
+        return
+      }
       const first = !cursor
       cursor = event.lastEventId
       if (event.type === 'ready') {
         // Without a cursor the stream starts at the server tip, so reread the snapshot once.
         if (first) resetPending = true
-        else if (reconnecting) missed = Number(event.data)
+        else if (reconnecting) {
+          missed = Number(event.data)
+          conversations.add(hooks.currentConversation?.() || '')
+        }
         reconnecting = false
         hooks.connection('open')
       } else if (event.type === 'reset') {
         resetPending = true
       } else {
-        const task: string = JSON.parse(event.data).task
+        const {task, conversation, role} = JSON.parse(event.data)
+        if (conversation) {
+          conversations.add(conversation)
+          if (conversation === hooks.currentConversation?.() && (event.type === 'turn' && role === 'assistant' || event.type === 'status' && role !== 'permission')) hooks.stream?.()
+        }
+        if (event.type === 'message') conversations.add(hooks.currentConversation?.() || '')
         if (stateKinds.includes(event.type)) dirtyState.add(task)
         if (task === hooks.currentTask()) dirtyTask = task
       }
-      if (resetPending || dirtyState.size || missed || (dirtyTask && detailTimer === undefined)) schedule()
+      if (conversations.size || resetPending || dirtyState.size || missed || (dirtyTask && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'delta', 'turn', 'permission', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()
