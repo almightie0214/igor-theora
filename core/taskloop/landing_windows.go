@@ -248,6 +248,8 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 	}
 	r.landing.Complete = t.origin || err == nil
 	note := fmt.Sprintf("commit %s, push %s, 실제 폴더 %s, 백업 %s", r.landing.Commit, r.landing.Push, r.landing.Worktree, r.landing.Backup)
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	d := r.newDecision("landing", "harness", "착륙", note, "착륙 단계별 처리 결과")
 	if recordErr := r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, r.landing, new(store.Decision(d))); recordErr != nil {
 		return errors.Join(err, recordErr)

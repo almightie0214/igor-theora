@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -147,8 +148,11 @@ func (r *run) judge(ctx context.Context, reason string) toolResult {
 	if err != nil {
 		return output("", err)
 	}
+	r.mu.Lock()
+	decisions := slices.Clone(r.decisions)
+	r.mu.Unlock()
 	in := gate.Input{Outcome: r.task.Outcome, Criteria: r.task.Criteria, OutOfScope: r.task.OutOfScope, Constraints: r.task.Constraints, Base: r.base,
-		Candidate: candidate, Definition: r.definition, Decisions: r.decisions, Acceptance: acceptance}
+		Candidate: candidate, Definition: r.definition, Decisions: decisions, Acceptance: acceptance}
 	data, err := r.opts.Store.LatestPairMetrics(filepath.Base(r.project))
 	if err != nil {
 		return output("", err)
