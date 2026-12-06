@@ -31,7 +31,7 @@ func (r *run) startWorker(ctx context.Context, dir, cache string, readOnly bool)
 	if err != nil {
 		return nil, err
 	}
-	policy.DenyRead = append(policy.DenyRead, secrets)
+	policy.DenyRead = append([]string{secrets}, r.goal.DenyRead...)
 	policy.Private = r.private
 	return r.opts.StartWorker(ctx, r.opts.WorkerExe, dir, policy, sandbox.Env{State: state, Cache: cache})
 }

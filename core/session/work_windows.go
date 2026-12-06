@@ -3,6 +3,7 @@ package session
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,7 +15,9 @@ import (
 const errorOutputLines = 4
 const errorOutputBytes = 8 << 10 // Match the worker stream budget even across background polls.
 
-type workFact struct {
+// WorkFact describes an observed worker operation. A running background
+// command has no exit code until the worker reports its completion.
+type WorkFact struct {
 	stdoutPrefix, stderrPrefix string
 	Item                       int    `json:"item"`
 	ReadItem                   int    `json:"read_item,omitzero"`
@@ -28,7 +31,7 @@ type workFact struct {
 	Error                      string `json:"error,omitempty"`
 }
 
-func (f *workFact) finish(res sandbox.Result, err error) {
+func (f *WorkFact) finish(res sandbox.Result, err error) {
 	f.Exit = new(res.Exit)
 	f.Stopped = res.Stopped
 	if res.Exit == 0 && res.Stopped == "" && err == nil {
@@ -58,7 +61,7 @@ func firstLines(prefix, chunk string) string {
 
 func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report) {
 	c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Env: a.env, Timeout: a.timeout, Stall: s.Tools.Stall}
-	fact := &workFact{Action: "shell", Command: c.Line}
+	fact := &WorkFact{Action: "shell", Command: c.Line}
 	s.work = fact
 	if a.background {
 		id, err := s.Tools.Executor.Background(c)
@@ -90,9 +93,44 @@ func (s *conversation) shellOutput(id uint64) string {
 	return shellResult(res, done, err)
 }
 
+func (s *conversation) stopBackground(id uint64) error {
+	if err := s.Tools.Executor.Stop(id); err != nil {
+		return err
+	}
+	fact, tracked := s.background[id]
+	if !tracked {
+		return nil
+	}
+	// Stop waits for process exit. Leave its output available to shell_output.
+	delete(s.background, id)
+	res, done, err := s.Tools.Executor.Status(id)
+	if done {
+		fact.finish(res, err)
+		s.work = &fact
+	}
+	return err
+}
+
+func (s *conversation) finishBackground() error {
+	var errs []error
+	for id := range s.background {
+		s.work = nil
+		if err := s.stopBackground(id); err != nil {
+			errs = append(errs, err)
+		}
+		if s.work != nil {
+			item := message(fmt.Sprintf("background %d ended with code %d", id, *s.work.Exit))
+			s.work.Item = len(s.log.ends)
+			s.log.add("status", item, s.work)
+			s.record(Event{Item: &item, Work: s.work})
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // Status does not consume pending stdout or stderr.
-func (s *conversation) backgroundFacts() []workFact {
-	var facts []workFact
+func (s *conversation) backgroundFacts() []WorkFact {
+	var facts []WorkFact
 	for id, fact := range s.background {
 		if fact.Exit != nil {
 			continue
@@ -107,10 +145,11 @@ func (s *conversation) backgroundFacts() []workFact {
 			original := message(fmt.Sprintf("background %d: %s", id, shellResult(res, done, err)))
 			fact.Item = len(s.log.ends)
 			s.log.add("status", original, &fact)
+			s.record(Event{Item: &original, Work: &fact})
 			s.background[id] = fact
 		}
 		facts = append(facts, fact)
 	}
-	slices.SortFunc(facts, func(a, b workFact) int { return cmp.Compare(a.Background, b.Background) })
+	slices.SortFunc(facts, func(a, b WorkFact) int { return cmp.Compare(a.Background, b.Background) })
 	return facts
 }

@@ -15,25 +15,28 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func gateResults(t *testing.T, dir string) []gate.Verdict {
+func gateResults(t *testing.T) []gate.Verdict {
 	t.Helper()
 	var verdicts []gate.Verdict
-	dec := json.NewDecoder(strings.NewReader(get(t, dir, "events.jsonl")))
-	for dec.More() {
-		var e struct {
-			Event string
-			Data  json.RawMessage
-		}
-		if err := dec.Decode(&e); err != nil {
+	db := goalDB(t)
+	rows, err := db.Query("select verdict from verdicts where goal_id=? order by wheel", "sample")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var data []byte
+		var v gate.Verdict
+		if err := rows.Scan(&data); err != nil {
 			t.Fatal(err)
 		}
-		if e.Event == "gate_verdict" {
-			var v gate.Verdict
-			if err := json.Unmarshal(e.Data, &v); err != nil {
-				t.Fatal(err)
-			}
-			verdicts = append(verdicts, v)
+		if err := json.Unmarshal(data, &v); err != nil {
+			t.Fatal(err)
 		}
+		verdicts = append(verdicts, v)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 	return verdicts
 }
@@ -50,9 +53,9 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 	}
 	res, err := goalloop.Run(t.Context(), g, o)
 	if err != nil || res.Wheel != 2 {
-		t.Fatalf("%+v %v; verdicts %+v", res, err, gateResults(t, res.Dir))
+		t.Fatalf("%+v %v; verdicts %+v", res, err, gateResults(t))
 	}
-	vs := gateResults(t, res.Dir)
+	vs := gateResults(t)
 	if len(vs) != 2 || vs[0].Pass || !vs[1].Pass || len(vs[0].Checks) != 5 || vs[0].Checks[4].Exit != 4 {
 		t.Fatalf("verdicts %+v", vs)
 	}
@@ -80,10 +83,10 @@ func TestGateFailureKeysAndLogs(t *testing.T) {
 	other := "type work & exit /b 3"
 	setChecks(t, g.Repo, goCmd, other)
 	res, err := goalloop.Run(t.Context(), g, o)
-	if err == nil || res.Reason != "no_progress" || res.Wheel != 2 {
+	if err == nil || res.Reason != "error" {
 		t.Fatalf("%+v %v", res, err)
 	}
-	vs := gateResults(t, res.Dir)
+	vs := gateResults(t)
 	if len(vs) != 2 {
 		t.Fatalf("verdicts %d", len(vs))
 	}
@@ -104,15 +107,15 @@ func TestGateFailureKeysAndLogs(t *testing.T) {
 
 func TestGatePrepareFailure(t *testing.T) {
 	g, o, p := fixture(t, testdir.New(t))
-	g.Wheels = 1
+	o.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
 	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["echo failed-install & exit /b 7"],"checks":["echo unexpected-check"]}`)
 	git(t, g.Repo, "commit", "-am", "prepare")
 	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready"))}
 	res, err := goalloop.Run(t.Context(), g, o)
-	if err == nil || res.Reason != "wheel_limit" {
+	if err == nil || res.Reason != "error" {
 		t.Fatalf("%+v %v", res, err)
 	}
-	v := gateResults(t, res.Dir)[0]
+	v := gateResults(t)[0]
 	if v.Pass || len(v.Checks) != 1 || v.Checks[0].Stage != "prepare" || !strings.Contains(v.Reason, "prepare") || !strings.Contains(v.Checks[0].Tail, "failed-install") || len(p.requests) != 1 {
 		t.Fatal(v)
 	}
@@ -142,7 +145,7 @@ func TestGeneratedGateDefinition(t *testing.T) {
 			}
 			res, err := goalloop.Run(t.Context(), g, o)
 			if tc.stop {
-				if err == nil || res.Reason != "no_progress" || !strings.Contains(res.Detail, "unknown gate field") || res.Wheel != 0 || res.Commit != "" || len(p.requests) != 2 {
+				if err == nil || res.Reason != "error" || !strings.Contains(res.Detail, "unknown gate field") || res.Wheel != 0 || res.Commit != "" || len(p.requests) != 2 {
 					t.Fatalf("%+v %v", res, err)
 				}
 				return
@@ -168,11 +171,11 @@ func checkGeneratedCommit(t *testing.T, repo, parent string, res goalloop.Result
 	if git(t, repo, "rev-parse", res.Commit+"^^") != parent || git(t, repo, "log", "-1", "--format=%s", res.Commit+"^") != "Theora: gate 정의 생성" || git(t, repo, "diff", "--name-only", parent, res.Commit+"^") != gate.Filename {
 		t.Fatal("wrong generated ancestor")
 	}
-	events := get(t, res.Dir, "events.jsonl")
-	if !strings.Contains(events, `"event":"decision"`) || !strings.Contains(events, `"who":"harness"`) || !strings.Contains(events, `"definition":{`) {
-		t.Fatal("missing decision")
+	var n int
+	if err := goalDB(t).QueryRow("select count(*) from decisions where actor='harness' and choice <> '' and reason <> ''").Scan(&n); err != nil || n != 1 {
+		t.Fatal("gate definition decision", n, err)
 	}
-	v := gateResults(t, res.Dir)[0]
+	v := gateResults(t)[0]
 	if !v.Pass || len(v.Checks) != 2 {
 		t.Fatal(v)
 	}
@@ -196,11 +199,11 @@ func TestGateClassification(t *testing.T) {
 	setChecks(t, g.Repo, "echo ./tools ./... || go test ./...")
 	token := "AKIA" + strings.Repeat("X", 16)
 	p.turns = []codex.Response{reply(write("go.mod", "module example\n"), write("package.json", "{}"), write(".github/workflows/ci.yml", "ci"), write("install.ps1", "echo build"), write("tools/check.go", "file"), write("tools-alt/check.go", "file"), write("test/added", "test"), write("testdata/input", "data"), write("tests/short", "first\n"), write("new_test.go", "test"), write("config.txt", token), write("README", "harmless"), tool("shell", map[string]string{"command": "del old.spec.ts"}), report("done", "ready")), reply(report("done", "accepted"))}
-	res, err := goalloop.Run(t.Context(), g, o)
+	_, err := goalloop.Run(t.Context(), g, o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := gateResults(t, res.Dir)[0]
+	v := gateResults(t)[0]
 	var got []string
 	for _, f := range v.Flags {
 		got = append(got, f.Kind+"/"+f.Path)
@@ -226,11 +229,11 @@ func TestGatePairMetrics(t *testing.T) {
 	git(t, g.Repo, "add", ".")
 	git(t, g.Repo, "commit", "-m", "metrics base")
 	p.turns = []codex.Response{reply(write("example.go", "\tupdated\nunchanged\n\n"), write("example_test.go", "flat\n\t    nested\n"), write("binary.bin", "\x00binary"), report("done", "ready")), reply(report("done", "accepted"))}
-	res, err := goalloop.Run(t.Context(), g, o)
+	_, err := goalloop.Run(t.Context(), g, o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := gateResults(t, res.Dir)[0].Pairs
+	m := gateResults(t)[0].Pairs
 	if m.Added != 3 || m.Deleted != 2 || m.IndentDelta != 0 || m.MaxIndent != 2 || math.Abs(m.StdDev-math.Sqrt(2.0/3)) > 1e-9 || m.Test != (gate.LineCounts{Added: 2, Deleted: 1}) || m.Other != (gate.LineCounts{Added: 2, Deleted: 1}) {
 		t.Fatalf("metrics %+v", m)
 	}

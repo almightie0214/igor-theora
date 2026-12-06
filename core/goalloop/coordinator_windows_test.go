@@ -1,0 +1,254 @@
+package goalloop_test
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/goalloop"
+	"github.com/almightie0214/igor-theora/core/provider"
+	"github.com/almightie0214/igor-theora/internal/testdir"
+)
+
+type model func(context.Context, codex.Request) (codex.Response, error)
+
+func (m model) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+	return m(ctx, req)
+}
+func (model) Window(context.Context, string, string) (int, error)             { return 1000, nil }
+func (model) RefreshWindow(context.Context, string, string) (int, int, error) { return 1000, 1000, nil }
+
+func call(name string, args ...string) codex.Item {
+	fields := map[string]string{}
+	for i := 0; i < len(args); i += 2 {
+		fields[args[i]] = args[i+1]
+	}
+	return tool(name, fields)
+}
+func spawn(description string) codex.Item { return call("spawn", "description", description) }
+func accept(description string) codex.Item {
+	item := spawn(description)
+	args, _ := json.Marshal(map[string]any{"description": description, "acceptance": true})
+	item.Arguments = string(args)
+	return item
+}
+func propose() codex.Item        { return call("propose_done", "reason", "ready for gate") }
+func pieceCycle() codex.Response { return reply(spawn("make progress"), call("wait"), propose()) }
+
+func goalDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(os.Getenv("THEORA_HOME"), "data", "theora.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return db
+}
+
+func output(req codex.Request, tool string) string {
+	for _, item := range slices.Backward(req.Items) {
+		if item.Kind == "function_call_output" && item.Name == tool {
+			return item.Output
+		}
+	}
+	return ""
+}
+func toolSpec(req codex.Request, name string) string {
+	for _, spec := range req.Tools {
+		if spec.Name == name {
+			return string(spec.Parameters)
+		}
+	}
+	return ""
+}
+
+func TestParallelPiecesAskAndReview(t *testing.T) {
+	g, o, _ := fixture(t, testdir.New(t))
+	both := make(chan struct{})
+	first := make(chan struct{})
+	questionReceived := make(chan struct{})
+	o.Implementer = model(func(ctx context.Context, req codex.Request) (codex.Response, error) {
+		if toolSpec(req, "ask") == "" || strings.Contains(toolSpec(req, "report"), "command") {
+			return codex.Response{}, errors.New("unexpected implementer tools")
+		}
+		if strings.Contains(messages(req), "question-piece") {
+			if out := output(req, "ask"); out != "" {
+				if !strings.Contains(out, "choose blue") {
+					return codex.Response{}, fmt.Errorf("unexpected answer %q", out)
+				}
+				return reply(write("blue.txt", "blue"), report("done", "blue result")), nil
+			}
+			close(first)
+			select {
+			case <-both:
+			case <-ctx.Done():
+				return codex.Response{}, ctx.Err()
+			}
+			return reply(call("ask", "question", "which color?")), nil
+		}
+		select {
+		case <-first:
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+		close(both)
+		select {
+		case <-questionReceived:
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+		return reply(write("green.txt", "green"), report("done", "green result")), nil
+	})
+	orchestrator := &script{turns: []codex.Response{
+		reply(accept("invalid")),
+		reply(spawn("question-piece"), spawn("green-piece"), call("wait", "piece", "p1")),
+		reply(call("review", "piece", "p1", "focus", "active"), call("rollback", "snapshot", "invalid"), propose(), call("wait", "piece", "p2")),
+		reply(call("review", "piece", "p2", "focus", "green focus"), call("answer", "piece", "p1", "text", "choose blue"), call("wait", "piece", "p1")),
+		reply(propose()),
+	}}
+	o.Orchestrator = model(func(ctx context.Context, r codex.Request) (codex.Response, error) {
+		if len(orchestrator.requests) == 2 {
+			if !strings.Contains(output(r, "wait"), "which color?") {
+				return codex.Response{}, errors.New("expected a question before green finishes")
+			}
+			close(questionReceived)
+		}
+		return orchestrator.Complete(ctx, r)
+	})
+	reviewer := &script{turns: []codex.Response{reply(report("done", "green verified")), reply(report("done", "final verdict"))}}
+	o.Reviewer = reviewer
+	res, err := goalloop.Run(t.Context(), g, o)
+	if err != nil || res.Reason != "passed" {
+		t.Fatalf("result %+v: %v", res, err)
+	}
+	requests := orchestrator.requests
+	if len(requests) != 5 {
+		t.Fatalf("requests=%d", len(requests))
+	}
+	checkOrchestratorBrief(t, g, requests[0])
+	expectOutput(t, requests[1], "spawn", "error:")
+	if msg := output(requests[1], "spawn"); !strings.Contains(msg, "일반") && !strings.Contains(msg, "regular") {
+		t.Fatal("missing regular-piece guidance", msg)
+	}
+	expectOutput(t, requests[2], "wait", "which color?")
+	for _, name := range []string{"review", "rollback", "propose_done"} {
+		expectOutput(t, requests[3], name, "error:")
+	}
+	expectOutput(t, requests[3], "wait", "green result")
+	expectOutput(t, requests[4], "review", "green verified")
+	expectOutput(t, requests[4], "wait", "blue result")
+	mid := reviewer.requests[0]
+	checkReviewerTools(t, mid)
+	if !strings.Contains(messages(mid), "+green") || !strings.Contains(messages(mid), "green focus") || !strings.Contains(messages(mid), "green-piece") || reviewer.requests[1].RunID == mid.RunID {
+		t.Fatal("middle review lacks piece evidence or independent context")
+	}
+	for _, color := range []string{"blue", "green"} {
+		if git(t, g.Repo, "show", res.Commit+":"+color+".txt") != color {
+			t.Fatal(color)
+		}
+	}
+}
+
+func expectOutput(t *testing.T, req codex.Request, name string, words ...string) {
+	t.Helper()
+	out := output(req, name)
+	for _, word := range words {
+		if !strings.Contains(out, word) {
+			t.Fatalf("%s output %q missing %q", name, out, word)
+		}
+	}
+}
+
+func checkOrchestratorBrief(t *testing.T, g goalloop.Goal, req codex.Request) {
+	t.Helper()
+	names := make([]string, 0, len(req.Tools))
+	for _, s := range req.Tools {
+		names = append(names, s.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"answer", "decide", "handoff", "propose_done", "recall", "review", "rollback", "spawn", "wait"}) {
+		t.Fatal("orchestrator tools", names)
+	}
+	for _, text := range []string{g.Outcome, g.Criteria[0].Text, "review", g.OutOfScope[0], g.Constraints[0]} {
+		if !strings.Contains(messages(req), text) {
+			t.Fatalf("brief missing %q", text)
+		}
+	}
+}
+
+func TestRestartOrchestrator(t *testing.T) {
+	g, o, _ := fixture(t, testdir.New(t))
+	release := make(chan struct{})
+	o.Implementer = model(func(ctx context.Context, r codex.Request) (codex.Response, error) {
+		select {
+		case <-release:
+			return reply(write("new", "carried piece"), report("done", "completed old piece")), nil
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+	})
+	var turns int
+	var first string
+	o.Orchestrator = model(func(ctx context.Context, r codex.Request) (codex.Response, error) {
+		turns++
+		switch turns {
+		case 1:
+			first = r.RunID
+			return reply(spawn("surviving piece"), call("handoff", "interpretation", "prior strategy")), nil
+		case 2, 3, 4:
+			return reply(), nil
+		case 5:
+			if r.RunID == first || !strings.Contains(messages(r), "prior strategy") || !strings.Contains(messages(r), "surviving piece") {
+				return codex.Response{}, fmt.Errorf("restart brief %s", messages(r))
+			}
+			close(release)
+			return reply(call("wait")), nil
+		case 6:
+			if !strings.Contains(output(r, "wait"), "completed old piece") {
+				return codex.Response{}, errors.New("lost piece")
+			}
+			return reply(propose()), nil
+		}
+		return codex.Response{}, errors.New("extra turn")
+	})
+	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "accepted"))}}
+	res, err := goalloop.Run(t.Context(), g, o)
+	if err != nil || res.Reason != "passed" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	var n int
+	if err := goalDB(t).QueryRow("select count(*) from decisions where actor='harness'").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("restart decisions %d %v", n, err)
+	}
+}
+
+func TestAllBlockedStopsGoal(t *testing.T) {
+	g, o, _ := fixture(t, testdir.New(t))
+	var progress bytes.Buffer
+	o.Progress = &progress
+	o.Implementer = model(func(context.Context, codex.Request) (codex.Response, error) {
+		return codex.Response{}, fmt.Errorf("implementer: %w", provider.ErrAllBlocked)
+	})
+	res, err := goalloop.Run(t.Context(), g, o)
+	if err == nil || res.Reason != "all_blocked" || !strings.Contains(progress.String(), "all_blocked") {
+		t.Fatalf("%+v %v %s", res, err, progress.String())
+	}
+	checkWorkspaceRemoved(t, progress.String(), o.Home)
+	var reason string
+	if err := goalDB(t).QueryRow("select end_reason from goals where id=?", g.ID).Scan(&reason); err != nil || reason != res.Reason {
+		t.Fatal(reason, err)
+	}
+}

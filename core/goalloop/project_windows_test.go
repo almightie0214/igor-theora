@@ -44,6 +44,7 @@ func TestConcurrentGoals(t *testing.T) {
 	for i, id := range goals {
 		goal, opts := g, o
 		goal.ID = id
+		opts.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
 		p := &script{turns: []codex.Response{reply(write(id, id), report("done", "ready")), reply(report("done", "pass"))}}
 		opts.Implementer, opts.Reviewer = p, p
 		wg.Go(func() {

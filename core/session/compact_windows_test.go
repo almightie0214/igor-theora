@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	authprovider "github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -278,6 +279,36 @@ func TestFailedMemo(t *testing.T) {
 	}
 }
 
+func TestBlockedMemoStopsSession(t *testing.T) {
+	for _, closing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("while_closing_%v", closing), func(t *testing.T) {
+			api := &sessionAPI{window: 100}
+			calls := 0
+			api.send = func(ctx context.Context, r codex.Request) (codex.Response, error) {
+				if isMemo(r) {
+					if closing {
+						<-ctx.Done()
+					}
+					return codex.Response{}, authprovider.ErrAllBlocked
+				}
+				calls++
+				if calls == 1 {
+					return answer(65, call("start", "read", `{"path":"file"}`)), nil
+				}
+				if closing {
+					return answer(10, report("done")), nil
+				}
+				<-ctx.Done()
+				return codex.Response{}, ctx.Err()
+			}
+			res, err := session.Run(t.Context(), session.Session{Role: "implementer", Contract: "contract", Provider: api,
+				Transcript: filepath.Join(testdir.New(t), "log"), Tools: session.Tools{Executor: new(worker)}})
+			if !errors.Is(err, authprovider.ErrAllBlocked) || res.Reason != session.Failed || res.Report != nil {
+				t.Fatalf("result %+v, error %v", res, err)
+			}
+		})
+	}
+}
 func TestRefreshAfterOverflow(t *testing.T) {
 	for _, size := range []int{100, 50, 0} {
 		api := &sessionAPI{window: 100}

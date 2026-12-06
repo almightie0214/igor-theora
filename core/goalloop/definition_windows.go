@@ -16,8 +16,10 @@ import (
 func (r *run) gateDeps() gate.Deps {
 	return gate.Deps{
 		Repo: r.store, Workspace: filepath.Dir(r.work), RunDir: r.dir, Stall: r.opts.Stall,
-		Start: r.startWorker, Session: r.session,
-		RecordCheck: func(c gate.CheckResult) error { return r.event("check", c) },
+		Start: r.startWorker, Session: r.gateSession,
+		RecordCheck: func(c gate.CheckResult) error {
+			return r.event("", "harness", "check", fmt.Sprintf("%s: %s (exit %d)", c.Stage, c.Command, c.Exit), c.Output)
+		},
 	}
 }
 
@@ -50,7 +52,7 @@ func (r *run) prepareDefinition(ctx context.Context) error {
 	if err = r.commitDefinition(ctx, append(data, '\n')); err != nil {
 		return err
 	}
-	return r.event("decision", map[string]any{"who": "harness", "decision": "gate 정의 생성", "definition": def, "commit": r.parent, "reason": "base에 gate 정의가 없어 깨끗한 base에서 prepare를 확인하고 고정함"})
+	return r.decide("harness", "base에 gate 정의가 없음", "gate 정의 생성 "+r.parent+" "+string(data), "깨끗한 base에서 prepare를 확인하고 고정함")
 }
 
 func (r *run) commitDefinition(ctx context.Context, data []byte) error {
@@ -91,9 +93,7 @@ func (r *run) commitDefinition(ctx context.Context, data []byte) error {
 	r.localFiles = slices.DeleteFunc(r.localFiles, func(name string) bool { return strings.EqualFold(name, gate.Filename) })
 	r.store.SetExportBase(dir, r.localFiles)
 	r.parent = parent
-	if err = r.take(ctx); err != nil {
-		return err
-	}
-	r.base = r.current
-	return nil
+	r.base, err = r.store.Snapshot(ctx)
+	r.current = r.base
+	return err
 }

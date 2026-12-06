@@ -26,7 +26,7 @@ func (s *conversation) read(path string) (string, *Report) {
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}
-	s.work = &workFact{Action: "read", Path: path}
+	s.work = &WorkFact{Action: "read", Path: path}
 	if format == "" {
 		return string(data), nil
 	}

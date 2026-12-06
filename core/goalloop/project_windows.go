@@ -14,7 +14,7 @@ func ProjectKey(repo string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	path := strings.TrimRight(strings.ToLower(filepath.FromSlash(filepath.Clean(abs))), "\\")
+	path := normalizedPath(abs)
 	name := strings.Map(func(c rune) rune {
 		if c < 32 || strings.ContainsRune("<>:\"/\\|?*", c) {
 			return '_'
@@ -36,4 +36,7 @@ func projectDir(home, key string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(projects, key), nil
+}
+func normalizedPath(abs string) string {
+	return strings.TrimRight(strings.ToLower(filepath.FromSlash(filepath.Clean(abs))), "\\")
 }

@@ -147,7 +147,7 @@ func (s *conversation) builtin(ctx context.Context, call codex.Item) (string, *R
 	case "shell_output":
 		return s.shellOutput(a.id), nil
 	case "shell_stop":
-		err = e.Stop(a.id)
+		err = s.stopBackground(a.id)
 	case "recall":
 		text, err := s.log.recall(a)
 		if err != nil {
@@ -161,13 +161,13 @@ func (s *conversation) builtin(ctx context.Context, call codex.Item) (string, *R
 	case "edit":
 		err = e.Edit(a.text["path"], a.text["old"], a.text["new"])
 	case "report":
-		return a.report()
+		return a.report(s.Tools.Acceptance)
 	}
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}
 	if call.Name == "write" || call.Name == "edit" {
-		s.work = &workFact{Action: "changed", Path: a.text["path"]}
+		s.work = &WorkFact{Action: "changed", Path: a.text["path"]}
 	}
 	return "ok", nil
 }
@@ -217,7 +217,7 @@ func (a *arguments) setEnv(value json.RawMessage) error {
 	return nil
 }
 
-func (a arguments) report() (string, *Report) {
+func (a arguments) report(acceptance bool) (string, *Report) {
 	status, summary := a.text["status"], a.text["summary"]
 	if status != "done" && status != "blocked" {
 		return "error: status must be done or blocked", nil
@@ -225,5 +225,9 @@ func (a arguments) report() (string, *Report) {
 	if strings.TrimSpace(summary) == "" {
 		return "error: summary must contain a brief interpretation", nil
 	}
-	return "ok", &Report{Status: status, Summary: summary}
+	command := a.text["command"]
+	if acceptance && status == "done" && strings.TrimSpace(command) == "" {
+		return "error: command is required to finish an acceptance test piece", nil
+	}
+	return "ok", &Report{Status: status, Summary: summary, Command: command}
 }

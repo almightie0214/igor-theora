@@ -6,17 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/goalloop"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -31,11 +34,14 @@ func (*script) RefreshWindow(context.Context, string, string) (int, int, error) 
 func (*script) Window(context.Context, string, string) (int, error) { return 1000, nil }
 
 type script struct {
+	mu       sync.Mutex
 	turns    []codex.Response
 	requests []codex.Request
 }
 
 func (s *script) Complete(_ context.Context, req codex.Request) (codex.Response, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	req.Items = slices.Clone(req.Items)
 	s.requests = append(s.requests, req)
 	if len(s.turns) == 0 {
@@ -66,7 +72,6 @@ func reply(items ...codex.Item) codex.Response {
 type worker struct {
 	*sandbox.Worker
 	dir, cache string
-	t          *testing.T
 }
 
 func (w worker) Close() error { return nil }
@@ -82,7 +87,7 @@ func (w worker) WriteFile(name string, data []byte) error {
 func (w worker) Edit(string, string, string) error { return errors.New("unexpected edit") }
 func (w worker) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, error) {
 	if c.Stall != 3*time.Minute {
-		w.t.Fatalf("command %q stall %s", c.Line, c.Stall)
+		return sandbox.Result{}, fmt.Errorf("command %q stall %s", c.Line, c.Stall)
 	}
 	cmd := exec.CommandContext(ctx, "cmd.exe")
 	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `cmd.exe /d /v:off /s /c "` + c.Line + `"`}
@@ -96,6 +101,8 @@ func (w worker) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, err
 	}
 	if _, ok := errors.AsType[*exec.ExitError](err); ok {
 		err = nil
+	} else if err != nil {
+		return sandbox.Result{}, err
 	}
 	return sandbox.Result{Stdout: out, Exit: cmd.ProcessState.ExitCode()}, err
 }
@@ -130,32 +137,41 @@ func fixture(t *testing.T, root string) (goalloop.Goal, goalloop.Options, *scrip
 	}
 	git(t, repo, "add", "-f", ".")
 	git(t, repo, "commit", "-m", "base")
-	g := goalloop.Goal{ID: "sample", Repo: repo, Base: "main", Goal: "요청 원문\nsecond line\n", Exclude: []string{"large"}, Wheels: 2}
+	g := goalloop.Goal{ID: "sample", Repo: repo, Base: "main", Outcome: "요청 원문", Criteria: []gate.Criterion{{Text: "작업 결과를 확인", Verify: "review"}}, OutOfScope: []string{"범위 밖"}, Constraints: []string{"제약 조건"}, DenyRead: []string{filepath.Join(root, "private")}, Exclude: []string{"large"}}
+	db, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	p := new(script)
-	o := goalloop.Options{Stall: 3 * time.Minute, Home: home, Implementer: p, Reviewer: p, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy, env sandbox.Env) (goalloop.Worker, error) {
+	o := goalloop.Options{Store: db, Orchestrator: &script{turns: []codex.Response{pieceCycle(), pieceCycle()}}, Stall: 3 * time.Minute, Home: home, Implementer: p, Reviewer: p, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy, env sandbox.Env) (goalloop.Worker, error) {
 		cache := env.Cache
 		if filepath.Dir(cache) != filepath.Dir(dir) {
-			t.Fatal("cache outside workspace", cache)
+			return nil, fmt.Errorf("cache outside workspace: %s", cache)
 		}
 		writable := []string{dir, cache}
 		if slices.Equal(policy.ReadOnly, []string{dir}) {
 			if cache == filepath.Join(filepath.Dir(dir), "cache") {
-				t.Fatal("shared read-only worker cache")
+				return nil, errors.New("shared read-only worker cache")
 			}
 			writable = []string{cache}
 		}
 		if filepath.Base(cache) == "cache" {
 			writable = append(writable, env.State)
 			if filepath.Dir(env.State) != filepath.Dir(dir) || !strings.HasPrefix(filepath.Base(env.State), "state-") {
-				t.Fatal("implementer state", env.State)
+				return nil, fmt.Errorf("implementer state %s", env.State)
 			}
 		} else if env.State != filepath.Join(cache, "state") {
-			t.Fatal("disposable worker state", env.State)
+			return nil, fmt.Errorf("disposable worker state %s", env.State)
 		}
-		if !slices.Equal(policy.AllowWrite, writable) || !slices.Equal(policy.DenyRead, []string{filepath.Join(profile, ".theora", "secrets")}) || !slices.Equal(policy.Private, []string{filepath.Join(home, "config"), filepath.Join(home, "data"), filepath.Join(home, "projects")}) {
-			t.Fatalf("worker policy %+v", policy)
+		if !slices.Equal(policy.AllowWrite, writable) || (!slices.Contains(policy.DenyRead, filepath.Join(profile, ".theora", "secrets")) || !slices.Contains(policy.DenyRead, g.DenyRead[0])) || !slices.Equal(policy.Private, []string{filepath.Join(home, "config"), filepath.Join(home, "data"), filepath.Join(home, "projects")}) {
+			return nil, fmt.Errorf("worker policy %+v", policy)
 		}
-		return worker{dir: dir, cache: cache, t: t}, nil
+		return worker{dir: dir, cache: cache}, nil
 	}}
 	return g, o, p
 }
@@ -253,8 +269,8 @@ func TestReviewedTreeExport(t *testing.T) {
 	if len(p.requests) != 1 || len(reviewer.requests) != 2 {
 		t.Fatalf("implementer/reviewer requests %d/%d", len(p.requests), len(reviewer.requests))
 	}
-	checkReviewRequests(t, slices.Concat(p.requests, reviewer.requests), g.Goal, long)
-	if !strings.Contains(progress.String(), "wheel 1: pass") || evidence(t, res.Dir, "result.json")["commit"] != res.Commit {
+	checkReviewRequests(t, slices.Concat(p.requests, reviewer.requests), g.Outcome, long)
+	if !strings.Contains(progress.String(), "passed") || evidence(t, res.Dir, "result.json")["commit"] != res.Commit {
 		t.Fatal("missing progress or result")
 	}
 }
@@ -288,7 +304,7 @@ func checkReviewRequests(t *testing.T, requests []codex.Request, goal, long stri
 	t.Helper()
 	first, review := requests[0], requests[1]
 	checkReviewerTools(t, review)
-	if !strings.Contains(messages(first), "# AGENTS.md\nsource A\n# CLAUDE.md\nsource C\n# Goal\n"+goal) {
+	if !strings.Contains(messages(first), "# AGENTS.md\nsource A\n# CLAUDE.md\nsource C\n") || !strings.Contains(messages(first), goal) {
 		t.Fatalf("implementer input %+v", first)
 	}
 	prompt := messages(review)
@@ -308,71 +324,6 @@ func checkReviewerTools(t *testing.T, req codex.Request) {
 	}
 	if !slices.Equal(names, []string{"shell", "read", "recall", "report"}) {
 		t.Fatalf("reviewer tools %v", names)
-	}
-}
-
-func TestWheelDecisions(t *testing.T) {
-	done := report("done", "implementer summary")
-	pass := reply(report("done", "accepted"))
-	reject := reply(report("blocked", "criterion A missing"))
-	once := reply(write("work", "one"), done)
-	twice := reply(write("work", "two"), done)
-	overflow := codex.Response{Status: "failed", ErrorCode: "context_length_exceeded"}
-	for _, tc := range []struct {
-		name, command, reason, nextInput string
-		wheels, endWheel                 int
-		responses                        []codex.Response
-	}{
-		{"check retry", "if not exist fixed (echo needs-fix & exit /b 7)", "passed", "needs-fix", 2, 2, []codex.Response{once, reply(write("fixed", "yes"), done), pass}},
-		{"review retry", "", "passed", "criterion A missing", 2, 2, []codex.Response{once, reject, twice, pass}},
-
-		{"blocked", "", "blocked", "", 2, 1, []codex.Response{reply(report("blocked", "missing input"))}},
-		{"wheel limit", "", "wheel_limit", "", 1, 1, []codex.Response{once, reject}},
-		{"unchanged", "", "no_progress", "", 3, 1, []codex.Response{reply(done), pass}},
-		{"repeated failure", "type work & echo reproducible & exit /b 1", "no_progress", "reproducible", 3, 2, []codex.Response{once, twice}},
-		{"missing review verdict", "", "passed", "reviewer returned no verdict", 2, 2, []codex.Response{once, reply(), reply(), reply(), twice, pass}},
-		{"session idle", "", "no_progress", "", 1, 1, []codex.Response{reply(), reply(), reply()}},
-		{"provider error", "", "error", "", 2, 1, nil},
-		{"context continuation", "", "passed", "context_full", 1, 1, []codex.Response{reply(write("work", "one")), overflow, overflow, reply(done), pass}},
-		{"review context continuation", "", "passed", "context_full", 1, 1, []codex.Response{once, overflow, pass}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			g, o, p := fixture(t, testdir.New(t))
-			g.Wheels = tc.wheels
-			if tc.command != "" {
-				setChecks(t, g.Repo, tc.command)
-			}
-			p.turns = tc.responses
-			var progress bytes.Buffer
-			o.Progress = &progress
-			res, err := goalloop.Run(t.Context(), g, o)
-			if (err == nil) != (tc.reason == "passed") || res.Reason != tc.reason || res.Wheel != tc.endWheel || len(p.turns) != 0 {
-				t.Fatalf("%+v, %v, %d unused replies", res, err, len(p.turns))
-			}
-			if evidence(t, res.Dir, "result.json")["reason"] != tc.reason {
-				t.Fatal("stop reason missing")
-			}
-			checkWorkspaceRemoved(t, progress.String(), o.Home)
-			store := filepath.Join(filepath.Dir(filepath.Dir(res.Dir)), "internal.git")
-			git(t, store, "rev-parse", "--verify", snapshotRef(g.ID, res.Dir))
-			checkWheelRequests(t, p.requests, tc.nextInput)
-			checkTranscripts(t, res.Dir, p.requests)
-		})
-	}
-}
-
-func checkWheelRequests(t *testing.T, requests []codex.Request, nextInput string) {
-	t.Helper()
-	if nextInput != "" {
-		found := false
-		for _, req := range requests {
-			if strings.Contains(messages(req), "# Handoff\n") && strings.Contains(messages(req), nextInput) {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatal("missing next session evidence", nextInput)
-		}
 	}
 }
 
@@ -418,26 +369,36 @@ func TestWorkspaceParentUnavailable(t *testing.T) {
 func TestLoadGoal(t *testing.T) {
 	dir := testdir.New(t)
 	path := filepath.Join(dir, "goal.json")
-	put(t, path, `{"id":"a-2","repo":"repo","base":"main","goal":"line\n","wheels":1}`)
-	g, err := goalloop.Load(path)
-	if err != nil || g.Repo != filepath.Join(dir, "repo") || g.Goal != "line\n" {
+	valid := map[string]any{"id": "a-2", "repo": "repo", "base": "main", "outcome": "line\n", "criteria": []map[string]string{{"text": "does work", "verify": "auto"}}, "tokens": 11}
+	check := func(spec map[string]any) (goalloop.Goal, error) {
+		data, err := json.Marshal(spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, path, string(data))
+		return goalloop.Load(path)
+	}
+	g, err := check(valid)
+	if err != nil || g.Repo != filepath.Join(dir, "repo") || g.Outcome != "line\n" || g.Tokens != 11 {
 		t.Fatalf("%+v %v", g, err)
 	}
-	put(t, path, `{"id":"a","repo":"repo","base":"main","goal":"x","checks":["exit /b 0"],"wheels":1}`)
-	if _, err := goalloop.Load(path); err == nil {
-		t.Fatal("accepted checks in Goal")
-	}
-	for _, id := range []string{"../elsewhere", "x:y", ""} {
-		put(t, path, fmt.Sprintf(`{"id":%q,"repo":"repo","base":"main","goal":"x","wheels":1}`, id))
-		if _, err := goalloop.Load(path); err == nil {
-			t.Fatalf("accepted id %q", id)
+	for _, tc := range []struct {
+		key   string
+		value any
+	}{
+		{"id", "../elsewhere"}, {"id", ""}, {"repo", " "}, {"base", ""}, {"outcome", " "}, {"criteria", []any{}}, {"criteria", []map[string]string{{"text": " ", "verify": "auto"}}}, {"criteria", []map[string]string{{"text": "a", "verify": "manual"}}}, {"tokens", -1}, {"deny_read", []string{"relative"}}, {"wheels", 1}, {"goal", "old"}, {"mode", "off"}, {"unknown", 42},
+	} {
+		spec := maps.Clone(valid)
+		spec[tc.key] = tc.value
+		if _, err := check(spec); err == nil {
+			t.Errorf("accepted %s=%v", tc.key, tc.value)
 		}
 	}
 }
 
 func TestGoalWithSRT(t *testing.T) {
 	if _, err := exec.LookPath("srt.cmd"); err != nil {
-		t.Skip("srt.cmd unavailable")
+		t.Fatal("srt.cmd unavailable:", err)
 	}
 	project, err := filepath.Abs("../..")
 	if err != nil {
@@ -467,9 +428,9 @@ func TestGoalWithSRT(t *testing.T) {
 	dir := checkWorkspaceRemoved(t, progress.String(), o.Home)
 	t.Logf("removed workspace %s", dir)
 	checkHomeDACL(t, o.Home)
-	output := messages(p.requests[2])
-	if strings.Contains(messages(p.requests[1]), filepath.ToSlash(filepath.Join(dir, "cache", "go-build"))) || !strings.Contains(messages(p.requests[1]), "/go-build") || !strings.Contains(output, "checked") ||
-		!strings.Contains(output, "exit_code=1\n") || !strings.Contains(output, "exit_code=0\nstdout:\nfrom worker") ||
+	reviewOutput := messages(p.requests[2])
+	if strings.Contains(messages(p.requests[1]), filepath.ToSlash(filepath.Join(dir, "cache", "go-build"))) || !strings.Contains(messages(p.requests[1]), "/go-build") || !strings.Contains(reviewOutput, "checked") ||
+		!strings.Contains(reviewOutput, "exit_code=1\n") || !strings.Contains(reviewOutput, "exit_code=0\nstdout:\nfrom worker") ||
 		git(t, g.Repo, "show", res.Branch+":result.txt") != "from worker" ||
 		strings.Contains(git(t, g.Repo, "ls-tree", "--name-only", res.Branch), "check-output") {
 		t.Fatal("missing cache, reviewer shell output, or worker result")
@@ -482,24 +443,23 @@ func TestGoalWithSRT(t *testing.T) {
 			}
 		}
 		o.Home = inherited
+		o.Store, err = store.Open(inherited)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer o.Store.Close()
 		before := len(p.requests)
-		_, err := goalloop.Run(t.Context(), g, o)
-		if err == nil || !strings.Contains(err.Error(), filepath.Join(inherited, "config")) || len(p.requests) != before {
+		observer := &script{turns: []codex.Response{reply(spawn("check isolation"), call("wait"))}}
+		o.Orchestrator = observer
+		_, err = goalloop.Run(t.Context(), g, o)
+		if err == nil || len(p.requests) != before || len(observer.requests) != 2 {
+			t.Fatalf("inherited home: %v (worker calls %d, coordinator calls %d)", err, len(p.requests)-before, len(observer.requests))
+		}
+		var piece struct{ Report struct{ Detail string } }
+		if err := json.Unmarshal([]byte(output(observer.requests[1], "wait")), &piece); err != nil || !strings.Contains(piece.Report.Detail, filepath.Join(inherited, "config")) {
 			t.Fatalf("inherited home: %v, %d new provider requests", err, len(p.requests)-before)
 		}
 	})
-}
-
-func checkTranscripts(t *testing.T, dir string, requests []codex.Request) {
-	t.Helper()
-	runs := map[string]bool{}
-	for _, r := range requests {
-		runs[r.RunID] = true
-	}
-	files, err := filepath.Glob(filepath.Join(dir, "transcript-*-*.jsonl"))
-	if err != nil || len(files) != len(runs) {
-		t.Fatalf("transcripts %v, sessions %d, error %v", files, len(runs), err)
-	}
 }
 
 func checkHomeDACL(t *testing.T, home string) {

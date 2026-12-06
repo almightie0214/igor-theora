@@ -394,6 +394,21 @@ func TestSameSizeAndTimestamp(t *testing.T) {
 	}
 }
 
+func TestFileHashesUseSnapshotContents(t *testing.T) {
+	work := testdir.New(t)
+	r := open(t, work, testdir.New(t))
+	put(t, work, "acceptance", "hello\n")
+	put(t, work, "unrelated", "other")
+	id := take(t, r)
+	put(t, work, "acceptance", "changed")
+	put(t, work, "later", "new")
+	got, err := r.FileHashes(t.Context(), id, []string{"acceptance", "later"})
+	want := map[string]string{"acceptance": "ce013625030ba8dba906f756967f9e9ca394464a"}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("snapshot hashes = %v, %v, want %v", got, err, want)
+	}
+}
+
 func TestRejectOverlappingStore(t *testing.T) {
 	work := testdir.New(t)
 	nested := filepath.Join(work, "new", "store")

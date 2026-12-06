@@ -106,7 +106,7 @@ func run(ctx context.Context, path string) error {
 	}
 	_, err = goalloop.Run(ctx, g, goalloop.Options{
 		Compact: compact, Stall: stall, Home: home, WorkerExe: filepath.Join(filepath.Dir(exe), "theora-worker.exe"),
-		Implementer: roles.Implementer, Reviewer: roles.Reviewer, Progress: os.Stderr,
+		Store: db, Orchestrator: roles.Orchestrator, Implementer: roles.Implementer, Reviewer: roles.Reviewer, Progress: os.Stderr,
 	})
 	return err
 }

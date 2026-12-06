@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/session"
@@ -19,8 +21,32 @@ type Worker interface {
 }
 
 type Input struct {
-	Goal, Base, Candidate string
-	Definition            Definition
+	Base, Candidate         string
+	Definition              Definition
+	Outcome                 string
+	Criteria                []Criterion
+	OutOfScope, Constraints []string
+	Acceptance              *Acceptance
+	Decisions               []Decision
+}
+
+type Criterion struct {
+	Text   string `json:"text"`
+	Verify string `json:"verify"`
+}
+
+type Acceptance struct {
+	Command    string            `json:"command"`
+	FileHashes map[string]string `json:"file_hashes"`
+}
+
+type Decision struct {
+	Wheel      int    `json:"wheel"`
+	RecordedAt string `json:"recorded_at"`
+	Actor      string `json:"actor"`
+	Situation  string `json:"situation"`
+	Choice     string `json:"choice"`
+	Reason     string `json:"reason"`
 }
 
 type Deps struct {
@@ -77,7 +103,11 @@ func verify(ctx context.Context, in Input, d Deps, prepareOnly bool) (v Verdict,
 	if err = d.Repo.AddLocalFiles(ctx, in.Base, dir); err != nil {
 		return v, err
 	}
-	if err = d.check(ctx, dir, in.Definition, prepareOnly, &v); err != nil {
+	def := in.Definition
+	if in.Acceptance != nil {
+		def.Checks = append(slices.Clone(def.Checks), in.Acceptance.Command)
+	}
+	if err = d.check(ctx, dir, def, prepareOnly, &v); err != nil {
 		return v, err
 	}
 	if prepareOnly {
@@ -87,11 +117,18 @@ func verify(ctx context.Context, in Input, d Deps, prepareOnly bool) (v Verdict,
 	if err != nil {
 		return v, err
 	}
-	v.Flags, v.Pairs = analyze(diff, metricPatch, in.Definition)
+	v.Flags, v.Pairs = analyze(diff, metricPatch, def)
+	if in.Acceptance != nil {
+		flags, err := in.Acceptance.changed(ctx, d.Repo, in.Candidate)
+		if err != nil {
+			return v, err
+		}
+		v.Flags = append(v.Flags, flags...)
+	}
 	if v.Reason != "" {
 		return v, nil
 	}
-	review, err := d.review(ctx, dir, in.Goal, diff.Patch, v)
+	review, err := d.review(ctx, dir, in, diff.Patch, v)
 	if err != nil {
 		return v, err
 	}
@@ -100,6 +137,21 @@ func verify(ctx context.Context, in Input, d Deps, prepareOnly bool) (v Verdict,
 		v.Reason = cmp.Or(review.Reason, fmt.Sprintf("reviewer status %q", review.Status))
 	}
 	return v, nil
+}
+
+func (a Acceptance) changed(ctx context.Context, repo *snapshot.Repo, candidate string) ([]Flag, error) {
+	paths := slices.Sorted(maps.Keys(a.FileHashes))
+	hashes, err := repo.FileHashes(ctx, candidate, paths)
+	if err != nil {
+		return nil, err
+	}
+	var flags []Flag
+	for _, path := range paths {
+		if hashes[path] != a.FileHashes[path] {
+			flags = append(flags, Flag{"acceptance", path, "pinned acceptance file removed or changed"})
+		}
+	}
+	return flags, nil
 }
 
 func (d Deps) withWorker(ctx context.Context, dir string, readOnly bool, run func(Worker, string) error) (err error) {

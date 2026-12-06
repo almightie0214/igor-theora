@@ -11,7 +11,7 @@ import (
 )
 
 type segmentText struct {
-	work   []workFact
+	work   []WorkFact
 	people strings.Builder
 	note   *memo
 }
@@ -129,12 +129,12 @@ func mergeMemo(contents *segmentText, n *memo, maxID int, e *Compaction) {
 
 // Keep final outcomes in transcript order, including separate live processes
 // that happen to run the same command.
-func workRecords(all []workFact, merge bool) []workFact {
-	slices.SortStableFunc(all, func(a, b workFact) int { return cmp.Compare(a.Item, b.Item) })
+func workRecords(all []WorkFact, merge bool) []WorkFact {
+	slices.SortStableFunc(all, func(a, b WorkFact) int { return cmp.Compare(a.Item, b.Item) })
 	seen := map[string]bool{}
 	paths := map[string]int{}
 	live := map[uint64]bool{}
-	var kept []workFact
+	var kept []WorkFact
 	for i := len(all) - 1; i >= 0; i-- {
 		f := all[i]
 		if merge && f.Path != "" {

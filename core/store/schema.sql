@@ -5,7 +5,6 @@ CREATE TABLE IF NOT EXISTS goals (
     repo TEXT NOT NULL,
     base TEXT NOT NULL,
     spec TEXT NOT NULL,
-    mode TEXT NOT NULL,
     status TEXT NOT NULL,
     end_reason TEXT
 );
@@ -31,7 +30,7 @@ CREATE TABLE IF NOT EXISTS pieces (
     start_snapshot TEXT,
     end_snapshot TEXT,
     report TEXT,
-    PRIMARY KEY (goal_id, wheel, id),
+    PRIMARY KEY (goal_id, id),
     FOREIGN KEY (goal_id, wheel) REFERENCES wheels(goal_id, number)
 );
 
@@ -52,6 +51,7 @@ CREATE TABLE IF NOT EXISTS handoffs (
     wheel INTEGER NOT NULL,
     facts TEXT NOT NULL,
     interpretation TEXT NOT NULL,
+    PRIMARY KEY (goal_id, wheel),
     FOREIGN KEY (goal_id, wheel) REFERENCES wheels(goal_id, number)
 );
 
@@ -93,9 +93,10 @@ CREATE TABLE IF NOT EXISTS usage (
 );
 
 CREATE TABLE IF NOT EXISTS acceptance (
-    goal_id TEXT NOT NULL REFERENCES goals(id),
+    goal_id TEXT PRIMARY KEY NOT NULL REFERENCES goals(id),
     command TEXT NOT NULL,
     file_hashes TEXT NOT NULL,
+    snapshot TEXT NOT NULL,
     pinned_at TEXT NOT NULL
 );
 
@@ -105,6 +106,7 @@ CREATE TABLE IF NOT EXISTS verdicts (
     snapshot TEXT NOT NULL,
     verdict TEXT NOT NULL,
     recorded_at TEXT NOT NULL,
+    PRIMARY KEY (goal_id, wheel),
     FOREIGN KEY (goal_id, wheel) REFERENCES wheels(goal_id, number)
 );
 

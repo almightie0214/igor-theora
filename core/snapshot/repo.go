@@ -224,6 +224,21 @@ func checkID(id string) error {
 
 type entry struct{ mode, oid string }
 
+// FileHashes returns the Git blob IDs of requested paths present in the snapshot.
+func (r *Repo) FileHashes(ctx context.Context, id string, paths []string) (map[string]string, error) {
+	files, err := r.tree(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	hashes := make(map[string]string, len(paths))
+	for _, name := range paths {
+		if e, ok := files[name]; ok {
+			hashes[name] = e.oid
+		}
+	}
+	return hashes, nil
+}
+
 func (r *Repo) tree(ctx context.Context, id string) (map[string]entry, error) {
 	files := make(map[string]entry)
 	if err := checkID(id); err != nil {

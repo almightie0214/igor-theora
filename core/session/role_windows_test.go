@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -47,6 +48,9 @@ func TestRoleTools(t *testing.T) {
 			var names []string
 			for _, tool := range req.Tools {
 				names = append(names, tool.Name)
+				if tool.Name == "report" && strings.Contains(string(tool.Parameters), `"command"`) {
+					t.Fatalf("unexpected command in report: %s", tool.Parameters)
+				}
 				if tool.Name == "shell" && strings.Contains(string(tool.Parameters), `"background"`) != (tc.role == "implementer") {
 					t.Fatalf("shell schema %s", tool.Parameters)
 				}
@@ -78,6 +82,75 @@ func TestInvalidSession(t *testing.T) {
 		if res, err := session.Run(t.Context(), s); err == nil || res.Reason != session.Failed || len(p.requests) != 0 {
 			t.Fatalf("%+v: result %v, err %v, calls %d", tc, res, err, len(p.requests))
 		}
+	}
+}
+
+func TestAcceptanceReportAndCommandFacts(t *testing.T) {
+	p := &provider{replies: []codex.Response{
+		reply(call("run", "shell", `{"command":"check"}`), report("done")),
+		reply(call("finish", "report", `{"status":"done","summary":"written","command":"check"}`)),
+	}}
+	w := &worker{}
+	w.shellResult.Exit = 7
+	w.shellResult.Stopped = "stalled"
+	s := implementerSession(t, p, w)
+	s.Tools.Acceptance = true
+	var fact *session.WorkFact
+	s.Record = func(e session.Event) {
+		if e.Item != nil && e.Item.CallID == "run" && e.Item.Kind == "function_call_output" {
+			fact = e.Work
+		}
+	}
+	res, err := session.Run(t.Context(), s)
+	if err != nil || res.Report == nil || res.Report.Command != "check" || len(p.requests) != 2 {
+		t.Fatalf("report %+v, err %v, requests %d", res.Report, err, len(p.requests))
+	}
+	if !strings.HasPrefix(outputs(p.requests[1])["end"], "error:") {
+		t.Fatalf("missing rejection: %v", outputs(p.requests[1]))
+	}
+	if fact == nil || fact.Command != "check" || fact.Exit == nil || *fact.Exit != 7 || fact.Stopped != "stalled" {
+		t.Fatalf("command fact %+v", fact)
+	}
+	for _, tool := range p.requests[0].Tools {
+		if tool.Name == "report" && !strings.Contains(string(tool.Parameters), `"command"`) {
+			t.Fatalf("acceptance report schema: %s", tool.Parameters)
+		}
+	}
+	checkProviderTranscript(t, s.Transcript, p.requests)
+}
+
+func checkProviderTranscript(t *testing.T, path string, calls []codex.Request) {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var requests, responses int
+	for row := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
+		var event struct {
+			Source   string
+			Exchange json.RawMessage
+		}
+		if err := json.Unmarshal([]byte(row), &event); err != nil {
+			t.Fatal(err)
+		}
+		switch event.Source {
+		case "model_request":
+			var request codex.Request
+			if err := json.Unmarshal(event.Exchange, &request); err != nil || request.RunID != calls[0].RunID {
+				t.Fatalf("archived request %s: %v", event.Exchange, err)
+			}
+			requests++
+		case "model_response":
+			var response codex.Response
+			if err := json.Unmarshal(event.Exchange, &response); err != nil || len(response.Items) == 0 {
+				t.Fatalf("archived response %s: %v", event.Exchange, err)
+			}
+			responses++
+		}
+	}
+	if requests != len(calls) || responses != len(calls) {
+		t.Fatalf("archived %d requests and %d responses", requests, responses)
 	}
 }
 

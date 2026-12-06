@@ -12,6 +12,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/provider"
 )
 
 type Provider interface {
@@ -45,6 +46,7 @@ type Event struct {
 	Request    *codex.Request
 	Response   *codex.Response
 	Item       *codex.Item
+	Work       *WorkFact
 	Err        error
 }
 
@@ -61,6 +63,7 @@ const (
 type Report struct {
 	Status  string
 	Summary string
+	Command string
 }
 
 type Result struct {
@@ -91,7 +94,7 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 		return Result{Reason: Failed}, err
 	}
 	s.log = transcript{file: file, ends: []int64{0}}
-	s.background = make(map[uint64]workFact)
+	s.background = make(map[uint64]WorkFact)
 	s.head = s.initialRequest()
 	s.log.add("instructions", s.head.Instructions, nil)
 	for _, tool := range s.head.Tools {
@@ -100,15 +103,29 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	for _, item := range s.head.Items {
 		s.log.add("head", item, nil)
 	}
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, s.cancel = context.WithCancelCause(ctx)
 	result, err := s.run(ctx)
-	cancel()
-	s.collectPending()
+	s.cancel(nil)
+	if blocked := s.finalProviderError(ctx); blocked != nil {
+		result.Reason, result.Report, err = Failed, nil, blocked
+	}
 	result.Usage = s.usage
-	if err = errors.Join(err, s.log.err, file.Close()); err != nil && result.Reason != Canceled {
+	if err = errors.Join(err, s.finishBackground(), s.log.err, file.Close()); err != nil && result.Reason != Canceled {
 		result.Reason = Failed
 	}
 	return result, err
+}
+
+func (s *conversation) finalProviderError(ctx context.Context) error {
+	pending := s.pending
+	s.collectPending()
+	if pending != nil && errors.Is(pending.err, provider.ErrAllBlocked) {
+		return pending.err
+	}
+	if cause := context.Cause(ctx); errors.Is(cause, provider.ErrAllBlocked) {
+		return cause
+	}
+	return nil
 }
 
 func (s *conversation) run(ctx context.Context) (Result, error) {
@@ -173,7 +190,13 @@ func failed(ctx context.Context, err error) (Result, error) {
 }
 
 func (s *conversation) call(ctx context.Context, req codex.Request) (codex.Response, error) {
+	if err := ctx.Err(); err != nil {
+		return codex.Response{}, err
+	}
 	resp, err := s.Provider.Complete(ctx, req)
+	if errors.Is(err, provider.ErrAllBlocked) {
+		s.cancel(err)
+	}
 	if err == nil && resp.Status == "failed" {
 		err = codex.FailedResponseError(resp)
 	}
@@ -193,7 +216,7 @@ func (s *conversation) request() codex.Request {
 	return req
 }
 
-func (s *conversation) appendItem(source string, item codex.Item, work *workFact) {
+func (s *conversation) appendItem(source string, item codex.Item, work *WorkFact) {
 	id := s.log.add(source, item, work)
 	s.tail = append(s.tail, item)
 	s.ids = append(s.ids, id)
@@ -226,6 +249,9 @@ type WindowChange struct {
 func (w *WindowChange) changed(err error) bool { return err == nil && w.New > 0 && w.Old != w.New }
 func (s *conversation) windowEvent(ctx context.Context, resp codex.Response, memo bool) Event {
 	old, size, err := s.Provider.RefreshWindow(ctx, resp.Provider, resp.Model)
+	if errors.Is(err, provider.ErrAllBlocked) {
+		s.cancel(err)
+	}
 	return Event{Window: &WindowChange{resp.Provider, resp.Model, old, size}, Err: err, Memo: memo}
 }
 
@@ -326,8 +352,8 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomple
 		}
 	}
 	s.appendItem("tool_output", out, s.work)
+	s.record(Event{Item: &out, Work: s.work})
 	s.work = nil
-	s.record(Event{Item: &out})
 	if s.AfterTool != nil {
 		err = errors.Join(err, s.AfterTool(call, out))
 	}
@@ -338,7 +364,13 @@ func message(text string) codex.Item {
 	return codex.Item{Kind: "message", Role: "user", Text: text}
 }
 
-func (s Session) record(event Event) {
+func (s *conversation) record(event Event) {
+	if event.Request != nil {
+		s.log.exchange("model_request", event.Request, event.Memo, nil)
+	}
+	if event.Response != nil {
+		s.log.exchange("model_response", event.Response, event.Memo, event.Err)
+	}
 	if s.Record != nil {
 		s.Record(event)
 	}

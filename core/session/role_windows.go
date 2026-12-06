@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,9 +12,10 @@ import (
 )
 
 type Tools struct {
-	Executor Executor
-	Stall    time.Duration
-	Harness  []HarnessTool
+	Executor   Executor
+	Acceptance bool
+	Stall      time.Duration
+	Harness    []HarnessTool
 }
 
 type HarnessTool struct {
@@ -22,13 +24,20 @@ type HarnessTool struct {
 	Run func(context.Context, json.RawMessage) (string, Reason, error)
 }
 
-var implementerTools = []tool{shell, shellOutput, shellStop, readFile, writeFile, editFile, recall, report}
+var implementerTools = []tool{shell, shellOutput, shellStop, readFile, writeFile, editFile, recall}
 
 func (tools Tools) forRole(role string) ([]tool, error) {
+	if tools.Acceptance && role != "implementer" {
+		return nil, fmt.Errorf("acceptance tests require an implementer session")
+	}
 	var builtins []tool
 	switch role {
 	case "implementer":
-		builtins = implementerTools
+		reporting := report
+		if tools.Acceptance {
+			reporting.optional = []string{"command"}
+		}
+		builtins = append(slices.Clip(implementerTools), reporting)
 	case "reviewer":
 		foreground := shell
 		foreground.optional = []string{"dir", "env", "timeout_seconds"}
@@ -41,7 +50,7 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 	if (role == "orchestrator") != (tools.Executor == nil) {
 		return nil, fmt.Errorf("executor must be present only for implementer and reviewer sessions (role %q)", role)
 	}
-	names := map[string]bool{}
+	names := map[string]bool{report.name: true}
 	for _, t := range implementerTools {
 		names[t.name] = true
 	}

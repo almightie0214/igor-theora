@@ -2,7 +2,6 @@ package goalloop_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
@@ -159,39 +158,18 @@ func checkLocalRestore(t *testing.T, runDir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events := json.NewDecoder(strings.NewReader(get(t, runDir, "events.jsonl")))
-	var first string
-	for events.More() {
-		var e struct {
-			Event string
-			Data  json.RawMessage
-		}
-		if err := events.Decode(&e); err != nil {
-			t.Fatal(err)
-		}
-		switch e.Event {
-		case "wheel_start":
-			if err := json.Unmarshal(e.Data, &first); err != nil {
-				t.Fatal(err)
-			}
-		case "snapshot":
-			var tool struct{ Snapshot string }
-			if err := json.Unmarshal(e.Data, &tool); err != nil {
-				t.Fatal(err)
-			}
-			// The first model tool deleted .env. Restore both observed states.
-			if err := store.Restore(t.Context(), tool.Snapshot); err != nil {
-				t.Fatal(err)
-			}
-			checkAbsent(t, work, ".env")
-			if err := store.Restore(t.Context(), first); err != nil {
-				t.Fatal(err)
-			}
-			if got := get(t, work, ".env"); got != "local\r\n" {
-				t.Fatalf("restored .env = %q", got)
-			}
-			return
-		}
+	ids := strings.Fields(git(t, storeDir, "rev-list", "--reverse", snapshotRef("sample", runDir)))
+	if len(ids) < 2 {
+		t.Fatal("missing tool snapshots", ids)
 	}
-	t.Fatal("missing model deletion snapshot")
+	if err := store.Restore(t.Context(), ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	checkAbsent(t, work, ".env")
+	if err := store.Restore(t.Context(), ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(t, work, ".env"); got != "local\r\n" {
+		t.Fatalf("restored .env = %q", got)
+	}
 }

@@ -17,42 +17,56 @@ type transcript struct {
 	ends []int64
 	err  error
 }
-type entry struct {
-	ID     int             `json:"id"`
-	Source string          `json:"source"`
-	Item   json.RawMessage `json:"item"`
-	Work   *workFact       `json:"work,omitempty"`
+type entry[T any] struct {
+	ID     int       `json:"id"`
+	Source string    `json:"source"`
+	Item   T         `json:"item,omitempty"`
+	Work   *WorkFact `json:"work,omitempty"`
 }
 
-func (t *transcript) add(source string, item any, work *workFact) int {
+func (t *transcript) add(source string, item any, work *WorkFact) int {
+	return t.write(entry[any]{ID: len(t.ends), Source: source, Item: item, Work: work})
+}
+
+// Provider envelopes are archived alongside items, but recall only reads items.
+func (t *transcript) exchange(source string, value any, memo bool, err error) {
+	line := struct {
+		entry[any]
+		Exchange any    `json:"exchange"`
+		Memo     bool   `json:"memo,omitzero"`
+		Error    string `json:"error,omitempty"`
+	}{entry: entry[any]{ID: len(t.ends), Source: source}, Exchange: value, Memo: memo}
+	if err != nil {
+		line.Error = err.Error()
+	}
+	t.write(line)
+}
+
+func (t *transcript) write(value any) int {
 	if t.err != nil {
 		return 0
 	}
-	raw, err := json.Marshal(item)
+	line, err := json.Marshal(value)
 	id := len(t.ends)
 	if err == nil {
-		var line []byte
-		line, err = json.Marshal(entry{id, source, raw, work})
-		if err == nil {
-			var n int
-			n, err = t.file.Write(append(line, '\n'))
-			t.ends = append(t.ends, t.ends[id-1]+int64(n))
-		}
+		var n int
+		n, err = t.file.Write(append(line, '\n'))
+		t.ends = append(t.ends, t.ends[id-1]+int64(n))
 	}
 	t.err = err
 	return id
 }
 
-func (t *transcript) get(id int) (entry, error) {
+func (t *transcript) get(id int) (entry[json.RawMessage], error) {
+	var e entry[json.RawMessage]
 	if id < 1 || id >= len(t.ends) {
-		return entry{}, fmt.Errorf("unknown transcript id %d", id)
+		return e, fmt.Errorf("unknown transcript id %d", id)
 	}
 	start, end := t.ends[id-1], t.ends[id]
 	data := make([]byte, end-start)
 	if _, err := t.file.ReadAt(data, start); err != nil {
-		return entry{}, err
+		return e, err
 	}
-	var e entry
 	err := json.Unmarshal(data, &e)
 	return e, err
 }
@@ -66,6 +80,9 @@ func (t *transcript) recall(a arguments) (string, error) {
 	}
 	if a.id != 0 {
 		e, err := t.get(int(a.id))
+		if err == nil && e.Item == nil {
+			return "", errors.New("id does not refer to a transcript item")
+		}
 		return string(e.Item), err
 	}
 	var hits strings.Builder

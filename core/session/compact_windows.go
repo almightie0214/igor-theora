@@ -13,6 +13,7 @@ const mergePercent = 30
 
 type conversation struct {
 	Session
+	cancel               context.CancelCauseFunc
 	builtins             []tool
 	head, sent           codex.Request
 	memory, tail, images []codex.Item
@@ -21,8 +22,8 @@ type conversation struct {
 	pin                  codex.Destination
 	input, window        int
 	log                  transcript
-	work                 *workFact
-	background           map[uint64]workFact
+	work                 *WorkFact
+	background           map[uint64]WorkFact
 	pending              *memoJob
 	segments             []segment
 	usage                codex.Usage
