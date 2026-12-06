@@ -129,7 +129,7 @@ func (s *Store) FinishPiece(goal, id, status, end string, report any, pin *Pin) 
 			return err
 		}
 	}
-	if err := changedOne(tx.Exec(`UPDATE pieces SET status=?, end_snapshot=?, report=?, finished_order=(SELECT coalesce(max(finished_order),0)+1 FROM pieces WHERE goal_id=?) WHERE goal_id=? AND id=?`, status, end, jsonText{report}, goal, goal, id)); err != nil {
+	if err := changedOne(tx.Exec(`UPDATE pieces SET status=?, end_snapshot=?, report=? WHERE goal_id=? AND id=?`, status, end, jsonText{report}, goal, id)); err != nil {
 		return err
 	}
 	return tx.Commit()

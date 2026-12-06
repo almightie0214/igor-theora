@@ -91,7 +91,9 @@ func TestResumeAcceptance(t *testing.T) {
 func TestResumePendingReport(t *testing.T) {
 	g, o, _ := fixture(t, testdir.New(t))
 	db := goalDB(t)
-	o.Implementer = &script{turns: []codex.Response{reply(report("done", "delivered before stop")), reply(report("done", "deliver after stop"))}}
+	o.Implementer = &script{turns: []codex.Response{
+		reply(call("ask", "question", "ready?")), reply(report("done", "second")), reply(report("done", "first")),
+	}}
 	turn := 0
 	o.Orchestrator = model(func(ctx context.Context, _ codex.Request) (codex.Response, error) {
 		turn++
@@ -106,51 +108,47 @@ func TestResumePendingReport(t *testing.T) {
 			if err := db.QueryRow("select count(*) from pieces where status='done'").Scan(&n); err != nil {
 				return codex.Response{}, err
 			}
+			if n == 1 && turn == 3 {
+				return reply(call("answer", "piece", "p1", "text", "yes")), nil
+			}
 			if n == 2 {
 				break
 			}
 			runtime.Gosched()
 		}
-		return codex.Response{}, errors.New("stop before second wait")
+		return codex.Response{}, errors.New("stop before receiving reports")
 	})
 	if _, err := goalloop.Run(t.Context(), g, o); err == nil {
 		t.Fatal("expected stop")
 	}
-	c := &script{turns: []codex.Response{reply(call("wait")), reply(call("wait")), reply(propose())}}
+	c := &script{turns: []codex.Response{reply(call("wait")), reply(call("wait")), reply(call("wait")), reply(propose())}}
 	o.Orchestrator, o.Reviewer = c, &script{turns: []codex.Response{reply(report("done", "pass"))}}
 	res, err := goalloop.Run(t.Context(), g, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatal(res, err)
 	}
-	expectOutput(t, c.requests[1], "wait", "deliver after stop")
-	expectOutput(t, c.requests[2], "wait", "error:")
-	var n int
-	if err = db.QueryRow("select count(*) from pieces where delivered=1").Scan(&n); err != nil || n != 2 {
-		t.Fatal(n, err)
-	}
+	expectOutput(t, c.requests[1], "wait", `"piece":"p1"`, `"summary":"first"`)
+	expectOutput(t, c.requests[2], "wait", `"piece":"p2"`, `"summary":"second"`)
+	expectOutput(t, c.requests[3], "wait", "error:")
 }
 
 func TestResumeRecordedWait(t *testing.T) {
 	g, o, _ := fixture(t, testdir.New(t))
-	db := goalDB(t)
-	if _, err := db.Exec("CREATE TRIGGER stop_ack BEFORE UPDATE OF delivered ON pieces BEGIN SELECT RAISE(ABORT,'stopped after transcript'); END"); err != nil {
-		t.Fatal(err)
-	}
 	o.Implementer = &script{turns: []codex.Response{reply(report("done", "durable report"))}}
-	o.Orchestrator = &script{turns: []codex.Response{reply(spawn("finish"), call("wait"))}}
-	if _, err := goalloop.Run(t.Context(), g, o); err == nil || !strings.Contains(err.Error(), "stopped after transcript") {
-		t.Fatal(err)
+	wait := call("wait")
+	wait.CallID = "call-42"
+	first := &script{turns: []codex.Response{reply(spawn("finish"), wait), {Status: "failed", ErrorCode: "context_length_exceeded"}}}
+	o.Orchestrator = first
+	if _, err := goalloop.Run(t.Context(), g, o); err == nil || len(first.requests) != 3 || first.requests[1].RunID == first.requests[2].RunID {
+		t.Fatalf("expected stop after handoff: %v", err)
 	}
-	if _, err := db.Exec("DROP TRIGGER stop_ack"); err != nil {
-		t.Fatal(err)
-	}
+	expectOutput(t, first.requests[1], "wait", "durable report")
 	c := &script{turns: []codex.Response{reply(call("wait")), reply(propose())}}
 	o.Orchestrator, o.Reviewer = c, &script{turns: []codex.Response{reply(report("done", "pass"))}}
 	res, err := goalloop.Run(t.Context(), g, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatal(res, err)
 	}
-	expectOutput(t, c.requests[0], "wait", "durable report")
 	expectOutput(t, c.requests[1], "wait", "error:")
 }
 

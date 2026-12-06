@@ -76,6 +76,7 @@ type History struct {
 	Interpretation string
 	Decisions      []Decision
 	Pieces         []SavedPiece
+	Orchestrators  []Checkpoint
 	Command        string
 	Hashes         json.RawMessage
 }
@@ -83,11 +84,8 @@ type History struct {
 type SavedPiece struct {
 	ID, Description, Status, Start string
 	Wheel                          int
-	Acceptance, Delivered          bool
+	Acceptance                     bool
 	Report, Commands               []byte
-	Order                          int
-	DeliveryPath                   string
-	DeliveryOffset                 int64
 	Tokens                         int
 }
 
@@ -113,10 +111,16 @@ func (s *Store) History(goal string) (History, error) {
 	if err != nil {
 		return h, err
 	}
-	h.Pieces, err = readRows(s.db, goal, `SELECT id,wheel,description,acceptance,status,start_snapshot,report,commands,coalesce(finished_order,0),delivered,coalesce(delivery_path,''),coalesce(delivery_offset,0),
+	h.Orchestrators, err = readRows(s.db, goal, `SELECT checkpoint_path,`+sessionRequested+` FROM sessions s WHERE goal_id=? AND role='orchestrator' ORDER BY id`, func(row *sql.Rows, c *Checkpoint) error {
+		return row.Scan(&c.Path, &c.Requested)
+	})
+	if err != nil {
+		return h, err
+	}
+	h.Pieces, err = readRows(s.db, goal, `SELECT id,wheel,description,acceptance,status,start_snapshot,report,commands,
 		(SELECT coalesce(sum(tokens),0) FROM usage u WHERE u.goal_id=p.goal_id AND u.piece_id=p.id AND u.role='implementer')
 		FROM pieces p WHERE goal_id=? ORDER BY rowid`, func(row *sql.Rows, p *SavedPiece) error {
-		return row.Scan(&p.ID, &p.Wheel, &p.Description, &p.Acceptance, &p.Status, &p.Start, &p.Report, &p.Commands, &p.Order, &p.Delivered, &p.DeliveryPath, &p.DeliveryOffset, &p.Tokens)
+		return row.Scan(&p.ID, &p.Wheel, &p.Description, &p.Acceptance, &p.Status, &p.Start, &p.Report, &p.Commands, &p.Tokens)
 	})
 	return h, err
 }
@@ -144,10 +148,11 @@ type Checkpoint struct {
 	Requested    bool
 }
 
+const sessionRequested = `EXISTS(SELECT 1 FROM events WHERE goal_id=s.goal_id AND transcript_path=s.checkpoint_path AND kind='model_request')`
+
 func (s *Store) LastSession(goal, piece, role string) (Checkpoint, error) {
 	var c Checkpoint
-	err := s.db.QueryRow(`SELECT id,checkpoint_path,coalesce(end_reason,''),
-		EXISTS(SELECT 1 FROM events WHERE goal_id=s.goal_id AND transcript_path=s.checkpoint_path AND kind='model_request')
+	err := s.db.QueryRow(`SELECT id,checkpoint_path,coalesce(end_reason,''),`+sessionRequested+`
 		FROM sessions s WHERE goal_id=? AND coalesce(piece_id,'')=? AND role=? ORDER BY id DESC LIMIT 1`, goal, piece, role).Scan(&c.ID, &c.Path, &c.Reason, &c.Requested)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, nil
@@ -157,15 +162,9 @@ func (s *Store) LastSession(goal, piece, role string) (Checkpoint, error) {
 func (s *Store) ReopenSession(id int64) error {
 	return changedOne(s.db.Exec("UPDATE sessions SET ended_at=NULL,end_reason=NULL WHERE id=?", id))
 }
-func (s *Store) Delivering(goal, id, path string, offset int64) error {
-	return changedOne(s.db.Exec("UPDATE pieces SET delivery_path=?,delivery_offset=? WHERE goal_id=? AND id=?", path, offset, goal, id))
-}
-func (s *Store) Delivered(goal, id string) error {
-	return changedOne(s.db.Exec("UPDATE pieces SET delivered=1,delivery_path=NULL,delivery_offset=NULL WHERE goal_id=? AND id=?", goal, id))
-}
 
 func (s *Store) RestartPiece(goal, id string) error {
-	return changedOne(s.db.Exec("UPDATE pieces SET status='running',end_snapshot=NULL,report=NULL,finished_order=NULL WHERE goal_id=? AND id=?", goal, id))
+	return changedOne(s.db.Exec("UPDATE pieces SET status='running',end_snapshot=NULL,report=NULL WHERE goal_id=? AND id=?", goal, id))
 }
 func (s *Store) PieceCommands(goal, id string, commands any) error {
 	return changedOne(s.db.Exec("UPDATE pieces SET commands=? WHERE goal_id=? AND id=?", jsonText{commands}, goal, id))

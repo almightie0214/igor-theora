@@ -47,9 +47,6 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		r.abort(err)
 		return session.Result{}, err
 	}
-	if s.Role == "orchestrator" {
-		r.coordinatorPath = s.Transcript
-	}
 	s.Compact, s.Tools.Stall = r.opts.Compact, r.opts.Stall
 	var recordErr error
 	backgrounds := map[uint64]int{}
@@ -62,12 +59,9 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 			r.abort(recordErr)
 			return
 		}
-		if s.Role == "orchestrator" {
-			recordErr = r.recordDelivery(e)
-			if recordErr == nil && e.Request != nil && !e.Memo && r.previous != nil && r.notice != "" {
-				recordErr = r.opts.Store.SpecNotified(r.goal.ID)
-				r.notice = ""
-			}
+		if s.Role == "orchestrator" && e.Request != nil && !e.Memo && r.previous != nil && r.notice != "" {
+			recordErr = r.opts.Store.SpecNotified(r.goal.ID)
+			r.notice = ""
 			if recordErr != nil {
 				r.abort(recordErr)
 				return
@@ -166,13 +160,4 @@ func eventSummary(e session.Event) (kind, summary string) {
 	default:
 		return e.Item.Kind, e.Item.Name + " " + e.Item.CallID
 	}
-}
-
-func (r *run) recordDelivery(e session.Event) error {
-	if e.Item == nil || e.Item.Kind != "function_call_output" || e.Item.Name != "wait" || r.delivering == "" {
-		return nil
-	}
-	err := r.opts.Store.Delivered(r.goal.ID, r.delivering)
-	r.delivering = ""
-	return err
 }

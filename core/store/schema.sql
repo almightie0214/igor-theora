@@ -36,10 +36,6 @@ CREATE TABLE IF NOT EXISTS pieces (
     end_snapshot TEXT,
     report TEXT,
     commands TEXT,
-    finished_order INTEGER,
-    delivery_path TEXT,
-    delivery_offset INTEGER,
-    delivered INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (goal_id, id),
     FOREIGN KEY (goal_id, wheel) REFERENCES wheels(goal_id, number)
 );

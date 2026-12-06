@@ -57,7 +57,7 @@ type run struct {
 	cancel                         context.CancelFunc
 	workerFailure                  error
 	workers                        sync.WaitGroup
-	mu                             sync.Mutex // Protects piece state, event delivery and handoff facts.
+	mu                             sync.Mutex // Protects piece state, pending events and handoff facts.
 	pieces                         []*piece
 	pending                        []pieceEvent
 	changed                        chan struct{}
@@ -72,7 +72,6 @@ type run struct {
 	oldCleanup                     error
 	notice                         string
 	coordinator                    store.Checkpoint
-	coordinatorPath, delivering    string
 }
 
 func jsonFile(path string, v any) error {
