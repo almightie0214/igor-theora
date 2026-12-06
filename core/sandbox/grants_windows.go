@@ -1,0 +1,115 @@
+package sandbox
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"golang.org/x/sys/windows"
+)
+
+func srtRuntimeDir() (string, error) {
+	shim, err := exec.LookPath("srt.cmd")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(shim), "node_modules", "@anthropic-ai", "sandbox-runtime"), nil
+}
+
+func normalizedRoot(path string) string {
+	path = fileio.NormalizedPath(path)
+	if unc, ok := strings.CutPrefix(path, `\\?\unc\`); ok {
+		return `\\` + unc
+	}
+	return strings.TrimPrefix(path, `\\?\`)
+}
+
+func underRoot(path, root string) bool {
+	return path == root || strings.HasPrefix(path, root+`\`)
+}
+
+// ForgetUnder removes kept write grants at or below dirs, including deleted roots.
+// Call it after closing all sessions using those directories.
+func ForgetUnder(ctx context.Context, dirs ...string) error {
+	var bases []string
+	for _, dir := range dirs {
+		if !filepath.IsAbs(dir) {
+			return fmt.Errorf("expected an absolute cleanup directory: %q", dir)
+		}
+		bases = append(bases, normalizedRoot(dir))
+	}
+	if len(bases) == 0 {
+		return nil
+	}
+	pkg, err := srtRuntimeDir()
+	if err != nil {
+		return err
+	}
+	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[runtime.GOARCH]
+	if arch == "" {
+		return fmt.Errorf("unsupported srt-win architecture: %s", runtime.GOARCH)
+	}
+	exe := filepath.Join(pkg, "vendor", "srt-win", arch, "srt-win.exe")
+	out, stderr, err := runSRTWin(ctx, exe, "status")
+	if err != nil {
+		return fmt.Errorf("srt-win status for %q: %w: %s%s", dirs, err, stderr, out)
+	}
+	var status struct {
+		User struct {
+			Grants struct{ Roots []string } `json:"persistent_grants"`
+		}
+	}
+	if err := json.Unmarshal(out, &status); err != nil || status.User.Grants.Roots == nil {
+		return fmt.Errorf("invalid srt-win status for %q (expected user.persistent_grants.roots): %s%s", dirs, stderr, out)
+	}
+	var roots []string
+	for _, root := range status.User.Grants.Roots {
+		path := normalizedRoot(root)
+		if slices.ContainsFunc(bases, func(base string) bool { return underRoot(path, base) }) {
+			roots = append(roots, root)
+		}
+	}
+	if len(roots) == 0 {
+		return nil
+	}
+	return forgetRoots(ctx, exe, roots)
+}
+
+func runSRTWin(ctx context.Context, exe string, args ...string) ([]byte, string, error) {
+	cmd := exec.CommandContext(ctx, exe, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	return out, stderr.String(), err
+}
+
+func forgetRoots(ctx context.Context, exe string, roots []string) error {
+	args := append([]string{"acl", "forget", "--json"}, roots...)
+	out, stderr, err := runSRTWin(ctx, exe, args...)
+	// A long-running Task can accumulate more paths than fit on one Windows command line.
+	if errors.Is(err, windows.ERROR_FILENAME_EXCED_RANGE) && len(roots) > 1 {
+		mid := len(roots) / 2
+		return errors.Join(forgetRoots(ctx, exe, roots[:mid]), forgetRoots(ctx, exe, roots[mid:]))
+	}
+	if err != nil {
+		return fmt.Errorf("srt-win acl forget %q: %w: %s%s", roots, err, stderr, out)
+	}
+	var results []struct{ Path, Status string }
+	if err := json.Unmarshal(out, &results); err != nil || len(results) != len(roots) {
+		return fmt.Errorf("invalid srt-win acl forget results for %q: %s%s", roots, stderr, out)
+	}
+	for _, result := range results {
+		if result.Status != "removed" && result.Status != "absent" {
+			return fmt.Errorf("srt-win acl forget %q: %s: %s%s", result.Path, result.Status, stderr, out)
+		}
+	}
+	return nil
+}
