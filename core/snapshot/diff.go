@@ -44,7 +44,7 @@ func (r *Repo) Diff(ctx context.Context, from, to string, maxBytes int) (Diff, e
 		return Diff{}, errors.New("negative patch size")
 	}
 	args := []string{"diff-tree", "-r", "--no-commit-id", "--find-renames", "--no-ext-diff", "--no-textconv",
-		from + "^{commit}", to + "^{commit}"}
+		from + "^{tree}", to + "^{tree}"}
 	out, err := r.output(ctx, append(args, "--name-status", "-z", "--")...)
 	if err != nil {
 		return Diff{}, err

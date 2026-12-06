@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -19,6 +21,7 @@ type process struct {
 	ctx            context.Context
 	cancel         context.CancelFunc
 	done           chan struct{}
+	log            *os.File
 	background     bool
 	hint           string // accessed only when output is drained
 	stall          time.Duration
@@ -45,8 +48,19 @@ func startShell(ctx context.Context, req request, defaults map[string]string) (*
 	}
 	p := &process{cmd: cmd, background: req.Op == "background", done: make(chan struct{})}
 	cmd.Stdout, cmd.Stderr = &p.stdout, &p.stderr
+	if req.OutputFile != "" {
+		p.log, err = os.OpenFile(req.OutputFile, os.O_WRONLY, 0)
+		if err != nil {
+			return nil, err
+		}
+		cmd.Stdout = io.MultiWriter(p.log, &p.stdout)
+		cmd.Stderr = io.MultiWriter(p.log, &p.stderr)
+	}
 	p.job, err = startJob(cmd)
 	if err != nil {
+		if p.log != nil {
+			p.log.Close()
+		}
 		return nil, err
 	}
 	if req.Timeout > 0 {
@@ -62,6 +76,9 @@ func startShell(ctx context.Context, req request, defaults map[string]string) (*
 
 func (p *process) wait() {
 	defer close(p.done)
+	if p.log != nil {
+		defer func() { p.err = errors.Join(p.err, p.log.Close()) }()
+	}
 	defer p.cancel()
 	defer windows.CloseHandle(p.job)
 	exited := make(chan error, 1)

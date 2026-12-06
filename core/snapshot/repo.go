@@ -22,6 +22,8 @@ import (
 type Repo struct {
 	work, dir, git, ref string
 	env                 []string
+	ignoreDir           string
+	local               map[string]bool
 	excludes            map[string]bool
 }
 

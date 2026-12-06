@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -64,13 +65,16 @@ func reply(items ...codex.Item) codex.Response {
 
 type worker struct {
 	*sandbox.Worker
-	dir string
-	t   *testing.T
+	dir, cache string
+	t          *testing.T
 }
 
 func (w worker) Close() error { return nil }
 func (w worker) ReadFile(name string, limit int64) ([]byte, error) {
-	return os.ReadFile(filepath.Join(w.dir, name))
+	if !filepath.IsAbs(name) {
+		name = filepath.Join(w.dir, name)
+	}
+	return os.ReadFile(name)
 }
 func (w worker) WriteFile(name string, data []byte) error {
 	return os.WriteFile(filepath.Join(w.dir, name), data, 0600)
@@ -80,9 +84,16 @@ func (w worker) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, err
 	if c.Stall != 3*time.Minute {
 		w.t.Fatalf("command %q stall %s", c.Line, c.Stall)
 	}
-	cmd := exec.CommandContext(ctx, "cmd.exe", "/d", "/c", c.Line)
+	cmd := exec.CommandContext(ctx, "cmd.exe")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `cmd.exe /d /v:off /s /c "` + c.Line + `"`}
 	cmd.Dir = filepath.Join(w.dir, c.Dir)
+	cmd.Env = append(os.Environ(), "GOCACHE="+w.cache)
 	out, err := cmd.CombinedOutput()
+	if c.OutputFile != "" {
+		if e := os.WriteFile(c.OutputFile, out, 0600); e != nil {
+			return sandbox.Result{}, e
+		}
+	}
 	if _, ok := errors.AsType[*exec.ExitError](err); ok {
 		err = nil
 	}
@@ -114,26 +125,49 @@ func fixture(t *testing.T, root string) (goalloop.Goal, goalloop.Options, *scrip
 	profile := os.Getenv("USERPROFILE")
 	repo := filepath.Join(root, "target")
 	git(t, root, "init", "--template=", "-b", "main", repo)
-	for name, data := range map[string]string{"AGENTS.md": "source A\n", "CLAUDE.md": "source C\n", "base": "base", "tracked.tmp": "original"} {
+	for name, data := range map[string]string{"AGENTS.md": "source A\n", "CLAUDE.md": "source C\n", "base": "base", "tracked.tmp": "original", ".gitignore": "*.tmp\n", "theora.gate.json": `{"prepare":[],"checks":["echo test-result"]}`} {
 		put(t, filepath.Join(repo, name), data)
 	}
-	git(t, repo, "add", ".")
+	git(t, repo, "add", "-f", ".")
 	git(t, repo, "commit", "-m", "base")
-	g := goalloop.Goal{ID: "sample", Repo: repo, Base: "main", Goal: "요청 원문\nsecond line\n", Checks: []string{"echo test-result"}, Exclude: []string{"large"}, Wheels: 2}
+	g := goalloop.Goal{ID: "sample", Repo: repo, Base: "main", Goal: "요청 원문\nsecond line\n", Exclude: []string{"large"}, Wheels: 2}
 	p := new(script)
 	o := goalloop.Options{Stall: 3 * time.Minute, Home: home, Implementer: p, Reviewer: p, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy, env sandbox.Env) (goalloop.Worker, error) {
-		cache := filepath.Join(filepath.Dir(dir), "cache")
+		cache := env.Cache
+		if filepath.Dir(cache) != filepath.Dir(dir) {
+			t.Fatal("cache outside workspace", cache)
+		}
 		writable := []string{dir, cache}
 		if slices.Equal(policy.ReadOnly, []string{dir}) {
-			cache = filepath.Join(filepath.Dir(dir), "review-cache")
+			if cache == filepath.Join(filepath.Dir(dir), "cache") {
+				t.Fatal("shared read-only worker cache")
+			}
 			writable = []string{cache}
 		}
-		if !slices.Equal(policy.AllowWrite, append(writable, env.State)) || env.Cache != cache || filepath.Dir(env.State) != filepath.Dir(dir) || !strings.HasPrefix(filepath.Base(env.State), "state-") || !slices.Equal(policy.DenyRead, []string{filepath.Join(profile, ".theora", "secrets")}) || !slices.Equal(policy.Private, []string{filepath.Join(home, "config"), filepath.Join(home, "data"), filepath.Join(home, "projects")}) {
+		if filepath.Base(cache) == "cache" {
+			writable = append(writable, env.State)
+			if filepath.Dir(env.State) != filepath.Dir(dir) || !strings.HasPrefix(filepath.Base(env.State), "state-") {
+				t.Fatal("implementer state", env.State)
+			}
+		} else if env.State != filepath.Join(cache, "state") {
+			t.Fatal("disposable worker state", env.State)
+		}
+		if !slices.Equal(policy.AllowWrite, writable) || !slices.Equal(policy.DenyRead, []string{filepath.Join(profile, ".theora", "secrets")}) || !slices.Equal(policy.Private, []string{filepath.Join(home, "config"), filepath.Join(home, "data"), filepath.Join(home, "projects")}) {
 			t.Fatalf("worker policy %+v", policy)
 		}
-		return worker{dir: dir, t: t}, nil
+		return worker{dir: dir, cache: cache, t: t}, nil
 	}}
 	return g, o, p
+}
+
+func setChecks(t *testing.T, repo string, commands ...string) {
+	t.Helper()
+	data, err := json.Marshal(map[string][]string{"prepare": {}, "checks": commands})
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(repo, "theora.gate.json"), string(data))
+	git(t, repo, "commit", "-am", "gate fixture")
 }
 
 func get(t *testing.T, dir, name string) string {
@@ -186,7 +220,7 @@ func TestReviewedTreeExport(t *testing.T) {
 	put(t, filepath.Join(g.Repo, "base"), "uncommitted")
 	long := strings.Repeat("diff evidence\n", 2048) + "end-of-diff\n"
 	p.turns = []codex.Response{
-		reply(write(".gitignore", "*.tmp\n"), write("new.tmp", "ignored"), write("large", "excluded"), write("patch", long),
+		reply(write(".gitignore", "patch\n"), write("new.tmp", "ignored"), write("large", "excluded"), write("patch", long),
 			write(".gitattributes", "*.raw text eol=lf\n"), write("bytes.raw", "a\r\nb\r\n"),
 			write(".git/config", "invalid git config"), report("done", "private interpretation")),
 	}
@@ -265,19 +299,6 @@ func checkReviewRequests(t *testing.T, requests []codex.Request, goal, long stri
 	}
 }
 
-func TestChangedReviewSnapshot(t *testing.T) {
-	g, o, p := fixture(t, testdir.New(t))
-	// The fixture worker has no OS sandbox. A change must still stop export.
-	p.turns = []codex.Response{
-		reply(write("result", "candidate"), report("done", "ready")),
-		reply(tool("shell", map[string]string{"command": "echo changed>result"}), report("done", "accepted")),
-	}
-	res, err := goalloop.Run(t.Context(), g, o)
-	if err == nil || !strings.Contains(err.Error(), "reviewed snapshot changed during review") || res.Commit != "" {
-		t.Fatalf("changed snapshot: %+v, %v", res, err)
-	}
-}
-
 func TestWheelDecisions(t *testing.T) {
 	done := report("done", "implementer summary")
 	pass := reply(report("done", "accepted"))
@@ -296,7 +317,8 @@ func TestWheelDecisions(t *testing.T) {
 		{"blocked", "", "blocked", "", 2, 1, []codex.Response{reply(report("blocked", "missing input"))}},
 		{"wheel limit", "", "wheel_limit", "", 1, 1, []codex.Response{once, reject}},
 		{"unchanged", "", "no_progress", "", 3, 1, []codex.Response{reply(done), pass}},
-		{"repeated failure", "echo reproducible & exit /b 1", "no_progress", "reproducible", 3, 2, []codex.Response{once, twice}},
+		{"repeated failure", "type work & echo reproducible & exit /b 1", "no_progress", "reproducible", 3, 2, []codex.Response{once, twice}},
+		{"missing review verdict", "", "passed", "reviewer returned no verdict", 2, 2, []codex.Response{once, reply(), reply(), reply(), twice, pass}},
 		{"session idle", "", "no_progress", "", 1, 1, []codex.Response{reply(), reply(), reply()}},
 		{"provider error", "", "error", "", 2, 1, nil},
 		{"context continuation", "", "passed", "context_full", 1, 1, []codex.Response{reply(write("work", "one")), overflow, overflow, reply(done), pass}},
@@ -306,7 +328,7 @@ func TestWheelDecisions(t *testing.T) {
 			g, o, p := fixture(t, testdir.New(t))
 			g.Wheels = tc.wheels
 			if tc.command != "" {
-				g.Checks = []string{tc.command}
+				setChecks(t, g.Repo, tc.command)
 			}
 			p.turns = tc.responses
 			var progress bytes.Buffer
@@ -389,6 +411,10 @@ func TestLoadGoal(t *testing.T) {
 	if err != nil || g.Repo != filepath.Join(dir, "repo") || g.Goal != "line\n" {
 		t.Fatalf("%+v %v", g, err)
 	}
+	put(t, path, `{"id":"a","repo":"repo","base":"main","goal":"x","checks":["exit /b 0"],"wheels":1}`)
+	if _, err := goalloop.Load(path); err == nil {
+		t.Fatal("accepted checks in Goal")
+	}
 	for _, id := range []string{"../elsewhere", "x:y", ""} {
 		put(t, path, fmt.Sprintf(`{"id":%q,"repo":"repo","base":"main","goal":"x","wheels":1}`, id))
 		if _, err := goalloop.Load(path); err == nil {
@@ -413,12 +439,13 @@ func TestGoalWithSRT(t *testing.T) {
 	var progress bytes.Buffer
 	o.Progress = &progress
 	o.WorkerExe = prepareSRTHome(t, project, o.Home)
-	g.Checks = []string{"git init && git add result.txt && git -c user.name=Fixture -c user.email=test@localhost commit -m fixture && git status --short", "if not exist result.txt exit /b 1", "echo checked>check-output", `echo %GOCACHE:\=/%`}
+	put(t, filepath.Join(g.Repo, "profile.tmp"), "original\r\n")
+	setChecks(t, g.Repo, `if exist "%GOCACHE%\implementer-marker" exit /b 2`, "if exist build.tmp exit /b 3", "findstr /x original profile.tmp", "git init && git add result.txt && git -c user.name=Fixture -c user.email=test@localhost commit -m fixture && git status --short", "if not exist result.txt exit /b 1", "echo checked>check-output", `echo %GOCACHE:\=/%`)
 	p.turns = []codex.Response{
-		reply(write("result.txt", "from worker"), report("done", "implemented")),
+		reply(tool("shell", map[string]string{"command": `echo written>"%GOCACHE%\implementer-marker"`}), write("build.tmp", "ignored"), write("profile.tmp", "changed"), write("result.txt", "from worker"), report("done", "implemented")),
 		reply(tool("shell", map[string]string{"command": "echo changed>result.txt"}),
 			tool("shell", map[string]string{"command": "findstr worker result.txt"}),
-			tool("read", map[string]string{"path": "result.txt"})),
+			tool("read", map[string]string{"path": "check-output"})),
 		reply(report("done", "read result")),
 	}
 	res, err := goalloop.Run(t.Context(), g, o)
@@ -429,10 +456,10 @@ func TestGoalWithSRT(t *testing.T) {
 	t.Logf("removed workspace %s", dir)
 	checkHomeDACL(t, o.Home)
 	output := messages(p.requests[2])
-	if !strings.Contains(messages(p.requests[1]), filepath.ToSlash(filepath.Join(dir, "cache", "go-build"))) || !strings.Contains(messages(p.requests[1]), "+checked") ||
+	if strings.Contains(messages(p.requests[1]), filepath.ToSlash(filepath.Join(dir, "cache", "go-build"))) || !strings.Contains(messages(p.requests[1]), "/go-build") || !strings.Contains(output, "checked") ||
 		!strings.Contains(output, "exit_code=1\n") || !strings.Contains(output, "exit_code=0\nstdout:\nfrom worker") ||
 		git(t, g.Repo, "show", res.Branch+":result.txt") != "from worker" ||
-		git(t, g.Repo, "show", res.Branch+":check-output") != "checked" {
+		strings.Contains(git(t, g.Repo, "ls-tree", "--name-only", res.Branch), "check-output") {
 		t.Fatal("missing cache, reviewer shell output, or worker result")
 	}
 	t.Run("inherited home", func(t *testing.T) {

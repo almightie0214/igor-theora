@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -95,7 +94,7 @@ func (r *run) prepare(ctx context.Context) error {
 	if err := g.copyBase(ctx, export, r.goal.Repo, r.parent); err != nil {
 		return err
 	}
-	if _, err := g.run(ctx, export, nil, "update-ref", "--no-deref", "HEAD", r.parent); err != nil {
+	if _, err := g.run(ctx, export, nil, "checkout", "--detach", r.parent, "--"); err != nil {
 		return err
 	}
 	if err := g.copyBase(ctx, r.work, export, r.parent); err != nil {
@@ -125,7 +124,11 @@ func (r *run) prepare(ctx context.Context) error {
 	}
 	r.base, err = r.store.Snapshot(ctx)
 	r.current = r.base
-	return err
+	if err != nil {
+		return err
+	}
+	r.store.SetExportBase(export, r.localFiles)
+	return r.prepareDefinition(ctx)
 }
 
 func (r *run) storeDir() string  { return filepath.Join(r.project, "internal.git") }
@@ -134,28 +137,15 @@ func (r *run) exportDir() string { return filepath.Join(r.dir, "export") }
 func (r *run) export(ctx context.Context) (string, error) {
 	dir := r.exportDir()
 	g := r.git
-	repo, err := snapshot.Open(ctx, dir, r.storeDir(), r.ref, slices.Concat(r.goal.Exclude, r.localFiles))
-	if err != nil {
-		return "", err
-	}
-	if err := repo.Restore(ctx, r.current); err != nil {
+	if err := r.store.Materialize(ctx, r.current, dir, true); err != nil {
 		return "", err
 	}
 	// Seed the clean index with base modes (Windows has no executable bit).
 	if _, err := g.run(ctx, dir, nil, "read-tree", r.parent); err != nil {
 		return "", err
 	}
-	if _, err := g.run(ctx, dir, nil, "add", "-A", "--", "."); err != nil {
+	if _, err := g.run(ctx, dir, nil, "add", "-f", "-A", "--", "."); err != nil {
 		return "", err
-	}
-	ignored, err := g.run(ctx, dir, nil, "ls-files", "-zci", "--exclude-standard")
-	if err != nil {
-		return "", err
-	}
-	if len(ignored) != 0 {
-		if _, err := g.run(ctx, dir, ignored, "update-index", "--force-remove", "-z", "--stdin"); err != nil {
-			return "", err
-		}
 	}
 	if _, err := g.run(ctx, dir, nil, "commit", "--allow-empty", "-m", "Theora: "+r.goal.ID); err != nil {
 		return "", err

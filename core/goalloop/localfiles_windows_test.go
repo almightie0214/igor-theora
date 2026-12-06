@@ -27,7 +27,7 @@ func TestGoalLocalFiles(t *testing.T) {
 	status := git(t, g.Repo, "status", "--porcelain", "-uall")
 	start := o.StartWorker
 	o.StartWorker = func(ctx context.Context, exe, dir string, policy sandbox.Policy, env sandbox.Env) (goalloop.Worker, error) {
-		if len(policy.ReadOnly) == 0 {
+		if filepath.Base(dir) == "work" {
 			for name, want := range map[string]string{
 				".env": "local\r\n", "config/local.json": "{\"local\":true}", "live.only": "live",
 				"base": "base", "pinned": "base content", "vendor/tracked": "tracked",
@@ -38,7 +38,7 @@ func TestGoalLocalFiles(t *testing.T) {
 				}
 			}
 			checkAbsent(t, dir, "node_modules", "large", "draft.txt", "base.only", "vendor/.env", "linked", "inner/.git", "env-link")
-		} else if got := get(t, dir, ".env"); got != "model change" {
+		} else if got := get(t, dir, ".env"); got != "local\r\n" {
 			t.Fatalf("reviewed .env = %q", got)
 		}
 		return start(ctx, exe, dir, policy, env)

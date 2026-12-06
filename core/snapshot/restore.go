@@ -25,6 +25,10 @@ func (r *Repo) Restore(ctx context.Context, id string) error {
 		return err
 	}
 	maps.DeleteFunc(target, func(name string, _ entry) bool { return r.Excluded(name) })
+	return r.restoreTree(ctx, target)
+}
+
+func (r *Repo) restoreTree(ctx context.Context, target map[string]entry) error {
 	current, err := r.scan(ctx, target)
 	if err != nil {
 		return err

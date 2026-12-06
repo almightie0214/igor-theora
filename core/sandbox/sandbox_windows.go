@@ -29,9 +29,9 @@ type Policy struct {
 type Env struct{ State, Cache string }
 
 type Command struct {
-	Line, Dir      string
-	Env            map[string]string
-	Timeout, Stall time.Duration
+	Line, Dir, OutputFile string
+	Env                   map[string]string
+	Timeout, Stall        time.Duration
 }
 
 const DefaultStall = 20 * time.Minute

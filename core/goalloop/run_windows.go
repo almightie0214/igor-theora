@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/implement"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/snapshot"
@@ -22,7 +23,7 @@ import (
 
 type Goal struct {
 	ID, Repo, Base, Goal string
-	Checks, Exclude      []string
+	Exclude              []string
 	Wheels               int
 }
 
@@ -58,11 +59,6 @@ func (g Goal) validate() error {
 	if !goalID.MatchString(g.ID) || strings.TrimSpace(g.Repo) == "" || strings.TrimSpace(g.Base) == "" || strings.TrimSpace(g.Goal) == "" || g.Wheels < 1 {
 		return errors.New("Goal requires an alphanumeric id (hyphen and underscore allowed), repo, base, goal and positive wheels")
 	}
-	for _, cmd := range g.Checks {
-		if strings.TrimSpace(cmd) == "" {
-			return errors.New("empty check command")
-		}
-	}
 	return nil
 }
 
@@ -92,6 +88,7 @@ type run struct {
 	private                        []string
 	git                            localGit
 	store                          *snapshot.Repo
+	definition                     gate.Definition
 	localFiles                     []string
 	parent, base, current          string
 	agents, claude                 string
@@ -149,6 +146,9 @@ func Run(ctx context.Context, goal Goal, opts Options) (result Result, err error
 		return result, err
 	}
 	if err := r.prepare(ctx); err != nil {
+		if errors.Is(err, gate.ErrNoProgress) {
+			result.Reason = "no_progress"
+		}
 		return result, err
 	}
 	return r.runWheels(ctx, result)
