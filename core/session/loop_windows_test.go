@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"path/filepath"
 	"reflect"
@@ -49,6 +50,11 @@ func (p *provider) Complete(ctx context.Context, req codex.Request) (codex.Respo
 	}
 	return r, nil
 }
+
+func (*worker) Spawn([]string, map[string]string, string, func([]byte)) (io.ReadWriteCloser, string, error) {
+	return nil, "", errors.New("unexpected spawn")
+}
+func (*worker) FormatOutput(b []byte) ([]byte, error) { return b, nil }
 
 type worker struct {
 	stall       time.Duration

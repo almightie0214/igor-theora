@@ -9,13 +9,16 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 type Tools struct {
-	Executor   Executor
-	Acceptance bool
-	Stall      time.Duration
-	Harness    []HarnessTool
+	Executor    Executor
+	MCP         map[string]config.MCPServer
+	MCPProgress func(string) // May be called concurrently by starting servers.
+	Acceptance  bool
+	Stall       time.Duration
+	Harness     []HarnessTool
 }
 
 type HarnessTool struct {
@@ -27,8 +30,8 @@ type HarnessTool struct {
 var implementerTools = []tool{shell, shellOutput, shellStop, readFile, writeFile, editFile, recall}
 
 func (tools Tools) forRole(role string) ([]tool, error) {
-	if tools.Acceptance && role != "implementer" {
-		return nil, fmt.Errorf("acceptance tests require an implementer session")
+	if role != "implementer" && (tools.Acceptance || len(tools.MCP) > 0) {
+		return nil, fmt.Errorf("acceptance tests and MCP require an implementer session")
 	}
 	var builtins []tool
 	switch role {

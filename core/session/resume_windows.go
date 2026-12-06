@@ -19,7 +19,7 @@ type sessionHeader struct {
 	Started     time.Time
 }
 
-func (s *conversation) open() error {
+func (s *conversation) open(mcpWarnings string) error {
 	flags := os.O_RDWR
 	if !s.Resume {
 		var err error
@@ -38,7 +38,14 @@ func (s *conversation) open() error {
 	s.backgroundIDs = make(map[uint64]uint64)
 	if s.Resume {
 		err = s.restore()
+		if err == nil && mcpWarnings != "" {
+			s.appendItem("harness", message(mcpWarnings), nil)
+			err = s.log.err
+		}
 	} else {
+		if mcpWarnings != "" {
+			s.Brief += "\n" + mcpWarnings
+		}
 		s.started = time.Now()
 		s.head = s.initialRequest()
 		s.log.add("instructions", s.head.Instructions, nil)

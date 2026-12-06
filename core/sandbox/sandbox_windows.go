@@ -50,6 +50,7 @@ type request struct {
 	Command
 	Folders          Env
 	Data             []byte
+	Argv             []string
 	Secrets, Private []string
 }
 
@@ -58,6 +59,7 @@ type response struct {
 	Result
 	Data  []byte
 	Error string
+	Path  string
 	Done  bool
 }
 

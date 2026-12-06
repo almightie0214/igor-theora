@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"slices"
 	"strings"
@@ -16,6 +17,8 @@ import (
 )
 
 type Executor interface {
+	Spawn([]string, map[string]string, string, func([]byte)) (io.ReadWriteCloser, string, error)
+	FormatOutput([]byte) ([]byte, error)
 	Background(sandbox.Command) (uint64, error)
 	Output(uint64) (sandbox.Result, bool, error)
 	Stop(uint64) error

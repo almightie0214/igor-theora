@@ -15,12 +15,13 @@ import (
 )
 
 type server struct {
-	env   map[string]string
-	state string
-	jobs  sync.Map // request ID to *process
-	wg    sync.WaitGroup
-	out   *json.Encoder
-	mu    sync.Mutex
+	env     map[string]string
+	state   string
+	spawned map[uint64]*spawned
+	jobs    sync.Map // request ID to *process
+	wg      sync.WaitGroup
+	out     *json.Encoder
+	mu      sync.Mutex
 }
 
 func Serve(pipe string) error {
@@ -30,7 +31,7 @@ func Serve(pipe string) error {
 	}
 	defer input.Close()
 	in := json.NewDecoder(input)
-	s := server{out: json.NewEncoder(os.Stdout)}
+	s := server{out: json.NewEncoder(os.Stdout), spawned: make(map[uint64]*spawned)}
 	if err := s.out.Encode("ready"); err != nil {
 		return err
 	}
@@ -45,7 +46,13 @@ func Serve(pipe string) error {
 	s.env = env
 	s.state = init.Folders.State
 	ctx, cancel := context.WithCancel(context.Background())
-	defer func() { cancel(); s.wg.Wait() }()
+	defer func() {
+		cancel()
+		for _, p := range s.spawned {
+			p.close()
+		}
+		s.wg.Wait()
+	}()
 	for {
 		var req request
 		if err := in.Decode(&req); err != nil {
@@ -113,6 +120,13 @@ func checkUnreadable(paths []string, optional bool) error {
 func (s *server) dispatch(ctx context.Context, req request) error {
 	res := response{ID: req.ID}
 	switch req.Op {
+	case "spawn", "process-read", "process-stderr", "process-stop", "process-write", "process-close":
+		return s.processRequest(req)
+	case "format-output":
+		output := shellOutput{state: s.state, stem: fmt.Sprintf("%d-mcp", req.ID)}
+		output.Write(req.Data)
+		res.Data, _ = output.drain().excerpt("")
+		return s.respond(res, nil)
 	case "run", "background":
 		p, err := startShell(ctx, req, s.env, s.state)
 		if err != nil {

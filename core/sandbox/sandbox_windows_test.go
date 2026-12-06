@@ -44,6 +44,7 @@ func TestSRT(t *testing.T) {
 		t.Logf("srt + worker + secret probe: %s", time.Since(began))
 		checkResident(t, w, repo, base, work, secret, env.State)
 		checkCommands(t, w, work, env)
+		t.Run("spawn", func(t *testing.T) { checkSpawn(t, w, false) })
 	})
 	t.Run("outside-state", func(t *testing.T) {
 		for _, bad := range []sandbox.Env{{State: base, Cache: env.Cache}, {State: env.State, Cache: base}} {
@@ -58,9 +59,7 @@ func TestSRT(t *testing.T) {
 		defer w.Close()
 		_, pid := backgroundPID(t, w)
 		_, second := backgroundPID(t, w)
-		if err := w.Close(); err != nil {
-			t.Fatal(err)
-		}
+		checkSpawn(t, w, true)
 		checkGone(t, pid)
 		checkGone(t, second)
 	})

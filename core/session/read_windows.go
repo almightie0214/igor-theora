@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/gif"
@@ -20,7 +21,7 @@ func (s *conversation) read(path string) (string, *Report) {
 	format := imageFormats[strings.ToLower(filepath.Ext(path))]
 	var limit int64
 	if format != "" {
-		limit = 5 << 20
+		limit = maxImageBytes
 	}
 	data, err := s.Tools.Executor.ReadFile(path, limit)
 	if err != nil {
@@ -30,18 +31,28 @@ func (s *conversation) read(path string) (string, *Report) {
 	if format == "" {
 		return string(data), nil
 	}
-	if int64(len(data)) > limit {
-		return "error: image exceeds 5 MiB", nil
+	if err := s.addImage(path, format, data); err != nil {
+		return "error: " + err.Error(), nil
+	}
+	return path, nil
+}
+
+const maxImageBytes = 5 << 20
+
+func (s *conversation) addImage(label, format string, data []byte) error {
+	if len(data) > maxImageBytes {
+		return errors.New("image exceeds 5 MiB")
 	}
 	cfg, actual, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || actual != format {
-		return fmt.Sprintf("error: invalid %s image", format), nil
+	if err != nil || actual != format || imageFormats["."+actual] != actual {
+		return fmt.Errorf("invalid %s image", format)
 	}
 	if cfg.Width > 2000 || cfg.Height > 2000 {
-		return "error: image dimensions exceed 2000 pixels", nil
+		return errors.New("image dimensions exceed 2000 pixels")
 	}
-	item := message(path)
-	item.Images = []codex.Image{{Mime: "image/" + format, Data: data}}
-	s.toolImage = &item
-	return path, nil
+	if s.toolImage == nil {
+		s.toolImage = new(message(label))
+	}
+	s.toolImage.Images = append(s.toolImage.Images, codex.Image{Mime: "image/" + format, Data: data})
+	return nil
 }

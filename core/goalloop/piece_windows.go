@@ -125,9 +125,9 @@ func (r *run) workPiece(p *piece, report *pieceReport) (res session.Result, err 
 		contract += "\n\n" + acceptanceContract
 	}
 	ask := harnessTool("ask", "Ask the orchestrator and wait for an answer.", []string{"question"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.ask(ctx, p, a.values["question"]) })
-	brief := r.goal.brief() + "\n\n# Piece " + p.ID + "\n" + p.Description
+	brief := r.goal.brief() + "\n\n# Piece " + p.ID + "\n" + p.Description + r.mcpWarnings
 	s := session.Session{Role: "implementer", Provider: r.opts.Implementer, Contract: contract, AgentsMD: r.agents, ClaudeMD: r.claude, Brief: brief,
-		Tools: session.Tools{Executor: w, Acceptance: p.Acceptance, Harness: []session.HarnessTool{ask}}}
+		Tools: session.Tools{Executor: w, MCP: r.mcp, MCPProgress: r.mcpProgress, Acceptance: p.Acceptance, Harness: []session.HarnessTool{ask}}}
 	checkpoint := p.checkpoint
 	if checkpoint.Reason == string(session.ContextFull) {
 		s.Brief = brief + "\n\n# Handoff\n" + jsonText(report)

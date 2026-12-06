@@ -412,6 +412,7 @@ func TestGoalWithSRT(t *testing.T) {
 	var progress bytes.Buffer
 	o.Progress = &progress
 	o.WorkerExe = prepareSRTHome(t, project, o.Home)
+	configureSRTMCP(t, project, &o, p)
 	put(t, filepath.Join(g.Repo, "profile.tmp"), "original\r\n")
 	setChecks(t, g.Repo, `if exist "%GOCACHE%\implementer-marker" exit /b 2`, "if exist build.tmp exit /b 3", "findstr /x original profile.tmp", "git init && git add result.txt && git -c user.name=Fixture -c user.email=test@localhost commit -m fixture && git status --short", "if not exist result.txt exit /b 1", "echo checked>check-output", `echo %GOCACHE:\=/%`)
 	p.turns = []codex.Response{
@@ -427,6 +428,11 @@ func TestGoalWithSRT(t *testing.T) {
 	}
 	dir := checkWorkspaceRemoved(t, progress.String(), o.Home)
 	t.Logf("removed workspace %s", dir)
+	requireMCPFailure(t, progress.String(), "missing-mcp-fixture.exe")
+	checkMCPStderr(t, progress.String())
+	if toolSpec(p.requests[1], "mcp__local__echo") != "" {
+		t.Fatal("reviewer received MCP")
+	}
 	checkHomeDACL(t, o.Home)
 	reviewOutput := messages(p.requests[2])
 	if strings.Contains(messages(p.requests[1]), filepath.ToSlash(filepath.Join(dir, "cache", "go-build"))) || !strings.Contains(messages(p.requests[1]), "/go-build") || !strings.Contains(reviewOutput, "checked") ||

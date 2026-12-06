@@ -112,6 +112,9 @@ func (p *pieceReport) command(w *session.WorkFact, backgrounds map[uint64]int) {
 }
 
 func (r *run) recordEvent(piece, role, path string, e session.Event) error {
+	if e.MCP != nil {
+		return r.recordMCP(piece, role, path, *e.MCP)
+	}
 	kind, summary := eventSummary(e)
 	if e.Memo {
 		kind = "memo_" + kind

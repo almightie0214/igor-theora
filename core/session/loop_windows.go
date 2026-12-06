@@ -40,6 +40,7 @@ type Session struct {
 // Event contains one request, response, compaction, or tool item. Err accompanies
 // a provider response when Complete returned an error.
 type Event struct {
+	MCP        *MCPStatus
 	Memo       bool
 	Window     *WindowChange
 	Compaction *Compaction
@@ -86,11 +87,24 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	if s.Compact < 1 || s.Compact > 100 {
 		return Result{Reason: Failed}, errors.New("invalid compaction percentage")
 	}
-	if err := s.open(); err != nil {
+	ctx, s.cancel = context.WithCancelCause(ctx)
+	defer s.cancel(nil)
+	var warnings string
+	if len(s.Tools.MCP) > 0 {
+		if _, err := s.Tools.forRole(s.Role); err != nil {
+			return Result{Reason: Failed}, err
+		}
+		var stop func()
+		warnings, stop = s.startMCP(ctx)
+		defer stop()
+	}
+	if err := s.open(warnings); err != nil {
 		return Result{Reason: Failed}, err
 	}
-	ctx, s.cancel = context.WithCancelCause(ctx)
 	result, err := s.run(ctx)
+	if ctx.Err() == nil {
+		s.checkMCP()
+	}
 	s.cancel(nil)
 	if blocked := s.finalProviderError(ctx); blocked != nil {
 		result.Reason, result.Report, err = Failed, nil, blocked
@@ -120,6 +134,7 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 		if err := ctx.Err(); err != nil {
 			return Result{Reason: Canceled}, err
 		}
+		s.checkMCP()
 		s.receive()
 		if err := s.prepare(ctx); err != nil {
 			return failed(ctx, err)

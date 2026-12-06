@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/provider"
@@ -42,6 +43,8 @@ type Result struct {
 }
 
 type run struct {
+	mcp                            map[string]config.MCPServer
+	mcpWarnings                    string
 	conflicts                      []string
 	gateConflict                   bool
 	resolvedGate                   *gate.Definition
@@ -165,6 +168,9 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 			fmt.Fprintln(r.opts.Progress, result.CleanupError)
 		}
 	}()
+	if err = r.loadMCP(); err != nil {
+		return result, err
+	}
 	if err = os.Mkdir(r.cache, 0700); err != nil {
 		return result, err
 	}

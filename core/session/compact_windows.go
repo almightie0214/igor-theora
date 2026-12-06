@@ -14,6 +14,7 @@ const mergePercent = 30
 
 type conversation struct {
 	Session
+	mcpServers           []*mcpServer
 	cancel               context.CancelCauseFunc
 	builtins             []tool
 	head, sent           codex.Request
