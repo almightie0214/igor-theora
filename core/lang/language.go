@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
@@ -23,7 +24,7 @@ func valid(fsys fs.FS, code string) bool {
 func Read(home string) string { return read(home, tables) }
 
 func read(home string, fsys fs.FS) string {
-	path := filepath.Join(home, ".theora", "language.json")
+	path := filepath.Join(home, "config", "language.json")
 	data, err := fileio.ReadFile(path)
 	if os.IsNotExist(err) {
 		return "ko"
@@ -45,7 +46,7 @@ func read(home string, fsys fs.FS) string {
 }
 
 func Current() string {
-	home, err := os.UserHomeDir()
+	home, err := config.HomeDir()
 	if err != nil {
 		slog.Warn("language home unavailable", "error", err)
 		return "ko"

@@ -14,6 +14,7 @@ import (
 
 	cli "github.com/almightie0214/igor-theora/cmd/theora-run"
 	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 type localTransport struct{ local *url.URL }
@@ -24,15 +25,18 @@ func (tr localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 func TestModelsCommand(t *testing.T) {
-	profile := t.TempDir()
-	t.Setenv("USERPROFILE", profile)
-	home := filepath.Join(profile, ".theora")
+	home := testdir.Home(t)
+	profileHome := filepath.Join(os.Getenv("USERPROFILE"), ".theora")
 	for name, content := range map[string]string{
 		"config/theora.json":       `{"roles":{"implementer":[{"provider":"codex","model":"missing","effort":"low"},{"provider":"claude","model":"c","effort":"low"}],"reviewer":[{"provider":"codex","model":"g","effort":"high"},{"provider":"claude","model":"c","effort":"high"}]}}`,
 		"secrets/codex-auth.json":  `{"provider":"codex","api_key":"codex"}`,
 		"secrets/claude-auth.json": `{"provider":"claude","api_key":"claude"}`,
 	} {
-		path := filepath.Join(home, name)
+		base := home
+		if strings.HasPrefix(name, "secrets/") {
+			base = profileHome
+		}
+		path := filepath.Join(base, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			t.Fatal(err)
 		}

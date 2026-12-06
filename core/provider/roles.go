@@ -1,4 +1,4 @@
-// Package provider binds ordered role targets to the API accounts in Theora home.
+// Package provider binds ordered role targets to the API accounts in the user profile.
 package provider
 
 import (
@@ -52,7 +52,11 @@ func Load(home string, progress io.Writer, client *http.Client, states StateStor
 	if progress == nil {
 		progress = io.Discard
 	}
-	pool := &accounts{dir: config.SecretsIn(home), http: client, files: make(map[string]*account), states: states, progress: progress}
+	dir, err := config.SecretsDir()
+	if err != nil {
+		return Roles{}, err
+	}
+	pool := &accounts{dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress}
 	cli := func(t target) bool { return t.Provider == "agy" || t.Provider == "claudecode" }
 	i, r := doc.Roles.Implementer, doc.Roles.Reviewer
 	implTargets, reviewTargets := slices.DeleteFunc(i, cli), slices.DeleteFunc(r, cli)

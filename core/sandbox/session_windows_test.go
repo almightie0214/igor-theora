@@ -12,6 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/implement"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 type backgroundProvider struct{ id, turn int }
@@ -67,7 +68,7 @@ func (p *backgroundProvider) Complete(ctx context.Context, req codex.Request) (c
 func checkBackgroundSession(t *testing.T, w *sandbox.Worker) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	result, err := implement.Run(ctx, implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"), Executor: w, Provider: new(backgroundProvider), Goal: "background shell"})
+	result, err := implement.Run(ctx, implement.Session{Transcript: filepath.Join(testdir.New(t), "transcript.jsonl"), Executor: w, Provider: new(backgroundProvider), Goal: "background shell"})
 	if err != nil || result.Reason != implement.Reported || result.Report.Status != "done" {
 		t.Fatalf("%+v %v", result, err)
 	}

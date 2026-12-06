@@ -16,6 +16,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/provider"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 type transport func(*http.Request) *http.Response
@@ -35,6 +36,8 @@ func reply(status int, body string) *http.Response {
 
 const completed = "data: {\"type\":\"response.completed\"}\n\n"
 const claudeCompleted = "event: message_delta\ndata: {\"delta\":{\"stop_reason\":\"end_turn\"}}\n\nevent: message_stop\ndata: {}\n\n"
+
+func profileHome() string { return filepath.Join(os.Getenv("USERPROFILE"), ".theora") }
 
 func put(t *testing.T, home, path, body string) {
 	t.Helper()
@@ -60,13 +63,13 @@ func TestRoleOrder(t *testing.T) {
 		{"all accounts blocked", []string{"usage_limit_reached", "unauthorized", "insufficient_quota"}, []string{"B/first", "A/first", "C/first", "D/next"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			home := t.TempDir()
+			home := testdir.Home(t)
 			put(t, home, "config/theora.json", config)
 			for file, key := range map[string]string{"codex-auth": "A", "codex-auth-10": "C", "codex-auth-2": "B"} {
-				put(t, home, "secrets/"+file+".json", fmt.Sprintf(`{"provider":"codex","api_key":%q}`, key))
+				put(t, profileHome(), "secrets/"+file+".json", fmt.Sprintf(`{"provider":"codex","api_key":%q}`, key))
 			}
-			put(t, home, "secrets/claude-auth.json", `{"provider":"claude","api_key":"D"}`)
-			put(t, home, "secrets/accounts.json", `{"codex":["codex-2"]}`)
+			put(t, profileHome(), "secrets/claude-auth.json", `{"provider":"claude","api_key":"D"}`)
+			put(t, profileHome(), "secrets/accounts.json", `{"codex":["codex-2"]}`)
 			var calls []string
 			send := roleTransport(t, tc.stops, &calls)
 			var progress bytes.Buffer
@@ -95,7 +98,7 @@ func TestNoRoleTargets(t *testing.T) {
 	for _, tc := range []struct{ impl, review, missing string }{
 		{"[]", valid, "implementer"}, {valid, "[]", "reviewer"}, {valid, `[{"provider":"agy"}]`, "reviewer"},
 	} {
-		home := t.TempDir()
+		home := testdir.Home(t)
 		put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, tc.impl, tc.review))
 		_, err := provider.Load(home, io.Discard, nil, openStore(t, home))
 		if err == nil || !strings.Contains(err.Error(), "roles."+tc.missing) {
@@ -105,11 +108,11 @@ func TestNoRoleTargets(t *testing.T) {
 }
 
 func TestReasoningStaysWithIssuingAccount(t *testing.T) {
-	home := t.TempDir()
+	home := testdir.Home(t)
 	list := `[{"provider":"codex","model":"m","effort":"high"}]`
 	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, list, list))
-	put(t, home, "secrets/codex-auth.json", `{"provider":"codex","api_key":"first"}`)
-	put(t, home, "secrets/codex-auth-2.json", `{"provider":"codex","api_key":"second"}`)
+	put(t, profileHome(), "secrets/codex-auth.json", `{"provider":"codex","api_key":"first"}`)
+	put(t, profileHome(), "secrets/codex-auth-2.json", `{"provider":"codex","api_key":"second"}`)
 	attempts := 0
 	send := transport(func(req *http.Request) *http.Response {
 		raw, err := io.ReadAll(req.Body)
@@ -153,12 +156,12 @@ func TestReasoningStaysWithIssuingAccount(t *testing.T) {
 }
 
 func TestQuotaWindowSharedAcrossRoles(t *testing.T) {
-	home := t.TempDir()
+	home := testdir.Home(t)
 	list := `[{"provider":"codex","model":"model","effort":"high"}]`
 	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, list, list))
 	for i, key := range []string{"primary", "other"} {
 		name := []string{"codex-auth", "codex-auth-2"}[i]
-		put(t, home, "secrets/"+name+".json", fmt.Sprintf(`{"provider":"codex","access_token":%q,"refresh_token":"fake","expires_at":%q,"account_id":"fake"}`, key, time.Now().Add(time.Hour).Format(time.RFC3339)))
+		put(t, profileHome(), "secrets/"+name+".json", fmt.Sprintf(`{"provider":"codex","access_token":%q,"refresh_token":"fake","expires_at":%q,"account_id":"fake"}`, key, time.Now().Add(time.Hour).Format(time.RFC3339)))
 	}
 	var calls []string
 	send := transport(func(req *http.Request) *http.Response {

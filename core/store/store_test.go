@@ -12,10 +12,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 func TestOpenSchema(t *testing.T) {
-	home := filepath.Join(t.TempDir(), "한글 #1%")
+	home := filepath.Join(testdir.New(t), "한글 #1%")
 	var stores [2]*store.Store
 	var wg sync.WaitGroup
 	for i := range stores {
@@ -68,7 +69,7 @@ func TestOpenSchema(t *testing.T) {
 }
 
 func TestAccountRoundTrip(t *testing.T) {
-	home := t.TempDir()
+	home := testdir.New(t)
 	db, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)

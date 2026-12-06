@@ -23,6 +23,7 @@ import (
 
 type Policy struct {
 	AllowWrite, ReadOnly, DenyRead []string
+	Private                        []string // Required unreadable paths, probed only by the worker.
 }
 
 type Env struct{ State, Cache string }
@@ -47,9 +48,9 @@ type request struct {
 	Limit              int64
 	Op, Path, Old, New string
 	Command
-	Folders Env
-	Data    []byte
-	Secrets []string
+	Folders          Env
+	Data             []byte
+	Secrets, Private []string
 }
 
 type response struct {
@@ -139,7 +140,7 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 		return nil, errors.Join(fmt.Errorf("worker handshake %q", ready), err, w.Close())
 	}
 	go w.receive(decoder, reader)
-	if _, err := w.call(request{Op: "init", Command: Command{Dir: dir}, Folders: env, Secrets: secrets}); err != nil {
+	if _, err := w.call(request{Op: "init", Command: Command{Dir: dir}, Folders: env, Secrets: secrets, Private: policy.Private}); err != nil {
 		return nil, errors.Join(err, w.Close())
 	}
 	return w, nil
@@ -152,11 +153,17 @@ func (policy Policy) secretPaths(executable, dir string) ([]string, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, fmt.Errorf("worker directory must be absolute: %q", dir)
 	}
-	for _, paths := range [][]string{policy.AllowWrite, policy.ReadOnly, policy.DenyRead} {
+	for _, paths := range [][]string{policy.AllowWrite, policy.ReadOnly, policy.DenyRead, policy.Private} {
 		for _, path := range paths {
 			if !filepath.IsAbs(path) || strings.ContainsAny(path, "*?") {
 				return nil, fmt.Errorf("expected a literal absolute policy path: %q", path)
 			}
+		}
+	}
+	// A denied ancestor can mask a missing leaf in the sandbox.
+	for _, path := range policy.Private {
+		if _, err := os.Stat(path); err != nil {
+			return nil, err
 		}
 	}
 	home, err := os.UserHomeDir()

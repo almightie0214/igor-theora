@@ -18,6 +18,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/provider"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 func serviceAccount(t *testing.T) string {
@@ -45,18 +46,18 @@ func TestAPIProviders(t *testing.T) {
 		{"vertex", "aiplatform.googleapis.com", "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
-			home := t.TempDir()
+			home := testdir.Home(t)
 			list := fmt.Sprintf(`[{"provider":%q,"model":"test-model","effort":"high"}]`, tc.id)
 			put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, list, list))
 			switch tc.id {
 			case "codex", "xai", "claude":
-				put(t, home, "secrets/"+tc.id+"-auth.json", fmt.Sprintf(`{"provider":%q,"access_token":"access","refresh_token":"refresh","account_id":"sample","user_agent":"fixture","expires_at":%q}`, tc.id, time.Now().Add(time.Hour).Format(time.RFC3339)))
+				put(t, profileHome(), "secrets/"+tc.id+"-auth.json", fmt.Sprintf(`{"provider":%q,"access_token":"access","refresh_token":"refresh","account_id":"sample","user_agent":"fixture","expires_at":%q}`, tc.id, time.Now().Add(time.Hour).Format(time.RFC3339)))
 			default:
 				input := "test-key"
 				if tc.id == "vertex" {
 					input = serviceAccount(t)
 				}
-				if err := provider.Login(t.Context(), filepath.Join(home, "secrets"), tc.id, strings.NewReader(input), io.Discard); err != nil {
+				if err := provider.Login(t.Context(), filepath.Join(profileHome(), "secrets"), tc.id, strings.NewReader(input), io.Discard); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -87,7 +88,7 @@ func TestAPIProviders(t *testing.T) {
 }
 
 func TestLoginAddsDistinctAccounts(t *testing.T) {
-	dir := t.TempDir()
+	dir := testdir.Home(t)
 	put(t, dir, "coral-auth-3.used", "")
 	for _, key := range []string{"first", "second", "first"} {
 		if err := provider.Login(t.Context(), dir, "coral", strings.NewReader(key+"\n"), io.Discard); err != nil {

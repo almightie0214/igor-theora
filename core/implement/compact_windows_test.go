@@ -16,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/implement"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 type sessionAPI struct {
@@ -77,7 +78,7 @@ func transcriptLines(t *testing.T, path string) []line {
 }
 
 func TestPrefetchAndRecall(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "session.jsonl")
+	path := filepath.Join(testdir.New(t), "session.jsonl")
 	inbox := make(chan implement.Message, 2)
 	inbox <- implement.Message{From: "human", Text: "지켜야 할\n원문 그대로 <&>"}
 	inbox <- implement.Message{From: "coordinator", Text: "answer  두 칸"}
@@ -209,7 +210,7 @@ func TestSegmentMerge(t *testing.T) {
 				}
 			}
 			w := &worker{shellResult: sandbox.Result{Exit: 7, Stopped: "stalled", Stderr: []byte("1\n2\n3\n4\nOMITTED")}}
-			res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "log"), Contract: "contract", Inbox: inbox, Goal: "goal", Provider: api, Executor: w, Record: func(e implement.Event) {
+			res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(testdir.New(t), "log"), Contract: "contract", Inbox: inbox, Goal: "goal", Provider: api, Executor: w, Record: func(e implement.Event) {
 				if e.Compaction != nil {
 					comp = append(comp, *e.Compaction)
 				}
@@ -267,7 +268,7 @@ func TestFailedMemo(t *testing.T) {
 		}
 	}
 	var event implement.Compaction
-	res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "log"), Goal: "goal", Provider: api, Executor: new(worker), Record: func(e implement.Event) {
+	res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(testdir.New(t), "log"), Goal: "goal", Provider: api, Executor: new(worker), Record: func(e implement.Event) {
 		if e.Compaction != nil {
 			event = *e.Compaction
 		}
@@ -305,7 +306,7 @@ func TestRefreshAfterOverflow(t *testing.T) {
 			}
 		}
 		var windows []implement.WindowChange
-		res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "log"), Goal: "goal", Provider: api, Executor: new(worker), Record: func(e implement.Event) {
+		res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(testdir.New(t), "log"), Goal: "goal", Provider: api, Executor: new(worker), Record: func(e implement.Event) {
 			if e.Window != nil {
 				windows = append(windows, *e.Window)
 			}

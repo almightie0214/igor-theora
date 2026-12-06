@@ -15,6 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 func openStore(t *testing.T, home string) *store.Store {
@@ -29,7 +30,7 @@ func openStore(t *testing.T, home string) *store.Store {
 
 func accountHome(t *testing.T, oauth bool) string {
 	t.Helper()
-	home := t.TempDir()
+	home := testdir.Home(t)
 	list := `[{"provider":"codex","model":"m","effort":"high"}]`
 	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, list, list))
 	for name, token := range map[string]string{"codex-auth": "A", "codex-auth-2": "B"} {
@@ -37,7 +38,7 @@ func accountHome(t *testing.T, oauth bool) string {
 		if oauth {
 			auth = fmt.Sprintf(`{"provider":"codex","access_token":%q,"refresh_token":"refresh","account_id":"test","expires_at":%q}`, token, time.Now().Add(time.Hour).Format(time.RFC3339))
 		}
-		put(t, home, "secrets/"+name+".json", auth)
+		put(t, profileHome(), "secrets/"+name+".json", auth)
 	}
 	return home
 }
@@ -147,7 +148,7 @@ func unblockAccount(t *testing.T, db *store.Store, home, reason string, start ti
 		if s.Rejected == "" || s.RejectedRevision == "" || s.RejectedStatus != 401 {
 			t.Fatalf("missing rejection: %+v", s)
 		}
-		put(t, home, "secrets/codex-auth.json", `{"provider":"codex","api_key":"new-A"}`)
+		put(t, profileHome(), "secrets/codex-auth.json", `{"provider":"codex","api_key":"new-A"}`)
 		return "new-A"
 	}
 	if len(q.Windows) != 1 || q.Windows[0].UsedPercent != 100 {

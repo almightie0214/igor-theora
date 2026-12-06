@@ -17,10 +17,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/goalloop"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/snapshot"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 func TestGoalLocalFiles(t *testing.T) {
-	g, o, p := fixture(t, t.TempDir())
+	g, o, p := fixture(t, testdir.New(t))
 	prepareLocalFixture(t, g.Repo)
 	before := checkoutContents(t, g.Repo)
 	status := git(t, g.Repo, "status", "--porcelain", "-uall")
@@ -99,7 +100,7 @@ func prepareLocalFixture(t *testing.T, repo string) {
 		}
 		put(t, filepath.Join(repo, name), data)
 	}
-	outside := t.TempDir()
+	outside := testdir.New(t)
 	put(t, filepath.Join(outside, ".env"), "outside")
 	cmd := exec.CommandContext(t.Context(), "cmd.exe", "/d", "/c", "mklink", "/j", "linked", outside)
 	cmd.Dir = repo
@@ -152,9 +153,9 @@ func checkAbsent(t *testing.T, dir string, names ...string) {
 
 func checkLocalRestore(t *testing.T, runDir string) {
 	t.Helper()
-	storeDir := filepath.Join(runDir, "snapshots.git")
-	work := t.TempDir()
-	store, err := snapshot.Open(t.Context(), work, storeDir, nil)
+	storeDir := filepath.Join(filepath.Dir(filepath.Dir(runDir)), "internal.git")
+	work := testdir.New(t)
+	store, err := snapshot.Open(t.Context(), work, storeDir, snapshotRef("sample", runDir), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

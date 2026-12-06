@@ -19,8 +19,12 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/goalloop"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/internal/testdir"
+	"golang.org/x/sys/windows"
 )
 
 func (*script) RefreshWindow(context.Context, string, string) (int, int, error) {
@@ -110,6 +114,8 @@ func put(t *testing.T, path, data string) {
 
 func fixture(t *testing.T, root string) (goalloop.Goal, goalloop.Options, *script) {
 	t.Helper()
+	home := testdir.Home(t)
+	profile := os.Getenv("USERPROFILE")
 	repo := filepath.Join(root, "target")
 	git(t, root, "init", "--template=", "-b", "main", repo)
 	for name, data := range map[string]string{"AGENTS.md": "source A\n", "CLAUDE.md": "source C\n", "base": "base", "tracked.tmp": "original"} {
@@ -119,14 +125,14 @@ func fixture(t *testing.T, root string) (goalloop.Goal, goalloop.Options, *scrip
 	git(t, repo, "commit", "-m", "base")
 	g := goalloop.Goal{ID: "sample", Repo: repo, Base: "main", Goal: "요청 원문\nsecond line\n", Checks: []string{"echo test-result"}, Exclude: []string{"large"}, Wheels: 2}
 	p := new(script)
-	o := goalloop.Options{WorkRoot: root, Stall: 3 * time.Minute, Home: filepath.Join(root, "home"), Implementer: p, Reviewer: p, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy, env sandbox.Env) (goalloop.Worker, error) {
+	o := goalloop.Options{Stall: 3 * time.Minute, Home: home, Implementer: p, Reviewer: p, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy, env sandbox.Env) (goalloop.Worker, error) {
 		cache := filepath.Join(filepath.Dir(dir), "cache")
 		writable := []string{dir, cache}
 		if slices.Equal(policy.ReadOnly, []string{dir}) {
 			cache = filepath.Join(filepath.Dir(dir), "review-cache")
 			writable = []string{cache}
 		}
-		if !slices.Equal(policy.AllowWrite, append(writable, env.State)) || env.Cache != cache || filepath.Dir(env.State) != filepath.Dir(dir) || !strings.HasPrefix(filepath.Base(env.State), "state-") || !slices.Contains(policy.DenyRead, filepath.Join(root, "home", "secrets")) {
+		if !slices.Equal(policy.AllowWrite, append(writable, env.State)) || env.Cache != cache || filepath.Dir(env.State) != filepath.Dir(dir) || !strings.HasPrefix(filepath.Base(env.State), "state-") || !slices.Equal(policy.DenyRead, []string{filepath.Join(profile, ".theora", "secrets")}) || !slices.Equal(policy.Private, []string{filepath.Join(home, "config"), filepath.Join(home, "data"), filepath.Join(home, "projects")}) {
 			t.Fatalf("worker policy %+v", policy)
 		}
 		return worker{dir: dir, t: t}, nil
@@ -175,7 +181,7 @@ func messages(req codex.Request) string {
 }
 
 func TestReviewedTreeExport(t *testing.T) {
-	root := t.TempDir()
+	root := testdir.New(t)
 	g, o, p := fixture(t, root)
 	parent := git(t, g.Repo, "rev-parse", "HEAD")
 	g.Base = parent
@@ -213,7 +219,7 @@ func TestReviewedTreeExport(t *testing.T) {
 		t.Fatalf("inherited Git trace: %v", err)
 	}
 	checkExportedTree(t, g.Repo, res, parent, long)
-	checkWorkspaceRemoved(t, progress.String(), root)
+	checkWorkspaceRemoved(t, progress.String(), o.Home)
 	if len(p.requests) != 1 || len(reviewer.requests) != 2 {
 		t.Fatalf("implementer/reviewer requests %d/%d", len(p.requests), len(reviewer.requests))
 	}
@@ -280,7 +286,7 @@ func checkReviewRequests(t *testing.T, requests []codex.Request, goal, long stri
 }
 
 func TestChangedReviewSnapshot(t *testing.T) {
-	g, o, p := fixture(t, t.TempDir())
+	g, o, p := fixture(t, testdir.New(t))
 	// The fixture worker has no OS sandbox. A change must still stop export.
 	p.turns = []codex.Response{
 		reply(write("result", "candidate"), report("done", "ready")),
@@ -317,7 +323,7 @@ func TestWheelDecisions(t *testing.T) {
 		{"review context continuation", "", "passed", "context_full", 1, 1, []codex.Response{once, overflow, pass}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			g, o, p := fixture(t, t.TempDir())
+			g, o, p := fixture(t, testdir.New(t))
 			g.Wheels = tc.wheels
 			if tc.command != "" {
 				g.Checks = []string{tc.command}
@@ -332,7 +338,9 @@ func TestWheelDecisions(t *testing.T) {
 			if evidence(t, res.Dir, "result.json")["reason"] != tc.reason {
 				t.Fatal("stop reason missing")
 			}
-			checkWorkspaceRemoved(t, progress.String(), o.WorkRoot)
+			checkWorkspaceRemoved(t, progress.String(), o.Home)
+			store := filepath.Join(filepath.Dir(filepath.Dir(res.Dir)), "internal.git")
+			git(t, store, "rev-parse", "--verify", snapshotRef(g.ID, res.Dir))
 			if err != nil && git(t, g.Repo, "branch", "--list", "theora/*") != "" {
 				t.Fatal("published on stop")
 			}
@@ -366,7 +374,7 @@ func checkWheelRequests(t *testing.T, requests []codex.Request, nextInput string
 }
 
 func TestExistingOutputBranch(t *testing.T) {
-	g, o, p := fixture(t, t.TempDir())
+	g, o, p := fixture(t, testdir.New(t))
 	parent := git(t, g.Repo, "rev-parse", "HEAD")
 	git(t, g.Repo, "branch", "theora/sample")
 	p.turns = []codex.Response{reply(write("new", "candidate"), report("done", "ready")), reply(report("done", "pass"))}
@@ -377,7 +385,7 @@ func TestExistingOutputBranch(t *testing.T) {
 }
 
 func TestWorkspaceCleanupFailure(t *testing.T) {
-	g, o, p := fixture(t, t.TempDir())
+	g, o, p := fixture(t, testdir.New(t))
 	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready")), reply(report("done", "pass"))}
 	start := o.StartWorker
 	var locked string
@@ -406,17 +414,17 @@ func TestWorkspaceCleanupFailure(t *testing.T) {
 }
 
 func TestWorkspaceParentUnavailable(t *testing.T) {
-	g, o, p := fixture(t, t.TempDir())
-	parent := filepath.Join(o.WorkRoot, "theora-work")
+	g, o, p := fixture(t, testdir.New(t))
+	parent := filepath.Join(o.Home, "theora-work")
 	put(t, parent, "occupied")
 	res, err := goalloop.Run(t.Context(), g, o)
-	if err == nil || !strings.Contains(err.Error(), parent) || res.Dir != "" || len(p.requests) != 0 || get(t, o.WorkRoot, "theora-work") != "occupied" {
+	if err == nil || !strings.Contains(err.Error(), parent) || res.Dir != "" || len(p.requests) != 0 || get(t, o.Home, "theora-work") != "occupied" {
 		t.Fatalf("workspace setup: %+v, %v", res, err)
 	}
 }
 
 func TestLoadGoal(t *testing.T) {
-	dir := t.TempDir()
+	dir := testdir.New(t)
 	path := filepath.Join(dir, "goal.json")
 	put(t, path, `{"id":"a-2","repo":"repo","base":"main","goal":"line\n","wheels":1}`)
 	g, err := goalloop.Load(path)
@@ -447,19 +455,7 @@ func TestGoalWithSRT(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scratch := filepath.Join(project, ".theora")
-	if err := os.MkdirAll(scratch, 0700); err != nil {
-		t.Fatal(err)
-	}
-	root, err := os.MkdirTemp(scratch, "goal-srt-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(root); err != nil {
-			t.Error(err)
-		}
-	})
+	root := testdir.New(t)
 	t.Setenv("TEMP", root)
 	t.Setenv("TMP", root)
 	g, o, p := fixture(t, root)
@@ -470,21 +466,11 @@ func TestGoalWithSRT(t *testing.T) {
 	put(t, filepath.Join(g.Repo, "pixel.png"), picture.String())
 	git(t, g.Repo, "add", "pixel.png")
 	git(t, g.Repo, "commit", "-m", "image fixture")
-	o.WorkRoot = ""
+
 	o.StartWorker = nil
 	var progress bytes.Buffer
 	o.Progress = &progress
-	o.WorkerExe = filepath.Join(root, "theora-worker.exe")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", o.WorkerExe, "./cmd/theora-worker")
-	build.Dir = project
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build worker: %v: %s", err, out)
-	}
-	secrets := filepath.Join(o.Home, "secrets")
-	if err := os.MkdirAll(secrets, 0700); err != nil {
-		t.Fatal(err)
-	}
-	put(t, filepath.Join(secrets, "sentinel"), "test fixture")
+	o.WorkerExe = prepareSRTHome(t, project, o.Home)
 	g.Checks = []string{"git init && git add result.txt && git -c user.name=Fixture -c user.email=test@localhost commit -m fixture && git status --short", "if not exist result.txt exit /b 1", "echo checked>check-output", `echo %GOCACHE:\=/%`}
 	p.turns = []codex.Response{
 		reply(write("result.txt", "from worker"), report("done", "implemented")),
@@ -497,8 +483,9 @@ func TestGoalWithSRT(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run: %+v, %v\n%s", res, err, progress.String())
 	}
-	dir := checkWorkspaceRemoved(t, progress.String(), filepath.VolumeName(g.Repo)+`\`)
+	dir := checkWorkspaceRemoved(t, progress.String(), o.Home)
 	t.Logf("removed workspace %s", dir)
+	checkHomeDACL(t, o.Home)
 	checkReviewImage(t, p.requests[2], picture.Bytes())
 	output := messages(p.requests[2])
 	if !strings.Contains(messages(p.requests[1]), filepath.ToSlash(filepath.Join(dir, "cache", "go-build"))) || !strings.Contains(messages(p.requests[1]), "+checked") ||
@@ -507,6 +494,20 @@ func TestGoalWithSRT(t *testing.T) {
 		git(t, g.Repo, "show", res.Branch+":check-output") != "checked" {
 		t.Fatal("missing cache, reviewer shell output, or worker result")
 	}
+	t.Run("inherited home", func(t *testing.T) {
+		inherited := testdir.New(t)
+		for _, name := range []string{"config", "data", "projects"} {
+			if err := os.Mkdir(filepath.Join(inherited, name), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		o.Home = inherited
+		before := len(p.requests)
+		_, err := goalloop.Run(t.Context(), g, o)
+		if err == nil || !strings.Contains(err.Error(), filepath.Join(inherited, "config")) || len(p.requests) != before {
+			t.Fatalf("inherited home: %v, %d new provider requests", err, len(p.requests)-before)
+		}
+	})
 }
 
 func checkTranscripts(t *testing.T, dir string, requests []codex.Request) {
@@ -525,4 +526,56 @@ func checkTranscripts(t *testing.T, dir string, requests []codex.Request) {
 			t.Fatalf("missing recall in %s: %v", path, err)
 		}
 	}
+}
+
+func checkHomeDACL(t *testing.T, home string) {
+	t.Helper()
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")(A;OICI;FA;;;SY)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"config", "data", "projects"} {
+		sd, err := windows.GetNamedSecurityInfo(filepath.Join(home, name), windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sd.String() != want.String() {
+			t.Errorf("%s DACL = %s, want %s", name, sd, want)
+		}
+	}
+}
+
+func prepareSRTHome(t *testing.T, project, home string) string {
+	t.Helper()
+	bin := filepath.Join(home, "bin")
+	if err := os.Mkdir(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(bin, "theora-worker.exe")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./cmd/theora-worker")
+	build.Dir = project
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build worker: %v: %s", err, out)
+	}
+	profileHome := filepath.Join(os.Getenv("USERPROFILE"), ".theora")
+	if err := fileio.EnsurePrivateDirectory(profileHome); err != nil {
+		t.Fatal(err)
+	}
+	secrets := filepath.Join(profileHome, "secrets")
+	if err := os.MkdirAll(secrets, 0700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(secrets, "sentinel"), "test fixture")
+	db, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return exe
 }

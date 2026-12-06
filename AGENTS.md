@@ -41,7 +41,8 @@ go test -count=1 ./...
 
 ## 보호
 
-- 사용자의 `~/.theora`(설정, secrets, DB)와 provider 인증 파일은 읽기만 한다. 고치거나 지우지 않는다.
+- 사용자의 실제 Theora 홈 `I:\project\igor-theora\.theora\`, `~/.theora`(secrets 포함), provider 인증 파일은 읽기만 한다. 고치거나 지우지 않는다.
+- 테스트에서는 `THEORA_HOME`이나 `Options.Home`에 저장소 `.theora\` 아래의 임시 폴더를 주고, secrets를 쓰는 테스트는 사용자 프로필도 그 아래에 격리한다.
 - provider 자격 증명을 샌드박스 안에 넣지 않는다.
 - push하지 않는다.
 - 임시 빌드·실험 자료는 저장소의 `.theora/` 아래에 둔다(git이 무시한다).

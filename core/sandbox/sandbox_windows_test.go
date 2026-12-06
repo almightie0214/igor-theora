@@ -78,6 +78,9 @@ func TestSRT(t *testing.T) {
 		}
 		t.Log(err)
 	})
+	t.Run("private", func(t *testing.T) {
+		checkPrivatePaths(t, base, exe, work, policy, env)
+	})
 	t.Run("worker-death", func(t *testing.T) {
 		w := start(t)
 		defer w.Close()
@@ -301,6 +304,7 @@ func srtFixture(t *testing.T) (repo, base, work, secret, exe string, env sandbox
 	if out, err := exec.Command("icacls", filepath.Dir(work), "/deny", `srt-sandbox:(RD)`).CombinedOutput(); err != nil {
 		t.Fatalf("workspace ACL: %v: %s", err, out)
 	}
+	t.Setenv("USERPROFILE", filepath.Join(base, "profile"))
 	t.Setenv("TEMP", base)
 	t.Setenv("TMP", base)
 	exe = filepath.Join(base, "worker "+rand.Text()+".exe")
@@ -322,4 +326,27 @@ func srtFixture(t *testing.T) (repo, base, work, secret, exe string, env sandbox
 		}
 	}
 	return
+}
+
+func checkPrivatePaths(t *testing.T, base, exe, work string, policy sandbox.Policy, env sandbox.Env) {
+	t.Helper()
+	for _, name := range []string{"config", "data", "projects", "missing"} {
+		path := filepath.Join(base, name)
+		if name != "missing" {
+			if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p := policy
+		p.Private = []string{path}
+		w, err := sandbox.Start(t.Context(), exe, work, p, env)
+		if w != nil {
+			w.Close()
+			t.Fatal("worker accepted", path)
+		}
+		if err == nil || !strings.Contains(err.Error(), path) {
+			t.Fatal(path, err)
+		}
+		t.Log(err)
+	}
 }

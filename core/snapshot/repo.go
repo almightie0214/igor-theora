@@ -1,6 +1,6 @@
 // Package snapshot records an implementer's files in a separate, harness-owned
 // bare Git repository. The caller must quiesce the work directory during
-// Snapshot and Restore, and serialize writers to the same repository.
+// Snapshot and Restore, and serialize writers to the same ref.
 package snapshot
 
 import (
@@ -19,17 +19,15 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
-const ref = "refs/heads/snapshots"
-
 type Repo struct {
-	work, dir, git string
-	env            []string
-	excludes       map[string]bool
+	work, dir, git, ref string
+	env                 []string
+	excludes            map[string]bool
 }
 
 // Open creates or reopens a private store. Exclusions name files or subtrees
 // relative to the work directory. A .git entry is protected at every depth.
-func Open(ctx context.Context, workDir, gitDir string, excludes []string) (*Repo, error) {
+func Open(ctx context.Context, workDir, gitDir, ref string, excludes []string) (*Repo, error) {
 	r, err := resolveRepo(workDir, gitDir)
 	if err != nil {
 		return nil, err
@@ -45,7 +43,14 @@ func Open(ctx context.Context, workDir, gitDir string, excludes []string) (*Repo
 	if err != nil {
 		return nil, err
 	}
+	r.ref = ref
+	if !strings.HasPrefix(ref, "refs/") {
+		return nil, fmt.Errorf("expected a full Git ref: %q", ref)
+	}
 	if err := r.initStore(ctx); err != nil {
+		return nil, err
+	}
+	if _, err := r.output(ctx, "check-ref-format", ref); err != nil {
 		return nil, err
 	}
 	return r, nil
@@ -81,22 +86,61 @@ func resolveRepo(workDir, gitDir string) (*Repo, error) {
 }
 
 func (r *Repo) initStore(ctx context.Context) error {
-	dir := r.dir
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
+	marker := filepath.Join(r.dir, "snapshot-empty-config")
+	info, err := os.Lstat(marker)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := r.publishStore(ctx); err != nil {
+			return err
+		}
+		info, err = os.Lstat(marker)
 	}
-	config := filepath.Join(dir, "snapshot-empty-config")
-	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
-	if len(entries) == 0 {
-		if err := os.WriteFile(config, nil, 0600); err != nil {
+	if !info.Mode().IsRegular() || info.Size() != 0 {
+		return errors.New("invalid snapshot store configuration")
+	}
+	r.setEnv()
+	return nil
+}
+
+func (r *Repo) publishStore(ctx context.Context) (err error) {
+	parent := filepath.Dir(r.dir)
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(parent, ".snapshot-")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
+	staged := *r
+	staged.dir = tmp
+	staged.setEnv()
+	if err := os.WriteFile(filepath.Join(tmp, "snapshot-empty-config"), nil, 0600); err != nil {
+		return err
+	}
+	if _, err := staged.output(ctx, "init", "--bare", "--template=", "--object-format=sha1", "--initial-branch=main"); err != nil {
+		return err
+	}
+	// Windows cannot replace even an empty directory with a directory rename.
+	if entries, err := os.ReadDir(r.dir); err == nil && len(entries) == 0 {
+		// Remove only an empty directory. If another publisher won,
+		// the rename below finds its nonempty store and validates it.
+		_ = os.Remove(r.dir)
+	}
+	if err := os.Rename(tmp, r.dir); err != nil {
+		// Another initializer may already have published its complete store.
+		if _, existing := os.Lstat(filepath.Join(r.dir, "snapshot-empty-config")); existing != nil {
 			return err
 		}
-	} else if info, err := os.Lstat(config); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
-		return errors.New("Git directory is not a harness snapshot store")
 	}
+	return nil
+}
+
+func (r *Repo) setEnv() {
+	dir := r.dir
+	config := filepath.Join(dir, "snapshot-empty-config")
 	// Allowlist the host environment. In particular no inherited GIT_* setting
 	// (including command-line config, alternates, templates or tracing) survives.
 	for _, key := range []string{"PATH", "SystemRoot", "WINDIR"} {
@@ -108,15 +152,6 @@ func (r *Repo) initStore(ctx context.Context) error {
 		"GIT_CONFIG_GLOBAL="+config, "GIT_ATTR_NOSYSTEM=1", "LC_ALL=C",
 		"GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904", // empty SHA-1 tree
 		"HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+dir)
-	if _, err := os.Stat(filepath.Join(dir, "HEAD")); errors.Is(err, os.ErrNotExist) {
-		_, err = r.output(ctx, "init", "--bare", "--template=", "--object-format=sha1", "--initial-branch=snapshots")
-		if err != nil {
-			return err
-		}
-	} else if err != nil {
-		return err
-	}
-	return nil
 }
 
 // Resolve the existing prefix before creating anything below it.

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/snapshot"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 func put(t *testing.T, dir, name, data string) {
@@ -44,7 +45,7 @@ func absent(t *testing.T, path string) {
 
 func open(t *testing.T, work, store string, excludes ...string) *snapshot.Repo {
 	t.Helper()
-	r, err := snapshot.Open(t.Context(), work, store, excludes)
+	r, err := snapshot.Open(t.Context(), work, store, "refs/test/snapshots", excludes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func restore(t *testing.T, r *snapshot.Repo, id string) {
 }
 
 func TestSnapshotDiffRestore(t *testing.T) {
-	work, store := t.TempDir(), t.TempDir()
+	work, store := testdir.New(t), testdir.New(t)
 	excludes := []string{"node_modules", "build/target"}
 	r := open(t, work, store, excludes...)
 	empty := take(t, r)
@@ -159,7 +160,7 @@ func checkEditedDiff(t *testing.T, r *snapshot.Repo, first, second string) {
 }
 
 func TestConfigurationAndRawBytes(t *testing.T) {
-	work, store, home := t.TempDir(), t.TempDir(), t.TempDir()
+	work, store, home := testdir.New(t), testdir.New(t), testdir.New(t)
 	marker := filepath.Join(home, "command-ran")
 	shellMarker := "'" + strings.ReplaceAll(filepath.ToSlash(marker), "'", "'\\''") + "'"
 	filter := "echo filter >> " + shellMarker + "; cat"
@@ -216,8 +217,8 @@ func TestConfigurationAndRawBytes(t *testing.T) {
 }
 
 func TestRestoreConflictsAndFileTypes(t *testing.T) {
-	work := t.TempDir()
-	r := open(t, work, t.TempDir())
+	work := testdir.New(t)
+	r := open(t, work, testdir.New(t))
 	put(t, work, "leaf", "file")
 	put(t, work, "other/child", "child")
 	first := take(t, r)
@@ -251,8 +252,8 @@ func TestRestoreConflictsAndFileTypes(t *testing.T) {
 }
 
 func TestLinksAndPermissions(t *testing.T) {
-	work := t.TempDir()
-	r := open(t, work, t.TempDir())
+	work := testdir.New(t)
+	r := open(t, work, testdir.New(t))
 	put(t, work, ".git/private", "private")
 	put(t, work, "file", "original")
 	id := take(t, r)
@@ -303,8 +304,8 @@ func TestLinksAndPermissions(t *testing.T) {
 }
 
 func TestSameSizeAndTimestamp(t *testing.T) {
-	work := t.TempDir()
-	r := open(t, work, t.TempDir())
+	work := testdir.New(t)
+	r := open(t, work, testdir.New(t))
 	var previous string
 	for _, data := range []string{"aaa", "bbb"} {
 		put(t, work, "file", data)
@@ -321,9 +322,9 @@ func TestSameSizeAndTimestamp(t *testing.T) {
 }
 
 func TestRejectOverlappingStore(t *testing.T) {
-	work := t.TempDir()
+	work := testdir.New(t)
 	nested := filepath.Join(work, "new", "store")
-	if _, err := snapshot.Open(t.Context(), work, nested, nil); err == nil {
+	if _, err := snapshot.Open(t.Context(), work, nested, "refs/test/snapshots", nil); err == nil {
 		t.Fatal("accepted in-tree store")
 	}
 	absent(t, filepath.Join(work, "new"))

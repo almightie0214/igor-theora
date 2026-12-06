@@ -14,6 +14,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/provider"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 func TestSessionAccountPin(t *testing.T) {
@@ -50,14 +51,14 @@ func TestSessionAccountPin(t *testing.T) {
 
 func captureRole(t *testing.T, name, model string, oauth bool, capture func(*http.Request, []byte)) *provider.Role {
 	t.Helper()
-	home := t.TempDir()
+	home := testdir.Home(t)
 	list := fmt.Sprintf(`[{"provider":%q,"model":%q,"effort":"high"}]`, name, model)
 	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, list, list))
 	auth := fmt.Sprintf(`{"provider":%q,"api_key":"fixture"}`, name)
 	if oauth {
 		auth = fmt.Sprintf(`{"provider":%q,"access_token":"fixture","refresh_token":"unused","expires_at":%q,"account_id":"test"}`, name, time.Now().Add(time.Hour).Format(time.RFC3339))
 	}
-	put(t, home, "secrets/"+name+"-auth.json", auth)
+	put(t, profileHome(), "secrets/"+name+"-auth.json", auth)
 	db := openStore(t, home)
 	if err := db.SaveModels(t.Context(), name, map[string]int{model: 1000}, time.Now()); err != nil {
 		t.Fatal(err)

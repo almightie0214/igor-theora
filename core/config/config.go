@@ -7,27 +7,33 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 func HomeDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("locate Theora home: %w", err)
+	if home, ok := os.LookupEnv("THEORA_HOME"); ok {
+		if !filepath.IsAbs(home) {
+			return "", fmt.Errorf("THEORA_HOME must be absolute: %q", home)
+		}
+		return filepath.Clean(home), nil
 	}
-	return filepath.Join(home, ".theora"), nil
-}
-
-func SecretsIn(home string) string {
-	return filepath.Join(home, "secrets")
+	exe, err := os.Executable()
+	if err == nil && strings.EqualFold(filepath.Base(filepath.Dir(exe)), "bin") {
+		return filepath.Dir(filepath.Dir(exe)), nil
+	}
+	return "", errors.New("set THEORA_HOME or place the executable in <home>\\bin\\")
 }
 
 func SecretsDir() (string, error) {
-	home, err := HomeDir()
+	profile, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return SecretsIn(home), nil
+	if !filepath.IsAbs(profile) {
+		return "", fmt.Errorf("user profile must be absolute: %q", profile)
+	}
+	return filepath.Join(profile, ".theora", "secrets"), nil
 }
 
 const DefaultCompact = 80

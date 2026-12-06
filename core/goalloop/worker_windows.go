@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/implement"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
@@ -21,7 +22,12 @@ func (r *run) startWorker(ctx context.Context, cache string, policy sandbox.Poli
 		return nil, err
 	}
 	policy.AllowWrite = append(policy.AllowWrite, state)
-	policy.DenyRead = []string{filepath.Join(r.opts.Home, "secrets")}
+	secrets, err := config.SecretsDir()
+	if err != nil {
+		return nil, err
+	}
+	policy.DenyRead = append(policy.DenyRead, secrets)
+	policy.Private = r.private
 	return r.opts.StartWorker(ctx, r.opts.WorkerExe, r.work, policy, sandbox.Env{State: state, Cache: cache})
 }
 

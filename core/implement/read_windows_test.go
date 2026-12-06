@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/implement"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 type imageWorker struct {
@@ -38,7 +39,7 @@ func TestReadImage(t *testing.T) {
 				w.data = append(w.data, make([]byte, 5<<20)...)
 			}
 			p := &provider{replies: []codex.Response{reply(call("r", "read", `{"path":"`+tc.name+`"}`)), reply(report("done"))}}
-			res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"), Provider: p, Executor: w})
+			res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(testdir.New(t), "transcript.jsonl"), Provider: p, Executor: w})
 			if err != nil || res.Reason != implement.Reported {
 				t.Fatal(res, err)
 			}

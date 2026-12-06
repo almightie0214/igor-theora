@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -123,9 +124,11 @@ func (inv *inventory) scanFile(path, name string, d fs.DirEntry, restoring bool,
 // Snapshot records regular files, executable bits and symlink targets. Empty
 // directories have no Git representation. Identical consecutive trees share an ID.
 func (r *Repo) Snapshot(ctx context.Context) (string, error) {
-	out, err := r.output(ctx, "for-each-ref", "--format=%(objectname)", ref)
+	out, err := r.output(ctx, "rev-parse", "--verify", "--quiet", r.ref)
 	if err != nil {
-		return "", err
+		if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
+			return "", err
+		}
 	}
 	parent := strings.TrimSpace(string(out))
 	var previous map[string]entry
@@ -168,7 +171,7 @@ func (r *Repo) Snapshot(ctx context.Context) (string, error) {
 var quotePath = strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n", "\r", "\\r", "\t", "\\t")
 
 func (r *Repo) writeCommit(w *bufio.Writer, parent string, previous, files map[string]entry) error {
-	fmt.Fprintf(w, "commit %s\nmark :1\ncommitter Theora <snapshot@localhost> %d +0000\ndata 8\nsnapshot\n", ref, time.Now().Unix())
+	fmt.Fprintf(w, "commit %s\nmark :1\ncommitter Theora <snapshot@localhost> %d +0000\ndata 8\nsnapshot\n", r.ref, time.Now().Unix())
 	if parent != "" {
 		fmt.Fprintf(w, "from %s\n", parent)
 	}

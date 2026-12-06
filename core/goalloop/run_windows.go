@@ -67,12 +67,12 @@ func (g Goal) validate() error {
 }
 
 type Options struct {
-	Home, WorkerExe, WorkRoot string
-	Implementer, Reviewer     implement.Provider
-	Progress                  io.Writer
-	Stall                     time.Duration
-	Compact                   int
-	StartWorker               func(context.Context, string, string, sandbox.Policy, sandbox.Env) (Worker, error)
+	Home, WorkerExe       string
+	Implementer, Reviewer implement.Provider
+	Progress              io.Writer
+	Stall                 time.Duration
+	Compact               int
+	StartWorker           func(context.Context, string, string, sandbox.Policy, sandbox.Env) (Worker, error)
 }
 
 type Result struct {
@@ -86,18 +86,19 @@ type Result struct {
 }
 
 type run struct {
-	goal                  Goal
-	opts                  Options
-	dir, work, cache      string
-	git                   localGit
-	store                 *snapshot.Repo
-	localFiles            []string
-	parent, base, current string
-	agents, claude        string
-	sessionNumber         int
-	wheel                 int
-	events                *json.Encoder
-	logErr                error
+	goal                           Goal
+	opts                           Options
+	dir, work, cache, project, ref string
+	private                        []string
+	git                            localGit
+	store                          *snapshot.Repo
+	localFiles                     []string
+	parent, base, current          string
+	agents, claude                 string
+	sessionNumber                  int
+	wheel                          int
+	events                         *json.Encoder
+	logErr                         error
 }
 
 func jsonFile(path string, v any) error {
@@ -173,19 +174,35 @@ func newRun(goal Goal, opts Options) (*run, error) {
 			return sandbox.Start(ctx, exe, dir, p, env)
 		}
 	}
-	runs := filepath.Join(opts.Home, "runs")
-	if err := os.MkdirAll(runs, 0700); err != nil {
+	private := []string{filepath.Join(opts.Home, "config"), filepath.Join(opts.Home, "data"), filepath.Join(opts.Home, "projects")}
+	for _, dir := range private {
+		if err := fileio.EnsurePrivateDirectory(dir); err != nil {
+			return nil, err
+		}
+	}
+	key, err := ProjectKey(repo)
+	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(runs, goal.ID+"-"+time.Now().UTC().Format("20060102T150405.000000000Z"))
+	project, err := projectDir(opts.Home, key)
+	if err != nil {
+		return nil, err
+	}
+	runs := filepath.Join(project, "runs")
+	stamp := time.Now().UTC().Format("20060102T150405.000000000Z")
+	dir := filepath.Join(runs, goal.ID+"-"+stamp)
 	if err := os.Mkdir(dir, 0700); err != nil {
 		return nil, err
 	}
-	workspace, err := workspaceDir(repo, opts.WorkRoot)
+	workspace, err := workspaceDir(opts.Home)
 	if err != nil {
 		return nil, errors.Join(err, os.Remove(dir))
 	}
-	return &run{goal: goal, opts: opts, dir: dir, work: filepath.Join(workspace, "work"), cache: filepath.Join(workspace, "cache")}, nil
+	return &run{
+		goal: goal, opts: opts, private: private, project: project,
+		ref: "refs/theora/" + goal.ID + "/" + stamp + "/snapshots",
+		dir: dir, work: filepath.Join(workspace, "work"), cache: filepath.Join(workspace, "cache"),
+	}, nil
 }
 
 func (r *run) runWheels(ctx context.Context, result Result) (Result, error) {

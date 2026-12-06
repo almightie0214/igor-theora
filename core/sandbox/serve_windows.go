@@ -74,7 +74,10 @@ func initialize(req request) (map[string]string, error) {
 	if req.Op != "init" {
 		return nil, errors.New("worker requires init")
 	}
-	if err := checkSecrets(req.Secrets); err != nil {
+	if err := checkUnreadable(req.Secrets, true); err != nil {
+		return nil, err
+	}
+	if err := checkUnreadable(req.Private, false); err != nil {
 		return nil, err
 	}
 	if err := os.Chdir(req.Dir); err != nil {
@@ -83,7 +86,7 @@ func initialize(req request) (map[string]string, error) {
 	return req.Folders.prepare(req.Dir)
 }
 
-func checkSecrets(paths []string) error {
+func checkUnreadable(paths []string, optional bool) error {
 	for _, path := range paths {
 		p, err := windows.UTF16PtrFromString(path)
 		if err != nil {
@@ -98,8 +101,8 @@ func checkSecrets(paths []string) error {
 			windows.CloseHandle(f)
 			return fmt.Errorf("sandbox can read protected path %s", path)
 		}
-		if !errors.Is(err, os.ErrPermission) && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("cannot verify protected path %q: %w", path, err)
+		if !errors.Is(err, windows.ERROR_ACCESS_DENIED) && !(optional && errors.Is(err, os.ErrNotExist)) {
+			return fmt.Errorf("cannot verify protected path %s: %w", path, err)
 		}
 	}
 	return nil

@@ -109,7 +109,7 @@ func (r *run) prepare(ctx context.Context) error {
 		return err
 	}
 	defer root.Close()
-	r.store, err = snapshot.Open(ctx, r.work, r.storeDir(), r.goal.Exclude)
+	r.store, err = snapshot.Open(ctx, r.work, r.storeDir(), r.ref, r.goal.Exclude)
 	if err != nil {
 		return err
 	}
@@ -128,13 +128,13 @@ func (r *run) prepare(ctx context.Context) error {
 	return err
 }
 
-func (r *run) storeDir() string  { return filepath.Join(r.dir, "snapshots.git") }
+func (r *run) storeDir() string  { return filepath.Join(r.project, "internal.git") }
 func (r *run) exportDir() string { return filepath.Join(r.dir, "export") }
 
 func (r *run) export(ctx context.Context) (string, error) {
 	dir := r.exportDir()
 	g := r.git
-	repo, err := snapshot.Open(ctx, dir, r.storeDir(), slices.Concat(r.goal.Exclude, r.localFiles))
+	repo, err := snapshot.Open(ctx, dir, r.storeDir(), r.ref, slices.Concat(r.goal.Exclude, r.localFiles))
 	if err != nil {
 		return "", err
 	}
