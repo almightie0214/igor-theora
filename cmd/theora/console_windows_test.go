@@ -137,9 +137,6 @@ func TestConsoleBoundaries(t *testing.T) {
 	if err := cli.Command(t.Context(), []string{"console", "--addr", "0.0.0.0:0"}, nil, io.Discard); err == nil {
 		t.Fatal("wildcard listener accepted")
 	}
-	if body := c.check("GET", "/", "", "", nil, 503); body != "웹 빌드 없음: npm --prefix web run build\n" {
-		t.Fatal(body)
-	}
 	c.check("GET", "/task/t", "", "attacker.invalid", nil, 403)
 	c.check("GET", "/sw.js", "", "node.ts.net", map[string]string{"Tailscale-Funnel-Request": ""}, 403)
 	c.check("GET", "/api/missing", "", "", nil, 404)
@@ -223,10 +220,17 @@ func TestConsoleEventStreams(t *testing.T) {
 	if f.ID != 2 || f.Kind != "tick" {
 		t.Fatal(f)
 	}
+	if f = readFrame(t, r); f != (frame{ID: 2, Kind: "ready", Data: "1"}) {
+		t.Fatal(f)
+	}
 	other := c.request("GET", "/api/events", "", "", nil)
 	defer other.Body.Close()
+	tip := bufio.NewReader(other.Body)
+	if f = readFrame(t, tip); f != (frame{ID: 2, Kind: "ready", Data: "0"}) {
+		t.Fatal(f)
+	}
 	emit()
-	second := readFrame(t, bufio.NewReader(other.Body))
+	second := readFrame(t, tip)
 	if next := readFrame(t, r); next != second || next.ID != 3 {
 		t.Fatal(next, second)
 	}
@@ -240,6 +244,9 @@ func TestConsoleEventStreams(t *testing.T) {
 	reader := bufio.NewReader(reset.Body)
 	f = readFrame(t, reader)
 	if f.Kind != "reset" || f.ID != 502 || f.Data != "502" {
+		t.Fatal(f)
+	}
+	if f = readFrame(t, reader); f != (frame{ID: 502, Kind: "ready", Data: "0"}) {
 		t.Fatal(f)
 	}
 	emit()
@@ -274,6 +281,9 @@ func TestConsoleTaskFacts(t *testing.T) {
 		if !json.Valid([]byte(body)) {
 			t.Fatal(body)
 		}
+	}
+	if body := c.check("GET", "/api/tasks", "", "", nil, 200); !strings.Contains(body, `"stop_reason":"첫 줄\n둘째 줄"`) {
+		t.Fatal(body)
 	}
 	body := c.check("GET", "/api/tasks/t", "", "", nil, 200)
 	for _, want := range []string{`"title":"제목"`, `"kind":"stop"`, `"reason":"첫 줄\n둘째 줄"`, `"name":"wait"`, "실패 원문", `"context_usage":null`} {

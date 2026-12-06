@@ -24,6 +24,7 @@ type TaskSummary struct {
 	Started   *string `json:"started_at"`
 	Ended     *string `json:"ended_at"`
 	LastEvent *string `json:"last_event_at"`
+	Stop      *string `json:"stop_reason"`
 }
 
 func summaries(db queryer, id, project string) ([]TaskSummary, error) {
@@ -35,9 +36,10 @@ func summaries(db queryer, id, project string) ([]TaskSummary, error) {
  (SELECT nullif(choice,'reset') FROM decisions WHERE task_id=t.id AND kind='intervention' ORDER BY rowid DESC LIMIT 1),
  (SELECT started_at FROM rounds WHERE task_id=t.id ORDER BY number LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary=t.end_reason ORDER BY id DESC LIMIT 1),
- (SELECT recorded_at FROM events WHERE task_id=t.id ORDER BY sequence DESC LIMIT 1)
+ (SELECT recorded_at FROM events WHERE task_id=t.id ORDER BY sequence DESC LIMIT 1),
+ (SELECT reason FROM decisions WHERE task_id=t.id AND kind='stop' AND t.status='stopped' ORDER BY rowid DESC LIMIT 1)
  FROM tasks t WHERE (?1='' OR id=?1) AND (?2='' OR repo=?2) ORDER BY id`, func(r *sql.Rows, t *TaskSummary) error {
-		err := r.Scan(&t.ID, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Tokens, &t.Unseen, &t.Title, &t.Stage, &t.Started, &t.Ended, &t.LastEvent)
+		err := r.Scan(&t.ID, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Tokens, &t.Unseen, &t.Title, &t.Stage, &t.Started, &t.Ended, &t.LastEvent, &t.Stop)
 		t.Title, _, _ = strings.Cut(t.Title, "\n")
 		t.Title = strings.TrimSuffix(t.Title, "\r")
 		return err

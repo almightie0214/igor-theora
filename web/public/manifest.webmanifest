@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "Theora",
+  "short_name": "Theora",
+  "lang": "ko",
+  "start_url": "/inbox",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f9f9f8",
+  "theme_color": "#f9f9f8",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

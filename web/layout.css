@@ -1,0 +1,74 @@
+* { box-sizing: border-box }
+html, body, #root { margin: 0; height: 100%; overflow: hidden }
+body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
+.frame {
+  height: 100dvh;
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--sw) minmax(0, 1fr) var(--pw);
+  overflow: hidden;
+  transition: grid-template-columns var(--t-slow) ease-out;
+}
+.frame.closed { grid-template-columns: var(--sw) minmax(0, 1fr) 0px }
+.frame.dragging { transition: none; cursor: col-resize; user-select: none }
+.side-wrap { grid-column: 1; grid-row: 1; min-height: 0; overflow: hidden }
+.side { width: 288px; max-width: 100%; height: 100% }
+.side-hidden .side-wrap { visibility: hidden }
+.frame > .main { grid-column: 2; grid-row: 1 }
+.frame > .panel { grid-column: 3; grid-row: 1 }
+.closed .panel { visibility: hidden; transition: visibility 0s var(--t-slow) }
+.overlay-side .side-wrap {
+  position: absolute; inset: 0 auto 0 0; width: min(288px, 90vw); z-index: 8;
+  transition: transform var(--t-slow) ease-out;
+}
+.overlay-side.side-hidden .side-wrap { transform: translateX(-100%) }
+.drawer-shade { position: absolute; inset: 0; z-index: 7; background: color-mix(in oklab, var(--recess) 60%, transparent) }
+.frame.side-hidden .inbox-sidebar-open { display: inline-flex }
+.task-scroll { overflow: auto; min-height: 0; flex: 1 }
+.group-name { padding-top: 2px }
+.sfoot { position: relative }
+.sfoot .status { cursor: default }
+.sfoot .status:hover { background: transparent }
+.theme-menu { bottom: 100%; right: 0; background: var(--raised) }
+.proj .pick { min-width: 0; justify-content: flex-start }
+.pick select {
+  appearance: none; color: inherit; background: transparent; font: inherit;
+  border: none; min-width: 0; max-width: calc(100% - 22px); cursor: pointer;
+}
+.pick option { background: var(--raised); color: var(--ink) }
+.head .crumb { overflow: hidden; max-width: 35%; text-overflow: ellipsis }
+.panel-load { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.grip { touch-action: none }
+.grab { display: none }
+.frame .ib { width: 28px; height: 28px; min-width: 28px; padding: 0; border: 0; border-radius: 6px; box-shadow: none; background: transparent; color: var(--soft) }
+.frame .ib:hover { color: var(--ink); background: var(--hover) }
+:where(.frame, [role=dialog]) :focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px }
+@media (max-width: 759.98px) {
+  .frame, .frame.closed { grid-template-columns: 0 minmax(0, 1fr) 0 }
+  .frame { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+  .side { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)) }
+  .head { height: 48px; padding: 0 4px; gap: 4px }
+  .head .crumb { display: none }
+  .panel {
+    position: fixed; inset: env(safe-area-inset-top) 0 0; z-index: 4; border: none;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    border-radius: 16px 16px 0 0; box-shadow: 0 -8px 24px rgba(0,0,0,.2);
+    transition: transform var(--t-slow) ease-out, visibility var(--t-slow);
+    animation: sheet-enter var(--t-slow) ease-out;
+  }
+  .closed .panel { transform: translateY(100%); transition: transform var(--t-slow) ease-out, visibility 0s var(--t-slow) }
+  .grab { display: block }
+  .panel .phead { height: 52px; padding: 0 4px 0 6px }
+  .panel .ptabs { height: 48px; padding-inline: 4px }
+  .panel .pbody { padding: 10px 10px calc(16px + env(safe-area-inset-bottom)) }
+  .empty { padding: 0 16px 48px }
+  @keyframes sheet-enter { from { transform: translateY(100%) } }
+}
+@media (pointer: coarse), (max-width: 759.98px) {
+  .frame .ib, .frame :is(.srow,.tpick,.btn,.ptab,.fchip,.proj,.pick,.pick select,.menu button,summary) { min-height: 44px }
+  .frame .ib, .frame .ptab { min-width: 44px }
+  .frame .proj, .frame .head, .frame .ptabs, .frame .phead { height: auto; min-height: 48px }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }
+}

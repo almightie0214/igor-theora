@@ -33,16 +33,19 @@ func (a *consoleAPI) events(w http.ResponseWriter, r *http.Request) {
 	controller := http.NewResponseController(w)
 	ping := time.NewTicker(30 * time.Second)
 	defer ping.Stop()
-	for {
-		after, err = a.sendEvents(w, after)
-		if err != nil || controller.Flush() != nil {
+	// ready ends the replay. It carries the cursor even when nothing was missed, and how many events were replayed.
+	after, replayed, err := a.sendEvents(w, after)
+	if err != nil {
+		return
+	}
+	if _, err := fmt.Fprintf(w, "id: %d\nevent: ready\ndata: %d\n\n", after, replayed); err != nil {
+		return
+	}
+	for controller.Flush() == nil && waitForChange(r.Context(), changed, ping.C, w, controller) {
+		if changed, err = a.subscription(); err != nil {
 			return
 		}
-		if !waitForChange(r.Context(), changed, ping.C, w, controller) {
-			return
-		}
-		changed, err = a.subscription()
-		if err != nil {
+		if after, _, err = a.sendEvents(w, after); err != nil {
 			return
 		}
 	}
@@ -61,29 +64,29 @@ func waitForChange(ctx context.Context, changed <-chan struct{}, ping <-chan tim
 		}
 	}
 }
-func (a *consoleAPI) sendEvents(w http.ResponseWriter, after int64) (int64, error) {
+func (a *consoleAPI) sendEvents(w http.ResponseWriter, after int64) (int64, int, error) {
 	const batch = 500
 	events, err := a.db.Events(after, batch+1)
 	if err != nil {
-		return after, err
+		return after, 0, err
 	}
 	if len(events) > batch {
 		last, err := a.db.LastEventID()
 		if err != nil {
-			return after, err
+			return after, 0, err
 		}
 		_, err = fmt.Fprintf(w, "id: %d\nevent: reset\ndata: %d\n\n", last, last)
-		return last, err
+		return last, 0, err
 	}
 	for _, e := range events {
 		data, err := json.Marshal(e)
 		if err != nil {
-			return after, err
+			return after, 0, err
 		}
 		if _, err = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", e.ID, e.Kind, data); err != nil {
-			return after, err
+			return after, 0, err
 		}
 		after = e.ID
 	}
-	return after, nil
+	return after, len(events), nil
 }

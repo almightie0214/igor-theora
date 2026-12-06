@@ -7,3 +7,6 @@
 /core/codegraph/dist/*
 !/core/codegraph/dist/.keep
 /node_modules/
+/web/node_modules/
+/web/.vite/
+/web/.vite-temp/
