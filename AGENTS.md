@@ -6,7 +6,7 @@
 
 - 모듈 사이의 약속: [docs/재설계-코어-인터페이스.md](docs/재설계-코어-인터페이스.md)
 - 옛 기능이 어디로 가는지: [docs/재설계-기능-목록.md](docs/재설계-기능-목록.md)
-- `docs/core/`, `docs/wiki/`, `docs/code-structure-policy.md`는 옛 구조를 설명한다. 따르지 않는다. 구조 수치의 정본은 `internal/structurecheck`다.
+- 구조 수치의 정본은 `internal/structurecheck`다.
 
 ## 검사
 
