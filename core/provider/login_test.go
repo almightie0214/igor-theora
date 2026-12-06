@@ -74,7 +74,7 @@ func TestAPIProviders(t *testing.T) {
 				}
 				return reply(200, tc.stream)
 			})
-			roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send})
+			roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, openStore(t, home))
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -1,0 +1,107 @@
+// Package store keeps Theora's state in the home database.
+package store
+
+import (
+	"database/sql"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/provider"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+)
+
+//go:embed schema.sql
+var schema string
+
+type Store struct{ db *sql.DB }
+
+func Open(home string) (*Store, error) {
+	dir, err := filepath.Abs(filepath.Join(home, "data"))
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	path := filepath.ToSlash(filepath.Join(dir, "theora.sqlite3"))
+	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(path, "/"), RawQuery: "_busy_timeout=5000&_foreign_keys=on"}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if err = enableWAL(db); err == nil {
+		_, err = db.Exec(schema)
+	}
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	return &Store{db: db}, nil
+}
+
+func enableWAL(db *sql.DB) error {
+	// Concurrent first opens can return BUSY before SQLite invokes its busy handler.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var mode string
+		err := db.QueryRow("PRAGMA journal_mode=WAL").Scan(&mode)
+		if err == nil && mode != "wal" {
+			return fmt.Errorf("SQLite journal mode %q, expected WAL", mode)
+		}
+		locked, ok := errors.AsType[*sqlite.Error](err)
+		if !ok || locked.Code()&0xff != sqlite3.SQLITE_BUSY || !time.Now().Before(deadline) {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) Load(providerID, account string) (codex.Quota, provider.State, bool) {
+	var quota, state string
+	err := s.db.QueryRow("SELECT quota, state FROM accounts WHERE provider = ? AND account = ?", providerID, account).Scan(&quota, &state)
+	var q codex.Quota
+	var st provider.State
+	if err != nil || json.Unmarshal([]byte(quota), &q) != nil || json.Unmarshal([]byte(state), &st) != nil {
+		return codex.Quota{}, provider.State{}, false
+	}
+	return q, st, true
+}
+
+func (s *Store) Save(providerID, account string, q codex.Quota, st provider.State) error {
+	q.Windows = slices.Clone(q.Windows)
+	for i := range q.Windows {
+		q.Windows[i].ResetsAt = q.Windows[i].ResetsAt.UTC()
+	}
+	st.ExhaustedUntil = st.ExhaustedUntil.UTC()
+	st.Unsupported = maps.Clone(st.Unsupported)
+	for model, until := range st.Unsupported {
+		st.Unsupported[model] = until.UTC()
+	}
+	quota, err := json.Marshal(q)
+	if err != nil {
+		return err
+	}
+	state, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	// ponytail: Concurrent processes keep the last saved snapshot for each account.
+	_, err = s.db.Exec(`INSERT INTO accounts (provider, account, quota, state) VALUES (?, ?, ?, ?)
+		ON CONFLICT (provider, account) DO UPDATE SET quota = excluded.quota, state = excluded.state`,
+		providerID, account, string(quota), string(state))
+	return err
+}

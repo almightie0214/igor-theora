@@ -30,7 +30,10 @@ type Role struct {
 
 type Roles struct{ Implementer, Reviewer *Role }
 
-func Load(home string, progress io.Writer, client *http.Client) (Roles, error) {
+func Load(home string, progress io.Writer, client *http.Client, states AccountState) (Roles, error) {
+	if states == nil {
+		return Roles{}, fmt.Errorf("provider account state store is required")
+	}
 	data, err := os.ReadFile(filepath.Join(home, "config", "theora.json"))
 	if err != nil {
 		return Roles{}, err
@@ -47,7 +50,7 @@ func Load(home string, progress io.Writer, client *http.Client) (Roles, error) {
 	if progress == nil {
 		progress = io.Discard
 	}
-	pool := &accounts{dir: config.SecretsIn(home), http: client, files: make(map[string]*account)}
+	pool := &accounts{dir: config.SecretsIn(home), http: client, files: make(map[string]*account), states: states, progress: progress}
 	cli := func(t target) bool { return t.Provider == "agy" || t.Provider == "claudecode" }
 	i, r := doc.Roles.Implementer, doc.Roles.Reviewer
 	implTargets, reviewTargets := slices.DeleteFunc(i, cli), slices.DeleteFunc(r, cli)

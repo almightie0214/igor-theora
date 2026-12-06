@@ -15,6 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/goalloop"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func main() {
@@ -73,7 +74,12 @@ func run(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	roles, err := provider.Load(home, os.Stderr, nil)
+	db, err := store.Open(home)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	roles, err := provider.Load(home, os.Stderr, nil, db)
 	if err != nil {
 		return err
 	}

@@ -1,9 +1,11 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"slices"
@@ -15,29 +17,35 @@ import (
 )
 
 type accounts struct {
-	dir   string
-	http  *http.Client
-	mu    sync.Mutex
-	files map[string]*account
+	states   AccountState
+	progress io.Writer
+	dir      string
+	http     *http.Client
+	mu       sync.Mutex
+	files    map[string]*account
 }
 
 type account struct {
-	mu                  sync.Mutex
-	stamp               time.Time
-	client              *codex.Client
-	auth                *codex.Auth
-	quota               *codex.Quota
-	rejected, exhausted error
-	rejectedRevision    string
-	unsupported         map[string]time.Time
-	queried             time.Time
+	pool          *accounts
+	provider, key string
+	state         State
+	mu            sync.Mutex
+	stamp         time.Time
+	client        *codex.Client
+	auth          *codex.Auth
+	quota         codex.Quota
+	queried       time.Time
 }
 
-func (pool *accounts) get(key string) *account {
+func (pool *accounts) get(provider, key string) *account {
 	pool.mu.Lock()
 	defer pool.mu.Unlock()
 	if pool.files[key] == nil {
-		pool.files[key] = &account{unsupported: map[string]time.Time{}}
+		a := &account{pool: pool, provider: provider, key: key}
+		if q, s, ok := pool.states.Load(provider, key); ok {
+			a.quota, a.state = q, s
+		}
+		pool.files[key] = a
 	}
 	return pool.files[key]
 }
@@ -60,13 +68,13 @@ func (a *account) available(t target, file accountFile, transport *http.Client) 
 		a.auth, a.stamp = auth, info.ModTime()
 		a.client = codex.NewClient(auth, providerPresets[t.Provider](auth), transport)
 	}
-	if a.rejected != nil && a.rejectedRevision == a.auth.Revision() {
-		return nil, a.rejected
+	if s := a.state; s.RejectedRevision != "" && s.RejectedRevision == a.auth.Revision() {
+		return nil, &codex.ErrProviderRejected{Status: s.RejectedStatus, Body: s.Rejected, AuthRevision: s.RejectedRevision}
 	}
-	if a.exhausted != nil {
-		return nil, a.exhausted
+	if time.Now().Before(a.state.ExhaustedUntil) {
+		return nil, &codex.ErrCreditExhausted{Status: a.state.ExhaustedStatus, Body: a.state.Exhausted}
 	}
-	if time.Now().Before(a.unsupported[t.Model]) {
+	if time.Now().Before(a.state.Unsupported[t.Model]) {
 		return nil, &codex.ErrModelUnsupported{Body: t.Model}
 	}
 	if a.windowFull(t.Model) {
@@ -77,9 +85,6 @@ func (a *account) available(t target, file accountFile, transport *http.Client) 
 
 // Provider window labels may limit only one model family (e.g. Claude Opus).
 func (a *account) windowFull(model string) bool {
-	if a.quota == nil {
-		return false
-	}
 	for _, w := range a.quota.Windows {
 		if w.UsedPercent < 100 || !w.ResetsAt.After(time.Now()) {
 			continue
@@ -101,25 +106,29 @@ func (a *account) outcome(model string, resp codex.Response, err error) (skip, q
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if resp.Quota != nil {
-		a.quota = codex.MergeQuota(a.quota, *resp.Quota)
+		codex.MergeQuota(&a.quota, *resp.Quota)
 	}
-	if err == nil {
-		return false, false
+	blocked, query := a.recordBlock(model, resp, err)
+	if blocked || resp.Quota != nil {
+		a.save()
 	}
+	_, request := errors.AsType[*codex.ErrRequestRejected](err)
+	return blocked || request, query
+}
+
+func (a *account) recordBlock(model string, resp codex.Response, err error) (blocked, query bool) {
 	if rejected, ok := errors.AsType[*codex.ErrProviderRejected](err); ok {
-		a.rejected = err
-		a.rejectedRevision = rejected.AuthRevision
-		if a.rejectedRevision == "" {
-			a.rejectedRevision = resp.AuthRevision
-		}
+		a.state.Rejected, a.state.RejectedStatus = rejected.Body, rejected.Status
+		a.state.RejectedRevision = cmp.Or(rejected.AuthRevision, resp.AuthRevision)
 		return true, false
 	}
-	if _, ok := errors.AsType[*codex.ErrCreditExhausted](err); ok {
-		a.exhausted = err
+	if exhausted, ok := errors.AsType[*codex.ErrCreditExhausted](err); ok {
+		a.state.Exhausted, a.state.ExhaustedStatus = exhausted.Body, exhausted.Status
+		a.state.ExhaustedUntil = time.Now().UTC().Add(time.Hour)
 		return true, false
 	}
 	if reached, ok := errors.AsType[*codex.ErrQuotaReached](err); ok {
-		a.quota = codex.MergeQuota(a.quota, reached.Quota)
+		codex.MergeQuota(&a.quota, reached.Quota)
 		if !a.windowFull(model) && time.Since(a.queried) >= time.Minute {
 			a.queried = time.Now()
 			return true, true
@@ -127,11 +136,13 @@ func (a *account) outcome(model string, resp codex.Response, err error) (skip, q
 		return true, false
 	}
 	if _, ok := errors.AsType[*codex.ErrModelUnsupported](err); ok {
-		a.unsupported[model] = time.Now().Add(time.Hour)
+		if a.state.Unsupported == nil {
+			a.state.Unsupported = make(map[string]time.Time)
+		}
+		a.state.Unsupported[model] = time.Now().UTC().Add(time.Hour)
 		return true, false
 	}
-	_, request := errors.AsType[*codex.ErrRequestRejected](err)
-	return request, false
+	return false, false
 }
 
 func (a *account) recheck(ctx context.Context, client *codex.Client) {
@@ -139,7 +150,8 @@ func (a *account) recheck(ctx context.Context, client *codex.Client) {
 	defer cancel()
 	if q, err := client.Quota(ctx); err == nil {
 		a.mu.Lock()
-		a.quota = codex.MergeQuota(a.quota, q)
+		codex.MergeQuota(&a.quota, q)
+		a.save()
 		a.mu.Unlock()
 	}
 }
@@ -189,7 +201,7 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (codex.Response,
 }
 
 func (r *Role) attempt(ctx context.Context, req codex.Request, t target, f accountFile, skipped map[string]bool) (codex.Response, error, bool) {
-	a := r.accounts.get(f.key)
+	a := r.accounts.get(t.Provider, f.key)
 	client, err := a.available(t, f, r.accounts.http)
 	if err != nil {
 		return codex.Response{}, err, true

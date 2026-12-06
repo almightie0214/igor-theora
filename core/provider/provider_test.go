@@ -62,7 +62,7 @@ func TestRoleOrder(t *testing.T) {
 			var calls []string
 			send := roleTransport(t, tc.stops, &calls)
 			var progress bytes.Buffer
-			roles, err := provider.Load(home, &progress, &http.Client{Transport: send})
+			roles, err := provider.Load(home, &progress, &http.Client{Transport: send}, openStore(t, home))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -89,7 +89,7 @@ func TestNoRoleTargets(t *testing.T) {
 	} {
 		home := t.TempDir()
 		put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, tc.impl, tc.review))
-		_, err := provider.Load(home, io.Discard, nil)
+		_, err := provider.Load(home, io.Discard, nil, openStore(t, home))
 		if err == nil || !strings.Contains(err.Error(), "roles."+tc.missing) {
 			t.Fatalf("expected %s error, got %v", tc.missing, err)
 		}
@@ -124,7 +124,7 @@ func TestReasoningStaysWithIssuingAccount(t *testing.T) {
 			return reply(200, completed)
 		}
 	})
-	roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send})
+	roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, openStore(t, home))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestQuotaWindowSharedAcrossRoles(t *testing.T) {
 		}
 		return r
 	})
-	roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send})
+	roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, openStore(t, home))
 	if err != nil {
 		t.Fatal(err)
 	}
