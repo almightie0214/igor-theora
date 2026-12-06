@@ -145,8 +145,8 @@ func (c *mcpServer) listTools(s *conversation, allowed []string) error {
 			return err
 		}
 		spec := codex.ToolSpec{Name: name, Description: t.Description, Parameters: schema}
-		c.tools = append(c.tools, HarnessTool{ToolSpec: spec, Run: func(_ context.Context, args json.RawMessage) (string, Reason, error) {
-			text := c.call(s, t.Name, args)
+		c.tools = append(c.tools, HarnessTool{ToolSpec: spec, Run: func(ctx context.Context, args json.RawMessage) (string, Reason, error) {
+			text := c.call(ctx, s, t.Name, args)
 			formatted, err := s.Tools.Executor.FormatOutput([]byte(text))
 			if err != nil {
 				return "error: " + err.Error(), "", nil
@@ -165,7 +165,7 @@ func (c *mcpServer) pipeError() error {
 	return c.watch.readErr
 }
 
-func (c *mcpServer) call(s *conversation, name string, args json.RawMessage) string {
+func (c *mcpServer) call(ctx context.Context, s *conversation, name string, args json.RawMessage) string {
 	exited := func(err error) string { return fmt.Sprintf("error: mcp server %s exited: %v", c.name, err) }
 	if err := cmp.Or(context.Cause(c.ctx), c.pipeError()); err != nil {
 		return exited(c.failure(s, err))
@@ -174,12 +174,19 @@ func (c *mcpServer) call(s *conversation, name string, args json.RawMessage) str
 	token := rand.Text()
 	params.SetProgressToken(token)
 	c.watch.start(token)
-	result, err := c.client.CallTool(c.ctx, params)
+	op, cancel := context.WithCancel(c.ctx)
+	stop := context.AfterFunc(ctx, cancel)
+	result, err := c.client.CallTool(op, params)
+	stop()
+	cancel()
 	c.watch.stop()
 	if cause := context.Cause(c.ctx); cause != nil {
 		return exited(c.failure(s, cause))
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return "error: " + ctx.Err().Error()
+		}
 		if _, ok := errors.AsType[*jsonrpc.Error](err); ok && c.pipeError() == nil {
 			return "error: " + err.Error()
 		}

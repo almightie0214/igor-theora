@@ -112,6 +112,19 @@ func TestNoRoleTargets(t *testing.T) {
 	}
 }
 
+func TestConversationRoles(t *testing.T) {
+	const targets = `[{"provider":"codex","model":"m","effort":"high"}]`
+	home := testdir.Home(t)
+	states := openStore(t, home)
+	for _, extra := range []string{"", `,"assistant":` + targets + `,"reader":` + targets} {
+		put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s%[2]s}}`, targets, extra))
+		roles, err := provider.Load(home, nil, nil, states)
+		if err != nil || (roles.Assistant != nil) != (extra != "") || (roles.Reader != nil) != (extra != "") {
+			t.Fatalf("roles %+v, %v", roles, err)
+		}
+	}
+}
+
 func TestAllBlocked(t *testing.T) {
 	home := accountHome(t, true)
 	db := openStore(t, home)

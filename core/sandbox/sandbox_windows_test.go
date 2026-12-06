@@ -18,7 +18,43 @@ import (
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
+
+func TestStartHost(t *testing.T) {
+	dir := testdir.Home(t)
+	state := filepath.Join(dir, "state")
+	exe := filepath.Join(dir, "worker space.exe")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./cmd/theora-worker")
+	build.Dir = "../.."
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build worker: %v: %s", err, out)
+	}
+	data := strings.Repeat("abcdef", 2000)
+	if err := os.WriteFile(filepath.Join(dir, "large.txt"), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	w, err := sandbox.StartHost(t.Context(), exe, dir, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := w.Run(t.Context(), sandbox.Command{Line: "echo %USERPROFILE%"})
+	if err != nil || profile.Exit != 0 || strings.TrimSpace(string(profile.Stdout)) != os.Getenv("USERPROFILE") {
+		t.Fatalf("profile %q %v", profile.Stdout, err)
+	}
+	r, err := w.Run(t.Context(), sandbox.Command{Line: "type large.txt"})
+	if err != nil || !r.Truncated {
+		t.Fatalf("run exit=%d truncated=%t: %v", r.Exit, r.Truncated, err)
+	}
+	path := savedOutput(t, r.Stdout, len(data))
+	raw, err := os.ReadFile(path)
+	if err != nil || string(raw) != data || filepath.Dir(path) != filepath.Join(state, "shell-output") {
+		t.Fatalf("raw output %q: %v", path, err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestSRT(t *testing.T) {
 	if _, err := exec.LookPath("srt.cmd"); err != nil {

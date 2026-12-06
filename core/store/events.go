@@ -2,22 +2,33 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"strings"
 )
 
 type Event struct {
-	ID         int64   `json:"id"`
-	Task       string  `json:"task"`
-	Round      *int    `json:"round"`
-	Piece      *string `json:"piece"`
-	Role       string  `json:"role"`
-	Kind       string  `json:"kind"`
-	Summary    string  `json:"summary"`
-	RecordedAt string  `json:"recorded_at"`
+	ID           int64           `json:"id"`
+	Task         string          `json:"task"`
+	Conversation string          `json:"conversation,omitempty"`
+	Data         json.RawMessage `json:"data,omitempty"`
+	Round        *int            `json:"round"`
+	Piece        *string         `json:"piece"`
+	Role         string          `json:"role"`
+	Kind         string          `json:"kind"`
+	Summary      string          `json:"summary"`
+	RecordedAt   string          `json:"recorded_at"`
 }
 
 func (s *Store) Events(after int64, limit int) ([]Event, error) {
-	rows, err := s.db.Query("SELECT id,task_id,round,piece_id,role,kind,summary,recorded_at FROM events WHERE id>? ORDER BY id LIMIT ?", after, limit)
+	return s.events("id>? ORDER BY id LIMIT ?", after, limit)
+}
+
+func (s *Store) ConversationEvents(id string, before int64, limit int) ([]Event, error) {
+	return s.events("conversation_id=?1 AND kind IN ('turn','permission') AND (?2=0 OR id<?2) ORDER BY id DESC LIMIT ?3", id, before, limit)
+}
+
+func (s *Store) events(where string, args ...any) ([]Event, error) {
+	rows, err := s.db.Query("SELECT id,coalesce(task_id,''),coalesce(conversation_id,''),round,piece_id,role,kind,summary,recorded_at,cast(data as blob) FROM events WHERE "+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -25,9 +36,11 @@ func (s *Store) Events(after int64, limit int) ([]Event, error) {
 	events := []Event{}
 	for rows.Next() {
 		var e Event
-		if err := rows.Scan(&e.ID, &e.Task, &e.Round, &e.Piece, &e.Role, &e.Kind, &e.Summary, &e.RecordedAt); err != nil {
+		var data []byte
+		if err := rows.Scan(&e.ID, &e.Task, &e.Conversation, &e.Round, &e.Piece, &e.Role, &e.Kind, &e.Summary, &e.RecordedAt, &data); err != nil {
 			return nil, err
 		}
+		e.Data = data
 		events = append(events, e)
 	}
 	return events, rows.Err()
@@ -36,6 +49,13 @@ func (s *Store) LastEventID() (int64, error) {
 	var id int64
 	err := s.db.QueryRow("SELECT coalesce(max(id),0) FROM events").Scan(&id)
 	return id, err
+}
+
+func (s *Store) LastAssistantOffset(id string) (int64, error) {
+	var offset int64
+	err := s.db.QueryRow(`SELECT coalesce((SELECT data->>'offset' FROM events
+ WHERE conversation_id=? AND role='assistant' AND kind='turn' AND data->>'offset' IS NOT NULL ORDER BY id DESC LIMIT 1),-1)`, id).Scan(&offset)
+	return offset, err
 }
 
 func (s *Store) exec(query string, args ...any) (sql.Result, error) {

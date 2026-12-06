@@ -134,12 +134,20 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 	return nil
 }
 
-func (s *conversation) builtin(ctx context.Context, call codex.Item) (string, *Report) {
+func (s *conversation) builtinArgs(call codex.Item) (arguments, error) {
 	index := slices.IndexFunc(s.builtins, func(t tool) bool { return t.name == call.Name })
 	if index < 0 {
-		return fmt.Sprintf("error: unknown tool %q", call.Name), nil
+		return arguments{}, fmt.Errorf("unknown tool %q", call.Name)
 	}
 	a, err := s.builtins[index].parse(call.Arguments)
+	if err == nil && s.Role == "assistant" && a.text["path"] != "" {
+		a.text["path"], err = expandUserPath(a.text["path"])
+	}
+	return a, err
+}
+
+func (s *conversation) builtin(ctx context.Context, call codex.Item) (string, *Report) {
+	a, err := s.builtinArgs(call)
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}

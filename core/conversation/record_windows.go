@@ -1,0 +1,101 @@
+package conversation
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/session"
+)
+
+func short(s string) string {
+	one := []rune(strings.Join(strings.Fields(s), " "))
+	if len(one) > 140 {
+		return string(one[:139]) + "…"
+	}
+	return string(one)
+}
+func (l *live) record(ev session.Event) {
+	switch {
+	case ev.HumanSeq > 0:
+		l.received = ev.HumanSeq
+	case ev.Delta != nil:
+		l.mu.Lock()
+		if ev.Delta.Restart {
+			l.stream.Reset()
+		}
+		l.stream.WriteString(ev.Delta.Text)
+		l.mu.Unlock()
+		if l.Delta != nil {
+			l.Delta(l.c.ID, *ev.Delta)
+		}
+	case ev.Response != nil:
+		if err := l.Store.ConversationUsage(l.c.ID, *ev.Response); err != nil {
+			l.cancel(err)
+		}
+	case ev.Idle:
+		l.mu.Lock()
+		l.stream.Reset()
+		l.mu.Unlock()
+		l.status("idle", "기다림")
+	case ev.Request != nil && !ev.Memo:
+		l.mu.Lock()
+		l.stream.Reset()
+		l.mu.Unlock()
+		l.status("working", "일하는 중")
+	case ev.Item != nil:
+		if err := l.recordItem(ev); err != nil {
+			l.cancel(err)
+		}
+	}
+}
+func (l *live) recordItem(ev session.Event) error {
+	item := ev.Item
+	switch item.Kind {
+	case "message":
+		err := l.Store.ConversationEvent(l.c.ID, "assistant", "turn", short(item.Text), map[string]int64{"offset": ev.Offset})
+		l.mu.Lock()
+		l.stream.Reset()
+		l.mu.Unlock()
+		return err
+	case "function_call":
+		l.lastCall = *item
+	case "function_call_output":
+		call := l.lastCall
+		if call.CallID != item.CallID {
+			call = codex.Item{Name: item.Name, CallID: item.CallID}
+		}
+		line := callSummary(call)
+		var exit *int
+		if ev.Work != nil {
+			exit = ev.Work.Exit
+		}
+		if exit != nil {
+			line += fmt.Sprintf(" (종료 %d)", *exit)
+		} else if strings.HasPrefix(item.Output, "error:") {
+			line += " · " + short(item.Output)
+		}
+		paths := []string{}
+		for line := range strings.SplitSeq(item.Output, "\n") {
+			if _, s, ok := strings.Cut(line, "; full output in "); ok {
+				if path, ok := strings.CutSuffix(s, " ...]"); ok {
+					paths = append(paths, path)
+				}
+			}
+		}
+		return l.Store.ConversationEvent(l.c.ID, "tool", "turn", line, map[string]any{"name": call.Name, "summary": line, "exit_code": exit, "paths": paths})
+	}
+	return nil
+}
+func callSummary(call codex.Item) string {
+	var a struct{ Path, Command, Pattern, ID, Outcome json.RawMessage }
+	_ = json.Unmarshal([]byte(call.Arguments), &a)
+	data := cmp.Or(string(a.Command), string(a.Path), string(a.Pattern), string(a.ID), string(a.Outcome))
+	var s string
+	if json.Unmarshal([]byte(data), &s) != nil {
+		s = data
+	}
+	return strings.TrimSpace(call.Name + " " + short(s))
+}

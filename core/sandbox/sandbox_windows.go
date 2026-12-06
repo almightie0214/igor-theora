@@ -101,7 +101,7 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 }
 
 func start(ctx context.Context, executable, dir string, policy Policy, env Env, index string, secrets []string, low, high int) (*Worker, error) {
-	input, err := requestPipe()
+	input, err := requestPipe(true)
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +122,10 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 	cmd := exec.Command("node.exe", "--input-type=module", "--eval", launcher, "--", index, fmt.Sprintf(`"%s" %s`, executable, input.Name()))
 	cmd.Stdin = bytes.NewReader(settings)
 	cmd.Dir = filepath.Dir(cmd.Path) // keep the host runtime out of the worktree
+	return launchWorker(ctx, input, cmd, request{Op: "init", Command: Command{Dir: dir}, Folders: env, Secrets: secrets, Private: policy.Private})
+}
+
+func launchWorker(ctx context.Context, input *os.File, cmd *exec.Cmd, init request) (*Worker, error) {
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		input.Close()
@@ -132,12 +136,18 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 	ctx, cancel := context.WithCancel(ctx)
 	w := &Worker{input: input, cancel: cancel, done: make(chan struct{}), pending: make(map[uint64]chan response)}
 	decoder := json.NewDecoder(reader)
-	liveSRT.Add(1)
+	if init.Op == "init" {
+		liveSRT.Add(1)
+	}
 	go func() {
 		err := runJob(ctx, cmd)
-		liveSRT.Add(-1)
-		if err != nil {
-			err = fmt.Errorf("srt: %w: %s", err, strings.TrimSpace(stderr.String()))
+		if init.Op == "init" {
+			liveSRT.Add(-1)
+			if err != nil {
+				err = fmt.Errorf("srt: %w: %s", err, strings.TrimSpace(stderr.String()))
+			}
+		} else if err != nil {
+			err = fmt.Errorf("대화 워커: %w: %s", err, strings.TrimSpace(stderr.String()))
 		}
 		w.err = err
 		writer.Close()
@@ -151,7 +161,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 		return nil, errors.Join(fmt.Errorf("worker handshake %q", ready), err, w.Close())
 	}
 	go w.receive(decoder, reader)
-	if _, err := w.call(request{Op: "init", Command: Command{Dir: dir}, Folders: env, Secrets: secrets, Private: policy.Private}); err != nil {
+	if _, err := w.call(init); err != nil {
 		return nil, errors.Join(err, w.Close())
 	}
 	return w, nil
@@ -191,16 +201,28 @@ func (policy Policy) secretPaths(executable, dir string) ([]string, error) {
 	return secrets, nil
 }
 
-func requestPipe() (*os.File, error) {
+func sandboxPipeACL() (string, error) {
 	computer, err := os.Hostname()
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	sid, _, _, err := windows.LookupSID("", computer+`\srt-sandbox`)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	sd, err := windows.SecurityDescriptorFromString("D:P(A;;GA;;;OW)(A;;GR;;;" + sid.String() + ")")
+	return "(A;;GR;;;" + sid.String() + ")", nil
+}
+
+func requestPipe(sandboxed bool) (*os.File, error) {
+	acl := "D:P(A;;GA;;;OW)"
+	if sandboxed {
+		extra, err := sandboxPipeACL()
+		if err != nil {
+			return nil, err
+		}
+		acl += extra
+	}
+	sd, err := windows.SecurityDescriptorFromString(acl)
 	if err != nil {
 		return nil, err
 	}

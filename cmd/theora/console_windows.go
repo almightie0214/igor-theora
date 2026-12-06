@@ -15,12 +15,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/store"
 	"golang.org/x/sys/windows"
 )
 
 type consoleAPI struct {
+	conversations   *conversation.Engine
+	streams         map[chan []byte]bool
+	starting        map[string]bool
 	db              *store.Store
 	addr, home      string
 	mu              sync.Mutex
@@ -54,19 +58,19 @@ func console(ctx context.Context, home string, args []string, client *http.Clien
 	defer release()
 	defer listener.Close()
 	actual := listener.Addr().String()
-	cursor, err := db.LastDecisionID()
+	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	pushClient := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	if client != nil {
-		pushClient.Transport = client.Transport
-	}
-	api := &consoleAPI{db: db, home: home, addr: actual, changed: make(chan struct{}), client: &pushClient}
 	ctx, cancel := context.WithCancel(ctx)
-	server := http.Server{Handler: api.routes(), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	defer cancel()
+	handler, closeAPI, err := ConsoleHandler(ctx, db, home, actual, exe, client)
+	if err != nil {
+		return err
+	}
+	defer closeAPI()
+	server := http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	var wg sync.WaitGroup
-	wg.Go(func() { api.watch(ctx, cursor) })
 	wg.Go(func() { <-ctx.Done(); server.Close() })
 	fmt.Fprintf(stderr, "console: http://%s/\n", actual)
 	err = server.Serve(listener)
@@ -76,6 +80,24 @@ func console(ctx context.Context, home string, args []string, client *http.Clien
 		return nil
 	}
 	return err
+}
+
+// ConsoleHandler binds the API to one home and listener. Close it before its store.
+func ConsoleHandler(ctx context.Context, db *store.Store, home, addr, executable string, client *http.Client) (http.Handler, func(), error) {
+	cursor, err := db.LastDecisionID()
+	if err != nil {
+		return nil, nil, err
+	}
+	pushClient := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if client != nil {
+		pushClient.Transport = client.Transport
+	}
+	api := &consoleAPI{db: db, home: home, addr: addr, changed: make(chan struct{}), client: &pushClient, starting: make(map[string]bool)}
+	ctx, cancel := context.WithCancel(ctx)
+	api.openConversations(ctx, executable, client)
+	var wg sync.WaitGroup
+	wg.Go(func() { api.watch(ctx, cursor) })
+	return api.routes(), func() { cancel(); api.conversations.Close(); wg.Wait() }, nil
 }
 
 // Serialize address publication with competing startups. This byte is beyond the address.

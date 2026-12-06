@@ -79,8 +79,16 @@ func TestCommittedEventStream(t *testing.T) {
 	check(writer.SaveLanding(id, "repo", "main", 1, store.Landing{Commit: "ok"}, &d), "decision", "landing")
 	_, err = writer.Tell(id, "내용")
 	check(err, "message")
-	check(writer.Delivered(id, 1), "message")
-	check(writer.Delivered(id, 1))
+	rowsToSend, finish, err := writer.BeginDelivery(ctx, id)
+	if err != nil || len(rowsToSend) != 1 {
+		t.Fatal(rowsToSend, err)
+	}
+	check(finish(true), "message")
+	rowsToSend, _, err = writer.BeginDelivery(ctx, id)
+	if len(rowsToSend) != 0 {
+		t.Fatal(rowsToSend)
+	}
+	check(err)
 	check(writer.StopTask(id, "canceled", "중단 원인"), "decision", "task_status")
 	detail, err := reader.History(id)
 	if err != nil {

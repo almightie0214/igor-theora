@@ -32,7 +32,7 @@ type Project struct {
 }
 
 func (s *Store) Projects() ([]Project, error) {
-	rows, err := s.db.Query("SELECT DISTINCT repo FROM tasks ORDER BY repo")
+	rows, err := s.db.Query("SELECT repo FROM tasks UNION SELECT repo FROM conversations ORDER BY repo")
 	if err != nil {
 		return nil, err
 	}
@@ -51,6 +51,9 @@ func (s *Store) Projects() ([]Project, error) {
 
 const decisionJSON = `json_object('id',d.rowid,'kind',d.kind,'task',d.task_id,'round',d.round,'actor',d.actor,'situation',d.situation,
  'choice',d.choice,'summary',d.choice,'reason',d.reason,'recorded_at',d.recorded_at,'read',json(iif(d.notified,'true','false')))`
+
+const taskDecisions = "SELECT " + decisionJSON + " FROM decisions d WHERE task_id=? ORDER BY rowid"
+const taskMessages = `SELECT json_object('id',id,'conversation_id',conversation_id,'body',body,'recorded_at',recorded_at,'delivered_at',delivered_at) FROM messages WHERE task_id=? ORDER BY id`
 
 func (s *Store) Inbox(project string, unread bool, before int64) ([]json.RawMessage, error) {
 	return jsonRows(s.db, "SELECT "+decisionJSON+` FROM decisions d JOIN tasks t ON t.id=d.task_id
@@ -98,6 +101,7 @@ const consoleCoordinator = `SELECT json_object('id',s.id,'started_at',s.started_
  AND kind='function_call' ORDER BY id DESC LIMIT 1)) FROM sessions s WHERE task_id=? AND role='orchestrator' ORDER BY s.id DESC LIMIT 1`
 
 type ConsoleDetail struct {
+	Origin        *TaskOrigin       `json:"origin"`
 	Summary       TaskSummary       `json:"summary"`
 	Spec          json.RawMessage   `json:"spec"`
 	Rounds        []json.RawMessage `json:"rounds"`
@@ -132,14 +136,18 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 		return d, err
 	}
 	d.Spec = spec
+	d.Origin, err = taskOrigin(tx, id)
+	if err != nil {
+		return d, err
+	}
 	for _, q := range []struct {
 		dst   *[]json.RawMessage
 		query string
 	}{
 		{&d.Rounds, `SELECT json_object('number',number,'started_at',started_at,'ended_at',ended_at,'candidate_snapshot',candidate_snapshot,
  'intervention_stage',intervention_stage,'verdict',json(verdict)) FROM rounds WHERE task_id=? ORDER BY number`},
-		{&d.Pieces, consolePieces}, {&d.Sessions, consoleSessions}, {&d.Decisions, "SELECT " + decisionJSON + " FROM decisions d WHERE task_id=? ORDER BY rowid"},
-		{&d.Messages, `SELECT json_object('body',body,'recorded_at',recorded_at,'delivered_at',delivered_at) FROM messages WHERE task_id=? ORDER BY rowid`},
+		{&d.Pieces, consolePieces}, {&d.Sessions, consoleSessions}, {&d.Decisions, taskDecisions},
+		{&d.Messages, taskMessages},
 		{&d.Usage, `SELECT json_object('role',role,'tokens',sum(input+output)) FROM usage WHERE task_id=? GROUP BY role ORDER BY role`},
 	} {
 		*q.dst, err = jsonRows(tx, q.query, id)

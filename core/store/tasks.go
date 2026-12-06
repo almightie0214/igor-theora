@@ -18,7 +18,10 @@ func (j jsonText) Value() (driver.Value, error) {
 	return string(b), err
 }
 
-func stamp() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+// The fixed-width fraction keeps SQLite TEXT order chronological.
+const stampLayout = "2006-01-02T15:04:05.000000000Z"
+
+func stamp() string { return time.Now().UTC().Format(stampLayout) }
 
 func changedOne(result sql.Result, err error) error {
 	if err != nil {

@@ -80,6 +80,9 @@ func (s *server) respond(res response, err error) error {
 }
 
 func initialize(req request) (map[string]string, error) {
+	if req.Op == "init-host" {
+		return nil, os.Chdir(req.Dir)
+	}
 	if req.Op != "init" {
 		return nil, errors.New("worker requires init")
 	}

@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     repo TEXT NOT NULL,
     base TEXT NOT NULL,
     spec TEXT NOT NULL,
+    origin_conversation TEXT REFERENCES conversations(id),
+    origin_words TEXT,
     run_dir TEXT,
     snapshot_ref TEXT,
     checkout TEXT,
@@ -12,6 +14,41 @@ CREATE TABLE IF NOT EXISTS tasks (
     workspace TEXT,
     status TEXT NOT NULL,
     end_reason TEXT
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY NOT NULL,
+    repo TEXT NOT NULL,
+    task_id TEXT REFERENCES tasks(id),
+    title TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    active_at TEXT NOT NULL,
+    seen_at TEXT NOT NULL,
+    mode TEXT NOT NULL CHECK(mode IN ('default','edit','auto')),
+    dir TEXT NOT NULL,
+    notified_through INTEGER NOT NULL DEFAULT 0,
+    registered_through INTEGER NOT NULL DEFAULT 0,
+    todos_changed INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS project_conversations ON conversations(repo,active_at DESC);
+CREATE INDEX IF NOT EXISTS origin_tasks ON tasks(origin_conversation);
+
+CREATE TABLE IF NOT EXISTS human_words (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    seq INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    images TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY(conversation_id,seq)
+);
+CREATE TABLE IF NOT EXISTS todos (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    position INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('todo','doing','done')),
+    source_seq INTEGER,
+    PRIMARY KEY(conversation_id,position),
+    FOREIGN KEY(conversation_id,source_seq) REFERENCES human_words(conversation_id,seq)
 );
 
 CREATE TABLE IF NOT EXISTS rounds (
@@ -75,7 +112,9 @@ CREATE TABLE IF NOT EXISTS decisions (
 
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY,
-    task_id TEXT NOT NULL REFERENCES tasks(id),
+    task_id TEXT REFERENCES tasks(id),
+    conversation_id TEXT REFERENCES conversations(id),
+    data TEXT,
     round INTEGER,
     piece_id TEXT,
     sequence INTEGER NOT NULL,
@@ -85,14 +124,19 @@ CREATE TABLE IF NOT EXISTS events (
     summary TEXT NOT NULL,
     transcript_path TEXT,
     transcript_line INTEGER,
-    UNIQUE (task_id, sequence)
+    CHECK ((task_id IS NULL) != (conversation_id IS NULL)),
+    UNIQUE (task_id, sequence),
+    UNIQUE (conversation_id, sequence)
 );
 
+CREATE INDEX IF NOT EXISTS conversation_events ON events(conversation_id,kind,id);
+CREATE INDEX IF NOT EXISTS conversation_role_events ON events(conversation_id,role,id) WHERE conversation_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS session_events ON events(task_id, transcript_path, kind, id);
 CREATE INDEX IF NOT EXISTS task_decisions ON decisions(task_id, notified);
 
 CREATE TABLE IF NOT EXISTS usage (
-    task_id TEXT NOT NULL REFERENCES tasks(id),
+    task_id TEXT REFERENCES tasks(id),
+    conversation_id TEXT REFERENCES conversations(id),
     round INTEGER,
     piece_id TEXT,
     role TEXT NOT NULL,
@@ -103,14 +147,18 @@ CREATE TABLE IF NOT EXISTS usage (
     input INTEGER NOT NULL,
     cached_input INTEGER,
     output INTEGER NOT NULL,
-    recorded_at TEXT NOT NULL
+    recorded_at TEXT NOT NULL,
+    CHECK ((task_id IS NULL) != (conversation_id IS NULL))
 );
 
+CREATE INDEX IF NOT EXISTS conversation_usage ON usage(conversation_id);
 CREATE INDEX IF NOT EXISTS session_usage ON usage(session_id);
 CREATE INDEX IF NOT EXISTS task_usage ON usage(task_id);
 
 CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id TEXT NOT NULL REFERENCES tasks(id),
+    conversation_id TEXT REFERENCES conversations(id),
     body TEXT NOT NULL,
     recorded_at TEXT NOT NULL,
     delivered_at TEXT

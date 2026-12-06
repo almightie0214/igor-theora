@@ -54,15 +54,7 @@ func Load(path string) (Task, error) {
 }
 
 func Add(ctx context.Context, g *Task, db *store.Store) (string, error) {
-	if err := g.validate(); err != nil {
-		return "", err
-	}
-	var err error
-	g.Repo, err = filepath.Abs(g.Repo)
-	if err != nil {
-		return "", err
-	}
-	if err := validateBase(ctx, *g); err != nil {
+	if err := ValidateTask(ctx, g); err != nil {
 		return "", err
 	}
 	repo := fileio.NormalizedPath(g.Repo)
@@ -75,6 +67,18 @@ func Add(ctx context.Context, g *Task, db *store.Store) (string, error) {
 	}
 	g.ID = id
 	return "등록", nil
+}
+
+func ValidateTask(ctx context.Context, g *Task) error {
+	if err := g.validate(); err != nil {
+		return err
+	}
+	var err error
+	g.Repo, err = filepath.Abs(g.Repo)
+	if err != nil {
+		return err
+	}
+	return validateBase(ctx, *g)
 }
 
 func (g Task) validate() error {

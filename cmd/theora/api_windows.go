@@ -53,11 +53,12 @@ func (a *consoleAPI) allowed(r *http.Request) bool {
 		return false
 	}
 	origin := r.Header.Values("Origin")
-	return r.Method != "POST" || len(origin) == 0 || (len(origin) == 1 && (origin[0] == "http://"+a.addr || tail && origin[0] == "https://"+r.Host))
+	return r.Method == "GET" || r.Method == "HEAD" || len(origin) == 0 || (len(origin) == 1 && (origin[0] == "http://"+a.addr || tail && origin[0] == "https://"+r.Host))
 }
 
 func (a *consoleAPI) routes() http.Handler {
 	mux := http.NewServeMux()
+	a.conversationRoutes(mux)
 	routes := map[string]endpoint{
 		"GET /api/health":                                a.health,
 		"GET /api/push/key":                              a.pushKey,

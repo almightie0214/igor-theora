@@ -20,7 +20,11 @@ type Provider interface {
 	Complete(context.Context, codex.Request) (codex.Response, error)
 }
 
-type Message struct{ From, Text string }
+type Message struct {
+	From, Text string
+	Images     []codex.Image
+	Seq        int
+}
 type Session struct {
 	Role                      string
 	Provider                  Provider
@@ -30,7 +34,10 @@ type Session struct {
 	Compact                   int
 	Transcript                string
 	Resume                    bool
+	IndexedThrough            int64 // Last assistant text offset already indexed by the caller.
 	Inbox                     <-chan Message
+	Interrupt                 <-chan struct{}
+	Permit                    func(context.Context, codex.Item) (string, error)
 	BeforeReceive             func() ([]Message, error)
 
 	// Both callbacks run synchronously. Their arguments are read-only.
@@ -41,6 +48,10 @@ type Session struct {
 // Event contains one request, response, compaction, or tool item. Err accompanies
 // a provider response when Complete returned an error.
 type Event struct {
+	HumanSeq   int
+	Idle       bool
+	Delta      *codex.StreamEvent
+	Offset     int64
 	MCP        *MCPStatus
 	Memo       bool
 	Window     *WindowChange
@@ -102,7 +113,11 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	if err := s.open(warnings); err != nil {
 		return Result{Reason: Failed}, err
 	}
-	result, err := s.run(ctx)
+	run := s.run
+	if s.Role == "assistant" {
+		run = s.runAssistant
+	}
+	result, err := run(ctx)
 	if ctx.Err() == nil {
 		s.checkMCP()
 	}
@@ -142,9 +157,11 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 		}
 		resp, err := s.call(ctx, req)
 		s.observe(resp, err, false)
-		ids := make([]int, 0, len(resp.Items))
-		for _, item := range resp.Items {
-			ids = append(ids, s.log.add("model", item, nil))
+		ids := s.recordModel(resp, err)
+		if err == nil {
+			s.acceptResponse(resp)
+			s.tail = append(s.tail, resp.Items...)
+			s.ids = append(s.ids, ids...)
 		}
 		if ctx.Err() != nil {
 			return Result{Reason: Canceled}, ctx.Err()
@@ -166,14 +183,11 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 		if err != nil {
 			return failed(ctx, err)
 		}
-		s.acceptResponse(resp)
 		window, err := s.Provider.Window(ctx, resp.Provider, resp.Model)
 		if err != nil {
 			return failed(ctx, err)
 		}
 		s.setWindow(window)
-		s.tail = append(s.tail, resp.Items...)
-		s.ids = append(s.ids, ids...)
 		if s.log.err != nil {
 			return failed(ctx, s.log.err)
 		}
@@ -181,6 +195,28 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 		if reason != "" {
 			return Result{Reason: reason, Report: report}, err
 		}
+	}
+}
+
+func (s *conversation) recordModel(resp codex.Response, err error) []int {
+	ids := make([]int, 0, len(resp.Items))
+	for _, item := range resp.Items {
+		id := s.log.add("model", item, nil)
+		ids = append(ids, id)
+		if err == nil {
+			s.publishText(id, item)
+		}
+	}
+	return ids
+}
+
+func (s *conversation) publishText(id int, item codex.Item) {
+	if s.Role != "assistant" || item.Kind != "message" || item.Role != "assistant" || s.log.err != nil {
+		return
+	}
+	offset := s.log.ends[id-1]
+	if offset > s.IndexedThrough {
+		s.record(Event{Item: &item, Offset: offset})
 	}
 }
 
@@ -192,6 +228,9 @@ func (s *conversation) nextRequest(ctx context.Context) (codex.Request, error) {
 		return codex.Request{}, err
 	}
 	req := s.request()
+	if s.Role == "assistant" {
+		req.Stream = func(delta codex.StreamEvent) { s.record(Event{Delta: &delta}) }
+	}
 	s.sent = req
 	s.record(Event{Request: &req})
 	return req, s.log.err
@@ -278,7 +317,14 @@ func (s *conversation) appendMessage(m Message) {
 		s.log.err = errors.New("unknown inbox sender")
 		return
 	}
-	s.appendItem(m.From, message(m.Text), nil)
+	item := message(m.Text)
+	item.Images = m.Images
+	id := s.log.writeEntry(entry[any]{Source: m.From, Seq: m.Seq, Item: item})
+	s.tail = append(s.tail, item)
+	s.ids = append(s.ids, id)
+	if s.Role == "assistant" && m.From == "human" && m.Seq > 0 {
+		s.record(Event{HumanSeq: m.Seq})
+	}
 }
 
 type WindowChange struct {
@@ -308,7 +354,6 @@ func (s *conversation) refresh(ctx context.Context, resp codex.Response) bool {
 }
 
 func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (*Report, Reason, error) {
-	s.idle++
 	lastCall := -1
 	for i, item := range slices.Backward(resp.Items) {
 		if item.Kind == "function_call" {
@@ -316,6 +361,10 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (
 			break
 		}
 	}
+	if lastCall < 0 && s.Role == "assistant" {
+		return nil, turnEnd, nil
+	}
+	s.idle++
 	for i, call := range resp.Items {
 		if call.Kind != "function_call" {
 			continue

@@ -137,6 +137,7 @@ func (r *replay) read(row transcriptRow) error {
 		return r.bind(row.Item)
 	case "model_request":
 		if !row.Memo {
+			r.waiting = false
 			r.sent = r.request()
 			r.prepared = true
 			r.nudge = false
@@ -153,6 +154,8 @@ func (r *replay) read(row transcriptRow) error {
 		r.pin = destination(r.response)
 		r.input = max(r.input, r.response.Usage.Input, r.window)
 		r.prepared, r.replaced = false, false
+	case "turn_end":
+		r.waiting = true
 	case "status", "memo_request", "memo_response":
 		// These are available to recall but do not enter the live tail.
 	default:
@@ -220,7 +223,12 @@ func (r *replay) beginResponse(row transcriptRow) error {
 			r.idle = 0
 		}
 	}
-	r.nudge = r.idle > 0 && r.idle < noProgressLimit
+	if r.Role == "assistant" {
+		r.waiting = len(r.calls) == 0
+		r.idle = 0
+	} else {
+		r.nudge = r.idle > 0 && r.idle < noProgressLimit
+	}
 	return nil
 }
 
@@ -240,6 +248,7 @@ func (r *replay) readItem(row transcriptRow) error {
 			return nil // Items from a failed provider exchange are archived only.
 		}
 		item, r.remaining = r.remaining[0], r.remaining[1:]
+		r.publishText(row.ID, item)
 	case "tool_output":
 		i := slices.IndexFunc(r.calls, func(c codex.Item) bool { return c.CallID == item.CallID })
 		if i < 0 {
@@ -257,6 +266,7 @@ func (r *replay) readItem(row transcriptRow) error {
 			r.images = r.images[1:]
 		}
 	case "human", "coordinator":
+		r.waiting = false
 	default:
 		return fmt.Errorf("unknown transcript source %q", row.Source)
 	}
@@ -286,6 +296,7 @@ func (r *replay) restoreMemory(item codex.Item, seg *segment) error {
 func (r *replay) finish() {
 	for _, item := range r.remaining {
 		r.appendItem("model", item, nil)
+		r.publishText(r.ids[len(r.ids)-1], item)
 	}
 	for _, call := range r.calls {
 		out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID,

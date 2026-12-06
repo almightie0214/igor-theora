@@ -18,6 +18,8 @@ func (a *consoleAPI) startCursor(r *http.Request) (int64, error) {
 	return a.db.LastEventID()
 }
 func (a *consoleAPI) events(w http.ResponseWriter, r *http.Request) {
+	deltas, release := a.listenDeltas()
+	defer release()
 	after, err := a.startCursor(r)
 	if err != nil {
 		respond(w, nil, err)
@@ -41,7 +43,7 @@ func (a *consoleAPI) events(w http.ResponseWriter, r *http.Request) {
 	if _, err := fmt.Fprintf(w, "id: %d\nevent: ready\ndata: %d\n\n", after, replayed); err != nil {
 		return
 	}
-	for controller.Flush() == nil && waitForChange(r.Context(), changed, ping.C, w, controller) {
+	for controller.Flush() == nil && waitForChange(r.Context(), changed, deltas, ping.C, w, controller) {
 		if changed, err = a.subscription(); err != nil {
 			return
 		}
@@ -50,13 +52,20 @@ func (a *consoleAPI) events(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 }
-func waitForChange(ctx context.Context, changed <-chan struct{}, ping <-chan time.Time, w http.ResponseWriter, controller *http.ResponseController) bool {
+func waitForChange(ctx context.Context, changed <-chan struct{}, deltas <-chan []byte, ping <-chan time.Time, w http.ResponseWriter, controller *http.ResponseController) bool {
 	for {
 		select {
 		case <-ctx.Done():
 			return false
 		case <-changed:
 			return true
+		case data, ok := <-deltas:
+			if !ok {
+				return false
+			}
+			if _, err := fmt.Fprintf(w, "event: delta\ndata: %s\n\n", data); err != nil || controller.Flush() != nil {
+				return false
+			}
 		case <-ping:
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil || controller.Flush() != nil {
 				return false

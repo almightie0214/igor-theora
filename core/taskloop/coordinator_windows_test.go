@@ -15,6 +15,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/provider"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -281,9 +282,9 @@ func TestHumanMessageBeforeNextOrchestratorRequest(t *testing.T) {
 	if !errors.Is(err, stop) || res.Round != 1 || requests != 2 {
 		t.Fatal(res, requests, err)
 	}
-	pending, err := o.Store.PendingMessages(g.ID)
-	if err != nil || len(pending) != 0 {
-		t.Fatal(pending, err)
+	detail, err := o.Store.Detail(t.Context(), g.ID)
+	if err != nil || len(detail.Pending) != 0 {
+		t.Fatal(detail.Pending, err)
 	}
 	const followup = "while stopped"
 	if _, err := o.Store.Tell(g.ID, followup); err != nil {
@@ -296,6 +297,44 @@ func TestHumanMessageBeforeNextOrchestratorRequest(t *testing.T) {
 		return codex.Response{}, stop
 	})
 	if _, err := taskloop.Run(t.Context(), g.ID, o); !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+}
+
+func TestOrchestratorHasOriginAfterHandoff(t *testing.T) {
+	g, o, _ := fixture(t, testdir.New(t))
+	const body = "띄어쓰기 그대로  \n원문 끝  "
+	c, err := o.Store.CreateConversation(g.Repo, "", filepath.Join(o.Home, "projects", "fixture", "conversations"), "default", store.HumanWord{Body: body}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := o.Store.AddConversationTask(c.ID, g.Repo, g.Base, g, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	word, err := o.Store.HumanWord(c.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := errors.New("확인 마침")
+	var first string
+	o.Orchestrator = model(func(_ context.Context, req codex.Request) (codex.Response, error) {
+		text := messages(req)
+		for _, part := range []string{"# 사람 원문(참고, 완료 기준은 명세가 정본)", "[1 · " + word.RecordedAt + "]\n" + body} {
+			if !strings.Contains(text, part) {
+				return codex.Response{}, fmt.Errorf("원문 누락: %q", text)
+			}
+		}
+		if first == "" {
+			first = req.RunID
+		}
+		if req.RunID != first {
+			return codex.Response{}, stop
+		}
+		return reply(), nil
+	})
+	_, err = taskloop.Run(t.Context(), id, o)
+	if !errors.Is(err, stop) {
 		t.Fatal(err)
 	}
 }

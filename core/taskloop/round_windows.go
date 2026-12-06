@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -94,6 +95,19 @@ func (r *run) notifyDecision(d gate.Decision) {
 }
 
 func (r *run) coordinate() (string, error) {
+	brief := r.task.brief()
+	origin, err := r.opts.Store.Origin(r.task.ID)
+	if err != nil {
+		return "", err
+	}
+	if origin != nil {
+		var b strings.Builder
+		b.WriteString("\n\n# 사람 원문(참고, 완료 기준은 명세가 정본)")
+		for _, word := range origin.Words {
+			fmt.Fprintf(&b, "\n\n[%d · %s]\n%s", word.Seq, word.RecordedAt, word.Body)
+		}
+		brief += b.String()
+	}
 	s := session.Session{Role: "orchestrator", Provider: r.opts.Orchestrator, Contract: orchestratorContract, Tools: session.Tools{Harness: r.tools()}}
 	checkpoint := r.coordinator
 	if r.notice != "" {
@@ -103,7 +117,7 @@ func (r *run) coordinate() (string, error) {
 	}
 	for {
 		r.mu.Lock()
-		s.Brief = r.task.brief() + "\n\n# Handoff\n" + r.handoffTextLocked()
+		s.Brief = brief + "\n\n# Handoff\n" + r.handoffTextLocked()
 		r.mu.Unlock()
 		res, err := r.session(r.ctx, "", s, nil, checkpoint)
 		checkpoint = store.Checkpoint{}

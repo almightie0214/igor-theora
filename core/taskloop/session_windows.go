@@ -48,14 +48,14 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		return session.Result{}, err
 	}
 	s.Compact, s.Tools.Stall = r.opts.Compact, r.opts.Stall
-	var through int64
+	var finishDelivery func(bool) error
 	if s.Role == "orchestrator" {
 		s.BeforeReceive = func() ([]session.Message, error) {
-			rows, err := r.opts.Store.PendingMessages(r.task.ID)
+			rows, finish, err := r.opts.Store.BeginDelivery(ctx, r.task.ID)
+			finishDelivery = finish
 			var inbox []session.Message
 			for _, row := range rows {
 				inbox = append(inbox, session.Message{From: "human", Text: row.Body})
-				through = row.ID
 			}
 			return inbox, err
 		}
@@ -66,14 +66,21 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		if recordErr != nil {
 			return
 		}
+		if finishDelivery != nil && e.Request != nil && !e.Memo {
+			recordErr = finishDelivery(true)
+			finishDelivery = nil
+			if recordErr != nil {
+				r.abort(recordErr)
+				return
+			}
+		}
 		recordErr = r.recordEvent(piece, s.Role, checkpoint, e)
 		if recordErr != nil {
 			r.abort(recordErr)
 			return
 		}
 		if e.Request != nil && !e.Memo && s.Role == "orchestrator" {
-			recordErr = r.acknowledge(through)
-			through = 0
+			recordErr = r.specReceived()
 			if recordErr != nil {
 				r.abort(recordErr)
 				return
@@ -101,6 +108,9 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		}
 	}
 	res, err := session.Run(ctx, s)
+	if finishDelivery != nil {
+		err = errors.Join(err, finishDelivery(false))
+	}
 	if report != nil {
 		report.Tokens += res.Usage.Input + res.Usage.Output
 	}
@@ -111,17 +121,12 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 	return res, errors.Join(err, recordErr, endErr)
 }
 
-func (r *run) acknowledge(through int64) error {
-	if through != 0 {
-		if err := r.opts.Store.Delivered(r.task.ID, through); err != nil {
-			return err
-		}
+func (r *run) specReceived() error {
+	if r.previous == nil || r.notice == "" {
+		return nil
 	}
-	if r.previous != nil && r.notice != "" {
-		r.notice = ""
-		return r.opts.Store.SpecNotified(r.task.ID)
-	}
-	return nil
+	r.notice = ""
+	return r.opts.Store.SpecNotified(r.task.ID)
 }
 
 func (p *pieceReport) command(w *session.WorkFact, backgrounds map[uint64]int) {

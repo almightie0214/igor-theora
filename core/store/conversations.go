@@ -1,0 +1,218 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
+)
+
+type Conversation struct {
+	ID        string `json:"id"`
+	Repo      string `json:"repo"`
+	Task      string `json:"task,omitempty"`
+	Title     string `json:"title"`
+	CreatedAt string `json:"created_at"`
+	ActiveAt  string `json:"active_at"`
+	SeenAt    string `json:"seen_at"`
+	Mode      string `json:"mode"`
+	Dir       string `json:"-"`
+	Status    string `json:"status"`
+	Unread    bool   `json:"unread"`
+	Tokens    int    `json:"tokens"`
+}
+
+type HumanWord struct {
+	Seq        int      `json:"seq"`
+	Body       string   `json:"body"`
+	Images     []string `json:"images"`
+	RecordedAt string   `json:"recorded_at"`
+}
+
+func (s *Store) CreateConversation(repo, task, parentDir, mode string, first HumanWord, prepare func(dir string) error) (Conversation, error) {
+	var c Conversation
+	if strings.TrimSpace(first.Body) == "" && len(first.Images) == 0 {
+		return c, errors.New("첫 말이 비어 있음")
+	}
+	repo, err := filepath.Abs(repo)
+	if err != nil {
+		return c, err
+	}
+	c.Repo = fileio.NormalizedPath(repo)
+	c.Task, c.Mode, c.Status = task, mode, "working"
+	title, _, _ := strings.Cut(first.Body, "\n")
+	runes := []rune(strings.TrimSuffix(title, "\r"))
+	c.Title = string(runes[:min(40, len(runes))])
+	err = s.write(func(tx *sql.Tx) error {
+		if task != "" {
+			var taskRepo string
+			if err := tx.QueryRow("SELECT repo FROM tasks WHERE id=?", task).Scan(&taskRepo); err != nil {
+				return err
+			}
+			if taskRepo != c.Repo {
+				return errors.New("Task 프로젝트가 다름")
+			}
+		}
+		if err := tx.QueryRow("SELECT 'C-' || (coalesce(max(cast(substr(id,3) as integer)),0)+1) FROM conversations").Scan(&c.ID); err != nil {
+			return err
+		}
+		c.Dir = filepath.Join(parentDir, c.ID)
+		c.CreatedAt = stamp()
+		c.ActiveAt, c.SeenAt = c.CreatedAt, c.CreatedAt
+		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,dir) VALUES(?,?,nullif(?,''),?,?,'',?,?,?)`, c.ID, c.Repo, task, c.Title, c.CreatedAt, c.SeenAt, mode, c.Dir); err != nil {
+			return err
+		}
+		if _, err := addWord(tx, c.ID, first, c.CreatedAt); err != nil {
+			return err
+		}
+		if prepare != nil {
+			return prepare(c.Dir)
+		}
+		return nil
+	})
+	return c, err
+}
+
+const conversationColumns = `SELECT c.id,repo,coalesce(task_id,''),title,created_at,active_at,seen_at,mode,dir,
+ coalesce((SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'working'),
+ coalesce((SELECT role='assistant' AND recorded_at>c.seen_at FROM events WHERE conversation_id=c.id AND kind='turn' AND role IN ('assistant','human') ORDER BY id DESC LIMIT 1),0),
+ (SELECT coalesce(sum(input+output),0) FROM usage WHERE conversation_id=c.id) FROM conversations c`
+
+func readConversations(db queryer, query, key string) ([]Conversation, error) {
+	return readRows(db, key, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
+		return r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Dir, &c.Status, &c.Unread, &c.Tokens)
+	})
+}
+func (s *Store) Conversations(project string) ([]Conversation, error) {
+	if project != "" {
+		project = fileio.NormalizedPath(project)
+	}
+	return readConversations(s.db, " WHERE (?1='' OR repo=?1) ORDER BY active_at DESC,id", project)
+}
+func (s *Store) Conversation(id string) (Conversation, error) {
+	rows, err := readConversations(s.db, " WHERE id=?", id)
+	if err == nil && len(rows) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return Conversation{}, err
+	}
+	return rows[0], nil
+}
+func (s *Store) SeeConversation(id string) error {
+	return changedOne(s.exec("UPDATE conversations SET seen_at=active_at WHERE id=?", id))
+}
+func (s *Store) SetConversationMode(id, mode string) error {
+	return changedOne(s.exec("UPDATE conversations SET mode=? WHERE id=?", mode, id))
+}
+
+func (s *Store) AddHumanWord(id string, word HumanWord) (int, error) {
+	var seq int
+	err := s.write(func(tx *sql.Tx) error {
+		var err error
+		seq, err = addWord(tx, id, word, stamp())
+		return err
+	})
+	return seq, err
+}
+func addWord(tx *sql.Tx, id string, word HumanWord, at string) (int, error) {
+	if strings.TrimSpace(word.Body) == "" && len(word.Images) == 0 {
+		return 0, errors.New("말이 비어 있음")
+	}
+	images := word.Images
+	if images == nil {
+		images = []string{}
+	}
+	var seq int
+	err := tx.QueryRow(`INSERT INTO human_words(conversation_id,seq,body,images,recorded_at)
+ SELECT ?1,coalesce(max(seq),0)+1,?2,?3,?4 FROM human_words WHERE conversation_id=?1 RETURNING seq`, id, word.Body, jsonText{images}, at).Scan(&seq)
+	if err != nil {
+		return 0, err
+	}
+	return seq, conversationEvent(tx, id, "human", "turn", word.Body, at, map[string]int{"seq": seq})
+}
+
+const wordColumns = "SELECT seq,body,images,recorded_at FROM human_words "
+
+func readWord(r *sql.Rows, w *HumanWord) error {
+	var images []byte
+	if err := r.Scan(&w.Seq, &w.Body, &images, &w.RecordedAt); err != nil {
+		return err
+	}
+	return json.Unmarshal(images, &w.Images)
+}
+func (s *Store) HumanWords(id string, after int) ([]HumanWord, error) {
+	return readRows(s.db, id, wordColumns+"WHERE conversation_id=? AND seq>? ORDER BY seq", readWord, after)
+}
+func (s *Store) HumanWord(id string, seq int) (HumanWord, error) {
+	rows, err := readRows(s.db, id, wordColumns+"WHERE conversation_id=? AND seq=?", readWord, seq)
+	if err == nil && len(rows) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		return HumanWord{}, err
+	}
+	return rows[0], nil
+}
+
+func conversationEvent(tx *sql.Tx, id, role, kind, summary, at string, data any) error {
+	// Consecutive Windows clock readings can coincide. Seeing one event must
+	// never acknowledge the next model reply on that same clock tick.
+	var last string
+	if err := tx.QueryRow("SELECT active_at FROM conversations WHERE id=?", id).Scan(&last); err != nil {
+		return err
+	}
+	if at <= last {
+		t, err := time.Parse(stampLayout, last)
+		if err != nil {
+			return err
+		}
+		at = t.Add(time.Nanosecond).Format(stampLayout)
+	}
+	var value any
+	if data != nil {
+		value = jsonText{data}
+	}
+	line := []rune(strings.Join(strings.Fields(summary), " "))
+	summary = string(line[:min(len(line), 320)])
+	_, err := tx.Exec(`INSERT INTO events(conversation_id,sequence,role,kind,summary,data,recorded_at)
+ SELECT ?1,coalesce(max(sequence),0)+1,?2,?3,?4,?5,?6 FROM events WHERE conversation_id=?1`, id, role, kind, summary, value, at)
+	if err != nil {
+		return err
+	}
+	return changedOne(tx.Exec("UPDATE conversations SET active_at=? WHERE id=?", at, id))
+}
+func (s *Store) ConversationEvent(id, role, kind, summary string, data ...any) error {
+	var value any
+	if len(data) > 0 {
+		value = data[0]
+	}
+	return s.write(func(tx *sql.Tx) error { return conversationEvent(tx, id, role, kind, summary, stamp(), value) })
+}
+
+func (s *Store) ConversationUsage(id string, resp codex.Response) error {
+	return s.write(func(tx *sql.Tx) error {
+		for _, attempt := range resp.Tried {
+			if err := insertConversationUsage(tx, id, attempt.Provider, attempt.Model, attempt.Account, attempt.Usage); err != nil {
+				return err
+			}
+		}
+		if resp.Usage == (codex.Usage{}) && resp.Model == "" {
+			return nil
+		}
+		return insertConversationUsage(tx, id, resp.Provider, resp.Model, resp.Account, resp.Usage)
+	})
+}
+func insertConversationUsage(tx *sql.Tx, id, provider, model, account string, u codex.Usage) error {
+	var cached *int
+	if u.Known.CachedInput {
+		cached = &u.CachedInput
+	}
+	_, err := tx.Exec(`INSERT INTO usage(conversation_id,role,provider,model,account,input,cached_input,output,recorded_at) VALUES(?,'assistant',?,?,?,?,?,?,?)`, id, provider, model, account, u.Input, cached, u.Output, stamp())
+	return err
+}

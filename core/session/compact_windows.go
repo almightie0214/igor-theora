@@ -21,6 +21,7 @@ type conversation struct {
 	memory, tail, images []codex.Item
 	ids                  []int
 	recent, idle         int
+	waiting              bool
 	pin, lastReply       codex.Destination
 	input, window        int
 	log                  transcript
