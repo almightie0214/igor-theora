@@ -1,6 +1,6 @@
 BEGIN IMMEDIATE;
 
-CREATE TABLE IF NOT EXISTS goals (
+CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY NOT NULL,
     repo TEXT NOT NULL,
     base TEXT NOT NULL,
@@ -14,20 +14,20 @@ CREATE TABLE IF NOT EXISTS goals (
     end_reason TEXT
 );
 
-CREATE TABLE IF NOT EXISTS wheels (
-    goal_id TEXT NOT NULL REFERENCES goals(id),
+CREATE TABLE IF NOT EXISTS rounds (
+    task_id TEXT NOT NULL REFERENCES tasks(id),
     number INTEGER NOT NULL,
     started_at TEXT NOT NULL,
     ended_at TEXT,
     candidate_snapshot TEXT,
     verdict TEXT,
     intervention_stage TEXT,
-    PRIMARY KEY (goal_id, number)
+    PRIMARY KEY (task_id, number)
 );
 
 CREATE TABLE IF NOT EXISTS pieces (
-    goal_id TEXT NOT NULL,
-    wheel INTEGER NOT NULL,
+    task_id TEXT NOT NULL,
+    round INTEGER NOT NULL,
     id TEXT NOT NULL,
     description TEXT NOT NULL,
     acceptance INTEGER NOT NULL,
@@ -36,14 +36,14 @@ CREATE TABLE IF NOT EXISTS pieces (
     end_snapshot TEXT,
     report TEXT,
     commands TEXT,
-    PRIMARY KEY (goal_id, id),
-    FOREIGN KEY (goal_id, wheel) REFERENCES wheels(goal_id, number)
+    PRIMARY KEY (task_id, id),
+    FOREIGN KEY (task_id, round) REFERENCES rounds(task_id, number)
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY,
-    goal_id TEXT NOT NULL REFERENCES goals(id),
-    wheel INTEGER,
+    task_id TEXT NOT NULL REFERENCES tasks(id),
+    round INTEGER,
     piece_id TEXT,
     role TEXT NOT NULL,
     started_at TEXT NOT NULL,
@@ -53,17 +53,17 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 CREATE TABLE IF NOT EXISTS handoffs (
-    goal_id TEXT NOT NULL,
-    wheel INTEGER NOT NULL,
+    task_id TEXT NOT NULL,
+    round INTEGER NOT NULL,
     facts TEXT NOT NULL,
     interpretation TEXT NOT NULL,
-    PRIMARY KEY (goal_id, wheel),
-    FOREIGN KEY (goal_id, wheel) REFERENCES wheels(goal_id, number)
+    PRIMARY KEY (task_id, round),
+    FOREIGN KEY (task_id, round) REFERENCES rounds(task_id, number)
 );
 
 CREATE TABLE IF NOT EXISTS decisions (
-    goal_id TEXT NOT NULL REFERENCES goals(id),
-    wheel INTEGER,
+    task_id TEXT NOT NULL REFERENCES tasks(id),
+    round INTEGER,
     actor TEXT NOT NULL,
     situation TEXT NOT NULL,
     choice TEXT NOT NULL,
@@ -73,8 +73,8 @@ CREATE TABLE IF NOT EXISTS decisions (
 );
 
 CREATE TABLE IF NOT EXISTS events (
-    goal_id TEXT NOT NULL REFERENCES goals(id),
-    wheel INTEGER,
+    task_id TEXT NOT NULL REFERENCES tasks(id),
+    round INTEGER,
     piece_id TEXT,
     sequence INTEGER NOT NULL,
     recorded_at TEXT NOT NULL,
@@ -83,12 +83,12 @@ CREATE TABLE IF NOT EXISTS events (
     summary TEXT NOT NULL,
     transcript_path TEXT,
     transcript_line INTEGER,
-    PRIMARY KEY (goal_id, sequence)
+    PRIMARY KEY (task_id, sequence)
 );
 
 CREATE TABLE IF NOT EXISTS usage (
-    goal_id TEXT NOT NULL REFERENCES goals(id),
-    wheel INTEGER,
+    task_id TEXT NOT NULL REFERENCES tasks(id),
+    round INTEGER,
     piece_id TEXT,
     role TEXT NOT NULL,
     provider TEXT NOT NULL,
@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS usage (
 );
 
 CREATE TABLE IF NOT EXISTS acceptance (
-    goal_id TEXT PRIMARY KEY NOT NULL REFERENCES goals(id),
+    task_id TEXT PRIMARY KEY NOT NULL REFERENCES tasks(id),
     command TEXT NOT NULL,
     file_hashes TEXT NOT NULL,
     snapshot TEXT NOT NULL,
@@ -107,18 +107,18 @@ CREATE TABLE IF NOT EXISTS acceptance (
 );
 
 CREATE TABLE IF NOT EXISTS verdicts (
-    goal_id TEXT NOT NULL,
-    wheel INTEGER NOT NULL,
+    task_id TEXT NOT NULL,
+    round INTEGER NOT NULL,
     snapshot TEXT NOT NULL,
     verdict TEXT NOT NULL,
     recorded_at TEXT NOT NULL,
-    PRIMARY KEY (goal_id, wheel),
-    FOREIGN KEY (goal_id, wheel) REFERENCES wheels(goal_id, number)
+    PRIMARY KEY (task_id, round),
+    FOREIGN KEY (task_id, round) REFERENCES rounds(task_id, number)
 );
 
 CREATE TABLE IF NOT EXISTS landings (
-    goal_id TEXT PRIMARY KEY NOT NULL REFERENCES goals(id),
-    wheel INTEGER NOT NULL,
+    task_id TEXT PRIMARY KEY NOT NULL REFERENCES tasks(id),
+    round INTEGER NOT NULL,
     repository TEXT NOT NULL,
     complete INTEGER NOT NULL,
     base_branch TEXT NOT NULL,
@@ -131,7 +131,7 @@ CREATE TABLE IF NOT EXISTS landings (
 
 CREATE TABLE IF NOT EXISTS pair_metrics (
     project TEXT NOT NULL,
-    goal_id TEXT NOT NULL REFERENCES goals(id),
+    task_id TEXT NOT NULL REFERENCES tasks(id),
     metrics TEXT NOT NULL,
     recorded_at TEXT NOT NULL
 );

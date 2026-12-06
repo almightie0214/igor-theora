@@ -131,7 +131,7 @@ func TestPrefetchAndRecall(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	w := new(worker)
-	res, err := session.Run(ctx, session.Session{Role: "implementer", Contract: "contract", Transcript: path, Brief: "goal", Inbox: inbox, Provider: api, Tools: session.Tools{Executor: w}, Record: func(e session.Event) {
+	res, err := session.Run(ctx, session.Session{Role: "implementer", Contract: "contract", Transcript: path, Brief: "task", Inbox: inbox, Provider: api, Tools: session.Tools{Executor: w}, Record: func(e session.Event) {
 		if e.Compaction != nil {
 			comp = append(comp, *e.Compaction)
 		}
@@ -214,7 +214,7 @@ func TestSegmentMerge(t *testing.T) {
 				}
 			}
 			w := &worker{shellResult: sandbox.Result{Exit: 7, Stopped: "stalled", Stderr: []byte("1\n2\n3\n4\nOMITTED")}}
-			res, err := session.Run(t.Context(), session.Session{Role: "implementer", Contract: "contract", Transcript: filepath.Join(testdir.New(t), "log"), Inbox: inbox, Brief: "goal", Provider: api, Tools: session.Tools{Executor: w}, Record: func(e session.Event) {
+			res, err := session.Run(t.Context(), session.Session{Role: "implementer", Contract: "contract", Transcript: filepath.Join(testdir.New(t), "log"), Inbox: inbox, Brief: "task", Provider: api, Tools: session.Tools{Executor: w}, Record: func(e session.Event) {
 				if e.Compaction != nil {
 					comp = append(comp, *e.Compaction)
 				}
@@ -272,7 +272,7 @@ func TestFailedMemo(t *testing.T) {
 		}
 	}
 	var event session.Compaction
-	res, err := session.Run(t.Context(), session.Session{Role: "implementer", Contract: "contract", Transcript: filepath.Join(testdir.New(t), "log"), Brief: "goal", Provider: api, Tools: session.Tools{Executor: new(worker)}, Record: func(e session.Event) {
+	res, err := session.Run(t.Context(), session.Session{Role: "implementer", Contract: "contract", Transcript: filepath.Join(testdir.New(t), "log"), Brief: "task", Provider: api, Tools: session.Tools{Executor: new(worker)}, Record: func(e session.Event) {
 		if e.Compaction != nil {
 			event = *e.Compaction
 		}
@@ -343,7 +343,7 @@ func TestRefreshAfterOverflow(t *testing.T) {
 			}
 		}
 		var windows []session.WindowChange
-		res, err := session.Run(t.Context(), session.Session{Role: "implementer", Contract: "contract", Transcript: filepath.Join(testdir.New(t), "log"), Brief: "goal", Provider: api, Tools: session.Tools{Executor: new(worker)}, Record: func(e session.Event) {
+		res, err := session.Run(t.Context(), session.Session{Role: "implementer", Contract: "contract", Transcript: filepath.Join(testdir.New(t), "log"), Brief: "task", Provider: api, Tools: session.Tools{Executor: new(worker)}, Record: func(e session.Event) {
 			if e.Window != nil {
 				windows = append(windows, *e.Window)
 			}

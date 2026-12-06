@@ -14,15 +14,15 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/goalloop"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
 func main() {
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora-run <goal.json> | theora-run login <provider> | theora-run models [provider]")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora-run <task.json> | theora-run login <provider> | theora-run models [provider]")
 	}
 	flag.Parse()
 	args := flag.Args()
@@ -75,7 +75,7 @@ func login(ctx context.Context, name string) error {
 }
 
 func run(ctx context.Context, path string) error {
-	g, err := goalloop.Load(path)
+	g, err := taskloop.Load(path)
 	if err != nil {
 		return err
 	}
@@ -104,7 +104,7 @@ func run(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
-	_, err = goalloop.Run(ctx, g, goalloop.Options{
+	_, err = taskloop.Run(ctx, g, taskloop.Options{
 		Compact: compact, Stall: stall, Home: home, WorkerExe: filepath.Join(filepath.Dir(exe), "theora-worker.exe"),
 		Store: db, Orchestrator: roles.Orchestrator, Implementer: roles.Implementer, Reviewer: roles.Reviewer, Progress: os.Stderr,
 	})

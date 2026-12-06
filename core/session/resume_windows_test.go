@@ -131,7 +131,7 @@ func TestResumeCompaction(t *testing.T) {
 		}
 	}
 	s := implementerSession(t, api, new(worker))
-	s.Brief = "goal"
+	s.Brief = "task"
 	inbox := make(chan session.Message, 1)
 	inbox <- session.Message{From: "human", Text: strings.Repeat("원문", 3000)}
 	s.Inbox = inbox

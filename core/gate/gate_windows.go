@@ -42,7 +42,7 @@ type Acceptance struct {
 }
 
 type Decision struct {
-	Wheel      int    `json:"wheel"`
+	Round      int    `json:"round"`
 	RecordedAt string `json:"recorded_at"`
 	Actor      string `json:"actor"`
 	Situation  string `json:"situation"`

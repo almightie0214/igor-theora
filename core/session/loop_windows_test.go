@@ -143,7 +143,7 @@ func TestSession(t *testing.T) {
 	var requests []codex.Request
 	var responses []codex.Response
 	s := session.Session{Role: "implementer", Transcript: filepath.Join(testdir.New(t), "transcript.jsonl"),
-		Provider: p, Tools: session.Tools{Executor: w, Stall: 3 * time.Minute}, Contract: "세션 계약", AgentsMD: "rules A\n", ClaudeMD: "rules C\n", Brief: "goal\n지난 바퀴\n",
+		Provider: p, Tools: session.Tools{Executor: w, Stall: 3 * time.Minute}, Contract: "세션 계약", AgentsMD: "rules A\n", ClaudeMD: "rules C\n", Brief: "task\n지난 회차\n",
 		Record: func(e session.Event) {
 			switch {
 			case e.Request != nil:

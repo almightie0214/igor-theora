@@ -69,8 +69,8 @@ report status를 done으로 하고 summary에는 채운 JSON 객체 하나만 �
 // Generate retries rejected proposals in fresh read-only sessions. Operational
 // errors return immediately. Preparation is verified against the base snapshot.
 func Generate(ctx context.Context, work, base string, d Deps) (Definition, error) {
-	const goal = "저장소의 내보내기 검사 정의를 작성한다."
-	brief := goal
+	const task = "저장소의 내보내기 검사 정의를 작성한다."
+	brief := task
 	var previous string
 	for {
 		res, err := d.readSession(ctx, work, "gate-init", session.Session{Contract: initContract, Brief: brief})
@@ -85,7 +85,7 @@ func Generate(ctx context.Context, work, base string, d Deps) (Definition, error
 			return def, fmt.Errorf("%w: %s", ErrNoProgress, reason)
 		}
 		previous = key
-		brief = goal + "\n\n# Handoff\n" + reason
+		brief = task + "\n\n# Handoff\n" + reason
 	}
 }
 

@@ -6,15 +6,15 @@ import (
 	"errors"
 )
 
-type GoalRun struct {
+type TaskRun struct {
 	Dir, Ref, Workspace, EndReason, SpecNotice string
 	Spec, Checkout                             json.RawMessage
 }
 
-func (s *Store) GoalRun(id string) (*GoalRun, error) {
-	var g GoalRun
+func (s *Store) TaskRun(id string) (*TaskRun, error) {
+	var g TaskRun
 	var spec, checkout []byte
-	err := s.db.QueryRow(`SELECT run_dir,snapshot_ref,workspace,coalesce(end_reason,''),spec,checkout,spec_notice FROM goals WHERE id=?`, id).
+	err := s.db.QueryRow(`SELECT run_dir,snapshot_ref,workspace,coalesce(end_reason,''),spec,checkout,spec_notice FROM tasks WHERE id=?`, id).
 		Scan(&g.Dir, &g.Ref, &g.Workspace, &g.EndReason, &spec, &checkout, &g.SpecNotice)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -29,7 +29,7 @@ func (s *Store) SaveCheckout(id string, checkout any, decision *Decision) error 
 		return err
 	}
 	defer tx.Rollback()
-	if err := changedOne(tx.Exec("UPDATE goals SET checkout=? WHERE id=?", jsonText{checkout}, id)); err != nil {
+	if err := changedOne(tx.Exec("UPDATE tasks SET checkout=? WHERE id=?", jsonText{checkout}, id)); err != nil {
 		return err
 	}
 	if decision != nil {
@@ -40,26 +40,26 @@ func (s *Store) SaveCheckout(id string, checkout any, decision *Decision) error 
 	return tx.Commit()
 }
 
-func (s *Store) ResumeGoal(id, repo, base, workspace, notice string, spec any, reset Decision, change *Decision) error {
+func (s *Store) ResumeTask(id, repo, base, workspace, notice string, spec any, reset Decision, change *Decision) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := changedOne(tx.Exec("UPDATE goals SET status='running',end_reason=NULL,workspace=?,repo=?,base=?,spec=?,spec_notice=? WHERE id=?", workspace, repo, base, jsonText{spec}, notice, id)); err != nil {
+	if err := changedOne(tx.Exec("UPDATE tasks SET status='running',end_reason=NULL,workspace=?,repo=?,base=?,spec=?,spec_notice=? WHERE id=?", workspace, repo, base, jsonText{spec}, notice, id)); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("UPDATE wheels SET ended_at=NULL WHERE goal_id=? AND verdict IS NULL", id); err != nil {
+	if _, err := tx.Exec("UPDATE rounds SET ended_at=NULL WHERE task_id=? AND verdict IS NULL", id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("UPDATE sessions SET ended_at=?,end_reason='interrupted' WHERE goal_id=? AND ended_at IS NULL", stamp(), id); err != nil {
+	if _, err := tx.Exec("UPDATE sessions SET ended_at=?,end_reason='interrupted' WHERE task_id=? AND ended_at IS NULL", stamp(), id); err != nil {
 		return err
 	}
 	if err := changedOne(tx.Exec(insertDecision, reset.values(id)...)); err != nil {
 		return err
 	}
 	if change != nil {
-		if _, err := tx.Exec("DELETE FROM acceptance WHERE goal_id=?", id); err != nil {
+		if _, err := tx.Exec("DELETE FROM acceptance WHERE task_id=?", id); err != nil {
 			return err
 		}
 		if err := changedOne(tx.Exec(insertDecision, change.values(id)...)); err != nil {
@@ -70,7 +70,7 @@ func (s *Store) ResumeGoal(id, repo, base, workspace, notice string, spec any, r
 }
 
 type History struct {
-	Wheel          int
+	Round          int
 	Judged         bool
 	Facts          json.RawMessage
 	Interpretation string
@@ -83,50 +83,50 @@ type History struct {
 
 type SavedPiece struct {
 	ID, Description, Status, Start string
-	Wheel                          int
+	Round                          int
 	Acceptance                     bool
 	Report, Commands               []byte
 	Tokens                         int
 }
 
-func (s *Store) History(goal string) (History, error) {
+func (s *Store) History(task string) (History, error) {
 	var h History
-	err := s.db.QueryRow(`SELECT number,verdict IS NOT NULL FROM wheels WHERE goal_id=? ORDER BY number DESC LIMIT 1`, goal).Scan(&h.Wheel, &h.Judged)
+	err := s.db.QueryRow(`SELECT number,verdict IS NOT NULL FROM rounds WHERE task_id=? ORDER BY number DESC LIMIT 1`, task).Scan(&h.Round, &h.Judged)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return h, err
 	}
 	var facts, hashes []byte
-	err = s.db.QueryRow(`SELECT facts,interpretation FROM handoffs WHERE goal_id=? ORDER BY wheel DESC LIMIT 1`, goal).Scan(&facts, &h.Interpretation)
+	err = s.db.QueryRow(`SELECT facts,interpretation FROM handoffs WHERE task_id=? ORDER BY round DESC LIMIT 1`, task).Scan(&facts, &h.Interpretation)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return h, err
 	}
-	err = s.db.QueryRow("SELECT command,file_hashes FROM acceptance WHERE goal_id=?", goal).Scan(&h.Command, &hashes)
+	err = s.db.QueryRow("SELECT command,file_hashes FROM acceptance WHERE task_id=?", task).Scan(&h.Command, &hashes)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return h, err
 	}
 	h.Facts, h.Hashes = facts, hashes
-	h.Decisions, err = readRows(s.db, goal, `SELECT coalesce(wheel,0),recorded_at,actor,situation,choice,reason FROM decisions WHERE goal_id=? ORDER BY rowid`, func(row *sql.Rows, d *Decision) error {
-		return row.Scan(&d.Wheel, &d.RecordedAt, &d.Actor, &d.Situation, &d.Choice, &d.Reason)
+	h.Decisions, err = readRows(s.db, task, `SELECT coalesce(round,0),recorded_at,actor,situation,choice,reason FROM decisions WHERE task_id=? ORDER BY rowid`, func(row *sql.Rows, d *Decision) error {
+		return row.Scan(&d.Round, &d.RecordedAt, &d.Actor, &d.Situation, &d.Choice, &d.Reason)
 	})
 	if err != nil {
 		return h, err
 	}
-	h.Orchestrators, err = readRows(s.db, goal, `SELECT checkpoint_path,`+sessionRequested+` FROM sessions s WHERE goal_id=? AND role='orchestrator' ORDER BY id`, func(row *sql.Rows, c *Checkpoint) error {
+	h.Orchestrators, err = readRows(s.db, task, `SELECT checkpoint_path,`+sessionRequested+` FROM sessions s WHERE task_id=? AND role='orchestrator' ORDER BY id`, func(row *sql.Rows, c *Checkpoint) error {
 		return row.Scan(&c.Path, &c.Requested)
 	})
 	if err != nil {
 		return h, err
 	}
-	h.Pieces, err = readRows(s.db, goal, `SELECT id,wheel,description,acceptance,status,start_snapshot,report,commands,
-		(SELECT coalesce(sum(tokens),0) FROM usage u WHERE u.goal_id=p.goal_id AND u.piece_id=p.id AND u.role='implementer')
-		FROM pieces p WHERE goal_id=? ORDER BY rowid`, func(row *sql.Rows, p *SavedPiece) error {
-		return row.Scan(&p.ID, &p.Wheel, &p.Description, &p.Acceptance, &p.Status, &p.Start, &p.Report, &p.Commands, &p.Tokens)
+	h.Pieces, err = readRows(s.db, task, `SELECT id,round,description,acceptance,status,start_snapshot,report,commands,
+		(SELECT coalesce(sum(tokens),0) FROM usage u WHERE u.task_id=p.task_id AND u.piece_id=p.id AND u.role='implementer')
+		FROM pieces p WHERE task_id=? ORDER BY rowid`, func(row *sql.Rows, p *SavedPiece) error {
+		return row.Scan(&p.ID, &p.Round, &p.Description, &p.Acceptance, &p.Status, &p.Start, &p.Report, &p.Commands, &p.Tokens)
 	})
 	return h, err
 }
 
-func readRows[T any](db *sql.DB, goal, query string, scan func(*sql.Rows, *T) error) ([]T, error) {
-	rows, err := db.Query(query, goal)
+func readRows[T any](db *sql.DB, task, query string, scan func(*sql.Rows, *T) error) ([]T, error) {
+	rows, err := db.Query(query, task)
 	if err != nil {
 		return nil, err
 	}
@@ -148,12 +148,12 @@ type Checkpoint struct {
 	Requested    bool
 }
 
-const sessionRequested = `EXISTS(SELECT 1 FROM events WHERE goal_id=s.goal_id AND transcript_path=s.checkpoint_path AND kind='model_request')`
+const sessionRequested = `EXISTS(SELECT 1 FROM events WHERE task_id=s.task_id AND transcript_path=s.checkpoint_path AND kind='model_request')`
 
-func (s *Store) LastSession(goal, piece, role string) (Checkpoint, error) {
+func (s *Store) LastSession(task, piece, role string) (Checkpoint, error) {
 	var c Checkpoint
 	err := s.db.QueryRow(`SELECT id,checkpoint_path,coalesce(end_reason,''),`+sessionRequested+`
-		FROM sessions s WHERE goal_id=? AND coalesce(piece_id,'')=? AND role=? ORDER BY id DESC LIMIT 1`, goal, piece, role).Scan(&c.ID, &c.Path, &c.Reason, &c.Requested)
+		FROM sessions s WHERE task_id=? AND coalesce(piece_id,'')=? AND role=? ORDER BY id DESC LIMIT 1`, task, piece, role).Scan(&c.ID, &c.Path, &c.Reason, &c.Requested)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, nil
 	}
@@ -163,13 +163,13 @@ func (s *Store) ReopenSession(id int64) error {
 	return changedOne(s.db.Exec("UPDATE sessions SET ended_at=NULL,end_reason=NULL WHERE id=?", id))
 }
 
-func (s *Store) RestartPiece(goal, id string) error {
-	return changedOne(s.db.Exec("UPDATE pieces SET status='running',end_snapshot=NULL,report=NULL WHERE goal_id=? AND id=?", goal, id))
+func (s *Store) RestartPiece(task, id string) error {
+	return changedOne(s.db.Exec("UPDATE pieces SET status='running',end_snapshot=NULL,report=NULL WHERE task_id=? AND id=?", task, id))
 }
-func (s *Store) PieceCommands(goal, id string, commands any) error {
-	return changedOne(s.db.Exec("UPDATE pieces SET commands=? WHERE goal_id=? AND id=?", jsonText{commands}, goal, id))
+func (s *Store) PieceCommands(task, id string, commands any) error {
+	return changedOne(s.db.Exec("UPDATE pieces SET commands=? WHERE task_id=? AND id=?", jsonText{commands}, task, id))
 }
 
-func (s *Store) SpecNotified(goal string) error {
-	return changedOne(s.db.Exec("UPDATE goals SET spec_notice='' WHERE id=?", goal))
+func (s *Store) SpecNotified(task string) error {
+	return changedOne(s.db.Exec("UPDATE tasks SET spec_notice='' WHERE id=?", task))
 }
