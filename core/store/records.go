@@ -33,8 +33,3 @@ func (s *Store) Usage(goal string, wheel int, piece, role, provider, model, acco
 	return changedOne(s.db.Exec(`INSERT INTO usage(goal_id, wheel, piece_id, role, provider, model, account, tokens, recorded_at)
 		VALUES(?, NULLIF(?, 0), NULLIF(?, ''), ?, ?, ?, ?, ?, ?)`, goal, wheel, piece, role, provider, model, account, tokens, stamp()))
 }
-
-func (s *Store) PinAcceptance(goal, command string, hashes map[string]string, snapshot string) error {
-	return changedOne(s.db.Exec(`INSERT INTO acceptance(goal_id, command, file_hashes, snapshot, pinned_at) VALUES(?, ?, ?, ?, ?)`,
-		goal, command, jsonText{hashes}, snapshot, stamp()))
-}

@@ -127,13 +127,10 @@ func (r *Repo) Snapshot(ctx context.Context) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	out, err := r.output(ctx, "rev-parse", "--verify", "--quiet", r.ref)
+	parent, err := r.Tip(ctx)
 	if err != nil {
-		if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
-			return "", err
-		}
+		return "", err
 	}
-	parent := strings.TrimSpace(string(out))
 	var previous map[string]entry
 	if parent != "" {
 		previous, err = r.tree(ctx, parent)
@@ -202,4 +199,13 @@ func (r *Repo) writeCommit(w *bufio.Writer, parent string, previous, files map[s
 	}
 	w.WriteString("\nget-mark :1\ndone\n")
 	return w.Flush()
+}
+
+// Tip returns the last committed snapshot, or an empty ID before the first snapshot.
+func (r *Repo) Tip(ctx context.Context) (string, error) {
+	out, err := r.output(ctx, "rev-parse", "--verify", "--quiet", r.ref)
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
+		return "", nil
+	}
+	return strings.TrimSpace(string(out)), err
 }

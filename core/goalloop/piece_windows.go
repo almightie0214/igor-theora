@@ -14,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 //go:embed contract.md
@@ -31,6 +32,8 @@ type piece struct {
 	Question    string              `json:"question,omitempty"`
 	Report      *pieceReport        `json:"report,omitempty"`
 	Reviews     []gate.ReviewResult `json:"reviews,omitempty"`
+	checkpoint  store.Checkpoint
+	prior       pieceReport
 	reply       chan string
 }
 type pieceReport struct {
@@ -88,7 +91,8 @@ func (r *run) spawn(ctx context.Context, desc string, acceptance bool) toolResul
 }
 
 func (r *run) implement(p *piece) {
-	report := pieceReport{Start: p.Start}
+	report := p.prior
+	report.Start = p.Start
 	result, err := r.workPiece(p, &report)
 	if errors.Is(err, provider.ErrAllBlocked) {
 		r.abort(err)
@@ -100,8 +104,11 @@ func (r *run) implement(p *piece) {
 	}
 	if err != nil {
 		report.Status, report.Detail = "error", err.Error()
+		if result.Reason == session.Canceled || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, provider.ErrAllBlocked) {
+			report.Status = "canceled"
+		}
 	}
-	// Workers have closed. Capture the final tree even when the Goal was canceled.
+	// A canceled call may have written only part of a file.
 	if err := r.finishPiece(context.WithoutCancel(r.ctx), p, &report, command); err != nil {
 		r.abort(err)
 	}
@@ -121,8 +128,13 @@ func (r *run) workPiece(p *piece, report *pieceReport) (res session.Result, err 
 	brief := r.goal.brief() + "\n\n# Piece " + p.ID + "\n" + p.Description
 	s := session.Session{Role: "implementer", Provider: r.opts.Implementer, Contract: contract, AgentsMD: r.agents, ClaudeMD: r.claude, Brief: brief,
 		Tools: session.Tools{Executor: w, Acceptance: p.Acceptance, Harness: []session.HarnessTool{ask}}}
+	checkpoint := p.checkpoint
+	if checkpoint.Reason == string(session.ContextFull) {
+		s.Brief = brief + "\n\n# Handoff\n" + jsonText(report)
+	}
 	for {
-		res, err = r.session(r.ctx, p.ID, s, report)
+		res, err = r.session(r.ctx, p.ID, s, report, checkpoint)
+		checkpoint = store.Checkpoint{}
 		if err != nil || res.Reason != session.ContextFull {
 			return res, err
 		}
@@ -140,7 +152,15 @@ func (r *run) workPiece(p *piece, report *pieceReport) (res session.Result, err 
 }
 
 func (r *run) finishPiece(ctx context.Context, p *piece, report *pieceReport, command string) error {
-	end, err := r.store.Snapshot(ctx)
+	status := report.Status
+
+	var end string
+	var err error
+	if status == "canceled" {
+		end, err = r.store.Tip(ctx)
+	} else {
+		end, err = r.store.Snapshot(ctx)
+	}
 	if err != nil {
 		return err
 	}
@@ -151,20 +171,28 @@ func (r *run) finishPiece(ctx context.Context, p *piece, report *pieceReport, co
 	report.End, report.Changes = end, diff.Changes
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	var pin *store.Pin
 	if p.Acceptance && report.Status == "done" {
-		if err := r.pinLocked(ctx, report, command); err != nil {
+		pin, err = r.acceptancePin(ctx, report, command)
+		if err != nil {
 			return err
 		}
 	}
-	if err := r.opts.Store.FinishPiece(r.goal.ID, p.ID, report.Status, end, report); err != nil {
+	if err := r.opts.Store.FinishPiece(r.goal.ID, p.ID, status, end, report, pin); err != nil {
 		return err
 	}
-	p.Status, p.Report, p.Question = report.Status, report, ""
+	if pin != nil {
+		r.acceptance = &gate.Acceptance{Command: pin.Command, FileHashes: pin.Hashes}
+		d := gate.Decision(pin.Decision)
+		r.decisions = append(r.decisions, d)
+		r.notifyDecision(d)
+	}
+	p.Status, p.Report, p.Question = status, report, ""
 	r.publishLocked(p.ID, jsonText(p))
 	return r.saveLocked()
 }
 
-func (r *run) pinLocked(ctx context.Context, report *pieceReport, command string) error {
+func (r *run) acceptancePin(ctx context.Context, report *pieceReport, command string) (*store.Pin, error) {
 	var paths []string
 	for _, c := range report.Changes {
 		if c.Status != "D" {
@@ -173,17 +201,14 @@ func (r *run) pinLocked(ctx context.Context, report *pieceReport, command string
 	}
 	hashes, err := r.store.FileHashes(ctx, report.End, paths)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(hashes) == 0 {
 		report.Detail = "추가·수정된 파일이 없어 인수 테스트를 고정하지 않았습니다."
-		return nil
+		return nil, nil
 	}
-	if err := r.opts.Store.PinAcceptance(r.goal.ID, command, hashes, report.End); err != nil {
-		return err
-	}
-	r.acceptance = &gate.Acceptance{Command: command, FileHashes: hashes}
-	return r.decisionLocked("harness", "인수 테스트 조각 완료", "인수 테스트 고정 "+report.End, "완료 보고의 명령과 끝 스냅샷의 파일 내용을 고정함")
+	d := r.newDecision("harness", "인수 테스트 조각 완료", "인수 테스트 고정 "+report.End, "완료 보고의 명령과 끝 스냅샷의 파일 내용을 고정함")
+	return &store.Pin{Command: command, Hashes: hashes, Decision: store.Decision(d)}, nil
 }
 
 func (r *run) review(ctx context.Context, id, focus string) toolResult {
@@ -238,6 +263,10 @@ func (r *run) rollback(ctx context.Context, id string) toolResult {
 	if err := r.store.Restore(ctx, id); err != nil {
 		return reject(err.Error())
 	}
-	r.current = id
+	current, err := r.store.Snapshot(ctx)
+	if err != nil {
+		return output("", err)
+	}
+	r.current = current
 	return output(id+" 작업 영역의 .git(외부 git)과 어긋날 수 있습니다.", nil)
 }

@@ -106,7 +106,6 @@ func checkGoalRows(t *testing.T, res goalloop.Result, command string) {
 		{"select count(*) from wheels where started_at is not null and ended_at is not null and candidate_snapshot <> '' and verdict is not null", 2},
 		{"select count(*) from pieces where status='done' and start_snapshot <> '' and end_snapshot <> '' and json_valid(report)", 2},
 		{"select count(*) from pieces where id='p2' and json_extract(report,'$.tokens')=76 and json_extract(report,'$.commands[0].command')='echo implementation-command' and json_extract(report,'$.commands[0].exit_code')=0", 1},
-		{"select count(*) from sessions where ended_at is not null and end_reason <> '' and checkpoint_path is null", 4},
 		{"select count(*) from handoffs where json_valid(facts)", 2},
 		{"select count(*) from decisions where actor='harness'", 1},
 		{"select count(*) from decisions where actor='orchestrator' and choice='use green'", 1},

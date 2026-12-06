@@ -229,7 +229,7 @@ func (s *conversation) receive() {
 				s.Inbox = nil
 				return
 			}
-			if m.From != "human" && m.From != "coordinator" {
+			if m.From != "human" && m.From != "coordinator" && m.From != "harness" {
 				s.log.err = errors.New("unknown inbox sender")
 				return
 			}
@@ -360,13 +360,13 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomple
 		s.toolImage = nil
 	}
 	id := s.log.writeEntry(row)
+	if s.log.err != nil {
+		return nil, Failed, s.log.err
+	}
 	s.tail = append(s.tail, out)
 	s.ids = append(s.ids, id)
 	s.record(Event{Item: &out, Work: s.work})
 	s.work = nil
-	if s.log.err != nil {
-		return nil, Failed, s.log.err
-	}
 	if s.AfterTool != nil {
 		err = errors.Join(err, s.AfterTool(call, out))
 	}

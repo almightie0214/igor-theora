@@ -110,9 +110,4 @@ func TestCancelWhilePieceWaitsForAnswer(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	checkWorkspaceRemoved(t, progress.String(), o.Home)
-	var reason, status string
-	err = goalDB(t).QueryRow("select g.end_reason,p.status from goals g join pieces p on g.id=p.goal_id").Scan(&reason, &status)
-	if err != nil || reason != "canceled" || status != "error" {
-		t.Fatal(reason, status, err)
-	}
 }

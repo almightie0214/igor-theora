@@ -3,6 +3,7 @@ package goalloop
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,6 +66,13 @@ type run struct {
 	verdicts                       []wheelVerdict
 	interpretation                 string
 	wheel                          int
+	repeats                        int
+	previous                       *store.GoalRun
+	saved                          store.History
+	oldCleanup                     error
+	notice                         string
+	coordinator                    store.Checkpoint
+	coordinatorPath, delivering    string
 }
 
 func jsonFile(path string, v any) error {
@@ -79,18 +87,38 @@ func Run(ctx context.Context, goal Goal, opts Options) (result Result, err error
 	if err = goal.validate(); err != nil {
 		return result, err
 	}
-	if opts.Store == nil || opts.Orchestrator == nil || opts.Implementer == nil || opts.Reviewer == nil || !filepath.IsAbs(opts.Home) {
-		return result, errors.New("store, all role providers and absolute Theora home are required")
+	if err = opts.validate(); err != nil {
+		return result, err
 	}
 	goal.Repo, err = filepath.Abs(goal.Repo)
 	if err != nil {
 		return result, err
 	}
-	if err = opts.Store.StartGoal(goal.ID, normalizedPath(goal.Repo), goal.Base, goal); err != nil {
+	lock := fmt.Sprintf("%x.lock", sha256.Sum256([]byte(goal.ID)))
+	release, acquired, err := fileio.TryLockFile(filepath.Join(opts.Home, "data", "goal-locks", lock))
+	if err != nil {
 		return result, err
+	}
+	if !acquired {
+		return result, fmt.Errorf("Goal %s 이미 도는 중", goal.ID)
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	previous, err := opts.Store.GoalRun(goal.ID)
+	if err != nil {
+		return result, err
+	}
+	if previous != nil && previous.EndReason == "passed" {
+		return result, fmt.Errorf("이미 통과한 Goal: %s", goal.ID)
 	}
 	if opts.Progress == nil {
 		opts.Progress = io.Discard
+	}
+	r, err := newRun(goal, opts, previous)
+	if err != nil {
+		return result, err
+	}
+	if err = r.register(); err != nil {
+		return result, errors.Join(err, os.RemoveAll(filepath.Dir(r.work)))
 	}
 	defer func() {
 		if result.Reason == "" {
@@ -108,10 +136,6 @@ func Run(ctx context.Context, goal Goal, opts Options) (result Result, err error
 		}
 		fmt.Fprintf(opts.Progress, "%s (%s)\n", result.Reason, result.Dir)
 	}()
-	r, err := newRun(goal, opts)
-	if err != nil {
-		return result, err
-	}
 	return r.execute(ctx)
 }
 
@@ -128,8 +152,8 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 			result.Reason = stopReason(context.Background(), r.workerFailure)
 		}
 		result.Wheel = r.wheel
-		if e := os.RemoveAll(workspace); e != nil {
-			result.CleanupError = fmt.Sprintf("remove workspace %s: %v", workspace, e)
+		if e := errors.Join(r.oldCleanup, os.RemoveAll(workspace)); e != nil {
+			result.CleanupError = e.Error()
 			fmt.Fprintln(r.opts.Progress, result.CleanupError)
 		}
 	}()
@@ -139,7 +163,7 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	if err = r.prepare(r.ctx); err != nil {
 		return result, err
 	}
-	if err = r.nextWheel(); err != nil {
+	if err = r.startWheels(); err != nil {
 		return result, err
 	}
 	reason, err := r.coordinate()
@@ -180,7 +204,7 @@ func stopReason(ctx context.Context, err error) string {
 	}
 }
 
-func newRun(goal Goal, opts Options) (*run, error) {
+func newRun(goal Goal, opts Options, previous *store.GoalRun) (*run, error) {
 	if opts.StartWorker == nil {
 		opts.StartWorker = func(ctx context.Context, exe, dir string, p sandbox.Policy, env sandbox.Env) (Worker, error) {
 			return sandbox.Start(ctx, exe, dir, p, env)
@@ -192,27 +216,51 @@ func newRun(goal Goal, opts Options) (*run, error) {
 			return nil, err
 		}
 	}
-	key, err := ProjectKey(goal.Repo)
+	var dir, ref string
+	var err error
+	if previous != nil {
+		dir, ref = previous.Dir, previous.Ref
+	} else {
+		dir, ref, err = newRunDir(goal, opts.Home)
+		if err != nil {
+			return nil, err
+		}
+	}
+	workspace, err := workspaceDir(opts.Home)
 	if err != nil {
+		if previous == nil {
+			err = errors.Join(err, os.Remove(dir))
+		}
 		return nil, err
 	}
-	project, err := projectDir(opts.Home, key)
+	return &run{
+		goal: goal, opts: opts, changed: make(chan struct{}), private: private, project: filepath.Dir(filepath.Dir(dir)), previous: previous,
+		ref: ref,
+		dir: dir, work: filepath.Join(workspace, "work"), cache: filepath.Join(workspace, "cache"),
+	}, nil
+}
+
+func newRunDir(goal Goal, home string) (string, string, error) {
+	key, err := ProjectKey(goal.Repo)
 	if err != nil {
-		return nil, err
+		return "", "", err
+	}
+	project, err := projectDir(home, key)
+	if err != nil {
+		return "", "", err
 	}
 	runs := filepath.Join(project, "runs")
 	stamp := time.Now().UTC().Format("20060102T150405.000000000Z")
 	dir := filepath.Join(runs, goal.ID+"-"+stamp)
 	if err := os.Mkdir(dir, 0700); err != nil {
-		return nil, err
+		return "", "", err
 	}
-	workspace, err := workspaceDir(opts.Home)
-	if err != nil {
-		return nil, errors.Join(err, os.Remove(dir))
+	return dir, "refs/theora/" + goal.ID + "/" + stamp + "/snapshots", nil
+}
+
+func (opts Options) validate() error {
+	if opts.Store == nil || opts.Orchestrator == nil || opts.Implementer == nil || opts.Reviewer == nil || !filepath.IsAbs(opts.Home) {
+		return errors.New("store, all role providers and absolute Theora home are required")
 	}
-	return &run{
-		goal: goal, opts: opts, changed: make(chan struct{}), private: private, project: project,
-		ref: "refs/theora/" + goal.ID + "/" + stamp + "/snapshots",
-		dir: dir, work: filepath.Join(workspace, "work"), cache: filepath.Join(workspace, "cache"),
-	}, nil
+	return nil
 }

@@ -3,6 +3,7 @@ package goalloop
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -77,24 +78,24 @@ func (r *run) prepare(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	out, err := g.run(ctx, r.goal.Repo, nil, "rev-parse", "--verify", "--end-of-options", r.goal.Base+"^{commit}")
-	if err != nil {
-		return err
+	export := r.exportDir()
+	var pinned checkout
+	if r.previous != nil && len(r.previous.Checkout) > 0 {
+		if err := json.Unmarshal(r.previous.Checkout, &pinned); err != nil {
+			return err
+		}
 	}
-	r.parent = strings.TrimSpace(string(out))
-	emptyTree, err := g.run(ctx, r.goal.Repo, nil, "hash-object", "-t", "tree", "--stdin")
+	baseRepo := export
+	if _, err := os.Stat(filepath.Join(export, ".git")); errors.Is(err, os.ErrNotExist) {
+		baseRepo = r.goal.Repo
+	}
+	emptyTree, err := g.run(ctx, baseRepo, nil, "hash-object", "-t", "tree", "--stdin")
 	if err != nil {
 		return err
 	}
 	g.env = append(g.env, "GIT_ATTR_SOURCE="+strings.TrimSpace(string(emptyTree)))
 	r.git = g
-	// Pin base in a harness-owned repository for the life of the run, even
-	// if the source branch moves or the implementer replaces its own .git.
-	export := r.exportDir()
-	if err := g.copyBase(ctx, export, r.goal.Repo, r.parent); err != nil {
-		return err
-	}
-	if _, err := g.run(ctx, export, nil, "checkout", "--detach", r.parent, "--"); err != nil {
+	if err := r.pinExport(ctx, g, pinned.Parent); err != nil {
 		return err
 	}
 	if err := g.copyBase(ctx, r.work, export, r.parent); err != nil {
@@ -112,22 +113,9 @@ func (r *run) prepare(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := r.prepareLocalFiles(ctx, root); err != nil {
+	if err = r.prepareTree(ctx, root, pinned); err != nil {
 		return err
 	}
-	for name, dest := range map[string]*string{"AGENTS.md": &r.agents, "CLAUDE.md": &r.claude} {
-		data, err := root.ReadFile(name)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		*dest = string(data)
-	}
-	r.base, err = r.store.Snapshot(ctx)
-	r.current = r.base
-	if err != nil {
-		return err
-	}
-	r.store.SetExportBase(export, r.localFiles)
 	return r.prepareDefinition(ctx)
 }
 
@@ -147,18 +135,129 @@ func (r *run) export(ctx context.Context) (string, error) {
 	if _, err := g.run(ctx, dir, nil, "add", "-f", "-A", "--", "."); err != nil {
 		return "", err
 	}
+	oid, err := r.exportCommit(ctx)
+	if err != nil {
+		return "", err
+	}
+	if err := g.fetch(ctx, r.goal.Repo, dir, oid); err != nil {
+		return "", err
+	}
+	// An interrupted publication may already point to this exact commit.
+	ref := "refs/heads/theora/" + r.goal.ID
+	if r.previous != nil {
+		out, err := g.run(ctx, r.goal.Repo, nil, "rev-parse", "--verify", ref)
+		if err == nil && strings.TrimSpace(string(out)) == oid {
+			return oid, nil
+		}
+	}
+	// Create only. A concurrent or earlier run owns any other existing branch.
+	_, err = g.run(ctx, r.goal.Repo, nil, "update-ref", ref, oid, strings.Repeat("0", len(oid)))
+	return oid, err
+}
+
+type checkout struct {
+	Parent, Base string
+	Local        []string
+}
+
+func (r *run) pinExport(ctx context.Context, g localGit, parent string) error {
+	dir := r.exportDir()
+	if parent != "" {
+		r.parent = parent
+		if r.saved.Wheel == 0 {
+			return nil
+		}
+		// Export can have stopped after materializing or committing a candidate.
+		// Restore base ignore rules and the index, retaining HEAD for a retried export.
+		if _, err := g.run(ctx, dir, nil, "read-tree", "--reset", "-u", parent); err != nil {
+			return err
+		}
+		_, err := g.run(ctx, dir, nil, "clean", "-fdx")
+		return err
+	}
+	if r.previous != nil {
+		if out, err := g.run(ctx, dir, nil, "rev-parse", "--verify", "HEAD^{commit}"); err == nil {
+			r.parent = strings.TrimSpace(string(out))
+			return nil
+		}
+	}
+	out, err := g.run(ctx, r.goal.Repo, nil, "rev-parse", "--verify", "--end-of-options", r.goal.Base+"^{commit}")
+	if err != nil {
+		return err
+	}
+	r.parent = strings.TrimSpace(string(out))
+	if err := g.copyBase(ctx, dir, r.goal.Repo, r.parent); err != nil {
+		return err
+	}
+	_, err = g.run(ctx, dir, nil, "checkout", "--detach", r.parent, "--")
+	return err
+}
+
+func (r *run) prepareTree(ctx context.Context, root *os.Root, pinned checkout) error {
+	if pinned.Base != "" {
+		r.base, r.localFiles = pinned.Base, pinned.Local
+		if _, err := r.checkoutPaths(root); err != nil {
+			return err
+		}
+		if err := r.store.Restore(ctx, r.base); err != nil {
+			return err
+		}
+	} else {
+		if err := r.prepareLocalFiles(ctx, root); err != nil {
+			return err
+		}
+		base, err := r.store.Snapshot(ctx)
+		if err != nil {
+			return err
+		}
+		r.base = base
+	}
+	r.store.SetExportBase(r.exportDir(), r.localFiles)
+	for name, dest := range map[string]*string{"AGENTS.md": &r.agents, "CLAUDE.md": &r.claude} {
+		data, err := root.ReadFile(name)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		*dest = string(data)
+	}
+	r.current = r.base
+	if pinned.Base == "" {
+		return nil
+	}
+	tip, err := r.store.Tip(ctx)
+	if err != nil {
+		return err
+	}
+	r.current = tip
+	return r.store.Restore(ctx, tip)
+}
+
+func (r *run) exportCommit(ctx context.Context) (string, error) {
+	dir := r.exportDir()
+	g := r.git
+	head, err := g.run(ctx, dir, nil, "rev-parse", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	if prior := strings.TrimSpace(string(head)); prior != r.parent {
+		tree, err := g.run(ctx, dir, nil, "write-tree")
+		if err != nil {
+			return "", err
+		}
+		priorTree, err := g.run(ctx, dir, nil, "rev-parse", "HEAD^{tree}")
+		if err != nil {
+			return "", err
+		}
+		if bytes.Equal(tree, priorTree) {
+			return prior, nil
+		}
+		if _, err := g.run(ctx, dir, nil, "update-ref", "HEAD", r.parent, prior); err != nil {
+			return "", err
+		}
+	}
 	if _, err := g.run(ctx, dir, nil, "commit", "--allow-empty", "-m", "Theora: "+r.goal.ID); err != nil {
 		return "", err
 	}
 	out, err := g.run(ctx, dir, nil, "rev-parse", "HEAD")
-	if err != nil {
-		return "", err
-	}
-	oid := strings.TrimSpace(string(out))
-	if err := g.fetch(ctx, r.goal.Repo, dir, oid); err != nil {
-		return "", err
-	}
-	// Create only. A concurrent or earlier run owns any existing branch.
-	_, err = g.run(ctx, r.goal.Repo, nil, "update-ref", "refs/heads/theora/"+r.goal.ID, oid, strings.Repeat("0", len(oid)))
-	return oid, err
+	return strings.TrimSpace(string(out)), err
 }

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
+	"github.com/almightie0214/igor-theora/core/store"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -25,7 +25,7 @@ func (r *run) gateSession(ctx context.Context, role string, s session.Session) (
 func (r *run) readSession(ctx context.Context, piece string, s session.Session) (session.Result, error) {
 	brief := s.Brief
 	for {
-		res, err := r.session(ctx, piece, s, nil)
+		res, err := r.session(ctx, piece, s, nil, store.Checkpoint{})
 		if err != nil || res.Reason != session.ContextFull {
 			return res, err
 		}
@@ -34,13 +34,22 @@ func (r *run) readSession(ctx context.Context, piece string, s session.Session) 
 		r.mu.Unlock()
 	}
 }
-func (r *run) session(ctx context.Context, piece string, s session.Session, report *pieceReport) (session.Result, error) {
-	id, err := r.opts.Store.StartSession(r.goal.ID, r.wheel, piece, s.Role)
+func (r *run) session(ctx context.Context, piece string, s session.Session, report *pieceReport, checkpoint store.Checkpoint) (session.Result, error) {
+	var err error
+	if checkpoint.ID == 0 {
+		checkpoint, err = r.opts.Store.StartSession(r.goal.ID, r.wheel, piece, s.Role, r.dir)
+	} else {
+		s.Resume = true
+		err = r.opts.Store.ReopenSession(checkpoint.ID)
+	}
+	s.Transcript = checkpoint.Path
 	if err != nil {
 		r.abort(err)
 		return session.Result{}, err
 	}
-	s.Transcript = filepath.Join(r.dir, fmt.Sprintf("transcript-%s-%03d.jsonl", s.Role, id))
+	if s.Role == "orchestrator" {
+		r.coordinatorPath = s.Transcript
+	}
 	s.Compact, s.Tools.Stall = r.opts.Compact, r.opts.Stall
 	var recordErr error
 	backgrounds := map[uint64]int{}
@@ -53,8 +62,23 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 			r.abort(recordErr)
 			return
 		}
+		if s.Role == "orchestrator" {
+			recordErr = r.recordDelivery(e)
+			if recordErr == nil && e.Request != nil && !e.Memo && r.previous != nil && r.notice != "" {
+				recordErr = r.opts.Store.SpecNotified(r.goal.ID)
+				r.notice = ""
+			}
+			if recordErr != nil {
+				r.abort(recordErr)
+				return
+			}
+		}
 		if report != nil && e.Work != nil && e.Work.Command != "" {
 			report.command(e.Work, backgrounds)
+			recordErr = r.opts.Store.PieceCommands(r.goal.ID, piece, report.Commands)
+			if recordErr != nil {
+				r.abort(recordErr)
+			}
 		}
 	}
 	if s.Role == "implementer" {
@@ -74,7 +98,7 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 	if report != nil {
 		report.Tokens += res.Usage.Input + res.Usage.Output
 	}
-	endErr := r.opts.Store.EndSession(id, string(res.Reason))
+	endErr := r.opts.Store.EndSession(checkpoint.ID, string(res.Reason))
 	if endErr != nil {
 		r.abort(endErr)
 	}
@@ -142,4 +166,13 @@ func eventSummary(e session.Event) (kind, summary string) {
 	default:
 		return e.Item.Kind, e.Item.Name + " " + e.Item.CallID
 	}
+}
+
+func (r *run) recordDelivery(e session.Event) error {
+	if e.Item == nil || e.Item.Kind != "function_call_output" || e.Item.Name != "wait" || r.delivering == "" {
+		return nil
+	}
+	err := r.opts.Store.Delivered(r.goal.ID, r.delivering)
+	r.delivering = ""
+	return err
 }

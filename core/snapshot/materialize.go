@@ -98,7 +98,7 @@ func (r *Repo) AddLocalFiles(ctx context.Context, base, dir string) error {
 	if err != nil {
 		return err
 	}
-	maps.DeleteFunc(files, func(name string, e entry) bool { return !r.local[pathKey(name)] })
+	maps.DeleteFunc(files, func(name string, e entry) bool { return r.Excluded(name) || !r.local[pathKey(name)] })
 	dest := *r
 	dest.work = dir
 	for name := range files {

@@ -16,10 +16,10 @@ func TestWheelVerdictIsAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.StartGoal("goal", "repo", "main", nil); err != nil {
+	if err := s.StartGoal("goal", "repo", "main", "run", "ref", "work", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.StartGoal("goal", "repo", "main", nil); err == nil {
+	if err := s.StartGoal("goal", "repo", "main", "run", "ref", "work", nil); err == nil {
 		t.Fatal("duplicate Goal accepted")
 	}
 	if err := s.StartWheel("goal", 1); err != nil {

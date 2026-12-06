@@ -5,6 +5,8 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"time"
 )
 
@@ -29,9 +31,9 @@ func changedOne(result sql.Result, err error) error {
 	return err
 }
 
-func (s *Store) StartGoal(id, repo, base string, spec any) error {
-	return changedOne(s.db.Exec(`INSERT INTO goals(id, repo, base, spec, status)
-		VALUES(?, ?, ?, ?, 'running')`, id, repo, base, jsonText{spec}))
+func (s *Store) StartGoal(id, repo, base, dir, ref, workspace string, spec any) error {
+	return changedOne(s.db.Exec(`INSERT INTO goals(id, repo, base, spec, run_dir, snapshot_ref, workspace, status)
+		VALUES(?, ?, ?, ?, ?, ?, ?, 'running')`, id, repo, base, jsonText{spec}, dir, ref, workspace))
 }
 
 func (s *Store) StopGoal(id, reason string) error {
@@ -107,18 +109,52 @@ func (s *Store) PieceStatus(goal, id, status string) error {
 	return changedOne(s.db.Exec(`UPDATE pieces SET status=? WHERE goal_id=? AND id=?`, status, goal, id))
 }
 
-func (s *Store) FinishPiece(goal, id, status, end string, report any) error {
-	return changedOne(s.db.Exec(`UPDATE pieces SET status=?, end_snapshot=?, report=? WHERE goal_id=? AND id=?`,
-		status, end, jsonText{report}, goal, id))
+type Pin struct {
+	Command  string
+	Hashes   map[string]string
+	Decision Decision
 }
 
-func (s *Store) StartSession(goal string, wheel int, piece, role string) (int64, error) {
-	res, err := s.db.Exec(`INSERT INTO sessions(goal_id, wheel, piece_id, role, started_at)
-		VALUES(?, NULLIF(?, 0), NULLIF(?, ''), ?, ?)`, goal, wheel, piece, role, stamp())
+func (s *Store) FinishPiece(goal, id, status, end string, report any, pin *Pin) error {
+	tx, err := s.db.Begin()
 	if err != nil {
-		return 0, err
+		return err
 	}
-	return res.LastInsertId()
+	defer tx.Rollback()
+	if pin != nil {
+		if err := changedOne(tx.Exec("INSERT INTO acceptance(goal_id,command,file_hashes,snapshot,pinned_at) VALUES(?,?,?,?,?)", goal, pin.Command, jsonText{pin.Hashes}, end, stamp())); err != nil {
+			return err
+		}
+		if err := changedOne(tx.Exec(insertDecision, pin.Decision.values(goal)...)); err != nil {
+			return err
+		}
+	}
+	if err := changedOne(tx.Exec(`UPDATE pieces SET status=?, end_snapshot=?, report=?, finished_order=(SELECT coalesce(max(finished_order),0)+1 FROM pieces WHERE goal_id=?) WHERE goal_id=? AND id=?`, status, end, jsonText{report}, goal, goal, id)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) StartSession(goal string, wheel int, piece, role, dir string) (Checkpoint, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Checkpoint{}, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO sessions(goal_id,wheel,piece_id,role,started_at,checkpoint_path)
+		VALUES(?,NULLIF(?,0),NULLIF(?,''),?,?,'')`, goal, wheel, piece, role, stamp())
+	if err != nil {
+		return Checkpoint{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Checkpoint{}, err
+	}
+	c := Checkpoint{ID: id, Path: filepath.Join(dir, fmt.Sprintf("transcript-%s-%03d.jsonl", role, id))}
+	if err := changedOne(tx.Exec("UPDATE sessions SET checkpoint_path=? WHERE id=?", c.Path, id)); err != nil {
+		return c, err
+	}
+	return c, tx.Commit()
 }
 
 func (s *Store) EndSession(id int64, reason string) error {

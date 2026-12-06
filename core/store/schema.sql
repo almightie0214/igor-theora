@@ -5,6 +5,11 @@ CREATE TABLE IF NOT EXISTS goals (
     repo TEXT NOT NULL,
     base TEXT NOT NULL,
     spec TEXT NOT NULL,
+    run_dir TEXT NOT NULL,
+    snapshot_ref TEXT NOT NULL,
+    checkout TEXT,
+    spec_notice TEXT NOT NULL DEFAULT '',
+    workspace TEXT NOT NULL,
     status TEXT NOT NULL,
     end_reason TEXT
 );
@@ -30,6 +35,11 @@ CREATE TABLE IF NOT EXISTS pieces (
     start_snapshot TEXT,
     end_snapshot TEXT,
     report TEXT,
+    commands TEXT,
+    finished_order INTEGER,
+    delivery_path TEXT,
+    delivery_offset INTEGER,
+    delivered INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (goal_id, id),
     FOREIGN KEY (goal_id, wheel) REFERENCES wheels(goal_id, number)
 );
@@ -43,7 +53,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     started_at TEXT NOT NULL,
     ended_at TEXT,
     end_reason TEXT,
-    checkpoint_path TEXT
+    checkpoint_path TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS handoffs (

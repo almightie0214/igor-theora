@@ -15,7 +15,7 @@ type intervention struct {
 	Stage   string   `json:"intervention_stage,omitempty"`
 }
 
-func (h *wheelVerdict) compare(history []wheelVerdict) {
+func (h *wheelVerdict) compare(history []wheelVerdict, repeats int) {
 	slices.Sort(h.FailureKeys)
 	h.FailureKeys = slices.Compact(h.FailureKeys)
 	if h.Pass || len(history) == 0 {
@@ -33,7 +33,7 @@ func (h *wheelVerdict) compare(history []wheelVerdict) {
 		h.Signals = append(h.Signals, "returned_to_tree")
 	}
 	if len(h.Signals) > 0 {
-		h.Count = prev.Count + 1
+		h.Count = repeats + 1
 		h.Stage = [...]string{"feedback", "new_session", "split", "stop"}[h.Count-1]
 	}
 }
@@ -82,7 +82,7 @@ func (r *run) interveneLocked(h wheelVerdict) (toolResult, *gate.Decision) {
 		reason = "분할 뒤에도 무진전이 이어져 Goal을 멈춤"
 	}
 	choice := h.Stage
-	if h.Count == 0 && len(r.verdicts) > 1 && r.verdicts[len(r.verdicts)-2].Count > 0 {
+	if h.Count == 0 && r.repeats > 0 {
 		choice, reason = "reset", "연속 무진전이 끝나 개입 단계를 초기화함"
 	}
 	if h.Pass {

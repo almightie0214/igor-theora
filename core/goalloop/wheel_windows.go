@@ -37,8 +37,11 @@ func (r *run) factsLocked() any {
 	if n := len(r.verdicts); n > 0 {
 		latest = r.verdicts[n-1].intervention
 	}
+	if r.repeats == 0 {
+		latest.Stage = ""
+	}
 	return map[string]any{"verdicts": r.verdicts, "pieces": r.pieces, "decisions": r.decisions,
-		"intervention_stage": latest.Stage, "repeat_count": latest.Count}
+		"intervention_stage": latest.Stage, "repeat_count": r.repeats}
 }
 func (r *run) handoffTextLocked() string {
 	return jsonText(map[string]any{"wheel": r.wheel, "facts": r.factsLocked(), "interpretation": r.interpretation})
@@ -92,11 +95,19 @@ func (r *run) notifyDecision(d gate.Decision) {
 
 func (r *run) coordinate() (string, error) {
 	s := session.Session{Role: "orchestrator", Provider: r.opts.Orchestrator, Contract: orchestratorContract, Tools: session.Tools{Harness: r.tools()}}
+	checkpoint := r.coordinator
+	if r.notice != "" {
+		inbox := make(chan session.Message, 1)
+		inbox <- session.Message{From: "harness", Text: r.notice}
+		s.Inbox = inbox
+	}
 	for {
 		r.mu.Lock()
 		s.Brief = r.goal.brief() + "\n\n# Handoff\n" + r.handoffTextLocked()
 		r.mu.Unlock()
-		res, err := r.session(r.ctx, "", s, nil)
+		res, err := r.session(r.ctx, "", s, nil, checkpoint)
+		checkpoint = store.Checkpoint{}
+		s.Inbox = nil
 		if err != nil {
 			return "", err
 		}
@@ -173,9 +184,10 @@ func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) 
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	h.compare(r.verdicts)
+	h.compare(r.verdicts, r.repeats)
 	r.verdicts = append(r.verdicts, h)
 	result, decision := r.interveneLocked(h)
+	r.repeats = h.Count
 	record := store.WheelResult{Snapshot: v.Snapshot, Stage: h.Stage, Verdict: struct {
 		gate.Verdict
 		intervention
