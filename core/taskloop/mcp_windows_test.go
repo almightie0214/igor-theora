@@ -4,15 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -122,6 +126,47 @@ func TestTaskBrokenMCP(t *testing.T) {
 	if strings.Contains(progress.String(), "private-fixture") {
 		t.Fatal("decode error contains input")
 	}
+}
+
+type refusingWorker struct {
+	taskloop.Worker
+	spawns *atomic.Int32
+}
+
+func (w refusingWorker) Spawn([]string, map[string]string, string, func([]byte)) (io.ReadWriteCloser, string, error) {
+	w.spawns.Add(1)
+	return nil, "", errors.New("spawn refused")
+}
+
+func TestTaskDropsFailedMCP(t *testing.T) {
+	g, o, _ := fixture(t, testdir.New(t))
+	dir, err := config.SecretsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(dir, "mcp.json"), `{"servers":{"stuck":{"command":["stuck.exe"]}}}`)
+	var spawns atomic.Int32
+	start := o.StartWorker
+	o.StartWorker = func(ctx context.Context, exe, dir string, policy sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
+		w, err := start(ctx, exe, dir, policy, env)
+		return refusingWorker{w, &spawns}, err
+	}
+	o.Orchestrator = &script{turns: []codex.Response{reply(spawn("first"), call("wait")), reply(spawn("second"), call("wait")), reply(propose())}}
+	o.Implementer = &script{turns: []codex.Response{reply(report("done", "one")), reply(report("done", "two"))}}
+	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	var progress bytes.Buffer
+	o.Progress = &progress
+	res, err := taskloop.Run(t.Context(), g.ID, o)
+	if err != nil || res.Reason != "passed" {
+		t.Fatalf("%+v %v %s", res, err, progress.String())
+	}
+	if n := spawns.Load(); n != 1 {
+		t.Fatalf("dropped MCP server spawned %d times", n)
+	}
+	requireMCPFailure(t, progress.String(), "spawn refused")
 }
 
 func requireMCPFailure(t *testing.T, progress, reason string) {

@@ -45,7 +45,8 @@ type Result struct {
 }
 
 type run struct {
-	mcp                            map[string]config.MCPServer
+	mcp                            map[string]config.MCPServer // replaced, never mutated: sessions keep the map they started with
+	mcpDropped                     map[string]bool
 	mcpWarnings                    string
 	conflicts                      []string
 	gateConflict                   bool

@@ -195,6 +195,7 @@ func checkResident(t *testing.T, w *sandbox.Worker, repo, base, work, secret, st
 			}
 		}
 	})
+	t.Run("loopback", func(t *testing.T) { checkLoopback(t, w) })
 	t.Run("build", func(t *testing.T) {
 		checkBuild(t, w, repo, work)
 	})
@@ -375,6 +376,27 @@ func checkFiles(t *testing.T, w *sandbox.Worker, work, base, secret string) {
 		t.Fatal("read under denyRead succeeded")
 	} else {
 		t.Logf("denyRead: %s", err)
+	}
+}
+
+// checkLoopback needs srt-win installed with --allow-loopback.
+func checkLoopback(t *testing.T, w *sandbox.Worker) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		if c, err := l.Accept(); err == nil {
+			c.Write([]byte("ok"))
+			c.Close()
+		}
+	}()
+	port := l.Addr().(*net.TCPAddr).Port
+	cmd := fmt.Sprintf(`node -e "require('net').connect(%d,'127.0.0.1').on('data',d=>process.stdout.write(d)).on('error',e=>{console.log(e.code);process.exitCode=1})"`, port)
+	r, err := run(t, w, cmd, "", nil, 20*time.Second)
+	if err != nil || r.Exit != 0 || string(r.Stdout) != "ok" {
+		t.Fatalf("loopback: %v, exit %d, %s %s", err, r.Exit, r.Stdout, r.Stderr)
 	}
 }
 
