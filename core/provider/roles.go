@@ -30,7 +30,7 @@ type Role struct {
 
 type Roles struct{ Implementer, Reviewer *Role }
 
-func Load(home string, progress io.Writer, client *http.Client, states AccountState) (Roles, error) {
+func Load(home string, progress io.Writer, client *http.Client, states StateStore) (Roles, error) {
 	if states == nil {
 		return Roles{}, fmt.Errorf("provider account state store is required")
 	}

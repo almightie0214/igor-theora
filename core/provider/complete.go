@@ -17,7 +17,8 @@ import (
 )
 
 type accounts struct {
-	states   AccountState
+	states   StateStore
+	catalogs sync.Map // provider to *catalog
 	progress io.Writer
 	dir      string
 	http     *http.Client
@@ -187,6 +188,14 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (codex.Response,
 func (r *Role) attempt(ctx context.Context, req codex.Request, t target, f accountFile, skipped map[string]bool) (codex.Response, error, bool) {
 	a := r.accounts.get(t.Provider, f.key)
 	client, err := a.available(t, f, r.accounts.http)
+	if err != nil {
+		return codex.Response{}, err, true
+	}
+	if _, err := r.Window(ctx, t.Provider, t.Model); err != nil {
+		return codex.Response{}, err, false
+	}
+	// A catalog refresh can discover that this account's credentials were rejected.
+	client, err = a.available(t, f, r.accounts.http)
 	if err != nil {
 		return codex.Response{}, err, true
 	}

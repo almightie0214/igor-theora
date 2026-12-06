@@ -20,7 +20,8 @@ type Executor interface {
 	Output(uint64) (sandbox.Result, bool, error)
 	Stop(uint64) error
 	Run(context.Context, sandbox.Command) (sandbox.Result, error)
-	ReadFile(path string) ([]byte, error)
+	Status(uint64) (sandbox.Result, bool, error)
+	ReadFile(path string, limit int64) ([]byte, error)
 	WriteFile(path string, data []byte) error
 	Edit(path, old, replacement string) error
 }
@@ -36,7 +37,7 @@ var tools = []tool{
 	{"shell", "Run a cmd.exe command.", []string{"command"}, []string{"dir", "env", "timeout_seconds", "background"}},
 	{"shell_output", "Read new background output.", []string{"id"}, nil},
 	{"shell_stop", "Stop a background command.", []string{"id"}, nil},
-	{"read", "Read a file as text.", []string{"path"}, nil},
+	{"read", "Read text or view a PNG, JPEG, GIF or WebP image.", []string{"path"}, nil},
 	{"write", "Write text to a file.", []string{"path", "content"}, nil},
 	{"edit", "Replace one occurrence of old with new.", []string{"path", "old", "new"}, nil},
 	{"report", "Finish the session with a status and brief interpretation or question.", []string{"status", "summary"}, nil},
@@ -129,7 +130,7 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 	return nil
 }
 
-func (s Session) execute(ctx context.Context, call codex.Item) (string, *Report) {
+func (s *conversation) execute(ctx context.Context, call codex.Item) (string, *Report) {
 	index := slices.IndexFunc(tools, func(t tool) bool { return t.name == call.Name })
 	if index < 0 {
 		return fmt.Sprintf("error: unknown tool %q", call.Name), nil
@@ -141,28 +142,13 @@ func (s Session) execute(ctx context.Context, call codex.Item) (string, *Report)
 	e := s.Executor
 	switch call.Name {
 	case "shell":
-		c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Env: a.env, Timeout: a.timeout, Stall: s.Stall}
-		if a.background {
-			var id uint64
-			id, err = e.Background(c)
-			if err == nil {
-				return fmt.Sprintf("id=%d", id), nil
-			}
-			break
-		}
-		res, runErr := e.Run(ctx, c)
-		return shellResult(res, true, runErr), nil
+		return s.shell(ctx, a)
 	case "shell_output":
-		res, done, outErr := e.Output(a.id)
-		return shellResult(res, done, outErr), nil
+		return s.shellOutput(a.id), nil
 	case "shell_stop":
 		err = e.Stop(a.id)
 	case "read":
-		var data []byte
-		data, err = e.ReadFile(a.text["path"])
-		if err == nil {
-			return string(data), nil
-		}
+		return s.read(a.text["path"])
 	case "write":
 		err = e.WriteFile(a.text["path"], []byte(a.text["content"]))
 	case "edit":
@@ -172,6 +158,9 @@ func (s Session) execute(ctx context.Context, call codex.Item) (string, *Report)
 	}
 	if err != nil {
 		return "error: " + err.Error(), nil
+	}
+	if (call.Name == "write" || call.Name == "edit") && !slices.Contains(s.facts.Files, a.text["path"]) {
+		s.facts.Files = append(s.facts.Files, a.text["path"])
 	}
 	return "ok", nil
 }

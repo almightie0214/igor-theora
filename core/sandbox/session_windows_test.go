@@ -15,6 +15,8 @@ import (
 
 type backgroundProvider struct{ id, turn int }
 
+func (*backgroundProvider) Window(context.Context, string, string) (int, error) { return 1000, nil }
+
 func (p *backgroundProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
 	last := req.Items[len(req.Items)-1]
 	var name, args string

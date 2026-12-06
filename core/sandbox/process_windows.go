@@ -103,7 +103,7 @@ func (p *process) wait() {
 	}
 }
 
-func (p *process) output() (response, error) {
+func (p *process) status() (response, error) {
 	r := response{Result: Result{Exit: -1}}
 	var err error
 	select {
@@ -111,6 +111,11 @@ func (p *process) output() (response, error) {
 		r.Done, r.Exit, r.Stopped, err = true, p.cmd.ProcessState.ExitCode(), p.stopped, p.err
 	default:
 	}
+	return r, err
+}
+
+func (p *process) output() (response, error) {
+	r, err := p.status()
 	var a, b bool
 	r.Stdout, a = p.stdout.drain()
 	r.Stderr, b = p.stderr.drain()

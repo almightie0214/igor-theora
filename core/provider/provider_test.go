@@ -20,7 +20,15 @@ import (
 
 type transport func(*http.Request) *http.Response
 
-func (send transport) RoundTrip(r *http.Request) (*http.Response, error) { return send(r), nil }
+func (send transport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodGet && r.URL.Path == "/v1/language-models" {
+		return reply(200, `{"models":[{"id":"version","max_prompt_length":1000,"aliases":["test-model"]}]}`), nil
+	}
+	if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/models") {
+		return reply(200, `{"data":[{"id":"first","context_length":1000},{"id":"next","context_length":1000},{"id":"review","context_length":1000},{"id":"m","context_length":1000},{"id":"model","context_length":1000},{"id":"test-model","context_length":1000}]}`), nil
+	}
+	return send(r), nil
+}
 func reply(status int, body string) *http.Response {
 	return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}
 }

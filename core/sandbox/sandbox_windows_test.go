@@ -87,7 +87,7 @@ func TestSRT(t *testing.T) {
 		}
 		for range 2 {
 			done := make(chan error, 1)
-			go func() { _, err := w.ReadFile("edit"); done <- err }()
+			go func() { _, err := w.ReadFile("edit", 0); done <- err }()
 			select {
 			case err := <-done:
 				if err == nil {
@@ -194,7 +194,7 @@ func checkFiles(t *testing.T, w *sandbox.Worker, work, base, secret string) {
 	if err := w.WriteFile("data", data); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := w.ReadFile("data"); err != nil || !bytes.Equal(got, data) {
+	if got, err := w.ReadFile("data", 0); err != nil || !bytes.Equal(got, data) {
 		t.Fatalf("read %d bytes, want %d: %v", len(got), len(data), err)
 	}
 	if err := w.WriteFile("edit", []byte("hello aaa")); err != nil {
@@ -221,7 +221,7 @@ func checkFiles(t *testing.T, w *sandbox.Worker, work, base, secret string) {
 	if _, err := os.Stat(outside); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("outside file state: %v", err)
 	}
-	if _, err := w.ReadFile(secret); err == nil {
+	if _, err := w.ReadFile(secret, 0); err == nil {
 		t.Fatal("read under denyRead succeeded")
 	} else {
 		t.Logf("denyRead: %s", err)

@@ -68,7 +68,7 @@ func (c *Client) Quota(ctx context.Context) (Quota, error) {
 	if c.opts.QuotaURL == "" || c.opts.Quota == nil {
 		return Quota{}, ErrQuotaUnsupported
 	}
-	data, err := c.query(ctx, c.opts.QuotaURL, 64<<10)
+	data, err := c.query(ctx, c.opts.QuotaURL, "", 64<<10)
 	if err != nil {
 		return Quota{}, err
 	}

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"maps"
 	"os"
@@ -20,6 +22,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/goalloop"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
+
+func (*script) Window(context.Context, string, string) (int, error) { return 1000, nil }
 
 type script struct {
 	turns    []codex.Response
@@ -60,8 +64,10 @@ type worker struct {
 	t   *testing.T
 }
 
-func (w worker) Close() error                         { return nil }
-func (w worker) ReadFile(name string) ([]byte, error) { return os.ReadFile(filepath.Join(w.dir, name)) }
+func (w worker) Close() error { return nil }
+func (w worker) ReadFile(name string, limit int64) ([]byte, error) {
+	return os.ReadFile(filepath.Join(w.dir, name))
+}
 func (w worker) WriteFile(name string, data []byte) error {
 	return os.WriteFile(filepath.Join(w.dir, name), data, 0600)
 }
@@ -420,6 +426,14 @@ func TestLoadGoal(t *testing.T) {
 	}
 }
 
+func checkReviewImage(t *testing.T, req codex.Request, want []byte) {
+	t.Helper()
+	last := req.Items[len(req.Items)-1]
+	if len(last.Images) != 1 || last.Images[0].Mime != "image/png" || !bytes.Equal(last.Images[0].Data, want) {
+		t.Fatal("reviewer did not receive the worker image")
+	}
+}
+
 func TestGoalWithSRT(t *testing.T) {
 	if _, err := exec.LookPath("srt.cmd"); err != nil {
 		t.Skip("srt.cmd unavailable")
@@ -444,6 +458,13 @@ func TestGoalWithSRT(t *testing.T) {
 	t.Setenv("TEMP", root)
 	t.Setenv("TMP", root)
 	g, o, p := fixture(t, root)
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(g.Repo, "pixel.png"), picture.String())
+	git(t, g.Repo, "add", "pixel.png")
+	git(t, g.Repo, "commit", "-m", "image fixture")
 	o.WorkRoot = ""
 	o.StartWorker = nil
 	var progress bytes.Buffer
@@ -464,7 +485,7 @@ func TestGoalWithSRT(t *testing.T) {
 		reply(write("result.txt", "from worker"), report("done", "implemented")),
 		reply(tool("shell", map[string]string{"command": "echo changed>result.txt"}),
 			tool("shell", map[string]string{"command": "findstr worker result.txt"}),
-			tool("read", map[string]string{"path": "result.txt"})),
+			tool("read", map[string]string{"path": "result.txt"}), tool("read", map[string]string{"path": "pixel.png"})),
 		reply(report("done", "read result")),
 	}
 	res, err := goalloop.Run(t.Context(), g, o)
@@ -473,6 +494,7 @@ func TestGoalWithSRT(t *testing.T) {
 	}
 	dir := checkWorkspaceRemoved(t, progress.String(), filepath.VolumeName(g.Repo)+`\`)
 	t.Logf("removed workspace %s", dir)
+	checkReviewImage(t, p.requests[2], picture.Bytes())
 	output := messages(p.requests[2])
 	if !strings.Contains(messages(p.requests[1]), filepath.ToSlash(filepath.Join(dir, "cache", "go-build"))) || !strings.Contains(messages(p.requests[1]), "+checked") ||
 		!strings.Contains(output, "exit_code=1\n") || !strings.Contains(output, "exit_code=0\nstdout:\nfrom worker") ||

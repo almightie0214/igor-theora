@@ -10,16 +10,19 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 //go:embed contract.md
 var defaultContract string
 
 type Provider interface {
+	Window(context.Context, string, string) (int, error)
 	Complete(context.Context, codex.Request) (codex.Response, error)
 }
 
 type Session struct {
+	Compact                           int
 	Provider                          Provider
 	Executor                          Executor
 	Stall                             time.Duration
@@ -31,13 +34,14 @@ type Session struct {
 	AfterTool func(call, output codex.Item) error
 }
 
-// Event contains exactly one request, response, or tool item. Err accompanies
+// Event contains one request, response, compaction, or tool item. Err accompanies
 // a provider response when Complete returned an error.
 type Event struct {
-	Request  *codex.Request
-	Response *codex.Response
-	Item     *codex.Item
-	Err      error
+	Compaction *Compaction
+	Request    *codex.Request
+	Response   *codex.Response
+	Item       *codex.Item
+	Err        error
 }
 
 type Reason string
@@ -64,13 +68,22 @@ type Result struct {
 const noProgressLimit = 3
 
 // Run starts a fresh session.
-func Run(ctx context.Context, s Session) (Result, error) {
-	result := Result{Reason: Failed}
+func Run(ctx context.Context, spec Session) (Result, error) {
+	s := conversation{Session: spec}
 	if s.Provider == nil || s.Executor == nil {
-		return result, errors.New("implement: provider and executor are required")
+		return Result{Reason: Failed}, errors.New("implement: provider and executor are required")
 	}
-	req := s.initialRequest()
-	var idle int
+	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
+	if s.Compact < 1 || s.Compact > 100 {
+		return Result{Reason: Failed}, errors.New("invalid compaction percentage")
+	}
+	s.initial = s.initialRequest()
+	return s.run(ctx)
+}
+
+func (s *conversation) run(ctx context.Context) (Result, error) {
+	result := Result{Reason: Failed}
+	req := s.initial
 	first := true
 	for {
 		if ctx.Err() != nil {
@@ -82,40 +95,61 @@ func Run(ctx context.Context, s Session) (Result, error) {
 			result.Reason = reason
 			return result, err
 		}
-		idle++
-		req.Items = append(req.Items, resp.Items...)
-		for _, call := range resp.Items {
-			if call.Kind != "function_call" {
-				continue
-			}
-			idle = 0
-			s.record(Event{Item: &call})
+		compact, err := s.shouldCompact(ctx, resp)
+		if err != nil {
 			if ctx.Err() != nil {
 				result.Reason = Canceled
-				return result, ctx.Err()
 			}
-			out, report, err := s.finishCall(ctx, call, resp.Status == "incomplete")
-			if err != nil {
+			return result, err
+		}
+		report, reason, err := s.applyResponse(ctx, &req, resp)
+		if reason != "" {
+			result.Report, result.Reason = report, reason
+			return result, err
+		}
+		if compact {
+			reason, err := s.compact(ctx, &req, resp.Usage.Input, &result.Usage, &first)
+			if reason != "" {
+				result.Reason = reason
 				return result, err
 			}
-			req.Items = append(req.Items, out)
-			if ctx.Err() != nil {
-				result.Reason = Canceled
-				return result, ctx.Err()
-			}
-			if report != nil {
-				result.Reason, result.Report = Reported, report
-				return result, nil
-			}
-		}
-		if idle == noProgressLimit {
-			result.Reason = NoProgress
-			return result, nil
-		}
-		if idle > 0 {
-			req.Items = append(req.Items, message("작업을 계속 진행하거나 report로 결과를 남기세요."))
 		}
 	}
+}
+
+func (s *conversation) applyResponse(ctx context.Context, req *codex.Request, resp codex.Response) (*Report, Reason, error) {
+	s.idle++
+	req.Items = append(req.Items, resp.Items...)
+	for _, call := range resp.Items {
+		if call.Kind != "function_call" {
+			continue
+		}
+		s.idle = 0
+		s.record(Event{Item: &call})
+		if ctx.Err() != nil {
+			return nil, Canceled, ctx.Err()
+		}
+		out, report, err := s.finishCall(ctx, call, resp.Status == "incomplete")
+		if err != nil {
+			return nil, Failed, err
+		}
+		req.Items = append(req.Items, out)
+		if ctx.Err() != nil {
+			return nil, Canceled, ctx.Err()
+		}
+		if report != nil {
+			return report, Reported, nil
+		}
+	}
+	req.Items = append(req.Items, s.images...)
+	s.images = nil
+	if s.idle == noProgressLimit {
+		return nil, NoProgress, nil
+	}
+	if s.idle > 0 {
+		req.Items = append(req.Items, message("작업을 계속 진행하거나 report로 결과를 남기세요."))
+	}
+	return nil, "", nil
 }
 
 func (s Session) initialRequest() codex.Request {
@@ -162,7 +196,7 @@ func (s Session) complete(ctx context.Context, req codex.Request, usage *codex.U
 	return resp, "", nil
 }
 
-func (s Session) finishCall(ctx context.Context, call codex.Item, incomplete bool) (codex.Item, *Report, error) {
+func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomplete bool) (codex.Item, *Report, error) {
 	var report *Report
 	text := "error: model output was truncated; retry the tool call"
 	if !incomplete {

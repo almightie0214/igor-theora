@@ -105,18 +105,27 @@ func checkBackground(t *testing.T, w *sandbox.Worker) {
 	if err := w.Stop(id); err != nil {
 		t.Fatal(err)
 	}
+	r, done, err = w.Status(id)
+	if err != nil || !done || r.Stopped != "canceled" {
+		t.Fatalf("status after stop: %+v %v %v", r, done, err)
+	}
 	r, done, err = w.Output(id)
 	if err != nil || !done || r.Stopped != "canceled" {
 		t.Fatalf("stopped: %+v %v %v", r, done, err)
 	}
 	checkGone(t, pid)
-	id, err = w.Background(sandbox.Command{Line: "echo finished & exit /b 7"})
+	checkFinishedBackground(t, w)
+}
+
+func checkFinishedBackground(t *testing.T, w *sandbox.Worker) {
+	t.Helper()
+	id, err := w.Background(sandbox.Command{Line: "echo finished & exit /b 7"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var output string
 	for until := time.Now().Add(5 * time.Second); time.Now().Before(until); {
-		r, done, err = w.Output(id)
+		r, done, err := w.Output(id)
 		output += string(r.Stdout)
 		if err != nil {
 			t.Fatal(err)

@@ -1,12 +1,16 @@
 package provider
 
 import (
+	"context"
 	"fmt"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-type AccountState interface {
+type StateStore interface {
+	LoadModels(ctx context.Context, provider string) (map[string]int, error)
+	SaveModels(ctx context.Context, provider string, windows map[string]int, queried time.Time) error
 	Load(provider, account string) (codex.Quota, State, bool)
 	Save(provider, account string, q codex.Quota, s State) error
 }

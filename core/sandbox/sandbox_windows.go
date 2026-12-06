@@ -44,6 +44,7 @@ type Result struct {
 
 type request struct {
 	ID, Target         uint64
+	Limit              int64
 	Op, Path, Old, New string
 	Command
 	Folders Env

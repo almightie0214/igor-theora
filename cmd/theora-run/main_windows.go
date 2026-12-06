@@ -74,6 +74,10 @@ func run(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	compact, err := config.CompactionPercent(home)
+	if err != nil {
+		return err
+	}
 	db, err := store.Open(home)
 	if err != nil {
 		return err
@@ -88,7 +92,7 @@ func run(ctx context.Context, path string) error {
 		return err
 	}
 	_, err = goalloop.Run(ctx, g, goalloop.Options{
-		Stall: stall, Home: home, WorkerExe: filepath.Join(filepath.Dir(exe), "theora-worker.exe"),
+		Compact: compact, Stall: stall, Home: home, WorkerExe: filepath.Join(filepath.Dir(exe), "theora-worker.exe"),
 		Implementer: roles.Implementer, Reviewer: roles.Reviewer, Progress: os.Stderr,
 	})
 	return err

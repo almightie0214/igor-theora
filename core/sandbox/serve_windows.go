@@ -127,7 +127,7 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 			return nil
 		}
 		return s.respond(res, nil)
-	case "cancel", "output", "stop":
+	case "cancel", "output", "stop", "status":
 		v, found := s.jobs.Load(req.Target)
 		if !found {
 			return s.respond(res, fmt.Errorf("unknown shell id %d", req.Target))
@@ -135,6 +135,11 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 		p := v.(*process)
 		if req.Op != "cancel" && !p.background {
 			return s.respond(res, fmt.Errorf("shell id %d is not a background command", req.Target))
+		}
+		if req.Op == "status" {
+			status, err := p.status()
+			status.ID = req.ID
+			return s.respond(status, err)
 		}
 		if req.Op != "output" {
 			p.cancel()
@@ -153,11 +158,27 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 	}
 }
 
+func readFile(path string, limit int64) ([]byte, error) {
+	if limit == 0 {
+		return os.ReadFile(path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("file exceeds %d byte limit", limit)
+	}
+	return data, err
+}
+
 func fileRequest(req request, res *response) error {
 	switch req.Op {
 	case "read":
 		var err error
-		res.Data, err = os.ReadFile(req.Path)
+		res.Data, err = readFile(req.Path, req.Limit)
 		return err
 	case "write":
 		return fileio.WriteFile(req.Path, req.Data, 0666)

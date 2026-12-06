@@ -11,10 +11,11 @@ import (
 func CodexOptions(auth *Auth) Options {
 	if auth.IsAPIKey() {
 		return Options{
-			URL:    "https://api.openai.com/v1/responses",
-			Encode: requestBody,
-			Decode: decodeResponses,
-			Limit:  codexBodyLimit,
+			URL:       "https://api.openai.com/v1/responses",
+			ModelsURL: "https://api.openai.com/v1/models",
+			Encode:    requestBody,
+			Decode:    decodeResponses,
+			Limit:     codexBodyLimit,
 			Reject: func(status int, raw []byte, message string) error {
 				if status == http.StatusNotFound && responseErrorCode(raw) == "model_not_found" {
 					return &ErrModelUnsupported{Status: status, Body: message}
@@ -25,6 +26,7 @@ func CodexOptions(auth *Auth) Options {
 	}
 	return Options{
 		URL:              "https://chatgpt.com/backend-api/codex/responses",
+		ModelsURL:        "https://chatgpt.com/backend-api/codex/models?client_version=0.159.0",
 		QuotaURL:         "https://chatgpt.com/backend-api/wham/usage",
 		Quota:            codexQuota,
 		QuotaFromHeaders: codexQuotaHeaders,
@@ -46,9 +48,10 @@ func CodexOptions(auth *Auth) Options {
 
 func CoralOptions() Options {
 	return Options{
-		URL:      "https://inference.coralbricks.ai/v1/responses",
-		QuotaURL: "https://inference.coralbricks.ai/v1/quota",
-		Quota:    coralQuota,
+		URL:       "https://inference.coralbricks.ai/v1/responses",
+		ModelsURL: "https://inference.coralbricks.ai/v1/models",
+		QuotaURL:  "https://inference.coralbricks.ai/v1/quota",
+		Quota:     coralQuota,
 		Reject: func(status int, raw []byte, message string) error {
 			if status == http.StatusNotFound {
 				switch responseErrorCode(raw) {
@@ -74,10 +77,11 @@ func decodeWithoutReasoning(r io.Reader) (Response, error) {
 
 func TokenHarborOptions() Options {
 	return Options{
-		URL:     "https://tokenharbor.ai/v1/responses",
-		Encode:  func(req Request) ([]byte, error) { return responsesBody(req, false) },
-		Decode:  decodeWithoutReasoning,
-		Headers: func(string) map[string]string { return map[string]string{"x-th-confirm-spend": "true"} },
+		URL:       "https://tokenharbor.ai/v1/responses",
+		ModelsURL: "https://tokenharbor.ai/v1/models",
+		Encode:    func(req Request) ([]byte, error) { return responsesBody(req, false) },
+		Decode:    decodeWithoutReasoning,
+		Headers:   func(string) map[string]string { return map[string]string{"x-th-confirm-spend": "true"} },
 		Reject: func(status int, _ []byte, message string) error {
 			if status == http.StatusUnauthorized || status == http.StatusForbidden {
 				return nil
@@ -95,9 +99,10 @@ func TokenHarborOptions() Options {
 
 func HiveOptions() Options {
 	return Options{
-		URL:    "https://api-cdn.thehive.ai/api/v3/chat/completions",
-		Encode: completionsBody,
-		Decode: decodeCompletions,
+		URL:       "https://api-cdn.thehive.ai/api/v3/chat/completions",
+		ModelsURL: "https://api-cdn.thehive.ai/api/v3/models",
+		Encode:    completionsBody,
+		Decode:    decodeCompletions,
 		Reject: func(status int, _ []byte, message string) error {
 			if status == http.StatusMethodNotAllowed {
 				return &ErrCreditExhausted{Status: status, Body: message}
@@ -121,15 +126,17 @@ func responseErrorCode(body []byte) string {
 
 func VertexOptions() Options {
 	return Options{
-		URL:    "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/publishers/google/models/{model}:streamGenerateContent?alt=sse",
-		Encode: geminiBody,
-		Decode: decodeGemini,
+		URL:       "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/publishers/google/models/{model}:streamGenerateContent?alt=sse",
+		ModelsURL: "https://aiplatform.googleapis.com/v1beta1/publishers/google/models?view=PUBLISHER_MODEL_VIEW_BASIC&pageSize=100",
+		Encode:    geminiBody,
+		Decode:    decodeGemini,
 	}
 }
 
 func XAIOptions() Options {
 	return Options{
 		URL:              "https://api.x.ai/v1/responses",
+		ModelsURL:        "https://api.x.ai/v1/language-models",
 		QuotaURL:         "https://cli-chat-proxy.grok.com/v1/billing?format=credits",
 		Quota:            xaiQuota,
 		QuotaFromHeaders: xaiQuotaHeaders,

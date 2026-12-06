@@ -64,6 +64,7 @@ func (r *run) session(ctx context.Context, role string, s implement.Session, sta
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	s.Stall = r.opts.Stall
+	s.Compact = r.opts.Compact
 	s.Provider = r.opts.Implementer
 	if role == "reviewer" {
 		s.Provider = r.opts.Reviewer
@@ -76,6 +77,8 @@ func (r *run) session(ctx context.Context, role string, s implement.Session, sta
 			kind, value = "model_request", e.Request
 		case e.Response != nil:
 			kind, value = "model_response", e.Response
+		case e.Compaction != nil:
+			kind, value = "compaction", e.Compaction
 		default:
 			kind, value = e.Item.Kind, e.Item
 		}

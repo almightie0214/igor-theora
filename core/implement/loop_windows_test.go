@@ -18,6 +18,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
+func (*provider) Window(context.Context, string, string) (int, error) { return 1000, nil }
+
 type provider struct {
 	replies   []codex.Response
 	requests  []codex.Request
@@ -58,7 +60,9 @@ func (w *worker) Run(_ context.Context, c sandbox.Command) (sandbox.Result, erro
 	return w.shellResult, w.shellErr
 }
 
-func (w *worker) ReadFile(path string) ([]byte, error) {
+func (*worker) Status(uint64) (sandbox.Result, bool, error) { return sandbox.Result{}, false, nil }
+
+func (w *worker) ReadFile(path string, limit int64) ([]byte, error) {
 	w.calls = append(w.calls, "read "+path)
 	return []byte("원문\n"), nil
 }

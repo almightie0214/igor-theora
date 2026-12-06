@@ -3,6 +3,7 @@ module github.com/almightie0214/igor-theora
 go 1.26.0
 
 require (
+	golang.org/x/image v0.38.0
 	golang.org/x/sys v0.48.0
 	modernc.org/sqlite v1.60.1
 )

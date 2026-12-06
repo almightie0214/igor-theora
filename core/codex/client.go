@@ -15,6 +15,7 @@ import (
 )
 
 type Options struct {
+	ModelsURL        string
 	URL              string
 	Encode           func(Request) ([]byte, error)
 	Decode           func(io.Reader) (Response, error)
@@ -271,6 +272,9 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 
 func (c *Client) rejection(status int, body []byte, secrets []string) error {
 	message := safeBody(body, secrets...)
+	if responseErrorCode(body) == "context_length_exceeded" {
+		return fmt.Errorf("%w: %s", ErrContextOverflow, message)
+	}
 	if c.opts.Reject != nil {
 		if err := c.opts.Reject(status, body, message); err != nil {
 			return err

@@ -71,6 +71,7 @@ type Options struct {
 	Implementer, Reviewer     implement.Provider
 	Progress                  io.Writer
 	Stall                     time.Duration
+	Compact                   int
 	StartWorker               func(context.Context, string, string, sandbox.Policy, sandbox.Env) (Worker, error)
 }
 

@@ -24,7 +24,7 @@ func (c *Client) prepareAuth(ctx context.Context) (bool, error) {
 }
 
 // Same expiry check and single 401 refresh as Complete.
-func (c *Client) query(ctx context.Context, endpoint string, limit int64) ([]byte, error) {
+func (c *Client) query(ctx context.Context, endpoint, model string, limit int64) ([]byte, error) {
 	refreshed, err := c.prepareAuth(ctx)
 	if err != nil {
 		return nil, err
@@ -38,7 +38,7 @@ func (c *Client) query(ctx context.Context, endpoint string, limit int64) ([]byt
 		}
 		if resp.StatusCode == http.StatusUnauthorized && sent.apiKey != "" {
 			resp.Body.Close()
-			return nil, &ErrProviderRejected{Status: 401, Body: sent.provider + " API key rejected"}
+			return nil, authRejection(&ErrProviderRejected{Status: 401, Body: sent.provider + " API key rejected"}, sent)
 		}
 		if resp.StatusCode == http.StatusUnauthorized && !refreshed {
 			resp.Body.Close()
@@ -47,6 +47,14 @@ func (c *Client) query(ctx context.Context, endpoint string, limit int64) ([]byt
 				return nil, err
 			}
 			continue
+		}
+		if resp.StatusCode == http.StatusTooManyRequests {
+			err := c.quotaLimit(ctx, resp, nil, known, c.headerQuota(resp, nil, model))
+			resp.Body.Close()
+			if err == nil {
+				err = &ErrQuotaReached{Body: "provider query rate limited"}
+			}
+			return nil, authRejection(err, sent)
 		}
 		data, err := c.readQuery(ctx, resp, known, limit)
 		return data, authRejection(err, sent)
@@ -90,7 +98,7 @@ func (c *Client) readQuery(ctx context.Context, resp *http.Response, secrets []s
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		secrets = append(secrets, c.auth.secretValues()...)
-		return nil, &ErrProviderRejected{Status: resp.StatusCode, Body: safeBody(data, secrets...)}
+		return nil, c.rejection(resp.StatusCode, data, secrets)
 	}
 	return data, nil
 }

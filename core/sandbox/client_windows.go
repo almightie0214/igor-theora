@@ -108,8 +108,14 @@ func (w *Worker) Stop(id uint64) error {
 	return err
 }
 
-func (w *Worker) ReadFile(path string) ([]byte, error) {
-	res, err := w.call(request{Op: "read", Path: path})
+// Status observes a background command without draining its pending output.
+func (w *Worker) Status(id uint64) (Result, bool, error) {
+	res, err := w.call(request{Op: "status", Target: id})
+	return res.Result, res.Done, err
+}
+
+func (w *Worker) ReadFile(path string, limit int64) ([]byte, error) {
+	res, err := w.call(request{Op: "read", Path: path, Limit: limit})
 	return res.Data, err
 }
 

@@ -174,7 +174,7 @@ func blockedReply(reason string, req *http.Request) *http.Response {
 	}
 }
 
-type failedStore struct{ provider.AccountState }
+type failedStore struct{ provider.StateStore }
 
 func (failedStore) Save(string, string, codex.Quota, provider.State) error {
 	return errors.New("disk full")
