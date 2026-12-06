@@ -15,11 +15,12 @@ import (
 )
 
 type server struct {
-	env  map[string]string
-	jobs sync.Map // request ID to *process
-	wg   sync.WaitGroup
-	out  *json.Encoder
-	mu   sync.Mutex
+	env   map[string]string
+	state string
+	jobs  sync.Map // request ID to *process
+	wg    sync.WaitGroup
+	out   *json.Encoder
+	mu    sync.Mutex
 }
 
 func Serve(pipe string) error {
@@ -42,6 +43,7 @@ func Serve(pipe string) error {
 		return send
 	}
 	s.env = env
+	s.state = init.Folders.State
 	ctx, cancel := context.WithCancel(context.Background())
 	defer func() { cancel(); s.wg.Wait() }()
 	for {
@@ -112,7 +114,7 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 	res := response{ID: req.ID}
 	switch req.Op {
 	case "run", "background":
-		p, err := startShell(ctx, req, s.env)
+		p, err := startShell(ctx, req, s.env, s.state)
 		if err != nil {
 			return s.respond(res, err)
 		}
