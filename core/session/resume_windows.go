@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -15,6 +16,7 @@ import (
 type sessionHeader struct {
 	RunID, Role string
 	Acceptance  bool
+	Started     time.Time
 }
 
 func (s *conversation) open() error {
@@ -37,6 +39,7 @@ func (s *conversation) open() error {
 	if s.Resume {
 		err = s.restore()
 	} else {
+		s.started = time.Now()
 		s.head = s.initialRequest()
 		s.log.add("instructions", s.head.Instructions, nil)
 		for _, tool := range s.head.Tools {
@@ -45,7 +48,7 @@ func (s *conversation) open() error {
 		for _, item := range s.head.Items {
 			s.log.add("head", item, nil)
 		}
-		s.log.add("session", sessionHeader{s.head.RunID, s.Role, s.Tools.Acceptance}, nil)
+		s.log.add("session", sessionHeader{s.head.RunID, s.Role, s.Tools.Acceptance, s.started}, nil)
 		err = s.log.err
 	}
 	if err != nil {
@@ -133,9 +136,7 @@ func (r *replay) read(row transcriptRow) error {
 			r.calls = nil
 		}
 	case "model_response":
-		if !row.Memo {
-			return r.beginResponse(row)
-		}
+		return r.beginResponse(row)
 	case "window":
 		return json.Unmarshal(row.Item, &r.window)
 	case "overflow_window":
@@ -162,6 +163,7 @@ func (r *replay) bind(data json.RawMessage) error {
 		return fmt.Errorf("transcript role %q differs from session role %q", h.Role, r.Role)
 	}
 	r.head.RunID, r.Tools.Acceptance = h.RunID, h.Acceptance
+	r.started = h.Started
 	callbacks := r.Tools.Harness
 	r.Tools.Harness = nil
 	var err error
@@ -186,10 +188,15 @@ func destination(resp codex.Response) codex.Destination {
 }
 
 func (r *replay) beginResponse(row transcriptRow) error {
-	r.response = codex.Response{}
-	if err := json.Unmarshal(row.Exchange, &r.response); err != nil {
+	var resp codex.Response
+	if err := json.Unmarshal(row.Exchange, &resp); err != nil {
 		return err
 	}
+	r.priorUsage.observe(resp, row.Error != "")
+	if row.Memo {
+		return nil
+	}
+	r.response = resp
 	if row.Error != "" {
 		return nil
 	}
@@ -232,6 +239,7 @@ func (r *replay) readItem(row transcriptRow) error {
 			return fmt.Errorf("output without call %q", item.CallID)
 		}
 		item.Name = r.calls[i].Name
+		item = withUsage(item, row.Usage)
 		r.calls = slices.Delete(r.calls, i, i+1)
 		if row.Image != nil {
 			r.images = append(r.images, *row.Image)

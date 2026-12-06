@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -20,6 +22,10 @@ import (
 )
 
 func TestResumeRequestAndRecall(t *testing.T) {
+	synctest.Test(t, testResumeRequestAndRecall)
+}
+
+func testResumeRequestAndRecall(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	api := &sessionAPI{window: 100}
@@ -36,7 +42,7 @@ func TestResumeRequestAndRecall(t *testing.T) {
 		default:
 			want = r
 			cancel()
-			return codex.Response{}, ctx.Err()
+			return codex.Response{Tried: []codex.Tried{{Usage: codex.Usage{Input: 5, Output: 3, CachedInput: 4}}}}, ctx.Err()
 		}
 	}
 	s := implementerSession(t, api, new(worker))
@@ -56,26 +62,34 @@ func TestResumeRequestAndRecall(t *testing.T) {
 		reply(call("done", "handoff", "{}")),
 	}}
 	s.Resume, s.Provider, s.Contract, s.AgentsMD, s.Brief = true, p, "", "새 규칙", "새 입력"
+	time.Sleep(12 * time.Minute)
+	s.AfterTool = func(call, _ codex.Item) error {
+		if call.CallID == "id" {
+			time.Sleep(34 * time.Second)
+		}
+		return nil
+	}
 	rebound := false
 	s.Tools.Harness = []session.HarnessTool{{ToolSpec: codex.ToolSpec{Name: "handoff"}, Run: func(context.Context, json.RawMessage) (string, session.Reason, error) {
 		rebound = true
 		return "새 실행 함수", "handoff", nil
 	}}}
-	if res, err := session.Run(t.Context(), s); err != nil || res.Reason != "handoff" || !rebound {
+	if res, err := session.Run(t.Context(), s); err != nil || res.Reason != "handoff" || !rebound || res.Usage != (codex.Usage{}) {
 		t.Fatal(res, err, rebound)
 	}
 	if !reflect.DeepEqual(p.requests[0], want) {
 		t.Fatalf("resumed request differs\ngot %+v\nwant %+v", p.requests[0], want)
 	}
 	out := outputs(p.requests[1])
-	if out["id"] != string(old.Item) || !strings.Contains(out["word"], fmt.Sprintf("#%d ", old.ID)) {
+	if out["id"] != string(old.Item) || !strings.Contains(out["word"], fmt.Sprintf("#%d ", old.ID)) ||
+		!strings.HasSuffix(out["word"], "\nusage: input=0/1000 compact=0% session=23 cached=55% elapsed=12m34s") {
 		t.Fatal(out)
 	}
 	transcriptLines(t, s.Transcript)
 	// A harness end also leaves its final output in the next request.
 	p = &provider{replies: []codex.Response{reply(report("done"))}}
 	s.Provider = p
-	if res, err := session.Run(t.Context(), s); err != nil || res.Reason != session.Reported || outputs(p.requests[0])["done"] != "새 실행 함수" {
+	if res, err := session.Run(t.Context(), s); err != nil || res.Reason != session.Reported || toolBody(t, outputs(p.requests[0])["done"]) != "새 실행 함수" {
 		t.Fatal(res, err)
 	}
 }
@@ -107,6 +121,9 @@ func TestResumeCompaction(t *testing.T) {
 			}
 			return answer(81, call("last", "read", `{"path":"file"}`)), nil
 		default:
+			if !strings.Contains(outputs(r)["last"], "\nusage: input=81/100 compact=101% session=173 cached=49% elapsed=") {
+				t.Fatal(outputs(r)["last"])
+			}
 			if len(r.Items) != 4 || !strings.Contains(r.Items[1].Text, "버림1") || !strings.Contains(r.Items[1].Text, "버림2") {
 				t.Fatal("merge lost original segment sources")
 			}
@@ -246,7 +263,7 @@ func TestResumeBackground(t *testing.T) {
 		case 1:
 			return answer(1, call("new", "shell", `{"command":"again","background":true}`)), nil
 		case 2:
-			id = strings.TrimPrefix(outputs(r)["new"], "id=")
+			id = strings.TrimPrefix(toolBody(t, outputs(r)["new"]), "id=")
 			if id == "42" || id == "" {
 				t.Fatal(id)
 			}
@@ -285,7 +302,7 @@ func TestResumeMissingNewline(t *testing.T) {
 	}
 	s.Resume = true
 	p.replies = []codex.Response{reply(report("done"))}
-	if _, err := session.Run(t.Context(), s); err != nil || outputs(p.requests[1])["end"] != "ok" {
+	if _, err := session.Run(t.Context(), s); err != nil || toolBody(t, outputs(p.requests[1])["end"]) != "ok" {
 		t.Fatal("complete final output lost", err)
 	}
 	transcriptLines(t, s.Transcript)
@@ -399,7 +416,7 @@ func TestResumeFileMode(t *testing.T) {
 	}
 	s.Resume = true
 	p.replies = []codex.Response{reply(report("done"))}
-	if _, err := session.Run(t.Context(), s); err != nil || outputs(p.requests[1])["end"] != "ok" {
+	if _, err := session.Run(t.Context(), s); err != nil || toolBody(t, outputs(p.requests[1])["end"]) != "ok" {
 		t.Fatal(err)
 	}
 }

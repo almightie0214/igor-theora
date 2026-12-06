@@ -63,7 +63,8 @@ func (d Definition) validate() error {
 
 const initContract = `읽기 전용 도구로 저장소를 조사해 theora.gate.json을 작성한다. 틀은 {"prepare": [], "checks": []} 이다.
 prepare에는 깨끗한 폴더에서 의존성을 설치하는 명령, checks에는 빌드·테스트 명령을 넣는다. 모두 Windows cmd에서 실행한다.
-report status를 done으로 하고 summary에는 채운 JSON 객체 하나만 적는다.`
+report status를 done으로 하고 summary에는 채운 JSON 객체 하나만 적는다.` +
+	"\n하네스는 턴마다 마지막 도구 출력 끝에 사용량 줄(`usage:` 입력 토큰/창 크기, 압축 한도 대비 %, 세션 누적 토큰과 캐시 비중, 경과 시간)을 붙인다."
 
 // Generate retries rejected proposals in fresh read-only sessions. Operational
 // errors return immediately. Preparation is verified against the base snapshot.

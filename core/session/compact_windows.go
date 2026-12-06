@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -29,8 +30,8 @@ type conversation struct {
 	replaced, prepared   bool // Work already committed before an interrupted request.
 	pending              *memoJob
 	segments             []segment
-	usage                codex.Usage
-	used                 bool
+	started              time.Time
+	usage, priorUsage    usageTotal
 }
 
 type Compaction struct {
@@ -57,13 +58,7 @@ type segment struct {
 func (s *conversation) limit() int { return s.window/100*s.Compact + s.window%100*s.Compact/100 }
 
 func (s *conversation) prepare(ctx context.Context) error {
-	if job := s.pending; job != nil {
-		select {
-		case <-job.ready:
-			s.archiveJob(job)
-		default:
-		}
-	}
+	s.archiveReadyMemo()
 	if s.log.err != nil {
 		return s.log.err
 	}

@@ -61,7 +61,8 @@ func goalDB(t *testing.T) *sql.DB {
 func output(req codex.Request, tool string) string {
 	for _, item := range slices.Backward(req.Items) {
 		if item.Kind == "function_call_output" && item.Name == tool {
-			return item.Output
+			body, _, _ := strings.Cut(item.Output, "\nusage:")
+			return body
 		}
 	}
 	return ""

@@ -59,6 +59,7 @@ type line struct {
 	ID     int
 	Source string
 	Item   json.RawMessage
+	Usage  string
 }
 
 func transcriptLines(t *testing.T, path string) []line {
@@ -104,7 +105,7 @@ func TestPrefetchAndRecall(t *testing.T) {
 		ordinary = append(ordinary, r)
 		switch len(ordinary) {
 		case 1:
-			return answer(60, call("old", "read", `{"path":"log"}`)), nil
+			return answer(60, call("old", "read", `{"path":"log"}`), call("keep", "read", `{"path":"keep"}`)), nil
 		case 2:
 			select {
 			case <-started:
@@ -112,17 +113,15 @@ func TestPrefetchAndRecall(t *testing.T) {
 				return codex.Response{}, ctx.Err()
 			}
 			for _, l := range transcriptLines(t, path) {
-				switch l.Source {
-				case "model":
-					selected = l
-				case "tool_output":
-					removed = l
+				if l.Source == "tool_output" {
+					removed, selected = selected, l
 				}
 			}
 			close(release)
 			return answer(81, call("recent", "shell", `{"command":"dir"}`)), nil
 		case 3:
-			return answer(10, call("search", "recall", `{"word":"원문"}`), call("find", "recall", fmt.Sprintf(`{"id":%d}`, removed.ID))), nil
+			return answer(10, call("find", "recall", fmt.Sprintf(`{"id":%d}`, selected.ID)),
+				call("search", "recall", `{"word":"원문"}`)), nil
 		default:
 			return answer(5, report("done")), nil
 		}
@@ -147,6 +146,10 @@ func TestPrefetchAndRecall(t *testing.T) {
 		t.Fatal(comp)
 	}
 	checkMemoPrefix(t, ordinary, memoReq)
+	if selected.Usage == "" || removed.Usage != "" || strings.Contains(string(selected.Item), "usage:") ||
+		outputs(ordinary[1])["keep"] != "원문\n\n"+selected.Usage {
+		t.Fatalf("tool output rows: kept %+v, removed %+v", selected, removed)
+	}
 	checkRecalledTail(t, ordinary, selected, removed, w.calls)
 	lines := transcriptLines(t, path)
 	if lines[len(lines)-1].Source != "tool_output" {
@@ -175,10 +178,10 @@ func checkRecalledTail(t *testing.T, ordinary []codex.Request, selected, removed
 			t.Fatalf("missing %q in %s", want, c.Items[1].Text)
 		}
 	}
-	if strings.Contains(c.Items[1].Text, string(removed.Item)) {
-		t.Fatal("recalled output still present in memory")
+	if strings.Contains(c.Items[1].Text, string(removed.Item)) || strings.Contains(c.Items[1].Text, "usage:") {
+		t.Fatal("unexpected output or usage line in memory")
 	}
-	if outputs(d)["find"] != string(removed.Item) || !strings.Contains(outputs(d)["search"], fmt.Sprintf("#%d ", removed.ID)) || !slices.Equal(calls, []string{"read log", "shell dir"}) {
+	if outputs(d)["find"] != string(selected.Item) || !strings.Contains(outputs(d)["search"], fmt.Sprintf("#%d ", removed.ID)) || !slices.Equal(calls, []string{"read log", "read keep", "shell dir"}) {
 		t.Fatal(outputs(d), calls)
 	}
 }
@@ -283,10 +286,12 @@ func TestBlockedMemoStopsSession(t *testing.T) {
 	for _, closing := range []bool{false, true} {
 		t.Run(fmt.Sprintf("while_closing_%v", closing), func(t *testing.T) {
 			api := &sessionAPI{window: 100}
+			memoStarted := make(chan struct{})
 			calls := 0
 			api.send = func(ctx context.Context, r codex.Request) (codex.Response, error) {
 				if isMemo(r) {
 					if closing {
+						close(memoStarted)
 						<-ctx.Done()
 					}
 					return codex.Response{}, authprovider.ErrAllBlocked
@@ -296,6 +301,7 @@ func TestBlockedMemoStopsSession(t *testing.T) {
 					return answer(65, call("start", "read", `{"path":"file"}`)), nil
 				}
 				if closing {
+					<-memoStarted
 					return answer(10, report("done")), nil
 				}
 				<-ctx.Done()
