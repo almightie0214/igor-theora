@@ -2,7 +2,9 @@ package provider_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -50,7 +52,7 @@ func put(t *testing.T, home, path, body string) {
 }
 
 func TestRoleOrder(t *testing.T) {
-	const config = `{"other":false,"roles":{"implementer":[{"provider":"agy"},{"provider":"codex","model":"first","effort":"high","service_tier":"priority"},{"provider":"claude","model":"next","effort":"low"}],"reviewer":[{"provider":"claudecode"},{"provider":"claude","model":"review","effort":"high"}]}}`
+	const config = `{"other":false,"roles":{"orchestrator":[{"provider":"codex","model":"m","effort":"low"}],"implementer":[{"provider":"agy"},{"provider":"codex","model":"first","effort":"high","service_tier":"priority"},{"provider":"claude","model":"next","effort":"low"}],"reviewer":[{"provider":"claudecode"},{"provider":"claude","model":"review","effort":"high"}]}}`
 	for _, tc := range []struct {
 		name  string
 		stops []string
@@ -90,11 +92,16 @@ func TestRoleOrder(t *testing.T) {
 
 func TestNoRoleTargets(t *testing.T) {
 	const valid = `[{"provider":"codex","model":"m","effort":"high"}]`
+	home := testdir.Home(t)
+	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%[1]s,"reviewer":%[1]s}}`, valid))
+	if _, err := provider.Load(home, nil, nil, openStore(t, home)); err == nil || !strings.Contains(err.Error(), "roles.orchestrator") {
+		t.Fatalf("missing orchestrator: %v", err)
+	}
 	for _, tc := range []struct{ impl, review, missing string }{
 		{"[]", valid, "implementer"}, {valid, "[]", "reviewer"}, {valid, `[{"provider":"agy"}]`, "reviewer"},
 	} {
 		home := testdir.Home(t)
-		put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, tc.impl, tc.review))
+		put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%s,"implementer":%s,"reviewer":%s}}`, valid, tc.impl, tc.review))
 		_, err := provider.Load(home, io.Discard, nil, openStore(t, home))
 		if err == nil || !strings.Contains(err.Error(), "roles."+tc.missing) {
 			t.Fatalf("expected %s error, got %v", tc.missing, err)
@@ -102,10 +109,46 @@ func TestNoRoleTargets(t *testing.T) {
 	}
 }
 
+func TestAllBlocked(t *testing.T) {
+	home := accountHome(t, true)
+	db := openStore(t, home)
+	quota := codex.Quota{Windows: []codex.QuotaWindow{{UsedPercent: 100, ResetsAt: time.Now().Add(time.Hour)}}}
+	for _, key := range []string{"codex", "codex-2"} {
+		if err := db.Save("codex", key, quota, provider.State{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	roles, err := provider.Load(home, nil, &http.Client{Transport: transport(func(*http.Request) *http.Response {
+		t.Fatal("blocked account made a request")
+		return nil
+	})}, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = roles.Orchestrator.Complete(t.Context(), codex.Request{})
+	if last, ok := errors.AsType[*codex.ErrQuotaReached](err); !errors.Is(err, provider.ErrAllBlocked) || !ok || last.Body != "codex-2" {
+		t.Fatalf("blocked accounts: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := roles.Orchestrator.Complete(ctx, codex.Request{}); !errors.Is(err, context.Canceled) || errors.Is(err, provider.ErrAllBlocked) {
+		t.Fatalf("canceled: %v", err)
+	}
+	t.Setenv("USERPROFILE", testdir.New(t))
+	t.Setenv("HOME", os.Getenv("USERPROFILE"))
+	roles, err = provider.Load(home, nil, nil, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := roles.Orchestrator.Complete(t.Context(), codex.Request{}); !errors.Is(err, codex.ErrNotLoggedIn) || errors.Is(err, provider.ErrAllBlocked) {
+		t.Fatalf("no accounts: %v", err)
+	}
+}
+
 func TestReasoningStaysWithIssuingAccount(t *testing.T) {
 	home := testdir.Home(t)
 	list := `[{"provider":"codex","model":"m","effort":"high"}]`
-	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, list, list))
+	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s}}`, list))
 	put(t, profileHome(), "secrets/codex-auth.json", `{"provider":"codex","api_key":"first"}`)
 	put(t, profileHome(), "secrets/codex-auth-2.json", `{"provider":"codex","api_key":"second"}`)
 	attempts := 0
@@ -153,7 +196,7 @@ func TestReasoningStaysWithIssuingAccount(t *testing.T) {
 func TestQuotaWindowSharedAcrossRoles(t *testing.T) {
 	home := testdir.Home(t)
 	list := `[{"provider":"codex","model":"model","effort":"high"}]`
-	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, list, list))
+	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s}}`, list))
 	for i, key := range []string{"primary", "other"} {
 		name := []string{"codex-auth", "codex-auth-2"}[i]
 		put(t, profileHome(), "secrets/"+name+".json", fmt.Sprintf(`{"provider":"codex","access_token":%q,"refresh_token":"fake","expires_at":%q,"account_id":"fake"}`, key, time.Now().Add(time.Hour).Format(time.RFC3339)))
@@ -172,7 +215,7 @@ func TestQuotaWindowSharedAcrossRoles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range []*provider.Role{roles.Implementer, roles.Reviewer, roles.Implementer} {
+	for _, r := range []*provider.Role{roles.Implementer, roles.Orchestrator, roles.Reviewer} {
 		if _, err := r.Complete(t.Context(), codex.Request{}); err != nil {
 			t.Fatal(err)
 		}

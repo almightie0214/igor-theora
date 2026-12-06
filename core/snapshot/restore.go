@@ -20,6 +20,9 @@ import (
 // entries stay in place. A protected directory-to-file conflict is reported
 // before any changes. After an I/O error it is safe to retry the same restore.
 func (r *Repo) Restore(ctx context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	target, err := r.tree(ctx, id)
 	if err != nil {
 		return err

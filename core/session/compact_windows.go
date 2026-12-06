@@ -1,4 +1,4 @@
-package implement
+package session
 
 import (
 	"context"
@@ -13,6 +13,7 @@ const mergePercent = 30
 
 type conversation struct {
 	Session
+	builtins             []tool
 	head, sent           codex.Request
 	memory, tail, images []codex.Item
 	ids                  []int

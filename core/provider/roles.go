@@ -30,7 +30,7 @@ type Role struct {
 	accounts *accounts
 }
 
-type Roles struct{ Implementer, Reviewer *Role }
+type Roles struct{ Orchestrator, Implementer, Reviewer *Role }
 
 func Load(home string, progress io.Writer, client *http.Client, states StateStore) (Roles, error) {
 	if states == nil {
@@ -41,7 +41,7 @@ func Load(home string, progress io.Writer, client *http.Client, states StateStor
 		return Roles{}, err
 	}
 	var doc struct {
-		Roles struct{ Implementer, Reviewer []target }
+		Roles struct{ Orchestrator, Implementer, Reviewer []target }
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return Roles{}, err
@@ -58,20 +58,31 @@ func Load(home string, progress io.Writer, client *http.Client, states StateStor
 	}
 	pool := &accounts{dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress}
 	cli := func(t target) bool { return t.Provider == "agy" || t.Provider == "claudecode" }
-	i, r := doc.Roles.Implementer, doc.Roles.Reviewer
-	implTargets, reviewTargets := slices.DeleteFunc(i, cli), slices.DeleteFunc(r, cli)
-	if n := len(i) + len(r) - len(implTargets) - len(reviewTargets); n > 0 {
-		fmt.Fprintf(progress, "역할 설정에서 CLI provider 항목 %d개를 건너뜁니다.\n", n)
+	skipped := 0
+	apiTargets := func(targets []target) []target {
+		api := slices.DeleteFunc(targets, cli)
+		skipped += len(targets) - len(api)
+		return api
 	}
-	impl, err := pool.role("implementer", implTargets)
+	o := apiTargets(doc.Roles.Orchestrator)
+	i := apiTargets(doc.Roles.Implementer)
+	r := apiTargets(doc.Roles.Reviewer)
+	if skipped > 0 {
+		fmt.Fprintf(progress, "역할 설정에서 CLI provider 항목 %d개를 건너뜁니다.\n", skipped)
+	}
+	orchestrator, err := pool.role("orchestrator", o)
 	if err != nil {
 		return Roles{}, err
 	}
-	review, err := pool.role("reviewer", reviewTargets)
+	implementer, err := pool.role("implementer", i)
 	if err != nil {
 		return Roles{}, err
 	}
-	return Roles{impl, review}, nil
+	reviewer, err := pool.role("reviewer", r)
+	if err != nil {
+		return Roles{}, err
+	}
+	return Roles{Orchestrator: orchestrator, Implementer: implementer, Reviewer: reviewer}, nil
 }
 
 func (pool *accounts) role(name string, list []target) (*Role, error) {
@@ -98,11 +109,11 @@ func (pool *accounts) role(name string, list []target) (*Role, error) {
 	return &Role{targets: list, accounts: pool}, nil
 }
 
-// RefreshModels visits each configured provider/model pair once across both roles.
+// RefreshModels visits each configured provider/model pair once across all roles.
 func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writer) error {
 	seen := map[[2]string]bool{}
 	var failures []error
-	for _, r := range []*Role{roles.Implementer, roles.Reviewer} {
+	for _, r := range []*Role{roles.Implementer, roles.Reviewer, roles.Orchestrator} {
 		for _, t := range r.targets {
 			key := [2]string{t.Provider, t.Model}
 			if seen[key] || (filter != "" && t.Provider != filter) {

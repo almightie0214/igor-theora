@@ -53,7 +53,7 @@ func captureRole(t *testing.T, name, model string, oauth bool, capture func(*htt
 	t.Helper()
 	home := testdir.Home(t)
 	list := fmt.Sprintf(`[{"provider":%q,"model":%q,"effort":"high"}]`, name, model)
-	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, list, list))
+	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s}}`, list))
 	auth := fmt.Sprintf(`{"provider":%q,"api_key":"fixture"}`, name)
 	if oauth {
 		auth = fmt.Sprintf(`{"provider":%q,"access_token":"fixture","refresh_token":"unused","expires_at":%q,"account_id":"test"}`, name, time.Now().Add(time.Hour).Format(time.RFC3339))

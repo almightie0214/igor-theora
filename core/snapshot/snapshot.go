@@ -124,6 +124,9 @@ func (inv *inventory) scanFile(path, name string, d fs.DirEntry, restoring bool,
 // Snapshot records regular files, executable bits and symlink targets. Empty
 // directories have no Git representation. Identical consecutive trees share an ID.
 func (r *Repo) Snapshot(ctx context.Context) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	out, err := r.output(ctx, "rev-parse", "--verify", "--quiet", r.ref)
 	if err != nil {
 		if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {

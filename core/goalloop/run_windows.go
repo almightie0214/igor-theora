@@ -16,8 +16,8 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/implement"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
 
@@ -64,7 +64,7 @@ func (g Goal) validate() error {
 
 type Options struct {
 	Home, WorkerExe       string
-	Implementer, Reviewer implement.Provider
+	Implementer, Reviewer session.Provider
 	Progress              io.Writer
 	Stall                 time.Duration
 	Compact               int

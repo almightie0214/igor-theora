@@ -287,6 +287,7 @@ func checkExportedTree(t *testing.T, repo string, res goalloop.Result, parent, l
 func checkReviewRequests(t *testing.T, requests []codex.Request, goal, long string) {
 	t.Helper()
 	first, review := requests[0], requests[1]
+	checkReviewerTools(t, review)
 	if !strings.Contains(messages(first), "# AGENTS.md\nsource A\n# CLAUDE.md\nsource C\n# Goal\n"+goal) {
 		t.Fatalf("implementer input %+v", first)
 	}
@@ -294,8 +295,19 @@ func checkReviewRequests(t *testing.T, requests []codex.Request, goal, long stri
 	if first.RunID == review.RunID || !strings.Contains(prompt, strings.ReplaceAll(strings.TrimSuffix(long, "\n"), "\n", "\n+")) || !strings.Contains(prompt, "test-result") || !strings.Contains(prompt, goal) || strings.Contains(prompt, "private interpretation") {
 		t.Fatal("incomplete or shared reviewer context")
 	}
-	if out := messages(requests[2]); strings.Count(out, "error: review is read-only") != 2 || !strings.Contains(out, "exit_code=0\nstdout:\nbase") {
+	if out := messages(requests[2]); strings.Count(out, "error: unknown tool") != 2 || !strings.Contains(out, "exit_code=0\nstdout:\nbase") {
 		t.Fatal("unexpected reviewer tool results")
+	}
+}
+
+func checkReviewerTools(t *testing.T, req codex.Request) {
+	t.Helper()
+	var names []string
+	for _, tool := range req.Tools {
+		names = append(names, tool.Name)
+	}
+	if !slices.Equal(names, []string{"shell", "read", "recall", "report"}) {
+		t.Fatalf("reviewer tools %v", names)
 	}
 }
 
@@ -313,7 +325,7 @@ func TestWheelDecisions(t *testing.T) {
 	}{
 		{"check retry", "if not exist fixed (echo needs-fix & exit /b 7)", "passed", "needs-fix", 2, 2, []codex.Response{once, reply(write("fixed", "yes"), done), pass}},
 		{"review retry", "", "passed", "criterion A missing", 2, 2, []codex.Response{once, reject, twice, pass}},
-		{"question", "", "question", "", 2, 1, []codex.Response{reply(report("question", "which format?"))}},
+
 		{"blocked", "", "blocked", "", 2, 1, []codex.Response{reply(report("blocked", "missing input"))}},
 		{"wheel limit", "", "wheel_limit", "", 1, 1, []codex.Response{once, reject}},
 		{"unchanged", "", "no_progress", "", 3, 1, []codex.Response{reply(done), pass}},

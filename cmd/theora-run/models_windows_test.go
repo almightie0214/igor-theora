@@ -28,7 +28,7 @@ func TestModelsCommand(t *testing.T) {
 	home := testdir.Home(t)
 	profileHome := filepath.Join(os.Getenv("USERPROFILE"), ".theora")
 	for name, content := range map[string]string{
-		"config/theora.json":       `{"roles":{"implementer":[{"provider":"codex","model":"missing","effort":"low"},{"provider":"claude","model":"c","effort":"low"}],"reviewer":[{"provider":"codex","model":"g","effort":"high"},{"provider":"claude","model":"c","effort":"high"}]}}`,
+		"config/theora.json":       `{"roles":{"orchestrator":[{"provider":"codex","model":"planner","effort":"low"}],"implementer":[{"provider":"codex","model":"missing","effort":"low"},{"provider":"claude","model":"c","effort":"low"}],"reviewer":[{"provider":"codex","model":"g","effort":"high"},{"provider":"claude","model":"c","effort":"high"}]}}`,
 		"secrets/codex-auth.json":  `{"provider":"codex","api_key":"codex"}`,
 		"secrets/claude-auth.json": `{"provider":"claude","api_key":"claude"}`,
 	} {
@@ -56,7 +56,7 @@ func TestModelsCommand(t *testing.T) {
 		if r.Method != "GET" || r.URL.Path != "/v1/models" {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL)
 		}
-		fmt.Fprint(w, `{"data":[{"id":"g","context_length":3000},{"id":"c","context_length":2000}]}`)
+		fmt.Fprint(w, `{"data":[{"id":"planner","context_length":4000},{"id":"g","context_length":3000},{"id":"c","context_length":2000}]}`)
 	}))
 	defer server.Close()
 	addr, err := url.Parse(server.URL)
@@ -72,7 +72,7 @@ func TestModelsCommand(t *testing.T) {
 	if err := cli.Command(t.Context(), []string{"models"}, client, &out); err == nil {
 		t.Fatal("missing model succeeded")
 	}
-	for _, want := range []string{"codex/missing 0 → 실패", "codex/g 0 → 3000", "claude/c 2000 → 2000"} {
+	for _, want := range []string{"codex/missing 0 → 실패", "codex/g 0 → 3000", "codex/planner 0 → 4000", "claude/c 2000 → 2000"} {
 		if strings.Count(out.String(), want) != 1 {
 			t.Fatal(out.String())
 		}

@@ -1,4 +1,4 @@
-package implement_test
+package session_test
 
 import (
 	"context"
@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/implement"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -79,9 +79,9 @@ func transcriptLines(t *testing.T, path string) []line {
 
 func TestPrefetchAndRecall(t *testing.T) {
 	path := filepath.Join(testdir.New(t), "session.jsonl")
-	inbox := make(chan implement.Message, 2)
-	inbox <- implement.Message{From: "human", Text: "지켜야 할\n원문 그대로 <&>"}
-	inbox <- implement.Message{From: "coordinator", Text: "answer  두 칸"}
+	inbox := make(chan session.Message, 2)
+	inbox <- session.Message{From: "human", Text: "지켜야 할\n원문 그대로 <&>"}
+	inbox <- session.Message{From: "coordinator", Text: "answer  두 칸"}
 	close(inbox)
 	var ordinary []codex.Request
 	var memoReq codex.Request
@@ -126,12 +126,12 @@ func TestPrefetchAndRecall(t *testing.T) {
 			return answer(5, report("done")), nil
 		}
 	}
-	var comp []implement.Compaction
+	var comp []session.Compaction
 	var memoResponses int
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	w := new(worker)
-	res, err := implement.Run(ctx, implement.Session{Transcript: path, Contract: "contract", Goal: "goal", Inbox: inbox, Provider: api, Executor: w, Record: func(e implement.Event) {
+	res, err := session.Run(ctx, session.Session{Role: "implementer", Contract: "contract", Transcript: path, Brief: "goal", Inbox: inbox, Provider: api, Tools: session.Tools{Executor: w}, Record: func(e session.Event) {
 		if e.Compaction != nil {
 			comp = append(comp, *e.Compaction)
 		}
@@ -139,7 +139,7 @@ func TestPrefetchAndRecall(t *testing.T) {
 			memoResponses++
 		}
 	}})
-	if err != nil || res.Reason != implement.Reported || memoResponses != 1 || res.Usage.Input != 163 {
+	if err != nil || res.Reason != session.Reported || memoResponses != 1 || res.Usage.Input != 163 {
 		t.Fatalf("%+v %v, memo responses %d", res, err, memoResponses)
 	}
 	if len(comp) != 1 || !comp[0].Prefetched || !slices.Contains(comp[0].Empty, "hypothesis") || !slices.Equal(comp[0].Dropped, []int{99999}) {
@@ -185,14 +185,14 @@ func TestSegmentMerge(t *testing.T) {
 	for _, merge := range []bool{false, true} {
 		t.Run(fmt.Sprint(merge), func(t *testing.T) {
 			var requests []codex.Request
-			var comp []implement.Compaction
+			var comp []session.Compaction
 			var memos int
 			person := "원문\n<&>"
 			if merge {
 				person = strings.Repeat(person, 3000)
 			}
-			inbox := make(chan implement.Message, 1)
-			inbox <- implement.Message{From: "coordinator", Text: person}
+			inbox := make(chan session.Message, 1)
+			inbox <- session.Message{From: "coordinator", Text: person}
 			api := &sessionAPI{window: 100}
 			api.send = func(_ context.Context, r codex.Request) (codex.Response, error) {
 				if isMemo(r) {
@@ -210,12 +210,12 @@ func TestSegmentMerge(t *testing.T) {
 				}
 			}
 			w := &worker{shellResult: sandbox.Result{Exit: 7, Stopped: "stalled", Stderr: []byte("1\n2\n3\n4\nOMITTED")}}
-			res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(testdir.New(t), "log"), Contract: "contract", Inbox: inbox, Goal: "goal", Provider: api, Executor: w, Record: func(e implement.Event) {
+			res, err := session.Run(t.Context(), session.Session{Role: "implementer", Contract: "contract", Transcript: filepath.Join(testdir.New(t), "log"), Inbox: inbox, Brief: "goal", Provider: api, Tools: session.Tools{Executor: w}, Record: func(e session.Event) {
 				if e.Compaction != nil {
 					comp = append(comp, *e.Compaction)
 				}
 			}})
-			if err != nil || res.Reason != implement.Reported || memos != 2 || comp[len(comp)-1].Merged != merge {
+			if err != nil || res.Reason != session.Reported || memos != 2 || comp[len(comp)-1].Merged != merge {
 				t.Fatalf("%+v %v memos %d comp %+v", res, err, memos, comp)
 			}
 			checkMemory(t, requests[2], requests[4], person, merge)
@@ -267,13 +267,13 @@ func TestFailedMemo(t *testing.T) {
 			return answer(1, report("done")), nil
 		}
 	}
-	var event implement.Compaction
-	res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(testdir.New(t), "log"), Goal: "goal", Provider: api, Executor: new(worker), Record: func(e implement.Event) {
+	var event session.Compaction
+	res, err := session.Run(t.Context(), session.Session{Role: "implementer", Contract: "contract", Transcript: filepath.Join(testdir.New(t), "log"), Brief: "goal", Provider: api, Tools: session.Tools{Executor: new(worker)}, Record: func(e session.Event) {
 		if e.Compaction != nil {
 			event = *e.Compaction
 		}
 	}})
-	if err != nil || res.Reason != implement.Reported || memos != 2 || event.MemoError == "" || !event.Waited {
+	if err != nil || res.Reason != session.Reported || memos != 2 || event.MemoError == "" || !event.Waited {
 		t.Fatal(res, err, memos, event)
 	}
 }
@@ -305,8 +305,8 @@ func TestRefreshAfterOverflow(t *testing.T) {
 				return answer(1, report("done")), nil
 			}
 		}
-		var windows []implement.WindowChange
-		res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(testdir.New(t), "log"), Goal: "goal", Provider: api, Executor: new(worker), Record: func(e implement.Event) {
+		var windows []session.WindowChange
+		res, err := session.Run(t.Context(), session.Session{Role: "implementer", Contract: "contract", Transcript: filepath.Join(testdir.New(t), "log"), Brief: "goal", Provider: api, Tools: session.Tools{Executor: new(worker)}, Record: func(e session.Event) {
 			if e.Window != nil {
 				windows = append(windows, *e.Window)
 			}
@@ -315,10 +315,10 @@ func TestRefreshAfterOverflow(t *testing.T) {
 			t.Fatal(res, err, windows)
 		}
 		if size == 50 {
-			if res.Reason != implement.Reported || len(reqs) != 4 || !slices.Equal(reqs[3].LongCache, []int{0, 1}) || reqs[3].Items[2].CallID != "b" {
+			if res.Reason != session.Reported || len(reqs) != 4 || !slices.Equal(reqs[3].LongCache, []int{0, 1}) || reqs[3].Items[2].CallID != "b" {
 				t.Fatal(res, reqs)
 			}
-		} else if res.Reason != implement.ContextFull || len(reqs) != 3 {
+		} else if res.Reason != session.ContextFull || len(reqs) != 3 {
 			t.Fatal(res, len(reqs))
 		}
 	}

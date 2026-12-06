@@ -9,12 +9,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/implement"
+	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
 
 type Worker interface {
-	implement.Executor
+	session.Executor
 	Close() error
 }
 
@@ -29,7 +29,7 @@ type Deps struct {
 	Stall             time.Duration
 	Start             func(ctx context.Context, dir, cache string, readOnly bool) (Worker, error)
 	RecordCheck       func(CheckResult) error
-	Session           func(context.Context, string, implement.Session) (implement.Result, error)
+	Session           func(context.Context, string, session.Session) (session.Result, error)
 }
 
 type ReviewResult struct{ Status, Reason string }

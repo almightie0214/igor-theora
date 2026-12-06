@@ -1,22 +1,18 @@
-// Package implement runs one model session against a sandbox worker.
-package implement
+// Package session runs a model with tools for its role.
+package session
 
 import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	_ "embed"
 	"errors"
 	"os"
 	"slices"
-	"time"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 )
-
-//go:embed contract.md
-var defaultContract string
 
 type Provider interface {
 	RefreshWindow(context.Context, string, string) (int, int, error)
@@ -26,14 +22,14 @@ type Provider interface {
 
 type Message struct{ From, Text string }
 type Session struct {
-	Transcript                        string
-	Inbox                             <-chan Message
-	Compact                           int
-	Provider                          Provider
-	Executor                          Executor
-	Stall                             time.Duration
-	Contract                          string // Empty uses the embedded Theora contract.
-	AgentsMD, ClaudeMD, Goal, Handoff string
+	Role                      string
+	Provider                  Provider
+	Tools                     Tools
+	Contract                  string
+	AgentsMD, ClaudeMD, Brief string
+	Compact                   int
+	Transcript                string
+	Inbox                     <-chan Message
 
 	// Both callbacks run synchronously. Their arguments are read-only.
 	Record    func(Event)
@@ -78,8 +74,13 @@ const noProgressLimit = 3
 // Run starts a fresh session.
 func Run(ctx context.Context, spec Session) (Result, error) {
 	s := conversation{Session: spec}
-	if s.Provider == nil || s.Executor == nil {
-		return Result{Reason: Failed}, errors.New("implement: provider and executor are required")
+	if s.Provider == nil || strings.TrimSpace(s.Contract) == "" {
+		return Result{Reason: Failed}, errors.New("session requires a provider and a contract")
+	}
+	var err error
+	s.builtins, err = s.Tools.forRole(s.Role)
+	if err != nil {
+		return Result{Reason: Failed}, err
 	}
 	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
 	if s.Compact < 1 || s.Compact > 100 {
@@ -250,7 +251,7 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (
 		if ctx.Err() != nil {
 			return nil, Canceled, ctx.Err()
 		}
-		report, err := s.finishCall(ctx, call, resp.Status == "incomplete")
+		report, reason, err := s.finishCall(ctx, call, resp.Status == "incomplete")
 		if err != nil {
 			return nil, Failed, err
 		}
@@ -258,8 +259,8 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (
 		if ctx.Err() != nil {
 			return nil, Canceled, ctx.Err()
 		}
-		if report != nil {
-			return report, Reported, nil
+		if reason != "" {
+			return report, reason, nil
 		}
 	}
 	for _, item := range s.images {
@@ -270,23 +271,28 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (
 		return nil, NoProgress, nil
 	}
 	if s.idle > 0 {
-		s.appendItem("harness", message("작업을 계속 진행하거나 report로 결과를 남기세요."), nil)
+		s.appendItem("harness", message("사용할 수 있는 도구로 작업을 이어가세요."), nil)
 	}
 	return nil, "", nil
 }
 
-func (s Session) initialRequest() codex.Request {
+func (s *conversation) initialRequest() codex.Request {
 	req := codex.Request{
 		RunID:        rand.Text(),
-		Instructions: cmp.Or(s.Contract, defaultContract), Tools: toolSpecs(),
+		Instructions: s.Contract, Tools: toolSpecs(s.builtins),
+	}
+	for _, h := range s.Tools.Harness {
+		req.Tools = append(req.Tools, h.ToolSpec)
 	}
 	for _, doc := range []struct{ name, text string }{
 		{"AGENTS.md", s.AgentsMD}, {"CLAUDE.md", s.ClaudeMD},
-		{"Goal", s.Goal}, {"Handoff", s.Handoff},
 	} {
-		if doc.text != "" {
+		if s.Role != "orchestrator" && doc.text != "" {
 			req.Items = append(req.Items, message("# "+doc.name+"\n"+doc.text))
 		}
+	}
+	if s.Brief != "" {
+		req.Items = append(req.Items, message(s.Brief))
 	}
 	return req
 }
@@ -304,11 +310,13 @@ func (s *conversation) observe(resp codex.Response, err error, memo bool) {
 	}
 }
 
-func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomplete bool) (*Report, error) {
+func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomplete bool) (*Report, Reason, error) {
 	var report *Report
+	var reason Reason
+	var err error
 	text := "error: model output was truncated; retry the tool call"
 	if !incomplete {
-		text, report = s.execute(ctx, call)
+		text, report, reason, err = s.execute(ctx, call)
 	}
 	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: text}
 	if s.work != nil {
@@ -321,9 +329,9 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomple
 	s.work = nil
 	s.record(Event{Item: &out})
 	if s.AfterTool != nil {
-		return report, s.AfterTool(call, out)
+		err = errors.Join(err, s.AfterTool(call, out))
 	}
-	return report, nil
+	return report, reason, err
 }
 
 func message(text string) codex.Item {

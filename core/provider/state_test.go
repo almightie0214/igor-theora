@@ -32,7 +32,7 @@ func accountHome(t *testing.T, oauth bool) string {
 	t.Helper()
 	home := testdir.Home(t)
 	list := `[{"provider":"codex","model":"m","effort":"high"}]`
-	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, list, list))
+	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s}}`, list))
 	for name, token := range map[string]string{"codex-auth": "A", "codex-auth-2": "B"} {
 		auth := fmt.Sprintf(`{"provider":"codex","api_key":%q}`, token)
 		if oauth {

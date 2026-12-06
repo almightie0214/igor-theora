@@ -1,0 +1,76 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+)
+
+type Tools struct {
+	Executor Executor
+	Stall    time.Duration
+	Harness  []HarnessTool
+}
+
+type HarnessTool struct {
+	codex.ToolSpec
+	// Model-correctable errors belong in the output. An error ends the session.
+	Run func(context.Context, json.RawMessage) (string, Reason, error)
+}
+
+var implementerTools = []tool{shell, shellOutput, shellStop, readFile, writeFile, editFile, recall, report}
+
+func (tools Tools) forRole(role string) ([]tool, error) {
+	var builtins []tool
+	switch role {
+	case "implementer":
+		builtins = implementerTools
+	case "reviewer":
+		foreground := shell
+		foreground.optional = []string{"dir", "env", "timeout_seconds"}
+		builtins = []tool{foreground, readFile, recall, report}
+	case "orchestrator":
+		builtins = []tool{recall}
+	default:
+		return nil, fmt.Errorf("unknown session role %q", role)
+	}
+	if (role == "orchestrator") != (tools.Executor == nil) {
+		return nil, fmt.Errorf("executor must be present only for implementer and reviewer sessions (role %q)", role)
+	}
+	names := map[string]bool{}
+	for _, t := range implementerTools {
+		names[t.name] = true
+	}
+	for _, h := range tools.Harness {
+		if names[h.Name] {
+			return nil, fmt.Errorf("duplicate tool name %q", h.Name)
+		}
+		if strings.TrimSpace(h.Name) == "" || h.Run == nil || !json.Valid(h.Parameters) {
+			return nil, fmt.Errorf("invalid harness tool %q", h.Name)
+		}
+		names[h.Name] = true
+	}
+	return builtins, nil
+}
+
+func (s *conversation) execute(ctx context.Context, call codex.Item) (string, *Report, Reason, error) {
+	for _, h := range s.Tools.Harness {
+		if h.Name == call.Name {
+			args := json.RawMessage(call.Arguments)
+			if !json.Valid(args) {
+				return "error: invalid JSON arguments", nil, "", nil
+			}
+			output, reason, err := h.Run(ctx, args)
+			return output, nil, reason, err
+		}
+	}
+	output, r := s.builtin(ctx, call)
+	if r != nil {
+		return output, r, Reported, nil
+	}
+	return output, nil, "", nil
+}

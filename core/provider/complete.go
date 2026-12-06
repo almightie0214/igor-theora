@@ -16,6 +16,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
+var ErrAllBlocked = errors.New("all provider accounts blocked")
+
 type accounts struct {
 	states   StateStore
 	catalogs sync.Map // provider to *catalog
@@ -176,6 +178,8 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (codex.Response,
 		last = ctx.Err()
 	} else if last == nil {
 		last = fmt.Errorf("%w: configured targets have no accounts", codex.ErrNotLoggedIn)
+	} else if !errors.Is(last, codex.ErrNotLoggedIn) {
+		last = fmt.Errorf("%w: %w", ErrAllBlocked, last)
 	}
 	return codex.Response{Tried: tried}, last
 }

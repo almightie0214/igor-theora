@@ -2,6 +2,7 @@ package goalloop
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,14 +13,17 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/implement"
+	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
+
+//go:embed contract.md
+var implementerContract string
 
 type handoff struct {
 	Wheel          int                `json:"wheel"`
 	Role           string             `json:"role,omitempty"`
-	SessionEnd     implement.Reason   `json:"session_end"`
+	SessionEnd     session.Reason     `json:"session_end"`
 	Status         string             `json:"report_status,omitempty"`
 	Interpretation string             `json:"interpretation,omitempty"`
 	Snapshot       string             `json:"snapshot"`
@@ -50,17 +54,17 @@ func (r *run) take(ctx context.Context) error {
 	return err
 }
 
-func (r *run) session(ctx context.Context, role string, s implement.Session) (implement.Result, error) {
+func (r *run) session(ctx context.Context, role string, s session.Session) (session.Result, error) {
 	start := r.current
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s.Stall = r.opts.Stall
+	s.Tools.Stall = r.opts.Stall
 	s.Compact = r.opts.Compact
 	s.Provider = r.opts.Implementer
 	if role == "reviewer" {
 		s.Provider = r.opts.Reviewer
 	}
-	s.Record = func(e implement.Event) {
+	s.Record = func(e session.Event) {
 		var kind string
 		var value any
 		switch {
@@ -94,12 +98,12 @@ func (r *run) session(ctx context.Context, role string, s implement.Session) (im
 			return r.event("snapshot", map[string]string{"role": role, "call_id": call.CallID, "snapshot": r.current})
 		}
 	}
-	previous := s.Handoff
+	brief := s.Brief
 	for n := 1; ; n++ {
 		r.sessionNumber++
 		s.Transcript = filepath.Join(r.dir, fmt.Sprintf("transcript-%s-%03d.jsonl", role, r.sessionNumber))
-		res, err := implement.Run(ctx, s)
-		if res.Reason != implement.ContextFull || err != nil || r.logErr != nil {
+		res, err := session.Run(ctx, s)
+		if res.Reason != session.ContextFull || err != nil || r.logErr != nil {
 			return res, errors.Join(err, r.logErr)
 		}
 		h := handoff{Wheel: r.wheel, Role: role, SessionEnd: res.Reason, Decision: "continue"}
@@ -109,7 +113,7 @@ func (r *run) session(ctx context.Context, role string, s implement.Session) (im
 		if err := r.saveHandoff(h, fmt.Sprintf("-%s-%03d", role, n)); err != nil {
 			return res, err
 		}
-		s.Handoff = strings.TrimSpace(previous + "\n" + h.text())
+		s.Brief = brief + "\n\n# Handoff\n" + h.text()
 	}
 }
 
@@ -131,7 +135,11 @@ func (r *run) implement(ctx context.Context, last handoff, h *handoff) (err erro
 	}
 	defer func() { err = errors.Join(err, e.Close()) }()
 	start := r.current
-	s := implement.Session{Executor: e, Goal: r.goal.Goal, AgentsMD: r.agents, ClaudeMD: r.claude, Handoff: last.text()}
+	brief := "# Goal\n" + r.goal.Goal
+	if previous := last.text(); previous != "" {
+		brief += "\n\n# Handoff\n" + previous
+	}
+	s := session.Session{Role: "implementer", Tools: session.Tools{Executor: e}, Contract: implementerContract, Brief: brief, AgentsMD: r.agents, ClaudeMD: r.claude}
 	res, err := r.session(ctx, "implementer", s)
 	h.SessionEnd = res.Reason
 	if res.Report != nil {

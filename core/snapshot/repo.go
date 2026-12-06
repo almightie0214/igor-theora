@@ -1,6 +1,5 @@
 // Package snapshot records an implementer's files in a separate, harness-owned
-// bare Git repository. The caller must quiesce the work directory during
-// Snapshot and Restore, and serialize writers to the same ref.
+// bare Git repository. A Repo serializes Snapshot and Restore.
 package snapshot
 
 import (
@@ -15,11 +14,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
 type Repo struct {
+	mu                  *sync.Mutex // Copies used for temporary Git environments share this lock.
 	work, dir, git, ref string
 	env                 []string
 	ignoreDir           string
@@ -84,7 +85,7 @@ func resolveRepo(workDir, gitDir string) (*Repo, error) {
 			return nil, errors.New("work directory and Git directory must be disjoint")
 		}
 	}
-	return &Repo{work: work, dir: dir, excludes: make(map[string]bool)}, nil
+	return &Repo{mu: new(sync.Mutex), work: work, dir: dir, excludes: make(map[string]bool)}, nil
 }
 
 func (r *Repo) initStore(ctx context.Context) error {

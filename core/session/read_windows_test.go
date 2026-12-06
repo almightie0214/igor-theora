@@ -1,16 +1,14 @@
-package implement_test
+package session_test
 
 import (
 	"bytes"
 	"image"
 	"image/png"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/implement"
-	"github.com/almightie0214/igor-theora/internal/testdir"
+	"github.com/almightie0214/igor-theora/core/session"
 )
 
 type imageWorker struct {
@@ -39,8 +37,8 @@ func TestReadImage(t *testing.T) {
 				w.data = append(w.data, make([]byte, 5<<20)...)
 			}
 			p := &provider{replies: []codex.Response{reply(call("r", "read", `{"path":"`+tc.name+`"}`)), reply(report("done"))}}
-			res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(testdir.New(t), "transcript.jsonl"), Provider: p, Executor: w})
-			if err != nil || res.Reason != implement.Reported {
+			res, err := session.Run(t.Context(), implementerSession(t, p, w))
+			if err != nil || res.Reason != session.Reported {
 				t.Fatal(res, err)
 			}
 			req := p.requests[1]

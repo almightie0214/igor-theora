@@ -1,4 +1,4 @@
-package implement
+package session
 
 import (
 	"context"
@@ -33,20 +33,20 @@ type tool struct {
 	required, optional []string
 }
 
-var tools = []tool{
-	{"shell", "Run a cmd.exe command.", []string{"command"}, []string{"dir", "env", "timeout_seconds", "background"}},
-	{"shell_output", "Read new background output.", []string{"id"}, nil},
-	{"shell_stop", "Stop a background command.", []string{"id"}, nil},
-	{"read", "Read text or view a PNG, JPEG, GIF or WebP image.", []string{"path"}, nil},
-	{"write", "Write text to a file.", []string{"path", "content"}, nil},
-	{"edit", "Replace one occurrence of old with new.", []string{"path", "old", "new"}, nil},
-	{"recall", "Retrieve an original transcript item by id, or find ids and excerpts by word.", nil, []string{"id", "word"}},
-	{"report", "Finish the session with a status and brief interpretation or question.", []string{"status", "summary"}, nil},
-}
+var (
+	shell       = tool{"shell", "Run a cmd.exe command.", []string{"command"}, []string{"dir", "env", "timeout_seconds", "background"}}
+	shellOutput = tool{"shell_output", "Read new background output.", []string{"id"}, nil}
+	shellStop   = tool{"shell_stop", "Stop a background command.", []string{"id"}, nil}
+	readFile    = tool{"read", "Read text or view a PNG, JPEG, GIF or WebP image.", []string{"path"}, nil}
+	writeFile   = tool{"write", "Write text to a file.", []string{"path", "content"}, nil}
+	editFile    = tool{"edit", "Replace one occurrence of old with new.", []string{"path", "old", "new"}, nil}
+	recall      = tool{"recall", "Retrieve an original transcript item by id, or find ids and excerpts by word.", nil, []string{"id", "word"}}
+	report      = tool{"report", "Finish the session with a status and brief interpretation.", []string{"status", "summary"}, nil}
+)
 
 const maxTimeoutSeconds = math.MaxInt64 / int64(time.Second)
 
-func toolSpecs() []codex.ToolSpec {
+func toolSpecs(tools []tool) []codex.ToolSpec {
 	var specs []codex.ToolSpec
 	for _, t := range tools {
 		properties := map[string]any{}
@@ -61,7 +61,7 @@ func toolSpecs() []codex.ToolSpec {
 			case "id":
 				properties[key] = map[string]any{"type": "integer", "minimum": 1}
 			case "status":
-				properties[key] = map[string]any{"type": "string", "enum": []string{"done", "blocked", "question"}}
+				properties[key] = map[string]any{"type": "string", "enum": []string{"done", "blocked"}}
 			default:
 				properties[key] = map[string]string{"type": "string"}
 			}
@@ -131,16 +131,16 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 	return nil
 }
 
-func (s *conversation) execute(ctx context.Context, call codex.Item) (string, *Report) {
-	index := slices.IndexFunc(tools, func(t tool) bool { return t.name == call.Name })
+func (s *conversation) builtin(ctx context.Context, call codex.Item) (string, *Report) {
+	index := slices.IndexFunc(s.builtins, func(t tool) bool { return t.name == call.Name })
 	if index < 0 {
 		return fmt.Sprintf("error: unknown tool %q", call.Name), nil
 	}
-	a, err := tools[index].parse(call.Arguments)
+	a, err := s.builtins[index].parse(call.Arguments)
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}
-	e := s.Executor
+	e := s.Tools.Executor
 	switch call.Name {
 	case "shell":
 		return s.shell(ctx, a)
@@ -219,11 +219,11 @@ func (a *arguments) setEnv(value json.RawMessage) error {
 
 func (a arguments) report() (string, *Report) {
 	status, summary := a.text["status"], a.text["summary"]
-	if status != "done" && status != "blocked" && status != "question" {
-		return "error: status must be done, blocked or question", nil
+	if status != "done" && status != "blocked" {
+		return "error: status must be done or blocked", nil
 	}
 	if strings.TrimSpace(summary) == "" {
-		return "error: summary must contain a brief interpretation or question", nil
+		return "error: summary must contain a brief interpretation", nil
 	}
 	return "ok", &Report{Status: status, Summary: summary}
 }

@@ -150,6 +150,7 @@ func TestGeneratedGateDefinition(t *testing.T) {
 			if err != nil || res.Reason != "passed" || len(p.requests) != len(tc.bad)+3 {
 				t.Fatalf("%+v %v (%d requests)", res, err, len(p.requests))
 			}
+			checkReviewerTools(t, p.requests[0])
 			checkGeneratedCommit(t, g.Repo, parent, res)
 			if len(tc.bad) > 0 {
 				req := p.requests[len(tc.bad)]

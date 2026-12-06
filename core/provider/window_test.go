@@ -73,7 +73,7 @@ func TestWindow(t *testing.T) {
 	roles = load()
 	check(roles.Reviewer, "m", 4096, 1)
 	check(roles.Implementer, "unknown", 0, 2)
-	put(t, home, "config/theora.json", `{"roles":{"implementer":[{"provider":"codex","model":"missing","effort":"high"}],"reviewer":[{"provider":"codex","model":"m","effort":"low"}]}}`)
+	put(t, home, "config/theora.json", `{"roles":{"orchestrator":[{"provider":"codex","model":"m","effort":"low"}],"implementer":[{"provider":"codex","model":"missing","effort":"high"}],"reviewer":[{"provider":"codex","model":"m","effort":"low"}]}}`)
 	if _, err := load().Implementer.Complete(t.Context(), codex.Request{}); err == nil || calls.Load() != 3 {
 		t.Fatalf("model started without window: %v, calls %d", err, calls.Load())
 	}

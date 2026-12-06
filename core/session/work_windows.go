@@ -1,4 +1,4 @@
-package implement
+package session
 
 import (
 	"cmp"
@@ -57,11 +57,11 @@ func firstLines(prefix, chunk string) string {
 }
 
 func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report) {
-	c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Env: a.env, Timeout: a.timeout, Stall: s.Stall}
+	c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Env: a.env, Timeout: a.timeout, Stall: s.Tools.Stall}
 	fact := &workFact{Action: "shell", Command: c.Line}
 	s.work = fact
 	if a.background {
-		id, err := s.Executor.Background(c)
+		id, err := s.Tools.Executor.Background(c)
 		if err != nil {
 			fact.Error = err.Error()
 			return "error: " + err.Error(), nil
@@ -69,13 +69,13 @@ func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report)
 		fact.Background = id
 		return fmt.Sprintf("id=%d", id), nil
 	}
-	res, err := s.Executor.Run(ctx, c)
+	res, err := s.Tools.Executor.Run(ctx, c)
 	fact.finish(res, err)
 	return shellResult(res, true, err), nil
 }
 
 func (s *conversation) shellOutput(id uint64) string {
-	res, done, err := s.Executor.Output(id)
+	res, done, err := s.Tools.Executor.Output(id)
 	if fact, ok := s.background[id]; ok {
 		if done {
 			fact.finish(res, err)
@@ -97,7 +97,7 @@ func (s *conversation) backgroundFacts() []workFact {
 		if fact.Exit != nil {
 			continue
 		}
-		res, done, err := s.Executor.Status(id)
+		res, done, err := s.Tools.Executor.Status(id)
 		if done {
 			fact.finish(res, err)
 		} else if err != nil {

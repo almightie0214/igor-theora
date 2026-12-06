@@ -47,7 +47,7 @@ func TestAPIProviders(t *testing.T) {
 		t.Run(tc.id, func(t *testing.T) {
 			home := testdir.Home(t)
 			list := fmt.Sprintf(`[{"provider":%q,"model":"test-model","effort":"high"}]`, tc.id)
-			put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, list, list))
+			put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s}}`, list))
 			switch tc.id {
 			case "codex", "xai", "claude":
 				put(t, profileHome(), "secrets/"+tc.id+"-auth.json", fmt.Sprintf(`{"provider":%q,"access_token":"access","refresh_token":"refresh","account_id":"sample","user_agent":"fixture","expires_at":%q}`, tc.id, time.Now().Add(time.Hour).Format(time.RFC3339)))
@@ -95,7 +95,7 @@ func TestLoginAddsDistinctAccounts(t *testing.T) {
 		}
 	}
 	const target = `[{"provider":"coral","model":"test-model","effort":"high"}]`
-	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, target, target))
+	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s}}`, target))
 	var calls []string
 	role := loadImplementer(t, home, openStore(t, home), func(r *http.Request) *http.Response {
 		calls = append(calls, r.Header.Get("Authorization"))

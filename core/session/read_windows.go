@@ -1,4 +1,4 @@
-package implement
+package session
 
 import (
 	"bytes"
@@ -22,7 +22,7 @@ func (s *conversation) read(path string) (string, *Report) {
 	if format != "" {
 		limit = 5 << 20
 	}
-	data, err := s.Executor.ReadFile(path, limit)
+	data, err := s.Tools.Executor.ReadFile(path, limit)
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}
