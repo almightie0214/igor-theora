@@ -49,6 +49,9 @@ func Command(ctx context.Context, args []string, client *http.Client, out io.Wri
 	if err != nil {
 		return err
 	}
+	if _, err := taskloop.PrepareHome(home); err != nil {
+		return err
+	}
 	if args[0] == "console" {
 		return console(ctx, home, args[1:], client, os.Stderr)
 	}

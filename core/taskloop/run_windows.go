@@ -231,14 +231,11 @@ func newRun(task Task, opts Options, previous *store.TaskRun) (*run, error) {
 			return sandbox.Start(ctx, exe, dir, p, env)
 		}
 	}
-	private := []string{filepath.Join(opts.Home, "config"), filepath.Join(opts.Home, "data"), filepath.Join(opts.Home, "projects")}
-	for _, dir := range private {
-		if err := fileio.EnsurePrivateDirectory(dir); err != nil {
-			return nil, err
-		}
+	private, err := PrepareHome(opts.Home)
+	if err != nil {
+		return nil, err
 	}
 	var dir, ref string
-	var err error
 	if previous != nil {
 		dir, ref = previous.Dir, previous.Ref
 	} else {
@@ -259,6 +256,18 @@ func newRun(task Task, opts Options, previous *store.TaskRun) (*run, error) {
 		ref: ref,
 		dir: dir, work: filepath.Join(workspace, "work"), cache: filepath.Join(workspace, "cache"),
 	}, nil
+}
+
+// PrepareHome creates the home folders the sandbox must not read, so that
+// the user can write config	heora.json into a protected folder before the first run.
+func PrepareHome(home string) ([]string, error) {
+	private := []string{filepath.Join(home, "config"), filepath.Join(home, "data"), filepath.Join(home, "projects")}
+	for _, dir := range private {
+		if err := fileio.EnsurePrivateDirectory(dir); err != nil {
+			return nil, err
+		}
+	}
+	return private, nil
 }
 
 func newRunDir(task Task, home string) (string, string, error) {
