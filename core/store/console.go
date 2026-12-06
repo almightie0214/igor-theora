@@ -74,10 +74,13 @@ func (s *Store) Accounts() ([]json.RawMessage, error) {
 const contextRatio = `(SELECT 1.0*u.input/nullif(m.context_window,0) FROM usage u LEFT JOIN models m USING(provider,model)
  WHERE u.session_id=s.id ORDER BY u.rowid DESC LIMIT 1)`
 const sessionEvents = ` FROM events e WHERE e.task_id=s.task_id AND e.transcript_path=s.checkpoint_path`
-const consoleSessions = `SELECT json_object('id',s.id,'role',s.role,'piece',piece_id,'round',round,'started_at',started_at,'ended_at',ended_at,'end_reason',end_reason,
- 'transcript_path',checkpoint_path,'context_usage',` + contextRatio + `,'cache_percent',(SELECT CASE WHEN count(*)=count(cached_input)
+const consoleSessions = `SELECT json_object('id',s.id,'role',s.role,'piece',s.piece_id,'round',s.round,'started_at',started_at,'ended_at',ended_at,'end_reason',end_reason,
+ 'transcript_path',checkpoint_path,'context_tokens',u.input,'context_window',m.context_window,'context_usage',1.0*u.input/nullif(m.context_window,0),
+ 'tokens',(SELECT sum(input+output) FROM usage WHERE session_id=s.id),'cache_percent',(SELECT CASE WHEN count(*)=count(cached_input)
  THEN 100.0*sum(cached_input)/nullif(sum(input),0) END FROM usage WHERE session_id=s.id),
- 'compactions',(SELECT count(*)` + sessionEvents + ` AND kind='compaction')) FROM sessions s WHERE task_id=? ORDER BY id`
+ 'compactions',(SELECT count(*)` + sessionEvents + ` AND kind='compaction')) FROM sessions s
+ LEFT JOIN usage u ON u.rowid=(SELECT max(rowid) FROM usage WHERE session_id=s.id)
+ LEFT JOIN models m USING(provider,model) WHERE s.task_id=? ORDER BY s.id`
 
 const consolePieces = `SELECT json_object('id',p.id,'round',p.round,'description',description,'acceptance',json(iif(acceptance,'true','false')),
  'status',status,'start_snapshot',start_snapshot,'end_snapshot',end_snapshot,'report',json(report),'commands',json(commands),
@@ -198,21 +201,30 @@ func (s *Store) TranscriptPath(task string, id int64) (string, error) {
 	return path, err
 }
 
-func (s *Store) CompactionTimes(task, path string) (map[string][]string, error) {
-	rows, err := s.db.Query("SELECT summary,recorded_at FROM events WHERE task_id=? AND transcript_path=? AND kind='compaction' ORDER BY id", task, path)
+type TranscriptEvents struct {
+	Compactions map[string][]string
+	ShellCalls  map[string][]int64
+}
+
+func (s *Store) TranscriptEvents(task, path string) (TranscriptEvents, error) {
+	out := TranscriptEvents{Compactions: map[string][]string{}, ShellCalls: map[string][]int64{}}
+	rows, err := s.db.Query(`SELECT id,kind,summary,recorded_at FROM events WHERE task_id=? AND transcript_path=?
+ AND (kind='compaction' OR (kind='function_call' AND substr(summary,1,6)='shell ')) ORDER BY id`, task, path)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	defer rows.Close()
-	out := map[string][]string{}
 	for rows.Next() {
-		var summary, at string
-		if err := rows.Scan(&summary, &at); err != nil {
-			return nil, err
+		var id int64
+		var kind, summary, at string
+		if err := rows.Scan(&id, &kind, &summary, &at); err != nil {
+			return out, err
 		}
-		_, key, ok := strings.Cut(summary, ", items ")
-		if ok {
-			out[key] = append(out[key], at)
+		if kind == "function_call" {
+			call := strings.TrimPrefix(summary, "shell ")
+			out.ShellCalls[call] = append(out.ShellCalls[call], id)
+		} else if _, key, ok := strings.Cut(summary, ", items "); ok {
+			out.Compactions[key] = append(out.Compactions[key], at)
 		}
 	}
 	return out, rows.Err()
@@ -224,8 +236,13 @@ type DiffRange struct {
 	RunDir string `json:"-"`
 }
 
-func (s *Store) DiffRange(task string) (DiffRange, error) {
+func (s *Store) DiffRange(task, piece string) (DiffRange, error) {
 	var d DiffRange
+	if piece != "" {
+		err := s.db.QueryRow(`SELECT coalesce(run_dir,''),coalesce(start_snapshot,''),coalesce(end_snapshot,'')
+ FROM pieces JOIN tasks ON tasks.id=pieces.task_id WHERE task_id=? AND pieces.id=?`, task, piece).Scan(&d.RunDir, &d.Base, &d.End)
+		return d, err
+	}
 	err := s.db.QueryRow(`SELECT coalesce(run_dir,''),coalesce(json_extract(checkout,'$.Base'),''),coalesce((
  SELECT snapshot FROM (
  SELECT e.id AS seq,r.candidate_snapshot AS snapshot FROM rounds r JOIN events e ON e.task_id=r.task_id AND e.round=r.number AND e.kind='round_end' AND e.summary=r.candidate_snapshot WHERE r.task_id=t.id

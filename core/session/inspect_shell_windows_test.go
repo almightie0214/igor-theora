@@ -19,7 +19,7 @@ func TestTranscriptPreservedShellOutput(t *testing.T) {
 	if _, err := session.Run(t.Context(), spec); err != nil {
 		t.Fatal(err)
 	}
-	v, err := session.ReadTranscript(spec.Transcript)
+	v, err := session.ReadTranscript(t.Context(), spec.Transcript)
 	if err != nil {
 		t.Fatal(err)
 	}

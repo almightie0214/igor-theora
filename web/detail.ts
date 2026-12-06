@@ -36,6 +36,7 @@ export interface Round {
   number: number
   started_at: string
   ended_at: string | null
+  candidate_snapshot: string | null
   intervention_stage: string | null
   verdict: Verdict | null
 }
@@ -46,6 +47,7 @@ export interface Piece {
   description: string
   acceptance: boolean
   status: string
+  start_snapshot: string | null
   end_snapshot: string | null
   report: { summary?: string; detail?: string } | null
   commands: { command: string; exit_code: number | null; stopped?: string }[] | null
@@ -66,11 +68,24 @@ export interface Landing {
   recorded_at: string
 }
 
+export interface Session {
+  id: number
+  role: string
+  piece: string | null
+  started_at: string
+  ended_at: string | null
+  context_tokens: number | null
+  context_window: number | null
+  context_usage: number | null
+  tokens: number | null
+  cache_percent: number | null
+}
+
 export interface Detail {
   summary: Task
   rounds: Round[]
   pieces: Piece[]
-  sessions: { id: number; role: string; piece: string | null }[]
+  sessions: Session[]
   decisions: Decision[]
   messages: { body: string; recorded_at: string; delivered_at: string | null }[]
   coordinator: { id: number; context_usage: number | null; last_tool: { name: string; recorded_at: string } | null } | null
@@ -78,6 +93,8 @@ export interface Detail {
   landing: Landing | null
   provider_error: { session: number; recorded_at: string; summary: string } | null
 }
+
+export const byteSize = (n: number) => n < 1024 ? n + 'B' : +(n / 1024).toFixed(1) + 'KB'
 
 export function duration(milliseconds: number) {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000))

@@ -1,12 +1,9 @@
 package session
 
 import (
-	"bufio"
 	"cmp"
+	"context"
 	"encoding/json"
-	"errors"
-	"io"
-	"os"
 	"slices"
 	"strings"
 
@@ -57,29 +54,17 @@ type inspection struct {
 }
 
 // ReadTranscript reads complete JSONL records, retaining only console facts.
-func ReadTranscript(path string) (Transcript, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return Transcript{}, err
-	}
-	defer f.Close()
-	r := bufio.NewReader(f)
+func ReadTranscript(ctx context.Context, path string) (Transcript, error) {
 	s := inspection{memoParts: map[int]string{}, requested: map[string]int{}, background: map[uint64]int{}, polls: map[string]uint64{}}
 	s.Tail = []tailItem{}
 	s.Commands = []shellCommand{}
 	s.Segments = []transcriptSegment{}
-	for {
-		line, err := r.ReadBytes('\n')
-		if err != nil && !errors.Is(err, io.EOF) {
+	for line, err := range transcriptLines(ctx, path) {
+		if err != nil {
 			return Transcript{}, err
 		}
-		if len(line) > 0 && (err == nil || json.Valid(line)) {
-			if err := s.line(line); err != nil {
-				return Transcript{}, err
-			}
-		}
-		if err != nil {
-			break
+		if err := s.line(line); err != nil {
+			return Transcript{}, err
 		}
 	}
 	return s.Transcript, nil

@@ -57,6 +57,15 @@ func TestConsoleSnapshotRange(t *testing.T) {
 		}
 	}
 	must(c.db.FinishRound("t", 1, store.RoundResult{Snapshot: candidate}))
+	c.check("GET", "/api/tasks/t/diff?piece=missing", "", "", nil, 404)
+	c.check("GET", "/api/tasks/t/diff?piece=", "", "", nil, 404)
+	must(c.db.StartPiece("t", 1, "live", "live", false, piece))
+	if raw := c.check("GET", "/api/tasks/t/diff?piece=live", "", "", nil, 200); !strings.Contains(raw, `"end":""`) || !strings.Contains(raw, `"files":[]`) || !strings.Contains(raw, piece) {
+		t.Fatal(raw)
+	}
+	if raw := c.check("GET", "/api/tasks/t/diff?piece=p&file=a.txt", "", "", nil, 200); !strings.Contains(raw, piece) || !strings.Contains(raw, "+new") || strings.Contains(raw, candidate) {
+		t.Fatal(raw)
+	}
 	data := c.check("GET", "/api/tasks/t/diff?file=other.txt", "", "", nil, 200)
 	var diff struct {
 		Patch, Base, End string

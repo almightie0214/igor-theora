@@ -1,7 +1,8 @@
+import type { ShellCommand } from './transcript'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Icon, IconButton } from './icons'
-import { isRunning, isStopped, request, taskEndpoint } from './api'
-import { DecisionAge, Elapsed, duration, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
+import { isRunning, isStopped, request, taskEndpoint, taskPath } from './api'
+import { byteSize, DecisionAge, Elapsed, duration, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
 
 const stages = [
   ['feedback', '피드백 강화'], ['new_session', '새 세션'], ['split', '분할'], ['stop', '멈춤'],
@@ -15,7 +16,7 @@ const flagNames: Record<string, string> = {
   test_reduction: '테스트 감소', secret: '자격 증명 패턴', dependency: '의존성', build: '빌드',
   gate: 'gate 정의·명령·테스트 헬퍼', acceptance: '인수 테스트',
 }
-const pieceLabels: Record<string, string> = {
+export const pieceLabels: Record<string, string> = {
   running: '진행 중', done: '완료', blocked: '막힘', error: '오류', canceled: '취소', asking: '질문 중',
 }
 
@@ -81,21 +82,13 @@ function Now({ detail }: { detail: Detail }) {
   </div>
 }
 
-function OutputPath({ path, bytes }: { path: string; bytes?: number }) {
+export function OutputPath({ path, bytes }: { path: string; bytes?: number }) {
   const [error, setError] = useState('')
-  return <><div className="raw">출력 원문 {bytes != null && bytes.toLocaleString() + 'B'} · <code title={path}>{path}</code>
+  return <><div className="raw">출력 원문 {bytes != null && byteSize(bytes)} · <code title={path}>{path}</code>
     <IconButton name="copy" label="원문 경로 복사" onClick={async () => {
       try { await navigator.clipboard.writeText(path); setError('') }
       catch { setError('클립보드에 복사할 수 없음') }
     }} /></div>{error && <span role="status" className="dim">{error}</span>}</>
-}
-
-interface ShellCommand {
-  command: string
-  exit_code: number | null
-  stopped: string
-  output_tail: string[]
-  output_files?: { path: string; bytes: number }[]
 }
 
 function LastFailure({ task, sessions }: { task: string; sessions: string }) {
@@ -127,7 +120,8 @@ function LastFailure({ task, sessions }: { task: string; sessions: string }) {
     {command.output_files?.map((file, index) => <OutputPath key={index} path={file.path} bytes={file.bytes} />)}</>
 }
 
-function Pieces({ detail, pieces, live }: { detail: Detail; pieces: Piece[]; live: boolean }) {
+type PieceNavigation = { navigate: (path: string) => void; returnPiece?: string }
+function Pieces({ detail, pieces, live, navigate }: { detail: Detail; pieces: Piece[]; live: boolean } & PieceNavigation) {
   if (!pieces.length) return null
   return <table className="piece-table"><colgroup><col className="c-dot" /><col className="c-id" /><col /><col className="c-num" /><col className="c-ctx" /></colgroup>
     <thead><tr><th aria-label="상태" /><th>조각</th><th>설명 · 마지막 명령</th><th className="num">시간</th><th>맥락</th></tr></thead>
@@ -140,8 +134,10 @@ function Pieces({ detail, pieces, live }: { detail: Detail; pieces: Piece[]; liv
       const hasFailedCommand = piece.commands?.some(c => c.stopped || (c.exit_code != null && c.exit_code !== 0))
       const sessions = failed && hasFailedCommand ? detail.sessions.filter(s => s.role === 'implementer' && s.piece === piece.id)
         .map(s => s.id).reverse().join(',') : ''
-      return <Fragment key={piece.id}><tr className="piece-row"><td className="c-dot"><i className={'dot ' + tone} title={label} /></td>
-        <td className="id" title={piece.id}>{piece.id}</td>
+      const path = taskPath(detail.summary.id) + '/piece/' + encodeURIComponent(piece.id)
+      return <Fragment key={piece.id}><tr className="piece-row" onClick={() => navigate(path)}><td className="c-dot"><i className={'dot ' + tone} title={label} /></td>
+        <td className="id" title={piece.id}><a className="piece-link" id={'piece-' + piece.id} href={path} aria-label={piece.id + ' 조각 상세 열기'}
+          onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(path) }}>{piece.id}</a></td>
         <td className="piece-desc"><div title={piece.description}>{piece.description}{piece.acceptance && <span className="tag">인수</span>}</div>
           <div className="piece-command mono" title={[label, command].filter(Boolean).join(' · ')}>{label}{command && ' · ' + command}</div></td>
         <td className="num">{elapsed}</td><td className="piece-context"><Meter ratio={piece.context_usage} /></td>
@@ -198,12 +194,12 @@ function Gate({ verdict }: { verdict: Verdict }) {
   </div>
 }
 
-function RoundCard({ detail, round, pieces, live, stopReason }: {
+function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPiece }: {
   detail: Detail; round: Round; pieces: Piece[]; live: boolean; stopReason: string
-}) {
+} & PieceNavigation) {
   const v = round.verdict
   const running = live && !round.ended_at
-  const [open, setOpen] = useState(running)
+  const [open, setOpen] = useState(running || pieces.some(p => p.id === returnPiece))
   const landed = detail.landing?.complete && detail.landing.round === round.number
   const label = v ? (v.Pass ? (landed ? '통과 · 착륙' : '통과') : '미달') : running ? '진행 중' : '종료'
   const cause = v?.Reason || (!v && !running ? stopReason : '')
@@ -213,14 +209,17 @@ function RoundCard({ detail, round, pieces, live, stopReason }: {
       <span className="wname">회차 {round.number}</span><span className="why" title={cause}>{label}{cause && <span className="round-inline-reason"> · {cause}</span>}</span>
       <span className="dim">조각 {pieces.length}{running && ' · 도는 것 ' + pieces.filter(p => p.status === 'running').length}</span>
       {!running && cause && <span className="round-phone-reason dim" title={cause}>{cause.split('\n')[0]}</span>}</summary>
-    {open && <div className="wbody"><Pieces detail={detail} pieces={pieces} live={running} />{v && <Gate verdict={v} />}</div>}</details>
+    {open && <div className="wbody"><Pieces detail={detail} pieces={pieces} live={running} navigate={navigate} />{v && <Gate verdict={v} />}</div>}</details>
     {v && !v.Pass && cause && <div className="cause" title={cause}>{cause.split('\n')[0]}</div>}</>
 }
 
-export function Progress({ detail }: { detail: Detail }) {
+export function Progress({ detail, navigate, returnPiece }: { detail: Detail } & PieceNavigation) {
   const { rounds, acceptance, landing, summary: task } = detail
   const stopReason = detail.decisions.findLast(d => d.kind === 'stop')?.reason || task.end_reason
   const pinnedPiece = acceptance && detail.pieces.find(p => p.acceptance && p.end_snapshot === acceptance.snapshot)
+  useEffect(() => {
+    if (returnPiece) document.getElementById('piece-' + returnPiece)?.focus()
+  }, [returnPiece])
   const byRound = new Map<number, Piece[]>()
   for (const piece of detail.pieces) {
     const group = byRound.get(piece.round)
@@ -228,7 +227,7 @@ export function Progress({ detail }: { detail: Detail }) {
     else byRound.set(piece.round, [piece])
   }
   return <><Now detail={detail} />
-    {rounds.toReversed().map(round => <RoundCard key={round.number + ':' + (round.ended_at ?? task.display_status)} detail={detail} round={round} live={isRunning(task)}
+    {rounds.toReversed().map(round => <RoundCard key={round.number + ':' + (round.ended_at ?? task.display_status)} detail={detail} round={round} navigate={navigate} returnPiece={returnPiece} live={isRunning(task)}
       stopReason={round.number === task.round && isStopped(task) ? stopReason : ''} pieces={byRound.get(round.number) ?? []} />)}
     {acceptance && <div className="land"><i className="dot ring neu" />인수 테스트 고정{pinnedPiece && ' · ' + pinnedPiece.id}
       {' · ' + timeOf(acceptance.pinned_at)} · <span className="mono" title={acceptance.snapshot}>{acceptance.snapshot.slice(0, 9)}</span>

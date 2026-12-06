@@ -122,8 +122,8 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .bar i{display:block;height:100%;background:var(--muted)}
 .bar.hi i{background:var(--warn)}
 details.round{border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:var(--bg)}
-details.round>summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:36px;padding:0 10px;cursor:pointer;white-space:nowrap;font-size:13px}
-details.round>summary::-webkit-details-marker{display:none}
+details.round>summary,details.blk>summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:36px;padding:0 10px;cursor:pointer;white-space:nowrap;font-size:13px}
+details.round>summary::-webkit-details-marker,details.blk>summary::-webkit-details-marker{display:none}
 details>summary>svg.chev{color:var(--muted);transition:transform var(--t-base)}
 details[open]>summary>svg.chev{transform:rotate(90deg)}
 .wname{font-weight:600;flex:none}

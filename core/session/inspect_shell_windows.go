@@ -10,6 +10,8 @@ import (
 )
 
 type shellCommand struct {
+	CallID      string       `json:"-"`
+	EventID     int64        `json:"event_id,omitzero"`
 	ID          int          `json:"id"`
 	Command     string       `json:"command"`
 	Exit        *int         `json:"exit_code"`
@@ -50,7 +52,7 @@ func (s *inspection) shellItem(row entry[json.RawMessage], item codex.Item) {
 			return
 		}
 		index = len(s.Commands)
-		s.Commands = append(s.Commands, shellCommand{Tail: []string{}, ID: row.ID, Command: f.Command, Background: bg != 0})
+		s.Commands = append(s.Commands, shellCommand{CallID: item.CallID, Tail: []string{}, ID: row.ID, Command: f.Command, Background: bg != 0})
 	}
 	if bg != 0 {
 		s.background[bg] = index
@@ -65,7 +67,7 @@ func (s *inspection) shellCall(id int, item codex.Item) {
 	if item.Name == "shell" {
 		if args, err := shell.parse(item.Arguments); err == nil {
 			s.requested[item.CallID] = len(s.Commands)
-			s.Commands = append(s.Commands, shellCommand{Tail: []string{}, ID: id, Command: args.text["command"], Background: args.background})
+			s.Commands = append(s.Commands, shellCommand{CallID: item.CallID, Tail: []string{}, ID: id, Command: args.text["command"], Background: args.background})
 		}
 		return
 	}

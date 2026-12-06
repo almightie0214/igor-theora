@@ -12,6 +12,10 @@ const shapes = {
   search: <><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></>,
   gear: <><path d="M2.5 4.5h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.75" fill="currentColor"/><circle cx="10.5" cy="11.5" r="1.75" fill="currentColor"/></>,
   inbox: <><path d="M2.5 9.5l1.6-5.2a1.5 1.5 0 0 1 1.4-1.1h5a1.5 1.5 0 0 1 1.4 1.1l1.6 5.2V12a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12z"/><path d="M2.5 9.5h3l1 1.5h3l1-1.5h3"/></>,
+  back: <path d="M13 8H3M7 4L3 8l4 4"/>,
+  log: <><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M5 6.5l2 1.5-2 1.5M8.5 10h3"/></>,
+  context: <><path d="M8 2.5l5.5 2.75L8 8 2.5 5.25z"/><path d="M2.5 8L8 10.75 13.5 8"/><path d="M2.5 10.75L8 13.5l5.5-2.75"/></>,
+  changes: <path d="M5 2.5v6M2 5.5h6M9 11.5h5"/>,
   progress: <><path d="M2 8h2.5L6 4l3 8 1.5-4H14"/></>,
   record: <><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></>,
 }

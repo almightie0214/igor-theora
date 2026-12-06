@@ -160,7 +160,7 @@ func TestPrefetchAndRecall(t *testing.T) {
 
 func checkTranscript(t *testing.T, path string, req codex.Request, comp session.Compaction) {
 	t.Helper()
-	view, err := session.ReadTranscript(path)
+	view, err := session.ReadTranscript(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestFailedMemo(t *testing.T) {
 	if err != nil || res.Reason != session.Reported || memos != 2 || event.MemoError == "" || !event.Waited {
 		t.Fatal(res, err, memos, event)
 	}
-	view, err := session.ReadTranscript(path)
+	view, err := session.ReadTranscript(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

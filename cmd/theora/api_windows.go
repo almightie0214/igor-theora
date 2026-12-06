@@ -59,17 +59,19 @@ func (a *consoleAPI) allowed(r *http.Request) bool {
 func (a *consoleAPI) routes() http.Handler {
 	mux := http.NewServeMux()
 	routes := map[string]endpoint{
-		"GET /api/health":                               a.health,
-		"GET /api/push/key":                             a.pushKey,
-		"POST /api/push/subscribe":                      a.subscribePush,
-		"POST /api/push/unsubscribe":                    a.unsubscribePush,
-		"GET /api/projects":                             func(*http.Request) (any, error) { return a.db.Projects() },
-		"GET /api/tasks":                                a.tasks,
-		"GET /api/tasks/{id}":                           a.detail,
-		"GET /api/tasks/{id}/sessions/{sid}/transcript": a.transcript,
-		"GET /api/tasks/{id}/diff":                      a.diff,
-		"GET /api/inbox":                                a.inbox,
-		"POST /api/inbox/read":                          a.read,
+		"GET /api/health":                                a.health,
+		"GET /api/push/key":                              a.pushKey,
+		"POST /api/push/subscribe":                       a.subscribePush,
+		"POST /api/push/unsubscribe":                     a.unsubscribePush,
+		"GET /api/projects":                              func(*http.Request) (any, error) { return a.db.Projects() },
+		"GET /api/tasks":                                 a.tasks,
+		"GET /api/tasks/{id}":                            a.detail,
+		"GET /api/tasks/{id}/sessions/{sid}/transcript":  a.transcript,
+		"GET /api/tasks/{id}/sessions/{sid}/entries/{n}": a.entry,
+		"GET /api/tasks/{id}/sessions/{sid}/head":        a.head,
+		"GET /api/tasks/{id}/diff":                       a.diff,
+		"GET /api/inbox":                                 a.inbox,
+		"POST /api/inbox/read":                           a.read,
 		"POST /api/tasks/{id}/stop": func(r *http.Request) (any, error) {
 			return map[string]bool{"ok": true}, signalStop(a.home, r.PathValue("id"))
 		},
@@ -127,40 +129,76 @@ func (a *consoleAPI) detail(r *http.Request) (any, error) {
 	d.Summary.Display, err = displayStatus(a.db, d.Summary.ID, d.Summary.Status)
 	return d, err
 }
-func (a *consoleAPI) transcript(r *http.Request) (any, error) {
+func (a *consoleAPI) sessionPath(r *http.Request) (string, error) {
 	id, err := strconv.ParseInt(r.PathValue("sid"), 10, 64)
 	if err != nil {
-		return nil, &apiError{404, "없는 세션"}
+		return "", &apiError{404, "없는 세션"}
 	}
+	return a.db.TranscriptPath(r.PathValue("id"), id)
+}
+
+func (a *consoleAPI) head(r *http.Request) (any, error) {
+	path, err := a.sessionPath(r)
+	if err != nil {
+		return nil, err
+	}
+	return session.ReadHead(r.Context(), path)
+}
+
+func (a *consoleAPI) entry(r *http.Request) (any, error) {
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil || n < 1 {
+		return nil, &apiError{404, "없는 항목"}
+	}
+	path, err := a.sessionPath(r)
+	if err != nil {
+		return nil, err
+	}
+	return session.ReadEntry(r.Context(), path, n)
+}
+
+func (a *consoleAPI) transcript(r *http.Request) (any, error) {
 	task := r.PathValue("id")
-	path, err := a.db.TranscriptPath(task, id)
+	path, err := a.sessionPath(r)
 	if err != nil {
 		return nil, err
 	}
-	view, err := session.ReadTranscript(path)
+	view, err := session.ReadTranscript(r.Context(), path)
 	if err != nil {
 		return nil, err
 	}
-	times, err := a.db.CompactionTimes(task, path)
+	events, err := a.db.TranscriptEvents(task, path)
 	if err != nil {
 		return nil, err
 	}
 	for i := range view.Segments {
 		v := &view.Segments[i]
 		key := fmt.Sprintf("%d-%d", v.First, v.Last)
-		if at := times[key]; len(at) > 0 {
+		if at := events.Compactions[key]; len(at) > 0 {
 			v.RecordedAt = &at[0]
-			times[key] = at[1:]
+			events.Compactions[key] = at[1:]
+		}
+	}
+	for i := range view.Commands {
+		c := &view.Commands[i]
+		if ids := events.ShellCalls[c.CallID]; len(ids) > 0 {
+			c.EventID = ids[0]
+			events.ShellCalls[c.CallID] = ids[1:]
 		}
 	}
 	return view, nil
 }
 func (a *consoleAPI) diff(r *http.Request) (any, error) {
-	span, err := a.db.DiffRange(r.PathValue("id"))
+	query := r.URL.Query()
+	piece := query.Get("piece")
+	if query.Has("piece") && piece == "" {
+		return nil, &apiError{404, "없는 조각"}
+	}
+	span, err := a.db.DiffRange(r.PathValue("id"), piece)
 	if err != nil {
 		return nil, err
 	}
-	file := r.URL.Query().Get("file")
+	file := query.Get("file")
 	if file != "" && (!filepath.IsLocal(file) || file == "." || filepath.ToSlash(filepath.Clean(file)) != file) {
 		return nil, &apiError{400, "올바르지 않은 파일 경로"}
 	}

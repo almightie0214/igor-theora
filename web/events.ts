@@ -38,7 +38,7 @@ export function connectEvents(hooks: Hooks) {
     const task = hooks.currentTask()
     const ids = dirtyState
     dirtyState = new Set()
-    if (resetPending || (task && ids.has(task))) {
+    if (resetPending) {
       dirtyTask = ''
       lastDetail = Date.now()
       clearTimeout(detailTimer)
@@ -115,7 +115,7 @@ export function connectEvents(hooks: Hooks) {
       } else {
         const task: string = JSON.parse(event.data).task
         if (stateKinds.includes(event.type)) dirtyState.add(task)
-        else if (task === hooks.currentTask()) dirtyTask = task
+        if (task === hooks.currentTask()) dirtyTask = task
       }
       if (resetPending || dirtyState.size || missed || (dirtyTask && detailTimer === undefined)) schedule()
     }

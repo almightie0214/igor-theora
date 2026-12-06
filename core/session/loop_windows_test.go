@@ -286,7 +286,7 @@ func TestShellExcerpt(t *testing.T) {
 	if err != nil || result.Report == nil || result.Report.Status != "blocked" {
 		t.Fatalf("result %+v, err %v", result, err)
 	}
-	view, err := session.ReadTranscript(spec.Transcript)
+	view, err := session.ReadTranscript(t.Context(), spec.Transcript)
 	if err != nil {
 		t.Fatal(err)
 	}

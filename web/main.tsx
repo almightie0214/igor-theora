@@ -22,10 +22,16 @@ import { useRead } from './useRead'
 const Find = lazy(() => import('./Find'))
 
 function readRoute() {
-  const match = /^\/task\/([^/]+)(\/record)?\/?$/.exec(location.pathname)
-  let id = ''
-  try { if (match) id = decodeURIComponent(match[1]) } catch { /* Invalid URL. */ }
-  return { id, record: Boolean(match?.[2]), panel: history.state?.panel !== false }
+  const match = /^\/task\/([^/]+)(?:\/(record|log|context|changes)|\/piece\/([^/]+)(?:\/(changes|context))?)?\/?$/.exec(location.pathname)
+  let id = '', piece = ''
+  try {
+    if (match) {
+      piece = decodeURIComponent(match[3] || '')
+      id = decodeURIComponent(match[1])
+    }
+  } catch { /* Invalid URL. */ }
+  const tab = match?.[2] || match?.[4] || (piece ? 'log' : 'progress')
+  return { id, tab, piece, session: new URLSearchParams(location.search).get('session'), panel: history.state?.panel !== false }
 }
 function App() {
   const [route, setRoute] = useState(readRoute)
@@ -51,7 +57,7 @@ function App() {
   const refreshDetail = () => setDetailVersion(v => v + 1)
   useEffect(() => connectEvents({
     currentTask: () => currentTask.current,
-    refreshState: ids => { refresh(); if (ids.has(currentTask.current)) refreshDetail() },
+    refreshState: refresh,
     refreshDetail,
     reset: () => { setResetVersion(v => v + 1); refresh(); refreshDetail() },
     connection: (state, missed = 0) => setConnection({state, missed}),
@@ -101,7 +107,7 @@ function App() {
     document.title = [allTasks.some(isRunning) && '●', count > 0 && '(' + count + ')', 'Theora'].filter(Boolean).join(' ')
   }, [tasks?.data])
   function navigate(path: string) {
-    if (location.pathname !== path || !route.panel) history.pushState({panel: true}, '', path)
+    if (location.pathname + location.search !== path || !route.panel) history.pushState({panel: true}, '', path)
     setRoute(readRoute()); setDrawer(false)
   }
   function togglePanel() {
@@ -198,7 +204,7 @@ function App() {
             e.currentTarget.setPointerCapture(e.pointerId)
             setDragging(true)
           }}/>}
-        {(panelOpen || panelMounted) && (panelDetail ? <Panel key={route.id} detail={panelDetail} record={route.record} navigate={navigate}
+        {(panelOpen || panelMounted) && (panelDetail ? <Panel key={route.id} detail={panelDetail} route={route} version={detailVersion} navigate={navigate}
           close={togglePanel} connectionError={connectionError} refresh={() => { refresh(); refreshDetail() }}/> :
           <header className="phead"><span className="panel-load" role="status">{detail?.error || 'Task를 읽는 중…'}</span><IconButton name="close" label="패널 닫기" onClick={togglePanel}/></header>)}
       </aside>}

@@ -20,7 +20,7 @@ export function useRead<T>(path: string, version: string | number, read = reques
           if (!controller.signal.aborted) setSnapshot({ path, data })
         } catch (e) {
           if (!controller.signal.aborted) setSnapshot(last => ({
-            path, data: last?.path === path ? last.data : undefined, error: String(e),
+            path, data: last?.path === path ? last.data : undefined, error: e instanceof Error ? e.message : String(e),
           }))
         }
       } while (again && !controller.signal.aborted)
