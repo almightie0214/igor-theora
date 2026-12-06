@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -85,11 +84,6 @@ func (s *Store) Save(providerID, account string, q codex.Quota, st provider.Stat
 	q.Windows = slices.Clone(q.Windows)
 	for i := range q.Windows {
 		q.Windows[i].ResetsAt = q.Windows[i].ResetsAt.UTC()
-	}
-	st.ExhaustedUntil = st.ExhaustedUntil.UTC()
-	st.Unsupported = maps.Clone(st.Unsupported)
-	for model, until := range st.Unsupported {
-		st.Unsupported[model] = until.UTC()
 	}
 	quota, err := json.Marshal(q)
 	if err != nil {

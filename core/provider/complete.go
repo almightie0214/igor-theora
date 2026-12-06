@@ -71,12 +71,6 @@ func (a *account) available(t target, file accountFile, transport *http.Client) 
 	if s := a.state; s.RejectedRevision != "" && s.RejectedRevision == a.auth.Revision() {
 		return nil, &codex.ErrProviderRejected{Status: s.RejectedStatus, Body: s.Rejected, AuthRevision: s.RejectedRevision}
 	}
-	if time.Now().Before(a.state.ExhaustedUntil) {
-		return nil, &codex.ErrCreditExhausted{Status: a.state.ExhaustedStatus, Body: a.state.Exhausted}
-	}
-	if time.Now().Before(a.state.Unsupported[t.Model]) {
-		return nil, &codex.ErrModelUnsupported{Body: t.Model}
-	}
 	if a.windowFull(t.Model) {
 		return nil, &codex.ErrQuotaReached{Body: file.key}
 	}
@@ -113,7 +107,9 @@ func (a *account) outcome(model string, resp codex.Response, err error) (skip, q
 		a.save()
 	}
 	_, request := errors.AsType[*codex.ErrRequestRejected](err)
-	return blocked || request, query
+	_, exhausted := errors.AsType[*codex.ErrCreditExhausted](err)
+	_, unsupported := errors.AsType[*codex.ErrModelUnsupported](err)
+	return blocked || request || exhausted || unsupported, query
 }
 
 func (a *account) recordBlock(model string, resp codex.Response, err error) (blocked, query bool) {
@@ -122,24 +118,12 @@ func (a *account) recordBlock(model string, resp codex.Response, err error) (blo
 		a.state.RejectedRevision = cmp.Or(rejected.AuthRevision, resp.AuthRevision)
 		return true, false
 	}
-	if exhausted, ok := errors.AsType[*codex.ErrCreditExhausted](err); ok {
-		a.state.Exhausted, a.state.ExhaustedStatus = exhausted.Body, exhausted.Status
-		a.state.ExhaustedUntil = time.Now().UTC().Add(time.Hour)
-		return true, false
-	}
 	if reached, ok := errors.AsType[*codex.ErrQuotaReached](err); ok {
 		codex.MergeQuota(&a.quota, reached.Quota)
 		if !a.windowFull(model) && time.Since(a.queried) >= time.Minute {
 			a.queried = time.Now()
 			return true, true
 		}
-		return true, false
-	}
-	if _, ok := errors.AsType[*codex.ErrModelUnsupported](err); ok {
-		if a.state.Unsupported == nil {
-			a.state.Unsupported = make(map[string]time.Time)
-		}
-		a.state.Unsupported[model] = time.Now().UTC().Add(time.Hour)
 		return true, false
 	}
 	return false, false

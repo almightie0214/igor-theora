@@ -77,8 +77,7 @@ func TestAccountRoundTrip(t *testing.T) {
 	q := codex.Quota{Plan: "plan", CreditState: "usable", Credits: "5", Windows: []codex.QuotaWindow{
 		{Label: "1h", UsedPercent: 99.5, ResetsAt: until, Severity: "warning"},
 	}}
-	state := provider.State{Rejected: "denied", RejectedStatus: 401, RejectedRevision: "revision",
-		Exhausted: "empty", ExhaustedStatus: 429, ExhaustedUntil: until, Unsupported: map[string]time.Time{"m": until}}
+	state := provider.State{Rejected: "denied", RejectedStatus: 401, RejectedRevision: "revision"}
 	if err := db.Save("p", "a", q, state); err != nil {
 		db.Close()
 		t.Fatal(err)
@@ -92,7 +91,7 @@ func TestAccountRoundTrip(t *testing.T) {
 	}
 	defer db.Close()
 	got, s, ok := db.Load("p", "a")
-	if !ok || !reflect.DeepEqual(got, q) || !reflect.DeepEqual(s, state) {
+	if !ok || !reflect.DeepEqual(got, q) || s != state {
 		t.Fatalf("round trip: %+v, %+v, %v", got, s, ok)
 	}
 	if _, _, ok := db.Load("other", "a"); ok {

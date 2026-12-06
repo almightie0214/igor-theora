@@ -2,7 +2,6 @@ package provider
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -13,13 +12,9 @@ type AccountState interface {
 }
 
 type State struct {
-	Rejected         string               `json:"rejected,omitempty"`
-	RejectedStatus   int                  `json:"rejected_status,omitzero"`
-	RejectedRevision string               `json:"rejected_revision,omitempty"`
-	Exhausted        string               `json:"exhausted,omitempty"`
-	ExhaustedStatus  int                  `json:"exhausted_status,omitzero"`
-	ExhaustedUntil   time.Time            `json:"exhausted_until,omitzero"`
-	Unsupported      map[string]time.Time `json:"unsupported"`
+	Rejected         string `json:"rejected,omitempty"`
+	RejectedStatus   int    `json:"rejected_status,omitzero"`
+	RejectedRevision string `json:"rejected_revision,omitempty"`
 }
 
 func (a *account) save() {

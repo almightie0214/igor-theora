@@ -49,8 +49,57 @@ func fullWindow(r *http.Response) *http.Response {
 	return r
 }
 
+func loadImplementer(t *testing.T, home string, db *store.Store, send transport) *provider.Role {
+	t.Helper()
+	roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return roles.Implementer
+}
+
+func TestAccountRetriedOnNextComplete(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"exhausted", 429, `{"error":{"code":"insufficient_quota"}}`},
+		{"unsupported", 404, `{"error":{"code":"model_not_found"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := accountHome(t, false)
+			db := openStore(t, home)
+			var calls []string
+			send := transport(func(req *http.Request) *http.Response {
+				key := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+				calls = append(calls, req.Method+" "+key)
+				if key == "A" {
+					return reply(tc.status, tc.body)
+				}
+				return reply(200, completed)
+			})
+			run := func(role *provider.Role) {
+				t.Helper()
+				calls = nil
+				res, err := role.Complete(t.Context(), codex.Request{})
+				if err != nil || res.Account != "codex-2" || !slices.Equal(calls, []string{"POST A", "POST B"}) {
+					t.Fatalf("account %q, calls %v, err %v", res.Account, calls, err)
+				}
+			}
+			role := loadImplementer(t, home, db, send)
+			run(role)
+			run(role)
+			run(loadImplementer(t, home, db, send))
+			if _, _, ok := db.Load("codex", "codex"); ok {
+				t.Fatal("account A state was saved")
+			}
+		})
+	}
+}
+
 func TestAccountRestart(t *testing.T) {
-	for _, reason := range []string{"window", "recheck", "rejected", "exhausted", "unsupported"} {
+	for _, reason := range []string{"window", "recheck", "rejected"} {
 		t.Run(reason, func(t *testing.T) {
 			home := accountHome(t, reason == "window" || reason == "recheck")
 			db := openStore(t, home)
@@ -67,11 +116,8 @@ func TestAccountRestart(t *testing.T) {
 			run := func(account string, want ...string) {
 				t.Helper()
 				calls = nil
-				roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, db)
-				if err != nil {
-					t.Fatal(err)
-				}
-				res, err := roles.Implementer.Complete(t.Context(), codex.Request{})
+				role := loadImplementer(t, home, db, send)
+				res, err := role.Complete(t.Context(), codex.Request{})
 				if err != nil || res.Account != account || !slices.Equal(calls, want) {
 					t.Fatalf("account %q, calls %v, err %v", res.Account, calls, err)
 				}
@@ -97,29 +143,17 @@ func unblockAccount(t *testing.T, db *store.Store, home, reason string, start ti
 	if !ok {
 		t.Fatal("missing account state")
 	}
-	switch reason {
-	case "rejected":
+	if reason == "rejected" {
 		if s.Rejected == "" || s.RejectedRevision == "" || s.RejectedStatus != 401 {
 			t.Fatalf("missing rejection: %+v", s)
 		}
 		put(t, home, "secrets/codex-auth.json", `{"provider":"codex","api_key":"new-A"}`)
 		return "new-A"
-	case "exhausted":
-		if s.ExhaustedUntil.Before(start.Add(time.Hour)) || s.ExhaustedUntil.After(time.Now().Add(time.Hour)) {
-			t.Fatalf("credit expiry %v", s.ExhaustedUntil)
-		}
-		s.ExhaustedUntil = start
-	case "unsupported":
-		if !s.Unsupported["m"].After(start) {
-			t.Fatalf("missing model expiry: %+v", s)
-		}
-		s.Unsupported["m"] = start
-	default:
-		if len(q.Windows) != 1 || q.Windows[0].UsedPercent != 100 {
-			t.Fatalf("missing full window: %+v", q)
-		}
-		q.Windows[0].ResetsAt = start
 	}
+	if len(q.Windows) != 1 || q.Windows[0].UsedPercent != 100 {
+		t.Fatalf("missing full window: %+v", q)
+	}
+	q.Windows[0].ResetsAt = start
 	if err := db.Save("codex", "codex", q, s); err != nil {
 		t.Fatal(err)
 	}
@@ -135,12 +169,8 @@ func blockedReply(reason string, req *http.Request) *http.Response {
 			return reply(200, fmt.Sprintf(`{"rate_limit":{"primary_window":{"used_percent":100,"limit_window_seconds":3600,"reset_at":%d}}}`, time.Now().Add(time.Hour).Unix()))
 		}
 		return reply(429, `{"error":{"code":"usage_limit_reached"}}`)
-	case "rejected":
-		return reply(401, "denied")
-	case "exhausted":
-		return reply(429, `{"error":{"code":"insufficient_quota"}}`)
 	default:
-		return reply(404, `{"error":{"code":"model_not_found"}}`)
+		return reply(401, "denied")
 	}
 }
 
