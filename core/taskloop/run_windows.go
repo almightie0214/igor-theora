@@ -260,7 +260,7 @@ func newRun(task Task, opts Options, previous *store.TaskRun) (*run, error) {
 }
 
 // PrepareHome creates the home folders the sandbox must not read, so that
-// the user can write config	heora.json into a protected folder before the first run.
+// the user can write config\theora.json into a protected folder before the first run.
 func PrepareHome(home string) ([]string, error) {
 	private := []string{filepath.Join(home, "config"), filepath.Join(home, "data"), filepath.Join(home, "projects")}
 	for _, dir := range private {
