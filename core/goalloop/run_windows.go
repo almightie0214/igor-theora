@@ -94,6 +94,7 @@ type run struct {
 	localFiles            []string
 	parent, base, current string
 	agents, claude        string
+	sessionNumber         int
 	wheel                 int
 	events                *json.Encoder
 	logErr                error

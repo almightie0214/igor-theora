@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -17,6 +18,10 @@ import (
 	"github.com/almightie0214/igor-theora/core/implement"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
+
+func (*provider) RefreshWindow(context.Context, string, string) (int, int, error) {
+	return 1000, 1000, nil
+}
 
 func (*provider) Window(context.Context, string, string) (int, error) { return 1000, nil }
 
@@ -113,7 +118,7 @@ func TestSession(t *testing.T) {
 	var order []string
 	var requests []codex.Request
 	var responses []codex.Response
-	s := implement.Session{
+	s := implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"),
 		Provider: p, Executor: w, Stall: 3 * time.Minute, Contract: "세션 계약", AgentsMD: "rules A\n", ClaudeMD: "rules C\n", Goal: "goal\n", Handoff: "지난 바퀴\n",
 		Record: func(e implement.Event) {
 			switch {
@@ -180,7 +185,7 @@ func checkSessionRequest(t *testing.T, req codex.Request, s implement.Session) {
 		}
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"edit", "read", "report", "shell", "shell_output", "shell_stop", "write"}) {
+	if !slices.Equal(names, []string{"edit", "read", "recall", "report", "shell", "shell_output", "shell_stop", "write"}) {
 		t.Fatalf("tools %v", names)
 	}
 }
@@ -207,7 +212,7 @@ func TestTruncatedCallCanBeRetried(t *testing.T) {
 	write.CallID = "retry"
 	p := &provider{replies: []codex.Response{incomplete, reply(write), reply(report("done"))}}
 	w := &worker{}
-	result, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: w})
+	result, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"), Provider: p, Executor: w})
 	if err != nil || result.Reason != implement.Reported || !slices.Equal(w.calls, []string{`write a "x"`}) {
 		t.Fatalf("result %+v, err %v, worker %v", result, err, w.calls)
 	}
@@ -229,7 +234,7 @@ func TestToolErrorsReturnToModel(t *testing.T) {
 	p := &provider{replies: []codex.Response{reply(bad...), reply(report("question"))}}
 	w := &worker{editErr: editErr}
 	var after []string
-	result, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: w, AfterTool: func(c, out codex.Item) error {
+	result, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"), Provider: p, Executor: w, AfterTool: func(c, out codex.Item) error {
 		after = append(after, out.CallID)
 		return nil
 	}})
@@ -253,7 +258,7 @@ func TestShellExcerpt(t *testing.T) {
 	}
 	w := &worker{shellResult: sandbox.Result{Stdout: stream("out"), Stderr: stream("err"), Exit: -1}, shellErr: errors.New("command interrupted")}
 	p := &provider{replies: []codex.Response{reply(call("s", "shell", `{"command":"cmd"}`)), reply(report("blocked"))}}
-	result, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: w})
+	result, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"), Provider: p, Executor: w})
 	if err != nil || result.Report == nil || result.Report.Status != "blocked" {
 		t.Fatalf("result %+v, err %v", result, err)
 	}
@@ -272,7 +277,7 @@ func TestNoProgressCountsConsecutiveReplies(t *testing.T) {
 	msg := reply(codex.Item{Kind: "message", Role: "assistant", Text: "진행 중"})
 	read := reply(call("r", "read", `{"path":"a"}`))
 	p := &provider{replies: []codex.Response{msg, msg, read, msg, msg, msg}}
-	result, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: &worker{}})
+	result, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"), Provider: p, Executor: &worker{}})
 	if err != nil || result.Reason != implement.NoProgress || result.Report != nil || len(p.requests) != 6 {
 		t.Fatalf("result %+v, requests %d, err %v", result, len(p.requests), err)
 	}
@@ -300,7 +305,7 @@ func TestProviderFailure(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.response.Usage.Input = 8
 			p := &provider{replies: []codex.Response{tc.response}, lastErr: tc.err}
-			result, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: &worker{}})
+			result, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"), Provider: p, Executor: &worker{}})
 			var wantErr error
 			if tc.reason == implement.Failed {
 				wantErr = other
@@ -325,7 +330,7 @@ func TestProductiveSessionKeepsCallerDeadline(t *testing.T) {
 	}
 	p.replies = append(p.replies, reply(report("done")))
 	w := &worker{}
-	result, err := implement.Run(ctx, implement.Session{Provider: p, Executor: w})
+	result, err := implement.Run(ctx, implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"), Provider: p, Executor: w})
 	if err != nil || result.Reason != implement.Reported || len(w.calls) != 128 {
 		t.Fatalf("result %+v, err %v, reads %d", result, err, len(w.calls))
 	}
@@ -344,7 +349,7 @@ func TestCancellationDuringRequest(t *testing.T) {
 		},
 	}
 	w := &worker{}
-	result, err := implement.Run(ctx, implement.Session{Provider: p, Executor: w})
+	result, err := implement.Run(ctx, implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"), Provider: p, Executor: w})
 	if !errors.Is(err, context.Canceled) || result.Reason != implement.Canceled || len(w.calls) != 0 {
 		t.Fatalf("result %+v, err %v, worker %v", result, err, w.calls)
 	}
@@ -353,7 +358,7 @@ func TestCancellationDuringRequest(t *testing.T) {
 func TestUsageWhenOnlyFailedAttemptsAreReported(t *testing.T) {
 	usage := codex.Usage{Output: 9, Known: codex.UsageKnown{Output: true}}
 	p := &provider{replies: []codex.Response{{Tried: []codex.Tried{{Usage: usage}}}}, lastErr: codex.ErrContextOverflow}
-	result, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: &worker{}})
+	result, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"), Provider: p, Executor: &worker{}})
 	if err != nil || result.Reason != implement.ContextFull || result.Usage != usage {
 		t.Fatalf("result %+v, err %v", result, err)
 	}
@@ -383,7 +388,7 @@ func TestStopBetweenCalls(t *testing.T) {
 				cancel()
 			}
 			count := 0
-			result, err := implement.Run(ctx, implement.Session{Provider: p, Executor: w, AfterTool: func(_, _ codex.Item) error {
+			result, err := implement.Run(ctx, implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"), Provider: p, Executor: w, AfterTool: func(_, _ codex.Item) error {
 				count++
 				if tc.reason == implement.Canceled {
 					cancel()
@@ -422,7 +427,7 @@ func TestBackgroundSession(t *testing.T) {
 		reply(call("b", "shell_output", `{"id":42}`)),
 		reply(call("c", "shell_stop", `{"id":42}`)), reply(report("done"))}}
 	w := new(worker)
-	r, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: w})
+	r, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"), Provider: p, Executor: w})
 	if err != nil || r.Reason != implement.Reported || !slices.Equal(w.calls, []string{"background server", "output 42", "stop 42"}) {
 		t.Fatalf("%+v %v %v", r, w.calls, err)
 	}

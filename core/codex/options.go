@@ -13,7 +13,7 @@ func CodexOptions(auth *Auth) Options {
 		return Options{
 			URL:       "https://api.openai.com/v1/responses",
 			ModelsURL: "https://api.openai.com/v1/models",
-			Encode:    requestBody,
+			Encode:    func(req Request) ([]byte, error) { return responsesBody(req, "openai") },
 			Decode:    decodeResponses,
 			Limit:     codexBodyLimit,
 			Reject: func(status int, raw []byte, message string) error {
@@ -31,7 +31,7 @@ func CodexOptions(auth *Auth) Options {
 		Quota:            codexQuota,
 		QuotaFromHeaders: codexQuotaHeaders,
 		Limit:            codexBodyLimit,
-		Encode:           requestBody,
+		Encode:           func(req Request) ([]byte, error) { return responsesBody(req, "chatgpt") },
 		Decode:           decodeResponses,
 		Headers: func(run string) map[string]string {
 			account := ""
@@ -61,7 +61,7 @@ func CoralOptions() Options {
 			}
 			return nil
 		},
-		Encode: func(req Request) ([]byte, error) { return responsesBody(req, false) },
+		Encode: func(req Request) ([]byte, error) { return responsesBody(req, "coral") },
 		Decode: decodeWithoutReasoning,
 		Limit: func(_ http.Header, body []byte) error {
 			return LimitCodeError(responseErrorCode(body))
@@ -79,7 +79,7 @@ func TokenHarborOptions() Options {
 	return Options{
 		URL:       "https://tokenharbor.ai/v1/responses",
 		ModelsURL: "https://tokenharbor.ai/v1/models",
-		Encode:    func(req Request) ([]byte, error) { return responsesBody(req, false) },
+		Encode:    func(req Request) ([]byte, error) { return responsesBody(req, "tokenharbor") },
 		Decode:    decodeWithoutReasoning,
 		Headers:   func(string) map[string]string { return map[string]string{"x-th-confirm-spend": "true"} },
 		Reject: func(status int, _ []byte, message string) error {
@@ -139,8 +139,9 @@ func XAIOptions() Options {
 		ModelsURL:        "https://api.x.ai/v1/language-models",
 		QuotaURL:         "https://cli-chat-proxy.grok.com/v1/billing?format=credits",
 		Quota:            xaiQuota,
+		Headers:          func(run string) map[string]string { return map[string]string{"x-grok-conv-id": run} },
 		QuotaFromHeaders: xaiQuotaHeaders,
-		Encode:           func(req Request) ([]byte, error) { return responsesBody(req, false) },
+		Encode:           func(req Request) ([]byte, error) { return responsesBody(req, "xai") },
 		Decode:           decodeResponses,
 	}
 }

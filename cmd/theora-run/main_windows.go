@@ -4,6 +4,8 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -20,26 +22,37 @@ import (
 
 func main() {
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora-run <goal.json> | theora-run login <provider>")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora-run <goal.json> | theora-run login <provider> | theora-run models [provider]")
 	}
 	flag.Parse()
 	args := flag.Args()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	var err error
-	switch {
-	case len(args) == 2 && args[0] == "login":
-		err = login(ctx, args[1])
-	case len(args) == 1 && args[0] != "login":
-		err = run(ctx, args[0])
-	default:
+	err := Command(ctx, args, nil, os.Stdout)
+	stop()
+	if err == flag.ErrHelp {
 		flag.Usage()
-		stop()
 		os.Exit(2)
 	}
-	stop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+}
+
+func Command(ctx context.Context, args []string, client *http.Client, out io.Writer) error {
+	switch {
+	case len(args) > 0 && args[0] == "models" && len(args) <= 2:
+		filter := ""
+		if len(args) == 2 {
+			filter = args[1]
+		}
+		return models(ctx, filter, client, out)
+	case len(args) == 2 && args[0] == "login":
+		return login(ctx, args[1])
+	case len(args) == 1 && args[0] != "login":
+		return run(ctx, args[0])
+	default:
+		return flag.ErrHelp
 	}
 }
 
@@ -96,4 +109,21 @@ func run(ctx context.Context, path string) error {
 		Implementer: roles.Implementer, Reviewer: roles.Reviewer, Progress: os.Stderr,
 	})
 	return err
+}
+
+func models(ctx context.Context, filter string, client *http.Client, out io.Writer) error {
+	home, err := config.HomeDir()
+	if err != nil {
+		return err
+	}
+	db, err := store.Open(home)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	roles, err := provider.Load(home, os.Stderr, client, db)
+	if err != nil {
+		return err
+	}
+	return roles.RefreshModels(ctx, filter, out)
 }

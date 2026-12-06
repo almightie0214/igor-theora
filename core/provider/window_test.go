@@ -71,7 +71,7 @@ func TestWindow(t *testing.T) {
 	}
 	offline.Store(true)
 	roles = load()
-	check(roles.Reviewer, "m", 4096, 2)
+	check(roles.Reviewer, "m", 4096, 1)
 	check(roles.Implementer, "unknown", 0, 2)
 	put(t, home, "config/theora.json", `{"roles":{"implementer":[{"provider":"codex","model":"missing","effort":"high"}],"reviewer":[{"provider":"codex","model":"m","effort":"low"}]}}`)
 	if _, err := load().Implementer.Complete(t.Context(), codex.Request{}); err == nil || calls.Load() != 3 {

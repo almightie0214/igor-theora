@@ -15,12 +15,16 @@ type Tried struct {
 	Usage                               Usage
 }
 
+type Destination struct{ Provider, Model, Account string }
+
 type Request struct {
 	Model, Effort, Instructions, RunID string
 	ServiceTier                        string
 	Items                              []Item
 	Tools                              []ToolSpec
-	CacheTTL                           string `json:"CacheTTL,omitempty"`
+	// LongCache marks zero-based input item endings.
+	LongCache []int
+	Preferred Destination
 }
 
 type Item struct {
@@ -41,13 +45,13 @@ type ToolSpec struct {
 }
 
 type Usage struct {
-	Input, Output, CachedInput, CacheWrite5m, CacheWrite1h int
-	Known                                                  UsageKnown
+	Input, Output, CachedInput, CacheWrite5m, CacheWrite1h, CacheWrite int
+	Known                                                              UsageKnown
 }
 
 // A false field means the producer did not observe that field.
 type UsageKnown struct {
-	Input, CachedInput, Output, CacheWrite5m, CacheWrite1h bool
+	Input, CachedInput, Output, CacheWrite5m, CacheWrite1h, CacheWrite bool
 }
 
 type Response struct {
@@ -60,7 +64,6 @@ type Response struct {
 	Status, Error, ErrorCode string
 	Served                   []string            `json:"Served,omitempty"`
 	ModelHeaders             map[string][]string `json:"ModelHeaders,omitempty"`
-	CacheTTL                 string              `json:"CacheTTL,omitempty"`
 	Effort, ServiceTier      string
 }
 
@@ -155,18 +158,7 @@ func (i Item) MarshalJSON() ([]byte, error) {
 		}
 		return i.Raw, nil
 	case "message":
-		kind := "input_text"
-		if i.Role == "assistant" {
-			kind = "output_text"
-		}
-		content := []any{map[string]string{"type": kind, "text": i.Text}}
-		if i.Role == "user" {
-			for _, image := range i.Images {
-				content = append(content, map[string]string{"type": "input_image",
-					"image_url": "data:" + image.Mime + ";base64," + base64.StdEncoding.EncodeToString(image.Data)})
-			}
-		}
-		return json.Marshal(map[string]any{"type": i.Kind, "role": i.Role, "content": content})
+		return json.Marshal(i.messageBody(false))
 	case "function_call":
 		return json.Marshal(map[string]string{"type": i.Kind, "call_id": i.CallID, "name": i.Name, "arguments": i.Arguments})
 	case "function_call_output":
@@ -174,6 +166,24 @@ func (i Item) MarshalJSON() ([]byte, error) {
 	default:
 		return nil, errors.New("unsupported request item kind")
 	}
+}
+
+func (i Item) messageBody(breakpoint bool) map[string]any {
+	kind := "input_text"
+	if i.Role == "assistant" {
+		kind = "output_text"
+	}
+	content := []map[string]any{{"type": kind, "text": i.Text}}
+	if i.Role == "user" {
+		for _, image := range i.Images {
+			content = append(content, map[string]any{"type": "input_image",
+				"image_url": "data:" + image.Mime + ";base64," + base64.StdEncoding.EncodeToString(image.Data)})
+		}
+	}
+	if breakpoint {
+		content[len(content)-1]["prompt_cache_breakpoint"] = map[string]string{"mode": "explicit"}
+	}
+	return map[string]any{"type": i.Kind, "role": i.Role, "content": content}
 }
 
 func (i *Item) UnmarshalJSON(raw []byte) error {
@@ -224,11 +234,8 @@ func decodeImage(url string) (Image, error) {
 	return Image{Mime: strings.TrimPrefix(mime, "data:"), Data: decoded}, nil
 }
 
-func requestBody(req Request) ([]byte, error) {
-	return responsesBody(req, true)
-}
-
-func responsesBody(req Request, include bool) ([]byte, error) {
+func responsesBody(req Request, endpoint string) ([]byte, error) {
+	include := endpoint == "openai" || endpoint == "chatgpt"
 	toolList := make([]any, 0, len(req.Tools))
 	for _, tool := range req.Tools {
 		toolList = append(toolList, map[string]any{"type": "function", "name": tool.Name,
@@ -252,6 +259,12 @@ func responsesBody(req Request, include bool) ([]byte, error) {
 		if req.ServiceTier != "" && req.ServiceTier != "default" {
 			body["service_tier"] = req.ServiceTier
 		}
+	}
+	switch endpoint {
+	case "openai":
+		openAICache(req, body)
+	case "coral":
+		body["prompt_cache_options"] = map[string]string{"ttl": "30m"}
 	}
 	return json.Marshal(body)
 }

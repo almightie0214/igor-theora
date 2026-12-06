@@ -2,7 +2,9 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -90,4 +92,30 @@ func (pool *accounts) role(name string, list []target) (*Role, error) {
 		return nil, fmt.Errorf("roles.%s: at least one API target is required", name)
 	}
 	return &Role{targets: list, accounts: pool}, nil
+}
+
+// RefreshModels visits each configured provider/model pair once across both roles.
+func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writer) error {
+	seen := map[[2]string]bool{}
+	var failures []error
+	for _, r := range []*Role{roles.Implementer, roles.Reviewer} {
+		for _, t := range r.targets {
+			key := [2]string{t.Provider, t.Model}
+			if seen[key] || (filter != "" && t.Provider != filter) {
+				continue
+			}
+			seen[key] = true
+			old, size, err := r.RefreshWindow(ctx, t.Provider, t.Model)
+			if err != nil {
+				fmt.Fprintf(out, "%s/%s %d → 실패: %v\n", t.Provider, t.Model, old, err)
+				failures = append(failures, err)
+			} else {
+				fmt.Fprintf(out, "%s/%s %d → %d\n", t.Provider, t.Model, old, size)
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return fmt.Errorf("설정에 해당 모델이 없습니다: %s", filter)
+	}
+	return errors.Join(failures...)
 }

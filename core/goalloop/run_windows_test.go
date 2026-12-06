@@ -23,6 +23,10 @@ import (
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
+func (*script) RefreshWindow(context.Context, string, string) (int, int, error) {
+	return 1000, 1000, nil
+}
+
 func (*script) Window(context.Context, string, string) (int, error) { return 1000, nil }
 
 type script struct {
@@ -333,6 +337,7 @@ func TestWheelDecisions(t *testing.T) {
 				t.Fatal("published on stop")
 			}
 			checkWheelRequests(t, p.requests, tc.nextInput)
+			checkTranscripts(t, res.Dir, p.requests)
 			if tc.name == "check retry" {
 				h := get(t, res.Dir, "wheel-001.json")
 				for _, str := range []string{"needs-fix", "exit /b 7", "implementer summary", `"Path": "work"`} {
@@ -501,5 +506,23 @@ func TestGoalWithSRT(t *testing.T) {
 		git(t, g.Repo, "show", res.Branch+":result.txt") != "from worker" ||
 		git(t, g.Repo, "show", res.Branch+":check-output") != "checked" {
 		t.Fatal("missing cache, reviewer shell output, or worker result")
+	}
+}
+
+func checkTranscripts(t *testing.T, dir string, requests []codex.Request) {
+	t.Helper()
+	runs := map[string]bool{}
+	for _, r := range requests {
+		runs[r.RunID] = true
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "transcript-*-*.jsonl"))
+	if err != nil || len(files) != len(runs) {
+		t.Fatalf("transcripts %v, sessions %d, error %v", files, len(runs), err)
+	}
+	for _, path := range files {
+		data, err := os.ReadFile(path)
+		if err != nil || !bytes.Contains(data, []byte(`"name":"recall"`)) && !bytes.Contains(data, []byte(`"Name":"recall"`)) {
+			t.Fatalf("missing recall in %s: %v", path, err)
+		}
 	}
 }

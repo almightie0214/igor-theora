@@ -7,6 +7,8 @@ import (
 	"crypto/rand"
 	_ "embed"
 	"errors"
+	"os"
+	"slices"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -17,11 +19,15 @@ import (
 var defaultContract string
 
 type Provider interface {
+	RefreshWindow(context.Context, string, string) (int, int, error)
 	Window(context.Context, string, string) (int, error)
 	Complete(context.Context, codex.Request) (codex.Response, error)
 }
 
+type Message struct{ From, Text string }
 type Session struct {
+	Transcript                        string
+	Inbox                             <-chan Message
 	Compact                           int
 	Provider                          Provider
 	Executor                          Executor
@@ -37,6 +43,8 @@ type Session struct {
 // Event contains one request, response, compaction, or tool item. Err accompanies
 // a provider response when Complete returned an error.
 type Event struct {
+	Memo       bool
+	Window     *WindowChange
 	Compaction *Compaction
 	Request    *codex.Request
 	Response   *codex.Response
@@ -77,49 +85,162 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	if s.Compact < 1 || s.Compact > 100 {
 		return Result{Reason: Failed}, errors.New("invalid compaction percentage")
 	}
-	s.initial = s.initialRequest()
-	return s.run(ctx)
+	file, err := os.OpenFile(s.Transcript, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return Result{Reason: Failed}, err
+	}
+	s.log = transcript{file: file, ends: []int64{0}}
+	s.background = make(map[uint64]workFact)
+	s.head = s.initialRequest()
+	s.log.add("instructions", s.head.Instructions, nil)
+	for _, tool := range s.head.Tools {
+		s.log.add("tool", tool, nil)
+	}
+	for _, item := range s.head.Items {
+		s.log.add("head", item, nil)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	result, err := s.run(ctx)
+	cancel()
+	s.collectPending()
+	result.Usage = s.usage
+	if err = errors.Join(err, s.log.err, file.Close()); err != nil && result.Reason != Canceled {
+		result.Reason = Failed
+	}
+	return result, err
 }
 
 func (s *conversation) run(ctx context.Context) (Result, error) {
-	result := Result{Reason: Failed}
-	req := s.initial
-	first := true
 	for {
+		if err := ctx.Err(); err != nil {
+			return Result{Reason: Canceled}, err
+		}
+		s.receive()
+		if err := s.prepare(ctx); err != nil {
+			return failed(ctx, err)
+		}
+		req := s.request()
+		s.sent = req
+		s.record(Event{Request: &req})
+		resp, err := s.call(ctx, req)
+		s.observe(resp, err, false)
+		ids := make([]int, 0, len(resp.Items))
+		for _, item := range resp.Items {
+			ids = append(ids, s.log.add("model", item, nil))
+		}
 		if ctx.Err() != nil {
-			result.Reason = Canceled
-			return result, ctx.Err()
+			return Result{Reason: Canceled}, ctx.Err()
 		}
-		resp, reason, err := s.complete(ctx, req, &result.Usage, &first)
-		if reason != "" {
-			result.Reason = reason
-			return result, err
-		}
-		compact, err := s.shouldCompact(ctx, resp)
-		if err != nil {
+		if errors.Is(err, codex.ErrContextOverflow) {
+			if s.refresh(ctx, resp) {
+				// The overflow proves this request is at least the new window.
+				s.input = max(s.input, resp.Usage.Input, s.window)
+				continue
+			}
 			if ctx.Err() != nil {
-				result.Reason = Canceled
+				return Result{Reason: Canceled}, ctx.Err()
 			}
-			return result, err
+			return Result{Reason: ContextFull}, nil
 		}
-		report, reason, err := s.applyResponse(ctx, &req, resp)
+		if _, small := errors.AsType[*codex.ErrWindowTooSmall](err); small {
+			return Result{Reason: ContextFull}, nil
+		}
+		if err != nil {
+			return failed(ctx, err)
+		}
+		s.pin = codex.Destination{Provider: resp.Provider, Model: resp.Model, Account: resp.Account}
+		s.input = resp.Usage.Input
+		s.window, err = s.Provider.Window(ctx, resp.Provider, resp.Model)
+		if err != nil {
+			return failed(ctx, err)
+		}
+		s.recent = len(s.tail)
+		s.tail = append(s.tail, resp.Items...)
+		s.ids = append(s.ids, ids...)
+		report, reason, err := s.applyResponse(ctx, resp)
 		if reason != "" {
-			result.Report, result.Reason = report, reason
-			return result, err
-		}
-		if compact {
-			reason, err := s.compact(ctx, &req, resp.Usage.Input, &result.Usage, &first)
-			if reason != "" {
-				result.Reason = reason
-				return result, err
-			}
+			return Result{Reason: reason, Report: report}, err
 		}
 	}
 }
 
-func (s *conversation) applyResponse(ctx context.Context, req *codex.Request, resp codex.Response) (*Report, Reason, error) {
+func failed(ctx context.Context, err error) (Result, error) {
+	if ctx.Err() != nil {
+		return Result{Reason: Canceled}, ctx.Err()
+	}
+	return Result{Reason: Failed}, err
+}
+
+func (s *conversation) call(ctx context.Context, req codex.Request) (codex.Response, error) {
+	resp, err := s.Provider.Complete(ctx, req)
+	if err == nil && resp.Status == "failed" {
+		err = codex.FailedResponseError(resp)
+	}
+	return resp, err
+}
+
+func (s *conversation) request() codex.Request {
+	req := s.head
+	req.Preferred = s.pin
+	req.Items = slices.Concat(s.head.Items, s.memory, s.tail)
+	if len(s.head.Items) > 0 {
+		req.LongCache = []int{len(s.head.Items) - 1}
+	}
+	if len(s.memory) > 0 {
+		req.LongCache = append(req.LongCache, len(s.head.Items)+len(s.memory)-1)
+	}
+	return req
+}
+
+func (s *conversation) appendItem(source string, item codex.Item, work *workFact) {
+	id := s.log.add(source, item, work)
+	s.tail = append(s.tail, item)
+	s.ids = append(s.ids, id)
+}
+
+func (s *conversation) receive() {
+	for {
+		select {
+		case m, ok := <-s.Inbox:
+			if !ok {
+				s.Inbox = nil
+				return
+			}
+			if m.From != "human" && m.From != "coordinator" {
+				s.log.err = errors.New("unknown inbox sender")
+				return
+			}
+			s.appendItem(m.From, message(m.Text), nil)
+		default:
+			return
+		}
+	}
+}
+
+type WindowChange struct {
+	Provider, Model string
+	Old, New        int
+}
+
+func (w *WindowChange) changed(err error) bool { return err == nil && w.New > 0 && w.Old != w.New }
+func (s *conversation) windowEvent(ctx context.Context, resp codex.Response, memo bool) Event {
+	old, size, err := s.Provider.RefreshWindow(ctx, resp.Provider, resp.Model)
+	return Event{Window: &WindowChange{resp.Provider, resp.Model, old, size}, Err: err, Memo: memo}
+}
+
+func (s *conversation) refresh(ctx context.Context, resp codex.Response) bool {
+	event := s.windowEvent(ctx, resp, false)
+	s.record(event)
+	if !event.Window.changed(event.Err) {
+		return false
+	}
+	s.window = event.Window.New
+	s.pin = codex.Destination{Provider: resp.Provider, Model: resp.Model, Account: resp.Account}
+	return true
+}
+
+func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (*Report, Reason, error) {
 	s.idle++
-	req.Items = append(req.Items, resp.Items...)
 	for _, call := range resp.Items {
 		if call.Kind != "function_call" {
 			continue
@@ -129,11 +250,11 @@ func (s *conversation) applyResponse(ctx context.Context, req *codex.Request, re
 		if ctx.Err() != nil {
 			return nil, Canceled, ctx.Err()
 		}
-		out, report, err := s.finishCall(ctx, call, resp.Status == "incomplete")
+		report, err := s.finishCall(ctx, call, resp.Status == "incomplete")
 		if err != nil {
 			return nil, Failed, err
 		}
-		req.Items = append(req.Items, out)
+
 		if ctx.Err() != nil {
 			return nil, Canceled, ctx.Err()
 		}
@@ -141,13 +262,15 @@ func (s *conversation) applyResponse(ctx context.Context, req *codex.Request, re
 			return report, Reported, nil
 		}
 	}
-	req.Items = append(req.Items, s.images...)
+	for _, item := range s.images {
+		s.appendItem("harness", item, nil)
+	}
 	s.images = nil
 	if s.idle == noProgressLimit {
 		return nil, NoProgress, nil
 	}
 	if s.idle > 0 {
-		req.Items = append(req.Items, message("작업을 계속 진행하거나 report로 결과를 남기세요."))
+		s.appendItem("harness", message("작업을 계속 진행하거나 report로 결과를 남기세요."), nil)
 	}
 	return nil, "", nil
 }
@@ -168,46 +291,39 @@ func (s Session) initialRequest() codex.Request {
 	return req
 }
 
-func (s Session) complete(ctx context.Context, req codex.Request, usage *codex.Usage, first *bool) (codex.Response, Reason, error) {
-	s.record(Event{Request: new(req)})
-	resp, err := s.Provider.Complete(ctx, req)
-	s.record(Event{Response: &resp, Err: err})
+func (s *conversation) observe(resp codex.Response, err error, memo bool) {
+	s.record(Event{Response: &resp, Err: err, Memo: memo})
 	for _, tried := range resp.Tried {
-		addUsage(usage, tried.Usage, *first)
-		*first = false
+		addUsage(&s.usage, tried.Usage, !s.used)
+		s.used = true
 	}
 	// Some providers return only Tried when every attempt failed.
 	if len(resp.Tried) == 0 || err == nil || resp.Status != "" || resp.Usage != (codex.Usage{}) {
-		addUsage(usage, resp.Usage, *first)
-		*first = false
+		addUsage(&s.usage, resp.Usage, !s.used)
+		s.used = true
 	}
-	if ctx.Err() != nil {
-		return resp, Canceled, ctx.Err()
-	}
-	if err == nil && resp.Status == "failed" {
-		err = codex.FailedResponseError(resp)
-	}
-	if _, small := errors.AsType[*codex.ErrWindowTooSmall](err); small || errors.Is(err, codex.ErrContextOverflow) {
-		return resp, ContextFull, nil
-	}
-	if err != nil {
-		return resp, Failed, err
-	}
-	return resp, "", nil
 }
 
-func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomplete bool) (codex.Item, *Report, error) {
+func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomplete bool) (*Report, error) {
 	var report *Report
 	text := "error: model output was truncated; retry the tool call"
 	if !incomplete {
 		text, report = s.execute(ctx, call)
 	}
 	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: text}
+	if s.work != nil {
+		s.work.Item = len(s.log.ends)
+		if s.work.Background != 0 && s.work.Exit == nil && s.work.Error == "" {
+			s.background[s.work.Background] = *s.work
+		}
+	}
+	s.appendItem("tool_output", out, s.work)
+	s.work = nil
 	s.record(Event{Item: &out})
 	if s.AfterTool != nil {
-		return out, report, s.AfterTool(call, out)
+		return report, s.AfterTool(call, out)
 	}
-	return out, report, nil
+	return report, nil
 }
 
 func message(text string) codex.Item {
@@ -228,6 +344,8 @@ func addUsage(total *codex.Usage, u codex.Usage, first bool) {
 	total.Input += u.Input
 	total.Output += u.Output
 	total.CachedInput += u.CachedInput
+	total.CacheWrite += u.CacheWrite
+	total.Known.CacheWrite = total.Known.CacheWrite && u.Known.CacheWrite
 	total.CacheWrite5m += u.CacheWrite5m
 	total.CacheWrite1h += u.CacheWrite1h
 	total.Known.Input = total.Known.Input && u.Known.Input

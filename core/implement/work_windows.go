@@ -1,0 +1,116 @@
+package implement
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/core/sandbox"
+)
+
+const errorOutputLines = 4
+const errorOutputBytes = 8 << 10 // Match the worker stream budget even across background polls.
+
+type workFact struct {
+	stdoutPrefix, stderrPrefix string
+	Item                       int    `json:"item"`
+	ReadItem                   int    `json:"read_item,omitzero"`
+	ChangedItem                int    `json:"changed_item,omitzero"`
+	Action                     string `json:"action"`
+	Path                       string `json:"path,omitempty"`
+	Command                    string `json:"command,omitempty"`
+	Background                 uint64 `json:"background_id,omitzero"`
+	Exit                       *int   `json:"exit_code,omitempty"`
+	Stopped                    string `json:"stopped,omitempty"`
+	Error                      string `json:"error,omitempty"`
+}
+
+func (f *workFact) finish(res sandbox.Result, err error) {
+	f.Exit = new(res.Exit)
+	f.Stopped = res.Stopped
+	if res.Exit == 0 && res.Stopped == "" && err == nil {
+		return
+	}
+	f.Error = cmp.Or(firstLines(f.stderrPrefix, string(res.Stderr)), firstLines(f.stdoutPrefix, string(res.Stdout)))
+	if err != nil {
+		f.Error = strings.TrimSpace(err.Error() + "\n" + f.Error)
+	}
+}
+
+func firstLines(prefix, chunk string) string {
+	text := prefix + chunk
+	lines := strings.SplitN(text, "\n", errorOutputLines+1)
+	if len(lines) > errorOutputLines {
+		text = strings.Join(lines[:errorOutputLines], "\n") + "\n"
+	}
+	if len(text) > errorOutputBytes {
+		end := errorOutputBytes
+		for end > 0 && !utf8.RuneStart(text[end]) {
+			end--
+		}
+		text = text[:end]
+	}
+	return text
+}
+
+func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report) {
+	c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Env: a.env, Timeout: a.timeout, Stall: s.Stall}
+	fact := &workFact{Action: "shell", Command: c.Line}
+	s.work = fact
+	if a.background {
+		id, err := s.Executor.Background(c)
+		if err != nil {
+			fact.Error = err.Error()
+			return "error: " + err.Error(), nil
+		}
+		fact.Background = id
+		return fmt.Sprintf("id=%d", id), nil
+	}
+	res, err := s.Executor.Run(ctx, c)
+	fact.finish(res, err)
+	return shellResult(res, true, err), nil
+}
+
+func (s *conversation) shellOutput(id uint64) string {
+	res, done, err := s.Executor.Output(id)
+	if fact, ok := s.background[id]; ok {
+		if done {
+			fact.finish(res, err)
+			s.work = &fact
+			delete(s.background, id)
+		} else {
+			fact.stdoutPrefix = firstLines(fact.stdoutPrefix, string(res.Stdout))
+			fact.stderrPrefix = firstLines(fact.stderrPrefix, string(res.Stderr))
+			s.background[id] = fact
+		}
+	}
+	return shellResult(res, done, err)
+}
+
+// Status does not consume pending stdout or stderr.
+func (s *conversation) backgroundFacts() []workFact {
+	var facts []workFact
+	for id, fact := range s.background {
+		if fact.Exit != nil {
+			continue
+		}
+		res, done, err := s.Executor.Status(id)
+		if done {
+			fact.finish(res, err)
+		} else if err != nil {
+			fact.Error = err.Error()
+		}
+		if done || err != nil {
+			original := message(fmt.Sprintf("background %d: %s", id, shellResult(res, done, err)))
+			fact.Item = len(s.log.ends)
+			s.log.add("status", original, &fact)
+			s.background[id] = fact
+		}
+		facts = append(facts, fact)
+	}
+	slices.SortFunc(facts, func(a, b workFact) int { return cmp.Compare(a.Background, b.Background) })
+	return facts
+}

@@ -40,6 +40,7 @@ var tools = []tool{
 	{"read", "Read text or view a PNG, JPEG, GIF or WebP image.", []string{"path"}, nil},
 	{"write", "Write text to a file.", []string{"path", "content"}, nil},
 	{"edit", "Replace one occurrence of old with new.", []string{"path", "old", "new"}, nil},
+	{"recall", "Retrieve an original transcript item by id, or find ids and excerpts by word.", nil, []string{"id", "word"}},
 	{"report", "Finish the session with a status and brief interpretation or question.", []string{"status", "summary"}, nil},
 }
 
@@ -66,7 +67,7 @@ func toolSpecs() []codex.ToolSpec {
 			}
 		}
 		schema, _ := json.Marshal(map[string]any{"type": "object", "properties": properties,
-			"required": t.required, "additionalProperties": false})
+			"required": append([]string{}, t.required...), "additionalProperties": false})
 		specs = append(specs, codex.ToolSpec{Name: t.name, Description: t.description, Parameters: schema})
 	}
 	return specs
@@ -147,6 +148,12 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (string, *R
 		return s.shellOutput(a.id), nil
 	case "shell_stop":
 		err = e.Stop(a.id)
+	case "recall":
+		text, err := s.log.recall(a)
+		if err != nil {
+			return "error: " + err.Error(), nil
+		}
+		return text, nil
 	case "read":
 		return s.read(a.text["path"])
 	case "write":
@@ -159,8 +166,8 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (string, *R
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}
-	if (call.Name == "write" || call.Name == "edit") && !slices.Contains(s.facts.Files, a.text["path"]) {
-		s.facts.Files = append(s.facts.Files, a.text["path"])
+	if call.Name == "write" || call.Name == "edit" {
+		s.work = &workFact{Action: "changed", Path: a.text["path"]}
 	}
 	return "ok", nil
 }

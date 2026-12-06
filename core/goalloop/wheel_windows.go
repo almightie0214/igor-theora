@@ -77,10 +77,15 @@ func (r *run) session(ctx context.Context, role string, s implement.Session, sta
 			kind, value = "model_request", e.Request
 		case e.Response != nil:
 			kind, value = "model_response", e.Response
+		case e.Window != nil:
+			kind, value = "window_refresh", e.Window
 		case e.Compaction != nil:
 			kind, value = "compaction", e.Compaction
 		default:
 			kind, value = e.Item.Kind, e.Item
+		}
+		if e.Memo {
+			kind = "memo_" + kind
 		}
 		data := map[string]any{"role": role, "value": value}
 		if e.Err != nil {
@@ -98,6 +103,8 @@ func (r *run) session(ctx context.Context, role string, s implement.Session, sta
 	}
 	previous := s.Handoff
 	for n := 1; ; n++ {
+		r.sessionNumber++
+		s.Transcript = filepath.Join(r.dir, fmt.Sprintf("transcript-%s-%03d.jsonl", role, r.sessionNumber))
 		res, err := implement.Run(ctx, s)
 		if res.Reason != implement.ContextFull || err != nil || r.logErr != nil {
 			return res, errors.Join(err, r.logErr)

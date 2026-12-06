@@ -123,16 +123,15 @@ func checkFinishedBackground(t *testing.T, w *sandbox.Worker) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var output string
 	for until := time.Now().Add(5 * time.Second); time.Now().Before(until); {
-		r, done, err := w.Output(id)
-		output += string(r.Stdout)
+		status, done, err := w.Status(id)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if done {
-			if r.Exit != 7 || strings.TrimSpace(output) != "finished" {
-				t.Fatalf("%+v %q", r, output)
+			r, done, err := w.Output(id)
+			if err != nil || !done || r.Exit != 7 || strings.TrimSpace(string(status.Stdout)) != "finished" || string(status.Stdout) != string(r.Stdout) {
+				t.Fatalf("status %+v output %+v done %t error %v", status, r, done, err)
 			}
 			return
 		}

@@ -3,129 +3,147 @@ package implement
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
+const memoPercent = 75
+const mergePercent = 30
+
 type conversation struct {
-	idle int
 	Session
-	initial codex.Request
-	facts   sessionFacts
-	images  []codex.Item
-}
-
-type sessionFacts struct {
-	Files    []string      `json:"changed_files"`
-	Commands []commandFact `json:"shell_commands"`
-}
-
-type commandFact struct {
-	Command string `json:"command"`
-	ID      uint64 `json:"background_id,omitzero"`
-	Exit    *int   `json:"exit_code,omitempty"`
-	Stopped string `json:"stopped,omitempty"`
-	Error   string `json:"error,omitempty"`
-}
-
-func (c *commandFact) finish(res sandbox.Result, err error) {
-	c.Exit = new(res.Exit)
-	c.Stopped = res.Stopped
-	if err != nil {
-		c.Error = err.Error()
-	}
-}
-
-func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report) {
-	c := sandbox.Command{Line: a.text["command"], Dir: a.text["dir"], Env: a.env, Timeout: a.timeout, Stall: s.Stall}
-	fact := commandFact{Command: c.Line}
-	if a.background {
-		id, err := s.Executor.Background(c)
-		if err != nil {
-			return "error: " + err.Error(), nil
-		}
-		fact.ID = id
-		s.facts.Commands = append(s.facts.Commands, fact)
-		return fmt.Sprintf("id=%d", id), nil
-	}
-	res, err := s.Executor.Run(ctx, c)
-	fact.finish(res, err)
-	s.facts.Commands = append(s.facts.Commands, fact)
-	return shellResult(res, true, err), nil
-}
-
-func (s *conversation) shellOutput(id uint64) string {
-	res, done, err := s.Executor.Output(id)
-	if done {
-		for i := range s.facts.Commands {
-			if s.facts.Commands[i].ID == id {
-				s.facts.Commands[i].finish(res, err)
-				break
-			}
-		}
-	}
-	return shellResult(res, done, err)
-}
-
-func (s *conversation) factsMessage() (codex.Item, error) {
-	for i := range s.facts.Commands {
-		cmd := &s.facts.Commands[i]
-		if cmd.ID == 0 || cmd.Exit != nil {
-			continue
-		}
-		res, done, err := s.Executor.Status(cmd.ID)
-		if done {
-			cmd.finish(res, err)
-		} else if err != nil {
-			return codex.Item{}, err
-		}
-	}
-	data, err := json.Marshal(s.facts)
-	return message("# 하네스 사실 (종료 코드가 없는 백그라운드 명령은 실행 중)\n" + string(data)), err
+	head, sent           codex.Request
+	memory, tail, images []codex.Item
+	ids                  []int
+	recent, idle         int
+	pin                  codex.Destination
+	input, window        int
+	log                  transcript
+	work                 *workFact
+	background           map[uint64]workFact
+	pending              *memoJob
+	segments             []segment
+	usage                codex.Usage
+	used                 bool
 }
 
 type Compaction struct {
-	InputTokens  int `json:"input_tokens"`
-	SummaryBytes int `json:"summary_bytes"`
+	InputTokens  int      `json:"input_tokens"`
+	SegmentBytes int      `json:"segment_bytes"`
+	First        int      `json:"first_id"`
+	Last         int      `json:"last_id"`
+	Prefetched   bool     `json:"prefetched"`
+	Waited       bool     `json:"waited"`
+	Dropped      []int    `json:"dropped_ids,omitempty"`
+	Empty        []string `json:"empty_fields,omitempty"`
+	MemoError    string   `json:"memo_error,omitempty"`
+	Merged       bool     `json:"merged"`
 }
 
-func (s *conversation) shouldCompact(ctx context.Context, resp codex.Response) (bool, error) {
-	window, err := s.Provider.Window(ctx, resp.Provider, resp.Model)
-	if err != nil {
-		return false, err
-	}
-	threshold := window/100*s.Compact + window%100*s.Compact/100
-	return resp.Usage.Input > threshold, nil
+type segment struct {
+	first, last   int
+	memoIDs       []int
+	backgroundIDs []int
+	// IDs that existed in the request when this memo was solicited.
+	maxID int
 }
 
-func (s *conversation) compact(ctx context.Context, req *codex.Request, input int, usage *codex.Usage, first *bool) (Reason, error) {
-	summaryReq := *req
-	summaryReq.Tools = nil
-	summaryReq.Items = append(slices.Clip(req.Items), message("지금까지의 대화를 이어 갈 모델을 위해 목표, 결정과 근거, 실패한 접근, 남은 일과 다음 행동을 간결하게 요약하세요. 도구를 호출하지 말고 요약만 답하세요."))
-	summary, reason, err := s.complete(ctx, summaryReq, usage, first)
-	if reason != "" {
-		return reason, err
-	}
-	var parts []string
-	for _, item := range summary.Items {
-		if item.Kind == "message" && item.Role == "assistant" {
-			parts = append(parts, item.Text)
+func (s *conversation) limit() int { return s.window/100*s.Compact + s.window%100*s.Compact/100 }
+
+func (s *conversation) prepare(ctx context.Context) error {
+	if job := s.pending; job != nil {
+		select {
+		case <-job.ready:
+			s.archiveJob(job)
+		default:
 		}
 	}
-	text := strings.TrimSpace(strings.Join(parts, "\n"))
-	if text == "" || summary.Status != "completed" {
-		return Failed, errors.New("compaction returned no complete summary")
+	if s.log.err != nil {
+		return s.log.err
 	}
-	facts, err := s.factsMessage()
+	limit := s.limit()
+	if s.window == 0 {
+		return nil
+	}
+	if s.input > limit {
+		if err := s.replace(ctx); err != nil {
+			return err
+		}
+	}
+	if len(s.memory) > 1 && s.shouldMerge() {
+		e := Compaction{InputTokens: s.input, Merged: true}
+		item, err := s.render(s.segments, &e)
+		if err != nil {
+			return err
+		}
+		s.log.add("memory", item, nil)
+		s.memory = []codex.Item{item}
+		s.record(Event{Compaction: &e})
+	}
+	if s.input <= limit && float64(s.input) >= float64(limit)*memoPercent/100 && s.pending == nil && len(s.tail) > 0 {
+		s.pending = s.startMemo(ctx, len(s.tail))
+	}
+	return s.log.err
+}
+
+func (s *conversation) shouldMerge() bool {
+	// Tokens per byte come from the last request the provider measured.
+	memory, _ := json.Marshal(s.memory)
+	whole, _ := json.Marshal(s.sent)
+	return float64(s.input)*float64(len(memory))/float64(len(whole)) > float64(s.window)*mergePercent/100
+}
+
+func (s *conversation) replace(ctx context.Context) error {
+	cut := s.recent
+	e := Compaction{InputTokens: s.input}
+	var seg segment
+	if job := s.pending; job != nil {
+		select {
+		case <-job.ready:
+		default:
+			e.Waited = true
+		}
+		seg = s.collectPending()
+		if job.err == nil {
+			cut = job.cut
+			e.Prefetched = true
+		} else {
+			e.MemoError = job.err.Error()
+		}
+	}
+	if cut == 0 || s.input <= s.limit() {
+		return nil
+	}
+	if !e.Prefetched {
+		e.Waited = true
+		job := s.startMemo(ctx, cut)
+		s.pending = job
+		seg = s.collectPending()
+		if job.err != nil {
+			e.MemoError = job.err.Error()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.input <= s.limit() {
+		return nil
+	}
+	seg.first, seg.last = s.ids[0], s.ids[cut-1]
+	for _, f := range s.backgroundFacts() {
+		seg.backgroundIDs = append(seg.backgroundIDs, f.Item)
+	}
+	item, err := s.render([]segment{seg}, &e)
 	if err != nil {
-		return Failed, err
+		return err
 	}
-	req.Items = append(slices.Clip(s.initial.Items), facts, message("# 대화 요약\n"+text))
-	s.record(Event{Compaction: &Compaction{InputTokens: input, SummaryBytes: len(text)}})
-	return "", nil
+	s.log.add("memory", item, nil)
+	s.segments = append(s.segments, seg)
+	s.memory = append(s.memory, item)
+	s.tail = slices.Clone(s.tail[cut:])
+	s.ids = slices.Clone(s.ids[cut:])
+	s.recent = max(0, s.recent-cut)
+	s.record(Event{Compaction: &e})
+	return s.log.err
 }

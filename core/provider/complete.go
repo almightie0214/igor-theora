@@ -149,33 +149,28 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (codex.Response,
 	var tried []codex.Tried
 	var last error
 	skipped := map[string]bool{}
-	for _, t := range r.targets {
-		files, _, err := accountFiles(r.accounts.dir, t.Provider, order)
-		if err != nil {
+	list, err := r.candidates(order, req)
+	if err != nil {
+		return codex.Response{}, err
+	}
+	for _, candidate := range list {
+		t, f := candidate.target, candidate.file
+		req.Model, req.Effort, req.ServiceTier = t.Model, t.Effort, t.ServiceTier
+		if err := ctx.Err(); err != nil {
 			return codex.Response{Tried: tried}, err
 		}
-		req.Model, req.Effort, req.ServiceTier = t.Model, t.Effort, t.ServiceTier
-		req.CacheTTL = ""
-		if t.Provider == "claude" {
-			req.CacheTTL = "5m"
+		if skipped[f.key] {
+			continue
 		}
-		for _, f := range files {
-			if err := ctx.Err(); err != nil {
-				return codex.Response{Tried: tried}, err
-			}
-			if skipped[f.key] {
-				continue
-			}
-			res, err, advance := r.attempt(ctx, req, t, f, skipped)
-			if !advance {
-				res.Tried = tried
-				return res, err
-			}
-			if res.Status == "failed" {
-				tried = append(tried, codex.Tried{Provider: t.Provider, Model: t.Model, Account: f.key, Usage: res.Usage, ErrorCode: res.ErrorCode})
-			}
-			last = err
+		res, err, advance := r.attempt(ctx, req, t, f, skipped)
+		if !advance {
+			res.Tried = tried
+			return res, err
 		}
+		if res.Status == "failed" {
+			tried = append(tried, codex.Tried{Provider: t.Provider, Model: t.Model, Account: f.key, Usage: res.Usage, ErrorCode: res.ErrorCode})
+		}
+		last = err
 	}
 	if ctx.Err() != nil {
 		last = ctx.Err()
@@ -202,7 +197,7 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t target, f accou
 	req.Items = reasoningFor(req.Items, f.key)
 	res, err := client.Complete(ctx, req)
 	res.Provider, res.Model, res.Account = t.Provider, t.Model, f.key
-	res.Effort, res.ServiceTier, res.CacheTTL = t.Effort, t.ServiceTier, req.CacheTTL
+	res.Effort, res.ServiceTier = t.Effort, t.ServiceTier
 	if ctx.Err() != nil {
 		return res, ctx.Err(), false
 	}

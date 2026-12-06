@@ -66,7 +66,8 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 				Input   *int `json:"input_tokens"`
 				Output  *int `json:"output_tokens"`
 				Details struct {
-					Cached *int `json:"cached_tokens"`
+					Written *int `json:"cache_write_tokens"`
+					Cached  *int `json:"cached_tokens"`
 				} `json:"input_tokens_details"`
 			} `json:"usage"`
 		} `json:"response"`
@@ -75,6 +76,10 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 		return false, fmt.Errorf("invalid stream event JSON: %w", ErrProviderUnavailable)
 	}
 	usage := event.Response.Usage
+	if usage.Details.Written != nil {
+		result.Usage.CacheWrite = *usage.Details.Written
+		result.Usage.Known.CacheWrite = true
+	}
 	result.Usage.observe(usage.Input, usage.Output, usage.Details.Cached)
 	if name == "response.created" || name == "response.queued" || name == "response.in_progress" {
 		return false, nil

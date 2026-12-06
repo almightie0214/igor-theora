@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/png"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -37,7 +38,7 @@ func TestReadImage(t *testing.T) {
 				w.data = append(w.data, make([]byte, 5<<20)...)
 			}
 			p := &provider{replies: []codex.Response{reply(call("r", "read", `{"path":"`+tc.name+`"}`)), reply(report("done"))}}
-			res, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: w})
+			res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"), Provider: p, Executor: w})
 			if err != nil || res.Reason != implement.Reported {
 				t.Fatal(res, err)
 			}

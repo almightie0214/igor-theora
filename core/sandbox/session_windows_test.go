@@ -3,6 +3,7 @@ package sandbox_test
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,6 +15,10 @@ import (
 )
 
 type backgroundProvider struct{ id, turn int }
+
+func (*backgroundProvider) RefreshWindow(context.Context, string, string) (int, int, error) {
+	return 1000, 1000, nil
+}
 
 func (*backgroundProvider) Window(context.Context, string, string) (int, error) { return 1000, nil }
 
@@ -62,7 +67,7 @@ func (p *backgroundProvider) Complete(ctx context.Context, req codex.Request) (c
 func checkBackgroundSession(t *testing.T, w *sandbox.Worker) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	result, err := implement.Run(ctx, implement.Session{Executor: w, Provider: new(backgroundProvider), Goal: "background shell"})
+	result, err := implement.Run(ctx, implement.Session{Transcript: filepath.Join(t.TempDir(), "transcript.jsonl"), Executor: w, Provider: new(backgroundProvider), Goal: "background shell"})
 	if err != nil || result.Reason != implement.Reported || result.Report.Status != "done" {
 		t.Fatalf("%+v %v", result, err)
 	}

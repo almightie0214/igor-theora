@@ -138,6 +138,10 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 		}
 		if req.Op == "status" {
 			status, err := p.status()
+			if status.Done && status.Exit != 0 {
+				status.Stdout = p.stdout.prefix()
+				status.Stderr = p.stderr.prefix()
+			}
 			status.ID = req.ID
 			return s.respond(status, err)
 		}

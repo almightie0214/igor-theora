@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"bytes"
 	"sync"
 	"unicode/utf8"
 )
@@ -56,4 +57,14 @@ func (b *shellOutput) drain() ([]byte, bool) {
 	}
 	out := append(b.data[:head], truncationMarker...)
 	return append(out, b.data[tail:]...), true
+}
+
+// prefix copies the retained beginning without consuming a background stream.
+func (b *shellOutput) prefix() []byte {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.truncated {
+		return bytes.Clone(b.data[:headEnd])
+	}
+	return bytes.Clone(b.data)
 }

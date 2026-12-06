@@ -2,96 +2,323 @@ package implement_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/implement"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
-type sizedProvider struct {
+type sessionAPI struct {
 	provider
-	windows [][2]string
+	send   func(context.Context, codex.Request) (codex.Response, error)
+	resize func() (int, int, error)
+	window int
 }
 
-func (p *sizedProvider) Window(_ context.Context, provider, model string) (int, error) {
-	p.windows = append(p.windows, [2]string{provider, model})
-	return 100, nil
+func (p *sessionAPI) Complete(ctx context.Context, r codex.Request) (codex.Response, error) {
+	return p.send(ctx, r)
+}
+func (p *sessionAPI) Window(_ context.Context, provider, model string) (int, error) {
+	if provider != "actual" || model != "fallback" {
+		return 0, errors.New("window requested for wrong model")
+	}
+	return p.window, nil
+}
+func (p *sessionAPI) RefreshWindow(_ context.Context, provider, model string) (int, int, error) {
+	if provider != "actual" || model != "fallback" {
+		return 0, 0, errors.New("wrong refresh target")
+	}
+	return p.resize()
+}
+func answer(input int, items ...codex.Item) codex.Response {
+	r := reply(items...)
+	r.Provider, r.Model, r.Account = "actual", "fallback", "other"
+	r.Usage.Input, r.Usage.CachedInput = input, input/2
+	return r
+}
+func isMemo(r codex.Request) bool {
+	return len(r.Items) > 0 && strings.HasPrefix(r.Items[len(r.Items)-1].Text, "작업 메모를")
+}
+func assistant(text string) codex.Item {
+	return codex.Item{Kind: "message", Role: "assistant", Text: text}
 }
 
-func TestCompaction(t *testing.T) {
-	for _, input := range []int{59, 60, 61} {
-		first := reply(call("a", "write", `{"path":"file.go","content":"large old contents"}`),
-			call("b", "edit", `{"path":"other.go","old":"a","new":"b"}`),
-			call("c", "shell", `{"command":"go test"}`),
-			call("d", "shell", `{"command":"server","background":true}`))
-		first.Provider, first.Model, first.Usage.Input = "fallback", "actual", input
-		p := new(sizedProvider)
-		p.replies = []codex.Response{first}
-		if input > 60 {
-			p.replies = append(p.replies, reply(codex.Item{Kind: "message", Role: "assistant", Text: "계속할 일"}))
+type line struct {
+	ID     int
+	Source string
+	Item   json.RawMessage
+}
+
+func transcriptLines(t *testing.T, path string) []line {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []line
+	for row := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
+		var l line
+		if err := json.Unmarshal([]byte(row), &l); err != nil || l.ID != len(lines)+1 {
+			t.Fatalf("line %d: %v %s", len(lines)+1, err, row)
 		}
-		last := reply(report("done"))
-		last.Provider, last.Model = "next", "final"
-		p.replies = append(p.replies, last)
-		w := &worker{shellResult: sandbox.Result{Exit: 9, Stopped: "stalled"}}
-		var events []implement.Compaction
-		res, err := implement.Run(t.Context(), implement.Session{Contract: "contract", Goal: "goal", AgentsMD: "agents", ClaudeMD: "claude", Handoff: "handoff", Compact: 60, Provider: p, Executor: w, Record: func(e implement.Event) {
-			if e.Compaction != nil {
-				events = append(events, *e.Compaction)
+		lines = append(lines, l)
+	}
+	return lines
+}
+
+func TestPrefetchAndRecall(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.jsonl")
+	inbox := make(chan implement.Message, 2)
+	inbox <- implement.Message{From: "human", Text: "지켜야 할\n원문 그대로 <&>"}
+	inbox <- implement.Message{From: "coordinator", Text: "answer  두 칸"}
+	close(inbox)
+	var ordinary []codex.Request
+	var memoReq codex.Request
+	var selected, removed line
+	started, release := make(chan struct{}), make(chan struct{})
+	api := &sessionAPI{window: 100}
+	api.send = func(ctx context.Context, r codex.Request) (codex.Response, error) {
+		if isMemo(r) {
+			memoReq = r
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return codex.Response{}, ctx.Err()
+			}
+			note := fmt.Sprintf(`{"plan":"계획","discarded":[],"next":"다음","keep":[%d,99999]}`, selected.ID)
+			return answer(7, assistant(note), call("ignore", "shell", `{"command":"ignored"}`)), nil
+		}
+		ordinary = append(ordinary, r)
+		switch len(ordinary) {
+		case 1:
+			return answer(60, call("old", "read", `{"path":"log"}`)), nil
+		case 2:
+			select {
+			case <-started:
+			case <-ctx.Done():
+				return codex.Response{}, ctx.Err()
+			}
+			for _, l := range transcriptLines(t, path) {
+				switch l.Source {
+				case "model":
+					selected = l
+				case "tool_output":
+					removed = l
+				}
+			}
+			close(release)
+			return answer(81, call("recent", "shell", `{"command":"dir"}`)), nil
+		case 3:
+			return answer(10, call("search", "recall", `{"word":"원문"}`), call("find", "recall", fmt.Sprintf(`{"id":%d}`, removed.ID))), nil
+		default:
+			return answer(5, report("done")), nil
+		}
+	}
+	var comp []implement.Compaction
+	var memoResponses int
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	w := new(worker)
+	res, err := implement.Run(ctx, implement.Session{Transcript: path, Contract: "contract", Goal: "goal", Inbox: inbox, Provider: api, Executor: w, Record: func(e implement.Event) {
+		if e.Compaction != nil {
+			comp = append(comp, *e.Compaction)
+		}
+		if e.Response != nil && e.Memo {
+			memoResponses++
+		}
+	}})
+	if err != nil || res.Reason != implement.Reported || memoResponses != 1 || res.Usage.Input != 163 {
+		t.Fatalf("%+v %v, memo responses %d", res, err, memoResponses)
+	}
+	if len(comp) != 1 || !comp[0].Prefetched || !slices.Contains(comp[0].Empty, "hypothesis") || !slices.Equal(comp[0].Dropped, []int{99999}) {
+		t.Fatal(comp)
+	}
+	checkMemoPrefix(t, ordinary, memoReq)
+	checkRecalledTail(t, ordinary, selected, removed, w.calls)
+	lines := transcriptLines(t, path)
+	if lines[len(lines)-1].Source != "tool_output" {
+		t.Fatal("terminal tool output missing")
+	}
+}
+
+func checkMemoPrefix(t *testing.T, ordinary []codex.Request, memoReq codex.Request) {
+	t.Helper()
+	a, b, c, d := ordinary[0], ordinary[1], ordinary[2], ordinary[3]
+	if !reflect.DeepEqual(a.Items, b.Items[:len(a.Items)]) || !reflect.DeepEqual(c.Items, d.Items[:len(c.Items)]) {
+		t.Fatal("ordinary prefix changed")
+	}
+	if !reflect.DeepEqual(memoReq.Items[:len(memoReq.Items)-1], b.Items) || !reflect.DeepEqual(memoReq.Tools, b.Tools) || memoReq.Instructions != b.Instructions || memoReq.RunID != c.RunID || memoReq.Preferred != b.Preferred || b.Preferred.Account != "other" {
+		t.Fatal("memo prefix or routing changed")
+	}
+}
+func checkRecalledTail(t *testing.T, ordinary []codex.Request, selected, removed line, calls []string) {
+	t.Helper()
+	a, c, d := ordinary[0], ordinary[2], ordinary[3]
+	if !reflect.DeepEqual(a.Items[:1], c.Items[:1]) || !slices.Equal(c.LongCache, []int{0, 1}) || len(c.Items) != 4 || c.Items[2].CallID != "recent" || c.Items[3].CallID != "recent" {
+		t.Fatal(c.Items)
+	}
+	for _, want := range []string{"지켜야 할\n원문 그대로 <&>", "answer  두 칸", string(selected.Item)} {
+		if !strings.Contains(c.Items[1].Text, want) {
+			t.Fatalf("missing %q in %s", want, c.Items[1].Text)
+		}
+	}
+	if strings.Contains(c.Items[1].Text, string(removed.Item)) {
+		t.Fatal("recalled output still present in memory")
+	}
+	if outputs(d)["find"] != string(removed.Item) || !strings.Contains(outputs(d)["search"], fmt.Sprintf("#%d ", removed.ID)) || !slices.Equal(calls, []string{"read log", "shell dir"}) {
+		t.Fatal(outputs(d), calls)
+	}
+}
+func TestSegmentMerge(t *testing.T) {
+	for _, merge := range []bool{false, true} {
+		t.Run(fmt.Sprint(merge), func(t *testing.T) {
+			var requests []codex.Request
+			var comp []implement.Compaction
+			var memos int
+			person := "원문\n<&>"
+			if merge {
+				person = strings.Repeat(person, 3000)
+			}
+			inbox := make(chan implement.Message, 1)
+			inbox <- implement.Message{From: "coordinator", Text: person}
+			api := &sessionAPI{window: 100}
+			api.send = func(_ context.Context, r codex.Request) (codex.Response, error) {
+				if isMemo(r) {
+					memos++
+					return answer(1, assistant(fmt.Sprintf(`{"plan":"plan%d","discarded":["old%d"],"hypothesis":"추정%d","next":"next%d","keep":[]}`, memos, memos, memos, memos))), nil
+				}
+				requests = append(requests, r)
+				switch len(requests) {
+				case 1, 3:
+					return answer(10, call(fmt.Sprint(len(requests)), "shell", `{"command":"go test"}`)), nil
+				case 2, 4:
+					return answer(81, call(fmt.Sprint(len(requests)), "read", `{"path":"file.go"}`)), nil
+				default:
+					return answer(1, report("done")), nil
+				}
+			}
+			w := &worker{shellResult: sandbox.Result{Exit: 7, Stopped: "stalled", Stderr: []byte("1\n2\n3\n4\nOMITTED")}}
+			res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "log"), Contract: "contract", Inbox: inbox, Goal: "goal", Provider: api, Executor: w, Record: func(e implement.Event) {
+				if e.Compaction != nil {
+					comp = append(comp, *e.Compaction)
+				}
+			}})
+			if err != nil || res.Reason != implement.Reported || memos != 2 || comp[len(comp)-1].Merged != merge {
+				t.Fatalf("%+v %v memos %d comp %+v", res, err, memos, comp)
+			}
+			checkMemory(t, requests[2], requests[4], person, merge)
+		})
+	}
+}
+
+func checkMemory(t *testing.T, before, after codex.Request, person string, merge bool) {
+	t.Helper()
+
+	if !reflect.DeepEqual(before.Items[0], after.Items[0]) || !strings.Contains(after.Items[1].Text, person) || strings.Contains(after.Items[1].Text, "OMITTED") {
+		t.Fatal("head, verbatim inbox or error lines")
+	}
+	if !merge {
+		if !reflect.DeepEqual(before.Items[1], after.Items[1]) || after.LongCache[1] != 2 {
+			t.Fatal("earlier segment rewritten")
+		}
+		return
+	}
+	memory := after.Items[1].Text
+	if len(after.Items) != 4 || after.Items[2].CallID != "4" || after.Items[3].CallID != "4" || strings.Count(memory, "go test") != 1 || strings.Contains(memory, "plan1") {
+		t.Fatal("bad merge or split turn")
+	}
+	for _, want := range []string{"old1", "old2", "plan2", "추정2", "next2", "stalled", `"exit_code":7`, "file.go"} {
+		if !strings.Contains(memory, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
+func TestFailedMemo(t *testing.T) {
+	n, memos := 0, 0
+	api := &sessionAPI{window: 100}
+	api.send = func(_ context.Context, r codex.Request) (codex.Response, error) {
+		if isMemo(r) {
+			memos++
+			return codex.Response{}, errors.New("memo unavailable")
+		}
+		n++
+		switch n {
+		case 1:
+			return answer(60, call("first", "write", `{"path":"saved","content":"ok"}`)), nil
+		case 2:
+			return answer(81, call("latest", "read", `{"path":"saved"}`)), nil
+		default:
+			if !strings.Contains(r.Items[1].Text, "saved") || strings.Contains(r.Items[1].Text, "# 모델 메모") || r.Items[2].CallID != "latest" {
+				return codex.Response{}, errors.New("lost mechanical record or recent turn")
+			}
+			return answer(1, report("done")), nil
+		}
+	}
+	var event implement.Compaction
+	res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "log"), Goal: "goal", Provider: api, Executor: new(worker), Record: func(e implement.Event) {
+		if e.Compaction != nil {
+			event = *e.Compaction
+		}
+	}})
+	if err != nil || res.Reason != implement.Reported || memos != 2 || event.MemoError == "" || !event.Waited {
+		t.Fatal(res, err, memos, event)
+	}
+}
+
+func TestRefreshAfterOverflow(t *testing.T) {
+	for _, size := range []int{100, 50, 0} {
+		api := &sessionAPI{window: 100}
+		api.resize = func() (int, int, error) {
+			if size == 0 {
+				return 100, 0, errors.New("offline")
+			}
+			api.window = size
+			return 100, size, nil
+		}
+		var reqs []codex.Request
+		api.send = func(_ context.Context, r codex.Request) (codex.Response, error) {
+			if isMemo(r) {
+				return answer(1, assistant("{}")), nil
+			}
+			reqs = append(reqs, r)
+			switch len(reqs) {
+			case 1:
+				return answer(1, call("a", "read", `{"path":"a"}`)), nil
+			case 2:
+				return answer(45, call("b", "read", `{"path":"b"}`)), nil
+			case 3:
+				return answer(0), codex.ErrContextOverflow
+			default:
+				return answer(1, report("done")), nil
+			}
+		}
+		var windows []implement.WindowChange
+		res, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(t.TempDir(), "log"), Goal: "goal", Provider: api, Executor: new(worker), Record: func(e implement.Event) {
+			if e.Window != nil {
+				windows = append(windows, *e.Window)
 			}
 		}})
-		if err != nil || res.Reason != implement.Reported || !slices.Equal(p.windows, [][2]string{{"fallback", "actual"}, {"next", "final"}}) {
-			t.Fatalf("input %d: %+v %v windows %v", input, res, err, p.windows)
+		if err != nil || len(windows) != 1 || windows[0].Old != 100 || windows[0].New != size {
+			t.Fatal(res, err, windows)
 		}
-		if input <= 60 {
-			if len(p.requests) != 2 || len(events) != 0 || outputs(p.requests[1])["a"] != "ok" {
-				t.Fatalf("compacted at %d", input)
+		if size == 50 {
+			if res.Reason != implement.Reported || len(reqs) != 4 || !slices.Equal(reqs[3].LongCache, []int{0, 1}) || reqs[3].Items[2].CallID != "b" {
+				t.Fatal(res, reqs)
 			}
-			continue
-		}
-		if len(p.requests) != 3 || !slices.Equal(events, []implement.Compaction{{InputTokens: 61, SummaryBytes: len("계속할 일")}}) {
-			t.Fatalf("requests %d events %v", len(p.requests), events)
-		}
-		checkCompactedConversation(t, p.requests)
-	}
-}
-
-func checkCompactedConversation(t *testing.T, requests []codex.Request) {
-	t.Helper()
-	summary := requests[1]
-	if outputs(summary)["a"] != "ok" || !strings.Contains(summary.Items[len(summary.Items)-1].Text, "요약") {
-		t.Fatal("missing summary request or tool exchange")
-	}
-	next := requests[2]
-	if next.RunID != requests[0].RunID || next.Instructions != "contract" || len(next.Items) != 6 || !reflect.DeepEqual(next.Items[:4], requests[0].Items) || !strings.Contains(next.Items[5].Text, "계속할 일") {
-		t.Fatalf("compacted request: %+v", next)
-	}
-	for _, want := range []string{"file.go", "other.go", "go test", `"exit_code":9`, `"stopped":"stalled"`, "server", `"background_id":42`} {
-		if !strings.Contains(next.Items[4].Text, want) {
-			t.Errorf("facts missing %q: %s", want, next.Items[4].Text)
-		}
-	}
-}
-
-func TestCompactionContextFull(t *testing.T) {
-	for _, duringSummary := range []bool{true, false} {
-		first := reply(call("read", "read", `{"path":"log"}`))
-		first.Usage.Input = 81
-		p := new(sizedProvider)
-		p.replies = []codex.Response{first}
-		if !duringSummary {
-			p.replies = append(p.replies, reply(codex.Item{Kind: "message", Role: "assistant", Text: "continue"}))
-		}
-		p.replies = append(p.replies, codex.Response{})
-		wantCalls := len(p.replies)
-		p.lastErr = codex.ErrContextOverflow
-		res, err := implement.Run(t.Context(), implement.Session{Provider: p, Executor: new(worker)})
-		if err != nil || res.Reason != implement.ContextFull || len(p.requests) != wantCalls {
-			t.Fatalf("during summary %t: %+v %v (%d calls)", duringSummary, res, err, len(p.requests))
+		} else if res.Reason != implement.ContextFull || len(reqs) != 3 {
+			t.Fatal(res, len(reqs))
 		}
 	}
 }

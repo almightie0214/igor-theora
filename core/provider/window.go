@@ -14,44 +14,57 @@ import (
 type catalog struct {
 	mu      sync.Mutex
 	windows map[string]int
-	err     error
 }
 
 func (r *Role) Window(ctx context.Context, provider, model string) (int, error) {
+	_, size, err := r.window(ctx, provider, model, false)
+	return size, err
+}
+
+func (r *Role) RefreshWindow(ctx context.Context, provider, model string) (int, int, error) {
+	return r.window(ctx, provider, model, true)
+}
+
+func (r *Role) window(ctx context.Context, provider, model string, refresh bool) (int, int, error) {
 	if providerPresets[provider] == nil {
-		return 0, fmt.Errorf("unknown provider %q", provider)
+		return 0, 0, fmt.Errorf("unknown provider %q", provider)
 	}
 	value, _ := r.accounts.catalogs.LoadOrStore(provider, &catalog{})
 	c := value.(*catalog)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	if c.windows == nil {
+	if c.windows[model] == 0 {
 		saved, err := r.accounts.states.LoadModels(ctx, provider)
 		if err != nil {
-			return 0, err
+			return 0, 0, err
 		}
-		fresh, fetchErr := r.accounts.fetchWindows(ctx, target{Provider: provider, Model: model})
-		if err := ctx.Err(); err != nil {
-			return 0, err
+		c.windows = saved
+		if c.windows == nil {
+			c.windows = make(map[string]int)
 		}
-		if len(fresh) > 0 {
-			if err := r.accounts.states.SaveModels(ctx, provider, fresh, time.Now()); err != nil {
-				return 0, err
-			}
-		}
-		if saved == nil {
-			saved = make(map[string]int)
-		}
-		maps.Copy(saved, fresh)
-		c.windows, c.err = saved, fetchErr
 	}
-	if size := c.windows[model]; size > 0 {
-		return size, nil
+	old := c.windows[model]
+	if old > 0 && !refresh {
+		return old, old, nil
 	}
-	return 0, errors.Join(fmt.Errorf("no context window for %s/%s", provider, model), c.err)
+	fresh, err := r.accounts.fetchWindows(ctx, target{Provider: provider, Model: model})
+	if fresh[model] <= 0 {
+		return old, 0, errors.Join(fmt.Errorf("no context window for %s/%s", provider, model), err)
+	}
+	// Keep previously known sizes until that particular model is refreshed.
+	for name := range fresh {
+		if name != model && (refresh || c.windows[name] > 0) {
+			delete(fresh, name)
+		}
+	}
+	if err := r.accounts.states.SaveModels(ctx, provider, fresh, time.Now()); err != nil {
+		return old, 0, err
+	}
+	maps.Copy(c.windows, fresh)
+	return old, fresh[model], nil
 }
 
 func (pool *accounts) fetchWindows(ctx context.Context, t target) (map[string]int, error) {
