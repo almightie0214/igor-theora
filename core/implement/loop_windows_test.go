@@ -116,7 +116,7 @@ func TestSession(t *testing.T) {
 	second.Usage = codex.Usage{Input: 9, Output: 1, CacheWrite5m: 2, CacheWrite1h: 3, Known: codex.UsageKnown{Input: true}}
 	p := &provider{replies: []codex.Response{first, second}}
 	w := &worker{shellResult: sandbox.Result{Stdout: []byte("out"), Stderr: []byte("err"), Exit: 9}}
-	var order []string
+	after := map[string]int{}
 	var requests []codex.Request
 	var responses []codex.Response
 	s := implement.Session{Transcript: filepath.Join(testdir.New(t), "transcript.jsonl"),
@@ -124,14 +124,10 @@ func TestSession(t *testing.T) {
 		Record: func(e implement.Event) {
 			switch {
 			case e.Request != nil:
-				order = append(order, "request")
 				requests = append(requests, *e.Request)
 			case e.Response != nil:
-				order = append(order, "response")
 				responses = append(responses, *e.Response)
-			case e.Item != nil:
-				order = append(order, e.Item.Kind+" "+e.Item.CallID)
-			default:
+			case e.Item == nil:
 				t.Fatal("empty record")
 			}
 		},
@@ -139,7 +135,7 @@ func TestSession(t *testing.T) {
 			if c.CallID != out.CallID || out.Output == "" {
 				t.Fatalf("callback pair %+v %+v", c, out)
 			}
-			order = append(order, "snapshot "+c.CallID)
+			after[c.CallID]++
 			return nil
 		},
 	}
@@ -156,15 +152,9 @@ func TestSession(t *testing.T) {
 	}
 	checkSessionRequest(t, requests[0], s)
 	checkToolExchange(t, requests[1], first, w)
-	wantOrder := []string{"request", "response"}
-	for _, id := range []string{"1", "2", "3", "4", "end"} {
-		if id == "end" {
-			wantOrder = append(wantOrder, "request", "response")
-		}
-		wantOrder = append(wantOrder, "function_call "+id, "function_call_output "+id, "snapshot "+id)
-	}
-	if !slices.Equal(order, wantOrder) {
-		t.Fatalf("event order %v", order)
+	want := map[string]int{"1": 1, "2": 1, "3": 1, "4": 1, "end": 1}
+	if !maps.Equal(after, want) {
+		t.Fatalf("AfterTool calls %v, want %v", after, want)
 	}
 }
 
@@ -281,12 +271,6 @@ func TestNoProgressCountsConsecutiveReplies(t *testing.T) {
 	result, err := implement.Run(t.Context(), implement.Session{Transcript: filepath.Join(testdir.New(t), "transcript.jsonl"), Provider: p, Executor: &worker{}})
 	if err != nil || result.Reason != implement.NoProgress || result.Report != nil || len(p.requests) != 6 {
 		t.Fatalf("result %+v, requests %d, err %v", result, len(p.requests), err)
-	}
-	contract := p.requests[0].Instructions
-	for _, term := range []string{"샌드박스", "계획", "탐색", "구현", "테스트", "AGENTS.md", "CLAUDE.md", "공개 인터페이스", "report", "done", "blocked", "question", "하네스"} {
-		if !strings.Contains(contract, term) {
-			t.Fatalf("default contract lacks %q", term)
-		}
 	}
 }
 

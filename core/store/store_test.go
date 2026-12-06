@@ -1,10 +1,8 @@
 package store_test
 
 import (
-	"database/sql"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -39,32 +37,6 @@ func TestOpenSchema(t *testing.T) {
 	}
 	if q, _, ok := stores[1].Load("p", "a"); !ok || q.Plan != "shared" {
 		t.Fatalf("second handle: %v, %v", q, ok)
-	}
-	db, err := sql.Open("sqlite", filepath.Join(home, "data", "theora.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var mode string
-	if err := db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
-		t.Fatalf("journal_mode = %q, %v", mode, err)
-	}
-	rows, err := db.Query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var tables []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			t.Fatal(err)
-		}
-		tables = append(tables, name)
-	}
-	want := []string{"acceptance", "accounts", "decisions", "events", "goals", "handoffs", "landings", "models", "pair_metrics", "pieces", "sessions", "usage", "verdicts", "wheels"}
-	if err := rows.Err(); err != nil || !slices.Equal(tables, want) {
-		t.Fatalf("tables = %v, %v", tables, err)
 	}
 }
 

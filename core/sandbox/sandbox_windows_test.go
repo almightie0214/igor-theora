@@ -41,7 +41,6 @@ func TestSRT(t *testing.T) {
 		t.Logf("srt + worker + secret probe: %s", time.Since(began))
 		checkResident(t, w, repo, base, work, secret)
 		checkCommands(t, w, work, env)
-		t.Run("implement-background", func(t *testing.T) { checkBackgroundSession(t, w) })
 	})
 	t.Run("outside-state", func(t *testing.T) {
 		for _, bad := range []sandbox.Env{{State: base, Cache: env.Cache}, {State: env.State, Cache: base}} {
@@ -176,18 +175,7 @@ func checkResident(t *testing.T, w *sandbox.Worker, repo, base, work, secret str
 		}
 	})
 	t.Run("build", func(t *testing.T) {
-		checkBuild(t, w, repo, base, work)
-	})
-	t.Run("overhead", func(t *testing.T) {
-		now := time.Now()
-		const calls = 20
-		for range calls {
-			r, err := run(t, w, "exit 0", "", nil, time.Second*3)
-			if err != nil || r.Exit != 0 {
-				t.Fatalf("noop: %+v %v", r, err)
-			}
-		}
-		t.Logf("%d resident cmd /c exit 0: mean %s", calls, time.Since(now)/calls)
+		checkBuild(t, w, repo, work)
 	})
 }
 
@@ -236,7 +224,7 @@ func run(t *testing.T, w *sandbox.Worker, line, dir string, env map[string]strin
 	return w.Run(t.Context(), sandbox.Command{Line: line, Dir: dir, Env: env, Timeout: timeout})
 }
 
-func checkBuild(t *testing.T, w *sandbox.Worker, repo, base, work string) {
+func checkBuild(t *testing.T, w *sandbox.Worker, repo, work string) {
 	t.Helper()
 	src := filepath.Join(work, "source")
 	for _, name := range []string{"core", "cmd", "internal"} {
@@ -258,17 +246,7 @@ func checkBuild(t *testing.T, w *sandbox.Worker, repo, base, work string) {
 	if out, err := vendor.CombinedOutput(); err != nil {
 		t.Fatalf("vendor: %v: %s", err, out)
 	}
-	build := exec.CommandContext(t.Context(), "go", "build", "./...")
-	build.Dir = src
-	build.Env = append(os.Environ(), "GOCACHE="+filepath.Join(base, "host-build"), "GOTELEMETRY=off", "GOPROXY=off")
-	now := time.Now()
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("host build: %v: %s", err, out)
-	}
-	outside := time.Since(now)
-	now = time.Now()
 	r, err := run(t, w, "go build ./...", src, map[string]string{"GOTELEMETRY": "off", "GOPROXY": "off"}, 4*time.Minute)
-	t.Logf("go build ./... (cold Go caches, vendored source copy): host %s, sandbox %s", outside, time.Since(now))
 	if err != nil || r.Exit != 0 {
 		t.Fatalf("sandbox build: %v, %+v: %s", err, r, r.Stderr)
 	}

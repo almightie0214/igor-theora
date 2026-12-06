@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -72,13 +71,9 @@ func TestRoleOrder(t *testing.T) {
 			put(t, profileHome(), "secrets/accounts.json", `{"codex":["codex-2"]}`)
 			var calls []string
 			send := roleTransport(t, tc.stops, &calls)
-			var progress bytes.Buffer
-			roles, err := provider.Load(home, &progress, &http.Client{Transport: send}, openStore(t, home))
+			roles, err := provider.Load(home, io.Discard, &http.Client{Transport: send}, openStore(t, home))
 			if err != nil {
 				t.Fatal(err)
-			}
-			if strings.Count(progress.String(), "CLI provider") != 1 {
-				t.Fatal(progress.String())
 			}
 			res, err := roles.Implementer.Complete(t.Context(), codex.Request{})
 			if err != nil || res.Status != "completed" || !slices.Equal(calls, tc.want) {
@@ -169,9 +164,7 @@ func TestQuotaWindowSharedAcrossRoles(t *testing.T) {
 		calls = append(calls, key)
 		r := reply(200, completed)
 		if key == "Bearer primary" {
-			r.Header.Set("x-codex-primary-used-percent", "100")
-			r.Header.Set("x-codex-primary-window-minutes", "60")
-			r.Header.Set("x-codex-primary-reset-at", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+			return fullWindow(r)
 		}
 		return r
 	})

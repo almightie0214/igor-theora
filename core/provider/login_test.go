@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -88,25 +87,22 @@ func TestAPIProviders(t *testing.T) {
 }
 
 func TestLoginAddsDistinctAccounts(t *testing.T) {
-	dir := testdir.Home(t)
-	put(t, dir, "coral-auth-3.used", "")
+	home := testdir.Home(t)
+	dir := filepath.Join(profileHome(), "secrets")
 	for _, key := range []string{"first", "second", "first"} {
 		if err := provider.Login(t.Context(), dir, "coral", strings.NewReader(key+"\n"), io.Discard); err != nil {
 			t.Fatal(err)
 		}
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "accounts.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var order map[string][]string
-	if err := json.Unmarshal(raw, &order); err != nil || !slices.Equal(order["coral"], []string{"coral-4", "coral-5"}) {
-		t.Fatalf("order=%v err=%v", order, err)
-	}
-	for i, key := range []string{"first", "second"} {
-		auth, err := codex.LoadAuth(filepath.Join(dir, fmt.Sprintf("coral-auth-%d.json", i+4)))
-		if err != nil || auth.APIKey != key {
-			t.Fatalf("account %d mismatch: %v", i+4, err)
-		}
+	const target = `[{"provider":"coral","model":"test-model","effort":"high"}]`
+	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"implementer":%s,"reviewer":%s}}`, target, target))
+	var calls []string
+	role := loadImplementer(t, home, openStore(t, home), func(r *http.Request) *http.Response {
+		calls = append(calls, r.Header.Get("Authorization"))
+		return reply(http.StatusUnauthorized, "denied")
+	})
+	_, err := role.Complete(t.Context(), codex.Request{})
+	if err == nil || !slices.Equal(calls, []string{"Bearer first", "Bearer second"}) {
+		t.Fatalf("account attempts %v, err %v", calls, err)
 	}
 }

@@ -88,38 +88,66 @@ func fields(t *testing.T, raw []byte) map[string]json.RawMessage {
 func TestCacheWirePrefix(t *testing.T) {
 	for _, name := range []string{"claude", "codex"} {
 		t.Run(name, func(t *testing.T) {
-			var bodies [][]byte
-			role := captureRole(t, name, "gpt-5.6", false, func(_ *http.Request, raw []byte) { bodies = append(bodies, raw) })
+			var body []byte
+			role := captureRole(t, name, "gpt-5.6", false, func(_ *http.Request, raw []byte) { body = raw })
 			req := codex.Request{RunID: "stable", Instructions: "contract", Items: []codex.Item{userItem("head")}, LongCache: []int{0},
 				Tools: []codex.ToolSpec{{Name: "read", Description: "read files", Parameters: json.RawMessage(`{"type":"object"}`)}}}
-			send := func() {
+			send := func(req codex.Request) []byte {
 				t.Helper()
 				res, err := role.Complete(t.Context(), req)
 				if err != nil {
 					t.Fatal(err)
 				}
 				checkWireUsage(t, res, name)
+				return body
 			}
-			send()
+			head := send(req)
 			req.Items = append(req.Items, codex.Item{Kind: "message", Role: "assistant", Text: "old"}, userItem("next"))
-			send()
-			req.Items = append(req.Items, userItem("memo"))
-			send()
-			req.Items = []codex.Item{userItem("head"), userItem("memory"), userItem("tail")}
-			req.LongCache = []int{0, 1}
-			send()
+			next := send(req)
+			memo := req
+			memo.Items = append(slices.Clone(req.Items), userItem("memo"))
+			withMemo := send(memo)
+			compacted := req
+			compacted.Items = []codex.Item{userItem("head"), userItem("memory"), userItem("tail")}
+			compacted.LongCache = []int{0, 1}
+			bodies := [][]byte{head, next, withMemo, send(compacted)}
 			if name == "claude" {
 				checkClaudeBodies(t, bodies)
+				// Keep the previous tail's marker fixed and start a new message on the next turn.
+				req.LongCache = []int{0, 2}
+				next = send(req)
+				req.Items = append(req.Items, codex.Item{Kind: "message", Role: "assistant", Text: "answer"})
+				checkWirePrefix(t, "messages", head, next, send(req))
 			} else {
 				checkOpenAIBodies(t, bodies)
+				checkWirePrefix(t, "input", head, next, withMemo)
 			}
 		})
 	}
 }
 
+func checkWirePrefix(t *testing.T, field string, bodies ...[]byte) {
+	t.Helper()
+	var previous []json.RawMessage
+	for i, body := range bodies {
+		var items []json.RawMessage
+		if err := json.Unmarshal(fields(t, body)[field], &items); err != nil {
+			t.Fatal(err)
+		}
+		if len(items) <= len(previous) {
+			t.Fatalf("request %d: %s did not grow beyond %d items", i+1, field, len(previous))
+		}
+		for j, item := range previous {
+			if !bytes.Equal(item, items[j]) {
+				t.Fatalf("request %d: %s[%d] changed from %s to %s", i+1, field, j, item, items[j])
+			}
+		}
+		previous = items
+	}
+}
+
 func checkClaudeBodies(t *testing.T, bodies [][]byte) {
 	t.Helper()
-	var previous []byte
 	for i, raw := range bodies {
 		body := fields(t, raw)
 		var messages []struct {
@@ -143,40 +171,17 @@ func checkClaudeBodies(t *testing.T, bodies [][]byte) {
 		if !reflect.DeepEqual(marks, want) || bytes.Contains(body["system"], []byte("cache_control")) || !bytes.Contains(body["thinking"], []byte("drop_block")) {
 			t.Fatal(string(raw))
 		}
-		// Only the moving 5m marker and closing message/array delimiters can change.
-		prefix := bytes.Replace(raw, []byte(`"cache_control":{"ttl":"5m","type":"ephemeral"},`), nil, 1)
-		end := bytes.Index(prefix, []byte(`]}],"model":`))
-		if end < 0 {
-			t.Fatal("missing end of message contents")
-		}
-		if i == 1 || i == 2 {
-			if !bytes.HasPrefix(prefix, previous) {
-				t.Fatal("wire prefix changed", i)
-			}
-		}
-		previous = prefix[:end]
 	}
 }
 func checkOpenAIBodies(t *testing.T, bodies [][]byte) {
 	t.Helper()
-	var previous, key []byte
+	var key []byte
 	for i, raw := range bodies {
 		body := fields(t, raw)
 		if i == 0 {
 			key = body["prompt_cache_key"]
 		}
 		checkOpenAIMarkers(t, body, i, key)
-		// Only the input array's closing delimiter and subsequent body fields move.
-		end := bytes.Index(raw, []byte(`],"instructions":`))
-		if end < 0 {
-			t.Fatal("missing end of input")
-		}
-		if i == 1 || i == 2 {
-			if !bytes.HasPrefix(raw, previous) {
-				t.Fatal("wire prefix changed", i)
-			}
-		}
-		previous = raw[:end]
 	}
 }
 

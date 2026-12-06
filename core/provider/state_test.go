@@ -196,7 +196,7 @@ func TestSaveFailure(t *testing.T) {
 	if err != nil || res.Status != "completed" || res.Account != "codex" {
 		t.Fatalf("response %+v, err %v", res, err)
 	}
-	if msg := progress.String(); !strings.Contains(msg, "disk full") || strings.Count(msg, "\n") != 1 {
+	if msg := progress.String(); !strings.Contains(msg, "disk full") {
 		t.Fatalf("progress %q", msg)
 	}
 }

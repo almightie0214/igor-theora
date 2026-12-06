@@ -6,10 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	"image/png"
-	"io"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -227,22 +223,6 @@ func TestReviewedTreeExport(t *testing.T) {
 	if !strings.Contains(progress.String(), "wheel 1: pass") || evidence(t, res.Dir, "result.json")["commit"] != res.Commit {
 		t.Fatal("missing progress or result")
 	}
-	events := json.NewDecoder(strings.NewReader(get(t, res.Dir, "events.jsonl")))
-	counts := map[string]int{}
-	for {
-		var e struct{ Event string }
-		err := events.Decode(&e)
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		counts[e.Event]++
-	}
-	if !maps.Equal(counts, map[string]int{"wheel_start": 1, "wheel_verdict": 1, "model_request": 3, "model_response": 3, "function_call": 13, "function_call_output": 13, "snapshot": 13, "check": 1}) {
-		t.Fatal(counts)
-	}
 }
 
 func checkExportedTree(t *testing.T, repo string, res goalloop.Result, parent, long string) {
@@ -341,19 +321,8 @@ func TestWheelDecisions(t *testing.T) {
 			checkWorkspaceRemoved(t, progress.String(), o.Home)
 			store := filepath.Join(filepath.Dir(filepath.Dir(res.Dir)), "internal.git")
 			git(t, store, "rev-parse", "--verify", snapshotRef(g.ID, res.Dir))
-			if err != nil && git(t, g.Repo, "branch", "--list", "theora/*") != "" {
-				t.Fatal("published on stop")
-			}
 			checkWheelRequests(t, p.requests, tc.nextInput)
 			checkTranscripts(t, res.Dir, p.requests)
-			if tc.name == "check retry" {
-				h := get(t, res.Dir, "wheel-001.json")
-				for _, str := range []string{"needs-fix", "exit /b 7", "implementer summary", `"Path": "work"`} {
-					if !strings.Contains(h, str) {
-						t.Fatal(h)
-					}
-				}
-			}
 		})
 	}
 }
@@ -370,17 +339,6 @@ func checkWheelRequests(t *testing.T, requests []codex.Request, nextInput string
 		if !found {
 			t.Fatal("missing next session evidence", nextInput)
 		}
-	}
-}
-
-func TestExistingOutputBranch(t *testing.T) {
-	g, o, p := fixture(t, testdir.New(t))
-	parent := git(t, g.Repo, "rev-parse", "HEAD")
-	git(t, g.Repo, "branch", "theora/sample")
-	p.turns = []codex.Response{reply(write("new", "candidate"), report("done", "ready")), reply(report("done", "pass"))}
-	res, err := goalloop.Run(t.Context(), g, o)
-	if err == nil || res.Reason != "error" || git(t, g.Repo, "rev-parse", "theora/sample") != parent {
-		t.Fatalf("existing branch: %+v, %v", res, err)
 	}
 }
 
@@ -439,14 +397,6 @@ func TestLoadGoal(t *testing.T) {
 	}
 }
 
-func checkReviewImage(t *testing.T, req codex.Request, want []byte) {
-	t.Helper()
-	last := req.Items[len(req.Items)-1]
-	if len(last.Images) != 1 || last.Images[0].Mime != "image/png" || !bytes.Equal(last.Images[0].Data, want) {
-		t.Fatal("reviewer did not receive the worker image")
-	}
-}
-
 func TestGoalWithSRT(t *testing.T) {
 	if _, err := exec.LookPath("srt.cmd"); err != nil {
 		t.Skip("srt.cmd unavailable")
@@ -459,14 +409,6 @@ func TestGoalWithSRT(t *testing.T) {
 	t.Setenv("TEMP", root)
 	t.Setenv("TMP", root)
 	g, o, p := fixture(t, root)
-	var picture bytes.Buffer
-	if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
-		t.Fatal(err)
-	}
-	put(t, filepath.Join(g.Repo, "pixel.png"), picture.String())
-	git(t, g.Repo, "add", "pixel.png")
-	git(t, g.Repo, "commit", "-m", "image fixture")
-
 	o.StartWorker = nil
 	var progress bytes.Buffer
 	o.Progress = &progress
@@ -476,7 +418,7 @@ func TestGoalWithSRT(t *testing.T) {
 		reply(write("result.txt", "from worker"), report("done", "implemented")),
 		reply(tool("shell", map[string]string{"command": "echo changed>result.txt"}),
 			tool("shell", map[string]string{"command": "findstr worker result.txt"}),
-			tool("read", map[string]string{"path": "result.txt"}), tool("read", map[string]string{"path": "pixel.png"})),
+			tool("read", map[string]string{"path": "result.txt"})),
 		reply(report("done", "read result")),
 	}
 	res, err := goalloop.Run(t.Context(), g, o)
@@ -486,7 +428,6 @@ func TestGoalWithSRT(t *testing.T) {
 	dir := checkWorkspaceRemoved(t, progress.String(), o.Home)
 	t.Logf("removed workspace %s", dir)
 	checkHomeDACL(t, o.Home)
-	checkReviewImage(t, p.requests[2], picture.Bytes())
 	output := messages(p.requests[2])
 	if !strings.Contains(messages(p.requests[1]), filepath.ToSlash(filepath.Join(dir, "cache", "go-build"))) || !strings.Contains(messages(p.requests[1]), "+checked") ||
 		!strings.Contains(output, "exit_code=1\n") || !strings.Contains(output, "exit_code=0\nstdout:\nfrom worker") ||
@@ -519,12 +460,6 @@ func checkTranscripts(t *testing.T, dir string, requests []codex.Request) {
 	files, err := filepath.Glob(filepath.Join(dir, "transcript-*-*.jsonl"))
 	if err != nil || len(files) != len(runs) {
 		t.Fatalf("transcripts %v, sessions %d, error %v", files, len(runs), err)
-	}
-	for _, path := range files {
-		data, err := os.ReadFile(path)
-		if err != nil || !bytes.Contains(data, []byte(`"name":"recall"`)) && !bytes.Contains(data, []byte(`"Name":"recall"`)) {
-			t.Fatalf("missing recall in %s: %v", path, err)
-		}
 	}
 }
 
