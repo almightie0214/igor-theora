@@ -60,6 +60,16 @@ func (s *conversation) startMemo(ctx context.Context, cut int) *memoJob {
 	return job
 }
 
+func (s *conversation) archiveReadyMemo() {
+	if job := s.pending; job != nil {
+		select {
+		case <-job.ready:
+			s.archiveJob(job)
+		default:
+		}
+	}
+}
+
 func (s *conversation) collectPending() segment {
 	job := s.pending
 	if job == nil {

@@ -96,7 +96,7 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 		result.Reason, result.Report, err = Failed, nil, blocked
 	}
 	result.Destination = s.lastReply
-	result.Usage = s.usage
+	result.Usage = s.usage.Usage
 	if err = errors.Join(err, s.finishBackground(), s.log.err, s.log.file.Close()); err != nil && result.Reason != Canceled {
 		result.Reason = Failed
 	}
@@ -270,7 +270,14 @@ func (s *conversation) refresh(ctx context.Context, resp codex.Response) bool {
 
 func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (*Report, Reason, error) {
 	s.idle++
-	for _, call := range resp.Items {
+	lastCall := -1
+	for i, item := range slices.Backward(resp.Items) {
+		if item.Kind == "function_call" {
+			lastCall = i
+			break
+		}
+	}
+	for i, call := range resp.Items {
 		if call.Kind != "function_call" {
 			continue
 		}
@@ -279,7 +286,7 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (
 		if ctx.Err() != nil {
 			return nil, Canceled, ctx.Err()
 		}
-		report, reason, err := s.finishCall(ctx, call, resp.Status == "incomplete")
+		report, reason, err := s.finishCall(ctx, call, resp.Status == "incomplete", i == lastCall)
 		if err != nil {
 			return nil, Failed, err
 		}
@@ -329,24 +336,20 @@ func (s *conversation) observe(resp codex.Response, err error, memo bool) {
 		s.lastReply = destination(resp)
 	}
 	s.record(Event{Response: &resp, Err: err, Memo: memo})
-	for _, tried := range resp.Tried {
-		addUsage(&s.usage, tried.Usage, !s.used)
-		s.used = true
-	}
-	// Some providers return only Tried when every attempt failed.
-	if len(resp.Tried) == 0 || err == nil || resp.Status != "" || resp.Usage != (codex.Usage{}) {
-		addUsage(&s.usage, resp.Usage, !s.used)
-		s.used = true
-	}
+	s.usage.observe(resp, err != nil)
 }
 
-func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomplete bool) (*Report, Reason, error) {
+func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomplete, last bool) (*Report, Reason, error) {
 	var report *Report
 	var reason Reason
 	var err error
 	text := "error: model output was truncated; retry the tool call"
 	if !incomplete {
 		text, report, reason, err = s.execute(ctx, call)
+	}
+	var line string
+	if last {
+		line = s.usageLine()
 	}
 	if s.work != nil {
 		s.work.Item = len(s.log.ends)
@@ -358,7 +361,7 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomple
 		return nil, Canceled, nil
 	}
 	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: text}
-	row := entry[any]{Source: "tool_output", Item: out, Work: s.work}
+	row := entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line}
 	if s.toolImage != nil {
 		row.Image = s.toolImage
 		s.images = append(s.images, *s.toolImage)
@@ -368,7 +371,7 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomple
 	if s.log.err != nil {
 		return nil, Failed, s.log.err
 	}
-	s.tail = append(s.tail, out)
+	s.tail = append(s.tail, withUsage(out, line))
 	s.ids = append(s.ids, id)
 	s.record(Event{Item: &out, Work: s.work})
 	s.work = nil
@@ -392,23 +395,4 @@ func (s *conversation) record(event Event) {
 	if s.Record != nil {
 		s.Record(event)
 	}
-}
-
-func addUsage(total *codex.Usage, u codex.Usage, first bool) {
-	if first {
-		*total = u
-		return
-	}
-	total.Input += u.Input
-	total.Output += u.Output
-	total.CachedInput += u.CachedInput
-	total.CacheWrite += u.CacheWrite
-	total.Known.CacheWrite = total.Known.CacheWrite && u.Known.CacheWrite
-	total.CacheWrite5m += u.CacheWrite5m
-	total.CacheWrite1h += u.CacheWrite1h
-	total.Known.Input = total.Known.Input && u.Known.Input
-	total.Known.Output = total.Known.Output && u.Known.Output
-	total.Known.CachedInput = total.Known.CachedInput && u.Known.CachedInput
-	total.Known.CacheWrite5m = total.Known.CacheWrite5m && u.Known.CacheWrite5m
-	total.Known.CacheWrite1h = total.Known.CacheWrite1h && u.Known.CacheWrite1h
 }

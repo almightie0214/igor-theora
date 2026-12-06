@@ -249,7 +249,8 @@ func (r *run) reviewPiece(ctx context.Context, p *piece, focus, patch string) (r
 		return res, err
 	}
 	defer func() { err = errors.Join(err, w.Close()) }()
-	s := session.Session{Role: "reviewer", Provider: r.opts.Reviewer, Contract: "읽기 전용으로 조각 결과와 지정된 검토 사항을 확인한다. report에 통과면 done, 미달이면 blocked와 그 근거를 적는다.",
+	s := session.Session{Role: "reviewer", Provider: r.opts.Reviewer, Contract: "읽기 전용으로 조각 결과와 지정된 검토 사항을 확인한다. report에 통과면 done, 미달이면 blocked와 그 근거를 적는다.\n" +
+		"하네스는 턴마다 마지막 도구 출력 끝에 사용량 줄(`usage:` 입력 토큰/창 크기, 압축 한도 대비 %, 세션 누적 토큰과 캐시 비중, 경과 시간)을 붙인다.",
 		AgentsMD: r.agents, ClaudeMD: r.claude, Brief: r.goal.brief() + "\n\n" + p.Description + "\n" + focus + "\n\n# Diff\n" + patch, Tools: session.Tools{Executor: w}}
 	return r.readSession(ctx, p.ID, s)
 }

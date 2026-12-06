@@ -8,6 +8,7 @@ import (
 	"maps"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -105,6 +106,17 @@ func outputs(req codex.Request) map[string]string {
 	return byID
 }
 
+var usageSuffix = regexp.MustCompile(`\nusage: input=\d+/\d+ compact=\d+% session=\d+ cached=\d+% elapsed=\S+$`)
+
+func toolBody(t *testing.T, out string) string {
+	t.Helper()
+	pos := usageSuffix.FindStringIndex(out)
+	if pos == nil {
+		t.Fatalf("missing usage line in %q", out)
+	}
+	return out[:pos[0]]
+}
+
 func implementerSession(t *testing.T, p session.Provider, w session.Executor) session.Session {
 	t.Helper()
 	return session.Session{Role: "implementer", Contract: "contract", Provider: p, Tools: session.Tools{Executor: w}, Transcript: filepath.Join(testdir.New(t), "transcript.jsonl")}
@@ -112,12 +124,12 @@ func implementerSession(t *testing.T, p session.Provider, w session.Executor) se
 
 func TestSession(t *testing.T) {
 	reasoning := codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","id":"r"}`)}
-	first := reply(reasoning, call("1", "shell", `{"command":"go test","dir":"src","env":{"LANG":"ko"},"timeout_seconds":7}`),
+	first := reply(call("1", "shell", `{"command":"go test","dir":"src","env":{"LANG":"ko"},"timeout_seconds":7}`),
 		call("2", "read", `{"path":"a"}`), call("3", "write", `{"path":"b","content":"원문\n"}`),
-		call("4", "edit", `{"path":"b","old":"원문","new":""}`))
+		call("4", "edit", `{"path":"b","old":"원문","new":""}`), reasoning)
 	second := reply(report("done"), call("late", "write", `{"path":"b","content":"too late"}`))
 	first.Tried = []codex.Tried{{Usage: codex.Usage{Input: 4, Known: codex.UsageKnown{Input: true}}}}
-	first.Usage = codex.Usage{Input: 7, Output: 3, CachedInput: 2, Known: codex.UsageKnown{Input: true, Output: true}}
+	first.Usage = codex.Usage{Input: 79, Output: 3, CachedInput: 22, Known: codex.UsageKnown{Input: true, Output: true}}
 	second.Usage = codex.Usage{Input: 9, Output: 1, CacheWrite5m: 2, CacheWrite1h: 3, Known: codex.UsageKnown{Input: true}}
 	p := &provider{replies: []codex.Response{first, second}}
 	w := &worker{shellResult: sandbox.Result{Stdout: []byte("out"), Stderr: []byte("err"), Exit: 9}}
@@ -132,12 +144,16 @@ func TestSession(t *testing.T) {
 				requests = append(requests, *e.Request)
 			case e.Response != nil:
 				responses = append(responses, *e.Response)
-			case e.Item == nil:
+			case e.Item != nil:
+				if strings.Contains(e.Item.Output, "usage:") {
+					t.Fatalf("recorded output %q", e.Item.Output)
+				}
+			default:
 				t.Fatal("empty record")
 			}
 		},
 		AfterTool: func(c, out codex.Item) error {
-			if c.CallID != out.CallID || out.Output == "" {
+			if c.CallID != out.CallID || out.Output == "" || strings.Contains(out.Output, "usage:") {
 				t.Fatalf("callback pair %+v %+v", c, out)
 			}
 			after[c.CallID]++
@@ -148,7 +164,7 @@ func TestSession(t *testing.T) {
 	if err != nil || result.Reason != session.Reported || result.Report == nil || *result.Report != (session.Report{Status: "done", Summary: "해석"}) {
 		t.Fatalf("result %+v, report %v, err %v", result, result.Report, err)
 	}
-	wantUsage := codex.Usage{Input: 20, Output: 4, CachedInput: 2, CacheWrite5m: 2, CacheWrite1h: 3, Known: codex.UsageKnown{Input: true}}
+	wantUsage := codex.Usage{Input: 92, Output: 4, CachedInput: 22, CacheWrite5m: 2, CacheWrite1h: 3, Known: codex.UsageKnown{Input: true}}
 	if result.Usage != wantUsage {
 		t.Fatalf("usage %+v, want %+v", result.Usage, wantUsage)
 	}
@@ -192,7 +208,12 @@ func checkToolExchange(t *testing.T, req codex.Request, first codex.Response, w 
 		t.Fatal("assistant items lost between turns")
 	}
 	wantOut := map[string]string{"1": "exit_code=9\nstdout:\nout\nstderr:\nerr", "2": "원문\n", "3": "ok", "4": "ok"}
-	if got := outputs(req); !maps.Equal(got, wantOut) {
+	got := outputs(req)
+	if !strings.HasPrefix(got["4"], "ok\nusage: input=79/1000 compact=9% session=86 cached=26% elapsed=") {
+		t.Fatalf("last tool output %q", got["4"])
+	}
+	got["4"] = toolBody(t, got["4"])
+	if !maps.Equal(got, wantOut) {
 		t.Fatalf("tool outputs %v", got)
 	}
 	wantCalls := []string{"shell go test", "read a", `write b "원문\n"`, `edit b "원문" ""`}
@@ -212,7 +233,7 @@ func TestTruncatedCallCanBeRetried(t *testing.T) {
 	if err != nil || result.Reason != session.Reported || !slices.Equal(w.calls, []string{`write a "x"`}) {
 		t.Fatalf("result %+v, err %v, worker %v", result, err, w.calls)
 	}
-	if out := outputs(p.requests[1])["first"]; !strings.Contains(out, "truncated") {
+	if out := outputs(p.requests[1])["first"]; !strings.Contains(toolBody(t, out), "truncated") || !strings.Contains(out, "session=0 cached=0%") {
 		t.Fatalf("missing retry diagnostic: %q", out)
 	}
 }
@@ -276,6 +297,12 @@ func TestNoProgressCountsConsecutiveReplies(t *testing.T) {
 	result, err := session.Run(t.Context(), implementerSession(t, p, &worker{}))
 	if err != nil || result.Reason != session.NoProgress || result.Report != nil || len(p.requests) != 6 {
 		t.Fatalf("result %+v, requests %d, err %v", result, len(p.requests), err)
+	}
+	for _, turn := range []int{0, 1, 3, 4} {
+		prev, next := p.requests[turn], p.requests[turn+1]
+		if got := next.Items[len(prev.Items):]; len(got) != 2 || !reflect.DeepEqual(got[0], msg.Items[0]) || got[1].Kind != "message" || strings.Contains(got[1].Text, "usage:") {
+			t.Fatalf("items after a turn without calls: %+v", got)
+		}
 	}
 }
 
@@ -422,7 +449,7 @@ func TestBackgroundSession(t *testing.T) {
 		t.Fatalf("%+v %v %v", r, w.calls, err)
 	}
 	out := outputs(p.requests[3])
-	if out["a"] != "id=42" || !strings.Contains(out["b"], "listening") || out["c"] != "ok" {
+	if toolBody(t, out["a"]) != "id=42" || !strings.Contains(out["b"], "listening") || toolBody(t, out["c"]) != "ok" {
 		t.Fatal(out)
 	}
 }

@@ -20,6 +20,7 @@ type transcript struct {
 type entry[T any] struct {
 	ID      int         `json:"id"`
 	Source  string      `json:"source"`
+	Usage   string      `json:"usage,omitempty"`
 	Item    T           `json:"item,omitempty"`
 	Image   *codex.Item `json:"image,omitempty"`
 	Segment *segment    `json:"segment,omitempty"`

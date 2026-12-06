@@ -181,7 +181,7 @@ func TestHarnessCall(t *testing.T) {
 				}
 			}}
 		res, err := session.Run(t.Context(), s)
-		if !errors.Is(err, finalErr) || len(p.requests) != 2 || outputs(p.requests[1])["query"] != "error: decision required" {
+		if !errors.Is(err, finalErr) || len(p.requests) != 2 || toolBody(t, outputs(p.requests[1])["query"]) != "error: decision required" {
 			t.Fatalf("result %v, err %v, requests %v", res, err, p.requests)
 		}
 		if len(recorded) != 2 || recorded[1].CallID != "end" || recorded[1].Output != "recorded decision" {
