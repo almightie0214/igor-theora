@@ -21,14 +21,16 @@ import (
 )
 
 type consoleAPI struct {
-	db         *store.Store
-	addr, home string
-	mu         sync.Mutex
-	changed    chan struct{}
-	waitErr    error
+	db              *store.Store
+	addr, home      string
+	mu              sync.Mutex
+	changed         chan struct{}
+	waitErr         error
+	client          *http.Client
+	lastPushFailure *pushFailure
 }
 
-func console(ctx context.Context, home string, args []string, stderr io.Writer) error {
+func console(ctx context.Context, home string, args []string, client *http.Client, stderr io.Writer) error {
 	flags := flag.NewFlagSet("console", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	addr := flags.String("addr", "127.0.0.1:7317", "루프백 IP와 포트")
@@ -52,11 +54,19 @@ func console(ctx context.Context, home string, args []string, stderr io.Writer) 
 	defer release()
 	defer listener.Close()
 	actual := listener.Addr().String()
-	api := &consoleAPI{db: db, home: home, addr: actual, changed: make(chan struct{})}
+	cursor, err := db.LastDecisionID()
+	if err != nil {
+		return err
+	}
+	pushClient := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if client != nil {
+		pushClient.Transport = client.Transport
+	}
+	api := &consoleAPI{db: db, home: home, addr: actual, changed: make(chan struct{}), client: &pushClient}
 	ctx, cancel := context.WithCancel(ctx)
 	server := http.Server{Handler: api.routes(), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	var wg sync.WaitGroup
-	wg.Go(func() { api.watch(ctx) })
+	wg.Go(func() { api.watch(ctx, cursor) })
 	wg.Go(func() { <-ctx.Done(); server.Close() })
 	fmt.Fprintf(stderr, "console: http://%s/\n", actual)
 	err = server.Serve(listener)
@@ -134,7 +144,9 @@ func publishAddress(f *os.File, addr string) error {
 	return f.Truncate(int64(1 + len(data)))
 }
 
-func (a *consoleAPI) watch(ctx context.Context) {
+func (a *consoleAPI) watch(ctx context.Context, cursor int64) {
+	var sends sync.WaitGroup
+	defer sends.Wait()
 	for ctx.Err() == nil {
 		err := a.db.WaitChange(ctx)
 		a.mu.Lock()
@@ -145,6 +157,7 @@ func (a *consoleAPI) watch(ctx context.Context) {
 		if err != nil {
 			return
 		}
+		cursor = a.dispatchPush(ctx, cursor, &sends)
 	}
 }
 func (a *consoleAPI) subscription() (<-chan struct{}, error) {

@@ -29,6 +29,11 @@ func WriteFile(path string, data []byte, mode os.FileMode) error {
 	return writeFile(path, data, mode, Rename)
 }
 
+// WriteNewFile publishes complete contents only if path does not already exist.
+func WriteNewFile(path string, data []byte, mode os.FileMode) error {
+	return writeFile(path, data, mode, os.Link)
+}
+
 func writeFile(path string, data []byte, mode os.FileMode, publish func(string, string) error) (err error) {
 	f, err := os.CreateTemp(filepath.Dir(path), ".fileio-*")
 	if err != nil {

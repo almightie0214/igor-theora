@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
@@ -58,10 +59,13 @@ func (a *consoleAPI) allowed(r *http.Request) bool {
 func (a *consoleAPI) routes() http.Handler {
 	mux := http.NewServeMux()
 	routes := map[string]endpoint{
-		"GET /api/health":     a.health,
-		"GET /api/projects":   func(*http.Request) (any, error) { return a.db.Projects() },
-		"GET /api/tasks":      a.tasks,
-		"GET /api/tasks/{id}": a.detail,
+		"GET /api/health":                               a.health,
+		"GET /api/push/key":                             a.pushKey,
+		"POST /api/push/subscribe":                      a.subscribePush,
+		"POST /api/push/unsubscribe":                    a.unsubscribePush,
+		"GET /api/projects":                             func(*http.Request) (any, error) { return a.db.Projects() },
+		"GET /api/tasks":                                a.tasks,
+		"GET /api/tasks/{id}":                           a.detail,
 		"GET /api/tasks/{id}/sessions/{sid}/transcript": a.transcript,
 		"GET /api/tasks/{id}/diff":                      a.diff,
 		"GET /api/inbox":                                a.inbox,
@@ -80,6 +84,10 @@ func (a *consoleAPI) routes() http.Handler {
 			respond(w, nil, &apiError{403, "허용되지 않은 요청 출처"})
 			return
 		}
+		if r.Method == http.MethodGet && !strings.HasPrefix(r.URL.Path, "/api/") {
+			serveConsoleFile(w, r)
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
 }
@@ -89,6 +97,9 @@ func (a *consoleAPI) health(*http.Request) (any, error) {
 		err = first
 	}
 	data := map[string]any{"ok": err == nil}
+	a.mu.Lock()
+	data["last_push_failure"] = a.lastPushFailure
+	a.mu.Unlock()
 	if err != nil {
 		data["notification_error"] = err.Error()
 	}

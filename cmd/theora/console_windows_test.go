@@ -4,6 +4,9 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -29,7 +32,21 @@ func TestConsoleProcess(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() { io.Copy(io.Discard, os.Stdin); cancel() }()
-	if err := cli.Command(ctx, []string{"console", "--addr", "127.0.0.1:0"}, nil, io.Discard); err != nil {
+	var client *http.Client
+	if encoded := os.Getenv("THEORA_TEST_PUSH_CERT"); encoded != "" {
+		der, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roots := x509.NewCertPool()
+		roots.AddCert(cert)
+		client = &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}}
+	}
+	if err := cli.Command(ctx, []string{"console", "--addr", "127.0.0.1:0"}, client, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -120,7 +137,12 @@ func TestConsoleBoundaries(t *testing.T) {
 	if err := cli.Command(t.Context(), []string{"console", "--addr", "0.0.0.0:0"}, nil, io.Discard); err == nil {
 		t.Fatal("wildcard listener accepted")
 	}
-	c.check("GET", "/", "", "", nil, 404)
+	if body := c.check("GET", "/", "", "", nil, 503); body != "웹 빌드 없음: npm --prefix web run build\n" {
+		t.Fatal(body)
+	}
+	c.check("GET", "/task/t", "", "attacker.invalid", nil, 403)
+	c.check("GET", "/sw.js", "", "node.ts.net", map[string]string{"Tailscale-Funnel-Request": ""}, 403)
+	c.check("GET", "/api/missing", "", "", nil, 404)
 	c.check("GET", "/api/health", "", "attacker.invalid", nil, 403)
 	c.check("GET", "/api/health", "", "node.ts.net", map[string]string{"Tailscale-Funnel-Request": ""}, 403)
 	c.check("GET", "/api/health", "", "node.ts.net", nil, 200)

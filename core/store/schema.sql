@@ -172,4 +172,10 @@ CREATE TABLE IF NOT EXISTS models (
     PRIMARY KEY (provider, model)
 );
 
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    origin TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 COMMIT;

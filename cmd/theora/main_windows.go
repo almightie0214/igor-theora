@@ -50,7 +50,7 @@ func Command(ctx context.Context, args []string, client *http.Client, out io.Wri
 		return err
 	}
 	if args[0] == "console" {
-		return console(ctx, home, args[1:], os.Stderr)
+		return console(ctx, home, args[1:], client, os.Stderr)
 	}
 	open := store.OpenExisting
 	if args[0] == "task" || args[0] == "models" {
