@@ -102,6 +102,12 @@ func readConversations(db queryer, query, key string) ([]Conversation, error) {
 		return json.Unmarshal(model, &c.Model)
 	}, key)
 }
+
+// ConversationRepos lists every repository a conversation has opened, once each.
+func (s *Store) ConversationRepos() ([]string, error) {
+	return readRows(s.db, "SELECT DISTINCT repo FROM conversations", func(r *sql.Rows, repo *string) error { return r.Scan(repo) })
+}
+
 func (s *Store) Conversations(project string) ([]Conversation, error) {
 	if project != "" {
 		project = fileio.NormalizedPath(project)

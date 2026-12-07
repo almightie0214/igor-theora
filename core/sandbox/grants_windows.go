@@ -59,9 +59,21 @@ func Forget(ctx context.Context, dirs ...string) error {
 	return forgetWhere(ctx, func(path string) bool { return slices.Contains(bases, path) })
 }
 
-// ForgetMissing removes kept write grants whose folder no longer exists.
-func ForgetMissing(ctx context.Context) error {
+// ForgetStale removes, in one srt-win status, the kept write grants of exactly dirs
+// and those whose folder no longer exists. Its cost follows the kept grants, not dirs.
+func ForgetStale(ctx context.Context, dirs ...string) error {
+	bases, err := roots(dirs)
+	if err != nil {
+		return err
+	}
+	set := make(map[string]bool, len(bases))
+	for _, base := range bases {
+		set[base] = true
+	}
 	return forgetWhere(ctx, func(path string) bool {
+		if set[path] {
+			return true
+		}
 		_, err := os.Lstat(path)
 		return errors.Is(err, fs.ErrNotExist)
 	})

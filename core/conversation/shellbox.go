@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -181,12 +180,6 @@ func Sweep(ctx context.Context, home string, db *store.Store) error {
 	for _, dir := range workers {
 		errs = append(errs, fileio.RemoveAll(dir))
 	}
-	conversations, err := db.Conversations("")
-	var repos []string
-	for _, c := range conversations {
-		if !slices.Contains(repos, c.Repo) {
-			repos = append(repos, c.Repo)
-		}
-	}
-	return errors.Join(append(errs, err, sandbox.Forget(ctx, repos...), sandbox.ForgetMissing(ctx))...)
+	repos, err := db.ConversationRepos()
+	return errors.Join(append(errs, err, sandbox.ForgetStale(ctx, repos...))...)
 }
