@@ -19,6 +19,7 @@ func snapshotRef(task, dir string) string {
 }
 
 func TestConcurrentTasks(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	var tasks [2]string
 	var results [2]taskloop.Result

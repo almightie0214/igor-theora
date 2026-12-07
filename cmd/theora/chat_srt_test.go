@@ -23,7 +23,7 @@ func TestSRTChat(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		// A real profile is private to its user; the test profile lies in an open folder.
 		// The sandbox refuses to start while it can read the profile's Theora folder.
-		dir := filepath.Join(os.Getenv("USERPROFILE"), ".theora")
+		dir := filepath.Join(setup.profile, ".theora")
 		user := os.Getenv("USERDOMAIN") + `\` + os.Getenv("USERNAME")
 		if out, err := exec.CommandContext(t.Context(), "icacls", dir, "/inheritance:r", "/grant:r", user+":(OI)(CI)F").CombinedOutput(); err != nil {
 			t.Fatal(string(out), err)
@@ -34,7 +34,7 @@ func TestSRTChat(t *testing.T) {
 	if err != nil || len(secret) < 16 {
 		t.Fatal(secret, err)
 	}
-	auth := filepath.Join(os.Getenv("USERPROFILE"), ".theora", "secrets", "codex-auth.json")
+	auth := filepath.Join(setup.profile, ".theora", "secrets", "codex-auth.json")
 	// The sandbox guards only Git paths that exist when it starts; the fixture repository has no hooks folder.
 	gitConfig, hooks := filepath.Join(repo, ".git", "config"), filepath.Join(repo, ".git", "hooks")
 	if err := os.Mkdir(hooks, 0700); err != nil {

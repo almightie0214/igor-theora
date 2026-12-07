@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -56,6 +55,7 @@ func (c *consoleTest) chatDelivery(id string, seq int, delivery string, status i
 // Words sent while the assistant works go before its next model call or after its turn,
 // as chosen; the choice can change or the word be withdrawn until it goes.
 func TestChatWordsWhileWorking(t *testing.T) {
+	t.Parallel()
 	c, repo, m, _ := chatServer(t)
 	writeFile(t, filepath.Join(repo, "note.txt"), "검색\n")
 	id := c.chatCreate(repo, "auto", "시작")
@@ -143,7 +143,7 @@ func (c *consoleTest) chatWithdrawRace(id string, m *chatModel, req *chatCall) *
 func (c *consoleTest) chatWordsWhilePreparing(repo string) {
 	t := c.t
 	t.Helper()
-	dir, err := config.SecretsDir()
+	dir, err := config.SecretsDir(c.profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,6 +165,7 @@ func (c *consoleTest) chatWordsWhilePreparing(repo string) {
 // words held for the turn's end until the person sends them, and leaves a background
 // command running for the next turn.
 func TestChatStop(t *testing.T) {
+	t.Parallel()
 	c, repo, m, _ := chatServer(t)
 	started := make(chan string, 2)
 	hold := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -237,8 +238,9 @@ func TestChatStop(t *testing.T) {
 
 // The model and the todo list a person changes mid-turn apply from the next model call.
 func TestChatChangesWhileWorking(t *testing.T) {
+	t.Parallel()
 	c, repo, m, _ := chatServer(t)
-	writeFile(t, filepath.Join(os.Getenv("USERPROFILE"), ".theora", "secrets", "coral-auth.json"), `{"provider":"coral","api_key":"fixture"}`)
+	writeFile(t, filepath.Join(c.profile, ".theora", "secrets", "coral-auth.json"), `{"provider":"coral","api_key":"fixture"}`)
 	writeFile(t, filepath.Join(repo, "note.txt"), "검색\n")
 	id := c.chatCreate(repo, "auto", "첫 턴")
 	path := "/api/conversations/" + id

@@ -20,14 +20,20 @@ func repoBase() (string, error) {
 	return root, nil
 }
 
+// Temp makes a test folder that outlives a single test, such as one TestMain fills.
+// The caller removes it.
+func Temp() (string, error) {
+	root, err := baseDir()
+	if err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(root, "test-")
+}
+
 // New is used by package tests two levels below the repository root.
 func New(t *testing.T) string {
 	t.Helper()
-	root, err := baseDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir, err := os.MkdirTemp(root, "test-")
+	dir, err := Temp()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,15 +45,11 @@ func New(t *testing.T) string {
 	return dir
 }
 
-// Home isolates both the application's home and the account profile.
-func Home(t *testing.T) string {
+// Home makes an empty application home and user profile for one test. The test hands
+// them to the code it runs; the process environment stays as it is, so tests can run in parallel.
+func Home(t *testing.T) (home, profile string) {
 	t.Helper()
-	home := New(t)
-	profile := New(t)
-	t.Setenv("USERPROFILE", profile)
-	t.Setenv("HOME", profile)
-	t.Setenv("THEORA_HOME", home)
-	return home
+	return New(t), New(t)
 }
 
 // Worker builds cmd/theora-worker to exe for package tests two levels below the repository root.

@@ -42,6 +42,7 @@ func gateResults(t *testing.T) []gate.Verdict {
 }
 
 func TestGateIsolationAndBaseDefinition(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	put(t, filepath.Join(g.Repo, ".gitignore"), ".env\n*.tmp\n")
 	put(t, filepath.Join(g.Repo, ".env"), shellLine("original bytes\r\n", "original bytes\n"))
@@ -75,6 +76,7 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 }
 
 func TestGateFailureKeysAndLogs(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	done := report("done", "ready")
 	p.turns = []codex.Response{reply(write("work", "one"), done), reply(write("work", "two"), done)}
@@ -107,6 +109,7 @@ func TestGateFailureKeysAndLogs(t *testing.T) {
 }
 
 func TestGatePrepareFailure(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	o.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
 	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["echo failed-install && git rev-parse --verify missing-ref"],"checks":[{"run":"echo unexpected-check"}]}`)
@@ -123,6 +126,7 @@ func TestGatePrepareFailure(t *testing.T) {
 }
 
 func TestGateStalledCommandShowsCause(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	o.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
 	var progress strings.Builder
@@ -147,6 +151,7 @@ func TestGateStalledCommandShowsCause(t *testing.T) {
 }
 
 func TestGeneratedGateDefinition(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		bad  []codex.Response
@@ -214,6 +219,7 @@ func checkGeneratedCommit(t *testing.T, repo, parent string, res taskloop.Result
 }
 
 func TestGateClassification(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	for _, name := range []string{"tools", "tools-alt", "test", "testdata", "tests", ".github/workflows", "web", "moved"} {
 		if err := os.MkdirAll(filepath.Join(g.Repo, name), 0700); err != nil {
@@ -265,6 +271,7 @@ func TestGateClassification(t *testing.T) {
 }
 
 func TestGatePairMetrics(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	put(t, filepath.Join(g.Repo, "example.go"), "    removed\nunchanged\n")
 	put(t, filepath.Join(g.Repo, "example_test.go"), "        old\n")

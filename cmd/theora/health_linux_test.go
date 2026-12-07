@@ -33,9 +33,10 @@ func blockStoreNotification(t *testing.T, home string) {
 
 // The notification object is a pipe in the home; a folder in its place breaks it.
 func TestConsoleHealthAfterNotificationFailure(t *testing.T) {
-	home := testdir.Home(t)
+	t.Parallel()
+	home, profile := testdir.Home(t)
 	blockStoreNotification(t, home)
-	c := startHomeConsole(t, home)
+	c := startHomeConsole(t, home, profile)
 	db := c.db
 	_, err := db.AddTask("repo", "main", nil)
 	if err != nil {

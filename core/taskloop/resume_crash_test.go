@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -55,6 +56,10 @@ func thinking(input int) codex.Response {
 
 func crashChild(t *testing.T, id string) {
 	home := os.Getenv("THEORA_HOME")
+	profile, err := config.Profile()
+	if err != nil {
+		t.Fatal(err)
+	}
 	db, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +112,7 @@ func crashChild(t *testing.T, id string) {
 		return reply(img, kept, partial), nil
 	}
 	o := options{t: t, Orchestrator: c, Implementer: i, Reviewer: i}
-	o.Options = taskloop.Options{Home: home, Store: db,
+	o.Options = taskloop.Options{Home: home, Profile: profile, Store: db,
 		StartWorker: func(_ context.Context, _ string, dir string, _ sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
 			return interruptedWriter{worker{dir: dir, cache: env.Cache}}, nil
 		}}
@@ -115,10 +120,10 @@ func crashChild(t *testing.T, id string) {
 	t.Fatalf("child returned %+v %v", res, err)
 }
 
-func startCrashChild(t *testing.T, id string) *exec.Cmd {
+func startCrashChild(t *testing.T, id string, o options) *exec.Cmd {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestResumeCrashedHarness$")
-	cmd.Env = append(os.Environ(), "THEORA_CRASH_TEST_TASK="+id)
+	cmd.Env = append(os.Environ(), "THEORA_CRASH_TEST_TASK="+id, "THEORA_HOME="+o.Home, "USERPROFILE="+o.Profile, "HOME="+o.Profile)
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -152,6 +157,7 @@ func startCrashChild(t *testing.T, id string) *exec.Cmd {
 }
 
 func TestResumeCrashedHarness(t *testing.T) {
+	t.Parallel()
 	if id := os.Getenv("THEORA_CRASH_TEST_TASK"); id != "" {
 		crashChild(t, id)
 		return
@@ -314,7 +320,7 @@ func checkTranscriptLines(t *testing.T, path string) {
 
 func killRunningHarness(t *testing.T, g taskloop.Task, o options) (dir, ref, start, workspace string) {
 	t.Helper()
-	cmd := startCrashChild(t, g.ID)
+	cmd := startCrashChild(t, g.ID, o)
 	db := taskDB(t)
 	if err := db.QueryRow(`select run_dir,snapshot_ref,start_snapshot,workspace from tasks join pieces on tasks.id=pieces.task_id where tasks.status='running' and pieces.status='running' and pieces.id='p1'`).Scan(&dir, &ref, &start, &workspace); err != nil {
 		t.Fatal(err)

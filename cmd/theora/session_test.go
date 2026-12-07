@@ -39,6 +39,7 @@ func consoleSession(t *testing.T) (*consoleTest, string, store.Checkpoint) {
 // D29: one session's head, raw entries, commands (with a shell output that overflowed to a file)
 // and context use; commands of two sessions keep the order of their events.
 func TestConsoleSessionReads(t *testing.T) {
+	t.Parallel()
 	c, id, cp := consoleSession(t)
 	second, err := c.db.StartSession(id, "", "implementer", c.home)
 	if err != nil {

@@ -68,7 +68,7 @@ func (a *consoleAPI) routes() http.Handler {
 		},
 		"GET /api/settings/roles":        a.roleSettings,
 		"PUT /api/settings/roles":        a.saveRoles,
-		"GET /api/accounts":              func(*http.Request) (any, error) { return consoleAccounts(a.home, a.db) },
+		"GET /api/accounts":              func(*http.Request) (any, error) { return consoleAccounts(a.home, a.profile, a.db) },
 		"POST /api/accounts/refresh":     a.refreshAccounts,
 		"DELETE /api/accounts/{account}": a.logout,
 		"GET /api/usage":                 a.usageReport,

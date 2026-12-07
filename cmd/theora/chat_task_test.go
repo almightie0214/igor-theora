@@ -56,13 +56,14 @@ func chatJudgeHead(t *testing.T, r *chatCall) {
 // the card with the spec and the committed contract. The Task carries the words it came
 // from, and its landing, stop and messages show in the conversation.
 func TestChatTaskRegistration(t *testing.T) {
+	t.Parallel()
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	t.Setenv("THEORA_TEST_TASK_LISTENER", listener.Addr().String())
 	c, repo, m, _ := chatServer(t)
+	writeFile(t, filepath.Join(c.home, "task-listener"), listener.Addr().String())
 	for _, args := range [][]string{{"rm", "-q", "CLAUDE.md"}, {"-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "-q", "-m", "no contract"}} {
 		cmd := exec.CommandContext(t.Context(), "git", args...)
 		cmd.Dir = repo

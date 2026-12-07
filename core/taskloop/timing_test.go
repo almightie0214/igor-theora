@@ -13,6 +13,7 @@ import (
 )
 
 func TestPreviousPassCheckTimes(t *testing.T) {
+	t.Parallel()
 	root := testdir.New(t)
 	g, o, impl := fixture(t, root)
 	g.Criteria[0].Verify = "auto"

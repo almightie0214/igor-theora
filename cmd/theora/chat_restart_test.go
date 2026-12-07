@@ -27,7 +27,7 @@ import (
 func chatConsole(t *testing.T, db *consoleTest, exe, model string) (c *consoleTest, stop, kill func()) {
 	t.Helper()
 	// Not t.Context: it ends before the cleanup that stops the console.
-	cmd := cliCommand(context.Background(), t, exe, "", []string{"THEORA_HOME=" + db.home, "THEORA_TEST_CLI_MODEL=" + model}, "console", "--addr", "127.0.0.1:0")
+	cmd := cliCommand(context.Background(), t, exe, "", append(placeEnv(db.home, db.profile), "THEORA_TEST_CLI_MODEL="+model), "console", "--addr", "127.0.0.1:0")
 	cmd.Stdin = nil
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -69,31 +69,23 @@ func chatConsole(t *testing.T, db *consoleTest, exe, model string) (c *consoleTe
 	}
 	go func() { io.Copy(&rest, r); close(copied) }()
 	base, _, _ := strings.Cut(login, "/login?token=")
-	return &consoleTest{t, db.db, base, db.home}, stop, kill
+	return &consoleTest{t, db.db, base, db.home, db.profile}, stop, kill
 }
 
-// chatConsoleCommand prepares a home for real consoles: a copy of this test binary beside the
-// worker the conversation server built, and a model address that reaches m.
+// chatConsoleCommand prepares real consoles: the installed copy of this test binary beside the
+// worker the conversation server uses, and a model address that reaches m.
 func chatConsoleCommand(t *testing.T, c *consoleTest, m *chatModel) (exe, model string) {
 	t.Helper()
 	proxy := httptest.NewServer(&httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.Out.URL.Scheme, r.Out.URL.Host = "http", "model.test" }, Transport: m.client.Transport, ErrorLog: log.New(io.Discard, "", 0)})
 	t.Cleanup(proxy.Close)
-	exe = filepath.Join(c.home, "console-test"+filepath.Ext(os.Args[0]))
-	data, err := os.ReadFile(os.Args[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, exe, string(data))
-	if err := os.Chmod(exe, 0700); err != nil {
-		t.Fatal(err)
-	}
-	return exe, proxy.URL
+	return installed(t, "console-test"), proxy.URL
 }
 
 // A console stopped while the assistant runs commands ends them. The next console takes
 // the conversation up again at the next word: every word and answer once, a word taken
 // but never written back for the assistant, and the old background command reported gone.
 func TestChatConsoleRestart(t *testing.T) {
+	t.Parallel()
 	setup, repo, m, shutdown := chatServer(t)
 	shutdown()
 	exe, model := chatConsoleCommand(t, setup, m)
@@ -114,7 +106,7 @@ func TestChatConsoleRestart(t *testing.T) {
 	}
 
 	// Unlike a Task session, a resumed conversation takes the MCP tools mcp.json names now.
-	secrets, err := config.SecretsDir()
+	secrets, err := config.SecretsDir(setup.profile)
 	if err != nil {
 		t.Fatal(err)
 	}

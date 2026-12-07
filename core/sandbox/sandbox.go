@@ -26,7 +26,11 @@ type Policy struct {
 	Private                                   []string // Required protected paths verified at startup.
 }
 
-type Env struct{ State, Cache string }
+type Env struct {
+	State, Cache string
+	// Profile is the user profile whose secrets the worker must not read. It stays on the host.
+	Profile string `json:"-"`
+}
 
 type Command struct {
 	Line, Dir, OutputFile string
@@ -109,7 +113,7 @@ func Start(ctx context.Context, executable, dir string, policy Policy, env Env) 
 	if err := env.validate(policy); err != nil {
 		return nil, err
 	}
-	secrets, err := policy.secretPaths(executable, dir)
+	secrets, err := policy.secretPaths(executable, dir, env.Profile)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +196,7 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	return w, nil
 }
 
-func (policy Policy) secretPaths(executable, dir string) ([]string, error) {
+func (policy Policy) secretPaths(executable, dir, home string) ([]string, error) {
 	if !validExecutable(executable) {
 		return nil, fmt.Errorf("worker needs an absolute executable path representable in the worker shell: %q", executable)
 	}
@@ -211,10 +215,6 @@ func (policy Policy) secretPaths(executable, dir string) ([]string, error) {
 		if _, err := os.Stat(path); err != nil {
 			return nil, err
 		}
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, err
 	}
 	if !filepath.IsAbs(home) {
 		return nil, fmt.Errorf("user profile must be absolute: %q", home)

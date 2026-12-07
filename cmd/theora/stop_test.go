@@ -27,16 +27,17 @@ func (p pendingRequest) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestConsoleStopsRun(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskCLI(t)
 	id := fixture.add()
 	fixture.fakeProvider("planner")
-	c := startHomeConsole(t, fixture.home)
+	c := startHomeConsole(t, fixture.home, fixture.profile)
 	pending := pendingRequest{started: make(chan struct{}), other: fixture.client.Transport}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- cli.Command(ctx, []string{"run", id}, &http.Client{Transport: pending}, io.Discard)
+		done <- cli.Command(ctx, []string{"run", id}, fixture.home, fixture.profile, &http.Client{Transport: pending}, io.Discard)
 	}()
 	select {
 	case <-pending.started:

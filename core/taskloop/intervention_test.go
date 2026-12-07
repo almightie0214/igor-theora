@@ -16,6 +16,7 @@ import (
 )
 
 func TestRoundInterventions(t *testing.T) {
+	t.Parallel()
 	g, o, impl := fixture(t, testdir.New(t))
 	checkWorkerShutdown(t, &o)
 	check := shellLine("type work & findstr /x A work >nul", "cat work; grep -qx A work")

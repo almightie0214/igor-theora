@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -42,9 +41,14 @@ func accept(description string) codex.Item {
 func propose() codex.Item        { return call("propose_done", "reason", "ready for gate") }
 func pieceCycle() codex.Response { return reply(spawn("make progress"), call("wait"), propose()) }
 
+// taskDB opens the store of the home t's fixture made.
 func taskDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(os.Getenv("THEORA_HOME"), "data", "theora.sqlite3"))
+	home, ok := homes.Load(t)
+	if !ok {
+		t.Fatal("taskDB needs this test's fixture")
+	}
+	db, err := sql.Open("sqlite", filepath.Join(home.(string), "data", "theora.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +79,7 @@ func toolSpec(req codex.Request, name string) string {
 }
 
 func TestParallelPiecesAskAndReview(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	both := make(chan struct{})
 	first := make(chan struct{})
@@ -189,6 +194,7 @@ func checkOrchestratorBrief(t *testing.T, g taskloop.Task, req codex.Request) {
 }
 
 func TestRestartOrchestrator(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	release := make(chan struct{})
 	o.Implementer = model(func(ctx context.Context, r codex.Request) (codex.Response, error) {
@@ -235,6 +241,7 @@ func TestRestartOrchestrator(t *testing.T) {
 }
 
 func TestHumanMessageBeforeNextOrchestratorRequest(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	const body = "check this during the same round"
 	stop := errors.New("end fixture")
@@ -281,6 +288,7 @@ func TestHumanMessageBeforeNextOrchestratorRequest(t *testing.T) {
 }
 
 func TestOrchestratorHasOriginAfterHandoff(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	const body = "띄어쓰기 그대로  \n원문 끝  "
 	c, err := o.Store.CreateConversation(g.Repo, "", filepath.Join(o.Home, "projects", "fixture", "conversations"), "default", config.Target{}, store.HumanWord{Body: body}, nil)

@@ -132,7 +132,7 @@ func TestChatMCP(t *testing.T) {
 	defer func() { http.DefaultTransport = old }()
 
 	c, repo, m, _ := chatServer(t)
-	dir, err := config.SecretsDir()
+	dir, err := config.SecretsDir(c.profile)
 	if err != nil {
 		t.Fatal(err)
 	}

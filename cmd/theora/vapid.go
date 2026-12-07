@@ -29,8 +29,8 @@ type keyFile struct {
 	Private string `json:"private_key"`
 }
 
-func loadVAPID() (vapidKey, error) {
-	dir, err := config.SecretsDir()
+func loadVAPID(profile string) (vapidKey, error) {
+	dir, err := config.SecretsDir(profile)
 	if err != nil {
 		return vapidKey{}, err
 	}

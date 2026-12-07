@@ -60,7 +60,7 @@ func (x *executor) openBox() (err error) {
 			err = errors.Join(err, l.dropBox(context.WithoutCancel(x.life), l.c.Repo, dir))
 		}
 	}()
-	env := sandbox.Env{State: filepath.Join(dir, "state"), Cache: filepath.Join(dir, "cache")}
+	env := sandbox.Env{State: filepath.Join(dir, "state"), Cache: filepath.Join(dir, "cache"), Profile: l.Profile}
 	for _, d := range []string{env.State, env.Cache} {
 		if err := os.Mkdir(d, 0700); err != nil {
 			return err

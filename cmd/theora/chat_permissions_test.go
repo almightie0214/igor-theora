@@ -11,6 +11,7 @@ import (
 // A tool call asks the person by rule and mode. The answer is judged again against the rules
 // saved while the card was open, and model-supplied environment variables ask in every mode.
 func TestChatPermissions(t *testing.T) {
+	t.Parallel()
 	c, repo, m, _ := chatServer(t)
 	note := filepath.Join(repo, "note.txt")
 	writeFile(t, note, "원래 내용")

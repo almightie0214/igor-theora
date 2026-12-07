@@ -14,12 +14,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	cli "github.com/almightie0214/igor-theora/cmd/theora"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -49,7 +52,11 @@ func TestCLIProcess(t *testing.T) {
 		// The parent closes stdin to stop the console.
 		go func() { io.Copy(io.Discard, os.Stdin); cancel() }()
 	}
-	if err := cli.Command(ctx, args, client, os.Stdout); err != nil {
+	home, profile, err := cli.Locate(args)
+	if err == nil {
+		err = cli.Command(ctx, args, home, profile, client, os.Stdout)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "theora:", err)
 		os.Exit(1)
 	}
@@ -70,10 +77,15 @@ func cliCommand(ctx context.Context, t *testing.T, exe, stdin string, env []stri
 	return cmd
 }
 
+// placeEnv is the environment that makes a child theora use home and profile.
+func placeEnv(home, profile string) []string {
+	return []string{"THEORA_HOME=" + home, "USERPROFILE=" + profile, "HOME=" + profile}
+}
+
 // cliStart starts the theora command as a child process; the returned wait gives its output.
-func cliStart(t *testing.T, stdin string, args ...string) func() (string, error) {
+func cliStart(t *testing.T, env []string, stdin string, args ...string) func() (string, error) {
 	t.Helper()
-	cmd := cliCommand(t.Context(), t, "", stdin, nil, args...)
+	cmd := cliCommand(t.Context(), t, "", stdin, env, args...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
@@ -97,35 +109,75 @@ func cliServer(t *testing.T, handler http.HandlerFunc) (*http.Client, string) {
 	return &http.Client{Transport: localTransport{u}}, server.URL
 }
 
-// cliInstalled is a copy of this binary next to a built theora-worker, as theora is installed.
-func cliInstalled(t *testing.T) string {
+func TestMain(m *testing.M) {
+	// Git in every test and child process runs without the account's settings.
+	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	os.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	code := m.Run()
+	if dir := install.dir; dir != "" {
+		if err := fileio.RemoveAll(dir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			code = 1
+		}
+	}
+	os.Exit(code)
+}
+
+// install is a folder built once per test process, as theora is installed: theora-worker,
+// console-test (a copy of this test binary), and the task and mcp fixtures beside them.
+var install struct {
+	once sync.Once
+	dir  string
+	err  error
+}
+
+// installed is the path of name in the install folder.
+func installed(t *testing.T, name string) string {
 	t.Helper()
-	dir := testdir.New(t)
-	exe := filepath.Join(dir, filepath.Base(os.Args[0]))
+	install.once.Do(func() {
+		if install.dir, install.err = testdir.Temp(); install.err == nil {
+			install.err = buildInstall(install.dir)
+		}
+	})
+	if install.err != nil {
+		t.Fatal(install.err)
+	}
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(install.dir, name)
+}
+
+func buildInstall(dir string) error {
+	build := exec.Command("go", "build", "-o", dir+string(filepath.Separator), "./cmd/theora-worker", "./cmd/theora/testdata/task", "./core/taskloop/testdata/mcp")
+	build.Dir = filepath.Join("..", "..")
+	if out, err := build.CombinedOutput(); err != nil {
+		return fmt.Errorf("build: %v: %s", err, out)
+	}
 	data, err := os.ReadFile(os.Args[0])
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
-	writeFile(t, exe, string(data))
-	if err := os.Chmod(exe, 0700); err != nil {
-		t.Fatal(err)
+	name := "console-test"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
 	}
-	testdir.Worker(t, filepath.Join(dir, "theora-worker"+filepath.Ext(exe)))
-	return exe
+	return os.WriteFile(filepath.Join(dir, name), data, 0700)
 }
 
 // cliConsole runs `theora console` in a child whose provider requests reach model.
-// With worker set, the child runs from an installed copy (cliInstalled).
-func cliConsole(t *testing.T, home, model string, worker bool) *consoleTest {
+// With worker set, the child runs from the installed copy beside theora-worker.
+func cliConsole(t *testing.T, home, profile, model string, worker bool) *consoleTest {
 	t.Helper()
 	exe := ""
 	if worker {
-		exe = cliInstalled(t)
+		exe = installed(t, "console-test")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	t.Cleanup(cancel)
 	// Not t.Context: cleanup stops the console by closing its input.
-	cmd := cliCommand(ctx, t, exe, "", []string{"THEORA_HOME=" + home, "THEORA_TEST_CLI_MODEL=" + model}, "console", "--addr", "127.0.0.1:0")
+	cmd := cliCommand(ctx, t, exe, "", append(placeEnv(home, profile), "THEORA_TEST_CLI_MODEL="+model), "console", "--addr", "127.0.0.1:0")
 	cmd.Stdin = nil
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -156,7 +208,7 @@ func cliConsole(t *testing.T, home, model string, worker bool) *consoleTest {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	return &consoleTest{t, db, base, home}
+	return &consoleTest{t, db, base, home, profile}
 }
 
 var cliRegistered = regexp.MustCompile(`T-(\d+) 등록`)
@@ -164,15 +216,16 @@ var cliRegistered = regexp.MustCompile(`T-(\d+) 등록`)
 // D2, D32: a console, `theora status` and several `theora task add` start together on a new home
 // whose path needs escaping; every one works and the Task numbers have no gap or duplicate.
 func TestCLIConcurrentStart(t *testing.T) {
+	t.Parallel()
 	c := newTaskCLI(t)
-	home := filepath.Join(c.home, "한글 #1%")
-	t.Setenv("THEORA_HOME", home)
+	c.home = filepath.Join(c.home, "한글 #1%")
+	env := placeEnv(c.home, c.profile)
 	var waits []func() (string, error)
 	for range 3 {
-		waits = append(waits, cliStart(t, "", "task", "add", c.path))
+		waits = append(waits, cliStart(t, env, "", "task", "add", c.path))
 	}
-	status := cliStart(t, "", "status")
-	api := startHomeConsole(t, home)
+	status := cliStart(t, env, "", "status")
+	api := startHomeConsole(t, c.home, c.profile)
 	var numbers []string
 	for _, wait := range waits {
 		out, err := wait()

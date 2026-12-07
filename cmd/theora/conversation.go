@@ -25,7 +25,7 @@ import (
 )
 
 func (a *consoleAPI) openConversations(ctx context.Context, exe string) {
-	opts := conversation.Options{Home: a.home, Store: a.db, Worker: filepath.Join(filepath.Dir(exe), workerName), Delta: a.publishDelta,
+	opts := conversation.Options{Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(exe), workerName), Delta: a.publishDelta,
 		RunTask:  func(id string) error { return a.startDetached(exe, id) },
 		StopTask: func(id string) error { return signalStop(a.home, id) },
 		TaskStatus: func(ctx context.Context, id string) (string, error) {
@@ -42,7 +42,7 @@ func (a *consoleAPI) openConversations(ctx context.Context, exe string) {
 }
 
 func (a *consoleAPI) loadConversationRoles() {
-	roles, err := provider.Load(a.home, io.Discard, a.providerClient, a.db)
+	roles, err := provider.Load(a.home, a.profile, io.Discard, a.providerClient, a.db)
 	missing := errors.Is(err, os.ErrNotExist)
 	if missing {
 		err = nil
@@ -241,7 +241,7 @@ type chatModel struct {
 
 // chatModels lists the models of logged-in providers whose efforts are known, and the default.
 func (a *consoleAPI) chatModels(r *http.Request) (any, error) {
-	dir, err := config.SecretsDir()
+	dir, err := config.SecretsDir(a.profile)
 	if err != nil {
 		return nil, err
 	}

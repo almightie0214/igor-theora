@@ -29,7 +29,7 @@ func configureSRTMCP(t *testing.T, project string, o *options, p *script) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build MCP: %s, %v", out, err)
 	}
-	dir, err := config.SecretsDir()
+	dir, err := config.SecretsDir(o.Profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,8 +107,9 @@ func checkMCPStderr(t *testing.T, progress string) {
 }
 
 func TestTaskBrokenMCP(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
-	dir, err := config.SecretsDir()
+	dir, err := config.SecretsDir(o.Profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,8 +141,9 @@ func (w refusingWorker) Spawn([]string, map[string]string, string, func([]byte))
 }
 
 func TestTaskDropsFailedMCP(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
-	dir, err := config.SecretsDir()
+	dir, err := config.SecretsDir(o.Profile)
 	if err != nil {
 		t.Fatal(err)
 	}

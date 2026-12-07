@@ -25,6 +25,7 @@ func isMemo(r codex.Request) bool {
 // large memories, recall brings back what was compacted, and an overflow
 // re-asks the window size. A memo refused for every account stops the Task.
 func TestImplementerCompaction(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	o.Orchestrator = &script{turns: []codex.Response{
 		reply(spawn("failed memo"), call("wait")),

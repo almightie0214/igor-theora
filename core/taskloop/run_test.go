@@ -32,6 +32,43 @@ import (
 	"sync/atomic"
 )
 
+func TestMain(m *testing.M) {
+	// Every test's Git, the user's included, runs without the account's settings.
+	// Tests that set their own call t.Setenv and stay out of parallel runs.
+	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	os.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	// A host secret the sandbox must not see, and temporary files kept under the repository's test folder.
+	os.Setenv("OPENAI_API_KEY", "host-secret-fixture")
+	// Crash tests rerun this binary and kill it; such a child uses its parent's folder.
+	if os.Getenv("THEORA_TEST_TEMP") != "" {
+		os.Exit(m.Run())
+	}
+	base, err := filepath.Abs(filepath.Join("..", "..", ".theora"))
+	if err == nil {
+		err = os.MkdirAll(base, 0700)
+	}
+	temp := ""
+	if err == nil {
+		temp, err = os.MkdirTemp(base, "temp-")
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Setenv("TEMP", temp)
+	os.Setenv("TMP", temp)
+	os.Setenv("THEORA_TEST_TEMP", temp)
+	code := m.Run()
+	if err := fileio.RemoveAll(temp); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = max(code, 1)
+	}
+	os.Exit(code)
+}
+
+// homes holds the home each test's fixture made, for taskDB.
+var homes sync.Map
+
 type script struct {
 	mu       sync.Mutex
 	turns    []codex.Response
@@ -226,9 +263,9 @@ func put(t *testing.T, path, data string) {
 
 func fixture(t *testing.T, root string) (taskloop.Task, options, *script) {
 	t.Helper()
-	home := testdir.Home(t)
-	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
-	profile := testProfile(t)
+	home, profile := testdir.Home(t)
+	homes.Store(t, home)
+	t.Cleanup(func() { homes.Delete(t) })
 	repo := filepath.Join(root, "target")
 	git(t, root, "init", "--template=", "-b", "main", repo)
 	for name, data := range map[string]string{"AGENTS.md": "source A\n", "CLAUDE.md": "source C\n", "base": "base", "tracked.tmp": "original", ".gitignore": "*.tmp\n", "theora.gate.json": `{"prepare":[],"checks":[{"run":"echo test-result"}]}`} {
@@ -246,10 +283,10 @@ func fixture(t *testing.T, root string) (taskloop.Task, options, *script) {
 			t.Error(err)
 		}
 	})
-	configureModels(t, home)
+	configureModels(t, home, profile)
 	p := new(script)
 	o := options{t: t, Orchestrator: &script{turns: []codex.Response{pieceCycle(), pieceCycle()}}, Implementer: p, Reviewer: p}
-	o.Options = taskloop.Options{Store: db, Home: home, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
+	o.Options = taskloop.Options{Store: db, Home: home, Profile: profile, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
 		cache := env.Cache
 		if filepath.Dir(cache) != filepath.Dir(dir) {
 			return nil, fmt.Errorf("cache outside workspace: %s", cache)
@@ -279,19 +316,19 @@ func fixture(t *testing.T, root string) (taskloop.Task, options, *script) {
 }
 
 // configureModels saves the roles and a codex API-key account as a person would.
-func configureModels(t *testing.T, home string) {
+func configureModels(t *testing.T, home, profile string) {
 	t.Helper()
-	config, profile := filepath.Join(home, "config"), filepath.Join(testProfile(t), ".theora")
-	for _, dir := range []string{config, profile} {
+	config, theora := filepath.Join(home, "config"), filepath.Join(profile, ".theora")
+	for _, dir := range []string{config, theora} {
 		if err := fileio.EnsurePrivateDirectory(dir); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.MkdirAll(filepath.Join(profile, "secrets"), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(theora, "secrets"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	put(t, filepath.Join(config, "theora.json"), roleSettings)
-	put(t, filepath.Join(profile, "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"sk-taskloop-test-key"}`)
+	put(t, filepath.Join(theora, "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"sk-taskloop-test-key"}`)
 }
 
 func addTask(t *testing.T, g *taskloop.Task, o options) {
@@ -505,6 +542,7 @@ func checkReviewerTools(t *testing.T, req codex.Request) {
 }
 
 func TestWorkspaceParentUnavailable(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	parent := filepath.Join(o.Home, "theora-work")
 	put(t, parent, "occupied")
@@ -515,6 +553,7 @@ func TestWorkspaceParentUnavailable(t *testing.T) {
 }
 
 func TestTaskWithSRT(t *testing.T) {
+	t.Parallel()
 	testdir.SRT(t)
 
 	project, err := filepath.Abs("../..")
@@ -522,16 +561,13 @@ func TestTaskWithSRT(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := testdir.New(t)
-	t.Setenv("TEMP", root)
-	t.Setenv("TMP", root)
 	g, o, p := fixture(t, root)
 	o.StartWorker = nil
 	var progress bytes.Buffer
 	o.Progress = &progress
-	o.WorkerExe = prepareSRTHome(t, project, o.Home)
-	// Host secrets stay outside the sandbox.
-	t.Setenv("OPENAI_API_KEY", "host-secret-fixture")
-	configureSRTMCP(t, project, &o, &script{answer: srtProbes(p)})
+	o.WorkerExe = prepareSRTHome(t, project, o.Home, o.Profile)
+	// Host secrets (OPENAI_API_KEY, set in TestMain) stay outside the sandbox.
+	configureSRTMCP(t, project, &o, &script{answer: srtProbes(p, filepath.Join(o.Profile, ".theora", "secrets", "sentinel"))})
 	p.turns = []codex.Response{
 		reply(write("result.txt", "from worker"), report("done", "implemented")),
 		reply(tool("shell", map[string]string{"command": "echo changed>result.txt"}),
@@ -560,8 +596,8 @@ func TestTaskWithSRT(t *testing.T) {
 	t.Run("worker death", func(t *testing.T) { checkWorkerDeath(t, o.WorkerExe, filepath.Join(o.Home, "bin", "fixture.exe")) })
 	if runtime.GOOS == "windows" {
 		t.Run("readable secret", func(t *testing.T) {
-			checkReadable(t, o.WorkerExe, func(t *testing.T, _ string) string {
-				ssh := filepath.Join(testProfile(t), ".ssh")
+			checkReadable(t, o.WorkerExe, func(t *testing.T, _, profile string) string {
+				ssh := filepath.Join(profile, ".ssh")
 				if err := os.Mkdir(ssh, 0755); err != nil {
 					t.Fatal(err)
 				}
@@ -570,7 +606,7 @@ func TestTaskWithSRT(t *testing.T) {
 		})
 		// PrepareHome only creates missing folders; one the person opened up stays open.
 		t.Run("readable home", func(t *testing.T) {
-			checkReadable(t, o.WorkerExe, func(t *testing.T, home string) string {
+			checkReadable(t, o.WorkerExe, func(t *testing.T, home, _ string) string {
 				dir := filepath.Join(home, "config")
 				if out, err := exec.Command("icacls", dir, "/grant", "srt-sandbox:(OI)(CI)(RX)").CombinedOutput(); err != nil {
 					t.Fatalf("%v: %s", err, out)
@@ -598,7 +634,7 @@ func checkCommandLifetimes(t *testing.T, exe, fixtureExe string) {
 	o.WorkerExe, o.StartWorker = exe, nil
 	token := func(name string) string { return name + "-" + strconv.FormatInt(time.Now().UnixNano(), 36) }
 	tokens := map[string]string{"timeout": token("timeout"), "keep": token("keep"), "drop": token("drop"), "mcp": token("mcp")}
-	dir, err := config.SecretsDir()
+	dir, err := config.SecretsDir(o.Profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -724,7 +760,7 @@ func checkMCPResume(t *testing.T, exe, fixtureExe string) {
 	t.Helper()
 	g, o, _ := fixture(t, testdir.New(t))
 	o.WorkerExe, o.StartWorker = exe, nil
-	dir, err := config.SecretsDir()
+	dir, err := config.SecretsDir(o.Profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -850,11 +886,11 @@ func checkStall(t *testing.T, exe string) {
 
 // On Windows a profile credential or a Theora home folder the sandbox account
 // can read stops the piece, naming the path. Linux hides these paths instead.
-func checkReadable(t *testing.T, exe string, expose func(t *testing.T, home string) string) {
+func checkReadable(t *testing.T, exe string, expose func(t *testing.T, home, profile string) string) {
 	t.Helper()
 	g, o, _ := fixture(t, testdir.New(t))
 	o.WorkerExe, o.StartWorker = exe, nil
-	path := expose(t, o.Home)
+	path := expose(t, o.Home, o.Profile)
 	observer := &script{turns: []codex.Response{reply(spawn("check startup"), call("wait"))}}
 	o.Orchestrator = observer
 	var progress bytes.Buffer
@@ -886,7 +922,7 @@ func shellCall(id, command string, background bool) codex.Item {
 
 // srtProbes drives the implementer through the sandbox's observable limits
 // before handing the piece to p.
-func srtProbes(p *script) model {
+func srtProbes(p *script, secret string) model {
 	phase, polls := 0, 0
 	var background string
 	return func(ctx context.Context, r codex.Request) (codex.Response, error) {
@@ -909,6 +945,8 @@ func srtProbes(p *script) model {
 			return reply(
 				shellCall("state", shellLine("echo [%OPENAI_API_KEY%] %USERPROFILE% %APPDATA% %LOCALAPPDATA% %TEMP% %GOMODCACHE%", "echo [$OPENAI_API_KEY] $HOME $XDG_CONFIG_HOME $TMPDIR $GOMODCACHE"), false),
 				shellCall("outside", shellLine(`echo x>..\outside.txt`, "echo x > ../outside.txt"), false),
+				// The credential under the profile the Task was given stays unreadable.
+				shellCall("secret", shellLine(`type "`+secret+`"`, "cat '"+secret+"'"), false),
 				shellCall("large", shellLine("for /l %i in (1,1,300) do @echo 0123456789012345678901234567890", "seq -w 1 2000"), false),
 				shellCall("readonly", shellLine(`mkdir %GOMODCACHE%\ro && echo x>%GOMODCACHE%\ro\f && attrib +r %GOMODCACHE%\ro\f && attrib +r %GOMODCACHE%\ro`, "mkdir -p $GOMODCACHE/ro && echo x > $GOMODCACHE/ro/f && chmod -R a-w $GOMODCACHE/ro"), false),
 				shellCall("refused", `node -e "require('net').connect(1,'127.0.0.1').on('error',e=>{console.error(e.message);process.exit(1)})"`, false),
@@ -968,6 +1006,9 @@ func checkSRTProbes(r codex.Request) error {
 	if !strings.HasPrefix(state[len(state)-1], filepath.Join(workspace, "cache")) {
 		return fmt.Errorf("module cache %s", state[len(state)-1])
 	}
+	if out := callOutput(r, "secret"); strings.HasPrefix(out, "exit_code=0") || strings.Contains(out, "test fixture") {
+		return fmt.Errorf("profile secret read in the sandbox: %q", out)
+	}
 	if strings.HasPrefix(callOutput(r, "outside"), "exit_code=0") {
 		return fmt.Errorf("write outside the work folder: %q", callOutput(r, "outside"))
 	}
@@ -1001,10 +1042,10 @@ func checkWorkerDeath(t *testing.T, exe, fixtureExe string) {
 	t.Helper()
 	g, o, _ := fixture(t, testdir.New(t))
 	o.WorkerExe, o.StartWorker = exe, nil
-	if err := fileio.EnsurePrivateDirectory(filepath.Join(testProfile(t), ".theora")); err != nil {
+	if err := fileio.EnsurePrivateDirectory(filepath.Join(o.Profile, ".theora")); err != nil {
 		t.Fatal(err)
 	}
-	dir, err := config.SecretsDir()
+	dir, err := config.SecretsDir(o.Profile)
 	if err == nil {
 		err = os.MkdirAll(dir, 0700)
 	}
@@ -1044,6 +1085,7 @@ func checkWorkerDeath(t *testing.T, exe, fixtureExe string) {
 
 // The workspace and home are prepared before the first worker starts.
 func TestWorkerStartFailure(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	failure := errors.New("worker fixture unavailable")
 	o.StartWorker = func(context.Context, string, string, sandbox.Policy, sandbox.Env) (taskloop.Worker, error) {
@@ -1065,7 +1107,7 @@ func checkWriteAfterPieceReview(t *testing.T, exe string) {
 	t.Helper()
 	g, o, p := fixture(t, testdir.New(t))
 	o.WorkerExe, o.StartWorker = exe, nil
-	if err := fileio.EnsurePrivateDirectory(filepath.Join(testProfile(t), ".theora")); err != nil {
+	if err := fileio.EnsurePrivateDirectory(filepath.Join(o.Profile, ".theora")); err != nil {
 		t.Fatal(err)
 	}
 	o.Orchestrator = &script{turns: []codex.Response{
@@ -1091,7 +1133,7 @@ func checkWriteAfterPieceReview(t *testing.T, exe string) {
 	}
 }
 
-func prepareSRTHome(t *testing.T, project, home string) string {
+func prepareSRTHome(t *testing.T, project, home, profile string) string {
 	t.Helper()
 	bin := filepath.Join(home, "bin")
 	if err := os.Mkdir(bin, 0700); err != nil {
@@ -1099,7 +1141,7 @@ func prepareSRTHome(t *testing.T, project, home string) string {
 	}
 	exe := filepath.Join(bin, "theora-worker.exe")
 	testdir.Worker(t, exe)
-	profileHome := filepath.Join(testProfile(t), ".theora")
+	profileHome := filepath.Join(profile, ".theora")
 	if err := fileio.EnsurePrivateDirectory(profileHome); err != nil {
 		t.Fatal(err)
 	}
@@ -1109,15 +1151,6 @@ func prepareSRTHome(t *testing.T, project, home string) string {
 	}
 	put(t, filepath.Join(secrets, "sentinel"), "test fixture")
 	return exe
-}
-
-func testProfile(t *testing.T) string {
-	t.Helper()
-	profile, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return profile
 }
 
 func shellLine(windows, linux string) string {

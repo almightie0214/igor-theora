@@ -140,7 +140,7 @@ func (s *conversation) builtinArgs(call codex.Item) (arguments, error) {
 	}
 	a, err := s.builtins[index].parse(call.Arguments)
 	if err == nil && s.Role == "assistant" && a.text["path"] != "" {
-		a.text["path"], err = expandUserPath(a.text["path"])
+		a.text["path"], err = expandUserPath(s.Profile, a.text["path"])
 	}
 	return a, err
 }

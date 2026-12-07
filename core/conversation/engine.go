@@ -27,6 +27,7 @@ var contract string
 
 type Options struct {
 	Home, Worker      string
+	Profile           string // the user profile: its secrets stay out of reach, ~ in paths names it
 	Store             *store.Store
 	Delta             func(id string, d codex.StreamEvent)
 	TaskStatus        func(context.Context, string) (string, error)
@@ -258,7 +259,7 @@ func (l *live) status(state, summary string) {
 
 func (l *live) run(ctx context.Context, branch string) error {
 	l.status("preparing", "준비 중")
-	spec := session.Session{Contract: contract + "\n" + permission.ShellAdvice, Role: "assistant", Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
+	spec := session.Session{Contract: contract + "\n" + permission.ShellAdvice, Role: "assistant", Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
 		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn}
 	if err := l.beginTurn(&spec); err != nil {
 		return err
@@ -333,7 +334,7 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 		return err
 	}
 	s.Compact = settings.Compact
-	servers, warnings := config.LoadMCP()
+	servers, warnings := config.LoadMCP(l.Profile)
 	for name, msg := range warnings {
 		s.Brief += "\nMCP " + name + ": " + msg
 	}

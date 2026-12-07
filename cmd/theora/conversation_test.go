@@ -21,6 +21,7 @@ import (
 )
 
 func TestConsoleConversationAPI(t *testing.T) {
+	t.Parallel()
 	c := startConsole(t)
 	repo := testdir.New(t)
 	if out, err := exec.CommandContext(t.Context(), "git", "init", "-b", "main", repo).CombinedOutput(); err != nil {
@@ -103,7 +104,7 @@ func (c *consoleTest) checkModelsAndFolders(repo string) {
 	if !slices.Equal(folders.Folders, want) || folders.Parent != filepath.Dir(dir) || folders.Git {
 		t.Fatalf("%+v", folders)
 	}
-	secrets, err := config.SecretsDir()
+	secrets, err := config.SecretsDir(c.profile)
 	if err != nil {
 		t.Fatal(err)
 	}

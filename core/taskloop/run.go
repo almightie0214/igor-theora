@@ -25,6 +25,7 @@ import (
 
 type Options struct {
 	Home, WorkerExe string
+	Profile         string // the user profile whose secrets the workers must not read
 	Store           *store.Store
 	Client          *http.Client
 	Progress        io.Writer
@@ -307,6 +308,6 @@ func (opts *Options) configure() error {
 		return err
 	}
 	opts.stall, opts.compact = settings.Stall, settings.Compact
-	opts.roles, err = provider.Load(opts.Home, opts.Progress, opts.Client, opts.Store)
+	opts.roles, err = provider.Load(opts.Home, opts.Profile, opts.Progress, opts.Client, opts.Store)
 	return err
 }

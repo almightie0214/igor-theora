@@ -22,7 +22,7 @@ type pushFailure struct {
 }
 
 func (a *consoleAPI) pushKey(*http.Request) (any, error) {
-	key, err := loadVAPID()
+	key, err := loadVAPID(a.profile)
 	if err != nil {
 		return nil, &apiError{500, fmt.Sprintf("VAPID 키 열기 실패: %v", err)}
 	}
@@ -78,7 +78,7 @@ func (a *consoleAPI) dispatchPush(ctx context.Context, cursor store.PushCursor, 
 		return id
 	}
 	sends.Go(func() {
-		key, err := loadVAPID()
+		key, err := loadVAPID(a.profile)
 		if err != nil {
 			a.pushFailed("", 0, fmt.Errorf("VAPID 키 열기 실패: %w", err))
 			return

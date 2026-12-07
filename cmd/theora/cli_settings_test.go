@@ -11,6 +11,7 @@ import (
 
 // D41: what theora.json, language.json and THEORA_HOME say reaches the person running theora.
 func TestCLISettingsFiles(t *testing.T) {
+	t.Parallel()
 	c := newTaskCLI(t)
 	id := c.add()
 	c.fakeProvider("planner")
@@ -31,13 +32,20 @@ func TestCLISettingsFiles(t *testing.T) {
 	if busy, err := net.Listen("tcp4", "127.0.0.1:1455"); err == nil {
 		defer busy.Close()
 	}
-	c.fails("1455 포트를 쓰는 프로세스를 종료하라", "login", "codex")
+	// Like theora, the child reads the language through THEORA_HOME.
+	childFails := func(want string, env []string, args ...string) {
+		t.Helper()
+		if out, err := cliStart(t, env, "", args...)(); err == nil || !strings.Contains(out, want) {
+			t.Fatalf("%v: %s %v, want %s", args, out, err, want)
+		}
+	}
+	env := placeEnv(c.home, c.profile)
+	childFails("1455 포트를 쓰는 프로세스를 종료하라", env, "login", "codex")
 	writeFile(t, filepath.Join(c.home, "config", "language.json"), `{"language":"en"}`)
-	c.fails("login listener: Stop the process using port 1455", "login", "codex")
+	childFails("login listener: Stop the process using port 1455", env, "login", "codex")
 
 	for _, value := range []string{"relative", ""} {
-		t.Setenv("THEORA_HOME", value)
-		c.fails("THEORA_HOME must be absolute", "status")
+		childFails("THEORA_HOME must be absolute", append(placeEnv(c.home, c.profile), "THEORA_HOME="+value), "status")
 	}
 
 	// Without THEORA_HOME theora uses the folder above its bin folder, and outside one it says what to do.
@@ -49,7 +57,7 @@ func TestCLISettingsFiles(t *testing.T) {
 	}
 	writeFile(t, exe, string(data))
 	for _, tc := range []struct{ exe, want string }{{exe, "T-1 등록"}, {os.Args[0], "set THEORA_HOME or place the executable in <home>\\bin\\"}} {
-		cmd := cliCommand(t.Context(), t, tc.exe, "", nil, "task", "add", c.path)
+		cmd := cliCommand(t.Context(), t, tc.exe, "", env, "task", "add", c.path)
 		cmd.Env = slices.DeleteFunc(cmd.Env, func(v string) bool { return strings.HasPrefix(strings.ToUpper(v), "THEORA_HOME=") })
 		if out, _ := cmd.CombinedOutput(); !strings.Contains(string(out), tc.want) {
 			t.Fatalf("%s: %s", tc.exe, out)

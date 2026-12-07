@@ -57,6 +57,7 @@ func checkPrivateHome(t *testing.T, home string) {
 }
 
 func TestWorkspaceCleanupFailure(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready")), reply(report("done", "pass"))}
 	start := o.StartWorker
@@ -124,6 +125,7 @@ func TestTaskSRTCleanupFailure(t *testing.T) {
 }
 
 func TestLandingLocalFailureCanResume(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	for _, name := range []string{"a.txt", "z.txt"} {
 		put(t, filepath.Join(g.Repo, name), "old")

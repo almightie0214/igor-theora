@@ -20,6 +20,7 @@ import (
 )
 
 func TestTaskLocalFiles(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	git(t, g.Repo, "switch", "-c", "working")
 	prepareLocalFixture(t, g.Repo)

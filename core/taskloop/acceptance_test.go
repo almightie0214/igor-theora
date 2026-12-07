@@ -18,6 +18,7 @@ import (
 )
 
 func TestAcceptanceRoundsAndStore(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	g.Criteria[0] = gate.Criterion{Text: "result.txt contains green", Verify: "auto"}
 	addTask(t, &g, o)
@@ -143,6 +144,7 @@ func checkEventFiles(t *testing.T, dir string) {
 }
 
 func TestRollbackSnapshot(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	db := taskDB(t)
 	// The first piece turns a file into a folder and another into a hard link

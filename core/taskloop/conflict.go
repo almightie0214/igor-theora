@@ -37,7 +37,7 @@ func (r *run) resolveWorktree(ctx context.Context, actual, tree string, paths []
 	if _, err = userGit(ctx, actual, env, nil, "checkout-index", "--all", "--prefix="+filepath.ToSlash(dir)+"/"); err != nil {
 		return "", err
 	}
-	secrets, err := config.SecretsDir()
+	secrets, err := config.SecretsDir(r.opts.Profile)
 	if err != nil {
 		return "", err
 	}

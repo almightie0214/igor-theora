@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -64,6 +63,7 @@ func cliEffort(t *testing.T, body map[string]json.RawMessage, field, want string
 // conversation goes to the same host and account with the same cache key and the first turn as
 // its prefix, and the usage report counts each format's tokens and cache hits.
 func TestCLIProviderWire(t *testing.T) {
+	t.Parallel()
 	expires := time.Now().Add(time.Hour).Format(time.RFC3339)
 	key := cliRSAKey(t)
 	account, err := json.Marshal(map[string]string{"type": "service_account", "project_id": "test-project", "private_key_id": "1", "client_email": "test@example.invalid", "private_key": key})
@@ -129,7 +129,7 @@ func TestCLIProviderWire(t *testing.T) {
 	}
 	c := newTaskCLI(t)
 	repo := filepath.Join(filepath.Dir(c.path), "repo")
-	secrets := filepath.Join(os.Getenv("USERPROFILE"), ".theora", "secrets")
+	secrets := filepath.Join(c.profile, ".theora", "secrets")
 	var targets []string
 	for _, p := range rows {
 		writeFile(t, filepath.Join(secrets, p.id+"-auth.json"), p.auth)
@@ -188,7 +188,7 @@ func TestCLIProviderWire(t *testing.T) {
 			}
 		}
 	})
-	api := cliConsole(t, c.home, url, true)
+	api := cliConsole(t, c.home, c.profile, url, true)
 	resp := api.request("GET", "/api/events", "", "", nil)
 	defer resp.Body.Close()
 	events := bufio.NewReader(resp.Body)

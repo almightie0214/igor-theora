@@ -19,11 +19,7 @@ import (
 // the ask comes only from a line the rules cannot judge (which always says why), else
 // " reason" when the decision carries a reason for the approval card.
 func TestDecisions(t *testing.T) {
-	home := testdir.Home(t)
-	profile, err := os.UserHomeDir() // testdir isolates the profile
-	if err != nil {
-		t.Fatal(err)
-	}
+	home, profile := testdir.Home(t)
 	rules, redirects, gitGrant, linked, unix := testdir.New(t), testdir.New(t), testdir.New(t), testdir.New(t), testdir.New(t)
 
 	// A project link reaches the profile's .ssh and an ordinary folder through another name.
@@ -54,7 +50,7 @@ func TestDecisions(t *testing.T) {
 		}
 	}
 
-	r, err := permission.Load(home)
+	r, err := permission.Load(home, profile)
 	if err != nil {
 		t.Fatal(err)
 	}

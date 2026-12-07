@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -28,9 +27,10 @@ func (tr localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 func TestModelsCommand(t *testing.T) {
+	t.Parallel()
 	c := newTaskCLI(t)
 	home := c.home
-	profileHome := filepath.Join(os.Getenv("USERPROFILE"), ".theora")
+	profileHome := filepath.Join(c.profile, ".theora")
 	writeFile(t, filepath.Join(home, "config/theora.json"), `{"roles":{
 		"orchestrator":[{"provider":"codex","model":"planner","effort":"low","context_window":7000}],
 		"implementer":[{"provider":"codex","model":"missing","effort":"low"},{"provider":"claude","model":"c","effort":"low"}],
@@ -69,13 +69,13 @@ func TestModelsCommand(t *testing.T) {
 	}
 	client := &http.Client{Transport: localTransport{addr}}
 	var out bytes.Buffer
-	if err := cli.Command(t.Context(), []string{"models", "claude"}, client, &out); err != nil || strings.TrimSpace(out.String()) != "claude/c 500 → 2000 · effort max, high, low · tier 없음" {
+	if err := cli.Command(t.Context(), []string{"models", "claude"}, home, c.profile, client, &out); err != nil || strings.TrimSpace(out.String()) != "claude/c 500 → 2000 · effort max, high, low · tier 없음" {
 		t.Fatal(out.String(), err)
 	}
 	out.Reset()
 	dropHigh.Store(true)
 	const unsupported = `roles.reviewer: claude/c는 effort "high"를 지원하지 않습니다(지원: max, low)`
-	if err := cli.Command(t.Context(), []string{"models"}, client, &out); err == nil || !strings.Contains(err.Error(), unsupported) {
+	if err := cli.Command(t.Context(), []string{"models"}, home, c.profile, client, &out); err == nil || !strings.Contains(err.Error(), unsupported) {
 		t.Fatal(out.String(), err)
 	}
 	for _, want := range []string{"codex/missing 0 → 실패", "codex/g 0 → 3000 · effort high, low · tier priority, ultrafast", "codex/planner 0 → 7000 · effort 모름 · tier 모름", "claude/c 2000 → 실패: " + unsupported} {
@@ -94,7 +94,7 @@ func TestModelsCommand(t *testing.T) {
 	}
 	// The console's model list shows what the command saved.
 	var got []map[string]any
-	startHomeConsole(t, home).getJSON("/api/models", &got)
+	startHomeConsole(t, home, c.profile).getJSON("/api/models", &got)
 	listed := []map[string]any{
 		{"provider": "claude", "model": "c", "context_window": 2000.0, "configured": false, "efforts": []any{"max", "low"}, "service_tiers": []any{}},
 		{"provider": "codex", "model": "g", "context_window": 3000.0, "configured": false, "efforts": []any{"high", "low"}, "service_tiers": []any{"priority", "ultrafast"}},
@@ -110,7 +110,7 @@ func TestModelsCommand(t *testing.T) {
 		"orchestrator":[{"provider":"codex","model":"g","effort":"high","service_tier":"flex"},{"provider":"claude","model":"c","effort":"high"},{"provider":"codex","model":"planner","effort":"low"}],
 		"implementer":[{"provider":"claude","model":"c","effort":"low"}],
 		"reviewer":[{"provider":"claude","model":"c","effort":"low"}]}}`)
-	if err := cli.Command(t.Context(), []string{"run", id}, client, io.Discard); err == nil || !strings.Contains(err.Error(), "blocked") {
+	if err := cli.Command(t.Context(), []string{"run", id}, home, c.profile, client, io.Discard); err == nil || !strings.Contains(err.Error(), "blocked") {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(asked, []string{"api.openai.com planner"}) {

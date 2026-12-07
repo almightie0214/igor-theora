@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -101,13 +100,8 @@ func TestChatReader(t *testing.T) {
 		}
 	})
 	c, repo, m, _ := chatServer(t)
-	exe := filepath.Join(c.home, "mcp-fixture.exe")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./core/taskloop/testdata/mcp")
-	build.Dir = "../.."
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("%s: %v", out, err)
-	}
-	dir, err := config.SecretsDir()
+	exe := installed(t, "mcp")
+	dir, err := config.SecretsDir(c.profile)
 	if err != nil {
 		t.Fatal(err)
 	}

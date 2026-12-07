@@ -27,13 +27,27 @@ func HomeDir() (string, error) {
 	return "", errors.New("set THEORA_HOME or place the executable in <home>\\bin\\")
 }
 
-func SecretsDir() (string, error) {
+// Profile is the user profile folder. Only a program's entry point calls it, once;
+// everything below takes the folder it found.
+func Profile() (string, error) {
 	profile, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
+	return profile, checkProfile(profile)
+}
+
+func checkProfile(profile string) error {
 	if !filepath.IsAbs(profile) {
-		return "", fmt.Errorf("user profile must be absolute: %q", profile)
+		return fmt.Errorf("user profile must be absolute: %q", profile)
+	}
+	return nil
+}
+
+// SecretsDir is where the credentials of the given user profile live.
+func SecretsDir(profile string) (string, error) {
+	if err := checkProfile(profile); err != nil {
+		return "", err
 	}
 	return filepath.Join(profile, ".theora", "secrets"), nil
 }

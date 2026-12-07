@@ -20,8 +20,8 @@ type consoleAccount struct {
 	LoggedIn bool   `json:"logged_in"`
 }
 
-func consoleAccounts(home string, db *store.Store) ([]consoleAccount, error) {
-	dir, err := config.SecretsDir()
+func consoleAccounts(home, profile string, db *store.Store) ([]consoleAccount, error) {
+	dir, err := config.SecretsDir(profile)
 	if err != nil {
 		return nil, err
 	}
@@ -66,8 +66,8 @@ func consoleAccounts(home string, db *store.Store) ([]consoleAccount, error) {
 	return rows, nil
 }
 
-func accountStatus(home string, db *store.Store, out io.Writer) error {
-	rows, err := consoleAccounts(home, db)
+func accountStatus(home, profile string, db *store.Store, out io.Writer) error {
+	rows, err := consoleAccounts(home, profile, db)
 	if err != nil {
 		return err
 	}
@@ -103,8 +103,8 @@ func (a consoleAccount) statusLine() string {
 	return strings.Join(parts, " · ")
 }
 
-func logoutAccount(ctx context.Context, db *store.Store, key string) (string, error) {
-	dir, err := config.SecretsDir()
+func logoutAccount(ctx context.Context, profile string, db *store.Store, key string) (string, error) {
+	dir, err := config.SecretsDir(profile)
 	if err != nil {
 		return "", err
 	}
@@ -115,8 +115,8 @@ func logoutAccount(ctx context.Context, db *store.Store, key string) (string, er
 	return id, err
 }
 
-func logoutCommand(ctx context.Context, db *store.Store, key string, out io.Writer) error {
-	id, err := logoutAccount(ctx, db, key)
+func logoutCommand(ctx context.Context, profile string, db *store.Store, key string, out io.Writer) error {
+	id, err := logoutAccount(ctx, profile, db, key)
 	if err != nil {
 		return err
 	}
@@ -127,7 +127,7 @@ func logoutCommand(ctx context.Context, db *store.Store, key string, out io.Writ
 func (a *consoleAPI) logout(r *http.Request) (any, error) {
 	a.accountsMu.Lock()
 	defer a.accountsMu.Unlock()
-	id, err := logoutAccount(r.Context(), a.db, r.PathValue("account"))
+	id, err := logoutAccount(r.Context(), a.profile, a.db, r.PathValue("account"))
 	if errors.Is(err, provider.ErrNoAccount) {
 		return nil, &apiError{404, err.Error()}
 	}
@@ -138,7 +138,7 @@ func (a *consoleAPI) logout(r *http.Request) (any, error) {
 }
 
 func (a *consoleAPI) refreshAccounts(r *http.Request) (any, error) {
-	dir, err := config.SecretsDir()
+	dir, err := config.SecretsDir(a.profile)
 	if err != nil {
 		return nil, err
 	}

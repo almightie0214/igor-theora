@@ -26,7 +26,10 @@ func main() {
 	flag.Parse()
 	args := flag.Args()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	err := Command(ctx, args, nil, os.Stdout)
+	home, profile, err := Locate(args)
+	if err == nil {
+		err = Command(ctx, args, home, profile, nil, os.Stdout)
+	}
 	stop()
 	if err == flag.ErrHelp {
 		flag.Usage()
@@ -38,22 +41,32 @@ func main() {
 	}
 }
 
-func Command(ctx context.Context, args []string, client *http.Client, out io.Writer) error {
+// Locate finds, once per process, the Theora home and the user profile a command line
+// runs with. login needs no home.
+func Locate(args []string) (home, profile string, err error) {
+	if err := checkArgs(args); err != nil {
+		return "", "", err
+	}
+	if profile, err = config.Profile(); err != nil || args[0] == "login" {
+		return "", profile, err
+	}
+	home, err = config.HomeDir()
+	return home, profile, err
+}
+
+// Command runs a command line against home and the user profile, both absolute.
+func Command(ctx context.Context, args []string, home, profile string, client *http.Client, out io.Writer) error {
 	if err := checkArgs(args); err != nil {
 		return err
 	}
 	if args[0] == "login" {
-		return login(ctx, args[1])
-	}
-	home, err := config.HomeDir()
-	if err != nil {
-		return err
+		return login(ctx, profile, args[1])
 	}
 	if _, err := taskloop.PrepareHome(home); err != nil {
 		return err
 	}
 	if args[0] == "console" {
-		return console(ctx, home, args[1:], client, os.Stderr)
+		return console(ctx, home, profile, args[1:], client, os.Stderr)
 	}
 	open := store.OpenExisting
 	if args[0] == "task" || args[0] == "models" {
@@ -70,15 +83,15 @@ func Command(ctx context.Context, args []string, client *http.Client, out io.Wri
 		if err := status(ctx, args[1:], db, out); err != nil || len(args) > 1 {
 			return err
 		}
-		return accountStatus(home, db, out)
+		return accountStatus(home, profile, db, out)
 	}
 	if args[0] == "logout" {
-		return logoutCommand(ctx, db, args[1], out)
+		return logoutCommand(ctx, profile, db, args[1], out)
 	}
 	if db == nil {
 		return fmt.Errorf("없는 Task: %s", args[1])
 	}
-	return execute(ctx, args, home, db, client, out)
+	return execute(ctx, args, home, profile, db, client, out)
 }
 
 func checkArgs(args []string) error {
@@ -114,7 +127,7 @@ func validTaskNumber(id string) bool {
 	return err == nil && number != 0 && id == fmt.Sprintf("T-%d", number)
 }
 
-func execute(ctx context.Context, args []string, home string, db *store.Store, client *http.Client, out io.Writer) error {
+func execute(ctx context.Context, args []string, home, profile string, db *store.Store, client *http.Client, out io.Writer) error {
 	switch args[0] {
 	case "task":
 		task, err := taskloop.Load(args[2])
@@ -151,14 +164,14 @@ func execute(ctx context.Context, args []string, home string, db *store.Store, c
 		if err != nil {
 			return err
 		}
-		_, err = taskloop.Run(ctx, args[1], taskloop.Options{Home: home, WorkerExe: filepath.Join(filepath.Dir(exe), workerName), Store: db, Client: client, Progress: os.Stderr})
+		_, err = taskloop.Run(ctx, args[1], taskloop.Options{Home: home, Profile: profile, WorkerExe: filepath.Join(filepath.Dir(exe), workerName), Store: db, Client: client, Progress: os.Stderr})
 		return err
 	default:
 		filter := ""
 		if len(args) == 2 {
 			filter = args[1]
 		}
-		roles, err := provider.Load(home, os.Stderr, client, db)
+		roles, err := provider.Load(home, profile, os.Stderr, client, db)
 		if err != nil {
 			return err
 		}
@@ -166,8 +179,8 @@ func execute(ctx context.Context, args []string, home string, db *store.Store, c
 	}
 }
 
-func login(ctx context.Context, name string) error {
-	dir, err := config.SecretsDir()
+func login(ctx context.Context, profile, name string) error {
+	dir, err := config.SecretsDir(profile)
 	if err != nil {
 		return err
 	}

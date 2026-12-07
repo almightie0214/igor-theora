@@ -16,10 +16,11 @@ import (
 )
 
 func TestConsoleRolesApplyToNextRunAndLogout(t *testing.T) {
+	t.Parallel()
 	c := newTaskCLI(t)
 	id := c.add()
 	c.fakeProvider("new-model")
-	api := startHomeConsole(t, c.home)
+	api := startHomeConsole(t, c.home, c.profile)
 	path := "/api/settings/roles"
 	var doc struct {
 		Roles map[string][]map[string]string
@@ -71,7 +72,7 @@ func TestConsoleRolesApplyToNextRunAndLogout(t *testing.T) {
 		t.Fatal(got)
 	}
 	// With no account left the run says so instead of reporting blocked accounts.
-	if err := cli.Command(t.Context(), []string{"run", id}, c.client, io.Discard); err == nil || !strings.Contains(err.Error(), "not logged in") || strings.Contains(err.Error(), "blocked") {
+	if err := cli.Command(t.Context(), []string{"run", id}, c.home, c.profile, c.client, io.Discard); err == nil || !strings.Contains(err.Error(), "not logged in") || strings.Contains(err.Error(), "blocked") {
 		t.Fatal(err)
 	}
 }
@@ -104,6 +105,7 @@ func (c *consoleTest) cliRoleErrors(path string) {
 }
 
 func TestLogoutAndStatusWithoutDB(t *testing.T) {
+	t.Parallel()
 	c := newTaskCLI(t)
 	c.fakeProvider("planner")
 	if got := c.command("status"); !strings.Contains(got, "codex") {
@@ -119,9 +121,10 @@ func TestLogoutAndStatusWithoutDB(t *testing.T) {
 }
 
 func TestConsoleUsageReport(t *testing.T) {
+	t.Parallel()
 	c := newTaskCLI(t)
 	id := c.add()
-	api := startHomeConsole(t, c.home)
+	api := startHomeConsole(t, c.home, c.profile)
 	conv, err := api.db.CreateConversation("repo2", "", c.home, "default", config.Target{}, store.HumanWord{Body: "대화 제목"}, nil)
 	if err != nil {
 		t.Fatal(err)

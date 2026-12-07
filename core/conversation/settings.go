@@ -184,7 +184,7 @@ func (e *Engine) loadRules() (*permission.Rules, error) {
 	if e.rules != nil {
 		return e.rules, nil
 	}
-	r, err := permission.Load(e.Home)
+	r, err := permission.Load(e.Home, e.Profile)
 	if err == nil {
 		e.rules = r
 	}
@@ -193,7 +193,7 @@ func (e *Engine) loadRules() (*permission.Rules, error) {
 func (e *Engine) changeRule(edit func(*permission.Rules) error) error {
 	e.settings.Lock()
 	defer e.settings.Unlock()
-	r, err := permission.Load(e.Home)
+	r, err := permission.Load(e.Home, e.Profile)
 	if err != nil {
 		return err
 	}

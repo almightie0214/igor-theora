@@ -13,6 +13,7 @@ import (
 )
 
 func TestConsoleSnapshotRange(t *testing.T) {
+	t.Parallel()
 	c := startConsole(t)
 	project := testdir.New(t)
 	work := testdir.New(t)

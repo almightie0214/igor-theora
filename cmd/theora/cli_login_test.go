@@ -21,6 +21,7 @@ import (
 // the same key or the same service account replaces its credential in place, and a number freed
 // by logout is never given out again. A run tries accounts in that order.
 func TestCLILogin(t *testing.T) {
+	t.Parallel()
 	c := newTaskCLI(t)
 	id := c.add()
 	const target = `[{"provider":"coral","model":"test-model","effort":"high","context_window":100000},{"provider":"vertex","model":"test-model","effort":"high","context_window":100000}]`
@@ -49,7 +50,7 @@ func TestCLILogin(t *testing.T) {
 	})
 	login := func(provider, input string) {
 		t.Helper()
-		if out, err := cliStart(t, input, "login", provider)(); err != nil {
+		if out, err := cliStart(t, placeEnv(c.home, c.profile), input, "login", provider)(); err != nil {
 			t.Fatalf("login %s: %s %v", provider, out, err)
 		}
 	}
@@ -59,7 +60,7 @@ func TestCLILogin(t *testing.T) {
 	key := cliRSAKey(t)
 	login("vertex", cliServiceAccount(t, key, "test@example.invalid", "1"))
 	login("vertex", cliServiceAccount(t, key, "other@example.invalid", "2"))
-	api := startHomeConsole(t, c.home)
+	api := startHomeConsole(t, c.home, c.profile)
 	accounts := func(want ...string) {
 		t.Helper()
 		var rows []struct{ Provider, Account, Email string }

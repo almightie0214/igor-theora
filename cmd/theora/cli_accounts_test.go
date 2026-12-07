@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 // cliStep is one provider request a test expects, in order: method and credential, and the answer.
@@ -109,15 +109,16 @@ const cliDecide = `{"type":"response.output_item.done","item":{"type":"function_
 // when every account is known blocked a run ends all_blocked without asking any provider; and a
 // console quota refresh stores new windows without leaking provider bodies.
 func TestCLIAccountFallback(t *testing.T) {
+	testdir.SRT(t) // the second run starts the implementer's worker under srt
 	c := newTaskCLI(t)
 	id := c.add()
 	const targets = `[{"provider":"codex","model":"m","effort":"high","context_window":100000},{"provider":"claude","model":"next","effort":"low","context_window":100000}]`
 	writeFile(t, filepath.Join(c.home, "config", "theora.json"), fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s}}`, targets))
 	// Installed theora keeps the profile folder out of the sandbox's reach; the implementer's worker checks it.
-	if err := fileio.EnsurePrivateDirectory(filepath.Join(os.Getenv("USERPROFILE"), ".theora")); err != nil {
+	if err := fileio.EnsurePrivateDirectory(filepath.Join(c.profile, ".theora")); err != nil {
 		t.Fatal(err)
 	}
-	secrets := filepath.Join(os.Getenv("USERPROFILE"), ".theora", "secrets")
+	secrets := filepath.Join(c.profile, ".theora", "secrets")
 	expires := time.Now().Add(time.Hour).Format(time.RFC3339)
 	for file, token := range map[string]string{"codex-auth": "A", "codex-auth-2": "B"} {
 		writeFile(t, filepath.Join(secrets, file+".json"), fmt.Sprintf(`{"provider":"codex","access_token":%q,"refresh_token":"refresh","account_id":"acct-%s","expires_at":%q}`, token, token, expires))
@@ -126,7 +127,7 @@ func TestCLIAccountFallback(t *testing.T) {
 	s := &cliSteps{t: t}
 	var url string
 	c.client, url = cliServer(t, s.serve)
-	api := cliConsole(t, c.home, url, false)
+	api := cliConsole(t, c.home, c.profile, url, false)
 	reset := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
 	past := strconv.FormatInt(time.Now().Add(-time.Minute).Unix(), 10)
 	full := func(reset string) []string {
@@ -165,7 +166,7 @@ func TestCLIAccountFallback(t *testing.T) {
 	})
 	implementer := s.add(codex+"A", cliStatus(429, `{"error":{"code":"usage_limit_reached"}}`, full(reset)...))
 	// The implementer needs the worker, so this run is the installed command.
-	run := cliCommand(t.Context(), t, cliInstalled(t), "", []string{"THEORA_HOME=" + c.home, "THEORA_TEST_CLI_MODEL=" + url}, "run", id)
+	run := cliCommand(t.Context(), t, installed(t, "console-test"), "", append(placeEnv(c.home, c.profile), "THEORA_TEST_CLI_MODEL="+url), "run", id)
 	if out, err := run.CombinedOutput(); err == nil || !strings.Contains(string(out), "blocked") {
 		t.Fatalf("run 2: %v: %s", err, out)
 	}

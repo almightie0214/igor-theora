@@ -16,6 +16,7 @@ import (
 )
 
 func TestUnpinnedAcceptanceRetry(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	g.Criteria[0].Verify = "auto"
 	addTask(t, &g, o)
@@ -40,6 +41,7 @@ func TestUnpinnedAcceptanceRetry(t *testing.T) {
 }
 
 func TestPieceSessionRecovery(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	coordinator := &script{turns: []codex.Response{
 		reply(spawn("silent piece"), call("wait")),
@@ -94,6 +96,7 @@ func TestPieceSessionRecovery(t *testing.T) {
 }
 
 func TestStoreWriteStopsTask(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	db := taskDB(t)
 	if _, err := db.Exec("create trigger stop_events before insert on events when new.role='implementer' begin select raise(abort,'cannot persist event'); end"); err != nil {

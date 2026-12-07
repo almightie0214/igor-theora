@@ -51,6 +51,7 @@ func checkLandingRecord(t *testing.T, g taskloop.Task, res taskloop.Result) {
 }
 
 func TestLandingUpdatesBaseWorktreeAndOrigin(t *testing.T) {
+	t.Parallel()
 	root := testdir.New(t)
 	g, o, p := fixture(t, root)
 	put(t, filepath.Join(g.Repo, ".gitattributes"), "result filter=landingtest\nlines.txt text eol=crlf\n")
@@ -67,9 +68,9 @@ func TestLandingUpdatesBaseWorktreeAndOrigin(t *testing.T) {
 	if err := os.Mkdir(hooks, 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("THEORA_TEST_HOOK_LOG", filepath.ToSlash(filepath.Join(root, "hook-log")))
+	log := filepath.ToSlash(filepath.Join(root, "hook-log"))
 	for _, name := range []string{"pre-push", "post-merge"} {
-		putExecutable(t, filepath.Join(hooks, name), "#!/bin/sh\necho \""+name+" $GIT_TERMINAL_PROMPT\" >> \"$THEORA_TEST_HOOK_LOG\"\n")
+		putExecutable(t, filepath.Join(hooks, name), "#!/bin/sh\necho \""+name+" $GIT_TERMINAL_PROMPT\" >> '"+log+"'\n")
 	}
 	git(t, g.Repo, "config", "core.hooksPath", hooks)
 	p.turns = []codex.Response{reply(write("result", "landed\n"), write("lines.txt", "one\ntwo\n"), report("done", "ready")), reply(report("done", "pass"))}
@@ -111,8 +112,10 @@ func checkLandingDecision(t *testing.T, g taskloop.Task, res taskloop.Result) {
 }
 
 func TestLandingPushFailureAndResume(t *testing.T) {
+	t.Parallel()
 	for _, alreadyPushed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("pushed-before-restart=%t", alreadyPushed), func(t *testing.T) {
+			t.Parallel()
 			checkPushResume(t, alreadyPushed)
 		})
 	}
@@ -156,6 +159,7 @@ func checkPushResume(t *testing.T, alreadyPushed bool) {
 }
 
 func TestLandingPreservesPartialStaging(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	put(t, filepath.Join(g.Repo, ".gitignore"), "*.tmp\nignored-folder/\n")
 	git(t, g.Repo, "commit", "-am", "ignore generated folder")
@@ -186,6 +190,7 @@ func TestLandingPreservesPartialStaging(t *testing.T) {
 }
 
 func TestLandingIndexOnlyConflictKeepsStagedBlob(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	put(t, filepath.Join(g.Repo, "base"), "staged only")
 	git(t, g.Repo, "add", "base")
@@ -207,8 +212,10 @@ func TestLandingIndexOnlyConflictKeepsStagedBlob(t *testing.T) {
 }
 
 func TestLandingDivergedBasesWithGeneratedGate(t *testing.T) {
+	t.Parallel()
 	for _, external := range []bool{false, true} {
 		t.Run(fmt.Sprintf("origin-gate=%t", external), func(t *testing.T) {
+			t.Parallel()
 			root := testdir.New(t)
 			g, o, p := fixture(t, root)
 			git(t, g.Repo, "rm", gate.Filename)
@@ -256,6 +263,7 @@ func TestLandingDivergedBasesWithGeneratedGate(t *testing.T) {
 }
 
 func TestLandingRechecksAfterBaseMovesAtReview(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	p.turns = []codex.Response{reply(write("result", "ready"), report("done", "ready"))}
 	var latest string
@@ -276,6 +284,7 @@ func TestLandingRechecksAfterBaseMovesAtReview(t *testing.T) {
 }
 
 func TestLandingCatchUpConflictReturnsToCoordinator(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	put(t, filepath.Join(g.Repo, "overlap.txt"), "old")
 	git(t, g.Repo, "add", "overlap.txt")
@@ -311,12 +320,14 @@ func TestLandingCatchUpConflictReturnsToCoordinator(t *testing.T) {
 }
 
 func TestLandingWorktreeConflict(t *testing.T) {
+	t.Parallel()
 	for _, resolved := range []bool{true, false} {
 		name := "unresolved"
 		if resolved {
 			name = "resolved"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			g, o, p := fixture(t, testdir.New(t))
 			origin := fakeOrigin(t, g)
 			base := git(t, g.Repo, "rev-parse", "HEAD")
@@ -377,6 +388,7 @@ func checkBackupFiles(t *testing.T, res taskloop.Result, staged string) {
 }
 
 func TestResumeConflictingGateDefinitions(t *testing.T) {
+	t.Parallel()
 	root := testdir.New(t)
 	g, o, p := fixture(t, root)
 	origin := fakeOrigin(t, g)

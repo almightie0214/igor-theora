@@ -21,6 +21,7 @@ import (
 // The assistant reads, searches, views images and runs host shell commands in the project;
 // every result, refusal and argument error comes back to the model in its next request.
 func TestChatTools(t *testing.T) {
+	t.Parallel()
 	c, repo, m, _ := chatServer(t)
 	picture := chatPNG(t, 1)
 	large := strings.Repeat("abcdef", 2000)

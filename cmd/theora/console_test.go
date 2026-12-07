@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -49,27 +50,35 @@ func TestConsoleProcess(t *testing.T) {
 		roots.AddCert(cert)
 		client = &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}}
 	}
-	if err := cli.Command(ctx, []string{"console", "--addr", "127.0.0.1:0"}, client, io.Discard); err != nil {
+	args := []string{"console", "--addr", "127.0.0.1:0"}
+	home, profile, err := cli.Locate(args)
+	if err == nil {
+		err = cli.Command(ctx, args, home, profile, client, io.Discard)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 }
 
 type consoleTest struct {
-	t         *testing.T
-	db        *store.Store
-	url, home string
+	t                  *testing.T
+	db                 *store.Store
+	url, home, profile string
 }
 
 func startConsole(t *testing.T) *consoleTest {
 	t.Helper()
-	return startHomeConsole(t, testdir.Home(t))
+	home, profile := testdir.Home(t)
+	return startHomeConsole(t, home, profile)
 }
-func startHomeConsole(t *testing.T, home string) *consoleTest {
+
+// startHomeConsole runs `theora console` for home and profile in a child process; env adds to its environment.
+func startHomeConsole(t *testing.T, home, profile string, env ...string) *consoleTest {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestConsoleProcess$")
-	cmd.Env = append(os.Environ(), "THEORA_TEST_CONSOLE=1")
+	cmd.Env = slices.Concat(os.Environ(), placeEnv(home, profile), env, []string{"THEORA_TEST_CONSOLE=1"})
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +113,7 @@ func startHomeConsole(t *testing.T, home string) *consoleTest {
 	if !ok || token != readConsoleToken(t, home) {
 		t.Fatal("잘못된 로그인 주소")
 	}
-	return &consoleTest{t, db, base, home}
+	return &consoleTest{t, db, base, home, profile}
 }
 func readConsoleToken(t *testing.T, home string) string {
 	t.Helper()
@@ -152,12 +161,13 @@ func (c *consoleTest) check(method, path, body, host string, h map[string]string
 }
 
 func TestConsoleBoundaries(t *testing.T) {
+	t.Parallel()
 	c := startConsole(t)
-	err := cli.Command(t.Context(), []string{"console", "--addr", "127.0.0.1:0"}, nil, io.Discard)
+	err := cli.Command(t.Context(), []string{"console", "--addr", "127.0.0.1:0"}, c.home, c.profile, nil, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), c.url) {
 		t.Fatalf("second console: %v", err)
 	}
-	if err := cli.Command(t.Context(), []string{"console", "--addr", "0.0.0.0:0"}, nil, io.Discard); err == nil {
+	if err := cli.Command(t.Context(), []string{"console", "--addr", "0.0.0.0:0"}, c.home, c.profile, nil, io.Discard); err == nil {
 		t.Fatal("wildcard listener accepted")
 	}
 	c.check("GET", "/task/t", "", "attacker.invalid", nil, 403)
@@ -174,6 +184,7 @@ func TestConsoleBoundaries(t *testing.T) {
 }
 
 func TestConsoleLogin(t *testing.T) {
+	t.Parallel()
 	c := startConsole(t)
 	anon := map[string]string{"Cookie": ""}
 	for _, path := range []string{"/", "/sw.js", "/manifest.webmanifest", "/api/health", "/api/events"} {
@@ -244,6 +255,7 @@ func readFrame(t *testing.T, r *bufio.Reader) frame {
 	}
 }
 func TestConsoleEventStreams(t *testing.T) {
+	t.Parallel()
 	c := startConsole(t)
 	id, err := c.db.AddTask("repo", "base", nil)
 	if err != nil {
@@ -299,6 +311,7 @@ func TestConsoleEventStreams(t *testing.T) {
 }
 
 func TestConsoleTaskFacts(t *testing.T) {
+	t.Parallel()
 	c := startConsole(t)
 	db := c.db
 	must := func(err error) {

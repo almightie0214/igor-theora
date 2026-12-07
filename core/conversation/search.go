@@ -20,17 +20,13 @@ import (
 
 const searchLimit = 200
 
-func search(ctx context.Context, project, pattern, path, glob string, canRead func(string) (bool, error)) (string, error) {
+func search(ctx context.Context, project, profile, pattern, path, glob string, canRead func(string) (bool, error)) (string, error) {
 	re, err := regexp.Compile(pattern)
 	if err != nil {
 		return "", fmt.Errorf("검색 정규식 오류: %w", err)
 	}
 	if _, err := filepath.Match(glob, ""); err != nil {
 		return "", fmt.Errorf("검색 파일 패턴 오류: %w", err)
-	}
-	profile, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
 	}
 	root := permission.Absolute(project, profile, path)
 	info, err := os.Stat(root)

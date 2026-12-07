@@ -110,7 +110,7 @@ func (l *live) todo(_ context.Context, a toolArgs) (string, error) {
 	return "할 일 목록을 저장함", l.Store.SetTodos(l.c.ID, a.Items, false)
 }
 func (l *live) searchFiles(ctx context.Context, a toolArgs) (string, error) {
-	return search(ctx, l.c.Repo, a.Pattern, a.Path, a.Glob, func(path string) (bool, error) {
+	return search(ctx, l.c.Repo, l.Profile, a.Pattern, a.Path, a.Glob, func(path string) (bool, error) {
 		p := Pending{ID: rand.Text(), Action: "read", Tool: "search", Target: path, Summary: path}
 		out, err := l.authorize(ctx, p)
 		return out == "", err

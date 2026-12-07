@@ -16,6 +16,7 @@ import (
 )
 
 func TestResumeIntervention(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	setChecks(t, g.Repo, shellLine("if not exist fixed exit /b 1", "test -f fixed"))
 	o.Orchestrator = model(func(context.Context, codex.Request) (codex.Response, error) { return reply(propose()), nil })
@@ -40,12 +41,14 @@ func TestResumeIntervention(t *testing.T) {
 }
 
 func TestResumeAcceptance(t *testing.T) {
+	t.Parallel()
 	for _, change := range []bool{false, true} {
 		name := "same"
 		if change {
 			name = "changed"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			g, o, _ := fixture(t, testdir.New(t))
 			g.Criteria = []gate.Criterion{{Text: "old criterion", Verify: "auto"}}
 			addTask(t, &g, o)
@@ -91,6 +94,7 @@ func TestResumeAcceptance(t *testing.T) {
 }
 
 func TestResumePendingReport(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	db := taskDB(t)
 	o.Implementer = &script{turns: []codex.Response{
@@ -135,6 +139,7 @@ func TestResumePendingReport(t *testing.T) {
 }
 
 func TestResumeRecordedWait(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	o.Implementer = &script{turns: []codex.Response{reply(report("done", "durable report"))}}
 	wait := call("wait")
@@ -155,6 +160,7 @@ func TestResumeRecordedWait(t *testing.T) {
 }
 
 func TestResumePinnedCheckout(t *testing.T) {
+	t.Parallel()
 	root := testdir.New(t)
 	g, o, impl := fixture(t, root)
 	git(t, g.Repo, "rm", gate.Filename)
@@ -186,6 +192,7 @@ func TestResumePinnedCheckout(t *testing.T) {
 }
 
 func TestResumeCanceledAsk(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
