@@ -71,7 +71,7 @@ func TestConcurrentTasks(t *testing.T) {
 		opts.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass")), reply(report("done", "pass after catch-up"))}}
 		wg.Go(func() {
 			<-start
-			res, err := taskloop.Run(t.Context(), task.ID, opts)
+			res, err := run(t.Context(), task.ID, opts)
 			results[i] = res
 			if err != nil || res.Reason != "passed" {
 				t.Errorf("%s: %+v %v", id, res, err)

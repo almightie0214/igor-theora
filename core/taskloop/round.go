@@ -103,7 +103,7 @@ func (r *run) coordinate() (string, error) {
 		}
 		brief += b.String()
 	}
-	s := session.Session{Role: "orchestrator", Provider: r.opts.Orchestrator, Contract: orchestratorContract, Tools: session.Tools{Harness: r.tools()}}
+	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract, Tools: session.Tools{Harness: r.tools()}}
 	checkpoint := r.coordinator
 	if r.notice != "" {
 		inbox := make(chan session.Message, 1)

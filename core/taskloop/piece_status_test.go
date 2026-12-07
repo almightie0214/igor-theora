@@ -3,8 +3,8 @@ package taskloop_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,7 +27,7 @@ func TestUnpinnedAcceptanceRetry(t *testing.T) {
 	o.Orchestrator = coordinator
 	done := call("report", "status", "done", "summary", "ready", "command", shellLine("type check.txt", "cat check.txt"))
 	p.turns = []codex.Response{reply(report("blocked", "need more context")), reply(done), reply(write("check.txt", "check"), done), reply(report("done", "pass"))}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" || len(coordinator.requests) != 3 {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -61,7 +61,8 @@ func TestPieceSessionRecovery(t *testing.T) {
 			}
 			return reply(codex.Item{Kind: "message", Role: "assistant", Text: "still thinking"}), nil
 		case strings.Contains(prompt, "unavailable model"):
-			return codex.Response{}, errors.New("ordinary provider failure")
+			// The provider stays down through every retry.
+			return codex.Response{}, &testdir.HTTPError{Status: 503, Body: "ordinary provider failure", Header: http.Header{"Retry-After": {"0"}}}
 		case firstRun == "":
 			firstRun = r.RunID
 			return reply(write("partial", "completed before overflow")), nil
@@ -75,7 +76,7 @@ func TestPieceSessionRecovery(t *testing.T) {
 		}
 	})
 	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass"))}}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -88,7 +89,7 @@ func TestPieceSessionRecovery(t *testing.T) {
 			t.Fatalf("request %d after a reply without tools ends with %+v", i, last)
 		}
 	}
-	expectOutput(t, coordinator.requests[2], "wait", "error", "ordinary provider failure")
+	expectOutput(t, coordinator.requests[2], "wait", "error", "retry limit")
 	expectOutput(t, coordinator.requests[3], "wait", "finished", "partial")
 }
 
@@ -100,7 +101,7 @@ func TestStoreWriteStopsTask(t *testing.T) {
 	}
 	var progress bytes.Buffer
 	o.Progress = &progress
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err == nil || res.Reason != "error" || res.Commit != "" || !strings.Contains(err.Error(), "cannot persist event") {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -114,7 +115,7 @@ func TestStoreWriteStopsTask(t *testing.T) {
 	if _, err := db.Exec("create trigger stop_status before insert on events when new.kind='task_status' and new.summary='error' begin select raise(abort,'cannot persist stop'); end"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil || !strings.Contains(err.Error(), "cannot persist stop") {
+	if _, err := run(t.Context(), g.ID, o); err == nil || !strings.Contains(err.Error(), "cannot persist stop") {
 		t.Fatal(err)
 	}
 	var status string
@@ -127,7 +128,7 @@ func TestStoreWriteStopsTask(t *testing.T) {
 }
 
 // A snapshot that cannot be stored after a tool call stops the remaining calls.
-func checkSnapshotFailure(t *testing.T, g taskloop.Task, o taskloop.Options) {
+func checkSnapshotFailure(t *testing.T, g taskloop.Task, o options) {
 	t.Helper()
 	db := taskDB(t)
 	if _, err := db.Exec("drop trigger stop_events; drop trigger stop_status"); err != nil {
@@ -150,7 +151,7 @@ func checkSnapshotFailure(t *testing.T, g taskloop.Task, o taskloop.Options) {
 		}
 		return reply(first, second), nil
 	})
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err == nil || res.Reason != "error" || !strings.Contains(err.Error(), "import snapshot") {
 		t.Fatalf("%+v %v", res, err)
 	}

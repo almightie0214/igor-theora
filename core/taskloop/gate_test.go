@@ -51,7 +51,7 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 		reply(tool("shell", map[string]string{"command": shellLine(`echo implementer>"%GOCACHE%\marker"`, `echo implementer>"$GOCACHE/marker"`)}), write(".env", "changed"), write("build.tmp", "artifact"), write(".gitignore", ""), write(gate.Filename, `{"checks":[{"run":"echo model-defined-gate"}]}`), done),
 		reply(write("fixed", "yes"), done), reply(tool("read", map[string]string{"path": "gate-output"})), reply(report("done", "accepted")),
 	}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Round != 2 {
 		t.Fatalf("%+v %v; verdicts %+v", res, err, gateResults(t))
 	}
@@ -83,8 +83,8 @@ func TestGateFailureKeysAndLogs(t *testing.T) {
 	goCmd := shellLine("(for /L %i in (1,1,1200) do @echo prefix-%i) & "+failGo+" & exit /b 1", `seq -f 'prefix-%g' 1200; cat work; echo; echo '--- FAIL: TestBoundary/sub (0.01s)'; echo 'FAIL example.org/pkg 0.02s'; seq -f 'output-line-%g' 1200; exit 1`)
 	other := shellLine("type work & exit /b 3", "cat work; exit 3")
 	setChecks(t, g.Repo, goCmd, other)
-	res, err := taskloop.Run(t.Context(), g.ID, o)
-	if err == nil || res.Reason != "error" {
+	res, err := run(t.Context(), g.ID, o)
+	if err == nil || res.Reason != "all_blocked" {
 		t.Fatalf("%+v %v", res, err)
 	}
 	vs := gateResults(t)
@@ -112,8 +112,8 @@ func TestGatePrepareFailure(t *testing.T) {
 	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["echo failed-install && git rev-parse --verify missing-ref"],"checks":[{"run":"echo unexpected-check"}]}`)
 	git(t, g.Repo, "commit", "-am", "prepare")
 	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready"))}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
-	if err == nil || res.Reason != "error" {
+	res, err := run(t.Context(), g.ID, o)
+	if err == nil || res.Reason != "all_blocked" {
 		t.Fatalf("%+v %v", res, err)
 	}
 	v := gateResults(t)[0]
@@ -130,7 +130,7 @@ func TestGateStalledCommandShowsCause(t *testing.T) {
 	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["`+stallLine+`"],"checks":[{"run":"echo unexpected-check"}]}`)
 	git(t, g.Repo, "commit", "-am", "prepare")
 	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready"))}
-	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil {
+	if _, err := run(t.Context(), g.ID, o); err == nil {
 		t.Fatal("expected the orchestrator script to run out")
 	}
 	v := gateResults(t)[0]
@@ -169,7 +169,7 @@ func TestGeneratedGateDefinition(t *testing.T) {
 				p.turns = append(p.turns, reply(report("done", `{"prepare":["echo prepared>install"],"checks":[{"run":"git hash-object install"}]}`)),
 					reply(tool("shell", map[string]string{"command": "git ls-files --error-unmatch theora.gate.json && echo yes>result"}), report("done", "ready")), reply(report("done", "accepted")))
 			}
-			res, err := taskloop.Run(t.Context(), g.ID, o)
+			res, err := run(t.Context(), g.ID, o)
 			if tc.stop {
 				if err == nil || res.Reason != "error" || !strings.Contains(res.Detail, "unknown gate field") || res.Round != 0 || res.Commit != "" || len(p.requests) != 2 {
 					t.Fatalf("%+v %v", res, err)
@@ -230,7 +230,7 @@ func TestGateClassification(t *testing.T) {
 	git(t, g.Repo, "commit", "-am", "gate fixture")
 	token := "AKIA" + strings.Repeat("X", 16)
 	p.turns = []codex.Response{reply(write("go.mod", "module example\n"), write("package.json", "{}"), write(".github/workflows/ci.yml", "ci"), write("install.ps1", "echo build"), write("tools/check.go", "file"), write("tools-alt/check.go", "file"), write("test/added", "test"), write("testdata/input", "data"), write("tests/short", "first\n"), write("new_test.go", "test"), write("config.txt", token), write("README", "harmless"), tool("shell", map[string]string{"command": shellLine(`del old.spec.ts && move moved\keep renamed`, "rm old.spec.ts && mv moved/keep renamed")}), report("done", "ready")), reply(report("done", "accepted"))}
-	_, err := taskloop.Run(t.Context(), g.ID, o)
+	_, err := run(t.Context(), g.ID, o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestGatePairMetrics(t *testing.T) {
 	git(t, g.Repo, "add", ".")
 	git(t, g.Repo, "commit", "-m", "metrics base")
 	p.turns = []codex.Response{reply(write("example.go", "\tupdated\nunchanged\n\n"), write("example_test.go", "flat\n\t    nested\n"), write("binary.bin", "\x00binary"), report("done", "ready")), reply(report("done", "accepted"))}
-	_, err := taskloop.Run(t.Context(), g.ID, o)
+	_, err := run(t.Context(), g.ID, o)
 	if err != nil {
 		t.Fatal(err)
 	}

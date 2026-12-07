@@ -41,7 +41,7 @@ func TestResumeInterruptedLocalLanding(t *testing.T) {
 	resumeAfterLocalInterruption(t, g, o, commit)
 }
 
-func resumeAfterLocalInterruption(t *testing.T, g taskloop.Task, o taskloop.Options, commit string) {
+func resumeAfterLocalInterruption(t *testing.T, g taskloop.Task, o options, commit string) {
 	t.Helper()
 	// An unrelated edit during downtime must survive rollback and replay.
 	put(t, filepath.Join(g.Repo, "later"), "after crash")
@@ -71,12 +71,12 @@ func runLandingChild(t *testing.T, id string) {
 	defer db.Close()
 	p := &script{}
 	writeAndPass(p, "result", "candidate")
-	o := taskloop.Options{Home: home, Store: db, Implementer: p, Reviewer: p, Stall: 3 * time.Minute,
-		Orchestrator: &script{turns: []codex.Response{pieceCycle()}},
+	o := options{t: t, Implementer: p, Reviewer: p, Orchestrator: &script{turns: []codex.Response{pieceCycle()}}}
+	o.Options = taskloop.Options{Home: home, Store: db,
 		StartWorker: func(_ context.Context, _ string, dir string, _ sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
 			return worker{dir: dir, cache: env.Cache}, nil
 		}}
-	res, err := taskloop.Run(t.Context(), id, o)
+	res, err := run(t.Context(), id, o)
 	t.Fatalf("harness returned before interruption: %+v: %v", res, err)
 }
 

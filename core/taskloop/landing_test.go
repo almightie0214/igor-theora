@@ -28,9 +28,9 @@ func writeAndPass(p *script, path, contents string) {
 	p.turns = []codex.Response{reply(write(path, contents), report("done", "ready")), reply(report("done", "pass"))}
 }
 
-func runPassed(t *testing.T, g taskloop.Task, o taskloop.Options) taskloop.Result {
+func runPassed(t *testing.T, g taskloop.Task, o options) taskloop.Result {
 	t.Helper()
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" || res.Commit == "" {
 		t.Fatalf("landing %+v: %v", res, err)
 	}
@@ -89,7 +89,7 @@ func TestLandingUpdatesBaseWorktreeAndOrigin(t *testing.T) {
 	if refs := git(t, g.Repo, "for-each-ref", "--format=%(refname)", "refs/heads/theora"); refs != "" {
 		t.Fatal("unexpected branch", refs)
 	}
-	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil {
+	if _, err := run(t.Context(), g.ID, o); err == nil {
 		t.Fatal("expected already landed error", err)
 	}
 }
@@ -126,7 +126,7 @@ func checkPushResume(t *testing.T, alreadyPushed bool) {
 	base := git(t, g.Repo, "rev-parse", "HEAD")
 	git(t, g.Repo, "remote", "set-url", "origin", filepath.Join(root, "missing"))
 	writeAndPass(p, "result", "reviewed")
-	first, err := taskloop.Run(t.Context(), g.ID, o)
+	first, err := run(t.Context(), g.ID, o)
 	if first.Reason != "landing_failed" || first.Commit == "" || git(t, g.Repo, "rev-parse", g.Base) != base {
 		t.Fatalf("failed push %+v, %v", first, err)
 	}
@@ -390,7 +390,7 @@ func TestResumeConflictingGateDefinitions(t *testing.T) {
 	p.turns = []codex.Response{reply(write("result", "ok"), report("done", "ready"))}
 	first := &script{turns: []codex.Response{pieceCycle()}}
 	o.Orchestrator = first
-	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil {
+	if _, err := run(t.Context(), g.ID, o); err == nil {
 		t.Fatal("expected interrupted coordinator")
 	}
 	expectOutput(t, first.requests[len(first.requests)-1], "propose_done", "base 병합 충돌", gate.Filename)

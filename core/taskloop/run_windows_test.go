@@ -79,7 +79,7 @@ func TestWorkspaceCleanupFailure(t *testing.T) {
 	}
 	var progress bytes.Buffer
 	o.Progress = &progress
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" || git(t, g.Repo, "rev-parse", g.Base) != res.Commit {
 		t.Fatalf("export: %+v, %v", res, err)
 	}
@@ -108,7 +108,7 @@ func TestTaskSRTCleanupFailure(t *testing.T) {
 			}
 			var progress bytes.Buffer
 			o.Progress = &progress
-			res, err := taskloop.Run(t.Context(), g.ID, o)
+			res, err := run(t.Context(), g.ID, o)
 			if err != nil || res.Reason != "passed" || res.Commit == "" || !strings.Contains(progress.String(), "srt-win.exe") {
 				t.Fatalf("cleanup: %+v, %v\n%s", res, err, progress.String())
 			}
@@ -145,7 +145,7 @@ func TestLandingLocalFailureCanResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.turns = []codex.Response{reply(write("a.txt", "new"), write("z.txt", "new"), report("done", "ready")), reply(report("done", "pass"))}
-	first, runErr := taskloop.Run(t.Context(), g.ID, o)
+	first, runErr := run(t.Context(), g.ID, o)
 	if err := windows.CloseHandle(lock); err != nil {
 		t.Fatal(err)
 	}

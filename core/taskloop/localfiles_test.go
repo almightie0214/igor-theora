@@ -63,7 +63,7 @@ func TestTaskLocalFiles(t *testing.T) {
 			write(".gitignore", ""), write("result", "published"), report("done", "ready")),
 		reply(report("done", "accepted")),
 	}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("Run = %+v, %v", res, err)
 	}

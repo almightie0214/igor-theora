@@ -26,8 +26,6 @@ type model func(context.Context, codex.Request) (codex.Response, error)
 func (m model) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
 	return m(ctx, req)
 }
-func (model) Window(context.Context, string, string) (int, error)             { return 1000, nil }
-func (model) RefreshWindow(context.Context, string, string) (int, int, error) { return 1000, 1000, nil }
 
 func call(name string, args ...string) codex.Item {
 	fields := map[string]string{}
@@ -133,7 +131,7 @@ func TestParallelPiecesAskAndReview(t *testing.T) {
 	})
 	reviewer := &script{turns: []codex.Response{reply(report("done", "green verified")), reply(report("done", "final verdict"))}}
 	o.Reviewer = reviewer
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("result %+v: %v", res, err)
 	}
@@ -228,7 +226,7 @@ func TestRestartOrchestrator(t *testing.T) {
 		return codex.Response{}, errors.New("extra turn")
 	})
 	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "accepted"))}}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -245,7 +243,7 @@ func TestAllBlockedStopsTask(t *testing.T) {
 	o.Implementer = model(func(context.Context, codex.Request) (codex.Response, error) {
 		return codex.Response{}, fmt.Errorf("implementer: %w", provider.ErrAllBlocked)
 	})
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err == nil || res.Reason != "all_blocked" || !strings.Contains(progress.String(), "all_blocked") {
 		t.Fatalf("%+v %v %s", res, err, progress.String())
 	}
@@ -279,8 +277,8 @@ func TestHumanMessageBeforeNextOrchestratorRequest(t *testing.T) {
 		}
 		return codex.Response{}, stop
 	})
-	res, err := taskloop.Run(t.Context(), g.ID, o)
-	if !errors.Is(err, stop) || res.Round != 1 || requests != 2 {
+	res, err := run(t.Context(), g.ID, o)
+	if !strings.Contains(fmt.Sprint(err), stop.Error()) || res.Round != 1 || requests != 2 {
 		t.Fatal(res, requests, err)
 	}
 	detail, err := o.Store.Detail(t.Context(), g.ID)
@@ -297,7 +295,7 @@ func TestHumanMessageBeforeNextOrchestratorRequest(t *testing.T) {
 		}
 		return codex.Response{}, stop
 	})
-	if _, err := taskloop.Run(t.Context(), g.ID, o); !errors.Is(err, stop) {
+	if _, err := run(t.Context(), g.ID, o); !strings.Contains(fmt.Sprint(err), stop.Error()) {
 		t.Fatal(err)
 	}
 }
@@ -337,8 +335,8 @@ func TestOrchestratorHasOriginAfterHandoff(t *testing.T) {
 		}
 		return reply(), nil
 	})
-	_, err = taskloop.Run(t.Context(), id, o)
-	if !errors.Is(err, stop) {
+	_, err = run(t.Context(), id, o)
+	if !strings.Contains(fmt.Sprint(err), stop.Error()) {
 		t.Fatal(err)
 	}
 }

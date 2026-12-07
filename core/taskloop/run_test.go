@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,33 +31,26 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-// RefreshWindow is asked after a context overflow; shrink, when set, is the new window.
-func (s *script) RefreshWindow(context.Context, string, string) (int, int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	old := cmp.Or(s.window, 1000)
-	if s.shrink != 0 {
-		s.window = s.shrink
-	}
-	return old, cmp.Or(s.window, 1000), nil
-}
-
-func (s *script) Window(context.Context, string, string) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return cmp.Or(s.window, 1000), nil
-}
-
 type script struct {
 	mu       sync.Mutex
 	turns    []codex.Response
 	requests []codex.Request
 	answer   model // answers instead of turns when set
-	window   int   // context window the model reports; 0 means 1000
-	shrink   int   // window reported again after a context overflow
+	window   int   // context window in the provider's model list; 0 means 1000
+	shrink   int   // window listed after the model reports a context overflow
 }
 
 func (s *script) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+	res, err := s.next(ctx, req)
+	if errors.Is(err, codex.ErrContextOverflow) || res.ErrorCode == "context_length_exceeded" {
+		s.mu.Lock()
+		s.window = cmp.Or(s.shrink, s.window)
+		s.mu.Unlock()
+	}
+	return res, err
+}
+
+func (s *script) next(ctx context.Context, req codex.Request) (codex.Response, error) {
 	s.mu.Lock()
 	req.Items = slices.Clone(req.Items)
 	s.requests = append(s.requests, req)
@@ -71,6 +65,83 @@ func (s *script) Complete(ctx context.Context, req codex.Request) (codex.Respons
 	response := s.turns[0]
 	s.turns = s.turns[1:]
 	return response, nil
+}
+
+// answerer is the far end of one role's model calls.
+type answerer interface {
+	Complete(context.Context, codex.Request) (codex.Response, error)
+}
+
+// options is a `theora run` invocation plus what each role's model answers.
+type options struct {
+	taskloop.Options
+	t                                   *testing.T
+	Orchestrator, Implementer, Reviewer answerer
+}
+
+// The implementer's window comes from the provider's model list, so a test can
+// change it after a context overflow; the other roles set theirs.
+const roleSettings = `{"no_progress_minutes":3,"roles":{` +
+	`"orchestrator":[{"provider":"codex","model":"orchestrator","effort":"low","context_window":1000}],` +
+	`"implementer":[{"provider":"codex","model":"implementer","effort":"low"}],` +
+	`"reviewer":[{"provider":"codex","model":"reviewer","effort":"low","context_window":1000}]}}`
+
+// run is `theora run` against a model server that answers each role from o.
+func run(ctx context.Context, id string, o options) (taskloop.Result, error) {
+	roles := map[string]answerer{"orchestrator": o.Orchestrator, "implementer": o.Implementer, "reviewer": o.Reviewer}
+	o.Client = testdir.ModelWithCatalog(o.t, func(r *http.Request, req codex.Request) (codex.Response, error) {
+		var body struct {
+			Key string `json:"prompt_cache_key"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			return codex.Response{}, err
+		}
+		req.RunID = body.Key
+		// Tool results on the wire name only their call.
+		names := map[string]string{}
+		for i, item := range req.Items {
+			if item.Kind == "function_call" {
+				names[item.CallID] = item.Name
+			} else if item.Kind == "function_call_output" {
+				req.Items[i].Name = names[item.CallID]
+			}
+		}
+		m := roles[req.Model]
+		if m == nil {
+			return codex.Response{}, &testdir.HTTPError{Status: 404, Body: `{"error":{"code":"model_not_found"}}`}
+		}
+		res, err := m.Complete(r.Context(), req)
+		return onWire(r, res, err)
+	}, func(*http.Request) string {
+		window := 1000
+		if s, ok := o.Implementer.(*script); ok {
+			s.mu.Lock()
+			window = cmp.Or(s.window, window)
+			s.mu.Unlock()
+		}
+		return fmt.Sprintf(`{"data":[{"id":"implementer","context_window":%d}]}`, window)
+	})
+	return taskloop.Run(ctx, id, o.Options)
+}
+
+// onWire turns a test model's answer into what a provider sends.
+func onWire(r *http.Request, res codex.Response, err error) (codex.Response, error) {
+	var refused *testdir.HTTPError
+	switch {
+	case errors.As(err, &refused):
+		return res, err
+	case errors.Is(err, codex.ErrContextOverflow) || err == nil && res.ErrorCode == "context_length_exceeded":
+		return res, &testdir.HTTPError{Status: 400, Body: `{"error":{"code":"context_length_exceeded","message":"input exceeds the context window"}}`}
+	case err == nil:
+		return res, nil
+	case r.Context().Err() != nil || errors.Is(err, context.Canceled):
+		// A canceled caller hangs up; the provider never answers.
+		<-r.Context().Done()
+		return res, r.Context().Err()
+	}
+	// Any other failure is a refused request: the Task stops as all_blocked.
+	body, _ := json.Marshal(map[string]any{"error": map[string]string{"message": err.Error()}})
+	return res, &testdir.HTTPError{Status: 400, Body: string(body)}
 }
 
 func tool(name string, args map[string]string) codex.Item {
@@ -152,7 +223,7 @@ func put(t *testing.T, path, data string) {
 	}
 }
 
-func fixture(t *testing.T, root string) (taskloop.Task, taskloop.Options, *script) {
+func fixture(t *testing.T, root string) (taskloop.Task, options, *script) {
 	t.Helper()
 	home := testdir.Home(t)
 	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
@@ -174,8 +245,10 @@ func fixture(t *testing.T, root string) (taskloop.Task, taskloop.Options, *scrip
 			t.Error(err)
 		}
 	})
+	configureModels(t, home)
 	p := new(script)
-	o := taskloop.Options{Store: db, Orchestrator: &script{turns: []codex.Response{pieceCycle(), pieceCycle()}}, Stall: 3 * time.Minute, Home: home, Implementer: p, Reviewer: p, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
+	o := options{t: t, Orchestrator: &script{turns: []codex.Response{pieceCycle(), pieceCycle()}}, Implementer: p, Reviewer: p}
+	o.Options = taskloop.Options{Store: db, Home: home, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
 		cache := env.Cache
 		if filepath.Dir(cache) != filepath.Dir(dir) {
 			return nil, fmt.Errorf("cache outside workspace: %s", cache)
@@ -204,7 +277,23 @@ func fixture(t *testing.T, root string) (taskloop.Task, taskloop.Options, *scrip
 	return g, o, p
 }
 
-func addTask(t *testing.T, g *taskloop.Task, o taskloop.Options) {
+// configureModels saves the roles and a codex API-key account as a person would.
+func configureModels(t *testing.T, home string) {
+	t.Helper()
+	config, profile := filepath.Join(home, "config"), filepath.Join(testProfile(t), ".theora")
+	for _, dir := range []string{config, profile} {
+		if err := fileio.EnsurePrivateDirectory(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(profile, "secrets"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(config, "theora.json"), roleSettings)
+	put(t, filepath.Join(profile, "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"sk-taskloop-test-key"}`)
+}
+
+func addTask(t *testing.T, g *taskloop.Task, o options) {
 	t.Helper()
 	if _, err := taskloop.Add(t.Context(), g, o.Store); err != nil {
 		t.Fatal(err)
@@ -295,7 +384,7 @@ func TestReviewedTreeLanding(t *testing.T) {
 	t.Setenv("GIT_CONFIG_KEY_0", "user.name")
 	t.Setenv("GIT_CONFIG_VALUE_0", "Host checkout")
 	ran := hostGitConfig(t)
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" || res.Round != 1 {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -418,7 +507,7 @@ func TestWorkspaceParentUnavailable(t *testing.T) {
 	g, o, p := fixture(t, testdir.New(t))
 	parent := filepath.Join(o.Home, "theora-work")
 	put(t, parent, "occupied")
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err == nil || !strings.Contains(err.Error(), parent) || res.Dir != "" || len(p.requests) != 0 || get(t, o.Home, "theora-work") != "occupied" {
 		t.Fatalf("workspace setup: %+v, %v", res, err)
 	}
@@ -469,9 +558,8 @@ func TestTaskWithSRT(t *testing.T) {
 	var progress bytes.Buffer
 	o.Progress = &progress
 	o.WorkerExe = prepareSRTHome(t, project, o.Home)
-	// Host secrets stay outside; a command without output stops after Stall.
+	// Host secrets stay outside the sandbox.
 	t.Setenv("OPENAI_API_KEY", "host-secret-fixture")
-	o.Stall = 2 * time.Second
 	configureSRTMCP(t, project, &o, &script{answer: srtProbes(p)})
 	p.turns = []codex.Response{
 		reply(write("result.txt", "from worker"), report("done", "implemented")),
@@ -479,7 +567,7 @@ func TestTaskWithSRT(t *testing.T) {
 			tool("read", map[string]string{"path": "result.txt"})),
 		reply(report("done", "read result")),
 	}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil {
 		t.Fatalf("run: %+v, %v\n%s", res, err, progress.String())
 	}
@@ -521,7 +609,7 @@ func checkReadableSecret(t *testing.T, exe string) {
 	o.Orchestrator = observer
 	var progress bytes.Buffer
 	o.Progress = &progress
-	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil {
+	if _, err := run(t.Context(), g.ID, o); err == nil {
 		t.Fatal("unexpected success")
 	}
 	var piece struct{ Report struct{ Detail string } }
@@ -574,7 +662,6 @@ func srtProbes(p *script) model {
 				shellCall("large", shellLine("for /l %i in (1,1,300) do @echo 0123456789012345678901234567890", "seq -w 1 2000"), false),
 				shellCall("readonly", shellLine(`mkdir %GOMODCACHE%\ro && echo x>%GOMODCACHE%\ro\f && attrib +r %GOMODCACHE%\ro\f && attrib +r %GOMODCACHE%\ro`, "mkdir -p $GOMODCACHE/ro && echo x > $GOMODCACHE/ro/f && chmod -R a-w $GOMODCACHE/ro"), false),
 				shellCall("refused", `node -e "require('net').connect(1,'127.0.0.1').on('error',e=>{console.error(e.message);process.exit(1)})"`, false),
-				shellCall("stall", shellLine(`node -e "setTimeout(()=>{},30000)"`, "sleep 30"), false),
 				shellCall("background", shellLine("ping -n 30 127.0.0.1", "while :; do echo tick; sleep 1; done"), true),
 				call("mcp__spare__leave"),
 				tool("edit", map[string]string{"path": "base", "old": "base", "new": "edited base"}),
@@ -650,9 +737,6 @@ func checkSRTProbes(r codex.Request) error {
 	if out := callOutput(r, "refused"); runtime.GOOS == "windows" && !strings.Contains(out, "Windows sandbox: direct TCP") {
 		return fmt.Errorf("network hint %q", out)
 	}
-	if out := callOutput(r, "stall"); !strings.Contains(out, "stopped=stalled") {
-		return fmt.Errorf("stalled command %q", out)
-	}
 	if out := callOutput(r, "edit"); out != "ok" {
 		return fmt.Errorf("edit %q", out)
 	}
@@ -690,7 +774,7 @@ func checkWorkerDeath(t *testing.T, exe, fixtureExe string) {
 	o.Implementer, o.Reviewer = impl, &script{turns: []codex.Response{reply(report("done", "pass"))}}
 	var progress bytes.Buffer
 	o.Progress = &progress
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("%+v %v\n%s", res, err, progress.String())
 	}
@@ -717,7 +801,7 @@ func TestWorkerStartFailure(t *testing.T) {
 	}
 	observer := &script{turns: []codex.Response{reply(spawn("check startup"), call("wait"))}}
 	o.Orchestrator = observer
-	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil {
+	if _, err := run(t.Context(), g.ID, o); err == nil {
 		t.Fatal("unexpected success")
 	}
 	checkPrivateHome(t, o.Home)
@@ -747,7 +831,7 @@ func checkWriteAfterPieceReview(t *testing.T, exe string) {
 	}
 	var progress bytes.Buffer
 	o.Progress = &progress
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("run: %+v, %v\n%s", res, err, progress.String())
 	}

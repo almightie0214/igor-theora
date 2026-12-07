@@ -45,7 +45,6 @@ func TestAcceptanceRoundsAndStore(t *testing.T) {
 		}
 		// Changing one pinned file and deleting another leaves the gate to the reviewer.
 		resp := reply(call("shell", "command", "echo implementation-command"), write("result.txt", shellLine("green\r\n", "green\n")), write("check.cmd", testCode+shellLine("@rem changed\r\n", "# changed\n")), call("shell", "command", shellLine("del fixture.txt", "rm fixture.txt")), report("done", "feature ready"))
-		resp.Provider, resp.Model, resp.Account = "sample-provider", "sample-model", "sample-account"
 		resp.Usage = codex.Usage{Input: 71, Output: 5, CachedInput: 4, CacheWrite: 8}
 		return resp, nil
 	})
@@ -60,7 +59,7 @@ func TestAcceptanceRoundsAndStore(t *testing.T) {
 	o.Orchestrator = orchestrator
 	reviewer := &script{turns: []codex.Response{reply(report("done", "test remains effective"))}}
 	o.Reviewer = reviewer
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" || res.Round != 2 {
 		t.Fatalf("%+v %v; verdicts: %+v", res, err, gateResults(t))
 	}
@@ -108,7 +107,7 @@ func checkTaskRows(t *testing.T, res taskloop.Result, command string) {
 		"pieces where id='p2' and json_extract(report,'$.tokens')=76 and json_extract(report,'$.commands[0].command')='echo implementation-command' and json_extract(report,'$.commands[0].exit_code')=0",
 		"decisions where actor='harness' and exists(select 1 from acceptance a where a.task_id=decisions.task_id and instr(choice,a.snapshot)>0)",
 		"decisions where actor='orchestrator' and choice='use green'",
-		"usage where provider='sample-provider' and model='sample-model' and account='sample-account' and input+output=76 and piece_id='p2' and role='implementer'",
+		"usage where provider='codex' and model='implementer' and account='codex' and input+output=76 and piece_id='p2' and role='implementer'",
 	} {
 		var found bool
 		if err := db.QueryRow("select exists(select 1 from " + filter + ")").Scan(&found); err != nil || !found {
@@ -175,7 +174,7 @@ func TestRollbackSnapshot(t *testing.T) {
 		}
 		return codex.Response{}, errors.New("extra turn")
 	})
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || git(t, g.Repo, "show", res.Commit+":base") != "base" || git(t, g.Repo, "show", res.Commit+":final") != "published" || git(t, g.Repo, "show", res.Commit+":CLAUDE.md") != "source C" {
 		t.Fatalf("%+v %v", res, err)
 	}

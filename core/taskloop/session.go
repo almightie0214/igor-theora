@@ -17,9 +17,9 @@ func (r *run) event(piece, role, kind, summary, path string) error {
 	return r.opts.Store.Event(r.task.ID, r.round, piece, role, kind, strings.Join(strings.Fields(summary), " "), path)
 }
 func (r *run) gateSession(ctx context.Context, role string, s session.Session) (session.Result, error) {
-	s.Provider = r.opts.Reviewer
+	s.Provider = r.opts.roles.Reviewer
 	if role == "gate-init" {
-		s.Provider = r.opts.Implementer
+		s.Provider = r.opts.roles.Implementer
 	}
 	return r.readSession(ctx, "", s)
 }
@@ -49,7 +49,7 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		r.abort(err)
 		return session.Result{}, err
 	}
-	s.Compact, s.Tools.Stall = r.opts.Compact, r.opts.Stall
+	s.Compact, s.Tools.Stall = r.opts.compact, r.opts.stall
 	var finishDelivery func(bool) error
 	if s.Role == "orchestrator" {
 		s.BeforeReceive = func() ([]session.Message, error) {
@@ -210,5 +210,5 @@ func (r *run) stalled(who, command, stopped string) error {
 		return nil
 	}
 	return r.decide("decision", "harness", who+" 명령이 진전 없음", "명령을 멈춤: "+command,
-		fmt.Sprintf("%s %s 동안 출력과 입출력이 늘지 않음", sandbox.StopText(stopped), cmp.Or(r.opts.Stall, sandbox.DefaultStall)))
+		fmt.Sprintf("%s %s 동안 출력과 입출력이 늘지 않음", sandbox.StopText(stopped), cmp.Or(r.opts.stall, sandbox.DefaultStall)))
 }

@@ -27,7 +27,19 @@ func (e *HTTPError) Error() string { return fmt.Sprintf("HTTP %d %s", e.Status, 
 // talks to it. answer sees the decoded request; r.Body still holds the raw JSON.
 func Model(t *testing.T, answer func(r *http.Request, req codex.Request) (codex.Response, error)) *http.Client {
 	t.Helper()
+	return ModelWithCatalog(t, answer, nil)
+}
+
+// ModelWithCatalog is Model whose GET requests, the provider's model list, get
+// catalog's JSON body. A nil catalog answers them 404 like Model.
+func ModelWithCatalog(t *testing.T, answer func(r *http.Request, req codex.Request) (codex.Response, error), catalog func(r *http.Request) string) *http.Client {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && catalog != nil {
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, catalog(r))
+			return
+		}
 		if r.Method != "POST" {
 			http.NotFound(w, r)
 			return

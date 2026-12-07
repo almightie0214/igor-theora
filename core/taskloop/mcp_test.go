@@ -21,7 +21,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func configureSRTMCP(t *testing.T, project string, o *taskloop.Options, p *script) {
+func configureSRTMCP(t *testing.T, project string, o *options, p *script) {
 	t.Helper()
 	exe := filepath.Join(o.Home, "bin", "fixture.exe")
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./core/taskloop/testdata/mcp")
@@ -119,7 +119,7 @@ func TestTaskBrokenMCP(t *testing.T) {
 	var progress bytes.Buffer
 	o.Progress = &progress
 	p.turns = []codex.Response{reply(write("result.txt", "ok"), report("done", "ready")), reply(report("done", "accepted"))}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("%+v %v %s", res, err, progress.String())
 	}
@@ -160,7 +160,7 @@ func TestTaskDropsFailedMCP(t *testing.T) {
 	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass"))}}
 	var progress bytes.Buffer
 	o.Progress = &progress
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("%+v %v %s", res, err, progress.String())
 	}

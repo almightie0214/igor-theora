@@ -17,7 +17,7 @@ import (
 
 func (r *run) gateDeps() gate.Deps {
 	return gate.Deps{
-		Repo: r.store, Workspace: filepath.Dir(r.work), RunDir: r.dir, Stall: r.opts.Stall,
+		Repo: r.store, Workspace: filepath.Dir(r.work), RunDir: r.dir, Stall: r.opts.stall,
 		Start: r.startWorker, Session: r.gateSession,
 		RecordCheck: func(c gate.CheckResult) error {
 			if err := r.event("", "harness", "check", fmt.Sprintf("%s: %s (%s)", c.Stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)), c.Output); err != nil {

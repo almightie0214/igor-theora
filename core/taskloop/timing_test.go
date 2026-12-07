@@ -9,7 +9,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -31,7 +30,7 @@ func TestPreviousPassCheckTimes(t *testing.T) {
 		reviewer := &script{turns: []codex.Response{reply(report("done", "criterion met"))}}
 		o.Orchestrator, o.Reviewer = coord, reviewer
 		impl.turns = []codex.Response{reply(write("check.cmd", shellLine("@echo accepted "+g.ID+"\r\n", "echo accepted "+g.ID+"\n")), call("report", "status", "done", "summary", "checker", "command", command))}
-		res, err := taskloop.Run(t.Context(), g.ID, o)
+		res, err := run(t.Context(), g.ID, o)
 		if err != nil || res.Reason != "passed" {
 			t.Fatalf("%s: %+v %v; gate: %s", g.ID, res, err, output(coord.requests[len(coord.requests)-1], "propose_done"))
 		}
