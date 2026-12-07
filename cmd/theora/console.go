@@ -67,7 +67,7 @@ func console(ctx context.Context, home string, args []string, client *http.Clien
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// The console lock is held, so no session of this home runs yet.
-	if err := conversation.Sweep(ctx, home); err != nil {
+	if err := conversation.Sweep(ctx, home, db); err != nil {
 		fmt.Fprintln(stderr, "지난 세션 정리 실패:", err)
 	}
 	handler, token, closeAPI, err := ConsoleHandler(ctx, db, home, actual, exe, client)

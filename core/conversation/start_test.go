@@ -14,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -102,8 +103,8 @@ func checkSessionEnd(t *testing.T, c *chat, dir string) {
 	}
 }
 
-// A console start clears what sessions of the last console left: their folders, and
-// the write grants that outlived those folders.
+// A console start clears what sessions of the last console left: their folders, the
+// grant on a conversation's repository, and the write grants that outlived their folders.
 func TestSRTConsoleStartSweep(t *testing.T) {
 	testdir.SRT(t)
 	c := setup(t)
@@ -115,14 +116,17 @@ func TestSRTConsoleStartSweep(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w, err := sandbox.Start(c.ctx, c.opts.Worker, box, sandbox.Policy{AllowWrite: []string{box}}, env)
+	if _, err := c.db.CreateConversation(c.repo, "", filepath.Join(c.opts.Home, "projects", "p", "conversations"), "auto", testModel, store.HumanWord{Body: "남은 것"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	w, err := sandbox.Start(c.ctx, c.opts.Worker, box, sandbox.Policy{AllowWrite: []string{c.repo, box}}, env)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := conversation.Sweep(c.ctx, c.opts.Home); err != nil {
+	if err := conversation.Sweep(c.ctx, c.opts.Home, c.db); err != nil {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{box, workers} {
@@ -130,7 +134,7 @@ func TestSRTConsoleStartSweep(t *testing.T) {
 			t.Fatal(dir, err)
 		}
 	}
-	if roots := testdir.KeptRoots(t, box); len(roots) != 0 {
+	if roots := append(testdir.KeptRoots(t, c.repo), testdir.KeptRoots(t, box)...); len(roots) != 0 {
 		t.Fatal(roots)
 	}
 }

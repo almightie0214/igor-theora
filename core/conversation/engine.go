@@ -273,9 +273,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 		return err
 	}
 	// Reader transcripts go when each reader ends; a crash leaves them for the next session.
-	if err := fileio.RemoveAll(filepath.Join(l.c.Dir, "readers")); err != nil {
-		return err
-	}
+	l.leftover(fileio.RemoveAll(filepath.Join(l.c.Dir, "readers")))
 	workers := filepath.Join(l.c.Dir, "workers", time.Now().UTC().Format("20060102T150405.000000000"))
 	worker, err := sandbox.StartHost(ctx, l.Worker, l.c.Repo, workers)
 	if err != nil {

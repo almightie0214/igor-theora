@@ -5,9 +5,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 const boxed = 1 << 62 // marks a background command that runs in the sandbox
@@ -171,12 +173,20 @@ func (l *live) leftover(err error) {
 }
 
 // Sweep clears what sessions that ended with the last console left behind, before any
-// session starts: sandbox and worker folders, then srt write grants on missing folders.
-func Sweep(ctx context.Context, home string) error {
+// session starts: sandbox and worker folders, the repository grants only conversation
+// sandboxes make, then srt write grants on missing folders.
+func Sweep(ctx context.Context, home string, db *store.Store) error {
 	workers, err := filepath.Glob(filepath.Join(home, "projects", "*", "conversations", "*", "workers"))
 	errs := []error{err, fileio.RemoveAll(filepath.Join(home, "sandbox"))}
 	for _, dir := range workers {
 		errs = append(errs, fileio.RemoveAll(dir))
 	}
-	return errors.Join(append(errs, sandbox.ForgetMissing(ctx))...)
+	conversations, err := db.Conversations("")
+	var repos []string
+	for _, c := range conversations {
+		if !slices.Contains(repos, c.Repo) {
+			repos = append(repos, c.Repo)
+		}
+	}
+	return errors.Join(append(errs, err, sandbox.Forget(ctx, repos...), sandbox.ForgetMissing(ctx))...)
 }
