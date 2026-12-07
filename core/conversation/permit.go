@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -17,17 +16,20 @@ import (
 )
 
 type Pending struct {
-	ID      string            `json:"id"`
-	Action  string            `json:"action"`
-	Target  string            `json:"target"`
-	Rule    *permission.Rule  `json:"rule"`
-	Tool    string            `json:"tool"`
-	Summary string            `json:"summary"`
-	Reason  string            `json:"reason,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
-	Dir     string            `json:"dir,omitempty"`
-	Spec    *taskloop.Task    `json:"spec,omitempty"`
-	Words   []int             `json:"human_words,omitempty"`
+	ID           string            `json:"id"`
+	Action       string            `json:"action"`
+	Target       string            `json:"target"`
+	Rule         *permission.Rule  `json:"rule"`
+	Tool         string            `json:"tool"`
+	Summary      string            `json:"summary"`
+	Reason       string            `json:"reason,omitempty"`
+	Env          map[string]string `json:"env,omitempty"`
+	Dir          string            `json:"dir,omitempty"`
+	Spec         *taskloop.Task    `json:"spec,omitempty"`
+	Words        []int             `json:"human_words,omitempty"`
+	ContractName string            `json:"contract_name,omitempty"`
+	ContractText string            `json:"contract_text,omitempty"`
+	contractBlob string
 }
 type Answer struct {
 	Decision string           `json:"decision"`
@@ -85,6 +87,7 @@ func (l *live) permit(ctx context.Context, call codex.Item) (string, error) {
 	}
 	p.Action, p.Target = action, t
 	if call.Name == "task_add" {
+		l.approvedTask = nil
 		a, err := parseTask(l.c.Repo, []byte(call.Arguments))
 		if err != nil {
 			return "error: " + err.Error(), nil
@@ -92,15 +95,22 @@ func (l *live) permit(ctx context.Context, call codex.Item) (string, error) {
 		if err := taskloop.ValidateTask(ctx, &a.Task); err != nil {
 			return "error: " + err.Error(), nil
 		}
-		if len(a.Words) > 0 {
-			if slices.Min(a.Words) < 1 {
-				return "error: 없는 사람 원문 순번", nil
-			}
-			if _, err := l.Store.HumanWord(l.c.ID, slices.Max(a.Words)); err != nil {
-				return "error: 사람 원문을 확인할 수 없음: " + err.Error(), nil
-			}
+		if err := l.reviewDesign(ctx, &a, &p); err != nil {
+			return "error: " + err.Error(), nil
 		}
 		p.Spec, p.Words = &a.Task, a.Words
+		out, err := l.authorize(ctx, p)
+		if out == "" && err == nil {
+			name, blob, err := contractEntry(ctx, a.Repo, a.Base)
+			if err != nil {
+				return "error: " + err.Error(), nil
+			}
+			if name != p.ContractName || blob != p.contractBlob {
+				return "error: 승인 대기 중 base의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록", nil
+			}
+			l.approvedTask = &a
+		}
+		return out, err
 	}
 	return l.authorize(ctx, p)
 }

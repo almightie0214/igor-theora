@@ -85,42 +85,51 @@ func (l *live) readExternal(ctx context.Context, r *reading, brief string, tools
 	if err != nil {
 		return "", err
 	}
-	path, err := readerPath(l.c.Dir)
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithCancelCause(ctx)
-	defer cancel(nil)
-	var providerErr error
 	search := len(tools) > 0 && tools[0].Builtin == "web_search"
-	s := session.Session{Role: "reader", Provider: l.Reader, Brief: brief, Contract: readerContract, Transcript: path, Tools: session.Tools{Harness: append(tools, result)}, Record: func(e session.Event) {
-		if e.Response == nil {
-			return
-		}
-		providerErr = e.Err
-		if err := l.Store.ConversationUsage(l.c.ID, "reader", *e.Response); err != nil {
-			cancel(err)
-		}
-		if search && e.Err == nil {
+	s := session.Session{Provider: l.Reader, Brief: brief, Contract: readerContract, Tools: session.Tools{Harness: append(tools, result)}, Record: func(e session.Event) {
+		if search && e.Response != nil && e.Err == nil {
 			for _, item := range e.Response.Items {
 				r.searchSources(item)
 			}
 		}
 	}}
-	res, err := session.Run(ctx, s)
-	if cause := context.Cause(ctx); cause != nil {
-		return "", cause
-	}
-	if err != nil {
-		if providerErr != nil {
-			return "", readerFailure(providerErr)
-		}
+	if err := l.runIsolated(ctx, "reader", filepath.Join(l.c.Dir, "readers"), s); err != nil {
 		return "", err
 	}
-	if res.Reason != session.Reported || r.output == "" {
-		return "", fmt.Errorf("%s", res.Reason)
-	}
 	return r.output, nil
+}
+
+func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session.Session) error {
+	path, err := numberedTranscript(dir)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	record := s.Record
+	s.Role, s.Transcript = "reader", path
+	s.Record = func(e session.Event) {
+		if e.Response == nil {
+			return
+		}
+		if err := l.Store.ConversationUsage(l.c.ID, usageRole, *e.Response); err != nil {
+			cancel(err)
+		}
+		if record != nil {
+			record(e)
+		}
+	}
+	res, err := session.Run(ctx, s)
+	if cause := context.Cause(ctx); cause != nil {
+		return cause
+	}
+	if err != nil {
+		return readerFailure(err)
+	}
+	if res.Reason != session.Reported {
+		return fmt.Errorf("보고 없이 종료 (%s)", res.Reason)
+	}
+	return nil
 }
 
 // A provider rejection can quote the entire request, including external material.
@@ -137,11 +146,10 @@ func readerFailure(err error) error {
 	if rejected, ok := errors.AsType[*codex.ErrRequestRejected](err); ok && rejected.Status > 0 {
 		return fmt.Errorf("provider가 요청을 거부함 (HTTP %d)", rejected.Status)
 	}
-	return errors.New("읽는 모델 호출 실패")
+	return errors.New("모델 호출 실패")
 }
 
-func readerPath(dir string) (string, error) {
-	dir = filepath.Join(dir, "readers")
+func numberedTranscript(dir string) (string, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}

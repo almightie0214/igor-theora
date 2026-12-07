@@ -47,10 +47,12 @@ func modelEndpoint(t *testing.T, finish <-chan struct{}) *http.Client {
 			case <-r.Context().Done():
 				return
 			}
-			args := `{"base":"main","outcome":"적용","criteria":[{"text":"관찰","verify":"review"}]}`
+			args := `{"base":"main","outcome":"적용","criteria":[{"text":"실행 로그에 결과가 남는다","verify":"review"}],"out_of_scope":["로그 회전"]}`
 			item := map[string]string{"type": "function_call", "name": "task_add", "call_id": "add", "arguments": args}
 			raw, _ := json.Marshal(map[string]any{"type": "response.output_item.done", "item": item})
 			fmt.Fprintf(w, "data: %s\n\n", raw)
+		case 2:
+			fmt.Fprint(w, "data: "+`{"type":"response.output_item.done","item":{"type":"function_call","name":"verdict","call_id":"judge","arguments":"{\"missing\":[]}"}}`+"\n\n")
 		default:
 			fmt.Fprint(w, "data: "+`{"type":"response.output_item.done","item":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"등록함"}]}}`+"\n\n")
 		}
@@ -67,6 +69,15 @@ func modelEndpoint(t *testing.T, finish <-chan struct{}) *http.Client {
 func newConversationServer(t *testing.T, model *http.Client) (*consoleTest, string, func()) {
 	t.Helper()
 	fixture := newTaskCLI(t)
+	repo := filepath.Join(filepath.Dir(fixture.path), "repo")
+	writeFile(t, filepath.Join(repo, "CLAUDE.md"), "Go 코드는 gofmt 뒤 go test ./...로 확인한다.")
+	for _, args := range [][]string{{"add", "CLAUDE.md"}, {"-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "-m", "contract"}} {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(string(out), err)
+		}
+	}
 	home := fixture.home
 	const role = `[{"provider":"codex","model":"chat","effort":"low"}]`
 	writeFile(t, filepath.Join(home, "config", "theora.json"), fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s,"assistant":%[1]s}}`, role))
@@ -86,7 +97,7 @@ func newConversationServer(t *testing.T, model *http.Client) (*consoleTest, stri
 	srv.Start()
 	shutdown := sync.OnceFunc(func() { stop(); srv.Close() })
 	t.Cleanup(shutdown)
-	return &consoleTest{t, db, srv.URL, home}, filepath.Join(filepath.Dir(fixture.path), "repo"), shutdown
+	return &consoleTest{t, db, srv.URL, home}, repo, shutdown
 }
 
 const taskFixture = `package main

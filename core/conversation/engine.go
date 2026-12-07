@@ -25,13 +25,13 @@ import (
 var contract string
 
 type Options struct {
-	Home, Worker      string
-	Store             *store.Store
-	Assistant, Reader session.Provider
-	ProviderError     error
-	Delta             func(id string, d codex.StreamEvent)
-	TaskStatus        func(context.Context, string) (string, error)
-	RunTask, StopTask func(string) error
+	Home, Worker             string
+	Store                    *store.Store
+	Assistant, Reader, Judge session.Provider
+	ProviderError            error
+	Delta                    func(id string, d codex.StreamEvent)
+	TaskStatus               func(context.Context, string) (string, error)
+	RunTask, StopTask        func(string) error
 }
 
 type Engine struct {
@@ -56,6 +56,7 @@ type live struct {
 	stream           strings.Builder
 	cancel           context.CancelCauseFunc
 	lastCall         codex.Item
+	approvedTask     *taskArgs
 	mode             string
 	posted, received int
 	noticeThrough    int64
