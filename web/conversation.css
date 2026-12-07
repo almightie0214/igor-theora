@@ -74,6 +74,7 @@
 .project-list>button:not(.btn){display:block;width:100%;text-align:left;color:var(--soft);padding:4px;background:transparent;border:0}
 .project-list small{color:var(--muted);overflow-wrap:anywhere}
 .project-list label{display:inline-flex;align-items:center;gap:6px}
+.cbox select.model{max-width:11em;text-overflow:ellipsis}
 .permit{font-size:13px;margin:10px 0;overflow-wrap:anywhere}
 .permit h3{font-size:14px;font-weight:600;margin:0 0 4px}
 .permit pre{white-space:pre-wrap}

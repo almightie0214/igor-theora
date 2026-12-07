@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -304,7 +305,7 @@ func TestHumanMessageBeforeNextOrchestratorRequest(t *testing.T) {
 func TestOrchestratorHasOriginAfterHandoff(t *testing.T) {
 	g, o, _ := fixture(t, testdir.New(t))
 	const body = "띄어쓰기 그대로  \n원문 끝  "
-	c, err := o.Store.CreateConversation(g.Repo, "", filepath.Join(o.Home, "projects", "fixture", "conversations"), "default", store.HumanWord{Body: body}, nil)
+	c, err := o.Store.CreateConversation(g.Repo, "", filepath.Join(o.Home, "projects", "fixture", "conversations"), "default", config.Target{}, store.HumanWord{Body: body}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

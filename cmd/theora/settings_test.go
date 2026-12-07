@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -69,7 +70,7 @@ func TestConsoleUsageReport(t *testing.T) {
 	c := newTaskCLI(t)
 	id := c.add()
 	api := startHomeConsole(t, c.home)
-	conv, err := api.db.CreateConversation("repo2", "", c.home, "default", store.HumanWord{Body: "대화 제목"}, nil)
+	conv, err := api.db.CreateConversation("repo2", "", c.home, "default", config.Target{}, store.HumanWord{Body: "대화 제목"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

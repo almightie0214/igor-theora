@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     active_at TEXT NOT NULL,
     seen_at TEXT NOT NULL,
     mode TEXT NOT NULL CHECK(mode IN ('default','edit','auto')),
+    model TEXT NOT NULL CHECK(json_valid(model)),
     dir TEXT NOT NULL,
     notified_through INTEGER NOT NULL DEFAULT 0,
     registered_through INTEGER NOT NULL DEFAULT 0,

@@ -16,8 +16,10 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/permission"
+	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -58,6 +60,8 @@ type chat struct {
 	id       string
 }
 
+var testModel = config.Target{Provider: "test", Model: "a", Effort: "high"}
+
 func setup(t *testing.T) *chat {
 	t.Helper()
 	home := testdir.Home(t)
@@ -83,7 +87,8 @@ func setup(t *testing.T) *chat {
 	t.Cleanup(cancel)
 	c := &chat{t: t, ctx: ctx, repo: repo, db: db, provider: &assistant{make(chan codex.Request), make(chan codex.Response)}, launched: make(chan string, 2)}
 	c.judge = &chat{t: t, ctx: ctx, provider: &assistant{make(chan codex.Request), make(chan codex.Response)}}
-	c.opts = conversation.Options{Home: home, Worker: exe, Store: db, Assistant: c.provider, Judge: c.judge.provider, RunTask: func(id string) error { c.launched <- id; return nil }}
+	p := c.provider
+	c.opts = conversation.Options{Home: home, Worker: exe, Store: db, Chat: func(config.Target) session.Provider { return p }, Judge: c.judge.provider, RunTask: func(id string) error { c.launched <- id; return nil }}
 	c.engine = conversation.New(ctx, c.opts)
 	t.Cleanup(func() { c.engine.Close() })
 	return c
@@ -136,30 +141,49 @@ func message(text string) codex.Item {
 	return codex.Item{Kind: "message", Role: "assistant", Text: text}
 }
 
-func TestProvidersChangeBetweenTurns(t *testing.T) {
+// A model chosen mid-turn answers the next call; another provider gets a notice of what does not carry over.
+func TestModelChangeAppliesToNextCall(t *testing.T) {
 	c := setup(t)
-	record, err := c.engine.Create(c.ctx, c.repo, "", "auto", "첫 턴", nil)
+	record, err := c.engine.Create(c.ctx, c.repo, "", "auto", testModel, "첫 턴", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.id = record.ID
+	first := c.provider
 	c.req()
 	next := &assistant{make(chan codex.Request), make(chan codex.Response)}
-	c.engine.SetProviders(next, nil, nil, nil)
-	c.reply(call("read", "read", `{"path":"note.txt"}`))
-	checkOutput(t, c.req(), "read", "검색")
-	c.reply(message("첫 답"))
-	c.wait("idle")
-	if err := c.engine.Send(c.id, "다음 턴", nil, false); err != nil {
+	c.engine.SetProviders(func(m config.Target) session.Provider {
+		if m.Model == "b" {
+			return next
+		}
+		return first
+	}, nil, nil, nil)
+	same := config.Target{Provider: testModel.Provider, Model: "b", Effort: "low"}
+	if err := c.engine.SetModel(c.id, same); err != nil {
 		t.Fatal(err)
 	}
+	c.reply(call("read", "read", `{"path":"note.txt"}`))
 	c.provider = next
+	checkOutput(t, c.req(), "read", "검색")
+	other := config.Target{Provider: "other", Model: "b", Effort: "high"}
+	if err := c.engine.SetModel(c.id, other); err != nil {
+		t.Fatal(err)
+	}
+	c.reply(call("read2", "read", `{"path":"note.txt"}`))
 	req := c.req()
-	if req.Items[len(req.Items)-1].Text != "다음 턴" {
-		t.Fatal(req.Items)
+	if last := req.Items[len(req.Items)-1]; !strings.Contains(last.Text, "test/b(low)에서 other/b(high)로") {
+		t.Fatalf("provider 변경 알림 누락: %+v", last)
 	}
 	c.reply(message("새 모델 답"))
-	c.wait("idle")
+	v := c.wait("idle")
+	if v.Model != other || !slices.ContainsFunc(v.Items, func(it conversation.Item) bool {
+		return it.Kind == "notice" && strings.Contains(it.Text, "추론 기록")
+	}) {
+		t.Fatalf("대화 모델 또는 알림: %+v %+v", v.Model, v.Items)
+	}
+	if err := c.engine.SetModel(c.id, config.Target{Provider: "other"}); err == nil {
+		t.Fatal("모델 없는 대상을 받아들임")
+	}
 }
 func checkOutput(t *testing.T, req codex.Request, id, want string) {
 	t.Helper()
@@ -180,7 +204,7 @@ func TestConversationTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record, err := c.engine.Create(c.ctx, c.repo, "", "", first, []codex.Image{{Mime: "image/gif", Data: img}})
+	record, err := c.engine.Create(c.ctx, c.repo, "", "", testModel, first, []codex.Image{{Mime: "image/gif", Data: img}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,9 +286,9 @@ func (c *chat) reviewTask(first string) {
 func (c *chat) checkJudgeFailures() {
 	t := c.t
 	t.Helper()
-	c.engine.SetProviders(c.provider, nil, nil, nil)
+	c.engine.SetProviders(c.opts.Chat, nil, nil, nil)
 	c.rejectTask("no-provider", designSpec, "provider: roles.reviewer 설정 없음")
-	c.engine.SetProviders(c.provider, nil, c.opts.Judge, nil)
+	c.engine.SetProviders(c.opts.Chat, nil, c.opts.Judge, nil)
 	c.reply(call("failed", "task_add", designSpec))
 	c.judge.req()
 	c.judge.respond(codex.Response{Status: "failed", Error: "요청에 포함된 원문 표식"})
@@ -414,7 +438,7 @@ func (c *chat) resumeTurn() {
 
 func TestPermissionChangeDuringQuestion(t *testing.T) {
 	c := setup(t)
-	record, err := c.engine.Create(c.ctx, c.repo, "", "", "파일 편집", nil)
+	record, err := c.engine.Create(c.ctx, c.repo, "", "", testModel, "파일 편집", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -442,7 +466,7 @@ func TestPermissionChangeDuringQuestion(t *testing.T) {
 // change what that line runs, so the person sees them in every mode.
 func TestShellEnvironmentAsksInEveryMode(t *testing.T) {
 	c := setup(t)
-	record, err := c.engine.Create(c.ctx, c.repo, "", "auto", "명령 실행", nil)
+	record, err := c.engine.Create(c.ctx, c.repo, "", "auto", testModel, "명령 실행", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +494,7 @@ func TestShellEnvironmentAsksInEveryMode(t *testing.T) {
 
 func TestDeliveryTiming(t *testing.T) {
 	c := setup(t)
-	record, err := c.engine.Create(c.ctx, c.repo, "", "auto", "시작", nil)
+	record, err := c.engine.Create(c.ctx, c.repo, "", "auto", testModel, "시작", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -25,7 +25,7 @@ func TestConsoleConversationAPI(t *testing.T) {
 		t.Fatalf("%s: %v", out, err)
 	}
 	makeBody := func(text, mime, data string) string {
-		body := map[string]any{"repo": repo, "text": text}
+		body := map[string]any{"repo": repo, "text": text, "model": map[string]string{"provider": "codex", "model": "m1", "effort": "high"}}
 		if mime != "" {
 			body["images"] = []map[string]string{{"mime": mime, "data": data}}
 		}
@@ -36,6 +36,7 @@ func TestConsoleConversationAPI(t *testing.T) {
 		return string(raw)
 	}
 	c.check("POST", "/api/conversations", `{"repo":"","text":"x"}`, "", nil, 400)
+	c.checkModels(repo)
 	missing, _ := json.Marshal(map[string]string{"repo": filepath.Join(repo, "없는 폴더"), "text": "x"})
 	c.check("POST", "/api/conversations", string(missing), "", nil, 400)
 	c.check("POST", "/api/conversations", makeBody("", "", ""), "", nil, 400)
@@ -54,7 +55,7 @@ func TestConsoleConversationAPI(t *testing.T) {
 	}
 	for {
 		f := readFrame(t, events)
-		if f.Kind == "status" && strings.Contains(f.Data, "assistant") {
+		if f.Kind == "status" && strings.Contains(f.Data, "역할 설정 없음") {
 			if f.ID == 0 || !strings.Contains(f.Data, `"conversation":"C-1"`) {
 				t.Fatal(f)
 			}
@@ -72,6 +73,16 @@ func TestConsoleConversationAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.checkRulesAndWithdrawal(created.ID, repo)
+}
+
+func (c *consoleTest) checkModels(repo string) {
+	t := c.t
+	t.Helper()
+	// Without roles.assistant a conversation needs a chosen model.
+	c.check("POST", "/api/conversations", `{"repo":`+strconv.Quote(repo)+`,"text":"x"}`, "", nil, 400)
+	if models := c.check("GET", "/api/conversations/models", "", "", nil, 200); strings.TrimSpace(models) != `{"default":null,"models":[]}` {
+		t.Fatal(models)
+	}
 }
 
 func (c *consoleTest) checkConversationView(repo, id, image string) {
@@ -106,13 +117,15 @@ func (c *consoleTest) changeConversation(path string) {
 	t.Helper()
 	c.check("PUT", path+"/mode", `{"mode":"edit"}`, "", map[string]string{"Origin": "https://elsewhere.invalid"}, 403)
 	c.check("PUT", path+"/mode", `{"mode":"edit"}`, "", nil, 200)
+	c.check("PUT", path+"/model", `{"provider":"claude"}`, "", nil, 400)
+	c.check("PUT", path+"/model", `{"provider":"claude","model":"m2","effort":"low"}`, "", nil, 200)
 	c.check("PUT", path+"/todos", `{"items":[{"body":"확인","status":"done","source_seq":1}]}`, "", nil, 200)
 	c.check("POST", path+"/messages", `{"text":"둘째 말"}`, "", nil, 200)
 	c.check("POST", path+"/seen", "", "", nil, 200)
 	c.check("POST", path+"/interrupt", "", "", nil, 200)
 	var view conversation.View
 	c.getJSON(path+"?limit=1", &view)
-	if view.Mode != "edit" || len(view.Todos) != 1 || view.Todos[0].Status != "done" || len(view.Waiting) != 2 || view.Waiting[1].Body != "둘째 말" {
+	if view.Mode != "edit" || view.Model.Model != "m2" || len(view.Todos) != 1 || view.Todos[0].Status != "done" || len(view.Waiting) != 2 || view.Waiting[1].Body != "둘째 말" {
 		t.Fatal(view)
 	}
 	c.check("GET", path+"?before=-1", "", "", nil, 400)

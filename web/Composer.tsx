@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { conversationEndpoint, conversationPath, errorText, request, taskPath, type Project, type Task } from './api'
 import { modes, type Mode, type Conversation, type View, type Waiting } from './conversation'
+import { ChatModel, effortFor, useChatModels, type Target } from './ChatModel'
 import { IconButton } from './icons'
 import { useRead } from './useRead'
 
@@ -49,6 +50,10 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
   const defaults = useRead<{mode:Mode}>(view ? '' : '/api/permissions',defaultsVersion)
   const [chosen,setChosen] = useState<Mode>()
   const mode = view?.mode || chosen || defaults?.data?.mode || 'default'
+  const models = useChatModels()
+  const [pick,setPick] = useState<Target>()
+  const first = models?.data?.models[0]
+  const model = view ? view.model : pick || models?.data?.default || (first && {provider:first.provider,model:first.model,effort:effortFor(first.efforts,'medium')})
   const input = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => {alive.current = false} },[])
@@ -70,7 +75,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
     try {
       if (view) await request(conversationEndpoint(view.id)+'/messages',{...word,later})
       else {
-        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode:chosen || defaults?.data?.mode,...word})
+        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode:chosen || defaults?.data?.mode,model,...word})
         if (alive.current) navigate(cli ? taskPath(cli.id,c.id) : conversationPath(c.id))
       }
       setText(''); setImages([]); refresh()
@@ -80,6 +85,13 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
   async function changeMode(value: Mode) {
     setModeBusy(true); setError('')
     try {await request((view ? conversationEndpoint(view.id) : '/api/conversations')+'/mode',{mode:value},undefined,'PUT'); setChosen(value); refresh()}
+    catch (err) {setError(errorText(err))}
+    finally {setModeBusy(false)}
+  }
+  async function changeModel(value: Target) {
+    if (!view) {setPick(value); return}
+    setModeBusy(true); setError('')
+    try {await request(conversationEndpoint(view.id)+'/model',value,undefined,'PUT'); refresh()}
     catch (err) {setError(errorText(err))}
     finally {setModeBusy(false)}
   }
@@ -100,6 +112,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
       onKeyDown={e => {if (e.key === 'Enter' && !touch && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {e.preventDefault(); void send(working && (e.ctrlKey || e.metaKey))}}}/>
     <div className="row"><select aria-label="권한 모드" value={mode} disabled={modeBusy || busy} onChange={e => void changeMode(e.target.value as Mode)}>
       {Object.entries(modes).map(([value,label]) => <option value={value} key={value}>{label}</option>)}</select>
+      <ChatModel value={model} models={models?.data?.models || []} disabled={modeBusy || busy} save={value => void changeModel(value)}/>
       <span className="hint" title={hint}>{hint}</span><input type="file" hidden multiple accept={accepted.join(',')} ref={input}
         onChange={e => {void attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
       <IconButton name="clip" label="이미지 붙이기" onClick={() => {if (!busy) input.current?.click()}}/>
