@@ -50,19 +50,20 @@ type Session struct {
 // Event contains one request, response, compaction, or tool item. Err accompanies
 // a provider response when Complete returned an error.
 type Event struct {
-	HumanSeq   int
-	Idle       bool
-	Delta      *codex.StreamEvent
-	Offset     int64
-	MCP        *MCPStatus
-	Memo       bool
-	Window     *WindowChange
-	Compaction *Compaction
-	Request    *codex.Request
-	Response   *codex.Response
-	Item       *codex.Item
-	Work       *WorkFact
-	Err        error
+	Idle bool
+	// Interrupted marks an Idle that follows a turn the human stopped.
+	Interrupted bool
+	Delta       *codex.StreamEvent
+	Offset      int64
+	MCP         *MCPStatus
+	Memo        bool
+	Window      *WindowChange
+	Compaction  *Compaction
+	Request     *codex.Request
+	Response    *codex.Response
+	Item        *codex.Item
+	Work        *WorkFact
+	Err         error
 }
 
 type Reason string
@@ -334,9 +335,6 @@ func (s *conversation) appendMessage(m Message) {
 	id := s.log.writeEntry(entry[any]{Source: m.From, Seq: m.Seq, Item: item})
 	s.tail = append(s.tail, item)
 	s.ids = append(s.ids, id)
-	if s.Role == "assistant" && m.From == "human" && m.Seq > 0 {
-		s.record(Event{HumanSeq: m.Seq})
-	}
 }
 
 type WindowChange struct {

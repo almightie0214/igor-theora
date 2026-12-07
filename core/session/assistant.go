@@ -45,7 +45,8 @@ func (s *conversation) runAssistant(ctx context.Context) (Result, error) {
 }
 
 func (s *conversation) awaitHuman(ctx context.Context) error {
-	s.record(Event{Idle: true})
+	s.record(Event{Idle: true, Interrupted: s.interrupted})
+	s.interrupted = false
 	for {
 		select {
 		case <-ctx.Done():
@@ -108,6 +109,7 @@ func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
 		return result, err
 	}
 	s.finishInterrupted()
+	s.interrupted = true
 	return Result{Reason: turnEnd}, s.log.err
 }
 
@@ -136,22 +138,23 @@ func (s *conversation) finishInterrupted() {
 	s.log.add("turn_end", interrupted.Error(), nil)
 }
 
-// Delivered returns the last human word and harness notice written to this transcript.
-func Delivered(ctx context.Context, path string) (human int, notice int64, err error) {
+// Delivered returns every human word and the last harness notice written to this transcript.
+// Human words can arrive out of order when some wait for the end of a turn.
+func Delivered(ctx context.Context, path string) (human []int, notice int64, err error) {
 	for line, err := range transcriptLines(ctx, path) {
 		if err != nil {
-			return 0, 0, err
+			return nil, 0, err
 		}
 		var row struct {
 			Source string
 			Seq    int
 		}
 		if err := json.Unmarshal(line, &row); err != nil {
-			return 0, 0, err
+			return nil, 0, err
 		}
 		switch row.Source {
 		case "human":
-			human = max(human, row.Seq)
+			human = append(human, row.Seq)
 		case "harness":
 			notice = max(notice, int64(row.Seq))
 		}

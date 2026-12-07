@@ -68,6 +68,9 @@ func (l *live) designWords(seq []int) ([]store.HumanWord, error) {
 	var words []store.HumanWord
 	for _, n := range slices.Compact(seq) {
 		w, err := l.Store.HumanWord(l.c.ID, n)
+		if err == nil && w.Delivery != "delivered" {
+			err = errors.New("도우미가 받지 않은 말")
+		}
 		if err != nil {
 			return nil, fmt.Errorf("사람 원문 %d를 확인할 수 없음: %w", n, err)
 		}

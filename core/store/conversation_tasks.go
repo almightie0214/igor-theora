@@ -17,9 +17,15 @@ type TaskOrigin struct {
 	Words        []HumanWord `json:"words"`
 }
 
+// Words before the first waiting one are settled: the assistant received them or they were withdrawn.
+// A word sent later but delivered earlier waits with it, so no received word skips a registration.
+const settledThrough = `coalesce((SELECT min(seq)-1 FROM human_words WHERE conversation_id=?1 AND delivery IN ('now','later')),
+ (SELECT coalesce(max(seq),0) FROM human_words WHERE conversation_id=?1))`
+const unregistered = "WHERE conversation_id=?1 AND delivery='delivered' AND seq>(SELECT registered_through FROM conversations WHERE id=?1) AND seq<=" + settledThrough
+
 // UnregisteredWords uses the same cursor advanced by AddConversationTask.
 func (s *Store) UnregisteredWords(id string) ([]HumanWord, error) {
-	return readRows(s.db, id, wordColumns+"WHERE conversation_id=?1 AND seq>(SELECT registered_through FROM conversations WHERE id=?1) ORDER BY seq", readWord)
+	return readRows(s.db, id, wordColumns+unregistered+" ORDER BY seq", readWord)
 }
 
 // TaskRecord reads the model-facing summaries without materializing command logs or gate output.
@@ -51,10 +57,9 @@ func (s *Store) TaskRecord(ctx context.Context, id string) (map[string]any, erro
 func (s *Store) AddConversationTask(id, repo, base string, spec any, seq []int) (string, error) {
 	var task string
 	err := s.write(func(tx *sql.Tx) error {
-		var last, latest int
+		var latest int
 		var project string
-		if err := tx.QueryRow(`SELECT repo,registered_through,(SELECT coalesce(max(seq),0) FROM human_words WHERE conversation_id=c.id)
- FROM conversations c WHERE id=?`, id).Scan(&project, &last, &latest); err != nil {
+		if err := tx.QueryRow(`SELECT repo,`+settledThrough+` FROM conversations WHERE id=?1`, id).Scan(&project, &latest); err != nil {
 			return err
 		}
 		if project != fileio.NormalizedPath(repo) {
@@ -62,15 +67,20 @@ func (s *Store) AddConversationTask(id, repo, base string, spec any, seq []int) 
 		}
 		words := slices.Clone(seq)
 		if seq == nil {
-			words = make([]int, latest-last)
-			for i := range words {
-				words[i] = last + i + 1
+			rows, err := readRows(tx, id, "SELECT seq FROM human_words "+unregistered+" ORDER BY seq", func(r *sql.Rows, n *int) error { return r.Scan(n) })
+			if err != nil {
+				return err
 			}
+			words = rows
 		} else {
 			slices.Sort(words)
 			words = slices.Compact(words)
-			if len(words) > 0 && (words[0] < 1 || words[len(words)-1] > latest) {
-				return errors.New("없는 사람 원문 순번")
+			var received int
+			if err := tx.QueryRow("SELECT count(*) FROM human_words WHERE conversation_id=? AND delivery='delivered' AND seq IN (SELECT value FROM json_each(?))", id, jsonText{words}).Scan(&received); err != nil {
+				return err
+			}
+			if received != len(words) {
+				return errors.New("도우미가 받지 않은 사람 원문 순번")
 			}
 		}
 		var err error

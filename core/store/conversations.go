@@ -30,10 +30,13 @@ type Conversation struct {
 	Tokens    int    `json:"tokens"`
 }
 
+// HumanWord.Delivery is now or later while the word waits for the assistant's next model
+// call or the end of its current turn, then delivered or withdrawn.
 type HumanWord struct {
 	Seq        int      `json:"seq"`
 	Body       string   `json:"body"`
 	Images     []string `json:"images"`
+	Delivery   string   `json:"delivery"`
 	RecordedAt string   `json:"recorded_at"`
 }
 
@@ -143,25 +146,85 @@ func addWord(tx *sql.Tx, id string, word HumanWord, at string) (int, error) {
 		images = []string{}
 	}
 	var seq int
-	err := tx.QueryRow(`INSERT INTO human_words(conversation_id,seq,body,images,recorded_at)
- SELECT ?1,coalesce(max(seq),0)+1,?2,?3,?4 FROM human_words WHERE conversation_id=?1 RETURNING seq`, id, word.Body, jsonText{images}, at).Scan(&seq)
-	if err != nil {
-		return 0, err
-	}
-	return seq, conversationEvent(tx, id, "human", "turn", word.Body, at, map[string]int{"seq": seq})
+	err := tx.QueryRow(`INSERT INTO human_words(conversation_id,seq,body,images,delivery,recorded_at)
+ SELECT ?1,coalesce(max(seq),0)+1,?2,?3,?4,?5 FROM human_words WHERE conversation_id=?1 RETURNING seq`, id, word.Body, jsonText{images}, cmp.Or(word.Delivery, "now"), at).Scan(&seq)
+	return seq, err
 }
 
-const wordColumns = "SELECT seq,body,images,recorded_at FROM human_words "
+const wordColumns = "SELECT seq,body,images,delivery,recorded_at FROM human_words "
 
 func readWord(r *sql.Rows, w *HumanWord) error {
 	var images []byte
-	if err := r.Scan(&w.Seq, &w.Body, &images, &w.RecordedAt); err != nil {
+	if err := r.Scan(&w.Seq, &w.Body, &images, &w.Delivery, &w.RecordedAt); err != nil {
 		return err
 	}
 	return json.Unmarshal(images, &w.Images)
 }
-func (s *Store) HumanWords(id string, after int) ([]HumanWord, error) {
-	return readRows(s.db, id, wordColumns+"WHERE conversation_id=? AND seq>? ORDER BY seq", readWord, after)
+
+const pendingWords = wordColumns + "WHERE conversation_id=? AND (delivery='now' OR ? AND delivery='later') ORDER BY seq"
+
+// PendingWords lists words the assistant has not received, in the order they were sent.
+// Words held for the end of the turn are included only when all is set.
+func (s *Store) PendingWords(id string, all bool) ([]HumanWord, error) {
+	return readRows(s.db, id, pendingWords, readWord, all)
+}
+
+// TakeWords marks pending words delivered and places them in the conversation at this
+// point, in send order. It decides in one transaction against SetWordDelivery, so a
+// change either applies before the word is taken or is refused.
+func (s *Store) TakeWords(id string, all bool) ([]HumanWord, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	words, err := readRows(tx, id, pendingWords, readWord, all)
+	if err != nil || len(words) == 0 {
+		return nil, err
+	}
+	at := stamp()
+	for i, w := range words {
+		if _, err := tx.Exec("UPDATE human_words SET delivery='delivered' WHERE conversation_id=? AND seq=?", id, w.Seq); err != nil {
+			return nil, err
+		}
+		if err := conversationEvent(tx, id, "human", "turn", w.Body, at, map[string]int{"seq": w.Seq}); err != nil {
+			return nil, err
+		}
+		words[i].Delivery = "delivered"
+	}
+	return words, s.commit(tx)
+}
+
+// ReturnWords puts back taken words missing from delivered, the words the transcript
+// holds. Only a process stopped between taking a word and writing it leaves one.
+func (s *Store) ReturnWords(id string, delivered []int) error {
+	if delivered == nil {
+		delivered = []int{}
+	}
+	return s.write(func(tx *sql.Tx) error {
+		returned, err := readRows(tx, id, "UPDATE human_words SET delivery='now' WHERE conversation_id=? AND delivery='delivered' AND seq NOT IN (SELECT value FROM json_each(?)) RETURNING seq",
+			func(r *sql.Rows, n *int) error { return r.Scan(n) }, jsonText{delivered})
+		if err != nil || len(returned) == 0 {
+			return err
+		}
+		_, err = tx.Exec("DELETE FROM events WHERE conversation_id=? AND role='human' AND data->>'seq' IN (SELECT value FROM json_each(?))", id, jsonText{returned})
+		return err
+	})
+}
+
+// SetWordDelivery changes when a waiting word is delivered, or withdraws it.
+func (s *Store) SetWordDelivery(id string, seq int, delivery string) error {
+	if delivery != "now" && delivery != "later" && delivery != "withdrawn" {
+		return errors.New("알 수 없는 전달 시점")
+	}
+	res, err := s.exec("UPDATE human_words SET delivery=? WHERE conversation_id=? AND seq=? AND delivery IN ('now','later')", delivery, id, seq)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 1 {
+		return err
+	}
+	return errors.New("이미 전달했거나 거둔 말")
 }
 func (s *Store) HumanWord(id string, seq int) (HumanWord, error) {
 	rows, err := readRows(s.db, id, wordColumns+"WHERE conversation_id=? AND seq=?", readWord, seq)

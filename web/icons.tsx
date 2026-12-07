@@ -29,6 +29,7 @@ const shapes = {
   progress: <><path d="M2 8h2.5L6 4l3 8 1.5-4H14"/></>,
   check: <path d="M3.5 8.5l3 3 6-7"/>,
   record: <><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></>,
+  later: <path d="M4.5 2.5h7M4.5 13.5h7M5.5 2.5v1.5L8 8l2.5-4V2.5M5.5 13.5V12L8 8l2.5 4v1.5"/>,
 }
 
 export function Icon({name, className = ''}: {name: keyof typeof shapes; className?: string}) {

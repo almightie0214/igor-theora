@@ -19,6 +19,11 @@
 .tell{display:flex;align-items:center;gap:8px;min-height:28px;margin:-6px 0 14px;font-size:13px;color:var(--soft);flex-wrap:wrap}
 .tell svg.i{color:var(--muted)}
 .tell b{color:var(--ink);font-weight:600}
+/* words the assistant has not received, above the composer */
+.waiting{display:flex;flex-direction:column;gap:4px;margin-bottom:6px}
+.wrow{display:flex;align-items:center;gap:6px;min-height:32px;padding:0 2px 0 10px;border:1px solid var(--line);border-radius:8px;background:var(--raised);font-size:13px;color:var(--soft)}
+.wrow .wt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.wrow [role=group]{display:flex;gap:2px;flex:none}
 .ccol{flex:none;padding:0 24px 14px}
 .ccol.err-col{padding-bottom:0}
 .cbox{background:var(--raised);border:1px solid var(--line-strong);border-radius:12px;padding:8px 8px 8px 12px}
