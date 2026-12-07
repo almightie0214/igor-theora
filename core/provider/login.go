@@ -120,11 +120,7 @@ func register(ctx context.Context, dir, provider, temp string, auth *codex.Auth)
 		return err
 	}
 	order[provider] = append(keys, provider+ending)
-	data, err := json.Marshal(order)
-	if err == nil {
-		err = fileio.WriteFile(filepath.Join(dir, "accounts.json"), append(data, '\n'), 0600)
-	}
-	if err != nil {
+	if err := writeOrder(dir, order); err != nil {
 		return errors.Join(err, os.Remove(dest))
 	}
 	return nil

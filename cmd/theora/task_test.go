@@ -3,6 +3,7 @@ package main_test
 import (
 	"bytes"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -185,7 +186,7 @@ func TestQueuedTellAndSessionStatus(t *testing.T) {
 	if out := c.command("status", id); !strings.Contains(out, "미전달 tell  "+human) {
 		t.Fatal(out)
 	}
-	c.fakeProvider()
+	c.fakeProvider("planner")
 	c.fails("blocked", "run", id)
 	if err := cli.Command(t.Context(), []string{"status", id}, nil, failedWrite{}); err == nil {
 		t.Fatal("expected output failure")
@@ -205,7 +206,7 @@ type failedWrite struct{}
 
 func (failedWrite) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
-func (c *taskCLI) fakeProvider() {
+func (c *taskCLI) fakeProvider(wantModel string) {
 	t := c.t
 	target := `[{"provider":"codex","model":"planner","effort":"low"}]`
 	writeFile(t, filepath.Join(c.home, "config", "theora.json"), fmt.Sprintf(`{"roles":{"orchestrator":%s,"implementer":%s,"reviewer":%s}}`, target, target, target))
@@ -213,7 +214,7 @@ func (c *taskCLI) fakeProvider() {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/models" {
-			fmt.Fprint(w, `{"data":[{"id":"planner","context_length":40000}]}`)
+			fmt.Fprint(w, `{"data":[{"id":"planner","context_length":40000},{"id":"new-model","context_length":80000}]}`)
 			return
 		}
 		if r.Method != "POST" {
@@ -222,6 +223,10 @@ func (c *taskCLI) fakeProvider() {
 			return
 		}
 		requests++
+		var body struct{ Model string }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Model != wantModel {
+			t.Errorf("provider 요청 model = %q, 기대 %q, 오류 %v", body.Model, wantModel, err)
+		}
 		if requests > 1 {
 			http.Error(w, "blocked", http.StatusUnauthorized)
 			return

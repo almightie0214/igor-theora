@@ -21,7 +21,7 @@ import (
 
 func main() {
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--addr IP:PORT] | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | models [provider]")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--addr IP:PORT] | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | logout <계정> | models [provider]")
 	}
 	flag.Parse()
 	args := flag.Args()
@@ -67,7 +67,13 @@ func Command(ctx context.Context, args []string, client *http.Client, out io.Wri
 		defer db.Close()
 	}
 	if args[0] == "status" {
-		return status(ctx, args[1:], db, out)
+		if err := status(ctx, args[1:], db, out); err != nil || len(args) > 1 {
+			return err
+		}
+		return accountStatus(home, db, out)
+	}
+	if args[0] == "logout" {
+		return logoutCommand(ctx, db, args[1], out)
 	}
 	if db == nil {
 		return fmt.Errorf("없는 Task: %s", args[1])
@@ -86,7 +92,7 @@ func checkArgs(args []string) error {
 		if (len(args) == 3 || len(args) == 4 && validTaskNumber(args[3])) && args[1] == "add" {
 			return nil
 		}
-	case "run", "login":
+	case "run", "login", "logout":
 		if len(args) == 2 {
 			return nil
 		}

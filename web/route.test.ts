@@ -9,3 +9,11 @@ it.each([
 ])('%s', (path,conversation,id,piece,tab,inbox) => {
   expect(readRoute(String(path),'',null)).toMatchObject({conversation,id,piece,tab,inbox})
 })
+
+it.each([
+  ['/settings/models', true, false], ['/settings/models/', true, false],
+  ['/usage', false, true], ['/usage/', false, true],
+  ['/settings/models/extra', false, false], ['/task/usage', false, false],
+])('설정·사용량 경로 %s', (path, models, usage) => {
+  expect(readRoute(String(path), '', null)).toMatchObject({models, usage, permissions: false, inbox: false})
+})

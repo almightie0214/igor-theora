@@ -15,6 +15,7 @@ export function streamText(previous: string, delta?: Delta) {
 }
 
 type Hooks = {
+  settings?(): void
   currentConversation?(): string
   conversations?(affected: Set<string>): void
   stream?(delta?: Delta): void
@@ -118,6 +119,10 @@ export function connectEvents(hooks: Hooks) {
     }
     const receive = (event: MessageEvent<string>) => {
       if (stream !== source) return
+      if (event.type === 'settings') {
+        hooks.settings?.()
+        return
+      }
       if (event.type === 'delta') {
         const delta: Delta = JSON.parse(event.data)
         if (delta.conversation === hooks.currentConversation?.()) hooks.stream?.(delta)
@@ -130,6 +135,7 @@ export function connectEvents(hooks: Hooks) {
         if (first) resetPending = true
         else if (reconnecting) {
           missed = Number(event.data)
+          hooks.settings?.()
           conversations.add(hooks.currentConversation?.() || '')
         }
         reconnecting = false
@@ -148,7 +154,7 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || resetPending || dirtyState.size || missed || (dirtyTask && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'delta', 'turn', 'permission', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'delta', 'turn', 'permission', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()

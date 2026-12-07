@@ -77,6 +77,15 @@ func (s *conversation) awaitHuman(ctx context.Context) error {
 }
 
 func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
+	if s.BeginAssistantTurn != nil {
+		// A memo from the previous, now canceled turn may still be using its provider.
+		if s.pending != nil {
+			<-s.pending.ready
+		}
+		if err := s.BeginAssistantTurn(&s.Session); err != nil {
+			return failed(ctx, err)
+		}
+	}
 	turn, cancel := context.WithCancelCause(ctx)
 	done := make(chan struct{})
 	go func() {

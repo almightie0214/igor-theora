@@ -15,7 +15,7 @@ function relative(at: string | null) {
 }
 
 interface Props {
-  conversations: Conversation[]; conversation: string; inbox: boolean; permissions: boolean
+  conversations: Conversation[]; conversation: string; inbox: boolean; settingsPage: string
   project: string; projects: Project[]; selectProject: (project: string) => void
   tasks: Task[]; accounts: Account[]; current: string; unread: number
   navigate: (path: string) => void; collapse: () => void; find: () => void
@@ -43,15 +43,19 @@ export function Sidebar(props: Props) {
     {name: '대기', items: tasks.filter(t => t.display_status === 'waiting'), dot: 'ring neu'},
     {name: '최근 착륙', items: landed, dot: 'ok'},
   ]
-  const quota = props.accounts.flatMap(a => a.windows.filter(w => w.remaining_percent !== null)
-    .map(w => [a.provider, a.account, w.label, '한도 ' + Math.round(w.remaining_percent!) + '%'].filter(Boolean).join(' '))).join(' · ')
+  const quotas = props.accounts.map(a => {
+    if (!a.logged_in) return a.provider+' 로그인 없음'
+    const remaining = (a.windows || []).flatMap(w => w.remaining_percent === null ? [] : [w.remaining_percent])
+    return a.account+' '+(remaining.length ? Math.round(Math.min(...remaining))+'%' : '모름')
+  })
+  const quota = quotas.join(' · ')
   return <nav className="side" aria-label="옆 막대">
     <div className="proj"><IconButton name="side" label="옆 막대 접기" onClick={props.collapse} />
       <label className="pick"><select aria-label="프로젝트 고르기" value={project} onChange={e => props.selectProject(e.target.value)}>
         <option value="">전체</option>{props.projects.map(p => <option key={p.repo} value={p.repo}>{p.name}</option>)}
       </select><Icon name="down" /></label>
     </div>
-    <button className={'srow big ' + (!current && !props.conversation && !props.inbox && !props.permissions ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">새 대화</span></button>
+    <button className={'srow big ' + (!current && !props.conversation && !props.inbox && !props.settingsPage ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">새 대화</span></button>
     <button className="srow" onClick={props.find}><Icon name="search"/><span className="t">찾기</span><kbd className="kbd">Ctrl K</kbd></button>
     <button className={'srow ' + (props.inbox ? 'cur' : '')} onClick={() => navigate('/inbox')}><Icon name="inbox"/><span className="t">받은편지함</span><span className="cnt">{props.unread}</span></button>
     <div className="task-scroll"><div className="shead">Task</div>
@@ -81,11 +85,17 @@ export function Sidebar(props: Props) {
       <IconButton name="gear" label="설정" aria-expanded={settings} onClick={() => setSettings(!settings)}/>
     </div>
     {settings && <div className="menu on card theme-menu" aria-label="설정">
-      <button aria-current={props.permissions ? 'page' : undefined} onClick={() => { setSettings(false); navigate('/settings/permissions') }}><Icon name="lock"/>권한</button>
+      {([['권한','lock','/settings/permissions'],['모델','context','/settings/models'],['사용량','progress','/usage']] as const).map(([label,icon,path]) =>
+        <button key={path} aria-current={props.settingsPage === label ? 'page' : undefined} onClick={() => { setSettings(false); navigate(path) }}><Icon name={icon}/>{label}</button>)}
       {(['light','dark','system'] as const).map((mode, i) => <button key={mode} aria-pressed={mode === props.mode} onClick={() => { props.setMode(mode); setSettings(false) }}>
         <span className={'dot ' + (props.mode === mode ? 'run' : 'ring')}/>{['라이트','다크','시스템'][i]}
       </button>)}
     </div>}
-    {quota && <div className="sub" title={quota}>{quota}</div>}</div>
+    <button className="srow quota-link" onClick={() => navigate('/usage')} title={quota || '사용량'} aria-label={'사용량'+(quota ? ' · '+quota : '')}>
+      <Icon name="progress"/>
+      <span className="quota-summary">{quotas.length ? props.accounts.map((a, i) => <Fragment key={a.account || a.provider}>
+        {i > 0 && ' · '}<span>{!a.logged_in && <i className="dot warn"/>}{quotas[i]}</span>
+      </Fragment>) : '사용량'}</span>
+    </button></div>
   </nav>
 }

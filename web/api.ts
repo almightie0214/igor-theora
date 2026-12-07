@@ -36,7 +36,14 @@ export interface Project { repo: string; name: string }
 export interface Account {
   provider: string
   account: string
-  windows: { label: string; remaining_percent: number | null }[]
+  logged_in: boolean
+  email?: string
+  kind?: string
+  plan?: string
+  credits?: string
+  credit_state?: string
+  state?: { rejected_status?: number }
+  windows?: { label: string; remaining_percent: number | null; resets_at: string | null; severity?: string }[]
 }
 
 export const loginMessage = '콘솔 토큰이 없습니다 · theora console이 출력한 주소로 다시 여세요'

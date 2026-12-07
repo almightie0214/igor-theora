@@ -28,7 +28,7 @@ func (p pendingRequest) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestConsoleStopsRun(t *testing.T) {
 	fixture := newTaskCLI(t)
 	id := fixture.add()
-	fixture.fakeProvider()
+	fixture.fakeProvider("planner")
 	c := startHomeConsole(t, fixture.home)
 	pending := pendingRequest{started: make(chan struct{}), other: fixture.client.Transport}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

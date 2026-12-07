@@ -52,7 +52,7 @@ func put(t *testing.T, home, path, body string) {
 }
 
 func TestRoleOrder(t *testing.T) {
-	const config = `{"other":false,"roles":{"orchestrator":[{"provider":"codex","model":"m","effort":"low"}],"implementer":[{"provider":"agy"},{"provider":"codex","model":"first","effort":"high","service_tier":"priority"},{"provider":"claude","model":"next","effort":"low"}],"reviewer":[{"provider":"claudecode"},{"provider":"claude","model":"review","effort":"high"}]}}`
+	const config = `{"other":false,"roles":{"orchestrator":[{"provider":"codex","model":"m","effort":"low"}],"implementer":[{"provider":"codex","model":"first","effort":"high","service_tier":"priority"},{"provider":"claude","model":"next","effort":"low"}],"reviewer":[{"provider":"claude","model":"review","effort":"high"}]}}`
 	for _, tc := range []struct {
 		name  string
 		stops map[string]string

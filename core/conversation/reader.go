@@ -78,7 +78,7 @@ func (l *live) externalMCP(ctx context.Context, question, output string) (string
 }
 
 func (l *live) readExternal(ctx context.Context, r *reading, brief string, tools ...session.HarnessTool) (string, error) {
-	if l.Reader == nil {
+	if l.reader == nil {
 		return "", errors.New("provider: roles.reader 설정 없음")
 	}
 	result, err := r.resultTool()
@@ -93,7 +93,7 @@ func (l *live) readExternal(ctx context.Context, r *reading, brief string, tools
 	defer cancel(nil)
 	var providerErr error
 	search := len(tools) > 0 && tools[0].Builtin == "web_search"
-	s := session.Session{Role: "reader", Provider: l.Reader, Brief: brief, Contract: readerContract, Transcript: path, Tools: session.Tools{Harness: append(tools, result)}, Record: func(e session.Event) {
+	s := session.Session{Role: "reader", Provider: l.reader, Brief: brief, Contract: readerContract, Transcript: path, Tools: session.Tools{Harness: append(tools, result)}, Record: func(e session.Event) {
 		if e.Response == nil {
 			return
 		}

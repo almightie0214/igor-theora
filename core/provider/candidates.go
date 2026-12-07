@@ -2,10 +2,11 @@ package provider
 
 import (
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 type candidate struct {
-	target target
+	target config.Target
 	file   accountFile
 }
 

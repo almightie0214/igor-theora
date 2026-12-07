@@ -67,7 +67,12 @@ func (a *consoleAPI) routes() http.Handler {
 		"POST /api/tasks/{id}/stop": func(r *http.Request) (any, error) {
 			return map[string]bool{"ok": true}, signalStop(a.home, r.PathValue("id"))
 		},
-		"GET /api/accounts": func(*http.Request) (any, error) { return a.db.Accounts() },
+		"GET /api/settings/roles":        a.roleSettings,
+		"PUT /api/settings/roles":        a.saveRoles,
+		"GET /api/accounts":              func(*http.Request) (any, error) { return consoleAccounts(a.home, a.db) },
+		"POST /api/accounts/refresh":     a.refreshAccounts,
+		"DELETE /api/accounts/{account}": a.logout,
+		"GET /api/usage":                 a.usageReport,
 	}
 	for path, fn := range routes {
 		mux.HandleFunc(path, jsonHandler(fn))

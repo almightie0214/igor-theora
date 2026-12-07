@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 type accountFile struct {
@@ -35,7 +37,7 @@ func number(base, name string) (int, bool) {
 type orderDoc map[string][]string
 
 func readOrder(dir string) (orderDoc, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "accounts.json"))
+	data, err := fileio.ReadFile(filepath.Join(dir, "accounts.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return orderDoc{}, nil
 	}
@@ -60,6 +62,14 @@ func readOrder(dir string) (orderDoc, error) {
 		}
 	}
 	return doc, nil
+}
+
+func writeOrder(dir string, order orderDoc) error {
+	data, err := json.Marshal(order)
+	if err != nil {
+		return err
+	}
+	return fileio.WriteFile(filepath.Join(dir, "accounts.json"), append(data, '\n'), 0600)
 }
 
 // A used marker reserves its number even if the credential has been removed.

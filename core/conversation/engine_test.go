@@ -131,6 +131,32 @@ func call(id, name, args string) codex.Item {
 func message(text string) codex.Item {
 	return codex.Item{Kind: "message", Role: "assistant", Text: text}
 }
+
+func TestProvidersChangeBetweenTurns(t *testing.T) {
+	c := setup(t)
+	record, err := c.engine.Create(c.ctx, c.repo, "", "auto", "첫 턴", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.id = record.ID
+	c.req()
+	next := &assistant{make(chan codex.Request), make(chan codex.Response)}
+	c.engine.SetProviders(next, nil, nil)
+	c.reply(call("read", "read", `{"path":"note.txt"}`))
+	checkOutput(t, c.req(), "read", "검색")
+	c.reply(message("첫 답"))
+	c.wait("idle")
+	if err := c.engine.Send(c.id, "다음 턴", nil); err != nil {
+		t.Fatal(err)
+	}
+	c.provider = next
+	req := c.req()
+	if req.Items[len(req.Items)-1].Text != "다음 턴" {
+		t.Fatal(req.Items)
+	}
+	c.reply(message("새 모델 답"))
+	c.wait("idle")
+}
 func checkOutput(t *testing.T, req codex.Request, id, want string) {
 	t.Helper()
 	for _, item := range req.Items {

@@ -67,11 +67,9 @@ func (s *Store) ReadInbox(ids []int64, all bool, project string) error {
 	_, err := s.exec("UPDATE decisions SET notified=1 WHERE rowid IN (SELECT value FROM json_each(?))", jsonText{ids})
 	return err
 }
-func (s *Store) Accounts() ([]json.RawMessage, error) {
-	return jsonRows(s.db, `SELECT json_object('provider',provider,'account',account,'state',json(state),'windows',
- (SELECT json_group_array(json_object('label',value->>'label','remaining_percent',100-(value->>'used_percent'),
- 'resets_at',nullif(value->>'resets_at','0001-01-01T00:00:00Z'))) FROM json_each(quota,'$.windows')))
- FROM accounts ORDER BY provider,account`)
+func (s *Store) Models() ([]json.RawMessage, error) {
+	return jsonRows(s.db, `SELECT json_object('provider',provider,'model',model,'context_window',context_window)
+ FROM models ORDER BY provider,model`)
 }
 
 const contextRatio = `(SELECT 1.0*u.input/nullif(m.context_window,0) FROM usage u LEFT JOIN models m USING(provider,model)

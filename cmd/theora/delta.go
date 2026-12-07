@@ -13,15 +13,20 @@ type delta struct {
 }
 
 func (a *consoleAPI) publishDelta(id string, ev codex.StreamEvent) {
+	data, _ := json.Marshal(delta{id, ev.Text, ev.Restart})
+	a.publish("event: delta\ndata: " + string(data) + "\n\n")
+}
+
+func (a *consoleAPI) settingsChanged() {
+	a.publish("event: settings\ndata: {}\n\n")
+}
+
+func (a *consoleAPI) publish(frame string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if len(a.streams) == 0 {
-		return
-	}
-	data, _ := json.Marshal(delta{id, ev.Text, ev.Restart})
 	for ch := range a.streams {
 		select {
-		case ch <- data:
+		case ch <- frame:
 		default:
 			// A slow reader reconnects and obtains the current text from the detail API.
 			close(ch)
@@ -29,11 +34,11 @@ func (a *consoleAPI) publishDelta(id string, ev codex.StreamEvent) {
 		}
 	}
 }
-func (a *consoleAPI) listenDeltas() (chan []byte, func()) {
-	ch := make(chan []byte, 128)
+func (a *consoleAPI) listenUpdates() (chan string, func()) {
+	ch := make(chan string, 128)
 	a.mu.Lock()
 	if a.streams == nil {
-		a.streams = map[chan []byte]bool{}
+		a.streams = map[chan string]bool{}
 	}
 	a.streams[ch] = true
 	a.mu.Unlock()

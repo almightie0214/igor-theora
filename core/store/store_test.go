@@ -70,4 +70,12 @@ func TestAccountRoundTrip(t *testing.T) {
 	if _, _, ok := db.Load("other", "a"); ok {
 		t.Fatal("account found under another provider")
 	}
+	list, err := db.Accounts()
+	want := []store.AccountSnapshot{{
+		Provider: "p", Account: "a", Plan: "plan", Credits: "5", CreditState: "usable", State: state,
+		Windows: []store.AccountWindow{{Label: "1h", RemainingPercent: new(0.5), ResetsAt: new(until.Format(time.RFC3339Nano)), Severity: "warning"}},
+	}}
+	if err != nil || !reflect.DeepEqual(list, want) {
+		t.Fatalf("account report: %+v, %v", list, err)
+	}
 }

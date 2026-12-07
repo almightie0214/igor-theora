@@ -22,7 +22,7 @@ import (
 
 type consoleAPI struct {
 	conversations   *conversation.Engine
-	streams         map[chan []byte]bool
+	streams         map[chan string]bool
 	starting        map[string]bool
 	db              *store.Store
 	addr, home      string
@@ -30,6 +30,9 @@ type consoleAPI struct {
 	changed         chan struct{}
 	waitErr         error
 	client          *http.Client
+	providerClient  *http.Client
+	rolesMu         sync.Mutex
+	accountsMu      sync.Mutex
 	lastPushFailure *pushFailure
 }
 
@@ -95,9 +98,9 @@ func ConsoleHandler(ctx context.Context, db *store.Store, home, addr, executable
 	if client != nil {
 		pushClient.Transport = client.Transport
 	}
-	api := &consoleAPI{db: db, home: home, addr: addr, changed: make(chan struct{}), client: &pushClient, starting: make(map[string]bool)}
+	api := &consoleAPI{db: db, home: home, addr: addr, changed: make(chan struct{}), client: &pushClient, providerClient: client, starting: make(map[string]bool)}
 	ctx, cancel := context.WithCancel(ctx)
-	api.openConversations(ctx, executable, client)
+	api.openConversations(ctx, executable)
 	var wg sync.WaitGroup
 	wg.Go(func() { api.watch(ctx, cursor) })
 	return api.authorize(token, api.routes()), token, func() { cancel(); api.conversations.Close(); wg.Wait() }, nil

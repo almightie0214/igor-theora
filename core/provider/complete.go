@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 var ErrAllBlocked = errors.New("all provider accounts blocked")
@@ -53,7 +54,7 @@ func (pool *accounts) get(provider, key string) *account {
 	return pool.files[key]
 }
 
-func (a *account) available(t target, file accountFile, transport *http.Client) (*codex.Client, error) {
+func (a *account) available(t config.Target, file accountFile, transport *http.Client) (*codex.Client, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	info, err := os.Stat(file.path)
@@ -61,12 +62,9 @@ func (a *account) available(t target, file accountFile, transport *http.Client) 
 		return nil, err
 	}
 	if a.client == nil || !info.ModTime().Equal(a.stamp) {
-		auth, err := codex.LoadAuth(file.path)
+		auth, err := file.auth(t.Provider)
 		if err != nil {
 			return nil, err
-		}
-		if auth.Provider != t.Provider {
-			return nil, fmt.Errorf("%s: wrong provider in auth file", file.key)
 		}
 		a.auth, a.stamp = auth, info.ModTime()
 		a.client = codex.NewClient(auth, providerPresets[t.Provider](auth), transport)
@@ -189,7 +187,7 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (codex.Response,
 	return codex.Response{Tried: tried}, last
 }
 
-func (r *Role) attempt(ctx context.Context, req codex.Request, t target, f accountFile, skipped map[string]bool, restart bool) (codex.Response, error, bool) {
+func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, f accountFile, skipped map[string]bool, restart bool) (codex.Response, error, bool) {
 	a := r.accounts.get(t.Provider, f.key)
 	client, err := a.available(t, f, r.accounts.http)
 	if err != nil {

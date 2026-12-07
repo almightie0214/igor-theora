@@ -17,10 +17,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/provider"
+	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (a *consoleAPI) openConversations(ctx context.Context, exe string, client *http.Client) {
+func (a *consoleAPI) openConversations(ctx context.Context, exe string) {
 	opts := conversation.Options{Home: a.home, Store: a.db, Worker: filepath.Join(filepath.Dir(exe), workerName), Delta: a.publishDelta,
 		RunTask:  func(id string) error { return a.startDetached(exe, id) },
 		StopTask: func(id string) error { return signalStop(a.home, id) },
@@ -33,18 +34,24 @@ func (a *consoleAPI) openConversations(ctx context.Context, exe string, client *
 			err := status(ctx, args, a.db, &b)
 			return b.String(), err
 		}}
-	roles, err := provider.Load(a.home, io.Discard, client, a.db)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		opts.ProviderError = err
+	a.conversations = conversation.New(ctx, opts)
+	a.loadConversationRoles()
+}
+
+func (a *consoleAPI) loadConversationRoles() {
+	roles, err := provider.Load(a.home, io.Discard, a.providerClient, a.db)
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
 	}
 	// Typed nil roles must stay nil interfaces.
+	var assistant, reader session.Provider
 	if roles.Assistant != nil {
-		opts.Assistant = roles.Assistant
+		assistant = roles.Assistant
 	}
 	if roles.Reader != nil {
-		opts.Reader = roles.Reader
+		reader = roles.Reader
 	}
-	a.conversations = conversation.New(ctx, opts)
+	a.conversations.SetProviders(assistant, reader, err)
 }
 func (a *consoleAPI) startDetached(exe, id string) error {
 	a.mu.Lock()

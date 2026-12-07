@@ -3,13 +3,10 @@ package provider
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -18,15 +15,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
-type target struct {
-	Provider    string `json:"provider"`
-	Model       string `json:"model"`
-	Effort      string `json:"effort"`
-	ServiceTier string `json:"service_tier"`
-}
-
 type Role struct {
-	targets  []target
+	targets  []config.Target
 	accounts *accounts
 }
 
@@ -36,14 +26,11 @@ func Load(home string, progress io.Writer, client *http.Client, states StateStor
 	if states == nil {
 		return Roles{}, fmt.Errorf("provider account state store is required")
 	}
-	data, err := os.ReadFile(filepath.Join(home, "config", "theora.json"))
+	configured, err := config.ReadRoles(home)
 	if err != nil {
 		return Roles{}, err
 	}
-	var doc struct {
-		Roles struct{ Orchestrator, Implementer, Reviewer, Assistant, Reader []target }
-	}
-	if err := json.Unmarshal(data, &doc); err != nil {
+	if err := CheckRoles(configured); err != nil {
 		return Roles{}, err
 	}
 	if client == nil {
@@ -57,64 +44,44 @@ func Load(home string, progress io.Writer, client *http.Client, states StateStor
 		return Roles{}, err
 	}
 	pool := &accounts{dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress}
-	cli := func(t target) bool { return t.Provider == "agy" || t.Provider == "claudecode" }
-	skipped := 0
-	apiTargets := func(targets []target) []target {
-		api := slices.DeleteFunc(targets, cli)
-		skipped += len(targets) - len(api)
-		return api
-	}
-	var roles Roles
-	for _, binding := range []struct {
-		name     string
-		targets  []target
-		dest     **Role
-		optional bool
-	}{
-		{"orchestrator", doc.Roles.Orchestrator, &roles.Orchestrator, false},
-		{"implementer", doc.Roles.Implementer, &roles.Implementer, false},
-		{"reviewer", doc.Roles.Reviewer, &roles.Reviewer, false},
-		{"assistant", doc.Roles.Assistant, &roles.Assistant, true},
-		{"reader", doc.Roles.Reader, &roles.Reader, true},
-	} {
-		targets := apiTargets(binding.targets)
-		if len(targets) == 0 && binding.optional {
-			continue
+	bind := func(targets []config.Target) *Role {
+		if len(targets) == 0 {
+			return nil
 		}
-		role, err := pool.role(binding.name, targets)
-		if err != nil {
-			return Roles{}, err
-		}
-		*binding.dest = role
+		return &Role{targets: targets, accounts: pool}
 	}
-	if skipped > 0 {
-		fmt.Fprintf(progress, "역할 설정에서 CLI provider 항목 %d개를 건너뜁니다.\n", skipped)
-	}
-	return roles, nil
+	return Roles{
+		Orchestrator: bind(configured.Orchestrator), Implementer: bind(configured.Implementer),
+		Reviewer: bind(configured.Reviewer), Assistant: bind(configured.Assistant), Reader: bind(configured.Reader),
+	}, nil
 }
 
-func (pool *accounts) role(name string, list []target) (*Role, error) {
-	seen := make(map[[2]string]bool)
-	for _, t := range list {
-		if providerPresets[t.Provider] == nil {
-			return nil, fmt.Errorf("roles.%s: unknown API provider %q", name, t.Provider)
+func CheckRoles(roles config.Roles) error {
+	for name, targets := range roles.All() {
+		if len(targets) == 0 && name != "assistant" && name != "reader" {
+			return fmt.Errorf("roles.%s: 첫 번째 대상이 필요합니다", name)
 		}
-		if strings.TrimSpace(t.Model) == "" || strings.TrimSpace(t.Effort) == "" {
-			return nil, fmt.Errorf("roles.%s: model and effort are required", name)
+		seen := map[[2]string]bool{}
+		for i, t := range targets {
+			key := [2]string{t.Provider, t.Model}
+			var reason string
+			switch {
+			case providerPresets[t.Provider] == nil:
+				reason = fmt.Sprintf("알 수 없는 provider %q", t.Provider)
+			case strings.TrimSpace(t.Model) == "" || strings.TrimSpace(t.Effort) == "":
+				reason = "model과 effort가 필요합니다"
+			case t.ServiceTier != "" && t.Provider != "codex":
+				reason = "service_tier는 codex만 설정할 수 있습니다"
+			case seen[key]:
+				reason = fmt.Sprintf("중복 대상 %s/%s", t.Provider, t.Model)
+			}
+			if reason != "" {
+				return fmt.Errorf("roles.%s: %d번째 대상: %s", name, i+1, reason)
+			}
+			seen[key] = true
 		}
-		if t.ServiceTier != "" && t.ServiceTier != "default" && t.Provider != "codex" {
-			return nil, fmt.Errorf("roles.%s: service_tier %q requires codex", name, t.ServiceTier)
-		}
-		key := [2]string{t.Provider, t.Model}
-		if seen[key] {
-			return nil, fmt.Errorf("roles.%s: duplicate target %s/%s", name, t.Provider, t.Model)
-		}
-		seen[key] = true
 	}
-	if len(list) == 0 {
-		return nil, fmt.Errorf("roles.%s: at least one API target is required", name)
-	}
-	return &Role{targets: list, accounts: pool}, nil
+	return nil
 }
 
 // RefreshModels visits each configured provider/model pair once across all roles.
@@ -148,7 +115,7 @@ func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writ
 
 // RetryTarget restricts a fresh conflict session to one configured model.
 func (r *Role) RetryTarget(answer codex.Destination, next bool) *Role {
-	i := slices.IndexFunc(r.targets, func(t target) bool { return t.Provider == answer.Provider && t.Model == answer.Model })
+	i := slices.IndexFunc(r.targets, func(t config.Target) bool { return t.Provider == answer.Provider && t.Model == answer.Model })
 	if i < 0 {
 		return nil
 	}

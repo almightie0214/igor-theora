@@ -48,6 +48,7 @@ type Engine struct {
 }
 type live struct {
 	*Engine
+	reader           session.Provider
 	c                store.Conversation
 	wake, interrupt  chan struct{}
 	mu               sync.Mutex
@@ -59,6 +60,30 @@ type live struct {
 	mode             string
 	posted, received int
 	noticeThrough    int64
+}
+
+func (e *Engine) SetProviders(assistant, reader session.Provider, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.Assistant, e.Reader, e.ProviderError = assistant, reader, err
+}
+
+func (l *live) beginTurn(s *session.Session) error {
+	e := l.Engine
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.ProviderError != nil {
+		return e.ProviderError
+	}
+	if e.Assistant == nil {
+		return errors.New("provider: roles.assistant 설정 없음")
+	}
+	s.Provider, l.reader = e.Assistant, e.Reader
+	s.Tools.ExternalMCP = nil
+	if l.reader != nil {
+		s.Tools.ExternalMCP = l.externalMCP
+	}
+	return nil
 }
 
 func New(ctx context.Context, options Options) *Engine {
@@ -176,16 +201,14 @@ func (l *live) status(state, summary string) {
 
 func (l *live) run(ctx context.Context, branch string) error {
 	l.status("working", "일하는 중")
-	if l.ProviderError != nil {
-		return l.ProviderError
+	spec := session.Session{Contract: contract, Role: "assistant", Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
+		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn}
+	if err := l.beginTurn(&spec); err != nil {
+		return err
 	}
-	if l.Assistant == nil {
-		return errors.New("provider: roles.assistant 설정 없음")
-	}
-	path := filepath.Join(l.c.Dir, "transcript.jsonl")
-	seq, notice, err := session.Delivered(ctx, path)
+	seq, notice, err := session.Delivered(ctx, spec.Transcript)
 	l.received, l.noticeThrough = seq, notice
-	resume := err == nil
+	spec.Resume = err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -194,8 +217,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 		return err
 	}
 	defer worker.Close()
-	spec, err := l.spec(ctx, branch, path, resume, worker)
-	if err != nil {
+	if err := l.configure(ctx, branch, worker, &spec); err != nil {
 		return err
 	}
 	life := ctx
@@ -225,44 +247,40 @@ func (l *live) run(ctx context.Context, branch string) error {
 	return fmt.Errorf("대화 종료: %s", result.Reason)
 }
 
-func (l *live) spec(ctx context.Context, branch, path string, resume bool, worker *sandbox.Worker) (session.Session, error) {
-	s := session.Session{Provider: l.Assistant, Contract: contract, Role: "assistant", Resume: resume, Transcript: path, Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive}
+func (l *live) configure(ctx context.Context, branch string, worker *sandbox.Worker, s *session.Session) error {
 	var err error
-	if resume {
+	if s.Resume {
 		s.IndexedThrough, err = l.Store.LastAssistantOffset(l.c.ID)
 		if err != nil {
-			return s, err
+			return err
 		}
 	}
-	if !resume {
+	if !s.Resume {
 		if branch == "" {
 			_, branch, err = l.repository(ctx, l.c.Repo)
 			if err != nil {
-				return s, err
+				return err
 			}
 		}
 		s.Brief, s.AgentsMD, s.ClaudeMD, err = l.firstInput(branch)
 		if err != nil {
-			return s, err
+			return err
 		}
 	}
 	s.Compact, err = config.CompactionPercent(l.Home)
 	if err != nil {
-		return s, err
+		return err
 	}
 	stall, err := config.NoProgressLimit(l.Home, sandbox.DefaultStall)
 	if err != nil {
-		return s, err
+		return err
 	}
 	servers, warnings := config.LoadMCP()
 	for name, msg := range warnings {
 		s.Brief += "\nMCP " + name + ": " + msg
 	}
-	s.Tools = session.Tools{Executor: worker, Harness: l.tools(), MCP: servers, Stall: stall}
-	if l.Reader != nil {
-		s.Tools.ExternalMCP = l.externalMCP
-	}
-	return s, nil
+	s.Tools.Executor, s.Tools.Harness, s.Tools.MCP, s.Tools.Stall = worker, l.tools(), servers, stall
+	return nil
 }
 func (l *live) messages(seq int) ([]session.Message, error) {
 	words, err := l.Store.HumanWords(l.c.ID, seq)

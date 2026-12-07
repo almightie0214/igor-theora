@@ -39,6 +39,8 @@ type Session struct {
 	Interrupt                 <-chan struct{}
 	Permit                    func(context.Context, codex.Item) (string, error)
 	BeforeReceive             func() ([]Message, error)
+	// Select the assistant provider and external reader at the beginning of a turn.
+	BeginAssistantTurn func(*Session) error
 
 	// Both callbacks run synchronously. Their arguments are read-only.
 	Record    func(Event)

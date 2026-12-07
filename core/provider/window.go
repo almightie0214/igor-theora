@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 type catalog struct {
@@ -50,7 +51,7 @@ func (r *Role) window(ctx context.Context, provider, model string, refresh bool)
 	if old > 0 && !refresh {
 		return old, old, nil
 	}
-	fresh, err := r.accounts.fetchWindows(ctx, target{Provider: provider, Model: model})
+	fresh, err := r.accounts.fetchWindows(ctx, config.Target{Provider: provider, Model: model})
 	if fresh[model] <= 0 {
 		return old, 0, errors.Join(fmt.Errorf("no context window for %s/%s", provider, model), err)
 	}
@@ -67,7 +68,7 @@ func (r *Role) window(ctx context.Context, provider, model string, refresh bool)
 	return old, fresh[model], nil
 }
 
-func (pool *accounts) fetchWindows(ctx context.Context, t target) (map[string]int, error) {
+func (pool *accounts) fetchWindows(ctx context.Context, t config.Target) (map[string]int, error) {
 	order, err := readOrder(pool.dir)
 	if err != nil {
 		return nil, err
