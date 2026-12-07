@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -37,9 +38,7 @@ func TestConversationTaskOrigin(t *testing.T) {
 	if _, err := db.AddConversationTask(c.ID, c.Repo, "main", nil, []int{1}); err == nil {
 		t.Fatal("도우미가 받지 않은 말로 등록됨")
 	}
-	if err := db.DeliverWords(c.ID, 1, 2); err != nil {
-		t.Fatal(err)
-	}
+	take(t, db, c.ID, false, 1, 2)
 	if _, err := db.AddConversationTask(c.ID, c.Repo, "main", nil, []int{1}); err != nil {
 		t.Fatal(err)
 	}
@@ -49,9 +48,7 @@ func TestConversationTaskOrigin(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := db.DeliverWords(c.ID, 4); err != nil {
-		t.Fatal(err)
-	}
+	take(t, db, c.ID, false, 4)
 	origin := func(want ...int) {
 		t.Helper()
 		id, err := db.AddConversationTask(c.ID, c.Repo, "main", nil, nil)
@@ -68,9 +65,7 @@ func TestConversationTaskOrigin(t *testing.T) {
 		}
 	}
 	origin()
-	if err := db.DeliverWords(c.ID, 3); err != nil {
-		t.Fatal(err)
-	}
+	take(t, db, c.ID, true, 3)
 	origin(3, 4)
 }
 
@@ -102,14 +97,49 @@ func TestWordDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending(true, 1, 2)
-	if err := db.DeliverWords(c.ID, 1, 2); err != nil {
-		t.Fatal(err)
-	}
+	take(t, db, c.ID, false, 1, 2)
 	pending(true)
+	humans(t, db, c.ID, 1, 2)
 	for seq, delivery := range map[int]string{1: "bogus", 2: "later", 3: "now"} {
 		if err := db.SetWordDelivery(c.ID, seq, delivery); err == nil {
 			t.Fatal(seq, delivery)
 		}
+	}
+	// A word taken but missing from the transcript goes back, and leaves the conversation.
+	if err := db.ReturnWords(c.ID, []int{1}); err != nil {
+		t.Fatal(err)
+	}
+	pending(false, 2)
+	humans(t, db, c.ID, 1)
+	take(t, db, c.ID, false, 2)
+	humans(t, db, c.ID, 1, 2)
+}
+
+func take(t *testing.T, db *store.Store, id string, all bool, want ...int) {
+	t.Helper()
+	words, err := db.TakeWords(id, all)
+	var got []int
+	for _, w := range words {
+		got = append(got, w.Seq)
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatal(got, err)
+	}
+}
+
+// humans checks the words placed in the conversation, oldest first.
+func humans(t *testing.T, db *store.Store, id string, want ...int) {
+	t.Helper()
+	events, err := db.ConversationEvents(id, 0, 100)
+	var got []int
+	for _, e := range slices.Backward(events) {
+		var data struct{ Seq int }
+		if e.Role == "human" && json.Unmarshal(e.Data, &data) == nil {
+			got = append(got, data.Seq)
+		}
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatal(got, err)
 	}
 }
 
@@ -230,5 +260,27 @@ func TestConversationsAttentionFirst(t *testing.T) {
 	rows, err := db.Conversations("")
 	if err != nil || len(rows) != 2 || rows[0].ID != c.ID {
 		t.Fatal(rows, err)
+	}
+}
+
+// A withdrawal racing the assistant's take either wins and the word never goes,
+// or is refused because the word went.
+func TestWithdrawRacesTake(t *testing.T) {
+	db, c := fixtureConversation(t)
+	take(t, db, c.ID, false, 1)
+	for i := range 20 {
+		seq, err := db.AddHumanWord(c.ID, store.HumanWord{Body: "경주"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		withdrawn := make(chan error, 1)
+		go func() { withdrawn <- db.SetWordDelivery(c.ID, seq, "withdrawn") }()
+		words, err := db.TakeWords(c.ID, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (<-withdrawn == nil) == (len(words) == 1) {
+			t.Fatal(i, words)
+		}
 	}
 }

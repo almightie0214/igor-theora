@@ -45,7 +45,8 @@ func (s *conversation) runAssistant(ctx context.Context) (Result, error) {
 }
 
 func (s *conversation) awaitHuman(ctx context.Context) error {
-	s.record(Event{Idle: true})
+	s.record(Event{Idle: true, Interrupted: s.interrupted})
+	s.interrupted = false
 	for {
 		select {
 		case <-ctx.Done():
@@ -108,6 +109,7 @@ func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
 		return result, err
 	}
 	s.finishInterrupted()
+	s.interrupted = true
 	return Result{Reason: turnEnd}, s.log.err
 }
 

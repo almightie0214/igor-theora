@@ -308,7 +308,7 @@ func TestOrchestratorHasOriginAfterHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := o.Store.DeliverWords(c.ID, 1); err != nil {
+	if _, err := o.Store.TakeWords(c.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	id, err := o.Store.AddConversationTask(c.ID, g.Repo, g.Base, g, nil)

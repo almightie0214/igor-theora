@@ -20,7 +20,6 @@ type Item struct {
 	Text       string            `json:"text,omitempty"`
 	Images     []string          `json:"images,omitempty"`
 	Seq        int               `json:"seq,omitzero"`
-	Delivery   string            `json:"delivery,omitempty"`
 	RecordedAt string            `json:"recorded_at"`
 	Data       json.RawMessage   `json:"data,omitempty"`
 	Task       string            `json:"task,omitempty"`
@@ -39,6 +38,8 @@ type View struct {
 	Pending *Pending            `json:"pending"`
 	Stream  string              `json:"stream"`
 	Todos   []store.Todo        `json:"todos"`
+	// Waiting holds words the assistant has not received; they join Items when delivered.
+	Waiting []store.HumanWord `json:"waiting"`
 }
 
 func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
@@ -108,6 +109,10 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 		return v, err
 	}
 	v.Todos, err = e.Store.Todos(id)
+	if err != nil {
+		return v, err
+	}
+	v.Waiting, err = e.Store.PendingWords(id, true)
 	if err != nil {
 		return v, err
 	}
@@ -186,7 +191,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		if err != nil {
 			return it, err
 		}
-		it.Text, it.Seq, it.Delivery = w.Body, w.Seq, w.Delivery
+		it.Text, it.Seq = w.Body, w.Seq
 		for _, name := range w.Images {
 			it.Images = append(it.Images, "/api/conversations/"+c.ID+"/images/"+url.PathEscape(name))
 		}

@@ -103,18 +103,14 @@ func TestAssistantResumeIndexesUnrecordedText(t *testing.T) {
 			inbox <- session.Message{From: "harness", Seq: 19, Text: "통보"}
 			spec.Inbox = inbox
 			var offsets []int64
-			var humanSeq int
 			runUntilIdle(t, spec, func(e session.Event) {
 				if e.Item != nil {
 					offsets = append(offsets, e.Offset)
 				}
-				if e.HumanSeq != 0 {
-					humanSeq = e.HumanSeq
-				}
 			})
 			human, notice, err := session.Delivered(t.Context(), spec.Transcript)
-			if err != nil || !slices.Equal(human, []int{4}) || humanSeq != 4 || notice != 19 {
-				t.Fatalf("delivery %d/%d, notice %d: %v", human, humanSeq, notice, err)
+			if err != nil || !slices.Equal(human, []int{4}) || notice != 19 {
+				t.Fatalf("delivery %d, notice %d: %v", human, notice, err)
 			}
 			if len(offsets) != 2 {
 				t.Fatal(offsets)

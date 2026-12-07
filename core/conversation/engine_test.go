@@ -481,40 +481,83 @@ func TestDeliveryTiming(t *testing.T) {
 	c.id = record.ID
 	c.req()
 	// The model call for 시작 is in flight: every word below arrives while the assistant works.
-	for _, w := range []struct {
-		text  string
-		later bool
-	}{{"끝나면 1", true}, {"바로", false}, {"끝나면 2", true}, {"바로 바꿈", true}, {"거둠", false}} {
-		if err := c.engine.Send(c.id, w.text, nil, w.later); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := c.db.SetWordDelivery(c.id, 5, "now"); err != nil {
+	c.send("끝나면 1", true)
+	c.send("바로", false)
+	c.send("끝나면 2", true)
+	c.send("바로 바꿈", true)
+	c.send("거둠", false)
+	if err := c.engine.SetDelivery(c.id, 5, "now"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.db.SetWordDelivery(c.id, 6, "withdrawn"); err != nil {
+	if err := c.engine.SetDelivery(c.id, 6, "withdrawn"); err != nil {
 		t.Fatal(err)
 	}
 	c.reply(call("read", "read", `{"path":"note.txt"}`))
 	req := c.req()
 	checkOutput(t, req, "read", "검색")
 	humans(t, req, "시작", "바로", "바로 바꿈")
-	delivery := map[int]string{}
-	for _, it := range c.wait("working").Items {
-		if it.Kind == "human" {
-			delivery[it.Seq] = it.Delivery
+	c.placed(c.wait("working"), []int{1, 3, 5}, 2, 4)
+	for seq, delivery := range map[int]string{3: "later", 6: "now"} {
+		if err := c.engine.SetDelivery(c.id, seq, delivery); err == nil {
+			t.Fatal("전달했거나 거둔 말의 시점이 바뀜", seq)
 		}
-	}
-	if !reflect.DeepEqual(delivery, map[int]string{1: "delivered", 2: "later", 3: "delivered", 4: "later", 5: "delivered", 6: "withdrawn"}) {
-		t.Fatal(delivery)
-	}
-	if err := c.db.SetWordDelivery(c.id, 3, "later"); err == nil {
-		t.Fatal("전달한 말의 시점이 바뀜")
 	}
 	c.reply(message("첫 답"))
 	humans(t, c.req(), "시작", "바로", "바로 바꿈", "끝나면 1", "끝나면 2")
+	c.placed(c.wait("working"), []int{1, 3, 5, 2, 4})
 	c.reply(message("둘째 답"))
 	c.wait("idle")
+	c.stopHoldsLater()
+}
+
+// stopHoldsLater checks that a stopped turn keeps words held for its end until the human sends them.
+func (c *chat) stopHoldsLater() {
+	t := c.t
+	t.Helper()
+	c.send("길게 일하기", false)
+	c.req()
+	c.send("멈춘 뒤에는 붙잡음", true)
+	if err := c.engine.Interrupt(c.id); err != nil {
+		t.Fatal(err)
+	}
+	c.placed(c.wait("idle"), []int{1, 3, 5, 2, 4, 7}, 8)
+	select {
+	case req := <-c.provider.requests:
+		t.Fatal("멈춘 뒤 끝나면 말이 전달됨", req.Items)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := c.engine.SetDelivery(c.id, 8, "now"); err != nil {
+		t.Fatal(err)
+	}
+	if req := c.req(); req.Items[len(req.Items)-1].Text != "멈춘 뒤에는 붙잡음" {
+		t.Fatal(req.Items)
+	}
+	c.reply(message("받음"))
+	c.wait("idle")
+}
+
+func (c *chat) send(text string, later bool) {
+	c.t.Helper()
+	if err := c.engine.Send(c.id, text, nil, later); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+// placed checks the words drawn in the conversation, in delivery order, and those waiting.
+func (c *chat) placed(v conversation.View, delivered []int, waiting ...int) {
+	c.t.Helper()
+	var got, wait []int
+	for _, it := range v.Items {
+		if it.Kind == "human" {
+			got = append(got, it.Seq)
+		}
+	}
+	for _, w := range v.Waiting {
+		wait = append(wait, w.Seq)
+	}
+	if !slices.Equal(got, delivered) || !slices.Equal(wait, waiting) {
+		c.t.Fatal(got, wait)
+	}
 }
 
 // humans checks the human words a request carries, in order.

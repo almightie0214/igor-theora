@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { conversationEndpoint, endReason, isRunning, isStopped, request, taskEndpoint, type Task } from './api'
 import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall, type View } from './conversation'
 import { timeOf, type Detail } from './detail'
-import { Icon, IconButton } from './icons'
+import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { OutputPath } from './progress'
 import { Permission } from './Permission'
@@ -25,24 +25,6 @@ function Tell({item,conversation,archived,changed,refresh}: {item:Item; conversa
   return <div className="tell"><Icon name="arrow"/><b>{tell.task}</b> 조율자에게 전함 · <i className={'dot neu s6 '+(tell.delivered_at ? '' : 'ring')}/>
     {tell.withdrawn ? '거둠' : tell.delivered_at ? timeOf(tell.delivered_at)+' 전해짐' : <>아직 전해지지 않음 · 조율자 다음 요청 때 들어감 <Withdraw task={tell.task!} id={tell.message_id!} refresh={refresh}/></>}
     {read?.error && <span role="alert">{read.error}</span>}</div>
-}
-// A word the assistant has not received yet: when it goes, or withdraw it.
-function Waiting({item,conversation,refresh}: {item: Item; conversation: string; refresh: () => void}) {
-  const [error,setError] = useState('')
-  const [busy,setBusy] = useState(false)
-  if (item.delivery === 'withdrawn') return <div className="wait">거둠</div>
-  async function change(delivery: string) {
-    setBusy(true); setError('')
-    try {await request(conversationEndpoint(conversation)+'/words/'+item.seq,{delivery},undefined,'PUT'); refresh()}
-    catch (err) {setError(String(err))}
-    finally {setBusy(false)}
-  }
-  return <div className="wait"><i className="dot neu s6 ring"/>전달 대기
-    <span role="group" aria-label="전달 시점">{([['now','바로'],['later','끝나면']] as const).map(([value,label]) =>
-      <button key={value} className={'fchip'+(item.delivery === value ? ' cur' : '')} aria-pressed={item.delivery === value} disabled={busy}
-        onClick={() => {if (item.delivery !== value) void change(value)}}>{label}</button>)}</span>
-    <IconButton name="undo" label="거두기" disabled={busy} onClick={() => void change('withdrawn')}/>
-    {error && <span role="alert">{error}</span>}</div>
 }
 function Tools({calls}: {calls: ToolCall[]}) {
   const counts = new Map<string,number>()
@@ -142,9 +124,8 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
   function content(it: Item) {
     const t = tasks.find(t => t.id === it.task)
     switch (it.kind) {
-      case 'human': return <><div className={'msg me'+(it.delivery === 'withdrawn' ? ' withdrawn' : '')} id={'word-'+it.seq}><div>{it.text}
+      case 'human': return <div className="msg me" id={'word-'+it.seq}><div>{it.text}
         {it.images?.map(url => <a key={url} href={url} target="_blank" rel="noopener noreferrer"><img className="attached" src={url} alt="붙인 이미지"/></a>)}</div></div>
-        {it.delivery && it.delivery !== 'delivered' && <Waiting item={it} conversation={view.id} refresh={refresh}/>}</>
       case 'assistant': return <div className="msg"><Markdown text={it.text || ''}/></div>
       case 'tools': return <Tools calls={it.calls || []}/>
       case 'task': return <button className="tline" onClick={() => open(it.task!)} aria-current={current === it.task || undefined} title={t ? t.title+' · '+taskStatus(t) : it.task}>

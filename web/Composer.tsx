@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { conversationEndpoint, conversationPath, request, taskPath, type Project, type Task } from './api'
-import { modes, type Mode, type Conversation, type View } from './conversation'
+import { modes, type Mode, type Conversation, type View, type Waiting } from './conversation'
 import { IconButton } from './icons'
 import { useRead } from './useRead'
 
@@ -15,6 +15,22 @@ function attach(file: File): Promise<Attachment> {
     reader.onerror = () => reject(new Error(file.name + ' 읽기 실패'))
     reader.readAsDataURL(file)
   })
+}
+// A waiting word: when it goes, or withdraw it. It leaves the list once delivered.
+function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversation: string; refresh: () => void; fail: (error: string) => void}) {
+  const [busy,setBusy] = useState(false)
+  async function change(delivery: string) {
+    setBusy(true); fail('')
+    try {await request(conversationEndpoint(conversation)+'/words/'+word.seq,{delivery},undefined,'PUT')}
+    catch (err) {fail(String(err))}
+    finally {setBusy(false); refresh()}
+  }
+  const text = word.body.replace(/\s+/g,' ') + (word.images.length ? ' · 이미지 '+word.images.length : '')
+  return <div className="wrow"><i className="dot neu s6 ring"/><span className="wt" title={word.body}>{text}</span>
+    <span role="group" aria-label="전달 시점">{([['now','바로'],['later','끝나면']] as const).map(([value,label]) =>
+      <button key={value} className={'fchip'+(word.delivery === value ? ' cur' : '')} aria-pressed={word.delivery === value} disabled={busy}
+        onClick={() => {if (word.delivery !== value) void change(value)}}>{label}</button>)}</span>
+    <IconButton name="undo" label="거두기" disabled={busy} onClick={() => void change('withdrawn')}/></div>
 }
 export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}: {
   view?: View; cli?: Task; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
@@ -74,7 +90,9 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
   const hint = working ? 'Enter 바로 전달 · Ctrl+Enter 끝나면 전달 · Shift+Enter 줄바꿈' :
     view ? 'Enter 보내기 · Shift+Enter 줄바꿈 · Task에 할 말이면 대화가 조율자에게 전함' :
     cli ? 'Enter 보내기 · Task에 할 말이면 대화가 조율자에게 전함' : 'Enter 보내기 · Shift+Enter 줄바꿈'
-  const box = <><div className="cbox" onDragOver={e => e.preventDefault()} onDrop={e => {e.preventDefault(); if (!busy) void attachments(Array.from(e.dataTransfer.files))}}>
+  const box = <>{!!view?.waiting.length && <div className="waiting" role="list" aria-label="전달 대기">
+    {view.waiting.map(w => <div role="listitem" key={w.seq}><WaitingWord word={w} conversation={view.id} refresh={refresh} fail={setError}/></div>)}</div>}
+    <div className="cbox" onDragOver={e => e.preventDefault()} onDrop={e => {e.preventDefault(); if (!busy) void attachments(Array.from(e.dataTransfer.files))}}>
     {!!images.length && <div className="thumbs">{images.map((img,i) => <span key={i}><img src={img.url} alt={img.name}/>
       <IconButton name="close" label={img.name+' 빼기'} onClick={() => {if (!busy) setImages(images.filter((_,j) => j !== i))}}/></span>)}</div>}
     <textarea aria-label="메시지" disabled={busy} placeholder={view ? '메시지 · Task에 전할 말도 여기에' : cli ? '예: p2가 왜 오래 걸려?' : '설계, 질문, Task 등록'}

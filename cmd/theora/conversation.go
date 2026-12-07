@@ -169,7 +169,7 @@ func (a *consoleAPI) changeDelivery(r *http.Request) (any, error) {
 	if err := decode(r, &b, 1024); err != nil {
 		return nil, err
 	}
-	return okResult(a.db.SetWordDelivery(r.PathValue("id"), seq, b.Delivery))
+	return okResult(a.conversations.SetDelivery(r.PathValue("id"), seq, b.Delivery))
 }
 func (a *consoleAPI) replyPermission(r *http.Request) (any, error) {
 	var ans conversation.Answer

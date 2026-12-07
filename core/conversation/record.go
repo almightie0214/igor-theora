@@ -19,10 +19,6 @@ func short(s string) string {
 }
 func (l *live) record(ev session.Event) {
 	switch {
-	case ev.HumanSeq > 0:
-		if err := l.Store.DeliverWords(l.c.ID, ev.HumanSeq); err != nil {
-			l.cancel(err)
-		}
 	case ev.Delta != nil:
 		l.mu.Lock()
 		if ev.Delta.Restart {
@@ -40,7 +36,7 @@ func (l *live) record(ev session.Event) {
 	case ev.Idle:
 		l.mu.Lock()
 		l.stream.Reset()
-		l.idle = true
+		l.idle, l.stopped = true, ev.Interrupted
 		l.mu.Unlock()
 		l.status("idle", "기다림")
 		select {

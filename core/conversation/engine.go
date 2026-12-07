@@ -61,9 +61,10 @@ type live struct {
 	mode            string
 	posted          bool
 	noticeThrough   int64
-	// idle: the session waits for a human word. fresh: the next model call opens a turn,
-	// so words held for the end of the previous turn go with it.
-	idle, fresh bool
+	// idle: the session waits for a human word. stopped: the human stopped the last turn,
+	// so words held for its end stay held. taken: words that go with the next model call.
+	idle, stopped bool
+	taken         []session.Message
 }
 
 func (e *Engine) SetProviders(assistant, reader, judge session.Provider, err error) {
@@ -171,16 +172,39 @@ func (e *Engine) Send(id, text string, images []codex.Image, later bool) error {
 		discardImages(c.Dir, w.Images)
 		return err
 	}
-	if l := e.active[id]; l != nil {
-		l.posted = true
-		select {
-		case l.wake <- struct{}{}:
-		default:
-		}
-	} else {
-		e.startLocked(c, "")
-	}
+	e.wakeLocked(c)
 	return nil
+}
+
+// SetDelivery changes when a waiting word goes, or withdraws it.
+func (e *Engine) SetDelivery(id string, seq int, delivery string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.ctx.Err(); err != nil {
+		return err
+	}
+	if err := e.Store.SetWordDelivery(id, seq, delivery); err != nil || delivery != "now" {
+		return err
+	}
+	c, err := e.Store.Conversation(id)
+	if err == nil {
+		e.wakeLocked(c)
+	}
+	return err
+}
+
+// wakeLocked lets the conversation's session pick up a word that may go now.
+func (e *Engine) wakeLocked(c store.Conversation) {
+	l := e.active[c.ID]
+	if l == nil {
+		e.startLocked(c, "")
+		return
+	}
+	l.posted = true
+	select {
+	case l.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (e *Engine) startLocked(c store.Conversation, branch string) {
@@ -231,12 +255,10 @@ func (l *live) run(ctx context.Context, branch string) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	// The transcript is written before the store, so it settles words a crash left waiting.
-	if err := l.Store.DeliverWords(l.c.ID, seq...); err != nil {
+	// Words are taken before the transcript is written; a crash between the two returns them.
+	if err := l.Store.ReturnWords(l.c.ID, seq); err != nil {
 		return err
 	}
-	// A new session opens its first turn with every waiting word.
-	l.fresh = !spec.Resume
 	worker, err := sandbox.StartHost(ctx, l.Worker, l.c.Repo, filepath.Join(l.c.Dir, "workers", time.Now().UTC().Format("20060102T150405.000000000")))
 	if err != nil {
 		return err
@@ -299,8 +321,8 @@ func (l *live) configure(ctx context.Context, branch string, worker *sandbox.Wor
 	s.Tools.Executor, s.Tools.Harness, s.Tools.MCP, s.Tools.Stall = worker, l.tools(), servers, stall
 	return nil
 }
-func (l *live) messages(all bool) ([]session.Message, error) {
-	words, err := l.Store.PendingWords(l.c.ID, all)
+func (l *live) take(all bool) ([]session.Message, error) {
+	words, err := l.Store.TakeWords(l.c.ID, all)
 	if err != nil {
 		return nil, err
 	}
@@ -320,8 +342,8 @@ func (l *live) messages(all bool) ([]session.Message, error) {
 }
 
 // feed wakes an idle session with the first waiting word. The rest go with that turn's
-// first model call, and words sent during a turn are read just before each model call,
-// so a change of delivery made while a word waits always applies.
+// first model call. During a turn words are taken just before each model call, so a
+// change made while a word waits always applies.
 func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
 	for {
 		select {
@@ -333,10 +355,10 @@ func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
 		var messages []session.Message
 		var err error
 		if l.idle {
-			messages, err = l.messages(true)
+			messages, err = l.take(!l.stopped)
 		}
 		if len(messages) > 0 {
-			l.idle, l.fresh = false, true
+			l.idle, l.stopped, l.taken = false, false, messages[1:]
 		}
 		l.mu.Unlock()
 		if err != nil {
@@ -355,13 +377,14 @@ func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
 }
 func (l *live) beforeReceive() ([]session.Message, error) {
 	l.mu.Lock()
-	all := l.fresh
-	l.fresh = false
+	result := l.taken
+	l.taken = nil
 	l.mu.Unlock()
-	result, err := l.messages(all)
+	now, err := l.take(false)
 	if err != nil {
 		return nil, err
 	}
+	result = append(result, now...)
 	notices, err := l.Store.Notices(l.c.ID, l.noticeThrough)
 	for _, v := range notices {
 		result = append(result, session.Message{From: "harness", Text: v.Text, Seq: int(v.ID)})
