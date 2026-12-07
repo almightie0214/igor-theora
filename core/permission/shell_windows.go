@@ -7,6 +7,10 @@ import (
 
 const separators = "&|\r\n"
 
+// ShellAdvice tells the model which command lines the rules cannot judge, so it can
+// write lines that pass without asking.
+const ShellAdvice = "셸 명령은 실행 전에 권한 규칙으로 판정한다. %, 괄호, 짝이 맞지 않는 따옴표, for·if·call·start나 cmd·powershell·bash·wsl처럼 다른 명령을 실행하는 명령이 들어 있으면 판정할 수 없어서 권한 모드와 상관없이 사람에게 묻는다. 묻지 않고 진행하려면 이런 것 없이 단순한 명령 여러 개로 나눠 쓰고, 작업 폴더는 dir 인자로 주고, 파일 내용은 read 도구로 읽는다."
+
 func shellSyntax(line string) string {
 	if strings.Contains(line, "%") {
 		return "% 변수 펼침은 판정할 수 없음"

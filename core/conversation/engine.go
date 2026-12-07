@@ -252,7 +252,7 @@ func (l *live) status(state, summary string) {
 
 func (l *live) run(ctx context.Context, branch string) error {
 	l.status("preparing", "준비 중")
-	spec := session.Session{Contract: contract, Role: "assistant", Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
+	spec := session.Session{Contract: contract + "\n" + permission.ShellAdvice, Role: "assistant", Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
 		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn}
 	if err := l.beginTurn(&spec); err != nil {
 		return err
