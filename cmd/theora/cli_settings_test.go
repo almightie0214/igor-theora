@@ -60,6 +60,9 @@ func TestCLISettingsFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, exe, string(data))
+	if err := os.Chmod(exe, 0700); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ exe, want string }{{exe, "T-1 등록"}, {os.Args[0], "set THEORA_HOME or place the executable in <home>\\bin\\"}} {
 		cmd := cliCommand(t.Context(), t, tc.exe, "", env, "task", "add", c.path)
 		cmd.Env = slices.DeleteFunc(cmd.Env, func(v string) bool { return strings.HasPrefix(strings.ToUpper(v), "THEORA_HOME=") })
