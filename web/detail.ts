@@ -17,14 +17,7 @@ export interface Verdict {
   Checks: Check[] | null
   Flags: { Kind: string; Path: string; Detail: string }[] | null
   Review: { Status: string; Reason: string }
-  Pairs: {
-    Test: { Added: number; Deleted: number }
-    Added: number
-    Deleted: number
-    IndentDelta: number
-    MaxIndent: number
-    current_check_times: { checks_total_ns: number }
-  }
+  current_check_times?: { checks_total_ns: number }
   Pass: boolean
   Reason: string
   signals?: string[]

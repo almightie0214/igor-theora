@@ -254,10 +254,13 @@ it('the task panel rereads only for the task it shows', async () => {
   // Counts are checked after a later visible change, so a stray read would already have happened.
   source().emit('model_request', {task: 'T-2'}, '1')
   await vi.advanceTimersByTimeAsync(1000)
-  server.details['T-1'] = detail(task('T-1'), {rounds: [round], pieces: [piece('p1', 'second step')]})
+  const verdict = {Snapshot: '', Checks: [1e9, 2e9].map(elapsed_ns => ({stage: 'check', command: 'go test ./...', exit: 0, elapsed_ns, tail: '', output_file: ''})),
+    Flags: null, Review: {Status: '', Reason: ''}, current_check_times: {checks_total_ns: 3e9}, Pass: false, Reason: '', repeat_count: 0}
+  server.details['T-1'] = detail(task('T-1'), {rounds: [{...round, verdict}], pieces: [piece('p1', 'second step')]})
   source().emit('model_response', {task: 'T-1'}, '2')
   await vi.advanceTimersByTimeAsync(1000)
   await until(() => expect(text('#panel-body')).toContain('second step'))
+  expect(text('.gate .sect')).toContain('검사 3초')
   expect(requested('/api/tasks/T-1')).toBe(reads+1)
   // An event just before the person switches tasks does not reread the panel they moved to.
   source().emit('function_call_output', {task: 'T-1'}, '3')

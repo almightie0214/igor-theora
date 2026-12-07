@@ -70,7 +70,7 @@ type Verdict struct {
 	Skipped  []string // checks whose paths no changed file is under
 	Flags    []Flag
 	Review   ReviewResult
-	Pairs    PairMetrics
+	Times    CheckTimes `json:"current_check_times"`
 	Pass     bool
 	Reason   string
 }
@@ -117,7 +117,7 @@ func verify(ctx context.Context, in Input, d Deps, prepareOnly bool) (v Verdict,
 		}
 		return v, d.check(ctx, dir, in, nil, true, &v)
 	}
-	diff, metricPatch, err := d.Repo.ExportDiff(ctx, in.Base, in.Candidate)
+	diff, err := d.Repo.ExportDiff(ctx, in.Base, in.Candidate)
 	if err != nil {
 		return v, err
 	}
@@ -130,8 +130,8 @@ func verify(ctx context.Context, in Input, d Deps, prepareOnly bool) (v Verdict,
 	if in.Acceptance != nil {
 		def.Checks = append(slices.Clone(def.Checks), Check{Run: in.Acceptance.Command})
 	}
-	v.Flags, v.Pairs = analyze(diff, metricPatch, def)
-	v.Pairs.Times = checkTimes(v.Checks)
+	v.Flags = analyze(diff, def)
+	v.Times = checkTimes(v.Checks)
 	if in.Acceptance != nil {
 		flags, err := in.Acceptance.changed(ctx, d.Repo, in.Candidate)
 		if err != nil {

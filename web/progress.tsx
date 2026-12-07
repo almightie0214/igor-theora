@@ -162,15 +162,15 @@ function CheckRow({ check }: { check: Check }) {
   </>
 }
 
-const signed = (n: number) => (n >= 0 ? '+' : '−') + Math.abs(n)
 function Gate({ verdict }: { verdict: Verdict }) {
-  const { Pairs: pairs, Review: review } = verdict
+  const { Review: review } = verdict
   const flags = verdict.Flags ?? []
   const checks = verdict.Checks ?? []
   const prepare = checks.filter(check => check.stage === 'prepare')
   return <div className="gate"><div className="sect">gate 판정 <Pill tone={verdict.Pass ? 'ok' : 'err'}>{verdict.Pass ? '통과' : '미달'}</Pill>
     {verdict.Snapshot && <span className="dim" title={verdict.Snapshot}>스냅샷 {verdict.Snapshot.slice(0, 9)}</span>}
-    {prepare.length > 0 && <span className="dim">prepare {duration(prepare.reduce((sum, c) => sum + c.elapsed_ns, 0) / 1e6)}</span>}</div>
+    {prepare.length > 0 && <span className="dim">prepare {duration(prepare.reduce((sum, c) => sum + c.elapsed_ns, 0) / 1e6)}</span>}
+    {verdict.current_check_times && <span className="dim">검사 {duration(verdict.current_check_times.checks_total_ns / 1e6)}</span>}</div>
     {verdict.Reason && <div className="interp source-text">{verdict.Reason}</div>}
     {!!checks.length && <table><colgroup><col className="c-dot" /><col /><col className="c-num" /><col className="c-num" /></colgroup>
       <thead><tr><th aria-label="상태" /><th>검사</th><th className="num">결과</th><th className="num">시간</th></tr></thead>
@@ -178,11 +178,6 @@ function Gate({ verdict }: { verdict: Verdict }) {
     <div className="sect">Flag <Pill tone={flags.length ? 'warn' : 'neu'}>{flags.length}</Pill></div>
     {!!flags.length && <div className="chips">{flags.map((flag, index) =>
       <span className="chip" key={index} title={flag.Detail + ' · ' + flag.Path}>{flagNames[flag.Kind] ?? flag.Kind} · <span className="mono">{flag.Path}</span></span>)}</div>}
-    <div className="sect">짝지표 <span className="dim">판정에는 쓰지 않음</span></div>
-    <div className="pairs"><div className="pair"><b>{signed(pairs.Test.Added - pairs.Test.Deleted)}줄</b><span>테스트 증가</span></div>
-      <div className="pair"><b>+{pairs.Added} / −{pairs.Deleted}</b><span>추가·삭제 줄</span></div>
-      <div className="pair"><b>{signed(pairs.IndentDelta)} <span>최대 {pairs.MaxIndent}</span></b><span>들여쓰기 합 증감</span></div>
-      <div className="pair"><b>{duration(pairs.current_check_times.checks_total_ns / 1e6)}</b><span>검사 시간</span></div></div>
     {review.Status && <div className="sect">리뷰 <Pill tone={review.Status === 'done' ? 'ok' : 'err'}>{review.Status === 'done' ? '통과' : '미통과'}</Pill>
       <span className="dim" title={review.Reason}>{review.Reason.split('\n')[0]}</span></div>}
   </div>

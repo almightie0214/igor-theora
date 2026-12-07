@@ -39,20 +39,20 @@ func TestPreviousPassCheckTimes(t *testing.T) {
 		_, tail, ok := strings.Cut(prompt, "# Task and gate evidence\n")
 		body, _, _ := strings.Cut(tail, "\n\n# Base to candidate diff")
 		var evidence struct {
-			Pairs struct {
+			Times struct {
 				Previous json.RawMessage `json:"previous_pass_check_times"`
-			}
+			} `json:"check_times"`
 		}
 		if err := json.Unmarshal([]byte(body), &evidence); err != nil || !ok {
 			t.Fatalf("review input %q: %v", body, err)
 		}
 		if want, ok := previous[repo]; ok {
 			var got gate.CheckTimes
-			if err := json.Unmarshal(evidence.Pairs.Previous, &got); err != nil || !reflect.DeepEqual(got, want) {
+			if err := json.Unmarshal(evidence.Times.Previous, &got); err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("%s previous times %+v, want %+v: %v", g.ID, got, want, err)
 			}
-		} else if string(evidence.Pairs.Previous) != `"이전 통과 없음"` {
-			t.Fatalf("first pass of %s: %s", repo, evidence.Pairs.Previous)
+		} else if string(evidence.Times.Previous) != `"이전 통과 없음"` {
+			t.Fatalf("first pass of %s: %s", repo, evidence.Times.Previous)
 		}
 		previous[repo] = checkStoredTimes(t, g.ID)
 	}

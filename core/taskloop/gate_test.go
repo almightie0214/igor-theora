@@ -2,7 +2,6 @@ package taskloop_test
 
 import (
 	"encoding/json"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -265,25 +264,7 @@ func TestGateClassification(t *testing.T) {
 		!slices.Contains(unchecked, "tools-alt/check.go") || slices.ContainsFunc(unchecked, func(p string) bool { return p == "tools/check.go" || p == "tests/short" || p == "renamed" }) {
 		t.Fatalf("ran %q, skipped %q, unchecked %q", ran, v.Skipped, unchecked)
 	}
-	if prompt := messages(p.requests[1]); !strings.Contains(prompt, `"Flags":[`) || !strings.Contains(prompt, `"Pairs":{`) || !strings.Contains(prompt, "test_reduction") || !strings.Contains(prompt, `"skipped_checks":["echo web"]`) || !strings.Contains(prompt, "unchecked") {
+	if prompt := messages(p.requests[1]); !strings.Contains(prompt, `"Flags":[`) || !strings.Contains(prompt, `"check_times":{`) || !strings.Contains(prompt, "test_reduction") || !strings.Contains(prompt, `"skipped_checks":["echo web"]`) || !strings.Contains(prompt, "unchecked") {
 		t.Fatal("missing review evidence")
-	}
-}
-
-func TestGatePairMetrics(t *testing.T) {
-	t.Parallel()
-	g, o, p := fixture(t, testdir.New(t))
-	put(t, filepath.Join(g.Repo, "example.go"), "    removed\nunchanged\n")
-	put(t, filepath.Join(g.Repo, "example_test.go"), "        old\n")
-	git(t, g.Repo, "add", ".")
-	git(t, g.Repo, "commit", "-m", "metrics base")
-	p.turns = []codex.Response{reply(write("example.go", "\tupdated\nunchanged\n\n"), write("example_test.go", "flat\n\t    nested\n"), write("binary.bin", "\x00binary"), report("done", "ready")), reply(report("done", "accepted"))}
-	_, err := run(t.Context(), g.ID, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := gateResults(t)[0].Pairs
-	if m.Added != 3 || m.Deleted != 2 || m.IndentDelta != 0 || m.MaxIndent != 2 || math.Abs(m.StdDev-math.Sqrt(2.0/3)) > 1e-9 || m.Test != (gate.LineCounts{Added: 2, Deleted: 1}) || m.Other != (gate.LineCounts{Added: 2, Deleted: 1}) {
-		t.Fatalf("metrics %+v", m)
 	}
 }

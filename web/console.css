@@ -152,10 +152,6 @@ pre.tail{margin:0;background:var(--recess);border-radius:8px;padding:8px 10px;fo
 .gate{border-top:1px dashed var(--line);margin-top:10px;padding-top:2px}
 .chips{display:flex;gap:6px;flex-wrap:wrap;font-size:12px}
 .chip{border:1px solid var(--line);border-radius:6px;padding:2px 8px;color:var(--soft);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pairs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.pair{background:var(--recess);border-radius:8px;padding:6px 10px}
-.pair b{display:block;font-size:13px;font-weight:600}
-.pair span{font-size:12px;color:var(--muted)}
 .land{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);padding:6px 10px;flex-wrap:wrap}
 .tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px}
 /* error band: first word = the stage that failed */
