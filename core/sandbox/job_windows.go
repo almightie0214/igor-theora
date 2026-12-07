@@ -1,7 +1,7 @@
 package sandbox
 
 import (
-	"context"
+	"os"
 	"os/exec"
 	"syscall"
 	"time"
@@ -11,7 +11,7 @@ import (
 )
 
 // Assign the suspended process before its first instruction.
-func startJob(cmd *exec.Cmd) (_ windows.Handle, err error) {
+func startJob(cmd *exec.Cmd) (_ processGroup, err error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return 0, err
@@ -41,27 +41,7 @@ func startJob(cmd *exec.Cmd) (_ windows.Handle, err error) {
 		cmd.Wait()
 		return 0, err
 	}
-	return job, nil
-}
-
-func runJob(ctx context.Context, cmd *exec.Cmd) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	job, err := startJob(cmd)
-	if err != nil {
-		return err
-	}
-	defer windows.CloseHandle(job)
-	// Join the cancellation callback before releasing its handle.
-	finished := make(chan struct{})
-	stop := context.AfterFunc(ctx, func() { windows.TerminateJobObject(job, 1); close(finished) })
-	err = cmd.Wait()
-	if !stop() {
-		<-finished
-		return ctx.Err()
-	}
-	return err
+	return processGroup(job), nil
 }
 
 type accounting struct {
@@ -70,14 +50,9 @@ type accounting struct {
 	io                                     windows.IO_COUNTERS
 }
 
-type progress struct {
-	cpu        int64
-	io, output uint64
-}
-
-func sample(job windows.Handle, output uint64) (progress, error) {
+func (job processGroup) sample(output uint64) (progress, error) {
 	var a accounting
-	err := windows.QueryInformationJobObject(job, windows.JobObjectBasicAndIoAccountingInformation, uintptr(unsafe.Pointer(&a)), uint32(unsafe.Sizeof(a)), nil)
+	err := windows.QueryInformationJobObject(windows.Handle(job), windows.JobObjectBasicAndIoAccountingInformation, uintptr(unsafe.Pointer(&a)), uint32(unsafe.Sizeof(a)), nil)
 	return progress{a.user + a.kernel, a.io.ReadTransferCount + a.io.WriteTransferCount, output}, err
 }
 
@@ -110,3 +85,10 @@ func assignAndResume(job windows.Handle, pid uint32) error {
 	}
 	return err
 }
+
+type processGroup windows.Handle
+
+func (job processGroup) close() error { return windows.CloseHandle(windows.Handle(job)) }
+func (job processGroup) kill() error  { return windows.TerminateJobObject(windows.Handle(job), 1) }
+
+func (g processGroup) stopWorker(_ *os.File, _ <-chan struct{}, _ time.Duration) { g.kill() }

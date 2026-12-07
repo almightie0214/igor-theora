@@ -3,7 +3,9 @@ package fileio
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -30,7 +32,43 @@ func EventName(home, purpose, task string) (*uint16, error) {
 	return windows.UTF16PtrFromString(name)
 }
 
-func WaitEvent(ctx context.Context, event windows.Handle) error {
+type Event struct{ handle windows.Handle }
+
+func CreateEvent(home, purpose, task string, exclusive bool) (*Event, error) {
+	name, err := EventName(home, purpose, task)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateEvent(nil, 0, 0, name)
+	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		if exclusive {
+			windows.CloseHandle(h)
+			return nil, os.ErrExist
+		}
+		err = nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &Event{h}, nil
+}
+
+func OpenEventSender(home, purpose, task string) (*Event, error) {
+	name, err := EventName(home, purpose, task)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, name)
+	if err != nil {
+		return nil, err
+	}
+	return &Event{h}, nil
+}
+
+func (e *Event) Close() error  { return windows.CloseHandle(e.handle) }
+func (e *Event) Signal() error { return windows.SetEvent(e.handle) }
+
+func (e *Event) Wait(ctx context.Context) error {
 	canceled, err := windows.CreateEvent(nil, 1, 0, nil)
 	if err != nil {
 		return err
@@ -43,7 +81,7 @@ func WaitEvent(ctx context.Context, event windows.Handle) error {
 			<-done
 		}
 	}()
-	_, err = windows.WaitForMultipleObjects([]windows.Handle{canceled, event}, false, windows.INFINITE)
+	_, err = windows.WaitForMultipleObjects([]windows.Handle{canceled, e.handle}, false, windows.INFINITE)
 	if err != nil {
 		return err
 	}

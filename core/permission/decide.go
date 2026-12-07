@@ -29,9 +29,8 @@ func (r *Rules) request(project, action, target string) (request, bool) {
 	q := request{project: project, action: action, target: target}
 	switch action {
 	case "shell":
-		q.command = commandPrefix(target)
-		q.switchPrefix = q.command.beforeSwitch()
-		if q.command.runner() || q.switchPrefix.runner() {
+		q.command, q.switchPrefix = commandForms(target)
+		if q.command.runner() || q.switchPrefix.word != "" && q.switchPrefix.runner() {
 			q.reason = "셸 실행기 안의 명령은 판정할 수 없음"
 		}
 	case "read", "write":

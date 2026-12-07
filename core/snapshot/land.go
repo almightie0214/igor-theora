@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -43,7 +44,8 @@ func (r *Repo) Land(ctx context.Context, id, targetRepo, base, message string, p
 		}
 		return strings.TrimSpace(string(out)), err
 	}
-	flags := []string{"--git-dir=" + filepath.Join(r.ignoreDir, ".git"), "--work-tree=" + work, "-c", "core.autocrlf=false", "-c", "core.filemode=false"}
+	flags := []string{"--git-dir=" + filepath.Join(r.ignoreDir, ".git"), "--work-tree=" + work, "-c", "core.autocrlf=false"}
+	flags = append(flags, "-c", fmt.Sprintf("core.filemode=%t", runtime.GOOS != "windows"))
 	local := func(args ...string) (string, error) { return run(append(slices.Clip(flags), args...)...) }
 	empty, err := local("hash-object", "-t", "tree", "--stdin")
 	if err != nil {

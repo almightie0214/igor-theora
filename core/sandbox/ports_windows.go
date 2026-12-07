@@ -7,7 +7,6 @@ import (
 	"net"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -18,8 +17,6 @@ import (
 // first port Windows has excluded (listen EACCES), so it gets only the run of
 // ports that Windows can still hand out.
 const proxyLow, proxyHigh = 60080, 60089
-
-var liveSRT atomic.Int64 // srt processes this process started and that still run
 
 type proxyRange struct{ low, high, free, held int }
 

@@ -2,4 +2,17 @@
 
 package gitops
 
-func installedGitPaths() []string { return nil }
+import (
+	"os/exec"
+	"path/filepath"
+)
+
+func executablePath(name string) (string, error) { return exec.LookPath(name) }
+
+func physicalPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}

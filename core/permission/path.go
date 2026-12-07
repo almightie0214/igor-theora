@@ -10,8 +10,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
-func folded(p string) string { return strings.ToLower(filepath.ToSlash(filepath.Clean(p))) }
-
 func absolute(project, profile, name string) string {
 	name = filepath.FromSlash(name)
 	if name == "~" {
@@ -41,75 +39,6 @@ func physical(name string) (string, error) {
 	}
 	p, err := physical(parent)
 	return filepath.Join(p, filepath.Base(name)), err
-}
-
-func redirectPath(project, dir, target string) (string, bool) {
-	dir, _ = uncName(dir)
-	if !normalPath(dir) || !normalPath(target) {
-		return "", false
-	}
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(project, dir)
-	}
-	return filepath.Join(dir, target), true
-}
-
-// UNC names are checked lexically, without opening a network share for a decision.
-func uncName(name string) (string, bool) {
-	p := filepath.ToSlash(name)
-	switch {
-	case strings.HasPrefix(strings.ToLower(p), "//?/unc/"), strings.HasPrefix(strings.ToLower(p), "//./unc/"):
-		return filepath.FromSlash("//" + p[8:]), true
-	case strings.HasPrefix(p, "//") && !strings.HasPrefix(p, "//?/") && !strings.HasPrefix(p, "//./"):
-		return name, true
-	}
-	return name, false
-}
-
-func (r *Rules) fileRequest(q request) (request, bool) {
-	name, unc := uncName(q.target)
-	if !normalPath(name) {
-		return q, false
-	}
-	q.target = absolute(q.project, r.profile, name)
-	q.actual = q.target
-	if !unc {
-		var err error
-		q.actual, err = physical(q.target)
-		if err != nil {
-			return q, false
-		}
-		_, unc = uncName(q.actual)
-	}
-	if unc || remoteVolume(q.actual) {
-		q.reason = "UNC 경로"
-	}
-	return q, true
-}
-
-// Device names, streams and drive-relative paths have a meaning outside the
-// normal Win32 file namespace, where glob and containment rules apply.
-func normalPath(name string) bool {
-	p := filepath.ToSlash(name)
-	if strings.HasPrefix(p, "//?") || strings.HasPrefix(p, "//.") {
-		return false
-	}
-	if strings.HasPrefix(p, "/") && !filepath.IsAbs(name) {
-		return false
-	}
-	if filepath.VolumeName(name) != "" && !filepath.IsAbs(name) {
-		return false
-	}
-	rest := strings.TrimPrefix(filepath.Clean(name), filepath.VolumeName(filepath.Clean(name)))
-	if strings.ContainsRune(rest, ':') {
-		return false
-	}
-	for part := range strings.SplitSeq(filepath.ToSlash(rest), "/") {
-		if part != "" && part != ".." && part != "." && (!filepath.IsLocal(part) || strings.TrimRight(part, " .") != part) {
-			return false
-		}
-	}
-	return true
 }
 
 // A ** component consumes zero or more components. In intersection checks
@@ -149,7 +78,7 @@ func matchPath(pattern, target string, subtree bool) bool {
 }
 
 // Only * and ** are special in permission patterns.
-var literal = strings.NewReplacer("[", "\\[", "?", "\\?")
+var literal = strings.NewReplacer("\\", "\\\\", "[", "\\[", "?", "\\?")
 
 func matchComponent(glob, name string) bool {
 	ok, _ := path.Match(literal.Replace(glob), name)
