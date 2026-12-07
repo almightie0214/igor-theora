@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -50,6 +53,7 @@ type chat struct {
 	opts     conversation.Options
 	engine   *conversation.Engine
 	provider *assistant
+	judge    *chat
 	launched chan string
 	id       string
 }
@@ -82,7 +86,8 @@ func setup(t *testing.T) *chat {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	t.Cleanup(cancel)
 	c := &chat{t: t, ctx: ctx, repo: repo, db: db, provider: &assistant{make(chan codex.Request), make(chan codex.Response)}, launched: make(chan string, 2)}
-	c.opts = conversation.Options{Home: home, Worker: exe, Store: db, Assistant: c.provider, RunTask: func(id string) error { c.launched <- id; return nil }}
+	c.judge = &chat{t: t, ctx: ctx, provider: &assistant{make(chan codex.Request), make(chan codex.Response)}}
+	c.opts = conversation.Options{Home: home, Worker: exe, Store: db, Assistant: c.provider, Judge: c.judge.provider, RunTask: func(id string) error { c.launched <- id; return nil }}
 	c.engine = conversation.New(ctx, c.opts)
 	t.Cleanup(func() { c.engine.Close() })
 	return c
@@ -99,7 +104,10 @@ func (c *chat) req() codex.Request {
 }
 func (c *chat) reply(i codex.Item) {
 	c.t.Helper()
-	res := codex.Response{Provider: "test", Model: "test", Status: "completed", Items: []codex.Item{i}, Usage: codex.Usage{Input: 11, Output: 2}}
+	c.respond(codex.Response{Provider: "test", Model: "test", Status: "completed", Items: []codex.Item{i}, Usage: codex.Usage{Input: 11, Output: 2}})
+}
+func (c *chat) respond(res codex.Response) {
+	c.t.Helper()
 	select {
 	case c.provider.replies <- res:
 	case <-c.ctx.Done():
@@ -142,6 +150,9 @@ func checkOutput(t *testing.T, req codex.Request, id, want string) {
 }
 func TestConversationTurn(t *testing.T) {
 	c := setup(t)
+	if err := os.WriteFile(filepath.Join(c.repo, "CLAUDE.md"), []byte("도우미 전용 지침"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	const first = "첫 말  그대로\n둘째 줄"
 	img, err := base64.StdEncoding.DecodeString("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
 	if err != nil {
@@ -173,17 +184,111 @@ func TestConversationTurn(t *testing.T) {
 	}
 	c.reply(call("s", "search", `{"pattern":"낱말","glob":"*.txt"}`))
 	checkOutput(t, c.req(), "s", "note.txt:2:찾을 낱말")
-	c.reviewTask()
+	c.reviewTask(first)
 	c.checkOrigin(first)
 	c.finishTurn()
 	c.resumeTurn()
 }
 
-func (c *chat) reviewTask() {
+const designSpec = `{"outcome":"원문 보존","criteria":[{"text":"원문 일치","verify":"review"}],"out_of_scope":["번역"],"constraints":["줄바꿈 보존"],"base":"main","human_words":[]}`
+const projectRules = "Go 코드는 core에 둔다. go build ./..., go test ./..., gofmt를 쓰고 경계에서 테스트한다."
+
+func (c *chat) rejectTask(id, spec, want string) {
+	c.t.Helper()
+	c.reply(call(id, "task_add", spec))
+	checkOutput(c.t, c.req(), id, want)
+	c.noTasks()
+}
+
+func (c *chat) noTasks() {
+	c.t.Helper()
+	tasks, err := c.db.Tasks("")
+	if err != nil || len(tasks) != 0 {
+		c.t.Fatal(tasks, err)
+	}
+}
+
+func (c *chat) commitContract() {
+	c.t.Helper()
+	c.reply(call("write", "write", fmt.Sprintf(`{"path":"AGENTS.md","content":%q}`, projectRules)))
+	c.allow("write", "AGENTS.md")
+	checkOutput(c.t, c.req(), "write", "ok")
+	c.rejectTask("uncommitted", designSpec, "AGENTS.md로 base에 커밋한 뒤 다시 등록")
+	const commit = "git add AGENTS.md CLAUDE.md && git -c user.name=Fixture -c user.email=test@localhost commit -m contract"
+	c.reply(call("commit", "shell", fmt.Sprintf(`{"command":%q}`, commit)))
+	c.allow("shell", commit)
+	checkOutput(c.t, c.req(), "commit", "exit_code=0")
+}
+
+func (c *chat) reviewTask(first string) {
 	t := c.t
 	t.Helper()
-	const spec = `{"outcome":"원문 보존","criteria":[{"text":"원문 일치","verify":"review"}],"base":"main","human_words":[1]}`
-	c.reply(call("denied", "task_add", spec))
+	c.rejectTask("no-contract", designSpec, "base main에 프로젝트 계약(AGENTS.md 또는 CLAUDE.md)이 없음")
+	c.commitContract()
+	c.rejectTask("no-scope", strings.Replace(designSpec, `["번역"]`, `["  "]`, 1), "out_of_scope")
+	c.checkJudgeFailures()
+	req := c.checkIncompleteDesign(first)
+	c.reply(call("denied", "task_add", designSpec))
+	next := c.judge.req()
+	readerHead(t, next, "verdict")
+	if next.RunID == req.RunID || next.Items[0].Text != req.Items[0].Text {
+		t.Fatal("새 판정의 맥락 또는 기본 사람 원문 범위가 잘못됨")
+	}
+	c.checkRegistration()
+}
+
+func (c *chat) checkJudgeFailures() {
+	t := c.t
+	t.Helper()
+	c.engine.Judge = nil
+	c.rejectTask("no-provider", designSpec, "provider: roles.reviewer 설정 없음")
+	c.engine.Judge = c.opts.Judge
+	c.reply(call("failed", "task_add", designSpec))
+	c.judge.req()
+	c.judge.respond(codex.Response{Status: "failed", Error: "요청에 포함된 원문 표식"})
+	req := c.req()
+	checkOutput(t, req, "failed", "error: 설계 판정 실패")
+	for _, item := range req.Items {
+		if strings.Contains(item.Output, "요청에 포함된 원문 표식") {
+			t.Fatal(item.Output)
+		}
+	}
+	c.reply(call("unreported", "task_add", designSpec))
+	for range 3 {
+		c.judge.req()
+		c.judge.reply(message("판정 중"))
+	}
+	checkOutput(t, c.req(), "unreported", "보고 없이 종료")
+}
+
+func (c *chat) checkIncompleteDesign(first string) codex.Request {
+	t := c.t
+	t.Helper()
+	c.reply(call("incomplete", "task_add", strings.Replace(designSpec, `"human_words":[]`, `"human_words":[1]`, 1)))
+	req := c.judge.req()
+	readerHead(t, req, "verdict")
+	var got, want map[string]any
+	if err := json.Unmarshal([]byte(designSpec), &want); err != nil {
+		t.Fatal(err)
+	}
+	delete(want, "base")
+	want["human_words"] = []any{first}
+	if err := json.Unmarshal([]byte(req.Items[0].Text), &got); err != nil || !reflect.DeepEqual(got, want) || strings.Contains(req.Instructions, "도우미 전용 지침") {
+		t.Fatal(got, err)
+	}
+	c.judge.reply(call("invalid", "verdict", `{"missing":null}`))
+	checkOutput(t, c.judge.req(), "invalid", "error:")
+	const question = "1. 원문을 어디에서 확인하나요?"
+	c.judge.reply(call("missing", "verdict", fmt.Sprintf(`{"missing":[%q]}`, question)))
+	checkOutput(t, c.req(), "incomplete", "설계 미완\n"+question+"\n사람에게 물어 정한 뒤 다시 등록")
+	c.noTasks()
+	return req
+}
+
+func (c *chat) checkRegistration() {
+	t := c.t
+	t.Helper()
+	c.judge.reply(call("pass", "verdict", `{"missing":[]}`))
 	pending := c.wait("permission").Pending
 	if pending == nil || pending.Rule == nil || !pending.Rule.Locked || pending.Spec == nil || pending.Spec.Outcome != "원문 보존" {
 		t.Fatal(pending)
@@ -192,12 +297,17 @@ func (c *chat) reviewTask() {
 		t.Fatal(err)
 	}
 	checkOutput(t, c.req(), "denied", "기준 보완")
-	tasks, err := c.db.Tasks("")
-	if err != nil || len(tasks) != 0 {
-		t.Fatal(tasks, err)
-	}
-	c.reply(call("allowed", "task_add", spec))
+	c.noTasks()
+	c.reply(call("allowed", "task_add", designSpec))
+	c.judge.req()
+	c.judge.reply(call("pass", "verdict", `{"missing":[]}`))
 	pending = c.wait("permission").Pending
+	if pending == nil || pending.ContractName != "AGENTS.md" || pending.ContractText != projectRules || !slices.Equal(pending.Words, []int{1}) {
+		t.Fatal(pending)
+	}
+	if err := c.engine.Send(c.id, "승인 대기 중에 보낸 새 말", nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.engine.Reply(c.id, pending.ID, conversation.Answer{Decision: "allow_once"}); err != nil {
 		t.Fatal(err)
 	}
@@ -263,6 +373,16 @@ func (c *chat) resumeTurn() {
 	if count != 1 || !has("확인할 일") || !has("등록했습니다") {
 		t.Fatal(req.Items)
 	}
+	c.reply(call("resumed", "task_add", designSpec))
+	brief := c.judge.req().Items[0].Text
+	var evidence struct {
+		Words []string `json:"human_words"`
+	}
+	if err := json.Unmarshal([]byte(brief), &evidence); err != nil || !slices.Equal(evidence.Words, []string{"이어가기"}) {
+		t.Fatal(brief, err)
+	}
+	c.judge.reply(call("missing", "verdict", `{"missing":["1. 어떤 결과가 남아야 하나요?"]}`))
+	checkOutput(t, c.req(), "resumed", "설계 미완")
 	c.reply(message("두 번째 답"))
 	v := c.wait("idle")
 	if len(v.Todos) != 1 || v.Todos[0].Body != "확인할 일" {

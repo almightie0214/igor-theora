@@ -15,6 +15,9 @@ import (
 // SRT serializes tests that share the machine's srt proxy ports.
 func SRT(t *testing.T) {
 	t.Helper()
+	if _, err := exec.LookPath("srt.cmd"); err != nil {
+		t.Skipf("npm srt unavailable: %v", err)
+	}
 	f, err := os.OpenFile(filepath.Join(os.TempDir(), "theora-srt-test.lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		t.Fatal(err)

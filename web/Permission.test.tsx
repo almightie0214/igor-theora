@@ -11,3 +11,14 @@ it('shows the full environment and reason for a one-time approval', () => {
   for (const [name,value] of Object.entries(env)) expect(root.textContent).toContain(`${name}=${value}`)
   expect(Array.from(root.querySelectorAll('button'), b => b.textContent)).toEqual(['이번만 허용','거부'])
 })
+
+it('shows the committed project contract in a collapsed row before registration', () => {
+  const p = {id:'p', action:'theora', target:'task_add', tool:'task_add', rule:null, summary:'',
+    spec:{outcome:'원문 보존', criteria:[], out_of_scope:[], constraints:[], base:'main'},
+    contract_name:'AGENTS.md', contract_text:'go test ./...'}
+  const root = document.createElement('div')
+  root.innerHTML = renderToStaticMarkup(<Permission p={p} conversation="C-1" mode="auto" repo="." refresh={() => {}}/>)
+  const row = Array.from(root.querySelectorAll('tr')).find(r => r.querySelector('th')?.textContent === '프로젝트 계약')
+  expect(row?.querySelector('details:not([open]) > summary')?.textContent).toBe(p.contract_name)
+  expect(row?.querySelector('details > pre')?.textContent).toBe(p.contract_text)
+})

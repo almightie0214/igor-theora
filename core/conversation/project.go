@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,13 +37,10 @@ func (e *Engine) repository(ctx context.Context, path string) (string, string, e
 		}
 		delete(e.heads, key)
 	}
-	exe, err := gitops.Executable()
+	cmd, err := projectGit(ctx, path, "rev-parse", "--show-toplevel", "--path-format=absolute", "--git-path", "HEAD")
 	if err != nil {
 		return "", "", err
 	}
-	cmd := exec.CommandContext(ctx, exe, "rev-parse", "--show-toplevel", "--path-format=absolute", "--git-path", "HEAD")
-	cmd.Dir = path
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(s string) bool { return strings.HasPrefix(strings.ToUpper(s), "GIT_") })
 	out, err := cmd.Output()
 	if err != nil {
 		return "", "", fmt.Errorf("Git 작업 폴더를 확인할 수 없음 (%s): %w", path, err)
@@ -58,6 +56,60 @@ func (e *Engine) repository(ctx context.Context, path string) (string, string, e
 	e.heads[key] = strings.TrimSpace(head)
 	branch, err := currentBranch(e.heads[key])
 	return key, branch, err
+}
+
+func projectGit(ctx context.Context, repo string, args ...string) (*exec.Cmd, error) {
+	exe, err := gitops.Executable()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.Dir = repo
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(s string) bool { return strings.HasPrefix(strings.ToUpper(s), "GIT_") })
+	return cmd, nil
+}
+
+func contractEntry(ctx context.Context, repo, base string) (name, blob string, err error) {
+	cmd, err := projectGit(ctx, repo, "ls-tree", "refs/heads/"+base, "--", "AGENTS.md", "CLAUDE.md")
+	if err != nil {
+		return "", "", err
+	}
+	data, err := cmd.Output()
+	if err != nil {
+		return "", "", fmt.Errorf("base %s의 계약 조회 실패: %w", base, err)
+	}
+	// Git tree order puts AGENTS.md first. Only regular files are contracts.
+	for line := range strings.SplitSeq(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 4 && (fields[0] == "100644" || fields[0] == "100755") {
+			return fields[3], fields[2], nil
+		}
+	}
+	return "", "", fmt.Errorf("base %s에 프로젝트 계약(AGENTS.md 또는 CLAUDE.md)이 없음. 사람과 계약(언어, 구조, 빌드·검사 명령, 코드 스타일, 관례)을 정해 AGENTS.md로 base에 커밋한 뒤 다시 등록", base)
+}
+
+func contractPreview(ctx context.Context, repo, blob string) (string, error) {
+	const limit = 16 << 10
+	cmd, err := projectGit(ctx, repo, "cat-file", "blob", blob)
+	if err != nil {
+		return "", err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	data, err := io.ReadAll(io.LimitReader(stdout, limit+1))
+	_, drainErr := io.Copy(io.Discard, stdout)
+	if err := errors.Join(err, drainErr, cmd.Wait()); err != nil {
+		return "", err
+	}
+	if len(data) > limit {
+		return strings.ToValidUTF8(string(data[:limit]), "") + "\n… (앞부분만 표시)", nil
+	}
+	return string(data), nil
 }
 func currentBranch(head string) (string, error) {
 	data, err := os.ReadFile(head)

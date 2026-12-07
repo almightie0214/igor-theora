@@ -58,9 +58,6 @@ func TestStartHost(t *testing.T) {
 
 func TestSRT(t *testing.T) {
 	testdir.SRT(t)
-	if _, err := exec.LookPath(srtName); err != nil {
-		t.Skipf("npm srt unavailable: %v", err)
-	}
 	base, work, secret, exe, env, policy := srtFixture(t)
 	start := func(t *testing.T) *sandbox.Worker {
 		t.Helper()

@@ -237,7 +237,6 @@ const (
 	hostProfileCommand = "echo %USERPROFILE%"
 	profileKey         = "USERPROFILE"
 	readLargeCommand   = "type large.txt"
-	srtName            = "srt.cmd"
 )
 
 func killWorker(pid uint64) string {
