@@ -275,21 +275,14 @@ func (s *Store) ConversationEvent(id, role, kind, summary string, data ...any) e
 func (s *Store) ConversationUsage(id, role string, resp codex.Response) error {
 	return s.write(func(tx *sql.Tx) error {
 		for _, attempt := range resp.Tried {
-			if err := insertConversationUsage(tx, id, role, attempt.Provider, attempt.Model, attempt.Account, attempt.Usage); err != nil {
+			if _, err := insertUsage(tx.Exec, "", id, "", role, 0, attempt.Provider, attempt.Model, attempt.Account, attempt.Usage); err != nil {
 				return err
 			}
 		}
 		if resp.Usage == (codex.Usage{}) && resp.Model == "" {
 			return nil
 		}
-		return insertConversationUsage(tx, id, role, resp.Provider, resp.Model, resp.Account, resp.Usage)
+		_, err := insertUsage(tx.Exec, "", id, "", role, 0, resp.Provider, resp.Model, resp.Account, resp.Usage)
+		return err
 	})
-}
-func insertConversationUsage(tx *sql.Tx, id, role, provider, model, account string, u codex.Usage) error {
-	var cached *int
-	if u.Known.CachedInput {
-		cached = &u.CachedInput
-	}
-	_, err := tx.Exec(`INSERT INTO usage(conversation_id,role,provider,model,account,input,cached_input,output,recorded_at) VALUES(?,?,?,?,?,?,?,?,?)`, id, role, provider, model, account, u.Input, cached, u.Output, stamp())
-	return err
 }

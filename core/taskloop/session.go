@@ -37,7 +37,7 @@ func (r *run) readSession(ctx context.Context, piece string, s session.Session) 
 func (r *run) session(ctx context.Context, piece string, s session.Session, report *pieceReport, checkpoint store.Checkpoint) (session.Result, error) {
 	var err error
 	if checkpoint.ID == 0 {
-		checkpoint, err = r.opts.Store.StartSession(r.task.ID, r.round, piece, s.Role, r.dir)
+		checkpoint, err = r.opts.Store.StartSession(r.task.ID, piece, s.Role, r.dir)
 	} else {
 		s.Resume = true
 		err = r.opts.Store.ReopenSession(checkpoint.ID)
@@ -161,14 +161,14 @@ func (r *run) recordEvent(piece, role string, checkpoint store.Checkpoint, e ses
 		return nil
 	}
 	for _, t := range resp.Tried {
-		if err := r.opts.Store.Usage(r.task.ID, r.round, piece, role, checkpoint.ID, t.Provider, t.Model, t.Account, t.Usage); err != nil {
+		if err := r.opts.Store.Usage(r.task.ID, piece, role, checkpoint.ID, t.Provider, t.Model, t.Account, t.Usage); err != nil {
 			return err
 		}
 	}
 	if e.Err != nil && resp.Status == "" && len(resp.Items) == 0 && resp.Usage == (codex.Usage{}) {
 		return nil
 	}
-	return r.opts.Store.Usage(r.task.ID, r.round, piece, role, checkpoint.ID, resp.Provider, resp.Model, resp.Account, resp.Usage)
+	return r.opts.Store.Usage(r.task.ID, piece, role, checkpoint.ID, resp.Provider, resp.Model, resp.Account, resp.Usage)
 }
 
 func eventSummary(e session.Event) (kind, summary string) {

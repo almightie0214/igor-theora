@@ -120,8 +120,7 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 	if err != nil {
 		return d, err
 	}
-	var l Landing
-	err = tx.QueryRow("SELECT complete,commit_hash,push_result,worktree_action,coalesce(backup_snapshot,'') FROM landings WHERE task_id=?", id).Scan(&l.Complete, &l.Commit, &l.Push, &l.Worktree, &l.Backup)
+	l, err := readLanding(tx, "task_id=?", id)
 	if err == nil {
 		d.Landing = &l
 	} else if !errors.Is(err, sql.ErrNoRows) {

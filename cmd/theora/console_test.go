@@ -306,7 +306,7 @@ func TestConsoleTaskFacts(t *testing.T) {
 	must(err)
 	must(db.StartTask(id, "dir", "ref", "workspace"))
 	must(db.StartRound(id, 1))
-	cp, err := db.StartSession(id, 1, "", "orchestrator", c.home)
+	cp, err := db.StartSession(id, "", "orchestrator", c.home)
 	must(err)
 	must(db.Event(id, 1, "", "orchestrator", "function_call", "wait c1", cp.Path))
 	must(db.Event(id, 1, "", "orchestrator", "model_response", "provider/model failed, 0 items 실패 원문", cp.Path))

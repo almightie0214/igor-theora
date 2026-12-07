@@ -61,7 +61,7 @@ func TestPreviousPassCheckTimes(t *testing.T) {
 func checkStoredTimes(t *testing.T, id string) gate.CheckTimes {
 	t.Helper()
 	var raw []byte
-	if err := taskDB(t).QueryRow("select verdict from verdicts where task_id=?", id).Scan(&raw); err != nil {
+	if err := taskDB(t).QueryRow("select verdict from rounds where task_id=? and verdict is not null order by number", id).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	var v gate.Verdict
