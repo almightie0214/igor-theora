@@ -21,7 +21,6 @@ const (
 	profileKey         = "HOME"
 	hostProfileCommand = `printf '%s\n' "$HOME"`
 	readLargeCommand   = "cat large.txt"
-	srtName            = "srt"
 	stateKeys          = "HOME TMPDIR XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME"
 	finishedCommand    = "echo finished; exit 7"
 )

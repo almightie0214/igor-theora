@@ -3,6 +3,7 @@ package testdir
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -12,6 +13,9 @@ import (
 // SRT serializes the sandbox and task integration tests in this checkout.
 func SRT(t *testing.T) {
 	t.Helper()
+	if _, err := exec.LookPath("srt"); err != nil {
+		t.Skipf("npm srt unavailable: %v", err)
+	}
 	dir, err := baseDir()
 	if err != nil {
 		t.Fatal(err)
