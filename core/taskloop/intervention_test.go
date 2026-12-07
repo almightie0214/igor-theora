@@ -169,7 +169,7 @@ func checkStoppedTask(t *testing.T) {
 		"select count(*) from tasks where status='stopped' and end_reason='no_progress'":                       1,
 		"select count(*) from sessions where ended_at is null":                                                 0,
 		"select count(*) from pieces where status<>'done' or description='after-proposal'":                     0,
-		"select count(*) from pair_metrics":                                                                    0,
+		"select count(*) from last_pass_check_times":                                                           0,
 		"select count(*) from handoffs where round=7 and json_extract(facts,'$.decisions[#-1].choice')='stop'": 1,
 	} {
 		var got int
