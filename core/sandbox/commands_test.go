@@ -38,11 +38,12 @@ func checkCommands(t *testing.T, w *sandbox.Worker, work string, env sandbox.Env
 	})
 	t.Run("stall", func(t *testing.T) {
 		const stall = 800 * time.Millisecond
-		start := time.Now()
-		r, err := w.Run(t.Context(), sandbox.Command{Line: `node -e "const end=Date.now()+2100;while(Date.now()<end){}"`, Stall: stall})
-		if err != nil || r.Exit != 0 || r.Stopped != "" || time.Since(start) <= stall {
+		// CPU alone is not progress: a loop retrying a refused call spins like this.
+		r, err := w.Run(t.Context(), sandbox.Command{Line: `node -e "console.log(process.pid);for(;;){}"`, Stall: stall, Timeout: 10 * time.Second})
+		if err != nil || r.Stopped != "stalled" {
 			t.Fatalf("busy: %+v %v", r, err)
 		}
+		checkGone(t, pidFrom(t, r.Stdout))
 		r, err = w.Run(t.Context(), sandbox.Command{Line: `node -e "console.log(process.pid);setTimeout(()=>{},60000)"`, Stall: stall, Timeout: 10 * time.Second})
 		if err != nil || r.Stopped != "stalled" {
 			t.Fatalf("idle: %+v %v", r, err)

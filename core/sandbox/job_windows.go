@@ -53,7 +53,7 @@ type accounting struct {
 func (job processGroup) sample(output uint64) (progress, error) {
 	var a accounting
 	err := windows.QueryInformationJobObject(windows.Handle(job), windows.JobObjectBasicAndIoAccountingInformation, uintptr(unsafe.Pointer(&a)), uint32(unsafe.Sizeof(a)), nil)
-	return progress{a.user + a.kernel, a.io.ReadTransferCount + a.io.WriteTransferCount, output}, err
+	return progress{a.io.ReadTransferCount + a.io.WriteTransferCount, output}, err
 }
 
 func assignAndResume(job windows.Handle, pid uint32) error {
