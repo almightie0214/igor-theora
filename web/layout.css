@@ -39,11 +39,8 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .sfoot .status:hover { background: transparent }
 .theme-menu { bottom: 100%; right: 0; background: var(--raised) }
 .proj .pick { min-width: 0; justify-content: flex-start }
-.pick select {
-  appearance: none; color: inherit; background: transparent; font: inherit;
-  border: none; min-width: 0; max-width: calc(100% - 22px); cursor: pointer;
-}
-.pick option { background: var(--raised); color: var(--ink) }
+.pick select { min-width: 0; max-width: 100%; padding: 0 }
+.proj .pick select:hover { background: transparent }
 .head .crumb { overflow: hidden; max-width: 35%; text-overflow: ellipsis }
 .panel-load { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .grip { touch-action: none }

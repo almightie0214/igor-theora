@@ -37,14 +37,15 @@ function Choice({value, label, known, what, tier, live, list, save}: {
   if (!known) return live ? <input aria-label={label} placeholder={hint} list={list} value={value} onChange={e => save(e.target.value)}/> :
     <Field value={value} label={label} list={list} hint={hint} save={save}/>
   const bad = value !== '' && !supported(known, value, tier)
-  const note = !known.length ? '이 모델은 '+what+'를 지원하지 않음' : bad ? '지원하지 않는 값 · 지원: '+known.join(', ') : ''
+  // A failure stays on screen; that the model takes none only rides the title.
+  const none = !known.length ? '이 모델은 '+what+'를 지원하지 않음' : undefined
   const options = [...new Set([...(tier ? [''] : value ? [] : ['']), ...known, ...(value ? [value] : [])])]
   return <span className="choice">
-    <select aria-label={label} aria-invalid={bad || undefined} aria-description={note || undefined} disabled={!known.length}
+    <select aria-label={label} aria-invalid={bad || undefined} title={none} aria-description={none} disabled={!known.length}
       value={value} onChange={e => save(e.target.value)}>
       {options.map(v => <option key={v} value={v}>{v || (tier ? '기본' : '고르기')}</option>)}
     </select>
-    {note && <small className={bad ? 'choice-note bad' : 'choice-note'}>{note}</small>}
+    {bad && <small className="choice-note">지원하지 않는 값 · 지원: {known.join(', ')}</small>}
   </span>
 }
 

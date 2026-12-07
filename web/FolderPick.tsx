@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Icon, IconButton } from './icons'
+import { IconButton } from './icons'
 import { useRead } from './useRead'
 
 interface Folder {name: string; path: string; git?: boolean}
@@ -25,7 +25,7 @@ export function FolderPick({repo, pick}: {repo: string; pick: (path: string) => 
     </div>}
     {read?.error && <div role="alert" className="input-error">{read.error}</div>}
     {list && <ul aria-label={path || '드라이브'}>{list.folders.map(f => <li key={f.path}>
-      <button className="fname" onClick={() => setPath(f.path)}>{f.name}{f.git && <small>git</small>}<Icon name="chev"/></button>
+      <button className="fname" onClick={() => setPath(f.path)}>{f.name}{f.git && <small>git</small>}</button>
       {f.git && <IconButton name="check" label={f.name+' 고르기'} onClick={() => pick(f.path)}/>}
     </li>)}</ul>}
   </div>

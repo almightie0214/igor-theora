@@ -1,3 +1,5 @@
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { Permission } from './Permission'
@@ -9,7 +11,7 @@ it('shows the full environment and reason for a one-time approval', () => {
   root.innerHTML = renderToStaticMarkup(<Permission p={p} conversation="C-1" mode="auto" repo="." refresh={() => {}}/>)
   expect(root.textContent).toContain(p.reason)
   for (const [name,value] of Object.entries(env)) expect(root.textContent).toContain(`${name}=${value}`)
-  expect(Array.from(root.querySelectorAll('button'), b => b.textContent)).toEqual(['이번만 허용','거부'])
+  expect(Array.from(root.querySelectorAll('button'), b => b.textContent)).toEqual(['이번만 허용','거부…'])
 })
 
 it('shows the committed project contract in a collapsed row before registration', () => {
@@ -21,4 +23,15 @@ it('shows the committed project contract in a collapsed row before registration'
   const row = Array.from(root.querySelectorAll('tr')).find(r => r.querySelector('th')?.textContent === '프로젝트 계약')
   expect(row?.querySelector('details:not([open]) > summary')?.textContent).toBe(p.contract_name)
   expect(row?.querySelector('details > pre')?.textContent).toBe(p.contract_text)
+})
+
+it('opens the deny form in a dialog instead of growing the card', async () => {
+  (globalThis as {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
+  const p = {id:'p', action:'shell', target:'echo ok', tool:'shell', rule:null, summary:'…', reason:'r'}
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  await act(async () => root.render(<Permission p={p} conversation="C-1" mode="auto" repo="." refresh={() => {}}/>))
+  await act(async () => Array.from(host.querySelectorAll('button')).find(b => b.textContent === '거부…')!.click())
+  expect(host.querySelector('input[aria-label="거부 이유"]')?.closest('dialog[aria-modal="true"]')).toBeTruthy()
+  act(() => root.unmount())
 })

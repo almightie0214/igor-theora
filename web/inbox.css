@@ -21,7 +21,7 @@
 .inbox-screen .btn {
   min-height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: 6px;
   background: transparent;
   box-shadow: none;
