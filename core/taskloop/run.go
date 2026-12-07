@@ -304,15 +304,11 @@ func (opts *Options) configure() error {
 	if opts.Orchestrator != nil {
 		return nil
 	}
-	var err error
-	opts.Stall, err = config.NoProgressLimit(opts.Home, sandbox.DefaultStall)
+	settings, err := config.ReadSettings(opts.Home, sandbox.DefaultStall)
 	if err != nil {
 		return err
 	}
-	opts.Compact, err = config.CompactionPercent(opts.Home)
-	if err != nil {
-		return err
-	}
+	opts.Stall, opts.Compact = settings.Stall, settings.Compact
 	roles, err := provider.Load(opts.Home, opts.Progress, opts.Client, opts.Store)
 	if err != nil {
 		return err

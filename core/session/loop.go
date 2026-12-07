@@ -109,9 +109,6 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	}
 	s := conversation{Session: spec}
 	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
-	if s.Compact < 1 || s.Compact > 100 {
-		return Result{Reason: Failed}, errors.New("invalid compaction percentage")
-	}
 	ctx, s.cancel = context.WithCancelCause(ctx)
 	defer s.cancel(nil)
 	var warnings string

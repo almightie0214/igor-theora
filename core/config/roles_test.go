@@ -38,7 +38,7 @@ func TestSaveRoles(t *testing.T) {
 	if err != nil || !bytes.Contains(data, []byte(`"threshold": 9007199254740993`)) || !bytes.Contains(data, []byte(`"<keep>"`)) || bytes.Contains(data, []byte("service_tier")) {
 		t.Fatalf("saved settings %s, err %v", data, err)
 	}
-	if limit, err := config.NoProgressLimit(home, 0); err != nil || limit.Minutes() != 23 {
-		t.Fatal(limit, err)
+	if settings, err := config.ReadSettings(home, 0); err != nil || settings.Stall.Minutes() != 23 {
+		t.Fatal(settings, err)
 	}
 }
