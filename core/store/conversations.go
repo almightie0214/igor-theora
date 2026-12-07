@@ -30,10 +30,13 @@ type Conversation struct {
 	Tokens    int    `json:"tokens"`
 }
 
+// HumanWord.Delivery is now or later while the word waits for the assistant's next model
+// call or the end of its current turn, then delivered or withdrawn.
 type HumanWord struct {
 	Seq        int      `json:"seq"`
 	Body       string   `json:"body"`
 	Images     []string `json:"images"`
+	Delivery   string   `json:"delivery"`
 	RecordedAt string   `json:"recorded_at"`
 }
 
@@ -143,25 +146,52 @@ func addWord(tx *sql.Tx, id string, word HumanWord, at string) (int, error) {
 		images = []string{}
 	}
 	var seq int
-	err := tx.QueryRow(`INSERT INTO human_words(conversation_id,seq,body,images,recorded_at)
- SELECT ?1,coalesce(max(seq),0)+1,?2,?3,?4 FROM human_words WHERE conversation_id=?1 RETURNING seq`, id, word.Body, jsonText{images}, at).Scan(&seq)
+	err := tx.QueryRow(`INSERT INTO human_words(conversation_id,seq,body,images,delivery,recorded_at)
+ SELECT ?1,coalesce(max(seq),0)+1,?2,?3,?4,?5 FROM human_words WHERE conversation_id=?1 RETURNING seq`, id, word.Body, jsonText{images}, cmp.Or(word.Delivery, "now"), at).Scan(&seq)
 	if err != nil {
 		return 0, err
 	}
 	return seq, conversationEvent(tx, id, "human", "turn", word.Body, at, map[string]int{"seq": seq})
 }
 
-const wordColumns = "SELECT seq,body,images,recorded_at FROM human_words "
+const wordColumns = "SELECT seq,body,images,delivery,recorded_at FROM human_words "
 
 func readWord(r *sql.Rows, w *HumanWord) error {
 	var images []byte
-	if err := r.Scan(&w.Seq, &w.Body, &images, &w.RecordedAt); err != nil {
+	if err := r.Scan(&w.Seq, &w.Body, &images, &w.Delivery, &w.RecordedAt); err != nil {
 		return err
 	}
 	return json.Unmarshal(images, &w.Images)
 }
-func (s *Store) HumanWords(id string, after int) ([]HumanWord, error) {
-	return readRows(s.db, id, wordColumns+"WHERE conversation_id=? AND seq>? ORDER BY seq", readWord, after)
+
+// PendingWords lists words the assistant has not received, in the order they were sent.
+// Words held for the end of the turn are included only when all is set.
+func (s *Store) PendingWords(id string, all bool) ([]HumanWord, error) {
+	return readRows(s.db, id, wordColumns+"WHERE conversation_id=? AND (delivery='now' OR ? AND delivery='later') ORDER BY seq", readWord, all)
+}
+
+// DeliverWords records words the assistant has received, even ones withdrawn too late.
+func (s *Store) DeliverWords(id string, seq ...int) error {
+	if len(seq) == 0 {
+		return nil
+	}
+	_, err := s.exec("UPDATE human_words SET delivery='delivered' WHERE conversation_id=? AND seq IN (SELECT value FROM json_each(?))", id, jsonText{seq})
+	return err
+}
+
+// SetWordDelivery changes when a waiting word is delivered, or withdraws it.
+func (s *Store) SetWordDelivery(id string, seq int, delivery string) error {
+	if delivery != "now" && delivery != "later" && delivery != "withdrawn" {
+		return errors.New("알 수 없는 전달 시점")
+	}
+	res, err := s.exec("UPDATE human_words SET delivery=? WHERE conversation_id=? AND seq=? AND delivery IN ('now','later')", delivery, id, seq)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 1 {
+		return err
+	}
+	return errors.New("이미 전달했거나 거둔 말")
 }
 func (s *Store) HumanWord(id string, seq int) (HumanWord, error) {
 	rows, err := readRows(s.db, id, wordColumns+"WHERE conversation_id=? AND seq=?", readWord, seq)

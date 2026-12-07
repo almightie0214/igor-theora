@@ -17,6 +17,7 @@ export interface Answer {id: string; decision: string; reason?: string}
 export interface ToolCall {name: string; summary: string; exit_code: number | null; paths: string[]}
 export interface Item {
   id: number; kind: string; text?: string; seq?: number; images?: string[]; task?: string; recorded_at: string
+  delivery?: 'now' | 'later' | 'delivered' | 'withdrawn'
   message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
 }
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}

@@ -19,6 +19,10 @@
 .tell{display:flex;align-items:center;gap:8px;min-height:28px;margin:-6px 0 14px;font-size:13px;color:var(--soft);flex-wrap:wrap}
 .tell svg.i{color:var(--muted)}
 .tell b{color:var(--ink);font-weight:600}
+/* a human word the assistant has not received yet */
+.wait{display:flex;align-items:center;justify-content:flex-end;gap:6px;min-height:28px;margin:-10px 0 14px;font-size:13px;color:var(--soft)}
+.wait [role=group]{display:flex;gap:2px}
+.msg.me.withdrawn>div{opacity:.5}
 .ccol{flex:none;padding:0 24px 14px}
 .ccol.err-col{padding-bottom:0}
 .cbox{background:var(--raised);border:1px solid var(--line-strong);border-radius:12px;padding:8px 8px 8px 12px}

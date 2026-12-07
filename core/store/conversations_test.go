@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/store"
@@ -33,20 +34,82 @@ func TestConversationTaskOrigin(t *testing.T) {
 	if err != nil || seq != 2 {
 		t.Fatal(seq, err)
 	}
-	_, err = db.AddConversationTask(c.ID, c.Repo, "main", nil, []int{1})
-	if err != nil {
+	if _, err := db.AddConversationTask(c.ID, c.Repo, "main", nil, []int{1}); err == nil {
+		t.Fatal("도우미가 받지 않은 말로 등록됨")
+	}
+	if err := db.DeliverWords(c.ID, 1, 2); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.AddHumanWord(c.ID, store.HumanWord{Body: "다음 Task"}); err != nil {
+	if _, err := db.AddConversationTask(c.ID, c.Repo, "main", nil, []int{1}); err != nil {
 		t.Fatal(err)
 	}
-	next, err := db.AddConversationTask(c.ID, c.Repo, "main", nil, nil)
-	if err != nil {
+	// A word held for the end of a turn keeps later words, delivered before it, for the next Task.
+	for _, w := range []store.HumanWord{{Body: "끝나면", Delivery: "later"}, {Body: "다음 Task"}} {
+		if _, err := db.AddHumanWord(c.ID, w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.DeliverWords(c.ID, 4); err != nil {
 		t.Fatal(err)
 	}
-	origin, err := db.Origin(next)
-	if err != nil || len(origin.Words) != 1 || origin.Words[0].Seq != 3 {
-		t.Fatal(origin, err)
+	origin := func(want ...int) {
+		t.Helper()
+		id, err := db.AddConversationTask(c.ID, c.Repo, "main", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, err := db.Origin(id)
+		var got []int
+		for _, w := range o.Words {
+			got = append(got, w.Seq)
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatal(got, err)
+		}
+	}
+	origin()
+	if err := db.DeliverWords(c.ID, 3); err != nil {
+		t.Fatal(err)
+	}
+	origin(3, 4)
+}
+
+func TestWordDelivery(t *testing.T) {
+	db, c := fixtureConversation(t)
+	for _, w := range []store.HumanWord{{Body: "끝나면", Delivery: "later"}, {Body: "바로"}} {
+		if _, err := db.AddHumanWord(c.ID, w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending := func(all bool, want ...int) {
+		t.Helper()
+		words, err := db.PendingWords(c.ID, all)
+		var got []int
+		for _, w := range words {
+			got = append(got, w.Seq)
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatal(all, got, err)
+		}
+	}
+	pending(false, 1, 3)
+	pending(true, 1, 2, 3)
+	if err := db.SetWordDelivery(c.ID, 2, "now"); err != nil {
+		t.Fatal(err)
+	}
+	pending(false, 1, 2, 3)
+	if err := db.SetWordDelivery(c.ID, 3, "withdrawn"); err != nil {
+		t.Fatal(err)
+	}
+	pending(true, 1, 2)
+	if err := db.DeliverWords(c.ID, 1, 2); err != nil {
+		t.Fatal(err)
+	}
+	pending(true)
+	for seq, delivery := range map[int]string{1: "bogus", 2: "later", 3: "now"} {
+		if err := db.SetWordDelivery(c.ID, seq, delivery); err == nil {
+			t.Fatal(seq, delivery)
+		}
 	}
 }
 

@@ -47,12 +47,12 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
     setError(results.flatMap(r => r.status === 'rejected' ? [String(r.reason)] : []).join('\n'))
     setImages(prev => [...prev,...results.flatMap(r => r.status === 'fulfilled' ? [r.value] : [])])
   }
-  async function send() {
+  async function send(later = false) {
     if (busy || modeBusy || !view && !defaults?.data || reading || !text.trim() && !images.length) return
     setBusy(true); setError('')
     const word = {text,images:images.map(i => ({mime:i.mime,data:i.url.slice(i.url.indexOf(',')+1)}))}
     try {
-      if (view) await request(conversationEndpoint(view.id)+'/messages',word)
+      if (view) await request(conversationEndpoint(view.id)+'/messages',{...word,later})
       else {
         const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode:chosen || defaults?.data?.mode,...word})
         if (alive.current) navigate(cli ? taskPath(cli.id,c.id) : conversationPath(c.id))
@@ -68,21 +68,26 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
     finally {setModeBusy(false)}
   }
   const working = view?.status === 'working' || view?.status === 'permission'
-  const hint = view ? 'Enter 보내기 · Shift+Enter 줄바꿈 · Task에 할 말이면 대화가 조율자에게 전함' :
+  const filled = !!text.trim() || images.length > 0
+  // A touch keyboard's Enter is a line break; the buttons send.
+  const touch = matchMedia('(pointer: coarse)').matches
+  const hint = working ? 'Enter 바로 전달 · Ctrl+Enter 끝나면 전달 · Shift+Enter 줄바꿈' :
+    view ? 'Enter 보내기 · Shift+Enter 줄바꿈 · Task에 할 말이면 대화가 조율자에게 전함' :
     cli ? 'Enter 보내기 · Task에 할 말이면 대화가 조율자에게 전함' : 'Enter 보내기 · Shift+Enter 줄바꿈'
   const box = <><div className="cbox" onDragOver={e => e.preventDefault()} onDrop={e => {e.preventDefault(); if (!busy) void attachments(Array.from(e.dataTransfer.files))}}>
     {!!images.length && <div className="thumbs">{images.map((img,i) => <span key={i}><img src={img.url} alt={img.name}/>
       <IconButton name="close" label={img.name+' 빼기'} onClick={() => {if (!busy) setImages(images.filter((_,j) => j !== i))}}/></span>)}</div>}
     <textarea aria-label="메시지" disabled={busy} placeholder={view ? '메시지 · Task에 전할 말도 여기에' : cli ? '예: p2가 왜 오래 걸려?' : '설계, 질문, Task 등록'}
       value={text} onChange={e => setText(e.target.value)} onPaste={e => {if (e.clipboardData.files.length) {e.preventDefault(); void attachments(Array.from(e.clipboardData.files))}}}
-      onKeyDown={e => {if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {e.preventDefault(); void send()}}}/>
+      onKeyDown={e => {if (e.key === 'Enter' && !touch && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {e.preventDefault(); void send(working && (e.ctrlKey || e.metaKey))}}}/>
     <div className="row"><select aria-label="권한 모드" value={mode} disabled={modeBusy || busy} onChange={e => void changeMode(e.target.value as Mode)}>
       {Object.entries(modes).map(([value,label]) => <option value={value} key={value}>{label}</option>)}</select>
       <span className="hint" title={hint}>{hint}</span><input type="file" hidden multiple accept={accepted.join(',')} ref={input}
         onChange={e => {void attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
       <IconButton name="clip" label="이미지 붙이기" onClick={() => {if (!busy) input.current?.click()}}/>
       {working && <IconButton name="stop" label="응답 멈춤" onClick={() => request(conversationEndpoint(view!.id)+'/interrupt',{}).then(refresh).catch(err => setError(String(err)))}/>}
-      {(!working || text.trim() || images.length > 0) && <IconButton name="send" className="send" label="보내기" onClick={send}/>}
+      {working && filled && <IconButton name="later" label="끝나면 전달" onClick={() => void send(true)}/>}
+      {(!working || filled) && <IconButton name="send" className="send" label={working ? '바로 전달' : '보내기'} onClick={() => void send()}/>}
     </div></div>{mode === 'auto' && <div className="dim">규칙에 없는 동작을 묻지 않고 실행합니다</div>}</>
   const projectLine = <><button className="ctx" aria-expanded={!cli && choosing} disabled={!!cli} onClick={() => {setPath(repo); setChoosing(!choosing)}}>
     <b>{repo.split(/[\\/]/).pop() || '프로젝트 고르기'}</b>{branch?.data?.branch && <><span>·</span><span>⎇ {branch.data.branch}</span></>}<span className="p">{repo}</span></button>

@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS human_words (
     seq INTEGER NOT NULL,
     body TEXT NOT NULL,
     images TEXT NOT NULL,
+    delivery TEXT NOT NULL CHECK(delivery IN ('now','later','delivered','withdrawn')),
     recorded_at TEXT NOT NULL,
     PRIMARY KEY(conversation_id,seq)
 );

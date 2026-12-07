@@ -67,6 +67,10 @@ func TestConsoleConversationAPI(t *testing.T) {
 	}
 	c.check("PUT", "/api/conversations/mode", `{"mode":"edit"}`, "", nil, 200)
 	c.checkConversationView(repo, created.ID, image)
+	// Task origins are words the assistant received; this conversation has no provider.
+	if err := c.db.DeliverWords(created.ID, 1); err != nil {
+		t.Fatal(err)
+	}
 	c.checkRulesAndWithdrawal(created.ID, repo)
 }
 

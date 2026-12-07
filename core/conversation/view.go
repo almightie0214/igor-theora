@@ -20,6 +20,7 @@ type Item struct {
 	Text       string            `json:"text,omitempty"`
 	Images     []string          `json:"images,omitempty"`
 	Seq        int               `json:"seq,omitzero"`
+	Delivery   string            `json:"delivery,omitempty"`
 	RecordedAt string            `json:"recorded_at"`
 	Data       json.RawMessage   `json:"data,omitempty"`
 	Task       string            `json:"task,omitempty"`
@@ -185,7 +186,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		if err != nil {
 			return it, err
 		}
-		it.Text, it.Seq = w.Body, w.Seq
+		it.Text, it.Seq, it.Delivery = w.Body, w.Seq, w.Delivery
 		for _, name := range w.Images {
 			it.Images = append(it.Images, "/api/conversations/"+c.ID+"/images/"+url.PathEscape(name))
 		}
