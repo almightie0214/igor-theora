@@ -9,7 +9,7 @@ type Role = keyof typeof roles
 type Target = {provider: string; model: string; effort: string; service_tier?: string; context_window?: number}
 type Targets = Record<Role, Target[]>
 // null: the provider did not say; []: the model supports none.
-// configured: the provider's list has no window, so the target's own value is used.
+// configured: context_window comes from the target's setting, not the provider's list.
 type Model = {provider: string; model: string; context_window: number; configured: boolean; efforts: string[] | null; service_tiers: string[] | null}
 type Settings = {roles: Targets; providers: string[]}
 type Info = (provider: string, model: string) => Model | undefined
@@ -86,10 +86,10 @@ function TargetGroup({role, targets, settings, info, error, save}: {
           <td className={t.provider === 'codex' ? '' : 'no-tier'}>{t.provider === 'codex' &&
             <Choice value={t.service_tier || ''} label={title(i)+'서비스 등급'} known={model?.service_tiers} what="서비스 등급" tier list="target-tiers"
               save={service_tier => update(i,{service_tier: service_tier || undefined})}/>}</td>
-          <td className="target-window" title="맥락 크기">{!context || model.configured ?
-            <Field value={t.context_window ? String(t.context_window) : ''} label={title(i)+'맥락 크기'} hint="맥락 크기"
-              save={v => update(i,{context_window: Number(v.replace(/[,_\s]/g,'')) || undefined})}/> :
-            '맥락 ' + context.toLocaleString()}</td>
+          <td className="target-window" title="맥락 크기">
+            <Field value={t.context_window ? String(t.context_window) : ''} label={title(i)+'맥락 크기'}
+              hint={context && !model.configured ? context.toLocaleString() : '맥락 크기'}
+              save={v => update(i,{context_window: Number(v.replace(/[,_\s]/g,'')) || undefined})}/></td>
           <td><div className="target-actions">
             <IconButton name="up" label={title(i)+'위로'} disabled={!i} onClick={() => move(i,-1)}/>
             <IconButton name="down" label={title(i)+'아래로'} disabled={i === targets.length-1} onClick={() => move(i,1)}/>

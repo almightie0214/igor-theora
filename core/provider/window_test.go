@@ -170,8 +170,8 @@ func (body catalogOnly) RoundTrip(*http.Request) (*http.Response, error) {
 	return reply(200, string(body)), nil
 }
 
-// A target's context_window fills in only when the provider's list gives none,
-// and a changed setting replaces the stored value.
+// A target's context_window wins over the provider's list, the list fills in
+// without one, and a changed setting replaces the stored value.
 func TestConfiguredWindow(t *testing.T) {
 	home := accountHome(t, false)
 	configure := func(setting string) {
@@ -191,7 +191,9 @@ func TestConfiguredWindow(t *testing.T) {
 		want                  codex.Model
 	}{
 		{"setting only", `{"id":"m"}`, `,"context_window":7000`, codex.Model{Window: 7000, Configured: true}},
-		{"list wins", `{"id":"m","context_length":4096}`, `,"context_window":7000`, codex.Model{Window: 4096}},
+		{"setting wins", `{"id":"m","context_length":4096,"supported_reasoning_levels":[{"effort":"high"}]}`, `,"context_window":7000`,
+			codex.Model{Window: 7000, Efforts: []string{"high"}, Configured: true}},
+		{"list only", `{"id":"m","context_length":4096}`, ``, codex.Model{Window: 4096}},
 		{"neither", `{"id":"m"}`, ``, codex.Model{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -214,8 +216,8 @@ func TestConfiguredWindow(t *testing.T) {
 		t.Fatalf("changed setting: %d, %v", got, err)
 	}
 	configure(``)
-	if got, err := window(db, `{"id":"m"}`); err == nil {
-		t.Fatalf("removed setting kept %d", got)
+	if got, err := window(db, `{"id":"m","context_length":4096}`); got != 4096 || db.models["codex"]["m"].Configured {
+		t.Fatalf("removed setting: %d, %v", got, err)
 	}
 }
 
