@@ -9,10 +9,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
 )
@@ -99,11 +99,13 @@ func (l *live) readExternal(ctx context.Context, r *reading, brief string, tools
 	return r.output, nil
 }
 
-func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session.Session) error {
-	path, err := numberedTranscript(dir)
-	if err != nil {
+// runIsolated keeps the reader's transcript only while it runs: it holds external text.
+func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session.Session) (err error) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
+	path := filepath.Join(dir, "transcript.jsonl")
+	defer func() { err = errors.Join(err, fileio.RemoveAll(path)) }()
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	record := s.Record
@@ -147,23 +149,4 @@ func readerFailure(err error) error {
 		return fmt.Errorf("provider가 요청을 거부함 (HTTP %d)", rejected.Status)
 	}
 	return errors.New("모델 호출 실패")
-}
-
-func numberedTranscript(dir string) (string, error) {
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return "", err
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return "", err
-	}
-	number := 0
-	for _, entry := range entries {
-		stem, ok := strings.CutSuffix(entry.Name(), ".jsonl")
-		if ok {
-			n, _ := strconv.Atoi(stem)
-			number = max(number, n)
-		}
-	}
-	return filepath.Join(dir, strconv.Itoa(number+1)+".jsonl"), nil
 }

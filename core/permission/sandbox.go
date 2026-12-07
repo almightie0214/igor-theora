@@ -10,7 +10,7 @@ import (
 
 // SandboxPaths gives a sandbox for commands the rules cannot judge the same protection
 // as the locked rules, as literal paths: every locked read denial, and the locked Git
-// paths under repo. A pattern with a wildcard denies the folder above the wildcard.
+// paths under repo. A folder lock (/**) denies the folder.
 // Missing paths are left out, since a sandbox protects what it can find.
 func (r *Rules) SandboxPaths(repo string) (denyRead, denyWrite []string, err error) {
 	seen := map[string]bool{}
@@ -22,9 +22,9 @@ func (r *Rules) SandboxPaths(repo string) (denyRead, denyWrite []string, err err
 	}
 	for _, rule := range r.entries {
 		if rule.Locked && rule.Action == "read" && rule.Effect == "deny" {
-			add(&denyRead, literalRoot(Absolute("", r.profile, rule.Target)))
+			add(&denyRead, folder(Absolute("", r.profile, rule.Target)))
 			if alias := r.lockPaths[rule.Target]; alias != "" {
-				add(&denyRead, literalRoot(alias))
+				add(&denyRead, folder(alias))
 			}
 		}
 	}
@@ -55,12 +55,6 @@ func (r *Rules) SandboxPaths(repo string) (denyRead, denyWrite []string, err err
 	return denyRead, denyWrite, err
 }
 
-func literalRoot(name string) string {
-	parts := strings.Split(filepath.Clean(name), string(filepath.Separator))
-	for i, part := range parts {
-		if strings.Contains(part, "*") {
-			return strings.Join(parts[:i], string(filepath.Separator))
-		}
-	}
-	return filepath.Clean(name)
+func folder(name string) string {
+	return strings.TrimSuffix(filepath.Clean(name), string(filepath.Separator)+"**")
 }

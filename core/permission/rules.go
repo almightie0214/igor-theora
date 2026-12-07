@@ -76,12 +76,6 @@ func Load(home string) (*Rules, error) {
 			r.entries = append(r.entries, Rule{Action: action, Target: target, Effect: "deny", Locked: true})
 		}
 	}
-	readers := filepath.Join("projects", "*", "conversations", "*", "readers", "**")
-	locked := filepath.Join(home, readers)
-	r.entries = append(r.entries, Rule{Action: "read", Target: locked, Effect: "deny", Locked: true})
-	if real, err := physical(home); err == nil {
-		r.lockPaths[locked] = filepath.Join(real, readers)
-	}
 	r.entries = append(r.entries, Rule{Action: "theora", Target: "task_add", Effect: "ask", Locked: true})
 	for _, target := range []string{"**/.git", "**/.git/**/config", "**/.git/**/config.worktree", "**/.git/**/hooks/**"} {
 		r.entries = append(r.entries, Rule{Action: "write", Target: target, Effect: "ask", Locked: true})

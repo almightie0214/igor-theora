@@ -14,6 +14,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
@@ -46,6 +47,8 @@ type Engine struct {
 	rules    *permission.Rules
 	projects sync.Mutex
 	heads    map[string]string
+	boxMu    sync.Mutex
+	boxes    map[string]int // open conversation sandboxes per repository
 }
 type live struct {
 	*Engine
@@ -107,7 +110,7 @@ func (l *live) beginTurn(s *session.Session) error {
 
 func New(ctx context.Context, options Options) *Engine {
 	ctx, cancel := context.WithCancel(ctx)
-	return &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string)}
+	return &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int)}
 }
 func (e *Engine) Close() {
 	e.mu.Lock()
@@ -269,11 +272,19 @@ func (l *live) run(ctx context.Context, branch string) error {
 	if err := l.Store.ReturnWords(l.c.ID, seq); err != nil {
 		return err
 	}
-	worker, err := sandbox.StartHost(ctx, l.Worker, l.c.Repo, filepath.Join(l.c.Dir, "workers", time.Now().UTC().Format("20060102T150405.000000000")))
-	if err != nil {
+	// Reader transcripts go when each reader ends; a crash leaves them for the next session.
+	if err := fileio.RemoveAll(filepath.Join(l.c.Dir, "readers")); err != nil {
 		return err
 	}
-	defer worker.Close()
+	workers := filepath.Join(l.c.Dir, "workers", time.Now().UTC().Format("20060102T150405.000000000"))
+	worker, err := sandbox.StartHost(ctx, l.Worker, l.c.Repo, workers)
+	if err != nil {
+		return errors.Join(err, fileio.RemoveAll(workers))
+	}
+	defer func() {
+		worker.Close()
+		l.leftover(fileio.RemoveAll(workers))
+	}()
 	l.exec = &executor{Worker: worker, l: l, life: ctx, notes: map[uint64]string{}}
 	defer l.exec.closeBox()
 	if err := l.configure(ctx, branch, l.exec, &spec); err != nil {

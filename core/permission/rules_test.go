@@ -189,7 +189,7 @@ func TestUnjudgedAndSandboxPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(read, secrets) || !slices.Contains(read, filepath.Join(home, "projects")) || !slices.Equal(write, []string{filepath.Join(git, "config"), filepath.Join(git, "hooks")}) {
+	if !slices.Contains(read, secrets) || slices.Contains(read, filepath.Join(home, "projects")) || !slices.Equal(write, []string{filepath.Join(git, "config"), filepath.Join(git, "hooks")}) {
 		t.Fatal(read, write)
 	}
 }

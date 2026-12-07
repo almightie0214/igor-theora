@@ -2,6 +2,8 @@ package conversation_test
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -10,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -83,5 +87,50 @@ func TestSRTConversationShell(t *testing.T) {
 	c.reply(call("ask", "shell", string(line)))
 	if p := c.wait("permission").Pending; p == nil || p.Reason == "" {
 		t.Fatalf("%+v", p)
+	}
+	checkSessionEnd(t, c, record.Dir)
+}
+
+// The session's end takes its worker and sandbox folders and their write grants.
+func checkSessionEnd(t *testing.T, c *chat, dir string) {
+	t.Helper()
+	c.engine.Close()
+	left, _ := filepath.Glob(filepath.Join(dir, "workers", "*"))
+	boxes, _ := filepath.Glob(filepath.Join(c.opts.Home, "sandbox", "*"))
+	if roots := append(testdir.KeptRoots(t, c.repo), testdir.KeptRoots(t, c.opts.Home)...); len(left)+len(boxes)+len(roots) != 0 {
+		t.Fatal(left, boxes, roots)
+	}
+}
+
+// A console start clears what sessions of the last console left: their folders, and
+// the write grants that outlived those folders.
+func TestSRTConsoleStartSweep(t *testing.T) {
+	testdir.SRT(t)
+	c := setup(t)
+	box := filepath.Join(c.opts.Home, "sandbox", "C-1-left")
+	workers := filepath.Join(c.opts.Home, "projects", "p", "conversations", "C-1", "workers", "left")
+	env := sandbox.Env{State: filepath.Join(box, "state"), Cache: filepath.Join(box, "cache")}
+	for _, dir := range []string{env.State, env.Cache, workers} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, err := sandbox.Start(c.ctx, c.opts.Worker, box, sandbox.Policy{AllowWrite: []string{box}}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := conversation.Sweep(c.ctx, c.opts.Home); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{box, workers} {
+		if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(dir, err)
+		}
+	}
+	if roots := testdir.KeptRoots(t, box); len(roots) != 0 {
+		t.Fatal(roots)
 	}
 }

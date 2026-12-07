@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -39,16 +41,44 @@ func underRoot(path, root string) bool {
 // ForgetUnder removes kept write grants at or below dirs, including deleted roots.
 // Call it after closing all sessions using those directories.
 func ForgetUnder(ctx context.Context, dirs ...string) error {
+	bases, err := roots(dirs)
+	if err != nil || len(bases) == 0 {
+		return err
+	}
+	return forgetWhere(ctx, func(path string) bool {
+		return slices.ContainsFunc(bases, func(base string) bool { return underRoot(path, base) })
+	})
+}
+
+// Forget removes the kept write grants of exactly dirs, leaving grants below them.
+func Forget(ctx context.Context, dirs ...string) error {
+	bases, err := roots(dirs)
+	if err != nil || len(bases) == 0 {
+		return err
+	}
+	return forgetWhere(ctx, func(path string) bool { return slices.Contains(bases, path) })
+}
+
+// ForgetMissing removes kept write grants whose folder no longer exists.
+func ForgetMissing(ctx context.Context) error {
+	return forgetWhere(ctx, func(path string) bool {
+		_, err := os.Lstat(path)
+		return errors.Is(err, fs.ErrNotExist)
+	})
+}
+
+func roots(dirs []string) ([]string, error) {
 	var bases []string
 	for _, dir := range dirs {
 		if !filepath.IsAbs(dir) {
-			return fmt.Errorf("expected an absolute cleanup directory: %q", dir)
+			return nil, fmt.Errorf("expected an absolute cleanup directory: %q", dir)
 		}
 		bases = append(bases, normalizedRoot(dir))
 	}
-	if len(bases) == 0 {
-		return nil
-	}
+	return bases, nil
+}
+
+func forgetWhere(ctx context.Context, match func(path string) bool) error {
 	pkg, err := srtRuntimeDir()
 	if err != nil {
 		return err
@@ -60,7 +90,7 @@ func ForgetUnder(ctx context.Context, dirs ...string) error {
 	exe := filepath.Join(pkg, "vendor", "srt-win", arch, "srt-win.exe")
 	out, stderr, err := runSRTWin(ctx, exe, "status")
 	if err != nil {
-		return fmt.Errorf("srt-win status for %q: %w: %s%s", dirs, err, stderr, out)
+		return fmt.Errorf("srt-win status: %w: %s%s", err, stderr, out)
 	}
 	var status struct {
 		User struct {
@@ -68,12 +98,11 @@ func ForgetUnder(ctx context.Context, dirs ...string) error {
 		}
 	}
 	if err := json.Unmarshal(out, &status); err != nil || status.User.Grants.Roots == nil {
-		return fmt.Errorf("invalid srt-win status for %q (expected user.persistent_grants.roots): %s%s", dirs, stderr, out)
+		return fmt.Errorf("invalid srt-win status (expected user.persistent_grants.roots): %s%s", stderr, out)
 	}
 	var roots []string
 	for _, root := range status.User.Grants.Roots {
-		path := normalizedRoot(root)
-		if slices.ContainsFunc(bases, func(base string) bool { return underRoot(path, base) }) {
+		if match(normalizedRoot(root)) {
 			roots = append(roots, root)
 		}
 	}

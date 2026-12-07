@@ -2,9 +2,11 @@ package conversation
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
@@ -28,7 +30,7 @@ func boxNote(reason string) string {
 }
 
 // openBox starts the sandbox the first time a command needs it; it lasts the session.
-func (x *executor) openBox() error {
+func (x *executor) openBox() (err error) {
 	if x.box != nil {
 		return nil
 	}
@@ -51,17 +53,21 @@ func (x *executor) openBox() error {
 	if err != nil {
 		return err
 	}
+	l.holdRepo(l.c.Repo)
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, l.dropBox(context.WithoutCancel(x.life), l.c.Repo, dir))
+		}
+	}()
 	env := sandbox.Env{State: filepath.Join(dir, "state"), Cache: filepath.Join(dir, "cache")}
 	for _, d := range []string{env.State, env.Cache} {
 		if err := os.Mkdir(d, 0700); err != nil {
-			os.RemoveAll(dir)
 			return err
 		}
 	}
 	policy := sandbox.Policy{AllowWrite: []string{l.c.Repo, dir}, DenyRead: denyRead, DenyWrite: denyWrite}
 	box, err := sandbox.Start(x.life, l.Worker, l.c.Repo, policy, env)
 	if err != nil {
-		os.RemoveAll(dir)
 		return err
 	}
 	x.box, x.dir = box, dir
@@ -73,11 +79,31 @@ func (x *executor) closeBox() {
 	if x.box == nil {
 		return
 	}
-	box, dir := x.box, x.dir
-	x.l.wg.Go(func() {
+	box, dir, l := x.box, x.dir, x.l
+	l.wg.Go(func() {
 		box.Close()
-		os.RemoveAll(dir)
+		l.leftover(l.dropBox(context.WithoutCancel(x.life), l.c.Repo, dir))
 	})
+}
+
+func (e *Engine) holdRepo(repo string) {
+	e.boxMu.Lock()
+	e.boxes[repo]++
+	e.boxMu.Unlock()
+}
+
+// dropBox removes a closed sandbox's folder and write grants. The repository's grant
+// goes with the last sandbox on it, so another conversation's sandbox keeps writing.
+// ponytail: counted in this console only; a second console on the same repository can lose its grant.
+func (e *Engine) dropBox(ctx context.Context, repo, dir string) error {
+	e.boxMu.Lock()
+	defer e.boxMu.Unlock()
+	err := errors.Join(sandbox.Forget(ctx, dir), fileio.RemoveAll(dir))
+	if e.boxes[repo]--; e.boxes[repo] > 0 {
+		return err
+	}
+	delete(e.boxes, repo)
+	return errors.Join(err, sandbox.Forget(ctx, repo))
 }
 
 func (x *executor) take() string {
@@ -133,4 +159,24 @@ func (x *executor) Status(id uint64) (sandbox.Result, bool, error) {
 		return x.Worker.Status(id)
 	}
 	return x.box.Status(id &^ boxed)
+}
+
+// leftover shows the conversation what its ended session could not clean up.
+func (l *live) leftover(err error) {
+	if err == nil {
+		return
+	}
+	line := "세션 정리 실패: " + err.Error()
+	_ = l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]string{"text": line}) // nowhere left to report a failed record
+}
+
+// Sweep clears what sessions that ended with the last console left behind, before any
+// session starts: sandbox and worker folders, then srt write grants on missing folders.
+func Sweep(ctx context.Context, home string) error {
+	workers, err := filepath.Glob(filepath.Join(home, "projects", "*", "conversations", "*", "workers"))
+	errs := []error{err, fileio.RemoveAll(filepath.Join(home, "sandbox"))}
+	for _, dir := range workers {
+		errs = append(errs, fileio.RemoveAll(dir))
+	}
+	return errors.Join(append(errs, sandbox.ForgetMissing(ctx))...)
 }
