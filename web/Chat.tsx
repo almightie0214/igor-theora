@@ -115,10 +115,10 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
     if (node) {node.scrollIntoView({block:'center'}); bottom.current=false; jumped.current=anchor}
     else if (more && !error) void previous()
   },[anchor,view,older,end,error])
-  function content(it: Item) {
+  function content(it: Item, sent = false) {
     const t = tasks.find(t => t.id === it.task)
     switch (it.kind) {
-      case 'human': return <div className="msg me" id={'word-'+it.seq}><div>{it.text}
+      case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title="전달 전"/>}<div>{it.text}
         {it.images?.map(url => <a key={url} href={url} target="_blank" rel="noopener noreferrer"><img className="attached" src={url} alt="붙인 이미지"/></a>)}</div></div>
       case 'assistant': return <div className="msg"><Markdown text={it.text || ''}/></div>
       case 'tools': return <Tools calls={it.calls || []}/>
@@ -142,7 +142,8 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
   return <div className="chat" ref={chat} onScroll={() => {const box = chat.current!; bottom.current=box.scrollHeight-box.clientHeight-box.scrollTop < 24; if (box.scrollTop < 48) void previous()}}>
     <div>{error && <button className="btn" onClick={previous}>{error} · 다시 읽기</button>}
     {items.map((it,i) => <div key={it.id} id={'item-'+it.id}>{(!i || dayLabel(it.recorded_at) !== dayLabel(items[i-1].recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>}{content(it)}</div>)}
-    {stream ? <div className="msg"><Markdown text={stream}/></div> : view.status === 'working' && <div className="working"><i className="dot run pulse"/>작업 중</div>}
+    {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,true)}</div>)}
+    {stream ? <div className="msg"><Markdown text={stream}/></div> : (view.status === 'working' || view.status === 'preparing') && <div className="working"><i className="dot run pulse"/>{view.status === 'preparing' ? '준비 중' : '작업 중'}</div>}
     {view.pending && !asks.has(view.pending.id) && <Permission key={view.pending.id} p={view.pending} conversation={view.id} repo={view.repo} mode={view.mode} refresh={refresh}/>}
     </div></div>
 }

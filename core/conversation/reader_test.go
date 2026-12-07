@@ -151,12 +151,9 @@ func TestWebReadBoundary(t *testing.T) {
 	if bytes.Contains(main, []byte("원문 표식")) {
 		t.Fatal("주 모델에 원문이 전달됨")
 	}
-	log, err := os.ReadFile(filepath.Join(dir, "readers", "1.jsonl"))
-	if err != nil || !bytes.Contains(log, []byte("원문 표식")) {
-		t.Fatal("reader 기록", err)
+	if left, err := os.ReadDir(filepath.Join(dir, "readers")); err != nil || len(left) != 0 {
+		t.Fatal("읽는 모델 원문이 남음", left, err)
 	}
-	c.reply(call("raw", "read", fmt.Sprintf(`{"path":%q}`, filepath.Join(dir, "readers", "1.jsonl"))))
-	checkOutput(t, c.req(), "raw", "거부")
 	events, err := c.db.ConversationEvents(c.id, 0, 100)
 	if err != nil || !slices.ContainsFunc(events, func(e store.Event) bool {
 		return strings.Contains(e.Summary, "example.co.uk") && strings.Contains(e.Summary, "found=true")

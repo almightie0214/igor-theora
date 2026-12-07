@@ -100,7 +100,7 @@ func (r *Rules) Decide(project, mode, action, target string) Decision {
 func (r *Rules) DecideShell(project, mode, line, dir string) Decision {
 	parts, reason := shellParts(line)
 	if reason != "" {
-		return Decision{Effect: "ask", Reason: reason}
+		return Decision{Effect: "ask", Reason: reason, Unjudged: true}
 	}
 	result := Decision{Effect: "allow"}
 	for _, part := range parts {
@@ -125,6 +125,10 @@ func (r *Rules) DecideShell(project, mode, line, dir string) Decision {
 }
 
 func stronger(a, b Decision) Decision {
+	if a.Effect == b.Effect {
+		// Another part's rule still asks when one part is unjudged.
+		a.Unjudged, b.Unjudged = a.Unjudged && b.Unjudged, a.Unjudged && b.Unjudged
+	}
 	if a.Effect != b.Effect {
 		if priority(a.Effect) > priority(b.Effect) {
 			return a
@@ -158,7 +162,7 @@ func (r *Rules) decide(mode string, q request) Decision {
 		}
 	}
 	if q.reason != "" {
-		return Decision{Effect: "ask", Reason: q.reason}
+		return Decision{Effect: "ask", Reason: q.reason, Unjudged: found == nil || found.Effect == "allow"}
 	}
 	if found == nil {
 		found = fallback

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -15,7 +16,7 @@ func TestFoldersListOneLevelWithoutSecrets(t *testing.T) {
 	e := conversation.New(t.Context(), conversation.Options{Home: home})
 	t.Cleanup(e.Close)
 	chat := filepath.Join(home, "projects", "p", "conversations", "C-1")
-	for _, dir := range []string{"readers/r1", "Repo/.git", "repo2/.git", "plain/deep", ".hidden"} {
+	for _, dir := range []string{"Repo/.git", "repo2/.git", "plain/deep", ".hidden"} {
 		if err := os.MkdirAll(filepath.Join(chat, dir), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -35,7 +36,14 @@ func TestFoldersListOneLevelWithoutSecrets(t *testing.T) {
 	if !reflect.DeepEqual(list.Folders, want) || list.Parent != filepath.Dir(chat) || list.Git {
 		t.Fatalf("%+v", list)
 	}
-	if _, err := e.Folders(filepath.Join(chat, "readers")); err == nil {
+	secrets, err := config.SecretsDir()
+	if err == nil {
+		err = os.MkdirAll(secrets, 0700)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Folders(secrets); err == nil {
 		t.Fatal("잠긴 폴더를 보여 줌")
 	}
 	if _, err := e.Folders("relative"); err == nil {

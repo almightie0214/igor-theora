@@ -152,3 +152,44 @@ func TestLinkedPathUsesPhysicalDirectory(t *testing.T) {
 		}
 	}
 }
+
+// Only an ask that comes from a line the rules cannot judge is unjudged; a rule that asks stays a question.
+func TestUnjudgedAndSandboxPaths(t *testing.T) {
+	home, project := testdir.Home(t), testdir.New(t)
+	r, err := permission.Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line, want := range map[string]permission.Decision{
+		"bash -c ls":                    {Effect: "ask", Unjudged: true},
+		"git push origin":               {Effect: "ask"},
+		"bash -c ls && git push origin": {Effect: "ask"},
+		"git status":                    {Effect: "allow"},
+	} {
+		if d := r.DecideShell(project, "auto", line, ""); d.Effect != want.Effect || d.Unjudged != want.Unjudged {
+			t.Errorf("%s: %+v", line, d)
+		}
+	}
+	profile, err := os.UserHomeDir() // testdir isolates the profile
+	if err != nil {
+		t.Fatal(err)
+	}
+	git, secrets := filepath.Join(project, ".git"), filepath.Join(profile, ".theora", "secrets")
+	for _, dir := range []string{filepath.Join(git, "hooks"), filepath.Join(git, "objects"), filepath.Join(home, "projects"), secrets} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"config", "HEAD"} {
+		if err := os.WriteFile(filepath.Join(git, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read, write, err := r.SandboxPaths(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(read, secrets) || slices.Contains(read, filepath.Join(home, "projects")) || !slices.Equal(write, []string{filepath.Join(git, "config"), filepath.Join(git, "hooks")}) {
+		t.Fatal(read, write)
+	}
+}

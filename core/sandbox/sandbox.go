@@ -20,9 +20,10 @@ import (
 )
 
 // Policy grants reads on ReadOnly paths. Keep them disjoint from AllowWrite roots.
+// DenyWrite keeps paths inside AllowWrite roots unwritable.
 type Policy struct {
-	AllowWrite, ReadOnly, DenyRead []string
-	Private                        []string // Required protected paths verified at startup.
+	AllowWrite, ReadOnly, DenyRead, DenyWrite []string
+	Private                                   []string // Required protected paths verified at startup.
 }
 
 type Env struct{ State, Cache string }
@@ -61,6 +62,7 @@ type Result struct {
 	Truncated      bool
 	Exit           int
 	Stopped        string
+	Note           string `json:"-"` // where the command ran, when that differs from the usual worker
 }
 
 type request struct {
@@ -129,7 +131,7 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 	// cannot read. Grant read on that one file only, never its directory.
 	config["filesystem"] = map[string][]string{
 		"allowWrite": append([]string{}, policy.AllowWrite...), "denyRead": append([]string{}, policy.DenyRead...),
-		"allowRead": append([]string{executable}, policy.ReadOnly...), "denyWrite": {},
+		"allowRead": append([]string{executable}, policy.ReadOnly...), "denyWrite": append([]string{}, policy.DenyWrite...),
 	}
 	config["network"] = map[string]any{"allowedDomains": []string{}, "deniedDomains": []string{}, "allowLocalBinding": true}
 	settings, err := json.Marshal(config)
@@ -197,7 +199,7 @@ func (policy Policy) secretPaths(executable, dir string) ([]string, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, fmt.Errorf("worker directory must be absolute: %q", dir)
 	}
-	for _, paths := range [][]string{policy.AllowWrite, policy.ReadOnly, policy.DenyRead, policy.Private} {
+	for _, paths := range [][]string{policy.AllowWrite, policy.ReadOnly, policy.DenyRead, policy.DenyWrite, policy.Private} {
 		for _, path := range paths {
 			if !filepath.IsAbs(path) || strings.ContainsAny(path, "*?") {
 				return nil, fmt.Errorf("expected a literal absolute policy path: %q", path)

@@ -53,7 +53,7 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 		return c, err
 	}
 	c.Repo = fileio.NormalizedPath(repo)
-	c.Task, c.Mode, c.Model, c.Status = task, mode, model, "working"
+	c.Task, c.Mode, c.Model, c.Status = task, mode, model, "preparing"
 	title, _, _ := strings.Cut(first.Body, "\n")
 	runes := []rune(strings.TrimSuffix(title, "\r"))
 	c.Title = string(runes[:min(40, len(runes))])
@@ -88,7 +88,7 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 }
 
 const conversationColumns = `SELECT c.id,repo,coalesce(task_id,''),title,created_at,active_at,seen_at,mode,model,dir,
- coalesce((SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'working'),
+ coalesce((SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'preparing'),
  coalesce((SELECT CASE WHEN role='error' THEN summary END FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),''),
  coalesce((SELECT role='assistant' AND recorded_at>c.seen_at FROM events WHERE conversation_id=c.id AND kind='turn' AND role IN ('assistant','human') ORDER BY id DESC LIMIT 1),0),
  (SELECT coalesce(sum(input+output),0) FROM usage WHERE conversation_id=c.id) FROM conversations c`
@@ -102,6 +102,12 @@ func readConversations(db queryer, query, key string) ([]Conversation, error) {
 		return json.Unmarshal(model, &c.Model)
 	}, key)
 }
+
+// ConversationRepos lists every repository a conversation has opened, once each.
+func (s *Store) ConversationRepos() ([]string, error) {
+	return readRows(s.db, "SELECT DISTINCT repo FROM conversations", func(r *sql.Rows, repo *string) error { return r.Scan(repo) })
+}
+
 func (s *Store) Conversations(project string) ([]Conversation, error) {
 	if project != "" {
 		project = fileio.NormalizedPath(project)
@@ -113,7 +119,7 @@ func (s *Store) Conversations(project string) ([]Conversation, error) {
 }
 
 func quiet(c Conversation) int {
-	if c.Status == "permission" || c.Status == "error" || c.Status == "working" {
+	if c.Status == "permission" || c.Status == "error" || c.Status == "working" || c.Status == "preparing" {
 		return 0
 	}
 	return 1

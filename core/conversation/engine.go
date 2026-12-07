@@ -14,6 +14,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
@@ -46,6 +47,8 @@ type Engine struct {
 	rules    *permission.Rules
 	projects sync.Mutex
 	heads    map[string]string
+	boxMu    sync.Mutex
+	boxes    map[string]int // open conversation sandboxes per repository
 }
 type live struct {
 	*Engine
@@ -67,6 +70,8 @@ type live struct {
 	// so words held for its end stay held. taken: words that go with the next model call.
 	idle, stopped bool
 	taken         []session.Message
+
+	exec *executor // set before the session starts
 }
 
 func (e *Engine) SetProviders(chat func(config.Target) session.Provider, reader, judge session.Provider, err error) {
@@ -105,7 +110,7 @@ func (l *live) beginTurn(s *session.Session) error {
 
 func New(ctx context.Context, options Options) *Engine {
 	ctx, cancel := context.WithCancel(ctx)
-	return &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string)}
+	return &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int)}
 }
 func (e *Engine) Close() {
 	e.mu.Lock()
@@ -251,8 +256,8 @@ func (l *live) status(state, summary string) {
 }
 
 func (l *live) run(ctx context.Context, branch string) error {
-	l.status("working", "일하는 중")
-	spec := session.Session{Contract: contract, Role: "assistant", Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
+	l.status("preparing", "준비 중")
+	spec := session.Session{Contract: contract + "\n" + permission.ShellAdvice, Role: "assistant", Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
 		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn}
 	if err := l.beginTurn(&spec); err != nil {
 		return err
@@ -267,12 +272,20 @@ func (l *live) run(ctx context.Context, branch string) error {
 	if err := l.Store.ReturnWords(l.c.ID, seq); err != nil {
 		return err
 	}
-	worker, err := sandbox.StartHost(ctx, l.Worker, l.c.Repo, filepath.Join(l.c.Dir, "workers", time.Now().UTC().Format("20060102T150405.000000000")))
+	// Reader transcripts go when each reader ends; a crash leaves them for the next session.
+	l.leftover(fileio.RemoveAll(filepath.Join(l.c.Dir, "readers")))
+	workers := filepath.Join(l.c.Dir, "workers", time.Now().UTC().Format("20060102T150405.000000000"))
+	worker, err := sandbox.StartHost(ctx, l.Worker, l.c.Repo, workers)
 	if err != nil {
-		return err
+		return errors.Join(err, fileio.RemoveAll(workers))
 	}
-	defer worker.Close()
-	if err := l.configure(ctx, branch, worker, &spec); err != nil {
+	defer func() {
+		worker.Close()
+		l.leftover(fileio.RemoveAll(workers))
+	}()
+	l.exec = &executor{Worker: worker, l: l, life: ctx, notes: map[uint64]string{}}
+	defer l.exec.closeBox()
+	if err := l.configure(ctx, branch, l.exec, &spec); err != nil {
 		return err
 	}
 	life := ctx
@@ -294,7 +307,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	return fmt.Errorf("대화 종료: %s", result.Reason)
 }
 
-func (l *live) configure(ctx context.Context, branch string, worker *sandbox.Worker, s *session.Session) error {
+func (l *live) configure(ctx context.Context, branch string, worker *executor, s *session.Session) error {
 	var err error
 	if s.Resume {
 		s.IndexedThrough, err = l.Store.LastAssistantOffset(l.c.ID)

@@ -27,6 +27,8 @@ type Decision struct {
 	Effect string `json:"effect"`
 	Rule   *Rule  `json:"rule,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Unjudged: the ask comes only from a command line the rules cannot judge.
+	Unjudged bool `json:"unjudged,omitzero"`
 }
 
 func (r *Rule) decision() Decision {
@@ -73,12 +75,6 @@ func Load(home string) (*Rules, error) {
 		for _, action := range []string{"read", "write"} {
 			r.entries = append(r.entries, Rule{Action: action, Target: target, Effect: "deny", Locked: true})
 		}
-	}
-	readers := filepath.Join("projects", "*", "conversations", "*", "readers", "**")
-	locked := filepath.Join(home, readers)
-	r.entries = append(r.entries, Rule{Action: "read", Target: locked, Effect: "deny", Locked: true})
-	if real, err := physical(home); err == nil {
-		r.lockPaths[locked] = filepath.Join(real, readers)
 	}
 	r.entries = append(r.entries, Rule{Action: "theora", Target: "task_add", Effect: "ask", Locked: true})
 	for _, target := range []string{"**/.git", "**/.git/**/config", "**/.git/**/config.worktree", "**/.git/**/hooks/**"} {

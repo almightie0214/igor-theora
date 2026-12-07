@@ -24,7 +24,8 @@ export interface Item {
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
 export interface View extends Conversation {
   items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: string
-  waiting: Waiting[]
+  /** waiting: words that can still go now or at the turn's end. sent: words the session takes as soon as it can. */
+  waiting: Waiting[]; sent: Item[]
 }
 /** A word the assistant has not received: before its next model call (now) or after its turn (later). */
 export interface Waiting {seq: number; body: string; images: string[]; delivery: 'now' | 'later'}
