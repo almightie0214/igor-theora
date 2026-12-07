@@ -12,62 +12,61 @@ import (
 )
 
 type catalog struct {
-	mu      sync.Mutex
-	windows map[string]int
+	mu     sync.Mutex
+	models map[string]codex.Model
 }
 
 func (r *Role) Window(ctx context.Context, provider, model string) (int, error) {
-	_, size, err := r.window(ctx, provider, model, false)
-	return size, err
+	_, info, err := r.modelInfo(ctx, provider, model, false)
+	return info.Window, err
 }
 
 func (r *Role) RefreshWindow(ctx context.Context, provider, model string) (int, int, error) {
-	return r.window(ctx, provider, model, true)
+	old, info, err := r.modelInfo(ctx, provider, model, true)
+	return old, info.Window, err
 }
 
-func (r *Role) window(ctx context.Context, provider, model string, refresh bool) (int, int, error) {
+func (r *Role) modelInfo(ctx context.Context, provider, model string, refresh bool) (int, codex.Model, error) {
 	if providerPresets[provider] == nil {
-		return 0, 0, fmt.Errorf("unknown provider %q", provider)
+		return 0, codex.Model{}, fmt.Errorf("unknown provider %q", provider)
 	}
 	value, _ := r.accounts.catalogs.LoadOrStore(provider, &catalog{})
 	c := value.(*catalog)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return 0, 0, err
+		return 0, codex.Model{}, err
 	}
-	if c.windows[model] == 0 {
+	if c.models[model].Window == 0 {
 		saved, err := r.accounts.states.LoadModels(ctx, provider)
 		if err != nil {
-			return 0, 0, err
+			return 0, codex.Model{}, err
 		}
-		c.windows = saved
-		if c.windows == nil {
-			c.windows = make(map[string]int)
+		c.models = saved
+		if c.models == nil {
+			c.models = make(map[string]codex.Model)
 		}
 	}
-	old := c.windows[model]
+	old := c.models[model].Window
 	if old > 0 && !refresh {
-		return old, old, nil
+		return old, c.models[model], nil
 	}
-	fresh, err := r.accounts.fetchWindows(ctx, target{Provider: provider, Model: model})
-	if fresh[model] <= 0 {
-		return old, 0, errors.Join(fmt.Errorf("no context window for %s/%s", provider, model), err)
+	fresh, err := r.accounts.fetchModels(ctx, target{Provider: provider, Model: model})
+	if fresh[model].Window <= 0 {
+		return old, codex.Model{}, errors.Join(fmt.Errorf("no context window for %s/%s", provider, model), err)
 	}
-	// Keep previously known sizes until that particular model is refreshed.
-	for name := range fresh {
-		if name != model && (refresh || c.windows[name] > 0) {
-			delete(fresh, name)
-		}
-	}
+	// Keep previously known metadata until that particular model is refreshed.
+	maps.DeleteFunc(fresh, func(name string, _ codex.Model) bool {
+		return name != model && (refresh || c.models[name].Window > 0)
+	})
 	if err := r.accounts.states.SaveModels(ctx, provider, fresh, time.Now()); err != nil {
-		return old, 0, err
+		return old, codex.Model{}, err
 	}
-	maps.Copy(c.windows, fresh)
+	maps.Copy(c.models, fresh)
 	return old, fresh[model], nil
 }
 
-func (pool *accounts) fetchWindows(ctx context.Context, t target) (map[string]int, error) {
+func (pool *accounts) fetchModels(ctx context.Context, t target) (map[string]codex.Model, error) {
 	order, err := readOrder(pool.dir)
 	if err != nil {
 		return nil, err
@@ -76,7 +75,7 @@ func (pool *accounts) fetchWindows(ctx context.Context, t target) (map[string]in
 	if err != nil {
 		return nil, err
 	}
-	windows := make(map[string]int)
+	models := make(map[string]codex.Model)
 	var last error
 	for _, f := range files {
 		if err := ctx.Err(); err != nil {
@@ -85,11 +84,11 @@ func (pool *accounts) fetchWindows(ctx context.Context, t target) (map[string]in
 		a := pool.get(t.Provider, f.key)
 		client, err := a.available(t, f, pool.http)
 		if err == nil {
-			var listed map[string]int
-			listed, err = client.ModelWindows(ctx, t.Model)
-			maps.Copy(windows, listed)
-			if windows[t.Model] > 0 {
-				return windows, nil
+			var listed map[string]codex.Model
+			listed, err = client.Models(ctx, t.Model)
+			maps.Copy(models, listed)
+			if models[t.Model].Window > 0 {
+				return models, nil
 			}
 			if _, query := a.outcome(t.Model, codex.Response{}, err); query {
 				a.recheck(ctx, client)
@@ -99,5 +98,5 @@ func (pool *accounts) fetchWindows(ctx context.Context, t target) (map[string]in
 			last = err
 		}
 	}
-	return windows, last
+	return models, last
 }

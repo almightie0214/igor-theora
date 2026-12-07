@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -9,17 +10,94 @@ import (
 	"path"
 )
 
+// Model holds catalog metadata. A nil list means the provider did not report it.
+type Model struct {
+	Window       int
+	Efforts      []string
+	ServiceTiers []string
+}
+
 type listedModel struct {
-	MaxPrompt     int      `json:"max_prompt_length"`
-	Aliases       []string `json:"aliases"`
-	ID            string   `json:"id"`
-	Slug          string   `json:"slug"`
-	Name          string   `json:"name"`
-	MaxContext    int      `json:"max_context_window"`
-	MaxInput      int      `json:"max_input_tokens"`
-	ContextLength int      `json:"context_length"`
-	InputLimit    int      `json:"inputTokenLimit"`
-	Window        int      `json:"context_window"`
+	MaxPrompt       int      `json:"max_prompt_length"`
+	Aliases         []string `json:"aliases"`
+	ID              string   `json:"id"`
+	Slug            string   `json:"slug"`
+	Name            string   `json:"name"`
+	MaxContext      int      `json:"max_context_window"`
+	MaxInput        int      `json:"max_input_tokens"`
+	ContextLength   int      `json:"context_length"`
+	InputLimit      int      `json:"inputTokenLimit"`
+	Window          int      `json:"context_window"`
+	ReasoningLevels []struct {
+		Effort string `json:"effort"`
+	} `json:"supported_reasoning_levels"`
+	Tiers []struct {
+		ID string `json:"id"`
+	} `json:"service_tiers"`
+	Capabilities struct {
+		Effort *effortLevels `json:"effort"`
+	} `json:"capabilities"`
+}
+
+type effortLevels []string
+
+// Read the object's keys in provider order, including when "supported" comes last.
+func (levels *effortLevels) UnmarshalJSON(data []byte) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	if start, err := d.Token(); err != nil || start != json.Delim('{') {
+		return errors.New("invalid effort capability")
+	}
+	*levels = effortLevels{}
+	for d.More() {
+		key, err := d.Token()
+		if err != nil {
+			return err
+		}
+		if key == "supported" {
+			var enabled bool
+			if err := d.Decode(&enabled); err != nil {
+				return err
+			}
+			if !enabled {
+				*levels = effortLevels{}
+				return nil
+			}
+			continue
+		}
+		var level struct {
+			Supported bool `json:"supported"`
+		}
+		if err := d.Decode(&level); err != nil {
+			return err
+		}
+		if level.Supported {
+			*levels = append(*levels, key.(string))
+		}
+	}
+	return nil
+}
+
+func (m listedModel) metadata() Model {
+	info := Model{Window: cmp.Or(m.MaxInput, m.MaxContext, m.Window, m.ContextLength, m.InputLimit, m.MaxPrompt)}
+	if m.ReasoningLevels != nil {
+		info.Efforts = make([]string, 0, len(m.ReasoningLevels))
+		for _, level := range m.ReasoningLevels {
+			if level.Effort != "" {
+				info.Efforts = append(info.Efforts, level.Effort)
+			}
+		}
+	} else if m.Capabilities.Effort != nil {
+		info.Efforts = *m.Capabilities.Effort
+	}
+	if m.Tiers != nil {
+		info.ServiceTiers = make([]string, 0, len(m.Tiers))
+		for _, tier := range m.Tiers {
+			if tier.ID != "" {
+				info.ServiceTiers = append(info.ServiceTiers, tier.ID)
+			}
+		}
+	}
+	return info
 }
 
 type modelPage struct {
@@ -31,33 +109,33 @@ type modelPage struct {
 	LastID          string        `json:"last_id"`
 }
 
-func (page modelPage) collect(windows map[string]int) {
+func (page modelPage) collect(models map[string]Model) {
 	for _, entries := range [][]listedModel{page.Data, page.Models, page.PublisherModels} {
 		for _, m := range entries {
 			id := cmp.Or(m.ID, m.Slug)
 			if id == "" && m.Name != "" {
 				id = path.Base(m.Name)
 			}
-			size := cmp.Or(m.MaxInput, m.MaxContext, m.Window, m.ContextLength, m.InputLimit, m.MaxPrompt)
-			if size <= 0 || id == "" {
+			info := m.metadata()
+			if info.Window <= 0 || id == "" {
 				continue
 			}
-			windows[id] = size
+			models[id] = info
 			for _, alias := range m.Aliases {
 				if alias != "" {
-					windows[alias] = size
+					models[alias] = info
 				}
 			}
 		}
 	}
 }
 
-func (c *Client) ModelWindows(ctx context.Context, model string) (map[string]int, error) {
+func (c *Client) Models(ctx context.Context, model string) (map[string]Model, error) {
 	endpoint, err := url.Parse(c.opts.ModelsURL)
 	if err != nil {
 		return nil, err
 	}
-	windows := make(map[string]int)
+	models := make(map[string]Model)
 	seen := make(map[string]bool)
 	for {
 		address := endpoint.String()
@@ -74,7 +152,7 @@ func (c *Client) ModelWindows(ctx context.Context, model string) (map[string]int
 		if len(data) > limit || json.Unmarshal(data, &page) != nil || (page.Data == nil && page.Models == nil && page.PublisherModels == nil) {
 			return nil, errors.New("invalid model catalog page")
 		}
-		page.collect(windows)
+		page.collect(models)
 		query := endpoint.Query()
 		switch {
 		case page.Next != "":
@@ -84,7 +162,7 @@ func (c *Client) ModelWindows(ctx context.Context, model string) (map[string]int
 		case page.HasMore:
 			return nil, errors.New("model catalog missing pagination cursor")
 		default:
-			return windows, nil
+			return models, nil
 		}
 		endpoint.RawQuery = query.Encode()
 	}

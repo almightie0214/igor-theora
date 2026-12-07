@@ -216,6 +216,8 @@ CREATE TABLE IF NOT EXISTS models (
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
     context_window INTEGER NOT NULL,
+    efforts TEXT,
+    service_tiers TEXT,
     queried_at TEXT NOT NULL,
     PRIMARY KEY (provider, model)
 );

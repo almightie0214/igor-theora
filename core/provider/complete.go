@@ -198,7 +198,11 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t target, f accou
 	if err := req.CheckBuiltin(t.Provider); err != nil {
 		return codex.Response{}, err, false
 	}
-	if _, err := r.Window(ctx, t.Provider, t.Model); err != nil {
+	_, info, err := r.modelInfo(ctx, t.Provider, t.Model, false)
+	if err != nil {
+		return codex.Response{}, err, false
+	}
+	if err := t.checkModel(r.name, info); err != nil {
 		return codex.Response{}, err, false
 	}
 	// A catalog refresh can discover that this account's credentials were rejected.

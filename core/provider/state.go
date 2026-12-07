@@ -9,8 +9,8 @@ import (
 )
 
 type StateStore interface {
-	LoadModels(ctx context.Context, provider string) (map[string]int, error)
-	SaveModels(ctx context.Context, provider string, windows map[string]int, queried time.Time) error
+	LoadModels(ctx context.Context, provider string) (map[string]codex.Model, error)
+	SaveModels(ctx context.Context, provider string, models map[string]codex.Model, queried time.Time) error
 	Load(provider, account string) (codex.Quota, State, bool)
 	Save(provider, account string, q codex.Quota, s State) error
 }

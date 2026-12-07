@@ -38,7 +38,7 @@ func consoleSession(t *testing.T) (*consoleTest, string, store.Checkpoint) {
 
 func TestConsoleSessionUsage(t *testing.T) {
 	c, id, cp := consoleSession(t)
-	if err := c.db.SaveModels(t.Context(), "p", map[string]int{"m": 100}, time.Now()); err != nil {
+	if err := c.db.SaveModels(t.Context(), "p", map[string]codex.Model{"m": {Window: 100}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	for _, input := range []int{10, 50} {

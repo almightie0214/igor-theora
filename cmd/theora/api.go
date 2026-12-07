@@ -68,6 +68,7 @@ func (a *consoleAPI) routes() http.Handler {
 			return map[string]bool{"ok": true}, signalStop(a.home, r.PathValue("id"))
 		},
 		"GET /api/accounts": func(*http.Request) (any, error) { return a.db.Accounts() },
+		"GET /api/models":   func(*http.Request) (any, error) { return a.db.Models() },
 	}
 	for path, fn := range routes {
 		mux.HandleFunc(path, jsonHandler(fn))
