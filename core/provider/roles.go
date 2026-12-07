@@ -70,6 +70,10 @@ func CheckRoles(roles config.Roles) error {
 		if len(targets) == 0 && name != "assistant" && name != "reader" {
 			return fmt.Errorf("roles.%s: 첫 번째 대상이 필요합니다", name)
 		}
+		// The assistant answers a person directly, so it never falls back to another model.
+		if name == "assistant" && len(targets) > 1 {
+			return fmt.Errorf("roles.assistant: 대화 도우미는 대상 하나만 둡니다. 대상 %d개 중 쓸 하나만 남기세요", len(targets))
+		}
 		seen := map[[2]string]bool{}
 		for i, t := range targets {
 			key := [2]string{t.Provider, t.Model}

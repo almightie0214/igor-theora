@@ -232,3 +232,15 @@ func TestConfiguredWindowAgrees(t *testing.T) {
 		t.Fatal("different windows for one model accepted")
 	}
 }
+
+func TestAssistantSingleTarget(t *testing.T) {
+	one := []config.Target{{Provider: "codex", Model: "m", Effort: "high"}}
+	two := append(one, config.Target{Provider: "codex", Model: "n", Effort: "high"})
+	if err := provider.CheckRoles(config.Roles{Orchestrator: one, Implementer: two, Reviewer: two, Reader: two, Assistant: one}); err != nil {
+		t.Fatal(err)
+	}
+	err := provider.CheckRoles(config.Roles{Orchestrator: one, Implementer: one, Reviewer: one, Assistant: two})
+	if err == nil || !strings.Contains(err.Error(), "roles.assistant: 대화 도우미는 대상 하나만 둡니다") {
+		t.Fatalf("two assistant targets: %v", err)
+	}
+}

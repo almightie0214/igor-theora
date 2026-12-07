@@ -98,7 +98,7 @@ function TargetGroup({role, targets, settings, info, error, save}: {
         </tr>
       })}</tbody>
     </table>}
-    <form className="target-add" aria-label={roleName+' 대상 추가'} onSubmit={e => e.preventDefault()}>
+    {(role !== 'assistant' || !targets.length) && <form className="target-add" aria-label={roleName+' 대상 추가'} onSubmit={e => e.preventDefault()}>
       <label><select aria-label={roleName+' 추가 provider'} value={draft.provider} onChange={e => setDraft({...draft,provider:e.target.value,service_tier:undefined})}>{providerOptions}</select></label>
       <label><input aria-label={roleName+' 추가 모델'} placeholder="모델" list={'models-'+draft.provider} required value={draft.model} onChange={e => setDraft({...draft,model:e.target.value})}/></label>
       <label><Choice live value={draft.effort} label={roleName+' 추가 effort'} known={known?.efforts} what="effort" list="target-efforts"
@@ -110,7 +110,7 @@ function TargetGroup({role, targets, settings, info, error, save}: {
         save([...targets,draft])
         setDraft({...empty(),provider:draft.provider})
       }}>추가</button>
-    </form>
+    </form>}
   </section>
 }
 
