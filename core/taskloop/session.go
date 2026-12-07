@@ -88,12 +88,6 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 				return
 			}
 		}
-		if e.Work != nil && e.Work.Command != "" {
-			if recordErr = r.stalled(strings.TrimSpace(piece+" "+s.Role), e.Work.Command, e.Work.Stopped); recordErr != nil {
-				r.abort(recordErr)
-				return
-			}
-		}
 		if report != nil && e.Work != nil && e.Work.Command != "" {
 			report.command(e.Work, backgrounds)
 			recordErr = r.opts.Store.PieceCommands(r.task.ID, piece, report.Commands)
@@ -163,6 +157,11 @@ func (r *run) recordEvent(piece, role string, checkpoint store.Checkpoint, e ses
 	}
 	if err := r.event(piece, role, kind, summary, path); err != nil {
 		return err
+	}
+	if e.Work != nil && e.Work.Command != "" {
+		if err := r.stalled(strings.TrimSpace(piece+" "+role), e.Work.Command, e.Work.Stopped); err != nil {
+			return err
+		}
 	}
 	resp := e.Response
 	if resp == nil {
