@@ -186,7 +186,8 @@ func LockFile(ctx context.Context, path string) (release func() error, err error
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		release, acquired, err := TryLockFile(path)
+		// A dead owner's OS lock dies with the process. The file stays on disk so owners never split between two files.
+		release, acquired, err := fileio.TryLockFile(path)
 		if err != nil || acquired {
 			return release, err
 		}
@@ -194,11 +195,6 @@ func LockFile(ctx context.Context, path string) (release func() error, err error
 			return nil, err
 		}
 	}
-}
-
-// A dead owner's OS lock dies with the process. The file stays on disk so owners never split between two files.
-func TryLockFile(path string) (release func() error, acquired bool, err error) {
-	return fileio.TryLockFile(path)
 }
 
 // A concurrent token exchange counts toward this request's single refresh.
@@ -277,10 +273,11 @@ func (a *Auth) refreshRequest() (string, string, io.Reader, http.Header, error) 
 	switch a.Provider {
 	case "codex":
 	case "claude":
-		clientID, endpoint = "9d1c250a-e61b-44d9-88ed-5944d1962f5e", "https://platform.claude.com/v1/oauth/token"
+		login := ClaudeLoginConfig()
+		clientID, endpoint = login.ClientID, login.TokenURL
 		headers.Set("User-Agent", a.UserAgent)
 	case "xai":
-		clientID, endpoint = "b1a00492-073a-47ea-816f-4c329264a828", "https://auth.x.ai/oauth2/token"
+		clientID, endpoint = xaiClientID, xaiTokenURL
 		contentType = "application/x-www-form-urlencoded"
 		headers.Set("Accept", "application/json")
 	default:

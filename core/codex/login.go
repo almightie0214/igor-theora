@@ -19,17 +19,11 @@ import (
 )
 
 var (
-	ErrPortInUse                = errors.New("1455 포트를 쓰는 프로세스를 종료하라")
 	ErrStateMismatch            = errors.New("OAuth state mismatch")
 	ErrLoginTimeout             = errors.New("login timed out")
 	ErrAuthorizationCodeMissing = errors.New("OAuth authorization code missing")
 	ErrAlreadyLoggedIn          = errors.New("authentication file already exists")
 )
-
-type loginPortError struct{ text string }
-
-func (e *loginPortError) Error() string { return e.text }
-func (e *loginPortError) Unwrap() error { return ErrPortInUse }
 
 type ErrProviderDenied struct{ Code string }
 
@@ -138,7 +132,7 @@ func listenLogin(address string) (net.Listener, error) {
 	}
 	listener, err := net.Listen("tcp4", address)
 	if err != nil {
-		return nil, fmt.Errorf("login listener: %w", &loginPortError{lang.Text(lang.Current(), "1455 포트를 쓰는 프로세스를 종료하라")})
+		return nil, fmt.Errorf("login listener: %s", lang.Text(lang.Current(), "1455 포트를 쓰는 프로세스를 종료하라"))
 	}
 	return listener, nil
 }
