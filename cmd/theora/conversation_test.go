@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -36,7 +37,7 @@ func TestConsoleConversationAPI(t *testing.T) {
 		return string(raw)
 	}
 	c.check("POST", "/api/conversations", `{"repo":"","text":"x"}`, "", nil, 400)
-	c.checkModels(repo)
+	c.checkModelsAndFolders(repo)
 	missing, _ := json.Marshal(map[string]string{"repo": filepath.Join(repo, "없는 폴더"), "text": "x"})
 	c.check("POST", "/api/conversations", string(missing), "", nil, 400)
 	c.check("POST", "/api/conversations", makeBody("", "", ""), "", nil, 400)
@@ -75,7 +76,7 @@ func TestConsoleConversationAPI(t *testing.T) {
 	c.checkRulesAndWithdrawal(created.ID, repo)
 }
 
-func (c *consoleTest) checkModels(repo string) {
+func (c *consoleTest) checkModelsAndFolders(repo string) {
 	t := c.t
 	t.Helper()
 	// Without roles.assistant a conversation needs a chosen model.
@@ -83,6 +84,12 @@ func (c *consoleTest) checkModels(repo string) {
 	if models := c.check("GET", "/api/conversations/models", "", "", nil, 200); strings.TrimSpace(models) != `{"default":null,"models":[]}` {
 		t.Fatal(models)
 	}
+	var folders conversation.FolderList
+	c.getJSON("/api/folders?path="+url.QueryEscape(filepath.Dir(repo)), &folders)
+	if !slices.Contains(folders.Folders, conversation.Folder{Name: filepath.Base(repo), Path: repo, Git: true}) {
+		t.Fatal(folders)
+	}
+	c.check("GET", "/api/folders?path=relative", "", "", nil, 400)
 }
 
 func (c *consoleTest) checkConversationView(repo, id, image string) {

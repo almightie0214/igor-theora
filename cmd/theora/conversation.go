@@ -100,6 +100,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"GET /api/conversations":                         func(r *http.Request) (any, error) { return a.conversations.List(r.URL.Query().Get("project")) },
 		"GET /api/conversations/models":                  a.chatModels,
 		"PUT /api/conversations/{id}/model":              a.changeModel,
+		"GET /api/folders":                               a.folders,
 		"POST /api/conversations":                        a.createConversation,
 		"GET /api/conversations/{id}":                    a.conversationView,
 		"POST /api/conversations/{id}/messages":          a.sendWord,
@@ -199,6 +200,10 @@ func (a *consoleAPI) changeMode(r *http.Request) (any, error) {
 		return okResult(a.conversations.SetDefaultMode(b.Mode))
 	}
 	return okResult(a.conversations.SetMode(r.PathValue("id"), b.Mode))
+}
+func (a *consoleAPI) folders(r *http.Request) (any, error) {
+	list, err := a.conversations.Folders(r.URL.Query().Get("path"))
+	return list, clientError(err)
 }
 func (a *consoleAPI) changeModel(r *http.Request) (any, error) {
 	var b config.Target
