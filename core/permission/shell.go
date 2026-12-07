@@ -8,6 +8,8 @@ type shellPart struct{ action, target string }
 
 const missingRedirect = "리다이렉트 대상을 판정할 수 없음"
 
+const unjudgedAdvice = "판정할 수 없는 명령은 '모두 자동' 모드에서는 샌드박스에서 돌고(쓰기는 작업 저장소만, 네트워크 없음, 사용자 프로필에 설치한 프로그램과 설정 없음, 다른 저장소의 git 거부), 다른 모드에서는 사람에게 묻는다."
+
 func shellParts(line string) ([]shellPart, string) {
 	if reason := shellSyntax(line); reason != "" {
 		return nil, reason

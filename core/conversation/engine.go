@@ -67,6 +67,8 @@ type live struct {
 	// so words held for its end stay held. taken: words that go with the next model call.
 	idle, stopped bool
 	taken         []session.Message
+
+	exec *executor // set before the session starts
 }
 
 func (e *Engine) SetProviders(chat func(config.Target) session.Provider, reader, judge session.Provider, err error) {
@@ -272,7 +274,9 @@ func (l *live) run(ctx context.Context, branch string) error {
 		return err
 	}
 	defer worker.Close()
-	if err := l.configure(ctx, branch, worker, &spec); err != nil {
+	l.exec = &executor{Worker: worker, l: l, life: ctx, notes: map[uint64]string{}}
+	defer l.exec.closeBox()
+	if err := l.configure(ctx, branch, l.exec, &spec); err != nil {
 		return err
 	}
 	life := ctx
@@ -294,7 +298,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 	return fmt.Errorf("대화 종료: %s", result.Reason)
 }
 
-func (l *live) configure(ctx context.Context, branch string, worker *sandbox.Worker, s *session.Session) error {
+func (l *live) configure(ctx context.Context, branch string, worker *executor, s *session.Session) error {
 	var err error
 	if s.Resume {
 		s.IndexedThrough, err = l.Store.LastAssistantOffset(l.c.ID)

@@ -191,6 +191,9 @@ func shellResult(res sandbox.Result, done bool, err error) string {
 		status += " stopped=" + res.Stopped + " (" + sandbox.StopText(res.Stopped) + ")"
 	}
 	out := fmt.Sprintf("%s\nstdout:\n%s\nstderr:\n%s", status, res.Stdout, res.Stderr)
+	if res.Note != "" {
+		out = res.Note + "\n" + out
+	}
 	if err != nil {
 		out += "\nerror: " + err.Error()
 	}

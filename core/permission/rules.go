@@ -27,6 +27,8 @@ type Decision struct {
 	Effect string `json:"effect"`
 	Rule   *Rule  `json:"rule,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Unjudged: the ask comes only from a command line the rules cannot judge.
+	Unjudged bool `json:"unjudged,omitzero"`
 }
 
 func (r *Rule) decision() Decision {

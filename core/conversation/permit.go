@@ -78,6 +78,7 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 }
 func (l *live) permit(ctx context.Context, call codex.Item) (string, error) {
 	p := Pending{ID: rand.Text(), Tool: call.Name, Summary: short(call.Arguments)}
+	l.exec.next = ""
 	action, t, err := target(call, &p)
 	if err != nil {
 		return "error: " + err.Error(), nil
@@ -116,7 +117,7 @@ func (l *live) permit(ctx context.Context, call codex.Item) (string, error) {
 }
 
 func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
-	d, err := l.decision(p)
+	d, boxed, err := l.decision(p)
 	if err != nil {
 		return "", err
 	}
@@ -126,19 +127,31 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 	case "deny":
 		return "error: 권한 규칙으로 거부됨", nil
 	}
+	if boxed {
+		err := l.exec.openBox()
+		if err == nil {
+			l.exec.next = d.Reason
+			return "", nil
+		}
+		// Only this command waits for the person; the card says why the sandbox failed.
+		d.Reason += " · 샌드박스를 띄우지 못함: " + err.Error()
+	}
 	p.Rule, p.Reason = d.Rule, d.Reason
 	out, err := l.ask(ctx, &p)
 	if err != nil || out != "" {
 		return out, err
 	}
 	// The filesystem and rules may change while the person is deciding.
-	d, err = l.decision(p)
+	d, _, err = l.decision(p)
 	if d.Effect == "deny" {
 		return "error: 권한 규칙으로 거부됨", nil
 	}
 	return "", err
 }
-func (l *live) decision(p Pending) (permission.Decision, error) {
+
+// decision also says whether a shell command the rules cannot judge runs in the sandbox
+// instead of asking: only in auto mode, and never with model-supplied environment variables.
+func (l *live) decision(p Pending) (permission.Decision, bool, error) {
 	l.mu.Lock()
 	mode := l.mode
 	l.mu.Unlock()
@@ -146,16 +159,16 @@ func (l *live) decision(p Pending) (permission.Decision, error) {
 	defer l.settings.Unlock()
 	rules, err := l.loadRules()
 	if err != nil {
-		return permission.Decision{}, err
+		return permission.Decision{}, false, err
 	}
 	if p.Action != "shell" {
-		return rules.Decide(l.c.Repo, mode, p.Action, p.Target), nil
+		return rules.Decide(l.c.Repo, mode, p.Action, p.Target), false, nil
 	}
 	d := rules.DecideShell(l.c.Repo, mode, p.Target, p.Dir)
 	if len(p.Env) > 0 && d.Effect != "deny" {
 		d = permission.Decision{Effect: "ask", Reason: "모델이 준 환경 변수"}
 	}
-	return d, nil
+	return d, d.Unjudged && mode == "auto", nil
 }
 
 func (l *live) ask(ctx context.Context, p *Pending) (string, error) {

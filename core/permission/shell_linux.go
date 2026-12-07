@@ -8,9 +8,9 @@ import (
 const separators = ";&|\n"
 const dynamicShell = "셸에서 펼쳐지는 명령이나 경로는 판정할 수 없음"
 
-// ShellAdvice tells the model which command lines the rules cannot judge, so it can
-// write lines that pass without asking.
-const ShellAdvice = "셸 명령은 실행 전에 권한 규칙으로 판정한다. $, 백틱, \\, *, ?, [, (, ), {, }, #, !, ~, =, <<, 짝이 맞지 않는 따옴표, cd·env·export·xargs·sudo·eval·bash·sh처럼 다른 명령을 실행하는 명령이 들어 있으면 판정할 수 없어서 권한 모드와 상관없이 사람에게 묻는다. 묻지 않고 진행하려면 이런 것 없이 단순한 명령 여러 개로 나눠 쓰고, 작업 폴더는 dir 인자로 주고, 파일 내용은 read 도구로 읽는다."
+// ShellAdvice tells the model which command lines the rules cannot judge and what
+// happens to them, so it can write lines the rules judge.
+const ShellAdvice = "셸 명령은 실행 전에 권한 규칙으로 판정한다. $, 백틱, \\, *, ?, [, (, ), {, }, #, !, ~, =, <<, 짝이 맞지 않는 따옴표, cd·env·export·xargs·sudo·eval·bash·sh처럼 다른 명령을 실행하는 명령이 들어 있으면 판정할 수 없다. " + unjudgedAdvice + " 그러니 이런 것 없이 단순한 명령 여러 개로 나눠 쓰고, 작업 폴더는 dir 인자로 주고, 파일 내용은 read 도구로 읽는다."
 
 func shellSyntax(line string) string {
 	if strings.ContainsAny(line, "$`\\*?[(){}#!~=\r") || strings.Contains(line, "<<") {
