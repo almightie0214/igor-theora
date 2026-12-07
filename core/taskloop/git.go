@@ -90,11 +90,11 @@ func (r *run) prepare(ctx context.Context) error {
 	if _, err := os.Stat(filepath.Join(export, ".git")); errors.Is(err, os.ErrNotExist) {
 		baseRepo = r.task.Repo
 	}
-	emptyTree, err := g.run(ctx, baseRepo, nil, "hash-object", "-t", "tree", "--stdin")
+	emptyTree, err := g.value(ctx, baseRepo, "hash-object", "-t", "tree", "--stdin")
 	if err != nil {
 		return err
 	}
-	g.env = append(g.env, "GIT_ATTR_SOURCE="+strings.TrimSpace(string(emptyTree)))
+	g.env = append(g.env, "GIT_ATTR_SOURCE="+emptyTree)
 	r.git = g
 	r.heads, r.generated = pinned.Heads, pinned.Generated
 	r.conflicts = pinned.Conflicts
@@ -167,17 +167,17 @@ func (r *run) pinBase(ctx context.Context, g localGit, parent string) error {
 		return err
 	}
 	if r.previous != nil {
-		if out, err := g.run(ctx, dir, nil, "rev-parse", "--verify", "HEAD^{commit}"); err == nil {
-			r.parent = strings.TrimSpace(string(out))
+		if head, err := g.value(ctx, dir, "rev-parse", "--verify", "HEAD^{commit}"); err == nil {
+			r.parent = head
 			r.heads.Local = r.parent
 			return nil
 		}
 	}
-	out, err := g.run(ctx, r.task.Repo, nil, "rev-parse", "--verify", "--end-of-options", "refs/heads/"+r.task.Base)
+	var err error
+	r.parent, err = g.value(ctx, r.task.Repo, "rev-parse", "--verify", "--end-of-options", "refs/heads/"+r.task.Base)
 	if err != nil {
 		return err
 	}
-	r.parent = strings.TrimSpace(string(out))
 	r.heads.Local = r.parent
 	if err := g.copyBase(ctx, dir, r.task.Repo, r.parent); err != nil {
 		return err

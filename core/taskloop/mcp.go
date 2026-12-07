@@ -55,8 +55,5 @@ func (r *run) liveMCP() map[string]config.MCPServer {
 	return r.mcp
 }
 
-func (r *run) mcpProgress(line string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	fmt.Fprintln(r.opts.Progress, line)
-}
+// Progress has its own lock; the run state lock is not needed to print.
+func (r *run) mcpProgress(line string) { fmt.Fprintln(r.opts.Progress, line) }

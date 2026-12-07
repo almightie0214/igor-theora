@@ -38,11 +38,11 @@ func (r *run) prepareDefinition(ctx context.Context) error {
 		return err
 	}
 	if r.previous != nil {
-		head, err := r.git.run(ctx, dir, nil, "rev-parse", "HEAD")
+		id, err := r.git.value(ctx, dir, "rev-parse", "HEAD")
 		if err != nil {
 			return err
 		}
-		if id := strings.TrimSpace(string(head)); id != r.parent {
+		if id != r.parent {
 			if err = r.adoptDefinition(ctx, id); err != nil {
 				return err
 			}
@@ -93,11 +93,11 @@ func (r *run) commitDefinition(ctx context.Context, data []byte) error {
 	if _, err := r.git.run(ctx, dir, nil, "commit", "-m", "Theora: gate 정의 생성"); err != nil {
 		return err
 	}
-	out, err := r.git.run(ctx, dir, nil, "rev-parse", "HEAD")
+	head, err := r.git.value(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
 		return err
 	}
-	return r.adoptDefinition(ctx, strings.TrimSpace(string(out)))
+	return r.adoptDefinition(ctx, head)
 }
 
 func (r *run) adoptDefinition(ctx context.Context, parent string) error {

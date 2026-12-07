@@ -44,8 +44,8 @@ func (r *run) prepareLocalFiles(ctx context.Context, work *os.Root) error {
 	if err != nil {
 		return err
 	}
-	inside, err := r.git.run(ctx, r.task.Repo, nil, "rev-parse", "--is-inside-work-tree")
-	if err != nil || strings.TrimSpace(string(inside)) != "true" {
+	inside, err := r.git.value(ctx, r.task.Repo, "rev-parse", "--is-inside-work-tree")
+	if err != nil || inside != "true" {
 		return err
 	}
 	index, err := r.git.indexEntries(ctx, r.task.Repo)

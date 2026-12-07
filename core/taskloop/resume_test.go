@@ -1,6 +1,7 @@
 package taskloop_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -197,9 +198,12 @@ func TestResumeCanceledAsk(t *testing.T) {
 		cancel()
 		return codex.Response{}, ctx.Err()
 	})
-	if _, err := taskloop.Run(ctx, g.ID, o); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
+	var progress bytes.Buffer
+	o.Progress = &progress
+	if res, err := taskloop.Run(ctx, g.ID, o); !errors.Is(err, context.Canceled) || res.Reason != "canceled" {
+		t.Fatal(res, err)
 	}
+	checkWorkspaceRemoved(t, progress.String(), o.Home)
 	i := &script{turns: []codex.Response{reply(call("ask", "question", "new question")), reply(report("done", "answered"))}}
 	c := &script{turns: []codex.Response{reply(call("wait")), reply(call("answer", "piece", "p1", "text", "yes"), call("wait")), reply(propose())}}
 	o.Orchestrator, o.Implementer, o.Reviewer = c, i, &script{turns: []codex.Response{reply(report("done", "pass"))}}
