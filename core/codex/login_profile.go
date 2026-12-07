@@ -63,7 +63,7 @@ func loginAuth(ctx context.Context, opts LoginOptions, token tokenResponse) (*Au
 	}
 	ua := ""
 	if opts.Config.Provider == "claude" {
-		ua = claudeOAuthUserAgent(ctx, opts.ReleaseBaseURL)
+		ua = claudeOAuthUserAgent(ctx)
 	}
 	email := token.Account.Email
 	if opts.Config.Provider == "codex" || opts.Config.Provider == "xai" {

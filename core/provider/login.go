@@ -76,10 +76,10 @@ func authenticate(ctx context.Context, p codex.Provider, path string, in io.Read
 		return fileio.WriteFile(path, data, 0600)
 	}
 	if p.ID == "xai" {
-		_, err := codex.LoginDevice(ctx, codex.DeviceOptions{Path: path, Show: func(url, code string) error {
+		_, err := codex.LoginDevice(ctx, path, func(url, code string) error {
 			_, err := fmt.Fprintf(out, "%s\n%s\n", url, code)
 			return err
-		}})
+		})
 		return err
 	}
 	profile := codex.CodexLoginConfig()
