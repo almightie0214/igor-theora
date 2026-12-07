@@ -2,24 +2,20 @@ package codex
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"slices"
-	"strings"
 )
 
 // Account credentials are read on every request so a refresh is visible to the next call.
 func CodexOptions(auth *Auth) Options {
 	if auth.IsAPIKey() {
 		return Options{
-			URL:                "https://api.openai.com/v1/responses",
-			ModelsURL:          "https://api.openai.com/v1/models",
-			OrganizationHeader: "openai-organization",
-			Encode:             requestBody,
-			Decode:             decodeProgress,
-			Headers:            func(string) map[string]string { return nil },
-			Limit:              codexKeyLimit,
+			URL:       "https://api.openai.com/v1/responses",
+			ModelsURL: "https://api.openai.com/v1/models",
+			Encode:    func(req Request) ([]byte, error) { return responsesBody(req, "openai") },
+			Decode:    decodeResponses,
+			Limit:     codexBodyLimit,
 			Reject: func(status int, raw []byte, message string) error {
 				if status == http.StatusNotFound && responseErrorCode(raw) == "model_not_found" {
 					return &ErrModelUnsupported{Status: status, Body: message}
@@ -30,12 +26,13 @@ func CodexOptions(auth *Auth) Options {
 	}
 	return Options{
 		URL:              "https://chatgpt.com/backend-api/codex/responses",
+		ModelsURL:        "https://chatgpt.com/backend-api/codex/models?client_version=0.172.0", // the server hides models newer than client_version
 		QuotaURL:         "https://chatgpt.com/backend-api/wham/usage",
 		Quota:            codexQuota,
 		QuotaFromHeaders: codexQuotaHeaders,
-		Limit:            codexAccountLimit,
-		Encode:           requestBody,
-		Decode:           decodeProgress,
+		Limit:            codexBodyLimit,
+		Encode:           func(req Request) ([]byte, error) { return responsesBody(req, "chatgpt") },
+		Decode:           decodeResponses,
 		Headers: func(run string) map[string]string {
 			account := ""
 			if auth != nil {
@@ -64,17 +61,16 @@ func CoralOptions() Options {
 			}
 			return nil
 		},
-		Encode:  func(req Request) ([]byte, error) { return responsesBody(req, false) },
-		Headers: func(string) map[string]string { return nil },
-		Decode:  decodeWithoutReasoning,
+		Encode: func(req Request) ([]byte, error) { return responsesBody(req, "coral") },
+		Decode: decodeWithoutReasoning,
 		Limit: func(_ http.Header, body []byte) error {
 			return LimitCodeError(responseErrorCode(body))
 		},
 	}
 }
 
-func decodeWithoutReasoning(r io.Reader, observer StreamObserver) (Response, error) {
-	result, err := decodeProgress(r, observer)
+func decodeWithoutReasoning(r io.Reader, stream Stream) (Response, error) {
+	result, err := decodeResponses(r, stream)
 	result.Items = slices.DeleteFunc(result.Items, func(item Item) bool { return item.Kind == "reasoning" })
 	return result, err
 }
@@ -83,7 +79,7 @@ func TokenHarborOptions() Options {
 	return Options{
 		URL:       "https://tokenharbor.ai/v1/responses",
 		ModelsURL: "https://tokenharbor.ai/v1/models",
-		Encode:    func(req Request) ([]byte, error) { return responsesBody(req, false) },
+		Encode:    func(req Request) ([]byte, error) { return responsesBody(req, "tokenharbor") },
 		Decode:    decodeWithoutReasoning,
 		Headers:   func(string) map[string]string { return map[string]string{"x-th-confirm-spend": "true"} },
 		Reject: func(status int, _ []byte, message string) error {
@@ -107,7 +103,6 @@ func HiveOptions() Options {
 		ModelsURL: "https://api-cdn.thehive.ai/api/v3/models",
 		Encode:    completionsBody,
 		Decode:    decodeCompletions,
-		Headers:   func(string) map[string]string { return map[string]string{} },
 		Reject: func(status int, _ []byte, message string) error {
 			if status == http.StatusMethodNotAllowed {
 				return &ErrCreditExhausted{Status: status, Body: message}
@@ -131,45 +126,22 @@ func responseErrorCode(body []byte) string {
 
 func VertexOptions() Options {
 	return Options{
-		URL:        "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/publishers/google/models/{model}:streamGenerateContent?alt=sse",
-		ModelsURL:  "https://aiplatform.googleapis.com/v1beta1/publishers/google/models?view=PUBLISHER_MODEL_VIEW_BASIC&pageSize=100",
-		Headers:    func(string) map[string]string { return nil },
-		ListModels: vertexModels,
-		Encode:     geminiBody,
-		Decode:     decodeGemini,
+		URL:       "https://aiplatform.googleapis.com/v1/projects/{project}/locations/global/publishers/google/models/{model}:streamGenerateContent?alt=sse",
+		ModelsURL: "https://aiplatform.googleapis.com/v1beta1/publishers/google/models?view=PUBLISHER_MODEL_VIEW_BASIC&pageSize=100",
+		Encode:    geminiBody,
+		Decode:    decodeGemini,
 	}
-}
-
-func vertexModels(data []byte) (map[string]CatalogModel, string, error) {
-	var body struct {
-		Models []struct {
-			Name string `json:"name"`
-		} `json:"publisherModels"`
-		Next string `json:"nextPageToken"`
-	}
-	if json.Unmarshal(data, &body) != nil || body.Models == nil {
-		return nil, "", fmt.Errorf("invalid model list JSON")
-	}
-	models := map[string]CatalogModel{}
-	for _, model := range body.Models {
-		parts := strings.Split(model.Name, "/")
-		id := parts[len(parts)-1]
-		if strings.HasPrefix(id, "gemini-") {
-			models[id] = CatalogModel{}
-		}
-	}
-	return models, body.Next, nil
 }
 
 func XAIOptions() Options {
 	return Options{
 		URL:              "https://api.x.ai/v1/responses",
+		ModelsURL:        "https://api.x.ai/v1/language-models",
 		QuotaURL:         "https://cli-chat-proxy.grok.com/v1/billing?format=credits",
 		Quota:            xaiQuota,
-		ModelsURL:        "https://api.x.ai/v1/models",
+		Headers:          func(run string) map[string]string { return map[string]string{"x-grok-conv-id": run} },
 		QuotaFromHeaders: xaiQuotaHeaders,
-		Encode:           func(req Request) ([]byte, error) { return responsesBody(req, false) },
-		Decode:           decodeProgress,
-		Headers:          func(string) map[string]string { return map[string]string{} },
+		Encode:           func(req Request) ([]byte, error) { return responsesBody(req, "xai") },
+		Decode:           decodeResponses,
 	}
 }

@@ -8,51 +8,11 @@ import (
 	"unicode/utf8"
 )
 
-type ExceptionKind string
-
-const (
-	ExceptionGenerated  ExceptionKind = "generated"
-	ExceptionVendor     ExceptionKind = "vendor"
-	ExceptionFixture    ExceptionKind = "fixture"
-	ExceptionStaticData ExceptionKind = "static_data"
-	ExceptionProduction ExceptionKind = "production"
-)
-
-type ExceptionStatus string
-
-const (
-	ExceptionAutomatic ExceptionStatus = "automatic"
-	ExceptionApplied   ExceptionStatus = "applied"
-	ExceptionInvalid   ExceptionStatus = "invalid"
-)
-
-type ExceptionRecord struct {
-	Path      string
-	Kind      ExceptionKind
-	Status    ExceptionStatus
-	Basis     string
-	Reference string
-	Symbol    string
-	Metric    MetricKey
-	Observed  int
-}
-
 var generatedLine = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
 
-func automaticException(source Source) *ExceptionRecord {
-	if !utf8.Valid(source.Bytes) {
-		return nil
-	}
-	if hasPathSegment(source.Path, "vendor") {
-		return &ExceptionRecord{Path: source.Path, Kind: ExceptionVendor, Status: ExceptionAutomatic, Basis: "path segment vendor"}
-	}
-	if hasPathSegment(source.Path, "testdata") {
-		return &ExceptionRecord{Path: source.Path, Kind: ExceptionFixture, Status: ExceptionAutomatic, Basis: "path segment testdata"}
-	}
-	if hasGeneratedHeader(source.Bytes) {
-		return &ExceptionRecord{Path: source.Path, Kind: ExceptionGenerated, Status: ExceptionAutomatic, Basis: "standard generated-code header before package declaration"}
-	}
-	return nil
+func automaticException(source Source) bool {
+	return utf8.Valid(source.Bytes) && (hasPathSegment(source.Path, "vendor") ||
+		hasPathSegment(source.Path, "testdata") || hasGeneratedHeader(source.Bytes))
 }
 
 func hasPathSegment(sourcePath, segment string) bool {

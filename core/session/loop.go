@@ -1,0 +1,498 @@
+// Package session runs a model with tools for its role.
+package session
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/provider"
+)
+
+type Provider interface {
+	RefreshWindow(context.Context, string, string) (int, int, error)
+	Window(context.Context, string, string) (int, error)
+	Complete(context.Context, codex.Request) (codex.Response, error)
+}
+
+type Message struct {
+	From, Text string
+	Images     []codex.Image
+	Seq        int
+}
+type Session struct {
+	Role                      string
+	Provider                  Provider
+	Tools                     Tools
+	Contract                  string
+	AgentsMD, ClaudeMD, Brief string
+	Compact                   int
+	Transcript                string
+	Resume                    bool
+	IndexedThrough            int64 // Last assistant text offset already indexed by the caller.
+	Inbox                     <-chan Message
+	Interrupt                 <-chan struct{}
+	Permit                    func(context.Context, codex.Item) (string, error)
+	BeforeReceive             func() ([]Message, error)
+	// Select the assistant provider and external reader at the beginning of a turn.
+	BeginAssistantTurn func(*Session) error
+
+	// Both callbacks run synchronously. Their arguments are read-only.
+	Record    func(Event)
+	AfterTool func(call, output codex.Item) error
+}
+
+// Event contains one request, response, compaction, or tool item. Err accompanies
+// a provider response when Complete returned an error.
+type Event struct {
+	HumanSeq   int
+	Idle       bool
+	Delta      *codex.StreamEvent
+	Offset     int64
+	MCP        *MCPStatus
+	Memo       bool
+	Window     *WindowChange
+	Compaction *Compaction
+	Request    *codex.Request
+	Response   *codex.Response
+	Item       *codex.Item
+	Work       *WorkFact
+	Err        error
+}
+
+type Reason string
+
+const (
+	Reported    Reason = "report"
+	Canceled    Reason = "canceled"
+	NoProgress  Reason = "no_progress"
+	ContextFull Reason = "context_full"
+	Failed      Reason = "error"
+)
+
+type Report struct {
+	Status  string
+	Summary string
+	Command string
+}
+
+type Result struct {
+	Destination codex.Destination
+	Reason      Reason
+	Report      *Report
+	Usage       codex.Usage
+}
+
+const noProgressLimit = 3
+const continuePrompt = "사용할 수 있는 도구로 작업을 이어가세요."
+
+func (s Session) validateInput() error {
+	if s.Provider == nil || (!s.Resume && strings.TrimSpace(s.Contract) == "") {
+		return errors.New("session requires a provider and a contract")
+	}
+	if s.Role == "reader" && (s.Resume || s.AgentsMD != "" || s.ClaudeMD != "" || s.BeforeReceive != nil || s.Inbox != nil) {
+		return errors.New("reader는 격리된 새 세션에서만 실행 가능")
+	}
+	return nil
+}
+
+// Run starts a session or continues its transcript.
+func Run(ctx context.Context, spec Session) (Result, error) {
+	if err := spec.validateInput(); err != nil {
+		return Result{Reason: Failed}, err
+	}
+	s := conversation{Session: spec}
+	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
+	if s.Compact < 1 || s.Compact > 100 {
+		return Result{Reason: Failed}, errors.New("invalid compaction percentage")
+	}
+	ctx, s.cancel = context.WithCancelCause(ctx)
+	defer s.cancel(nil)
+	var warnings string
+	if len(s.Tools.MCP) > 0 {
+		if _, err := s.Tools.forRole(s.Role); err != nil {
+			return Result{Reason: Failed}, err
+		}
+		var stop func()
+		warnings, stop = s.startMCP(ctx)
+		defer stop()
+	}
+	if err := s.open(warnings); err != nil {
+		return Result{Reason: Failed}, err
+	}
+	run := s.run
+	if s.Role == "assistant" {
+		run = s.runAssistant
+	}
+	result, err := run(ctx)
+	if ctx.Err() == nil {
+		s.checkMCP()
+	}
+	s.cancel(nil)
+	if blocked := s.finalProviderError(ctx); blocked != nil {
+		result.Reason, result.Report, err = Failed, nil, blocked
+	}
+	result.Destination = s.lastReply
+	result.Usage = s.usage.Usage
+	if err = errors.Join(err, s.finishBackground(), s.log.err, s.log.file.Close()); err != nil && result.Reason != Canceled {
+		result.Reason = Failed
+	}
+	return result, err
+}
+
+func (s *conversation) finalProviderError(ctx context.Context) error {
+	pending := s.pending
+	s.collectPending()
+	if pending != nil && errors.Is(pending.err, provider.ErrAllBlocked) {
+		return pending.err
+	}
+	if cause := context.Cause(ctx); errors.Is(cause, provider.ErrAllBlocked) {
+		return cause
+	}
+	return nil
+}
+
+func (s *conversation) run(ctx context.Context) (Result, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return Result{Reason: Canceled}, err
+		}
+		s.checkMCP()
+		req, err := s.nextRequest(ctx)
+		if err != nil {
+			return failed(ctx, err)
+		}
+		resp, err := s.call(ctx, req)
+		s.observe(resp, err, false)
+		ids := s.recordModel(resp, err)
+		if err == nil {
+			s.acceptResponse(resp)
+			s.tail = append(s.tail, resp.Items...)
+			s.ids = append(s.ids, ids...)
+		}
+		if ctx.Err() != nil {
+			return Result{Reason: Canceled}, ctx.Err()
+		}
+		if errors.Is(err, codex.ErrContextOverflow) {
+			if s.refresh(ctx, resp) {
+				// The overflow proves this request is at least the new window.
+				s.input = max(s.input, resp.Usage.Input, s.window)
+				continue
+			}
+			if ctx.Err() != nil {
+				return Result{Reason: Canceled}, ctx.Err()
+			}
+			return Result{Reason: ContextFull}, nil
+		}
+		if _, small := errors.AsType[*codex.ErrWindowTooSmall](err); small {
+			return Result{Reason: ContextFull}, nil
+		}
+		if err != nil {
+			return failed(ctx, err)
+		}
+		window, err := s.Provider.Window(ctx, resp.Provider, resp.Model)
+		if err != nil {
+			return failed(ctx, err)
+		}
+		s.setWindow(window)
+		if s.log.err != nil {
+			return failed(ctx, s.log.err)
+		}
+		report, reason, err := s.applyResponse(ctx, resp)
+		if reason != "" {
+			return Result{Reason: reason, Report: report}, err
+		}
+	}
+}
+
+func (s *conversation) recordModel(resp codex.Response, err error) []int {
+	ids := make([]int, 0, len(resp.Items))
+	for _, item := range resp.Items {
+		id := s.log.add("model", item, nil)
+		ids = append(ids, id)
+		if err == nil {
+			s.publishText(id, item)
+		}
+	}
+	return ids
+}
+
+func (s *conversation) publishText(id int, item codex.Item) {
+	if s.Role != "assistant" || item.Kind != "message" || item.Role != "assistant" || s.log.err != nil {
+		return
+	}
+	offset := s.log.ends[id-1]
+	if offset > s.IndexedThrough {
+		s.record(Event{Item: &item, Offset: offset})
+	}
+}
+
+func (s *conversation) nextRequest(ctx context.Context) (codex.Request, error) {
+	if err := s.prepare(ctx); err != nil {
+		return codex.Request{}, err
+	}
+	if err := s.receive(); err != nil {
+		return codex.Request{}, err
+	}
+	req := s.request()
+	if s.Role == "assistant" {
+		req.Stream = func(delta codex.StreamEvent) { s.record(Event{Delta: &delta}) }
+	}
+	s.sent = req
+	s.record(Event{Request: &req})
+	return req, s.log.err
+}
+
+func (s *conversation) acceptResponse(resp codex.Response) {
+	if s.pin.Provider != resp.Provider || s.pin.Model != resp.Model {
+		s.window = 0
+	}
+	s.pin = destination(resp)
+	s.input = resp.Usage.Input
+	s.recent = len(s.tail)
+}
+
+func failed(ctx context.Context, err error) (Result, error) {
+	if ctx.Err() != nil {
+		return Result{Reason: Canceled}, ctx.Err()
+	}
+	return Result{Reason: Failed}, err
+}
+
+func (s *conversation) call(ctx context.Context, req codex.Request) (codex.Response, error) {
+	if err := ctx.Err(); err != nil {
+		return codex.Response{}, err
+	}
+	resp, err := s.Provider.Complete(ctx, req)
+	if errors.Is(err, provider.ErrAllBlocked) {
+		s.cancel(err)
+	}
+	if err == nil && resp.Status == "failed" {
+		err = codex.FailedResponseError(resp)
+	}
+	return resp, err
+}
+
+func (s *conversation) request() codex.Request {
+	req := s.head
+	req.Preferred = s.pin
+	req.Items = slices.Concat(s.head.Items, s.memory, s.tail)
+	if len(s.head.Items) > 0 {
+		req.LongCache = []int{len(s.head.Items) - 1}
+	}
+	if len(s.memory) > 0 {
+		req.LongCache = append(req.LongCache, len(s.head.Items)+len(s.memory)-1)
+	}
+	return req
+}
+
+func (s *conversation) appendItem(source string, item codex.Item, work *WorkFact) {
+	id := s.log.add(source, item, work)
+	s.tail = append(s.tail, item)
+	s.ids = append(s.ids, id)
+}
+
+func (s *conversation) receive() error {
+	var pending []Message
+	if s.BeforeReceive != nil {
+		var err error
+		pending, err = s.BeforeReceive()
+		if err != nil {
+			return err
+		}
+	}
+	for {
+		select {
+		case m, ok := <-s.Inbox:
+			if ok {
+				s.appendMessage(m)
+				continue
+			}
+			s.Inbox = nil
+		default:
+		}
+		break
+	}
+	for _, m := range pending {
+		s.appendMessage(m)
+	}
+	return s.log.err
+}
+
+func (s *conversation) appendMessage(m Message) {
+	if m.From != "human" && m.From != "coordinator" && m.From != "harness" {
+		s.log.err = errors.New("unknown inbox sender")
+		return
+	}
+	item := message(m.Text)
+	item.Images = m.Images
+	id := s.log.writeEntry(entry[any]{Source: m.From, Seq: m.Seq, Item: item})
+	s.tail = append(s.tail, item)
+	s.ids = append(s.ids, id)
+	if s.Role == "assistant" && m.From == "human" && m.Seq > 0 {
+		s.record(Event{HumanSeq: m.Seq})
+	}
+}
+
+type WindowChange struct {
+	Provider, Model string
+	Old, New        int
+}
+
+func (w *WindowChange) changed(err error) bool { return err == nil && w.New > 0 && w.Old != w.New }
+func (s *conversation) windowEvent(ctx context.Context, resp codex.Response, memo bool) Event {
+	old, size, err := s.Provider.RefreshWindow(ctx, resp.Provider, resp.Model)
+	if errors.Is(err, provider.ErrAllBlocked) {
+		s.cancel(err)
+	}
+	return Event{Window: &WindowChange{resp.Provider, resp.Model, old, size}, Err: err, Memo: memo}
+}
+
+func (s *conversation) refresh(ctx context.Context, resp codex.Response) bool {
+	event := s.windowEvent(ctx, resp, false)
+	s.record(event)
+	if !event.Window.changed(event.Err) {
+		return false
+	}
+	s.log.add("overflow_window", event.Window.New, nil)
+	s.window = event.Window.New
+	s.pin = destination(resp)
+	return true
+}
+
+func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (*Report, Reason, error) {
+	lastCall := -1
+	for i, item := range slices.Backward(resp.Items) {
+		if item.Kind == "function_call" {
+			lastCall = i
+			break
+		}
+	}
+	if lastCall < 0 && s.Role == "assistant" {
+		return nil, turnEnd, nil
+	}
+	s.idle++
+	for i, call := range resp.Items {
+		if call.Kind == "web_search_call" {
+			s.idle = 0
+		}
+		if call.Kind != "function_call" {
+			continue
+		}
+		s.idle = 0
+		s.record(Event{Item: &call})
+		if ctx.Err() != nil {
+			return nil, Canceled, ctx.Err()
+		}
+		report, reason, err := s.finishCall(ctx, call, resp.Status == "incomplete", i == lastCall)
+		if err != nil {
+			return nil, Failed, err
+		}
+		if ctx.Err() != nil {
+			return nil, Canceled, ctx.Err()
+		}
+		if reason != "" {
+			return report, reason, nil
+		}
+	}
+	for _, item := range s.images {
+		s.appendItem("harness", item, nil)
+	}
+	s.images = nil
+	if s.idle >= noProgressLimit {
+		return nil, NoProgress, nil
+	}
+	if s.idle > 0 {
+		s.appendItem("harness", message(continuePrompt), nil)
+	}
+	return nil, "", nil
+}
+
+func (s *conversation) initialRequest() codex.Request {
+	req := codex.Request{
+		RunID:        rand.Text(),
+		Instructions: s.Contract, Tools: s.toolSpecs(),
+	}
+	for _, doc := range []struct{ name, text string }{
+		{"AGENTS.md", s.AgentsMD}, {"CLAUDE.md", s.ClaudeMD},
+	} {
+		if s.Role != "orchestrator" && doc.text != "" {
+			req.Items = append(req.Items, message("# "+doc.name+"\n"+doc.text))
+		}
+	}
+	if s.Brief != "" {
+		req.Items = append(req.Items, message(s.Brief))
+	}
+	return req
+}
+
+func (s *conversation) observe(resp codex.Response, err error, memo bool) {
+	if !memo && resp.Model != "" {
+		s.lastReply = destination(resp)
+	}
+	s.record(Event{Response: &resp, Err: err, Memo: memo})
+	s.usage.observe(resp, err != nil)
+}
+
+func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomplete, last bool) (*Report, Reason, error) {
+	var report *Report
+	var reason Reason
+	var err error
+	text := "error: model output was truncated; retry the tool call"
+	if !incomplete {
+		text, report, reason, err = s.execute(ctx, call)
+	}
+	var line string
+	if last && !slices.ContainsFunc(s.Tools.Harness, func(h HarnessTool) bool { return h.Name == call.Name && h.Verbatim }) {
+		line = s.usageLine()
+	}
+	if s.work != nil {
+		s.work.Item = len(s.log.ends)
+		if s.work.Background != 0 && s.work.Exit == nil && s.work.Error == "" {
+			s.background[s.work.Background] = *s.work
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, Canceled, nil
+	}
+	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: text}
+	row := entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line}
+	if s.toolImage != nil {
+		row.Image = s.toolImage
+		s.images = append(s.images, *s.toolImage)
+		s.toolImage = nil
+	}
+	id := s.log.writeEntry(row)
+	if s.log.err != nil {
+		return nil, Failed, s.log.err
+	}
+	s.tail = append(s.tail, withUsage(out, line))
+	s.ids = append(s.ids, id)
+	s.record(Event{Item: &out, Work: s.work})
+	s.work = nil
+	if s.AfterTool != nil {
+		err = errors.Join(err, s.AfterTool(call, out))
+	}
+	return report, reason, err
+}
+
+func message(text string) codex.Item {
+	return codex.Item{Kind: "message", Role: "user", Text: text}
+}
+
+func (s *conversation) record(event Event) {
+	if event.Request != nil {
+		s.log.exchange("model_request", event.Request, event.Memo, nil)
+	}
+	if event.Response != nil {
+		s.log.exchange("model_response", event.Response, event.Memo, event.Err)
+	}
+	if s.Record != nil && s.log.err == nil {
+		s.Record(event)
+	}
+}

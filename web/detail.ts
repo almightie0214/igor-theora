@@ -1,0 +1,122 @@
+import { createContext, useContext } from 'react'
+import type { Decision, Task } from './api'
+
+export interface Check {
+  stage: string
+  command: string
+  exit: number
+  stopped?: string
+  elapsed_ns: number
+  tail: string
+  failure_keys?: string[]
+  output_file: string
+}
+
+export interface Verdict {
+  Snapshot: string
+  Checks: Check[] | null
+  Flags: { Kind: string; Path: string; Detail: string }[] | null
+  Review: { Status: string; Reason: string }
+  Pairs: {
+    Test: { Added: number; Deleted: number }
+    Added: number
+    Deleted: number
+    IndentDelta: number
+    MaxIndent: number
+    current_check_times: { checks_total_ns: number }
+  }
+  Pass: boolean
+  Reason: string
+  signals?: string[]
+  repeat_count: number
+  intervention_stage?: string
+}
+
+export interface Round {
+  number: number
+  started_at: string
+  ended_at: string | null
+  candidate_snapshot: string | null
+  intervention_stage: string | null
+  verdict: Verdict | null
+}
+
+export interface Piece {
+  id: string
+  round: number
+  description: string
+  acceptance: boolean
+  status: string
+  start_snapshot: string | null
+  end_snapshot: string | null
+  report: { summary?: string; detail?: string } | null
+  commands: { command: string; exit_code: number | null; stopped?: string }[] | null
+  started_at: string | null
+  ended_at: string | null
+  context_usage: number | null
+  last_command: { summary: string; recorded_at: string } | null
+}
+
+export interface Landing {
+  round: number
+  complete: boolean
+  base_branch: string
+  commit_hash: string
+  push_result: string
+  worktree_action: string
+  backup_snapshot: string | null
+  recorded_at: string
+}
+
+export interface Session {
+  id: number
+  role: string
+  piece: string | null
+  started_at: string
+  ended_at: string | null
+  context_tokens: number | null
+  context_window: number | null
+  context_usage: number | null
+  tokens: number | null
+  cache_percent: number | null
+}
+
+export interface Detail {
+  summary: Task
+  rounds: Round[]
+  pieces: Piece[]
+  sessions: Session[]
+  decisions: Decision[]
+  origin: {conversation_id: string; words: {seq:number; body:string; recorded_at:string; images:string[]}[]} | null
+  messages: { id: number; conversation_id: string | null; conversation_title: string | null; body: string; recorded_at: string; delivered_at: string | null }[]
+  coordinator: { id: number; context_usage: number | null; last_tool: { name: string; recorded_at: string } | null } | null
+  acceptance: { snapshot: string; command: string; pinned_at: string } | null
+  landing: Landing | null
+  provider_error: { session: number; recorded_at: string; summary: string } | null
+}
+
+export const byteSize = (n: number) => n < 1024 ? n + 'B' : +(n / 1024).toFixed(1) + 'KB'
+
+export function duration(milliseconds: number) {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000))
+  if (seconds < 60) return seconds + '초'
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return minutes + '분 ' + (seconds % 60) + '초'
+  return Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분'
+}
+
+const shortTime = new Intl.DateTimeFormat('ko-KR', { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })
+export const timeOf = (stamp: string) => shortTime.format(new Date(stamp))
+
+export const Clock = createContext(0)
+
+export function Elapsed({ start, end }: { start: string; end: string | null }) {
+  const now = useContext(Clock)
+  return duration((end ? Date.parse(end) : now) - Date.parse(start))
+}
+
+export function DecisionAge({ since }: { since: string }) {
+  const now = useContext(Clock)
+  return '결정 ' + Math.max(0, Math.floor((now - Date.parse(since)) / 60_000)) + '분 전'
+}
+

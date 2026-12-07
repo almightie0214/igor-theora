@@ -112,6 +112,9 @@ func completionToolsFirst(messages []map[string]any) []any {
 }
 
 func completionsBody(req Request) ([]byte, error) {
+	if err := req.CheckBuiltin("hive"); err != nil {
+		return nil, err
+	}
 	chat := &completionChat{}
 	if req.Instructions != "" {
 		chat.output(map[string]any{"role": "system", "content": req.Instructions})
@@ -134,15 +137,8 @@ func completionsBody(req Request) ([]byte, error) {
 		body["tool_choice"] = "auto"
 		body["parallel_tool_calls"] = true
 	}
-	if req.MaxOutputTokens > 0 {
-		body["max_tokens"] = req.MaxOutputTokens
-	}
 	if req.Effort != "" {
 		body["reasoning_effort"] = req.Effort
-	}
-	if len(req.OutputSchema) > 0 {
-		body["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{
-			"name": "output", "schema": req.OutputSchema, "strict": true}}
 	}
 	return json.Marshal(body)
 }

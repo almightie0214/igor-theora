@@ -1,0 +1,168 @@
+package conversation
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/core/taskloop"
+)
+
+type taskArgs struct {
+	taskloop.Task
+	Words []int `json:"human_words"`
+}
+
+func parseTask(repo string, raw json.RawMessage) (taskArgs, error) {
+	var a taskArgs
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	err := d.Decode(&a)
+	if a.Repo != "" {
+		return a, errors.New("Task 저장소는 대화 프로젝트를 따름")
+	}
+	a.Repo = repo
+	return a, err
+}
+
+type toolArgs struct {
+	ID, Text, Pattern, Path, Glob string
+	Items                         []store.Todo
+}
+type toolFunc func(context.Context, toolArgs) (string, error)
+
+func harness(name, description string, properties map[string]any, required []string, run func(context.Context, json.RawMessage) (string, error)) session.HarnessTool {
+	spec, _ := json.Marshal(map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false})
+	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: name, Description: description, Parameters: spec}, Run: func(ctx context.Context, raw json.RawMessage) (string, session.Reason, error) {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(raw, &fields) != nil || fields == nil {
+			return "error: 인자는 JSON 객체여야 함", "", nil
+		}
+		for key := range fields {
+			if _, ok := properties[key]; !ok {
+				return "error: 알 수 없는 인자 " + key, "", nil
+			}
+		}
+		for _, key := range required {
+			v := fields[key]
+			if len(v) == 0 || bytes.Equal(v, []byte("null")) {
+				return "error: 필요한 인자 " + key, "", nil
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return "", "", err
+		}
+		text, err := run(ctx, raw)
+		if err != nil {
+			return "error: " + err.Error(), "", nil
+		}
+		return text, "", nil
+	}}
+}
+func array(items any) map[string]any { return map[string]any{"type": "array", "items": items} }
+func object(props map[string]any, required ...string) map[string]any {
+	return map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}
+}
+func (l *live) tools() []session.HarnessTool {
+	str := map[string]string{"type": "string"}
+	withID := map[string]any{"id": str}
+	criterion := object(map[string]any{"text": str, "verify": map[string]any{"type": "string", "enum": []string{"auto", "review"}}}, "text", "verify")
+	props := map[string]any{"outcome": str, "base": str, "criteria": array(criterion), "human_words": array(map[string]string{"type": "integer"})}
+	for _, k := range []string{"out_of_scope", "constraints", "deny_read", "exclude"} {
+		props[k] = array(str)
+	}
+	ts := []session.HarnessTool{harness("task_add", "확인한 명세와 사람 원문으로 Task를 등록하고 실행한다.", props, []string{"outcome", "base", "criteria", "out_of_scope"}, l.addTask)}
+	todo := object(map[string]any{"body": str, "status": map[string]any{"type": "string", "enum": []string{"todo", "doing", "done"}}, "source_seq": map[string]string{"type": "integer"}}, "body", "status")
+	for _, t := range []struct {
+		name, description string
+		props             map[string]any
+		required          []string
+		run               toolFunc
+	}{
+		{"search", "파일에서 정규식을 검색한다.", map[string]any{"pattern": str, "path": str, "glob": str}, []string{"pattern"}, l.searchFiles},
+		{"todo", "할 일 목록 전체를 바꾼다.", map[string]any{"items": array(todo)}, []string{"items"}, l.todo},
+		{"task_status", "Task 진행 상태를 본다.", withID, []string{}, func(ctx context.Context, a toolArgs) (string, error) { return l.TaskStatus(ctx, a.ID) }},
+		{"task_record", "Task 결정, 판정, 조각, 사람 원문과 전달 기록을 읽는다.", withID, []string{"id"}, l.taskRecord},
+		{"tell", "Task 조율자에게 말을 보낸다.", map[string]any{"id": str, "text": str}, []string{"id", "text"}, l.tell},
+		{"task_stop", "실행 중인 Task를 멈춘다.", withID, []string{"id"}, func(_ context.Context, a toolArgs) (string, error) {
+			return "멈춤 신호를 보냄", l.StopTask(a.ID)
+		}},
+		{"task_run", "멈춘 Task를 다시 실행한다.", withID, []string{"id"}, func(_ context.Context, a toolArgs) (string, error) { return "실행 시작", l.startTask(a.ID) }},
+	} {
+		ts = append(ts, harness(t.name, t.description, t.props, t.required, func(ctx context.Context, raw json.RawMessage) (string, error) {
+			var a toolArgs
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return "", err
+			}
+			return t.run(ctx, a)
+		}))
+	}
+	return append(ts, l.webTool("web_read", "url", "주소와 질문을 읽는 모델에 보내 자료를 읽는다."), l.webTool("web_search", "query", "검색어와 질문으로 외부 자료를 찾는다."))
+}
+func (l *live) todo(_ context.Context, a toolArgs) (string, error) {
+	return "할 일 목록을 저장함", l.Store.SetTodos(l.c.ID, a.Items, false)
+}
+func (l *live) searchFiles(ctx context.Context, a toolArgs) (string, error) {
+	return search(ctx, l.c.Repo, a.Pattern, a.Path, a.Glob, func(path string) (bool, error) {
+		p := Pending{ID: rand.Text(), Action: "read", Tool: "search", Target: path, Summary: path}
+		out, err := l.authorize(ctx, p)
+		return out == "", err
+	})
+}
+func (l *live) addTask(_ context.Context, _ json.RawMessage) (string, error) {
+	a := l.approvedTask
+	l.approvedTask = nil
+	if a == nil {
+		return "", errors.New("승인된 Task가 없음")
+	}
+	id, err := l.Store.AddConversationTask(l.c.ID, a.Repo, a.Base, a.Task, a.Words)
+	if err != nil {
+		return "", err
+	}
+	if err = l.startTask(id); err != nil {
+		return "", fmt.Errorf("%s 등록, 실행 실패: %w", id, err)
+	}
+	return id + " 등록, 실행 시작", nil
+}
+func (l *live) startTask(id string) error {
+	task, err := l.Store.TaskRun(id)
+	if err != nil {
+		return err
+	}
+	if task == nil {
+		return fmt.Errorf("없는 Task: %s", id)
+	}
+	if task.EndReason == "passed" {
+		return errors.New("이미 착륙한 Task")
+	}
+	running, err := l.Store.Running(id)
+	if err != nil {
+		return err
+	}
+	if running {
+		return fmt.Errorf("Task %s 이미 도는 중", id)
+	}
+	return l.RunTask(id)
+}
+func (l *live) tell(_ context.Context, a toolArgs) (string, error) {
+	if strings.TrimSpace(a.Text) == "" {
+		return "", errors.New("전할 말이 비어 있음")
+	}
+	mid, err := l.Store.TellFrom(l.c.ID, a.ID, a.Text)
+	return fmt.Sprintf("%s 메시지 %d 등록", a.ID, mid), err
+}
+func (l *live) taskRecord(ctx context.Context, a toolArgs) (string, error) {
+	d, err := l.Store.TaskRecord(ctx, a.ID)
+	if err != nil {
+		return "", err
+	}
+	out, err := json.Marshal(d)
+	return string(out), err
+}

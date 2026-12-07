@@ -1,253 +1,169 @@
 package codex
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"net/url"
+	"path"
 )
 
-const defaultCatalogURL = "https://chatgpt.com/backend-api/codex/models?client_version=0.159.0"
-
-type ServiceTier struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
+// Model holds catalog metadata. A nil list means the provider did not report it.
+type Model struct {
+	Window       int
+	Efforts      []string
+	ServiceTiers []string
 }
 
-// Nil is unconfirmed metadata and an empty slice is a confirmed empty list; display only, not request validation.
-type ModelCapabilities struct {
-	ReasoningEfforts []string      `json:"reasoning_efforts"`
-	ServiceTiers     []ServiceTier `json:"service_tiers"`
+type listedModel struct {
+	MaxPrompt       int      `json:"max_prompt_length"`
+	Aliases         []string `json:"aliases"`
+	ID              string   `json:"id"`
+	Slug            string   `json:"slug"`
+	Name            string   `json:"name"`
+	MaxContext      int      `json:"max_context_window"`
+	MaxInput        int      `json:"max_input_tokens"`
+	ContextLength   int      `json:"context_length"`
+	InputLimit      int      `json:"inputTokenLimit"`
+	Window          int      `json:"context_window"`
+	ReasoningLevels []struct {
+		Effort string `json:"effort"`
+	} `json:"supported_reasoning_levels"`
+	Tiers []struct {
+		ID string `json:"id"`
+	} `json:"service_tiers"`
+	Capabilities struct {
+		Effort *effortLevels `json:"effort"`
+	} `json:"capabilities"`
 }
 
-type CatalogModel struct {
-	ContextTokens int
-	ModelCapabilities
-}
+type effortLevels []string
 
-type catalogEntry struct {
-	Slug             string          `json:"slug"`
-	ID               string          `json:"id"`
-	MaxContextWindow int             `json:"max_context_window"`
-	MaxInputTokens   *int            `json:"max_input_tokens"`
-	ContextLength    int             `json:"context_length"`
-	ReasoningLevels  json.RawMessage `json:"supported_reasoning_levels"`
-	ServiceTiers     json.RawMessage `json:"service_tiers"`
-	Capabilities     json.RawMessage `json:"capabilities"`
-	Reasoning        json.RawMessage `json:"reasoning"`
-}
-
-func (c *Client) Catalog(ctx context.Context) (map[string]int, error) {
-	models, err := c.CatalogModels(ctx)
-	if err != nil {
-		return nil, err
+// Read the object's keys in provider order, including when "supported" comes last.
+func (levels *effortLevels) UnmarshalJSON(data []byte) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	if start, err := d.Token(); err != nil || start != json.Delim('{') {
+		return errors.New("invalid effort capability")
 	}
-	windows := make(map[string]int)
-	for id, model := range models {
-		if model.ContextTokens > 0 {
-			windows[id] = model.ContextTokens
+	*levels = effortLevels{}
+	for d.More() {
+		key, err := d.Token()
+		if err != nil {
+			return err
 		}
-	}
-	return windows, nil
-}
-
-func (c *Client) CatalogModels(ctx context.Context) (map[string]CatalogModel, error) {
-	if c.opts.CatalogURL == "" && c.opts.ModelsURL != "" {
-		return c.ListedModels(ctx)
-	}
-	endpoint := c.opts.CatalogURL
-	if endpoint == "" {
-		endpoint = defaultCatalogURL
-	}
-	data, err := c.query(ctx, endpoint, 1<<20)
-	if err != nil {
-		return nil, err
-	}
-	var catalog struct {
-		Models []catalogEntry `json:"models"`
-	}
-	if json.Unmarshal(data, &catalog) != nil {
-		return nil, fmt.Errorf("invalid catalog JSON")
-	}
-	models := make(map[string]CatalogModel)
-	for _, entry := range catalog.Models {
-		window := entry.MaxContextWindow
-		if window <= 0 {
-			window = models[entry.Slug].ContextTokens
-		}
-		models[entry.Slug] = CatalogModel{window, entry.capabilities()}
-	}
-	return models, nil
-}
-
-// Model names never imply support.
-func (c *Client) ListedModels(ctx context.Context) (map[string]CatalogModel, error) {
-	if c.opts.ModelsURL == "" {
-		return nil, fmt.Errorf("model list unsupported")
-	}
-	if c.opts.ListModels != nil {
-		return c.listPages(ctx)
-	}
-	data, err := c.query(ctx, c.opts.ModelsURL, 64<<10)
-	if err != nil {
-		return nil, err
-	}
-	var body struct {
-		Data []catalogEntry `json:"data"`
-	}
-	if json.Unmarshal(data, &body) != nil || body.Data == nil {
-		return nil, fmt.Errorf("invalid model list JSON")
-	}
-	models := make(map[string]CatalogModel)
-	for _, entry := range body.Data {
-		if entry.ID == "" {
+		if key == "supported" {
+			var enabled bool
+			if err := d.Decode(&enabled); err != nil {
+				return err
+			}
+			if !enabled {
+				*levels = effortLevels{}
+				return nil
+			}
 			continue
 		}
-		window := entry.ContextLength
-		if entry.MaxInputTokens != nil {
-			window = *entry.MaxInputTokens
+		var level struct {
+			Supported bool `json:"supported"`
 		}
-		models[entry.ID] = CatalogModel{window, entry.capabilities()}
+		if err := d.Decode(&level); err != nil {
+			return err
+		}
+		if level.Supported {
+			*levels = append(*levels, key.(string))
+		}
 	}
-	return models, nil
+	return nil
 }
 
-func (c *Client) listPages(ctx context.Context) (map[string]CatalogModel, error) {
+func (m listedModel) metadata() Model {
+	info := Model{Window: cmp.Or(m.MaxInput, m.MaxContext, m.Window, m.ContextLength, m.InputLimit, m.MaxPrompt)}
+	if m.ReasoningLevels != nil {
+		info.Efforts = make([]string, 0, len(m.ReasoningLevels))
+		for _, level := range m.ReasoningLevels {
+			if level.Effort != "" {
+				info.Efforts = append(info.Efforts, level.Effort)
+			}
+		}
+	} else if m.Capabilities.Effort != nil {
+		info.Efforts = *m.Capabilities.Effort
+	}
+	if m.Tiers != nil {
+		info.ServiceTiers = make([]string, 0, len(m.Tiers))
+		for _, tier := range m.Tiers {
+			if tier.ID != "" {
+				info.ServiceTiers = append(info.ServiceTiers, tier.ID)
+			}
+		}
+	}
+	return info
+}
+
+type modelPage struct {
+	Data            []listedModel `json:"data"`
+	Models          []listedModel `json:"models"`
+	PublisherModels []listedModel `json:"publisherModels"`
+	Next            string        `json:"nextPageToken"`
+	HasMore         bool          `json:"has_more"`
+	LastID          string        `json:"last_id"`
+}
+
+func (page modelPage) collect(models map[string]Model) {
+	for _, entries := range [][]listedModel{page.Data, page.Models, page.PublisherModels} {
+		for _, m := range entries {
+			id := cmp.Or(m.ID, m.Slug)
+			if id == "" && m.Name != "" {
+				id = path.Base(m.Name)
+			}
+			info := m.metadata()
+			if info.Window <= 0 || id == "" {
+				continue
+			}
+			models[id] = info
+			for _, alias := range m.Aliases {
+				if alias != "" {
+					models[alias] = info
+				}
+			}
+		}
+	}
+}
+
+func (c *Client) Models(ctx context.Context, model string) (map[string]Model, error) {
 	endpoint, err := url.Parse(c.opts.ModelsURL)
 	if err != nil {
-		return nil, fmt.Errorf("invalid model list endpoint")
+		return nil, err
 	}
-	models := map[string]CatalogModel{}
-	for page := 0; page < 20; page++ {
-		data, err := c.query(ctx, endpoint.String(), (1<<20)+1)
+	models := make(map[string]Model)
+	seen := make(map[string]bool)
+	for {
+		address := endpoint.String()
+		if seen[address] {
+			return nil, errors.New("repeated model catalog page")
+		}
+		seen[address] = true
+		const limit = 1 << 20
+		data, err := c.query(ctx, address, model, limit+1)
 		if err != nil {
 			return nil, err
 		}
-		if len(data) > 1<<20 {
-			return nil, fmt.Errorf("model list page exceeds 1 MiB")
+		var page modelPage
+		if len(data) > limit || json.Unmarshal(data, &page) != nil || (page.Data == nil && page.Models == nil && page.PublisherModels == nil) {
+			return nil, errors.New("invalid model catalog page")
 		}
-		found, next, err := c.opts.ListModels(data)
-		if err != nil {
-			return nil, err
-		}
-		for id, model := range found {
-			models[id] = model
-		}
-		if next == "" {
+		page.collect(models)
+		query := endpoint.Query()
+		switch {
+		case page.Next != "":
+			query.Set("pageToken", page.Next)
+		case page.HasMore && page.LastID != "":
+			query.Set("after_id", page.LastID)
+		case page.HasMore:
+			return nil, errors.New("model catalog missing pagination cursor")
+		default:
 			return models, nil
 		}
-		query := endpoint.Query()
-		query.Set("pageToken", next)
 		endpoint.RawQuery = query.Encode()
 	}
-	return nil, fmt.Errorf("model list exceeds 20 pages")
-}
-
-func (e catalogEntry) reasoningEfforts() map[string]bool {
-	if len(e.ReasoningLevels) == 0 {
-		if len(e.Capabilities) != 0 {
-			return listedEfforts(e.Capabilities)
-		}
-		var reasoning struct {
-			Efforts json.RawMessage `json:"supported_efforts"`
-			Disable json.RawMessage `json:"disable"`
-		}
-		if json.Unmarshal(e.Reasoning, &reasoning) != nil {
-			return nil
-		}
-		found := arrayEfforts(reasoning.Efforts)
-		if found != nil && len(reasoning.Disable) != 0 && string(reasoning.Disable) != "null" {
-			found["none"] = true
-		}
-		return found
-	}
-	var levels []struct {
-		Effort string `json:"effort"`
-	}
-	if json.Unmarshal(e.ReasoningLevels, &levels) != nil || levels == nil {
-		return nil
-	}
-	found := map[string]bool{}
-	for _, level := range levels {
-		found[level.Effort] = true
-	}
-	return found
-}
-
-func listedEfforts(raw json.RawMessage) map[string]bool {
-	var caps map[string]json.RawMessage
-	if json.Unmarshal(raw, &caps) != nil {
-		return nil
-	}
-	if raw, ok := caps["reasoning_effort"]; ok {
-		return arrayEfforts(raw)
-	}
-	return claudeEfforts(caps["effort"])
-}
-
-func arrayEfforts(raw json.RawMessage) map[string]bool {
-	var levels []*string
-	if json.Unmarshal(raw, &levels) != nil || levels == nil {
-		return nil
-	}
-	found := map[string]bool{}
-	for _, level := range levels {
-		if level == nil {
-			return nil
-		}
-		found[*level] = true
-	}
-	return found
-}
-
-func claudeEfforts(raw json.RawMessage) map[string]bool {
-	var effort map[string]json.RawMessage
-	if json.Unmarshal(raw, &effort) != nil || effort == nil {
-		return nil
-	}
-	var supported *bool
-	if json.Unmarshal(effort["supported"], &supported) != nil || supported == nil {
-		return nil
-	}
-	found := map[string]bool{}
-	if !*supported {
-		return found
-	}
-	delete(effort, "supported")
-	for name, raw := range effort {
-		var level struct {
-			Supported *bool `json:"supported"`
-		}
-		if json.Unmarshal(raw, &level) != nil || level.Supported == nil {
-			return nil
-		}
-		found[name] = *level.Supported
-	}
-	return found
-}
-
-func (e catalogEntry) capabilities() ModelCapabilities {
-	caps := ModelCapabilities{}
-	levels := e.reasoningEfforts()
-	if levels != nil {
-		caps.ReasoningEfforts = []string{}
-		for _, effort := range []string{"none", "low", "medium", "high", "xhigh", "max"} {
-			if levels[effort] {
-				caps.ReasoningEfforts = append(caps.ReasoningEfforts, effort)
-			}
-		}
-	}
-	var tiers []ServiceTier
-	if json.Unmarshal(e.ServiceTiers, &tiers) == nil && tiers != nil {
-		caps.ServiceTiers = []ServiceTier{}
-		seen := map[string]bool{}
-		for _, tier := range tiers {
-			if tier.ID != "" && !seen[tier.ID] {
-				caps.ServiceTiers = append(caps.ServiceTiers, tier)
-				seen[tier.ID] = true
-			}
-		}
-	}
-	return caps
 }

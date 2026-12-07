@@ -13,10 +13,10 @@ import (
 func Options(auth *codex.Auth) codex.Options {
 	key := auth.IsAPIKey()
 	opts := codex.Options{
-		URL:              "https://api.anthropic.com/v1/messages",
 		ModelsURL:        "https://api.anthropic.com/v1/models?limit=100",
+		URL:              "https://api.anthropic.com/v1/messages",
 		Encode:           func(req codex.Request) ([]byte, error) { return encodeRequest(req, !key) },
-		Decode:           decodeProgress,
+		Decode:           decodeMessages,
 		Limit:            spendLimit,
 		Quota:            claudeQuota,
 		Reject:           reject,
@@ -41,7 +41,7 @@ func Options(auth *codex.Auth) codex.Options {
 	}
 	if key {
 		opts.QuotaURL = ""
-		opts.OrganizationHeader = "anthropic-organization-id"
+
 	}
 	return opts
 }

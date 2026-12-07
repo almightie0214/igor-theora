@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -14,9 +15,6 @@ type message struct {
 }
 
 func cacheControl(ttl string) map[string]string {
-	if ttl == "" {
-		ttl = "1h"
-	}
 	return map[string]string{"type": "ephemeral", "ttl": ttl}
 }
 
@@ -27,9 +25,8 @@ func encodeMessages(req codex.Request) ([]message, error) {
 		if err != nil {
 			return nil, fmt.Errorf("encode Messages item %d: %w", index, err)
 		}
-		// A checkpoint can share its user message without moving this cache boundary.
-		if isPacket(index, item) {
-			blocks[len(blocks)-1]["cache_control"] = cacheControl(req.CacheTTL)
+		if slices.Contains(req.LongCache, index) {
+			blocks[len(blocks)-1]["cache_control"] = cacheControl("1h")
 		}
 		last := len(messages) - 1
 		if last >= 0 && messages[last].Role == role {
@@ -45,12 +42,18 @@ func encodeMessages(req codex.Request) ([]message, error) {
 	}
 	if len(messages) > 0 {
 		blocks := messages[len(messages)-1].Content
-		blocks[len(blocks)-1]["cache_control"] = cacheControl(req.CacheTTL)
+		last := blocks[len(blocks)-1]
+		if last["cache_control"] == nil {
+			last["cache_control"] = cacheControl("5m")
+		}
 	}
 	return messages, nil
 }
 
 func encodeRequest(req codex.Request, identity bool) ([]byte, error) {
+	if err := req.CheckBuiltin("claude"); err != nil {
+		return nil, err
+	}
 	messages, err := encodeMessages(req)
 	if err != nil {
 		return nil, err
@@ -65,7 +68,7 @@ func encodeRequest(req codex.Request, identity bool) ([]byte, error) {
 		system = append(system, map[string]string{"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."})
 	}
 	if req.Instructions != "" {
-		system = append(system, map[string]any{"type": "text", "text": req.Instructions, "cache_control": cacheControl(req.CacheTTL)})
+		system = append(system, map[string]any{"type": "text", "text": req.Instructions})
 	}
 	body := map[string]any{
 		"model": req.Model, "max_tokens": 64000, "stream": true,
@@ -80,9 +83,6 @@ func encodeRequest(req codex.Request, identity bool) ([]byte, error) {
 	if req.Effort != "" {
 		outputConfig["effort"] = req.Effort
 	}
-	if len(req.OutputSchema) > 0 {
-		outputConfig["format"] = map[string]any{"type": "json_schema", "schema": req.OutputSchema}
-	}
 	if len(outputConfig) > 0 {
 		body["output_config"] = outputConfig
 	}
@@ -91,10 +91,6 @@ func encodeRequest(req codex.Request, identity bool) ([]byte, error) {
 		return nil, fmt.Errorf("marshal Messages request: %w", err)
 	}
 	return encoded, nil
-}
-
-func isPacket(index int, item codex.Item) bool {
-	return index == 0 && item.Kind == "message" && item.Role == "user" && item.Text != ""
 }
 
 func toolResultsFirst(blocks []map[string]any) []map[string]any {

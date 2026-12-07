@@ -71,10 +71,6 @@ func withLimitBody(err error, raw []byte, secrets []string) error {
 	}
 }
 
-func retryLimitResult() error {
-	return fmt.Errorf("model request retry limit: %w", ErrProviderUnavailable)
-}
-
 func (c *Client) headerQuota(resp *http.Response, sendErr error, model string) *Quota {
 	if sendErr != nil || resp == nil || c.opts.QuotaFromHeaders == nil {
 		return nil
@@ -96,15 +92,7 @@ func limitSecrets(known []string, auth *Auth) []string {
 	return secrets
 }
 
-func codexKeyLimit(_ http.Header, body []byte) error {
-	return codexBodyLimit(body)
-}
-
-func codexAccountLimit(_ http.Header, body []byte) error {
-	return codexBodyLimit(body)
-}
-
-func codexBodyLimit(body []byte) error {
+func codexBodyLimit(_ http.Header, body []byte) error {
 	var payload struct {
 		Error struct {
 			Code string `json:"code"`

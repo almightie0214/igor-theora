@@ -1,0 +1,156 @@
+package taskloop_test
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/core/taskloop"
+	"github.com/almightie0214/igor-theora/internal/testdir"
+)
+
+// Leave the harness inside WriteFile, after the first tool's snapshot.
+type interruptedWriter struct{ worker }
+
+func (w interruptedWriter) WriteFile(name string, data []byte) error {
+	if err := w.worker.WriteFile(name, data); err != nil {
+		return err
+	}
+	if name == "partial" {
+		fmt.Println("inside write")
+		// The parent keeps stdin open until it kills this harness.
+		var b [1]byte
+		_, err := os.Stdin.Read(b[:])
+		return err
+	}
+	return nil
+}
+
+func crashChild(t *testing.T, id string) {
+	home := os.Getenv("THEORA_HOME")
+	db, err := store.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	c := &script{turns: []codex.Response{reply(spawn("continue this piece"), call("wait"))}}
+	i := &script{turns: []codex.Response{reply(write("kept", "snapshot"), write("partial", "half"))}}
+	o := taskloop.Options{Home: home, Store: db, Orchestrator: c, Implementer: i, Reviewer: i,
+		StartWorker: func(_ context.Context, _ string, dir string, _ sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
+			return interruptedWriter{worker{dir: dir, cache: env.Cache}}, nil
+		}}
+	res, err := taskloop.Run(t.Context(), id, o)
+	t.Fatalf("child returned %+v %v", res, err)
+}
+
+func startCrashChild(t *testing.T, id string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestResumeCrashedHarness$")
+	cmd.Env = append(os.Environ(), "THEORA_CRASH_TEST_TASK="+id)
+	cmd.Stderr = os.Stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { in.Close() })
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cmd.ProcessState == nil {
+			cmd.Process.Kill()
+			cmd.Wait()
+		}
+	})
+	scanner := bufio.NewScanner(out)
+	for scanner.Scan() {
+		if scanner.Text() == "inside write" {
+			return cmd
+		}
+	}
+	t.Fatalf("child exited before partial write: %v", cmd.Wait())
+	return nil
+}
+
+func TestResumeCrashedHarness(t *testing.T) {
+	if id := os.Getenv("THEORA_CRASH_TEST_TASK"); id != "" {
+		crashChild(t, id)
+		return
+	}
+	root := testdir.New(t)
+	g, o, _ := fixture(t, root)
+	dir, ref, start := killRunningHarness(t, g, o)
+	git(t, g.Repo, "commit", "--allow-empty", "-m", "advance base")
+	latest := git(t, g.Repo, "rev-parse", g.Base)
+	internal := filepath.Join(filepath.Dir(filepath.Dir(dir)), "internal.git")
+	tip := git(t, internal, "rev-parse", ref)
+	c := &script{turns: []codex.Response{reply(call("wait")), reply(propose())}}
+	i := &script{turns: []codex.Response{reply(report("done", "resumed report"))}}
+	o.Orchestrator, o.Implementer, o.Reviewer = c, i, &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	checkRestoredWorker(&o)
+	res, err := taskloop.Run(t.Context(), g.ID, o)
+	if err != nil || res.Dir != dir || res.Round != 1 || res.Reason != "passed" {
+		t.Fatalf("resume %+v %v", res, err)
+	}
+	if git(t, g.Repo, "rev-parse", res.Commit+"^") != latest {
+		t.Fatal("resume did not catch up to the latest base")
+	}
+	expectOutput(t, c.requests[0], "wait", "error:")
+	expectOutput(t, c.requests[1], "wait", "resumed report", start)
+	expectOutput(t, i.requests[0], "write", "error:")
+	if !strings.Contains(messages(c.requests[0]), tip) || !strings.Contains(messages(c.requests[0]), "[p1]") {
+		t.Fatal("missing restart notice", messages(c.requests[0]))
+	}
+}
+
+func killRunningHarness(t *testing.T, g taskloop.Task, o taskloop.Options) (dir, ref, start string) {
+	t.Helper()
+	cmd := startCrashChild(t, g.ID)
+	db := taskDB(t)
+	var workspace string
+	if err := db.QueryRow(`select run_dir,snapshot_ref,start_snapshot,workspace from tasks join pieces on tasks.id=pieces.task_id where tasks.status='running' and pieces.status='running'`).Scan(&dir, &ref, &start, &workspace); err != nil {
+		t.Fatal(err)
+	}
+	if get(t, filepath.Join(o.Home, "theora-work", workspace, "work"), "partial") != "half" {
+		t.Fatal("missing partial write")
+	}
+	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil || !strings.Contains(err.Error(), "이미 도는 중") {
+		t.Fatalf("duplicate Run: %v", err)
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("child was not killed")
+	}
+	return dir, ref, start
+}
+
+func checkRestoredWorker(o *taskloop.Options) {
+	workerStart := o.StartWorker
+	o.StartWorker = func(ctx context.Context, exe, work string, policy sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
+		if filepath.Base(env.Cache) == "cache" {
+			b, err := os.ReadFile(filepath.Join(work, "kept"))
+			if err != nil || string(b) != "snapshot" {
+				return nil, fmt.Errorf("restored file %q: %v", b, err)
+			}
+			if _, err = os.Stat(filepath.Join(work, "partial")); !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("partial file survived: %v", err)
+			}
+		}
+		return workerStart(ctx, exe, work, policy, env)
+	}
+}

@@ -12,9 +12,8 @@ import (
 type FailureKind string
 
 const (
-	FailureParse     FailureKind = "parse"
-	FailureFormat    FailureKind = "gofmt"
-	FailureException FailureKind = "exception"
+	FailureParse  FailureKind = "parse"
+	FailureFormat FailureKind = "gofmt"
 )
 
 type Position struct {
@@ -31,18 +30,17 @@ type SourceFailure struct {
 }
 
 type ParsedSource struct {
-	Source             Source
-	FileSet            *token.FileSet
-	File               *ast.File
-	Failure            *SourceFailure
-	AutomaticException *ExceptionRecord
+	Source  Source
+	FileSet *token.FileSet
+	File    *ast.File
+	Failure *SourceFailure
 }
 
 func ParseSources(sources []Source) []ParsedSource {
 	results := make([]ParsedSource, 0, len(sources))
 	for _, source := range sources {
-		if exception := automaticException(source); exception != nil {
-			results = append(results, ParsedSource{Source: source, AutomaticException: exception})
+		if automaticException(source) {
+			results = append(results, ParsedSource{Source: source})
 			continue
 		}
 		fileSet := token.NewFileSet()

@@ -2,295 +2,181 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime/debug"
-	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/engine"
-	"github.com/almightie0214/igor-theora/core/lang"
+	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
-type arguments struct {
-	command, project, branch, provider, account string
-	name, clone                                 string
-	out, browser                                string
-	values                                      []string
-	coldStart                                   int
-	attempt                                     int
-	run                                         int64
-	newBranch                                   bool
-	raw, child, all, start, design              bool
-	calibrate                                   bool
-	home                                        bool
-	serve                                       int
-	childArgs                                   []string
-	wakeAt                                      string
-	stderr                                      io.Writer
-}
-
 func main() {
-	hub := &changeHub{}
-	store.SetCommitNotifier(hub.commit)
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: theora console [--addr IP:PORT] | task add <file> [T-번호] | run <task-id> | status [task-id] | tell <task-id> <내용…> | login <provider> | logout <계정> | models [provider]")
+	}
+	flag.Parse()
+	args := flag.Args()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	dir, err := os.Getwd()
+	err := Command(ctx, args, nil, os.Stdout)
+	stop()
+	if err == flag.ErrHelp {
+		flag.Usage()
+		os.Exit(2)
+	}
 	if err != nil {
-		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("working directory", "error", err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	ctx = context.WithValue(ctx, changeHubKey{}, hub)
-	os.Exit(execute(ctx, os.Args[1:], dir, os.Stdout, os.Stderr, wakeAddress))
 }
 
-func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string) int {
-	logger := slog.New(slog.NewJSONHandler(stderr, nil))
-	arg, err := parseArguments(args, cwd)
-	if err != nil {
-		logger.Error("arguments", "error", err)
-		return 2
-	}
-	arg.wakeAt = wakeAt
-	arg.stderr = stderr
-	code, err := dispatch(ctx, arg, cwd, out, stderr, logger)
-	if err != nil {
-		logger.Error(arg.command, "error", err)
-	}
-	return code
-}
-
-func parseArguments(args []string, cwd string) (a arguments, err error) {
-	defer func() {
-		if err != nil {
-			err = fmt.Errorf("%w; 명령 목록과 인자: theora help", err)
-		}
-	}()
-	a = arguments{project: cwd, childArgs: append([]string{"--child"}, args...)}
-	fs := flag.NewFlagSet("theora", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	fs.StringVar(&a.project, "project", cwd, "project directory")
-	fs.BoolVar(&a.home, "home", false, "home database")
-	fs.StringVar(&a.name, "name", "", "project name")
-	fs.StringVar(&a.clone, "clone", "", "repository address to clone into the project")
-	fs.StringVar(&a.branch, "branch", "", "integration branch for project add")
-	fs.BoolVar(&a.newBranch, "new-branch", false, "create the branch from HEAD")
-	fs.StringVar(&a.provider, "provider", "codex", "authentication provider: codex|claude|xai")
-	fs.StringVar(&a.account, "account", "", "account key for logout")
-	fs.IntVar(&a.attempt, "attempt", 0, "attempt number")
-	fs.Int64Var(&a.run, "run", 0, "run id")
-	fs.BoolVar(&a.start, "start", false, "start work with the engine")
-	fs.BoolVar(&a.all, "all", false, "test all packages for gate")
-	fs.StringVar(&a.out, "out", "", "output path")
-	fs.StringVar(&a.browser, "browser", "", "uicheck headless browser executable")
-	fs.BoolVar(&a.calibrate, "calibrate", false, "uicheck question calibration")
-	fs.IntVar(&a.serve, "serve", 0, "uicheck fixture console port")
-	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
-	fs.BoolVar(&a.design, "design", false, "stored Goal design text")
-	fs.BoolVar(&a.child, "child", false, "")
-	fs.IntVar(&a.coldStart, "cold-start", 0, "")
-	var flags, words []string
-	for i := 0; i < len(args); i++ {
-		word := args[i]
-		if word == "--" {
-			words = append(words, args[i+1:]...)
-			break
-		}
-		if !strings.HasPrefix(word, "-") {
-			if len(words) == 0 {
-				a.childArgs = append(append(append([]string{}, args[:i+1]...), "--child"), args[i+1:]...)
-			}
-			words = append(words, word)
-			continue
-		}
-		flags = append(flags, word)
-		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
-		if !map[string]bool{"raw": true, "child": true, "all": true, "start": true, "calibrate": true, "new-branch": true, "design": true, "home": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
-			i++
-			flags = append(flags, args[i])
-		}
-	}
-	if err := fs.Parse(flags); err != nil {
-		return a, err
-	}
-	if len(words) == 0 {
-		return a, errors.New("usage: theora <command>")
-	}
-	a.command, a.values = commandWords(words)
-	err = validateArguments(a, fs)
-	if !filepath.IsAbs(a.project) {
-		a.project = filepath.Join(cwd, a.project)
-	}
-	return a, err
-}
-
-func validateArguments(a arguments, fs *flag.FlagSet) error {
-	if strings.TrimSpace(a.project) == "" {
-		return errors.New("--project must not be blank")
-	}
-	if err := validateCommandValues(a); err != nil {
+func Command(ctx context.Context, args []string, client *http.Client, out io.Writer) error {
+	if err := checkArgs(args); err != nil {
 		return err
 	}
-	if p, ok := codex.ProviderByID(a.provider); !ok || !p.Login {
-		return errors.New("--provider must allow login")
+	if args[0] == "login" {
+		return login(ctx, args[1])
 	}
-	if (a.command == "start" || a.command == "stop") && len(a.values) > 0 && !controlTarget(a.values[0]) {
-		return errors.New("expected <goal>[/<task>]")
+	home, err := config.HomeDir()
+	if err != nil {
+		return err
 	}
-	var err error
-	fs.Visit(func(f *flag.Flag) {
-		allowed := flagAllowed(a.command, f.Name)
-		if f.Name == "child" && !a.child {
-			allowed = false
+	if _, err := taskloop.PrepareHome(home); err != nil {
+		return err
+	}
+	if args[0] == "console" {
+		return console(ctx, home, args[1:], client, os.Stderr)
+	}
+	open := store.OpenExisting
+	if args[0] == "task" || args[0] == "models" {
+		open = store.Open
+	}
+	db, err := open(home)
+	if err != nil {
+		return err
+	}
+	if db != nil {
+		defer db.Close()
+	}
+	if args[0] == "status" {
+		if err := status(ctx, args[1:], db, out); err != nil || len(args) > 1 {
+			return err
 		}
-		if !allowed {
-			err = fmt.Errorf("--%s is not valid for %s", f.Name, a.command)
-		}
-		if map[string]bool{"attempt": a.attempt < 1, "run": a.run < 1}[f.Name] {
-			err = fmt.Errorf("--%s must be positive", f.Name)
-		}
-	})
-	return errors.Join(err, validateRunFlags(a, fs), validateUICheckFlags(a, fs), validateDBFlags(a, fs), projectArguments(a))
+		return accountStatus(home, db, out)
+	}
+	if args[0] == "logout" {
+		return logoutCommand(ctx, db, args[1], out)
+	}
+	if db == nil {
+		return fmt.Errorf("없는 Task: %s", args[1])
+	}
+	return execute(ctx, args, home, db, client, out)
 }
 
-func validateRunFlags(a arguments, fs *flag.FlagSet) error {
-	cold := false
-	fs.Visit(func(f *flag.Flag) {
-		cold = cold || f.Name == "cold-start"
-	})
-	if cold && (!a.child || a.coldStart < 1) {
-		return errors.New(lang.Text(lang.Current(), "--cold-start에는 내부 자식과 부모 pid가 필요합니다"))
+func checkArgs(args []string) error {
+	if len(args) == 0 {
+		return flag.ErrHelp
 	}
-	return nil
-}
-
-func validateUICheckFlags(a arguments, fs *flag.FlagSet) error {
-	var serve bool
-	fs.Visit(func(f *flag.Flag) { serve = serve || f.Name == "serve" })
-	if !serve {
+	switch args[0] {
+	case "console":
 		return nil
+	case "task":
+		if (len(args) == 3 || len(args) == 4 && validTaskNumber(args[3])) && args[1] == "add" {
+			return nil
+		}
+	case "run", "login", "logout":
+		if len(args) == 2 {
+			return nil
+		}
+	case "status", "models":
+		if len(args) <= 2 {
+			return nil
+		}
+	case "tell":
+		if len(args) >= 3 && strings.TrimSpace(strings.Join(args[2:], " ")) != "" {
+			return nil
+		}
+		return fmt.Errorf("tell 내용을 입력하세요")
 	}
-	if a.serve < 1 || a.serve > 65535 {
-		return errors.New("--serve requires a port from 1 to 65535")
-	}
-	if fs.NFlag() != 1 {
-		return errors.New("--serve cannot be used with other flags")
-	}
-	return nil
+	return flag.ErrHelp
 }
 
-// Each command has a closed flag set; only the shared data-directory flag is open to every other command.
-func flagAllowed(command, name string) bool {
-	flags := map[string][]string{
-		"db backup":    {"project", "home", "out"},
-		"db migrate":   {"project", "home"},
-		"db restore":   {"project", "home"},
-		"project add":  {"project", "name", "clone", "branch", "new-branch"},
-		"project path": {"project", "clone"},
-		"run":          {"project", "child", "cold-start", "start"},
-		"gate":         {"project", "all"},
-		"status":       {"project", "all"},
-		"goal show":    {"project", "design"},
-		"uicheck":      {"project", "out", "browser", "calibrate", "serve"},
-		"log":          {"project", "attempt", "run", "raw"},
-		"login":        {"project", "provider"},
-		"logout":       {"project", "provider", "account"},
-	}
-	if allowed, ok := flags[command]; ok {
-		return slices.Contains(allowed, name)
-	}
-	return name == "project"
+func validTaskNumber(id string) bool {
+	number, err := strconv.ParseUint(strings.TrimPrefix(id, "T-"), 10, 63)
+	return err == nil && number != 0 && id == fmt.Sprintf("T-%d", number)
 }
 
-func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logger *slog.Logger) (int, error) {
-	if a.command == "run" {
-		return startRun(ctx, a, out, stderr, logger)
-	}
-	if code, done, err := dispatchSettingsFree(ctx, a, cwd, out, stderr); done {
-		return code, err
-	}
-	cfg, err := config.Load(filepath.Join(a.project, ".theora", "config", "theora.json"))
-	if err != nil {
-		return 2, err
-	}
-	if strings.HasPrefix(a.command, "ui") {
-		err = uiCommand(ctx, a.command, cfg.Project.Path, a.wakeAt)
-		return resultCode(err), err
-	}
-	if map[string]bool{"start": true, "stop": true}[a.command] {
-		return runControlCommand(ctx, a, cfg.Project.Path, out)
-	}
-	if a.command == "usage" || a.command == "usage chat" {
-		s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
+func execute(ctx context.Context, args []string, home string, db *store.Store, client *http.Client, out io.Writer) error {
+	switch args[0] {
+	case "task":
+		task, err := taskloop.Load(args[2])
 		if err != nil {
-			return 1, err
+			return err
 		}
-		if a.command == "usage chat" {
-			err = usageChatOutput(ctx, s, a.values[0], out)
-		} else {
-			err = usageOutput(ctx, s, a.values, out, cfg.Project.Path)
+		if len(args) == 4 {
+			task.ID = args[3]
 		}
-		err = errors.Join(err, s.Close())
-		return commandCode(err), err
+		msg, err := taskloop.Add(ctx, &task, db)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(out, task.ID, msg)
+		return err
+	case "tell":
+		state, err := db.Tell(args[1], strings.Join(args[2:], " "))
+		if err != nil {
+			return err
+		}
+		when := "다음 run의 첫 조율자 요청 전에 전달합니다."
+		if state == "running" || state == "landing" {
+			when = "조율자의 다음 요청 전에 전달합니다. 실행이 끊겼으면 다음 run의 첫 요청 전에 전달합니다."
+		}
+		_, err = fmt.Fprintln(out, when)
+		return err
+	case "run":
+		ctx, release, err := stopContext(ctx, home, args[1])
+		if err != nil {
+			return err
+		}
+		defer release()
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		_, err = taskloop.Run(ctx, args[1], taskloop.Options{Home: home, WorkerExe: filepath.Join(filepath.Dir(exe), workerName), Store: db, Client: client, Progress: os.Stderr})
+		return err
+	default:
+		filter := ""
+		if len(args) == 2 {
+			filter = args[1]
+		}
+		roles, err := provider.Load(home, os.Stderr, client, db)
+		if err != nil {
+			return err
+		}
+		return roles.RefreshModels(ctx, filter, out)
 	}
-	if a.command == "goal show" {
-		return goalShowCommand(ctx, cfg.Project.Path, a.values[0], a.design, out)
-	}
-	return databaseCommand(ctx, a, cfg.Project.Path, cwd, out)
 }
 
-// These commands work without project settings, so a gate worktree without .theora/config still runs uicheck (§10.1).
-func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logins ...func(context.Context, string) error) (int, bool, error) {
-	switch a.command {
-	case "db backup", "db migrate", "db restore":
-		code, err := dbCommand(a, cwd, out)
-		return code, true, err
-	case "help":
-		err := helpOutput(out)
-		return resultCode(err), true, err
-	case "login", "logout":
-		err := authenticate(ctx, a.command, a.provider, a.account, a.project, out, logins...)
-		return resultCode(err), true, err
-	case "version":
-		code, err := versionCommand(out)
-		return code, true, err
-	case "project add", "project list", "project remove", "project rename", "project path":
-		code, err := projectCommand(ctx, a, cwd, out)
-		return code, true, err
-	case "gate":
-		code, err := gateCommand(ctx, a.project, out, a.all)
-		return code, true, err
-	case "uicheck":
-		if _, err := config.HomeDir(); err != nil {
-			return 1, true, err
-		}
-		code, err := uicheckCommand(ctx, a, out)
-		return code, true, err
-	}
-	return 0, false, nil
-}
-
-func versionCommand(out io.Writer) (int, error) {
-	version := "devel"
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		version = info.Main.Version
-	}
-	_, err := fmt.Fprintln(out, strings.TrimSpace("theora "+version+" "+engine.BinaryRevision()))
-	return resultCode(err), err
-}
-
-func resultCode(err error) int {
+func login(ctx context.Context, name string) error {
+	dir, err := config.SecretsDir()
 	if err != nil {
-		return 1
+		return err
 	}
-	return 0
+	if p, ok := codex.ProviderByID(name); ok && p.KeyOnly {
+		restore, err := hideInput(os.Stdin)
+		if err != nil {
+			return err
+		}
+		defer restore()
+	}
+	return provider.Login(ctx, dir, name, os.Stdin, os.Stderr)
 }

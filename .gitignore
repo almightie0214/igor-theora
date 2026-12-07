@@ -1,9 +1,6 @@
-.relay/
-.memory/
 /.theora/
-/start-theora.bat
 /cmd/theora/console/dist/*
 !/cmd/theora/console/dist/.keep
-/core/codegraph/dist/*
-!/core/codegraph/dist/.keep
-/node_modules/
+/web/node_modules/
+/web/.vite/
+/web/.vite-temp/

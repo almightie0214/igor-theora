@@ -9,32 +9,22 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 )
 
 type Options struct {
-	URL, TokenURL string
-	Encode        func(Request) ([]byte, error)
-	Decode        func(io.Reader, StreamObserver) (Response, error)
-	Headers       func(run string) map[string]string
-	Limit         func(http.Header, []byte) error
-	Quota         func([]byte) (Quota, error)
-	Reject        func(status int, raw []byte, message string) error
-	Now           func() time.Time
-	Wait          func(context.Context, time.Duration) error
-	Logger        *slog.Logger
-	IdleTimeout   time.Duration
-
-	CatalogURL         string
-	QuotaURL           string
-	ModelsURL          string
-	ListModels         func([]byte) (map[string]CatalogModel, string, error)
-	OrganizationHeader string
-	QuotaFromHeaders   func(http.Header, string) (Quota, bool)
-	NoRefresh          bool
+	ModelsURL        string
+	URL              string
+	Encode           func(Request) ([]byte, error)
+	Decode           func(io.Reader, Stream) (Response, error)
+	Headers          func(run string) map[string]string
+	Limit            func(http.Header, []byte) error
+	Quota            func([]byte) (Quota, error)
+	Reject           func(status int, raw []byte, message string) error
+	QuotaURL         string
+	QuotaFromHeaders func(http.Header, string) (Quota, bool)
 }
 
 type Client struct {
@@ -43,32 +33,8 @@ type Client struct {
 	http *http.Client
 }
 
-func NewClient(auth *Auth, opts Options) *Client {
-	if opts.URL == "" {
-		opts.URL = "https://chatgpt.com/backend-api/codex/responses"
-	}
-	if opts.Encode == nil {
-		opts.Encode = requestBody
-	}
-	if opts.Decode == nil {
-		opts.Decode = decodeProgress
-	}
-	if opts.Headers == nil {
-		opts.Headers = CodexOptions(auth).Headers
-	}
-	if opts.Now == nil {
-		opts.Now = time.Now
-	}
-	if opts.Wait == nil {
-		opts.Wait = wait
-	}
-	if opts.Logger == nil {
-		opts.Logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	}
-	if opts.IdleTimeout <= 0 {
-		opts.IdleTimeout = 120 * time.Second
-	}
-	return &Client{auth: auth, opts: opts, http: newHTTPClient(opts.IdleTimeout)}
+func NewClient(auth *Auth, opts Options, httpClient *http.Client) *Client {
+	return &Client{auth: auth, opts: opts, http: httpClient}
 }
 
 func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
@@ -83,7 +49,6 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	req.Observer = c.streamObserver(req)
 	return c.complete(ctx, req, body, refreshed)
 }
 
@@ -91,17 +56,14 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 func (c *Client) complete(ctx context.Context, req Request, body []byte, refreshed bool) (Response, error) {
 	var known []string
 	var seen *Quota
-	for retries := 0; ; {
-		resp, sent, err := c.sendAttempt(ctx, req, body)
-		known = append(known, sent.secrets...)
-		if observerFailed(err) {
-			return Response{}, err
+	for retries, first := 0, true; ; first = false {
+		if !first && req.Stream != nil {
+			req.Stream(StreamEvent{Restart: true})
 		}
+		resp, sent, err := c.send(ctx, req.cacheID(), req.Model, body)
+		known = append(known, sent.secrets...)
 		if ctx.Err() != nil {
 			closeResponse(resp)
-			if delivery := invalidateStream(req, resp); delivery != nil {
-				return Response{}, delivery
-			}
 			return Response{}, ctx.Err()
 		}
 		if err == nil && resp.StatusCode == http.StatusUnauthorized {
@@ -111,9 +73,6 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 			}
 			if !refreshed {
 				resp.Body.Close()
-				if c.opts.NoRefresh {
-					return Response{}, ErrTokenExpired
-				}
 				refreshed, err = c.auth.refreshIfCurrent(ctx, c, sent)
 				if err != nil {
 					return Response{}, err
@@ -179,9 +138,6 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 	stop := c.quotaLimit(ctx, resp, sendErr, known, q)
 	if ctx.Err() != nil {
 		closeResponse(resp)
-		if delivery := invalidateStream(req, resp); delivery != nil {
-			return false, Response{}, delivery
-		}
 		return false, Response{}, ctx.Err()
 	}
 	if stop != nil {
@@ -193,7 +149,7 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 		return false, Response{}, stop
 	}
 	if sendErr == nil && resp != nil && !retryStatus(resp.StatusCode) {
-		result, err := c.readAttempt(ctx, req, resp, known)
+		result, err := c.readResponse(ctx, resp, known, req.Stream)
 		if errors.Is(err, ErrStreamBroken) {
 			return c.retryBroken(ctx, req, retries, err)
 		}
@@ -209,9 +165,13 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 		closeResponse(resp)
 	}
 	if retries == 5 {
-		return false, Response{}, retryLimitResult()
+		// A persistent 429 has used this account's retry budget. Let the role try its next account.
+		if resp != nil && resp.StatusCode == http.StatusTooManyRequests {
+			return false, Response{}, &ErrQuotaReached{Body: "rate limit retries exhausted"}
+		}
+		return false, Response{}, fmt.Errorf("model request retry limit: %w", ErrProviderUnavailable)
 	}
-	if err := c.opts.Wait(ctx, delay); err != nil {
+	if err := wait(ctx, delay); err != nil {
 		return false, Response{}, err
 	}
 	return true, Response{}, nil
@@ -242,7 +202,7 @@ func (c *Client) retryOverloaded(ctx context.Context, req Request, resp *http.Re
 	if retries == 5 {
 		return false, Response{}, fmt.Errorf("model request retry limit (%s): %s: %w", code, message, ErrProviderUnavailable)
 	}
-	if err := c.opts.Wait(ctx, delay); err != nil {
+	if err := wait(ctx, delay); err != nil {
 		return false, Response{}, err
 	}
 	return true, Response{}, nil
@@ -256,8 +216,8 @@ func (c *Client) retryBroken(ctx context.Context, req Request, retries int, last
 		return false, Response{}, fmt.Errorf("model request retry limit (stream broken): %v: %w", lastErr, ErrProviderUnavailable)
 	}
 	delay := time.Duration(2<<retries) * time.Second
-	c.opts.Logger.Info("model stream broken; retrying", "run", req.RunID, "try", retries+1, "delay", delay, "cause", lastErr.Error())
-	if err := c.opts.Wait(ctx, delay); err != nil {
+	slog.Info("model stream broken; retrying", "run", req.RunID, "try", retries+1, "delay", delay, "cause", lastErr.Error())
+	if err := wait(ctx, delay); err != nil {
 		return false, Response{}, err
 	}
 	return true, Response{}, nil
@@ -269,8 +229,10 @@ func (c *Client) send(ctx context.Context, run, model string, body []byte) (*htt
 	if err != nil {
 		return nil, authValues{}, fmt.Errorf("invalid model endpoint")
 	}
-	for key, value := range c.opts.Headers(run) {
-		req.Header.Set(key, value)
+	if c.opts.Headers != nil {
+		for key, value := range c.opts.Headers(run) {
+			req.Header.Set(key, value)
+		}
 	}
 	// These transport headers are required regardless of the protocol hook.
 	req.Header.Set("Content-Type", "application/json")
@@ -279,7 +241,7 @@ func (c *Client) send(ctx context.Context, run, model string, body []byte) (*htt
 	return response, sent, err
 }
 
-func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets []string, observer StreamObserver) (Response, error) {
+func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets []string, stream Stream) (Response, error) {
 	defer resp.Body.Close()
 	secrets = append(secrets, c.auth.secretValues()...)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -292,10 +254,7 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 		}
 		return Response{}, c.rejection(resp.StatusCode, body, secrets)
 	}
-	result, err := c.opts.Decode(resp.Body, observer)
-	if observerFailed(err) {
-		return Response{}, err
-	}
+	result, err := c.opts.Decode(resp.Body, stream)
 	if ctx.Err() != nil {
 		return Response{}, ctx.Err()
 	}
@@ -316,6 +275,9 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 
 func (c *Client) rejection(status int, body []byte, secrets []string) error {
 	message := safeBody(body, secrets...)
+	if responseErrorCode(body) == "context_length_exceeded" {
+		return fmt.Errorf("%w: %s", ErrContextOverflow, message)
+	}
 	if c.opts.Reject != nil {
 		if err := c.opts.Reject(status, body, message); err != nil {
 			return err
@@ -342,14 +304,14 @@ func (c *Client) retryDelay(resp *http.Response, run string, fallback time.Durat
 				attrs = append(attrs, key, scrub(strings.Join(values, ","), secrets...))
 			}
 		}
-		c.opts.Logger.Info("provider rate limit", attrs...)
+		slog.Info("provider rate limit", attrs...)
 	}
 	value := resp.Header.Get("Retry-After")
 	if seconds, err := strconv.ParseInt(value, 10, 32); err == nil && seconds >= 0 {
 		return min(time.Duration(seconds)*time.Second, 120*time.Second)
 	}
 	if date, err := http.ParseTime(value); err == nil {
-		return max(0, min(date.Sub(c.opts.Now()), 120*time.Second))
+		return max(0, min(date.Sub(time.Now()), 120*time.Second))
 	}
 	return fallback
 }

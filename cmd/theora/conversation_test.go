@@ -1,0 +1,165 @@
+package main_test
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"net/url"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/permission"
+	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/internal/testdir"
+)
+
+func TestConsoleConversationAPI(t *testing.T) {
+	c := startConsole(t)
+	repo := testdir.New(t)
+	if out, err := exec.CommandContext(t.Context(), "git", "init", "-b", "main", repo).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v", out, err)
+	}
+	makeBody := func(text, mime, data string) string {
+		body := map[string]any{"repo": repo, "text": text}
+		if mime != "" {
+			body["images"] = []map[string]string{{"mime": mime, "data": data}}
+		}
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	c.check("POST", "/api/conversations", `{"repo":"","text":"x"}`, "", nil, 400)
+	missing, _ := json.Marshal(map[string]string{"repo": filepath.Join(repo, "없는 폴더"), "text": "x"})
+	c.check("POST", "/api/conversations", string(missing), "", nil, 400)
+	c.check("POST", "/api/conversations", makeBody("", "", ""), "", nil, 400)
+	c.check("POST", "/api/conversations", makeBody("x", "image/png", "bm90LXBuZw=="), "", nil, 400)
+	const image = "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
+	sse := c.request("GET", "/api/events", "", "", nil)
+	defer sse.Body.Close()
+	events := bufio.NewReader(sse.Body)
+	if f := readFrame(t, events); f.Kind != "ready" {
+		t.Fatal(f)
+	}
+	var created store.Conversation
+	body := c.check("POST", "/api/conversations", makeBody("첫 말\n원문", "image/gif", image), "", nil, 200)
+	if err := json.Unmarshal([]byte(body), &created); err != nil || created.ID != "C-1" || created.Title != "첫 말" {
+		t.Fatal(body, err)
+	}
+	for {
+		f := readFrame(t, events)
+		if f.Kind == "status" && strings.Contains(f.Data, "assistant") {
+			if f.ID == 0 || !strings.Contains(f.Data, `"conversation":"C-1"`) {
+				t.Fatal(f)
+			}
+			break
+		}
+	}
+	branch := c.check("GET", "/api/projects/branch?repo="+url.QueryEscape(repo), "", "", nil, 200)
+	if !strings.Contains(branch, `"branch":"main"`) {
+		t.Fatal(branch)
+	}
+	c.check("PUT", "/api/conversations/mode", `{"mode":"edit"}`, "", nil, 200)
+	c.checkConversationView(repo, created.ID, image)
+	c.checkRulesAndWithdrawal(created.ID, repo)
+}
+
+func (c *consoleTest) checkConversationView(repo, id, image string) {
+	t := c.t
+	t.Helper()
+	path := "/api/conversations/" + id
+	var list []store.Conversation
+	c.getJSON("/api/conversations?project="+url.QueryEscape(repo), &list)
+	if len(list) != 1 || list[0].Status != "error" || list[0].Tokens != 0 {
+		t.Fatal(list)
+	}
+	c.getJSON("/api/conversations?project="+url.QueryEscape(filepath.Join(repo, "other")), &list)
+	if len(list) != 0 {
+		t.Fatal(list)
+	}
+	var view conversation.View
+	c.getJSON(path+"?limit=1", &view)
+	if view.Branch != "main" || len(view.Items) != 1 || view.Items[0].Text != "첫 말\n원문" || len(view.Items[0].Images) != 1 {
+		t.Fatal(view)
+	}
+	want, _ := base64.StdEncoding.DecodeString(image)
+	img := c.check("GET", view.Items[0].Images[0], "", "", nil, 200)
+	if !bytes.Equal([]byte(img), want) {
+		t.Fatalf("이미지 내용 %x", img)
+	}
+	c.changeConversation(path)
+}
+
+func (c *consoleTest) changeConversation(path string) {
+	t := c.t
+	t.Helper()
+	c.check("PUT", path+"/mode", `{"mode":"edit"}`, "", map[string]string{"Origin": "https://elsewhere.invalid"}, 403)
+	c.check("PUT", path+"/mode", `{"mode":"edit"}`, "", nil, 200)
+	c.check("PUT", path+"/todos", `{"items":[{"body":"확인","status":"done","source_seq":1}]}`, "", nil, 200)
+	c.check("POST", path+"/messages", `{"text":"둘째 말"}`, "", nil, 200)
+	c.check("POST", path+"/seen", "", "", nil, 200)
+	c.check("POST", path+"/interrupt", "", "", nil, 200)
+	var view conversation.View
+	c.getJSON(path+"?limit=1", &view)
+	if view.Mode != "edit" || len(view.Todos) != 1 || view.Todos[0].Status != "done" || len(view.Items) != 1 || view.Items[0].Text != "둘째 말" {
+		t.Fatal(view)
+	}
+	c.check("GET", path+"?before=-1", "", "", nil, 400)
+}
+
+func (c *consoleTest) checkRulesAndWithdrawal(conversationID, repo string) {
+	t := c.t
+	t.Helper()
+	const target = "fixture-cmd"
+	var cfg struct {
+		Mode  string
+		Rules []permission.Rule
+	}
+	c.check("POST", "/api/permissions", `{"action":"shell","target":"fixture-cmd","effect":"deny"}`, "", nil, 200)
+	c.getJSON("/api/permissions", &cfg)
+	index, locked := -1, -1
+	for i, r := range cfg.Rules {
+		if r.Target == target {
+			index = i
+		}
+		if r.Locked {
+			locked = i
+		}
+	}
+	if cfg.Mode != "edit" || index < 0 || locked < 0 {
+		t.Fatal(cfg)
+	}
+	lockedRule, _ := json.Marshal(cfg.Rules[locked])
+	rule, _ := json.Marshal(cfg.Rules[index])
+	c.check("DELETE", "/api/permissions/"+strconv.Itoa(locked), string(lockedRule), "", nil, 400)
+	c.check("DELETE", "/api/permissions/"+strconv.Itoa(index), string(lockedRule), "", nil, 400)
+	c.check("DELETE", "/api/permissions/"+strconv.Itoa(index), string(rule), "", nil, 200)
+	id, err := c.db.AddConversationTask(conversationID, repo, "main", map[string]string{"outcome": "확인"}, []int{1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mid, err := c.db.TellFrom(conversationID, id, "전할 말")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var detail store.ConsoleDetail
+	c.getJSON("/api/tasks/"+id, &detail)
+	if detail.Origin == nil || detail.Origin.Conversation != conversationID || len(detail.Origin.Words) != 1 || len(detail.Messages) != 1 {
+		t.Fatal(detail)
+	}
+	if !strings.Contains(string(detail.Messages[0]), `"conversation_id":"`+conversationID+`"`) {
+		t.Fatal(string(detail.Messages[0]))
+	}
+	path := "/api/tasks/" + id + "/messages/" + strconv.FormatInt(mid, 10)
+	c.check("DELETE", path, "", "", nil, 200)
+	c.getJSON("/api/tasks/"+id, &detail)
+	if len(detail.Messages) != 0 {
+		t.Fatal(detail.Messages)
+	}
+}

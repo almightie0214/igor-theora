@@ -1,0 +1,193 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type consoleAPI struct {
+	conversations   *conversation.Engine
+	streams         map[chan string]bool
+	starting        map[string]bool
+	db              *store.Store
+	addr, home      string
+	mu              sync.Mutex
+	changed         chan struct{}
+	waitErr         error
+	client          *http.Client
+	providerClient  *http.Client
+	rolesMu         sync.Mutex
+	accountsMu      sync.Mutex
+	lastPushFailure *pushFailure
+}
+
+func console(ctx context.Context, home string, args []string, client *http.Client, stderr io.Writer) error {
+	flags := flag.NewFlagSet("console", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	addr := flags.String("addr", "127.0.0.1:7317", "루프백 IP와 포트")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	endpoint, err := netip.ParseAddrPort(*addr)
+	if err != nil || !endpoint.Addr().IsLoopback() || flags.NArg() != 0 {
+		return errors.New("콘솔 주소에는 루프백 IP와 포트를 지정하세요")
+	}
+	db, err := store.Open(home)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	path := filepath.Join(home, "data", "console.lock")
+	listener, release, err := listenConsole(path, endpoint.String())
+	if err != nil {
+		return err
+	}
+	defer release()
+	defer listener.Close()
+	actual := listener.Addr().String()
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	handler, token, closeAPI, err := ConsoleHandler(ctx, db, home, actual, exe, client)
+	if err != nil {
+		return err
+	}
+	defer closeAPI()
+	server := http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	var wg sync.WaitGroup
+	wg.Go(func() { <-ctx.Done(); server.Close() })
+	fmt.Fprintf(stderr, "console: http://%s/login?token=%s\nTailscale serve 주소 뒤에 /login?token=%s을 붙여 여세요\n", actual, token, token)
+	err = server.Serve(listener)
+	cancel()
+	wg.Wait()
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+// ConsoleHandler binds the API to one home and listener. Close it before its store.
+func ConsoleHandler(ctx context.Context, db *store.Store, home, addr, executable string, client *http.Client) (http.Handler, string, func(), error) {
+	token, err := consoleToken(home)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	cursor, err := db.PushTip()
+	if err != nil {
+		return nil, "", nil, err
+	}
+	pushClient := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if client != nil {
+		pushClient.Transport = client.Transport
+	}
+	api := &consoleAPI{db: db, home: home, addr: addr, changed: make(chan struct{}), client: &pushClient, providerClient: client, starting: make(map[string]bool)}
+	ctx, cancel := context.WithCancel(ctx)
+	api.openConversations(ctx, executable)
+	var wg sync.WaitGroup
+	wg.Go(func() { api.watch(ctx, cursor) })
+	return api.authorize(token, api.routes()), token, func() { cancel(); api.conversations.Close(); wg.Wait() }, nil
+}
+
+// Serialize address publication with competing startups. This byte is beyond the address.
+func listenConsole(path, addr string) (net.Listener, func() error, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	if err := lockConsoleStartup(f); err != nil {
+		return nil, nil, err
+	}
+	// Closing f releases the publication lock after the address is written.
+	info, err := f.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if info.Size() == 0 {
+		if _, err := f.WriteAt([]byte("\n"), 0); err != nil {
+			return nil, nil, err
+		}
+	}
+	release, held, err := fileio.TryLockFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !held {
+		return nil, nil, existingConsole(path)
+	}
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	if err := publishAddress(f, listener.Addr().String()); err != nil {
+		listener.Close()
+		release()
+		return nil, nil, err
+	}
+	return listener, release, nil
+}
+
+func existingConsole(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err = f.Seek(1, io.SeekStart); err != nil {
+		return err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 256))
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("콘솔이 이미 떠 있음: http://%s", strings.TrimSpace(string(data)))
+}
+
+func publishAddress(f *os.File, addr string) error {
+	data := []byte(addr + "\n")
+	if _, err := f.WriteAt(data, 1); err != nil {
+		return err
+	}
+	return f.Truncate(int64(1 + len(data)))
+}
+
+func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor) {
+	var sends sync.WaitGroup
+	defer sends.Wait()
+	for ctx.Err() == nil {
+		err := a.db.WaitChange(ctx)
+		a.mu.Lock()
+		a.waitErr = err
+		close(a.changed)
+		a.changed = make(chan struct{})
+		a.mu.Unlock()
+		if err != nil {
+			return
+		}
+		cursor = a.dispatchPush(ctx, cursor, &sends)
+	}
+}
+func (a *consoleAPI) subscription() (<-chan struct{}, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.changed, a.waitErr
+}

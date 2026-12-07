@@ -48,7 +48,7 @@ type completionCall struct {
 }
 
 // [DONE] is the only terminal frame, so a stream that stops earlier is broken even when it carried text or a finish reason.
-func decodeCompletions(r io.Reader, observer StreamObserver) (Response, error) {
+func decodeCompletions(r io.Reader, stream Stream) (Response, error) {
 	result := Response{}
 	var body strings.Builder
 	calls := make(map[int]*completionCall)
@@ -79,9 +79,8 @@ func decodeCompletions(r io.Reader, observer StreamObserver) (Response, error) {
 			return false, nil
 		}
 		choice := chunk.Choices[0]
-		if err := applyCompletionDelta(observer, &body, calls, choice.Delta); err != nil {
-			return false, err
-		}
+		stream.Text(choice.Delta.Content)
+		applyCompletionDelta(&body, calls, choice.Delta)
 		if choice.FinishReason != nil {
 			finished = true
 			applyCompletionFinish(&result, *choice.FinishReason)
@@ -92,19 +91,8 @@ func decodeCompletions(r io.Reader, observer StreamObserver) (Response, error) {
 	return result, err
 }
 
-func applyCompletionDelta(observer StreamObserver, body *strings.Builder, calls map[int]*completionCall, delta completionDelta) error {
-	// Thinking reaches the progress display only; Chat Completions cannot send it back.
-	if thought := delta.ReasoningContent + delta.Reasoning; thought != "" {
-		if err := observe(observer, StreamEvent{Op: "append", Kind: "summary", Item: 0, Text: thought}); err != nil {
-			return err
-		}
-	}
-	if delta.Content != "" {
-		body.WriteString(delta.Content)
-		if err := observe(observer, StreamEvent{Op: "append", Kind: "text", Item: 1, Text: delta.Content}); err != nil {
-			return err
-		}
-	}
+func applyCompletionDelta(body *strings.Builder, calls map[int]*completionCall, delta completionDelta) {
+	body.WriteString(delta.Content)
 	for _, part := range delta.ToolCalls {
 		call := calls[part.Index]
 		if call == nil {
@@ -112,16 +100,7 @@ func applyCompletionDelta(observer StreamObserver, body *strings.Builder, calls 
 			calls[part.Index] = call
 		}
 		call.arguments += part.Function.Arguments
-		if part.Function.Arguments == "" {
-			continue
-		}
-		fragment := StreamEvent{Op: "append", Kind: "arguments", Item: 2 + part.Index,
-			ItemID: call.id, CallID: call.id, Name: call.name, Text: part.Function.Arguments}
-		if err := observe(observer, fragment); err != nil {
-			return err
-		}
 	}
-	return nil
 }
 
 func applyCompletionFinish(result *Response, reason string) {

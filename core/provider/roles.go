@@ -1,0 +1,176 @@
+// Package provider binds ordered role targets to the API accounts in the user profile.
+package provider
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+)
+
+type Role struct {
+	name     string
+	targets  []config.Target
+	accounts *accounts
+}
+
+type Roles struct{ Orchestrator, Implementer, Reviewer, Assistant, Reader *Role }
+
+func Load(home string, progress io.Writer, client *http.Client, states StateStore) (Roles, error) {
+	if states == nil {
+		return Roles{}, fmt.Errorf("provider account state store is required")
+	}
+	configured, err := config.ReadRoles(home)
+	if err != nil {
+		return Roles{}, err
+	}
+	if err := CheckRoles(configured); err != nil {
+		return Roles{}, err
+	}
+	if client == nil {
+		client = codex.NewHTTPClient(120 * time.Second)
+	}
+	if progress == nil {
+		progress = io.Discard
+	}
+	dir, err := config.SecretsDir()
+	if err != nil {
+		return Roles{}, err
+	}
+	pool := &accounts{dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress}
+	bind := func(name string, targets []config.Target) *Role {
+		if len(targets) == 0 {
+			return nil
+		}
+		return &Role{name: name, targets: targets, accounts: pool}
+	}
+	return Roles{
+		Orchestrator: bind("orchestrator", configured.Orchestrator), Implementer: bind("implementer", configured.Implementer),
+		Reviewer: bind("reviewer", configured.Reviewer), Assistant: bind("assistant", configured.Assistant), Reader: bind("reader", configured.Reader),
+	}, nil
+}
+
+func CheckRoles(roles config.Roles) error {
+	for name, targets := range roles.All() {
+		if len(targets) == 0 && name != "assistant" && name != "reader" {
+			return fmt.Errorf("roles.%s: 첫 번째 대상이 필요합니다", name)
+		}
+		seen := map[[2]string]bool{}
+		for i, t := range targets {
+			key := [2]string{t.Provider, t.Model}
+			var reason string
+			switch {
+			case providerPresets[t.Provider] == nil:
+				reason = fmt.Sprintf("알 수 없는 provider %q", t.Provider)
+			case strings.TrimSpace(t.Model) == "" || strings.TrimSpace(t.Effort) == "":
+				reason = "model과 effort가 필요합니다"
+			case t.ServiceTier != "" && t.Provider != "codex":
+				reason = "service_tier는 codex만 설정할 수 있습니다"
+			case seen[key]:
+				reason = fmt.Sprintf("중복 대상 %s/%s", t.Provider, t.Model)
+			}
+			if reason != "" {
+				return fmt.Errorf("roles.%s: %d번째 대상: %s", name, i+1, reason)
+			}
+			seen[key] = true
+		}
+	}
+	return nil
+}
+
+func (roles Roles) targets(yield func(*Role, config.Target) bool) {
+	for _, r := range []*Role{roles.Implementer, roles.Reviewer, roles.Orchestrator, roles.Assistant, roles.Reader} {
+		if r == nil {
+			continue
+		}
+		for _, t := range r.targets {
+			if !yield(r, t) {
+				return
+			}
+		}
+	}
+}
+
+// RefreshModels visits each configured provider/model pair once across all roles
+// and reports targets the fresh catalog rejects.
+func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writer) error {
+	seen := map[[2]string]bool{}
+	var failures []error
+	for r, t := range roles.targets {
+		key := [2]string{t.Provider, t.Model}
+		if seen[key] || (filter != "" && t.Provider != filter) {
+			continue
+		}
+		seen[key] = true
+		old, info, err := r.modelInfo(ctx, t.Provider, t.Model, true)
+		if err == nil {
+			err = roles.checkModel(t.Provider, t.Model, info)
+		}
+		if err != nil {
+			fmt.Fprintf(out, "%s/%s %d → 실패: %v\n", t.Provider, t.Model, old, err)
+			failures = append(failures, err)
+		} else {
+			fmt.Fprintf(out, "%s/%s %d → %d · effort %s · tier %s\n", t.Provider, t.Model, old, info.Window, featureList(info.Efforts), featureList(info.ServiceTiers))
+		}
+	}
+	if len(seen) == 0 {
+		return fmt.Errorf("설정에 해당 모델이 없습니다: %s", filter)
+	}
+	return errors.Join(failures...)
+}
+
+func (roles Roles) checkModel(provider, model string, info codex.Model) error {
+	for r, t := range roles.targets {
+		if t.Provider == provider && t.Model == model {
+			if err := checkModel(t, r.name, info); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func checkModel(t config.Target, role string, info codex.Model) error {
+	unsupported := func(field, value string, supported []string) error {
+		return fmt.Errorf("roles.%s: %s/%s는 %s %q를 지원하지 않습니다(지원: %s)", role, t.Provider, t.Model, field, value, featureList(supported))
+	}
+	if info.Efforts != nil && !slices.Contains(info.Efforts, t.Effort) {
+		return unsupported("effort", t.Effort, info.Efforts)
+	}
+	if t.ServiceTier != "" && t.ServiceTier != "default" && info.ServiceTiers != nil && !slices.Contains(info.ServiceTiers, t.ServiceTier) {
+		return unsupported("service_tier", t.ServiceTier, info.ServiceTiers)
+	}
+	return nil
+}
+
+func featureList(values []string) string {
+	if values == nil {
+		return "모름"
+	}
+	if len(values) == 0 {
+		return "없음"
+	}
+	return strings.Join(values, ", ")
+}
+
+// RetryTarget restricts a fresh conflict session to one configured model.
+func (r *Role) RetryTarget(answer codex.Destination, next bool) *Role {
+	i := slices.IndexFunc(r.targets, func(t config.Target) bool { return t.Provider == answer.Provider && t.Model == answer.Model })
+	if i < 0 {
+		return nil
+	}
+	if next {
+		i++
+	}
+	if i == len(r.targets) {
+		return nil
+	}
+	return &Role{name: r.name, targets: r.targets[i : i+1], accounts: r.accounts}
+}

@@ -2,255 +2,77 @@ package config
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
+	"iter"
 	"os"
 	"path/filepath"
-	"reflect"
-	"sort"
-	"strings"
-	"sync"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
-var ErrConfigChanged = errors.New("configuration changed; reload before saving")
-
-var rolesMu sync.Mutex
-
-func (roles Roles) MarshalJSON() ([]byte, error) {
-	values := map[string]Role{"implementer": roles.Implementer, "reviewer": roles.Reviewer,
-		"librarian": roles.Librarian}
-	for name, role := range values {
-		if rolesEqual(role, Role{}) {
-			delete(values, name)
-		}
-	}
-	return json.Marshal(values)
+type Target struct {
+	Provider    string `json:"provider"`
+	Model       string `json:"model"`
+	Effort      string `json:"effort"`
+	ServiceTier string `json:"service_tier,omitempty"`
 }
 
-func rolesRevision(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+type Roles struct {
+	Orchestrator []Target `json:"orchestrator"`
+	Implementer  []Target `json:"implementer"`
+	Reviewer     []Target `json:"reviewer"`
+	Assistant    []Target `json:"assistant"`
+	Reader       []Target `json:"reader"`
 }
 
-func SaveRole(path, name string, before, entries []Role, previous *string) (string, error) {
-	rolesMu.Lock()
-	defer rolesMu.Unlock()
-	data, err := readConfigBytes(path)
-	if err != nil {
-		return "", err
-	}
-	cfg, err := Parse(path, data)
-	if err != nil {
-		return "", err
-	}
-	current := map[string]Role{"implementer": cfg.Roles.Implementer, "reviewer": cfg.Roles.Reviewer, "librarian": cfg.Roles.Librarian}
-	role, ok := current[name]
-	if !ok {
-		return "", errors.New("unknown role: " + name)
-	}
-	var prior, next Role
-	if len(before) > 0 {
-		prior = before[0]
-		prior.Fallback = before[1:]
-	}
-	if !rolesEqual(role, prior) {
-		return "", ErrConfigChanged
-	}
-	if len(entries) > 0 {
-		raw, err := json.Marshal(entries)
-		if err != nil {
-			return "", err
+func (r Roles) All() iter.Seq2[string, []Target] {
+	return func(yield func(string, []Target) bool) {
+		if yield("orchestrator", r.Orchestrator) && yield("implementer", r.Implementer) &&
+			yield("reviewer", r.Reviewer) && yield("assistant", r.Assistant) {
+			yield("reader", r.Reader)
 		}
-		if err := json.Unmarshal(raw, &next); err != nil {
-			return "", err
-		}
-	} else if name == "implementer" || name == "reviewer" {
-		return "", errors.New("role list must not be empty")
 	}
-	parent := current[map[string]string{"librarian": "reviewer"}[name]]
-	updated, err := encodeRoleChange(data, name, next, parent)
-	if err != nil {
-		return "", err
-	}
-	revision, err := writeConfig(path, updated)
-	if err == nil && previous != nil {
-		*previous = rolesRevision(data)
-	}
-	return revision, err
 }
 
-func encodeRoleChange(data []byte, name string, next, parent Role) ([]byte, error) {
-	fields, err := configFields(data)
-	if err != nil {
-		return nil, err
+func ReadRoles(home string) (Roles, error) {
+	var settings struct {
+		Roles Roles `json:"roles"`
 	}
-	changes := map[string]json.RawMessage{name: nil}
-	if !rolesEqual(next, Role{}) {
-		saved, err := json.Marshal(savedRole(next, parent))
-		if err != nil {
-			return nil, err
-		}
-		// The request carries no item lineage, so unknown members follow their provider+model item.
-		members, _ := decodeObjectMembers(fields["roles"])
-		prior, _ := lastMember(members, reflect.TypeOf(Roles{}), name)
-		changes[name] = keepUnknown(prior, saved, reflect.TypeOf(Role{}))
+	data, err := fileio.ReadFile(filepath.Join(home, "config", "theora.json"))
+	if err == nil {
+		err = json.Unmarshal(data, &settings)
 	}
-	fields["roles"], err = replaceConfigMembers(fields["roles"], changes)
-	if err != nil {
-		return nil, err
-	}
-	return rawConfig(fields), nil
+	return settings.Roles, err
 }
 
-// A map alone would silently discard duplicate values accepted by the loader.
-func configFields(data []byte) (map[string]json.RawMessage, error) {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	if token, err := decoder.Token(); err != nil {
-		return nil, err
-	} else if token != json.Delim('{') {
-		return nil, fmt.Errorf("config must be an object")
+func SaveRoles(home string, roles Roles) error {
+	dir := filepath.Join(home, "config")
+	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
+		return err
 	}
-	fields := make(map[string]json.RawMessage)
-	typ := reflect.TypeOf(Config{})
-	for decoder.More() {
-		token, err := decoder.Token()
-		if err != nil {
-			return nil, err
+	path := filepath.Join(dir, "theora.json")
+	// Raw members keep unrelated settings, including large number literals, as written.
+	doc := map[string]any{}
+	data, err := fileio.ReadFile(path)
+	if err == nil {
+		var raw map[string]json.RawMessage
+		if json.Unmarshal(data, &raw) != nil || raw == nil {
+			return errors.New("theora.json must be a JSON object")
 		}
-		key := token.(string)
-		for prior := range fields {
-			if strings.EqualFold(prior, key) {
-				return nil, fmt.Errorf("duplicate config key %q", key)
-			}
+		for k, v := range raw {
+			doc[k] = v
 		}
-		for i := 0; i < typ.NumField(); i++ {
-			name := strings.Split(typ.Field(i).Tag.Get("json"), ",")[0]
-			if name != "-" && strings.EqualFold(name, key) && name != key {
-				return nil, fmt.Errorf("config key %q must be spelled %q", key, name)
-			}
-		}
-		var value json.RawMessage
-		if err := decoder.Decode(&value); err != nil {
-			return nil, err
-		}
-		fields[key] = value
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
-	if _, err := decoder.Token(); err != nil {
-		return nil, err
-	}
-	if decoder.Decode(new(any)) != io.EOF {
-		return nil, fmt.Errorf("config must contain exactly one JSON object")
-	}
-	return fields, nil
-}
-
-// Validate the exact candidate bytes before publication.
-func writeConfig(path string, data []byte) (string, error) {
-	if _, err := Parse(path, data); err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return "", err
-	}
-	if err := fileio.WriteFile(path, data, 0600); err != nil {
-		return "", err
-	}
-	return rolesRevision(data), nil
-}
-
-func savedRole(role, parent Role) any {
-	if len(role.Fallback) > 0 {
-		return role.Entries()
-	}
-	if role.ServiceTier == "default" {
-		role.ServiceTier = ""
-	}
-	return inheritedRole(role, parent)
-}
-
-func inheritedRole(role, parent Role) map[string]json.RawMessage {
-	data, _ := json.Marshal(role)
-	var value map[string]json.RawMessage
-	_ = json.Unmarshal(data, &value)
-	if role.ServiceTier == "" && parent.ServiceTier != "" && parent.ServiceTier != "default" {
-		value["service_tier"] = json.RawMessage(`"default"`)
-	}
-	return value
-}
-
-// memberChanges encodes replacement members for replaceConfigMembers; an empty string removes its member.
-func memberChanges(values map[string]any) (map[string]json.RawMessage, error) {
-	changes := make(map[string]json.RawMessage, len(values))
-	for key, value := range values {
-		if value == "" {
-			changes[key] = nil
-			continue
-		}
-		raw, err := json.Marshal(value)
-		if err != nil {
-			return nil, err
-		}
-		changes[key] = raw
-	}
-	return changes, nil
-}
-
-func replaceConfigMembers(data []byte, changes map[string]json.RawMessage) ([]byte, error) {
-	if data == nil {
-		data = []byte("{}")
-	}
-	members, err := settingsMembers(data, func(key string) bool {
-		for name := range changes {
-			if strings.EqualFold(name, key) {
-				return false
-			}
-		}
-		return true
-	})
-	if err != nil {
-		return nil, err
-	}
-	keys := make([]string, 0, len(changes))
-	for key, value := range changes {
-		if value != nil {
-			keys = append(keys, key)
-		}
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		name, err := json.Marshal(key)
-		if err != nil {
-			return nil, err
-		}
-		members = append(members, append(append(name, ':'), changes[key]...))
-	}
-	return append(append([]byte{'{'}, bytes.Join(members, []byte(","))...), '}'), nil
-}
-
-func rawConfig(fields map[string]json.RawMessage) []byte {
-	keys := make([]string, 0, len(fields))
-	for key := range fields {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
+	doc["roles"] = roles
 	var out bytes.Buffer
-	out.WriteString("{\n")
-	for i, key := range keys {
-		if i > 0 {
-			out.WriteString(",\n")
-		}
-		name, _ := json.Marshal(key)
-		out.WriteString("  ")
-		out.Write(name)
-		out.WriteString(": ")
-		out.Write(fields[key])
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(doc); err != nil {
+		return err
 	}
-	out.WriteString("\n}\n")
-	return out.Bytes()
+	return fileio.WriteFile(path, out.Bytes(), 0600)
 }

@@ -1,3 +1,0 @@
-.mcp-actions, .mcp-presets { display: flex; align-items: center; gap: var(--sp-1); overflow-x: auto; margin-block: var(--sp-2); }
-.mcp-actions > button, .mcp-presets > button, .mcp-presets > .control-field { flex-shrink: 0; }
-#mcp-section small { display: block; color: var(--text-sub); }

@@ -2,7 +2,6 @@ package claude
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -51,11 +50,13 @@ func (u messageUsage) normalized() codex.Usage {
 	return codex.Usage{
 		Input:       tokenCount(u.Input) + tokenCount(u.Read) + tokenCount(total),
 		CachedInput: tokenCount(u.Read), Output: tokenCount(u.Output),
+		CacheWrite:   tokenCount(total),
 		CacheWrite5m: tokenCount(u.CacheCreation.FiveMinutes),
 		CacheWrite1h: tokenCount(u.CacheCreation.OneHour),
 		Known: codex.UsageKnown{
 			Input:       u.Input != nil && u.Read != nil && total != nil,
 			CachedInput: u.Read != nil, Output: u.Output != nil,
+			CacheWrite:   total != nil,
 			CacheWrite5m: u.CacheCreation.FiveMinutes != nil,
 			CacheWrite1h: u.CacheCreation.OneHour != nil,
 		},
@@ -78,6 +79,12 @@ type contentBlock struct {
 	Signature string `json:"signature"`
 	Data      string `json:"data"`
 	Arguments string
+}
+
+func (b *contentBlock) streamText(stream codex.Stream, text string) {
+	if b.Type == "text" {
+		stream.Text(text)
+	}
 }
 
 func (b *contentBlock) item() (codex.Item, bool) {
@@ -126,18 +133,18 @@ type messageEvent struct {
 }
 
 // Attempt boundaries come from the shared client; blocks stay request-local.
-func decodeProgress(r io.Reader, observer codex.StreamObserver) (codex.Response, error) {
+func decodeMessages(r io.Reader, stream codex.Stream) (codex.Response, error) {
 	var result codex.Response
 	var usage messageUsage
 	blocks := make(map[int]*contentBlock)
 	err := codex.Frames(r, func(name, data string) (bool, error) {
-		return applyMessageEvent(&result, &usage, blocks, observer, name, data)
+		return applyMessageEvent(&result, &usage, blocks, name, data, stream)
 	})
 	result.Usage = usage.normalized()
 	return result, err
 }
 
-func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[int]*contentBlock, observer codex.StreamObserver, name, data string) (bool, error) {
+func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[int]*contentBlock, name, data string, stream codex.Stream) (bool, error) {
 	switch name {
 	case "message_start", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop", "error":
 	default:
@@ -152,11 +159,10 @@ func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[i
 		applyMessageStart(result, usage, event)
 	case "content_block_start":
 		blocks[event.Index] = &event.Block
-		return false, observeBlock(observer, &event.Block, event.Index, "start", "")
+		event.Block.streamText(stream, event.Block.Text)
 	case "content_block_delta":
 		if block := blocks[event.Index]; block != nil {
-			text := applyBlockDelta(block, event)
-			return false, observeBlock(observer, block, event.Index, event.Delta.Type, text)
+			applyBlockDelta(block, event, stream)
 		}
 	case "content_block_stop":
 		if block := blocks[event.Index]; block != nil {
@@ -189,53 +195,18 @@ func applyMessageStart(result *codex.Response, usage *messageUsage, event messag
 	usage.merge(event.Message.Usage)
 }
 
-func observeBlock(observer codex.StreamObserver, block *contentBlock, index int, delta, text string) error {
-	if delta == "start" {
-		delta, text = block.Type+"_delta", block.Text
-		if block.Type == "thinking" {
-			text = block.Thinking
-		}
-	}
-	if observer == nil || text == "" {
-		return nil
-	}
-	fragment := codex.StreamEvent{Op: "append", Item: index, Text: text}
-	switch {
-	case block.Type == "text" && delta == "text_delta":
-		fragment.Kind = "text"
-	case block.Type == "thinking" && delta == "thinking_delta":
-		fragment.Kind = "summary"
-	case block.Type == "tool_use" && delta == "input_json_delta":
-		fragment.Kind = "arguments"
-		fragment.ItemID, fragment.CallID, fragment.Name = block.ID, block.ID, block.Name
-	default:
-		return nil
-	}
-	if err := observer(fragment); err != nil {
-		var delivery *codex.ErrStreamObserver
-		if errors.As(err, &delivery) {
-			return err
-		}
-		return &codex.ErrStreamObserver{Cause: err}
-	}
-	return nil
-}
-
-func applyBlockDelta(block *contentBlock, event messageEvent) string {
+func applyBlockDelta(block *contentBlock, event messageEvent, stream codex.Stream) {
 	switch event.Delta.Type {
 	case "text_delta":
 		block.Text += event.Delta.Text
-		return event.Delta.Text
+		block.streamText(stream, event.Delta.Text)
 	case "input_json_delta":
 		block.Arguments += event.Delta.JSON
-		return event.Delta.JSON
 	case "thinking_delta":
 		block.Thinking += event.Delta.Thinking
-		return event.Delta.Thinking
 	case "signature_delta":
 		block.Signature += event.Delta.Signature
 	}
-	return ""
 }
 
 func applyStopReason(result *codex.Response, reason string) {

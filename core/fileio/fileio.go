@@ -3,6 +3,7 @@ package fileio
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -29,15 +30,9 @@ func WriteFile(path string, data []byte, mode os.FileMode) error {
 	return writeFile(path, data, mode, Rename)
 }
 
-// PublishFile links complete contents to a new name. An existing name is left intact.
-func PublishFile(path string, data []byte, mode os.FileMode) error {
-	return writeFile(path, data, mode, func(oldpath, newpath string) error {
-		err := retry(func() error { return os.Link(oldpath, newpath) }, time.Sleep, transientError)
-		if errors.Is(err, os.ErrExist) {
-			return nil
-		}
-		return err
-	})
+// WriteNewFile publishes complete contents only if path does not already exist.
+func WriteNewFile(path string, data []byte, mode os.FileMode) error {
+	return writeFile(path, data, mode, os.Link)
 }
 
 func writeFile(path string, data []byte, mode os.FileMode, publish func(string, string) error) (err error) {
@@ -78,4 +73,20 @@ func retry(operation func() error, wait func(time.Duration), retryable func(erro
 		wait(min(delay, 640*time.Millisecond))
 		delay *= 2
 	}
+}
+
+// RemoveAll also removes trees that tools leave read-only, such as Go's module
+// cache: on Linux a file cannot be unlinked from a directory without write permission.
+func RemoveAll(path string) error {
+	err := os.RemoveAll(path)
+	if !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = os.Chmod(p, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(path)
 }

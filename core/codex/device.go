@@ -54,7 +54,7 @@ func LoginDevice(ctx context.Context, opts DeviceOptions) (*Auth, error) {
 	if opts.Show == nil {
 		return nil, errors.New("device login requires Show")
 	}
-	client := newHTTPClient(30 * time.Second)
+	client := NewHTTPClient(30 * time.Second)
 	defer client.CloseIdleConnections()
 	code, err := requestDeviceCode(ctx, client, opts.DeviceURL)
 	if err != nil {

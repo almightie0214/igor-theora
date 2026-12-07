@@ -1,0 +1,182 @@
+package session
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+)
+
+const turnEnd Reason = "turn_end"
+
+var interrupted = errors.New("사람이 멈춤")
+
+func expandUserPath(path string) (string, error) {
+	name := filepath.ToSlash(path)
+	if name != "~" && !strings.HasPrefix(name, "~/") {
+		return path, nil
+	}
+	profile, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(profile, filepath.FromSlash(strings.TrimPrefix(name[1:], "/"))), nil
+}
+
+func (s *conversation) runAssistant(ctx context.Context) (Result, error) {
+	for {
+		if s.waiting {
+			if err := s.awaitHuman(ctx); err != nil {
+				return failed(ctx, err)
+			}
+		}
+		result, err := s.assistantTurn(ctx)
+		if result.Reason != turnEnd || err != nil {
+			return result, err
+		}
+		s.waiting = true
+	}
+}
+
+func (s *conversation) awaitHuman(ctx context.Context) error {
+	s.record(Event{Idle: true})
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case _, ok := <-s.Interrupt:
+			if !ok {
+				s.Interrupt = nil
+			}
+		case m, ok := <-s.Inbox:
+			if !ok {
+				s.Inbox = nil
+				continue
+			}
+			s.appendMessage(m)
+			if s.log.err != nil {
+				return s.log.err
+			}
+			if m.From == "human" {
+				// A buffered click received while idle belongs to the previous turn.
+				select {
+				case <-s.Interrupt:
+				default:
+				}
+				s.waiting = false
+				return nil
+			}
+		}
+	}
+}
+
+func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
+	if s.BeginAssistantTurn != nil {
+		// A memo from the previous, now canceled turn may still be using its provider.
+		if s.pending != nil {
+			<-s.pending.ready
+		}
+		if err := s.BeginAssistantTurn(&s.Session); err != nil {
+			return failed(ctx, err)
+		}
+	}
+	turn, cancel := context.WithCancelCause(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		select {
+		case _, ok := <-s.Interrupt:
+			if ok {
+				cancel(interrupted)
+			}
+		case <-turn.Done():
+		}
+	}()
+	result, err := s.run(turn)
+	cancel(nil)
+	<-done
+	if ctx.Err() != nil {
+		return failed(ctx, ctx.Err())
+	}
+	if !errors.Is(context.Cause(turn), interrupted) {
+		return result, err
+	}
+	s.finishInterrupted()
+	return Result{Reason: turnEnd}, s.log.err
+}
+
+func (s *conversation) finishInterrupted() {
+	s.work, s.toolImage = nil, nil
+	// The most recent response and its completed outputs are already durable.
+	items := s.tail[s.recent:]
+	done := make(map[string]bool)
+	for _, item := range items {
+		if item.Kind == "function_call_output" {
+			done[item.CallID] = true
+		}
+	}
+	for _, call := range items {
+		if call.Kind != "function_call" || done[call.CallID] {
+			continue
+		}
+		out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: "error: 사람이 멈춤"}
+		s.appendItem("tool_output", out, nil)
+		s.record(Event{Item: &out})
+	}
+	for _, img := range s.images {
+		s.appendItem("harness", img, nil)
+	}
+	s.images = nil
+	s.log.add("turn_end", interrupted.Error(), nil)
+}
+
+// Delivered returns the last human word and harness notice written to this transcript.
+func Delivered(ctx context.Context, path string) (human int, notice int64, err error) {
+	for line, err := range transcriptLines(ctx, path) {
+		if err != nil {
+			return 0, 0, err
+		}
+		var row struct {
+			Source string
+			Seq    int
+		}
+		if err := json.Unmarshal(line, &row); err != nil {
+			return 0, 0, err
+		}
+		switch row.Source {
+		case "human":
+			human = max(human, row.Seq)
+		case "harness":
+			notice = max(notice, int64(row.Seq))
+		}
+	}
+	return human, notice, nil
+}
+
+// ReadItemAt reads one complete record using its persisted byte offset.
+func ReadItemAt(ctx context.Context, path string, offset int64) (codex.Item, error) {
+	var row entry[codex.Item]
+	if err := ctx.Err(); err != nil {
+		return row.Item, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return row.Item, err
+	}
+	defer f.Close()
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return row.Item, err
+	}
+	line, err := bufio.NewReader(f).ReadBytes('\n')
+	if err != nil {
+		return row.Item, err
+	}
+	err = json.Unmarshal(line, &row)
+	return row.Item, err
+}

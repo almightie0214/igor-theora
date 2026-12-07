@@ -1,0 +1,26 @@
+import type { ReactNode } from 'react'
+import { Icon } from './icons'
+
+const taskTabs = ['progress', 'record', 'log', 'context', 'changes'] as const
+const pieceTabs = ['log', 'changes', 'context'] as const
+const labels = {progress: '진행', record: '기록', log: '로그', context: '맥락', changes: '변경'}
+
+export function PanelTabs({ selected, piece = false, choose, children }: {
+  selected: string; piece?: boolean; choose: (tab: string) => void; children?: ReactNode
+}) {
+  const tabs = piece ? pieceTabs : taskTabs
+  return <div className="ptabs" role="tablist" aria-label={piece ? '조각 보기' : 'Task 패널 보기'}>{tabs.map((tab, i) => {
+    const label = piece && tab === 'log' ? '명령' : labels[tab]
+    return <button key={tab} id={'tab-' + tab} className="ptab" role="tab" aria-selected={selected === tab}
+      aria-controls="panel-body" tabIndex={selected === tab ? 0 : -1} title={label} aria-label={label}
+      onClick={() => { if (selected !== tab) choose(tab) }}
+      onKeyDown={e => {
+        const index = {Home: 0, End: tabs.length - 1, ArrowLeft: (i + tabs.length - 1) % tabs.length, ArrowRight: (i + 1) % tabs.length}[e.key]
+        if (index === undefined) return
+        e.preventDefault()
+        const next = tabs[index]
+        document.getElementById('tab-' + next)?.focus()
+        if (selected !== next) choose(next)
+      }}><Icon name={tab}/><span className="lb">{label}</span></button>
+  })}{children}</div>
+}

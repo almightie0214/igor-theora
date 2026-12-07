@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
-	"github.com/almightie0214/igor-theora/core/lang"
 )
 
 const oauthClientID = "app_EMoamEEZ73f0CkXaXp7hrann"
@@ -27,7 +26,7 @@ const defaultAuthorizeURL = "https://auth.openai.com/oauth/authorize"
 const lockPollInterval = 100 * time.Millisecond
 
 var (
-	ErrNotLoggedIn      = errors.New("not logged in; run theora login")
+	ErrNotLoggedIn      = errors.New("not logged in; run theora login <provider>")
 	ErrAuthFileInvalid  = errors.New("authentication file is invalid")
 	ErrAccountIDMissing = errors.New("account_id_missing")
 )
@@ -50,29 +49,7 @@ type Auth struct {
 	tokenUntil      time.Time
 	path            string
 	mu              sync.Mutex
-	exchanges       uint64 // Reload leaves this unchanged
-}
-
-func (a *Auth) DisplayName(key string) string {
-	if a == nil {
-		return key
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if len(a.ServiceAccount) > 0 {
-		sa, _ := parseServiceAccount(a.ServiceAccount)
-		return sa.ClientEmail
-	}
-	if a.Email != "" {
-		return a.Email
-	}
-	if a.AccountID != "" {
-		return a.AccountID
-	}
-	if a.APIKey != "" && len(a.APIKey) >= 20 {
-		return lang.Text(lang.Current(), "API 키 …") + a.APIKey[len(a.APIKey)-4:]
-	}
-	return key
+	exchanges       uint64
 }
 
 // IsAPIKey reports static credentials: an API key or a service account, without login/refresh.
@@ -257,14 +234,7 @@ func TryLockFile(path string) (release func() error, acquired bool, err error) {
 	return fileio.TryLockFile(path)
 }
 
-// Persists rotated credentials before callers can see them.
-func (a *Auth) Refresh(ctx context.Context, client *Client) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return authRejection(a.refresh(ctx, client), a.values())
-}
-
-// Reload alone does not spend the request's refresh chance.
+// A concurrent token exchange counts toward this request's single refresh.
 func (a *Auth) refreshIfCurrent(ctx context.Context, client *Client, sent authValues) (bool, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -296,7 +266,7 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 		return err
 	}
 	next := &Auth{Provider: a.Provider, UserAgent: a.UserAgent, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, Email: a.Email, path: a.path}
-	endpoint, contentType, body, headers, err := next.refreshRequest(client.opts.TokenURL)
+	endpoint, contentType, body, headers, err := next.refreshRequest()
 	if err != nil {
 		return err
 	}
@@ -312,14 +282,14 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 		token.IDToken = next.IDToken
 	}
 	next.AccessToken, next.RefreshToken, next.IDToken = token.AccessToken, token.RefreshToken, token.IDToken
-	next.ExpiresAt = client.opts.Now().Add(time.Duration(token.ExpiresIn) * time.Second)
+	next.ExpiresAt = time.Now().Add(time.Duration(token.ExpiresIn) * time.Second)
 	// A login that landed during the exchange replaces its result.
 	if adopted, err := a.adoptFileRefresh(sent.revision()); err != nil || adopted {
 		return err
 	}
 	next.UserAgent = a.UserAgent
 	if err := saveAuth(next); err != nil {
-		return &ErrProviderRejected{Body: "cannot persist refreshed authentication; run theora login", Cause: err}
+		return &ErrProviderRejected{Body: "cannot persist refreshed authentication; run theora login <provider>", Cause: err}
 	}
 	return a.adopt(next)
 }
@@ -328,29 +298,26 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 func (a *Auth) adoptFileRefresh(sent string) (bool, error) {
 	current, err := LoadAuth(a.path)
 	if err != nil {
-		return false, &ErrProviderRejected{Body: "cannot read authentication before saving refresh; run theora login", Cause: err}
+		return false, &ErrProviderRejected{Body: "cannot read authentication before saving refresh; run theora login <provider>", Cause: err}
 	}
 	return current.Revision() != sent, a.adopt(current)
 }
 
-func (a *Auth) refreshRequest(endpoint string) (string, string, io.Reader, http.Header, error) {
-	clientID, defaultURL := oauthClientID, defaultTokenURL
+func (a *Auth) refreshRequest() (string, string, io.Reader, http.Header, error) {
+	clientID, endpoint := oauthClientID, defaultTokenURL
 	contentType := "application/json"
 	headers := make(http.Header)
 	switch a.Provider {
 	case "", "codex":
 	case "claude":
-		clientID, defaultURL = "9d1c250a-e61b-44d9-88ed-5944d1962f5e", "https://platform.claude.com/v1/oauth/token"
+		clientID, endpoint = "9d1c250a-e61b-44d9-88ed-5944d1962f5e", "https://platform.claude.com/v1/oauth/token"
 		headers.Set("User-Agent", a.UserAgent)
 	case "xai":
-		clientID, defaultURL = "b1a00492-073a-47ea-816f-4c329264a828", "https://auth.x.ai/oauth2/token"
+		clientID, endpoint = "b1a00492-073a-47ea-816f-4c329264a828", "https://auth.x.ai/oauth2/token"
 		contentType = "application/x-www-form-urlencoded"
 		headers.Set("Accept", "application/json")
 	default:
 		return "", "", nil, nil, &ErrProviderRejected{Body: "unsupported authentication provider"}
-	}
-	if endpoint == "" {
-		endpoint = defaultURL
 	}
 	fields := map[string]string{"grant_type": "refresh_token", "client_id": clientID, "refresh_token": a.RefreshToken}
 	if a.Provider == "xai" {
@@ -364,17 +331,6 @@ func (a *Auth) refreshRequest(endpoint string) (string, string, io.Reader, http.
 	return endpoint, contentType, bytes.NewReader(body), headers, nil
 }
 
-// Adopts a changed login file into this Auth so shared Clients keep the same pointer.
-func (a *Auth) Reload() error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	next, err := LoadAuth(a.path)
-	if err != nil {
-		return err
-	}
-	return a.adopt(next)
-}
-
 func (a *Auth) adopt(next *Auth) error {
 	if (next.Provider != a.Provider && !(a.Provider == "" && next.Provider == "codex")) || next.values().key() != a.values().key() {
 		return ErrAuthFileInvalid
@@ -386,7 +342,7 @@ func (a *Auth) adopt(next *Auth) error {
 	return nil
 }
 
-// Same mutex as refresh and Reload.
+// Same mutex as token refresh.
 func (a *Auth) CurrentUserAgent() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -443,7 +399,7 @@ func exchangeTokens(ctx context.Context, client *http.Client, endpoint, contentT
 	if errors.As(err, &invalid) {
 		status, message = invalid.Status, invalid.Error()
 	}
-	return token, &ErrProviderRejected{Status: status, Body: message + "; run theora login"}
+	return token, &ErrProviderRejected{Status: status, Body: message + "; run theora login <provider>"}
 }
 
 // Records transport facts without retaining an upstream body or choosing an auth policy.
@@ -509,17 +465,6 @@ func saveAuth(auth *Auth) error {
 	}
 	if err := fileio.WriteFile(auth.path, append(data, '\n'), 0600); err != nil {
 		return fmt.Errorf("replace authentication: %w", err)
-	}
-	return nil
-}
-
-func Logout(path string) error {
-	err := os.Remove(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("delete authentication: %w", err)
 	}
 	return nil
 }

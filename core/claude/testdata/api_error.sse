@@ -1,3 +1,0 @@
-event: error
-data: {"error":{"type":"api_error","message":"internal service error: secret-access-token"}}
-

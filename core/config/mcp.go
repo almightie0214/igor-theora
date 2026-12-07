@@ -4,26 +4,29 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 type MCPServer struct {
-	Command []string          `json:"command,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
-	URL     string            `json:"url,omitempty"`
-	Token   string            `json:"token,omitempty"`
-	Tools   []string          `json:"tools,omitempty"`
+	External *bool             `json:"external,omitempty"`
+	Command  []string          `json:"command,omitempty"`
+	Env      map[string]string `json:"env,omitempty"`
+	URL      string            `json:"url,omitempty"`
+	Token    string            `json:"token,omitempty"`
+	Tools    []string          `json:"tools,omitempty"`
 }
 
-func ValidateMCPServer(name string, s MCPServer) error {
-	if !regexp.MustCompile(`^[a-z0-9-]{1,16}$`).MatchString(name) {
-		return errors.New("MCP server name must be 1–16 lowercase letters, digits or hyphens")
-	}
+var serverName = regexp.MustCompile(`^[a-z0-9-]{1,16}$`)
+
+func (s MCPServer) validate() error {
 	if (len(s.Command) > 0) == (s.URL != "") {
 		return errors.New("MCP server requires exactly one command or https URL")
 	}
@@ -40,30 +43,36 @@ func ValidateMCPServer(name string, s MCPServer) error {
 }
 
 // Decode errors may contain credentials, so report fixed messages instead.
-func LoadMCP(path string) (map[string]MCPServer, map[string]string, error) {
+func LoadMCP() (map[string]MCPServer, map[string]string) {
+	dir, err := SecretsDir()
+	if err != nil {
+		return nil, map[string]string{"mcp.json": "cannot locate MCP settings"}
+	}
 	servers, errs := map[string]MCPServer{}, map[string]string{}
-	data, err := fileio.ReadFile(path)
+	data, err := fileio.ReadFile(filepath.Join(dir, "mcp.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return servers, errs, nil
+		return nil, nil
 	}
 	if err != nil {
-		return servers, errs, fmt.Errorf("read mcp.json: %w", err)
+		return nil, map[string]string{"mcp.json": "cannot read mcp.json: " + err.Error()}
 	}
-	var file struct {
+	var file *struct {
 		Servers map[string]json.RawMessage `json:"servers"`
 	}
-	if json.Unmarshal(data, &file) != nil || strings.TrimSpace(string(data)) == "null" {
-		return servers, errs, errors.New("invalid mcp.json JSON object")
+	if json.Unmarshal(data, &file) != nil || file == nil {
+		return nil, map[string]string{"mcp.json": "invalid mcp.json JSON object"}
 	}
-	for name, raw := range file.Servers {
+	for i, name := range slices.Sorted(maps.Keys(file.Servers)) {
 		var s MCPServer
-		if json.Unmarshal(raw, &s) != nil {
+		if !serverName.MatchString(name) {
+			errs[fmt.Sprintf("invalid server %d", i+1)] = "MCP server name must be 1–16 lowercase letters, digits or hyphens"
+		} else if json.Unmarshal(file.Servers[name], &s) != nil {
 			errs[name] = "invalid MCP server fields"
-		} else if err := ValidateMCPServer(name, s); err != nil {
+		} else if err := s.validate(); err != nil {
 			errs[name] = err.Error()
 		} else {
 			servers[name] = s
 		}
 	}
-	return servers, errs, nil
+	return servers, errs
 }

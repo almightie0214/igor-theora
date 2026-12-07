@@ -19,6 +19,9 @@ type geminiContent struct {
 }
 
 func geminiBody(req Request) ([]byte, error) {
+	if err := req.CheckBuiltin("vertex"); err != nil {
+		return nil, err
+	}
 	contents, err := geminiContents(req.Items)
 	if err != nil {
 		return nil, err
@@ -36,14 +39,8 @@ func geminiBody(req Request) ([]byte, error) {
 		body["toolConfig"] = map[string]any{"functionCallingConfig": map[string]string{"mode": "AUTO"}}
 	}
 	config := map[string]any{}
-	if req.MaxOutputTokens > 0 {
-		config["maxOutputTokens"] = req.MaxOutputTokens
-	}
 	if req.Effort != "" {
 		config["thinkingConfig"] = map[string]any{"thinkingLevel": strings.ToUpper(req.Effort), "includeThoughts": true}
-	}
-	if len(req.OutputSchema) > 0 {
-		config["responseMimeType"], config["responseJsonSchema"] = "application/json", req.OutputSchema
 	}
 	if len(config) > 0 {
 		body["generationConfig"] = config

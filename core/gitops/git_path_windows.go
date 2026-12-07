@@ -1,6 +1,16 @@
 package gitops
 
-import "golang.org/x/sys/windows/registry"
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/lang"
+	"golang.org/x/sys/windows/registry"
+)
 
 func installedGitPaths() []string {
 	var paths []string
@@ -26,4 +36,119 @@ func installedGitPaths() []string {
 		}
 	}
 	return paths
+}
+
+func executablePath(name string) (string, error) {
+	path, err := exec.LookPath(name)
+	if errors.Is(err, exec.ErrNotFound) {
+		if refreshErr := refreshPath(installedGitPaths()); refreshErr != nil {
+			return "", errors.Join(err, refreshErr)
+		}
+		path, err = exec.LookPath(name)
+	}
+	if err != nil {
+		guide := "Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단."
+		if name == "gh" {
+			guide = "GitHub CLI(gh)를 설치하고 로그인하세요.\n\nwinget install --id GitHub.cli -e --source winget\n\ngh auth login"
+		}
+		return "", fmt.Errorf("%s\nfind %s executable: %w", lang.Text(lang.Current(), guide), name, err)
+	}
+	if name == "git" {
+		path = directGitPath(path)
+	}
+	return path, nil
+}
+
+func refreshPath(values []string) error {
+	current := os.Getenv("PATH")
+	dirs := filepath.SplitList(current)
+	for _, value := range values {
+		for _, dir := range filepath.SplitList(value) {
+			if dir == "" || pathListed(dirs, dir) {
+				continue
+			}
+			dirs = append(dirs, dir)
+			if current != "" {
+				current += string(os.PathListSeparator)
+			}
+			current += dir
+		}
+	}
+	if current == os.Getenv("PATH") {
+		return nil
+	}
+	return os.Setenv("PATH", current)
+}
+
+func pathListed(dirs []string, dir string) bool {
+	for _, existing := range dirs {
+		if strings.EqualFold(filepath.Clean(existing), filepath.Clean(dir)) {
+			return true
+		}
+	}
+	return false
+}
+
+func directGitPath(path string) string {
+	if !strings.EqualFold(filepath.Base(path), "git.exe") || !strings.EqualFold(filepath.Base(filepath.Dir(path)), "cmd") {
+		return path
+	}
+	direct := filepath.Join(filepath.Dir(filepath.Dir(path)), "mingw64", "bin", "git.exe")
+	if info, err := os.Stat(direct); err == nil && !info.IsDir() {
+		return direct
+	}
+	return path
+}
+
+func physicalPath(path string) (string, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	for range 40 {
+		// A link part is replaced before EvalSymlinks runs: on Windows a junction
+		// below the resolved directory makes EvalSymlinks fail outright.
+		next, changed, err := replaceLinkPart(path)
+		if err != nil {
+			return "", err
+		}
+		if !changed {
+			next, err = filepath.EvalSymlinks(path)
+			if err != nil {
+				return "", err
+			}
+			changed = next != path
+		}
+		path = next
+		if !changed {
+			return path, nil
+		}
+	}
+	return "", errors.New("too many directory links in project path")
+}
+
+func replaceLinkPart(path string) (string, bool, error) {
+	for part := path; ; part = filepath.Dir(part) {
+		info, err := os.Lstat(part)
+		if err != nil {
+			return "", false, err
+		}
+		if info.Mode()&os.ModeIrregular != 0 {
+			target, err := os.Readlink(part)
+			if err != nil {
+				return "", false, err
+			}
+			rest, err := filepath.Rel(part, path)
+			if err != nil {
+				return "", false, err
+			}
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(part), target)
+			}
+			return filepath.Join(target, rest), true, nil
+		}
+		if filepath.Dir(part) == part {
+			return path, false, nil
+		}
+	}
 }

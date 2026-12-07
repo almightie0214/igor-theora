@@ -1,5 +1,0 @@
-.detail-execution { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; }
-.detail-execution:not(:has(> :not([hidden]))) { display: none; }
-.detail-execution .control-button[hidden] { display: none; }
-.detail-execution small { color: var(--text-sub); overflow-wrap: anywhere; }
-.detail-execution .detail-execution-error { color: var(--danger-text); }

@@ -1,0 +1,250 @@
+package provider
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+)
+
+var ErrAllBlocked = errors.New("all provider accounts blocked")
+
+type accounts struct {
+	states   StateStore
+	catalogs sync.Map // provider to *catalog
+	progress io.Writer
+	dir      string
+	http     *http.Client
+	mu       sync.Mutex
+	files    map[string]*account
+}
+
+type account struct {
+	pool          *accounts
+	provider, key string
+	state         State
+	mu            sync.Mutex
+	stamp         time.Time
+	client        *codex.Client
+	auth          *codex.Auth
+	quota         codex.Quota
+	queried       time.Time
+}
+
+func (pool *accounts) get(provider, key string) *account {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	if pool.files[key] == nil {
+		a := &account{pool: pool, provider: provider, key: key}
+		if q, s, ok := pool.states.Load(provider, key); ok {
+			a.quota, a.state = q, s
+		}
+		pool.files[key] = a
+	}
+	return pool.files[key]
+}
+
+func (a *account) available(t config.Target, file accountFile, transport *http.Client) (*codex.Client, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	info, err := os.Stat(file.path)
+	if err != nil {
+		return nil, err
+	}
+	if a.client == nil || !info.ModTime().Equal(a.stamp) {
+		auth, err := file.auth(t.Provider)
+		if err != nil {
+			return nil, err
+		}
+		a.auth, a.stamp = auth, info.ModTime()
+		a.client = codex.NewClient(auth, providerPresets[t.Provider](auth), transport)
+	}
+	if s := a.state; s.RejectedRevision != "" && s.RejectedRevision == a.auth.Revision() {
+		return nil, &codex.ErrProviderRejected{Status: s.RejectedStatus, Body: s.Rejected, AuthRevision: s.RejectedRevision}
+	}
+	if a.windowFull(t.Model) {
+		return nil, &codex.ErrQuotaReached{Body: file.key}
+	}
+	return a.client, nil
+}
+
+// Provider window labels may limit only one model family (e.g. Claude Opus).
+func (a *account) windowFull(model string) bool {
+	for _, w := range a.quota.Windows {
+		if w.UsedPercent < 100 || !w.ResetsAt.After(time.Now()) {
+			continue
+		}
+		_, family, scoped := strings.Cut(w.Label, " · ")
+		if !scoped {
+			return true
+		}
+		for part := range strings.SplitSeq(strings.ToLower(family), "/") {
+			if strings.Contains(strings.ToLower(model), part) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *account) outcome(model string, resp codex.Response, err error) (skip, query bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if resp.Quota != nil {
+		codex.MergeQuota(&a.quota, *resp.Quota)
+	}
+	blocked, query := a.recordBlock(model, resp, err)
+	if blocked || resp.Quota != nil {
+		a.save()
+	}
+	_, request := errors.AsType[*codex.ErrRequestRejected](err)
+	_, exhausted := errors.AsType[*codex.ErrCreditExhausted](err)
+	_, unsupported := errors.AsType[*codex.ErrModelUnsupported](err)
+	return blocked || request || exhausted || unsupported, query
+}
+
+func (a *account) recordBlock(model string, resp codex.Response, err error) (blocked, query bool) {
+	if rejected, ok := errors.AsType[*codex.ErrProviderRejected](err); ok {
+		a.state.Rejected, a.state.RejectedStatus = rejected.Body, rejected.Status
+		a.state.RejectedRevision = cmp.Or(rejected.AuthRevision, resp.AuthRevision)
+		return true, false
+	}
+	if reached, ok := errors.AsType[*codex.ErrQuotaReached](err); ok {
+		codex.MergeQuota(&a.quota, reached.Quota)
+		if !a.windowFull(model) && time.Since(a.queried) >= time.Minute {
+			a.queried = time.Now()
+			return true, true
+		}
+		return true, false
+	}
+	return false, false
+}
+
+func (a *account) recheck(ctx context.Context, client *codex.Client) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if q, err := client.Quota(ctx); err == nil {
+		a.mu.Lock()
+		codex.MergeQuota(&a.quota, q)
+		a.save()
+		a.mu.Unlock()
+	}
+}
+
+func (r *Role) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+	if err := req.CheckBuiltin(r.targets[0].Provider); err != nil {
+		return codex.Response{}, err
+	}
+	order, err := readOrder(r.accounts.dir)
+	if err != nil {
+		return codex.Response{}, err
+	}
+	var tried []codex.Tried
+	var last error
+	var attempted bool
+	skipped := map[string]bool{}
+	list, err := r.candidates(order, req)
+	if err != nil {
+		return codex.Response{}, err
+	}
+	for _, candidate := range list {
+		t, f := candidate.target, candidate.file
+		req.Model, req.Effort, req.ServiceTier = t.Model, t.Effort, t.ServiceTier
+		if err := ctx.Err(); err != nil {
+			return codex.Response{Tried: tried}, err
+		}
+		if skipped[f.key] {
+			continue
+		}
+		res, err, advance := r.attempt(ctx, req, t, f, skipped, attempted)
+		attempted = attempted || res.Account != ""
+		if !advance {
+			res.Tried = tried
+			return res, err
+		}
+		if res.Status == "failed" {
+			tried = append(tried, codex.Tried{Provider: t.Provider, Model: t.Model, Account: f.key, Usage: res.Usage, ErrorCode: res.ErrorCode})
+		}
+		last = err
+	}
+	if ctx.Err() != nil {
+		last = ctx.Err()
+	} else if last == nil {
+		last = fmt.Errorf("%w: configured targets have no accounts", codex.ErrNotLoggedIn)
+	} else if !errors.Is(last, codex.ErrNotLoggedIn) {
+		last = fmt.Errorf("%w: %w", ErrAllBlocked, last)
+	}
+	return codex.Response{Tried: tried}, last
+}
+
+func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, f accountFile, skipped map[string]bool, restart bool) (codex.Response, error, bool) {
+	a := r.accounts.get(t.Provider, f.key)
+	client, err := a.available(t, f, r.accounts.http)
+	if err != nil {
+		return codex.Response{}, err, true
+	}
+	if err := req.CheckBuiltin(t.Provider); err != nil {
+		return codex.Response{}, err, false
+	}
+	_, info, err := r.modelInfo(ctx, t.Provider, t.Model, false)
+	if err != nil {
+		return codex.Response{}, err, false
+	}
+	// Only this target is unusable; the role may continue with its next target.
+	if err := checkModel(t, r.name, info); err != nil {
+		return codex.Response{}, err, true
+	}
+	// A catalog refresh can discover that this account's credentials were rejected.
+	client, err = a.available(t, f, r.accounts.http)
+	if err != nil {
+		return codex.Response{}, err, true
+	}
+	req.Items = reasoningFor(req.Items, f.key)
+	if restart && req.Stream != nil {
+		req.Stream(codex.StreamEvent{Restart: true})
+	}
+	res, err := client.Complete(ctx, req)
+	res.Provider, res.Model, res.Account = t.Provider, t.Model, f.key
+	res.Effort, res.ServiceTier = t.Effort, t.ServiceTier
+	if ctx.Err() != nil {
+		return res, ctx.Err(), false
+	}
+	for i := range res.Items {
+		if res.Items[i].Kind == "reasoning" {
+			res.Items[i].ReasoningAccount = f.key
+		}
+	}
+	if res.Status == "failed" && err == nil {
+		err = codex.FailedResponseError(res)
+	}
+	advance, query := a.outcome(t.Model, res, err)
+	if query {
+		a.recheck(ctx, client)
+	}
+	if _, ok := errors.AsType[*codex.ErrQuotaReached](err); ok {
+		a.mu.Lock()
+		skipped[f.key] = !a.windowFull(t.Model)
+		a.mu.Unlock()
+	}
+	return res, err, advance
+}
+
+// Provider-specific encrypted reasoning and signatures belong to the issuing account.
+// Keep the conversation and tool results when retrying with another account.
+func reasoningFor(items []codex.Item, account string) []codex.Item {
+	foreign := func(item codex.Item) bool { return item.Kind == "reasoning" && item.ReasoningAccount != account }
+	if !slices.ContainsFunc(items, foreign) {
+		return items
+	}
+	return slices.DeleteFunc(slices.Clone(items), foreign)
+}

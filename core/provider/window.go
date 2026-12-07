@@ -1,0 +1,103 @@
+package provider
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"sync"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+)
+
+type catalog struct {
+	mu     sync.Mutex
+	models map[string]codex.Model
+}
+
+func (r *Role) Window(ctx context.Context, provider, model string) (int, error) {
+	_, info, err := r.modelInfo(ctx, provider, model, false)
+	return info.Window, err
+}
+
+func (r *Role) RefreshWindow(ctx context.Context, provider, model string) (int, int, error) {
+	old, info, err := r.modelInfo(ctx, provider, model, true)
+	return old, info.Window, err
+}
+
+func (r *Role) modelInfo(ctx context.Context, provider, model string, refresh bool) (int, codex.Model, error) {
+	if providerPresets[provider] == nil {
+		return 0, codex.Model{}, fmt.Errorf("unknown provider %q", provider)
+	}
+	value, _ := r.accounts.catalogs.LoadOrStore(provider, &catalog{})
+	c := value.(*catalog)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return 0, codex.Model{}, err
+	}
+	if c.models[model].Window == 0 {
+		saved, err := r.accounts.states.LoadModels(ctx, provider)
+		if err != nil {
+			return 0, codex.Model{}, err
+		}
+		c.models = saved
+		if c.models == nil {
+			c.models = make(map[string]codex.Model)
+		}
+	}
+	old := c.models[model].Window
+	if old > 0 && !refresh {
+		return old, c.models[model], nil
+	}
+	fresh, err := r.accounts.fetchModels(ctx, config.Target{Provider: provider, Model: model})
+	if fresh[model].Window <= 0 {
+		return old, codex.Model{}, errors.Join(fmt.Errorf("no context window for %s/%s", provider, model), err)
+	}
+	// Keep previously known metadata until that particular model is refreshed.
+	maps.DeleteFunc(fresh, func(name string, _ codex.Model) bool {
+		return name != model && (refresh || c.models[name].Window > 0)
+	})
+	if err := r.accounts.states.SaveModels(ctx, provider, fresh, time.Now()); err != nil {
+		return old, codex.Model{}, err
+	}
+	maps.Copy(c.models, fresh)
+	return old, fresh[model], nil
+}
+
+func (pool *accounts) fetchModels(ctx context.Context, t config.Target) (map[string]codex.Model, error) {
+	order, err := readOrder(pool.dir)
+	if err != nil {
+		return nil, err
+	}
+	files, _, err := accountFiles(pool.dir, t.Provider, order)
+	if err != nil {
+		return nil, err
+	}
+	models := make(map[string]codex.Model)
+	var last error
+	for _, f := range files {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		a := pool.get(t.Provider, f.key)
+		client, err := a.available(t, f, pool.http)
+		if err == nil {
+			var listed map[string]codex.Model
+			listed, err = client.Models(ctx, t.Model)
+			maps.Copy(models, listed)
+			if models[t.Model].Window > 0 {
+				return models, nil
+			}
+			if _, query := a.outcome(t.Model, codex.Response{}, err); query {
+				a.recheck(ctx, client)
+			}
+		}
+		if err != nil {
+			last = err
+		}
+	}
+	return models, last
+}

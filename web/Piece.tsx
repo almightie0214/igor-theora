@@ -1,0 +1,33 @@
+import { useEffect, useRef } from 'react'
+import { type Detail, type Piece, type Session } from './detail'
+import { PanelTabs } from './PanelTabs'
+import { pieceLabels } from './progress'
+import { Commands } from './Commands'
+import { Context, SessionPicker, Usage } from './Context'
+import { Changes } from './Changes'
+import { Icon } from './icons'
+
+export function PieceView({ detail, piece, selected, sessions, current, back, choose, chooseSession, version }: {
+  detail: Detail; piece?: Piece; selected: string; sessions: Session[]; current?: Session
+  back: () => void; choose: (tab: string) => void; chooseSession: (id: number) => void; version: number
+}) {
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => { button.current?.focus() }, [])
+  const label = piece ? '회차 ' + piece.round : '진행'
+  const status = piece?.status || ''
+  const tone = {running: 'run', done: 'ok', asking: 'warn', error: 'err', blocked: 'err'}[status] || 'neu'
+  return <div className="piece-cover"><div className="phead">
+    <button ref={button} className="piece-back" title={label + '으로 돌아가기'} aria-label={label + '으로 돌아가기'} onClick={back}><Icon name="back"/>{label}</button>
+    {piece && <><span className="mono">{piece.id}</span><strong className="piece-title" title={piece.description}>{piece.description}</strong>
+    <span className={'pill ' + tone}><i className={'dot' + (status === 'running' ? ' pulse' : '')}/>{pieceLabels[status] || status}</span></>}</div>
+    {piece ? <><Usage s={current}/>
+      {(piece.report?.summary || piece.report?.detail) && <div className="piece-report interp">{[piece.report.summary, piece.report.detail].filter(Boolean).join('\n')}</div>}
+      <PanelTabs selected={selected} piece choose={choose}><div className="meta">
+        {piece.start_snapshot && <span className="mono" title={piece.start_snapshot}>{piece.start_snapshot.slice(0, 7)} → <span title={piece.end_snapshot || ''}>{piece.end_snapshot?.slice(0, 7)}</span></span>}</div></PanelTabs>
+      <div className="pbody" key={selected} id="panel-body" role="tabpanel" aria-labelledby={'tab-' + selected}>
+        {selected === 'log' && <Commands task={detail.summary.id} sessions={sessions} version={version} round={piece.round} piece/>}
+        {selected === 'changes' && <Changes task={detail.summary.id} piece={piece.id} version={[piece.start_snapshot,piece.end_snapshot].join(':')}/>}
+        {selected === 'context' && <>{sessions.length > 1 && <SessionPicker sessions={sessions} selected={current} choose={chooseSession}/>}
+          {current ? <Context key={current.id} task={detail.summary.id} s={current} version={version}/> : <div className="dim">구현자 세션 없음</div>}</>}
+      </div></> : <div className="pbody">없는 조각</div>}</div>
+}

@@ -1,0 +1,47 @@
+import type { ButtonHTMLAttributes } from 'react'
+import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton'
+
+const shapes = {
+  send: <path d="M8 13V3M4 7l4-4 4 4"/>,
+  newc: <><path d="M13.5 8.5V12a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5h3.5"/><path d="M11.5 2.5l2 2L8 10H6V8z"/></>,
+  arrow: <path d="M3 8h10M9 4l4 4-4 4"/>,
+  undo: <><path d="M5.5 4L2.5 7l3 3"/><path d="M2.5 7h7a4 4 0 0 1 0 8H7"/></>,
+  clip: <path d="M6 9.5l4.5-4.5a1.5 1.5 0 0 1 2 2l-6 6a3 3 0 0 1-4-4l7-7"/>,
+  stop: <><rect x="4" y="4" width="8" height="8" rx="1.5"/></>,
+  chev: <><path d="M6 4l4 4-4 4"/></>,
+  down: <><path d="M4 6l4 4 4-4"/></>,
+  up: <path d="M4 10l4-4 4 4"/>,
+  refresh: <><path d="M13 4v4H9"/><path d="M12.8 7a5 5 0 1 0-1 4.2"/></>,
+  logout: <><path d="M8 2.5H3v11h5M6.5 8h7M10.5 5l3 3-3 3"/></>,
+  copy: <><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></>,
+  panel: <><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M10 3v10"/></>,
+  side: <><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></>,
+  close: <><path d="M4 4l8 8M12 4l-8 8"/></>,
+  search: <><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></>,
+  lock: <><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></>,
+  trash: <><path d="M2 4.5h12M6 4.5V3h4v1.5M4 4.5l.6 9h6.8l.6-9M7 7v4M9 7v4"/></>,
+  gear: <><path d="M2.5 4.5h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.75" fill="currentColor"/><circle cx="10.5" cy="11.5" r="1.75" fill="currentColor"/></>,
+  inbox: <><path d="M2.5 9.5l1.6-5.2a1.5 1.5 0 0 1 1.4-1.1h5a1.5 1.5 0 0 1 1.4 1.1l1.6 5.2V12a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12z"/><path d="M2.5 9.5h3l1 1.5h3l1-1.5h3"/></>,
+  back: <path d="M13 8H3M7 4L3 8l4 4"/>,
+  log: <><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M5 6.5l2 1.5-2 1.5M8.5 10h3"/></>,
+  context: <><path d="M8 2.5l5.5 2.75L8 8 2.5 5.25z"/><path d="M2.5 8L8 10.75 13.5 8"/><path d="M2.5 10.75L8 13.5l5.5-2.75"/></>,
+  changes: <path d="M5 2.5v6M2 5.5h6M9 11.5h5"/>,
+  progress: <><path d="M2 8h2.5L6 4l3 8 1.5-4H14"/></>,
+  check: <path d="M3.5 8.5l3 3 6-7"/>,
+  record: <><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></>,
+}
+
+export function Icon({name, className = ''}: {name: keyof typeof shapes; className?: string}) {
+  return <svg className={'i ' + className} viewBox="0 0 16 16" aria-hidden="true">{shapes[name]}</svg>
+}
+
+type IconProps = Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'aria-expanded' | 'aria-pressed' | 'className' | 'aria-controls'> & {
+  disabled?: boolean
+  name: keyof typeof shapes
+  label: string
+}
+
+export function IconButton({name, label, disabled, className = '', ...props}: IconProps) {
+  return <AstryxIconButton {...props} isDisabled={disabled} {...{title: label}} className={'ib ' + className} label={label}
+    size="sm" variant="ghost" icon={<Icon name={name}/>} />
+}

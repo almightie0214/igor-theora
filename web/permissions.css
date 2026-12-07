@@ -1,0 +1,42 @@
+.login-required { display:grid; min-height:100dvh; place-items:center; padding:16px }
+.rules-page { padding:16px 16px 32px }
+.rules-page h2 { font-size:15px; font-weight:600; margin:24px 0 8px }
+.mode-choice { display:flex; align-items:center; gap:12px; font-weight:600 }
+.rules-page :is(input,select) { min-width:0; height:32px; padding:0 8px; border:1px solid var(--line-strong); border-radius:6px; background:var(--raised); color:var(--ink); font:13px var(--sans) }
+.rules-table { width:100%; border-collapse:collapse; text-align:left; font-size:13px }
+.rules-table :is(td,th) { padding:0 8px; text-align:left }
+.rules-table th { font-weight:500 }
+.rules-table .c-action { width:76px }
+.rules-table .c-effect { width:72px }
+.rules-table .c-scope { width:17% }
+.rules-table .c-end { width:46px }
+.rules-table td { height:30px; border-bottom:1px solid var(--line) }
+.rule-row td:not(.rule-target) { white-space:nowrap }
+.rule-row td:last-child { width:36px; text-align:right }
+.rule-target { overflow-wrap:anywhere }
+.rule-target code { font:12px var(--mono) }
+.rule-mark { display:inline-flex; align-items:center; gap:5px }
+.group-heading th { height:30px; background:var(--recess); color:var(--soft) }
+.rules-page fieldset { margin:0; padding:0; border:0; display:grid; grid-template-columns:auto minmax(96px,1fr) auto minmax(100px,auto) auto; gap:8px; align-items:start }
+.rules-page fieldset label { min-width:0; display:grid; gap:4px; color:var(--soft); font-size:12px }
+.rules-page small { font-size:12px; color:var(--muted) }
+.rules-page fieldset .btn { height:32px; justify-content:center }
+.rules-page [role=alert] { margin-top:10px }
+@media (max-width:759.98px) {
+  .rules-table, .rules-table tbody { display:block }
+  .rules-table .group-heading { display:block; margin:8px 0 4px }
+  .rules-table .group-heading th { width:100%; display:block; height:auto; padding:4px 8px }
+  .rules-table .rule-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; align-items:center; gap:2px 8px; padding:6px 8px; margin:4px 0; background:var(--raised); border:1px solid var(--line); border-radius:8px }
+  .rules-table td { border:0; width:auto; height:auto; padding:0 }
+  .rule-target { grid-column:2 / 4; min-width:0 }
+  /* Start long paths at their filename. Swipe to inspect the whole target. */
+  .rule-target code { display:block; overflow-x:auto; direction:rtl; text-align:left; white-space:nowrap; scrollbar-width:thin }
+  .rule-row td:nth-child(3) { grid-row:2; grid-column:1 }
+  .rule-row td:nth-child(4) { grid-row:2; grid-column:2; overflow:hidden; text-overflow:ellipsis }
+  .rule-row td:last-child { grid-row:1 / 3; grid-column:4; width:auto }
+  .rules-page fieldset { grid-template-columns:1fr 1fr }
+  .rules-page fieldset .btn { margin:0; grid-column:1 / -1 }
+}
+@media (pointer:coarse), (max-width:759.98px) {
+  .rules-page :is(input,select), .rules-page fieldset .btn { min-height:44px }
+}

@@ -1,0 +1,88 @@
+export interface Task {
+  origin_conversation?: string
+  id: string
+  title: string
+  repo: string
+  base: string
+  status: string
+  display_status: string
+  end_reason: string
+  round: number
+  intervention_stage: string | null
+  tokens: number
+  unread: number
+  started_at: string | null
+  ended_at: string | null
+  last_event_at: string | null
+  stop_reason: string | null
+}
+
+export interface Decision {
+  origin_conversation?: string
+  task_title?: string
+  id: number
+  task: string
+  round: number | null
+  kind: 'decision' | 'intervention' | 'landing' | 'stop'
+  actor: string
+  situation: string
+  choice: string
+  reason: string
+  summary: string
+  recorded_at: string
+  read: boolean
+}
+
+export interface Project { repo: string; name: string }
+export interface Account {
+  provider: string
+  account: string
+  logged_in: boolean
+  email?: string
+  kind?: string
+  plan?: string
+  credits?: string
+  credit_state?: string
+  state?: { rejected_status?: number }
+  windows?: { label: string; remaining_percent: number | null; resets_at: string | null; severity?: string }[]
+}
+
+export const loginMessage = '콘솔 토큰이 없습니다 · theora console이 출력한 주소로 다시 여세요'
+let loginRequired = false
+export const needsLogin = () => loginRequired
+export function onLoginRequired(listener: () => void) {
+  window.addEventListener('theora-login-required', listener)
+  return () => window.removeEventListener('theora-login-required', listener)
+}
+
+export async function request<T>(path: string, body?: unknown, signal?: AbortSignal, method = body === undefined ? 'GET' : 'POST'): Promise<T> {
+  if (loginRequired) throw new Error(loginMessage)
+  const response = await fetch(path, {
+    cache: 'no-store', signal, method,
+    ...(body === undefined ? {} : {
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }),
+  })
+  if (response.status === 401) {
+    loginRequired = true
+    window.dispatchEvent(new Event('theora-login-required'))
+    throw new Error(loginMessage)
+  }
+  if (!response.ok) {
+    const error = await response.text()
+    let reason = error
+    try { reason = JSON.parse(error).error || error } catch { /* Plain HTTP error. */ }
+    throw new Error(reason || String(response.status))
+  }
+  return response.json()
+}
+
+const endReasons: Record<string, string> = {canceled: '요청으로 멈춤', error: '오류로 멈춤', passed: '착륙'}
+export const endReason = (code: string) => endReasons[code] || code
+export const isRunning = (task: Task) => ['running', 'landing'].includes(task.display_status)
+export const isStopped = (task: Task) => task.display_status === '끊김' ||
+  (task.display_status === 'stopped' && task.end_reason !== 'passed')
+export const conversationPath = (id: string) => '/c/' + encodeURIComponent(id)
+export const conversationEndpoint = (id: string) => '/api/conversations/' + encodeURIComponent(id)
+export const taskPath = (id: string, conversation?: string) => (conversation ? conversationPath(conversation) : '') + '/task/' + encodeURIComponent(id)
+export const taskEndpoint = (id: string) => '/api/tasks/' + encodeURIComponent(id)

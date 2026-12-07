@@ -43,7 +43,7 @@ func Frames(r io.Reader, fn func(event, data string) (terminal bool, err error))
 	return fmt.Errorf("stream ended without a terminal event: %w", ErrStreamBroken)
 }
 
-func applyEvent(result *Response, name, data string) (bool, error) {
+func applyEvent(result *Response, name, data string, stream Stream) (bool, error) {
 	var reported struct {
 		Response struct {
 			Model string `json:"model"`
@@ -54,6 +54,12 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 	}
 	name = eventName(name, data)
 	switch name {
+	case "response.output_text.delta":
+		var part struct{ Delta string }
+		if stream != nil && json.Unmarshal([]byte(data), &part) == nil {
+			stream.Text(part.Delta)
+		}
+		return false, nil
 	case "response.created", "response.queued", "response.in_progress", "response.output_item.done", "response.completed", "response.failed", "response.incomplete":
 	default:
 		return false, nil
@@ -66,7 +72,8 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 				Input   *int `json:"input_tokens"`
 				Output  *int `json:"output_tokens"`
 				Details struct {
-					Cached *int `json:"cached_tokens"`
+					Written *int `json:"cache_write_tokens"`
+					Cached  *int `json:"cached_tokens"`
 				} `json:"input_tokens_details"`
 			} `json:"usage"`
 		} `json:"response"`
@@ -75,6 +82,10 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 		return false, fmt.Errorf("invalid stream event JSON: %w", ErrProviderUnavailable)
 	}
 	usage := event.Response.Usage
+	if usage.Details.Written != nil {
+		result.Usage.CacheWrite = *usage.Details.Written
+		result.Usage.Known.CacheWrite = true
+	}
 	result.Usage.observe(usage.Input, usage.Output, usage.Details.Cached)
 	if name == "response.created" || name == "response.queued" || name == "response.in_progress" {
 		return false, nil
@@ -91,4 +102,20 @@ func applyEvent(result *Response, name, data string) (bool, error) {
 	result.Error = event.Response.Error.Message
 	result.ErrorCode = event.Response.Error.Code
 	return true, nil
+}
+
+func decodeResponses(r io.Reader, stream Stream) (Response, error) {
+	var result Response
+	err := Frames(r, func(name, data string) (bool, error) { return applyEvent(&result, name, data, stream) })
+	return result, err
+}
+
+func eventName(name, data string) string {
+	if name == "" {
+		var envelope struct{ Type string }
+		if json.Unmarshal([]byte(data), &envelope) == nil {
+			return envelope.Type
+		}
+	}
+	return name
 }

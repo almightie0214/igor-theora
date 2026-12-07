@@ -1,28 +1,38 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
-import type { Plugin } from 'vite';
-import { fixturePort, fixtureProxy, loopback } from './fixture-proxy.ts';
+import { writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
 
-const port = Number(process.env.THEORA_FIXTURE_PORT ?? fixturePort);
-if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid fixture port');
-
-const outDir = resolve(import.meta.dirname, '../cmd/theora/console/dist');
-
-function keepEmbeddedDir(): Plugin {
-  return {
-    name: 'theora-keep-dist',
-    closeBundle() {
-      mkdirSync(outDir, { recursive: true });
-      writeFileSync(resolve(outDir, '.keep'), '');
-    },
-  };
-}
+const dist = new URL('../cmd/theora/console/dist/', import.meta.url)
+const target = 'http://127.0.0.1:7317'
 
 export default defineConfig({
-  plugins: [react(), fixtureProxy(port), keepEmbeddedDir()],
-  cacheDir: './test-results/vite',
-  build: { outDir, emptyOutDir: true, cssCodeSplit: false },
-  server: { host: loopback, strictPort: true, cors: false },
-});
+  plugins: [react(), {
+    name: 'keep-embed-directory',
+    apply: 'build',
+    closeBundle() { writeFileSync(new URL('.keep', dist), '') },
+  }],
+  cacheDir: '.vite',
+  build: { outDir: fileURLToPath(dist), emptyOutDir: true },
+  server: {
+    host: '127.0.0.1',
+    proxy: {
+      '/api/': {
+        target, changeOrigin: true,
+        configure(proxy) {
+          proxy.on('proxyReq', (outgoing, incoming) => {
+            if (['POST','PUT','DELETE'].includes(incoming.method || '') && incoming.headers.origin === 'http://' + incoming.headers.host) {
+              outgoing.setHeader('Origin', target)
+            }
+          })
+          proxy.on('proxyRes', (upstream, _request, downstream) => {
+            if (upstream.headers['content-type'] === 'text/event-stream') {
+              downstream.writeHead(200, { ...upstream.headers, 'x-accel-buffering': 'no' })
+              downstream.flushHeaders()
+            }
+          })
+        },
+      },
+    },
+  },
+})
