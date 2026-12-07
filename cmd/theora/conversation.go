@@ -44,6 +44,9 @@ func (a *consoleAPI) openConversations(ctx context.Context, exe string, client *
 	if roles.Reader != nil {
 		opts.Reader = roles.Reader
 	}
+	if roles.Reviewer != nil {
+		opts.Judge = roles.Reviewer
+	}
 	a.conversations = conversation.New(ctx, opts)
 }
 func (a *consoleAPI) startDetached(exe, id string) error {

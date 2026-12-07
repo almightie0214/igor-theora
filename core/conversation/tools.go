@@ -78,7 +78,7 @@ func (l *live) tools() []session.HarnessTool {
 	for _, k := range []string{"out_of_scope", "constraints", "deny_read", "exclude"} {
 		props[k] = array(str)
 	}
-	ts := []session.HarnessTool{harness("task_add", "확인한 명세와 사람 원문으로 Task를 등록하고 실행한다.", props, []string{"outcome", "base", "criteria"}, l.addTask)}
+	ts := []session.HarnessTool{harness("task_add", "확인한 명세와 사람 원문으로 Task를 등록하고 실행한다.", props, []string{"outcome", "base", "criteria", "out_of_scope"}, l.addTask)}
 	todo := object(map[string]any{"body": str, "status": map[string]any{"type": "string", "enum": []string{"todo", "doing", "done"}}, "source_seq": map[string]string{"type": "integer"}}, "body", "status")
 	for _, t := range []struct {
 		name, description string
@@ -116,10 +116,11 @@ func (l *live) searchFiles(ctx context.Context, a toolArgs) (string, error) {
 		return out == "", err
 	})
 }
-func (l *live) addTask(_ context.Context, raw json.RawMessage) (string, error) {
-	a, err := parseTask(l.c.Repo, raw)
-	if err != nil {
-		return "", err
+func (l *live) addTask(_ context.Context, _ json.RawMessage) (string, error) {
+	a := l.approvedTask
+	l.approvedTask = nil
+	if a == nil {
+		return "", errors.New("승인된 Task가 없음")
 	}
 	id, err := l.Store.AddConversationTask(l.c.ID, a.Repo, a.Base, a.Task, a.Words)
 	if err != nil {
