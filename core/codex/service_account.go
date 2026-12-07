@@ -68,7 +68,7 @@ func (a *Auth) KeyIdentity() string {
 		sa, _ := parseServiceAccount(a.ServiceAccount)
 		return sa.ClientEmail + "\x00" + sa.PrivateKeyID
 	}
-	return a.APIKey + "\x00" + a.WorkspaceID
+	return a.APIKey
 }
 
 // Called only while mu is held; tokenMu is deliberately independent of mu.

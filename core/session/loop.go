@@ -190,9 +190,6 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 			}
 			return Result{Reason: ContextFull}, nil
 		}
-		if _, small := errors.AsType[*codex.ErrWindowTooSmall](err); small {
-			return Result{Reason: ContextFull}, nil
-		}
 		if err != nil {
 			return failed(ctx, err)
 		}
@@ -326,7 +323,7 @@ func (s *conversation) receive() error {
 }
 
 func (s *conversation) appendMessage(m Message) {
-	if m.From != "human" && m.From != "coordinator" && m.From != "harness" {
+	if m.From != "human" && m.From != "harness" {
 		s.log.err = errors.New("unknown inbox sender")
 		return
 	}

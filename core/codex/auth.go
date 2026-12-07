@@ -36,7 +36,6 @@ type Auth struct {
 	Provider        string          `json:"provider"`
 	UserAgent       string          `json:"user_agent,omitempty"`
 	APIKey          string          `json:"api_key,omitempty"`
-	WorkspaceID     string          `json:"workspace_id,omitempty"`
 	AccessToken     string          `json:"access_token"`
 	RefreshToken    string          `json:"refresh_token"`
 	IDToken         string          `json:"id_token,omitempty"`
@@ -74,9 +73,6 @@ func LoadAuth(path string) (*Auth, error) {
 	if json.Unmarshal(data, auth) != nil {
 		return nil, ErrAuthFileInvalid
 	}
-	if auth.Provider == "" {
-		auth.Provider = "codex"
-	}
 	if auth.Email == "" && (auth.Provider == "codex" || auth.Provider == "xai") {
 		auth.Email, _ = EmailFromJWT(auth.IDToken)
 	}
@@ -88,7 +84,7 @@ func LoadAuth(path string) (*Auth, error) {
 
 func (a *Auth) validate() error {
 	provider, ok := ProviderByID(a.Provider)
-	if !ok || (a.WorkspaceID != "" && a.Provider != "claude") {
+	if !ok {
 		return ErrAuthFileInvalid
 	}
 	if provider.ServiceAccount || len(a.ServiceAccount) > 0 {
@@ -164,7 +160,6 @@ type authValues struct {
 	refresh         string
 	apiKey          string
 	serviceAccount  json.RawMessage
-	workspace       string
 	expires         time.Time
 	secrets         []string
 	exchanges       uint64
@@ -177,7 +172,7 @@ func (a *Auth) credentials() authValues {
 }
 
 func (a *Auth) values() authValues {
-	return authValues{provider: a.Provider, access: a.AccessToken, refresh: a.RefreshToken, account: a.AccountID, apiKey: a.APIKey, workspace: a.WorkspaceID, expires: a.ExpiresAt,
+	return authValues{provider: a.Provider, access: a.AccessToken, refresh: a.RefreshToken, account: a.AccountID, apiKey: a.APIKey, expires: a.ExpiresAt,
 		serviceAccount: append(json.RawMessage(nil), a.ServiceAccount...),
 		secrets:        a.secrets(), exchanges: a.exchanges}
 }
@@ -186,12 +181,8 @@ func (a *Auth) values() authValues {
 func (a *Auth) Revision() string { return a.credentials().revision() }
 
 func (v authValues) setHeaders(h http.Header) {
-	h.Del("anthropic-workspace-id")
 	h.Del("x-api-key")
 	provider, _ := ProviderByID(v.provider)
-	if v.apiKey != "" && v.workspace != "" {
-		h.Set("anthropic-workspace-id", v.workspace)
-	}
 	if v.apiKey != "" && provider.KeyHeader != "" {
 		h.Del("Authorization")
 		h.Set(provider.KeyHeader, v.apiKey)
@@ -308,7 +299,7 @@ func (a *Auth) refreshRequest() (string, string, io.Reader, http.Header, error) 
 	contentType := "application/json"
 	headers := make(http.Header)
 	switch a.Provider {
-	case "", "codex":
+	case "codex":
 	case "claude":
 		clientID, endpoint = "9d1c250a-e61b-44d9-88ed-5944d1962f5e", "https://platform.claude.com/v1/oauth/token"
 		headers.Set("User-Agent", a.UserAgent)
@@ -332,12 +323,12 @@ func (a *Auth) refreshRequest() (string, string, io.Reader, http.Header, error) 
 }
 
 func (a *Auth) adopt(next *Auth) error {
-	if (next.Provider != a.Provider && !(a.Provider == "" && next.Provider == "codex")) || next.values().key() != a.values().key() {
+	if next.Provider != a.Provider || next.values().key() != a.values().key() {
 		return ErrAuthFileInvalid
 	}
 	a.AccessToken, a.RefreshToken, a.IDToken = next.AccessToken, next.RefreshToken, next.IDToken
 	a.AccountID, a.UserAgent, a.ExpiresAt = next.AccountID, next.UserAgent, next.ExpiresAt
-	a.Email, a.APIKey, a.WorkspaceID = next.Email, next.APIKey, next.WorkspaceID
+	a.Email, a.APIKey = next.Email, next.APIKey
 	a.ServiceAccount = append(json.RawMessage(nil), next.ServiceAccount...)
 	return nil
 }

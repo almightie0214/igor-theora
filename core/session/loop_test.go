@@ -293,7 +293,6 @@ func TestProviderFailure(t *testing.T) {
 		reason   session.Reason
 	}{
 		{"overflow", reply(), fmt.Errorf("request: %w", codex.ErrContextOverflow), session.ContextFull},
-		{"window", reply(), &codex.ErrWindowTooSmall{ContextTokens: 1024}, session.ContextFull},
 		{"stream", codex.Response{Status: "failed", ErrorCode: "context_length_exceeded"}, nil, session.ContextFull},
 		{"ordinary", reply(), other, session.Failed},
 	} {

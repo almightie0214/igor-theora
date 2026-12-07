@@ -129,16 +129,6 @@ type ErrModelUnsupported struct {
 
 func (e *ErrModelUnsupported) Unwrap() error { return ErrProviderUnavailable }
 
-// The chain order stays the priority, so no target switch happens.
-type ErrWindowTooSmall struct {
-	Provider, Model string
-	ContextTokens   int
-}
-
-func (e *ErrWindowTooSmall) Error() string {
-	return fmt.Sprintf("context window too small: %s/%s %d", e.Provider, e.Model, e.ContextTokens)
-}
-
 func (e *ErrModelUnsupported) Error() string {
 	return fmt.Sprintf("model_unsupported (HTTP %d): %s", e.Status, e.Body)
 }
