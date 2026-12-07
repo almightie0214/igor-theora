@@ -44,7 +44,14 @@ func Load(home string, progress io.Writer, client *http.Client, states StateStor
 	if err != nil {
 		return Roles{}, err
 	}
-	pool := &accounts{dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress}
+	pool := &accounts{dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress, windows: map[[2]string]int{}}
+	for _, targets := range configured.All() {
+		for _, t := range targets {
+			if t.ContextWindow > 0 {
+				pool.windows[[2]string{t.Provider, t.Model}] = t.ContextWindow
+			}
+		}
+	}
 	bind := func(name string, targets []config.Target) *Role {
 		if len(targets) == 0 {
 			return nil
@@ -58,6 +65,7 @@ func Load(home string, progress io.Writer, client *http.Client, states StateStor
 }
 
 func CheckRoles(roles config.Roles) error {
+	windows := map[[2]string]int{}
 	for name, targets := range roles.All() {
 		if len(targets) == 0 && name != "assistant" && name != "reader" {
 			return fmt.Errorf("roles.%s: 첫 번째 대상이 필요합니다", name)
@@ -65,24 +73,36 @@ func CheckRoles(roles config.Roles) error {
 		seen := map[[2]string]bool{}
 		for i, t := range targets {
 			key := [2]string{t.Provider, t.Model}
-			var reason string
-			switch {
-			case providerPresets[t.Provider] == nil:
-				reason = fmt.Sprintf("알 수 없는 provider %q", t.Provider)
-			case strings.TrimSpace(t.Model) == "" || strings.TrimSpace(t.Effort) == "":
-				reason = "model과 effort가 필요합니다"
-			case t.ServiceTier != "" && t.Provider != "codex":
-				reason = "service_tier는 codex만 설정할 수 있습니다"
-			case seen[key]:
-				reason = fmt.Sprintf("중복 대상 %s/%s", t.Provider, t.Model)
-			}
+			reason := targetProblem(t, seen[key], windows[key])
 			if reason != "" {
 				return fmt.Errorf("roles.%s: %d번째 대상: %s", name, i+1, reason)
 			}
 			seen[key] = true
+			if t.ContextWindow > 0 {
+				windows[key] = t.ContextWindow
+			}
 		}
 	}
 	return nil
+}
+
+// targetProblem checks one target; window is the context_window another role gave the same model.
+func targetProblem(t config.Target, duplicate bool, window int) string {
+	switch {
+	case providerPresets[t.Provider] == nil:
+		return fmt.Sprintf("알 수 없는 provider %q", t.Provider)
+	case strings.TrimSpace(t.Model) == "" || strings.TrimSpace(t.Effort) == "":
+		return "model과 effort가 필요합니다"
+	case t.ServiceTier != "" && t.Provider != "codex":
+		return "service_tier는 codex만 설정할 수 있습니다"
+	case duplicate:
+		return fmt.Sprintf("중복 대상 %s/%s", t.Provider, t.Model)
+	case t.ContextWindow < 0:
+		return "context_window는 0보다 커야 합니다"
+	case t.ContextWindow > 0 && window > 0 && window != t.ContextWindow:
+		return fmt.Sprintf("%s/%s의 context_window가 다른 역할(%d)과 다릅니다", t.Provider, t.Model, window)
+	}
+	return ""
 }
 
 func (roles Roles) targets(yield func(*Role, config.Target) bool) {

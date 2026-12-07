@@ -15,6 +15,8 @@ type Model struct {
 	Window       int
 	Efforts      []string
 	ServiceTiers []string
+	// Configured marks a Window taken from the role settings because the list gave none.
+	Configured bool
 }
 
 type listedModel struct {

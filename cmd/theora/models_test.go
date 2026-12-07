@@ -26,7 +26,7 @@ func TestConsoleModels(t *testing.T) {
 	c := startConsole(t)
 	stamp := time.Date(2026, 12, 7, 1, 2, 3, 0, time.UTC)
 	for p, models := range map[string]map[string]codex.Model{
-		"codex":  {"b": {Window: 300}, "a": {Window: 200, Efforts: []string{"low"}, ServiceTiers: []string{"priority"}}},
+		"codex":  {"b": {Window: 300, Configured: true}, "a": {Window: 200, Efforts: []string{"low"}, ServiceTiers: []string{"priority"}}},
 		"claude": {"c": {Window: 100, Efforts: []string{}}},
 	} {
 		if err := c.db.SaveModels(t.Context(), p, models, stamp); err != nil {
@@ -36,9 +36,9 @@ func TestConsoleModels(t *testing.T) {
 	var got []map[string]any
 	c.getJSON("/api/models", &got)
 	want := []map[string]any{
-		{"provider": "claude", "model": "c", "context_window": 100.0, "efforts": []any{}, "service_tiers": nil, "queried_at": "2026-12-07T01:02:03Z"},
-		{"provider": "codex", "model": "a", "context_window": 200.0, "efforts": []any{"low"}, "service_tiers": []any{"priority"}, "queried_at": "2026-12-07T01:02:03Z"},
-		{"provider": "codex", "model": "b", "context_window": 300.0, "efforts": nil, "service_tiers": nil, "queried_at": "2026-12-07T01:02:03Z"},
+		{"provider": "claude", "model": "c", "context_window": 100.0, "configured": false, "efforts": []any{}, "service_tiers": nil, "queried_at": "2026-12-07T01:02:03Z"},
+		{"provider": "codex", "model": "a", "context_window": 200.0, "configured": false, "efforts": []any{"low"}, "service_tiers": []any{"priority"}, "queried_at": "2026-12-07T01:02:03Z"},
+		{"provider": "codex", "model": "b", "context_window": 300.0, "configured": true, "efforts": nil, "service_tiers": nil, "queried_at": "2026-12-07T01:02:03Z"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("models: %#v", got)
