@@ -112,13 +112,13 @@ func (m chatModel) bind() (session.Provider, config.Target, error) {
 	e := m.l.Engine
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.ProviderError != nil {
-		return nil, m.l.model, e.ProviderError
+	if e.providerErr != nil {
+		return nil, m.l.model, e.providerErr
 	}
-	if e.Chat == nil {
+	if e.chatModels == nil {
 		return nil, m.l.model, errors.New("provider: 역할 설정 없음")
 	}
-	return e.Chat(m.l.model), m.l.model, nil
+	return e.chatModels(m.l.model), m.l.model, nil
 }
 
 // Complete names the chosen model in its error; the assistant never falls back to another one.
@@ -184,7 +184,7 @@ func (e *Engine) loadRules() (*permission.Rules, error) {
 	if e.rules != nil {
 		return e.rules, nil
 	}
-	r, err := permission.Load(e.Home)
+	r, err := permission.Load(e.Home, e.Profile)
 	if err == nil {
 		e.rules = r
 	}
@@ -193,7 +193,7 @@ func (e *Engine) loadRules() (*permission.Rules, error) {
 func (e *Engine) changeRule(edit func(*permission.Rules) error) error {
 	e.settings.Lock()
 	defer e.settings.Unlock()
-	r, err := permission.Load(e.Home)
+	r, err := permission.Load(e.Home, e.Profile)
 	if err != nil {
 		return err
 	}

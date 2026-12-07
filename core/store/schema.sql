@@ -199,10 +199,9 @@ CREATE TABLE IF NOT EXISTS landings (
     recorded_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS pair_metrics (
-    project TEXT NOT NULL,
-    task_id TEXT NOT NULL REFERENCES tasks(id),
-    metrics TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS last_pass_check_times (
+    project TEXT PRIMARY KEY,
+    times TEXT NOT NULL,
     recorded_at TEXT NOT NULL
 );
 

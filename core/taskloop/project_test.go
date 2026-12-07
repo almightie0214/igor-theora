@@ -1,8 +1,6 @@
 package taskloop_test
 
 import (
-	"crypto/sha256"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,34 +18,8 @@ func snapshotRef(task, dir string) string {
 	return "refs/theora/" + task + "/" + strings.TrimPrefix(filepath.Base(dir), task+"-") + "/snapshots"
 }
 
-func TestProjectKey(t *testing.T) {
-	root := testdir.New(t)
-	abs := filepath.Join(root, "Repo")
-	t.Chdir(root)
-	canonical := abs
-	paths := []string{abs, filepath.ToSlash(abs) + "/", "Repo"}
-	if runtime.GOOS == "windows" {
-		canonical = strings.ToLower(abs)
-		paths = append(paths, strings.ToUpper(abs))
-	}
-	hash := sha256.Sum256([]byte(canonical))
-	want := fmt.Sprintf("%s-%x", filepath.Base(canonical), hash[:6])
-	if runtime.GOOS == "linux" {
-		if got, err := taskloop.ProjectKey(strings.ToUpper(abs)); err != nil || got == want {
-			t.Fatalf("case-sensitive key %q: %v", got, err)
-		}
-	}
-	for _, path := range paths {
-		if got, err := taskloop.ProjectKey(path); err != nil || got != want {
-			t.Fatalf("%q: %s %v, want %s", path, got, err, want)
-		}
-	}
-	if other, err := taskloop.ProjectKey(filepath.Join(root, "other", "repo")); err != nil || other == want {
-		t.Fatal(other, err)
-	}
-}
-
 func TestConcurrentTasks(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	var tasks [2]string
 	var results [2]taskloop.Result
@@ -56,6 +28,13 @@ func TestConcurrentTasks(t *testing.T) {
 	for i := range tasks {
 		task, opts := g, o
 		task.ID = ""
+		if i == 1 {
+			// The same project named another way shares the project folder.
+			task.Repo += string(filepath.Separator)
+			if runtime.GOOS == "windows" {
+				task.Repo = strings.ToUpper(task.Repo)
+			}
+		}
 		addTask(t, &task, opts)
 		id := task.ID
 		tasks[i] = id
@@ -64,7 +43,7 @@ func TestConcurrentTasks(t *testing.T) {
 		opts.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass")), reply(report("done", "pass after catch-up"))}}
 		wg.Go(func() {
 			<-start
-			res, err := taskloop.Run(t.Context(), task.ID, opts)
+			res, err := run(t.Context(), task.ID, opts)
 			results[i] = res
 			if err != nil || res.Reason != "passed" {
 				t.Errorf("%s: %+v %v", id, res, err)

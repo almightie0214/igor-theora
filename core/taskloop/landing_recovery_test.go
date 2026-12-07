@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -18,6 +19,7 @@ import (
 )
 
 func TestResumeInterruptedLocalLanding(t *testing.T) {
+	t.Parallel()
 	if id := os.Getenv("THEORA_TEST_LANDING_TASK"); id != "" {
 		runLandingChild(t, id)
 		return
@@ -29,7 +31,7 @@ func TestResumeInterruptedLocalLanding(t *testing.T) {
 	put(t, filepath.Join(g.Repo, "base"), "staged")
 	git(t, g.Repo, "add", "base")
 	put(t, filepath.Join(g.Repo, "base"), "unstaged")
-	interruptLocalLanding(t, g, root)
+	interruptLocalLanding(t, g, o, root)
 	var commit, status string
 	err := taskDB(t).QueryRow(`select commit_hash,status from landings join tasks on task_id=id where id=?`, g.ID).Scan(&commit, &status)
 	if err != nil || commit != git(t, origin, "rev-parse", g.Base) || status != "landing" {
@@ -41,7 +43,7 @@ func TestResumeInterruptedLocalLanding(t *testing.T) {
 	resumeAfterLocalInterruption(t, g, o, commit)
 }
 
-func resumeAfterLocalInterruption(t *testing.T, g taskloop.Task, o taskloop.Options, commit string) {
+func resumeAfterLocalInterruption(t *testing.T, g taskloop.Task, o options, commit string) {
 	t.Helper()
 	// An unrelated edit during downtime must survive rollback and replay.
 	put(t, filepath.Join(g.Repo, "later"), "after crash")
@@ -64,6 +66,10 @@ func resumeAfterLocalInterruption(t *testing.T, g taskloop.Task, o taskloop.Opti
 func runLandingChild(t *testing.T, id string) {
 	t.Helper()
 	home := os.Getenv("THEORA_HOME")
+	profile, err := config.Profile()
+	if err != nil {
+		t.Fatal(err)
+	}
 	db, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)
@@ -71,33 +77,32 @@ func runLandingChild(t *testing.T, id string) {
 	defer db.Close()
 	p := &script{}
 	writeAndPass(p, "result", "candidate")
-	o := taskloop.Options{Home: home, Store: db, Implementer: p, Reviewer: p, Stall: 3 * time.Minute,
-		Orchestrator: &script{turns: []codex.Response{pieceCycle()}},
+	o := options{t: t, Implementer: p, Reviewer: p, Orchestrator: &script{turns: []codex.Response{pieceCycle()}}}
+	o.Options = taskloop.Options{Home: home, Profile: profile, Store: db,
 		StartWorker: func(_ context.Context, _ string, dir string, _ sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
 			return worker{dir: dir, cache: env.Cache}, nil
 		}}
-	res, err := taskloop.Run(t.Context(), id, o)
+	res, err := run(t.Context(), id, o)
 	t.Fatalf("harness returned before interruption: %+v: %v", res, err)
 }
 
-func interruptLocalLanding(t *testing.T, g taskloop.Task, root string) {
+func interruptLocalLanding(t *testing.T, g taskloop.Task, o options, root string) {
 	t.Helper()
 	hooks := filepath.Join(root, "hooks")
 	if err := os.Mkdir(hooks, 0700); err != nil {
 		t.Fatal(err)
 	}
-	putExecutable(t, filepath.Join(hooks, "reference-transaction"), `#!/bin/sh
+	putExecutable(t, filepath.Join(hooks, "reference-transaction"), strings.ReplaceAll(`#!/bin/sh
 test "$1" = prepared || exit 0
 grep -q ' refs/heads/main$' || exit 0
-test -f "$THEORA_TEST_HOOK_DIR/release" && exit 0
-touch "$THEORA_TEST_HOOK_DIR/ready"
-while ! test -f "$THEORA_TEST_HOOK_DIR/release"; do sleep 0.05; done
+test -f 'HOOKS/release' && exit 0
+touch 'HOOKS/ready'
+while ! test -f 'HOOKS/release'; do sleep 0.05; done
 exit 1
-`)
+`, "HOOKS", filepath.ToSlash(hooks)))
 	git(t, g.Repo, "config", "core.hooksPath", hooks)
-	t.Setenv("THEORA_TEST_HOOK_DIR", filepath.ToSlash(hooks))
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestResumeInterruptedLocalLanding$")
-	cmd.Env = append(os.Environ(), "THEORA_TEST_LANDING_TASK="+g.ID)
+	cmd.Env = append(os.Environ(), "THEORA_TEST_LANDING_TASK="+g.ID, "THEORA_HOME="+o.Home, "USERPROFILE="+o.Profile, "HOME="+o.Profile)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -138,8 +143,12 @@ func waitForFixturePath(t *testing.T, name string, want bool) {
 }
 
 func TestLandingRechecksOnRejectedPush(t *testing.T) {
+	t.Parallel()
 	for _, moment := range []string{"before-advertisement", "after-advertisement"} {
-		t.Run(moment, func(t *testing.T) { checkRejectedPush(t, moment) })
+		t.Run(moment, func(t *testing.T) {
+			t.Parallel()
+			checkRejectedPush(t, moment)
+		})
 	}
 }
 

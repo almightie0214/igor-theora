@@ -34,6 +34,11 @@ type roundVerdict struct {
 	Changes     []snapshot.Change  `json:"changes"`
 }
 
+// passTimes is the stored row for the next pass to compare against.
+type passTimes struct {
+	Times gate.CheckTimes `json:"current_check_times"`
+}
+
 func (r *run) factsLocked() any {
 	var latest intervention
 	if n := len(r.verdicts); n > 0 {
@@ -103,7 +108,7 @@ func (r *run) coordinate() (string, error) {
 		}
 		brief += b.String()
 	}
-	s := session.Session{Role: "orchestrator", Provider: r.opts.Orchestrator, Contract: orchestratorContract, Tools: session.Tools{Harness: r.tools()}}
+	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract, Tools: session.Tools{Harness: r.tools()}}
 	checkpoint := r.coordinator
 	if r.notice != "" {
 		inbox := make(chan session.Message, 1)
@@ -161,12 +166,12 @@ func (r *run) judge(ctx context.Context, reason string) toolResult {
 	r.mu.Unlock()
 	in := gate.Input{Outcome: r.task.Outcome, Criteria: r.task.Criteria, OutOfScope: r.task.OutOfScope, Constraints: r.task.Constraints, Base: r.base,
 		Candidate: candidate, Definition: r.definition, Decisions: decisions, Acceptance: acceptance}
-	data, err := r.opts.Store.LatestPairMetrics(filepath.Base(r.project))
+	data, err := r.opts.Store.LatestCheckTimes(filepath.Base(r.project))
 	if err != nil {
 		return output("", err)
 	}
 	if data != nil {
-		var previous gate.PairMetrics
+		var previous passTimes
 		if err := json.Unmarshal(data, &previous); err != nil {
 			return output("", err)
 		}
@@ -215,7 +220,7 @@ func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) 
 	}
 	record.Facts, record.Interpretation = r.factsLocked(), r.interpretation
 	if v.Pass {
-		record.Project, record.PairMetrics = filepath.Base(r.project), v.Pairs
+		record.Project, record.CheckTimes = filepath.Base(r.project), passTimes{v.Times}
 	}
 	if err := r.opts.Store.FinishRound(r.task.ID, r.round, record); err != nil {
 		return output("", err)

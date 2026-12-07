@@ -26,6 +26,7 @@ type consoleAPI struct {
 	starting        map[string]bool
 	db              *store.Store
 	addr, home      string
+	profile         string
 	mu              sync.Mutex
 	changed         chan struct{}
 	waitErr         error
@@ -36,7 +37,7 @@ type consoleAPI struct {
 	lastPushFailure *pushFailure
 }
 
-func console(ctx context.Context, home string, args []string, client *http.Client, stderr io.Writer) error {
+func console(ctx context.Context, home, profile string, args []string, client *http.Client, stderr io.Writer) error {
 	flags := flag.NewFlagSet("console", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	addr := flags.String("addr", "127.0.0.1:7317", "루프백 IP와 포트")
@@ -70,7 +71,7 @@ func console(ctx context.Context, home string, args []string, client *http.Clien
 	if err := conversation.Sweep(ctx, home, db); err != nil {
 		fmt.Fprintln(stderr, "지난 세션 정리 실패:", err)
 	}
-	handler, token, closeAPI, err := ConsoleHandler(ctx, db, home, actual, exe, client)
+	handler, token, closeAPI, err := ConsoleHandler(ctx, db, home, profile, actual, exe, client)
 	if err != nil {
 		return err
 	}
@@ -88,8 +89,8 @@ func console(ctx context.Context, home string, args []string, client *http.Clien
 	return err
 }
 
-// ConsoleHandler binds the API to one home and listener. Close it before its store.
-func ConsoleHandler(ctx context.Context, db *store.Store, home, addr, executable string, client *http.Client) (http.Handler, string, func(), error) {
+// ConsoleHandler binds the API to one home, user profile and listener. Close it before its store.
+func ConsoleHandler(ctx context.Context, db *store.Store, home, profile, addr, executable string, client *http.Client) (http.Handler, string, func(), error) {
 	token, err := consoleToken(home)
 	if err != nil {
 		return nil, "", nil, err
@@ -102,7 +103,7 @@ func ConsoleHandler(ctx context.Context, db *store.Store, home, addr, executable
 	if client != nil {
 		pushClient.Transport = client.Transport
 	}
-	api := &consoleAPI{db: db, home: home, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, client: &pushClient, providerClient: client, starting: make(map[string]bool)}
+	api := &consoleAPI{db: db, home: home, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, client: &pushClient, providerClient: client, starting: make(map[string]bool)}
 	ctx, cancel := context.WithCancel(ctx)
 	api.openConversations(ctx, executable)
 	var wg sync.WaitGroup

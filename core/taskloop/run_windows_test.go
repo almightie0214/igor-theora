@@ -3,12 +3,15 @@ package taskloop_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"unsafe"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -29,14 +32,6 @@ func linkDirectory(t *testing.T, repo, outside string) {
 	cmd.Dir = repo
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("junction fixture: %v: %s", err, out)
-	}
-}
-
-func checkSRTWorkspace(t *testing.T, progress, home string) {
-	t.Helper()
-	dir := checkWorkspaceRemoved(t, progress, home)
-	if roots := testdir.KeptRoots(t, dir); len(roots) != 0 {
-		t.Fatalf("Task left kept roots: %v", roots)
 	}
 }
 
@@ -62,6 +57,7 @@ func checkPrivateHome(t *testing.T, home string) {
 }
 
 func TestWorkspaceCleanupFailure(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready")), reply(report("done", "pass"))}
 	start := o.StartWorker
@@ -79,7 +75,7 @@ func TestWorkspaceCleanupFailure(t *testing.T) {
 	}
 	var progress bytes.Buffer
 	o.Progress = &progress
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" || git(t, g.Repo, "rev-parse", g.Base) != res.Commit {
 		t.Fatalf("export: %+v, %v", res, err)
 	}
@@ -108,7 +104,7 @@ func TestTaskSRTCleanupFailure(t *testing.T) {
 			}
 			var progress bytes.Buffer
 			o.Progress = &progress
-			res, err := taskloop.Run(t.Context(), g.ID, o)
+			res, err := run(t.Context(), g.ID, o)
 			if err != nil || res.Reason != "passed" || res.Commit == "" || !strings.Contains(progress.String(), "srt-win.exe") {
 				t.Fatalf("cleanup: %+v, %v\n%s", res, err, progress.String())
 			}
@@ -129,6 +125,7 @@ func TestTaskSRTCleanupFailure(t *testing.T) {
 }
 
 func TestLandingLocalFailureCanResume(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	for _, name := range []string{"a.txt", "z.txt"} {
 		put(t, filepath.Join(g.Repo, name), "old")
@@ -145,7 +142,7 @@ func TestLandingLocalFailureCanResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.turns = []codex.Response{reply(write("a.txt", "new"), write("z.txt", "new"), report("done", "ready")), reply(report("done", "pass"))}
-	first, runErr := taskloop.Run(t.Context(), g.ID, o)
+	first, runErr := run(t.Context(), g.ID, o)
 	if err := windows.CloseHandle(lock); err != nil {
 		t.Fatal(err)
 	}
@@ -158,4 +155,24 @@ func TestLandingLocalFailureCanResume(t *testing.T) {
 	if res.Commit != first.Commit || len(empty.requests) != 0 || get(t, g.Repo, "a.txt") != "new" || get(t, g.Repo, "z.txt") != "new" {
 		t.Fatalf("local landing retry %+v -> %+v", first, res)
 	}
+}
+
+// running reports whether any of pids still exists. The host cannot open
+// the sandbox account's processes, so it lists them.
+func running(pids []uint32, _ string) (bool, error) {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return false, err
+	}
+	defer windows.CloseHandle(snap)
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err = windows.Process32First(snap, &entry); err == nil; err = windows.Process32Next(snap, &entry) {
+		if slices.Contains(pids, entry.ProcessID) {
+			return true, nil
+		}
+	}
+	if errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		err = nil
+	}
+	return false, err
 }

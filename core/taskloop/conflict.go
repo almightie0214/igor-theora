@@ -12,7 +12,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -38,7 +37,7 @@ func (r *run) resolveWorktree(ctx context.Context, actual, tree string, paths []
 	if _, err = userGit(ctx, actual, env, nil, "checkout-index", "--all", "--prefix="+filepath.ToSlash(dir)+"/"); err != nil {
 		return "", err
 	}
-	secrets, err := config.SecretsDir()
+	secrets, err := config.SecretsDir(r.opts.Profile)
 	if err != nil {
 		return "", err
 	}
@@ -73,16 +72,12 @@ func (r *run) resolveWorktree(ctx context.Context, actual, tree string, paths []
 }
 
 func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, deny []string) error {
-	p := r.opts.Implementer
+	p := r.opts.roles.Implementer
 	var last error
 	var dest codex.Destination
 	for attempt := range 3 {
 		if attempt > 0 {
-			var selected *provider.Role
-			if role, ok := r.opts.Implementer.(*provider.Role); ok {
-				selected = role.RetryTarget(dest, attempt == 2)
-			}
-			if selected != nil {
+			if selected := r.opts.roles.Implementer.RetryTarget(dest, attempt == 2); selected != nil {
 				p = selected
 			} else if attempt == 2 {
 				return fmt.Errorf("다음 순위 구현자 없음: %w", last)

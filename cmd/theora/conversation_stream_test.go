@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -81,15 +80,15 @@ func newConversationServer(t *testing.T, model *http.Client) (*consoleTest, stri
 	home := fixture.home
 	const role = `[{"provider":"codex","model":"chat","effort":"low"}]`
 	writeFile(t, filepath.Join(home, "config", "theora.json"), fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s,"assistant":%[1]s}}`, role))
-	writeFile(t, filepath.Join(os.Getenv("USERPROFILE"), ".theora", "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"fixture"}`)
-	exe := buildConversationCommands(t, home)
+	writeFile(t, filepath.Join(fixture.profile, ".theora", "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"fixture"}`)
+	exe := installed(t, "task")
 	db, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	srv := httptest.NewUnstartedServer(nil)
-	handler, _, stop, err := cli.ConsoleHandler(t.Context(), db, home, srv.Listener.Addr().String(), exe, model)
+	handler, _, stop, err := cli.ConsoleHandler(t.Context(), db, home, fixture.profile, srv.Listener.Addr().String(), exe, model)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,46 +96,7 @@ func newConversationServer(t *testing.T, model *http.Client) (*consoleTest, stri
 	srv.Start()
 	shutdown := sync.OnceFunc(func() { stop(); srv.Close() })
 	t.Cleanup(shutdown)
-	return &consoleTest{t, db, srv.URL, home}, repo, shutdown
-}
-
-const taskFixture = `package main
-import (
- "fmt"
- "net"
- "os"
- "time"
-)
-func main() {
- conn,err:=net.DialTimeout("tcp",os.Getenv("THEORA_TEST_TASK_LISTENER"),4*time.Second)
- if err!=nil{panic(err)}
- defer conn.Close()
- conn.SetDeadline(time.Now().Add(12*time.Second))
- fmt.Fprintln(os.Stdout,os.Args[1],os.Args[2])
- fmt.Fprintln(conn,"ready")
- var signal [1]byte
- if _,err=conn.Read(signal[:]);err==nil {
-  fmt.Fprintln(os.Stderr,"after close",os.Getenv("THEORA_HOME"))
- }
-}`
-
-func buildConversationCommands(t *testing.T, home string) string {
-	t.Helper()
-	src := filepath.Join(home, "fixture.go")
-	writeFile(t, src, taskFixture)
-	suffix := ""
-	if runtime.GOOS == "windows" {
-		suffix = ".exe"
-	}
-	exe := filepath.Join(home, "theora"+suffix)
-	for _, pair := range [][2]string{{exe, src}, {filepath.Join(home, "theora-worker"+suffix), "./cmd/theora-worker"}} {
-		cmd := exec.CommandContext(t.Context(), "go", "build", "-o", pair[0], pair[1])
-		cmd.Dir = "../.."
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("테스트 실행 파일 빌드: %s %v", out, err)
-		}
-	}
-	return exe
+	return &consoleTest{t, db, srv.URL, home, fixture.profile}, repo, shutdown
 }
 
 func expectDelta(t *testing.T, r *bufio.Reader, text string, restart bool) {
@@ -175,16 +135,17 @@ func expectDelta(t *testing.T, r *bufio.Reader, text string, restart bool) {
 }
 
 func TestConversationDeltaAndDetachedRun(t *testing.T) {
+	t.Parallel()
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	t.Setenv("THEORA_TEST_TASK_LISTENER", listener.Addr().String())
 	finish := make(chan struct{})
 	release := sync.OnceFunc(func() { close(finish) })
 	defer release()
 	c, repo, shutdown := newConversationServer(t, modelEndpoint(t, finish))
+	writeFile(t, filepath.Join(c.home, "task-listener"), listener.Addr().String())
 	resp := c.request("GET", "/api/events", "", "", nil)
 	defer resp.Body.Close()
 	r := bufio.NewReader(resp.Body)

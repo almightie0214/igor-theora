@@ -18,6 +18,7 @@ import (
 )
 
 func TestAcceptanceRoundsAndStore(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
 	g.Criteria[0] = gate.Criterion{Text: "result.txt contains green", Verify: "auto"}
 	addTask(t, &g, o)
@@ -35,7 +36,7 @@ func TestAcceptanceRoundsAndStore(t *testing.T) {
 				}
 				return reply(call("report", "status", "done", "summary", "checker ready", "command", command)), nil
 			case output(r, "ask") != "":
-				return reply(write("check.cmd", testCode), report("done", "ready without command")), nil
+				return reply(write("check.cmd", testCode), write("fixture.txt", "pinned input"), report("done", "ready without command")), nil
 			default:
 				return reply(call("ask", "question", "confirm boundary")), nil
 			}
@@ -43,8 +44,8 @@ func TestAcceptanceRoundsAndStore(t *testing.T) {
 		if strings.Contains(toolSpec(r, "report"), "command") {
 			return codex.Response{}, errors.New("ordinary piece exposes command")
 		}
-		resp := reply(call("shell", "command", "echo implementation-command"), write("result.txt", shellLine("green\r\n", "green\n")), write("check.cmd", testCode+shellLine("@rem changed\r\n", "# changed\n")), report("done", "feature ready"))
-		resp.Provider, resp.Model, resp.Account = "sample-provider", "sample-model", "sample-account"
+		// Changing one pinned file and deleting another leaves the gate to the reviewer.
+		resp := reply(call("shell", "command", "echo implementation-command"), write("result.txt", shellLine("green\r\n", "green\n")), write("check.cmd", testCode+shellLine("@rem changed\r\n", "# changed\n")), call("shell", "command", shellLine("del fixture.txt", "rm fixture.txt")), report("done", "feature ready"))
 		resp.Usage = codex.Usage{Input: 71, Output: 5, CachedInput: 4, CacheWrite: 8}
 		return resp, nil
 	})
@@ -59,7 +60,7 @@ func TestAcceptanceRoundsAndStore(t *testing.T) {
 	o.Orchestrator = orchestrator
 	reviewer := &script{turns: []codex.Response{reply(report("done", "test remains effective"))}}
 	o.Reviewer = reviewer
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" || res.Round != 2 {
 		t.Fatalf("%+v %v; verdicts: %+v", res, err, gateResults(t))
 	}
@@ -81,13 +82,19 @@ func TestAcceptanceRoundsAndStore(t *testing.T) {
 	expectOutput(t, requests[4], "propose_done", "cmd:"+command, "missing-green")
 	expectOutput(t, requests[5], "wait", "implementation-command", "feature ready")
 	req := reviewer.requests[0]
-	for _, word := range []string{g.Criteria[0].Text, "auto", command, "use green", "public criterion", "acceptance"} {
+	for _, word := range []string{g.Criteria[0].Text, "auto", command, "use green", "public criterion", "acceptance", g.OutOfScope[0], g.Constraints[0], "fixture.txt"} {
 		if !strings.Contains(messages(req), word) {
 			t.Errorf("final reviewer missing %q", word)
 		}
 	}
 	vs := gateResults(t)
-	if len(vs) != 2 || vs[0].Pass || !vs[1].Pass || !slices.ContainsFunc(vs[1].Flags, func(f gate.Flag) bool { return f.Kind == "acceptance" && f.Path == "check.cmd" }) {
+	var pinned []string
+	for _, f := range vs[len(vs)-1].Flags {
+		if f.Kind == "acceptance" {
+			pinned = append(pinned, f.Path)
+		}
+	}
+	if len(vs) != 2 || vs[0].Pass || !vs[1].Pass || !slices.Equal(pinned, []string{"check.cmd", "fixture.txt"}) {
 		t.Fatalf("verdicts %+v", vs)
 	}
 	checkTaskRows(t, res, command)
@@ -101,7 +108,7 @@ func checkTaskRows(t *testing.T, res taskloop.Result, command string) {
 		"pieces where id='p2' and json_extract(report,'$.tokens')=76 and json_extract(report,'$.commands[0].command')='echo implementation-command' and json_extract(report,'$.commands[0].exit_code')=0",
 		"decisions where actor='harness' and exists(select 1 from acceptance a where a.task_id=decisions.task_id and instr(choice,a.snapshot)>0)",
 		"decisions where actor='orchestrator' and choice='use green'",
-		"usage where provider='sample-provider' and model='sample-model' and account='sample-account' and input+output=76 and piece_id='p2' and role='implementer'",
+		"usage where provider='codex' and model='implementer' and account='codex' and input+output=76 and piece_id='p2' and role='implementer'",
 	} {
 		var found bool
 		if err := db.QueryRow("select exists(select 1 from " + filter + ")").Scan(&found); err != nil || !found {
@@ -116,7 +123,7 @@ func checkTaskRows(t *testing.T, res taskloop.Result, command string) {
 	internal := filepath.Join(filepath.Dir(filepath.Dir(res.Dir)), "internal.git")
 	wantHash := git(t, internal, "rev-parse", pinned+":check.cmd")
 	var hashes map[string]string
-	if err := json.Unmarshal([]byte(files), &hashes); err != nil || len(hashes) != 1 || hashes["check.cmd"] != wantHash {
+	if err := json.Unmarshal([]byte(files), &hashes); err != nil || len(hashes) != 2 || hashes["check.cmd"] != wantHash || hashes["fixture.txt"] == "" {
 		t.Fatalf("pinned files %s", files)
 	}
 	checkEventFiles(t, res.Dir)
@@ -137,10 +144,16 @@ func checkEventFiles(t *testing.T, dir string) {
 }
 
 func TestRollbackSnapshot(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	db := taskDB(t)
+	// The first piece turns a file into a folder and another into a hard link
+	// to a file under .git; rolling back must restore both without writing through.
+	reshape := shellLine(`(mkdir .git 2>nul) & echo private>.git\private && del base && mklink /H base .git\private && del CLAUDE.md && mkdir CLAUDE.md && echo inner>CLAUDE.md\inner`,
+		"mkdir -p .git && echo private > .git/private && rm base && ln .git/private base && rm CLAUDE.md && mkdir CLAUDE.md && echo inner > CLAUDE.md/inner")
 	p.turns = []codex.Response{
-		reply(write("base", "unwanted change"), report("done", "try once")),
+		reply(write("base", "unwanted change"), tool("shell", map[string]string{"command": reshape}), report("done", "try once")),
+		reply(tool("shell", map[string]string{"command": shellLine(`type .git\private`, "cat .git/private")}), tool("read", map[string]string{"path": "CLAUDE.md"})),
 		reply(write("final", "published"), report("done", "ready")), reply(report("done", "accepted")),
 	}
 	var turns int
@@ -163,8 +176,14 @@ func TestRollbackSnapshot(t *testing.T) {
 		}
 		return codex.Response{}, errors.New("extra turn")
 	})
-	res, err := taskloop.Run(t.Context(), g.ID, o)
-	if err != nil || git(t, g.Repo, "show", res.Commit+":base") != "base" || git(t, g.Repo, "show", res.Commit+":final") != "published" {
+	res, err := run(t.Context(), g.ID, o)
+	if err != nil || git(t, g.Repo, "show", res.Commit+":base") != "base" || git(t, g.Repo, "show", res.Commit+":final") != "published" || git(t, g.Repo, "show", res.Commit+":CLAUDE.md") != "source C" {
 		t.Fatalf("%+v %v", res, err)
 	}
+	var reshaped bool
+	if err := db.QueryRow("select json_extract(report,'$.commands[0].exit_code')=0 from pieces where id='p1'").Scan(&reshaped); err != nil || !reshaped {
+		t.Fatal("first piece did not reshape the files", err)
+	}
+	expectOutput(t, p.requests[2], "shell", "exit_code=0", "private")
+	expectOutput(t, p.requests[2], "read", "source C")
 }

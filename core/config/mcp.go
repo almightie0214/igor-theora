@@ -43,8 +43,8 @@ func (s MCPServer) validate() error {
 }
 
 // Decode errors may contain credentials, so report fixed messages instead.
-func LoadMCP() (map[string]MCPServer, map[string]string) {
-	dir, err := SecretsDir()
+func LoadMCP(profile string) (map[string]MCPServer, map[string]string) {
+	dir, err := SecretsDir(profile)
 	if err != nil {
 		return nil, map[string]string{"mcp.json": "cannot locate MCP settings"}
 	}

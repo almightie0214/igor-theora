@@ -31,7 +31,7 @@ func (roles Roles) Chat(t config.Target) *Role {
 	return &Role{name: "assistant", targets: []config.Target{t}, accounts: roles.pool}
 }
 
-func Load(home string, progress io.Writer, client *http.Client, states StateStore) (Roles, error) {
+func Load(home, profile string, progress io.Writer, client *http.Client, states StateStore) (Roles, error) {
 	if states == nil {
 		return Roles{}, fmt.Errorf("provider account state store is required")
 	}
@@ -48,7 +48,7 @@ func Load(home string, progress io.Writer, client *http.Client, states StateStor
 	if progress == nil {
 		progress = io.Discard
 	}
-	dir, err := config.SecretsDir()
+	dir, err := config.SecretsDir(profile)
 	if err != nil {
 		return Roles{}, err
 	}

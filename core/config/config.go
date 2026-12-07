@@ -27,13 +27,27 @@ func HomeDir() (string, error) {
 	return "", errors.New("set THEORA_HOME or place the executable in <home>\\bin\\")
 }
 
-func SecretsDir() (string, error) {
+// Profile is the user profile folder. Only a program's entry point calls it, once;
+// everything below takes the folder it found.
+func Profile() (string, error) {
 	profile, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
+	return profile, checkProfile(profile)
+}
+
+func checkProfile(profile string) error {
 	if !filepath.IsAbs(profile) {
-		return "", fmt.Errorf("user profile must be absolute: %q", profile)
+		return fmt.Errorf("user profile must be absolute: %q", profile)
+	}
+	return nil
+}
+
+// SecretsDir is where the credentials of the given user profile live.
+func SecretsDir(profile string) (string, error) {
+	if err := checkProfile(profile); err != nil {
+		return "", err
 	}
 	return filepath.Join(profile, ".theora", "secrets"), nil
 }
@@ -53,8 +67,8 @@ type Settings struct {
 // ReadSettings reads theora.json once; stall is used when no limit is set.
 func ReadSettings(home string, stall time.Duration) (Settings, error) {
 	var file struct {
-		Minutes *int64 `json:"no_progress_minutes"`
-		Compact *int   `json:"compaction_percent"`
+		Minutes *float64 `json:"no_progress_minutes"` // fractions allowed, e.g. 0.5
+		Compact *int     `json:"compaction_percent"`
 	}
 	data, err := fileio.ReadFile(filepath.Join(home, "config", "theora.json"))
 	if err == nil {
@@ -73,10 +87,11 @@ func ReadSettings(home string, stall time.Duration) (Settings, error) {
 		s.Compact = *file.Compact
 	}
 	if n := file.Minutes; n != nil && *n != 0 {
-		if *n < 0 || *n > math.MaxInt64/int64(time.Minute) {
+		stall := *n * float64(time.Minute)
+		if *n < 0 || stall >= math.MaxInt64 || stall < float64(time.Millisecond) {
 			return Settings{}, errors.New("no_progress_minutes must be a nonnegative duration in minutes")
 		}
-		s.Stall = time.Duration(*n) * time.Minute
+		s.Stall = time.Duration(stall)
 	}
 	return s, nil
 }

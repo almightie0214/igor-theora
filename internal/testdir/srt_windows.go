@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,10 +16,18 @@ import (
 // SRT serializes tests that share the machine's srt proxy ports.
 func SRT(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("srt.cmd"); err != nil {
+	shim, err := exec.LookPath("srt.cmd")
+	if err != nil {
 		t.Skipf("npm srt unavailable: %v", err)
 	}
-	f, err := os.OpenFile(filepath.Join(os.TempDir(), "theora-srt-test.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[runtime.GOARCH]
+	exe := filepath.Join(filepath.Dir(shim), "node_modules", "@anthropic-ai", "sandbox-runtime", "vendor", "srt-win", arch, "srt-win.exe")
+	// One lock per account, whatever TEMP a test package sets: srt's proxy ports are shared.
+	local, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(filepath.Join(local, "Temp", "theora-srt-test.lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,34 +46,45 @@ func SRT(t *testing.T) {
 			t.Error(err)
 		}
 	})
-}
-
-// KeptRoots reads srt-win's records independently of the sandbox cleanup code.
-func KeptRoots(t *testing.T, dir string) []string {
-	t.Helper()
-	shim, err := exec.LookPath("srt.cmd")
+	// Under the lock no other srt test in this checkout runs, so a new root under
+	// the test folders is this test's leftover. Other programs' grants do not count.
+	dir, err := baseDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[runtime.GOARCH]
-	exe := filepath.Join(filepath.Dir(shim), "node_modules", "@anthropic-ai", "sandbox-runtime", "vendor", "srt-win", arch, "srt-win.exe")
-	out, err := exec.CommandContext(t.Context(), exe, "status").Output()
+	before := keptRoots(t, exe, dir)
+	t.Cleanup(func() {
+		for _, root := range keptRoots(t, exe, dir) {
+			if !slices.Contains(before, root) {
+				t.Errorf("srt persistent write grant left: %s", root)
+			}
+		}
+	})
+}
+
+// keptRoots lists the persistent write grants under dir that srt-win status reports,
+// as the product's cleanup sees them. In state "unknown" status lists no roots; this
+// machine shows it while only other programs' older records remain, and turns to
+// "present" with the roots as soon as a grant of this build is kept.
+func keptRoots(t *testing.T, exe, dir string) []string {
+	t.Helper()
+	out, err := exec.Command(exe, "status").Output()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("srt-win status: %v", err)
 	}
 	var status struct {
 		User struct {
 			Grants struct{ Roots []string } `json:"persistent_grants"`
 		}
 	}
-	if err := json.Unmarshal(out, &status); err != nil || status.User.Grants.Roots == nil {
-		t.Fatalf("expected srt-win user.persistent_grants.roots: %v", err)
+	if err := json.Unmarshal(out, &status); err != nil {
+		t.Fatalf("srt-win status: %v: %s", err, out)
 	}
 	var roots []string
 	for _, root := range status.User.Grants.Roots {
-		path := strings.TrimPrefix(root, `\\?\`)
-		if rel, err := filepath.Rel(dir, path); err == nil && filepath.IsLocal(rel) {
-			roots = append(roots, path)
+		root = strings.TrimPrefix(root, `\\?\`)
+		if rel, err := filepath.Rel(dir, root); err == nil && filepath.IsLocal(rel) {
+			roots = append(roots, root)
 		}
 	}
 	return roots

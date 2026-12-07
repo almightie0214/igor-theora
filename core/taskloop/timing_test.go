@@ -9,11 +9,11 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 func TestPreviousPassCheckTimes(t *testing.T) {
+	t.Parallel()
 	root := testdir.New(t)
 	g, o, impl := fixture(t, root)
 	g.Criteria[0].Verify = "auto"
@@ -31,7 +31,7 @@ func TestPreviousPassCheckTimes(t *testing.T) {
 		reviewer := &script{turns: []codex.Response{reply(report("done", "criterion met"))}}
 		o.Orchestrator, o.Reviewer = coord, reviewer
 		impl.turns = []codex.Response{reply(write("check.cmd", shellLine("@echo accepted "+g.ID+"\r\n", "echo accepted "+g.ID+"\n")), call("report", "status", "done", "summary", "checker", "command", command))}
-		res, err := taskloop.Run(t.Context(), g.ID, o)
+		res, err := run(t.Context(), g.ID, o)
 		if err != nil || res.Reason != "passed" {
 			t.Fatalf("%s: %+v %v; gate: %s", g.ID, res, err, output(coord.requests[len(coord.requests)-1], "propose_done"))
 		}
@@ -39,20 +39,20 @@ func TestPreviousPassCheckTimes(t *testing.T) {
 		_, tail, ok := strings.Cut(prompt, "# Task and gate evidence\n")
 		body, _, _ := strings.Cut(tail, "\n\n# Base to candidate diff")
 		var evidence struct {
-			Pairs struct {
+			Times struct {
 				Previous json.RawMessage `json:"previous_pass_check_times"`
-			}
+			} `json:"check_times"`
 		}
 		if err := json.Unmarshal([]byte(body), &evidence); err != nil || !ok {
 			t.Fatalf("review input %q: %v", body, err)
 		}
 		if want, ok := previous[repo]; ok {
 			var got gate.CheckTimes
-			if err := json.Unmarshal(evidence.Pairs.Previous, &got); err != nil || !reflect.DeepEqual(got, want) {
+			if err := json.Unmarshal(evidence.Times.Previous, &got); err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("%s previous times %+v, want %+v: %v", g.ID, got, want, err)
 			}
-		} else if string(evidence.Pairs.Previous) != `"이전 통과 없음"` {
-			t.Fatalf("first pass of %s: %s", repo, evidence.Pairs.Previous)
+		} else if string(evidence.Times.Previous) != `"이전 통과 없음"` {
+			t.Fatalf("first pass of %s: %s", repo, evidence.Times.Previous)
 		}
 		previous[repo] = checkStoredTimes(t, g.ID)
 	}

@@ -27,6 +27,7 @@ type Message struct {
 }
 type Session struct {
 	Role                      string
+	Profile                   string // the user profile ~ stands for in the assistant's paths
 	Provider                  Provider
 	Tools                     Tools
 	Contract                  string

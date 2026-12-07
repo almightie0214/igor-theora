@@ -81,7 +81,8 @@ func verifySignature(t *testing.T, parts []string, public string) {
 }
 
 func TestConsolePush(t *testing.T) {
-	home := testdir.Home(t)
+	t.Parallel()
+	home, profile := testdir.Home(t)
 	const origin = "https://node.ts.net"
 	var public atomic.Value
 	var status atomic.Int32
@@ -94,7 +95,6 @@ func TestConsolePush(t *testing.T) {
 	}))
 	defer srv.Close()
 	status.Store(201)
-	t.Setenv("THEORA_TEST_PUSH_CERT", base64.StdEncoding.EncodeToString(srv.Certificate().Raw))
 	db, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)
@@ -111,8 +111,8 @@ func TestConsolePush(t *testing.T) {
 		}
 	}
 	decide("stop")
-	c := startHomeConsole(t, home)
-	path := filepath.Join(os.Getenv("USERPROFILE"), ".theora", "secrets", "console-vapid.json")
+	c := startHomeConsole(t, home, profile, "THEORA_TEST_PUSH_CERT="+base64.StdEncoding.EncodeToString(srv.Certificate().Raw))
+	path := filepath.Join(profile, ".theora", "secrets", "console-vapid.json")
 	var key struct {
 		Public string `json:"public_key"`
 	}
@@ -214,8 +214,9 @@ func eventually(t *testing.T, condition func() bool) {
 }
 
 func TestInvalidVAPIDPreserved(t *testing.T) {
+	t.Parallel()
 	c := startConsole(t)
-	dir := filepath.Join(os.Getenv("USERPROFILE"), ".theora", "secrets")
+	dir := filepath.Join(c.profile, ".theora", "secrets")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}

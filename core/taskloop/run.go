@@ -19,20 +19,23 @@ import (
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/sandbox"
-	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type Options struct {
-	Home, WorkerExe                     string
-	Store                               *store.Store
-	Orchestrator, Implementer, Reviewer session.Provider
-	Client                              *http.Client
-	Progress                            io.Writer
-	Stall                               time.Duration
-	Compact                             int
-	StartWorker                         func(context.Context, string, string, sandbox.Policy, sandbox.Env) (Worker, error)
+	Home, WorkerExe string
+	Profile         string // the user profile whose secrets the workers must not read
+	Store           *store.Store
+	Client          *http.Client
+	Progress        io.Writer
+	// StartWorker is the only test seam: it keeps srt out of most Task tests; TestTaskWithSRT runs the real one.
+	// Remove it when Tasks can run with the sandbox off; tests then use that setting.
+	StartWorker func(context.Context, string, string, sandbox.Policy, sandbox.Env) (Worker, error)
+	// Filled by configure from theora.json.
+	roles   provider.Roles
+	stall   time.Duration
+	compact int
 }
 
 type Result struct {
@@ -301,18 +304,11 @@ func newRunDir(task Task, home string) (string, string, error) {
 }
 
 func (opts *Options) configure() error {
-	if opts.Orchestrator != nil {
-		return nil
-	}
 	settings, err := config.ReadSettings(opts.Home, sandbox.DefaultStall)
 	if err != nil {
 		return err
 	}
-	opts.Stall, opts.Compact = settings.Stall, settings.Compact
-	roles, err := provider.Load(opts.Home, opts.Progress, opts.Client, opts.Store)
-	if err != nil {
-		return err
-	}
-	opts.Orchestrator, opts.Implementer, opts.Reviewer = roles.Orchestrator, roles.Implementer, roles.Reviewer
-	return nil
+	opts.stall, opts.compact = settings.Stall, settings.Compact
+	opts.roles, err = provider.Load(opts.Home, opts.Profile, opts.Progress, opts.Client, opts.Store)
+	return err
 }

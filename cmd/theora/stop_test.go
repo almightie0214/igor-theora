@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,16 +27,17 @@ func (p pendingRequest) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestConsoleStopsRun(t *testing.T) {
+	t.Parallel()
 	fixture := newTaskCLI(t)
 	id := fixture.add()
 	fixture.fakeProvider("planner")
-	c := startHomeConsole(t, fixture.home)
+	c := startHomeConsole(t, fixture.home, fixture.profile)
 	pending := pendingRequest{started: make(chan struct{}), other: fixture.client.Transport}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- cli.Command(ctx, []string{"run", id}, &http.Client{Transport: pending}, io.Discard)
+		done <- cli.Command(ctx, []string{"run", id}, fixture.home, fixture.profile, &http.Client{Transport: pending}, io.Discard)
 	}()
 	select {
 	case <-pending.started:
@@ -54,4 +56,10 @@ func TestConsoleStopsRun(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	c.check("POST", "/api/tasks/"+id+"/stop", "", "", nil, 409)
+	out := fixture.command("status", id)
+	for _, want := range []string{id + "  끝남: canceled", "harness  Task 끝남 → canceled", "종료 canceled"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in %s", want, out)
+		}
+	}
 }

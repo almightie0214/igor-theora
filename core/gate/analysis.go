@@ -2,7 +2,6 @@ package gate
 
 import (
 	"cmp"
-	"math"
 	"path"
 	"regexp"
 	"strconv"
@@ -12,13 +11,6 @@ import (
 )
 
 type Flag struct{ Kind, Path, Detail string }
-type LineCounts struct{ Added, Deleted int }
-type PairMetrics struct {
-	Added, Deleted                 int
-	IndentDelta, MaxIndent, StdDev float64
-	Test, Other                    LineCounts
-	Times                          CheckTimes `json:"current_check_times"`
-}
 
 var (
 	dependency  = regexp.MustCompile(`^(go\.(mod|sum|work|work\.sum)|package(-lock)?\.json|.*-lock\..+|cargo\..+|pyproject\.toml|requirements.*\.txt|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|uv\.lock|pipfile(\.lock)?|gemfile(\.lock)?|composer\.(json|lock)|pom\.xml|build\.gradle(\.kts)?|gradle\.lockfile)$`)
@@ -124,26 +116,19 @@ func walkPatch(patch []byte, line func(name string, added bool, text string)) {
 	}
 }
 
-func analyze(diff snapshot.Diff, metricPatch []byte, def Definition) ([]Flag, PairMetrics) {
-	var p PairMetrics
+func analyze(diff snapshot.Diff, def Definition) []Flag {
 	paths := commandPaths(def)
-	counts := make(map[string]LineCounts)
+	counts := make(map[string]struct{ Added, Deleted int })
 	secrets := make(map[string]bool)
 	walkPatch(diff.Patch, func(name string, added bool, s string) {
 		c := counts[name]
-		group := &p.Other
-		if testName.MatchString(strings.ToLower(name)) {
-			group = &p.Test
-		}
 		if added {
 			c.Added++
-			group.Added++
 			if secret.MatchString(s) {
 				secrets[name] = true
 			}
 		} else {
 			c.Deleted++
-			group.Deleted++
 		}
 		counts[name] = c
 	})
@@ -165,8 +150,7 @@ func analyze(diff snapshot.Diff, metricPatch []byte, def Definition) ([]Flag, Pa
 			flags = append(flags, Flag{"secret", change.Path, "added line matches a credential pattern"})
 		}
 	}
-	p.complexity(metricPatch)
-	return flags, p
+	return flags
 }
 
 func pathFlags(name string, refs []string) []Flag {
@@ -182,29 +166,4 @@ func pathFlags(name string, refs []string) []Flag {
 		flags = append(flags, Flag{"gate", name, "gate definition, command path or test helper"})
 	}
 	return flags
-}
-
-func (p *PairMetrics) complexity(patch []byte) {
-	var mean, m2 float64
-	walkPatch(patch, func(_ string, added bool, s string) {
-		if strings.TrimSpace(s) == "" {
-			return
-		}
-		leading := s[:len(s)-len(strings.TrimLeft(s, " \t"))]
-		level := float64(strings.Count(leading, "\t")) + float64(strings.Count(leading, " "))/4
-		if !added {
-			p.Deleted++
-			p.IndentDelta -= level
-			return
-		}
-		p.Added++
-		p.IndentDelta += level
-		p.MaxIndent = max(p.MaxIndent, level)
-		delta := level - mean
-		mean += delta / float64(p.Added)
-		m2 += delta * (level - mean)
-	})
-	if p.Added != 0 {
-		p.StdDev = math.Sqrt(m2 / float64(p.Added))
-	}
 }

@@ -21,7 +21,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func configureSRTMCP(t *testing.T, project string, o *taskloop.Options, p *script) {
+func configureSRTMCP(t *testing.T, project string, o *options, p *script) {
 	t.Helper()
 	exe := filepath.Join(o.Home, "bin", "fixture.exe")
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./core/taskloop/testdata/mcp")
@@ -29,7 +29,7 @@ func configureSRTMCP(t *testing.T, project string, o *taskloop.Options, p *scrip
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build MCP: %s, %v", out, err)
 	}
-	dir, err := config.SecretsDir()
+	dir, err := config.SecretsDir(o.Profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +37,7 @@ func configureSRTMCP(t *testing.T, project string, o *taskloop.Options, p *scrip
 		"local":  {Command: []string{exe}, Env: map[string]string{"MCP_ECHO": "pong"}},
 		"broken": {Command: []string{"missing-mcp-fixture.exe"}},
 		"early":  {Command: []string{exe, "fail"}},
+		"spare":  {Command: []string{exe}},
 	}}
 	data, err := json.Marshal(settings)
 	if err != nil {
@@ -106,8 +107,9 @@ func checkMCPStderr(t *testing.T, progress string) {
 }
 
 func TestTaskBrokenMCP(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
-	dir, err := config.SecretsDir()
+	dir, err := config.SecretsDir(o.Profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +120,7 @@ func TestTaskBrokenMCP(t *testing.T) {
 	var progress bytes.Buffer
 	o.Progress = &progress
 	p.turns = []codex.Response{reply(write("result.txt", "ok"), report("done", "ready")), reply(report("done", "accepted"))}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("%+v %v %s", res, err, progress.String())
 	}
@@ -139,8 +141,9 @@ func (w refusingWorker) Spawn([]string, map[string]string, string, func([]byte))
 }
 
 func TestTaskDropsFailedMCP(t *testing.T) {
+	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
-	dir, err := config.SecretsDir()
+	dir, err := config.SecretsDir(o.Profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +162,7 @@ func TestTaskDropsFailedMCP(t *testing.T) {
 	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass"))}}
 	var progress bytes.Buffer
 	o.Progress = &progress
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("%+v %v %s", res, err, progress.String())
 	}

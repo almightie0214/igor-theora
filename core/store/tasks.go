@@ -71,15 +71,15 @@ type RoundResult struct {
 	Snapshot, Stage string
 	Verdict         any
 	Project         string
-	PairMetrics     any
+	CheckTimes      any // replaces the project's previous pass so the next pass can compare
 	Facts           any
 	Interpretation  string
 	Decision        *Decision
 }
 
-func (s *Store) LatestPairMetrics(project string) ([]byte, error) {
+func (s *Store) LatestCheckTimes(project string) ([]byte, error) {
 	var data []byte
-	err := s.db.QueryRow("SELECT metrics FROM pair_metrics WHERE project=? ORDER BY rowid DESC LIMIT 1", project).Scan(&data)
+	err := s.db.QueryRow("SELECT times FROM last_pass_check_times WHERE project=?", project).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -97,9 +97,10 @@ func (s *Store) FinishRound(task string, round int, result RoundResult) error {
 		WHERE task_id=? AND number=?`, now, result.Snapshot, jsonText{result.Verdict}, result.Stage, task, round)); err != nil {
 		return err
 	}
-	if result.PairMetrics != nil {
-		if _, err := tx.Exec("INSERT INTO pair_metrics(project, task_id, metrics, recorded_at) VALUES(?, ?, ?, ?)",
-			result.Project, task, jsonText{result.PairMetrics}, now); err != nil {
+	if result.CheckTimes != nil {
+		if _, err := tx.Exec(`INSERT INTO last_pass_check_times(project, times, recorded_at) VALUES(?, ?, ?)
+			ON CONFLICT(project) DO UPDATE SET times=excluded.times, recorded_at=excluded.recorded_at`,
+			result.Project, jsonText{result.CheckTimes}, now); err != nil {
 			return err
 		}
 	}

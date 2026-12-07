@@ -165,19 +165,14 @@ func (r *Repo) writeTree(ctx context.Context, files map[string]entry) (string, e
 	return strings.TrimSpace(string(out)), err
 }
 
-func (r *Repo) ExportDiff(ctx context.Context, base, candidate string) (Diff, []byte, error) {
+func (r *Repo) ExportDiff(ctx context.Context, base, candidate string) (Diff, error) {
 	from, err := r.exportTree(ctx, base)
 	if err != nil {
-		return Diff{}, nil, err
+		return Diff{}, err
 	}
 	to, err := r.exportTree(ctx, candidate)
 	if err != nil {
-		return Diff{}, nil, err
+		return Diff{}, err
 	}
-	diff, err := r.Diff(ctx, from, to, math.MaxInt)
-	if err != nil {
-		return Diff{}, nil, err
-	}
-	metrics, err := r.output(ctx, "diff-tree", "--no-commit-id", "-r", "-p", "-U0", "-M", "-w", "--no-ext-diff", "--no-textconv", from, to, "--")
-	return diff, metrics, err
+	return r.Diff(ctx, from, to, math.MaxInt)
 }

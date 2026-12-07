@@ -49,12 +49,8 @@ type Rules struct {
 	lockPaths     map[string]string
 }
 
-func Load(home string) (*Rules, error) {
-	secrets, err := config.SecretsDir()
-	if err != nil {
-		return nil, err
-	}
-	profile, err := os.UserHomeDir()
+func Load(home, profile string) (*Rules, error) {
+	secrets, err := config.SecretsDir(profile)
 	if err != nil {
 		return nil, err
 	}

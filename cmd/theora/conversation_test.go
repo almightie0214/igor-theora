@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -20,6 +21,7 @@ import (
 )
 
 func TestConsoleConversationAPI(t *testing.T) {
+	t.Parallel()
 	c := startConsole(t)
 	repo := testdir.New(t)
 	if out, err := exec.CommandContext(t.Context(), "git", "init", "-b", "main", repo).CombinedOutput(); err != nil {
@@ -74,6 +76,14 @@ func TestConsoleConversationAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.checkRulesAndWithdrawal(created.ID, repo)
+
+	// Role settings that cannot be read refuse a new conversation with their own cause.
+	home, profile := testdir.Home(t)
+	writeFile(t, filepath.Join(home, "config", "theora.json"), `{"roles":`)
+	broken := startHomeConsole(t, home, profile)
+	if out := broken.check("POST", "/api/conversations", makeBody("말", "", ""), "", nil, 500); !strings.Contains(out, "unexpected end of JSON input") {
+		t.Fatal(out)
+	}
 }
 
 func (c *consoleTest) checkModelsAndFolders(repo string) {
@@ -90,6 +100,27 @@ func (c *consoleTest) checkModelsAndFolders(repo string) {
 		t.Fatal(folders)
 	}
 	c.check("GET", "/api/folders?path=relative", "", "", nil, 400)
+	// One level: folders only, Git ones marked, hidden ones and files left out.
+	dir := testdir.New(t)
+	for _, sub := range []string{"Repo/.git", "repo2/.git", "plain/deep", ".hidden"} {
+		writeFile(t, filepath.Join(dir, sub, "x"), "")
+	}
+	writeFile(t, filepath.Join(dir, "file.txt"), "")
+	folders = conversation.FolderList{} // decoding reuses elements, and a false Git is left out of the JSON
+	c.getJSON("/api/folders?path="+url.QueryEscape(dir), &folders)
+	want := []conversation.Folder{{Name: "plain", Path: filepath.Join(dir, "plain")}, {Name: "Repo", Path: filepath.Join(dir, "Repo"), Git: true}, {Name: "repo2", Path: filepath.Join(dir, "repo2"), Git: true}}
+	if !slices.Equal(folders.Folders, want) || folders.Parent != filepath.Dir(dir) || folders.Git {
+		t.Fatalf("%+v", folders)
+	}
+	secrets, err := config.SecretsDir(c.profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(secrets, "x"), "")
+	c.check("GET", "/api/folders?path="+url.QueryEscape(secrets), "", "", nil, 400)
+	if c.getJSON("/api/folders", &folders); len(folders.Folders) == 0 {
+		t.Fatal("no roots")
+	}
 }
 
 func (c *consoleTest) checkConversationView(repo, id, image string) {
@@ -147,6 +178,9 @@ func (c *consoleTest) checkRulesAndWithdrawal(conversationID, repo string) {
 		Rules []permission.Rule
 	}
 	c.check("POST", "/api/permissions", `{"action":"shell","target":"fixture-cmd","effect":"deny"}`, "", nil, 200)
+	// A saved rule cannot loosen a locked one: Task registration and secret files keep asking.
+	c.check("POST", "/api/permissions", `{"action":"theora","target":"task_add","effect":"allow"}`, "", nil, 400)
+	c.check("POST", "/api/permissions", `{"action":"read","target":"~/.ssh/id*","effect":"allow"}`, "", nil, 400)
 	c.getJSON("/api/permissions", &cfg)
 	index, locked := -1, -1
 	for i, r := range cfg.Rules {

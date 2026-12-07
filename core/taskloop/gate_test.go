@@ -2,7 +2,6 @@ package taskloop_test
 
 import (
 	"encoding/json"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,6 +41,7 @@ func gateResults(t *testing.T) []gate.Verdict {
 }
 
 func TestGateIsolationAndBaseDefinition(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	put(t, filepath.Join(g.Repo, ".gitignore"), ".env\n*.tmp\n")
 	put(t, filepath.Join(g.Repo, ".env"), shellLine("original bytes\r\n", "original bytes\n"))
@@ -51,7 +51,7 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 		reply(tool("shell", map[string]string{"command": shellLine(`echo implementer>"%GOCACHE%\marker"`, `echo implementer>"$GOCACHE/marker"`)}), write(".env", "changed"), write("build.tmp", "artifact"), write(".gitignore", ""), write(gate.Filename, `{"checks":[{"run":"echo model-defined-gate"}]}`), done),
 		reply(write("fixed", "yes"), done), reply(tool("read", map[string]string{"path": "gate-output"})), reply(report("done", "accepted")),
 	}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Round != 2 {
 		t.Fatalf("%+v %v; verdicts %+v", res, err, gateResults(t))
 	}
@@ -75,6 +75,7 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 }
 
 func TestGateFailureKeysAndLogs(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	done := report("done", "ready")
 	p.turns = []codex.Response{reply(write("work", "one"), done), reply(write("work", "two"), done)}
@@ -83,8 +84,8 @@ func TestGateFailureKeysAndLogs(t *testing.T) {
 	goCmd := shellLine("(for /L %i in (1,1,1200) do @echo prefix-%i) & "+failGo+" & exit /b 1", `seq -f 'prefix-%g' 1200; cat work; echo; echo '--- FAIL: TestBoundary/sub (0.01s)'; echo 'FAIL example.org/pkg 0.02s'; seq -f 'output-line-%g' 1200; exit 1`)
 	other := shellLine("type work & exit /b 3", "cat work; exit 3")
 	setChecks(t, g.Repo, goCmd, other)
-	res, err := taskloop.Run(t.Context(), g.ID, o)
-	if err == nil || res.Reason != "error" {
+	res, err := run(t.Context(), g.ID, o)
+	if err == nil || res.Reason != "all_blocked" {
 		t.Fatalf("%+v %v", res, err)
 	}
 	vs := gateResults(t)
@@ -107,13 +108,14 @@ func TestGateFailureKeysAndLogs(t *testing.T) {
 }
 
 func TestGatePrepareFailure(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	o.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
 	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["echo failed-install && git rev-parse --verify missing-ref"],"checks":[{"run":"echo unexpected-check"}]}`)
 	git(t, g.Repo, "commit", "-am", "prepare")
 	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready"))}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
-	if err == nil || res.Reason != "error" {
+	res, err := run(t.Context(), g.ID, o)
+	if err == nil || res.Reason != "all_blocked" {
 		t.Fatalf("%+v %v", res, err)
 	}
 	v := gateResults(t)[0]
@@ -123,6 +125,7 @@ func TestGatePrepareFailure(t *testing.T) {
 }
 
 func TestGateStalledCommandShowsCause(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	o.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
 	var progress strings.Builder
@@ -130,7 +133,7 @@ func TestGateStalledCommandShowsCause(t *testing.T) {
 	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["`+stallLine+`"],"checks":[{"run":"echo unexpected-check"}]}`)
 	git(t, g.Repo, "commit", "-am", "prepare")
 	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready"))}
-	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil {
+	if _, err := run(t.Context(), g.ID, o); err == nil {
 		t.Fatal("expected the orchestrator script to run out")
 	}
 	v := gateResults(t)[0]
@@ -147,6 +150,7 @@ func TestGateStalledCommandShowsCause(t *testing.T) {
 }
 
 func TestGeneratedGateDefinition(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		bad  []codex.Response
@@ -157,7 +161,7 @@ func TestGeneratedGateDefinition(t *testing.T) {
 		{"repeated JSON error", []codex.Response{reply(report("done", `{"unknown":[]}`)), reply(report("done", `{"unknown":[]}`))}, true},
 		{"failed prepare then fixed", []codex.Response{reply(report("done", `{"prepare":["echo missing && git rev-parse --verify missing-ref"],"checks":[{"run":"echo ok"}]}`))}, false},
 		{"missing report then fixed", []codex.Response{reply(), reply(), reply()}, false},
-		{"path not in base then fixed", []codex.Response{reply(report("done", `{"checks":[{"run":"echo ok","paths":["base","no-such-dir"]}]}`))}, false},
+		{"paths outside or missing then fixed", []codex.Response{reply(report("done", `{"checks":[{"run":"echo ok","paths":["../outside"]}]}`)), reply(report("done", `{"checks":[{"run":"echo ok","paths":["base","no-such-dir"]}]}`))}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, o, p := fixture(t, testdir.New(t))
@@ -169,11 +173,9 @@ func TestGeneratedGateDefinition(t *testing.T) {
 				p.turns = append(p.turns, reply(report("done", `{"prepare":["echo prepared>install"],"checks":[{"run":"git hash-object install"}]}`)),
 					reply(tool("shell", map[string]string{"command": "git ls-files --error-unmatch theora.gate.json && echo yes>result"}), report("done", "ready")), reply(report("done", "accepted")))
 			}
-			res, err := taskloop.Run(t.Context(), g.ID, o)
+			res, err := run(t.Context(), g.ID, o)
 			if tc.stop {
-				if err == nil || res.Reason != "error" || !strings.Contains(res.Detail, "unknown gate field") || res.Round != 0 || res.Commit != "" || len(p.requests) != 2 {
-					t.Fatalf("%+v %v", res, err)
-				}
+				checkGenerationStopped(t, res, err, p.requests)
 				return
 			}
 			if err != nil || res.Reason != "passed" || len(p.requests) != len(tc.bad)+3 {
@@ -181,14 +183,33 @@ func TestGeneratedGateDefinition(t *testing.T) {
 			}
 			checkReviewerTools(t, p.requests[0])
 			checkGeneratedCommit(t, g.Repo, parent, res)
-			if len(tc.bad) > 0 {
-				req := p.requests[len(tc.bad)]
-				if req.RunID == p.requests[0].RunID || !strings.Contains(messages(req), "# Handoff") {
-					t.Fatal("generation did not restart with handoff")
-				}
-			}
+			checkGenerationRestarted(t, p.requests, len(tc.bad))
 
 		})
+	}
+}
+
+// checkGenerationStopped finds a repeated JSON error ending the Task before
+// any round.
+func checkGenerationStopped(t *testing.T, res taskloop.Result, err error, requests []codex.Request) {
+	t.Helper()
+	if err == nil || res.Reason != "error" || !strings.Contains(res.Detail, "unknown gate field") || res.Round != 0 || res.Commit != "" || len(requests) != 2 {
+		t.Fatalf("%+v %v", res, err)
+	}
+}
+
+// checkGenerationRestarted finds each refused definition followed by a new
+// session that starts from a handoff.
+func checkGenerationRestarted(t *testing.T, requests []codex.Request, bad int) {
+	t.Helper()
+	if bad > 0 {
+		req := requests[bad]
+		if req.RunID == requests[0].RunID || !strings.Contains(messages(req), "# Handoff") {
+			t.Fatal("generation did not restart with handoff")
+		}
+		if bad == 2 && !strings.Contains(messages(requests[1]), "../outside") {
+			t.Fatal("refused path missing from handoff", messages(requests[1]))
+		}
 	}
 }
 
@@ -211,57 +232,76 @@ func checkGeneratedCommit(t *testing.T, repo, parent string, res taskloop.Result
 }
 
 func TestGateClassification(t *testing.T) {
+	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
-	for _, name := range []string{"tools", "tools-alt", "test", "testdata", "tests", ".github/workflows"} {
-		if err := os.MkdirAll(filepath.Join(g.Repo, name), 0700); err != nil {
-			t.Fatal(err)
-		}
-		put(t, filepath.Join(g.Repo, name, "keep"), "base")
-	}
-	put(t, filepath.Join(g.Repo, "tests", "short"), "first\nsecond\n")
-	put(t, filepath.Join(g.Repo, "old.spec.ts"), "removed\n")
-	git(t, g.Repo, "add", ".")
-	git(t, g.Repo, "commit", "-m", "classification base")
-	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":[],"checks":[{"run":"echo ./tools ./... || go test ./...","paths":["."]}]}`)
-	git(t, g.Repo, "commit", "-am", "gate fixture")
+	prepareClassificationBase(t, g.Repo)
 	token := "AKIA" + strings.Repeat("X", 16)
-	p.turns = []codex.Response{reply(write("go.mod", "module example\n"), write("package.json", "{}"), write(".github/workflows/ci.yml", "ci"), write("install.ps1", "echo build"), write("tools/check.go", "file"), write("tools-alt/check.go", "file"), write("test/added", "test"), write("testdata/input", "data"), write("tests/short", "first\n"), write("new_test.go", "test"), write("config.txt", token), write("README", "harmless"), tool("shell", map[string]string{"command": shellLine("del old.spec.ts", "rm old.spec.ts")}), report("done", "ready")), reply(report("done", "accepted"))}
-	_, err := taskloop.Run(t.Context(), g.ID, o)
+	p.turns = []codex.Response{reply(write("go.mod", "module example\n"), write("package.json", "{}"), write(".github/workflows/ci.yml", "ci"), write("install.ps1", "echo build"), write("tools/check.go", "file"), write("tools-alt/check.go", "file"), write("test/added", "test"), write("testdata/input", "data"), write("tests/short", "first\n"), write("new_test.go", "test"), write("config.txt", token), write("README", "harmless"), tool("shell", map[string]string{"command": shellLine(`del old.spec.ts && move moved\keep renamed`, "rm old.spec.ts && mv moved/keep renamed")}), report("done", "ready")), reply(report("done", "accepted"))}
+	_, err := run(t.Context(), g.ID, o)
 	if err != nil {
 		t.Fatal(err)
 	}
 	v := gateResults(t)[0]
-	var got []string
+	unchecked := checkClassifiedFlags(t, v, token)
+	checkSelectedChecks(t, v, unchecked)
+	if prompt := messages(p.requests[1]); !strings.Contains(prompt, `"Flags":[`) || !strings.Contains(prompt, `"check_times":{`) || !strings.Contains(prompt, "test_reduction") || !strings.Contains(prompt, `"skipped_checks":["echo web"]`) || !strings.Contains(prompt, "unchecked") {
+		t.Fatal("missing review evidence")
+	}
+}
+
+// prepareClassificationBase commits the folders and files the changes touch
+// and a gate whose checks name paths.
+func prepareClassificationBase(t *testing.T, repo string) {
+	t.Helper()
+	for _, name := range []string{"tools", "tools-alt", "test", "testdata", "tests", ".github/workflows", "web", "moved"} {
+		if err := os.MkdirAll(filepath.Join(repo, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		put(t, filepath.Join(repo, name, "keep"), "base")
+	}
+	put(t, filepath.Join(repo, "tests", "short"), "first\nsecond\n")
+	put(t, filepath.Join(repo, "old.spec.ts"), "removed\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-m", "classification base")
+	// paths match whole segments, ignore case and count both names of a rename.
+	put(t, filepath.Join(repo, gate.Filename), `{"prepare":[],"checks":[{"run":"echo ./tools ./... || go test ./...","paths":["TOOLS","tests/","Old.Spec.ts"]},{"run":"echo web","paths":["web\\"]},{"run":"echo moved","paths":["moved/keep"]}]}`)
+	git(t, repo, "commit", "-am", "gate fixture")
+}
+
+// checkClassifiedFlags finds each change flagged by kind without the
+// credential, and returns the unchecked paths.
+func checkClassifiedFlags(t *testing.T, v gate.Verdict, token string) []string {
+	t.Helper()
+	var got, unchecked []string
 	for _, f := range v.Flags {
+		if f.Kind == "unchecked" {
+			unchecked = append(unchecked, f.Path)
+			continue
+		}
 		got = append(got, f.Kind+"/"+f.Path)
 		if strings.Contains(f.Detail, token) {
 			t.Fatal("credential leaked in flag")
 		}
 	}
-	want := []string{"dependency/go.mod", "dependency/package.json", "gate/package.json", "build/.github/workflows/ci.yml", "build/install.ps1", "gate/tools/check.go", "gate/testdata/input", "test_reduction/tests/short", "test_reduction/old.spec.ts", "secret/config.txt"}
+	want := []string{"dependency/go.mod", "dependency/package.json", "gate/package.json", "build/.github/workflows/ci.yml", "build/install.ps1", "gate/tools/check.go", "gate/testdata/input", "gate/moved/keep", "test_reduction/tests/short", "test_reduction/old.spec.ts", "secret/config.txt"}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Fatalf("flags %q, want %q", got, want)
 	}
-	if prompt := messages(p.requests[1]); !strings.Contains(prompt, `"Flags":[`) || !strings.Contains(prompt, `"Pairs":{`) || !strings.Contains(prompt, "test_reduction") {
-		t.Fatal("missing review evidence")
-	}
+	return unchecked
 }
 
-func TestGatePairMetrics(t *testing.T) {
-	g, o, p := fixture(t, testdir.New(t))
-	put(t, filepath.Join(g.Repo, "example.go"), "    removed\nunchanged\n")
-	put(t, filepath.Join(g.Repo, "example_test.go"), "        old\n")
-	git(t, g.Repo, "add", ".")
-	git(t, g.Repo, "commit", "-m", "metrics base")
-	p.turns = []codex.Response{reply(write("example.go", "\tupdated\nunchanged\n\n"), write("example_test.go", "flat\n\t    nested\n"), write("binary.bin", "\x00binary"), report("done", "ready")), reply(report("done", "accepted"))}
-	_, err := taskloop.Run(t.Context(), g.ID, o)
-	if err != nil {
-		t.Fatal(err)
+// checkSelectedChecks finds only the checks whose paths changed run, and the
+// changed paths no check names left unchecked.
+func checkSelectedChecks(t *testing.T, v gate.Verdict, unchecked []string) {
+	t.Helper()
+	var ran []string
+	for _, c := range v.Checks {
+		ran = append(ran, c.Command)
 	}
-	m := gateResults(t)[0].Pairs
-	if m.Added != 3 || m.Deleted != 2 || m.IndentDelta != 0 || m.MaxIndent != 2 || math.Abs(m.StdDev-math.Sqrt(2.0/3)) > 1e-9 || m.Test != (gate.LineCounts{Added: 2, Deleted: 1}) || m.Other != (gate.LineCounts{Added: 2, Deleted: 1}) {
-		t.Fatalf("metrics %+v", m)
+	if !slices.Equal(ran, []string{"echo ./tools ./... || go test ./...", "echo moved"}) || !slices.Equal(v.Skipped, []string{"echo web"}) ||
+		!slices.Contains(unchecked, "tools-alt/check.go") || slices.ContainsFunc(unchecked, func(p string) bool { return p == "tools/check.go" || p == "tests/short" || p == "renamed" }) {
+		t.Fatalf("ran %q, skipped %q, unchecked %q", ran, v.Skipped, unchecked)
 	}
 }

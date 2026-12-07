@@ -152,9 +152,10 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 				return false, Response{}, ctx.Err()
 			}
 			if retries < 5 {
-				slog.Info("model stream broken; retrying", "run", req.RunID, "try", retries+1, "delay", time.Duration(2<<retries)*time.Second, "cause", err.Error())
+				slog.Info("model stream broken; retrying", "run", req.RunID, "try", retries+1, "cause", err.Error())
 			}
-			return c.backoff(ctx, req, nil, known, retries, fmt.Errorf("model request retry limit (stream broken): %v: %w", err, ErrProviderUnavailable))
+			// The server's Retry-After on the broken response still sets the delay.
+			return c.backoff(ctx, req, resp, known, retries, fmt.Errorf("model request retry limit (stream broken): %v: %w", err, ErrProviderUnavailable))
 		}
 		// Status, items, and usage are discarded so a later observer cannot treat them as auth.
 		if code, message, ok := overloadedFailed(result, err); ok {

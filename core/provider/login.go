@@ -22,7 +22,8 @@ func Login(ctx context.Context, dir, name string, in io.Reader, out io.Writer) (
 	if !ok {
 		return fmt.Errorf("unknown API provider %q", name)
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	// The sandbox must not read the secrets, even where the profile read grant is on.
+	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
 		return err
 	}
 	temp := filepath.Join(dir, "login-"+rand.Text()+".tmp")

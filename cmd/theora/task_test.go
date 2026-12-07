@@ -21,10 +21,10 @@ import (
 )
 
 type taskCLI struct {
-	t          *testing.T
-	db         *sql.DB
-	home, path string
-	client     *http.Client
+	t                   *testing.T
+	db                  *sql.DB
+	home, profile, path string
+	client              *http.Client
 }
 
 func writeFile(t *testing.T, path, text string) {
@@ -39,12 +39,9 @@ func writeFile(t *testing.T, path, text string) {
 
 func newTaskCLI(t *testing.T) *taskCLI {
 	t.Helper()
-	home := testdir.Home(t)
+	home, profile := testdir.Home(t)
 	root := testdir.New(t)
 	repo := filepath.Join(root, "repo")
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
 	writeFile(t, filepath.Join(repo, "theora.gate.json"), `{"checks":[{"run":"echo test"}]}`)
 	for _, args := range [][]string{{"init", "--template=", "-b", "main"}, {"add", "."}, {"-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "-m", "base"}} {
 		cmd := exec.CommandContext(t.Context(), "git", args...)
@@ -58,7 +55,7 @@ func newTaskCLI(t *testing.T) *taskCLI {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	c := &taskCLI{t: t, home: home, path: filepath.Join(root, "task.json"), db: db}
+	c := &taskCLI{t: t, home: home, profile: profile, path: filepath.Join(root, "task.json"), db: db}
 	c.spec("original")
 	return c
 }
@@ -68,7 +65,7 @@ func (c *taskCLI) spec(outcome string) {
 func (c *taskCLI) command(args ...string) string {
 	c.t.Helper()
 	var out bytes.Buffer
-	if err := cli.Command(c.t.Context(), args, c.client, &out); err != nil {
+	if err := cli.Command(c.t.Context(), args, c.home, c.profile, c.client, &out); err != nil {
 		c.t.Fatalf("%v: %v", args, err)
 	}
 	return out.String()
@@ -84,7 +81,7 @@ func (c *taskCLI) add() string {
 }
 func (c *taskCLI) fails(want string, args ...string) {
 	c.t.Helper()
-	err := cli.Command(c.t.Context(), args, c.client, io.Discard)
+	err := cli.Command(c.t.Context(), args, c.home, c.profile, c.client, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), want) {
 		c.t.Fatalf("%v: %v, want %s", args, err, want)
 	}
@@ -98,6 +95,7 @@ func (c *taskCLI) count(want int, query string) {
 }
 
 func TestTaskCommands(t *testing.T) {
+	t.Parallel()
 	c := newTaskCLI(t)
 	c.fails("없는 Task", "run", "absent")
 	c.fails("없는 Task", "tell", "absent", "text")
@@ -105,6 +103,14 @@ func TestTaskCommands(t *testing.T) {
 	c.fails(`unknown field "id"`, "task", "add", c.path)
 	writeFile(t, c.path, `{"repo":"repo","base":"missing","outcome":"test","criteria":[{"text":"x","verify":"auto"}]}`)
 	c.fails("missing", "task", "add", c.path)
+	for spec, want := range map[string]string{
+		`"criteria":[{"text":"x","verify":"manual"}]`:                       "verify (auto or review)",
+		`"criteria":[{"text":"x","verify":"auto"}],"deny_read":["secrets"]`: `deny_read path must be absolute: "secrets"`,
+		`"criteria":[]`: "at least one criterion",
+	} {
+		writeFile(t, c.path, `{"repo":"repo","base":"main","outcome":"test",`+spec+`}`)
+		c.fails(want, "task", "add", c.path)
+	}
 	c.spec("original")
 	id := c.add()
 	if out := c.command("status", id); !strings.Contains(out, "waiting") {
@@ -163,6 +169,7 @@ func (c *taskCLI) updatePinnedTask(id string) {
 }
 
 func TestRunAfterBaseBranchDeleted(t *testing.T) {
+	t.Parallel()
 	c := newTaskCLI(t)
 	id := c.add()
 	for _, args := range [][]string{{"switch", "--detach"}, {"branch", "-d", "main"}} {
@@ -176,6 +183,7 @@ func TestRunAfterBaseBranchDeleted(t *testing.T) {
 }
 
 func TestQueuedTellAndSessionStatus(t *testing.T) {
+	t.Parallel()
 	c := newTaskCLI(t)
 	id := c.add()
 	c.fails("내용", "tell", id, "  ")
@@ -188,7 +196,7 @@ func TestQueuedTellAndSessionStatus(t *testing.T) {
 	}
 	c.fakeProvider("planner")
 	c.fails("blocked", "run", id)
-	if err := cli.Command(t.Context(), []string{"status", id}, nil, failedWrite{}); err == nil {
+	if err := cli.Command(t.Context(), []string{"status", id}, c.home, c.profile, nil, failedWrite{}); err == nil {
 		t.Fatal("expected output failure")
 	}
 	out := c.command("status", id)
@@ -210,7 +218,7 @@ func (c *taskCLI) fakeProvider(wantModel string) {
 	t := c.t
 	target := `[{"provider":"codex","model":"planner","effort":"low"}]`
 	writeFile(t, filepath.Join(c.home, "config", "theora.json"), fmt.Sprintf(`{"roles":{"orchestrator":%s,"implementer":%s,"reviewer":%s}}`, target, target, target))
-	writeFile(t, filepath.Join(os.Getenv("USERPROFILE"), ".theora", "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"fixture"}`)
+	writeFile(t, filepath.Join(c.profile, ".theora", "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"fixture"}`)
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/models" {

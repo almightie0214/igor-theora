@@ -17,8 +17,8 @@ func NormalizedPath(abs string) string {
 	return strings.TrimRight(strings.ToLower(filepath.FromSlash(filepath.Clean(abs))), "\\")
 }
 
-// EventName scopes kernel objects to the same normalized Windows home.
-func EventName(home, purpose, task string) (*uint16, error) {
+// eventName scopes kernel objects to the same normalized Windows home.
+func eventName(home, purpose, task string) (*uint16, error) {
 	abs, err := filepath.Abs(home)
 	if err != nil {
 		return nil, err
@@ -35,7 +35,7 @@ func EventName(home, purpose, task string) (*uint16, error) {
 type Event struct{ handle windows.Handle }
 
 func CreateEvent(home, purpose, task string, exclusive bool) (*Event, error) {
-	name, err := EventName(home, purpose, task)
+	name, err := eventName(home, purpose, task)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +54,7 @@ func CreateEvent(home, purpose, task string, exclusive bool) (*Event, error) {
 }
 
 func OpenEventSender(home, purpose, task string) (*Event, error) {
-	name, err := EventName(home, purpose, task)
+	name, err := eventName(home, purpose, task)
 	if err != nil {
 		return nil, err
 	}

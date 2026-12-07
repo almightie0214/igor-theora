@@ -16,6 +16,7 @@ import (
 )
 
 func TestRoundInterventions(t *testing.T) {
+	t.Parallel()
 	g, o, impl := fixture(t, testdir.New(t))
 	checkWorkerShutdown(t, &o)
 	check := shellLine("type work & findstr /x A work >nul", "cat work; grep -qx A work")
@@ -36,7 +37,7 @@ func TestRoundInterventions(t *testing.T) {
 			review.turns = append(review.turns, reply(report("blocked", "review "+desc)))
 		}
 	}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
+	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "no_progress" || res.Round != 7 || res.Commit != "" || res.CleanupError != "" {
 		t.Fatalf("stopped Task %+v: %v", res, err)
 	}
@@ -60,7 +61,7 @@ func (w *observedWorker) Close() error {
 	return err
 }
 
-func checkWorkerShutdown(t *testing.T, opts *taskloop.Options) {
+func checkWorkerShutdown(t *testing.T, opts *options) {
 	t.Helper()
 	start := opts.StartWorker
 	opts.StartWorker = func(ctx context.Context, exe, dir string, policy sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
@@ -168,7 +169,7 @@ func checkStoppedTask(t *testing.T) {
 		"select count(*) from tasks where status='stopped' and end_reason='no_progress'":                       1,
 		"select count(*) from sessions where ended_at is null":                                                 0,
 		"select count(*) from pieces where status<>'done' or description='after-proposal'":                     0,
-		"select count(*) from pair_metrics":                                                                    0,
+		"select count(*) from last_pass_check_times":                                                           0,
 		"select count(*) from handoffs where round=7 and json_extract(facts,'$.decisions[#-1].choice')='stop'": 1,
 	} {
 		var got int

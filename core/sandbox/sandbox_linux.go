@@ -18,10 +18,8 @@ import (
 var profileSecrets = []string{".theora/secrets"}
 
 func startPlatform(ctx context.Context, executable, dir string, policy Policy, env Env, index string, secrets []string) (*Worker, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, err
-	}
+	// Start checked that the profile is absolute.
+	home := env.Profile
 	// Mask the installation as a whole, then let srt restore only the declared
 	// worker, workspace and cache paths. Verify secrets even in this layout.
 	policy.DenyRead = append(append([]string{}, secrets...), filepath.Join(home, ".theora"))

@@ -1,12 +1,12 @@
 package taskloop_test
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,29 +26,154 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func (*script) RefreshWindow(context.Context, string, string) (int, int, error) {
-	return 1000, 1000, nil
+func TestMain(m *testing.M) {
+	// Every test's Git, the user's included, runs without the account's settings.
+	// Tests that set their own call t.Setenv and stay out of parallel runs.
+	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	os.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	// A host secret the sandbox must not see, and temporary files kept under the repository's test folder.
+	os.Setenv("OPENAI_API_KEY", "host-secret-fixture")
+	// Crash tests rerun this binary and kill it; such a child uses its parent's folder.
+	if os.Getenv("THEORA_TEST_TEMP") != "" {
+		os.Exit(m.Run())
+	}
+	base, err := filepath.Abs(filepath.Join("..", "..", ".theora"))
+	if err == nil {
+		err = os.MkdirAll(base, 0700)
+	}
+	temp := ""
+	if err == nil {
+		temp, err = os.MkdirTemp(base, "temp-")
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Setenv("TEMP", temp)
+	os.Setenv("TMP", temp)
+	os.Setenv("THEORA_TEST_TEMP", temp)
+	code := m.Run()
+	if err := fileio.RemoveAll(temp); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = max(code, 1)
+	}
+	os.Exit(code)
 }
 
-func (*script) Window(context.Context, string, string) (int, error) { return 1000, nil }
+// homes holds the home each test's fixture made, for taskDB.
+var homes sync.Map
 
 type script struct {
 	mu       sync.Mutex
 	turns    []codex.Response
 	requests []codex.Request
+	answer   model // answers instead of turns when set
+	window   int   // context window in the provider's model list; 0 means 1000
+	shrink   int   // window listed after the model reports a context overflow
 }
 
-func (s *script) Complete(_ context.Context, req codex.Request) (codex.Response, error) {
+func (s *script) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+	res, err := s.next(ctx, req)
+	if errors.Is(err, codex.ErrContextOverflow) || res.ErrorCode == "context_length_exceeded" {
+		s.mu.Lock()
+		s.window = cmp.Or(s.shrink, s.window)
+		s.mu.Unlock()
+	}
+	return res, err
+}
+
+func (s *script) next(ctx context.Context, req codex.Request) (codex.Response, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	req.Items = slices.Clone(req.Items)
 	s.requests = append(s.requests, req)
+	if s.answer != nil {
+		s.mu.Unlock()
+		return s.answer(ctx, req)
+	}
+	defer s.mu.Unlock()
 	if len(s.turns) == 0 {
 		return codex.Response{}, errors.New("no scripted response left")
 	}
 	response := s.turns[0]
 	s.turns = s.turns[1:]
 	return response, nil
+}
+
+// answerer is the far end of one role's model calls.
+type answerer interface {
+	Complete(context.Context, codex.Request) (codex.Response, error)
+}
+
+// options is a `theora run` invocation plus what each role's model answers.
+type options struct {
+	taskloop.Options
+	t                                   *testing.T
+	Orchestrator, Implementer, Reviewer answerer
+}
+
+// The implementer's window comes from the provider's model list, so a test can
+// change it after a context overflow; the other roles set theirs.
+const roleSettings = `{"no_progress_minutes":3,"roles":{` +
+	`"orchestrator":[{"provider":"codex","model":"orchestrator","effort":"low","context_window":1000}],` +
+	`"implementer":[{"provider":"codex","model":"implementer","effort":"low"}],` +
+	`"reviewer":[{"provider":"codex","model":"reviewer","effort":"low","context_window":1000}]}}`
+
+// run is `theora run` against a model server that answers each role from o.
+func run(ctx context.Context, id string, o options) (taskloop.Result, error) {
+	roles := map[string]answerer{"orchestrator": o.Orchestrator, "implementer": o.Implementer, "reviewer": o.Reviewer}
+	o.Client = testdir.ModelWithCatalog(o.t, func(r *http.Request, req codex.Request) (codex.Response, error) {
+		var body struct {
+			Key string `json:"prompt_cache_key"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			return codex.Response{}, err
+		}
+		req.RunID = body.Key
+		// Tool results on the wire name only their call.
+		names := map[string]string{}
+		for i, item := range req.Items {
+			if item.Kind == "function_call" {
+				names[item.CallID] = item.Name
+			} else if item.Kind == "function_call_output" {
+				req.Items[i].Name = names[item.CallID]
+			}
+		}
+		m := roles[req.Model]
+		if m == nil {
+			return codex.Response{}, &testdir.HTTPError{Status: 404, Body: `{"error":{"code":"model_not_found"}}`}
+		}
+		res, err := m.Complete(r.Context(), req)
+		return onWire(r, res, err)
+	}, func(*http.Request) string {
+		window := 1000
+		if s, ok := o.Implementer.(*script); ok {
+			s.mu.Lock()
+			window = cmp.Or(s.window, window)
+			s.mu.Unlock()
+		}
+		return fmt.Sprintf(`{"data":[{"id":"implementer","context_window":%d}]}`, window)
+	})
+	return taskloop.Run(ctx, id, o.Options)
+}
+
+// onWire turns a test model's answer into what a provider sends.
+func onWire(r *http.Request, res codex.Response, err error) (codex.Response, error) {
+	var refused *testdir.HTTPError
+	switch {
+	case errors.As(err, &refused):
+		return res, err
+	case errors.Is(err, codex.ErrContextOverflow) || err == nil && res.ErrorCode == "context_length_exceeded":
+		return res, &testdir.HTTPError{Status: 400, Body: `{"error":{"code":"context_length_exceeded","message":"input exceeds the context window"}}`}
+	case err == nil:
+		return res, nil
+	case r.Context().Err() != nil || errors.Is(err, context.Canceled):
+		// A canceled caller hangs up; the provider never answers.
+		<-r.Context().Done()
+		return res, r.Context().Err()
+	}
+	// Any other failure is a refused request: the Task stops as all_blocked.
+	body, _ := json.Marshal(map[string]any{"error": map[string]string{"message": err.Error()}})
+	return res, &testdir.HTTPError{Status: 400, Body: string(body)}
 }
 
 func tool(name string, args map[string]string) codex.Item {
@@ -130,11 +255,11 @@ func put(t *testing.T, path, data string) {
 	}
 }
 
-func fixture(t *testing.T, root string) (taskloop.Task, taskloop.Options, *script) {
+func fixture(t *testing.T, root string) (taskloop.Task, options, *script) {
 	t.Helper()
-	home := testdir.Home(t)
-	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
-	profile := testProfile(t)
+	home, profile := testdir.Home(t)
+	homes.Store(t, home)
+	t.Cleanup(func() { homes.Delete(t) })
 	repo := filepath.Join(root, "target")
 	git(t, root, "init", "--template=", "-b", "main", repo)
 	for name, data := range map[string]string{"AGENTS.md": "source A\n", "CLAUDE.md": "source C\n", "base": "base", "tracked.tmp": "original", ".gitignore": "*.tmp\n", "theora.gate.json": `{"prepare":[],"checks":[{"run":"echo test-result"}]}`} {
@@ -152,8 +277,10 @@ func fixture(t *testing.T, root string) (taskloop.Task, taskloop.Options, *scrip
 			t.Error(err)
 		}
 	})
+	configureModels(t, home, profile)
 	p := new(script)
-	o := taskloop.Options{Store: db, Orchestrator: &script{turns: []codex.Response{pieceCycle(), pieceCycle()}}, Stall: 3 * time.Minute, Home: home, Implementer: p, Reviewer: p, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
+	o := options{t: t, Orchestrator: &script{turns: []codex.Response{pieceCycle(), pieceCycle()}}, Implementer: p, Reviewer: p}
+	o.Options = taskloop.Options{Store: db, Home: home, Profile: profile, StartWorker: func(_ context.Context, _ string, dir string, policy sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
 		cache := env.Cache
 		if filepath.Dir(cache) != filepath.Dir(dir) {
 			return nil, fmt.Errorf("cache outside workspace: %s", cache)
@@ -182,7 +309,23 @@ func fixture(t *testing.T, root string) (taskloop.Task, taskloop.Options, *scrip
 	return g, o, p
 }
 
-func addTask(t *testing.T, g *taskloop.Task, o taskloop.Options) {
+// configureModels saves the roles and a codex API-key account as a person would.
+func configureModels(t *testing.T, home, profile string) {
+	t.Helper()
+	config, theora := filepath.Join(home, "config"), filepath.Join(profile, ".theora")
+	for _, dir := range []string{config, theora} {
+		if err := fileio.EnsurePrivateDirectory(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(theora, "secrets"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(config, "theora.json"), roleSettings)
+	put(t, filepath.Join(theora, "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"sk-taskloop-test-key"}`)
+}
+
+func addTask(t *testing.T, g *taskloop.Task, o options) {
 	t.Helper()
 	if _, err := taskloop.Add(t.Context(), g, o.Store); err != nil {
 		t.Fatal(err)
@@ -243,90 +386,6 @@ func messages(req codex.Request) string {
 	return b.String()
 }
 
-func TestReviewedTreeLanding(t *testing.T) {
-	root := testdir.New(t)
-	g, o, p := fixture(t, root)
-	parent := git(t, g.Repo, "rev-parse", "HEAD")
-
-	long := strings.Repeat("diff evidence\n", 2048) + "end-of-diff\n"
-	p.turns = []codex.Response{
-		reply(write(".gitignore", "patch\n"), write("new.tmp", "ignored"), write("large", "excluded"), write("patch", long),
-			write(".gitattributes", "*.raw text eol=lf\n"), write("bytes.raw", "a\r\nb\r\n"),
-			write(".git/config", "invalid git config"), report("done", "private interpretation")),
-	}
-	reviewer := &script{}
-	o.Reviewer = reviewer
-	reviewer.turns = []codex.Response{
-		reply(tool("read", map[string]string{"path": "base"}), write("forbidden", "x"),
-			tool("edit", map[string]string{"path": "base", "old": "base", "new": "bad"}),
-			tool("shell", map[string]string{"command": shellLine("findstr base base", "cat base")})),
-		reply(report("done", "verified the result")),
-	}
-	var progress bytes.Buffer
-	o.Progress = &progress
-	// Internal Git must ignore the host environment when preparing the candidate.
-	t.Setenv("GIT_CONFIG_COUNT", "1")
-	t.Setenv("GIT_CONFIG_KEY_0", "user.name")
-	t.Setenv("GIT_CONFIG_VALUE_0", "Host checkout")
-	res, err := taskloop.Run(t.Context(), g.ID, o)
-	if err != nil || res.Reason != "passed" || res.Round != 1 {
-		t.Fatalf("%+v %v", res, err)
-	}
-	checkLandedTree(t, g.Repo, res, parent, long)
-	checkWorkspaceRemoved(t, progress.String(), o.Home)
-	if len(p.requests) != 1 || len(reviewer.requests) != 2 {
-		t.Fatalf("implementer/reviewer requests %d/%d", len(p.requests), len(reviewer.requests))
-	}
-	checkReviewRequests(t, slices.Concat(p.requests, reviewer.requests), g.Outcome, long)
-	if !strings.Contains(progress.String(), "passed") || evidence(t, res.Dir, "result.json")["commit"] != res.Commit {
-		t.Fatal("missing progress or result")
-	}
-}
-
-func checkLandedTree(t *testing.T, repo string, res taskloop.Result, parent, long string) {
-	t.Helper()
-	if got := git(t, repo, "rev-parse", res.Commit+"^"); got != parent {
-		t.Fatal(got)
-	}
-	if got := git(t, repo, "rev-parse", "HEAD"); got != res.Commit {
-		t.Fatalf("HEAD %s, landed %s", got, res.Commit)
-	}
-	if got := git(t, repo, "show", "-s", "--format=%an", res.Commit); got != "Theora" {
-		t.Fatal("host configuration changed the landing author", got)
-	}
-	if got := git(t, repo, "show", res.Commit+":patch"); got != strings.TrimSpace(long) {
-		t.Fatal("wrong exported patch")
-	}
-	if got := git(t, repo, "show", res.Commit+":bytes.raw"); got != "a\r\nb" {
-		t.Fatalf("raw bytes %q", got)
-	}
-	if got := git(t, repo, "show", res.Commit+":base"); got != "base" || get(t, repo, "base") != "base" {
-		t.Fatal("wrong base or source checkout changed")
-	}
-	names := strings.Fields(git(t, repo, "ls-tree", "-r", "--name-only", res.Commit))
-	for _, n := range []string{"large", "new.tmp", "tracked.tmp", "forbidden"} {
-		if slices.Contains(names, n) {
-			t.Fatalf("unexpected export %q", n)
-		}
-	}
-}
-
-func checkReviewRequests(t *testing.T, requests []codex.Request, task, long string) {
-	t.Helper()
-	first, review := requests[0], requests[1]
-	checkReviewerTools(t, review)
-	if !strings.Contains(messages(first), "# AGENTS.md\nsource A\n# CLAUDE.md\nsource C\n") || !strings.Contains(messages(first), task) {
-		t.Fatalf("implementer input %+v", first)
-	}
-	prompt := messages(review)
-	if first.RunID == review.RunID || !strings.Contains(prompt, strings.ReplaceAll(strings.TrimSuffix(long, "\n"), "\n", "\n+")) || !strings.Contains(prompt, "test-result") || !strings.Contains(prompt, task) || strings.Contains(prompt, "private interpretation") {
-		t.Fatal("incomplete or shared reviewer context")
-	}
-	if out := messages(requests[2]); strings.Count(out, "error: unknown tool") != 2 || !strings.Contains(out, "exit_code=0\nstdout:\nbase") {
-		t.Fatal("unexpected reviewer tool results")
-	}
-}
-
 func checkReviewerTools(t *testing.T, req codex.Request) {
 	t.Helper()
 	var names []string
@@ -336,167 +395,6 @@ func checkReviewerTools(t *testing.T, req codex.Request) {
 	if !slices.Equal(names, []string{"shell", "read", "recall", "report"}) {
 		t.Fatalf("reviewer tools %v", names)
 	}
-}
-
-func TestWorkspaceParentUnavailable(t *testing.T) {
-	g, o, p := fixture(t, testdir.New(t))
-	parent := filepath.Join(o.Home, "theora-work")
-	put(t, parent, "occupied")
-	res, err := taskloop.Run(t.Context(), g.ID, o)
-	if err == nil || !strings.Contains(err.Error(), parent) || res.Dir != "" || len(p.requests) != 0 || get(t, o.Home, "theora-work") != "occupied" {
-		t.Fatalf("workspace setup: %+v, %v", res, err)
-	}
-}
-
-func TestLoadTask(t *testing.T) {
-	dir := testdir.New(t)
-	path := filepath.Join(dir, "task.json")
-	valid := map[string]any{"repo": "repo", "base": "main", "outcome": "line\n", "criteria": []map[string]string{{"text": "does work", "verify": "auto"}}}
-	check := func(spec map[string]any) (taskloop.Task, error) {
-		data, err := json.Marshal(spec)
-		if err != nil {
-			t.Fatal(err)
-		}
-		put(t, path, string(data))
-		return taskloop.Load(path)
-	}
-	g, err := check(valid)
-	if err != nil || g.Repo != filepath.Join(dir, "repo") || g.Outcome != "line\n" {
-		t.Fatalf("%+v %v", g, err)
-	}
-	for _, tc := range []struct {
-		key   string
-		value any
-	}{
-		{"repo", " "}, {"base", ""}, {"outcome", " "}, {"criteria", []any{}}, {"criteria", []map[string]string{{"text": " ", "verify": "auto"}}}, {"criteria", []map[string]string{{"text": "a", "verify": "manual"}}}, {"deny_read", []string{"relative"}}, {"unknown", 42},
-	} {
-		spec := maps.Clone(valid)
-		spec[tc.key] = tc.value
-		if _, err := check(spec); err == nil {
-			t.Errorf("accepted %s=%v", tc.key, tc.value)
-		}
-	}
-}
-
-func TestTaskWithSRT(t *testing.T) {
-	testdir.SRT(t)
-
-	project, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := testdir.New(t)
-	t.Setenv("TEMP", root)
-	t.Setenv("TMP", root)
-	g, o, p := fixture(t, root)
-	o.StartWorker = nil
-	var progress bytes.Buffer
-	o.Progress = &progress
-	o.WorkerExe = prepareSRTHome(t, project, o.Home)
-	configureSRTMCP(t, project, &o, p)
-	p.turns = []codex.Response{
-		reply(write("result.txt", "from worker"), report("done", "implemented")),
-		reply(tool("shell", map[string]string{"command": "echo changed>result.txt"}),
-			tool("read", map[string]string{"path": "result.txt"})),
-		reply(report("done", "read result")),
-	}
-	res, err := taskloop.Run(t.Context(), g.ID, o)
-	if err != nil {
-		t.Fatalf("run: %+v, %v\n%s", res, err, progress.String())
-	}
-	checkSRTWorkspace(t, progress.String(), o.Home)
-	requireMCPFailure(t, progress.String(), "missing-mcp-fixture.exe")
-	checkMCPStderr(t, progress.String())
-	if toolSpec(p.requests[1], "mcp__local__echo") != "" {
-		t.Fatal("reviewer received MCP")
-	}
-	expectOutput(t, p.requests[2], "shell", "exit_code=")
-	if strings.Contains(output(p.requests[2], "shell"), "exit_code=0") {
-		t.Fatal("reviewer could write to its worktree")
-	}
-	expectOutput(t, p.requests[2], "read", "from worker")
-	if res.Reason != "passed" {
-		t.Fatal(res)
-	}
-	t.Run("write after piece review", func(t *testing.T) { checkWriteAfterPieceReview(t, o.WorkerExe) })
-}
-
-// The workspace and home are prepared before the first worker starts.
-func TestWorkerStartFailure(t *testing.T) {
-	g, o, _ := fixture(t, testdir.New(t))
-	failure := errors.New("worker fixture unavailable")
-	o.StartWorker = func(context.Context, string, string, sandbox.Policy, sandbox.Env) (taskloop.Worker, error) {
-		return nil, failure
-	}
-	observer := &script{turns: []codex.Response{reply(spawn("check startup"), call("wait"))}}
-	o.Orchestrator = observer
-	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil {
-		t.Fatal("unexpected success")
-	}
-	checkPrivateHome(t, o.Home)
-	var piece struct{ Report struct{ Detail string } }
-	if err := json.Unmarshal([]byte(output(observer.requests[len(observer.requests)-1], "wait")), &piece); err != nil || !strings.Contains(piece.Report.Detail, failure.Error()) {
-		t.Fatalf("wait report: %+v, %v", piece, err)
-	}
-}
-
-func checkWriteAfterPieceReview(t *testing.T, exe string) {
-	t.Helper()
-	g, o, p := fixture(t, testdir.New(t))
-	o.WorkerExe, o.StartWorker = exe, nil
-	if err := fileio.EnsurePrivateDirectory(filepath.Join(testProfile(t), ".theora")); err != nil {
-		t.Fatal(err)
-	}
-	o.Orchestrator = &script{turns: []codex.Response{
-		reply(spawn("first write"), call("wait"), call("review", "piece", "p1", "focus", "read result")),
-		reply(spawn("write after review"), call("wait"), propose()),
-	}}
-	p.turns = []codex.Response{
-		reply(write("result.txt", "before review"), report("done", "written")),
-		reply(tool("read", map[string]string{"path": "result.txt"})),
-		reply(report("done", "read result")),
-		reply(write("result.txt", "after review"), report("done", "updated")),
-		reply(report("done", "accepted")),
-	}
-	var progress bytes.Buffer
-	o.Progress = &progress
-	res, err := taskloop.Run(t.Context(), g.ID, o)
-	if err != nil || res.Reason != "passed" {
-		t.Fatalf("run: %+v, %v\n%s", res, err, progress.String())
-	}
-	expectOutput(t, p.requests[2], "read", "before review")
-	if got := git(t, g.Repo, "show", res.Commit+":result.txt"); got != "after review" {
-		t.Fatalf("write after piece review: %q", got)
-	}
-}
-
-func prepareSRTHome(t *testing.T, project, home string) string {
-	t.Helper()
-	bin := filepath.Join(home, "bin")
-	if err := os.Mkdir(bin, 0700); err != nil {
-		t.Fatal(err)
-	}
-	exe := filepath.Join(bin, "theora-worker.exe")
-	testdir.Worker(t, exe)
-	profileHome := filepath.Join(testProfile(t), ".theora")
-	if err := fileio.EnsurePrivateDirectory(profileHome); err != nil {
-		t.Fatal(err)
-	}
-	secrets := filepath.Join(profileHome, "secrets")
-	if err := os.MkdirAll(secrets, 0700); err != nil {
-		t.Fatal(err)
-	}
-	put(t, filepath.Join(secrets, "sentinel"), "test fixture")
-	return exe
-}
-
-func testProfile(t *testing.T) string {
-	t.Helper()
-	profile, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return profile
 }
 
 func shellLine(windows, linux string) string {

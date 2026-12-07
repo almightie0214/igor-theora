@@ -13,6 +13,7 @@ import (
 )
 
 func TestConsoleSnapshotRange(t *testing.T) {
+	t.Parallel()
 	c := startConsole(t)
 	project := testdir.New(t)
 	work := testdir.New(t)
@@ -73,26 +74,4 @@ func TestConsoleSnapshotRange(t *testing.T) {
 		t.Fatal("incorrect file patch", len(diff.Patch), diff.Truncated, diff.End)
 	}
 	c.check("GET", "/api/tasks/"+id+"/diff?file="+url.QueryEscape("../outside"), "", "", nil, 400)
-}
-
-func TestConsoleHealthAfterNotificationFailure(t *testing.T) {
-	home := testdir.Home(t)
-	blockStoreNotification(t, home)
-	c := startHomeConsole(t, home)
-	db := c.db
-	_, err := db.AddTask("repo", "main", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if db.NotificationError() == nil {
-		t.Fatal("missing notification error")
-	}
-	var health struct {
-		OK    bool
-		Error string `json:"notification_error"`
-	}
-	raw := c.check("GET", "/api/health", "", "", nil, 200)
-	if err := json.Unmarshal([]byte(raw), &health); err != nil || health.OK || health.Error != db.NotificationError().Error() {
-		t.Fatal(raw, err)
-	}
 }
