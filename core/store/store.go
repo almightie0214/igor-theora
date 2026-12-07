@@ -65,6 +65,12 @@ func OpenExisting(home string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Another process may have created the file and not yet committed the schema.
+	var tables int
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name='tasks'").Scan(&tables); err != nil || tables == 0 {
+		db.Close()
+		return nil, err
+	}
 	return newStore(db, home), nil
 }
 

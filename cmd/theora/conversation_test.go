@@ -97,6 +97,7 @@ func (c *consoleTest) checkModelsAndFolders(repo string) {
 		writeFile(t, filepath.Join(dir, sub, "x"), "")
 	}
 	writeFile(t, filepath.Join(dir, "file.txt"), "")
+	folders = conversation.FolderList{} // decoding reuses elements, and a false Git is left out of the JSON
 	c.getJSON("/api/folders?path="+url.QueryEscape(dir), &folders)
 	want := []conversation.Folder{{Name: "plain", Path: filepath.Join(dir, "plain")}, {Name: "Repo", Path: filepath.Join(dir, "Repo"), Git: true}, {Name: "repo2", Path: filepath.Join(dir, "repo2"), Git: true}}
 	if !slices.Equal(folders.Folders, want) || folders.Parent != filepath.Dir(dir) || folders.Git {
