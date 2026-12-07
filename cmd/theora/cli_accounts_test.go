@@ -179,7 +179,14 @@ func TestCLIAccountFallback(t *testing.T) {
 	// Run 3: every account is known blocked, so no provider is asked.
 	c.fails("blocked", "run", id)
 	s.done()
+	c.checkQuotaRefresh(s, api, reset)
+	c.cliAccountUsage(api, id)
+}
 
+// checkQuotaRefresh: the console refresh stores new windows and reports a refusal without its body.
+func (c *taskCLI) checkQuotaRefresh(s *cliSteps, api *consoleTest, reset string) {
+	t := c.t
+	t.Helper()
 	// The console refresh asks each account's quota in order; a refusal is reported without its body.
 	s.add("GET chatgpt.com A", cliStatus(200, `{"rate_limit":{"primary_window":{"used_percent":100,"limit_window_seconds":3600,"reset_at":`+reset+`}}}`))
 	s.add("GET chatgpt.com B", cliStatus(403, `{"private_key":"leaked-value"}`))
@@ -214,7 +221,6 @@ func TestCLIAccountFallback(t *testing.T) {
 	if fmt.Sprint(got) != "map[claude:401 codex:0 0% codex-2:0 0%]" {
 		t.Fatalf("accounts %v", got)
 	}
-	c.cliAccountUsage(api, id)
 }
 
 // D42, D38: requests of one session share the cache key and the fixed prefix, and encrypted

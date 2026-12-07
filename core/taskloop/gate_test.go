@@ -175,9 +175,7 @@ func TestGeneratedGateDefinition(t *testing.T) {
 			}
 			res, err := run(t.Context(), g.ID, o)
 			if tc.stop {
-				if err == nil || res.Reason != "error" || !strings.Contains(res.Detail, "unknown gate field") || res.Round != 0 || res.Commit != "" || len(p.requests) != 2 {
-					t.Fatalf("%+v %v", res, err)
-				}
+				checkGenerationStopped(t, res, err, p.requests)
 				return
 			}
 			if err != nil || res.Reason != "passed" || len(p.requests) != len(tc.bad)+3 {
@@ -185,17 +183,33 @@ func TestGeneratedGateDefinition(t *testing.T) {
 			}
 			checkReviewerTools(t, p.requests[0])
 			checkGeneratedCommit(t, g.Repo, parent, res)
-			if len(tc.bad) > 0 {
-				req := p.requests[len(tc.bad)]
-				if req.RunID == p.requests[0].RunID || !strings.Contains(messages(req), "# Handoff") {
-					t.Fatal("generation did not restart with handoff")
-				}
-				if len(tc.bad) == 2 && !strings.Contains(messages(p.requests[1]), "../outside") {
-					t.Fatal("refused path missing from handoff", messages(p.requests[1]))
-				}
-			}
+			checkGenerationRestarted(t, p.requests, len(tc.bad))
 
 		})
+	}
+}
+
+// checkGenerationStopped finds a repeated JSON error ending the Task before
+// any round.
+func checkGenerationStopped(t *testing.T, res taskloop.Result, err error, requests []codex.Request) {
+	t.Helper()
+	if err == nil || res.Reason != "error" || !strings.Contains(res.Detail, "unknown gate field") || res.Round != 0 || res.Commit != "" || len(requests) != 2 {
+		t.Fatalf("%+v %v", res, err)
+	}
+}
+
+// checkGenerationRestarted finds each refused definition followed by a new
+// session that starts from a handoff.
+func checkGenerationRestarted(t *testing.T, requests []codex.Request, bad int) {
+	t.Helper()
+	if bad > 0 {
+		req := requests[bad]
+		if req.RunID == requests[0].RunID || !strings.Contains(messages(req), "# Handoff") {
+			t.Fatal("generation did not restart with handoff")
+		}
+		if bad == 2 && !strings.Contains(messages(requests[1]), "../outside") {
+			t.Fatal("refused path missing from handoff", messages(requests[1]))
+		}
 	}
 }
 
@@ -220,19 +234,7 @@ func checkGeneratedCommit(t *testing.T, repo, parent string, res taskloop.Result
 func TestGateClassification(t *testing.T) {
 	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
-	for _, name := range []string{"tools", "tools-alt", "test", "testdata", "tests", ".github/workflows", "web", "moved"} {
-		if err := os.MkdirAll(filepath.Join(g.Repo, name), 0700); err != nil {
-			t.Fatal(err)
-		}
-		put(t, filepath.Join(g.Repo, name, "keep"), "base")
-	}
-	put(t, filepath.Join(g.Repo, "tests", "short"), "first\nsecond\n")
-	put(t, filepath.Join(g.Repo, "old.spec.ts"), "removed\n")
-	git(t, g.Repo, "add", ".")
-	git(t, g.Repo, "commit", "-m", "classification base")
-	// paths match whole segments, ignore case and count both names of a rename.
-	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":[],"checks":[{"run":"echo ./tools ./... || go test ./...","paths":["TOOLS","tests/","Old.Spec.ts"]},{"run":"echo web","paths":["web\\"]},{"run":"echo moved","paths":["moved/keep"]}]}`)
-	git(t, g.Repo, "commit", "-am", "gate fixture")
+	prepareClassificationBase(t, g.Repo)
 	token := "AKIA" + strings.Repeat("X", 16)
 	p.turns = []codex.Response{reply(write("go.mod", "module example\n"), write("package.json", "{}"), write(".github/workflows/ci.yml", "ci"), write("install.ps1", "echo build"), write("tools/check.go", "file"), write("tools-alt/check.go", "file"), write("test/added", "test"), write("testdata/input", "data"), write("tests/short", "first\n"), write("new_test.go", "test"), write("config.txt", token), write("README", "harmless"), tool("shell", map[string]string{"command": shellLine(`del old.spec.ts && move moved\keep renamed`, "rm old.spec.ts && mv moved/keep renamed")}), report("done", "ready")), reply(report("done", "accepted"))}
 	_, err := run(t.Context(), g.ID, o)
@@ -240,7 +242,37 @@ func TestGateClassification(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := gateResults(t)[0]
-	var got, unchecked, ran []string
+	unchecked := checkClassifiedFlags(t, v, token)
+	checkSelectedChecks(t, v, unchecked)
+	if prompt := messages(p.requests[1]); !strings.Contains(prompt, `"Flags":[`) || !strings.Contains(prompt, `"check_times":{`) || !strings.Contains(prompt, "test_reduction") || !strings.Contains(prompt, `"skipped_checks":["echo web"]`) || !strings.Contains(prompt, "unchecked") {
+		t.Fatal("missing review evidence")
+	}
+}
+
+// prepareClassificationBase commits the folders and files the changes touch
+// and a gate whose checks name paths.
+func prepareClassificationBase(t *testing.T, repo string) {
+	t.Helper()
+	for _, name := range []string{"tools", "tools-alt", "test", "testdata", "tests", ".github/workflows", "web", "moved"} {
+		if err := os.MkdirAll(filepath.Join(repo, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		put(t, filepath.Join(repo, name, "keep"), "base")
+	}
+	put(t, filepath.Join(repo, "tests", "short"), "first\nsecond\n")
+	put(t, filepath.Join(repo, "old.spec.ts"), "removed\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-m", "classification base")
+	// paths match whole segments, ignore case and count both names of a rename.
+	put(t, filepath.Join(repo, gate.Filename), `{"prepare":[],"checks":[{"run":"echo ./tools ./... || go test ./...","paths":["TOOLS","tests/","Old.Spec.ts"]},{"run":"echo web","paths":["web\\"]},{"run":"echo moved","paths":["moved/keep"]}]}`)
+	git(t, repo, "commit", "-am", "gate fixture")
+}
+
+// checkClassifiedFlags finds each change flagged by kind without the
+// credential, and returns the unchecked paths.
+func checkClassifiedFlags(t *testing.T, v gate.Verdict, token string) []string {
+	t.Helper()
+	var got, unchecked []string
 	for _, f := range v.Flags {
 		if f.Kind == "unchecked" {
 			unchecked = append(unchecked, f.Path)
@@ -257,14 +289,19 @@ func TestGateClassification(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("flags %q, want %q", got, want)
 	}
+	return unchecked
+}
+
+// checkSelectedChecks finds only the checks whose paths changed run, and the
+// changed paths no check names left unchecked.
+func checkSelectedChecks(t *testing.T, v gate.Verdict, unchecked []string) {
+	t.Helper()
+	var ran []string
 	for _, c := range v.Checks {
 		ran = append(ran, c.Command)
 	}
 	if !slices.Equal(ran, []string{"echo ./tools ./... || go test ./...", "echo moved"}) || !slices.Equal(v.Skipped, []string{"echo web"}) ||
 		!slices.Contains(unchecked, "tools-alt/check.go") || slices.ContainsFunc(unchecked, func(p string) bool { return p == "tools/check.go" || p == "tests/short" || p == "renamed" }) {
 		t.Fatalf("ran %q, skipped %q, unchecked %q", ran, v.Skipped, unchecked)
-	}
-	if prompt := messages(p.requests[1]); !strings.Contains(prompt, `"Flags":[`) || !strings.Contains(prompt, `"check_times":{`) || !strings.Contains(prompt, "test_reduction") || !strings.Contains(prompt, `"skipped_checks":["echo web"]`) || !strings.Contains(prompt, "unchecked") {
-		t.Fatal("missing review evidence")
 	}
 }

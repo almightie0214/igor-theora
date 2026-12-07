@@ -65,6 +65,16 @@ func TestChatTools(t *testing.T) {
 	}
 	first.reply(calls...)
 	req := m.next("chat")
+	c.checkReadResults(req, picture)
+	c.checkArgumentErrors(req, bad, repo)
+	c.checkHostShell(created.ID, m, req, large)
+}
+
+// checkReadResults: search skips ignored, denied and binary files, ~ reads the profile, and
+// images come back to the model within their size limits.
+func (c *consoleTest) checkReadResults(req *chatCall, picture []byte) {
+	t := c.t
+	t.Helper()
 	search := req.output(t, "search")
 	if !strings.Contains(search, "visible.txt:200:마커") {
 		t.Fatal(search)
@@ -93,6 +103,13 @@ func TestChatTools(t *testing.T) {
 	if out := req.output(t, "huge"); !strings.HasPrefix(out, "error:") || !strings.Contains(out, "5242880") {
 		t.Fatal(out)
 	}
+}
+
+// checkArgumentErrors: every call with an unknown tool or bad arguments returns an error,
+// and none of them wrote a file.
+func (c *consoleTest) checkArgumentErrors(req *chatCall, bad map[string]codex.Item, repo string) {
+	t := c.t
+	t.Helper()
 	for id := range bad {
 		if out := req.output(t, id); !strings.HasPrefix(out, "error: ") {
 			t.Fatalf("%s: %q", id, out)
@@ -101,7 +118,6 @@ func TestChatTools(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(repo, "a")); !os.IsNotExist(err) {
 		t.Fatal("a refused call wrote a file", err)
 	}
-	c.checkHostShell(created.ID, m, req, large)
 }
 
 func chatPNG(t *testing.T, width int) []byte {

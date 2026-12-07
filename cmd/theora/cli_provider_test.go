@@ -65,69 +65,7 @@ func cliEffort(t *testing.T, body map[string]json.RawMessage, field, want string
 // its prefix, and the usage report counts each format's tokens and cache hits.
 func TestCLIProviderWire(t *testing.T) {
 	t.Parallel()
-	expires := time.Now().Add(time.Hour).Format(time.RFC3339)
-	key := cliRSAKey(t)
-	account, err := json.Marshal(map[string]string{"type": "service_account", "project_id": "test-project", "private_key_id": "1", "client_email": "test@example.invalid", "private_key": key})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows := []cliProvider{
-		{"codex", "gpt-6.2", "api.openai.com", "/v1/responses", "Authorization", "Bearer K-codex", `{"provider":"codex","api_key":"K-codex"}`, "input", cliResponses,
-			func(t *testing.T, _ *http.Request, first, second map[string]json.RawMessage) {
-				cliCacheKey(t, first, second, `{"ttl":"12h"}`)
-				cliEffort(t, second, "reasoning", "high")
-				if !bytes.Contains(first["input"], []byte("prompt_cache_breakpoint")) {
-					t.Error("no cache breakpoint", string(first["input"]))
-				}
-			}},
-		{"claude", "claude-test", "api.anthropic.com", "/v1/messages", "X-Api-Key", "K-claude", `{"provider":"claude","api_key":"K-claude"}`, "messages", []string{
-			"event: message_start\ndata: " + `{"message":{"usage":{"input_tokens":50,"cache_read_input_tokens":40,"cache_creation_input_tokens":10}}}`,
-			"event: content_block_start\ndata: " + `{"index":0,"content_block":{"type":"thinking"}}`,
-			"event: content_block_delta\ndata: " + `{"index":0,"delta":{"type":"thinking_delta","thinking":"hidden"}}`,
-			"event: content_block_stop\ndata: " + `{"index":0}`,
-			"event: content_block_start\ndata: " + `{"index":1,"content_block":{"type":"text","text":"one"}}`,
-			"event: content_block_delta\ndata: " + `{"index":1,"delta":{"type":"text_delta","text":" two"}}`,
-			"event: content_block_stop\ndata: " + `{"index":1}`,
-			"event: message_delta\ndata: " + `{"delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`,
-			"event: message_stop\ndata: {}"},
-			func(t *testing.T, r *http.Request, first, second map[string]json.RawMessage) {
-				cliEffort(t, second, "output_config", "high")
-				if r.Header.Get("Authorization") != "" {
-					t.Error("API key sent as a bearer token")
-				}
-				cliClaudeTTL(t, first, second)
-			}},
-		{"xai", "grok-test", "api.x.ai", "/v1/responses", "Authorization", "Bearer K-xai",
-			`{"provider":"xai","access_token":"K-xai","refresh_token":"unused","account_id":"x","expires_at":"` + expires + `"}`, "input", cliResponses,
-			func(t *testing.T, r *http.Request, first, second map[string]json.RawMessage) {
-				if key := cliCacheKey(t, first, second, ""); r.Header.Get("x-grok-conv-id") != key {
-					t.Errorf("x-grok-conv-id %q, cache key %q", r.Header.Get("x-grok-conv-id"), key)
-				}
-			}},
-		{"coral", "test-model", "inference.coralbricks.ai", "/v1/responses", "Authorization", "Bearer K-coral", `{"provider":"coral","api_key":"K-coral"}`, "input", cliResponses,
-			func(t *testing.T, _ *http.Request, first, second map[string]json.RawMessage) {
-				cliCacheKey(t, first, second, `{"ttl":"30m"}`)
-			}},
-		{"tokenharbor", "test-model", "tokenharbor.ai", "/v1/responses", "Authorization", "Bearer K-th2", `{"provider":"tokenharbor","api_key":"K-th"}`, "input", cliResponses,
-			func(t *testing.T, r *http.Request, first, second map[string]json.RawMessage) {
-				cliCacheKey(t, first, second, "")
-				if r.Header.Get("x-th-confirm-spend") != "true" {
-					t.Error("spend confirmation header missing")
-				}
-			}},
-		{"hive", "test-model", "api-cdn.thehive.ai", "/api/v3/chat/completions", "Authorization", "Bearer K-hive", `{"provider":"hive","api_key":"K-hive"}`, "messages", []string{
-			`{"choices":[{"delta":{"reasoning_content":"hidden","content":"one"}}]}`, `{"choices":[{"delta":{"content":" two"},"finish_reason":"stop"}]}`,
-			`{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":40}}}`, "[DONE]"},
-			func(t *testing.T, _ *http.Request, _, second map[string]json.RawMessage) {
-				if string(second["reasoning_effort"]) != `"high"` {
-					t.Error("reasoning_effort", string(second["reasoning_effort"]))
-				}
-			}},
-		{"vertex", "test-model", "aiplatform.googleapis.com", "/v1/projects/test-project/locations/global/publishers/google/models/test-model:streamGenerateContent", "Authorization", "Bearer vertex-token",
-			`{"provider":"vertex","service_account":` + string(account) + `}`, "contents", []string{
-				`{"candidates":[{"content":{"parts":[{"text":"hidden","thought":true},{"text":"one"}]}}]}`, `{"candidates":[{"content":{"parts":[{"text":" two"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":5,"cachedContentTokenCount":40}}`},
-			nil},
-	}
+	rows := cliProviderRows(t)
 	c := newTaskCLI(t)
 	repo := filepath.Join(filepath.Dir(c.path), "repo")
 	secrets := filepath.Join(c.profile, ".theora", "secrets")
@@ -195,44 +133,127 @@ func TestCLIProviderWire(t *testing.T) {
 	events := bufio.NewReader(resp.Body)
 	readFrame(t, events)
 	for i, p := range rows {
-		conv := fmt.Sprintf("C-%d", i+1)
-		start, err := json.Marshal(map[string]any{"repo": repo, "text": "첫 말", "model": map[string]string{"provider": p.id, "model": p.model, "effort": "high"}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		api.check("POST", "/api/conversations", string(start), "", nil, 200)
-		want := []cliDelta{{Text: "one"}, {Text: " two"}}
-		switch p.id {
-		case "codex", "coral":
-			want = append([]cliDelta{{Text: "discard"}, {Restart: true}}, want...)
-		case "tokenharbor":
-			want = append([]cliDelta{{Restart: true}}, want...)
-		}
-		if got := cliTurn(t, events, conv, len(want)); !reflect.DeepEqual(got, want) {
-			t.Fatalf("%s first turn deltas %+v", p.id, got)
-		}
-		api.check("POST", "/api/conversations/"+conv+"/messages", `{"text":"둘째 말"}`, "", nil, 200)
-		if got := cliTurn(t, events, conv, 2); !reflect.DeepEqual(got, want[len(want)-2:]) {
-			t.Fatalf("%s second turn deltas %+v", p.id, got)
-		}
-		mu.Lock()
-		requests := seen[p.host]
-		mu.Unlock()
-		asked := 2 // one request per turn, and one more for a first turn that starts over
-		if len(want) > 2 {
-			asked = 3
-		}
-		if len(requests) != asked {
-			t.Fatalf("%s: %d requests", p.id, len(requests))
-		}
-		// The broken first stream said Retry-After: 0, so the retry does not wait the default delay.
-		if p.id == "codex" || p.id == "coral" {
-			if wait := requests[1].at.Sub(requests[0].at); wait > time.Second {
-				t.Errorf("%s retried after %v despite Retry-After: 0", p.id, wait)
-			}
-		}
-		t.Run(p.id, func(t *testing.T) { p.checkTurns(t, requests[len(requests)-2], requests[len(requests)-1]) })
+		checkProviderConversation(t, api, events, repo, fmt.Sprintf("C-%d", i+1), p, &mu, seen)
 	}
+	checkUsageReport(t, api, len(rows))
+}
+
+// cliProviderRows lists each provider with its account file, the stream it answers, and the
+// checks on its second-turn request.
+func cliProviderRows(t *testing.T) []cliProvider {
+	t.Helper()
+	expires := time.Now().Add(time.Hour).Format(time.RFC3339)
+	key := cliRSAKey(t)
+	account, err := json.Marshal(map[string]string{"type": "service_account", "project_id": "test-project", "private_key_id": "1", "client_email": "test@example.invalid", "private_key": key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := []cliProvider{
+		{"codex", "gpt-6.2", "api.openai.com", "/v1/responses", "Authorization", "Bearer K-codex", `{"provider":"codex","api_key":"K-codex"}`, "input", cliResponses,
+			func(t *testing.T, _ *http.Request, first, second map[string]json.RawMessage) {
+				cliCacheKey(t, first, second, `{"ttl":"12h"}`)
+				cliEffort(t, second, "reasoning", "high")
+				if !bytes.Contains(first["input"], []byte("prompt_cache_breakpoint")) {
+					t.Error("no cache breakpoint", string(first["input"]))
+				}
+			}},
+		{"claude", "claude-test", "api.anthropic.com", "/v1/messages", "X-Api-Key", "K-claude", `{"provider":"claude","api_key":"K-claude"}`, "messages", []string{
+			"event: message_start\ndata: " + `{"message":{"usage":{"input_tokens":50,"cache_read_input_tokens":40,"cache_creation_input_tokens":10}}}`,
+			"event: content_block_start\ndata: " + `{"index":0,"content_block":{"type":"thinking"}}`,
+			"event: content_block_delta\ndata: " + `{"index":0,"delta":{"type":"thinking_delta","thinking":"hidden"}}`,
+			"event: content_block_stop\ndata: " + `{"index":0}`,
+			"event: content_block_start\ndata: " + `{"index":1,"content_block":{"type":"text","text":"one"}}`,
+			"event: content_block_delta\ndata: " + `{"index":1,"delta":{"type":"text_delta","text":" two"}}`,
+			"event: content_block_stop\ndata: " + `{"index":1}`,
+			"event: message_delta\ndata: " + `{"delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`,
+			"event: message_stop\ndata: {}"},
+			func(t *testing.T, r *http.Request, first, second map[string]json.RawMessage) {
+				cliEffort(t, second, "output_config", "high")
+				if r.Header.Get("Authorization") != "" {
+					t.Error("API key sent as a bearer token")
+				}
+				cliClaudeTTL(t, first, second)
+			}},
+		{"xai", "grok-test", "api.x.ai", "/v1/responses", "Authorization", "Bearer K-xai",
+			`{"provider":"xai","access_token":"K-xai","refresh_token":"unused","account_id":"x","expires_at":"` + expires + `"}`, "input", cliResponses,
+			func(t *testing.T, r *http.Request, first, second map[string]json.RawMessage) {
+				if key := cliCacheKey(t, first, second, ""); r.Header.Get("x-grok-conv-id") != key {
+					t.Errorf("x-grok-conv-id %q, cache key %q", r.Header.Get("x-grok-conv-id"), key)
+				}
+			}},
+		{"coral", "test-model", "inference.coralbricks.ai", "/v1/responses", "Authorization", "Bearer K-coral", `{"provider":"coral","api_key":"K-coral"}`, "input", cliResponses,
+			func(t *testing.T, _ *http.Request, first, second map[string]json.RawMessage) {
+				cliCacheKey(t, first, second, `{"ttl":"30m"}`)
+			}},
+		{"tokenharbor", "test-model", "tokenharbor.ai", "/v1/responses", "Authorization", "Bearer K-th2", `{"provider":"tokenharbor","api_key":"K-th"}`, "input", cliResponses,
+			func(t *testing.T, r *http.Request, first, second map[string]json.RawMessage) {
+				cliCacheKey(t, first, second, "")
+				if r.Header.Get("x-th-confirm-spend") != "true" {
+					t.Error("spend confirmation header missing")
+				}
+			}},
+		{"hive", "test-model", "api-cdn.thehive.ai", "/api/v3/chat/completions", "Authorization", "Bearer K-hive", `{"provider":"hive","api_key":"K-hive"}`, "messages", []string{
+			`{"choices":[{"delta":{"reasoning_content":"hidden","content":"one"}}]}`, `{"choices":[{"delta":{"content":" two"},"finish_reason":"stop"}]}`,
+			`{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":40}}}`, "[DONE]"},
+			func(t *testing.T, _ *http.Request, _, second map[string]json.RawMessage) {
+				if string(second["reasoning_effort"]) != `"high"` {
+					t.Error("reasoning_effort", string(second["reasoning_effort"]))
+				}
+			}},
+		{"vertex", "test-model", "aiplatform.googleapis.com", "/v1/projects/test-project/locations/global/publishers/google/models/test-model:streamGenerateContent", "Authorization", "Bearer vertex-token",
+			`{"provider":"vertex","service_account":` + string(account) + `}`, "contents", []string{
+				`{"candidates":[{"content":{"parts":[{"text":"hidden","thought":true},{"text":"one"}]}}]}`, `{"candidates":[{"content":{"parts":[{"text":" two"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":5,"cachedContentTokenCount":40}}`},
+			nil},
+	}
+	return rows
+}
+
+// checkProviderConversation runs a two-turn conversation with one provider: the deltas of each
+// turn, the number of requests, an immediate retry after Retry-After: 0, and the second turn
+// against the first.
+func checkProviderConversation(t *testing.T, api *consoleTest, events *bufio.Reader, repo, conv string, p cliProvider, mu *sync.Mutex, seen map[string][]cliRequest) {
+	t.Helper()
+	start, err := json.Marshal(map[string]any{"repo": repo, "text": "첫 말", "model": map[string]string{"provider": p.id, "model": p.model, "effort": "high"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api.check("POST", "/api/conversations", string(start), "", nil, 200)
+	want := []cliDelta{{Text: "one"}, {Text: " two"}}
+	switch p.id {
+	case "codex", "coral":
+		want = append([]cliDelta{{Text: "discard"}, {Restart: true}}, want...)
+	case "tokenharbor":
+		want = append([]cliDelta{{Restart: true}}, want...)
+	}
+	if got := cliTurn(t, events, conv, len(want)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s first turn deltas %+v", p.id, got)
+	}
+	api.check("POST", "/api/conversations/"+conv+"/messages", `{"text":"둘째 말"}`, "", nil, 200)
+	if got := cliTurn(t, events, conv, 2); !reflect.DeepEqual(got, want[len(want)-2:]) {
+		t.Fatalf("%s second turn deltas %+v", p.id, got)
+	}
+	mu.Lock()
+	requests := seen[p.host]
+	mu.Unlock()
+	asked := 2 // one request per turn, and one more for a first turn that starts over
+	if len(want) > 2 {
+		asked = 3
+	}
+	if len(requests) != asked {
+		t.Fatalf("%s: %d requests", p.id, len(requests))
+	}
+	// The broken first stream said Retry-After: 0, so the retry does not wait the default delay.
+	if p.id == "codex" || p.id == "coral" {
+		if wait := requests[1].at.Sub(requests[0].at); wait > time.Second {
+			t.Errorf("%s retried after %v despite Retry-After: 0", p.id, wait)
+		}
+	}
+	t.Run(p.id, func(t *testing.T) { p.checkTurns(t, requests[len(requests)-2], requests[len(requests)-1]) })
+}
+
+// checkUsageReport: the usage report has one row per provider with its tokens and cache hits.
+func checkUsageReport(t *testing.T, api *consoleTest, providers int) {
+	t.Helper()
 	// Each format's token counts reach the usage report: two turns, 100 input of which 40 cached, 5 output.
 	var report struct {
 		Rows []struct {
@@ -242,7 +263,7 @@ func TestCLIProviderWire(t *testing.T) {
 		}
 	}
 	api.getJSON("/api/usage", &report)
-	if len(report.Rows) != len(rows) {
+	if len(report.Rows) != providers {
 		t.Fatalf("usage rows %+v", report.Rows)
 	}
 	for _, r := range report.Rows {

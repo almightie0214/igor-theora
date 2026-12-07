@@ -92,9 +92,17 @@ func TestModelsCommand(t *testing.T) {
 			t.Fatal(p, values, err)
 		}
 	}
+	c.checkConsoleModelList()
+	c.checkRunSkipsUnfitTargets(client, &asked)
+}
+
+// checkConsoleModelList: the console lists the models the command saved and offers those it can use.
+func (c *taskCLI) checkConsoleModelList() {
+	t := c.t
+	t.Helper()
 	// The console's model list shows what the command saved.
 	var got []map[string]any
-	console := startHomeConsole(t, home, c.profile)
+	console := startHomeConsole(t, c.home, c.profile)
 	console.getJSON("/api/models", &got)
 	listed := []map[string]any{
 		{"provider": "claude", "model": "c", "context_window": 2000.0, "configured": false, "efforts": []any{"max", "low"}, "service_tiers": []any{}},
@@ -112,7 +120,13 @@ func TestModelsCommand(t *testing.T) {
 	if want := []struct{ Provider, Model string }{{"claude", "c"}, {"codex", "g"}}; !reflect.DeepEqual(offered.Models, want) {
 		t.Fatalf("conversation models: %+v", offered.Models)
 	}
+}
 
+// checkRunSkipsUnfitTargets: a run passes over targets its models cannot serve.
+func (c *taskCLI) checkRunSkipsUnfitTargets(client *http.Client, asked *[]string) {
+	t := c.t
+	t.Helper()
+	home := c.home
 	// A target whose model lacks the configured tier or effort is passed over: the run asks the next target.
 	id := c.add()
 	writeFile(t, filepath.Join(home, "config/theora.json"), `{"roles":{
@@ -122,7 +136,7 @@ func TestModelsCommand(t *testing.T) {
 	if err := cli.Command(t.Context(), []string{"run", id}, home, c.profile, client, io.Discard); err == nil || !strings.Contains(err.Error(), "blocked") {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(asked, []string{"api.openai.com planner"}) {
-		t.Fatalf("model requests %v", asked)
+	if !reflect.DeepEqual(*asked, []string{"api.openai.com planner"}) {
+		t.Fatalf("model requests %v", *asked)
 	}
 }

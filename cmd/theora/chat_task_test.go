@@ -167,9 +167,18 @@ func (c *consoleTest) chatRegistration(id string, m *chatModel, req *chatCall, f
 		t.Fatal(out)
 	}
 	c.chatNoTasks()
+	return c.checkRegistrationApproved(id, m, req, first)
+}
+
+// checkRegistrationApproved: the card shows the contract and the words; an approval registers
+// and starts the Task from the words the assistant had received.
+func (c *consoleTest) checkRegistrationApproved(id string, m *chatModel, req *chatCall, first string) *chatCall {
+	t := c.t
+	t.Helper()
+	path := "/api/conversations/" + id
 	req.reply(chatFn("allowed", "task_add", chatSpec))
 	m.next("judge").reply(chatFn("pass", "verdict", `{"missing":[]}`))
-	pending = c.chatWait(id, "permission").Pending
+	pending := c.chatWait(id, "permission").Pending
 	if pending == nil || pending.ContractName != "AGENTS.md" || pending.ContractText != chatRules || !slices.Equal(pending.Words, []int{1}) {
 		t.Fatal(pending)
 	}

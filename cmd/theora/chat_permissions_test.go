@@ -34,7 +34,15 @@ func TestChatPermissions(t *testing.T) {
 	if data, err := os.ReadFile(note); err != nil || string(data) != "원래 내용" {
 		t.Fatalf("%q %v", data, err)
 	}
+	c.checkEnvAsksInEveryMode(id, m, req)
+}
 
+// checkEnvAsksInEveryMode: a shell call with model-supplied environment variables asks
+// even in auto mode, and the answer cannot save a rule for it.
+func (c *consoleTest) checkEnvAsksInEveryMode(id string, m *chatModel, req *chatCall) {
+	t := c.t
+	t.Helper()
+	path := "/api/conversations/" + id
 	// The rules judge the command line only; environment variables change what it runs.
 	c.check("PUT", path+"/mode", `{"mode":"auto"}`, "", nil, 200)
 	req.reply(chatFn("plain", "shell", `{"command":"git status"}`))
@@ -43,7 +51,7 @@ func TestChatPermissions(t *testing.T) {
 		t.Fatal(out)
 	}
 	req.reply(chatFn("env", "shell", `{"command":"git status %X%","env":{"X":"& echo injected"}}`))
-	p = c.chatWait(id, "permission").Pending
+	p := c.chatWait(id, "permission").Pending
 	if p == nil || p.Action != "shell" || p.Env["X"] != "& echo injected" || p.Rule != nil && !p.Rule.Locked {
 		t.Fatalf("%+v", p)
 	}

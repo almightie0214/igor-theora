@@ -141,14 +141,20 @@ func TestChatConsoleRestart(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(conv.Dir, "workers", "*")); len(left) != 0 {
 		t.Fatal(left)
 	}
+	checkResumeAfterRestart(t, setup, exe, model, m, id)
+}
 
+// checkResumeAfterRestart: the next console takes the conversation up again at the next word,
+// with every word and answer once, the new MCP tools, and the old commands reported gone.
+func checkResumeAfterRestart(t *testing.T, setup *consoleTest, exe, model string, m *chatModel, id string) {
+	t.Helper()
 	// A console that died between taking a word and writing it down left it taken.
 	if _, err := setup.db.TakeWords(id, true); err != nil {
 		t.Fatal(err)
 	}
-	c, _, _ = chatConsole(t, setup, exe, model)
+	c, _, _ := chatConsole(t, setup, exe, model)
 	c.chatSend(id, "다시", false)
-	req = m.next("chat")
+	req := m.next("chat")
 	if got := chatMCPNames(req); !slices.Equal(got, []string{"mcp__other__hidden"}) {
 		t.Fatal(got)
 	}

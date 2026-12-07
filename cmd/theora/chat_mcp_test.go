@@ -84,6 +84,25 @@ func chatToolSpec(t *testing.T, r *chatCall, name string) string {
 // server whose own text never reaches the assistant.
 func TestChatMCP(t *testing.T) {
 	picture := chatPNG(t, 1)
+	remote, released := chatMCPRemote(t, picture)
+	defer remote.Close()
+	old := http.DefaultTransport
+	http.DefaultTransport = remote.Client().Transport
+	defer func() { http.DefaultTransport = old }()
+
+	c, repo, m, _ := chatServer(t)
+	c.configureMCPServers(remote.URL)
+	id := c.chatCreate(repo, "auto", "MCP 쓰기")
+	req := m.next("chat")
+	c.checkMCPToolList(id, req)
+	req = c.checkMCPCallResults(m, req, picture)
+	req = c.chatMCPStalls(m, req, released)
+	c.chatMCPExit(id, m, req)
+}
+
+// chatMCPRemote starts the HTTPS MCP server: it needs a bearer token, and its stall is
+// released when the console drops that HTTP request.
+func chatMCPRemote(t *testing.T, picture []byte) (*httptest.Server, chan struct{}) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
 	mcp.AddTool(server, &mcp.Tool{Name: "image"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "first"}, &mcp.ImageContent{MIMEType: "image/png", Data: picture}, &mcp.AudioContent{MIMEType: "audio/wav"}, &mcp.TextContent{Text: "last"}}}, nil, nil
@@ -126,12 +145,14 @@ func TestChatMCP(t *testing.T) {
 		}
 		handler.ServeHTTP(w, r)
 	}))
-	defer remote.Close()
-	old := http.DefaultTransport
-	http.DefaultTransport = remote.Client().Transport
-	defer func() { http.DefaultTransport = old }()
+	return remote, released
+}
 
-	c, repo, m, _ := chatServer(t)
+// configureMCPServers writes secrets/mcp.json with working and broken servers, sets a short
+// no-progress limit, and removes the default rule that asks before every MCP call.
+func (c *consoleTest) configureMCPServers(remoteURL string) {
+	t := c.t
+	t.Helper()
 	dir, err := config.SecretsDir(c.profile)
 	if err != nil {
 		t.Fatal(err)
@@ -140,8 +161,8 @@ func TestChatMCP(t *testing.T) {
 		return config.MCPServer{Command: []string{os.Args[0], "-test.run=^TestConsoleProcess$"}, Env: map[string]string{"THEORA_TEST_MCP": "1"}, External: new(false), Tools: tools}
 	}
 	settings, _ := json.Marshal(map[string]any{"servers": map[string]any{
-		"int":  config.MCPServer{URL: remote.URL + "/mcp", Token: "fixture", External: new(false), Tools: []string{"image", "stall"}},
-		"ext":  config.MCPServer{URL: remote.URL + "/mcp", Token: "fixture", Tools: []string{"read", "look"}},
+		"int":  config.MCPServer{URL: remoteURL + "/mcp", Token: "fixture", External: new(false), Tools: []string{"image", "stall"}},
+		"ext":  config.MCPServer{URL: remoteURL + "/mcp", Token: "fixture", Tools: []string{"read", "look"}},
 		"proc": proc("pid"),
 		"wait": proc("progress", "stall"),
 		// Broken entries are reported without the values they hold.
@@ -172,8 +193,13 @@ func TestChatMCP(t *testing.T) {
 	}
 	rule, _ := json.Marshal(rules.Rules[i])
 	c.check("DELETE", "/api/permissions/"+strconv.Itoa(i), string(rule), "", nil, 200)
-	id := c.chatCreate(repo, "auto", "MCP 쓰기")
-	req := m.next("chat")
+}
+
+// checkMCPToolList: the first request lists the working servers' tools, reports broken
+// entries without their values, and strips server text from the tool specs.
+func (c *consoleTest) checkMCPToolList(id string, req *chatCall) {
+	t := c.t
+	t.Helper()
 	if got := chatMCPNames(req); !slices.Equal(got, []string{"mcp__ext__look", "mcp__ext__read", "mcp__int__image", "mcp__int__stall", "mcp__proc__pid", "mcp__wait__progress", "mcp__wait__stall"}) {
 		t.Fatal(got)
 	}
@@ -204,6 +230,13 @@ func TestChatMCP(t *testing.T) {
 	if strings.Contains(chatToolSpec(t, req, "mcp__int__image"), "theora_question") {
 		t.Fatal("an internal server's tool asks for a question")
 	}
+}
+
+// checkMCPCallResults: the calls' results reach the assistant; an external server's result
+// goes through the reader, so its own text never reaches the assistant.
+func (c *consoleTest) checkMCPCallResults(m *chatModel, req *chatCall, picture []byte) *chatCall {
+	t := c.t
+	t.Helper()
 	req.reply(chatFn("image", "mcp__int__image", "{}"), chatFn("missing", "mcp__ext__read", `{"question":"서버 질문"}`),
 		chatFn("ok", "mcp__ext__read", `{"question":"서버 질문","theora_question":"출력 질문"}`), chatFn("pid", "mcp__proc__pid", "{}"))
 	r := m.next("reader")
@@ -226,8 +259,7 @@ func TestChatMCP(t *testing.T) {
 	if raw, _ := json.Marshal(req.Items); strings.Contains(string(raw), "비공개 표식") {
 		t.Fatal("external server text reached the assistant")
 	}
-	req = c.chatMCPStalls(m, req, released)
-	c.chatMCPExit(id, m, req)
+	return req
 }
 
 // 0.01 minutes is 600ms: long enough for a server to start, short enough to wait for.

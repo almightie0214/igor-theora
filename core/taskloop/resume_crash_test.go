@@ -164,13 +164,7 @@ func TestResumeCrashedHarness(t *testing.T) {
 	}
 	root := testdir.New(t)
 	g, o, _ := fixture(t, root)
-	var picture bytes.Buffer
-	if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
-		t.Fatal(err)
-	}
-	put(t, filepath.Join(g.Repo, "pic.png"), picture.String())
-	git(t, g.Repo, "add", "pic.png")
-	git(t, g.Repo, "commit", "-m", "picture")
+	picture := commitPicture(t, g.Repo)
 	dir, ref, start, workspace := killRunningHarness(t, g, o)
 	before, err := os.ReadFile(filepath.Join(o.Home, "crash-request.json"))
 	if err != nil {
@@ -228,24 +222,54 @@ func TestResumeCrashedHarness(t *testing.T) {
 	if git(t, g.Repo, "rev-parse", res.Commit+"^") != latest {
 		t.Fatal("resume did not catch up to the latest base")
 	}
-	expectOutput(t, c.requests[0], "wait", "error:")
-	expectOutput(t, c.requests[1], "wait", "resumed report", start)
-	expectOutput(t, c.requests[2], "wait", `"status":"no_progress"`)
-	if !strings.Contains(messages(c.requests[0]), tip) || !strings.Contains(messages(c.requests[0]), "[p1 p2]") {
-		t.Fatal("missing restart notice", messages(c.requests[0]))
+	checkResumedOrchestrator(t, c.requests, start, tip)
+	checkResumedPiece(t, resumed, picture)
+	checkResumedIdlePiece(t, idle)
+	checkTranscriptLines(t, implTranscript)
+}
+
+// commitPicture adds the picture the implementer reads before the crash to
+// the base.
+func commitPicture(t *testing.T, repo string) []byte {
+	t.Helper()
+	var picture bytes.Buffer
+	if err := png.Encode(&picture, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(repo, "pic.png"), picture.String())
+	git(t, repo, "add", "pic.png")
+	git(t, repo, "commit", "-m", "picture")
+	return picture.Bytes()
+}
+
+// checkResumedOrchestrator finds the restart notice and both spawns in the
+// resumed orchestrator's requests.
+func checkResumedOrchestrator(t *testing.T, requests []codex.Request, start, tip string) {
+	t.Helper()
+	expectOutput(t, requests[0], "wait", "error:")
+	expectOutput(t, requests[1], "wait", "resumed report", start)
+	expectOutput(t, requests[2], "wait", `"status":"no_progress"`)
+	if !strings.Contains(messages(requests[0]), tip) || !strings.Contains(messages(requests[0]), "[p1 p2]") {
+		t.Fatal("missing restart notice", messages(requests[0]))
 	}
 	// The orchestrator transcript lost only its last newline: both spawns survive.
-	for _, item := range c.requests[0].Items {
+	for _, item := range requests[0].Items {
 		if item.Kind == "function_call_output" && (item.CallID == "first" && !strings.Contains(item.Output, "p1") || item.CallID == "second" && !strings.Contains(item.Output, "p2")) {
 			t.Fatalf("spawn output %+v", item)
 		}
 	}
+}
+
+// checkResumedPiece finds the interrupted piece's writes and background
+// command reported as unknown, its image kept and its transcript repaired.
+func checkResumedPiece(t *testing.T, resumed []codex.Request, picture []byte) {
+	t.Helper()
 	// The torn line held the first write's result, so both writes are unknown.
 	if len(resumed) != 3 {
 		t.Fatalf("resumed requests %d", len(resumed))
 	}
 	// The image read before the crash follows the tool results.
-	if last := resumed[0].Items[len(resumed[0].Items)-1]; last.Text != "pic.png" || len(last.Images) != 1 || !bytes.Equal(last.Images[0].Data, picture.Bytes()) {
+	if last := resumed[0].Items[len(resumed[0].Items)-1]; last.Text != "pic.png" || len(last.Images) != 1 || !bytes.Equal(last.Images[0].Data, picture) {
 		t.Fatalf("image after resume %+v", last)
 	}
 	// recall reads the repaired transcript.
@@ -256,6 +280,11 @@ func TestResumeCrashedHarness(t *testing.T) {
 		}
 	}
 	expectOutput(t, resumed[1], "shell_output", "error:", "끊겼다")
+}
+
+// checkResumedIdlePiece finds the idle piece ending in no_progress.
+func checkResumedIdlePiece(t *testing.T, idle []codex.Request) {
+	t.Helper()
 	// Two replies without tools before the crash and one after reach no_progress.
 	if len(idle) != 1 {
 		t.Fatalf("idle piece requests after resume %d", len(idle))
@@ -263,7 +292,6 @@ func TestResumeCrashedHarness(t *testing.T) {
 	if last := idle[0].Items[len(idle[0].Items)-1]; last.Kind != "message" || last.Role == "assistant" || last.Text == "" {
 		t.Fatalf("resumed idle request ends with %+v", last)
 	}
-	checkTranscriptLines(t, implTranscript)
 }
 
 // tearTranscripts cuts the implementer's last line in half and drops the

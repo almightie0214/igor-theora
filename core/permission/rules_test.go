@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/permission"
@@ -21,7 +22,24 @@ import (
 func TestDecisions(t *testing.T) {
 	home, profile := testdir.Home(t)
 	rules, redirects, gitGrant, linked, unix := testdir.New(t), testdir.New(t), testdir.New(t), testdir.New(t), testdir.New(t)
+	locked := makeDecisionLinks(t, profile, linked, unix)
+	r := loadDecisionRules(t, home, profile, rules, redirects, gitGrant, unix)
+	for _, tc := range decisionRows(home, profile, locked, rules, redirects, gitGrant, linked, unix) {
+		if tc.os != "" && tc.os != runtime.GOOS {
+			continue
+		}
+		checkDecision(t, r, tc)
+	}
+}
 
+// decisionCase is one row of the decision table; os limits it to one platform.
+type decisionCase struct{ os, project, dir, mode, action, target, want string }
+
+// makeDecisionLinks links the profile's .ssh and an ordinary folder into the linked project,
+// and on Linux plants dangling, looping and aliasing links in the unix project. It returns
+// the locked .ssh folder.
+func makeDecisionLinks(t *testing.T, profile, linked, unix string) string {
+	t.Helper()
 	// A project link reaches the profile's .ssh and an ordinary folder through another name.
 	for _, name := range []string{".ssh", "public"} {
 		target := filepath.Join(profile, name)
@@ -49,7 +67,12 @@ func TestDecisions(t *testing.T) {
 			}
 		}
 	}
+	return locked
+}
 
+// loadDecisionRules loads the rules with the saved rules each group of rows needs.
+func loadDecisionRules(t *testing.T, home, profile, rules, redirects, gitGrant, unix string) *permission.Rules {
+	t.Helper()
 	r, err := permission.Load(home, profile)
 	if err != nil {
 		t.Fatal(err)
@@ -72,10 +95,13 @@ func TestDecisions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return r
+}
 
-	// Administrative shares name the profile through the local SMB server.
-	unc := func(prefix, name string) string { return prefix + profile[:1] + "$" + profile[2:] + `\` + name }
-	for _, tc := range []struct{ os, project, dir, mode, action, target, want string }{
+// decisionRows is the decision table: each row's project folder, mode, action, target and
+// expected decision.
+func decisionRows(home, profile, locked, rules, redirects, gitGrant, linked, unix string) []decisionCase {
+	return slices.Concat([]decisionCase{
 		// Shell lines are split into commands and redirects before rules apply.
 		{"", rules, "", "auto", "shell", "git status || git push main", "ask"},
 		{"", rules, "", "auto", "shell", "git pushx", "allow"},
@@ -108,52 +134,7 @@ func TestDecisions(t *testing.T) {
 		{"", rules, "", "auto", "mcp", "github/read", "ask"},
 		{"", rules, "", "default", "web", "web_search", "allow"},
 		{"", rules, "", "auto", "web", "example.org", "ask"},
-
-		// Shapes that the cmd.exe parser or the Windows path namespace read differently
-		// from a plain split must not be allowed by an unrelated rule.
-		// A caret outside quotes makes the next quote literal.
-		{"windows", rules, "", "auto", "shell", `git status ^" & del x`, "deny"},
-		{"windows", rules, "", "default", "shell", `git status ^" & calc`, "ask"},
-		{"windows", rules, "", "default", "shell", `git status ^& calc`, "allow"},
-		{"windows", rules, "", "auto", "shell", `git status %X%`, "ask unjudged"},
-		{"windows", rules, "", "auto", "shell", `git status "%X%"`, "ask unjudged"},
-		{"windows", rules, "", "auto", "shell", `git status "unclosed`, "ask unjudged"},
-		{"windows", rules, "", "auto", "shell", `git status ^`, "ask unjudged"},
-		{"windows", rules, "", "auto", "shell", `(git status) & calc`, "ask unjudged"},
-		{"windows", rules, "", "auto", "shell", `git status > %TEMP%\x`, "ask unjudged"},
-		{"windows", rules, "", "auto", "shell", `git status > "` + filepath.Join(profile, ".ssh", "authorized keys") + `"`, "deny locked"},
-		{"windows", rules, "", "default", "shell", `git status >out.txt`, "ask"},
-		{"windows", rules, "", "edit", "shell", `git status 1>>out.txt 2>&1`, "allow"},
-		{"windows", rules, "", "default", "shell", `git status 2>&1`, "allow"},
-		{"windows", rules, "", "default", "shell", `git status > nul`, "allow"},
-		// The first word is compared as cmd.exe resolves it.
-		{"windows", rules, "", "auto", "shell", `"del" x`, "deny"},
-		{"windows", rules, "", "auto", "shell", `DEL.exe x`, "deny"},
-		{"windows", rules, "", "auto", "shell", `@del x`, "deny"},
-		{"windows", rules, "", "auto", "shell", `del/q x`, "deny"},
-		{"windows", rules, "", "auto", "shell", `d^el x`, "deny"},
-		{"windows", rules, "", "auto", "shell", `curl.exe https://example.org`, "ask"},
-		{"windows", rules, "", "auto", "shell", `"curl" https://example.org`, "ask"},
-		{"windows", rules, "", "auto", "shell", `C:\Windows\System32\curl.exe https://example.org`, "ask"},
-		{"windows", rules, "", "default", "shell", `.\git.bat status`, "ask"},
-		{"windows", rules, "", "default", "shell", `"git" status`, "allow"},
-		// Shell runners and cmd constructs hide a nested command line.
-		{"windows", rules, "", "auto", "shell", `cmd /c del x`, "ask unjudged"},
-		{"windows", rules, "", "auto", "shell", `cmd.exe /c calc`, "ask unjudged"},
-		{"windows", rules, "", "auto", "shell", `powershell -c calc`, "ask unjudged"},
-		{"windows", rules, "", "auto", "shell", `pwsh -c calc`, "ask unjudged"},
-		{"windows", rules, "", "auto", "shell", `start calc`, "ask unjudged"},
-		{"windows", rules, "", "auto", "shell", `call x.bat`, "ask unjudged"},
-		{"windows", rules, "", "auto", "shell", `wsl calc`, "ask unjudged"},
-		{"windows", rules, "", "auto", "shell", `bash -c calc`, "ask unjudged"},
-		{"windows", rules, "", "auto", "shell", `if exist x calc`, "ask unjudged"},
-		// UNC paths reach local files through another name.
-		{"windows", rules, "", "default", "read", unc(`\\localhost\`, `.claude\.credentials.json`), "ask unjudged"},
-		{"windows", rules, "", "auto", "read", unc(`\\127.0.0.1\`, `.codex\auth.json`), "ask unjudged"},
-		{"windows", rules, "", "auto", "write", filepath.ToSlash(unc(`\\localhost\`, `.ssh\new-key`)), "ask unjudged"},
-		{"windows", rules, "", "auto", "read", unc(`\\?\UNC\localhost\`, `.ssh\id_ed25519`), "ask unjudged"},
-		{"windows", rules, "", "auto", "read", `\\?\C:\Windows\win.ini`, "deny"},
-
+	}, windowsShapeRows(rules, profile), []decisionCase{
 		// Redirect targets are judged as writes, relative to the command's folder.
 		{"", redirects, "", "edit", "shell", "echo hi >", "ask unjudged"},
 		{"", redirects, "", "edit", "shell", "echo hi | cmd", "ask unjudged"},
@@ -202,30 +183,84 @@ func TestDecisions(t *testing.T) {
 		{"linux", unix, "", "auto", "shell", "echo 'a|b'", "allow"},
 		{"linux", unix, "", "auto", "shell", "git 'push'", "ask"},
 		{"linux", unix, "", "auto", "shell", "cd subdir && echo hi >new", "ask"},
-	} {
-		if tc.os != "" && tc.os != runtime.GOOS {
-			continue
+	})
+}
+
+// windowsShapeRows are the rows for shapes that cmd.exe or the Windows path namespace read
+// differently from a plain split.
+func windowsShapeRows(rules, profile string) []decisionCase {
+	// Administrative shares name the profile through the local SMB server.
+	unc := func(prefix, name string) string { return prefix + profile[:1] + "$" + profile[2:] + `\` + name }
+	return []decisionCase{
+		// Shapes that the cmd.exe parser or the Windows path namespace read differently
+		// from a plain split must not be allowed by an unrelated rule.
+		// A caret outside quotes makes the next quote literal.
+		{"windows", rules, "", "auto", "shell", `git status ^" & del x`, "deny"},
+		{"windows", rules, "", "default", "shell", `git status ^" & calc`, "ask"},
+		{"windows", rules, "", "default", "shell", `git status ^& calc`, "allow"},
+		{"windows", rules, "", "auto", "shell", `git status %X%`, "ask unjudged"},
+		{"windows", rules, "", "auto", "shell", `git status "%X%"`, "ask unjudged"},
+		{"windows", rules, "", "auto", "shell", `git status "unclosed`, "ask unjudged"},
+		{"windows", rules, "", "auto", "shell", `git status ^`, "ask unjudged"},
+		{"windows", rules, "", "auto", "shell", `(git status) & calc`, "ask unjudged"},
+		{"windows", rules, "", "auto", "shell", `git status > %TEMP%\x`, "ask unjudged"},
+		{"windows", rules, "", "auto", "shell", `git status > "` + filepath.Join(profile, ".ssh", "authorized keys") + `"`, "deny locked"},
+		{"windows", rules, "", "default", "shell", `git status >out.txt`, "ask"},
+		{"windows", rules, "", "edit", "shell", `git status 1>>out.txt 2>&1`, "allow"},
+		{"windows", rules, "", "default", "shell", `git status 2>&1`, "allow"},
+		{"windows", rules, "", "default", "shell", `git status > nul`, "allow"},
+		// The first word is compared as cmd.exe resolves it.
+		{"windows", rules, "", "auto", "shell", `"del" x`, "deny"},
+		{"windows", rules, "", "auto", "shell", `DEL.exe x`, "deny"},
+		{"windows", rules, "", "auto", "shell", `@del x`, "deny"},
+		{"windows", rules, "", "auto", "shell", `del/q x`, "deny"},
+		{"windows", rules, "", "auto", "shell", `d^el x`, "deny"},
+		{"windows", rules, "", "auto", "shell", `curl.exe https://example.org`, "ask"},
+		{"windows", rules, "", "auto", "shell", `"curl" https://example.org`, "ask"},
+		{"windows", rules, "", "auto", "shell", `C:\Windows\System32\curl.exe https://example.org`, "ask"},
+		{"windows", rules, "", "default", "shell", `.\git.bat status`, "ask"},
+		{"windows", rules, "", "default", "shell", `"git" status`, "allow"},
+		// Shell runners and cmd constructs hide a nested command line.
+		{"windows", rules, "", "auto", "shell", `cmd /c del x`, "ask unjudged"},
+		{"windows", rules, "", "auto", "shell", `cmd.exe /c calc`, "ask unjudged"},
+		{"windows", rules, "", "auto", "shell", `powershell -c calc`, "ask unjudged"},
+		{"windows", rules, "", "auto", "shell", `pwsh -c calc`, "ask unjudged"},
+		{"windows", rules, "", "auto", "shell", `start calc`, "ask unjudged"},
+		{"windows", rules, "", "auto", "shell", `call x.bat`, "ask unjudged"},
+		{"windows", rules, "", "auto", "shell", `wsl calc`, "ask unjudged"},
+		{"windows", rules, "", "auto", "shell", `bash -c calc`, "ask unjudged"},
+		{"windows", rules, "", "auto", "shell", `if exist x calc`, "ask unjudged"},
+		// UNC paths reach local files through another name.
+		{"windows", rules, "", "default", "read", unc(`\\localhost\`, `.claude\.credentials.json`), "ask unjudged"},
+		{"windows", rules, "", "auto", "read", unc(`\\127.0.0.1\`, `.codex\auth.json`), "ask unjudged"},
+		{"windows", rules, "", "auto", "write", filepath.ToSlash(unc(`\\localhost\`, `.ssh\new-key`)), "ask unjudged"},
+		{"windows", rules, "", "auto", "read", unc(`\\?\UNC\localhost\`, `.ssh\id_ed25519`), "ask unjudged"},
+		{"windows", rules, "", "auto", "read", `\\?\C:\Windows\win.ini`, "deny"},
+	}
+}
+
+// checkDecision sends one row through the real decision entry and compares the effect.
+func checkDecision(t *testing.T, r *permission.Rules, tc decisionCase) {
+	t.Helper()
+	var d permission.Decision
+	if tc.action == "shell" {
+		d = r.DecideShell(tc.project, tc.mode, tc.target, tc.dir)
+	} else {
+		d = r.Decide(tc.project, tc.mode, tc.action, tc.target)
+	}
+	got := d.Effect
+	if d.Rule != nil && d.Rule.Locked {
+		got += " locked"
+	}
+	if d.Unjudged {
+		got += " unjudged"
+		if d.Reason == "" {
+			got += " without reason"
 		}
-		var d permission.Decision
-		if tc.action == "shell" {
-			d = r.DecideShell(tc.project, tc.mode, tc.target, tc.dir)
-		} else {
-			d = r.Decide(tc.project, tc.mode, tc.action, tc.target)
-		}
-		got := d.Effect
-		if d.Rule != nil && d.Rule.Locked {
-			got += " locked"
-		}
-		if d.Unjudged {
-			got += " unjudged"
-			if d.Reason == "" {
-				got += " without reason"
-			}
-		} else if d.Reason != "" {
-			got += " reason"
-		}
-		if got != tc.want {
-			t.Errorf("%s %s %q in %q %q: got %q, want %q (%+v)", tc.mode, tc.action, tc.target, tc.project, tc.dir, got, tc.want, d)
-		}
+	} else if d.Reason != "" {
+		got += " reason"
+	}
+	if got != tc.want {
+		t.Errorf("%s %s %q in %q %q: got %q, want %q (%+v)", tc.mode, tc.action, tc.target, tc.project, tc.dir, got, tc.want, d)
 	}
 }
