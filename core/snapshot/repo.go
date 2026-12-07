@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"io"
 	"os"
 	"os/exec"
@@ -116,7 +117,7 @@ func (r *Repo) publishStore(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
+	defer func() { err = errors.Join(err, fileio.RemoveAll(tmp)) }()
 	staged := *r
 	staged.dir = tmp
 	staged.setEnv()

@@ -1,6 +1,6 @@
 # AGENTS.md — Theora 저장소 계약
 
-이 저장소는 Theora 소스다. Go로 쓰고 Windows 네이티브가 주 실행 환경이다. 지금은 새 코어로 깎아내는 중이다.
+이 저장소는 Theora 소스다. Go로 쓰고 Windows와 Linux에서 네이티브로 돈다. OS마다 다른 코드는 OS 전용 함수를 부르는 부분만 `_windows.go`·`_linux.go`로 나누고, 나머지는 공통 파일에 둔다. 지금은 새 코어로 깎아내는 중이다.
 
 ## 정본
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,7 +39,7 @@ func (r *run) snapshotCommit(ctx context.Context, oid string, original string) (
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(dir)
+	defer fileio.RemoveAll(dir)
 	if err = r.git.copyBase(ctx, dir, r.exportDir(), oid); err != nil {
 		return "", err
 	}

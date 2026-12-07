@@ -3,7 +3,6 @@ package taskloop
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"sync"
 
@@ -35,7 +34,7 @@ func (r *run) cleanupWorkspace(ctx context.Context, workspace string) error {
 	if r.stopDefender != nil {
 		r.stopDefender()
 	}
-	return errors.Join(r.forgetWorkspaceGrants(ctx, workspace), os.RemoveAll(workspace))
+	return errors.Join(r.forgetWorkspaceGrants(ctx, workspace), fileio.RemoveAll(workspace))
 }
 
 func (r *run) observeWorker(w Worker) Worker {

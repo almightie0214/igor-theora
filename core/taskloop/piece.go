@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"math"
 	"os"
 	"path/filepath"
@@ -244,7 +245,7 @@ func (r *run) reviewPiece(ctx context.Context, p *piece, focus, patch string) (r
 	if err != nil {
 		return res, err
 	}
-	defer func() { err = errors.Join(err, os.RemoveAll(cache)) }()
+	defer func() { err = errors.Join(err, fileio.RemoveAll(cache)) }()
 	w, err := r.startWorker(ctx, r.work, cache, true)
 	if err != nil {
 		return res, err

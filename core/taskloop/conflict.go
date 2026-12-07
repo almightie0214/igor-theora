@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,12 +24,12 @@ func (r *run) resolveWorktree(ctx context.Context, actual, tree string, paths []
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(dir)
+	defer fileio.RemoveAll(dir)
 	cache, err := os.MkdirTemp(root, "conflict-cache-")
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(cache)
+	defer fileio.RemoveAll(cache)
 	index := filepath.Join(r.dir, "conflict-index")
 	env := r.copyEnv(index)
 	if _, err = userGit(ctx, actual, env, nil, "read-tree", tree); err != nil {
@@ -56,7 +57,7 @@ func (r *run) resolveWorktree(ctx context.Context, actual, tree string, paths []
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(safe)
+	defer fileio.RemoveAll(safe)
 	s, err := snapshot.Open(ctx, dir, r.storeDir(), r.ref+"-resolution", nil)
 	if err != nil {
 		return "", err

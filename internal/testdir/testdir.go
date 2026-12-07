@@ -2,6 +2,7 @@
 package testdir
 
 import (
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"os"
 	"path/filepath"
 	"testing"
@@ -30,7 +31,7 @@ func New(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.RemoveAll(dir); err != nil {
+		if err := fileio.RemoveAll(dir); err != nil {
 			t.Error(err)
 		}
 	})

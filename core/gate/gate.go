@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"maps"
 	"os"
 	"slices"
@@ -98,7 +99,7 @@ func verify(ctx context.Context, in Input, d Deps, prepareOnly bool) (v Verdict,
 	if err != nil {
 		return v, err
 	}
-	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	defer func() { err = errors.Join(err, fileio.RemoveAll(dir)) }()
 	if err = d.Repo.Materialize(ctx, in.Candidate, dir, true); err != nil {
 		return v, err
 	}
@@ -162,7 +163,7 @@ func (d Deps) withWorker(ctx context.Context, dir string, readOnly bool, run fun
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, os.RemoveAll(cache)) }()
+	defer func() { err = errors.Join(err, fileio.RemoveAll(cache)) }()
 	w, err := d.Start(ctx, dir, cache, readOnly)
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@ package fileio
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -72,4 +73,20 @@ func retry(operation func() error, wait func(time.Duration), retryable func(erro
 		wait(min(delay, 640*time.Millisecond))
 		delay *= 2
 	}
+}
+
+// RemoveAll also removes trees that tools leave read-only, such as Go's module
+// cache: on Linux a file cannot be unlinked from a directory without write permission.
+func RemoveAll(path string) error {
+	err := os.RemoveAll(path)
+	if !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = os.Chmod(p, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(path)
 }

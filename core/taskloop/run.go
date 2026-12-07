@@ -148,7 +148,7 @@ func Run(ctx context.Context, id string, opts Options) (result Result, err error
 		return result, err
 	}
 	if err = r.register(); err != nil {
-		return result, errors.Join(err, os.RemoveAll(filepath.Dir(r.work)))
+		return result, errors.Join(err, fileio.RemoveAll(filepath.Dir(r.work)))
 	}
 	defer func() {
 		if result.Reason == "" {

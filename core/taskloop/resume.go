@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -21,7 +21,7 @@ func (r *run) register() error {
 	if !filepath.IsLocal(r.previous.Workspace) || filepath.Base(r.previous.Workspace) != r.previous.Workspace || r.previous.Workspace == "." {
 		return errors.New("invalid saved workspace")
 	}
-	r.oldCleanup = os.RemoveAll(filepath.Join(r.opts.Home, "theora-work", r.previous.Workspace))
+	r.oldCleanup = fileio.RemoveAll(filepath.Join(r.opts.Home, "theora-work", r.previous.Workspace))
 	var err error
 	r.saved, err = db.History(g.ID)
 	if err != nil {

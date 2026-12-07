@@ -3,6 +3,7 @@ package taskloop
 import (
 	"context"
 	"errors"
+	"github.com/almightie0214/igor-theora/core/fileio"
 
 	"os"
 	"path/filepath"
@@ -115,7 +116,7 @@ func (r *run) copyIndexSnapshot(ctx context.Context, oid string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(tmp)
+	defer fileio.RemoveAll(tmp)
 	if err = r.git.copyBase(ctx, tmp, r.exportDir(), oid); err != nil {
 		return "", err
 	}
@@ -176,7 +177,7 @@ func (r *run) reapply(ctx context.Context, dir, old string, b folderBackup, dirt
 	if err != nil {
 		return false, "", err
 	}
-	defer os.RemoveAll(tmp)
+	defer fileio.RemoveAll(tmp)
 	shadow := filepath.Join(tmp, "files")
 	if err = os.Mkdir(shadow, 0700); err != nil {
 		return false, "", err

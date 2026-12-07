@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"maps"
 	"math"
 	"os"
@@ -143,7 +144,7 @@ func (r *Repo) writeTree(ctx context.Context, files map[string]entry) (string, e
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(dir)
+	defer fileio.RemoveAll(dir)
 	index := *r
 	index.env = append(slices.Clone(r.env), "GIT_INDEX_FILE="+filepath.Join(dir, "index"))
 	var entries bytes.Buffer

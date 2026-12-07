@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"maps"
 	"os"
 	"os/exec"
@@ -22,7 +23,7 @@ func (r *Repo) Land(ctx context.Context, id, targetRepo, base, message string, p
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(tmp)
+	defer fileio.RemoveAll(tmp)
 	work := filepath.Join(tmp, "tree")
 	if err = os.Mkdir(work, 0700); err != nil {
 		return "", err

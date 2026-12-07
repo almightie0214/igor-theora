@@ -20,7 +20,7 @@ var baseDir = sync.OnceValues(func() (string, error) {
 		return "", err
 	}
 	err = fileio.CreateDirectory(filepath.Join(probe, "p"), "")
-	if cleanupErr := os.RemoveAll(probe); cleanupErr != nil {
+	if cleanupErr := fileio.RemoveAll(probe); cleanupErr != nil {
 		return "", errors.Join(err, cleanupErr)
 	}
 	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {

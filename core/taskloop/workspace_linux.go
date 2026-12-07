@@ -2,6 +2,7 @@ package taskloop
 
 import (
 	"context"
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"os"
 )
 
@@ -12,7 +13,7 @@ func createWorkspaceDirectory(dir string, _ bool) error { return os.Mkdir(dir, 0
 func (r *run) driveWorkspace(_ string) (string, error) { return r.drive() }
 
 func (r *run) cleanupWorkspace(_ context.Context, workspace string) error {
-	return os.RemoveAll(workspace)
+	return fileio.RemoveAll(workspace)
 }
 
 func (r *run) observeWorker(w Worker) Worker { return w }
