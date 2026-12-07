@@ -122,6 +122,30 @@ func TestGatePrepareFailure(t *testing.T) {
 	}
 }
 
+func TestGateStalledCommandShowsCause(t *testing.T) {
+	g, o, p := fixture(t, testdir.New(t))
+	o.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
+	var progress strings.Builder
+	o.Progress = &progress
+	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["`+stallLine+`"],"checks":["echo unexpected-check"]}`)
+	git(t, g.Repo, "commit", "-am", "prepare")
+	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready"))}
+	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil {
+		t.Fatal("expected the orchestrator script to run out")
+	}
+	v := gateResults(t)[0]
+	if v.Pass || !strings.Contains(v.Reason, stallLine) || !strings.Contains(v.Reason, "출력·입출력 없이 멈춤") {
+		t.Fatal(v.Reason)
+	}
+	var n int
+	if err := taskDB(t).QueryRow("select count(*) from decisions where actor='harness' and choice=? and reason like '%3m0s%'", "명령을 멈춤: "+stallLine).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("decisions %d %v", n, err)
+	}
+	if !strings.Contains(progress.String(), "명령을 멈춤: "+stallLine) {
+		t.Fatal(progress.String())
+	}
+}
+
 func TestGeneratedGateDefinition(t *testing.T) {
 	for _, tc := range []struct {
 		name string

@@ -106,6 +106,9 @@ func TestAcceptanceReportAndCommandFacts(t *testing.T) {
 	if err != nil || res.Report == nil || res.Report.Command != "check" || len(p.requests) != 2 {
 		t.Fatalf("report %+v, err %v, requests %d", res.Report, err, len(p.requests))
 	}
+	if out := outputs(p.requests[1])["run"]; !strings.Contains(out, "stopped=stalled (출력·입출력 없이 멈춤)") {
+		t.Fatalf("stop reason missing from model output: %q", out)
+	}
 	if !strings.HasPrefix(outputs(p.requests[1])["end"], "error:") {
 		t.Fatalf("missing rejection: %v", outputs(p.requests[1]))
 	}

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 )
@@ -196,7 +197,7 @@ func (d Deps) check(ctx context.Context, dir string, in Input, prepareOnly bool,
 				}
 				v.Checks = append(v.Checks, c)
 				if len(c.Keys) > 0 {
-					v.Reason = cmp.Or(v.Reason, fmt.Sprintf("%s failed: %s (exit %d, stopped %q)", stage.name, cmd, c.Exit, c.Stopped))
+					v.Reason = cmp.Or(v.Reason, fmt.Sprintf("%s failed: %s (%s)", stage.name, cmd, sandbox.Outcome(c.Exit, c.Stopped)))
 					if stage.name == "prepare" {
 						return nil
 					}

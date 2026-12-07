@@ -1,12 +1,14 @@
 package taskloop
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -82,6 +84,12 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		if e.Request != nil && !e.Memo && s.Role == "orchestrator" {
 			recordErr = r.specReceived()
 			if recordErr != nil {
+				r.abort(recordErr)
+				return
+			}
+		}
+		if e.Work != nil && e.Work.Command != "" {
+			if recordErr = r.stalled(strings.TrimSpace(piece+" "+s.Role), e.Work.Command, e.Work.Stopped); recordErr != nil {
 				r.abort(recordErr)
 				return
 			}
@@ -183,7 +191,7 @@ func eventSummary(e session.Event) (kind, summary string) {
 		return "window_refresh", fmt.Sprintf("%s/%s %d -> %d", e.Window.Provider, e.Window.Model, e.Window.Old, e.Window.New)
 	case e.Work != nil && e.Work.Command != "":
 		if e.Work.Exit != nil {
-			return e.Item.Kind, fmt.Sprintf("%s (exit %d, stopped %q)", e.Work.Command, *e.Work.Exit, e.Work.Stopped)
+			return e.Item.Kind, e.Work.Command + " (" + sandbox.Outcome(*e.Work.Exit, e.Work.Stopped) + ")"
 		}
 		return e.Item.Kind, e.Work.Command
 	case e.Item.Kind == "function_call_output":
@@ -194,4 +202,14 @@ func eventSummary(e session.Event) (kind, summary string) {
 	default:
 		return e.Item.Kind, e.Item.Name + " " + e.Item.CallID
 	}
+}
+
+// stalled records the worker stopping a command that made no progress, so the
+// cause shows in the decisions and the progress output, not only in a log.
+func (r *run) stalled(who, command, stopped string) error {
+	if stopped != "stalled" {
+		return nil
+	}
+	return r.decide("decision", "harness", who+" 명령이 진전 없음", "명령을 멈춤: "+command,
+		fmt.Sprintf("%s %s 동안 출력과 입출력이 늘지 않음", sandbox.StopText(stopped), cmp.Or(r.opts.Stall, sandbox.DefaultStall)))
 }

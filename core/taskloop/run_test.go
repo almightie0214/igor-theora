@@ -68,6 +68,9 @@ func reply(items ...codex.Item) codex.Response {
 	return codex.Response{Status: "completed", Items: items}
 }
 
+// stallLine stands for a command the worker stops for making no progress.
+const stallLine = "stall-without-output"
+
 type worker struct {
 	*sandbox.Worker
 	dir, cache string
@@ -87,6 +90,9 @@ func (w worker) Edit(string, string, string) error { return errors.New("unexpect
 func (w worker) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, error) {
 	if c.Stall != 3*time.Minute {
 		return sandbox.Result{}, fmt.Errorf("command %q stall %s", c.Line, c.Stall)
+	}
+	if c.Line == stallLine {
+		return sandbox.Result{Exit: 1, Stopped: "stalled"}, nil
 	}
 	cmd := testShell(ctx, c.Line)
 	cmd.Dir = filepath.Join(w.dir, c.Dir)

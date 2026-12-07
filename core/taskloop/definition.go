@@ -11,6 +11,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -19,7 +20,10 @@ func (r *run) gateDeps() gate.Deps {
 		Repo: r.store, Workspace: filepath.Dir(r.work), RunDir: r.dir, Stall: r.opts.Stall,
 		Start: r.startWorker, Session: r.gateSession,
 		RecordCheck: func(c gate.CheckResult) error {
-			return r.event("", "harness", "check", fmt.Sprintf("%s: %s (exit %d)", c.Stage, c.Command, c.Exit), c.Output)
+			if err := r.event("", "harness", "check", fmt.Sprintf("%s: %s (%s)", c.Stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)), c.Output); err != nil {
+				return err
+			}
+			return r.stalled(c.Stage+" 검사", c.Command, c.Stopped)
 		},
 	}
 }
