@@ -12,7 +12,8 @@ import (
 func tryLockFile(lock *os.File) (bool, error) {
 	err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	runtime.KeepAlive(lock)
-	if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+	// EAGAIN is the same errno as EWOULDBLOCK here.
+	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return false, nil
 	}
 	return err == nil, os.NewSyscallError("flock", err)

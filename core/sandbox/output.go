@@ -56,22 +56,27 @@ func (b *shellOutput) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-func (b *shellOutput) startFile() error {
-	root, err := os.OpenRoot(b.state)
+// openShellLog opens state/shell-output/name without following links out of state.
+func openShellLog(state, name string, flag int) (*os.File, error) {
+	root, err := os.OpenRoot(state)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer root.Close()
 	if err := root.MkdirAll("shell-output", 0700); err != nil {
-		return err
+		return nil, err
 	}
-	name := filepath.Join("shell-output", fmt.Sprintf("%s-%d.log", b.stem, b.number+1))
-	file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	return root.OpenFile(filepath.Join("shell-output", name), flag|os.O_CREATE|os.O_WRONLY, 0600)
+}
+
+func (b *shellOutput) startFile() error {
+	name := fmt.Sprintf("%s-%d.log", b.stem, b.number+1)
+	file, err := openShellLog(b.state, name, os.O_EXCL)
 	if err != nil {
 		return err
 	}
 	b.file = file
-	b.window.path = filepath.Join(b.state, name)
+	b.window.path = filepath.Join(b.state, "shell-output", name)
 	_, err = file.Write(b.window.data)
 	return err
 }
