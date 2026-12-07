@@ -48,7 +48,7 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 	setChecks(t, g.Repo, shellLine(`if exist "%GOCACHE%\marker" exit /b 2`, `test ! -e "$GOCACHE/marker" || exit 2`), shellLine(`echo gate>"%GOCACHE%\marker"`, `echo gate>"$GOCACHE/marker"`), shellLine("if exist build.tmp exit /b 3", "test ! -e build.tmp || exit 3"), shellLine("findstr /x /c:\"original bytes\" .env", `grep -qx 'original bytes' .env`), shellLine("if not exist fixed exit /b 4", "test -f fixed || exit 4"), "echo checked>gate-output")
 	done := report("done", "ready")
 	p.turns = []codex.Response{
-		reply(tool("shell", map[string]string{"command": shellLine(`echo implementer>"%GOCACHE%\marker"`, `echo implementer>"$GOCACHE/marker"`)}), write(".env", "changed"), write("build.tmp", "artifact"), write(".gitignore", ""), write(gate.Filename, `{"checks":["echo model-defined-gate"]}`), done),
+		reply(tool("shell", map[string]string{"command": shellLine(`echo implementer>"%GOCACHE%\marker"`, `echo implementer>"$GOCACHE/marker"`)}), write(".env", "changed"), write("build.tmp", "artifact"), write(".gitignore", ""), write(gate.Filename, `{"checks":[{"run":"echo model-defined-gate"}]}`), done),
 		reply(write("fixed", "yes"), done), reply(tool("read", map[string]string{"path": "gate-output"})), reply(report("done", "accepted")),
 	}
 	res, err := taskloop.Run(t.Context(), g.ID, o)
@@ -109,7 +109,7 @@ func TestGateFailureKeysAndLogs(t *testing.T) {
 func TestGatePrepareFailure(t *testing.T) {
 	g, o, p := fixture(t, testdir.New(t))
 	o.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
-	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["echo failed-install && git rev-parse --verify missing-ref"],"checks":["echo unexpected-check"]}`)
+	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["echo failed-install && git rev-parse --verify missing-ref"],"checks":[{"run":"echo unexpected-check"}]}`)
 	git(t, g.Repo, "commit", "-am", "prepare")
 	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready"))}
 	res, err := taskloop.Run(t.Context(), g.ID, o)
@@ -127,7 +127,7 @@ func TestGateStalledCommandShowsCause(t *testing.T) {
 	o.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
 	var progress strings.Builder
 	o.Progress = &progress
-	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["`+stallLine+`"],"checks":["echo unexpected-check"]}`)
+	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["`+stallLine+`"],"checks":[{"run":"echo unexpected-check"}]}`)
 	git(t, g.Repo, "commit", "-am", "prepare")
 	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready"))}
 	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil {
@@ -155,8 +155,9 @@ func TestGeneratedGateDefinition(t *testing.T) {
 		{"generated once", nil, false},
 		{"invalid then fixed", []codex.Response{reply(report("done", `{"checks":[]}`))}, false},
 		{"repeated JSON error", []codex.Response{reply(report("done", `{"unknown":[]}`)), reply(report("done", `{"unknown":[]}`))}, true},
-		{"failed prepare then fixed", []codex.Response{reply(report("done", `{"prepare":["echo missing && git rev-parse --verify missing-ref"],"checks":["echo ok"]}`))}, false},
+		{"failed prepare then fixed", []codex.Response{reply(report("done", `{"prepare":["echo missing && git rev-parse --verify missing-ref"],"checks":[{"run":"echo ok"}]}`))}, false},
 		{"missing report then fixed", []codex.Response{reply(), reply(), reply()}, false},
+		{"path not in base then fixed", []codex.Response{reply(report("done", `{"checks":[{"run":"echo ok","paths":["base","no-such-dir"]}]}`))}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, o, p := fixture(t, testdir.New(t))
@@ -165,7 +166,7 @@ func TestGeneratedGateDefinition(t *testing.T) {
 			parent := git(t, g.Repo, "rev-parse", "HEAD")
 			p.turns = slices.Clone(tc.bad)
 			if !tc.stop {
-				p.turns = append(p.turns, reply(report("done", `{"prepare":["echo prepared>install"],"checks":["git hash-object install"]}`)),
+				p.turns = append(p.turns, reply(report("done", `{"prepare":["echo prepared>install"],"checks":[{"run":"git hash-object install"}]}`)),
 					reply(tool("shell", map[string]string{"command": "git ls-files --error-unmatch theora.gate.json && echo yes>result"}), report("done", "ready")), reply(report("done", "accepted")))
 			}
 			res, err := taskloop.Run(t.Context(), g.ID, o)
@@ -221,7 +222,8 @@ func TestGateClassification(t *testing.T) {
 	put(t, filepath.Join(g.Repo, "old.spec.ts"), "removed\n")
 	git(t, g.Repo, "add", ".")
 	git(t, g.Repo, "commit", "-m", "classification base")
-	setChecks(t, g.Repo, "echo ./tools ./... || go test ./...")
+	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":[],"checks":[{"run":"echo ./tools ./... || go test ./...","paths":["."]}]}`)
+	git(t, g.Repo, "commit", "-am", "gate fixture")
 	token := "AKIA" + strings.Repeat("X", 16)
 	p.turns = []codex.Response{reply(write("go.mod", "module example\n"), write("package.json", "{}"), write(".github/workflows/ci.yml", "ci"), write("install.ps1", "echo build"), write("tools/check.go", "file"), write("tools-alt/check.go", "file"), write("test/added", "test"), write("testdata/input", "data"), write("tests/short", "first\n"), write("new_test.go", "test"), write("config.txt", token), write("README", "harmless"), tool("shell", map[string]string{"command": shellLine("del old.spec.ts", "rm old.spec.ts")}), report("done", "ready")), reply(report("done", "accepted"))}
 	_, err := taskloop.Run(t.Context(), g.ID, o)

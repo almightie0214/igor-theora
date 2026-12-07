@@ -7,18 +7,29 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/core/snapshot"
 )
 
 const Filename = "theora.gate.json"
 
 type Definition struct {
 	Prepare []string `json:"prepare"`
-	Checks  []string `json:"checks"`
+	Checks  []Check  `json:"checks"`
+}
+
+// Check runs on every candidate when Paths is empty. Otherwise it runs only
+// when a changed file is at or below one of its repository-relative paths.
+type Check struct {
+	Run   string   `json:"run"`
+	Paths []string `json:"paths,omitempty"`
 }
 
 func ParseDefinition(data []byte) (Definition, error) {
@@ -29,7 +40,7 @@ func ParseDefinition(data []byte) (Definition, error) {
 	}
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		v := fields[key]
-		var dst *[]string
+		var dst any
 		switch key {
 		case "checks":
 			dst = &d.Checks
@@ -39,10 +50,20 @@ func ParseDefinition(data []byte) (Definition, error) {
 			return d, fmt.Errorf("unknown gate field %q", key)
 		}
 		if bytes.Equal(v, []byte("null")) {
-			return d, fmt.Errorf("%s must be a command array", key)
+			return d, fmt.Errorf("%s must be an array", key)
 		}
-		if err := json.Unmarshal(v, dst); err != nil {
-			return d, err
+		decoder := json.NewDecoder(bytes.NewReader(v))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(dst); err != nil {
+			return d, fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	for i := range d.Checks {
+		for j, p := range d.Checks[i].Paths {
+			if p = strings.ReplaceAll(strings.TrimSpace(p), `\`, "/"); p != "" {
+				p = path.Clean(p)
+			}
+			d.Checks[i].Paths[j] = p
 		}
 	}
 	return d, d.validate()
@@ -52,16 +73,80 @@ func (d Definition) validate() error {
 	if len(d.Checks) == 0 {
 		return errors.New("gate requires at least one check")
 	}
-	for _, cmd := range slices.Concat(d.Prepare, d.Checks) {
+	for _, cmd := range d.commands() {
 		if strings.TrimSpace(cmd) == "" {
 			return errors.New("empty gate command")
+		}
+	}
+	for _, c := range d.Checks {
+		for _, p := range c.Paths {
+			if p == "" || p == ".." || strings.HasPrefix(p, "../") || path.IsAbs(p) || strings.Contains(p, ":") {
+				return fmt.Errorf("check path %q must be relative to the repository root", p)
+			}
 		}
 	}
 	return nil
 }
 
-const initContract = `읽기 전용 도구로 저장소를 조사해 theora.gate.json을 작성한다. 틀은 {"prepare": [], "checks": []} 이다.
-prepare에는 깨끗한 폴더에서 의존성을 설치하는 명령, checks에는 빌드·테스트 명령을 넣는다. 모두 ` + sandbox.ShellName + `에서 실행한다.
+func (d Definition) commands() []string {
+	commands := slices.Clone(d.Prepare)
+	for _, c := range d.Checks {
+		commands = append(commands, c.Run)
+	}
+	return commands
+}
+
+// selected keeps the checks without paths and those covering a changed file,
+// under either name of a rename. The rest are skipped.
+func (d Definition) selected(changes []snapshot.Change) (run, skipped []string) {
+	for _, c := range d.Checks {
+		if len(c.Paths) == 0 || slices.ContainsFunc(changes, func(ch snapshot.Change) bool {
+			return c.covers(ch.Path) || (ch.OldPath != "" && c.covers(ch.OldPath))
+		}) {
+			run = append(run, c.Run)
+		} else {
+			skipped = append(skipped, c.Run)
+		}
+	}
+	return run, skipped
+}
+
+// covers matches whole path segments. Git paths are compared case-insensitively
+// because a definition written on Windows may differ in case from the tree.
+func (c Check) covers(name string) bool {
+	name = strings.ToLower(name)
+	for _, p := range c.Paths {
+		p = strings.ToLower(p)
+		if p == "." || name == p || strings.HasPrefix(name, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func (d Definition) scoped(name string) bool {
+	return slices.ContainsFunc(d.Checks, func(c Check) bool { return c.covers(name) })
+}
+
+// missingPaths lists check paths absent from a materialized tree.
+func (d Definition) missingPaths(dir string) []string {
+	var missing []string
+	for _, c := range d.Checks {
+		for _, p := range c.Paths {
+			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err != nil && !slices.Contains(missing, p) {
+				missing = append(missing, p)
+			}
+		}
+	}
+	return missing
+}
+
+const initContract = `읽기 전용 도구로 저장소를 조사해 theora.gate.json을 작성한다. 틀은 {"prepare": [], "checks": [{"run": "", "paths": []}]} 이다.
+prepare에는 깨끗한 폴더에서 의존성을 설치하는 명령을 넣는다. checks의 run은 검사 명령이다. 모두 ` + sandbox.ShellName + `에서 저장소 루트를 현재 폴더로 실행한다.
+gate는 바뀐 곳만 검사한다. paths가 없는 검사는 판정마다 늘 돈다. 여기에는 몇 분 안에 끝나는 저장소 전체 확인(빌드·컴파일·타입 검사·린트)만 넣고, 전체 테스트 묶음을 paths 없이 넣지 않는다.
+테스트는 영역별로 나눠 각각 검사로 만들고, paths에 그 검사가 확인하는 소스와 테스트의 경로(저장소 루트 기준 폴더나 파일, / 구분)를 적는다. 바뀐 파일이 paths의 경로 아래에 있을 때만 그 검사가 돈다.
+여러 영역이 쓰는 공용 코드는 그것을 쓰는 영역 검사들의 paths에도 넣는다. 모든 소스 경로가 어느 검사의 paths에 들어가게 한다. 저장소 전체가 몇 분 안에 테스트되면 paths에 "."를 적는다.
+paths의 경로는 base에 실제로 있어야 한다.
 report status를 done으로 하고 summary에는 채운 JSON 객체 하나만 적는다.` +
 	"\n하네스는 턴마다 마지막 도구 출력 끝에 사용량 줄(`usage:` 입력 토큰/창 크기, 압축 한도 대비 %, 세션 누적 토큰과 캐시 비중, 경과 시간)을 붙인다."
 
@@ -105,8 +190,11 @@ func proposal(ctx context.Context, res session.Result, base string, d Deps) (Def
 		return def, "", "", err
 	}
 	if v.Reason != "" {
-		c := v.Checks[len(v.Checks)-1]
-		return def, v.Reason, v.Reason + "\n" + c.Tail, nil
+		handoff := v.Reason
+		if len(v.Checks) > 0 {
+			handoff += "\n" + v.Checks[len(v.Checks)-1].Tail
+		}
+		return def, v.Reason, handoff, nil
 	}
 	return def, "", "", nil
 }

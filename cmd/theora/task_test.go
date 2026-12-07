@@ -45,7 +45,7 @@ func newTaskCLI(t *testing.T) *taskCLI {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
-	writeFile(t, filepath.Join(repo, "theora.gate.json"), `{"checks":["echo test"]}`)
+	writeFile(t, filepath.Join(repo, "theora.gate.json"), `{"checks":[{"run":"echo test"}]}`)
 	for _, args := range [][]string{{"init", "--template=", "-b", "main"}, {"add", "."}, {"-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "-m", "base"}} {
 		cmd := exec.CommandContext(t.Context(), "git", args...)
 		cmd.Dir = repo

@@ -18,7 +18,7 @@ func TestPreviousPassCheckTimes(t *testing.T) {
 	g, o, impl := fixture(t, root)
 	g.Criteria[0].Verify = "auto"
 	command := shellLine("call ./check.cmd", "sh ./check.cmd")
-	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["echo setup"],"checks":["echo check","`+command+`","echo check"]}`)
+	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["echo setup"],"checks":[{"run":"echo check"},{"run":"`+command+`"},{"run":"echo check"}]}`)
 	git(t, g.Repo, "commit", "-am", "gate commands")
 	first, other := g.Repo, filepath.Join(root, "other")
 	git(t, root, "clone", "--local", first, other)

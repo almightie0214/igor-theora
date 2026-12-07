@@ -59,7 +59,7 @@ func TestGatePinnedAcceptance(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	in := gate.Input{Base: take(), Definition: gate.Definition{Checks: []string{"echo ok > checked"}},
+	in := gate.Input{Base: take(), Definition: gate.Definition{Checks: []gate.Check{{Run: "echo ok > checked"}}},
 		Outcome: "observable outcome", Criteria: []gate.Criterion{{Text: "public boundary", Verify: "auto"}},
 		Constraints: []string{"keep API"}, OutOfScope: []string{"deployment"},
 		Decisions: []gate.Decision{{Actor: "orchestrator", Choice: "split work", Reason: "different files"}}}

@@ -161,7 +161,7 @@ func TestResumePinnedCheckout(t *testing.T) {
 	git(t, g.Repo, "rm", gate.Filename)
 	git(t, g.Repo, "commit", "-m", "generate a gate")
 	put(t, filepath.Join(g.Repo, "settings.tmp"), "original")
-	impl.turns = []codex.Response{reply(report("done", `{"checks":["git grep --no-index --no-exclude-standard original -- settings.tmp"]}`))}
+	impl.turns = []codex.Response{reply(report("done", `{"checks":[{"run":"git grep --no-index --no-exclude-standard original -- settings.tmp"}]}`))}
 	o.Orchestrator = &script{}
 	first, err := taskloop.Run(t.Context(), g.ID, o)
 	if err == nil || first.Reason != "error" {

@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -66,6 +67,7 @@ type ReviewResult struct{ Status, Reason string }
 type Verdict struct {
 	Snapshot string
 	Checks   []CheckResult
+	Skipped  []string // checks whose paths no changed file is under
 	Flags    []Flag
 	Review   ReviewResult
 	Pairs    PairMetrics
@@ -108,19 +110,25 @@ func verify(ctx context.Context, in Input, d Deps, prepareOnly bool) (v Verdict,
 	if err = d.Repo.AddLocalFiles(ctx, in.Base, dir); err != nil {
 		return v, err
 	}
-	if err = d.check(ctx, dir, in, prepareOnly, &v); err != nil {
-		return v, err
-	}
 	if prepareOnly {
-		return v, nil
+		if missing := in.Definition.missingPaths(dir); len(missing) > 0 {
+			v.Reason = "check paths not in base: " + strings.Join(missing, ", ")
+			return v, nil
+		}
+		return v, d.check(ctx, dir, in, nil, true, &v)
 	}
 	diff, metricPatch, err := d.Repo.ExportDiff(ctx, in.Base, in.Candidate)
 	if err != nil {
 		return v, err
 	}
+	checks, skipped := in.Definition.selected(diff.Changes)
+	v.Skipped = skipped
+	if err = d.check(ctx, dir, in, checks, false, &v); err != nil {
+		return v, err
+	}
 	def := in.Definition
 	if in.Acceptance != nil {
-		def.Checks = append(slices.Clone(def.Checks), in.Acceptance.Command)
+		def.Checks = append(slices.Clone(def.Checks), Check{Run: in.Acceptance.Command})
 	}
 	v.Flags, v.Pairs = analyze(diff, metricPatch, def)
 	v.Pairs.Times = checkTimes(v.Checks)
@@ -174,7 +182,7 @@ func (d Deps) withWorker(ctx context.Context, dir string, readOnly bool, run fun
 	return run(w, cache)
 }
 
-func (d Deps) check(ctx context.Context, dir string, in Input, prepareOnly bool, v *Verdict) error {
+func (d Deps) check(ctx context.Context, dir string, in Input, checks []string, prepareOnly bool, v *Verdict) error {
 	var acceptance []string
 	if in.Acceptance != nil {
 		acceptance = []string{in.Acceptance.Command}
@@ -183,7 +191,7 @@ func (d Deps) check(ctx context.Context, dir string, in Input, prepareOnly bool,
 		for _, stage := range []struct {
 			name     string
 			commands []string
-		}{{"prepare", in.Definition.Prepare}, {"checks", in.Definition.Checks}, {"acceptance", acceptance}} {
+		}{{"prepare", in.Definition.Prepare}, {"checks", checks}, {"acceptance", acceptance}} {
 			if prepareOnly && stage.name == "checks" {
 				break
 			}

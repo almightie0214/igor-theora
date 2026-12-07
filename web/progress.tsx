@@ -12,7 +12,7 @@ const signals: Record<string, string> = {
 }
 const flagNames: Record<string, string> = {
   test_reduction: '테스트 감소', secret: '자격 증명 패턴', dependency: '의존성', build: '빌드',
-  gate: 'gate 정의·명령·테스트 헬퍼', acceptance: '인수 테스트',
+  gate: 'gate 정의·명령·테스트 헬퍼', acceptance: '인수 테스트', unchecked: '검사 경로 밖',
 }
 export const pieceLabels: Record<string, string> = {
   running: '진행 중', done: '완료', blocked: '막힘', error: '오류', canceled: '취소', asking: '질문 중',

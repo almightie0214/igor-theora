@@ -137,7 +137,7 @@ func fixture(t *testing.T, root string) (taskloop.Task, taskloop.Options, *scrip
 	profile := testProfile(t)
 	repo := filepath.Join(root, "target")
 	git(t, root, "init", "--template=", "-b", "main", repo)
-	for name, data := range map[string]string{"AGENTS.md": "source A\n", "CLAUDE.md": "source C\n", "base": "base", "tracked.tmp": "original", ".gitignore": "*.tmp\n", "theora.gate.json": `{"prepare":[],"checks":["echo test-result"]}`} {
+	for name, data := range map[string]string{"AGENTS.md": "source A\n", "CLAUDE.md": "source C\n", "base": "base", "tracked.tmp": "original", ".gitignore": "*.tmp\n", "theora.gate.json": `{"prepare":[],"checks":[{"run":"echo test-result"}]}`} {
 		put(t, filepath.Join(repo, name), data)
 	}
 	git(t, repo, "add", "-f", ".")
@@ -191,7 +191,11 @@ func addTask(t *testing.T, g *taskloop.Task, o taskloop.Options) {
 
 func setChecks(t *testing.T, repo string, commands ...string) {
 	t.Helper()
-	data, err := json.Marshal(map[string][]string{"prepare": {}, "checks": commands})
+	checks := []gate.Check{}
+	for _, c := range commands {
+		checks = append(checks, gate.Check{Run: c})
+	}
+	data, err := json.Marshal(gate.Definition{Prepare: []string{}, Checks: checks})
 	if err != nil {
 		t.Fatal(err)
 	}
