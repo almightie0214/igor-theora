@@ -1,7 +1,7 @@
 .chat{flex:1;overflow:auto;padding:20px 24px 12px;min-height:0}
 .chat>div,.ccol>div{max-width:760px;margin:0 auto}
 .msg{margin:0 0 14px;font-size:14px;line-height:1.6}
-.msg.me{display:flex;justify-content:flex-end}
+.msg.me{display:flex;justify-content:flex-end;align-items:center;gap:8px}
 .msg.me>div{background:var(--recess);border-radius:12px;padding:8px 12px;max-width:80%}
 .toolsum{display:inline-flex;align-items:center;gap:4px;min-height:28px;border-radius:6px;padding-right:6px;font-size:13px;color:var(--muted);margin-bottom:4px;cursor:pointer}
 .dayl{font-size:12px;color:var(--muted);text-align:center;margin:4px 0 14px}

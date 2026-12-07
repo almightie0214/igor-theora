@@ -251,7 +251,7 @@ func (l *live) status(state, summary string) {
 }
 
 func (l *live) run(ctx context.Context, branch string) error {
-	l.status("working", "일하는 중")
+	l.status("preparing", "준비 중")
 	spec := session.Session{Contract: contract, Role: "assistant", Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
 		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn}
 	if err := l.beginTurn(&spec); err != nil {

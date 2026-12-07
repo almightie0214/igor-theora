@@ -593,3 +593,33 @@ func humans(t *testing.T, req codex.Request, want ...string) {
 		t.Fatal(got)
 	}
 }
+
+// Words sent while the session prepares read as sent: there is no turn to choose a timing against.
+func TestWordsWhilePreparing(t *testing.T) {
+	profile := testdir.New(t)
+	t.Setenv("USERPROFILE", profile)
+	t.Setenv("HOME", profile)
+	secrets := filepath.Join(profile, ".theora", "secrets")
+	if err := os.MkdirAll(secrets, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// sort answers only at the end of its input, so the session stays preparing.
+	if err := os.WriteFile(filepath.Join(secrets, "mcp.json"), []byte(`{"servers":{"hang":{"command":["sort"]}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := setup(t)
+	record, err := c.engine.Create(c.ctx, c.repo, "", "auto", testModel, "시작", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.id = record.ID
+	c.send("끝나면", true)
+	v := c.wait("preparing")
+	var sent []int
+	for _, it := range v.Sent {
+		sent = append(sent, it.Seq)
+	}
+	if !slices.Equal(sent, []int{1, 2}) || len(v.Waiting) != 0 || v.Sent[0].Text != "시작" {
+		t.Fatal(v.Sent, v.Waiting)
+	}
+}

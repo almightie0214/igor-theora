@@ -35,8 +35,27 @@ type View struct {
 	Pending *Pending            `json:"pending"`
 	Stream  string              `json:"stream"`
 	Todos   []store.Todo        `json:"todos"`
-	// Waiting holds words the assistant has not received; they join Items when delivered.
+	// Waiting holds words not yet received that still have a choice of when they go.
+	// Sent holds the rest, which the session takes as soon as it can. Both join Items when delivered.
 	Waiting []store.HumanWord `json:"waiting"`
+	Sent    []Item            `json:"sent"`
+}
+
+// held reports whether an undelivered word still has a choice of when it goes: during a
+// turn, for the end of a turn the human stopped, and when no session runs to take it. A
+// session that is preparing or waiting takes the rest at once, so they read as sent.
+func (e *Engine) held(c store.Conversation) func(store.HumanWord) bool {
+	e.mu.Lock()
+	l := e.active[c.ID]
+	e.mu.Unlock()
+	if l == nil {
+		return func(store.HumanWord) bool { return true }
+	}
+	l.mu.Lock()
+	stopped := l.stopped
+	l.mu.Unlock()
+	turn := c.Status == "working" || c.Status == "permission"
+	return func(w store.HumanWord) bool { return turn || stopped && w.Delivery == "later" }
 }
 
 func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
@@ -44,7 +63,7 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
 	l := e.active[c.ID]
 	e.mu.Unlock()
 	if l == nil {
-		if c.Status == "working" || c.Status == "permission" {
+		if c.Status == "working" || c.Status == "permission" || c.Status == "preparing" {
 			c.Status = "idle"
 		}
 		return nil, ""
@@ -105,9 +124,18 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	if err != nil {
 		return v, err
 	}
-	v.Waiting, err = e.Store.PendingWords(id, true)
+	words, err := e.Store.PendingWords(id, true)
 	if err != nil {
 		return v, err
+	}
+	held := e.held(v.Conversation)
+	v.Waiting, v.Sent = []store.HumanWord{}, []Item{}
+	for _, w := range words {
+		if held(w) {
+			v.Waiting = append(v.Waiting, w)
+		} else {
+			v.Sent = append(v.Sent, humanItem(c.ID, w, Item{Kind: "human", RecordedAt: w.RecordedAt}))
+		}
 	}
 	v.Items, err = e.page(ctx, c, before, limit)
 	return v, err
@@ -175,10 +203,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		if err != nil {
 			return it, err
 		}
-		it.Text, it.Seq = w.Body, w.Seq
-		for _, name := range w.Images {
-			it.Images = append(it.Images, "/api/conversations/"+c.ID+"/images/"+url.PathEscape(name))
-		}
+		return humanItem(c.ID, w, it), nil
 	case "assistant":
 		msg, err := session.ReadItemAt(ctx, filepath.Join(c.Dir, "transcript.jsonl"), data.Offset)
 		if err != nil {
@@ -207,4 +232,11 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Text = event.Summary
 	}
 	return it, nil
+}
+func humanItem(conversation string, w store.HumanWord, it Item) Item {
+	it.Text, it.Seq = w.Body, w.Seq
+	for _, name := range w.Images {
+		it.Images = append(it.Images, "/api/conversations/"+conversation+"/images/"+url.PathEscape(name))
+	}
+	return it
 }
