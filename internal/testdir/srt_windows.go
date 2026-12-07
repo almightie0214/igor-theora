@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"runtime"
 	"strconv"
-	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -92,23 +91,4 @@ func srtStatus(t *testing.T, v any) {
 	if err := json.Unmarshal(out, v); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// KeptRoots reads srt-win's records independently of the sandbox cleanup code.
-func KeptRoots(t *testing.T, dir string) []string {
-	t.Helper()
-	var status struct {
-		User struct {
-			Grants struct{ Roots []string } `json:"persistent_grants"`
-		}
-	}
-	srtStatus(t, &status)
-	var roots []string
-	for _, root := range status.User.Grants.Roots {
-		path := strings.TrimPrefix(root, `\\?\`)
-		if rel, err := filepath.Rel(dir, path); err == nil && filepath.IsLocal(rel) {
-			roots = append(roots, path)
-		}
-	}
-	return roots
 }

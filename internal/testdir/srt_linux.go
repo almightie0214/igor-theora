@@ -39,6 +39,3 @@ func SRT(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-// KeptRoots is empty: Linux srt keeps no write grants.
-func KeptRoots(*testing.T, string) []string { return nil }

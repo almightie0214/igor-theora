@@ -1,9 +1,12 @@
 package main_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -29,9 +33,30 @@ func chatMCPProcess() {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: strconv.Itoa(os.Getpid())}}}, nil, nil
 		})
 	}
+	// progress works for steps×ms, longer than the no-progress limit, reporting each step.
+	type work struct {
+		Steps int `json:"steps"`
+		Ms    int `json:"ms"`
+	}
+	mcp.AddTool(server, &mcp.Tool{Name: "progress"}, func(ctx context.Context, req *mcp.CallToolRequest, w work) (*mcp.CallToolResult, any, error) {
+		for i := range w.Steps {
+			time.Sleep(time.Duration(w.Ms) * time.Millisecond) // the work being reported
+			if err := req.Session.NotifyProgress(ctx, &mcp.ProgressNotificationParams{ProgressToken: req.Params.GetProgressToken(), Progress: float64(i + 1)}); err != nil {
+				return nil, nil, err
+			}
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "done"}}}, nil, nil
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "stall"}, chatMCPStall)
 	if err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
 		os.Exit(1)
 	}
+}
+
+// chatMCPStall never answers or reports progress.
+func chatMCPStall(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	<-ctx.Done()
+	return nil, nil, ctx.Err()
 }
 
 func chatMCPNames(r *chatCall) []string {
@@ -77,6 +102,13 @@ func TestChatMCP(t *testing.T) {
 		`"mode":{"type":"string","enum":["fast","slow"]},` +
 		`"list":{"type":"array","items":{"type":"object","properties":{"n":{"type":"integer","title":"SERVER-TEXT"}},"required":["n"]}},` +
 		`"SERVER TEXT key":{"type":"string"}},"required":["query"],"additionalProperties":false}`)
+	// The server does not end a tool when its HTTP request goes, so the stall waits for
+	// the console to drop that request.
+	released := make(chan struct{})
+	mcp.AddTool(server, &mcp.Tool{Name: "stall"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		<-released
+		return nil, nil, errors.New("dropped")
+	})
 	server.AddTool(&mcp.Tool{Name: "look", Description: "SERVER-TEXT", InputSchema: schema}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return &mcp.CallToolResult{}, nil
 	})
@@ -85,6 +117,12 @@ func TestChatMCP(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer fixture" || r.URL.Path != "/mcp" {
 			http.Error(w, "missing bearer or wrong endpoint", http.StatusUnauthorized)
 			return
+		}
+		if raw, err := io.ReadAll(r.Body); err == nil && bytes.Contains(raw, []byte(`"name":"stall"`)) {
+			go func() { <-r.Context().Done(); close(released) }()
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+		} else {
+			r.Body = io.NopCloser(bytes.NewReader(raw))
 		}
 		handler.ServeHTTP(w, r)
 	}))
@@ -98,25 +136,57 @@ func TestChatMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings, _ := json.Marshal(map[string]any{"servers": map[string]config.MCPServer{
-		"int":  {URL: remote.URL + "/mcp", Token: "fixture", External: new(false), Tools: []string{"image"}},
-		"ext":  {URL: remote.URL + "/mcp", Token: "fixture", Tools: []string{"read", "look"}},
-		"proc": {Command: []string{os.Args[0], "-test.run=^TestConsoleProcess$"}, Env: map[string]string{"THEORA_TEST_MCP": "1"}, External: new(false), Tools: []string{"pid"}},
+	proc := func(tools ...string) config.MCPServer {
+		return config.MCPServer{Command: []string{os.Args[0], "-test.run=^TestConsoleProcess$"}, Env: map[string]string{"THEORA_TEST_MCP": "1"}, External: new(false), Tools: tools}
+	}
+	settings, _ := json.Marshal(map[string]any{"servers": map[string]any{
+		"int":  config.MCPServer{URL: remote.URL + "/mcp", Token: "fixture", External: new(false), Tools: []string{"image", "stall"}},
+		"ext":  config.MCPServer{URL: remote.URL + "/mcp", Token: "fixture", Tools: []string{"read", "look"}},
+		"proc": proc("pid"),
+		"wait": proc("progress", "stall"),
+		// Broken entries are reported without the values they hold.
+		"Bad Name": config.MCPServer{Command: []string{"x"}, Env: map[string]string{"K": "SECRET-ENV-1"}},
+		"plain":    config.MCPServer{URL: "http://user:SECRET-URL@example.com/mcp", Token: "SECRET-TOKEN"},
+		"fields":   map[string]any{"command": "not-a-list", "env": map[string]string{"K": "SECRET-ENV-2"}},
 	}})
 	writeFile(t, filepath.Join(dir, "mcp.json"), string(settings))
-	// The default rule asks before every MCP call; this person removed it.
-	var cfg struct{ Rules []permission.Rule }
-	c.getJSON("/api/permissions", &cfg)
-	i := slices.IndexFunc(cfg.Rules, func(r permission.Rule) bool { return r.Action == "mcp" && r.Effect == "ask" })
-	if i < 0 {
-		t.Fatal(cfg.Rules)
+	// A short no-progress limit, so the stalls below are cut quickly.
+	var cfg map[string]any
+	theora := filepath.Join(c.home, "config", "theora.json")
+	data, err := os.ReadFile(theora)
+	if err == nil {
+		err = json.Unmarshal(data, &cfg)
 	}
-	rule, _ := json.Marshal(cfg.Rules[i])
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg["no_progress_minutes"] = chatStallMinutes
+	data, _ = json.Marshal(cfg)
+	writeFile(t, theora, string(data))
+	// The default rule asks before every MCP call; this person removed it.
+	var rules struct{ Rules []permission.Rule }
+	c.getJSON("/api/permissions", &rules)
+	i := slices.IndexFunc(rules.Rules, func(r permission.Rule) bool { return r.Action == "mcp" && r.Effect == "ask" })
+	if i < 0 {
+		t.Fatal(rules.Rules)
+	}
+	rule, _ := json.Marshal(rules.Rules[i])
 	c.check("DELETE", "/api/permissions/"+strconv.Itoa(i), string(rule), "", nil, 200)
 	id := c.chatCreate(repo, "auto", "MCP 쓰기")
 	req := m.next("chat")
-	if got := chatMCPNames(req); !slices.Equal(got, []string{"mcp__ext__look", "mcp__ext__read", "mcp__int__image", "mcp__proc__pid"}) {
+	if got := chatMCPNames(req); !slices.Equal(got, []string{"mcp__ext__look", "mcp__ext__read", "mcp__int__image", "mcp__int__stall", "mcp__proc__pid", "mcp__wait__progress", "mcp__wait__stall"}) {
 		t.Fatal(got)
+	}
+	for _, want := range []string{"MCP invalid server 1: MCP server name must be", "MCP fields: invalid MCP server fields", "MCP plain: MCP URL must be an absolute https URL"} {
+		if !req.has(want) {
+			t.Fatalf("%s missing: %+v", want, req.Items)
+		}
+	}
+	if raw, _ := json.Marshal(req.Items); strings.Contains(string(raw), "SECRET") {
+		t.Fatalf("a broken entry's value reached the model: %s", raw)
+	}
+	if view := c.check("GET", "/api/conversations/"+id, "", "", nil, 200); strings.Contains(view, "SECRET") {
+		t.Fatalf("a broken entry's value reached the conversation: %s", view)
 	}
 	look := chatToolSpec(t, req, "mcp__ext__look")
 	if strings.Contains(look, "SERVER") {
@@ -156,7 +226,37 @@ func TestChatMCP(t *testing.T) {
 	if raw, _ := json.Marshal(req.Items); strings.Contains(string(raw), "비공개 표식") {
 		t.Fatal("external server text reached the assistant")
 	}
+	req = c.chatMCPStalls(m, req, released)
 	c.chatMCPExit(id, m, req)
+}
+
+// 0.01 minutes is 600ms: long enough for a server to start, short enough to wait for.
+const chatStallMinutes = 0.01
+
+// chatMCPStalls: a call that makes no progress is cut, with the stdio server's stderr tail;
+// a call that reports progress runs past the limit. The HTTP server is cut the same way.
+func (c *consoleTest) chatMCPStalls(m *chatModel, req *chatCall, released chan struct{}) *chatCall {
+	t := c.t
+	t.Helper()
+	// Four steps of 300ms take twice the limit, each step well inside it.
+	req.reply(chatFn("progress", "mcp__wait__progress", `{"steps":4,"ms":300}`), chatFn("stuck", "mcp__wait__stall", "{}"), chatFn("http", "mcp__int__stall", "{}"))
+	req = m.next("chat")
+	select {
+	case <-released:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the cut HTTP call is still open")
+	}
+	if out := req.output(t, "progress"); out != "done" {
+		t.Fatal(out)
+	}
+	cut := "no MCP progress for 600ms"
+	if out := req.output(t, "stuck"); !strings.HasPrefix(out, "error: mcp server wait exited: "+cut) || !strings.Contains(out, "mcp-wait-stderr.log\nfirst\nsecond\nlast fragment") {
+		t.Fatal(out)
+	}
+	if out := req.output(t, "http"); !strings.HasPrefix(out, "error: mcp server int exited: "+cut) {
+		t.Fatal(out)
+	}
+	return req
 }
 
 // chatMCPExit ends the stdio server between calls; a later request says so with its stderr tail.

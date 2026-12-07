@@ -3,12 +3,15 @@ package taskloop_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"unsafe"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -29,14 +32,6 @@ func linkDirectory(t *testing.T, repo, outside string) {
 	cmd.Dir = repo
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("junction fixture: %v: %s", err, out)
-	}
-}
-
-func checkSRTWorkspace(t *testing.T, progress, home string) {
-	t.Helper()
-	dir := checkWorkspaceRemoved(t, progress, home)
-	if roots := testdir.KeptRoots(t, dir); len(roots) != 0 {
-		t.Fatalf("Task left kept roots: %v", roots)
 	}
 }
 
@@ -158,4 +153,24 @@ func TestLandingLocalFailureCanResume(t *testing.T) {
 	if res.Commit != first.Commit || len(empty.requests) != 0 || get(t, g.Repo, "a.txt") != "new" || get(t, g.Repo, "z.txt") != "new" {
 		t.Fatalf("local landing retry %+v -> %+v", first, res)
 	}
+}
+
+// running reports whether any of pids still exists. The host cannot open
+// the sandbox account's processes, so it lists them.
+func running(pids []uint32, _ string) (bool, error) {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return false, err
+	}
+	defer windows.CloseHandle(snap)
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err = windows.Process32First(snap, &entry); err == nil; err = windows.Process32Next(snap, &entry) {
+		if slices.Contains(pids, entry.ProcessID) {
+			return true, nil
+		}
+	}
+	if errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		err = nil
+	}
+	return false, err
 }

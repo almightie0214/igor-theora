@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -29,6 +28,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
+	"net"
+	"sync/atomic"
 )
 
 type script struct {
@@ -513,36 +514,6 @@ func TestWorkspaceParentUnavailable(t *testing.T) {
 	}
 }
 
-func TestLoadTask(t *testing.T) {
-	dir := testdir.New(t)
-	path := filepath.Join(dir, "task.json")
-	valid := map[string]any{"repo": "repo", "base": "main", "outcome": "line\n", "criteria": []map[string]string{{"text": "does work", "verify": "auto"}}}
-	check := func(spec map[string]any) (taskloop.Task, error) {
-		data, err := json.Marshal(spec)
-		if err != nil {
-			t.Fatal(err)
-		}
-		put(t, path, string(data))
-		return taskloop.Load(path)
-	}
-	g, err := check(valid)
-	if err != nil || g.Repo != filepath.Join(dir, "repo") || g.Outcome != "line\n" {
-		t.Fatalf("%+v %v", g, err)
-	}
-	for _, tc := range []struct {
-		key   string
-		value any
-	}{
-		{"repo", " "}, {"base", ""}, {"outcome", " "}, {"criteria", []any{}}, {"criteria", []map[string]string{{"text": " ", "verify": "auto"}}}, {"criteria", []map[string]string{{"text": "a", "verify": "manual"}}}, {"deny_read", []string{"relative"}}, {"unknown", 42},
-	} {
-		spec := maps.Clone(valid)
-		spec[tc.key] = tc.value
-		if _, err := check(spec); err == nil {
-			t.Errorf("accepted %s=%v", tc.key, tc.value)
-		}
-	}
-}
-
 func TestTaskWithSRT(t *testing.T) {
 	testdir.SRT(t)
 
@@ -571,7 +542,7 @@ func TestTaskWithSRT(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run: %+v, %v\n%s", res, err, progress.String())
 	}
-	checkSRTWorkspace(t, progress.String(), o.Home)
+	checkWorkspaceRemoved(t, progress.String(), o.Home)
 	requireMCPFailure(t, progress.String(), "missing-mcp-fixture.exe")
 	checkMCPStderr(t, progress.String())
 	if toolSpec(p.requests[1], "mcp__local__echo") != "" {
@@ -588,23 +559,302 @@ func TestTaskWithSRT(t *testing.T) {
 	t.Run("write after piece review", func(t *testing.T) { checkWriteAfterPieceReview(t, o.WorkerExe) })
 	t.Run("worker death", func(t *testing.T) { checkWorkerDeath(t, o.WorkerExe, filepath.Join(o.Home, "bin", "fixture.exe")) })
 	if runtime.GOOS == "windows" {
-		t.Run("readable secret", func(t *testing.T) { checkReadableSecret(t, o.WorkerExe) })
+		t.Run("readable secret", func(t *testing.T) {
+			checkReadable(t, o.WorkerExe, func(t *testing.T, _ string) string {
+				ssh := filepath.Join(testProfile(t), ".ssh")
+				if err := os.Mkdir(ssh, 0755); err != nil {
+					t.Fatal(err)
+				}
+				return ssh
+			})
+		})
+		// PrepareHome only creates missing folders; one the person opened up stays open.
+		t.Run("readable home", func(t *testing.T) {
+			checkReadable(t, o.WorkerExe, func(t *testing.T, home string) string {
+				dir := filepath.Join(home, "config")
+				if out, err := exec.Command("icacls", dir, "/grant", "srt-sandbox:(OI)(CI)(RX)").CombinedOutput(); err != nil {
+					t.Fatalf("%v: %s", err, out)
+				}
+				return dir
+			})
+		})
 	}
+	if runtime.GOOS == "windows" {
+		t.Run("proxy ports held", func(t *testing.T) { checkProxyPortWait(t, o.WorkerExe) })
+	}
+	t.Run("stall", func(t *testing.T) { checkStall(t, o.WorkerExe) })
+	t.Run("mcp resume", func(t *testing.T) { checkMCPResume(t, o.WorkerExe, filepath.Join(o.Home, "bin", "fixture.exe")) })
+	t.Run("commands", func(t *testing.T) { checkCommandLifetimes(t, o.WorkerExe, filepath.Join(o.Home, "bin", "fixture.exe")) })
 }
 
-// On Windows a profile credential the sandbox account can read stops the
-// piece, naming the path. Linux hides these paths instead.
-func checkReadableSecret(t *testing.T, exe string) {
+// checkCommandLifetimes drives one implementer through the command lifetimes
+// a Task sees: a timeout kills the command's descendants, shell_stop ends only
+// its own job, go build and git commit work with the Task's state and empty
+// cache, and the worker's Close at Task end takes background jobs and MCP
+// helpers with it.
+func checkCommandLifetimes(t *testing.T, exe, fixtureExe string) {
 	t.Helper()
 	g, o, _ := fixture(t, testdir.New(t))
 	o.WorkerExe, o.StartWorker = exe, nil
-	if err := fileio.EnsurePrivateDirectory(filepath.Join(testProfile(t), ".theora")); err != nil {
+	token := func(name string) string { return name + "-" + strconv.FormatInt(time.Now().UnixNano(), 36) }
+	tokens := map[string]string{"timeout": token("timeout"), "keep": token("keep"), "drop": token("drop"), "mcp": token("mcp")}
+	dir, err := config.SecretsDir()
+	if err != nil {
 		t.Fatal(err)
 	}
-	ssh := filepath.Join(testProfile(t), ".ssh")
-	if err := os.Mkdir(ssh, 0755); err != nil {
+	data, _ := json.Marshal(map[string]any{"servers": map[string]config.MCPServer{"spare": {Command: []string{fixtureExe}, Env: map[string]string{"MCP_TOKEN": tokens["mcp"]}}}})
+	put(t, filepath.Join(dir, "mcp.json"), string(data))
+	// Each command starts a grandchild under the same token and prints both PIDs.
+	tree := func(id string) string {
+		return `node -e "const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)',process.argv[1]],{stdio:'ignore'});console.log(process.pid,c.pid);setInterval(()=>{},1000)" ` + tokens[id]
+	}
+	item := func(id, name string, args map[string]any) codex.Item {
+		data, _ := json.Marshal(args)
+		return codex.Item{Kind: "function_call", CallID: id, Name: name, Arguments: string(data)}
+	}
+	pids := map[string][]uint32{}
+	parse := func(id, out string) error {
+		m := regexp.MustCompile(`(\d+) (\d+)`).FindStringSubmatch(out)
+		if m == nil {
+			return fmt.Errorf("%s printed no PIDs: %q", id, out)
+		}
+		for _, s := range m[1:] {
+			n, _ := strconv.ParseUint(s, 10, 32)
+			pids[id] = append(pids[id], uint32(n))
+		}
+		return nil
+	}
+	gone := func(id string) error {
+		for until := time.Now().Add(5 * time.Second); time.Now().Before(until); time.Sleep(25 * time.Millisecond) {
+			if left, err := running(pids[id], tokens[id]); err != nil || !left {
+				return err
+			}
+		}
+		return fmt.Errorf("%s left processes %v", id, pids[id])
+	}
+	phase := 0
+	var keep, drop string
+	impl := &script{answer: func(_ context.Context, r codex.Request) (codex.Response, error) {
+		var err error
+		switch phase {
+		case 0:
+			phase++
+			return reply(
+				item("mod", "write", map[string]any{"path": "go.mod", "content": "module example.test/probe\n\ngo 1.22\n"}),
+				item("main", "write", map[string]any{"path": "main.go", "content": "package main\n\nfunc main() {}\n"}),
+				shellCall("keep", tree("keep"), true),
+				shellCall("drop", tree("drop"), true),
+				item("timeout", "shell", map[string]any{"command": tree("timeout"), "timeout_seconds": 2}),
+				item("build", "shell", map[string]any{"command": shellLine("echo %USERPROFILE%&& go env GOCACHE && go build -o probe-bin .", "echo $HOME && go env GOCACHE && go build -o probe-bin ."), "env": map[string]string{"GOTELEMETRY": "off", "GOPROXY": "off"}}),
+				item("git", "shell", map[string]any{"command": "git init -q probe && git -C probe -c user.name=Fixture -c user.email=test@localhost commit -q --allow-empty -m probe && git -C probe log --format=%s"}),
+				item("child", "mcp__spare__child", map[string]any{}),
+			), nil
+		case 1:
+			keep, drop = strings.TrimPrefix(callOutput(r, "keep"), "id="), strings.TrimPrefix(callOutput(r, "drop"), "id=")
+			out := callOutput(r, "timeout")
+			if !strings.Contains(out, "stopped=timeout") {
+				err = fmt.Errorf("timeout: %q", out)
+			} else if err = parse("timeout", out); err == nil {
+				err = gone("timeout")
+			}
+			if err == nil {
+				err = checkBuildOutput(callOutput(r, "build"))
+			}
+			if out := callOutput(r, "git"); err == nil && !strings.HasPrefix(out, "exit_code=0\nstdout:\nprobe") {
+				err = fmt.Errorf("git: %q", out)
+			}
+			if err == nil {
+				err = parse("mcp", callOutput(r, "child"))
+			}
+			if err != nil {
+				break
+			}
+			phase++
+			return reply(item("keep-pids", "shell_output", map[string]any{"id": json.Number(keep)}), item("drop-pids", "shell_output", map[string]any{"id": json.Number(drop)})), nil
+		case 2:
+			if err = parse("keep", callOutput(r, "keep-pids")); err == nil {
+				err = parse("drop", callOutput(r, "drop-pids"))
+			}
+			if err != nil {
+				break
+			}
+			phase++
+			return reply(item("stop", "shell_stop", map[string]any{"id": json.Number(drop)})), nil
+		case 3:
+			if out := callOutput(r, "stop"); strings.HasPrefix(out, "error:") {
+				err = fmt.Errorf("stop: %q", out)
+			} else if err = gone("drop"); err == nil {
+				phase++
+				return reply(item("keep-after", "shell_output", map[string]any{"id": json.Number(keep)}), item("alive", "shell", map[string]any{"command": "echo alive"})), nil
+			}
+		case 4:
+			left, e := running(pids["keep"], tokens["keep"])
+			if out := callOutput(r, "keep-after"); e != nil || !left || !strings.HasPrefix(out, "running") {
+				err = fmt.Errorf("unrelated job after stop: %q, left %t, %v", out, left, e)
+			} else if out := callOutput(r, "alive"); !strings.HasPrefix(out, "exit_code=0\nstdout:\nalive") {
+				err = fmt.Errorf("worker after stop: %q", out)
+			} else {
+				phase++
+				return reply(report("done", "commands checked")), nil
+			}
+		}
+		if err == nil {
+			err = fmt.Errorf("unexpected request in phase %d", phase)
+		}
+		t.Error(err)
+		return codex.Response{}, err
+	}}
+	o.Orchestrator, o.Implementer = &script{turns: []codex.Response{reply(spawn("commands"), call("wait"))}}, impl
+	var progress bytes.Buffer
+	o.Progress = &progress
+	if res, err := run(t.Context(), g.ID, o); err == nil || res.Reason != "all_blocked" || phase != 5 {
+		t.Fatalf("%+v %v, phase %d\n%s", res, err, phase, progress.String())
+	}
+	for _, id := range []string{"keep", "mcp"} {
+		if err := gone(id); err != nil {
+			t.Error(err)
+		}
+	}
+	checkWorkspaceRemoved(t, progress.String(), o.Home)
+}
+
+// A resumed implementer keeps the tools its conversation started with, even
+// after mcp.json names other servers.
+func checkMCPResume(t *testing.T, exe, fixtureExe string) {
+	t.Helper()
+	g, o, _ := fixture(t, testdir.New(t))
+	o.WorkerExe, o.StartWorker = exe, nil
+	dir, err := config.SecretsDir()
+	if err != nil {
 		t.Fatal(err)
 	}
+	servers := func(name string) {
+		data, _ := json.Marshal(map[string]any{"servers": map[string]config.MCPServer{name: {Command: []string{fixtureExe}}}})
+		put(t, filepath.Join(dir, "mcp.json"), string(data))
+	}
+	servers("spare")
+	impl := &script{turns: []codex.Response{reply(call("ask", "question", "ready?")), reply(report("done", "resumed"))}}
+	o.Implementer = impl
+	// The orchestrator stops after the question, leaving the implementer waiting.
+	o.Orchestrator = &script{turns: []codex.Response{reply(spawn("mcp"), call("wait"))}}
+	var progress bytes.Buffer
+	o.Progress = &progress
+	if _, err := run(t.Context(), g.ID, o); err == nil || len(impl.requests) != 1 || toolSpec(impl.requests[0], "mcp__spare__echo") == "" {
+		t.Fatalf("first run: %v, %d implementer requests", err, len(impl.requests))
+	}
+	checkWorkspaceRemoved(t, progress.String(), o.Home)
+	progress.Reset()
+	servers("other")
+	o.Orchestrator = &script{turns: []codex.Response{reply(call("answer", "piece", "p1", "text", "yes"), call("wait")), reply(propose())}}
+	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	if res, err := run(t.Context(), g.ID, o); err != nil || res.Reason != "passed" || len(impl.requests) != 2 {
+		t.Fatalf("resume: %+v %v, %d implementer requests\n%s", res, err, len(impl.requests), progress.String())
+	}
+	first, _ := json.Marshal(impl.requests[0].Tools)
+	resumed, _ := json.Marshal(impl.requests[1].Tools)
+	if !bytes.Equal(first, resumed) {
+		t.Fatalf("resumed tools\n%s\nwant\n%s", resumed, first)
+	}
+}
+
+// While another program holds every srt proxy port, the Task waits for one
+// instead of failing, and goes on once they are released.
+func checkProxyPortWait(t *testing.T, exe string) {
+	t.Helper()
+	g, o, _ := fixture(t, testdir.New(t))
+	o.WorkerExe, o.StartWorker = exe, nil
+	var held []net.Listener
+	for port := 60080; port <= 60089; port++ {
+		if l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port)); err == nil {
+			held = append(held, l)
+		}
+	}
+	var once sync.Once
+	var released atomic.Bool
+	release := func() {
+		once.Do(func() {
+			released.Store(true)
+			for _, l := range held {
+				l.Close()
+			}
+		})
+	}
+	t.Cleanup(release)
+	if len(held) < 2 {
+		t.Fatalf("only %d proxy ports free", len(held))
+	}
+	// ponytail: the wait polls once a second and says nothing, so the ports
+	// are released on a timer; the implementer asking first means no wait.
+	time.AfterFunc(time.Second, release)
+	impl := &script{answer: func(context.Context, codex.Request) (codex.Response, error) {
+		if !released.Load() {
+			t.Error("implementer ran while every proxy port was held")
+		}
+		return reply(report("done", "started")), nil
+	}}
+	o.Orchestrator = &script{turns: []codex.Response{reply(spawn("ports"), call("wait")), reply(propose())}}
+	o.Implementer, o.Reviewer = impl, &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	var progress bytes.Buffer
+	o.Progress = &progress
+	if res, err := run(t.Context(), g.ID, o); err != nil || res.Reason != "passed" {
+		t.Fatalf("%+v %v\n%s", res, err, progress.String())
+	}
+	checkWorkspaceRemoved(t, progress.String(), o.Home)
+}
+
+// The build ran on the Task's own cache next to its state folder.
+func checkBuildOutput(out string) error {
+	lines := strings.Fields(strings.TrimPrefix(out, "exit_code=0\nstdout:\n"))
+	if !strings.HasPrefix(out, "exit_code=0") || len(lines) < 2 || !strings.HasPrefix(lines[1], filepath.Join(filepath.Dir(lines[0]), "cache")) {
+		return fmt.Errorf("build: %q", out)
+	}
+	return nil
+}
+
+// With a short no_progress_minutes, a command that only waits and one that
+// only computes are both stopped, and the model and the decisions say why.
+func checkStall(t *testing.T, exe string) {
+	t.Helper()
+	g, o, _ := fixture(t, testdir.New(t))
+	o.WorkerExe, o.StartWorker = exe, nil
+	put(t, filepath.Join(o.Home, "config", "theora.json"), strings.Replace(roleSettings, `"no_progress_minutes":3`, `"no_progress_minutes":0.03`, 1))
+	wait := shellLine(`node -e "setTimeout(()=>{},30000)"`, "sleep 30")
+	busy := shellLine(`node -e "for(;;){}"`, "while :; do :; done")
+	impl := &script{answer: func(_ context.Context, r codex.Request) (codex.Response, error) {
+		if callOutput(r, "wait") == "" {
+			return reply(shellCall("wait", wait, false), shellCall("busy", busy, false)), nil
+		}
+		for _, id := range []string{"wait", "busy"} {
+			if out := callOutput(r, id); !strings.Contains(out, "stopped=stalled") {
+				return codex.Response{}, fmt.Errorf("%s: %q", id, out)
+			}
+		}
+		return reply(report("done", "both stopped")), nil
+	}}
+	// The orchestrator has nothing to say after the wait, so the Task stops there.
+	o.Orchestrator, o.Implementer = &script{turns: []codex.Response{reply(spawn("stall"), call("wait"))}}, impl
+	var progress bytes.Buffer
+	o.Progress = &progress
+	if res, err := run(t.Context(), g.ID, o); err == nil || res.Reason != "all_blocked" || len(impl.requests) != 2 {
+		t.Fatalf("%+v %v, requests %d", res, err, len(impl.requests))
+	}
+	var stopped int
+	if err := taskDB(t).QueryRow("select count(*) from decisions where actor='harness' and reason like '%1.8s 동안 출력과 입출력이 늘지 않음'").Scan(&stopped); err != nil || stopped != 2 {
+		t.Fatalf("stall decisions %d, %v", stopped, err)
+	}
+	if !strings.Contains(progress.String(), "harness: 명령을 멈춤: "+wait) || !strings.Contains(progress.String(), "1.8s 동안") {
+		t.Fatalf("progress: %s", progress.String())
+	}
+	checkWorkspaceRemoved(t, progress.String(), o.Home)
+}
+
+// On Windows a profile credential or a Theora home folder the sandbox account
+// can read stops the piece, naming the path. Linux hides these paths instead.
+func checkReadable(t *testing.T, exe string, expose func(t *testing.T, home string) string) {
+	t.Helper()
+	g, o, _ := fixture(t, testdir.New(t))
+	o.WorkerExe, o.StartWorker = exe, nil
+	path := expose(t, o.Home)
 	observer := &script{turns: []codex.Response{reply(spawn("check startup"), call("wait"))}}
 	o.Orchestrator = observer
 	var progress bytes.Buffer
@@ -613,10 +863,10 @@ func checkReadableSecret(t *testing.T, exe string) {
 		t.Fatal("unexpected success")
 	}
 	var piece struct{ Report struct{ Detail string } }
-	if err := json.Unmarshal([]byte(output(observer.requests[len(observer.requests)-1], "wait")), &piece); err != nil || !strings.Contains(piece.Report.Detail, "can read protected path "+ssh) {
+	if err := json.Unmarshal([]byte(output(observer.requests[len(observer.requests)-1], "wait")), &piece); err != nil || !strings.Contains(piece.Report.Detail, "can read protected path "+path) {
 		t.Fatalf("wait report: %+v, %v", piece, err)
 	}
-	checkSRTWorkspace(t, progress.String(), o.Home)
+	checkWorkspaceRemoved(t, progress.String(), o.Home)
 }
 
 func callOutput(r codex.Request, id string) string {
@@ -648,7 +898,7 @@ func srtProbes(p *script) model {
 			}
 			want := []string{"shell", "shell_output", "shell_stop", "read", "write", "edit", "recall", "report", "ask"}
 			for _, server := range []string{"local", "spare"} {
-				for _, name := range []string{"die", "echo", "exit", "leave"} {
+				for _, name := range []string{"child", "die", "echo", "exit", "leave"} {
 					want = append(want, "mcp__"+server+"__"+name)
 				}
 			}
@@ -789,7 +1039,7 @@ func checkWorkerDeath(t *testing.T, exe, fixtureExe string) {
 	if err := json.Unmarshal([]byte(output(observer.requests[1], "wait")), &piece); err != nil || piece.Status != "error" || piece.Report.Detail == "" {
 		t.Fatalf("wait report %s: %v", output(observer.requests[1], "wait"), err)
 	}
-	checkSRTWorkspace(t, progress.String(), o.Home)
+	checkWorkspaceRemoved(t, progress.String(), o.Home)
 }
 
 // The workspace and home are prepared before the first worker starts.

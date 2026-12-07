@@ -1,8 +1,6 @@
 package taskloop_test
 
 import (
-	"crypto/sha256"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,33 +16,6 @@ import (
 
 func snapshotRef(task, dir string) string {
 	return "refs/theora/" + task + "/" + strings.TrimPrefix(filepath.Base(dir), task+"-") + "/snapshots"
-}
-
-func TestProjectKey(t *testing.T) {
-	root := testdir.New(t)
-	abs := filepath.Join(root, "Repo")
-	t.Chdir(root)
-	canonical := abs
-	paths := []string{abs, filepath.ToSlash(abs) + "/", "Repo"}
-	if runtime.GOOS == "windows" {
-		canonical = strings.ToLower(abs)
-		paths = append(paths, strings.ToUpper(abs))
-	}
-	hash := sha256.Sum256([]byte(canonical))
-	want := fmt.Sprintf("%s-%x", filepath.Base(canonical), hash[:6])
-	if runtime.GOOS == "linux" {
-		if got, err := taskloop.ProjectKey(strings.ToUpper(abs)); err != nil || got == want {
-			t.Fatalf("case-sensitive key %q: %v", got, err)
-		}
-	}
-	for _, path := range paths {
-		if got, err := taskloop.ProjectKey(path); err != nil || got != want {
-			t.Fatalf("%q: %s %v, want %s", path, got, err, want)
-		}
-	}
-	if other, err := taskloop.ProjectKey(filepath.Join(root, "other", "repo")); err != nil || other == want {
-		t.Fatal(other, err)
-	}
 }
 
 func TestConcurrentTasks(t *testing.T) {

@@ -13,7 +13,8 @@ import (
 )
 
 // In auto mode a command the rules cannot judge runs in the sandbox without asking: it
-// writes the repository but cannot read a secret, even through a path expanded at run time.
+// writes the repository but cannot read a secret, even through a path expanded at run time,
+// nor change the repository's Git config or hooks.
 // Other modes ask. A session's end takes its worker and sandbox folders and write grants,
 // and a console start clears what a killed console's session left.
 func TestSRTChat(t *testing.T) {
@@ -33,19 +34,33 @@ func TestSRTChat(t *testing.T) {
 	if err != nil || len(secret) < 16 {
 		t.Fatal(secret, err)
 	}
-	line, _ := json.Marshal(map[string]string{"command": `sh -c "cat ` + filepath.ToSlash(key) + `; echo boxed > made.txt"`})
+	auth := filepath.Join(os.Getenv("USERPROFILE"), ".theora", "secrets", "codex-auth.json")
+	// The sandbox guards only Git paths that exist when it starts; the fixture repository has no hooks folder.
+	gitConfig, hooks := filepath.Join(repo, ".git", "config"), filepath.Join(repo, ".git", "hooks")
+	if err := os.Mkdir(hooks, 0700); err != nil {
+		t.Fatal(err)
+	}
+	line, _ := json.Marshal(map[string]string{"command": `sh -c "cat ` + filepath.ToSlash(key) + ` ` + filepath.ToSlash(auth) +
+		`; echo boxed > made.txt; echo boxed >> .git/config; echo boxed > .git/hooks/pre-commit"`})
 	if runtime.GOOS == "windows" {
-		line, _ = json.Marshal(map[string]string{"command": `cmd /c "type ` + key + ` & echo boxed> made.txt"`})
+		line, _ = json.Marshal(map[string]string{"command": `cmd /c "type ` + key + ` & type ` + auth +
+			` & echo boxed> made.txt & echo boxed>> .git\config & echo boxed> .git\hooks\pre-commit"`})
 	}
 	boxed := func(c *consoleTest, id string, req *chatCall, call string) *chatCall {
 		t.Helper()
 		req.reply(chatFn(call, "shell", string(line)))
 		req = m.next("chat")
-		if out := req.output(t, call); !strings.HasPrefix(out, "샌드박스에서 실행: ") || strings.Contains(out, strings.TrimSpace(string(secret))) {
+		if out := req.output(t, call); !strings.HasPrefix(out, "샌드박스에서 실행: ") || strings.Contains(out, strings.TrimSpace(string(secret))) || strings.Contains(out, "api_key") {
 			t.Fatal(out)
 		}
 		if data, err := os.ReadFile(filepath.Join(repo, "made.txt")); err != nil || !strings.Contains(string(data), "boxed") {
 			t.Fatalf("not written to the repository: %q %v", data, err)
+		}
+		if data, err := os.ReadFile(gitConfig); err != nil || strings.Contains(string(data), "boxed") {
+			t.Fatalf("Git config changed: %q %v", data, err)
+		}
+		if _, err := os.Stat(filepath.Join(hooks, "pre-commit")); err == nil {
+			t.Fatal("hook written")
 		}
 		return req
 	}
@@ -62,10 +77,11 @@ func TestSRTChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Leftover srt write grants are counted when testdir.SRT ends.
 	left := func() []string {
 		workers, _ := filepath.Glob(filepath.Join(conv.Dir, "workers", "*"))
 		boxes, _ := filepath.Glob(filepath.Join(setup.home, "sandbox", "*"))
-		return append(append(workers, boxes...), append(testdir.KeptRoots(t, repo), testdir.KeptRoots(t, setup.home)...)...)
+		return append(workers, boxes...)
 	}
 	if l := left(); len(l) != 0 {
 		t.Fatal("left after the session's end:", l)

@@ -13,9 +13,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 // chatConsole runs a real `theora console` for home as a child process whose provider calls
@@ -110,9 +113,23 @@ func TestChatConsoleRestart(t *testing.T) {
 		}
 	}
 
+	// Unlike a Task session, a resumed conversation takes the MCP tools mcp.json names now.
+	secrets, err := config.SecretsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mcpJSON := func(name, tool string) {
+		settings, _ := json.Marshal(map[string]any{"servers": map[string]config.MCPServer{name: {
+			Command: []string{os.Args[0], "-test.run=^TestConsoleProcess$"}, Env: map[string]string{"THEORA_TEST_MCP": "1"}, External: new(false), Tools: []string{tool}}}})
+		writeFile(t, filepath.Join(secrets, "mcp.json"), string(settings))
+	}
+	mcpJSON("proc", "pid")
 	c, stop, _ := chatConsole(t, setup, exe, model)
 	id := c.chatCreate(repo, "auto", "길게 일하기")
 	req := m.next("chat")
+	if got := chatMCPNames(req); !slices.Equal(got, []string{"mcp__proc__pid"}) {
+		t.Fatal(got)
+	}
 	background := fmt.Sprintf("echo listening; curl -s %s/bg", hold.URL)
 	if runtime.GOOS == "windows" {
 		background = fmt.Sprintf("echo listening& curl -s %s/bg", hold.URL)
@@ -126,6 +143,7 @@ func TestChatConsoleRestart(t *testing.T) {
 	}
 	c.chatSend(id, "중간 말", false)
 	stop()
+	mcpJSON("other", "hidden")
 	wait(gone, "a command outlived the console")
 	wait(gone, "a command outlived the console")
 	conv, err := setup.db.Conversation(id)
@@ -143,6 +161,9 @@ func TestChatConsoleRestart(t *testing.T) {
 	c, _, _ = chatConsole(t, setup, exe, model)
 	c.chatSend(id, "다시", false)
 	req = m.next("chat")
+	if got := chatMCPNames(req); !slices.Equal(got, []string{"mcp__other__hidden"}) {
+		t.Fatal(got)
+	}
 	for _, text := range []string{"길게 일하기", "확인합니다", "중간 말", "다시"} {
 		n := 0
 		for _, item := range req.Items {

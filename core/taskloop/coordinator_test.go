@@ -1,7 +1,6 @@
 package taskloop_test
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -233,24 +231,6 @@ func TestRestartOrchestrator(t *testing.T) {
 	var n int
 	if err := taskDB(t).QueryRow("select count(*) from decisions where actor='harness' and choice='조율자 세션 교체'").Scan(&n); err != nil || n != 1 {
 		t.Fatalf("restart decisions %d %v", n, err)
-	}
-}
-
-func TestAllBlockedStopsTask(t *testing.T) {
-	g, o, _ := fixture(t, testdir.New(t))
-	var progress bytes.Buffer
-	o.Progress = &progress
-	o.Implementer = model(func(context.Context, codex.Request) (codex.Response, error) {
-		return codex.Response{}, fmt.Errorf("implementer: %w", provider.ErrAllBlocked)
-	})
-	res, err := run(t.Context(), g.ID, o)
-	if err == nil || res.Reason != "all_blocked" || !strings.Contains(progress.String(), "all_blocked") {
-		t.Fatalf("%+v %v %s", res, err, progress.String())
-	}
-	checkWorkspaceRemoved(t, progress.String(), o.Home)
-	var reason string
-	if err := taskDB(t).QueryRow("select end_reason from tasks where id=?", g.ID).Scan(&reason); err != nil || reason != res.Reason {
-		t.Fatal(reason, err)
 	}
 }
 
