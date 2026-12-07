@@ -15,6 +15,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 // Policy grants reads on ReadOnly paths. Keep them disjoint from AllowWrite roots.
@@ -195,8 +197,8 @@ func (policy Policy) secretPaths(executable, dir string) ([]string, error) {
 		return nil, fmt.Errorf("user profile must be absolute: %q", home)
 	}
 	secrets := append([]string{}, policy.DenyRead...)
-	for _, name := range append(profileSecrets, ".ssh", ".codex", ".claude", ".aws", ".azure", ".gnupg") {
-		secrets = append(secrets, filepath.Join(home, name))
+	for _, name := range append(append(profileSecrets, ".codex", ".claude"), config.ProfileSecrets...) {
+		secrets = append(secrets, filepath.Join(home, filepath.FromSlash(name)))
 	}
 	return secrets, nil
 }

@@ -38,6 +38,10 @@ func SecretsDir() (string, error) {
 	return filepath.Join(profile, ".theora", "secrets"), nil
 }
 
+// ProfileSecrets are credential paths under the user profile, slash-separated.
+// Permission rules deny them to tools and the sandbox keeps the worker out.
+var ProfileSecrets = []string{".ssh", ".aws", ".azure", ".gnupg", ".config/gh", ".git-credentials", ".netrc", ".claude.json"}
+
 const DefaultCompact = 80
 
 // Settings holds the theora.json values a session needs.
