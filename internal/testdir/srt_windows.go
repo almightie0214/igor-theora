@@ -5,9 +5,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"strconv"
+	"slices"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -16,10 +16,18 @@ import (
 // SRT serializes tests that share the machine's srt proxy ports.
 func SRT(t *testing.T) {
 	t.Helper()
-	if _, err := exec.LookPath("srt.cmd"); err != nil {
+	shim, err := exec.LookPath("srt.cmd")
+	if err != nil {
 		t.Skipf("npm srt unavailable: %v", err)
 	}
-	f, err := os.OpenFile(filepath.Join(os.TempDir(), "theora-srt-test.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[runtime.GOARCH]
+	exe := filepath.Join(filepath.Dir(shim), "node_modules", "@anthropic-ai", "sandbox-runtime", "vendor", "srt-win", arch, "srt-win.exe")
+	// One lock per account, whatever TEMP a test package sets: srt's proxy ports are shared.
+	local, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(filepath.Join(local, "Temp", "theora-srt-test.lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,57 +46,46 @@ func SRT(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	// Under the lock no other srt test runs, so a higher count is this test's leftover grant.
-	before := grantCount(t)
+	// Under the lock no other srt test in this checkout runs, so a new root under
+	// the test folders is this test's leftover. Other programs' grants do not count.
+	dir, err := baseDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := keptRoots(t, exe, dir)
 	t.Cleanup(func() {
-		if after := grantCount(t); after > before {
-			t.Errorf("srt persistent write grants left: %d → %d", before, after)
+		for _, root := range keptRoots(t, exe, dir) {
+			if !slices.Contains(before, root) {
+				t.Errorf("srt persistent write grant left: %s", root)
+			}
 		}
 	})
 }
 
-var recorded = regexp.MustCompile(`records (\d+) persistent write grant`)
-
-// grantCount counts the persistent write grants srt-win records for this account.
-// Where it cannot list their roots, srt-win still states their number in the reason.
-func grantCount(t *testing.T) int {
+// keptRoots lists the persistent write grants under dir that srt-win status reports,
+// as the product's cleanup sees them. In state "unknown" status lists no roots; this
+// machine shows it while only other programs' older records remain, and turns to
+// "present" with the roots as soon as a grant of this build is kept.
+func keptRoots(t *testing.T, exe, dir string) []string {
 	t.Helper()
+	out, err := exec.Command(exe, "status").Output()
+	if err != nil {
+		t.Fatalf("srt-win status: %v", err)
+	}
 	var status struct {
 		User struct {
-			Grants struct {
-				Roots         []string
-				State, Reason string
-			} `json:"persistent_grants"`
+			Grants struct{ Roots []string } `json:"persistent_grants"`
 		}
 	}
-	srtStatus(t, &status)
-	g := status.User.Grants
-	if m := recorded.FindStringSubmatch(g.Reason); m != nil {
-		n, err := strconv.Atoi(m[1])
-		if err != nil {
-			t.Fatal(err)
+	if err := json.Unmarshal(out, &status); err != nil {
+		t.Fatalf("srt-win status: %v: %s", err, out)
+	}
+	var roots []string
+	for _, root := range status.User.Grants.Roots {
+		root = strings.TrimPrefix(root, `\\?\`)
+		if rel, err := filepath.Rel(dir, root); err == nil && filepath.IsLocal(rel) {
+			roots = append(roots, root)
 		}
-		return max(n, len(g.Roots))
 	}
-	if g.State == "unknown" {
-		t.Fatalf("srt-win grant count unknown: %s", g.Reason)
-	}
-	return len(g.Roots)
-}
-
-func srtStatus(t *testing.T, v any) {
-	t.Helper()
-	shim, err := exec.LookPath("srt.cmd")
-	if err != nil {
-		t.Fatal(err)
-	}
-	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[runtime.GOARCH]
-	exe := filepath.Join(filepath.Dir(shim), "node_modules", "@anthropic-ai", "sandbox-runtime", "vendor", "srt-win", arch, "srt-win.exe")
-	out, err := exec.Command(exe, "status").Output() // also runs in cleanup, after t.Context ends
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(out, v); err != nil {
-		t.Fatal(err)
-	}
+	return roots
 }
