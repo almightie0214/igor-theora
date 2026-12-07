@@ -1,7 +1,7 @@
 import type { ShellCommand } from './transcript'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Icon, IconButton } from './icons'
-import { isRunning, isStopped, request, taskEndpoint } from './api'
+import { endReason, isRunning, isStopped, request, taskEndpoint } from './api'
 import { byteSize, DecisionAge, Elapsed, duration, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
 
 const stages = [
@@ -59,7 +59,7 @@ function Now({ detail }: { detail: Detail }) {
   const stageIndex = stages.findIndex(([key]) => key === stage)
   if (!isRunning(task) && !stopped) return null
   return <div className="card now">
-    {stopped && <div className="nowrow"><span className="lbl">멈춤</span><Pill tone="err">{task.end_reason || task.display_status}</Pill>
+    {stopped && <div className="nowrow"><span className="lbl">멈춤</span><Pill tone="err">{endReason(task.end_reason) || task.display_status}</Pill>
       {task.ended_at && <time className="dim" dateTime={task.ended_at}>{timeOf(task.ended_at)}</time>}</div>}
     <div className={'nowrow ' + (stopped ? '' : 'now-desktop')}><span className="lbl">개입 단계</span>
       <div className={'steps' + (!stage ? ' no-signal' : '')}>{stages.map(([key, name]) =>
@@ -206,7 +206,7 @@ function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPi
   return <><details className={'round' + (running ? ' active-round' : '')} open={open}
     onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><Icon name="chev" className="chev" /><i className={'dot ' + (running ? 'run pulse' : v ? (v.Pass ? 'ok' : 'err') : 'ring neu')} />
-      <span className="wname">회차 {round.number}</span><span className="why" title={cause}>{label}{cause && <span className="round-inline-reason"> · {cause}</span>}</span>
+      <span className="wname">회차 {round.number}</span><span className="why" title={cause}>{label}{cause && !(v && !v.Pass) && <span className="round-inline-reason"> · {cause}</span>}</span>
       <span className="dim">조각 {pieces.length}{running && ' · 도는 것 ' + pieces.filter(p => p.status === 'running').length}</span>
       {!running && cause && <span className="round-phone-reason dim" title={cause}>{cause.split('\n')[0]}</span>}</summary>
     {open && <div className="wbody"><Pieces path={path} detail={detail} pieces={pieces} live={running} navigate={navigate} />{v && <Gate verdict={v} />}</div>}</details>
@@ -227,6 +227,7 @@ export function Progress({ detail, navigate, returnPiece, path }: { detail: Deta
     else byRound.set(piece.round, [piece])
   }
   return <><Now detail={detail} />
+    {!rounds.length && !isRunning(task) && !isStopped(task) && <div className="dim">아직 시작하지 않음</div>}
     {rounds.toReversed().map(round => <RoundCard path={path} key={round.number + ':' + (round.ended_at ?? task.display_status)} detail={detail} round={round} navigate={navigate} returnPiece={returnPiece} live={isRunning(task)}
       stopReason={round.number === task.round && isStopped(task) ? stopReason : ''} pieces={byRound.get(round.number) ?? []} />)}
     {acceptance && <div className="land"><i className="dot ring neu" />인수 테스트 고정{pinnedPiece && ' · ' + pinnedPiece.id}

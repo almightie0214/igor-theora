@@ -34,10 +34,10 @@ function VisibleClock({ active, children }: { active: boolean; children: ReactNo
   return <Clock value={now}>{children}</Clock>
 }
 
-export function ErrorBand({ stage, text, message = text }: { stage: string; text: string; message?: string }) {
+export function ErrorBand({ stage, text }: { stage: string; text: string }) {
   const [copyError, setCopyError] = useState('')
   return <><div className={'banner' + (stage === '연결' ? '' : ' err')} role="alert"><i className="dot" />
-    <b>{stage}</b><span className="bt source-text" title={text}>{message}</span>
+    <b>{stage}</b><span className="bt source-text">{text}</span>
     <IconButton name="copy" label="진단 복사" onClick={async () => {
       try { await navigator.clipboard.writeText(text); setCopyError('') }
       catch { setCopyError('클립보드에 복사할 수 없음') }
@@ -57,8 +57,8 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
   })
   entries.sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
   return <>{detail.origin && <details className="blk" open><summary>사람 원문(참고, 완료 기준은 명세가 정본)</summary>
-    {detail.origin.words.map(w => <div key={w.seq} className="source-text"><a href={conversationPath(detail.origin!.conversation_id)+'#word-'+w.seq}>원문 {w.seq} · {timeOf(w.recorded_at)}</a> {w.body}
-      {w.images?.map(name => <a key={name} target="_blank" rel="noopener noreferrer" href={'/api/conversations/'+encodeURIComponent(detail.origin!.conversation_id)+'/images/'+encodeURIComponent(name)}> {name}</a>)}</div>)}</details>}
+    <div className="blkbody origin">{detail.origin.words.map(w => <div key={w.seq} className="source-text"><a href={conversationPath(detail.origin!.conversation_id)+'#word-'+w.seq}>원문 {w.seq} · {timeOf(w.recorded_at)}</a> {w.body}
+      {w.images?.map(name => <a key={name} target="_blank" rel="noopener noreferrer" href={'/api/conversations/'+encodeURIComponent(detail.origin!.conversation_id)+'/images/'+encodeURIComponent(name)}> {name}</a>)}</div>)}</div></details>}
     {entries.map(({ time, key, decision, message }) => {
     const [kind, tone] = decision ? kinds[decision.kind] : ['tell', 'info']
     return <div className={'ev' + (decision ? '' : ' me')} key={key}>
@@ -133,8 +133,8 @@ export function Panel({ detail, route, version, navigate, close, connectionError
       {active && <IconButton name="stop" label="멈춤…" onClick={() => setConfirm(true)} />}
       <IconButton name="close" label="패널 닫기" onClick={close} /></div>
     <PanelTabs selected={selected} choose={choose}>
-      <div className="meta">회차 {task.round}
-        {task.started_at && (active || task.ended_at) && <> · <Elapsed start={task.started_at} end={task.ended_at} /></>} · <span title={task.tokens.toLocaleString() + ' 토큰'}>{tokens}</span></div></PanelTabs>
+      {task.round > 0 && <div className="meta">회차 {task.round}
+        {task.started_at && (active || task.ended_at) && <> · <Elapsed start={task.started_at} end={task.ended_at} /></>} · <span title={task.tokens.toLocaleString() + ' 토큰'}>{tokens}</span></div>}</PanelTabs>
     <div className="pbody" id="panel-body" key={selected} role="tabpanel" aria-labelledby={'tab-' + selected}>
       {selected === 'record' && <RecordTab detail={detail} refresh={refresh} />}
       {selected === 'progress' && <>

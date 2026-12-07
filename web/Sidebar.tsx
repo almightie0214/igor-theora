@@ -1,7 +1,7 @@
 import { Fragment, useState, useEffect } from 'react'
 import type { Account, Project, Task } from './api'
 import type { Conversation } from './conversation'
-import { isRunning, isStopped, taskPath, conversationPath } from './api'
+import { endReason, isRunning, isStopped, taskPath, conversationPath } from './api'
 import { Icon, IconButton } from './icons'
 import type { Mode } from './theme'
 
@@ -42,11 +42,11 @@ export function Sidebar(props: Props) {
     {name: '진행 중', items: tasks.filter(isRunning), dot: 'run pulse'},
     {name: '대기', items: tasks.filter(t => t.display_status === 'waiting'), dot: 'ring neu'},
     {name: '최근 착륙', items: landed, dot: 'ok'},
-  ]
+  ].filter(g => g.items.length)
   const quotas = props.accounts.map(a => {
     if (!a.logged_in) return a.provider+' 로그인 없음'
     const remaining = (a.windows || []).flatMap(w => w.remaining_percent === null ? [] : [w.remaining_percent])
-    return a.account+' '+(remaining.length ? Math.round(Math.min(...remaining))+'%' : '모름')
+    return a.account+' '+(remaining.length ? Math.round(Math.min(...remaining))+'% 남음' : '모름')
   })
   const quota = quotas.join(' · ')
   return <nav className="side" aria-label="옆 막대">
@@ -57,22 +57,24 @@ export function Sidebar(props: Props) {
     </div>
     <button className={'srow big ' + (!current && !props.conversation && !props.inbox && !props.settingsPage ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">새 대화</span></button>
     <button className="srow" onClick={props.find}><Icon name="search"/><span className="t">찾기</span><kbd className="kbd">Ctrl K</kbd></button>
-    <button className={'srow ' + (props.inbox ? 'cur' : '')} onClick={() => navigate('/inbox')}><Icon name="inbox"/><span className="t">받은편지함</span><span className="cnt">{props.unread}</span></button>
-    <div className="task-scroll"><div className="shead">Task</div>
+    <button className={'srow ' + (props.inbox ? 'cur' : '')} onClick={() => navigate('/inbox')}><Icon name="inbox"/><span className="t">받은편지함</span>{props.unread > 0 && <span className="cnt">{props.unread}</span>}</button>
+    <div className="task-scroll"><div className="shead section">Task</div>
+      {!groups.length && <div className="sempty">Task 없음</div>}
       {groups.map(g => <Fragment key={g.name}><div className="shead group-name">{g.name}</div>
         {g.items.map(t => <Fragment key={t.id}>
           <button className={'srow ' + (t.id === current ? 'cur' : '')} title={t.id + ' ' + t.title}
             aria-current={t.id === current ? 'page' : undefined} onClick={() => navigate(taskPath(t.id,t.origin_conversation))}>
             <span className={'dot ' + g.dot}/><span className="t">{t.title || t.id}</span>
             <span className="r">{!t.origin_conversation && <span className="tagcli" title="CLI에서 등록">CLI</span>}{isStopped(t) ? (t.display_status === '끊김' ? '끊김' : '멈춤') + ' · ' + t.id :
-              isRunning(t) ? '회차 ' + t.round : g.name === '대기' ? '대기' : ['착륙', relative(t.ended_at)].filter(Boolean).join(' · ')}
+              isRunning(t) ? '회차 ' + t.round : g.name === '대기' ? '' : ['착륙', relative(t.ended_at)].filter(Boolean).join(' · ')}
               {isRunning(t) && t.intervention_stage && <span className="dot warn s6" title="무진전 신호" aria-label="무진전 신호"/>}
             </span>
           </button>
-          {isStopped(t) && <div className="sub" title={t.stop_reason || t.end_reason}>{t.stop_reason || t.end_reason || t.display_status}</div>}
+          {isStopped(t) && (t.stop_reason || t.end_reason) && <div className="sub" title={t.stop_reason || endReason(t.end_reason)}>{t.stop_reason || endReason(t.end_reason)}</div>}
         </Fragment>)}
       </Fragment>)}
-      <div className="shead">대화</div>
+      <div className="shead section">대화</div>
+      {!props.conversations.length && <div className="sempty">대화 없음</div>}
       {props.conversations.slice(0,20).map(c => {
         const [dot, label] = c.status === 'working' ? ['run pulse','답하는 중'] : c.status === 'permission' ? ['warn','허락 기다림'] :
           c.status === 'error' ? ['err','오류'] : c.unread ? ['ok','새 답'] : ['ring neu',relative(c.active_at)]
@@ -87,8 +89,9 @@ export function Sidebar(props: Props) {
     {settings && <div className="menu on card theme-menu" aria-label="설정">
       {([['권한','lock','/settings/permissions'],['모델','context','/settings/models'],['사용량','progress','/usage']] as const).map(([label,icon,path]) =>
         <button key={path} aria-current={props.settingsPage === label ? 'page' : undefined} onClick={() => { setSettings(false); navigate(path) }}><Icon name={icon}/>{label}</button>)}
+      <div className="menu-sep" role="separator"/><div className="menu-label">테마</div>
       {(['light','dark','system'] as const).map((mode, i) => <button key={mode} aria-pressed={mode === props.mode} onClick={() => { props.setMode(mode); setSettings(false) }}>
-        <span className={'dot ' + (props.mode === mode ? 'run' : 'ring')}/>{['라이트','다크','시스템'][i]}
+        <Icon name="check" className={props.mode === mode ? '' : 'off'}/>{['라이트','다크','시스템'][i]}
       </button>)}
     </div>}
     <button className="srow quota-link" onClick={() => navigate('/usage')} title={quota || '사용량'} aria-label={'사용량'+(quota ? ' · '+quota : '')}>

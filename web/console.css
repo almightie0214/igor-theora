@@ -25,6 +25,7 @@
 }
 
 button{font:inherit;color:inherit}
+.frame [role=alert]:not(.banner){color:var(--err)}
 /* motion: three durations only (hover eases back 120, disclosure/menu/dialog 180, panel/cover 240) */
 :root{--t-fast:120ms;--t-base:180ms;--t-slow:240ms}
 @media (prefers-reduced-motion:reduce){:root{--t-fast:0ms;--t-base:0ms;--t-slow:0ms}}
@@ -159,7 +160,7 @@ pre.tail{margin:0;background:var(--recess);border-radius:8px;padding:8px 10px;fo
 .banner{--c:var(--warn);display:flex;gap:8px;align-items:center;margin:0 0 10px;padding:4px 4px 4px 10px;min-height:36px;border-radius:8px;font-size:13px;background:color-mix(in oklab, var(--c) var(--tint), transparent)}
 .banner.err{--c:var(--err)}
 .banner b{font-weight:600;flex:none}
-.banner .bt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.banner .bt{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
 
 
 /* record tab */

@@ -19,6 +19,7 @@ details.blk>summary .why{font:12px var(--mono);color:var(--soft)}
 .usage b{color:var(--ink);font-weight:600}
 .usage .bar{width:64px}
 .blkbody { overflow-wrap: anywhere }
+.blkbody.origin { padding-left: 10px }
 .blkbody .sect:first-child { margin-top: 2px }
 .blk summary b, .piece-title { font-weight: 600 }
 .blk .clip, .piece-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }

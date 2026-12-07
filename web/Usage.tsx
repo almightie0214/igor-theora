@@ -82,7 +82,7 @@ function Accounts({accounts, refresh, now}: {accounts?: Account[]; refresh: () =
             {a.windows?.map(w => <div className="quota-window" key={w.label}><span>{w.label}</span>
               <span className="quota-track" aria-hidden="true">{w.remaining_percent !== null && <i className={w.severity || ''}
                 style={{width:Math.max(0,Math.min(100,w.remaining_percent))+'%'}}/>}</span>
-              <b>{w.remaining_percent === null ? '모름' : Math.round(w.remaining_percent)+'%'}</b>
+              <b>{w.remaining_percent === null ? '모름' : Math.round(w.remaining_percent)+'% 남음'}</b>
               <time dateTime={w.resets_at || undefined} title={w.resets_at || undefined}>{resetTime(w.resets_at,now)}</time>
             </div>)}
             {failures[a.account] && <p className="banner err" role="alert">{failures[a.account]}</p>}

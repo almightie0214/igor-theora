@@ -1,7 +1,6 @@
 .now-phone, .round-phone-reason { display: none; }
 .steps.no-signal { opacity: .6; }
 .pbody .source-text, .pbody .interp { white-space: pre-wrap; overflow-wrap: anywhere; }
-.pbody .banner .bt { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pbody .nowrow > .pill { min-height: 22px; height: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .pbody .land, .pbody .cause, .pbody .sect { overflow-wrap: anywhere; }
 .pbody th.num { text-align: right; }

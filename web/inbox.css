@@ -32,7 +32,6 @@
 .inbox-screen .inbox-more { margin: 12px 0; }
 .inbox-empty, .notice-settings p { font-size: 13px; color: var(--muted); }
 .notice-settings p { white-space: normal; overflow-wrap: anywhere; margin: 6px 0 0; }
-.inbox-screen .banner .bt { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (max-width: 759.98px) {
   .inbox-sidebar-open { display: inline-flex; }

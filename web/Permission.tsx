@@ -40,7 +40,7 @@ export function Permission({p, conversation, repo, mode, refresh}: {p: Pending; 
     } catch (err) { setError(String(err)); setBusy(false) }
   }
   return <section className="card permit" aria-labelledby={'permit-'+p.id}>
-    <h3 tabIndex={-1} ref={title} id={'permit-'+p.id}>허락 기다림 · {toolName(p.tool)} <code>{p.target}</code></h3>
+    <h3 tabIndex={-1} ref={title} id={'permit-'+p.id}><i className="dot warn"/> 허락 기다림 · {toolName(p.tool)} <code>{p.target}</code></h3>
     {p.reason && <div>{p.reason}</div>}
     {p.rule ? <div>규칙: {p.rule.action} <code>{p.rule.target}</code> 묻기</div> : !p.reason && <div>권한 모드: {modes[mode]} — 규칙에 없음</div>}
     {p.dir && <div>작업 폴더 <code>{p.dir}</code></div>}

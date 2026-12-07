@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { conversationEndpoint, isRunning, isStopped, request, taskEndpoint, type Task } from './api'
+import { conversationEndpoint, endReason, isRunning, isStopped, request, taskEndpoint, type Task } from './api'
 import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall, type View } from './conversation'
 import { timeOf, type Detail } from './detail'
 import { Icon } from './icons'
@@ -37,7 +37,7 @@ function Tools({calls}: {calls: ToolCall[]}) {
       {c.paths?.map((path,j) => <OutputPath key={j} path={path}/>)}</div>)}</details>
 }
 function taskStatus(t: Task) {
-  if (isStopped(t)) return ['멈춤',t.stop_reason || t.end_reason,'회차 '+t.round].filter(Boolean).join(' · ')
+  if (isStopped(t)) return ['멈춤',t.stop_reason || endReason(t.end_reason),'회차 '+t.round].filter(Boolean).join(' · ')
   if (t.end_reason === 'passed') return '착륙 · 회차 '+t.round
   if (!isRunning(t)) return '대기'
   const stages: Record<string,string> = {feedback:'피드백 강화',new_session:'새 세션',split:'분할',stop:'멈춤'}

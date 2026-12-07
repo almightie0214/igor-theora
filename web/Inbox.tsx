@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Popover } from '@astryxdesign/core/Popover';
 import { Switch } from '@astryxdesign/core/Switch';
-import { request, taskPath, type Decision } from './api';
+import { endReason, request, taskPath, type Decision } from './api';
 import { Icon, IconButton } from './icons';
 import './inbox.css';
 
@@ -283,7 +283,7 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
               }}>
               {row.read ? <span /> : <span className="u" role="img" aria-label="안 읽음" />}
               <span className="k"><span className={'dot ' + kind.dot} />{kind.label}</span>
-              <span className="g" title={row.task}>{row.task}</span><span className="s">{row.kind === 'stop' ? [row.choice, row.reason.split('\n')[0]].filter(Boolean).join(' · ') : row.summary}</span>
+              <span className="g" title={row.task}>{row.task}</span><span className="s">{row.kind === 'stop' ? [endReason(row.choice), row.reason.split('\n')[0]].filter(Boolean).join(' · ') : row.summary}</span>
               <time className="w" dateTime={row.recorded_at}>{time.format(new Date(row.recorded_at))}</time>
             </button>
             {isOpen && <div className="iopen">

@@ -247,14 +247,14 @@ function App() {
       </main> : !route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
         <header className={phone ? 'ptop' : 'head'}>{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}
           {!phone && repoName && <span className="crumb">{repoName}</span>}<h1 className="ttl">{chatTitle}</h1>
-          <div className="meta">{view && !phone && <><span>Task {chatTasks.length}개</span><span>{Intl.NumberFormat('en',{notation:'compact'}).format(view.tokens).toLowerCase()} 토큰</span></>}
+          <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>Task {chatTasks.length}개</span>}{view.tokens > 0 && <span>{Intl.NumberFormat('en',{notation:'compact'}).format(view.tokens).toLowerCase()} 토큰</span>}</>}
             {!route.conversation && selected && !selected.origin_conversation && <span className="tagcli">CLI에서 등록</span>}
             {(phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? '패널 닫기' : '패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
         </header>
         {(error || detail?.error || seenError) && <div className="banner err" role="alert">{error || detail?.error || seenError}</div>}
         {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !route.todos ? route.id : ''} open={chooseTask}
           stream={live.id === view.id ? live.text : view.stream} refresh={refreshAll} anchor={location.hash}/>}
-        {view?.status === 'error' && <ErrorBand stage={view.error?.split(/[:\s]/)[0] || '대화'} text={view.error || '대화 오류'} message={view.error?.replace(/^\S+?[:\s]+/,'')}/>}
+        {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage="대화" text={view.error || '대화 오류'}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected || view) && <Composer key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
           projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll}/>}
       </main> : <div className="main" inert={overlaySide && drawer}>

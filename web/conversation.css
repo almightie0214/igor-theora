@@ -20,6 +20,7 @@
 .tell svg.i{color:var(--muted)}
 .tell b{color:var(--ink);font-weight:600}
 .ccol{flex:none;padding:0 24px 14px}
+.ccol.err-col{padding-bottom:0}
 .cbox{background:var(--raised);border:1px solid var(--line-strong);border-radius:12px;padding:8px 8px 8px 12px}
 .cbox textarea{width:100%;border:0;outline:0;background:transparent;resize:none;font:14px/1.5 var(--sans);color:var(--ink);height:44px}
 .cbox textarea::placeholder{color:var(--muted)}
@@ -87,7 +88,8 @@
 .todo-list select{background:var(--raised);color:var(--soft);border:1px solid var(--line);border-radius:6px;font-size:12px}
 @media (max-width:759.98px){.todo-list :is(select,input){min-height:44px}.todo-list input[type=checkbox]{min-width:24px}}
 .todo-list small{color:var(--muted);margin:0 6px}
-.tline .st{max-width:48%;overflow:hidden;text-overflow:ellipsis}
+.tline .st{flex:0 1 auto;min-width:0;max-width:48%;overflow:hidden;text-overflow:ellipsis}
+.tline .tt{min-width:min(40%,10em)}
 @media(max-width:759.98px){
   .ptop{height:48px;flex:none;display:flex;align-items:center;gap:2px;padding:0 4px;border-bottom:1px solid var(--line)}
   .ptop .ttl{font-weight:600;font-size:14px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px}

@@ -27,6 +27,7 @@ const shapes = {
   context: <><path d="M8 2.5l5.5 2.75L8 8 2.5 5.25z"/><path d="M2.5 8L8 10.75 13.5 8"/><path d="M2.5 10.75L8 13.5l5.5-2.75"/></>,
   changes: <path d="M5 2.5v6M2 5.5h6M9 11.5h5"/>,
   progress: <><path d="M2 8h2.5L6 4l3 8 1.5-4H14"/></>,
+  check: <path d="M3.5 8.5l3 3 6-7"/>,
   record: <><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></>,
 }
 
