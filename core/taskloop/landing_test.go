@@ -222,7 +222,7 @@ func TestLandingDivergedBasesWithGeneratedGate(t *testing.T) {
 			put(t, filepath.Join(peer, "remote-file"), "remote")
 			git(t, peer, "add", "remote-file")
 			if external {
-				put(t, filepath.Join(peer, gate.Filename), `{"checks":["echo origin-gate"]}`)
+				put(t, filepath.Join(peer, gate.Filename), `{"checks":[{"run":"echo origin-gate"}]}`)
 				git(t, peer, "add", gate.Filename)
 			}
 			git(t, peer, "commit", "-m", "remote changes")
@@ -232,7 +232,7 @@ func TestLandingDivergedBasesWithGeneratedGate(t *testing.T) {
 			git(t, g.Repo, "add", "local-file")
 			git(t, g.Repo, "commit", "-m", "local changes")
 			local := git(t, g.Repo, "rev-parse", g.Base)
-			p.turns = []codex.Response{reply(report("done", `{"checks":["echo generated-gate"]}`)), reply(write("result", "merged"), report("done", "ready"))}
+			p.turns = []codex.Response{reply(report("done", `{"checks":[{"run":"echo generated-gate"}]}`)), reply(write("result", "merged"), report("done", "ready"))}
 			reviewer := &script{turns: []codex.Response{reply(report("done", "pass"))}}
 			o.Reviewer = reviewer
 			res := runPassed(t, g, o)
@@ -383,7 +383,7 @@ func TestResumeConflictingGateDefinitions(t *testing.T) {
 	peer := filepath.Join(root, "peer")
 	git(t, root, "clone", "--local", origin, peer)
 	for _, dir := range []string{peer, g.Repo} {
-		put(t, filepath.Join(dir, gate.Filename), `{"checks":["echo `+filepath.Base(dir)+`"]}`)
+		put(t, filepath.Join(dir, gate.Filename), `{"checks":[{"run":"echo `+filepath.Base(dir)+`"}]}`)
 		git(t, dir, "commit", "-am", "change gate")
 	}
 	git(t, peer, "push", "origin", g.Base)
@@ -395,7 +395,7 @@ func TestResumeConflictingGateDefinitions(t *testing.T) {
 	}
 	expectOutput(t, first.requests[len(first.requests)-1], "propose_done", "base 병합 충돌", gate.Filename)
 	o.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
-	o.Implementer = &script{turns: []codex.Response{reply(write(gate.Filename, `{"checks":["echo resolved"]}`), report("done", "resolved"))}}
+	o.Implementer = &script{turns: []codex.Response{reply(write(gate.Filename, `{"checks":[{"run":"echo resolved"}]}`), report("done", "resolved"))}}
 	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass"))}}
 	runPassed(t, g, o)
 	verdicts := gateResults(t)

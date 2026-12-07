@@ -5,7 +5,6 @@ import (
 	"math"
 	"path"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -32,7 +31,7 @@ var (
 
 func commandPaths(def Definition) []string {
 	var paths []string
-	for _, cmd := range slices.Concat(def.Prepare, def.Checks) {
+	for _, cmd := range def.commands() {
 		paths = append(paths, pathsInCommand(cmd)...)
 	}
 	return paths
@@ -158,6 +157,9 @@ func analyze(diff snapshot.Diff, metricPatch []byte, def Definition) ([]Flag, Pa
 		lost := change.Status == "D" || !testName.MatchString(strings.ToLower(change.Path)) || counts[change.Path].Added < counts[old].Deleted
 		if testName.MatchString(strings.ToLower(old)) && lost {
 			flags = append(flags, Flag{"test_reduction", old, "test removed or reduced"})
+		}
+		if !def.scoped(change.Path) && (change.OldPath == "" || !def.scoped(change.OldPath)) {
+			flags = append(flags, Flag{"unchecked", change.Path, "no check with paths covers this file"})
 		}
 		if secrets[change.Path] {
 			flags = append(flags, Flag{"secret", change.Path, "added line matches a credential pattern"})

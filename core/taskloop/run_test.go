@@ -68,6 +68,9 @@ func reply(items ...codex.Item) codex.Response {
 	return codex.Response{Status: "completed", Items: items}
 }
 
+// stallLine stands for a command the worker stops for making no progress.
+const stallLine = "stall-without-output"
+
 type worker struct {
 	*sandbox.Worker
 	dir, cache string
@@ -87,6 +90,9 @@ func (w worker) Edit(string, string, string) error { return errors.New("unexpect
 func (w worker) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, error) {
 	if c.Stall != 3*time.Minute {
 		return sandbox.Result{}, fmt.Errorf("command %q stall %s", c.Line, c.Stall)
+	}
+	if c.Line == stallLine {
+		return sandbox.Result{Exit: 1, Stopped: "stalled"}, nil
 	}
 	cmd := testShell(ctx, c.Line)
 	cmd.Dir = filepath.Join(w.dir, c.Dir)
@@ -131,7 +137,7 @@ func fixture(t *testing.T, root string) (taskloop.Task, taskloop.Options, *scrip
 	profile := testProfile(t)
 	repo := filepath.Join(root, "target")
 	git(t, root, "init", "--template=", "-b", "main", repo)
-	for name, data := range map[string]string{"AGENTS.md": "source A\n", "CLAUDE.md": "source C\n", "base": "base", "tracked.tmp": "original", ".gitignore": "*.tmp\n", "theora.gate.json": `{"prepare":[],"checks":["echo test-result"]}`} {
+	for name, data := range map[string]string{"AGENTS.md": "source A\n", "CLAUDE.md": "source C\n", "base": "base", "tracked.tmp": "original", ".gitignore": "*.tmp\n", "theora.gate.json": `{"prepare":[],"checks":[{"run":"echo test-result"}]}`} {
 		put(t, filepath.Join(repo, name), data)
 	}
 	git(t, repo, "add", "-f", ".")
@@ -185,7 +191,11 @@ func addTask(t *testing.T, g *taskloop.Task, o taskloop.Options) {
 
 func setChecks(t *testing.T, repo string, commands ...string) {
 	t.Helper()
-	data, err := json.Marshal(map[string][]string{"prepare": {}, "checks": commands})
+	checks := []gate.Check{}
+	for _, c := range commands {
+		checks = append(checks, gate.Check{Run: c})
+	}
+	data, err := json.Marshal(gate.Definition{Prepare: []string{}, Checks: checks})
 	if err != nil {
 		t.Fatal(err)
 	}

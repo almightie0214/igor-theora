@@ -28,7 +28,6 @@ func runJob(ctx context.Context, cmd *exec.Cmd, input *os.File) error {
 	return err
 }
 
-type progress struct {
-	cpu        int64
-	io, output uint64
-}
+// progress counts only bytes moved: output, reads and writes. CPU time is not
+// progress, or a loop that retries a refused call would never stall.
+type progress struct{ io, output uint64 }

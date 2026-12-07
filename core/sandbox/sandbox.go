@@ -35,6 +35,27 @@ type Command struct {
 
 const DefaultStall = 20 * time.Minute
 
+// StopText says in words why the worker stopped a command.
+func StopText(stopped string) string {
+	switch stopped {
+	case "stalled":
+		return "출력·입출력 없이 멈춤"
+	case "timeout":
+		return "시간 제한에 걸림"
+	case "canceled":
+		return "취소됨"
+	}
+	return stopped
+}
+
+// Outcome is an exit code, with the reason the worker stopped the command.
+func Outcome(exit int, stopped string) string {
+	if stopped == "" {
+		return fmt.Sprintf("exit %d", exit)
+	}
+	return fmt.Sprintf("exit %d, %s", exit, StopText(stopped))
+}
+
 type Result struct {
 	Stdout, Stderr []byte
 	Truncated      bool

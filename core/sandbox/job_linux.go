@@ -2,7 +2,6 @@ package sandbox
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -76,26 +75,8 @@ func (g processGroup) sample(output uint64) (progress, error) {
 }
 
 func (p *progress) addProcess(dir string) error {
-	stat, err := os.ReadFile(filepath.Join(dir, "stat"))
-	if err != nil {
-		return err
-	}
-	// comm may contain spaces and parentheses. Fields 14..17 are CPU
-	// ticks for the process and the children it has already waited for.
-	end := strings.LastIndexByte(string(stat), ')')
-	fields := strings.Fields(string(stat[end+1:]))
-	if end < 0 || len(fields) < 15 {
-		return fmt.Errorf("invalid %s/stat", dir)
-	}
-	for _, field := range fields[11:15] {
-		n, err := strconv.ParseInt(field, 10, 64)
-		if err != nil {
-			return err
-		}
-		p.cpu += n
-	}
-	// io needs ptrace read access, which a process loses for a moment while it execs
-	// or drops privileges; its CPU ticks above still count for this sample.
+	// io needs ptrace read access, which a process loses for a moment while it
+	// execs or drops privileges. rchar and wchar count bytes, not failed calls.
 	data, err := os.ReadFile(filepath.Join(dir, "io"))
 	if errors.Is(err, fs.ErrPermission) {
 		return nil
