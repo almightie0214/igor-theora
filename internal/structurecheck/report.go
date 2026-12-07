@@ -15,13 +15,12 @@ type reportDocument struct {
 }
 
 type reportSummary struct {
-	Files            int  `json:"files"`
-	Functions        int  `json:"functions"`
-	Findings         int  `json:"findings"`
-	SoftWarnings     int  `json:"soft_warnings"`
-	HardFindings     int  `json:"hard_findings"`
-	BlockingFindings int  `json:"blocking_findings"`
-	Complete         bool `json:"complete"`
+	Files        int  `json:"files"`
+	Functions    int  `json:"functions"`
+	Findings     int  `json:"findings"`
+	SoftWarnings int  `json:"soft_warnings"`
+	HardFindings int  `json:"hard_findings"`
+	Complete     bool `json:"complete"`
 }
 
 type reportFile struct {
@@ -47,17 +46,15 @@ type reportFunction struct {
 }
 
 type reportFinding struct {
-	Path               string         `json:"path"`
-	Position           reportPosition `json:"position"`
-	Function           string         `json:"function,omitempty"`
-	Metric             string         `json:"metric"`
-	Observed           int            `json:"observed"`
-	SoftLimit          int            `json:"soft_limit,omitempty"`
-	HardLimit          int            `json:"hard_limit,omitempty"`
-	Severity           Severity       `json:"severity"`
-	Excepted           bool           `json:"excepted"`
-	ExceptionReference string         `json:"exception_reference,omitempty"`
-	Message            string         `json:"message,omitempty"`
+	Path      string         `json:"path"`
+	Position  reportPosition `json:"position"`
+	Function  string         `json:"function,omitempty"`
+	Metric    string         `json:"metric"`
+	Observed  int            `json:"observed"`
+	SoftLimit int            `json:"soft_limit,omitempty"`
+	HardLimit int            `json:"hard_limit,omitempty"`
+	Severity  Severity       `json:"severity"`
+	Message   string         `json:"message,omitempty"`
 }
 
 type reportError struct {
@@ -124,8 +121,7 @@ func metricReportFinding(finding MetricFinding) reportFinding {
 		Path: finding.Path, Position: reportSourcePosition(finding.Position), Function: finding.Function,
 		Metric: string(finding.Metric), Observed: finding.Observed,
 		SoftLimit: finding.SoftLimit, HardLimit: finding.HardLimit,
-		Severity: finding.Severity, Excepted: finding.Excepted,
-		ExceptionReference: finding.ExceptionReference,
+		Severity: finding.Severity,
 	}
 }
 
@@ -197,9 +193,6 @@ func summarize(report reportDocument) reportSummary {
 			continue
 		}
 		summary.HardFindings++
-		if !finding.Excepted {
-			summary.BlockingFindings++
-		}
 	}
 	return summary
 }

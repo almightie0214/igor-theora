@@ -90,7 +90,7 @@ func ExitCode(result Result) int {
 		return 1
 	}
 	for _, finding := range result.MetricFindings {
-		if finding.Severity == SeverityHard && !finding.Excepted {
+		if finding.Severity == SeverityHard {
 			return 1
 		}
 	}

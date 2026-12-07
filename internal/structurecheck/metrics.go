@@ -56,16 +56,14 @@ type FileMetric struct {
 }
 
 type MetricFinding struct {
-	Path               string
-	Position           Position
-	Function           string
-	Metric             MetricKey
-	Observed           int
-	SoftLimit          int
-	HardLimit          int
-	Severity           Severity
-	Excepted           bool
-	ExceptionReference string
+	Path      string
+	Position  Position
+	Function  string
+	Metric    MetricKey
+	Observed  int
+	SoftLimit int
+	HardLimit int
+	Severity  Severity
 }
 
 type MetricResult struct {
