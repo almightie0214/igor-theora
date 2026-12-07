@@ -8,8 +8,10 @@ const roles = {orchestrator:'조율자', implementer:'구현자', reviewer:'리�
 type Role = keyof typeof roles
 type Target = {provider: string; model: string; effort: string; service_tier?: string}
 type Targets = Record<Role, Target[]>
-type Model = {provider: string; model: string; context_window: number}
-type Settings = {roles: Targets; providers: string[]; models: Model[]}
+// null: the provider did not say; []: the model supports none.
+type Model = {provider: string; model: string; context_window: number; efforts: string[] | null; service_tiers: string[] | null}
+type Settings = {roles: Targets; providers: string[]}
+type Info = (provider: string, model: string) => Model | undefined
 const endpoint = '/api/settings/roles'
 const unique = (values: string[]) => [...new Set(values.filter(Boolean))].sort()
 
@@ -20,8 +22,31 @@ function Field({value, label, list, save}: {value: string; label: string; list: 
     onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur() }}/>
 }
 
-function TargetGroup({role, targets, settings, error, save}: {
-  role: Role; targets: Target[]; settings: Settings; error?: string
+const isDefaultTier = (v: string) => v === '' || v === 'default'
+const supported = (known: string[] | null | undefined, value: string, tier = false) =>
+  !known || known.includes(value) || tier && isDefaultTier(value)
+
+// Known lists become a select; unknown ones stay free text.
+function Choice({value, label, known, what, tier, live, list, save}: {
+  value: string; label: string; known?: string[] | null; what: string; tier?: boolean; live?: boolean; list: string
+  save: (value: string) => void
+}) {
+  if (!known) return live ? <input aria-label={label} list={list} value={value} onChange={e => save(e.target.value)}/> :
+    <Field value={value} label={label} list={list} save={save}/>
+  const bad = value !== '' && !supported(known, value, tier)
+  const note = !known.length ? '이 모델은 '+what+'를 지원하지 않음' : bad ? '지원하지 않는 값 · 지원: '+known.join(', ') : ''
+  const options = [...new Set([...(tier ? [''] : value ? [] : ['']), ...known, ...(value ? [value] : [])])]
+  return <span className="choice">
+    <select aria-label={label} aria-invalid={bad || undefined} aria-description={note || undefined} disabled={!known.length}
+      value={value} onChange={e => save(e.target.value)}>
+      {options.map(v => <option key={v} value={v}>{v || (tier ? '기본' : '고르기')}</option>)}
+    </select>
+    {note && <small className={bad ? 'choice-note bad' : 'choice-note'}>{note}</small>}
+  </span>
+}
+
+function TargetGroup({role, targets, settings, info, error, save}: {
+  role: Role; targets: Target[]; settings: Settings; info: Info; error?: string
   save: (targets: Target[]) => void
 }) {
   const empty = (): Target => ({provider:settings.providers[0] || '', model:'', effort:''})
@@ -37,6 +62,7 @@ function TargetGroup({role, targets, settings, error, save}: {
     sorted[i+offset] = targets[i]
     save(sorted)
   }
+  const known = info(draft.provider,draft.model.trim())
   const providerOptions = settings.providers.map(p => <option key={p} value={p}>{p}</option>)
   return <section className="role-group" aria-labelledby={'role-'+role}>
     <div className="settings-heading"><h2 id={'role-'+role}>{roleName}</h2><span>
@@ -47,15 +73,17 @@ function TargetGroup({role, targets, settings, error, save}: {
     {!!targets.length && <table className="targets-table" aria-label={roleName+' 대상'}>
       <thead><tr>{['순서','Provider','모델','Effort','서비스 등급','맥락 크기',''].map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
       <tbody>{targets.map((t,i) => {
-        const context = settings.models.find(m => m.provider === t.provider && m.model === t.model)?.context_window
+        const model = info(t.provider,t.model)
+        const context = model?.context_window
         return <tr key={i}>
           <td className="target-order">{i+1}</td>
           <td data-label="Provider"><select aria-label={title(i)+'provider'} value={t.provider}
             onChange={e => update(i,{provider:e.target.value,service_tier:undefined})}>{providerOptions}</select></td>
           <td data-label="모델"><Field value={t.model} label={title(i)+'모델'} list={'models-'+t.provider} save={model => update(i,{model})}/></td>
-          <td data-label="Effort"><Field value={t.effort} label={title(i)+'effort'} list="target-efforts" save={effort => update(i,{effort})}/></td>
+          <td data-label="Effort"><Choice value={t.effort} label={title(i)+'effort'} known={model?.efforts} what="effort" list="target-efforts" save={effort => update(i,{effort})}/></td>
           <td data-label="서비스 등급" className={t.provider === 'codex' ? '' : 'no-tier'}>{t.provider === 'codex' &&
-            <Field value={t.service_tier || ''} label={title(i)+'서비스 등급'} list="target-tiers" save={service_tier => update(i,{service_tier})}/>}</td>
+            <Choice value={t.service_tier || ''} label={title(i)+'서비스 등급'} known={model?.service_tiers} what="서비스 등급" tier list="target-tiers"
+              save={service_tier => update(i,{service_tier: service_tier || undefined})}/>}</td>
           <td className="target-window" data-label="맥락 크기">{context ? context.toLocaleString() : '모름'}</td>
           <td><div className="target-actions">
             <IconButton name="up" label={title(i)+'위로'} disabled={!i} onClick={() => move(i,-1)}/>
@@ -68,9 +96,12 @@ function TargetGroup({role, targets, settings, error, save}: {
     <form className="target-add" aria-label={roleName+' 대상 추가'} onSubmit={e => e.preventDefault()}>
       <label>Provider<select value={draft.provider} onChange={e => setDraft({...draft,provider:e.target.value,service_tier:undefined})}>{providerOptions}</select></label>
       <label>모델<input list={'models-'+draft.provider} required value={draft.model} onChange={e => setDraft({...draft,model:e.target.value})}/></label>
-      <label>Effort<input list="target-efforts" required value={draft.effort} onChange={e => setDraft({...draft,effort:e.target.value})}/></label>
-      {draft.provider === 'codex' && <label>서비스 등급<input list="target-tiers" value={draft.service_tier || ''} onChange={e => setDraft({...draft,service_tier:e.target.value})}/></label>}
-      <button className="btn" type="button" disabled={!draft.provider || !draft.model.trim() || !draft.effort.trim()} onClick={() => {
+      <label>Effort<Choice live value={draft.effort} label={roleName+' 추가 effort'} known={known?.efforts} what="effort" list="target-efforts"
+        save={effort => setDraft({...draft,effort})}/></label>
+      {draft.provider === 'codex' && <label>서비스 등급<Choice live tier value={draft.service_tier || ''} label={roleName+' 추가 서비스 등급'}
+        known={known?.service_tiers} what="서비스 등급" list="target-tiers" save={service_tier => setDraft({...draft,service_tier: service_tier || undefined})}/></label>}
+      <button className="btn" type="button" disabled={!draft.provider || !draft.model.trim() || !draft.effort.trim() ||
+        !supported(known?.efforts,draft.effort) || !supported(known?.service_tiers,draft.service_tier || '',true)} onClick={() => {
         save([...targets,draft])
         setDraft({...empty(),provider:draft.provider})
       }}>추가</button>
@@ -95,6 +126,8 @@ export function ModelSettings({version, refresh}: {version: number; refresh: () 
     return settings
   },[])
   const result = useRead(endpoint,version,read)
+  const models = useRead<Model[]>('/api/models',version)?.data || []
+  const info: Info = (provider, model) => models.find(m => m.provider === provider && m.model === model)
   const data = result?.data
   const displayed = draft ?? data?.roles
   function save(role: Role, targets: Target[]) {
@@ -120,13 +153,13 @@ export function ModelSettings({version, refresh}: {version: number; refresh: () 
     {!data || !displayed ? !result?.error && <p role="status">모델 설정을 읽는 중…</p> : <>
       <p className="settings-note">역할마다 앞의 대상부터 사용합니다. 한도에 닿거나 요청이 거부되면 다음 대상으로 넘어갑니다.</p>
       {data.providers.map(provider => <datalist key={provider} id={'models-'+provider}>{unique([
-        ...data.models.filter(m => m.provider === provider).map(m => m.model),
+        ...models.filter(m => m.provider === provider).map(m => m.model),
         ...all.filter(t => t.provider === provider).map(t => t.model),
       ]).map(m => <option key={m} value={m}/>)}</datalist>)}
       <datalist id="target-efforts">{unique(all.map(t => t.effort)).map(v => <option key={v} value={v}/>)}</datalist>
       <datalist id="target-tiers">{unique(all.map(t => t.service_tier || '')).map(v => <option key={v} value={v}/>)}</datalist>
       {(Object.keys(roles) as Role[]).map(role => <TargetGroup key={role} role={role} targets={displayed[role] || []}
-        settings={data} error={errors[role]} save={targets => save(role,targets)}/>)}
+        settings={data} info={info} error={errors[role]} save={targets => save(role,targets)}/>)}
       <p className="settings-note settings-foot">다음 Task부터 적용 · 대화는 다음 턴부터</p>
     </>}
   </div>

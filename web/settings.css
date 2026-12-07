@@ -24,6 +24,10 @@
 .targets-table th:nth-last-child(2) { width: 76px }
 .targets-table th:last-child { width: 92px }
 .targets-table :is(select,input) { width: 100%; height: 28px }
+.choice { display: grid; grid-template-columns: minmax(0,1fr); gap: 2px }
+.choice-note { font-size: 12px; color: var(--muted); white-space: normal; overflow-wrap: anywhere }
+.choice-note.bad { color: var(--err) }
+.settings-page select[aria-invalid] { border-color: var(--err) }
 .target-window, .target-order { font-variant-numeric: tabular-nums; color: var(--soft) }
 .target-actions { display: flex; justify-content: end }
 .target-add { display: flex; gap: 6px; align-items: end; padding-top: 8px; flex-wrap: wrap }

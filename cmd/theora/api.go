@@ -73,6 +73,7 @@ func (a *consoleAPI) routes() http.Handler {
 		"POST /api/accounts/refresh":     a.refreshAccounts,
 		"DELETE /api/accounts/{account}": a.logout,
 		"GET /api/usage":                 a.usageReport,
+		"GET /api/models":                func(*http.Request) (any, error) { return a.db.Models() },
 	}
 	for path, fn := range routes {
 		mux.HandleFunc(path, jsonHandler(fn))

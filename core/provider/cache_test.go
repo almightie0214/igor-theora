@@ -60,7 +60,7 @@ func captureRole(t *testing.T, name, model string, oauth bool, capture func(*htt
 	}
 	put(t, profileHome(), "secrets/"+name+"-auth.json", auth)
 	db := newStore()
-	if err := db.SaveModels(t.Context(), name, map[string]int{model: 1000}, time.Now()); err != nil {
+	if err := db.SaveModels(t.Context(), name, map[string]codex.Model{model: {Window: 1000}}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return loadImplementer(t, home, db, func(r *http.Request) *http.Response {

@@ -35,8 +35,7 @@ func (a *consoleAPI) roleSettings(*http.Request) (any, error) {
 	for _, p := range codex.Providers {
 		providers = append(providers, p.ID)
 	}
-	models, err := a.db.Models()
-	return map[string]any{"roles": lists, "providers": providers, "models": models}, err
+	return map[string]any{"roles": lists, "providers": providers}, nil
 }
 
 func (a *consoleAPI) saveRoles(r *http.Request) (any, error) {

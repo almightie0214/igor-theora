@@ -196,8 +196,13 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 	if err := req.CheckBuiltin(t.Provider); err != nil {
 		return codex.Response{}, err, false
 	}
-	if _, err := r.Window(ctx, t.Provider, t.Model); err != nil {
+	_, info, err := r.modelInfo(ctx, t.Provider, t.Model, false)
+	if err != nil {
 		return codex.Response{}, err, false
+	}
+	// Only this target is unusable; the role may continue with its next target.
+	if err := checkModel(t, r.name, info); err != nil {
+		return codex.Response{}, err, true
 	}
 	// A catalog refresh can discover that this account's credentials were rejected.
 	client, err = a.available(t, f, r.accounts.http)

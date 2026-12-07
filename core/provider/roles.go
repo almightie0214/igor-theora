@@ -16,6 +16,7 @@ import (
 )
 
 type Role struct {
+	name     string
 	targets  []config.Target
 	accounts *accounts
 }
@@ -44,15 +45,15 @@ func Load(home string, progress io.Writer, client *http.Client, states StateStor
 		return Roles{}, err
 	}
 	pool := &accounts{dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress}
-	bind := func(targets []config.Target) *Role {
+	bind := func(name string, targets []config.Target) *Role {
 		if len(targets) == 0 {
 			return nil
 		}
-		return &Role{targets: targets, accounts: pool}
+		return &Role{name: name, targets: targets, accounts: pool}
 	}
 	return Roles{
-		Orchestrator: bind(configured.Orchestrator), Implementer: bind(configured.Implementer),
-		Reviewer: bind(configured.Reviewer), Assistant: bind(configured.Assistant), Reader: bind(configured.Reader),
+		Orchestrator: bind("orchestrator", configured.Orchestrator), Implementer: bind("implementer", configured.Implementer),
+		Reviewer: bind("reviewer", configured.Reviewer), Assistant: bind("assistant", configured.Assistant), Reader: bind("reader", configured.Reader),
 	}, nil
 }
 
@@ -84,33 +85,79 @@ func CheckRoles(roles config.Roles) error {
 	return nil
 }
 
-// RefreshModels visits each configured provider/model pair once across all roles.
-func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writer) error {
-	seen := map[[2]string]bool{}
-	var failures []error
+func (roles Roles) targets(yield func(*Role, config.Target) bool) {
 	for _, r := range []*Role{roles.Implementer, roles.Reviewer, roles.Orchestrator, roles.Assistant, roles.Reader} {
 		if r == nil {
 			continue
 		}
 		for _, t := range r.targets {
-			key := [2]string{t.Provider, t.Model}
-			if seen[key] || (filter != "" && t.Provider != filter) {
-				continue
+			if !yield(r, t) {
+				return
 			}
-			seen[key] = true
-			old, size, err := r.RefreshWindow(ctx, t.Provider, t.Model)
-			if err != nil {
-				fmt.Fprintf(out, "%s/%s %d → 실패: %v\n", t.Provider, t.Model, old, err)
-				failures = append(failures, err)
-			} else {
-				fmt.Fprintf(out, "%s/%s %d → %d\n", t.Provider, t.Model, old, size)
-			}
+		}
+	}
+}
+
+// RefreshModels visits each configured provider/model pair once across all roles
+// and reports targets the fresh catalog rejects.
+func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writer) error {
+	seen := map[[2]string]bool{}
+	var failures []error
+	for r, t := range roles.targets {
+		key := [2]string{t.Provider, t.Model}
+		if seen[key] || (filter != "" && t.Provider != filter) {
+			continue
+		}
+		seen[key] = true
+		old, info, err := r.modelInfo(ctx, t.Provider, t.Model, true)
+		if err == nil {
+			err = roles.checkModel(t.Provider, t.Model, info)
+		}
+		if err != nil {
+			fmt.Fprintf(out, "%s/%s %d → 실패: %v\n", t.Provider, t.Model, old, err)
+			failures = append(failures, err)
+		} else {
+			fmt.Fprintf(out, "%s/%s %d → %d · effort %s · tier %s\n", t.Provider, t.Model, old, info.Window, featureList(info.Efforts), featureList(info.ServiceTiers))
 		}
 	}
 	if len(seen) == 0 {
 		return fmt.Errorf("설정에 해당 모델이 없습니다: %s", filter)
 	}
 	return errors.Join(failures...)
+}
+
+func (roles Roles) checkModel(provider, model string, info codex.Model) error {
+	for r, t := range roles.targets {
+		if t.Provider == provider && t.Model == model {
+			if err := checkModel(t, r.name, info); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func checkModel(t config.Target, role string, info codex.Model) error {
+	unsupported := func(field, value string, supported []string) error {
+		return fmt.Errorf("roles.%s: %s/%s는 %s %q를 지원하지 않습니다(지원: %s)", role, t.Provider, t.Model, field, value, featureList(supported))
+	}
+	if info.Efforts != nil && !slices.Contains(info.Efforts, t.Effort) {
+		return unsupported("effort", t.Effort, info.Efforts)
+	}
+	if t.ServiceTier != "" && t.ServiceTier != "default" && info.ServiceTiers != nil && !slices.Contains(info.ServiceTiers, t.ServiceTier) {
+		return unsupported("service_tier", t.ServiceTier, info.ServiceTiers)
+	}
+	return nil
+}
+
+func featureList(values []string) string {
+	if values == nil {
+		return "모름"
+	}
+	if len(values) == 0 {
+		return "없음"
+	}
+	return strings.Join(values, ", ")
 }
 
 // RetryTarget restricts a fresh conflict session to one configured model.
@@ -125,5 +172,5 @@ func (r *Role) RetryTarget(answer codex.Destination, next bool) *Role {
 	if i == len(r.targets) {
 		return nil
 	}
-	return &Role{targets: r.targets[i : i+1], accounts: r.accounts}
+	return &Role{name: r.name, targets: r.targets[i : i+1], accounts: r.accounts}
 }

@@ -26,11 +26,11 @@ type accountState struct {
 
 type memoryStore struct {
 	accounts map[[2]string]accountState
-	models   map[string]map[string]int
+	models   map[string]map[string]codex.Model
 }
 
 func newStore() *memoryStore {
-	return &memoryStore{accounts: make(map[[2]string]accountState), models: make(map[string]map[string]int)}
+	return &memoryStore{accounts: make(map[[2]string]accountState), models: make(map[string]map[string]codex.Model)}
 }
 
 func (m *memoryStore) Load(p, a string) (codex.Quota, provider.State, bool) {
@@ -43,12 +43,12 @@ func (m *memoryStore) Save(p, a string, q codex.Quota, s provider.State) error {
 	m.accounts[[2]string{p, a}] = accountState{q, s}
 	return nil
 }
-func (m *memoryStore) LoadModels(_ context.Context, p string) (map[string]int, error) {
+func (m *memoryStore) LoadModels(_ context.Context, p string) (map[string]codex.Model, error) {
 	return maps.Clone(m.models[p]), nil
 }
-func (m *memoryStore) SaveModels(_ context.Context, p string, values map[string]int, _ time.Time) error {
+func (m *memoryStore) SaveModels(_ context.Context, p string, values map[string]codex.Model, _ time.Time) error {
 	if m.models[p] == nil {
-		m.models[p] = make(map[string]int)
+		m.models[p] = make(map[string]codex.Model)
 	}
 	maps.Copy(m.models[p], values)
 	return nil
