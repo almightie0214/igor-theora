@@ -152,7 +152,11 @@ func execute(ctx context.Context, args []string, home string, db *store.Store, c
 		if len(args) == 2 {
 			filter = args[1]
 		}
-		return provider.RefreshModels(ctx, home, client, db, filter, out)
+		roles, err := provider.Load(home, os.Stderr, client, db)
+		if err != nil {
+			return err
+		}
+		return roles.RefreshModels(ctx, filter, out)
 	}
 }
 

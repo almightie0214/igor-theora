@@ -1,6 +1,7 @@
 package provider_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,84 +26,80 @@ func (local localCatalog) RoundTrip(req *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(req)
 }
 
-func TestLoadModelSettings(t *testing.T) {
+// An unsupported effort or tier fails only that target: other roles keep working
+// and the role moves on to its next target.
+func TestModelSettingsPerTarget(t *testing.T) {
 	home := accountHome(t, false)
-	const target = `[{"provider":"codex","model":"m","effort":"high","service_tier":"default"}]`
-	const reader = `[{"provider":"codex","model":"m","effort":"low","service_tier":"priority"}]`
-	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s,"reader":%[2]s}}`, target, reader))
+	put(t, home, "config/theora.json", `{"roles":{
+		"orchestrator":[{"provider":"codex","model":"m","effort":"high"}],
+		"implementer":[{"provider":"codex","model":"m","effort":"high"}],
+		"reviewer":[{"provider":"codex","model":"m","effort":"high"}],
+		"reader":[{"provider":"codex","model":"m","effort":"low"},{"provider":"codex","model":"fallback","effort":"low"}],
+		"assistant":[{"provider":"codex","model":"m","effort":"high","service_tier":"flex"}]}}`)
+	const rejected = `roles.assistant: codex/m는 service_tier "flex"를 지원하지 않습니다(지원: priority)`
+	known := map[string]codex.Model{"m": {Window: 1000, Efforts: []string{"high"}, ServiceTiers: []string{"priority"}}, "fallback": {Window: 1000}}
 	for _, tc := range []struct {
-		name           string
-		efforts, tiers []string
-		want           string
+		name, listed, assistantErr string
+		saved                      map[string]codex.Model
+		requests                   []string
 	}{
-		{"unknown", nil, nil, ""},
-		{"supported", []string{"high", "low"}, []string{"priority"}, ""},
-		{"effort", []string{"high"}, nil, `roles.reader: codex/m는 effort "low"를 지원하지 않습니다(지원: high)`},
-		{"tier", nil, []string{}, `roles.reader: codex/m는 service_tier "priority"를 지원하지 않습니다(지원: 없음)`},
+		{"saved", "", rejected, known, []string{"m", "fallback"}},
+		{"fresh", `,"supported_reasoning_levels":[{"effort":"high"}],"service_tiers":[{"id":"priority"}]`, rejected, nil, []string{"m", "fallback"}},
+		{"unknown", "", "", nil, []string{"m", "m", "m"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			lists, asked, client := modelServer(t, tc.listed)
 			db := newStore()
-			db.models["codex"] = map[string]codex.Model{"m": {Window: 500, Efforts: tc.efforts, ServiceTiers: tc.tiers}}
-			_, err := provider.Load(home, nil, nil, db)
-			if tc.want == "" {
-				if err != nil {
+			if tc.saved != nil {
+				db.models["codex"] = tc.saved
+			}
+			roles, err := provider.Load(home, nil, client, db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range []*provider.Role{roles.Implementer, roles.Reader} {
+				if _, err := r.Complete(t.Context(), codex.Request{}); err != nil {
 					t.Fatal(err)
 				}
-			} else if err == nil || err.Error() != tc.want {
-				t.Fatalf("got %v, want %s", err, tc.want)
+			}
+			_, err = roles.Assistant.Complete(t.Context(), codex.Request{})
+			if (tc.assistantErr == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.assistantErr)) {
+				t.Fatalf("assistant: %v", err)
+			}
+			if !reflect.DeepEqual(*asked, tc.requests) || (tc.saved != nil && lists.Load() != 0) {
+				t.Fatalf("requests %v, catalog fetches %d", *asked, lists.Load())
 			}
 		})
 	}
 }
 
-func TestCompleteChecksFreshModel(t *testing.T) {
-	home := accountHome(t, false)
-	const targets = `[{"provider":"codex","model":"m","effort":"high"},{"provider":"codex","model":"fallback","effort":"low"}]`
-	put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s}}`, targets))
-	for _, tc := range []struct {
-		name, fields string
-		rejected     bool
-	}{
-		{"disabled", `,"capabilities":{"effort":{"high":{"supported":true},"supported":false}}`, true},
-		{"empty", `,"supported_reasoning_levels":[],"capabilities":{"effort":{"high":{"supported":true}}}`, true},
-		{"unknown", "", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var lists, posts atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch r.URL.Path {
-				case "/v1/models":
-					lists.Add(1)
-					fmt.Fprintf(w, `{"data":[{"id":"m","context_length":1000%s},{"id":"fallback","context_length":1000}]}`, tc.fields)
-				case "/v1/responses":
-					posts.Add(1)
-					fmt.Fprint(w, completed)
-				default:
-					t.Errorf("unexpected request: %s", r.URL.Path)
-				}
-			}))
-			defer server.Close()
-			addr, err := url.Parse(server.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
-			roles, err := provider.Load(home, nil, &http.Client{Transport: localCatalog{addr}}, newStore())
-			if err != nil {
-				t.Fatal(err)
-			}
-			res, err := roles.Implementer.Complete(t.Context(), codex.Request{})
-			if lists.Load() != 1 {
-				t.Fatalf("catalog calls %d", lists.Load())
-			}
-			if tc.rejected {
-				if err == nil || !strings.Contains(err.Error(), `roles.implementer: codex/m는 effort "high"를 지원하지 않습니다(지원: 없음)`) || posts.Load() != 0 || len(res.Tried) != 0 {
-					t.Fatalf("rejected: requests %d, response %+v, err %v", posts.Load(), res, err)
-				}
-			} else if err != nil || posts.Load() != 1 || res.Model != "m" {
-				t.Fatalf("unknown: requests %d, response %+v, err %v", posts.Load(), res, err)
-			}
-		})
+// modelServer serves a catalog with models m and fallback and records the model of each response request.
+func modelServer(t *testing.T, listed string) (*atomic.Int32, *[]string, *http.Client) {
+	var lists atomic.Int32
+	var mu sync.Mutex
+	asked := []string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			lists.Add(1)
+			fmt.Fprintf(w, `{"data":[{"id":"m","context_length":1000%s},{"id":"fallback","context_length":1000}]}`, listed)
+		case "/v1/responses":
+			var body struct{ Model string }
+			json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			asked = append(asked, body.Model)
+			mu.Unlock()
+			fmt.Fprint(w, completed)
+		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
+		}
+	}))
+	t.Cleanup(server.Close)
+	addr, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
 	}
+	return &lists, &asked, &http.Client{Transport: localCatalog{addr}}
 }
 
 func TestWindow(t *testing.T) {

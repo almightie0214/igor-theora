@@ -34,29 +34,6 @@ type Role struct {
 type Roles struct{ Orchestrator, Implementer, Reviewer, Assistant, Reader *Role }
 
 func Load(home string, progress io.Writer, client *http.Client, states StateStore) (Roles, error) {
-	roles, err := loadRoles(home, progress, client, states)
-	if err != nil {
-		return Roles{}, err
-	}
-	for r, t := range roles.targets {
-		cache := &r.accounts.catalogs
-		value, loaded := cache.Load(t.Provider)
-		if !loaded {
-			models, err := states.LoadModels(context.Background(), t.Provider)
-			if err != nil {
-				return Roles{}, err
-			}
-			value = &catalog{models: models}
-			cache.Store(t.Provider, value)
-		}
-		if err := t.checkModel(r.name, value.(*catalog).models[t.Model]); err != nil {
-			return Roles{}, err
-		}
-	}
-	return roles, nil
-}
-
-func loadRoles(home string, progress io.Writer, client *http.Client, states StateStore) (Roles, error) {
 	if states == nil {
 		return Roles{}, fmt.Errorf("provider account state store is required")
 	}
@@ -154,17 +131,9 @@ func (roles Roles) targets(yield func(*Role, target) bool) {
 	}
 }
 
-// RefreshModels checks the latest catalog even if the saved one rejects a target.
-func RefreshModels(ctx context.Context, home string, client *http.Client, states StateStore, filter string, out io.Writer) error {
-	roles, err := loadRoles(home, os.Stderr, client, states)
-	if err != nil {
-		return err
-	}
-	return roles.refreshModels(ctx, filter, out)
-}
-
-// refreshModels visits each configured provider/model pair once across all roles.
-func (roles Roles) refreshModels(ctx context.Context, filter string, out io.Writer) error {
+// RefreshModels visits each configured provider/model pair once across all roles
+// and reports targets the fresh catalog rejects.
+func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writer) error {
 	seen := map[[2]string]bool{}
 	var failures []error
 	for r, t := range roles.targets {
