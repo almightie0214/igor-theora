@@ -14,7 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -266,36 +265,6 @@ func TestToolErrorsReturnToModel(t *testing.T) {
 	}
 	if !strings.Contains(got["worker"], editErr.Error()) || !slices.Equal(w.calls, []string{`edit a "x" "y"`}) {
 		t.Fatalf("worker %+v, output %q", w, got["worker"])
-	}
-}
-
-func TestShellExcerpt(t *testing.T) {
-	stream := func(prefix string) []byte {
-		return []byte(prefix + "START" + strings.Repeat("가", 2000) + "HIDDEN" + strings.Repeat("나", 2000) + prefix + "END")
-	}
-	w := &worker{shellResult: sandbox.Result{Stdout: stream("out"), Stderr: stream("err"), Exit: -1}, shellErr: errors.New("command interrupted")}
-	p := &provider{replies: []codex.Response{reply(call("s", "shell", `{"command":"cmd"}`)), reply(report("blocked"))}}
-	spec := implementerSession(t, p, w)
-	result, err := session.Run(t.Context(), spec)
-	if err != nil || result.Report == nil || result.Report.Status != "blocked" {
-		t.Fatalf("result %+v, err %v", result, err)
-	}
-	view, err := session.ReadTranscript(t.Context(), spec.Transcript)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := view.Commands[0]
-	if !c.Truncated || c.OutputBytes != int64(len(w.shellResult.Stdout)+len(w.shellResult.Stderr)) || *c.Exit != -1 {
-		t.Fatal(c)
-	}
-	out := outputs(p.requests[1])["s"]
-	for _, part := range []string{"outSTART", "outEND", "errSTART", "errEND", "truncated", "exit_code=-1", w.shellErr.Error()} {
-		if !strings.Contains(out, part) {
-			t.Fatalf("missing %q", part)
-		}
-	}
-	if strings.Contains(out, "HIDDEN") || !utf8.ValidString(out) || len(out) >= len(w.shellResult.Stdout)+len(w.shellResult.Stderr) || w.timeout != 0 {
-		t.Fatal("invalid shell excerpt or default timeout")
 	}
 }
 

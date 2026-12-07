@@ -99,8 +99,6 @@ func (c *shellCommand) collectOutput(item codex.Item, row entry[json.RawMessage]
 
 var outputMarker = regexp.MustCompile(`\n\[\.\.\. truncated: ([0-9]+) bytes; (full output in |full output not saved: )([^\r\n]+) \.\.\.\]\n`)
 
-var excerptMarker = regexp.MustCompile(`\n\[… truncated ([0-9]+) bytes …\]\n`)
-
 func (c *shellCommand) addOutput(data string) {
 	if data == "" {
 		return
@@ -114,14 +112,6 @@ func (c *shellCommand) addOutput(data string) {
 			if data[m[4]:m[5]] == "full output in " {
 				c.Files = append(c.Files, outputFile{strings.Clone(data[m[6]:m[7]]), n})
 			}
-			data = data[m[1]:]
-		}
-	}
-	if m := excerptMarker.FindStringSubmatchIndex(data); m != nil {
-		n, err := strconv.ParseInt(data[m[2]:m[3]], 10, 64)
-		if err == nil {
-			size += n - int64(m[1]-m[0])
-			c.Truncated = true
 			data = data[m[1]:]
 		}
 	}

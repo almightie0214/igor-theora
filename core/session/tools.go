@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -191,26 +190,11 @@ func shellResult(res sandbox.Result, done bool, err error) string {
 	if res.Stopped != "" {
 		status += " stopped=" + res.Stopped
 	}
-	out := fmt.Sprintf("%s\nstdout:\n%s\nstderr:\n%s", status, excerpt(res.Stdout), excerpt(res.Stderr))
+	out := fmt.Sprintf("%s\nstdout:\n%s\nstderr:\n%s", status, res.Stdout, res.Stderr)
 	if err != nil {
 		out += "\nerror: " + err.Error()
 	}
 	return out
-}
-
-func excerpt(data []byte) string {
-	const edge = 4 << 10
-	if len(data) <= 2*edge {
-		return string(data)
-	}
-	head, tail := edge, len(data)-edge
-	for head > 0 && !utf8.RuneStart(data[head]) {
-		head--
-	}
-	for tail < len(data) && !utf8.RuneStart(data[tail]) {
-		tail++
-	}
-	return fmt.Sprintf("%s\n[… truncated %d bytes …]\n%s", data[:head], tail-head, data[tail:])
 }
 
 func (a *arguments) setEnv(value json.RawMessage) error {
