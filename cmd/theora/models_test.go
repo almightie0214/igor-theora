@@ -2,7 +2,9 @@ package main_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,32 +18,9 @@ import (
 	cli "github.com/almightie0214/igor-theora/cmd/theora"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
-	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 type localTransport struct{ local *url.URL }
-
-func TestConsoleModels(t *testing.T) {
-	c := startConsole(t)
-	for p, models := range map[string]map[string]codex.Model{
-		"codex":  {"b": {Window: 300, Configured: true}, "a": {Window: 200, Efforts: []string{"low"}, ServiceTiers: []string{"priority"}}},
-		"claude": {"c": {Window: 100, Efforts: []string{}}},
-	} {
-		if err := c.db.SaveModels(t.Context(), p, models); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var got []map[string]any
-	c.getJSON("/api/models", &got)
-	want := []map[string]any{
-		{"provider": "claude", "model": "c", "context_window": 100.0, "configured": false, "efforts": []any{}, "service_tiers": nil},
-		{"provider": "codex", "model": "a", "context_window": 200.0, "configured": false, "efforts": []any{"low"}, "service_tiers": []any{"priority"}},
-		{"provider": "codex", "model": "b", "context_window": 300.0, "configured": true, "efforts": nil, "service_tiers": nil},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("models: %#v", got)
-	}
-}
 
 func (tr localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
@@ -49,10 +28,11 @@ func (tr localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 func TestModelsCommand(t *testing.T) {
-	home := testdir.Home(t)
+	c := newTaskCLI(t)
+	home := c.home
 	profileHome := filepath.Join(os.Getenv("USERPROFILE"), ".theora")
 	writeFile(t, filepath.Join(home, "config/theora.json"), `{"roles":{
-		"orchestrator":[{"provider":"codex","model":"planner","effort":"low"}],
+		"orchestrator":[{"provider":"codex","model":"planner","effort":"low","context_window":7000}],
 		"implementer":[{"provider":"codex","model":"missing","effort":"low"},{"provider":"claude","model":"c","effort":"low"}],
 		"reviewer":[{"provider":"codex","model":"g","effort":"high"},{"provider":"claude","model":"c","effort":"high"}]}}`)
 	writeFile(t, filepath.Join(profileHome, "secrets/codex-auth.json"), `{"provider":"codex","api_key":"codex"}`)
@@ -66,7 +46,15 @@ func TestModelsCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	var dropHigh atomic.Bool
+	var asked []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			var body struct{ Model string }
+			json.NewDecoder(r.Body).Decode(&body)
+			asked = append(asked, r.Host+" "+body.Model)
+			http.Error(w, "denied", http.StatusUnauthorized)
+			return
+		}
 		if r.Method != "GET" || r.URL.Path != "/v1/models" {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL)
 		}
@@ -90,18 +78,42 @@ func TestModelsCommand(t *testing.T) {
 	if err := cli.Command(t.Context(), []string{"models"}, client, &out); err == nil || !strings.Contains(err.Error(), unsupported) {
 		t.Fatal(out.String(), err)
 	}
-	for _, want := range []string{"codex/missing 0 → 실패", "codex/g 0 → 3000 · effort high, low · tier priority, ultrafast", "codex/planner 0 → 4000 · effort 모름 · tier 모름", "claude/c 2000 → 실패: " + unsupported} {
+	for _, want := range []string{"codex/missing 0 → 실패", "codex/g 0 → 3000 · effort high, low · tier priority, ultrafast", "codex/planner 0 → 7000 · effort 모름 · tier 모름", "claude/c 2000 → 실패: " + unsupported} {
 		if strings.Count(out.String(), want) != 1 {
 			t.Fatal(out.String())
 		}
 	}
 	for p, want := range map[string]map[string]codex.Model{
-		"codex":  {"g": {Window: 3000, Efforts: []string{"high", "low"}, ServiceTiers: []string{"priority", "ultrafast"}}, "planner": {Window: 4000}},
+		"codex":  {"g": {Window: 3000, Efforts: []string{"high", "low"}, ServiceTiers: []string{"priority", "ultrafast"}}, "planner": {Window: 7000, Configured: true}},
 		"claude": {"c": {Window: 2000, Efforts: []string{"max", "low"}, ServiceTiers: []string{}}},
 	} {
 		values, err := db.LoadModels(t.Context(), p)
 		if err != nil || !reflect.DeepEqual(values, want) {
 			t.Fatal(p, values, err)
 		}
+	}
+	// The console's model list shows what the command saved.
+	var got []map[string]any
+	startHomeConsole(t, home).getJSON("/api/models", &got)
+	listed := []map[string]any{
+		{"provider": "claude", "model": "c", "context_window": 2000.0, "configured": false, "efforts": []any{"max", "low"}, "service_tiers": []any{}},
+		{"provider": "codex", "model": "g", "context_window": 3000.0, "configured": false, "efforts": []any{"high", "low"}, "service_tiers": []any{"priority", "ultrafast"}},
+		{"provider": "codex", "model": "planner", "context_window": 7000.0, "configured": true, "efforts": nil, "service_tiers": nil},
+	}
+	if !reflect.DeepEqual(got, listed) {
+		t.Fatalf("models: %#v", got)
+	}
+
+	// A target whose model lacks the configured tier or effort is passed over: the run asks the next target.
+	id := c.add()
+	writeFile(t, filepath.Join(home, "config/theora.json"), `{"roles":{
+		"orchestrator":[{"provider":"codex","model":"g","effort":"high","service_tier":"flex"},{"provider":"claude","model":"c","effort":"high"},{"provider":"codex","model":"planner","effort":"low"}],
+		"implementer":[{"provider":"claude","model":"c","effort":"low"}],
+		"reviewer":[{"provider":"claude","model":"c","effort":"low"}]}}`)
+	if err := cli.Command(t.Context(), []string{"run", id}, client, io.Discard); err == nil || !strings.Contains(err.Error(), "blocked") {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(asked, []string{"api.openai.com planner"}) {
+		t.Fatalf("model requests %v", asked)
 	}
 }

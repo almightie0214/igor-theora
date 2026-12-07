@@ -1,0 +1,61 @@
+package main_test
+
+import (
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// D41: what theora.json, language.json and THEORA_HOME say reaches the person running theora.
+func TestCLISettingsFiles(t *testing.T) {
+	c := newTaskCLI(t)
+	id := c.add()
+	c.fakeProvider("planner")
+	config := filepath.Join(c.home, "config", "theora.json")
+	raw, err := os.ReadFile(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for setting, want := range map[string]string{
+		`"compaction_percent":101`: "compaction_percent must be between 1 and 100",
+		`"no_progress_minutes":-1`: "no_progress_minutes must be a nonnegative duration",
+	} {
+		writeFile(t, config, "{"+setting+","+string(raw[1:]))
+		c.fails(want, "run", id)
+	}
+
+	// The login callback port is taken, so login stops with a message in the configured language.
+	if busy, err := net.Listen("tcp4", "127.0.0.1:1455"); err == nil {
+		defer busy.Close()
+	}
+	c.fails("1455 포트를 쓰는 프로세스를 종료하라", "login", "codex")
+	writeFile(t, filepath.Join(c.home, "config", "language.json"), `{"language":"en"}`)
+	c.fails("login listener: Stop the process using port 1455", "login", "codex")
+
+	for _, value := range []string{"relative", ""} {
+		t.Setenv("THEORA_HOME", value)
+		c.fails("THEORA_HOME must be absolute", "status")
+	}
+
+	// Without THEORA_HOME theora uses the folder above its bin folder, and outside one it says what to do.
+	home := filepath.Join(c.home, "installed")
+	exe := filepath.Join(home, "BiN", filepath.Base(os.Args[0]))
+	data, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, exe, string(data))
+	for _, tc := range []struct{ exe, want string }{{exe, "T-1 등록"}, {os.Args[0], "set THEORA_HOME or place the executable in <home>\\bin\\"}} {
+		cmd := cliCommand(t.Context(), t, tc.exe, "", nil, "task", "add", c.path)
+		cmd.Env = slices.DeleteFunc(cmd.Env, func(v string) bool { return strings.HasPrefix(strings.ToUpper(v), "THEORA_HOME=") })
+		if out, _ := cmd.CombinedOutput(); !strings.Contains(string(out), tc.want) {
+			t.Fatalf("%s: %s", tc.exe, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, "data", "theora.sqlite3")); err != nil {
+		t.Fatal(err)
+	}
+}

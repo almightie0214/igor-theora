@@ -157,7 +157,7 @@ func TestGeneratedGateDefinition(t *testing.T) {
 		{"repeated JSON error", []codex.Response{reply(report("done", `{"unknown":[]}`)), reply(report("done", `{"unknown":[]}`))}, true},
 		{"failed prepare then fixed", []codex.Response{reply(report("done", `{"prepare":["echo missing && git rev-parse --verify missing-ref"],"checks":[{"run":"echo ok"}]}`))}, false},
 		{"missing report then fixed", []codex.Response{reply(), reply(), reply()}, false},
-		{"path not in base then fixed", []codex.Response{reply(report("done", `{"checks":[{"run":"echo ok","paths":["base","no-such-dir"]}]}`))}, false},
+		{"paths outside or missing then fixed", []codex.Response{reply(report("done", `{"checks":[{"run":"echo ok","paths":["../outside"]}]}`)), reply(report("done", `{"checks":[{"run":"echo ok","paths":["base","no-such-dir"]}]}`))}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, o, p := fixture(t, testdir.New(t))
@@ -186,6 +186,9 @@ func TestGeneratedGateDefinition(t *testing.T) {
 				if req.RunID == p.requests[0].RunID || !strings.Contains(messages(req), "# Handoff") {
 					t.Fatal("generation did not restart with handoff")
 				}
+				if len(tc.bad) == 2 && !strings.Contains(messages(p.requests[1]), "../outside") {
+					t.Fatal("refused path missing from handoff", messages(p.requests[1]))
+				}
 			}
 
 		})
@@ -212,7 +215,7 @@ func checkGeneratedCommit(t *testing.T, repo, parent string, res taskloop.Result
 
 func TestGateClassification(t *testing.T) {
 	g, o, p := fixture(t, testdir.New(t))
-	for _, name := range []string{"tools", "tools-alt", "test", "testdata", "tests", ".github/workflows"} {
+	for _, name := range []string{"tools", "tools-alt", "test", "testdata", "tests", ".github/workflows", "web", "moved"} {
 		if err := os.MkdirAll(filepath.Join(g.Repo, name), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -222,29 +225,41 @@ func TestGateClassification(t *testing.T) {
 	put(t, filepath.Join(g.Repo, "old.spec.ts"), "removed\n")
 	git(t, g.Repo, "add", ".")
 	git(t, g.Repo, "commit", "-m", "classification base")
-	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":[],"checks":[{"run":"echo ./tools ./... || go test ./...","paths":["."]}]}`)
+	// paths match whole segments, ignore case and count both names of a rename.
+	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":[],"checks":[{"run":"echo ./tools ./... || go test ./...","paths":["TOOLS","tests/","Old.Spec.ts"]},{"run":"echo web","paths":["web\\"]},{"run":"echo moved","paths":["moved/keep"]}]}`)
 	git(t, g.Repo, "commit", "-am", "gate fixture")
 	token := "AKIA" + strings.Repeat("X", 16)
-	p.turns = []codex.Response{reply(write("go.mod", "module example\n"), write("package.json", "{}"), write(".github/workflows/ci.yml", "ci"), write("install.ps1", "echo build"), write("tools/check.go", "file"), write("tools-alt/check.go", "file"), write("test/added", "test"), write("testdata/input", "data"), write("tests/short", "first\n"), write("new_test.go", "test"), write("config.txt", token), write("README", "harmless"), tool("shell", map[string]string{"command": shellLine("del old.spec.ts", "rm old.spec.ts")}), report("done", "ready")), reply(report("done", "accepted"))}
+	p.turns = []codex.Response{reply(write("go.mod", "module example\n"), write("package.json", "{}"), write(".github/workflows/ci.yml", "ci"), write("install.ps1", "echo build"), write("tools/check.go", "file"), write("tools-alt/check.go", "file"), write("test/added", "test"), write("testdata/input", "data"), write("tests/short", "first\n"), write("new_test.go", "test"), write("config.txt", token), write("README", "harmless"), tool("shell", map[string]string{"command": shellLine(`del old.spec.ts && move moved\keep renamed`, "rm old.spec.ts && mv moved/keep renamed")}), report("done", "ready")), reply(report("done", "accepted"))}
 	_, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil {
 		t.Fatal(err)
 	}
 	v := gateResults(t)[0]
-	var got []string
+	var got, unchecked, ran []string
 	for _, f := range v.Flags {
+		if f.Kind == "unchecked" {
+			unchecked = append(unchecked, f.Path)
+			continue
+		}
 		got = append(got, f.Kind+"/"+f.Path)
 		if strings.Contains(f.Detail, token) {
 			t.Fatal("credential leaked in flag")
 		}
 	}
-	want := []string{"dependency/go.mod", "dependency/package.json", "gate/package.json", "build/.github/workflows/ci.yml", "build/install.ps1", "gate/tools/check.go", "gate/testdata/input", "test_reduction/tests/short", "test_reduction/old.spec.ts", "secret/config.txt"}
+	want := []string{"dependency/go.mod", "dependency/package.json", "gate/package.json", "build/.github/workflows/ci.yml", "build/install.ps1", "gate/tools/check.go", "gate/testdata/input", "gate/moved/keep", "test_reduction/tests/short", "test_reduction/old.spec.ts", "secret/config.txt"}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Fatalf("flags %q, want %q", got, want)
 	}
-	if prompt := messages(p.requests[1]); !strings.Contains(prompt, `"Flags":[`) || !strings.Contains(prompt, `"Pairs":{`) || !strings.Contains(prompt, "test_reduction") {
+	for _, c := range v.Checks {
+		ran = append(ran, c.Command)
+	}
+	if !slices.Equal(ran, []string{"echo ./tools ./... || go test ./...", "echo moved"}) || !slices.Equal(v.Skipped, []string{"echo web"}) ||
+		!slices.Contains(unchecked, "tools-alt/check.go") || slices.ContainsFunc(unchecked, func(p string) bool { return p == "tools/check.go" || p == "tests/short" || p == "renamed" }) {
+		t.Fatalf("ran %q, skipped %q, unchecked %q", ran, v.Skipped, unchecked)
+	}
+	if prompt := messages(p.requests[1]); !strings.Contains(prompt, `"Flags":[`) || !strings.Contains(prompt, `"Pairs":{`) || !strings.Contains(prompt, "test_reduction") || !strings.Contains(prompt, `"skipped_checks":["echo web"]`) || !strings.Contains(prompt, "unchecked") {
 		t.Fatal("missing review evidence")
 	}
 }

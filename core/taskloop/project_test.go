@@ -56,6 +56,13 @@ func TestConcurrentTasks(t *testing.T) {
 	for i := range tasks {
 		task, opts := g, o
 		task.ID = ""
+		if i == 1 {
+			// The same project named another way shares the project folder.
+			task.Repo += string(filepath.Separator)
+			if runtime.GOOS == "windows" {
+				task.Repo = strings.ToUpper(task.Repo)
+			}
+		}
 		addTask(t, &task, opts)
 		id := task.ID
 		tasks[i] = id

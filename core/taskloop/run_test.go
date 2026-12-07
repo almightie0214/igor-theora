@@ -2,6 +2,7 @@ package taskloop_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,14 +11,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -26,23 +30,41 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func (*script) RefreshWindow(context.Context, string, string) (int, int, error) {
-	return 1000, 1000, nil
+// RefreshWindow is asked after a context overflow; shrink, when set, is the new window.
+func (s *script) RefreshWindow(context.Context, string, string) (int, int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old := cmp.Or(s.window, 1000)
+	if s.shrink != 0 {
+		s.window = s.shrink
+	}
+	return old, cmp.Or(s.window, 1000), nil
 }
 
-func (*script) Window(context.Context, string, string) (int, error) { return 1000, nil }
+func (s *script) Window(context.Context, string, string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return cmp.Or(s.window, 1000), nil
+}
 
 type script struct {
 	mu       sync.Mutex
 	turns    []codex.Response
 	requests []codex.Request
+	answer   model // answers instead of turns when set
+	window   int   // context window the model reports; 0 means 1000
+	shrink   int   // window reported again after a context overflow
 }
 
-func (s *script) Complete(_ context.Context, req codex.Request) (codex.Response, error) {
+func (s *script) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	req.Items = slices.Clone(req.Items)
 	s.requests = append(s.requests, req)
+	if s.answer != nil {
+		s.mu.Unlock()
+		return s.answer(ctx, req)
+	}
+	defer s.mu.Unlock()
 	if len(s.turns) == 0 {
 		return codex.Response{}, errors.New("no scripted response left")
 	}
@@ -249,9 +271,13 @@ func TestReviewedTreeLanding(t *testing.T) {
 	parent := git(t, g.Repo, "rev-parse", "HEAD")
 
 	long := strings.Repeat("diff evidence\n", 2048) + "end-of-diff\n"
-	p.turns = []codex.Response{
+	// A reply cut off by the provider must not run its calls.
+	truncated := reply(write("truncated", "half"))
+	truncated.Status = "incomplete"
+	p.turns = []codex.Response{truncated,
 		reply(write(".gitignore", "patch\n"), write("new.tmp", "ignored"), write("large", "excluded"), write("patch", long),
-			write(".gitattributes", "*.raw text eol=lf\n"), write("bytes.raw", "a\r\nb\r\n"),
+			write(".gitattributes", "*.raw text eol=lf\nfiltered filter=x\n"), write("bytes.raw", "a\r\nb\r\n"), write("filtered", "original"),
+			tool("shell", map[string]string{"command": shellLine("echo no links", `printf '#!/bin/sh\n' > run.sh && chmod +x run.sh && ln -s run.sh link`)}),
 			write(".git/config", "invalid git config"), report("done", "private interpretation")),
 	}
 	reviewer := &script{}
@@ -268,16 +294,19 @@ func TestReviewedTreeLanding(t *testing.T) {
 	t.Setenv("GIT_CONFIG_COUNT", "1")
 	t.Setenv("GIT_CONFIG_KEY_0", "user.name")
 	t.Setenv("GIT_CONFIG_VALUE_0", "Host checkout")
+	ran := hostGitConfig(t)
 	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" || res.Round != 1 {
 		t.Fatalf("%+v %v", res, err)
 	}
 	checkLandedTree(t, g.Repo, res, parent, long)
+	checkHostGitConfig(t, g.Repo, res.Commit, ran)
 	checkWorkspaceRemoved(t, progress.String(), o.Home)
-	if len(p.requests) != 1 || len(reviewer.requests) != 2 {
+	if len(p.requests) != 2 || len(reviewer.requests) != 2 {
 		t.Fatalf("implementer/reviewer requests %d/%d", len(p.requests), len(reviewer.requests))
 	}
-	checkReviewRequests(t, slices.Concat(p.requests, reviewer.requests), g.Outcome, long)
+	expectOutput(t, p.requests[1], "write", "error:", "truncated")
+	checkReviewRequests(t, slices.Concat(p.requests[:1], reviewer.requests), g.Outcome, long)
 	if !strings.Contains(progress.String(), "passed") || evidence(t, res.Dir, "result.json")["commit"] != res.Commit {
 		t.Fatal("missing progress or result")
 	}
@@ -304,9 +333,56 @@ func checkLandedTree(t *testing.T, repo string, res taskloop.Result, parent, lon
 		t.Fatal("wrong base or source checkout changed")
 	}
 	names := strings.Fields(git(t, repo, "ls-tree", "-r", "--name-only", res.Commit))
-	for _, n := range []string{"large", "new.tmp", "tracked.tmp", "forbidden"} {
+	for _, n := range []string{"large", "new.tmp", "tracked.tmp", "forbidden", "truncated"} {
 		if slices.Contains(names, n) {
 			t.Fatalf("unexpected export %q", n)
+		}
+	}
+}
+
+// hostGitConfig gives the user's Git a global filter and hooks that log the
+// directory they ran in, and returns the log path.
+func hostGitConfig(t *testing.T) string {
+	t.Helper()
+	dir := testdir.New(t)
+	ran := filepath.ToSlash(filepath.Join(dir, "ran"))
+	hooks := filepath.Join(dir, "hooks")
+	if err := os.Mkdir(hooks, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"post-checkout", "post-index-change", "reference-transaction", "pre-commit", "post-commit"} {
+		putExecutable(t, filepath.Join(hooks, name), "#!/bin/sh\necho \""+name+" $(pwd)\" >> '"+ran+"'\n")
+	}
+	global := filepath.Join(dir, "global")
+	put(t, global, fmt.Sprintf("[filter \"x\"]\n\tclean = \"echo clean $(pwd) >> '%[1]s'; sed s/original/CLEANED/\"\n\tsmudge = \"echo smudge $(pwd) >> '%[1]s'; sed s/original/SMUDGED/\"\n\trequired = true\n[core]\n\thooksPath = %[2]s\n", ran, filepath.ToSlash(hooks)))
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	return ran
+}
+
+// The internal Git keeps raw bytes and never runs the user's filters or hooks.
+// The user's Git runs them in the user's checkout and in the landing preview,
+// which copies that checkout on purpose.
+func checkHostGitConfig(t *testing.T, repo, commit, ran string) {
+	t.Helper()
+	if got := git(t, repo, "show", commit+":filtered"); got != "original" || get(t, repo, "filtered") != "SMUDGED" {
+		t.Fatalf("landed blob %q, checkout %q", got, get(t, repo, "filtered"))
+	}
+	// Git's shell prints I:\dir as /i/dir.
+	checkout := filepath.ToSlash(repo)
+	checkout = checkout[len(filepath.VolumeName(repo)):]
+	log := get(t, filepath.Dir(ran), "ran")
+	for line := range strings.Lines(log) {
+		_, dir, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if !strings.HasSuffix(strings.ToLower(dir), strings.ToLower(checkout)) && !strings.Contains(dir, "/reapply-") {
+			t.Errorf("user Git configuration ran outside the user's checkout: %s", line)
+		}
+	}
+	if !strings.Contains(log, "reference-transaction") {
+		t.Errorf("user Git hooks never ran: %q", log)
+	}
+	if runtime.GOOS == "linux" {
+		if modes := git(t, repo, "ls-tree", commit, "run.sh", "link"); !strings.Contains(modes, "100755 blob") || !strings.Contains(modes, "120000 blob") {
+			t.Fatalf("landed modes %q", modes)
 		}
 	}
 }
@@ -393,7 +469,10 @@ func TestTaskWithSRT(t *testing.T) {
 	var progress bytes.Buffer
 	o.Progress = &progress
 	o.WorkerExe = prepareSRTHome(t, project, o.Home)
-	configureSRTMCP(t, project, &o, p)
+	// Host secrets stay outside; a command without output stops after Stall.
+	t.Setenv("OPENAI_API_KEY", "host-secret-fixture")
+	o.Stall = 2 * time.Second
+	configureSRTMCP(t, project, &o, &script{answer: srtProbes(p)})
 	p.turns = []codex.Response{
 		reply(write("result.txt", "from worker"), report("done", "implemented")),
 		reply(tool("shell", map[string]string{"command": "echo changed>result.txt"}),
@@ -419,6 +498,214 @@ func TestTaskWithSRT(t *testing.T) {
 		t.Fatal(res)
 	}
 	t.Run("write after piece review", func(t *testing.T) { checkWriteAfterPieceReview(t, o.WorkerExe) })
+	t.Run("worker death", func(t *testing.T) { checkWorkerDeath(t, o.WorkerExe, filepath.Join(o.Home, "bin", "fixture.exe")) })
+	if runtime.GOOS == "windows" {
+		t.Run("readable secret", func(t *testing.T) { checkReadableSecret(t, o.WorkerExe) })
+	}
+}
+
+// On Windows a profile credential the sandbox account can read stops the
+// piece, naming the path. Linux hides these paths instead.
+func checkReadableSecret(t *testing.T, exe string) {
+	t.Helper()
+	g, o, _ := fixture(t, testdir.New(t))
+	o.WorkerExe, o.StartWorker = exe, nil
+	if err := fileio.EnsurePrivateDirectory(filepath.Join(testProfile(t), ".theora")); err != nil {
+		t.Fatal(err)
+	}
+	ssh := filepath.Join(testProfile(t), ".ssh")
+	if err := os.Mkdir(ssh, 0755); err != nil {
+		t.Fatal(err)
+	}
+	observer := &script{turns: []codex.Response{reply(spawn("check startup"), call("wait"))}}
+	o.Orchestrator = observer
+	var progress bytes.Buffer
+	o.Progress = &progress
+	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil {
+		t.Fatal("unexpected success")
+	}
+	var piece struct{ Report struct{ Detail string } }
+	if err := json.Unmarshal([]byte(output(observer.requests[len(observer.requests)-1], "wait")), &piece); err != nil || !strings.Contains(piece.Report.Detail, "can read protected path "+ssh) {
+		t.Fatalf("wait report: %+v, %v", piece, err)
+	}
+	checkSRTWorkspace(t, progress.String(), o.Home)
+}
+
+func callOutput(r codex.Request, id string) string {
+	for _, item := range r.Items {
+		if item.Kind == "function_call_output" && item.CallID == id {
+			body, _, _ := strings.Cut(item.Output, "\nusage:")
+			return body
+		}
+	}
+	return ""
+}
+
+func shellCall(id, command string, background bool) codex.Item {
+	args, _ := json.Marshal(map[string]any{"command": command, "background": background})
+	return codex.Item{Kind: "function_call", CallID: id, Name: "shell", Arguments: string(args)}
+}
+
+// srtProbes drives the implementer through the sandbox's observable limits
+// before handing the piece to p.
+func srtProbes(p *script) model {
+	phase, polls := 0, 0
+	var background string
+	return func(ctx context.Context, r codex.Request) (codex.Response, error) {
+		switch phase {
+		case 0:
+			var names []string
+			for _, spec := range r.Tools {
+				names = append(names, spec.Name)
+			}
+			want := []string{"shell", "shell_output", "shell_stop", "read", "write", "edit", "recall", "report", "ask"}
+			for _, server := range []string{"local", "spare"} {
+				for _, name := range []string{"die", "echo", "exit", "leave"} {
+					want = append(want, "mcp__"+server+"__"+name)
+				}
+			}
+			if !slices.Equal(names, want) {
+				return codex.Response{}, fmt.Errorf("implementer tools %q", names)
+			}
+			phase++
+			return reply(
+				shellCall("state", shellLine("echo [%OPENAI_API_KEY%] %USERPROFILE% %APPDATA% %LOCALAPPDATA% %TEMP% %GOMODCACHE%", "echo [$OPENAI_API_KEY] $HOME $XDG_CONFIG_HOME $TMPDIR $GOMODCACHE"), false),
+				shellCall("outside", shellLine(`echo x>..\outside.txt`, "echo x > ../outside.txt"), false),
+				shellCall("large", shellLine("for /l %i in (1,1,300) do @echo 0123456789012345678901234567890", "seq -w 1 2000"), false),
+				shellCall("readonly", shellLine(`mkdir %GOMODCACHE%\ro && echo x>%GOMODCACHE%\ro\f && attrib +r %GOMODCACHE%\ro\f && attrib +r %GOMODCACHE%\ro`, "mkdir -p $GOMODCACHE/ro && echo x > $GOMODCACHE/ro/f && chmod -R a-w $GOMODCACHE/ro"), false),
+				shellCall("refused", `node -e "require('net').connect(1,'127.0.0.1').on('error',e=>{console.error(e.message);process.exit(1)})"`, false),
+				shellCall("stall", shellLine(`node -e "setTimeout(()=>{},30000)"`, "sleep 30"), false),
+				shellCall("background", shellLine("ping -n 30 127.0.0.1", "while :; do echo tick; sleep 1; done"), true),
+				call("mcp__spare__leave"),
+				tool("edit", map[string]string{"path": "base", "old": "base", "new": "edited base"}),
+			), nil
+		case 1:
+			if err := checkSRTProbes(r); err != nil {
+				return codex.Response{}, err
+			}
+			background = strings.TrimPrefix(callOutput(r, "background"), "id=")
+			phase++
+			fallthrough
+		case 2:
+			// The spare server exits on its own after answering; a later
+			// request names it with its last stderr.
+			if !strings.Contains(messages(r), "MCP spare:") {
+				if polls++; polls > 100 {
+					return codex.Response{}, errors.New("MCP exit between calls never reported")
+				}
+				return reply(tool("read", map[string]string{"path": "base"})), nil
+			}
+			if !strings.Contains(messages(r), "fixture left between calls") {
+				return codex.Response{}, fmt.Errorf("MCP exit notice without stderr tail: %s", messages(r))
+			}
+			phase++
+			return reply(codex.Item{Kind: "function_call", CallID: "poll", Name: "shell_output", Arguments: `{"id":` + background + `}`}), nil
+		case 3:
+			if out := callOutput(r, "poll"); !strings.HasPrefix(out, "running") || !strings.Contains(out, shellLine("127.0.0.1", "tick")) {
+				return codex.Response{}, fmt.Errorf("background output %q", out)
+			}
+			phase++
+			return reply(codex.Item{Kind: "function_call", CallID: "stop", Name: "shell_stop", Arguments: `{"id":` + background + `}`}), nil
+		case 4:
+			if out := callOutput(r, "stop"); strings.HasPrefix(out, "error:") {
+				return codex.Response{}, fmt.Errorf("background stop %q", out)
+			}
+			phase++
+		}
+		return p.Complete(ctx, r)
+	}
+}
+
+func checkSRTProbes(r codex.Request) error {
+	stdout, _, _ := strings.Cut(strings.TrimPrefix(callOutput(r, "state"), "exit_code=0\nstdout:\n"), "\nstderr:")
+	state := strings.Fields(stdout)
+	if len(state) < 5 || state[0] != shellLine("[%OPENAI_API_KEY%]", "[]") || !strings.HasPrefix(filepath.Base(state[1]), "state-") {
+		return fmt.Errorf("sandbox environment %q", callOutput(r, "state"))
+	}
+	workspace := filepath.Dir(state[1])
+	for _, path := range state[2 : len(state)-1] {
+		if !strings.HasPrefix(path, state[1]) {
+			return fmt.Errorf("state path %s outside %s", path, state[1])
+		}
+	}
+	if !strings.HasPrefix(state[len(state)-1], filepath.Join(workspace, "cache")) {
+		return fmt.Errorf("module cache %s", state[len(state)-1])
+	}
+	if strings.HasPrefix(callOutput(r, "outside"), "exit_code=0") {
+		return fmt.Errorf("write outside the work folder: %q", callOutput(r, "outside"))
+	}
+	if _, err := os.Stat(filepath.Join(workspace, "outside.txt")); !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("outside file: %v", err)
+	}
+	m := regexp.MustCompile(`truncated: (\d+) bytes; full output in (.+?) \.\.\.\]`).FindStringSubmatch(callOutput(r, "large"))
+	if m == nil {
+		return fmt.Errorf("large output %q", callOutput(r, "large"))
+	}
+	if full, err := os.ReadFile(m[2]); err != nil || strconv.Itoa(len(full)) != m[1] {
+		return fmt.Errorf("full output %d bytes, want %s: %v", len(full), m[1], err)
+	}
+	if out := callOutput(r, "readonly"); !strings.HasPrefix(out, "exit_code=0") {
+		return fmt.Errorf("read-only cache tree %q", out)
+	}
+	if out := callOutput(r, "refused"); runtime.GOOS == "windows" && !strings.Contains(out, "Windows sandbox: direct TCP") {
+		return fmt.Errorf("network hint %q", out)
+	}
+	if out := callOutput(r, "stall"); !strings.Contains(out, "stopped=stalled") {
+		return fmt.Errorf("stalled command %q", out)
+	}
+	if out := callOutput(r, "edit"); out != "ok" {
+		return fmt.Errorf("edit %q", out)
+	}
+	if out := callOutput(r, "mcp__spare__leave"); !strings.HasPrefix(callOutput(r, "background"), "id=") || out != "leaving" {
+		return fmt.Errorf("background %q, leave %q", callOutput(r, "background"), out)
+	}
+	return nil
+}
+
+// A worker that dies under a tool call fails the piece with the reason.
+func checkWorkerDeath(t *testing.T, exe, fixtureExe string) {
+	t.Helper()
+	g, o, _ := fixture(t, testdir.New(t))
+	o.WorkerExe, o.StartWorker = exe, nil
+	if err := fileio.EnsurePrivateDirectory(filepath.Join(testProfile(t), ".theora")); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := config.SecretsDir()
+	if err == nil {
+		err = os.MkdirAll(dir, 0700)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(map[string]any{"servers": map[string]config.MCPServer{"spare": {Command: []string{fixtureExe}}}})
+	put(t, filepath.Join(dir, "mcp.json"), string(data))
+	observer := &script{turns: []codex.Response{reply(spawn("worker death"), call("wait")), reply(propose())}}
+	o.Orchestrator = observer
+	impl := &script{answer: func(_ context.Context, r codex.Request) (codex.Response, error) {
+		if callOutput(r, "mcp__spare__die") == "" {
+			return reply(call("mcp__spare__die")), nil
+		}
+		return reply(report("done", "survived")), nil
+	}}
+	o.Implementer, o.Reviewer = impl, &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	var progress bytes.Buffer
+	o.Progress = &progress
+	res, err := taskloop.Run(t.Context(), g.ID, o)
+	if err != nil || res.Reason != "passed" {
+		t.Fatalf("%+v %v\n%s", res, err, progress.String())
+	}
+	if out := callOutput(impl.requests[1], "mcp__spare__die"); !strings.HasPrefix(out, "error:") {
+		t.Fatalf("tool under a dead worker: %q", out)
+	}
+	// The piece's own "done" does not hide the dead worker.
+	var piece struct {
+		Status string
+		Report struct{ Detail string }
+	}
+	if err := json.Unmarshal([]byte(output(observer.requests[1], "wait")), &piece); err != nil || piece.Status != "error" || piece.Report.Detail == "" {
+		t.Fatalf("wait report %s: %v", output(observer.requests[1], "wait"), err)
+	}
+	checkSRTWorkspace(t, progress.String(), o.Home)
 }
 
 // The workspace and home are prepared before the first worker starts.

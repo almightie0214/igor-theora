@@ -105,6 +105,14 @@ func TestTaskCommands(t *testing.T) {
 	c.fails(`unknown field "id"`, "task", "add", c.path)
 	writeFile(t, c.path, `{"repo":"repo","base":"missing","outcome":"test","criteria":[{"text":"x","verify":"auto"}]}`)
 	c.fails("missing", "task", "add", c.path)
+	for spec, want := range map[string]string{
+		`"criteria":[{"text":"x","verify":"manual"}]`:                       "verify (auto or review)",
+		`"criteria":[{"text":"x","verify":"auto"}],"deny_read":["secrets"]`: `deny_read path must be absolute: "secrets"`,
+		`"criteria":[]`: "at least one criterion",
+	} {
+		writeFile(t, c.path, `{"repo":"repo","base":"main","outcome":"test",`+spec+`}`)
+		c.fails(want, "task", "add", c.path)
+	}
 	c.spec("original")
 	id := c.add()
 	if out := c.command("status", id); !strings.Contains(out, "waiting") {

@@ -37,6 +37,7 @@ func configureSRTMCP(t *testing.T, project string, o *taskloop.Options, p *scrip
 		"local":  {Command: []string{exe}, Env: map[string]string{"MCP_ECHO": "pong"}},
 		"broken": {Command: []string{"missing-mcp-fixture.exe"}},
 		"early":  {Command: []string{exe, "fail"}},
+		"spare":  {Command: []string{exe}},
 	}}
 	data, err := json.Marshal(settings)
 	if err != nil {

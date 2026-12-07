@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -40,15 +42,24 @@ func TestUnpinnedAcceptanceRetry(t *testing.T) {
 func TestPieceSessionRecovery(t *testing.T) {
 	g, o, _ := fixture(t, testdir.New(t))
 	coordinator := &script{turns: []codex.Response{
+		reply(spawn("silent piece"), call("wait")),
 		reply(spawn("unavailable model"), call("wait")),
 		reply(spawn("needs fresh context"), call("wait")),
 		reply(propose()),
 	}}
 	o.Orchestrator = coordinator
 	var firstRun string
+	// Replies without a tool call count up to no_progress; a tool call resets the count.
+	var silent []codex.Request
 	o.Implementer = model(func(ctx context.Context, r codex.Request) (codex.Response, error) {
 		prompt := messages(r)
 		switch {
+		case strings.Contains(prompt, "silent piece"):
+			silent = append(silent, r)
+			if len(silent) == 3 {
+				return reply(tool("read", map[string]string{"path": "base"})), nil
+			}
+			return reply(codex.Item{Kind: "message", Role: "assistant", Text: "still thinking"}), nil
 		case strings.Contains(prompt, "unavailable model"):
 			return codex.Response{}, errors.New("ordinary provider failure")
 		case firstRun == "":
@@ -68,8 +79,17 @@ func TestPieceSessionRecovery(t *testing.T) {
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("%+v %v", res, err)
 	}
-	expectOutput(t, coordinator.requests[1], "wait", "error", "ordinary provider failure")
-	expectOutput(t, coordinator.requests[2], "wait", "finished", "partial")
+	expectOutput(t, coordinator.requests[1], "wait", `"status":"no_progress"`)
+	if len(silent) != 6 {
+		t.Fatalf("silent piece requests %d", len(silent))
+	}
+	for _, i := range []int{1, 2, 4, 5} {
+		if last := silent[i].Items[len(silent[i].Items)-1]; last.Kind != "message" || last.Role == "assistant" || last.Text == "" {
+			t.Fatalf("request %d after a reply without tools ends with %+v", i, last)
+		}
+	}
+	expectOutput(t, coordinator.requests[2], "wait", "error", "ordinary provider failure")
+	expectOutput(t, coordinator.requests[3], "wait", "finished", "partial")
 }
 
 func TestStoreWriteStopsTask(t *testing.T) {
@@ -88,5 +108,54 @@ func TestStoreWriteStopsTask(t *testing.T) {
 	var reason string
 	if err := db.QueryRow("select end_reason from tasks where id=?", g.ID).Scan(&reason); err != nil || reason != "error" {
 		t.Fatal(reason, err)
+	}
+
+	// When the stop itself cannot be recorded, none of it is.
+	if _, err := db.Exec("create trigger stop_status before insert on events when new.kind='task_status' and new.summary='error' begin select raise(abort,'cannot persist stop'); end"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := taskloop.Run(t.Context(), g.ID, o); err == nil || !strings.Contains(err.Error(), "cannot persist stop") {
+		t.Fatal(err)
+	}
+	var status string
+	var stops, events int
+	err = db.QueryRow("select status,(select count(*) from decisions where kind='stop'),(select count(*) from events where kind='task_status' and summary='error') from tasks where id=?", g.ID).Scan(&status, &stops, &events)
+	if err != nil || status != "running" || stops != 1 || events != 1 {
+		t.Fatal(status, stops, events, err)
+	}
+	checkSnapshotFailure(t, g, o)
+}
+
+// A snapshot that cannot be stored after a tool call stops the remaining calls.
+func checkSnapshotFailure(t *testing.T, g taskloop.Task, o taskloop.Options) {
+	t.Helper()
+	db := taskDB(t)
+	if _, err := db.Exec("drop trigger stop_events; drop trigger stop_status"); err != nil {
+		t.Fatal(err)
+	}
+	g.ID = ""
+	addTask(t, &g, o)
+	first, second := write("a", "changed"), write("b", "never")
+	first.CallID, second.CallID = "first", "second"
+	o.Orchestrator = &script{turns: []codex.Response{reply(spawn("write twice"), call("wait"))}}
+	o.Implementer = model(func(context.Context, codex.Request) (codex.Response, error) {
+		var dir, ref string
+		if err := db.QueryRow("select run_dir, snapshot_ref from tasks where id=?", g.ID).Scan(&dir, &ref); err != nil {
+			return codex.Response{}, err
+		}
+		// Git refuses to update a ref whose lock file already exists.
+		lock := filepath.Join(filepath.Dir(filepath.Dir(dir)), "internal.git", filepath.FromSlash(ref)+".lock")
+		if err := os.WriteFile(lock, nil, 0600); err != nil {
+			return codex.Response{}, err
+		}
+		return reply(first, second), nil
+	})
+	res, err := taskloop.Run(t.Context(), g.ID, o)
+	if err == nil || res.Reason != "error" || !strings.Contains(err.Error(), "import snapshot") {
+		t.Fatalf("%+v %v", res, err)
+	}
+	var calls string
+	if err := db.QueryRow("select group_concat(summary) from events where task_id=? and kind='function_call' and role='implementer'", g.ID).Scan(&calls); err != nil || calls != "write first" {
+		t.Fatalf("implementer calls %q, %v", calls, err)
 	}
 }

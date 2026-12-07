@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,4 +55,10 @@ func TestConsoleStopsRun(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	c.check("POST", "/api/tasks/"+id+"/stop", "", "", nil, 409)
+	out := fixture.command("status", id)
+	for _, want := range []string{id + "  끝남: canceled", "harness  Task 끝남 → canceled", "종료 canceled"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in %s", want, out)
+		}
+	}
 }

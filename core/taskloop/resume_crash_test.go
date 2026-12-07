@@ -3,13 +3,16 @@ package taskloop_test
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -35,6 +38,18 @@ func (w interruptedWriter) WriteFile(name string, data []byte) error {
 	return nil
 }
 
+// A background command still running when the harness dies.
+func (w interruptedWriter) Background(sandbox.Command) (uint64, error) { return 7, nil }
+func (w interruptedWriter) Status(uint64) (sandbox.Result, bool, error) {
+	return sandbox.Result{}, false, nil
+}
+
+func thinking(input int) codex.Response {
+	r := reply(codex.Item{Kind: "message", Role: "assistant", Text: "still thinking"})
+	r.Usage = codex.Usage{Input: input, Output: 1}
+	return r
+}
+
 func crashChild(t *testing.T, id string) {
 	home := os.Getenv("THEORA_HOME")
 	db, err := store.Open(home)
@@ -42,8 +57,32 @@ func crashChild(t *testing.T, id string) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	c := &script{turns: []codex.Response{reply(spawn("continue this piece"), call("wait"))}}
-	i := &script{turns: []codex.Response{reply(write("kept", "snapshot"), write("partial", "half"))}}
+	first, second := spawn("continue this piece"), spawn("idle piece")
+	first.CallID, second.CallID = "first", "second"
+	c := &script{turns: []codex.Response{reply(first, second, call("wait"))}}
+	kept, partial := write("kept", "snapshot"), write("partial", "half")
+	kept.CallID, partial.CallID = "kept", "partial"
+	var idle int
+	i := &script{window: 100}
+	i.answer = func(ctx context.Context, r codex.Request) (codex.Response, error) {
+		switch {
+		case isMemo(r):
+			<-ctx.Done()
+			return codex.Response{}, ctx.Err()
+		case strings.Contains(messages(r), "idle piece"):
+			// Two replies without tools, the first one near the compaction
+			// limit, leave a memo pending when the harness dies.
+			if idle++; idle == 3 {
+				fmt.Println("inside request")
+				<-ctx.Done()
+				return codex.Response{}, ctx.Err()
+			}
+			return thinking(65), nil
+		case output(r, "shell") == "":
+			return reply(codex.Item{Kind: "function_call", CallID: "shell", Name: "shell", Arguments: `{"command":"echo background","background":true}`}), nil
+		}
+		return reply(kept, partial), nil
+	}
 	o := taskloop.Options{Home: home, Store: db, Orchestrator: c, Implementer: i, Reviewer: i,
 		StartWorker: func(_ context.Context, _ string, dir string, _ sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
 			return interruptedWriter{worker{dir: dir, cache: env.Cache}}, nil
@@ -76,12 +115,15 @@ func startCrashChild(t *testing.T, id string) *exec.Cmd {
 		}
 	})
 	scanner := bufio.NewScanner(out)
+	seen := map[string]bool{}
 	for scanner.Scan() {
-		if scanner.Text() == "inside write" {
-			return cmd
+		if line := scanner.Text(); line == "inside write" || line == "inside request" {
+			if seen[line] = true; len(seen) == 2 {
+				return cmd
+			}
 		}
 	}
-	t.Fatalf("child exited before partial write: %v", cmd.Wait())
+	t.Fatalf("child exited before both pieces stopped: %v", cmd.Wait())
 	return nil
 }
 
@@ -92,15 +134,45 @@ func TestResumeCrashedHarness(t *testing.T) {
 	}
 	root := testdir.New(t)
 	g, o, _ := fixture(t, root)
-	dir, ref, start := killRunningHarness(t, g, o)
+	dir, ref, start, workspace := killRunningHarness(t, g, o)
+	implTranscript := tearTranscripts(t, dir)
 	git(t, g.Repo, "commit", "--allow-empty", "-m", "advance base")
 	latest := git(t, g.Repo, "rev-parse", g.Base)
 	internal := filepath.Join(filepath.Dir(filepath.Dir(dir)), "internal.git")
 	tip := git(t, internal, "rev-parse", ref)
-	c := &script{turns: []codex.Response{reply(call("wait")), reply(propose())}}
-	i := &script{turns: []codex.Response{reply(report("done", "resumed report"))}}
+	c := &script{turns: []codex.Response{reply(call("wait", "piece", "p1")), reply(call("wait", "piece", "p2")), reply(propose())}}
+	var resumed, idle []codex.Request
+	memo := make(chan struct{}, 1)
+	i := &script{window: 100}
+	i.answer = func(ctx context.Context, r codex.Request) (codex.Response, error) {
+		switch {
+		case isMemo(r):
+			memo <- struct{}{}
+			return reply(codex.Item{Kind: "message", Role: "assistant", Text: `{"plan":"idle","discarded":[],"next":"think","keep":[]}`}), nil
+		case strings.Contains(messages(r), "idle piece"):
+			idle = append(idle, r)
+			// The memo pending at the crash is asked for again.
+			select {
+			case <-memo:
+			case <-ctx.Done():
+				return codex.Response{}, ctx.Err()
+			case <-time.After(time.Minute):
+				return codex.Response{}, errors.New("pending memo was not requested again")
+			}
+			return thinking(65), nil
+		case output(r, "shell_output") == "":
+			resumed = append(resumed, r)
+			id := regexp.MustCompile(`id=(\d+)`).FindStringSubmatch(output(r, "shell"))
+			if id == nil {
+				return codex.Response{}, fmt.Errorf("background id %q", output(r, "shell"))
+			}
+			return reply(codex.Item{Kind: "function_call", CallID: "poll", Name: "shell_output", Arguments: `{"id":` + id[1] + `}`}), nil
+		}
+		resumed = append(resumed, r)
+		return reply(report("done", "resumed report")), nil
+	}
 	o.Orchestrator, o.Implementer, o.Reviewer = c, i, &script{turns: []codex.Response{reply(report("done", "pass"))}}
-	checkRestoredWorker(&o)
+	checkRestoredWorker(&o, workspace)
 	res, err := taskloop.Run(t.Context(), g.ID, o)
 	if err != nil || res.Dir != dir || res.Round != 1 || res.Reason != "passed" {
 		t.Fatalf("resume %+v %v", res, err)
@@ -110,18 +182,93 @@ func TestResumeCrashedHarness(t *testing.T) {
 	}
 	expectOutput(t, c.requests[0], "wait", "error:")
 	expectOutput(t, c.requests[1], "wait", "resumed report", start)
-	expectOutput(t, i.requests[0], "write", "error:")
-	if !strings.Contains(messages(c.requests[0]), tip) || !strings.Contains(messages(c.requests[0]), "[p1]") {
+	expectOutput(t, c.requests[2], "wait", `"status":"no_progress"`)
+	if !strings.Contains(messages(c.requests[0]), tip) || !strings.Contains(messages(c.requests[0]), "[p1 p2]") {
 		t.Fatal("missing restart notice", messages(c.requests[0]))
+	}
+	// The orchestrator transcript lost only its last newline: both spawns survive.
+	for _, item := range c.requests[0].Items {
+		if item.Kind == "function_call_output" && (item.CallID == "first" && !strings.Contains(item.Output, "p1") || item.CallID == "second" && !strings.Contains(item.Output, "p2")) {
+			t.Fatalf("spawn output %+v", item)
+		}
+	}
+	// The torn line held the first write's result, so both writes are unknown.
+	if len(resumed) != 2 {
+		t.Fatalf("resumed requests %d", len(resumed))
+	}
+	for _, item := range resumed[0].Items {
+		if (item.CallID == "kept" || item.CallID == "partial") && item.Kind == "function_call_output" && !strings.HasPrefix(item.Output, "error:") {
+			t.Fatalf("interrupted write %+v", item)
+		}
+	}
+	expectOutput(t, resumed[1], "shell_output", "error:", "끊겼다")
+	// Two replies without tools before the crash and one after reach no_progress.
+	if len(idle) != 1 {
+		t.Fatalf("idle piece requests after resume %d", len(idle))
+	}
+	if last := idle[0].Items[len(idle[0].Items)-1]; last.Kind != "message" || last.Role == "assistant" || last.Text == "" {
+		t.Fatalf("resumed idle request ends with %+v", last)
+	}
+	checkTranscriptLines(t, implTranscript)
+}
+
+// tearTranscripts cuts the implementer's last line in half and drops the
+// orchestrator's final newline, as a crash during a write would.
+func tearTranscripts(t *testing.T, dir string) string {
+	t.Helper()
+	db := taskDB(t)
+	path := func(role, piece string) string {
+		var p string
+		if err := db.QueryRow("select checkpoint_path from sessions where role=? and coalesce(piece_id,'')=? order by id desc limit 1", role, piece).Scan(&p); err != nil {
+			t.Fatal(role, piece, err)
+		}
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(dir, p)
+		}
+		return p
+	}
+	impl, orchestrator := path("implementer", "p1"), path("orchestrator", "")
+	b, err := os.ReadFile(impl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.SplitAfter(string(b), "\n")
+	last := lines[len(lines)-2]
+	if !strings.Contains(last, `"kept"`) {
+		t.Fatalf("last implementer line %s", last)
+	}
+	if err := os.WriteFile(impl, b[:len(b)-len(last)/2], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if b, err = os.ReadFile(orchestrator); err != nil || !strings.HasSuffix(string(b), "}\n") {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(orchestrator, b[:len(b)-1], 0600); err != nil {
+		t.Fatal(err)
+	}
+	return impl
+}
+
+func checkTranscriptLines(t *testing.T, path string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, line := range strings.Split(strings.TrimSuffix(string(b), "\n"), "\n") {
+		var row struct{ ID int }
+		// Transcript ids count from 1.
+		if err := json.Unmarshal([]byte(line), &row); err != nil || row.ID != n+1 {
+			t.Fatalf("transcript line %d: %v %s", n, err, line)
+		}
 	}
 }
 
-func killRunningHarness(t *testing.T, g taskloop.Task, o taskloop.Options) (dir, ref, start string) {
+func killRunningHarness(t *testing.T, g taskloop.Task, o taskloop.Options) (dir, ref, start, workspace string) {
 	t.Helper()
 	cmd := startCrashChild(t, g.ID)
 	db := taskDB(t)
-	var workspace string
-	if err := db.QueryRow(`select run_dir,snapshot_ref,start_snapshot,workspace from tasks join pieces on tasks.id=pieces.task_id where tasks.status='running' and pieces.status='running'`).Scan(&dir, &ref, &start, &workspace); err != nil {
+	if err := db.QueryRow(`select run_dir,snapshot_ref,start_snapshot,workspace from tasks join pieces on tasks.id=pieces.task_id where tasks.status='running' and pieces.status='running' and pieces.id='p1'`).Scan(&dir, &ref, &start, &workspace); err != nil {
 		t.Fatal(err)
 	}
 	if get(t, filepath.Join(o.Home, "theora-work", workspace, "work"), "partial") != "half" {
@@ -136,13 +283,13 @@ func killRunningHarness(t *testing.T, g taskloop.Task, o taskloop.Options) (dir,
 	if err := cmd.Wait(); err == nil {
 		t.Fatal("child was not killed")
 	}
-	return dir, ref, start
+	return dir, ref, start, workspace
 }
 
-func checkRestoredWorker(o *taskloop.Options) {
+func checkRestoredWorker(o *taskloop.Options, workspace string) {
 	workerStart := o.StartWorker
 	o.StartWorker = func(ctx context.Context, exe, work string, policy sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
-		if filepath.Base(env.Cache) == "cache" {
+		if filepath.Base(env.Cache) == "cache" && filepath.Base(filepath.Dir(work)) == workspace {
 			b, err := os.ReadFile(filepath.Join(work, "kept"))
 			if err != nil || string(b) != "snapshot" {
 				return nil, fmt.Errorf("restored file %q: %v", b, err)

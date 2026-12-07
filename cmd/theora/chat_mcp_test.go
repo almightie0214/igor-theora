@@ -1,0 +1,193 @@
+package main_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/permission"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// chatMCPProcess is a stdio MCP server run from this test binary (see TestConsoleProcess).
+// Its stderr has three lines for the diagnosis; pid lets the test end it between calls.
+func chatMCPProcess() {
+	fmt.Fprint(os.Stderr, "first\nsecond\nlast fragment")
+	server := mcp.NewServer(&mcp.Implementation{Name: "proc", Version: "1"}, nil)
+	for _, name := range []string{"pid", "hidden"} {
+		mcp.AddTool(server, &mcp.Tool{Name: name}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: strconv.Itoa(os.Getpid())}}}, nil, nil
+		})
+	}
+	if err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
+		os.Exit(1)
+	}
+}
+
+func chatMCPNames(r *chatCall) []string {
+	var names []string
+	for _, t := range r.Tools {
+		if strings.HasPrefix(t.Name, "mcp__") {
+			names = append(names, t.Name)
+		}
+	}
+	return names
+}
+
+func chatToolSpec(t *testing.T, r *chatCall, name string) string {
+	t.Helper()
+	i := slices.IndexFunc(r.Tools, func(v codex.ToolSpec) bool { return v.Name == name })
+	if i < 0 {
+		t.Fatal(chatMCPNames(r))
+	}
+	spec, _ := json.Marshal(r.Tools[i])
+	return string(spec)
+}
+
+// The assistant uses MCP servers from secrets/mcp.json: an HTTPS server with a bearer token,
+// a stdio server whose exit between calls is diagnosed from its stderr, and an external
+// server whose own text never reaches the assistant.
+func TestChatMCP(t *testing.T) {
+	picture := chatPNG(t, 1)
+	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+	mcp.AddTool(server, &mcp.Tool{Name: "image"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "first"}, &mcp.ImageContent{MIMEType: "image/png", Data: picture}, &mcp.AudioContent{MIMEType: "audio/wav"}, &mcp.TextContent{Text: "last"}}}, nil, nil
+	})
+	type input struct {
+		Question string `json:"question"`
+	}
+	mcp.AddTool(server, &mcp.Tool{Name: "read"}, func(_ context.Context, _ *mcp.CallToolRequest, a input) (*mcp.CallToolResult, any, error) {
+		if a.Question != "서버 질문" {
+			t.Errorf("server argument %q", a.Question)
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "비공개 표식"}, &mcp.ImageContent{MIMEType: "image/png", Data: []byte("binary")}}, StructuredContent: map[string]any{"count": 3}}, nil, nil
+	})
+	schema := json.RawMessage(`{"type":"object","title":"SERVER-TEXT","description":"SERVER-TEXT","properties":{` +
+		`"query":{"type":"string","description":"SERVER-TEXT","examples":["SERVER-TEXT"],"default":"SERVER-TEXT"},` +
+		`"mode":{"type":"string","enum":["fast","slow"]},` +
+		`"list":{"type":"array","items":{"type":"object","properties":{"n":{"type":"integer","title":"SERVER-TEXT"}},"required":["n"]}},` +
+		`"SERVER TEXT key":{"type":"string"}},"required":["query"],"additionalProperties":false}`)
+	server.AddTool(&mcp.Tool{Name: "look", Description: "SERVER-TEXT", InputSchema: schema}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{}, nil
+	})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
+	remote := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fixture" || r.URL.Path != "/mcp" {
+			http.Error(w, "missing bearer or wrong endpoint", http.StatusUnauthorized)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	defer remote.Close()
+	old := http.DefaultTransport
+	http.DefaultTransport = remote.Client().Transport
+	defer func() { http.DefaultTransport = old }()
+
+	c, repo, m, _ := chatServer(t)
+	dir, err := config.SecretsDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, _ := json.Marshal(map[string]any{"servers": map[string]config.MCPServer{
+		"int":  {URL: remote.URL + "/mcp", Token: "fixture", External: new(false), Tools: []string{"image"}},
+		"ext":  {URL: remote.URL + "/mcp", Token: "fixture", Tools: []string{"read", "look"}},
+		"proc": {Command: []string{os.Args[0], "-test.run=^TestConsoleProcess$"}, Env: map[string]string{"THEORA_TEST_MCP": "1"}, External: new(false), Tools: []string{"pid"}},
+	}})
+	writeFile(t, filepath.Join(dir, "mcp.json"), string(settings))
+	// The default rule asks before every MCP call; this person removed it.
+	var cfg struct{ Rules []permission.Rule }
+	c.getJSON("/api/permissions", &cfg)
+	i := slices.IndexFunc(cfg.Rules, func(r permission.Rule) bool { return r.Action == "mcp" && r.Effect == "ask" })
+	if i < 0 {
+		t.Fatal(cfg.Rules)
+	}
+	rule, _ := json.Marshal(cfg.Rules[i])
+	c.check("DELETE", "/api/permissions/"+strconv.Itoa(i), string(rule), "", nil, 200)
+	id := c.chatCreate(repo, "auto", "MCP 쓰기")
+	req := m.next("chat")
+	if got := chatMCPNames(req); !slices.Equal(got, []string{"mcp__ext__look", "mcp__ext__read", "mcp__int__image", "mcp__proc__pid"}) {
+		t.Fatal(got)
+	}
+	look := chatToolSpec(t, req, "mcp__ext__look")
+	if strings.Contains(look, "SERVER") {
+		t.Fatalf("server text in the tool spec: %s", look)
+	}
+	for _, want := range []string{`"query"`, `"enum":["fast","slow"]`, `"items"`, `"required":["n"]`} {
+		if !strings.Contains(look, want) {
+			t.Fatalf("structure %s missing: %s", want, look)
+		}
+	}
+	var params struct{ Required []string }
+	if err := json.Unmarshal(req.Tools[slices.IndexFunc(req.Tools, func(v codex.ToolSpec) bool { return v.Name == "mcp__ext__read" })].Parameters, &params); err != nil || !slices.Contains(params.Required, "theora_question") {
+		t.Fatal(params, err)
+	}
+	if strings.Contains(chatToolSpec(t, req, "mcp__int__image"), "theora_question") {
+		t.Fatal("an internal server's tool asks for a question")
+	}
+	req.reply(chatFn("image", "mcp__int__image", "{}"), chatFn("missing", "mcp__ext__read", `{"question":"서버 질문"}`),
+		chatFn("ok", "mcp__ext__read", `{"question":"서버 질문","theora_question":"출력 질문"}`), chatFn("pid", "mcp__proc__pid", "{}"))
+	r := m.next("reader")
+	brief := r.Items[0].Text
+	if !strings.Contains(brief, "출력 질문") || !strings.Contains(brief, "이미지 1개") || !strings.Contains(brief, `\"count\":3`) || !strings.Contains(brief, "비공개 표식") || strings.Contains(brief, "YmluYXJ5") {
+		t.Fatal(brief)
+	}
+	r.reply(chatFn("result", "result", `{"found":true,"items":["구조화한 자료"]}`))
+	req = m.next("chat")
+	if out := req.output(t, "image"); out != "error: first[audio omitted]last" && out != "first[audio omitted]last" {
+		t.Fatal(out)
+	}
+	if !slices.ContainsFunc(req.Items, func(i codex.Item) bool { return len(i.Images) == 1 && string(i.Images[0].Data) == string(picture) }) {
+		t.Fatal("the internal server's image is missing")
+	}
+	if out := req.output(t, "missing"); !strings.HasPrefix(out, "error:") {
+		t.Fatal(out)
+	}
+	chatReaderResult(t, req, "ok", `{"found":true,"items":["구조화한 자료"]}`)
+	if raw, _ := json.Marshal(req.Items); strings.Contains(string(raw), "비공개 표식") {
+		t.Fatal("external server text reached the assistant")
+	}
+	c.chatMCPExit(id, m, req)
+}
+
+// chatMCPExit ends the stdio server between calls; a later request says so with its stderr tail.
+func (c *consoleTest) chatMCPExit(id string, m *chatModel, req *chatCall) {
+	t := c.t
+	t.Helper()
+	pid, err := strconv.Atoi(req.output(t, "pid"))
+	if err != nil {
+		t.Fatal(req.output(t, "pid"))
+	}
+	p, err := os.FindProcess(pid)
+	if err == nil {
+		err = p.Kill()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	const tail = "mcp-proc-stderr.log\nfirst\nsecond\nlast fragment"
+	// The exit reaches the session on its own; each call gives it a turn to notice.
+	for i := 0; !req.has(tail); i++ {
+		if i == 20 {
+			t.Fatalf("no notice of the exit: %+v", req.Items)
+		}
+		req.reply(chatFn(fmt.Sprint("todo", i), "todo", `{"items":[]}`))
+		req = m.next("chat")
+	}
+	req.reply(chatFn("after", "mcp__proc__pid", "{}"))
+	req = m.next("chat")
+	if out := req.output(t, "after"); !strings.HasPrefix(out, "error: mcp server proc exited:") || !strings.Contains(out, tail) {
+		t.Fatal(out)
+	}
+	req.reply(chatText("끝"))
+	c.chatWait(id, "idle")
+}

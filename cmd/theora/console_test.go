@@ -24,6 +24,11 @@ import (
 )
 
 func TestConsoleProcess(t *testing.T) {
+	// The same entry serves conversation tests as a stdio MCP server.
+	if os.Getenv("THEORA_TEST_MCP") == "1" {
+		chatMCPProcess()
+		return
+	}
 	if os.Getenv("THEORA_TEST_CONSOLE") != "1" {
 		return
 	}
