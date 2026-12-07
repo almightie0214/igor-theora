@@ -33,7 +33,7 @@ func status(ctx context.Context, args []string, db *store.Store, out io.Writer) 
 		return err
 	}
 	if len(args) == 0 {
-		tasks, err := db.Tasks("")
+		tasks, err := db.Tasks()
 		if err != nil {
 			return err
 		}

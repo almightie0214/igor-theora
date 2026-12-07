@@ -37,9 +37,6 @@ func (a *consoleAPI) publish(frame string) {
 func (a *consoleAPI) listenUpdates() (chan string, func()) {
 	ch := make(chan string, 128)
 	a.mu.Lock()
-	if a.streams == nil {
-		a.streams = map[chan string]bool{}
-	}
 	a.streams[ch] = true
 	a.mu.Unlock()
 	return ch, func() { a.mu.Lock(); delete(a.streams, ch); a.mu.Unlock() }

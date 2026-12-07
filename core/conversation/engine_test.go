@@ -224,7 +224,7 @@ func (c *chat) rejectTask(id, spec, want string) {
 
 func (c *chat) noTasks() {
 	c.t.Helper()
-	tasks, err := c.db.Tasks("")
+	tasks, err := c.db.Tasks()
 	if err != nil || len(tasks) != 0 {
 		c.t.Fatal(tasks, err)
 	}

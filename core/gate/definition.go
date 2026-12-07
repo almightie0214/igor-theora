@@ -16,8 +16,6 @@ import (
 
 const Filename = "theora.gate.json"
 
-var ErrNoProgress = errors.New("gate initialization made no progress")
-
 type Definition struct {
 	Prepare []string `json:"prepare"`
 	Checks  []string `json:"checks"`
@@ -83,7 +81,7 @@ func Generate(ctx context.Context, work, base string, d Deps) (Definition, error
 			return def, err
 		}
 		if key == previous {
-			return def, fmt.Errorf("%w: %s", ErrNoProgress, reason)
+			return def, fmt.Errorf("gate initialization made no progress: %s", reason)
 		}
 		previous = key
 		brief = task + "\n\n# Handoff\n" + reason

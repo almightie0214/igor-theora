@@ -94,7 +94,7 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 		return d, err
 	}
 	defer tx.Rollback()
-	tasks, err := summaries(tx, id, "")
+	tasks, err := summaries(tx, id)
 	if err != nil {
 		return d, err
 	}
