@@ -64,15 +64,14 @@ export function Commands({ task, sessions, version, piece = false, round }: {
   const groups = rows.filter(({s,c}) => matches(filter, c, Boolean(s.ended_at))).map(({s,c}) =>
     <CommandRow key={s.id + ':' + c.id} {...{s, c, piece}}/>)
   const more = Math.min(5, sessions.length - visible.length)
-  if (piece) return <>{reads}{!sessions.length ? <div className="dim">구현자 세션 없음</div> :
+  if (piece) return <>{reads}{!!sessions.length &&
     <table className="command-table"><colgroup><col className="entry-id"/><col/><col className="c-ex"/><col className="c-num"/></colgroup>
       <thead><tr><th>번호</th><th>명령</th><th>종료</th><th>끊긴 이유</th></tr></thead><tbody>{groups}</tbody></table>}
-    {sessions.length > 0 && sessions.every(s => logs[s.id]?.length === 0) && <div className="dim">명령 없음</div>}</>
+</>
   return <><div className="filters">{filters.map((f, i) => <button className={'fchip' + (f === filter ? ' cur' : '')}
     aria-pressed={f === filter} key={f} onClick={() => setFilter(f)}>
     {(i === 1 || i === 2) && <i className={'dot ' + (i === 1 ? 'err' : 'run')}/>}
     {f} <span className="n">{rows.filter(({s,c}) => matches(f, c, Boolean(s.ended_at))).length}</span></button>)}
-    <span className="dim filter-note">회차 {round} · 최신이 위</span></div>{reads}
-    {!sessions.length && <div className="dim">구현자 세션 없음</div>}{groups}
+    <span className="dim filter-note">회차 {round}</span></div>{reads}{groups}
     {more > 0 && <button className="fchip" onClick={() => setLimit(limit + more)}>이전 세션 {more}개 더 읽기</button>}</>
 }

@@ -28,12 +28,10 @@ details.blk>summary .why{font:12px var(--mono);color:var(--soft)}
 .blk[open] .why { white-space: pre-wrap; overflow-wrap: anywhere; padding: 4px 0 }
 .cmd-result { max-width: 40%; overflow: hidden }
 .filter-note { margin-left: auto; align-self: center }
-.session-label { align-self: center; margin-right: 4px }
 .memo dd { white-space: pre-wrap }
 .dfile > button:first-child { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; text-align: left; height: 100%; cursor: pointer; background: transparent; border: none; padding: 0 }
 .dfile:hover, .hov:hover, .piece-row:hover, .piece-back:hover { background: var(--hover); cursor: pointer }
 .diff-summary { margin-bottom: 6px }
-.diff-note { margin-top: 8px }
 .hunk > div { min-width: max-content }
 .entry-id { width: 44px }
 .c-ex { width: 64px }

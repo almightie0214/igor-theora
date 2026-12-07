@@ -18,11 +18,6 @@
 .settings-page button:disabled { opacity: .5; cursor: default }
 .role-group { border-bottom: 1px solid var(--line); padding-bottom: 12px }
 .targets-table :is(td,th) { padding-inline: 3px }
-.targets-table th:first-child { width: 36px }
-.targets-table th:nth-child(2) { width: 15% }
-.targets-table th:nth-child(3) { width: 28% }
-.targets-table th:nth-last-child(2) { width: 76px }
-.targets-table th:last-child { width: 92px }
 .targets-table :is(select,input) { width: 100%; height: 28px }
 .choice { display: grid; grid-template-columns: minmax(0,1fr); gap: 2px }
 .choice-note { font-size: 12px; color: var(--muted); white-space: normal; overflow-wrap: anywhere }
@@ -36,7 +31,12 @@
 .target-add .btn { height: 32px; justify-content: center }
 /* the add row sits under the same columns as the targets table above it */
 @container (min-width: 760px) {
-  .target-add { display: grid; grid-template-columns: 36px 15% 28% minmax(0,1fr) minmax(0,1fr) 76px 92px; gap: 0 }
+  .targets-table tr:first-child > :first-child { width: 36px }
+  .targets-table tr:first-child > :nth-child(2) { width: 15% }
+  .targets-table tr:first-child > :nth-child(3) { width: 28% }
+  .targets-table tr:first-child > :nth-last-child(2) { width: 100px }
+  .targets-table tr:first-child > :last-child { width: 92px }
+  .target-add { display: grid; grid-template-columns: 36px 15% 28% minmax(0,1fr) minmax(0,1fr) 100px 92px; gap: 0 }
   .target-add label { padding-inline: 3px }
   .target-add label:nth-child(1) { grid-column: 2 }
   .target-add label:nth-child(2) { grid-column: 3 }
@@ -88,7 +88,6 @@
   .targets-table td, .usage-row td { border: 0; width: auto; height: auto; padding: 0; min-width: 0 }
   .targets-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12px }
   .target-order { grid-column: 1; grid-row: 1; align-self: center }
-  .target-order::before { content: '순서 '; color: var(--muted); font-size: 12px }
   .targets-table td:last-child { grid-column: 2; grid-row: 1 }
   .targets-table .no-tier { display: none }
   .target-add { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) }

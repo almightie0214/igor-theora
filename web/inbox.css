@@ -30,7 +30,7 @@
 }
 .inbox-screen .btn:hover { background: var(--hover); }
 .inbox-screen .inbox-more { margin: 12px 0; }
-.inbox-empty, .notice-settings p { font-size: 13px; color: var(--muted); }
+.notice-settings p { font-size: 13px; color: var(--muted); }
 .notice-settings p { white-space: normal; overflow-wrap: anywhere; margin: 6px 0 0; }
 
 @media (max-width: 759.98px) {
@@ -40,7 +40,7 @@
   .inbox-screen .filters { padding-inline: 8px; }
   .inbox-screen .col { padding-inline: 8px; }
   .inbox-screen .irow {
-    grid-template-columns: 6px 40px minmax(34px, 54px) minmax(0, 1fr) 36px;
+    grid-template-columns: 6px 40px minmax(0, 1fr) minmax(0, 1.4fr) 36px;
     gap: 5px;
     padding-inline: 4px;
   }

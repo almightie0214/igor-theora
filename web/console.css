@@ -184,11 +184,12 @@ pre.tail{margin:0;background:var(--recess);border-radius:8px;padding:8px 10px;fo
 
 /* inbox */
 .day{font-size:12px;color:var(--muted);padding:12px 0 4px}
-.irow{display:grid;grid-template-columns:10px 64px 56px minmax(0,1fr) 56px;align-items:center;gap:8px;height:30px;padding:0 8px;border-bottom:1px solid var(--line);font-size:13px;cursor:pointer}
+.irow{display:grid;grid-template-columns:10px 64px minmax(0,1fr) minmax(0,2fr) 56px;align-items:center;gap:8px;height:30px;padding:0 8px;border-bottom:1px solid var(--line);font-size:13px;cursor:pointer}
 .irow:hover{background:var(--hover)}
 .irow .u{width:6px;height:6px;border-radius:50%;background:var(--accent-fg)}
 .irow .k{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--soft)}
-.irow .g{font:12px var(--mono);color:var(--muted)}
+.irow .g{color:var(--soft)}
+.irow .g .id{font:12px var(--mono);color:var(--muted)}
 .irow .s{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .irow.read .s{color:var(--soft)}
 .irow .w{text-align:right;color:var(--muted);font-size:12px}

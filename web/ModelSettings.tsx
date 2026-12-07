@@ -15,9 +15,9 @@ type Info = (provider: string, model: string) => Model | undefined
 const endpoint = '/api/settings/roles'
 const unique = (values: string[]) => [...new Set(values.filter(Boolean))].sort()
 
-function Field({value, label, list, save}: {value: string; label: string; list: string; save: (value: string) => void}) {
+function Field({value, label, list, hint, save}: {value: string; label: string; list: string; hint?: string; save: (value: string) => void}) {
   const [text, setText] = useState<string>()
-  return <input aria-label={label} list={list} value={text ?? value} onChange={e => setText(e.target.value)}
+  return <input aria-label={label} placeholder={hint} list={list} value={text ?? value} onChange={e => setText(e.target.value)}
     onBlur={() => { if (text !== undefined && text !== value) save(text); setText(undefined) }}
     onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur() }}/>
 }
@@ -31,8 +31,10 @@ function Choice({value, label, known, what, tier, live, list, save}: {
   value: string; label: string; known?: string[] | null; what: string; tier?: boolean; live?: boolean; list: string
   save: (value: string) => void
 }) {
-  if (!known) return live ? <input aria-label={label} list={list} value={value} onChange={e => save(e.target.value)}/> :
-    <Field value={value} label={label} list={list} save={save}/>
+  // An empty box says nothing without a column name, so it carries a hint that goes once there is a value.
+  const hint = tier ? '기본' : live ? what : undefined
+  if (!known) return live ? <input aria-label={label} placeholder={hint} list={list} value={value} onChange={e => save(e.target.value)}/> :
+    <Field value={value} label={label} list={list} hint={hint} save={save}/>
   const bad = value !== '' && !supported(known, value, tier)
   const note = !known.length ? '이 모델은 '+what+'를 지원하지 않음' : bad ? '지원하지 않는 값 · 지원: '+known.join(', ') : ''
   const options = [...new Set([...(tier ? [''] : value ? [] : ['']), ...known, ...(value ? [value] : [])])]
@@ -71,20 +73,19 @@ function TargetGroup({role, targets, settings, info, error, save}: {
     {error && <div className="banner err" role="alert"><span>{error}</span>
       <IconButton name="refresh" label={roleName+' 설정 다시 저장'} onClick={() => save(targets)}/></div>}
     {!!targets.length && <table className="targets-table" aria-label={roleName+' 대상'}>
-      <thead><tr>{['순서','Provider','모델','Effort','서비스 등급','맥락 크기',''].map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
       <tbody>{targets.map((t,i) => {
         const model = info(t.provider,t.model)
         const context = model?.context_window
         return <tr key={i}>
           <td className="target-order">{i+1}</td>
-          <td data-label="Provider"><select aria-label={title(i)+'provider'} value={t.provider}
+          <td><select aria-label={title(i)+'provider'} value={t.provider}
             onChange={e => update(i,{provider:e.target.value,service_tier:undefined})}>{providerOptions}</select></td>
-          <td data-label="모델"><Field value={t.model} label={title(i)+'모델'} list={'models-'+t.provider} save={model => update(i,{model})}/></td>
-          <td data-label="Effort"><Choice value={t.effort} label={title(i)+'effort'} known={model?.efforts} what="effort" list="target-efforts" save={effort => update(i,{effort})}/></td>
-          <td data-label="서비스 등급" className={t.provider === 'codex' ? '' : 'no-tier'}>{t.provider === 'codex' &&
+          <td><Field value={t.model} label={title(i)+'모델'} list={'models-'+t.provider} save={model => update(i,{model})}/></td>
+          <td><Choice value={t.effort} label={title(i)+'effort'} known={model?.efforts} what="effort" list="target-efforts" save={effort => update(i,{effort})}/></td>
+          <td className={t.provider === 'codex' ? '' : 'no-tier'}>{t.provider === 'codex' &&
             <Choice value={t.service_tier || ''} label={title(i)+'서비스 등급'} known={model?.service_tiers} what="서비스 등급" tier list="target-tiers"
               save={service_tier => update(i,{service_tier: service_tier || undefined})}/>}</td>
-          <td className="target-window" data-label="맥락 크기">{context ? context.toLocaleString() : '모름'}</td>
+          <td className="target-window" title="맥락 크기">{context ? '맥락 ' + context.toLocaleString() : ''}</td>
           <td><div className="target-actions">
             <IconButton name="up" label={title(i)+'위로'} disabled={!i} onClick={() => move(i,-1)}/>
             <IconButton name="down" label={title(i)+'아래로'} disabled={i === targets.length-1} onClick={() => move(i,1)}/>
@@ -94,11 +95,11 @@ function TargetGroup({role, targets, settings, info, error, save}: {
       })}</tbody>
     </table>}
     <form className="target-add" aria-label={roleName+' 대상 추가'} onSubmit={e => e.preventDefault()}>
-      <label>Provider<select value={draft.provider} onChange={e => setDraft({...draft,provider:e.target.value,service_tier:undefined})}>{providerOptions}</select></label>
-      <label>모델<input list={'models-'+draft.provider} required value={draft.model} onChange={e => setDraft({...draft,model:e.target.value})}/></label>
-      <label>Effort<Choice live value={draft.effort} label={roleName+' 추가 effort'} known={known?.efforts} what="effort" list="target-efforts"
+      <label><select aria-label={roleName+' 추가 provider'} value={draft.provider} onChange={e => setDraft({...draft,provider:e.target.value,service_tier:undefined})}>{providerOptions}</select></label>
+      <label><input aria-label={roleName+' 추가 모델'} placeholder="모델" list={'models-'+draft.provider} required value={draft.model} onChange={e => setDraft({...draft,model:e.target.value})}/></label>
+      <label><Choice live value={draft.effort} label={roleName+' 추가 effort'} known={known?.efforts} what="effort" list="target-efforts"
         save={effort => setDraft({...draft,effort})}/></label>
-      {draft.provider === 'codex' && <label>서비스 등급<Choice live tier value={draft.service_tier || ''} label={roleName+' 추가 서비스 등급'}
+      {draft.provider === 'codex' && <label><Choice live tier value={draft.service_tier || ''} label={roleName+' 추가 서비스 등급'}
         known={known?.service_tiers} what="서비스 등급" list="target-tiers" save={service_tier => setDraft({...draft,service_tier: service_tier || undefined})}/></label>}
       <button className="btn" type="button" disabled={!draft.provider || !draft.model.trim() || !draft.effort.trim() ||
         !supported(known?.efforts,draft.effort) || !supported(known?.service_tiers,draft.service_tier || '',true)} onClick={() => {

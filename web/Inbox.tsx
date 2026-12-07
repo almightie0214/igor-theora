@@ -243,7 +243,7 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
   return <main className="main inbox-screen">
     <header className="head">
       <span className="inbox-sidebar-open"><IconButton name="side" label="옆 막대 열기" onClick={openSidebar} /></span>
-      <h1>받은편지함</h1><span className="dim">알림 전체</span>
+      <h1>받은편지함</h1>
       <div className="meta">
         {loading && !page.depth && <span role="status">불러오는 중</span>}
         <Button className="btn" label="모두 읽음" variant="secondary" size="sm"
@@ -283,7 +283,7 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
               }}>
               {row.read ? <span /> : <span className="u" role="img" aria-label="안 읽음" />}
               <span className="k"><span className={'dot ' + kind.dot} />{kind.label}</span>
-              <span className="g" title={row.task}>{row.task}</span><span className="s">{row.kind === 'stop' ? [endReason(row.choice), row.reason.split('\n')[0]].filter(Boolean).join(' · ') : row.summary}</span>
+              <span className="g" title={[row.task, row.task_title].filter(Boolean).join(' ')}><span className="id">{row.task}</span> {row.task_title}</span><span className="s">{row.kind === 'stop' ? [endReason(row.choice), row.reason.split('\n')[0]].filter(Boolean).join(' · ') : row.summary}</span>
               <time className="w" dateTime={row.recorded_at}>{time.format(new Date(row.recorded_at))}</time>
             </button>
             {isOpen && <div className="iopen">
@@ -297,7 +297,6 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
           </div>;
         })}
       </section>)}
-      {page.depth > 0 && !page.more && !groups.size && <p className="inbox-empty">알림이 없습니다</p>}
       {page.more && page.depth > 0 && <Button className="btn inbox-more" label="더 보기" size="sm"
         variant="secondary" isDisabled={loading} onClick={() => setDepth(depth + 1)} />}
     </div>

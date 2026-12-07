@@ -42,10 +42,10 @@ export function Permission({p, conversation, repo, mode, refresh}: {p: Pending; 
   return <section className="card permit" aria-labelledby={'permit-'+p.id}>
     <h3 tabIndex={-1} ref={title} id={'permit-'+p.id}><i className="dot warn"/> 허락 기다림 · {toolName(p.tool)} <code>{p.target}</code></h3>
     {p.reason && <div>{p.reason}</div>}
-    {p.rule ? <div>규칙: {p.rule.action} <code>{p.rule.target}</code> 묻기</div> : !p.reason && <div>권한 모드: {modes[mode]} — 규칙에 없음</div>}
+    {p.rule ? <div>{p.rule.action} <code>{p.rule.target}</code> 묻기 규칙</div> : !p.reason && <div>규칙에 없음 · {modes[mode]} 모드</div>}
     {p.dir && <div>작업 폴더 <code>{p.dir}</code></div>}
     {p.env && Object.keys(p.env).length > 0 && <pre aria-label="모델이 준 환경 변수">{Object.entries(p.env).map(([name,value]) => `${name}=${value}`).join('\n')}</pre>}
-    {p.summary.length > 90 ? <details><summary>인자 요약</summary><pre>{p.summary}</pre></details> : <pre>{p.summary}</pre>}
+    {p.action !== 'shell' && (p.summary.length > 90 ? <details><summary>인자 요약</summary><pre>{p.summary}</pre></details> : <pre>{p.summary}</pre>)}
     {p.spec && <Specification p={p}/>}
     <fieldset disabled={busy}><div className="permit-actions">
       <button className="btn" onClick={() => reply('allow_once')}>{p.tool === 'task_add' ? '등록' : '이번만 허용'}</button>

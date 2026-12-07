@@ -66,7 +66,7 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
       <span className="who"><i className={'dot ' + tone} /><b>{decision ?
         (decision.actor === 'orchestrator' ? '조율자' : decision.actor === 'harness' ? '하네스' : decision.actor) : '전해진 말'}</b>{kind}</span>
       <div className="txt source-text">{decision ? <>{decision.choice}
-        <span className="r">이유: {decision.reason}</span></> : <>{message?.body} {message?.conversation_id && <a href={conversationPath(message.conversation_id)}>{message.conversation_title || message.conversation_id}</a>}</>}</div></div>
+        <span className="r">{decision.reason}</span></> : <>{message?.body} {message?.conversation_id && <a href={conversationPath(message.conversation_id)}>{message.conversation_title || message.conversation_id}</a>}</>}</div></div>
   })}
   {!!pending.length && <div className="queue"><div className="qh"><i className="dot ring neu" />아직 전해지지 않음 · {isRunning(detail.summary) ? '조율자 다음 요청 때 들어감' : '다음 실행의 첫 요청 때 들어감'}</div>
     {pending.map(m => <div className="qi source-text" key={m.id}>{m.body} <Withdraw task={detail.summary.id} id={m.id} refresh={refresh}/></div>)}</div>}</>
@@ -144,7 +144,7 @@ export function Panel({ detail, route, version, navigate, close, connectionError
         <Progress detail={detail} path={path} navigate={navigate} returnPiece={previousPiece.current}/></>}
       {selected === 'log' && <Commands task={task.id} sessions={sessions.filter(s => s.role === 'implementer')} version={version} round={task.round}/>}
       {selected === 'context' && <><SessionPicker sessions={sessions} selected={current} choose={chooseSession}/>
-        {current ? <><Usage s={current}/><Context key={current.id} task={task.id} s={current} version={version}/></> : <div className="dim">세션 없음</div>}</>}
+        {current && <><Usage s={current}/><Context key={current.id} task={task.id} s={current} version={version}/></>}</>}
       {selected === 'changes' && <Changes task={task.id} piece="" version={JSON.stringify([task.status,
         detail.rounds.map(r => r.candidate_snapshot), detail.pieces.map(p => p.end_snapshot)])}/>}
 

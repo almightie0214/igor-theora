@@ -151,3 +151,21 @@ func TestConversationActivity(t *testing.T) {
 		t.Fatal(seen, err)
 	}
 }
+
+func TestConversationsAttentionFirst(t *testing.T) {
+	db, c := fixtureConversation(t)
+	home := filepath.Dir(filepath.Dir(c.Dir))
+	newer, err := db.CreateConversation(home, "", filepath.Join(home, "conversations"), "default", store.HumanWord{Body: "둘째"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range [][2]string{{c.ID, "permission"}, {newer.ID, "idle"}} {
+		if err := db.ConversationEvent(e[0], e[1], "status", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := db.Conversations("")
+	if err != nil || len(rows) != 2 || rows[0].ID != c.ID {
+		t.Fatal(rows, err)
+	}
+}

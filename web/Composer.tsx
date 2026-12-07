@@ -85,7 +85,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
       {(!working || text.trim() || images.length > 0) && <IconButton name="send" className="send" label="보내기" onClick={send}/>}
     </div></div>{mode === 'auto' && <div className="dim">규칙에 없는 동작을 묻지 않고 실행합니다</div>}</>
   const projectLine = <><button className="ctx" aria-expanded={!cli && choosing} disabled={!!cli} onClick={() => {setPath(repo); setChoosing(!choosing)}}>
-    <b>{repo.split(/[\\/]/).pop() || '프로젝트 고르기'}</b><span>/</span><span>로컬</span>{branch?.data?.branch && <><span>·</span><span>⎇ {branch.data.branch}</span></>}<span className="p">{repo}</span></button>
+    <b>{repo.split(/[\\/]/).pop() || '프로젝트 고르기'}</b>{branch?.data?.branch && <><span>·</span><span>⎇ {branch.data.branch}</span></>}<span className="p">{repo}</span></button>
     {choosing && <div className="project-list card">{projects.map(p => <button key={p.repo} onClick={() => select(p.repo)}>{p.name} <small>{p.repo}</small></button>)}
       <label>경로 직접 입력 <input value={path} onChange={e => setPath(e.target.value)} onKeyDown={e => {if (e.key === 'Enter') select(path)}}/></label>
       <button className="btn" onClick={() => select(path)}>선택</button></div>}</>

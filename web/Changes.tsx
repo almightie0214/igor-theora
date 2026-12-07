@@ -48,7 +48,7 @@ function Files({ diff, path }: { diff: Comparison; path: string }) {
   const [error, setError] = useState('')
   const plus = diff.files.reduce((n, f) => n + (f.added ?? 0), 0)
   const minus = diff.files.reduce((n, f) => n + (f.deleted ?? 0), 0)
-  return <><div className="dim diff-summary">base <span className="mono" title={diff.base}>{diff.base.slice(0, 7)}</span> → <span
+  return <><div className="dim diff-summary"><span className="mono" title={diff.base}>{diff.base.slice(0, 7)}</span> → <span
     className="mono" title={diff.end}>{diff.end.slice(0, 7)}</span> · 파일 {diff.files.length} · <span className="plus">+{plus}</span> <span className="minus">−{minus}</span></div>
     {diff.files.map(f => {
       const open = file === f.path
@@ -61,7 +61,7 @@ function Files({ diff, path }: { diff: Comparison; path: string }) {
         {open && <>{error && <div className="dim" role="alert">{error}</div>}
           <Patch path={path + (path.includes('?') ? '&' : '?') + new URLSearchParams({file})} file={file}/></>}</Fragment>
     })}
-    {!!diff.files.length && <div className="dim diff-note">원문은 누를 때 파일 단위로 읽는다.</div>}</>
+    </>
 }
 
 export function Changes({ task, piece, version }: { task: string; piece: string; version: string }) {
@@ -69,6 +69,5 @@ export function Changes({ task, piece, version }: { task: string; piece: string;
   const read = useRead<Comparison>(path, version)
   const diff = read?.data
   return <>{!read && <div role="status" className="dim">읽는 중…</div>}{read?.error && <div role="alert" className="interp">{read.error}</div>}
-    {diff && (diff.base && diff.end ? <Files key={diff.base + ':' + diff.end} diff={diff} path={path}/> :
-      <div className="dim">아직 비교할 스냅샷 없음</div>)}</>
+    {diff?.base && diff.end && <Files key={diff.base + ':' + diff.end} diff={diff} path={path}/>}</>
 }

@@ -11,12 +11,12 @@ type Row = Totals & {kind: 'task' | 'conversation'; id: string; title: string; r
 type Report = {rows: Row[]; total: Totals}
 const compact = new Intl.NumberFormat('en', {notation:'compact', maximumFractionDigits:1})
 const number = (n: number) => compact.format(n).toLowerCase()
-const cache = (t: Totals) => t.cached_input === null ? '모름' : (t.input ? Math.round(100*t.cached_input/t.input) : 0)+'%'
+const cache = (t: Totals) => t.cached_input === null ? '' : (t.input ? Math.round(100*t.cached_input/t.input) : 0)+'%'
 const date = new Intl.DateTimeFormat('ko-KR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 const message = (e: unknown) => e instanceof Error ? e.message : String(e)
 
 function resetTime(at: string | null, now: number) {
-  if (!at) return '재설정 시각 모름'
+  if (!at) return ''
   const minutes = Math.ceil((Date.parse(at)-now)/60000)
   if (minutes <= 0) return '재설정 시각 지남'
   if (minutes < 60) return minutes+'분 후 재설정'
@@ -67,22 +67,22 @@ function Accounts({accounts, refresh, now}: {accounts?: Account[]; refresh: () =
     </div></div>
     {error && <p className="banner err" role="alert">{error}</p>}
     {!accounts && <p role="status">계정을 읽는 중…</p>}
-    {accounts?.length === 0 && <p className="settings-note">등록된 계정이 없습니다.</p>}
+    {accounts?.length === 0 && <p className="settings-note"><code>theora login &lt;provider&gt;</code>로 로그인하세요.</p>}
     {accounts?.map(a => {
       const command = 'theora login '+a.provider
       const status = a.state?.rejected_status
       return <div className="account-row" key={a.account || a.provider}>
         <div className="account-identity"><strong>{a.account || a.provider}</strong>
-          {a.logged_in && <small>{[a.provider,a.email].filter(Boolean).join(' · ')}</small>}</div>
+          {a.logged_in && <small>{[a.provider === a.account ? '' : a.provider,a.email].filter(Boolean).join(' · ')}</small>}</div>
         <div className="account-info">
           {!a.logged_in ? <span className="account-state"><i className="dot warn"/>로그인 없음 · <code>{command}</code></span> : <>
-            <div className="account-billing"><span>요금제 <b>{a.plan || '모름'}</b></span><span>잔액 <b>{a.credits || '모름'}</b></span>
+            <div className="account-billing">{a.plan && <b>{a.plan}</b>}{a.credits && <span>잔액 <b>{a.credits}</b></span>}
               {(a.credit_state === 'usable' || a.credit_state === 'none') && <span>{a.credit_state === 'usable' ? '추가 사용 가능' : '추가 사용 불가'}</span>}</div>
             {!!status && <span className="account-state"><i className="dot err"/>거부됨 {status} · 다시 로그인 필요 · <code>{command}</code></span>}
             {a.windows?.map(w => <div className="quota-window" key={w.label}><span>{w.label}</span>
               <span className="quota-track" aria-hidden="true">{w.remaining_percent !== null && <i className={w.severity || ''}
                 style={{width:Math.max(0,Math.min(100,w.remaining_percent))+'%'}}/>}</span>
-              <b>{w.remaining_percent === null ? '모름' : Math.round(w.remaining_percent)+'% 남음'}</b>
+              <b>{w.remaining_percent !== null && Math.round(w.remaining_percent)+'% 남음'}</b>
               <time dateTime={w.resets_at || undefined} title={w.resets_at || undefined}>{resetTime(w.resets_at,now)}</time>
             </div>)}
             {failures[a.account] && <p className="banner err" role="alert">{failures[a.account]}</p>}
@@ -103,11 +103,11 @@ function Accounts({accounts, refresh, now}: {accounts?: Account[]; refresh: () =
 function UsageRows({report,project,navigate}: {report: Report; project: string; navigate: (path: string) => void}) {
   const [expanded,setExpanded] = useState('')
   return <>
-    <p className="token-total">입력 <b>{number(report.total.input)}</b> · 캐시 적중 <b>{cache(report.total)}</b> · 출력 <b>{number(report.total.output)}</b></p>
-    {!report.rows.length ? <p className="settings-note">이 기간에 기록된 사용량이 없습니다.</p> :
+    <p className="token-total">입력 <b>{number(report.total.input)}</b>{cache(report.total) && <> · 캐시 적중 <b>{cache(report.total)}</b></>} · 출력 <b>{number(report.total.output)}</b></p>
+    {!!report.rows.length &&
       <table className="usage-table" aria-label="Task·대화별 토큰"><thead><tr>
-        <th scope="col">이름</th>{!project && <th scope="col">프로젝트</th>}
-        {['입력','캐시 %','출력','마지막'].map(l => <th scope="col" key={l}>{l}</th>)}
+        <th scope="col" aria-label="이름"/>{!project && <th scope="col" aria-label="프로젝트"/>}
+        {['입력','캐시 %','출력'].map(l => <th scope="col" key={l}>{l}</th>)}<th scope="col" aria-label="마지막"/>
       </tr></thead><tbody>{report.rows.map(r => {
         const key = r.kind+'-'+r.id
         const open = expanded === key

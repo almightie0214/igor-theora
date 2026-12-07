@@ -59,23 +59,23 @@ function Now({ detail }: { detail: Detail }) {
   const stageIndex = stages.findIndex(([key]) => key === stage)
   if (!isRunning(task) && !stopped) return null
   return <div className="card now">
-    {stopped && <div className="nowrow"><span className="lbl">멈춤</span><Pill tone="err">{endReason(task.end_reason) || task.display_status}</Pill>
+    {stopped && <div className="nowrow"><Pill tone="err">{endReason(task.end_reason) || task.display_status}</Pill>
       {task.ended_at && <time className="dim" dateTime={task.ended_at}>{timeOf(task.ended_at)}</time>}</div>}
     <div className={'nowrow ' + (stopped ? '' : 'now-desktop')}><span className="lbl">개입 단계</span>
       <div className={'steps' + (!stage ? ' no-signal' : '')}>{stages.map(([key, name]) =>
         <span key={key} className={stage === key ? 'here' : ''}>
           {stage === key && <i className={'dot ' + (key === 'stop' ? 'err' : 'warn')} />}{name}</span>)}</div>
-      {!stage && <span className="dim">신호 없음</span>}</div>
-    {stopped && stopReason && <div className="nowrow"><span className="lbl">이유</span><span className="source-text">{stopReason}</span></div>}
+</div>
+    {stopped && stopReason && <div className="nowrow"><span className="source-text">{stopReason}</span></div>}
     {!stopped && <>
-      {signalText && <div className="nowrow now-desktop"><span className="lbl">신호</span>
+      {signalText && <div className="nowrow now-desktop">
         <Pill tone="warn">무진전 · {signalText}</Pill>
         {latest && latest.number > 1 && <span className="dim">회차 {latest.number - 1}→{latest.number}</span>}</div>}
       {coordinator && <div className="nowrow now-desktop"><span className="lbl">조율자</span>
         <span>세션 {coordinator.id}{coordinator.last_tool && <> · <span className="mono">{coordinator.last_tool.name}</span></>}</span>
         <Meter ratio={coordinator.context_usage} label="맥락 " />
         {lastDecision && <span className="dim"><DecisionAge since={lastDecision.recorded_at} /></span>}</div>}
-      <div className="now-phone"><div><span><i className={'dot ' + (stage ? 'warn' : 'ring neu')} /> {stageIndex >= 0 ? '개입 ' + (stageIndex + 1) + '/4 ' + stages[stageIndex][1] : '신호 없음'}</span>
+      <div className="now-phone"><div><span>{stageIndex >= 0 && <><i className="dot warn" /> 개입 {stageIndex + 1}/4 {stages[stageIndex][1]}</>}</span>
         <span className="dim">회차 {task.round}</span></div>
         <div className="dim compact-facts" title={phoneLine}>{phoneLine}</div></div>
     </>}
@@ -227,7 +227,6 @@ export function Progress({ detail, navigate, returnPiece, path }: { detail: Deta
     else byRound.set(piece.round, [piece])
   }
   return <><Now detail={detail} />
-    {!rounds.length && !isRunning(task) && !isStopped(task) && <div className="dim">아직 시작하지 않음</div>}
     {rounds.toReversed().map(round => <RoundCard path={path} key={round.number + ':' + (round.ended_at ?? task.display_status)} detail={detail} round={round} navigate={navigate} returnPiece={returnPiece} live={isRunning(task)}
       stopReason={round.number === task.round && isStopped(task) ? stopReason : ''} pieces={byRound.get(round.number) ?? []} />)}
     {acceptance && <div className="land"><i className="dot ring neu" />인수 테스트 고정{pinnedPiece && ' · ' + pinnedPiece.id}

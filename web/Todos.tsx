@@ -50,7 +50,7 @@ export function Todos({id,items,refresh,jump}: {id:string; items:Todo[]; refresh
     void save(next)
     requestAnimationFrame(() => document.getElementById('todo-'+to)?.focus())
   }
-  return <div className="pbody">{!draft.length && <div className="dim">할 일이 없습니다</div>}
+  return <div className="pbody">
     <ol className="todo-list">{draft.map((t,i) => <li key={i} id={'todo-'+i} tabIndex={0} draggable onDragStart={() => setDrag(i)}
       onDragOver={e => e.preventDefault()} onDrop={e => {e.preventDefault(); if (drag !== undefined) move(drag,i); setDrag(undefined)}} onDragEnd={() => setDrag(undefined)}
       onKeyDown={e => {if (e.altKey && ['ArrowUp','ArrowDown'].includes(e.key)) {e.preventDefault(); move(i,i+(e.key==='ArrowUp' ? -1 : 1))}}}>

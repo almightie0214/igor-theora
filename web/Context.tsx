@@ -74,9 +74,9 @@ export function Context({ task, s, version }: { task: string; s: Session; versio
 }
 
 export function SessionPicker({ sessions, selected, choose }: { sessions: Session[]; selected?: Session; choose: (id: number) => void }) {
-  return <div className="filters"><span className="dim session-label">세션</span>
+  return <div className="filters">
     {sessions.toSorted((a, b) => Number(b.role === 'orchestrator') - Number(a.role === 'orchestrator')).map(s => <button className={'fchip' + (selected?.id === s.id ? ' cur' : '')} aria-pressed={selected?.id === s.id}
       key={s.id} onClick={() => choose(s.id)}>{s.role === 'orchestrator' ? '조율자 ' + s.id : s.piece}
       {s.piece && sessions.some(other => other.id !== s.id && other.piece === s.piece) && ' · 세션 ' + s.id}</button>)}
-    <span className="dim filter-note">읽기 전용</span></div>
+</div>
 }

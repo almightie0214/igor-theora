@@ -1,10 +1,12 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -94,7 +96,17 @@ func (s *Store) Conversations(project string) ([]Conversation, error) {
 	if project != "" {
 		project = fileio.NormalizedPath(project)
 	}
-	return readConversations(s.db, " WHERE (?1='' OR repo=?1) ORDER BY active_at DESC,id", project)
+	rows, err := readConversations(s.db, " WHERE (?1='' OR repo=?1) ORDER BY active_at DESC,id", project)
+	// Conversations that need a look or are still answering come first; the rest stay newest first.
+	slices.SortStableFunc(rows, func(a, b Conversation) int { return cmp.Compare(quiet(a), quiet(b)) })
+	return rows, err
+}
+
+func quiet(c Conversation) int {
+	if c.Status == "permission" || c.Status == "error" || c.Status == "working" {
+		return 0
+	}
+	return 1
 }
 func (s *Store) Conversation(id string) (Conversation, error) {
 	rows, err := readConversations(s.db, " WHERE id=?", id)

@@ -19,6 +19,7 @@ export interface Task {
 
 export interface Decision {
   origin_conversation?: string
+  task_title?: string
   id: number
   task: string
   round: number | null
