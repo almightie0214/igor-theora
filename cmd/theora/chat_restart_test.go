@@ -62,11 +62,7 @@ func chatConsole(t *testing.T, db *consoleTest, exe, model string) (c *consoleTe
 	}
 	t.Cleanup(stop)
 	r := bufio.NewReader(stderr)
-	line, err := r.ReadString('\n')
-	login, ok := strings.CutPrefix(strings.TrimSpace(line), "console: ")
-	if err != nil || !ok {
-		t.Fatal(line, err)
-	}
+	login := consoleLine(t, r, kill)
 	go func() { io.Copy(&rest, r); close(copied) }()
 	base, _, _ := strings.Cut(login, "/login?token=")
 	return &consoleTest{t, db.db, base, db.home, db.profile}, stop, kill

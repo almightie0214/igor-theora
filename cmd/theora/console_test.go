@@ -96,14 +96,7 @@ func startHomeConsole(t *testing.T, home, profile string, env ...string) *consol
 			t.Error(err)
 		}
 	})
-	line, err := bufio.NewReader(stderr).ReadString('\n')
-	if err != nil {
-		t.Fatal(line, err)
-	}
-	login, ok := strings.CutPrefix(strings.TrimSpace(line), "console: ")
-	if !ok {
-		t.Fatal(line)
-	}
+	login := consoleLine(t, bufio.NewReader(stderr), func() { cmd.Process.Kill() })
 	db, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)

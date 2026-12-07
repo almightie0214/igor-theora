@@ -188,19 +188,17 @@ func cliConsole(t *testing.T, home, profile, model string, worker bool) *console
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	// The pipe ends when the console does, so a console that ends early fails the read.
+	ended := make(chan error, 1)
+	go func() { err := cmd.Wait(); w.Close(); ended <- err }()
 	t.Cleanup(func() {
 		stdin.Close()
-		if err := cmd.Wait(); err != nil {
+		if err := <-ended; err != nil {
 			t.Error("console:", err)
 		}
-		w.Close()
 	})
 	stderr := bufio.NewReader(r)
-	line, err := stderr.ReadString('\n')
-	login, ok := strings.CutPrefix(strings.TrimSpace(line), "console: ")
-	if err != nil || !ok {
-		t.Fatal(line, err)
-	}
+	login := consoleLine(t, stderr, func() { cmd.Process.Kill() })
 	go io.Copy(io.Discard, stderr) // later output must not fill the pipe
 	base, _, _ := strings.Cut(login, "/login?token=")
 	db, err := store.Open(home)
@@ -209,6 +207,19 @@ func cliConsole(t *testing.T, home, profile, model string, worker bool) *console
 	}
 	t.Cleanup(func() { db.Close() })
 	return &consoleTest{t, db, base, home, profile}
+}
+
+// consoleLine reads the line with a starting console's address, which must come first.
+// Otherwise stop ends the console and the test fails with what it printed.
+func consoleLine(t *testing.T, r *bufio.Reader, stop func()) string {
+	t.Helper()
+	line, err := r.ReadString('\n')
+	login, ok := strings.CutPrefix(strings.TrimSpace(line), "console: ")
+	if err != nil || !ok {
+		stop()
+		t.Fatal("console did not start:", line, err)
+	}
+	return login
 }
 
 var cliRegistered = regexp.MustCompile(`T-(\d+) 등록`)
