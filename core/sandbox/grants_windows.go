@@ -70,13 +70,18 @@ func ForgetStale(ctx context.Context, dirs ...string) error {
 	for _, base := range bases {
 		set[base] = true
 	}
-	return forgetWhere(ctx, func(path string) bool {
+	err = forgetWhere(ctx, func(path string) bool {
 		if set[path] {
 			return true
 		}
 		_, err := os.Lstat(path)
 		return errors.Is(err, fs.ErrNotExist)
 	})
+	// Without srt installed no grant can exist.
+	if errors.Is(err, exec.ErrNotFound) {
+		return nil
+	}
+	return err
 }
 
 func roots(dirs []string) ([]string, error) {
