@@ -34,12 +34,8 @@ func CodexOptions(auth *Auth) Options {
 		Encode:           func(req Request) ([]byte, error) { return responsesBody(req, "chatgpt") },
 		Decode:           decodeResponses,
 		Headers: func(run string) map[string]string {
-			account := ""
-			if auth != nil {
-				account = auth.credentials().account
-			}
 			return map[string]string{
-				"ChatGPT-Account-ID": account, "OpenAI-Beta": "responses=experimental",
+				"ChatGPT-Account-ID": auth.credentials().account, "OpenAI-Beta": "responses=experimental",
 				"Originator": "codex_cli_rs", "User-Agent": "codex_cli_rs", "session_id": run,
 			}
 		},

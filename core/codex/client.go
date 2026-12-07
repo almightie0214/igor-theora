@@ -38,9 +38,6 @@ func NewClient(auth *Auth, opts Options, httpClient *http.Client) *Client {
 }
 
 func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
-	if c.auth == nil {
-		return Response{}, ErrNotLoggedIn
-	}
 	body, err := c.opts.Encode(req)
 	if err != nil {
 		return Response{}, fmt.Errorf("encode model request: %w", err)

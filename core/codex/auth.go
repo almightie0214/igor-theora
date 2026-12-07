@@ -53,9 +53,6 @@ type Auth struct {
 
 // IsAPIKey reports static credentials: an API key or a service account, without login/refresh.
 func (a *Auth) IsAPIKey() bool {
-	if a == nil {
-		return false
-	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.values().key()

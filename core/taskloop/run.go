@@ -107,9 +107,6 @@ func jsonFile(path string, v any) error {
 }
 
 func Run(ctx context.Context, id string, opts Options) (result Result, err error) {
-	if opts.Store == nil || !filepath.IsAbs(opts.Home) {
-		return result, errors.New("store and absolute Theora home are required")
-	}
 	release, err := opts.Store.LockTask(id)
 	if err != nil {
 		return result, err
@@ -304,10 +301,7 @@ func newRunDir(task Task, home string) (string, string, error) {
 }
 
 func (opts *Options) configure() error {
-	if opts.Orchestrator != nil || opts.Implementer != nil || opts.Reviewer != nil {
-		if opts.Orchestrator == nil || opts.Implementer == nil || opts.Reviewer == nil {
-			return errors.New("all role providers are required")
-		}
+	if opts.Orchestrator != nil {
 		return nil
 	}
 	var err error
