@@ -28,9 +28,6 @@ var contract string
 type Options struct {
 	Home, Worker      string
 	Store             *store.Store
-	Chat              func(config.Target) session.Provider // binds a conversation's chosen model
-	Reader, Judge     session.Provider
-	ProviderError     error
 	Delta             func(id string, d codex.StreamEvent)
 	TaskStatus        func(context.Context, string) (string, error)
 	RunTask, StopTask func(string) error
@@ -38,17 +35,21 @@ type Options struct {
 
 type Engine struct {
 	Options
-	ctx      context.Context
-	cancel   context.CancelFunc
-	mu       sync.Mutex
-	active   map[string]*live
-	wg       sync.WaitGroup
-	settings sync.Mutex
-	rules    *permission.Rules
-	projects sync.Mutex
-	heads    map[string]string
-	boxMu    sync.Mutex
-	boxes    map[string]int // open conversation sandboxes per repository
+	// Set only by SetProviders, under mu.
+	chatModels              func(config.Target) session.Provider // binds a conversation's chosen model
+	readerModel, judgeModel session.Provider
+	providerErr             error
+	ctx                     context.Context
+	cancel                  context.CancelFunc
+	mu                      sync.Mutex
+	active                  map[string]*live
+	wg                      sync.WaitGroup
+	settings                sync.Mutex
+	rules                   *permission.Rules
+	projects                sync.Mutex
+	heads                   map[string]string
+	boxMu                   sync.Mutex
+	boxes                   map[string]int // open conversation sandboxes per repository
 }
 type live struct {
 	*Engine
@@ -77,30 +78,30 @@ type live struct {
 func (e *Engine) SetProviders(chat func(config.Target) session.Provider, reader, judge session.Provider, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.Chat, e.Reader, e.Judge, e.ProviderError = chat, reader, judge, err
+	e.chatModels, e.readerModel, e.judgeModel, e.providerErr = chat, reader, judge, err
 }
 
 // The design judge is read per check, so a saved setting applies to the next one.
 func (e *Engine) judge() session.Provider {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.Judge
+	return e.judgeModel
 }
 
 func (l *live) beginTurn(s *session.Session) error {
 	e := l.Engine
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.ProviderError != nil {
-		return e.ProviderError
+	if e.providerErr != nil {
+		return e.providerErr
 	}
-	if e.Chat == nil {
+	if e.chatModels == nil {
 		return errors.New("provider: 역할 설정 없음")
 	}
 	if l.model.Model == "" {
 		return errors.New("대화 모델 없음: 입력창 아래에서 모델을 고르세요")
 	}
-	s.Provider, l.reader = chatModel{l}, e.Reader
+	s.Provider, l.reader = chatModel{l}, e.readerModel
 	s.Tools.ExternalMCP = nil
 	if l.reader != nil {
 		s.Tools.ExternalMCP = l.externalMCP
