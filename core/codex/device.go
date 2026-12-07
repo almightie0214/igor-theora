@@ -2,7 +2,6 @@ package codex
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -144,30 +143,16 @@ func deviceAuth(ctx context.Context, path string, token tokenResponse) (*Auth, e
 	if token.AccessToken == "" || token.RefreshToken == "" || token.ExpiresIn <= 0 || token.ExpiresIn > int64((1<<63-1)/time.Second) {
 		return nil, errors.New("incomplete device token response")
 	}
-	subject, err := deviceSubject(token.IDToken)
-	if err != nil {
-		return nil, err
+	var claims struct {
+		Sub   string `json:"sub"`
+		Email string `json:"email"`
 	}
-	email, _ := EmailFromJWT(token.IDToken)
-	auth := &Auth{Provider: "xai", AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: subject, Email: email,
+	if token.IDToken != "" {
+		if err := jwtClaims(token.IDToken, &claims); err != nil {
+			return nil, err
+		}
+	}
+	auth := &Auth{Provider: "xai", AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: claims.Sub, Email: claims.Email,
 		ExpiresAt: time.Now().Add(time.Duration(token.ExpiresIn) * time.Second), path: path}
 	return persistLogin(ctx, auth)
-}
-
-func deviceSubject(token string) (string, error) {
-	if token == "" {
-		return "", nil
-	}
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return "", errors.New("invalid device ID token")
-	}
-	data, err := base64.RawURLEncoding.DecodeString(parts[1])
-	var claims struct {
-		Sub string `json:"sub"`
-	}
-	if err != nil || json.Unmarshal(data, &claims) != nil {
-		return "", errors.New("invalid device ID claims")
-	}
-	return claims.Sub, nil
 }

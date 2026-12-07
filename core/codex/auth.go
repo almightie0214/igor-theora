@@ -71,7 +71,7 @@ func LoadAuth(path string) (*Auth, error) {
 		return nil, ErrAuthFileInvalid
 	}
 	if auth.Email == "" && (auth.Provider == "codex" || auth.Provider == "xai") {
-		auth.Email, _ = EmailFromJWT(auth.IDToken)
+		auth.Email = emailFromJWT(auth.IDToken)
 	}
 	if err := auth.validate(); err != nil {
 		return nil, err
@@ -108,47 +108,26 @@ func (a *Auth) validateTokens(provider Provider) error {
 	return nil
 }
 
-// Does not verify the JWT signature.
-func EmailFromJWT(token string) (string, error) {
+// jwtClaims decodes the payload without verifying the signature.
+func jwtClaims(token string, v any) error {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return "", errors.New("decode email JWT: expected three parts")
+		return errors.New("decode JWT: expected three parts")
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return "", errors.New("decode email JWT: invalid payload encoding")
+	if err != nil || json.Unmarshal(payload, v) != nil {
+		return errors.New("decode JWT: invalid claims")
 	}
+	return nil
+}
+
+// emailFromJWT is display only, so a token that does not decode gives no email.
+func emailFromJWT(token string) string {
 	var claims struct {
 		Email string `json:"email"`
 	}
-	if json.Unmarshal(payload, &claims) != nil {
-		return "", errors.New("decode email JWT: invalid claims")
-	}
-	return claims.Email, nil
-}
-
-// Does not verify the JWT signature.
-func AccountIDFromJWT(token string) (string, error) {
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return "", errors.New("decode account JWT: expected three parts")
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return "", errors.New("decode account JWT: invalid payload encoding")
-	}
-	var claims struct {
-		Auth struct {
-			AccountID string `json:"chatgpt_account_id"`
-		} `json:"https://api.openai.com/auth"`
-	}
-	if json.Unmarshal(payload, &claims) != nil {
-		return "", errors.New("decode account JWT: invalid claims")
-	}
-	if claims.Auth.AccountID == "" {
-		return "", ErrAccountIDMissing
-	}
-	return claims.Auth.AccountID, nil
+	_ = jwtClaims(token, &claims)
+	return claims.Email
 }
 
 type authValues struct {
