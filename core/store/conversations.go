@@ -91,9 +91,9 @@ const conversationColumns = `SELECT c.id,repo,coalesce(task_id,''),title,created
  (SELECT coalesce(sum(input+output),0) FROM usage WHERE conversation_id=c.id) FROM conversations c`
 
 func readConversations(db queryer, query, key string) ([]Conversation, error) {
-	return readRows(db, key, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
+	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
 		return r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Dir, &c.Status, &c.Error, &c.Unread, &c.Tokens)
-	})
+	}, key)
 }
 func (s *Store) Conversations(project string) ([]Conversation, error) {
 	if project != "" {
@@ -166,7 +166,7 @@ const pendingWords = wordColumns + "WHERE conversation_id=? AND (delivery='now' 
 // PendingWords lists words the assistant has not received, in the order they were sent.
 // Words held for the end of the turn are included only when all is set.
 func (s *Store) PendingWords(id string, all bool) ([]HumanWord, error) {
-	return readRows(s.db, id, pendingWords, readWord, all)
+	return readRows(s.db, pendingWords, readWord, id, all)
 }
 
 // TakeWords marks pending words delivered and places them in the conversation at this
@@ -178,7 +178,7 @@ func (s *Store) TakeWords(id string, all bool) ([]HumanWord, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	words, err := readRows(tx, id, pendingWords, readWord, all)
+	words, err := readRows(tx, pendingWords, readWord, id, all)
 	if err != nil || len(words) == 0 {
 		return nil, err
 	}
@@ -202,8 +202,8 @@ func (s *Store) ReturnWords(id string, delivered []int) error {
 		delivered = []int{}
 	}
 	return s.write(func(tx *sql.Tx) error {
-		returned, err := readRows(tx, id, "UPDATE human_words SET delivery='now' WHERE conversation_id=? AND delivery='delivered' AND seq NOT IN (SELECT value FROM json_each(?)) RETURNING seq",
-			func(r *sql.Rows, n *int) error { return r.Scan(n) }, jsonText{delivered})
+		returned, err := readRows(tx, "UPDATE human_words SET delivery='now' WHERE conversation_id=? AND delivery='delivered' AND seq NOT IN (SELECT value FROM json_each(?)) RETURNING seq",
+			func(r *sql.Rows, n *int) error { return r.Scan(n) }, id, jsonText{delivered})
 		if err != nil || len(returned) == 0 {
 			return err
 		}
@@ -227,7 +227,7 @@ func (s *Store) SetWordDelivery(id string, seq int, delivery string) error {
 	return errors.New("이미 전달했거나 거둔 말")
 }
 func (s *Store) HumanWord(id string, seq int) (HumanWord, error) {
-	rows, err := readRows(s.db, id, wordColumns+"WHERE conversation_id=? AND seq=?", readWord, seq)
+	rows, err := readRows(s.db, wordColumns+"WHERE conversation_id=? AND seq=?", readWord, id, seq)
 	if err == nil && len(rows) == 0 {
 		err = sql.ErrNoRows
 	}

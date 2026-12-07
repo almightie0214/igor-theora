@@ -28,22 +28,9 @@ func (s *Store) ConversationEvents(id string, before int64, limit int) ([]Event,
 }
 
 func (s *Store) events(where string, args ...any) ([]Event, error) {
-	rows, err := s.db.Query("SELECT id,coalesce(task_id,''),coalesce(conversation_id,''),round,piece_id,role,kind,summary,recorded_at,cast(data as blob) FROM events WHERE "+where, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	events := []Event{}
-	for rows.Next() {
-		var e Event
-		var data []byte
-		if err := rows.Scan(&e.ID, &e.Task, &e.Conversation, &e.Round, &e.Piece, &e.Role, &e.Kind, &e.Summary, &e.RecordedAt, &data); err != nil {
-			return nil, err
-		}
-		e.Data = data
-		events = append(events, e)
-	}
-	return events, rows.Err()
+	return readRows(s.db, "SELECT id,coalesce(task_id,''),coalesce(conversation_id,''),round,piece_id,role,kind,summary,recorded_at,cast(data as blob) FROM events WHERE "+where, func(r *sql.Rows, e *Event) error {
+		return r.Scan(&e.ID, &e.Task, &e.Conversation, &e.Round, &e.Piece, &e.Role, &e.Kind, &e.Summary, &e.RecordedAt, (*[]byte)(&e.Data))
+	}, args...)
 }
 func (s *Store) LastEventID() (int64, error) {
 	var id int64

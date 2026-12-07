@@ -56,14 +56,14 @@ func (s *Store) UsageReport(project string, since time.Time) (UsageReport, error
 	}
 	report := UsageReport{Total: UsageTotals{CachedInput: new(int64)}}
 	total := &report.Total
-	rows, err := readRows(s.db, project, usageReportQuery, func(r *sql.Rows, u *UsageRow) error {
+	rows, err := readRows(s.db, usageReportQuery, func(r *sql.Rows, u *UsageRow) error {
 		var details string
 		err := r.Scan(&u.Kind, &u.ID, &u.Title, &u.Repo, &u.Input, &u.CachedInput, &u.Output, &u.LastAt, &details, &total.Input, &total.CachedInput, &total.Output)
 		u.Details = json.RawMessage(details)
 		u.Title, _, _ = strings.Cut(u.Title, "\n")
 		u.Title = strings.TrimSuffix(u.Title, "\r")
 		return err
-	}, start)
+	}, project, start)
 	report.Rows = rows
 	return report, err
 }

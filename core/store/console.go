@@ -10,20 +10,7 @@ import (
 )
 
 func jsonRows(db queryer, query string, args ...any) ([]json.RawMessage, error) {
-	rows, err := db.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	result := []json.RawMessage{}
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		result = append(result, raw)
-	}
-	return result, rows.Err()
+	return readRows(db, query, func(r *sql.Rows, v *json.RawMessage) error { return r.Scan((*[]byte)(v)) }, args...)
 }
 
 type Project struct {
@@ -32,21 +19,11 @@ type Project struct {
 }
 
 func (s *Store) Projects() ([]Project, error) {
-	rows, err := s.db.Query("SELECT repo FROM tasks UNION SELECT repo FROM conversations ORDER BY repo")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	result := []Project{}
-	for rows.Next() {
-		var p Project
-		if err := rows.Scan(&p.Repo); err != nil {
-			return nil, err
-		}
+	return readRows(s.db, "SELECT repo FROM tasks UNION SELECT repo FROM conversations ORDER BY repo", func(r *sql.Rows, p *Project) error {
+		err := r.Scan(&p.Repo)
 		p.Name = filepath.Base(p.Repo)
-		result = append(result, p)
-	}
-	return result, rows.Err()
+		return err
+	})
 }
 
 const decisionJSON = `json_object('id',d.rowid,'kind',d.kind,'task',d.task_id,'round',d.round,'actor',d.actor,'situation',d.situation,

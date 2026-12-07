@@ -73,9 +73,9 @@ type Message struct {
 }
 
 func pendingMessages(db queryer, task string) ([]Message, error) {
-	return readRows(db, task, "SELECT rowid,body FROM messages WHERE task_id=? AND delivered_at IS NULL ORDER BY rowid", func(row *sql.Rows, m *Message) error {
+	return readRows(db, "SELECT rowid,body FROM messages WHERE task_id=? AND delivered_at IS NULL ORDER BY rowid", func(row *sql.Rows, m *Message) error {
 		return row.Scan(&m.ID, &m.Body)
-	})
+	}, task)
 }
 
 // BeginDelivery reserves the pending messages while their request is written to

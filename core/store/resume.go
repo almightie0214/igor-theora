@@ -115,23 +115,23 @@ func (s *Store) History(task string) (History, error) {
 		return h, err
 	}
 	h.Facts, h.Hashes = facts, hashes
-	h.Decisions, err = readRows(s.db, task, `SELECT kind,coalesce(round,0),recorded_at,actor,situation,choice,reason FROM decisions WHERE task_id=? ORDER BY rowid`, func(row *sql.Rows, d *Decision) error {
+	h.Decisions, err = readRows(s.db, `SELECT kind,coalesce(round,0),recorded_at,actor,situation,choice,reason FROM decisions WHERE task_id=? ORDER BY rowid`, func(row *sql.Rows, d *Decision) error {
 		return row.Scan(&d.Kind, &d.Round, &d.RecordedAt, &d.Actor, &d.Situation, &d.Choice, &d.Reason)
-	})
+	}, task)
 	if err != nil {
 		return h, err
 	}
-	h.Orchestrators, err = readRows(s.db, task, `SELECT checkpoint_path,`+sessionRequested+` FROM sessions s WHERE task_id=? AND role='orchestrator' ORDER BY id`, func(row *sql.Rows, c *Checkpoint) error {
+	h.Orchestrators, err = readRows(s.db, `SELECT checkpoint_path,`+sessionRequested+` FROM sessions s WHERE task_id=? AND role='orchestrator' ORDER BY id`, func(row *sql.Rows, c *Checkpoint) error {
 		return row.Scan(&c.Path, &c.Requested)
-	})
+	}, task)
 	if err != nil {
 		return h, err
 	}
-	h.Pieces, err = readRows(s.db, task, `SELECT id,round,description,acceptance,status,start_snapshot,report,commands,
+	h.Pieces, err = readRows(s.db, `SELECT id,round,description,acceptance,status,start_snapshot,report,commands,
 		(SELECT coalesce(sum(input+output),0) FROM usage u WHERE u.task_id=p.task_id AND u.piece_id=p.id AND u.role='implementer')
 		FROM pieces p WHERE task_id=? ORDER BY rowid`, func(row *sql.Rows, p *SavedPiece) error {
 		return row.Scan(&p.ID, &p.Round, &p.Description, &p.Acceptance, &p.Status, &p.Start, &p.Report, &p.Commands, &p.Tokens)
-	})
+	}, task)
 	return h, err
 }
 
@@ -139,8 +139,8 @@ type queryer interface {
 	Query(string, ...any) (*sql.Rows, error)
 }
 
-func readRows[T any](db queryer, task, query string, scan func(*sql.Rows, *T) error, extra ...any) ([]T, error) {
-	rows, err := db.Query(query, append([]any{task}, extra...)...)
+func readRows[T any](db queryer, query string, scan func(*sql.Rows, *T) error, args ...any) ([]T, error) {
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

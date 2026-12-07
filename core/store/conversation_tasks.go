@@ -25,7 +25,7 @@ const unregistered = "WHERE conversation_id=?1 AND delivery='delivered' AND seq>
 
 // UnregisteredWords uses the same cursor advanced by AddConversationTask.
 func (s *Store) UnregisteredWords(id string) ([]HumanWord, error) {
-	return readRows(s.db, id, wordColumns+unregistered+" ORDER BY seq", readWord)
+	return readRows(s.db, wordColumns+unregistered+" ORDER BY seq", readWord, id)
 }
 
 // TaskRecord reads the model-facing summaries without materializing command logs or gate output.
@@ -67,7 +67,7 @@ func (s *Store) AddConversationTask(id, repo, base string, spec any, seq []int) 
 		}
 		words := slices.Clone(seq)
 		if seq == nil {
-			rows, err := readRows(tx, id, "SELECT seq FROM human_words "+unregistered+" ORDER BY seq", func(r *sql.Rows, n *int) error { return r.Scan(n) })
+			rows, err := readRows(tx, "SELECT seq FROM human_words "+unregistered+" ORDER BY seq", func(r *sql.Rows, n *int) error { return r.Scan(n) }, id)
 			if err != nil {
 				return err
 			}
@@ -105,7 +105,7 @@ func taskOrigin(tx *sql.Tx, id string) (*TaskOrigin, error) {
 	if conversation == nil {
 		return nil, nil
 	}
-	rows, err := readRows(tx, *conversation, wordColumns+"WHERE conversation_id=? AND seq IN (SELECT value FROM json_each(?)) ORDER BY seq", readWord, string(words))
+	rows, err := readRows(tx, wordColumns+"WHERE conversation_id=? AND seq IN (SELECT value FROM json_each(?)) ORDER BY seq", readWord, *conversation, string(words))
 	return &TaskOrigin{Conversation: *conversation, Words: rows}, err
 }
 func (s *Store) Origin(task string) (*TaskOrigin, error) {
@@ -117,9 +117,9 @@ func (s *Store) Origin(task string) (*TaskOrigin, error) {
 	return taskOrigin(tx, task)
 }
 func (s *Store) ConversationTasks(id string) ([]TaskSummary, error) {
-	return readRows(s.db, id, `SELECT id,status,coalesce(end_reason,''),repo,base,coalesce(spec->>'outcome','') FROM tasks WHERE origin_conversation=?1 OR id=(SELECT task_id FROM conversations WHERE id=?1) ORDER BY rowid`, func(r *sql.Rows, t *TaskSummary) error {
+	return readRows(s.db, `SELECT id,status,coalesce(end_reason,''),repo,base,coalesce(spec->>'outcome','') FROM tasks WHERE origin_conversation=?1 OR id=(SELECT task_id FROM conversations WHERE id=?1) ORDER BY rowid`, func(r *sql.Rows, t *TaskSummary) error {
 		return r.Scan(&t.ID, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Title)
-	})
+	}, id)
 }
 
 type Todo struct {
@@ -129,7 +129,7 @@ type Todo struct {
 }
 
 func readTodos(db queryer, id string) ([]Todo, error) {
-	return readRows(db, id, "SELECT body,status,source_seq FROM todos WHERE conversation_id=? ORDER BY position", func(r *sql.Rows, t *Todo) error { return r.Scan(&t.Body, &t.Status, &t.SourceSeq) })
+	return readRows(db, "SELECT body,status,source_seq FROM todos WHERE conversation_id=? ORDER BY position", func(r *sql.Rows, t *Todo) error { return r.Scan(&t.Body, &t.Status, &t.SourceSeq) }, id)
 }
 func (s *Store) Todos(id string) ([]Todo, error) { return readTodos(s.db, id) }
 func (s *Store) SetTodos(id string, items []Todo, human bool) error {
@@ -176,7 +176,7 @@ func (s *Store) Notices(id string, after int64) ([]Notice, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, err := readRows(tx, id, `SELECT id,data->>'text' FROM events WHERE conversation_id=? AND role='notice' AND kind='turn' AND id>? ORDER BY id`, func(r *sql.Rows, n *Notice) error { return r.Scan(&n.ID, &n.Text) }, after)
+	result, err := readRows(tx, `SELECT id,data->>'text' FROM events WHERE conversation_id=? AND role='notice' AND kind='turn' AND id>? ORDER BY id`, func(r *sql.Rows, n *Notice) error { return r.Scan(&n.ID, &n.Text) }, id, after)
 	if err != nil {
 		return nil, err
 	}
@@ -186,12 +186,12 @@ func (s *Store) Notices(id string, after int64) ([]Notice, error) {
 	return result, nil
 }
 func collectNotices(tx *sql.Tx, id string) (bool, error) {
-	rows, err := readRows(tx, id, `SELECT d.rowid,d.task_id,d.kind,d.choice,d.reason FROM decisions d
+	rows, err := readRows(tx, `SELECT d.rowid,d.task_id,d.kind,d.choice,d.reason FROM decisions d
  JOIN conversations c ON c.id=?1 JOIN tasks t ON t.id=d.task_id
  WHERE (t.origin_conversation=c.id OR t.id=c.task_id) AND d.rowid>c.notified_through AND d.kind IN ('landing','stop') ORDER BY d.rowid`,
 		func(r *sql.Rows, n *taskNotice) error {
 			return r.Scan(&n.cursor, &n.task, &n.kind, &n.choice, &n.reason)
-		})
+		}, id)
 	if err != nil {
 		return false, err
 	}
