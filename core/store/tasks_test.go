@@ -76,7 +76,7 @@ func TestRoundVerdictIsAtomic(t *testing.T) {
 		t.Fatal("round write error lost")
 	}
 	var count int
-	for _, query := range []string{"SELECT count(*) FROM verdicts", "SELECT count(*) FROM rounds WHERE ended_at IS NOT NULL",
+	for _, query := range []string{"SELECT count(*) FROM rounds WHERE ended_at IS NOT NULL",
 		"SELECT count(*) FROM decisions", "SELECT count(*) FROM pair_metrics"} {
 		if err := db.QueryRow(query).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("partial write: %s = %d, %v", query, count, err)

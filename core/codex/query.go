@@ -13,9 +13,6 @@ func (c *Client) prepareAuth(ctx context.Context) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	if c.auth == nil {
-		return false, ErrNotLoggedIn
-	}
 	sent := c.auth.credentials()
 	if sent.key() || time.Now().Add(60*time.Second).Before(sent.expires) {
 		return false, nil

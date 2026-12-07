@@ -1,5 +1,7 @@
 package store
 
+import "database/sql"
+
 type PushSubscription struct {
 	Endpoint, Origin, CreatedAt string
 }
@@ -17,20 +19,9 @@ func (s *Store) UnsubscribePush(endpoint, createdAt string) error {
 }
 
 func (s *Store) PushSubscriptions() ([]PushSubscription, error) {
-	rows, err := s.db.Query("SELECT endpoint,origin,created_at FROM push_subscriptions")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var subs []PushSubscription
-	for rows.Next() {
-		var sub PushSubscription
-		if err := rows.Scan(&sub.Endpoint, &sub.Origin, &sub.CreatedAt); err != nil {
-			return nil, err
-		}
-		subs = append(subs, sub)
-	}
-	return subs, rows.Err()
+	return readRows(s.db, "SELECT endpoint,origin,created_at FROM push_subscriptions", func(r *sql.Rows, sub *PushSubscription) error {
+		return r.Scan(&sub.Endpoint, &sub.Origin, &sub.CreatedAt)
+	})
 }
 
 type PushCursor struct {

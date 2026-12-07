@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 func HomeDir() (string, error) {
@@ -36,50 +38,45 @@ func SecretsDir() (string, error) {
 	return filepath.Join(profile, ".theora", "secrets"), nil
 }
 
+// ProfileSecrets are credential paths under the user profile, slash-separated.
+// Permission rules deny them to tools and the sandbox keeps the worker out.
+var ProfileSecrets = []string{".ssh", ".aws", ".azure", ".gnupg", ".config/gh", ".git-credentials", ".netrc", ".claude.json"}
+
 const DefaultCompact = 80
 
-type settings struct {
-	Minutes *int64 `json:"no_progress_minutes"`
-	Compact *int   `json:"compaction_percent"`
+// Settings holds the theora.json values a session needs.
+type Settings struct {
+	Stall   time.Duration
+	Compact int
 }
 
-func readSettings(home string) (settings, error) {
-	var s settings
-	data, err := os.ReadFile(filepath.Join(home, "config", "theora.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return s, nil
+// ReadSettings reads theora.json once; stall is used when no limit is set.
+func ReadSettings(home string, stall time.Duration) (Settings, error) {
+	var file struct {
+		Minutes *int64 `json:"no_progress_minutes"`
+		Compact *int   `json:"compaction_percent"`
 	}
+	data, err := fileio.ReadFile(filepath.Join(home, "config", "theora.json"))
 	if err == nil {
-		err = json.Unmarshal(data, &s)
+		err = json.Unmarshal(data, &file)
+	} else if errors.Is(err, os.ErrNotExist) {
+		err = nil
 	}
-	return s, err
-}
-
-func CompactionPercent(home string) (int, error) {
-	settings, err := readSettings(home)
 	if err != nil {
-		return 0, err
+		return Settings{}, err
 	}
-	if settings.Compact == nil {
-		return DefaultCompact, nil
+	s := Settings{Stall: stall, Compact: DefaultCompact}
+	if file.Compact != nil {
+		if *file.Compact < 1 || *file.Compact > 100 {
+			return Settings{}, errors.New("compaction_percent must be between 1 and 100")
+		}
+		s.Compact = *file.Compact
 	}
-	if *settings.Compact < 1 || *settings.Compact > 100 {
-		return 0, errors.New("compaction_percent must be between 1 and 100")
+	if n := file.Minutes; n != nil && *n != 0 {
+		if *n < 0 || *n > math.MaxInt64/int64(time.Minute) {
+			return Settings{}, errors.New("no_progress_minutes must be a nonnegative duration in minutes")
+		}
+		s.Stall = time.Duration(*n) * time.Minute
 	}
-	return *settings.Compact, nil
-}
-
-func NoProgressLimit(home string, fallback time.Duration) (time.Duration, error) {
-	settings, err := readSettings(home)
-	if err != nil {
-		return 0, err
-	}
-	if settings.Minutes == nil || *settings.Minutes == 0 {
-		return fallback, nil
-	}
-	n := *settings.Minutes
-	if n < 0 || n > math.MaxInt64/int64(time.Minute) {
-		return 0, errors.New("no_progress_minutes must be a nonnegative duration in minutes")
-	}
-	return time.Duration(n) * time.Minute, nil
+	return s, nil
 }

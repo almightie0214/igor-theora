@@ -95,6 +95,9 @@ export interface Detail {
   provider_error: { session: number; recorded_at: string; summary: string } | null
 }
 
+const compactNumber = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
+export const compact = (n: number) => compactNumber.format(n).toLowerCase()
+
 export const byteSize = (n: number) => n < 1024 ? n + 'B' : +(n / 1024).toFixed(1) + 'KB'
 
 export function duration(milliseconds: number) {
@@ -107,6 +110,14 @@ export function duration(milliseconds: number) {
 
 const shortTime = new Intl.DateTimeFormat('ko-KR', { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })
 export const timeOf = (stamp: string) => shortTime.format(new Date(stamp))
+
+export const stageNames: Record<string, string> = {feedback: '피드백 강화', new_session: '새 세션', split: '분할', stop: '멈춤'}
+
+export function dayLabel(at: string) {
+  const date = new Date(at), today = new Date(), yesterday = new Date()
+  yesterday.setDate(today.getDate() - 1)
+  return date.toDateString() === today.toDateString() ? '오늘' : date.toDateString() === yesterday.toDateString() ? '어제' : date.toLocaleDateString('ko-KR')
+}
 
 export const Clock = createContext(0)
 

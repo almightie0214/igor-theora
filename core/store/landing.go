@@ -29,11 +29,16 @@ func (l Landing) Summary() string {
 }
 
 func (s *Store) Landing(task, repo, base string, round int) (Landing, error) {
-	var l Landing
-	err := s.db.QueryRow("SELECT complete,commit_hash,push_result,worktree_action,coalesce(backup_snapshot,'') FROM landings WHERE task_id=? AND repository=? AND base_branch=? AND round=?", task, repo, base, round).Scan(&l.Complete, &l.Commit, &l.Push, &l.Worktree, &l.Backup)
+	l, err := readLanding(s.db, "task_id=? AND repository=? AND base_branch=? AND round=?", task, repo, base, round)
 	if errors.Is(err, sql.ErrNoRows) {
 		return l, nil
 	}
+	return l, err
+}
+
+func readLanding(db interface{ QueryRow(string, ...any) *sql.Row }, where string, args ...any) (Landing, error) {
+	var l Landing
+	err := db.QueryRow("SELECT complete,commit_hash,push_result,worktree_action,coalesce(backup_snapshot,'') FROM landings WHERE "+where, args...).Scan(&l.Complete, &l.Commit, &l.Push, &l.Worktree, &l.Backup)
 	return l, err
 }
 

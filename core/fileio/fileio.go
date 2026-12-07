@@ -11,7 +11,7 @@ import (
 
 // Rename retries Windows handle conflicts for at most 1.91 seconds of waiting.
 func Rename(oldpath, newpath string) error {
-	return retry(func() error { return os.Rename(oldpath, newpath) }, time.Sleep, transientError)
+	return retry(func() error { return os.Rename(oldpath, newpath) })
 }
 
 // ReadFile reads a replacement target, retrying Windows handle conflicts.
@@ -20,7 +20,7 @@ func ReadFile(path string) ([]byte, error) {
 	err := retry(func() (err error) {
 		data, err = os.ReadFile(path)
 		return err
-	}, time.Sleep, transientError)
+	})
 	return data, err
 }
 
@@ -41,7 +41,7 @@ func writeFile(path string, data []byte, mode os.FileMode, publish func(string, 
 		return err
 	}
 	defer func() {
-		removeErr := retry(func() error { return os.Remove(f.Name()) }, time.Sleep, transientError)
+		removeErr := retry(func() error { return os.Remove(f.Name()) })
 		// Once published, a held handle on the final name must not turn success into failure.
 		if err != nil && removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
 			err = errors.Join(err, removeErr)
@@ -63,14 +63,14 @@ func writeFile(path string, data []byte, mode os.FileMode, publish func(string, 
 	return publish(f.Name(), path)
 }
 
-func retry(operation func() error, wait func(time.Duration), retryable func(error) bool) error {
+func retry(operation func() error) error {
 	delay := 10 * time.Millisecond
 	for attempt := 0; ; attempt++ {
 		err := operation()
-		if err == nil || attempt == 8 || !retryable(err) {
+		if err == nil || attempt == 8 || !transientError(err) {
 			return err
 		}
-		wait(min(delay, 640*time.Millisecond))
+		time.Sleep(min(delay, 640*time.Millisecond))
 		delay *= 2
 	}
 }

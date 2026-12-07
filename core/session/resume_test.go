@@ -49,14 +49,14 @@ func testResumeRequestAndRecall(t *testing.T) {
 	s.Brief, s.AgentsMD = "고정 입력", "처음 규칙"
 	s.Tools.Harness = []session.HarnessTool{harnessTool()}
 	inbox := make(chan session.Message, 1)
-	inbox <- session.Message{From: "coordinator", Text: "다시 찾을 낱말"}
+	inbox <- session.Message{From: "human", Text: "다시 찾을 낱말"}
 	s.Inbox = inbox
 	if res, err := session.Run(ctx, s); !errors.Is(err, context.Canceled) || res.Reason != session.Canceled {
 		t.Fatal(res, err)
 	}
 
 	log := transcriptLines(t, s.Transcript)
-	old := log[slices.IndexFunc(log, func(l line) bool { return l.Source == "coordinator" })]
+	old := log[slices.IndexFunc(log, func(l line) bool { return l.Source == "human" })]
 	p := &provider{replies: []codex.Response{
 		reply(call("id", "recall", fmt.Sprintf(`{"id":%d}`, old.ID)), call("word", "recall", `{"word":"낱말"}`)),
 		reply(call("done", "handoff", "{}")),

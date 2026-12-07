@@ -12,7 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func TestCompactionPercent(t *testing.T) {
+func TestSettingsCompaction(t *testing.T) {
 	home := testdir.Home(t)
 	if err := os.Mkdir(filepath.Join(home, "config"), 0700); err != nil {
 		t.Fatal(err)
@@ -26,14 +26,14 @@ func TestCompactionPercent(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		got, err := config.CompactionPercent(home)
-		if got != tc.want || (err != nil) != (tc.want == 0) {
+		settings, err := config.ReadSettings(home, 0)
+		if got := settings.Compact; got != tc.want || (err != nil) != (tc.want == 0) {
 			t.Fatalf("%q: %d %v", tc.doc, got, err)
 		}
 	}
 }
 
-func TestNoProgressLimit(t *testing.T) {
+func TestSettingsNoProgress(t *testing.T) {
 	home := testdir.Home(t)
 	if err := os.Mkdir(filepath.Join(home, "config"), 0700); err != nil {
 		t.Fatal(err)
@@ -47,8 +47,8 @@ func TestNoProgressLimit(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		got, err := config.NoProgressLimit(home, 20*time.Minute)
-		if got != tc.want || (err != nil) != (tc.want == 0) {
+		settings, err := config.ReadSettings(home, 20*time.Minute)
+		if got := settings.Stall; got != tc.want || (err != nil) != (tc.want == 0) {
 			t.Fatalf("%q: %s, %v", tc.doc, got, err)
 		}
 	}

@@ -38,9 +38,6 @@ func NewClient(auth *Auth, opts Options, httpClient *http.Client) *Client {
 }
 
 func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
-	if c.auth == nil {
-		return Response{}, ErrNotLoggedIn
-	}
 	body, err := c.opts.Encode(req)
 	if err != nil {
 		return Response{}, fmt.Errorf("encode model request: %w", err)
@@ -151,25 +148,37 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 	if sendErr == nil && resp != nil && !retryStatus(resp.StatusCode) {
 		result, err := c.readResponse(ctx, resp, known, req.Stream)
 		if errors.Is(err, ErrStreamBroken) {
-			return c.retryBroken(ctx, req, retries, err)
+			if ctx.Err() != nil {
+				return false, Response{}, ctx.Err()
+			}
+			if retries < 5 {
+				slog.Info("model stream broken; retrying", "run", req.RunID, "try", retries+1, "delay", time.Duration(2<<retries)*time.Second, "cause", err.Error())
+			}
+			return c.backoff(ctx, req, nil, known, retries, fmt.Errorf("model request retry limit (stream broken): %v: %w", err, ErrProviderUnavailable))
 		}
 		// Status, items, and usage are discarded so a later observer cannot treat them as auth.
 		if code, message, ok := overloadedFailed(result, err); ok {
-			return c.retryOverloaded(ctx, req, resp, known, retries, code, message)
+			return c.backoff(ctx, req, resp, known, retries, fmt.Errorf("model request retry limit (%s): %s: %w", code, message, ErrProviderUnavailable))
 		}
 		return false, result, err
 	}
+	giveUp := fmt.Errorf("model request retry limit: %w", ErrProviderUnavailable)
+	if resp != nil && resp.StatusCode == http.StatusTooManyRequests {
+		// A persistent 429 has used this account's retry budget. Let the role try its next account.
+		giveUp = &ErrQuotaReached{Body: "rate limit retries exhausted"}
+	}
+	return c.backoff(ctx, req, resp, known, retries, giveUp)
+}
+
+// backoff waits before the next try, or returns giveUp once the retry budget is spent.
+func (c *Client) backoff(ctx context.Context, req Request, resp *http.Response, known []string, retries int, giveUp error) (bool, Response, error) {
 	delay := time.Duration(2<<retries) * time.Second
 	if resp != nil {
 		delay = c.retryDelay(resp, req.RunID, delay, known)
 		closeResponse(resp)
 	}
 	if retries == 5 {
-		// A persistent 429 has used this account's retry budget. Let the role try its next account.
-		if resp != nil && resp.StatusCode == http.StatusTooManyRequests {
-			return false, Response{}, &ErrQuotaReached{Body: "rate limit retries exhausted"}
-		}
-		return false, Response{}, fmt.Errorf("model request retry limit: %w", ErrProviderUnavailable)
+		return false, Response{}, giveUp
 	}
 	if err := wait(ctx, delay); err != nil {
 		return false, Response{}, err
@@ -191,36 +200,6 @@ func overloadedFailed(result Response, err error) (string, string, bool) {
 	default:
 		return "", "", false
 	}
-}
-
-func (c *Client) retryOverloaded(ctx context.Context, req Request, resp *http.Response, known []string, retries int, code, message string) (bool, Response, error) {
-	delay := time.Duration(2<<retries) * time.Second
-	if resp != nil {
-		delay = c.retryDelay(resp, req.RunID, delay, known)
-		closeResponse(resp)
-	}
-	if retries == 5 {
-		return false, Response{}, fmt.Errorf("model request retry limit (%s): %s: %w", code, message, ErrProviderUnavailable)
-	}
-	if err := wait(ctx, delay); err != nil {
-		return false, Response{}, err
-	}
-	return true, Response{}, nil
-}
-
-func (c *Client) retryBroken(ctx context.Context, req Request, retries int, lastErr error) (bool, Response, error) {
-	if ctx.Err() != nil {
-		return false, Response{}, ctx.Err()
-	}
-	if retries == 5 {
-		return false, Response{}, fmt.Errorf("model request retry limit (stream broken): %v: %w", lastErr, ErrProviderUnavailable)
-	}
-	delay := time.Duration(2<<retries) * time.Second
-	slog.Info("model stream broken; retrying", "run", req.RunID, "try", retries+1, "delay", delay, "cause", lastErr.Error())
-	if err := wait(ctx, delay); err != nil {
-		return false, Response{}, err
-	}
-	return true, Response{}, nil
 }
 
 func (c *Client) send(ctx context.Context, run, model string, body []byte) (*http.Response, authValues, error) {

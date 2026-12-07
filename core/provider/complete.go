@@ -131,9 +131,8 @@ func (a *account) recordBlock(model string, resp codex.Response, err error) (blo
 	return false, false
 }
 
+// The client's read idle deadline ends a stalled query; no fixed limit on top.
 func (a *account) recheck(ctx context.Context, client *codex.Client) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
 	if q, err := client.Quota(ctx); err == nil {
 		a.mu.Lock()
 		codex.MergeQuota(&a.quota, q)

@@ -1,10 +1,11 @@
 package gitops
 
 import (
-	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,23 +21,20 @@ func WorktreeFiles(ctx context.Context, root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	executable, err := gitExecutable()
+	git, err := Executable()
 	if err != nil {
 		return nil, err
 	}
-	r := &Repo{executable: executable}
-	inside, err := r.run(ctx, root, nil, nil, "rev-parse", "--is-inside-work-tree")
+	// Outside a worktree ls-files fails by itself, so no rev-parse check is needed.
+	cmd := exec.CommandContext(ctx, git, "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	cmd.Dir = root
+	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(s string) bool { return strings.HasPrefix(strings.ToUpper(s), "GIT_") }),
+		"GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.Output()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("git ls-files: %w", err)
 	}
-	if strings.TrimSpace(string(inside)) != "true" {
-		return nil, errors.New("root must be in a Git worktree")
-	}
-	var out bytes.Buffer
-	if _, _, err := r.executeGit(ctx, root, nil, nil, &out, outputLimit/2, "ls-files", "-z", "--cached", "--others", "--exclude-standard"); err != nil {
-		return nil, err
-	}
-	names := nulNames(out.Bytes())
+	names := nulNames(out)
 	slices.Sort(names)
 	files := names[:0]
 	for _, name := range slices.Compact(names) {

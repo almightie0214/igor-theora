@@ -467,11 +467,7 @@ func prepareSRTHome(t *testing.T, project, home string) string {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(bin, "theora-worker.exe")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./cmd/theora-worker")
-	build.Dir = project
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build worker: %v: %s", err, out)
-	}
+	testdir.Worker(t, exe)
 	profileHome := filepath.Join(testProfile(t), ".theora")
 	if err := fileio.EnsurePrivateDirectory(profileHome); err != nil {
 		t.Fatal(err)

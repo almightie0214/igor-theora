@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { conversationEndpoint, conversationPath, request, taskPath, type Project, type Task } from './api'
+import { conversationEndpoint, conversationPath, errorText, request, taskPath, type Project, type Task } from './api'
 import { modes, type Mode, type Conversation, type View, type Waiting } from './conversation'
 import { IconButton } from './icons'
 import { useRead } from './useRead'
@@ -22,7 +22,7 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
   async function change(delivery: string) {
     setBusy(true); fail('')
     try {await request(conversationEndpoint(conversation)+'/words/'+word.seq,{delivery},undefined,'PUT')}
-    catch (err) {fail(String(err))}
+    catch (err) {fail(errorText(err))}
     finally {setBusy(false); refresh()}
   }
   const text = word.body.replace(/\s+/g,' ') + (word.images.length ? ' · 이미지 '+word.images.length : '')
@@ -74,13 +74,13 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
         if (alive.current) navigate(cli ? taskPath(cli.id,c.id) : conversationPath(c.id))
       }
       setText(''); setImages([]); refresh()
-    } catch (err) {setError(String(err)); if (!view) {setChosen(undefined); setDefaultsVersion(v => v+1)}}
+    } catch (err) {setError(errorText(err)); if (!view) {setChosen(undefined); setDefaultsVersion(v => v+1)}}
     finally {setBusy(false)}
   }
   async function changeMode(value: Mode) {
     setModeBusy(true); setError('')
     try {await request((view ? conversationEndpoint(view.id) : '/api/conversations')+'/mode',{mode:value},undefined,'PUT'); setChosen(value); refresh()}
-    catch (err) {setError(String(err))}
+    catch (err) {setError(errorText(err))}
     finally {setModeBusy(false)}
   }
   const working = view?.status === 'working' || view?.status === 'permission'
@@ -103,7 +103,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
       <span className="hint" title={hint}>{hint}</span><input type="file" hidden multiple accept={accepted.join(',')} ref={input}
         onChange={e => {void attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
       <IconButton name="clip" label="이미지 붙이기" onClick={() => {if (!busy) input.current?.click()}}/>
-      {working && <IconButton name="stop" label="응답 멈춤" onClick={() => request(conversationEndpoint(view!.id)+'/interrupt',{}).then(refresh).catch(err => setError(String(err)))}/>}
+      {working && <IconButton name="stop" label="응답 멈춤" onClick={() => request(conversationEndpoint(view!.id)+'/interrupt',{}).then(refresh).catch(err => setError(errorText(err)))}/>}
       {working && filled && <IconButton name="later" label="끝나면 전달" onClick={() => void send(true)}/>}
       {(!working || filled) && <IconButton name="send" className="send" label={working ? '바로 전달' : '보내기'} onClick={() => void send()}/>}
     </div></div>{mode === 'auto' && <div className="dim">규칙에 없는 동작을 묻지 않고 실행합니다</div>}</>

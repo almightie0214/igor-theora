@@ -21,7 +21,7 @@ func TestUsageReportIncludesTotalsBeyondRecentRows(t *testing.T) {
 			t.Fatal(err)
 		}
 		u := codex.Usage{Input: 3, CachedInput: 2, Output: 1, Known: codex.UsageKnown{CachedInput: i != 0}}
-		if err := db.Usage(id, 0, "", "reviewer", 0, "codex", "m", "codex", u); err != nil {
+		if err := db.Usage(id, "", "reviewer", 0, "codex", "m", "codex", u); err != nil {
 			t.Fatal(err)
 		}
 	}

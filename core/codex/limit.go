@@ -85,11 +85,7 @@ func (c *Client) headerQuota(resp *http.Response, sendErr error, model string) *
 }
 
 func limitSecrets(known []string, auth *Auth) []string {
-	secrets := append([]string{}, known...)
-	if auth != nil {
-		secrets = append(secrets, auth.secretValues()...)
-	}
-	return secrets
+	return append(append([]string{}, known...), auth.secretValues()...)
 }
 
 func codexBodyLimit(_ http.Header, body []byte) error {

@@ -38,12 +38,8 @@ func geminiBody(req Request) ([]byte, error) {
 		body["tools"] = []any{map[string]any{"functionDeclarations": tools}}
 		body["toolConfig"] = map[string]any{"functionCallingConfig": map[string]string{"mode": "AUTO"}}
 	}
-	config := map[string]any{}
 	if req.Effort != "" {
-		config["thinkingConfig"] = map[string]any{"thinkingLevel": strings.ToUpper(req.Effort), "includeThoughts": true}
-	}
-	if len(config) > 0 {
-		body["generationConfig"] = config
+		body["generationConfig"] = map[string]any{"thinkingConfig": map[string]any{"thinkingLevel": strings.ToUpper(req.Effort), "includeThoughts": true}}
 	}
 	return json.Marshal(body)
 }

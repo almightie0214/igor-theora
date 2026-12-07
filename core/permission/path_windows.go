@@ -40,7 +40,7 @@ func (r *Rules) fileRequest(q request) (request, bool) {
 	if !normalPath(name) {
 		return q, false
 	}
-	q.target = absolute(q.project, r.profile, name)
+	q.target = Absolute(q.project, r.profile, name)
 	q.actual = q.target
 	if !unc {
 		var err error

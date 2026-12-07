@@ -101,7 +101,7 @@ func checkTaskRows(t *testing.T, res taskloop.Result, command string) {
 		"pieces where id='p2' and json_extract(report,'$.tokens')=76 and json_extract(report,'$.commands[0].command')='echo implementation-command' and json_extract(report,'$.commands[0].exit_code')=0",
 		"decisions where actor='harness' and exists(select 1 from acceptance a where a.task_id=decisions.task_id and instr(choice,a.snapshot)>0)",
 		"decisions where actor='orchestrator' and choice='use green'",
-		"usage where provider='sample-provider' and model='sample-model' and account='sample-account' and input+output=76 and piece_id='p2' and role='implementer' and round=2",
+		"usage where provider='sample-provider' and model='sample-model' and account='sample-account' and input+output=76 and piece_id='p2' and role='implementer'",
 	} {
 		var found bool
 		if err := db.QueryRow("select exists(select 1 from " + filter + ")").Scan(&found); err != nil || !found {

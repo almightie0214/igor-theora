@@ -28,7 +28,6 @@ export interface Decision {
   situation: string
   choice: string
   reason: string
-  summary: string
   recorded_at: string
   read: boolean
 }
@@ -39,7 +38,6 @@ export interface Account {
   account: string
   logged_in: boolean
   email?: string
-  kind?: string
   plan?: string
   credits?: string
   credit_state?: string
@@ -78,6 +76,7 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
 }
 
 const endReasons: Record<string, string> = {canceled: '요청으로 멈춤', error: '오류로 멈춤', passed: '착륙'}
+export const errorText = (e: unknown) => e instanceof Error ? e.message : String(e)
 export const endReason = (code: string) => endReasons[code] || code
 export const isRunning = (task: Task) => ['running', 'landing'].includes(task.display_status)
 export const isStopped = (task: Task) => task.display_status === '끊김' ||

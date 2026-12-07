@@ -103,10 +103,16 @@ func (s *conversation) compactTail(ctx context.Context, limit int) error {
 }
 
 func (s *conversation) shouldMerge() bool {
+	threshold := float64(s.window) * mergePercent / 100
+	// Memory is part of the last request, so its share never exceeds the whole
+	// input: below the threshold there is nothing to measure.
+	if float64(s.input) <= threshold {
+		return false
+	}
 	// Tokens per byte come from the last request the provider measured.
 	memory, _ := json.Marshal(s.memory)
 	whole, _ := json.Marshal(s.sent)
-	return float64(s.input)*float64(len(memory))/float64(len(whole)) > float64(s.window)*mergePercent/100
+	return float64(s.input)*float64(len(memory))/float64(len(whole)) > threshold
 }
 
 func (s *conversation) replace(ctx context.Context) error {

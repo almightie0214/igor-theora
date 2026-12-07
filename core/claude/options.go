@@ -27,10 +27,7 @@ func Options(auth *codex.Auth) codex.Options {
 				return map[string]string{"anthropic-version": "2023-06-01",
 					"anthropic-beta": "thinking-binding-controls-2026-08-01", "User-Agent": ""}
 			}
-			userAgent := ""
-			if auth != nil {
-				userAgent = auth.CurrentUserAgent()
-			}
+			userAgent := auth.CurrentUserAgent()
 			return map[string]string{
 				"anthropic-version": "2023-06-01",
 				"anthropic-beta":    "oauth-2025-04-20,claude-code-20250219,thinking-binding-controls-2026-08-01",

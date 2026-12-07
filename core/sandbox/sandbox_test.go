@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -23,11 +22,7 @@ func TestStartHost(t *testing.T) {
 	dir := testdir.Home(t)
 	state := filepath.Join(dir, "state")
 	exe := filepath.Join(dir, "worker space.exe")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./cmd/theora-worker")
-	build.Dir = "../.."
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build worker: %v: %s", err, out)
-	}
+	testdir.Worker(t, exe)
 	data := strings.Repeat("abcdef", 2000)
 	if err := os.WriteFile(filepath.Join(dir, "large.txt"), []byte(data), 0600); err != nil {
 		t.Fatal(err)
@@ -429,11 +424,7 @@ func srtFixture(t *testing.T) (base, work, secret, exe string, env sandbox.Env, 
 	}
 	prepareWorkspace(t, base, work)
 	exe = filepath.Join(base, "worker "+rand.Text()+".exe")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./cmd/theora-worker")
-	build.Dir = repo
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build worker: %v: %s", err, output)
-	}
+	testdir.Worker(t, exe)
 	t.Cleanup(func() { os.Remove(exe) })
 	t.Setenv(profileKey, filepath.Join(base, "profile"))
 	t.Setenv("TEMP", base)

@@ -93,10 +93,6 @@ func (s *Store) FinishRound(task string, round int, result RoundResult) error {
 	}
 	defer tx.Rollback()
 	now := stamp()
-	if _, err := tx.Exec(`INSERT INTO verdicts(task_id, round, snapshot, verdict, recorded_at) VALUES(?, ?, ?, ?, ?)`,
-		task, round, result.Snapshot, jsonText{result.Verdict}, now); err != nil {
-		return err
-	}
 	if err := changedOne(tx.Exec(`UPDATE rounds SET ended_at=?, candidate_snapshot=?, verdict=?, intervention_stage=NULLIF(?, '')
 		WHERE task_id=? AND number=?`, now, result.Snapshot, jsonText{result.Verdict}, result.Stage, task, round)); err != nil {
 		return err
@@ -159,14 +155,14 @@ func (s *Store) FinishPiece(task, id, status, end string, report any, pin *Pin) 
 	return s.commit(tx)
 }
 
-func (s *Store) StartSession(task string, round int, piece, role, dir string) (Checkpoint, error) {
+func (s *Store) StartSession(task, piece, role, dir string) (Checkpoint, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return Checkpoint{}, err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`INSERT INTO sessions(task_id,round,piece_id,role,started_at,checkpoint_path)
-		VALUES(?,NULLIF(?,0),NULLIF(?,''),?,?,'')`, task, round, piece, role, stamp())
+	res, err := tx.Exec(`INSERT INTO sessions(task_id,piece_id,role,started_at,checkpoint_path)
+		VALUES(?,NULLIF(?,''),?,?,'')`, task, piece, role, stamp())
 	if err != nil {
 		return Checkpoint{}, err
 	}

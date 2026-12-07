@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from 'react'
+import { useState, type ButtonHTMLAttributes } from 'react'
 import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton'
 
 const shapes = {
@@ -45,4 +45,10 @@ type IconProps = Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'aria
 export function IconButton({name, label, disabled, className = '', ...props}: IconProps) {
   return <AstryxIconButton {...props} isDisabled={disabled} {...{title: label}} className={'ib ' + className} label={label}
     size="sm" variant="ghost" icon={<Icon name={name}/>} />
+}
+
+export function CopyButton({text, label}: {text: string; label: string}) {
+  const [failed, setFailed] = useState(false)
+  return <><IconButton name="copy" label={label} onClick={() => navigator.clipboard.writeText(text).then(() => setFailed(false), () => setFailed(true))}/>
+    {failed && <span role="status" className="dim">클립보드에 복사할 수 없음</span>}</>
 }

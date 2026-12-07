@@ -277,7 +277,7 @@ func (r *replay) readItem(row transcriptRow) error {
 		if len(item.Images) > 0 && len(r.images) > 0 {
 			r.images = r.images[1:]
 		}
-	case "human", "coordinator":
+	case "human":
 		r.waiting = false
 	default:
 		return fmt.Errorf("unknown transcript source %q", row.Source)

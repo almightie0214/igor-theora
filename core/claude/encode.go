@@ -79,12 +79,8 @@ func encodeRequest(req codex.Request, identity bool) ([]byte, error) {
 	if len(system) > 0 {
 		body["system"] = system
 	}
-	outputConfig := map[string]any{}
 	if req.Effort != "" {
-		outputConfig["effort"] = req.Effort
-	}
-	if len(outputConfig) > 0 {
-		body["output_config"] = outputConfig
+		body["output_config"] = map[string]any{"effort": req.Effort}
 	}
 	encoded, err := json.Marshal(body)
 	if err != nil {

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -102,7 +101,7 @@ func (a *consoleAPI) health(*http.Request) (any, error) {
 	return data, nil
 }
 func (a *consoleAPI) tasks(r *http.Request) (any, error) {
-	list, err := a.db.Tasks(r.URL.Query().Get("project"))
+	list, err := a.db.Tasks()
 	if err != nil {
 		return nil, err
 	}
@@ -241,9 +240,10 @@ func (a *consoleAPI) read(r *http.Request) (any, error) {
 		All     bool    `json:"all"`
 		Project string  `json:"project"`
 	}
-	d := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
-	d.DisallowUnknownFields()
-	if d.Decode(&body) != nil || !errors.Is(d.Decode(new(any)), io.EOF) || body.All == (body.IDs != nil) || !body.All && body.Project != "" {
+	if err := decode(r, &body, 1<<20); err != nil {
+		return nil, err
+	}
+	if body.All == (body.IDs != nil) || !body.All && body.Project != "" {
 		return nil, &apiError{400, "ids 또는 all과 project를 지정하세요"}
 	}
 	return map[string]bool{"ok": true}, a.db.ReadInbox(body.IDs, body.All, body.Project)

@@ -306,19 +306,16 @@ func (l *live) configure(ctx context.Context, branch string, worker *sandbox.Wor
 			return err
 		}
 	}
-	s.Compact, err = config.CompactionPercent(l.Home)
+	settings, err := config.ReadSettings(l.Home, sandbox.DefaultStall)
 	if err != nil {
 		return err
 	}
-	stall, err := config.NoProgressLimit(l.Home, sandbox.DefaultStall)
-	if err != nil {
-		return err
-	}
+	s.Compact = settings.Compact
 	servers, warnings := config.LoadMCP()
 	for name, msg := range warnings {
 		s.Brief += "\nMCP " + name + ": " + msg
 	}
-	s.Tools.Executor, s.Tools.Harness, s.Tools.MCP, s.Tools.Stall = worker, l.tools(), servers, stall
+	s.Tools.Executor, s.Tools.Harness, s.Tools.MCP, s.Tools.Stall = worker, l.tools(), servers, settings.Stall
 	return nil
 }
 func (l *live) take(all bool) ([]session.Message, error) {

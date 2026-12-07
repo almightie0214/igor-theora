@@ -1,6 +1,5 @@
 {
   "1455 포트를 쓰는 프로세스를 종료하라": "ポート 1455 を使用しているプロセスを終了してください",
-  "GitHub CLI(gh)를 설치하고 로그인하세요.\n\nwinget install --id GitHub.cli -e --source winget\n\ngh auth login": "GitHub CLI (gh) をインストールしてログインしてください。\n\nwinget install --id GitHub.cli -e --source winget\n\ngh auth login",
   "Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단.": "Git をインストールしてください。\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\nインストール後、自動的に起動を続けます。OK: 今すぐ再確認、キャンセル: 起動中止。",
   "로그인 실패. 터미널을 확인하세요.": "ログインに失敗しました。ターミナルを確認してください。",
   "로그인 완료, 이 창을 닫으세요": "ログイン完了。このウィンドウを閉じてください。"

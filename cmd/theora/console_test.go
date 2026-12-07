@@ -306,7 +306,7 @@ func TestConsoleTaskFacts(t *testing.T) {
 	must(err)
 	must(db.StartTask(id, "dir", "ref", "workspace"))
 	must(db.StartRound(id, 1))
-	cp, err := db.StartSession(id, 1, "", "orchestrator", c.home)
+	cp, err := db.StartSession(id, "", "orchestrator", c.home)
 	must(err)
 	must(db.Event(id, 1, "", "orchestrator", "function_call", "wait c1", cp.Path))
 	must(db.Event(id, 1, "", "orchestrator", "model_response", "provider/model failed, 0 items 실패 원문", cp.Path))
@@ -314,7 +314,7 @@ func TestConsoleTaskFacts(t *testing.T) {
 	must(db.StopTask(id, "error", "첫 줄\n둘째 줄"))
 	c.check("GET", "/api/tasks/absent", "", "", nil, 404)
 	c.check("GET", fmt.Sprintf("/api/tasks/absent/sessions/%d/transcript", cp.ID), "", "", nil, 404)
-	for _, path := range []string{"/api/projects", "/api/tasks?project=repo", "/api/tasks/" + id + "/diff", "/api/accounts", "/api/inbox?unread=1"} {
+	for _, path := range []string{"/api/projects", "/api/tasks/" + id + "/diff", "/api/accounts", "/api/inbox?unread=1"} {
 		body := c.check("GET", path, "", "", nil, 200)
 		if !json.Valid([]byte(body)) {
 			t.Fatal(body)

@@ -5,54 +5,31 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"strings"
 )
 
-//go:embed */name.txt */*.json
+//go:embed */*.json
 var tables embed.FS
 
-type Language struct {
-	Code string `json:"code"`
-	Name string `json:"name"`
+// Korean is the source language, so it has no table.
+func valid(code string) bool {
+	if code == "ko" {
+		return true
+	}
+	_, err := fs.Stat(tables, code+"/text.json")
+	return err == nil
 }
 
-func languages(fsys fs.FS) []Language {
-	entries, err := fs.ReadDir(fsys, ".")
-	if err != nil {
-		panic(err)
-	}
-	result := []Language{}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		data, err := fs.ReadFile(fsys, entry.Name()+"/name.txt")
-		if err != nil {
-			panic(err)
-		}
-		value := Language{Code: entry.Name(), Name: strings.TrimSpace(string(data))}
-		if value.Code == "ko" {
-			result = append([]Language{value}, result...)
-		} else {
-			result = append(result, value)
-		}
-	}
-	return result
-}
-
-func Table(code string) map[string]string { return table(tables, code) }
-
-func table(fsys fs.FS, code string) map[string]string {
+func table(code string) map[string]string {
 	result := map[string]string{}
-	if !valid(fsys, code) {
+	if !valid(code) {
 		return result
 	}
-	names, err := fs.Glob(fsys, code+"/*.json")
+	names, err := fs.Glob(tables, code+"/*.json")
 	if err != nil {
 		panic(err)
 	}
 	for _, name := range names {
-		data, err := fs.ReadFile(fsys, name)
+		data, err := fs.ReadFile(tables, name)
 		if err != nil {
 			panic(err)
 		}
@@ -68,7 +45,7 @@ func table(fsys fs.FS, code string) map[string]string {
 }
 
 func Text(code, id string) string {
-	if text, ok := Table(code)[id]; ok {
+	if text, ok := table(code)[id]; ok {
 		return text
 	}
 	return id

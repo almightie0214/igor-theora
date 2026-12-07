@@ -46,7 +46,7 @@ func (m *memoryStore) Save(p, a string, q codex.Quota, s provider.State) error {
 func (m *memoryStore) LoadModels(_ context.Context, p string) (map[string]codex.Model, error) {
 	return maps.Clone(m.models[p]), nil
 }
-func (m *memoryStore) SaveModels(_ context.Context, p string, values map[string]codex.Model, _ time.Time) error {
+func (m *memoryStore) SaveModels(_ context.Context, p string, values map[string]codex.Model) error {
 	if m.models[p] == nil {
 		m.models[p] = make(map[string]codex.Model)
 	}

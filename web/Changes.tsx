@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from 'react'
 import { taskEndpoint } from './api'
-import { Icon, IconButton } from './icons'
+import { CopyButton, Icon } from './icons'
 import { useRead } from './useRead'
 
 type Counts = { path: string; added: number | null; deleted: number | null }
@@ -45,7 +45,6 @@ function Patch({ path, file }: { path: string; file: string }) {
 
 function Files({ diff, path }: { diff: Comparison; path: string }) {
   const [file, setFile] = useState('')
-  const [error, setError] = useState('')
   const plus = diff.files.reduce((n, f) => n + (f.added ?? 0), 0)
   const minus = diff.files.reduce((n, f) => n + (f.deleted ?? 0), 0)
   return <><div className="dim diff-summary"><span className="mono" title={diff.base}>{diff.base.slice(0, 7)}</span> → <span
@@ -53,12 +52,10 @@ function Files({ diff, path }: { diff: Comparison; path: string }) {
     {diff.files.map(f => {
       const open = file === f.path
       return <Fragment key={f.path}><div className="dfile"><button aria-expanded={open} title={f.path}
-        onClick={() => { setFile(open ? '' : f.path); setError('') }}><Icon name={open ? 'down' : 'chev'}/><span className="p">{f.path}</span>
+        onClick={() => setFile(open ? '' : f.path)}><Icon name={open ? 'down' : 'chev'}/><span className="p">{f.path}</span>
         {f.added === null ? <span className="dim">이진</span> : <><span className="plus">+{f.added}</span><span className="minus">−{f.deleted}</span></>}</button>
-        {open && <IconButton name="copy" label="경로 복사" onClick={async () => {
-          try { await navigator.clipboard.writeText(f.path); setError('') } catch (e) { setError(String(e)) }
-        }}/>}</div>
-        {open && <>{error && <div className="dim" role="alert">{error}</div>}
+        {open && <CopyButton text={f.path} label="경로 복사"/>}</div>
+        {open && <>
           <Patch path={path + (path.includes('?') ? '&' : '?') + new URLSearchParams({file})} file={file}/></>}</Fragment>
     })}
     </>

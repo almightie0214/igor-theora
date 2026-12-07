@@ -78,13 +78,12 @@ func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, de
 	var dest codex.Destination
 	for attempt := range 3 {
 		if attempt > 0 {
+			var selected *provider.Role
 			if role, ok := r.opts.Implementer.(*provider.Role); ok {
-				selected := role.RetryTarget(dest, attempt == 2)
-				if selected != nil {
-					p = selected
-				} else if attempt == 2 {
-					return fmt.Errorf("다음 순위 구현자 없음: %w", last)
-				}
+				selected = role.RetryTarget(dest, attempt == 2)
+			}
+			if selected != nil {
+				p = selected
 			} else if attempt == 2 {
 				return fmt.Errorf("다음 순위 구현자 없음: %w", last)
 			}

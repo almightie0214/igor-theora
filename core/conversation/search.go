@@ -9,13 +9,13 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/permission"
 )
 
 const searchLimit = 200
@@ -28,10 +28,11 @@ func search(ctx context.Context, project, pattern, path, glob string, canRead fu
 	if _, err := filepath.Match(glob, ""); err != nil {
 		return "", fmt.Errorf("검색 파일 패턴 오류: %w", err)
 	}
-	root, err := searchRoot(project, path)
+	profile, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
+	root := permission.Absolute(project, profile, path)
 	info, err := os.Stat(root)
 	if err != nil {
 		return "", err
@@ -78,21 +79,6 @@ func search(ctx context.Context, project, pattern, path, glob string, canRead fu
 		return "", err
 	}
 	return strings.Join(hits, "\n"), nil
-}
-
-func searchRoot(project, name string) (string, error) {
-	name = filepath.FromSlash(name)
-	if name == "~" || strings.HasPrefix(name, "~"+string(filepath.Separator)) {
-		profile, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(profile, strings.TrimPrefix(name[1:], string(filepath.Separator))), nil
-	}
-	if filepath.IsAbs(name) {
-		return filepath.Clean(name), nil
-	}
-	return filepath.Join(project, name), nil
 }
 
 func searchGlob(glob, name, rel string) bool {
@@ -154,16 +140,9 @@ func searchFiles(ctx context.Context, root string, visit func(string) error) err
 }
 
 func searchGitFiles(ctx context.Context, root string, visit func(string) error) error {
-	git, err := gitops.Executable()
+	cmd, err := projectGit(ctx, root, "-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "--deduplicate", "-z")
 	if err != nil {
 		return err
-	}
-	cmd := exec.CommandContext(ctx, git, "-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "--deduplicate", "-z")
-	cmd.Dir = root
-	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(strings.ToUpper(entry), "GIT_") {
-			cmd.Env = append(cmd.Env, entry)
-		}
 	}
 	cmd.Env = append(cmd.Env, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0")
 	data, err := cmd.Output()

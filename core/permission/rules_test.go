@@ -152,35 +152,3 @@ func TestLinkedPathUsesPhysicalDirectory(t *testing.T) {
 		}
 	}
 }
-
-func TestProtectedGitPathsAndWebRules(t *testing.T) {
-	home, project := testdir.Home(t), testdir.New(t)
-	r, err := permission.Load(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, rule := range []permission.Rule{
-		{Action: "web", Target: "evil.com", Effect: "deny"},
-		{Action: "web", Target: "example.com", Effect: "allow"},
-	} {
-		if err := r.Add(rule); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, tc := range []struct{ mode, action, target, want string }{
-		// Git runs repository config and hooks.
-		{"edit", "write", ".git/config", "ask"},
-		{"auto", "write", ".git/hooks/pre-commit", "ask"},
-		{"auto", "write", "vendor/sub/.git/config", "ask"},
-		{"edit", "write", ".gitignore", "allow"},
-		// Hosts are normalized and rules cover subdomains.
-		{"default", "web", "EVIL.com.", "deny"},
-		{"default", "web", "www.evil.com", "deny"},
-		{"default", "web", "docs.example.com", "allow"},
-		{"default", "web", "notexample.com", "ask"},
-	} {
-		if d := r.Decide(project, tc.mode, tc.action, tc.target); d.Effect != tc.want {
-			t.Errorf("%s %q: %+v", tc.action, tc.target, d)
-		}
-	}
-}

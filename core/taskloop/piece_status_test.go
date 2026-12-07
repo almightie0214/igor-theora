@@ -90,24 +90,3 @@ func TestStoreWriteStopsTask(t *testing.T) {
 		t.Fatal(reason, err)
 	}
 }
-
-func TestCancelWhilePieceWaitsForAnswer(t *testing.T) {
-	g, o, _ := fixture(t, testdir.New(t))
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	o.Implementer = &script{turns: []codex.Response{reply(call("ask", "question", "which path?"))}}
-	o.Orchestrator = model(func(_ context.Context, req codex.Request) (codex.Response, error) {
-		if output(req, "wait") == "" {
-			return reply(spawn("choose path"), call("wait")), nil
-		}
-		cancel()
-		return codex.Response{}, ctx.Err()
-	})
-	var progress bytes.Buffer
-	o.Progress = &progress
-	res, err := taskloop.Run(ctx, g.ID, o)
-	if !errors.Is(err, context.Canceled) || res.Reason != "canceled" {
-		t.Fatalf("%+v %v", res, err)
-	}
-	checkWorkspaceRemoved(t, progress.String(), o.Home)
-}

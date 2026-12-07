@@ -14,7 +14,7 @@ import { Composer } from './Composer'
 import { Picker, Todos } from './Todos'
 import type { Conversation, View } from './conversation'
 import { readRoute } from './route'
-import { loginMessage, needsLogin, onLoginRequired, type Account, type Project, type Task, conversationEndpoint, conversationPath, request, taskPath, isRunning, taskEndpoint } from './api'
+import { errorText, loginMessage, needsLogin, onLoginRequired, type Account, type Project, type Task, conversationEndpoint, conversationPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme, type Mode } from './theme'
 import { connectEvents, streamText } from './events'
 import { Sidebar } from './Sidebar'
@@ -23,7 +23,7 @@ import { PermissionSettings } from './PermissionSettings'
 import { ModelSettings } from './ModelSettings'
 import { Usage } from './Usage'
 import { Inbox } from './Inbox'
-import { type Detail } from './detail'
+import { compact, type Detail } from './detail'
 import { IconButton } from './icons'
 import { panelWidth, readPreference, savePreference } from './layout'
 import { useRead } from './useRead'
@@ -169,7 +169,7 @@ function App() {
     let active = true
     request(conversationEndpoint(view.id)+'/seen',{}).then(() => {
       if (active) {setSeenError(''); if (view.unread) setListVersion(v=>v+1)}
-    }).catch(err => {if (active) setSeenError(String(err))})
+    }).catch(err => {if (active) setSeenError(errorText(err))})
     return () => {active=false}
   },[view?.id,view?.active_at,chatVersion,phone,panelOpen,drawer])
   const overlaySide = phone || (panelOpen && viewWidth < 1048)
@@ -247,7 +247,7 @@ function App() {
       </main> : !route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
         <header className={phone ? 'ptop' : 'head'}>{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}
           {!phone && repoName && <span className="crumb">{repoName}</span>}<h1 className="ttl">{chatTitle}</h1>
-          <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>Task {chatTasks.length}개</span>}{view.tokens > 0 && <span>{Intl.NumberFormat('en',{notation:'compact'}).format(view.tokens).toLowerCase()} 토큰</span>}</>}
+          <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>Task {chatTasks.length}개</span>}{view.tokens > 0 && <span>{compact(view.tokens)} 토큰</span>}</>}
             {!route.conversation && selected && !selected.origin_conversation && <span className="tagcli">CLI에서 등록</span>}
             {(phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? '패널 닫기' : '패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
         </header>

@@ -10,7 +10,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
-func absolute(project, profile, name string) string {
+// Absolute resolves a rule or tool path: "~" is the profile, a relative path is under project.
+func Absolute(project, profile, name string) string {
 	name = filepath.FromSlash(name)
 	if name == "~" {
 		return profile
@@ -86,7 +87,7 @@ func matchComponent(glob, name string) bool {
 }
 
 func (r *Rules) fileMatches(rule Rule, q request) bool {
-	glob := absolute(q.project, r.profile, rule.Target)
+	glob := Absolute(q.project, r.profile, rule.Target)
 	if alias := r.lockPaths[rule.Target]; rule.Locked && alias != "" && matchPath(alias, q.actual, false) {
 		return true
 	}
@@ -105,7 +106,7 @@ func (r *Rules) conflict(lock, rule Rule) bool {
 		// Git path locks ask inside broader grants; decide applies the lock first.
 		return false
 	}
-	pattern := absolute(rule.Project, r.profile, rule.Target)
+	pattern := Absolute(rule.Project, r.profile, rule.Target)
 	if !filepath.IsAbs(pattern) {
 		// A global relative rule uses the selected project's path at decision time.
 		return folded(pattern) == "**"
@@ -114,5 +115,5 @@ func (r *Rules) conflict(lock, rule Rule) bool {
 		root, tree := strings.CutSuffix(folded(name), "/**")
 		return matchPath(pattern, root, tree)
 	}
-	return intersects(absolute(rule.Project, r.profile, lock.Target)) || r.lockPaths[lock.Target] != "" && intersects(r.lockPaths[lock.Target])
+	return intersects(Absolute(rule.Project, r.profile, lock.Target)) || r.lockPaths[lock.Target] != "" && intersects(r.lockPaths[lock.Target])
 }

@@ -38,25 +38,19 @@ func installedGitPaths() []string {
 	return paths
 }
 
-func executablePath(name string) (string, error) {
-	path, err := exec.LookPath(name)
+func executablePath() (string, error) {
+	path, err := exec.LookPath("git")
 	if errors.Is(err, exec.ErrNotFound) {
 		if refreshErr := refreshPath(installedGitPaths()); refreshErr != nil {
 			return "", errors.Join(err, refreshErr)
 		}
-		path, err = exec.LookPath(name)
+		path, err = exec.LookPath("git")
 	}
 	if err != nil {
 		guide := "Git을 설치하세요.\n\nwinget install --id Git.Git -e --source winget\n\nhttps://git-scm.com/download/win\n\n설치가 끝나면 자동으로 시작합니다. 확인: 지금 다시 확인, 취소: 시작 중단."
-		if name == "gh" {
-			guide = "GitHub CLI(gh)를 설치하고 로그인하세요.\n\nwinget install --id GitHub.cli -e --source winget\n\ngh auth login"
-		}
-		return "", fmt.Errorf("%s\nfind %s executable: %w", lang.Text(lang.Current(), guide), name, err)
+		return "", fmt.Errorf("%s\nfind git executable: %w", lang.Text(lang.Current(), guide), err)
 	}
-	if name == "git" {
-		path = directGitPath(path)
-	}
-	return path, nil
+	return directGitPath(path), nil
 }
 
 func refreshPath(values []string) error {

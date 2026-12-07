@@ -56,9 +56,7 @@
   .round-phone-reason { display: block; flex-basis: 100%; text-overflow: ellipsis; overflow: hidden; }
   .panel .phead { min-height: 52px; padding: 0 4px 0 6px; }
   .panel .tpick { height: 44px; }
-  .panel .ptabs { height: 48px; padding: 0 4px; }
   .panel .ptab { height: 44px; min-width: 44px; }
-  .panel .pbody { padding: 10px 10px calc(16px + env(safe-area-inset-bottom)); }
   .pbody .active-round[open] { border: 0; margin: 0; }
   .pbody .active-round[open] > summary { display: none; }
   .pbody .active-round .wbody { padding: 0; }

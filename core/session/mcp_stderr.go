@@ -36,7 +36,7 @@ func (l *mcpStderr) write(data []byte) {
 		line, rest, complete := bytes.Cut(data, []byte{'\n'})
 		l.current = append(l.current, line[:min(len(line), maxLineBytes-len(l.current))]...)
 		if l.progress != nil {
-			l.progressLine.Write(line)
+			l.progressLine.Write(line[:min(len(line), maxLineBytes-l.progressLine.Len())])
 		}
 		if !complete {
 			break

@@ -98,7 +98,7 @@ func ConsoleHandler(ctx context.Context, db *store.Store, home, addr, executable
 	if client != nil {
 		pushClient.Transport = client.Transport
 	}
-	api := &consoleAPI{db: db, home: home, addr: addr, changed: make(chan struct{}), client: &pushClient, providerClient: client, starting: make(map[string]bool)}
+	api := &consoleAPI{db: db, home: home, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, client: &pushClient, providerClient: client, starting: make(map[string]bool)}
 	ctx, cancel := context.WithCancel(ctx)
 	api.openConversations(ctx, executable)
 	var wg sync.WaitGroup

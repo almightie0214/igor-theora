@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -34,18 +33,19 @@ func (s *Store) LoadModels(ctx context.Context, provider string) (map[string]cod
 	return models, rows.Err()
 }
 
-func (s *Store) SaveModels(ctx context.Context, provider string, models map[string]codex.Model, queried time.Time) error {
+func (s *Store) SaveModels(ctx context.Context, provider string, models map[string]codex.Model) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	stamp := queried.UTC().Format(time.RFC3339Nano)
+	// queried_at is NOT NULL in the schema; nothing reads it.
+	now := stamp()
 	for model, info := range models {
 		_, err := tx.ExecContext(ctx, `INSERT INTO models(provider, model, context_window, configured, efforts, service_tiers, queried_at)
  VALUES (?, ?, ?, ?, nullif(?, 'null'), nullif(?, 'null'), ?)
  ON CONFLICT(provider, model) DO UPDATE SET context_window=excluded.context_window, configured=excluded.configured, efforts=excluded.efforts,
- service_tiers=excluded.service_tiers, queried_at=excluded.queried_at`, provider, model, info.Window, info.Configured, jsonText{info.Efforts}, jsonText{info.ServiceTiers}, stamp)
+ service_tiers=excluded.service_tiers, queried_at=excluded.queried_at`, provider, model, info.Window, info.Configured, jsonText{info.Efforts}, jsonText{info.ServiceTiers}, now)
 		if err != nil {
 			return err
 		}
@@ -55,6 +55,6 @@ func (s *Store) SaveModels(ctx context.Context, provider string, models map[stri
 
 func (s *Store) Models() ([]json.RawMessage, error) {
 	return jsonRows(s.db, `SELECT json_object('provider',provider,'model',model,'context_window',context_window,'configured',json(iif(configured,'true','false')),
- 'efforts',json(efforts),'service_tiers',json(service_tiers),'queried_at',queried_at)
+ 'efforts',json(efforts),'service_tiers',json(service_tiers))
  FROM models ORDER BY provider,model`)
 }

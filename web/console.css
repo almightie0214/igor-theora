@@ -64,9 +64,6 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .dot.ring{background:transparent;border:1.5px solid var(--c,var(--neutral))}
 .dot.s6{width:6px;height:6px}
 .run{--c:var(--accent-fg)} .ok{--c:var(--ok)} .warn{--c:var(--warn)} .err{--c:var(--err)} .info{--c:var(--info)} .neu{--c:var(--neutral)}
-.dot.pulse{animation:pulse var(--t-slow) ease-in-out infinite alternate}
-@keyframes pulse{to{opacity:.3}}
-@media (prefers-reduced-motion:reduce){.dot.pulse{animation:none}}
 .pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:11px;font-size:12px;font-weight:500;color:var(--ink);background:color-mix(in oklab, var(--c) var(--tint), transparent);white-space:nowrap;flex:none}
 .pill .dot{width:6px;height:6px}
 .dim{color:var(--muted);font-size:12px}

@@ -73,11 +73,7 @@ func setup(t *testing.T) *chat {
 		t.Fatal(err)
 	}
 	exe := filepath.Join(home, "theora-worker.exe")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./cmd/theora-worker")
-	cmd.Dir = "../.."
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("%s: %v", out, err)
-	}
+	testdir.Worker(t, exe)
 	db, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)
@@ -228,7 +224,7 @@ func (c *chat) rejectTask(id, spec, want string) {
 
 func (c *chat) noTasks() {
 	c.t.Helper()
-	tasks, err := c.db.Tasks("")
+	tasks, err := c.db.Tasks()
 	if err != nil || len(tasks) != 0 {
 		c.t.Fatal(tasks, err)
 	}

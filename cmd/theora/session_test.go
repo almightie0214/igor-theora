@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -29,7 +28,7 @@ func consoleSession(t *testing.T) (*consoleTest, string, store.Checkpoint) {
 	if err := c.db.StartRound(id, 1); err != nil {
 		t.Fatal(err)
 	}
-	cp, err := c.db.StartSession(id, 1, "", "orchestrator", c.home)
+	cp, err := c.db.StartSession(id, "", "orchestrator", c.home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,11 +37,11 @@ func consoleSession(t *testing.T) (*consoleTest, string, store.Checkpoint) {
 
 func TestConsoleSessionUsage(t *testing.T) {
 	c, id, cp := consoleSession(t)
-	if err := c.db.SaveModels(t.Context(), "p", map[string]codex.Model{"m": {Window: 100}}, time.Now()); err != nil {
+	if err := c.db.SaveModels(t.Context(), "p", map[string]codex.Model{"m": {Window: 100}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, input := range []int{10, 50} {
-		if err := c.db.Usage(id, 1, "", "orchestrator", cp.ID, "p", "m", "a", codex.Usage{Input: input, Output: 3}); err != nil {
+		if err := c.db.Usage(id, "", "orchestrator", cp.ID, "p", "m", "a", codex.Usage{Input: input, Output: 3}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,7 +56,7 @@ func TestConsoleSessionUsage(t *testing.T) {
 
 func TestConsoleCommandOrder(t *testing.T) {
 	c, id, first := consoleSession(t)
-	second, err := c.db.StartSession(id, 1, "", "implementer", c.home)
+	second, err := c.db.StartSession(id, "", "implementer", c.home)
 	if err != nil {
 		t.Fatal(err)
 	}

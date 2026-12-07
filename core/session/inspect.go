@@ -114,7 +114,7 @@ func (s *inspection) consume(row entry[json.RawMessage]) error {
 			return s.segment(*row.Segment)
 		}
 		return nil
-	case "head", "memo_response", "model", "tool_output", "harness", "coordinator", "human", "status":
+	case "head", "memo_response", "model", "tool_output", "harness", "human", "status":
 	default:
 		return nil
 	}

@@ -1,12 +1,10 @@
 import type { ShellCommand } from './transcript'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
-import { Icon, IconButton } from './icons'
-import { endReason, isRunning, isStopped, request, taskEndpoint } from './api'
-import { byteSize, DecisionAge, Elapsed, duration, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
+import { CopyButton, Icon, IconButton } from './icons'
+import { endReason, errorText, isRunning, isStopped, request, taskEndpoint } from './api'
+import { byteSize, DecisionAge, Elapsed, duration, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
 
-const stages = [
-  ['feedback', '피드백 강화'], ['new_session', '새 세션'], ['split', '분할'], ['stop', '멈춤'],
-]
+const stages = Object.entries(stageNames)
 const signals: Record<string, string> = {
   same_failure: '같은 검사가 같은 방식으로 실패',
   no_diff: '앞 회차와 변경이 같음',
@@ -83,12 +81,8 @@ function Now({ detail }: { detail: Detail }) {
 }
 
 export function OutputPath({ path, bytes }: { path: string; bytes?: number }) {
-  const [error, setError] = useState('')
-  return <><div className="raw">출력 원문 {bytes != null && byteSize(bytes)} · <code title={path}>{path}</code>
-    <IconButton name="copy" label="원문 경로 복사" onClick={async () => {
-      try { await navigator.clipboard.writeText(path); setError('') }
-      catch { setError('클립보드에 복사할 수 없음') }
-    }} /></div>{error && <span role="status" className="dim">{error}</span>}</>
+  return <div className="raw">출력 원문 {bytes != null && byteSize(bytes)} · <code title={path}>{path}</code>
+    <CopyButton text={path} label="원문 경로 복사" /></div>
 }
 
 function LastFailure({ task, sessions }: { task: string; sessions: string }) {
@@ -110,7 +104,7 @@ function LastFailure({ task, sessions }: { task: string; sessions: string }) {
     }
     setCommand(undefined)
     setError('')
-    load().catch(e => { if (!abort.signal.aborted) setError(e instanceof Error ? e.message : String(e)) })
+    load().catch(e => { if (!abort.signal.aborted) setError(errorText(e)) })
     return () => abort.abort()
   }, [task, sessions])
   if (error) return <div className="interp">출력 기록 · {error}</div>

@@ -2,7 +2,6 @@ package codex
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,13 +16,6 @@ var (
 	ErrDeviceExpired = errors.New("device login code expired")
 )
 
-type DeviceOptions struct {
-	Path, DeviceURL, TokenURL string
-	Show                      func(url, code string) error
-	Now                       func() time.Time
-	Wait                      func(context.Context, time.Duration) error
-}
-
 type deviceCode struct {
 	Device   string `json:"device_code"`
 	User     string `json:"user_code"`
@@ -34,50 +26,39 @@ type deviceCode struct {
 
 const xaiClientID = "b1a00492-073a-47ea-816f-4c329264a828"
 
+const (
+	xaiDeviceURL = "https://auth.x.ai/oauth2/device/code"
+	xaiTokenURL  = "https://auth.x.ai/oauth2/token"
+)
+
 // Does not use CLI credentials.
-func LoginDevice(ctx context.Context, opts DeviceOptions) (*Auth, error) {
-	if err := authAbsent(opts.Path); err != nil {
+func LoginDevice(ctx context.Context, path string, show func(url, code string) error) (*Auth, error) {
+	if err := authAbsent(path); err != nil {
 		return nil, err
-	}
-	if opts.DeviceURL == "" {
-		opts.DeviceURL = "https://auth.x.ai/oauth2/device/code"
-	}
-	if opts.TokenURL == "" {
-		opts.TokenURL = "https://auth.x.ai/oauth2/token"
-	}
-	if opts.Now == nil {
-		opts.Now = time.Now
-	}
-	if opts.Wait == nil {
-		opts.Wait = wait
-	}
-	if opts.Show == nil {
-		return nil, errors.New("device login requires Show")
 	}
 	client := NewHTTPClient(30 * time.Second)
 	defer client.CloseIdleConnections()
-	code, err := requestDeviceCode(ctx, client, opts.DeviceURL)
+	code, err := requestDeviceCode(ctx, client)
 	if err != nil {
 		return nil, err
 	}
-	duration := time.Duration(code.Expires) * time.Second
-	deadline := opts.Now().Add(duration)
-	ctx, cancel := context.WithTimeout(ctx, duration)
+	// The server sets how long the person has to approve the code.
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(code.Expires)*time.Second)
 	defer cancel()
-	if err := opts.Show(code.URL, code.User); err != nil {
+	if err := show(code.URL, code.User); err != nil {
 		return nil, errors.New("show device authorization failed")
 	}
-	auth, err := pollDevice(ctx, client, opts, code, deadline)
+	auth, err := pollDevice(ctx, client, path, code)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, ErrLoginTimeout
 	}
 	return auth, err
 }
 
-func requestDeviceCode(ctx context.Context, client *http.Client, endpoint string) (deviceCode, error) {
+func requestDeviceCode(ctx context.Context, client *http.Client) (deviceCode, error) {
 	var code deviceCode
 	form := url.Values{"client_id": {xaiClientID}, "scope": {"openid profile email offline_access grok-cli:access api:access"}}
-	status, err := devicePost(ctx, client, endpoint, form, &code)
+	status, err := devicePost(ctx, client, xaiDeviceURL, form, &code)
 	if err != nil {
 		return code, err
 	}
@@ -99,29 +80,18 @@ func requestDeviceCode(ctx context.Context, client *http.Client, endpoint string
 	return code, nil
 }
 
-func pollDevice(ctx context.Context, client *http.Client, opts DeviceOptions, code deviceCode, deadline time.Time) (*Auth, error) {
+func pollDevice(ctx context.Context, client *http.Client, path string, code deviceCode) (*Auth, error) {
 	interval := time.Duration(code.Interval) * time.Second
 	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "client_id": {xaiClientID}, "device_code": {code.Device}}
 	for {
-		remaining := deadline.Sub(opts.Now())
-		if remaining <= 0 {
-			return nil, ErrLoginTimeout
-		}
-		delay := interval
-		if delay > remaining {
-			delay = remaining
-		}
-		if err := opts.Wait(ctx, delay); err != nil {
+		if err := wait(ctx, interval); err != nil {
 			return nil, err
-		}
-		if !opts.Now().Before(deadline) {
-			return nil, ErrLoginTimeout
 		}
 		var result struct {
 			tokenResponse
 			Error string `json:"error"`
 		}
-		status, err := devicePost(ctx, client, opts.TokenURL, form, &result)
+		status, err := devicePost(ctx, client, xaiTokenURL, form, &result)
 		if err != nil {
 			return nil, err
 		}
@@ -139,7 +109,7 @@ func pollDevice(ctx context.Context, client *http.Client, opts DeviceOptions, co
 			return nil, ErrDeviceExpired
 		case "":
 			if status == http.StatusOK {
-				return deviceAuth(ctx, opts, result.tokenResponse)
+				return deviceAuth(ctx, path, result.tokenResponse)
 			}
 		}
 		return nil, errors.New("device token exchange rejected")
@@ -147,8 +117,7 @@ func pollDevice(ctx context.Context, client *http.Client, opts DeviceOptions, co
 }
 
 func devicePost(ctx context.Context, client *http.Client, endpoint string, form url.Values, result any) (int, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+	// The client's read idle deadline ends a stalled request; no fixed limit on top.
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return 0, errors.New("invalid device endpoint")
@@ -170,34 +139,20 @@ func devicePost(ctx context.Context, client *http.Client, endpoint string, form 
 	return resp.StatusCode, nil
 }
 
-func deviceAuth(ctx context.Context, opts DeviceOptions, token tokenResponse) (*Auth, error) {
+func deviceAuth(ctx context.Context, path string, token tokenResponse) (*Auth, error) {
 	if token.AccessToken == "" || token.RefreshToken == "" || token.ExpiresIn <= 0 || token.ExpiresIn > int64((1<<63-1)/time.Second) {
 		return nil, errors.New("incomplete device token response")
 	}
-	subject, err := deviceSubject(token.IDToken)
-	if err != nil {
-		return nil, err
-	}
-	email, _ := EmailFromJWT(token.IDToken)
-	auth := &Auth{Provider: "xai", AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: subject, Email: email,
-		ExpiresAt: opts.Now().Add(time.Duration(token.ExpiresIn) * time.Second), path: opts.Path}
-	return persistLogin(ctx, auth)
-}
-
-func deviceSubject(token string) (string, error) {
-	if token == "" {
-		return "", nil
-	}
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return "", errors.New("invalid device ID token")
-	}
-	data, err := base64.RawURLEncoding.DecodeString(parts[1])
 	var claims struct {
-		Sub string `json:"sub"`
+		Sub   string `json:"sub"`
+		Email string `json:"email"`
 	}
-	if err != nil || json.Unmarshal(data, &claims) != nil {
-		return "", errors.New("invalid device ID claims")
+	if token.IDToken != "" {
+		if err := jwtClaims(token.IDToken, &claims); err != nil {
+			return nil, err
+		}
 	}
-	return claims.Sub, nil
+	auth := &Auth{Provider: "xai", AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: claims.Sub, Email: claims.Email,
+		ExpiresAt: time.Now().Add(time.Duration(token.ExpiresIn) * time.Second), path: path}
+	return persistLogin(ctx, auth)
 }

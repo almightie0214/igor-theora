@@ -28,8 +28,8 @@ type TaskSummary struct {
 	Stop      *string `json:"stop_reason"`
 }
 
-func summaries(db queryer, id, project string) ([]TaskSummary, error) {
-	return readRows(db, id, `SELECT id,coalesce(origin_conversation,''),status,coalesce(end_reason,''),repo,base,coalesce(run_dir,''),
+func summaries(db queryer, id string) ([]TaskSummary, error) {
+	return readRows(db, `SELECT id,coalesce(origin_conversation,''),status,coalesce(end_reason,''),repo,base,coalesce(run_dir,''),
 		(SELECT coalesce(max(number),0) FROM rounds WHERE task_id=t.id),
 		(SELECT coalesce(sum(input+output),0) FROM usage WHERE task_id=t.id),
 		(SELECT count(*) FROM decisions WHERE task_id=t.id AND notified=0)
@@ -39,15 +39,15 @@ func summaries(db queryer, id, project string) ([]TaskSummary, error) {
  (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary=t.end_reason ORDER BY id DESC LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id ORDER BY sequence DESC LIMIT 1),
  (SELECT reason FROM decisions WHERE task_id=t.id AND kind='stop' AND t.status='stopped' ORDER BY rowid DESC LIMIT 1)
- FROM tasks t WHERE (?1='' OR id=?1) AND (?2='' OR repo=?2) ORDER BY id`, func(r *sql.Rows, t *TaskSummary) error {
+ FROM tasks t WHERE (?1='' OR id=?1) ORDER BY id`, func(r *sql.Rows, t *TaskSummary) error {
 		err := r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Tokens, &t.Unseen, &t.Title, &t.Stage, &t.Started, &t.Ended, &t.LastEvent, &t.Stop)
 		t.Title, _, _ = strings.Cut(t.Title, "\n")
 		t.Title = strings.TrimSuffix(t.Title, "\r")
 		return err
-	}, project)
+	}, id)
 }
 
-func (s *Store) Tasks(project string) ([]TaskSummary, error) { return summaries(s.db, "", project) }
+func (s *Store) Tasks() ([]TaskSummary, error) { return summaries(s.db, "") }
 
 type RoundStatus struct {
 	Number        int
@@ -92,7 +92,7 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 		return d, err
 	}
 	defer tx.Rollback()
-	tasks, err := summaries(tx, id, "")
+	tasks, err := summaries(tx, id)
 	if err != nil {
 		return d, err
 	}
@@ -100,45 +100,44 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 		return d, fmt.Errorf("없는 Task: %s", id)
 	}
 	d.TaskSummary = tasks[0]
-	d.Rounds, err = readRows(tx, id, `SELECT number,json_extract(verdict,'$.Pass'),coalesce(json_extract(verdict,'$.Reason'),''),coalesce(intervention_stage,'')
+	d.Rounds, err = readRows(tx, `SELECT number,json_extract(verdict,'$.Pass'),coalesce(json_extract(verdict,'$.Reason'),''),coalesce(intervention_stage,'')
 		FROM rounds WHERE task_id=? ORDER BY number`, func(r *sql.Rows, v *RoundStatus) error {
 		return r.Scan(&v.Number, &v.Pass, &v.Reason, &v.Stage)
-	})
+	}, id)
 	if err != nil {
 		return d, err
 	}
-	d.Pieces, err = readRows(tx, id, `SELECT id,round,status,acceptance,description FROM pieces WHERE task_id=? ORDER BY round,rowid`, func(r *sql.Rows, p *PieceStatus) error {
+	d.Pieces, err = readRows(tx, `SELECT id,round,status,acceptance,description FROM pieces WHERE task_id=? ORDER BY round,rowid`, func(r *sql.Rows, p *PieceStatus) error {
 		return r.Scan(&p.ID, &p.Round, &p.Status, &p.Acceptance, &p.Description)
-	})
+	}, id)
 	if err != nil {
 		return d, err
 	}
-	d.Decisions, err = readRows(tx, id, `SELECT rowid,notified=0,coalesce(round,0),recorded_at,kind,actor,situation,choice,reason
+	d.Decisions, err = readRows(tx, `SELECT rowid,notified=0,coalesce(round,0),recorded_at,kind,actor,situation,choice,reason
 		FROM decisions WHERE task_id=? ORDER BY rowid`, func(r *sql.Rows, v *DecisionStatus) error {
 		return r.Scan(&v.ID, &v.New, &v.Round, &v.RecordedAt, &v.Kind, &v.Actor, &v.Situation, &v.Choice, &v.Reason)
-	})
+	}, id)
 	if err != nil {
 		return d, err
 	}
-	var l Landing
-	err = tx.QueryRow("SELECT complete,commit_hash,push_result,worktree_action,coalesce(backup_snapshot,'') FROM landings WHERE task_id=?", id).Scan(&l.Complete, &l.Commit, &l.Push, &l.Worktree, &l.Backup)
+	l, err := readLanding(tx, "task_id=?", id)
 	if err == nil {
 		d.Landing = &l
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return d, err
 	}
-	d.Usage, err = readRows(tx, id, "SELECT role,sum(input+output) FROM usage WHERE task_id=? GROUP BY role ORDER BY role", func(r *sql.Rows, u *RoleUsage) error {
+	d.Usage, err = readRows(tx, "SELECT role,sum(input+output) FROM usage WHERE task_id=? GROUP BY role ORDER BY role", func(r *sql.Rows, u *RoleUsage) error {
 		return r.Scan(&u.Role, &u.Tokens)
-	})
+	}, id)
 	if err != nil {
 		return d, err
 	}
-	d.Sessions, err = readRows(tx, id, `SELECT s.id,s.role,coalesce(s.piece_id,''),coalesce(s.end_reason,''),
+	d.Sessions, err = readRows(tx, `SELECT s.id,s.role,coalesce(s.piece_id,''),coalesce(s.end_reason,''),
 		CASE WHEN count(u.session_id)=count(u.cached_input) THEN 100.0*sum(u.cached_input)/sum(u.input) END,
 		(SELECT count(*) FROM events WHERE task_id=s.task_id AND transcript_path=s.checkpoint_path AND kind='compaction')
 		FROM sessions s LEFT JOIN usage u ON u.session_id=s.id WHERE s.task_id=? GROUP BY s.id ORDER BY s.id`, func(r *sql.Rows, v *SessionStatus) error {
 		return r.Scan(&v.ID, &v.Role, &v.Piece, &v.Reason, &v.CachePercent, &v.Compactions)
-	})
+	}, id)
 	if err != nil {
 		return d, err
 	}

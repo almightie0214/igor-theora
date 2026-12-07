@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Popover } from '@astryxdesign/core/Popover';
 import { Switch } from '@astryxdesign/core/Switch';
-import { endReason, request, taskPath, type Decision } from './api';
-import { Icon, IconButton } from './icons';
+import { endReason, errorText, request, taskPath, type Decision } from './api';
+import { dayLabel } from './detail';
+import { CopyButton, Icon, IconButton } from './icons';
 import './inbox.css';
 
 const categories = {
@@ -16,17 +17,7 @@ const categories = {
 } as const;
 type Filter = keyof typeof categories;
 const filters = Object.keys(categories) as Filter[];
-const date = new Intl.DateTimeFormat('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' });
 const time = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-
-function kindOf(kind: string) {
-  if (kind === 'stop' || kind === 'landing' || kind === 'intervention') return kind;
-  return 'decision';
-}
-
-function errorText(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function pushSupport() {
   if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
@@ -123,7 +114,7 @@ interface InboxProps {
   project: string;
   version: number;
   resetVersion: number;
-  unread?: number;
+  unread: number;
   navigate: (path: string) => void;
   connectionError: string;
   refresh: () => void;
@@ -218,24 +209,14 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
     }
   }
 
-  const counts = { all: page.rows.length, decision: 0, intervention: 0, landing: 0, stop: 0, unread: 0 };
-  for (const row of page.rows) {
-    counts[kindOf(row.kind)]++;
-    if (!row.read) counts.unread++;
-  }
-  const unreadCount = unread ?? counts.unread;
+  const counts = { all: page.rows.length, decision: 0, intervention: 0, landing: 0, stop: 0, unread };
+  for (const row of page.rows) counts[row.kind]++;
   const groups = new Map<string, Decision[]>();
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  const todayKey = date.format(today);
-  const yesterdayKey = date.format(yesterday);
   for (const row of page.rows) {
-    const matches = filter === 'all' || filter === kindOf(row.kind) ||
+    const matches = filter === 'all' || filter === row.kind ||
       (filter === 'unread' && (!row.read || expanded === row.id));
     if (!matches) continue;
-    const key = date.format(new Date(row.recorded_at));
-    const label = key === todayKey ? '오늘' : key === yesterdayKey ? '어제' : key;
+    const label = dayLabel(row.recorded_at);
     if (!groups.has(label)) groups.set(label, []);
     groups.get(label)!.push(row);
   }
@@ -247,7 +228,7 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
       <div className="meta">
         {loading && !page.depth && <span role="status">불러오는 중</span>}
         <Button className="btn" label="모두 읽음" variant="secondary" size="sm"
-          isDisabled={!unreadCount || markingAll} onClick={() => { void mark(); }} />
+          isDisabled={!unread || markingAll} onClick={() => { void mark(); }} />
         <PushSettings />
       </div>
     </header>
@@ -257,7 +238,7 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
         {categories[id].dot && <span className={'dot ' + categories[id].dot} />}
         {categories[id].label}
         <span className="n" title={page.more && id !== 'unread' ? '불러온 알림 기준' : undefined}>
-          {id === 'unread' ? unreadCount : counts[id]}
+          {counts[id]}
         </span>
       </button>)}
     </div>
@@ -265,14 +246,12 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
       {[['연결', connectionError], ['받은편지함', loadError], ['읽음', writeError]].map(([stage, message]) =>
         message && <div className="banner" role="status" key={stage}>
           <span className="dot" /><b>{stage}</b><span className="bt">{message}</span>
-          <IconButton name="copy" label="진단 복사" onClick={() => {
-            void navigator.clipboard.writeText(message).catch(cause => setWriteError(errorText(cause)));
-          }} />
+          <CopyButton text={message} label="진단 복사" />
         </div>)}
       {Array.from(groups, ([day, rows]) => <section key={day} aria-label={day}>
         <h2 className="day">{day}</h2>
         {rows.map(row => {
-          const kind = categories[kindOf(row.kind)];
+          const kind = categories[row.kind];
           const isOpen = expanded === row.id;
           const path = taskPath(row.task,row.origin_conversation);
           return <div key={row.id}>
@@ -283,7 +262,7 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
               }}>
               {row.read ? <span /> : <span className="u" role="img" aria-label="안 읽음" />}
               <span className="k"><span className={'dot ' + kind.dot} />{kind.label}</span>
-              <span className="g" title={[row.task, row.task_title].filter(Boolean).join(' ')}><span className="id">{row.task}</span> {row.task_title}</span><span className="s">{row.kind === 'stop' ? [endReason(row.choice), row.reason.split('\n')[0]].filter(Boolean).join(' · ') : row.summary}</span>
+              <span className="g" title={[row.task, row.task_title].filter(Boolean).join(' ')}><span className="id">{row.task}</span> {row.task_title}</span><span className="s">{row.kind === 'stop' ? [endReason(row.choice), row.reason.split('\n')[0]].filter(Boolean).join(' · ') : row.choice}</span>
               <time className="w" dateTime={row.recorded_at}>{time.format(new Date(row.recorded_at))}</time>
             </button>
             {isOpen && <div className="iopen">

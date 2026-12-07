@@ -63,7 +63,7 @@ func (s *conversation) readSegment(seg segment, contents *segmentText, event *Co
 		if e.Source == "tool_output" && e.Work != nil {
 			contents.work = append(contents.work, *e.Work)
 		}
-		if e.Source == "human" || e.Source == "coordinator" {
+		if e.Source == "human" {
 			var item codex.Item
 			if err := json.Unmarshal(e.Item, &item); err != nil {
 				return err

@@ -19,17 +19,11 @@ import (
 )
 
 var (
-	ErrPortInUse                = errors.New("1455 포트를 쓰는 프로세스를 종료하라")
 	ErrStateMismatch            = errors.New("OAuth state mismatch")
 	ErrLoginTimeout             = errors.New("login timed out")
 	ErrAuthorizationCodeMissing = errors.New("OAuth authorization code missing")
 	ErrAlreadyLoggedIn          = errors.New("authentication file already exists")
 )
-
-type loginPortError struct{ text string }
-
-func (e *loginPortError) Error() string { return e.text }
-func (e *loginPortError) Unwrap() error { return ErrPortInUse }
 
 type ErrProviderDenied struct{ Code string }
 
@@ -38,14 +32,9 @@ func (e *ErrProviderDenied) Error() string {
 }
 
 type LoginOptions struct {
-	Config         PKCEConfig
-	ReleaseBaseURL string
-	Path           string
-	Listen         string
-	AuthorizeURL   string
-	TokenURL       string
-	Out            io.Writer
-	Timeout        time.Duration
+	Config PKCEConfig
+	Path   string
+	Out    io.Writer
 }
 
 type loginResult struct {
@@ -54,16 +43,16 @@ type loginResult struct {
 }
 
 func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
-	opts = loginDefaults(opts)
 	if err := authAbsent(opts.Path); err != nil {
 		return nil, err
 	}
-	listener, err := listenLogin(opts.Listen)
+	listener, err := listenLogin(opts.Config.Listen)
 	if err != nil {
 		return nil, err
 	}
 	defer listener.Close()
-	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
+	// The callback port stays bound while a person signs in; release it if nobody does.
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { listener.Close() })
 	defer stop()
@@ -127,31 +116,6 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 	return nil, fmt.Errorf("serve login callback: %w", err)
 }
 
-func loginDefaults(opts LoginOptions) LoginOptions {
-	if opts.Config.Provider == "" {
-		opts.Config = CodexLoginConfig()
-	}
-	if opts.ReleaseBaseURL == "" {
-		opts.ReleaseBaseURL = "https://api.github.com"
-	}
-	if opts.Listen == "" {
-		opts.Listen = opts.Config.Listen
-	}
-	if opts.AuthorizeURL == "" {
-		opts.AuthorizeURL = opts.Config.AuthorizeURL
-	}
-	if opts.TokenURL == "" {
-		opts.TokenURL = opts.Config.TokenURL
-	}
-	if opts.Out == nil {
-		opts.Out = os.Stdout
-	}
-	if opts.Timeout <= 0 {
-		opts.Timeout = 5 * time.Minute
-	}
-	return opts
-}
-
 func authAbsent(path string) error {
 	if _, err := os.Lstat(path); err == nil {
 		return ErrAlreadyLoggedIn
@@ -168,7 +132,7 @@ func listenLogin(address string) (net.Listener, error) {
 	}
 	listener, err := net.Listen("tcp4", address)
 	if err != nil {
-		return nil, fmt.Errorf("login listener: %w", &loginPortError{lang.Text(lang.Current(), "1455 포트를 쓰는 프로세스를 종료하라")})
+		return nil, fmt.Errorf("login listener: %s", lang.Text(lang.Current(), "1455 포트를 쓰는 프로세스를 종료하라"))
 	}
 	return listener, nil
 }
@@ -181,7 +145,7 @@ func randomPKCE() string {
 }
 
 func authorizationURL(opts LoginOptions, redirect, verifier, state string) (string, error) {
-	parsed, err := url.Parse(opts.AuthorizeURL)
+	parsed, err := url.Parse(opts.Config.AuthorizeURL)
 	if err != nil {
 		return "", errors.New("invalid authorization endpoint")
 	}
@@ -207,11 +171,10 @@ func finishLogin(ctx context.Context, opts LoginOptions, query url.Values, state
 	if query.Get("code") == "" {
 		return nil, ErrAuthorizationCodeMissing
 	}
-	opts = loginDefaults(opts)
 	contentType, body := loginExchange(opts.Config, query.Get("code"), redirect, verifier, state)
 	client := NewHTTPClient(120 * time.Second)
 	defer client.CloseIdleConnections()
-	token, err := exchangeTokens(ctx, client, opts.TokenURL, contentType, body, nil, 0)
+	token, err := exchangeTokens(ctx, client, opts.Config.TokenURL, contentType, body, nil, 0)
 	if err != nil {
 		return nil, err
 	}

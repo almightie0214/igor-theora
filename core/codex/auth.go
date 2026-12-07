@@ -36,7 +36,6 @@ type Auth struct {
 	Provider        string          `json:"provider"`
 	UserAgent       string          `json:"user_agent,omitempty"`
 	APIKey          string          `json:"api_key,omitempty"`
-	WorkspaceID     string          `json:"workspace_id,omitempty"`
 	AccessToken     string          `json:"access_token"`
 	RefreshToken    string          `json:"refresh_token"`
 	IDToken         string          `json:"id_token,omitempty"`
@@ -54,9 +53,6 @@ type Auth struct {
 
 // IsAPIKey reports static credentials: an API key or a service account, without login/refresh.
 func (a *Auth) IsAPIKey() bool {
-	if a == nil {
-		return false
-	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.values().key()
@@ -74,11 +70,8 @@ func LoadAuth(path string) (*Auth, error) {
 	if json.Unmarshal(data, auth) != nil {
 		return nil, ErrAuthFileInvalid
 	}
-	if auth.Provider == "" {
-		auth.Provider = "codex"
-	}
 	if auth.Email == "" && (auth.Provider == "codex" || auth.Provider == "xai") {
-		auth.Email, _ = EmailFromJWT(auth.IDToken)
+		auth.Email = emailFromJWT(auth.IDToken)
 	}
 	if err := auth.validate(); err != nil {
 		return nil, err
@@ -88,7 +81,7 @@ func LoadAuth(path string) (*Auth, error) {
 
 func (a *Auth) validate() error {
 	provider, ok := ProviderByID(a.Provider)
-	if !ok || (a.WorkspaceID != "" && a.Provider != "claude") {
+	if !ok {
 		return ErrAuthFileInvalid
 	}
 	if provider.ServiceAccount || len(a.ServiceAccount) > 0 {
@@ -115,47 +108,26 @@ func (a *Auth) validateTokens(provider Provider) error {
 	return nil
 }
 
-// Does not verify the JWT signature.
-func EmailFromJWT(token string) (string, error) {
+// jwtClaims decodes the payload without verifying the signature.
+func jwtClaims(token string, v any) error {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return "", errors.New("decode email JWT: expected three parts")
+		return errors.New("decode JWT: expected three parts")
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return "", errors.New("decode email JWT: invalid payload encoding")
+	if err != nil || json.Unmarshal(payload, v) != nil {
+		return errors.New("decode JWT: invalid claims")
 	}
+	return nil
+}
+
+// emailFromJWT is display only, so a token that does not decode gives no email.
+func emailFromJWT(token string) string {
 	var claims struct {
 		Email string `json:"email"`
 	}
-	if json.Unmarshal(payload, &claims) != nil {
-		return "", errors.New("decode email JWT: invalid claims")
-	}
-	return claims.Email, nil
-}
-
-// Does not verify the JWT signature.
-func AccountIDFromJWT(token string) (string, error) {
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return "", errors.New("decode account JWT: expected three parts")
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return "", errors.New("decode account JWT: invalid payload encoding")
-	}
-	var claims struct {
-		Auth struct {
-			AccountID string `json:"chatgpt_account_id"`
-		} `json:"https://api.openai.com/auth"`
-	}
-	if json.Unmarshal(payload, &claims) != nil {
-		return "", errors.New("decode account JWT: invalid claims")
-	}
-	if claims.Auth.AccountID == "" {
-		return "", ErrAccountIDMissing
-	}
-	return claims.Auth.AccountID, nil
+	_ = jwtClaims(token, &claims)
+	return claims.Email
 }
 
 type authValues struct {
@@ -164,7 +136,6 @@ type authValues struct {
 	refresh         string
 	apiKey          string
 	serviceAccount  json.RawMessage
-	workspace       string
 	expires         time.Time
 	secrets         []string
 	exchanges       uint64
@@ -177,7 +148,7 @@ func (a *Auth) credentials() authValues {
 }
 
 func (a *Auth) values() authValues {
-	return authValues{provider: a.Provider, access: a.AccessToken, refresh: a.RefreshToken, account: a.AccountID, apiKey: a.APIKey, workspace: a.WorkspaceID, expires: a.ExpiresAt,
+	return authValues{provider: a.Provider, access: a.AccessToken, refresh: a.RefreshToken, account: a.AccountID, apiKey: a.APIKey, expires: a.ExpiresAt,
 		serviceAccount: append(json.RawMessage(nil), a.ServiceAccount...),
 		secrets:        a.secrets(), exchanges: a.exchanges}
 }
@@ -186,12 +157,8 @@ func (a *Auth) values() authValues {
 func (a *Auth) Revision() string { return a.credentials().revision() }
 
 func (v authValues) setHeaders(h http.Header) {
-	h.Del("anthropic-workspace-id")
 	h.Del("x-api-key")
 	provider, _ := ProviderByID(v.provider)
-	if v.apiKey != "" && v.workspace != "" {
-		h.Set("anthropic-workspace-id", v.workspace)
-	}
 	if v.apiKey != "" && provider.KeyHeader != "" {
 		h.Del("Authorization")
 		h.Set(provider.KeyHeader, v.apiKey)
@@ -219,7 +186,8 @@ func LockFile(ctx context.Context, path string) (release func() error, err error
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		release, acquired, err := TryLockFile(path)
+		// A dead owner's OS lock dies with the process. The file stays on disk so owners never split between two files.
+		release, acquired, err := fileio.TryLockFile(path)
 		if err != nil || acquired {
 			return release, err
 		}
@@ -227,11 +195,6 @@ func LockFile(ctx context.Context, path string) (release func() error, err error
 			return nil, err
 		}
 	}
-}
-
-// A dead owner's OS lock dies with the process. The file stays on disk so owners never split between two files.
-func TryLockFile(path string) (release func() error, acquired bool, err error) {
-	return fileio.TryLockFile(path)
 }
 
 // A concurrent token exchange counts toward this request's single refresh.
@@ -308,12 +271,13 @@ func (a *Auth) refreshRequest() (string, string, io.Reader, http.Header, error) 
 	contentType := "application/json"
 	headers := make(http.Header)
 	switch a.Provider {
-	case "", "codex":
+	case "codex":
 	case "claude":
-		clientID, endpoint = "9d1c250a-e61b-44d9-88ed-5944d1962f5e", "https://platform.claude.com/v1/oauth/token"
+		login := ClaudeLoginConfig()
+		clientID, endpoint = login.ClientID, login.TokenURL
 		headers.Set("User-Agent", a.UserAgent)
 	case "xai":
-		clientID, endpoint = "b1a00492-073a-47ea-816f-4c329264a828", "https://auth.x.ai/oauth2/token"
+		clientID, endpoint = xaiClientID, xaiTokenURL
 		contentType = "application/x-www-form-urlencoded"
 		headers.Set("Accept", "application/json")
 	default:
@@ -332,12 +296,12 @@ func (a *Auth) refreshRequest() (string, string, io.Reader, http.Header, error) 
 }
 
 func (a *Auth) adopt(next *Auth) error {
-	if (next.Provider != a.Provider && !(a.Provider == "" && next.Provider == "codex")) || next.values().key() != a.values().key() {
+	if next.Provider != a.Provider || next.values().key() != a.values().key() {
 		return ErrAuthFileInvalid
 	}
 	a.AccessToken, a.RefreshToken, a.IDToken = next.AccessToken, next.RefreshToken, next.IDToken
 	a.AccountID, a.UserAgent, a.ExpiresAt = next.AccountID, next.UserAgent, next.ExpiresAt
-	a.Email, a.APIKey, a.WorkspaceID = next.Email, next.APIKey, next.WorkspaceID
+	a.Email, a.APIKey = next.Email, next.APIKey
 	a.ServiceAccount = append(json.RawMessage(nil), next.ServiceAccount...)
 	return nil
 }

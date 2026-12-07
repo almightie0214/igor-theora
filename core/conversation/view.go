@@ -26,13 +26,10 @@ type Item struct {
 	MessageID  int64             `json:"message_id,omitzero"`
 	Delivered  *string           `json:"delivered_at"`
 	Withdrawn  bool              `json:"withdrawn,omitzero"`
-	Count      int               `json:"count,omitzero"`
-	Counts     map[string]int    `json:"counts,omitempty"`
 	Calls      []json.RawMessage `json:"calls,omitempty"`
 }
 type View struct {
 	store.Conversation
-	Branch  string              `json:"branch"`
 	Tasks   []store.TaskSummary `json:"tasks"`
 	Items   []Item              `json:"items"`
 	Pending *Pending            `json:"pending"`
@@ -100,10 +97,6 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	}
 	v.Conversation = c
 	v.Pending, v.Stream = e.snapshot(&v.Conversation)
-	_, v.Branch, err = e.repository(ctx, c.Repo)
-	if err != nil {
-		return v, err
-	}
 	v.Tasks, err = e.Store.ConversationTasks(id)
 	if err != nil {
 		return v, err
@@ -130,9 +123,7 @@ func (e *Engine) page(ctx context.Context, c store.Conversation, before int64, l
 		for _, row := range rows {
 			before = row.ID
 			if row.Role == "tool" && len(out) > 0 && out[len(out)-1].Kind == "tools" {
-				if err := out[len(out)-1].addCall(row); err != nil {
-					return nil, err
-				}
+				out[len(out)-1].addCall(row)
 				continue
 			}
 			if len(out) >= limit {
@@ -156,16 +147,9 @@ func chronological(items []Item) []Item {
 	}
 	return items
 }
-func (it *Item) addCall(row store.Event) error {
-	var call struct{ Name string }
-	if err := json.Unmarshal(row.Data, &call); err != nil {
-		return err
-	}
+func (it *Item) addCall(row store.Event) {
 	it.ID = row.ID
-	it.Count++
-	it.Counts[call.Name]++
 	it.Calls = append(it.Calls, row.Data)
-	return nil
 }
 func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Event) (Item, error) {
 	it := Item{ID: event.ID, Kind: event.Role, RecordedAt: event.RecordedAt}
@@ -218,9 +202,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Text = data.Text
 	case "tool":
 		it.Kind = "tools"
-		it.Counts = map[string]int{}
-		err := it.addCall(event)
-		return it, err
+		it.addCall(event)
 	default:
 		it.Text = event.Summary
 	}

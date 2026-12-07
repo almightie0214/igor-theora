@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { request } from './api'
+import { errorText, request } from './api'
 
 // Keep one read in flight per resource. An event during a read schedules a fresh snapshot.
 export function useRead<T>(path: string, version: string | number, read = request<T>) {
@@ -20,7 +20,7 @@ export function useRead<T>(path: string, version: string | number, read = reques
           if (!controller.signal.aborted) setSnapshot({ path, data })
         } catch (e) {
           if (!controller.signal.aborted) setSnapshot(last => ({
-            path, data: last?.path === path ? last.data : undefined, error: e instanceof Error ? e.message : String(e),
+            path, data: last?.path === path ? last.data : undefined, error: errorText(e),
           }))
         }
       } while (again && !controller.signal.aborted)

@@ -38,10 +38,8 @@ func shellToken(line string) (string, string, string) {
 	return line, "", ""
 }
 
-func unescapeShell(raw string, keepQuotes bool) string {
-	if keepQuotes {
-		return raw
-	}
+// Linux callers never keep quotes; the flag exists for the Windows twin.
+func unescapeShell(raw string, _ bool) string {
 	var out strings.Builder
 	var quote byte
 	for i := 0; i < len(raw); i++ {

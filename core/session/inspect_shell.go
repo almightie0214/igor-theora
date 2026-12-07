@@ -16,7 +16,6 @@ type shellCommand struct {
 	Command     string       `json:"command"`
 	Exit        *int         `json:"exit_code"`
 	Stopped     string       `json:"stopped"`
-	Background  bool         `json:"background"`
 	OutputBytes int64        `json:"output_bytes"`
 	Tail        []string     `json:"output_tail"`
 	Files       []outputFile `json:"output_files,omitempty"`
@@ -52,7 +51,7 @@ func (s *inspection) shellItem(row entry[json.RawMessage], item codex.Item) {
 			return
 		}
 		index = len(s.Commands)
-		s.Commands = append(s.Commands, shellCommand{CallID: item.CallID, Tail: []string{}, ID: row.ID, Command: f.Command, Background: bg != 0})
+		s.Commands = append(s.Commands, shellCommand{CallID: item.CallID, Tail: []string{}, ID: row.ID, Command: f.Command})
 	}
 	if bg != 0 {
 		s.background[bg] = index
@@ -67,7 +66,7 @@ func (s *inspection) shellCall(id int, item codex.Item) {
 	if item.Name == "shell" {
 		if args, err := shell.parse(item.Arguments); err == nil {
 			s.requested[item.CallID] = len(s.Commands)
-			s.Commands = append(s.Commands, shellCommand{CallID: item.CallID, Tail: []string{}, ID: id, Command: args.text["command"], Background: args.background})
+			s.Commands = append(s.Commands, shellCommand{CallID: item.CallID, Tail: []string{}, ID: id, Command: args.text["command"]})
 		}
 		return
 	}
@@ -99,8 +98,6 @@ func (c *shellCommand) collectOutput(item codex.Item, row entry[json.RawMessage]
 
 var outputMarker = regexp.MustCompile(`\n\[\.\.\. truncated: ([0-9]+) bytes; (full output in |full output not saved: )([^\r\n]+) \.\.\.\]\n`)
 
-var excerptMarker = regexp.MustCompile(`\n\[… truncated ([0-9]+) bytes …\]\n`)
-
 func (c *shellCommand) addOutput(data string) {
 	if data == "" {
 		return
@@ -114,14 +111,6 @@ func (c *shellCommand) addOutput(data string) {
 			if data[m[4]:m[5]] == "full output in " {
 				c.Files = append(c.Files, outputFile{strings.Clone(data[m[6]:m[7]]), n})
 			}
-			data = data[m[1]:]
-		}
-	}
-	if m := excerptMarker.FindStringSubmatchIndex(data); m != nil {
-		n, err := strconv.ParseInt(data[m[2]:m[3]], 10, 64)
-		if err == nil {
-			size += n - int64(m[1]-m[0])
-			c.Truncated = true
 			data = data[m[1]:]
 		}
 	}

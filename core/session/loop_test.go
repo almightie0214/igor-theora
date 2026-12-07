@@ -14,7 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -269,36 +268,6 @@ func TestToolErrorsReturnToModel(t *testing.T) {
 	}
 }
 
-func TestShellExcerpt(t *testing.T) {
-	stream := func(prefix string) []byte {
-		return []byte(prefix + "START" + strings.Repeat("가", 2000) + "HIDDEN" + strings.Repeat("나", 2000) + prefix + "END")
-	}
-	w := &worker{shellResult: sandbox.Result{Stdout: stream("out"), Stderr: stream("err"), Exit: -1}, shellErr: errors.New("command interrupted")}
-	p := &provider{replies: []codex.Response{reply(call("s", "shell", `{"command":"cmd"}`)), reply(report("blocked"))}}
-	spec := implementerSession(t, p, w)
-	result, err := session.Run(t.Context(), spec)
-	if err != nil || result.Report == nil || result.Report.Status != "blocked" {
-		t.Fatalf("result %+v, err %v", result, err)
-	}
-	view, err := session.ReadTranscript(t.Context(), spec.Transcript)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := view.Commands[0]
-	if !c.Truncated || c.OutputBytes != int64(len(w.shellResult.Stdout)+len(w.shellResult.Stderr)) || *c.Exit != -1 {
-		t.Fatal(c)
-	}
-	out := outputs(p.requests[1])["s"]
-	for _, part := range []string{"outSTART", "outEND", "errSTART", "errEND", "truncated", "exit_code=-1", w.shellErr.Error()} {
-		if !strings.Contains(out, part) {
-			t.Fatalf("missing %q", part)
-		}
-	}
-	if strings.Contains(out, "HIDDEN") || !utf8.ValidString(out) || len(out) >= len(w.shellResult.Stdout)+len(w.shellResult.Stderr) || w.timeout != 0 {
-		t.Fatal("invalid shell excerpt or default timeout")
-	}
-}
-
 func TestNoProgressCountsConsecutiveReplies(t *testing.T) {
 	msg := reply(codex.Item{Kind: "message", Role: "assistant", Text: "진행 중"})
 	read := reply(call("r", "read", `{"path":"a"}`))
@@ -324,7 +293,6 @@ func TestProviderFailure(t *testing.T) {
 		reason   session.Reason
 	}{
 		{"overflow", reply(), fmt.Errorf("request: %w", codex.ErrContextOverflow), session.ContextFull},
-		{"window", reply(), &codex.ErrWindowTooSmall{ContextTokens: 1024}, session.ContextFull},
 		{"stream", codex.Response{Status: "failed", ErrorCode: "context_length_exceeded"}, nil, session.ContextFull},
 		{"ordinary", reply(), other, session.Failed},
 	} {

@@ -109,17 +109,8 @@ func (s *server) spawn(req request) error {
 	if !filepath.IsLocal(req.Path) || filepath.Base(req.Path) != req.Path {
 		return s.respond(res, errors.New("invalid stderr log name"))
 	}
-	name := filepath.Join("shell-output", req.Path)
-	res.Path = filepath.Join(s.state, name)
-	root, err := os.OpenRoot(s.state)
-	if err != nil {
-		return s.respond(res, err)
-	}
-	defer root.Close()
-	if err := root.MkdirAll("shell-output", 0700); err != nil {
-		return s.respond(res, err)
-	}
-	log, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0600)
+	res.Path = filepath.Join(s.state, "shell-output", req.Path)
+	log, err := openShellLog(s.state, req.Path, os.O_APPEND)
 	if err != nil {
 		return s.respond(res, err)
 	}

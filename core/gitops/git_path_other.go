@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 )
 
-func executablePath(name string) (string, error) { return exec.LookPath(name) }
+func executablePath() (string, error) { return exec.LookPath("git") }
 
 func physicalPath(path string) (string, error) {
 	abs, err := filepath.Abs(path)

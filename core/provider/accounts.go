@@ -18,7 +18,6 @@ type AccountInfo struct {
 	Provider string `json:"provider"`
 	Key      string `json:"key"`
 	Email    string `json:"email"`
-	Kind     string `json:"kind"`
 }
 
 var ErrNoAccount = errors.New("없는 계정")
@@ -49,16 +48,13 @@ func Accounts(dir string) ([]AccountInfo, error) {
 			return
 		}
 		if err == nil {
-			info.Email, info.Kind = auth.Email, "oauth"
-			switch {
-			case len(auth.ServiceAccount) > 0:
+			info.Email = auth.Email
+			if len(auth.ServiceAccount) > 0 {
 				var service struct {
 					Email string `json:"client_email"`
 				}
 				_ = json.Unmarshal(auth.ServiceAccount, &service)
-				info.Email, info.Kind = service.Email, "service_account"
-			case auth.APIKey != "":
-				info.Kind = "api_key"
+				info.Email = service.Email
 			}
 		}
 		list = append(list, info)

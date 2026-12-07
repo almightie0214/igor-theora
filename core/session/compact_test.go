@@ -83,7 +83,7 @@ func TestPrefetchAndRecall(t *testing.T) {
 	path := filepath.Join(testdir.New(t), "session.jsonl")
 	inbox := make(chan session.Message, 2)
 	inbox <- session.Message{From: "human", Text: "지켜야 할\n원문 그대로 <&>"}
-	inbox <- session.Message{From: "coordinator", Text: "answer  두 칸"}
+	inbox <- session.Message{From: "human", Text: "answer  두 칸"}
 	close(inbox)
 	var ordinary []codex.Request
 	var memoReq codex.Request
@@ -212,7 +212,7 @@ func TestSegmentMerge(t *testing.T) {
 				person = strings.Repeat(person, 3000)
 			}
 			inbox := make(chan session.Message, 1)
-			inbox <- session.Message{From: "coordinator", Text: person}
+			inbox <- session.Message{From: "human", Text: person}
 			api := &sessionAPI{window: 100}
 			api.send = func(_ context.Context, r codex.Request) (codex.Response, error) {
 				if isMemo(r) {

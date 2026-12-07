@@ -109,9 +109,6 @@ func Run(ctx context.Context, spec Session) (Result, error) {
 	}
 	s := conversation{Session: spec}
 	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
-	if s.Compact < 1 || s.Compact > 100 {
-		return Result{Reason: Failed}, errors.New("invalid compaction percentage")
-	}
 	ctx, s.cancel = context.WithCancelCause(ctx)
 	defer s.cancel(nil)
 	var warnings string
@@ -188,9 +185,6 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 			if ctx.Err() != nil {
 				return Result{Reason: Canceled}, ctx.Err()
 			}
-			return Result{Reason: ContextFull}, nil
-		}
-		if _, small := errors.AsType[*codex.ErrWindowTooSmall](err); small {
 			return Result{Reason: ContextFull}, nil
 		}
 		if err != nil {
@@ -326,7 +320,7 @@ func (s *conversation) receive() error {
 }
 
 func (s *conversation) appendMessage(m Message) {
-	if m.From != "human" && m.From != "coordinator" && m.From != "harness" {
+	if m.From != "human" && m.From != "harness" {
 		s.log.err = errors.New("unknown inbox sender")
 		return
 	}

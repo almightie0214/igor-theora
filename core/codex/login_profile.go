@@ -55,19 +55,26 @@ func loginAuth(ctx context.Context, opts LoginOptions, token tokenResponse) (*Au
 		if jwt == "" {
 			jwt = token.AccessToken
 		}
-		var err error
-		account, err = AccountIDFromJWT(jwt)
-		if err != nil {
+		var claims struct {
+			Auth struct {
+				AccountID string `json:"chatgpt_account_id"`
+			} `json:"https://api.openai.com/auth"`
+		}
+		if err := jwtClaims(jwt, &claims); err != nil {
 			return nil, err
 		}
+		if claims.Auth.AccountID == "" {
+			return nil, ErrAccountIDMissing
+		}
+		account = claims.Auth.AccountID
 	}
 	ua := ""
 	if opts.Config.Provider == "claude" {
-		ua = claudeOAuthUserAgent(ctx, opts.ReleaseBaseURL)
+		ua = claudeOAuthUserAgent(ctx)
 	}
 	email := token.Account.Email
 	if opts.Config.Provider == "codex" || opts.Config.Provider == "xai" {
-		email, _ = EmailFromJWT(token.IDToken)
+		email = emailFromJWT(token.IDToken)
 	}
 	auth := &Auth{Provider: opts.Config.Provider, AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: account, Email: email, UserAgent: ua,
 		ExpiresAt: time.Now().Add(time.Duration(token.ExpiresIn) * time.Second), path: opts.Path}

@@ -18,7 +18,7 @@ func TestGitPathsAskInsideWriteGrants(t *testing.T) {
 	if err := r.Add(permission.Rule{Action: "write", Target: "**", Effect: "allow", Project: project}); err != nil {
 		t.Fatal(err)
 	}
-	for target, want := range map[string]string{".git": "ask", ".git/config": "ask", "sub/.git/hooks/check": "ask", ".git/modules/m/config": "ask", "src/a.go": "allow"} {
+	for target, want := range map[string]string{".git": "ask", ".git/config": "ask", "sub/.git/hooks/check": "ask", ".git/modules/m/config": "ask", ".gitignore": "allow", "src/a.go": "allow"} {
 		if d := r.Decide(project, "default", "write", target); d.Effect != want || (want == "ask") != (d.Reason != "") {
 			t.Errorf("%s: %+v", target, d)
 		}
@@ -69,7 +69,7 @@ func TestWebRuleHostNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for host, want := range map[string]string{"sub.xn--bcher-kva.example": "deny", "127.0.0.1.": "deny", "sub.127.0.0.1": "ask", "2001:0db8:0:0::1": "deny"} {
+	for host, want := range map[string]string{"sub.xn--bcher-kva.example": "deny", "notxn--bcher-kva.example": "ask", "127.0.0.1.": "deny", "sub.127.0.0.1": "ask", "2001:0db8:0:0::1": "deny"} {
 		if d := r.Decide("", "auto", "web", host); d.Effect != want {
 			t.Errorf("%q: %+v", host, d)
 		}

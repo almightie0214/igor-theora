@@ -15,7 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-var profileSecrets = []string{".theora/secrets", ".claude.json", ".config/gh", ".git-credentials", ".netrc"}
+var profileSecrets = []string{".theora/secrets"}
 
 func startPlatform(ctx context.Context, executable, dir string, policy Policy, env Env, index string, secrets []string) (*Worker, error) {
 	home, err := os.UserHomeDir()
