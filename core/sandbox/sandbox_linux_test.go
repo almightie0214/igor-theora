@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -211,11 +210,7 @@ func installedWorker(t *testing.T, profile, exe string) *sandbox.Worker {
 func TestHostContextStopsCommandGroup(t *testing.T) {
 	dir := testdir.Home(t)
 	exe := filepath.Join(dir, "worker")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./cmd/theora-worker")
-	build.Dir = "../.."
-	if data, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v: %s", err, data)
-	}
+	testdir.Worker(t, exe)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	w, err := sandbox.StartHost(ctx, exe, dir, filepath.Join(dir, "state"))
