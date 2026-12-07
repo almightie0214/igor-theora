@@ -32,6 +32,7 @@ func TestChatTools(t *testing.T) {
 	} {
 		writeFile(t, filepath.Join(repo, name), body)
 	}
+	writeFile(t, filepath.Join(c.profile, "home-note.txt"), "집 표식\n")
 	if err := os.Chmod(filepath.Join(repo, "planted-probe"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -57,6 +58,7 @@ func TestChatTools(t *testing.T) {
 		"absent":   chatFn("absent", "edit", `{"path":"note.txt","old":"x","new":"y"}`),
 	}
 	calls := []codex.Item{chatFn("search", "search", `{"pattern":"마커","glob":"*.txt"}`),
+		chatFn("home", "read", `{"path":"~/home-note.txt"}`),
 		chatFn("picture", "read", `{"path":"picture.PNG"}`), chatFn("wide", "read", `{"path":"wide.png"}`), chatFn("huge", "read", `{"path":"huge.png"}`)}
 	for _, item := range bad {
 		calls = append(calls, item)
@@ -71,6 +73,10 @@ func TestChatTools(t *testing.T) {
 		if strings.Contains(search, forbidden) {
 			t.Fatalf("search shows %s: %s", forbidden, search)
 		}
+	}
+	// ~ is the person's own profile folder.
+	if out := req.output(t, "home"); !strings.Contains(out, "집 표식") {
+		t.Fatal("read ~:", out)
 	}
 	var images []codex.Image
 	for _, item := range req.Items {

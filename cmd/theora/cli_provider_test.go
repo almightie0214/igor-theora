@@ -28,6 +28,7 @@ type cliProvider struct {
 type cliRequest struct {
 	r    *http.Request
 	body []byte
+	at   time.Time
 }
 
 type cliDelta struct {
@@ -156,7 +157,7 @@ func TestCLIProviderWire(t *testing.T) {
 			return
 		}
 		mu.Lock()
-		seen[r.Host] = append(seen[r.Host], cliRequest{r, body})
+		seen[r.Host] = append(seen[r.Host], cliRequest{r, body, time.Now()})
 		attempt := len(seen[r.Host])
 		mu.Unlock()
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -223,6 +224,12 @@ func TestCLIProviderWire(t *testing.T) {
 		}
 		if len(requests) != asked {
 			t.Fatalf("%s: %d requests", p.id, len(requests))
+		}
+		// The broken first stream said Retry-After: 0, so the retry does not wait the default delay.
+		if p.id == "codex" || p.id == "coral" {
+			if wait := requests[1].at.Sub(requests[0].at); wait > time.Second {
+				t.Errorf("%s retried after %v despite Retry-After: 0", p.id, wait)
+			}
 		}
 		t.Run(p.id, func(t *testing.T) { p.checkTurns(t, requests[len(requests)-2], requests[len(requests)-1]) })
 	}

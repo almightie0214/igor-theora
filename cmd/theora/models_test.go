@@ -94,7 +94,8 @@ func TestModelsCommand(t *testing.T) {
 	}
 	// The console's model list shows what the command saved.
 	var got []map[string]any
-	startHomeConsole(t, home, c.profile).getJSON("/api/models", &got)
+	console := startHomeConsole(t, home, c.profile)
+	console.getJSON("/api/models", &got)
 	listed := []map[string]any{
 		{"provider": "claude", "model": "c", "context_window": 2000.0, "configured": false, "efforts": []any{"max", "low"}, "service_tiers": []any{}},
 		{"provider": "codex", "model": "g", "context_window": 3000.0, "configured": false, "efforts": []any{"high", "low"}, "service_tiers": []any{"priority", "ultrafast"}},
@@ -102,6 +103,14 @@ func TestModelsCommand(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, listed) {
 		t.Fatalf("models: %#v", got)
+	}
+	// A new conversation offers the models of logged-in providers whose efforts are known.
+	var offered struct {
+		Models []struct{ Provider, Model string }
+	}
+	console.getJSON("/api/conversations/models", &offered)
+	if want := []struct{ Provider, Model string }{{"claude", "c"}, {"codex", "g"}}; !reflect.DeepEqual(offered.Models, want) {
+		t.Fatalf("conversation models: %+v", offered.Models)
 	}
 
 	// A target whose model lacks the configured tier or effort is passed over: the run asks the next target.

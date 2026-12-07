@@ -23,6 +23,8 @@ func TestCLISettingsFiles(t *testing.T) {
 	for setting, want := range map[string]string{
 		`"compaction_percent":101`: "compaction_percent must be between 1 and 100",
 		`"no_progress_minutes":-1`: "no_progress_minutes must be a nonnegative duration",
+		// Too short to wait for any output: under a millisecond.
+		`"no_progress_minutes":1e-6`: "no_progress_minutes must be a nonnegative duration",
 	} {
 		writeFile(t, config, "{"+setting+","+string(raw[1:]))
 		c.fails(want, "run", id)
@@ -40,6 +42,8 @@ func TestCLISettingsFiles(t *testing.T) {
 		}
 	}
 	env := placeEnv(c.home, c.profile)
+	// A user profile that is not an absolute folder stops the command before it reads anything.
+	childFails("user profile must be absolute", placeEnv(c.home, "profile"), "status")
 	childFails("1455 포트를 쓰는 프로세스를 종료하라", env, "login", "codex")
 	writeFile(t, filepath.Join(c.home, "config", "language.json"), `{"language":"en"}`)
 	childFails("login listener: Stop the process using port 1455", env, "login", "codex")

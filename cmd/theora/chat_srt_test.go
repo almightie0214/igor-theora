@@ -35,22 +35,25 @@ func TestSRTChat(t *testing.T) {
 		t.Fatal(secret, err)
 	}
 	auth := filepath.Join(setup.profile, ".theora", "secrets", "codex-auth.json")
+	// Other tools' credentials in the profile stay out of reach as well.
+	ssh := filepath.Join(setup.profile, ".ssh", "id_test")
+	writeFile(t, ssh, "ssh-private-marker")
 	// The sandbox guards only Git paths that exist when it starts; the fixture repository has no hooks folder.
 	gitConfig, hooks := filepath.Join(repo, ".git", "config"), filepath.Join(repo, ".git", "hooks")
 	if err := os.Mkdir(hooks, 0700); err != nil {
 		t.Fatal(err)
 	}
-	line, _ := json.Marshal(map[string]string{"command": `sh -c "cat ` + filepath.ToSlash(key) + ` ` + filepath.ToSlash(auth) +
+	line, _ := json.Marshal(map[string]string{"command": `sh -c "cat ` + filepath.ToSlash(key) + ` ` + filepath.ToSlash(auth) + ` ` + filepath.ToSlash(ssh) +
 		`; echo boxed > made.txt; echo boxed >> .git/config; echo boxed > .git/hooks/pre-commit"`})
 	if runtime.GOOS == "windows" {
-		line, _ = json.Marshal(map[string]string{"command": `cmd /c "type ` + key + ` & type ` + auth +
+		line, _ = json.Marshal(map[string]string{"command": `cmd /c "type ` + key + ` & type ` + auth + ` & type ` + ssh +
 			` & echo boxed> made.txt & echo boxed>> .git\config & echo boxed> .git\hooks\pre-commit"`})
 	}
 	boxed := func(c *consoleTest, id string, req *chatCall, call string) *chatCall {
 		t.Helper()
 		req.reply(chatFn(call, "shell", string(line)))
 		req = m.next("chat")
-		if out := req.output(t, call); !strings.HasPrefix(out, "샌드박스에서 실행: ") || strings.Contains(out, strings.TrimSpace(string(secret))) || strings.Contains(out, "api_key") {
+		if out := req.output(t, call); !strings.HasPrefix(out, "샌드박스에서 실행: ") || strings.Contains(out, strings.TrimSpace(string(secret))) || strings.Contains(out, "api_key") || strings.Contains(out, "ssh-private-marker") {
 			t.Fatal(out)
 		}
 		if data, err := os.ReadFile(filepath.Join(repo, "made.txt")); err != nil || !strings.Contains(string(data), "boxed") {

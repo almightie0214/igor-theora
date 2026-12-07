@@ -76,6 +76,14 @@ func TestConsoleConversationAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.checkRulesAndWithdrawal(created.ID, repo)
+
+	// Role settings that cannot be read refuse a new conversation with their own cause.
+	home, profile := testdir.Home(t)
+	writeFile(t, filepath.Join(home, "config", "theora.json"), `{"roles":`)
+	broken := startHomeConsole(t, home, profile)
+	if out := broken.check("POST", "/api/conversations", makeBody("말", "", ""), "", nil, 500); !strings.Contains(out, "unexpected end of JSON input") {
+		t.Fatal(out)
+	}
 }
 
 func (c *consoleTest) checkModelsAndFolders(repo string) {

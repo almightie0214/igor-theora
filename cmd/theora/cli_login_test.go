@@ -9,8 +9,10 @@ import (
 	"encoding/pem"
 	"fmt"
 	"net/http"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -60,6 +62,13 @@ func TestCLILogin(t *testing.T) {
 	key := cliRSAKey(t)
 	login("vertex", cliServiceAccount(t, key, "test@example.invalid", "1"))
 	login("vertex", cliServiceAccount(t, key, "other@example.invalid", "2"))
+	if runtime.GOOS == "windows" {
+		// Login makes the secrets folder private: it inherits nothing from the open profile above it.
+		secrets := filepath.Join(c.profile, ".theora", "secrets")
+		if out, err := exec.CommandContext(t.Context(), "icacls", secrets).CombinedOutput(); err != nil || strings.Contains(string(out), "(I)") {
+			t.Fatalf("secrets folder ACL: %s %v", out, err)
+		}
+	}
 	api := startHomeConsole(t, c.home, c.profile)
 	accounts := func(want ...string) {
 		t.Helper()

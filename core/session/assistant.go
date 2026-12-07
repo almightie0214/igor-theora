@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -18,15 +17,13 @@ const turnEnd Reason = "turn_end"
 
 var interrupted = errors.New("사람이 멈춤")
 
-func expandUserPath(profile, path string) (string, error) {
+// expandUserPath resolves ~ to profile, which the program's entry point checked is absolute.
+func expandUserPath(profile, path string) string {
 	name := filepath.ToSlash(path)
 	if name != "~" && !strings.HasPrefix(name, "~/") {
-		return path, nil
+		return path
 	}
-	if !filepath.IsAbs(profile) {
-		return "", fmt.Errorf("user profile must be absolute: %q", profile)
-	}
-	return filepath.Join(profile, filepath.FromSlash(strings.TrimPrefix(name[1:], "/"))), nil
+	return filepath.Join(profile, filepath.FromSlash(strings.TrimPrefix(name[1:], "/")))
 }
 
 func (s *conversation) runAssistant(ctx context.Context) (Result, error) {
