@@ -25,13 +25,13 @@ import (
 var contract string
 
 type Options struct {
-	Home, Worker      string
-	Store             *store.Store
-	Assistant, Reader session.Provider
-	ProviderError     error
-	Delta             func(id string, d codex.StreamEvent)
-	TaskStatus        func(context.Context, string) (string, error)
-	RunTask, StopTask func(string) error
+	Home, Worker             string
+	Store                    *store.Store
+	Assistant, Reader, Judge session.Provider
+	ProviderError            error
+	Delta                    func(id string, d codex.StreamEvent)
+	TaskStatus               func(context.Context, string) (string, error)
+	RunTask, StopTask        func(string) error
 }
 
 type Engine struct {
@@ -57,15 +57,23 @@ type live struct {
 	stream           strings.Builder
 	cancel           context.CancelCauseFunc
 	lastCall         codex.Item
+	approvedTask     *taskArgs
 	mode             string
 	posted, received int
 	noticeThrough    int64
 }
 
-func (e *Engine) SetProviders(assistant, reader session.Provider, err error) {
+func (e *Engine) SetProviders(assistant, reader, judge session.Provider, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.Assistant, e.Reader, e.ProviderError = assistant, reader, err
+	e.Assistant, e.Reader, e.Judge, e.ProviderError = assistant, reader, judge, err
+}
+
+// The design judge is read per check, so a saved setting applies to the next one.
+func (e *Engine) judge() session.Provider {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.Judge
 }
 
 func (l *live) beginTurn(s *session.Session) error {

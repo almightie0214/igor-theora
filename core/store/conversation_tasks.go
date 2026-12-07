@@ -17,6 +17,11 @@ type TaskOrigin struct {
 	Words        []HumanWord `json:"words"`
 }
 
+// UnregisteredWords uses the same cursor advanced by AddConversationTask.
+func (s *Store) UnregisteredWords(id string) ([]HumanWord, error) {
+	return readRows(s.db, id, wordColumns+"WHERE conversation_id=?1 AND seq>(SELECT registered_through FROM conversations WHERE id=?1) ORDER BY seq", readWord)
+}
+
 // TaskRecord reads the model-facing summaries without materializing command logs or gate output.
 func (s *Store) TaskRecord(ctx context.Context, id string) (map[string]any, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})

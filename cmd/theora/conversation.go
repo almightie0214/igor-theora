@@ -44,14 +44,17 @@ func (a *consoleAPI) loadConversationRoles() {
 		err = nil
 	}
 	// Typed nil roles must stay nil interfaces.
-	var assistant, reader session.Provider
+	var assistant, reader, judge session.Provider
 	if roles.Assistant != nil {
 		assistant = roles.Assistant
 	}
 	if roles.Reader != nil {
 		reader = roles.Reader
 	}
-	a.conversations.SetProviders(assistant, reader, err)
+	if roles.Reviewer != nil {
+		judge = roles.Reviewer
+	}
+	a.conversations.SetProviders(assistant, reader, judge, err)
 }
 func (a *consoleAPI) startDetached(exe, id string) error {
 	a.mu.Lock()

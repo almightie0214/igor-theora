@@ -26,6 +26,10 @@ jobs:
           sudo apt-get install -y -qq bubblewrap socat ripgrep
           # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor; bubblewrap needs them.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # Its bwrap profile also strips capabilities inside the sandbox, so srt's seccomp
+          # step cannot open the nested user namespace it needs.
+          ls /etc/apparmor.d | grep -i bwrap || true
+          for p in /etc/apparmor.d/*bwrap*; do [ -f "$p" ] && sudo apparmor_parser -R "$p" || true; done
           npm install -g @anthropic-ai/sandbox-runtime
       - run: go build ./...
       - run: go vet ./...
