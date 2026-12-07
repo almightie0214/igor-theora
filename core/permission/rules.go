@@ -58,7 +58,7 @@ func Load(home string) (*Rules, error) {
 	}
 	r := &Rules{file: filepath.Join(home, "config", "permissions.json"), profile: profile, lockPaths: make(map[string]string)}
 	for _, target := range []string{filepath.Join(home, "config", "console-token"), filepath.Join(secrets, "**"), "~/.ssh/**", "~/.aws/**", "~/.azure/**", "~/.gnupg/**", "~/.config/gh/**", "~/.git-credentials", "~/.netrc", "~/.codex/auth.json", "~/.claude/.credentials.json"} {
-		name := absolute("", profile, target)
+		name := Absolute("", profile, target)
 		root, tree := strings.CutSuffix(folded(name), "/**")
 		if real, err := physical(filepath.FromSlash(root)); err == nil && folded(real) != root {
 			if tree {
