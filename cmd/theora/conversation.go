@@ -96,6 +96,7 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 		"POST /api/conversations":                        a.createConversation,
 		"GET /api/conversations/{id}":                    a.conversationView,
 		"POST /api/conversations/{id}/messages":          a.sendWord,
+		"PUT /api/conversations/{id}/words/{seq}":        a.changeDelivery,
 		"POST /api/conversations/{id}/interrupt":         func(r *http.Request) (any, error) { return okResult(a.conversations.Interrupt(r.PathValue("id"))) },
 		"POST /api/conversations/{id}/permissions/{pid}": a.replyPermission,
 		"PUT /api/conversations/{id}/mode":               a.changeMode,
@@ -150,11 +151,25 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	return c, clientError(err)
 }
 func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
-	var b wordBody
+	var b struct {
+		wordBody
+		Later bool `json:"later"`
+	}
 	if err := decode(r, &b, 80<<20); err != nil {
 		return nil, err
 	}
-	return okResult(a.conversations.Send(r.PathValue("id"), b.Text, b.Images))
+	return okResult(a.conversations.Send(r.PathValue("id"), b.Text, b.Images, b.Later))
+}
+func (a *consoleAPI) changeDelivery(r *http.Request) (any, error) {
+	seq, err := strconv.Atoi(r.PathValue("seq"))
+	if err != nil {
+		return nil, &apiError{400, "잘못된 말 순번"}
+	}
+	var b struct{ Delivery string }
+	if err := decode(r, &b, 1024); err != nil {
+		return nil, err
+	}
+	return okResult(a.conversations.SetDelivery(r.PathValue("id"), seq, b.Delivery))
 }
 func (a *consoleAPI) replyPermission(r *http.Request) (any, error) {
 	var ans conversation.Answer

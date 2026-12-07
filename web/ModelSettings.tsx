@@ -6,16 +6,17 @@ import './settings.css'
 
 const roles = {orchestrator:'조율자', implementer:'구현자', reviewer:'리뷰어', assistant:'대화', reader:'읽기'}
 type Role = keyof typeof roles
-type Target = {provider: string; model: string; effort: string; service_tier?: string}
+type Target = {provider: string; model: string; effort: string; service_tier?: string; context_window?: number}
 type Targets = Record<Role, Target[]>
 // null: the provider did not say; []: the model supports none.
-type Model = {provider: string; model: string; context_window: number; efforts: string[] | null; service_tiers: string[] | null}
+// configured: context_window comes from the target's setting, not the provider's list.
+type Model = {provider: string; model: string; context_window: number; configured: boolean; efforts: string[] | null; service_tiers: string[] | null}
 type Settings = {roles: Targets; providers: string[]}
 type Info = (provider: string, model: string) => Model | undefined
 const endpoint = '/api/settings/roles'
 const unique = (values: string[]) => [...new Set(values.filter(Boolean))].sort()
 
-function Field({value, label, list, hint, save}: {value: string; label: string; list: string; hint?: string; save: (value: string) => void}) {
+function Field({value, label, list, hint, save}: {value: string; label: string; list?: string; hint?: string; save: (value: string) => void}) {
   const [text, setText] = useState<string>()
   return <input aria-label={label} placeholder={hint} list={list} value={text ?? value} onChange={e => setText(e.target.value)}
     onBlur={() => { if (text !== undefined && text !== value) save(text); setText(undefined) }}
@@ -79,13 +80,16 @@ function TargetGroup({role, targets, settings, info, error, save}: {
         return <tr key={i}>
           <td className="target-order">{i+1}</td>
           <td><select aria-label={title(i)+'provider'} value={t.provider}
-            onChange={e => update(i,{provider:e.target.value,service_tier:undefined})}>{providerOptions}</select></td>
-          <td><Field value={t.model} label={title(i)+'모델'} list={'models-'+t.provider} save={model => update(i,{model})}/></td>
+            onChange={e => update(i,{provider:e.target.value,service_tier:undefined,context_window:undefined})}>{providerOptions}</select></td>
+          <td><Field value={t.model} label={title(i)+'모델'} list={'models-'+t.provider} save={model => update(i,{model,context_window:undefined})}/></td>
           <td><Choice value={t.effort} label={title(i)+'effort'} known={model?.efforts} what="effort" list="target-efforts" save={effort => update(i,{effort})}/></td>
           <td className={t.provider === 'codex' ? '' : 'no-tier'}>{t.provider === 'codex' &&
             <Choice value={t.service_tier || ''} label={title(i)+'서비스 등급'} known={model?.service_tiers} what="서비스 등급" tier list="target-tiers"
               save={service_tier => update(i,{service_tier: service_tier || undefined})}/>}</td>
-          <td className="target-window" title="맥락 크기">{context ? '맥락 ' + context.toLocaleString() : ''}</td>
+          <td className="target-window" title="맥락 크기">
+            <Field value={t.context_window ? String(t.context_window) : ''} label={title(i)+'맥락 크기'}
+              hint={context && !model.configured ? context.toLocaleString() : '맥락 크기'}
+              save={v => update(i,{context_window: Number(v.replace(/[,_\s]/g,'')) || undefined})}/></td>
           <td><div className="target-actions">
             <IconButton name="up" label={title(i)+'위로'} disabled={!i} onClick={() => move(i,-1)}/>
             <IconButton name="down" label={title(i)+'아래로'} disabled={i === targets.length-1} onClick={() => move(i,1)}/>
@@ -94,7 +98,7 @@ function TargetGroup({role, targets, settings, info, error, save}: {
         </tr>
       })}</tbody>
     </table>}
-    <form className="target-add" aria-label={roleName+' 대상 추가'} onSubmit={e => e.preventDefault()}>
+    {(role !== 'assistant' || !targets.length) && <form className="target-add" aria-label={roleName+' 대상 추가'} onSubmit={e => e.preventDefault()}>
       <label><select aria-label={roleName+' 추가 provider'} value={draft.provider} onChange={e => setDraft({...draft,provider:e.target.value,service_tier:undefined})}>{providerOptions}</select></label>
       <label><input aria-label={roleName+' 추가 모델'} placeholder="모델" list={'models-'+draft.provider} required value={draft.model} onChange={e => setDraft({...draft,model:e.target.value})}/></label>
       <label><Choice live value={draft.effort} label={roleName+' 추가 effort'} known={known?.efforts} what="effort" list="target-efforts"
@@ -106,7 +110,7 @@ function TargetGroup({role, targets, settings, info, error, save}: {
         save([...targets,draft])
         setDraft({...empty(),provider:draft.provider})
       }}>추가</button>
-    </form>
+    </form>}
   </section>
 }
 

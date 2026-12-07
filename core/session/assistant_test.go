@@ -87,7 +87,7 @@ func checkAssistantTranscript(t *testing.T, path string, offset int64, text stri
 		t.Fatalf("read item %+v, %v", got, err)
 	}
 	seq, _, err := session.Delivered(t.Context(), path)
-	if err != nil || seq != 3 {
+	if err != nil || !slices.Equal(seq, []int{1, 2, 3}) {
 		t.Fatalf("delivered words %d %v", seq, err)
 	}
 }
@@ -103,18 +103,14 @@ func TestAssistantResumeIndexesUnrecordedText(t *testing.T) {
 			inbox <- session.Message{From: "harness", Seq: 19, Text: "통보"}
 			spec.Inbox = inbox
 			var offsets []int64
-			var humanSeq int
 			runUntilIdle(t, spec, func(e session.Event) {
 				if e.Item != nil {
 					offsets = append(offsets, e.Offset)
 				}
-				if e.HumanSeq != 0 {
-					humanSeq = e.HumanSeq
-				}
 			})
 			human, notice, err := session.Delivered(t.Context(), spec.Transcript)
-			if err != nil || human != 4 || humanSeq != 4 || notice != 19 {
-				t.Fatalf("delivery %d/%d, notice %d: %v", human, humanSeq, notice, err)
+			if err != nil || !slices.Equal(human, []int{4}) || notice != 19 {
+				t.Fatalf("delivery %d, notice %d: %v", human, notice, err)
 			}
 			if len(offsets) != 2 {
 				t.Fatal(offsets)

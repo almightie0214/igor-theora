@@ -3,6 +3,7 @@ package sandbox
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -93,7 +94,12 @@ func (p *progress) addProcess(dir string) error {
 		}
 		p.cpu += n
 	}
+	// io needs ptrace read access, which a process loses for a moment while it execs
+	// or drops privileges; its CPU ticks above still count for this sample.
 	data, err := os.ReadFile(filepath.Join(dir, "io"))
+	if errors.Is(err, fs.ErrPermission) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

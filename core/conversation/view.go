@@ -38,6 +38,8 @@ type View struct {
 	Pending *Pending            `json:"pending"`
 	Stream  string              `json:"stream"`
 	Todos   []store.Todo        `json:"todos"`
+	// Waiting holds words the assistant has not received; they join Items when delivered.
+	Waiting []store.HumanWord `json:"waiting"`
 }
 
 func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
@@ -107,6 +109,10 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 		return v, err
 	}
 	v.Todos, err = e.Store.Todos(id)
+	if err != nil {
+		return v, err
+	}
+	v.Waiting, err = e.Store.PendingWords(id, true)
 	if err != nil {
 		return v, err
 	}

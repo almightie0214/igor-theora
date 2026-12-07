@@ -48,13 +48,25 @@ func (r *Role) modelInfo(ctx context.Context, provider, model string, refresh bo
 			c.models = make(map[string]codex.Model)
 		}
 	}
-	old := c.models[model].Window
-	if old > 0 && !refresh {
-		return old, c.models[model], nil
+	known, configured := c.models[model], r.accounts.windows[[2]string{provider, model}]
+	old := known.Window
+	// A stored window stays while its source still matches the setting.
+	current := known.Configured == (configured > 0) && (configured == 0 || old == configured)
+	if old > 0 && !refresh && current {
+		return old, known, nil
 	}
 	fresh, err := r.accounts.fetchModels(ctx, config.Target{Provider: provider, Model: model})
+	// The setting wins over the provider's list, which then only supplies efforts and tiers.
+	if configured > 0 {
+		info, listed := fresh[model]
+		if !listed {
+			info = known
+		}
+		info.Window, info.Configured = configured, true
+		fresh[model], err = info, nil
+	}
 	if fresh[model].Window <= 0 {
-		return old, codex.Model{}, errors.Join(fmt.Errorf("no context window for %s/%s", provider, model), err)
+		return old, codex.Model{}, errors.Join(fmt.Errorf("%s/%s: provider 모델 목록에 맥락 크기가 없습니다. 설정의 이 대상에 context_window를 적으세요", provider, model), err)
 	}
 	// Keep previously known metadata until that particular model is refreshed.
 	maps.DeleteFunc(fresh, func(name string, _ codex.Model) bool {

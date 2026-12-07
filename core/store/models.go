@@ -9,7 +9,7 @@ import (
 )
 
 func (s *Store) LoadModels(ctx context.Context, provider string) (map[string]codex.Model, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT model, context_window, coalesce(efforts,'null'), coalesce(service_tiers,'null')
+	rows, err := s.db.QueryContext(ctx, `SELECT model, context_window, configured, coalesce(efforts,'null'), coalesce(service_tiers,'null')
  FROM models WHERE provider = ?`, provider)
 	if err != nil {
 		return nil, err
@@ -20,7 +20,7 @@ func (s *Store) LoadModels(ctx context.Context, provider string) (map[string]cod
 		var model string
 		var info codex.Model
 		var efforts, tiers []byte
-		if err := rows.Scan(&model, &info.Window, &efforts, &tiers); err != nil {
+		if err := rows.Scan(&model, &info.Window, &info.Configured, &efforts, &tiers); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(efforts, &info.Efforts); err != nil {
@@ -42,10 +42,10 @@ func (s *Store) SaveModels(ctx context.Context, provider string, models map[stri
 	defer tx.Rollback()
 	stamp := queried.UTC().Format(time.RFC3339Nano)
 	for model, info := range models {
-		_, err := tx.ExecContext(ctx, `INSERT INTO models(provider, model, context_window, efforts, service_tiers, queried_at)
- VALUES (?, ?, ?, nullif(?, 'null'), nullif(?, 'null'), ?)
- ON CONFLICT(provider, model) DO UPDATE SET context_window=excluded.context_window, efforts=excluded.efforts,
- service_tiers=excluded.service_tiers, queried_at=excluded.queried_at`, provider, model, info.Window, jsonText{info.Efforts}, jsonText{info.ServiceTiers}, stamp)
+		_, err := tx.ExecContext(ctx, `INSERT INTO models(provider, model, context_window, configured, efforts, service_tiers, queried_at)
+ VALUES (?, ?, ?, ?, nullif(?, 'null'), nullif(?, 'null'), ?)
+ ON CONFLICT(provider, model) DO UPDATE SET context_window=excluded.context_window, configured=excluded.configured, efforts=excluded.efforts,
+ service_tiers=excluded.service_tiers, queried_at=excluded.queried_at`, provider, model, info.Window, info.Configured, jsonText{info.Efforts}, jsonText{info.ServiceTiers}, stamp)
 		if err != nil {
 			return err
 		}
@@ -54,7 +54,7 @@ func (s *Store) SaveModels(ctx context.Context, provider string, models map[stri
 }
 
 func (s *Store) Models() ([]json.RawMessage, error) {
-	return jsonRows(s.db, `SELECT json_object('provider',provider,'model',model,'context_window',context_window,
+	return jsonRows(s.db, `SELECT json_object('provider',provider,'model',model,'context_window',context_window,'configured',json(iif(configured,'true','false')),
  'efforts',json(efforts),'service_tiers',json(service_tiers),'queried_at',queried_at)
  FROM models ORDER BY provider,model`)
 }

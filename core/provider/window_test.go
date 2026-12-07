@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/provider"
 )
 
@@ -159,5 +160,87 @@ func TestWindow(t *testing.T) {
 	put(t, home, "config/theora.json", `{"roles":{"orchestrator":[{"provider":"codex","model":"m","effort":"low"}],"implementer":[{"provider":"codex","model":"missing","effort":"high"}],"reviewer":[{"provider":"codex","model":"m","effort":"low"}]}}`)
 	if _, err := load().Implementer.Complete(t.Context(), codex.Request{}); err == nil || calls.Load() != 3 {
 		t.Fatalf("model started without window: %v, calls %d", err, calls.Load())
+	}
+}
+
+// catalogOnly answers every request with one model list.
+type catalogOnly string
+
+func (body catalogOnly) RoundTrip(*http.Request) (*http.Response, error) {
+	return reply(200, string(body)), nil
+}
+
+// A target's context_window wins over the provider's list, the list fills in
+// without one, and a changed setting replaces the stored value.
+func TestConfiguredWindow(t *testing.T) {
+	home := accountHome(t, false)
+	configure := func(setting string) {
+		target := `{"provider":"codex","model":"m","effort":"high"` + setting + `}`
+		put(t, home, "config/theora.json", fmt.Sprintf(`{"roles":{"orchestrator":[%[1]s],"implementer":[%[1]s],"reviewer":[%[1]s]}}`, target))
+	}
+	window := func(db *memoryStore, listed string) (int, error) {
+		t.Helper()
+		roles, err := provider.Load(home, io.Discard, &http.Client{Transport: catalogOnly(`{"data":[` + listed + `]}`)}, db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return roles.Implementer.Window(t.Context(), "codex", "m")
+	}
+	for _, tc := range []struct {
+		name, listed, setting string
+		want                  codex.Model
+	}{
+		{"setting only", `{"id":"m"}`, `,"context_window":7000`, codex.Model{Window: 7000, Configured: true}},
+		{"setting wins", `{"id":"m","context_length":4096,"supported_reasoning_levels":[{"effort":"high"}]}`, `,"context_window":7000`,
+			codex.Model{Window: 7000, Efforts: []string{"high"}, Configured: true}},
+		{"list only", `{"id":"m","context_length":4096}`, ``, codex.Model{Window: 4096}},
+		{"neither", `{"id":"m"}`, ``, codex.Model{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			configure(tc.setting)
+			db := newStore()
+			got, err := window(db, tc.listed)
+			if got != tc.want.Window || (err == nil) != (got > 0) || (err != nil && !strings.Contains(err.Error(), "context_window를 적으세요")) {
+				t.Fatalf("window %d, %v", got, err)
+			}
+			if saved, ok := db.models["codex"]["m"]; ok != (got > 0) || !reflect.DeepEqual(saved, tc.want) && ok {
+				t.Fatalf("stored %+v", saved)
+			}
+		})
+	}
+	db := newStore()
+	configure(`,"context_window":7000`)
+	window(db, `{"id":"m"}`)
+	configure(`,"context_window":9000`)
+	if got, err := window(db, `{"id":"m"}`); got != 9000 || db.models["codex"]["m"].Window != 9000 {
+		t.Fatalf("changed setting: %d, %v", got, err)
+	}
+	configure(``)
+	if got, err := window(db, `{"id":"m","context_length":4096}`); got != 4096 || db.models["codex"]["m"].Configured {
+		t.Fatalf("removed setting: %d, %v", got, err)
+	}
+}
+
+func TestConfiguredWindowAgrees(t *testing.T) {
+	target := func(window int) []config.Target {
+		return []config.Target{{Provider: "codex", Model: "m", Effort: "high", ContextWindow: window}}
+	}
+	if err := provider.CheckRoles(config.Roles{Orchestrator: target(7000), Implementer: target(0), Reviewer: target(7000)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provider.CheckRoles(config.Roles{Orchestrator: target(7000), Implementer: target(9000), Reviewer: target(7000)}); err == nil {
+		t.Fatal("different windows for one model accepted")
+	}
+}
+
+func TestAssistantSingleTarget(t *testing.T) {
+	one := []config.Target{{Provider: "codex", Model: "m", Effort: "high"}}
+	two := append(one, config.Target{Provider: "codex", Model: "n", Effort: "high"})
+	if err := provider.CheckRoles(config.Roles{Orchestrator: one, Implementer: two, Reviewer: two, Reader: two, Assistant: one}); err != nil {
+		t.Fatal(err)
+	}
+	err := provider.CheckRoles(config.Roles{Orchestrator: one, Implementer: one, Reviewer: one, Assistant: two})
+	if err == nil || !strings.Contains(err.Error(), "roles.assistant: 대화 도우미는 대상 하나만 둡니다") {
+		t.Fatalf("two assistant targets: %v", err)
 	}
 }

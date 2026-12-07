@@ -27,6 +27,7 @@ type accounts struct {
 	http     *http.Client
 	mu       sync.Mutex
 	files    map[string]*account
+	windows  map[[2]string]int // configured context windows by provider and model
 }
 
 type account struct {

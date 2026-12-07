@@ -16,6 +16,8 @@ type Target struct {
 	Model       string `json:"model"`
 	Effort      string `json:"effort"`
 	ServiceTier string `json:"service_tier,omitempty"`
+	// ContextWindow, when set, replaces the window from the provider's model list.
+	ContextWindow int `json:"context_window,omitempty"`
 }
 
 type Roles struct {

@@ -154,7 +154,7 @@ func TestProvidersChangeBetweenTurns(t *testing.T) {
 	checkOutput(t, c.req(), "read", "검색")
 	c.reply(message("첫 답"))
 	c.wait("idle")
-	if err := c.engine.Send(c.id, "다음 턴", nil); err != nil {
+	if err := c.engine.Send(c.id, "다음 턴", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	c.provider = next
@@ -194,9 +194,9 @@ func TestConversationTurn(t *testing.T) {
 	if last.Text != first || len(last.Images) != 1 || !bytes.Equal(last.Images[0].Data, img) {
 		t.Fatalf("첫 입력 %+v", last)
 	}
-	words, err := c.db.HumanWords(c.id, 0)
-	if err != nil || len(words) != 1 || words[0].Body != first || words[0].Seq != 1 {
-		t.Fatal(words, err)
+	word, err := c.db.HumanWord(c.id, 1)
+	if err != nil || word.Body != first || word.Delivery != "delivered" {
+		t.Fatal(word, err)
 	}
 	if req.Stream == nil {
 		t.Fatal("주 요청에 흘림 콜백 없음")
@@ -331,7 +331,7 @@ func (c *chat) checkRegistration() {
 	if pending == nil || pending.ContractName != "AGENTS.md" || pending.ContractText != projectRules || !slices.Equal(pending.Words, []int{1}) {
 		t.Fatal(pending)
 	}
-	if err := c.engine.Send(c.id, "승인 대기 중에 보낸 새 말", nil); err != nil {
+	if err := c.engine.Send(c.id, "승인 대기 중에 보낸 새 말", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.engine.Reply(c.id, pending.ID, conversation.Answer{Decision: "allow_once"}); err != nil {
@@ -383,7 +383,7 @@ func (c *chat) resumeTurn() {
 		t.Fatal(err)
 	}
 	c.engine = conversation.New(c.ctx, c.opts)
-	if err := c.engine.Send(c.id, "이어가기", nil); err != nil {
+	if err := c.engine.Send(c.id, "이어가기", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	req := c.req()
@@ -404,7 +404,7 @@ func (c *chat) resumeTurn() {
 	var evidence struct {
 		Words []string `json:"human_words"`
 	}
-	if err := json.Unmarshal([]byte(brief), &evidence); err != nil || !slices.Equal(evidence.Words, []string{"이어가기"}) {
+	if err := json.Unmarshal([]byte(brief), &evidence); err != nil || !slices.Equal(evidence.Words, []string{"승인 대기 중에 보낸 새 말", "이어가기"}) {
 		t.Fatal(brief, err)
 	}
 	c.judge.reply(call("missing", "verdict", `{"missing":["1. 어떤 결과가 남아야 하나요?"]}`))
@@ -469,5 +469,107 @@ func TestShellEnvironmentAsksInEveryMode(t *testing.T) {
 	c.reply(call("git", "shell", `{"command":"git status","env":{"GIT_CONFIG_COUNT":"1","GIT_CONFIG_KEY_0":"core.fsmonitor","GIT_CONFIG_VALUE_0":"echo"}}`))
 	if p := c.wait("permission").Pending; p == nil || p.Env["GIT_CONFIG_COUNT"] != "1" {
 		t.Fatalf("%+v", p)
+	}
+}
+
+func TestDeliveryTiming(t *testing.T) {
+	c := setup(t)
+	record, err := c.engine.Create(c.ctx, c.repo, "", "auto", "시작", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.id = record.ID
+	c.req()
+	// The model call for 시작 is in flight: every word below arrives while the assistant works.
+	c.send("끝나면 1", true)
+	c.send("바로", false)
+	c.send("끝나면 2", true)
+	c.send("바로 바꿈", true)
+	c.send("거둠", false)
+	if err := c.engine.SetDelivery(c.id, 5, "now"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.engine.SetDelivery(c.id, 6, "withdrawn"); err != nil {
+		t.Fatal(err)
+	}
+	c.reply(call("read", "read", `{"path":"note.txt"}`))
+	req := c.req()
+	checkOutput(t, req, "read", "검색")
+	humans(t, req, "시작", "바로", "바로 바꿈")
+	c.placed(c.wait("working"), []int{1, 3, 5}, 2, 4)
+	for seq, delivery := range map[int]string{3: "later", 6: "now"} {
+		if err := c.engine.SetDelivery(c.id, seq, delivery); err == nil {
+			t.Fatal("전달했거나 거둔 말의 시점이 바뀜", seq)
+		}
+	}
+	c.reply(message("첫 답"))
+	humans(t, c.req(), "시작", "바로", "바로 바꿈", "끝나면 1", "끝나면 2")
+	c.placed(c.wait("working"), []int{1, 3, 5, 2, 4})
+	c.reply(message("둘째 답"))
+	c.wait("idle")
+	c.stopHoldsLater()
+}
+
+// stopHoldsLater checks that a stopped turn keeps words held for its end until the human sends them.
+func (c *chat) stopHoldsLater() {
+	t := c.t
+	t.Helper()
+	c.send("길게 일하기", false)
+	c.req()
+	c.send("멈춘 뒤에는 붙잡음", true)
+	if err := c.engine.Interrupt(c.id); err != nil {
+		t.Fatal(err)
+	}
+	c.placed(c.wait("idle"), []int{1, 3, 5, 2, 4, 7}, 8)
+	select {
+	case req := <-c.provider.requests:
+		t.Fatal("멈춘 뒤 끝나면 말이 전달됨", req.Items)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := c.engine.SetDelivery(c.id, 8, "now"); err != nil {
+		t.Fatal(err)
+	}
+	if req := c.req(); req.Items[len(req.Items)-1].Text != "멈춘 뒤에는 붙잡음" {
+		t.Fatal(req.Items)
+	}
+	c.reply(message("받음"))
+	c.wait("idle")
+}
+
+func (c *chat) send(text string, later bool) {
+	c.t.Helper()
+	if err := c.engine.Send(c.id, text, nil, later); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+// placed checks the words drawn in the conversation, in delivery order, and those waiting.
+func (c *chat) placed(v conversation.View, delivered []int, waiting ...int) {
+	c.t.Helper()
+	var got, wait []int
+	for _, it := range v.Items {
+		if it.Kind == "human" {
+			got = append(got, it.Seq)
+		}
+	}
+	for _, w := range v.Waiting {
+		wait = append(wait, w.Seq)
+	}
+	if !slices.Equal(got, delivered) || !slices.Equal(wait, waiting) {
+		c.t.Fatal(got, wait)
+	}
+}
+
+// humans checks the human words a request carries, in order.
+func humans(t *testing.T, req codex.Request, want ...string) {
+	t.Helper()
+	var got []string
+	for _, item := range req.Items {
+		if item.Kind == "message" && item.Role != "assistant" && slices.Contains([]string{"시작", "끝나면 1", "바로", "끝나면 2", "바로 바꿈", "거둠"}, item.Text) {
+			got = append(got, item.Text)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatal(got)
 	}
 }

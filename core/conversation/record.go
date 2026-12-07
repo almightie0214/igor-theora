@@ -19,8 +19,6 @@ func short(s string) string {
 }
 func (l *live) record(ev session.Event) {
 	switch {
-	case ev.HumanSeq > 0:
-		l.received = ev.HumanSeq
 	case ev.Delta != nil:
 		l.mu.Lock()
 		if ev.Delta.Restart {
@@ -38,8 +36,13 @@ func (l *live) record(ev session.Event) {
 	case ev.Idle:
 		l.mu.Lock()
 		l.stream.Reset()
+		l.idle, l.stopped = true, ev.Interrupted
 		l.mu.Unlock()
 		l.status("idle", "기다림")
+		select {
+		case l.wake <- struct{}{}:
+		default:
+		}
 	case ev.Request != nil && !ev.Memo:
 		l.mu.Lock()
 		l.stream.Reset()

@@ -67,6 +67,10 @@ func TestConsoleConversationAPI(t *testing.T) {
 	}
 	c.check("PUT", "/api/conversations/mode", `{"mode":"edit"}`, "", nil, 200)
 	c.checkConversationView(repo, created.ID, image)
+	// Task origins are words the assistant received; this conversation has no provider.
+	if _, err := c.db.TakeWords(created.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	c.checkRulesAndWithdrawal(created.ID, repo)
 }
 
@@ -83,13 +87,14 @@ func (c *consoleTest) checkConversationView(repo, id, image string) {
 	if len(list) != 0 {
 		t.Fatal(list)
 	}
+	// Without a provider the first word is never delivered, so it waits.
 	var view conversation.View
 	c.getJSON(path+"?limit=1", &view)
-	if view.Branch != "main" || len(view.Items) != 1 || view.Items[0].Text != "첫 말\n원문" || len(view.Items[0].Images) != 1 {
+	if view.Branch != "main" || len(view.Items) != 0 || len(view.Waiting) != 1 || view.Waiting[0].Body != "첫 말\n원문" || len(view.Waiting[0].Images) != 1 {
 		t.Fatal(view)
 	}
 	want, _ := base64.StdEncoding.DecodeString(image)
-	img := c.check("GET", view.Items[0].Images[0], "", "", nil, 200)
+	img := c.check("GET", path+"/images/"+view.Waiting[0].Images[0], "", "", nil, 200)
 	if !bytes.Equal([]byte(img), want) {
 		t.Fatalf("이미지 내용 %x", img)
 	}
@@ -107,7 +112,7 @@ func (c *consoleTest) changeConversation(path string) {
 	c.check("POST", path+"/interrupt", "", "", nil, 200)
 	var view conversation.View
 	c.getJSON(path+"?limit=1", &view)
-	if view.Mode != "edit" || len(view.Todos) != 1 || view.Todos[0].Status != "done" || len(view.Items) != 1 || view.Items[0].Text != "둘째 말" {
+	if view.Mode != "edit" || len(view.Todos) != 1 || view.Todos[0].Status != "done" || len(view.Waiting) != 2 || view.Waiting[1].Body != "둘째 말" {
 		t.Fatal(view)
 	}
 	c.check("GET", path+"?before=-1", "", "", nil, 400)

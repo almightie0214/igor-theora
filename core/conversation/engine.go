@@ -48,19 +48,23 @@ type Engine struct {
 }
 type live struct {
 	*Engine
-	reader           session.Provider
-	c                store.Conversation
-	wake, interrupt  chan struct{}
-	mu               sync.Mutex
-	pending          *Pending
-	answer           chan string
-	stream           strings.Builder
-	cancel           context.CancelCauseFunc
-	lastCall         codex.Item
-	approvedTask     *taskArgs
-	mode             string
-	posted, received int
-	noticeThrough    int64
+	reader          session.Provider
+	c               store.Conversation
+	wake, interrupt chan struct{}
+	mu              sync.Mutex
+	pending         *Pending
+	answer          chan string
+	stream          strings.Builder
+	cancel          context.CancelCauseFunc
+	lastCall        codex.Item
+	approvedTask    *taskArgs
+	mode            string
+	posted          bool
+	noticeThrough   int64
+	// idle: the session waits for a human word. stopped: the human stopped the last turn,
+	// so words held for its end stay held. taken: words that go with the next model call.
+	idle, stopped bool
+	taken         []session.Message
 }
 
 func (e *Engine) SetProviders(assistant, reader, judge session.Provider, err error) {
@@ -142,10 +146,15 @@ func (e *Engine) Create(ctx context.Context, repo, task, mode, text string, imag
 	}
 	return c, err
 }
-func (e *Engine) Send(id, text string, images []codex.Image) error {
+
+// Send stores a human word. A later word waits until the assistant's current turn ends.
+func (e *Engine) Send(id, text string, images []codex.Image, later bool) error {
 	w, err := prepareWord(text, images)
 	if err != nil {
 		return err
+	}
+	if later {
+		w.Delivery = "later"
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -159,21 +168,43 @@ func (e *Engine) Send(id, text string, images []codex.Image) error {
 	if err = saveImages(c.Dir, w.Images, images); err != nil {
 		return err
 	}
-	seq, err := e.Store.AddHumanWord(id, w)
-	if err != nil {
+	if _, err := e.Store.AddHumanWord(id, w); err != nil {
 		discardImages(c.Dir, w.Images)
 		return err
 	}
-	if l := e.active[id]; l != nil {
-		l.posted = seq
-		select {
-		case l.wake <- struct{}{}:
-		default:
-		}
-	} else {
-		e.startLocked(c, "")
-	}
+	e.wakeLocked(c)
 	return nil
+}
+
+// SetDelivery changes when a waiting word goes, or withdraws it.
+func (e *Engine) SetDelivery(id string, seq int, delivery string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := e.ctx.Err(); err != nil {
+		return err
+	}
+	if err := e.Store.SetWordDelivery(id, seq, delivery); err != nil || delivery != "now" {
+		return err
+	}
+	c, err := e.Store.Conversation(id)
+	if err == nil {
+		e.wakeLocked(c)
+	}
+	return err
+}
+
+// wakeLocked lets the conversation's session pick up a word that may go now.
+func (e *Engine) wakeLocked(c store.Conversation) {
+	l := e.active[c.ID]
+	if l == nil {
+		e.startLocked(c, "")
+		return
+	}
+	l.posted = true
+	select {
+	case l.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (e *Engine) startLocked(c store.Conversation, branch string) {
@@ -191,7 +222,11 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		}
 		delete(e.active, c.ID)
 		cancel(nil)
-		if e.ctx.Err() == nil && l.posted > l.received {
+		if e.ctx.Err() != nil || !l.posted {
+			return
+		}
+		// A word sent to a session that then ended is answered by a new one.
+		if words, err := e.Store.PendingWords(c.ID, true); err != nil || len(words) > 0 {
 			c.Mode = l.mode
 			e.startLocked(c, "")
 		}
@@ -215,9 +250,13 @@ func (l *live) run(ctx context.Context, branch string) error {
 		return err
 	}
 	seq, notice, err := session.Delivered(ctx, spec.Transcript)
-	l.received, l.noticeThrough = seq, notice
+	l.noticeThrough = notice
 	spec.Resume = err == nil
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	// Words are taken before the transcript is written; a crash between the two returns them.
+	if err := l.Store.ReturnWords(l.c.ID, seq); err != nil {
 		return err
 	}
 	worker, err := sandbox.StartHost(ctx, l.Worker, l.c.Repo, filepath.Join(l.c.Dir, "workers", time.Now().UTC().Format("20060102T150405.000000000")))
@@ -231,18 +270,10 @@ func (l *live) run(ctx context.Context, branch string) error {
 	life := ctx
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	words, err := l.messages(seq)
-	if err != nil {
-		return err
-	}
-	inbox := make(chan session.Message, max(1, len(words)))
-	for _, m := range words {
-		inbox <- m
-		seq = m.Seq
-	}
+	inbox := make(chan session.Message)
 	spec.Inbox = inbox
 	done := make(chan struct{})
-	go func() { defer close(done); l.feed(ctx, inbox, seq) }()
+	go func() { defer close(done); l.feed(ctx, inbox) }()
 	result, err := session.Run(ctx, spec)
 	stop()
 	<-done
@@ -290,8 +321,8 @@ func (l *live) configure(ctx context.Context, branch string, worker *sandbox.Wor
 	s.Tools.Executor, s.Tools.Harness, s.Tools.MCP, s.Tools.Stall = worker, l.tools(), servers, stall
 	return nil
 }
-func (l *live) messages(seq int) ([]session.Message, error) {
-	words, err := l.Store.HumanWords(l.c.ID, seq)
+func (l *live) take(all bool) ([]session.Message, error) {
+	words, err := l.Store.TakeWords(l.c.ID, all)
 	if err != nil {
 		return nil, err
 	}
@@ -309,31 +340,52 @@ func (l *live) messages(seq int) ([]session.Message, error) {
 	}
 	return result, nil
 }
-func (l *live) feed(ctx context.Context, inbox chan<- session.Message, seq int) {
+
+// feed wakes an idle session with the first waiting word. The rest go with that turn's
+// first model call. During a turn words are taken just before each model call, so a
+// change made while a word waits always applies.
+func (l *live) feed(ctx context.Context, inbox chan<- session.Message) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-l.wake:
 		}
-		messages, err := l.messages(seq)
+		l.mu.Lock()
+		var messages []session.Message
+		var err error
+		if l.idle {
+			messages, err = l.take(!l.stopped)
+		}
+		if len(messages) > 0 {
+			l.idle, l.stopped, l.taken = false, false, messages[1:]
+		}
+		l.mu.Unlock()
 		if err != nil {
 			l.cancel(err)
 			return
 		}
-		for _, m := range messages {
-			select {
-			case <-ctx.Done():
-				return
-			case inbox <- m:
-				seq = m.Seq
-			}
+		if len(messages) == 0 {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case inbox <- messages[0]:
 		}
 	}
 }
 func (l *live) beforeReceive() ([]session.Message, error) {
+	l.mu.Lock()
+	result := l.taken
+	l.taken = nil
+	l.mu.Unlock()
+	now, err := l.take(false)
+	if err != nil {
+		return nil, err
+	}
+	result = append(result, now...)
 	notices, err := l.Store.Notices(l.c.ID, l.noticeThrough)
-	var result []session.Message
 	for _, v := range notices {
 		result = append(result, session.Message{From: "harness", Text: v.Text, Seq: int(v.ID)})
 		l.noticeThrough = v.ID
