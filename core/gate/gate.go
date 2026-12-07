@@ -94,6 +94,7 @@ func Run(ctx context.Context, in Input, deps Deps) (Verdict, error) {
 }
 
 func verify(ctx context.Context, in Input, d Deps, prepareOnly bool) (v Verdict, err error) {
+	d.Repo = d.Repo.ForRun() // the snapshots below are listed and ignore-checked once
 	v.Snapshot = in.Candidate
 	dir, err := os.MkdirTemp(d.Workspace, "gate-")
 	if err != nil {

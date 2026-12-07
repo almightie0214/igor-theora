@@ -27,6 +27,10 @@ func (r *Repo) SetExportBase(dir string, local []string) {
 }
 
 func (r *Repo) exportFiles(ctx context.Context, id string) (map[string]entry, error) {
+	return r.memo.load("export "+id, func() (map[string]entry, error) { return r.listExport(ctx, id) })
+}
+
+func (r *Repo) listExport(ctx context.Context, id string) (map[string]entry, error) {
 	files, err := r.tree(ctx, id)
 	if err != nil {
 		return nil, err

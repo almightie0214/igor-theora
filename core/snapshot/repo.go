@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +28,42 @@ type Repo struct {
 	ignoreDir           string
 	local               map[string]bool
 	excludes            map[string]bool
+	memo                *runMemo
+}
+
+// runMemo keeps one run's snapshot listings. Snapshot ids are immutable and
+// the export base stays put for the run, so each listing is computed once.
+type runMemo struct {
+	mu    sync.Mutex
+	lists map[string]map[string]entry
+}
+
+// ForRun returns a copy that lists each snapshot at most once. Use it for one
+// gate or catch-up run only: ignore rules may change between runs.
+func (r *Repo) ForRun() *Repo {
+	c := *r
+	c.memo = &runMemo{lists: map[string]map[string]entry{}}
+	return &c
+}
+
+func (m *runMemo) load(key string, list func() (map[string]entry, error)) (map[string]entry, error) {
+	if m == nil {
+		return list()
+	}
+	m.mu.Lock()
+	files, ok := m.lists[key]
+	m.mu.Unlock()
+	if ok {
+		return maps.Clone(files), nil
+	}
+	files, err := list()
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	m.lists[key] = maps.Clone(files)
+	m.mu.Unlock()
+	return files, nil
 }
 
 // Open creates or reopens a private store. Exclusions name files or subtrees
@@ -250,6 +287,10 @@ func (r *Repo) FileHashes(ctx context.Context, id string, paths []string) (map[s
 }
 
 func (r *Repo) tree(ctx context.Context, id string) (map[string]entry, error) {
+	return r.memo.load("tree "+id, func() (map[string]entry, error) { return r.listTree(ctx, id) })
+}
+
+func (r *Repo) listTree(ctx context.Context, id string) (map[string]entry, error) {
 	files := make(map[string]entry)
 	if err := checkID(id); err != nil {
 		return nil, err

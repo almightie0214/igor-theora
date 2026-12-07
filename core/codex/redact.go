@@ -67,13 +67,16 @@ func scrub(text string, secrets ...string) string {
 			text = strings.ReplaceAll(text, string(encoded[1:len(encoded)-1]), "[redacted]")
 		}
 	}
-	pattern := regexp.MustCompile(`(?i)("?(?:` + strings.Join(secretFields, "|") + `)"?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|[^\s&,}]+)`)
-	text = pattern.ReplaceAllString(text, `${1}"[redacted]"`)
-	bearer := regexp.MustCompile(`(?i)Bearer\s+[^\s",}]+`)
-	text = bearer.ReplaceAllString(text, "Bearer [redacted]")
-	key := regexp.MustCompile(`sk-ant-[A-Za-z0-9_-]+`)
-	return key.ReplaceAllString(text, "[redacted]")
+	text = secretPattern.ReplaceAllString(text, `${1}"[redacted]"`)
+	text = bearerPattern.ReplaceAllString(text, "Bearer [redacted]")
+	return anthropicKeyPattern.ReplaceAllString(text, "[redacted]")
 }
+
+var (
+	secretPattern       = regexp.MustCompile(`(?i)("?(?:` + strings.Join(secretFields, "|") + `)"?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|[^\s&,}]+)`)
+	bearerPattern       = regexp.MustCompile(`(?i)Bearer\s+[^\s",}]+`)
+	anthropicKeyPattern = regexp.MustCompile(`sk-ant-[A-Za-z0-9_-]+`)
+)
 
 func safeBody(raw []byte, secrets ...string) string {
 	var value any

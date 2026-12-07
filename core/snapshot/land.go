@@ -98,6 +98,7 @@ func commitExport(local func(...string) (string, error), base, message string, p
 
 // MergeExport overlays a projected merge onto the full candidate snapshot.
 func (r *Repo) MergeExport(ctx context.Context, candidate, merged string) (string, error) {
+	r = r.ForRun() // the candidate tree is listed once for both uses below
 	files, err := r.tree(ctx, candidate)
 	if err != nil {
 		return "", err

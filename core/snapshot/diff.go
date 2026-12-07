@@ -68,6 +68,10 @@ func (r *Repo) Diff(ctx context.Context, from, to string, maxBytes int) (Diff, e
 		}
 		diff.Changes = append(diff.Changes, c)
 	}
+	if maxBytes == 0 { // callers that want only the path list skip the patch run
+		diff.Truncated = len(diff.Changes) > 0
+		return diff, nil
+	}
 	patch := patchBuffer{limit: maxBytes}
 	err = r.run(ctx, &patch, append(args, "-p", "--binary", "--")...)
 	diff.Patch, diff.Truncated = patch.buf.Bytes(), patch.truncated
