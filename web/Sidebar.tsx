@@ -58,7 +58,7 @@ export function Sidebar(props: Props) {
     <div className="proj"><IconButton name="side" label="옆 막대 접기" onClick={props.collapse} />
       <label className="pick"><select aria-label="프로젝트 고르기" value={project} onChange={e => props.selectProject(e.target.value)}>
         <option value="">전체</option>{props.projects.map(p => <option key={p.repo} value={p.repo}>{p.name}</option>)}
-      </select><Icon name="down" /></label>
+      </select></label>
     </div>
     <button className={'srow big ' + (!current && !props.conversation && !props.inbox && !props.settingsPage ? 'cur' : '')} onClick={() => navigate('/')}><Icon name="newc"/><span className="t">새 대화</span></button>
     <button className="srow" onClick={props.find}><Icon name="search"/><span className="t">찾기</span><kbd className="kbd">Ctrl K</kbd></button>

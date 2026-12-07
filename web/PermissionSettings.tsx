@@ -74,8 +74,7 @@ export function PermissionSettings({projects}: {projects: Project[]}) {
         <label><select aria-label="동작" value={draft.action} onChange={e => setDraft({...draft, action:e.target.value})}>
           {Object.entries(actions).map(([value,[label]]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
-        <label><input aria-label="대상" aria-describedby="target-example" required value={draft.target} onChange={e => setDraft({...draft, target:e.target.value})}/>
-          <small id="target-example">{actions[draft.action][1]}</small></label>
+        <label><input aria-label="대상" placeholder={actions[draft.action][1]} title={actions[draft.action][1]} required value={draft.target} onChange={e => setDraft({...draft, target:e.target.value})}/></label>
         <label><select aria-label="결과" value={draft.effect} onChange={e => setDraft({...draft, effect:e.target.value})}>
           {Object.entries(effects).map(([value,[label]]) => <option key={value} value={value}>{label}</option>)}
         </select></label>

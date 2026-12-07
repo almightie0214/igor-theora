@@ -54,8 +54,13 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .ib{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;flex:none;border:0;border-radius:6px;background:transparent;color:var(--soft);cursor:pointer;padding:0}
 .ib:hover{background:var(--hover);color:var(--ink)} .ib[aria-pressed=true]{color:var(--accent-fg)}
 
-.btn{height:28px;padding:0 10px;border-radius:6px;border:1px solid var(--line);background:transparent;cursor:pointer;font-size:13px;color:var(--soft);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-.btn:hover{background:var(--hover)}
+.btn{height:28px;padding:0 10px;border-radius:6px;border:0;background:transparent;cursor:pointer;font-size:13px;color:var(--soft);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover,.btn:active{background:var(--hover)}
+/* Controls show no border or arrow; hover and press answer with a background. */
+select{appearance:none;-webkit-appearance:none;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;padding:0 6px;cursor:pointer}
+select:hover:not(:disabled),select:active{background:var(--hover)}
+select:disabled{cursor:default}
+option{background:var(--raised);color:var(--ink)}
 .srow,.btn,.ib,.fchip,.irow,.menu button,.ptab{transition:background-color var(--t-fast)}
 .srow:hover,.btn:hover,.ib:hover,.fchip:hover,.irow:hover,.menu button:hover,.ptab:hover{transition:none}
 

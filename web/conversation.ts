@@ -2,6 +2,7 @@ import { isRunning, isStopped, type Task } from './api'
 import type { Target } from './ChatModel'
 
 export const modes = {default: '묻기', edit: '편집 자동', auto: '모두 자동'}
+export const modeHelp: Record<Mode,string> = {default: '읽기 말고는 규칙에 없으면 묻습니다', edit: '프로젝트 안 편집은 묻지 않습니다', auto: '규칙에 없는 동작을 묻지 않고 실행합니다'}
 export type Mode = keyof typeof modes
 export interface Conversation {
   id: string; repo: string; title: string; task?: string; status: string; error?: string

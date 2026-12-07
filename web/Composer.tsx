@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { conversationEndpoint, conversationPath, errorText, request, taskPath, type Project, type Task } from './api'
-import { modes, type Mode, type Conversation, type View, type Waiting } from './conversation'
+import { modeHelp, modes, type Mode, type Conversation, type View, type Waiting } from './conversation'
 import { ChatModel, effortFor, useChatModels, type Target } from './ChatModel'
 import { FolderPick } from './FolderPick'
 import { IconButton } from './icons'
+import { Modal } from './Modal'
 import { useRead } from './useRead'
 
 const accepted = ['image/png','image/jpeg','image/gif','image/webp']
@@ -109,7 +110,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
     <textarea aria-label="메시지" disabled={busy} placeholder={view ? '메시지 · Task에 전할 말도 여기에' : cli ? '예: p2가 왜 오래 걸려?' : '설계, 질문, Task 등록'}
       value={text} onChange={e => setText(e.target.value)} onPaste={e => {if (e.clipboardData.files.length) {e.preventDefault(); void attachments(Array.from(e.clipboardData.files))}}}
       onKeyDown={e => {if (e.key === 'Enter' && !touch && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {e.preventDefault(); void send(working && (e.ctrlKey || e.metaKey))}}}/>
-    <div className="row"><select aria-label="권한 모드" value={mode} disabled={modeBusy || busy} onChange={e => void changeMode(e.target.value as Mode)}>
+    <div className="row"><select aria-label="권한 모드" title={modeHelp[mode]} value={mode} disabled={modeBusy || busy} onChange={e => void changeMode(e.target.value as Mode)}>
       {Object.entries(modes).map(([value,label]) => <option value={value} key={value}>{label}</option>)}</select>
       <ChatModel value={model} models={models?.data?.models || []} disabled={modeBusy || busy} save={value => void changeModel(value)}/>
       <span className="hint" title={hint}>{hint}</span><input type="file" hidden multiple accept={accepted.join(',')} ref={input}
@@ -118,11 +119,12 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
       {working && <IconButton name="stop" label="응답 멈춤" onClick={() => request(conversationEndpoint(view!.id)+'/interrupt',{}).then(refresh).catch(err => setError(errorText(err)))}/>}
       {working && filled && <IconButton name="later" label="끝나면 전달" onClick={() => void send(true)}/>}
       {(!working || filled) && <IconButton name="send" className="send" label={working ? '바로 전달' : '보내기'} onClick={() => void send()}/>}
-    </div></div>{mode === 'auto' && <div className="dim">규칙에 없는 동작을 묻지 않고 실행합니다</div>}</>
-  const projectLine = <><button className="ctx" aria-expanded={!cli && choosing} disabled={!!cli} onClick={() => setChoosing(!choosing)}>
+    </div></div></>
+  const projectLine = <><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
     <b>{repo.split(/[\\/]/).pop() || '프로젝트 고르기'}</b>{branch?.data?.branch && <><span>·</span><span>⎇ {branch.data.branch}</span></>}<span className="p">{repo}</span></button>
-    {choosing && <div className="project-list card">{projects.map(p => <button key={p.repo} onClick={() => select(p.repo)}>{p.name} <small>{p.repo}</small></button>)}
-      <FolderPick repo={repo} pick={select}/></div>}</>
+    {choosing && <Modal title="프로젝트" close={() => setChoosing(false)}><div className="project-list">
+      {projects.map(p => <button key={p.repo} onClick={() => select(p.repo)}>{p.name} <small>{p.repo}</small></button>)}
+      <FolderPick repo={repo} pick={select}/></div></Modal>}</>
   return <div className={view ? 'ccol' : 'empty'}><div>{!view && <><h2>{cli ? cli.id+'에 대해 물어보세요' : '무엇을 할까요?'}</h2>
     {cli && <p className="lead">이 Task는 CLI로 등록해서 붙은 대화가 없습니다. 여기서 말하면 이 Task에 붙은 대화가 시작됩니다.</p>}</>}
     {box}{!view && projectLine}{defaults?.error && <div role="alert">{defaults.error}</div>}{error && <div role="alert" className="input-error">{error}</div>}
