@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -183,7 +184,7 @@ func TestConsolePush(t *testing.T) {
 func (c *consoleTest) checkPermissionPush(expect func(), received <-chan struct{}) {
 	t := c.t
 	t.Helper()
-	conv, err := c.db.CreateConversation(c.home, "", c.home, "default", store.HumanWord{Body: "대화"}, nil)
+	conv, err := c.db.CreateConversation(c.home, "", c.home, "default", config.Target{}, store.HumanWord{Body: "대화"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -25,13 +25,14 @@ import (
 var contract string
 
 type Options struct {
-	Home, Worker             string
-	Store                    *store.Store
-	Assistant, Reader, Judge session.Provider
-	ProviderError            error
-	Delta                    func(id string, d codex.StreamEvent)
-	TaskStatus               func(context.Context, string) (string, error)
-	RunTask, StopTask        func(string) error
+	Home, Worker      string
+	Store             *store.Store
+	Chat              func(config.Target) session.Provider // binds a conversation's chosen model
+	Reader, Judge     session.Provider
+	ProviderError     error
+	Delta             func(id string, d codex.StreamEvent)
+	TaskStatus        func(context.Context, string) (string, error)
+	RunTask, StopTask func(string) error
 }
 
 type Engine struct {
@@ -59,6 +60,7 @@ type live struct {
 	lastCall        codex.Item
 	approvedTask    *taskArgs
 	mode            string
+	model           config.Target // guarded by Engine.mu
 	posted          bool
 	noticeThrough   int64
 	// idle: the session waits for a human word. stopped: the human stopped the last turn,
@@ -67,10 +69,10 @@ type live struct {
 	taken         []session.Message
 }
 
-func (e *Engine) SetProviders(assistant, reader, judge session.Provider, err error) {
+func (e *Engine) SetProviders(chat func(config.Target) session.Provider, reader, judge session.Provider, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.Assistant, e.Reader, e.Judge, e.ProviderError = assistant, reader, judge, err
+	e.Chat, e.Reader, e.Judge, e.ProviderError = chat, reader, judge, err
 }
 
 // The design judge is read per check, so a saved setting applies to the next one.
@@ -87,10 +89,13 @@ func (l *live) beginTurn(s *session.Session) error {
 	if e.ProviderError != nil {
 		return e.ProviderError
 	}
-	if e.Assistant == nil {
-		return errors.New("provider: roles.assistant 설정 없음")
+	if e.Chat == nil {
+		return errors.New("provider: 역할 설정 없음")
 	}
-	s.Provider, l.reader = e.Assistant, e.Reader
+	if l.model.Model == "" {
+		return errors.New("대화 모델 없음: 입력창 아래에서 모델을 고르세요")
+	}
+	s.Provider, l.reader = chatModel{l}, e.Reader
 	s.Tools.ExternalMCP = nil
 	if l.reader != nil {
 		s.Tools.ExternalMCP = l.externalMCP
@@ -110,7 +115,10 @@ func (e *Engine) Close() {
 }
 
 // Create starts a conversation in mode, or in the saved default when mode is empty.
-func (e *Engine) Create(ctx context.Context, repo, task, mode, text string, images []codex.Image) (store.Conversation, error) {
+func (e *Engine) Create(ctx context.Context, repo, task, mode string, model config.Target, text string, images []codex.Image) (store.Conversation, error) {
+	if err := checkModel(model); err != nil {
+		return store.Conversation{}, err
+	}
 	w, err := prepareWord(text, images)
 	if err != nil {
 		return store.Conversation{}, err
@@ -138,7 +146,7 @@ func (e *Engine) Create(ctx context.Context, repo, task, mode, text string, imag
 	if err := e.ctx.Err(); err != nil {
 		return store.Conversation{}, err
 	}
-	c, err := e.Store.CreateConversation(root, task, filepath.Join(e.Home, "projects", key, "conversations"), mode, w, func(dir string) error { return saveImages(dir, w.Images, images) })
+	c, err := e.Store.CreateConversation(root, task, filepath.Join(e.Home, "projects", key, "conversations"), mode, model, w, func(dir string) error { return saveImages(dir, w.Images, images) })
 	if err == nil {
 		e.startLocked(c, branch)
 	} else if c.Dir != "" {
@@ -209,7 +217,7 @@ func (e *Engine) wakeLocked(c store.Conversation) {
 
 func (e *Engine) startLocked(c store.Conversation, branch string) {
 	ctx, cancel := context.WithCancelCause(e.ctx)
-	l := &live{Engine: e, c: c, mode: c.Mode, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
+	l := &live{Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
 	e.active[c.ID] = l
 	e.wg.Go(func() {
 		err := l.run(ctx, branch)
@@ -227,7 +235,7 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		}
 		// A word sent to a session that then ended is answered by a new one.
 		if words, err := e.Store.PendingWords(c.ID, true); err != nil || len(words) > 0 {
-			c.Mode = l.mode
+			c.Mode, c.Model = l.mode, l.model
 			e.startLocked(c, "")
 		}
 	})

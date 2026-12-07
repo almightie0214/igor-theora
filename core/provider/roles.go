@@ -21,7 +21,15 @@ type Role struct {
 	accounts *accounts
 }
 
-type Roles struct{ Orchestrator, Implementer, Reviewer, Assistant, Reader *Role }
+type Roles struct {
+	Orchestrator, Implementer, Reviewer, Assistant, Reader *Role
+	pool                                                   *accounts
+}
+
+// Chat binds the model a conversation chose. Like roles.assistant it has one target and no fallback.
+func (roles Roles) Chat(t config.Target) *Role {
+	return &Role{name: "assistant", targets: []config.Target{t}, accounts: roles.pool}
+}
 
 func Load(home string, progress io.Writer, client *http.Client, states StateStore) (Roles, error) {
 	if states == nil {
@@ -61,6 +69,7 @@ func Load(home string, progress io.Writer, client *http.Client, states StateStor
 	return Roles{
 		Orchestrator: bind("orchestrator", configured.Orchestrator), Implementer: bind("implementer", configured.Implementer),
 		Reviewer: bind("reviewer", configured.Reviewer), Assistant: bind("assistant", configured.Assistant), Reader: bind("reader", configured.Reader),
+		pool: pool,
 	}, nil
 }
 

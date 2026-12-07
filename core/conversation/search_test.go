@@ -25,7 +25,7 @@ func TestSearchRespectsReadRulesAndGitExcludes(t *testing.T) {
 	if err := c.engine.AddRule(permission.Rule{Action: "read", Target: "private.txt", Effect: "deny", Project: c.repo}); err != nil {
 		t.Fatal(err)
 	}
-	row, err := c.engine.Create(c.ctx, c.repo, "", "", "마커 검색", nil)
+	row, err := c.engine.Create(c.ctx, c.repo, "", "", testModel, "마커 검색", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

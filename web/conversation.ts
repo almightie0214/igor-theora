@@ -1,10 +1,11 @@
 import { isRunning, isStopped, type Task } from './api'
+import type { Target } from './ChatModel'
 
-export const modes = {default: '기본', edit: '편집 자동', auto: '모두 자동'}
+export const modes = {default: '묻기', edit: '편집 자동', auto: '모두 자동'}
 export type Mode = keyof typeof modes
 export interface Conversation {
   id: string; repo: string; title: string; task?: string; status: string; error?: string
-  active_at: string; unread: boolean; tokens: number; mode: Mode
+  active_at: string; unread: boolean; tokens: number; mode: Mode; model: Target
 }
 export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }
 export interface Pending {

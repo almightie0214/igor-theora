@@ -35,7 +35,7 @@ func readerChat(t *testing.T) (*chat, *chat) {
 }
 func (c *chat) first() string {
 	c.t.Helper()
-	rec, err := c.engine.Create(c.ctx, c.repo, "", "", "주 모델만 보는 사람 원문", nil)
+	rec, err := c.engine.Create(c.ctx, c.repo, "", "", testModel, "주 모델만 보는 사람 원문", nil)
 	if err != nil {
 		c.t.Fatal(err)
 	}

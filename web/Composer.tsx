@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { conversationEndpoint, conversationPath, errorText, request, taskPath, type Project, type Task } from './api'
 import { modes, type Mode, type Conversation, type View, type Waiting } from './conversation'
+import { ChatModel, effortFor, useChatModels, type Target } from './ChatModel'
+import { FolderPick } from './FolderPick'
 import { IconButton } from './icons'
 import { useRead } from './useRead'
 
@@ -43,18 +45,20 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
   const [choosing,setChoosing] = useState(false)
   const repo = cli?.repo || project
   const branch = useRead<{branch:string}>(!view && repo ? '/api/projects/branch?repo='+encodeURIComponent(repo) : '',0)
-  const [path,setPath] = useState(repo)
   const [modeBusy,setModeBusy] = useState(false)
   const [defaultsVersion,setDefaultsVersion] = useState(0)
   const defaults = useRead<{mode:Mode}>(view ? '' : '/api/permissions',defaultsVersion)
   const [chosen,setChosen] = useState<Mode>()
   const mode = view?.mode || chosen || defaults?.data?.mode || 'default'
+  const models = useChatModels()
+  const [pick,setPick] = useState<Target>()
+  const first = models?.data?.models[0]
+  const model = view ? view.model : pick || models?.data?.default || (first && {provider:first.provider,model:first.model,effort:effortFor(first.efforts,'medium')})
   const input = useRef<HTMLInputElement>(null)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => {alive.current = false} },[])
   function select(value: string) {
-    if (!value.trim()) return
-    selectRepo(value.trim()); setChoosing(false); setError('')
+    selectRepo(value); setChoosing(false); setError('')
   }
   async function attachments(files: File[]) {
     setReading(n => n+1)
@@ -70,7 +74,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
     try {
       if (view) await request(conversationEndpoint(view.id)+'/messages',{...word,later})
       else {
-        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode:chosen || defaults?.data?.mode,...word})
+        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode:chosen || defaults?.data?.mode,model,...word})
         if (alive.current) navigate(cli ? taskPath(cli.id,c.id) : conversationPath(c.id))
       }
       setText(''); setImages([]); refresh()
@@ -80,6 +84,13 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
   async function changeMode(value: Mode) {
     setModeBusy(true); setError('')
     try {await request((view ? conversationEndpoint(view.id) : '/api/conversations')+'/mode',{mode:value},undefined,'PUT'); setChosen(value); refresh()}
+    catch (err) {setError(errorText(err))}
+    finally {setModeBusy(false)}
+  }
+  async function changeModel(value: Target) {
+    if (!view) {setPick(value); return}
+    setModeBusy(true); setError('')
+    try {await request(conversationEndpoint(view.id)+'/model',value,undefined,'PUT'); refresh()}
     catch (err) {setError(errorText(err))}
     finally {setModeBusy(false)}
   }
@@ -100,6 +111,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
       onKeyDown={e => {if (e.key === 'Enter' && !touch && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {e.preventDefault(); void send(working && (e.ctrlKey || e.metaKey))}}}/>
     <div className="row"><select aria-label="권한 모드" value={mode} disabled={modeBusy || busy} onChange={e => void changeMode(e.target.value as Mode)}>
       {Object.entries(modes).map(([value,label]) => <option value={value} key={value}>{label}</option>)}</select>
+      <ChatModel value={model} models={models?.data?.models || []} disabled={modeBusy || busy} save={value => void changeModel(value)}/>
       <span className="hint" title={hint}>{hint}</span><input type="file" hidden multiple accept={accepted.join(',')} ref={input}
         onChange={e => {void attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
       <IconButton name="clip" label="이미지 붙이기" onClick={() => {if (!busy) input.current?.click()}}/>
@@ -107,11 +119,10 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
       {working && filled && <IconButton name="later" label="끝나면 전달" onClick={() => void send(true)}/>}
       {(!working || filled) && <IconButton name="send" className="send" label={working ? '바로 전달' : '보내기'} onClick={() => void send()}/>}
     </div></div>{mode === 'auto' && <div className="dim">규칙에 없는 동작을 묻지 않고 실행합니다</div>}</>
-  const projectLine = <><button className="ctx" aria-expanded={!cli && choosing} disabled={!!cli} onClick={() => {setPath(repo); setChoosing(!choosing)}}>
+  const projectLine = <><button className="ctx" aria-expanded={!cli && choosing} disabled={!!cli} onClick={() => setChoosing(!choosing)}>
     <b>{repo.split(/[\\/]/).pop() || '프로젝트 고르기'}</b>{branch?.data?.branch && <><span>·</span><span>⎇ {branch.data.branch}</span></>}<span className="p">{repo}</span></button>
     {choosing && <div className="project-list card">{projects.map(p => <button key={p.repo} onClick={() => select(p.repo)}>{p.name} <small>{p.repo}</small></button>)}
-      <label>경로 직접 입력 <input value={path} onChange={e => setPath(e.target.value)} onKeyDown={e => {if (e.key === 'Enter') select(path)}}/></label>
-      <button className="btn" onClick={() => select(path)}>선택</button></div>}</>
+      <FolderPick repo={repo} pick={select}/></div>}</>
   return <div className={view ? 'ccol' : 'empty'}><div>{!view && <><h2>{cli ? cli.id+'에 대해 물어보세요' : '무엇을 할까요?'}</h2>
     {cli && <p className="lead">이 Task는 CLI로 등록해서 붙은 대화가 없습니다. 여기서 말하면 이 Task에 붙은 대화가 시작됩니다.</p>}</>}
     {box}{!view && projectLine}{defaults?.error && <div role="alert">{defaults.error}</div>}{error && <div role="alert" className="input-error">{error}</div>}

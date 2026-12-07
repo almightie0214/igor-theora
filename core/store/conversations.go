@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
@@ -23,11 +24,13 @@ type Conversation struct {
 	ActiveAt  string `json:"active_at"`
 	SeenAt    string `json:"seen_at"`
 	Mode      string `json:"mode"`
-	Dir       string `json:"-"`
-	Status    string `json:"status"`
-	Error     string `json:"error,omitempty"`
-	Unread    bool   `json:"unread"`
-	Tokens    int    `json:"tokens"`
+	// Model answers this conversation; the console changes it per conversation.
+	Model  config.Target `json:"model"`
+	Dir    string        `json:"-"`
+	Status string        `json:"status"`
+	Error  string        `json:"error,omitempty"`
+	Unread bool          `json:"unread"`
+	Tokens int           `json:"tokens"`
 }
 
 // HumanWord.Delivery is now or later while the word waits for the assistant's next model
@@ -40,7 +43,7 @@ type HumanWord struct {
 	RecordedAt string   `json:"recorded_at"`
 }
 
-func (s *Store) CreateConversation(repo, task, parentDir, mode string, first HumanWord, prepare func(dir string) error) (Conversation, error) {
+func (s *Store) CreateConversation(repo, task, parentDir, mode string, model config.Target, first HumanWord, prepare func(dir string) error) (Conversation, error) {
 	var c Conversation
 	if strings.TrimSpace(first.Body) == "" && len(first.Images) == 0 {
 		return c, errors.New("첫 말이 비어 있음")
@@ -50,7 +53,7 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, first Hum
 		return c, err
 	}
 	c.Repo = fileio.NormalizedPath(repo)
-	c.Task, c.Mode, c.Status = task, mode, "working"
+	c.Task, c.Mode, c.Model, c.Status = task, mode, model, "working"
 	title, _, _ := strings.Cut(first.Body, "\n")
 	runes := []rune(strings.TrimSuffix(title, "\r"))
 	c.Title = string(runes[:min(40, len(runes))])
@@ -70,7 +73,7 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, first Hum
 		c.Dir = filepath.Join(parentDir, c.ID)
 		c.CreatedAt = stamp()
 		c.ActiveAt, c.SeenAt = c.CreatedAt, c.CreatedAt
-		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,dir) VALUES(?,?,nullif(?,''),?,?,'',?,?,?)`, c.ID, c.Repo, task, c.Title, c.CreatedAt, c.SeenAt, mode, c.Dir); err != nil {
+		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir) VALUES(?,?,nullif(?,''),?,?,'',?,?,?,?)`, c.ID, c.Repo, task, c.Title, c.CreatedAt, c.SeenAt, mode, jsonText{model}, c.Dir); err != nil {
 			return err
 		}
 		if _, err := addWord(tx, c.ID, first, c.CreatedAt); err != nil {
@@ -84,7 +87,7 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, first Hum
 	return c, err
 }
 
-const conversationColumns = `SELECT c.id,repo,coalesce(task_id,''),title,created_at,active_at,seen_at,mode,dir,
+const conversationColumns = `SELECT c.id,repo,coalesce(task_id,''),title,created_at,active_at,seen_at,mode,model,dir,
  coalesce((SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'working'),
  coalesce((SELECT CASE WHEN role='error' THEN summary END FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),''),
  coalesce((SELECT role='assistant' AND recorded_at>c.seen_at FROM events WHERE conversation_id=c.id AND kind='turn' AND role IN ('assistant','human') ORDER BY id DESC LIMIT 1),0),
@@ -92,7 +95,11 @@ const conversationColumns = `SELECT c.id,repo,coalesce(task_id,''),title,created
 
 func readConversations(db queryer, query, key string) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
-		return r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &c.Dir, &c.Status, &c.Error, &c.Unread, &c.Tokens)
+		var model []byte
+		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.Unread, &c.Tokens); err != nil {
+			return err
+		}
+		return json.Unmarshal(model, &c.Model)
 	}, key)
 }
 func (s *Store) Conversations(project string) ([]Conversation, error) {
@@ -126,6 +133,9 @@ func (s *Store) SeeConversation(id string) error {
 }
 func (s *Store) SetConversationMode(id, mode string) error {
 	return changedOne(s.exec("UPDATE conversations SET mode=? WHERE id=?", mode, id))
+}
+func (s *Store) SetConversationModel(id string, model config.Target) error {
+	return changedOne(s.exec("UPDATE conversations SET model=? WHERE id=?", jsonText{model}, id))
 }
 
 func (s *Store) AddHumanWord(id string, word HumanWord) (int, error) {

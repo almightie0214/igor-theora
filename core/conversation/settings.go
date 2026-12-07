@@ -2,13 +2,18 @@ package conversation
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/permission"
+	"github.com/almightie0214/igor-theora/core/session"
 )
 
 func (e *Engine) consoleSettings() (map[string]json.RawMessage, error) {
@@ -98,6 +103,82 @@ func (e *Engine) SetDefaultMode(mode string) error {
 		return err
 	}
 	return fileio.WriteFile(filepath.Join(dir, "console.json"), append(data, '\n'), 0600)
+}
+
+// chatModel reads the conversation's model at each call, so a change applies to the next call.
+type chatModel struct{ l *live }
+
+func (m chatModel) bind() (session.Provider, config.Target, error) {
+	e := m.l.Engine
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.ProviderError != nil {
+		return nil, m.l.model, e.ProviderError
+	}
+	if e.Chat == nil {
+		return nil, m.l.model, errors.New("provider: 역할 설정 없음")
+	}
+	return e.Chat(m.l.model), m.l.model, nil
+}
+
+// Complete names the chosen model in its error; the assistant never falls back to another one.
+func (m chatModel) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+	p, t, err := m.bind()
+	if err == nil {
+		var res codex.Response
+		if res, err = p.Complete(ctx, req); err == nil || ctx.Err() != nil {
+			return res, err
+		}
+		return res, fmt.Errorf("%s/%s: %w", t.Provider, t.Model, err)
+	}
+	return codex.Response{}, err
+}
+func (m chatModel) Window(ctx context.Context, provider, model string) (int, error) {
+	p, _, err := m.bind()
+	if err != nil {
+		return 0, err
+	}
+	return p.Window(ctx, provider, model)
+}
+func (m chatModel) RefreshWindow(ctx context.Context, provider, model string) (int, int, error) {
+	p, _, err := m.bind()
+	if err != nil {
+		return 0, 0, err
+	}
+	return p.RefreshWindow(ctx, provider, model)
+}
+
+func checkModel(t config.Target) error {
+	if t.Provider == "" || t.Model == "" || t.Effort == "" {
+		return errors.New("대화 모델 없음: 모델과 effort를 고르세요")
+	}
+	return nil
+}
+
+// SetModel changes the conversation's model from its next model call. Another provider
+// cannot read the previous provider's reasoning, so the conversation says so.
+func (e *Engine) SetModel(id string, t config.Target) error {
+	if err := checkModel(t); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c, err := e.Store.Conversation(id)
+	if err != nil {
+		return err
+	}
+	if err = e.Store.SetConversationModel(id, t); err != nil {
+		return err
+	}
+	if l := e.active[id]; l != nil {
+		l.model = t
+	}
+	if c.Model.Provider == "" || c.Model.Provider == t.Provider {
+		return nil
+	}
+	line := fmt.Sprintf("사람이 대화 모델을 %s/%s(%s)에서 %s/%s(%s)로 바꿈 · 말과 도구 결과는 이어지고, %s의 추론 기록은 %s에 넘어가지 않음",
+		c.Model.Provider, c.Model.Model, c.Model.Effort, t.Provider, t.Model, t.Effort, c.Model.Provider, t.Provider)
+	return e.Store.ConversationEvent(id, "notice", "turn", line, map[string]string{"text": line})
 }
 func (e *Engine) loadRules() (*permission.Rules, error) {
 	if e.rules != nil {

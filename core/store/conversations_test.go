@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -18,7 +19,7 @@ func fixtureConversation(t *testing.T) (*store.Store, store.Conversation) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	c, err := db.CreateConversation(home, "", filepath.Join(home, "conversations"), "default", store.HumanWord{Body: "첫 말\n 원문  ", Images: []string{"a.png"}}, nil)
+	c, err := db.CreateConversation(home, "", filepath.Join(home, "conversations"), "default", config.Target{}, store.HumanWord{Body: "첫 말\n 원문  ", Images: []string{"a.png"}}, nil)
 	if err != nil || c.ID != "C-1" || c.Title != "첫 말" {
 		t.Fatal(c, err)
 	}
@@ -248,7 +249,7 @@ func TestConversationActivity(t *testing.T) {
 func TestConversationsAttentionFirst(t *testing.T) {
 	db, c := fixtureConversation(t)
 	home := filepath.Dir(filepath.Dir(c.Dir))
-	newer, err := db.CreateConversation(home, "", filepath.Join(home, "conversations"), "default", store.HumanWord{Body: "둘째"}, nil)
+	newer, err := db.CreateConversation(home, "", filepath.Join(home, "conversations"), "default", config.Target{}, store.HumanWord{Body: "둘째"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
