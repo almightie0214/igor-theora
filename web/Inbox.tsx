@@ -283,7 +283,7 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
               }}>
               {row.read ? <span /> : <span className="u" role="img" aria-label="안 읽음" />}
               <span className="k"><span className={'dot ' + kind.dot} />{kind.label}</span>
-              <span className="g" title={[row.task, row.task_title].filter(Boolean).join(' ')}><span className="id">{row.task}</span> {row.task_title}</span><span className="s">{row.kind === 'stop' ? [endReason(row.choice), row.reason.split('\n')[0]].filter(Boolean).join(' · ') : row.summary}</span>
+              <span className="g" title={[row.task, row.task_title].filter(Boolean).join(' ')}><span className="id">{row.task}</span> {row.task_title}</span><span className="s">{row.kind === 'stop' ? [endReason(row.choice), row.reason.split('\n')[0]].filter(Boolean).join(' · ') : row.choice}</span>
               <time className="w" dateTime={row.recorded_at}>{time.format(new Date(row.recorded_at))}</time>
             </button>
             {isOpen && <div className="iopen">

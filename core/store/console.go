@@ -27,7 +27,7 @@ func (s *Store) Projects() ([]Project, error) {
 }
 
 const decisionJSON = `json_object('id',d.rowid,'kind',d.kind,'task',d.task_id,'round',d.round,'actor',d.actor,'situation',d.situation,
- 'choice',d.choice,'summary',d.choice,'reason',d.reason,'recorded_at',d.recorded_at,'read',json(iif(d.notified,'true','false')))`
+ 'choice',d.choice,'reason',d.reason,'recorded_at',d.recorded_at,'read',json(iif(d.notified,'true','false')))`
 
 const taskDecisions = "SELECT " + decisionJSON + " FROM decisions d WHERE task_id=? ORDER BY rowid"
 const taskMessages = `SELECT json_object('id',id,'conversation_id',conversation_id,'conversation_title',(SELECT title FROM conversations WHERE id=messages.conversation_id),'body',body,'recorded_at',recorded_at,'delivered_at',delivered_at) FROM messages WHERE task_id=? ORDER BY id`
@@ -51,17 +51,16 @@ func (s *Store) ReadInbox(ids []int64, all bool, project string) error {
 const contextRatio = `(SELECT 1.0*u.input/nullif(m.context_window,0) FROM usage u LEFT JOIN models m USING(provider,model)
  WHERE u.session_id=s.id ORDER BY u.rowid DESC LIMIT 1)`
 const sessionEvents = ` FROM events e WHERE e.task_id=s.task_id AND e.transcript_path=s.checkpoint_path`
-const consoleSessions = `SELECT json_object('id',s.id,'role',s.role,'piece',s.piece_id,'round',s.round,'started_at',started_at,'ended_at',ended_at,'end_reason',end_reason,
- 'transcript_path',checkpoint_path,'context_tokens',u.input,'context_window',m.context_window,'context_usage',1.0*u.input/nullif(m.context_window,0),
+const consoleSessions = `SELECT json_object('id',s.id,'role',s.role,'piece',s.piece_id,'started_at',started_at,'ended_at',ended_at,
+ 'context_tokens',u.input,'context_window',m.context_window,'context_usage',1.0*u.input/nullif(m.context_window,0),
  'tokens',(SELECT sum(input+output) FROM usage WHERE session_id=s.id),'cache_percent',(SELECT CASE WHEN count(*)=count(cached_input)
- THEN 100.0*sum(cached_input)/nullif(sum(input),0) END FROM usage WHERE session_id=s.id),
- 'compactions',(SELECT count(*)` + sessionEvents + ` AND kind='compaction')) FROM sessions s
+ THEN 100.0*sum(cached_input)/nullif(sum(input),0) END FROM usage WHERE session_id=s.id)) FROM sessions s
  LEFT JOIN usage u ON u.rowid=(SELECT max(rowid) FROM usage WHERE session_id=s.id)
  LEFT JOIN models m USING(provider,model) WHERE s.task_id=? ORDER BY s.id`
 
 const consolePieces = `SELECT json_object('id',p.id,'round',p.round,'description',description,'acceptance',json(iif(acceptance,'true','false')),
  'status',status,'start_snapshot',start_snapshot,'end_snapshot',end_snapshot,'report',json(report),'commands',json(commands),
- 'session_id',s.id,'started_at',s.started_at,'ended_at',s.ended_at,'context_usage',` + contextRatio + `,
+ 'started_at',s.started_at,'ended_at',s.ended_at,'context_usage',` + contextRatio + `,
  'last_command',(SELECT json_object('summary',summary,'recorded_at',recorded_at)` + sessionEvents + `
  AND e.kind='function_call_output' AND
  (SELECT substr(call.summary,1,instr(call.summary||' ',' ')-1) FROM events call WHERE call.task_id=e.task_id AND
@@ -77,13 +76,11 @@ const consoleCoordinator = `SELECT json_object('id',s.id,'started_at',s.started_
 type ConsoleDetail struct {
 	Origin        *TaskOrigin       `json:"origin"`
 	Summary       TaskSummary       `json:"summary"`
-	Spec          json.RawMessage   `json:"spec"`
 	Rounds        []json.RawMessage `json:"rounds"`
 	Pieces        []json.RawMessage `json:"pieces"`
 	Sessions      []json.RawMessage `json:"sessions"`
 	Decisions     []json.RawMessage `json:"decisions"`
 	Messages      []json.RawMessage `json:"messages"`
-	Usage         []json.RawMessage `json:"usage"`
 	Coordinator   json.RawMessage   `json:"coordinator"`
 	Acceptance    json.RawMessage   `json:"acceptance"`
 	Landing       json.RawMessage   `json:"landing"`
@@ -105,11 +102,6 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 		return d, sql.ErrNoRows
 	}
 	d.Summary = tasks[0]
-	var spec []byte
-	if err := tx.QueryRow("SELECT spec FROM tasks WHERE id=?", id).Scan(&spec); err != nil {
-		return d, err
-	}
-	d.Spec = spec
 	d.Origin, err = taskOrigin(tx, id)
 	if err != nil {
 		return d, err
@@ -122,7 +114,6 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
  'intervention_stage',intervention_stage,'verdict',json(verdict)) FROM rounds WHERE task_id=? ORDER BY number`},
 		{&d.Pieces, consolePieces}, {&d.Sessions, consoleSessions}, {&d.Decisions, taskDecisions},
 		{&d.Messages, taskMessages},
-		{&d.Usage, `SELECT json_object('role',role,'tokens',sum(input+output)) FROM usage WHERE task_id=? GROUP BY role ORDER BY role`},
 	} {
 		*q.dst, err = jsonRows(tx, q.query, id)
 		if err != nil {
@@ -135,7 +126,7 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 	}{
 		{&d.Coordinator, consoleCoordinator},
 		{&d.Acceptance, `SELECT json_object('command',command,'snapshot',snapshot,'pinned_at',pinned_at) FROM acceptance WHERE task_id=?`},
-		{&d.Landing, `SELECT json_object('round',round,'repository',repository,'complete',json(iif(complete,'true','false')),'base_branch',base_branch,
+		{&d.Landing, `SELECT json_object('round',round,'complete',json(iif(complete,'true','false')),'base_branch',base_branch,
  'commit_hash',commit_hash,'push_result',push_result,'worktree_action',worktree_action,'backup_snapshot',backup_snapshot,'recorded_at',recorded_at) FROM landings WHERE task_id=?`},
 	} {
 		rows, err := jsonRows(tx, q.query, id)

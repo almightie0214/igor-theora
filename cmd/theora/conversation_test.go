@@ -90,7 +90,7 @@ func (c *consoleTest) checkConversationView(repo, id, image string) {
 	// Without a provider the first word is never delivered, so it waits.
 	var view conversation.View
 	c.getJSON(path+"?limit=1", &view)
-	if view.Branch != "main" || len(view.Items) != 0 || len(view.Waiting) != 1 || view.Waiting[0].Body != "첫 말\n원문" || len(view.Waiting[0].Images) != 1 {
+	if len(view.Items) != 0 || len(view.Waiting) != 1 || view.Waiting[0].Body != "첫 말\n원문" || len(view.Waiting[0].Images) != 1 {
 		t.Fatal(view)
 	}
 	want, _ := base64.StdEncoding.DecodeString(image)

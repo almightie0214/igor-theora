@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"sync"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -72,7 +71,7 @@ func (r *Role) modelInfo(ctx context.Context, provider, model string, refresh bo
 	maps.DeleteFunc(fresh, func(name string, _ codex.Model) bool {
 		return name != model && (refresh || c.models[name].Window > 0)
 	})
-	if err := r.accounts.states.SaveModels(ctx, provider, fresh, time.Now()); err != nil {
+	if err := r.accounts.states.SaveModels(ctx, provider, fresh); err != nil {
 		return old, codex.Model{}, err
 	}
 	maps.Copy(c.models, fresh)

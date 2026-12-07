@@ -38,7 +38,7 @@ self.addEventListener('push', event => {
     await self.registration.showNotification(
       decision.task + (decision.kind === 'landing' ? ' 착륙' : ' 멈춤'),
       {
-        body: (decision.kind === 'stop' ? decision.choice + ' · ' + decision.reason : decision.summary).replace(/\s+/g, ' ').trim(),
+        body: (decision.kind === 'stop' ? decision.choice + ' · ' + decision.reason : decision.choice).replace(/\s+/g, ' ').trim(),
         tag: decision.task,
         data: { task: decision.task, conversation: decision.origin_conversation },
       },

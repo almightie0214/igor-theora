@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	cli "github.com/almightie0214/igor-theora/cmd/theora"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -24,21 +23,20 @@ type localTransport struct{ local *url.URL }
 
 func TestConsoleModels(t *testing.T) {
 	c := startConsole(t)
-	stamp := time.Date(2026, 12, 7, 1, 2, 3, 0, time.UTC)
 	for p, models := range map[string]map[string]codex.Model{
 		"codex":  {"b": {Window: 300, Configured: true}, "a": {Window: 200, Efforts: []string{"low"}, ServiceTiers: []string{"priority"}}},
 		"claude": {"c": {Window: 100, Efforts: []string{}}},
 	} {
-		if err := c.db.SaveModels(t.Context(), p, models, stamp); err != nil {
+		if err := c.db.SaveModels(t.Context(), p, models); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var got []map[string]any
 	c.getJSON("/api/models", &got)
 	want := []map[string]any{
-		{"provider": "claude", "model": "c", "context_window": 100.0, "configured": false, "efforts": []any{}, "service_tiers": nil, "queried_at": "2026-12-07T01:02:03Z"},
-		{"provider": "codex", "model": "a", "context_window": 200.0, "configured": false, "efforts": []any{"low"}, "service_tiers": []any{"priority"}, "queried_at": "2026-12-07T01:02:03Z"},
-		{"provider": "codex", "model": "b", "context_window": 300.0, "configured": true, "efforts": nil, "service_tiers": nil, "queried_at": "2026-12-07T01:02:03Z"},
+		{"provider": "claude", "model": "c", "context_window": 100.0, "configured": false, "efforts": []any{}, "service_tiers": nil},
+		{"provider": "codex", "model": "a", "context_window": 200.0, "configured": false, "efforts": []any{"low"}, "service_tiers": []any{"priority"}},
+		{"provider": "codex", "model": "b", "context_window": 300.0, "configured": true, "efforts": nil, "service_tiers": nil},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("models: %#v", got)
@@ -64,7 +62,7 @@ func TestModelsCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err := db.SaveModels(t.Context(), "claude", map[string]codex.Model{"c": {Window: 500, Efforts: []string{}}}, time.Now()); err != nil {
+	if err := db.SaveModels(t.Context(), "claude", map[string]codex.Model{"c": {Window: 500, Efforts: []string{}}}); err != nil {
 		t.Fatal(err)
 	}
 	var dropHigh atomic.Bool

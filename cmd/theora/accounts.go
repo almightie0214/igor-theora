@@ -17,7 +17,6 @@ import (
 type consoleAccount struct {
 	store.AccountSnapshot
 	Email    string `json:"email,omitempty"`
-	Kind     string `json:"kind,omitempty"`
 	LoggedIn bool   `json:"logged_in"`
 }
 
@@ -53,7 +52,7 @@ func consoleAccounts(home string, db *store.Store) ([]consoleAccount, error) {
 		if s.Windows == nil {
 			s.Windows = []store.AccountWindow{}
 		}
-		rows = append(rows, consoleAccount{s, info.Email, info.Kind, true})
+		rows = append(rows, consoleAccount{s, info.Email, true})
 		seen[info.Provider] = true
 	}
 	for _, targets := range roles.All() {

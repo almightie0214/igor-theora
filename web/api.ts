@@ -28,7 +28,6 @@ export interface Decision {
   situation: string
   choice: string
   reason: string
-  summary: string
   recorded_at: string
   read: boolean
 }
@@ -39,7 +38,6 @@ export interface Account {
   account: string
   logged_in: boolean
   email?: string
-  kind?: string
   plan?: string
   credits?: string
   credit_state?: string

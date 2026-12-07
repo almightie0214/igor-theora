@@ -45,7 +45,7 @@ func TestLogoutReservesNumber(t *testing.T) {
 	}
 	login("third")
 	rows, err := provider.Accounts(dir)
-	if err != nil || len(rows) != 2 || rows[0].Key != "coral" || rows[1].Key != "coral-3" || rows[1].Kind != "api_key" {
+	if err != nil || len(rows) != 2 || rows[0].Key != "coral" || rows[1].Key != "coral-3" {
 		t.Fatal(rows, err)
 	}
 }

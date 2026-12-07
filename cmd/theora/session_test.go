@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -38,7 +37,7 @@ func consoleSession(t *testing.T) (*consoleTest, string, store.Checkpoint) {
 
 func TestConsoleSessionUsage(t *testing.T) {
 	c, id, cp := consoleSession(t)
-	if err := c.db.SaveModels(t.Context(), "p", map[string]codex.Model{"m": {Window: 100}}, time.Now()); err != nil {
+	if err := c.db.SaveModels(t.Context(), "p", map[string]codex.Model{"m": {Window: 100}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, input := range []int{10, 50} {

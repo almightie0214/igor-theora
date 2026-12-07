@@ -16,7 +16,6 @@ type shellCommand struct {
 	Command     string       `json:"command"`
 	Exit        *int         `json:"exit_code"`
 	Stopped     string       `json:"stopped"`
-	Background  bool         `json:"background"`
 	OutputBytes int64        `json:"output_bytes"`
 	Tail        []string     `json:"output_tail"`
 	Files       []outputFile `json:"output_files,omitempty"`
@@ -52,7 +51,7 @@ func (s *inspection) shellItem(row entry[json.RawMessage], item codex.Item) {
 			return
 		}
 		index = len(s.Commands)
-		s.Commands = append(s.Commands, shellCommand{CallID: item.CallID, Tail: []string{}, ID: row.ID, Command: f.Command, Background: bg != 0})
+		s.Commands = append(s.Commands, shellCommand{CallID: item.CallID, Tail: []string{}, ID: row.ID, Command: f.Command})
 	}
 	if bg != 0 {
 		s.background[bg] = index
@@ -67,7 +66,7 @@ func (s *inspection) shellCall(id int, item codex.Item) {
 	if item.Name == "shell" {
 		if args, err := shell.parse(item.Arguments); err == nil {
 			s.requested[item.CallID] = len(s.Commands)
-			s.Commands = append(s.Commands, shellCommand{CallID: item.CallID, Tail: []string{}, ID: id, Command: args.text["command"], Background: args.background})
+			s.Commands = append(s.Commands, shellCommand{CallID: item.CallID, Tail: []string{}, ID: id, Command: args.text["command"]})
 		}
 		return
 	}
