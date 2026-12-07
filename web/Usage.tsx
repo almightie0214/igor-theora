@@ -1,19 +1,17 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { AlertDialog } from '@astryxdesign/core/AlertDialog'
-import { conversationPath, request, taskPath, type Account } from './api'
-import { IconButton } from './icons'
+import { conversationPath, errorText, request, taskPath, type Account } from './api'
+import { CopyButton, IconButton } from './icons'
 import { useRead } from './useRead'
+import { compact } from './detail'
 import './settings.css'
 
 type Totals = {input: number; cached_input: number | null; output: number}
 type Detail = Totals & {role: string; provider: string; model: string; account: string}
 type Row = Totals & {kind: 'task' | 'conversation'; id: string; title: string; repo: string; last_at: string; details: Detail[]}
 type Report = {rows: Row[]; total: Totals}
-const compact = new Intl.NumberFormat('en', {notation:'compact', maximumFractionDigits:1})
-const number = (n: number) => compact.format(n).toLowerCase()
 const cache = (t: Totals) => t.cached_input === null ? '' : (t.input ? Math.round(100*t.cached_input/t.input) : 0)+'%'
 const date = new Intl.DateTimeFormat('ko-KR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
-const message = (e: unknown) => e instanceof Error ? e.message : String(e)
 
 function resetTime(at: string | null, now: number) {
   if (!at) return ''
@@ -40,7 +38,7 @@ function Accounts({accounts, refresh, now}: {accounts?: Account[]; refresh: () =
       const result = await request<{errors: Record<string,string>}>('/api/accounts/refresh',{})
       setFailures(result.errors)
     } catch (e) {
-      setError(message(e))
+      setError(errorText(e))
     } finally {
       setBusy('')
       refresh()
@@ -53,7 +51,7 @@ function Accounts({accounts, refresh, now}: {accounts?: Account[]; refresh: () =
     try {
       await request('/api/accounts/'+encodeURIComponent(remove.account),undefined,undefined,'DELETE')
     } catch (e) {
-      setError(message(e))
+      setError(errorText(e))
     } finally {
       refresh()
       setBusy('')
@@ -89,9 +87,7 @@ function Accounts({accounts, refresh, now}: {accounts?: Account[]; refresh: () =
           </>}
         </div>
         {a.logged_in ? <IconButton name="logout" label={a.account+' 로그아웃'} disabled={!!busy} onClick={() => setRemove(a)}/> :
-          <IconButton name="copy" label={command+' 명령 복사'} onClick={async () => {
-            try { await navigator.clipboard.writeText(command) } catch { setError('로그인 명령을 복사할 수 없습니다.') }
-          }}/>}
+          <CopyButton text={command} label={command+' 명령 복사'}/>}
       </div>
     })}
     <AlertDialog className="stop-dialog" width={420} isOpen={!!remove} onOpenChange={open => { if (!open && !busy) setRemove(undefined) }}
@@ -103,7 +99,7 @@ function Accounts({accounts, refresh, now}: {accounts?: Account[]; refresh: () =
 function UsageRows({report,project,navigate}: {report: Report; project: string; navigate: (path: string) => void}) {
   const [expanded,setExpanded] = useState('')
   return <>
-    <p className="token-total">입력 <b>{number(report.total.input)}</b>{cache(report.total) && <> · 캐시 적중 <b>{cache(report.total)}</b></>} · 출력 <b>{number(report.total.output)}</b></p>
+    <p className="token-total">입력 <b>{compact(report.total.input)}</b>{cache(report.total) && <> · 캐시 적중 <b>{cache(report.total)}</b></>} · 출력 <b>{compact(report.total.output)}</b></p>
     {!!report.rows.length &&
       <table className="usage-table" aria-label="Task·대화별 토큰"><thead><tr>
         <th scope="col" aria-label="이름"/>{!project && <th scope="col" aria-label="프로젝트"/>}
@@ -120,12 +116,12 @@ function UsageRows({report,project,navigate}: {report: Report; project: string; 
               if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); navigate(path) }
             }}>{title}</a></div></td>
           {!project && <td className="usage-project" title={r.repo}>{r.repo.split(/[\\/]/).pop()}</td>}
-          <td data-label="입력">{number(r.input)}</td><td data-label="캐시">{cache(r)}</td><td data-label="출력">{number(r.output)}</td>
+          <td data-label="입력">{compact(r.input)}</td><td data-label="캐시">{cache(r)}</td><td data-label="출력">{compact(r.output)}</td>
           <td className="usage-time"><time dateTime={r.last_at} title={r.last_at}>{date.format(new Date(r.last_at))}</time></td>
         </tr>{open && <tr className="usage-detail"><td colSpan={project ? 5 : 6}>
           <ul aria-label={title+' 세부 사용량'}>{r.details.map(d => <li key={JSON.stringify([d.role,d.provider,d.model,d.account])}>
             <span>{[d.role,d.provider,d.model,d.account].filter(Boolean).join(' · ')}</span>
-            <small>입력 {number(d.input)} · 캐시 {cache(d)} · 출력 {number(d.output)}</small>
+            <small>입력 {compact(d.input)} · 캐시 {cache(d)} · 출력 {compact(d.output)}</small>
           </li>)}</ul>
         </td></tr>}</Fragment>
       })}</tbody></table>}

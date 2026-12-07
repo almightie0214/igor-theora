@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { conversationEndpoint, endReason, isRunning, isStopped, request, taskEndpoint, type Task } from './api'
+import { conversationEndpoint, endReason, errorText, isRunning, isStopped, request, taskEndpoint, type Task } from './api'
 import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall, type View } from './conversation'
-import { timeOf, type Detail } from './detail'
+import { dayLabel, stageNames, timeOf, type Detail } from './detail'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { OutputPath } from './progress'
@@ -14,7 +14,7 @@ export function Withdraw({task,id,refresh}: {task: string; id: number; refresh: 
   return <><button disabled={busy} className="btn" onClick={async () => {
     setBusy(true); setError('')
     try {await request(taskEndpoint(task)+'/messages/'+id,undefined,undefined,'DELETE'); refresh()}
-    catch (err) {setError(String(err)); setBusy(false)}
+    catch (err) {setError(errorText(err)); setBusy(false)}
   }}><Icon name="undo"/>거두기</button>{error && <span role="alert">{error}</span>}</>
 }
 function Tell({item,conversation,archived,changed,refresh}: {item:Item; conversation:string; archived:boolean; changed:string; refresh:()=>void}) {
@@ -40,8 +40,7 @@ function taskStatus(t: Task) {
   if (isStopped(t)) return ['멈춤',t.stop_reason || endReason(t.end_reason),'회차 '+t.round].filter(Boolean).join(' · ')
   if (t.end_reason === 'passed') return '착륙 · 회차 '+t.round
   if (!isRunning(t)) return '대기'
-  const stages: Record<string,string> = {feedback:'피드백 강화',new_session:'새 세션',split:'분할',stop:'멈춤'}
-  return ['진행 중','회차 '+t.round, stages[t.intervention_stage || ''] || t.intervention_stage].filter(Boolean).join(' · ')
+  return ['진행 중','회차 '+t.round, stageNames[t.intervention_stage || ''] || t.intervention_stage].filter(Boolean).join(' · ')
 }
 function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) => void}) {
   const detail = useRead<Detail>(task ? taskEndpoint(task.id) : '', task?.last_event_at || 0)
@@ -53,11 +52,6 @@ function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) =>
     <div>{item.text}{landing && ' · '+landing.worktree_action}</div>
     {!!keys?.length && <div>마지막 실패 키 · {Array.from(new Set(keys)).join(' · ')}</div>}
     {task && <button className="btn" onClick={() => open(task.id)}>패널에서 보기</button>}</details>
-}
-function day(at: string) {
-  const date = new Date(at), today = new Date(), yesterday = new Date()
-  yesterday.setDate(today.getDate()-1)
-  return date.toDateString() === today.toDateString() ? '오늘' : date.toDateString() === yesterday.toDateString() ? '어제' : date.toLocaleDateString('ko-KR')
 }
 const decisions: Record<string,string> = {allow_once:'이번만 허용됨',deny:'거부됨',rule:'규칙으로 허용됨',canceled:'취소됨'}
 
@@ -101,7 +95,7 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
       const node = document.getElementById('item-'+before)
       if (node) position.current = {id:before,top:node.getBoundingClientRect().top}
       setOlder(prev => [...page.items,...prev]); setEnd(page.items.length < 50); setError('')
-    } catch (err) { if (!abort.current.signal.aborted) setError(String(err)) }
+    } catch (err) { if (!abort.current.signal.aborted) setError(errorText(err)) }
     finally { loading.current = false }
   }
   useLayoutEffect(() => {
@@ -147,7 +141,7 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
   }
   return <div className="chat" ref={chat} onScroll={() => {const box = chat.current!; bottom.current=box.scrollHeight-box.clientHeight-box.scrollTop < 24; if (box.scrollTop < 48) void previous()}}>
     <div>{error && <button className="btn" onClick={previous}>{error} · 다시 읽기</button>}
-    {items.map((it,i) => <div key={it.id} id={'item-'+it.id}>{(!i || day(it.recorded_at) !== day(items[i-1].recorded_at)) && <div className="dayl">{day(it.recorded_at)}</div>}{content(it)}</div>)}
+    {items.map((it,i) => <div key={it.id} id={'item-'+it.id}>{(!i || dayLabel(it.recorded_at) !== dayLabel(items[i-1].recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>}{content(it)}</div>)}
     {stream ? <div className="msg"><Markdown text={stream}/></div> : view.status === 'working' && <div className="working"><i className="dot run pulse"/>작업 중</div>}
     {view.pending && !asks.has(view.pending.id) && <Permission key={view.pending.id} p={view.pending} conversation={view.id} repo={view.repo} mode={view.mode} refresh={refresh}/>}
     </div></div>

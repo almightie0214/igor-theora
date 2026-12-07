@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AlertDialog } from '@astryxdesign/core/AlertDialog'
-import { isRunning, request, taskEndpoint, taskPath, type Decision } from './api'
-import { Clock, Elapsed, timeOf, type Detail } from './detail'
+import { errorText, isRunning, request, taskEndpoint, taskPath, type Decision } from './api'
+import { Clock, compact, Elapsed, timeOf, type Detail } from './detail'
 import { Picker } from './Todos'
 import { Withdraw } from './Chat'
 import { conversationPath, type Task } from './api'
-import { IconButton } from './icons'
+import { CopyButton, IconButton } from './icons'
 import { Progress } from './progress'
 import { PanelTabs } from './PanelTabs'
 import { Commands } from './Commands'
@@ -35,13 +35,9 @@ function VisibleClock({ active, children }: { active: boolean; children: ReactNo
 }
 
 export function ErrorBand({ stage, text }: { stage: string; text: string }) {
-  const [copyError, setCopyError] = useState('')
-  return <><div className={'banner' + (stage === '연결' ? '' : ' err')} role="alert"><i className="dot" />
+  return <div className={'banner' + (stage === '연결' ? '' : ' err')} role="alert"><i className="dot" />
     <b>{stage}</b><span className="bt source-text">{text}</span>
-    <IconButton name="copy" label="진단 복사" onClick={async () => {
-      try { await navigator.clipboard.writeText(text); setCopyError('') }
-      catch { setCopyError('클립보드에 복사할 수 없음') }
-    }} /></div>{copyError && <div role="status" className="dim">{copyError}</div>}</>
+    <CopyButton text={text} label="진단 복사" /></div>
 }
 
 const kinds = {
@@ -105,7 +101,7 @@ export function Panel({ detail, route, version, navigate, close, connectionError
       if (mounted.current) refresh()
     } catch (error) {
       if (mounted.current) {
-        setStopError(error instanceof Error ? error.message : String(error))
+        setStopError(errorText(error))
         if (route.tab !== 'progress') navigate(path)
       }
     } finally {
@@ -127,14 +123,13 @@ export function Panel({ detail, route, version, navigate, close, connectionError
   const chooseSession = (id: number) => navigate(base + '/context?session=' + id)
   if (route.piece) return <VisibleClock active={active}><PieceView key={route.piece} {...{detail, piece, sessions, current, selected, version, choose, chooseSession}}
     back={() => navigate(path)}/></VisibleClock>
-  const tokens = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 }).format(task.tokens).replace('K', 'k')
   return <VisibleClock active={active}>
     <div className="phead"><Picker task={task} tasks={tasks} choose={chooseTask}/>
       {active && <IconButton name="stop" label="멈춤…" onClick={() => setConfirm(true)} />}
       <IconButton name="close" label="패널 닫기" onClick={close} /></div>
     <PanelTabs selected={selected} choose={choose}>
       {task.round > 0 && <div className="meta">회차 {task.round}
-        {task.started_at && (active || task.ended_at) && <> · <Elapsed start={task.started_at} end={task.ended_at} /></>} · <span title={task.tokens.toLocaleString() + ' 토큰'}>{tokens}</span></div>}</PanelTabs>
+        {task.started_at && (active || task.ended_at) && <> · <Elapsed start={task.started_at} end={task.ended_at} /></>} · <span title={task.tokens.toLocaleString() + ' 토큰'}>{compact(task.tokens)}</span></div>}</PanelTabs>
     <div className="pbody" id="panel-body" key={selected} role="tabpanel" aria-labelledby={'tab-' + selected}>
       {selected === 'record' && <RecordTab detail={detail} refresh={refresh} />}
       {selected === 'progress' && <>

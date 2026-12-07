@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { AlertDialog } from '@astryxdesign/core/AlertDialog'
-import { request, type Project } from './api'
+import { errorText, request, type Project } from './api'
 import { modes, type Mode, type Rule } from './conversation'
 import { IconButton } from './icons'
 import { useRead } from './useRead'
@@ -34,7 +34,7 @@ export function PermissionSettings({projects}: {projects: Project[]}) {
       await request(path, body, undefined, method)
       if (method === 'POST') setDraft({...draft, target:''})
     } catch (err) {
-      setError({method, message:err instanceof Error ? err.message : String(err)})
+      setError({method, message:errorText(err)})
     } finally {
       setBusy(false)
       setRemove(null)

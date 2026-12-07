@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { conversationEndpoint, request } from './api'
+import { conversationEndpoint, errorText, request } from './api'
 import { modes, toolName, type Mode, type Pending } from './conversation'
 
 function ruleTarget(p: Pending) {
@@ -37,7 +37,7 @@ export function Permission({p, conversation, repo, mode, refresh}: {p: Pending; 
       await request(conversationEndpoint(conversation)+'/permissions/'+encodeURIComponent(p.id), {decision,
         ...(decision === 'deny' ? {reason} : {}), ...(decision === 'rule' ? {rule:{action:p.action,target,effect:'allow',project:local ? repo : ''}} : {})})
       refresh()
-    } catch (err) { setError(String(err)); setBusy(false) }
+    } catch (err) { setError(errorText(err)); setBusy(false) }
   }
   return <section className="card permit" aria-labelledby={'permit-'+p.id}>
     <h3 tabIndex={-1} ref={title} id={'permit-'+p.id}><i className="dot warn"/> 허락 기다림 · {toolName(p.tool)} <code>{p.target}</code></h3>

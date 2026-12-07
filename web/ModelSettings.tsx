@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { request } from './api'
+import { errorText, request } from './api'
 import { IconButton } from './icons'
 import { useRead } from './useRead'
 import './settings.css'
@@ -148,7 +148,7 @@ export function ModelSettings({version, refresh}: {version: number; refresh: () 
         setErrors({})
         refresh()
       } catch (e) {
-        setErrors(old => ({...old,[role]:e instanceof Error ? e.message : String(e)}))
+        setErrors(old => ({...old,[role]:errorText(e)}))
       }
     })
   }

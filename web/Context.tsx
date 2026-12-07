@@ -1,11 +1,9 @@
 import { Fragment, useContext, useState } from 'react'
-import { byteSize, Clock, timeOf, type Session } from './detail'
+import { byteSize, Clock, compact, timeOf, type Session } from './detail'
 import { Icon } from './icons'
 import { sessionPath, type Segment, type Transcript } from './transcript'
 import { useRead } from './useRead'
 
-const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
-const tokens = (n: number) => compact.format(n).replace('K', 'k')
 
 export function Usage({ s }: { s?: Session }) {
   const now = useContext(Clock)
@@ -13,9 +11,9 @@ export function Usage({ s }: { s?: Session }) {
   const seconds = Math.max(0, Math.floor(((s.ended_at ? Date.parse(s.ended_at) : now) - Date.parse(s.started_at)) / 1000))
   const percent = s.context_usage === null ? null : Math.round(s.context_usage * 100)
   return <div className="usage">
-    {s.context_tokens !== null && <span>맥락 <b>{tokens(s.context_tokens)}</b>{s.context_window !== null && ' / ' + tokens(s.context_window)}</span>}
+    {s.context_tokens !== null && <span>맥락 <b>{compact(s.context_tokens)}</b>{s.context_window !== null && ' / ' + compact(s.context_window)}</span>}
     {percent !== null && <><span className="bar"><i style={{width: Math.min(percent, 100) + '%'}}/></span><span>한도의 {percent}%</span></>}
-    {s.tokens !== null && <span>누적 {tokens(s.tokens)}</span>}
+    {s.tokens !== null && <span>누적 {compact(s.tokens)}</span>}
     {s.cache_percent !== null && <span>캐시 {Math.round(s.cache_percent)}%</span>}
     {s.started_at && <span>{seconds < 60 ? seconds + '초' : Math.floor(seconds / 60) + '분'}</span>}</div>
 }

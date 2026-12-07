@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { conversationEndpoint, request, type Task } from './api'
+import { conversationEndpoint, errorText, request, type Task } from './api'
 import { taskDot, type Todo } from './conversation'
 import { Icon } from './icons'
 
@@ -40,7 +40,7 @@ export function Todos({id,items,refresh,jump}: {id:string; items:Todo[]; refresh
         await request(conversationEndpoint(id)+'/todos',{items:snapshot},undefined,'PUT')
       }
       unsaved.current=false; refresh()
-    } catch (err) {setError(String(err))}
+    } catch (err) {setError(errorText(err))}
     finally {writing.current=false}
   }
   function move(from:number,to:number) {
