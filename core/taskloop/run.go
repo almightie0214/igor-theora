@@ -30,6 +30,7 @@ type Options struct {
 	Client          *http.Client
 	Progress        io.Writer
 	// StartWorker is the only test seam: it keeps srt out of most Task tests; TestTaskWithSRT runs the real one.
+	// Remove it when Tasks can run with the sandbox off; tests then use that setting.
 	StartWorker func(context.Context, string, string, sandbox.Policy, sandbox.Env) (Worker, error)
 	// Filled by configure from theora.json.
 	roles   provider.Roles
