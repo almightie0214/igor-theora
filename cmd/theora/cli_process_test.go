@@ -19,7 +19,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	cli "github.com/almightie0214/igor-theora/cmd/theora"
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -174,7 +173,7 @@ func cliConsole(t *testing.T, home, profile, model string, worker bool) *console
 	if worker {
 		exe = installed(t, "console-test")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	// Not t.Context: cleanup stops the console by closing its input.
 	cmd := cliCommand(ctx, t, exe, "", append(placeEnv(home, profile), "THEORA_TEST_CLI_MODEL="+model), "console", "--addr", "127.0.0.1:0")

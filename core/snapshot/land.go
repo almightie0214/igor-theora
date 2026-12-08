@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/fileio"
 	"maps"
 	"os"
 	"os/exec"
@@ -12,6 +11,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
 // Land writes a commit in the private base repository and transfers its objects.
@@ -41,7 +43,7 @@ func (r *Repo) Land(ctx context.Context, id, targetRepo, base, message string, p
 		cmd.Dir = work
 		out, err := cmd.Output()
 		if e, ok := errors.AsType[*exec.ExitError](err); ok {
-			return "", fmt.Errorf("git %s: %w: %s", args[0], err, e.Stderr)
+			return "", gitops.CommandError(args, err, e.Stderr)
 		}
 		return strings.TrimSpace(string(out)), err
 	}

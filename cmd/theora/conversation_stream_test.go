@@ -65,7 +65,7 @@ func modelEndpoint(t *testing.T, finish <-chan struct{}) *http.Client {
 	return &http.Client{Transport: localTransport{addr}}
 }
 
-func newConversationServer(t *testing.T, model *http.Client) (*consoleTest, string, func()) {
+func newConversationServer(t *testing.T, model *http.Client, exe string) (*consoleTest, string, func()) {
 	t.Helper()
 	fixture := newTaskCLI(t)
 	repo := filepath.Join(filepath.Dir(fixture.path), "repo")
@@ -81,7 +81,6 @@ func newConversationServer(t *testing.T, model *http.Client) (*consoleTest, stri
 	const role = `[{"provider":"codex","model":"chat","effort":"low"}]`
 	writeFile(t, filepath.Join(home, "config", "theora.json"), fmt.Sprintf(`{"roles":{"orchestrator":%[1]s,"implementer":%[1]s,"reviewer":%[1]s,"assistant":%[1]s}}`, role))
 	writeFile(t, filepath.Join(fixture.profile, ".theora", "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"fixture"}`)
-	exe := installed(t, "task")
 	db, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +143,7 @@ func TestConversationDeltaAndDetachedRun(t *testing.T) {
 	finish := make(chan struct{})
 	release := sync.OnceFunc(func() { close(finish) })
 	defer release()
-	c, repo, shutdown := newConversationServer(t, modelEndpoint(t, finish))
+	c, repo, shutdown := newConversationServer(t, modelEndpoint(t, finish), installed(t, "task"))
 	writeFile(t, filepath.Join(c.home, "task-listener"), listener.Addr().String())
 	resp := c.request("GET", "/api/events", "", "", nil)
 	defer resp.Body.Close()
@@ -205,7 +204,9 @@ func verifyDetached(t *testing.T, listener *net.TCPListener, shutdown func(), lo
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(6 * time.Second))
+	if err := conn.SetReadDeadline(time.Now().Add(6 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	line, err := bufio.NewReader(conn).ReadString('\n')
 	if err != nil {
 		t.Fatal(err)
@@ -214,6 +215,9 @@ func verifyDetached(t *testing.T, listener *net.TCPListener, shutdown func(), lo
 		t.Fatal(line)
 	}
 	shutdown()
+	if err := conn.SetDeadline(time.Now().Add(6 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = io.WriteString(conn, "x"); err != nil {
 		t.Fatal(err)
 	}

@@ -242,7 +242,7 @@ func (r *Repo) run(ctx context.Context, out io.Writer, args ...string) error {
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = out, &stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("git %s: %w: %s", args[0], err, stderr.String())
+		return gitops.CommandError(args, err, stderr.Bytes())
 	}
 	return nil
 }

@@ -20,7 +20,6 @@ func main() {
 		panic(err)
 	}
 	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(12 * time.Second))
 	fmt.Fprintln(os.Stdout, os.Args[1], os.Args[2])
 	fmt.Fprintln(conn, "ready")
 	var signal [1]byte

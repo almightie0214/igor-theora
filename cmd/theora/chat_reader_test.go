@@ -65,7 +65,7 @@ func chatReaderResult(t *testing.T, req *chatCall, id, want string) {
 	}
 }
 
-func (r *chatCall) check(t *testing.T, m *chatModel, model string, call codex.Item, want string) *chatCall {
+func (r *chatCall) check(t *testing.T, m chatSession, model string, call codex.Item, want string) *chatCall {
 	t.Helper()
 	r.reply(call)
 	next := m.next(model)
@@ -99,7 +99,7 @@ func TestChatReader(t *testing.T) {
 			t.Errorf("unexpected web request %s%s", r.Host, r.URL.Path)
 		}
 	})
-	c, repo, m, _ := chatServer(t)
+	c, repo, model, _ := chatServer(t)
 	exe := installed(t, "mcp")
 	dir, err := config.SecretsDir(c.profile)
 	if err != nil {
@@ -109,6 +109,7 @@ func TestChatReader(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "mcp.json"), string(settings))
 	c.check("POST", "/api/permissions", `{"action":"web","target":"blocked.example.co.uk","effect":"deny"}`, "", nil, 200)
 	id := c.chatCreate(repo, "default", "주 모델만 보는 사람 원문")
+	m := model.in(c, id)
 	req := m.next("chat")
 
 	req.reply(chatFn("read", "web_read", `{"url":"http://example.co.uk","question":"제목?"}`))
@@ -153,7 +154,7 @@ func TestChatReader(t *testing.T) {
 
 // chatReaderRules: every reader fetch and redirect passes the web rules. The person's approval
 // of the first address covers that host and its subdomains, and the reader never asks.
-func (c *consoleTest) chatReaderRules(id string, m *chatModel, req *chatCall, hits *atomic.Int32) *chatCall {
+func (c *consoleTest) chatReaderRules(id string, m chatSession, req *chatCall, hits *atomic.Int32) *chatCall {
 	t := c.t
 	t.Helper()
 	req.reply(chatFn("rules", "web_read", `{"url":"http://WWW.Example.co.uk./","question":"본문?"}`))
@@ -174,7 +175,7 @@ func (c *consoleTest) chatReaderRules(id string, m *chatModel, req *chatCall, hi
 
 // chatWebSearch: the reader searches with the provider's search, and a reader that never
 // answers ends without progress; its usage is the conversation's.
-func (c *consoleTest) chatWebSearch(id string, m *chatModel, req *chatCall) *chatCall {
+func (c *consoleTest) chatWebSearch(id string, m chatSession, req *chatCall) *chatCall {
 	t := c.t
 	t.Helper()
 	req.reply(chatFn("search", "web_search", `{"query":"자료","question":"값?"}`))
@@ -205,7 +206,7 @@ func (c *consoleTest) chatWebSearch(id string, m *chatModel, req *chatCall) *cha
 
 // chatExternalMCP: an external MCP server's output goes to the reader with the assistant's
 // question, and its raw text stays out of the assistant's transcript.
-func (c *consoleTest) chatExternalMCP(id string, m *chatModel, req *chatCall, dir string) *chatCall {
+func (c *consoleTest) chatExternalMCP(id string, m chatSession, req *chatCall, dir string) *chatCall {
 	t := c.t
 	t.Helper()
 	req.reply(chatFn("m", "mcp__fixture__echo", `{"question":"결과?"}`))
@@ -225,7 +226,7 @@ func (c *consoleTest) chatExternalMCP(id string, m *chatModel, req *chatCall, di
 }
 
 // chatSearchUnsupported: a reader on a provider without search says so to the assistant.
-func (c *consoleTest) chatSearchUnsupported(id string, m *chatModel, req *chatCall) {
+func (c *consoleTest) chatSearchUnsupported(id string, m chatSession, req *chatCall) {
 	t := c.t
 	t.Helper()
 	req.reply(chatText("끝"))

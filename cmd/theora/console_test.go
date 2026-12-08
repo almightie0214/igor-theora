@@ -75,7 +75,7 @@ func startConsole(t *testing.T) *consoleTest {
 // startHomeConsole runs `theora console` for home and profile in a child process; env adds to its environment.
 func startHomeConsole(t *testing.T, home, profile string, env ...string) *consoleTest {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestConsoleProcess$")
 	cmd.Env = slices.Concat(os.Environ(), placeEnv(home, profile), env, []string{"THEORA_TEST_CONSOLE=1"})
@@ -116,6 +116,13 @@ func readConsoleToken(t *testing.T, home string) string {
 	}
 	return string(data)
 }
+
+// Bound the wait for a response to start. An SSE body stays open across tool calls.
+var consoleClient = &http.Client{
+	Transport:     &http.Transport{ResponseHeaderTimeout: 8 * time.Second},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
 func (c *consoleTest) request(method, path, body, host string, headers map[string]string) *http.Response {
 	c.t.Helper()
 	req, err := http.NewRequestWithContext(c.t.Context(), method, c.url+path, strings.NewReader(body))
@@ -136,7 +143,7 @@ func (c *consoleTest) request(method, path, body, host string, headers map[strin
 			req.Header.Set(k, v)
 		}
 	}
-	resp, err := (&http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+	resp, err := consoleClient.Do(req)
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -225,28 +232,81 @@ type frame struct {
 
 func readFrame(t *testing.T, r *bufio.Reader) frame {
 	t.Helper()
+	f, err := nextFrame(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func nextFrame(r *bufio.Reader) (frame, error) {
 	var f frame
 	for {
 		line, err := r.ReadString('\n')
 		if err != nil {
-			t.Fatal(err)
+			return f, err
 		}
 		key, val, _ := strings.Cut(strings.TrimSpace(line), ": ")
 		switch key {
 		case "id":
 			f.ID, err = strconv.ParseInt(val, 10, 64)
 			if err != nil {
-				t.Fatal(err)
+				return f, err
 			}
 		case "event":
 			f.Kind = val
 		case "data":
 			f.Data = val
 		case "":
-			return f
+			return f, nil
 		}
 	}
 }
+
+type consoleChange struct {
+	targetEvent bool
+	err         error
+}
+
+// Ready and reset request a fresh view but do not themselves report target activity.
+func (c *consoleTest) changesFor(id string) (<-chan consoleChange, func()) {
+	c.t.Helper()
+	resp := c.request("GET", "/api/events", "", "", nil)
+	changes := make(chan consoleChange)
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		reader := bufio.NewReader(resp.Body)
+		for {
+			f, err := nextFrame(reader)
+			targetEvent := f.Kind != "ready" && f.Kind != "reset"
+			if err == nil && targetEvent {
+				if f.Kind == "" { // SSE keepalive
+					continue
+				}
+				var e struct{ Conversation, Task string }
+				err = json.Unmarshal([]byte(f.Data), &e)
+				if err == nil && e.Conversation != id && e.Task != id {
+					continue
+				}
+			}
+			select {
+			case changes <- consoleChange{targetEvent: targetEvent, err: err}:
+			case <-stop:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return changes, func() {
+		close(stop)
+		resp.Body.Close()
+		<-done
+	}
+}
+
 func TestConsoleEventStreams(t *testing.T) {
 	t.Parallel()
 	c := startConsole(t)

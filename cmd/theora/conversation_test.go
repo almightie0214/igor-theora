@@ -84,6 +84,13 @@ func TestConsoleConversationAPI(t *testing.T) {
 	if out := broken.check("POST", "/api/conversations", makeBody("말", "", ""), "", nil, 500); !strings.Contains(out, "unexpected end of JSON input") {
 		t.Fatal(out)
 	}
+
+	// A console with a missing worker shows which executable failed to start.
+	noWorker, project, _ := newConversationServer(t, newChatModel(t).client, filepath.Join(testdir.New(t), "theora"))
+	id := noWorker.chatCreate(project, "auto", "시작")
+	if v := noWorker.chatWait(id, "error"); !strings.Contains(v.Error, "theora-worker") {
+		t.Fatalf("missing worker diagnostic: %q", v.Error)
+	}
 }
 
 func (c *consoleTest) checkModelsAndFolders(repo string) {

@@ -30,8 +30,9 @@ func TestTaskWithSRT(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := testdir.New(t)
-	g, o, p := fixture(t, root)
+	g, o, p := gitGateFixture(t)
+	nested := nestedSRTCheck(t, g.Repo)
+	setChecks(t, g.Repo, "git fsck --full && "+vcsBuild()+" && whoami", nested)
 	o.StartWorker = nil
 	var progress bytes.Buffer
 	o.Progress = &progress
@@ -62,6 +63,14 @@ func TestTaskWithSRT(t *testing.T) {
 	if res.Reason != "passed" {
 		t.Fatal(res)
 	}
+	v := gateResults(t)[0]
+	if len(v.Checks) != 2 || v.Checks[0].Exit != 0 || !strings.Contains(v.Checks[0].Tail, "vcs.revision=") ||
+		(runtime.GOOS == "windows" && !strings.Contains(strings.ToLower(v.Checks[0].Tail), "srt-sandbox")) {
+		t.Fatalf("sandbox build: %+v", v.Checks)
+	}
+	if reason := baselineDecisions(t, o, g.ID, 1); !strings.Contains(reason, nested) || !strings.Contains(reason, "이 환경에서는 srt를 띄울 수 없다") {
+		t.Fatalf("nested srt baseline: %s", reason)
+	}
 	t.Run("write after piece review", func(t *testing.T) { checkWriteAfterPieceReview(t, o.WorkerExe) })
 	t.Run("worker death", func(t *testing.T) { checkWorkerDeath(t, o.WorkerExe, filepath.Join(o.Home, "bin", "fixture.exe")) })
 	if runtime.GOOS == "windows" {
@@ -88,6 +97,29 @@ func TestTaskWithSRT(t *testing.T) {
 	t.Run("stall", func(t *testing.T) { checkStall(t, o.WorkerExe) })
 	t.Run("mcp resume", func(t *testing.T) { checkMCPResume(t, o.WorkerExe, filepath.Join(o.Home, "bin", "fixture.exe")) })
 	t.Run("commands", func(t *testing.T) { checkCommandLifetimes(t, o.WorkerExe, filepath.Join(o.Home, "bin", "fixture.exe")) })
+}
+
+// Reuse the running test binary so neither gate has to build Theora again.
+// TestMain uses the repository two levels above the package as its temp root.
+func nestedSRTCheck(t *testing.T, repo string) string {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(repo, "probe", "tests")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(repo, ".gitignore"), "*.tmp\n/probe/tests/nested.exe\n")
+	if err := os.WriteFile(filepath.Join(dir, "nested.exe"), data, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return "cd probe/tests && " + shellLine("nested.exe", "./nested.exe") + " -test.run=TestTaskWithSRT$ -test.timeout=30s"
 }
 
 // A resumed implementer keeps the tools its conversation started with, even

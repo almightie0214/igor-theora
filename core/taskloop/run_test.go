@@ -261,7 +261,12 @@ func put(t *testing.T, path, data string) {
 
 func fixture(t *testing.T, root string) (taskloop.Task, options, *script) {
 	t.Helper()
-	home, profile := testdir.Home(t)
+	return fixtureAt(t, root, testdir.New(t))
+}
+
+func fixtureAt(t *testing.T, root, home string) (taskloop.Task, options, *script) {
+	t.Helper()
+	profile := testdir.New(t)
 	homes.Store(t, home)
 	t.Cleanup(func() { homes.Delete(t) })
 	repo := filepath.Join(root, "target")

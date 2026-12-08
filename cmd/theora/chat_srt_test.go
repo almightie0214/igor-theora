@@ -19,7 +19,7 @@ import (
 // and a console start clears what a killed console's session left.
 func TestSRTChat(t *testing.T) {
 	testdir.SRT(t)
-	setup, repo, m, shutdown := chatServer(t)
+	setup, repo, provider, shutdown := chatServer(t)
 	if runtime.GOOS == "windows" {
 		// A real profile is private to its user; the test profile lies in an open folder.
 		// The sandbox refuses to start while it can read the profile's Theora folder.
@@ -49,8 +49,10 @@ func TestSRTChat(t *testing.T) {
 		line, _ = json.Marshal(map[string]string{"command": `cmd /c "type ` + key + ` & type ` + auth + ` & type ` + ssh +
 			` & echo boxed> made.txt & echo boxed>> .git\config & echo boxed> .git\hooks\pre-commit"`})
 	}
-	boxed := func(c *consoleTest, id string, req *chatCall, call string) *chatCall {
+	boxed := func(c *consoleTest, id, call string) *chatCall {
 		t.Helper()
+		m := provider.in(c, id)
+		req := m.next("chat")
 		req.reply(chatFn(call, "shell", string(line)))
 		req = m.next("chat")
 		if out := req.output(t, call); !strings.HasPrefix(out, "샌드박스에서 실행: ") || strings.Contains(out, strings.TrimSpace(string(secret))) || strings.Contains(out, "api_key") || strings.Contains(out, "ssh-private-marker") {
@@ -69,7 +71,7 @@ func TestSRTChat(t *testing.T) {
 	}
 
 	id := setup.chatCreate(repo, "auto", "명령 실행")
-	req := boxed(setup, id, m.next("chat"), "boxed")
+	req := boxed(setup, id, "boxed")
 	setup.check("PUT", "/api/conversations/"+id+"/mode", `{"mode":"default"}`, "", nil, 200)
 	req.reply(chatFn("ask", "shell", string(line)))
 	if p := setup.chatWait(id, "permission").Pending; p == nil || p.Reason == "" {
@@ -91,11 +93,11 @@ func TestSRTChat(t *testing.T) {
 	}
 
 	// A killed console leaves its session's folders and grants to the next console start.
-	exe, model := chatConsoleCommand(t, setup, m)
+	exe, model := chatConsoleCommand(t, setup, provider)
 	c, _, kill := chatConsole(t, setup, exe, model)
 	c.check("PUT", "/api/conversations/"+id+"/mode", `{"mode":"auto"}`, "", nil, 200)
 	c.chatSend(id, "다시", false)
-	req = boxed(c, id, m.next("chat"), "again")
+	req = boxed(c, id, "again")
 	kill()
 	if l := left(); len(l) == 0 {
 		t.Fatal("a killed console left nothing to clear")

@@ -33,27 +33,40 @@ func TestConsoleStopsRun(t *testing.T) {
 	fixture.fakeProvider("planner")
 	c := startHomeConsole(t, fixture.home, fixture.profile)
 	pending := pendingRequest{started: make(chan struct{}), other: fixture.client.Transport}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	changes, closeStream := c.changesFor(id)
+	defer closeStream()
 	done := make(chan error, 1)
 	go func() {
 		done <- cli.Command(ctx, []string{"run", id}, fixture.home, fixture.profile, &http.Client{Transport: pending}, io.Discard)
 	}()
-	select {
-	case <-pending.started:
-	case err := <-done:
-		t.Fatalf("run ended before request: %v", err)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	c.check("POST", "/api/tasks/"+id+"/stop", "", "", nil, 200)
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatal(err)
+	started := pending.started
+	timeout := time.After(10 * time.Second)
+wait:
+	for {
+		select {
+		case <-started:
+			c.check("POST", "/api/tasks/"+id+"/stop", "", "", nil, 200)
+			started = nil
+			timeout = time.After(10 * time.Second)
+		case err := <-done:
+			if started != nil || !errors.Is(err, context.Canceled) {
+				t.Fatalf("unexpected run end: %v", err)
+			}
+			break wait
+		case change := <-changes:
+			if change.err != nil {
+				t.Fatal(change.err)
+			}
+			if change.targetEvent {
+				timeout = time.After(10 * time.Second)
+			}
+		case <-timeout:
+			t.Fatalf("no Task progress: %s", fixture.command("status", id))
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
 		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
 	}
 	c.check("POST", "/api/tasks/"+id+"/stop", "", "", nil, 409)
 	out := fixture.command("status", id)

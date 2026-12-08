@@ -28,12 +28,12 @@ type cliStep struct {
 }
 
 type cliSteps struct {
-	memoRetried chan struct{}
-	window      atomic.Int32
-	t           *testing.T
-	mu          sync.Mutex
-	steps       []*cliStep
-	next        int
+	memoAttempts chan struct{}
+	window       atomic.Int32
+	t            *testing.T
+	mu           sync.Mutex
+	steps        []*cliStep
+	next         int
 }
 
 func (s *cliSteps) add(want string, reply func(http.ResponseWriter)) *cliStep {
@@ -76,13 +76,14 @@ func (s *cliSteps) memoReply(w http.ResponseWriter, body []byte) bool {
 		return false
 	}
 	if s.window.CompareAndSwap(100, 200) {
+		s.memoAttempts <- struct{}{}
 		cliStatus(400, `{"error":{"code":"context_length_exceeded","message":"input exceeds the context window"}}`)(w)
 		return true
 	}
 	const memo = `{"plan":"finish the piece","remaining":[],"findings":[],"blockers":[],"discarded":[],"decisions":[],"title":"planning","decision":"continue","history":"started the task","instructions":[]}`
 	cliStream(fmt.Sprintf(`{"type":"response.output_item.done","item":{"type":"message","role":"assistant","content":[{"type":"output_text","text":%q}]}}`, memo),
 		`{"type":"response.completed","response":{"usage":{"input_tokens":10,"input_tokens_details":{"cached_tokens":5},"output_tokens":1}}}`)(w)
-	close(s.memoRetried)
+	close(s.memoAttempts)
 	return true
 }
 
@@ -149,7 +150,7 @@ func TestCLIAccountFallback(t *testing.T) {
 		writeFile(t, filepath.Join(secrets, file+".json"), fmt.Sprintf(`{"provider":"codex","access_token":%q,"refresh_token":"refresh","account_id":"acct-%s","expires_at":%q}`, token, token, expires))
 	}
 	writeFile(t, filepath.Join(secrets, "claude-auth.json"), `{"provider":"claude","api_key":"C"}`)
-	s := &cliSteps{t: t, memoRetried: make(chan struct{})}
+	s := &cliSteps{t: t, memoAttempts: make(chan struct{}, 1)}
 	s.window.Store(100)
 	var url string
 	c.client, url = cliServer(t, s.serve)
@@ -168,12 +169,18 @@ func TestCLIAccountFallback(t *testing.T) {
 	first := s.add(codex+"B", cliStream(`{"type":"response.output_item.done","item":{"type":"reasoning","id":"rs_1","encrypted_content":"reasoning-of-B","summary":[]}}`, cliDecide,
 		`{"type":"response.completed","response":{"usage":{"input_tokens":65,"input_tokens_details":{"cached_tokens":25},"output_tokens":2}}}`))
 	s.add(codex+"B", func(w http.ResponseWriter) {
-		select {
-		case <-s.memoRetried:
-		case <-time.After(10 * time.Second):
-			t.Error("memo never retried before propose_done")
-			http.Error(w, "missing memo retry", 400)
-			return
+		for {
+			select {
+			case _, open := <-s.memoAttempts:
+				if open {
+					continue
+				}
+			case <-time.After(10 * time.Second):
+				t.Error("no memo attempt before propose_done")
+				http.Error(w, "missing memo retry", 400)
+				return
+			}
+			break
 		}
 		cliStream(
 			taskCall("s", "spawn", `{"description":"check piece"}`), taskCall("w", "wait", `{}`),

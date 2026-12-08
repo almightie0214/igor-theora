@@ -14,7 +14,15 @@ import (
 func SRT(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("srt"); err != nil {
-		t.Skipf("npm srt unavailable: %v", err)
+		t.Fatalf("이 환경에서는 srt를 띄울 수 없다(srt 샌드박스 안 등): %v", err)
+	}
+	// The worker request channel needs a Unix stream socket before srt starts.
+	fd, err := unix.Socket(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatalf("이 환경에서는 srt를 띄울 수 없다(srt 샌드박스 안 등): socket(AF_UNIX, SOCK_STREAM): %v", err)
+	}
+	if err := unix.Close(fd); err != nil {
+		t.Fatal(err)
 	}
 	dir, err := baseDir()
 	if err != nil {

@@ -44,6 +44,13 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - name: Install srt
+        run: npm.cmd install -g @anthropic-ai/sandbox-runtime
+      - name: Set up the Windows sandbox
+        run: |
+          $npmPrefix = npm.cmd prefix -g
+          $npmPrefix >> $env:GITHUB_PATH
+          & (Join-Path $npmPrefix 'srt.cmd') windows-install --allow-loopback
       - run: go build ./...
       - run: go vet ./...
       - run: go run ./cmd/structurecheck -root .

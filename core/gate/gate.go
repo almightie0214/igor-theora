@@ -109,7 +109,7 @@ func (d Deps) withCheckout(ctx context.Context, base, snapshot string, run func(
 		return err
 	}
 	defer func() { err = errors.Join(err, fileio.RemoveAll(dir)) }()
-	if err = d.Repo.Materialize(ctx, snapshot, dir, true); err != nil {
+	if err = d.Repo.CheckoutExport(ctx, snapshot, dir); err != nil {
 		return err
 	}
 	if err = d.Repo.AddLocalFiles(ctx, base, dir); err != nil {
