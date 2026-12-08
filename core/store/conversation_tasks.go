@@ -156,9 +156,34 @@ func (s *Store) SetTodos(id string, items []Todo, human bool) error {
 	})
 }
 
-type taskNotice struct {
-	cursor                     int64
-	task, kind, choice, reason string
+func recordNotice(tx *sql.Tx, id, text string) error {
+	return conversationEvent(tx, id, "notice", "turn", text, stamp(), map[string]string{"text": text})
+}
+
+func (d Decision) recordTaskNotice(tx *sql.Tx, conversation, task string) error {
+	kind := "착륙"
+	if d.Kind == "stop" {
+		kind = "멈춤"
+	}
+	text := strings.Join(strings.Fields(task+" "+kind+": "+d.Choice+" · "+d.Reason), " ")
+	return recordNotice(tx, conversation, text)
+}
+
+// A conversation opened after the Task ended includes its earlier notices from the start.
+func recordPriorTaskNotices(tx *sql.Tx, conversation, task string) error {
+	decisions, err := readRows(tx, `SELECT kind,choice,reason FROM decisions
+ WHERE task_id=? AND kind IN ('landing','stop') ORDER BY rowid`, func(r *sql.Rows, d *Decision) error {
+		return r.Scan(&d.Kind, &d.Choice, &d.Reason)
+	}, task)
+	if err != nil {
+		return err
+	}
+	for _, d := range decisions {
+		if err := d.recordTaskNotice(tx, conversation, task); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type Notice struct {
@@ -166,71 +191,42 @@ type Notice struct {
 	Text string
 }
 
+// Notices folds pending human to-do edits into one snapshot just before the next model request.
 func (s *Store) Notices(id string, after int64) ([]Notice, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	written, err := collectNotices(tx, id)
-	if err != nil {
+	var changed bool
+	if err := tx.QueryRow("SELECT todos_changed FROM conversations WHERE id=?", id).Scan(&changed); err != nil {
 		return nil, err
 	}
-	result, err := readRows(tx, `SELECT id,data->>'text' FROM events WHERE conversation_id=? AND role='notice' AND kind='turn' AND id>? ORDER BY id`, func(r *sql.Rows, n *Notice) error { return r.Scan(&n.ID, &n.Text) }, id, after)
-	if err != nil {
-		return nil, err
-	}
-	if written {
-		return result, s.commit(tx)
-	}
-	return result, nil
-}
-func collectNotices(tx *sql.Tx, id string) (bool, error) {
-	rows, err := readRows(tx, `SELECT d.rowid,d.task_id,d.kind,d.choice,d.reason FROM decisions d
- JOIN conversations c ON c.id=?1 JOIN tasks t ON t.id=d.task_id
- WHERE (t.origin_conversation=c.id OR t.id=c.task_id) AND d.rowid>c.notified_through AND d.kind IN ('landing','stop') ORDER BY d.rowid`,
-		func(r *sql.Rows, n *taskNotice) error {
-			return r.Scan(&n.cursor, &n.task, &n.kind, &n.choice, &n.reason)
-		}, id)
-	if err != nil {
-		return false, err
-	}
-	var todosChanged bool
-	if err := tx.QueryRow("SELECT todos_changed FROM conversations WHERE id=?", id).Scan(&todosChanged); err != nil {
-		return false, err
-	}
-	if len(rows) == 0 && !todosChanged {
-		return false, nil
-	}
-	var result []string
-	var through int64
-	for _, n := range rows {
-		kind := "착륙"
-		if n.kind == "stop" {
-			kind = "멈춤"
-		}
-		line := strings.Join(strings.Fields(n.task+" "+kind+": "+n.choice+" · "+n.reason), " ")
-		result = append(result, line)
-		through = n.cursor
-	}
-	if todosChanged {
+	if changed {
 		items, err := readTodos(tx, id)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		data, err := json.Marshal(items)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
-		result = append(result, "사람이 바꾼 할 일 목록: "+string(data))
-	}
-	for _, line := range result {
-		if err := conversationEvent(tx, id, "notice", "turn", line, stamp(), map[string]string{"text": line}); err != nil {
-			return false, err
+		if err := recordNotice(tx, id, "사람이 바꾼 할 일 목록: "+string(data)); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec("UPDATE conversations SET todos_changed=0 WHERE id=?", id); err != nil {
+			return nil, err
 		}
 	}
-	if _, err := tx.Exec("UPDATE conversations SET notified_through=max(notified_through,?),todos_changed=0 WHERE id=?", through, id); err != nil {
-		return false, err
+	notices, err := readRows(tx, `SELECT id,data->>'text' FROM events WHERE conversation_id=? AND role='notice' AND kind='turn' AND id>? ORDER BY id`,
+		func(r *sql.Rows, n *Notice) error { return r.Scan(&n.ID, &n.Text) }, id, after)
+	if err != nil {
+		return nil, err
 	}
-	return true, nil
+	if changed {
+		if err := s.commit(tx); err != nil {
+			return nil, err
+		}
+	}
+	return notices, nil
 }

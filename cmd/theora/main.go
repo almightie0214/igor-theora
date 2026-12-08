@@ -164,8 +164,7 @@ func execute(ctx context.Context, args []string, home, profile string, db *store
 		if err != nil {
 			return err
 		}
-		_, err = taskloop.Run(ctx, args[1], taskloop.Options{Home: home, Profile: profile, WorkerExe: filepath.Join(filepath.Dir(exe), workerName), Store: db, Client: client, Progress: os.Stderr})
-		return err
+		return taskloop.Run(ctx, args[1], taskloop.Options{Home: home, Profile: profile, WorkerExe: filepath.Join(filepath.Dir(exe), workerName), Store: db, Client: client, Progress: os.Stderr})
 	default:
 		filter := ""
 		if len(args) == 2 {

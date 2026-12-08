@@ -27,11 +27,11 @@ CREATE TABLE IF NOT EXISTS conversations (
     mode TEXT NOT NULL CHECK(mode IN ('default','edit','auto')),
     model TEXT NOT NULL CHECK(json_valid(model)),
     dir TEXT NOT NULL,
-    notified_through INTEGER NOT NULL DEFAULT 0,
     registered_through INTEGER NOT NULL DEFAULT 0,
     todos_changed INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS project_conversations ON conversations(repo,active_at DESC);
+CREATE INDEX IF NOT EXISTS linked_conversations ON conversations(task_id) WHERE task_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS origin_tasks ON tasks(origin_conversation);
 
 CREATE TABLE IF NOT EXISTS human_words (

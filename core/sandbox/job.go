@@ -2,9 +2,23 @@ package sandbox
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 )
+
+type runningJob struct {
+	processGroup
+	wait func() (int, error)
+}
+
+func (j *runningJob) waitSuccess() error {
+	exit, err := j.wait()
+	if err == nil && exit != 0 {
+		return fmt.Errorf("exit status %d", exit)
+	}
+	return err
+}
 
 func runJob(ctx context.Context, cmd *exec.Cmd, input *os.File) error {
 	if err := ctx.Err(); err != nil {
@@ -19,7 +33,7 @@ func runJob(ctx context.Context, cmd *exec.Cmd, input *os.File) error {
 	finished := make(chan struct{})
 	exited := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() { job.stopWorker(input, exited, cmd.WaitDelay); close(finished) })
-	err = cmd.Wait()
+	err = job.waitSuccess()
 	close(exited)
 	if !stop() {
 		<-finished

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"path/filepath"
+
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -28,7 +28,7 @@ func SRT(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "srt-test.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	f, err := os.Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,279 @@
+package main_test
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	cli "github.com/almightie0214/igor-theora/cmd/theora"
+	"github.com/almightie0214/igor-theora/internal/testdir"
+)
+
+var fixtureDir string
+
+// TestMain runs the copied binary as the model-injected CLI and owns the shared test installation.
+func TestMain(m *testing.M) {
+	if strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "model-theora" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		args := os.Args[1:]
+		home, profile, err := cli.Locate(args)
+		if err == nil {
+			var client *http.Client
+			client, err = testdir.ModelClient(os.Getenv("THEORA_TEST_CLI_MODEL"))
+			if err == nil {
+				err = cli.Command(ctx, args, home, profile, client, os.Stdout)
+			}
+		}
+		stop()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if err := testdir.IsolateTools(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	var err error
+	fixtureDir, err = testdir.Temp()
+	if err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	if err := testdir.RemoveInstallation(fixtureDir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = 1
+	}
+	os.Exit(code)
+}
+
+// binaryPath names a program in the temporary installation for this platform.
+func binaryPath(name string) string {
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(fixtureDir, name)
+}
+
+// prepareBinaries builds the product commands and installs one model-injected CLI beside the worker.
+var prepareBinaries = sync.OnceValue(func() error {
+	cmd := exec.Command("go", "build", "-o", fixtureDir+string(os.PathSeparator), "./cmd/theora", "./cmd/theora-worker")
+	cmd.Dir = filepath.Join("..", "..")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("build: %w: %s", err, out)
+	}
+	return copyExecutable(os.Args[0], binaryPath("model-theora"))
+})
+
+func copyExecutable(source, destination string) error {
+	data, err := os.ReadFile(source)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(destination, data, 0700)
+}
+
+// childCLI prepares a real command with an isolated home, profile, and optional fixture provider.
+func childCLI(t *testing.T, home, profile, modelURL string, args ...string) *exec.Cmd {
+	t.Helper()
+	if err := prepareBinaries(); err != nil {
+		t.Fatal(err)
+	}
+	name := "theora"
+	if modelURL != "" {
+		name = "model-theora"
+	}
+	cmd := exec.CommandContext(t.Context(), binaryPath(name), args...)
+	cmd.Env = append(os.Environ(), "THEORA_HOME="+home, "USERPROFILE="+profile, "HOME="+profile, "THEORA_TEST_CLI_MODEL="+modelURL)
+	return cmd
+}
+
+// addTaskCLI registers a specification file and returns the task number printed to the terminal.
+func addTaskCLI(t *testing.T, home, profile, path string) string {
+	t.Helper()
+	out, err := childCLI(t, home, profile, "", "task", "add", path).CombinedOutput()
+	if err != nil {
+		t.Fatalf("task add: %s: %v", out, err)
+	}
+	for word := range strings.FieldsSeq(string(out)) {
+		if strings.HasPrefix(word, "T-") {
+			return word
+		}
+	}
+	t.Fatalf("no task number in %q", out)
+	return ""
+}
+
+type testConsole struct {
+	t           *testing.T
+	base, login string
+	client      *http.Client
+	pid         int
+	stop, kill  func()
+}
+
+// startConsole opens a real loopback console, authenticates with its printed URL, and reaps the process at cleanup.
+func startConsole(t *testing.T, home, profile, model string) *testConsole {
+	t.Helper()
+	return launchConsole(t, home, profile, model, nil)
+}
+
+func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<- string) *testConsole {
+	t.Helper()
+	cmd := childCLI(t, home, profile, model, "console", "--addr", "127.0.0.1:0")
+	cmd.Cancel = nil
+	pipe, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	first := make(chan string, 1)
+	stopping := make(chan struct{})
+	drained := make(chan struct{})
+	go scanConsole(pipe, first, diagnostics, stopping, drained)
+	kill := sync.OnceFunc(func() {
+		close(stopping)
+		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Error(err)
+		}
+		<-drained
+		if err := cmd.Wait(); err != nil {
+			if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+				t.Error(err)
+			}
+		}
+	})
+	t.Cleanup(kill)
+	line := receive(t, first, "console startup")
+	login, ok := strings.CutPrefix(line, "console: ")
+	base, _, valid := strings.Cut(login, "/login?token=")
+	if !ok || !valid || !strings.HasPrefix(base, "http://127.0.0.1:") {
+		t.Fatalf("console startup: %s", line)
+	}
+	// No conversation or Task can start before the fixture sends its first request.
+	waitChildren := trackConsole(t, cmd.Process)
+	stop := sync.OnceFunc(func() { kill(); waitChildren() })
+	t.Cleanup(stop)
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &testConsole{t: t, base: base, login: login, client: &http.Client{Jar: jar}, stop: stop, kill: kill, pid: cmd.Process.Pid}
+	resp, err := c.client.Get(login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return c
+}
+
+func receive[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case value, ok := <-ch:
+		if !ok {
+			t.Fatalf("stream closed while waiting for %s", what)
+		}
+		return value
+	case <-time.After(20 * time.Second):
+		t.Fatalf("no progress waiting for %s", what)
+		var zero T
+		return zero
+	}
+}
+
+// watchRun pins the detached child for exit notification and reaps it on test failure.
+func watchRun(t *testing.T, parent int) func() <-chan struct{} {
+	t.Helper()
+	var child *os.Process
+	var waitErr error
+	exited := make(chan struct{})
+	attach := func() <-chan struct{} {
+		t.Helper()
+		if child != nil {
+			return exited
+		}
+		pid := runPID(t, parent)
+		if pid == 0 {
+			return nil
+		}
+		proc, err := os.FindProcess(pid)
+		if err != nil {
+			if runPID(t, parent) != pid {
+				return nil
+			}
+			t.Fatal(err)
+		}
+		if runPID(t, parent) != pid {
+			if err := proc.Release(); err != nil {
+				t.Error(err)
+			}
+			return nil
+		}
+		child = proc
+		go func() {
+			var pollErr error
+			err := proc.WithHandle(func(h uintptr) { pollErr = waitHandle(h) })
+			waitErr = errors.Join(err, pollErr)
+			close(exited)
+		}()
+		return exited
+	}
+	t.Cleanup(func() {
+		if attach() == nil {
+			return
+		}
+		select {
+		case <-exited:
+		default:
+			if err := child.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				t.Error(err)
+			}
+			<-exited
+		}
+		if waitErr != nil {
+			t.Error(waitErr)
+		}
+		if err := child.Release(); err != nil {
+			t.Error(err)
+		}
+	})
+	return attach
+}
+
+func scanConsole(pipe io.Reader, first chan<- string, diagnostics chan<- string, stopping <-chan struct{}, drained chan<- struct{}) {
+	defer close(drained)
+	if diagnostics != nil {
+		defer close(diagnostics)
+	}
+	defer close(first)
+	s := bufio.NewScanner(pipe)
+	if s.Scan() {
+		first <- s.Text()
+	}
+	for s.Scan() {
+		if diagnostics == nil {
+			continue
+		}
+		select {
+		case diagnostics <- s.Text():
+		case <-stopping:
+		}
+	}
+}

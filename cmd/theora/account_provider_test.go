@@ -1,0 +1,213 @@
+package main_test
+
+import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/internal/testdir"
+)
+
+func accountOAuth(provider string) map[string]string {
+	return map[string]string{"provider": provider, "access_token": "fixture-access", "refresh_token": "fixture-refresh", "account_id": "fixture-account", "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
+}
+
+func accountVertexCredential(t *testing.T) any {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]any{"provider": "vertex", "service_account": map[string]string{
+		"type": "service_account", "project_id": "library", "client_email": "reader@library.invalid",
+		"private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
+	}}
+}
+
+const accountBook = "The Silver Orchard"
+
+func accountBookAnswer(output string) string {
+	if strings.Contains(output, accountBook) {
+		return "The title is " + accountBook + "."
+	}
+	return "I could not read the title."
+}
+
+// Behavior 63: each of the seven selected providers receives a conversation's tool result and completes its answer.
+func TestAccountProviderToolReply(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ provider, auth, endpoint string }{
+		{"codex", "ChatGPT", "chatgpt.com/backend-api/codex/responses"},
+		{"codex", "API-key", "api.openai.com/v1/responses"},
+		{"coral", "API-key", "inference.coralbricks.ai/v1/responses"},
+		{"tokenharbor", "API-key", "tokenharbor.ai/v1/responses"},
+		{"xai", "OAuth", "api.x.ai/v1/responses"},
+		{"claude", "API-key", "api.anthropic.com/v1/messages"},
+		{"hive", "API-key", "api-cdn.thehive.ai/api/v3/chat/completions"},
+		{"vertex", "service-account", "aiplatform.googleapis.com/v1/projects/library/locations/global/publishers/google/models/chat:streamGenerateContent"},
+	} {
+		t.Run(tc.provider+"/"+tc.auth, func(t *testing.T) {
+			t.Parallel()
+			home, profile := testdir.Home(t)
+			writeSettings(t, home, allRoles(modelTarget(tc.provider, "chat")))
+			var credential any = map[string]string{"provider": tc.provider, "api_key": "fixture-key"}
+			switch tc.auth {
+			case "ChatGPT", "OAuth":
+				credential = accountOAuth(tc.provider)
+			case "service-account":
+				credential = accountVertexCredential(t)
+			}
+			testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", tc.provider+"-auth.json"), credential)
+			repo := projectRepo(t)
+			testdir.Write(t, filepath.Join(repo, "title.txt"), accountBook)
+			model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+				if tc.provider == "vertex" && r.Host == "oauth2.googleapis.com" && r.URL.Path == "/token" {
+					io.WriteString(w, `{"access_token":"fixture-vertex","expires_in":3600,"token_type":"Bearer"}`)
+					return
+				}
+				if r.Method == "GET" {
+					io.WriteString(w, `{"data":[{"id":"chat","context_window":100000}]}`)
+					return
+				}
+				if r.Host+r.URL.Path != tc.endpoint {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				switch tc.provider {
+				case "claude":
+					accountMessages(w, r)
+				case "hive":
+					accountCompletions(w, r)
+				case "vertex":
+					accountGemini(w, r)
+				default:
+					accountResponses(t, w, r)
+				}
+			})
+			c := startConsole(t, home, profile, model)
+			events := c.events(t.Context(), "")
+			path := c.createConversation(repo, "Read title.txt and tell me the title.")
+			c.waitReply(events, path, "The title is "+accountBook+".")
+		})
+	}
+}
+
+func accountResponses(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	req, err := testdir.ReadModelRequest(r)
+	if err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	for _, item := range req.Items {
+		if item.Kind == "function_call_output" && item.CallID == "lookup" {
+			testdir.WriteModelResponse(t, w, testdir.Text(accountBookAnswer(item.Output)))
+			return
+		}
+	}
+	call := testdir.Call("read", "path", "title.txt")
+	call.CallID = "lookup"
+	testdir.WriteModelResponse(t, w, testdir.Reply(call))
+}
+
+func accountMessages(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Messages []struct {
+			Role    string
+			Content []struct {
+				Type    string
+				ID      string `json:"tool_use_id"`
+				Content string
+			}
+		}
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	event := func(name, data string) { fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, data) }
+	for _, message := range req.Messages {
+		for _, block := range message.Content {
+			if message.Role == "user" && block.Type == "tool_result" && block.ID == "lookup" {
+				event("content_block_start", fmt.Sprintf(`{"index":0,"content_block":{"type":"text","text":%q}}`, accountBookAnswer(block.Content)))
+				event("content_block_stop", `{"index":0}`)
+				event("message_delta", `{"delta":{"stop_reason":"end_turn"}}`)
+				event("message_stop", "{}")
+				return
+			}
+		}
+	}
+	event("content_block_start", `{"index":0,"content_block":{"type":"tool_use","id":"lookup","name":"read","input":{}}}`)
+	event("content_block_delta", `{"index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"title.txt\"}"}}`)
+	event("content_block_stop", `{"index":0}`)
+	event("message_delta", `{"delta":{"stop_reason":"tool_use"}}`)
+	event("message_stop", "{}")
+}
+
+func accountCompletions(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Messages []struct {
+			Role    string
+			ID      string `json:"tool_call_id"`
+			Content json.RawMessage
+		}
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	delta := `{"tool_calls":[{"index":0,"id":"lookup","type":"function","function":{"name":"read","arguments":"{\"path\":\"title.txt\"}"}}]}`
+	reason := "tool_calls"
+	for _, message := range req.Messages {
+		if message.Role == "tool" && message.ID == "lookup" {
+			var output string
+			if err := json.Unmarshal(message.Content, &output); err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+			delta = fmt.Sprintf(`{"content":%q}`, accountBookAnswer(output))
+			reason = "stop"
+		}
+	}
+	fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":%s,\"finish_reason\":%q}]}\n\ndata: [DONE]\n\n", delta, reason)
+}
+
+func accountGemini(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Contents []struct {
+			Role  string
+			Parts []struct {
+				FunctionResponse struct {
+					Name     string
+					Response struct{ Output string }
+				}
+			}
+		}
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	part := `{"functionCall":{"name":"read","args":{"path":"title.txt"}}}`
+	for _, content := range req.Contents {
+		for _, p := range content.Parts {
+			if content.Role == "user" && p.FunctionResponse.Name == "read" {
+				part = fmt.Sprintf(`{"text":%q}`, accountBookAnswer(p.FunctionResponse.Response.Output))
+			}
+		}
+	}
+	fmt.Fprintf(w, "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[%s]},\"finishReason\":\"STOP\"}]}\n\n", part)
+}

@@ -2,36 +2,18 @@ package testdir
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
-	"sync"
-
-	"github.com/almightie0214/igor-theora/core/fileio"
 	"golang.org/x/sys/windows"
+	"path/filepath"
 )
 
-var baseDir = sync.OnceValues(func() (string, error) {
-	root, err := repoBase()
-	if err != nil {
-		return "", err
-	}
-	probe, err := os.MkdirTemp(root, "probe-")
-	if err != nil {
-		return "", err
-	}
-	err = fileio.CreateDirectory(filepath.Join(probe, "p"), "")
-	if cleanupErr := fileio.RemoveAll(probe); cleanupErr != nil {
-		return "", errors.Join(err, cleanupErr)
-	}
-	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
-		return root, err
-	}
+// readOnlyFilesystem identifies write-protected volumes as unsuitable for test homes.
+func readOnlyFilesystem(err error) bool { return errors.Is(err, windows.ERROR_WRITE_PROTECT) }
 
-	// An srt kept root denies protected DACLs, and the worker redirects TEMP.
+// profileTemp finds the account's Temp independently of a sandbox's redirected TEMP.
+func profileTemp() (string, error) {
 	profile, err := windows.GetCurrentProcessToken().GetUserProfileDirectory()
 	if err != nil {
 		return "", err
 	}
-	root = filepath.Join(profile, "AppData", "Local", "Temp", "theora-test")
-	return root, os.MkdirAll(root, 0700)
-})
+	return filepath.Join(profile, "AppData", "Local", "Temp"), nil
+}

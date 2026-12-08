@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"unicode"
@@ -49,41 +50,118 @@ func ParseDefenderEvent(eventXML string) (Detection, error) {
 // Concerns reports whether the detection is about a file under one of dirs
 // or a process started by one of commands.
 func (d Detection) Concerns(dirs, commands []string) bool {
-	path := strings.ToLower(d.Path)
-	for _, dir := range dirs {
-		if dir != "" && strings.Contains(path, strings.ToLower(filepath.Clean(dir))) {
+	start := 0
+	for _, tag := range defenderNextResource.FindAllStringIndex(d.Path, -1) {
+		if defenderResource(d.Path[start:tag[0]], dirs, commands) {
 			return true
 		}
+		start = tag[0] + 1
 	}
-	line, ok := strings.CutPrefix(path, "cmdline:_")
-	if !ok {
-		return false
+	return defenderResource(d.Path[start:], dirs, commands)
+}
+
+// A semicolon is also legal in a filename or script. Only a new resource
+// tag terminates the preceding value, e.g. "file:_...; process:_pid:...".
+var defenderNextResource = regexp.MustCompile(`;\s*[[:alnum:]_-]+:_`)
+
+func defenderResource(resource string, dirs, commands []string) bool {
+	resource = strings.TrimSpace(resource)
+	kind, line, ok := strings.Cut(resource, ":_")
+	if !ok || filepath.IsAbs(resource) {
+		line = resource
 	}
-	args := defenderArgs(line)
+	if !strings.EqualFold(kind, "cmdline") {
+		return detectionUnder(strings.Trim(strings.TrimSpace(line), "\""), dirs)
+	}
+	exe, arguments := defenderInvocation(strings.ToLower(line))
+	if detectionUnder(exe, dirs) {
+		return true
+	}
+	args, inDir := defenderCommand(arguments, dirs)
+	if inDir {
+		return true
+	}
 	if args == "" {
 		return false
 	}
 	for _, command := range commands {
-		if strings.Contains(strings.ToLower(strings.Join(strings.Fields(command), " ")), args) {
+		text, _ := defenderCommand(command, nil)
+		if strings.Contains(text, args) {
 			return true
 		}
 	}
 	return false
 }
 
-func defenderArgs(line string) string {
+func detectionUnder(name string, dirs []string) bool {
+	if !filepath.IsAbs(name) {
+		return false
+	}
+	path := normalizedRoot(name)
+	for _, dir := range dirs {
+		if dir != "" && underRoot(path, normalizedRoot(dir)) {
+			return true
+		}
+	}
+	return false
+}
+
+// A command can quote a path with spaces or embed it in a shell expression.
+const windowsPathStart = `(?:[a-zA-Z]:[/\\]|[/\\]{2})`
+
+var (
+	defenderCommandPath = regexp.MustCompile(`(?:^|[\s"'=(:,;&|<>])(` +
+		`"` + windowsPathStart + `[^"\r\n]*(?:"|$)|'` + windowsPathStart + `[^'\r\n]*(?:'|$)|` +
+		windowsPathStart + `[^\s"';&|<>()]*)`)
+	defenderSpaces = regexp.MustCompile(`[\s\v\p{Z}\x{85}]+`)
+)
+
+func defenderCommand(line string, dirs []string) (string, bool) {
+	var text strings.Builder
+	end := 0
+	for _, match := range defenderCommandPath.FindAllStringSubmatchIndex(line, -1) {
+		start, stop := match[2], match[3]
+		if line[start] == '"' || line[start] == '\'' {
+			if line[stop-1] == line[start] {
+				stop--
+			}
+			start++
+		}
+		name := line[start:stop]
+		if strings.HasPrefix(line[match[0]:], "://") {
+			continue // The slashes following a URI scheme do not start a UNC path.
+		}
+		if detectionUnder(name, dirs) {
+			return "", true
+		}
+		text.WriteString(defenderSpaces.ReplaceAllString(line[end:start], " "))
+		// A truncated script can match part of a recorded command, but a
+		// path at either end must still match a complete path operand.
+		text.WriteByte(0)
+		text.WriteString(normalizedRoot(name))
+		text.WriteByte(0)
+		end = stop
+	}
+	text.WriteString(defenderSpaces.ReplaceAllString(line[end:], " "))
+	return strings.ToLower(strings.TrimSpace(text.String())), false
+}
+
+func defenderInvocation(line string) (exe, args string) {
 	line = strings.TrimLeftFunc(line, unicode.IsSpace)
-	var args string
+	exe = line
 	if quoted, ok := strings.CutPrefix(line, `"`); ok {
-		_, args, _ = strings.Cut(quoted, `"`)
+		exe, args, _ = strings.Cut(quoted, `"`)
 	} else if i := strings.IndexFunc(line, unicode.IsSpace); i >= 0 {
-		args = line[i:]
+		exe, args = line[:i], line[i:]
 	}
 	args = strings.TrimLeftFunc(args, unicode.IsSpace)
 	if inner, ok := strings.CutPrefix(args, "/d /v:off /s /c "); ok {
-		args = strings.TrimSuffix(strings.TrimPrefix(inner, `"`), `"`)
+		args = inner
+		if quoted, ok := strings.CutPrefix(inner, `"`); ok {
+			args = strings.TrimSuffix(quoted, `"`)
+		}
 	}
-	return strings.Join(strings.Fields(args), " ")
+	return exe, args
 }
 
 var (

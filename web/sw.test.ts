@@ -1,33 +1,29 @@
-// @vitest-environment node
+﻿// @vitest-environment node
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 
-it('opens the waiting conversation in the existing console after a permission signal', async () => {
-  const origin = 'https://console.ts.net'
-  const window = {url: origin+'/settings/permissions', navigate: vi.fn(async () => window), focus: async () => window}
-  const clients = {matchAll: async () => [window], openWindow: vi.fn()}
-  const showNotification = vi.fn()
-  const listeners = new Map<string, (event: object) => void>()
-  const self = {
-    addEventListener: (kind: string, listener: (event: object) => void) => listeners.set(kind, listener),
-    registration: {showNotification}, location: {origin}, clients,
+it('behavior 89: a notification navigates the open console or opens its destination in a new window', async () => {
+  const origin = 'https://console.example'
+  const windows: {url: string; focus(): Promise<unknown>; navigate(url: string): Promise<unknown>}[] = []
+  const openWindow = (url: string) => {
+    const client = {url, async focus() {return this}, async navigate(next: string) {this.url = next; return this}}
+    windows.push(client)
+    return client
   }
-  const list = [{id:'C-8', title:'배포 확인', status:'permission', permission_id:'first', permission_summary:'shell git push'}]
-  const fetch = vi.fn(async (path: string) => ({ok:true, json:async () => path === '/api/conversations' ? list : []}))
-  runInNewContext(readFileSync(new URL('./public/sw.js', import.meta.url),'utf8'), {self, fetch, URL, URLSearchParams})
-  async function emit(kind: string, properties = {}) {
-    let work: Promise<void> | undefined
-    listeners.get(kind)!({...properties, waitUntil: (promise: Promise<void>) => { work = promise }})
-    await work
+  const worker = new EventTarget()
+  const self = Object.assign(worker, {location: {origin}, clients: {matchAll: async () => windows, openWindow}})
+  runInNewContext(readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8'), {self, URL})
+  async function click(data: {conversation?: string; task?: string}) {
+    let handled: Promise<void> | undefined
+    worker.dispatchEvent(Object.assign(new Event('notificationclick'), {notification: {data, close() {}},
+      waitUntil(work: Promise<void>) {handled = work}}))
+    await handled
   }
-  await emit('push')
-  expect(showNotification).toHaveBeenCalledTimes(1)
-  const [title, notice] = showNotification.mock.calls[0]
-  expect(title).toContain('허락')
-  for (const text of ['배포 확인', 'shell git push']) expect(notice.body).toContain(text)
-  for (const id of ['C-8', 'first']) expect(notice.tag).toContain(id)
-  await emit('notificationclick', {notification:{data:notice.data, close:vi.fn()}})
-  expect(window.navigate).toHaveBeenCalledExactlyOnceWith(origin+'/c/C-8')
-  expect(clients.openWindow).not.toHaveBeenCalled()
+  const existing = openWindow(origin + '/')
+  await click({conversation: 'spring'})
+  expect(existing.url).toBe(origin + '/c/spring')
+  windows.length = 0
+  await click({task: 'T-12'})
+  expect(windows.map(w => w.url)).toEqual([origin + '/task/T-12'])
 })

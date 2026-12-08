@@ -16,13 +16,16 @@ import (
 
 type processGroup int
 
-func startJob(cmd *exec.Cmd) (processGroup, error) {
+func startJob(cmd *exec.Cmd) (*runningJob, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
-		return 0, err
+		return nil, err
 	}
-	return processGroup(cmd.Process.Pid), nil
+	return &runningJob{processGroup(cmd.Process.Pid), func() (int, error) {
+		err := cmd.Wait()
+		return cmd.ProcessState.ExitCode(), err
+	}}, nil
 }
 
 func (g processGroup) close() error { return g.kill() }
