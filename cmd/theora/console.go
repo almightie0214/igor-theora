@@ -68,9 +68,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// The console lock is held, so no session of this home runs yet.
-	if err := conversation.Sweep(ctx, home, db); err != nil {
-		fmt.Fprintln(stderr, "지난 세션 정리 실패:", err)
-	}
+	swept := conversation.Sweep(ctx, home, db)
 	handler, token, closeAPI, err := ConsoleHandler(ctx, db, home, profile, actual, exe, client)
 	if err != nil {
 		return err
@@ -80,6 +78,10 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	var wg sync.WaitGroup
 	wg.Go(func() { <-ctx.Done(); server.Close() })
 	fmt.Fprintf(stderr, "console: http://%s/login?token=%s\nTailscale serve 주소 뒤에 /login?token=%s을 붙여 여세요\n", actual, token, token)
+	// A failed cleanup does not stop the console, so it follows the start line.
+	if swept != nil {
+		fmt.Fprintln(stderr, "지난 세션 정리 실패:", swept)
+	}
 	err = server.Serve(listener)
 	cancel()
 	wg.Wait()

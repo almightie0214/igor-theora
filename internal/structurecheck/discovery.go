@@ -31,17 +31,21 @@ func (e *DiscoveryError) Unwrap() error {
 }
 
 // Discover reads worktree paths in list order. The list excludes descendants of directory symlinks.
+// Reads go through an os.Root so that no folder above root is opened: a
+// sandbox account may not list the drive root, and a source link must not
+// leave root anyway.
 func Discover(root string, paths []string) ([]Source, error) {
-	canonicalRoot, err := canonicalDirectory(root)
+	dir, err := os.OpenRoot(root)
 	if err != nil {
-		return nil, err
+		return nil, &DiscoveryError{Op: "open root", Err: err}
 	}
+	defer dir.Close()
 	var sources []Source
 	for _, path := range paths {
 		if filepath.Ext(path) != ".go" {
 			continue
 		}
-		contents, regular, err := readRegularSource(canonicalRoot, path)
+		contents, regular, err := readRegularSource(dir, path)
 		if err != nil {
 			return sources, err
 		}
@@ -52,67 +56,22 @@ func Discover(root string, paths []string) ([]Source, error) {
 	return sources, nil
 }
 
-func canonicalDirectory(root string) (string, error) {
-	absolute, err := filepath.Abs(root)
-	if err != nil {
-		return "", &DiscoveryError{Op: "resolve root", Err: err}
-	}
-	canonical, err := filepath.EvalSymlinks(absolute)
-	if err != nil {
-		return "", &DiscoveryError{Op: "resolve root", Err: err}
-	}
-	info, err := os.Stat(canonical)
-	if err != nil {
-		return "", &DiscoveryError{Op: "stat root", Err: err}
-	}
-	if !info.IsDir() {
-		return "", &DiscoveryError{Op: "validate root", Err: fmt.Errorf("not a directory")}
-	}
-	return canonical, nil
-}
-
-func readRegularSource(root, relative string) ([]byte, bool, error) {
+func readRegularSource(root *os.Root, relative string) ([]byte, bool, error) {
 	name := filepath.FromSlash(relative)
 	if !filepath.IsLocal(name) {
 		return nil, false, &DiscoveryError{Op: "validate relative path", Err: fmt.Errorf("path is not local")}
 	}
-	path := filepath.Join(root, name)
-	info, err := os.Lstat(path)
+	// Stat follows a source link and fails when its target is outside root.
+	info, err := root.Stat(name)
 	if err != nil {
-		return nil, false, &DiscoveryError{Path: relative, Op: "lstat source", Err: err}
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		path, info, err = resolveSourceLink(root, path, relative)
-		if err != nil {
-			return nil, false, err
-		}
+		return nil, false, &DiscoveryError{Path: relative, Op: "stat source", Err: err}
 	}
 	if !info.Mode().IsRegular() {
 		return nil, false, nil
 	}
-	contents, err := os.ReadFile(path)
+	contents, err := root.ReadFile(name)
 	if err != nil {
 		return nil, false, &DiscoveryError{Path: relative, Op: "read source", Err: err}
 	}
 	return contents, true, nil
-}
-
-func resolveSourceLink(root, path, relative string) (string, os.FileInfo, error) {
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", nil, &DiscoveryError{Path: relative, Op: "resolve symlink", Err: err}
-	}
-	info, err := os.Stat(resolved)
-	if err != nil {
-		return "", nil, &DiscoveryError{Path: relative, Op: "stat symlink target", Err: err}
-	}
-	if !info.IsDir() && !pathWithinRoot(root, resolved) {
-		return "", nil, &DiscoveryError{Path: relative, Op: "validate symlink", Err: fmt.Errorf("target is outside root")}
-	}
-	return resolved, info, nil
-}
-
-func pathWithinRoot(root, path string) bool {
-	relative, err := filepath.Rel(root, path)
-	return err == nil && filepath.IsLocal(relative)
 }
