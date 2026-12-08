@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AlertDialog } from '@astryxdesign/core/AlertDialog'
-import { errorText, isRunning, request, taskEndpoint, taskPath, type Decision } from './api'
-import { Clock, compact, Elapsed, timeOf, type Detail } from './detail'
+import { errorText, isRunning, request, roleName, taskEndpoint, taskPath, type Decision } from './api'
+import { hasTokens, TokenUsage } from './TokenUsage'
+import { Clock, Elapsed, timeOf, type Detail } from './detail'
 import { Picker } from './Todos'
 import { Withdraw } from './Chat'
 import { conversationPath, type Task } from './api'
@@ -61,7 +62,7 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
     return <div className={'ev' + (decision ? '' : ' me')} key={key}>
       <time className="tm" dateTime={time} title={time}>{timeOf(time)}</time>
       <span className="who"><i className={'dot ' + tone} /><b>{decision ?
-        (decision.actor === 'orchestrator' ? '조율자' : decision.actor === 'harness' ? '하네스' : decision.actor) : '전해진 말'}</b>{kind}</span>
+        (decision.actor === 'orchestrator' ? roleName(decision.actor) : decision.actor === 'harness' ? '하네스' : decision.actor) : '전해진 말'}</b>{kind}</span>
       <div className="txt source-text">{decision ? <>{decision.choice}
         <span className="r">{decision.reason}</span></> : <>{message?.body} {message?.conversation_id && <a href={conversationPath(message.conversation_id)}>{message.conversation_title || message.conversation_id}</a>}</>}</div></div>
   })}
@@ -86,6 +87,8 @@ export function Panel({ detail, route, version, navigate, close, connectionError
   const task = detail.summary
   const path = taskPath(task.id,route.conversation)
   const active = isRunning(task)
+  const elapsed = task.started_at && (active || task.ended_at) && <Elapsed start={task.started_at} end={task.ended_at}/>
+  const used = hasTokens(task.usage)
   const [confirm, setConfirm] = useState(false)
   const [sending, setSending] = useState(false)
   const [stopError, setStopError] = useState('')
@@ -131,8 +134,12 @@ export function Panel({ detail, route, version, navigate, close, connectionError
       {active && <IconButton name="stop" label="멈춤…" onClick={() => setConfirm(true)} />}
       <IconButton name="close" label="패널 닫기" onClick={close} /></div>
     <PanelTabs selected={selected} choose={choose}>
-      {task.round > 0 && <div className="meta">회차 {task.round}
-        {task.started_at && (active || task.ended_at) && <> · <Elapsed start={task.started_at} end={task.ended_at} /></>} · <span title={task.tokens.toLocaleString() + ' 토큰'}>{compact(task.tokens)}</span></div>}</PanelTabs>
+      {(task.round > 0 || elapsed || used) && <div className="meta task-meta">
+        {(task.round > 0 || elapsed) && <span>{task.round > 0 && <>회차 {task.round}</>}{task.round > 0 && elapsed && ' · '}{elapsed}</span>}
+        {used && <details className="role-usage"><summary aria-label="역할별 사용량"><TokenUsage usage={task.usage}/></summary>
+          <div>{detail.roles.filter(r => hasTokens(r.usage)).map(r => <div key={r.role}>
+            <span>{roleName(r.role)}</span>
+            <TokenUsage usage={r.usage}/></div>)}</div></details>}</div>}</PanelTabs>
     <div className="pbody" id="panel-body" key={selected} role="tabpanel" aria-labelledby={'tab-' + selected}>
       {selected === 'record' && <RecordTab detail={detail} refresh={refresh} />}
       {selected === 'progress' && <>

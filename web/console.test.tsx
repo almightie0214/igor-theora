@@ -26,17 +26,19 @@ class FakeSource extends EventTarget {
   }
 }
 
+const emptyUsage = {new_input: 0, cached_input: 0, output: 0, cache_percent: null, cache_unknown: 0}
+
 function task(id: string, over: Partial<Task> = {}): Task {
   return {id, title: id+' 작업', repo: 'I:/repo', base: 'main', status: 'running', display_status: 'running', end_reason: '',
-    round: 1, intervention_stage: null, tokens: 0, unread: 0, started_at: '2026-12-08T00:00:00Z', ended_at: null,
+    round: 1, intervention_stage: null, usage: emptyUsage, unread: 0, started_at: '2026-12-08T00:00:00Z', ended_at: null,
     last_event_at: null, stop_reason: null, ...over}
 }
 function view(id: string, over: Partial<View> = {}): View {
-  return {id, repo: 'I:/repo', title: id+' 대화', status: 'idle', active_at: '2026-12-08T00:00:00Z', unread: false, tokens: 0,
+  return {id, repo: 'I:/repo', title: id+' 대화', status: 'idle', active_at: '2026-12-08T00:00:00Z', unread: false, usage: emptyUsage,
     mode: 'default', model: {provider: 'fake', model: 'fake-1', effort: ''}, items: [], tasks: [], todos: [], pending: null, stream: '', waiting: [], sent: [], ...over}
 }
 function detail(summary: Task, over: Partial<Detail> = {}): Detail {
-  return {summary, rounds: [], pieces: [], sessions: [], decisions: [], origin: null, messages: [], coordinator: null,
+  return {summary, roles: [], rounds: [], pieces: [], sessions: [], decisions: [], origin: null, messages: [], coordinator: null,
     acceptance: null, landing: null, provider_error: null, ...over}
 }
 
@@ -117,8 +119,8 @@ function click(label: string, scope = 'body') {
   expect(button, label).toBeDefined()
   button!.click()
 }
-const round = {number: 1, started_at: '2026-12-08T00:00:00Z', ended_at: null, candidate_snapshot: null, intervention_stage: null, verdict: null}
-const piece = (id: string, description: string) => ({id, round: 1, description, acceptance: false, status: 'running',
+const round = {usage: emptyUsage, number: 1, started_at: '2026-12-08T00:00:00Z', ended_at: null, candidate_snapshot: null, intervention_stage: null, verdict: null}
+const piece = (id: string, description: string) => ({id, usage: emptyUsage, round: 1, description, acceptance: false, status: 'running',
   start_snapshot: null, end_snapshot: null, report: null, commands: null, started_at: null, ended_at: null, context_usage: null, last_command: null})
 
 it.each([
@@ -128,14 +130,16 @@ it.each([
   ['/settings/models', '모델', undefined], ['/settings/models/', '모델', undefined], ['/usage', '사용량', undefined], ['/usage/', '사용량', undefined],
   ['/settings/models/extra', '새 대화', undefined], ['/task/usage', 'usage usage 작업', '진행'],
 ])('the address %s opens %s', async (path, heading, tab) => {
-  server.tasks = [task('T-2'), task('usage')]
-  server.details = {'T-2': detail(task('T-2'), {pieces: [piece('p4', '네 번째 조각')]}), usage: detail(task('usage'))}
+  const waiting = task('usage', {round: 0, started_at: null, display_status: 'waiting', status: 'waiting'})
+  server.tasks = [task('T-2'), waiting]
+  server.details = {'T-2': detail(task('T-2'), {pieces: [piece('p4', '네 번째 조각')]}), usage: detail(waiting)}
   server.conversations = [view('C-1')]
   await open(path)
   await until(() => {
     expect(text('h1')).toBe(heading)
     expect(selectedTab()).toBe(tab)
   })
+  if (path === '/task/usage') expect(document.querySelector('.task-meta')).toBeNull()
   if (path.includes('/piece/')) expect(text('.piece-title')).toBe('네 번째 조각')
 })
 
@@ -262,10 +266,21 @@ it('the task panel rereads only for the task it shows', async () => {
     base_failures: {keys: [old, 'cmd:npm test'], excluded_from: [suite, acceptance].map(({stage, index, command}) => ({stage, index, command, keys: [old]}))},
     new_failures: [fresh], unusable_checks: [missing.command], Flags: null, Review: {findings: null},
     current_check_times: {checks_total_ns: 3e9}, Pass: false, Reason: '', repeat_count: 2, intervention_stage: 'piece_fix'}
-  server.details['T-1'] = detail(task('T-1', {intervention_stage: 'piece_fix'}), {baseline: {complete:true, failures: verdict.base_checks}, rounds: [{...round, verdict}], pieces: [piece('p1', 'second step')]})
+  const usage = {new_input: 80, cached_input: 20, output: 9, cache_percent: 20, cache_unknown: 0}
+  server.details['T-1'] = detail(task('T-1', {intervention_stage: 'piece_fix', usage: {...usage, new_input: 119800000, cache_unknown: 1}}), {
+    baseline: {complete:true, failures: verdict.base_checks},
+    roles: [{role: 'implementer', usage}, {role: 'gate-init', usage}], rounds: [{...round, verdict, usage: {...usage, new_input: 160}}],
+    pieces: [{...piece('p1', 'second step'), usage}]})
   source().emit('baseline', {task: 'T-1'}, '2')
   await vi.advanceTimersByTimeAsync(1000)
   await until(() => expect(text('#panel-body')).toContain('second step'))
+  expect(text('.piece-context .token-usage')).toBe('80 · 9 · 20%')
+  expect(text('.now-phone .token-usage')).toBe('160 · 9 · 20%')
+  expect(text('.round > summary .token-usage')).toBe('160 · 9 · 20%')
+  expect(text('.role-usage summary')).toBe('119.8m · 9 · 20% · ?1')
+  document.querySelector<HTMLElement>('.role-usage summary')!.click()
+  expect(document.querySelector('.role-usage[open]')?.textContent).toContain('구현자80 · 9 · 20%')
+  expect(text('.role-usage[open]')).toContain('검사 정의 생성80 · 9 · 20%')
   expect(text('.gate .sect')).toContain('검사 3초')
   expect(text('.now-phone')).toContain('개입 2/4 담당 조각 재수정')
   expect(text('#panel-body')).toContain('원래 코드에서 실패한 검사 2개 · 판정 제외 1개')
@@ -292,7 +307,7 @@ it('the task panel rereads only for the task it shows', async () => {
 it('the log tab filters commands by failure, running state and truncated output', async () => {
   fakeClock()
   const session = {id: 1, role: 'implementer', piece: 'p1', started_at: '2026-12-08T00:00:00Z', ended_at: null as string | null,
-    context_tokens: null, context_window: null, context_usage: null, tokens: null, cache_percent: null}
+    context_tokens: null, context_window: null, context_usage: null, usage: emptyUsage}
   const command = (id: number, command: string, exit_code: number | null, stopped = '', truncated = false) =>
     ({id, command, exit_code, stopped, truncated, output_tail: [], output_bytes: 0})
   server.tasks = [task('T-1')]

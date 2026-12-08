@@ -1,3 +1,5 @@
+import { roleName } from './api'
+import { TokenUsage } from './TokenUsage'
 import { Fragment, useContext, useState } from 'react'
 import { byteSize, Clock, compact, timeOf, type Session } from './detail'
 import { Icon } from './icons'
@@ -13,8 +15,7 @@ export function Usage({ s }: { s?: Session }) {
   return <div className="usage">
     {s.context_tokens !== null && <span>맥락 <b>{compact(s.context_tokens)}</b>{s.context_window !== null && ' / ' + compact(s.context_window)}</span>}
     {percent !== null && <><span className="bar"><i style={{width: Math.min(percent, 100) + '%'}}/></span><span>한도의 {percent}%</span></>}
-    {s.tokens !== null && <span>누적 {compact(s.tokens)}</span>}
-    {s.cache_percent !== null && <span>캐시 {Math.round(s.cache_percent)}%</span>}
+    <TokenUsage usage={s.usage}/>
     {s.started_at && <span>{seconds < 60 ? seconds + '초' : Math.floor(seconds / 60) + '분'}</span>}</div>
 }
 
@@ -73,7 +74,7 @@ export function Context({ task, s, version }: { task: string; s: Session; versio
 export function SessionPicker({ sessions, selected, choose }: { sessions: Session[]; selected?: Session; choose: (id: number) => void }) {
   return <div className="filters">
     {sessions.toSorted((a, b) => Number(b.role === 'orchestrator') - Number(a.role === 'orchestrator')).map(s => <button className={'fchip' + (selected?.id === s.id ? ' cur' : '')} aria-pressed={selected?.id === s.id}
-      key={s.id} onClick={() => choose(s.id)}>{s.role === 'orchestrator' ? '조율자 ' + s.id : s.piece}
+      key={s.id} onClick={() => choose(s.id)}>{s.role === 'orchestrator' ? roleName(s.role) + ' ' + s.id : s.piece}
       {s.piece && sessions.some(other => other.id !== s.id && other.piece === s.piece) && ' · 세션 ' + s.id}</button>)}
 </div>
 }

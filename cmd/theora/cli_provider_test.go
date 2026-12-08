@@ -257,9 +257,12 @@ func checkUsageReport(t *testing.T, api *consoleTest, providers int) {
 	// Each format's token counts reach the usage report: two turns, 100 input of which 40 cached, 5 output.
 	var report struct {
 		Rows []struct {
-			ID            string
-			Input, Output int
-			Cached        *int `json:"cached_input"`
+			ID    string
+			Usage struct {
+				NewInput int `json:"new_input"`
+				Cached   int `json:"cached_input"`
+				Output   int
+			}
 		}
 	}
 	api.getJSON("/api/usage", &report)
@@ -267,8 +270,8 @@ func checkUsageReport(t *testing.T, api *consoleTest, providers int) {
 		t.Fatalf("usage rows %+v", report.Rows)
 	}
 	for _, r := range report.Rows {
-		if r.Input != 200 || r.Cached == nil || *r.Cached != 80 || r.Output != 10 {
-			t.Errorf("%s usage %d input, %v cached, %d output", r.ID, r.Input, r.Cached, r.Output)
+		if r.Usage.NewInput != 120 || r.Usage.Cached != 80 || r.Usage.Output != 10 {
+			t.Errorf("%s usage %+v", r.ID, r.Usage)
 		}
 	}
 }

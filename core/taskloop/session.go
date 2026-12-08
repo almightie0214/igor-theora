@@ -62,6 +62,7 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 			return inbox, err
 		}
 	}
+	s.Provider = usageProvider{Provider: s.Provider, run: r, piece: piece, role: s.Role, sessionID: checkpoint.ID}
 	var recordErr error
 	backgrounds := map[uint64]int{}
 	s.Record = func(e session.Event) {
@@ -76,7 +77,7 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 				return
 			}
 		}
-		recordErr = r.recordEvent(piece, s.Role, checkpoint, e)
+		recordErr = r.recordEvent(piece, s.Role, checkpoint.Path, e)
 		if recordErr != nil {
 			r.abort(recordErr)
 			return
@@ -146,8 +147,7 @@ func (p *pieceReport) command(w *session.WorkFact, backgrounds map[uint64]int) {
 	p.Commands = append(p.Commands, f)
 }
 
-func (r *run) recordEvent(piece, role string, checkpoint store.Checkpoint, e session.Event) error {
-	path := checkpoint.Path
+func (r *run) recordEvent(piece, role, path string, e session.Event) error {
 	if e.MCP != nil {
 		return r.recordMCP(piece, role, path, *e.MCP)
 	}
@@ -162,23 +162,45 @@ func (r *run) recordEvent(piece, role string, checkpoint store.Checkpoint, e ses
 		return err
 	}
 	if e.Work != nil && e.Work.Command != "" {
-		if err := r.stalled(strings.TrimSpace(piece+" "+role), e.Work.Command, e.Work.Stopped); err != nil {
-			return err
-		}
+		return r.stalled(strings.TrimSpace(piece+" "+role), e.Work.Command, e.Work.Stopped)
 	}
-	resp := e.Response
-	if resp == nil {
-		return nil
+	return nil
+}
+
+// Capture the round at the provider call, including retries made by a background memo.
+type usageProvider struct {
+	session.Provider
+	run       *run
+	piece     string
+	role      string
+	sessionID int64
+}
+
+func (p usageProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+	p.run.mu.Lock()
+	round := p.run.round
+	p.run.mu.Unlock()
+	resp, err := p.Provider.Complete(ctx, req)
+	if writeErr := p.record(round, resp, err); writeErr != nil {
+		p.run.abort(writeErr)
+		return resp, errors.Join(err, writeErr)
+	}
+	return resp, err
+}
+
+func (p usageProvider) record(round int, resp codex.Response, err error) error {
+	write := func(provider, model, account string, u codex.Usage) error {
+		return p.run.opts.Store.Usage(p.run.task.ID, round, p.piece, p.role, p.sessionID, provider, model, account, u)
 	}
 	for _, t := range resp.Tried {
-		if err := r.opts.Store.Usage(r.task.ID, piece, role, checkpoint.ID, t.Provider, t.Model, t.Account, t.Usage); err != nil {
+		if err := write(t.Provider, t.Model, t.Account, t.Usage); err != nil {
 			return err
 		}
 	}
-	if e.Err != nil && resp.Status == "" && len(resp.Items) == 0 && resp.Usage == (codex.Usage{}) {
+	if err != nil && resp.Status == "" && len(resp.Items) == 0 && resp.Usage == (codex.Usage{}) {
 		return nil
 	}
-	return r.opts.Store.Usage(r.task.ID, piece, role, checkpoint.ID, resp.Provider, resp.Model, resp.Account, resp.Usage)
+	return write(resp.Provider, resp.Model, resp.Account, resp.Usage)
 }
 
 func eventSummary(e session.Event) (kind, summary string) {
