@@ -3,6 +3,7 @@ package main_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"unsafe"
@@ -42,4 +43,57 @@ func waitHandle(handle uintptr) error {
 
 func processForgetLockedGrants(home, repo string) error {
 	return sandbox.ForgetUnder(context.Background(), home, repo)
+}
+
+// KILL_ON_JOB_CLOSE in the product starts terminating workers when the console dies.
+// The parent process handle can signal before those workers release their directories.
+// This outer job observes their actual exit, including descendants of nested worker jobs.
+func trackConsole(t *testing.T, console *os.Process) func() {
+	t.Helper()
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := windows.CloseHandle(job); err != nil {
+			t.Error(err)
+		}
+	})
+	port, err := windows.CreateIoCompletionPort(windows.InvalidHandle, 0, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := windows.CloseHandle(port); err != nil {
+			t.Error(err)
+		}
+	})
+	association := struct {
+		Key  uintptr
+		Port windows.Handle
+	}{Port: port}
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectAssociateCompletionPortInformation, uintptr(unsafe.Pointer(&association)), uint32(unsafe.Sizeof(association))); err != nil {
+		t.Fatal(err)
+	}
+	var assignErr error
+	err = console.WithHandle(func(h uintptr) { assignErr = windows.AssignProcessToJobObject(job, windows.Handle(h)) })
+	if err := errors.Join(err, assignErr); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		const activeProcessZero = 4 // JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO
+		for {
+			var msg uint32
+			var key uintptr
+			var pid *windows.Overlapped
+			if err := windows.GetQueuedCompletionStatus(port, &msg, &key, &pid, 30000); err != nil {
+				t.Errorf("waiting for console %d and its children to exit: %v", console.Pid, err)
+				return
+			}
+			if msg == activeProcessZero {
+				return
+			}
+		}
+	}
 }

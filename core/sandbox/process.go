@@ -12,8 +12,8 @@ import (
 )
 
 type process struct {
-	cmd            *exec.Cmd
-	job            processGroup
+	exit           int
+	job            *runningJob
 	ctx            context.Context
 	cancel         context.CancelFunc
 	done           chan struct{}
@@ -39,7 +39,7 @@ func startShell(ctx context.Context, req request, defaults map[string]string, st
 	if err != nil {
 		return nil, err
 	}
-	p := &process{cmd: cmd, background: req.Op == "background", done: make(chan struct{})}
+	p := &process{background: req.Op == "background", done: make(chan struct{})}
 	p.stdout = shellOutput{state: state, stem: fmt.Sprintf("%d-stdout", req.ID)}
 	p.stderr = shellOutput{state: state, stem: fmt.Sprintf("%d-stderr", req.ID)}
 	cmd.Stdout, cmd.Stderr = &p.stdout, &p.stderr
@@ -80,7 +80,11 @@ func (p *process) wait() {
 	defer p.cancel()
 	defer p.job.close()
 	exited := make(chan error, 1)
-	go func() { exited <- p.cmd.Wait() }()
+	go func() {
+		var err error
+		p.exit, err = p.job.wait()
+		exited <- err
+	}()
 	var tick <-chan time.Time
 	if p.stall > 0 {
 		tick = time.Tick(max(time.Millisecond, min(time.Second, p.stall/4)))
@@ -123,7 +127,7 @@ func (p *process) status() (response, error) {
 	var err error
 	select {
 	case <-p.done:
-		r.Done, r.Exit, r.Stopped, err = true, p.cmd.ProcessState.ExitCode(), p.stopped, p.err
+		r.Done, r.Exit, r.Stopped, err = true, p.exit, p.stopped, p.err
 	default:
 	}
 	return r, err

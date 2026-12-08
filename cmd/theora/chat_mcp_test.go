@@ -50,6 +50,7 @@ func chatInstallDesk(t *testing.T, profile string) {
 	script := filepath.Join(dir, "desk.go")
 	testdir.Write(t, script, chatDeskServer)
 	desk := filepath.Join(dir, filepath.Base(binaryPath("desk")))
+	testdir.CleanupBinary(t, desk)
 	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", desk, script).CombinedOutput(); err != nil {
 		t.Fatalf("build desk service: %s: %v", out, err)
 	}

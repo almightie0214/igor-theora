@@ -18,8 +18,9 @@ func TestProcessPendingConversation(t *testing.T) {
 		<-r.Context().Done()
 		return codex.Response{}, r.Context().Err()
 	})
+	repo := projectRepo(t)
 	c := startConsole(t, home, profile, first)
-	path := c.createConversation(projectRepo(t), "Plan the booklet")
+	path := c.createConversation(repo, "Plan the booklet")
 	receive(t, entered, "first turn")
 	const pending = "Use a blue cover"
 	c.sendMessage(path, pending)

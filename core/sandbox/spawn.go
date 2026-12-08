@@ -35,11 +35,13 @@ func startProcess(req request, defaults map[string]string, log *os.File) (*spawn
 		return nil, err
 	}
 	defer writer.Close()
-	input, err := cmd.StdinPipe()
+	childInput, input, err := os.Pipe()
 	if err != nil {
 		reader.Close()
 		return nil, err
 	}
+	defer childInput.Close()
+	cmd.Stdin = childInput
 	stderr, errWriter, err := os.Pipe()
 	if err != nil {
 		reader.Close()
@@ -57,9 +59,9 @@ func startProcess(req request, defaults map[string]string, log *os.File) (*spawn
 	}
 	p := &spawned{input: input, output: reader, stderr: stderr, log: log, done: make(chan struct{}), kill: sync.OnceFunc(func() { job.close() })}
 	go func() {
-		err := cmd.Wait()
+		err := job.waitSuccess()
 		p.kill()
-		p.exit = err
+		p.exit = errors.Join(err, input.Close())
 		close(p.done)
 	}()
 	return p, nil

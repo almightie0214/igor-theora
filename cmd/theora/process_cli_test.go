@@ -45,7 +45,8 @@ func TestProcessInstalledStatus(t *testing.T) {
 	if err := os.Mkdir(filepath.Dir(installed), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Link(cmd.Path, installed); err != nil {
+	testdir.CleanupBinary(t, installed)
+	if err := copyExecutable(cmd.Path, installed); err != nil {
 		t.Fatal(err)
 	}
 	status := exec.CommandContext(t.Context(), installed, "status")

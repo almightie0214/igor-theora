@@ -43,7 +43,7 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 		t.Fatal("no run process belonging to the console")
 	}
 	cancel()
-	c.stop()
+	c.kill() // This Task must finish after its console dies.
 	close(release)
 	for {
 		select {

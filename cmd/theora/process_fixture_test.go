@@ -19,7 +19,6 @@ import (
 	"time"
 
 	cli "github.com/almightie0214/igor-theora/cmd/theora"
-	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -55,7 +54,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	code := m.Run()
-	if err := fileio.RemoveAll(fixtureDir); err != nil {
+	if err := testdir.RemoveInstallation(fixtureDir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		code = 1
 	}
@@ -77,12 +76,16 @@ var prepareBinaries = sync.OnceValue(func() error {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("build: %w: %s", err, out)
 	}
-	data, err := os.ReadFile(os.Args[0])
+	return copyExecutable(os.Args[0], binaryPath("model-theora"))
+})
+
+func copyExecutable(source, destination string) error {
+	data, err := os.ReadFile(source)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(binaryPath("model-theora"), data, 0700)
-})
+	return os.WriteFile(destination, data, 0700)
+}
 
 // childCLI prepares a real command with an isolated home, profile, and optional fixture provider.
 func childCLI(t *testing.T, home, profile, modelURL string, args ...string) *exec.Cmd {
@@ -120,7 +123,7 @@ type testConsole struct {
 	base, login string
 	client      *http.Client
 	pid         int
-	stop        func()
+	stop, kill  func()
 }
 
 // startConsole opens a real loopback console, authenticates with its printed URL, and reaps the process at cleanup.
@@ -144,7 +147,7 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	stopping := make(chan struct{})
 	drained := make(chan struct{})
 	go scanConsole(pipe, first, diagnostics, stopping, drained)
-	stop := sync.OnceFunc(func() {
+	kill := sync.OnceFunc(func() {
 		close(stopping)
 		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 			t.Error(err)
@@ -156,18 +159,22 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 			}
 		}
 	})
-	t.Cleanup(stop)
+	t.Cleanup(kill)
 	line := receive(t, first, "console startup")
 	login, ok := strings.CutPrefix(line, "console: ")
 	base, _, valid := strings.Cut(login, "/login?token=")
 	if !ok || !valid || !strings.HasPrefix(base, "http://127.0.0.1:") {
 		t.Fatalf("console startup: %s", line)
 	}
+	// No conversation or Task can start before the fixture sends its first request.
+	waitChildren := trackConsole(t, cmd.Process)
+	stop := sync.OnceFunc(func() { kill(); waitChildren() })
+	t.Cleanup(stop)
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &testConsole{t: t, base: base, login: login, client: &http.Client{Jar: jar}, stop: stop, pid: cmd.Process.Pid}
+	c := &testConsole{t: t, base: base, login: login, client: &http.Client{Jar: jar}, stop: stop, kill: kill, pid: cmd.Process.Pid}
 	resp, err := c.client.Get(login)
 	if err != nil {
 		t.Fatal(err)

@@ -57,3 +57,6 @@ func waitHandle(handle uintptr) error {
 
 // Linux can unlink an open file and has no persistent grants.
 func processForgetLockedGrants(home, repo string) error { return nil }
+
+// Linux permits removing a directory while a terminating process still holds it.
+func trackConsole(*testing.T, *os.Process) func() { return func() {} }

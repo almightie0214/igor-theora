@@ -11,7 +11,9 @@ import (
 const workerName = "theora-worker.exe"
 
 func detach(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP, HideWindow: true}
+	// Give the independent run and its CLI children one hidden console.
+	// A console-less run makes each child allocate its own console host.
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE, HideWindow: true}
 }
 
 func hideInput(stdin *os.File) (func(), error) {

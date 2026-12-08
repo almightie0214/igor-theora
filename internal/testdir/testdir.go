@@ -113,3 +113,37 @@ func WriteMCPServers(t *testing.T, profile string, servers map[string]config.MCP
 	t.Helper()
 	WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "mcp.json"), map[string]any{"servers": servers})
 }
+
+// RemoveInstallation unlinks the built files by name before removing the seed repository.
+// On Windows, a scanner can still hold an image after all test processes exit.
+// Go's recursive unlinkat forces an image-section check even when DeleteFile succeeds.
+func RemoveInstallation(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	var cleanErr error
+	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
+		if entry.IsDir() {
+			err = fileio.RemoveAll(path)
+		} else {
+			err = os.Remove(path)
+		}
+		cleanErr = errors.Join(cleanErr, err)
+	}
+	if cleanErr != nil {
+		return cleanErr
+	}
+	return os.Remove(dir)
+}
+
+// CleanupBinary unlinks a test-built program before its containing directory is removed.
+func CleanupBinary(t *testing.T, path string) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Error(err)
+		}
+	})
+}

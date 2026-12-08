@@ -16,7 +16,6 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -53,7 +52,7 @@ func TestMain(m *testing.M) {
 		}
 		return m.Run()
 	}()
-	if err := fileio.RemoveAll(dir); err != nil {
+	if err := testdir.RemoveInstallation(dir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		code = 1
 	}
