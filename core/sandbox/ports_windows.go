@@ -1,50 +1,57 @@
 package sandbox
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"net"
+	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
-	"time"
-
-	"golang.org/x/sys/windows"
+	"sync"
 )
 
-// srt-win lets the sandbox reach only these loopback ports, and every srt
-// session's proxy listens on two of them. srt scans upward and gives up at the
-// first port Windows has excluded (listen EACCES), so it gets only the run of
-// ports that Windows can still hand out.
-const proxyLow, proxyHigh = 60080, 60089
+// Start passes network.allowLocalBinding, which srt accepts only from an
+// srt-win installed with --allow-loopback, so the sandbox reaches every
+// loopback port and the srt proxy may listen on any of them. Windows refuses
+// binds on excluded ports, and Hyper-V/WinNAT re-reserves 100-port blocks
+// inside the dynamic port range at every boot or WSL start, so each Start
+// picks ports that are free right now, outside the dynamic range if it can.
+const proxyPorts = 64 // srt allows high-low <= 64; each session uses two
 
-type proxyRange struct{ low, high, free, held int }
+var dynamicPorts = sync.OnceValues(func() ([2]int, error) {
+	out, err := exec.Command("netsh", "int", "ipv4", "show", "dynamicport", "tcp").Output()
+	// The text is localized; the only numbers in it are the start and the count.
+	nums := regexp.MustCompile(`\d+`).FindAllString(string(out), -1)
+	if err != nil || len(nums) != 2 {
+		return [2]int{}, fmt.Errorf("Windows 동적 포트 범위를 읽지 못함 (netsh int ipv4 show dynamicport tcp): %v %s", err, strings.TrimSpace(string(out)))
+	}
+	start, _ := strconv.Atoi(nums[0])
+	count, _ := strconv.Atoi(nums[1])
+	return [2]int{start, start + count - 1}, nil
+})
 
-// probeProxyPorts binds each port briefly and returns the longest run that is
-// not excluded, with how many ports in it are free or held by someone.
-func probeProxyPorts() proxyRange {
-	var best, cur proxyRange
-	for port := proxyLow; port <= proxyHigh; port++ {
-		l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
-		if errors.Is(err, windows.WSAEACCES) {
-			cur = proxyRange{}
-			continue
-		}
-		if cur.low == 0 {
-			cur = proxyRange{low: port}
-		}
-		cur.high = port
-		if err == nil {
+// pickProxyPorts returns the highest run of proxyPorts loopback ports that
+// bind right now: below the dynamic range, then above it, then inside it.
+func pickProxyPorts() (int, int, error) {
+	dynamic, err := dynamicPorts()
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, span := range [][2]int{{1024, dynamic[0] - 1}, {dynamic[1] + 1, 65535}, dynamic} {
+		run := 0
+		for port := span[1]; port >= span[0]; port-- {
+			l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+			if err != nil {
+				run = 0
+				continue
+			}
 			l.Close()
-			cur.free++
-		} else {
-			cur.held++
-		}
-		if cur.high-cur.low > best.high-best.low || best.low == 0 {
-			best = cur
+			if run++; run == proxyPorts {
+				return port, port + proxyPorts - 1, nil
+			}
 		}
 	}
-	return best
+	return 0, 0, fmt.Errorf("srt 프록시에 쓸 빈 루프백 포트 %d개 연속 구간이 없음", proxyPorts)
 }
 
 // proxyPortClash reports srt failing to bind its proxy, as srt words it.
@@ -53,41 +60,22 @@ func proxyPortClash(err error) bool {
 	return strings.Contains(text, "No free port in range") || strings.Contains(text, "listen EACCES") || strings.Contains(text, "listen EADDRINUSE")
 }
 
-// startWithPorts hands srt only ports Windows has not excluded, waits while
-// other programs hold them, and retries only after the ports changed.
-func startWithPorts(ctx context.Context, start func(low, high int) (*Worker, error)) (*Worker, error) {
-	var tried proxyRange
-	var clash error
+// startWithPorts hands srt ports that were free a moment ago. If another
+// program took them before srt bound, it picks again while the pick changes.
+func startWithPorts(start func(low, high int) (*Worker, error)) (*Worker, error) {
+	tried, clash := 0, error(nil)
 	for {
-		r := probeProxyPorts()
-		if r.low == 0 || r.high == r.low {
-			return nil, fmt.Errorf("srt 프록시 포트 %d-%d 중 쓸 수 있는 포트가 두 개가 안 됨: Windows 제외 범위에 걸림 (netsh int ipv4 show excludedportrange protocol=tcp)", proxyLow, proxyHigh)
+		low, high, err := pickProxyPorts()
+		if err != nil {
+			return nil, err
 		}
-		if clash != nil {
-			if r == tried {
-				return nil, fmt.Errorf("srt 프록시 포트 %d-%d 상태가 그대로인데 srt가 포트를 잡지 못함: %w", r.low, r.high, clash)
-			}
-			clash = nil
+		if low == tried {
+			return nil, fmt.Errorf("srt 프록시 포트 %d-%d가 비어 있는데 srt가 포트를 잡지 못함: %w", low, high, clash)
 		}
-		if r.free < 2 {
-			// Each of our live srt sessions holds two ports. Waiting only on
-			// ourselves could wait on a worker that waits on this one.
-			if own := liveSRT.Load(); int64(r.held) <= 2*own {
-				return nil, fmt.Errorf("srt 프록시 포트 %d-%d가 모두 차 있고 이 프로세스의 워커 %d개가 쥐고 있음", r.low, r.high, own)
-			}
-			// ponytail: polls once a second; Windows has no cross-process signal for a port release.
-			// Two processes waiting on each other's ports would wait forever; rare enough to leave.
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(time.Second):
-			}
-			continue
-		}
-		w, err := start(r.low, r.high)
+		w, err := start(low, high)
 		if err == nil || !proxyPortClash(err) {
 			return w, err
 		}
-		tried, clash = r, err
+		tried, clash = low, err
 	}
 }

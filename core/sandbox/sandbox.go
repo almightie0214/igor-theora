@@ -104,8 +104,6 @@ type Worker struct {
 //go:embed launch.mjs
 var launcher string
 
-var liveSRT atomic.Int64
-
 // Start launches the trusted, prebuilt worker executable under srt. Policy
 // paths are absolute, and dir is the base for relative tool paths. ctx owns
 // the lifetime of the session. Call Close to release it.
@@ -162,13 +160,9 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	w := &Worker{input: input.writer, cancel: cancel, done: make(chan struct{}), pending: make(map[uint64]chan response)}
 	input.attach(cmd)
 	decoder := json.NewDecoder(reader)
-	if init.Op == "init" {
-		liveSRT.Add(1)
-	}
 	go func() {
 		err := runJob(ctx, cmd, w.input)
 		if init.Op == "init" {
-			liveSRT.Add(-1)
 			if err != nil {
 				err = fmt.Errorf("srt: %w: %s", err, strings.TrimSpace(stderr.String()))
 				if strings.Contains(stderr.String(), "wfp_loopback_mismatch") {

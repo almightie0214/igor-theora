@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,10 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -89,9 +85,6 @@ func TestTaskWithSRT(t *testing.T) {
 			})
 		})
 	}
-	if runtime.GOOS == "windows" {
-		t.Run("proxy ports held", func(t *testing.T) { checkProxyPortWait(t, o.WorkerExe) })
-	}
 	t.Run("stall", func(t *testing.T) { checkStall(t, o.WorkerExe) })
 	t.Run("mcp resume", func(t *testing.T) { checkMCPResume(t, o.WorkerExe, filepath.Join(o.Home, "bin", "fixture.exe")) })
 	t.Run("commands", func(t *testing.T) { checkCommandLifetimes(t, o.WorkerExe, filepath.Join(o.Home, "bin", "fixture.exe")) })
@@ -134,51 +127,6 @@ func checkMCPResume(t *testing.T, exe, fixtureExe string) {
 	if !bytes.Equal(first, resumed) {
 		t.Fatalf("resumed tools\n%s\nwant\n%s", resumed, first)
 	}
-}
-
-// While another program holds every srt proxy port, the Task waits for one
-// instead of failing, and goes on once they are released.
-func checkProxyPortWait(t *testing.T, exe string) {
-	t.Helper()
-	g, o, _ := fixture(t, testdir.New(t))
-	o.WorkerExe, o.StartWorker = exe, nil
-	var held []net.Listener
-	for port := 60080; port <= 60089; port++ {
-		if l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port)); err == nil {
-			held = append(held, l)
-		}
-	}
-	var once sync.Once
-	var released atomic.Bool
-	release := func() {
-		once.Do(func() {
-			released.Store(true)
-			for _, l := range held {
-				l.Close()
-			}
-		})
-	}
-	t.Cleanup(release)
-	if len(held) < 2 {
-		t.Fatalf("only %d proxy ports free", len(held))
-	}
-	// ponytail: the wait polls once a second and says nothing, so the ports
-	// are released on a timer; the implementer asking first means no wait.
-	time.AfterFunc(time.Second, release)
-	impl := &script{answer: func(context.Context, codex.Request) (codex.Response, error) {
-		if !released.Load() {
-			t.Error("implementer ran while every proxy port was held")
-		}
-		return reply(report("done", "started")), nil
-	}}
-	o.Orchestrator = &script{turns: []codex.Response{reply(spawn("ports"), call("wait")), reply(propose())}}
-	o.Implementer, o.Reviewer = impl, &script{turns: []codex.Response{reply(report("done", "pass"))}}
-	var progress bytes.Buffer
-	o.Progress = &progress
-	if res, err := run(t.Context(), g.ID, o); err != nil || res.Reason != "passed" {
-		t.Fatalf("%+v %v\n%s", res, err, progress.String())
-	}
-	checkWorkspaceRemoved(t, progress.String(), o.Home)
 }
 
 // On Windows a profile credential or a Theora home folder the sandbox account
