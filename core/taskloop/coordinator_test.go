@@ -177,8 +177,9 @@ func TestParallelPiecesAskAndReview(t *testing.T) {
 // stays in the changes and the review.
 func checkIgnoredLeftOut(t *testing.T, g taskloop.Task, res taskloop.Result, review string) {
 	t.Helper()
+	// The piece's changes count green.txt and tracked.tmp, both at the root.
 	var changes string
-	if err := taskDB(t).QueryRow(`select json_extract(report,'$.changes') from pieces where task_id=? and description like '%green-piece%'`, g.ID).Scan(&changes); err != nil || !strings.Contains(changes, "green.txt") || !strings.Contains(changes, "tracked.tmp") {
+	if err := taskDB(t).QueryRow(`select json_extract(report,'$.changes') from pieces where task_id=? and description like '%green-piece%'`, g.ID).Scan(&changes); err != nil || !strings.Contains(changes, `"files":2`) || !strings.Contains(changes, `{"path":".","files":2}`) {
 		t.Fatal("green piece changes", changes, err)
 	}
 	landed := git(t, g.Repo, "ls-tree", "-r", "--name-only", res.Commit)
@@ -263,6 +264,25 @@ func TestRestartOrchestrator(t *testing.T) {
 	var n int
 	if err := taskDB(t).QueryRow("select count(*) from decisions where actor='harness' and choice='조율자 세션 교체'").Scan(&n); err != nil || n != 1 {
 		t.Fatalf("restart decisions %d %v", n, err)
+	}
+}
+
+// A new orchestrator whose first input already overflows the window stops the
+// Task with the provider's cause: another new session would send the same input.
+func TestOrchestratorFirstInputOverflowStops(t *testing.T) {
+	t.Parallel()
+	g, o, _ := fixture(t, testdir.New(t))
+	orchestrator := &script{answer: func(context.Context, codex.Request) (codex.Response, error) {
+		return codex.Response{}, codex.ErrContextOverflow
+	}}
+	o.Orchestrator = orchestrator
+	res, err := run(t.Context(), g.ID, o)
+	if err == nil || !strings.Contains(err.Error(), "새 세션의 첫 입력부터 모델 창을 넘음") || !strings.Contains(err.Error(), "input exceeds the context window") {
+		t.Fatalf("%+v %v", res, err)
+	}
+	var restarts int
+	if err := taskDB(t).QueryRow("select count(*) from decisions where choice='조율자 세션 교체'").Scan(&restarts); err != nil || restarts != 0 || len(orchestrator.requests) != 1 {
+		t.Fatalf("requests %d, restarts %d %v", len(orchestrator.requests), restarts, err)
 	}
 }
 

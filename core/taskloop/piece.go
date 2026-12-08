@@ -38,14 +38,14 @@ type piece struct {
 	reply       chan string
 }
 type pieceReport struct {
-	Status   string            `json:"status"`
-	Start    string            `json:"start_snapshot"`
-	End      string            `json:"end_snapshot"`
-	Changes  []snapshot.Change `json:"changes"`
-	Commands []commandFact     `json:"commands"`
-	Tokens   int               `json:"tokens"`
-	Summary  string            `json:"summary,omitempty"`
-	Detail   string            `json:"detail,omitempty"`
+	Status   string        `json:"status"`
+	Start    string        `json:"start_snapshot"`
+	End      string        `json:"end_snapshot"`
+	Changes  changeSummary `json:"changes"`
+	Commands []commandFact `json:"commands"`
+	Tokens   int           `json:"tokens"`
+	Summary  string        `json:"summary,omitempty"`
+	Detail   string        `json:"detail,omitempty"`
 }
 type commandFact struct {
 	Command string `json:"command"`
@@ -148,7 +148,7 @@ func (r *run) workPiece(p *piece, report *pieceReport) (res session.Result, err 
 		if err != nil {
 			return res, err
 		}
-		report.End, report.Changes = end, diff.Changes
+		report.End, report.Changes = end, summarize(diff.Changes)
 		s.Brief = brief + "\n\n# Handoff\n" + jsonText(report)
 	}
 }
@@ -170,12 +170,12 @@ func (r *run) finishPiece(ctx context.Context, p *piece, report *pieceReport, co
 	if err != nil {
 		return err
 	}
-	report.End, report.Changes = end, diff.Changes
+	report.End, report.Changes = end, summarize(diff.Changes)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var pin *store.Pin
 	if p.Acceptance && report.Status == "done" {
-		pin, err = r.acceptancePin(ctx, report, command)
+		pin, err = r.acceptancePin(ctx, report, diff.Changes, command)
 		if err != nil {
 			return err
 		}
@@ -194,9 +194,9 @@ func (r *run) finishPiece(ctx context.Context, p *piece, report *pieceReport, co
 	return r.saveLocked()
 }
 
-func (r *run) acceptancePin(ctx context.Context, report *pieceReport, command string) (*store.Pin, error) {
+func (r *run) acceptancePin(ctx context.Context, report *pieceReport, changes []snapshot.Change, command string) (*store.Pin, error) {
 	var paths []string
-	for _, c := range report.Changes {
+	for _, c := range changes {
 		if c.Status != "D" {
 			paths = append(paths, c.Path)
 		}

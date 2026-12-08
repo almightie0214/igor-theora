@@ -71,7 +71,8 @@ func TestPieceSessionRecovery(t *testing.T) {
 		case firstRun == r.RunID:
 			return codex.Response{}, codex.ErrContextOverflow
 		default:
-			if !strings.Contains(prompt, "partial") || !strings.Contains(prompt, "needs fresh context") {
+			// The handoff counts the file written before the overflow.
+			if !strings.Contains(prompt, `{"path":".","files":1}`) || !strings.Contains(prompt, "needs fresh context") {
 				return codex.Response{}, fmt.Errorf("missing continuation evidence %q", prompt)
 			}
 			return reply(report("done", "finished")), nil
@@ -92,7 +93,7 @@ func TestPieceSessionRecovery(t *testing.T) {
 		}
 	}
 	expectOutput(t, coordinator.requests[2], "wait", "error", "retry limit")
-	expectOutput(t, coordinator.requests[3], "wait", "finished", "partial")
+	expectOutput(t, coordinator.requests[3], "wait", "finished", `{"path":".","files":1}`)
 }
 
 func TestStoreWriteStopsTask(t *testing.T) {
