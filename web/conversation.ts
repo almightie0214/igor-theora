@@ -1,3 +1,4 @@
+import type { UsageTotals } from './api'
 import { isRunning, isStopped, type Task } from './api'
 import type { Target } from './ChatModel'
 
@@ -6,7 +7,7 @@ export const modeHelp: Record<Mode,string> = {default: '읽기 말고는 규칙�
 export type Mode = keyof typeof modes
 export interface Conversation {
   id: string; repo: string; title: string; task?: string; status: string; error?: string
-  active_at: string; unread: boolean; tokens: number; mode: Mode; model: Target
+  active_at: string; unread: boolean; usage: UsageTotals; mode: Mode; model: Target
 }
 export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }
 export interface Pending {

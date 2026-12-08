@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
+	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/store"
@@ -46,7 +48,7 @@ func status(ctx context.Context, args []string, db *store.Store, out io.Writer) 
 			if err != nil {
 				return err
 			}
-			if _, err = fmt.Fprintf(out, "%s  %s  회차 %d  토큰 %d  새 결정 %d\n", t.ID, stateText(state, t.Reason), t.Round, t.Tokens, t.Unseen); err != nil {
+			if _, err = fmt.Fprintf(out, "%s  %s  회차 %d%s  새 결정 %d\n", t.ID, stateText(state, t.Reason), t.Round, usageText(t.Usage), t.Unseen); err != nil {
 				return err
 			}
 		}
@@ -93,11 +95,11 @@ func detailText(d store.TaskDetail) (string, int64) {
 				verdict = "통과"
 			}
 		}
-		fmt.Fprintf(&b, "회차 %d  %s  이유 %s  개입 %s\n", r.Number, verdict, oneLine(r.Reason), oneLine(r.Stage))
+		fmt.Fprintf(&b, "회차 %d  %s  이유 %s  개입 %s%s\n", r.Number, verdict, oneLine(r.Reason), oneLine(r.Stage), usageText(r.Usage))
 	}
 	for _, p := range d.Pieces {
 		first, _, _ := strings.Cut(p.Description, "\n")
-		fmt.Fprintf(&b, "조각 %s  회차 %d  %s  acceptance %t  %s\n", p.ID, p.Round, p.Status, p.Acceptance, oneLine(first))
+		fmt.Fprintf(&b, "조각 %s  회차 %d  %s  acceptance %t  %s%s\n", p.ID, p.Round, p.Status, p.Acceptance, oneLine(first), usageText(p.Usage))
 	}
 	var through int64
 	for _, v := range d.Decisions {
@@ -114,19 +116,44 @@ func detailText(d store.TaskDetail) (string, int64) {
 	} else {
 		fmt.Fprintln(&b, "착륙 기록 없음")
 	}
-	fmt.Fprintf(&b, "토큰 합계 %d\n", d.Tokens)
-	for _, u := range d.Usage {
-		fmt.Fprintf(&b, "  %s %d\n", u.Role, u.Tokens)
+	if totals := usageText(d.Usage); totals != "" {
+		fmt.Fprintln(&b, "Task"+totals)
+	}
+	for _, u := range d.Roles {
+		if totals := usageText(u.Usage); totals != "" {
+			fmt.Fprintln(&b, "  "+u.Role+totals)
+		}
 	}
 	for _, s := range d.Sessions {
-		rate := "모름"
-		if s.CachePercent != nil {
-			rate = fmt.Sprintf("%.1f%%", *s.CachePercent)
-		}
-		fmt.Fprintf(&b, "세션 %d  %s  조각 %s  종료 %s  캐시 적중률 %s  압축 %d회\n", s.ID, s.Role, oneLine(s.Piece), oneLine(s.Reason), rate, s.Compactions)
+		fmt.Fprintf(&b, "세션 %d  %s  조각 %s  종료 %s  압축 %d회%s\n", s.ID, s.Role, oneLine(s.Piece), oneLine(s.Reason), s.Compactions, usageText(s.Usage))
 	}
 	for _, m := range d.Pending {
 		fmt.Fprintf(&b, "미전달 tell  %s\n", oneLine(m.Body))
 	}
 	return b.String(), through
+}
+
+func usageText(u store.UsageTotals) string {
+	if u.NewInput == 0 && u.CachedInput == 0 && u.Output == 0 {
+		return ""
+	}
+	text := "  새 입력 " + compactTokens(u.NewInput) + " · 출력 " + compactTokens(u.Output)
+	if u.CachePercent != nil {
+		text += fmt.Sprintf(" · 캐시 %.0f%%", math.Round(*u.CachePercent))
+	}
+	if u.CacheUnknown > 0 {
+		text += fmt.Sprintf(" · 캐시 모름 %d건", u.CacheUnknown)
+	}
+	return text
+}
+
+func compactTokens(n int64) string {
+	value := float64(n)
+	units := [...]string{"", "k", "m", "b", "t"}
+	i := 0
+	for value >= 999.95 && i < len(units)-1 {
+		value /= 1000
+		i++
+	}
+	return strings.TrimSuffix(strconv.FormatFloat(math.Round(value*10)/10, 'f', 1, 64), ".0") + units[i]
 }

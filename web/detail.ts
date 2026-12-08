@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { Decision, Task } from './api'
+import type { Decision, Task, UsageTotals } from './api'
 
 export interface Check {
   stage: string
@@ -32,6 +32,7 @@ export interface Verdict {
 }
 
 export interface Round {
+  usage: UsageTotals
   number: number
   started_at: string
   ended_at: string | null
@@ -41,6 +42,7 @@ export interface Round {
 }
 
 export interface Piece {
+  usage: UsageTotals
   id: string
   round: number
   description: string
@@ -76,13 +78,13 @@ export interface Session {
   context_tokens: number | null
   context_window: number | null
   context_usage: number | null
-  tokens: number | null
-  cache_percent: number | null
+  usage: UsageTotals
 }
 
 export interface Detail {
   baseline?: {complete: boolean; failures: Check[]} | null
   summary: Task
+  roles: {role: string; usage: UsageTotals}[]
   rounds: Round[]
   pieces: Piece[]
   sessions: Session[]

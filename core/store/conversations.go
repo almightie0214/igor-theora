@@ -30,7 +30,7 @@ type Conversation struct {
 	Status string        `json:"status"`
 	Error  string        `json:"error,omitempty"`
 	Unread bool          `json:"unread"`
-	Tokens int           `json:"tokens"`
+	Usage  UsageTotals   `json:"usage"`
 }
 
 // HumanWord.Delivery is now or later while the word waits for the assistant's next model
@@ -91,12 +91,12 @@ const conversationColumns = `SELECT c.id,repo,coalesce(task_id,''),title,created
  coalesce((SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'preparing'),
  coalesce((SELECT CASE WHEN role='error' THEN summary END FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),''),
  coalesce((SELECT role='assistant' AND recorded_at>c.seen_at FROM events WHERE conversation_id=c.id AND kind='turn' AND role IN ('assistant','human') ORDER BY id DESC LIMIT 1),0),
- (SELECT coalesce(sum(input+output),0) FROM usage WHERE conversation_id=c.id) FROM conversations c`
+ (SELECT ` + usageTotals + ` FROM usage WHERE conversation_id=c.id) FROM conversations c`
 
 func readConversations(db queryer, query, key string) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
 		var model []byte
-		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.Unread, &c.Tokens); err != nil {
+		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.Unread, &c.Usage); err != nil {
 			return err
 		}
 		return json.Unmarshal(model, &c.Model)
@@ -291,14 +291,14 @@ func (s *Store) ConversationEvent(id, role, kind, summary string, data ...any) e
 func (s *Store) ConversationUsage(id, role string, resp codex.Response) error {
 	return s.write(func(tx *sql.Tx) error {
 		for _, attempt := range resp.Tried {
-			if _, err := insertUsage(tx.Exec, "", id, "", role, 0, attempt.Provider, attempt.Model, attempt.Account, attempt.Usage); err != nil {
+			if _, err := insertUsage(tx.Exec, "", id, nil, "", role, 0, attempt.Provider, attempt.Model, attempt.Account, attempt.Usage); err != nil {
 				return err
 			}
 		}
 		if resp.Usage == (codex.Usage{}) && resp.Model == "" {
 			return nil
 		}
-		_, err := insertUsage(tx.Exec, "", id, "", role, 0, resp.Provider, resp.Model, resp.Account, resp.Usage)
+		_, err := insertUsage(tx.Exec, "", id, nil, "", role, 0, resp.Provider, resp.Model, resp.Account, resp.Usage)
 		return err
 	})
 }
