@@ -147,13 +147,16 @@ func TestConsoleUsageReport(t *testing.T) {
 		}
 	}
 	type counts struct {
-		Input, Output int
-		Cached        *int `json:"cached_input"`
+		NewInput int `json:"new_input"`
+		Output   int
+		Cached   int `json:"cached_input"`
+		Unknown  int `json:"cache_unknown"`
 	}
+	type entry struct{ Usage counts }
 	type row struct {
-		counts
+		entry
 		ID, Kind, Title string
-		Details         []counts
+		Details         []entry
 	}
 	read := func(query string) (counts, []row) {
 		t.Helper()
@@ -168,14 +171,14 @@ func TestConsoleUsageReport(t *testing.T) {
 	}
 	total, rows := read("")
 	want := []row{
-		{counts{30, 4, nil}, conv.ID, "conversation", "대화 제목", []counts{{30, 4, nil}}},
-		{counts{70, 6, new(23)}, id, "task", "original", []counts{{60, 5, new(20)}, {10, 1, new(3)}}},
+		{entry{counts{30, 4, 0, 1}}, conv.ID, "conversation", "대화 제목", []entry{{counts{30, 4, 0, 1}}}},
+		{entry{counts{47, 6, 23, 0}}, id, "task", "original", []entry{{counts{40, 5, 20, 0}}, {counts{7, 1, 3, 0}}}},
 	}
-	if total != (counts{100, 10, nil}) || !reflect.DeepEqual(rows, want) {
+	if total != (counts{77, 10, 23, 1}) || !reflect.DeepEqual(rows, want) {
 		t.Fatalf("%+v %+v", total, rows)
 	}
 	total, rows = read("?since=2026-12-01T09:00:00.100000001%2B09:00")
-	if total.Input != 40 || len(rows) != 2 {
+	if total.NewInput != 37 || len(rows) != 2 {
 		t.Fatal(total, rows)
 	}
 	api.check("GET", "/api/usage?since=어제", "", "", nil, 400)
@@ -190,7 +193,7 @@ func TestConsoleUsageReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	total, rows = read("")
-	if len(rows) != 200 || total.Input != 100+603 || total.Output != 10+201 || rows[0].Title != "한 줄" || rows[0].ID != "B-201" {
+	if len(rows) != 200 || total.NewInput != 77+201 || total.Output != 10+201 || rows[0].Title != "한 줄" || rows[0].ID != "B-201" {
 		t.Fatalf("%+v %d rows, first %+v", total, len(rows), rows[0])
 	}
 }

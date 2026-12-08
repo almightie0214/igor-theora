@@ -1,11 +1,11 @@
 import { useCallback, useRef, useState } from 'react'
-import { errorText, request } from './api'
+import { errorText, request, roleName } from './api'
 import { IconButton } from './icons'
 import { useRead } from './useRead'
 import './settings.css'
 
-const roles = {orchestrator:'조율자', implementer:'구현자', reviewer:'리뷰어', assistant:'대화', reader:'읽기'}
-type Role = keyof typeof roles
+const configurableRoles = ['orchestrator', 'implementer', 'reviewer', 'assistant', 'reader'] as const
+type Role = typeof configurableRoles[number]
 type Target = {provider: string; model: string; effort: string; service_tier?: string; context_window?: number}
 type Targets = Record<Role, Target[]>
 // null: the provider did not say; []: the model supports none.
@@ -55,8 +55,8 @@ function TargetGroup({role, targets, settings, info, error, save}: {
 }) {
   const empty = (): Target => ({provider:settings.providers[0] || '', model:'', effort:''})
   const [draft,setDraft] = useState(empty)
-  const roleName = roles[role]
-  const title = (i: number) => roleName+' '+(i+1)+'번째 대상 '
+  const label = roleName(role)
+  const title = (i: number) => label+' '+(i+1)+'번째 대상 '
   function update(i: number, change: Partial<Target>) {
     save(targets.map((target,index) => i === index ? {...target,...change} : target))
   }
@@ -69,12 +69,12 @@ function TargetGroup({role, targets, settings, info, error, save}: {
   const known = info(draft.provider,draft.model.trim())
   const providerOptions = settings.providers.map(p => <option key={p} value={p}>{p}</option>)
   return <section className="role-group" aria-labelledby={'role-'+role}>
-    <div className="settings-heading"><h2 id={'role-'+role}>{roleName}</h2><span>
+    <div className="settings-heading"><h2 id={'role-'+role}>{label}</h2><span>
       {role === 'assistant' ? '비면 대화를 쓸 수 없음' : role === 'reader' ? '비면 웹 읽기 없음' : ''}
     </span></div>
     {error && <div className="banner err" role="alert"><span>{error}</span>
-      <IconButton name="refresh" label={roleName+' 설정 다시 저장'} onClick={() => save(targets)}/></div>}
-    {!!targets.length && <table className="targets-table" aria-label={roleName+' 대상'}>
+      <IconButton name="refresh" label={label+' 설정 다시 저장'} onClick={() => save(targets)}/></div>}
+    {!!targets.length && <table className="targets-table" aria-label={label+' 대상'}>
       <tbody>{targets.map((t,i) => {
         const model = info(t.provider,t.model)
         const context = model?.context_window
@@ -99,12 +99,12 @@ function TargetGroup({role, targets, settings, info, error, save}: {
         </tr>
       })}</tbody>
     </table>}
-    {(role !== 'assistant' || !targets.length) && <form className="target-add" aria-label={roleName+' 대상 추가'} onSubmit={e => e.preventDefault()}>
-      <label><select aria-label={roleName+' 추가 provider'} value={draft.provider} onChange={e => setDraft({...draft,provider:e.target.value,service_tier:undefined})}>{providerOptions}</select></label>
-      <label><input aria-label={roleName+' 추가 모델'} placeholder="모델" list={'models-'+draft.provider} required value={draft.model} onChange={e => setDraft({...draft,model:e.target.value})}/></label>
-      <label><Choice live value={draft.effort} label={roleName+' 추가 effort'} known={known?.efforts} what="effort" list="target-efforts"
+    {(role !== 'assistant' || !targets.length) && <form className="target-add" aria-label={label+' 대상 추가'} onSubmit={e => e.preventDefault()}>
+      <label><select aria-label={label+' 추가 provider'} value={draft.provider} onChange={e => setDraft({...draft,provider:e.target.value,service_tier:undefined})}>{providerOptions}</select></label>
+      <label><input aria-label={label+' 추가 모델'} placeholder="모델" list={'models-'+draft.provider} required value={draft.model} onChange={e => setDraft({...draft,model:e.target.value})}/></label>
+      <label><Choice live value={draft.effort} label={label+' 추가 effort'} known={known?.efforts} what="effort" list="target-efforts"
         save={effort => setDraft({...draft,effort})}/></label>
-      {draft.provider === 'codex' && <label><Choice live tier value={draft.service_tier || ''} label={roleName+' 추가 서비스 등급'}
+      {draft.provider === 'codex' && <label><Choice live tier value={draft.service_tier || ''} label={label+' 추가 서비스 등급'}
         known={known?.service_tiers} what="서비스 등급" list="target-tiers" save={service_tier => setDraft({...draft,service_tier: service_tier || undefined})}/></label>}
       <button className="btn" type="button" disabled={!draft.provider || !draft.model.trim() || !draft.effort.trim() ||
         !supported(known?.efforts,draft.effort) || !supported(known?.service_tiers,draft.service_tier || '',true)} onClick={() => {
@@ -164,7 +164,7 @@ export function ModelSettings({version, refresh}: {version: number; refresh: () 
       ]).map(m => <option key={m} value={m}/>)}</datalist>)}
       <datalist id="target-efforts">{unique(all.map(t => t.effort)).map(v => <option key={v} value={v}/>)}</datalist>
       <datalist id="target-tiers">{unique(all.map(t => t.service_tier || '')).map(v => <option key={v} value={v}/>)}</datalist>
-      {(Object.keys(roles) as Role[]).map(role => <TargetGroup key={role} role={role} targets={displayed[role] || []}
+      {configurableRoles.map(role => <TargetGroup key={role} role={role} targets={displayed[role] || []}
         settings={data} info={info} error={errors[role]} save={targets => save(role,targets)}/>)}
       <p className="settings-note settings-foot">다음 Task부터 적용 · 대화는 다음 턴부터</p>
     </>}

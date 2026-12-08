@@ -36,17 +36,17 @@ func (s *Store) Event(task string, round int, piece, role, kind, summary, transc
 	return changedOne(s.exec(insertEvent, task, round, piece, role, kind, summary, transcript, stamp()))
 }
 
-func (s *Store) Usage(task string, piece, role string, sessionID int64, provider, model, account string, usage codex.Usage) error {
-	return changedOne(insertUsage(s.exec, task, "", piece, role, sessionID, provider, model, account, usage))
+func (s *Store) Usage(task string, round int, piece, role string, sessionID int64, provider, model, account string, usage codex.Usage) error {
+	return changedOne(insertUsage(s.exec, task, "", &round, piece, role, sessionID, provider, model, account, usage))
 }
 
 // A row belongs to a task or a conversation; the other is left empty.
-func insertUsage(exec func(string, ...any) (sql.Result, error), task, conversation, piece, role string, sessionID int64, provider, model, account string, u codex.Usage) (sql.Result, error) {
+func insertUsage(exec func(string, ...any) (sql.Result, error), task, conversation string, round *int, piece, role string, sessionID int64, provider, model, account string, u codex.Usage) (sql.Result, error) {
 	var cached *int
 	if u.Known.CachedInput {
 		cached = &u.CachedInput
 	}
-	return exec(`INSERT INTO usage(task_id,conversation_id,piece_id,role,session_id,provider,model,account,input,cached_input,output,recorded_at)
-		VALUES(NULLIF(?,''), NULLIF(?,''), NULLIF(?,''), ?, NULLIF(?,0), ?, ?, ?, ?, ?, ?, ?)`,
-		task, conversation, piece, role, sessionID, provider, model, account, u.Input, cached, u.Output, stamp())
+	return exec(`INSERT INTO usage(task_id,conversation_id,round,piece_id,role,session_id,provider,model,account,input,cached_input,output,recorded_at)
+		VALUES(NULLIF(?,''), NULLIF(?,''), ?, NULLIF(?,''), ?, NULLIF(?,0), ?, ?, ?, ?, ?, ?, ?)`,
+		task, conversation, round, piece, role, sessionID, provider, model, account, u.Input, cached, u.Output, stamp())
 }

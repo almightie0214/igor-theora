@@ -129,7 +129,7 @@ func (c *consoleTest) checkConversationView(repo, id, image string) {
 	path := "/api/conversations/" + id
 	var list []store.Conversation
 	c.getJSON("/api/conversations?project="+url.QueryEscape(repo), &list)
-	if len(list) != 1 || list[0].Status != "error" || list[0].Tokens != 0 {
+	if len(list) != 1 || list[0].Status != "error" || list[0].Usage != (store.UsageTotals{}) {
 		t.Fatal(list)
 	}
 	c.getJSON("/api/conversations?project="+url.QueryEscape(filepath.Join(repo, "other")), &list)

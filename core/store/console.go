@@ -53,13 +53,12 @@ const contextRatio = `(SELECT 1.0*u.input/nullif(m.context_window,0) FROM usage 
 const sessionEvents = ` FROM events e WHERE e.task_id=s.task_id AND e.transcript_path=s.checkpoint_path`
 const consoleSessions = `SELECT json_object('id',s.id,'role',s.role,'piece',s.piece_id,'started_at',started_at,'ended_at',ended_at,
  'context_tokens',u.input,'context_window',m.context_window,'context_usage',1.0*u.input/nullif(m.context_window,0),
- 'tokens',(SELECT sum(input+output) FROM usage WHERE session_id=s.id),'cache_percent',(SELECT CASE WHEN count(*)=count(cached_input)
- THEN 100.0*sum(cached_input)/nullif(sum(input),0) END FROM usage WHERE session_id=s.id)) FROM sessions s
+ 'usage',` + sessionTotals + `) FROM sessions s
  LEFT JOIN usage u ON u.rowid=(SELECT max(rowid) FROM usage WHERE session_id=s.id)
  LEFT JOIN models m USING(provider,model) WHERE s.task_id=? ORDER BY s.id`
 
 const consolePieces = `SELECT json_object('id',p.id,'round',p.round,'description',description,'acceptance',json(iif(acceptance,'true','false')),
- 'status',status,'start_snapshot',start_snapshot,'end_snapshot',end_snapshot,'report',json(report),'commands',json(commands),
+ 'usage',` + pieceTotals + `,'status',status,'start_snapshot',start_snapshot,'end_snapshot',end_snapshot,'report',json(report),'commands',json(commands),
  'started_at',s.started_at,'ended_at',s.ended_at,'context_usage',` + contextRatio + `,
  'last_command',(SELECT json_object('summary',summary,'recorded_at',recorded_at)` + sessionEvents + `
  AND e.kind='function_call_output' AND
@@ -74,6 +73,7 @@ const consoleCoordinator = `SELECT json_object('id',s.id,'started_at',s.started_
  AND kind='function_call' ORDER BY id DESC LIMIT 1)) FROM sessions s WHERE task_id=? AND role='orchestrator' ORDER BY s.id DESC LIMIT 1`
 
 type ConsoleDetail struct {
+	Roles         []RoleUsage       `json:"roles"`
 	Origin        *TaskOrigin       `json:"origin"`
 	Summary       TaskSummary       `json:"summary"`
 	Rounds        []json.RawMessage `json:"rounds"`
@@ -102,6 +102,10 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 		return d, sql.ErrNoRows
 	}
 	d.Summary = tasks[0]
+	d.Roles, err = roleUsage(tx, id)
+	if err != nil {
+		return d, err
+	}
 	d.Origin, err = taskOrigin(tx, id)
 	if err != nil {
 		return d, err
@@ -110,8 +114,8 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 		dst   *[]json.RawMessage
 		query string
 	}{
-		{&d.Rounds, `SELECT json_object('number',number,'started_at',started_at,'ended_at',ended_at,'candidate_snapshot',candidate_snapshot,
- 'intervention_stage',intervention_stage,'verdict',json(verdict)) FROM rounds WHERE task_id=? ORDER BY number`},
+		{&d.Rounds, `SELECT json_object('number',number,'usage',` + roundTotals + `,'started_at',started_at,'ended_at',ended_at,'candidate_snapshot',candidate_snapshot,
+ 'intervention_stage',intervention_stage,'verdict',json(verdict)) FROM rounds r WHERE task_id=? ORDER BY number`},
 		{&d.Pieces, consolePieces}, {&d.Sessions, consoleSessions}, {&d.Decisions, taskDecisions},
 		{&d.Messages, taskMessages},
 	} {

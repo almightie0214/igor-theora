@@ -1,3 +1,4 @@
+import { TokenUsage } from './TokenUsage'
 import type { ShellCommand } from './transcript'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { CopyButton, Icon, IconButton } from './icons'
@@ -44,6 +45,7 @@ function Now({ detail }: { detail: Detail }) {
   const { summary: task, coordinator, decisions, rounds, landing } = detail
   const stopped = isStopped(task)
   if (landing?.complete && !stopped) return <div className="card now"><LandingStatus landing={landing} /></div>
+  const currentRound = rounds.find(round => round.number === task.round)
   const stage = task.intervention_stage
   const latest = rounds.findLast(round => round.verdict)
   const verdict = latest?.verdict
@@ -74,7 +76,7 @@ function Now({ detail }: { detail: Detail }) {
         <Meter ratio={coordinator.context_usage} label="맥락 " />
         {lastDecision && <span className="dim"><DecisionAge since={lastDecision.recorded_at} /></span>}</div>}
       <div className="now-phone"><div><span>{stageIndex >= 0 && <><i className="dot warn" /> 개입 {stageIndex + 1}/4 {stages[stageIndex][1]}</>}</span>
-        <span className="dim">회차 {task.round}</span></div>
+        <span className="dim">회차 {task.round} {currentRound && <TokenUsage usage={currentRound.usage}/>}</span></div>
         <div className="dim compact-facts" title={phoneLine}>{phoneLine}</div></div>
     </>}
   </div>
@@ -118,7 +120,7 @@ type PieceNavigation = { path: string; navigate: (path: string) => void; returnP
 function Pieces({ detail, pieces, live, navigate, path: taskURL }: { detail: Detail; pieces: Piece[]; live: boolean } & PieceNavigation) {
   if (!pieces.length) return null
   return <table className="piece-table"><colgroup><col className="c-dot" /><col className="c-id" /><col /><col className="c-num" /><col className="c-ctx" /></colgroup>
-    <thead><tr><th aria-label="상태" /><th>조각</th><th>설명 · 마지막 명령</th><th className="num">시간</th><th>맥락</th></tr></thead>
+    <thead><tr><th aria-label="상태" /><th>조각</th><th>설명 · 마지막 명령</th><th className="num">시간</th><th title="맥락 · 사용량">맥락</th></tr></thead>
     <tbody>{pieces.map(piece => {
       const label = pieceLabels[piece.status] ?? piece.status
       const failed = piece.status === 'blocked' || piece.status === 'error'
@@ -134,7 +136,7 @@ function Pieces({ detail, pieces, live, navigate, path: taskURL }: { detail: Det
           onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(path) }}>{piece.id}</a></td>
         <td className="piece-desc"><div title={piece.description}>{piece.description}{piece.acceptance && <span className="tag">인수</span>}</div>
           <div className="piece-command mono" title={[label, command].filter(Boolean).join(' · ')}>{label}{command && ' · ' + command}</div></td>
-        <td className="num">{elapsed}</td><td className="piece-context"><Meter ratio={piece.context_usage} /></td>
+        <td className="num">{elapsed}</td><td className="piece-context"><Meter ratio={piece.context_usage} /><TokenUsage usage={piece.usage}/></td>
       </tr>
       {failed && (piece.report?.summary || piece.report?.detail || sessions) && <tr className="piece-explanation"><td colSpan={5} className="expand">
         {(piece.report?.summary || piece.report?.detail) && <div className="interp"><b>구현자</b> {piece.report.summary}
@@ -196,7 +198,8 @@ function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPi
     onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><Icon name="chev" className="chev" /><i className={'dot ' + (running ? 'run pulse' : v ? (v.Pass ? 'ok' : 'err') : 'ring neu')} />
       <span className="wname">회차 {round.number}</span><span className="why" title={cause}>{label}{cause && !(v && !v.Pass) && <span className="round-inline-reason"> · {cause}</span>}</span>
-      <span className="dim">조각 {pieces.length}{running && ' · 도는 것 ' + pieces.filter(p => p.status === 'running').length}</span>
+      <span className="round-count dim">조각 {pieces.length}{running && ' · 도는 것 ' + pieces.filter(p => p.status === 'running').length}</span>
+      <TokenUsage usage={round.usage}/>
       {!running && cause && <span className="round-phone-reason dim" title={cause}>{cause.split('\n')[0]}</span>}</summary>
     {open && <div className="wbody"><Pieces path={path} detail={detail} pieces={pieces} live={running} navigate={navigate} />{v && <Gate verdict={v} />}</div>}</details>
     {v && !v.Pass && cause && <div className="cause" title={cause}>{cause.split('\n')[0]}</div>}</>

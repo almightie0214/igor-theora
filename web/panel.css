@@ -84,3 +84,26 @@
   .pbody .check-toggle { min-height: 44px; }
 }
 
+.token-usage { display: inline-flex; align-items: baseline; gap: .25ch; white-space: nowrap; font: 12px var(--mono); font-variant-numeric: tabular-nums; }
+.token-usage > span { width: 6ch; text-align: end; }
+.token-usage > .cache-percent { width: 4ch; }
+.token-usage > small { font: inherit; }
+.piece-table:has(.token-usage) .c-ctx { width: 45%; }
+.piece-table:has(.token-usage) th:nth-child(3) { overflow: hidden; text-overflow: ellipsis; }
+.piece-context:has(.token-usage) { white-space: normal; }
+.piece-context .token-usage { max-width: 100%; flex-wrap: wrap; }
+.piece-context:has(.token-usage) .meter { margin-inline-end: 4px; }
+.piece-context:has(.token-usage) .bar { width: 20px; }
+summary:has(.token-usage) .round-count { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ptabs:has(.role-usage) { flex-wrap: wrap; height: auto; min-height: 40px; }
+.ptabs:has(.role-usage) .ptab { flex-shrink: 0; }
+.ptabs .task-meta { overflow: visible; display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.task-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.role-usage { position: relative; }
+.role-usage summary { cursor: pointer; align-content: center; }
+.role-usage > div { position: absolute; z-index: 4; inset-inline-end: 0; top: 100%; padding: 6px 10px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
+.role-usage > div > div { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; }
+@media (max-width: 759.98px) {
+  .sheet .ptabs .task-meta:has(.role-usage) { display: flex; flex-basis: 100%; min-height: 44px; justify-content: end; padding: 0 6px 4px; }
+}

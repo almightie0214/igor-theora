@@ -61,11 +61,11 @@
 .quota-track i { display: block; height: 100%; background: var(--accent-fg); transition: width var(--t-base) }
 .quota-track i.warning { background: var(--warn) }
 .quota-track :is(.rejected,.blocked) { background: var(--err) }
-.token-total { margin: 4px 0 10px; color: var(--soft); font-variant-numeric: tabular-nums }
-.usage-table th:first-child { width: 35% }
+.usage-page section > .token-usage { margin: 4px 0 10px; color: var(--soft); font-variant-numeric: tabular-nums }
+.usage-table th:nth-last-child(2) { width: 19rem }
 .usage-table th:last-child { width: 116px }
 .usage-table th, .usage-table td { text-align: end; font-variant-numeric: tabular-nums }
-.usage-table th:first-child, .usage-table .usage-name, .usage-table .usage-project, .usage-table th:has(+ th:nth-last-child(4)) { text-align: start }
+.usage-table th:first-child, .usage-table .usage-name, .usage-table .usage-project, .usage-table th:nth-last-child(3) { text-align: start }
 .usage-name > div { display: flex; align-items: center; gap: 2px }
 .usage-name a { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--ink); text-decoration: none }
 .usage-name a:hover { text-decoration: underline }
@@ -95,7 +95,6 @@
   .usage-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 4px 0 8px; border-bottom: 1px solid var(--line) }
   .usage-name { flex-basis: 100% }
   .usage-project, .usage-time { color: var(--muted); font-size: 12px }
-  .usage-row td[data-label]::before { content: attr(data-label) ' '; color: var(--muted); font-size: 12px }
   .usage-detail, .usage-detail td { display: block; height: auto }
 }
 @media (pointer:coarse), (max-width:759.98px) {

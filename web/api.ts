@@ -1,3 +1,18 @@
+const roleNames: Record<string, string> = {
+  orchestrator: '조율자', implementer: '구현자', reviewer: '리뷰어', assistant: '대화', reader: '읽기',
+  judge: '설계 판정', 'gate-init': '검사 정의 생성',
+}
+
+export const roleName = (role: string) => Object.hasOwn(roleNames, role) ? roleNames[role] : '기타 역할'
+
+export interface UsageTotals {
+  new_input: number
+  cached_input: number
+  output: number
+  cache_percent: number | null
+  cache_unknown: number
+}
+
 export interface Task {
   origin_conversation?: string
   id: string
@@ -9,7 +24,7 @@ export interface Task {
   end_reason: string
   round: number
   intervention_stage: string | null
-  tokens: number
+  usage: UsageTotals
   unread: number
   started_at: string | null
   ended_at: string | null

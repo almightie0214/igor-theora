@@ -22,8 +22,8 @@ export function PieceView({ detail, piece, selected, sessions, current, back, ch
     <span className={'pill ' + tone}><i className={'dot' + (status === 'running' ? ' pulse' : '')}/>{pieceLabels[status] || status}</span></>}</div>
     {piece ? <><Usage s={current}/>
       {(piece.report?.summary || piece.report?.detail) && <div className="piece-report interp">{[piece.report.summary, piece.report.detail].filter(Boolean).join('\n')}</div>}
-      <PanelTabs selected={selected} piece choose={choose}><div className="meta">
-        {piece.start_snapshot && <span className="mono" title={piece.start_snapshot}>{piece.start_snapshot.slice(0, 7)} → <span title={piece.end_snapshot || ''}>{piece.end_snapshot?.slice(0, 7)}</span></span>}</div></PanelTabs>
+      <PanelTabs selected={selected} piece choose={choose}>{piece.start_snapshot && <div className="meta">
+        <span className="mono" title={piece.start_snapshot}>{piece.start_snapshot.slice(0, 7)} → <span title={piece.end_snapshot || ''}>{piece.end_snapshot?.slice(0, 7)}</span></span></div>}</PanelTabs>
       <div className="pbody" key={selected} id="panel-body" role="tabpanel" aria-labelledby={'tab-' + selected}>
         {selected === 'log' && <Commands task={detail.summary.id} sessions={sessions} version={version} round={piece.round} piece/>}
         {selected === 'changes' && <Changes task={detail.summary.id} piece={piece.id} version={[piece.start_snapshot,piece.end_snapshot].join(':')}/>}

@@ -118,7 +118,7 @@ func (r *run) coordinate() (string, error) {
 		r.mu.Lock()
 		s.Brief = brief + "\n\n# Handoff\n" + r.handoffTextLocked()
 		r.mu.Unlock()
-		res, err := r.session(r.ctx, "", s, nil, checkpoint)
+		res, err := r.session(r.ctx, nil, s, nil, checkpoint)
 		checkpoint = store.Checkpoint{}
 		s.Inbox = nil
 		if err != nil {

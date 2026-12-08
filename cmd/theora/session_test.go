@@ -145,13 +145,17 @@ func (c *consoleTest) cliSessionUsage(id string, cp store.Checkpoint) {
 		t.Fatal(err)
 	}
 	for _, input := range []int{10, 50} {
-		if err := c.db.Usage(id, "", "orchestrator", cp.ID, "p", "m", "a", codex.Usage{Input: input, Output: 3}); err != nil {
+		if err := c.db.Usage(id, 1, "", "orchestrator", cp.ID, "p", "m", "a", codex.Usage{Input: input, Output: 3}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var detail struct{ Sessions []map[string]any }
 	c.getJSON("/api/tasks/"+id, &detail)
-	for key, want := range map[string]float64{"context_tokens": 50, "context_window": 100, "tokens": 66, "context_usage": 0.5} {
+	usage := detail.Sessions[0]["usage"].(map[string]any)
+	if usage["new_input"] != float64(60) || usage["output"] != float64(6) || usage["cache_unknown"] != float64(2) || usage["cache_percent"] != nil {
+		t.Fatalf("session usage %+v", usage)
+	}
+	for key, want := range map[string]float64{"context_tokens": 50, "context_window": 100, "context_usage": 0.5} {
 		if got := detail.Sessions[0][key]; got != want {
 			t.Errorf("%s = %v, want %v", key, got, want)
 		}

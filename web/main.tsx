@@ -23,7 +23,8 @@ import { PermissionSettings } from './PermissionSettings'
 import { ModelSettings } from './ModelSettings'
 import { Usage } from './Usage'
 import { Inbox } from './Inbox'
-import { compact, type Detail } from './detail'
+import { TokenUsage } from './TokenUsage'
+import type { Detail } from './detail'
 import { IconButton } from './icons'
 import { panelWidth, readPreference, savePreference } from './layout'
 import { useRead } from './useRead'
@@ -247,7 +248,7 @@ function App() {
       </main> : !route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
         <header className={phone ? 'ptop' : 'head'}>{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}
           {!phone && repoName && <span className="crumb">{repoName}</span>}<h1 className="ttl">{chatTitle}</h1>
-          <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>Task {chatTasks.length}개</span>}{view.tokens > 0 && <span>{compact(view.tokens)} 토큰</span>}</>}
+          <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>Task {chatTasks.length}개</span>}<TokenUsage usage={view.usage}/></>}
             {!route.conversation && selected && !selected.origin_conversation && <span className="tagcli">CLI에서 등록</span>}
             {(phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? '패널 닫기' : '패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
         </header>
