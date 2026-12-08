@@ -14,8 +14,8 @@ import (
 
 type sandboxChat struct {
 	*testConsole
-	home, repo, path string
-	eventsCh         <-chan consoleEvent
+	home, profile, repo, path string
+	eventsCh                  <-chan consoleEvent
 }
 
 // The provider relays the tool's actual output in its reply to each request.
@@ -44,7 +44,7 @@ func sandboxConsole(t *testing.T, actions map[string]func(codex.Request) codex.I
 	chatConfig(t, home, profile)
 	repo := chatRepo(t)
 	c := startConsole(t, home, profile, model)
-	return &sandboxChat{testConsole: c, home: home, repo: repo, eventsCh: c.events(t.Context(), "")}
+	return &sandboxChat{testConsole: c, home: home, profile: profile, repo: repo, eventsCh: c.events(t.Context(), "")}
 }
 
 func sandboxCall(name string, fields ...any) func(codex.Request) codex.Item {
