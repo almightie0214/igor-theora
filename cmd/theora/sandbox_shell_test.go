@@ -1,7 +1,6 @@
 package main_test
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -32,12 +30,7 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 		"Retry sample":   sandboxCall("shell", "command", command),
 	}
 	c := sandboxConsole(t, actions)
-	t.Cleanup(func() {
-		c.stop()
-		if err := sandbox.ForgetUnder(context.Background(), c.repo, c.home); err != nil {
-			t.Error(err)
-		}
-	})
+	defer c.sandboxRestartForCleanup()
 	testdir.Write(t, filepath.Join(c.repo, script), source)
 	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "auto"}, 200)
 	c.sandboxOpen()
@@ -65,4 +58,11 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 	if _, err := os.Stat(outside); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("file outside project after restricted write: %v", err)
 	}
+}
+
+func (c *sandboxChat) sandboxRestartForCleanup() {
+	c.t.Helper()
+	c.stop()
+	// Restart before t.Context is canceled. The new console's cleanup stops it before SRT checks grants.
+	startConsole(c.t, c.home, c.profile, "")
 }
