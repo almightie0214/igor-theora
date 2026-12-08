@@ -22,6 +22,7 @@ type roundVerdict struct {
 	intervention
 	tree string
 	gate.Comparison
+	Findings []session.Finding  `json:"findings,omitempty"`
 	Round    int                `json:"round"`
 	Snapshot string             `json:"snapshot"`
 	Proposal string             `json:"proposal"`
@@ -109,16 +110,20 @@ func (r *run) coordinate() (string, error) {
 	}
 	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract, Tools: session.Tools{Harness: r.tools()}}
 	checkpoint := r.coordinator
+	inbox := make(chan session.Message, 2)
 	if r.notice != "" {
-		inbox := make(chan session.Message, 1)
 		inbox <- session.Message{From: "harness", Text: r.notice}
-		s.Inbox = inbox
 	}
+	if r.previous != nil && r.previous.SpecNotice != "" {
+		inbox <- session.Message{From: "harness", Instruction: true, Text: r.previous.SpecNotice}
+	}
+	close(inbox)
+	s.Inbox = inbox
 	for {
 		r.mu.Lock()
 		s.Brief = brief + "\n\n# Handoff\n" + r.handoffTextLocked()
 		r.mu.Unlock()
-		res, err := r.session(r.ctx, nil, s, nil, checkpoint)
+		res, err := r.session(r.ctx, "", s, nil, checkpoint)
 		checkpoint = store.Checkpoint{}
 		s.Inbox = nil
 		if err != nil {
@@ -165,9 +170,17 @@ func (r *run) judge(ctx context.Context, reason string) toolResult {
 	}
 	r.mu.Lock()
 	decisions := slices.Clone(r.decisions)
+	var previous []session.Finding
+	if len(r.verdicts) > 0 {
+		previous = r.verdicts[len(r.verdicts)-1].Findings
+	}
+	evidence := r.gateEvidenceLocked()
 	r.mu.Unlock()
-	in := gate.Input{Outcome: r.task.Outcome, Criteria: r.task.Criteria, OutOfScope: r.task.OutOfScope, Constraints: r.task.Constraints, Base: r.base,
-		Candidate: candidate, Baseline: r.baseline.Checks, Definition: r.definition, Decisions: decisions, Acceptance: acceptance}
+	in := gate.Input{
+		Outcome: r.task.Outcome, Criteria: r.task.Criteria, OutOfScope: r.task.OutOfScope, Constraints: r.task.Constraints,
+		Base: r.base, Candidate: candidate, Definition: r.definition, Baseline: r.baseline.Checks,
+		Decisions: decisions, Acceptance: acceptance, PreviousFindings: previous, PieceReports: jsonText(evidence),
+	}
 	data, err := r.opts.Store.LatestCheckTimes(filepath.Base(r.project))
 	if err != nil {
 		return output("", err)
@@ -190,6 +203,31 @@ func (r *run) judge(ctx context.Context, reason string) toolResult {
 	return result
 }
 
+// Retain every batch assigned from the preceding gate and the latest local
+// findings per piece. Older attempts remain in the piece history.
+func (r *run) gateEvidenceLocked() map[string][]pieceReview {
+	evidence := map[string][]pieceReview{}
+	for _, p := range r.pieces {
+		if p.Report == nil {
+			continue
+		}
+		var local bool
+		for _, rev := range slices.Backward(p.Report.Reviews) {
+			if len(rev.Findings) == 0 {
+				continue
+			}
+			if rev.GateRound == 0 && !local {
+				local = true
+			} else if rev.GateRound == 0 || rev.GateRound != r.round-1 {
+				continue
+			}
+			evidence[p.ID] = append(evidence[p.ID], rev)
+		}
+		slices.Reverse(evidence[p.ID])
+	}
+	return evidence
+}
+
 func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) toolResult {
 	diff, err := r.store.Diff(ctx, r.base, v.Snapshot, 0)
 	if err != nil {
@@ -203,14 +241,31 @@ func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) 
 		Comparison: v.Comparison, Round: r.round, Snapshot: v.Snapshot, tree: tree, Proposal: reason,
 		Pass: v.Pass, Reason: v.Reason, Review: v.Review, Flags: v.Flags, Changes: summarize(diff.Changes),
 	}
+	h.Findings = slices.Clone(v.Review.Findings)
+	seen := map[string]bool{}
 	for _, c := range v.Checks {
-		if len(c.NewFailures) > 0 {
-			h.Failed = append(h.Failed, c)
+		if len(c.NewFailures) == 0 {
+			continue
+		}
+		h.Failed = append(h.Failed, c)
+		for _, key := range c.NewFailures {
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			h.Findings = append(h.Findings, session.Finding{
+				Number: len(h.Findings) + 1, FailureKey: key, Location: c.Command,
+				Observation: fmt.Sprintf("%s (%s, exit %d)\n%s", key, c.Stage, c.Exit, c.Tail),
+				Expected:    "같은 검사를 다시 실행하면 이 새 실패가 해소된다.",
+			})
 		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	h.compare(r.verdicts, r.repeats)
+	if h.Stage == "new_session" && r.pieceRetryDueLocked(h) {
+		h.Stage = "piece_fix"
+	}
 	r.verdicts = append(r.verdicts, h)
 	result, decision := r.interveneLocked(h)
 	r.repeats = h.Count

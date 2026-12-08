@@ -182,7 +182,7 @@ exec git-receive-pack "$@"
 		git(t, g.Repo, "config", "core.hooksPath", hooks)
 	}
 	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready"))}
-	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "first pass")), reply(report("done", "merged pass"))}}
+	o.Reviewer = &script{turns: []codex.Response{reply(reviewPass()), reply(reviewPass())}}
 	res := runPassed(t, g, o)
 	v := gateResults(t)
 	if res.Round != 2 || len(v) != 2 || !v[0].Pass || !v[1].Pass || git(t, g.Repo, "rev-parse", res.Commit+"^") != newBase {

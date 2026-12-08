@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -31,9 +32,8 @@ type transcriptSegment struct {
 	Commands   int      `json:"commands"`
 	Failed     int      `json:"failed"`
 	Stopped    int      `json:"stopped"`
-	Memo       *memo    `json:"memo"`
+	Memo       workMemo `json:"memo"`
 	Dropped    []int    `json:"dropped_ids"`
-	Empty      []string `json:"empty_fields"`
 	MemoError  string   `json:"memo_error,omitempty"`
 }
 type tailItem struct {
@@ -45,8 +45,6 @@ type tailItem struct {
 type inspection struct {
 	Transcript
 	failed     bool
-	memoError  string
-	memoParts  map[int]string
 	work       []WorkFact
 	requested  map[string]int
 	background map[uint64]int
@@ -55,7 +53,7 @@ type inspection struct {
 
 // ReadTranscript reads complete JSONL records, retaining only console facts.
 func ReadTranscript(ctx context.Context, path string) (Transcript, error) {
-	s := inspection{memoParts: map[int]string{}, requested: map[string]int{}, background: map[uint64]int{}, polls: map[string]uint64{}}
+	s := inspection{requested: map[string]int{}, background: map[uint64]int{}, polls: map[string]uint64{}}
 	s.Tail = []tailItem{}
 	s.Commands = []shellCommand{}
 	s.Segments = []transcriptSegment{}
@@ -73,21 +71,14 @@ func ReadTranscript(ctx context.Context, path string) (Transcript, error) {
 func (s *inspection) line(line []byte) error {
 	var row struct {
 		entry[json.RawMessage]
-		Memo     bool
-		Error    string
-		Exchange struct{ Status string }
+		Memo  bool
+		Error string
 	}
 	if err := json.Unmarshal(line, &row); err != nil {
 		return err
 	}
 	if row.Source == "model_response" {
-		if row.Memo {
-			s.memoError = row.Error
-			clear(s.memoParts)
-			if s.memoError == "" && row.Exchange.Status != "completed" {
-				s.memoError = "no complete JSON memo"
-			}
-		} else {
+		if !row.Memo {
 			s.failed = row.Error != ""
 		}
 	} else if err := s.consume(row.entry); err != nil {
@@ -110,11 +101,12 @@ func (s *inspection) consume(row entry[json.RawMessage]) error {
 		s.Head.ToolBytes += len(row.Item)
 		return nil
 	case "memory":
-		if row.Segment != nil {
-			return s.segment(*row.Segment)
+		if row.Segment == nil {
+			return errors.New("missing compaction data")
 		}
+		s.segment(*row.Segment)
 		return nil
-	case "head", "memo_response", "model", "tool_output", "harness", "human", "status":
+	case "head", "model", "tool_output", "harness", "human", "status":
 	default:
 		return nil
 	}
@@ -128,10 +120,6 @@ func (s *inspection) consumeItem(row entry[json.RawMessage]) error {
 	switch row.Source {
 	case "head":
 		s.Head.InputBytes += len(item.Text)
-	case "memo_response":
-		if item.Kind == "message" && item.Role == "assistant" {
-			s.memoParts[row.ID] = item.Text
-		}
 	default:
 		if row.Source == "model" && s.failed {
 			return nil
@@ -155,24 +143,8 @@ func (s *inspection) consumeItem(row entry[json.RawMessage]) error {
 	return nil
 }
 
-func (s *inspection) segment(seg segment) error {
-	v := transcriptSegment{Changed: []string{}, First: seg.First, Last: seg.Last, MemoError: s.memoError}
-	if len(seg.MemoIDs) > 0 {
-		var b strings.Builder
-		for _, id := range seg.MemoIDs {
-			b.WriteString(s.memoParts[id])
-		}
-		var m memo
-		if err := json.Unmarshal([]byte(b.String()), &m); err != nil {
-			return err
-		}
-		var text segmentText
-		var event Compaction
-		mergeMemo(&text, &m, seg.MaxID, &event)
-		v.Memo, v.Dropped, v.Empty = text.note, event.Dropped, event.Empty
-	} else if v.MemoError == "" {
-		v.MemoError = "no complete JSON memo"
-	}
+func (s *inspection) segment(seg segment) {
+	v := transcriptSegment{Changed: []string{}, First: seg.First, Last: seg.Last, Memo: seg.Note, MemoError: seg.MemoError, Dropped: seg.Dropped}
 	var facts []WorkFact
 	for _, f := range s.work {
 		if (f.Item >= seg.First && f.Item <= seg.Last) || slices.Contains(seg.BackgroundIDs, f.Item) {
@@ -183,11 +155,20 @@ func (s *inspection) segment(seg segment) error {
 	s.Segments = append(s.Segments, v)
 	s.Tail = slices.DeleteFunc(s.Tail, func(t tailItem) bool { return t.ID <= seg.Last })
 	s.work = slices.DeleteFunc(s.work, func(f WorkFact) bool { return f.Item <= seg.Last && f.Background == 0 })
-	return nil
 }
 func (v *transcriptSegment) summarize(facts []WorkFact) {
 	read := map[string]bool{}
-	for _, f := range workRecords(facts, false) {
+	// A poll or completion supersedes the earlier state of a background command.
+	last := map[uint64]int{}
+	for _, f := range facts {
+		if f.Background != 0 {
+			last[f.Background] = f.Item
+		}
+	}
+	for _, f := range facts {
+		if f.Background != 0 && last[f.Background] != f.Item {
+			continue
+		}
 		switch f.Action {
 		case "read":
 			read[f.Path] = true

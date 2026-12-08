@@ -29,7 +29,7 @@ func fakeOrigin(t *testing.T, g taskloop.Task) string {
 }
 
 func writeAndPass(p *script, path, contents string) {
-	p.turns = []codex.Response{reply(write(path, contents), report("done", "ready")), reply(report("done", "pass"))}
+	p.turns = []codex.Response{reply(write(path, contents), report("done", "ready")), reply(reviewPass())}
 }
 
 func runPassed(t *testing.T, g taskloop.Task, o options) taskloop.Result {
@@ -77,7 +77,7 @@ func TestLandingUpdatesBaseWorktreeAndOrigin(t *testing.T) {
 		putExecutable(t, filepath.Join(hooks, name), "#!/bin/sh\necho \""+name+" $GIT_TERMINAL_PROMPT\" >> '"+log+"'\n")
 	}
 	git(t, g.Repo, "config", "core.hooksPath", hooks)
-	p.turns = []codex.Response{reply(write("result", "landed\n"), write("lines.txt", "one\ntwo\n"), report("done", "ready")), reply(report("done", "pass"))}
+	p.turns = []codex.Response{reply(write("result", "landed\n"), write("lines.txt", "one\ntwo\n"), report("done", "ready")), reply(reviewPass())}
 	res := runPassed(t, g, o)
 	checkLandingRecord(t, g, res)
 	checkLandingDecision(t, g, res)
@@ -244,7 +244,7 @@ func TestLandingDivergedBasesWithGeneratedGate(t *testing.T) {
 			git(t, g.Repo, "commit", "-m", "local changes")
 			local := git(t, g.Repo, "rev-parse", g.Base)
 			p.turns = []codex.Response{reply(report("done", `{"checks":[{"run":"echo generated-gate"}]}`)), reply(write("result", "merged"), report("done", "ready"))}
-			reviewer := &script{turns: []codex.Response{reply(report("done", "pass"))}}
+			reviewer := &script{turns: []codex.Response{reply(reviewPass())}}
 			o.Reviewer = reviewer
 			res := runPassed(t, g, o)
 			lowest, command := res.Commit+"^", "echo generated-gate"
@@ -278,7 +278,7 @@ func TestLandingRechecksAfterBaseMovesAtReview(t *testing.T) {
 			setChecks(t, g.Repo, "git hash-object missing-after-advance")
 			latest = git(t, g.Repo, "rev-parse", "HEAD")
 		}
-		return reply(report("done", "pass")), nil
+		return reply(reviewPass()), nil
 	})
 	res := runPassed(t, g, o)
 	verdicts := gateResults(t)
@@ -318,7 +318,7 @@ func TestLandingCatchUpConflictReturnsToCoordinator(t *testing.T) {
 		reply(call("read", "path", "overlap.txt")),
 		reply(write("overlap.txt", "both edits"), report("done", "resolved")),
 	}
-	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	o.Reviewer = &script{turns: []codex.Response{reply(reviewPass())}}
 	turn := 0
 	o.Orchestrator = model(func(ctx context.Context, r codex.Request) (codex.Response, error) {
 		turn++
@@ -383,7 +383,7 @@ func TestLandingWorktreeConflict(t *testing.T) {
 			} else {
 				p.turns = append(p.turns, reply(report("blocked", "cannot resolve")), reply(report("blocked", "still blocked")))
 			}
-			o.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass"))}}
+			o.Reviewer = &script{turns: []codex.Response{reply(reviewPass())}}
 			res := runPassed(t, g, o)
 			checkLandingRecord(t, g, res)
 			if res.Backup == "" || git(t, origin, "rev-parse", g.Base) != res.Commit || git(t, origin, "show", g.Base+":base") != "landed edit" {
@@ -443,7 +443,7 @@ func TestResumeConflictingGateDefinitions(t *testing.T) {
 	expectOutput(t, first.requests[len(first.requests)-1], "propose_done", "base 병합 충돌", gate.Filename)
 	o.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
 	o.Implementer = &script{turns: []codex.Response{reply(write(gate.Filename, `{"checks":[{"run":"echo resolved"}]}`), report("done", "resolved"))}}
-	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	o.Reviewer = &script{turns: []codex.Response{reply(reviewPass())}}
 	runPassed(t, g, o)
 	verdicts := gateResults(t)
 	if len(verdicts) != 1 || len(verdicts[0].Checks) != 1 || verdicts[0].Checks[0].Command != "echo resolved" {

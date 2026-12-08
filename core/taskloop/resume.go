@@ -29,7 +29,6 @@ func (r *run) register() error {
 	}
 	r.round = r.saved.Round
 	reset := r.newDecision("intervention", "harness", "하네스 다시 시작", "reset", "개입 단계를 처음으로 돌려 무진전 반복 횟수를 0으로 초기화함")
-	r.notice = r.previous.SpecNotice
 	if err = db.ResumeTask(g.ID, workspace, store.Decision(reset)); err != nil {
 		return err
 	}
@@ -93,7 +92,6 @@ func (r *run) checkpoint(piece, role string) (store.Checkpoint, error) {
 func (r *run) restoreHistory() ([]*piece, error) {
 	var facts struct {
 		Verdicts []roundVerdict
-		Pieces   []*piece
 	}
 	if r.saved.Facts != nil {
 		if err := json.Unmarshal(r.saved.Facts, &facts); err != nil {
@@ -114,5 +112,5 @@ func (r *run) restoreHistory() ([]*piece, error) {
 			return nil, err
 		}
 	}
-	return r.restorePieces(facts.Pieces)
+	return r.restorePieces()
 }

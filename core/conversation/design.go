@@ -81,18 +81,18 @@ func (l *live) designWords(seq []int) ([]store.HumanWord, error) {
 
 func verdictTool(missing *[]string) session.HarnessTool {
 	const schema = `{"type":"object","properties":{"missing":{"type":"array","maxItems":16,"items":{"type":"string","maxLength":300}}},"required":["missing"],"additionalProperties":false}`
-	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: "verdict", Description: "빠진 기준의 번호와 질문을 보고한다. 통과면 missing은 빈 배열이다.", Parameters: json.RawMessage(schema)}, Run: func(_ context.Context, raw json.RawMessage) (string, session.Reason, error) {
+	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: "verdict", Description: "빠진 기준의 번호와 질문을 보고한다. 통과면 missing은 빈 배열이다.", Parameters: json.RawMessage(schema)}, Run: func(_ context.Context, raw json.RawMessage) (session.ToolResult, error) {
 		var args map[string][]string
 		if json.Unmarshal(raw, &args) != nil || len(args) != 1 || args["missing"] == nil || len(args["missing"]) > 16 {
-			return "error: missing에 최대 16개의 질문을 배열로 보고해야 함", "", nil
+			return session.ToolResult{Text: "error: missing에 최대 16개의 질문을 배열로 보고해야 함"}, nil
 		}
 		for _, question := range args["missing"] {
 			number, body, ok := strings.Cut(question, ". ")
 			if !ok || len(number) != 1 || number < "1" || number > "4" || strings.TrimSpace(body) == "" || strings.ContainsAny(question, "\r\n") || utf8.RuneCountInString(question) > 300 {
-				return "error: 질문마다 1~4번 번호와 마침표를 붙여 300자 이내 한 줄로 적어야 함", "", nil
+				return session.ToolResult{Text: "error: 질문마다 1~4번 번호와 마침표를 붙여 300자 이내 한 줄로 적어야 함"}, nil
 			}
 		}
 		*missing = args["missing"]
-		return "ok", session.Reported, nil
+		return session.ToolResult{Text: "ok", End: session.Reported}, nil
 	}}
 }

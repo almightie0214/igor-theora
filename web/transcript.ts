@@ -22,9 +22,15 @@ export interface Segment {
   commands: number
   failed: number
   stopped: number
-  memo: { plan: string; discarded: string[]; hypothesis: string; next: string; keep: number[] } | null
+  memo: {
+    plan: string
+    remaining: string[] | null
+    findings: string[] | null
+    blockers: string[] | null
+    discarded: string[] | null
+    decisions: string[] | null
+  }
   dropped_ids: number[] | null
-  empty_fields: string[] | null
   memo_error?: string
 }
 

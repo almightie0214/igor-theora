@@ -5,10 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/fileio"
-	"math"
-	"os"
-	"path/filepath"
+	"maps"
 	"slices"
 
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -21,23 +18,22 @@ import (
 //go:embed contract.md
 var implementerContract string
 
-const acceptanceContract = `완료 기준, 특히 verify가 auto인 기준을 꼼꼼히 읽는다. Task가 완성됐을 때 약속한 일을 실제로 하는지 공개 경계에서 확인하는 인수 테스트만 작성한다. 기능 구현은 다른 조각이 맡는다. 지금 테스트가 실패해도 된다. done을 보고할 때 report의 command에 이 테스트를 돌리는 명령을 적는다.`
+const acceptanceContract = `완료 기준을 읽고 특히 verify가 auto인 기준을 검증할 인수 테스트만 작성한다. 각 테스트는 사용자가 하는 일 하나 또는 보는 결과 하나를 그 입구(명령, HTTP API, 화면, 파일·프로세스 같은 바깥 결과)에서 확인한다. 기능 구현은 다른 조각이 맡으므로 지금 테스트가 실패해도 된다. done을 보고할 때 report의 command에는 이 조각이 추가·수정한 인수 테스트만 실행하는 명령을 적는다. 테스트 이름이나 파일로 범위를 좁힌다. 선택한 파일에 다른 테스트도 있으면 이름으로 좁힌다. 기존 테스트 묶음 전체를 실행하지 않는다.`
 
 type piece struct {
-	ID          string              `json:"piece"`
-	Round       int                 `json:"round"`
-	Description string              `json:"description"`
-	Acceptance  bool                `json:"acceptance"`
-	Status      string              `json:"status"`
-	Start       string              `json:"start_snapshot"`
-	Question    string              `json:"question,omitempty"`
-	Report      *pieceReport        `json:"report,omitempty"`
-	Reviews     []gate.ReviewResult `json:"reviews,omitempty"`
-	checkpoint  store.Checkpoint
+	ID          string       `json:"piece"`
+	Round       int          `json:"round"`
+	Description string       `json:"description"`
+	Acceptance  bool         `json:"acceptance"`
+	Status      string       `json:"status"`
+	Start       string       `json:"start_snapshot"`
+	Question    string       `json:"question,omitempty"`
+	Report      *pieceReport `json:"report,omitempty"`
 	prior       pieceReport
 	reply       chan string
 }
 type pieceReport struct {
+	Reviews  []pieceReview `json:"reviews,omitempty"`
 	Status   string        `json:"status"`
 	Start    string        `json:"start_snapshot"`
 	End      string        `json:"end_snapshot"`
@@ -64,6 +60,15 @@ func (r *run) activeLocked() bool {
 	return slices.ContainsFunc(r.pieces, func(p *piece) bool { return p.Report == nil })
 }
 
+func (r *run) mustPinAloneLocked(acceptance bool) bool {
+	if acceptance {
+		return r.activeLocked()
+	}
+	return r.task.needsAcceptance() && r.acceptance == nil || slices.ContainsFunc(r.pieces, func(p *piece) bool { return p.Acceptance && p.Report == nil })
+}
+
+const unpinnedPiece = "an acceptance piece must run alone to pin its tests"
+
 func (r *run) spawn(ctx context.Context, desc string, acceptance bool) toolResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -72,8 +77,8 @@ func (r *run) spawn(ctx context.Context, desc string, acceptance bool) toolResul
 		return reject("no auto criterion; spawn a regular piece (일반 조각으로 띄우세요)")
 	case acceptance && r.acceptance != nil:
 		return reject("acceptance is already pinned")
-	case r.task.needsAcceptance() && r.acceptance == nil && (!acceptance || r.activeLocked()):
-		return reject("an acceptance piece must run alone until its tests are pinned")
+	case r.mustPinAloneLocked(acceptance):
+		return reject(unpinnedPiece)
 	}
 	start, err := r.store.Snapshot(ctx)
 	if err != nil {
@@ -93,8 +98,10 @@ func (r *run) spawn(ctx context.Context, desc string, acceptance bool) toolResul
 
 func (r *run) implement(p *piece) {
 	report := p.prior
+	report.Reviews = slices.Clone(report.Reviews)
 	report.Start = p.Start
-	result, err := r.workPiece(p, &report)
+	report.Status, report.Summary, report.Detail = "", "", ""
+	result, err := r.revisePiece(p, &report)
 	if errors.Is(err, provider.ErrAllBlocked) {
 		r.abort(err)
 	}
@@ -115,7 +122,7 @@ func (r *run) implement(p *piece) {
 	}
 }
 
-func (r *run) workPiece(p *piece, report *pieceReport) (res session.Result, err error) {
+func (r *run) workPiece(p *piece, report *pieceReport, findings []session.Finding, notice session.Message) (res session.Result, err error) {
 	w, err := r.startWorker(r.ctx, r.work, r.cache, false)
 	if err != nil {
 		return res, err
@@ -128,15 +135,19 @@ func (r *run) workPiece(p *piece, report *pieceReport) (res session.Result, err 
 	ask := harnessTool("ask", "Ask the orchestrator and wait for an answer.", []string{"question"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.ask(ctx, p, a.values["question"]) })
 	brief := r.task.brief() + "\n\n# Piece " + p.ID + "\n" + p.Description + r.mcpWarnings
 	s := session.Session{Role: "implementer", Provider: r.opts.roles.Implementer, Contract: contract, AgentsMD: r.agents, ClaudeMD: r.claude, Brief: brief,
-		Tools: session.Tools{Executor: w, MCPProgress: r.mcpProgress, Acceptance: p.Acceptance, Harness: []session.HarnessTool{ask}}}
-	checkpoint := p.checkpoint
+		Tools: session.Tools{Executor: w, Findings: findings, MCPProgress: r.mcpProgress, Acceptance: p.Acceptance, Harness: []session.HarnessTool{ask}}}
+	checkpoint, err := r.pieceSession(p.ID, report, notice, &s)
+	if err != nil {
+		return res, err
+	}
 	if checkpoint.Reason == string(session.ContextFull) {
 		s.Brief = brief + "\n\n# Handoff\n" + jsonText(report)
 	}
 	for {
 		s.Tools.MCP = r.liveMCP()
-		res, err = r.session(r.ctx, p, s, report, checkpoint)
+		res, err = r.session(r.ctx, p.ID, s, report, checkpoint)
 		checkpoint = store.Checkpoint{}
+		s.Inbox = nil
 		if err != nil || res.Reason != session.ContextFull {
 			return res, err
 		}
@@ -174,7 +185,7 @@ func (r *run) finishPiece(ctx context.Context, p *piece, report *pieceReport, co
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var pin *store.Pin
-	if p.Acceptance && report.Status == "done" {
+	if p.Acceptance && status == "done" {
 		pin, err = r.acceptancePin(ctx, report, diff.Changes, command)
 		if err != nil {
 			return err
@@ -184,7 +195,10 @@ func (r *run) finishPiece(ctx context.Context, p *piece, report *pieceReport, co
 		return err
 	}
 	if pin != nil {
-		r.acceptance = &gate.Acceptance{Command: pin.Command, FileHashes: pin.Hashes}
+		r.acceptance = nil
+		if !pin.Remove {
+			r.acceptance = &gate.Acceptance{Command: pin.Command, FileHashes: pin.Hashes}
+		}
 		d := gate.Decision(pin.Decision)
 		r.decisions = append(r.decisions, d)
 		r.notifyDecision(d)
@@ -196,6 +210,16 @@ func (r *run) finishPiece(ctx context.Context, p *piece, report *pieceReport, co
 
 func (r *run) acceptancePin(ctx context.Context, report *pieceReport, changes []snapshot.Change, command string) (*store.Pin, error) {
 	var paths []string
+	if rev := report.latest(); rev != nil && rev.PinStart != "" {
+		revision, err := r.store.Diff(ctx, rev.PinStart, report.End, 0)
+		if err != nil {
+			return nil, err
+		}
+		changes = revision.Changes
+	}
+	if r.acceptance != nil {
+		paths = slices.AppendSeq(paths, maps.Keys(r.acceptance.FileHashes))
+	}
 	for _, c := range changes {
 		if c.Status != "D" {
 			paths = append(paths, c.Path)
@@ -205,56 +229,19 @@ func (r *run) acceptancePin(ctx context.Context, report *pieceReport, changes []
 	if err != nil {
 		return nil, err
 	}
-	if len(hashes) == 0 {
+	choice, reason := "인수 테스트 고정 ", "완료 보고의 명령과 끝 스냅샷의 파일 내용을 고정함"
+	switch {
+	case len(hashes) == 0 && r.acceptance == nil:
 		report.Detail = "추가·수정된 파일이 없어 인수 테스트를 고정하지 않았습니다."
 		return nil, nil
+	case len(hashes) == 0:
+		choice, reason = "인수 테스트 고정 해제 ", "다시 완료한 조각에 고정할 인수 테스트 파일이 남지 않음"
+		report.Detail = reason
+	case r.acceptance != nil:
+		choice, reason = "인수 테스트 재고정 ", "지적 처리 후 다시 완료한 인수 테스트의 실행 명령과 끝 스냅샷의 파일 해시를 갱신함"
 	}
-	d := r.newDecision("decision", "harness", "인수 테스트 조각 완료", "인수 테스트 고정 "+report.End, "완료 보고의 명령과 끝 스냅샷의 파일 내용을 고정함")
-	return &store.Pin{Command: command, Hashes: hashes, Decision: store.Decision(d)}, nil
-}
-
-func (r *run) review(ctx context.Context, id, focus string) toolResult {
-	r.mu.Lock()
-	p := r.findLocked(id)
-	if p == nil || p.Report == nil {
-		r.mu.Unlock()
-		return reject("review requires a finished piece")
-	}
-	end := p.Report.End
-	r.mu.Unlock()
-	diff, err := r.store.Diff(ctx, p.Start, end, math.MaxInt)
-	if err != nil {
-		return output("", err)
-	}
-	res, err := r.reviewPiece(ctx, p, focus, string(diff.Patch))
-	if err != nil {
-		return output("", err)
-	}
-	verdict := gate.ReviewResult{Reason: string(res.Reason)}
-	if res.Report != nil {
-		verdict.Status, verdict.Reason = res.Report.Status, res.Report.Summary
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	p.Reviews = append(p.Reviews, verdict)
-	return output(jsonText(map[string]any{"pass": verdict.Status == "done", "reason": verdict.Reason}), r.saveLocked())
-}
-
-func (r *run) reviewPiece(ctx context.Context, p *piece, focus, patch string) (res session.Result, err error) {
-	cache, err := os.MkdirTemp(filepath.Dir(r.work), "review-cache-")
-	if err != nil {
-		return res, err
-	}
-	defer func() { err = errors.Join(err, fileio.RemoveAll(cache)) }()
-	w, err := r.startWorker(ctx, r.work, cache, true)
-	if err != nil {
-		return res, err
-	}
-	defer func() { err = errors.Join(err, w.Close()) }()
-	s := session.Session{Role: "reviewer", Provider: r.opts.roles.Reviewer, Contract: "읽기 전용으로 조각 결과와 지정된 검토 사항을 확인한다. report에 통과면 done, 미달이면 blocked와 그 근거를 적는다.\n" +
-		"하네스는 턴마다 마지막 도구 출력 끝에 사용량 줄(`usage:` 입력 토큰/창 크기, 압축 한도 대비 %, 세션 누적 토큰과 캐시 비중, 경과 시간)을 붙인다.",
-		AgentsMD: r.agents, ClaudeMD: r.claude, Brief: r.task.brief() + "\n\n" + p.Description + "\n" + focus + "\n\n# Diff\n" + patch, Tools: session.Tools{Executor: w}}
-	return r.readSession(ctx, p, s)
+	d := r.newDecision("decision", "harness", "인수 테스트 조각 완료", choice+report.End, reason)
+	return &store.Pin{Remove: len(hashes) == 0, Command: command, Hashes: hashes, Decision: store.Decision(d)}, nil
 }
 
 func (r *run) rollback(ctx context.Context, id string) toolResult {

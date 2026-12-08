@@ -40,30 +40,30 @@ type toolFunc func(context.Context, toolArgs) (string, error)
 
 func harness(name, description string, properties map[string]any, required []string, run func(context.Context, json.RawMessage) (string, error)) session.HarnessTool {
 	spec, _ := json.Marshal(map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false})
-	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: name, Description: description, Parameters: spec}, Run: func(ctx context.Context, raw json.RawMessage) (string, session.Reason, error) {
+	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: name, Description: description, Parameters: spec}, Run: func(ctx context.Context, raw json.RawMessage) (session.ToolResult, error) {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(raw, &fields) != nil || fields == nil {
-			return "error: 인자는 JSON 객체여야 함", "", nil
+			return session.ToolResult{Text: "error: 인자는 JSON 객체여야 함"}, nil
 		}
 		for key := range fields {
 			if _, ok := properties[key]; !ok {
-				return "error: 알 수 없는 인자 " + key, "", nil
+				return session.ToolResult{Text: "error: 알 수 없는 인자 " + key}, nil
 			}
 		}
 		for _, key := range required {
 			v := fields[key]
 			if len(v) == 0 || bytes.Equal(v, []byte("null")) {
-				return "error: 필요한 인자 " + key, "", nil
+				return session.ToolResult{Text: "error: 필요한 인자 " + key}, nil
 			}
 		}
 		if err := ctx.Err(); err != nil {
-			return "", "", err
+			return session.ToolResult{}, err
 		}
 		text, err := run(ctx, raw)
 		if err != nil {
-			return "error: " + err.Error(), "", nil
+			return session.ToolResult{Text: "error: " + err.Error()}, nil
 		}
-		return text, "", nil
+		return session.ToolResult{Text: text}, nil
 	}}
 }
 func array(items any) map[string]any { return map[string]any{"type": "array", "items": items} }

@@ -28,7 +28,7 @@ func TestPreviousPassCheckTimes(t *testing.T) {
 		g.ID, g.Repo = "", repo
 		addTask(t, &g, o)
 		coord := &script{turns: []codex.Response{reply(accept("write acceptance"), call("wait"), propose())}}
-		reviewer := &script{turns: []codex.Response{reply(report("done", "criterion met"))}}
+		reviewer := &script{turns: []codex.Response{reply(reviewPass())}}
 		o.Orchestrator, o.Reviewer = coord, reviewer
 		impl.turns = []codex.Response{reply(write("check.cmd", shellLine("@echo accepted "+g.ID+"\r\n", "echo accepted "+g.ID+"\n")), call("report", "status", "done", "summary", "checker", "command", command))}
 		res, err := run(t.Context(), g.ID, o)

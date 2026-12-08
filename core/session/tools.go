@@ -8,7 +8,6 @@ import (
 	"io"
 	"math"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -42,7 +41,7 @@ var (
 	readFile    = tool{"read", "Read text or view a PNG, JPEG, GIF or WebP image.", []string{"path"}, nil}
 	writeFile   = tool{"write", "Write text to a file.", []string{"path", "content"}, nil}
 	editFile    = tool{"edit", "Replace one occurrence of old with new.", []string{"path", "old", "new"}, nil}
-	recall      = tool{"recall", "Retrieve an original transcript item by id, or find ids and excerpts by word.", nil, []string{"id", "word"}}
+	recall      = tool{"recall", "Retrieve a transcript item by id, search excerpts by word, or read a history section by its index entry number.", nil, []string{"id", "word", "section"}}
 	report      = tool{"report", "Finish the session with a status and brief interpretation.", []string{"status", "summary"}, nil}
 )
 
@@ -60,10 +59,12 @@ func toolSpecs(tools []tool) []codex.ToolSpec {
 				properties[key] = map[string]any{"type": "integer", "minimum": 0, "maximum": maxTimeoutSeconds}
 			case "background":
 				properties[key] = map[string]string{"type": "boolean"}
-			case "id":
+			case "id", "section":
 				properties[key] = map[string]any{"type": "integer", "minimum": 1}
 			case "status":
 				properties[key] = map[string]any{"type": "string", "enum": []string{"done", "blocked"}}
+			case "findings", "dispositions", "checks":
+				properties[key] = reportSchemas[key].Schema()
 			default:
 				properties[key] = map[string]string{"type": "string"}
 			}
@@ -76,8 +77,10 @@ func toolSpecs(tools []tool) []codex.ToolSpec {
 }
 
 type arguments struct {
+	reportRows Report
 	background bool
 	id         uint64
+	section    uint64
 	text       map[string]string
 	env        map[string]string
 	timeout    time.Duration
@@ -106,6 +109,9 @@ func (t tool) parse(input string) (arguments, error) {
 }
 
 func (a *arguments) set(key string, value json.RawMessage) error {
+	if reportSchemas[key] != nil {
+		return a.reportRows.decodeRows(key, value)
+	}
 	switch key {
 	case "background":
 		if string(value) == "null" || json.Unmarshal(value, &a.background) != nil {
@@ -115,14 +121,14 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 		if json.Unmarshal(value, &a.id) != nil || a.id == 0 {
 			return errors.New("id must be a positive integer")
 		}
+	case "section":
+		if json.Unmarshal(value, &a.section) != nil || a.section == 0 {
+			return errors.New("section must be a positive integer")
+		}
 	case "env":
 		return a.setEnv(value)
 	case "timeout_seconds":
-		var seconds *int64
-		if err := json.Unmarshal(value, &seconds); err != nil || seconds == nil || *seconds < 0 || *seconds > maxTimeoutSeconds {
-			return fmt.Errorf("timeout_seconds must be an integer from 0 to %d", maxTimeoutSeconds)
-		}
-		a.timeout = time.Duration(*seconds) * time.Second
+		return a.setTimeout(value)
 	default:
 		var text *string
 		if err := json.Unmarshal(value, &text); err != nil || text == nil {
@@ -130,6 +136,15 @@ func (a *arguments) set(key string, value json.RawMessage) error {
 		}
 		a.text[key] = *text
 	}
+	return nil
+}
+
+func (a *arguments) setTimeout(value json.RawMessage) error {
+	var seconds *int64
+	if err := json.Unmarshal(value, &seconds); err != nil || seconds == nil || *seconds < 0 || *seconds > maxTimeoutSeconds {
+		return fmt.Errorf("timeout_seconds must be an integer from 0 to %d", maxTimeoutSeconds)
+	}
+	a.timeout = time.Duration(*seconds) * time.Second
 	return nil
 }
 
@@ -171,7 +186,11 @@ func (s *conversation) builtin(ctx context.Context, call codex.Item) (string, *R
 	case "edit":
 		err = e.Edit(a.text["path"], a.text["old"], a.text["new"])
 	case "report":
-		return a.report(s.Tools.Acceptance)
+		report, err := a.report(s.Tools)
+		if err != nil {
+			return "error: " + err.Error(), nil
+		}
+		return "ok", report
 	}
 	if err != nil {
 		return "error: " + err.Error(), nil
@@ -213,19 +232,4 @@ func (a *arguments) setEnv(value json.RawMessage) error {
 		a.env[name] = *val
 	}
 	return nil
-}
-
-func (a arguments) report(acceptance bool) (string, *Report) {
-	status, summary := a.text["status"], a.text["summary"]
-	if status != "done" && status != "blocked" {
-		return "error: status must be done or blocked", nil
-	}
-	if strings.TrimSpace(summary) == "" {
-		return "error: summary must contain a brief interpretation", nil
-	}
-	command := a.text["command"]
-	if acceptance && status == "done" && strings.TrimSpace(command) == "" {
-		return "error: command is required to finish an acceptance test piece", nil
-	}
-	return "ok", &Report{Status: status, Summary: summary, Command: command}
 }

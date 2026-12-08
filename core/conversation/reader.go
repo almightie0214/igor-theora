@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/session"
 )
@@ -105,7 +104,7 @@ func (l *live) runIsolated(ctx context.Context, usageRole, dir string, s session
 		return err
 	}
 	path := filepath.Join(dir, "transcript.jsonl")
-	defer func() { err = errors.Join(err, fileio.RemoveAll(path)) }()
+	defer func() { err = errors.Join(err, session.RemoveTranscript(path)) }()
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	record := s.Record

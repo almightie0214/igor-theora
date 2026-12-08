@@ -20,8 +20,6 @@ const errorOutputBytes = 8 << 10 // Match the worker stream budget even across b
 type WorkFact struct {
 	stdoutPrefix, stderrPrefix string
 	Item                       int    `json:"item"`
-	ReadItem                   int    `json:"read_item,omitzero"`
-	ChangedItem                int    `json:"changed_item,omitzero"`
 	Action                     string `json:"action"`
 	Path                       string `json:"path,omitempty"`
 	Command                    string `json:"command,omitempty"`

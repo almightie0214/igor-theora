@@ -348,7 +348,7 @@ func (l *live) take(all bool) ([]session.Message, error) {
 	}
 	var result []session.Message
 	for _, w := range words {
-		m := session.Message{From: "human", Text: w.Body, Seq: w.Seq}
+		m := session.Message{From: "human", Instruction: true, Text: w.Body, Seq: w.Seq}
 		for _, name := range w.Images {
 			img, err := readImage(l.c.Dir, name)
 			if err != nil {

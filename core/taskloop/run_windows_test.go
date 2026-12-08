@@ -59,7 +59,7 @@ func checkPrivateHome(t *testing.T, home string) {
 func TestWorkspaceCleanupFailure(t *testing.T) {
 	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
-	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready")), reply(report("done", "pass"))}
+	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready")), reply(reviewPass())}
 	start := o.StartWorker
 	var locked string
 	o.StartWorker = func(ctx context.Context, exe, dir string, policy sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
@@ -93,7 +93,7 @@ func TestTaskSRTCleanupFailure(t *testing.T) {
 			g, o, p := fixture(t, root)
 			put(t, filepath.Join(root, "srt.cmd"), "")
 			t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
-			p.turns = []codex.Response{reply(write("result", "ready"), report("done", "ready")), reply(report("done", "pass"))}
+			p.turns = []codex.Response{reply(write("result", "ready"), report("done", "ready")), reply(reviewPass())}
 			db := taskDB(t)
 			if name == "decision failed" {
 				_, err := db.Exec(`CREATE TRIGGER refuse_cleanup BEFORE INSERT ON decisions WHEN instr(NEW.reason, 'srt-win.exe')>0
@@ -141,7 +141,7 @@ func TestLandingLocalFailureCanResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.turns = []codex.Response{reply(write("a.txt", "new"), write("z.txt", "new"), report("done", "ready")), reply(report("done", "pass"))}
+	p.turns = []codex.Response{reply(write("a.txt", "new"), write("z.txt", "new"), report("done", "ready")), reply(reviewPass())}
 	first, runErr := run(t.Context(), g.ID, o)
 	if err := windows.CloseHandle(lock); err != nil {
 		t.Fatal(err)

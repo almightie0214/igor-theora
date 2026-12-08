@@ -51,6 +51,9 @@ pre.tail .e { color: var(--err) }
 .piece-title { flex: 1 }
 .piece-back { display: flex; align-items: center; gap: 4px; min-height: 28px; border: 0; padding: 0 6px; color: var(--soft); background: transparent; border-radius: 6px; cursor: pointer }
 .piece-report { margin: 0; padding: 6px 14px; max-height: 20vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere }
+.review-findings { margin: 6px 0; padding-inline-start: 2.4em; white-space: pre-wrap; overflow-wrap: anywhere }
+.review-findings li + li { margin-top: 8px }
+.review-history > summary { cursor: pointer }
 @media (pointer: coarse), (max-width: 759px) {
   .panel :is(.dfile, .dfile > button, .piece-back, details.blk > summary) { min-height: 44px }
 }

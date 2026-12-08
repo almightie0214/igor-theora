@@ -10,159 +10,176 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-type segmentText struct {
-	work   []WorkFact
-	people strings.Builder
-	note   *memo
+type instruction struct {
+	ID             int
+	Sender, Status string
+	Replacement    int
 }
 
-func (s *conversation) render(segments []segment, event *Compaction) (codex.Item, error) {
-	var contents segmentText
-	for _, seg := range segments {
-		if err := s.readSegment(seg, &contents, event); err != nil {
-			return codex.Item{}, err
-		}
+type historySection struct {
+	ID              int
+	Title, Decision string
+}
+
+func (s *conversation) ledger(last int) []instruction {
+	end := slices.IndexFunc(s.incoming, func(d instruction) bool { return d.ID > last })
+	if end < 0 {
+		end = len(s.incoming)
 	}
-	event.First, event.Last = segments[0].First, segments[len(segments)-1].Last
-	var text strings.Builder
-	text.WriteString("# 작업 기록\n")
-	facts := workRecords(contents.work, event.Merged)
-	for _, f := range facts {
-		data, err := json.Marshal(f)
-		if err != nil {
-			return codex.Item{}, err
-		}
-		fmt.Fprintf(&text, "%s\n", data)
+	return slices.Concat(s.compacted.Instructions, s.incoming[:end])
+}
+
+// Only live instructions known at the memo's cut may change. An omitted,
+// ambiguous or invalid update leaves the original instruction in force.
+func (seg *segment) updateLedger(updates []instructionUpdate) []int {
+	known := map[int]*instruction{}
+	for i := range seg.Instructions {
+		d := &seg.Instructions[i]
+		known[d.ID] = d
 	}
-	text.WriteString(contents.people.String())
-	if n := contents.note; n != nil {
-		raw, err := json.Marshal(n)
-		if err != nil {
-			return codex.Item{}, err
-		}
-		fmt.Fprintf(&text, "# 모델 메모\n%s\n", raw)
-		for _, id := range n.Keep {
-			e, err := s.log.get(id)
-			if err != nil {
-				return codex.Item{}, err
-			}
-			fmt.Fprintf(&text, "#%d\n%s\n", id, e.Item)
-		}
+	count := map[int]int{}
+	for _, u := range updates {
+		count[u.ID]++
 	}
-	item := message(text.String())
-	event.SegmentBytes = len(item.Text)
+	var dropped []int
+	for _, u := range updates {
+		d := known[u.ID]
+		if d == nil || d.Status != "유효" || count[u.ID] != 1 || !u.valid(known) {
+			dropped = append(dropped, u.ID)
+			continue
+		}
+		d.Status, d.Replacement = u.Status, u.Replacement
+	}
+	return dropped
+}
+
+func (u instructionUpdate) valid(known map[int]*instruction) bool {
+	switch u.Status {
+	case "유효", "끝남", "취소":
+		return u.Replacement == 0
+	case "바뀜":
+		return u.Replacement > u.ID && known[u.Replacement] != nil
+	default:
+		return false
+	}
+}
+
+func (t *transcript) originalInstruction(d instruction) (codex.Item, error) {
+	e, err := t.get(d.ID)
+	if err != nil {
+		return codex.Item{}, err
+	}
+	if e.Instruction != d.Sender || e.Instruction == "" {
+		return codex.Item{}, fmt.Errorf("invalid instruction reference #%d", d.ID)
+	}
+	var item codex.Item
+	if err := json.Unmarshal(e.Item, &item); err != nil {
+		return item, err
+	}
+	if item.Kind == "function_call_output" {
+		return message(item.Output), nil
+	}
 	return item, nil
 }
 
-func (s *conversation) readSegment(seg segment, contents *segmentText, event *Compaction) error {
-	for id := seg.First; id <= seg.Last; id++ {
-		e, err := s.log.get(id)
-		if err != nil {
-			return err
-		}
-		if e.Source == "tool_output" && e.Work != nil {
-			contents.work = append(contents.work, *e.Work)
-		}
-		if e.Source == "human" {
-			var item codex.Item
-			if err := json.Unmarshal(e.Item, &item); err != nil {
-				return err
-			}
-			fmt.Fprintf(&contents.people, "# %s #%d\n%s\n", e.Source, id, item.Text)
-		}
+func sectionHeading(id int, seg segment, n *memo) historySection {
+	h := historySection{ID: id, Title: fmt.Sprintf("대화 #%d–#%d", seg.First, seg.Last), Decision: "기록된 결정 없음"}
+	if n != nil {
+		h.Title = cmp.Or(oneLine(n.Title), h.Title)
+		h.Decision = cmp.Or(oneLine(n.Decision), h.Decision)
 	}
-	for _, id := range seg.BackgroundIDs {
-		e, err := s.log.get(id)
-		if err != nil {
-			return err
-		}
-		if e.Work != nil {
-			contents.work = append(contents.work, *e.Work)
-		}
-	}
-	note, err := s.originalMemo(seg)
-	if err != nil || note == nil {
-		return err
-	}
-	mergeMemo(contents, note, seg.MaxID, event)
-	return nil
+	return h
 }
 
-func mergeMemo(contents *segmentText, n *memo, maxID int, e *Compaction) {
-	keep := n.Keep
-	n.Keep = []int{}
-	if n.Discarded == nil {
-		n.Discarded = []string{}
-	}
-	if prev := contents.note; prev != nil {
-		for _, d := range n.Discarded {
-			if !slices.Contains(prev.Discarded, d) {
-				prev.Discarded = append(prev.Discarded, d)
-			}
-		}
-		n.Discarded, n.Keep = prev.Discarded, prev.Keep
-	}
-	for _, id := range keep {
-		if id < 1 || id > maxID {
-			e.Dropped = append(e.Dropped, id)
-			continue
-		}
-		if !slices.Contains(n.Keep, id) {
-			n.Keep = append(n.Keep, id)
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func (seg *segment) includeFindings(findings []Finding) {
+	for _, f := range findings {
+		line := fmt.Sprintf("#%d %s · %s", f.Number, oneLine(f.Location), oneLine(f.Expected))
+		if !slices.Contains(seg.Note.Findings, line) {
+			seg.Note.Findings = append(seg.Note.Findings, line)
 		}
 	}
-	if !e.Merged {
-		for _, f := range []struct {
-			name  string
-			empty bool
-		}{
-			{"plan", strings.TrimSpace(n.Plan) == ""}, {"discarded", len(n.Discarded) == 0},
-			{"hypothesis", strings.TrimSpace(n.Hypothesis) == ""}, {"next", strings.TrimSpace(n.Next) == ""}, {"keep", len(n.Keep) == 0},
-		} {
-			if f.empty {
-				e.Empty = append(e.Empty, f.name)
-			}
-		}
-	}
-	contents.note = n
 }
 
-// Keep final outcomes in transcript order, including separate live processes
-// that happen to run the same command.
-func workRecords(all []WorkFact, merge bool) []WorkFact {
-	slices.SortStableFunc(all, func(a, b WorkFact) int { return cmp.Compare(a.Item, b.Item) })
-	seen := map[string]bool{}
-	paths := map[string]int{}
-	live := map[uint64]bool{}
-	var kept []WorkFact
-	for i := len(all) - 1; i >= 0; i-- {
-		f := all[i]
-		if merge && f.Path != "" {
-			index, ok := paths[f.Path]
-			if !ok {
-				index = len(kept)
-				paths[f.Path] = index
-				kept = append(kept, f)
-				kept[index].Action = "file"
-			}
-			row := &kept[index]
-			if f.Action == "read" {
-				row.ReadItem = cmp.Or(row.ReadItem, f.Item)
-			} else {
-				row.ChangedItem = cmp.Or(row.ChangedItem, f.Item)
-			}
-			continue
+func (seg segment) summary(path string) string {
+	var b strings.Builder
+	b.WriteString("# 작업 메모\n")
+	fmt.Fprintf(&b, "계획: %s\n", oneLine(seg.Note.Plan))
+	for _, part := range []struct {
+		name    string
+		entries []string
+	}{
+		{"남은 일", seg.Note.Remaining}, {"안 닫힌 지적", seg.Note.Findings}, {"막힌 것", seg.Note.Blockers}, {"버린 접근", seg.Note.Discarded}, {"지킬 결정", seg.Note.Decisions},
+	} {
+		for _, v := range part.entries {
+			fmt.Fprintf(&b, "%s: %s\n", part.name, oneLine(v))
 		}
-		if f.Background != 0 && live[f.Background] {
-			continue
-		}
-		running := f.Background != 0 && f.Exit == nil
-		if !merge || !seen[f.Command] || running {
-			kept = append(kept, f)
-		}
-		seen[f.Command] = true
-		live[f.Background] = true
 	}
-	slices.Reverse(kept)
-	return kept
+	b.WriteString("\n# 경위 파일\n" + path + "\n")
+	for _, h := range seg.Index {
+		fmt.Fprintf(&b, "- recall(section=%d) %s · %s\n", h.ID, h.Title, h.Decision)
+	}
+	b.WriteString("\n# 지시 장부\n유효한 지시의 원문은 이 장부 순서로 뒤따릅니다.\n")
+	for _, d := range seg.Instructions {
+		fmt.Fprintf(&b, "#%d %s %s", d.ID, d.Sender, d.Status)
+		if d.Replacement != 0 {
+			fmt.Fprintf(&b, " → #%d", d.Replacement)
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// Keep the narrative and the observed operations in the file. Large tool
+// payloads and image bytes remain addressable by their transcript numbers.
+func (s *conversation) historyText(cut int, n *memo, background []WorkFact) (string, error) {
+	var b strings.Builder
+	if n != nil && n.History != "" {
+		fmt.Fprintln(&b, n.History)
+	}
+	for i, id := range s.ids[:cut] {
+		e, err := s.log.get(id)
+		if err != nil {
+			return "", err
+		}
+		item := s.tail[i]
+		switch {
+		case e.Instruction != "":
+			text := item.Text
+			if item.Kind == "function_call_output" {
+				text = item.Output
+				if e.Usage != "" {
+					text = strings.TrimSuffix(text, "\n"+e.Usage)
+				}
+			}
+			fmt.Fprintf(&b, "#%d %s\n%s\n", id, e.Instruction, text)
+		case e.Work != nil:
+			writeFact(&b, *e.Work)
+		case item.Kind == "message":
+			source := e.Source
+			if source == "model" {
+				source = "모델"
+			}
+			fmt.Fprintf(&b, "#%d %s\n%s\n", id, source, item.Text)
+		case item.Kind == "function_call":
+			fmt.Fprintf(&b, "#%d 호출 %s", id, item.Name)
+			if s.Role == "orchestrator" {
+				fmt.Fprintf(&b, " %s", item.Arguments)
+			}
+			b.WriteByte('\n')
+		case item.Kind == "function_call_output":
+			fmt.Fprintf(&b, "#%d 결과 %s\n", id, item.Name)
+		}
+	}
+	for _, f := range background {
+		fmt.Fprintf(&b, "백그라운드 ")
+		writeFact(&b, f)
+	}
+	return b.String(), nil
+}
+
+func writeFact(b *strings.Builder, f WorkFact) {
+	data, _ := json.Marshal(f)
+	fmt.Fprintf(b, "#%d %s\n", f.Item, data)
 }

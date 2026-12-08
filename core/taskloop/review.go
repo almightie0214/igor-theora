@@ -1,0 +1,223 @@
+package taskloop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/session"
+)
+
+// A gate round identifies the verdict whose finding numbers were assigned.
+type pieceReview struct {
+	reviewEvidence
+	PinStart       string `json:"pin_start,omitempty"`
+	GateRound      int    `json:"gate_round,omitzero"`
+	ReplaceSession int64  `json:"replace_session,omitzero"`
+	Status         string `json:"status,omitempty"`
+	Summary        string `json:"summary,omitempty"`
+	Command        string `json:"command,omitempty"`
+}
+
+type reviewEvidence struct {
+	Findings     []session.Finding     `json:"findings"`
+	Dispositions []session.Disposition `json:"dispositions,omitempty"`
+	Checks       []session.CauseCheck  `json:"checks,omitempty"`
+	Revised      []session.Disposition `json:"revised_dispositions,omitempty"`
+}
+
+func (report *pieceReport) latest() *pieceReview {
+	if len(report.Reviews) == 0 {
+		return nil
+	}
+	return &report.Reviews[len(report.Reviews)-1]
+}
+
+// A passing review does not generate another completion for wait.
+func (report *pieceReport) generation() int {
+	for i, rev := range slices.Backward(report.Reviews) {
+		if len(rev.Findings) > 0 {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+func (r *run) review(ctx context.Context, id, focus string) toolResult {
+	r.mu.Lock()
+	p := r.findLocked(id)
+	if p == nil || p.Report == nil {
+		r.mu.Unlock()
+		return reject("review requires a finished piece")
+	}
+	if r.mustPinAloneLocked(p.Acceptance) {
+		r.mu.Unlock()
+		return reject(unpinnedPiece)
+	}
+	report := p.Report
+	r.mu.Unlock()
+	var previous []session.Finding
+	if rev := report.latest(); rev != nil {
+		previous = rev.Findings
+	}
+	s := session.Session{Contract: "읽기 전용으로 조각 결과와 지정된 검토 사항을 확인한다. " + gate.FindingContract,
+		Brief: focus, Tools: session.Tools{Review: true, Findings: previous}}
+	res, err := r.inspectPiece(ctx, p, report, s)
+	if err != nil {
+		return output("", err)
+	}
+	if res.Report == nil {
+		return reject("reviewer returned no findings report: " + string(res.Reason))
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.applyReviewLocked(p, pieceReview{reviewEvidence: reviewEvidence{Findings: res.Report.Findings}})
+}
+
+func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, s session.Session) (res session.Result, err error) {
+	diff, err := r.store.Diff(ctx, p.Start, report.End, math.MaxInt)
+	if err != nil {
+		return res, err
+	}
+	cache, err := os.MkdirTemp(filepath.Dir(r.work), "review-cache-")
+	if err != nil {
+		return res, err
+	}
+	defer func() { err = errors.Join(err, fileio.RemoveAll(cache)) }()
+	w, err := r.startWorker(ctx, r.work, cache, true)
+	if err != nil {
+		return res, err
+	}
+	defer func() { err = errors.Join(err, w.Close()) }()
+	s.Role, s.Provider, s.Tools.Executor = "reviewer", r.opts.roles.Reviewer, w
+	s.AgentsMD, s.ClaudeMD = r.agents, r.claude
+	s.Brief = r.task.brief() + "\n\n" + p.Description + "\n" + s.Brief
+	if rev := report.latest(); rev != nil {
+		s.Brief += "\n\n# 이전 지적과 처리 보고\n" + jsonText(rev)
+	}
+	s.Brief += "\n\n# Diff\n" + string(diff.Patch)
+	return r.readSession(ctx, p.ID, s)
+}
+
+func (r *run) applyReviewLocked(p *piece, rev pieceReview) toolResult {
+	if len(rev.Findings) > 0 {
+		if r.mustPinAloneLocked(p.Acceptance) {
+			return reject(unpinnedPiece)
+		}
+		if p.Acceptance && r.acceptance != nil {
+			start, err := r.store.Snapshot(r.ctx)
+			if err != nil {
+				return output("", err)
+			}
+			rev.PinStart = start
+		}
+	}
+	report := *p.Report
+	if rev.repeatedParent(report.Reviews) >= 0 {
+		last, err := r.opts.Store.LastSession(r.task.ID, p.ID, "implementer")
+		if err != nil {
+			return output("", err)
+		}
+		rev.ReplaceSession = last.ID
+	}
+	report.Reviews = append(slices.Clip(report.Reviews), rev)
+	status := p.Status
+	if len(rev.Findings) > 0 {
+		status = "running"
+	}
+	if err := r.opts.Store.SavePieceReview(r.task.ID, p.ID, status, &report); err != nil {
+		return output("", err)
+	}
+	p.Status = status
+	p.Report = &report
+	if len(rev.Findings) > 0 {
+		p.Report, p.prior = nil, report
+		r.pending = slices.DeleteFunc(r.pending, func(e pieceEvent) bool { return e.piece == p.ID })
+		r.workers.Go(func() { r.implement(p) })
+	}
+	return output(jsonText(map[string]any{"piece": p.ID, "status": status, "pass": len(rev.Findings) == 0, "review": len(report.Reviews), "findings": rev.Findings}), r.saveLocked())
+}
+
+// Two successive unsuccessful fixes form three linked reviews. After a
+// replacement, count the next two attempts starting in the new session.
+func (review pieceReview) repeatedParent(history []pieceReview) int {
+	start := 0
+	for i, rev := range slices.Backward(history) {
+		if rev.ReplaceSession != 0 {
+			start = i
+			break
+		}
+	}
+	for _, f := range review.Findings {
+		i, parent := review.parent(history[start:], f)
+		if i < 0 {
+			continue
+		}
+		if j, _ := history[start+i].parent(history[start:start+i], parent); j >= 0 {
+			return start + i
+		}
+	}
+	return -1
+}
+
+// Piece reviewers cite the preceding piece review. A final reviewer cites the
+// preceding gate verdict, even if a local review took place between gates.
+func (review pieceReview) parent(history []pieceReview, f session.Finding) (int, session.Finding) {
+	for i, old := range slices.Backward(history) {
+		if review.GateRound != 0 && (old.GateRound == 0 || old.GateRound != review.GateRound-1) {
+			continue
+		}
+		for _, prior := range old.Findings {
+			if f.FailureKey != "" && f.FailureKey == prior.FailureKey || f.FailureKey == "" && f.Reraises == prior.Number {
+				return i, prior
+			}
+		}
+		if review.GateRound == 0 {
+			break
+		}
+	}
+	return -1, session.Finding{}
+}
+
+func (r *run) fix(id string, numbers []int) toolResult {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p := r.findLocked(id)
+	if p == nil || p.Report == nil {
+		return reject("fix requires a finished piece")
+	}
+	if len(r.verdicts) == 0 {
+		return reject("select finding numbers from the latest gate verdict")
+	}
+	v := r.verdicts[len(r.verdicts)-1]
+	assigned := map[int]bool{}
+	for _, piece := range r.pieces {
+		report := piece.Report
+		if report == nil {
+			report = &piece.prior
+		}
+		for _, review := range report.Reviews {
+			if review.GateRound == v.Round {
+				for _, f := range review.Findings {
+					assigned[f.Number] = true
+				}
+			}
+		}
+	}
+	rev := pieceReview{GateRound: v.Round}
+	for _, n := range numbers {
+		i := slices.IndexFunc(v.Findings, func(f session.Finding) bool { return f.Number == n })
+		if i < 0 || assigned[n] {
+			return reject(fmt.Sprintf("unknown or already assigned gate finding %d", n))
+		}
+		assigned[n] = true
+		rev.Findings = append(rev.Findings, v.Findings[i])
+	}
+	return r.applyReviewLocked(p, rev)
+}

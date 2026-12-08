@@ -13,20 +13,29 @@ import (
 )
 
 type Tools struct {
-	ExternalMCP func(ctx context.Context, question, output string) (string, error)
-	Executor    Executor
-	MCP         map[string]config.MCPServer
-	MCPProgress func(string) // May be called concurrently by starting servers.
-	Acceptance  bool
-	Stall       time.Duration
-	Harness     []HarnessTool
+	ExternalMCP   func(ctx context.Context, question, output string) (string, error)
+	Executor      Executor
+	MCP           map[string]config.MCPServer
+	MCPProgress   func(string) // May be called concurrently by starting servers.
+	Acceptance    bool
+	Review        bool
+	Findings      []Finding // Assigned to the implementer, or supplied as the reviewer's previous findings.
+	CauseFindings []Finding // Fixed findings the cause checker must verify.
+	Stall         time.Duration
+	Harness       []HarnessTool
+}
+
+type ToolResult struct {
+	Text            string
+	End             Reason
+	InstructionFrom string // Set by the harness only when a sender actually supplied this output.
 }
 
 type HarnessTool struct {
 	codex.ToolSpec
 	Verbatim bool // Keep the output parseable when it carries structured data.
 	// Model-correctable errors belong in the output. An error ends the session.
-	Run func(context.Context, json.RawMessage) (string, Reason, error)
+	Run func(context.Context, json.RawMessage) (ToolResult, error)
 }
 
 var implementerTools = []tool{shell, shellOutput, shellStop, readFile, writeFile, editFile, recall}
@@ -41,14 +50,22 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 		builtins = implementerTools
 	case "implementer":
 		reporting := report
+		reporting.optional = []string{"dispositions"}
 		if tools.Acceptance {
-			reporting.optional = []string{"command"}
+			reporting.optional = append(reporting.optional, "command")
 		}
 		builtins = append(slices.Clip(implementerTools), reporting)
 	case "reviewer":
 		foreground := shell
 		foreground.optional = []string{"dir", "env", "timeout_seconds"}
-		builtins = []tool{foreground, readFile, recall, report}
+		reporting := report
+		switch {
+		case tools.CauseFindings != nil:
+			reporting = tool{"report", "Report a cause check for each fixed finding.", []string{"checks"}, nil}
+		case tools.Review:
+			reporting = tool{"report", "Report numbered findings. An empty array passes the review.", []string{"findings"}, nil}
+		}
+		builtins = []tool{foreground, readFile, recall, reporting}
 	case "reader":
 		// All reader capabilities come from the harness.
 	case "orchestrator":
@@ -107,32 +124,32 @@ func (s *conversation) toolSpecs() []codex.ToolSpec {
 	return specs
 }
 
-func (s *conversation) execute(ctx context.Context, call codex.Item) (string, *Report, Reason, error) {
+func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult, *Report, error) {
 	if s.Role == "assistant" {
 		if s.Permit == nil {
-			return "error: 대화 권한 판정이 설정되지 않음", nil, "", nil
+			return ToolResult{Text: "error: 대화 권한 판정이 설정되지 않음"}, nil, nil
 		}
 		out, err := s.Permit(ctx, call)
 		if out != "" || err != nil {
-			return out, nil, "", err
+			return ToolResult{Text: out}, nil, err
 		}
 		if err := ctx.Err(); err != nil {
-			return "", nil, "", err
+			return ToolResult{}, nil, err
 		}
 	}
 	for _, h := range s.Tools.Harness {
 		if h.Run != nil && h.Name == call.Name {
 			args := json.RawMessage(call.Arguments)
 			if !json.Valid(args) {
-				return "error: invalid JSON arguments", nil, "", nil
+				return ToolResult{Text: "error: invalid JSON arguments"}, nil, nil
 			}
-			output, reason, err := h.Run(ctx, args)
-			return output, nil, reason, err
+			output, err := h.Run(ctx, args)
+			return output, nil, err
 		}
 	}
 	output, r := s.builtin(ctx, call)
 	if r != nil {
-		return output, r, Reported, nil
+		return ToolResult{Text: output, End: Reported}, r, nil
 	}
-	return output, nil, "", nil
+	return ToolResult{Text: output}, nil, nil
 }

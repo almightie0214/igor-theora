@@ -6,6 +6,7 @@ import { Commands } from './Commands'
 import { Context, SessionPicker, Usage } from './Context'
 import { Changes } from './Changes'
 import { Icon } from './icons'
+import { ReviewHistory } from './Reviews'
 
 export function PieceView({ detail, piece, selected, sessions, current, back, choose, chooseSession, version }: {
   detail: Detail; piece?: Piece; selected: string; sessions: Session[]; current?: Session
@@ -21,7 +22,10 @@ export function PieceView({ detail, piece, selected, sessions, current, back, ch
     {piece && <><span className="mono">{piece.id}</span><strong className="piece-title" title={piece.description}>{piece.description}</strong>
     <span className={'pill ' + tone}><i className={'dot' + (status === 'running' ? ' pulse' : '')}/>{pieceLabels[status] || status}</span></>}</div>
     {piece ? <><Usage s={current}/>
-      {(piece.report?.summary || piece.report?.detail) && <div className="piece-report interp">{[piece.report.summary, piece.report.detail].filter(Boolean).join('\n')}</div>}
+      {(piece.report?.summary || piece.report?.detail || !!piece.report?.reviews?.length) && <div className="piece-report interp">
+        {[piece.report.summary, piece.report.detail].filter(Boolean).join('\n')}
+        {piece.report.reviews && <ReviewHistory reviews={piece.report.reviews}/>}
+      </div>}
       <PanelTabs selected={selected} piece choose={choose}>{piece.start_snapshot && <div className="meta">
         <span className="mono" title={piece.start_snapshot}>{piece.start_snapshot.slice(0, 7)} → <span title={piece.end_snapshot || ''}>{piece.end_snapshot?.slice(0, 7)}</span></span></div>}</PanelTabs>
       <div className="pbody" key={selected} id="panel-body" role="tabpanel" aria-labelledby={'tab-' + selected}>

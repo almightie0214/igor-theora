@@ -40,7 +40,7 @@ func TestConcurrentTasks(t *testing.T) {
 		tasks[i] = id
 		opts.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
 		opts.Implementer = &script{turns: []codex.Response{reply(write(id, id), report("done", "ready"))}}
-		opts.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass")), reply(report("done", "pass after catch-up"))}}
+		opts.Reviewer = &script{turns: []codex.Response{reply(reviewPass()), reply(reviewPass())}}
 		wg.Go(func() {
 			<-start
 			res, err := run(t.Context(), task.ID, opts)

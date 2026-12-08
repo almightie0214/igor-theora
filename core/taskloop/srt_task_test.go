@@ -42,7 +42,7 @@ func TestTaskWithSRT(t *testing.T) {
 		reply(write("result.txt", "from worker"), report("done", "implemented")),
 		reply(tool("shell", map[string]string{"command": "echo changed>result.txt"}),
 			tool("read", map[string]string{"path": "result.txt"})),
-		reply(report("done", "read result")),
+		reply(reviewPass()),
 	}
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil {
@@ -118,7 +118,7 @@ func checkMCPResume(t *testing.T, exe, fixtureExe string) {
 	progress.Reset()
 	servers("other")
 	o.Orchestrator = &script{turns: []codex.Response{reply(call("answer", "piece", "p1", "text", "yes"), call("wait")), reply(propose())}}
-	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	o.Reviewer = &script{turns: []codex.Response{reply(reviewPass())}}
 	if res, err := run(t.Context(), g.ID, o); err != nil || res.Reason != "passed" || len(impl.requests) != 2 {
 		t.Fatalf("resume: %+v %v, %d implementer requests\n%s", res, err, len(impl.requests), progress.String())
 	}
@@ -362,7 +362,7 @@ func checkWorkerDeath(t *testing.T, exe, fixtureExe string) {
 		}
 		return reply(report("done", "survived")), nil
 	}}
-	o.Implementer, o.Reviewer = impl, &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	o.Implementer, o.Reviewer = impl, &script{turns: []codex.Response{reply(reviewPass())}}
 	var progress bytes.Buffer
 	o.Progress = &progress
 	res, err := run(t.Context(), g.ID, o)
@@ -397,9 +397,9 @@ func checkWriteAfterPieceReview(t *testing.T, exe string) {
 	p.turns = []codex.Response{
 		reply(write("result.txt", "before review"), report("done", "written")),
 		reply(tool("read", map[string]string{"path": "result.txt"})),
-		reply(report("done", "read result")),
+		reply(reviewPass()),
 		reply(write("result.txt", "after review"), report("done", "updated")),
-		reply(report("done", "accepted")),
+		reply(reviewPass()),
 	}
 	var progress bytes.Buffer
 	o.Progress = &progress

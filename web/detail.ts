@@ -17,18 +17,41 @@ export interface Check {
 export interface Verdict {
   new_failures?: string[]
   base_failures?: {keys: string[]; excluded_from: {stage: string; index: number; command: string; keys: string[]}[]}
+  unusable_checks: string[]
   base_checks?: Check[]
   fixed?: string[]
   Snapshot: string
   Checks: Check[] | null
   Flags: { Kind: string; Path: string; Detail: string }[] | null
-  Review: { Status: string; Reason: string }
+  Review: { findings: Finding[] | null; reason?: string }
   current_check_times?: { checks_total_ns: number }
   Pass: boolean
   Reason: string
   signals?: string[]
   repeat_count: number
   intervention_stage?: string
+}
+
+export interface Finding {
+  number: number
+  location: string
+  observation: string
+  expected: string
+  reraises?: number
+}
+
+export interface Disposition {
+  number: number
+  action: 'fixed' | 'rejected'
+  reason: string
+  cause?: string
+}
+
+export interface PieceReview {
+  findings: Finding[]
+  dispositions?: Disposition[]
+  checks?: { number: number; closed: boolean; reason: string }[]
+  revised_dispositions?: Disposition[]
 }
 
 export interface Round {
@@ -50,7 +73,7 @@ export interface Piece {
   status: string
   start_snapshot: string | null
   end_snapshot: string | null
-  report: { summary?: string; detail?: string } | null
+  report: { summary?: string; detail?: string; reviews?: PieceReview[] } | null
   commands: { command: string; exit_code: number | null; stopped?: string }[] | null
   started_at: string | null
   ended_at: string | null
@@ -113,7 +136,7 @@ export function duration(milliseconds: number) {
 const shortTime = new Intl.DateTimeFormat('ko-KR', { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })
 export const timeOf = (stamp: string) => shortTime.format(new Date(stamp))
 
-export const stageNames: Record<string, string> = {feedback: '피드백 강화', new_session: '새 세션', split: '분할', stop: '멈춤'}
+export const stageNames: Record<string, string> = {feedback: '피드백 강화', new_session: '새 세션', piece_fix: '담당 조각 재수정', split: '분할', stop: '멈춤'}
 
 export function dayLabel(at: string) {
   const date = new Date(at), today = new Date(), yesterday = new Date()

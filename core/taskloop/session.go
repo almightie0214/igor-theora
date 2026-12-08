@@ -21,13 +21,13 @@ func (r *run) gateSession(ctx context.Context, role string, s session.Session) (
 	if role == "gate-init" {
 		s.Provider = r.opts.roles.Implementer
 	}
-	return r.readSession(ctx, nil, s)
+	return r.readSession(ctx, "", s)
 }
 
-func (r *run) readSession(ctx context.Context, p *piece, s session.Session) (session.Result, error) {
+func (r *run) readSession(ctx context.Context, piece string, s session.Session) (session.Result, error) {
 	brief := s.Brief
 	for {
-		res, err := r.session(ctx, p, s, nil, store.Checkpoint{})
+		res, err := r.session(ctx, piece, s, nil, store.Checkpoint{})
 		if err != nil || res.Reason != session.ContextFull {
 			return res, err
 		}
@@ -36,11 +36,7 @@ func (r *run) readSession(ctx context.Context, p *piece, s session.Session) (ses
 		r.mu.Unlock()
 	}
 }
-func (r *run) session(ctx context.Context, p *piece, s session.Session, report *pieceReport, checkpoint store.Checkpoint) (session.Result, error) {
-	var piece string
-	if p != nil {
-		piece = p.ID
-	}
+func (r *run) session(ctx context.Context, piece string, s session.Session, report *pieceReport, checkpoint store.Checkpoint) (session.Result, error) {
 	var err error
 	if checkpoint.ID == 0 {
 		checkpoint, err = r.opts.Store.StartSession(r.task.ID, piece, s.Role, r.dir)
@@ -61,12 +57,12 @@ func (r *run) session(ctx context.Context, p *piece, s session.Session, report *
 			finishDelivery = finish
 			var inbox []session.Message
 			for _, row := range rows {
-				inbox = append(inbox, session.Message{From: "human", Text: row.Body})
+				inbox = append(inbox, session.Message{From: "human", Instruction: true, Text: row.Body})
 			}
 			return inbox, err
 		}
 	}
-	s.Provider = usageProvider{Provider: s.Provider, run: r, piece: p, role: s.Role, sessionID: checkpoint.ID}
+	s.Provider = usageProvider{Provider: s.Provider, run: r, piece: piece, role: s.Role, sessionID: checkpoint.ID}
 	var recordErr error
 	backgrounds := map[uint64]int{}
 	s.Record = func(e session.Event) {
@@ -129,11 +125,14 @@ func (r *run) session(ctx context.Context, p *piece, s session.Session, report *
 }
 
 func (r *run) specReceived() error {
-	if r.previous == nil || r.notice == "" {
+	if r.previous == nil || r.previous.SpecNotice == "" {
 		return nil
 	}
-	r.notice = ""
-	return r.opts.Store.SpecNotified(r.task.ID)
+	if err := r.opts.Store.SpecNotified(r.task.ID); err != nil {
+		return err
+	}
+	r.previous.SpecNotice = ""
+	return nil
 }
 
 func (p *pieceReport) command(w *session.WorkFact, backgrounds map[uint64]int) {
@@ -172,32 +171,26 @@ func (r *run) recordEvent(piece, role, path string, e session.Event) error {
 type usageProvider struct {
 	session.Provider
 	run       *run
-	piece     *piece
+	piece     string
 	role      string
 	sessionID int64
 }
 
 func (p usageProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
-	var round int
-	var pieceID string
-	if p.piece != nil {
-		round, pieceID = p.piece.Round, p.piece.ID
-	} else {
-		p.run.mu.Lock()
-		round = p.run.round
-		p.run.mu.Unlock()
-	}
+	p.run.mu.Lock()
+	round := p.run.round
+	p.run.mu.Unlock()
 	resp, err := p.Provider.Complete(ctx, req)
-	if writeErr := p.record(round, pieceID, resp, err); writeErr != nil {
+	if writeErr := p.record(round, resp, err); writeErr != nil {
 		p.run.abort(writeErr)
 		return resp, errors.Join(err, writeErr)
 	}
 	return resp, err
 }
 
-func (p usageProvider) record(round int, piece string, resp codex.Response, err error) error {
+func (p usageProvider) record(round int, resp codex.Response, err error) error {
 	write := func(provider, model, account string, u codex.Usage) error {
-		return p.run.opts.Store.Usage(p.run.task.ID, round, piece, p.role, p.sessionID, provider, model, account, u)
+		return p.run.opts.Store.Usage(p.run.task.ID, round, p.piece, p.role, p.sessionID, provider, model, account, u)
 	}
 	for _, t := range resp.Tried {
 		if err := write(t.Provider, t.Model, t.Account, t.Usage); err != nil {

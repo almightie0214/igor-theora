@@ -178,7 +178,7 @@ func (s *Store) ReopenSession(id int64) error {
 }
 
 func (s *Store) RestartPiece(task, id string) error {
-	return s.updateEvent(task, 0, id, "piece", "running", "UPDATE pieces SET status='running',end_snapshot=NULL,report=NULL WHERE task_id=? AND id=?", task, id)
+	return s.updateEvent(task, 0, id, "piece", "running", "UPDATE pieces SET status='running',end_snapshot=NULL WHERE task_id=? AND id=?", task, id)
 }
 func (s *Store) PieceCommands(task, id string, commands any) error {
 	return changedOne(s.exec("UPDATE pieces SET commands=? WHERE task_id=? AND id=?", jsonText{commands}, task, id))
@@ -186,4 +186,10 @@ func (s *Store) PieceCommands(task, id string, commands any) error {
 
 func (s *Store) SpecNotified(task string) error {
 	return changedOne(s.exec("UPDATE tasks SET spec_notice='' WHERE id=?", task))
+}
+
+// SavePieceReview stores the review and its next runnable state together.
+func (s *Store) SavePieceReview(task, id, status string, report any) error {
+	return s.updateEvent(task, 0, id, "piece", status, `UPDATE pieces SET status=?,end_snapshot=CASE WHEN ?='running' THEN NULL ELSE end_snapshot END,report=? WHERE task_id=? AND id=?`,
+		status, status, jsonText{report}, task, id)
 }

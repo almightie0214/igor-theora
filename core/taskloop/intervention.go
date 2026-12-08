@@ -70,12 +70,15 @@ func (r *run) interveneLocked(h roundVerdict) (toolResult, *gate.Decision) {
 	case "feedback":
 		summary.Attempts = r.attemptsLocked(r.verdicts[len(r.verdicts)-2:])
 		reason = "후보와 실패 근거, 조각 결과를 함께 돌려주어 이전 시도를 다시 검토하게 함"
+	case "piece_fix":
+		summary.Instruction = "계속된 지적은 담당 조각에 fix로 돌려보내라."
+		reason = "직전 gate 지적을 맡은 조각이 처리 보고를 냈지만 같은 지적이 이어져 담당 조각에서 수정을 계속함"
 	case "new_session":
 		end = "round_handoff"
 		reason = "피드백 강화 뒤에도 무진전이 이어져 Task와 핸드오프로 새 세션을 엶"
 	case "split":
 		summary.Attempts = r.attemptsLocked(r.verdicts)
-		summary.Instruction = "앞 회차들과 다르게 조각을 나눠라."
+		summary.Instruction = "독립된 원인별로 조각을 나눠라. 같은 원인의 지적은 맡았던 조각에서 다른 접근으로 고쳐라."
 		reason = "새 세션에서도 무진전이 이어져 다른 분할을 지시함"
 	case "stop":
 		end = "round_no_progress"
@@ -94,4 +97,20 @@ func (r *run) interveneLocked(h roundVerdict) (toolResult, *gate.Decision) {
 	}
 	situation := fmt.Sprintf("signals=[%s], repeat_count=%d", strings.Join(h.Signals, ", "), h.Count)
 	return result, new(r.newDecision("intervention", "harness", situation, choice, reason))
+}
+
+// Route the session replacement to the piece only when this verdict reaches
+// its two-attempt threshold. The round still records every no-progress signal.
+func (r *run) pieceRetryDueLocked(h roundVerdict) bool {
+	review := pieceReview{GateRound: h.Round, reviewEvidence: reviewEvidence{Findings: h.Findings}}
+	for _, p := range r.pieces {
+		if p.Report == nil {
+			continue
+		}
+		history := p.Report.Reviews
+		if prior := review.repeatedParent(history); prior >= 0 && len(history[prior].Dispositions) > 0 {
+			return true
+		}
+	}
+	return false
 }

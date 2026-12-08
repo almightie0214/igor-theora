@@ -32,22 +32,21 @@ function Original({ path, head = false }: { path: string; head?: boolean }) {
 }
 
 const headNames: Record<string, string> = {instructions: '계약', tool: '도구', head: '첫 입력'}
-const memoNames: Record<string, string> = {plan: '계획', discarded: '버린 접근', hypothesis: '가설', next: '다음', keep: '원문으로 남긴 번호'}
-const ids = (values: number[] | null | undefined) => values?.map(v => '#' + v).join(', ') || '없음'
-
-function Compression({ segment: v, index }: { segment: Segment; index: number }) {
+function Compression({ segment: v, index, latest }: { segment: Segment; index: number; latest: boolean }) {
   const memo = v.memo
-  return <details className="blk" open={index === 0}><summary><Icon name="chev" className="chev"/>
+  const fields = [
+    ['계획', memo.plan], ['남은 일', memo.remaining?.join('\n')], ['미해결 지적', memo.findings?.join('\n')],
+    ['막힌 일', memo.blockers?.join('\n')], ['버린 접근', memo.discarded?.join('\n')], ['지킬 결정', memo.decisions?.join('\n')],
+  ]
+  return <details className="blk" open={latest}><summary><Icon name="chev" className="chev"/>
     <i className="dot info"/><b>압축 구간 {index + 1}</b><span className="dim clip">#{v.first_id}–#{v.last_id}
       {v.recorded_at && ' · ' + timeOf(v.recorded_at)}{v.memo_error && ' · ' + v.memo_error}</span></summary>
     <div className="blkbody"><div className="sect">작업 기록 <span className="dim">하네스가 만듦</span></div>
       <div className="kv">바꾼 파일 <span className="mono">{v.changed_files.join(', ') || '없음'}</span> · 읽은 파일 {v.read_files}</div>
-      <div className="kv">명령 {v.commands} · 실패 {v.failed} · 끊김 {v.stopped}</div><div className="sect">모델 메모</div>
+      <div className="kv">명령 {v.commands} · 실패 {v.failed} · 끊김 {v.stopped}</div><div className="sect">작업 메모</div>
       {v.memo_error && <div className="interp">{v.memo_error}</div>}
-      {memo && <dl className="memo"><dt>계획</dt><dd>{memo.plan}</dd><dt>버린 접근</dt><dd>{memo.discarded.join('\n')}</dd>
-        <dt>가설</dt><dd>{memo.hypothesis}</dd><dt>다음</dt><dd>{memo.next}</dd></dl>}
-      <div className="kv">원문으로 남긴 번호 {ids(memo?.keep)} · 버린 번호 {ids(v.dropped_ids)}</div>
-      <div className="kv">빈 칸 {v.empty_fields?.map(f => memoNames[f] || f).join(', ') || '없음'}</div></div></details>
+      <dl className="memo">{fields.map(([name, value]) => value && <Fragment key={name}><dt>{name}</dt><dd>{value}</dd></Fragment>)}</dl>
+      {!!v.dropped_ids?.length && <div className="kv">반영하지 않은 지시 번호 {v.dropped_ids.map(id => '#' + id).join(', ')}</div>}</div></details>
 }
 
 export function Context({ task, s, version }: { task: string; s: Session; version: number }) {
@@ -62,7 +61,7 @@ export function Context({ task, s, version }: { task: string; s: Session; versio
       <summary><Icon name="chev" className="chev"/><i className="dot ring neu"/><b>고정 머리</b>
         <span className="dim head-sizes">계약 {byteSize(view.head.contract_bytes)} · 도구 {view.head.tool_count}개 {byteSize(view.head.tool_bytes)} · 첫 입력 {byteSize(view.head.input_bytes)}</span></summary>
       {headOpen && <div className="blkbody"><Original path={path + '/head'} head/></div>}</details>
-      {view.segments.map((v, i) => <Compression key={v.first_id + '-' + v.last_id} segment={v} index={i}/>)}
+      {view.segments.toReversed().map((v, i) => <Compression key={v.first_id + '-' + v.last_id} segment={v} index={view.segments.length - i - 1} latest={i === 0}/>)}
       <div className="sect">원문 꼬리 <span className="dim">{view.tail.length ? '#' + view.tail[0].id + '–#' + view.tail.at(-1)!.id : '없음'}</span></div>
       <table><colgroup><col className="entry-id"/><col/></colgroup><tbody>{view.tail.map(row => <Fragment key={row.id}>
         <tr className="hov" onClick={() => setEntry(entry === row.id ? undefined : row.id)}><td className="id">#{row.id}</td>

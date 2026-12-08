@@ -34,7 +34,7 @@ func TestResumeIntervention(t *testing.T) {
 	if err != nil || first.Reason != "no_progress" {
 		t.Fatalf("first %+v: %v", first, err)
 	}
-	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "verified"))}}
+	o.Reviewer = &script{turns: []codex.Response{reply(reviewPass())}}
 	o.Implementer = &script{turns: []codex.Response{reply(write("fixed", "ready"), report("done", "fixed"))}}
 	c := &script{turns: []codex.Response{reply(propose()), pieceCycle()}}
 	o.Orchestrator = c
@@ -82,7 +82,7 @@ func TestResumeAcceptance(t *testing.T) {
 				c.turns = []codex.Response{reply(spawn("too early")), reply(accept("replace tests"), call("wait")), reply(propose())}
 				o.Implementer = &script{turns: []codex.Response{reply(write("checker", "updated"), done)}}
 			}
-			o.Orchestrator, o.Reviewer = c, &script{turns: []codex.Response{reply(report("done", "accepted"))}}
+			o.Orchestrator, o.Reviewer = c, &script{turns: []codex.Response{reply(reviewPass())}}
 			res, err := run(t.Context(), g.ID, o)
 			if err != nil || res.Reason != "passed" || res.Round != first.Round {
 				t.Fatalf("resume %+v %v", res, err)
@@ -142,7 +142,7 @@ func TestResumePendingReport(t *testing.T) {
 		t.Fatal("expected stop")
 	}
 	c := &script{turns: []codex.Response{reply(call("wait")), reply(call("wait")), reply(call("wait")), reply(propose())}}
-	o.Orchestrator, o.Reviewer = c, &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	o.Orchestrator, o.Reviewer = c, &script{turns: []codex.Response{reply(reviewPass())}}
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatal(res, err)
@@ -165,7 +165,7 @@ func TestResumeRecordedWait(t *testing.T) {
 	}
 	expectOutput(t, first.requests[1], "wait", "durable report")
 	c := &script{turns: []codex.Response{reply(call("wait")), reply(propose())}}
-	o.Orchestrator, o.Reviewer = c, &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	o.Orchestrator, o.Reviewer = c, &script{turns: []codex.Response{reply(reviewPass())}}
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatal(res, err)
@@ -195,7 +195,7 @@ func TestResumePinnedCheckout(t *testing.T) {
 	addTask(t, &g, o)
 	parent := git(t, g.Repo, "rev-parse", "HEAD")
 	o.Orchestrator = &script{turns: []codex.Response{reply(propose())}}
-	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "ok"))}}
+	o.Reviewer = &script{turns: []codex.Response{reply(reviewPass())}}
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Dir != first.Dir || res.Reason != "passed" || len(impl.requests) != 1 {
 		t.Fatal(res, err)
@@ -226,7 +226,7 @@ func TestResumeCanceledAsk(t *testing.T) {
 	checkWorkspaceRemoved(t, progress.String(), o.Home)
 	i := &script{turns: []codex.Response{reply(call("ask", "question", "new question")), reply(report("done", "answered"))}}
 	c := &script{turns: []codex.Response{reply(call("wait")), reply(call("answer", "piece", "p1", "text", "yes"), call("wait")), reply(propose())}}
-	o.Orchestrator, o.Implementer, o.Reviewer = c, i, &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	o.Orchestrator, o.Implementer, o.Reviewer = c, i, &script{turns: []codex.Response{reply(reviewPass())}}
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatal(res, err)

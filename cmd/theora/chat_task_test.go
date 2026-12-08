@@ -18,7 +18,7 @@ import (
 )
 
 const chatSpec = `{"outcome":"원문 보존","criteria":[{"text":"원문 일치","verify":"review"}],"out_of_scope":["번역"],"constraints":["줄바꿈 보존"],"base":"main","human_words":[]}`
-const chatRules = "Go 코드는 core에 둔다. go build ./..., go test ./..., gofmt를 쓰고 경계에서 테스트한다."
+const chatRules = "Go 코드는 core에 둔다. go build ./..., go test ./..., gofmt를 쓴다. 테스트는 사용자가 하는 일 하나 또는 보는 결과 하나를 그 입구(명령, HTTP API, 화면, 파일·프로세스 같은 바깥 결과)에서 확인한다."
 
 // chatCacheKey is the request's prompt_cache_key, one per model session.
 func chatCacheKey(t *testing.T, r *chatCall) string {

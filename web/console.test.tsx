@@ -264,9 +264,10 @@ it('the task panel rereads only for the task it shows', async () => {
   const missing = {...suite, index: 1, command: 'npm test', observed_failures: ['cmd:npm test']}
   const verdict = {Snapshot: '', Checks: [suite, acceptance], base_checks: [suite, missing],
     base_failures: {keys: [old, 'cmd:npm test'], excluded_from: [suite, acceptance].map(({stage, index, command}) => ({stage, index, command, keys: [old]}))},
-    Flags: null, Review: {Status: '', Reason: ''}, current_check_times: {checks_total_ns: 3e9}, Pass: false, Reason: '', repeat_count: 0}
+    new_failures: [fresh], unusable_checks: [missing.command], Flags: null, Review: {findings: null},
+    current_check_times: {checks_total_ns: 3e9}, Pass: false, Reason: '', repeat_count: 2, intervention_stage: 'piece_fix'}
   const usage = {new_input: 80, cached_input: 20, output: 9, cache_percent: 20, cache_unknown: 0}
-  server.details['T-1'] = detail(task('T-1', {usage: {...usage, new_input: 119800000, cache_unknown: 1}}), {
+  server.details['T-1'] = detail(task('T-1', {intervention_stage: 'piece_fix', usage: {...usage, new_input: 119800000, cache_unknown: 1}}), {
     baseline: {complete:true, failures: verdict.base_checks},
     roles: [{role: 'implementer', usage}, {role: 'gate-init', usage}], rounds: [{...round, verdict, usage: {...usage, new_input: 160}}],
     pieces: [{...piece('p1', 'second step'), usage}]})
@@ -281,6 +282,7 @@ it('the task panel rereads only for the task it shows', async () => {
   expect(document.querySelector('.role-usage[open]')?.textContent).toContain('구현자80 · 9 · 20%')
   expect(text('.role-usage[open]')).toContain('검사 정의 생성80 · 9 · 20%')
   expect(text('.gate .sect')).toContain('검사 3초')
+  expect(text('.now-phone')).toContain('개입 2/4 담당 조각 재수정')
   expect(text('#panel-body')).toContain('원래 코드에서 실패한 검사 2개 · 판정 제외 1개')
   const pinnedRow = Array.from(document.querySelectorAll('.gate tr')).find(row => row.textContent?.includes('인수 · go test -short .'))
   expect(pinnedRow?.textContent).toContain('새 실패')

@@ -111,7 +111,7 @@ func (r *run) conflictSession(ctx context.Context, dir, cache string, p session.
 	}
 	defer func() { err = errors.Join(err, w.Close()) }()
 	s := session.Session{Role: "implementer", Provider: p, Contract: implementerContract, AgentsMD: r.agents, ClaudeMD: r.claude, Brief: "사람의 작업과 착륙한 변경을 모두 살려 충돌 표시를 없애라. 충돌 파일: " + strings.Join(paths, ", "), Tools: session.Tools{Executor: w}}
-	return r.session(ctx, nil, s, nil, store.Checkpoint{})
+	return r.session(ctx, "", s, nil, store.Checkpoint{})
 }
 func checkConflictFiles(dir string, paths []string) error {
 	root, err := os.OpenRoot(dir)

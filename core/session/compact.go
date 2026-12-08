@@ -2,7 +2,8 @@ package session
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -10,14 +11,13 @@ import (
 )
 
 const memoPercent = 75
-const mergePercent = 30
 
 type conversation struct {
 	Session
 	mcpServers           []*mcpServer
 	cancel               context.CancelCauseFunc
 	builtins             []tool
-	head, sent           codex.Request
+	head                 codex.Request
 	memory, tail, images []codex.Item
 	ids                  []int
 	recent, idle         int
@@ -31,30 +31,32 @@ type conversation struct {
 	toolImage            *codex.Item
 	replaced, prepared   bool // Work already committed before an interrupted request.
 	pending              *memoJob
-	segments             []segment
+	compacted            segment
+	incoming             []instruction
 	started              time.Time
 	usage, priorUsage    usageTotal
 }
 
 type Compaction struct {
-	InputTokens  int      `json:"input_tokens"`
-	SegmentBytes int      `json:"segment_bytes"`
-	First        int      `json:"first_id"`
-	Last         int      `json:"last_id"`
-	Prefetched   bool     `json:"prefetched"`
-	Waited       bool     `json:"waited"`
-	Dropped      []int    `json:"dropped_ids,omitempty"`
-	Empty        []string `json:"empty_fields,omitempty"`
-	MemoError    string   `json:"memo_error,omitempty"`
-	Merged       bool     `json:"merged"`
+	InputTokens  int    `json:"input_tokens"`
+	SegmentBytes int    `json:"segment_bytes"`
+	First        int    `json:"first_id"`
+	Last         int    `json:"last_id"`
+	Prefetched   bool   `json:"prefetched"`
+	Waited       bool   `json:"waited"`
+	Dropped      []int  `json:"dropped_ids,omitempty"`
+	MemoError    string `json:"memo_error,omitempty"`
 }
 
 type segment struct {
-	First, Last   int
-	MemoIDs       []int
-	BackgroundIDs []int
-	// IDs that existed in the request when this memo was solicited.
-	MaxID int
+	First, Last              int
+	Note                     workMemo
+	Instructions             []instruction
+	Index                    []historySection
+	HistoryStart, HistoryEnd int64
+	BackgroundIDs            []int
+	Dropped                  []int
+	MemoError                string
 }
 
 func (s *conversation) limit() int { return s.window/100*s.Compact + s.window%100*s.Compact/100 }
@@ -69,8 +71,10 @@ func (s *conversation) prepare(ctx context.Context) error {
 	}
 	if s.window != 0 {
 		limit := s.limit()
-		if err := s.compactTail(ctx, limit); err != nil {
-			return err
+		if !s.prepared && !s.replaced && s.input > limit {
+			if err := s.replace(ctx); err != nil {
+				return err
+			}
 		}
 		if s.input <= limit && float64(s.input) >= float64(limit)*memoPercent/100 && s.pending == nil && len(s.tail) > 0 {
 			s.pending = s.startMemo(ctx, len(s.tail))
@@ -80,53 +84,19 @@ func (s *conversation) prepare(ctx context.Context) error {
 	return s.log.err
 }
 
-func (s *conversation) compactTail(ctx context.Context, limit int) error {
-	if s.prepared {
-		return nil
-	}
-	if !s.replaced && s.input > limit {
-		if err := s.replace(ctx); err != nil {
-			return err
-		}
-	}
-	if len(s.memory) > 1 && s.shouldMerge() {
-		e := Compaction{InputTokens: s.input, Merged: true}
-		item, err := s.render(s.segments, &e)
-		if err != nil {
-			return err
-		}
-		s.log.add("memory", item, nil)
-		s.memory = []codex.Item{item}
-		s.record(Event{Compaction: &e})
-	}
-	return s.log.err
-}
-
-func (s *conversation) shouldMerge() bool {
-	threshold := float64(s.window) * mergePercent / 100
-	// Memory is part of the last request, so its share never exceeds the whole
-	// input: below the threshold there is nothing to measure.
-	if float64(s.input) <= threshold {
-		return false
-	}
-	// Tokens per byte come from the last request the provider measured.
-	memory, _ := json.Marshal(s.memory)
-	whole, _ := json.Marshal(s.sent)
-	return float64(s.input)*float64(len(memory))/float64(len(whole)) > threshold
-}
-
 func (s *conversation) replace(ctx context.Context) error {
 	cut := s.recent
 	e := Compaction{InputTokens: s.input}
-	var seg segment
+	var note *memo
 	if job := s.pending; job != nil {
 		select {
 		case <-job.ready:
 		default:
 			e.Waited = true
 		}
-		seg = s.collectPending()
+		s.collectPending()
 		if job.err == nil {
+			note = job.note
 			cut = job.cut
 			e.Prefetched = true
 		} else {
@@ -140,7 +110,9 @@ func (s *conversation) replace(ctx context.Context) error {
 		e.Waited = true
 		job := s.startMemo(ctx, cut)
 		s.pending = job
-		seg = s.collectPending()
+		s.collectPending()
+		note = job.note
+		e.MemoError = ""
 		if job.err != nil {
 			e.MemoError = job.err.Error()
 		}
@@ -151,20 +123,83 @@ func (s *conversation) replace(ctx context.Context) error {
 	if s.input <= s.limit() {
 		return nil
 	}
-	seg.First, seg.Last = s.ids[0], s.ids[cut-1]
-	for _, f := range s.backgroundFacts() {
+	return s.commitMemory(cut, note, &e)
+}
+
+func (s *conversation) commitMemory(cut int, note *memo, e *Compaction) error {
+	seg := segment{First: s.ids[0], Last: s.ids[cut-1], Note: s.compacted.Note, Instructions: s.ledger(s.ids[cut-1]), MemoError: e.MemoError}
+	background := s.backgroundFacts()
+	for _, f := range background {
 		seg.BackgroundIDs = append(seg.BackgroundIDs, f.Item)
 	}
-	item, err := s.render([]segment{seg}, &e)
+	raw, err := s.historyText(cut, note, background)
 	if err != nil {
 		return err
 	}
+	if note != nil {
+		seg.Note = note.workMemo
+		seg.Dropped = seg.updateLedger(note.Instructions)
+	}
+	if s.Role == "implementer" {
+		seg.includeFindings(s.Tools.Findings)
+	}
+	id := len(s.log.ends)
+	section := sectionHeading(id, seg, note)
+	seg.Index = append(slices.Clip(s.compacted.Index), section)
+	seg.HistoryStart = s.log.historyEnd
+	seg.HistoryEnd, err = s.log.appendHistory(fmt.Sprintf("## #%d %s\n%s\n\n%s\n", id, section.Title, section.Decision, raw))
+	if err != nil {
+		return err
+	}
+	item := message(seg.summary(s.log.historyPath()))
 	s.log.writeEntry(entry[any]{Source: "memory", Item: item, Segment: &seg})
-	s.segments = append(s.segments, seg)
-	s.memory = append(s.memory, item)
-	s.tail = slices.Clone(s.tail[cut:])
-	s.ids = slices.Clone(s.ids[cut:])
-	s.recent = max(0, s.recent-cut)
-	s.record(Event{Compaction: &e})
+	if s.log.err != nil {
+		return s.log.err
+	}
+	if err := s.installMemory(item, &seg); err != nil {
+		return err
+	}
+	if err := s.loadActiveInstructions(); err != nil {
+		return err
+	}
+	e.First, e.Last, e.Dropped = seg.First, seg.Last, seg.Dropped
+	for _, m := range s.memory {
+		e.SegmentBytes += len(m.Text)
+	}
+	s.record(Event{Compaction: e})
 	return s.log.err
+}
+
+// Both live compaction and transcript replay install the same checkpoint
+// and leave anything received beyond its cut in the untouched tail.
+func (s *conversation) installMemory(item codex.Item, seg *segment) error {
+	if seg == nil || seg.HistoryStart != s.log.historyEnd || seg.HistoryEnd <= seg.HistoryStart {
+		return errors.New("invalid compaction checkpoint")
+	}
+	last, ok := slices.BinarySearch(s.ids, seg.Last)
+	if !ok || s.ids[0] != seg.First {
+		return errors.New("memory range does not match the live tail")
+	}
+	cut := last + 1
+	s.tail, s.ids = slices.Clone(s.tail[cut:]), slices.Clone(s.ids[cut:])
+	s.recent = max(0, s.recent-cut)
+	s.incoming = slices.DeleteFunc(s.incoming, func(d instruction) bool { return d.ID <= seg.Last })
+	s.compacted, s.memory = *seg, []codex.Item{item}
+	s.log.historyEnd = seg.HistoryEnd
+	return nil
+}
+
+// Replay needs the original texts and images only for the final checkpoint.
+func (s *conversation) loadActiveInstructions() error {
+	for _, d := range s.compacted.Instructions {
+		if d.Status != "유효" {
+			continue
+		}
+		original, err := s.log.originalInstruction(d)
+		if err != nil {
+			return err
+		}
+		s.memory = append(s.memory, original)
+	}
+	return nil
 }
