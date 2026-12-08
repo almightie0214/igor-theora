@@ -79,6 +79,11 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 		if _, err := addWord(tx, c.ID, first, c.CreatedAt); err != nil {
 			return err
 		}
+		if task != "" {
+			if err := recordPriorTaskNotices(tx, c.ID, task); err != nil {
+				return err
+			}
+		}
 		if prepare != nil {
 			return prepare(c.Dir)
 		}

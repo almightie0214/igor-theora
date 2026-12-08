@@ -29,7 +29,25 @@ func (d Decision) insert(tx *sql.Tx, task string) error {
 	if err := changedOne(tx.Exec(insertDecision, task, d.Kind, d.Round, d.Actor, d.Situation, d.Choice, d.Reason, d.RecordedAt)); err != nil {
 		return err
 	}
-	return harnessEvent(tx, task, d.Round, "", "decision", d.Situation+" → "+d.Choice)
+	if err := harnessEvent(tx, task, d.Round, "", "decision", d.Situation+" → "+d.Choice); err != nil {
+		return err
+	}
+	if d.Kind != "landing" && d.Kind != "stop" {
+		return nil
+	}
+	conversations, err := readRows(tx, `SELECT id FROM conversations
+ WHERE task_id=?1 OR id=(SELECT origin_conversation FROM tasks WHERE id=?1)`, func(r *sql.Rows, id *string) error {
+		return r.Scan(id)
+	}, task)
+	if err != nil {
+		return err
+	}
+	for _, id := range conversations {
+		if err := d.recordTaskNotice(tx, id, task); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) Event(task string, round int, piece, role, kind, summary, transcript string) error {
