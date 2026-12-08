@@ -128,9 +128,10 @@ type Todo struct {
 	SourceSeq *int   `json:"source_seq,omitempty"`
 }
 
-func (s *Store) Todos(id string) ([]Todo, error) {
-	return readRows(s.db, "SELECT body,status,source_seq FROM todos WHERE conversation_id=? ORDER BY position", func(r *sql.Rows, t *Todo) error { return r.Scan(&t.Body, &t.Status, &t.SourceSeq) }, id)
+func readTodos(db queryer, id string) ([]Todo, error) {
+	return readRows(db, "SELECT body,status,source_seq FROM todos WHERE conversation_id=? ORDER BY position", func(r *sql.Rows, t *Todo) error { return r.Scan(&t.Body, &t.Status, &t.SourceSeq) }, id)
 }
+func (s *Store) Todos(id string) ([]Todo, error) { return readTodos(s.db, id) }
 func (s *Store) SetTodos(id string, items []Todo, human bool) error {
 	return s.write(func(tx *sql.Tx) error {
 		if _, err := tx.Exec("DELETE FROM todos WHERE conversation_id=?", id); err != nil {
@@ -144,19 +145,19 @@ func (s *Store) SetTodos(id string, items []Todo, human bool) error {
 				return err
 			}
 		}
+		role := "assistant"
 		if human {
-			data, err := json.Marshal(items)
-			if err != nil {
+			role = "human"
+			if _, err := tx.Exec("UPDATE conversations SET todos_changed=1 WHERE id=?", id); err != nil {
 				return err
 			}
-			return recordNotice(tx, id, "todo", "사람이 바꾼 할 일 목록: "+string(data))
 		}
-		return conversationEvent(tx, id, "assistant", "todo", fmt.Sprintf("할 일 %d개", len(items)), stamp(), nil)
+		return conversationEvent(tx, id, role, "todo", fmt.Sprintf("할 일 %d개", len(items)), stamp(), nil)
 	})
 }
 
-func recordNotice(tx *sql.Tx, id, kind, text string) error {
-	return conversationEvent(tx, id, "notice", kind, text, stamp(), map[string]string{"text": text})
+func recordNotice(tx *sql.Tx, id, text string) error {
+	return conversationEvent(tx, id, "notice", "turn", text, stamp(), map[string]string{"text": text})
 }
 
 func (d Decision) recordTaskNotice(tx *sql.Tx, conversation, task string) error {
@@ -165,7 +166,7 @@ func (d Decision) recordTaskNotice(tx *sql.Tx, conversation, task string) error 
 		kind = "멈춤"
 	}
 	text := strings.Join(strings.Fields(task+" "+kind+": "+d.Choice+" · "+d.Reason), " ")
-	return recordNotice(tx, conversation, "turn", text)
+	return recordNotice(tx, conversation, text)
 }
 
 // A conversation opened after the Task ended includes its earlier notices from the start.
@@ -190,7 +191,42 @@ type Notice struct {
 	Text string
 }
 
+// Notices folds pending human to-do edits into one snapshot just before the next model request.
 func (s *Store) Notices(id string, after int64) ([]Notice, error) {
-	return readRows(s.db, `SELECT id,data->>'text' FROM events WHERE conversation_id=? AND role='notice' AND id>? ORDER BY id`,
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var changed bool
+	if err := tx.QueryRow("SELECT todos_changed FROM conversations WHERE id=?", id).Scan(&changed); err != nil {
+		return nil, err
+	}
+	if changed {
+		items, err := readTodos(tx, id)
+		if err != nil {
+			return nil, err
+		}
+		data, err := json.Marshal(items)
+		if err != nil {
+			return nil, err
+		}
+		if err := recordNotice(tx, id, "사람이 바꾼 할 일 목록: "+string(data)); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec("UPDATE conversations SET todos_changed=0 WHERE id=?", id); err != nil {
+			return nil, err
+		}
+	}
+	notices, err := readRows(tx, `SELECT id,data->>'text' FROM events WHERE conversation_id=? AND role='notice' AND kind='turn' AND id>? ORDER BY id`,
 		func(r *sql.Rows, n *Notice) error { return r.Scan(&n.ID, &n.Text) }, id, after)
+	if err != nil {
+		return nil, err
+	}
+	if changed {
+		if err := s.commit(tx); err != nil {
+			return nil, err
+		}
+	}
+	return notices, nil
 }

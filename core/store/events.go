@@ -24,7 +24,7 @@ func (s *Store) Events(after int64, limit int) ([]Event, error) {
 }
 
 func (s *Store) ConversationEvents(id string, before int64, limit int) ([]Event, error) {
-	return s.events("conversation_id=?1 AND (kind IN ('turn','permission') OR role='notice') AND (?2=0 OR id<?2) ORDER BY id DESC LIMIT ?3", id, before, limit)
+	return s.events("conversation_id=?1 AND kind IN ('turn','permission') AND (?2=0 OR id<?2) ORDER BY id DESC LIMIT ?3", id, before, limit)
 }
 
 func (s *Store) events(where string, args ...any) ([]Event, error) {
