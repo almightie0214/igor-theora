@@ -44,11 +44,12 @@ type tailItem struct {
 
 type inspection struct {
 	Transcript
-	failed     bool
-	work       []WorkFact
-	requested  map[string]int
-	background map[uint64]int
-	polls      map[string]uint64
+	taskBriefSeen bool
+	failed        bool
+	work          []WorkFact
+	requested     map[string]int
+	background    map[uint64]int
+	polls         map[string]uint64
 }
 
 // ReadTranscript reads complete JSONL records, retaining only console facts.
@@ -106,7 +107,7 @@ func (s *inspection) consume(row entry[json.RawMessage]) error {
 		}
 		s.segment(*row.Segment)
 		return nil
-	case "head", "model", "tool_output", "harness", "human", "status":
+	case "head", "task_brief", "model", "tool_output", "harness", "human", "status":
 	default:
 		return nil
 	}
@@ -118,6 +119,13 @@ func (s *inspection) consumeItem(row entry[json.RawMessage]) error {
 		return err
 	}
 	switch row.Source {
+	case "task_brief":
+		if s.taskBriefSeen {
+			s.Tail = append(s.Tail, tailItem{row.ID, "message", "변경한 Task 명세"})
+			return nil
+		}
+		s.taskBriefSeen = true
+		fallthrough
 	case "head":
 		s.Head.InputBytes += len(item.Text)
 	default:

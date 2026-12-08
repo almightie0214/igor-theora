@@ -51,16 +51,6 @@ func (r *run) startRounds() error {
 	if r.pendingPass() {
 		return nil
 	}
-	if r.acceptanceStop != "" {
-		for _, p := range active {
-			report := p.prior
-			report.Status, report.Start = "canceled", p.Start
-			if err := r.finishPiece(r.ctx, p, &report); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
 	r.coordinator, err = r.checkpoint("", "orchestrator")
 	if err != nil {
 		return err
@@ -101,8 +91,7 @@ func (r *run) checkpoint(piece, role string) (store.Checkpoint, error) {
 
 func (r *run) restoreHistory() ([]*piece, error) {
 	var facts struct {
-		Verdicts       []roundVerdict
-		StopAcceptance string `json:"stop_acceptance"`
+		Verdicts []roundVerdict
 	}
 	if r.saved.Facts != nil {
 		if err := json.Unmarshal(r.saved.Facts, &facts); err != nil {
@@ -121,9 +110,6 @@ func (r *run) restoreHistory() ([]*piece, error) {
 		r.acceptance = &gate.Acceptance{Command: r.saved.Command}
 		if err := json.Unmarshal(r.saved.Hashes, &r.acceptance.FileHashes); err != nil {
 			return nil, err
-		}
-		if facts.StopAcceptance != "" && r.previous.Status != "stopped" {
-			r.acceptanceStop = facts.StopAcceptance
 		}
 	}
 	return r.restorePieces()

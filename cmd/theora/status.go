@@ -48,12 +48,7 @@ func status(ctx context.Context, args []string, db *store.Store, out io.Writer) 
 			if err != nil {
 				return err
 			}
-			label := stateText(state, t.Reason)
-			if t.Reason == "acceptance_wrong" && t.Stop != nil {
-				first, _, _ := strings.Cut(*t.Stop, "\n")
-				label += " · " + first
-			}
-			if _, err = fmt.Fprintf(out, "%s  %s  회차 %d%s  새 결정 %d\n", t.ID, label, t.Round, usageText(t.Usage), t.Unseen); err != nil {
+			if _, err = fmt.Fprintf(out, "%s  %s  회차 %d%s  새 결정 %d\n", t.ID, stateText(state, t.Reason), t.Round, usageText(t.Usage), t.Unseen); err != nil {
 				return err
 			}
 		}

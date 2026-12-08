@@ -29,6 +29,7 @@ func (r *run) revisePiece(p *piece, report *pieceReport) (session.Result, error)
 				return result, err
 			}
 		}
+		report.Submitted = nil
 		if err := r.appendReview(p, report, rev); err != nil {
 			return result, err
 		}
@@ -41,7 +42,7 @@ func (r *run) revisePiece(p *piece, report *pieceReport) (session.Result, error)
 func (r *run) submission(p *piece, report *pieceReport) (session.Result, error) {
 	review := report.latest()
 	if review == nil || len(review.Findings) == 0 {
-		return r.workPiece(p, report, nil, session.Message{})
+		return r.firstSubmission(p, report)
 	}
 	if review.Dispositions == nil {
 		res, err := r.workPiece(p, report, review.Findings, report.notice())
@@ -62,12 +63,25 @@ func (r *run) submission(p *piece, report *pieceReport) (session.Result, error) 
 	return session.Result{Reason: session.Reported, Report: &session.Report{Status: review.Status, Summary: review.Summary, Command: review.Command}}, nil
 }
 
+// Persist the first acceptance submission before asking a reviewer. If the
+// harness stops after the reply, it can recover the same review turn.
+func (r *run) firstSubmission(p *piece, report *pieceReport) (session.Result, error) {
+	if sub := report.Submitted; sub != nil {
+		return session.Result{Reason: session.Reported, Report: &session.Report{Status: "done", Summary: sub.Summary, Command: sub.Command}}, nil
+	}
+	res, err := r.workPiece(p, report, nil, session.Message{})
+	if err == nil && p.Acceptance && res.Report != nil && res.Report.Status == "done" {
+		report.Submitted = &acceptanceSubmission{Command: res.Report.Command, Summary: res.Report.Summary}
+		err = r.saveSubmission(p, report)
+	}
+	return res, err
+}
+
 func (r *run) checkCauses(p *piece, report *pieceReport) error {
 	review := report.latest()
 	fixed := review.fixed()
-	s := session.Session{Contract: "읽기 전용으로 각 fixed의 cause가 실제 원인인지, 그 찾기 기준으로 맡은 범위 전체를 검색해 찾은 자리를 빠짐없이 처리했는지 확인한다. 각 번호의 closed와 관찰한 이유를 checks로 보고한다.",
-		Brief: "# 원인 확인\n확인할 지적: " + jsonText(fixed), Tools: session.Tools{CauseFindings: fixed}}
-	res, err := r.inspectPiece(r.ctx, p, report, s)
+	prompt := "# 원인 확인\n각 fixed의 원인과 검색·수정 범위가 맞는지 설계서의 해당 항목과 diff를 대조하고, 번호별 closed와 근거를 checks로 보고한다.\n" + jsonText(fixed)
+	res, err := r.inspectPiece(r.ctx, p, report, session.Tools{PieceReview: true, CauseFindings: fixed}, "checks", prompt)
 	if err != nil {
 		return err
 	}

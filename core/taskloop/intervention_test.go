@@ -42,6 +42,7 @@ func TestRoundInterventions(t *testing.T) {
 			}}})))
 		}
 	}
+	firstReport := review.turns[0].Items[0]
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "no_progress" || res.Round != 7 || res.Commit != "" || res.CleanupError != "" {
 		t.Fatalf("stopped Task %+v: %v", res, err)
@@ -50,6 +51,14 @@ func TestRoundInterventions(t *testing.T) {
 		t.Fatal("stop missing from progress or result", progress.String())
 	}
 	checkWorkspaceRemoved(t, progress.String(), o.Home)
+	checkPreviousReport(t, review.requests[0], review.requests[1], firstReport)
+	var current struct {
+		Previous []struct{ Observation string } `json:"previous_findings"`
+	}
+	readGateEvidence(t, review.requests[1], &current)
+	if len(current.Previous) != 1 || !strings.Contains(current.Previous[0].Observation, "review attempt-1") {
+		t.Fatal("round two reviewer is missing the current evidence", current)
+	}
 	checkRoundMessages(t, coord.requests, check)
 	checkRoundHistory(t)
 	checkStoppedTask(t)

@@ -31,7 +31,7 @@ function Original({ path, head = false }: { path: string; head?: boolean }) {
       {row.truncated && <div className="dim">256KB에서 자름</div>}</div>)}</>
 }
 
-const headNames: Record<string, string> = {instructions: '계약', tool: '도구', head: '첫 입력'}
+const headNames: Record<string, string> = {instructions: '계약', tool: '도구', head: '첫 입력', task_brief: '최초 Task 명세'}
 function Compression({ segment: v, index, latest }: { segment: Segment; index: number; latest: boolean }) {
   const memo = v.memo
   const fields = [

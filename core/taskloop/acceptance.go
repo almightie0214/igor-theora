@@ -12,20 +12,7 @@ const acceptanceReviewContract = "조각이 바꾼 파일 전체가 완료 기�
 func (r *run) inspectAcceptance(p *piece, report *pieceReport, command string) (pieceReview, error) {
 	var rev pieceReview
 	end := report.End
-	// A submitted revision already has a durable snapshot from the implementer.
-	if report.latest() == nil {
-		var err error
-		end, err = r.store.Snapshot(r.ctx)
-		if err != nil {
-			return rev, err
-		}
-	}
-	diff, err := r.store.Diff(r.ctx, p.Start, end, 0)
-	if err != nil {
-		return rev, err
-	}
-	report.End, report.Changes = end, summarize(diff.Changes)
-	if len(diff.Changes) == 0 {
+	if report.Changes.Files == 0 {
 		report.Detail = "바뀐 파일이 없어 인수 테스트를 고정하지 않았습니다."
 		return rev, nil
 	}
@@ -45,7 +32,7 @@ func (r *run) inspectAcceptance(p *piece, report *pieceReport, command string) (
 		rev.Findings = []session.Finding{f}
 		return rev, nil
 	}
-	res, err := r.pieceReviewer(r.ctx, p, report, evidence, acceptanceReviewContract)
+	res, err := r.pieceReviewer(r.ctx, p, report, evidence)
 	if err != nil {
 		return rev, err
 	}
@@ -55,6 +42,10 @@ func (r *run) inspectAcceptance(p *piece, report *pieceReport, command string) (
 	rev.Findings = res.Report.Findings
 	if len(rev.Findings) > 0 {
 		return rev, nil
+	}
+	diff, err := r.store.Diff(r.ctx, p.Start, end, 0)
+	if err != nil {
+		return rev, err
 	}
 	var paths []string
 	for _, change := range diff.Changes {

@@ -18,8 +18,8 @@ type Tools struct {
 	MCP           map[string]config.MCPServer
 	MCPProgress   func(string) // May be called concurrently by starting servers.
 	Acceptance    bool
+	PieceReview   bool // Piece review and cause checks share a single reporting tool.
 	Review        bool
-	ReviewPinned  bool      // The final reviewer can report an error in a pinned acceptance test.
 	Findings      []Finding // Assigned to the implementer, or supplied as the reviewer's previous findings.
 	CauseFindings []Finding // Fixed findings the cause checker must verify.
 	Stall         time.Duration
@@ -56,19 +56,15 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 			reporting.optional = append(reporting.optional, "command")
 		}
 		builtins = append(slices.Clip(implementerTools), reporting)
-	case "reviewer":
+	case "reviewer", "gate-init":
 		foreground := shell
 		foreground.optional = []string{"dir", "env", "timeout_seconds"}
 		reporting := report
 		switch {
-		case tools.CauseFindings != nil:
-			reporting = tool{"report", "Report a cause check for each fixed finding.", []string{"checks"}, nil}
+		case tools.PieceReview:
+			reporting = tool{"report", "Report findings or cause checks as requested in the current review turn.", nil, []string{"findings", "checks"}}
 		case tools.Review:
 			reporting = tool{"report", "Report numbered findings. An empty array passes the review.", []string{"findings"}, nil}
-			if tools.ReviewPinned {
-				reporting.description = "Report numbered findings and any defect in the pinned acceptance tests."
-				reporting.optional = []string{"acceptance_wrong"}
-			}
 		}
 		builtins = []tool{foreground, readFile, recall, reporting}
 	case "reader":

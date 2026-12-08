@@ -23,6 +23,7 @@ type entry[T any] struct {
 	ID          int         `json:"id"`
 	Source      string      `json:"source"`
 	Seq         int         `json:"seq,omitzero"`
+	ReviewTurn  string      `json:"review_turn,omitempty"`
 	Instruction string      `json:"instruction,omitempty"`
 	Usage       string      `json:"usage,omitempty"`
 	Item        T           `json:"item,omitempty"`

@@ -63,12 +63,10 @@ func toolSpecs(tools []tool) []codex.ToolSpec {
 				properties[key] = map[string]any{"type": "integer", "minimum": 1}
 			case "status":
 				properties[key] = map[string]any{"type": "string", "enum": []string{"done", "blocked"}}
+			case "findings", "dispositions", "checks":
+				properties[key] = reportSchemas[key].Schema()
 			default:
-				if schema := reportSchemas[key]; schema != nil {
-					properties[key] = schema.Schema()
-				} else {
-					properties[key] = map[string]string{"type": "string"}
-				}
+				properties[key] = map[string]string{"type": "string"}
 			}
 		}
 		schema, _ := json.Marshal(map[string]any{"type": "object", "properties": properties,
@@ -79,13 +77,13 @@ func toolSpecs(tools []tool) []codex.ToolSpec {
 }
 
 type arguments struct {
-	reportFields Report
-	background   bool
-	id           uint64
-	section      uint64
-	text         map[string]string
-	env          map[string]string
-	timeout      time.Duration
+	reportRows Report
+	background bool
+	id         uint64
+	section    uint64
+	text       map[string]string
+	env        map[string]string
+	timeout    time.Duration
 }
 
 func (t tool) parse(input string) (arguments, error) {
@@ -112,7 +110,7 @@ func (t tool) parse(input string) (arguments, error) {
 
 func (a *arguments) set(key string, value json.RawMessage) error {
 	if reportSchemas[key] != nil {
-		return a.reportFields.decodeField(key, value)
+		return a.reportRows.decodeRows(key, value)
 	}
 	switch key {
 	case "background":

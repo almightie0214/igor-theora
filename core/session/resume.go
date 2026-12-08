@@ -52,8 +52,12 @@ func (s *conversation) open(mcpWarnings string) error {
 		for _, tool := range s.head.Tools {
 			s.log.add("tool", tool, nil)
 		}
-		for _, item := range s.head.Items {
-			s.log.add("head", item, nil)
+		for i, item := range s.head.Items {
+			source := "head"
+			if i == 0 && s.TaskBrief != "" {
+				source = "task_brief"
+			}
+			s.log.add(source, item, nil)
 		}
 		s.log.add("session", sessionHeader{s.head.RunID, s.Role, s.Tools.Acceptance, s.started}, nil)
 		err = s.log.err
@@ -68,6 +72,7 @@ type transcriptRow = exchangeRow[json.RawMessage]
 
 type replay struct {
 	*conversation
+	taskBrief string       // Latest registered specification recorded in this transcript.
 	remaining []codex.Item // Items in the response envelope still awaiting numbered rows.
 	calls     []codex.Item
 	nudge     bool
@@ -123,7 +128,19 @@ func (s *conversation) restore() error {
 		return err
 	}
 	r.finish()
+	r.restoreTaskBrief()
 	return s.log.err
+}
+
+func (r *replay) restoreTaskBrief() {
+	// A human may replace the specification between runs of the same Task.
+	if r.TaskBrief != "" && r.TaskBrief != r.taskBrief {
+		r.taskBrief = r.TaskBrief
+		r.log.add("task_brief", message(r.taskBrief), nil)
+	}
+	if r.taskBrief != "" {
+		r.head.Items = slices.Insert(r.head.Items, 0, message(r.taskBrief))
+	}
 }
 
 func (r *replay) read(row transcriptRow) error {
@@ -255,6 +272,9 @@ func (r *replay) readItem(row transcriptRow) error {
 		return err
 	}
 	switch row.Source {
+	case "task_brief":
+		r.taskBrief = item.Text
+		return nil
 	case "head":
 		r.head.Items = append(r.head.Items, item)
 		return nil
@@ -268,17 +288,13 @@ func (r *replay) readItem(row transcriptRow) error {
 		item, r.remaining = r.remaining[0], r.remaining[1:]
 		r.publishText(row.ID, item)
 	case "tool_output":
-		i := slices.IndexFunc(r.calls, func(c codex.Item) bool { return c.CallID == item.CallID })
-		if i < 0 {
-			return fmt.Errorf("output without call %q", item.CallID)
-		}
-		item.Name = r.calls[i].Name
-		item = withUsage(item, row.Usage)
-		r.calls = slices.Delete(r.calls, i, i+1)
-		if row.Image != nil {
-			r.images = append(r.images, *row.Image)
+		if err := r.readOutput(row, &item); err != nil {
+			return err
 		}
 	case "harness":
+		if row.ReviewTurn != "" {
+			r.restoreReviewTurn(row.ReviewTurn, row.ID, item.Text)
+		}
 		r.log.lastNotice = max(r.log.lastNotice, row.Seq)
 		r.nudge = false
 		if len(item.Images) > 0 && len(r.images) > 0 {
@@ -293,6 +309,54 @@ func (r *replay) readItem(row transcriptRow) error {
 	return nil
 }
 
+func (r *replay) restoreReviewTurn(turn string, id int, evidence string) {
+	r.lastReviewTurn, r.reviewStart, r.replayedReview = turn, id, nil
+	r.idle = 0
+	if turn == r.ReviewTurn {
+		// Rerunning gate checks during recovery can change durations and tails.
+		// Preserve exactly the evidence delivered to the pending reviewer.
+		r.ReviewPrompt = evidence
+	}
+}
+
+func (r *replay) readOutput(row transcriptRow, item *codex.Item) error {
+	i := slices.IndexFunc(r.calls, func(c codex.Item) bool { return c.CallID == item.CallID })
+	if i < 0 {
+		return fmt.Errorf("output without call %q", item.CallID)
+	}
+	call := r.calls[i]
+	item.Name = call.Name
+	if item.Output == "ok" {
+		if _, err := r.recoverReview(call); err != nil {
+			return err
+		}
+	}
+	*item = withUsage(*item, row.Usage)
+	r.calls = slices.Delete(r.calls, i, i+1)
+	if row.Image != nil {
+		r.images = append(r.images, *row.Image)
+	}
+	return nil
+}
+
+// Revalidate only the report belonging to the requested turn. Other report
+// calls in this transcript were made against different assigned findings.
+func (r *replay) recoverReview(call codex.Item) (bool, error) {
+	if r.replayedReview != nil || r.ReviewTurn == "" || r.lastReviewTurn != r.ReviewTurn || call.Name != "report" {
+		return false, nil
+	}
+	args, err := r.builtinArgs(call)
+	if err != nil {
+		return false, err
+	}
+	report, err := args.report(r.Tools)
+	if err != nil {
+		return false, err
+	}
+	r.replayedReview = report
+	return true, nil
+}
+
 func (r *replay) finish() {
 	for _, item := range r.remaining {
 		r.appendItem("model", item, nil)
@@ -301,6 +365,15 @@ func (r *replay) finish() {
 	for _, call := range r.calls {
 		out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID,
 			Output: "error: 하네스가 다시 시작되어 이 호출의 결과를 알 수 없다. 필요하면 다시 부른다."}
+		if r.response.Status == "completed" {
+			// A complete provider reply can precede its tool-output row on disk.
+			// A pure report has no external effects to repeat.
+			if ok, err := r.recoverReview(call); ok && err == nil {
+				out.Output = "ok"
+			} else if err != nil {
+				out.Output = "error: " + err.Error()
+			}
+		}
 		r.appendItem("tool_output", out, nil)
 		r.record(Event{Item: &out})
 	}

@@ -210,7 +210,7 @@ func checkOrchestratorBrief(t *testing.T, g taskloop.Task, req codex.Request) {
 		names = append(names, s.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"answer", "decide", "fix", "handoff", "propose_done", "recall", "review", "rollback", "spawn", "stop_acceptance", "wait"}) {
+	if !slices.Equal(names, []string{"answer", "decide", "fix", "handoff", "propose_done", "recall", "review", "rollback", "spawn", "wait"}) {
 		t.Fatal("orchestrator tools", names)
 	}
 	for _, text := range []string{g.Outcome, g.Criteria[0].Text, "review", g.OutOfScope[0], g.Constraints[0]} {

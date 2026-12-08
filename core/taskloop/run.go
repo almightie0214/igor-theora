@@ -99,7 +99,6 @@ type run struct {
 	saved          store.History
 	oldCleanup     error
 	notice         string
-	acceptanceStop string
 	coordinator    store.Checkpoint
 }
 
@@ -128,7 +127,7 @@ func Run(ctx context.Context, id string, opts Options) (result Result, err error
 		return result, fmt.Errorf("이미 착륙한 Task: %s", id)
 	}
 	task := Task{ID: id}
-	if err := json.Unmarshal(previous.Spec, &task); err != nil {
+	if err := task.restoreSpec(previous.Spec); err != nil {
 		return result, err
 	}
 	if err := validateBase(ctx, task); err != nil {
@@ -159,14 +158,7 @@ func Run(ctx context.Context, id string, opts Options) (result Result, err error
 		if result.Detail == "" && err != nil {
 			result.Detail = err.Error()
 		}
-		// Workers have joined. Consume an accepted stop in the same transaction
-		// that records its result, so a crash cannot lose or replay the stop.
-		var finalFacts any
-		if result.Reason == "acceptance_wrong" {
-			r.acceptanceStop = ""
-			finalFacts = r.factsLocked()
-		}
-		if stopErr := opts.Store.StopTask(task.ID, result.Reason, r.withBaselineNote(result.Detail), finalFacts); stopErr != nil {
+		if stopErr := opts.Store.StopTask(task.ID, result.Reason, r.withBaselineNote(result.Detail)); stopErr != nil {
 			result.Reason = "error"
 			err = errors.Join(err, stopErr)
 		}
@@ -175,9 +167,6 @@ func Run(ctx context.Context, id string, opts Options) (result Result, err error
 		}
 		if result.Dir != "" {
 			err = errors.Join(err, jsonFile(filepath.Join(result.Dir, "result.json"), result))
-		}
-		if result.Reason == "acceptance_wrong" {
-			fmt.Fprintln(opts.Progress, result.Detail)
 		}
 		fmt.Fprintf(opts.Progress, "%s (%s)\n", result.Reason, result.Dir)
 	}()
@@ -214,16 +203,9 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	if err = r.startRounds(); err != nil {
 		return result, err
 	}
-	if r.acceptanceStop != "" {
-		result.Reason = "acceptance_wrong"
-	} else {
-		r.startBaseline()
-		result.Reason, err = r.driveWorkspace(workspace)
-	}
-	switch result.Reason {
-	case "acceptance_wrong":
-		result.Detail = r.acceptanceStop
-	case "no_progress":
+	r.startBaseline()
+	result.Reason, err = r.driveWorkspace(workspace)
+	if result.Reason == "no_progress" {
 		result.Detail = noProgressDetail
 	}
 	result.Landing = r.landing

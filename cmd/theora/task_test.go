@@ -59,8 +59,16 @@ func newTaskCLI(t *testing.T) *taskCLI {
 	c.spec("original")
 	return c
 }
-func (c *taskCLI) spec(outcome string) {
-	writeFile(c.t, c.path, fmt.Sprintf(`{"repo":"repo","base":"main","outcome":%q,"criteria":[{"text":"verify","verify":"review"}]}`, outcome))
+func (c *taskCLI) spec(outcome string, design ...string) {
+	spec := map[string]any{"repo": "repo", "base": "main", "outcome": outcome, "criteria": []map[string]string{{"text": "verify", "verify": "review"}}}
+	if len(design) != 0 {
+		spec["design"] = design
+	}
+	data, err := json.Marshal(spec)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	writeFile(c.t, c.path, string(data))
 }
 func (c *taskCLI) command(args ...string) string {
 	c.t.Helper()
@@ -104,8 +112,10 @@ func TestTaskCommands(t *testing.T) {
 	writeFile(t, c.path, `{"repo":"repo","base":"missing","outcome":"test","criteria":[{"text":"x","verify":"auto"}]}`)
 	c.fails("missing", "task", "add", c.path)
 	for spec, want := range map[string]string{
-		`"criteria":[{"text":"x","verify":"manual"}]`:                       "verify (auto or review)",
-		`"criteria":[{"text":"x","verify":"auto"}],"deny_read":["secrets"]`: `deny_read path must be absolute: "secrets"`,
+		`"criteria":[{"text":"x","verify":"manual"}]`:                            "verify (auto or review)",
+		`"criteria":[{"text":"x","verify":"auto"}],"deny_read":["secrets"]`:      `deny_read path must be absolute: "secrets"`,
+		`"criteria":[{"text":"x","verify":"auto"}],"design":["docs/missing.md"]`: `설계서 "docs/missing.md"`,
+		`"criteria":[{"text":"x","verify":"auto"}],"design":["."]`:               `설계서 "."`,
 		`"criteria":[]`: "at least one criterion",
 	} {
 		writeFile(t, c.path, `{"repo":"repo","base":"main","outcome":"test",`+spec+`}`)
@@ -158,13 +168,22 @@ func (c *taskCLI) updatePinnedTask(id string) {
 	if err := db.FinishPiece(id, "checker", "done", "end", nil, &store.Pin{Command: "check", Decision: store.Decision{Kind: "decision", Actor: "harness"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.StopTask(id, "canceled", "", nil); err != nil {
+	if err := db.StopTask(id, "canceled", ""); err != nil {
 		t.Fatal(err)
 	}
-	c.spec("changed")
+	c.spec("changed", "docs/design.md")
+	c.fails(`설계서 "docs/design.md"`, "task", "add", c.path, id)
+	if history, err := db.History(id); err != nil || history.Command != "check" {
+		t.Fatal("failed registration changed the pin", history.Command, err)
+	}
+	writeFile(t, filepath.Join(filepath.Dir(c.path), "repo", "docs", "design.md"), "first clause\nsecond clause")
 	c.command("task", "add", c.path, id)
 	if history, err := db.History(id); err != nil || history.Command != "" {
 		t.Fatal(history.Command, err)
+	}
+	c.spec("changed")
+	if out := c.command("task", "add", c.path, id); !strings.Contains(out, "명세를 바꿈") {
+		t.Fatal("removing the only design file was ignored", out)
 	}
 }
 

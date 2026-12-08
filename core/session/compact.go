@@ -14,6 +14,9 @@ const memoPercent = 75
 
 type conversation struct {
 	Session
+	lastReviewTurn       string
+	reviewStart          int // Transcript id of the evidence for the current review.
+	replayedReview       *Report
 	mcpServers           []*mcpServer
 	cancel               context.CancelCauseFunc
 	builtins             []tool
@@ -82,6 +85,21 @@ func (s *conversation) prepare(ctx context.Context) error {
 	}
 	s.replaced, s.prepared = false, false
 	return s.log.err
+}
+
+// On explicit overflow, fold completed turns or earlier tool exchanges while
+// retaining the current task. A review never needs a new conversation ID.
+func (s *conversation) compactReview(ctx context.Context) error {
+	start, _ := slices.BinarySearch(s.ids, s.reviewStart)
+	if start > 0 {
+		// Everything before this turn can be folded as a complete exchange.
+		s.recent = start
+	}
+	if s.recent == 0 {
+		return fmt.Errorf("리뷰 자료가 모델의 맥락 창을 넘습니다: %w", codex.ErrContextOverflow)
+	}
+	s.input = max(s.input, s.limit()+1)
+	return s.replace(ctx)
 }
 
 func (s *conversation) replace(ctx context.Context) error {
@@ -191,6 +209,11 @@ func (s *conversation) installMemory(item codex.Item, seg *segment) error {
 
 // Replay needs the original texts and images only for the final checkpoint.
 func (s *conversation) loadActiveInstructions() error {
+	if s.ReviewTurn != "" && s.ReviewTurn == s.lastReviewTurn && s.reviewStart <= s.compacted.Last {
+		// Keep this turn's evidence available even when its early tool calls
+		// have been compacted. Completed turns remain in history and recall.
+		s.memory = append(s.memory, message(s.ReviewPrompt))
+	}
 	for _, d := range s.compacted.Instructions {
 		if d.Status != "유효" {
 			continue

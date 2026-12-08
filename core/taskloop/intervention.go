@@ -20,7 +20,7 @@ const noProgressDetail = "분할 뒤에도 무진전이 이어져 Task를 멈춤
 func (h *roundVerdict) compare(history []roundVerdict, repeats int) {
 	slices.Sort(h.NewFailures)
 	h.NewFailures = slices.Compact(h.NewFailures)
-	if h.Pass || h.Review.AcceptanceWrong != nil || len(history) == 0 {
+	if h.Pass || len(history) == 0 {
 		return
 	}
 	last := len(history) - 1
@@ -61,9 +61,6 @@ func (r *run) attemptsLocked(history []roundVerdict) []attempt {
 }
 
 func (r *run) interveneLocked(h roundVerdict) (toolResult, *gate.Decision) {
-	if issue := h.Review.AcceptanceWrong; issue != nil {
-		return r.stopAcceptance(*issue), nil
-	}
 	summary := struct {
 		roundVerdict
 		Attempts    []attempt `json:"attempts,omitempty"`

@@ -30,17 +30,23 @@ type piece struct {
 	prior       pieceReport
 	reply       chan string
 }
+type acceptanceSubmission struct {
+	Command string `json:"command"`
+	Summary string `json:"summary"`
+}
+
 type pieceReport struct {
-	Pinned   *gate.Acceptance `json:"pinned,omitempty"`
-	Reviews  []pieceReview    `json:"reviews,omitempty"`
-	Status   string           `json:"status"`
-	Start    string           `json:"start_snapshot"`
-	End      string           `json:"end_snapshot"`
-	Changes  changeSummary    `json:"changes"`
-	Commands []commandFact    `json:"commands"`
-	Tokens   int              `json:"tokens"`
-	Summary  string           `json:"summary,omitempty"`
-	Detail   string           `json:"detail,omitempty"`
+	Submitted *acceptanceSubmission `json:"submitted,omitempty"`
+	Pinned    *gate.Acceptance      `json:"pinned,omitempty"`
+	Reviews   []pieceReview         `json:"reviews,omitempty"`
+	Status    string                `json:"status"`
+	Start     string                `json:"start_snapshot"`
+	End       string                `json:"end_snapshot"`
+	Changes   changeSummary         `json:"changes"`
+	Commands  []commandFact         `json:"commands"`
+	Tokens    int                   `json:"tokens"`
+	Summary   string                `json:"summary,omitempty"`
+	Detail    string                `json:"detail,omitempty"`
 }
 type commandFact struct {
 	Command string `json:"command"`
@@ -75,7 +81,7 @@ func (r *run) spawn(ctx context.Context, desc string, acceptance bool) toolResul
 	case acceptance && !r.task.needsAcceptance():
 		return reject("no auto criterion; spawn a regular piece (일반 조각으로 띄우세요)")
 	case acceptance && r.acceptance != nil:
-		return reject("acceptance is already pinned. 일반 구현 조각을 띄우세요. 고정 테스트가 틀렸으면 stop_acceptance에 테스트와 이유를 보고하세요.")
+		return reject("acceptance is already pinned. 고정한 테스트에 맞춰 구현할 일반 조각을 띄우세요.")
 	case r.mustPinAloneLocked(acceptance):
 		return reject(unpinnedPiece)
 	}
@@ -131,8 +137,8 @@ func (r *run) workPiece(p *piece, report *pieceReport, findings []session.Findin
 		contract += "\n\n" + acceptanceContract
 	}
 	ask := harnessTool("ask", "Ask the orchestrator and wait for an answer.", []string{"question"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.ask(ctx, p, a.values["question"]) })
-	brief := r.task.brief() + "\n\n# Piece " + p.ID + "\n" + p.Description + r.mcpWarnings
-	s := session.Session{Role: "implementer", Provider: r.opts.roles.Implementer, Contract: contract, AgentsMD: r.agents, ClaudeMD: r.claude, Brief: brief,
+	brief := "# Piece " + p.ID + "\n" + p.Description + r.mcpWarnings
+	s := session.Session{Role: "implementer", Provider: r.opts.roles.Implementer, Contract: contract, TaskBrief: r.task.brief(), AgentsMD: r.agents, ClaudeMD: r.claude, Brief: brief,
 		Tools: session.Tools{Executor: w, Findings: findings, MCPProgress: r.mcpProgress, Acceptance: p.Acceptance, Harness: []session.HarnessTool{ask}}}
 	checkpoint, err := r.pieceSession(p.ID, report, notice, &s)
 	if err != nil {
@@ -164,6 +170,9 @@ func (r *run) workPiece(p *piece, report *pieceReport, findings []session.Findin
 
 func (r *run) finishPiece(ctx context.Context, p *piece, report *pieceReport) error {
 	status := report.Status
+	if status != "canceled" {
+		report.Submitted = nil
+	}
 	// Acceptance must pin exactly the tree inspected by the reviewer.
 	if !p.Acceptance || status != "done" {
 		var err error

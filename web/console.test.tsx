@@ -357,12 +357,13 @@ it('a one-time approval card shows the reason and the whole environment', async 
   expect(Array.from(document.querySelectorAll('.permit button'), b => b.textContent)).toEqual(['이번만 허용', '거부…'])
 })
 
-it('a registration card shows the project contract folded', async () => {
+it('a registration card lists the design files and shows the project contract folded', async () => {
   server.conversations = [asking({action: 'theora', target: 'task_add', tool: 'task_add', summary: '',
-    spec: {outcome: '원문 보존', criteria: [], out_of_scope: [], constraints: [], base: 'main'},
+    spec: {design: ['docs/설계.md', 'docs/흐름.md'], outcome: '원문 보존', criteria: [], out_of_scope: [], constraints: [], base: 'main'},
     contract_name: 'AGENTS.md', contract_text: 'go test ./...'})]
   await open('/c/C-1')
   await until(() => expect(text('.permit')).toContain('원문 보존'))
+  expect(text('.permit')).toContain('docs/설계.md\ndocs/흐름.md')
   const row = Array.from(document.querySelectorAll('.permit tr')).find(r => r.querySelector('th')?.textContent === '프로젝트 계약')
   expect(row?.querySelector('details:not([open]) > summary')?.textContent).toBe('AGENTS.md')
   expect(row?.querySelector('details > pre')?.textContent).toBe('go test ./...')

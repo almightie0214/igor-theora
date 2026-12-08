@@ -75,8 +75,8 @@ func TestAcceptanceRoundsAndStore(t *testing.T) {
 	expectOutput(t, requests[4], "propose_done", "go:example.org/outcome/TestOutcome", "--- FAIL: TestOutcome")
 	expectOutput(t, requests[5], "wait", "implementation-command", "feature ready")
 	expectOutput(t, requests[6], "propose_done", "acceptance:check.cmd", "acceptance:fixture.txt", "acceptance:legacy.test", "acceptance:old-input", `"number":1`, `"number":2`)
-	expectOutput(t, requests[7], "fix", "error:", "stop_acceptance")
-	expectOutput(t, requests[7], "review", "error:", "stop_acceptance")
+	expectOutput(t, requests[7], "fix", "error:", "일반 조각")
+	expectOutput(t, requests[7], "review", "error:", "일반 조각")
 	if strings.Contains(output(requests[5], "wait"), `"pinned"`) {
 		t.Fatal("ordinary piece reported an acceptance pin")
 	}
@@ -140,7 +140,11 @@ func TestAcceptanceReviewClosesBeforePin(t *testing.T) {
 	t.Parallel()
 	g, o, impl := fixture(t, testdir.New(t))
 	g.Criteria[0].Verify = "auto"
+	const path, design = "outcome.md", "Exercise the public entry point.\nInclude both fixture cases."
+	g.Design = []string{path}
+	put(t, filepath.Join(g.Repo, path), design)
 	addTask(t, &g, o)
+	put(t, filepath.Join(g.Repo, path), "Unregistered instructions from the working tree.")
 	db := taskDB(t)
 	wait := call("wait")
 	coord := &script{turns: []codex.Response{
@@ -166,6 +170,7 @@ func TestAcceptanceReviewClosesBeforePin(t *testing.T) {
 		reply(causeReport(3, false, "missing a second case")), reply(causeReport(3, true, "both cases present")),
 		reply(reviewPass()), reply(reviewPass()),
 	}}
+	pieceReports := jury.turns[:3]
 	o.Reviewer = model(func(ctx context.Context, req codex.Request) (codex.Response, error) {
 		if !strings.Contains(messages(req), "# Task and gate evidence") {
 			var pinned int
@@ -183,17 +188,53 @@ func TestAcceptanceReviewClosesBeforePin(t *testing.T) {
 	expectOutput(t, coord.requests[1], "wait", "still working")
 	expectOutput(t, coord.requests[2], "propose_done", "error:")
 	expectOutput(t, coord.requests[2], "wait", checkCommand(), "fixture", "check.cmd")
-	if jury.requests[0].RunID == jury.requests[3].RunID {
-		t.Fatal("full acceptance review reused its session")
-	}
+	checkRegisteredDesign(t, path, design, coord.requests, impl.requests, jury.requests)
+	checkPieceReviewTurns(t, jury.requests, pieceReports, impl.requests[0].RunID)
 	for _, word := range []string{"go:example.org/outcome/TestOutcome", "both cases covered", "both cases present", "+complete", "--- FAIL: TestOutcome", checkCommand()} {
-		if !strings.Contains(messages(jury.requests[3]), word) {
+		if !strings.Contains(jury.requests[3].Items[len(jury.requests[3].Items)-1].Text, word) {
 			t.Fatalf("new full review missing %s", word)
 		}
+	}
+	var final struct {
+		PieceReports map[string]json.RawMessage `json:"piece_reports"`
+	}
+	readGateEvidence(t, jury.requests[4], &final)
+	if _, present := final.PieceReports["p1"]; present {
+		t.Fatal("pre-pin findings were assigned to the final reviewer")
 	}
 	var pins int
 	if err := db.QueryRow("select count(*) from decisions where choice like '인수 테스트 고정 %'").Scan(&pins); err != nil || pins != 1 {
 		t.Fatal("pin decisions", pins, err)
+	}
+}
+
+func checkPieceReviewTurns(t *testing.T, reviews []codex.Request, reports []codex.Response, implementerID string) {
+	t.Helper()
+	first := reviews[0]
+	for i, response := range reports {
+		next := reviews[i+1]
+		checkPreviousReport(t, reviews[i], next, response.Items[0])
+		if next.Instructions != first.Instructions || toolSpec(next, "report") != toolSpec(first, "report") {
+			t.Fatal("piece reviewer changed its contract or report schema between turns")
+		}
+	}
+	if first.RunID == implementerID || first.RunID == reviews[len(reviews)-1].RunID {
+		t.Fatal("piece review shared its session with the implementer or the final reviewer")
+	}
+}
+
+func checkRegisteredDesign(t *testing.T, path, design string, roles ...[]codex.Request) {
+	t.Helper()
+	head := roles[0][0].Items[0].Text
+	if !strings.Contains(head, path) || !strings.Contains(head, design) {
+		t.Fatal("task brief is missing the registered design")
+	}
+	for _, requests := range roles {
+		for _, req := range requests {
+			if len(req.Items) == 0 || req.Items[0].Text != head || strings.Contains(messages(req), "Unregistered instructions from the working tree.") {
+				t.Fatalf("%s did not receive the same fixed design", req.Model)
+			}
+		}
 	}
 }
 
@@ -205,90 +246,6 @@ func checkPreflightFeedback(t *testing.T, requests []codex.Request) {
 	if got := messages(requests[2]); !strings.Contains(got, "cmd:"+checkCommand()) || !strings.Contains(got, "undefined: oldName") || !strings.Contains(got, "명령 단위") {
 		t.Fatal("missing command failure and compiler output", got)
 	}
-}
-
-func TestWrongAcceptanceStopsTask(t *testing.T) {
-	t.Parallel()
-	for _, source := range []string{"orchestrator", "final reviewer"} {
-		t.Run(source, func(t *testing.T) {
-			t.Parallel()
-			g, o, impl := fixture(t, testdir.New(t))
-			g.Criteria[0].Verify = "auto"
-			addTask(t, &g, o)
-			const test, reason = "TestOutcome", "expects the wrong color"
-			wait := call("wait")
-			coord := &script{turns: []codex.Response{reply(accept("write check"), wait)}}
-			jury := &script{turns: []codex.Response{reply(reviewPass())}}
-			code := shellLine("@if exist feature exit /b 0\r\n@echo FAIL  src/color.test.ts ^> "+test+"\r\n@exit /b 1\r\n",
-				"test -f feature && exit 0\necho 'FAIL  src/color.test.ts > "+test+"'\nexit 1\n")
-			impl.turns = []codex.Response{reply(write("check.cmd", code), call("report", "status", "done", "summary", "ready", "command", checkCommand()))}
-			if source == "orchestrator" {
-				coord.turns = append(coord.turns, reply(spawn("implement"), wait), reply(call("stop_acceptance", "test", test, "reason", reason)))
-				impl.turns = append(impl.turns, reply(call("ask", "question", "is this assertion correct?")))
-			} else {
-				coord.turns = append(coord.turns, pieceCycle())
-				impl.turns = append(impl.turns, reply(write("feature", "ready"), report("done", "implemented")))
-				jury.turns = append(jury.turns, reply(tool("report", map[string]any{"findings": []any{}, "acceptance_wrong": map[string]string{"test": test, "reason": reason}})))
-			}
-			o.Orchestrator, o.Reviewer = coord, jury
-			res := recoverAcceptanceStop(t, g.ID, o)
-			if got := messages(jury.requests[0]); !strings.Contains(got, "src/color.test.ts") || !strings.Contains(got, "cmd:"+checkCommand()) {
-				t.Fatal("reviewer did not receive unrecognized failure output", got)
-			}
-			result := get(t, res.Dir, "result.json")
-			db := taskDB(t)
-			var stops int
-			if err := db.QueryRow("select count(*) from decisions where kind='stop' and instr(reason,?)>0 and instr(reason,?)>0", test, reason).Scan(&stops); err != nil || stops != 1 || !strings.Contains(result, test) || !strings.Contains(result, reason) {
-				t.Fatal(stops, err, result)
-			}
-			if source == "final reviewer" {
-				resumeWithPin(t, g.ID, o, res.Dir)
-			}
-			if source == "orchestrator" {
-				var status string
-				if err := db.QueryRow("select status from pieces where id='p2'").Scan(&status); err != nil || status != "canceled" {
-					t.Fatal(status, err)
-				}
-			}
-		})
-	}
-}
-
-// Explicitly run the same stopped Task again, without changing its specification.
-func resumeWithPin(t *testing.T, id string, o options, dir string) {
-	t.Helper()
-	coord := &script{turns: []codex.Response{reply(accept("replace checker")), reply(propose())}}
-	reviewer := &script{turns: []codex.Response{reply(reviewPass())}}
-	o.Orchestrator, o.Reviewer = coord, reviewer
-	res, err := run(t.Context(), id, o)
-	if err != nil || res.Reason != "passed" || res.Dir != dir || len(coord.requests) != 2 || len(reviewer.requests) != 1 {
-		t.Fatal(res, err, len(coord.requests), len(reviewer.requests))
-	}
-	expectOutput(t, coord.requests[1], "spawn", "already pinned")
-}
-
-// Fail just the final stop transaction. The tool result or verdict has been
-// recorded, and restarting must deliver it even with every model unavailable.
-func recoverAcceptanceStop(t *testing.T, id string, o options) taskloop.Result {
-	t.Helper()
-	db := taskDB(t)
-	if _, err := db.Exec("create trigger interrupt_stop before update of status on tasks when new.status='stopped' begin select raise(abort,'interrupted stop'); end"); err != nil {
-		t.Fatal(err)
-	}
-	first, err := run(t.Context(), id, o)
-	if err == nil || !strings.Contains(err.Error(), "interrupted stop") {
-		t.Fatal(first, err)
-	}
-	if _, err := db.Exec("drop trigger interrupt_stop"); err != nil {
-		t.Fatal(err)
-	}
-	unavailable := new(script)
-	o.Orchestrator, o.Implementer, o.Reviewer = unavailable, unavailable, unavailable
-	res, err := run(t.Context(), id, o)
-	if err != nil || res.Reason != "acceptance_wrong" || res.Dir != first.Dir || res.Commit != "" || len(unavailable.requests) != 0 {
-		t.Fatal(res, err, len(unavailable.requests))
-	}
-	return res
 }
 
 func checkTaskRows(t *testing.T, res taskloop.Result, command string) {

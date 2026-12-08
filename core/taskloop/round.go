@@ -47,12 +47,8 @@ func (r *run) factsLocked() any {
 	if r.repeats == 0 {
 		latest.Stage = ""
 	}
-	facts := map[string]any{"verdicts": r.verdicts, "pieces": r.pieces, "decisions": r.decisions,
+	return map[string]any{"verdicts": r.verdicts, "pieces": r.pieces, "decisions": r.decisions,
 		"intervention_stage": latest.Stage, "repeat_count": r.repeats}
-	if r.acceptanceStop != "" {
-		facts["stop_acceptance"] = r.acceptanceStop
-	}
-	return facts
 }
 func (r *run) handoffTextLocked() string {
 	return jsonText(map[string]any{"round": r.round, "facts": r.factsLocked(), "interpretation": r.interpretation})
@@ -99,7 +95,7 @@ func (r *run) notifyDecision(d gate.Decision) {
 }
 
 func (r *run) coordinate() (string, error) {
-	brief := r.task.brief()
+	var brief string
 	origin, err := r.opts.Store.Origin(r.task.ID)
 	if err != nil {
 		return "", err
@@ -112,7 +108,7 @@ func (r *run) coordinate() (string, error) {
 		}
 		brief += b.String()
 	}
-	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract, Tools: session.Tools{Harness: r.tools()}}
+	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract, TaskBrief: r.task.brief(), Tools: session.Tools{Harness: r.tools()}}
 	checkpoint := r.coordinator
 	inbox := make(chan session.Message, 2)
 	if r.notice != "" {
@@ -134,7 +130,7 @@ func (r *run) coordinate() (string, error) {
 			return "", err
 		}
 		switch res.Reason {
-		case "passed", "landing_failed", "acceptance_wrong":
+		case "passed", "landing_failed":
 			return string(res.Reason), nil
 		case "round_no_progress":
 			return "no_progress", nil
@@ -181,8 +177,8 @@ func (r *run) judge(ctx context.Context, reason string) toolResult {
 	evidence := r.gateEvidenceLocked()
 	r.mu.Unlock()
 	in := gate.Input{
-		Outcome: r.task.Outcome, Criteria: r.task.Criteria, OutOfScope: r.task.OutOfScope, Constraints: r.task.Constraints,
-		Base: r.base, Candidate: candidate, Definition: r.definition, Baseline: r.baseline.Checks,
+		TaskBrief: r.task.brief(),
+		Base:      r.base, Candidate: candidate, Definition: r.definition, Baseline: r.baseline.Checks,
 		Decisions: decisions, Acceptance: acceptance, PreviousFindings: previous, PieceReports: jsonText(evidence),
 	}
 	data, err := r.opts.Store.LatestCheckTimes(filepath.Base(r.project))
@@ -208,11 +204,11 @@ func (r *run) judge(ctx context.Context, reason string) toolResult {
 }
 
 // Retain every batch assigned from the preceding gate and the latest local
-// findings per piece. Older attempts remain in the piece history.
+// findings per implementation piece. Pre-pin reviews stay with the acceptance piece.
 func (r *run) gateEvidenceLocked() map[string][]pieceReview {
 	evidence := map[string][]pieceReview{}
 	for _, p := range r.pieces {
-		if p.Report == nil {
+		if p.Acceptance || p.Report == nil {
 			continue
 		}
 		var local bool

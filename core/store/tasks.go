@@ -38,7 +38,7 @@ func (s *Store) StartTask(id, dir, ref, workspace string) error {
 	return s.updateEvent(id, 0, "", "task_status", "running", "UPDATE tasks SET run_dir=?,snapshot_ref=?,workspace=?,status='running' WHERE id=? AND status='waiting'", dir, ref, workspace, id)
 }
 
-func (s *Store) StopTask(id, reason, detail string, finalFacts any) error {
+func (s *Store) StopTask(id, reason, detail string) error {
 	var roundErr error
 	err := s.write(func(tx *sql.Tx) error {
 		_, roundErr = tx.Exec("UPDATE rounds SET ended_at=? WHERE task_id=? AND ended_at IS NULL", stamp(), id)
@@ -55,11 +55,6 @@ func (s *Store) StopTask(id, reason, detail string, finalFacts any) error {
 				return err
 			}
 			if err := d.insert(tx, id); err != nil {
-				return err
-			}
-		}
-		if finalFacts != nil {
-			if err := changedOne(tx.Exec("UPDATE handoffs SET facts=? WHERE task_id=? AND round=(SELECT max(round) FROM handoffs WHERE task_id=?)", jsonText{finalFacts}, id, id)); err != nil {
 				return err
 			}
 		}

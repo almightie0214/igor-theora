@@ -23,17 +23,15 @@ type Worker interface {
 }
 
 type Input struct {
-	Base, Candidate         string
-	Definition              Definition
-	Outcome                 string
-	Criteria                []Criterion
-	OutOfScope, Constraints []string
-	Acceptance              *Acceptance
-	Decisions               []Decision
-	PreviousTimes           *CheckTimes
-	PreviousFindings        []session.Finding
-	PieceReports            string
-	Baseline                []CheckResult
+	Base, Candidate  string
+	Definition       Definition
+	TaskBrief        string
+	Acceptance       *Acceptance
+	Decisions        []Decision
+	PreviousTimes    *CheckTimes
+	PreviousFindings []session.Finding
+	PieceReports     string
+	Baseline         []CheckResult
 }
 
 type Criterion struct {
@@ -66,9 +64,8 @@ type Deps struct {
 }
 
 type ReviewResult struct {
-	Findings        []session.Finding        `json:"findings"`
-	Reason          string                   `json:"reason,omitempty"`
-	AcceptanceWrong *session.AcceptanceIssue `json:"acceptance_wrong,omitempty"`
+	Findings []session.Finding `json:"findings"`
+	Reason   string            `json:"reason,omitempty"`
 }
 type Verdict struct {
 	Comparison
@@ -199,7 +196,7 @@ func (d Deps) verifyCandidate(ctx context.Context, dir string, in Input, v *Verd
 	}
 	v.Review = review
 	v.Reason = review.Reason
-	if len(review.Findings) > 0 && review.AcceptanceWrong == nil {
+	if len(review.Findings) > 0 {
 		v.Reason = fmt.Sprintf("최종 리뷰 지적 %d건", len(review.Findings))
 	}
 	return nil

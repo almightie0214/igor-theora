@@ -276,11 +276,18 @@ func (tc baselineCase) checkReview(t *testing.T, requests []codex.Request) {
 
 func readGateEvidence(t *testing.T, req codex.Request, dst any) {
 	t.Helper()
-	_, data, ok := strings.Cut(messages(req), "# Task and gate evidence\n")
-	data, _, _ = strings.Cut(data, "\n\n# Base to candidate diff")
-	if err := json.Unmarshal([]byte(data), dst); err != nil || !ok {
-		t.Fatalf("review evidence: %v", err)
+	for _, item := range slices.Backward(req.Items) {
+		_, data, ok := strings.Cut(item.Text, "# Task and gate evidence\n")
+		if !ok {
+			continue
+		}
+		data, _, _ = strings.Cut(data, "\n\n# Base to candidate diff")
+		if err := json.Unmarshal([]byte(data), dst); err != nil {
+			t.Fatalf("review evidence: %v", err)
+		}
+		return
 	}
+	t.Fatal("gate evidence missing")
 }
 
 func (tc baselineCase) implementer(signal string) model {
@@ -454,6 +461,10 @@ func TestGeneratedGateDefinition(t *testing.T) {
 				t.Fatalf("%+v %v (%d requests)", res, err, len(p.requests))
 			}
 			checkReviewerTools(t, p.requests[0])
+			generated, final := p.requests[len(tc.bad)], p.requests[len(p.requests)-1]
+			if generated.RunID == final.RunID || strings.Contains(toolSpec(final, "report"), "summary") {
+				t.Fatal("final review reused the gate definition session or its report tool")
+			}
 			checkGeneratedCommit(t, g.Repo, parent, res)
 			if tc.name == "failed prepare then fixed" && !strings.Contains(messages(p.requests[1]), "fatal:") {
 				t.Fatal("prepare output missing from rewrite handoff")

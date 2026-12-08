@@ -93,7 +93,9 @@ func (l *live) permit(ctx context.Context, call codex.Item) (string, error) {
 		if err != nil {
 			return "error: " + err.Error(), nil
 		}
-		if err := taskloop.ValidateTask(ctx, &a.Task); err != nil {
+		if err := a.Prepare(ctx, func(path string) ([]byte, error) {
+			return l.readDesign(ctx, path)
+		}); err != nil {
 			return "error: " + err.Error(), nil
 		}
 		if err := l.reviewDesign(ctx, &a, &p); err != nil {
@@ -114,6 +116,18 @@ func (l *live) permit(ctx context.Context, call codex.Item) (string, error) {
 		return out, err
 	}
 	return l.authorize(ctx, p)
+}
+
+func (l *live) readDesign(ctx context.Context, path string) ([]byte, error) {
+	p := Pending{ID: rand.Text(), Action: "read", Tool: "read", Target: path, Summary: path}
+	out, err := l.authorize(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if out != "" {
+		return nil, errors.New(strings.TrimPrefix(out, "error: "))
+	}
+	return l.exec.ReadFile(path, 0)
 }
 
 func (l *live) authorize(ctx context.Context, p Pending) (string, error) {

@@ -14,7 +14,7 @@ import (
 
 func (r *run) pendingPass() bool {
 	n := len(r.verdicts)
-	return r.saved.Judged && n > 0 && r.verdicts[n-1].Pass && r.verdicts[n-1].Round == r.round
+	return r.previous != nil && r.previous.SpecNotice == "" && r.saved.Judged && n > 0 && r.verdicts[n-1].Pass && r.verdicts[n-1].Round == r.round
 }
 func (r *run) drive() (string, error) {
 	if r.pendingPass() {
@@ -33,7 +33,7 @@ func (r *run) drive() (string, error) {
 			return "", res.err
 		}
 		switch res.end {
-		case "passed", "landing_failed", "acceptance_wrong":
+		case "passed", "landing_failed":
 			return string(res.end), nil
 		case "round_no_progress":
 			return "no_progress", nil

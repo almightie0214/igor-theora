@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -126,10 +127,15 @@ func specChanges(old, newSpec json.RawMessage) (string, error) {
 	if err := json.Unmarshal(newSpec, &after); err != nil {
 		return "", err
 	}
+	for field := range before {
+		if _, ok := after[field]; !ok {
+			after[field] = nil
+		}
+	}
 	var changes []string
 	for _, field := range slices.Sorted(maps.Keys(after)) {
 		if !bytes.Equal(before[field], after[field]) {
-			changes = append(changes, fmt.Sprintf("%s: %s → %s", field, before[field], after[field]))
+			changes = append(changes, fmt.Sprintf("%s: %s → %s", field, cmp.Or(string(before[field]), "없음"), cmp.Or(string(after[field]), "없음")))
 		}
 	}
 	return strings.Join(changes, "\n"), nil

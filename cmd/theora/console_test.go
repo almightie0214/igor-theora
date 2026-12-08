@@ -382,7 +382,7 @@ func TestConsoleTaskFacts(t *testing.T) {
 	must(db.Event(id, 1, "", "orchestrator", "function_call", "wait c1", cp.Path))
 	must(db.Event(id, 1, "", "orchestrator", "model_response", "provider/model failed, 0 items 실패 원문", cp.Path))
 	must(db.StartPiece(id, 1, "p", "설명", false, "start"))
-	must(db.StopTask(id, "error", "첫 줄\n둘째 줄", nil))
+	must(db.StopTask(id, "error", "첫 줄\n둘째 줄"))
 	c.check("GET", "/api/tasks/absent", "", "", nil, 404)
 	c.check("GET", fmt.Sprintf("/api/tasks/absent/sessions/%d/transcript", cp.ID), "", "", nil, 404)
 	for _, path := range []string{"/api/projects", "/api/tasks/" + id + "/diff", "/api/accounts", "/api/inbox?unread=1"} {

@@ -12,7 +12,7 @@ export interface Conversation {
 export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }
 export interface Pending {
   id: string; action: string; target: string; tool: string; rule: Rule | null; summary: string
-  spec?: {outcome: string; criteria: {text: string; verify: string}[]; out_of_scope: string[]; constraints: string[]; base: string}
+  spec?: {outcome: string; criteria: {text: string; verify: string}[]; out_of_scope: string[]; constraints: string[]; base: string; design?: string[]}
   human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string
   contract_name?: string; contract_text?: string
 }
