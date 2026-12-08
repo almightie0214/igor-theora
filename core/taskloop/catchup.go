@@ -80,6 +80,8 @@ func (r *run) catchUp(ctx context.Context, h baseHeads) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The export checkout now holds the new base and its ignore rules.
+	r.store.SetExportBase(dir, r.localFiles)
 	base, err := r.snapshotCommit(ctx, parent, r.base)
 	if err != nil {
 		return nil, err

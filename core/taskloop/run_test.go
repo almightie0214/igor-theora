@@ -403,3 +403,9 @@ func shellLine(windows, linux string) string {
 	}
 	return linux
 }
+
+// install creates an ignored dependency folder the way a package manager does.
+func install(content string) codex.Item {
+	return tool("shell", map[string]string{"command": shellLine(`mkdir node_modules\pkg && echo `+content+`>node_modules\pkg\index.js`,
+		"mkdir -p node_modules/pkg && echo "+content+" > node_modules/pkg/index.js")})
+}

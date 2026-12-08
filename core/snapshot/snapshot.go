@@ -3,6 +3,7 @@ package snapshot
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,7 +24,7 @@ import (
 type inventory struct {
 	files     map[string]entry
 	dirs      []string // parents before children
-	protected []string // roots pruned by the walk
+	protected []string // excluded or base-ignored roots pruned by the walk
 	remove    []string // non-directory entries to unlink during restore
 }
 
@@ -45,44 +47,81 @@ func content(path, mode string) (io.ReadCloser, int64, error) {
 
 func (r *Repo) scan(ctx context.Context, restoring map[string]entry) (inventory, error) {
 	inv := inventory{files: make(map[string]entry)}
+	files, types, err := r.walk(ctx, &inv)
+	if err != nil {
+		return inv, err
+	}
+	skip, err := r.ignored(ctx, files, false)
+	if err != nil {
+		return inv, err
+	}
 	buf := make([]byte, 64<<10)
-	err := filepath.WalkDir(r.work, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if path == r.work {
-			if !d.IsDir() {
-				return fmt.Errorf("work directory was replaced: %s", path)
-			}
-			return nil
-		}
+	for _, name := range inv.keep(files, skip) {
 		if err := ctx.Err(); err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(r.work, path)
-		if err != nil {
-			return err
-		}
-		name := filepath.ToSlash(rel)
-		if r.Excluded(name) {
-			inv.protected = append(inv.protected, name)
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() {
-			inv.dirs = append(inv.dirs, name)
-			return nil
+			return inv, err
 		}
 		if _, keep := restoring[name]; restoring != nil && !keep {
 			// Unlink extra entries without opening them, including FIFOs and sockets.
 			inv.remove = append(inv.remove, name)
-			return nil
+			continue
 		}
-		return inv.scanFile(path, name, d, restoring != nil, buf)
+		if err := inv.scanFile(filepath.Join(r.work, filepath.FromSlash(name)), name, types[name], restoring != nil, buf); err != nil {
+			return inv, err
+		}
+	}
+	return inv, nil
+}
+
+// walk reads the work directory one depth at a time, so the new directories of
+// a depth are ignore-checked in one Git call and an ignored one is never read.
+// It records directories and protected roots and returns the other entries.
+func (r *Repo) walk(ctx context.Context, inv *inventory) ([]string, map[string]fs.DirEntry, error) {
+	if info, err := os.Lstat(r.work); err != nil || !info.IsDir() {
+		return nil, nil, cmp.Or(err, fmt.Errorf("work directory was replaced: %s", r.work))
+	}
+	var files []string
+	types := make(map[string]fs.DirEntry)
+	for level := []string{"."}; len(level) > 0; {
+		var dirs []string
+		for _, dir := range level {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, err
+			}
+			entries, err := os.ReadDir(filepath.Join(r.work, filepath.FromSlash(dir)))
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, d := range entries {
+				name := path.Join(dir, d.Name())
+				switch {
+				case r.Excluded(name):
+					inv.protected = append(inv.protected, name)
+				case d.IsDir():
+					dirs = append(dirs, name)
+				default:
+					files = append(files, name)
+					types[name] = d
+				}
+			}
+		}
+		skip, err := r.ignored(ctx, dirs, true)
+		if err != nil {
+			return nil, nil, err
+		}
+		level = inv.keep(dirs, skip)
+		inv.dirs = append(inv.dirs, level...)
+	}
+	return files, types, nil
+}
+
+// keep protects the skipped names, leaving them in place, and returns the rest.
+func (inv *inventory) keep(names []string, skip map[string]bool) []string {
+	return slices.DeleteFunc(names, func(name string) bool {
+		if skip[name] {
+			inv.protected = append(inv.protected, name)
+		}
+		return skip[name]
 	})
-	return inv, err
 }
 
 func (inv *inventory) scanFile(path, name string, d fs.DirEntry, restoring bool, buf []byte) error {
@@ -123,6 +162,8 @@ func (inv *inventory) scanFile(path, name string, d fs.DirEntry, restoring bool,
 
 // Snapshot records regular files, executable bits and symlink targets. Empty
 // directories have no Git representation. Identical consecutive trees share an ID.
+// Once the export base is set, paths its ignore rules skip are not recorded,
+// except copied local files and files tracked in the base.
 func (r *Repo) Snapshot(ctx context.Context) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

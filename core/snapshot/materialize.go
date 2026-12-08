@@ -14,16 +14,109 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // SetExportBase pins the harness-owned checkout used for ignore rules and the
 // paths copied from the user's checkout. Neither comes from the candidate.
+// Call it again whenever that checkout moves to another base commit.
 func (r *Repo) SetExportBase(dir string, local []string) {
 	r.ignoreDir = dir
 	r.local = make(map[string]bool, len(local))
+	r.ignores = &baseIgnores{known: make(map[string]bool)}
 	for _, name := range local {
-		r.local[pathKey(name)] = true
+		key := pathKey(name)
+		r.local[key] = true
+		// Snapshots record copied local files although the rules ignore them.
+		r.ignores.known[key] = false
+		for dir := path.Dir(key); dir != "."; dir = path.Dir(dir) {
+			r.ignores.known[dir+"/"] = false
+		}
 	}
+}
+
+// baseIgnores remembers which work-folder paths the pinned base ignores, so a
+// snapshot asks Git only about paths it has not seen before.
+type baseIgnores struct {
+	mu    sync.Mutex
+	known map[string]bool // pathKey, with a trailing slash for directories
+}
+
+// ignored returns the names that snapshots skip under the pinned base rules.
+// The check reads the base checkout's index: a file tracked in the base, and a
+// directory holding one, is never skipped. Without a base nothing is skipped.
+func (r *Repo) ignored(ctx context.Context, names []string, dirs bool) (map[string]bool, error) {
+	c := r.ignores
+	if c == nil || len(names) == 0 {
+		return nil, nil
+	}
+	suffix := ""
+	if dirs {
+		suffix = "/"
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var unknown []string
+	for _, name := range names {
+		if _, ok := c.known[pathKey(name)+suffix]; !ok {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) > 0 {
+		matched, err := r.checkIgnore(ctx, unknown, suffix, true)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range unknown {
+			c.known[pathKey(name)+suffix] = matched[name]
+		}
+	}
+	skip := make(map[string]bool)
+	for _, name := range names {
+		if c.known[pathKey(name)+suffix] {
+			skip[name] = true
+		}
+	}
+	return skip, nil
+}
+
+// checkIgnore asks Git which names the base ignore rules match in one call.
+// A directory is named with a trailing slash because the base checkout may
+// not have it. With index, tracked base files and their directories never match.
+func (r *Repo) checkIgnore(ctx context.Context, names []string, suffix string, index bool) (map[string]bool, error) {
+	var input bytes.Buffer
+	query := make(map[string]string, len(names))
+	for _, name := range names {
+		q := "./" + name + suffix
+		query[q] = name
+		input.WriteString(q)
+		input.WriteByte(0)
+	}
+	args := []string{"--work-tree=" + r.ignoreDir, "check-ignore", "--stdin", "-z"}
+	if index {
+		args = append([]string{"--git-dir=" + filepath.Join(r.ignoreDir, ".git")}, args...)
+	} else {
+		args = append(args, "--no-index")
+	}
+	cmd := r.command(ctx, args...)
+	cmd.Dir, cmd.Stdin = r.ignoreDir, &input
+	out, err := cmd.Output()
+	if e, ok := errors.AsType[*exec.ExitError](err); ok {
+		if e.ExitCode() == 1 {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("checking base ignore rules: %w: %s", err, e.Stderr)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("checking base ignore rules: %w", err)
+	}
+	matched := make(map[string]bool)
+	for q := range strings.SplitSeq(string(out), "\x00") {
+		if name, ok := query[q]; ok {
+			matched[name] = true
+		}
+	}
+	return matched, nil
 }
 
 func (r *Repo) exportFiles(ctx context.Context, id string) (map[string]entry, error) {
@@ -38,33 +131,22 @@ func (r *Repo) listExport(ctx context.Context, id string) (map[string]entry, err
 	if r.ignoreDir == "" {
 		return nil, errors.New("export base is not set")
 	}
-	var input bytes.Buffer
+	var names []string
 	for name := range files {
 		if r.Excluded(name) || r.localPath(name) {
 			delete(files, name)
 			continue
 		}
-		input.WriteString("./" + name)
-		input.WriteByte(0)
+		names = append(names, name)
 	}
-	if input.Len() == 0 {
+	if len(names) == 0 {
 		return files, nil
 	}
-	cmd := r.command(ctx, "--work-tree="+r.ignoreDir, "check-ignore", "--no-index", "--stdin", "-z")
-	cmd.Dir, cmd.Stdin = r.ignoreDir, &input
-	ignored, err := cmd.Output()
-	if e, ok := errors.AsType[*exec.ExitError](err); ok {
-		if e.ExitCode() == 1 {
-			return files, nil
-		}
-		return nil, fmt.Errorf("checking base ignore rules: %w: %s", err, e.Stderr)
-	}
+	matched, err := r.checkIgnore(ctx, names, "", false)
 	if err != nil {
-		return nil, fmt.Errorf("checking base ignore rules: %w", err)
+		return nil, err
 	}
-	for name := range strings.SplitSeq(string(ignored), "\x00") {
-		delete(files, strings.TrimPrefix(name, "./"))
-	}
+	maps.DeleteFunc(files, func(name string, _ entry) bool { return matched[name] })
 	return files, nil
 }
 

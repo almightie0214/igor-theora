@@ -192,20 +192,23 @@ func (r *run) prepareTree(ctx context.Context, root *os.Root, pinned checkout) e
 		if _, err := r.checkoutPaths(root); err != nil {
 			return err
 		}
+	} else if err := r.prepareLocalFiles(ctx, root); err != nil {
+		return err
+	}
+	// Pin the base first: no snapshot or restore records or removes what its
+	// ignore rules skip, such as a dependency folder left by an earlier run.
+	r.store.SetExportBase(r.exportDir(), r.localFiles)
+	if pinned.Base != "" {
 		if err := r.store.Restore(ctx, r.base); err != nil {
 			return err
 		}
 	} else {
-		if err := r.prepareLocalFiles(ctx, root); err != nil {
-			return err
-		}
 		base, err := r.store.Snapshot(ctx)
 		if err != nil {
 			return err
 		}
 		r.base = base
 	}
-	r.store.SetExportBase(r.exportDir(), r.localFiles)
 	for name, dest := range map[string]*string{"AGENTS.md": &r.agents, "CLAUDE.md": &r.claude} {
 		data, err := root.ReadFile(name)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {

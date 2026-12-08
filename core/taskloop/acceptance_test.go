@@ -146,14 +146,17 @@ func checkEventFiles(t *testing.T, dir string) {
 func TestRollbackSnapshot(t *testing.T) {
 	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
+	put(t, filepath.Join(g.Repo, ".gitignore"), "*.tmp\nnode_modules/\n")
+	git(t, g.Repo, "commit", "-am", "ignore dependencies")
 	db := taskDB(t)
 	// The first piece turns a file into a folder and another into a hard link
 	// to a file under .git; rolling back must restore both without writing through.
+	// The dependencies it installs are ignored, so the rollback leaves them.
 	reshape := shellLine(`(mkdir .git 2>nul) & echo private>.git\private && del base && mklink /H base .git\private && del CLAUDE.md && mkdir CLAUDE.md && echo inner>CLAUDE.md\inner`,
 		"mkdir -p .git && echo private > .git/private && rm base && ln .git/private base && rm CLAUDE.md && mkdir CLAUDE.md && echo inner > CLAUDE.md/inner")
 	p.turns = []codex.Response{
-		reply(write("base", "unwanted change"), tool("shell", map[string]string{"command": reshape}), report("done", "try once")),
-		reply(tool("shell", map[string]string{"command": shellLine(`type .git\private`, "cat .git/private")}), tool("read", map[string]string{"path": "CLAUDE.md"})),
+		reply(write("base", "unwanted change"), tool("shell", map[string]string{"command": reshape}), install("installed"), report("done", "try once")),
+		reply(tool("shell", map[string]string{"command": shellLine(`type .git\private & type node_modules\pkg\index.js`, "cat .git/private node_modules/pkg/index.js")}), tool("read", map[string]string{"path": "CLAUDE.md"})),
 		reply(write("final", "published"), report("done", "ready")), reply(report("done", "accepted")),
 	}
 	var turns int
@@ -184,6 +187,6 @@ func TestRollbackSnapshot(t *testing.T) {
 	if err := db.QueryRow("select json_extract(report,'$.commands[0].exit_code')=0 from pieces where id='p1'").Scan(&reshaped); err != nil || !reshaped {
 		t.Fatal("first piece did not reshape the files", err)
 	}
-	expectOutput(t, p.requests[2], "shell", "exit_code=0", "private")
+	expectOutput(t, p.requests[2], "shell", "exit_code=0", "private", "installed")
 	expectOutput(t, p.requests[2], "read", "source C")
 }

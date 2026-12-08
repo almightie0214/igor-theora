@@ -17,8 +17,8 @@ import (
 )
 
 // Restore materializes id without moving the latest snapshot ref. Protected
-// entries stay in place. A protected directory-to-file conflict is reported
-// before any changes. After an I/O error it is safe to retry the same restore.
+// entries, including paths the base ignore rules skip, stay in place. A
+// protected directory-to-file conflict is reported before any changes. After an I/O error it is safe to retry the same restore.
 func (r *Repo) Restore(ctx context.Context, id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -28,6 +28,12 @@ func (r *Repo) Restore(ctx context.Context, id string) error {
 		return err
 	}
 	maps.DeleteFunc(target, func(name string, _ entry) bool { return r.Excluded(name) })
+	// A snapshot taken before the base was pinned may hold ignored files.
+	skip, err := r.ignored(ctx, slices.Collect(maps.Keys(target)), false)
+	if err != nil {
+		return err
+	}
+	maps.DeleteFunc(target, func(name string, _ entry) bool { return skip[name] })
 	return r.restoreTree(ctx, target)
 }
 
