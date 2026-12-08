@@ -62,7 +62,7 @@ func TestChatTaskRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	c, repo, m, _ := chatServer(t)
+	c, repo, model, _ := chatServer(t)
 	writeFile(t, filepath.Join(c.home, "task-listener"), listener.Addr().String())
 	for _, args := range [][]string{{"rm", "-q", "CLAUDE.md"}, {"-c", "user.name=Fixture", "-c", "user.email=test@localhost", "commit", "-q", "-m", "no contract"}} {
 		cmd := exec.CommandContext(t.Context(), "git", args...)
@@ -74,6 +74,7 @@ func TestChatTaskRegistration(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "CLAUDE.md"), "도우미 전용 지침")
 	const first = "첫 말  그대로\n둘째 줄"
 	id := c.chatCreate(repo, "default", first)
+	m := model.in(c, id)
 	req := m.next("chat")
 	reject := func(call, spec, want string) {
 		t.Helper()
@@ -103,7 +104,7 @@ func TestChatTaskRegistration(t *testing.T) {
 
 // chatJudge: a failed or silent judge refuses the registration without its raw text, and a
 // judge that finds gaps returns them as questions for the person. Each check is a new session.
-func (c *consoleTest) chatJudge(m *chatModel, req *chatCall, first string) *chatCall {
+func (c *consoleTest) chatJudge(m chatSession, req *chatCall, first string) *chatCall {
 	t := c.t
 	t.Helper()
 	req.reply(chatFn("failed", "task_add", chatSpec))
@@ -153,7 +154,7 @@ func (c *consoleTest) chatJudge(m *chatModel, req *chatCall, first string) *chat
 
 // chatRegistration: the card shows the spec and the contract; a denial returns its reason and
 // an approval registers and starts the Task from the words the assistant had received.
-func (c *consoleTest) chatRegistration(id string, m *chatModel, req *chatCall, first string) *chatCall {
+func (c *consoleTest) chatRegistration(id string, m chatSession, req *chatCall, first string) *chatCall {
 	t := c.t
 	t.Helper()
 	path := "/api/conversations/" + id
@@ -172,7 +173,7 @@ func (c *consoleTest) chatRegistration(id string, m *chatModel, req *chatCall, f
 
 // checkRegistrationApproved: the card shows the contract and the words; an approval registers
 // and starts the Task from the words the assistant had received.
-func (c *consoleTest) checkRegistrationApproved(id string, m *chatModel, req *chatCall, first string) *chatCall {
+func (c *consoleTest) checkRegistrationApproved(id string, m chatSession, req *chatCall, first string) *chatCall {
 	t := c.t
 	t.Helper()
 	path := "/api/conversations/" + id
@@ -199,7 +200,7 @@ func (c *consoleTest) checkRegistrationApproved(id string, m *chatModel, req *ch
 // chatTaskNews: a tell the assistant sends shows until delivered and cannot be withdrawn after;
 // the Task's landing and stop reach the conversation and the next model call. A word held for
 // the turn's end keeps the words after it for the next Task.
-func (c *consoleTest) chatTaskNews(id string, m *chatModel, req *chatCall) {
+func (c *consoleTest) chatTaskNews(id string, m chatSession, req *chatCall) {
 	t := c.t
 	t.Helper()
 	req = req.check(t, m, "chat", chatFn("tell", "tell", `{"id":"T-1","text":"전할 말"}`), "T-1 메시지")
@@ -244,7 +245,7 @@ func (c *consoleTest) chatTaskNews(id string, m *chatModel, req *chatCall) {
 }
 
 // chatOrigin registers a Task and checks the words the judge and the card show for it.
-func (c *consoleTest) chatOrigin(id string, m *chatModel, req *chatCall, call string, words ...string) *chatCall {
+func (c *consoleTest) chatOrigin(id string, m chatSession, req *chatCall, call string, words ...string) *chatCall {
 	t := c.t
 	t.Helper()
 	req.reply(chatFn(call, "task_add", strings.Replace(chatSpec, `,"human_words":[]`, "", 1)))

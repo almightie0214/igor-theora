@@ -22,7 +22,7 @@ import (
 // every result, refusal and argument error comes back to the model in its next request.
 func TestChatTools(t *testing.T) {
 	t.Parallel()
-	c, repo, m, _ := chatServer(t)
+	c, repo, model, _ := chatServer(t)
 	picture := chatPNG(t, 1)
 	large := strings.Repeat("abcdef", 2000)
 	for name, body := range map[string]string{
@@ -45,6 +45,7 @@ func TestChatTools(t *testing.T) {
 	if err := json.Unmarshal([]byte(c.check("POST", "/api/conversations", string(body), "", nil, 200)), &created); err != nil {
 		t.Fatal(err)
 	}
+	m := model.in(c, created.ID)
 	first := m.next("chat")
 	want, _ := base64.StdEncoding.DecodeString(gif)
 	if last := first.Items[len(first.Items)-1]; last.Text != "첫 말  그대로\n둘째 줄" || len(last.Images) != 1 || !bytes.Equal(last.Images[0].Data, want) {
@@ -134,7 +135,7 @@ var chatSaved = regexp.MustCompile(`\[\.\.\. truncated: (\d+) bytes; full output
 // checkHostShell runs host commands: long output goes to a file in the conversation's
 // worker folder, a program in the project does not shadow commands, and a background
 // command is read and stopped in later calls.
-func (c *consoleTest) checkHostShell(id string, m *chatModel, req *chatCall, large string) {
+func (c *consoleTest) checkHostShell(id string, m chatSession, req *chatCall, large string) {
 	t := c.t
 	t.Helper()
 	read, background := "cat large.txt", "echo listening; sleep 60"

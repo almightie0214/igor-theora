@@ -19,7 +19,7 @@ import (
 // and a console start clears what a killed console's session left.
 func TestSRTChat(t *testing.T) {
 	testdir.SRT(t)
-	setup, repo, m, shutdown := chatServer(t)
+	setup, repo, provider, shutdown := chatServer(t)
 	if runtime.GOOS == "windows" {
 		// A real profile is private to its user; the test profile lies in an open folder.
 		// The sandbox refuses to start while it can read the profile's Theora folder.
@@ -51,18 +51,10 @@ func TestSRTChat(t *testing.T) {
 	}
 	boxed := func(c *consoleTest, id, call string) *chatCall {
 		t.Helper()
-		stage := "waiting for the first chat request"
-		defer func() {
-			if t.Failed() {
-				view := c.check("GET", "/api/conversations/"+id+"?limit=8", "", "", nil, 200)
-				t.Logf("%s: %s; console conversation: %s", call, stage, view)
-			}
-		}()
+		m := provider.in(c, id)
 		req := m.next("chat")
-		stage = "waiting for the shell result"
 		req.reply(chatFn(call, "shell", string(line)))
 		req = m.next("chat")
-		stage = "checking the shell result"
 		if out := req.output(t, call); !strings.HasPrefix(out, "샌드박스에서 실행: ") || strings.Contains(out, strings.TrimSpace(string(secret))) || strings.Contains(out, "api_key") || strings.Contains(out, "ssh-private-marker") {
 			t.Fatal(out)
 		}
@@ -101,7 +93,7 @@ func TestSRTChat(t *testing.T) {
 	}
 
 	// A killed console leaves its session's folders and grants to the next console start.
-	exe, model := chatConsoleCommand(t, setup, m)
+	exe, model := chatConsoleCommand(t, setup, provider)
 	c, _, kill := chatConsole(t, setup, exe, model)
 	c.check("PUT", "/api/conversations/"+id+"/mode", `{"mode":"auto"}`, "", nil, 200)
 	c.chatSend(id, "다시", false)

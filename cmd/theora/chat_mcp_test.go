@@ -90,9 +90,10 @@ func TestChatMCP(t *testing.T) {
 	http.DefaultTransport = remote.Client().Transport
 	defer func() { http.DefaultTransport = old }()
 
-	c, repo, m, _ := chatServer(t)
+	c, repo, model, _ := chatServer(t)
 	c.configureMCPServers(remote.URL)
 	id := c.chatCreate(repo, "auto", "MCP 쓰기")
+	m := model.in(c, id)
 	req := m.next("chat")
 	c.checkMCPToolList(id, req)
 	req = c.checkMCPCallResults(m, req, picture)
@@ -234,7 +235,7 @@ func (c *consoleTest) checkMCPToolList(id string, req *chatCall) {
 
 // checkMCPCallResults: the calls' results reach the assistant; an external server's result
 // goes through the reader, so its own text never reaches the assistant.
-func (c *consoleTest) checkMCPCallResults(m *chatModel, req *chatCall, picture []byte) *chatCall {
+func (c *consoleTest) checkMCPCallResults(m chatSession, req *chatCall, picture []byte) *chatCall {
 	t := c.t
 	t.Helper()
 	req.reply(chatFn("image", "mcp__int__image", "{}"), chatFn("missing", "mcp__ext__read", `{"question":"서버 질문"}`),
@@ -267,7 +268,7 @@ const chatStallMinutes = 0.01
 
 // chatMCPStalls: a call that makes no progress is cut, with the stdio server's stderr tail;
 // a call that reports progress runs past the limit. The HTTP server is cut the same way.
-func (c *consoleTest) chatMCPStalls(m *chatModel, req *chatCall, released chan struct{}) *chatCall {
+func (c *consoleTest) chatMCPStalls(m chatSession, req *chatCall, released chan struct{}) *chatCall {
 	t := c.t
 	t.Helper()
 	// Four steps of 300ms take twice the limit, each step well inside it.
@@ -292,7 +293,7 @@ func (c *consoleTest) chatMCPStalls(m *chatModel, req *chatCall, released chan s
 }
 
 // chatMCPExit ends the stdio server between calls; a later request says so with its stderr tail.
-func (c *consoleTest) chatMCPExit(id string, m *chatModel, req *chatCall) {
+func (c *consoleTest) chatMCPExit(id string, m chatSession, req *chatCall) {
 	t := c.t
 	t.Helper()
 	pid, err := strconv.Atoi(req.output(t, "pid"))

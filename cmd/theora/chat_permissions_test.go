@@ -12,11 +12,12 @@ import (
 // saved while the card was open, and model-supplied environment variables ask in every mode.
 func TestChatPermissions(t *testing.T) {
 	t.Parallel()
-	c, repo, m, _ := chatServer(t)
+	c, repo, model, _ := chatServer(t)
 	note := filepath.Join(repo, "note.txt")
 	writeFile(t, note, "원래 내용")
 	id := c.chatCreate(repo, "default", "파일 편집")
 	path := "/api/conversations/" + id
+	m := model.in(c, id)
 	req := m.next("chat")
 	req.reply(chatFn("w", "write", `{"path":"note.txt","content":"changed"}`))
 	p := c.chatWait(id, "permission").Pending
@@ -39,7 +40,7 @@ func TestChatPermissions(t *testing.T) {
 
 // checkEnvAsksInEveryMode: a shell call with model-supplied environment variables asks
 // even in auto mode, and the answer cannot save a rule for it.
-func (c *consoleTest) checkEnvAsksInEveryMode(id string, m *chatModel, req *chatCall) {
+func (c *consoleTest) checkEnvAsksInEveryMode(id string, m chatSession, req *chatCall) {
 	t := c.t
 	t.Helper()
 	path := "/api/conversations/" + id
@@ -69,11 +70,11 @@ func (c *consoleTest) checkEnvAsksInEveryMode(id string, m *chatModel, req *chat
 
 // chatList: a newer conversation that answered stays below the one waiting for permission,
 // and once seen, later activity without a new answer does not mark it unread again.
-func (c *consoleTest) chatList(repo string, m *chatModel, waiting string) {
+func (c *consoleTest) chatList(repo string, m chatSession, waiting string) {
 	t := c.t
 	t.Helper()
 	other := c.chatCreate(repo, "default", "다른 대화")
-	m.next("chat").reply(chatText("답"))
+	m.in(c, other).next("chat").reply(chatText("답"))
 	c.chatWait(other, "idle")
 	var list []struct {
 		ID, Status   string

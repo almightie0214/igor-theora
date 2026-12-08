@@ -1,7 +1,6 @@
 package main_test
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -66,18 +65,86 @@ func newChatModel(t *testing.T) *chatModel {
 	return m
 }
 
-// next waits for the console's next call to model.
-func (m *chatModel) next(model string) *chatCall {
+type chatSession struct {
+	*chatModel
+	console *consoleTest
+	id      string
+}
+
+func (m *chatModel) in(c *consoleTest, id string) chatSession { return chatSession{m, c, id} }
+
+func (m chatSession) next(model string) *chatCall {
 	m.t.Helper()
+	return awaitChatSignal(m.console, m.id, model+" model call", m.calls[model])
+}
+
+// A working session can spend an entire shell call without emitting another event.
+// Subscribe before reading the view so a state change cannot be missed.
+func awaitChatSignal[T any](c *consoleTest, id, want string, signal <-chan T) T {
+	c.t.Helper()
 	select {
-	case call := <-m.calls[model]:
-		return call
-	case <-time.After(20 * time.Second):
-		m.t.Fatalf("no %s model call", model)
-	case <-m.t.Context().Done():
-		m.t.Fatal(m.t.Context().Err())
+	case result := <-signal:
+		return result
+	default:
 	}
-	return nil
+	changed, closeStream := c.changesFor(id)
+	defer closeStream()
+	var waking <-chan time.Time
+	var idleAt string
+	for {
+		expired := false
+		select {
+		case result := <-signal:
+			return result
+		case err := <-changed:
+			if err != nil {
+				c.t.Fatalf("waiting for %s in %s: %v", want, id, err)
+			}
+		case <-waking:
+			expired = true
+		case <-c.t.Context().Done():
+			c.t.Fatal(c.t.Context().Err())
+		}
+		var v conversation.View
+		c.getJSON("/api/conversations/"+id+"?limit=8", &v)
+		if !chatStopped(v) {
+			if v.Status != "idle" {
+				waking = nil
+				continue
+			}
+			if waking == nil || v.ActiveAt != idleAt {
+				idleAt, waking = v.ActiveAt, time.After(20*time.Second)
+				continue
+			}
+			if !expired {
+				continue
+			}
+		}
+		select {
+		case result := <-signal:
+			return result
+		default:
+			detail, _ := json.Marshal(v)
+			c.t.Fatalf("waiting for %s in %s: %s", want, v.Status, detail)
+		}
+	}
+}
+
+func chatStopped(v conversation.View) bool {
+	if v.Status != "idle" {
+		return v.Status == "permission" && v.Pending != nil || v.Status == "error" && len(v.Sent) == 0
+	}
+	// Delivery of a new word can be visible before the status of its turn.
+	if len(v.Sent) > 0 {
+		return false
+	}
+	if len(v.Items) > 0 {
+		last := v.Items[len(v.Items)-1]
+		if last.Kind == "human" && last.RecordedAt == v.ActiveAt {
+			return false
+		}
+	}
+	return true
 }
 
 // quiet checks that no call to model is waiting now.
@@ -163,24 +230,20 @@ func (c *consoleTest) chatSend(id, text string, later bool) {
 // chatWait reads the conversation until it shows status, waking on each console event.
 func (c *consoleTest) chatWait(id, status string) conversation.View {
 	c.t.Helper()
-	resp := c.request("GET", "/api/events", "", "", nil)
-	defer resp.Body.Close()
-	events := bufio.NewReader(resp.Body)
+	changes, closeStream := c.changesFor(id)
+	defer closeStream()
 	for {
+		if err := <-changes; err != nil {
+			c.t.Fatalf("waiting for %s in %s: %v", status, id, err)
+		}
 		var v conversation.View
 		c.getJSON("/api/conversations/"+id+"?limit=200", &v)
-		if v.Status == status {
+		if v.Status == status && (status != "permission" || v.Pending != nil) {
 			return v
 		}
-		if v.Status == "error" {
-			c.t.Fatalf("conversation error while waiting for %s: %s", status, v.Error)
-		}
-		// Each frame ends with an empty line; the stream ends at the request's time limit.
-		for line := "-"; line != "\n"; {
-			var err error
-			if line, err = events.ReadString('\n'); err != nil {
-				c.t.Fatalf("waiting for %s, conversation %s: %v", status, v.Status, err)
-			}
+		if chatStopped(v) {
+			detail, _ := json.Marshal(v)
+			c.t.Fatalf("waiting for %s in %s: %s", status, v.Status, detail)
 		}
 	}
 }

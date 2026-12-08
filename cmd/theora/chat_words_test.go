@@ -57,10 +57,11 @@ func (c *consoleTest) chatDelivery(id string, seq int, delivery string, status i
 // as chosen; the choice can change or the word be withdrawn until it goes.
 func TestChatWordsWhileWorking(t *testing.T) {
 	t.Parallel()
-	c, repo, m, _ := chatServer(t)
+	c, repo, model, _ := chatServer(t)
 	writeFile(t, filepath.Join(repo, "note.txt"), "검색\n")
 	const original = "초기 검색 지시 원문을 그대로 전달"
 	id := c.chatCreate(repo, "auto", original)
+	m := model.in(c, id)
 	req := m.next("chat")
 	// The call for 시작 is in flight: every word below arrives while the assistant works.
 	for _, w := range []struct {
@@ -92,7 +93,7 @@ func TestChatWordsWhileWorking(t *testing.T) {
 
 // The completed word leaves the model request. A later word arriving at the
 // compaction boundary and the other active directions reach the assistant.
-func (c *consoleTest) checkCompactedChatWords(id string, m *chatModel, req *chatCall, original string) {
+func (c *consoleTest) checkCompactedChatWords(id string, m chatSession, req *chatCall, original string) {
 	t := c.t
 	t.Helper()
 	req.answer <- chatAnswer{res: codex.Response{Items: []codex.Item{chatText("둘째 답")}, Usage: codex.Usage{Input: 81000, Output: 2}}}
@@ -123,7 +124,7 @@ func (c *consoleTest) checkCompactedChatWords(id string, m *chatModel, req *chat
 
 // chatWithdrawRace withdraws a word while the next model call takes it: either the
 // withdrawal wins and the word never goes, or it is refused because the word went.
-func (c *consoleTest) chatWithdrawRace(id string, m *chatModel, req *chatCall) *chatCall {
+func (c *consoleTest) chatWithdrawRace(id string, m chatSession, req *chatCall) *chatCall {
 	t := c.t
 	t.Helper()
 	cookie := &http.Cookie{Name: "theora_console", Value: readConsoleToken(t, c.home)}
@@ -198,23 +199,25 @@ func (c *consoleTest) chatWordsWhilePreparing(repo string) {
 // command running for the next turn.
 func TestChatStop(t *testing.T) {
 	t.Parallel()
-	c, repo, m, _ := chatServer(t)
+	c, repo, model, _ := chatServer(t)
 	started := make(chan string, 2)
 	hold := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started <- r.URL.Path
 		<-r.Context().Done()
 	}))
 	defer hold.Close()
+	defer hold.CloseClientConnections()
 	id := c.chatCreate(repo, "auto", "길게 일하기")
+	m := model.in(c, id)
 	req := m.next("chat")
 	c.chatSend(id, "멈춘 뒤에는 붙잡음", true)
 	c.check("POST", "/api/conversations/"+id+"/interrupt", "", "", nil, 200)
+	chatPlaced(t, c.chatWait(id, "idle"), []int{1}, 2)
 	select {
 	case <-req.r.Context().Done():
 	case <-time.After(10 * time.Second):
 		t.Fatal("the model call in flight was not canceled")
 	}
-	chatPlaced(t, c.chatWait(id, "idle"), []int{1}, 2)
 	// Still held: a delivered word could no longer change its timing.
 	c.chatDelivery(id, 2, "now", 200)
 	req = m.next("chat")
@@ -231,11 +234,9 @@ func TestChatStop(t *testing.T) {
 	// curl asks by a default rule; the person allows each once.
 	for _, line := range []string{background, "curl -s " + hold.URL + "/fg"} {
 		c.chatAnswer(id, "shell", line, "allow_once")
-		select {
-		case <-started:
-		case <-time.After(10 * time.Second):
-			t.Fatal("command did not start:", line)
-		}
+	}
+	for range 2 {
+		awaitChatSignal(c, id, "curl request", started)
 	}
 	c.check("POST", "/api/conversations/"+id+"/interrupt", "", "", nil, 200)
 	c.chatWait(id, "idle")
@@ -271,11 +272,12 @@ func TestChatStop(t *testing.T) {
 // The model and the todo list a person changes mid-turn apply from the next model call.
 func TestChatChangesWhileWorking(t *testing.T) {
 	t.Parallel()
-	c, repo, m, _ := chatServer(t)
+	c, repo, model, _ := chatServer(t)
 	writeFile(t, filepath.Join(c.profile, ".theora", "secrets", "coral-auth.json"), `{"provider":"coral","api_key":"fixture"}`)
 	writeFile(t, filepath.Join(repo, "note.txt"), "검색\n")
 	id := c.chatCreate(repo, "auto", "첫 턴")
 	path := "/api/conversations/" + id
+	m := model.in(c, id)
 	req := m.next("chat")
 	c.check("PUT", path+"/model", `{"provider":"codex","model":"next","effort":"high"}`, "", nil, 200)
 	c.check("PUT", path+"/todos", `{"items":[{"body":"확인할 일","status":"doing","source_seq":1}]}`, "", nil, 200)

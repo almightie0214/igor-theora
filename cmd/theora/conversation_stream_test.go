@@ -204,7 +204,9 @@ func verifyDetached(t *testing.T, listener *net.TCPListener, shutdown func(), lo
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(6 * time.Second))
+	if err := conn.SetReadDeadline(time.Now().Add(6 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	line, err := bufio.NewReader(conn).ReadString('\n')
 	if err != nil {
 		t.Fatal(err)
@@ -213,6 +215,9 @@ func verifyDetached(t *testing.T, listener *net.TCPListener, shutdown func(), lo
 		t.Fatal(line)
 	}
 	shutdown()
+	if err := conn.SetDeadline(time.Now().Add(6 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = io.WriteString(conn, "x"); err != nil {
 		t.Fatal(err)
 	}

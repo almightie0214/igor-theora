@@ -82,9 +82,9 @@ func chatConsoleCommand(t *testing.T, c *consoleTest, m *chatModel) (exe, model 
 // but never written back for the assistant, and the old background command reported gone.
 func TestChatConsoleRestart(t *testing.T) {
 	t.Parallel()
-	setup, repo, m, shutdown := chatServer(t)
+	setup, repo, modelServer, shutdown := chatServer(t)
 	shutdown()
-	exe, model := chatConsoleCommand(t, setup, m)
+	exe, model := chatConsoleCommand(t, setup, modelServer)
 	held, gone := make(chan string, 2), make(chan string, 2)
 	hold := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		held <- r.URL.Path
@@ -92,14 +92,7 @@ func TestChatConsoleRestart(t *testing.T) {
 		gone <- r.URL.Path
 	}))
 	defer hold.Close()
-	wait := func(ch chan string, what string) {
-		t.Helper()
-		select {
-		case <-ch:
-		case <-time.After(20 * time.Second):
-			t.Fatal(what)
-		}
-	}
+	defer hold.CloseClientConnections()
 
 	// Unlike a Task session, a resumed conversation takes the MCP tools mcp.json names now.
 	secrets, err := config.SecretsDir(setup.profile)
@@ -114,6 +107,7 @@ func TestChatConsoleRestart(t *testing.T) {
 	mcpJSON("proc", "pid")
 	c, stop, _ := chatConsole(t, setup, exe, model)
 	id := c.chatCreate(repo, "auto", "길게 일하기")
+	m := modelServer.in(c, id)
 	req := m.next("chat")
 	if got := chatMCPNames(req); !slices.Equal(got, []string{"mcp__proc__pid"}) {
 		t.Fatal(got)
@@ -127,13 +121,20 @@ func TestChatConsoleRestart(t *testing.T) {
 	req.reply(chatText("확인합니다"), chatFn("bg", "shell", string(bg)), chatFn("fg", "shell", string(fg)))
 	for _, line := range []string{background, "curl -s " + hold.URL + "/fg"} {
 		c.chatAnswer(id, "shell", line, "allow_once")
-		wait(held, "command did not start: "+line)
+	}
+	for range 2 {
+		awaitChatSignal(c, id, "curl request", held)
 	}
 	c.chatSend(id, "중간 말", false)
 	stop()
 	mcpJSON("other", "hidden")
-	wait(gone, "a command outlived the console")
-	wait(gone, "a command outlived the console")
+	for range 2 {
+		select {
+		case <-gone:
+		case <-time.After(20 * time.Second):
+			t.Fatal("a command outlived the stopped console")
+		}
+	}
 	conv, err := setup.db.Conversation(id)
 	if err != nil {
 		t.Fatal(err)
@@ -141,12 +142,12 @@ func TestChatConsoleRestart(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(conv.Dir, "workers", "*")); len(left) != 0 {
 		t.Fatal(left)
 	}
-	checkResumeAfterRestart(t, setup, exe, model, m, id)
+	checkResumeAfterRestart(t, setup, exe, model, modelServer, id)
 }
 
 // checkResumeAfterRestart: the next console takes the conversation up again at the next word,
 // with every word and answer once, the new MCP tools, and the old commands reported gone.
-func checkResumeAfterRestart(t *testing.T, setup *consoleTest, exe, model string, m *chatModel, id string) {
+func checkResumeAfterRestart(t *testing.T, setup *consoleTest, exe, model string, modelServer *chatModel, id string) {
 	t.Helper()
 	// A console that died between taking a word and writing it down left it taken.
 	if _, err := setup.db.TakeWords(id, true); err != nil {
@@ -154,6 +155,7 @@ func checkResumeAfterRestart(t *testing.T, setup *consoleTest, exe, model string
 	}
 	c, _, _ := chatConsole(t, setup, exe, model)
 	c.chatSend(id, "다시", false)
+	m := modelServer.in(c, id)
 	req := m.next("chat")
 	if got := chatMCPNames(req); !slices.Equal(got, []string{"mcp__other__hidden"}) {
 		t.Fatal(got)
