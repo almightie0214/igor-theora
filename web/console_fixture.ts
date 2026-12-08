@@ -1,0 +1,129 @@
+import { afterEach, beforeEach, vi } from 'vitest'
+import type { Root } from 'react-dom/client'
+import type { View } from './conversation'
+import type { Task } from './api'
+import type { Detail } from './detail'
+
+const page = vi.hoisted(() => ({root: undefined as Root | undefined}))
+// The production entry point mounts on import. Retain its real root to close or reload the page.
+vi.mock('react-dom/client', async load => {
+  const client = await load<typeof import('react-dom/client')>()
+  return {...client, createRoot: (...args: Parameters<typeof client.createRoot>) => page.root = client.createRoot(...args)}
+})
+
+// Use one recorded time for console entries in the sample project.
+export const stamp = '2026-12-01T12:00:00Z'
+// Supply the initial token totals of an unused Task.
+export const usage = {new_input: 0, cached_input: 0, output: 0, cache_percent: null, cache_unknown: 0}
+const repo = '/orchard'
+// Supply the waiting Task shown in both the sidebar and the detail panel.
+export const task: Task = {id: 'T-12', title: 'Harvest report', repo, base: 'main', status: 'waiting', display_status: 'waiting',
+  end_reason: '', round: 0, intervention_stage: null, usage, unread: 0, started_at: null, ended_at: null, last_event_at: null, stop_reason: null}
+let replies: Map<string, unknown>
+
+// Serve a conversation, its list entry and its read receipt, and return its browser address.
+export function conversation(fields: Partial<View> = {}) {
+  const view: View = {id: 'spring', title: 'Spring planting', repo, status: 'idle', active_at: stamp, usage, unread: false,
+    mode: 'default', model: {provider: 'codex', model: 'fixture', effort: 'medium'}, tasks: [], items: [], todos: [],
+    sent: [], waiting: [], stream: '', pending: null, ...fields}
+  replies.set('/api/conversations', [view])
+  replies.set('/api/conversations/' + view.id, view)
+  replies.set('/api/conversations/' + view.id + '/seen', {})
+  return '/c/' + view.id
+}
+
+// Serve a Task in both the sidebar and its detail panel, and return its browser address.
+export function taskDetails(fields: Partial<Detail> = {}) {
+  const detail: Detail = {summary: task, roles: [], rounds: [], pieces: [], sessions: [], decisions: [], origin: null,
+    messages: [], coordinator: null, acceptance: null, landing: null, provider_error: null, ...fields}
+  replies.set('/api/tasks', [detail.summary])
+  replies.set('/api/tasks/' + detail.summary.id, detail)
+  return '/task/' + detail.summary.id
+}
+
+let connection: ConsoleEvents | undefined
+// Deliver named SSE events only while the console has an active subscription.
+class ConsoleEvents extends EventTarget {
+  constructor() {
+    super()
+    connection = this
+    queueMicrotask(() => this.send('ready', 0))
+  }
+  send(kind: string, data: unknown) {
+    this.dispatchEvent(new MessageEvent(kind, {data: JSON.stringify(data), lastEventId: '1'}))
+  }
+  close() { if (connection === this) connection = undefined }
+}
+
+// Wake on DOM updates and repeat the lookup until the requested content appears.
+function find<T>(read: () => T | undefined | null, description: string): Promise<T> {
+  const found = read()
+  if (found) return Promise.resolve(found)
+  return new Promise((resolve, reject) => {
+    const changes = new MutationObserver(() => {
+      const value = read()
+      if (value) {clearTimeout(timeout); changes.disconnect(); resolve(value)}
+    })
+    const timeout = setTimeout(() => {changes.disconnect(); reject(new Error('Missing on screen: ' + description))}, 3000)
+    changes.observe(document.documentElement, {childList: true, attributes: true, characterData: true, subtree: true})
+  })
+}
+// Find rendered content by selector and optional visible text.
+export function element(selector: string, text = '') {
+  return find(() => Array.from(document.querySelectorAll<HTMLElement>(selector)).find(node => node.textContent?.includes(text)), selector + ' ' + text)
+}
+// Find a console action by its visible or accessible label.
+export function button(label: string) {
+  return find(() => Array.from(document.querySelectorAll('button')).find(node =>
+    node.getAttribute('aria-label') === label || node.textContent?.trim() === label), label)
+}
+// Open the full console at a browser address, preserving saved preferences across reloads.
+export async function open(path: string) {
+  page.root?.unmount()
+  document.documentElement.classList.remove('light', 'dark')
+  history.replaceState(null, '', path)
+  document.body.innerHTML = '<div id="root"></div>'
+  vi.resetModules()
+  await import('./main')
+  await element('nav [role="status"]', '연결됨')
+}
+
+const browser = (window as unknown as {happyDOM: {setViewport(size: {width: number}): void}}).happyDOM
+beforeEach(() => {
+  browser.setViewport({width: 1440})
+  replies = new Map<string, unknown>([
+    ['/api/tasks', []], ['/api/conversations', []], ['/api/accounts', []],
+    ['/api/projects', [{repo, name: 'Orchard'}]], ['/api/projects/branch', {branch: 'main'}],
+    ['/api/conversations/models', {models: [], default: null}], ['/api/permissions', {mode: 'default', rules: []}],
+  ])
+  vi.stubGlobal('EventSource', ConsoleEvents)
+  vi.stubGlobal('fetch', async (path: string) => {
+    const url = new URL(path, location.href)
+    const key = replies.has(url.pathname + url.search) ? url.pathname + url.search : url.pathname
+    return replies.has(key) ? Response.json(replies.get(key)) : Response.json({error: 'Missing fixture for ' + path}, {status: 404})
+  })
+})
+afterEach(() => {
+  page.root?.unmount()
+  page.root = undefined
+  document.body.replaceChildren()
+  localStorage.clear()
+  document.documentElement.classList.remove('dark', 'light')
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+// Supply the JSON for a console API endpoint, including its query string when needed.
+export function reply(path: string, body: unknown) {
+  replies.set(path, body)
+}
+
+// Send a provider or Task event to the currently connected console tab.
+export function sendEvent(kind: string, data: unknown) {
+  connection?.send(kind, data)
+}
+
+// Change the emulated browser viewport used by the full console layout.
+export function setWidth(width: number) {
+  browser.setViewport({width})
+}

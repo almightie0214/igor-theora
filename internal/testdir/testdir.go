@@ -2,13 +2,17 @@
 package testdir
 
 import (
-	"github.com/almightie0214/igor-theora/core/fileio"
+	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"testing"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
+// repoBase finds the shared scratch directory for packages two levels below the repository root.
 func repoBase() (string, error) {
 	root, err := filepath.Abs(filepath.Join("..", "..", ".theora"))
 	if err != nil {
@@ -20,17 +24,38 @@ func repoBase() (string, error) {
 	return root, nil
 }
 
-// Temp makes a test folder that outlives a single test, such as one TestMain fills.
-// The caller removes it.
+// baseDir checks once whether the scratch root can actually host private credential directories.
+var baseDir = sync.OnceValues(func() (string, error) {
+	root, err := repoBase()
+	if err == nil {
+		var probe string
+		probe, err = os.MkdirTemp(root, "probe-")
+		if err == nil {
+			err = fileio.EnsurePrivateDirectory(filepath.Join(probe, "private"))
+			if cleanErr := fileio.RemoveAll(probe); cleanErr != nil {
+				return "", errors.Join(err, cleanErr)
+			}
+		}
+	}
+	if errors.Is(err, os.ErrPermission) || readOnlyFilesystem(err) {
+		return profileTemp()
+	}
+	return root, err
+})
+
+// The prefix associates sandbox grants with the test process that owns their directories.
+var scratchPrefix = "test-" + strconv.Itoa(os.Getpid()) + "-"
+
+// Temp creates a scratch directory that its caller must remove, including on test failure.
 func Temp() (string, error) {
 	root, err := baseDir()
 	if err != nil {
 		return "", err
 	}
-	return os.MkdirTemp(root, "test-")
+	return os.MkdirTemp(root, scratchPrefix)
 }
 
-// New is used by package tests two levels below the repository root.
+// New creates an isolated scratch directory and reports any removal failure at test cleanup.
 func New(t *testing.T) string {
 	t.Helper()
 	dir, err := Temp()
@@ -45,19 +70,26 @@ func New(t *testing.T) string {
 	return dir
 }
 
-// Home makes an empty application home and user profile for one test. The test hands
-// them to the code it runs; the process environment stays as it is, so tests can run in parallel.
+// Home creates independent application and profile roots with private storage for fixture credentials.
 func Home(t *testing.T) (home, profile string) {
 	t.Helper()
-	return New(t), New(t)
+	home, profile = New(t), New(t)
+	private := filepath.Join(profile, ".theora")
+	for _, dir := range []string{private, filepath.Join(private, "secrets")} {
+		if err := fileio.EnsurePrivateDirectory(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return home, profile
 }
 
-// Worker builds cmd/theora-worker to exe for package tests two levels below the repository root.
-func Worker(t *testing.T, exe string) {
+// Write creates the parent directories and writes a text fixture with private permissions.
+func Write(t *testing.T, path, contents string) {
 	t.Helper()
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, "./cmd/theora-worker")
-	build.Dir = filepath.Join("..", "..")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build worker: %v: %s", err, out)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+		t.Fatal(err)
 	}
 }

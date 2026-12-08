@@ -2,9 +2,10 @@ package testdir
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/sandbox"
 	"golang.org/x/sys/windows"
 )
 
@@ -27,42 +29,53 @@ func SRT(t *testing.T) {
 	if _, err := srtStatus(exe); err != nil {
 		t.Fatalf("이 환경에서는 srt를 띄울 수 없다(srt 샌드박스 안 등): %v", err)
 	}
-	// One lock per account, whatever TEMP a test package sets: srt's proxy ports are shared.
-	local, err := os.UserCacheDir()
+	// A named kernel mutex disappears when the last process closes its handle.
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.OpenFile(filepath.Join(local, "Temp", "theora-srt-test.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	name, err := windows.UTF16PtrFromString(`Local\Theora-SRT-tests-` + user.User.Sid.String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := f.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	h := windows.Handle(f.Fd())
-	var offset windows.Overlapped
-	if err := windows.LockFileEx(h, windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &offset); err != nil {
+	mutex, err := windows.CreateMutex(nil, false, name)
+	if err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := windows.UnlockFileEx(h, 0, 1, 0, &offset); err != nil {
+		if err := windows.CloseHandle(mutex); err != nil {
 			t.Error(err)
 		}
 	})
-	// Sample both sets of grants under the lock. Cleanups run in reverse order,
-	// so the final comparison runs before UnlockFileEx.
+	// Win32 mutex ownership follows the thread that waited on it.
+	runtime.LockOSThread()
+	t.Cleanup(runtime.UnlockOSThread)
+	state, err := windows.WaitForSingleObject(mutex, windows.INFINITE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state != windows.WAIT_OBJECT_0 && state != windows.WAIT_ABANDONED {
+		t.Fatalf("srt mutex: %d", state)
+	}
+	t.Cleanup(func() {
+		if err := windows.ReleaseMutex(mutex); err != nil {
+			t.Error(err)
+		}
+	})
 	before := keptRoots(t, exe)
 	t.Cleanup(func() {
 		for _, root := range keptRoots(t, exe) {
 			if !slices.Contains(before, root) {
 				t.Errorf("srt persistent write grant left: %s", root)
+				if err := sandbox.Forget(context.Background(), root); err != nil {
+					t.Errorf("remove srt write grant %s: %v", root, err)
+				}
 			}
 		}
 	})
 }
 
+// srtStatus reads the real sandbox status and includes its diagnostic on failure.
 func srtStatus(exe string) ([]byte, error) {
 	cmd := exec.Command(exe, "status")
 	var stderr bytes.Buffer
@@ -74,10 +87,7 @@ func srtStatus(exe string) ([]byte, error) {
 	return out, nil
 }
 
-// keptRoots lists the persistent write grants in the test folders that srt-win status reports,
-// as the product's cleanup sees them. In state "unknown" status lists no roots; this
-// machine shows it while only other programs' older records remain, and turns to
-// "present" with the roots as soon as a grant of this build is kept.
+// keptRoots lists persistent grants belonging to temporary homes in the active test base.
 func keptRoots(t *testing.T, exe string) []string {
 	t.Helper()
 	out, err := srtStatus(exe)
@@ -99,7 +109,7 @@ func keptRoots(t *testing.T, exe string) []string {
 	var roots []string
 	for _, root := range status.User.Grants.Roots {
 		root = strings.TrimPrefix(root, `\\?\`)
-		if rel, err := filepath.Rel(dir, root); err == nil && filepath.IsLocal(rel) {
+		if rel, err := filepath.Rel(dir, root); err == nil && filepath.IsLocal(rel) && strings.HasPrefix(rel, scratchPrefix) {
 			roots = append(roots, root)
 		}
 	}

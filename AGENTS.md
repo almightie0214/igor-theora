@@ -19,7 +19,7 @@ go test -count=1 ./...
 ```
 
 - 작업 중에는 바뀐 패키지의 테스트만 돌린다. 끝낼 때 다섯 명령을 모두 돌린다. structurecheck는 hard 0, deadcode는 출력 0줄이어야 한다.
-- `core/sandbox`나 `core/taskloop`를 바꿨으면 `go test -count=1 -run 'TestSRTChat|TestTaskWithSRT|TestTaskSRTCleanupFailure' ./cmd/theora ./core/taskloop`도 돌린다. srt 샌드박스 안에서는 이 테스트가 잠금을 잡기 전에 “이 환경에서는 srt를 띄울 수 없다”라는 문구와 원래 오류를 남기고 실패한다. 결과를 그대로 보고한다.
+- 실제 srt를 띄우는 테스트 이름은 `TestSRT`로 시작한다. `core/sandbox`나 `core/taskloop`를 바꿨으면 `go test -count=1 -run '^TestSRT' ./cmd/theora ./core/taskloop`도 돌린다. srt 샌드박스 안에서는 이 테스트가 잠금을 잡기 전에 “이 환경에서는 srt를 띄울 수 없다”라는 문구와 원래 오류를 남기고 실패한다. 결과를 그대로 보고한다.
 - `web/`을 바꿨으면 `npm --prefix web run typecheck`, `npm --prefix web test`, `npm --prefix web run build`도 돌린다.
 - 결과는 직접 실행한 것만 보고한다.
 
