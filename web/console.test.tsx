@@ -254,18 +254,29 @@ it('the task panel rereads only for the task it shows', async () => {
   // Counts are checked after a later visible change, so a stray read would already have happened.
   source().emit('model_request', {task: 'T-2'}, '1')
   await vi.advanceTimersByTimeAsync(1000)
-  const verdict = {Snapshot: '', Checks: [1e9, 2e9].map(elapsed_ns => ({stage: 'check', command: 'go test ./...', exit: 0, elapsed_ns, tail: '', output_file: ''})),
+  const old = 'go:pkg/TestOld', fresh = 'go:pkg/TestNew'
+  const suite = {stage: 'checks', index: 0, command: 'go test ./...', exit: 1, elapsed_ns: 3e9, tail: '', observed_failures: [old]}
+  const acceptance = {...suite, stage: 'acceptance', command: 'go test -short .', observed_failures: [old, fresh], new_failures: [fresh]}
+  const missing = {...suite, index: 1, command: 'npm test', observed_failures: ['cmd:npm test']}
+  const verdict = {Snapshot: '', Checks: [suite, acceptance], base_checks: [suite, missing],
+    base_failures: {keys: [old, 'cmd:npm test'], excluded_from: [suite, acceptance].map(({stage, index, command}) => ({stage, index, command, keys: [old]}))},
     Flags: null, Review: {Status: '', Reason: ''}, current_check_times: {checks_total_ns: 3e9}, Pass: false, Reason: '', repeat_count: 0}
-  server.details['T-1'] = detail(task('T-1'), {rounds: [{...round, verdict}], pieces: [piece('p1', 'second step')]})
-  source().emit('model_response', {task: 'T-1'}, '2')
+  server.details['T-1'] = detail(task('T-1'), {baseline: {complete:true, failures: verdict.base_checks}, rounds: [{...round, verdict}], pieces: [piece('p1', 'second step')]})
+  source().emit('baseline', {task: 'T-1'}, '2')
   await vi.advanceTimersByTimeAsync(1000)
   await until(() => expect(text('#panel-body')).toContain('second step'))
   expect(text('.gate .sect')).toContain('검사 3초')
+  expect(text('#panel-body')).toContain('원래 코드에서 실패한 검사 2개 · 판정 제외 1개')
+  const pinnedRow = Array.from(document.querySelectorAll('.gate tr')).find(row => row.textContent?.includes('인수 · go test -short .'))
+  expect(pinnedRow?.textContent).toContain('새 실패')
+  expect(pinnedRow?.nextElementSibling?.textContent).toContain('기준선과 같아 뺀 키 · ' + old)
+  expect(pinnedRow?.nextElementSibling?.textContent).toContain('새 실패 · ' + fresh)
   expect(requested('/api/tasks/T-1')).toBe(reads+1)
   // An event just before the person switches tasks does not reread the panel they moved to.
   source().emit('function_call_output', {task: 'T-1'}, '3')
   click('T-2 T-2 작업', 'nav')
   await until(() => expect(text('#panel-body')).toContain('other step'))
+  expect(text('#panel-body')).not.toContain('원래 코드에서 실패한 검사')
   const other = requested('/api/tasks/T-2')
   await vi.advanceTimersByTimeAsync(1000)
   server.details['T-2'] = detail(task('T-2'), {rounds: [round], pieces: [piece('p1', 'other step 2')]})

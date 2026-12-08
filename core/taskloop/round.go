@@ -20,17 +20,17 @@ var orchestratorContract string
 
 type roundVerdict struct {
 	intervention
-	tree        string
-	FailureKeys []string           `json:"failure_keys,omitempty"`
-	Round       int                `json:"round"`
-	Snapshot    string             `json:"snapshot"`
-	Proposal    string             `json:"proposal"`
-	Pass        bool               `json:"pass"`
-	Reason      string             `json:"reason"`
-	Failed      []gate.CheckResult `json:"failed_checks,omitempty"`
-	Review      gate.ReviewResult  `json:"review"`
-	Flags       []gate.Flag        `json:"flags"`
-	Changes     changeSummary      `json:"changes"`
+	tree string
+	gate.Comparison
+	Round    int                `json:"round"`
+	Snapshot string             `json:"snapshot"`
+	Proposal string             `json:"proposal"`
+	Pass     bool               `json:"pass"`
+	Reason   string             `json:"reason"`
+	Failed   []gate.CheckResult `json:"failed_checks,omitempty"`
+	Review   gate.ReviewResult  `json:"review"`
+	Flags    []gate.Flag        `json:"flags"`
+	Changes  changeSummary      `json:"changes"`
 }
 
 // passTimes is the stored row for the next pass to compare against.
@@ -155,6 +155,9 @@ func (r *run) propose(ctx context.Context, reason string) toolResult {
 }
 
 func (r *run) judge(ctx context.Context, reason string) toolResult {
+	if err := r.awaitBaseline(ctx); err != nil {
+		return output("", err)
+	}
 	acceptance := r.acceptance
 	candidate, err := r.store.Snapshot(ctx)
 	if err != nil {
@@ -164,7 +167,7 @@ func (r *run) judge(ctx context.Context, reason string) toolResult {
 	decisions := slices.Clone(r.decisions)
 	r.mu.Unlock()
 	in := gate.Input{Outcome: r.task.Outcome, Criteria: r.task.Criteria, OutOfScope: r.task.OutOfScope, Constraints: r.task.Constraints, Base: r.base,
-		Candidate: candidate, Definition: r.definition, Decisions: decisions, Acceptance: acceptance}
+		Candidate: candidate, Baseline: r.baseline.Checks, Definition: r.definition, Decisions: decisions, Acceptance: acceptance}
 	data, err := r.opts.Store.LatestCheckTimes(filepath.Base(r.project))
 	if err != nil {
 		return output("", err)
@@ -176,7 +179,7 @@ func (r *run) judge(ctx context.Context, reason string) toolResult {
 		}
 		in.PreviousTimes = &previous.Times
 	}
-	v, err := gate.Run(ctx, in, r.gateDeps())
+	v, err := gate.Run(ctx, in, r.gateDeps(false))
 	if err != nil {
 		return output("", err)
 	}
@@ -196,11 +199,13 @@ func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) 
 	if err != nil {
 		return output("", err)
 	}
-	h := roundVerdict{Round: r.round, Snapshot: v.Snapshot, tree: tree, Proposal: reason, Pass: v.Pass, Reason: v.Reason, Review: v.Review, Flags: v.Flags, Changes: summarize(diff.Changes)}
+	h := roundVerdict{
+		Comparison: v.Comparison, Round: r.round, Snapshot: v.Snapshot, tree: tree, Proposal: reason,
+		Pass: v.Pass, Reason: v.Reason, Review: v.Review, Flags: v.Flags, Changes: summarize(diff.Changes),
+	}
 	for _, c := range v.Checks {
-		if len(c.Keys) > 0 {
+		if len(c.NewFailures) > 0 {
 			h.Failed = append(h.Failed, c)
-			h.FailureKeys = append(h.FailureKeys, c.Keys...)
 		}
 	}
 	r.mu.Lock()
