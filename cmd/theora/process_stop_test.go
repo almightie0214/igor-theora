@@ -52,7 +52,7 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 			t.Log(output.String())
 		}
 	})
-	receive(t, started, "running Task's provider request")
+	receive(t, started, events, "running Task's provider request")
 	c.call("POST", path+"/stop", nil, 200)
 	waitConsole(t, events, "Task to stop", func() bool {
 		var detail store.ConsoleDetail

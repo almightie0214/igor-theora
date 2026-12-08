@@ -113,7 +113,8 @@ func TestConsoleTaskListStates(t *testing.T) {
 		}
 	}
 	run := taskRunner(j.t, j.home, j.profile, j.id, j.answer)
-	ctx, cancel := context.WithCancel(t.Context())
+	events := c.events(t.Context(), "")
+	ctx, cancel := testdir.IdleContext(t.Context(), events, 30*time.Second)
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
@@ -123,8 +124,8 @@ func TestConsoleTaskListStates(t *testing.T) {
 	case <-started:
 	case err := <-result:
 		t.Fatalf("Task ended before planning: %v", err)
-	case <-time.After(30 * time.Second):
-		t.Fatal("Task did not begin planning")
+	case <-ctx.Done():
+		t.Fatalf("Task did not begin planning: %v", context.Cause(ctx))
 	}
 	check(j.id, "running")
 	check(waiting.id, "waiting")

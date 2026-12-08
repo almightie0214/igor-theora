@@ -59,16 +59,16 @@ func TestChatEditFile(t *testing.T) {
 	}
 	const first = "Change the blue cover to green."
 	s.sendMessage(s.path, first)
-	receive(t, provider, "conversation request").reply <- edit("blue", "green")
-	receive(t, provider, "conversation request").reply <- testdir.Text("Done.")
+	receive(t, provider, s.events, "conversation request").reply <- edit("blue", "green")
+	receive(t, provider, s.events, "conversation request").reply <- testdir.Text("Done.")
 	s.chatFinish(first)
 	checkFile("green cover")
 	const second = "Change the green cover to yellow."
 	s.sendMessage(s.path, second)
-	pending := receive(t, provider, "conversation request")
+	pending := receive(t, provider, s.events, "conversation request")
 	testdir.Write(t, path, "hand-painted cover")
 	pending.reply <- edit("green", "yellow")
-	result := receive(t, provider, "conversation request")
+	result := receive(t, provider, s.events, "conversation request")
 	if strings.Contains(testdir.LastItem(result.input).Output, "error:") {
 		result.reply <- testdir.Text("The edit failed.")
 	} else {

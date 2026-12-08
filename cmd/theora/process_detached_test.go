@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -37,7 +36,7 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 	})
 	attach := watchRun(t, c.pid)
 	c.call("POST", path+"/permissions/"+card, map[string]string{"decision": "allow_once"}, 200)
-	receive(t, started, "detached Task\x27s first turn")
+	waitEvent(t, started, events, "detached Task to start planning")
 	exited := attach()
 	if exited == nil {
 		t.Fatal("no run process belonging to the console")
@@ -45,18 +44,10 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 	cancel()
 	c.kill() // This Task must finish after its console dies.
 	close(release)
-	for {
-		select {
-		case <-progress:
-		case <-exited:
-			data, err := os.ReadFile(filepath.Join(repo, "note.txt"))
-			if err != nil || string(data) != "Finished after closing the console." {
-				t.Fatalf("detached result: %q: %v", data, err)
-			}
-			return
-		case <-time.After(30 * time.Second):
-			t.Fatal("detached Task stopped making progress")
-		}
+	waitEvent(t, exited, progress, "detached Task to exit")
+	data, err := os.ReadFile(filepath.Join(repo, "note.txt"))
+	if err != nil || string(data) != "Finished after closing the console." {
+		t.Fatalf("detached result: %q: %v", data, err)
 	}
 }
 

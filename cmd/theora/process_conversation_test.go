@@ -20,8 +20,9 @@ func TestProcessPendingConversation(t *testing.T) {
 	})
 	repo := projectRepo(t)
 	c := startConsole(t, home, profile, first)
+	events := c.events(t.Context(), "")
 	path := c.createConversation(repo, "Plan the booklet")
-	receive(t, entered, "first turn")
+	receive(t, entered, events, "first turn")
 	const pending = "Use a blue cover"
 	c.sendMessage(path, pending)
 	c.stop()
@@ -35,9 +36,10 @@ func TestProcessPendingConversation(t *testing.T) {
 		return testdir.Text("Understood."), nil
 	})
 	c = startConsole(t, home, profile, model)
+	events = c.events(t.Context(), "")
 	const followup = "Finish the booklet"
 	c.sendMessage(path, followup)
-	req := receive(t, next, "next turn after restart")
+	req := receive(t, next, events, "next turn after restart")
 	for _, word := range []string{pending, followup} {
 		count := 0
 		for _, item := range req.Items {
