@@ -42,22 +42,27 @@ func TestConsoleStopsRun(t *testing.T) {
 		done <- cli.Command(ctx, []string{"run", id}, fixture.home, fixture.profile, &http.Client{Transport: pending}, io.Discard)
 	}()
 	started := pending.started
+	timeout := time.After(10 * time.Second)
 wait:
 	for {
 		select {
 		case <-started:
 			c.check("POST", "/api/tasks/"+id+"/stop", "", "", nil, 200)
 			started = nil
+			timeout = time.After(10 * time.Second)
 		case err := <-done:
 			if started != nil || !errors.Is(err, context.Canceled) {
 				t.Fatalf("unexpected run end: %v", err)
 			}
 			break wait
-		case err := <-changes:
-			if err != nil {
-				t.Fatal(err)
+		case change := <-changes:
+			if change.err != nil {
+				t.Fatal(change.err)
 			}
-		case <-time.After(10 * time.Second):
+			if change.targetEvent {
+				timeout = time.After(10 * time.Second)
+			}
+		case <-timeout:
 			t.Fatalf("no Task progress: %s", fixture.command("status", id))
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())

@@ -263,18 +263,24 @@ func nextFrame(r *bufio.Reader) (frame, error) {
 	}
 }
 
-// changesFor wakes on this Task or conversation, including an initial ready frame.
-func (c *consoleTest) changesFor(id string) (<-chan error, func()) {
+type consoleChange struct {
+	targetEvent bool
+	err         error
+}
+
+// Ready and reset request a fresh view but do not themselves report target activity.
+func (c *consoleTest) changesFor(id string) (<-chan consoleChange, func()) {
 	c.t.Helper()
 	resp := c.request("GET", "/api/events", "", "", nil)
-	changes := make(chan error)
+	changes := make(chan consoleChange)
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
 		reader := bufio.NewReader(resp.Body)
 		for {
 			f, err := nextFrame(reader)
-			if err == nil && f.Kind != "ready" && f.Kind != "reset" {
+			targetEvent := f.Kind != "ready" && f.Kind != "reset"
+			if err == nil && targetEvent {
 				if f.Kind == "" { // SSE keepalive
 					continue
 				}
@@ -285,7 +291,7 @@ func (c *consoleTest) changesFor(id string) (<-chan error, func()) {
 				}
 			}
 			select {
-			case changes <- err:
+			case changes <- consoleChange{targetEvent: targetEvent, err: err}:
 			case <-stop:
 				return
 			}

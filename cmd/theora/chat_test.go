@@ -78,8 +78,6 @@ func (m chatSession) next(model string) *chatCall {
 	return awaitChatSignal(m.console, m.id, model+" model call", m.calls[model])
 }
 
-// A working session can spend an entire shell call without emitting another event.
-// Subscribe before reading the view so a state change cannot be missed.
 func awaitChatSignal[T any](c *consoleTest, id, want string, signal <-chan T) T {
 	c.t.Helper()
 	select {
@@ -87,64 +85,73 @@ func awaitChatSignal[T any](c *consoleTest, id, want string, signal <-chan T) T 
 		return result
 	default:
 	}
+	return waitForChat(c, id, want, signal, nil)
+}
+
+// Subscribe before reading the view. A matching SSE event is progress even if
+// the next GET returns the same view. On timeout, read once more for changes
+// visible through HTTP before declaring the conversation stalled.
+func waitForChat[T any](c *consoleTest, id, want string, signal <-chan T, match func(conversation.View) (T, bool)) T {
+	c.t.Helper()
 	changed, closeStream := c.changesFor(id)
 	defer closeStream()
-	var waking <-chan time.Time
-	var idleAt string
+	var timeout <-chan time.Time
+	var last string
 	for {
+		var change consoleChange
 		expired := false
 		select {
 		case result := <-signal:
 			return result
-		case err := <-changed:
-			if err != nil {
-				c.t.Fatalf("waiting for %s in %s: %v", want, id, err)
-			}
-		case <-waking:
+		case change = <-changed:
+		case <-timeout:
 			expired = true
+			select {
+			case change = <-changed:
+			default:
+			}
 		case <-c.t.Context().Done():
-			c.t.Fatal(c.t.Context().Err())
+			change.err = c.t.Context().Err()
 		}
+		if change.err != nil {
+			c.t.Fatalf("waiting for %s in %s: %v; last view: %s", want, id, change.err, last)
+		}
+		current := c.check("GET", "/api/conversations/"+id+"?limit=200", "", "", nil, 200)
 		var v conversation.View
-		c.getJSON("/api/conversations/"+id+"?limit=8", &v)
-		if !chatStopped(v) {
-			if v.Status != "idle" {
-				waking = nil
-				continue
+		if err := json.Unmarshal([]byte(current), &v); err != nil {
+			c.t.Fatalf("waiting for %s in %s: %v; view: %s", want, id, err, current)
+		}
+		if match != nil {
+			if result, ok := match(v); ok {
+				return result
 			}
-			if waking == nil || v.ActiveAt != idleAt {
-				idleAt, waking = v.ActiveAt, time.After(20*time.Second)
-				continue
-			}
-			if !expired {
-				continue
-			}
+		}
+		var stop bool
+		timeout, stop = chatWaitDeadline(v, timeout, change.targetEvent || current != last, expired)
+		last = current
+		if !stop {
+			continue
 		}
 		select {
 		case result := <-signal:
 			return result
 		default:
-			detail, _ := json.Marshal(v)
-			c.t.Fatalf("waiting for %s in %s: %s", want, v.Status, detail)
+			c.t.Fatalf("waiting for %s in %s: %s", want, id, last)
 		}
 	}
 }
 
-func chatStopped(v conversation.View) bool {
-	if v.Status != "idle" {
-		return v.Status == "permission" && v.Pending != nil || v.Status == "error" && len(v.Sent) == 0
+func chatWaitDeadline(v conversation.View, previous <-chan time.Time, progress, expired bool) (timeout <-chan time.Time, stop bool) {
+	switch {
+	case v.Status == "working", v.Status == "preparing":
+		return nil, false
+	case v.Status == "error", v.Status == "permission" && v.Pending != nil:
+		return nil, true
+	case progress:
+		return time.After(20 * time.Second), false
+	default:
+		return previous, expired
 	}
-	// Delivery of a new word can be visible before the status of its turn.
-	if len(v.Sent) > 0 {
-		return false
-	}
-	if len(v.Items) > 0 {
-		last := v.Items[len(v.Items)-1]
-		if last.Kind == "human" && last.RecordedAt == v.ActiveAt {
-			return false
-		}
-	}
-	return true
 }
 
 // quiet checks that no call to model is waiting now.
@@ -230,22 +237,9 @@ func (c *consoleTest) chatSend(id, text string, later bool) {
 // chatWait reads the conversation until it shows status, waking on each console event.
 func (c *consoleTest) chatWait(id, status string) conversation.View {
 	c.t.Helper()
-	changes, closeStream := c.changesFor(id)
-	defer closeStream()
-	for {
-		if err := <-changes; err != nil {
-			c.t.Fatalf("waiting for %s in %s: %v", status, id, err)
-		}
-		var v conversation.View
-		c.getJSON("/api/conversations/"+id+"?limit=200", &v)
-		if v.Status == status && (status != "permission" || v.Pending != nil) {
-			return v
-		}
-		if chatStopped(v) {
-			detail, _ := json.Marshal(v)
-			c.t.Fatalf("waiting for %s in %s: %s", status, v.Status, detail)
-		}
-	}
+	return waitForChat(c, id, status, nil, func(v conversation.View) (conversation.View, bool) {
+		return v, v.Status == status && (status != "permission" || v.Pending != nil)
+	})
 }
 
 // chatAnswer replies to the open permission card of the conversation.
