@@ -63,7 +63,7 @@ func (r *Repo) ignored(ctx context.Context, names []string, dirs bool) (map[stri
 		}
 	}
 	if len(unknown) > 0 {
-		matched, err := r.checkIgnore(ctx, unknown, suffix, true)
+		matched, err := r.checkIgnore(ctx, unknown, suffix)
 		if err != nil {
 			return nil, err
 		}
@@ -82,8 +82,9 @@ func (r *Repo) ignored(ctx context.Context, names []string, dirs bool) (map[stri
 
 // checkIgnore asks Git which names the base ignore rules match in one call.
 // A directory is named with a trailing slash because the base checkout may
-// not have it. With index, tracked base files and their directories never match.
-func (r *Repo) checkIgnore(ctx context.Context, names []string, suffix string, index bool) (map[string]bool, error) {
+// not have it. The base checkout's index is read, so tracked base files and
+// their directories never match: snapshots and exports keep them alike.
+func (r *Repo) checkIgnore(ctx context.Context, names []string, suffix string) (map[string]bool, error) {
 	var input bytes.Buffer
 	query := make(map[string]string, len(names))
 	for _, name := range names {
@@ -92,13 +93,7 @@ func (r *Repo) checkIgnore(ctx context.Context, names []string, suffix string, i
 		input.WriteString(q)
 		input.WriteByte(0)
 	}
-	args := []string{"--work-tree=" + r.ignoreDir, "check-ignore", "--stdin", "-z"}
-	if index {
-		args = append([]string{"--git-dir=" + filepath.Join(r.ignoreDir, ".git")}, args...)
-	} else {
-		args = append(args, "--no-index")
-	}
-	cmd := r.command(ctx, args...)
+	cmd := r.command(ctx, "--git-dir="+filepath.Join(r.ignoreDir, ".git"), "--work-tree="+r.ignoreDir, "check-ignore", "--stdin", "-z")
 	cmd.Dir, cmd.Stdin = r.ignoreDir, &input
 	out, err := cmd.Output()
 	if e, ok := errors.AsType[*exec.ExitError](err); ok {
@@ -142,7 +137,7 @@ func (r *Repo) listExport(ctx context.Context, id string) (map[string]entry, err
 	if len(names) == 0 {
 		return files, nil
 	}
-	matched, err := r.checkIgnore(ctx, names, "", false)
+	matched, err := r.checkIgnore(ctx, names, "")
 	if err != nil {
 		return nil, err
 	}
