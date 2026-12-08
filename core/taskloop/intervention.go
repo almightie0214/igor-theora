@@ -16,14 +16,14 @@ type intervention struct {
 }
 
 func (h *roundVerdict) compare(history []roundVerdict, repeats int) {
-	slices.Sort(h.FailureKeys)
-	h.FailureKeys = slices.Compact(h.FailureKeys)
+	slices.Sort(h.NewFailures)
+	h.NewFailures = slices.Compact(h.NewFailures)
 	if h.Pass || len(history) == 0 {
 		return
 	}
 	last := len(history) - 1
 	prev := history[last]
-	if len(h.FailureKeys) > 0 && slices.Equal(h.FailureKeys, prev.FailureKeys) {
+	if len(h.NewFailures) > 0 && slices.Equal(h.NewFailures, prev.NewFailures) {
 		h.Signals = append(h.Signals, "same_failure")
 	}
 	if h.tree == prev.tree {
@@ -41,7 +41,7 @@ func (h *roundVerdict) compare(history []roundVerdict, repeats int) {
 type attempt struct {
 	Round       int               `json:"round"`
 	Snapshot    string            `json:"snapshot"`
-	FailureKeys []string          `json:"failure_keys"`
+	NewFailures []string          `json:"new_failures"`
 	Review      gate.ReviewResult `json:"review"`
 	Pieces      []*piece          `json:"pieces"`
 }
@@ -53,7 +53,7 @@ func (r *run) attemptsLocked(history []roundVerdict) []attempt {
 	}
 	attempts := make([]attempt, 0, len(history))
 	for _, w := range history {
-		attempts = append(attempts, attempt{w.Round, w.Snapshot, w.FailureKeys, w.Review, pieces[w.Round]})
+		attempts = append(attempts, attempt{w.Round, w.Snapshot, w.NewFailures, w.Review, pieces[w.Round]})
 	}
 	return attempts
 }

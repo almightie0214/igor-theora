@@ -45,12 +45,12 @@ function taskStatus(t: Task) {
 function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) => void}) {
   const detail = useRead<Detail>(task ? taskEndpoint(task.id) : '', task?.last_event_at || 0)
   const landing = item.text?.startsWith(task?.id+' 착륙') && detail?.data?.landing
-  const failed = detail?.data?.rounds.findLast(r => r.verdict?.Checks?.some(c => c.failure_keys?.length))
-  const keys = failed?.verdict?.Checks?.flatMap(c => c.failure_keys || [])
+  const failed = detail?.data?.rounds.findLast(r => r.verdict?.new_failures?.length)
+  const keys = failed?.verdict?.new_failures
   const summary = landing ? [task?.id+' 착륙',landing.base_branch+' '+landing.commit_hash.slice(0,7),landing.push_result,'회차 '+landing.round].join(' · ') : item.text
   return <details className="notice"><summary><i className={'dot '+(landing ? 'ok' : task ? taskDot(task) : 'neu')}/> {summary} · {timeOf(item.recorded_at)}</summary>
     <div>{item.text}{landing && ' · '+landing.worktree_action}</div>
-    {!!keys?.length && <div>마지막 실패 키 · {Array.from(new Set(keys)).join(' · ')}</div>}
+    {!!keys?.length && <div>마지막 새 실패 키 · {Array.from(new Set(keys)).join(' · ')}</div>}
     {task && <button className="btn" onClick={() => open(task.id)}>패널에서 보기</button>}</details>
 }
 const decisions: Record<string,string> = {allow_once:'이번만 허용됨',deny:'거부됨',rule:'규칙으로 허용됨',canceled:'취소됨'}

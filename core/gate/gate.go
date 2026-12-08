@@ -6,13 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/fileio"
 	"maps"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
@@ -32,6 +31,7 @@ type Input struct {
 	Acceptance              *Acceptance
 	Decisions               []Decision
 	PreviousTimes           *CheckTimes
+	Baseline                []CheckResult
 }
 
 type Criterion struct {
@@ -65,14 +65,16 @@ type Deps struct {
 
 type ReviewResult struct{ Status, Reason string }
 type Verdict struct {
-	Snapshot string
-	Checks   []CheckResult
-	Skipped  []string // checks whose paths no changed file is under
-	Flags    []Flag
-	Review   ReviewResult
-	Times    CheckTimes `json:"current_check_times"`
-	Pass     bool
-	Reason   string
+	Comparison
+	BaseChecks []CheckResult `json:"base_checks,omitempty"`
+	Snapshot   string
+	Checks     []CheckResult
+	Skipped    []string // checks whose paths no changed file is under
+	Flags      []Flag
+	Review     ReviewResult
+	Times      CheckTimes `json:"current_check_times"`
+	Pass       bool
+	Reason     string
 }
 
 func Run(ctx context.Context, in Input, deps Deps) (Verdict, error) {
@@ -80,7 +82,7 @@ func Run(ctx context.Context, in Input, deps Deps) (Verdict, error) {
 		return Verdict{}, err
 	}
 	for {
-		v, err := verify(ctx, in, deps, false)
+		v, err := verify(ctx, in, deps)
 		if err != nil {
 			return v, err
 		}
@@ -96,36 +98,55 @@ func Run(ctx context.Context, in Input, deps Deps) (Verdict, error) {
 	}
 }
 
-func verify(ctx context.Context, in Input, d Deps, prepareOnly bool) (v Verdict, err error) {
-	d.Repo = d.Repo.ForRun() // the snapshots below are listed and ignore-checked once
-	v.Snapshot = in.Candidate
+func (d Deps) withCheckout(ctx context.Context, base, snapshot string, run func(string) error) (err error) {
 	dir, err := os.MkdirTemp(d.Workspace, "gate-")
 	if err != nil {
-		return v, err
+		return err
 	}
 	defer func() { err = errors.Join(err, fileio.RemoveAll(dir)) }()
-	if err = d.Repo.Materialize(ctx, in.Candidate, dir, true); err != nil {
-		return v, err
+	if err = d.Repo.Materialize(ctx, snapshot, dir, true); err != nil {
+		return err
 	}
-	if err = d.Repo.AddLocalFiles(ctx, in.Base, dir); err != nil {
-		return v, err
+	if err = d.Repo.AddLocalFiles(ctx, base, dir); err != nil {
+		return err
 	}
-	if prepareOnly {
-		if missing := in.Definition.missingPaths(dir); len(missing) > 0 {
-			v.Reason = "check paths not in base: " + strings.Join(missing, ", ")
-			return v, nil
-		}
-		return v, d.check(ctx, dir, in, nil, true, &v)
-	}
+	return run(dir)
+}
+
+func MeasureBase(ctx context.Context, base string, def Definition, d Deps) ([]CheckResult, error) {
+	d.Repo = d.Repo.ForRun()
+	checks, _ := def.plan(nil, true)
+	var v Verdict
+	err := d.withCheckout(ctx, base, base, func(dir string) error {
+		return d.check(ctx, dir, checks, true, &v)
+	})
+	return v.Checks, err
+}
+
+func verify(ctx context.Context, in Input, d Deps) (v Verdict, err error) {
+	d.Repo = d.Repo.ForRun()
+	v.Snapshot = in.Candidate
+	v.setBaseline(in.Baseline)
+	err = d.withCheckout(ctx, in.Base, in.Candidate, func(dir string) error {
+		return d.verifyCandidate(ctx, dir, in, &v)
+	})
+	return v, err
+}
+
+func (d Deps) verifyCandidate(ctx context.Context, dir string, in Input, v *Verdict) error {
 	diff, err := d.Repo.ExportDiff(ctx, in.Base, in.Candidate)
 	if err != nil {
-		return v, err
+		return err
 	}
-	checks, skipped := in.Definition.selected(diff.Changes)
+	checks, skipped := in.Definition.plan(diff.Changes, false)
 	v.Skipped = skipped
-	if err = d.check(ctx, dir, in, checks, false, &v); err != nil {
-		return v, err
+	if in.Acceptance != nil {
+		checks = append(checks, CheckResult{Stage: "acceptance", Command: in.Acceptance.Command})
 	}
+	if err = d.check(ctx, dir, checks, false, v); err != nil {
+		return err
+	}
+	v.recordFixes()
 	def := in.Definition
 	if in.Acceptance != nil {
 		def.Checks = append(slices.Clone(def.Checks), Check{Run: in.Acceptance.Command})
@@ -135,22 +156,22 @@ func verify(ctx context.Context, in Input, d Deps, prepareOnly bool) (v Verdict,
 	if in.Acceptance != nil {
 		flags, err := in.Acceptance.changed(ctx, d.Repo, in.Candidate)
 		if err != nil {
-			return v, err
+			return err
 		}
 		v.Flags = append(v.Flags, flags...)
 	}
 	if v.Reason != "" {
-		return v, nil
+		return nil
 	}
-	review, err := d.review(ctx, dir, in, diff.Patch, v)
+	review, err := d.review(ctx, dir, in, diff.Patch, *v)
 	if err != nil {
-		return v, err
+		return err
 	}
 	v.Review = review
 	if review.Status != "done" {
 		v.Reason = cmp.Or(review.Reason, fmt.Sprintf("reviewer status %q", review.Status))
 	}
-	return v, nil
+	return nil
 }
 
 func (a Acceptance) changed(ctx context.Context, repo *snapshot.Repo, candidate string) ([]Flag, error) {
@@ -182,33 +203,24 @@ func (d Deps) withWorker(ctx context.Context, dir string, readOnly bool, run fun
 	return run(w, cache)
 }
 
-func (d Deps) check(ctx context.Context, dir string, in Input, checks []string, prepareOnly bool, v *Verdict) error {
-	var acceptance []string
-	if in.Acceptance != nil {
-		acceptance = []string{in.Acceptance.Command}
-	}
+func (d Deps) check(ctx context.Context, dir string, checks []CheckResult, base bool, v *Verdict) error {
 	return d.withWorker(ctx, dir, false, func(w Worker, cache string) error {
-		for _, stage := range []struct {
-			name     string
-			commands []string
-		}{{"prepare", in.Definition.Prepare}, {"checks", checks}, {"acceptance", acceptance}} {
-			if prepareOnly && stage.name == "checks" {
-				break
+		for _, check := range checks {
+			c, err := d.command(ctx, w, cache, check, base)
+			if err != nil {
+				return err
 			}
-			for _, cmd := range stage.commands {
-				c, err := d.command(ctx, w, cache, stage.name, cmd)
-				if err != nil {
-					return err
-				}
-				if err := d.RecordCheck(c); err != nil {
-					return err
-				}
-				v.Checks = append(v.Checks, c)
-				if len(c.Keys) > 0 {
-					v.Reason = cmp.Or(v.Reason, fmt.Sprintf("%s failed: %s (%s)", stage.name, cmd, sandbox.Outcome(c.Exit, c.Stopped)))
-					if stage.name == "prepare" {
-						return nil
-					}
+			if !base {
+				v.compareCheck(&c)
+			}
+			if err := d.RecordCheck(c); err != nil {
+				return err
+			}
+			v.Checks = append(v.Checks, c)
+			if len(c.NewFailures) > 0 {
+				v.Reason = cmp.Or(v.Reason, fmt.Sprintf("%s failed: %s (%s)", c.Stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)))
+				if c.Stage == "prepare" {
+					break
 				}
 			}
 		}

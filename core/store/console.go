@@ -74,6 +74,7 @@ const consoleCoordinator = `SELECT json_object('id',s.id,'started_at',s.started_
 
 type ConsoleDetail struct {
 	Roles         []RoleUsage       `json:"roles"`
+	Baseline      json.RawMessage   `json:"baseline"`
 	Origin        *TaskOrigin       `json:"origin"`
 	Summary       TaskSummary       `json:"summary"`
 	Rounds        []json.RawMessage `json:"rounds"`
@@ -129,6 +130,9 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 		query string
 	}{
 		{&d.Coordinator, consoleCoordinator},
+		{&d.Baseline, `SELECT json_object('complete',checkout->'$.Baseline.Complete',
+   'failures',(SELECT json_group_array(json(c.value)) FROM json_each(checkout,'$.Baseline.Checks') c
+   WHERE json_array_length(c.value,'$.observed_failures')>0)) FROM tasks WHERE id=? AND checkout->'$.Baseline' IS NOT NULL`},
 		{&d.Acceptance, `SELECT json_object('command',command,'snapshot',snapshot,'pinned_at',pinned_at) FROM acceptance WHERE task_id=?`},
 		{&d.Landing, `SELECT json_object('round',round,'complete',json(iif(complete,'true','false')),'base_branch',base_branch,
  'commit_hash',commit_hash,'push_result',push_result,'worktree_action',worktree_action,'backup_snapshot',backup_snapshot,'recorded_at',recorded_at) FROM landings WHERE task_id=?`},

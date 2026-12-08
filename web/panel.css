@@ -13,6 +13,8 @@
   display: block; width: 100%; min-height: 28px; padding: 0; border: 0; background: transparent;
   text-align: start; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
+.pbody .gate .c-result { width: 6em; }
+.pbody tr.open .check-toggle { white-space: normal; overflow-wrap: anywhere; }
 .pbody .expand .chips { margin-bottom: 6px; }
 .pbody .ev .txt { min-width: 0; }
 .tpick { min-width: 0; }

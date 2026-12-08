@@ -1,9 +1,11 @@
 package taskloop_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -45,10 +47,12 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 	g, o, p := fixture(t, testdir.New(t))
 	put(t, filepath.Join(g.Repo, ".gitignore"), ".env\n*.tmp\n")
 	put(t, filepath.Join(g.Repo, ".env"), shellLine("original bytes\r\n", "original bytes\n"))
+	put(t, filepath.Join(g.Repo, "fixed"), "base")
+	git(t, g.Repo, "add", "fixed")
 	setChecks(t, g.Repo, shellLine(`if exist "%GOCACHE%\marker" exit /b 2`, `test ! -e "$GOCACHE/marker" || exit 2`), shellLine(`echo gate>"%GOCACHE%\marker"`, `echo gate>"$GOCACHE/marker"`), shellLine("if exist build.tmp exit /b 3", "test ! -e build.tmp || exit 3"), shellLine("findstr /x /c:\"original bytes\" .env", `grep -qx 'original bytes' .env`), shellLine("if not exist fixed exit /b 4", "test -f fixed || exit 4"), "echo checked>gate-output")
 	done := report("done", "ready")
 	p.turns = []codex.Response{
-		reply(tool("shell", map[string]string{"command": shellLine(`echo implementer>"%GOCACHE%\marker"`, `echo implementer>"$GOCACHE/marker"`)}), write(".env", "changed"), write("build.tmp", "artifact"), write(".gitignore", ""), write(gate.Filename, `{"checks":[{"run":"echo model-defined-gate"}]}`), done),
+		reply(tool("shell", map[string]string{"command": shellLine(`del fixed && echo implementer>"%GOCACHE%\marker"`, `rm fixed && echo implementer>"$GOCACHE/marker"`)}), write(".env", "changed"), write("build.tmp", "artifact"), write(".gitignore", ""), write(gate.Filename, `{"checks":[{"run":"echo model-defined-gate"}]}`), done),
 		reply(write("fixed", "yes"), done), reply(tool("read", map[string]string{"path": "gate-output"})), reply(report("done", "accepted")),
 	}
 	res, err := run(t.Context(), g.ID, o)
@@ -74,52 +78,219 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 	}
 }
 
+const (
+	oldFailure     = "go:example.org/pkg/TestOld"
+	newFailure     = "go:example.org/pkg/TestNew"
+	suiteCommand   = "go test -count=1 -v ."
+	pinnedCommand  = `go test -count=1 -short -run "^(TestOld|TestPinnedOutcome)$" .`
+	missingCommand = "git hash-object missing-script"
+)
+
+type baselineCase struct {
+	name, acceptance   string
+	changes            []codex.Item
+	newFailures, fixed []string
+	excluded           []gate.CheckExclusion
+}
+
 func TestGateFailureKeysAndLogs(t *testing.T) {
 	t.Parallel()
-	g, o, p := fixture(t, testdir.New(t))
-	done := report("done", "ready")
-	p.turns = []codex.Response{reply(write("work", "one"), done), reply(write("work", "two"), done)}
-	failGo := "type work & echo. & echo --- FAIL: TestBoundary/sub (0.01s) & echo FAIL example.org/pkg 0.02s & (for /L %i in (1,1,1200) do @echo output-line-%i)"
-	// Put the failing test outside both the sandbox excerpt and handoff tail.
-	goCmd := shellLine("(for /L %i in (1,1,1200) do @echo prefix-%i) & "+failGo+" & exit /b 1", `seq -f 'prefix-%g' 1200; cat work; echo; echo '--- FAIL: TestBoundary/sub (0.01s)'; echo 'FAIL example.org/pkg 0.02s'; seq -f 'output-line-%g' 1200; exit 1`)
-	other := shellLine("type work & exit /b 3", "cat work; exit 3")
-	setChecks(t, g.Repo, goCmd, other)
-	res, err := run(t.Context(), g.ID, o)
-	if err == nil || res.Reason != "all_blocked" {
-		t.Fatalf("%+v %v", res, err)
+	suite := gate.CheckExclusion{Stage: "checks", Index: 0, Command: suiteCommand, Keys: []string{oldFailure}}
+	pinned := gate.CheckExclusion{Stage: "acceptance", Index: 0, Command: pinnedCommand, Keys: []string{oldFailure}}
+	missing := gate.CheckExclusion{Stage: "checks", Index: 1, Command: missingCommand, Keys: []string{"cmd:" + missingCommand}}
+	for _, tc := range []baselineCase{
+		{name: "baseline only", acceptance: pinnedCommand, excluded: []gate.CheckExclusion{suite, missing, pinned}},
+		{name: "candidate breaks another test", acceptance: pinnedCommand, changes: []codex.Item{write("broken", "yes"), write("repaired", "yes")}, newFailures: []string{newFailure}, excluded: []gate.CheckExclusion{missing, pinned}},
+		{name: "pinned command fails", acceptance: missingCommand, changes: []codex.Item{write("repaired", "yes")}, newFailures: []string{"cmd:" + missingCommand}, fixed: []string{oldFailure}, excluded: []gate.CheckExclusion{missing}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, o, _ := fixture(t, testdir.New(t))
+			g.Criteria[0] = gate.Criterion{Text: "work contains candidate", Verify: "auto"}
+			addTask(t, &g, o)
+			signal := filepath.Join(filepath.Dir(g.Repo), "piece-started")
+			o.Implementer = tc.implementer(signal)
+			coord := &script{turns: []codex.Response{reply(accept("pin outcome check"), call("wait")), pieceCycle()}}
+			o.Orchestrator = coord
+			review := &script{turns: []codex.Response{reply(report("done", "verified"))}}
+			o.Reviewer = review
+			put(t, filepath.Join(g.Repo, "suite_test.go"), get(t, "testdata", "baseline_test.go"))
+			put(t, filepath.Join(g.Repo, "go.mod"), "module example.org/pkg\n\ngo 1.26\n")
+			put(t, filepath.Join(g.Repo, "signal-path"), signal)
+			git(t, g.Repo, "add", "suite_test.go", "go.mod", "signal-path")
+			setChecks(t, g.Repo, suiteCommand, missingCommand)
+			res, err := run(t.Context(), g.ID, o)
+			fail := len(tc.newFailures) > 0
+			if (!fail && res.Round != 1) || fail != (err != nil) || fail != (res.Commit == "") {
+				t.Fatalf("result %+v: %v", res, err)
+			}
+			v := gateResults(t)[0]
+			if v.Pass == fail || len(v.BaseChecks) != 2 || v.Checks[len(v.Checks)-1].Command != tc.acceptance {
+				t.Fatal(v)
+			}
+			tc.checkComparison(t, v.Comparison)
+			checkCandidateLog(t, v.Checks[0], res.Dir, len(tc.changes) == 0)
+			checkBaselineNotice(t, o, g.ID, fail)
+			if fail {
+				tc.checkCoordinator(t, output(coord.requests[len(coord.requests)-1], "propose_done"))
+				if len(review.requests) != 0 {
+					t.Fatal("review ran with new failures")
+				}
+			} else {
+				tc.checkReview(t, review.requests)
+			}
+		})
 	}
-	vs := gateResults(t)
-	if len(vs) != 2 {
-		t.Fatalf("verdicts %d", len(vs))
+}
+
+func (tc baselineCase) checkComparison(t *testing.T, c gate.Comparison) {
+	t.Helper()
+	if !slices.Equal(c.NewFailures, tc.newFailures) || !slices.Equal(c.Fixed, tc.fixed) || !slices.Equal(c.UnusableChecks, []string{missingCommand}) {
+		t.Fatalf("candidate failures, fixes or unusable checks: %+v", c)
 	}
-	for _, v := range vs {
-		a, b := v.Checks[0], v.Checks[1]
-		if !slices.Equal(a.Keys, []string{"go:example.org/pkg/TestBoundary/sub"}) || !slices.Equal(b.Keys, []string{"cmd:" + other}) {
-			t.Fatalf("keys %v %v", a.Keys, b.Keys)
+	if !slices.Equal(c.BaseFailures.Keys, []string{"cmd:" + missingCommand, oldFailure}) || !reflect.DeepEqual(c.BaseFailures.ExcludedFrom, tc.excluded) {
+		t.Fatalf("base failures %+v, want exclusions %+v", c.BaseFailures, tc.excluded)
+	}
+}
+
+func (tc baselineCase) checkCoordinator(t *testing.T, proposal string) {
+	t.Helper()
+	var wire struct {
+		gate.Comparison
+		BaseChecks json.RawMessage    `json:"base_checks"`
+		Failed     []gate.CheckResult `json:"failed_checks"`
+	}
+	if err := json.Unmarshal([]byte(proposal), &wire); err != nil {
+		t.Fatal(err)
+	}
+	tc.checkComparison(t, wire.Comparison)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(proposal), &fields); err != nil {
+		t.Fatal(err)
+	}
+	if wire.BaseChecks != nil || strings.Contains(string(fields["base_failures"]), `"tail"`) {
+		t.Fatal("baseline evidence repeated in coordinator verdict", proposal)
+	}
+	if tc.acceptance == missingCommand && (len(wire.Failed) != 1 || wire.Failed[0].Stage != "acceptance" || !strings.Contains(wire.Failed[0].Tail, "fatal:")) {
+		t.Fatal("missing candidate acceptance failure evidence", proposal)
+	}
+}
+
+func (tc baselineCase) checkReview(t *testing.T, requests []codex.Request) {
+	t.Helper()
+	if len(requests) != 1 {
+		t.Fatalf("expected one final review, got %d", len(requests))
+	}
+	_, data, ok := strings.Cut(messages(requests[0]), "# Task and gate evidence\n")
+	data, _, _ = strings.Cut(data, "\n\n# Base to candidate diff")
+	var v gate.Verdict
+	if err := json.Unmarshal([]byte(data), &v); err != nil || !ok {
+		t.Fatalf("review evidence: %v", err)
+	}
+	tc.checkComparison(t, v.Comparison)
+	if len(v.BaseChecks) != 2 || !strings.Contains(v.BaseChecks[1].Tail, "fatal:") {
+		t.Fatal("missing baseline tails")
+	}
+}
+
+func (tc baselineCase) implementer(signal string) model {
+	return func(_ context.Context, req codex.Request) (codex.Response, error) {
+		if err := os.WriteFile(signal, nil, 0600); err != nil {
+			return codex.Response{}, err
 		}
-		full := get(t, res.Dir, filepath.Base(a.Output))
-		if filepath.Dir(a.Output) != res.Dir || !strings.Contains(full, "--- FAIL: TestBoundary/sub") || !strings.Contains(full, "output-line-1200") || strings.Contains(a.Tail, "TestBoundary") || a.Elapsed <= 0 || a.Exit != 1 {
-			t.Fatalf("log length %d, exit %d, keys %v", len(full), a.Exit, a.Keys)
+		if strings.Contains(toolSpec(req, "report"), "command") {
+			const test = `package example
+import ("os";"testing")
+func TestPinnedOutcome(t *testing.T) {
+	data,err:=os.ReadFile("work")
+	if err!=nil || string(data)!="candidate" {t.Fatal("missing outcome")}
+}
+`
+			return reply(write("pinned_test.go", test), call("report", "status", "done", "summary", "pinned", "command", tc.acceptance)), nil
+		}
+		return reply(slices.Concat(tc.changes, []codex.Item{write("work", "candidate"), report("done", "ready")})...), nil
+	}
+}
+
+func checkCandidateLog(t *testing.T, c gate.CheckResult, dir string, wantOld bool) {
+	t.Helper()
+	full := get(t, dir, filepath.Base(c.Output))
+	if strings.Contains(full, "--- FAIL: TestOld") != wantOld || !strings.Contains(full, "output-line-1200") || strings.Contains(c.Tail, "TestOld") || c.Elapsed <= 0 {
+		t.Fatal("candidate evidence", c)
+	}
+}
+
+func checkBaselineNotice(t *testing.T, o options, id string, regression bool) {
+	t.Helper()
+	notices, err := o.Store.Inbox("", false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "landing"
+	if regression {
+		want = "stop"
+	}
+	reasons := map[string]string{}
+	for _, raw := range notices {
+		var d struct{ Kind, Reason, Task string }
+		if err := json.Unmarshal(raw, &d); err != nil {
+			t.Fatal(err)
+		}
+		if d.Task == id {
+			reasons[d.Kind] += d.Reason + "\n"
 		}
 	}
-	if vs[0].Checks[1].Tail == vs[1].Checks[1].Tail {
-		t.Fatal("expected different diagnostic text")
+	reasons["decision"] = baselineDecisions(t, o, id)
+	if reasons["intervention"] != "" {
+		t.Fatal(reasons["intervention"])
 	}
+	for _, kind := range []string{"decision", want} {
+		for _, evidence := range []string{"원래 코드에서 실패한 검사", "go:example.org/pkg/TestOld", "fatal:"} {
+			if !strings.Contains(reasons[kind], evidence) {
+				t.Fatalf("%s missing %q", kind, evidence)
+			}
+		}
+	}
+}
+
+func baselineDecisions(t *testing.T, o options, id string) string {
+	t.Helper()
+	detail, err := o.Store.ConsoleDetail(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var baseline struct {
+		Complete bool
+		Failures []gate.CheckResult
+	}
+	if err = json.Unmarshal(detail.Baseline, &baseline); err != nil || !baseline.Complete || len(baseline.Failures) != 2 {
+		t.Fatalf("console baseline %+v: %v", baseline, err)
+	}
+	var decisionText string
+	for _, record := range detail.Decisions {
+		var d struct{ Kind, Reason string }
+		if err := json.Unmarshal(record, &d); err != nil {
+			t.Fatal(err)
+		}
+		if d.Kind == "decision" {
+			decisionText += d.Reason + "\n"
+		}
+	}
+	return decisionText
 }
 
 func TestGatePrepareFailure(t *testing.T) {
 	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	o.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
-	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["echo failed-install && git rev-parse --verify missing-ref"],"checks":[{"run":"echo unexpected-check"}]}`)
+	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["echo checking-install && git hash-object base"],"checks":[{"run":"echo unexpected-check"}]}`)
 	git(t, g.Repo, "commit", "-am", "prepare")
-	p.turns = []codex.Response{reply(write("result", "candidate"), report("done", "ready"))}
+	p.turns = []codex.Response{reply(tool("shell", map[string]string{"command": shellLine("del base", "rm base")}), report("done", "ready"))}
 	res, err := run(t.Context(), g.ID, o)
 	if err == nil || res.Reason != "all_blocked" {
 		t.Fatalf("%+v %v", res, err)
 	}
 	v := gateResults(t)[0]
-	if v.Pass || len(v.Checks) != 1 || v.Checks[0].Stage != "prepare" || !strings.Contains(v.Reason, "prepare") || !strings.Contains(v.Checks[0].Tail, "failed-install") || len(p.requests) != 1 {
+	if v.Pass || len(v.Checks) != 1 || v.Checks[0].Stage != "prepare" || !strings.Contains(v.Reason, "prepare") || !strings.Contains(v.Checks[0].Tail, "checking-install") || len(p.requests) != 1 {
 		t.Fatal(v)
 	}
 }
@@ -128,6 +299,7 @@ func TestGateStalledCommandShowsCause(t *testing.T) {
 	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	o.Orchestrator = &script{turns: []codex.Response{pieceCycle()}}
+	o.Reviewer = &script{turns: []codex.Response{reply(report("blocked", "검토 미달"))}}
 	var progress strings.Builder
 	o.Progress = &progress
 	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["`+stallLine+`"],"checks":[{"run":"echo unexpected-check"}]}`)
@@ -137,11 +309,11 @@ func TestGateStalledCommandShowsCause(t *testing.T) {
 		t.Fatal("expected the orchestrator script to run out")
 	}
 	v := gateResults(t)[0]
-	if v.Pass || !strings.Contains(v.Reason, stallLine) || !strings.Contains(v.Reason, "출력·입출력 없이 멈춤") {
+	if !slices.Equal(v.UnusableChecks, []string{stallLine}) || len(v.BaseChecks) != 1 || v.BaseChecks[0].Stopped != "stalled" || len(v.Checks) != 2 {
 		t.Fatal(v.Reason)
 	}
 	var n int
-	if err := taskDB(t).QueryRow("select count(*) from decisions where actor='harness' and choice=? and reason like '%3m0s%'", "명령을 멈춤: "+stallLine).Scan(&n); err != nil || n != 1 {
+	if err := taskDB(t).QueryRow("select count(*) from decisions where actor='harness' and choice=? and reason like '%3m0s%'", "명령을 멈춤: "+stallLine).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("decisions %d %v", n, err)
 	}
 	if !strings.Contains(progress.String(), "명령을 멈춤: "+stallLine) {
@@ -157,9 +329,10 @@ func TestGeneratedGateDefinition(t *testing.T) {
 		stop bool
 	}{
 		{"generated once", nil, false},
+		{"generated with missing script", nil, false},
+		{"failed prepare then fixed", []codex.Response{reply(report("done", `{"prepare":["echo leftover>dirty","git hash-object missing-prepare-file"],"checks":[{"run":"echo ok"}]}`))}, false},
 		{"invalid then fixed", []codex.Response{reply(report("done", `{"checks":[]}`))}, false},
 		{"repeated JSON error", []codex.Response{reply(report("done", `{"unknown":[]}`)), reply(report("done", `{"unknown":[]}`))}, true},
-		{"failed prepare then fixed", []codex.Response{reply(report("done", `{"prepare":["echo missing && git rev-parse --verify missing-ref"],"checks":[{"run":"echo ok"}]}`))}, false},
 		{"missing report then fixed", []codex.Response{reply(), reply(), reply()}, false},
 		{"paths outside or missing then fixed", []codex.Response{reply(report("done", `{"checks":[{"run":"echo ok","paths":["../outside"]}]}`)), reply(report("done", `{"checks":[{"run":"echo ok","paths":["base","no-such-dir"]}]}`))}, false},
 	} {
@@ -170,7 +343,15 @@ func TestGeneratedGateDefinition(t *testing.T) {
 			parent := git(t, g.Repo, "rev-parse", "HEAD")
 			p.turns = slices.Clone(tc.bad)
 			if !tc.stop {
-				p.turns = append(p.turns, reply(report("done", `{"prepare":["echo prepared>install"],"checks":[{"run":"git hash-object install"}]}`)),
+				definition := `{"prepare":["echo prepared>install"],"checks":[{"run":"git hash-object install"}]}`
+				if tc.name == "generated with missing script" {
+					definition = `{"prepare":["echo prepared>install"],"checks":[{"run":"git hash-object missing-script"}]}`
+				}
+				if tc.name == "failed prepare then fixed" {
+					clean := shellLine("if exist dirty (exit /b 1) else (echo prepared>install)", "test ! -e dirty && echo prepared>install")
+					definition = `{"prepare":["` + clean + `"],"checks":[{"run":"git hash-object install"}]}`
+				}
+				p.turns = append(p.turns, reply(report("done", definition)),
 					reply(tool("shell", map[string]string{"command": "git ls-files --error-unmatch theora.gate.json && echo yes>result"}), report("done", "ready")), reply(report("done", "accepted")))
 			}
 			res, err := run(t.Context(), g.ID, o)
@@ -183,6 +364,12 @@ func TestGeneratedGateDefinition(t *testing.T) {
 			}
 			checkReviewerTools(t, p.requests[0])
 			checkGeneratedCommit(t, g.Repo, parent, res)
+			if tc.name == "failed prepare then fixed" && !strings.Contains(messages(p.requests[1]), "fatal:") {
+				t.Fatal("prepare output missing from rewrite handoff")
+			}
+			if tc.name == "generated with missing script" && !slices.Equal(gateResults(t)[0].UnusableChecks, []string{"git hash-object missing-script"}) {
+				t.Fatal("missing check was not recorded as unusable")
+			}
 			checkGenerationRestarted(t, p.requests, len(tc.bad))
 
 		})
@@ -244,6 +431,11 @@ func TestGateClassification(t *testing.T) {
 	v := gateResults(t)[0]
 	unchecked := checkClassifiedFlags(t, v, token)
 	checkSelectedChecks(t, v, unchecked)
+	var baselineRuns int
+	if err := taskDB(t).QueryRow("select count(*) from events where kind='check' and summary like 'base 검사 · checks: echo web (%'").Scan(&baselineRuns); err != nil || baselineRuns != 1 {
+		t.Fatalf("path-filtered check ran %d times on base: %v", baselineRuns, err)
+	}
+
 	if prompt := messages(p.requests[1]); !strings.Contains(prompt, `"Flags":[`) || !strings.Contains(prompt, `"check_times":{`) || !strings.Contains(prompt, "test_reduction") || !strings.Contains(prompt, `"skipped_checks":["echo web"]`) || !strings.Contains(prompt, "unchecked") {
 		t.Fatal("missing review evidence")
 	}

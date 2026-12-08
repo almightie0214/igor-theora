@@ -18,6 +18,9 @@ func (r *run) pendingPass() bool {
 }
 func (r *run) drive() (string, error) {
 	if r.pendingPass() {
+		if err := r.awaitBaseline(r.ctx); err != nil {
+			return "", err
+		}
 		h := r.verdicts[len(r.verdicts)-1]
 		r.current = h.Snapshot
 		var err error
@@ -56,7 +59,7 @@ func (r *run) proposalLoop(ctx context.Context, reason string, passed bool) tool
 				return output("", ctx.Err())
 			}
 			r.landingErr = err
-			if logErr := r.decide("landing", "harness", "착륙 실패", "landing_failed "+jsonText(r.landing), err.Error()); logErr != nil {
+			if logErr := r.decide("landing", "harness", "착륙 실패", "landing_failed "+jsonText(r.landing), r.withBaselineNote(err.Error())); logErr != nil {
 				return output("", logErr)
 			}
 			return toolResult{text: err.Error(), end: "landing_failed"}
@@ -92,22 +95,27 @@ func (r *run) catchAndJudge(ctx context.Context, reason string) toolResult {
 		if err := checkConflictFiles(r.work, r.conflicts); err != nil {
 			return reject("base 병합 충돌: " + err.Error())
 		}
-	}
-	if r.gateConflict {
-		data, err := resolvedGate(r.work)
-		if err != nil {
-			return reject("base 병합 충돌: " + gate.Filename + " " + err.Error())
+		// Conflicts can clear on the same base while its checks are running.
+		// Join before changing the pinned checkout, as catchUp does on a new base.
+		if err := r.awaitBaseline(ctx); err != nil {
+			return output("", err)
 		}
-		r.definition = data
-		r.resolvedGate = &data
-		r.gateConflict = false
-	}
-	if len(r.conflicts) > 0 {
+		if r.gateConflict {
+			data, err := resolvedGate(r.work)
+			if err != nil {
+				return reject("base 병합 충돌: " + gate.Filename + " " + err.Error())
+			}
+			r.definition = data
+			r.resolvedGate = &data
+			r.gateConflict = false
+		}
 		r.conflicts = nil
-		if err = r.opts.Store.SaveCheckout(r.task.ID, r.checkoutRecord(), nil); err != nil {
+		err = r.opts.Store.SaveCheckout(r.task.ID, r.checkoutRecord(), nil)
+		if err != nil {
 			return output("", err)
 		}
 	}
+	r.startBaseline()
 	return r.judge(ctx, reason)
 }
 func (r *run) landLocked(ctx context.Context) (again bool, err error) {
@@ -249,7 +257,7 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 	note := r.landing.Summary()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	d := r.newDecision("landing", "harness", "착륙", note, "착륙 단계별 처리 결과")
+	d := r.newDecision("landing", "harness", "착륙", note, r.withBaselineNote("착륙 단계별 처리 결과"))
 	if recordErr := r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, r.landing, new(store.Decision(d))); recordErr != nil {
 		return errors.Join(err, recordErr)
 	}
