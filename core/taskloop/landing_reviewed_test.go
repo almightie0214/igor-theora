@@ -83,7 +83,11 @@ func checkLandedTree(t *testing.T, repo string, res taskloop.Result, parent, lon
 		t.Fatal("wrong base or source checkout changed")
 	}
 	names := strings.Fields(git(t, repo, "ls-tree", "-r", "--name-only", res.Commit))
-	for _, n := range []string{"large", "new.tmp", "tracked.tmp", "forbidden", "truncated"} {
+	// A file tracked in the base stays although the base rules ignore it: landing must not delete it.
+	if got := git(t, repo, "show", res.Commit+":tracked.tmp"); got != "original" {
+		t.Fatalf("tracked ignored file %q", got)
+	}
+	for _, n := range []string{"large", "new.tmp", "forbidden", "truncated"} {
 		if slices.Contains(names, n) {
 			t.Fatalf("unexpected export %q", n)
 		}

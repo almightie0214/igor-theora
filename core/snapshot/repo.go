@@ -27,6 +27,7 @@ type Repo struct {
 	env                 []string
 	ignoreDir           string
 	local               map[string]bool
+	ignores             *baseIgnores // nil until SetExportBase
 	excludes            map[string]bool
 	memo                *runMemo
 }
@@ -68,6 +69,7 @@ func (m *runMemo) load(key string, list func() (map[string]entry, error)) (map[s
 
 // Open creates or reopens a private store. Exclusions name files or subtrees
 // relative to the work directory. A .git entry is protected at every depth.
+// After SetExportBase, paths the base ignore rules skip are protected too.
 func Open(ctx context.Context, workDir, gitDir, ref string, excludes []string) (*Repo, error) {
 	r, err := resolveRepo(workDir, gitDir)
 	if err != nil {

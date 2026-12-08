@@ -81,6 +81,8 @@ func toolSpec(req codex.Request, name string) string {
 func TestParallelPiecesAskAndReview(t *testing.T) {
 	t.Parallel()
 	g, o, _ := fixture(t, testdir.New(t))
+	put(t, filepath.Join(g.Repo, ".gitignore"), "*.tmp\nnode_modules/\n")
+	git(t, g.Repo, "commit", "-am", "ignore dependencies")
 	both := make(chan struct{})
 	first := make(chan struct{})
 	questionReceived := make(chan struct{})
@@ -114,7 +116,10 @@ func TestParallelPiecesAskAndReview(t *testing.T) {
 		case <-ctx.Done():
 			return codex.Response{}, ctx.Err()
 		}
-		return reply(write("green.txt", "green"), report("done", "green result")), nil
+		// Installed dependencies and ignored files stay out of the piece's
+		// changes and review; a tracked file the rules match stays in.
+		return reply(write("green.txt", "green"), install("dependency"), write("debug.tmp", "log"),
+			write("tracked.tmp", "changed"), report("done", "green result")), nil
 	})
 	orchestrator := &script{turns: []codex.Response{
 		reply(accept("invalid")),
@@ -159,10 +164,31 @@ func TestParallelPiecesAskAndReview(t *testing.T) {
 	if !strings.Contains(messages(mid), "+green") || !strings.Contains(messages(mid), "green focus") || !strings.Contains(messages(mid), "green-piece") || reviewer.requests[1].RunID == mid.RunID {
 		t.Fatal("middle review lacks piece evidence or independent context")
 	}
+	checkIgnoredLeftOut(t, g, res, messages(mid))
 	for _, color := range []string{"blue", "green"} {
 		if git(t, g.Repo, "show", res.Commit+":"+color+".txt") != color {
 			t.Fatal(color)
 		}
+	}
+}
+
+// checkIgnoredLeftOut confirms that files the base ignore rules match stay out
+// of a piece's changes, its review and the landed tree. A file the base tracks
+// stays in the changes and the review.
+func checkIgnoredLeftOut(t *testing.T, g taskloop.Task, res taskloop.Result, review string) {
+	t.Helper()
+	var changes string
+	if err := taskDB(t).QueryRow(`select json_extract(report,'$.changes') from pieces where task_id=? and description like '%green-piece%'`, g.ID).Scan(&changes); err != nil || !strings.Contains(changes, "green.txt") || !strings.Contains(changes, "tracked.tmp") {
+		t.Fatal("green piece changes", changes, err)
+	}
+	landed := git(t, g.Repo, "ls-tree", "-r", "--name-only", res.Commit)
+	for _, ignored := range []string{"node_modules", "debug.tmp"} {
+		if strings.Contains(review, ignored) || strings.Contains(changes, ignored) || strings.Contains(landed, ignored) {
+			t.Fatalf("ignored %s in review, changes %s or landed tree %q", ignored, changes, landed)
+		}
+	}
+	if !strings.Contains(review, "+changed") {
+		t.Fatal("review lacks the tracked file the base ignore rules match")
 	}
 }
 
