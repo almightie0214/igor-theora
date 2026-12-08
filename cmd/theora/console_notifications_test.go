@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -56,25 +55,18 @@ func TestConsolePushSubscription(t *testing.T) {
 		}
 	})
 	c := startConsole(t, j.home, j.profile, device)
+	events := c.events(t.Context(), "")
 	subscription := func(action, path string) {
 		c.call("POST", "/api/push/"+action, map[string]string{"endpoint": "https://push.example.test" + path}, 200)
 	}
-	expect := func(path string) {
-		t.Helper()
-		select {
-		case <-devices[path]:
-		case <-time.After(15 * time.Second):
-			t.Fatalf("no notification for %s", path)
-		}
-	}
 	subscription("subscribe", "/tablet")
 	j.finish()
-	expect("/tablet")
+	receive(t, devices["/tablet"], events, "notification for /tablet")
 	subscription("unsubscribe", "/tablet")
 	tabletRetired.Store(true)
 	subscription("subscribe", "/phone")
 	consoleAddJob(t, j.home, j.profile, projectRepo(t)).finish()
-	expect("/phone")
+	receive(t, devices["/phone"], events, "notification for /phone")
 
 	path := filepath.Join(j.profile, ".theora", "secrets", "console-vapid.json")
 	const damaged = "damaged signing key"

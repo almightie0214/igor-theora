@@ -160,7 +160,7 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 		}
 	})
 	t.Cleanup(kill)
-	line := receive(t, first, "console startup")
+	line := receive(t, first, nil, "console startup")
 	login, ok := strings.CutPrefix(line, "console: ")
 	base, _, valid := strings.Cut(login, "/login?token=")
 	if !ok || !valid || !strings.HasPrefix(base, "http://127.0.0.1:") {
@@ -183,18 +183,27 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	return c
 }
 
-func receive[T any](t *testing.T, ch <-chan T, what string) T {
+func receive[T any](t *testing.T, ch <-chan T, events <-chan consoleEvent, what string) T {
 	t.Helper()
+	value, ok := waitEvent(t, ch, events, what)
+	if !ok {
+		t.Fatalf("stream closed while waiting for %s", what)
+	}
+	return value
+}
+
+// A closed result channel signals process exit; a data stream expects a value.
+func waitEvent[T, P any](t *testing.T, result <-chan T, progress <-chan P, what string) (T, bool) {
+	t.Helper()
+	ctx, cancel := testdir.IdleContext(t.Context(), progress, 30*time.Second)
+	defer cancel()
 	select {
-	case value, ok := <-ch:
-		if !ok {
-			t.Fatalf("stream closed while waiting for %s", what)
-		}
-		return value
-	case <-time.After(20 * time.Second):
-		t.Fatalf("no progress waiting for %s", what)
+	case value, ok := <-result:
+		return value, ok
+	case <-ctx.Done():
+		t.Fatalf("waiting for %s: %v", what, context.Cause(ctx))
 		var zero T
-		return zero
+		return zero, false
 	}
 }
 

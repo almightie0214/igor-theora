@@ -1,9 +1,8 @@
 package main_test
 
 import (
-	"bufio"
 	"fmt"
-	"net"
+	"net/http"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -11,22 +10,20 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 // The job announces its output, then holds a connection open for its lifetime.
-func sandboxBackground(t *testing.T, question, tool string) (*sandboxChat, net.Conn) {
+func sandboxBackground(t *testing.T, question, tool string) (*sandboxChat, int) {
 	t.Helper()
-	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := listener.Close(); err != nil {
-			t.Error(err)
+	ready := make(chan string, 1)
+	callback := testdir.Server(t, func(_ http.ResponseWriter, r *http.Request) {
+		ready <- r.URL.Query().Get("pid")
+		select {
+		case <-r.Context().Done():
+		case <-t.Context().Done():
 		}
 	})
 	const start = "Start the preview"
@@ -50,29 +47,21 @@ func sandboxBackground(t *testing.T, question, tool string) (*sandboxChat, net.C
 		return codex.Item{Kind: "message", Role: "assistant", Text: "Missing preview job ID"}
 	}
 	c := sandboxConsole(t, actions)
-	port := listener.Addr().(*net.TCPAddr).Port
 	testdir.Write(t, filepath.Join(c.repo, "preview.cjs"), fmt.Sprintf(`process.stdout.write("Preview ready\n", () => {
-  const socket = require("node:net").connect(%d, "127.0.0.1", () => socket.write(process.pid + "\n"));
-});`, port))
+  require("node:http").get(%q + "?pid=" + process.pid);
+});`, callback))
 	c.sandboxOpen()
 	c.sendMessage(c.path, start)
 	c.sandboxAnswer(c.sandboxPending(), "allow_once")
 	if got := c.sandboxReply(start); !strings.HasPrefix(got, "id=") {
 		t.Fatalf("starting preview: %s", got)
 	}
-	if err := listener.SetDeadline(time.Now().Add(15 * time.Second)); err != nil {
-		t.Fatal(err)
+	rawPID := receive(t, ready, c.eventsCh, "preview startup")
+	pid, err := strconv.Atoi(rawPID)
+	if err != nil || pid <= 0 {
+		t.Fatalf("invalid preview PID %q", rawPID)
 	}
-	conn, err := listener.Accept()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := conn.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	return c, conn
+	return c, pid
 }
 
 // Behavior 54: asking for a running background job's progress returns its output.
@@ -90,18 +79,7 @@ func TestSandboxBackgroundOutput(t *testing.T) {
 func TestSandboxStopBackground(t *testing.T) {
 	t.Parallel()
 	const question = "Stop the preview"
-	c, conn := sandboxBackground(t, question, "shell_stop")
-	if err := conn.SetReadDeadline(time.Now().Add(15 * time.Second)); err != nil {
-		t.Fatal(err)
-	}
-	line, err := bufio.NewReader(conn).ReadString('\n')
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(line))
-	if err != nil || pid <= 0 {
-		t.Fatalf("invalid preview PID %q", line)
-	}
+	c, pid := sandboxBackground(t, question, "shell_stop")
 	c.sendMessage(c.path, question)
 	if got := c.sandboxReply(question); strings.Contains(got, "error:") {
 		t.Fatal(got)

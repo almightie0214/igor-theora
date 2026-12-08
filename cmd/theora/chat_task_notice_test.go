@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -24,26 +23,19 @@ func (s *chatSession) chatPermissionPath(tool string) string {
 func (s *chatSession) chatStopEvent() string {
 	s.t.Helper()
 	for {
-		select {
-		case e, ok := <-s.events:
-			if !ok {
-				s.t.Fatal("console event stream closed before the stop notice")
-			}
-			if e.Kind != "turn" {
-				continue
-			}
-			var turn struct {
-				Conversation, Role string
-				Data               struct{ Text string }
-			}
-			if err := json.Unmarshal([]byte(e.Data), &turn); err != nil {
-				s.t.Fatal(err)
-			}
-			if "/api/conversations/"+turn.Conversation == s.path && turn.Role == "notice" && strings.Contains(turn.Data.Text, "멈춤") {
-				return turn.Data.Text
-			}
-		case <-time.After(15 * time.Second):
-			s.t.Fatal("no progress waiting for the stop notice")
+		e := receive(s.t, s.events, nil, "the stop notice")
+		if e.Kind != "turn" {
+			continue
+		}
+		var turn struct {
+			Conversation, Role string
+			Data               struct{ Text string }
+		}
+		if err := json.Unmarshal([]byte(e.Data), &turn); err != nil {
+			s.t.Fatal(err)
+		}
+		if "/api/conversations/"+turn.Conversation == s.path && turn.Role == "notice" && strings.Contains(turn.Data.Text, "멈춤") {
+			return turn.Data.Text
 		}
 	}
 }
@@ -83,15 +75,15 @@ func TestChatTaskNotice(t *testing.T) {
 		"criteria", []map[string]string{{"text": "The cover is ready", "verify": "review"}},
 		"out_of_scope", []string{"Printing"})
 	write := testdir.Call("write", "path", "handover.txt", "content", "Cover commissioned.")
-	receive(t, provider, "conversation request").reply <- testdir.Reply(register, write)
-	receive(t, provider, "conversation request").reply <- testdir.CallReply("verdict", "missing", []string{})
+	receive(t, provider, s.events, "conversation request").reply <- testdir.Reply(register, write)
+	receive(t, provider, s.events, "conversation request").reply <- testdir.CallReply("verdict", "missing", []string{})
 	allow := map[string]string{"decision": "allow_once"}
 	s.call("POST", s.chatPermissionPath("task_add"), allow, 200)
 	notice := s.chatStopNotice()
 	const followup = "What happened to the cover Task?"
 	s.sendMessage(s.path, followup)
 	s.call("POST", s.chatPermissionPath("write"), allow, 200)
-	next := receive(t, provider, "conversation request")
+	next := receive(t, provider, s.events, "conversation request")
 	count := 0
 	outputs := map[string]bool{}
 	for _, item := range next.input.Items {

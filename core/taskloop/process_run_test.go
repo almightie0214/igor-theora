@@ -2,7 +2,6 @@ package taskloop_test
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/taskloop"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 // Behavior 95: starting an already running Task again rejects the second run while the original continues.
@@ -31,7 +31,9 @@ func TestProcessDuplicateRun(t *testing.T) {
 			return codex.Response{}, r.Context().Err()
 		}
 	}
-	ctx, cancel := context.WithCancel(t.Context())
+	activity := make(testdir.OutputActivity, 1)
+	f.opts.Progress = activity
+	ctx, cancel := testdir.IdleContext(t.Context(), activity, 20*time.Second)
 	finished := make(chan struct{})
 	var firstErr error
 	go func() { defer close(finished); firstErr = taskloop.Run(ctx, f.task.ID, f.opts) }()
@@ -40,15 +42,11 @@ func TestProcessDuplicateRun(t *testing.T) {
 	case <-active:
 	case <-finished:
 		t.Fatalf("first run ended: %v", firstErr)
-	case <-time.After(20 * time.Second):
-		t.Fatal("first run did not reach the provider")
+	case <-ctx.Done():
+		t.Fatalf("first run did not reach the provider: %v", context.Cause(ctx))
 	}
-	// A duplicate that gets as far as a model must also be able to return.
-	second, cancelSecond := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancelSecond()
-	secondOptions := f.opts
-	secondOptions.Progress = io.Discard
-	err := taskloop.Run(second, f.task.ID, secondOptions)
+	// The original is parked at the provider while the second run checks the lock.
+	err := taskloop.Run(ctx, f.task.ID, f.opts)
 	close(release)
 	if err == nil || !strings.Contains(err.Error(), "이미") || !strings.Contains(err.Error(), f.task.ID) {
 		t.Errorf("second run: %v", err)

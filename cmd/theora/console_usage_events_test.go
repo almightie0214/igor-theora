@@ -87,11 +87,11 @@ func TestConsoleReplayCursor(t *testing.T) {
 	live, disconnect := context.WithCancel(t.Context())
 	defer disconnect()
 	stream := c.events(live, "")
-	if e := receive(t, stream, "console event"); e.Kind != "ready" {
+	if e := receive(t, stream, nil, "console event"); e.Kind != "ready" {
 		t.Fatalf("stream opened with %+v", e)
 	}
 	todo("Select a title")
-	last := receive(t, stream, "console event")
+	last := receive(t, stream, nil, "console event")
 	if last.Kind != "todo" || last.ID == "" {
 		t.Fatalf("no cursor for the delivered change: %+v", last)
 	}
@@ -100,19 +100,19 @@ func TestConsoleReplayCursor(t *testing.T) {
 	reconnected, disconnectAgain := context.WithCancel(t.Context())
 	defer disconnectAgain()
 	stream = c.events(reconnected, last.ID)
-	replay := receive(t, stream, "console event")
+	replay := receive(t, stream, nil, "console event")
 	var change store.Event
 	if replay.Kind != "todo" || replay.ID == last.ID || json.Unmarshal([]byte(replay.Data), &change) != nil || change.Conversation != chat.ID || !strings.Contains(change.Summary, "0") {
 		t.Fatalf("unexpected replay after %s: %+v", last.ID, replay)
 	}
-	if e := receive(t, stream, "console event"); e.Kind != "ready" {
+	if e := receive(t, stream, nil, "console event"); e.Kind != "ready" {
 		t.Fatalf("unexpected replayed event: %+v", e)
 	}
 	disconnectAgain()
 	for i := range 501 {
 		todo(fmt.Sprintf("Review section %d", i+1))
 	}
-	reset := receive(t, c.events(t.Context(), replay.ID), "console event")
+	reset := receive(t, c.events(t.Context(), replay.ID), nil, "console event")
 	if reset.Kind != "reset" {
 		t.Fatalf("expected a full refresh, received %+v", reset)
 	}

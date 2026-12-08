@@ -60,7 +60,7 @@ func processRestartSession(t *testing.T, locked bool) {
 	// testdir.SRT checks persistent grants while the test's project still exists.
 	if locked {
 		for {
-			line := receive(t, lines, "locked file diagnostic")
+			line := receive(t, lines, nil, "locked file diagnostic")
 			if strings.Contains(line, filepath.Base(marker)) && strings.Contains(line, "정리") {
 				break
 			}
@@ -111,7 +111,7 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 	if err != nil {
 		t.Fatal(err)
 	}
-	box, worker := strings.TrimSpace(string(data)), receive(t, hostPath, "host worker output")
+	box, worker := strings.TrimSpace(string(data)), receive(t, hostPath, events, "host worker output")
 	for _, dir := range []string{box, worker} {
 		rel, err := filepath.Rel(home, dir)
 		if err != nil || !filepath.IsLocal(rel) || rel == "." {

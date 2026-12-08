@@ -63,7 +63,7 @@ func TestChatChooseDelivery(t *testing.T) {
 	provider := make(chatProvider)
 	s := chatStart(t, projectRepo(t), provider.chatServe)
 	s.sendMessage(s.path, "Read the project contract.")
-	working := receive(t, provider, "conversation request")
+	working := receive(t, provider, s.events, "conversation request")
 	const now = "Check the title as you read."
 	const later = "Discuss the cover afterwards."
 	s.chatQueue(now, true)
@@ -71,13 +71,13 @@ func TestChatChooseDelivery(t *testing.T) {
 	s.chatQueue(later, false)
 	s.chatDelivery(later, "later")
 	working.reply <- testdir.CallReply("read", "path", "CLAUDE.md")
-	during := receive(t, provider, "conversation request")
+	during := receive(t, provider, s.events, "conversation request")
 	if !testdir.HasMessage(during.input, "user", now) || testdir.HasMessage(during.input, "user", later) {
 		t.Fatal("the in-progress turn received the wrong words")
 	}
 	const finished = "The contract review is complete."
 	during.reply <- testdir.Text(finished)
-	after := receive(t, provider, "conversation request")
+	after := receive(t, provider, s.events, "conversation request")
 	if !testdir.HasMessage(after.input, "assistant", finished) || !testdir.HasMessage(after.input, "user", later) {
 		t.Fatal("the deferred word did not reach the turn after the review")
 	}
@@ -98,14 +98,14 @@ func TestChatWithdrawWord(t *testing.T) {
 	provider := make(chatProvider)
 	s := chatStart(t, projectRepo(t), provider.chatServe)
 	s.sendMessage(s.path, "Read this draft.")
-	working := receive(t, provider, "conversation request")
+	working := receive(t, provider, s.events, "conversation request")
 	const withdrawn = "Discard the entire draft."
 	s.chatQueue(withdrawn, true)
 	s.chatDelivery(withdrawn, "withdrawn")
 	const keep = "Keep the draft and summarize it."
 	s.chatQueue(keep, true)
 	working.reply <- testdir.Text("I have read it.")
-	next := receive(t, provider, "conversation request")
+	next := receive(t, provider, s.events, "conversation request")
 	if !testdir.HasMessage(next.input, "user", keep) || testdir.HasMessage(next.input, "user", withdrawn) {
 		t.Fatal("next request did not preserve the remaining word alone")
 	}
@@ -118,6 +118,6 @@ func TestChatInterruptReply(t *testing.T) {
 	provider := make(chatProvider)
 	s := chatStart(t, projectRepo(t), provider.chatServe)
 	s.sendMessage(s.path, "Draft a long reply.")
-	receive(t, provider, "conversation request")
+	receive(t, provider, s.events, "conversation request")
 	s.chatInterrupt()
 }

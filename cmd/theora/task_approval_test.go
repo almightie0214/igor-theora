@@ -50,9 +50,9 @@ func taskApprovalCard(c *testConsole, events <-chan consoleEvent, path, contract
 	return path + "/permissions/" + id
 }
 
-func taskStopApprovedRun(t *testing.T, c *testConsole, id string) {
+func taskStopApprovedRun(t *testing.T, c *testConsole, id string, events <-chan consoleEvent) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 15*time.Second)
+	ctx, cancel := testdir.IdleContext(t.Context(), events, 15*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "POST", c.base+"/api/tasks/"+id+"/stop", nil)
 	if err != nil {
@@ -117,19 +117,15 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 	}
 	attach := watchRun(t, c.pid)
 	var runID string
-	t.Cleanup(func() {
+	defer func() {
 		exited := attach()
 		if runID != "" {
-			taskStopApprovedRun(t, c, runID)
+			taskStopApprovedRun(t, c, runID, events)
 		}
 		if exited != nil {
-			select {
-			case <-exited:
-			case <-time.After(15 * time.Second):
-				t.Error("detached run did not exit after stop")
-			}
+			waitEvent(t, exited, events, "detached run to exit after stop")
 		}
-	})
+	}()
 	c.call("POST", first, approve, http.StatusOK)
 	waitConsole(t, events, "request to confirm the changed contract", func() bool {
 		v := c.view(path)

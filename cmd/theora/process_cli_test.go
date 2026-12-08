@@ -1,7 +1,9 @@
 package main_test
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -72,13 +74,17 @@ func TestProcessConsoleAddress(t *testing.T) {
 		t.Fatal("console unavailable at the printed address")
 	}
 	child := childCLI(t, home, profile, "", "console", "--addr", "127.0.0.1:0")
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	activity := make(testdir.OutputActivity, 1)
+	ctx, cancel := testdir.IdleContext(t.Context(), activity, 10*time.Second)
 	defer cancel()
 	second := exec.CommandContext(ctx, child.Path, child.Args[1:]...)
 	second.Env = child.Env
-	out, err := second.CombinedOutput()
-	if ctx.Err() != nil || !slices.Contains(strings.Fields(string(out)), c.base) {
-		t.Fatalf("second console: %v: %s", err, out)
+	var out bytes.Buffer
+	output := io.MultiWriter(&out, activity)
+	second.Stdout, second.Stderr = output, output
+	err := second.Run()
+	if ctx.Err() != nil || !slices.Contains(strings.Fields(out.String()), c.base) {
+		t.Fatalf("second console: %v (%v): %s", err, context.Cause(ctx), &out)
 	}
 }
 
