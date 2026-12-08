@@ -62,7 +62,7 @@ func TestAccountProviderToolReply(t *testing.T) {
 		t.Run(tc.provider+"/"+tc.auth, func(t *testing.T) {
 			t.Parallel()
 			home, profile := testdir.Home(t)
-			accountSettings(t, home, accountRoles(accountTarget(tc.provider, "chat")))
+			writeSettings(t, home, allRoles(modelTarget(tc.provider, "chat")))
 			var credential any = map[string]string{"provider": tc.provider, "api_key": "fixture-key"}
 			switch tc.auth {
 			case "ChatGPT", "OAuth":
@@ -70,10 +70,10 @@ func TestAccountProviderToolReply(t *testing.T) {
 			case "service-account":
 				credential = accountVertexCredential(t)
 			}
-			accountWriteJSON(t, filepath.Join(profile, ".theora", "secrets", tc.provider+"-auth.json"), credential)
-			repo := chatRepo(t)
+			testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", tc.provider+"-auth.json"), credential)
+			repo := projectRepo(t)
 			testdir.Write(t, filepath.Join(repo, "title.txt"), accountBook)
-			model := accountServer(t, func(w http.ResponseWriter, r *http.Request) {
+			model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 				if tc.provider == "vertex" && r.Host == "oauth2.googleapis.com" && r.URL.Path == "/token" {
 					io.WriteString(w, `{"access_token":"fixture-vertex","expires_in":3600,"token_type":"Bearer"}`)
 					return
@@ -101,7 +101,7 @@ func TestAccountProviderToolReply(t *testing.T) {
 			c := startConsole(t, home, profile, model)
 			events := c.events(t.Context(), "")
 			path := c.createConversation(repo, "Read title.txt and tell me the title.")
-			accountWaitReply(t, c, events, path, "The title is "+accountBook+".")
+			c.waitReply(events, path, "The title is "+accountBook+".")
 		})
 	}
 }
@@ -114,13 +114,13 @@ func accountResponses(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	}
 	for _, item := range req.Items {
 		if item.Kind == "function_call_output" && item.CallID == "lookup" {
-			testdir.WriteModelResponse(t, w, accountText(accountBookAnswer(item.Output)))
+			testdir.WriteModelResponse(t, w, testdir.Text(accountBookAnswer(item.Output)))
 			return
 		}
 	}
-	call := testdir.TaskCall("read", "path", "title.txt")
+	call := testdir.Call("read", "path", "title.txt")
 	call.CallID = "lookup"
-	testdir.WriteModelResponse(t, w, testdir.TaskReply(call))
+	testdir.WriteModelResponse(t, w, testdir.Reply(call))
 }
 
 func accountMessages(w http.ResponseWriter, r *http.Request) {

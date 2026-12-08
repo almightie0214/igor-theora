@@ -11,7 +11,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func processRunPID(t *testing.T, parent int) int {
+func runPID(t *testing.T, parent int) int {
 	t.Helper()
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -35,7 +35,7 @@ func processRunPID(t *testing.T, parent int) int {
 	return 0
 }
 
-func processWaitHandle(handle uintptr) error {
+func waitHandle(handle uintptr) error {
 	_, err := windows.WaitForSingleObject(windows.Handle(handle), windows.INFINITE)
 	return err
 }

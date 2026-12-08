@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,7 +40,7 @@ func TestConsolePushSubscription(t *testing.T) {
 	j := consoleNewJob(t)
 	var tabletRetired atomic.Bool
 	devices := map[string]chan struct{}{"/tablet": make(chan struct{}, 1), "/phone": make(chan struct{}, 1)}
-	device := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	device := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		receiver, ok := devices[r.URL.Path]
 		if !ok {
@@ -55,9 +54,8 @@ func TestConsolePushSubscription(t *testing.T) {
 		case receiver <- struct{}{}:
 		default:
 		}
-	}))
-	t.Cleanup(device.Close)
-	c := startConsole(t, j.home, j.profile, device.URL)
+	})
+	c := startConsole(t, j.home, j.profile, device)
 	subscription := func(action, path string) {
 		c.call("POST", "/api/push/"+action, map[string]string{"endpoint": "https://push.example.test" + path}, 200)
 	}
@@ -75,7 +73,7 @@ func TestConsolePushSubscription(t *testing.T) {
 	subscription("unsubscribe", "/tablet")
 	tabletRetired.Store(true)
 	subscription("subscribe", "/phone")
-	consoleAddJob(t, j.home, j.profile, chatRepo(t)).finish()
+	consoleAddJob(t, j.home, j.profile, projectRepo(t)).finish()
 	expect("/phone")
 
 	path := filepath.Join(j.profile, ".theora", "secrets", "console-vapid.json")

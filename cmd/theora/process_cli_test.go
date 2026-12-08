@@ -2,7 +2,6 @@ package main_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"os"
 	"os/exec"
@@ -30,22 +29,11 @@ func TestProcessHelp(t *testing.T) {
 	}
 }
 
-func processAddTask(t *testing.T, home, profile, repo string) string {
-	t.Helper()
-	spec, err := json.Marshal(map[string]any{"repo": repo, "base": "main", "outcome": "Publish the note", "criteria": []map[string]string{{"text": "The note is ready", "verify": "review"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(testdir.New(t), "note.json")
-	testdir.Write(t, path, string(spec))
-	return addTaskCLI(t, home, profile, path)
-}
-
 // Behavior 91: status finds the installed home's Tasks from another directory and explains how to select a home outside an installation.
 func TestProcessInstalledStatus(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	id := processAddTask(t, home, profile, chatRepo(t))
+	id := registerTask(t, home, profile, projectRepo(t), "Publish the note", "The note is ready")
 	cwd := testdir.New(t)
 	cmd := childCLI(t, home, profile, "", "status")
 	cmd.Dir = cwd

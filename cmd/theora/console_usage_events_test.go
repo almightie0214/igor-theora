@@ -18,8 +18,7 @@ import (
 
 func consoleChat(t *testing.T) *testConsole {
 	t.Helper()
-	home, profile := testdir.Home(t)
-	chatConfig(t, home, profile)
+	home, profile := configuredHome(t)
 	model := testdir.ModelServer(t, func(*http.Request, codex.Request) (codex.Response, error) {
 		return codex.Response{Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "Edition ready."}}, Usage: codex.Usage{Input: 93, CachedInput: 20, Output: 11}}, nil
 	})
@@ -34,10 +33,7 @@ func consoleChatReply(c *testConsole, repo, title string) conversation.View {
 	path := c.createConversation(repo, title)
 	var view conversation.View
 	waitConsole(c.t, events, "edition reply", func() bool {
-		c.get(path, &view)
-		if view.Status == "error" {
-			c.t.Fatal(view.Error)
-		}
+		view = c.view(path)
 		return view.Status == "idle" && len(view.Items) > 0 && view.Items[len(view.Items)-1].Text == "Edition ready."
 	})
 	return view
@@ -46,7 +42,7 @@ func consoleChatReply(c *testConsole, repo, title string) conversation.View {
 // Behavior 76: selecting a project and period reports where the tokens in that range were used.
 func TestConsoleUsageScope(t *testing.T) {
 	t.Parallel()
-	repo, other := chatRepo(t), chatRepo(t)
+	repo, other := projectRepo(t), projectRepo(t)
 	c := consoleChat(t)
 	consoleChatReply(c, repo, "Earlier edition")
 	since := time.Now().UTC().Format(time.RFC3339Nano)
@@ -78,24 +74,10 @@ func TestConsoleUsageScope(t *testing.T) {
 	t.Fatalf("missing assistant model usage: %+v", report.Rows[0].Details)
 }
 
-func consoleNextEvent(t *testing.T, stream <-chan consoleEvent) consoleEvent {
-	t.Helper()
-	select {
-	case e, ok := <-stream:
-		if !ok {
-			t.Fatal("event stream closed")
-		}
-		return e
-	case <-time.After(15 * time.Second):
-		t.Fatal("event stream made no progress")
-	}
-	return consoleEvent{}
-}
-
 // Behavior 77: reconnecting resumes after the last received event, or requests a full refresh when the backlog exceeds the replay limit.
 func TestConsoleReplayCursor(t *testing.T) {
 	t.Parallel()
-	repo := chatRepo(t)
+	repo := projectRepo(t)
 	c := consoleChat(t)
 	chat := consoleChatReply(c, repo, "Plan the next edition")
 	path := "/api/conversations/" + chat.ID + "/todos"
@@ -105,11 +87,11 @@ func TestConsoleReplayCursor(t *testing.T) {
 	live, disconnect := context.WithCancel(t.Context())
 	defer disconnect()
 	stream := c.events(live, "")
-	if e := consoleNextEvent(t, stream); e.Kind != "ready" {
+	if e := receive(t, stream, "console event"); e.Kind != "ready" {
 		t.Fatalf("stream opened with %+v", e)
 	}
 	todo("Select a title")
-	last := consoleNextEvent(t, stream)
+	last := receive(t, stream, "console event")
 	if last.Kind != "todo" || last.ID == "" {
 		t.Fatalf("no cursor for the delivered change: %+v", last)
 	}
@@ -118,19 +100,19 @@ func TestConsoleReplayCursor(t *testing.T) {
 	reconnected, disconnectAgain := context.WithCancel(t.Context())
 	defer disconnectAgain()
 	stream = c.events(reconnected, last.ID)
-	replay := consoleNextEvent(t, stream)
+	replay := receive(t, stream, "console event")
 	var change store.Event
 	if replay.Kind != "todo" || replay.ID == last.ID || json.Unmarshal([]byte(replay.Data), &change) != nil || change.Conversation != chat.ID || !strings.Contains(change.Summary, "0") {
 		t.Fatalf("unexpected replay after %s: %+v", last.ID, replay)
 	}
-	if e := consoleNextEvent(t, stream); e.Kind != "ready" {
+	if e := receive(t, stream, "console event"); e.Kind != "ready" {
 		t.Fatalf("unexpected replayed event: %+v", e)
 	}
 	disconnectAgain()
 	for i := range 501 {
 		todo(fmt.Sprintf("Review section %d", i+1))
 	}
-	reset := consoleNextEvent(t, c.events(t.Context(), replay.ID))
+	reset := receive(t, c.events(t.Context(), replay.ID), "console event")
 	if reset.Kind != "reset" {
 		t.Fatalf("expected a full refresh, received %+v", reset)
 	}

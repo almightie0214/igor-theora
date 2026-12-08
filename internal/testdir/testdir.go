@@ -2,6 +2,7 @@
 package testdir
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,7 +10,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
 // repoBase finds the shared scratch directory for packages two levels below the repository root.
@@ -74,6 +77,9 @@ func New(t *testing.T) string {
 func Home(t *testing.T) (home, profile string) {
 	t.Helper()
 	home, profile = New(t), New(t)
+	if _, err := taskloop.PrepareHome(home); err != nil {
+		t.Fatal(err)
+	}
 	private := filepath.Join(profile, ".theora")
 	for _, dir := range []string{private, filepath.Join(private, "secrets")} {
 		if err := fileio.EnsurePrivateDirectory(dir); err != nil {
@@ -92,4 +98,18 @@ func Write(t *testing.T, path, contents string) {
 	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func WriteJSON(t *testing.T, path string, v any) {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	Write(t, path, string(data))
+}
+
+func WriteMCPServers(t *testing.T, profile string, servers map[string]config.MCPServer) {
+	t.Helper()
+	WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "mcp.json"), map[string]any{"servers": servers})
 }

@@ -36,21 +36,21 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 	c.sandboxOpen()
 	parent := filepath.Join(c.home, "sandbox")
 	testdir.Write(t, parent, "occupied")
-	c.sandboxSend("Run sample")
+	c.sendMessage(c.path, "Run sample")
 	p := c.sandboxPending()
 	if p.Target != command || !strings.Contains(p.Reason, "샌드박스") {
 		t.Fatalf("permission card: %s (%s)", p.Target, p.Reason)
 	}
 	c.sandboxAnswer(p, "deny")
 	c.sandboxReply("Run sample")
-	c.sandboxSend("Simple command")
+	c.sendMessage(c.path, "Simple command")
 	if got := c.sandboxReply("Simple command"); !strings.Contains(got, "available") {
 		t.Fatalf("independent command: %s", got)
 	}
 	if err := os.Remove(parent); err != nil {
 		t.Fatal(err)
 	}
-	c.sandboxSend("Retry sample")
+	c.sendMessage(c.path, "Retry sample")
 	got := c.sandboxReply("Retry sample")
 	if !strings.Contains(got, "Inside") || strings.Contains(got, "exit_code=0") || !strings.Contains(got, "샌드박스") {
 		t.Fatalf("restricted command: %s", got)

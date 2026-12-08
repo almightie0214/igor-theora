@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,49 +12,14 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
-
-func accountTarget(provider, model string) config.Target {
-	return config.Target{Provider: provider, Model: model, Effort: "low", ContextWindow: 100000}
-}
-
-func accountRoles(target config.Target) config.Roles {
-	one := []config.Target{target}
-	return config.Roles{Orchestrator: one, Implementer: one, Reviewer: one, Assistant: one}
-}
-
-func accountWriteJSON(t *testing.T, path string, v any) {
-	t.Helper()
-	data, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	testdir.Write(t, path, string(data))
-}
-
-func accountSettings(t *testing.T, home string, roles config.Roles) {
-	t.Helper()
-	accountWriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"roles": roles})
-}
-
-func accountServer(t *testing.T, handler http.HandlerFunc) string {
-	t.Helper()
-	server := httptest.NewServer(handler)
-	t.Cleanup(server.Close)
-	return server.URL
-}
-
-func accountText(text string) codex.Response {
-	return testdir.TaskReply(codex.Item{Kind: "message", Role: "assistant", Text: text})
-}
 
 // Behavior 57: logging in to a provider lets that account request a model response.
 func TestAccountLogin(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	accountSettings(t, home, accountRoles(accountTarget("coral", "chat")))
+	writeSettings(t, home, allRoles(modelTarget("coral", "chat")))
 	const key = "coral-fixture-login"
 	login := childCLI(t, home, profile, "", "login", "coral")
 	login.Stdin = strings.NewReader(key + "\n")
@@ -67,13 +31,13 @@ func TestAccountLogin(t *testing.T) {
 		if r.Host != "inference.coralbricks.ai" || r.Header.Get("Authorization") != "Bearer "+key {
 			return codex.Response{}, &testdir.HTTPError{Status: 401}
 		}
-		return accountText(answer), nil
+		return testdir.Text(answer), nil
 	})
-	repo := chatRepo(t)
+	repo := projectRepo(t)
 	c := startConsole(t, home, profile, model)
 	events := c.events(t.Context(), "")
 	path := c.createConversation(repo, "Can I send messages?")
-	accountWaitReply(t, c, events, path, answer)
+	c.waitReply(events, path, answer)
 }
 
 // Behavior 58: checking account status in a home with no Tasks leaves no empty work database.
@@ -107,10 +71,10 @@ func TestAccountRefreshQuotas(t *testing.T) {
 		credential := accountOAuth("codex")
 		credential["account_id"] = "member" + suffix
 		credential["access_token"] = "token" + suffix
-		accountWriteJSON(t, filepath.Join(secrets, "codex-auth"+suffix+".json"), credential)
+		testdir.WriteJSON(t, filepath.Join(secrets, "codex-auth"+suffix+".json"), credential)
 	}
 	var unavailable atomic.Bool
-	model := accountServer(t, func(w http.ResponseWriter, r *http.Request) {
+	model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/backend-api/wham/usage" {
 			http.NotFound(w, r)
 			return
@@ -179,10 +143,10 @@ func accountWantQuota(t *testing.T, c *testConsole, account string, remaining fl
 func TestAccountRefreshModels(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	accountSettings(t, home, accountRoles(accountTarget("codex", "chat")))
-	accountWriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
+	writeSettings(t, home, allRoles(modelTarget("codex", "chat")))
+	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))
 	var dropped atomic.Bool
-	model := accountServer(t, func(w http.ResponseWriter, r *http.Request) {
+	model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/backend-api/codex/models" {
 			http.NotFound(w, r)
 			return
@@ -217,7 +181,7 @@ func TestAccountLogout(t *testing.T) {
 		account["email"] = "reader" + suffix + "@example.invalid"
 		account["account_id"] = "reader" + suffix
 		account["access_token"] = "credential" + suffix
-		accountWriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth"+suffix+".json"), account)
+		testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth"+suffix+".json"), account)
 	}
 	if out, err := childCLI(t, home, profile, "", "logout", "codex").CombinedOutput(); err != nil {
 		t.Fatalf("logout: %v: %s", err, out)

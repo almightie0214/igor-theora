@@ -1,7 +1,6 @@
 package taskloop_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -44,11 +43,7 @@ lines.on("line", line => {
 	for _, name := range []string{"closed", "open"} {
 		servers[name] = config.MCPServer{Command: []string{"node", server, name}}
 	}
-	data, err := json.Marshal(map[string]any{"servers": servers})
-	if err != nil {
-		t.Fatal(err)
-	}
-	testdir.Write(t, filepath.Join(f.opts.Profile, ".theora", "secrets", "mcp.json"), string(data))
+	testdir.WriteMCPServers(t, f.opts.Profile, servers)
 	closed := call("mcp__closed__lookup")
 	open := call("mcp__open__lookup")
 	deliver := sandboxDeliver(open)

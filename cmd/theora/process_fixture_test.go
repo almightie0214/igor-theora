@@ -119,63 +119,154 @@ type testConsole struct {
 	t           *testing.T
 	base, login string
 	client      *http.Client
+	pid         int
 	stop        func()
 }
 
 // startConsole opens a real loopback console, authenticates with its printed URL, and reaps the process at cleanup.
-func startConsole(t *testing.T, home, profile, modelURL string) *testConsole {
+func startConsole(t *testing.T, home, profile, model string) *testConsole {
 	t.Helper()
-	cmd := childCLI(t, home, profile, modelURL, "console", "--addr", "127.0.0.1:0")
-	// The stop function owns termination and Wait, including during test cleanup.
+	return launchConsole(t, home, profile, model, nil)
+}
+
+func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<- string) *testConsole {
+	t.Helper()
+	cmd := childCLI(t, home, profile, model, "console", "--addr", "127.0.0.1:0")
 	cmd.Cancel = nil
-	stderr, err := cmd.StderrPipe()
+	pipe, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = cmd.Start(); err != nil {
+	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	first := make(chan string, 1)
-	go func() {
-		lines := bufio.NewReader(stderr)
-		line, _ := lines.ReadString('\n')
-		first <- line
-		io.Copy(io.Discard, lines)
-	}()
+	stopping := make(chan struct{})
+	drained := make(chan struct{})
+	go scanConsole(pipe, first, diagnostics, stopping, drained)
 	stop := sync.OnceFunc(func() {
+		close(stopping)
 		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 			t.Error(err)
 		}
+		<-drained
 		if err := cmd.Wait(); err != nil {
-			if _, exit := errors.AsType[*exec.ExitError](err); !exit {
+			if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 				t.Error(err)
 			}
 		}
 	})
 	t.Cleanup(stop)
-	var line string
-	select {
-	case line = <-first:
-	case <-time.After(20 * time.Second):
-		t.Fatal("no startup message from console")
-	}
-	login, ok := strings.CutPrefix(strings.TrimSpace(line), "console: ")
-	if !ok {
-		t.Fatalf("console startup: %q", line)
-	}
-	base, _, ok := strings.Cut(login, "/login?token=")
-	if !ok {
-		t.Fatalf("console did not publish a login URL: %q", login)
+	line := receive(t, first, "console startup")
+	login, ok := strings.CutPrefix(line, "console: ")
+	base, _, valid := strings.Cut(login, "/login?token=")
+	if !ok || !valid || !strings.HasPrefix(base, "http://127.0.0.1:") {
+		t.Fatalf("console startup: %s", line)
 	}
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &testConsole{t: t, base: base, login: login, stop: stop, client: &http.Client{Jar: jar}}
+	c := &testConsole{t: t, base: base, login: login, client: &http.Client{Jar: jar}, stop: stop, pid: cmd.Process.Pid}
 	resp, err := c.client.Get(login)
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
 	return c
+}
+
+func receive[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case value, ok := <-ch:
+		if !ok {
+			t.Fatalf("stream closed while waiting for %s", what)
+		}
+		return value
+	case <-time.After(20 * time.Second):
+		t.Fatalf("no progress waiting for %s", what)
+		var zero T
+		return zero
+	}
+}
+
+// watchRun pins the detached child for exit notification and reaps it on test failure.
+func watchRun(t *testing.T, parent int) func() <-chan struct{} {
+	t.Helper()
+	var child *os.Process
+	var waitErr error
+	exited := make(chan struct{})
+	attach := func() <-chan struct{} {
+		t.Helper()
+		if child != nil {
+			return exited
+		}
+		pid := runPID(t, parent)
+		if pid == 0 {
+			return nil
+		}
+		proc, err := os.FindProcess(pid)
+		if err != nil {
+			if runPID(t, parent) != pid {
+				return nil
+			}
+			t.Fatal(err)
+		}
+		if runPID(t, parent) != pid {
+			if err := proc.Release(); err != nil {
+				t.Error(err)
+			}
+			return nil
+		}
+		child = proc
+		go func() {
+			var pollErr error
+			err := proc.WithHandle(func(h uintptr) { pollErr = waitHandle(h) })
+			waitErr = errors.Join(err, pollErr)
+			close(exited)
+		}()
+		return exited
+	}
+	t.Cleanup(func() {
+		if attach() == nil {
+			return
+		}
+		select {
+		case <-exited:
+		default:
+			if err := child.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				t.Error(err)
+			}
+			<-exited
+		}
+		if waitErr != nil {
+			t.Error(waitErr)
+		}
+		if err := child.Release(); err != nil {
+			t.Error(err)
+		}
+	})
+	return attach
+}
+
+func scanConsole(pipe io.Reader, first chan<- string, diagnostics chan<- string, stopping <-chan struct{}, drained chan<- struct{}) {
+	defer close(drained)
+	if diagnostics != nil {
+		defer close(diagnostics)
+	}
+	defer close(first)
+	s := bufio.NewScanner(pipe)
+	if s.Scan() {
+		first <- s.Text()
+	}
+	for s.Scan() {
+		if diagnostics == nil {
+			continue
+		}
+		select {
+		case diagnostics <- s.Text():
+		case <-stopping:
+		}
+	}
 }

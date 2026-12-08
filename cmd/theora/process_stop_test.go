@@ -19,8 +19,8 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	home, profile := testdir.Home(t)
-	id := processAddTask(t, home, profile, chatRepo(t))
-	chatConfig(t, home, profile)
+	id := registerTask(t, home, profile, projectRepo(t), "Publish the note", "The note is ready")
+	configureModel(t, home, profile)
 	started := make(chan struct{}, 1)
 	model := testdir.ModelServer(t, func(r *http.Request, _ codex.Request) (codex.Response, error) {
 		select {
@@ -52,7 +52,7 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 			t.Log(output.String())
 		}
 	})
-	processReceive(t, started, "running Task's provider request")
+	receive(t, started, "running Task's provider request")
 	c.call("POST", path+"/stop", nil, 200)
 	waitConsole(t, events, "Task to stop", func() bool {
 		var detail store.ConsoleDetail

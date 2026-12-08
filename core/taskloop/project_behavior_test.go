@@ -77,11 +77,7 @@ func TestLandingOnAdvancedRemote(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		check = fmt.Sprintf("if exist peer.txt if exist document.txt echo checked > \"%s\"", verified)
 	}
-	definition, err := json.Marshal(map[string]any{"checks": []any{map[string]string{"run": check}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	testdir.Write(t, filepath.Join(peer, "theora.gate.json"), string(definition))
+	testdir.WriteJSON(t, filepath.Join(peer, "theora.gate.json"), map[string]any{"checks": []any{map[string]string{"run": check}}})
 	f.gitAt(peer, "add", ".")
 	f.gitAt(peer, "commit", "-m", "peer change")
 	ahead := f.gitAt(peer, "rev-parse", "HEAD")

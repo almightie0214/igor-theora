@@ -8,6 +8,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 const gateDocumentTest = `package document
@@ -46,7 +47,7 @@ func TestGatePinsReviewedAcceptance(t *testing.T) {
 	)
 	f.review = turns(
 		respond(call("report", "findings", []session.Finding{{Number: 7, Location: file, Observation: "any nonempty document passes", Expected: "require the exact text"}})),
-		gateClosed(false, 7), gateClosed(true, 7), gatePass(), gatePass(),
+		gateClosed(false, 7), gateClosed(true, 7), testdir.NoFindings(), testdir.NoFindings(),
 	)
 	authors, reviewer := gateRecord(&f.impl), gateRecord(&f.review)
 	f.finish()
@@ -86,7 +87,7 @@ func TestGateProtectsPinnedAcceptance(t *testing.T) {
 		respond(write(file, "package document\nimport \"testing\"\nfunc TestDocument(t *testing.T) {}\n"), call("shell", "command", removeExpected), write("document.txt", "draft"), done()),
 		respond(write(file, source), write(expected, "ready"), write("document.txt", "ready"), gateFixed("restored the checks and corrected the document", "", 1, 2)),
 	)
-	f.review = turns(gatePass(), gateClosed(true, 1, 2), gatePass())
+	f.review = turns(testdir.NoFindings(), gateClosed(true, 1, 2), testdir.NoFindings())
 	coordinator, authors, reviewer := gateRecord(&f.coord), gateRecord(&f.impl), gateRecord(&f.review)
 	f.finish()
 	v := gateRejected(t, coordinator())

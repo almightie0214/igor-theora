@@ -32,23 +32,22 @@ func sandboxConsole(t *testing.T, actions map[string]func(codex.Request) codex.I
 			if act, ok := actions[item.Text]; ok && item.Role == "user" {
 				subject = item.Text
 				if result == nil {
-					return testdir.TaskReply(act(q)), nil
+					return testdir.Reply(act(q)), nil
 				}
 				reply = *result
 				break
 			}
 		}
-		return testdir.TaskReply(codex.Item{Kind: "message", Role: "assistant", Text: subject + " " + reply}), nil
+		return testdir.Text(subject + " " + reply), nil
 	})
-	home, profile := testdir.Home(t)
-	chatConfig(t, home, profile)
-	repo := chatRepo(t)
+	home, profile := configuredHome(t)
+	repo := projectRepo(t)
 	c := startConsole(t, home, profile, model)
 	return &sandboxChat{testConsole: c, home: home, profile: profile, repo: repo, eventsCh: c.events(t.Context(), "")}
 }
 
 func sandboxCall(name string, fields ...any) func(codex.Request) codex.Item {
-	return func(codex.Request) codex.Item { return testdir.TaskCall(name, fields...) }
+	return func(codex.Request) codex.Item { return testdir.Call(name, fields...) }
 }
 
 func (c *sandboxChat) sandboxOpen() {
@@ -60,18 +59,9 @@ func (c *sandboxChat) sandboxOpen() {
 func (c *sandboxChat) sandboxWait(what string, check func(conversation.View) bool) {
 	c.t.Helper()
 	waitConsole(c.t, c.eventsCh, what, func() bool {
-		var v conversation.View
-		c.get(c.path, &v)
-		if v.Status == "error" {
-			c.t.Fatal(v.Error)
-		}
+		v := c.view(c.path)
 		return check(v)
 	})
-}
-
-func (c *sandboxChat) sandboxSend(word string) {
-	c.t.Helper()
-	c.call("POST", c.path+"/messages", map[string]string{"text": word}, 200)
 }
 
 func (c *sandboxChat) sandboxReply(word string) string {

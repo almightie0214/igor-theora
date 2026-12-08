@@ -2,6 +2,7 @@ package taskloop_test
 
 import (
 	"encoding/json"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 	"slices"
 	"strings"
 	"testing"
@@ -27,7 +28,7 @@ func TestGateContinuesFinalReview(t *testing.T) {
 		respond(write("document.txt", "Release on 2 May"), gateFixed("included the release date", "", 8)))
 	const observation = "the release date is missing"
 	finding := call("report", "findings", []session.Finding{{Number: 8, Location: "document.txt", Observation: observation, Expected: "state the release date"}})
-	f.review = turns(respond(finding), gateClosed(true, 8), gatePass())
+	f.review = turns(respond(finding), gateClosed(true, 8), testdir.NoFindings())
 	authors, reviewer := gateRecord(&f.impl), gateRecord(&f.review)
 	f.finish()
 	if !gateMessageContains(authors(), "# 지적", "document.txt", observation) || f.git("show", "main:document.txt") != "Release on 2 May" {

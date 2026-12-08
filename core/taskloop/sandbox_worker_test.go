@@ -12,7 +12,7 @@ import (
 )
 
 // The implementer copies the tool's answer into the document the Task delivers.
-func sandboxDeliver(request codex.Item) answer {
+func sandboxDeliver(request codex.Item) testdir.Answer {
 	return func(_ *http.Request, q codex.Request) (codex.Response, error) {
 		for _, item := range q.Items {
 			if item.Kind == "function_call_output" && item.CallID == request.CallID {
@@ -44,6 +44,9 @@ func TestSRTSandboxTaskProtection(t *testing.T) {
 	bad.opts.StartWorker = nil
 	bad.register()
 	protected := filepath.Join(bad.opts.Home, "projects")
+	if err := os.Remove(protected); err != nil {
+		t.Fatal(err)
+	}
 	testdir.Write(t, protected, "a file occupies the required protected directory")
 	err := bad.run()
 	if err == nil || !strings.Contains(err.Error(), protected) || !strings.Contains(err.Error(), "directory") {

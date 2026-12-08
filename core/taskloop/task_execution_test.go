@@ -15,10 +15,6 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func taskHas(q codex.Request, text string) bool {
-	return slices.ContainsFunc(q.Items, func(i codex.Item) bool { return strings.Contains(i.Text, text) || strings.Contains(i.Output, text) })
-}
-
 func taskUnexpected(q codex.Request) (codex.Response, error) {
 	return codex.Response{}, &testdir.HTTPError{Status: 400, Body: fmt.Sprintf("unexpected request to %s", q.Model)}
 }
@@ -34,17 +30,17 @@ func TestTaskImplementerKeepsCorrection(t *testing.T) {
 		call("propose_done", "reason", "cover finished"),
 	))
 	f.impl = func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		last := q.Items[len(q.Items)-1]
+		last := testdir.LastItem(q)
 		switch {
 		case strings.Contains(last.Text, "작업 메모를 JSON"):
 			memo := `{"plan":"finish the cover","remaining":[],"findings":[],"blockers":[],"discarded":[],"decisions":[],"title":"cover","decision":"","history":"","instructions":[]}`
 			return respond(codex.Item{Kind: "message", Role: "assistant", Text: memo}), nil
-		case taskHas(q, "# 작업 메모"):
-			if !taskHas(q, correction) {
+		case testdir.ContainsText(q, "# 작업 메모"):
+			if !testdir.ContainsText(q, correction) {
 				return taskUnexpected(q)
 			}
 			return respond(call("edit", "path", "cover.txt", "old", "blue", "new", "saffron"), done()), nil
-		case taskHas(q, correction):
+		case testdir.ContainsText(q, correction):
 			res := respond(call("read", "path", "base.txt"))
 			res.Usage.Input = 990
 			return res, nil
@@ -67,15 +63,15 @@ func TestTaskCoordinatorHandoff(t *testing.T) {
 		switch {
 		case slices.ContainsFunc(q.Items, func(i codex.Item) bool { return i.Kind == "function_call" && i.Name == "wait" }):
 			return codex.Response{}, &testdir.HTTPError{Status: 400, Body: `{"error":{"code":"context_length_exceeded","message":"context window full"}}`}
-		case taskHas(q, "Which edition") && taskHas(q, f.task.Outcome):
+		case testdir.ContainsText(q, "Which edition") && testdir.ContainsText(q, f.task.Outcome):
 			return respond(call("answer", "piece", "p1", "text", "Finish in indigo."), call("wait"), call("propose_done", "reason", "edition ready")), nil
-		case !taskHas(q, "Which edition"):
+		case !testdir.ContainsText(q, "Which edition"):
 			return respond(call("spawn", "description", "Write the edition label"), call("wait")), nil
 		}
 		return taskUnexpected(q)
 	}
 	f.impl = func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		if taskHas(q, "Finish in indigo.") {
+		if testdir.ContainsText(q, "Finish in indigo.") {
 			return respond(write("edition.txt", "indigo"), done()), nil
 		}
 		return respond(call("ask", "question", "Which edition should I write?")), nil
@@ -143,9 +139,9 @@ func TestTaskRollback(t *testing.T) {
 			return first(r, q)
 		case slices.ContainsFunc(q.Items, func(i codex.Item) bool { return i.Name == "answer" && strings.Contains(i.Arguments, choose) }):
 			return respond(call("rollback", "snapshot", snapshot), call("propose_done", "reason", "earlier draft restored")), nil
-		case taskHas(q, "active pieces"):
+		case testdir.ContainsText(q, "active pieces"):
 			return respond(call("answer", "piece", "p2", "text", choose), call("wait")), nil
-		case taskHas(q, "Keep experimenting?") && !slices.ContainsFunc(q.Items, func(i codex.Item) bool { return i.Name == "rollback" }):
+		case testdir.ContainsText(q, "Keep experimenting?") && !slices.ContainsFunc(q.Items, func(i codex.Item) bool { return i.Name == "rollback" }):
 			return respond(call("rollback", "snapshot", snapshot)), nil
 		}
 		return taskUnexpected(q)
@@ -161,7 +157,7 @@ func TestTaskRepeatedFailureStops(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
 	f.coord = func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		if !taskHas(q, "draft") {
+		if !testdir.ContainsText(q, "draft") {
 			return respond(call("spawn", "description", "write draft"), call("wait"), call("propose_done", "reason", "draft ready")), nil
 		}
 		return respond(call("propose_done", "reason", "same draft")), nil

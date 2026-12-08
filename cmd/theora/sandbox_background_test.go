@@ -43,7 +43,7 @@ func sandboxBackground(t *testing.T, question, tool string) (*sandboxChat, net.C
 			var id uint64
 			if item.Kind == "function_call_output" {
 				if _, err := fmt.Sscanf(item.Output, "id=%d", &id); err == nil {
-					return testdir.TaskCall(tool, "id", id)
+					return testdir.Call(tool, "id", id)
 				}
 			}
 		}
@@ -55,7 +55,7 @@ func sandboxBackground(t *testing.T, question, tool string) (*sandboxChat, net.C
   const socket = require("node:net").connect(%d, "127.0.0.1", () => socket.write(process.pid + "\n"));
 });`, port))
 	c.sandboxOpen()
-	c.sandboxSend(start)
+	c.sendMessage(c.path, start)
 	c.sandboxAnswer(c.sandboxPending(), "allow_once")
 	if got := c.sandboxReply(start); !strings.HasPrefix(got, "id=") {
 		t.Fatalf("starting preview: %s", got)
@@ -80,7 +80,7 @@ func TestSandboxBackgroundOutput(t *testing.T) {
 	t.Parallel()
 	const question = "Show preview progress"
 	c, _ := sandboxBackground(t, question, "shell_output")
-	c.sandboxSend(question)
+	c.sendMessage(c.path, question)
 	if got := c.sandboxReply(question); !strings.Contains(got, "Preview ready") || !strings.Contains(got, "running") {
 		t.Fatalf("preview output: %s", got)
 	}
@@ -102,7 +102,7 @@ func TestSandboxStopBackground(t *testing.T) {
 	if err != nil || pid <= 0 {
 		t.Fatalf("invalid preview PID %q", line)
 	}
-	c.sandboxSend(question)
+	c.sendMessage(c.path, question)
 	if got := c.sandboxReply(question); strings.Contains(got, "error:") {
 		t.Fatal(got)
 	}

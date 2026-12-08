@@ -49,7 +49,7 @@ func TestSandboxDefaultMode(t *testing.T) {
 // Behavior 47: edited rules govern the next matching request and a stale deletion is refused.
 func TestSandboxEditRules(t *testing.T) {
 	t.Parallel()
-	otherRepo := chatRepo(t)
+	otherRepo := projectRepo(t)
 	c := sandboxConsole(t, sandboxWrites("Try writing", "Write again"))
 	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "edit"}, 200)
 	c.sandboxOpen()
@@ -67,7 +67,7 @@ func TestSandboxEditRules(t *testing.T) {
 	slot := fmt.Sprintf("/api/permissions/%d", index)
 	c.call("DELETE", slot, first, 200)
 	c.call("DELETE", slot, first, 400)
-	c.sandboxSend("Try writing")
+	c.sendMessage(c.path, "Try writing")
 	if got := c.sandboxReply("Try writing"); !strings.Contains(got, "거부") {
 		t.Fatalf("write result: %s", got)
 	}
@@ -75,12 +75,12 @@ func TestSandboxEditRules(t *testing.T) {
 	other := *c
 	other.repo = otherRepo
 	other.sandboxOpen()
-	other.sandboxSend("Try writing")
+	other.sendMessage(other.path, "Try writing")
 	other.sandboxReply("Try writing")
 	other.sandboxNote("Try writing")
 
 	c.call("DELETE", slot, second, 200)
-	c.sandboxSend("Write again")
+	c.sendMessage(c.path, "Write again")
 	c.sandboxReply("Write again")
 	c.sandboxNote("Write again")
 }
@@ -92,7 +92,7 @@ func TestSandboxLiveMode(t *testing.T) {
 	c.sandboxOpen()
 	path := c.path + "/mode"
 	c.call("PUT", path, map[string]string{"mode": "edit"}, 200)
-	c.sandboxSend("First edit")
+	c.sendMessage(c.path, "First edit")
 	c.sandboxReply("First edit")
 	c.sandboxNote("First edit")
 	settings := filepath.Join(c.home, "config", "console.json")
@@ -108,7 +108,7 @@ func TestSandboxLiveMode(t *testing.T) {
 	if view.Mode != "edit" {
 		t.Fatalf("mode after failed save = %s", view.Mode)
 	}
-	c.sandboxSend("Next edit")
+	c.sendMessage(c.path, "Next edit")
 	c.sandboxReply("Next edit")
 	c.sandboxNote("Next edit")
 }
@@ -121,7 +121,7 @@ func TestSandboxPermissionAnswer(t *testing.T) {
 	for _, tc := range []struct{ word, decision string }{
 		{"Allowed edit", "allow_once"}, {"Refused edit", "deny"}, {"Restricted edit", "allow_once"},
 	} {
-		c.sandboxSend(tc.word)
+		c.sendMessage(c.path, tc.word)
 		p := c.sandboxPending()
 		if tc.word == "Restricted edit" {
 			c.call("POST", "/api/permissions", permission.Rule{Project: c.repo, Action: "write", Target: "note.txt", Effect: "deny"}, 200)

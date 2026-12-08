@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func processRunPID(t *testing.T, parent int) int {
+func runPID(t *testing.T, parent int) int {
 	t.Helper()
 	lists, err := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/children", parent))
 	if err != nil {
@@ -46,7 +46,7 @@ func processRunPID(t *testing.T, parent int) int {
 	return 0
 }
 
-func processWaitHandle(handle uintptr) error {
+func waitHandle(handle uintptr) error {
 	for {
 		_, err := unix.Poll([]unix.PollFd{{Fd: int32(handle), Events: unix.POLLIN}}, -1)
 		if !errors.Is(err, unix.EINTR) {

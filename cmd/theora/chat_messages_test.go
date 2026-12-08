@@ -21,15 +21,13 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-type chatAnswer func(*http.Request, codex.Request) (codex.Response, error)
-
 type chatSession struct {
 	*testConsole
 	events <-chan consoleEvent
 	path   string
 }
 
-func chatOpen(t *testing.T, home, profile, repo string, answer chatAnswer) *chatSession {
+func chatOpen(t *testing.T, home, profile, repo string, answer testdir.Answer) *chatSession {
 	t.Helper()
 	c := startConsole(t, home, profile, testdir.ModelServer(t, answer))
 	ctx, cancel := context.WithCancel(t.Context())
@@ -40,36 +38,14 @@ func chatOpen(t *testing.T, home, profile, repo string, answer chatAnswer) *chat
 	return s
 }
 
-func chatStart(t *testing.T, repo string, answer chatAnswer) *chatSession {
+func chatStart(t *testing.T, repo string, answer testdir.Answer) *chatSession {
 	t.Helper()
-	home, profile := testdir.Home(t)
-	chatConfig(t, home, profile)
+	home, profile := configuredHome(t)
 	return chatOpen(t, home, profile, repo, answer)
 }
 
-func chatText(text string) codex.Response {
-	return testdir.TaskReply(codex.Item{Kind: "message", Role: "assistant", Text: text})
-}
-
-func chatLast(req codex.Request) codex.Item { return req.Items[len(req.Items)-1] }
-
 func chatEcho(_ *http.Request, req codex.Request) (codex.Response, error) {
-	return chatText("Received: " + chatLast(req).Text), nil
-}
-
-func (s *chatSession) chatView() conversation.View {
-	s.t.Helper()
-	var v conversation.View
-	s.get(s.path, &v)
-	if v.Status == "error" {
-		s.t.Fatal(v.Error)
-	}
-	return v
-}
-
-func (s *chatSession) chatSend(text string) {
-	s.t.Helper()
-	s.call("POST", s.path+"/messages", map[string]string{"text": text}, 200)
+	return testdir.Text("Received: " + testdir.LastItem(req).Text), nil
 }
 
 func (s *chatSession) chatFinish(question string) conversation.View {
@@ -77,7 +53,7 @@ func (s *chatSession) chatFinish(question string) conversation.View {
 	var v conversation.View
 	title, _, _ := strings.Cut(question, "\n")
 	waitConsole(s.t, s.events, "reply to "+title, func() bool {
-		v = s.chatView()
+		v = s.view(s.path)
 		if v.Status != "idle" {
 			return false
 		}
@@ -126,7 +102,7 @@ func (s *chatSession) chatPicture(question string, pic codex.Image, want int) {
 func TestChatBrowseProjects(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	repo := chatRepo(t)
+	repo := projectRepo(t)
 	parent := filepath.Dir(repo)
 	alias := filepath.Join(parent, "private")
 	target := filepath.Join(profile, ".theora", "secrets")
@@ -150,14 +126,14 @@ func TestChatBrowseProjects(t *testing.T) {
 func TestChatImageQuestion(t *testing.T) {
 	t.Parallel()
 	pic := chatPicture(t)
-	s := chatStart(t, chatRepo(t), func(_ *http.Request, req codex.Request) (codex.Response, error) {
-		for _, img := range chatLast(req).Images {
+	s := chatStart(t, projectRepo(t), func(_ *http.Request, req codex.Request) (codex.Response, error) {
+		for _, img := range testdir.LastItem(req).Images {
 			p, err := png.Decode(bytes.NewReader(img.Data))
 			if err == nil && color.RGBAModel.Convert(p.At(0, 0)) == (color.RGBA{R: 255, A: 255}) {
-				return chatText("It is red."), nil
+				return testdir.Text("It is red."), nil
 			}
 		}
-		return chatText("No color recognized."), nil
+		return testdir.Text("No color recognized."), nil
 	})
 	const q = "What color is the pixel?"
 	s.chatPicture(q, pic, 200)
@@ -173,11 +149,11 @@ func TestChatImageQuestion(t *testing.T) {
 // Behavior 7: editing the conversation's to-do list shows the updated list when reopened.
 func TestChatEditTodos(t *testing.T) {
 	t.Parallel()
-	s := chatStart(t, chatRepo(t), chatEcho)
+	s := chatStart(t, projectRepo(t), chatEcho)
 	put := func(items ...map[string]string) { s.call("PUT", s.path+"/todos", map[string]any{"items": items}, 200) }
 	put(map[string]string{"body": "Read the brief", "status": "todo"})
 	put(map[string]string{"body": "Read the brief", "status": "done"}, map[string]string{"body": "Draw the cover", "status": "doing"})
-	got := s.chatView().Todos
+	got := s.view(s.path).Todos
 	if len(got) != 2 || got[0].Body != "Read the brief" || got[0].Status != "done" || got[1].Body != "Draw the cover" || got[1].Status != "doing" {
 		t.Fatalf("reopened to-dos = %+v", got)
 	}
@@ -186,16 +162,16 @@ func TestChatEditTodos(t *testing.T) {
 // Behavior 14: reopening an earlier conversation shows what the person and assistant said.
 func TestChatReopenHistory(t *testing.T) {
 	t.Parallel()
-	repo := chatRepo(t)
+	repo := projectRepo(t)
 	s := chatStart(t, repo, chatEcho)
 	const q = "Can we use a linen cover?"
-	s.chatSend(q)
+	s.sendMessage(s.path, q)
 	s.chatFinish(q)
 	original := s.path
 	s.path = s.createConversation(repo, "A different conversation")
 	s.chatFinish("A different conversation")
 	s.path = original
-	items := s.chatView().Items
+	items := s.view(s.path).Items
 	human := slices.IndexFunc(items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == q })
 	if human < 0 || !slices.ContainsFunc(items[human+1:], func(i conversation.Item) bool { return i.Kind == "assistant" && i.Text == "Received: "+q }) {
 		t.Fatalf("missing exchange in %+v", items)
@@ -205,7 +181,7 @@ func TestChatReopenHistory(t *testing.T) {
 // Behavior 15: opening an earlier image attachment returns the original image.
 func TestChatOpenOriginalImage(t *testing.T) {
 	t.Parallel()
-	s := chatStart(t, chatRepo(t), chatEcho)
+	s := chatStart(t, projectRepo(t), chatEcho)
 	pic := chatPicture(t)
 	const q = "Keep this swatch."
 	s.chatPicture(q, pic, 200)
@@ -223,7 +199,7 @@ func TestChatOpenOriginalImage(t *testing.T) {
 // Behavior 16: marking a new reply as seen clears the conversation's unread indicator.
 func TestChatMarkRead(t *testing.T) {
 	t.Parallel()
-	s := chatStart(t, chatRepo(t), chatEcho)
+	s := chatStart(t, projectRepo(t), chatEcho)
 	seen := func() { s.call("POST", s.path+"/seen", nil, 200) }
 	unread := func() bool {
 		var list []conversation.ListEntry
@@ -238,7 +214,7 @@ func TestChatMarkRead(t *testing.T) {
 	}
 	seen()
 	const q = "Any news?"
-	s.chatSend(q)
+	s.sendMessage(s.path, q)
 	s.chatFinish(q)
 	if !unread() {
 		t.Fatal("new reply is missing its unread indicator")

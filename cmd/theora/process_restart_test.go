@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -27,9 +26,9 @@ func TestSRTProcessConsoleCleanup(t *testing.T) {
 func processRestartSession(t *testing.T, locked bool) {
 	t.Helper()
 	home, profile := testdir.Home(t)
-	repo := chatRepo(t)
+	repo := projectRepo(t)
 	testdir.SRT(t)
-	chatConfig(t, home, profile)
+	configureModel(t, home, profile)
 	c, box, worker := processSessionFolders(t, home, profile, repo)
 	marker := filepath.Join(box, "unfinished-note.txt")
 	if locked {
@@ -47,7 +46,8 @@ func processRestartSession(t *testing.T, locked bool) {
 		})
 	}
 	c.stop()
-	restarted, _, lines := processLoggedConsole(t, home, profile, "")
+	lines := make(chan string)
+	restarted := launchConsole(t, home, profile, "", lines)
 	restarted.get("/api/tasks", new([]any))
 	for _, dir := range []string{worker, box} {
 		if locked && dir == box {
@@ -60,7 +60,7 @@ func processRestartSession(t *testing.T, locked bool) {
 	// testdir.SRT checks persistent grants while the test's project still exists.
 	if locked {
 		for {
-			line := processReceive(t, lines, "locked file diagnostic")
+			line := receive(t, lines, "locked file diagnostic")
 			if strings.Contains(line, filepath.Base(marker)) && strings.Contains(line, "정리") {
 				break
 			}
@@ -86,13 +86,13 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 				case hostPath <- filepath.Dir(path):
 				default:
 				}
-				return testdir.TaskReply(codex.Item{Kind: "message", Role: "assistant", Text: "Saved the session paths."}), nil
+				return testdir.Text("Saved the session paths."), nil
 			}
 			if i.Kind == "function_call_output" && strings.Contains(i.Output, "error:") {
-				return testdir.TaskReply(codex.Item{Kind: "message", Role: "assistant", Text: i.Output}), nil
+				return testdir.Text(i.Output), nil
 			}
 		}
-		return testdir.TaskReply(testdir.TaskCall("shell", "command", read), testdir.TaskCall("shell", "command", boxed)), nil
+		return testdir.Reply(testdir.Call("shell", "command", read), testdir.Call("shell", "command", boxed)), nil
 	})
 	c := startConsole(t, home, profile, model)
 	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "auto"}, 200)
@@ -101,13 +101,9 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 	events := c.events(ctx, "")
 	path := c.createConversation(repo, "Read the meeting notes and record the session temporary folder.")
 	waitConsole(t, events, "session commands", func() bool {
-		var v conversation.View
-		c.get(path, &v)
+		v := c.view(path)
 		if v.Pending != nil {
 			t.Fatalf("session command: %s", v.Pending.Reason)
-		}
-		if v.Status == "error" {
-			t.Fatal(v.Error)
 		}
 		return v.Status == "idle"
 	})
@@ -115,7 +111,7 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 	if err != nil {
 		t.Fatal(err)
 	}
-	box, worker := strings.TrimSpace(string(data)), processReceive(t, hostPath, "host worker output")
+	box, worker := strings.TrimSpace(string(data)), receive(t, hostPath, "host worker output")
 	for _, dir := range []string{box, worker} {
 		rel, err := filepath.Rel(home, dir)
 		if err != nil || !filepath.IsLocal(rel) || rel == "." {

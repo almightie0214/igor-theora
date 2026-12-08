@@ -33,7 +33,7 @@ func TestGateCandidateChecks(t *testing.T) {
 		respond(write("docs/guide.txt", "published guide"), write("prepare.txt", "disabled"), done()),
 		respond(write("prepare.txt", "enabled"), gateFixed("restored the preparation setting", "", 1)),
 	)
-	f.review = turns(gateClosed(true, 1), gatePass())
+	f.review = turns(gateClosed(true, 1), testdir.NoFindings())
 	coordinator, reviewer := gateRecord(&f.coord), gateRecord(&f.review)
 	f.finish()
 	v := gateRejected(t, coordinator())
@@ -63,7 +63,7 @@ func TestLegacy(t *testing.T) { t.Error("existing failure") }
 	})
 	f.coord = turns(gatePropose(false), gateRepair("p1", 1))
 	f.impl = turns(respond(write("document.txt", "broken"), done()), respond(write("document.txt", "ready"), gateFixed("restored document contents", "", 1)))
-	f.review = turns(gateClosed(true, 1), gatePass())
+	f.review = turns(gateClosed(true, 1), testdir.NoFindings())
 	coordinator := gateRecord(&f.coord)
 	f.finish()
 	v := gateRejected(t, coordinator())
@@ -82,11 +82,7 @@ func TestLegacy(t *testing.T) { t.Error("existing failure") }
 
 func gateBase(f *taskFixture, definition gate.Definition, files map[string]string) {
 	f.t.Helper()
-	data, err := json.Marshal(definition)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	testdir.Write(f.t, filepath.Join(f.task.Repo, "theora.gate.json"), string(data))
+	testdir.WriteJSON(f.t, filepath.Join(f.task.Repo, "theora.gate.json"), definition)
 	for name, content := range files {
 		testdir.Write(f.t, filepath.Join(f.task.Repo, name), content)
 	}
@@ -94,7 +90,7 @@ func gateBase(f *taskFixture, definition gate.Definition, files map[string]strin
 	f.git("commit", "-m", "prepare sample project")
 }
 
-func gateRecord(role *answer) func() []codex.Request {
+func gateRecord(role *testdir.Answer) func() []codex.Request {
 	serve := *role
 	var mu sync.Mutex
 	var received []codex.Request
@@ -142,8 +138,6 @@ func gateClosed(closed bool, numbers ...int) codex.Response {
 	}
 	return respond(call("report", "checks", checks))
 }
-
-func gatePass() codex.Response { return respond(call("report", "findings", []any{})) }
 
 type gateCandidateVerdict struct {
 	gate.Comparison

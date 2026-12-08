@@ -10,46 +10,34 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/store"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 func taskApprovalModel(r *http.Request, q codex.Request, working *atomic.Bool) (codex.Response, error) {
-	if taskTool(q, "verdict") {
-		return testdir.TaskReply(testdir.TaskCall("verdict", "missing", []string{})), nil
+	if testdir.HasTool(q, "verdict") {
+		return testdir.CallReply("verdict", "missing", []string{}), nil
 	}
-	if !taskTool(q, "task_add") {
-		if taskTool(q, "write") {
+	if !testdir.HasTool(q, "task_add") {
+		if testdir.HasTool(q, "write") {
 			// The implementer asks for work after its sandbox has started.
 			working.Store(true)
 		}
 		return taskFinish(r, q)
 	}
-	last := q.Items[len(q.Items)-1]
+	last := testdir.LastItem(q)
 	if last.Kind == "function_call_output" {
 		// Relay the registration result the assistant actually received.
-		return taskText(last.Output), nil
+		return testdir.Text(last.Output), nil
 	}
 	return taskProposal(), nil
-}
-
-func taskApprovalView(c *testConsole, path string) conversation.View {
-	c.t.Helper()
-	var v conversation.View
-	c.get(path, &v)
-	if v.Status == "error" {
-		c.t.Fatal(v.Error)
-	}
-	return v
 }
 
 func taskApprovalCard(c *testConsole, events <-chan consoleEvent, path, contract string) string {
 	c.t.Helper()
 	var id string
 	waitConsole(c.t, events, "registration card for "+contract, func() bool {
-		p := taskApprovalView(c, path).Pending
+		p := c.view(path).Pending
 		if p == nil {
 			return false
 		}
@@ -109,12 +97,8 @@ func taskApprovedRunStarted(c *testConsole, task store.TaskSummary, working bool
 func TestSRTTaskApproveSpec(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
-	home, profile := testdir.Home(t)
-	if _, err := taskloop.PrepareHome(home); err != nil {
-		t.Fatal(err)
-	}
-	chatConfig(t, home, profile)
-	repo := chatRepo(t)
+	home, profile := configuredHome(t)
+	repo := projectRepo(t)
 	var working atomic.Bool
 	model := testdir.ModelServer(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
 		return taskApprovalModel(r, q, &working)
@@ -131,16 +115,24 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 	if _, err := testdir.Git(repo, "commit", "-am", "Revise the index contract"); err != nil {
 		t.Fatal(err)
 	}
+	attach := watchRun(t, c.pid)
 	var runID string
 	t.Cleanup(func() {
+		exited := attach()
 		if runID != "" {
 			taskStopApprovedRun(t, c, runID)
 		}
-		taskWaitForRunExit(t, c, home)
+		if exited != nil {
+			select {
+			case <-exited:
+			case <-time.After(15 * time.Second):
+				t.Error("detached run did not exit after stop")
+			}
+		}
 	})
 	c.call("POST", first, approve, http.StatusOK)
 	waitConsole(t, events, "request to confirm the changed contract", func() bool {
-		v := taskApprovalView(c, path)
+		v := c.view(path)
 		if len(v.Tasks) != 0 {
 			runID = v.Tasks[0].ID
 			t.Fatal("approval of the old contract registered a Task")
@@ -152,10 +144,10 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 		}
 		return false
 	})
-	c.call("POST", path+"/messages", map[string]string{"text": "Register the index specification under the revised contract."}, http.StatusOK)
+	c.sendMessage(path, "Register the index specification under the revised contract.")
 	c.call("POST", taskApprovalCard(c, events, path, revised), approve, http.StatusOK)
 	waitConsole(t, events, "the linked Task to execute the approved specification", func() bool {
-		for _, task := range taskApprovalView(c, path).Tasks {
+		for _, task := range c.view(path).Tasks {
 			runID = task.ID
 			return taskApprovedRunStarted(c, task, working.Load())
 		}

@@ -1,12 +1,9 @@
 package main_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -14,11 +11,8 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -31,21 +25,14 @@ type consoleJob struct {
 
 func consoleAddJob(t *testing.T, home, profile, repo string) *consoleJob {
 	t.Helper()
-	spec := taskloop.Task{Repo: repo, Base: "main", Outcome: "Publish the edition note", Criteria: []gate.Criterion{{Text: "The note is ready", Verify: "review"}}}
-	data, err := json.Marshal(spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(testdir.New(t), "edition.json")
-	testdir.Write(t, path, string(data))
-	return &consoleJob{t: t, home: home, profile: profile, repo: repo, id: addTaskCLI(t, home, profile, path)}
+	id := registerTask(t, home, profile, repo, "Publish the edition note", "The note is ready")
+	return &consoleJob{t: t, home: home, profile: profile, repo: repo, id: id}
 }
 
 func consoleNewJob(t *testing.T) *consoleJob {
 	t.Helper()
-	home, profile := testdir.Home(t)
-	chatConfig(t, home, profile)
-	return consoleAddJob(t, home, profile, chatRepo(t))
+	home, profile := configuredHome(t)
+	return consoleAddJob(t, home, profile, projectRepo(t))
 }
 
 func (j *consoleJob) answer(r *http.Request, req codex.Request) (codex.Response, error) {
@@ -58,47 +45,23 @@ func (j *consoleJob) answer(r *http.Request, req codex.Request) (codex.Response,
 				}
 			}
 			items := append(slices.Clone(j.plan),
-				testdir.TaskCall("spawn", "description", "Write the edition note"),
-				testdir.TaskCall("wait"),
-				testdir.TaskCall("propose_done", "reason", "edition ready"))
-			return testdir.TaskReply(items...), nil
+				testdir.Call("spawn", "description", "Write the edition note"),
+				testdir.Call("wait"),
+				testdir.Call("propose_done", "reason", "edition ready"))
+			return testdir.Reply(items...), nil
 		case "write":
 			items := append(slices.Clone(j.work),
-				testdir.TaskCall("write", "path", "edition.txt", "content", "First edition\n"),
-				testdir.TaskCall("report", "status", "done", "summary", "edition ready"))
-			return testdir.TaskReply(items...), nil
+				testdir.Call("write", "path", "edition.txt", "content", "First edition\n"),
+				testdir.Call("report", "status", "done", "summary", "edition ready"))
+			return testdir.Reply(items...), nil
 		}
 	}
-	return testdir.TaskReply(testdir.TaskCall("report", "findings", []any{})), nil
-}
-
-func (j *consoleJob) runner() func(context.Context) error {
-	j.t.Helper()
-	db, err := store.Open(j.home)
-	if err != nil {
-		j.t.Fatal(err)
-	}
-	j.t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			j.t.Error(err)
-		}
-	})
-	var log bytes.Buffer
-	opts := taskloop.Options{Home: j.home, Profile: j.profile, Store: db, Client: testdir.Model(j.t, j.answer), WorkerExe: binaryPath("theora-worker"), Progress: &log,
-		StartWorker: func(ctx context.Context, exe, dir string, _ sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
-			return sandbox.StartHost(ctx, exe, dir, env.State)
-		}}
-	return func(ctx context.Context) error {
-		if err := taskloop.Run(ctx, j.id, opts); err != nil {
-			return fmt.Errorf("%w\n%s", err, &log)
-		}
-		return nil
-	}
+	return testdir.NoFindings(), nil
 }
 
 func (j *consoleJob) finish() {
 	j.t.Helper()
-	if err := j.runner()(j.t.Context()); err != nil {
+	if err := taskRunner(j.t, j.home, j.profile, j.id, j.answer)(j.t.Context()); err != nil {
 		j.t.Fatal(err)
 	}
 }
@@ -149,7 +112,7 @@ func TestConsoleTaskListStates(t *testing.T) {
 			return ctx.Err()
 		}
 	}
-	run := j.runner()
+	run := taskRunner(j.t, j.home, j.profile, j.id, j.answer)
 	ctx, cancel := context.WithCancel(t.Context())
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -177,7 +140,7 @@ func TestConsoleShellResult(t *testing.T) {
 	t.Parallel()
 	j := consoleNewJob(t)
 	const command = "echo edition-verified"
-	j.work = []codex.Item{testdir.TaskCall("shell", "command", command)}
+	j.work = []codex.Item{testdir.Call("shell", "command", command)}
 	j.finish()
 	c := startConsole(t, j.home, j.profile, "")
 	var view session.Transcript
@@ -220,7 +183,7 @@ func TestConsoleFilePatch(t *testing.T) {
 	t.Parallel()
 	j := consoleNewJob(t)
 	large := "Edition appendix\n" + strings.Repeat("A line in the appendix.\n", 14000) + "End of appendix\n"
-	j.work = []codex.Item{testdir.TaskCall("write", "path", "appendix.txt", "content", large)}
+	j.work = []codex.Item{testdir.Call("write", "path", "appendix.txt", "content", large)}
 	j.finish()
 	c := startConsole(t, j.home, j.profile, "")
 	patch := func(file string) (string, bool) {

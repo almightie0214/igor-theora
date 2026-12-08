@@ -15,7 +15,7 @@ func (s *chatSession) chatPermissionPath(tool string) string {
 	s.t.Helper()
 	var p *conversation.Pending
 	waitConsole(s.t, s.events, tool+" permission", func() bool {
-		p = s.chatView().Pending
+		p = s.view(s.path).Pending
 		return p != nil && p.Tool == tool
 	})
 	return s.path + "/permissions/" + p.ID
@@ -51,7 +51,7 @@ func (s *chatSession) chatStopEvent() string {
 func (s *chatSession) chatStopNotice() string {
 	s.t.Helper()
 	notice := s.chatStopEvent()
-	detail := s.chatView()
+	detail := s.view(s.path)
 	if len(detail.Tasks) != 1 || detail.Tasks[0].Status != "stopped" || !strings.Contains(notice, detail.Tasks[0].ID) {
 		s.t.Fatalf("stop notice %q does not match the commissioned Task", notice)
 	}
@@ -70,7 +70,7 @@ func (s *chatSession) chatStopNotice() string {
 // Behavior 18: a Task's landing or stop notice appears in the conversation that commissioned it.
 func TestChatTaskNotice(t *testing.T) {
 	t.Parallel()
-	repo := chatRepo(t)
+	repo := projectRepo(t)
 	// The detached Task stops during preparation, before it needs a sandbox worker.
 	testdir.Write(t, filepath.Join(repo, "theora.gate.json"), `{"checks":[]}`)
 	if _, err := testdir.Git(repo, "commit", "-am", "Remove all checks"); err != nil {
@@ -78,20 +78,20 @@ func TestChatTaskNotice(t *testing.T) {
 	}
 	provider := make(chatProvider)
 	s := chatStart(t, repo, provider.chatServe)
-	s.chatSend("Register the cover Task and write a handover note.")
-	register := testdir.TaskCall("task_add", "base", "main", "outcome", "Produce a cover",
+	s.sendMessage(s.path, "Register the cover Task and write a handover note.")
+	register := testdir.Call("task_add", "base", "main", "outcome", "Produce a cover",
 		"criteria", []map[string]string{{"text": "The cover is ready", "verify": "review"}},
 		"out_of_scope", []string{"Printing"})
-	write := testdir.TaskCall("write", "path", "handover.txt", "content", "Cover commissioned.")
-	provider.chatNext(t).reply <- testdir.TaskReply(register, write)
-	provider.chatNext(t).reply <- chatCall("verdict", "missing", []string{})
+	write := testdir.Call("write", "path", "handover.txt", "content", "Cover commissioned.")
+	receive(t, provider, "conversation request").reply <- testdir.Reply(register, write)
+	receive(t, provider, "conversation request").reply <- testdir.CallReply("verdict", "missing", []string{})
 	allow := map[string]string{"decision": "allow_once"}
 	s.call("POST", s.chatPermissionPath("task_add"), allow, 200)
 	notice := s.chatStopNotice()
 	const followup = "What happened to the cover Task?"
-	s.chatSend(followup)
+	s.sendMessage(s.path, followup)
 	s.call("POST", s.chatPermissionPath("write"), allow, 200)
-	next := provider.chatNext(t)
+	next := receive(t, provider, "conversation request")
 	count := 0
 	outputs := map[string]bool{}
 	for _, item := range next.input.Items {
@@ -105,9 +105,9 @@ func TestChatTaskNotice(t *testing.T) {
 			count++
 		}
 	}
-	if count != 1 || !chatContains(next.input, "user", followup) {
+	if count != 1 || !testdir.HasMessage(next.input, "user", followup) {
 		t.Fatalf("expected the follow-up and one notice, got %d notices", count)
 	}
-	next.reply <- chatText("The cover Task stopped.")
+	next.reply <- testdir.Text("The cover Task stopped.")
 	s.chatAnswer(followup, "stopped")
 }

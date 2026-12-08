@@ -14,7 +14,7 @@ import (
 )
 
 func consoleChoice(choice string) codex.Item {
-	return testdir.TaskCall("decide", "situation", "Editing the note", "choice", choice, "reason", "Match the house style")
+	return testdir.Call("decide", "situation", "Editing the note", "choice", choice, "reason", "Match the house style")
 }
 
 // Behavior 73: a decision loses its new marker after status displays it, and keeps it when the output pipe closes first.
@@ -84,7 +84,7 @@ func TestConsoleProjectInboxHistory(t *testing.T) {
 		j.plan = append(j.plan, consoleChoice(fmt.Sprintf("Approve section %d", i+1)))
 	}
 	j.finish()
-	other := consoleAddJob(t, j.home, j.profile, chatRepo(t))
+	other := consoleAddJob(t, j.home, j.profile, projectRepo(t))
 	other.finish()
 	c := startConsole(t, j.home, j.profile, "")
 	project := "?project=" + url.QueryEscape(fileio.NormalizedPath(j.repo))

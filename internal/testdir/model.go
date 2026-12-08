@@ -24,8 +24,10 @@ type HTTPError struct {
 // Error describes a simulated provider rejection.
 func (e *HTTPError) Error() string { return fmt.Sprintf("HTTP %d %s", e.Status, e.Body) }
 
+type Answer func(*http.Request, codex.Request) (codex.Response, error)
+
 // Model returns a client connected to a local streaming Responses provider for this test.
-func Model(t *testing.T, answer func(r *http.Request, req codex.Request) (codex.Response, error)) *http.Client {
+func Model(t *testing.T, answer Answer) *http.Client {
 	t.Helper()
 	client, err := ModelClient(ModelServer(t, answer))
 	if err != nil {
@@ -35,9 +37,9 @@ func Model(t *testing.T, answer func(r *http.Request, req codex.Request) (codex.
 }
 
 // ModelServer exposes the same provider to a child CLI process.
-func ModelServer(t *testing.T, answer func(*http.Request, codex.Request) (codex.Response, error)) string {
+func ModelServer(t *testing.T, answer Answer) string {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return Server(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.NotFound(w, r)
 			return
@@ -62,9 +64,7 @@ func ModelServer(t *testing.T, answer func(*http.Request, codex.Request) (codex.
 			panic(http.ErrAbortHandler)
 		}
 		WriteModelResponse(t, w, res)
-	}))
-	t.Cleanup(server.Close)
-	return server.URL
+	})
 }
 
 // ReadModelRequest decodes a Responses request and leaves the raw JSON readable from its body.
@@ -152,4 +152,11 @@ func (tr localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	r.URL.Scheme, r.URL.Host = tr.local.Scheme, tr.local.Host
 	return http.DefaultTransport.RoundTrip(r)
+}
+
+func Server(t *testing.T, handler http.HandlerFunc) string {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	return server.URL
 }

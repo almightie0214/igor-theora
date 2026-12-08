@@ -2,7 +2,6 @@ package taskloop_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,7 +18,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -62,14 +60,13 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-type answer func(*http.Request, codex.Request) (codex.Response, error)
 type taskFixture struct {
 	t                   *testing.T
 	root                string
 	task                taskloop.Task
 	opts                taskloop.Options
 	log                 bytes.Buffer
-	coord, impl, review answer
+	coord, impl, review testdir.Answer
 }
 
 const settings = `{"no_progress_minutes":3,"roles":{"orchestrator":[{"provider":"codex","model":"planner","effort":"low","context_window":1000}],"implementer":[{"provider":"codex","model":"author","effort":"low","context_window":1000}],"reviewer":[{"provider":"codex","model":"review","effort":"low","context_window":1000}]}}`
@@ -92,18 +89,13 @@ func newTask(t *testing.T) *taskFixture {
 	f.gitAt(f.root, "clone", "--local", template, f.task.Repo)
 	f.git("remote", "remove", "origin")
 	f.opts = taskloop.Options{Home: home, Profile: profile, Store: db, WorkerExe: workerPath, Progress: &f.log,
-		StartWorker: func(ctx context.Context, exe, dir string, _ sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
-			return sandbox.StartHost(ctx, exe, dir, env.State)
-		}}
-	if err := fileio.EnsurePrivateDirectory(filepath.Join(home, "config")); err != nil {
-		t.Fatal(err)
-	}
+		StartWorker: testdir.HostWorker}
 	testdir.Write(t, filepath.Join(home, "config", "theora.json"), settings)
 	testdir.Write(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"sk-fictional-test-account"}`)
 	f.coord = turns(respond(call("spawn", "description", "write the document"), call("wait"), call("propose_done", "reason", "document ready")))
 	f.impl = turns(respond(write("document.txt", "ready"), done()))
 	f.review = func(*http.Request, codex.Request) (codex.Response, error) {
-		return respond(call("report", "findings", []any{})), nil
+		return testdir.NoFindings(), nil
 	}
 	f.opts.Client = testdir.Model(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
 		switch q.Model {
@@ -202,10 +194,10 @@ func (f *taskFixture) remote() string {
 }
 
 // call builds a tool request for a scripted Task role.
-var call = testdir.TaskCall
+var call = testdir.Call
 
 // respond groups output items into a single provider reply.
-var respond = testdir.TaskReply
+var respond = testdir.Reply
 
 // write asks the worker to write a project file.
 func write(path, content string) codex.Item { return call("write", "path", path, "content", content) }
@@ -214,7 +206,7 @@ func write(path, content string) codex.Item { return call("write", "path", path,
 func done() codex.Item { return call("report", "status", "done", "summary", "document ready") }
 
 // turns serves a finite sequence of model responses and refuses unexpected further requests.
-func turns(replies ...codex.Response) answer {
+func turns(replies ...codex.Response) testdir.Answer {
 	var index atomic.Int64
 	return func(_ *http.Request, _ codex.Request) (codex.Response, error) {
 		n := int(index.Add(1)) - 1

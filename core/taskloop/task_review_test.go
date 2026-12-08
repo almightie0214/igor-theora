@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/session"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 // Behavior 32: the piece records how it handled a finding, and its review, cause check and re-review share one conversation.
@@ -28,21 +29,21 @@ func TestTaskPieceReviewHistory(t *testing.T) {
 	f.impl = turns(respond(write("document.txt", "Opening paragraph."), done()), respond(write("document.txt", "# Chapter one\nOpening paragraph."), call("report", "status", "done", "summary", "Restored heading", "dispositions", []session.Disposition{fix})))
 	var checked, reviewed atomic.Bool
 	f.review = func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		if !taskHas(q, "# Piece ") {
-			return respond(call("report", "findings", []any{})), nil
+		if !testdir.ContainsText(q, "# Piece ") {
+			return testdir.NoFindings(), nil
 		}
 		// A previous tool call is part of the conversation, even when the new prompt summarizes the same finding.
 		earlierReport := func(text string) bool {
 			return slices.ContainsFunc(q.Items, func(i codex.Item) bool { return i.Name == "report" && strings.Contains(i.Arguments, text) })
 		}
 		switch {
-		case taskHas(q, again):
+		case testdir.ContainsText(q, again):
 			reviewed.Store(earlierReport(issue) && earlierReport(evidence))
-			return respond(call("report", "findings", []any{})), nil
-		case taskHas(q, "# 원인 확인"):
+			return testdir.NoFindings(), nil
+		case testdir.ContainsText(q, "# 원인 확인"):
 			checked.Store(earlierReport(issue))
 			return respond(call("report", "checks", []session.CauseCheck{check})), nil
-		case taskHas(q, first):
+		case testdir.ContainsText(q, first):
 			return respond(call("report", "findings", []session.Finding{finding})), nil
 		}
 		return taskUnexpected(q)

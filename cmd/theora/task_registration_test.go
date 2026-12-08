@@ -17,9 +17,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
-	"github.com/almightie0214/igor-theora/core/sandbox"
-	"github.com/almightie0214/igor-theora/core/store"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -30,9 +27,8 @@ type taskProject struct {
 
 func taskSetup(t *testing.T) taskProject {
 	t.Helper()
-	home, profile := testdir.Home(t)
-	chatConfig(t, home, profile)
-	p := taskProject{t, home, profile, chatRepo(t), filepath.Join(testdir.New(t), "task.json")}
+	home, profile := configuredHome(t)
+	p := taskProject{t, home, profile, projectRepo(t), filepath.Join(testdir.New(t), "task.json")}
 	p.spec("The index is complete", "review")
 	return p
 }
@@ -44,11 +40,7 @@ func (p taskProject) spec(criterion, verify string, design ...string) {
 		c["verify"] = verify
 	}
 	spec := map[string]any{"repo": p.repo, "base": "main", "outcome": "Publish the index", "criteria": []any{c}, "design": design}
-	b, err := json.Marshal(spec)
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	testdir.Write(p.t, p.path, string(b))
+	testdir.WriteJSON(p.t, p.path, spec)
 }
 
 func (p taskProject) add() string {
@@ -70,51 +62,15 @@ func (p taskProject) ok(args ...string) string {
 	return out
 }
 
-type taskModel func(*http.Request, codex.Request) (codex.Response, error)
-
-func (p taskProject) run(ctx context.Context, id string, answer taskModel) error {
-	p.t.Helper()
-	db, err := store.OpenExisting(p.home)
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	p.t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			p.t.Error(err)
-		}
-	})
-	var progress bytes.Buffer
-	err = taskloop.Run(ctx, id, taskloop.Options{Home: p.home, Profile: p.profile, Store: db, Client: testdir.Model(p.t, answer), WorkerExe: binaryPath("theora-worker"), Progress: &progress,
-		StartWorker: func(ctx context.Context, exe, dir string, _ sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
-			return sandbox.StartHost(ctx, exe, dir, env.State)
-		}})
-	if err != nil {
-		p.t.Log(progress.String())
-	}
-	return err
-}
-
-func taskTool(q codex.Request, name string) bool {
-	return slices.ContainsFunc(q.Tools, func(t codex.ToolSpec) bool { return t.Name == name })
-}
-
-func taskText(s string) codex.Response {
-	return testdir.TaskReply(codex.Item{Kind: "message", Role: "assistant", Text: s})
-}
-
-func taskInput(q codex.Request, s string) bool {
-	return slices.ContainsFunc(q.Items, func(i codex.Item) bool { return strings.Contains(i.Text, s) || strings.Contains(i.Output, s) })
-}
-
 func taskFinish(_ *http.Request, q codex.Request) (codex.Response, error) {
-	call, reply := testdir.TaskCall, testdir.TaskReply
+	call, reply := testdir.Call, testdir.Reply
 	switch {
-	case taskTool(q, "spawn"):
+	case testdir.HasTool(q, "spawn"):
 		return reply(call("spawn", "description", "Write the index"), call("wait"), call("propose_done", "reason", "index ready")), nil
-	case taskTool(q, "write"):
+	case testdir.HasTool(q, "write"):
 		return reply(call("write", "path", "index.txt", "content", "Contents"), call("report", "status", "done", "summary", "index complete")), nil
 	default:
-		return reply(call("report", "findings", []any{})), nil
+		return testdir.NoFindings(), nil
 	}
 }
 
@@ -128,7 +84,7 @@ func (p taskProject) pause(id string, during func()) {
 			during()
 		}
 		cancel()
-		return taskText(""), nil
+		return testdir.Text(""), nil
 	})
 	if !errors.Is(err, context.Canceled) {
 		p.t.Fatalf("pause: %v", err)
@@ -160,7 +116,7 @@ func TestTaskLinkedConversation(t *testing.T) {
 	p := taskSetup(t)
 	id := p.add()
 	model := testdir.ModelServer(t, func(*http.Request, codex.Request) (codex.Response, error) {
-		return taskText("Ready to discuss the index."), nil
+		return testdir.Text("Ready to discuss the index."), nil
 	})
 	c := startConsole(t, p.home, p.profile, model)
 	data := c.call("POST", "/api/conversations", map[string]string{"repo": p.repo, "task": id, "text": "Discuss the index."}, 200)
@@ -211,13 +167,13 @@ func TestTaskTellCoordinator(t *testing.T) {
 	}
 	var received atomic.Bool
 	err := p.run(t.Context(), id, func(r *http.Request, q codex.Request) (codex.Response, error) {
-		if !taskTool(q, "spawn") {
+		if !testdir.HasTool(q, "spawn") {
 			return taskFinish(r, q)
 		}
-		if !taskInput(q, queued) {
+		if !testdir.ContainsText(q, queued) {
 			return codex.Response{}, &testdir.HTTPError{Status: 400, Body: "missing queued instruction"}
 		}
-		if taskInput(q, live) {
+		if testdir.ContainsText(q, live) {
 			received.Store(true)
 			return taskFinish(r, q)
 		}
@@ -227,7 +183,7 @@ func TestTaskTellCoordinator(t *testing.T) {
 		if out, err := p.command("tell", id, live); err != nil {
 			t.Errorf("tell: %s (%v)", out, err)
 		}
-		return testdir.TaskReply(testdir.TaskCall("handoff", "interpretation", "Preparing the index")), nil
+		return testdir.CallReply("handoff", "interpretation", "Preparing the index"), nil
 	})
 	if err != nil || !received.Load() {
 		t.Fatalf("coordinator received live instruction: %t (%v)", received.Load(), err)
@@ -296,22 +252,22 @@ func TestTaskRegisteredDesign(t *testing.T) {
 	err := p.run(t.Context(), id, func(r *http.Request, q codex.Request) (codex.Response, error) {
 		role := "final reviewer"
 		switch {
-		case taskTool(q, "spawn"):
+		case testdir.HasTool(q, "spawn"):
 			role = "coordinator"
-		case taskTool(q, "write"):
+		case testdir.HasTool(q, "write"):
 			role = "implementer"
-		case taskInput(q, "# Piece "):
+		case testdir.ContainsText(q, "# Piece "):
 			role = "piece reviewer"
 		}
 		mu.Lock()
 		seen[role] = true
 		mu.Unlock()
-		if !taskInput(q, design) || taskInput(q, "Superseded after registration.") {
+		if !testdir.ContainsText(q, design) || testdir.ContainsText(q, "Superseded after registration.") {
 			t.Errorf("%s received the wrong design", role)
 		}
 		if role == "coordinator" {
-			call := testdir.TaskCall
-			return testdir.TaskReply(call("spawn", "description", "Write the index"), call("wait"), call("review", "piece", "p1", "focus", "Check the chapter list"), call("propose_done", "reason", "index ready")), nil
+			call := testdir.Call
+			return testdir.Reply(call("spawn", "description", "Write the index"), call("wait"), call("review", "piece", "p1", "focus", "Check the chapter list"), call("propose_done", "reason", "index ready")), nil
 		}
 		return taskFinish(r, q)
 	})
