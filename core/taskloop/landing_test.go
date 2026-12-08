@@ -2,14 +2,18 @@ package taskloop_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -271,16 +275,30 @@ func TestLandingRechecksAfterBaseMovesAtReview(t *testing.T) {
 		if latest == "" {
 			put(t, filepath.Join(g.Repo, "independent"), "local change")
 			git(t, g.Repo, "add", "independent")
-			git(t, g.Repo, "commit", "-m", "local advance")
+			setChecks(t, g.Repo, "git hash-object missing-after-advance")
 			latest = git(t, g.Repo, "rev-parse", "HEAD")
 		}
 		return reply(reviewPass()), nil
 	})
 	res := runPassed(t, g, o)
 	verdicts := gateResults(t)
-	if res.Round != 2 || len(verdicts) != 2 || !verdicts[0].Pass || !verdicts[1].Pass || git(t, g.Repo, "rev-parse", res.Commit+"^") != latest || get(t, g.Repo, "independent") != "local change" {
+	if res.Round != 2 || len(verdicts) != 2 || !verdicts[0].Pass || !verdicts[1].Pass || len(verdicts[0].BaseFailures.Keys) != 0 || !slices.Equal(verdicts[1].UnusableChecks, []string{"git hash-object missing-after-advance"}) || git(t, g.Repo, "rev-parse", res.Commit+"^") != latest || get(t, g.Repo, "independent") != "local change" {
 		t.Fatalf("stale gate result accepted: %+v, %d verdicts", res, len(verdicts))
 	}
+}
+
+type changingBaseWorker struct {
+	taskloop.Worker
+	started chan struct{}
+}
+
+func (w changingBaseWorker) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, error) {
+	if c.Line != "wait-for-base-change" {
+		return w.Worker.Run(ctx, c)
+	}
+	close(w.started)
+	<-ctx.Done()
+	return sandbox.Result{Stopped: "canceled", Exit: -1}, nil
 }
 
 func TestLandingCatchUpConflictReturnsToCoordinator(t *testing.T) {
@@ -288,7 +306,13 @@ func TestLandingCatchUpConflictReturnsToCoordinator(t *testing.T) {
 	g, o, p := fixture(t, testdir.New(t))
 	put(t, filepath.Join(g.Repo, "overlap.txt"), "old")
 	git(t, g.Repo, "add", "overlap.txt")
-	git(t, g.Repo, "commit", "-m", "track overlap")
+	setChecks(t, g.Repo, "wait-for-base-change")
+	started := make(chan struct{})
+	start := o.StartWorker
+	o.StartWorker = func(ctx context.Context, exe, dir string, p sandbox.Policy, e sandbox.Env) (taskloop.Worker, error) {
+		w, err := start(ctx, exe, dir, p, e)
+		return changingBaseWorker{w, started}, err
+	}
 	p.turns = []codex.Response{
 		reply(write("overlap.txt", "implementer edit"), report("done", "ready")),
 		reply(call("read", "path", "overlap.txt")),
@@ -296,14 +320,21 @@ func TestLandingCatchUpConflictReturnsToCoordinator(t *testing.T) {
 	}
 	o.Reviewer = &script{turns: []codex.Response{reply(reviewPass())}}
 	turn := 0
-	o.Orchestrator = model(func(_ context.Context, r codex.Request) (codex.Response, error) {
+	o.Orchestrator = model(func(ctx context.Context, r codex.Request) (codex.Response, error) {
 		turn++
 		switch turn {
 		case 1:
 			return reply(spawn("edit base"), call("wait")), nil
 		case 2:
+			select {
+			case <-started:
+			case <-ctx.Done():
+				return codex.Response{}, ctx.Err()
+			case <-time.After(time.Minute):
+				return codex.Response{}, fmt.Errorf("base check did not start")
+			}
 			put(t, filepath.Join(g.Repo, "overlap.txt"), "human edit")
-			git(t, g.Repo, "commit", "-am", "overlapping change")
+			setChecks(t, g.Repo, "echo new-base")
 			return reply(propose()), nil
 		default:
 			expectOutput(t, r, "propose_done", "base 병합 충돌", "overlap.txt")
@@ -313,6 +344,10 @@ func TestLandingCatchUpConflictReturnsToCoordinator(t *testing.T) {
 	res := runPassed(t, g, o)
 	if turn != 3 || res.Round != 1 || len(gateResults(t)) != 1 || get(t, g.Repo, "overlap.txt") != "both edits" {
 		t.Fatalf("conflict ended round: %+v, turns %d", res, turn)
+	}
+	detail, err := o.Store.ConsoleDetail(t.Context(), g.ID)
+	if err != nil || strings.Contains(string(detail.Baseline), "wait-for-base-change") || slices.ContainsFunc(detail.Decisions, func(d json.RawMessage) bool { return strings.Contains(string(d), "cmd:wait-for-base-change") }) {
+		t.Fatalf("canceled baseline reported as failure: %s, %v", detail.Baseline, err)
 	}
 	if text := messages(p.requests[2]); !strings.Contains(text, "<<<<<<<") || !strings.Contains(text, "human edit") || !strings.Contains(text, "implementer edit") {
 		t.Fatal("implementer did not receive both changes and conflict markers", text)

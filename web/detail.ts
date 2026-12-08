@@ -8,11 +8,18 @@ export interface Check {
   stopped?: string
   elapsed_ns: number
   tail: string
-  failure_keys?: string[]
-  output_file: string
+  index?: number
+  observed_failures?: string[]
+  new_failures?: string[]
+  output_file?: string
 }
 
 export interface Verdict {
+  new_failures?: string[]
+  base_failures?: {keys: string[]; excluded_from: {stage: string; index: number; command: string; keys: string[]}[]}
+  unusable_checks: string[]
+  base_checks?: Check[]
+  fixed?: string[]
   Snapshot: string
   Checks: Check[] | null
   Flags: { Kind: string; Path: string; Detail: string }[] | null
@@ -97,6 +104,7 @@ export interface Session {
 }
 
 export interface Detail {
+  baseline?: {complete: boolean; failures: Check[]} | null
   summary: Task
   rounds: Round[]
   pieces: Piece[]

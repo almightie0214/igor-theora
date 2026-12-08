@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +21,8 @@ func TestRoundInterventions(t *testing.T) {
 	g, o, impl := fixture(t, testdir.New(t))
 	checkWorkerShutdown(t, &o)
 	check := shellLine("type work & findstr /x A work >nul", "cat work; grep -qx A work")
+	put(t, filepath.Join(g.Repo, "work"), "A"+shellLine("\r\n", "\n"))
+	git(t, g.Repo, "add", "work")
 	setChecks(t, g.Repo, check)
 	coord, review := new(script), new(script)
 	o.Orchestrator, o.Reviewer = coord, review
@@ -106,7 +109,7 @@ func checkFeedbackAttempts(t *testing.T, summary, check string) {
 	var feedback struct {
 		Attempts []struct {
 			Snapshot string
-			Keys     []string `json:"failure_keys"`
+			Keys     []string `json:"new_failures"`
 		}
 	}
 	if err := json.Unmarshal([]byte(summary), &feedback); err != nil || len(feedback.Attempts) != 2 {

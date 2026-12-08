@@ -17,9 +17,19 @@ import (
 
 func TestResumeIntervention(t *testing.T) {
 	t.Parallel()
-	g, o, _ := fixture(t, testdir.New(t))
+	g, o, impl := fixture(t, testdir.New(t))
+	put(t, filepath.Join(g.Repo, "fixed"), "ready")
+	git(t, g.Repo, "add", "fixed")
 	setChecks(t, g.Repo, shellLine("if not exist fixed exit /b 1", "test -f fixed"))
-	o.Orchestrator = model(func(context.Context, codex.Request) (codex.Response, error) { return reply(propose()), nil })
+	impl.turns = []codex.Response{reply(tool("shell", map[string]string{"command": shellLine("del fixed", "rm fixed")}), report("done", "candidate"))}
+	firstPiece := true
+	o.Orchestrator = model(func(context.Context, codex.Request) (codex.Response, error) {
+		if firstPiece {
+			firstPiece = false
+			return pieceCycle(), nil
+		}
+		return reply(propose()), nil
+	})
 	first, err := run(t.Context(), g.ID, o)
 	if err != nil || first.Reason != "no_progress" {
 		t.Fatalf("first %+v: %v", first, err)
@@ -31,6 +41,10 @@ func TestResumeIntervention(t *testing.T) {
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Dir != first.Dir || res.Round != first.Round+2 || res.Reason != "passed" {
 		t.Fatalf("resume %+v %v", res, err)
+	}
+	var baseChecks int
+	if err := taskDB(t).QueryRow("SELECT count(*) FROM events WHERE task_id=? AND kind='check' AND summary LIKE 'base 검사%'", g.ID).Scan(&baseChecks); err != nil || baseChecks != 1 {
+		t.Fatalf("base check ran %d times across resume: %v", baseChecks, err)
 	}
 	expectOutput(t, c.requests[1], "propose_done", `"intervention_stage":"feedback"`, `"repeat_count":1`, "no_diff", "same_failure")
 	var n int

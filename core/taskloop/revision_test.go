@@ -148,7 +148,7 @@ func TestRestartDuringCauseReply(t *testing.T) {
 func TestRepeatedGateFailureReplacesOnlyItsOwner(t *testing.T) {
 	t.Parallel()
 	g, o, impl := fixture(t, testdir.New(t))
-	setChecks(t, g.Repo, shellLine("if not exist ready exit /b 1", "test -f ready"))
+	setChecks(t, g.Repo, shellLine("if exist result if not exist ready exit /b 1", "test ! -f result || test -f ready"))
 	wait := call("wait", "piece", "p1")
 	fix := tool("fix", map[string]any{"piece": "p1", "findings": []int{1}})
 	local := call("review", "piece", "p1", "focus", "check the piece")
@@ -221,7 +221,7 @@ func TestUnresolvedGateFixStopsTask(t *testing.T) {
 func checkUnresolvedGateFix(t *testing.T, skipFix bool) {
 	t.Helper()
 	g, o, impl := fixture(t, testdir.New(t))
-	setChecks(t, g.Repo, shellLine("exit /b 1", "exit 1"))
+	setChecks(t, g.Repo, shellLine("if exist file exit /b 1", "test ! -f file"))
 	wait := call("wait")
 	repair := reply(tool("fix", map[string]any{"piece": "p1", "findings": []int{1}}), wait, propose())
 	coord := &script{turns: []codex.Response{reply(spawn("repair"), wait, propose()), repair, repair, repair, repair}}

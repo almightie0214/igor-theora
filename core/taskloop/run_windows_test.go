@@ -63,7 +63,7 @@ func TestWorkspaceCleanupFailure(t *testing.T) {
 	start := o.StartWorker
 	var locked string
 	o.StartWorker = func(ctx context.Context, exe, dir string, policy sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
-		if locked == "" {
+		if filepath.Base(dir) == "work" && locked == "" {
 			locked = filepath.Join(env.Cache, "held-open")
 			f, err := os.Create(locked)
 			if err != nil {

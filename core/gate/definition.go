@@ -96,19 +96,26 @@ func (d Definition) commands() []string {
 	return commands
 }
 
-// selected keeps the checks without paths and those covering a changed file,
-// under either name of a rename. The rest are skipped.
-func (d Definition) selected(changes []snapshot.Change) (run, skipped []string) {
-	for _, c := range d.Checks {
-		if len(c.Paths) == 0 || slices.ContainsFunc(changes, func(ch snapshot.Change) bool {
+// plan preserves definition positions even when a path filter skips a duplicate command.
+func (d Definition) plan(changes []snapshot.Change, all bool) (run []CheckResult, skipped []string) {
+	run = d.preparePlan()
+	for i, c := range d.Checks {
+		if all || len(c.Paths) == 0 || slices.ContainsFunc(changes, func(ch snapshot.Change) bool {
 			return c.covers(ch.Path) || (ch.OldPath != "" && c.covers(ch.OldPath))
 		}) {
-			run = append(run, c.Run)
+			run = append(run, CheckResult{Stage: "checks", Index: i, Command: c.Run})
 		} else {
 			skipped = append(skipped, c.Run)
 		}
 	}
 	return run, skipped
+}
+
+func (d Definition) preparePlan() (run []CheckResult) {
+	for i, cmd := range d.Prepare {
+		run = append(run, CheckResult{Stage: "prepare", Index: i, Command: cmd})
+	}
+	return run
 }
 
 // covers matches whole path segments. Git paths are compared case-insensitively
@@ -150,7 +157,7 @@ paths의 경로는 base에 실제로 있어야 한다.
 report status를 done으로 하고 summary에는 채운 JSON 객체 하나만 적는다.`
 
 // Generate retries rejected proposals in fresh read-only sessions. Operational
-// errors return immediately. Preparation is verified against the base snapshot.
+// errors return immediately. Each proposal must prepare a clean copy of the base.
 func Generate(ctx context.Context, work, base string, d Deps) (Definition, error) {
 	const task = "저장소의 내보내기 검사 정의를 작성한다."
 	brief := task
@@ -184,16 +191,20 @@ func proposal(ctx context.Context, res session.Result, base string, d Deps) (Def
 	if err != nil {
 		return def, err.Error(), err.Error(), nil
 	}
-	v, err := verify(ctx, Input{Base: base, Candidate: base, Definition: def}, d, true)
-	if err != nil {
-		return def, "", "", err
-	}
-	if v.Reason != "" {
-		handoff := v.Reason
-		if len(v.Checks) > 0 {
-			handoff += "\n" + v.Checks[len(v.Checks)-1].Tail
+	var v Verdict
+	err = d.withCheckout(ctx, base, base, func(dir string) error {
+		if missing := def.missingPaths(dir); len(missing) > 0 {
+			v.Reason = "check paths not in base: " + strings.Join(missing, ", ")
+			return nil
 		}
-		return def, v.Reason, handoff, nil
+		if len(def.Prepare) == 0 {
+			return nil
+		}
+		return d.check(ctx, dir, def.preparePlan(), false, &v)
+	})
+	handoff := v.Reason
+	if handoff != "" && len(v.Checks) > 0 {
+		handoff += "\n" + v.Checks[len(v.Checks)-1].Tail
 	}
-	return def, "", "", nil
+	return def, v.Reason, handoff, err
 }
