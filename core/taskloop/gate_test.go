@@ -43,23 +43,46 @@ func gateResults(t *testing.T) []gate.Verdict {
 	return verdicts
 }
 
+// The gate runs below an ignored home in an unrelated, host-owned repository.
+func gitGateFixture(t *testing.T) (taskloop.Task, options, *script) {
+	t.Helper()
+	root := testdir.New(t)
+	git(t, root, "init", "--template=", "-b", "main")
+	put(t, filepath.Join(root, ".gitignore"), "/home/\n")
+	git(t, root, "add", ".gitignore")
+	git(t, root, "commit", "-m", "outer repository")
+	g, o, p := fixtureAt(t, root, filepath.Join(root, "home"))
+	put(t, filepath.Join(g.Repo, "go.mod"), "module example.org/check\n\ngo 1.26\n")
+	put(t, filepath.Join(g.Repo, "main.go"), "package main\nfunc main() {}\n")
+	git(t, g.Repo, "add", "go.mod", "main.go")
+	return g, o, p
+}
+
+func vcsBuild() string {
+	return "go build -o check.exe . && go version -m check.exe | " + shellLine(`findstr /l vcs.revision=`, `grep -F vcs.revision=`)
+}
+
 func TestGateIsolationAndBaseDefinition(t *testing.T) {
 	t.Parallel()
-	g, o, p := fixture(t, testdir.New(t))
+	g, o, p := gitGateFixture(t)
 	put(t, filepath.Join(g.Repo, ".gitignore"), ".env\n*.tmp\n")
 	put(t, filepath.Join(g.Repo, ".env"), shellLine("original bytes\r\n", "original bytes\n"))
-	put(t, filepath.Join(g.Repo, "fixed"), "base")
-	git(t, g.Repo, "add", "fixed")
-	setChecks(t, g.Repo, shellLine(`if exist "%GOCACHE%\marker" exit /b 2`, `test ! -e "$GOCACHE/marker" || exit 2`), shellLine(`echo gate>"%GOCACHE%\marker"`, `echo gate>"$GOCACHE/marker"`), shellLine("if exist build.tmp exit /b 3", "test ! -e build.tmp || exit 3"), shellLine("findstr /x /c:\"original bytes\" .env", `grep -qx 'original bytes' .env`), shellLine("if not exist fixed exit /b 4", "test -f fixed || exit 4"), "echo checked>gate-output", missingCommand)
+	setChecks(t, g.Repo,
+		shellLine(`if exist "%GOCACHE%\marker" exit /b 2`, `test ! -e "$GOCACHE/marker" || exit 2`),
+		shellLine(`echo gate>"%GOCACHE%\marker"`, `echo gate>"$GOCACHE/marker"`),
+		shellLine("if exist build.tmp exit /b 3", "test ! -e build.tmp || exit 3"),
+		shellLine("findstr /x /c:\"original bytes\" .env", `grep -qx 'original bytes' .env`),
+		vcsBuild(), "git diff-index --quiet HEAD -- && git ls-files --error-unmatch main.go && git ls-files",
+		"echo checked>gate-output", missingCommand)
 	done := report("done", "ready")
 	o.Orchestrator = &script{turns: []codex.Response{
 		pieceCycle(),
 		reply(tool("fix", map[string]any{"piece": "p1", "findings": []int{1}}), call("wait", "piece", "p1"), propose()),
 	}}
 	p.turns = []codex.Response{
-		reply(tool("shell", map[string]string{"command": shellLine(`del fixed && echo implementer>"%GOCACHE%\marker"`, `rm fixed && echo implementer>"$GOCACHE/marker"`)}), write(".env", "changed"), write("build.tmp", "artifact"), write(".gitignore", ""), write(gate.Filename, `{"checks":[{"run":"echo model-defined-gate"}]}`), done),
-		reply(write("fixed", "yes"), tool("report", map[string]any{"status": "done", "summary": "ready", "dispositions": []map[string]any{{
-			"number": 1, "action": "fixed", "reason": "created the required file", "cause": "the generator omitted fixed; checked every output",
+		reply(tool("shell", map[string]string{"command": shellLine(`echo implementer>"%GOCACHE%\marker"`, `echo implementer>"$GOCACHE/marker"`)}), write("main.go", "package main\nfunc main() { broken() }\n"), write("candidate.txt", "created"), write(".env", "changed"), write("build.tmp", "artifact"), write(".gitignore", ""), write(gate.Filename, `{"checks":[{"run":"echo model-defined-gate"}]}`), done),
+		reply(write("main.go", "package main\nfunc main() {}\n"), tool("report", map[string]any{"status": "done", "summary": "ready", "dispositions": []map[string]any{{
+			"number": 1, "action": "fixed", "reason": "fixed the build", "cause": "the generator emitted an undefined call; checked every output",
 		}}})),
 		reply(tool("report", map[string]any{"checks": []map[string]any{{"number": 1, "closed": true, "reason": "verified the generator outputs"}}})),
 		reply(tool("read", map[string]string{"path": "gate-output"})), reply(reviewPass()),
@@ -69,7 +92,7 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 		t.Fatalf("%+v %v; verdicts %+v", res, err, gateResults(t))
 	}
 	vs := gateResults(t)
-	if len(vs) != 2 || vs[0].Pass || !vs[1].Pass || len(vs[0].Checks) < 5 || vs[0].Checks[4].Exit != 4 {
+	if len(vs) != 2 || vs[0].Pass || !vs[1].Pass || len(vs[0].Checks) < 6 {
 		t.Fatalf("verdicts %+v", vs)
 	}
 	for _, c := range vs[0].Checks[:4] {
@@ -81,17 +104,29 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 		t.Fatal(vs[1].Flags)
 	}
 	files := git(t, g.Repo, "ls-tree", "--name-only", res.Commit)
-	checkGateRepair(t, p.requests, vs[0].Checks[4].NewFailures)
+	checkGateRepair(t, p.requests, vs[0])
 	expectOutput(t, p.requests[len(p.requests)-1], "read", "checked")
 	if strings.Contains(files, ".env") || strings.Contains(files, "build.tmp") || strings.Contains(files, "gate-output") {
 		t.Fatal(files)
 	}
 }
 
-func checkGateRepair(t *testing.T, requests []codex.Request, keys []string) {
+func checkGateRepair(t *testing.T, requests []codex.Request, v gate.Verdict) {
 	t.Helper()
-	if len(keys) != 1 || len(requests) != 5 || requests[0].RunID != requests[1].RunID || !strings.Contains(messages(requests[1]), keys[0]) {
-		t.Fatal("gate failure did not return to the implementer with its key")
+	if c := v.Checks[5]; c.Exit != 0 || !slices.Contains(strings.Fields(c.Tail), "candidate.txt") || slices.Contains(strings.Fields(c.Tail), ".env") {
+		t.Fatalf("candidate tracked files: %+v", c)
+	}
+	build := v.Checks[4]
+	if !strings.Contains(build.Tail, "undefined: broken") {
+		t.Fatal(build)
+	}
+	keys := build.NewFailures
+	if len(keys) != 1 || len(requests) != 5 || requests[0].RunID != requests[1].RunID {
+		t.Fatal("gate failure did not return to the implementer")
+	}
+	key, _ := json.Marshal(keys[0])
+	if !strings.Contains(messages(requests[1]), string(key)) {
+		t.Fatalf("repair request missing failure key %s", key)
 	}
 	var evidence struct {
 		BaseChecks []gate.CheckResult         `json:"base_checks"`
@@ -102,7 +137,7 @@ func checkGateRepair(t *testing.T, requests []codex.Request, keys []string) {
 	if len(evidence.BaseChecks) != 1 || evidence.BaseChecks[0].Command != missingCommand || len(evidence.Previous) != 1 || evidence.Previous[0].FailureKey != keys[0] {
 		t.Fatalf("final review lacks base or prior finding evidence: %+v", evidence)
 	}
-	for _, want := range []string{"the generator omitted fixed", "verified the generator outputs"} {
+	for _, want := range []string{"the generator emitted an undefined call", "verified the generator outputs"} {
 		if !strings.Contains(string(evidence.Reports["p1"]), want) {
 			t.Errorf("piece report missing %q", want)
 		}
@@ -284,7 +319,7 @@ func checkBaselineNotice(t *testing.T, o options, id string, regression bool) {
 			reasons[d.Kind] += d.Reason + "\n"
 		}
 	}
-	reasons["decision"] = baselineDecisions(t, o, id)
+	reasons["decision"] = baselineDecisions(t, o, id, 2)
 	if reasons["intervention"] != "" {
 		t.Fatal(reasons["intervention"])
 	}
@@ -297,7 +332,7 @@ func checkBaselineNotice(t *testing.T, o options, id string, regression bool) {
 	}
 }
 
-func baselineDecisions(t *testing.T, o options, id string) string {
+func baselineDecisions(t *testing.T, o options, id string, failures int) string {
 	t.Helper()
 	detail, err := o.Store.ConsoleDetail(t.Context(), id)
 	if err != nil {
@@ -307,7 +342,7 @@ func baselineDecisions(t *testing.T, o options, id string) string {
 		Complete bool
 		Failures []gate.CheckResult
 	}
-	if err = json.Unmarshal(detail.Baseline, &baseline); err != nil || !baseline.Complete || len(baseline.Failures) != 2 {
+	if err = json.Unmarshal(detail.Baseline, &baseline); err != nil || !baseline.Complete || len(baseline.Failures) != failures {
 		t.Fatalf("console baseline %+v: %v", baseline, err)
 	}
 	var decisionText string

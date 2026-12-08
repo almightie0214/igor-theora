@@ -220,12 +220,12 @@ func (r *Repo) exportTree(ctx context.Context, id string) (string, error) {
 	return r.writeTree(ctx, files)
 }
 
-func (r *Repo) writeTree(ctx context.Context, files map[string]entry) (string, error) {
+func (r *Repo) writeTree(ctx context.Context, files map[string]entry) (tree string, err error) {
 	dir, err := os.MkdirTemp(r.dir, "index-")
 	if err != nil {
 		return "", err
 	}
-	defer fileio.RemoveAll(dir)
+	defer func() { err = errors.Join(err, fileio.RemoveAll(dir)) }()
 	index := *r
 	index.env = append(slices.Clone(r.env), "GIT_INDEX_FILE="+filepath.Join(dir, "index"))
 	var entries bytes.Buffer
