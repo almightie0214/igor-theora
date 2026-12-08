@@ -47,8 +47,12 @@ func (r *run) factsLocked() any {
 	if r.repeats == 0 {
 		latest.Stage = ""
 	}
-	return map[string]any{"verdicts": r.verdicts, "pieces": r.pieces, "decisions": r.decisions,
+	facts := map[string]any{"verdicts": r.verdicts, "pieces": r.pieces, "decisions": r.decisions,
 		"intervention_stage": latest.Stage, "repeat_count": r.repeats}
+	if r.acceptanceStop != "" {
+		facts["stop_acceptance"] = r.acceptanceStop
+	}
+	return facts
 }
 func (r *run) handoffTextLocked() string {
 	return jsonText(map[string]any{"round": r.round, "facts": r.factsLocked(), "interpretation": r.interpretation})
@@ -130,7 +134,7 @@ func (r *run) coordinate() (string, error) {
 			return "", err
 		}
 		switch res.Reason {
-		case "passed", "landing_failed":
+		case "passed", "landing_failed", "acceptance_wrong":
 			return string(res.Reason), nil
 		case "round_no_progress":
 			return "no_progress", nil
@@ -192,7 +196,7 @@ func (r *run) judge(ctx context.Context, reason string) toolResult {
 		}
 		in.PreviousTimes = &previous.Times
 	}
-	v, err := gate.Run(ctx, in, r.gateDeps(false))
+	v, err := gate.Run(ctx, in, r.gateDeps("후보 판정"))
 	if err != nil {
 		return output("", err)
 	}
@@ -241,25 +245,7 @@ func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) 
 		Comparison: v.Comparison, Round: r.round, Snapshot: v.Snapshot, tree: tree, Proposal: reason,
 		Pass: v.Pass, Reason: v.Reason, Review: v.Review, Flags: v.Flags, Changes: summarize(diff.Changes),
 	}
-	h.Findings = slices.Clone(v.Review.Findings)
-	seen := map[string]bool{}
-	for _, c := range v.Checks {
-		if len(c.NewFailures) == 0 {
-			continue
-		}
-		h.Failed = append(h.Failed, c)
-		for _, key := range c.NewFailures {
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			h.Findings = append(h.Findings, session.Finding{
-				Number: len(h.Findings) + 1, FailureKey: key, Location: c.Command,
-				Observation: fmt.Sprintf("%s (%s, exit %d)\n%s", key, c.Stage, c.Exit, c.Tail),
-				Expected:    "같은 검사를 다시 실행하면 이 새 실패가 해소된다.",
-			})
-		}
-	}
+	h.addFindings(v)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	h.compare(r.verdicts, r.repeats)
@@ -292,4 +278,34 @@ func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) 
 	}
 	r.current = v.Snapshot
 	return result
+}
+
+func (h *roundVerdict) addFindings(v gate.Verdict) {
+	h.Findings = slices.Clone(v.Review.Findings)
+	seen := map[string]bool{}
+	for _, c := range v.Checks {
+		if len(c.NewFailures) == 0 {
+			continue
+		}
+		h.Failed = append(h.Failed, c)
+		for _, key := range c.NewFailures {
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			h.Findings = append(h.Findings, session.Finding{
+				Number: len(h.Findings) + 1, FailureKey: key, Location: c.Command,
+				Observation: fmt.Sprintf("%s (%s, exit %d)\n%s", key, c.Stage, c.Exit, c.Tail),
+				Expected:    "같은 검사를 다시 실행하면 이 새 실패가 해소된다.",
+			})
+		}
+	}
+	for _, flag := range v.Flags {
+		if flag.Kind == "acceptance" {
+			h.Findings = append(h.Findings, session.Finding{
+				Number: len(h.Findings) + 1, FailureKey: "acceptance:" + flag.Path, Location: flag.Path,
+				Observation: flag.Detail, Expected: "담당 구현 조각에서 파일을 고정된 상태로 복원한다.",
+			})
+		}
+	}
 }

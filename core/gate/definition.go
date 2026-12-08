@@ -193,7 +193,7 @@ func proposal(ctx context.Context, res session.Result, base string, d Deps) (Def
 		return def, err.Error(), err.Error(), nil
 	}
 	var v Verdict
-	err = d.withCheckout(ctx, base, base, func(dir string) error {
+	err = d.withSnapshot(ctx, base, base, func(dir string) error {
 		if missing := def.missingPaths(dir); len(missing) > 0 {
 			v.Reason = "check paths not in base: " + strings.Join(missing, ", ")
 			return nil
@@ -201,7 +201,7 @@ func proposal(ctx context.Context, res session.Result, base string, d Deps) (Def
 		if len(def.Prepare) == 0 {
 			return nil
 		}
-		return d.check(ctx, dir, def.preparePlan(), false, &v)
+		return d.check(ctx, dir, def.preparePlan(), judgeCandidate, &v)
 	})
 	handoff := v.Reason
 	if handoff != "" && len(v.Checks) > 0 {

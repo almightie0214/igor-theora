@@ -17,7 +17,7 @@ func TestPreviousPassCheckTimes(t *testing.T) {
 	root := testdir.New(t)
 	g, o, impl := fixture(t, root)
 	g.Criteria[0].Verify = "auto"
-	command := shellLine("call ./check.cmd", "sh ./check.cmd")
+	command := checkCommand()
 	put(t, filepath.Join(g.Repo, gate.Filename), `{"prepare":["echo setup"],"checks":[{"run":"echo check"},{"run":"`+command+`"},{"run":"echo check"}]}`)
 	git(t, g.Repo, "commit", "-am", "gate commands")
 	first, other := g.Repo, filepath.Join(root, "other")
@@ -27,15 +27,15 @@ func TestPreviousPassCheckTimes(t *testing.T) {
 	for _, repo := range []string{first, other, first, first} {
 		g.ID, g.Repo = "", repo
 		addTask(t, &g, o)
-		coord := &script{turns: []codex.Response{reply(accept("write acceptance"), call("wait"), propose())}}
-		reviewer := &script{turns: []codex.Response{reply(reviewPass())}}
+		coord := &script{turns: []codex.Response{reply(accept("write acceptance"), call("wait")), pieceCycle()}}
+		reviewer := &script{turns: []codex.Response{reply(reviewPass()), reply(reviewPass())}}
 		o.Orchestrator, o.Reviewer = coord, reviewer
-		impl.turns = []codex.Response{reply(write("check.cmd", shellLine("@echo accepted "+g.ID+"\r\n", "echo accepted "+g.ID+"\n")), call("report", "status", "done", "summary", "checker", "command", command))}
+		impl.turns = []codex.Response{reply(write("check.cmd", outcomeCheck(g.ID)), call("report", "status", "done", "summary", "checker", "command", command)), reply(write(g.ID, "accepted"), report("done", "implemented"))}
 		res, err := run(t.Context(), g.ID, o)
 		if err != nil || res.Reason != "passed" {
 			t.Fatalf("%s: %+v %v; gate: %s", g.ID, res, err, output(coord.requests[len(coord.requests)-1], "propose_done"))
 		}
-		prompt := messages(reviewer.requests[0])
+		prompt := messages(reviewer.requests[1])
 		_, tail, ok := strings.Cut(prompt, "# Task and gate evidence\n")
 		body, _, _ := strings.Cut(tail, "\n\n# Base to candidate diff")
 		var evidence struct {

@@ -33,7 +33,7 @@ func (r *run) drive() (string, error) {
 			return "", res.err
 		}
 		switch res.end {
-		case "passed", "landing_failed":
+		case "passed", "landing_failed", "acceptance_wrong":
 			return string(res.end), nil
 		case "round_no_progress":
 			return "no_progress", nil

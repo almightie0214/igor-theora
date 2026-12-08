@@ -273,7 +273,7 @@ func (r *Repo) TreeID(ctx context.Context, id string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// FileHashes returns the Git blob IDs of requested paths present in the snapshot.
+// FileHashes returns a blob ID for each requested path, or an empty string for an absent file.
 func (r *Repo) FileHashes(ctx context.Context, id string, paths []string) (map[string]string, error) {
 	files, err := r.tree(ctx, id)
 	if err != nil {
@@ -281,9 +281,7 @@ func (r *Repo) FileHashes(ctx context.Context, id string, paths []string) (map[s
 	}
 	hashes := make(map[string]string, len(paths))
 	for _, name := range paths {
-		if e, ok := files[name]; ok {
-			hashes[name] = e.oid
-		}
+		hashes[name] = files[name].oid
 	}
 	return hashes, nil
 }

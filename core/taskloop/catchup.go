@@ -177,7 +177,7 @@ func (r *run) catchDefinition(ctx context.Context, parent string, h baseHeads, c
 		if err != nil {
 			return "", false, err
 		}
-		r.definition, err = gate.Generate(ctx, r.work, base, r.gateDeps(false))
+		r.definition, err = gate.Generate(ctx, r.work, base, r.gateDeps("gate 정의 확인"))
 		if err != nil {
 			return "", false, err
 		}

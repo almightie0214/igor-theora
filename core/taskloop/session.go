@@ -235,5 +235,5 @@ func (r *run) stalled(who, command, stopped string) error {
 		return nil
 	}
 	return r.decide("decision", "harness", who+" 명령이 진전 없음", "명령을 멈춤: "+command,
-		fmt.Sprintf("%s %s 동안 출력과 입출력이 늘지 않음", sandbox.StopText(stopped), cmp.Or(r.opts.stall, sandbox.DefaultStall)))
+		fmt.Sprintf("%s · %s %s 동안 출력과 입출력이 늘지 않음", who, sandbox.StopText(stopped), cmp.Or(r.opts.stall, sandbox.DefaultStall)))
 }

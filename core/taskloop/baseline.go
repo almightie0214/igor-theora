@@ -38,7 +38,7 @@ func (r *run) startBaseline() {
 	ctx, cancel := context.WithCancel(r.ctx)
 	job := &measurement{cancel: cancel, done: make(chan struct{})}
 	r.measuring = job
-	base, def, deps := r.base, r.definition, r.gateDeps(true)
+	base, def, deps := r.base, r.definition, r.gateDeps("base 검사")
 	deps.RecordCheck = r.recordBaseChecks(base, deps.RecordCheck)
 	r.workers.Go(func() {
 		defer close(job.done)

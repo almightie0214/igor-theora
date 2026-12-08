@@ -66,9 +66,10 @@ func TestResumeAcceptance(t *testing.T) {
 			g, o, _ := fixture(t, testdir.New(t))
 			g.Criteria = []gate.Criterion{{Text: "old criterion", Verify: "auto"}}
 			addTask(t, &g, o)
-			o.Orchestrator = &script{turns: []codex.Response{reply(accept("pin tests"), call("wait"))}}
-			done := call("report", "status", "done", "summary", "tests ready", "command", "echo verified")
-			o.Implementer = &script{turns: []codex.Response{reply(write("checker", "old"), done)}}
+			o.Orchestrator = &script{turns: []codex.Response{reply(accept("pin tests"), call("wait"), spawn("implement it"), call("wait"))}}
+			done := call("report", "status", "done", "summary", "tests ready", "command", checkCommand())
+			o.Implementer = &script{turns: []codex.Response{reply(write("check.cmd", outcomeCheck("feature")), done), reply(write("feature", "implemented"), report("done", "implemented"))}}
+			o.Reviewer = &script{turns: []codex.Response{reply(reviewPass())}}
 			first, err := run(t.Context(), g.ID, o)
 			if err == nil || first.Reason != "all_blocked" {
 				t.Fatalf("did not stop %+v %v", first, err)
@@ -80,9 +81,9 @@ func TestResumeAcceptance(t *testing.T) {
 			c := &script{turns: []codex.Response{reply(accept("already pinned")), reply(propose())}}
 			if change {
 				c.turns = []codex.Response{reply(spawn("too early")), reply(accept("replace tests"), call("wait")), reply(propose())}
-				o.Implementer = &script{turns: []codex.Response{reply(write("checker", "updated"), done)}}
+				o.Implementer = &script{turns: []codex.Response{reply(write("check.cmd", outcomeCheck("feature")+shellLine("@rem updated\r\n", "# updated\n")), done)}}
 			}
-			o.Orchestrator, o.Reviewer = c, &script{turns: []codex.Response{reply(reviewPass())}}
+			o.Orchestrator, o.Reviewer = c, &script{turns: []codex.Response{reply(reviewPass()), reply(reviewPass())}}
 			res, err := run(t.Context(), g.ID, o)
 			if err != nil || res.Reason != "passed" || res.Round != first.Round {
 				t.Fatalf("resume %+v %v", res, err)

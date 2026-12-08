@@ -96,6 +96,16 @@ func (r *run) tools() []session.HarnessTool {
 			return r.review(ctx, a.values["piece"], a.values["focus"])
 		}),
 		harnessTool("fix", "Return finding numbers from the latest gate verdict to their owning piece.", []string{"piece", "findings"}, nil, func(_ context.Context, a toolArgs) toolResult { return r.fix(a.values["piece"], a.findings) }),
+		harnessTool("stop_acceptance", "Stop the Task if a pinned acceptance test is wrong. Identify the test and explain the defect.", []string{"test", "reason"}, nil, func(_ context.Context, a toolArgs) toolResult {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if r.acceptance == nil {
+				return reject("acceptance tests have not been pinned; wait for the harness review")
+			}
+			result := r.stopAcceptance(session.AcceptanceIssue{Test: a.values["test"], Reason: a.values["reason"]})
+			result.err = r.saveLocked()
+			return result
+		}),
 		harnessTool("decide", "Record a choice and its reason.", []string{"situation", "choice", "reason"}, nil, func(_ context.Context, a toolArgs) toolResult {
 			return output("ok", r.decide("decision", "orchestrator", a.values["situation"], a.values["choice"], a.values["reason"]))
 		}),
@@ -108,4 +118,9 @@ func (r *run) tools() []session.HarnessTool {
 			return output(r.handoffTextLocked(), r.saveLocked())
 		}),
 	}
+}
+
+func (r *run) stopAcceptance(issue session.AcceptanceIssue) toolResult {
+	r.acceptanceStop = issue.String()
+	return toolResult{text: r.acceptanceStop, end: "acceptance_wrong"}
 }

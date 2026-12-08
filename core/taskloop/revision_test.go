@@ -44,7 +44,7 @@ func TestPieceReviewContinuesUntilClosed(t *testing.T) {
 	o.Orchestrator = coord
 	jury := &script{turns: []codex.Response{
 		reply(findings(finding(7, 0), finding(9, 0))),
-		reply(causeReport(7, false, "sibling still writes unfinished")),
+		reply(causeReport(7, false, "sibling still writes unfinished")), reply(causeReport(7, true, "both writers inspected")),
 		reply(findings(finding(4, 7))),
 		reply(causeReport(4, true, "both writers inspected")),
 		reply(findings(finding(8, 4))),
@@ -67,12 +67,15 @@ func TestPieceReviewContinuesUntilClosed(t *testing.T) {
 		t.Fatal(res, err)
 	}
 	req := impl.requests
-	if len(req) != 8 || len(jury.requests) != 6 || len(coord.requests) != 5 {
+	if len(req) != 8 || len(jury.requests) != 7 || len(coord.requests) != 5 {
 		t.Fatal(len(req), len(jury.requests), len(coord.requests))
 	}
 	checkUsageNotice(t, coord.requests, impl.requests, jury.requests)
-	checkReviewContinuation(t, req[:7])
-	checkReplacement(t, req[7], req[0].RunID, cause)
+	checkReviewContinuation(t, req[:6])
+	checkReplacement(t, req[6], req[0].RunID, "adjusted the shared default too")
+	if req[7].RunID != req[6].RunID {
+		t.Fatal("replaced the new implementer after one attempt")
+	}
 	for i := 1; i <= 3; i++ {
 		expectOutput(t, coord.requests[i+1], "review", `"piece":"p1"`, `"status":"running"`)
 		expectOutput(t, coord.requests[i+1], "wait", `"piece":"p1"`, `"status":"done"`)
@@ -80,7 +83,7 @@ func TestPieceReviewContinuesUntilClosed(t *testing.T) {
 			t.Fatal("coordinator replaced")
 		}
 	}
-	if got := messages(jury.requests[2]); !strings.Contains(got, "sibling still writes unfinished") || !strings.Contains(got, "adjusted the shared default too") || !strings.Contains(got, "+private initial tool payload") {
+	if got := messages(jury.requests[3]); !strings.Contains(got, "sibling still writes unfinished") || !strings.Contains(got, "adjusted the shared default too") || !strings.Contains(got, "+private initial tool payload") {
 		t.Fatal("review missing prior handling or full piece diff", got)
 	}
 	if got := git(t, g.Repo, "show", res.Commit+":result"); got != "ready" {
@@ -127,15 +130,15 @@ func TestRestartDuringCauseReply(t *testing.T) {
 		t.Fatal(first, err, len(impl.requests))
 	}
 	before := impl.requests[3]
-	if !isMemo(impl.requests[2]) || !strings.Contains(messages(before), "harness 유효") || !strings.Contains(messages(before), "안 닫힌 지적: #7 result · ready") || !strings.Contains(messages(before), "# 지적 (리뷰 1)") {
+	if !isMemo(impl.requests[2]) || !strings.Contains(messages(before), "harness 유효") || !strings.Contains(messages(before), "안 닫힌 지적: #7 result · ready") || !strings.Contains(messages(before), "# 지적 (리뷰 2)") {
 		t.Fatal("compaction lost unresolved review instruction", messages(before))
 	}
 	restarted := &script{turns: []codex.Response{reply(write("result", "after"), submit(handled(7, "fixed", "corrected both writers")))}}
 	coord := &script{turns: []codex.Response{reply(wait), reply(propose())}}
-	jury := &script{turns: []codex.Response{reply(reviewPass())}}
+	jury := &script{turns: []codex.Response{reply(causeReport(7, true, "both writers checked")), reply(reviewPass())}}
 	o.Implementer, o.Orchestrator, o.Reviewer = restarted, coord, jury
 	res, err := run(t.Context(), g.ID, o)
-	if err != nil || res.Reason != "passed" || len(restarted.requests) != 1 || len(jury.requests) != 1 {
+	if err != nil || res.Reason != "passed" || len(restarted.requests) != 1 || len(jury.requests) != 2 {
 		t.Fatal(res, err, len(restarted.requests), len(jury.requests))
 	}
 	after := restarted.requests[0]

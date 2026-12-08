@@ -90,7 +90,7 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
   return response.json()
 }
 
-const endReasons: Record<string, string> = {canceled: '요청으로 멈춤', error: '오류로 멈춤', passed: '착륙'}
+const endReasons: Record<string, string> = {canceled: '요청으로 멈춤', error: '오류로 멈춤', passed: '착륙', acceptance_wrong: '고정 인수 테스트 오류'}
 export const errorText = (e: unknown) => e instanceof Error ? e.message : String(e)
 export const endReason = (code: string) => endReasons[code] || code
 export const isRunning = (task: Task) => ['running', 'landing'].includes(task.display_status)

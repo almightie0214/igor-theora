@@ -32,22 +32,33 @@ type CauseCheck struct {
 	Reason string `json:"reason"`
 }
 
+type AcceptanceIssue struct {
+	Test   string `json:"test"`
+	Reason string `json:"reason"`
+}
+
+func (i AcceptanceIssue) String() string {
+	return "고정 인수 테스트 오류 (" + i.Test + "): " + i.Reason
+}
+
 type Report struct {
 	Status, Summary, Command string
 	Findings                 []Finding
 	Dispositions             []Disposition
 	Checks                   []CauseCheck
+	AcceptanceWrong          *AcceptanceIssue
 }
 
 var reportSchemas = map[string]*jsonschema.Resolved{
-	"findings":     reportSchema[Finding](),
-	"dispositions": reportSchema[Disposition](),
-	"checks":       reportSchema[CauseCheck](),
+	"findings":         reportSchema[Finding](true),
+	"dispositions":     reportSchema[Disposition](true),
+	"checks":           reportSchema[CauseCheck](true),
+	"acceptance_wrong": reportSchema[AcceptanceIssue](false),
 }
 
 // Use the same schema for the provider's tool description and for validation.
 // Presence matters even for closed=false, which is a valid cause check.
-func reportSchema[T any]() *jsonschema.Resolved {
+func reportSchema[T any](array bool) *jsonschema.Resolved {
 	item, err := jsonschema.For[T](&jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jsonschema.Schema{
 		reflect.TypeFor[int](): {Type: "integer", Minimum: new(1.0)},
 	}})
@@ -58,15 +69,17 @@ func reportSchema[T any]() *jsonschema.Resolved {
 	if action := item.Properties["action"]; action != nil {
 		action.Enum = []any{"fixed", "rejected"}
 	}
-	schema := jsonschema.Schema{Type: "array", Items: item}
-	resolved, err := schema.Resolve(nil)
+	if array {
+		item = &jsonschema.Schema{Type: "array", Items: item}
+	}
+	resolved, err := item.Resolve(nil)
 	if err != nil {
 		panic(err)
 	}
 	return resolved
 }
 
-func (r *Report) decodeRows(key string, raw json.RawMessage) error {
+func (r *Report) decodeField(key string, raw json.RawMessage) error {
 	var rows any
 	if err := json.Unmarshal(raw, &rows); err != nil {
 		return err
@@ -79,17 +92,22 @@ func (r *Report) decodeRows(key string, raw json.RawMessage) error {
 		return json.Unmarshal(raw, &r.Findings)
 	case "dispositions":
 		return json.Unmarshal(raw, &r.Dispositions)
+	case "acceptance_wrong":
+		return json.Unmarshal(raw, &r.AcceptanceWrong)
 	default:
 		return json.Unmarshal(raw, &r.Checks)
 	}
 }
 
 func (a arguments) report(tools Tools) (*Report, error) {
-	r := &a.reportRows
+	r := &a.reportFields
 	if tools.CauseFindings != nil {
 		return r, r.validateChecks(tools.CauseFindings)
 	}
 	if tools.Review {
+		if issue := r.AcceptanceWrong; issue != nil && (strings.TrimSpace(issue.Test) == "" || strings.TrimSpace(issue.Reason) == "") {
+			return nil, errors.New("acceptance_wrong requires nonempty test and reason")
+		}
 		return r, r.validateFindings(tools.Findings)
 	}
 	r.Status, r.Summary, r.Command = a.text["status"], a.text["summary"], a.text["command"]

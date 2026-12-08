@@ -158,7 +158,7 @@ func (c *taskCLI) updatePinnedTask(id string) {
 	if err := db.FinishPiece(id, "checker", "done", "end", nil, &store.Pin{Command: "check", Decision: store.Decision{Kind: "decision", Actor: "harness"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.StopTask(id, "canceled", ""); err != nil {
+	if err := db.StopTask(id, "canceled", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	c.spec("changed")

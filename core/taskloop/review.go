@@ -17,7 +17,7 @@ import (
 // A gate round identifies the verdict whose finding numbers were assigned.
 type pieceReview struct {
 	reviewEvidence
-	PinStart       string `json:"pin_start,omitempty"`
+	Preflight      bool   `json:"preflight,omitzero"`
 	GateRound      int    `json:"gate_round,omitzero"`
 	ReplaceSession int64  `json:"replace_session,omitzero"`
 	Status         string `json:"status,omitempty"`
@@ -29,7 +29,6 @@ type reviewEvidence struct {
 	Findings     []session.Finding     `json:"findings"`
 	Dispositions []session.Disposition `json:"dispositions,omitempty"`
 	Checks       []session.CauseCheck  `json:"checks,omitempty"`
-	Revised      []session.Disposition `json:"revised_dispositions,omitempty"`
 }
 
 func (report *pieceReport) latest() *pieceReview {
@@ -52,6 +51,10 @@ func (report *pieceReport) generation() int {
 func (r *run) review(ctx context.Context, id, focus string) toolResult {
 	r.mu.Lock()
 	p := r.findLocked(id)
+	if p != nil && p.Acceptance {
+		r.mu.Unlock()
+		return reject(acceptanceReviewOwned)
+	}
 	if p == nil || p.Report == nil {
 		r.mu.Unlock()
 		return reject("review requires a finished piece")
@@ -62,13 +65,7 @@ func (r *run) review(ctx context.Context, id, focus string) toolResult {
 	}
 	report := p.Report
 	r.mu.Unlock()
-	var previous []session.Finding
-	if rev := report.latest(); rev != nil {
-		previous = rev.Findings
-	}
-	s := session.Session{Contract: "읽기 전용으로 조각 결과와 지정된 검토 사항을 확인한다. " + gate.FindingContract,
-		Brief: focus, Tools: session.Tools{Review: true, Findings: previous}}
-	res, err := r.inspectPiece(ctx, p, report, s)
+	res, err := r.pieceReviewer(ctx, p, report, focus, "읽기 전용으로 조각 결과와 지정된 검토 사항을 확인한다.")
 	if err != nil {
 		return output("", err)
 	}
@@ -78,6 +75,18 @@ func (r *run) review(ctx context.Context, id, focus string) toolResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.applyReviewLocked(p, pieceReview{reviewEvidence: reviewEvidence{Findings: res.Report.Findings}})
+}
+
+const acceptanceReviewOwned = "인수 조각의 실행 확인과 리뷰는 하네스가 맡습니다. wait로 결과를 받고, 고정된 테스트가 틀렸으면 stop_acceptance에 테스트와 이유를 보고하세요."
+
+func (r *run) pieceReviewer(ctx context.Context, p *piece, report *pieceReport, focus, contract string) (session.Result, error) {
+	var previous []session.Finding
+	if rev := report.latest(); rev != nil {
+		previous = rev.Findings
+	}
+	s := session.Session{Contract: contract + "\n" + gate.FindingContract, Brief: focus,
+		Tools: session.Tools{Review: true, Findings: previous}}
+	return r.inspectPiece(ctx, p, report, s)
 }
 
 func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, s session.Session) (res session.Result, err error) {
@@ -98,35 +107,21 @@ func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, s
 	s.Role, s.Provider, s.Tools.Executor = "reviewer", r.opts.roles.Reviewer, w
 	s.AgentsMD, s.ClaudeMD = r.agents, r.claude
 	s.Brief = r.task.brief() + "\n\n" + p.Description + "\n" + s.Brief
-	if rev := report.latest(); rev != nil {
-		s.Brief += "\n\n# 이전 지적과 처리 보고\n" + jsonText(rev)
+	if len(report.Reviews) > 0 {
+		s.Brief += "\n\n# 이전 지적과 처리 보고\n" + jsonText(report.Reviews)
 	}
 	s.Brief += "\n\n# Diff\n" + string(diff.Patch)
 	return r.readSession(ctx, p.ID, s)
 }
 
 func (r *run) applyReviewLocked(p *piece, rev pieceReview) toolResult {
-	if len(rev.Findings) > 0 {
-		if r.mustPinAloneLocked(p.Acceptance) {
-			return reject(unpinnedPiece)
-		}
-		if p.Acceptance && r.acceptance != nil {
-			start, err := r.store.Snapshot(r.ctx)
-			if err != nil {
-				return output("", err)
-			}
-			rev.PinStart = start
-		}
+	if len(rev.Findings) > 0 && r.mustPinAloneLocked(false) {
+		return reject(unpinnedPiece)
 	}
 	report := *p.Report
-	if rev.repeatedParent(report.Reviews) >= 0 {
-		last, err := r.opts.Store.LastSession(r.task.ID, p.ID, "implementer")
-		if err != nil {
-			return output("", err)
-		}
-		rev.ReplaceSession = last.ID
+	if err := r.appendReview(p, &report, rev); err != nil {
+		return output("", err)
 	}
-	report.Reviews = append(slices.Clip(report.Reviews), rev)
 	status := p.Status
 	if len(rev.Findings) > 0 {
 		status = "running"
@@ -142,6 +137,18 @@ func (r *run) applyReviewLocked(p *piece, rev pieceReview) toolResult {
 		r.workers.Go(func() { r.implement(p) })
 	}
 	return output(jsonText(map[string]any{"piece": p.ID, "status": status, "pass": len(rev.Findings) == 0, "review": len(report.Reviews), "findings": rev.Findings}), r.saveLocked())
+}
+
+func (r *run) appendReview(p *piece, report *pieceReport, rev pieceReview) error {
+	if rev.repeatedParent(report.Reviews) >= 0 {
+		last, err := r.opts.Store.LastSession(r.task.ID, p.ID, "implementer")
+		if err != nil {
+			return err
+		}
+		rev.ReplaceSession = last.ID
+	}
+	report.Reviews = append(slices.Clip(report.Reviews), rev)
+	return nil
 }
 
 // Two successive unsuccessful fixes form three linked reviews. After a
@@ -189,6 +196,9 @@ func (r *run) fix(id string, numbers []int) toolResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p := r.findLocked(id)
+	if p != nil && p.Acceptance {
+		return reject(acceptanceReviewOwned)
+	}
 	if p == nil || p.Report == nil {
 		return reject("fix requires a finished piece")
 	}

@@ -51,7 +51,6 @@ export interface PieceReview {
   findings: Finding[]
   dispositions?: Disposition[]
   checks?: { number: number; closed: boolean; reason: string }[]
-  revised_dispositions?: Disposition[]
 }
 
 export interface Round {
