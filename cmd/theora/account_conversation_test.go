@@ -54,14 +54,12 @@ func TestAccountRoleModelOrder(t *testing.T) {
 	})
 	repo := chatRepo(t)
 	c := startConsole(t, home, profile, model)
+	events := c.events(t.Context(), "")
 	roles := accountRoles(accountTarget("codex", "chat"))
 	a, b := accountTarget("codex", "reader-a"), accountTarget("codex", "reader-b")
 	for _, order := range [][]config.Target{{a, b}, {b, a}} {
 		roles.Reader = order
 		c.call("PUT", "/api/settings/roles", map[string]any{"roles": roles}, 200)
-		c.stop()
-		c = startConsole(t, home, profile, model)
-		events := c.events(t.Context(), "")
 		path := c.createConversation(repo, "Look up the library hours.")
 		accountWaitReply(t, c, events, path, order[0].Model)
 	}
