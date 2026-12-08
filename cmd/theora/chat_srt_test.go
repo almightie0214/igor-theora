@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -52,9 +53,13 @@ func TestSRTChat(t *testing.T) {
 	boxed := func(c *consoleTest, id, call string) *chatCall {
 		t.Helper()
 		m := provider.in(c, id)
+		probeStart := time.Now()
 		req := m.next("chat")
+		t.Logf("PROBE %s first model call after %v", call, time.Since(probeStart))
+		probeStart = time.Now()
 		req.reply(chatFn(call, "shell", string(line)))
 		req = m.next("chat")
+		t.Logf("PROBE %s shell result model call after %v", call, time.Since(probeStart))
 		if out := req.output(t, call); !strings.HasPrefix(out, "샌드박스에서 실행: ") || strings.Contains(out, strings.TrimSpace(string(secret))) || strings.Contains(out, "api_key") || strings.Contains(out, "ssh-private-marker") {
 			t.Fatal(out)
 		}
