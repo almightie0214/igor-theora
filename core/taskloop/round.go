@@ -12,7 +12,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/session"
-	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -31,7 +30,7 @@ type roundVerdict struct {
 	Failed      []gate.CheckResult `json:"failed_checks,omitempty"`
 	Review      gate.ReviewResult  `json:"review"`
 	Flags       []gate.Flag        `json:"flags"`
-	Changes     []snapshot.Change  `json:"changes"`
+	Changes     changeSummary      `json:"changes"`
 }
 
 // passTimes is the stored row for the next pass to compare against.
@@ -197,7 +196,7 @@ func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) 
 	if err != nil {
 		return output("", err)
 	}
-	h := roundVerdict{Round: r.round, Snapshot: v.Snapshot, tree: tree, Proposal: reason, Pass: v.Pass, Reason: v.Reason, Review: v.Review, Flags: v.Flags, Changes: diff.Changes}
+	h := roundVerdict{Round: r.round, Snapshot: v.Snapshot, tree: tree, Proposal: reason, Pass: v.Pass, Reason: v.Reason, Review: v.Review, Flags: v.Flags, Changes: summarize(diff.Changes)}
 	for _, c := range v.Checks {
 		if len(c.Keys) > 0 {
 			h.Failed = append(h.Failed, c)

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -186,6 +187,10 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 			if ctx.Err() != nil {
 				return Result{Reason: Canceled}, ctx.Err()
 			}
+			if s.briefOnly() {
+				// A new session would send this same input: handing off cannot help.
+				return Result{Reason: Failed}, fmt.Errorf("새 세션의 첫 입력부터 모델 창을 넘음: %w", err)
+			}
 			return Result{Reason: ContextFull}, nil
 		}
 		if err != nil {
@@ -285,6 +290,12 @@ func (s *conversation) request() codex.Request {
 		req.LongCache = append(req.LongCache, len(s.head.Items)+len(s.memory)-1)
 	}
 	return req
+}
+
+// briefOnly reports that no model output has been sent back yet, neither in
+// the tail nor folded into memory: the request is the session's own start.
+func (s *conversation) briefOnly() bool {
+	return len(s.memory) == 0 && !slices.ContainsFunc(s.tail, func(i codex.Item) bool { return i.Kind != "message" || i.Role != "user" })
 }
 
 func (s *conversation) appendItem(source string, item codex.Item, work *WorkFact) {

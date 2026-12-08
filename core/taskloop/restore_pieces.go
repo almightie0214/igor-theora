@@ -67,7 +67,7 @@ func (r *run) restoreActive(p *piece, row store.SavedPiece) error {
 		if err != nil {
 			return err
 		}
-		p.prior.End, p.prior.Changes = r.current, diff.Changes
+		p.prior.End, p.prior.Changes = r.current, summarize(diff.Changes)
 	}
 	return nil
 }
