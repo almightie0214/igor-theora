@@ -69,7 +69,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	defer cancel()
 	// The console lock is held, so no session of this home runs yet.
 	swept := conversation.Sweep(ctx, home, db)
-	handler, token, closeAPI, err := ConsoleHandler(ctx, db, home, profile, actual, exe, client)
+	handler, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client)
 	if err != nil {
 		return err
 	}
@@ -91,8 +91,8 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	return err
 }
 
-// ConsoleHandler binds the API to one home, user profile and listener. Close it before its store.
-func ConsoleHandler(ctx context.Context, db *store.Store, home, profile, addr, executable string, client *http.Client) (http.Handler, string, func(), error) {
+// consoleHandler binds the API to one home, user profile and listener. Close it before its store.
+func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, executable string, client *http.Client) (http.Handler, string, func(), error) {
 	token, err := consoleToken(home)
 	if err != nil {
 		return nil, "", nil, err

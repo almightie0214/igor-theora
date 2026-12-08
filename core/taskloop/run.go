@@ -110,47 +110,44 @@ func jsonFile(path string, v any) error {
 	return fileio.WriteFile(path, append(data, '\n'), 0600)
 }
 
-func Run(ctx context.Context, id string, opts Options) (result Result, err error) {
+func Run(ctx context.Context, id string, opts Options) (err error) {
 	release, err := opts.Store.LockTask(id)
 	if err != nil {
-		return result, err
+		return err
 	}
 	defer func() { err = errors.Join(err, release()) }()
 	previous, err := opts.Store.TaskRun(id)
 	if err != nil {
-		return result, err
+		return err
 	}
 	if previous == nil {
-		return result, fmt.Errorf("없는 Task: %s", id)
+		return fmt.Errorf("없는 Task: %s", id)
 	}
 	if previous.EndReason == "passed" {
-		return result, fmt.Errorf("이미 착륙한 Task: %s", id)
+		return fmt.Errorf("이미 착륙한 Task: %s", id)
 	}
 	task := Task{ID: id}
 	if err := task.restoreSpec(previous.Spec); err != nil {
-		return result, err
+		return err
 	}
 	if err := validateBase(ctx, task); err != nil {
-		return result, err
+		return err
 	}
 	if previous.Status == "waiting" {
 		previous = nil
 	}
-	if opts.Progress == nil {
-		opts.Progress = io.Discard
-	} else {
-		opts.Progress = &progressWriter{w: opts.Progress}
-	}
+	opts.Progress = &progressWriter{w: opts.Progress}
 	if err := opts.configure(); err != nil {
-		return result, err
+		return err
 	}
 	r, err := newRun(task, opts, previous)
 	if err != nil {
-		return result, err
+		return err
 	}
 	if err = r.register(); err != nil {
-		return result, errors.Join(err, fileio.RemoveAll(filepath.Dir(r.work)))
+		return errors.Join(err, fileio.RemoveAll(filepath.Dir(r.work)))
 	}
+	var result Result
 	defer func() {
 		if result.Reason == "" {
 			result.Reason = stopReason(ctx, err)
@@ -170,7 +167,8 @@ func Run(ctx context.Context, id string, opts Options) (result Result, err error
 		}
 		fmt.Fprintf(opts.Progress, "%s (%s)\n", result.Reason, result.Dir)
 	}()
-	return r.execute(ctx)
+	result, err = r.execute(ctx)
+	return err
 }
 
 func (r *run) execute(ctx context.Context) (result Result, err error) {
