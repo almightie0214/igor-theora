@@ -12,6 +12,7 @@ import { Commands } from './Commands'
 import { Context, SessionPicker, Usage } from './Context'
 import { Changes } from './Changes'
 import { PieceView } from './Piece'
+import { ReviewHistory } from './Reviews'
 import './panel.css'
 import './inspection.css'
 
@@ -64,7 +65,9 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
       <div className="txt source-text">{decision ? <>{decision.choice}
         <span className="r">{decision.reason}</span></> : <>{message?.body} {message?.conversation_id && <a href={conversationPath(message.conversation_id)}>{message.conversation_title || message.conversation_id}</a>}</>}</div></div>
   })}
-  {!!pending.length && <div className="queue"><div className="qh"><i className="dot ring neu" />아직 전해지지 않음 · {isRunning(detail.summary) ? '조율자 다음 요청 때 들어감' : '다음 실행의 첫 요청 때 들어감'}</div>
+    {detail.pieces.map(p => !!p.report?.reviews?.length && <details key={p.id} className="blk"><summary>{p.id} · {p.description} · 리뷰 {p.report.reviews.length}회</summary>
+      <div className="blkbody"><ReviewHistory reviews={p.report.reviews}/></div></details>)}
+    {!!pending.length && <div className="queue"><div className="qh"><i className="dot ring neu" />아직 전해지지 않음 · {isRunning(detail.summary) ? '조율자 다음 요청 때 들어감' : '다음 실행의 첫 요청 때 들어감'}</div>
     {pending.map(m => <div className="qi source-text" key={m.id}>{m.body} <Withdraw task={detail.summary.id} id={m.id} refresh={refresh}/></div>)}</div>}</>
 }
 

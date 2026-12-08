@@ -32,6 +32,8 @@ type Input struct {
 	Acceptance              *Acceptance
 	Decisions               []Decision
 	PreviousTimes           *CheckTimes
+	PreviousFindings        []session.Finding
+	PieceReports            string
 }
 
 type Criterion struct {
@@ -63,7 +65,10 @@ type Deps struct {
 	Session           func(context.Context, string, session.Session) (session.Result, error)
 }
 
-type ReviewResult struct{ Status, Reason string }
+type ReviewResult struct {
+	Findings []session.Finding `json:"findings"`
+	Reason   string            `json:"reason,omitempty"`
+}
 type Verdict struct {
 	Snapshot string
 	Checks   []CheckResult
@@ -89,7 +94,7 @@ func Run(ctx context.Context, in Input, deps Deps) (Verdict, error) {
 			return v, err
 		}
 		if current == in.Candidate {
-			v.Pass = v.Reason == "" && v.Review.Status == "done"
+			v.Pass = v.Reason == "" && v.Review.Findings != nil && len(v.Review.Findings) == 0
 			return v, nil
 		}
 		in.Candidate = current
@@ -147,8 +152,9 @@ func verify(ctx context.Context, in Input, d Deps, prepareOnly bool) (v Verdict,
 		return v, err
 	}
 	v.Review = review
-	if review.Status != "done" {
-		v.Reason = cmp.Or(review.Reason, fmt.Sprintf("reviewer status %q", review.Status))
+	v.Reason = review.Reason
+	if len(review.Findings) > 0 {
+		v.Reason = fmt.Sprintf("최종 리뷰 지적 %d건", len(review.Findings))
 	}
 	return v, nil
 }

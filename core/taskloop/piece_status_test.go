@@ -23,19 +23,24 @@ func TestUnpinnedAcceptanceRetry(t *testing.T) {
 	coordinator := &script{turns: []codex.Response{
 		reply(accept("blocked"), call("wait"), propose()),
 		reply(accept("empty tree"), call("wait"), propose()),
+		reply(accept("withdrawn test"), call("wait"), call("review", "piece", "p3", "focus", "check the test"), call("wait"), propose()),
 		reply(accept("usable test"), call("wait"), propose()),
 	}}
 	o.Orchestrator = coordinator
 	done := call("report", "status", "done", "summary", "ready", "command", shellLine("type check.txt", "cat check.txt"))
-	p.turns = []codex.Response{reply(report("blocked", "need more context")), reply(done), reply(write("check.txt", "check"), done), reply(report("done", "pass"))}
+	withdraw := tool("report", map[string]any{"status": "done", "summary": "removed the obsolete test", "command": "echo check", "dispositions": []map[string]any{handled(1, "fixed", "removed the obsolete test")}})
+	p.turns = []codex.Response{reply(report("blocked", "need more context")), reply(done), reply(write("check.txt", "check"), done),
+		reply(findings(finding(1, 0))), reply(call("shell", "command", shellLine("del check.txt", "rm check.txt")), withdraw), reply(causeReport(1, true, "removed")),
+		reply(write("check.txt", "new test"), done), reply(reviewPass())}
 	res, err := run(t.Context(), g.ID, o)
-	if err != nil || res.Reason != "passed" || len(coordinator.requests) != 3 {
+	if err != nil || res.Reason != "passed" || len(coordinator.requests) != 4 {
 		t.Fatalf("%+v %v", res, err)
 	}
 	expectOutput(t, coordinator.requests[1], "wait", "blocked", "need more context")
 	expectOutput(t, coordinator.requests[1], "propose_done", "error:")
+	expectOutput(t, coordinator.requests[3], "propose_done", "not been pinned")
 	var count int
-	if err := taskDB(t).QueryRow("select count(*) from acceptance a join pieces p on a.task_id=p.task_id and a.snapshot=p.end_snapshot where p.id='p3'").Scan(&count); err != nil || count != 1 {
+	if err := taskDB(t).QueryRow("select count(*) from acceptance a join pieces p on a.task_id=p.task_id and a.snapshot=p.end_snapshot where p.id='p4'").Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
 }
@@ -78,7 +83,7 @@ func TestPieceSessionRecovery(t *testing.T) {
 			return reply(report("done", "finished")), nil
 		}
 	})
-	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	o.Reviewer = &script{turns: []codex.Response{reply(reviewPass())}}
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("%+v %v", res, err)

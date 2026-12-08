@@ -1,5 +1,6 @@
 import type { ShellCommand } from './transcript'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Findings } from './Reviews'
 import { CopyButton, Icon, IconButton } from './icons'
 import { endReason, errorText, isRunning, isStopped, request, taskEndpoint } from './api'
 import { byteSize, DecisionAge, Elapsed, duration, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
@@ -133,7 +134,7 @@ function Pieces({ detail, pieces, live, navigate, path: taskURL }: { detail: Det
         <td className="id" title={piece.id}><a className="piece-link" id={'piece-' + piece.id} href={path} aria-label={piece.id + ' 조각 상세 열기'}
           onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(path) }}>{piece.id}</a></td>
         <td className="piece-desc"><div title={piece.description}>{piece.description}{piece.acceptance && <span className="tag">인수</span>}</div>
-          <div className="piece-command mono" title={[label, command].filter(Boolean).join(' · ')}>{label}{command && ' · ' + command}</div></td>
+          <div className="piece-command mono" title={[label, command].filter(Boolean).join(' · ')}>{label}{!!piece.report?.reviews?.length && ' · 리뷰 ' + piece.report.reviews.length + '회'}{command && ' · ' + command}</div></td>
         <td className="num">{elapsed}</td><td className="piece-context"><Meter ratio={piece.context_usage} /></td>
       </tr>
       {failed && (piece.report?.summary || piece.report?.detail || sessions) && <tr className="piece-explanation"><td colSpan={5} className="expand">
@@ -178,8 +179,9 @@ function Gate({ verdict }: { verdict: Verdict }) {
     <div className="sect">Flag <Pill tone={flags.length ? 'warn' : 'neu'}>{flags.length}</Pill></div>
     {!!flags.length && <div className="chips">{flags.map((flag, index) =>
       <span className="chip" key={index} title={flag.Detail + ' · ' + flag.Path}>{flagNames[flag.Kind] ?? flag.Kind} · <span className="mono">{flag.Path}</span></span>)}</div>}
-    {review.Status && <div className="sect">리뷰 <Pill tone={review.Status === 'done' ? 'ok' : 'err'}>{review.Status === 'done' ? '통과' : '미통과'}</Pill>
-      <span className="dim" title={review.Reason}>{review.Reason.split('\n')[0]}</span></div>}
+    {review.findings && <><div className="sect">리뷰 <Pill tone={review.findings.length ? 'err' : 'ok'}>
+      {review.findings.length ? '지적 ' + review.findings.length + '건' : '통과'}</Pill></div>
+      {!!review.findings.length && <Findings findings={review.findings}/>}</>}
   </div>
 }
 

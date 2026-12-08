@@ -11,12 +11,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (r *run) restorePieces(facts []*piece) (active []*piece, err error) {
-	reviews := make(map[string]*piece, len(facts))
-	for _, p := range facts {
-		reviews[p.ID] = p
-	}
-	received := map[string]bool{}
+func (r *run) restorePieces() (active []*piece, err error) {
+	received := map[string]int{}
 	for _, c := range r.saved.Orchestrators {
 		if err := readWaitReports(c, received); err != nil {
 			return nil, fmt.Errorf("read orchestrator transcript %s: %w", c.Path, err)
@@ -24,9 +20,6 @@ func (r *run) restorePieces(facts []*piece) (active []*piece, err error) {
 	}
 	for _, row := range r.saved.Pieces {
 		p := &piece{ID: row.ID, Round: row.Round, Description: row.Description, Acceptance: row.Acceptance, Start: row.Start, Status: row.Status}
-		if old := reviews[p.ID]; old != nil {
-			p.Reviews = old.Reviews
-		}
 		r.pieces = append(r.pieces, p)
 		switch p.Status {
 		case "running", "asking", "canceled":
@@ -38,7 +31,7 @@ func (r *run) restorePieces(facts []*piece) (active []*piece, err error) {
 			if err = json.Unmarshal(row.Report, &p.Report); err != nil {
 				return nil, err
 			}
-			if !received[p.ID] {
+			if generation, ok := received[p.ID]; !ok || generation < p.Report.generation() {
 				r.publishLocked(p.ID, jsonText(p))
 			}
 		}
@@ -47,12 +40,16 @@ func (r *run) restorePieces(facts []*piece) (active []*piece, err error) {
 }
 
 func (r *run) restoreActive(p *piece, row store.SavedPiece) error {
-	var err error
+	if row.Report != nil {
+		if err := json.Unmarshal(row.Report, &p.prior); err != nil {
+			return err
+		}
+	}
 	p.Status = "running"
 	if err := r.opts.Store.RestartPiece(r.task.ID, p.ID); err != nil {
 		return err
 	}
-	p.checkpoint, err = r.checkpoint(p.ID, "implementer")
+	checkpoint, err := r.checkpoint(p.ID, "implementer")
 	if err != nil {
 		return err
 	}
@@ -62,7 +59,7 @@ func (r *run) restoreActive(p *piece, row store.SavedPiece) error {
 			return err
 		}
 	}
-	if p.checkpoint.Reason == "context_full" {
+	if checkpoint.Reason == "context_full" {
 		diff, err := r.store.Diff(r.ctx, p.Start, r.current, 0)
 		if err != nil {
 			return err
@@ -72,7 +69,7 @@ func (r *run) restoreActive(p *piece, row store.SavedPiece) error {
 	return nil
 }
 
-func readWaitReports(c store.Checkpoint, received map[string]bool) error {
+func readWaitReports(c store.Checkpoint, received map[string]int) error {
 	f, err := os.Open(c.Path)
 	if errors.Is(err, os.ErrNotExist) && !c.Requested {
 		return nil // The session row can precede the transcript file.
@@ -108,14 +105,14 @@ func readWaitReports(c store.Checkpoint, received map[string]bool) error {
 	}
 }
 
-func collectWaitReport(source string, item codex.Item, waits, received map[string]bool) {
+func collectWaitReport(source string, item codex.Item, waits map[string]bool, received map[string]int) {
 	if source == "model" && item.Kind == "function_call" {
 		waits[item.CallID] = item.Name == "wait"
 	}
 	if source == "tool_output" && item.Kind == "function_call_output" && waits[item.CallID] {
 		var p piece
 		if json.Unmarshal([]byte(item.Output), &p) == nil && p.Report != nil && p.Status != "canceled" {
-			received[p.ID] = true
+			received[p.ID] = p.Report.generation()
 		}
 	}
 }

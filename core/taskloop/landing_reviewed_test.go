@@ -35,8 +35,9 @@ func TestReviewedTreeLanding(t *testing.T) {
 	reviewer.turns = []codex.Response{
 		reply(tool("read", map[string]string{"path": "base"}), write("forbidden", "x"),
 			tool("edit", map[string]string{"path": "base", "old": "base", "new": "bad"}),
-			tool("shell", map[string]string{"command": shellLine("findstr base base", "cat base")})),
-		reply(report("done", "verified the result")),
+			tool("shell", map[string]string{"command": shellLine("findstr base base", "cat base")}),
+			tool("report", map[string]any{"findings": []any{map[string]any{"number": 1, "observation": "missing location and expectation"}}})),
+		reply(reviewPass()),
 	}
 	var progress bytes.Buffer
 	o.Progress = &progress
@@ -155,4 +156,5 @@ func checkReviewRequests(t *testing.T, requests []codex.Request, task, long stri
 	if out := messages(requests[2]); strings.Count(out, "error: unknown tool") != 2 || !strings.Contains(out, "exit_code=0\nstdout:\nbase") {
 		t.Fatal("unexpected reviewer tool results")
 	}
+	expectOutput(t, requests[2], "report", "error:")
 }

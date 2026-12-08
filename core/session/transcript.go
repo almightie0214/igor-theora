@@ -13,19 +13,22 @@ import (
 
 // Only offsets stay resident after a turn leaves the live tail.
 type transcript struct {
-	file *os.File
-	ends []int64
-	err  error
+	lastNotice int   // Highest numbered harness message already written.
+	historyEnd int64 // End of the history section committed by the last memory record.
+	file       *os.File
+	ends       []int64
+	err        error
 }
 type entry[T any] struct {
-	ID      int         `json:"id"`
-	Source  string      `json:"source"`
-	Seq     int         `json:"seq,omitzero"`
-	Usage   string      `json:"usage,omitempty"`
-	Item    T           `json:"item,omitempty"`
-	Image   *codex.Item `json:"image,omitempty"`
-	Segment *segment    `json:"segment,omitempty"`
-	Work    *WorkFact   `json:"work,omitempty"`
+	ID          int         `json:"id"`
+	Source      string      `json:"source"`
+	Seq         int         `json:"seq,omitzero"`
+	Instruction string      `json:"instruction,omitempty"`
+	Usage       string      `json:"usage,omitempty"`
+	Item        T           `json:"item,omitempty"`
+	Image       *codex.Item `json:"image,omitempty"`
+	Segment     *segment    `json:"segment,omitempty"`
+	Work        *WorkFact   `json:"work,omitempty"`
 }
 
 func (t *transcript) add(source string, item any, work *WorkFact) int {
@@ -97,8 +100,14 @@ const excerptRunes = 80
 
 func (t *transcript) recall(a arguments) (string, error) {
 	term := a.text["word"]
+	if a.section != 0 {
+		if a.id != 0 || term != "" {
+			return "", errors.New("supply exactly one of id, word or section")
+		}
+		return t.readHistorySection(int(a.section))
+	}
 	if (a.id != 0) == (term != "") {
-		return "", errors.New("supply exactly one of id or word")
+		return "", errors.New("supply exactly one of id, word or section")
 	}
 	if a.id != 0 {
 		e, err := t.get(int(a.id))

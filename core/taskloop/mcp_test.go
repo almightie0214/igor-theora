@@ -119,7 +119,7 @@ func TestTaskBrokenMCP(t *testing.T) {
 	put(t, filepath.Join(dir, "mcp.json"), `{"token":"private-fixture",`)
 	var progress bytes.Buffer
 	o.Progress = &progress
-	p.turns = []codex.Response{reply(write("result.txt", "ok"), report("done", "ready")), reply(report("done", "accepted"))}
+	p.turns = []codex.Response{reply(write("result.txt", "ok"), report("done", "ready")), reply(reviewPass())}
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("%+v %v %s", res, err, progress.String())
@@ -159,7 +159,7 @@ func TestTaskDropsFailedMCP(t *testing.T) {
 	}
 	o.Orchestrator = &script{turns: []codex.Response{reply(spawn("first"), call("wait")), reply(spawn("second"), call("wait")), reply(propose())}}
 	o.Implementer = &script{turns: []codex.Response{reply(report("done", "one")), reply(report("done", "two"))}}
-	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	o.Reviewer = &script{turns: []codex.Response{reply(reviewPass())}}
 	var progress bytes.Buffer
 	o.Progress = &progress
 	res, err := run(t.Context(), g.ID, o)

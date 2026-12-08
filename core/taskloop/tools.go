@@ -12,9 +12,10 @@ import (
 )
 
 type toolResult struct {
-	text string
-	end  session.Reason
-	err  error
+	text        string
+	instruction string
+	end         session.Reason
+	err         error
 }
 
 func reject(reason string) toolResult          { return toolResult{text: "error: " + reason} }
@@ -23,27 +24,32 @@ func output(text string, err error) toolResult { return toolResult{text: text, e
 type toolArgs struct {
 	values     map[string]string
 	acceptance bool
+	findings   []int
 }
 
 func harnessTool(name, description string, required, optional []string, fn func(context.Context, toolArgs) toolResult) session.HarnessTool {
-	props := map[string]map[string]string{}
+	props := map[string]any{}
 	for _, k := range slices.Concat(required, optional) {
-		props[k] = map[string]string{"type": "string"}
-	}
-	if _, ok := props["acceptance"]; ok {
-		props["acceptance"]["type"] = "boolean"
+		switch k {
+		case "findings":
+			props[k] = map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 1}, "minItems": 1, "uniqueItems": true}
+		case "acceptance":
+			props[k] = map[string]string{"type": "boolean"}
+		default:
+			props[k] = map[string]string{"type": "string"}
+		}
 	}
 	schema := jsonText(map[string]any{"type": "object", "properties": props, "required": append([]string{}, required...), "additionalProperties": false})
-	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: name, Description: description, Parameters: json.RawMessage(schema)}, Run: func(ctx context.Context, raw json.RawMessage) (string, session.Reason, error) {
+	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: name, Description: description, Parameters: json.RawMessage(schema)}, Run: func(ctx context.Context, raw json.RawMessage) (session.ToolResult, error) {
 		args, err := parseArgs(raw, props, required)
 		if err != nil {
-			return "error: " + err.Error(), "", nil
+			return session.ToolResult{Text: "error: " + err.Error()}, nil
 		}
 		res := fn(ctx, args)
-		return res.text, res.end, res.err
+		return session.ToolResult{Text: res.text, End: res.end, InstructionFrom: res.instruction}, res.err
 	}}
 }
-func parseArgs(raw json.RawMessage, props map[string]map[string]string, required []string) (toolArgs, error) {
+func parseArgs(raw json.RawMessage, props map[string]any, required []string) (toolArgs, error) {
 	a := toolArgs{values: map[string]string{}}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
@@ -53,7 +59,13 @@ func parseArgs(raw json.RawMessage, props map[string]map[string]string, required
 		if _, ok := props[k]; !ok {
 			return a, fmt.Errorf("unknown argument %q", k)
 		}
-		if k == "acceptance" {
+		switch k {
+		case "findings":
+			if err := json.Unmarshal(v, &a.findings); err != nil || len(a.findings) == 0 {
+				return a, fmt.Errorf("findings must be a nonempty list of gate finding numbers")
+			}
+			continue
+		case "acceptance":
 			if string(v) == "null" || json.Unmarshal(v, &a.acceptance) != nil {
 				return a, fmt.Errorf("%s must be a boolean", k)
 			}
@@ -83,6 +95,7 @@ func (r *run) tools() []session.HarnessTool {
 		harnessTool("review", "Review a finished piece in a fresh read-only session.", []string{"piece", "focus"}, nil, func(ctx context.Context, a toolArgs) toolResult {
 			return r.review(ctx, a.values["piece"], a.values["focus"])
 		}),
+		harnessTool("fix", "Return finding numbers from the latest gate verdict to their owning piece.", []string{"piece", "findings"}, nil, func(_ context.Context, a toolArgs) toolResult { return r.fix(a.values["piece"], a.findings) }),
 		harnessTool("decide", "Record a choice and its reason.", []string{"situation", "choice", "reason"}, nil, func(_ context.Context, a toolArgs) toolResult {
 			return output("ok", r.decide("decision", "orchestrator", a.values["situation"], a.values["choice"], a.values["reason"]))
 		}),

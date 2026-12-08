@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 )
@@ -58,7 +59,8 @@ func TestChatWordsWhileWorking(t *testing.T) {
 	t.Parallel()
 	c, repo, m, _ := chatServer(t)
 	writeFile(t, filepath.Join(repo, "note.txt"), "검색\n")
-	id := c.chatCreate(repo, "auto", "시작")
+	const original = "초기 검색 지시 원문을 그대로 전달"
+	id := c.chatCreate(repo, "auto", original)
 	req := m.next("chat")
 	// The call for 시작 is in flight: every word below arrives while the assistant works.
 	for _, w := range []struct {
@@ -69,24 +71,54 @@ func TestChatWordsWhileWorking(t *testing.T) {
 	}
 	c.chatDelivery(id, 5, "now", 200)
 	c.chatDelivery(id, 6, "withdrawn", 200)
-	words := []string{"시작", "끝나면 1", "바로", "끝나면 2", "바로 바꿈", "거둠"}
+	words := []string{original, "끝나면 1", "바로", "끝나면 2", "바로 바꿈", "거둠"}
 	req.reply(chatFn("read", "read", `{"path":"note.txt"}`))
 	req = m.next("chat")
 	if out := req.output(t, "read"); !strings.Contains(out, "검색") {
 		t.Fatal(out)
 	}
-	chatHumans(t, req, words, "시작", "바로", "바로 바꿈")
+	chatHumans(t, req, words, original, "바로", "바로 바꿈")
 	chatPlaced(t, c.chatWait(id, "working"), []int{1, 3, 5}, 2, 4)
 	c.chatDelivery(id, 3, "later", 400)
 	c.chatDelivery(id, 6, "now", 400)
 	req.reply(chatText("첫 답"))
 	req = m.next("chat")
-	chatHumans(t, req, words, "시작", "바로", "바로 바꿈", "끝나면 1", "끝나면 2")
+	chatHumans(t, req, words, original, "바로", "바로 바꿈", "끝나면 1", "끝나면 2")
 	chatPlaced(t, c.chatWait(id, "working"), []int{1, 3, 5, 2, 4})
 	req = c.chatWithdrawRace(id, m, req)
-	req.reply(chatText("둘째 답"))
-	c.chatWait(id, "idle")
+	c.checkCompactedChatWords(id, m, req, original)
 	c.chatWordsWhilePreparing(repo)
+}
+
+// The completed word leaves the model request. A later word arriving at the
+// compaction boundary and the other active directions reach the assistant.
+func (c *consoleTest) checkCompactedChatWords(id string, m *chatModel, req *chatCall, original string) {
+	t := c.t
+	t.Helper()
+	req.answer <- chatAnswer{res: codex.Response{Items: []codex.Item{chatText("둘째 답")}, Usage: codex.Usage{Input: 81000, Output: 2}}}
+	c.chatWait(id, "idle")
+	const next = "이번 차례의 새 지시"
+	c.chatSend(id, next, false)
+	prefetch := m.next("chat")
+	prompt := prefetch.Items[len(prefetch.Items)-1].Text
+	_, ids, ok := strings.Cut(prompt, "지시 번호: [")
+	var first int
+	if !ok {
+		t.Fatal("missing instruction numbers", prompt)
+	}
+	if _, err := fmt.Sscanf(ids, "%d", &first); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(map[string]any{"plan": "새 지시 확인", "remaining": []string{"새 말에 답하기"}, "decisions": []string{}, "findings": []string{}, "blockers": []string{}, "discarded": []string{}, "title": "검색 완료", "decision": "출력 확인", "history": "검색 결과를 확인했다.", "instructions": []map[string]any{{"id": first, "status": "끝남"}}})
+	prefetch.reply(chatText(string(data)))
+	live := m.next("chat")
+	raw, err := json.Marshal(live.Items)
+	if err != nil || strings.Contains(string(raw), original) || !strings.Contains(string(raw), "# 지시 장부") {
+		t.Fatal(err, string(raw))
+	}
+	chatHumans(t, live, []string{original, "바로", next}, "바로", next)
+	live.reply(chatText("압축 뒤 답"))
+	c.chatWait(id, "idle")
 }
 
 // chatWithdrawRace withdraws a word while the next model call takes it: either the

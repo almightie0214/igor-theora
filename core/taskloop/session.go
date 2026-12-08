@@ -57,7 +57,7 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 			finishDelivery = finish
 			var inbox []session.Message
 			for _, row := range rows {
-				inbox = append(inbox, session.Message{From: "human", Text: row.Body})
+				inbox = append(inbox, session.Message{From: "human", Instruction: true, Text: row.Body})
 			}
 			return inbox, err
 		}
@@ -124,11 +124,14 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 }
 
 func (r *run) specReceived() error {
-	if r.previous == nil || r.notice == "" {
+	if r.previous == nil || r.previous.SpecNotice == "" {
 		return nil
 	}
-	r.notice = ""
-	return r.opts.Store.SpecNotified(r.task.ID)
+	if err := r.opts.Store.SpecNotified(r.task.ID); err != nil {
+		return err
+	}
+	r.previous.SpecNotice = ""
+	return nil
 }
 
 func (p *pieceReport) command(w *session.WorkFact, backgrounds map[uint64]int) {

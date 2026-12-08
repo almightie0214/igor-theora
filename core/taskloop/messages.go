@@ -57,7 +57,7 @@ func (r *run) ask(ctx context.Context, p *piece, question string) toolResult {
 	}
 	select {
 	case text := <-ch:
-		return output(text, nil)
+		return toolResult{text: text, instruction: "orchestrator"}
 	case <-ctx.Done():
 		return output("", ctx.Err())
 	}

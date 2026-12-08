@@ -147,8 +147,7 @@ gate는 바뀐 곳만 검사한다. paths가 없는 검사는 판정마다 늘 �
 테스트는 영역별로 나눠 각각 검사로 만들고, paths에 그 검사가 확인하는 소스와 테스트의 경로(저장소 루트 기준 폴더나 파일, / 구분)를 적는다. 바뀐 파일이 paths의 경로 아래에 있을 때만 그 검사가 돈다.
 여러 영역이 쓰는 공용 코드는 그것을 쓰는 영역 검사들의 paths에도 넣는다. 모든 소스 경로가 어느 검사의 paths에 들어가게 한다. 저장소 전체가 몇 분 안에 테스트되면 paths에 "."를 적는다.
 paths의 경로는 base에 실제로 있어야 한다.
-report status를 done으로 하고 summary에는 채운 JSON 객체 하나만 적는다.` +
-	"\n하네스는 턴마다 마지막 도구 출력 끝에 사용량 줄(`usage:` 입력 토큰/창 크기, 압축 한도 대비 %, 세션 누적 토큰과 캐시 비중, 경과 시간)을 붙인다."
+report status를 done으로 하고 summary에는 채운 JSON 객체 하나만 적는다.`
 
 // Generate retries rejected proposals in fresh read-only sessions. Operational
 // errors return immediately. Preparation is verified against the base snapshot.

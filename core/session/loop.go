@@ -22,9 +22,10 @@ type Provider interface {
 }
 
 type Message struct {
-	From, Text string
-	Images     []codex.Image
-	Seq        int
+	From, Text  string
+	Images      []codex.Image
+	Seq         int
+	Instruction bool // The sender intends this message to enter the instruction ledger.
 }
 type Session struct {
 	Role                      string
@@ -78,12 +79,6 @@ const (
 	Failed      Reason = "error"
 )
 
-type Report struct {
-	Status  string
-	Summary string
-	Command string
-}
-
 type Result struct {
 	Destination codex.Destination
 	Reason      Reason
@@ -108,6 +103,9 @@ func (s Session) validateInput() error {
 func Run(ctx context.Context, spec Session) (Result, error) {
 	if err := spec.validateInput(); err != nil {
 		return Result{Reason: Failed}, err
+	}
+	if spec.Contract != "" {
+		spec.Contract += "\n\n하네스는 턴마다 마지막 도구 출력 끝에 사용량 줄(`usage:` 입력 토큰/창 크기, 압축 한도 대비 %, 세션 누적 토큰과 캐시 비중, 경과 시간)을 붙인다. 원문 그대로 반환하는 도구 출력에는 이 줄이 없다."
 	}
 	s := conversation{Session: spec}
 	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
@@ -244,7 +242,6 @@ func (s *conversation) nextRequest(ctx context.Context) (codex.Request, error) {
 	if s.Role == "assistant" {
 		req.Stream = func(delta codex.StreamEvent) { s.record(Event{Delta: &delta}) }
 	}
-	s.sent = req
 	s.record(Event{Request: &req})
 	return req, s.log.err
 }
@@ -300,8 +297,7 @@ func (s *conversation) briefOnly() bool {
 
 func (s *conversation) appendItem(source string, item codex.Item, work *WorkFact) {
 	id := s.log.add(source, item, work)
-	s.tail = append(s.tail, item)
-	s.ids = append(s.ids, id)
+	s.appendTail(id, item, "")
 }
 
 func (s *conversation) receive() error {
@@ -336,11 +332,28 @@ func (s *conversation) appendMessage(m Message) {
 		s.log.err = errors.New("unknown inbox sender")
 		return
 	}
+	if m.From == "harness" && m.Seq > 0 {
+		if m.Seq <= s.log.lastNotice {
+			return
+		}
+		s.log.lastNotice = m.Seq
+	}
 	item := message(m.Text)
 	item.Images = m.Images
-	id := s.log.writeEntry(entry[any]{Source: m.From, Seq: m.Seq, Item: item})
+	row := entry[any]{Source: m.From, Seq: m.Seq, Item: item}
+	if m.Instruction {
+		row.Instruction = m.From
+	}
+	id := s.log.writeEntry(row)
+	s.appendTail(id, item, row.Instruction)
+}
+
+func (s *conversation) appendTail(id int, item codex.Item, sender string) {
 	s.tail = append(s.tail, item)
 	s.ids = append(s.ids, id)
+	if sender != "" {
+		s.incoming = append(s.incoming, instruction{ID: id, Sender: sender, Status: "유효"})
+	}
 }
 
 type WindowChange struct {
@@ -445,11 +458,10 @@ func (s *conversation) observe(resp codex.Response, err error, memo bool) {
 
 func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomplete, last bool) (*Report, Reason, error) {
 	var report *Report
-	var reason Reason
 	var err error
-	text := "error: model output was truncated; retry the tool call"
+	result := ToolResult{Text: "error: model output was truncated; retry the tool call"}
 	if !incomplete {
-		text, report, reason, err = s.execute(ctx, call)
+		result, report, err = s.execute(ctx, call)
 	}
 	var line string
 	if last && !slices.ContainsFunc(s.Tools.Harness, func(h HarnessTool) bool { return h.Name == call.Name && h.Verbatim }) {
@@ -464,8 +476,8 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomple
 	if ctx.Err() != nil {
 		return nil, Canceled, nil
 	}
-	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: text}
-	row := entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line}
+	out := codex.Item{Kind: "function_call_output", Name: call.Name, CallID: call.CallID, Output: result.Text}
+	row := entry[any]{Source: "tool_output", Item: out, Work: s.work, Usage: line, Instruction: result.InstructionFrom}
 	if s.toolImage != nil {
 		row.Image = s.toolImage
 		s.images = append(s.images, *s.toolImage)
@@ -475,14 +487,13 @@ func (s *conversation) finishCall(ctx context.Context, call codex.Item, incomple
 	if s.log.err != nil {
 		return nil, Failed, s.log.err
 	}
-	s.tail = append(s.tail, withUsage(out, line))
-	s.ids = append(s.ids, id)
+	s.appendTail(id, withUsage(out, line), row.Instruction)
 	s.record(Event{Item: &out, Work: s.work})
 	s.work = nil
 	if s.AfterTool != nil {
 		err = errors.Join(err, s.AfterTool(call, out))
 	}
-	return report, reason, err
+	return report, result.End, err
 }
 
 func message(text string) codex.Item {

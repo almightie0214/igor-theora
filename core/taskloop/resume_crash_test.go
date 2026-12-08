@@ -78,7 +78,7 @@ func crashChild(t *testing.T, id string) {
 			// The first memo compacts the idle piece; the next is still
 			// pending when the harness dies.
 			if memos++; memos == 1 {
-				return reply(codex.Item{Kind: "message", Role: "assistant", Text: `{"plan":"before crash","discarded":["idle-old"],"next":"think","keep":[]}`}), nil
+				return reply(memoItem("before crash", nil)), nil
 			}
 			<-ctx.Done()
 			return codex.Response{}, ctx.Err()
@@ -170,6 +170,7 @@ func TestResumeCrashedHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkHistory := tearHistory(t, dir)
 	implTranscript := tearTranscripts(t, dir)
 	git(t, g.Repo, "commit", "--allow-empty", "-m", "advance base")
 	latest := git(t, g.Repo, "rev-parse", g.Base)
@@ -183,11 +184,11 @@ func TestResumeCrashedHarness(t *testing.T) {
 		switch {
 		case isMemo(r):
 			memo <- struct{}{}
-			return reply(codex.Item{Kind: "message", Role: "assistant", Text: `{"plan":"idle","discarded":[],"next":"think","keep":[]}`}), nil
+			return reply(memoItem("idle", nil)), nil
 		case strings.Contains(messages(r), "idle piece"):
 			idle = append(idle, r)
 			// The compacted session sends the request it was waiting on.
-			if after, err := json.Marshal(r.Items); err != nil || !bytes.Equal(after, before) || !strings.Contains(messages(r), "idle-old") {
+			if after, err := json.Marshal(r.Items); err != nil || !bytes.Equal(after, before) || !strings.Contains(messages(r), "before crash") {
 				return codex.Response{}, fmt.Errorf("resumed request differs: %v\n%s\n%s", err, after, before)
 			}
 			// The memo pending at the crash is asked for again.
@@ -213,7 +214,7 @@ func TestResumeCrashedHarness(t *testing.T) {
 		resumed = append(resumed, r)
 		return reply(report("done", "resumed report")), nil
 	}
-	o.Orchestrator, o.Implementer, o.Reviewer = c, i, &script{turns: []codex.Response{reply(report("done", "pass"))}}
+	o.Orchestrator, o.Implementer, o.Reviewer = c, i, &script{turns: []codex.Response{reply(reviewPass())}}
 	checkRestoredWorker(&o, workspace)
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Dir != dir || res.Round != 1 || res.Reason != "passed" {
@@ -224,6 +225,7 @@ func TestResumeCrashedHarness(t *testing.T) {
 	}
 	checkResumedOrchestrator(t, c.requests, start, tip)
 	checkResumedPiece(t, resumed, picture)
+	checkHistory()
 	checkResumedIdlePiece(t, idle)
 	checkTranscriptLines(t, implTranscript)
 }
@@ -291,6 +293,34 @@ func checkResumedIdlePiece(t *testing.T, idle []codex.Request) {
 	}
 	if last := idle[0].Items[len(idle[0].Items)-1]; last.Kind != "message" || last.Role == "assistant" || last.Text == "" {
 		t.Fatalf("resumed idle request ends with %+v", last)
+	}
+}
+
+// The history append can reach disk before its memory record in the transcript.
+func tearHistory(t *testing.T, dir string) func() {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(dir, "*.history.md"))
+	if err != nil || len(paths) != 1 {
+		t.Fatal("history before restart", paths, err)
+	}
+	before, err := os.ReadFile(paths[0])
+	if err != nil || !bytes.Contains(before, []byte("long-form evidence for before crash")) {
+		t.Fatal("missing committed history", err, string(before))
+	}
+	f, err := os.OpenFile(paths[0], os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString("orphaned section")
+	if err = errors.Join(err, f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		after, err := os.ReadFile(paths[0])
+		if err != nil || !bytes.Equal(before, after) {
+			t.Fatal("replayed history differs", err, string(after))
+		}
 	}
 }
 

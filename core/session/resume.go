@@ -116,6 +116,12 @@ func (s *conversation) restore() error {
 	if s.head.RunID == "" {
 		return errors.New("transcript has no complete session header")
 	}
+	if err := s.log.restoreHistory(); err != nil {
+		return err
+	}
+	if err := s.loadActiveInstructions(); err != nil {
+		return err
+	}
 	r.finish()
 	return s.log.err
 }
@@ -138,7 +144,6 @@ func (r *replay) read(row transcriptRow) error {
 	case "model_request":
 		if !row.Memo {
 			r.waiting = false
-			r.sent = r.request()
 			r.prepared = true
 			r.nudge = false
 			r.calls = nil
@@ -254,7 +259,8 @@ func (r *replay) readItem(row transcriptRow) error {
 		r.head.Items = append(r.head.Items, item)
 		return nil
 	case "memory":
-		return r.restoreMemory(item, row.Segment)
+		r.replaced = true
+		return r.installMemory(item, row.Segment)
 	case "model":
 		if len(r.remaining) == 0 {
 			return nil // Items from a failed provider exchange are archived only.
@@ -273,6 +279,7 @@ func (r *replay) readItem(row transcriptRow) error {
 			r.images = append(r.images, *row.Image)
 		}
 	case "harness":
+		r.log.lastNotice = max(r.log.lastNotice, row.Seq)
 		r.nudge = false
 		if len(item.Images) > 0 && len(r.images) > 0 {
 			r.images = r.images[1:]
@@ -282,26 +289,7 @@ func (r *replay) readItem(row transcriptRow) error {
 	default:
 		return fmt.Errorf("unknown transcript source %q", row.Source)
 	}
-	r.tail = append(r.tail, item)
-	r.ids = append(r.ids, row.ID)
-	return nil
-}
-
-func (r *replay) restoreMemory(item codex.Item, seg *segment) error {
-	r.replaced = true
-	if seg == nil {
-		r.memory = []codex.Item{item}
-		return nil
-	}
-	last, ok := slices.BinarySearch(r.ids, seg.Last)
-	if !ok || r.ids[0] != seg.First {
-		return errors.New("memory range does not match the live tail")
-	}
-	cut := last + 1
-	r.tail, r.ids = slices.Clone(r.tail[cut:]), slices.Clone(r.ids[cut:])
-	r.recent = max(0, r.recent-cut)
-	r.memory = append(r.memory, item)
-	r.segments = append(r.segments, *seg)
+	r.appendTail(row.ID, item, row.Instruction)
 	return nil
 }
 

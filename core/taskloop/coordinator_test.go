@@ -137,7 +137,7 @@ func TestParallelPiecesAskAndReview(t *testing.T) {
 		}
 		return orchestrator.Complete(ctx, r)
 	})
-	reviewer := &script{turns: []codex.Response{reply(report("done", "green verified")), reply(report("done", "final verdict"))}}
+	reviewer := &script{turns: []codex.Response{reply(reviewPass()), reply(reviewPass())}}
 	o.Reviewer = reviewer
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
@@ -157,7 +157,7 @@ func TestParallelPiecesAskAndReview(t *testing.T) {
 		expectOutput(t, requests[3], name, "error:")
 	}
 	expectOutput(t, requests[3], "wait", "green result")
-	expectOutput(t, requests[4], "review", "green verified")
+	expectOutput(t, requests[4], "review", `"pass":true`)
 	expectOutput(t, requests[4], "wait", "blue result")
 	mid := reviewer.requests[0]
 	checkReviewerTools(t, mid)
@@ -210,7 +210,7 @@ func checkOrchestratorBrief(t *testing.T, g taskloop.Task, req codex.Request) {
 		names = append(names, s.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"answer", "decide", "handoff", "propose_done", "recall", "review", "rollback", "spawn", "wait"}) {
+	if !slices.Equal(names, []string{"answer", "decide", "fix", "handoff", "propose_done", "recall", "review", "rollback", "spawn", "wait"}) {
 		t.Fatal("orchestrator tools", names)
 	}
 	for _, text := range []string{g.Outcome, g.Criteria[0].Text, "review", g.OutOfScope[0], g.Constraints[0]} {
@@ -256,7 +256,7 @@ func TestRestartOrchestrator(t *testing.T) {
 		}
 		return codex.Response{}, errors.New("extra turn")
 	})
-	o.Reviewer = &script{turns: []codex.Response{reply(report("done", "accepted"))}}
+	o.Reviewer = &script{turns: []codex.Response{reply(reviewPass())}}
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
 		t.Fatalf("%+v %v", res, err)

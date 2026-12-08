@@ -176,7 +176,7 @@ func onWire(r *http.Request, res codex.Response, err error) (codex.Response, err
 	return res, &testdir.HTTPError{Status: 400, Body: string(body)}
 }
 
-func tool(name string, args map[string]string) codex.Item {
+func tool(name string, args any) codex.Item {
 	data, _ := json.Marshal(args)
 	return codex.Item{Kind: "function_call", CallID: name, Name: name, Arguments: string(data)}
 }
@@ -187,6 +187,10 @@ func write(name, contents string) codex.Item {
 
 func report(status, summary string) codex.Item {
 	return tool("report", map[string]string{"status": status, "summary": summary})
+}
+
+func reviewPass() codex.Item {
+	return tool("report", map[string]any{"findings": []any{}})
 }
 
 func reply(items ...codex.Item) codex.Response {

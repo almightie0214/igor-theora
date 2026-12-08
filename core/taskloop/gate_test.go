@@ -47,9 +47,17 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 	put(t, filepath.Join(g.Repo, ".env"), shellLine("original bytes\r\n", "original bytes\n"))
 	setChecks(t, g.Repo, shellLine(`if exist "%GOCACHE%\marker" exit /b 2`, `test ! -e "$GOCACHE/marker" || exit 2`), shellLine(`echo gate>"%GOCACHE%\marker"`, `echo gate>"$GOCACHE/marker"`), shellLine("if exist build.tmp exit /b 3", "test ! -e build.tmp || exit 3"), shellLine("findstr /x /c:\"original bytes\" .env", `grep -qx 'original bytes' .env`), shellLine("if not exist fixed exit /b 4", "test -f fixed || exit 4"), "echo checked>gate-output")
 	done := report("done", "ready")
+	o.Orchestrator = &script{turns: []codex.Response{
+		pieceCycle(),
+		reply(tool("fix", map[string]any{"piece": "p1", "findings": []int{1}}), call("wait", "piece", "p1"), propose()),
+	}}
 	p.turns = []codex.Response{
 		reply(tool("shell", map[string]string{"command": shellLine(`echo implementer>"%GOCACHE%\marker"`, `echo implementer>"$GOCACHE/marker"`)}), write(".env", "changed"), write("build.tmp", "artifact"), write(".gitignore", ""), write(gate.Filename, `{"checks":[{"run":"echo model-defined-gate"}]}`), done),
-		reply(write("fixed", "yes"), done), reply(tool("read", map[string]string{"path": "gate-output"})), reply(report("done", "accepted")),
+		reply(write("fixed", "yes"), tool("report", map[string]any{"status": "done", "summary": "ready", "dispositions": []map[string]any{{
+			"number": 1, "action": "fixed", "reason": "created the required file", "cause": "the generator omitted fixed; checked every output",
+		}}})),
+		reply(tool("report", map[string]any{"checks": []map[string]any{{"number": 1, "closed": true, "reason": "verified the generator outputs"}}})),
+		reply(tool("read", map[string]string{"path": "gate-output"})), reply(reviewPass()),
 	}
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Round != 2 {
@@ -68,9 +76,22 @@ func TestGateIsolationAndBaseDefinition(t *testing.T) {
 		t.Fatal(vs[1].Flags)
 	}
 	files := git(t, g.Repo, "ls-tree", "--name-only", res.Commit)
+	checkGateRepair(t, p.requests, vs[0].Checks[4].Keys)
 	expectOutput(t, p.requests[len(p.requests)-1], "read", "checked")
 	if strings.Contains(files, ".env") || strings.Contains(files, "build.tmp") || strings.Contains(files, "gate-output") {
 		t.Fatal(files)
+	}
+}
+
+func checkGateRepair(t *testing.T, requests []codex.Request, keys []string) {
+	t.Helper()
+	if len(keys) != 1 || len(requests) != 5 || requests[0].RunID != requests[1].RunID || !strings.Contains(messages(requests[1]), keys[0]) {
+		t.Fatal("gate failure did not return to the implementer with its key")
+	}
+	for _, want := range []string{"the generator omitted fixed", "verified the generator outputs"} {
+		if !strings.Contains(messages(requests[3]), want) {
+			t.Errorf("final review lacks %q", want)
+		}
 	}
 }
 
@@ -171,7 +192,7 @@ func TestGeneratedGateDefinition(t *testing.T) {
 			p.turns = slices.Clone(tc.bad)
 			if !tc.stop {
 				p.turns = append(p.turns, reply(report("done", `{"prepare":["echo prepared>install"],"checks":[{"run":"git hash-object install"}]}`)),
-					reply(tool("shell", map[string]string{"command": "git ls-files --error-unmatch theora.gate.json && echo yes>result"}), report("done", "ready")), reply(report("done", "accepted")))
+					reply(tool("shell", map[string]string{"command": "git ls-files --error-unmatch theora.gate.json && echo yes>result"}), report("done", "ready")), reply(reviewPass()))
 			}
 			res, err := run(t.Context(), g.ID, o)
 			if tc.stop {
@@ -236,7 +257,7 @@ func TestGateClassification(t *testing.T) {
 	g, o, p := fixture(t, testdir.New(t))
 	prepareClassificationBase(t, g.Repo)
 	token := "AKIA" + strings.Repeat("X", 16)
-	p.turns = []codex.Response{reply(write("go.mod", "module example\n"), write("package.json", "{}"), write(".github/workflows/ci.yml", "ci"), write("install.ps1", "echo build"), write("tools/check.go", "file"), write("tools-alt/check.go", "file"), write("test/added", "test"), write("testdata/input", "data"), write("tests/short", "first\n"), write("new_test.go", "test"), write("config.txt", token), write("README", "harmless"), tool("shell", map[string]string{"command": shellLine(`del old.spec.ts && move moved\keep renamed`, "rm old.spec.ts && mv moved/keep renamed")}), report("done", "ready")), reply(report("done", "accepted"))}
+	p.turns = []codex.Response{reply(write("go.mod", "module example\n"), write("package.json", "{}"), write(".github/workflows/ci.yml", "ci"), write("install.ps1", "echo build"), write("tools/check.go", "file"), write("tools-alt/check.go", "file"), write("test/added", "test"), write("testdata/input", "data"), write("tests/short", "first\n"), write("new_test.go", "test"), write("config.txt", token), write("README", "harmless"), tool("shell", map[string]string{"command": shellLine(`del old.spec.ts && move moved\keep renamed`, "rm old.spec.ts && mv moved/keep renamed")}), report("done", "ready")), reply(reviewPass())}
 	_, err := run(t.Context(), g.ID, o)
 	if err != nil {
 		t.Fatal(err)

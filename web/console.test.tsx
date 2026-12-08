@@ -255,7 +255,7 @@ it('the task panel rereads only for the task it shows', async () => {
   source().emit('model_request', {task: 'T-2'}, '1')
   await vi.advanceTimersByTimeAsync(1000)
   const verdict = {Snapshot: '', Checks: [1e9, 2e9].map(elapsed_ns => ({stage: 'check', command: 'go test ./...', exit: 0, elapsed_ns, tail: '', output_file: ''})),
-    Flags: null, Review: {Status: '', Reason: ''}, current_check_times: {checks_total_ns: 3e9}, Pass: false, Reason: '', repeat_count: 0}
+    Flags: null, Review: {findings: null}, current_check_times: {checks_total_ns: 3e9}, Pass: false, Reason: '', repeat_count: 0}
   server.details['T-1'] = detail(task('T-1'), {rounds: [{...round, verdict}], pieces: [piece('p1', 'second step')]})
   source().emit('model_response', {task: 'T-1'}, '2')
   await vi.advanceTimersByTimeAsync(1000)

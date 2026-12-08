@@ -14,12 +14,12 @@ import (
 
 func (c *mcpServer) harness(s *conversation, name string, spec codex.ToolSpec) (HarnessTool, error) {
 	if !c.external {
-		return HarnessTool{ToolSpec: spec, Run: func(ctx context.Context, args json.RawMessage) (string, Reason, error) {
+		return HarnessTool{ToolSpec: spec, Run: func(ctx context.Context, args json.RawMessage) (ToolResult, error) {
 			formatted, err := s.Tools.Executor.FormatOutput([]byte(c.call(ctx, s, name, args)))
 			if err != nil {
-				return "error: " + err.Error(), "", nil
+				return ToolResult{Text: "error: " + err.Error()}, nil
 			}
-			return string(formatted), "", nil
+			return ToolResult{Text: string(formatted)}, nil
 		}}, nil
 	}
 	field, schema, err := questionSchema(spec.Parameters)
@@ -28,26 +28,26 @@ func (c *mcpServer) harness(s *conversation, name string, spec codex.ToolSpec) (
 	}
 	spec.Description = ""
 	spec.Parameters = schema
-	return HarnessTool{ToolSpec: spec, Verbatim: true, Run: func(ctx context.Context, args json.RawMessage) (string, Reason, error) {
+	return HarnessTool{ToolSpec: spec, Verbatim: true, Run: func(ctx context.Context, args json.RawMessage) (ToolResult, error) {
 		if s.Tools.ExternalMCP == nil {
-			return "error: 외부 자료를 읽지 못함: provider: roles.reader 설정 없음", "", nil
+			return ToolResult{Text: "error: 외부 자료를 읽지 못함: provider: roles.reader 설정 없음"}, nil
 		}
 		var fields map[string]json.RawMessage
 		var question string
 		if json.Unmarshal(args, &fields) != nil || json.Unmarshal(fields[field], &question) != nil || strings.TrimSpace(question) == "" {
-			return "error: " + field + "에 질문이 필요함", "", nil
+			return ToolResult{Text: "error: " + field + "에 질문이 필요함"}, nil
 		}
 		delete(fields, field)
 		args, err := json.Marshal(fields)
 		if err != nil {
-			return "", "", err
+			return ToolResult{}, err
 		}
 		output := c.call(ctx, s, name, args)
 		text, err := s.Tools.ExternalMCP(ctx, question, output)
 		if err != nil {
-			return "error: 외부 자료를 읽지 못함: " + err.Error(), "", nil
+			return ToolResult{Text: "error: 외부 자료를 읽지 못함: " + err.Error()}, nil
 		}
-		return text, "", nil
+		return ToolResult{Text: text}, nil
 	}}, nil
 }
 

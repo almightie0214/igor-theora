@@ -34,7 +34,9 @@ func TestRoundInterventions(t *testing.T) {
 		coord.turns = append(coord.turns, turn)
 		impl.turns = append(impl.turns, reply(write("work", contents+shellLine("\r\n", "\n")), report("done", "result "+desc)))
 		if contents == "A" {
-			review.turns = append(review.turns, reply(report("blocked", "review "+desc)))
+			review.turns = append(review.turns, reply(tool("report", map[string]any{"findings": []map[string]any{{
+				"number": 1, "location": "work", "observation": "review " + desc + ": file contains A", "expected": "file contains a complete result",
+			}}})))
 		}
 	}
 	res, err := run(t.Context(), g.ID, o)

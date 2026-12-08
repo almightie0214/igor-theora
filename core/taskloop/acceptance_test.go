@@ -58,7 +58,7 @@ func TestAcceptanceRoundsAndStore(t *testing.T) {
 		reply(propose()),
 	}}
 	o.Orchestrator = orchestrator
-	reviewer := &script{turns: []codex.Response{reply(report("done", "test remains effective"))}}
+	reviewer := &script{turns: []codex.Response{reply(reviewPass())}}
 	o.Reviewer = reviewer
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" || res.Round != 2 {
@@ -98,6 +98,54 @@ func TestAcceptanceRoundsAndStore(t *testing.T) {
 		t.Fatalf("verdicts %+v", vs)
 	}
 	checkTaskRows(t, res, command)
+}
+
+func TestAcceptanceRevisionRepins(t *testing.T) {
+	t.Parallel()
+	g, o, impl := fixture(t, testdir.New(t))
+	g.Criteria[0].Verify = "auto"
+	addTask(t, &g, o)
+	wait := call("wait")
+	o.Orchestrator = &script{turns: []codex.Response{
+		reply(accept("write checker"), wait, call("review", "piece", "p1", "focus", "check the criterion"), wait),
+		reply(spawn("implement"), wait, propose()),
+		reply(tool("fix", map[string]any{"piece": "p1", "findings": []int{1}}), wait, propose()),
+	}}
+	done := func(command string) codex.Item {
+		return tool("report", map[string]any{"status": "done", "summary": "checker revised", "command": command, "dispositions": []map[string]any{handled(1, "fixed", "updated the checker and its invocation")}})
+	}
+	fail := shellLine("exit /b 1", "exit 1")
+	impl.turns = []codex.Response{
+		reply(write("checker", "initial"), call("report", "status", "done", "summary", "tests ready", "command", "echo initial")),
+		reply(write("checker", "reviewed"), done(fail)),
+		reply(write("feature", "implementation"), report("done", "ready")),
+		reply(write("checker", "verified"), write("fixture", "input"), done("echo confirmed")),
+	}
+	jury := &script{turns: []codex.Response{reply(findings(finding(1, 0))), reply(causeReport(1, true, "criterion checked")), reply(causeReport(1, true, "command checked")), reply(reviewPass())}}
+	o.Reviewer = jury
+	res, err := run(t.Context(), g.ID, o)
+	if err != nil || res.Reason != "passed" {
+		t.Fatal(res, err)
+	}
+	verdicts := gateResults(t)
+	if len(verdicts) != 2 || verdicts[0].Pass || !strings.Contains(verdicts[0].Reason, fail) || !verdicts[1].Pass {
+		t.Fatal(verdicts)
+	}
+	final := messages(jury.requests[len(jury.requests)-1])
+	for _, want := range []string{`"command":"echo confirmed"`, `"files":["checker","fixture"]`, "인수 테스트 재고정"} {
+		if !strings.Contains(final, want) {
+			t.Fatalf("final reviewer missing %s: %s", want, final)
+		}
+	}
+	for _, f := range verdicts[1].Flags {
+		if f.Kind == "acceptance" {
+			t.Fatal("stale pin", f)
+		}
+	}
+	var decisions int
+	if err := taskDB(t).QueryRow("SELECT count(*) FROM decisions WHERE actor='harness' AND choice LIKE '인수 테스트 재고정 %' AND reason<>''").Scan(&decisions); err != nil || decisions != 2 {
+		t.Fatal(decisions, err)
+	}
 }
 
 func checkTaskRows(t *testing.T, res taskloop.Result, command string) {
@@ -157,7 +205,7 @@ func TestRollbackSnapshot(t *testing.T) {
 	p.turns = []codex.Response{
 		reply(write("base", "unwanted change"), tool("shell", map[string]string{"command": reshape}), install("installed"), report("done", "try once")),
 		reply(tool("shell", map[string]string{"command": shellLine(`type .git\private & type node_modules\pkg\index.js`, "cat .git/private node_modules/pkg/index.js")}), tool("read", map[string]string{"path": "CLAUDE.md"})),
-		reply(write("final", "published"), report("done", "ready")), reply(report("done", "accepted")),
+		reply(write("final", "published"), report("done", "ready")), reply(reviewPass()),
 	}
 	var turns int
 	o.Orchestrator = model(func(ctx context.Context, r codex.Request) (codex.Response, error) {

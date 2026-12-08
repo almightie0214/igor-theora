@@ -44,20 +44,20 @@ func (r *reading) resultTool() (session.HarnessTool, error) {
 	if err != nil {
 		return session.HarnessTool{}, err
 	}
-	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: "result", Description: "질문에 답할 외부 자료를 구조화해 읽기를 끝낸다.", Parameters: raw}, Run: func(_ context.Context, args json.RawMessage) (string, session.Reason, error) {
+	return session.HarnessTool{ToolSpec: codex.ToolSpec{Name: "result", Description: "질문에 답할 외부 자료를 구조화해 읽기를 끝낸다.", Parameters: raw}, Run: func(_ context.Context, args json.RawMessage) (session.ToolResult, error) {
 		var data map[string]any
 		if json.Unmarshal(args, &data) != nil || data == nil {
-			return "error: JSON 객체가 필요함", "", nil
+			return session.ToolResult{Text: "error: JSON 객체가 필요함"}, nil
 		}
 		if err := schema.Validate(data); err != nil {
-			return "error: " + err.Error(), "", nil
+			return session.ToolResult{Text: "error: " + err.Error()}, nil
 		}
 		if err := r.checkSources(data); err != nil {
-			return "error: " + err.Error(), "", nil
+			return session.ToolResult{Text: "error: " + err.Error()}, nil
 		}
 		result, err := json.Marshal(data)
 		r.output = externalLabel + string(result)
-		return "ok", session.Reported, err
+		return session.ToolResult{Text: "ok", End: session.Reported}, err
 	}}, nil
 }
 

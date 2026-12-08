@@ -62,7 +62,7 @@ func TestTaskLocalFiles(t *testing.T) {
 	p.turns = []codex.Response{
 		reply(tool("shell", map[string]string{"command": shellLine("del .env", "rm .env")}), write(".env", "model change"),
 			write(".gitignore", ""), write("result", "published"), report("done", "ready")),
-		reply(report("done", "accepted")),
+		reply(reviewPass()),
 	}
 	res, err := run(t.Context(), g.ID, o)
 	if err != nil || res.Reason != "passed" {
