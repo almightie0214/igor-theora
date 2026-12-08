@@ -18,7 +18,7 @@ import (
 var profileSecrets = []string{".theora"}
 
 func startPlatform(ctx context.Context, executable, dir string, policy Policy, env Env, index string, secrets []string) (*Worker, error) {
-	return startWithPorts(ctx, func(low, high int) (*Worker, error) {
+	return startWithPorts(func(low, high int) (*Worker, error) {
 		return start(ctx, executable, dir, policy, env, index, secrets, map[string]any{"windows": map[string][]int{"proxyPortRange": {low, high}}})
 	})
 }
