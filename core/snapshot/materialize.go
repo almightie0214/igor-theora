@@ -236,7 +236,7 @@ func (r *Repo) writeTree(ctx context.Context, files map[string]entry) (tree stri
 	cmd := index.command(ctx, "update-index", "-z", "--index-info")
 	cmd.Stdin = &entries
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("index export tree: %w: %s", err, out)
+		return "", fmt.Errorf("git update-index (export tree): %w: %s", err, out)
 	}
 	out, err := index.output(ctx, "write-tree")
 	return strings.TrimSpace(string(out)), err

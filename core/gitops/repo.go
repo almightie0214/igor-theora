@@ -1,6 +1,28 @@
 package gitops
 
-import "sync"
+import (
+	"fmt"
+	"strings"
+	"sync"
+)
+
+// CommandError names the Git subcommand without logging its arguments.
+// Of the global options we pass, -c and -C take a separate value.
+func CommandError(args []string, err error, stderr []byte) error {
+	name := "git"
+	for i := 0; i < len(args); i++ {
+		if args[i] == "-c" || args[i] == "-C" {
+			i++
+		} else if !strings.HasPrefix(args[i], "-") {
+			name += " " + args[i]
+			break
+		}
+	}
+	if detail := strings.TrimSpace(string(stderr)); detail != "" {
+		return fmt.Errorf("%s: %w: %s", name, err, detail)
+	}
+	return fmt.Errorf("%s: %w", name, err)
+}
 
 // The registry needs a single path spelling to identify each project.
 func PhysicalPath(path string) (string, error) {

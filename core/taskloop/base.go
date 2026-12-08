@@ -49,7 +49,7 @@ func userGit(ctx context.Context, dir string, env []string, input []byte, args .
 	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.Output()
 	if e, ok := errors.AsType[*exec.ExitError](err); ok {
-		return out, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(e.Stderr)))
+		return out, gitops.CommandError(args, err, e.Stderr)
 	}
 	return out, err
 }

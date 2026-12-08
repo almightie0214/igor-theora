@@ -233,7 +233,7 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 		if e.ctx.Err() != nil {
 			l.status("idle", "기다림")
 		} else if err != nil {
-			l.status("error", firstLine(err.Error()))
+			l.status("error", err.Error())
 		}
 		delete(e.active, c.ID)
 		cancel(nil)
@@ -246,10 +246,6 @@ func (e *Engine) startLocked(c store.Conversation, branch string) {
 			e.startLocked(c, "")
 		}
 	})
-}
-func firstLine(s string) string {
-	v, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
-	return strings.TrimSpace(v)
 }
 func (l *live) status(state, summary string) {
 	if err := l.Store.ConversationEvent(l.c.ID, state, "status", summary); err != nil {

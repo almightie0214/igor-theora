@@ -138,7 +138,7 @@ func chatText(text string) codex.Item {
 func chatServer(t *testing.T) (*consoleTest, string, *chatModel, func()) {
 	t.Helper()
 	m := newChatModel(t)
-	c, repo, shutdown := newConversationServer(t, m.client)
+	c, repo, shutdown := newConversationServer(t, m.client, installed(t, "task"))
 	c.check("PUT", "/api/settings/roles", fmt.Sprintf(chatRoles, chatTarget), "", nil, 200)
 	return c, repo, m, shutdown
 }

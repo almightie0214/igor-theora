@@ -2,6 +2,7 @@ package taskloop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -48,6 +49,9 @@ func (r *run) startBaseline() {
 		checks, err := gate.MeasureBase(ctx, base, def, deps)
 		if err == nil {
 			err = ctx.Err()
+		} else if cause := ctx.Err(); cause != nil && !errors.Is(err, cause) {
+			// A Git process killed during shutdown may report only its exit code.
+			err = fmt.Errorf("%w (%w)", err, cause)
 		}
 		if err == nil {
 			err = r.recordBaseline(&baseline{Base: base, Checks: checks, Complete: true}, "")
