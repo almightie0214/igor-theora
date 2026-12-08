@@ -15,15 +15,22 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (r *run) gateDeps() gate.Deps {
+func (r *run) gateDeps(base bool) gate.Deps {
 	return gate.Deps{
 		Repo: r.store, Workspace: filepath.Dir(r.work), RunDir: r.dir, Stall: r.opts.stall,
 		Start: r.startWorker, Session: r.gateSession,
 		RecordCheck: func(c gate.CheckResult) error {
-			if err := r.event("", "harness", "check", fmt.Sprintf("%s: %s (%s)", c.Stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)), c.Output); err != nil {
+			stage := c.Stage
+			if base {
+				stage = "base 검사 · " + stage
+			}
+			r.mu.Lock()
+			err := r.event("", "harness", "check", fmt.Sprintf("%s: %s (%s)", stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)), c.Output)
+			r.mu.Unlock()
+			if err != nil {
 				return err
 			}
-			return r.stalled(c.Stage+" 검사", c.Command, c.Stopped)
+			return r.stalled(stage+" 검사", c.Command, c.Stopped)
 		},
 	}
 }
@@ -53,7 +60,7 @@ func (r *run) prepareDefinition(ctx context.Context) error {
 			return r.recordDefinition(ctx)
 		}
 	}
-	def, err := gate.Generate(ctx, r.work, r.base, r.gateDeps())
+	def, err := gate.Generate(ctx, r.work, r.base, r.gateDeps(false))
 	if err != nil {
 		return err
 	}
@@ -77,7 +84,7 @@ func (r *run) recordDefinition(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	d := r.newDecision("decision", "harness", "base에 gate 정의가 없음", "gate 정의 생성 "+r.parent+" "+strings.TrimSpace(string(data)), "깨끗한 base에서 prepare를 확인하고 고정함")
+	d := r.newDecision("decision", "harness", "base에 gate 정의가 없음", "gate 정의 생성 "+r.parent+" "+strings.TrimSpace(string(data)), "정의의 형식·경로와 깨끗한 base의 prepare를 확인하고 고정함")
 	if err = r.opts.Store.SaveCheckout(r.task.ID, r.checkoutRecord(), new(store.Decision(d))); err != nil {
 		return err
 	}

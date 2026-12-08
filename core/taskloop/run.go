@@ -72,6 +72,8 @@ type run struct {
 	git                            localGit
 	store                          *snapshot.Repo
 	definition                     gate.Definition
+	baseline                       *baseline
+	measuring                      *measurement
 	localFiles                     []string
 	parent, base, current          string
 	heads                          baseHeads
@@ -157,7 +159,7 @@ func Run(ctx context.Context, id string, opts Options) (result Result, err error
 		if result.Detail == "" && err != nil {
 			result.Detail = err.Error()
 		}
-		if stopErr := opts.Store.StopTask(task.ID, result.Reason, result.Detail); stopErr != nil {
+		if stopErr := opts.Store.StopTask(task.ID, result.Reason, r.withBaselineNote(result.Detail)); stopErr != nil {
 			result.Reason = "error"
 			err = errors.Join(err, stopErr)
 		}
@@ -202,6 +204,7 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	if err = r.startRounds(); err != nil {
 		return result, err
 	}
+	r.startBaseline()
 	result.Reason, err = r.driveWorkspace(workspace)
 	if result.Reason == "no_progress" {
 		r.mu.Lock()

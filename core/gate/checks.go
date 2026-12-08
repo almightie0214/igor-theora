@@ -18,14 +18,16 @@ import (
 )
 
 type CheckResult struct {
-	Stage   string        `json:"stage"`
-	Command string        `json:"command"`
-	Exit    int           `json:"exit"`
-	Stopped string        `json:"stopped,omitempty"`
-	Elapsed time.Duration `json:"elapsed_ns"`
-	Tail    string        `json:"tail"`
-	Keys    []string      `json:"failure_keys,omitempty"`
-	Output  string        `json:"output_file"`
+	Index       int           `json:"index"`
+	NewFailures []string      `json:"new_failures,omitempty"`
+	Stage       string        `json:"stage"`
+	Command     string        `json:"command"`
+	Exit        int           `json:"exit"`
+	Stopped     string        `json:"stopped,omitempty"`
+	Elapsed     time.Duration `json:"elapsed_ns"`
+	Tail        string        `json:"tail"`
+	Keys        []string      `json:"observed_failures,omitempty"`
+	Output      string        `json:"output_file,omitempty"`
 }
 
 type CommandTime struct {
@@ -55,9 +57,8 @@ func checkTimes(results []CheckResult) (times CheckTimes) {
 
 // Keep the original file handle across execution. Never reopen a pathname
 // supplied or potentially replaced by the sandbox with harness privileges.
-func (d Deps) command(ctx context.Context, w Worker, cache, stage, command string) (CheckResult, error) {
+func (d Deps) command(ctx context.Context, w Worker, cache string, c CheckResult, base bool) (CheckResult, error) {
 	name := "check-" + rand.Text() + ".log"
-	c := CheckResult{Stage: stage, Command: command, Output: filepath.Join(d.RunDir, name)}
 	root, err := os.OpenRoot(d.Workspace)
 	if err != nil {
 		return c, err
@@ -69,12 +70,26 @@ func (d Deps) command(ctx context.Context, w Worker, cache, stage, command strin
 	}
 	defer capture.Close()
 	start := time.Now()
-	res, err := w.Run(ctx, sandbox.Command{Line: command, Stall: d.Stall, OutputFile: filepath.Join(cache, name)})
+	res, err := w.Run(ctx, sandbox.Command{Line: c.Command, Stall: d.Stall, OutputFile: filepath.Join(cache, name)})
 	c.Elapsed, c.Exit, c.Stopped = time.Since(start), res.Exit, res.Stopped
 	if err != nil {
 		return c, err
 	}
+	// Cancellation ends this measurement. The worker can report it as a stopped
+	// command with a nil error, including for commands it never started.
+	if err := ctx.Err(); err != nil {
+		return c, err
+	}
 	// The sandbox wrote using a separate handle. Our offset is still zero.
+	if base {
+		info, err := capture.Stat()
+		if err != nil {
+			return c, err
+		}
+		err = c.readEvidence(capture, info.Size())
+		return c, err
+	}
+	c.Output = filepath.Join(d.RunDir, name)
 	log, err := os.OpenFile(c.Output, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	if err != nil {
 		return c, err
