@@ -128,18 +128,13 @@ func (s *Store) PieceStatus(task, id, status string) error {
 }
 
 type Pin struct {
-	Remove   bool // The acceptance piece finished with no test files left.
 	Command  string
 	Hashes   map[string]string
 	Decision Decision
 }
 
 func (pin *Pin) save(tx *sql.Tx, task, end string) error {
-	if pin.Remove {
-		return changedOne(tx.Exec("DELETE FROM acceptance WHERE task_id=?", task))
-	}
-	return changedOne(tx.Exec(`INSERT INTO acceptance(task_id,command,file_hashes,snapshot,pinned_at) VALUES(?,?,?,?,?)
-		ON CONFLICT(task_id) DO UPDATE SET command=excluded.command,file_hashes=excluded.file_hashes,snapshot=excluded.snapshot,pinned_at=excluded.pinned_at`, task, pin.Command, jsonText{pin.Hashes}, end, stamp()))
+	return changedOne(tx.Exec("INSERT INTO acceptance(task_id,command,file_hashes,snapshot,pinned_at) VALUES(?,?,?,?,?)", task, pin.Command, jsonText{pin.Hashes}, end, stamp()))
 }
 
 func (s *Store) FinishPiece(task, id, status, end string, report any, pin *Pin) error {

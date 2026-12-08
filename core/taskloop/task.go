@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -26,6 +27,35 @@ type Task struct {
 	Constraints []string         `json:"constraints"`
 	DenyRead    []string         `json:"deny_read"`
 	Exclude     []string         `json:"exclude"`
+	Design      []string         `json:"design,omitempty"`
+	designFiles []designFile
+}
+
+type designFile struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+// Registration accepts paths; the stored specification owns their contents.
+type savedTask struct {
+	*Task
+	Design []designFile `json:"design,omitempty"`
+}
+
+func (g *Task) StoredSpec() savedTask {
+	return savedTask{Task: g, Design: g.designFiles}
+}
+
+func (g *Task) restoreSpec(data json.RawMessage) error {
+	saved := savedTask{Task: g}
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return err
+	}
+	g.designFiles = saved.Design
+	for _, file := range saved.Design {
+		g.Design = append(g.Design, file.Path)
+	}
+	return nil
 }
 
 func Load(path string) (Task, error) {
@@ -54,14 +84,14 @@ func Load(path string) (Task, error) {
 }
 
 func Add(ctx context.Context, g *Task, db *store.Store) (string, error) {
-	if err := ValidateTask(ctx, g); err != nil {
+	if err := g.Prepare(ctx, fileio.ReadFile); err != nil {
 		return "", err
 	}
 	repo := fileio.NormalizedPath(g.Repo)
 	if g.ID != "" {
-		return db.UpdateTask(g.ID, repo, g.Base, g)
+		return db.UpdateTask(g.ID, repo, g.Base, g.StoredSpec())
 	}
-	id, err := db.AddTask(repo, g.Base, g)
+	id, err := db.AddTask(repo, g.Base, g.StoredSpec())
 	if err != nil {
 		return "", err
 	}
@@ -69,7 +99,7 @@ func Add(ctx context.Context, g *Task, db *store.Store) (string, error) {
 	return "등록", nil
 }
 
-func ValidateTask(ctx context.Context, g *Task) error {
+func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error)) error {
 	if err := g.validate(); err != nil {
 		return err
 	}
@@ -78,7 +108,26 @@ func ValidateTask(ctx context.Context, g *Task) error {
 	if err != nil {
 		return err
 	}
-	return validateBase(ctx, *g)
+	if err := validateBase(ctx, *g); err != nil {
+		return err
+	}
+	var files []designFile
+	for _, name := range g.Design {
+		path := name
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(g.Repo, path)
+		}
+		data, err := read(path)
+		if err != nil {
+			return fmt.Errorf("설계서 %q: %w", name, err)
+		}
+		if !utf8.Valid(data) {
+			return fmt.Errorf("설계서 %q: UTF-8 텍스트가 아님", name)
+		}
+		files = append(files, designFile{Path: name, Content: string(data)})
+	}
+	g.designFiles = files
+	return nil
 }
 
 func (g Task) validate() error {
@@ -105,7 +154,20 @@ func (g Task) needsAcceptance() bool {
 }
 
 func (g Task) brief() string {
-	return "# Task\n" + jsonText(map[string]any{"outcome": g.Outcome, "criteria": g.Criteria, "out_of_scope": g.OutOfScope, "constraints": g.Constraints})
+	return g.designBrief() + "# Task\n" + jsonText(map[string]any{"outcome": g.Outcome, "criteria": g.Criteria, "out_of_scope": g.OutOfScope, "constraints": g.Constraints})
+}
+
+func (g Task) designBrief() string {
+	if len(g.designFiles) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("# Task 설계서\n등록할 때 고정한 아래 본문을 기준으로 작업하고 판정한다.\n")
+	for _, file := range g.designFiles {
+		fmt.Fprintf(&b, "\n## %s\n%s\n", file.Path, file.Content)
+	}
+	b.WriteByte('\n')
+	return b.String()
 }
 
 // All model-facing facts are structs or collections of JSON primitives.

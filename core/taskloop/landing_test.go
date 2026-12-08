@@ -120,15 +120,24 @@ func TestLandingPushFailureAndResume(t *testing.T) {
 	for _, alreadyPushed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("pushed-before-restart=%t", alreadyPushed), func(t *testing.T) {
 			t.Parallel()
-			checkPushResume(t, alreadyPushed)
+			checkPushResume(t, alreadyPushed, false)
 		})
 	}
+	t.Run("design changed after passing", func(t *testing.T) {
+		t.Parallel()
+		checkPushResume(t, false, true)
+	})
 }
 
-func checkPushResume(t *testing.T, alreadyPushed bool) {
+func checkPushResume(t *testing.T, alreadyPushed, changeDesign bool) {
 	t.Helper()
 	root := testdir.New(t)
 	g, o, p := fixture(t, root)
+	if changeDesign {
+		g.Design = []string{"design.md"}
+		put(t, filepath.Join(g.Repo, "design.md"), "first registered design")
+		addTask(t, &g, o)
+	}
 	origin := fakeOrigin(t, g)
 	base := git(t, g.Repo, "rev-parse", "HEAD")
 	git(t, g.Repo, "remote", "set-url", "origin", filepath.Join(root, "missing"))
@@ -153,12 +162,29 @@ func checkPushResume(t *testing.T, alreadyPushed bool) {
 		putExecutable(t, filepath.Join(hooks, "pre-push"), "#!/bin/sh\nexit 1\n")
 		git(t, g.Repo, "config", "core.hooksPath", hooks)
 	}
+	if changeDesign {
+		reviewNewDesignBeforeLanding(t, g, o, first.Round)
+		return
+	}
 	empty := &script{}
 	o.Implementer, o.Reviewer, o.Orchestrator = empty, empty, empty
 	res := runPassed(t, g, o)
 	checkLandingRecord(t, g, res)
 	if len(empty.requests) != 0 || res.Commit != first.Commit || res.Round != first.Round || git(t, origin, "rev-parse", g.Base) != res.Commit {
 		t.Fatalf("retried failed landing %+v -> %+v, calls %d", first, res, len(empty.requests))
+	}
+}
+
+func reviewNewDesignBeforeLanding(t *testing.T, g taskloop.Task, o options, previousRound int) {
+	t.Helper()
+	put(t, filepath.Join(g.Repo, "design.md"), "updated before landing")
+	addTask(t, &g, o)
+	o.Orchestrator = &script{turns: []codex.Response{reply(propose())}}
+	reviewer := &script{turns: []codex.Response{reply(reviewPass())}}
+	o.Reviewer = reviewer
+	res := runPassed(t, g, o)
+	if res.Round <= previousRound || len(reviewer.requests) != 1 || !strings.Contains(reviewer.requests[0].Items[0].Text, "updated before landing") {
+		t.Fatal("landing did not review the updated design", res)
 	}
 }
 

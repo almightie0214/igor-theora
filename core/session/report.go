@@ -87,6 +87,9 @@ func (r *Report) decodeRows(key string, raw json.RawMessage) error {
 func (a arguments) report(tools Tools) (*Report, error) {
 	r := &a.reportRows
 	if tools.CauseFindings != nil {
+		if r.Checks == nil || r.Findings != nil {
+			return nil, errors.New("this cause check requires checks only")
+		}
 		return r, r.validateChecks(tools.CauseFindings)
 	}
 	if tools.Review {
@@ -114,6 +117,9 @@ func findingNumbers(findings []Finding) map[int]bool {
 }
 
 func (r *Report) validateFindings(previous []Finding) error {
+	if r.Findings == nil || r.Checks != nil {
+		return errors.New("this review requires findings")
+	}
 	prior := findingNumbers(previous)
 	seen := make(map[int]bool)
 	for _, f := range r.Findings {

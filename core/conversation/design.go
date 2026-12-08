@@ -45,7 +45,11 @@ func (l *live) reviewDesign(ctx context.Context, a *taskArgs, p *Pending) error 
 	for i, word := range words {
 		a.Words[i], bodies[i] = word.Seq, word.Body
 	}
-	brief, err := json.Marshal(map[string]any{"outcome": a.Outcome, "criteria": a.Criteria, "out_of_scope": a.OutOfScope, "constraints": a.Constraints, "human_words": bodies})
+	spec := map[string]any{"outcome": a.Outcome, "criteria": a.Criteria, "out_of_scope": a.OutOfScope, "constraints": a.Constraints, "human_words": bodies}
+	if len(a.Design) > 0 {
+		spec["design"] = a.StoredSpec().Design
+	}
+	brief, err := json.Marshal(spec)
 	if err != nil {
 		return err
 	}

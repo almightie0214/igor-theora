@@ -15,15 +15,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (r *run) gateDeps(base bool) gate.Deps {
+func (r *run) gateDeps(checkLabel string) gate.Deps {
 	return gate.Deps{
 		Repo: r.store, Workspace: filepath.Dir(r.work), RunDir: r.dir, Stall: r.opts.stall,
 		Start: r.startWorker, Session: r.gateSession,
 		RecordCheck: func(c gate.CheckResult) error {
-			stage := c.Stage
-			if base {
-				stage = "base 검사 · " + stage
-			}
+			stage := checkLabel + " · " + c.Stage
 			r.mu.Lock()
 			err := r.event("", "harness", "check", fmt.Sprintf("%s: %s (%s)", stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)), c.Output)
 			r.mu.Unlock()
@@ -60,7 +57,7 @@ func (r *run) prepareDefinition(ctx context.Context) error {
 			return r.recordDefinition(ctx)
 		}
 	}
-	def, err := gate.Generate(ctx, r.work, r.base, r.gateDeps(false))
+	def, err := gate.Generate(ctx, r.work, r.base, r.gateDeps("gate 정의 확인"))
 	if err != nil {
 		return err
 	}

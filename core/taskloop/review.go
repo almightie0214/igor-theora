@@ -2,6 +2,7 @@ package taskloop
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"math"
@@ -17,7 +18,7 @@ import (
 // A gate round identifies the verdict whose finding numbers were assigned.
 type pieceReview struct {
 	reviewEvidence
-	PinStart       string `json:"pin_start,omitempty"`
+	Preflight      bool   `json:"preflight,omitzero"`
 	GateRound      int    `json:"gate_round,omitzero"`
 	ReplaceSession int64  `json:"replace_session,omitzero"`
 	Status         string `json:"status,omitempty"`
@@ -29,7 +30,6 @@ type reviewEvidence struct {
 	Findings     []session.Finding     `json:"findings"`
 	Dispositions []session.Disposition `json:"dispositions,omitempty"`
 	Checks       []session.CauseCheck  `json:"checks,omitempty"`
-	Revised      []session.Disposition `json:"revised_dispositions,omitempty"`
 }
 
 func (report *pieceReport) latest() *pieceReview {
@@ -52,6 +52,10 @@ func (report *pieceReport) generation() int {
 func (r *run) review(ctx context.Context, id, focus string) toolResult {
 	r.mu.Lock()
 	p := r.findLocked(id)
+	if p != nil && p.Acceptance {
+		r.mu.Unlock()
+		return reject(acceptanceReviewOwned)
+	}
 	if p == nil || p.Report == nil {
 		r.mu.Unlock()
 		return reject("review requires a finished piece")
@@ -62,13 +66,7 @@ func (r *run) review(ctx context.Context, id, focus string) toolResult {
 	}
 	report := p.Report
 	r.mu.Unlock()
-	var previous []session.Finding
-	if rev := report.latest(); rev != nil {
-		previous = rev.Findings
-	}
-	s := session.Session{Contract: "읽기 전용으로 조각 결과와 지정된 검토 사항을 확인한다. " + gate.FindingContract,
-		Brief: focus, Tools: session.Tools{Review: true, Findings: previous}}
-	res, err := r.inspectPiece(ctx, p, report, s)
+	res, err := r.pieceReviewer(ctx, p, report, focus)
 	if err != nil {
 		return output("", err)
 	}
@@ -80,7 +78,24 @@ func (r *run) review(ctx context.Context, id, focus string) toolResult {
 	return r.applyReviewLocked(p, pieceReview{reviewEvidence: reviewEvidence{Findings: res.Report.Findings}})
 }
 
-func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, s session.Session) (res session.Result, err error) {
+const acceptanceReviewOwned = "인수 조각의 실행 확인과 리뷰는 하네스가 맡습니다. wait로 결과를 받고, 고정 뒤에는 구현을 맡은 일반 조각에 수정을 배정하세요."
+
+func (r *run) pieceReviewer(ctx context.Context, p *piece, report *pieceReport, focus string) (session.Result, error) {
+	var previous []session.Finding
+	if rev := report.latest(); rev != nil {
+		previous = rev.Findings
+	}
+	turn := "findings"
+	if !p.Acceptance {
+		turn = fmt.Sprintf("findings/%x", sha256.Sum256([]byte(focus)))
+	}
+	return r.inspectPiece(ctx, p, report, session.Tools{PieceReview: true, Review: true, Findings: previous}, turn, "지정된 검토 사항을 확인하고 findings로 보고한다.\n"+focus)
+}
+
+const pieceReviewContract = `이 조각의 읽기 전용 리뷰어다. 앞선 지적과 판단 근거를 이어서 사용한다. 설계서가 있으면 각 항목과 조각의 diff를 대조한다.
+하네스 메시지가 요청한 차례에 맞춰 report를 부른다. 전체 리뷰에서는 findings를, 원인 확인에서는 지정된 fixed 지적마다 원인과 검색·수정 범위를 확인해 checks를 보고한다.` + "\n" + gate.FindingContract
+
+func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, tools session.Tools, kind, prompt string) (res session.Result, err error) {
 	diff, err := r.store.Diff(ctx, p.Start, report.End, math.MaxInt)
 	if err != nil {
 		return res, err
@@ -95,38 +110,33 @@ func (r *run) inspectPiece(ctx context.Context, p *piece, report *pieceReport, s
 		return res, err
 	}
 	defer func() { err = errors.Join(err, w.Close()) }()
-	s.Role, s.Provider, s.Tools.Executor = "reviewer", r.opts.roles.Reviewer, w
-	s.AgentsMD, s.ClaudeMD = r.agents, r.claude
-	s.Brief = r.task.brief() + "\n\n" + p.Description + "\n" + s.Brief
-	if rev := report.latest(); rev != nil {
-		s.Brief += "\n\n# 이전 지적과 처리 보고\n" + jsonText(rev)
+	contract := pieceReviewContract
+	if p.Acceptance {
+		contract += "\n" + acceptanceReviewContract
 	}
-	s.Brief += "\n\n# Diff\n" + string(diff.Patch)
+	if len(report.Reviews) > 0 {
+		prompt += "\n\n# 이전 지적과 처리 보고\n" + jsonText(report.Reviews)
+	}
+	turn := fmt.Sprintf("%s/%d", kind, len(report.Reviews))
+	if tools.CauseFindings == nil {
+		turn += "/" + report.End
+	}
+	tools.Executor = w
+	s := session.Session{Role: "reviewer", Provider: r.opts.roles.Reviewer, Contract: contract,
+		TaskBrief: r.task.brief(), AgentsMD: r.agents, ClaudeMD: r.claude, Brief: "# Piece " + p.ID + "\n" + p.Description,
+		ReviewTurn:   turn,
+		ReviewPrompt: prompt + "\n\n# Diff\n" + string(diff.Patch), Tools: tools}
 	return r.readSession(ctx, p.ID, s)
 }
 
 func (r *run) applyReviewLocked(p *piece, rev pieceReview) toolResult {
-	if len(rev.Findings) > 0 {
-		if r.mustPinAloneLocked(p.Acceptance) {
-			return reject(unpinnedPiece)
-		}
-		if p.Acceptance && r.acceptance != nil {
-			start, err := r.store.Snapshot(r.ctx)
-			if err != nil {
-				return output("", err)
-			}
-			rev.PinStart = start
-		}
+	if len(rev.Findings) > 0 && r.mustPinAloneLocked(false) {
+		return reject(unpinnedPiece)
 	}
 	report := *p.Report
-	if rev.repeatedParent(report.Reviews) >= 0 {
-		last, err := r.opts.Store.LastSession(r.task.ID, p.ID, "implementer")
-		if err != nil {
-			return output("", err)
-		}
-		rev.ReplaceSession = last.ID
+	if err := r.appendReview(p, &report, rev); err != nil {
+		return output("", err)
 	}
-	report.Reviews = append(slices.Clip(report.Reviews), rev)
 	status := p.Status
 	if len(rev.Findings) > 0 {
 		status = "running"
@@ -142,6 +152,18 @@ func (r *run) applyReviewLocked(p *piece, rev pieceReview) toolResult {
 		r.workers.Go(func() { r.implement(p) })
 	}
 	return output(jsonText(map[string]any{"piece": p.ID, "status": status, "pass": len(rev.Findings) == 0, "review": len(report.Reviews), "findings": rev.Findings}), r.saveLocked())
+}
+
+func (r *run) appendReview(p *piece, report *pieceReport, rev pieceReview) error {
+	if rev.repeatedParent(report.Reviews) >= 0 {
+		last, err := r.opts.Store.LastSession(r.task.ID, p.ID, "implementer")
+		if err != nil {
+			return err
+		}
+		rev.ReplaceSession = last.ID
+	}
+	report.Reviews = append(slices.Clip(report.Reviews), rev)
+	return nil
 }
 
 // Two successive unsuccessful fixes form three linked reviews. After a
@@ -189,6 +211,9 @@ func (r *run) fix(id string, numbers []int) toolResult {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p := r.findLocked(id)
+	if p != nil && p.Acceptance {
+		return reject(acceptanceReviewOwned)
+	}
 	if p == nil || p.Report == nil {
 		return reject("fix requires a finished piece")
 	}

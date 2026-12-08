@@ -15,6 +15,8 @@ type intervention struct {
 	Stage   string   `json:"intervention_stage,omitempty"`
 }
 
+const noProgressDetail = "분할 뒤에도 무진전이 이어져 Task를 멈춤"
+
 func (h *roundVerdict) compare(history []roundVerdict, repeats int) {
 	slices.Sort(h.NewFailures)
 	h.NewFailures = slices.Compact(h.NewFailures)
@@ -82,7 +84,7 @@ func (r *run) interveneLocked(h roundVerdict) (toolResult, *gate.Decision) {
 		reason = "새 세션에서도 무진전이 이어져 다른 분할을 지시함"
 	case "stop":
 		end = "round_no_progress"
-		reason = "분할 뒤에도 무진전이 이어져 Task를 멈춤"
+		reason = noProgressDetail
 	}
 	choice := h.Stage
 	if h.Count == 0 && r.repeats > 0 {

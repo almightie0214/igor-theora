@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
@@ -128,7 +127,7 @@ func Run(ctx context.Context, id string, opts Options) (result Result, err error
 		return result, fmt.Errorf("이미 착륙한 Task: %s", id)
 	}
 	task := Task{ID: id}
-	if err := json.Unmarshal(previous.Spec, &task); err != nil {
+	if err := task.restoreSpec(previous.Spec); err != nil {
 		return result, err
 	}
 	if err := validateBase(ctx, task); err != nil {
@@ -207,14 +206,7 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	r.startBaseline()
 	result.Reason, err = r.driveWorkspace(workspace)
 	if result.Reason == "no_progress" {
-		r.mu.Lock()
-		for _, d := range slices.Backward(r.decisions) {
-			if d.Kind == "intervention" {
-				result.Detail = d.Reason
-				break
-			}
-		}
-		r.mu.Unlock()
+		result.Detail = noProgressDetail
 	}
 	result.Landing = r.landing
 	return result, errors.Join(err, r.landingErr)

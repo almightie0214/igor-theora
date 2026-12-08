@@ -3,6 +3,7 @@ package taskloop
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
@@ -17,14 +18,29 @@ func (r *run) event(piece, role, kind, summary, path string) error {
 	return r.opts.Store.Event(r.task.ID, r.round, piece, role, kind, strings.Join(strings.Fields(summary), " "), path)
 }
 func (r *run) gateSession(ctx context.Context, role string, s session.Session) (session.Result, error) {
-	s.Provider = r.opts.roles.Reviewer
+	s.Role, s.Provider = role, r.opts.roles.Reviewer
 	if role == "gate-init" {
 		s.Provider = r.opts.roles.Implementer
+	} else {
+		s.ReviewTurn = fmt.Sprintf("%d/%s", r.round, s.ReviewTurn)
 	}
 	return r.readSession(ctx, "", s)
 }
 
 func (r *run) readSession(ctx context.Context, piece string, s session.Session) (session.Result, error) {
+	if s.ReviewTurn != "" {
+		checkpoint, err := r.checkpoint(piece, s.Role)
+		if err != nil {
+			return session.Result{}, err
+		}
+		// A changed specification can require a different judgement
+		// for the same snapshot and round after restarting a stopped Task.
+		s.ReviewTurn = fmt.Sprintf("%x/%s", sha256.Sum256([]byte(s.TaskBrief)), s.ReviewTurn)
+		inbox := make(chan session.Message, 1)
+		inbox <- session.Message{From: "harness", Text: s.ReviewPrompt}
+		s.Inbox = inbox
+		return r.session(ctx, piece, s, nil, checkpoint)
+	}
 	brief := s.Brief
 	for {
 		res, err := r.session(ctx, piece, s, nil, store.Checkpoint{})
@@ -235,5 +251,5 @@ func (r *run) stalled(who, command, stopped string) error {
 		return nil
 	}
 	return r.decide("decision", "harness", who+" 명령이 진전 없음", "명령을 멈춤: "+command,
-		fmt.Sprintf("%s %s 동안 출력과 입출력이 늘지 않음", sandbox.StopText(stopped), cmp.Or(r.opts.stall, sandbox.DefaultStall)))
+		fmt.Sprintf("%s · %s %s 동안 출력과 입출력이 늘지 않음", who, sandbox.StopText(stopped), cmp.Or(r.opts.stall, sandbox.DefaultStall)))
 }

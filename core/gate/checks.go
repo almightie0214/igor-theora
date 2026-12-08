@@ -18,21 +18,38 @@ import (
 )
 
 type CheckResult struct {
-	Index       int           `json:"index"`
-	NewFailures []string      `json:"new_failures,omitempty"`
-	Stage       string        `json:"stage"`
-	Command     string        `json:"command"`
-	Exit        int           `json:"exit"`
-	Stopped     string        `json:"stopped,omitempty"`
-	Elapsed     time.Duration `json:"elapsed_ns"`
-	Tail        string        `json:"tail"`
-	Keys        []string      `json:"observed_failures,omitempty"`
-	Output      string        `json:"output_file,omitempty"`
+	Index           int           `json:"index"`
+	NewFailures     []string      `json:"new_failures,omitempty"`
+	Stage           string        `json:"stage"`
+	Command         string        `json:"command"`
+	Exit            int           `json:"exit"`
+	Stopped         string        `json:"stopped,omitempty"`
+	Elapsed         time.Duration `json:"elapsed_ns"`
+	Tail            string        `json:"tail"`
+	Keys            []string      `json:"observed_failures,omitempty"`
+	Output          string        `json:"output_file,omitempty"`
+	goPackageResult bool
 }
 
 type CommandTime struct {
 	Command string        `json:"command"`
 	Elapsed time.Duration `json:"elapsed_ns"`
+}
+
+func (c CheckResult) pinFailure() string {
+	switch {
+	case c.Stage == "prepare":
+		if c.Exit != 0 || c.Stopped != "" {
+			return "인수 테스트 실행 환경의 prepare가 실패했습니다."
+		}
+	case c.Stopped != "":
+		return "인수 테스트 명령이 끝까지 실행되지 않았습니다: " + c.Stopped
+	case c.Exit == 0:
+		return "기능이 없는 base에서 인수 테스트가 이미 통과했습니다."
+	case c.goPackageResult && c.commandFailure():
+		return "Go 패키지 결과에 테스트 단위 실패가 없고 명령 단위로 실패했습니다."
+	}
+	return ""
 }
 
 type CheckTimes struct {
@@ -57,7 +74,7 @@ func checkTimes(results []CheckResult) (times CheckTimes) {
 
 // Keep the original file handle across execution. Never reopen a pathname
 // supplied or potentially replaced by the sandbox with harness privileges.
-func (d Deps) command(ctx context.Context, w Worker, cache string, c CheckResult, base bool) (CheckResult, error) {
+func (d Deps) command(ctx context.Context, w Worker, cache string, c CheckResult, keepOutput bool) (CheckResult, error) {
 	name := "check-" + rand.Text() + ".log"
 	root, err := os.OpenRoot(d.Workspace)
 	if err != nil {
@@ -81,7 +98,7 @@ func (d Deps) command(ctx context.Context, w Worker, cache string, c CheckResult
 		return c, err
 	}
 	// The sandbox wrote using a separate handle. Our offset is still zero.
-	if base {
+	if !keepOutput {
 		info, err := capture.Stat()
 		if err != nil {
 			return c, err
@@ -111,7 +128,7 @@ func (c *CheckResult) readEvidence(log *os.File, size int64) error {
 	}
 	c.Tail = string(tail)
 	if c.Exit != 0 || c.Stopped != "" {
-		c.Keys, err = failureKeys(c.Command, io.NewSectionReader(log, 0, size))
+		c.Keys, c.goPackageResult, err = failureKeys(c.Command, io.NewSectionReader(log, 0, size))
 	}
 	return err
 }
@@ -119,14 +136,19 @@ func (c *CheckResult) readEvidence(log *os.File, size int64) error {
 var testFailure = regexp.MustCompile(`^\s*--- FAIL: (\S+)`)
 var packageResult = regexp.MustCompile(`^(FAIL|ok)\s+(\S+)`)
 
-func failureKeys(command string, output io.Reader) ([]string, error) {
+// go test separates the package with a tab. Other runners also print FAIL
+// followed by spaces and a file name, which does not identify a Go result.
+var goPackageLine = regexp.MustCompile(`^(?:ok *|FAIL)\t\S+(?:[ \t]+(?:\[(?:build|setup) failed\]|\(cached\)|[0-9.]+s)(?:[ \t].*)?)?\s*$`)
+
+func failureKeys(command string, output io.Reader) ([]string, bool, error) {
 	keys := make(map[string]bool)
 	var pending []string
+	var recognized bool
 	reader := bufio.NewReader(output)
 	for {
 		line, err := reader.ReadString('\n')
 		if err != nil && !errors.Is(err, io.EOF) {
-			return nil, err
+			return nil, false, err
 		}
 		if len(line) == 0 {
 			break
@@ -136,6 +158,7 @@ func failureKeys(command string, output io.Reader) ([]string, error) {
 			continue
 		}
 		if m := packageResult.FindStringSubmatch(line); m != nil {
+			recognized = recognized || goPackageLine.MatchString(line)
 			if m[1] == "FAIL" {
 				for _, test := range pending {
 					keys["go:"+m[2]+"/"+test] = true
@@ -148,7 +171,7 @@ func failureKeys(command string, output io.Reader) ([]string, error) {
 		keys["go:"+test] = true
 	}
 	if len(keys) == 0 {
-		return []string{"cmd:" + command}, nil
+		return []string{"cmd:" + command}, recognized, nil
 	}
-	return slices.Sorted(maps.Keys(keys)), nil
+	return slices.Sorted(maps.Keys(keys)), recognized, nil
 }

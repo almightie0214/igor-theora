@@ -19,29 +19,65 @@ func TestUnpinnedAcceptanceRetry(t *testing.T) {
 	t.Parallel()
 	g, o, p := fixture(t, testdir.New(t))
 	g.Criteria[0].Verify = "auto"
+	put(t, filepath.Join(g.Repo, "theora.gate.json"), `{"prepare":["git hash-object base"],"checks":[{"run":"echo ok"}]}`)
+	git(t, g.Repo, "commit", "-am", "prepare uses base")
 	addTask(t, &g, o)
 	coordinator := &script{turns: []codex.Response{
 		reply(accept("blocked"), call("wait"), propose()),
 		reply(accept("empty tree"), call("wait"), propose()),
-		reply(accept("withdrawn test"), call("wait"), call("review", "piece", "p3", "focus", "check the test"), call("wait"), propose()),
-		reply(accept("usable test"), call("wait"), propose()),
+		reply(accept("withdrawn test"), call("wait"), propose()),
+		reply(accept("usable test"), call("wait")), pieceCycle(),
 	}}
 	o.Orchestrator = coordinator
-	done := call("report", "status", "done", "summary", "ready", "command", shellLine("type check.txt", "cat check.txt"))
+	var progress strings.Builder
+	o.Progress = &progress
+	done := call("report", "status", "done", "summary", "ready", "command", checkCommand())
 	withdraw := tool("report", map[string]any{"status": "done", "summary": "removed the obsolete test", "command": "echo check", "dispositions": []map[string]any{handled(1, "fixed", "removed the obsolete test")}})
-	p.turns = []codex.Response{reply(report("blocked", "need more context")), reply(done), reply(write("check.txt", "check"), done),
-		reply(findings(finding(1, 0))), reply(call("shell", "command", shellLine("del check.txt", "rm check.txt")), withdraw), reply(causeReport(1, true, "removed")),
-		reply(write("check.txt", "new test"), done), reply(reviewPass())}
+	p.turns = []codex.Response{reply(report("blocked", "need more context")), reply(done), reply(write("check.cmd", outcomeCheck("feature")), call("shell", "command", shellLine("del base", "rm base")), done),
+		reply(write("base", "base"), call("shell", "command", shellLine("del check.cmd", "rm check.cmd")), withdraw),
+		reply(write("check.cmd", outcomeCheck("feature")), call("report", "status", "done", "summary", "check stalled", "command", stallLine)),
+		reply(tool("report", map[string]any{"status": "done", "summary": "run the checker", "command": checkCommand(), "dispositions": []map[string]any{handled(1, "fixed", "selected the outcome check")}})),
+		reply(reviewPass()), reply(write("feature", "ready"), report("done", "implemented")), reply(reviewPass())}
 	res, err := run(t.Context(), g.ID, o)
-	if err != nil || res.Reason != "passed" || len(coordinator.requests) != 4 {
+	if err != nil || res.Reason != "passed" || len(coordinator.requests) != 5 {
 		t.Fatalf("%+v %v", res, err)
 	}
 	expectOutput(t, coordinator.requests[1], "wait", "blocked", "need more context")
 	expectOutput(t, coordinator.requests[1], "propose_done", "error:")
 	expectOutput(t, coordinator.requests[3], "propose_done", "not been pinned")
+	if got := messages(p.requests[3]); !strings.Contains(got, "prepare가 실패") || !strings.Contains(got, "fatal:") || !strings.Contains(got, "git hash-object base") {
+		t.Fatal("missing prepare failure evidence", got)
+	}
+	if strings.Contains(output(coordinator.requests[2], "wait"), `"pinned"`) {
+		t.Fatal("empty acceptance piece reported a pin")
+	}
+	checkPreflightRecords(t, progress.String())
 	var count int
 	if err := taskDB(t).QueryRow("select count(*) from acceptance a join pieces p on a.task_id=p.task_id and a.snapshot=p.end_snapshot where p.id='p4'").Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
+	}
+}
+
+func checkPreflightRecords(t *testing.T, progress string) {
+	t.Helper()
+	db := taskDB(t)
+	for _, prefix := range []string{
+		"인수 테스트 고정 전 확인 · prepare: git hash-object base",
+		"인수 테스트 고정 전 확인 · acceptance: " + stallLine,
+		"인수 테스트 고정 전 확인 · acceptance: " + checkCommand(),
+		"후보 판정 · acceptance: " + checkCommand(),
+	} {
+		var found bool
+		if err := db.QueryRow("select exists(select 1 from events where kind='check' and instr(summary,?)=1)", prefix+" (").Scan(&found); err != nil || !found {
+			t.Fatal(prefix, err)
+		}
+	}
+	if !strings.Contains(progress, "인수 테스트 고정 전 확인 · acceptance 검사") {
+		t.Fatal("missing stalled preflight in progress", progress)
+	}
+	var situation string
+	if err := db.QueryRow("select situation from decisions where choice=?", "명령을 멈춤: "+stallLine).Scan(&situation); err != nil || !strings.HasPrefix(situation, "인수 테스트 고정 전 확인 · acceptance") {
+		t.Fatal(situation, err)
 	}
 }
 

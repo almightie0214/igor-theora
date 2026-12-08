@@ -152,6 +152,8 @@ const (
 	missingCommand = "git hash-object missing-script"
 )
 
+var baselineCommand = shellLine("call ./outcome.cmd", "sh ./outcome.cmd")
+
 type baselineCase struct {
 	name, acceptance   string
 	changes            []codex.Item
@@ -163,11 +165,11 @@ func TestGateFailureKeysAndLogs(t *testing.T) {
 	t.Parallel()
 	suite := gate.CheckExclusion{Stage: "checks", Index: 0, Command: suiteCommand, Keys: []string{oldFailure}}
 	pinned := gate.CheckExclusion{Stage: "acceptance", Index: 0, Command: pinnedCommand, Keys: []string{oldFailure}}
-	missing := gate.CheckExclusion{Stage: "checks", Index: 1, Command: missingCommand, Keys: []string{"cmd:" + missingCommand}}
+	missing := gate.CheckExclusion{Stage: "checks", Index: 1, Command: baselineCommand, Keys: []string{"cmd:" + baselineCommand}}
 	for _, tc := range []baselineCase{
 		{name: "baseline only", acceptance: pinnedCommand, excluded: []gate.CheckExclusion{suite, missing, pinned}},
 		{name: "candidate breaks another test", acceptance: pinnedCommand, changes: []codex.Item{write("broken", "yes"), write("repaired", "yes")}, newFailures: []string{newFailure}, excluded: []gate.CheckExclusion{missing, pinned}},
-		{name: "pinned command fails", acceptance: missingCommand, changes: []codex.Item{write("repaired", "yes")}, newFailures: []string{"cmd:" + missingCommand}, fixed: []string{oldFailure}, excluded: []gate.CheckExclusion{missing}},
+		{name: "pinned command fails", acceptance: baselineCommand, changes: []codex.Item{write("repaired", "yes")}, newFailures: []string{"cmd:" + baselineCommand}, fixed: []string{oldFailure}, excluded: []gate.CheckExclusion{missing}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g, o, _ := fixture(t, testdir.New(t))
@@ -177,13 +179,19 @@ func TestGateFailureKeysAndLogs(t *testing.T) {
 			o.Implementer = tc.implementer(signal)
 			coord := &script{turns: []codex.Response{reply(accept("pin outcome check"), call("wait")), pieceCycle()}}
 			o.Orchestrator = coord
-			review := &script{turns: []codex.Response{reply(reviewPass())}}
+			review := &script{turns: []codex.Response{reply(reviewPass()), reply(reviewPass())}}
 			o.Reviewer = review
+			// The command is unavailable on the baseline and the candidate.
+			// With only the new test on base it runs that test and fails on its assertion.
+			code := shellLine(
+				"@if not exist work if exist pinned_test.go goto check\r\n@"+missingCommand+"\r\n@exit /b %errorlevel%\r\n:check\r\n@go test -count=1 -run ^TestPinnedOutcome$ .\r\n",
+				"if test ! -f work && test -f pinned_test.go; then exec go test -count=1 -run '^TestPinnedOutcome$' .; fi\nexec "+missingCommand+"\n")
+			put(t, filepath.Join(g.Repo, "outcome.cmd"), code)
 			put(t, filepath.Join(g.Repo, "suite_test.go"), get(t, "testdata", "baseline_test.go"))
 			put(t, filepath.Join(g.Repo, "go.mod"), "module example.org/pkg\n\ngo 1.26\n")
 			put(t, filepath.Join(g.Repo, "signal-path"), signal)
-			git(t, g.Repo, "add", "suite_test.go", "go.mod", "signal-path")
-			setChecks(t, g.Repo, suiteCommand, missingCommand)
+			git(t, g.Repo, "add", "suite_test.go", "go.mod", "signal-path", "outcome.cmd")
+			setChecks(t, g.Repo, suiteCommand, baselineCommand)
 			res, err := run(t.Context(), g.ID, o)
 			fail := len(tc.newFailures) > 0
 			if (!fail && res.Round != 1) || fail != (err != nil) || fail != (res.Commit == "") {
@@ -196,13 +204,16 @@ func TestGateFailureKeysAndLogs(t *testing.T) {
 			tc.checkComparison(t, v.Comparison)
 			checkCandidateLog(t, v.Checks[0], res.Dir, len(tc.changes) == 0)
 			checkBaselineNotice(t, o, g.ID, fail)
+			if got := messages(review.requests[0]); !strings.Contains(got, "go:example.org/pkg/TestPinnedOutcome") {
+				t.Fatal("missing preflight test failure", got)
+			}
 			if fail {
 				tc.checkCoordinator(t, output(coord.requests[len(coord.requests)-1], "propose_done"))
-				if len(review.requests) != 0 {
-					t.Fatal("review ran with new failures")
+				if len(review.requests) != 1 {
+					t.Fatal("final review ran with new failures")
 				}
 			} else {
-				tc.checkReview(t, review.requests)
+				tc.checkReview(t, review.requests[1:])
 			}
 		})
 	}
@@ -210,10 +221,10 @@ func TestGateFailureKeysAndLogs(t *testing.T) {
 
 func (tc baselineCase) checkComparison(t *testing.T, c gate.Comparison) {
 	t.Helper()
-	if !slices.Equal(c.NewFailures, tc.newFailures) || !slices.Equal(c.Fixed, tc.fixed) || !slices.Equal(c.UnusableChecks, []string{missingCommand}) {
+	if !slices.Equal(c.NewFailures, tc.newFailures) || !slices.Equal(c.Fixed, tc.fixed) || !slices.Equal(c.UnusableChecks, []string{baselineCommand}) {
 		t.Fatalf("candidate failures, fixes or unusable checks: %+v", c)
 	}
-	if !slices.Equal(c.BaseFailures.Keys, []string{"cmd:" + missingCommand, oldFailure}) || !reflect.DeepEqual(c.BaseFailures.ExcludedFrom, tc.excluded) {
+	if !slices.Equal(c.BaseFailures.Keys, []string{"cmd:" + baselineCommand, oldFailure}) || !reflect.DeepEqual(c.BaseFailures.ExcludedFrom, tc.excluded) {
 		t.Fatalf("base failures %+v, want exclusions %+v", c.BaseFailures, tc.excluded)
 	}
 }
@@ -245,7 +256,7 @@ func (tc baselineCase) checkCoordinator(t *testing.T, proposal string) {
 	if wire.BaseChecks != nil || strings.Contains(string(fields["base_failures"]), `"tail"`) {
 		t.Fatal("baseline evidence repeated in coordinator verdict", proposal)
 	}
-	if tc.acceptance == missingCommand && (len(wire.Failed) != 1 || wire.Failed[0].Stage != "acceptance" || !strings.Contains(wire.Failed[0].Tail, "fatal:")) {
+	if tc.acceptance == baselineCommand && (len(wire.Failed) != 1 || wire.Failed[0].Stage != "acceptance" || !strings.Contains(wire.Failed[0].Tail, "fatal:")) {
 		t.Fatal("missing candidate acceptance failure evidence", proposal)
 	}
 }
@@ -265,11 +276,18 @@ func (tc baselineCase) checkReview(t *testing.T, requests []codex.Request) {
 
 func readGateEvidence(t *testing.T, req codex.Request, dst any) {
 	t.Helper()
-	_, data, ok := strings.Cut(messages(req), "# Task and gate evidence\n")
-	data, _, _ = strings.Cut(data, "\n\n# Base to candidate diff")
-	if err := json.Unmarshal([]byte(data), dst); err != nil || !ok {
-		t.Fatalf("review evidence: %v", err)
+	for _, item := range slices.Backward(req.Items) {
+		_, data, ok := strings.Cut(item.Text, "# Task and gate evidence\n")
+		if !ok {
+			continue
+		}
+		data, _, _ = strings.Cut(data, "\n\n# Base to candidate diff")
+		if err := json.Unmarshal([]byte(data), dst); err != nil {
+			t.Fatalf("review evidence: %v", err)
+		}
+		return
 	}
+	t.Fatal("gate evidence missing")
 }
 
 func (tc baselineCase) implementer(signal string) model {
@@ -443,6 +461,10 @@ func TestGeneratedGateDefinition(t *testing.T) {
 				t.Fatalf("%+v %v (%d requests)", res, err, len(p.requests))
 			}
 			checkReviewerTools(t, p.requests[0])
+			generated, final := p.requests[len(tc.bad)], p.requests[len(p.requests)-1]
+			if generated.RunID == final.RunID || strings.Contains(toolSpec(final, "report"), "summary") {
+				t.Fatal("final review reused the gate definition session or its report tool")
+			}
 			checkGeneratedCommit(t, g.Repo, parent, res)
 			if tc.name == "failed prepare then fixed" && !strings.Contains(messages(p.requests[1]), "fatal:") {
 				t.Fatal("prepare output missing from rewrite handoff")

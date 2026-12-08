@@ -34,7 +34,9 @@ type Session struct {
 	Tools                     Tools
 	Contract                  string
 	AgentsMD, ClaudeMD, Brief string
+	TaskBrief                 string // Registered specification, including the captured design documents.
 	Compact                   int
+	ReviewTurn, ReviewPrompt  string // Durable review identity and the evidence for this turn.
 	Transcript                string
 	Resume                    bool
 	IndexedThrough            int64 // Last assistant text offset already indexed by the caller.
@@ -156,6 +158,9 @@ func (s *conversation) finalProviderError(ctx context.Context) error {
 }
 
 func (s *conversation) run(ctx context.Context) (Result, error) {
+	if s.replayedReview != nil {
+		return Result{Reason: Reported, Report: s.replayedReview}, nil
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return Result{Reason: Canceled}, err
@@ -177,19 +182,11 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 			return Result{Reason: Canceled}, ctx.Err()
 		}
 		if errors.Is(err, codex.ErrContextOverflow) {
-			if s.refresh(ctx, resp) {
-				// The overflow proves this request is at least the new window.
-				s.input = max(s.input, resp.Usage.Input, s.window)
-				continue
+			reason, overflowErr := s.overflow(ctx, resp, err)
+			if reason != "" {
+				return Result{Reason: reason}, overflowErr
 			}
-			if ctx.Err() != nil {
-				return Result{Reason: Canceled}, ctx.Err()
-			}
-			if s.briefOnly() {
-				// A new session would send this same input: handing off cannot help.
-				return Result{Reason: Failed}, fmt.Errorf("새 세션의 첫 입력부터 모델 창을 넘음: %w", err)
-			}
-			return Result{Reason: ContextFull}, nil
+			continue
 		}
 		if err != nil {
 			return failed(ctx, err)
@@ -207,6 +204,27 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 			return Result{Reason: reason, Report: report}, err
 		}
 	}
+}
+
+func (s *conversation) overflow(ctx context.Context, resp codex.Response, cause error) (Reason, error) {
+	if s.refresh(ctx, resp) {
+		// The overflow proves this request is at least the new window.
+		s.input = max(s.input, resp.Usage.Input, s.window)
+		return "", nil
+	}
+	if ctx.Err() != nil {
+		return Canceled, ctx.Err()
+	}
+	if s.ReviewTurn != "" {
+		if err := s.compactReview(ctx); err != nil {
+			return Failed, err
+		}
+		return "", nil
+	}
+	if s.briefOnly() {
+		return Failed, fmt.Errorf("새 세션의 첫 입력부터 모델 창을 넘음: %w", cause)
+	}
+	return ContextFull, nil
 }
 
 func (s *conversation) recordModel(resp codex.Response, err error) []int {
@@ -338,9 +356,17 @@ func (s *conversation) appendMessage(m Message) {
 		}
 		s.log.lastNotice = m.Seq
 	}
+	if s.ReviewTurn != "" && s.lastReviewTurn == s.ReviewTurn {
+		return
+	}
 	item := message(m.Text)
 	item.Images = m.Images
-	row := entry[any]{Source: m.From, Seq: m.Seq, Item: item}
+	row := entry[any]{Source: m.From, Seq: m.Seq, Item: item, ReviewTurn: s.ReviewTurn}
+	if row.ReviewTurn != "" {
+		s.lastReviewTurn = row.ReviewTurn
+		s.reviewStart = len(s.log.ends)
+		s.idle = 0
+	}
 	if m.Instruction {
 		row.Instruction = m.From
 	}
@@ -434,6 +460,9 @@ func (s *conversation) initialRequest() codex.Request {
 	req := codex.Request{
 		RunID:        rand.Text(),
 		Instructions: s.Contract, Tools: s.toolSpecs(),
+	}
+	if s.TaskBrief != "" {
+		req.Items = append(req.Items, message(s.TaskBrief))
 	}
 	for _, doc := range []struct{ name, text string }{
 		{"AGENTS.md", s.AgentsMD}, {"CLAUDE.md", s.ClaudeMD},

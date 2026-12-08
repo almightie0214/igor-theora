@@ -75,7 +75,7 @@ func (l *live) tools() []session.HarnessTool {
 	withID := map[string]any{"id": str}
 	criterion := object(map[string]any{"text": str, "verify": map[string]any{"type": "string", "enum": []string{"auto", "review"}}}, "text", "verify")
 	props := map[string]any{"outcome": str, "base": str, "criteria": array(criterion), "human_words": array(map[string]string{"type": "integer"})}
-	for _, k := range []string{"out_of_scope", "constraints", "deny_read", "exclude"} {
+	for _, k := range []string{"out_of_scope", "constraints", "deny_read", "exclude", "design"} {
 		props[k] = array(str)
 	}
 	ts := []session.HarnessTool{harness("task_add", "확인한 명세와 사람 원문으로 Task를 등록하고 실행한다.", props, []string{"outcome", "base", "criteria", "out_of_scope"}, l.addTask)}
@@ -122,7 +122,7 @@ func (l *live) addTask(_ context.Context, _ json.RawMessage) (string, error) {
 	if a == nil {
 		return "", errors.New("승인된 Task가 없음")
 	}
-	id, err := l.Store.AddConversationTask(l.c.ID, a.Repo, a.Base, a.Task, a.Words)
+	id, err := l.Store.AddConversationTask(l.c.ID, a.Repo, a.Base, a.StoredSpec(), a.Words)
 	if err != nil {
 		return "", err
 	}

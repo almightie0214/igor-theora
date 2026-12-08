@@ -95,7 +95,7 @@ func (r *run) notifyDecision(d gate.Decision) {
 }
 
 func (r *run) coordinate() (string, error) {
-	brief := r.task.brief()
+	var brief string
 	origin, err := r.opts.Store.Origin(r.task.ID)
 	if err != nil {
 		return "", err
@@ -108,7 +108,7 @@ func (r *run) coordinate() (string, error) {
 		}
 		brief += b.String()
 	}
-	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract, Tools: session.Tools{Harness: r.tools()}}
+	s := session.Session{Role: "orchestrator", Provider: r.opts.roles.Orchestrator, Contract: orchestratorContract, TaskBrief: r.task.brief(), Tools: session.Tools{Harness: r.tools()}}
 	checkpoint := r.coordinator
 	inbox := make(chan session.Message, 2)
 	if r.notice != "" {
@@ -177,8 +177,8 @@ func (r *run) judge(ctx context.Context, reason string) toolResult {
 	evidence := r.gateEvidenceLocked()
 	r.mu.Unlock()
 	in := gate.Input{
-		Outcome: r.task.Outcome, Criteria: r.task.Criteria, OutOfScope: r.task.OutOfScope, Constraints: r.task.Constraints,
-		Base: r.base, Candidate: candidate, Definition: r.definition, Baseline: r.baseline.Checks,
+		TaskBrief: r.task.brief(),
+		Base:      r.base, Candidate: candidate, Definition: r.definition, Baseline: r.baseline.Checks,
 		Decisions: decisions, Acceptance: acceptance, PreviousFindings: previous, PieceReports: jsonText(evidence),
 	}
 	data, err := r.opts.Store.LatestCheckTimes(filepath.Base(r.project))
@@ -192,7 +192,7 @@ func (r *run) judge(ctx context.Context, reason string) toolResult {
 		}
 		in.PreviousTimes = &previous.Times
 	}
-	v, err := gate.Run(ctx, in, r.gateDeps(false))
+	v, err := gate.Run(ctx, in, r.gateDeps("후보 판정"))
 	if err != nil {
 		return output("", err)
 	}
@@ -204,11 +204,11 @@ func (r *run) judge(ctx context.Context, reason string) toolResult {
 }
 
 // Retain every batch assigned from the preceding gate and the latest local
-// findings per piece. Older attempts remain in the piece history.
+// findings per implementation piece. Pre-pin reviews stay with the acceptance piece.
 func (r *run) gateEvidenceLocked() map[string][]pieceReview {
 	evidence := map[string][]pieceReview{}
 	for _, p := range r.pieces {
-		if p.Report == nil {
+		if p.Acceptance || p.Report == nil {
 			continue
 		}
 		var local bool
@@ -241,25 +241,7 @@ func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) 
 		Comparison: v.Comparison, Round: r.round, Snapshot: v.Snapshot, tree: tree, Proposal: reason,
 		Pass: v.Pass, Reason: v.Reason, Review: v.Review, Flags: v.Flags, Changes: summarize(diff.Changes),
 	}
-	h.Findings = slices.Clone(v.Review.Findings)
-	seen := map[string]bool{}
-	for _, c := range v.Checks {
-		if len(c.NewFailures) == 0 {
-			continue
-		}
-		h.Failed = append(h.Failed, c)
-		for _, key := range c.NewFailures {
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			h.Findings = append(h.Findings, session.Finding{
-				Number: len(h.Findings) + 1, FailureKey: key, Location: c.Command,
-				Observation: fmt.Sprintf("%s (%s, exit %d)\n%s", key, c.Stage, c.Exit, c.Tail),
-				Expected:    "같은 검사를 다시 실행하면 이 새 실패가 해소된다.",
-			})
-		}
-	}
+	h.addFindings(v)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	h.compare(r.verdicts, r.repeats)
@@ -292,4 +274,34 @@ func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) 
 	}
 	r.current = v.Snapshot
 	return result
+}
+
+func (h *roundVerdict) addFindings(v gate.Verdict) {
+	h.Findings = slices.Clone(v.Review.Findings)
+	seen := map[string]bool{}
+	for _, c := range v.Checks {
+		if len(c.NewFailures) == 0 {
+			continue
+		}
+		h.Failed = append(h.Failed, c)
+		for _, key := range c.NewFailures {
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			h.Findings = append(h.Findings, session.Finding{
+				Number: len(h.Findings) + 1, FailureKey: key, Location: c.Command,
+				Observation: fmt.Sprintf("%s (%s, exit %d)\n%s", key, c.Stage, c.Exit, c.Tail),
+				Expected:    "같은 검사를 다시 실행하면 이 새 실패가 해소된다.",
+			})
+		}
+	}
+	for _, flag := range v.Flags {
+		if flag.Kind == "acceptance" {
+			h.Findings = append(h.Findings, session.Finding{
+				Number: len(h.Findings) + 1, FailureKey: "acceptance:" + flag.Path, Location: flag.Path,
+				Observation: flag.Detail, Expected: "담당 구현 조각에서 파일을 고정된 상태로 복원한다.",
+			})
+		}
+	}
 }

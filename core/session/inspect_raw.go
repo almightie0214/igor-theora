@@ -96,7 +96,7 @@ func ReadHead(ctx context.Context, path string) ([]RawItem, error) {
 			return nil, err
 		}
 		switch row.Source {
-		case "instructions", "tool", "head":
+		case "instructions", "tool", "head", "task_brief":
 			item := rawItem(row)
 			item.Bytes = len(row.Item)
 			head = append(head, item)

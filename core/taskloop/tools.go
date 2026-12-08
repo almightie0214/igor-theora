@@ -92,7 +92,7 @@ func (r *run) tools() []session.HarnessTool {
 		}),
 		harnessTool("wait", "Receive the oldest pending completion or question.", nil, []string{"piece"}, func(ctx context.Context, a toolArgs) toolResult { return r.wait(ctx, a.values["piece"]) }),
 		harnessTool("answer", "Answer a waiting implementer.", []string{"piece", "text"}, nil, func(_ context.Context, a toolArgs) toolResult { return r.answer(a.values["piece"], a.values["text"]) }),
-		harnessTool("review", "Review a finished piece in a fresh read-only session.", []string{"piece", "focus"}, nil, func(ctx context.Context, a toolArgs) toolResult {
+		harnessTool("review", "Continue the read-only review of a finished piece with the requested focus.", []string{"piece", "focus"}, nil, func(ctx context.Context, a toolArgs) toolResult {
 			return r.review(ctx, a.values["piece"], a.values["focus"])
 		}),
 		harnessTool("fix", "Return finding numbers from the latest gate verdict to their owning piece.", []string{"piece", "findings"}, nil, func(_ context.Context, a toolArgs) toolResult { return r.fix(a.values["piece"], a.findings) }),

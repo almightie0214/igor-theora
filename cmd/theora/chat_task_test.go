@@ -19,6 +19,7 @@ import (
 
 const chatSpec = `{"outcome":"원문 보존","criteria":[{"text":"원문 일치","verify":"review"}],"out_of_scope":["번역"],"constraints":["줄바꿈 보존"],"base":"main","human_words":[]}`
 const chatRules = "Go 코드는 core에 둔다. go build ./..., go test ./..., gofmt를 쓴다. 테스트는 사용자가 하는 일 하나 또는 보는 결과 하나를 그 입구(명령, HTTP API, 화면, 파일·프로세스 같은 바깥 결과)에서 확인한다."
+const chatDesign = "설계 항목 하나\n설계 항목 둘"
 
 // chatCacheKey is the request's prompt_cache_key, one per model session.
 func chatCacheKey(t *testing.T, r *chatCall) string {
@@ -94,6 +95,10 @@ func TestChatTaskRegistration(t *testing.T) {
 		t.Fatal(out)
 	}
 	reject("no-scope", strings.Replace(chatSpec, `["번역"]`, `["  "]`, 1), "out_of_scope")
+	reject("missing-design", chatDesignSpec("docs/missing.md"), `설계서 "docs/missing.md"`)
+	reject("denied-design", chatDesignSpec(filepath.Join(c.home, "config", "console-token")), "권한 규칙으로 거부됨")
+	writeFile(t, filepath.Join(repo, "docs", "design.md"), chatDesign)
+	c.check("POST", "/api/permissions", fmt.Sprintf(`{"project":%q,"action":"read","target":"docs/design.md","effect":"ask"}`, repo), "", nil, 200)
 	req = c.chatJudge(m, req, first)
 	log := filepath.Join(c.home, "data", "run-logs", "T-1.log")
 	writeFile(t, log, "prior\n")
@@ -177,11 +182,13 @@ func (c *consoleTest) checkRegistrationApproved(id string, m chatSession, req *c
 	t := c.t
 	t.Helper()
 	path := "/api/conversations/" + id
-	req.reply(chatFn("allowed", "task_add", chatSpec))
-	m.next("judge").reply(chatFn("pass", "verdict", `{"missing":[]}`))
+	c.reviewRegistrationDesign(id, m, req)
 	pending := c.chatWait(id, "permission").Pending
 	if pending == nil || pending.ContractName != "AGENTS.md" || pending.ContractText != chatRules || !slices.Equal(pending.Words, []int{1}) {
 		t.Fatal(pending)
+	}
+	if pending.Spec == nil || !slices.Equal(pending.Spec.Design, []string{"docs/design.md"}) {
+		t.Fatal("approval card lacks the referenced design", pending)
 	}
 	c.chatSend(id, "승인 대기 중에 보낸 새 말", false)
 	c.check("POST", path+"/permissions/"+pending.ID, `{"decision":"allow_once"}`, "", nil, 200)
@@ -194,7 +201,39 @@ func (c *consoleTest) checkRegistrationApproved(id string, m chatSession, req *c
 	if o := detail.Origin; o == nil || o.Conversation != id || len(o.Words) != 1 || o.Words[0].Body != first || o.Words[0].Seq != 1 {
 		t.Fatal(detail.Origin)
 	}
+	saved, err := c.db.TaskRun("T-1")
+	if err != nil || saved == nil {
+		t.Fatal(saved, err)
+	}
+	checkChatDesign(t, saved.Spec)
 	return req
+}
+
+func (c *consoleTest) reviewRegistrationDesign(id string, m chatSession, req *chatCall) {
+	c.t.Helper()
+	req.reply(chatFn("allowed", "task_add", chatDesignSpec("docs/design.md")))
+	read := c.chatWait(id, "permission").Pending
+	if read == nil || read.Action != "read" || read.Tool != "read" || filepath.Base(read.Target) != "design.md" {
+		c.t.Fatal("expected a separate read permission for the design", read)
+	}
+	c.check("POST", "/api/conversations/"+id+"/permissions/"+read.ID, `{"decision":"allow_once"}`, "", nil, 200)
+	judge := m.next("judge")
+	checkChatDesign(c.t, []byte(judge.Items[0].Text))
+	judge.reply(chatFn("pass", "verdict", `{"missing":[]}`))
+}
+
+func checkChatDesign(t *testing.T, data []byte) {
+	t.Helper()
+	var spec struct {
+		Design []struct{ Path, Content string }
+	}
+	if err := json.Unmarshal(data, &spec); err != nil || len(spec.Design) != 1 || spec.Design[0].Path != "docs/design.md" || spec.Design[0].Content != chatDesign {
+		t.Fatal("expected registered design and its contents", string(data), err)
+	}
+}
+
+func chatDesignSpec(name string) string {
+	return strings.TrimSuffix(chatSpec, "}") + fmt.Sprintf(`,"design":[%q]}`, name)
 }
 
 // chatTaskNews: a tell the assistant sends shows until delivered and cannot be withdrawn after;

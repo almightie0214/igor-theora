@@ -23,17 +23,15 @@ type Worker interface {
 }
 
 type Input struct {
-	Base, Candidate         string
-	Definition              Definition
-	Outcome                 string
-	Criteria                []Criterion
-	OutOfScope, Constraints []string
-	Acceptance              *Acceptance
-	Decisions               []Decision
-	PreviousTimes           *CheckTimes
-	PreviousFindings        []session.Finding
-	PieceReports            string
-	Baseline                []CheckResult
+	Base, Candidate  string
+	Definition       Definition
+	TaskBrief        string
+	Acceptance       *Acceptance
+	Decisions        []Decision
+	PreviousTimes    *CheckTimes
+	PreviousFindings []session.Finding
+	PieceReports     string
+	Baseline         []CheckResult
 }
 
 type Criterion struct {
@@ -103,13 +101,19 @@ func Run(ctx context.Context, in Input, deps Deps) (Verdict, error) {
 	}
 }
 
-func (d Deps) withCheckout(ctx context.Context, base, snapshot string, run func(string) error) (err error) {
+func (d Deps) withSnapshot(ctx context.Context, base, id string, run func(string) error) error {
+	return d.withCheckout(ctx, base, func(dir string) error {
+		return d.Repo.CheckoutExport(ctx, id, dir)
+	}, run)
+}
+
+func (d Deps) withCheckout(ctx context.Context, base string, checkout, run func(string) error) (err error) {
 	dir, err := os.MkdirTemp(d.Workspace, "gate-")
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, fileio.RemoveAll(dir)) }()
-	if err = d.Repo.CheckoutExport(ctx, snapshot, dir); err != nil {
+	if err = checkout(dir); err != nil {
 		return err
 	}
 	if err = d.Repo.AddLocalFiles(ctx, base, dir); err != nil {
@@ -122,17 +126,31 @@ func MeasureBase(ctx context.Context, base string, def Definition, d Deps) ([]Ch
 	d.Repo = d.Repo.ForRun()
 	checks, _ := def.plan(nil, true)
 	var v Verdict
-	err := d.withCheckout(ctx, base, base, func(dir string) error {
-		return d.check(ctx, dir, checks, true, &v)
+	err := d.withSnapshot(ctx, base, base, func(dir string) error {
+		return d.check(ctx, dir, checks, measureBase, &v)
 	})
 	return v.Checks, err
+}
+
+// CheckAcceptance runs the proposed tests without carrying earlier pieces'
+// implementation into the checkout. Their expected failure stays in the report.
+func CheckAcceptance(ctx context.Context, base, start, end, command string, def Definition, d Deps) ([]CheckResult, string, error) {
+	d.Repo = d.Repo.ForRun()
+	checks := append(def.preparePlan(), CheckResult{Stage: "acceptance", Command: command})
+	var v Verdict
+	err := d.withCheckout(ctx, base, func(dir string) error {
+		return d.Repo.CheckoutChanges(ctx, base, start, end, dir)
+	}, func(dir string) error {
+		return d.check(ctx, dir, checks, beforePin, &v)
+	})
+	return v.Checks, v.Reason, err
 }
 
 func verify(ctx context.Context, in Input, d Deps) (v Verdict, err error) {
 	d.Repo = d.Repo.ForRun()
 	v.Snapshot = in.Candidate
 	v.setBaseline(in.Baseline)
-	err = d.withCheckout(ctx, in.Base, in.Candidate, func(dir string) error {
+	err = d.withSnapshot(ctx, in.Base, in.Candidate, func(dir string) error {
 		return d.verifyCandidate(ctx, dir, in, &v)
 	})
 	return v, err
@@ -148,7 +166,7 @@ func (d Deps) verifyCandidate(ctx context.Context, dir string, in Input, v *Verd
 	if in.Acceptance != nil {
 		checks = append(checks, CheckResult{Stage: "acceptance", Command: in.Acceptance.Command})
 	}
-	if err = d.check(ctx, dir, checks, false, v); err != nil {
+	if err = d.check(ctx, dir, checks, judgeCandidate, v); err != nil {
 		return err
 	}
 	v.recordFixes()
@@ -164,6 +182,10 @@ func (d Deps) verifyCandidate(ctx context.Context, dir string, in Input, v *Verd
 			return err
 		}
 		v.Flags = append(v.Flags, flags...)
+		for _, f := range flags {
+			v.NewFailures = append(v.NewFailures, "acceptance:"+f.Path)
+			v.Reason = cmp.Or(v.Reason, f.Path+" · "+f.Detail)
+		}
 	}
 	if v.Reason != "" {
 		return nil
@@ -188,9 +210,19 @@ func (a Acceptance) changed(ctx context.Context, repo *snapshot.Repo, candidate 
 	}
 	var flags []Flag
 	for _, path := range paths {
-		if hashes[path] != a.FileHashes[path] {
-			flags = append(flags, Flag{"acceptance", path, "pinned acceptance file removed or changed"})
+		pinned, current := a.FileHashes[path], hashes[path]
+		var detail string
+		switch {
+		case pinned == current:
+			continue
+		case current == "":
+			detail = "후보에서 고정한 인수 테스트 파일을 지웠습니다."
+		case pinned == "":
+			detail = "인수 테스트 조각에서 지운 파일이 후보에 다시 생겼습니다."
+		default:
+			detail = "후보에서 고정한 인수 테스트 파일의 내용이 바뀌었습니다."
 		}
+		flags = append(flags, Flag{"acceptance", path, detail})
 	}
 	return flags, nil
 }
@@ -209,25 +241,36 @@ func (d Deps) withWorker(ctx context.Context, dir string, readOnly bool, run fun
 	return run(w, cache)
 }
 
-func (d Deps) check(ctx context.Context, dir string, checks []CheckResult, base bool, v *Verdict) error {
+type checkPurpose int
+
+const (
+	measureBase checkPurpose = iota
+	judgeCandidate
+	beforePin
+)
+
+func (d Deps) check(ctx context.Context, dir string, checks []CheckResult, purpose checkPurpose, v *Verdict) error {
 	return d.withWorker(ctx, dir, false, func(w Worker, cache string) error {
 		for _, check := range checks {
-			c, err := d.command(ctx, w, cache, check, base)
+			c, err := d.command(ctx, w, cache, check, purpose == judgeCandidate)
 			if err != nil {
 				return err
 			}
-			if !base {
+			switch purpose {
+			case judgeCandidate:
 				v.compareCheck(&c)
+				if len(c.NewFailures) > 0 {
+					v.Reason = cmp.Or(v.Reason, fmt.Sprintf("%s failed: %s (%s)", c.Stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)))
+				}
+			case beforePin:
+				v.Reason = c.pinFailure()
 			}
 			if err := d.RecordCheck(c); err != nil {
 				return err
 			}
 			v.Checks = append(v.Checks, c)
-			if len(c.NewFailures) > 0 {
-				v.Reason = cmp.Or(v.Reason, fmt.Sprintf("%s failed: %s (%s)", c.Stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)))
-				if c.Stage == "prepare" {
-					break
-				}
+			if v.Reason != "" && c.Stage == "prepare" {
+				break
 			}
 		}
 		return nil

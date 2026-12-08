@@ -14,7 +14,7 @@ import (
 
 func (r *run) pendingPass() bool {
 	n := len(r.verdicts)
-	return r.saved.Judged && n > 0 && r.verdicts[n-1].Pass && r.verdicts[n-1].Round == r.round
+	return r.previous != nil && r.previous.SpecNotice == "" && r.saved.Judged && n > 0 && r.verdicts[n-1].Pass && r.verdicts[n-1].Round == r.round
 }
 func (r *run) drive() (string, error) {
 	if r.pendingPass() {
