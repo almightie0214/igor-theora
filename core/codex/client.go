@@ -158,12 +158,23 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 		return false, result, err
 	}
 	giveUp := fmt.Errorf("model request retry limit: %w", ErrProviderUnavailable)
+	if resp != nil {
+		giveUp = &ErrRetryStatus{Status: resp.StatusCode}
+	}
 	if resp != nil && resp.StatusCode == http.StatusTooManyRequests {
 		// A persistent 429 has used this account's retry budget. Let the role try its next account.
 		giveUp = &ErrQuotaReached{Body: "rate limit retries exhausted"}
 	}
 	return c.backoff(ctx, req, resp, known, retries, giveUp)
 }
+
+// ErrRetryStatus preserves the HTTP cause after transient retries run out.
+type ErrRetryStatus struct{ Status int }
+
+func (e *ErrRetryStatus) Error() string {
+	return fmt.Sprintf("model request retry limit (HTTP %d): %v", e.Status, ErrProviderUnavailable)
+}
+func (e *ErrRetryStatus) Unwrap() error { return ErrProviderUnavailable }
 
 // backoff waits before the next try, or returns giveUp once the retry budget is spent.
 func (c *Client) backoff(ctx context.Context, req Request, resp *http.Response, known []string, retries int, giveUp error) (bool, Response, error) {

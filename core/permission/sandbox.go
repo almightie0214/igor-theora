@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// SandboxPaths gives a sandbox for commands the rules cannot judge the same protection
+// SandboxPaths gives the sandbox the same protection
 // as the locked rules, as literal paths: every locked read denial, and the locked Git
 // paths under repo. A folder lock (/**) denies the folder.
 // Missing paths are left out, since a sandbox protects what it can find.
@@ -20,12 +20,13 @@ func (r *Rules) SandboxPaths(repo string) (denyRead, denyWrite []string, err err
 			*list = append(*list, name)
 		}
 	}
-	for _, rule := range r.entries {
-		if rule.Locked && rule.Action == "read" && rule.Effect == "deny" {
-			add(&denyRead, folder(Absolute("", r.profile, rule.Target)))
-			if alias := r.lockPaths[rule.Target]; alias != "" {
-				add(&denyRead, folder(alias))
-			}
+	for _, path := range r.LockedReadPaths() {
+		add(&denyRead, path)
+	}
+	// Every locked read denial also has a locked write denial.
+	for _, path := range denyRead {
+		if within(repo, path) {
+			denyWrite = append(denyWrite, path)
 		}
 	}
 	err = filepath.WalkDir(filepath.Join(repo, ".git"), func(name string, entry fs.DirEntry, err error) error {
@@ -53,6 +54,20 @@ func (r *Rules) SandboxPaths(repo string) (denyRead, denyWrite []string, err err
 		err = nil
 	}
 	return denyRead, denyWrite, err
+}
+
+// LockedReadPaths includes future secrets as well as their existing physical aliases.
+func (r *Rules) LockedReadPaths() []string {
+	var paths []string
+	for _, rule := range r.entries {
+		if rule.Locked && rule.Action == "read" && rule.Effect == "deny" {
+			paths = append(paths, folder(Absolute("", r.profile, rule.Target)))
+			if alias := r.lockPaths[rule.Target]; alias != "" {
+				paths = append(paths, folder(alias))
+			}
+		}
+	}
+	return paths
 }
 
 func folder(name string) string {

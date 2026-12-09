@@ -167,3 +167,4 @@ dialog:has(.question-preview,.question-write) .modal-head{height:28px;margin-bot
   .question-choice,.question-eye{min-height:44px}
   .question-eye{display:grid;place-items:center;width:44px;color:var(--muted)}
 }
+.turn-restore{padding:3px 0;border:0;background:none;color:inherit;text-decoration:underline;text-underline-offset:.18em;font:inherit;font-size:.85em;cursor:pointer}

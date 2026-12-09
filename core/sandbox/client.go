@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 )
 
 func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
@@ -24,6 +25,9 @@ func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
 			w.input.Close()
 			return
 		}
+		if c := w.commands[res.Finished]; c != nil {
+			c.active = false
+		}
 		ch := w.pending[res.ID]
 		delete(w.pending, res.ID)
 		w.mu.Unlock()
@@ -39,6 +43,12 @@ func (w *Worker) send(req request) (<-chan response, error) {
 	if err := w.broken; err != nil {
 		w.mu.Unlock()
 		return nil, err
+	}
+	switch req.Op {
+	case "run", "background":
+		w.commands[req.ID] = &runningCommand{line: req.Line, active: true}
+	case "spawn":
+		w.commands[req.ID] = &runningCommand{line: strings.Join(req.Argv, " "), active: true}
 	}
 	w.pending[req.ID] = ch
 	w.mu.Unlock()
@@ -60,6 +70,7 @@ func (w *Worker) reply(ch <-chan response) (response, error) {
 		return res, w.broken
 	}
 	if res.Error != "" {
+		w.commandResult(res.ID, &res.Result, true)
 		return res, errors.New(res.Error)
 	}
 	return res, nil
@@ -86,6 +97,7 @@ func (w *Worker) Run(ctx context.Context, c Command) (Result, error) {
 	stop := context.AfterFunc(ctx, func() { _, _ = w.call(request{Op: "cancel", Target: id}) })
 	defer stop()
 	res, err := w.reply(ch)
+	w.commandResult(id, &res.Result, true)
 	return res.Result, err
 }
 
@@ -100,6 +112,7 @@ func (w *Worker) Background(c Command) (uint64, error) {
 // Output consumes new output. The final read releases the command ID.
 func (w *Worker) Output(id uint64) (Result, bool, error) {
 	res, err := w.call(request{Op: "output", Target: id})
+	w.commandResult(id, &res.Result, res.Done)
 	return res.Result, res.Done, err
 }
 
@@ -111,6 +124,11 @@ func (w *Worker) Stop(id uint64) error {
 // Status observes a background command without draining its pending output.
 func (w *Worker) Status(id uint64) (Result, bool, error) {
 	res, err := w.call(request{Op: "status", Target: id})
+	w.mu.Lock()
+	if c := w.commands[id]; c != nil {
+		res.Note = strings.Join(c.denied, "\n")
+	}
+	w.mu.Unlock()
 	return res.Result, res.Done, err
 }
 

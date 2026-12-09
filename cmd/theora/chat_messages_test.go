@@ -123,8 +123,9 @@ func TestChatBrowseProjects(t *testing.T) {
 }
 
 // Behavior 3: asking about an attached image gets a visual answer and oversized attachments are rejected.
-func TestChatImageQuestion(t *testing.T) {
+func TestSRTChatImageQuestion(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	pic := chatPicture(t)
 	s := chatStart(t, projectRepo(t), func(_ *http.Request, req codex.Request) (codex.Response, error) {
 		for _, img := range testdir.LastItem(req).Images {
@@ -147,8 +148,9 @@ func TestChatImageQuestion(t *testing.T) {
 }
 
 // Behavior 7: editing the conversation's to-do list shows the updated list when reopened.
-func TestChatEditTodos(t *testing.T) {
+func TestSRTChatEditTodos(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	s := chatStart(t, projectRepo(t), chatEcho)
 	put := func(items ...map[string]string) { s.call("PUT", s.path+"/todos", map[string]any{"items": items}, 200) }
 	put(map[string]string{"body": "Read the brief", "status": "todo"})
@@ -160,8 +162,9 @@ func TestChatEditTodos(t *testing.T) {
 }
 
 // Behavior 14: reopening an earlier conversation shows what the person and assistant said.
-func TestChatReopenHistory(t *testing.T) {
+func TestSRTChatReopenHistory(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	repo := projectRepo(t)
 	s := chatStart(t, repo, chatEcho)
 	const q = "Can we use a linen cover?"
@@ -179,8 +182,9 @@ func TestChatReopenHistory(t *testing.T) {
 }
 
 // Behavior 15: opening an earlier image attachment returns the original image.
-func TestChatOpenOriginalImage(t *testing.T) {
+func TestSRTChatOpenOriginalImage(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	s := chatStart(t, projectRepo(t), chatEcho)
 	pic := chatPicture(t)
 	const q = "Keep this swatch."
@@ -197,8 +201,9 @@ func TestChatOpenOriginalImage(t *testing.T) {
 }
 
 // Behavior 16: marking a new reply as seen clears the conversation's unread indicator.
-func TestChatMarkRead(t *testing.T) {
+func TestSRTChatMarkRead(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	s := chatStart(t, projectRepo(t), chatEcho)
 	seen := func() { s.call("POST", s.path+"/seen", nil, 200) }
 	unread := func() bool {

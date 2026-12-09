@@ -65,8 +65,9 @@ func askEvent(t *testing.T, view conversation.View, kind, id, decision string) c
 }
 
 // Behavior D1: the assistant's question appears in the conversation and its waiting list entry.
-func TestChatQuestionCard(t *testing.T) {
+func TestSRTChatQuestionCard(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	s, _, _ := openQuestion(t)
 	v := s.view(s.path)
 	p := v.Pending
@@ -82,8 +83,9 @@ func TestChatQuestionCard(t *testing.T) {
 }
 
 // Behavior D2: selections and a written answer reach the next model request and remain in the history.
-func TestChatAnswerQuestion(t *testing.T) {
+func TestSRTChatAnswerQuestion(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	s, provider, path := openQuestion(t)
 	qs := cardQuestions()
 	answers := map[string][]string{qs[0].Question: {"파랑"}, qs[1].Question: {"지도", "목차", "색인도 한 장"}}
@@ -103,8 +105,9 @@ func TestChatAnswerQuestion(t *testing.T) {
 }
 
 // Behavior D3: rejected answers leave the same question open.
-func TestChatRejectQuestionAnswer(t *testing.T) {
+func TestSRTChatRejectQuestionAnswer(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	s, _, path := openQuestion(t)
 	qs := cardQuestions()
 	for _, a := range []conversation.Answer{
@@ -121,8 +124,9 @@ func TestChatRejectQuestionAnswer(t *testing.T) {
 }
 
 // Behavior D4: each invalid question returns a tool error without publishing a card.
-func TestChatInvalidQuestion(t *testing.T) {
+func TestSRTChatInvalidQuestion(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	provider := make(chatProvider)
 	s := chatStart(t, projectRepo(t), provider.chatServe)
 	s.sendMessage(s.path, "Prepare questions.")
@@ -184,8 +188,9 @@ func TestChatInvalidQuestion(t *testing.T) {
 }
 
 // Behavior D5: immediate words answer questions, deny commands and end a search at its first file prompt.
-func TestChatImmediateWordsCloseCard(t *testing.T) {
+func TestSRTChatImmediateWordsCloseCard(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	for _, tool := range []string{"ask_human", "shell", "search"} {
 		t.Run(tool, func(t *testing.T) {
 			repo := projectRepo(t)
@@ -238,8 +243,9 @@ func TestChatImmediateWordsCloseCard(t *testing.T) {
 }
 
 // Behavior D6: end-of-turn words stay queued while either kind of card is open.
-func TestChatDeferredWordsKeepCard(t *testing.T) {
+func TestSRTChatDeferredWordsKeepCard(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	for _, tc := range []struct {
 		call          codex.Item
 		kind, summary string
@@ -263,8 +269,9 @@ func TestChatDeferredWordsKeepCard(t *testing.T) {
 }
 
 // Behavior D7: interrupting a question cancels the card and ends the turn.
-func TestChatStopQuestion(t *testing.T) {
+func TestSRTChatStopQuestion(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	s, provider, path := openQuestion(t)
 	s.chatInterrupt()
 	v := s.view(s.path)

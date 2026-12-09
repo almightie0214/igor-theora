@@ -121,6 +121,7 @@ func (s *server) spawn(req request) error {
 		log.Close()
 	} else {
 		s.spawned[req.ID] = p
+		s.wg.Go(func() { <-p.done; s.respond(response{Finished: req.ID}, nil) })
 	}
 	return s.respond(res, err)
 }
@@ -182,6 +183,7 @@ func (w *Worker) Spawn(argv []string, env map[string]string, logName string, std
 		_, stopErr := w.call(request{Op: "process-stop", Target: p.id})
 		drainErr := <-drained
 		_, err := w.call(request{Op: "process-close", Target: p.id})
+		w.commandResult(p.id, &Result{}, true)
 		return errors.Join(stopErr, drainErr, err)
 	})
 	return p, res.Path, nil

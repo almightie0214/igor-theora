@@ -3,6 +3,7 @@ package main_test
 import (
 	"errors"
 	"fmt"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,8 +35,9 @@ func (c *sandboxChat) sandboxNote(want string) {
 }
 
 // Behavior 46: changing the default permission mode opens new conversations in that mode.
-func TestSandboxDefaultMode(t *testing.T) {
+func TestSRTSandboxDefaultMode(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	c := sandboxConsole(t, nil)
 	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "edit"}, 200)
 	c.sandboxOpen()
@@ -47,8 +49,9 @@ func TestSandboxDefaultMode(t *testing.T) {
 }
 
 // Behavior 47: edited rules govern the next matching request and a stale deletion is refused.
-func TestSandboxEditRules(t *testing.T) {
+func TestSRTSandboxEditRules(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	otherRepo := projectRepo(t)
 	c := sandboxConsole(t, sandboxWrites("Try writing", "Write again"))
 	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "edit"}, 200)
@@ -76,7 +79,9 @@ func TestSandboxEditRules(t *testing.T) {
 	other.repo = otherRepo
 	other.sandboxOpen()
 	other.sendMessage(other.path, "Try writing")
-	other.sandboxReply("Try writing")
+	if out := other.sandboxReply("Try writing"); strings.HasPrefix(out, "error:") {
+		t.Fatal(out)
+	}
 	other.sandboxNote("Try writing")
 
 	c.call("DELETE", slot, second, 200)
@@ -86,8 +91,9 @@ func TestSandboxEditRules(t *testing.T) {
 }
 
 // Behavior 48: changing a live conversation's mode affects its next tool request and a failed save preserves the previous mode.
-func TestSandboxLiveMode(t *testing.T) {
+func TestSRTSandboxLiveMode(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	c := sandboxConsole(t, sandboxWrites("First edit", "Next edit"))
 	c.sandboxOpen()
 	path := c.path + "/mode"
@@ -114,8 +120,9 @@ func TestSandboxLiveMode(t *testing.T) {
 }
 
 // Behavior 49: permission answers control file writes and an intervening deny rule still blocks an approved write.
-func TestSandboxPermissionAnswer(t *testing.T) {
+func TestSRTSandboxPermissionAnswer(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	c := sandboxConsole(t, sandboxWrites("Allowed edit", "Refused edit", "Restricted edit"))
 	c.sandboxOpen()
 	for _, tc := range []struct{ word, decision string }{

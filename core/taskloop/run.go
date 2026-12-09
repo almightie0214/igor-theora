@@ -59,6 +59,7 @@ func (p *progressWriter) Write(data []byte) (int, error) {
 }
 
 type run struct {
+	network                        taskNetwork
 	mcp                            map[string]config.MCPServer // replaced, never mutated: sessions keep the map they started with
 	mcpDropped                     map[string]bool
 	mcpWarnings                    string
@@ -162,6 +163,10 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 			result.Detail = err.Error()
 		}
 		if result.Dir != "" {
+			if clean := os.Remove(r.networkFile()); clean != nil && !errors.Is(clean, os.ErrNotExist) {
+				err = errors.Join(err, clean)
+				result.CleanupError = errors.Join(errors.New(result.CleanupError), clean).Error()
+			}
 			if result.Reason == "passed" || result.Reason == "no_progress" {
 				if clean := cleanRunFiles(result.Dir, true); clean != nil {
 					if result.CleanupError != "" {
@@ -230,6 +235,9 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 			fmt.Fprintln(r.opts.Progress, result.CleanupError)
 		}
 	}()
+	if err = r.restoreNetwork(ctx); err != nil {
+		return result, err
+	}
 	if err = r.loadMCP(); err != nil {
 		return result, err
 	}

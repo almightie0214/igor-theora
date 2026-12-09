@@ -62,14 +62,3 @@ func shellCommand(line string) (*exec.Cmd, error) {
 func envKey(key string) string { return strings.ToUpper(key) }
 
 var hostEnv = map[string]string{"NODEFAULTCURRENTDIRECTORYINEXEPATH": "1"}
-
-func networkHint(output string) string {
-	s := strings.ToLower(output)
-	switch {
-	case strings.Contains(s, "sec_e_no_credentials"):
-		return "Windows sandbox: Schannel HTTPS cannot acquire credentials in the sandbox."
-	case strings.Contains(s, "econnrefused"), strings.Contains(s, "connection refused"), strings.Contains(s, "wsaeacces"), strings.Contains(s, "connect eacces"), strings.Contains(s, "network is unreachable"), strings.Contains(s, "enetunreach"), strings.Contains(s, "forbidden by its access permissions"), strings.Contains(s, "actively refused it"):
-		return "Windows sandbox: direct TCP, external DNS and SSH connections cannot use the sandbox HTTP proxy."
-	}
-	return ""
-}

@@ -10,6 +10,7 @@ export interface ShellCommand {
   stop_text?: string
   not_run?: string
   cut?: boolean
+  network?: string[]
   output_tail: string[]
   truncated: boolean
   output_bytes: number

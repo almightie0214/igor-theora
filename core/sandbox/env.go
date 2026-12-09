@@ -20,14 +20,25 @@ func resolved(path string) (string, error) {
 	return p, err
 }
 
-func (env Env) validate(p Policy) error {
-	var writable []string
-	for _, root := range p.AllowWrite {
+func overlapsRoot(path string, roots []string) bool {
+	return slices.ContainsFunc(roots, func(base string) bool { return underRoot(path, base) || underRoot(base, path) })
+}
+
+func resolvedRoots(paths []string) ([]string, error) {
+	var roots []string
+	for _, root := range paths {
 		path, err := resolved(root)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		writable = append(writable, normalizedRoot(path))
+		roots = append(roots, normalizedRoot(path))
+	}
+	return roots, nil
+}
+func (env Env) validate(p Policy) error {
+	writable, err := resolvedRoots(p.AllowWrite)
+	if err != nil {
+		return err
 	}
 	for _, root := range p.ReadOnly {
 		path, err := resolved(root)
@@ -58,7 +69,7 @@ func (env Env) validate(p Policy) error {
 	return nil
 }
 
-func (env Env) prepare(dir string) (map[string]string, error) {
+func (env Env) prepare() (map[string]string, error) {
 	vars := map[string]string{}
 	if err := preparePaths(env.State, vars, statePaths); err != nil {
 		return nil, err
@@ -68,29 +79,10 @@ func (env Env) prepare(dir string) (map[string]string, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if err := trustDirectory(filepath.Join(env.State, ".gitconfig"), dir); err != nil {
+	if err := os.WriteFile(filepath.Join(env.State, ".gitconfig"), []byte("[safe]\n\tdirectory = *\n"), 0600); err != nil {
 		return nil, err
 	}
 	return vars, verifyEnv(vars)
-}
-
-// trustDirectory records safe.directory in the child's global Git config (HOME
-// is the state folder). Go tools that clear GIT_* variables still read it.
-func trustDirectory(path, dir string) error {
-	entry := "[safe]\n\tdirectory = \"" + filepath.ToSlash(dir) + "\"\n"
-	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if strings.Contains(string(data), entry) {
-		return nil
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString(entry)
-	return errors.Join(err, f.Close())
 }
 
 func childEnv(defaults, extra map[string]string) ([]string, error) {

@@ -15,8 +15,9 @@ func taskProposal() codex.Response {
 }
 
 // Behavior 19: asking for work with an incomplete specification brings a question about the missing criterion before approval.
-func TestTaskMissingCriterionQuestion(t *testing.T) {
+func TestSRTTaskMissingCriterionQuestion(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	p := taskSetup(t)
 	const question = "Which chapters must the index include?"
 	model := testdir.ModelServer(t, func(_ *http.Request, q codex.Request) (codex.Response, error) {

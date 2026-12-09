@@ -205,7 +205,7 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 	if err := req.CheckBuiltin(t.Provider); err != nil {
 		return codex.Response{}, err, false
 	}
-	_, info, err := r.modelInfo(ctx, t.Provider, t.Model, false)
+	_, info, err := r.modelInfo(ctx, t.Provider, t.Model, false, t.ContextWindow)
 	if err != nil {
 		return codex.Response{}, err, false
 	}

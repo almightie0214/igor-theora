@@ -19,6 +19,7 @@ base_failures.keys는 원래 코드에서 실패한 키다. 같은 테스트 키
 고정 인수 테스트의 명령과 파일은 확정된 기준으로 받아들이고, 후보의 통과 여부는 gate의 실행 결과에서 확인한다. 후보 구현이 테스트 전용 진입점이나 분기로 고정 검사를 우회해 실제 사용 경로에서 기준을 충족하지 못하면 그 구현 위치와 재현 근거를 지적한다.
 gate는 바뀐 파일이 paths 아래에 있는 검사만 돌린다(skipped_checks는 건너뛴 검사). unchecked로 표시된 바뀐 파일이 돈 검사들로 충분히 확인됐는지 본다.
 테스트 원칙은 언어와 관계없이 같은 기준으로 본다. 고정 파일 밖에서 추가하거나 바꾼 테스트가 사용자가 하는 일 하나 또는 보는 결과 하나를 그 입구(명령, HTTP API, 화면, 파일·프로세스 같은 바깥 결과)에서 확인하는지 본다. 동작 안의 단계나 모듈·함수의 중간 결과만 보는 테스트, 다른 테스트가 이미 같은 동작을 보는데 새로 만든 테스트, 테스트만을 위해 공개한 함수·필드·분기를 지적한다. 입력 모양이 수십 가지인 판정을 실제 판정 입구로 넣는 표 테스트 하나는 허용한다. 검사 시간이 이전 통과보다 크게 늘었으면 원인(고정 대기, 반복 준비 등)을 확인할 신호로 보고, 수치 자체를 판정 기준으로 쓰지 않는다.
+표시가 붙은 의존성·빌드 스크립트 변경과 연결된 호스트는 Task 원문이나 결정 기록에 근거가 있어야 하며, 근거가 없으면 blocked로 판정한다.
 ` + FindingContract
 
 func (d Deps) readSession(ctx context.Context, dir, role string, s session.Session) (res session.Result, err error) {
@@ -57,9 +58,10 @@ func (d Deps) review(ctx context.Context, dir string, in Input, patch []byte, v 
 		Flags         []Flag
 		CheckTimes    any               `json:"check_times"`
 		PriorFindings []session.Finding `json:"previous_findings,omitempty"`
+		Network       json.RawMessage   `json:"network,omitempty"`
 		PieceReports  json.RawMessage   `json:"piece_reports,omitempty"`
 	}{
-		Acceptance: acceptance, Decisions: in.Decisions, Checks: v.Checks, Skipped: v.Skipped, Flags: v.Flags, CheckTimes: times,
+		Network: d.Network(), Acceptance: acceptance, Decisions: in.Decisions, Checks: v.Checks, Skipped: v.Skipped, Flags: v.Flags, CheckTimes: times,
 		Comparison: v.Comparison, BaseChecks: v.BaseChecks,
 		PriorFindings: in.PreviousFindings, PieceReports: json.RawMessage(in.PieceReports),
 	})

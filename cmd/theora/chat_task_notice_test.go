@@ -60,8 +60,9 @@ func (s *chatSession) chatStopNotice() string {
 }
 
 // Behavior 18: a Task's landing or stop notice appears in the conversation that commissioned it.
-func TestChatTaskNotice(t *testing.T) {
+func TestSRTChatTaskNotice(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	repo := projectRepo(t)
 	// The detached Task stops during preparation, before it needs a sandbox worker.
 	testdir.Write(t, filepath.Join(repo, "theora.gate.json"), `{"checks":[]}`)

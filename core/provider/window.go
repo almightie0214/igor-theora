@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,16 +18,16 @@ type catalog struct {
 }
 
 func (r *Role) Window(ctx context.Context, provider, model string) (int, error) {
-	_, info, err := r.modelInfo(ctx, provider, model, false)
+	_, info, err := r.modelInfo(ctx, provider, model, false, 0)
 	return info.Window, err
 }
 
 func (r *Role) RefreshWindow(ctx context.Context, provider, model string) (int, int, error) {
-	old, info, err := r.modelInfo(ctx, provider, model, true)
+	old, info, err := r.modelInfo(ctx, provider, model, true, 0)
 	return old, info.Window, err
 }
 
-func (r *Role) modelInfo(ctx context.Context, provider, model string, refresh bool) (int, codex.Model, error) {
+func (r *Role) modelInfo(ctx context.Context, provider, model string, refresh bool, configured int) (int, codex.Model, error) {
 	if providerPresets[provider] == nil {
 		return 0, codex.Model{}, fmt.Errorf("unknown provider %q", provider)
 	}
@@ -47,7 +48,8 @@ func (r *Role) modelInfo(ctx context.Context, provider, model string, refresh bo
 			c.models = make(map[string]codex.Model)
 		}
 	}
-	known, configured := c.models[model], r.accounts.windows[[2]string{provider, model}]
+	known := c.models[model]
+	configured = cmp.Or(configured, r.accounts.windows[[2]string{provider, model}])
 	old := known.Window
 	// A stored window stays while its source still matches the setting.
 	current := known.Configured == (configured > 0) && (configured == 0 || old == configured)

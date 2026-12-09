@@ -9,7 +9,6 @@ import './permissions.css'
 const actions: Record<string, [string, string]> = {
   read: ['파일 읽기', '경로 예 · I:\\project\\x\\**'],
   write: ['파일 쓰기', '경로 예 · I:\\project\\x\\**'],
-  shell: ['셸', '명령 앞부분 예 · git push'],
   web: ['웹', '도메인 예 · github.com'],
   mcp: ['MCP', '서버/도구 예 · github/search'],
   theora: ['Theora', 'Theora 도구 이름 예 · task_status'],
@@ -17,7 +16,11 @@ const actions: Record<string, [string, string]> = {
 const effects: Record<string, [string, string]> = {allow: ['허용', 'ok'], deny: ['거부', 'err'], ask: ['묻기', 'warn']}
 const groups = ['잠금', '사용자', '기본']
 const groupOf = (r: Rule) => r.locked ? '잠금' : r.default ? '기본' : '사용자'
-type Settings = {mode: Mode; rules: Rule[]}
+type Settings = {mode: Mode; rules: Rule[]; invalid?: {entry:number;raw:unknown;reason:string}[]}
+
+function allowedEffects(action: string) {
+  return Object.entries(effects).filter(([effect]) => action === 'mcp' ? effect === 'deny' : action !== 'write' || effect !== 'allow')
+}
 
 export function PermissionSettings({projects}: {projects: Project[]}) {
   const [revision, setRevision] = useState(0)
@@ -69,14 +72,21 @@ export function PermissionSettings({projects}: {projects: Project[]}) {
           </tr>)}</tbody>
       })}</table>
       {error.method === 'DELETE' && <p className="banner err" role="alert">{error.message}</p>}
+      {!!data.invalid?.length && <section><h2>쓰지 않는 규칙</h2><ul>{data.invalid.map(row =>
+        <li key={row.entry}><code>{JSON.stringify(row.raw)}</code> · {row.reason}</li>
+      )}</ul></section>}
       <h2>규칙 더하기</h2>
       <form onSubmit={add}><fieldset disabled={busy}>
-        <label><select aria-label="동작" value={draft.action} onChange={e => setDraft({...draft, action:e.target.value})}>
+        <label><select aria-label="동작" value={draft.action} onChange={e => {
+          const action = e.target.value
+          const choices = allowedEffects(action)
+          setDraft({...draft, action, effect:choices.some(([key]) => key === draft.effect) ? draft.effect : choices[0][0]})
+        }}>
           {Object.entries(actions).map(([value,[label]]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
         <label><input aria-label="대상" placeholder={actions[draft.action][1]} title={actions[draft.action][1]} required value={draft.target} onChange={e => setDraft({...draft, target:e.target.value})}/></label>
         <label><select aria-label="결과" value={draft.effect} onChange={e => setDraft({...draft, effect:e.target.value})}>
-          {Object.entries(effects).map(([value,[label]]) => <option key={value} value={value}>{label}</option>)}
+          {allowedEffects(draft.action).map(([value,[label]]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
         <label><select aria-label="범위" value={draft.project} onChange={e => setDraft({...draft, project:e.target.value})}>
           <option value="">모든 프로젝트</option>{projects.map(p => <option key={p.repo} value={p.repo}>{p.name}</option>)}

@@ -76,8 +76,9 @@ func policyRows(t *testing.T, db *sql.DB, query string, args ...any) int {
 }
 
 // A console restart archives both kinds of inactive items, preserving a running Task and recently opened items.
-func TestConsoleArchivesInactiveItems(t *testing.T) {
+func TestSRTConsoleArchivesInactiveItems(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	j := consoleNewJob(t)
 	j.finish()
 	second := consoleAddJob(t, j.home, j.profile, j.repo)

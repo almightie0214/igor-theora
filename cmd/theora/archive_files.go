@@ -119,7 +119,15 @@ func (p archivePaths) allowed(name string) bool {
 	if len(parts) < 3 || parts[0] != "conversations" || parts[1] != p.id {
 		return false
 	}
-	return len(parts) == 3 && (parts[2] == "transcript.jsonl" || parts[2] == "transcript.history.md") || len(parts) == 4 && parts[2] == "images"
+	switch parts[2] {
+	case "turns.git":
+		return len(parts) > 3
+	case "transcript.jsonl", "transcript.history.md":
+		return len(parts) == 3
+	case "images":
+		return len(parts) == 4
+	}
+	return false
 }
 
 func taskArchiveFile(f string) bool {
@@ -172,7 +180,7 @@ func (p archivePaths) addSource(t *tar.Writer, rel string) error {
 		}
 		if d.IsDir() {
 			if path != dir {
-				if p.isTask() || local != filepath.Join(rel, "images") {
+				if p.isTask() || local != filepath.Join(rel, "images") && local != filepath.Join(rel, "turns.git") && !strings.HasPrefix(local, filepath.Join(rel, "turns.git")+string(filepath.Separator)) {
 					return filepath.SkipDir
 				}
 				return nil

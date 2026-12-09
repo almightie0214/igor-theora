@@ -16,8 +16,9 @@ import (
 )
 
 // Behavior 57: logging in to a provider lets that account request a model response.
-func TestAccountLogin(t *testing.T) {
+func TestSRTAccountLogin(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	home, profile := testdir.Home(t)
 	writeSettings(t, home, allRoles(modelTarget("coral", "chat")))
 	const key = "coral-fixture-login"

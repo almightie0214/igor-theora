@@ -9,13 +9,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func redirectPath(project, dir, target string) (string, bool) {
-	if !filepath.IsAbs(dir) {
-		dir = project + "/" + dir
-	}
-	return dir + "/" + target, true
-}
-
 func (r *Rules) fileRequest(q request) (request, bool) {
 	name := q.target
 	switch {

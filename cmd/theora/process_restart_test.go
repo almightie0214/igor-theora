@@ -165,8 +165,9 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 }
 
 // Behavior D8: killing the console leaves an unanswered question and the next console records idle.
-func TestProcessRestartQuestion(t *testing.T) {
+func TestSRTProcessRestartQuestion(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	provider := make(chatProvider)
 	model := testdir.ModelServer(t, provider.chatServe)

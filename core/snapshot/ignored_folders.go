@@ -1,4 +1,4 @@
-package taskloop
+package snapshot
 
 import (
 	"bytes"
@@ -8,20 +8,22 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
 // Ask about directories before descending. A directory containing only
 // ignored files can itself be unignored, so ls-files --directory is ambiguous.
-func ignoredFolders(ctx context.Context, dir string) ([]string, error) {
+func IgnoredFolders(ctx context.Context, dir string, exclude ...string) ([]string, error) {
 	root, err := os.Open(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	tracked, err := userGit(ctx, dir, nil, nil, "ls-files", "-z")
+	tracked, err := readWorktreeGit(ctx, dir, nil, "ls-files", "-z")
 	if err != nil {
 		return nil, err
 	}
@@ -32,10 +34,14 @@ func ignoredFolders(ctx context.Context, dir string) ([]string, error) {
 			p = path.Dir(p)
 		}
 	}
-	var excludes []string
+	excludes := slices.Clone(exclude)
+	pruned := map[string]bool{}
+	for _, name := range exclude {
+		pruned[fileio.NormalizedPath(name)] = true
+	}
 	ignoredDirs := map[string]bool{}
 	for level := []string{"."}; len(level) > 0; {
-		dirs, excluded, err := backupChildren(root, level, ignoredDirs, indexed)
+		dirs, excluded, err := backupChildren(root, level, ignoredDirs, indexed, pruned)
 		if err != nil {
 			return nil, err
 		}
@@ -60,9 +66,9 @@ func ignoredFolders(ctx context.Context, dir string) ([]string, error) {
 	return excludes, nil
 }
 
-func backupChildren(root *os.File, parents []string, ignored, indexed map[string]bool) (dirs, excluded []string, err error) {
+func backupChildren(root *os.File, parents []string, ignored, indexed, pruned map[string]bool) (dirs, excluded []string, err error) {
 	for _, parent := range parents {
-		entries, err := readLocalDir(root, parent)
+		entries, err := fileio.ReadLocalDir(root, parent)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -71,6 +77,9 @@ func backupChildren(root *os.File, parents []string, ignored, indexed map[string
 				continue
 			}
 			name := path.Join(parent, d.Name())
+			if pruned[fileio.NormalizedPath(name)] {
+				continue
+			}
 			if ignored[parent] && !indexed[fileio.NormalizedPath(name)] {
 				excluded = append(excluded, name)
 				continue
@@ -89,7 +98,7 @@ func ignoredDirectories(ctx context.Context, dir string, dirs []string) (map[str
 		input.WriteString(name + "/")
 		input.WriteByte(0)
 	}
-	ignored, err := userGit(ctx, dir, nil, input.Bytes(), "check-ignore", "--no-index", "-z", "--stdin")
+	ignored, err := readWorktreeGit(ctx, dir, input.Bytes(), "check-ignore", "--no-index", "-z", "--stdin")
 	if e, ok := errors.AsType[*exec.ExitError](err); err != nil && (!ok || e.ExitCode() != 1) {
 		return nil, err
 	}
@@ -98,4 +107,20 @@ func ignoredDirectories(ctx context.Context, dir string, dirs []string) (map[str
 		skipped[strings.TrimSuffix(p, "/")] = true
 	}
 	return skipped, nil
+}
+
+func readWorktreeGit(ctx context.Context, dir string, input []byte, args ...string) ([]byte, error) {
+	exe, err := gitops.Executable()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, exe, append([]string{"-c", "core.fsmonitor=false", "--no-optional-locks"}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(s string) bool { return strings.HasPrefix(strings.ToUpper(s), "GIT_") })
+	cmd.Stdin = bytes.NewReader(input)
+	out, err := cmd.Output()
+	if e, ok := errors.AsType[*exec.ExitError](err); ok {
+		return out, gitops.CommandError(args, err, e.Stderr)
+	}
+	return out, err
 }

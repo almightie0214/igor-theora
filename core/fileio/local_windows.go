@@ -1,4 +1,4 @@
-package taskloop
+package fileio
 
 import (
 	"os"
@@ -10,7 +10,7 @@ import (
 
 // Open relative to the repository handle without reparsing any component,
 // including one concurrently replaced by a symlink or junction after listing.
-func openLocal(source *os.File, name string, directory bool) (*os.File, error) {
+func OpenLocal(source *os.File, name string, directory bool) (*os.File, error) {
 	kind := uint32(windows.FILE_NON_DIRECTORY_FILE)
 	if directory {
 		kind = windows.FILE_DIRECTORY_FILE

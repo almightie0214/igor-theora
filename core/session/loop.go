@@ -56,7 +56,9 @@ type Session struct {
 // Event contains one request, response, compaction, or tool item. Err accompanies
 // a provider response when Complete returned an error.
 type Event struct {
-	Idle bool
+	Human   *Message
+	NewTurn bool
+	Idle    bool
 	// Interrupted marks an Idle that follows a turn the human stopped.
 	Interrupted bool
 	Delta       *codex.StreamEvent
@@ -373,6 +375,9 @@ func (s *conversation) appendMessage(m Message) {
 	}
 	id := s.log.writeEntry(row)
 	s.appendTail(id, item, row.Instruction)
+	if m.From == "human" && s.Role == "assistant" {
+		s.record(Event{Human: &m, NewTurn: s.waiting})
+	}
 }
 
 func (s *conversation) appendTail(id int, item codex.Item, sender string) {

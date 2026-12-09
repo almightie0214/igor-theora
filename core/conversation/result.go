@@ -18,7 +18,7 @@ var resultSchema = sync.OnceValues(func() (*jsonschema.Resolved, error) {
 	list := func(n int, item any) any { return map[string]any{"type": "array", "maxItems": n, "items": item} }
 	figure := object(map[string]any{"name": str(200), "value": str(200), "unit": str(80), "source": str(4096)}, "name", "value", "unit", "source")
 	quote := object(map[string]any{"text": str(600), "source": str(4096)}, "text", "source")
-	def := object(map[string]any{"found": map[string]string{"type": "boolean"}, "title": str(300), "figures": list(50, figure), "items": list(50, str(300)), "options": list(50, str(300)), "quotes": list(10, quote)}, "found")
+	def := object(map[string]any{"found": map[string]string{"type": "boolean"}, "title": str(300), "figures": list(50, figure), "items": list(50, str(300)), "quotes": list(10, quote)}, "found")
 	raw, err := json.Marshal(def)
 	if err != nil {
 		return nil, err

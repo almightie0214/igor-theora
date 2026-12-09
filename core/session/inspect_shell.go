@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 )
 
 type shellCommand struct {
+	Network     []string     `json:"network,omitempty"`
 	At          string       `json:"at"`
 	NotRun      string       `json:"not_run,omitempty"`
 	Cut         bool         `json:"cut,omitzero"`
@@ -102,9 +104,14 @@ func (c *shellCommand) collectOutput(item codex.Item, row entry[json.RawMessage]
 	if result == "" && row.Source == "status" {
 		result = item.Text
 	}
-	_, out, ok := strings.Cut(result, "\nstdout:\n")
+	head, out, ok := strings.Cut(result, "\nstdout:\n")
 	if !ok {
 		return
+	}
+	for line := range strings.SplitSeq(head, "\n") {
+		if strings.HasPrefix(line, "네트워크 막힘: ") && !slices.Contains(c.Network, line) {
+			c.Network = append(c.Network, line)
+		}
 	}
 	stdout, stderr, _ := strings.Cut(out, "\nstderr:\n")
 	c.addOutput(stdout)

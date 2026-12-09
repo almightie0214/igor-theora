@@ -9,8 +9,9 @@ import (
 )
 
 // Behavior 100: speaking again after a console restart delivers the pending word once in the next turn.
-func TestProcessPendingConversation(t *testing.T) {
+func TestSRTProcessPendingConversation(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	entered := make(chan struct{}, 1)
 	first := testdir.ModelServer(t, func(r *http.Request, _ codex.Request) (codex.Response, error) {

@@ -217,7 +217,7 @@ func (e *Engine) Permissions() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"mode": mode, "rules": r.List()}, nil
+	return map[string]any{"mode": mode, "rules": r.List(), "invalid": r.Invalid}, nil
 }
 func (e *Engine) AddRule(rule permission.Rule) error {
 	return e.changeRule(func(r *permission.Rules) error { return r.Add(rule) })

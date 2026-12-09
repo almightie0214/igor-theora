@@ -40,8 +40,9 @@ func consoleChatReply(c *testConsole, repo, title string) conversation.View {
 }
 
 // Behavior 76: selecting a project and period reports where the tokens in that range were used.
-func TestConsoleUsageScope(t *testing.T) {
+func TestSRTConsoleUsageScope(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	repo, other := projectRepo(t), projectRepo(t)
 	c := consoleChat(t)
 	consoleChatReply(c, repo, "Earlier edition")
@@ -75,8 +76,9 @@ func TestConsoleUsageScope(t *testing.T) {
 }
 
 // Behavior 77: reconnecting resumes after the last received event, or requests a full refresh when the backlog exceeds the replay limit.
-func TestConsoleReplayCursor(t *testing.T) {
+func TestSRTConsoleReplayCursor(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	repo := projectRepo(t)
 	c := consoleChat(t)
 	chat := consoleChatReply(c, repo, "Plan the next edition")

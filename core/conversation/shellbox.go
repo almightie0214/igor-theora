@@ -16,28 +16,35 @@ import (
 
 const boxed = 1 << 62 // marks a background command that runs in the sandbox
 
-// executor runs tool calls on the host worker, except the shell commands that permit
-// sends to the sandbox. A session runs its tool calls one at a time and asks permit
-// before each, so the mark permit sets belongs to the call that follows.
+// Each tool call selects its worker only after permission succeeds.
 type executor struct {
 	*sandbox.Worker
-	l     *live
-	life  context.Context
-	next  string // why the next shell command runs in the sandbox
-	box   *sandbox.Worker
-	dir   string
-	notes map[uint64]string // background commands whose first output still owes the note
+	l             *live
+	life          context.Context
+	ready         chan struct{}
+	startErr      error
+	selected, box *sandbox.Worker
+	dir           string
+	network       sandbox.NetworkMemory
 }
 
-func boxNote(reason string) string {
-	return "샌드박스에서 실행: " + reason + " · 쓰기는 저장소만, 네트워크·프로필 프로그램 없음"
-}
-
-// openBox starts the sandbox the first time a command needs it; it lasts the session.
-func (x *executor) openBox() (err error) {
-	if x.box != nil {
-		return nil
+func (x *executor) selectBox(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-x.ready:
 	}
+	if x.startErr != nil {
+		return fmt.Errorf("샌드박스를 띄우지 못함: %w", x.startErr)
+	}
+	if err := x.l.backupTurn(ctx); err != nil {
+		return err
+	}
+	x.selected = x.box
+	return nil
+}
+
+func (x *executor) openBox() (err error) {
 	l := x.l
 	if err := fileio.EnsurePrivateDirectory(filepath.Join(l.Home, "archive")); err != nil {
 		return err
@@ -72,7 +79,20 @@ func (x *executor) openBox() (err error) {
 			return err
 		}
 	}
-	policy := sandbox.Policy{AllowWrite: []string{l.c.Repo, dir}, DenyRead: denyRead, DenyWrite: denyWrite}
+	// Only add denials inside a writable root. On Windows srt may create
+	// placeholders for absent denyWrite entries, including outside that root.
+	if rel, err := filepath.Rel(l.c.Repo, l.Home); err == nil && filepath.IsLocal(rel) {
+		entries, err := os.ReadDir(l.Home)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			if entry.Name() != "sandbox" {
+				denyWrite = append(denyWrite, filepath.Join(l.Home, entry.Name()))
+			}
+		}
+	}
+	policy := sandbox.Policy{Network: x.decideNetwork, AllowWrite: []string{l.c.Repo, dir}, DenyRead: denyRead, DenyWrite: denyWrite}
 	box, err := sandbox.Start(x.life, l.Worker, l.c.Repo, policy, env)
 	if err != nil {
 		return err
@@ -81,15 +101,11 @@ func (x *executor) openBox() (err error) {
 	return nil
 }
 
-// closeBox lets the sandbox unwind without holding up the session's end.
 func (x *executor) closeBox() {
-	if x.box == nil {
-		return
+	<-x.ready
+	if x.box != nil {
+		x.l.leftover(errors.Join(x.box.Close(), x.l.dropBox(context.WithoutCancel(x.life), x.l.c.Repo, x.dir)))
 	}
-	box, dir, l := x.box, x.dir, x.l
-	l.wg.Go(func() {
-		l.leftover(errors.Join(box.Close(), l.dropBox(context.WithoutCancel(x.life), l.c.Repo, dir)))
-	})
 }
 
 func (e *Engine) holdRepo(repo string) {
@@ -112,56 +128,63 @@ func (e *Engine) dropBox(ctx context.Context, repo, dir string) error {
 	return errors.Join(err, sandbox.Forget(ctx, repo))
 }
 
-func (x *executor) take() string {
-	reason := x.next
-	x.next = ""
-	return reason
+func (x *executor) WriteFile(path string, data []byte) error { return x.selected.WriteFile(path, data) }
+func (x *executor) Edit(path, old, replacement string) error {
+	return x.selected.Edit(path, old, replacement)
 }
 
 func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, error) {
-	reason := x.take()
-	if reason == "" {
-		return x.Worker.Run(ctx, c)
+	res, err := x.selected.Run(ctx, c)
+	if x.selected != x.Worker {
+		x.addBoxNote(&res)
 	}
-	res, err := x.box.Run(ctx, c)
-	res.Note = boxNote(reason)
 	return res, err
 }
 
+// Tool results are delivered serially. Only the first sandbox result carries
+// the session's profile notice; per-command network denials stay on the result.
+func (x *executor) addBoxNote(res *sandbox.Result) {
+	if x.box.Note != "" {
+		res.Note = strings.TrimSpace(res.Note + "\n" + x.box.Note)
+		x.box.Note = ""
+	}
+}
+
 func (x *executor) Background(c sandbox.Command) (uint64, error) {
-	reason := x.take()
-	if reason == "" {
-		return x.Worker.Background(c)
+	id, err := x.selected.Background(c)
+	if err == nil && x.selected != x.Worker {
+		id |= boxed
 	}
-	id, err := x.box.Background(c)
-	if err != nil {
-		return 0, err
+	return id, err
+}
+
+func (x *executor) boxReady() bool {
+	select {
+	case <-x.ready:
+		return x.box != nil
+	default:
+		return false
 	}
-	x.notes[id|boxed] = reason
-	return id | boxed, nil
 }
 
 func (x *executor) Output(id uint64) (sandbox.Result, bool, error) {
-	if id&boxed == 0 {
+	if id&boxed == 0 || !x.boxReady() {
 		return x.Worker.Output(id)
 	}
 	res, done, err := x.box.Output(id &^ boxed)
-	if reason, ok := x.notes[id]; ok {
-		res.Note = boxNote(reason)
-		delete(x.notes, id)
-	}
+	x.addBoxNote(&res)
 	return res, done, err
 }
 
 func (x *executor) Stop(id uint64) error {
-	if id&boxed == 0 {
+	if id&boxed == 0 || !x.boxReady() {
 		return x.Worker.Stop(id)
 	}
 	return x.box.Stop(id &^ boxed)
 }
 
 func (x *executor) Status(id uint64) (sandbox.Result, bool, error) {
-	if id&boxed == 0 {
+	if id&boxed == 0 || !x.boxReady() {
 		return x.Worker.Status(id)
 	}
 	return x.box.Status(id &^ boxed)

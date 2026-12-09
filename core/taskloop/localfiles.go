@@ -103,7 +103,7 @@ func (g localGit) indexEntries(ctx context.Context, repo string) (map[string]boo
 func (r *run) localCandidates(source *os.File, dirs []string, index, base map[string]bool) (map[string]bool, error) {
 	candidates := make(map[string]bool)
 	for _, dir := range dirs {
-		entries, err := readLocalDir(source, dir)
+		entries, err := fileio.ReadLocalDir(source, dir)
 		if err != nil {
 			return nil, err
 		}
@@ -150,20 +150,8 @@ func (g localGit) ignoredPaths(ctx context.Context, repo string, candidates map[
 	return ignored, nil
 }
 
-func readLocalDir(source *os.File, dir string) ([]fs.DirEntry, error) {
-	if dir == "." {
-		return source.ReadDir(-1)
-	}
-	f, err := openLocal(source, dir, true)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return f.ReadDir(-1)
-}
-
 func copyLocalFile(source *os.File, work *os.Root, name string, dirs map[string]bool) error {
-	in, err := openLocal(source, name, false)
+	in, err := fileio.OpenLocal(source, name, false)
 	if err != nil {
 		return err
 	}

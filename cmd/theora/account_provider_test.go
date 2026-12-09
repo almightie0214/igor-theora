@@ -47,8 +47,9 @@ func accountBookAnswer(output string) string {
 }
 
 // Behavior 63: each of the seven selected providers receives a conversation's tool result and completes its answer.
-func TestAccountProviderToolReply(t *testing.T) {
+func TestSRTAccountProviderToolReply(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	for _, tc := range []struct{ provider, auth, endpoint string }{
 		{"codex", "ChatGPT", "chatgpt.com/backend-api/codex/responses"},
 		{"codex", "API-key", "api.openai.com/v1/responses"},
@@ -60,7 +61,6 @@ func TestAccountProviderToolReply(t *testing.T) {
 		{"vertex", "service-account", "aiplatform.googleapis.com/v1/projects/library/locations/global/publishers/google/models/chat:streamGenerateContent"},
 	} {
 		t.Run(tc.provider+"/"+tc.auth, func(t *testing.T) {
-			t.Parallel()
 			home, profile := testdir.Home(t)
 			writeSettings(t, home, allRoles(modelTarget(tc.provider, "chat")))
 			var credential any = map[string]string{"provider": tc.provider, "api_key": "fixture-key"}

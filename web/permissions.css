@@ -40,3 +40,5 @@
 @media (pointer:coarse), (max-width:759.98px) {
   .rules-page :is(input,select), .rules-page fieldset .btn { min-height:44px }
 }
+
+.rules-page li code { white-space: normal; overflow-wrap: anywhere; }

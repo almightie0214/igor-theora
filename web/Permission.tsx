@@ -4,8 +4,7 @@ import { modes, toolName, type Mode, type Pending } from './conversation'
 import { Modal } from './Modal'
 
 function ruleTarget(p: Pending) {
-  if (p.action === 'shell') return p.target.trim().split(/\s+/).slice(0,2).join(' ')
-  if (p.action === 'read' || p.action === 'write') {
+  if (p.action === 'read') {
     const path = p.target.replaceAll('/','\\')
     return (path.includes('\\') ? path.slice(0,path.lastIndexOf('\\')) : '.') + '\\**'
   }
@@ -52,7 +51,7 @@ export function Permission({p, conversation, repo, mode, refresh}: {p: Pending; 
     <fieldset disabled={busy}><div className="permit-actions">
       <button className="btn" onClick={() => reply('allow_once')}>{p.tool === 'task_add' ? '등록' : '이번만 허용'}</button>
       <button className="btn" onClick={() => setForm('deny')}>거부…</button>
-      {p.tool !== 'task_add' && !p.reason && !p.rule?.locked && <button className="btn" onClick={() => setForm('rule')}>규칙으로 허용…</button>}
+      {!['shell','mcp','write'].includes(p.action) && p.tool !== 'task_add' && !p.reason && !p.rule?.locked && <button className="btn" onClick={() => setForm('rule')}>규칙으로 허용…</button>}
     </div></fieldset>
     {error && <div role="alert">{error}</div>}
     {form === 'deny' && <Modal title="거부" close={() => setForm('')}><fieldset className="permit-fields" disabled={busy}>

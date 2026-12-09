@@ -17,6 +17,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -33,6 +34,7 @@ type consoleAPI struct {
 	changed                       chan struct{}
 	waitErr                       error
 	client                        *http.Client
+	judgeProblems                 judge.Problems
 	providerClient                *http.Client
 	retaining                     map[string]chan struct{}
 	archivePolicyMu               sync.Mutex

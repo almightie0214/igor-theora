@@ -10,6 +10,7 @@ import (
 )
 
 type Pending struct {
+	Host         bool              `json:"host,omitzero"`
 	Kind         string            `json:"kind"`
 	Questions    []Question        `json:"questions,omitempty"`
 	ID           string            `json:"id"`
@@ -42,6 +43,13 @@ type askResult struct {
 }
 
 func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
+	// Network requests from background commands share the conversation's one card.
+	select {
+	case l.askSlot <- struct{}{}:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	defer func() { <-l.askSlot }()
 	ans := make(chan askResult, 1)
 	l.mu.Lock()
 	summary, status := p.Tool+" 권한 묻기", "허락 기다림"
@@ -98,7 +106,11 @@ func (l *live) finishAsk(decision string, data map[string]any, reply askResult) 
 	if err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, fmt.Sprintf("%s 답 %s", p.Tool, decision), data); err != nil {
 		return err
 	}
-	l.status("working", "일하는 중")
+	if l.idle {
+		l.status("idle", "기다림")
+	} else {
+		l.status("working", "일하는 중")
+	}
 	l.answer <- reply
 	l.pending, l.answer = nil, nil
 	return nil
@@ -140,7 +152,7 @@ func (l *live) answerPermission(p *Pending, a Answer) error {
 			output += ": " + a.Reason
 		}
 	case "rule":
-		if a.Rule == nil || a.Rule.Effect != "allow" || p.Reason != "" || p.Rule != nil && p.Rule.Locked {
+		if p.Action == "shell" || p.Action == "mcp" || p.Action == "write" || a.Rule == nil || a.Rule.Effect != "allow" || p.Reason != "" || p.Rule != nil && p.Rule.Locked {
 			return errors.New("이번 호출을 허용할 수 있는 규칙이 필요함")
 		}
 		if err := l.changeRule(func(r *permission.Rules) error {

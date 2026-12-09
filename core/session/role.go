@@ -48,7 +48,9 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 		if tools.Acceptance {
 			return nil, fmt.Errorf("인수 테스트는 구현자 세션에서만 사용 가능")
 		}
-		builtins = implementerTools
+		builtins = slices.Clone(implementerTools)
+		builtins[0].optional = append(slices.Clip(shell.optional), "host")
+		builtins[0].description += " Set host=true to request execution outside the sandbox."
 	case "implementer":
 		reporting := report
 		reporting.optional = []string{"dispositions"}
@@ -130,9 +132,12 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult
 		if s.Permit == nil {
 			return ToolResult{Text: "error: 대화 권한 판정이 설정되지 않음"}, nil, nil
 		}
-		out, err := s.Permit(ctx, call)
-		if out != "" || err != nil {
-			return ToolResult{Text: out}, nil, err
+		// MCP checks the arguments delivered to the server after extracting the reader question.
+		if !strings.HasPrefix(call.Name, "mcp__") {
+			out, err := s.Permit(ctx, call)
+			if out != "" || err != nil {
+				return ToolResult{Text: out}, nil, err
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			return ToolResult{}, nil, err

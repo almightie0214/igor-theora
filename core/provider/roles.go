@@ -23,12 +23,17 @@ type Role struct {
 
 type Roles struct {
 	Orchestrator, Implementer, Reviewer, Assistant, Reader *Role
+	judge                                                  *Role
 	pool                                                   *accounts
 }
 
 // Chat binds the model a conversation chose. Like roles.assistant it has one target and no fallback.
 func (roles Roles) Chat(t config.Target) *Role {
-	return &Role{name: "assistant", targets: []config.Target{t}, accounts: roles.pool}
+	return roles.Target("assistant", t)
+}
+
+func (roles Roles) Target(name string, t config.Target) *Role {
+	return &Role{name: name, targets: []config.Target{t}, accounts: roles.pool}
 }
 
 func Load(home, profile string, progress io.Writer, client *http.Client, states StateStore) (Roles, error) {
@@ -69,14 +74,14 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	return Roles{
 		Orchestrator: bind("orchestrator", configured.Orchestrator), Implementer: bind("implementer", configured.Implementer),
 		Reviewer: bind("reviewer", configured.Reviewer), Assistant: bind("assistant", configured.Assistant), Reader: bind("reader", configured.Reader),
-		pool: pool,
+		judge: bind("judge", configured.Judge), pool: pool,
 	}, nil
 }
 
 func CheckRoles(roles config.Roles) error {
 	windows := map[[2]string]int{}
 	for name, targets := range roles.All() {
-		if len(targets) == 0 && name != "assistant" && name != "reader" {
+		if len(targets) == 0 && name != "assistant" && name != "reader" && name != "judge" {
 			return fmt.Errorf("roles.%s: 첫 번째 대상이 필요합니다", name)
 		}
 		// The assistant answers a person directly, so it never falls back to another model.
@@ -86,7 +91,7 @@ func CheckRoles(roles config.Roles) error {
 		seen := map[[2]string]bool{}
 		for i, t := range targets {
 			key := [2]string{t.Provider, t.Model}
-			reason := targetProblem(t, seen[key], windows[key])
+			reason := targetProblem(name, t, seen[key], windows[key])
 			if reason != "" {
 				return fmt.Errorf("roles.%s: %d번째 대상: %s", name, i+1, reason)
 			}
@@ -100,11 +105,14 @@ func CheckRoles(roles config.Roles) error {
 }
 
 // targetProblem checks one target; window is the context_window another role gave the same model.
-func targetProblem(t config.Target, duplicate bool, window int) string {
+func targetProblem(role string, t config.Target, duplicate bool, window int) string {
+	jev := role == "judge" && t.Provider == "typesafe"
 	switch {
-	case providerPresets[t.Provider] == nil:
+	case !validThresholds(role, t.Thresholds):
+		return "thresholds는 판정 대상에 0에서 1 사이로 설정해야 합니다"
+	case !jev && providerPresets[t.Provider] == nil:
 		return fmt.Sprintf("알 수 없는 provider %q", t.Provider)
-	case strings.TrimSpace(t.Model) == "" || strings.TrimSpace(t.Effort) == "":
+	case strings.TrimSpace(t.Model) == "" || !jev && strings.TrimSpace(t.Effort) == "":
 		return "model과 effort가 필요합니다"
 	case t.ServiceTier != "" && t.Provider != "codex":
 		return "service_tier는 codex만 설정할 수 있습니다"
@@ -118,12 +126,27 @@ func targetProblem(t config.Target, duplicate bool, window int) string {
 	return ""
 }
 
+func validThresholds(role string, th *config.Thresholds) bool {
+	if th == nil {
+		return true
+	}
+	for _, v := range []*float64{th.Net, th.MCP} {
+		if v != nil && (*v < 0 || *v > 1) {
+			return false
+		}
+	}
+	return role == "judge"
+}
+
 func (roles Roles) targets(yield func(*Role, config.Target) bool) {
-	for _, r := range []*Role{roles.Implementer, roles.Reviewer, roles.Orchestrator, roles.Assistant, roles.Reader} {
+	for _, r := range []*Role{roles.Implementer, roles.Reviewer, roles.Orchestrator, roles.Assistant, roles.Reader, roles.judge} {
 		if r == nil {
 			continue
 		}
 		for _, t := range r.targets {
+			if t.Provider == "typesafe" {
+				continue
+			}
 			if !yield(r, t) {
 				return
 			}
@@ -142,7 +165,7 @@ func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writ
 			continue
 		}
 		seen[key] = true
-		old, info, err := r.modelInfo(ctx, t.Provider, t.Model, true)
+		old, info, err := r.modelInfo(ctx, t.Provider, t.Model, true, t.ContextWindow)
 		if err == nil {
 			err = roles.checkModel(t.Provider, t.Model, info)
 		}

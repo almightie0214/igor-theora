@@ -1,0 +1,69 @@
+package sandbox
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+)
+
+const ShellAdvice = "셸은 기본으로 샌드박스에서 실행한다. 작업 파일은 저장소 안에만 쓸 수 있다. 네트워크는 웹 규칙과 판정을 거치며 프록시를 거치지 않는 SSH·직접 TCP 연결은 막힌다. Windows 샌드박스에서는 Python 임시 폴더 만들기가 거부되며 Schannel 기반 HTTPS를 사용할 수 없다. 필요하면 호스트 실행을 요청한다."
+
+func (p *Policy) profilePrograms(profile string, secrets []string) (string, error) {
+	protected := slices.Concat(secrets, p.Private, []string{filepath.Join(profile, ".theora")})
+	blocks, err := resolvedRoots(protected)
+	if err != nil {
+		return "", err
+	}
+	writable, err := resolvedRoots(p.AllowWrite)
+	if err != nil {
+		return "", err
+	}
+	root, err := resolved(profile)
+	if err != nil {
+		return "", err
+	}
+	var skipped []string
+	for _, path := range programPaths(profile) {
+		real, err := filepath.EvalSymlinks(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		info, err := os.Stat(real)
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() {
+			continue
+		}
+		name := normalizedRoot(real)
+		if !underRoot(name, normalizedRoot(root)) || overlapsRoot(name, blocks) {
+			skipped = append(skipped, path)
+			continue
+		}
+		if !overlapsRoot(name, writable) && !slices.Contains(p.ReadOnly, real) {
+			p.ReadOnly = append(p.ReadOnly, real)
+		}
+	}
+	if len(skipped) > 0 {
+		return fmt.Sprintf("샌드박스 읽기 허락에서 제외한 프로필 폴더: %s", strings.Join(skipped, ", ")), nil
+	}
+	return "", nil
+}
+func programPaths(profile string) []string {
+	paths := filepath.SplitList(os.Getenv("PATH"))
+	uv := filepath.Join(profile, ".local", "share", "uv", "python")
+	if runtime.GOOS == "windows" {
+		uv = filepath.Join(profile, "AppData", "Roaming", "uv", "python")
+	}
+	paths = append(paths, uv, os.Getenv("UV_PYTHON_INSTALL_DIR"))
+	return slices.DeleteFunc(paths, func(path string) bool {
+		return !filepath.IsAbs(path) || !underRoot(normalizedRoot(path), normalizedRoot(profile))
+	})
+}

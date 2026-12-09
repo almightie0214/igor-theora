@@ -1,0 +1,142 @@
+package sandbox
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"maps"
+	"net"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// NetworkMemory shares a host and port decision across concurrent workers of a session.
+type NetworkMemory struct {
+	mu      sync.Mutex
+	entries map[string]*networkEntry
+}
+
+type networkEntry struct {
+	ready  chan struct{}
+	allow  bool
+	reason string
+}
+
+func (m *NetworkMemory) Decide(ctx context.Context, host string, port int, decide func() (bool, string)) (bool, string) {
+	key := net.JoinHostPort(host, strconv.Itoa(port))
+	m.mu.Lock()
+	if entry := m.entries[key]; entry != nil {
+		m.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err().Error()
+		case <-entry.ready:
+			return entry.allow, entry.reason
+		}
+	}
+	if m.entries == nil {
+		m.entries = make(map[string]*networkEntry)
+	}
+	entry := &networkEntry{ready: make(chan struct{})}
+	m.entries[key] = entry
+	m.mu.Unlock()
+	entry.allow, entry.reason = decide()
+	m.mu.Lock()
+	if ctx.Err() != nil {
+		delete(m.entries, key)
+	}
+	close(entry.ready)
+	m.mu.Unlock()
+	return entry.allow, entry.reason
+}
+
+type runningCommand struct {
+	line   string
+	active bool
+	denied []string
+}
+
+func (w *Worker) commandResult(id uint64, result *Result, done bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if c := w.commands[id]; c != nil {
+		result.Note = strings.Join(c.denied, "\n")
+		c.denied = nil
+		if done {
+			delete(w.commands, id)
+		}
+	}
+}
+
+type networkQuery struct {
+	ID   uint64 `json:"id"`
+	Host string `json:"host"`
+	Port int    `json:"port"`
+}
+
+// The launcher prefixes its own questions with a random value from the settings pipe.
+type launcherMessages struct {
+	diagnostic bytes.Buffer
+	prefix     string
+	partial    []byte
+	answer     func(networkQuery)
+}
+
+func (s *launcherMessages) Write(p []byte) (int, error) {
+	s.partial = append(s.partial, p...)
+	for {
+		line, rest, ok := bytes.Cut(s.partial, []byte{'\n'})
+		if !ok {
+			break
+		}
+		if raw, ok := bytes.CutPrefix(line, []byte(s.prefix)); ok {
+			var q networkQuery
+			if json.Unmarshal(raw, &q) == nil && q.ID != 0 {
+				s.answer(q)
+			}
+		} else {
+			s.diagnostic.Write(line)
+			s.diagnostic.WriteByte('\n')
+		}
+		s.partial = rest
+	}
+	return len(p), nil
+}
+
+type networkPolicy func(context.Context, string, int, []string) (bool, string)
+
+func (w *Worker) answerNetwork(ctx context.Context, q networkQuery, policy networkPolicy, out io.Writer) {
+	w.mu.Lock()
+	var active []*runningCommand
+	var lines []string
+	for _, id := range slices.Sorted(maps.Keys(w.commands)) {
+		c := w.commands[id]
+		if c.active {
+			active = append(active, c)
+			lines = append(lines, c.line)
+		}
+	}
+	w.mu.Unlock()
+	allow, reason := false, "접속 판정 없음"
+	if policy != nil {
+		allow, reason = policy(ctx, q.Host, q.Port, lines)
+	}
+	w.mu.Lock()
+	if !allow {
+		line := fmt.Sprintf("네트워크 막힘: %s — %s", q.Host, strings.Join(strings.Fields(reason), " "))
+		for _, c := range active {
+			if !slices.Contains(c.denied, line) {
+				c.denied = append(c.denied, line)
+			}
+		}
+	}
+	w.mu.Unlock()
+	err := json.NewEncoder(out).Encode(map[string]any{"id": q.ID, "allow": allow, "reason": reason})
+	if err != nil {
+		w.cancel()
+	}
+}

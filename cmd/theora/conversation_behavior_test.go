@@ -10,8 +10,9 @@ import (
 )
 
 // Behavior 2: a message receives a reply in the same conversation.
-func TestConversationReply(t *testing.T) {
+func TestSRTConversationReply(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	const question = "What color is the cover?"
 	const answer = "The cover is blue."
 	model := testdir.ModelServer(t, func(_ *http.Request, req codex.Request) (codex.Response, error) {

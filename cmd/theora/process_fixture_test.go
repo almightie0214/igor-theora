@@ -28,6 +28,14 @@ var fixtureDir string
 func TestMain(m *testing.M) {
 	if strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "model-theora" {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		if os.Getenv("THEORA_TEST_CONSOLE_STDIN") == "1" {
+			go func() {
+				var b [1]byte
+				if _, err := os.Stdin.Read(b[:]); err == nil {
+					stop()
+				}
+			}()
+		}
 		args := os.Args[1:]
 		home, profile, err := cli.Locate(args)
 		if err == nil {
@@ -136,6 +144,15 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	t.Helper()
 	cmd := childCLI(t, home, profile, model, "console", "--addr", "127.0.0.1:0")
 	cmd.Cancel = nil
+	var shutdown io.WriteCloser
+	if model != "" {
+		cmd.Env = append(cmd.Env, "THEORA_TEST_CONSOLE_STDIN=1")
+		var err error
+		shutdown, err = cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	pipe, err := cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -147,10 +164,13 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	stopping := make(chan struct{})
 	drained := make(chan struct{})
 	go scanConsole(pipe, first, diagnostics, stopping, drained)
+	graceful := false
 	kill := sync.OnceFunc(func() {
 		close(stopping)
-		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			t.Error(err)
+		if !graceful {
+			if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				t.Error(err)
+			}
 		}
 		<-drained
 		if err := cmd.Wait(); err != nil {
@@ -169,7 +189,16 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 	// No conversation or Task can start before the fixture sends its first request.
 	waitChildren := trackConsole(t, cmd.Process)
 	stop := sync.OnceFunc(func() { kill(); waitChildren() })
-	t.Cleanup(stop)
+	t.Cleanup(func() {
+		if shutdown != nil {
+			if _, err := shutdown.Write([]byte{1}); err == nil {
+				<-drained
+				graceful = true
+			}
+			shutdown.Close()
+		}
+		stop()
+	})
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
