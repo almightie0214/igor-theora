@@ -15,6 +15,7 @@ import (
 )
 
 type Item struct {
+	Restorable bool              `json:"restorable,omitzero"`
 	ID         int64             `json:"id"`
 	Kind       string            `json:"kind"`
 	Text       string            `json:"text,omitempty"`
@@ -207,7 +208,8 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		if err != nil {
 			return it, err
 		}
-		return humanItem(c.ID, w, it), nil
+		it.Restorable, err = hasTurn(c.Dir, w.Seq)
+		return humanItem(c.ID, w, it), err
 	case "assistant":
 		msg, err := session.ReadItemAt(ctx, filepath.Join(c.Dir, "transcript.jsonl"), data.Offset)
 		if err != nil {

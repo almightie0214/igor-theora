@@ -55,7 +55,7 @@ func (l *live) reviewDesign(ctx context.Context, a *taskArgs, p *Pending) error 
 	}
 	var missing []string
 	s := session.Session{Provider: judge, Contract: designContract, Brief: string(brief), Tools: session.Tools{Harness: []session.HarnessTool{verdictTool(&missing)}}}
-	if err := l.runIsolated(ctx, "judge", filepath.Join(l.c.Dir, "readers", "judges"), s); err != nil {
+	if err := l.runIsolated(ctx, "design-review", filepath.Join(l.c.Dir, "readers", "judges"), s); err != nil {
 		return fmt.Errorf("설계 판정 실패: %w", err)
 	}
 	if len(missing) > 0 {

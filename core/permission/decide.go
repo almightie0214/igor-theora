@@ -21,18 +21,12 @@ func priority(effect string) int {
 
 type request struct {
 	project, action, target, actual string
-	command, switchPrefix           shellCommand
 	reason                          string
 }
 
 func (r *Rules) request(project, action, target string) (request, bool) {
 	q := request{project: project, action: action, target: target}
 	switch action {
-	case "shell":
-		q.command, q.switchPrefix = commandForms(target)
-		if q.command.runner() || q.switchPrefix.word != "" && q.switchPrefix.runner() {
-			q.reason = "셸 실행기 안의 명령은 판정할 수 없음"
-		}
 	case "read", "write":
 		return r.fileRequest(q)
 	case "web":
@@ -52,13 +46,12 @@ func (r *Rules) matches(rule Rule, q request) bool {
 	switch q.action {
 	case "read", "write":
 		return r.fileMatches(rule, q)
-	case "shell":
-		pattern := commandPrefix(rule.Target)
-		restrict := rule.Effect != "allow"
-		return q.command.matches(pattern, restrict) || restrict && q.switchPrefix.matches(pattern, true)
 	case "mcp":
 		return rule.Target == "*" || q.target == rule.Target || strings.HasPrefix(q.target, rule.Target+"/")
 	case "web":
+		if rule.Default && rule.Effect == "allow" {
+			return rule.Target == q.target
+		}
 		return webMatches(rule.Target, q.target)
 	default:
 		return rule.Target == "*" || rule.Target == q.target
@@ -69,79 +62,29 @@ func (r *Rules) Matches(rule Rule, project, action, target string) bool {
 	if rule.Action != action || rule.normalizeHost() != nil {
 		return false
 	}
-	parts := []shellPart{{action, target}}
-	if action == "shell" {
-		var reason string
-		parts, reason = shellParts(target)
-		if reason != "" {
-			return false
-		}
-	}
-	for _, part := range parts {
-		q, ok := r.request(project, part.action, part.target)
-		if ok && q.reason == "" && r.matches(rule, q) {
-			return true
-		}
-	}
-	return false
+	q, ok := r.request(project, action, target)
+	return ok && q.reason == "" && r.matches(rule, q)
 }
 
 func (r *Rules) Decide(project, mode, action, target string) Decision {
-	if action == "shell" {
-		return r.DecideShell(project, mode, target, "")
-	}
 	q, ok := r.request(project, action, target)
 	if !ok {
 		return Decision{Effect: "deny"}
 	}
-	return r.decide(mode, q)
+	d := r.decide(mode, q)
+	if action == "write" && d.Effect != "deny" && r.outsideProject(q) {
+		d.Effect, d.Outside = "ask", true
+		if d.Reason == "" {
+			d.Reason = "저장소 밖 쓰기"
+		}
+	}
+	return d
 }
 
-func (r *Rules) DecideShell(project, mode, line, dir string) Decision {
-	parts, reason := shellParts(line)
-	if reason != "" {
-		return Decision{Effect: "ask", Reason: reason, Unjudged: true}
-	}
-	result := Decision{Effect: "allow"}
-	for _, part := range parts {
-		target := part.target
-		if part.action != "shell" && dir != "" && !filepath.IsAbs(target) {
-			var ok bool
-			target, ok = redirectPath(project, dir, target)
-			if !ok {
-				return Decision{Effect: "deny"}
-			}
-		}
-		q, ok := r.request(project, part.action, target)
-		if !ok {
-			return Decision{Effect: "deny"}
-		}
-		result = stronger(result, r.decide(mode, q))
-		if result.Effect == "deny" {
-			break
-		}
-	}
-	return result
-}
-
-func stronger(a, b Decision) Decision {
-	if a.Effect == b.Effect {
-		// Another part's rule still asks when one part is unjudged.
-		a.Unjudged, b.Unjudged = a.Unjudged && b.Unjudged, a.Unjudged && b.Unjudged
-	}
-	if a.Effect != b.Effect {
-		if priority(a.Effect) > priority(b.Effect) {
-			return a
-		}
-		return b
-	}
-	if a.Reason != "" || b.Reason == "" && a.Rule != nil && a.Rule.Locked {
-		return a
-	}
-	if b.Reason != "" || b.Rule != nil {
-		return b
-	}
-	return a
+func (r *Rules) outsideProject(q request) bool {
+	// Harness files, including memories, live outside the writable worktree even
+	// when the installation sits directly under the checkout.
+	return q.reason != "" || !within(q.project, q.actual) || !within(q.project, q.target) || within(q.project, r.home) && within(r.home, q.actual)
 }
 
 func (r *Rules) decide(mode string, q request) Decision {
@@ -162,7 +105,7 @@ func (r *Rules) decide(mode string, q request) Decision {
 		}
 	}
 	if q.reason != "" {
-		return Decision{Effect: "ask", Reason: q.reason, Unjudged: found == nil || found.Effect == "allow"}
+		return Decision{Effect: "ask", Reason: q.reason}
 	}
 	if found == nil {
 		found = fallback

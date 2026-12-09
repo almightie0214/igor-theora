@@ -127,10 +127,12 @@ it('이번만 허용한 명령은 실행 중에 권한 답이 보이고 결과�
 
 it('behavior 84: the shell permission card shows the working directory and supplied environment', async () => {
   await open(conversation({status: 'asking', pending: {id: 'ask', kind: 'permission', tool: 'shell', action: 'shell', target: 'go test',
-    dir: '/orchard/src', env: {LANG: 'ko_KR'}, summary: '', rule: null}}))
+    reason: '샌드박스 밖: 네트워크·쓰기 제한 없음', dir: '/orchard/src', env: {LANG: 'ko_KR'}, summary: '', rule: null}}))
   const card = await element('section[aria-labelledby]', 'go test')
   expect(card.textContent).toContain('/orchard/src')
   expect(card.textContent).toContain('LANG=ko_KR')
+  expect(card.textContent).toContain('샌드박스 밖')
+  expect(card.textContent).not.toContain('규칙으로 허용')
   expect(card.textContent).toContain('이번만 허용')
 })
 
@@ -492,4 +494,23 @@ it('Behavior D2: choosing options and writing an answer posts the card, then its
   summary.click()
   await element('.question-line[open]', '어떤 표지? — 파랑')
   expect(summary.parentElement?.textContent).not.toContain('초록')
+})
+
+it('Behavior F9: the MCP card allows one call and permission settings explain rejected file entries', async () => {
+  await open(conversation({status:'asking', pending:{id:'lookup',kind:'permission',action:'mcp',tool:'mcp__desk__lookup',target:'desk/lookup',rule:null,summary:'{}'}}))
+  const card = await element('section[aria-labelledby]', 'desk/lookup')
+  expect(card.textContent).toContain('이번만 허용')
+  expect(card.textContent).not.toContain('규칙으로 허용')
+  reply('/api/permissions', {mode:'default', rules:[], invalid:[
+    {entry:1,raw:{action:'mcp',target:'desk',effect:'allow'},reason:'MCP는 거부 규칙만 저장할 수 있습니다'},
+    {entry:2,raw:{action:'write',target:'**',effect:'allow'},reason:'쓰기 허용은 저장할 수 없습니다'},
+  ]})
+  ;(await button('설정')).click()
+  ;(await button('권한')).click()
+  await element('li','MCP는 거부 규칙만')
+  await element('li','쓰기 허용은')
+  const action = document.querySelector<HTMLSelectElement>('select[aria-label="동작"]')!
+  expect(Array.from(action.options, row => row.value)).not.toContain('shell')
+  action.value='mcp'; action.dispatchEvent(new Event('change',{bubbles:true}))
+  await vi.waitFor(() => expect(Array.from(document.querySelectorAll<HTMLOptionElement>('select[aria-label="결과"] option'), row => row.value)).toEqual(['deny']))
 })

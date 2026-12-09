@@ -57,6 +57,9 @@ func consoleAccounts(home, profile string, db *store.Store) ([]consoleAccount, e
 	}
 	for _, targets := range roles.All() {
 		for _, t := range targets {
+			if t.Provider == "typesafe" {
+				continue
+			}
 			if !seen[t.Provider] {
 				rows = append(rows, consoleAccount{AccountSnapshot: store.AccountSnapshot{Provider: t.Provider, Windows: []store.AccountWindow{}}})
 				seen[t.Provider] = true

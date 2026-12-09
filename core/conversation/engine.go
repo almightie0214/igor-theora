@@ -15,6 +15,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
@@ -40,6 +41,7 @@ type Engine struct {
 	// Set only by SetProviders, under mu.
 	chatModels              func(config.Target) session.Provider // binds a conversation's chosen model
 	readerModel, judgeModel session.Provider
+	checker                 judge.Checker
 	providerErr             error
 	ctx                     context.Context
 	cancel                  context.CancelFunc
@@ -54,11 +56,16 @@ type Engine struct {
 	boxes                   map[string]int // open conversation sandboxes per repository
 }
 type live struct {
+	turnSeq   int
+	turnTexts []string
+	backedUp  int
+	done      chan struct{}
 	*Engine
 	reader          session.Provider
 	c               store.Conversation
 	wake, interrupt chan struct{}
 	mu              sync.Mutex
+	askSlot         chan struct{}
 	pending         *Pending
 	answer          chan askResult
 	stream          strings.Builder
@@ -77,10 +84,11 @@ type live struct {
 	exec *executor // set before the session starts
 }
 
-func (e *Engine) SetProviders(chat func(config.Target) session.Provider, reader, judge session.Provider, err error) {
+func (e *Engine) SetProviders(chat func(config.Target) session.Provider, reader, design session.Provider, checker judge.Checker, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.chatModels, e.readerModel, e.judgeModel, e.providerErr = chat, reader, judge, err
+	e.chatModels, e.readerModel, e.judgeModel, e.providerErr = chat, reader, design, err
+	e.checker = checker
 }
 
 // The design judge is read per check, so a saved setting applies to the next one.
@@ -236,20 +244,21 @@ func (e *Engine) wakeLocked(c store.Conversation) {
 
 func (e *Engine) startLocked(c store.Conversation, branch string) {
 	ctx, cancel := context.WithCancelCause(e.ctx)
-	l := &live{Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
+	l := &live{askSlot: make(chan struct{}, 1), done: make(chan struct{}), Engine: e, c: c, mode: c.Mode, model: c.Model, cancel: cancel, wake: make(chan struct{}, 1), interrupt: make(chan struct{}, 1)}
 	e.active[c.ID] = l
 	e.wg.Go(func() {
+		defer close(l.done)
 		err := l.run(ctx, branch)
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		if e.ctx.Err() != nil {
+		if e.ctx.Err() != nil || errors.Is(err, errRestoreTurn) {
 			l.status("idle", "기다림")
 		} else if err != nil {
 			l.status("error", err.Error())
 		}
 		delete(e.active, c.ID)
 		cancel(nil)
-		if e.ctx.Err() != nil || !l.posted {
+		if e.ctx.Err() != nil || !l.posted || errors.Is(err, errRestoreTurn) {
 			return
 		}
 		// A word sent to a session that then ended is answered by a new one.
@@ -267,7 +276,7 @@ func (l *live) status(state, summary string) {
 
 func (l *live) run(ctx context.Context, branch string) error {
 	l.status("preparing", "준비 중")
-	spec := session.Session{Contract: contract + "\n" + permission.ShellAdvice, Role: "assistant", Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
+	spec := session.Session{Contract: contract + "\n" + sandbox.ShellAdvice, Role: "assistant", Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
 		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn}
 	if err := l.beginTurn(&spec); err != nil {
 		return err
@@ -292,7 +301,8 @@ func (l *live) run(ctx context.Context, branch string) error {
 	defer func() {
 		l.leftover(errors.Join(worker.Close(), fileio.RemoveAll(workers)))
 	}()
-	l.exec = &executor{Worker: worker, l: l, life: ctx, notes: map[uint64]string{}}
+	l.exec = &executor{Worker: worker, l: l, life: ctx, ready: make(chan struct{})}
+	go func() { defer close(l.exec.ready); l.exec.startErr = l.exec.openBox() }()
 	defer l.exec.closeBox()
 	if err := l.configure(ctx, branch, l.exec, &spec); err != nil {
 		return err

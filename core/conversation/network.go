@@ -1,0 +1,97 @@
+package conversation
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/judge"
+	"github.com/almightie0214/igor-theora/core/permission"
+)
+
+func (l *live) actionJudge() judge.Checker {
+	l.Engine.mu.Lock()
+	checker := l.checker
+	l.Engine.mu.Unlock()
+	checker.Usage = func(response codex.Response) error { return l.Store.ConversationUsage(l.c.ID, "judge", response) }
+	return checker
+}
+
+func (x *executor) networkRule(host string) (bool, string, bool) {
+	l := x.l
+	l.settings.Lock()
+	defer l.settings.Unlock()
+	rules, err := l.loadRules()
+	if err != nil {
+		return false, err.Error(), true
+	}
+	return rules.Network(l.c.Repo, host)
+}
+
+func (x *executor) decideNetwork(ctx context.Context, host string, port int, commands []string) (bool, string) {
+	host, err := permission.NormalizeHost(host)
+	if err != nil {
+		return false, err.Error()
+	}
+	if allow, reason, ok := x.networkRule(host); ok {
+		return allow, reason
+	}
+	l := x.l
+	allow, reason := x.network.Decide(ctx, host, port, func() (bool, string) {
+		l.mu.Lock()
+		mode := l.mode
+		l.mu.Unlock()
+		if mode == "auto" {
+			checker := l.actionJudge()
+			return checker.Network(ctx, l.turnWork(), commands, host, port)
+		}
+		p := Pending{Kind: "permission", ID: rand.Text(), Action: "web", Tool: "network", Target: host, Summary: fmt.Sprintf("%s:%d\n%s", host, port, strings.Join(commands, "\n"))}
+		out, err := l.ask(ctx, &p)
+		if err != nil {
+			return false, err.Error()
+		}
+		if out != "" {
+			return false, "사람이 거부함"
+		}
+		return true, "사람이 허용함"
+	})
+	if override, rule, ok := x.networkRule(host); ok {
+		return override, rule
+	}
+	return allow, reason
+}
+
+func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (string, error) {
+	d, mode, err := l.decision(p)
+	if err != nil {
+		return "", err
+	}
+	blocked := "MCP 호출 막힘: " + p.Target + " — "
+	if d.Effect == "deny" {
+		return blocked + "거부 규칙 mcp " + d.Rule.Target, nil
+	}
+	if mode != "auto" {
+		p.Kind = "permission"
+		out, err := l.ask(ctx, &p)
+		if errors.Is(err, errWords) {
+			return "error: " + err.Error(), nil
+		}
+		if err != nil || out != "" {
+			return out, err
+		}
+	} else {
+		checker := l.actionJudge()
+		if ok, reason := checker.MCP(ctx, l.turnWork(), p.Target, args); !ok {
+			return blocked + reason, nil
+		}
+	}
+	d, _, err = l.decision(p)
+	if err == nil && d.Effect == "deny" {
+		return blocked + "거부 규칙 mcp " + d.Rule.Target, nil
+	}
+	return "", err
+}

@@ -92,7 +92,7 @@ func initialize(req request) (map[string]string, error) {
 	if err := os.Chdir(req.Dir); err != nil {
 		return nil, err
 	}
-	return req.Folders.prepare(req.Dir)
+	return req.Folders.prepare()
 }
 
 func (s *server) dispatch(ctx context.Context, req request) error {
@@ -118,6 +118,8 @@ func (s *server) dispatch(ctx context.Context, req request) error {
 				res, err := p.output()
 				res.ID = req.ID
 				s.respond(res, err)
+			} else {
+				s.respond(response{Finished: req.ID}, nil)
 			}
 		})
 		if req.Op == "run" {

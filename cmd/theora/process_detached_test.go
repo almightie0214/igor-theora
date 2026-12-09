@@ -45,6 +45,8 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 	c.kill() // This Task must finish after its console dies.
 	close(release)
 	waitEvent(t, exited, progress, "detached Task to exit")
+	// A killed console leaves its conversation sandbox for the next startup.
+	startConsole(t, home, profile, "")
 	data, err := os.ReadFile(filepath.Join(repo, "note.txt"))
 	if err != nil || string(data) != "Finished after closing the console." {
 		t.Fatalf("detached result: %q: %v", data, err)

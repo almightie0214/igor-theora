@@ -33,7 +33,7 @@ func sandboxBackground(t *testing.T, question, tool string) (*sandboxChat, int) 
 		command = "exec " + command
 	}
 	actions := map[string]func(codex.Request) codex.Item{
-		start: sandboxCall("shell", "command", command, "background", true),
+		start: sandboxCall("shell", "command", command, "background", true, "host", true),
 	}
 	actions[question] = func(q codex.Request) codex.Item {
 		for _, item := range slices.Backward(q.Items) {
@@ -65,8 +65,9 @@ func sandboxBackground(t *testing.T, question, tool string) (*sandboxChat, int) 
 }
 
 // Behavior 54: asking for a running background job's progress returns its output.
-func TestSandboxBackgroundOutput(t *testing.T) {
+func TestSRTSandboxBackgroundOutput(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	const question = "Show preview progress"
 	c, _ := sandboxBackground(t, question, "shell_output")
 	c.sendMessage(c.path, question)
@@ -76,8 +77,9 @@ func TestSandboxBackgroundOutput(t *testing.T) {
 }
 
 // Behavior 55: asking to stop a background job terminates the requested OS process.
-func TestSandboxStopBackground(t *testing.T) {
+func TestSRTSandboxStopBackground(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	const question = "Stop the preview"
 	c, pid := sandboxBackground(t, question, "shell_stop")
 	c.sendMessage(c.path, question)

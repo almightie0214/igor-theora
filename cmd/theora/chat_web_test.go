@@ -44,8 +44,9 @@ func chatCite(output string) codex.Response {
 }
 
 // Behavior 10: web search answers cite the source and explain when the reader does not support search.
-func TestChatWebSearch(t *testing.T) {
+func TestSRTChatWebSearch(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	const source = "https://press.example/editions"
 	const fact = "The print run was 240."
 	const q = "Search for the edition size."
@@ -77,8 +78,9 @@ func TestChatWebSearch(t *testing.T) {
 }
 
 // Behavior 11: reading a URL answers with facts and their source, while a cross-site redirect leaves the material unavailable.
-func TestChatReadWebPage(t *testing.T) {
+func TestSRTChatReadWebPage(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	const fact = "Doors open at noon."
 	mux := http.NewServeMux()
 	page := testdir.Server(t, mux.ServeHTTP)

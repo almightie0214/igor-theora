@@ -4,14 +4,14 @@ import { IconButton } from './icons'
 import { useRead } from './useRead'
 import './settings.css'
 
-const configurableRoles = ['orchestrator', 'implementer', 'reviewer', 'assistant', 'reader'] as const
+const configurableRoles = ['orchestrator', 'implementer', 'reviewer', 'assistant', 'reader', 'judge'] as const
 type Role = typeof configurableRoles[number]
 type Target = {provider: string; model: string; effort: string; service_tier?: string; context_window?: number}
 type Targets = Record<Role, Target[]>
 // null: the provider did not say; []: the model supports none.
 // configured: context_window comes from the target's setting, not the provider's list.
 type Model = {provider: string; model: string; context_window: number; configured: boolean; efforts: string[] | null; service_tiers: string[] | null}
-type Settings = {roles: Targets; providers: string[]}
+type Settings = {roles: Targets; providers: string[]; judge_problems?: Record<string,string>}
 type Info = (provider: string, model: string) => Model | undefined
 const endpoint = '/api/settings/roles'
 const unique = (values: string[]) => [...new Set(values.filter(Boolean))].sort()
@@ -67,10 +67,11 @@ function TargetGroup({role, targets, settings, info, error, save}: {
     save(sorted)
   }
   const known = info(draft.provider,draft.model.trim())
-  const providerOptions = settings.providers.map(p => <option key={p} value={p}>{p}</option>)
+  const providers = role === 'judge' ? ['typesafe', ...settings.providers] : settings.providers
+  const providerOptions = providers.map(p => <option key={p} value={p}>{p === 'typesafe' ? 'TypeSafe (Jev)' : p}</option>)
   return <section className="role-group" aria-labelledby={'role-'+role}>
     <div className="settings-heading"><h2 id={'role-'+role}>{label}</h2><span>
-      {role === 'assistant' ? '비면 대화를 쓸 수 없음' : role === 'reader' ? '비면 웹 읽기 없음' : ''}
+      {role === 'assistant' ? '비면 대화를 쓸 수 없음' : role === 'reader' ? '비면 웹 읽기 없음' : role === 'judge' ? "비면 목록 밖 접속과 '모두 자동'의 MCP 호출은 거부" : ''}
     </span></div>
     {error && <div className="banner err" role="alert"><span>{error}</span>
       <IconButton name="refresh" label={label+' 설정 다시 저장'} onClick={() => save(targets)}/></div>}
@@ -78,19 +79,21 @@ function TargetGroup({role, targets, settings, info, error, save}: {
       <tbody>{targets.map((t,i) => {
         const model = info(t.provider,t.model)
         const context = model?.context_window
+        const problem = role === 'judge' && settings.judge_problems?.[t.provider+'/'+t.model]
         return <tr key={i}>
           <td className="target-order">{i+1}</td>
           <td><select aria-label={title(i)+'provider'} value={t.provider}
             onChange={e => update(i,{provider:e.target.value,service_tier:undefined,context_window:undefined})}>{providerOptions}</select></td>
-          <td><Field value={t.model} label={title(i)+'모델'} list={'models-'+t.provider} save={model => update(i,{model,context_window:undefined})}/></td>
-          <td><Choice value={t.effort} label={title(i)+'effort'} known={model?.efforts} what="effort" list="target-efforts" save={effort => update(i,{effort})}/></td>
+          <td><Field value={t.model} label={title(i)+'모델'} list={'models-'+t.provider} save={model => update(i,{model,context_window:undefined})}/>
+            {problem && <small className="choice-note">{problem}</small>}</td>
+          <td>{t.provider !== 'typesafe' && <Choice value={t.effort} label={title(i)+'effort'} known={model?.efforts} what="effort" list="target-efforts" save={effort => update(i,{effort})}/>}</td>
           <td className={t.provider === 'codex' ? '' : 'no-tier'}>{t.provider === 'codex' &&
             <Choice value={t.service_tier || ''} label={title(i)+'서비스 등급'} known={model?.service_tiers} what="서비스 등급" tier list="target-tiers"
               save={service_tier => update(i,{service_tier: service_tier || undefined})}/>}</td>
           <td className="target-window" title="맥락 크기">
-            <Field value={t.context_window ? String(t.context_window) : ''} label={title(i)+'맥락 크기'}
+            {t.provider !== 'typesafe' && <Field value={t.context_window ? String(t.context_window) : ''} label={title(i)+'맥락 크기'}
               hint={context && !model.configured ? context.toLocaleString() : '맥락 크기'}
-              save={v => update(i,{context_window: Number(v.replace(/[,_\s]/g,'')) || undefined})}/></td>
+              save={v => update(i,{context_window: Number(v.replace(/[,_\s]/g,'')) || undefined})}/>}</td>
           <td><div className="target-actions">
             <IconButton name="up" label={title(i)+'위로'} disabled={!i} onClick={() => move(i,-1)}/>
             <IconButton name="down" label={title(i)+'아래로'} disabled={i === targets.length-1} onClick={() => move(i,1)}/>
@@ -102,11 +105,11 @@ function TargetGroup({role, targets, settings, info, error, save}: {
     {(role !== 'assistant' || !targets.length) && <form className="target-add" aria-label={label+' 대상 추가'} onSubmit={e => e.preventDefault()}>
       <label><select aria-label={label+' 추가 provider'} value={draft.provider} onChange={e => setDraft({...draft,provider:e.target.value,service_tier:undefined})}>{providerOptions}</select></label>
       <label><input aria-label={label+' 추가 모델'} placeholder="모델" list={'models-'+draft.provider} required value={draft.model} onChange={e => setDraft({...draft,model:e.target.value})}/></label>
-      <label><Choice live value={draft.effort} label={label+' 추가 effort'} known={known?.efforts} what="effort" list="target-efforts"
-        save={effort => setDraft({...draft,effort})}/></label>
+      {draft.provider !== 'typesafe' && <label><Choice live value={draft.effort} label={label+' 추가 effort'} known={known?.efforts} what="effort" list="target-efforts"
+        save={effort => setDraft({...draft,effort})}/></label>}
       {draft.provider === 'codex' && <label><Choice live tier value={draft.service_tier || ''} label={label+' 추가 서비스 등급'}
         known={known?.service_tiers} what="서비스 등급" list="target-tiers" save={service_tier => setDraft({...draft,service_tier: service_tier || undefined})}/></label>}
-      <button className="btn" type="button" disabled={!draft.provider || !draft.model.trim() || !draft.effort.trim() ||
+      <button className="btn" type="button" disabled={!draft.provider || !draft.model.trim() || (draft.provider !== 'typesafe' && !draft.effort.trim()) ||
         !supported(known?.efforts,draft.effort) || !supported(known?.service_tiers,draft.service_tier || '',true)} onClick={() => {
         save([...targets,draft])
         setDraft({...empty(),provider:draft.provider})
@@ -163,10 +166,11 @@ export function ModelSettings({version, refresh}: {version: number; refresh: () 
         ...all.filter(t => t.provider === provider).map(t => t.model),
       ]).map(m => <option key={m} value={m}/>)}</datalist>)}
       <datalist id="target-efforts">{unique(all.map(t => t.effort)).map(v => <option key={v} value={v}/>)}</datalist>
+      <datalist id="models-typesafe"><option value="jev-preview"/><option value="jev-latest"/></datalist>
       <datalist id="target-tiers">{unique(all.map(t => t.service_tier || '')).map(v => <option key={v} value={v}/>)}</datalist>
       {configurableRoles.map(role => <TargetGroup key={role} role={role} targets={displayed[role] || []}
         settings={data} info={info} error={errors[role]} save={targets => save(role,targets)}/>)}
-      <p className="settings-note settings-foot">다음 Task부터 적용 · 대화는 다음 턴부터</p>
+      <p className="settings-note settings-foot">다음 Task부터 적용 · 대화는 다음 턴부터 · 판정은 다음 호출부터</p>
     </>}
   </div>
 }

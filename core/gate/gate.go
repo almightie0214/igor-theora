@@ -4,6 +4,7 @@ package gate
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -55,6 +56,7 @@ type Decision struct {
 }
 
 type Deps struct {
+	Network           func() json.RawMessage
 	Repo              *snapshot.Repo
 	Workspace, RunDir string
 	Stall             time.Duration

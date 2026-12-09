@@ -18,7 +18,7 @@ import (
 func (r *run) gateDeps(checkLabel string) gate.Deps {
 	return gate.Deps{
 		Repo: r.store, Workspace: filepath.Dir(r.work), RunDir: r.dir, Stall: r.opts.stall,
-		Start: r.startWorker, Session: r.gateSession,
+		Start: r.startWorker, Session: r.gateSession, Network: r.networkFacts,
 		RecordCheck: func(c gate.CheckResult) error {
 			stage := checkLabel + " · " + c.Stage
 			r.mu.Lock()

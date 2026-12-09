@@ -13,8 +13,9 @@ import (
 )
 
 // Behavior 8: asking for a phrase in the project gets an answer naming the file that contains it.
-func TestChatFindPhrase(t *testing.T) {
+func TestSRTChatFindPhrase(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	repo := projectRepo(t)
 	testdir.Write(t, filepath.Join(repo, "notes", "release.txt"), "The proof uses spruce ink.")
 	const q = "Where is spruce ink mentioned?"
@@ -38,8 +39,9 @@ func TestChatFindPhrase(t *testing.T) {
 }
 
 // Behavior 9: requested edits change the project file and stale edits report failure while preserving the user's change.
-func TestChatEditFile(t *testing.T) {
+func TestSRTChatEditFile(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	repo := projectRepo(t)
 	const name = "cover.txt"
 	path := filepath.Join(repo, name)
@@ -79,8 +81,9 @@ func TestChatEditFile(t *testing.T) {
 }
 
 // Behavior 13: after a long conversation is compacted, an answer still follows the earlier instruction.
-func TestChatRecallAfterCompaction(t *testing.T) {
+func TestSRTChatRecallAfterCompaction(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	const rule = "Always sign proofs in violet."
 	const question = "What ink should I sign with?"
 	const remembered = "Proof signatures use violet ink."
@@ -126,8 +129,9 @@ func TestChatRecallAfterCompaction(t *testing.T) {
 }
 
 // Behavior 17: a new conversation answers using the preference remembered for that project.
-func TestChatRememberPreference(t *testing.T) {
+func TestSRTChatRememberPreference(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	repo := projectRepo(t)
 	other := projectRepo(t)
 	const linen = "Use linen covers."
@@ -157,9 +161,24 @@ func TestChatRememberPreference(t *testing.T) {
 		}
 		return testdir.Text("Ready."), nil
 	})
+	approve := func() {
+		waitConsole(t, s.events, "permission to update memory", func() bool {
+			p := s.view(s.path).Pending
+			if p == nil {
+				return false
+			}
+			if p.Action != "write" {
+				t.Fatal(p)
+			}
+			s.call("POST", s.path+"/asks/"+p.ID, map[string]string{"decision": "allow_once"}, 200)
+			return true
+		})
+	}
 	s.sendMessage(s.path, remember+linen)
+	approve()
 	s.chatFinish(remember + linen)
 	s.path = s.createConversation(other, remember+paper)
+	approve()
 	s.chatFinish(remember + paper)
 	s.path = s.createConversation(repo, question)
 	s.chatAnswer(question, "Linen")

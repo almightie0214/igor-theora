@@ -19,6 +19,8 @@ func short(s string) string {
 }
 func (l *live) record(ev session.Event) {
 	switch {
+	case ev.Human != nil:
+		l.recordHuman(*ev.Human, ev.NewTurn)
 	case ev.Delta != nil:
 		l.mu.Lock()
 		if ev.Delta.Restart {
@@ -37,8 +39,10 @@ func (l *live) record(ev session.Event) {
 		l.mu.Lock()
 		l.stream.Reset()
 		l.idle, l.stopped = true, ev.Interrupted
+		if l.pending == nil {
+			l.status("idle", "기다림")
+		}
 		l.mu.Unlock()
-		l.status("idle", "기다림")
 		select {
 		case l.wake <- struct{}{}:
 		default:
@@ -46,14 +50,26 @@ func (l *live) record(ev session.Event) {
 	case ev.Request != nil && !ev.Memo:
 		l.mu.Lock()
 		l.stream.Reset()
+		if l.pending == nil {
+			l.status("working", "일하는 중")
+		}
 		l.mu.Unlock()
-		l.status("working", "일하는 중")
 	case ev.Item != nil:
 		if err := l.recordItem(ev); err != nil {
 			l.cancel(err)
 		}
 	}
 }
+func (l *live) recordHuman(word session.Message, newTurn bool) {
+	l.mu.Lock()
+	if newTurn || l.turnSeq == 0 {
+		l.turnSeq = word.Seq
+		l.turnTexts = nil
+	}
+	l.turnTexts = append(l.turnTexts, word.Text)
+	l.mu.Unlock()
+}
+
 func (l *live) recordItem(ev session.Event) error {
 	item := ev.Item
 	switch item.Kind {
@@ -95,6 +111,10 @@ func (l *live) recordTool(ev session.Event) error {
 		}
 	} else if strings.HasPrefix(item.Output, "error:") {
 		line += " · " + short(item.Output)
+	}
+	if strings.HasPrefix(item.Output, "MCP 호출 막힘:") || strings.HasPrefix(item.Output, "네트워크 막힘:") {
+		first, _, _ := strings.Cut(item.Output, "\n")
+		line += " · " + first
 	}
 	paths := []string{}
 	for line := range strings.SplitSeq(item.Output, "\n") {

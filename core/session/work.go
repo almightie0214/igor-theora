@@ -67,7 +67,7 @@ func (s *conversation) shell(ctx context.Context, a arguments) (string, *Report)
 			fact.Error = err.Error()
 			return "error: " + err.Error(), nil
 		}
-		public := id
+		public := uint64(len(s.backgroundIDs) + 1)
 		for {
 			if _, used := s.backgroundIDs[public]; !used {
 				break

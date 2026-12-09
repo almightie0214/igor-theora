@@ -1,4 +1,4 @@
-package taskloop
+package fileio
 
 import (
 	"os"
@@ -9,7 +9,7 @@ import (
 
 // Resolve from the source directory in one kernel operation, even if another
 // process replaces a listed entry or one of its ancestors with a symlink.
-func openLocal(source *os.File, name string, directory bool) (*os.File, error) {
+func OpenLocal(source *os.File, name string, directory bool) (*os.File, error) {
 	flags := uint64(unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NONBLOCK)
 	if directory {
 		flags |= unix.O_DIRECTORY

@@ -35,6 +35,7 @@ func (r *run) workerWithDeny(ctx context.Context, dir, cache, state string, read
 	policy.DenyRead = append([]string{secrets}, r.task.DenyRead...)
 	policy.DenyRead = append(policy.DenyRead, deny...)
 	policy.Private = r.private
+	policy.Network = r.decideNetwork
 	w, err := r.opts.StartWorker(ctx, r.opts.WorkerExe, dir, policy, sandbox.Env{State: state, Cache: cache, Profile: r.opts.Profile})
 	if err != nil {
 		return nil, err

@@ -1,0 +1,64 @@
+package snapshot
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+)
+
+// Restore writes only to the saved metadata directory. Ref and object
+// directories must not redirect those writes through a link planted during a turn.
+func (r *Repo) repairGitDir(ctx context.Context, t Turn) error {
+	for _, dir := range []string{t.GitDir, t.CommonDir} {
+		resolved, err := resolveDestination(dir)
+		if err != nil {
+			return err
+		}
+		if fileio.NormalizedPath(dir) != fileio.NormalizedPath(resolved) {
+			return fmt.Errorf("Git 폴더의 실제 경로가 바뀜: %s", dir)
+		}
+	}
+	if err := checkGitEntries(t.CommonDir); err != nil {
+		return err
+	}
+	if fileio.NormalizedPath(t.CommonDir) != fileio.NormalizedPath(t.GitDir) {
+		if err := checkGitEntries(t.GitDir); err != nil {
+			return err
+		}
+		// The linked checkout's common repository also belongs to other worktrees.
+		return nil
+	}
+	for _, entry := range []string{"HEAD", "objects", "refs"} {
+		_, err := os.Lstat(filepath.Join(t.GitDir, entry))
+		if errors.Is(err, os.ErrNotExist) {
+			return r.localGit(ctx, t, "init", "--template=", "--object-format="+t.Format, "--initial-branch=main")
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkGitEntries(dir string) error {
+	return filepath.WalkDir(dir, func(name string, d fs.DirEntry, err error) error {
+		if name == dir && errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if d.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+			return fmt.Errorf("Git 복원 경로에 연결이 있음: %s", name)
+		}
+		if d.IsDir() && filepath.Dir(name) == dir && (d.Name() == "hooks" || d.Name() == "modules") {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+}

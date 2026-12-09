@@ -4,6 +4,7 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 // Policy grants reads on ReadOnly paths. Keep them disjoint from AllowWrite roots.
 // DenyWrite keeps paths inside AllowWrite roots unwritable.
 type Policy struct {
+	Network                                   networkPolicy
 	AllowWrite, ReadOnly, DenyRead, DenyWrite []string
 	Private                                   []string // Required protected paths verified at startup.
 }
@@ -81,7 +83,8 @@ type request struct {
 }
 
 type response struct {
-	ID uint64
+	Finished uint64 `json:",omitzero"`
+	ID       uint64
 	Result
 	Data  []byte
 	Error string
@@ -90,15 +93,17 @@ type response struct {
 }
 
 type Worker struct {
-	input   *os.File
-	cancel  context.CancelFunc
-	done    chan struct{}
-	err     error // published by closing done
-	writeMu sync.Mutex
-	next    atomic.Uint64
-	mu      sync.Mutex
-	pending map[uint64]chan response
-	broken  error
+	Note     string
+	commands map[uint64]*runningCommand
+	input    *os.File
+	cancel   context.CancelFunc
+	done     chan struct{}
+	err      error // published by closing done
+	writeMu  sync.Mutex
+	next     atomic.Uint64
+	mu       sync.Mutex
+	pending  map[uint64]chan response
+	broken   error
 }
 
 //go:embed launch.mjs
@@ -108,20 +113,28 @@ var launcher string
 // paths are absolute, and dir is the base for relative tool paths. ctx owns
 // the lifetime of the session. Call Close to release it.
 func Start(ctx context.Context, executable, dir string, policy Policy, env Env) (*Worker, error) {
-	if err := env.validate(policy); err != nil {
-		return nil, err
-	}
 	secrets, err := policy.secretPaths(executable, dir, env.Profile)
 	if err != nil {
 		return nil, err
 	}
 
+	note, err := policy.profilePrograms(env.Profile, secrets)
+	if err != nil {
+		return nil, err
+	}
+	if err := env.validate(policy); err != nil {
+		return nil, err
+	}
 	runtimeDir, err := srtRuntimeDir()
 	if err != nil {
 		return nil, err
 	}
 	index := filepath.Join(runtimeDir, "dist", "index.js")
-	return startPlatform(ctx, executable, dir, policy, env, index, secrets)
+	w, err := startPlatform(ctx, executable, dir, policy, env, index, secrets)
+	if err == nil {
+		w.Note = note
+	}
+	return w, err
 }
 
 func start(ctx context.Context, executable, dir string, policy Policy, env Env, index string, secrets []string, config map[string]any) (*Worker, error) {
@@ -136,19 +149,20 @@ func start(ctx context.Context, executable, dir string, policy Policy, env Env, 
 		"allowRead": append([]string{executable}, policy.ReadOnly...), "denyWrite": append([]string{}, policy.DenyWrite...),
 	}
 	config["network"] = map[string]any{"allowedDomains": []string{}, "deniedDomains": []string{}, "allowLocalBinding": true}
-	settings, err := json.Marshal(config)
+	prefix := "THEORA-" + rand.Text() + " "
+	settings, err := json.Marshal(map[string]any{"config": config, "prefix": prefix})
 	if err != nil {
 		input.Close()
 		return nil, err
 	}
 	cmd := exec.Command("node", "--input-type=module", "--eval", launcher, "--", index, workerCommand(executable, input.name))
-	cmd.Stdin = bytes.NewReader(settings)
+
 	cmd.Env = launcherEnv()
 	cmd.Dir = filepath.Dir(cmd.Path) // keep the host runtime out of the worktree
-	return launchWorker(ctx, input, cmd, request{Op: "init", Command: Command{Dir: dir}, Folders: env, Secrets: secrets, Private: policy.Private})
+	return launchWorker(ctx, input, cmd, request{Op: "init", Command: Command{Dir: dir}, Folders: env, Secrets: secrets, Private: policy.Private}, settings, prefix, policy.Network)
 }
 
-func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, init request) (*Worker, error) {
+func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, init request, settings []byte, prefix string, policy networkPolicy) (*Worker, error) {
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		input.Close()
@@ -157,11 +171,40 @@ func launchWorker(ctx context.Context, input *requestChannel, cmd *exec.Cmd, ini
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = writer, &stderr
 	ctx, cancel := context.WithCancel(ctx)
-	w := &Worker{input: input.writer, cancel: cancel, done: make(chan struct{}), pending: make(map[uint64]chan response)}
+	w := &Worker{input: input.writer, cancel: cancel, done: make(chan struct{}), pending: make(map[uint64]chan response), commands: make(map[uint64]*runningCommand)}
+	var replies, launcherIn *os.File
+	var messages *launcherMessages
+	var callbacks sync.WaitGroup
+	if settings != nil {
+		launcherIn, replies, err = os.Pipe()
+		if err != nil {
+			cancel()
+			input.Close()
+			reader.Close()
+			writer.Close()
+			return nil, err
+		}
+		cmd.Stdin = launcherIn
+		messages = &launcherMessages{prefix: prefix, answer: func(q networkQuery) { callbacks.Go(func() { w.answerNetwork(ctx, q, policy, replies) }) }}
+		cmd.Stderr = messages
+		go func() {
+			if _, err := replies.Write(append(settings, '\n')); err != nil {
+				cancel()
+			}
+		}()
+	}
 	input.attach(cmd)
 	decoder := json.NewDecoder(reader)
 	go func() {
 		err := runJob(ctx, cmd, w.input)
+		if messages != nil {
+			cancel()
+			launcherIn.Close()
+			replies.Close()
+			callbacks.Wait()
+			stderr.Write(messages.diagnostic.Bytes())
+			stderr.Write(messages.partial)
+		}
 		if init.Op == "init" {
 			if err != nil {
 				err = fmt.Errorf("srt: %w: %s", err, strings.TrimSpace(stderr.String()))

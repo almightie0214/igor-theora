@@ -300,6 +300,9 @@ func (r *replay) readItem(row transcriptRow) error {
 			r.images = r.images[1:]
 		}
 	case "human":
+		if r.Role == "assistant" {
+			r.record(Event{Human: &Message{Seq: row.Seq, Text: item.Text}, NewTurn: r.waiting})
+		}
 		r.waiting = false
 	default:
 		return fmt.Errorf("unknown transcript source %q", row.Source)

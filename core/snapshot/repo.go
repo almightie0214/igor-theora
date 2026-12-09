@@ -90,6 +90,9 @@ func Open(ctx context.Context, workDir, gitDir, ref string, excludes []string) (
 	if !strings.HasPrefix(ref, "refs/") {
 		return nil, fmt.Errorf("expected a full Git ref: %q", ref)
 	}
+	if rel, err := filepath.Rel(r.work, r.dir); err == nil && filepath.IsLocal(rel) && !r.Excluded(filepath.ToSlash(rel)) {
+		return nil, errors.New("snapshot store inside work directory must be excluded")
+	}
 	if err := r.initStore(ctx); err != nil {
 		return nil, err
 	}
@@ -119,11 +122,8 @@ func resolveRepo(workDir, gitDir string) (*Repo, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, pair := range [][2]string{{work, dir}, {dir, work}} {
-		rel, err := filepath.Rel(pathKey(pair[0]), pathKey(pair[1]))
-		if err == nil && filepath.IsLocal(rel) {
-			return nil, errors.New("work directory and Git directory must be disjoint")
-		}
+	if rel, err := filepath.Rel(pathKey(dir), pathKey(work)); err == nil && filepath.IsLocal(rel) {
+		return nil, errors.New("a snapshot work directory cannot be inside its store")
 	}
 	return &Repo{mu: new(sync.Mutex), work: work, dir: dir, excludes: make(map[string]bool)}, nil
 }

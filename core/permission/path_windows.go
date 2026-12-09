@@ -12,17 +12,6 @@ func remoteVolume(name string) bool {
 	return err == nil && windows.GetDriveType(root) == windows.DRIVE_REMOTE
 }
 
-func redirectPath(project, dir, target string) (string, bool) {
-	dir, _ = uncName(dir)
-	if !normalPath(dir) || !normalPath(target) {
-		return "", false
-	}
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(project, dir)
-	}
-	return filepath.Join(dir, target), true
-}
-
 // UNC names are checked lexically, without opening a network share for a decision.
 func uncName(name string) (string, bool) {
 	p := filepath.ToSlash(name)

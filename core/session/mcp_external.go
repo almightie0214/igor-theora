@@ -13,8 +13,17 @@ import (
 )
 
 func (c *mcpServer) harness(s *conversation, name string, spec codex.ToolSpec) (HarnessTool, error) {
+	permit := func(ctx context.Context, args json.RawMessage) (string, error) {
+		if s.Role != "assistant" {
+			return "", nil
+		}
+		return s.Permit(ctx, codex.Item{Name: spec.Name, Arguments: string(args)})
+	}
 	if !c.external {
 		return HarnessTool{ToolSpec: spec, Run: func(ctx context.Context, args json.RawMessage) (ToolResult, error) {
+			if out, err := permit(ctx, args); err != nil || out != "" {
+				return ToolResult{Text: out}, err
+			}
 			formatted, err := s.Tools.Executor.FormatOutput([]byte(c.call(ctx, s, name, args)))
 			if err != nil {
 				return ToolResult{Text: "error: " + err.Error()}, nil
@@ -41,6 +50,9 @@ func (c *mcpServer) harness(s *conversation, name string, spec codex.ToolSpec) (
 		args, err := json.Marshal(fields)
 		if err != nil {
 			return ToolResult{}, err
+		}
+		if out, err := permit(ctx, args); err != nil || out != "" {
+			return ToolResult{Text: out}, err
 		}
 		output := c.call(ctx, s, name, args)
 		text, err := s.Tools.ExternalMCP(ctx, question, output)

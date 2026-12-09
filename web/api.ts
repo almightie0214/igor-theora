@@ -1,6 +1,6 @@
 const roleNames: Record<string, string> = {
   orchestrator: '조율자', implementer: '구현자', reviewer: '리뷰어', assistant: '대화', reader: '읽기',
-  judge: '설계 판정', 'gate-init': '검사 정의 생성',
+  judge: '판정', 'design-review': '설계 판정', 'gate-init': '검사 정의 생성',
 }
 
 export const roleName = (role: string) => Object.hasOwn(roleNames, role) ? roleNames[role] : '기타 역할'

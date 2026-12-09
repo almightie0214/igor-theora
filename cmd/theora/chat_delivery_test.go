@@ -58,8 +58,9 @@ func (s *chatSession) chatInterrupt() {
 }
 
 // Behavior 4: the assistant receives words at the chosen time and end-of-turn words stay queued after interruption.
-func TestChatChooseDelivery(t *testing.T) {
+func TestSRTChatChooseDelivery(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	provider := make(chatProvider)
 	s := chatStart(t, projectRepo(t), provider.chatServe)
 	s.sendMessage(s.path, "Read the project contract.")
@@ -93,8 +94,9 @@ func TestChatChooseDelivery(t *testing.T) {
 }
 
 // Behavior 5: withdrawing a waiting word leaves it out of the next conversation request.
-func TestChatWithdrawWord(t *testing.T) {
+func TestSRTChatWithdrawWord(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	provider := make(chatProvider)
 	s := chatStart(t, projectRepo(t), provider.chatServe)
 	s.sendMessage(s.path, "Read this draft.")
@@ -113,8 +115,9 @@ func TestChatWithdrawWord(t *testing.T) {
 }
 
 // Behavior 6: stopping a reply cancels the work in progress and the conversation returns to idle.
-func TestChatInterruptReply(t *testing.T) {
+func TestSRTChatInterruptReply(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	provider := make(chatProvider)
 	s := chatStart(t, projectRepo(t), provider.chatServe)
 	s.sendMessage(s.path, "Draft a long reply.")

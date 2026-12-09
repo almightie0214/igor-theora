@@ -11,8 +11,9 @@ import (
 )
 
 // Behavior 61: saving a role's model order selects its first target on the next run and rejects an empty required role.
-func TestAccountRoleModelOrder(t *testing.T) {
+func TestSRTAccountRoleModelOrder(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	model := testdir.ModelServer(t, func(_ *http.Request, req codex.Request) (codex.Response, error) {
 		if req.Model != "chat" {
@@ -46,8 +47,9 @@ func TestAccountRoleModelOrder(t *testing.T) {
 }
 
 // Behavior 62: selecting a conversation model sends the next message to that model.
-func TestAccountConversationModel(t *testing.T) {
+func TestSRTAccountConversationModel(t *testing.T) {
 	t.Parallel()
+	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	roles := allRoles(modelTarget("codex", "chat"))
 	roles.Implementer = []config.Target{modelTarget("codex", "other")}

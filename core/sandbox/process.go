@@ -19,7 +19,6 @@ type process struct {
 	done           chan struct{}
 	log            *os.File
 	background     bool
-	hint           string // accessed only when output is drained
 	stall          time.Duration
 	stdout, stderr shellOutput
 	stopped        string
@@ -137,14 +136,7 @@ func (p *process) output() (response, error) {
 	r, err := p.status()
 	var a, b bool
 	r.Stdout, a = p.stdout.drain().excerpt("")
-	stderr := p.stderr.drain()
-	r.Stderr, b = stderr.excerpt("")
-	if !r.Done || r.Exit != 0 {
-		p.hint = cmp.Or(networkHint(string(r.Stdout)+"\n"+string(r.Stderr)), p.hint)
-	}
-	if r.Done && r.Exit != 0 && p.hint != "" {
-		r.Stderr, b = stderr.excerpt("\n" + p.hint + "\n")
-	}
+	r.Stderr, b = p.stderr.drain().excerpt("")
 	r.Truncated = a || b
 	return r, err
 }

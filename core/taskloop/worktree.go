@@ -63,7 +63,7 @@ type folderBackup struct {
 }
 
 func (r *run) capture(ctx context.Context, dir string) (b folderBackup, err error) {
-	excludes, err := ignoredFolders(ctx, dir)
+	excludes, err := snapshot.IgnoredFolders(ctx, dir)
 	if err != nil {
 		return b, err
 	}

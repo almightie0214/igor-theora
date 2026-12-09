@@ -48,3 +48,27 @@ func webMatches(pattern, host string) bool {
 func HostWithin(host, parent string) bool {
 	return host == parent || strings.HasSuffix(host, "."+parent) && net.ParseIP(parent) == nil && net.ParseIP(host) == nil
 }
+
+// Network applies domain rules before an interactive or model decision.
+func (r *Rules) Network(project, host string) (bool, string, bool) {
+	q, ok := r.request(project, "web", host)
+	if !ok || host == "web_search" {
+		return false, "잘못된 호스트 이름", true
+	}
+	var allow *Rule
+	for _, rule := range r.entries {
+		if rule.Action != "web" || rule.Target == "web_search" || !r.matches(rule, q) {
+			continue
+		}
+		if rule.Effect == "deny" {
+			return false, "거부 규칙 web " + rule.Target, true
+		}
+		if rule.Effect == "allow" {
+			allow = &rule
+		}
+	}
+	if allow != nil {
+		return true, "허용 규칙 web " + allow.Target, true
+	}
+	return false, "", false
+}

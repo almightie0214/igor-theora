@@ -182,10 +182,11 @@ func waitTaskStatus(t *testing.T, ctx context.Context, events <-chan consoleEven
 	}
 }
 
-// Behavior 69: the session transcript shows how the selected shell command ended.
-func TestConsoleShellResult(t *testing.T) {
-	t.Parallel()
-	j := consoleNewJob(t)
+// Behaviors 69 and F4: the piece transcript shows command outcomes including denied network connections.
+func TestSRTTaskNetwork(t *testing.T) {
+	testdir.SRT(t)
+	j, network := networkJob(t)
+	c := startConsole(t, j.home, j.profile, "")
 	const note = "Edition note\nPreserve the author's spelling."
 	slow := "sleep 30"
 	if runtime.GOOS == "windows" {
@@ -198,24 +199,60 @@ func TestConsoleShellResult(t *testing.T) {
 		testdir.Call("shell", "command", "echo edition-verified"),
 		testdir.Call("shell", "command", "exit 7"),
 		testdir.Call("shell", "command", slow, "timeout_seconds", 1),
+		testdir.Call("shell", "command", networkCommand),
 	}
 	// A call after a terminating report is archived but never receives a result.
 	j.afterReport = []codex.Item{testdir.Call("shell", "command", "echo pending")}
 	const projectInstructions = "# CLAUDE.md\nCheck the project files."
 	var contractBytes atomic.Int64
-	run := taskRunner(t, j.home, j.profile, j.id, func(r *http.Request, q codex.Request) (codex.Response, error) {
+	firstRun := make(chan *os.Process, 1)
+	var planned atomic.Bool
+	model := testdir.ModelServer(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
+		if testdir.HasTool(q, "spawn") && planned.Swap(true) {
+			return testdir.Reply(testdir.Call("wait"), testdir.Call("propose_done", "reason", "edition ready")), nil
+		}
+		if testdir.HasTool(q, "submit_scores") {
+			return network.score(t, q)
+		}
 		if testdir.HasTool(q, "write") {
 			if !testdir.ContainsText(q, projectInstructions) {
 				t.Error("missing project instructions")
 			}
 			contractBytes.Store(int64(len(q.Instructions) + len(projectInstructions)))
+			if !slices.ContainsFunc(q.Items, func(item codex.Item) bool { return item.Kind == "function_call_output" }) {
+				return testdir.CallReply("shell", "command", networkCommand), nil
+			}
+			select {
+			case process := <-firstRun:
+				// The provider has received the first command result, so its log is on disk.
+				if err := process.Kill(); err != nil {
+					t.Error(err)
+				}
+				return codex.Response{}, context.Canceled
+			default:
+			}
 		}
+		network.review(t, j, q)
 		return j.answer(r, q)
 	})
-	if err := run(t.Context()); err != nil {
+	run := childCLI(t, j.home, j.profile, model, "run", j.id)
+	var diagnostic strings.Builder
+	run.Stderr = &diagnostic
+	if err := run.Start(); err != nil {
 		t.Fatal(err)
 	}
-	c := startConsole(t, j.home, j.profile, "")
+	waitChildren := trackConsole(t, run.Process)
+	firstRun <- run.Process
+	if err := run.Wait(); err == nil || len(firstRun) != 0 {
+		t.Fatalf("expected interruption after first command: %v\n%s", err, diagnostic.String())
+	}
+	waitChildren()
+	c.call("POST", "/api/permissions", map[string]string{"action": "web", "effect": "deny", "target": "registry.npmjs.org"}, 200)
+	c.call("POST", "/api/permissions", map[string]string{"action": "web", "effect": "deny", "target": "unneeded.test"}, 200)
+	if out, err := childCLI(t, j.home, j.profile, model, "run", j.id).CombinedOutput(); err != nil {
+		t.Fatalf("run: %v\n%s", err, out)
+	}
+	network.check(t)
 	path := j.session(c, "implementer")
 	var view session.Transcript
 	c.get(path+"/transcript", &view)
@@ -236,7 +273,7 @@ func TestConsoleShellResult(t *testing.T) {
 
 func checkCommandResults(t *testing.T, view session.Transcript) {
 	t.Helper()
-	if len(view.Commands) != 5 {
+	if len(view.Commands) != 7 {
 		t.Fatalf("commands: %+v", view.Commands)
 	}
 	for _, cmd := range view.Commands {
@@ -244,7 +281,8 @@ func checkCommandResults(t *testing.T, view session.Transcript) {
 			t.Fatal(err)
 		}
 	}
-	denied, success, failure, stopped, cut := view.Commands[0], view.Commands[1], view.Commands[2], view.Commands[3], view.Commands[4]
+	checkNetworkCommands(t, view)
+	denied, success, failure, stopped, cut := view.Commands[1], view.Commands[2], view.Commands[3], view.Commands[4], view.Commands[6]
 	if denied.NotRun != "background must be a boolean" || !strings.Contains(strings.Join(denied.Tail, "\n"), denied.NotRun) ||
 		success.Exit == nil || *success.Exit != 0 || !slices.Contains(success.Tail, "edition-verified") ||
 		failure.Exit == nil || *failure.Exit != 7 || stopped.Stopped != "timeout" || stopped.StopText != "시간 제한에 걸림" || !cut.Cut {

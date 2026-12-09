@@ -24,11 +24,10 @@ type Rule struct {
 }
 
 type Decision struct {
-	Effect string `json:"effect"`
-	Rule   *Rule  `json:"rule,omitempty"`
-	Reason string `json:"reason,omitempty"`
-	// Unjudged: the ask comes only from a command line the rules cannot judge.
-	Unjudged bool `json:"unjudged,omitzero"`
+	Effect  string `json:"effect"`
+	Rule    *Rule  `json:"rule,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	Outside bool   `json:"-"`
 }
 
 func (r *Rule) decision() Decision {
@@ -43,10 +42,17 @@ func (r *Rule) decision() Decision {
 	return d
 }
 
+type InvalidRule struct {
+	Entry  int             `json:"entry"`
+	Raw    json.RawMessage `json:"raw"`
+	Reason string          `json:"reason"`
+}
+
 type Rules struct {
-	file, profile string
-	entries       []Rule
-	lockPaths     map[string]string
+	Invalid             []InvalidRule
+	file, profile, home string
+	entries             []Rule
+	lockPaths           map[string]string
 }
 
 func Load(home, profile string) (*Rules, error) {
@@ -54,7 +60,7 @@ func Load(home, profile string) (*Rules, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Rules{file: filepath.Join(home, "config", "permissions.json"), profile: profile, lockPaths: make(map[string]string)}
+	r := &Rules{home: home, file: filepath.Join(home, "config", "permissions.json"), profile: profile, lockPaths: make(map[string]string)}
 	targets := []string{filepath.Join(home, "archive", "**"), filepath.Join(home, "config", "console-token"), filepath.Join(secrets, "**"), "~/.codex/auth.json", "~/.claude/.credentials.json"}
 	for _, name := range config.ProfileSecrets {
 		targets = append(targets, "~/"+name+"/**") // ** also matches the path itself, so files work too
@@ -76,39 +82,36 @@ func Load(home, profile string) (*Rules, error) {
 	for _, target := range []string{"**/.git", "**/.git/**/config", "**/.git/**/config.worktree", "**/.git/**/hooks/**"} {
 		r.entries = append(r.entries, Rule{Action: "write", Target: target, Effect: "ask", Locked: true})
 	}
-	if err := r.loadFile(home); err != nil {
+	if err := r.loadFile(); err != nil {
 		return nil, err
 	}
 	return r, nil
 }
 
-func defaults(home string) []Rule {
+func defaults() []Rule {
 	var rules []Rule
 	add := func(action, effect string, targets ...string) {
 		for _, target := range targets {
 			rules = append(rules, Rule{Action: action, Target: target, Effect: effect, Default: true})
 		}
 	}
-	add("shell", "ask", "git push", "gh", "curl", "Invoke-WebRequest", "Invoke-RestMethod", "iwr", "irm", "ssh", "scp", "npm publish")
 	add("theora", "ask", "task_stop", "task_run")
 	add("theora", "allow", "task_status", "task_record", "tell", "todo")
-	add("mcp", "ask", "*")
-	add("web", "allow", "web_search")
+	add("web", "allow", "web_search", "registry.npmjs.org", "proxy.golang.org", "sum.golang.org", "pypi.org", "files.pythonhosted.org", "crates.io", "static.crates.io", "index.crates.io", "github.com", "codeload.github.com", "objects.githubusercontent.com")
 	add("web", "ask", "*")
-	add("write", "allow", filepath.Join(home, "memory", "user.md"), filepath.Join(home, "projects", "*", "memory.md"))
 	return rules
 }
 
-func (r *Rules) loadFile(home string) error {
-	base := defaults(home)
+func (r *Rules) loadFile() error {
+	base := defaults()
 	data, err := fileio.ReadFile(r.file)
 	if errors.Is(err, os.ErrNotExist) {
 		if err := os.MkdirAll(filepath.Dir(r.file), 0700); err != nil {
 			return err
 		}
-		bytes, err := encodeRules(base)
-		if err != nil {
-			return err
+		bytes, encodeErr := encodeRules(base, nil)
+		if encodeErr != nil {
+			return encodeErr
 		}
 		created, writeErr := fileio.WriteNewFile(r.file, bytes, 0600)
 		if writeErr != nil {
@@ -123,15 +126,20 @@ func (r *Rules) loadFile(home string) error {
 	if err != nil {
 		return err
 	}
-	var saved []Rule
+	var saved []json.RawMessage
 	if err := json.Unmarshal(data, &saved); err != nil {
 		return err
 	}
-	for _, rule := range saved {
-		rule.Locked, rule.Default = false, true
-		rule.Default = slices.Contains(base, rule)
-		if err := r.append(rule); err != nil {
-			return err
+	for i, raw := range saved {
+		var rule Rule
+		err := json.Unmarshal(raw, &rule)
+		if err == nil {
+			rule.Locked, rule.Default = false, true
+			rule.Default = slices.Contains(base, rule)
+			err = r.append(rule)
+		}
+		if err != nil {
+			r.Invalid = append(r.Invalid, InvalidRule{i + 1, raw, err.Error()})
 		}
 	}
 	return nil
@@ -145,9 +153,15 @@ func (r *Rules) Add(rule Rule) error {
 }
 
 func (r *Rules) append(rule Rule) error {
-	if !slices.Contains([]string{"read", "write", "shell", "web", "mcp", "theora"}, rule.Action) ||
+	if !slices.Contains([]string{"read", "write", "web", "mcp", "theora"}, rule.Action) ||
 		priority(rule.Effect) == 0 || strings.TrimSpace(rule.Target) == "" {
 		return errors.New("권한 규칙의 동작, 대상, 효과를 확인하세요")
+	}
+	if rule.Action == "mcp" && rule.Effect != "deny" {
+		return errors.New("MCP는 거부 규칙만 저장할 수 있습니다")
+	}
+	if rule.Action == "write" && rule.Effect == "allow" {
+		return errors.New("쓰기 허용은 저장할 수 없습니다")
 	}
 	if rule.Project != "" && !filepath.IsAbs(rule.Project) {
 		return errors.New("규칙의 프로젝트는 절대 경로여야 합니다")
@@ -174,24 +188,40 @@ func (r *Rules) Delete(index int, expected Rule) error {
 	if r.entries[index] != expected {
 		return errors.New("규칙이 바뀌었습니다. 목록을 다시 확인하세요")
 	}
+	entry := 1
+	for _, rule := range r.entries[:index] {
+		if !rule.Locked {
+			entry++
+		}
+	}
+	for i, invalid := range r.Invalid {
+		if invalid.Entry <= entry {
+			entry++
+		} else {
+			r.Invalid[i].Entry--
+		}
+	}
 	r.entries = slices.Delete(r.entries, index, index+1)
 	return nil
 }
 
-func encodeRules(entries []Rule) ([]byte, error) {
-	saved := []Rule{}
+func encodeRules(entries []Rule, invalid []InvalidRule) ([]byte, error) {
+	saved := []any{}
 	for _, rule := range entries {
 		if !rule.Locked {
 			rule.Default = false
 			saved = append(saved, rule)
 		}
 	}
+	for _, row := range invalid {
+		saved = slices.Insert(saved, row.Entry-1, any(row.Raw))
+	}
 	data, err := json.MarshalIndent(saved, "", "  ")
 	return append(data, '\n'), err
 }
 
 func (r *Rules) Save() error {
-	data, err := encodeRules(r.entries)
+	data, err := encodeRules(r.entries, r.Invalid)
 	if err != nil {
 		return err
 	}
