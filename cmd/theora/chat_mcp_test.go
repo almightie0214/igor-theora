@@ -106,7 +106,7 @@ func TestChatExternalMCP(t *testing.T) {
 			}
 			return permission != ""
 		})
-		s.call("POST", s.path+"/permissions/"+permission, map[string]string{"decision": "allow_once"}, 200)
+		s.call("POST", s.path+"/asks/"+permission, map[string]string{"decision": "allow_once"}, 200)
 		if q == lookup {
 			s.chatAnswer(q, "desk 14")
 		} else {

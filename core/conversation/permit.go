@@ -6,36 +6,12 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/permission"
-	"github.com/almightie0214/igor-theora/core/taskloop"
 )
-
-type Pending struct {
-	ID           string            `json:"id"`
-	Action       string            `json:"action"`
-	Target       string            `json:"target"`
-	Rule         *permission.Rule  `json:"rule"`
-	Tool         string            `json:"tool"`
-	Summary      string            `json:"summary"`
-	Reason       string            `json:"reason,omitempty"`
-	Env          map[string]string `json:"env,omitempty"`
-	Dir          string            `json:"dir,omitempty"`
-	Spec         *taskloop.Task    `json:"spec,omitempty"`
-	Words        []int             `json:"human_words,omitempty"`
-	ContractName string            `json:"contract_name,omitempty"`
-	ContractText string            `json:"contract_text,omitempty"`
-	contractBlob string
-}
-type Answer struct {
-	Decision string           `json:"decision"`
-	Reason   string           `json:"reason,omitempty"`
-	Rule     *permission.Rule `json:"rule,omitempty"`
-}
 
 func target(call codex.Item, p *Pending) (string, string, error) {
 	if name, ok := strings.CutPrefix(call.Name, "mcp__"); ok {
@@ -62,7 +38,7 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 			}
 		}
 		return "shell", a.Command, nil
-	case "shell_output", "shell_stop", "recall":
+	case "shell_output", "shell_stop", "recall", "ask_human":
 		return "", "", nil
 	case "web_search":
 		return "web", call.Name, nil
@@ -102,7 +78,7 @@ func (l *live) permit(ctx context.Context, call codex.Item) (string, error) {
 			return "error: " + err.Error(), nil
 		}
 		p.Spec, p.Words = &a.Task, a.Words
-		out, err := l.authorize(ctx, p)
+		out, err := l.permitCall(ctx, p)
 		if out == "" && err == nil {
 			name, blob, err := contractEntry(ctx, a.Repo, a.Base)
 			if err != nil {
@@ -115,7 +91,7 @@ func (l *live) permit(ctx context.Context, call codex.Item) (string, error) {
 		}
 		return out, err
 	}
-	return l.authorize(ctx, p)
+	return l.permitCall(ctx, p)
 }
 
 func (l *live) readDesign(ctx context.Context, path string) ([]byte, error) {
@@ -128,6 +104,14 @@ func (l *live) readDesign(ctx context.Context, path string) ([]byte, error) {
 		return nil, errors.New(strings.TrimPrefix(out, "error: "))
 	}
 	return l.exec.ReadFile(path, 0)
+}
+
+func (l *live) permitCall(ctx context.Context, p Pending) (string, error) {
+	out, err := l.authorize(ctx, p)
+	if errors.Is(err, errWords) {
+		return "error: " + err.Error(), nil
+	}
+	return out, err
 }
 
 func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
@@ -150,7 +134,7 @@ func (l *live) authorize(ctx context.Context, p Pending) (string, error) {
 		// Only this command waits for the person; the card says why the sandbox failed.
 		d.Reason += " · 샌드박스를 띄우지 못함: " + err.Error()
 	}
-	p.Rule, p.Reason = d.Rule, d.Reason
+	p.Kind, p.Rule, p.Reason = "permission", d.Rule, d.Reason
 	out, err := l.ask(ctx, &p)
 	if err != nil || out != "" {
 		return out, err
@@ -183,91 +167,4 @@ func (l *live) decision(p Pending) (permission.Decision, bool, error) {
 		d = permission.Decision{Effect: "ask", Reason: "모델이 준 환경 변수"}
 	}
 	return d, d.Unjudged && mode == "auto", nil
-}
-
-func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
-	ans := make(chan string, 1)
-	l.mu.Lock()
-	l.pending, l.answer = p, ans
-	err := l.Store.ConversationEvent(l.c.ID, "ask", "permission", p.Tool+" 권한 묻기", p)
-	if err == nil {
-		l.status("permission", "권한 답 기다림")
-	}
-	l.mu.Unlock()
-	defer func() { l.mu.Lock(); l.pending = nil; l.answer = nil; l.mu.Unlock() }()
-	if err != nil {
-		return "", err
-	}
-	select {
-	case reply := <-ans:
-		return reply, nil
-	case <-ctx.Done():
-		l.mu.Lock()
-		// A committed answer wins a simultaneous cancellation.
-		if l.pending != nil {
-			err = l.Store.ConversationEvent(l.c.ID, "answer", "permission", "권한 묻기 취소", map[string]string{"id": p.ID, "decision": "canceled"})
-		}
-		l.pending = nil
-		l.mu.Unlock()
-		return "", errors.Join(ctx.Err(), err)
-	}
-}
-func (e *Engine) Reply(id, pid string, a Answer) error {
-	e.mu.Lock()
-	l := e.active[id]
-	e.mu.Unlock()
-	if l == nil {
-		return errors.New("대기 중인 권한 요청이 없음")
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	p := l.pending
-	if p == nil || p.ID != pid {
-		return errors.New("대기 중인 권한 요청이 아님")
-	}
-	var output string
-	switch a.Decision {
-	case "allow_once":
-	case "deny":
-		output = "error: 사람이 거부함"
-		if a.Reason != "" {
-			output += ": " + a.Reason
-		}
-	case "rule":
-		if a.Rule == nil || a.Rule.Effect != "allow" || p.Reason != "" || p.Rule != nil && p.Rule.Locked {
-			return errors.New("이번 호출을 허용할 수 있는 규칙이 필요함")
-		}
-		if err := e.changeRule(func(r *permission.Rules) error {
-			if !r.Matches(*a.Rule, l.c.Repo, p.Action, p.Target) {
-				return errors.New("이번 호출에 맞지 않는 규칙")
-			}
-			return r.Add(*a.Rule)
-		}); err != nil {
-			return err
-		}
-	default:
-		return errors.New("알 수 없는 권한 답")
-	}
-	data := map[string]any{"id": pid, "decision": a.Decision, "reason": a.Reason, "rule": a.Rule}
-	if err := l.Store.ConversationEvent(id, "answer", "permission", fmt.Sprintf("%s 권한 답 %s", p.Tool, a.Decision), data); err != nil {
-		return err
-	}
-	l.status("working", "일하는 중")
-	l.pending = nil
-	l.answer <- output
-	return nil
-}
-func (e *Engine) Interrupt(id string) error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	l := e.active[id]
-	if l == nil {
-		_, err := e.Store.Conversation(id)
-		return err
-	}
-	select {
-	case l.interrupt <- struct{}{}:
-	default:
-	}
-	return nil
 }

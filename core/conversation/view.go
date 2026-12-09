@@ -54,7 +54,7 @@ func (e *Engine) held(c store.Conversation) func(store.HumanWord) bool {
 	l.mu.Lock()
 	stopped := l.stopped
 	l.mu.Unlock()
-	turn := c.Status == "working" || c.Status == "permission"
+	turn := c.Status == "working" || c.Status == "asking"
 	return func(w store.HumanWord) bool { return turn || stopped && w.Delivery == "later" }
 }
 
@@ -66,9 +66,6 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
 	e.mu.Unlock()
 	c.SessionActive = l != nil
 	if l == nil {
-		if !c.Archived && (c.Status == "working" || c.Status == "permission" || c.Status == "preparing") {
-			c.Status = "idle"
-		}
 		return nil, ""
 	}
 	l.mu.Lock()
@@ -78,8 +75,9 @@ func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
 
 type ListEntry struct {
 	store.Conversation
-	PermissionID      string `json:"permission_id,omitempty"`
-	PermissionSummary string `json:"permission_summary,omitempty"`
+	AskKind    string `json:"ask_kind,omitempty"`
+	AskID      string `json:"ask_id,omitempty"`
+	AskSummary string `json:"ask_summary,omitempty"`
 }
 
 func (e *Engine) List(project string) ([]ListEntry, error) {
@@ -92,13 +90,16 @@ func (e *Engine) List(project string) ([]ListEntry, error) {
 		pending, _ := e.snapshot(&c)
 		entry := ListEntry{Conversation: c}
 		if pending != nil {
-			entry.Status = "permission"
-			entry.PermissionID = pending.ID
+			entry.Status = "asking"
+			entry.AskID, entry.AskKind = pending.ID, pending.Kind
 			target := pending.Target
 			if pending.Spec != nil {
 				target = pending.Spec.Title
 			}
-			entry.PermissionSummary = pending.Tool + " " + short(target)
+			entry.AskSummary = pending.Tool + " " + short(target)
+			if pending.Kind == "question" {
+				entry.AskSummary = pending.Summary
+			}
 		}
 		list[i] = entry
 	}
@@ -184,8 +185,8 @@ func (it *Item) addCall(row store.Event) {
 }
 func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Event) (Item, error) {
 	it := Item{ID: event.ID, Kind: event.Role, RecordedAt: event.RecordedAt}
-	if event.Kind == "permission" {
-		it.Kind = "permission"
+	if event.Kind == "permission" || event.Kind == "question" {
+		it.Kind = event.Kind
 		it.Text = event.Summary
 		it.Data = event.Data
 		return it, nil

@@ -6,18 +6,25 @@ export const modes = {default: '묻기', edit: '편집 자동', auto: '모두 �
 export const modeHelp: Record<Mode,string> = {default: '읽기 말고는 규칙에 없으면 묻습니다', edit: '프로젝트 안 편집은 묻지 않습니다', auto: '규칙에 없는 동작을 묻지 않고 실행합니다'}
 export type Mode = keyof typeof modes
 export interface Conversation {
+  ask_id?: string; ask_kind?: AskKind; ask_summary?: string
   archived?: boolean; session_active?: boolean
   id: string; repo: string; title: string; task?: string; status: string; error?: string
   active_at: string; unread: boolean; usage: UsageTotals; mode: Mode; model: Target
 }
 export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }
+type AskKind = 'permission' | 'question'
+export interface Question {
+  header: string; question: string; multiSelect?: boolean
+  options: {label: string; description: string; preview?: string}[]
+}
 export interface Pending {
+  kind: AskKind; questions?: Question[]
   id: string; action: string; target: string; tool: string; rule: Rule | null; summary: string
   spec?: {title: string; outcome: string; criteria: {text: string; verify: string}[]; out_of_scope: string[]; constraints: string[]; base: string; design?: string[]}
   human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string
   contract_name?: string; contract_text?: string
 }
-export interface Answer {id: string; decision: string; reason?: string}
+export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number}
 export interface ToolCall {name: string; summary: string; exit_code: number | null; paths: string[]}
 export interface Item {
   id: number; kind: string; text?: string; seq?: number; images?: string[]; task?: string; recorded_at: string

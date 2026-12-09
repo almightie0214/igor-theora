@@ -35,7 +35,7 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 		return false
 	})
 	attach := watchRun(t, c.pid)
-	c.call("POST", path+"/permissions/"+card, map[string]string{"decision": "allow_once"}, 200)
+	c.call("POST", path+"/asks/"+card, map[string]string{"decision": "allow_once"}, 200)
 	waitEvent(t, started, events, "detached Task to start planning")
 	exited := attach()
 	if exited == nil {

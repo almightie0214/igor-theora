@@ -97,5 +97,5 @@ func (c *sandboxChat) sandboxPending() conversation.Pending {
 
 func (c *sandboxChat) sandboxAnswer(p conversation.Pending, decision string) {
 	c.t.Helper()
-	c.call("POST", fmt.Sprintf("%s/permissions/%s", c.path, p.ID), map[string]string{"decision": decision}, 200)
+	c.call("POST", fmt.Sprintf("%s/asks/%s", c.path, p.ID), map[string]string{"decision": decision}, 200)
 }

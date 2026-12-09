@@ -18,11 +18,11 @@ self.addEventListener('push', event => {
       fetch('/api/conversations', { cache: 'no-store' })
         .then(response => response.ok ? response.json() : []).catch(() => []),
     ]);
-    const waiting = conversations.filter(row => row.status === 'permission' && row.permission_id);
+    const waiting = conversations.filter(row => row.status === 'asking' && row.ask_id);
     for (const row of waiting) {
-      await self.registration.showNotification('허락 기다림', {
-        body: (row.title || row.id) + ' · ' + row.permission_summary,
-        tag: row.id + '/' + row.permission_id,
+      await self.registration.showNotification(row.ask_kind === 'question' ? '답 기다림' : '허락 기다림', {
+        body: (row.title || row.id) + ' · ' + row.ask_summary,
+        tag: row.id + '/' + row.ask_id,
         data: { conversation: row.id },
       });
     }

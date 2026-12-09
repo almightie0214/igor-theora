@@ -23,7 +23,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (a *consoleAPI) openConversations(ctx context.Context) {
+func (a *consoleAPI) openConversations(ctx context.Context) error {
 	opts := conversation.Options{Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta,
 		RunTask:  a.startDetached,
 		StopTask: func(id string) error { return signalStop(a.home, id) },
@@ -36,8 +36,13 @@ func (a *consoleAPI) openConversations(ctx context.Context) {
 			err := status(ctx, args, a.db, &b)
 			return b.String(), err
 		}}
-	a.conversations = conversation.New(ctx, opts)
+	var err error
+	a.conversations, err = conversation.New(ctx, opts)
+	if err != nil {
+		return err
+	}
 	a.loadConversationRoles()
+	return nil
 }
 
 func (a *consoleAPI) loadConversationRoles() {
@@ -62,25 +67,25 @@ func (a *consoleAPI) loadConversationRoles() {
 }
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
-		"GET /api/projects/branch":                       projectBranch,
-		"PUT /api/conversations/mode":                    a.changeMode,
-		"GET /api/conversations":                         a.listConversations,
-		"GET /api/conversations/models":                  a.chatModels,
-		"PUT /api/conversations/{id}/model":              a.changeModel,
-		"GET /api/folders":                               a.folders,
-		"POST /api/conversations":                        a.createConversation,
-		"GET /api/conversations/{id}":                    a.open(a.conversationView),
-		"POST /api/conversations/{id}/messages":          a.open(a.sendWord),
-		"PUT /api/conversations/{id}/words/{seq}":        a.open(a.changeDelivery),
-		"POST /api/conversations/{id}/interrupt":         func(r *http.Request) (any, error) { return okResult(a.conversations.Interrupt(r.PathValue("id"))) },
-		"POST /api/conversations/{id}/permissions/{pid}": a.replyPermission,
-		"PUT /api/conversations/{id}/mode":               a.changeMode,
-		"PUT /api/conversations/{id}/todos":              a.changeTodos,
-		"POST /api/conversations/{id}/seen":              func(r *http.Request) (any, error) { return okResult(a.db.SeeConversation(r.PathValue("id"))) },
-		"GET /api/permissions":                           func(*http.Request) (any, error) { return a.conversations.Permissions() },
-		"POST /api/permissions":                          a.addRule,
-		"DELETE /api/permissions/{n}":                    a.deleteRule,
-		"DELETE /api/tasks/{id}/messages/{mid}":          a.withdraw,
+		"GET /api/projects/branch":                projectBranch,
+		"PUT /api/conversations/mode":             a.changeMode,
+		"GET /api/conversations":                  a.listConversations,
+		"GET /api/conversations/models":           a.chatModels,
+		"PUT /api/conversations/{id}/model":       a.changeModel,
+		"GET /api/folders":                        a.folders,
+		"POST /api/conversations":                 a.createConversation,
+		"GET /api/conversations/{id}":             a.open(a.conversationView),
+		"POST /api/conversations/{id}/messages":   a.open(a.sendWord),
+		"PUT /api/conversations/{id}/words/{seq}": a.open(a.changeDelivery),
+		"POST /api/conversations/{id}/interrupt":  func(r *http.Request) (any, error) { return okResult(a.conversations.Interrupt(r.PathValue("id"))) },
+		"POST /api/conversations/{id}/asks/{pid}": a.replyAsk,
+		"PUT /api/conversations/{id}/mode":        a.changeMode,
+		"PUT /api/conversations/{id}/todos":       a.changeTodos,
+		"POST /api/conversations/{id}/seen":       func(r *http.Request) (any, error) { return okResult(a.db.SeeConversation(r.PathValue("id"))) },
+		"GET /api/permissions":                    func(*http.Request) (any, error) { return a.conversations.Permissions() },
+		"POST /api/permissions":                   a.addRule,
+		"DELETE /api/permissions/{n}":             a.deleteRule,
+		"DELETE /api/tasks/{id}/messages/{mid}":   a.withdraw,
 	} {
 		mux.HandleFunc(route, jsonHandler(fn))
 	}
@@ -151,7 +156,7 @@ func (a *consoleAPI) changeDelivery(r *http.Request) (any, error) {
 	}
 	return okResult(a.conversations.SetDelivery(r.PathValue("id"), seq, b.Delivery))
 }
-func (a *consoleAPI) replyPermission(r *http.Request) (any, error) {
+func (a *consoleAPI) replyAsk(r *http.Request) (any, error) {
 	var ans conversation.Answer
 	if err := decode(r, &ans, 1<<20); err != nil {
 		return nil, err

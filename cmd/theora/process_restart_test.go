@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -10,8 +11,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -159,4 +162,74 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 		}
 	}
 	return c, box, worker
+}
+
+// Behavior D8: killing the console leaves an unanswered question and the next console records idle.
+func TestProcessRestartQuestion(t *testing.T) {
+	t.Parallel()
+	home, profile := configuredHome(t)
+	provider := make(chatProvider)
+	model := testdir.ModelServer(t, provider.chatServe)
+	repo := projectRepo(t)
+	s := chatOpen(t, home, profile, repo, func(r *http.Request, req codex.Request) (codex.Response, error) {
+		if testdir.LastItem(req).Text == "Rejected request" {
+			return codex.Response{}, &testdir.HTTPError{Status: 400, Body: "invalid request"}
+		}
+		return provider.chatServe(r, req)
+	})
+	failed := s.createConversation(repo, "Rejected request")
+	waitConsole(t, s.events, "conversation error", func() bool {
+		var v conversation.View
+		s.get(failed, &v)
+		return v.Status == "error"
+	})
+	s.modelCall(provider, testdir.Call("ask_human", "questions", cardQuestions()))
+	path := s.chatAskPath("ask_human")
+	id := filepath.Base(path)
+	// Replay after the ask to observe the persisted startup status over HTTP.
+	before := s.view(s.path)
+	cursor := strconv.FormatInt(before.Items[len(before.Items)-1].ID, 10)
+	s.stop()
+	c := startConsole(t, home, profile, model)
+	events := c.events(t.Context(), cursor)
+	for {
+		ev := receive(t, events, nil, "startup idle status")
+		if ev.Kind == "status" && strings.Contains(ev.Data, `"role":"idle"`) {
+			break
+		}
+	}
+	v := c.view(s.path)
+	checkRestartActivity(t, before.ActiveAt, v.ActiveAt)
+	var rows []conversation.ListEntry
+	c.get("/api/conversations", &rows)
+	if len(rows) != 2 || rows[0].ID != filepath.Base(failed) || rows[0].Status != "error" || rows[1].Status != "idle" || rows[1].AskID != "" || v.Status != "idle" || v.Pending != nil {
+		t.Fatal("restart left an active card")
+	}
+	askEvent(t, v, "question", id, "")
+	for _, it := range v.Items {
+		if it.Kind == "question" && bytes.Contains(it.Data, []byte(`"decision"`)) {
+			t.Fatal("restart created an answer")
+		}
+	}
+	c.sendMessage(s.path, "Choose again.")
+	next := receive(t, provider, events, "resumed turn")
+	if !testdir.ContainsText(next.input, "error: 하네스가 다시 시작되어 이 호출의 결과를 알 수 없다.") {
+		t.Fatal("missing restart tool result")
+	}
+	next.reply <- testdir.Text("OK.")
+}
+
+func checkRestartActivity(t *testing.T, before, after string) {
+	t.Helper()
+	last, err := time.Parse(time.RFC3339Nano, before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := time.Parse(time.RFC3339Nano, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if delta := current.Sub(last); delta < 0 || delta > time.Nanosecond {
+		t.Fatalf("restart changed active_at from %s to %s (%v)", before, after, delta)
+	}
 }
