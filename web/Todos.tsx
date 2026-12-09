@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { OrderHandle, reordered } from './SettingsControls'
 import { conversationEndpoint, errorText, request, type Task } from './api'
 import { taskDot, type Todo } from './conversation'
 
@@ -23,7 +24,6 @@ export function Todos({id,items,refresh,jump}: {id:string; items:Todo[]; refresh
   const queued = useRef<Todo[] | null>(null)
   const unsaved = useRef(false)
   const [error,setError] = useState('')
-  const [drag,setDrag] = useState<number>()
   useEffect(() => {if (!unsaved.current) setDraft(items)},[items])
   async function save(next: Todo[]) {
     if (!id) return
@@ -44,15 +44,11 @@ export function Todos({id,items,refresh,jump}: {id:string; items:Todo[]; refresh
   }
   function move(from:number,to:number) {
     if (to<0 || to>=draft.length || from === to) return
-    const next = draft.slice()
-    next.splice(to,0,next.splice(from,1)[0])
-    void save(next)
-    requestAnimationFrame(() => document.getElementById('todo-'+to)?.focus())
+    void save(reordered(draft,from,to))
   }
   return <div className="pbody">
-    <ol className="todo-list">{draft.map((t,i) => <li key={i} id={'todo-'+i} tabIndex={0} draggable onDragStart={() => setDrag(i)}
-      onDragOver={e => e.preventDefault()} onDrop={e => {e.preventDefault(); if (drag !== undefined) move(drag,i); setDrag(undefined)}} onDragEnd={() => setDrag(undefined)}
-      onKeyDown={e => {if (e.altKey && ['ArrowUp','ArrowDown'].includes(e.key)) {e.preventDefault(); move(i,i+(e.key==='ArrowUp' ? -1 : 1))}}}>
+    <ol className="todo-list">{draft.map((t,i) => <li key={i} data-order-row>
+      <OrderHandle label={'할 일 '+(i+1)+' 순서 변경'} index={i} count={draft.length} move={move}/>
       <label><input type="checkbox" aria-label={t.body+' 완료'} checked={t.status==='done'} onChange={() => save(draft.map((x,j) => i===j ? {...x,status:x.status==='done' ? 'todo' : 'done'} : x))}/>
         </label><input type="text" aria-label={'할 일 '+(i+1)} value={t.body} onChange={e => void save(draft.map((x,j) => i===j ? {...x,body:e.target.value} : x))}/>
       <select aria-label={'할 일 '+(i+1)+' 상태'} value={t.status} onChange={e => void save(draft.map((x,j) => i===j ? {...x,status:e.target.value as Todo['status']} : x))}>

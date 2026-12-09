@@ -69,7 +69,7 @@ func TestJudgeExamplesLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checker := Checker{Home: home, Profile: profile, Roles: roles}
+	checker := Checker{Home: home, Roles: roles}
 	for _, target := range settings.Judge {
 		t.Run(target.Provider+"/"+target.Model, func(t *testing.T) {
 			var durations []time.Duration

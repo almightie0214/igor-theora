@@ -4,8 +4,8 @@ package judge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"sync"
 
@@ -15,28 +15,23 @@ import (
 )
 
 type Checker struct {
-	Home, Profile string
-	Client        *http.Client
-	Roles         provider.Roles
-	Usage         func(codex.Response) error
-	Problems      *Problems
+	Home     string
+	Roles    provider.Roles
+	Usage    func(codex.Response) error
+	Problems *Problems
 }
 
 type Problems struct{ latest sync.Map }
 
-func (p *Problems) Targets(profile string, targets []config.Target) map[string]string {
+func (p *Problems) Targets(targets []config.Target, accountProblems map[string]string) map[string]string {
 	result := make(map[string]string)
 	for _, t := range targets {
 		id := t.Provider + "/" + t.Model
 		if v, ok := p.latest.Load(id); ok {
 			result[id] = v.(string)
 		}
-		if t.Provider == "typesafe" {
-			if _, err := jevKey(profile); err != nil {
-				result[id] = err.Error()
-			} else if result[id] == "typesafe 키 없음" {
-				delete(result, id)
-			}
+		if reason := accountProblems[t.Provider]; reason != "" {
+			result[id] = t.Provider + " " + reason
 		}
 	}
 	return result
@@ -84,13 +79,20 @@ func (c Checker) check(ctx context.Context, state any, questions map[string]ques
 		}
 		id := t.Provider + "/" + t.Model
 		if err != nil {
-			reason := err.Error()
-			if !strings.HasPrefix(reason, t.Provider+" ") {
-				reason = t.Provider + " " + reason
+			reason := t.Provider + " " + err.Error()
+			accountProblem := false
+			if errors.Is(err, codex.ErrNotLoggedIn) {
+				reason, accountProblem = t.Provider+" 키 없음", true
+			} else if rejected, ok := errors.AsType[*codex.ErrProviderRejected](err); ok {
+				reason, accountProblem = t.Provider+" "+rejected.Body, true
 			}
 			failures = append(failures, reason)
 			if c.Problems != nil {
-				c.Problems.latest.Store(id, reason)
+				if accountProblem {
+					c.Problems.latest.Delete(id)
+				} else {
+					c.Problems.latest.Store(id, reason)
+				}
 			}
 			continue
 		}
@@ -135,9 +137,6 @@ func threshold(t config.Target, mcp bool) float64 {
 
 func verdict(s scores, t config.Target) (bool, string) {
 	name := t.Model
-	if t.Provider == "typesafe" {
-		name = "Jev"
-	}
 	if v := s["asked"]; v != nil {
 		if *v >= threshold(t, true) {
 			return true, fmt.Sprintf("사람이 시킨 호출 %.2f, %s", *v, name)

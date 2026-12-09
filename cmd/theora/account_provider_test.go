@@ -63,14 +63,9 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 		t.Run(tc.provider+"/"+tc.auth, func(t *testing.T) {
 			home, profile := testdir.Home(t)
 			writeSettings(t, home, allRoles(modelTarget(tc.provider, "chat")))
-			var credential any = map[string]string{"provider": tc.provider, "api_key": "fixture-key"}
-			switch tc.auth {
-			case "ChatGPT", "OAuth":
-				credential = accountOAuth(tc.provider)
-			case "service-account":
-				credential = accountVertexCredential(t)
+			if tc.auth == "ChatGPT" || tc.auth == "OAuth" {
+				testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", tc.provider+"-auth.json"), accountOAuth(tc.provider))
 			}
-			testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", tc.provider+"-auth.json"), credential)
 			repo := projectRepo(t)
 			testdir.Write(t, filepath.Join(repo, "title.txt"), accountBook)
 			model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
@@ -99,6 +94,12 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 				}
 			})
 			c := startConsole(t, home, profile, model)
+			switch tc.auth {
+			case "API-key":
+				c.call("POST", "/api/accounts", map[string]string{"provider": tc.provider, "key": "fixture-key"}, 200)
+			case "service-account":
+				c.call("POST", "/api/accounts", accountVertexCredential(t), 200)
+			}
 			events := c.events(t.Context(), "")
 			path := c.createConversation(repo, "Read title.txt and tell me the title.")
 			c.waitReply(events, path, "The title is "+accountBook+".")

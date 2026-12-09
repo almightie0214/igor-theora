@@ -12,15 +12,16 @@ import (
 
 // Claude's OAuth API identifies the client by release version. Login retains
 // the last known minimum when the release service cannot be reached.
-func claudeOAuthUserAgent(ctx context.Context) string {
+func claudeOAuthUserAgent(ctx context.Context, client *http.Client) string {
 	const floor = "2.1.292"
 	version := floor
-	// The client's read idle deadline ends a stalled lookup; no fixed limit on top.
+	if client == nil {
+		client = NewHTTPClient(10 * time.Second)
+		defer client.CloseIdleConnections()
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/anthropics/claude-code/releases/latest", nil)
 	if err == nil {
 		req.Header.Set("Accept", "application/vnd.github+json")
-		client := NewHTTPClient(10 * time.Second)
-		defer client.CloseIdleConnections()
 		resp, err := client.Do(req)
 		if err == nil {
 			defer resp.Body.Close()

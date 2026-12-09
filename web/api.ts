@@ -58,6 +58,8 @@ export interface Project { repo: string; name: string }
 export interface Account {
   provider: string
   account: string
+  kind?: 'subscription' | 'key' | 'service_account'
+  auth_error?: string
   logged_in: boolean
   email?: string
   plan?: string
@@ -67,7 +69,14 @@ export interface Account {
   windows?: { label: string; remaining_percent: number | null; resets_at: string | null; severity?: string }[]
 }
 
-export interface AccountList { accounts: Account[]; order_error?: string }
+export interface AccountProvider { id: string; name: string; login: boolean; key: boolean; service_account: boolean; judge_only: boolean }
+export interface AccountLogin { provider: string; url?: string; code?: string; error?: string }
+export interface AccountList { accounts: Account[]; providers: AccountProvider[]; order_error?: string; login?: AccountLogin }
+
+export function dismissAccountLogin(failedProvider?:string) {
+  const query = failedProvider ? '?failed='+encodeURIComponent(failedProvider) : ''
+  return request('/api/accounts/login'+query,undefined,undefined,'DELETE')
+}
 
 export const loginMessage = '콘솔 토큰이 없습니다 · theora console이 출력한 주소로 다시 여세요'
 let loginRequired = false

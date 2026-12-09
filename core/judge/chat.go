@@ -15,8 +15,8 @@ import (
 const scoreTool = "submit_scores"
 
 func (c Checker) score(ctx context.Context, t config.Target, state any, q map[string]question) (scores, error) {
-	if t.Provider == "typesafe" {
-		return c.jev(ctx, t.Model, state, q)
+	if p, _ := codex.ProviderByID(t.Provider); p.JudgeOnly {
+		return c.decision(ctx, t, state, q)
 	}
 	raw, err := json.Marshal(map[string]any{"state": state, "questions": q})
 	if err != nil {

@@ -2,6 +2,7 @@ package provider
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
@@ -111,4 +113,43 @@ func accountFiles(dir, provider string, order orderDoc) ([]accountFile, int, err
 		return cmp.Or(cmp.Compare(cmp.Or(ranks[a.key], end), cmp.Or(ranks[b.key], end)), cmp.Compare(a.number, b.number))
 	})
 	return files, highest, nil
+}
+
+var ErrInvalidOrder = errors.New("이 provider의 현재 계정을 중복 없이 모두 지정하세요")
+
+func SetAccountOrder(ctx context.Context, dir, provider string, keys []string) (err error) {
+	if _, ok := codex.ProviderByID(provider); !ok || keys == nil {
+		return ErrInvalidOrder
+	}
+	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
+		return err
+	}
+	release, err := codex.LockFile(ctx, filepath.Join(dir, "accounts.lock"))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	order, _, err := readOrder(dir)
+	if err != nil {
+		return err
+	}
+	files, _, err := accountFiles(dir, provider, order)
+	if err != nil {
+		return err
+	}
+	remaining := make(map[string]bool, len(files))
+	for _, file := range files {
+		remaining[file.key] = true
+	}
+	for _, key := range keys {
+		if !remaining[key] {
+			return ErrInvalidOrder
+		}
+		delete(remaining, key)
+	}
+	if len(remaining) != 0 {
+		return ErrInvalidOrder
+	}
+	order[provider] = keys
+	return writeOrder(dir, order)
 }

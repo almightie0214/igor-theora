@@ -35,8 +35,8 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
         onClick={() => {if (word.delivery !== value) void change(value)}}>{label}</button>)}</span>
     <IconButton name="undo" label="거두기" disabled={busy} onClick={() => void change('withdrawn')}/></div>
 }
-export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}: {
-  view?: View; cli?: Task; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
+export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,version}: {
+  view?: View; cli?: Task; version:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
 }) {
   const [text,setText] = useState('')
   const [images,setImages] = useState<Attachment[]>([])
@@ -51,7 +51,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
   const defaults = useRead<{mode:Mode}>(view ? '' : '/api/permissions',defaultsVersion)
   const [chosen,setChosen] = useState<Mode>()
   const mode = view?.mode || chosen || defaults?.data?.mode || 'default'
-  const models = useChatModels()
+  const models = useChatModels(version)
   const [pick,setPick] = useState<Target>()
   const first = models?.data?.models[0]
   const model = view ? view.model : pick || models?.data?.default || (first && {provider:first.provider,model:first.model,effort:effortFor(first.efforts,'medium')})

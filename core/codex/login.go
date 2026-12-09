@@ -7,11 +7,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"sync"
 	"time"
 
@@ -22,7 +20,6 @@ var (
 	ErrStateMismatch            = errors.New("OAuth state mismatch")
 	ErrLoginTimeout             = errors.New("login timed out")
 	ErrAuthorizationCodeMissing = errors.New("OAuth authorization code missing")
-	ErrAlreadyLoggedIn          = errors.New("authentication file already exists")
 )
 
 type ErrProviderDenied struct{ Code string }
@@ -33,8 +30,8 @@ func (e *ErrProviderDenied) Error() string {
 
 type LoginOptions struct {
 	Config PKCEConfig
-	Path   string
-	Out    io.Writer
+	Client *http.Client
+	Show   func(url, code string) error
 }
 
 type loginResult struct {
@@ -43,9 +40,6 @@ type loginResult struct {
 }
 
 func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
-	if err := authAbsent(opts.Path); err != nil {
-		return nil, err
-	}
 	listener, err := listenLogin(opts.Config.Listen)
 	if err != nil {
 		return nil, err
@@ -62,7 +56,7 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := fmt.Fprintln(opts.Out, authURL); err != nil {
+	if err := opts.Show(authURL, ""); err != nil {
 		return nil, errors.New("write authorization URL failed")
 	}
 	result := make(chan loginResult, 1)
@@ -82,7 +76,7 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 		done = true
 		auth, err := finishLogin(ctx, opts, r.URL.Query(), state, verifier, redirect)
 		if err != nil {
-			http.Error(w, lang.Text(lang.Current(), "로그인 실패. 터미널을 확인하세요."), http.StatusBadRequest)
+			http.Error(w, lang.Text(lang.Current(), "로그인 실패. Theora로 돌아가 이유를 확인하세요."), http.StatusBadRequest)
 		} else if opts.Config.SuccessURL != "" {
 			http.Redirect(w, r, opts.Config.SuccessURL, http.StatusFound)
 		} else {
@@ -114,15 +108,6 @@ func Login(ctx context.Context, opts LoginOptions) (*Auth, error) {
 		return nil, ctx.Err()
 	}
 	return nil, fmt.Errorf("serve login callback: %w", err)
-}
-
-func authAbsent(path string) error {
-	if _, err := os.Lstat(path); err == nil {
-		return ErrAlreadyLoggedIn
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("inspect authentication path: %w", err)
-	}
-	return nil
 }
 
 func listenLogin(address string) (net.Listener, error) {
@@ -172,8 +157,11 @@ func finishLogin(ctx context.Context, opts LoginOptions, query url.Values, state
 		return nil, ErrAuthorizationCodeMissing
 	}
 	contentType, body := loginExchange(opts.Config, query.Get("code"), redirect, verifier, state)
-	client := NewHTTPClient(120 * time.Second)
-	defer client.CloseIdleConnections()
+	client := opts.Client
+	if client == nil {
+		client = NewHTTPClient(120 * time.Second)
+		defer client.CloseIdleConnections()
+	}
 	token, err := exchangeTokens(ctx, client, opts.Config.TokenURL, contentType, body, nil, 0)
 	if err != nil {
 		return nil, err

@@ -55,14 +55,10 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	if err != nil {
 		return Roles{}, err
 	}
-	pool := &accounts{dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress, windows: map[[2]string]int{}}
-	for _, targets := range configured.All() {
-		for _, t := range targets {
-			if t.ContextWindow > 0 {
-				pool.windows[[2]string{t.Provider, t.Model}] = t.ContextWindow
-			}
-		}
+	if err := states.ApplyModelWindows(context.Background()); err != nil {
+		return Roles{}, err
 	}
+	pool := &accounts{dir: dir, http: client, files: make(map[string]*account), states: states, progress: progress}
 	bind := func(name string, targets []config.Target) *Role {
 		if len(targets) == 0 {
 			return nil
@@ -115,13 +111,15 @@ func CheckRoles(roles config.Roles) error {
 
 // targetProblem checks one target; window is the context_window another role gave the same model.
 func targetProblem(role string, t config.Target, duplicate bool, window int) string {
-	jev := role == "judge" && t.Provider == "typesafe"
+	p, known := codex.ProviderByID(t.Provider)
 	switch {
 	case !validThresholds(role, t.Thresholds):
 		return "thresholds는 판정 대상에 0에서 1 사이로 설정해야 합니다"
-	case !jev && providerPresets[t.Provider] == nil:
+	case !known:
 		return fmt.Sprintf("알 수 없는 provider %q", t.Provider)
-	case strings.TrimSpace(t.Model) == "" || !jev && strings.TrimSpace(t.Effort) == "":
+	case p.JudgeOnly && role != "judge":
+		return p.Name + "은 판정 역할에서만 사용할 수 있습니다"
+	case strings.TrimSpace(t.Model) == "" || !p.JudgeOnly && strings.TrimSpace(t.Effort) == "":
 		return "model과 effort가 필요합니다"
 	case t.ServiceTier != "" && t.Provider != "codex":
 		return "service_tier는 codex만 설정할 수 있습니다"
@@ -153,7 +151,7 @@ func (roles Roles) targets(yield func(*Role, config.Target) bool) {
 			continue
 		}
 		for _, t := range r.targets {
-			if t.Provider == "typesafe" {
+			if p, _ := codex.ProviderByID(t.Provider); p.JudgeOnly {
 				continue
 			}
 			if !yield(r, t) {
@@ -163,32 +161,64 @@ func (roles Roles) targets(yield func(*Role, config.Target) bool) {
 	}
 }
 
-// RefreshModels visits each configured provider/model pair once across all roles
+// RefreshModels takes one before-and-after snapshot per provider across all roles
 // and reports targets the fresh catalog rejects.
 func (roles Roles) RefreshModels(ctx context.Context, filter string, out io.Writer) error {
 	seen := map[[2]string]bool{}
+	byProvider := map[string]modelRefresh{}
 	var failures []error
-	for r, t := range roles.targets {
+	for _, t := range roles.targets {
 		key := [2]string{t.Provider, t.Model}
 		if seen[key] || (filter != "" && t.Provider != filter) {
 			continue
 		}
 		seen[key] = true
-		old, info, err := r.modelInfo(ctx, t.Provider, t.Model, true, t.ContextWindow)
-		if err == nil {
-			err = roles.checkModel(t.Provider, t.Model, info)
+		catalog, ok := byProvider[t.Provider]
+		if !ok {
+			catalog = roles.pool.refreshSnapshot(ctx, t.Provider)
+			byProvider[t.Provider] = catalog
 		}
+		old := catalog.before[t.Model].Window
+		info, note, err := roles.refreshedModel(t, catalog)
 		if err != nil {
-			fmt.Fprintf(out, "%s/%s %d → 실패: %v\n", t.Provider, t.Model, old, err)
+			fmt.Fprintf(out, "%s/%s %d → 실패: %s%s\n", t.Provider, t.Model, old, strings.Join(strings.Fields(err.Error()), " "), note)
 			failures = append(failures, err)
 		} else {
-			fmt.Fprintf(out, "%s/%s %d → %d · effort %s · tier %s\n", t.Provider, t.Model, old, info.Window, featureList(info.Efforts), featureList(info.ServiceTiers))
+			fmt.Fprintf(out, "%s/%s %d → %d · effort %s · tier %s%s\n", t.Provider, t.Model, old, info.Window, featureList(info.Efforts), featureList(info.ServiceTiers), note)
 		}
 	}
 	if len(seen) == 0 {
 		return fmt.Errorf("설정에 해당 모델이 없습니다: %s", filter)
 	}
 	return errors.Join(failures...)
+}
+
+func (roles Roles) refreshedModel(t config.Target, catalog modelRefresh) (codex.Model, string, error) {
+	info := catalog.after[t.Model]
+	if catalog.err != nil {
+		return info, "", catalog.err
+	}
+	note := ""
+	if catalog.lookupErr != nil {
+		if errors.Is(catalog.lookupErr, ErrNoAccount) {
+			// The last logout deletes the catalog. CLI can still report the configured window.
+			for _, target := range roles.targets {
+				if t.Provider == target.Provider && t.Model == target.Model && target.ContextWindow > 0 {
+					info.Window, info.Configured = target.ContextWindow, true
+					break
+				}
+			}
+		}
+		if !info.Configured {
+			return info, "", catalog.lookupErr
+		}
+		note = " · 목록 조회 실패: " + strings.Join(strings.Fields(catalog.lookupErr.Error()), " ") + " · 지정값 사용"
+	}
+	info, err := usableModel(t.Provider, t.Model, info)
+	if err == nil {
+		err = roles.checkModel(t.Provider, t.Model, info)
+	}
+	return info, note, err
 }
 
 func (roles Roles) checkModel(provider, model string, info codex.Model) error {

@@ -40,9 +40,19 @@ func (s *Store) Accounts() ([]AccountSnapshot, error) {
 	})
 }
 
-func (s *Store) DeleteAccount(provider, account string) error {
-	_, err := s.exec("DELETE FROM accounts WHERE provider=? AND account=?", provider, account)
-	return err
+func (s *Store) DeleteAccount(provider, account string, last bool) error {
+	return s.write(func(tx *sql.Tx) error {
+		if last {
+			if _, err := tx.Exec("DELETE FROM provider_model_queries WHERE provider=?", provider); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("DELETE FROM provider_models WHERE provider=?", provider); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec("DELETE FROM accounts WHERE provider=? AND account=?", provider, account)
+		return err
+	})
 }
 
 // Compare the revision in SQL: another process may already have rejected a newer login.

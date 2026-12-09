@@ -12,11 +12,13 @@ import (
 
 // Model holds catalog metadata. A nil list means the provider did not report it.
 type Model struct {
-	Window       int
-	Efforts      []string
-	ServiceTiers []string
-	// Configured marks a Window taken from the role settings instead of the list.
+	Window         int
+	ProviderWindow int
+	Efforts        []string
+	ServiceTiers   []string
+	// Window is the effective size read from storage; ProviderWindow is the original size.
 	Configured bool
+	ManualOnly bool // The model has an override but was absent from the provider catalog.
 }
 
 type listedModel struct {
@@ -80,7 +82,7 @@ func (levels *effortLevels) UnmarshalJSON(data []byte) error {
 }
 
 func (m listedModel) metadata() Model {
-	info := Model{Window: cmp.Or(m.MaxInput, m.MaxContext, m.Window, m.ContextLength, m.InputLimit, m.MaxPrompt)}
+	info := Model{ProviderWindow: cmp.Or(m.MaxInput, m.MaxContext, m.Window, m.ContextLength, m.InputLimit, m.MaxPrompt)}
 	if m.ReasoningLevels != nil {
 		info.Efforts = make([]string, 0, len(m.ReasoningLevels))
 		for _, level := range m.ReasoningLevels {
@@ -119,7 +121,7 @@ func (page modelPage) collect(models map[string]Model) {
 				id = path.Base(m.Name)
 			}
 			info := m.metadata()
-			if info.Window <= 0 || id == "" {
+			if id == "" {
 				continue
 			}
 			models[id] = info

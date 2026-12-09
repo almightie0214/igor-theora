@@ -32,12 +32,7 @@ const (
 )
 
 // Does not use CLI credentials.
-func LoginDevice(ctx context.Context, path string, show func(url, code string) error) (*Auth, error) {
-	if err := authAbsent(path); err != nil {
-		return nil, err
-	}
-	client := NewHTTPClient(30 * time.Second)
-	defer client.CloseIdleConnections()
+func LoginDevice(ctx context.Context, client *http.Client, show func(url, code string) error) (*Auth, error) {
 	code, err := requestDeviceCode(ctx, client)
 	if err != nil {
 		return nil, err
@@ -48,7 +43,7 @@ func LoginDevice(ctx context.Context, path string, show func(url, code string) e
 	if err := show(code.URL, code.User); err != nil {
 		return nil, errors.New("show device authorization failed")
 	}
-	auth, err := pollDevice(ctx, client, path, code)
+	auth, err := pollDevice(ctx, client, code)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, ErrLoginTimeout
 	}
@@ -68,6 +63,10 @@ func requestDeviceCode(ctx context.Context, client *http.Client) (deviceCode, er
 	if code.Device == "" || code.User == "" || code.URL == "" {
 		return code, errors.New("incomplete device authorization")
 	}
+	verification, err := url.Parse(code.URL)
+	if err != nil || verification.Scheme != "https" || verification.Hostname() == "" || verification.User != nil {
+		return code, errors.New("invalid device login address")
+	}
 	if code.Expires == 0 {
 		code.Expires = 600
 	}
@@ -80,7 +79,7 @@ func requestDeviceCode(ctx context.Context, client *http.Client) (deviceCode, er
 	return code, nil
 }
 
-func pollDevice(ctx context.Context, client *http.Client, path string, code deviceCode) (*Auth, error) {
+func pollDevice(ctx context.Context, client *http.Client, code deviceCode) (*Auth, error) {
 	interval := time.Duration(code.Interval) * time.Second
 	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "client_id": {xaiClientID}, "device_code": {code.Device}}
 	for {
@@ -109,7 +108,7 @@ func pollDevice(ctx context.Context, client *http.Client, path string, code devi
 			return nil, ErrDeviceExpired
 		case "":
 			if status == http.StatusOK {
-				return deviceAuth(ctx, path, result.tokenResponse)
+				return deviceAuth(result.tokenResponse)
 			}
 		}
 		return nil, errors.New("device token exchange rejected")
@@ -139,7 +138,7 @@ func devicePost(ctx context.Context, client *http.Client, endpoint string, form 
 	return resp.StatusCode, nil
 }
 
-func deviceAuth(ctx context.Context, path string, token tokenResponse) (*Auth, error) {
+func deviceAuth(token tokenResponse) (*Auth, error) {
 	if token.AccessToken == "" || token.RefreshToken == "" || token.ExpiresIn <= 0 || token.ExpiresIn > int64((1<<63-1)/time.Second) {
 		return nil, errors.New("incomplete device token response")
 	}
@@ -152,7 +151,6 @@ func deviceAuth(ctx context.Context, path string, token tokenResponse) (*Auth, e
 			return nil, err
 		}
 	}
-	auth := &Auth{Provider: "xai", AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: claims.Sub, Email: claims.Email,
-		ExpiresAt: time.Now().Add(time.Duration(token.ExpiresIn) * time.Second), path: path}
-	return persistLogin(ctx, auth)
+	return &Auth{Provider: "xai", AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: claims.Sub, Email: claims.Email,
+		ExpiresAt: time.Now().Add(time.Duration(token.ExpiresIn) * time.Second)}, nil
 }

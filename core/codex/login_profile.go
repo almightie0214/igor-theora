@@ -70,26 +70,12 @@ func loginAuth(ctx context.Context, opts LoginOptions, token tokenResponse) (*Au
 	}
 	ua := ""
 	if opts.Config.Provider == "claude" {
-		ua = claudeOAuthUserAgent(ctx)
+		ua = claudeOAuthUserAgent(ctx, opts.Client)
 	}
 	email := token.Account.Email
 	if opts.Config.Provider == "codex" || opts.Config.Provider == "xai" {
 		email = emailFromJWT(token.IDToken)
 	}
-	auth := &Auth{Provider: opts.Config.Provider, AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: account, Email: email, UserAgent: ua,
-		ExpiresAt: time.Now().Add(time.Duration(token.ExpiresIn) * time.Second), path: opts.Path}
-	return persistLogin(ctx, auth)
-}
-
-func persistLogin(ctx context.Context, auth *Auth) (*Auth, error) {
-	if err := authAbsent(auth.path); err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := saveAuth(auth); err != nil {
-		return nil, err
-	}
-	return auth, nil
+	return &Auth{Provider: opts.Config.Provider, AccessToken: token.AccessToken, RefreshToken: token.RefreshToken, IDToken: token.IDToken, AccountID: account, Email: email, UserAgent: ua,
+		ExpiresAt: time.Now().Add(time.Duration(token.ExpiresIn) * time.Second)}, nil
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"time"
@@ -35,7 +36,35 @@ func (a *consoleAPI) roleSettings(*http.Request) (any, error) {
 	for _, p := range codex.Providers {
 		providers = append(providers, p.ID)
 	}
-	return map[string]any{"roles": lists, "providers": providers, "judge_problems": a.judgeProblems.Targets(a.profile, roles.Judge)}, nil
+	accounts, err := consoleAccounts(a.home, a.profile, a.db)
+	if err != nil {
+		return nil, err
+	}
+	problems := map[string]string{}
+	for _, account := range accounts.Accounts {
+		p, _ := codex.ProviderByID(account.Provider)
+		if !p.JudgeOnly {
+			continue
+		}
+		if existing, seen := problems[p.ID]; seen && existing == "" {
+			continue
+		}
+		switch {
+		case account.AuthError != "":
+			problems[p.ID] = account.AuthError
+		case !account.LoggedIn:
+			problems[p.ID] = "키 없음"
+		case account.Rejection != nil:
+			problems[p.ID] = account.Rejection.Reason
+		default:
+			problems[p.ID] = ""
+		}
+	}
+	cached, err := a.db.CatalogProviders()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"cached_providers": cached, "roles": lists, "providers": providers, "judge_problems": a.judgeProblems.Targets(roles.Judge, problems)}, nil
 }
 
 func (a *consoleAPI) saveRoles(r *http.Request) (any, error) {
@@ -53,8 +82,10 @@ func (a *consoleAPI) saveRoles(r *http.Request) (any, error) {
 	if err := config.SaveRoles(a.home, body.Roles); err != nil {
 		return nil, err
 	}
-	a.loadConversationRoles()
-	a.settingsChanged()
+	defer a.settingsChanged()
+	if err := a.loadConversationRoles(); err != nil {
+		return nil, fmt.Errorf("역할 설정을 저장했지만 다시 적용하지 못했습니다: %w", err)
+	}
 	return body, nil
 }
 

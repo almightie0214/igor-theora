@@ -147,6 +147,9 @@ func (m chatModel) RefreshWindow(ctx context.Context, provider, model string) (i
 }
 
 func checkModel(t config.Target) error {
+	if p, _ := codex.ProviderByID(t.Provider); p.JudgeOnly {
+		return fmt.Errorf("%s은 판정 역할에서만 사용할 수 있습니다", p.Name)
+	}
 	if t.Provider == "" || t.Model == "" || t.Effort == "" {
 		return errors.New("대화 모델 없음: 모델과 effort를 고르세요")
 	}

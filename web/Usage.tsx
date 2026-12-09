@@ -1,7 +1,6 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
-import { AlertDialog } from '@astryxdesign/core/AlertDialog'
-import { conversationPath, errorText, request, roleName, taskPath, type Account, type UsageTotals } from './api'
-import { CopyButton, IconButton } from './icons'
+import { Fragment, useEffect, useState } from 'react'
+import { conversationPath, roleName, taskPath, type UsageTotals } from './api'
+import { IconButton } from './icons'
 import { useRead } from './useRead'
 import { hasTokens, TokenUsage } from './TokenUsage'
 import './settings.css'
@@ -10,88 +9,6 @@ type Detail = {usage: UsageTotals; role: string; provider: string; model: string
 type Row = {usage: UsageTotals; kind: 'task' | 'conversation'; id: string; title: string; repo: string; last_at: string; details: Detail[]}
 type Report = {rows: Row[]; total: UsageTotals}
 const date = new Intl.DateTimeFormat('ko-KR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
-
-function resetTime(at: string | null, now: number) {
-  if (!at) return ''
-  const minutes = Math.ceil((Date.parse(at)-now)/60000)
-  if (minutes <= 0) return '재설정 시각 지남'
-  if (minutes < 60) return minutes+'분 후 재설정'
-  const hours = Math.floor(minutes/60)
-  return hours >= 24 ? Math.floor(hours/24)+'일 '+hours%24+'시간 후 재설정' : hours+'시간 '+minutes%60+'분 후 재설정'
-}
-
-function Accounts({accounts, refresh, now}: {accounts?: Account[]; refresh: () => void; now: number}) {
-  const [remove,setRemove] = useState<Account>()
-  // Keep the text while the dialog animates closed.
-  const shown = useRef<Account>(undefined)
-  if (remove) shown.current = remove
-  const target = shown.current
-  const [busy,setBusy] = useState('')
-  const [error,setError] = useState('')
-  const [failures,setFailures] = useState<Record<string,string>>({})
-  async function refreshQuota() {
-    setBusy('refresh')
-    setError('')
-    try {
-      const result = await request<{errors: Record<string,string>}>('/api/accounts/refresh',{})
-      setFailures(result.errors)
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy('')
-      refresh()
-    }
-  }
-  async function logout() {
-    if (!remove) return
-    setBusy('logout')
-    setError('')
-    try {
-      await request('/api/accounts/'+encodeURIComponent(remove.account),undefined,undefined,'DELETE')
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      refresh()
-      setBusy('')
-      setRemove(undefined)
-    }
-  }
-  return <section aria-labelledby="accounts-heading">
-    <div className="settings-heading"><h2 id="accounts-heading">계정</h2><div className="settings-end">
-      {busy === 'refresh' && <span role="status">조회 중…</span>}
-      <IconButton name="refresh" label="한도·잔액 다시 조회" disabled={!!busy} onClick={refreshQuota}/>
-    </div></div>
-    {error && <p className="banner err" role="alert">{error}</p>}
-    {!accounts && <p role="status">계정을 읽는 중…</p>}
-    {accounts?.length === 0 && <p className="settings-note"><code>theora login &lt;provider&gt;</code>로 로그인하세요.</p>}
-    {accounts?.map(a => {
-      const command = 'theora login '+a.provider
-      return <div className="account-row" key={a.account || a.provider}>
-        <div className="account-identity"><strong>{a.account || a.provider}</strong>
-          {a.logged_in && <small>{[a.provider === a.account ? '' : a.provider,a.email].filter(Boolean).join(' · ')}</small>}</div>
-        <div className="account-info">
-          {!a.logged_in ? <span className="account-state"><i className="dot warn"/>로그인 없음 · <code>{command}</code></span> : <>
-            <div className="account-billing">{a.plan && <b>{a.plan}</b>}{a.credits && <span>잔액 <b>{a.credits}</b></span>}
-              {(a.credit_state === 'usable' || a.credit_state === 'none') && <span>{a.credit_state === 'usable' ? '추가 사용 가능' : '추가 사용 불가'}</span>}</div>
-            {a.rejection && <span className="account-state"><i className="dot err"/>{['거부됨' + (a.rejection.status ? ' '+a.rejection.status : ''), a.rejection.reason, '다시 로그인 필요'].filter(Boolean).join(' · ')} · <code>{command}</code></span>}
-            {a.windows?.map(w => <div className="quota-window" key={w.label}><span>{w.label}</span>
-              <span className="quota-track" aria-hidden="true">{w.remaining_percent !== null && <i className={w.severity || ''}
-                style={{width:Math.max(0,Math.min(100,w.remaining_percent))+'%'}}/>}</span>
-              <b>{w.remaining_percent !== null && Math.round(w.remaining_percent)+'% 남음'}</b>
-              <time dateTime={w.resets_at || undefined} title={w.resets_at || undefined}>{resetTime(w.resets_at,now)}</time>
-            </div>)}
-            {failures[a.account] && <p className="banner err" role="alert">{failures[a.account]}</p>}
-          </>}
-        </div>
-        {a.logged_in ? <IconButton name="logout" label={a.account+' 로그아웃'} disabled={!!busy} onClick={() => setRemove(a)}/> :
-          <CopyButton text={command} label={command+' 명령 복사'}/>}
-      </div>
-    })}
-    <AlertDialog className="stop-dialog" width={420} isOpen={!!remove} onOpenChange={open => { if (!open && !busy) setRemove(undefined) }}
-      title={target ? target.account+' 계정을 로그아웃할까요?' : ''} description={target ? '이 계정의 인증 파일과 저장된 한도·잔액을 지웁니다. 다시 쓰려면 theora login '+target.provider+'를 실행하세요.' : ''}
-      cancelLabel="취소" actionLabel="로그아웃" isActionLoading={busy === 'logout'} onAction={logout}/>
-  </section>
-}
 
 function UsageRows({report,project,navigate}: {report: Report; project: string; navigate: (path: string) => void}) {
   const [expanded,setExpanded] = useState('')
@@ -126,8 +43,8 @@ function UsageRows({report,project,navigate}: {report: Report; project: string; 
   </>
 }
 
-export function Usage({accounts, accountError, project, version, refresh, navigate}: {
-  accounts?: Account[]; accountError?: string; project: string; version: number; refresh: () => void; navigate: (path: string) => void
+export function Usage({project, version, navigate}: {
+  project: string; version: number; navigate: (path: string) => void
 }) {
   const [days,setDays] = useState(7)
   const [now,setNow] = useState(Date.now)
@@ -145,8 +62,6 @@ export function Usage({accounts, accountError, project, version, refresh, naviga
   }
   const result = useRead<Report>('/api/usage?'+query,version)
   return <div className="col settings-page usage-page">
-    {accountError && <p className="banner err" role="alert">{accountError}</p>}
-    <Accounts accounts={accounts} refresh={refresh} now={now}/>
     <section aria-labelledby="tokens-heading"><div className="settings-heading"><h2 id="tokens-heading">토큰</h2>
       <select className="settings-end" aria-label="사용량 기간" value={days} onChange={e => setDays(Number(e.target.value))}>
         <option value={1}>오늘</option><option value={7}>7일</option><option value={30}>30일</option><option value={0}>전체</option>
