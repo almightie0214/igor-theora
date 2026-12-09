@@ -1,9 +1,15 @@
 .chat{flex:1;overflow:auto;padding:20px 24px 12px;min-height:0}
 .chat>div,.ccol>div{max-width:760px;margin:0 auto}
-.msg{margin:0 0 14px;font-size:14px;line-height:1.6}
+.msg{margin:0 0 14px}
 .msg.me{display:flex;justify-content:flex-end;align-items:center;gap:8px}
 .msg.me>div{background:var(--recess);border-radius:12px;padding:8px 12px;max-width:80%}
-.toolsum{display:inline-flex;align-items:center;gap:4px;min-height:28px;border-radius:6px;padding-right:6px;font-size:13px;color:var(--muted);margin-bottom:4px;cursor:pointer}
+.toolsum,.permission-line{display:flex;align-items:center;gap:4px;min-height:28px;margin-bottom:4px;font-size:13px;white-space:nowrap}
+@media (pointer:coarse){.toolsum,.permission-line{min-height:44px}}
+.toolsum{width:fit-content;max-width:100%;padding-right:6px;color:var(--muted);cursor:pointer}
+.permission-line{color:var(--soft);overflow:hidden}
+.toolsum code,.permission-line code,.permission-line .reason{overflow:hidden;text-overflow:ellipsis}
+.toolsum code{font:.9em var(--mono)}
+.toolsum span,.toolsum b,.permission-line time{flex:none}
 .dayl{font-size:12px;color:var(--muted);text-align:center;margin:4px 0 14px}
 .working{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
 /* a Task registered in this conversation: one folded line; click = show it in the panel */
@@ -47,12 +53,14 @@
 .empty>div{flex-shrink:0}
 .markdown{overflow-wrap:anywhere}
 .markdown p{margin:0}
-.markdown p+p,.markdown :is(pre,ul,ol,.md-table){margin:8px 0}
+.markdown p+p,.markdown :is(pre,ul,ol),.markdown .md-table{margin:8px 0}
+.markdown li>:is(ul,ol){margin:0}
 .markdown h1,.markdown h2,.markdown h3,.markdown h4,.markdown h5,.markdown h6{margin:10px 0 4px;font-weight:600;line-height:1.4}
 .markdown h1{font-size:20px}.markdown h2{font-size:18px}.markdown h3{font-size:16px}
 .markdown ul,.markdown ol{padding-inline-start:24px;list-style:revert}
 .markdown pre,.permit pre{overflow:auto;background:var(--recess);border-radius:8px;padding:8px 10px}
-.markdown code,.permit code,.permit pre,.tool-call code{font:12px/1.6 var(--mono)}
+.markdown code{font-family:var(--mono);font-size:.9em}
+.permit code,.permit pre,.tool-call code{font:12px/1.6 var(--mono)}
 .markdown pre{white-space:pre;overflow-wrap:normal}
 .markdown a,.source-text a{color:var(--accent-fg);text-decoration:underline}
 .md-table{overflow:auto}
@@ -60,7 +68,7 @@
 .md-table td,.md-table th{white-space:normal}
 .toolgroup summary{list-style:none;line-height:1.6}
 .toolgroup summary::-webkit-details-marker{display:none}
-.tool-call,.permission-line,.notice{font-size:13px;color:var(--soft);margin-bottom:8px;overflow-wrap:anywhere}
+.tool-call,.notice{font-size:13px;color:var(--soft);margin-bottom:8px;overflow-wrap:anywhere}
 .notice>summary{cursor:pointer}
 .tool-call{padding-left:20px}
 .failure,.input-error,[role=alert].input-error{color:var(--err)}
@@ -121,6 +129,6 @@ fieldset.permit-fields{border:0;margin:0;padding:0}
   .frame>.sheet{position:absolute;inset:calc(28px + env(safe-area-inset-top)) 0 0;grid-area:auto}
   .sheet .ptab{flex:1}
   .sheet .ptabs .meta{display:none}
-  .toolsum,.ctx,.cbox select,.project-list button,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.permit-fields :is(input:not([type=checkbox]),label,.btn){min-height:44px}
+  .toolsum,.permission-line,.ctx,.cbox select,.project-list button,.fname,.todo-list label,.permit label,.permit input:not([type=checkbox]),.permit-fields :is(input:not([type=checkbox]),label,.btn){min-height:44px}
   .folders li{grid-template-columns:1fr 44px}
 }

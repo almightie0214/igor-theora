@@ -18,10 +18,16 @@ function inline(text: string): ReactNode[] {
   })
 }
 const cells = (line: string) => line.trim().replace(/^\||\|$/g,'').split('|').map(s => s.trim())
-const list = /^\s*(-|\*|\+|\d+\.)\s+(.+)$/
-export function Markdown({text}: {text: string}) {
-  const lines = text.replace(/\r\n?/g,'\n').split('\n')
-  const blocks: ReactNode[] = []
+const list = /^(\s*)([-*+]|\d+\.)\s+/
+function measurePrefix(text: string, limit = Infinity) {
+  let width = 0, length = 0
+  while (length < text.length && width < limit) {
+    width += text[length++] === '\t' ? 4 - width % 4 : 1
+  }
+  return {width, length}
+}
+function blocks(lines: string[]): ReactNode[] {
+  const result: ReactNode[] = []
   const table = (i: number) => lines[i]?.includes('|') && lines[i+1]?.includes('|') && cells(lines[i+1]).every(s => /^:?-{3,}:?$/.test(s))
   const heading = /^(#{1,6})\s+(.+)$/
   for (let i = 0; i < lines.length;) {
@@ -31,27 +37,47 @@ export function Markdown({text}: {text: string}) {
       const code = []
       while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) code.push(lines[i++])
       i++
-      blocks.push(<pre key={start}><code>{code.join('\n')}</code></pre>)
+      result.push(<pre key={start}><code>{code.join('\n')}</code></pre>)
     } else if (heading.test(line)) {
       const [, hashes, title] = heading.exec(line)!
-      blocks.push(createElement('h' + hashes.length, {key:start}, inline(title)))
+      result.push(createElement('h' + hashes.length, {key:start}, inline(title)))
     } else if (table(start)) {
       i++
       const rows = []
       while (lines[i]?.includes('|')) rows.push(cells(lines[i++]))
-      blocks.push(<div key={start} className="md-table"><table><thead><tr>{cells(line).map((v,j) => <th key={j}>{inline(v)}</th>)}</tr></thead>
+      result.push(<div key={start} className="md-table"><table><thead><tr>{cells(line).map((v,j) => <th key={j}>{inline(v)}</th>)}</tr></thead>
         <tbody>{rows.map((row,k) => <tr key={k}>{row.map((v,j) => <td key={j}>{inline(v)}</td>)}</tr>)}</tbody></table></div>)
     } else if (list.test(line)) {
-      const ordered = /^\s*\d/.test(line)
-      const items = [line]
-      while (list.test(lines[i] || '') && /^\s*\d/.test(lines[i]) === ordered) items.push(lines[i++])
-      const Tag = ordered ? 'ol' : 'ul'
-      blocks.push(<Tag key={start}>{items.map((s,j) => <li key={j}>{inline(list.exec(s)![2])}</li>)}</Tag>)
+      let item = list.exec(line)!
+      const base = measurePrefix(item[1]).width, first = parseInt(item[2], 10)
+      const ordered = !Number.isNaN(first)
+      const items: ReactNode[] = []
+      for (;;) {
+        const body = [item.input.slice(item[0].length)]
+        const markerEnd = base + item[2].length
+        const contentStart = measurePrefix(item[0]).width
+        while (i < lines.length) {
+          const next = lines[i], indent = /^\s*/.exec(next)![0]
+          const {width, length} = measurePrefix(indent, contentStart)
+          if (indent.length < next.length && width <= markerEnd) break
+          body.push(' '.repeat(Math.max(0, width - contentStart)) + next.slice(length))
+          i++
+        }
+        items.push(<li key={items.length}>{blocks(body)}</li>)
+        const sibling = list.exec(lines[i] || '')
+        if (!sibling || measurePrefix(sibling[1]).width !== base || /^\d/.test(sibling[2]) !== ordered) break
+        item = sibling
+        i++
+      }
+      result.push(ordered ? <ol key={start} start={first === 1 ? undefined : first}>{items}</ol> : <ul key={start}>{items}</ul>)
     } else {
       const paragraph = [line]
       while (lines[i]?.trim() && !/^\s*```/.test(lines[i]) && !heading.test(lines[i]) && !list.test(lines[i]) && !table(i)) paragraph.push(lines[i++])
-      blocks.push(<p key={start}>{paragraph.map((s,j) => <Fragment key={j}>{j > 0 && <br/>}{inline(s)}</Fragment>)}</p>)
+      result.push(<p key={start}>{paragraph.map((s,j) => <Fragment key={j}>{j > 0 && <br/>}{inline(s)}</Fragment>)}</p>)
     }
   }
-  return <div className="markdown">{blocks}</div>
+  return result
+}
+export function Markdown({text}: {text: string}) {
+  return <div className="markdown">{blocks(text.replace(/\r\n?/g,'\n').split('\n'))}</div>
 }

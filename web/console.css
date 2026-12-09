@@ -21,7 +21,7 @@
   --sel:color-mix(in oklab, var(--accent-fg) 16%, transparent);
   --sans:Pretendard,"Pretendard Variable","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
   --mono:"JetBrains Mono",Consolas,ui-monospace,monospace;
-  background:var(--bg); color:var(--ink); font:14px/1.5 var(--sans);
+  background:var(--bg); color:var(--ink);
 }
 
 button{font:inherit;color:inherit}

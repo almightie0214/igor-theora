@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import type { Item } from './conversation'
 import { button, conversation, element, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage } from './console_fixture'
 
 it('behavior 79: the selected theme is visible when the console reopens', async () => {
@@ -50,7 +51,10 @@ it('behavior 82: only the open conversation streams and a retry replaces its pro
 it('behavior 83: an answer renders tables, code and links while script markup remains text', async () => {
   const markup = '<script>void 0</script>'
   const text = ['| Crop | Yield |','| --- | --- |','| Basil | 14 |','','```','seed basil','```','',
-    '[Field notes](https://example.org/notes)',markup].join('\n')
+    '[Field notes](https://example.org/notes)', markup, '',
+    '1. Prepare the soil', '', '2. Sow the seeds', '    - Basil', '\t- Mint', '',
+    '   Cover lightly.', '', '   ```', '   water gently', '   ```', '3. Label each bed', '',
+    'Next week', '3. Check the leaves'].join('\n')
   await open(conversation({items: [{id: 1, kind: 'assistant', text, recorded_at: stamp}]}))
   await element('main table th', 'Yield')
   await element('main table td', '14')
@@ -59,6 +63,66 @@ it('behavior 83: an answer renders tables, code and links while script markup re
   expect(link.getAttribute('href')).toBe('https://example.org/notes')
   await element('main p', markup)
   expect(document.querySelector('main script')).toBeNull()
+  const lists = document.querySelectorAll('main .markdown ol')
+  expect(lists).toHaveLength(2)
+  const steps = lists[0].children
+  expect(steps).toHaveLength(3)
+  expect(Array.from(steps[1].querySelectorAll('ul > li'), li => li.textContent)).toEqual(['Basil', 'Mint'])
+  expect(steps[1].lastElementChild?.querySelector('code')?.textContent).toBe('water gently')
+  expect(steps[1].querySelector('ul + p')?.textContent).toBe('Cover lightly.')
+  expect(steps[2].textContent).toBe('Label each bed')
+  expect(lists[0].hasAttribute('start')).toBe(false)
+  expect(lists[1].getAttribute('start')).toBe('3')
+})
+
+const seedCommand = 'sort seeds.txt'
+const seedRequest = {id: 'sort-seeds', tool: 'shell', action: 'shell', target: seedCommand, summary: '', rule: null}
+const seedAsk: Item = {id: 3, kind: 'permission', data: seedRequest, recorded_at: stamp}
+
+it('거부된 명령이 있는 턴에서 첫 명령과 거부 횟수를 보고 해당 호출을 펼친다', async () => {
+  await open(conversation({items: [
+    {id: 1, kind: 'assistant', text: 'Checking the seed list.', recorded_at: stamp},
+    {id: 2, kind: 'tools', recorded_at: stamp, calls: [{name: 'shell', summary: 'shell echo basil (종료 0)', exit_code: 0, paths: []}]},
+    seedAsk, {id: 4, kind: 'permission', data: {id: seedRequest.id, decision: 'deny'}, recorded_at: stamp},
+    {id: 5, kind: 'tools', recorded_at: stamp, calls: [{name: 'shell', summary: 'shell ' + seedCommand + ' · error: 사람이 거부함', exit_code: null, paths: []}]},
+    {id: 6, kind: 'assistant', text: 'Kept the original order.', recorded_at: stamp},
+  ]}))
+  await element('main p', 'Kept the original order.')
+  expect(document.querySelectorAll('.toolgroup')).toHaveLength(1)
+  expect(document.querySelector('.toolgroup[open]')).toBeNull()
+  expect(document.querySelector('.permission-line')).toBeNull()
+  const summary = await element('#item-2 summary', 'echo basil')
+  expect(summary.textContent).toMatch(/셸 echo basil.*외 1.*거부 1/)
+  expect(summary.textContent).not.toMatch(/종료|오류/)
+  summary.click()
+  const calls = (await element('details[open]', seedCommand)).querySelectorAll('.tool-call')
+  expect(calls[0].textContent?.trim()).toBe('셸 echo basil')
+  expect(calls[1].textContent?.trim()).toBe('셸 ' + seedCommand + ' · 거부됨')
+})
+
+it('이번만 허용한 명령은 실행 중에 권한 답이 보이고 결과가 오면 호출 줄에 결정이 붙는다', async () => {
+  const items: Item[] = [
+    {id: 1, kind: 'tools', recorded_at: stamp, calls: [{name: 'read', summary: 'read seeds.txt', exit_code: null, paths: []}]},
+    {id: 2, kind: 'assistant', text: 'Sorting the seed list.', recorded_at: stamp},
+    seedAsk, {id: 4, kind: 'permission', recorded_at: stamp, data: {id: seedRequest.id, decision: 'allow_once'}},
+  ]
+  await open(conversation({items, status: 'working'}))
+  const answer = await element('.permission-line', '이번만 허용됨')
+  expect(answer.textContent).toContain(seedCommand)
+  expect(document.querySelectorAll('.permission-line')).toHaveLength(1)
+  conversation({items: [...items, {id: 5, kind: 'tools', recorded_at: stamp, calls: [
+    {name: 'shell', summary: 'shell ' + seedCommand + ' (종료 2)', exit_code: 2, paths: []},
+    {name: 'read', summary: 'read labels.txt', exit_code: null, paths: []},
+  ]}]})
+  sendEvent('turn', {conversation: 'spring', role: 'tool'})
+  const summary = await element('#item-3 summary', seedCommand)
+  expect(document.querySelectorAll('.toolgroup')).toHaveLength(2)
+  expect(summary.textContent).toContain('오류 1')
+  expect(document.querySelector('.permission-line')).toBeNull()
+  summary.click()
+  const call = await element('details[open] .tool-call', seedCommand)
+  expect(call.textContent?.trim()).toBe('셸 ' + seedCommand + ' · 종료 2 · 이번만 허용됨')
+  expect((await element('details[open] .tool-call', 'labels.txt')).textContent?.trim()).toBe('읽기 labels.txt')
 })
 
 it('behavior 84: the shell permission card shows the working directory and supplied environment', async () => {
