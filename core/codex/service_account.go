@@ -143,7 +143,7 @@ func (c *Client) authorized(ctx context.Context, req *http.Request, sent *authVa
 		return c.http.Do(req)
 	}
 	stale := ""
-	for attempt := 0; attempt < 2; attempt++ {
+	for {
 		token, err := c.auth.bearer(ctx, c, *sent, stale)
 		if err != nil {
 			return nil, err
@@ -151,19 +151,18 @@ func (c *Client) authorized(ctx context.Context, req *http.Request, sent *authVa
 		sent.secrets = append(sent.secrets, token)
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err := c.http.Do(req)
-		if err != nil || resp.StatusCode != http.StatusUnauthorized {
+		if err != nil || resp.StatusCode != http.StatusUnauthorized || stale != "" {
 			return resp, err
 		}
 		resp.Body.Close()
 		stale = token
-		if attempt == 0 && req.GetBody != nil {
+		if req.GetBody != nil {
 			req.Body, err = req.GetBody()
 			if err != nil {
 				return nil, err
 			}
 		}
 	}
-	return nil, &ErrProviderRejected{Status: 401, Body: "vertex API key rejected", AuthRevision: sent.revision()}
 }
 
 func (v authValues) endpoint(endpoint, model string) string {

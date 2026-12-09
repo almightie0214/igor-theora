@@ -33,7 +33,6 @@
 .cbox .hint{font-size:12px;color:var(--muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (pointer:coarse){.cbox .hint{visibility:hidden}}
 .empty .lead{font-size:13px;color:var(--soft);text-align:center;margin:-6px 0 14px}
-.tagcli{font:10px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 3px}
 .frame .ib.send{width:32px;height:32px;background:var(--accent);color:var(--on-accent);border-radius:8px}
 .frame .ib.send:hover{background:var(--accent);filter:brightness(1.08)}
 .srow.big{height:32px}

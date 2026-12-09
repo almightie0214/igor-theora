@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -196,9 +197,18 @@ func (s *conversation) builtin(ctx context.Context, call codex.Item) (string, *R
 		return "error: " + err.Error(), nil
 	}
 	if call.Name == "write" || call.Name == "edit" {
-		s.work = &WorkFact{Action: "changed", Path: a.text["path"]}
+		s.recordChange(a.text["path"])
 	}
 	return "ok", nil
+}
+
+func (s *conversation) recordChange(path string) {
+	if s.WorkDir != "" && filepath.IsAbs(path) {
+		if relative, err := filepath.Rel(s.WorkDir, path); err == nil && filepath.IsLocal(relative) {
+			path = relative
+		}
+	}
+	s.work = &WorkFact{Action: "changed", Path: path}
 }
 
 func shellResult(res sandbox.Result, done bool, err error) string {

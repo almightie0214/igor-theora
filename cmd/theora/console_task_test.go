@@ -2,11 +2,17 @@ package main_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,7 +25,7 @@ import (
 type consoleJob struct {
 	t                       *testing.T
 	home, profile, repo, id string
-	plan, work              []codex.Item
+	plan, work, afterReport []codex.Item
 	onPlan                  func(context.Context) error
 }
 
@@ -53,6 +59,7 @@ func (j *consoleJob) answer(r *http.Request, req codex.Request) (codex.Response,
 			items := append(slices.Clone(j.work),
 				testdir.Call("write", "path", "edition.txt", "content", "First edition\n"),
 				testdir.Call("report", "status", "done", "summary", "edition ready"))
+			items = append(items, j.afterReport...)
 			return testdir.Reply(items...), nil
 		}
 	}
@@ -87,6 +94,13 @@ func (j *consoleJob) session(c *testConsole, role string) string {
 // Behavior 68: the Task list shows which registered Tasks are waiting, running or finished.
 func TestConsoleTaskListStates(t *testing.T) {
 	t.Parallel()
+	for _, reason := range []string{"passed", "canceled"} {
+		t.Run(reason, func(t *testing.T) { checkConsoleTaskStates(t, reason) })
+	}
+}
+
+func checkConsoleTaskStates(t *testing.T, reason string) {
+	t.Helper()
 	j := consoleNewJob(t)
 	waiting := consoleAddJob(t, j.home, j.profile, j.repo)
 	c := startConsole(t, j.home, j.profile, "")
@@ -129,64 +143,173 @@ func TestConsoleTaskListStates(t *testing.T) {
 	}
 	check(j.id, "running")
 	check(waiting.id, "waiting")
-	close(release)
-	if err := <-result; err != nil {
-		t.Fatal(err)
+	terminal := c.events(ctx, "")
+	if reason == "canceled" {
+		c.call("POST", "/api/tasks/"+j.id+"/stop", nil, http.StatusOK)
+	} else {
+		close(release)
 	}
+	waitTaskStatus(t, ctx, terminal, j.id, reason)
 	check(j.id, "stopped")
+	c.call("POST", "/api/tasks/"+j.id+"/stop", nil, http.StatusConflict)
+	err := <-result
+	if reason == "passed" && err != nil || reason == "canceled" && !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected %s, run returned %v", reason, err)
+	}
+}
+
+func waitTaskStatus(t *testing.T, ctx context.Context, events <-chan consoleEvent, task, status string) {
+	t.Helper()
+	for {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("waiting for %s %s: %v", task, status, ctx.Err())
+		case event, ok := <-events:
+			if !ok {
+				t.Fatalf("stream closed before %s %s", task, status)
+			}
+			if event.Kind != "task_status" {
+				continue
+			}
+			var row store.Event
+			if err := json.Unmarshal([]byte(event.Data), &row); err != nil {
+				t.Fatal(err)
+			}
+			if row.Task == task && row.Summary == status {
+				return
+			}
+		}
+	}
 }
 
 // Behavior 69: the session transcript shows how the selected shell command ended.
 func TestConsoleShellResult(t *testing.T) {
 	t.Parallel()
 	j := consoleNewJob(t)
-	const command = "echo edition-verified"
-	j.work = []codex.Item{testdir.Call("shell", "command", command)}
-	j.finish()
-	c := startConsole(t, j.home, j.profile, "")
-	var view session.Transcript
-	c.get(j.session(c, "implementer")+"/transcript", &view)
-	for _, cmd := range view.Commands {
-		if cmd.Command == command && cmd.Exit != nil && *cmd.Exit == 0 && slices.Contains(cmd.Tail, "edition-verified") {
-			return
-		}
-	}
-	t.Fatalf("missing completed command: %+v", view.Commands)
-}
-
-// Behavior 70: selecting a session context entry reveals its original text.
-func TestConsoleContextOriginal(t *testing.T) {
-	t.Parallel()
-	j := consoleNewJob(t)
 	const note = "Edition note\nPreserve the author's spelling."
-	j.work = []codex.Item{{Kind: "message", Role: "assistant", Text: note}}
-	j.finish()
+	slow := "sleep 30"
+	if runtime.GOOS == "windows" {
+		slow = "ping -n 30 127.0.0.1"
+	}
+	j.work = []codex.Item{
+		{Kind: "message", Role: "assistant", Text: note},
+		testdir.Call("report", "status", "not valid", "summary", "Rejected report"),
+		testdir.Call("shell", "command", "echo denied", "background", "invalid"),
+		testdir.Call("shell", "command", "echo edition-verified"),
+		testdir.Call("shell", "command", "exit 7"),
+		testdir.Call("shell", "command", slow, "timeout_seconds", 1),
+	}
+	// A call after a terminating report is archived but never receives a result.
+	j.afterReport = []codex.Item{testdir.Call("shell", "command", "echo pending")}
+	const projectInstructions = "# CLAUDE.md\nCheck the project files."
+	var contractBytes atomic.Int64
+	run := taskRunner(t, j.home, j.profile, j.id, func(r *http.Request, q codex.Request) (codex.Response, error) {
+		if testdir.HasTool(q, "write") {
+			if !testdir.ContainsText(q, projectInstructions) {
+				t.Error("missing project instructions")
+			}
+			contractBytes.Store(int64(len(q.Instructions) + len(projectInstructions)))
+		}
+		return j.answer(r, q)
+	})
+	if err := run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	c := startConsole(t, j.home, j.profile, "")
 	path := j.session(c, "implementer")
 	var view session.Transcript
 	c.get(path+"/transcript", &view)
-	for _, item := range view.Tail {
-		if item.Summary != "Edition note" {
-			continue
-		}
-		var raw struct{ Item codex.Item }
-		c.get(fmt.Sprintf("%s/entries/%d", path, item.ID), &raw)
-		if raw.Item.Text != note {
-			t.Fatalf("original note: %q", raw.Item.Text)
-		}
-		return
+	if got, want := view.Head.ContractBytes, int(contractBytes.Load()); want == 0 || got != want {
+		t.Fatalf("contract bytes: got %d, provider received %d", got, want)
 	}
-	t.Fatalf("edition note missing from context: %+v", view.Tail)
+	checkCommandResults(t, view)
+	checkReportLines(t, c, path, note)
+	var reviews []struct {
+		Text  string
+		Final bool
+	}
+	c.get(j.session(c, "reviewer")+"/reports", &reviews)
+	if len(reviews) == 0 || reviews[0].Text != "지적 없음" || !reviews[0].Final {
+		t.Fatalf("review report: %+v", reviews)
+	}
+}
+
+func checkCommandResults(t *testing.T, view session.Transcript) {
+	t.Helper()
+	if len(view.Commands) != 5 {
+		t.Fatalf("commands: %+v", view.Commands)
+	}
+	for _, cmd := range view.Commands {
+		if _, err := time.Parse(time.RFC3339, cmd.At); err != nil {
+			t.Fatal(err)
+		}
+	}
+	denied, success, failure, stopped, cut := view.Commands[0], view.Commands[1], view.Commands[2], view.Commands[3], view.Commands[4]
+	if denied.NotRun != "background must be a boolean" || !strings.Contains(strings.Join(denied.Tail, "\n"), denied.NotRun) ||
+		success.Exit == nil || *success.Exit != 0 || !slices.Contains(success.Tail, "edition-verified") ||
+		failure.Exit == nil || *failure.Exit != 7 || stopped.Stopped != "timeout" || stopped.StopText != "시간 제한에 걸림" || !cut.Cut {
+		t.Fatalf("command results: %+v", view.Commands)
+	}
+}
+
+func checkReportLines(t *testing.T, c *testConsole, path, note string) {
+	t.Helper()
+	var reports []struct {
+		At, Text string
+		Final    bool
+	}
+	c.get(path+"/reports", &reports)
+	if len(reports) != 2 || reports[0].Text != note || reports[0].Final || reports[1].Text != "edition ready" || !reports[1].Final {
+		t.Fatalf("reports: %+v", reports)
+	}
+	first, err := time.Parse(time.RFC3339, reports[0].At)
+	last, lastErr := time.Parse(time.RFC3339, reports[1].At)
+	if err != nil || lastErr != nil || last.Before(first) {
+		t.Fatalf("report times: %+v", reports)
+	}
 }
 
 // Behavior 71: a selected file shows its patch and an oversized patch shows a readable prefix marked as truncated.
 func TestConsoleFilePatch(t *testing.T) {
 	t.Parallel()
 	j := consoleNewJob(t)
+	for _, description := range []string{"Draft the chapter", "Revise the chapter"} {
+		j.plan = append(j.plan, testdir.Call("spawn", "description", description), testdir.Call("wait"))
+	}
 	large := "Edition appendix\n" + strings.Repeat("A line in the appendix.\n", 14000) + "End of appendix\n"
-	j.work = []codex.Item{testdir.Call("write", "path", "appendix.txt", "content", large)}
+	j.onPlan = func(context.Context) error {
+		work, err := filepath.Glob(filepath.Join(j.home, "theora-work", "*", "work"))
+		if err != nil || len(work) != 1 {
+			return fmt.Errorf("expected one fixture workspace, found %v: %v", work, err)
+		}
+		j.work = []codex.Item{
+			testdir.Call("write", "path", filepath.Join(work[0], "appendix.txt"), "content", large),
+			testdir.Call("shell", "command", "echo preface > preface.txt"),
+			testdir.Call("shell", "command", "echo chapter >> chapter.txt"),
+		}
+		return nil
+	}
 	j.finish()
 	c := startConsole(t, j.home, j.profile, "")
+	var listing struct {
+		Files []struct {
+			Path string
+			At   time.Time
+		}
+	}
+	trace := traceSnapshotGit(t, j.home)
+	c.get("/api/tasks/"+j.id+"/diff", &listing)
+	trace()
+	times := map[string]time.Time{}
+	for _, file := range listing.Files {
+		times[file.Path] = file.At
+	}
+	if times["appendix.txt"].IsZero() || !times["edition.txt"].After(times["appendix.txt"]) || times["chapter.txt"].Before(times["edition.txt"]) {
+		t.Fatalf("write and snapshot times: %+v", times)
+	}
+	if times["preface.txt"].IsZero() || !times["preface.txt"].Before(times["chapter.txt"]) {
+		t.Fatalf("expected the first piece's preface and last piece's chapter: %+v", times)
+	}
 	patch := func(file string) (string, bool) {
 		var view struct {
 			Patch     string
@@ -200,6 +323,40 @@ func TestConsoleFilePatch(t *testing.T) {
 	}
 	if p, cut := patch("appendix.txt"); !cut || !strings.Contains(p, "+Edition appendix") || strings.Contains(p, "+End of appendix") {
 		t.Fatalf("appendix patch: %.400s, truncated=%v", p, cut)
+	}
+}
+
+// Count actual Git commands during one console request using the fixture repository's Git config.
+func traceSnapshotGit(t *testing.T, home string) func() {
+	t.Helper()
+	configs, err := filepath.Glob(filepath.Join(home, "projects", "*", "internal.git", "snapshot-empty-config"))
+	if err != nil || len(configs) != 1 {
+		t.Fatalf("snapshot Git config: %v (%v)", configs, err)
+	}
+	log := filepath.Join(testdir.New(t), "git-trace.jsonl")
+	if _, err := testdir.Git(home, "config", "--file", configs[0], "trace2.eventTarget", filepath.ToSlash(log)); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		data, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var commands int
+		for line := range strings.Lines(string(data)) {
+			var record struct{ Event string }
+			if err := json.Unmarshal([]byte(line), &record); err != nil {
+				t.Fatal(err)
+			}
+			if record.Event == "start" {
+				commands++
+			}
+		}
+		t.Logf("one Task diff read invoked Git %d times for three pieces", commands)
+		if commands == 0 || commands > 2 {
+			t.Fatalf("one Task diff read invoked Git %d times for three pieces", commands)
+		}
 	}
 }
 

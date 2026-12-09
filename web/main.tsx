@@ -130,7 +130,8 @@ function App() {
   const repos = [...new Set([...allTasks.map(t => t.repo), ...(allConversations?.data || convList).map(c => c.repo)])].sort()
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
   const accounts = useRead<Account[]>('/api/accounts', version)
-  const detail = useRead<Detail>(openTask ? taskEndpoint(openTask) : '', detailVersion)
+  const listedState = allTasks.find(t => t.id === openTask)?.display_status
+  const detail = useRead<Detail>(openTask ? taskEndpoint(openTask) : '', JSON.stringify([detailVersion, listedState]))
   const lastDetail = useRef<Detail | undefined>(undefined)
   useLayoutEffect(() => { if (detail?.data) lastDetail.current = detail.data }, [detail?.data])
   const panelDetail = detail?.data || (lastDetail.current?.summary.id === route.id ? lastDetail.current : undefined)
@@ -249,7 +250,6 @@ function App() {
         <header className={phone ? 'ptop' : 'head'}>{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}
           {!phone && repoName && <span className="crumb">{repoName}</span>}<h1 className="ttl">{chatTitle}</h1>
           <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>Task {chatTasks.length}개</span>}<TokenUsage usage={view.usage}/></>}
-            {!route.conversation && selected && !selected.origin_conversation && <span className="tagcli">CLI에서 등록</span>}
             {(phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? '패널 닫기' : '패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
         </header>
         {(error || detail?.error || seenError) && <div className="banner err" role="alert">{error || detail?.error || seenError}</div>}

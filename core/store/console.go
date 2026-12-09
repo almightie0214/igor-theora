@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"path/filepath"
-	"regexp"
-	"strings"
 )
 
 func jsonRows(db queryer, query string, args ...any) ([]json.RawMessage, error) {
@@ -27,16 +25,14 @@ func (s *Store) Projects() ([]Project, error) {
 }
 
 const decisionJSON = `json_object('id',d.rowid,'kind',d.kind,'task',d.task_id,'round',d.round,'actor',d.actor,'situation',d.situation,
- 'choice',d.choice,'reason',d.reason,'recorded_at',d.recorded_at,'read',json(iif(d.notified,'true','false')))`
+ 'choice',d.choice,'reason',d.reason,'provider_detail',iif(d.actor='provider' AND d.kind='stop',d.situation,NULL),
+ 'recorded_at',d.recorded_at,'read',json(iif(d.notified,'true','false')))`
 
 const taskDecisions = "SELECT " + decisionJSON + " FROM decisions d WHERE task_id=? ORDER BY rowid"
 const taskMessages = `SELECT json_object('id',id,'conversation_id',conversation_id,'conversation_title',(SELECT title FROM conversations WHERE id=messages.conversation_id),'body',body,'recorded_at',recorded_at,'delivered_at',delivered_at) FROM messages WHERE task_id=? ORDER BY id`
 
-// taskTitle is the first line of the outcome, as summaries gives it.
-const taskTitle = `rtrim(substr(coalesce(t.spec->>'outcome',''),1,instr(coalesce(t.spec->>'outcome','')||char(10),char(10))-1),char(13))`
-
 func (s *Store) Inbox(project string, unread bool, before int64) ([]json.RawMessage, error) {
-	return jsonRows(s.db, "SELECT json_set("+decisionJSON+",'$.origin_conversation',t.origin_conversation,'$.task_title',"+taskTitle+")"+` FROM decisions d JOIN tasks t ON t.id=d.task_id
+	return jsonRows(s.db, `SELECT json_set(`+decisionJSON+`,'$.origin_conversation',t.origin_conversation,'$.task_title',t.spec->>'title') FROM decisions d JOIN tasks t ON t.id=d.task_id
  WHERE (?1='' OR t.repo=?1) AND (NOT ?2 OR d.notified=0) AND (?3=0 OR d.rowid<?3) ORDER BY d.rowid DESC LIMIT 200`, project, unread, before)
 }
 func (s *Store) ReadInbox(ids []int64, all bool, project string) error {
@@ -52,10 +48,7 @@ const contextRatio = `(SELECT 1.0*u.input/nullif(m.context_window,0) FROM usage 
  WHERE u.session_id=s.id ORDER BY u.rowid DESC LIMIT 1)`
 const sessionEvents = ` FROM events e WHERE e.task_id=s.task_id AND e.transcript_path=s.checkpoint_path`
 const consoleSessions = `SELECT json_object('id',s.id,'role',s.role,'piece',s.piece_id,'started_at',started_at,'ended_at',ended_at,
- 'context_tokens',u.input,'context_window',m.context_window,'context_usage',1.0*u.input/nullif(m.context_window,0),
- 'usage',` + sessionTotals + `) FROM sessions s
- LEFT JOIN usage u ON u.rowid=(SELECT max(rowid) FROM usage WHERE session_id=s.id)
- LEFT JOIN models m USING(provider,model) WHERE s.task_id=? ORDER BY s.id`
+ 'usage',` + sessionTotals + `) FROM sessions s WHERE s.task_id=? ORDER BY s.id`
 
 const consolePieces = `SELECT json_object('id',p.id,'round',p.round,'description',description,'acceptance',json(iif(acceptance,'true','false')),
  'usage',` + pieceTotals + `,'status',status,'start_snapshot',start_snapshot,'end_snapshot',end_snapshot,'report',json(report),'commands',json(commands),
@@ -73,19 +66,19 @@ const consoleCoordinator = `SELECT json_object('id',s.id,'started_at',s.started_
  AND kind='function_call' ORDER BY id DESC LIMIT 1)) FROM sessions s WHERE task_id=? AND role='orchestrator' ORDER BY s.id DESC LIMIT 1`
 
 type ConsoleDetail struct {
-	Roles         []RoleUsage       `json:"roles"`
-	Baseline      json.RawMessage   `json:"baseline"`
-	Origin        *TaskOrigin       `json:"origin"`
-	Summary       TaskSummary       `json:"summary"`
-	Rounds        []json.RawMessage `json:"rounds"`
-	Pieces        []json.RawMessage `json:"pieces"`
-	Sessions      []json.RawMessage `json:"sessions"`
-	Decisions     []json.RawMessage `json:"decisions"`
-	Messages      []json.RawMessage `json:"messages"`
-	Coordinator   json.RawMessage   `json:"coordinator"`
-	Acceptance    json.RawMessage   `json:"acceptance"`
-	Landing       json.RawMessage   `json:"landing"`
-	ProviderError *providerError    `json:"provider_error"`
+	Roles            []RoleUsage       `json:"roles"`
+	Baseline         json.RawMessage   `json:"baseline"`
+	Origin           *TaskOrigin       `json:"origin"`
+	Summary          TaskSummary       `json:"summary"`
+	Rounds           []json.RawMessage `json:"rounds"`
+	Pieces           []json.RawMessage `json:"pieces"`
+	Sessions         []json.RawMessage `json:"sessions"`
+	Decisions        []json.RawMessage `json:"decisions"`
+	Messages         []json.RawMessage `json:"messages"`
+	Coordinator      json.RawMessage   `json:"coordinator"`
+	Acceptance       json.RawMessage   `json:"acceptance"`
+	Landing          json.RawMessage   `json:"landing"`
+	ProviderSwitches []json.RawMessage `json:"provider_switches"`
 }
 
 func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, error) {
@@ -95,7 +88,7 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 		return d, err
 	}
 	defer tx.Rollback()
-	tasks, err := summaries(tx, id)
+	tasks, err := s.summaries(tx, "WHERE id=?", id)
 	if err != nil {
 		return d, err
 	}
@@ -119,6 +112,9 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
  'intervention_stage',intervention_stage,'verdict',json(verdict)) FROM rounds r WHERE task_id=? ORDER BY number`},
 		{&d.Pieces, consolePieces}, {&d.Sessions, consoleSessions}, {&d.Decisions, taskDecisions},
 		{&d.Messages, taskMessages},
+		{&d.ProviderSwitches, `SELECT json_object('id',id,'summary',summary,'recorded_at',recorded_at)
+ FROM events WHERE task_id=? AND kind IN ('model_response','memo_model_response')
+ AND data->>'status' IN ('completed','incomplete') AND json_array_length(data,'$.tried')>0 ORDER BY id`},
 	} {
 		*q.dst, err = jsonRows(tx, q.query, id)
 		if err != nil {
@@ -145,89 +141,5 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 			*q.dst = rows[0]
 		}
 	}
-	d.ProviderError, err = lastProviderError(tx, id)
-	return d, err
-}
-
-type providerError struct {
-	Session int64  `json:"session"`
-	Time    string `json:"recorded_at"`
-	Summary string `json:"summary"`
-}
-
-var responseEnd = regexp.MustCompile(`^[^,]*, [0-9]+ items( |$)`)
-
-func lastProviderError(tx *sql.Tx, id string) (*providerError, error) {
-	rows, err := tx.Query(`SELECT s.id,e.recorded_at,e.summary FROM sessions s JOIN events e ON e.id=(
- SELECT id FROM events WHERE task_id=s.task_id AND transcript_path=s.checkpoint_path AND kind='model_response' ORDER BY id DESC LIMIT 1)
- WHERE s.task_id=? ORDER BY e.id DESC`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var e providerError
-		if err := rows.Scan(&e.Session, &e.Time, &e.Summary); err != nil {
-			return nil, err
-		}
-		if prefix := responseEnd.FindString(e.Summary); prefix != "" && strings.TrimSpace(e.Summary[len(prefix):]) != "" {
-			return &e, nil
-		}
-	}
-	return nil, rows.Err()
-}
-func (s *Store) TranscriptPath(task string, id int64) (string, error) {
-	var path string
-	err := s.db.QueryRow("SELECT checkpoint_path FROM sessions WHERE task_id=? AND id=?", task, id).Scan(&path)
-	return path, err
-}
-
-type TranscriptEvents struct {
-	Compactions map[string][]string
-	ShellCalls  map[string][]int64
-}
-
-func (s *Store) TranscriptEvents(task, path string) (TranscriptEvents, error) {
-	out := TranscriptEvents{Compactions: map[string][]string{}, ShellCalls: map[string][]int64{}}
-	rows, err := s.db.Query(`SELECT id,kind,summary,recorded_at FROM events WHERE task_id=? AND transcript_path=?
- AND (kind='compaction' OR (kind='function_call' AND substr(summary,1,6)='shell ')) ORDER BY id`, task, path)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		var kind, summary, at string
-		if err := rows.Scan(&id, &kind, &summary, &at); err != nil {
-			return out, err
-		}
-		if kind == "function_call" {
-			call := strings.TrimPrefix(summary, "shell ")
-			out.ShellCalls[call] = append(out.ShellCalls[call], id)
-		} else if _, key, ok := strings.Cut(summary, ", items "); ok {
-			out.Compactions[key] = append(out.Compactions[key], at)
-		}
-	}
-	return out, rows.Err()
-}
-
-type DiffRange struct {
-	Base   string `json:"base"`
-	End    string `json:"end"`
-	RunDir string `json:"-"`
-}
-
-func (s *Store) DiffRange(task, piece string) (DiffRange, error) {
-	var d DiffRange
-	if piece != "" {
-		err := s.db.QueryRow(`SELECT coalesce(run_dir,''),coalesce(start_snapshot,''),coalesce(end_snapshot,'')
- FROM pieces JOIN tasks ON tasks.id=pieces.task_id WHERE task_id=? AND pieces.id=?`, task, piece).Scan(&d.RunDir, &d.Base, &d.End)
-		return d, err
-	}
-	err := s.db.QueryRow(`SELECT coalesce(run_dir,''),coalesce(json_extract(checkout,'$.Base'),''),coalesce((
- SELECT snapshot FROM (
- SELECT e.id AS seq,r.candidate_snapshot AS snapshot FROM rounds r JOIN events e ON e.task_id=r.task_id AND e.round=r.number AND e.kind='round_end' AND e.summary=r.candidate_snapshot WHERE r.task_id=t.id
- UNION ALL SELECT e.id,p.end_snapshot FROM pieces p JOIN events e ON e.task_id=p.task_id AND e.piece_id=p.id AND e.kind='piece' AND substr(e.summary,-length(p.end_snapshot)-1)=' '||p.end_snapshot WHERE p.task_id=t.id AND p.end_snapshot!='')
- ORDER BY seq DESC LIMIT 1),'') FROM tasks t WHERE id=?`, task).Scan(&d.RunDir, &d.Base, &d.End)
-	return d, err
+	return d, nil
 }

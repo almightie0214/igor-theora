@@ -5,49 +5,60 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 )
 
 type TaskSummary struct {
-	Origin    string      `json:"origin_conversation,omitempty"`
-	ID        string      `json:"id"`
-	Status    string      `json:"status"`
-	Display   string      `json:"display_status"`
-	Reason    string      `json:"end_reason"`
-	Repo      string      `json:"repo"`
-	Base      string      `json:"base"`
-	Dir       string      `json:"-"`
-	Title     string      `json:"title"`
-	Round     int         `json:"round"`
-	Stage     *string     `json:"intervention_stage"`
-	Usage     UsageTotals `json:"usage"`
-	Unseen    int         `json:"unread"`
-	Started   *string     `json:"started_at"`
-	Ended     *string     `json:"ended_at"`
-	LastEvent *string     `json:"last_event_at"`
-	Stop      *string     `json:"stop_reason"`
+	Origin     string      `json:"origin_conversation,omitempty"`
+	ID         string      `json:"id"`
+	Status     string      `json:"status"`
+	Display    string      `json:"display_status"`
+	Reason     string      `json:"end_reason"`
+	Repo       string      `json:"repo"`
+	Base       string      `json:"base"`
+	Dir        string      `json:"-"`
+	Title      string      `json:"title"`
+	Round      int         `json:"round"`
+	Stage      *string     `json:"intervention_stage"`
+	Usage      UsageTotals `json:"usage"`
+	Unseen     int         `json:"unread"`
+	Registered *string     `json:"registered_at"`
+	Started    *string     `json:"started_at"`
+	Ended      *string     `json:"ended_at"`
+	LastEvent  *string     `json:"last_event_at"`
+	Stop       *string     `json:"stop_reason"`
 }
 
-func summaries(db queryer, id string) ([]TaskSummary, error) {
+func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary, error) {
 	return readRows(db, `SELECT id,coalesce(origin_conversation,''),status,coalesce(end_reason,''),repo,base,coalesce(run_dir,''),
 		(SELECT coalesce(max(number),0) FROM rounds WHERE task_id=t.id),
 		`+taskTotals+`,
 		(SELECT count(*) FROM decisions WHERE task_id=t.id AND notified=0)
-		 ,coalesce(json_extract(spec,'$.outcome'),''),
+		 ,coalesce(spec->>'title',''),
  (SELECT nullif(choice,'reset') FROM decisions WHERE task_id=t.id AND kind='intervention' ORDER BY rowid DESC LIMIT 1),
+ (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary='등록함' ORDER BY id LIMIT 1),
  (SELECT started_at FROM rounds WHERE task_id=t.id ORDER BY number LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary=t.end_reason ORDER BY id DESC LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id ORDER BY sequence DESC LIMIT 1),
  (SELECT reason FROM decisions WHERE task_id=t.id AND kind='stop' AND t.status='stopped' ORDER BY rowid DESC LIMIT 1)
- FROM tasks t WHERE (?1='' OR id=?1) ORDER BY id`, func(r *sql.Rows, t *TaskSummary) error {
-		err := r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &t.Title, &t.Stage, &t.Started, &t.Ended, &t.LastEvent, &t.Stop)
-		t.Title, _, _ = strings.Cut(t.Title, "\n")
-		t.Title = strings.TrimSuffix(t.Title, "\r")
+ FROM tasks t `+clause, func(r *sql.Rows, t *TaskSummary) error {
+		if err := r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop); err != nil {
+			return err
+		}
+		running, err := s.Running(t.ID)
+		t.Display = t.Status
+		switch {
+		case t.Reason == "passed":
+			t.Display = "stopped"
+		case running && t.Status != "landing":
+			t.Display = "running"
+		case !running && (t.Status == "running" || t.Status == "landing"):
+			t.Display = "끊김"
+		}
 		return err
-	}, id)
+	}, args...)
 }
 
-func (s *Store) Tasks() ([]TaskSummary, error) { return summaries(s.db, "") }
+func (s *Store) Tasks() ([]TaskSummary, error) { return s.summaries(s.db, "ORDER BY id") }
 
 type RoundStatus struct {
 	Usage         UsageTotals
@@ -90,7 +101,7 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 		return d, err
 	}
 	defer tx.Rollback()
-	tasks, err := summaries(tx, id)
+	tasks, err := s.summaries(tx, "WHERE id=?", id)
 	if err != nil {
 		return d, err
 	}

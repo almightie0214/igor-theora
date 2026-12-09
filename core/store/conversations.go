@@ -296,7 +296,10 @@ func (s *Store) ConversationEvent(id, role, kind, summary string, data ...any) e
 func (s *Store) ConversationUsage(id, role string, resp codex.Response) error {
 	return s.write(func(tx *sql.Tx) error {
 		for _, attempt := range resp.Tried {
-			if _, err := insertUsage(tx.Exec, "", id, nil, "", role, 0, attempt.Provider, attempt.Model, attempt.Account, attempt.Usage); err != nil {
+			if attempt.Usage == nil {
+				continue
+			}
+			if _, err := insertUsage(tx.Exec, "", id, nil, "", role, 0, attempt.Provider, attempt.Model, attempt.Account, *attempt.Usage); err != nil {
 				return err
 			}
 		}

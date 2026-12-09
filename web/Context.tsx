@@ -1,9 +1,8 @@
 import { roleName } from './api'
 import { TokenUsage } from './TokenUsage'
-import { Fragment, useContext, useState } from 'react'
-import { byteSize, Clock, compact, timeOf, type Session } from './detail'
-import { Icon } from './icons'
-import { sessionPath, type Segment, type Transcript } from './transcript'
+import { useContext } from 'react'
+import { Clock, relative, type Session } from './detail'
+import { sessionPath, type Transcript } from './transcript'
 import { useRead } from './useRead'
 
 
@@ -11,70 +10,53 @@ export function Usage({ s }: { s?: Session }) {
   const now = useContext(Clock)
   if (!s) return null
   const seconds = Math.max(0, Math.floor(((s.ended_at ? Date.parse(s.ended_at) : now) - Date.parse(s.started_at)) / 1000))
-  const percent = s.context_usage === null ? null : Math.round(s.context_usage * 100)
   return <div className="usage">
-    {s.context_tokens !== null && <span>맥락 <b>{compact(s.context_tokens)}</b>{s.context_window !== null && ' / ' + compact(s.context_window)}</span>}
-    {percent !== null && <><span className="bar"><i style={{width: Math.min(percent, 100) + '%'}}/></span><span>한도의 {percent}%</span></>}
     <TokenUsage usage={s.usage}/>
     {s.started_at && <span>{seconds < 60 ? seconds + '초' : Math.floor(seconds / 60) + '분'}</span>}</div>
 }
 
-type RawItem = { id: number; source: string; bytes?: number; item: unknown; truncated: boolean }
-function Original({ path, head = false }: { path: string; head?: boolean }) {
-  const read = useRead<RawItem | RawItem[]>(path, 0)
-  const raw = read?.data
-  return <>{read?.error && <div role="alert" className="interp">{read.error}</div>}
-    {!read && <div role="status" className="dim">읽는 중…</div>}
-    {raw && (Array.isArray(raw) ? raw : [raw]).map(row => <div key={row.id}>
-      {head && <div className="kv">#{row.id} · {headNames[row.source] || row.source} · {byteSize(row.bytes ?? 0)}</div>}
-      <pre className="tail">{typeof row.item === 'string' ? row.item : JSON.stringify(row.item, null, 2)}</pre>
-      {row.truncated && <div className="dim">256KB에서 자름</div>}</div>)}</>
-}
-
-const headNames: Record<string, string> = {instructions: '계약', tool: '도구', head: '첫 입력', task_brief: '최초 Task 명세'}
-function Compression({ segment: v, index, latest }: { segment: Segment; index: number; latest: boolean }) {
-  const memo = v.memo
-  const fields = [
-    ['계획', memo.plan], ['남은 일', memo.remaining?.join('\n')], ['미해결 지적', memo.findings?.join('\n')],
-    ['막힌 일', memo.blockers?.join('\n')], ['버린 접근', memo.discarded?.join('\n')], ['지킬 결정', memo.decisions?.join('\n')],
-  ]
-  return <details className="blk" open={latest}><summary><Icon name="chev" className="chev"/>
-    <i className="dot info"/><b>압축 구간 {index + 1}</b><span className="dim clip">#{v.first_id}–#{v.last_id}
-      {v.recorded_at && ' · ' + timeOf(v.recorded_at)}{v.memo_error && ' · ' + v.memo_error}</span></summary>
-    <div className="blkbody"><div className="sect">작업 기록 <span className="dim">하네스가 만듦</span></div>
-      <div className="kv">바꾼 파일 <span className="mono">{v.changed_files.join(', ') || '없음'}</span> · 읽은 파일 {v.read_files}</div>
-      <div className="kv">명령 {v.commands} · 실패 {v.failed} · 끊김 {v.stopped}</div><div className="sect">작업 메모</div>
-      {v.memo_error && <div className="interp">{v.memo_error}</div>}
-      <dl className="memo">{fields.map(([name, value]) => value && <Fragment key={name}><dt>{name}</dt><dd>{value}</dd></Fragment>)}</dl>
-      {!!v.dropped_ids?.length && <div className="kv">반영하지 않은 지시 번호 {v.dropped_ids.map(id => '#' + id).join(', ')}</div>}</div></details>
+function Breakdown({view}: {view: Transcript}) {
+  const input = view.context_tokens, window = view.context_window
+  if (input === null || !window) return null
+  const categories = [
+    ['계약', view.head.contract_bytes], ['도구 정의', view.head.tool_bytes], ['첫 입력', view.head.input_bytes],
+    ['압축 메모', view.memo_bytes], ['대화 원문', view.tail_bytes],
+  ] as const
+  const total = categories.reduce((sum, [, bytes]) => sum + bytes, 0)
+  let bytesUsed = 0, allocated = 0
+  const rows: [string, number, boolean][] = categories.map(([name, bytes]) => {
+    bytesUsed += bytes
+    const next = total ? Math.round(input * bytesUsed / total) : 0
+    const tokens = next - allocated
+    allocated = next
+    return [name, tokens, true]
+  })
+  if (view.compact_limit > 0) rows.push(['자동 압축 여유분', window - view.compact_limit, false])
+  rows.push(['남은 공간', Math.max(0, (view.compact_limit || window) - input), false])
+  const pct = (tokens: number) => Math.round(100 * tokens / window)
+  return <div className="context-summary">
+    <div>{input.toLocaleString()} / {window.toLocaleString()} ({pct(input)}%)</div>
+    <progress aria-label="컨텍스트 사용량" value={input} max={window}/>
+    <ul>{rows.map(([name, tokens, estimate], i) => <li key={name}>
+      <i className={'context-color color-' + i}/><span>{name}</span>
+      <span>{estimate && '약 '}{tokens.toLocaleString()}</span><span>{pct(tokens)}%</span></li>)}</ul>
+  </div>
 }
 
 export function Context({ task, s, version }: { task: string; s: Session; version: number }) {
-  const path = sessionPath(task, s)
-  const read = useRead<Transcript>(path + '/transcript', s.ended_at || version)
-  const [headOpen, setHeadOpen] = useState(false)
-  const [entry, setEntry] = useState<number>()
+  const read = useRead<Transcript>(sessionPath(task, s) + '/transcript', s.ended_at || version)
   const view = read?.data
+  const age = view?.compacted_at && relative(view.compacted_at)
   return <>{read?.error && <div role="alert" className="interp">{read.error}</div>}
     {!read && <div role="status" className="dim">읽는 중…</div>}
-    {view && <><details className="blk" open={headOpen} onToggle={e => setHeadOpen(e.currentTarget.open)}>
-      <summary><Icon name="chev" className="chev"/><i className="dot ring neu"/><b>고정 머리</b>
-        <span className="dim head-sizes">계약 {byteSize(view.head.contract_bytes)} · 도구 {view.head.tool_count}개 {byteSize(view.head.tool_bytes)} · 첫 입력 {byteSize(view.head.input_bytes)}</span></summary>
-      {headOpen && <div className="blkbody"><Original path={path + '/head'} head/></div>}</details>
-      {view.segments.toReversed().map((v, i) => <Compression key={v.first_id + '-' + v.last_id} segment={v} index={view.segments.length - i - 1} latest={i === 0}/>)}
-      <div className="sect">원문 꼬리 <span className="dim">{view.tail.length ? '#' + view.tail[0].id + '–#' + view.tail.at(-1)!.id : '없음'}</span></div>
-      <table><colgroup><col className="entry-id"/><col/></colgroup><tbody>{view.tail.map(row => <Fragment key={row.id}>
-        <tr className="hov" onClick={() => setEntry(entry === row.id ? undefined : row.id)}><td className="id">#{row.id}</td>
-          <td className="cmd"><button className="check-toggle" aria-expanded={entry === row.id} title={row.kind + ' · ' + row.summary}>
-            {row.kind} · {row.summary}</button></td></tr>
-        {entry === row.id && <tr><td colSpan={2} className="expand"><Original path={path + '/entries/' + row.id}/></td></tr>}</Fragment>)}</tbody></table></>}
-  </>
+    {view && <Breakdown view={view}/>}
+    {age && <time className="dim" dateTime={view?.compacted_at}>{age}{age === '방금' ? '' : ' 전'} 압축됨</time>}</>
 }
 
 export function SessionPicker({ sessions, selected, choose }: { sessions: Session[]; selected?: Session; choose: (id: number) => void }) {
   return <div className="filters">
     {sessions.toSorted((a, b) => Number(b.role === 'orchestrator') - Number(a.role === 'orchestrator')).map(s => <button className={'fchip' + (selected?.id === s.id ? ' cur' : '')} aria-pressed={selected?.id === s.id}
-      key={s.id} onClick={() => choose(s.id)}>{s.role === 'orchestrator' ? roleName(s.role) + ' ' + s.id : s.piece}
-      {s.piece && sessions.some(other => other.id !== s.id && other.piece === s.piece) && ' · 세션 ' + s.id}</button>)}
+      key={s.id} onClick={() => choose(s.id)}>{s.role === 'implementer' && s.piece ? s.piece : roleName(s.role) + ' ' + s.id}
+      {s.role === 'implementer' && s.piece && sessions.some(other => other.id !== s.id && other.piece === s.piece) && ' · 세션 ' + s.id}</button>)}
 </div>
 }

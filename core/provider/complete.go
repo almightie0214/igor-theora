@@ -141,7 +141,12 @@ func (a *account) recheck(ctx context.Context, client *codex.Client) {
 	}
 }
 
-func (r *Role) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+func (r *Role) Complete(ctx context.Context, req codex.Request) (result codex.Response, failure error) {
+	defer func() {
+		if failure != nil && ctx.Err() == nil {
+			failure = codex.DescribeFailure(failure)
+		}
+	}()
 	if err := req.CheckBuiltin(r.targets[0].Provider); err != nil {
 		return codex.Response{}, err
 	}
@@ -172,8 +177,12 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (codex.Response,
 			res.Tried = tried
 			return res, err
 		}
-		if res.Status == "failed" {
-			tried = append(tried, codex.Tried{Provider: t.Provider, Model: t.Model, Account: f.key, Usage: res.Usage, ErrorCode: res.ErrorCode})
+		if res.Account != "" {
+			trial := codex.Tried{Provider: t.Provider, Model: t.Model, Account: f.key, FailureDetail: codex.DescribeFailure(err).FailureDetail}
+			if res.Status == "failed" {
+				trial.Usage = &res.Usage
+			}
+			tried = append(tried, trial)
 		}
 		last = err
 	}

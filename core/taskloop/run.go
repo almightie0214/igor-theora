@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -116,6 +117,12 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, release()) }()
+	ctx, closeStop, err := stopContext(ctx, opts.Home, id)
+	if err != nil {
+		return err
+	}
+	closeStop = sync.OnceFunc(closeStop)
+	defer closeStop()
 	previous, err := opts.Store.TaskRun(id)
 	if err != nil {
 		return err
@@ -126,27 +133,14 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 	if previous.EndReason == "passed" {
 		return fmt.Errorf("이미 착륙한 Task: %s", id)
 	}
-	task := Task{ID: id}
-	if err := task.restoreSpec(previous.Spec); err != nil {
-		return err
-	}
-	if err := validateBase(ctx, task); err != nil {
-		return err
-	}
-	if previous.Status == "waiting" {
-		previous = nil
-	}
 	opts.Progress = &progressWriter{w: opts.Progress}
-	if err := opts.configure(); err != nil {
-		return err
-	}
-	r, err := newRun(task, opts, previous)
+	r, err := prepareRun(ctx, id, opts, previous)
 	if err != nil {
-		return err
+		reason := stopReason(ctx, err)
+		closeStop()
+		return errors.Join(err, opts.Store.StopTask(id, reason, err.Error(), ""))
 	}
-	if err = r.register(); err != nil {
-		return errors.Join(err, fileio.RemoveAll(filepath.Dir(r.work)))
-	}
+	task := r.task
 	var result Result
 	defer func() {
 		if result.Reason == "" {
@@ -155,7 +149,12 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 		if result.Detail == "" && err != nil {
 			result.Detail = err.Error()
 		}
-		if stopErr := opts.Store.StopTask(task.ID, result.Reason, r.withBaselineNote(result.Detail)); stopErr != nil {
+		detail, raw := result.Detail, ""
+		if failure, ok := errors.AsType[*codex.ResponseFailure](err); ok && result.Reason != "canceled" {
+			detail, raw = failure.Meaning, failure.Raw
+		}
+		closeStop()
+		if stopErr := opts.Store.StopTask(task.ID, result.Reason, r.withBaselineNote(detail), raw); stopErr != nil {
 			result.Reason = "error"
 			err = errors.Join(err, stopErr)
 		}
@@ -169,6 +168,30 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 	}()
 	result, err = r.execute(ctx)
 	return err
+}
+
+func prepareRun(ctx context.Context, id string, opts Options, previous *store.TaskRun) (*run, error) {
+	task := Task{ID: id}
+	if err := task.restoreSpec(previous.Spec); err != nil {
+		return nil, err
+	}
+	if err := validateBase(ctx, task); err != nil {
+		return nil, err
+	}
+	if previous.Dir == "" {
+		previous = nil
+	}
+	if err := opts.configure(); err != nil {
+		return nil, err
+	}
+	r, err := newRun(task, opts, previous)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.register(); err != nil {
+		return nil, errors.Join(err, fileio.RemoveAll(filepath.Dir(r.work)))
+	}
+	return r, nil
 }
 
 func (r *run) execute(ctx context.Context) (result Result, err error) {

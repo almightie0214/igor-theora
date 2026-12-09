@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 )
 
@@ -38,6 +39,18 @@ func (s *Store) LastEventID() (int64, error) {
 	return id, err
 }
 
+// RunTransition returns the latest start or finish recorded after the caller requested a run.
+func (s *Store) RunTransition(task string, after int64) (status, reason string, err error) {
+	err = s.db.QueryRow(`SELECT e.summary,coalesce((SELECT reason FROM decisions
+ WHERE task_id=t.id AND kind='stop' ORDER BY rowid DESC LIMIT 1),'')
+ FROM events e JOIN tasks t ON t.id=e.task_id WHERE t.id=? AND e.id>? AND e.kind='task_status'
+ AND (e.summary='running' OR e.summary=t.end_reason) ORDER BY e.id DESC LIMIT 1`, task, after).Scan(&status, &reason)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return
+}
+
 func (s *Store) LastAssistantOffset(id string) (int64, error) {
 	var offset int64
 	err := s.db.QueryRow(`SELECT coalesce((SELECT data->>'offset' FROM events
@@ -62,11 +75,11 @@ func (s *Store) write(fn func(*sql.Tx) error) error {
 	return s.commit(tx)
 }
 
-const insertEvent = `INSERT INTO events(task_id,round,piece_id,role,kind,summary,transcript_path,recorded_at,sequence)
- SELECT ?1,coalesce(nullif(?2,0),(SELECT round FROM pieces WHERE task_id=?1 AND id=?3)),nullif(?3,''),?4,?5,?6,nullif(?7,''),?8,coalesce(max(sequence),0)+1 FROM events WHERE task_id=?1`
+const insertEvent = `INSERT INTO events(task_id,round,piece_id,role,kind,summary,transcript_path,recorded_at,data,sequence)
+ SELECT ?1,coalesce(nullif(?2,0),(SELECT round FROM pieces WHERE task_id=?1 AND id=?3)),nullif(?3,''),?4,?5,?6,nullif(?7,''),?8,?9,coalesce(max(sequence),0)+1 FROM events WHERE task_id=?1`
 
 func harnessEvent(tx *sql.Tx, task string, round int, piece, kind, summary string) error {
-	return changedOne(tx.Exec(insertEvent, task, round, piece, "harness", kind, strings.Join(strings.Fields(summary), " "), "", stamp()))
+	return changedOne(tx.Exec(insertEvent, task, round, piece, "harness", kind, strings.Join(strings.Fields(summary), " "), "", stamp(), nil))
 }
 
 func (s *Store) updateEvent(task string, round int, piece, kind, summary, query string, args ...any) error {

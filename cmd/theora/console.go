@@ -21,20 +21,20 @@ import (
 )
 
 type consoleAPI struct {
-	conversations   *conversation.Engine
-	streams         map[chan string]bool
-	starting        map[string]bool
-	db              *store.Store
-	addr, home      string
-	profile         string
-	mu              sync.Mutex
-	changed         chan struct{}
-	waitErr         error
-	client          *http.Client
-	providerClient  *http.Client
-	rolesMu         sync.Mutex
-	accountsMu      sync.Mutex
-	lastPushFailure *pushFailure
+	conversations          *conversation.Engine
+	streams                map[chan string]bool
+	starting               map[string]bool
+	db                     *store.Store
+	addr, home, executable string
+	profile                string
+	mu                     sync.Mutex
+	changed                chan struct{}
+	waitErr                error
+	client                 *http.Client
+	providerClient         *http.Client
+	rolesMu                sync.Mutex
+	accountsMu             sync.Mutex
+	lastPushFailure        *pushFailure
 }
 
 func console(ctx context.Context, home, profile string, args []string, client *http.Client, stderr io.Writer) error {
@@ -105,9 +105,9 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	if client != nil {
 		pushClient.Transport = client.Transport
 	}
-	api := &consoleAPI{db: db, home: home, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, client: &pushClient, providerClient: client, starting: make(map[string]bool)}
+	api := &consoleAPI{db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, client: &pushClient, providerClient: client, starting: make(map[string]bool)}
 	ctx, cancel := context.WithCancel(ctx)
-	api.openConversations(ctx, executable)
+	api.openConversations(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() { api.watch(ctx, cursor) })
 	return api.authorize(token, api.routes()), token, func() { cancel(); api.conversations.Close(); wg.Wait() }, nil

@@ -12,8 +12,8 @@ type TaskRun struct {
 }
 
 func (s *Store) TaskRun(id string) (*TaskRun, error) {
-	// Registration releases its file-lock probe before committing the spec.
-	// Acquire the same SQLite writer reservation before selecting the run input.
+	// A spec update may have checked liveness just before this run started.
+	// Wait for its SQLite writer reservation before selecting the run input.
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, err

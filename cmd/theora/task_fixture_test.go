@@ -43,7 +43,7 @@ func (p taskProject) run(ctx context.Context, id string, answer testdir.Answer) 
 func registerTask(t *testing.T, home, profile, repo, outcome, criterion string) string {
 	t.Helper()
 	path := filepath.Join(testdir.New(t), "task.json")
-	spec := taskloop.Task{Repo: repo, Base: "main", Outcome: outcome, Criteria: []gate.Criterion{{Text: criterion, Verify: "review"}}}
+	spec := taskloop.Task{Repo: repo, Base: "main", Title: "Edition note", Outcome: outcome, Criteria: []gate.Criterion{{Text: criterion, Verify: "review"}}}
 	testdir.WriteJSON(t, path, spec)
 	return addTaskCLI(t, home, profile, path)
 }

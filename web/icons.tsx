@@ -8,6 +8,7 @@ const shapes = {
   undo: <><path d="M5.5 4L2.5 7l3 3"/><path d="M2.5 7h7a4 4 0 0 1 0 8H7"/></>,
   clip: <path d="M6 9.5l4.5-4.5a1.5 1.5 0 0 1 2 2l-6 6a3 3 0 0 1-4-4l7-7"/>,
   stop: <><rect x="4" y="4" width="8" height="8" rx="1.5"/></>,
+  play: <path d="M4.5 2.5L13 8l-8.5 5.5z"/>,
   chev: <><path d="M6 4l4 4-4 4"/></>,
   down: <><path d="M4 6l4 4 4-4"/></>,
   up: <path d="M4 10l4-4 4 4"/>,

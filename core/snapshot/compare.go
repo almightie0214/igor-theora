@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -22,6 +23,19 @@ type Comparison struct {
 	Truncated bool        `json:"truncated"`
 }
 
+func comparisonRepo(dir string) (*Repo, error) {
+	if _, err := os.Stat(filepath.Join(dir, "snapshot-empty-config")); err != nil {
+		return nil, err
+	}
+	git, err := gitops.Executable()
+	if err != nil {
+		return nil, err
+	}
+	r := &Repo{dir: dir, git: git}
+	r.setEnv()
+	return r, nil
+}
+
 // Compare reads an existing internal repository after the run workspace has been removed.
 func Compare(ctx context.Context, dir, from, to, file string) (Comparison, error) {
 	var result Comparison
@@ -31,15 +45,10 @@ func Compare(ctx context.Context, dir, from, to, file string) (Comparison, error
 	if err := checkID(to); err != nil {
 		return result, err
 	}
-	if _, err := os.Stat(filepath.Join(dir, "snapshot-empty-config")); err != nil {
-		return result, err
-	}
-	git, err := gitops.Executable()
+	r, err := comparisonRepo(dir)
 	if err != nil {
 		return result, err
 	}
-	r := Repo{dir: dir, git: git}
-	r.setEnv()
 	args := []string{"--literal-pathspecs", "diff-tree", "-r", "--no-commit-id", "--no-renames", "--no-ext-diff", "--no-textconv", from + "^{tree}", to + "^{tree}"}
 	if file != "" {
 		if !filepath.IsLocal(file) || file == "." || filepath.ToSlash(filepath.Clean(file)) != file {
@@ -57,6 +66,62 @@ func Compare(ctx context.Context, dir, from, to, file string) (Comparison, error
 	result.Files, err = parseCounts(out)
 	return result, err
 }
+
+type Range struct{ From, To string }
+
+// ChangedPaths compares each pair of snapshots in one Git process, preserving input order.
+func ChangedPaths(ctx context.Context, dir string, ranges []Range) ([][]string, error) {
+	if len(ranges) == 0 {
+		return nil, nil
+	}
+	var input strings.Builder
+	for _, span := range ranges {
+		if err := checkID(span.From); err != nil {
+			return nil, err
+		}
+		if err := checkID(span.To); err != nil {
+			return nil, err
+		}
+		// diff-tree reads a commit followed by its comparison parent on stdin.
+		input.WriteString(span.To + " " + span.From + "\n")
+	}
+	r, err := comparisonRepo(dir)
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"diff-tree", "--stdin", "--always", "-r", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-status", "-z"}
+	cmd := r.command(ctx, args...)
+	cmd.Stdin = strings.NewReader(input.String())
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, gitops.CommandError(args, err, stderr.Bytes())
+	}
+	return parseChangedPaths(string(out), ranges)
+}
+
+func parseChangedPaths(out string, ranges []Range) ([][]string, error) {
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	paths := make([][]string, len(ranges))
+	for i, span := range ranges {
+		if len(fields) == 0 || fields[0] != span.To {
+			return nil, errors.New("snapshot diff is missing its commit header")
+		}
+		fields = fields[1:]
+		// --always emits a header even for identical trees. With renames
+		// disabled, each one-letter status is followed by exactly one pathname.
+		for len(fields) >= 2 && len(fields[0]) == 1 {
+			paths[i] = append(paths[i], fields[1])
+			fields = fields[2:]
+		}
+	}
+	if len(fields) != 0 {
+		return nil, errors.New("unexpected snapshot diff output")
+	}
+	return paths, nil
+}
+
 func parseCounts(out []byte) ([]FileCount, error) {
 	files := []FileCount{}
 	for row := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {

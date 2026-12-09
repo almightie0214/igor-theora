@@ -1,9 +1,5 @@
 details.blk{border:1px solid var(--line);border-radius:10px;margin:6px 0;background:var(--raised)}
-details.blk>summary .why{font:12px var(--mono);color:var(--soft)}
 .blkbody{padding:0 10px 10px 34px;font-size:13px}
-.memo{display:grid;grid-template-columns:64px 1fr;gap:4px 10px;margin:6px 0}
-.memo dt{color:var(--muted);font-size:12px} .memo dd{margin:0;color:var(--ink)}
-.kv{color:var(--soft);font-size:13px;margin:2px 0}
 .dfile{display:flex;align-items:center;gap:8px;height:30px;padding:0 6px;border-bottom:1px solid var(--line);font-size:13px;white-space:nowrap}
 .dfile .p{font:12px var(--mono);color:var(--ink);overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
 .plus{color:var(--ok);font:12px var(--mono)} .minus{color:var(--err);font:12px var(--mono)}
@@ -16,35 +12,22 @@ details.blk>summary .why{font:12px var(--mono);color:var(--soft)}
 .hunk .h{color:var(--muted);background:var(--recess);grid-template-columns:1fr;padding-left:8px}
 /* piece detail inside the panel */
 .usage{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;flex:none}
-.usage b{color:var(--ink);font-weight:600}
-.usage .bar{width:64px}
 .blkbody { overflow-wrap: anywhere }
 .blkbody.origin { padding-left: 10px }
 .blkbody .sect:first-child { margin-top: 2px }
 .blk summary b, .piece-title { font-weight: 600 }
-.blk .clip, .piece-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.blk .head-sizes, .stop-reason { white-space: normal; overflow-wrap: anywhere }
-.blk summary .mono { flex: none }
-.blk[open] .why { white-space: pre-wrap; overflow-wrap: anywhere; padding: 4px 0 }
-.cmd-result { max-width: 40%; overflow: hidden }
+.piece-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .filter-note { margin-left: auto; align-self: center }
-.memo dd { white-space: pre-wrap }
 .dfile > button:first-child { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; text-align: left; height: 100%; cursor: pointer; background: transparent; border: none; padding: 0 }
-.dfile:hover, .hov:hover, .piece-row:hover, .piece-back:hover { background: var(--hover); cursor: pointer }
+.dfile:hover, .piece-row:hover, .piece-back:hover { background: var(--hover); cursor: pointer }
 .diff-summary { margin-bottom: 6px }
 .hunk > div { min-width: max-content }
-.entry-id { width: 44px }
-.c-ex { width: 64px }
 .command-table tr.open .cmd { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere }
-.stop-reason { font-size: 12px; color: var(--soft) }
 .usage { overflow-x: auto }
-.usage .bar { flex: 0 1 64px; min-width: 16px }
 pre.tail .e { color: var(--err) }
-.blk[open] .cmd-result { white-space: normal; height: auto; min-height: 22px; overflow-wrap: anywhere }
 @media (max-width: 759px) {
   .usage { gap: 6px; padding-inline: 10px }
 }
-.pbody > .usage { padding-inline: 0 }
 .piece-link { color: inherit; text-decoration: none }
 .piece-cover { display: flex; flex: 1; flex-direction: column; min-height: 0; animation: piece-enter var(--t-slow) ease-out }
 @keyframes piece-enter { from { opacity: 0; transform: translateX(12px) } }
@@ -57,3 +40,25 @@ pre.tail .e { color: var(--err) }
 @media (pointer: coarse), (max-width: 759px) {
   .panel :is(.dfile, .dfile > button, .piece-back, details.blk > summary) { min-height: 44px }
 }
+
+.command-time { width: calc(11ch + 12px) }
+.command-status { width: 5.5em }
+.command-table time, .dfile time, .report-row time { font: 11px var(--mono); color: var(--muted); white-space: nowrap }
+.command-result { white-space: nowrap; text-align: right; font-size: 12px }
+.command-table th:last-child { text-align: right }
+.command-result.err { color: var(--err) }
+.command-result.warn { color: var(--warn) }
+.command-table .check-toggle { display: block; width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left }
+.context-summary { font-variant-numeric: tabular-nums }
+.context-summary progress { display: block; width: 100%; height: 6px; margin: 8px 0 14px; accent-color: var(--accent-fg) }
+.context-summary ul { list-style: none; padding: 0; margin: 0 0 12px }
+.context-summary li { display: grid; grid-template-columns: .7em 1fr auto 3.5em; align-items: center; gap: 8px; padding: 4px 0 }
+.context-summary li span:nth-last-child(-n+2) { text-align: right }
+.context-color { width: .7em; height: .7em; background: var(--muted) }
+.context-color.color-0 { background: var(--info) }
+.context-color.color-1 { background: var(--ok) }
+.context-color.color-2 { background: var(--warn) }
+.context-color.color-3 { background: var(--err) }
+.context-color.color-4 { background: var(--accent-fg) }
+.context-color.color-6 { background: var(--press) }
+.report-row { display: grid; grid-template-columns: 11ch minmax(0,1fr); gap: 8px; padding: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere }

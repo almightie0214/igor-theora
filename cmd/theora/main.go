@@ -155,11 +155,6 @@ func execute(ctx context.Context, args []string, home, profile string, db *store
 		_, err = fmt.Fprintln(out, when)
 		return err
 	case "run":
-		ctx, release, err := stopContext(ctx, home, args[1])
-		if err != nil {
-			return err
-		}
-		defer release()
 		exe, err := os.Executable()
 		if err != nil {
 			return err

@@ -12,7 +12,7 @@ export interface Conversation {
 export interface Rule { action: string; target: string; effect: string; project?: string; default?: boolean; locked?: boolean }
 export interface Pending {
   id: string; action: string; target: string; tool: string; rule: Rule | null; summary: string
-  spec?: {outcome: string; criteria: {text: string; verify: string}[]; out_of_scope: string[]; constraints: string[]; base: string; design?: string[]}
+  spec?: {title: string; outcome: string; criteria: {text: string; verify: string}[]; out_of_scope: string[]; constraints: string[]; base: string; design?: string[]}
   human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string
   contract_name?: string; contract_text?: string
 }
@@ -30,7 +30,7 @@ export interface View extends Conversation {
 }
 /** A word the assistant has not received: before its next model call (now) or after its turn (later). */
 export interface Waiting {seq: number; body: string; images: string[]; delivery: 'now' | 'later'}
-export const taskDot = (t: Task) => isRunning(t) ? 'run pulse' : isStopped(t) ? 'ring err' : t.end_reason === 'passed' ? 'ok' : 'ring neu'
+export const taskDot = (t: Task) => isRunning(t) ? (t.intervention_stage ? 'warn' : 'run pulse') : isStopped(t) ? 'ring err' : t.end_reason === 'passed' ? 'ok' : 'ring neu'
 export function toolName(name: string) {
   const names: Record<string,string> = {read:'읽기',write:'쓰기',edit:'편집',search:'찾기',shell:'셸',shell_stop:'셸',shell_output:'셸',todo:'할 일',tell:'전달',recall:'기억'}
   if (name.startsWith('mcp__')) return 'MCP'

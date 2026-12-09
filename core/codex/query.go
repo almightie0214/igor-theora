@@ -33,11 +33,7 @@ func (c *Client) query(ctx context.Context, endpoint, model string, limit int64)
 		if err != nil {
 			return nil, err
 		}
-		if resp.StatusCode == http.StatusUnauthorized && sent.apiKey != "" {
-			resp.Body.Close()
-			return nil, authRejection(&ErrProviderRejected{Status: 401, Body: sent.provider + " API key rejected"}, sent)
-		}
-		if resp.StatusCode == http.StatusUnauthorized && !refreshed {
+		if resp.StatusCode == http.StatusUnauthorized && !sent.key() && !refreshed {
 			resp.Body.Close()
 			refreshed, err = c.auth.refreshIfCurrent(ctx, c, sent)
 			if err != nil {

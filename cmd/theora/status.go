@@ -12,20 +12,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func displayStatus(db *store.Store, id, state string) (string, error) {
-	if state != "running" && state != "landing" {
-		return state, nil
-	}
-	running, err := db.Running(id)
-	if err != nil {
-		return "", err
-	}
-	if !running {
-		return "끊김", nil
-	}
-	return state, nil
-}
-
 func status(ctx context.Context, args []string, db *store.Store, out io.Writer) error {
 	if db == nil {
 		if len(args) > 0 {
@@ -44,21 +30,13 @@ func status(ctx context.Context, args []string, db *store.Store, out io.Writer) 
 			return err
 		}
 		for _, t := range tasks {
-			state, err := displayStatus(db, t.ID, t.Status)
-			if err != nil {
-				return err
-			}
-			if _, err = fmt.Fprintf(out, "%s  %s  회차 %d%s  새 결정 %d\n", t.ID, stateText(state, t.Reason), t.Round, usageText(t.Usage), t.Unseen); err != nil {
+			if _, err = fmt.Fprintf(out, "%s  %s  %s  회차 %d%s  새 결정 %d\n", t.ID, t.Title, stateText(t.Display, t.Reason), t.Round, usageText(t.Usage), t.Unseen); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
 	d, err := db.Detail(ctx, args[0])
-	if err != nil {
-		return err
-	}
-	d.Status, err = displayStatus(db, d.ID, d.Status)
 	if err != nil {
 		return err
 	}
@@ -86,7 +64,7 @@ func oneLine(text string) string {
 
 func detailText(d store.TaskDetail) (string, int64) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s  %s\n저장소 %s  base %s\n실행 폴더 %s\n", d.ID, stateText(d.Status, d.Reason), d.Repo, d.Base, cmp.Or(d.Dir, "-"))
+	fmt.Fprintf(&b, "%s  %s  %s\n저장소 %s  base %s\n실행 폴더 %s\n", d.ID, d.Title, stateText(d.Display, d.Reason), d.Repo, d.Base, cmp.Or(d.Dir, "-"))
 	for _, r := range d.Rounds {
 		verdict := "판정 전"
 		if r.Pass != nil {

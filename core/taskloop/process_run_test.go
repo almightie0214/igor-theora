@@ -3,6 +3,7 @@ package taskloop_test
 import (
 	"context"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +62,10 @@ func TestProcessDuplicateRun(t *testing.T) {
 func TestProcessResumeDraft(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
+	testdir.Write(t, filepath.Join(f.task.Repo, "AGENTS.md"), "Keep the opening.")
+	testdir.Write(t, filepath.Join(f.task.Repo, "CLAUDE.md"), "Finish the ending.")
+	f.git("add", "AGENTS.md", "CLAUDE.md")
+	f.git("commit", "-m", "Add project instructions")
 	f.register()
 	ctx, interrupt := context.WithCancel(t.Context())
 	defer interrupt()
@@ -78,7 +83,12 @@ func TestProcessResumeDraft(t *testing.T) {
 	if err := taskloop.Run(ctx, f.task.ID, f.opts); ctx.Err() == nil {
 		t.Fatalf("run ended before interruption: %v", err)
 	}
-	f.impl = turns(respond(call("edit", "path", "chapter.txt", "old", "Draft ending.", "new", "Final paragraph."), done()))
+	f.impl = func(_ *http.Request, q codex.Request) (codex.Response, error) {
+		if !testdir.ContainsText(q, "# AGENTS.md\nKeep the opening.") || !testdir.ContainsText(q, "# CLAUDE.md\nFinish the ending.") {
+			t.Error("resumed implementer did not receive both project instructions")
+		}
+		return respond(call("edit", "path", "chapter.txt", "old", "Draft ending.", "new", "Final paragraph."), done()), nil
+	}
 	f.finish()
 	if got := f.file("chapter.txt"); got != "First paragraph.\nFinal paragraph." {
 		t.Fatalf("resumed chapter: %q", got)

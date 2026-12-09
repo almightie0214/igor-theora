@@ -26,6 +26,7 @@ export interface Task {
   intervention_stage: string | null
   usage: UsageTotals
   unread: number
+  registered_at: string | null
   started_at: string | null
   ended_at: string | null
   last_event_at: string | null
@@ -34,6 +35,7 @@ export interface Task {
 
 export interface Decision {
   origin_conversation?: string
+  provider_detail?: string | null
   task_title?: string
   id: number
   task: string
@@ -96,6 +98,7 @@ export const endReason = (code: string) => endReasons[code] || code
 export const isRunning = (task: Task) => ['running', 'landing'].includes(task.display_status)
 export const isStopped = (task: Task) => task.display_status === '끊김' ||
   (task.display_status === 'stopped' && task.end_reason !== 'passed')
+export const canStart = (task: Task) => task.display_status === 'waiting' || isStopped(task)
 export const conversationPath = (id: string) => '/c/' + encodeURIComponent(id)
 export const conversationEndpoint = (id: string) => '/api/conversations/' + encodeURIComponent(id)
 export const taskPath = (id: string, conversation?: string) => (conversation ? conversationPath(conversation) : '') + '/task/' + encodeURIComponent(id)

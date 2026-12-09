@@ -26,12 +26,13 @@ import (
 var contract string
 
 type Options struct {
-	Home, Worker      string
-	Profile           string // the user profile: its secrets stay out of reach, ~ in paths names it
-	Store             *store.Store
-	Delta             func(id string, d codex.StreamEvent)
-	TaskStatus        func(context.Context, string) (string, error)
-	RunTask, StopTask func(string) error
+	Home, Worker string
+	Profile      string // the user profile: its secrets stay out of reach, ~ in paths names it
+	Store        *store.Store
+	Delta        func(id string, d codex.StreamEvent)
+	TaskStatus   func(context.Context, string) (string, error)
+	RunTask      func(context.Context, string) error
+	StopTask     func(string) error
 }
 
 type Engine struct {

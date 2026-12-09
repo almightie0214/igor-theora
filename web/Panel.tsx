@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AlertDialog } from '@astryxdesign/core/AlertDialog'
-import { errorText, isRunning, request, roleName, taskEndpoint, taskPath, type Decision } from './api'
+import { canStart, errorText, isRunning, request, roleName, taskEndpoint, taskPath, type Decision } from './api'
 import { hasTokens, TokenUsage } from './TokenUsage'
 import { Clock, Elapsed, timeOf, type Detail } from './detail'
 import { Picker } from './Todos'
 import { Withdraw } from './Chat'
 import { conversationPath, type Task } from './api'
 import { CopyButton, IconButton } from './icons'
-import { Progress } from './progress'
+import { DecisionReason, Progress } from './progress'
 import { PanelTabs } from './PanelTabs'
 import { Commands } from './Commands'
-import { Context, SessionPicker, Usage } from './Context'
+import { Reports } from './Reports'
+import { Context, SessionPicker } from './Context'
 import { Changes } from './Changes'
 import { PieceView } from './Piece'
 import { ReviewHistory } from './Reviews'
@@ -42,6 +43,7 @@ export function ErrorBand({ stage, text }: { stage: string; text: string }) {
     <CopyButton text={text} label="진단 복사" /></div>
 }
 
+const actors: Record<string, string> = {orchestrator: roleName('orchestrator'), harness: '하네스', provider: '모델 제공자'}
 const kinds = {
   decision: ['결정', 'info'], intervention: ['개입', 'warn'], stop: ['멈춤', 'err'], landing: ['착륙', 'ok'],
 }
@@ -62,9 +64,9 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
     return <div className={'ev' + (decision ? '' : ' me')} key={key}>
       <time className="tm" dateTime={time} title={time}>{timeOf(time)}</time>
       <span className="who"><i className={'dot ' + tone} /><b>{decision ?
-        (decision.actor === 'orchestrator' ? roleName(decision.actor) : decision.actor === 'harness' ? '하네스' : decision.actor) : '전해진 말'}</b>{kind}</span>
+        (actors[decision.actor] || decision.actor) : '전해진 말'}</b>{kind}</span>
       <div className="txt source-text">{decision ? <>{decision.choice}
-        <span className="r">{decision.reason}</span></> : <>{message?.body} {message?.conversation_id && <a href={conversationPath(message.conversation_id)}>{message.conversation_title || message.conversation_id}</a>}</>}</div></div>
+        <DecisionReason decision={decision}/></> : <>{message?.body} {message?.conversation_id && <a href={conversationPath(message.conversation_id)}>{message.conversation_title || message.conversation_id}</a>}</>}</div></div>
   })}
     {detail.pieces.map(p => !!p.report?.reviews?.length && <details key={p.id} className="blk"><summary>{p.id} · {p.description} · 리뷰 {p.report.reviews.length}회</summary>
       <div className="blkbody"><ReviewHistory reviews={p.report.reviews}/></div></details>)}
@@ -90,28 +92,33 @@ export function Panel({ detail, route, version, navigate, close, connectionError
   const elapsed = task.started_at && (active || task.ended_at) && <Elapsed start={task.started_at} end={task.ended_at}/>
   const used = hasTokens(task.usage)
   const [confirm, setConfirm] = useState(false)
-  const [sending, setSending] = useState(false)
-  const [stopError, setStopError] = useState('')
+  const [sending, setSending] = useState<{action: 'run'|'stop'; ended: string | null}>()
+  const [actionError, setActionError] = useState<{stage: string; text: string}>()
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
 
-  const stop = async () => {
+  useEffect(() => {
+    if (!sending) return
+    if (sending.action === 'run' ? active || task.ended_at !== sending.ended : !active) {
+      setSending(undefined)
+    }
+  }, [sending, active, task.ended_at])
+
+  const changeRun = async (action: 'run'|'stop') => {
     if (sending) return
-    setSending(true)
-    setStopError('')
+    setSending({action, ended: task.ended_at})
+    setActionError(undefined)
+    setConfirm(false)
     try {
-      await request(taskEndpoint(task.id) + '/stop', {})
-      if (mounted.current) refresh()
+      await request(taskEndpoint(task.id) + '/' + action, {})
     } catch (error) {
       if (mounted.current) {
-        setStopError(errorText(error))
-        if (route.tab !== 'progress') navigate(path)
+        setActionError({stage: action === 'run' ? '시작' : '멈춤', text: errorText(error)})
+        setSending(undefined)
       }
-    } finally {
-      if (mounted.current) { setSending(false); setConfirm(false) }
     }
   }
   const selected = route.tab
@@ -120,18 +127,23 @@ export function Panel({ detail, route, version, navigate, close, connectionError
     previousPiece.current = route.piece
   }, [route.piece])
   const piece = detail.pieces.find(p => p.id === route.piece)
-  const sessions = detail.sessions.filter(s => route.piece ? s.role === 'implementer' && s.piece === route.piece :
-    s.role === 'implementer' || s.role === 'orchestrator').reverse()
+  const sessions = detail.sessions.filter(s => !route.piece || s.piece === route.piece).reverse()
   const current = sessions.find(s => String(s.id) === route.session) ||
-    sessions.find(s => active && s.role === 'orchestrator' && !s.ended_at) || sessions[0]
+    sessions.find(s => active && s.role === 'orchestrator' && !s.ended_at) ||
+    sessions.find(s => s.role === 'implementer' || s.role === 'orchestrator') || sessions[0]
   const base = path + (route.piece ? '/piece/' + encodeURIComponent(route.piece) : '')
-  const choose = (tab: string) => navigate(base + (tab === (route.piece ? 'log' : 'progress') ? '' : '/' + tab))
-  const chooseSession = (id: number) => navigate(base + '/context?session=' + id)
+  const choose = (tab: string) => {
+    const session = (tab === 'context' || tab === 'report') && route.session && current ? '?session=' + current.id : ''
+    navigate(base + (tab === (route.piece ? 'log' : 'progress') ? '' : '/' + tab) + session)
+  }
+  const chooseSession = (id: number) => navigate(base + '/' + selected + '?session=' + id)
   if (route.piece) return <VisibleClock active={active}><PieceView key={route.piece} {...{detail, piece, sessions, current, selected, version, choose, chooseSession}}
     back={() => navigate(path)}/></VisibleClock>
   return <VisibleClock active={active}>
     <div className="phead"><Picker task={task} tasks={tasks} choose={chooseTask}/>
-      {active && <IconButton name="stop" label="멈춤…" onClick={() => setConfirm(true)} />}
+      {(sending || active || canStart(task)) && <IconButton name={sending ? 'later' : active ? 'stop' : 'play'}
+        label={sending ? (sending.action === 'run' ? '시작 중' : '멈추는 중') : active ? '멈춤…' : '시작'}
+        disabled={!!sending} onClick={() => active ? setConfirm(true) : changeRun('run')}/>}
       <IconButton name="close" label="패널 닫기" onClick={close} /></div>
     <PanelTabs selected={selected} choose={choose}>
       {(task.round > 0 || elapsed || used) && <div className="meta task-meta">
@@ -141,22 +153,22 @@ export function Panel({ detail, route, version, navigate, close, connectionError
             <span>{roleName(r.role)}</span>
             <TokenUsage usage={r.usage}/></div>)}</div></details>}</div>}</PanelTabs>
     <div className="pbody" id="panel-body" key={selected} role="tabpanel" aria-labelledby={'tab-' + selected}>
+      {actionError && actionError.text !== task.stop_reason && <ErrorBand stage={actionError.stage} text={actionError.text}/>}
       {selected === 'record' && <RecordTab detail={detail} refresh={refresh} />}
       {selected === 'progress' && <>
-        {detail.provider_error && <ErrorBand stage="provider" text={detail.provider_error.summary} />}
         {connectionError && <ErrorBand stage="연결" text={connectionError} />}
-        {stopError && <ErrorBand stage="멈춤" text={stopError} />}
         <Progress detail={detail} path={path} navigate={navigate} returnPiece={previousPiece.current}/></>}
       {selected === 'log' && <Commands task={task.id} sessions={sessions.filter(s => s.role === 'implementer')} version={version} round={task.round}/>}
-      {selected === 'context' && <><SessionPicker sessions={sessions} selected={current} choose={chooseSession}/>
-        {current && <><Usage s={current}/><Context key={current.id} task={task.id} s={current} version={version}/></>}</>}
+      {(selected === 'context' || selected === 'report') && <><SessionPicker sessions={sessions} selected={current} choose={chooseSession}/>
+        {current && (selected === 'context' ? <Context key={current.id} task={task.id} s={current} version={version}/> :
+          <Reports task={task.id} s={current} version={version}/>)}</>}
       {selected === 'changes' && <Changes task={task.id} piece="" version={JSON.stringify([task.status,
         detail.rounds.map(r => r.candidate_snapshot), detail.pieces.map(p => p.end_snapshot)])}/>}
 
     </div>
     <AlertDialog className="stop-dialog" width={420} isOpen={confirm} onOpenChange={setConfirm}
-      title={task.id + '를 멈출까요?'} description="도는 조각과 조율자 세션을 끝냅니다. 마지막 스냅샷과 기록은 남고, 다시 run하면 이어 갑니다."
-      cancelLabel="취소" actionLabel="멈춤" isActionLoading={sending} onAction={stop}
+      title={task.id + '를 멈출까요?'} description="도는 조각과 조율자 세션을 끝냅니다. 마지막 스냅샷과 기록은 남고, 다시 시작하면 이어 갑니다."
+      cancelLabel="취소" actionLabel="멈춤" onAction={() => changeRun('stop')}
       onKeyDownCapture={event => {
         if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); setConfirm(false) }
       }} />

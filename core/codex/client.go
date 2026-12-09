@@ -63,19 +63,13 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 			closeResponse(resp)
 			return Response{}, ctx.Err()
 		}
-		if err == nil && resp.StatusCode == http.StatusUnauthorized {
-			if sent.key() {
-				closeResponse(resp)
-				return Response{}, &ErrProviderRejected{Status: 401, Body: sent.provider + " API key rejected", AuthRevision: sent.revision()}
+		if err == nil && resp.StatusCode == http.StatusUnauthorized && !sent.key() && !refreshed {
+			resp.Body.Close()
+			refreshed, err = c.auth.refreshIfCurrent(ctx, c, sent)
+			if err != nil {
+				return Response{}, err
 			}
-			if !refreshed {
-				resp.Body.Close()
-				refreshed, err = c.auth.refreshIfCurrent(ctx, c, sent)
-				if err != nil {
-					return Response{}, err
-				}
-				continue
-			}
+			continue
 		}
 		var rejected *ErrProviderRejected
 		if errors.As(err, &rejected) {

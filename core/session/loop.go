@@ -29,6 +29,7 @@ type Message struct {
 }
 type Session struct {
 	Role                      string
+	WorkDir                   string // Workspace used for repository-relative change records.
 	Profile                   string // the user profile ~ stands for in the assistant's paths
 	Provider                  Provider
 	Tools                     Tools
@@ -216,7 +217,7 @@ func (s *conversation) overflow(ctx context.Context, resp codex.Response, cause 
 		return Canceled, ctx.Err()
 	}
 	if s.ReviewTurn != "" {
-		if err := s.compactReview(ctx); err != nil {
+		if err := s.compactReview(ctx, cause); err != nil {
 			return Failed, err
 		}
 		return "", nil
@@ -456,25 +457,33 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (
 	return nil, "", nil
 }
 
-func (s *conversation) initialRequest() codex.Request {
-	req := codex.Request{
+func (s *conversation) writeHead() {
+	s.head = codex.Request{
 		RunID:        rand.Text(),
 		Instructions: s.Contract, Tools: s.toolSpecs(),
 	}
+	s.log.add("instructions", s.head.Instructions, nil)
+	for _, tool := range s.head.Tools {
+		s.log.add("tool", tool, nil)
+	}
+	add := func(source, text string) {
+		item := message(text)
+		s.head.Items = append(s.head.Items, item)
+		s.log.add(source, item, nil)
+	}
 	if s.TaskBrief != "" {
-		req.Items = append(req.Items, message(s.TaskBrief))
+		add("task_brief", s.TaskBrief)
 	}
 	for _, doc := range []struct{ name, text string }{
 		{"AGENTS.md", s.AgentsMD}, {"CLAUDE.md", s.ClaudeMD},
 	} {
 		if s.Role != "orchestrator" && doc.text != "" {
-			req.Items = append(req.Items, message("# "+doc.name+"\n"+doc.text))
+			add("project_instructions", "# "+doc.name+"\n"+doc.text)
 		}
 	}
 	if s.Brief != "" {
-		req.Items = append(req.Items, message(s.Brief))
+		add("head", s.Brief)
 	}
-	return req
 }
 
 func (s *conversation) observe(resp codex.Response, err error, memo bool) {

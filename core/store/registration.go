@@ -15,13 +15,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
-func (s *Store) tryTaskLock(id string) (func() error, bool, error) {
-	name := fmt.Sprintf("%x.lock", sha256.Sum256([]byte(id)))
-	return fileio.TryLockFile(filepath.Join(s.home, "data", "task-locks", name))
-}
-
 func (s *Store) LockTask(id string) (func() error, error) {
-	release, acquired, err := s.tryTaskLock(id)
+	name := fmt.Sprintf("%x.lock", sha256.Sum256([]byte(id)))
+	release, acquired, err := fileio.TryLockFile(filepath.Join(s.home, "data", "task-locks", name))
 	if err == nil && !acquired {
 		err = fmt.Errorf("Task %s 이미 도는 중", id)
 	}
@@ -29,11 +25,11 @@ func (s *Store) LockTask(id string) (func() error, error) {
 }
 
 func (s *Store) Running(id string) (bool, error) {
-	release, acquired, err := s.tryTaskLock(id)
-	if err != nil || !acquired {
-		return !acquired, err
+	event, err := fileio.OpenEventSender(s.home, "stop", id)
+	if err != nil || event == nil {
+		return false, err
 	}
-	return false, release()
+	return true, event.Close()
 }
 
 func (s *Store) UpdateTask(id, repo, base string, spec any) (string, error) {

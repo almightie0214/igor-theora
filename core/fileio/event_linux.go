@@ -33,7 +33,11 @@ func CreateEvent(home, purpose, task string, exclusive bool) (*Event, error) {
 }
 
 func OpenEventSender(home, purpose, task string) (*Event, error) {
-	return openFIFO(eventPath(home, purpose, task), unix.O_WRONLY, false)
+	event, err := openFIFO(eventPath(home, purpose, task), unix.O_WRONLY, false)
+	if errors.Is(err, unix.ENXIO) || errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return event, err
 }
 
 func openFIFO(path string, flags int, exclusive bool) (*Event, error) {
