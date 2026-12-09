@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -70,10 +69,9 @@ func ReadSettings(home string, stall time.Duration) (Settings, error) {
 		Minutes *float64 `json:"no_progress_minutes"` // fractions allowed, e.g. 0.5
 		Compact *int     `json:"compaction_percent"`
 	}
-	data, err := fileio.ReadFile(filepath.Join(home, "config", "theora.json"))
-	if err == nil {
-		err = json.Unmarshal(data, &file)
-	} else if errors.Is(err, os.ErrNotExist) {
+	path := filepath.Join(home, "config", "theora.json")
+	_, err := fileio.ReadJSON(path, &file, false)
+	if errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}
 	if err != nil {
@@ -82,14 +80,14 @@ func ReadSettings(home string, stall time.Duration) (Settings, error) {
 	s := Settings{Stall: stall, Compact: DefaultCompact}
 	if file.Compact != nil {
 		if *file.Compact < 1 || *file.Compact > 100 {
-			return Settings{}, errors.New("compaction_percent must be between 1 and 100")
+			return Settings{}, fmt.Errorf("%s: compaction_percent must be between 1 and 100", path)
 		}
 		s.Compact = *file.Compact
 	}
 	if n := file.Minutes; n != nil && *n != 0 {
 		stall := *n * float64(time.Minute)
 		if *n < 0 || stall >= math.MaxInt64 || stall < float64(time.Millisecond) {
-			return Settings{}, errors.New("no_progress_minutes must be a nonnegative duration in minutes")
+			return Settings{}, fmt.Errorf("%s: no_progress_minutes must be a nonnegative duration in minutes", path)
 		}
 		s.Stall = time.Duration(stall)
 	}

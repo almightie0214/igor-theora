@@ -5,23 +5,38 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func TestConsoleProviderStop(t *testing.T) {
-	t.Parallel()
+// Behavior H8: an unchanged rejected account keeps its reason and the next account serves requests.
+func TestSRTConsoleProviderStop(t *testing.T) {
+	testdir.SRT(t)
 	j := consoleNewJob(t)
 	const body = "credentials expired"
-	run := taskRunner(t, j.home, j.profile, j.id, func(*http.Request, codex.Request) (codex.Response, error) {
+	err := runTaskCLI(t, j.home, j.profile, j.id, func(*http.Request, codex.Request) (codex.Response, error) {
 		return codex.Response{}, &testdir.HTTPError{Status: http.StatusUnauthorized, Body: body}
 	})
-	if err := run(t.Context()); err == nil {
+	if err == nil {
 		t.Fatal("Task continued after its only account was rejected")
 	}
 	c := startConsole(t, j.home, j.profile, "")
+	checkRejection(t, j, c, body)
+	testdir.Write(t, filepath.Join(j.profile, ".theora", "secrets", "codex-auth-2.json"), `{"provider":"codex","api_key":"second-key"}`)
+	next := consoleAddJob(t, j.home, j.profile, j.repo)
+	var used atomic.Bool
+	if err := runTaskCLI(t, j.home, j.profile, next.id, func(r *http.Request, req codex.Request) (codex.Response, error) {
+		if r.Header.Get("Authorization") != "Bearer second-key" {
+			t.Error("called the rejected account")
+		}
+		used.Store(true)
+		return next.answer(r, req)
+	}); err != nil || !used.Load() {
+		t.Fatalf("next account: used %v, error %v", used.Load(), err)
+	}
 	var d struct {
 		Decisions []struct {
 			Kind, Reason string
@@ -35,6 +50,74 @@ func TestConsoleProviderStop(t *testing.T) {
 		}
 	}
 	t.Fatalf("missing stop explanation: %+v", d.Decisions)
+}
+
+func checkRejection(t *testing.T, j *consoleJob, c *testConsole, reason string) {
+	t.Helper()
+	var result struct {
+		Accounts []struct {
+			Account   string
+			State     json.RawMessage
+			Rejection *struct {
+				Status int
+				Reason string
+			}
+		}
+	}
+	c.get("/api/accounts", &result)
+	out, err := childCLI(t, j.home, j.profile, "", "status").CombinedOutput()
+	if err != nil {
+		t.Fatalf("status: %v: %s", err, out)
+	}
+	for _, a := range result.Accounts {
+		if a.Account != "codex" {
+			continue
+		}
+		if a.State != nil {
+			t.Fatal("account exposed stored state")
+		}
+		if reason == "" {
+			if a.Rejection != nil || strings.Contains(string(out), "거부됨") {
+				t.Fatalf("stale rejection: %+v, %s", a.Rejection, out)
+			}
+		} else if a.Rejection == nil || a.Rejection.Status != 401 || a.Rejection.Reason != reason || !strings.Contains(string(out), reason) || !strings.Contains(string(out), "theora login codex") {
+			t.Fatalf("missing current rejection: %+v, %s", a.Rejection, out)
+		}
+		return
+	}
+	t.Fatal("missing account")
+}
+
+// Behavior H7: replacing the rejected key lets the account complete a Task and removes its saved rejection.
+func TestSRTConsoleProviderNewCredential(t *testing.T) {
+	testdir.SRT(t)
+	j := consoleNewJob(t)
+	const reason = "expired credential"
+	if err := runTaskCLI(t, j.home, j.profile, j.id, func(*http.Request, codex.Request) (codex.Response, error) {
+		return codex.Response{}, &testdir.HTTPError{Status: 401, Body: reason}
+	}); err == nil {
+		t.Fatal("expected rejection")
+	}
+	c := startConsole(t, j.home, j.profile, "")
+	checkRejection(t, j, c, reason)
+	path := filepath.Join(j.profile, ".theora", "secrets", "codex-auth.json")
+	testdir.Write(t, path, `{"provider":"codex","api_key":"updated-key"}`)
+	next := consoleAddJob(t, j.home, j.profile, j.repo)
+	var used atomic.Bool
+	if err := runTaskCLI(t, j.home, j.profile, next.id, func(r *http.Request, req codex.Request) (codex.Response, error) {
+		if r.Header.Get("Authorization") != "Bearer updated-key" {
+			t.Error("did not use updated key")
+		}
+		used.Store(true)
+		return next.answer(r, req)
+	}); err != nil || !used.Load() {
+		t.Fatalf("updated key: used %v, error %v", used.Load(), err)
+	}
+	// Returning to the original revision exposes any rejection that was merely hidden.
+	testdir.Write(t, path, `{"provider":"codex","api_key":"fixture"}`)
+	checkRejection(t, j, c, "")
+	testdir.Write(t, path, `{"provider":"codex","api_key":"updated-key"}`)
+	checkRejection(t, j, c, "")
 }
 
 func TestConsoleProviderSwitch(t *testing.T) {

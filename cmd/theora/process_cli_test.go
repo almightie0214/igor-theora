@@ -3,6 +3,7 @@ package main_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -60,6 +61,24 @@ func TestProcessInstalledStatus(t *testing.T) {
 	out, err = cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "THEORA_HOME") {
 		t.Fatalf("status outside installation: %v: %s", err, out)
+	}
+}
+
+// Behavior H1: status and the console's initial account read locate the malformed settings.
+func TestProcessBrokenSettings(t *testing.T) {
+	t.Parallel()
+	home, profile := testdir.Home(t)
+	path := filepath.Join(home, "config", "theora.json")
+	testdir.Write(t, path, "{\n  !\n}")
+	want := path + ":2:3:"
+	out, err := childCLI(t, home, profile, "", "status").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), want) {
+		t.Errorf("status: %s (%v)", out, err)
+	}
+	c := startConsole(t, home, profile, "")
+	var result struct{ Error string }
+	if err := json.Unmarshal(c.call("GET", "/api/accounts", nil, 500), &result); err != nil || !strings.Contains(result.Error, want) {
+		t.Fatalf("console: %q (%v)", result.Error, err)
 	}
 }
 

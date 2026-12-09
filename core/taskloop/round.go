@@ -68,7 +68,6 @@ func (r *run) nextRound() error {
 		return err
 	}
 	r.round = next
-	fmt.Fprintf(r.opts.Progress, "round %d\n", r.round)
 	if err := r.event("", "harness", "round_start", r.current, ""); err != nil {
 		return err
 	}
@@ -192,7 +191,7 @@ func (r *run) judge(ctx context.Context, reason string) toolResult {
 		}
 		in.PreviousTimes = &previous.Times
 	}
-	v, err := gate.Run(ctx, in, r.gateDeps("후보 판정"))
+	v, err := gate.Run(ctx, in, r.gateDeps("후보 판정", "검사"))
 	if err != nil {
 		return output("", err)
 	}

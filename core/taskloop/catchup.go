@@ -63,6 +63,7 @@ func (r *run) snapshotCommit(ctx context.Context, oid string, original string) (
 }
 
 func (r *run) catchUp(ctx context.Context, h baseHeads) ([]string, error) {
+	defer r.enterStage("따라잡기", 0, "")()
 	r.cancelBaseline()
 	candidate, err := r.store.Snapshot(ctx)
 	if err != nil {
@@ -165,11 +166,11 @@ func (r *run) catchDefinition(ctx context.Context, parent string, h baseHeads, c
 			return parent, false, nil
 		}
 		if !strings.HasPrefix(entry, "100") {
-			return "", false, fmt.Errorf("%s must be a regular file", gate.Filename)
+			return "", false, fmt.Errorf("%s:%s must be a regular file", parent[:7], gate.Filename)
 		}
 		data, err := r.git.run(ctx, dir, nil, "cat-file", "blob", parent+":"+gate.Filename)
 		if err == nil {
-			r.definition, err = gate.ParseDefinition(data)
+			r.definition, err = gate.ParseDefinition(parent[:7]+":"+gate.Filename, data)
 		}
 		return parent, false, err
 	}
@@ -178,7 +179,7 @@ func (r *run) catchDefinition(ctx context.Context, parent string, h baseHeads, c
 		if err != nil {
 			return "", false, err
 		}
-		r.definition, err = gate.Generate(ctx, r.work, base, r.gateDeps("gate 정의 확인"))
+		r.definition, err = gate.Generate(ctx, r.work, base, r.gateDeps("gate 정의 확인", "정의 확인"))
 		if err != nil {
 			return "", false, err
 		}
@@ -229,11 +230,11 @@ func resolvedGate(dir string) (gate.Definition, error) {
 		return gate.Definition{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return gate.Definition{}, fmt.Errorf("%s must be a regular file", gate.Filename)
+		return gate.Definition{}, fmt.Errorf("%s must be a regular file", filepath.Join(dir, gate.Filename))
 	}
 	data, err := root.ReadFile(gate.Filename)
 	if err != nil {
 		return gate.Definition{}, err
 	}
-	return gate.ParseDefinition(data)
+	return gate.ParseDefinition(filepath.Join(dir, gate.Filename), data)
 }

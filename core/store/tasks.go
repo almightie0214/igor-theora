@@ -46,7 +46,7 @@ func (s *Store) StopTask(id, reason, detail, providerDetail string) error {
 			reason = "error"
 			detail = errors.Join(errors.New(detail), roundErr).Error()
 		}
-		if err := changedOne(tx.Exec("UPDATE tasks SET status='stopped',end_reason=? WHERE id=?", reason, id)); err != nil {
+		if err := changedOne(tx.Exec("UPDATE tasks SET "+clearStage+",status='stopped',end_reason=? WHERE id=?", reason, id)); err != nil {
 			return err
 		}
 		if reason != "passed" {

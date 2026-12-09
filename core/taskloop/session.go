@@ -65,6 +65,9 @@ func (r *run) session(ctx context.Context, piece string, s session.Session, repo
 		r.abort(err)
 		return session.Result{}, err
 	}
+	if name := sessionStage(s, piece); name != "" {
+		defer r.enterStage(name, checkpoint.ID, "")()
+	}
 	s.Compact, s.Tools.Stall = r.opts.compact, r.opts.stall
 	var finishDelivery func(bool) error
 	if s.Role == "orchestrator" {

@@ -16,16 +16,18 @@ import (
 
 type consoleAccount struct {
 	store.AccountSnapshot
-	Email    string `json:"email,omitempty"`
-	LoggedIn bool   `json:"logged_in"`
+	Email     string              `json:"email,omitempty"`
+	LoggedIn  bool                `json:"logged_in"`
+	Rejection *provider.Rejection `json:"rejection,omitempty"`
 }
 
-func consoleAccounts(home, profile string, db *store.Store) ([]consoleAccount, error) {
+type accountList struct {
+	Accounts   []consoleAccount `json:"accounts"`
+	OrderError string           `json:"order_error,omitempty"`
+}
+
+func consoleAccounts(home, profile string, db *store.Store) (*accountList, error) {
 	dir, err := config.SecretsDir(profile)
-	if err != nil {
-		return nil, err
-	}
-	accounts, err := provider.Accounts(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -40,6 +42,10 @@ func consoleAccounts(home, profile string, db *store.Store) ([]consoleAccount, e
 			return nil, err
 		}
 	}
+	accounts, orderError, err := provider.Accounts(dir)
+	if err != nil {
+		return nil, err
+	}
 	snapshots := make(map[[2]string]store.AccountSnapshot, len(saved))
 	for _, s := range saved {
 		snapshots[[2]string{s.Provider, s.Account}] = s
@@ -52,7 +58,11 @@ func consoleAccounts(home, profile string, db *store.Store) ([]consoleAccount, e
 		if s.Windows == nil {
 			s.Windows = []store.AccountWindow{}
 		}
-		rows = append(rows, consoleAccount{s, info.Email, true})
+		rejected, err := s.State.CurrentRejection(db, info.Provider, info.Key, info.Revision)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, consoleAccount{s, info.Email, true, rejected})
 		seen[info.Provider] = true
 	}
 	for _, targets := range roles.All() {
@@ -66,15 +76,20 @@ func consoleAccounts(home, profile string, db *store.Store) ([]consoleAccount, e
 			}
 		}
 	}
-	return rows, nil
+	return &accountList{rows, orderError}, nil
 }
 
 func accountStatus(home, profile string, db *store.Store, out io.Writer) error {
-	rows, err := consoleAccounts(home, profile, db)
+	list, err := consoleAccounts(home, profile, db)
 	if err != nil {
 		return err
 	}
-	for _, a := range rows {
+	if list.OrderError != "" {
+		if _, err := fmt.Fprintln(out, list.OrderError); err != nil {
+			return err
+		}
+	}
+	for _, a := range list.Accounts {
 		if _, err := fmt.Fprintln(out, a.statusLine()); err != nil {
 			return err
 		}
@@ -100,8 +115,16 @@ func (a consoleAccount) statusLine() string {
 	if a.Credits != "" {
 		parts = append(parts, "잔액 "+a.Credits)
 	}
-	if a.State.RejectedStatus > 0 {
-		parts = append(parts, fmt.Sprintf("거부됨 %d · 다시 로그인 필요 · theora login %s", a.State.RejectedStatus, a.Provider))
+	if r := a.Rejection; r != nil {
+		label := "거부됨"
+		if r.Status > 0 {
+			label += " " + strconv.Itoa(r.Status)
+		}
+		parts = append(parts, label)
+		if r.Reason != "" {
+			parts = append(parts, oneLine(r.Reason))
+		}
+		parts = append(parts, "다시 로그인 필요", "theora login "+a.Provider)
 	}
 	return strings.Join(parts, " · ")
 }

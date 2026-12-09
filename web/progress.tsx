@@ -4,7 +4,7 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Findings } from './Reviews'
 import { CopyButton, Icon, IconButton } from './icons'
 import { endReason, errorText, isRunning, isStopped, request, taskEndpoint, type Decision } from './api'
-import { byteSize, DecisionAge, Elapsed, duration, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
+import { byteSize, Elapsed, duration, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
 
 const signals: Record<string, string> = {
   same_failure: '같은 검사가 같은 방식으로 실패',
@@ -46,8 +46,8 @@ export function DecisionReason({ decision }: { decision: Decision }) {
     <pre className="tail">{decision.provider_detail}</pre></details> : <span className="r">{decision.reason}</span>
 }
 
-function Now({ detail }: { detail: Detail }) {
-  const { summary: task, coordinator, decisions, rounds, landing } = detail
+function Now({ detail, openContext }: { detail: Detail; openContext: (id: number) => void }) {
+  const { summary: task, stage: current, decisions, rounds, landing } = detail
   const stopped = isStopped(task)
   if (landing?.complete && !stopped) return <div className="card now"><LandingStatus landing={landing} /></div>
   const currentRound = rounds.find(round => round.number === task.round)
@@ -56,14 +56,16 @@ function Now({ detail }: { detail: Detail }) {
   const verdict = latest?.verdict
   const activeSignals = stage && stage === verdict?.intervention_stage ? verdict?.signals ?? [] : []
   const signalText = activeSignals.map(signal => signals[signal] ?? signal).join(' · ')
-  const phoneLine = [signalText && '무진전 신호 · ' + signalText,
-    coordinator && '조율자 세션 ' + coordinator.id, coordinator?.last_tool?.name,
-    coordinator?.context_usage != null && Math.round(coordinator.context_usage * 100) + '%'].filter(Boolean).join(' · ')
   const stop = task.display_status === 'stopped' && decisions.findLast(decision => decision.kind === 'stop')
-  const lastDecision = decisions.findLast(decision => decision.actor === 'orchestrator')
   const stages = ['feedback', stage === 'piece_fix' ? 'piece_fix' : 'new_session', 'split', 'stop']
   const stageIndex = stages.indexOf(stage ?? '')
   if (!isRunning(task) && !stopped) return null
+  const stageLine = current && <>
+    <span>{current.name}</span> · <time dateTime={current.started_at}><Elapsed start={current.started_at} end={null}/></time>
+    {current.check_name && <span className="mono" title={current.check_name}>{current.check_name}</span>}
+    {current.last_tool && <span className="mono" title={current.last_tool.name}>{current.last_tool.name}</span>}
+    <Meter ratio={current.context_usage} />
+  </>
   return <div className="card now">
     {stopped && <div className="nowrow"><Pill tone="err">{endReason(task.end_reason) || task.display_status}</Pill>
       {task.ended_at && <time className="dim" dateTime={task.ended_at}>{timeOf(task.ended_at)}</time>}</div>}
@@ -77,13 +79,11 @@ function Now({ detail }: { detail: Detail }) {
       {signalText && <div className="nowrow now-desktop">
         <Pill tone="warn">무진전 · {signalText}</Pill>
         {latest && latest.number > 1 && <span className="dim">회차 {latest.number - 1}→{latest.number}</span>}</div>}
-      {coordinator && <div className="nowrow now-desktop"><span className="lbl">조율자</span>
-        <span>세션 {coordinator.id}{coordinator.last_tool && <> · <span className="mono">{coordinator.last_tool.name}</span></>}</span>
-        <Meter ratio={coordinator.context_usage} label="맥락 " />
-        {lastDecision && <span className="dim"><DecisionAge since={lastDecision.recorded_at} /></span>}</div>}
       <div className="now-phone"><div><span>{stageIndex >= 0 && <><i className="dot warn" /> 개입 {stageIndex + 1}/{stages.length} {stageNames[stages[stageIndex]]}</>}</span>
         <span className="dim">회차 {task.round} {currentRound && <TokenUsage usage={currentRound.usage}/>}</span></div>
-        <div className="dim compact-facts" title={phoneLine}>{phoneLine}</div></div>
+        {signalText && <div className="dim compact-facts" title={signalText}>무진전 신호 · {signalText}</div>}</div>
+      {current && (current.session_id == null ? <div className="stage-line">{stageLine}</div> :
+        <button className="stage-line" onClick={() => openContext(current.session_id!)}>{stageLine}</button>)}
     </>}
   </div>
 }
@@ -216,7 +216,7 @@ function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPi
     {v && !v.Pass && cause && <div className="cause" title={cause}>{cause.split('\n')[0]}</div>}</>
 }
 
-export function Progress({ detail, navigate, returnPiece, path }: { detail: Detail } & PieceNavigation) {
+export function Progress({ detail, navigate, returnPiece, path, openContext }: { detail: Detail; openContext: (id: number) => void } & PieceNavigation) {
   const { rounds, acceptance, landing, summary: task } = detail
   const stopReason = task.display_status === '끊김' ? task.display_status :
     detail.decisions.findLast(d => d.kind === 'stop')?.reason || task.end_reason
@@ -233,7 +233,7 @@ export function Progress({ detail, navigate, returnPiece, path }: { detail: Deta
     if (group) group.push(piece)
     else byRound.set(piece.round, [piece])
   }
-  return <><Now detail={detail} />
+  return <><Now detail={detail} openContext={openContext}/>
     {detail.provider_switches.map(event => <div className="ev" key={event.id}>
       <time className="tm" dateTime={event.recorded_at}>{timeOf(event.recorded_at)}</time>
       <span className="source-text">{event.summary}</span></div>)}

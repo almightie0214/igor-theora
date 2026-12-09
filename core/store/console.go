@@ -62,9 +62,10 @@ const consolePieces = `SELECT json_object('id',p.id,'round',p.round,'description
  FROM pieces p LEFT JOIN sessions s ON s.id=(SELECT max(id) FROM sessions WHERE task_id=p.task_id AND piece_id=p.id AND role='implementer')
  WHERE p.task_id=? ORDER BY p.round,p.rowid`
 
-const consoleCoordinator = `SELECT json_object('id',s.id,'started_at',s.started_at,'context_usage',` + contextRatio + `,
+const consoleStage = `SELECT json_object('name',t.stage_name,'started_at',t.stage_started_at,'session_id',s.id,'check_name',t.stage_check,'context_usage',` + contextRatio + `,
  'last_tool',(SELECT json_object('name',substr(summary,1,instr(summary||' ',' ')-1),'recorded_at',recorded_at)` + sessionEvents + `
- AND kind='function_call' ORDER BY id DESC LIMIT 1)) FROM sessions s WHERE task_id=? AND role='orchestrator' ORDER BY s.id DESC LIMIT 1`
+ AND kind='function_call' ORDER BY id DESC LIMIT 1))
+ FROM tasks t LEFT JOIN sessions s ON s.id=t.stage_session_id WHERE t.id=? AND t.stage_name IS NOT NULL`
 
 type ConsoleDetail struct {
 	Roles            []RoleUsage       `json:"roles"`
@@ -76,7 +77,7 @@ type ConsoleDetail struct {
 	Sessions         []json.RawMessage `json:"sessions"`
 	Decisions        []json.RawMessage `json:"decisions"`
 	Messages         []json.RawMessage `json:"messages"`
-	Coordinator      json.RawMessage   `json:"coordinator"`
+	Stage            json.RawMessage   `json:"stage"`
 	Acceptance       json.RawMessage   `json:"acceptance"`
 	Landing          json.RawMessage   `json:"landing"`
 	ProviderSwitches []json.RawMessage `json:"provider_switches"`
@@ -126,7 +127,7 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 		dst   *json.RawMessage
 		query string
 	}{
-		{&d.Coordinator, consoleCoordinator},
+		{&d.Stage, consoleStage},
 		{&d.Baseline, `SELECT json_object('complete',checkout->'$.Baseline.Complete',
    'failures',(SELECT json_group_array(json(c.value)) FROM json_each(checkout,'$.Baseline.Checks') c
    WHERE json_array_length(c.value,'$.observed_failures')>0)) FROM tasks WHERE id=? AND checkout->'$.Baseline' IS NOT NULL`},

@@ -66,7 +66,6 @@ function Accounts({accounts, refresh, now}: {accounts?: Account[]; refresh: () =
     {accounts?.length === 0 && <p className="settings-note"><code>theora login &lt;provider&gt;</code>로 로그인하세요.</p>}
     {accounts?.map(a => {
       const command = 'theora login '+a.provider
-      const status = a.state?.rejected_status
       return <div className="account-row" key={a.account || a.provider}>
         <div className="account-identity"><strong>{a.account || a.provider}</strong>
           {a.logged_in && <small>{[a.provider === a.account ? '' : a.provider,a.email].filter(Boolean).join(' · ')}</small>}</div>
@@ -74,7 +73,7 @@ function Accounts({accounts, refresh, now}: {accounts?: Account[]; refresh: () =
           {!a.logged_in ? <span className="account-state"><i className="dot warn"/>로그인 없음 · <code>{command}</code></span> : <>
             <div className="account-billing">{a.plan && <b>{a.plan}</b>}{a.credits && <span>잔액 <b>{a.credits}</b></span>}
               {(a.credit_state === 'usable' || a.credit_state === 'none') && <span>{a.credit_state === 'usable' ? '추가 사용 가능' : '추가 사용 불가'}</span>}</div>
-            {!!status && <span className="account-state"><i className="dot err"/>거부됨 {status} · 다시 로그인 필요 · <code>{command}</code></span>}
+            {a.rejection && <span className="account-state"><i className="dot err"/>{['거부됨' + (a.rejection.status ? ' '+a.rejection.status : ''), a.rejection.reason, '다시 로그인 필요'].filter(Boolean).join(' · ')} · <code>{command}</code></span>}
             {a.windows?.map(w => <div className="quota-window" key={w.label}><span>{w.label}</span>
               <span className="quota-track" aria-hidden="true">{w.remaining_percent !== null && <i className={w.severity || ''}
                 style={{width:Math.max(0,Math.min(100,w.remaining_percent))+'%'}}/>}</span>

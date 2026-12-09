@@ -21,6 +21,28 @@ func (a *consoleAPI) settingsChanged() {
 	a.publish("event: settings\ndata: {}\n\n")
 }
 
+func (a *consoleAPI) publishStages(previous map[string]string) (map[string]string, error) {
+	current, err := a.db.StageStarts()
+	if err != nil {
+		return nil, err
+	}
+	notify := func(id string) {
+		data, _ := json.Marshal(map[string]string{"task": id})
+		a.publish("event: task_stage\ndata: " + string(data) + "\n\n")
+	}
+	for id, since := range current {
+		if since != previous[id] {
+			notify(id)
+		}
+	}
+	for id := range previous {
+		if _, active := current[id]; !active {
+			notify(id)
+		}
+	}
+	return current, nil
+}
+
 func (a *consoleAPI) publish(frame string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

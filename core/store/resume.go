@@ -73,7 +73,7 @@ func (s *Store) ResumeTask(id, workspace string, reset Decision) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := changedOne(tx.Exec("UPDATE tasks SET status='running',end_reason=NULL,workspace=? WHERE id=?", workspace, id)); err != nil {
+	if err := changedOne(tx.Exec("UPDATE tasks SET "+clearStage+",status='running',end_reason=NULL,workspace=? WHERE id=?", workspace, id)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("UPDATE rounds SET ended_at=NULL WHERE task_id=? AND verdict IS NULL", id); err != nil {

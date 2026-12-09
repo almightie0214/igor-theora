@@ -49,30 +49,47 @@ func LoadMCP(profile string) (map[string]MCPServer, map[string]string) {
 		return nil, map[string]string{"mcp.json": "cannot locate MCP settings"}
 	}
 	servers, errs := map[string]MCPServer{}, map[string]string{}
-	data, err := fileio.ReadFile(filepath.Join(dir, "mcp.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, map[string]string{"mcp.json": "cannot read mcp.json: " + err.Error()}
-	}
+	path := filepath.Join(dir, "mcp.json")
 	var file *struct {
 		Servers map[string]json.RawMessage `json:"servers"`
 	}
-	if json.Unmarshal(data, &file) != nil || file == nil {
-		return nil, map[string]string{"mcp.json": "invalid mcp.json JSON object"}
+	data, err := fileio.ReadJSON(path, &file, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
+	if _, ok := errors.AsType[*os.PathError](err); ok {
+		return nil, map[string]string{"mcp.json": "cannot read mcp.json: " + err.Error()}
+	}
+	if err != nil || file == nil {
+		return nil, map[string]string{"mcp.json": fileio.JSONLocation(path, data, 0, err) + ": invalid mcp.json JSON object"}
+	}
+	var offsets map[string]int64
 	for i, name := range slices.Sorted(maps.Keys(file.Servers)) {
 		var s MCPServer
 		if !serverName.MatchString(name) {
-			errs[fmt.Sprintf("invalid server %d", i+1)] = "MCP server name must be 1–16 lowercase letters, digits or hyphens"
-		} else if json.Unmarshal(file.Servers[name], &s) != nil {
-			errs[name] = "invalid MCP server fields"
+			errs[fmt.Sprintf("invalid server %d", i+1)] = path + ": MCP server name must be 1–16 lowercase letters, digits or hyphens"
+		} else if err := json.Unmarshal(file.Servers[name], &s); err != nil {
+			if offsets == nil {
+				offsets = serverOffsets(data)
+			}
+			errs[name] = fileio.JSONLocation(path, data, offsets[name], err) + ": invalid MCP server fields"
 		} else if err := s.validate(); err != nil {
-			errs[name] = err.Error()
+			errs[name] = path + ": " + err.Error()
 		} else {
 			servers[name] = s
 		}
 	}
 	return servers, errs
+}
+
+func serverOffsets(data []byte) map[string]int64 {
+	offsets := map[string]int64{}
+	for key, object := range fileio.JSONMemberOffsets(data) {
+		if strings.EqualFold(key, "servers") {
+			for server, value := range fileio.JSONMemberOffsets(data[object:]) {
+				offsets[server] = object + value
+			}
+		}
+	}
+	return offsets
 }

@@ -104,7 +104,8 @@ func defaults() []Rule {
 
 func (r *Rules) loadFile() error {
 	base := defaults()
-	data, err := fileio.ReadFile(r.file)
+	var saved []json.RawMessage
+	_, err := fileio.ReadJSON(r.file, &saved, false)
 	if errors.Is(err, os.ErrNotExist) {
 		if err := os.MkdirAll(filepath.Dir(r.file), 0700); err != nil {
 			return err
@@ -121,13 +122,9 @@ func (r *Rules) loadFile() error {
 			r.entries = append(r.entries, base...)
 			return nil
 		}
-		data, err = fileio.ReadFile(r.file)
+		_, err = fileio.ReadJSON(r.file, &saved, false)
 	}
 	if err != nil {
-		return err
-	}
-	var saved []json.RawMessage
-	if err := json.Unmarshal(data, &saved); err != nil {
 		return err
 	}
 	for i, raw := range saved {

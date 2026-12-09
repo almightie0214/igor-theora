@@ -199,9 +199,13 @@ func publishAddress(f *os.File, addr string) error {
 
 func (a *consoleAPI) watch(ctx context.Context, cursor store.PushCursor) {
 	var sends sync.WaitGroup
+	var stages map[string]string
 	defer sends.Wait()
 	for ctx.Err() == nil {
 		err := a.db.WaitChange(ctx)
+		if err == nil {
+			stages, err = a.publishStages(stages)
+		}
 		a.mu.Lock()
 		a.waitErr = err
 		close(a.changed)

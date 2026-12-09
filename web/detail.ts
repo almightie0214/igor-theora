@@ -110,7 +110,8 @@ export interface Detail {
   decisions: Decision[]
   origin: {conversation_id: string; words: {seq:number; body:string; recorded_at:string; images:string[]}[]} | null
   messages: { id: number; conversation_id: string | null; conversation_title: string | null; body: string; recorded_at: string; delivered_at: string | null }[]
-  coordinator: { id: number; context_usage: number | null; last_tool: { name: string; recorded_at: string } | null } | null
+  stage: { name: string; started_at: string; session_id: number | null; check_name: string | null
+    context_usage: number | null; last_tool: { name: string; recorded_at: string } | null } | null
   acceptance: { snapshot: string; command: string; pinned_at: string } | null
   landing: Landing | null
   provider_switches: { id: number; recorded_at: string; summary: string }[]
@@ -162,10 +163,5 @@ export const Clock = createContext(0)
 export function Elapsed({ start, end }: { start: string; end: string | null }) {
   const now = useContext(Clock)
   return duration((end ? Date.parse(end) : now) - Date.parse(start))
-}
-
-export function DecisionAge({ since }: { since: string }) {
-  const now = useContext(Clock)
-  return '결정 ' + Math.max(0, Math.floor((now - Date.parse(since)) / 60_000)) + '분 전'
 }
 

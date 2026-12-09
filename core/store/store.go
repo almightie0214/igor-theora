@@ -113,7 +113,7 @@ func (s *Store) Load(providerID, account string) (codex.Quota, provider.State, b
 	return q, st, true
 }
 
-func (s *Store) Save(providerID, account string, q codex.Quota, st provider.State) error {
+func (s *Store) Save(providerID, account string, q codex.Quota, rejection *provider.State) error {
 	q.Windows = slices.Clone(q.Windows)
 	for i := range q.Windows {
 		q.Windows[i].ResetsAt = q.Windows[i].ResetsAt.UTC()
@@ -122,13 +122,16 @@ func (s *Store) Save(providerID, account string, q codex.Quota, st provider.Stat
 	if err != nil {
 		return err
 	}
-	state, err := json.Marshal(st)
-	if err != nil {
-		return err
+	var state any
+	if rejection != nil {
+		data, err := json.Marshal(rejection)
+		if err != nil {
+			return err
+		}
+		state = string(data)
 	}
-	// ponytail: Concurrent processes keep the last saved snapshot for each account.
-	_, err = s.exec(`INSERT INTO accounts (provider, account, quota, state) VALUES (?, ?, ?, ?)
-		ON CONFLICT (provider, account) DO UPDATE SET quota = excluded.quota, state = excluded.state`,
-		providerID, account, string(quota), string(state))
+	_, err = s.exec(`INSERT INTO accounts (provider, account, quota, state) VALUES (?1, ?2, ?3, coalesce(?4,'{}'))
+		ON CONFLICT (provider, account) DO UPDATE SET quota = excluded.quota, state = coalesce(?4,accounts.state)`,
+		providerID, account, string(quota), state)
 	return err
 }

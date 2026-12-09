@@ -131,14 +131,13 @@ export function Panel({ detail, route, version, navigate, close, connectionError
   const piece = detail.pieces.find(p => p.id === route.piece)
   const sessions = detail.sessions.filter(s => !route.piece || s.piece === route.piece).reverse()
   const current = sessions.find(s => String(s.id) === route.session) ||
-    sessions.find(s => active && s.role === 'orchestrator' && !s.ended_at) ||
-    sessions.find(s => s.role === 'implementer' || s.role === 'orchestrator') || sessions[0]
+    sessions.find(s => s.id === detail.stage?.session_id) || sessions[0]
   const base = path + (route.piece ? '/piece/' + encodeURIComponent(route.piece) : '')
   const choose = (tab: string) => {
     const session = (tab === 'context' || tab === 'report') && route.session && current ? '?session=' + current.id : ''
     navigate(base + (tab === (route.piece ? 'log' : 'progress') ? '' : '/' + tab) + session)
   }
-  const chooseSession = (id: number) => navigate(base + '/' + selected + '?session=' + id)
+  const chooseSession = (id: number, tab = selected) => navigate(base + '/' + tab + '?session=' + id)
   if (route.piece) return <VisibleClock active={active}><PieceView key={route.piece} {...{detail, piece, sessions, current, selected, version, choose, chooseSession}}
     back={() => navigate(path)}/></VisibleClock>
   return <VisibleClock active={active}>
@@ -165,7 +164,7 @@ export function Panel({ detail, route, version, navigate, close, connectionError
       {selected === 'record' && <RecordTab detail={detail} refresh={refresh} />}
       {selected === 'progress' && <>
         {connectionError && <ErrorBand stage="연결" text={connectionError} />}
-        <Progress detail={detail} path={path} navigate={navigate} returnPiece={previousPiece.current}/></>}
+        <Progress detail={detail} path={path} navigate={navigate} returnPiece={previousPiece.current} openContext={id => chooseSession(id, 'context')}/></>}
       {selected === 'log' && <Commands task={task.id} sessions={sessions.filter(s => s.role === 'implementer')} version={version} round={task.round}/>}
       {(selected === 'context' || selected === 'report') && <><SessionPicker sessions={sessions} selected={current} choose={chooseSession}/>
         {current && (selected === 'context' ? <Context key={current.id} task={task.id} s={current} version={version}/> :

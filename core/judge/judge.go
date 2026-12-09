@@ -69,10 +69,7 @@ func (c Checker) MCP(ctx context.Context, request, tool string, arguments json.R
 }
 
 func (c Checker) check(ctx context.Context, state any, questions map[string]question) (bool, string) {
-	roles, err := config.ReadRoles(c.Home)
-	if err == nil {
-		err = provider.CheckRoles(roles)
-	}
+	roles, err := provider.ReadCheckedRoles(c.Home)
 	if err != nil {
 		return false, "판정 실패: " + err.Error()
 	}

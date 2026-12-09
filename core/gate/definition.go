@@ -1,18 +1,16 @@
 package gate
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/snapshot"
@@ -32,30 +30,21 @@ type Check struct {
 	Paths []string `json:"paths,omitempty"`
 }
 
-func ParseDefinition(data []byte) (Definition, error) {
+func ParseDefinition(name string, data []byte) (Definition, error) {
 	d := Definition{Prepare: []string{}}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
+	if err := fileio.DecodeJSON(name, data, &d, true); err != nil {
 		return d, err
 	}
-	for _, key := range slices.Sorted(maps.Keys(fields)) {
-		v := fields[key]
-		var dst any
-		switch key {
-		case "checks":
-			dst = &d.Checks
-		case "prepare":
-			dst = &d.Prepare
-		default:
-			return d, fmt.Errorf("unknown gate field %q", key)
+	if d.Prepare == nil {
+		return d, fmt.Errorf("%s: prepare must be an array", name)
+	}
+	// The gate's top-level keys are case-sensitive. Go matches struct tags folded.
+	for key := range fileio.JSONMemberOffsets(data) {
+		if key != "checks" && key != "prepare" {
+			return d, fmt.Errorf("%s: unknown gate field %q", name, key)
 		}
-		if bytes.Equal(v, []byte("null")) {
-			return d, fmt.Errorf("%s must be an array", key)
-		}
-		decoder := json.NewDecoder(bytes.NewReader(v))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(dst); err != nil {
-			return d, fmt.Errorf("%s: %w", key, err)
+		if key == "checks" && d.Checks == nil {
+			return d, fmt.Errorf("%s: checks must be an array", name)
 		}
 	}
 	for i := range d.Checks {
@@ -66,7 +55,10 @@ func ParseDefinition(data []byte) (Definition, error) {
 			d.Checks[i].Paths[j] = p
 		}
 	}
-	return d, d.validate()
+	if err := d.validate(); err != nil {
+		return d, fmt.Errorf("%s: %w", name, err)
+	}
+	return d, nil
 }
 
 func (d Definition) validate() error {
@@ -182,6 +174,7 @@ func Generate(ctx context.Context, work, base string, d Deps) (Definition, error
 }
 
 func proposal(ctx context.Context, res session.Result, base string, d Deps) (Definition, string, string, error) {
+	defer d.EnterCheck("")()
 	if res.Report == nil || res.Report.Status != "done" {
 		why := fmt.Sprintf("no gate definition (%s)", res.Reason)
 		if res.Report != nil {
@@ -189,7 +182,7 @@ func proposal(ctx context.Context, res session.Result, base string, d Deps) (Def
 		}
 		return Definition{}, why, why, nil
 	}
-	def, err := ParseDefinition([]byte(res.Report.Summary))
+	def, err := ParseDefinition("gate-init report.summary", []byte(res.Report.Summary))
 	if err != nil {
 		return def, err.Error(), err.Error(), nil
 	}

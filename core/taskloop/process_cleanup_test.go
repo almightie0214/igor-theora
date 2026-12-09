@@ -1,7 +1,6 @@
 package taskloop_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,13 +47,8 @@ func checkFinishedFiles(t *testing.T, dir string) {
 
 func processCheckWorkspace(t *testing.T, f *taskFixture) {
 	t.Helper()
-	for line := range strings.SplitSeq(f.log.String(), "\n") {
-		if path, ok := strings.CutPrefix(line, "workspace "); ok && filepath.IsAbs(path) {
-			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-				t.Errorf("workspace after run: %s: %v", path, err)
-			}
-			return
-		}
+	entries, err := os.ReadDir(filepath.Join(f.opts.Home, "theora-work"))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("workspace after run: %v: %v", entries, err)
 	}
-	t.Fatal("run did not announce its workspace")
 }

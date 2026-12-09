@@ -33,7 +33,6 @@ type accounts struct {
 type account struct {
 	pool          *accounts
 	provider, key string
-	state         State
 	mu            sync.Mutex
 	stamp         time.Time
 	client        *codex.Client
@@ -46,11 +45,7 @@ func (pool *accounts) get(provider, key string) *account {
 	pool.mu.Lock()
 	defer pool.mu.Unlock()
 	if pool.files[key] == nil {
-		a := &account{pool: pool, provider: provider, key: key}
-		if q, s, ok := pool.states.Load(provider, key); ok {
-			a.quota, a.state = q, s
-		}
-		pool.files[key] = a
+		pool.files[key] = &account{pool: pool, provider: provider, key: key}
 	}
 	return pool.files[key]
 }
@@ -62,7 +57,9 @@ func (a *account) available(t config.Target, file accountFile, transport *http.C
 	if err != nil {
 		return nil, err
 	}
-	if a.client == nil || !info.ModTime().Equal(a.stamp) {
+	q, state, _ := a.pool.states.Load(a.provider, a.key)
+	a.quota = q
+	if a.client == nil || !info.ModTime().Equal(a.stamp) || state != (State{}) {
 		auth, err := file.auth(t.Provider)
 		if err != nil {
 			return nil, err
@@ -70,8 +67,12 @@ func (a *account) available(t config.Target, file accountFile, transport *http.C
 		a.auth, a.stamp = auth, info.ModTime()
 		a.client = codex.NewClient(auth, providerPresets[t.Provider](auth), transport)
 	}
-	if s := a.state; s.RejectedRevision != "" && s.RejectedRevision == a.auth.Revision() {
-		return nil, &codex.ErrProviderRejected{Status: s.RejectedStatus, Body: s.Rejected, AuthRevision: s.RejectedRevision}
+	rejected, err := state.CurrentRejection(a.pool.states, a.provider, a.key, a.auth.Revision())
+	if err != nil {
+		return nil, err
+	}
+	if rejected != nil {
+		return nil, &codex.ErrProviderRejected{Status: rejected.Status, Body: rejected.Reason, AuthRevision: state.RejectedRevision}
 	}
 	if a.windowFull(t.Model) {
 		return nil, &codex.ErrQuotaReached{Body: file.key}
@@ -104,31 +105,30 @@ func (a *account) outcome(model string, resp codex.Response, err error) (skip, q
 	if resp.Quota != nil {
 		codex.MergeQuota(&a.quota, *resp.Quota)
 	}
-	blocked, query := a.recordBlock(model, resp, err)
-	if blocked || resp.Quota != nil {
-		a.save()
-	}
-	_, request := errors.AsType[*codex.ErrRequestRejected](err)
-	_, exhausted := errors.AsType[*codex.ErrCreditExhausted](err)
-	_, unsupported := errors.AsType[*codex.ErrModelUnsupported](err)
-	return blocked || request || exhausted || unsupported, query
-}
-
-func (a *account) recordBlock(model string, resp codex.Response, err error) (blocked, query bool) {
 	if rejected, ok := errors.AsType[*codex.ErrProviderRejected](err); ok {
-		a.state.Rejected, a.state.RejectedStatus = rejected.Body, rejected.Status
-		a.state.RejectedRevision = cmp.Or(rejected.AuthRevision, resp.AuthRevision)
+		state := State{Rejected: rejected.Body, RejectedStatus: rejected.Status, RejectedRevision: cmp.Or(rejected.AuthRevision, resp.AuthRevision)}
+		a.saved(a.pool.states.Save(a.provider, a.key, a.quota, &state))
 		return true, false
+	}
+	if err == nil && resp.AuthRevision != "" {
+		a.saved(a.pool.states.ClearRejection(a.provider, a.key, resp.AuthRevision))
 	}
 	if reached, ok := errors.AsType[*codex.ErrQuotaReached](err); ok {
 		codex.MergeQuota(&a.quota, reached.Quota)
+		a.saved(a.pool.states.Save(a.provider, a.key, a.quota, nil))
 		if !a.windowFull(model) && time.Since(a.queried) >= time.Minute {
 			a.queried = time.Now()
 			return true, true
 		}
 		return true, false
 	}
-	return false, false
+	if resp.Quota != nil {
+		a.saved(a.pool.states.Save(a.provider, a.key, a.quota, nil))
+	}
+	_, request := errors.AsType[*codex.ErrRequestRejected](err)
+	_, exhausted := errors.AsType[*codex.ErrCreditExhausted](err)
+	_, unsupported := errors.AsType[*codex.ErrModelUnsupported](err)
+	return request || exhausted || unsupported, false
 }
 
 // The client's read idle deadline ends a stalled query; no fixed limit on top.
@@ -136,7 +136,7 @@ func (a *account) recheck(ctx context.Context, client *codex.Client) {
 	if q, err := client.Quota(ctx); err == nil {
 		a.mu.Lock()
 		codex.MergeQuota(&a.quota, q)
-		a.save()
+		a.saved(a.pool.states.Save(a.provider, a.key, a.quota, nil))
 		a.mu.Unlock()
 	}
 }
@@ -150,7 +150,7 @@ func (r *Role) Complete(ctx context.Context, req codex.Request) (result codex.Re
 	if err := req.CheckBuiltin(r.targets[0].Provider); err != nil {
 		return codex.Response{}, err
 	}
-	order, err := readOrder(r.accounts.dir)
+	order, _, err := readOrder(r.accounts.dir)
 	if err != nil {
 		return codex.Response{}, err
 	}

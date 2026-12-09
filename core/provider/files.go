@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,32 +37,35 @@ func number(base, name string) (int, bool) {
 
 type orderDoc map[string][]string
 
-func readOrder(dir string) (orderDoc, error) {
-	data, err := fileio.ReadFile(filepath.Join(dir, "accounts.json"))
+func readOrder(dir string) (orderDoc, string, error) {
+	path := filepath.Join(dir, "accounts.json")
+	var doc orderDoc
+	_, err := fileio.ReadJSON(path, &doc, false)
 	if errors.Is(err, os.ErrNotExist) {
-		return orderDoc{}, nil
+		return orderDoc{}, "", nil
+	}
+	if _, ok := errors.AsType[*os.PathError](err); ok {
+		return nil, "", err
 	}
 	if err != nil {
-		return nil, err
+		return orderDoc{}, err.Error(), nil
 	}
-	var doc orderDoc
-	// A malformed order falls back to numeric file order, as in the old account store.
-	if json.Unmarshal(data, &doc) != nil || doc == nil {
-		return orderDoc{}, nil
+	if doc == nil {
+		return orderDoc{}, path + ": expected an account order object", nil
 	}
 	for provider, keys := range doc {
 		if keys == nil {
-			return orderDoc{}, nil
+			return orderDoc{}, fmt.Sprintf("%s: expected an account list for %q", path, provider), nil
 		}
 		seen := map[string]bool{}
 		for _, key := range keys {
 			if _, ok := number(provider, key); !ok || seen[key] {
-				return orderDoc{}, nil
+				return orderDoc{}, fmt.Sprintf("%s: invalid or duplicate account %q for %q", path, key, provider), nil
 			}
 			seen[key] = true
 		}
 	}
-	return doc, nil
+	return doc, "", nil
 }
 
 func writeOrder(dir string, order orderDoc) error {
