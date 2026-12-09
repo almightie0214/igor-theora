@@ -48,7 +48,7 @@ func (a *consoleAPI) openConversations(ctx context.Context) error {
 	return nil
 }
 
-func (a *consoleAPI) loadConversationRoles() {
+func (a *consoleAPI) loadConversationRoles() error {
 	roles, err := provider.Load(a.home, a.profile, io.Discard, a.providerClient, a.db)
 	missing := errors.Is(err, os.ErrNotExist)
 	if missing {
@@ -66,8 +66,9 @@ func (a *consoleAPI) loadConversationRoles() {
 	if roles.Reviewer != nil {
 		design = roles.Reviewer
 	}
-	checker := judge.Checker{Home: a.home, Profile: a.profile, Roles: roles, Client: a.providerClient, Problems: &a.judgeProblems}
+	checker := judge.Checker{Home: a.home, Roles: roles, Problems: &a.judgeProblems}
 	a.conversations.SetProviders(chat, reader, design, checker, err)
+	return err
 }
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
@@ -240,7 +241,7 @@ func (a *consoleAPI) chatModels(r *http.Request) (any, error) {
 	models := []chatModel{}
 	seen := map[string]bool{}
 	for _, account := range accounts {
-		if seen[account.Provider] {
+		if account.AuthError != "" || seen[account.Provider] {
 			continue
 		}
 		seen[account.Provider] = true
@@ -249,7 +250,7 @@ func (a *consoleAPI) chatModels(r *http.Request) (any, error) {
 			return nil, err
 		}
 		for name, info := range known {
-			if len(info.Efforts) > 0 {
+			if info.Window > 0 && len(info.Efforts) > 0 {
 				models = append(models, chatModel{account.Provider, name, info.Efforts})
 			}
 		}

@@ -238,11 +238,17 @@ CREATE TABLE IF NOT EXISTS accounts (
     PRIMARY KEY (provider, account)
 );
 
-CREATE TABLE IF NOT EXISTS models (
+CREATE TABLE IF NOT EXISTS provider_model_queries (
+    provider TEXT PRIMARY KEY NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS provider_models (
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
-    context_window INTEGER NOT NULL,
-    configured INTEGER NOT NULL,
+    listed INTEGER NOT NULL,
+    provider_window INTEGER CHECK (provider_window > 0),
+    configured_window INTEGER CHECK (configured_window > 0),
+    context_window INTEGER GENERATED ALWAYS AS (coalesce(configured_window,provider_window)) STORED,
     efforts TEXT,
     service_tiers TEXT,
     PRIMARY KEY (provider, model)

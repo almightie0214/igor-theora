@@ -20,7 +20,6 @@ import (
 
 type judgeConsole struct {
 	*chatSession
-	profile  string
 	mu       sync.Mutex
 	attempts []string
 	fail     string
@@ -34,7 +33,7 @@ func newJudgeConsole(t *testing.T) *judgeConsole {
 	roles := allRoles(modelTarget("codex", "chat"))
 	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"roles": map[string][]config.Target{"orchestrator": roles.Orchestrator, "implementer": roles.Implementer, "reviewer": roles.Reviewer, "assistant": roles.Assistant}})
 	installDeskHTTP(t, profile)
-	j := &judgeConsole{profile: profile}
+	j := &judgeConsole{}
 	url := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) { j.reply(t, w, r) })
 	c := startConsole(t, home, profile, url)
 	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "auto"}, 200)
@@ -54,6 +53,10 @@ func (j *judgeConsole) reply(t *testing.T, w http.ResponseWriter, r *http.Reques
 	defer j.mu.Unlock()
 	if r.Host == "api.typesafe.ai" {
 		j.jevReply(t, w, r)
+		return
+	}
+	if r.Host == "generativelanguage.googleapis.com" {
+		j.googleReply(t, w, r)
 		return
 	}
 	req, err := testdir.ReadModelRequest(r)
@@ -98,18 +101,47 @@ func (j *judgeConsole) jevReply(t *testing.T, w http.ResponseWriter, r *http.Req
 		Questions map[string]any
 		State     struct{ Request, Tool string }
 	}
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Questions["asked"] == nil || input.State.Tool != "desk/lookup" || !strings.Contains(input.State.Request, "Lookup") || r.URL.Path != "/v1/systemone" || r.Header.Get("Authorization") != "Bearer fixture-jev-key" {
+	key := r.Header.Get("Authorization")
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Questions["asked"] == nil || input.State.Tool != "desk/lookup" || !strings.Contains(input.State.Request, "Lookup") || r.URL.Path != "/v1/systemone" || (key != "Bearer fixture-jev-key" && key != "Bearer fixture-rejected-key") {
 		t.Errorf("invalid Jev request: %+v, %v", input, err)
 	}
 	j.attempts = append(j.attempts, input.Model)
 	switch {
-	case j.fail == "auth":
-		http.Error(w, "fixture-jev-key", 401)
+	case key == "Bearer fixture-rejected-key":
+		http.Error(w, "fixture-rejected-key", 401)
 	case j.fail == "unavailable" || j.fail == "retry" && input.Model != "jev-latest":
 		http.Error(w, "fixture-jev-key", 500)
 	default:
 		io.WriteString(w, `{"answers":{"asked":{"noul":0.12}},"usage":{"input_tokens":23,"output_tokens":3}}`)
 	}
+}
+
+func (j *judgeConsole) googleReply(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Model, Input string
+		Questions    map[string]struct {
+			Type, Instructions string
+			Criteria           map[string]string
+		}
+	}
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		t.Error(err)
+		return
+	}
+	var state struct{ Request, Tool string }
+	q := input.Questions["q0"]
+	if r.URL.Path != "/v1beta/decisions" || r.Header.Get("x-goog-api-key") != "fixture-google-key" || r.Header.Get("Authorization") != "" ||
+		input.Model != "custom-decision" || len(input.Questions) != 1 || q.Type != "noul" || q.Instructions == "" ||
+		len(q.Criteria) != 2 || q.Criteria["true_description"] == "" || q.Criteria["false_description"] == "" ||
+		json.Unmarshal([]byte(input.Input), &state) != nil || state.Tool != "desk/lookup" {
+		t.Errorf("invalid Google decision request: %+v", input)
+	}
+	j.attempts = append(j.attempts, input.Model)
+	score := 0.14
+	if strings.Contains(state.Request, "allow") {
+		score = 0.91
+	}
+	fmt.Fprintf(w, `{"answers":{"q0":{"noul":%g}},"usage":{"total_input_tokens":13}}`, score)
 }
 
 // Check the schema received by the HTTP provider, including the closed set of answers.
@@ -172,8 +204,19 @@ func TestSRTJudgeTargetFailures(t *testing.T) {
 	j := newJudgeConsole(t)
 	j.setTargets(jevTarget, modelTarget("codex", "classifier"))
 	j.check("Lookup missing key", "", []string{"typesafe 키 없음", "0.12, classifier"}, "classifier")
-	testdir.Write(t, filepath.Join(j.profile, ".theora", "secrets", "typesafe-auth.json"), `{"api_key":"fixture-jev-key"}`)
-	j.check("Lookup rejected key", "auth", []string{"typesafe 키가 거부됨", "0.12, classifier"}, "jev-preview", "classifier")
+	j.call("POST", "/api/accounts", map[string]string{"provider": "typesafe", "key": "fixture-rejected-key"}, 200)
+	j.check("Lookup rejected key", "", []string{"typesafe 키가 거부됨", "0.12, classifier"}, "jev-preview", "classifier")
+	type row struct {
+		Account   string
+		Rejection *struct{ Status int }
+	}
+	var accounts struct{ Accounts []row }
+	j.get("/api/accounts", &accounts)
+	if !slices.ContainsFunc(accounts.Accounts, func(a row) bool {
+		return a.Account == "typesafe" && a.Rejection != nil && a.Rejection.Status == 401
+	}) {
+		t.Fatal("missing rejected account in console")
+	}
 	var settings struct {
 		Problems map[string]string `json:"judge_problems"`
 	}
@@ -181,11 +224,47 @@ func TestSRTJudgeTargetFailures(t *testing.T) {
 	if got := settings.Problems["typesafe/jev-preview"]; got != "typesafe 키가 거부됨" {
 		t.Fatalf("Jev status = %q", got)
 	}
-	j.check("Lookup retry", "retry", []string{"0.12, Jev"}, "jev-preview", "jev-latest")
+	j.call("POST", "/api/accounts", map[string]string{"provider": "typesafe", "key": "fixture-jev-key"}, 200)
+	j.check("Lookup retry", "retry", []string{"0.12, jev-preview"}, "jev-preview", "jev-latest")
 	j.check("Lookup all unavailable", "unavailable", []string{"판정 실패: typesafe HTTP 500 · codex HTTP 500"}, "jev-preview", "jev-latest", "classifier", "classifier", "classifier", "classifier", "classifier", "classifier")
 	j.setTargets(modelTarget("codex", "classifier"))
 	j.check("Lookup with text only", "text", []string{"판정 도구 호출 없음"}, "classifier")
 	j.check("Lookup with bad score", "bad score", []string{"판정 응답 형식 오류"}, "classifier")
+}
+
+func TestSRTGoogleDecision(t *testing.T) {
+	t.Parallel()
+	j := newJudgeConsole(t)
+	google := config.Target{Provider: "google", Model: "custom-decision"}
+	var settings struct{ Roles config.Roles }
+	j.get("/api/settings/roles", &settings)
+	for _, target := range []config.Target{google, jevTarget} {
+		target.Effort = "high"
+		settings.Roles.Implementer = []config.Target{target}
+		j.call("PUT", "/api/settings/roles", settings, 400)
+	}
+	j.call("POST", "/api/accounts", map[string]string{"provider": "google", "key": "fixture-google-key"}, 200)
+	j.setTargets(google)
+	j.check("Lookup denied", "", []string{"0.14, custom-decision"}, google.Model)
+	j.sendMessage(j.path, "Lookup allow")
+	j.chatAnswer("Lookup allow", "desk received lookup")
+	var report struct {
+		Rows []struct {
+			Details []struct {
+				Provider, Model, Account string
+				Usage                    store.UsageTotals
+			}
+		}
+	}
+	j.get("/api/usage", &report)
+	for _, row := range report.Rows {
+		for _, d := range row.Details {
+			if d.Provider == "google" && d.Model == google.Model && d.Account == "google" && d.Usage.NewInput == 26 {
+				return
+			}
+		}
+	}
+	t.Fatal("missing Google decision usage")
 }
 
 // Behavior F6: changing the judge order applies to the next call in this conversation and both providers report usage.
@@ -197,10 +276,11 @@ func TestSRTJudgeOrderAndUsage(t *testing.T) {
 	if got := defaults.Roles.Judge; len(got) != 2 || got[0] != jevTarget || got[1] != (config.Target{Provider: "claude", Model: "claude-sonnet-5-5", Effort: "low"}) {
 		t.Fatalf("default judges = %+v", got)
 	}
-	testdir.Write(t, filepath.Join(j.profile, ".theora", "secrets", "typesafe-auth.json"), `{"api_key":"fixture-jev-key"}`)
+	j.call("POST", "/api/accounts", map[string]string{"provider": "typesafe", "key": "fixture-rejected-key"}, 200)
+	j.call("POST", "/api/accounts", map[string]string{"provider": "typesafe", "key": "fixture-jev-key"}, 200)
 	chat := modelTarget("codex", "classifier")
 	j.setTargets(jevTarget, chat)
-	j.check("Lookup with Jev first", "", []string{"0.12, Jev"}, "jev-preview")
+	j.check("Lookup with Jev first", "", []string{"0.12, jev-preview"}, "jev-preview", "jev-preview")
 	j.setTargets(chat, jevTarget)
 	j.check("Lookup with chat first", "", []string{"0.12, classifier"}, "classifier")
 	j.setTargets([]config.Target{}...)
@@ -208,8 +288,8 @@ func TestSRTJudgeOrderAndUsage(t *testing.T) {
 	var report struct {
 		Rows []struct {
 			Details []struct {
-				Role, Model string
-				Usage       store.UsageTotals
+				Role, Model, Account string
+				Usage                store.UsageTotals
 			}
 		}
 	}
@@ -218,6 +298,9 @@ func TestSRTJudgeOrderAndUsage(t *testing.T) {
 	for _, r := range report.Rows {
 		for _, d := range r.Details {
 			if d.Role == "judge" {
+				if d.Model == "jev-preview" && d.Account != "typesafe-2" {
+					t.Fatalf("Jev usage account = %q", d.Account)
+				}
 				seen[d.Model] = fmt.Sprintf("%d/%d", d.Usage.NewInput, d.Usage.Output)
 			}
 		}

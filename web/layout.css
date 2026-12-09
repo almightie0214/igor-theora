@@ -36,12 +36,9 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 }
 .find-item { display: flex; gap: 12px; justify-content: space-between; width: 100%; min-width: 0 }
 .find-item > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
-.menu-sep { height: 1px; background: var(--line); margin: 4px 0 }
-.menu svg.i.off { visibility: hidden }
 .sfoot { position: relative }
 .sfoot .status { cursor: default }
 .sfoot .status:hover { background: transparent }
-.theme-menu { bottom: 100%; right: 0; background: var(--raised) }
 .proj .pick { min-width: 0; justify-content: flex-start }
 .pick select { min-width: 0; max-width: 100%; padding: 0 }
 .proj .pick select:hover { background: transparent }

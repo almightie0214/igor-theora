@@ -1,0 +1,129 @@
+import { expect, it, vi } from 'vitest'
+import { button, element, open, reply, sendEvent, setWidth, stamp, task, taskDetails } from './console_fixture'
+
+it('사용자 멈춤과 계정 전환을 진행 화면에서 오류 띠 없이 읽는다', async () => {
+  const switched = '계정 A → 계정 B · 계정 한도에 도달함'
+  const path = taskDetails({summary: {...task, status: 'running', display_status: 'running'},
+    provider_switches: [{id: 21, recorded_at: stamp, summary: switched}]})
+  await open(path)
+  await element('[role="tabpanel"]', switched)
+  expect(document.querySelector('aside [role="alert"]')).toBeNull()
+  taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'canceled'},
+    decisions: [{id: 22, task: task.id, round: 1, kind: 'stop', actor: 'person', choice: 'canceled',
+      reason: '사람이 멈춤', recorded_at: stamp, situation: '콘솔 멈춤 단추', read: false}]})
+  await open(path)
+  await element('.now', '사람 · 콘솔 멈춤 단추 — 사람이 멈춤')
+  expect(document.querySelector('aside [role="alert"]')).toBeNull()
+})
+
+it('provider 때문에 멈추면 멈춤 기록에서 뜻과 할 일을 읽고 원문을 펼친다', async () => {
+  const raw = 'HTTP 401: expired token from the provider'
+  const reason = '인증 만료 · 다시 로그인 필요'
+  const path = taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'error'},
+    decisions: [{id: 1, task: task.id, round: 1, kind: 'stop', actor: 'provider', choice: 'error',
+      reason: reason + '\n로그인 후 이어서 실행하세요.', provider_detail: raw, recorded_at: stamp, situation: '', read: false}]})
+  await open(path)
+  const now = await element('.now summary', reason)
+  expect(now.textContent).toBe(reason)
+  expect(now.closest('details')?.open).toBe(false)
+  now.click()
+  await element('.now details[open] pre', '로그인 후 이어서 실행하세요.')
+  await open(path + '/record')
+  const summary = await element('summary', reason)
+  expect(summary.closest('details')?.open).toBe(false)
+  summary.click()
+  await element('details[open] pre', raw)
+})
+
+it('Task 머리에서 대기와 멈춤은 바로 시작하고 실행 중에는 확인 후 멈춘다', async () => {
+  const path = taskDetails()
+  const api = '/api/tasks/' + task.id
+  const run = vi.fn(() => {
+    taskDetails({summary: {...task, status: 'running', display_status: 'running'}})
+    sendEvent('task_status', {task: task.id})
+    return Response.json({ok: true})
+  })
+  const stop = vi.fn(() => {
+    taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'canceled'}})
+    sendEvent('task_status', {task: task.id})
+    return Response.json({ok: true})
+  })
+  reply(api + '/run', run)
+  reply(api + '/stop', stop)
+  await open(path)
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    ;(await button('시작')).click()
+    const control = await button('멈춤…')
+    expect(run).toHaveBeenCalledTimes(attempt)
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({method: 'POST'}))
+    expect(document.querySelector('aside [aria-label="시작"]')).toBeNull()
+    control.click()
+    await element('[role="alertdialog"], [role="dialog"]', task.id)
+    expect(stop).toHaveBeenCalledTimes(attempt - 1)
+    ;(await button('멈춤')).click()
+    await button('시작')
+    expect(stop).toHaveBeenCalledTimes(attempt)
+  }
+  taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'passed'}})
+  await open(path)
+  await element('aside [role="tablist"]')
+  expect(document.querySelector('aside [aria-label="시작"], aside [aria-label="멈춤…"]')).toBeNull()
+})
+
+it('프로젝트 전체 시작과 정지는 확인한 Task만 처리하고 실패 이유를 해당 줄에 남긴다', async () => {
+  const other = {...task, id: 'T-18', title: '다른 프로젝트', repo: '/elsewhere'}
+  const retry = {...task, id: 'T-13', title: '멈춘 Task', status: 'stopped', display_status: 'stopped', end_reason: 'canceled'}
+  const active = {...task, id: 'T-14', title: '실행 중 Task', status: 'running', display_status: 'running'}
+  const passed = {...retry, id: 'T-15', title: '착륙한 Task', end_reason: 'passed'}
+  const rows = [task, retry, active, passed, other].map(row => ({...row}))
+  const update = () => reply('/api/tasks', rows)
+  update()
+  const requests: string[] = []
+  for (const row of rows) for (const action of ['run', 'stop']) {
+    const path = '/api/tasks/' + row.id + '/' + action
+    reply(path, (options: RequestInit) => {
+      requests.push(options.method + ' ' + path)
+      if (row.id === retry.id) return Response.json({error: '저장소를 열 수 없음'}, {status: 409})
+      row.display_status = row.status = action === 'run' ? 'running' : 'stopped'
+      update()
+      sendEvent('task_status', {task: row.id})
+      return Response.json({ok: true})
+    })
+  }
+  await open('/')
+  await element('nav button', task.title)
+  expect(document.querySelector('nav [aria-label="전체 시작"], nav [aria-label="전체 정지"]')).toBeNull()
+  const project = await element('select[aria-label="프로젝트 고르기"]') as HTMLSelectElement
+  project.value = task.repo
+  project.dispatchEvent(new Event('change', {bubbles: true}))
+  ;(await button('전체 시작')).click()
+  let dialog = await element('dialog', retry.id)
+  expect(dialog.textContent).toContain(task.title)
+  expect(dialog.textContent).not.toMatch(/실행 중 Task|다른 프로젝트|착륙한 Task/)
+  expect(requests).toHaveLength(0)
+  ;(await element('dialog button', '전체 시작')).click()
+  const error = await element('dialog li [role="alert"]', '저장소를 열 수 없음')
+  expect(error.closest('li')?.textContent).toContain(retry.id)
+  expect(requests.toSorted()).toEqual([task.id, retry.id].map(id => 'POST /api/tasks/' + id + '/run').toSorted())
+  ;(await button('닫기')).click()
+  await element('nav button[title="' + task.id + ' ' + task.title + '"]', '회차')
+  ;(await button('전체 정지')).click()
+  dialog = await element('dialog', active.id)
+  expect(dialog.textContent).toContain(task.id)
+  expect(dialog.textContent).not.toContain(retry.id)
+  ;(await element('dialog button', '전체 정지')).click()
+  await vi.waitFor(() => expect(requests.slice(2).toSorted()).toEqual([task.id, active.id].map(id => 'POST /api/tasks/' + id + '/stop').toSorted()))
+})
+
+it('behavior 80: the Task panel shares a desktop window and covers a narrow screen', async () => {
+  taskDetails()
+  for (const width of [1440, 400]) {
+    setWidth(width)
+    await open('/')
+    if (width === 400) (await button('옆 막대 열기')).click()
+    ;(await element('nav button', task.title)).click()
+    const panel = await element('aside:not([inert]) [role="tablist"]')
+    expect(panel.closest('aside')?.classList.contains('sheet')).toBe(width === 400)
+    expect(document.querySelector('main')?.hasAttribute('inert')).toBe(width === 400)
+  }
+})

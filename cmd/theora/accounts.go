@@ -9,21 +9,35 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/provider"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 type consoleAccount struct {
+	AuthError string `json:"auth_error,omitempty"`
 	store.AccountSnapshot
+	Kind      string              `json:"kind,omitempty"`
 	Email     string              `json:"email,omitempty"`
 	LoggedIn  bool                `json:"logged_in"`
 	Rejection *provider.Rejection `json:"rejection,omitempty"`
 }
 
+type accountProvider struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Login          bool   `json:"login"`
+	Key            bool   `json:"key"`
+	ServiceAccount bool   `json:"service_account"`
+	JudgeOnly      bool   `json:"judge_only"`
+}
+
 type accountList struct {
-	Accounts   []consoleAccount `json:"accounts"`
-	OrderError string           `json:"order_error,omitempty"`
+	Providers  []accountProvider `json:"providers"`
+	Login      *loginView        `json:"login,omitempty"`
+	Accounts   []consoleAccount  `json:"accounts"`
+	OrderError string            `json:"order_error,omitempty"`
 }
 
 func consoleAccounts(home, profile string, db *store.Store) (*accountList, error) {
@@ -62,21 +76,22 @@ func consoleAccounts(home, profile string, db *store.Store) (*accountList, error
 		if err != nil {
 			return nil, err
 		}
-		rows = append(rows, consoleAccount{s, info.Email, true, rejected})
+		rows = append(rows, consoleAccount{AccountSnapshot: s, AuthError: info.AuthError, Kind: info.Kind, Email: info.Email, LoggedIn: info.AuthError == "", Rejection: rejected})
 		seen[info.Provider] = true
 	}
 	for _, targets := range roles.All() {
 		for _, t := range targets {
-			if t.Provider == "typesafe" {
-				continue
-			}
 			if !seen[t.Provider] {
 				rows = append(rows, consoleAccount{AccountSnapshot: store.AccountSnapshot{Provider: t.Provider, Windows: []store.AccountWindow{}}})
 				seen[t.Provider] = true
 			}
 		}
 	}
-	return &accountList{rows, orderError}, nil
+	list := &accountList{Accounts: rows, OrderError: orderError}
+	for _, p := range codex.Providers {
+		list.Providers = append(list.Providers, accountProvider{p.ID, p.Name, !p.KeyOnly, p.Key && !p.ServiceAccount, p.ServiceAccount, p.JudgeOnly})
+	}
+	return list, nil
 }
 
 func accountStatus(home, profile string, db *store.Store, out io.Writer) error {
@@ -98,6 +113,9 @@ func accountStatus(home, profile string, db *store.Store, out io.Writer) error {
 }
 
 func (a consoleAccount) statusLine() string {
+	if a.AuthError != "" {
+		return a.Account + " · " + a.AuthError
+	}
 	if !a.LoggedIn {
 		return fmt.Sprintf("%s: 로그인 없음 · theora login %s", a.Provider, a.Provider)
 	}
@@ -134,11 +152,10 @@ func logoutAccount(ctx context.Context, profile string, db *store.Store, key str
 	if err != nil {
 		return "", err
 	}
-	id, err := provider.Logout(ctx, dir, key)
-	if err == nil && db != nil {
-		err = db.DeleteAccount(id, key)
+	if db == nil {
+		return provider.Logout(ctx, dir, key, nil)
 	}
-	return id, err
+	return provider.Logout(ctx, dir, key, db)
 }
 
 func logoutCommand(ctx context.Context, profile string, db *store.Store, key string, out io.Writer) error {

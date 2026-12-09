@@ -124,7 +124,7 @@ func (r *run) decideNetwork(ctx context.Context, raw string, port int, commands 
 			row.Allow, row.Reason, row.Rule = rules.Network(r.task.Repo, host)
 			if !row.Rule {
 				row.Allow, row.Reason = r.network.memory.Decide(ctx, host, port, func() (bool, string) {
-					checker := judge.Checker{Home: r.opts.Home, Profile: r.opts.Profile, Client: r.opts.Client, Roles: r.opts.roles, Usage: r.networkUsage}
+					checker := judge.Checker{Home: r.opts.Home, Roles: r.opts.roles, Usage: r.networkUsage}
 					work := jsonText(map[string]any{"outcome": r.task.Outcome, "criteria": r.task.Criteria, "out_of_scope": r.task.OutOfScope, "constraints": r.task.Constraints})
 					return checker.Network(ctx, work, commands, host, port)
 				})

@@ -20,14 +20,13 @@ import (
 var ErrAllBlocked = errors.New("all provider accounts blocked")
 
 type accounts struct {
-	states   StateStore
-	catalogs sync.Map // provider to *catalog
-	progress io.Writer
-	dir      string
-	http     *http.Client
-	mu       sync.Mutex
-	files    map[string]*account
-	windows  map[[2]string]int // configured context windows by provider and model
+	catalogLocks sync.Map // provider to *sync.Mutex
+	states       StateStore
+	progress     io.Writer
+	dir          string
+	http         *http.Client
+	mu           sync.Mutex
+	files        map[string]*account
 }
 
 type account struct {
@@ -132,12 +131,17 @@ func (a *account) outcome(model string, resp codex.Response, err error) (skip, q
 }
 
 // The client's read idle deadline ends a stalled query; no fixed limit on top.
-func (a *account) recheck(ctx context.Context, client *codex.Client) {
+func (a *account) recheck(ctx context.Context, client *codex.Client, file accountFile) {
 	if q, err := client.Quota(ctx); err == nil {
-		a.mu.Lock()
-		codex.MergeQuota(&a.quota, q)
-		a.saved(a.pool.states.Save(a.provider, a.key, a.quota, nil))
-		a.mu.Unlock()
+		err = a.pool.withRegisteredAccount(ctx, []accountFile{file}, func() error {
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			codex.MergeQuota(&a.quota, q)
+			return a.pool.states.Save(a.provider, a.key, a.quota, nil)
+		})
+		if !errors.Is(err, ErrNoAccount) {
+			a.saved(err)
+		}
 	}
 }
 
@@ -205,7 +209,7 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 	if err := req.CheckBuiltin(t.Provider); err != nil {
 		return codex.Response{}, err, false
 	}
-	_, info, err := r.modelInfo(ctx, t.Provider, t.Model, false, t.ContextWindow)
+	_, info, err := r.modelInfo(ctx, t.Provider, t.Model, false)
 	if err != nil {
 		return codex.Response{}, err, false
 	}
@@ -238,7 +242,7 @@ func (r *Role) attempt(ctx context.Context, req codex.Request, t config.Target, 
 	}
 	advance, query := a.outcome(t.Model, res, err)
 	if query {
-		a.recheck(ctx, client)
+		a.recheck(ctx, client, f)
 	}
 	if _, ok := errors.AsType[*codex.ErrQuotaReached](err); ok {
 		a.mu.Lock()

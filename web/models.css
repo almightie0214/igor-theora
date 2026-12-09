@@ -1,0 +1,41 @@
+.model-row { height:32px }
+.model-details {display:contents}
+.model-provider {display:none}
+.model-indent { flex:0 0 20px }
+.model-order { flex:0 0 14px; color:var(--muted); font-size:12px; text-align:right }
+.model-pick {
+  display:inline-flex; align-items:center; gap:6px; min-width:0; height:28px; padding:0 6px;
+  background:transparent; border:none; border-radius:6px; color:var(--ink); font:inherit; cursor:pointer
+}
+.model-pick:hover, .model-option:hover:not(:disabled) { background:var(--hover) }
+.model-pick b { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.model-pick span { color:var(--muted); font-size:12px; white-space:nowrap }
+.model-window { margin-left:auto; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap }
+.model-window.is-set, .model-fixed { color:var(--soft) }
+.model-fixed { font-size:13px; padding:0 6px }
+.model-options { margin:0 0 8px }
+.model-options-head { display:flex; align-items:center; justify-content:space-between; min-height:28px }
+.model-options-head h3 { margin:0; color:var(--muted); font-size:12px; font-weight:600 }
+.model-options-head .ib { opacity:0 }
+.model-options:hover .ib, .model-options:focus-within .ib { opacity:1 }
+.model-option {
+  display:flex; align-items:center; gap:8px; width:100%; height:32px; padding:0 8px; text-align:left;
+  background:none; border:0; border-radius:6px; font:13px var(--sans); color:var(--ink); cursor:pointer
+}
+.model-option[aria-selected=true] { background:var(--sel) }
+.model-option:disabled { color:var(--muted); opacity:.6; cursor:default }
+.model-option span { margin-left:auto; color:var(--muted); font-size:12px }
+.model-error { margin:2px 0 4px; font-size:12px; color:var(--err); overflow-wrap:anywhere }
+@container settings-pane (width < 640px) {
+  .model-row {display:grid; grid-template-columns:20px 14px minmax(0,1fr) auto; gap:0 8px; height:auto}
+  .model-row > :is(.s-grip,.model-order,.model-pick,.s-hide) {grid-row:1}
+  .model-pick {grid-column:3; justify-self:stretch; padding:0 4px; text-align:start; height:32px}
+  .model-pick span,.model-indent {display:none}
+  .model-indent + .model-pick {grid-column:1 / -1}
+  .model-row > .s-hide {grid-column:4}
+  .model-details {grid-column:1 / -1; grid-row:2; display:flex; gap:6px; align-items:center; min-width:0; min-height:28px; padding-left:4px}
+  .model-provider {display:block; padding:0; height:28px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:12px var(--sans); color:var(--muted); border:0; background:none; cursor:pointer}
+}
+@media (hover:none) {
+  .model-options-head .ib {opacity:1}
+}

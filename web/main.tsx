@@ -8,12 +8,13 @@ import '@astryxdesign/core/astryx.css'
 import '@astryxdesign/theme-neutral/theme.css'
 import './console.css'
 import './layout.css'
+import './settings-layout.css'
 import './conversation.css'
 import { Chat } from './Chat'
 import { Composer } from './Composer'
 import { Picker, Todos } from './Todos'
 import type { Conversation, View } from './conversation'
-import { readRoute } from './route'
+import { readRoute, sections } from './route'
 import { errorText, loginMessage, needsLogin, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme, type Mode } from './theme'
 import { connectEvents, streamText } from './events'
@@ -21,6 +22,7 @@ import { Sidebar } from './Sidebar'
 import { Panel, ErrorBand } from './Panel'
 import { PermissionSettings } from './PermissionSettings'
 import { ModelSettings } from './ModelSettings'
+import { Accounts } from './Accounts'
 import { Usage } from './Usage'
 import { ArchiveSettings } from './ArchiveSettings'
 import { Inbox } from './Inbox'
@@ -34,7 +36,12 @@ const Find = lazy(() => import('./Find'))
 
 function App() {
   const [route, setRoute] = useState(() => readRoute())
-  const settingsPage = route.models ? '모델' : route.usage ? '사용량' : route.archives ? '보관 정리' : route.permissions ? '권한' : ''
+  const settingsPage = route.settings || ''
+  const settingsBody = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (settingsPage) savePreference('theora.settings.section',settingsPage)
+    if (settingsBody.current) settingsBody.current.scrollTop = 0
+  },[settingsPage])
   const [project, setProject] = useState('')
   const [draftRepo,setDraftRepo] = useState(() => readPreference('theora.project') || '')
   function chooseRepo(repo:string) {setDraftRepo(repo); savePreference('theora.project',repo)}
@@ -264,16 +271,25 @@ function App() {
           current={route.id} unread={unread} online={online} connection={status}
           selectProject={repo => { setProject(repo); if (repo) chooseRepo(repo); if (repo && repo !== (view?.repo || selected?.repo) && !route.inbox && !settingsPage) navigate('/') }}
           navigate={navigate} collapse={() => overlaySide ? setDrawer(false) : setCollapsed(true)}
-          find={() => { setDrawer(false); setFinding(true) }} mode={mode} setMode={value => { setMode(value); savePreference('theora.theme', value) }} />
+          find={() => { setDrawer(false); setFinding(true) }} />
       </div>
       {settingsPage ? <main className="main" inert={overlaySide && drawer}>
-        <header className="head">{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}<h1>{settingsPage}</h1></header>
+        <header className="head">{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}<h1>설정</h1></header>
         {cleanupError}
         {projects?.error && <div className="banner err" role="alert">{projects.error}</div>}
-        {route.archives ? <ArchiveSettings version={resetVersion+archiveVersion} refresh={refreshArchives}/> :
-          route.models ? <ModelSettings version={version} refresh={refresh}/> : route.usage ?
-          <Usage accounts={accounts?.data?.accounts} accountError={accounts?.error || accounts?.data?.order_error} project={project} version={version+listVersion} refresh={refresh} navigate={navigate}/> :
-          <PermissionSettings projects={projects?.data || []}/>}
+        <div className="settings-body" ref={settingsBody}><nav className="settings-nav" aria-label="설정 구역">{Object.entries(sections).map(([id,label]) =>
+          <button key={id} aria-current={settingsPage === id ? 'page' : undefined} onClick={() => navigate('/settings/'+id)}>{label}</button>)}</nav>
+          <div className="settings-pane" key={settingsPage}>
+            {settingsPage === 'accounts' ? <Accounts version={version} data={accounts?.data} error={accounts?.error} refresh={refresh}/> :
+              settingsPage === 'models' ? <ModelSettings version={version} accounts={accounts?.data} refresh={refresh}/> :
+              settingsPage === 'usage' ? <Usage project={project} version={version+listVersion} navigate={navigate}/> :
+              settingsPage === 'archives' ? <ArchiveSettings version={resetVersion+archiveVersion} refresh={refreshArchives}/> :
+              settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []}/> :
+              <><div className="s-head"><h2>화면</h2></div><div className="s-seg" role="group" aria-label="테마">
+                {(['light','dark','system'] as const).map((value,i) => <button key={value} aria-pressed={mode === value}
+                  onClick={() => {setMode(value); savePreference('theora.theme',value)}}>{['라이트','다크','시스템'][i]}</button>)}</div></>}
+          </div>
+        </div>
       </main> : !route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
         <header className={phone ? 'ptop' : 'head'}>{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}
           {!phone && repoName && <span className="crumb">{repoName}</span>}<h1 className="ttl">{chatTitle}</h1>
@@ -287,7 +303,7 @@ function App() {
         {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !route.todos ? route.id : ''} open={chooseTask}
           stream={live.id === view.id ? live.text : view.stream} refresh={refreshAll} anchor={location.hash}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage="대화" text={view.error || '대화 오류'}/></div></div>}
-        {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
+        {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
           projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll}/>}
       </main> : <div className="main" inert={overlaySide && drawer}>
         {cleanupError}

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, vi } from 'vitest'
+import { afterEach, beforeEach, expect, vi } from 'vitest'
 import type { Root } from 'react-dom/client'
 import type { View } from './conversation'
 import type { Task } from './api'
@@ -128,4 +128,18 @@ export function sendEvent(kind: string, data: unknown) {
 // Change the emulated browser viewport used by the full console layout.
 export function setWidth(width: number) {
   browser.setViewport({width})
+}
+
+// Press all four shortcuts on whichever handle the preceding move left focused.
+export function moveDownAndBack(handle:HTMLElement, identity:(row:Element)=>string) {
+  const row = handle.closest('[data-order-row]')!
+  const list = row.parentElement!
+  const name = identity(row)
+  handle.focus()
+  for (const [key,index] of [['ArrowDown',1],['ArrowDown',2],['ArrowUp',1],['ArrowUp',0]] as const) {
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',{key,altKey:true,bubbles:true}))
+    const moved = list.querySelectorAll(':scope > [data-order-row]')[index]
+    expect(identity(moved)).toBe(name)
+    expect(document.activeElement).toBe(moved.querySelector('.s-grip'))
+  }
 }

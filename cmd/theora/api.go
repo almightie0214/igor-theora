@@ -72,11 +72,16 @@ func (a *consoleAPI) routes() http.Handler {
 		},
 		"GET /api/settings/roles":        a.roleSettings,
 		"PUT /api/settings/roles":        a.saveRoles,
-		"GET /api/accounts":              func(*http.Request) (any, error) { return consoleAccounts(a.home, a.profile, a.db) },
+		"GET /api/accounts":              a.listAccounts,
+		"POST /api/accounts":             a.registerAccount,
+		"POST /api/accounts/login":       a.startLogin,
+		"DELETE /api/accounts/login":     a.cancelLogin,
+		"PUT /api/accounts/order":        a.orderAccounts,
 		"POST /api/accounts/refresh":     a.refreshAccounts,
 		"DELETE /api/accounts/{account}": a.logout,
 		"GET /api/usage":                 a.usageReport,
-		"GET /api/models":                func(*http.Request) (any, error) { return a.db.Models() },
+		"GET /api/models":                a.models,
+		"POST /api/models/refresh":       a.refreshModels,
 	}
 	for path, fn := range routes {
 		mux.HandleFunc(path, jsonHandler(fn))

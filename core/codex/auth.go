@@ -73,13 +73,13 @@ func LoadAuth(path string) (*Auth, error) {
 	if auth.Email == "" && (auth.Provider == "codex" || auth.Provider == "xai") {
 		auth.Email = emailFromJWT(auth.IDToken)
 	}
-	if err := auth.validate(); err != nil {
+	if err := auth.Validate(); err != nil {
 		return nil, err
 	}
 	return auth, nil
 }
 
-func (a *Auth) validate() error {
+func (a *Auth) Validate() error {
 	provider, ok := ProviderByID(a.Provider)
 	if !ok {
 		return ErrAuthFileInvalid
@@ -251,7 +251,7 @@ func (a *Auth) refresh(ctx context.Context, client *Client) (err error) {
 		return err
 	}
 	next.UserAgent = a.UserAgent
-	if err := saveAuth(next); err != nil {
+	if err := next.Save(next.path); err != nil {
 		return &ErrProviderRejected{Body: "cannot persist refreshed authentication; run theora login <provider>", Cause: err}
 	}
 	return a.adopt(next)
@@ -419,15 +419,15 @@ func oauthErrorCode(body io.Reader) string {
 	return " (" + response.Error + ")"
 }
 
-func saveAuth(auth *Auth) error {
-	if err := os.MkdirAll(filepath.Dir(auth.path), 0700); err != nil {
+func (auth *Auth) Save(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return fmt.Errorf("create authentication directory: %w", err)
 	}
 	data, err := json.Marshal(auth)
 	if err != nil {
 		return fmt.Errorf("write authentication: %w", err)
 	}
-	if err := fileio.WriteFile(auth.path, append(data, '\n'), 0600); err != nil {
+	if err := fileio.WriteFile(path, append(data, '\n'), 0600); err != nil {
 		return fmt.Errorf("replace authentication: %w", err)
 	}
 	return nil

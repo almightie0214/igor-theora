@@ -131,7 +131,7 @@ type PieceNavigation = { path: string; navigate: (path: string) => void; returnP
 function Pieces({ detail, pieces, round, live, navigate, path: taskURL }: { detail: Detail; pieces: Piece[]; round: number; live: boolean } & PieceNavigation) {
   if (!pieces.length) return null
   return <table className="piece-table"><colgroup><col className="c-dot" /><col className="c-id" /><col /><col className="c-num" /><col className="c-ctx" /></colgroup>
-    <thead><tr><th aria-label="상태" /><th>조각</th><th>설명 · 마지막 명령</th><th className="num">시간</th><th title="맥락 · 사용량">맥락</th></tr></thead>
+    <thead><tr><th aria-label="상태" /><th>조각</th><th>설명 · 마지막 명령</th><th className="num">시간</th><th title="컨텍스트 · 사용량">컨텍스트</th></tr></thead>
     <tbody>{pieces.map(piece => {
       const last = piece.rounds.at(-1) === round
       const label = last ? pieceLabels[piece.status] ?? piece.status : '다음 회차로 이어짐'

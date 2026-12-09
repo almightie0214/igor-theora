@@ -15,10 +15,12 @@ import (
 )
 
 type AccountInfo struct {
-	Provider string `json:"provider"`
-	Key      string `json:"key"`
-	Email    string `json:"email"`
-	Revision string `json:"-"`
+	AuthError string `json:"auth_error,omitempty"`
+	Provider  string `json:"provider"`
+	Kind      string `json:"kind"`
+	Key       string `json:"key"`
+	Email     string `json:"email"`
+	Revision  string `json:"-"`
 }
 
 var ErrNoAccount = errors.New("없는 계정")
@@ -48,10 +50,17 @@ func Accounts(dir string) ([]AccountInfo, string, error) {
 		if errors.Is(err, codex.ErrNotLoggedIn) {
 			return
 		}
-		if err == nil {
+		if err != nil {
+			info.AuthError = err.Error()
+		} else {
 			info.Revision = auth.Revision()
 			info.Email = auth.Email
+			info.Kind = "subscription"
+			if auth.IsAPIKey() {
+				info.Kind = "key"
+			}
 			if len(auth.ServiceAccount) > 0 {
+				info.Kind = "service_account"
 				var service struct {
 					Email string `json:"client_email"`
 				}
@@ -67,12 +76,15 @@ func Accounts(dir string) ([]AccountInfo, string, error) {
 func (file accountFile) auth(provider string) (*codex.Auth, error) {
 	auth, err := codex.LoadAuth(file.path)
 	if err == nil && auth.Provider != provider {
-		return nil, fmt.Errorf("%s: wrong provider in auth file", file.key)
+		err = errors.New("인증 파일의 provider가 일치하지 않습니다")
 	}
-	return auth, err
+	if err != nil {
+		return nil, fmt.Errorf("인증 파일을 읽을 수 없습니다 (%s): %w", file.path, err)
+	}
+	return auth, nil
 }
 
-func Logout(ctx context.Context, dir, key string) (id string, err error) {
+func Logout(ctx context.Context, dir, key string, states StateStore) (id string, err error) {
 	missing := fmt.Errorf("%w: %s", ErrNoAccount, key)
 	var base string
 	for _, p := range codex.Providers {
@@ -92,22 +104,46 @@ func Logout(ctx context.Context, dir, key string) (id string, err error) {
 		return "", err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	if info, err := os.Stat(base + ".json"); errors.Is(err, os.ErrNotExist) {
-		return "", missing
-	} else if err != nil {
-		return "", err
-	} else if !info.Mode().IsRegular() {
-		return "", missing
-	}
-	unlock, err := codex.LockFile(ctx, base+".json.lock")
-	if err != nil {
+	if err := removeCredential(ctx, dir, base, id, key); err != nil {
 		return "", err
 	}
-	defer func() { err = errors.Join(err, unlock()) }()
-	if err := removeAccount(dir, base, id, key); err != nil {
-		return "", err
+	if states != nil {
+		remaining, _, err := accountFiles(dir, id, nil)
+		if err != nil {
+			return "", err
+		}
+		if err := states.DeleteAccount(id, key, len(remaining) == 0); err != nil {
+			return "", fmt.Errorf("%s 인증 파일 제거 후 상태 정리 실패 (같은 계정으로 다시 로그아웃하세요): %w", key, err)
+		}
 	}
 	return id, nil
+}
+
+func removeCredential(ctx context.Context, dir, base, id, key string) (err error) {
+	missing := fmt.Errorf("%w: %s", ErrNoAccount, key)
+	info, err := os.Stat(base + ".json")
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		// Numbers are never reused. Retrying a reserved key finishes pending DB cleanup.
+		if _, err := os.Stat(base + ".used"); errors.Is(err, os.ErrNotExist) {
+			return missing
+		} else if err != nil {
+			return err
+		}
+	case err != nil:
+		return err
+	case !info.Mode().IsRegular():
+		return missing
+	default:
+		unlock, e := codex.LockFile(ctx, base+".json.lock")
+		if e != nil {
+			return e
+		}
+		defer func() { err = errors.Join(err, unlock()) }()
+		return removeAccount(dir, base, id, key)
+	}
+
+	return nil
 }
 
 func removeAccount(dir, base, provider, key string) error {
@@ -157,7 +193,7 @@ func RefreshQuotas(ctx context.Context, dir string, client *http.Client, states 
 func refreshQuota(ctx context.Context, provider string, file accountFile, client *http.Client, states StateStore) error {
 	auth, err := file.auth(provider)
 	if err != nil {
-		return errors.New("인증 파일을 읽을 수 없습니다")
+		return err
 	}
 	q, err := codex.NewClient(auth, providerPresets[provider](auth), client).Quota(ctx)
 	switch {

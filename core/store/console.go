@@ -45,7 +45,7 @@ func (s *Store) ReadInbox(ids []int64, all bool, project string) error {
 	return err
 }
 
-const contextRatio = `(SELECT 1.0*u.input/nullif(m.context_window,0) FROM usage u LEFT JOIN models m USING(provider,model)
+const contextRatio = `(SELECT 1.0*u.input/nullif(m.context_window,0) FROM usage u LEFT JOIN provider_models m USING(provider,model)
  WHERE u.session_id=s.id ORDER BY u.rowid DESC LIMIT 1)`
 const sessionEvents = ` FROM events e WHERE e.task_id=s.task_id AND e.transcript_path=s.checkpoint_path`
 const consoleSessions = `SELECT json_object('id',s.id,'role',s.role,'piece',s.piece_id,'started_at',started_at,'ended_at',ended_at,

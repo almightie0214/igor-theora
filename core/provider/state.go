@@ -8,6 +8,8 @@ import (
 )
 
 type StateStore interface {
+	ApplyModelWindows(ctx context.Context) error
+	DeleteAccount(provider, account string, last bool) error
 	LoadModels(ctx context.Context, provider string) (map[string]codex.Model, error)
 	SaveModels(ctx context.Context, provider string, models map[string]codex.Model) error
 	Load(provider, account string) (codex.Quota, State, bool)

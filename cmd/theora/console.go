@@ -24,6 +24,9 @@ import (
 )
 
 type consoleAPI struct {
+	ctx                           context.Context
+	loginMu                       sync.Mutex
+	login                         *accountLogin
 	conversations                 *conversation.Engine
 	streams                       map[chan string]bool
 	starting                      map[string]bool
@@ -115,6 +118,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	}
 	api := &consoleAPI{db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, client: &pushClient, providerClient: client, starting: make(map[string]bool)}
 	ctx, cancel := context.WithCancel(ctx)
+	api.ctx = ctx
 	if err := api.openConversations(ctx); err != nil {
 		cancel()
 		return nil, "", nil, err
@@ -130,7 +134,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		}
 	})
 	wg.Go(func() { api.watch(ctx, cursor) })
-	return api.authorize(token, api.routes()), token, func() { cancel(); api.conversations.Close(); wg.Wait() }, nil
+	return api.authorize(token, api.routes()), token, func() { cancel(); api.stopLogin(); api.conversations.Close(); wg.Wait() }, nil
 }
 
 // Serialize address publication with competing startups. This byte is beyond the address.

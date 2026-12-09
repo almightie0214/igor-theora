@@ -1,33 +1,23 @@
-import { Fragment, useState, useEffect, type CSSProperties } from 'react'
+import { Fragment, type CSSProperties } from 'react'
 import type { Account, Project, Task } from './api'
 import { taskDot, type Conversation } from './conversation'
 import { isRunning, isStopped, taskPath, conversationPath } from './api'
 import { relative } from './detail'
 import { ProjectTaskActions } from './ProjectTaskActions'
 import { Icon, IconButton } from './icons'
-import type { Mode } from './theme'
+import { isSection } from './route'
+import { readPreference } from './layout'
 
 interface Props {
   conversations: Conversation[]; conversation: string; inbox: boolean; settingsPage: string
   project: string; projects: Project[]; selectProject: (project: string) => void
   tasks: Task[]; accounts: Account[]; current: string; unread: number
   navigate: (path: string) => void; collapse: () => void; find: () => void
-  connection: string; online: boolean; mode: Mode; setMode: (mode: Mode) => void
+  connection: string; online: boolean
 }
 
 export function Sidebar(props: Props) {
   const {tasks, project, current, navigate} = props
-  const [settings, setSettings] = useState(false)
-  useEffect(() => {
-    if (!settings) return
-    function outside(event: PointerEvent) {
-      if (!(event.target instanceof Element && event.target.closest('.sfoot'))) setSettings(false)
-    }
-    function escape(event: KeyboardEvent) { if (event.key === 'Escape') setSettings(false) }
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('keydown', escape)
-    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape) }
-  }, [settings])
   const liveTasks = tasks.filter(t => !t.archived)
   const landed = liveTasks.filter(t => t.display_status === 'stopped' && t.end_reason === 'passed')
     .sort((a,b) => (b.ended_at || '').localeCompare(a.ended_at || '')).slice(0, 5)
@@ -38,8 +28,12 @@ export function Sidebar(props: Props) {
     {name: '최근 착륙', items: landed},
     {name: '보관', items: tasks.filter(t => t.archived)},
   ].filter(g => g.items.length)
-  // An account whose quota is unknown shows nothing; the link then reads 사용량.
+  function openSettings() {
+    const lastSection = readPreference('theora.settings.section')
+    navigate('/settings/'+(isSection(lastSection) ? lastSection : 'accounts'))
+  }
   const shown = props.accounts.flatMap(a => {
+    if (a.auth_error) return [{a,text:a.account+' 인증 파일 오류'}]
     if (!a.logged_in) return [{a, text: a.provider+' 로그인 없음'}]
     const remaining = (a.windows || []).flatMap(w => w.remaining_percent === null ? [] : [w.remaining_percent])
     return remaining.length ? [{a, text: a.account+' '+Math.round(Math.min(...remaining))+'% 남음'}] : []
@@ -76,21 +70,13 @@ export function Sidebar(props: Props) {
     </div>
     <div className="sfoot"><div className="line">
       <div className="srow status" role="status" title={props.connection}><span className={'dot ' + (props.online ? 'ok' : 'warn')}/><span className="t">{props.connection}</span></div>
-      <IconButton name="gear" label="설정" aria-expanded={settings} onClick={() => setSettings(!settings)}/>
+      <IconButton name="gear" label="설정" onClick={openSettings}/>
     </div>
-    {settings && <div className="menu on card theme-menu" aria-label="설정">
-      {([['권한','lock','/settings/permissions'],['모델','context','/settings/models'],['사용량','progress','/usage'],['보관 정리','inbox','/settings/archives']] as const).map(([label,icon,path]) =>
-        <button key={path} aria-current={props.settingsPage === label ? 'page' : undefined} onClick={() => { setSettings(false); navigate(path) }}><Icon name={icon}/>{label}</button>)}
-      <div className="menu-sep" role="separator"/>
-      {(['light','dark','system'] as const).map((mode, i) => <button key={mode} aria-pressed={mode === props.mode} onClick={() => { props.setMode(mode); setSettings(false) }}>
-        <Icon name="check" className={props.mode === mode ? '' : 'off'}/>{['라이트','다크','시스템'][i]}
-      </button>)}
-    </div>}
-    <button className="srow quota-link" onClick={() => navigate('/usage')} title={quota || '사용량'} aria-label={'사용량'+(quota ? ' · '+quota : '')}>
+    <button className="srow quota-link" onClick={() => navigate('/settings/accounts')} title={quota || '계정'} aria-label={'계정'+(quota ? ' · '+quota : '')}>
       <Icon name="progress"/>
       <span className="quota-summary">{shown.length ? shown.map(({a, text}, i) => <Fragment key={a.account || a.provider}>
-        {i > 0 && ' · '}<span>{!a.logged_in && <i className="dot warn"/>}{text}</span>
-      </Fragment>) : '사용량'}</span>
+        {i > 0 && ' · '}<span>{!a.logged_in && <i className={'dot '+(a.auth_error ? 'err' : 'warn')}/>}{text}</span>
+      </Fragment>) : '계정'}</span>
     </button></div>
   </nav>
 }

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
@@ -117,5 +118,32 @@ func TestSRTConsoleReplayCursor(t *testing.T) {
 	reset := receive(t, c.events(t.Context(), replay.ID), nil, "console event")
 	if reset.Kind != "reset" {
 		t.Fatalf("expected a full refresh, received %+v", reset)
+	}
+}
+
+func TestConsoleSavedRolesNotifyAfterReloadFailure(t *testing.T) {
+	t.Parallel()
+	home, profile := configuredHome(t)
+	model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"data":[{"id":"chat","context_window":100000}]}`)
+	})
+	c := startConsole(t, home, profile, model)
+	c.call("POST", "/api/models/refresh", map[string]string{"provider": "codex"}, 200)
+	db := policyDB(t, home)
+	if _, err := db.Exec("CREATE TRIGGER reject_role_apply BEFORE UPDATE OF configured_window ON provider_models BEGIN SELECT RAISE(ABORT,'cannot apply model window'); END"); err != nil {
+		t.Fatal(err)
+	}
+	events := c.events(t.Context(), "")
+	roles := allRoles(modelTarget("codex", "chat"))
+	roles.Assistant = []config.Target{modelTarget("codex", "another-chat")}
+	raw := c.call("PUT", "/api/settings/roles", map[string]any{"roles": roles}, 500)
+	if !strings.Contains(string(raw), "cannot apply model window") {
+		t.Fatalf("role reload error: %s", raw)
+	}
+	accountSettingsEvent(t, events)
+	var saved struct{ Roles config.Roles }
+	c.get("/api/settings/roles", &saved)
+	if len(saved.Roles.Assistant) != 1 || saved.Roles.Assistant[0].Model != "another-chat" {
+		t.Fatalf("persisted role: %+v", saved.Roles.Assistant)
 	}
 }
