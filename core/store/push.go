@@ -39,7 +39,7 @@ func (s *Store) PushAfter(after PushCursor) (PushCursor, bool, error) {
 	var send bool
 	err := s.db.QueryRow(`SELECT d,e,
         EXISTS(SELECT 1 FROM decisions WHERE rowid>?1 AND kind IN ('landing','stop')) OR
-        EXISTS(SELECT 1 FROM events WHERE id>?2 AND kind='permission' AND role='ask' AND conversation_id IS NOT NULL)
+        EXISTS(SELECT 1 FROM events WHERE id>?2 AND kind IN ('permission','question') AND role='ask' AND conversation_id IS NOT NULL)
         FROM (SELECT coalesce(max(seq),0) d FROM sqlite_sequence WHERE name='decisions'), (SELECT coalesce(max(seq),0) e FROM sqlite_sequence WHERE name='events')`, after.decision, after.event).Scan(&c.decision, &c.event, &send)
 	return c, send, err
 }

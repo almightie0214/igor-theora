@@ -27,3 +27,19 @@ it('behavior 89: a notification navigates the open console or opens its destinat
   await click({task: 'T-12'})
   expect(windows.map(w => w.url)).toEqual([origin + '/task/T-12'])
 })
+
+it('shows the waiting question or permission with the conversation title and ask summary', async () => {
+  const notices: {title:string; body:string; tag:string}[] = []
+  const self = Object.assign(new EventTarget(), {registration:{showNotification(title:string, data:{body:string; tag:string}) {
+    notices.push({title,body:data.body,tag:data.tag})
+  }}})
+  const rows = ['question','permission'].map((ask_kind,i) => ({id:'C-'+i,title:'인쇄',status:'asking',ask_id:'a'+i,ask_kind,ask_summary:['표지 · 인쇄','shell sort'][i]}))
+  const fetch = async (path:string) => Response.json(path === '/api/conversations' ? rows : [])
+  runInNewContext(readFileSync(new URL('./public/sw.js',import.meta.url),'utf8'),{self,fetch,URLSearchParams})
+  let work: Promise<void> | undefined
+  self.dispatchEvent(Object.assign(new Event('push'),{waitUntil(p:Promise<void>){work=p}}))
+  await work
+  expect(notices.map(n => [n.title,n.body,n.tag])).toEqual([
+    ['답 기다림','인쇄 · 표지 · 인쇄','C-0/a0'], ['허락 기다림','인쇄 · shell sort','C-1/a1'],
+  ])
+})

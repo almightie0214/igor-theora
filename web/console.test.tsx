@@ -76,7 +76,7 @@ it('behavior 83: an answer renders tables, code and links while script markup re
 })
 
 const seedCommand = 'sort seeds.txt'
-const seedRequest = {id: 'sort-seeds', tool: 'shell', action: 'shell', target: seedCommand, summary: '', rule: null}
+const seedRequest = {id: 'sort-seeds', kind: 'permission' as const, tool: 'shell', action: 'shell', target: seedCommand, summary: '', rule: null}
 const seedAsk: Item = {id: 3, kind: 'permission', data: seedRequest, recorded_at: stamp}
 
 it('거부된 명령이 있는 턴에서 첫 명령과 거부 횟수를 보고 해당 호출을 펼친다', async () => {
@@ -126,7 +126,7 @@ it('이번만 허용한 명령은 실행 중에 권한 답이 보이고 결과�
 })
 
 it('behavior 84: the shell permission card shows the working directory and supplied environment', async () => {
-  await open(conversation({status: 'permission', pending: {id: 'ask', tool: 'shell', action: 'shell', target: 'go test',
+  await open(conversation({status: 'asking', pending: {id: 'ask', kind: 'permission', tool: 'shell', action: 'shell', target: 'go test',
     dir: '/orchard/src', env: {LANG: 'ko_KR'}, summary: '', rule: null}}))
   const card = await element('section[aria-labelledby]', 'go test')
   expect(card.textContent).toContain('/orchard/src')
@@ -136,7 +136,7 @@ it('behavior 84: the shell permission card shows the working directory and suppl
 
 it('behavior 85: the registration card expands the project contract before approval', async () => {
   const contract = 'Keep the seed catalog sorted.'
-  await open(conversation({pending: {id: 'register', tool: 'task_add', action: 'register', target: 'seed catalog', summary: '',
+  await open(conversation({pending: {id: 'register', kind: 'permission', tool: 'task_add', action: 'register', target: 'seed catalog', summary: '',
     rule: null, spec: {title: 'Seed catalog', outcome: 'sort the catalog', criteria: [{text: 'sorted', verify: 'review'}], base: 'main', out_of_scope: [], constraints: []},
     contract_name: 'AGENTS.md', contract_text: contract}}))
   ;(await element('summary', 'AGENTS.md')).click()
@@ -453,4 +453,43 @@ it('설정에서 보관본을 골라 지우거나 모두 지우기 전에 확인
   await vi.waitFor(() => expect(days).toBe(30))
   await open('/settings/archives')
   expect((await element('input[aria-label="보관 일수"]') as HTMLInputElement).value).toBe('30')
+})
+
+it('Behavior D2: choosing options and writing an answer posts the card, then its answer event folds it to one line', async () => {
+  const questions = [
+    {header:'표지', question:'어떤 표지?', options:[{label:'파랑', description:'푸른색'}, {label:'초록', description:'초록색'}]},
+    {header:'인쇄', question:'무엇을 인쇄?', multiSelect:true, options:[{label:'지도', description:'지도 한 장'}, {label:'목차', description:'목차 한 장'}]},
+  ]
+  const pending = {id:'print', kind:'question' as const, tool:'ask_human', summary:'표지 · 인쇄', questions, rule:null, action:'', target:''}
+  const ask: Item = {id:1, kind:'question', recorded_at:stamp, data:pending}
+  const post = vi.fn((_options: RequestInit) => Response.json({ok:true}))
+  reply('/api/conversations/spring/asks/print', post)
+  await open(conversation({items:[ask], status:'asking', ask_kind:'question', pending}))
+  const card = await element('.question-card')
+  await element('nav button', '답 기다림')
+  await vi.waitFor(() => expect(document.title).toContain('!'))
+  const send = card.querySelector<HTMLButtonElement>('.question-actions button')!
+  expect(send.disabled).toBe(true)
+  ;(await element('.question-choice','파랑')).click()
+  ;(await element('.question-choice','지도')).click()
+  ;(await element('.question-choice','목차')).click()
+  card.querySelectorAll('.question-block')[1].querySelector<HTMLButtonElement>('.question-row:last-child button')!.click()
+  const input = await element('dialog textarea') as HTMLTextAreaElement
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '색인')
+  input.dispatchEvent(new Event('input', {bubbles:true}))
+  ;(await element('dialog button:not(:disabled)', '확인')).click()
+  await element('.question-choice','색인')
+  send.click()
+  const answers = {'어떤 표지?':['파랑'], '무엇을 인쇄?':['지도','목차','색인']}
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  const [options] = post.mock.calls[0]
+  expect(options.method).toBe('POST')
+  expect(JSON.parse(String(options.body))).toEqual({decision:'answer',answers})
+  conversation({items:[ask, {id:2, kind:'question', recorded_at:stamp, data:{id:'print',decision:'answer',answers}}]})
+  sendEvent('question', {conversation:'spring',role:'answer'})
+  const summary = await element('.question-line summary', '표지 파랑 · 인쇄 지도, 목차, 색인 ·')
+  expect(document.querySelector('.question-card, .question-line[open]')).toBeNull()
+  summary.click()
+  await element('.question-line[open]', '어떤 표지? — 파랑')
+  expect(summary.parentElement?.textContent).not.toContain('초록')
 })

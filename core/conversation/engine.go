@@ -60,7 +60,7 @@ type live struct {
 	wake, interrupt chan struct{}
 	mu              sync.Mutex
 	pending         *Pending
-	answer          chan string
+	answer          chan askResult
 	stream          strings.Builder
 	cancel          context.CancelCauseFunc
 	lastCall        codex.Item
@@ -111,9 +111,12 @@ func (l *live) beginTurn(s *session.Session) error {
 	return nil
 }
 
-func New(ctx context.Context, options Options) *Engine {
+func New(ctx context.Context, options Options) (*Engine, error) {
+	if err := options.Store.ResetConversationStatus(); err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int)}
+	return &Engine{Options: options, ctx: ctx, cancel: cancel, active: make(map[string]*live), heads: make(map[string]string), boxes: make(map[string]int)}, nil
 }
 func (e *Engine) Close() {
 	e.mu.Lock()
@@ -184,8 +187,14 @@ func (e *Engine) Send(id, text string, images []codex.Image, later bool) error {
 	if err = saveImages(c.Dir, w.Images, images); err != nil {
 		return err
 	}
-	if _, err := e.Store.AddHumanWord(id, w); err != nil {
+	seq, err := e.Store.AddHumanWord(id, w)
+	if err != nil {
 		return errors.Join(err, discardImages(c.Dir, w.Images))
+	}
+	if !later {
+		if err := e.closeAskWithWords(id, seq); err != nil {
+			return err
+		}
 	}
 	e.wakeLocked(c)
 	return nil
@@ -199,6 +208,9 @@ func (e *Engine) SetDelivery(id string, seq int, delivery string) error {
 		return err
 	}
 	if err := e.Store.SetWordDelivery(id, seq, delivery); err != nil || delivery != "now" {
+		return err
+	}
+	if err := e.closeAskWithWords(id, seq); err != nil {
 		return err
 	}
 	c, err := e.Store.Conversation(id)
@@ -406,4 +418,19 @@ func (l *live) beforeReceive() ([]session.Message, error) {
 		l.noticeThrough = v.ID
 	}
 	return result, err
+}
+
+func (e *Engine) Interrupt(id string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	l := e.active[id]
+	if l == nil {
+		_, err := e.Store.Conversation(id)
+		return err
+	}
+	select {
+	case l.interrupt <- struct{}{}:
+	default:
+	}
+	return nil
 }

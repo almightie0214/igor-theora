@@ -128,8 +128,27 @@ func (s *Store) Conversations(project string) ([]Conversation, error) {
 	return rows, err
 }
 
+// ResetConversationStatus closes turns left behind when the previous console died.
+func (s *Store) ResetConversationStatus() error {
+	return s.write(func(tx *sql.Tx) error {
+		type interrupted struct{ id, activeAt string }
+		turns, err := readRows(tx, `SELECT id,active_at FROM conversations c WHERE coalesce(
+			(SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'preparing') NOT IN ('idle','error')`,
+			func(r *sql.Rows, c *interrupted) error { return r.Scan(&c.id, &c.activeAt) })
+		if err != nil {
+			return err
+		}
+		for _, c := range turns {
+			if err := conversationEvent(tx, c.id, "idle", "status", "기다림", c.activeAt, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func quiet(c Conversation) int {
-	if c.Status == "permission" || c.Status == "error" || c.Status == "working" || c.Status == "preparing" {
+	if c.Status == "asking" || c.Status == "error" || c.Status == "working" || c.Status == "preparing" {
 		return 0
 	}
 	return 1

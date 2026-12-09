@@ -113,7 +113,10 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	}
 	api := &consoleAPI{db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, client: &pushClient, providerClient: client, starting: make(map[string]bool)}
 	ctx, cancel := context.WithCancel(ctx)
-	api.openConversations(ctx)
+	if err := api.openConversations(ctx); err != nil {
+		cancel()
+		return nil, "", nil, err
+	}
 	api.startCleanupErr = swept
 	api.retaining = make(map[string]chan struct{})
 	var wg sync.WaitGroup

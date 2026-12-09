@@ -36,7 +36,7 @@ export function Permission({p, conversation, repo, mode, refresh}: {p: Pending; 
   async function reply(decision: string) {
     setBusy(true); setError('')
     try {
-      await request(conversationEndpoint(conversation)+'/permissions/'+encodeURIComponent(p.id), {decision,
+      await request(conversationEndpoint(conversation)+'/asks/'+encodeURIComponent(p.id), {decision,
         ...(decision === 'deny' ? {reason} : {}), ...(decision === 'rule' ? {rule:{action:p.action,target,effect:'allow',project:local ? repo : ''}} : {})})
       refresh()
     } catch (err) { setError(errorText(err)); setBusy(false) }

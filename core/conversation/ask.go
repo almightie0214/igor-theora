@@ -1,0 +1,158 @@
+package conversation
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/almightie0214/igor-theora/core/permission"
+	"github.com/almightie0214/igor-theora/core/taskloop"
+)
+
+type Pending struct {
+	Kind         string            `json:"kind"`
+	Questions    []Question        `json:"questions,omitempty"`
+	ID           string            `json:"id"`
+	Action       string            `json:"action"`
+	Target       string            `json:"target"`
+	Rule         *permission.Rule  `json:"rule"`
+	Tool         string            `json:"tool"`
+	Summary      string            `json:"summary"`
+	Reason       string            `json:"reason,omitempty"`
+	Env          map[string]string `json:"env,omitempty"`
+	Dir          string            `json:"dir,omitempty"`
+	Spec         *taskloop.Task    `json:"spec,omitempty"`
+	Words        []int             `json:"human_words,omitempty"`
+	ContractName string            `json:"contract_name,omitempty"`
+	ContractText string            `json:"contract_text,omitempty"`
+	contractBlob string
+}
+type Answer struct {
+	Answers  map[string][]string `json:"answers,omitempty"`
+	Decision string              `json:"decision"`
+	Reason   string              `json:"reason,omitempty"`
+	Rule     *permission.Rule    `json:"rule,omitempty"`
+}
+
+var errWords = errors.New("사람이 허락하지 않고 말을 보냄. 바로 뒤의 사람 말을 읽는다.")
+
+type askResult struct {
+	text string
+	err  error
+}
+
+func (l *live) ask(ctx context.Context, p *Pending) (string, error) {
+	ans := make(chan askResult, 1)
+	l.mu.Lock()
+	summary, status := p.Tool+" 권한 묻기", "허락 기다림"
+	if p.Kind == "question" {
+		summary, status = p.Summary, "답 기다림"
+	}
+	err := l.Store.ConversationEvent(l.c.ID, "ask", p.Kind, summary, p)
+	if err == nil {
+		l.pending, l.answer = p, ans
+		l.status("asking", status)
+	}
+	l.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	select {
+	case reply := <-ans:
+		return reply.text, reply.err
+	case <-ctx.Done():
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.pending == nil {
+			reply := <-ans
+			return reply.text, reply.err
+		}
+		err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, "물음 취소", map[string]string{"id": p.ID, "decision": "canceled"})
+		l.pending, l.answer = nil, nil
+		return "", errors.Join(ctx.Err(), err)
+	}
+}
+
+// The caller holds the engine lock while storing the word and waking the session.
+func (e *Engine) closeAskWithWords(id string, seq int) error {
+	l := e.active[id]
+	if l == nil {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.pending == nil {
+		return nil
+	}
+	reply := askResult{err: errWords}
+	if l.pending.Kind == "question" {
+		reply = askResult{text: "사람이 고르지 않고 말을 보냄. 바로 뒤의 사람 말을 답으로 읽는다."}
+	}
+	return l.finishAsk("words", map[string]any{"seq": seq}, reply)
+}
+
+// The caller holds the live session lock. A committed answer wins a concurrent cancellation.
+func (l *live) finishAsk(decision string, data map[string]any, reply askResult) error {
+	p := l.pending
+	data["id"], data["decision"] = p.ID, decision
+	if err := l.Store.ConversationEvent(l.c.ID, "answer", p.Kind, fmt.Sprintf("%s 답 %s", p.Tool, decision), data); err != nil {
+		return err
+	}
+	l.status("working", "일하는 중")
+	l.answer <- reply
+	l.pending, l.answer = nil, nil
+	return nil
+}
+
+func (e *Engine) Reply(id, pid string, a Answer) error {
+	e.mu.Lock()
+	l := e.active[id]
+	e.mu.Unlock()
+	if l == nil {
+		return errors.New("기다리는 물음이 없음")
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	p := l.pending
+	if p == nil || p.ID != pid {
+		return errors.New("기다리는 물음이 없음")
+	}
+	if p.Kind == "question" {
+		if a.Decision != "answer" {
+			return errors.New("질문에 대한 답이 필요함")
+		}
+		output, err := questionOutput(p.Questions, a.Answers)
+		if err != nil {
+			return err
+		}
+		return l.finishAsk(a.Decision, map[string]any{"answers": a.Answers}, askResult{text: output})
+	}
+	return l.answerPermission(p, a)
+}
+
+func (l *live) answerPermission(p *Pending, a Answer) error {
+	var output string
+	switch a.Decision {
+	case "allow_once":
+	case "deny":
+		output = "error: 사람이 거부함"
+		if a.Reason != "" {
+			output += ": " + a.Reason
+		}
+	case "rule":
+		if a.Rule == nil || a.Rule.Effect != "allow" || p.Reason != "" || p.Rule != nil && p.Rule.Locked {
+			return errors.New("이번 호출을 허용할 수 있는 규칙이 필요함")
+		}
+		if err := l.changeRule(func(r *permission.Rules) error {
+			if !r.Matches(*a.Rule, l.c.Repo, p.Action, p.Target) {
+				return errors.New("이번 호출에 맞지 않는 규칙")
+			}
+			return r.Add(*a.Rule)
+		}); err != nil {
+			return err
+		}
+	default:
+		return errors.New("알 수 없는 권한 답")
+	}
+	return l.finishAsk(a.Decision, map[string]any{"reason": a.Reason, "rule": a.Rule}, askResult{text: output})
+}

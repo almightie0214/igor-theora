@@ -10,14 +10,14 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func (s *chatSession) chatPermissionPath(tool string) string {
+func (s *chatSession) chatAskPath(tool string) string {
 	s.t.Helper()
 	var p *conversation.Pending
-	waitConsole(s.t, s.events, tool+" permission", func() bool {
+	waitConsole(s.t, s.events, tool+" card", func() bool {
 		p = s.view(s.path).Pending
 		return p != nil && p.Tool == tool
 	})
-	return s.path + "/permissions/" + p.ID
+	return s.path + "/asks/" + p.ID
 }
 
 func (s *chatSession) chatStopEvent() string {
@@ -78,11 +78,11 @@ func TestChatTaskNotice(t *testing.T) {
 	receive(t, provider, s.events, "conversation request").reply <- testdir.Reply(register, write)
 	receive(t, provider, s.events, "conversation request").reply <- testdir.CallReply("verdict", "missing", []string{})
 	allow := map[string]string{"decision": "allow_once"}
-	s.call("POST", s.chatPermissionPath("task_add"), allow, 200)
+	s.call("POST", s.chatAskPath("task_add"), allow, 200)
 	notice := s.chatStopNotice()
 	const followup = "What happened to the cover Task?"
+	s.chatAskPath("write")
 	s.sendMessage(s.path, followup)
-	s.call("POST", s.chatPermissionPath("write"), allow, 200)
 	next := receive(t, provider, s.events, "conversation request")
 	count := 0
 	outputs := map[string]bool{}

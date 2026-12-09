@@ -47,7 +47,7 @@ func taskApprovalCard(c *testConsole, events <-chan consoleEvent, path, contract
 		id = p.ID
 		return true
 	})
-	return path + "/permissions/" + id
+	return path + "/asks/" + id
 }
 
 func taskStopApprovedRun(t *testing.T, c *testConsole, id string, events <-chan consoleEvent) {

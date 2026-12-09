@@ -78,7 +78,7 @@ func (l *live) tools() []session.HarnessTool {
 	for _, k := range []string{"out_of_scope", "constraints", "deny_read", "exclude", "design"} {
 		props[k] = array(str)
 	}
-	ts := []session.HarnessTool{harness("task_add", "확인한 명세와 사람 원문으로 Task를 등록하고 실행한다.", props, []string{"title", "outcome", "base", "criteria", "out_of_scope"}, l.addTask)}
+	ts := []session.HarnessTool{l.questionTool(), harness("task_add", "확인한 명세와 사람 원문으로 Task를 등록하고 실행한다.", props, []string{"title", "outcome", "base", "criteria", "out_of_scope"}, l.addTask)}
 	todo := object(map[string]any{"body": str, "status": map[string]any{"type": "string", "enum": []string{"todo", "doing", "done"}}, "source_seq": map[string]string{"type": "integer"}}, "body", "status")
 	for _, t := range []struct {
 		name, description string

@@ -5,6 +5,7 @@ import { dayLabel, stageNames, timeOf, type Detail } from './detail'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { OutputPath } from './progress'
+import { QuestionCard, QuestionLine } from './Question'
 import { Permission } from './Permission'
 import { useRead } from './useRead'
 
@@ -61,7 +62,7 @@ function Tools({calls}: {calls: DisplayCall[]}) {
     const target = (resultAt < 0 ? summary : summary.slice(0, resultAt)).trimStart()
     const result = resultAt < 0 ? '' : summary.slice(resultAt)
     const error = result.startsWith(' · error:')
-    const refused = c.answers?.some(a => a.decision === 'deny')
+    const refused = c.answers?.some(a => a.decision === 'deny' || a.decision === 'words')
     const denied = refused || /^ · error: (사람이 거부함|권한 규칙으로 거부됨)/.test(result)
     const redundant = refused && result.startsWith(' · error: 사람이 거부함')
     const detail = c.exit_code != null || redundant ? target : summary.trimStart()
@@ -97,7 +98,7 @@ function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) =>
     {!!keys?.length && <div>마지막 새 실패 키 · {Array.from(new Set(keys)).join(' · ')}</div>}
     {task && <button className="btn" onClick={() => open(task.id)}>패널에서 보기</button>}</details>
 }
-const decisions: Record<string,string> = {allow_once:'이번만 허용됨',deny:'거부됨',rule:'규칙으로 허용됨',canceled:'취소됨'}
+const decisions: Record<string,string> = {allow_once:'이번만 허용됨',deny:'거부됨',rule:'규칙으로 허용됨',canceled:'취소됨',words:'말을 보냄으로 거부됨'}
 
 export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
   view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: string; refresh: () => void; anchor: string
@@ -161,6 +162,11 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
     if (node) {node.scrollIntoView({block:'center'}); bottom.current=false; jumped.current=anchor}
     else if (more && !error) void previous()
   },[anchor,view,older,end,error])
+  function pendingCard(p: Pending) {
+    return p.kind === 'question'
+      ? <QuestionCard key={p.id} p={p} conversation={view.id} refresh={refresh}/>
+      : <Permission key={p.id} p={p} conversation={view.id} repo={view.repo} mode={view.mode} refresh={refresh}/>
+  }
   function content(it: DisplayItem, sent = false) {
     const t = tasks.find(t => t.id === it.task)
     switch (it.kind) {
@@ -173,13 +179,20 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
         <span className="st">{t && taskStatus(t)}</span><time className="when">{timeOf(t?.ended_at || it.recorded_at)}</time><Icon name="panel"/></button>
       case 'tell': return <Tell item={it} conversation={view.id} archived={it.id < view.items[0].id} changed={t?.last_event_at || view.active_at} refresh={refresh}/>
       case 'notice': return <Notice item={it} task={tasks.find(t => it.text?.startsWith(t.id+' '))} open={open}/>
+      case 'question': {
+        const data = it.data
+        if (!data) return null
+        if ('decision' in data) return <QuestionLine questions={asks.get(data.id)?.questions} answer={data} at={it.recorded_at}/>
+        if (view.pending?.id === data.id) return pendingCard(view.pending)
+        return answerRows.has(data.id) ? null : <QuestionLine questions={data.questions} at={it.recorded_at}/>
+      }
       case 'permission': {
         if (it.data && 'decision' in it.data) {
           const a: Answer = it.data, p = asks.get(a.id)
           return <div className="permission-line">{p ? <>{toolName(p.tool)} <code>{p.target}</code></> : it.text} · {decisions[a.decision] || a.decision}
             <time>{timeOf(it.recorded_at)}</time>{a.reason && <span className="reason">{a.reason}</span>}</div>
         }
-        if (view.pending && it.data?.id === view.pending.id) return <Permission key={view.pending.id} p={view.pending} conversation={view.id} repo={view.repo} mode={view.mode} refresh={refresh}/>
+        if (view.pending && it.data?.id === view.pending.id) return pendingCard(view.pending)
         if (answerRows.has(it.data?.id || '')) return null
         return <div className="permission-line">{it.text} · {timeOf(it.recorded_at)}</div>
       }
@@ -191,6 +204,6 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
     {shown.map((it,i) => <div key={it.id} id={'item-'+it.id}>{(!i || dayLabel(it.recorded_at) !== dayLabel(shown[i-1].recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>}{content(it)}</div>)}
     {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,true)}</div>)}
     {stream ? <div className="msg"><Markdown text={stream}/></div> : (view.status === 'working' || view.status === 'preparing') && <div className="working"><i className="dot run pulse"/>{view.status === 'preparing' ? '준비 중' : '작업 중'}</div>}
-    {view.pending && !asks.has(view.pending.id) && <Permission key={view.pending.id} p={view.pending} conversation={view.id} repo={view.repo} mode={view.mode} refresh={refresh}/>}
+    {view.pending && !asks.has(view.pending.id) && pendingCard(view.pending)}
     </div></div>
 }

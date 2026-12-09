@@ -146,7 +146,7 @@ export function connectEvents(hooks: Hooks) {
         const {task, conversation, role} = JSON.parse(event.data)
         if (conversation) {
           conversations.add(conversation)
-          if (conversation === hooks.currentConversation?.() && (event.type === 'turn' && role === 'assistant' || event.type === 'status' && role !== 'permission')) hooks.stream?.()
+          if (conversation === hooks.currentConversation?.() && (event.type === 'turn' && role === 'assistant' || event.type === 'status' && role !== 'asking')) hooks.stream?.()
         }
         if (event.type === 'message') conversations.add(hooks.currentConversation?.() || '')
         if (stateKinds.includes(event.type)) dirtyState.add(task)
@@ -154,7 +154,7 @@ export function connectEvents(hooks: Hooks) {
       }
       if (conversations.size || resetPending || dirtyState.size || missed || (dirtyTask && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'delta', 'turn', 'permission', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'delta', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()

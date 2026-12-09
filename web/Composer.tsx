@@ -95,7 +95,7 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh}
     catch (err) {setError(errorText(err))}
     finally {setModeBusy(false)}
   }
-  const working = view?.status === 'working' || view?.status === 'permission'
+  const working = view?.status === 'working' || view?.status === 'asking'
   const filled = !!text.trim() || images.length > 0
   // A touch keyboard's Enter is a line break; the buttons send.
   const touch = matchMedia('(pointer: coarse)').matches

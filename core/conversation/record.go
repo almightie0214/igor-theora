@@ -66,40 +66,49 @@ func (l *live) recordItem(ev session.Event) error {
 	case "function_call":
 		l.lastCall = *item
 	case "function_call_output":
-		call := l.lastCall
-		if call.CallID != item.CallID {
-			call = codex.Item{Name: item.Name, CallID: item.CallID}
-		}
-		line := callSummary(call)
-		var exit *int
-		if ev.Work != nil {
-			exit = ev.Work.Exit
-		}
-		if exit != nil {
-			line += fmt.Sprintf(" (종료 %d)", *exit)
-		} else if data, ok := strings.CutPrefix(item.Output, externalLabel); ok {
-			var result struct{ Found bool }
-			if json.Unmarshal([]byte(data), &result) == nil {
-				line += fmt.Sprintf(" · found=%t", result.Found)
-			}
-		} else if strings.HasPrefix(item.Output, "error:") {
-			line += " · " + short(item.Output)
-		}
-		paths := []string{}
-		for line := range strings.SplitSeq(item.Output, "\n") {
-			_, s, ok := strings.Cut(line, "; full output in ")
-			if !ok {
-				_, s, ok = strings.Cut(line, "; head and tail in ")
-			}
-			if ok {
-				if path, ok := strings.CutSuffix(s, " ...]"); ok {
-					paths = append(paths, path)
-				}
-			}
-		}
-		return l.Store.ConversationEvent(l.c.ID, "tool", "turn", line, map[string]any{"name": call.Name, "summary": line, "exit_code": exit, "paths": paths})
+		return l.recordTool(ev)
 	}
 	return nil
+}
+
+func (l *live) recordTool(ev session.Event) error {
+	item := ev.Item
+	call := l.lastCall
+	if call.CallID != item.CallID {
+		call = codex.Item{Name: item.Name, CallID: item.CallID}
+	}
+	// The question and its answer already occupy one row in the conversation.
+	if call.Name == "ask_human" && !strings.HasPrefix(item.Output, "error:") {
+		return nil
+	}
+	line := callSummary(call)
+	var exit *int
+	if ev.Work != nil {
+		exit = ev.Work.Exit
+	}
+	if exit != nil {
+		line += fmt.Sprintf(" (종료 %d)", *exit)
+	} else if data, ok := strings.CutPrefix(item.Output, externalLabel); ok {
+		var result struct{ Found bool }
+		if json.Unmarshal([]byte(data), &result) == nil {
+			line += fmt.Sprintf(" · found=%t", result.Found)
+		}
+	} else if strings.HasPrefix(item.Output, "error:") {
+		line += " · " + short(item.Output)
+	}
+	paths := []string{}
+	for line := range strings.SplitSeq(item.Output, "\n") {
+		_, s, ok := strings.Cut(line, "; full output in ")
+		if !ok {
+			_, s, ok = strings.Cut(line, "; head and tail in ")
+		}
+		if ok {
+			if path, ok := strings.CutSuffix(s, " ...]"); ok {
+				paths = append(paths, path)
+			}
+		}
+	}
+	return l.Store.ConversationEvent(l.c.ID, "tool", "turn", line, map[string]any{"name": call.Name, "summary": line, "exit_code": exit, "paths": paths})
 }
 func callSummary(call codex.Item) string {
 	if call.Name == "web_read" || call.Name == "web_search" {
