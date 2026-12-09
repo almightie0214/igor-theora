@@ -1,19 +1,11 @@
 package main
 
-import (
-	"fmt"
+import "github.com/almightie0214/igor-theora/core/store"
 
-	"github.com/almightie0214/igor-theora/core/fileio"
-)
-
-func signalStop(home, id string) error {
-	event, err := fileio.OpenEventSender(home, "stop", id)
-	if err != nil {
-		return err
+func (a *consoleAPI) signalStop(id string, req store.StopRequest) error {
+	sent, err := a.db.RequestStop(id, req)
+	if err == nil && !sent {
+		return &apiError{409, "실행 중인 작업이 없습니다."}
 	}
-	if event == nil {
-		return &apiError{409, fmt.Sprintf("도는 하네스 없음: %s", id)}
-	}
-	defer event.Close()
-	return event.Signal()
+	return err
 }

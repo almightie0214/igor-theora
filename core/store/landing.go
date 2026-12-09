@@ -64,5 +64,5 @@ func (s *Store) SaveLanding(task, repo, base string, round int, l Landing, d *De
 }
 
 func (s *Store) TaskStatus(task, status string) error {
-	return s.updateEvent(task, 0, "", "task_status", status, "UPDATE tasks SET status=? WHERE id=?", status, task)
+	return s.updateStatus(task, "", status, "UPDATE tasks SET status=? WHERE id=?", status, task)
 }

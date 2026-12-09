@@ -105,7 +105,7 @@ type History struct {
 
 type SavedPiece struct {
 	ID, Description, Status, Start string
-	Round                          int
+	Rounds                         []int
 	Acceptance                     bool
 	Report, Commands               []byte
 	Tokens                         int
@@ -139,10 +139,14 @@ func (s *Store) History(task string) (History, error) {
 	if err != nil {
 		return h, err
 	}
-	h.Pieces, err = readRows(s.db, `SELECT id,round,description,acceptance,status,start_snapshot,report,commands,
+	h.Pieces, err = readRows(s.db, `SELECT id,`+pieceRounds+`,description,acceptance,status,start_snapshot,report,commands,
 		(SELECT coalesce(sum(input+output),0) FROM usage u WHERE u.task_id=p.task_id AND u.piece_id=p.id AND u.role='implementer')
 		FROM pieces p WHERE task_id=? ORDER BY rowid`, func(row *sql.Rows, p *SavedPiece) error {
-		return row.Scan(&p.ID, &p.Round, &p.Description, &p.Acceptance, &p.Status, &p.Start, &p.Report, &p.Commands, &p.Tokens)
+		var rounds []byte
+		if err := row.Scan(&p.ID, &rounds, &p.Description, &p.Acceptance, &p.Status, &p.Start, &p.Report, &p.Commands, &p.Tokens); err != nil {
+			return err
+		}
+		return json.Unmarshal(rounds, &p.Rounds)
 	}, task)
 	return h, err
 }
@@ -190,7 +194,7 @@ func (s *Store) ReopenSession(id int64) error {
 }
 
 func (s *Store) RestartPiece(task, id string) error {
-	return s.updateEvent(task, 0, id, "piece", "running", "UPDATE pieces SET status='running',end_snapshot=NULL WHERE task_id=? AND id=?", task, id)
+	return s.updateStatus(task, id, "running", "UPDATE pieces SET status='running',end_snapshot=NULL WHERE task_id=? AND id=?", task, id)
 }
 func (s *Store) PieceCommands(task, id string, commands any) error {
 	return changedOne(s.exec("UPDATE pieces SET commands=? WHERE task_id=? AND id=?", jsonText{commands}, task, id))
@@ -202,6 +206,6 @@ func (s *Store) SpecNotified(task string) error {
 
 // SavePieceReview stores the review and its next runnable state together.
 func (s *Store) SavePieceReview(task, id, status string, report any) error {
-	return s.updateEvent(task, 0, id, "piece", status, `UPDATE pieces SET status=?,end_snapshot=CASE WHEN ?='running' THEN NULL ELSE end_snapshot END,report=? WHERE task_id=? AND id=?`,
+	return s.updateStatus(task, id, status, `UPDATE pieces SET status=?,end_snapshot=CASE WHEN ?='running' THEN NULL ELSE end_snapshot END,report=? WHERE task_id=? AND id=?`,
 		status, status, jsonText{report}, task, id)
 }

@@ -20,7 +20,7 @@ const acceptanceContract = `완료 기준을 읽고 특히 verify가 auto인 기
 
 type piece struct {
 	ID          string       `json:"piece"`
-	Round       int          `json:"round"`
+	Rounds      []int        `json:"rounds"`
 	Description string       `json:"description"`
 	Acceptance  bool         `json:"acceptance"`
 	Status      string       `json:"status"`
@@ -30,6 +30,13 @@ type piece struct {
 	prior       pieceReport
 	reply       chan string
 }
+
+func (p *piece) addRound(round int) {
+	if p.Rounds[len(p.Rounds)-1] != round {
+		p.Rounds = append(p.Rounds, round)
+	}
+}
+
 type acceptanceSubmission struct {
 	Command string `json:"command"`
 	Summary string `json:"summary"`
@@ -89,8 +96,8 @@ func (r *run) spawn(ctx context.Context, desc string, acceptance bool) toolResul
 	if err != nil {
 		return output("", err)
 	}
-	p := &piece{ID: fmt.Sprintf("p%d", len(r.pieces)+1), Round: r.round, Description: desc, Acceptance: acceptance, Status: "running", Start: start}
-	if err := r.opts.Store.StartPiece(r.task.ID, p.Round, p.ID, desc, acceptance, start); err != nil {
+	p := &piece{ID: fmt.Sprintf("p%d", len(r.pieces)+1), Rounds: []int{r.round}, Description: desc, Acceptance: acceptance, Status: "running", Start: start}
+	if err := r.opts.Store.StartPiece(r.task.ID, p.ID, desc, acceptance, start); err != nil {
 		return output("", err)
 	}
 	r.pieces = append(r.pieces, p)

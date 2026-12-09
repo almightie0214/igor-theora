@@ -51,8 +51,13 @@ const sessionEvents = ` FROM events e WHERE e.task_id=s.task_id AND e.transcript
 const consoleSessions = `SELECT json_object('id',s.id,'role',s.role,'piece',s.piece_id,'started_at',started_at,'ended_at',ended_at,
  'usage',` + sessionTotals + `) FROM sessions s WHERE s.task_id=? ORDER BY s.id`
 
-const consolePieces = `SELECT json_object('id',p.id,'round',p.round,'description',description,'acceptance',json(iif(acceptance,'true','false')),
- 'usage',` + pieceTotals + `,'status',status,'start_snapshot',start_snapshot,'end_snapshot',end_snapshot,'report',json(report),'commands',json(commands),
+const pieceRounds = `(SELECT json_group_array(round ORDER BY round) FROM piece_rounds WHERE task_id=p.task_id AND piece_id=p.id)`
+
+const pieceFields = `'id',p.id,'rounds',` + pieceRounds + `,'description',description,'acceptance',json(iif(acceptance,'true','false')),
+ 'usage',` + pieceTotals + `, 'usage_by_round',(SELECT json_group_object(round,json(total)) FROM
+   (SELECT round,` + usageTotals + ` AS total FROM usage WHERE task_id=p.task_id AND piece_id=p.id GROUP BY round)), 'status',status`
+
+const consolePieces = `SELECT json_object(` + pieceFields + `,'start_snapshot',start_snapshot,'end_snapshot',end_snapshot,'report',json(report),'commands',json(commands),
  'started_at',s.started_at,'ended_at',s.ended_at,'context_usage',` + contextRatio + `,
  'last_command',(SELECT json_object('summary',summary,'recorded_at',recorded_at)` + sessionEvents + `
  AND e.kind='function_call_output' AND
@@ -60,7 +65,7 @@ const consolePieces = `SELECT json_object('id',p.id,'round',p.round,'description
  call.transcript_path=e.transcript_path AND call.kind='function_call' AND call.id<e.id ORDER BY call.id DESC LIMIT 1)='shell'
  ORDER BY e.id DESC LIMIT 1))
  FROM pieces p LEFT JOIN sessions s ON s.id=(SELECT max(id) FROM sessions WHERE task_id=p.task_id AND piece_id=p.id AND role='implementer')
- WHERE p.task_id=? ORDER BY p.round,p.rowid`
+ WHERE p.task_id=? ORDER BY p.rowid`
 
 const consoleStage = `SELECT json_object('name',t.stage_name,'started_at',t.stage_started_at,'session_id',s.id,'check_name',t.stage_check,'context_usage',` + contextRatio + `,
  'last_tool',(SELECT json_object('name',substr(summary,1,instr(summary||' ',' ')-1),'recorded_at',recorded_at)` + sessionEvents + `
@@ -69,7 +74,6 @@ const consoleStage = `SELECT json_object('name',t.stage_name,'started_at',t.stag
 
 type ConsoleDetail struct {
 	Roles            []RoleUsage       `json:"roles"`
-	Baseline         json.RawMessage   `json:"baseline"`
 	Origin           *TaskOrigin       `json:"origin"`
 	Summary          TaskSummary       `json:"summary"`
 	Rounds           []json.RawMessage `json:"rounds"`
@@ -128,9 +132,6 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 		query string
 	}{
 		{&d.Stage, consoleStage},
-		{&d.Baseline, `SELECT json_object('complete',checkout->'$.Baseline.Complete',
-   'failures',(SELECT json_group_array(json(c.value)) FROM json_each(checkout,'$.Baseline.Checks') c
-   WHERE json_array_length(c.value,'$.observed_failures')>0)) FROM tasks WHERE id=? AND checkout->'$.Baseline' IS NOT NULL`},
 		{&d.Acceptance, `SELECT json_object('command',command,'snapshot',snapshot,'pinned_at',pinned_at) FROM acceptance WHERE task_id=?`},
 		{&d.Landing, `SELECT json_object('round',round,'complete',json(iif(complete,'true','false')),'base_branch',base_branch,
  'commit_hash',commit_hash,'push_result',push_result,'worktree_action',worktree_action,'backup_snapshot',backup_snapshot,'recorded_at',recorded_at) FROM landings WHERE task_id=?`},

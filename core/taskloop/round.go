@@ -20,18 +20,18 @@ var orchestratorContract string
 
 type roundVerdict struct {
 	intervention
-	tree string
-	gate.Comparison
-	Findings []session.Finding  `json:"findings,omitempty"`
-	Round    int                `json:"round"`
-	Snapshot string             `json:"snapshot"`
-	Proposal string             `json:"proposal"`
-	Pass     bool               `json:"pass"`
-	Reason   string             `json:"reason"`
-	Failed   []gate.CheckResult `json:"failed_checks,omitempty"`
-	Review   gate.ReviewResult  `json:"review"`
-	Flags    []gate.Flag        `json:"flags"`
-	Changes  changeSummary      `json:"changes"`
+	tree        string
+	FailureKeys []string           `json:"failure_keys,omitempty"`
+	Findings    []session.Finding  `json:"findings,omitempty"`
+	Round       int                `json:"round"`
+	Snapshot    string             `json:"snapshot"`
+	Proposal    string             `json:"proposal"`
+	Pass        bool               `json:"pass"`
+	Reason      string             `json:"reason"`
+	Failed      []gate.CheckResult `json:"failed_checks,omitempty"`
+	Review      gate.ReviewResult  `json:"review"`
+	Flags       []gate.Flag        `json:"flags"`
+	Changes     changeSummary      `json:"changes"`
 }
 
 // passTimes is the stored row for the next pass to compare against.
@@ -159,9 +159,6 @@ func (r *run) propose(ctx context.Context, reason string) toolResult {
 }
 
 func (r *run) judge(ctx context.Context, reason string) toolResult {
-	if err := r.awaitBaseline(ctx); err != nil {
-		return output("", err)
-	}
 	acceptance := r.acceptance
 	candidate, err := r.store.Snapshot(ctx)
 	if err != nil {
@@ -177,7 +174,7 @@ func (r *run) judge(ctx context.Context, reason string) toolResult {
 	r.mu.Unlock()
 	in := gate.Input{
 		TaskBrief: r.task.brief(),
-		Base:      r.base, Candidate: candidate, Definition: r.definition, Baseline: r.baseline.Checks,
+		Base:      r.base, Candidate: candidate, Definition: r.definition,
 		Decisions: decisions, Acceptance: acceptance, PreviousFindings: previous, PieceReports: jsonText(evidence),
 	}
 	data, err := r.opts.Store.LatestCheckTimes(filepath.Base(r.project))
@@ -237,7 +234,7 @@ func (r *run) recordVerdict(ctx context.Context, reason string, v gate.Verdict) 
 		return output("", err)
 	}
 	h := roundVerdict{
-		Comparison: v.Comparison, Round: r.round, Snapshot: v.Snapshot, tree: tree, Proposal: reason,
+		Round: r.round, Snapshot: v.Snapshot, tree: tree, Proposal: reason,
 		Pass: v.Pass, Reason: v.Reason, Review: v.Review, Flags: v.Flags, Changes: summarize(diff.Changes),
 	}
 	h.addFindings(v)
@@ -279,24 +276,26 @@ func (h *roundVerdict) addFindings(v gate.Verdict) {
 	h.Findings = slices.Clone(v.Review.Findings)
 	seen := map[string]bool{}
 	for _, c := range v.Checks {
-		if len(c.NewFailures) == 0 {
+		if len(c.Keys) == 0 {
 			continue
 		}
 		h.Failed = append(h.Failed, c)
-		for _, key := range c.NewFailures {
+		for _, key := range c.Keys {
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
+			h.FailureKeys = append(h.FailureKeys, key)
 			h.Findings = append(h.Findings, session.Finding{
 				Number: len(h.Findings) + 1, FailureKey: key, Location: c.Command,
 				Observation: fmt.Sprintf("%s (%s, exit %d)\n%s", key, c.Stage, c.Exit, c.Tail),
-				Expected:    "같은 검사를 다시 실행하면 이 새 실패가 해소된다.",
+				Expected:    "같은 검사를 다시 실행하면 이 실패가 해소된다.",
 			})
 		}
 	}
 	for _, flag := range v.Flags {
 		if flag.Kind == "acceptance" {
+			h.FailureKeys = append(h.FailureKeys, "acceptance:"+flag.Path)
 			h.Findings = append(h.Findings, session.Finding{
 				Number: len(h.Findings) + 1, FailureKey: "acceptance:" + flag.Path, Location: flag.Path,
 				Observation: flag.Detail, Expected: "담당 구현 조각에서 파일을 고정된 상태로 복원한다.",

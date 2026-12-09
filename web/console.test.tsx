@@ -199,7 +199,11 @@ it('명령 결과 한 칸에 상태를 표시하고 실패한 호출의 이유�
 })
 
 it('behavior 87: opening and reopening a piece URL selects that piece and its requested tab', async () => {
-  const path = taskDetails({pieces: [{id: 'labels', description: 'Garden labels', usage, round: 1, acceptance: false, status: 'done',
+  const round = {usage, started_at: stamp, ended_at: null, candidate_snapshot: null, intervention_stage: null, verdict: null}
+  const path = taskDetails({summary: {...task, round: 2, status: 'running', display_status: 'running'},
+    rounds: [{...round, number: 1, ended_at: stamp}, {...round, number: 2}],
+    pieces: [{id: 'labels', description: 'Garden labels', usage, rounds: [1, 2],
+    usage_by_round: {1: {...usage, new_input: 80}, 2: {...usage, new_input: 180}}, acceptance: false, status: 'running',
     start_snapshot: null, end_snapshot: null, report: null, commands: null, started_at: stamp, ended_at: stamp,
     context_usage: null, last_command: null}]})
   const address = path + '/piece/labels/changes'
@@ -207,10 +211,18 @@ it('behavior 87: opening and reopening a piece URL selects that piece and its re
   async function check(url: string) {
     await open(url)
     await element('aside', 'Garden labels')
+    await element('.phead', '회차 1–2')
     expect((await element('[role="tab"][aria-selected="true"]')).getAttribute('aria-label')).toBe('변경')
     await element('[role="tabpanel"]', 'basil.txt')
     expect((await element('[role="tabpanel"] time')).getAttribute('datetime')).toBe(stamp)
   }
+  await open(path)
+  await element('.active-round summary', '조각 1 · 도는 것 1')
+  await element('.active-round .piece-context', '180')
+  ;(await element('.round:not(.active-round) summary', '회차 1')).click()
+  const prior = await element('.round:not(.active-round) .piece-row', '다음 회차로 이어짐')
+  expect(prior.querySelector('.piece-context')?.textContent).toContain('80')
+  expect(prior.querySelector('.num')?.textContent).toBe('')
   await check(address)
   await check(location.pathname)
 })
@@ -326,10 +338,10 @@ it('사용자 멈춤과 계정 전환을 진행 화면에서 오류 띠 없이 �
   await element('[role="tabpanel"]', switched)
   expect(document.querySelector('aside [role="alert"]')).toBeNull()
   taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'canceled'},
-    decisions: [{id: 22, task: task.id, round: 1, kind: 'stop', actor: 'harness', choice: 'canceled',
-      reason: '사용자가 실행을 멈춤', recorded_at: stamp, situation: '', read: false}]})
+    decisions: [{id: 22, task: task.id, round: 1, kind: 'stop', actor: 'person', choice: 'canceled',
+      reason: '사람이 멈춤', recorded_at: stamp, situation: '콘솔 멈춤 단추', read: false}]})
   await open(path)
-  await element('[role="tabpanel"]', '사용자가 실행을 멈춤')
+  await element('.now', '사람 · 콘솔 멈춤 단추 — 사람이 멈춤')
   expect(document.querySelector('aside [role="alert"]')).toBeNull()
 })
 
@@ -338,7 +350,13 @@ it('provider 때문에 멈추면 멈춤 기록에서 뜻과 할 일을 읽고 �
   const reason = '인증 만료 · 다시 로그인 필요'
   const path = taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'error'},
     decisions: [{id: 1, task: task.id, round: 1, kind: 'stop', actor: 'provider', choice: 'error',
-      reason, provider_detail: raw, recorded_at: stamp, situation: '', read: false}]})
+      reason: reason + '\n로그인 후 이어서 실행하세요.', provider_detail: raw, recorded_at: stamp, situation: '', read: false}]})
+  await open(path)
+  const now = await element('.now summary', reason)
+  expect(now.textContent).toBe(reason)
+  expect(now.closest('details')?.open).toBe(false)
+  now.click()
+  await element('.now details[open] pre', '로그인 후 이어서 실행하세요.')
   await open(path + '/record')
   const summary = await element('summary', reason)
   expect(summary.closest('details')?.open).toBe(false)

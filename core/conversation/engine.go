@@ -33,7 +33,7 @@ type Options struct {
 	Delta        func(id string, d codex.StreamEvent)
 	TaskStatus   func(context.Context, string) (string, error)
 	RunTask      func(context.Context, string) error
-	StopTask     func(string) error
+	StopTask     func(id, reason string) error
 }
 
 type Engine struct {

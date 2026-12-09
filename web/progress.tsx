@@ -4,7 +4,7 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Findings } from './Reviews'
 import { CopyButton, Icon, IconButton } from './icons'
 import { endReason, errorText, isRunning, isStopped, request, taskEndpoint, type Decision } from './api'
-import { byteSize, Elapsed, duration, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
+import { byteSize, Elapsed, duration, failureName, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
 
 const signals: Record<string, string> = {
   same_failure: '같은 검사가 같은 방식으로 실패',
@@ -41,9 +41,14 @@ function LandingStatus({ landing }: { landing: Landing }) {
   </>
 }
 
-export function DecisionReason({ decision }: { decision: Decision }) {
-  return decision.provider_detail ? <details className="provider-detail"><summary>{decision.reason}</summary>
-    <pre className="tail">{decision.provider_detail}</pre></details> : <span className="r">{decision.reason}</span>
+export function DecisionReason({ decision, origin = false }: { decision: Decision; origin?: boolean }) {
+  const [first, ...rest] = decision.reason.split(/\r?\n/)
+  const actor = decision.actor === 'person' ? '사람' : decision.actor === 'conversation' ? '대화 도우미' : ''
+  const source = decision.situation === actor ? actor : actor + ' · ' + decision.situation
+  const summary = origin && actor ? source + ' — ' + first : first
+  const more = [...rest, ...(decision.provider_detail ? [decision.provider_detail] : [])].join('\n')
+  return more ? <details className="provider-detail"><summary>{summary}</summary>
+    <pre className="tail">{more}</pre></details> : <span className="r">{summary}</span>
 }
 
 function Now({ detail, openContext }: { detail: Detail; openContext: (id: number) => void }) {
@@ -69,12 +74,12 @@ function Now({ detail, openContext }: { detail: Detail; openContext: (id: number
   return <div className="card now">
     {stopped && <div className="nowrow"><Pill tone="err">{endReason(task.end_reason) || task.display_status}</Pill>
       {task.ended_at && <time className="dim" dateTime={task.ended_at}>{timeOf(task.ended_at)}</time>}</div>}
+    {stopped && stop && <div className="nowrow source-text"><DecisionReason decision={stop} origin/></div>}
     <div className={'nowrow ' + (stopped ? '' : 'now-desktop')}><span className="lbl">개입 단계</span>
       <div className={'steps' + (!stage ? ' no-signal' : '')}>{stages.map(key =>
         <span key={key} className={stage === key ? 'here' : ''}>
           {stage === key && <i className={'dot ' + (key === 'stop' ? 'err' : 'warn')} />}{stageNames[key]}</span>)}</div>
 </div>
-    {stopped && stop && <div className="nowrow source-text"><DecisionReason decision={stop}/></div>}
     {!stopped && <>
       {signalText && <div className="nowrow now-desktop">
         <Pill tone="warn">무진전 · {signalText}</Pill>
@@ -123,25 +128,27 @@ function LastFailure({ task, sessions }: { task: string; sessions: string }) {
 }
 
 type PieceNavigation = { path: string; navigate: (path: string) => void; returnPiece?: string }
-function Pieces({ detail, pieces, live, navigate, path: taskURL }: { detail: Detail; pieces: Piece[]; live: boolean } & PieceNavigation) {
+function Pieces({ detail, pieces, round, live, navigate, path: taskURL }: { detail: Detail; pieces: Piece[]; round: number; live: boolean } & PieceNavigation) {
   if (!pieces.length) return null
   return <table className="piece-table"><colgroup><col className="c-dot" /><col className="c-id" /><col /><col className="c-num" /><col className="c-ctx" /></colgroup>
     <thead><tr><th aria-label="상태" /><th>조각</th><th>설명 · 마지막 명령</th><th className="num">시간</th><th title="맥락 · 사용량">맥락</th></tr></thead>
     <tbody>{pieces.map(piece => {
-      const label = pieceLabels[piece.status] ?? piece.status
-      const failed = piece.status === 'blocked' || piece.status === 'error'
-      const tone = failed ? 'err' : piece.status === 'done' ? 'ring ok' : piece.status === 'running' && live ? 'run pulse' : piece.status === 'asking' ? 'warn' : 'ring neu'
-      const elapsed = piece.started_at && (piece.ended_at || live) && <Elapsed start={piece.started_at} end={piece.ended_at} />
-      const command = piece.last_command?.summary || piece.commands?.at(-1)?.command
+      const last = piece.rounds.at(-1) === round
+      const label = last ? pieceLabels[piece.status] ?? piece.status : '다음 회차로 이어짐'
+      const usage = piece.usage_by_round[round]
+      const failed = last && (piece.status === 'blocked' || piece.status === 'error')
+      const tone = !last ? 'ring neu' : failed ? 'err' : piece.status === 'done' ? 'ring ok' : piece.status === 'running' && live ? 'run pulse' : piece.status === 'asking' ? 'warn' : 'ring neu'
+      const elapsed = last && piece.started_at && (piece.ended_at || live) && <Elapsed start={piece.started_at} end={piece.ended_at} />
+      const command = last && (piece.last_command?.summary || piece.commands?.at(-1)?.command)
       const sessions = failed ? detail.sessions.filter(s => s.role === 'implementer' && s.piece === piece.id)
         .map(s => s.id).reverse().join(',') : ''
       const path = taskURL + '/piece/' + encodeURIComponent(piece.id)
       return <Fragment key={piece.id}><tr className="piece-row" onClick={() => navigate(path)}><td className="c-dot"><i className={'dot ' + tone} title={label} /></td>
-        <td className="id" title={piece.id}><a className="piece-link" id={'piece-' + piece.id} href={path} aria-label={piece.id + ' 조각 상세 열기'}
+        <td className="id" title={piece.id}><a className="piece-link" id={last ? 'piece-' + piece.id : undefined} href={path} aria-label={piece.id + ' 조각 상세 열기'}
           onClick={e => { e.preventDefault(); e.stopPropagation(); navigate(path) }}>{piece.id}</a></td>
         <td className="piece-desc"><div title={piece.description}>{piece.description}{piece.acceptance && <span className="tag">인수</span>}</div>
-          <div className="piece-command mono" title={[label, command].filter(Boolean).join(' · ')}>{label}{!!piece.report?.reviews?.length && ' · 리뷰 ' + piece.report.reviews.length + '회'}{command && ' · ' + command}</div></td>
-        <td className="num">{elapsed}</td><td className="piece-context"><Meter ratio={piece.context_usage} /><TokenUsage usage={piece.usage}/></td>
+          <div className="piece-command mono" title={[label, command].filter(Boolean).join(' · ')}>{label}{last && !!piece.report?.reviews?.length && ' · 리뷰 ' + piece.report.reviews.length + '회'}{command && ' · ' + command}</div></td>
+        <td className="num">{elapsed}</td><td className="piece-context">{last && <Meter ratio={piece.context_usage} />}{usage && <TokenUsage usage={usage}/>}</td>
       </tr>
       {failed && (piece.report?.summary || piece.report?.detail || sessions) && <tr className="piece-explanation"><td colSpan={5} className="expand">
         {(piece.report?.summary || piece.report?.detail) && <div className="interp"><b>구현자</b> {piece.report.summary}
@@ -151,21 +158,18 @@ function Pieces({ detail, pieces, live, navigate, path: taskURL }: { detail: Det
     })}</tbody></table>
 }
 
-function CheckRow({ check, base, excludedKeys }: { check: Check; base?: Check; excludedKeys?: string[] }) {
+function CheckRow({ check }: { check: Check }) {
   const failed = !!check.stopped || check.exit !== 0
   const [open, setOpen] = useState(failed)
-  const excluded = base?.observed_failures?.includes('cmd:' + check.command)
-  const unjudged = excluded ? check.observed_failures?.filter(key => !excludedKeys?.includes(key)) : []
-  const label = excluded ? '판정 제외' : check.new_failures?.length ? check.stopped || '새 실패' : failed ? '기준선 실패' : '통과'
+  const label = check.stopped || (failed ? '실패' : '통과')
   const stage = check.stage === 'checks' ? '' : (check.stage === 'acceptance' ? '인수' : check.stage) + ' · '
   return <>
-    <tr className={open ? 'open' : ''}><td><i className={'dot ' + (check.new_failures?.length ? 'err' : excluded || failed ? 'warn' : 'ring ok')} /></td>
+    <tr className={open ? 'open' : ''}><td><i className={'dot ' + (failed ? 'err' : 'ring ok')} /></td>
       <td className="cmd"><button className="check-toggle" title={label + ' · ' + check.command} aria-expanded={open} onClick={() => setOpen(!open)}>
         {stage}{check.command}</button></td><td className="num">{label}</td><td className="num">{duration(check.elapsed_ns / 1e6)}</td></tr>
     {open && <tr><td colSpan={4} className="expand">
-      {!!check.new_failures?.length && <div className="interp">새 실패 · {check.new_failures.join(', ')}</div>}
-      {!!excludedKeys?.length && <div className="interp">기준선과 같아 뺀 키 · {excludedKeys.join(', ')}</div>}
-      {!!unjudged?.length && <div className="interp">관측된 실패 · {unjudged.join(', ')}</div>}
+      {!!check.failure_keys?.length && <><div className="interp">실패 항목 {check.failure_keys.length}개</div>
+        <div className="chips">{check.failure_keys.map((key, index) => <span className="chip mono" key={index} title={failureName(key)}>{failureName(key)}</span>)}</div></>}
       {check.tail && <pre className="tail">{check.tail}</pre>}
       {check.output_file && <OutputPath path={check.output_file} />}
     </td></tr>}
@@ -182,11 +186,9 @@ function Gate({ verdict }: { verdict: Verdict }) {
     {prepare.length > 0 && <span className="dim">prepare {duration(prepare.reduce((sum, c) => sum + c.elapsed_ns, 0) / 1e6)}</span>}
     {verdict.current_check_times && <span className="dim">검사 {duration(verdict.current_check_times.checks_total_ns / 1e6)}</span>}</div>
     {verdict.Reason && <div className="interp source-text">{verdict.Reason}</div>}
-    {!!verdict.fixed?.length && <div className="interp">고침 · {verdict.fixed.join(", ")}</div>}
-    {!!checks.length && <table><colgroup><col className="c-dot" /><col /><col className="c-result" /><col className="c-num" /></colgroup>
+    {!!checks.length && <table><colgroup><col className="c-dot" /><col /><col className="c-num" /><col className="c-num" /></colgroup>
       <thead><tr><th aria-label="상태" /><th>검사</th><th className="num">결과</th><th className="num">시간</th></tr></thead>
-      <tbody>{checks.map((check, index) => <CheckRow key={index} check={check} base={verdict.base_checks?.find(c => c.stage === check.stage && c.index === check.index)}
-        excludedKeys={verdict.base_failures?.excluded_from.find(c => c.stage === check.stage && c.index === check.index)?.keys} />)}</tbody></table>}
+      <tbody>{checks.map((check, index) => <CheckRow key={index} check={check} />)}</tbody></table>}
     <div className="sect">Flag <Pill tone={flags.length ? 'warn' : 'neu'}>{flags.length}</Pill></div>
     {!!flags.length && <div className="chips">{flags.map((flag, index) =>
       <span className="chip" key={index} title={flag.Detail + ' · ' + flag.Path}>{flagNames[flag.Kind] ?? flag.Kind} · <span className="mono">{flag.Path}</span></span>)}</div>}
@@ -201,7 +203,7 @@ function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPi
 } & PieceNavigation) {
   const v = round.verdict
   const running = live && !round.ended_at
-  const [open, setOpen] = useState(running || pieces.some(p => p.id === returnPiece))
+  const [open, setOpen] = useState(running || pieces.some(p => p.id === returnPiece && p.rounds.at(-1) === round.number))
   const landed = detail.landing?.complete && detail.landing.round === round.number
   const label = v ? (v.Pass ? (landed ? '통과 · 착륙' : '통과') : '미달') : running ? '진행 중' : '종료'
   const cause = v?.Reason || (!v && !running ? stopReason : '')
@@ -209,37 +211,27 @@ function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPi
     onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><Icon name="chev" className="chev" /><i className={'dot ' + (running ? 'run pulse' : v ? (v.Pass ? 'ok' : 'err') : 'ring neu')} />
       <span className="wname">회차 {round.number}</span><span className="why" title={cause}>{label}{cause && !(v && !v.Pass) && <span className="round-inline-reason"> · {cause}</span>}</span>
-      <span className="round-count dim">조각 {pieces.length}{running && ' · 도는 것 ' + pieces.filter(p => p.status === 'running').length}</span>
+      <span className="round-count dim">조각 {pieces.length}{running && ' · 도는 것 ' + pieces.filter(p => p.status === 'running' && p.rounds.at(-1) === round.number).length}</span>
       <TokenUsage usage={round.usage}/>
       {!running && cause && <span className="round-phone-reason dim" title={cause}>{cause.split('\n')[0]}</span>}</summary>
-    {open && <div className="wbody"><Pieces path={path} detail={detail} pieces={pieces} live={running} navigate={navigate} />{v && <Gate verdict={v} />}</div>}</details>
+    {open && <div className="wbody"><Pieces round={round.number} path={path} detail={detail} pieces={pieces} live={running} navigate={navigate} />{v && <Gate verdict={v} />}</div>}</details>
     {v && !v.Pass && cause && <div className="cause" title={cause}>{cause.split('\n')[0]}</div>}</>
 }
 
 export function Progress({ detail, navigate, returnPiece, path, openContext }: { detail: Detail; openContext: (id: number) => void } & PieceNavigation) {
   const { rounds, acceptance, landing, summary: task } = detail
   const stopReason = task.display_status === '끊김' ? task.display_status :
-    detail.decisions.findLast(d => d.kind === 'stop')?.reason || task.end_reason
-  const baseline = detail.baseline?.failures ?? []
-  const measuring = isRunning(task) && detail.baseline?.complete === false
-  const unusable = baseline.filter(c => c.observed_failures?.includes("cmd:" + c.command)).length
+    detail.decisions.findLast(d => d.kind === 'stop')?.reason.split('\n')[0] || endReason(task.end_reason)
   const pinnedPiece = acceptance && detail.pieces.find(p => p.acceptance && p.end_snapshot === acceptance.snapshot)
   useEffect(() => {
     if (returnPiece) document.getElementById('piece-' + returnPiece)?.focus()
   }, [returnPiece])
-  const byRound = new Map<number, Piece[]>()
-  for (const piece of detail.pieces) {
-    const group = byRound.get(piece.round)
-    if (group) group.push(piece)
-    else byRound.set(piece.round, [piece])
-  }
   return <><Now detail={detail} openContext={openContext}/>
     {detail.provider_switches.map(event => <div className="ev" key={event.id}>
       <time className="tm" dateTime={event.recorded_at}>{timeOf(event.recorded_at)}</time>
       <span className="source-text">{event.summary}</span></div>)}
-    {(baseline.length > 0 || measuring) && <div className="land" title={baseline.map(c => c.observed_failures?.join(', ')).join('\n')}>{measuring && 'base 검사 중'}{baseline.length > 0 && (measuring ? ' · ' : '') + `원래 코드에서 실패한 검사 ${baseline.length}개`}{unusable > 0 && ` · 판정 제외 ${unusable}개`}</div>}
     {rounds.toReversed().map(round => <RoundCard path={path} key={round.number + ':' + (round.ended_at ?? task.display_status)} detail={detail} round={round} navigate={navigate} returnPiece={returnPiece} live={isRunning(task)}
-      stopReason={round.number === task.round && isStopped(task) ? stopReason : ''} pieces={byRound.get(round.number) ?? []} />)}
+      stopReason={round.number === task.round && isStopped(task) ? stopReason : ''} pieces={detail.pieces.filter(p => p.rounds.includes(round.number))} />)}
     {acceptance && <div className="land"><i className="dot ring neu" />인수 테스트 고정{pinnedPiece && ' · ' + pinnedPiece.id}
       {' · ' + timeOf(acceptance.pinned_at)} · <span className="mono" title={acceptance.snapshot}>{acceptance.snapshot.slice(0, 9)}</span>
       <span className="mono">{acceptance.command}</span></div>}

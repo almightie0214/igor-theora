@@ -74,8 +74,6 @@ type run struct {
 	git                            localGit
 	store                          *snapshot.Repo
 	definition                     gate.Definition
-	baseline                       *baseline
-	measuring                      *measurement
 	localFiles                     []string
 	parent, base, current          string
 	heads                          baseHeads
@@ -114,12 +112,12 @@ func jsonFile(path string, v any) error {
 }
 
 func Run(ctx context.Context, id string, opts Options) (err error) {
-	release, err := opts.Store.LockTask(id)
+	release, err := opts.Store.StartTask(id)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	ctx, closeStop, err := stopContext(ctx, opts.Home, id)
+	ctx, closeStop, err := stopContext(ctx, opts.Home, id, opts.Store)
 	if err != nil {
 		return err
 	}
@@ -139,8 +137,9 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 	r, err := prepareRun(ctx, id, opts, previous)
 	if err != nil {
 		reason := stopReason(ctx, err)
+		cause := context.Cause(ctx)
 		closeStop()
-		return errors.Join(err, opts.Store.StopTask(id, reason, err.Error(), ""))
+		return errors.Join(err, opts.Store.StopTask(id, reason, err.Error(), "", cause))
 	}
 	task := r.task
 	var result Result
@@ -151,12 +150,13 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 		if result.Detail == "" && err != nil {
 			result.Detail = err.Error()
 		}
+		cause := context.Cause(ctx)
 		detail, raw := result.Detail, ""
 		if failure, ok := errors.AsType[*codex.ResponseFailure](err); ok && result.Reason != "canceled" {
 			detail, raw = failure.Meaning, failure.Raw
 		}
 		closeStop()
-		if stopErr := opts.Store.StopTask(task.ID, result.Reason, r.withBaselineNote(detail), raw); stopErr != nil {
+		if stopErr := opts.Store.StopTask(task.ID, result.Reason, detail, raw, cause); stopErr != nil {
 			result.Reason = "error"
 			err = errors.Join(err, stopErr)
 		}
@@ -250,7 +250,6 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	if err = r.startRounds(); err != nil {
 		return result, err
 	}
-	r.startBaseline()
 	result.Reason, err = r.driveWorkspace(workspace)
 	if result.Reason == "no_progress" {
 		result.Detail = noProgressDetail

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/taskloop"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
@@ -162,13 +163,22 @@ func TestTaskRepeatedFailureStops(t *testing.T) {
 		}
 		return respond(call("propose_done", "reason", "same draft")), nil
 	}
-	f.review = func(*http.Request, codex.Request) (codex.Response, error) {
-		finding := map[string]any{"number": 1, "location": "document.txt", "observation": "Missing bibliography", "expected": "Include the references"}
-		return respond(call("report", "findings", []any{finding})), nil
-	}
+	gateBase(f, gate.Definition{Prepare: []string{}, Checks: []gate.Check{{Run: "git show HEAD:bibliography.txt"}}}, nil)
+	received := gateRecord(&f.coord)
 	f.finish()
 	if got := f.result(); got.Reason != "no_progress" {
 		t.Fatalf("termination: %s %s", got.Reason, got.Detail)
+	}
+	if !slices.ContainsFunc(received(), func(q codex.Request) bool { return testdir.ContainsText(q, `"same_failure"`) }) {
+		t.Fatal("coordinator did not receive the repeated check failure")
+	}
+	log := f.log.String()
+	for _, stage := range []string{"feedback", "new_session", "split", "stop"} {
+		var found bool
+		_, log, found = strings.Cut(log, "harness: "+stage+" (")
+		if !found {
+			t.Fatalf("missing intervention %s in run output", stage)
+		}
 	}
 	checkFinishedFiles(t, f.result().Dir)
 	if err := f.run(); err == nil || !strings.Contains(err.Error(), "무진전으로 끝난") {

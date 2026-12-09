@@ -398,15 +398,100 @@ func traceSnapshotGit(t *testing.T, home string) func() {
 	}
 }
 
-// Behavior 72: the detail of a finished Task explains why it ended.
-func TestConsoleTaskEndReason(t *testing.T) {
+// Behavior 72: status and the console show each round where a piece was implemented or reviewed.
+func TestConsolePieceActivityAcrossRounds(t *testing.T) {
 	t.Parallel()
 	j := consoleNewJob(t)
-	j.finish()
 	c := startConsole(t, j.home, j.profile, "")
-	var detail struct{ Summary store.TaskSummary }
+	const note = "판본 날짜를 넣어 주세요."
+	var writes, reviews, plans atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	run := taskRunner(t, j.home, j.profile, j.id, func(r *http.Request, q codex.Request) (codex.Response, error) {
+		call := testdir.Call
+		switch {
+		case testdir.HasTool(q, "spawn"):
+			if plans.Add(1) == 1 {
+				return testdir.Reply(call("spawn", "description", "판본 안내 작성"), call("wait"), call("spawn", "description", "파일 목록 작성"), call("wait"), call("propose_done", "reason", "안내 작성")), nil
+			}
+			return testdir.Reply(call("review", "piece", "p2", "focus", "목록 확인"), call("fix", "piece", "p1", "findings", []int{1}), call("wait"), call("propose_done", "reason", "날짜 확인")), nil
+		case testdir.ContainsText(q, "# Piece p2"):
+			res := testdir.NoFindings()
+			if testdir.HasTool(q, "write") {
+				res = testdir.Reply(call("write", "path", "files.txt", "content", "edition.txt"), call("report", "status", "done", "summary", "파일 목록"))
+			}
+			res.Usage = codex.Usage{Input: 45, CachedInput: 5}
+			return res, nil
+		case testdir.HasTool(q, "write"):
+			var res codex.Response
+			switch writes.Add(1) {
+			case 1:
+				res = testdir.Reply(call("write", "path", "edition.txt", "content", "초판"), call("report", "status", "done", "summary", "초판 안내"))
+			case 2:
+				res = testdir.CallReply("write", "path", "edition.txt", "content", "12월 9일 초판")
+			case 3:
+				close(started)
+				select {
+				case <-release:
+				case <-r.Context().Done():
+					return codex.Response{}, r.Context().Err()
+				}
+				res = testdir.CallReply("report", "status", "done", "summary", "날짜 추가", "dispositions", []session.Disposition{{Number: 1, Action: "fixed", Cause: "날짜 누락", Reason: "안내에 날짜를 적음"}})
+			default:
+				return codex.Response{}, fmt.Errorf("unexpected revision request")
+			}
+			res.Usage = codex.Usage{Input: 100 * int(writes.Load()), CachedInput: 20, Output: 12}
+			return res, nil
+		case testdir.ContainsText(q, "# 원인 확인"):
+			return testdir.CallReply("report", "checks", []session.CauseCheck{{Number: 1, Closed: true, Reason: "날짜 확인"}}), nil
+		case reviews.Add(1) == 1:
+			return testdir.CallReply("report", "findings", []session.Finding{{Number: 1, Location: "edition.txt", Observation: note, Expected: "날짜 포함"}}), nil
+		default:
+			return testdir.NoFindings(), nil
+		}
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	var workers sync.WaitGroup
+	workers.Go(func() { done <- run(ctx) })
+	defer func() { cancel(); workers.Wait() }()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("before revision: %v", err)
+	}
+	var detail struct {
+		Summary store.TaskSummary
+		Pieces  []store.PieceStatus
+	}
+	c.get("/api/tasks/"+j.id, &detail)
+	if len(detail.Pieces) != 2 {
+		t.Fatal(detail.Pieces)
+	}
+	checkPieceRoundUsage(t, detail.Pieces[0], "p1", "running", 80, 180)
+	checkPieceRoundUsage(t, detail.Pieces[1], "p2", "done", 40, 40)
+	out, err := childCLI(t, j.home, j.profile, "", "status", j.id).CombinedOutput()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"조각 p1  회차 1, 2  running", "조각 p2  회차 1, 2  done", "조각 2 · 도는 것 1", "회차 2  새 입력 40", "회차 1  새 입력 80", "회차 2  새 입력 180"} {
+		if !strings.Contains(string(out), want) {
+			t.Fatalf("missing %q in status: %s", want, out)
+		}
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 	c.get("/api/tasks/"+j.id, &detail)
 	if detail.Summary.Reason != "passed" {
 		t.Fatalf("ended Task reason: %q", detail.Summary.Reason)
+	}
+}
+
+func checkPieceRoundUsage(t *testing.T, p store.PieceStatus, id, status string, first, second int64) {
+	t.Helper()
+	if p.ID != id || p.Status != status || !slices.Equal(p.Rounds, []int{1, 2}) ||
+		p.UsageByRound[1].NewInput != first || p.UsageByRound[2].NewInput != second || p.Usage.NewInput != first+second {
+		t.Fatalf("round activity for %s: %+v", id, p)
 	}
 }

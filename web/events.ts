@@ -4,7 +4,7 @@ const stateKinds = ['decision', 'piece', 'round_end', 'task_status', 'landing', 
 
 // EventSource only dispatches named events to listeners for that exact name.
 const detailKinds = [
-  'round_start', 'gate_verdict', 'check', 'baseline', 'task_stage', 'model_request', 'model_response',
+  'round_start', 'gate_verdict', 'check', 'task_stage', 'model_request', 'model_response',
   'function_call', 'function_call_output', 'snapshot', 'mcp', 'compaction',
   'window_refresh', 'memo_model_request', 'memo_model_response', 'memo_window_refresh',
 ]

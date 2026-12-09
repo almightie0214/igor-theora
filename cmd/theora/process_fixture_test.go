@@ -10,7 +10,6 @@ import (
 	"net/http/cookiejar"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -27,7 +26,8 @@ var fixtureDir string
 // TestMain runs the copied binary as the model-injected CLI and owns the shared test installation.
 func TestMain(m *testing.M) {
 	if strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "model-theora" {
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		enableTerminalInterrupt()
+		ctx, stop := context.WithCancel(context.Background())
 		if os.Getenv("THEORA_TEST_CONSOLE_STDIN") == "1" {
 			go func() {
 				var b [1]byte

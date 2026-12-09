@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
@@ -8,6 +9,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 // Bind JSON as SQLite TEXT. Marshal failures propagate through Exec.
@@ -34,11 +37,54 @@ func changedOne(result sql.Result, err error) error {
 	return err
 }
 
-func (s *Store) StartTask(id, dir, ref, workspace string) error {
-	return s.updateEvent(id, 0, "", "task_status", "running", "UPDATE tasks SET run_dir=?,snapshot_ref=?,workspace=?,status='running',end_reason=NULL WHERE id=? AND run_dir IS NULL", dir, ref, workspace, id)
+func (s *Store) RegisterRun(id, dir, ref, workspace string) error {
+	return s.updateStatus(id, "", "running", "UPDATE tasks SET run_dir=?,snapshot_ref=?,workspace=?,status='running',end_reason=NULL WHERE id=? AND run_dir IS NULL", dir, ref, workspace, id)
 }
 
-func (s *Store) StopTask(id, reason, detail, providerDetail string) error {
+type StopRequest struct {
+	By    string `json:"by"`
+	Where string `json:"where"`
+	Why   string `json:"why"`
+	At    string `json:"at"`
+}
+
+func (r StopRequest) Error() string { return r.Where + " — " + r.Why }
+
+func (s *Store) RequestStop(id string, req StopRequest) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	event, err := fileio.OpenEventSender(s.home, "stop", id)
+	if err != nil || event == nil {
+		return false, err
+	}
+	defer event.Close()
+	req.At = stamp()
+	if err := changedOne(tx.Exec("UPDATE tasks SET stop_request=coalesce(stop_request,?) WHERE id=?", jsonText{req}, id)); err != nil {
+		return false, err
+	}
+	if err := s.commit(tx); err != nil {
+		return false, err
+	}
+	err = event.Signal()
+	return err == nil, err
+}
+
+func (s *Store) StopCause(id string) error {
+	var data []byte
+	if err := s.db.QueryRow("SELECT stop_request FROM tasks WHERE id=?", id).Scan(&data); err != nil {
+		return err
+	}
+	var req StopRequest
+	if err := json.Unmarshal(data, &req); err != nil {
+		return err
+	}
+	return req
+}
+
+func (s *Store) StopTask(id, reason, detail, providerDetail string, cause error) error {
 	var roundErr error
 	err := s.write(func(tx *sql.Tx) error {
 		_, roundErr = tx.Exec("UPDATE rounds SET ended_at=? WHERE task_id=? AND ended_at IS NULL", stamp(), id)
@@ -46,12 +92,18 @@ func (s *Store) StopTask(id, reason, detail, providerDetail string) error {
 			reason = "error"
 			detail = errors.Join(errors.New(detail), roundErr).Error()
 		}
-		if err := changedOne(tx.Exec("UPDATE tasks SET "+clearStage+",status='stopped',end_reason=? WHERE id=?", reason, id)); err != nil {
+		if err := changedOne(tx.Exec("UPDATE tasks SET "+clearStage+",status='stopped',stop_request=NULL,end_reason=? WHERE id=?", reason, id)); err != nil {
 			return err
 		}
 		if reason != "passed" {
 			d := Decision{Kind: "stop", Actor: "harness", Situation: "Task 끝남", Choice: reason, Reason: detail, RecordedAt: stamp()}
-			if providerDetail != "" {
+			if reason == "canceled" && cause != nil {
+				d.Reason = cause.Error()
+				if req, ok := errors.AsType[StopRequest](cause); ok {
+					d.Actor, d.Situation, d.Reason = req.By, req.Where, req.Why
+					d.RecordedAt = cmp.Or(req.At, d.RecordedAt)
+				}
+			} else if providerDetail != "" {
 				d.Actor, d.Situation = "provider", providerDetail
 			}
 			if err := tx.QueryRow("SELECT coalesce(max(number),0) FROM rounds WHERE task_id=?", id).Scan(&d.Round); err != nil {
@@ -121,13 +173,13 @@ func (s *Store) FinishRound(task string, round int, result RoundResult) error {
 	return s.commit(tx)
 }
 
-func (s *Store) StartPiece(task string, round int, id, description string, acceptance bool, start string) error {
-	return s.updateEvent(task, round, id, "piece", "running", `INSERT INTO pieces(task_id, round, id, description, acceptance, start_snapshot, status)
-		VALUES(?, ?, ?, ?, ?, ?, 'running')`, task, round, id, description, acceptance, start)
+func (s *Store) StartPiece(task, id, description string, acceptance bool, start string) error {
+	return s.updateStatus(task, id, "running", `INSERT INTO pieces(task_id, id, description, acceptance, start_snapshot, status)
+		VALUES(?, ?, ?, ?, ?, 'running')`, task, id, description, acceptance, start)
 }
 
 func (s *Store) PieceStatus(task, id, status string) error {
-	return s.updateEvent(task, 0, id, "piece", status, `UPDATE pieces SET status=? WHERE task_id=? AND id=?`, status, task, id)
+	return s.updateStatus(task, id, status, `UPDATE pieces SET status=? WHERE task_id=? AND id=?`, status, task, id)
 }
 
 type Pin struct {

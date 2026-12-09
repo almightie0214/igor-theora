@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 )
@@ -85,7 +86,8 @@ type RoundStatus struct {
 type PieceStatus struct {
 	Usage                   UsageTotals
 	ID, Status, Description string
-	Round                   int
+	Rounds                  []int
+	UsageByRound            map[int]UsageTotals `json:"usage_by_round"`
 	Acceptance              bool
 }
 type DecisionStatus struct {
@@ -132,8 +134,12 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 	if err != nil {
 		return d, err
 	}
-	d.Pieces, err = readRows(tx, `SELECT id,round,status,acceptance,description,`+pieceTotals+` FROM pieces p WHERE task_id=? ORDER BY round,rowid`, func(r *sql.Rows, p *PieceStatus) error {
-		return r.Scan(&p.ID, &p.Round, &p.Status, &p.Acceptance, &p.Description, &p.Usage)
+	d.Pieces, err = readRows(tx, `SELECT json_object(`+pieceFields+`) FROM pieces p WHERE task_id=? ORDER BY p.rowid`, func(r *sql.Rows, p *PieceStatus) error {
+		var data []byte
+		if err := r.Scan(&data); err != nil {
+			return err
+		}
+		return json.Unmarshal(data, p)
 	}, id)
 	if err != nil {
 		return d, err

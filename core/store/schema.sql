@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     run_dir TEXT,
     snapshot_ref TEXT,
     checkout TEXT,
+    stop_request TEXT,
     spec_notice TEXT NOT NULL DEFAULT '',
     workspace TEXT,
     stage_name TEXT,
@@ -91,8 +92,7 @@ CREATE TABLE IF NOT EXISTS rounds (
 );
 
 CREATE TABLE IF NOT EXISTS pieces (
-    task_id TEXT NOT NULL,
-    round INTEGER NOT NULL,
+    task_id TEXT NOT NULL REFERENCES tasks(id),
     id TEXT NOT NULL,
     description TEXT NOT NULL,
     acceptance INTEGER NOT NULL,
@@ -101,7 +101,15 @@ CREATE TABLE IF NOT EXISTS pieces (
     end_snapshot TEXT,
     report TEXT,
     commands TEXT,
-    PRIMARY KEY (task_id, id),
+    PRIMARY KEY (task_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS piece_rounds (
+    task_id TEXT NOT NULL,
+    round INTEGER NOT NULL,
+    piece_id TEXT NOT NULL,
+    PRIMARY KEY (task_id, round, piece_id),
+    FOREIGN KEY (task_id, piece_id) REFERENCES pieces(task_id, id),
     FOREIGN KEY (task_id, round) REFERENCES rounds(task_id, number)
 );
 

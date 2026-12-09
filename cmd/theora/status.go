@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -65,20 +66,8 @@ func oneLine(text string) string {
 func detailText(d store.TaskDetail) (string, int64) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  %s  %s\n저장소 %s  base %s\n실행 폴더 %s\n", d.ID, d.Title, stateText(d.Display, d.Reason), d.Repo, d.Base, cmp.Or(d.Dir, "-"))
-	for _, r := range d.Rounds {
-		verdict := "판정 전"
-		if r.Pass != nil {
-			verdict = "미통과"
-			if *r.Pass {
-				verdict = "통과"
-			}
-		}
-		fmt.Fprintf(&b, "회차 %d  %s  이유 %s  개입 %s%s\n", r.Number, verdict, oneLine(r.Reason), oneLine(r.Stage), usageText(r.Usage))
-	}
-	for _, p := range d.Pieces {
-		first, _, _ := strings.Cut(p.Description, "\n")
-		fmt.Fprintf(&b, "조각 %s  회차 %d  %s  acceptance %t  %s%s\n", p.ID, p.Round, p.Status, p.Acceptance, oneLine(first), usageText(p.Usage))
-	}
+	writeRoundStatus(&b, d)
+	writePieceStatus(&b, d.Pieces)
 	var through int64
 	for _, v := range d.Decisions {
 		mark := ""
@@ -86,7 +75,17 @@ func detailText(d store.TaskDetail) (string, int64) {
 			mark = " [새]"
 			through = v.ID
 		}
-		fmt.Fprintf(&b, "결정%s  %s  회차 %d  %s  %s → %s  이유 %s\n", mark, v.RecordedAt, v.Round, oneLine(v.Actor), oneLine(v.Situation), oneLine(v.Choice), oneLine(v.Reason))
+		actor, choice := v.Actor, v.Choice
+		if choice == "canceled" {
+			choice = "멈춤"
+			switch actor {
+			case "person":
+				actor = "사람"
+			case "conversation":
+				actor = "대화 도우미"
+			}
+		}
+		fmt.Fprintf(&b, "결정%s  %s  회차 %d  %s  %s → %s  이유 %s\n", mark, v.RecordedAt, v.Round, oneLine(actor), oneLine(v.Situation), oneLine(choice), oneLine(v.Reason))
 	}
 	if l := d.Landing; l != nil {
 		done := map[bool]string{true: "끝남", false: "끝나지 않음"}[l.Complete]
@@ -109,6 +108,48 @@ func detailText(d store.TaskDetail) (string, int64) {
 		fmt.Fprintf(&b, "미전달 tell  %s\n", oneLine(m.Body))
 	}
 	return b.String(), through
+}
+
+func writeRoundStatus(b *strings.Builder, d store.TaskDetail) {
+	for _, r := range d.Rounds {
+		verdict := "판정 전"
+		if r.Pass != nil {
+			verdict = "미통과"
+			if *r.Pass {
+				verdict = "통과"
+			}
+		}
+		var count, running int
+		for _, p := range d.Pieces {
+			if slices.Contains(p.Rounds, r.Number) {
+				count++
+				if p.Rounds[len(p.Rounds)-1] == r.Number && p.Status == "running" {
+					running++
+				}
+			}
+		}
+		fmt.Fprintf(b, "회차 %d  %s  이유 %s  개입 %s  조각 %d", r.Number, verdict, oneLine(r.Reason), oneLine(r.Stage), count)
+		if r.Number == d.Round && d.Display == "running" {
+			fmt.Fprintf(b, " · 도는 것 %d", running)
+		}
+		fmt.Fprintln(b, usageText(r.Usage))
+	}
+}
+
+func writePieceStatus(b *strings.Builder, pieces []store.PieceStatus) {
+	for _, p := range pieces {
+		first, _, _ := strings.Cut(p.Description, "\n")
+		var rounds []string
+		for _, n := range p.Rounds {
+			rounds = append(rounds, strconv.Itoa(n))
+		}
+		fmt.Fprintf(b, "조각 %s  회차 %s  %s  acceptance %t  %s%s\n", p.ID, strings.Join(rounds, ", "), p.Status, p.Acceptance, oneLine(first), usageText(p.Usage))
+		if len(p.Rounds) > 1 {
+			for _, n := range p.Rounds {
+				fmt.Fprintf(b, "  회차 %d%s\n", n, usageText(p.UsageByRound[n]))
+			}
+		}
+	}
 }
 
 func usageText(u store.UsageTotals) string {

@@ -37,8 +37,8 @@ func TestGateCandidateChecks(t *testing.T) {
 	coordinator, reviewer := gateRecord(&f.coord), gateRecord(&f.review)
 	f.finish()
 	v := gateRejected(t, coordinator())
-	if !slices.Equal(v.NewFailures, []string{"cmd:" + prepare}) || !strings.Contains(v.Reason, "prepare") {
-		t.Fatalf("preparation verdict: %s, new failures %v", v.Reason, v.NewFailures)
+	if !slices.Equal(v.FailureKeys, []string{"cmd:" + prepare}) || !strings.HasPrefix(v.Reason, "prepare failed: "+prepare+" (") {
+		t.Fatalf("preparation verdict: %s, failure keys %v", v.Reason, v.FailureKeys)
 	}
 	e := gateEvidenceFor(t, reviewer())
 	check := gateCheck(t, e.Checks, docs)
@@ -47,37 +47,6 @@ func TestGateCandidateChecks(t *testing.T) {
 		slices.ContainsFunc(e.Checks, func(c gate.CheckResult) bool { return c.Command == other }) {
 		t.Fatalf("candidate checks: %v, skipped %v", e.Checks, e.Skipped)
 	}
-}
-
-// Behavior 42: the verdict identifies newly failing tests and explains checks excluded because their command failed on the base.
-func TestGateNewFailures(t *testing.T) {
-	t.Parallel()
-	f := newTask(t)
-	const command = "go test -count=1 document_test.go"
-	const unavailable = "git show HEAD:missing-manifest"
-	gateBase(f, gate.Definition{Prepare: []string{}, Checks: []gate.Check{{Run: command}, {Run: unavailable}}}, map[string]string{
-		"document.txt": "ready",
-		"document_test.go": gateDocumentTest + `
-func TestLegacy(t *testing.T) { t.Error("existing failure") }
-`,
-	})
-	f.coord = turns(gatePropose(false), gateRepair("p1", 1))
-	f.impl = turns(respond(write("document.txt", "broken"), done()), respond(write("document.txt", "ready"), gateFixed("restored document contents", "", 1)))
-	f.review = turns(gateClosed(true, 1), testdir.NoFindings())
-	coordinator := gateRecord(&f.coord)
-	f.finish()
-	v := gateRejected(t, coordinator())
-	if !slices.Equal(v.NewFailures, []string{"go:command-line-arguments/TestDocument"}) ||
-		!slices.Contains(v.BaseFailures.Keys, "go:command-line-arguments/TestLegacy") ||
-		!slices.Contains(v.UnusableChecks, unavailable) {
-		t.Fatalf("new %v, base %v, excluded checks %v", v.NewFailures, v.BaseFailures.Keys, v.UnusableChecks)
-	}
-	for line := range strings.Lines(f.log.String()) {
-		if strings.Contains(line, unavailable) && strings.Contains(line, "판정에서 빼") && strings.Contains(line, "exit") {
-			return
-		}
-	}
-	t.Fatalf("missing reason for excluding %s:\n%s", unavailable, f.log.String())
 }
 
 func gateBase(f *taskFixture, definition gate.Definition, files map[string]string) {
@@ -140,10 +109,10 @@ func gateClosed(closed bool, numbers ...int) codex.Response {
 }
 
 type gateCandidateVerdict struct {
-	gate.Comparison
-	Pass     *bool
-	Reason   string
-	Findings []session.Finding
+	FailureKeys []string `json:"failure_keys"`
+	Pass        *bool
+	Reason      string
+	Findings    []session.Finding
 }
 
 func gateRejected(t *testing.T, requests []codex.Request) gateCandidateVerdict {

@@ -76,17 +76,33 @@ func (s *Store) write(fn func(*sql.Tx) error) error {
 }
 
 const insertEvent = `INSERT INTO events(task_id,round,piece_id,role,kind,summary,transcript_path,recorded_at,data,sequence)
- SELECT ?1,coalesce(nullif(?2,0),(SELECT round FROM pieces WHERE task_id=?1 AND id=?3)),nullif(?3,''),?4,?5,?6,nullif(?7,''),?8,?9,coalesce(max(sequence),0)+1 FROM events WHERE task_id=?1`
+ SELECT ?1,coalesce(nullif(?2,0),(SELECT max(number) FROM rounds WHERE task_id=?1 AND ?3!='')),nullif(?3,''),?4,?5,?6,nullif(?7,''),?8,?9,coalesce(max(sequence),0)+1 FROM events WHERE task_id=?1`
 
 func harnessEvent(tx *sql.Tx, task string, round int, piece, kind, summary string) error {
 	return changedOne(tx.Exec(insertEvent, task, round, piece, "harness", kind, strings.Join(strings.Fields(summary), " "), "", stamp(), nil))
 }
 
-func (s *Store) updateEvent(task string, round int, piece, kind, summary, query string, args ...any) error {
+const insertPieceRound = `INSERT OR IGNORE INTO piece_rounds(task_id,round,piece_id)
+	VALUES(?1,coalesce(?3,(SELECT max(number) FROM rounds WHERE task_id=?1)),?2)`
+
+func (s *Store) JoinPieceRound(task, piece string, round int) error {
+	_, err := s.exec(insertPieceRound, task, piece, round)
+	return err
+}
+
+func (s *Store) updateStatus(task, piece, status, query string, args ...any) error {
 	return s.write(func(tx *sql.Tx) error {
 		if err := changedOne(tx.Exec(query, args...)); err != nil {
 			return err
 		}
-		return harnessEvent(tx, task, round, piece, kind, summary)
+		if piece == "" {
+			return harnessEvent(tx, task, 0, "", "task_status", status)
+		}
+		if status == "running" {
+			if _, err := tx.Exec(insertPieceRound, task, piece, nil); err != nil {
+				return err
+			}
+		}
+		return harnessEvent(tx, task, 0, piece, "piece", status)
 	})
 }

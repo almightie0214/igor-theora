@@ -43,7 +43,7 @@ func (s *Store) TaskRecord(ctx context.Context, id string) (map[string]any, erro
 	for _, entry := range []struct{ name, query string }{
 		{"decisions", taskDecisions}, {"messages", taskMessages},
 		{"rounds", `SELECT json_object('round',number,'pass',json(verdict->'Pass'),'reason',verdict->>'Reason','stage',intervention_stage) FROM rounds WHERE task_id=? ORDER BY number`},
-		{"pieces", `SELECT json_object('id',id,'round',round,'status',status,'description',description,'summary',coalesce(report->>'summary',report->>'detail')) FROM pieces WHERE task_id=? ORDER BY round,rowid`},
+		{"pieces", `SELECT json_object('id',id,'rounds',` + pieceRounds + `,'status',status,'description',description,'summary',coalesce(report->>'summary',report->>'detail')) FROM pieces p WHERE task_id=? ORDER BY rowid`},
 	} {
 		rows, err := jsonRows(tx, entry.query, id)
 		if err != nil {
@@ -163,15 +163,19 @@ func (d Decision) recordTaskNotice(tx *sql.Tx, conversation, task string) error 
 	if d.Kind == "stop" {
 		kind = "멈춤"
 	}
-	text := strings.Join(strings.Fields(task+" "+kind+": "+d.Choice+" · "+d.Reason), " ")
+	body := d.Choice + " · " + d.Reason
+	if d.Kind == "stop" && d.Choice == "canceled" {
+		body = d.Situation + " — " + d.Reason
+	}
+	text := strings.Join(strings.Fields(task+" "+kind+": "+body), " ")
 	return recordNotice(tx, conversation, text)
 }
 
 // A conversation opened after the Task ended includes its earlier notices from the start.
 func recordPriorTaskNotices(tx *sql.Tx, conversation, task string) error {
-	decisions, err := readRows(tx, `SELECT kind,choice,reason FROM decisions
+	decisions, err := readRows(tx, `SELECT kind,situation,choice,reason FROM decisions
  WHERE task_id=? AND kind IN ('landing','stop') ORDER BY rowid`, func(r *sql.Rows, d *Decision) error {
-		return r.Scan(&d.Kind, &d.Choice, &d.Reason)
+		return r.Scan(&d.Kind, &d.Situation, &d.Choice, &d.Reason)
 	}, task)
 	if err != nil {
 		return err
