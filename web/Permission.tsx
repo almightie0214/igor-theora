@@ -16,9 +16,11 @@ function Specification({p}: {p: Pending}) {
   const rows = [
     ['제목',spec.title], ['바라는 결과',spec.outcome],
     ['완료 기준',spec.criteria.map((c,i) => <div key={i}>{c.text} <span className="tag">{c.verify === 'auto' ? '자동 검사' : '리뷰'}</span></div>)],
-    ['범위 밖',spec.out_of_scope?.join('\n') || '없음'],['제약',spec.constraints?.join('\n') || '없음'],
+    ...(spec.out_of_scope?.length ? [['범위 밖',spec.out_of_scope.join('\n')] as const] : []),
+    ...(spec.constraints?.length ? [['제약',spec.constraints.join('\n')] as const] : []),
     ...(spec.design?.length ? [['설계서',spec.design.join('\n')] as const] : []),
-    ['base',spec.base],['근거 사람 원문 순번',words?.join(', ') || '없음'],
+    ['base',spec.base],
+    ...(words?.length ? [['근거 사람 원문 순번',words.join(', ')] as const] : []),
     ['프로젝트 계약',<details><summary>{p.contract_name}</summary><pre>{p.contract_text}</pre></details>],
   ] as const
   return <table><tbody>{rows.map(([label,value]) => <tr key={label}><th>{label}</th><td>{value}</td></tr>)}</tbody></table>

@@ -34,8 +34,25 @@ jobs:
       - run: go build ./...
       - run: go vet ./...
       - run: go run ./cmd/structurecheck -root .
+      - name: Unreachable code
+        run: |
+          out="$(go run golang.org/x/tools/cmd/deadcode@latest ./cmd/theora ./cmd/theora-worker ./cmd/structurecheck)"
+          echo "$out"
+          test -z "$out"
       - name: Go tests
         run: go test -count=1 -timeout=0 ./...
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm --prefix web ci
+      - run: npm --prefix web run typecheck
+      - run: npm --prefix web test
+      - run: npm --prefix web run build
 
   windows:
     runs-on: windows-latest
@@ -58,6 +75,12 @@ jobs:
       - run: go build ./...
       - run: go vet ./...
       - run: go run ./cmd/structurecheck -root .
+      - name: Unreachable code
+        run: |
+          $out = go run golang.org/x/tools/cmd/deadcode@latest ./cmd/theora ./cmd/theora-worker ./cmd/structurecheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out
+          if ($out) { exit 1 }
       - name: Go tests
         env:
           TEMP: ${{ runner.temp }}

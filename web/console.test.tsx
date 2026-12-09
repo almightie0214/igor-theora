@@ -151,7 +151,8 @@ it('behavior 85: the registration card expands the project contract before appro
     contract_name: 'AGENTS.md', contract_text: contract}}))
   ;(await element('summary', 'AGENTS.md')).click()
   await element('details[open]', contract)
-  await element('td', 'Seed catalog')
+  const card = (await element('td', 'Seed catalog')).closest('table')!
+  expect([...card.querySelectorAll('th')].map(th => th.textContent)).toEqual(['제목','바라는 결과','완료 기준','base','프로젝트 계약'])
 })
 
 const worker = {id: 4, role: 'implementer', piece: 'sorting', started_at: stamp, ended_at: stamp,
