@@ -130,8 +130,8 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 	if previous == nil {
 		return fmt.Errorf("없는 Task: %s", id)
 	}
-	if previous.EndReason == "passed" {
-		return fmt.Errorf("이미 착륙한 Task: %s", id)
+	if err := previous.Finished(id); err != nil {
+		return err
 	}
 	opts.Progress = &progressWriter{w: opts.Progress}
 	r, err := prepareRun(ctx, id, opts, previous)
@@ -162,6 +162,16 @@ func Run(ctx context.Context, id string, opts Options) (err error) {
 			result.Detail = err.Error()
 		}
 		if result.Dir != "" {
+			if result.Reason == "passed" || result.Reason == "no_progress" {
+				if clean := cleanRunFiles(result.Dir, true); clean != nil {
+					if result.CleanupError != "" {
+						clean = errors.Join(errors.New(result.CleanupError), clean)
+					}
+					result.CleanupError = clean.Error()
+					err = errors.Join(err, clean)
+					fmt.Fprintln(opts.Progress, "Task 실행 자료 정리 실패:", clean)
+				}
+			}
 			err = errors.Join(err, jsonFile(filepath.Join(result.Dir, "result.json"), result))
 		}
 		fmt.Fprintf(opts.Progress, "%s (%s)\n", result.Reason, result.Dir)
@@ -189,7 +199,12 @@ func prepareRun(ctx context.Context, id string, opts Options, previous *store.Ta
 		return nil, err
 	}
 	if err := r.register(); err != nil {
-		return nil, errors.Join(err, fileio.RemoveAll(filepath.Dir(r.work)))
+		return nil, errors.Join(err, r.oldCleanup)
+	}
+	// Both directory names are now durable. An interrupted creation can be
+	// retried by the next run without leaving an unowned folder behind.
+	if err := fileio.EnsurePrivateDirectory(r.dir); err != nil {
+		return nil, errors.Join(err, r.oldCleanup)
 	}
 	return r, nil
 }
@@ -197,6 +212,9 @@ func prepareRun(ctx context.Context, id string, opts Options, previous *store.Ta
 func (r *run) execute(ctx context.Context) (result Result, err error) {
 	result.Dir = r.dir
 	workspace := filepath.Dir(r.work)
+	if err := createWorkspaceDirectory(workspace, false); err != nil {
+		return result, err
+	}
 	fmt.Fprintf(r.opts.Progress, "workspace %s\n", workspace)
 	r.ctx, r.cancel = context.WithCancel(ctx)
 	defer func() {
@@ -277,9 +295,6 @@ func newRun(task Task, opts Options, previous *store.TaskRun) (*run, error) {
 	}
 	workspace, err := workspaceDir(opts.Home)
 	if err != nil {
-		if previous == nil {
-			err = errors.Join(err, os.Remove(dir))
-		}
 		return nil, err
 	}
 	return &run{
@@ -292,7 +307,7 @@ func newRun(task Task, opts Options, previous *store.TaskRun) (*run, error) {
 // PrepareHome creates the home folders the sandbox must not read, so that
 // the user can write config\theora.json into a protected folder before the first run.
 func PrepareHome(home string) ([]string, error) {
-	private := []string{filepath.Join(home, "config"), filepath.Join(home, "data"), filepath.Join(home, "projects")}
+	private := []string{filepath.Join(home, "config"), filepath.Join(home, "data"), filepath.Join(home, "projects"), filepath.Join(home, "archive")}
 	for _, dir := range private {
 		if err := fileio.EnsurePrivateDirectory(dir); err != nil {
 			return nil, err
@@ -313,9 +328,6 @@ func newRunDir(task Task, home string) (string, string, error) {
 	runs := filepath.Join(project, "runs")
 	stamp := time.Now().UTC().Format("20060102T150405.000000000Z")
 	dir := filepath.Join(runs, task.ID+"-"+stamp)
-	if err := os.Mkdir(dir, 0700); err != nil {
-		return "", "", err
-	}
 	return dir, "refs/theora/" + task.ID + "/" + stamp + "/snapshots", nil
 }
 

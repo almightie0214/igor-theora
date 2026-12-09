@@ -20,15 +20,15 @@ func (s *Store) tell(conversation, task, body string) (string, int64, error) {
 	var mid int64
 	err := s.write(func(tx *sql.Tx) error {
 		err := tx.QueryRow(`INSERT INTO messages(task_id,body,recorded_at,conversation_id)
-		SELECT id,?,?,nullif(?,'') FROM tasks WHERE id=? AND end_reason IS NOT 'passed'
+		SELECT id,?,?,nullif(?,'') FROM tasks WHERE id=? AND coalesce(end_reason,'') NOT IN ('passed','no_progress')
 		RETURNING id,(SELECT status FROM tasks WHERE tasks.id=messages.task_id)`, body, stamp(), conversation, task).Scan(&mid, &status)
 		if errors.Is(err, sql.ErrNoRows) {
-			var exists bool
-			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?)", task).Scan(&exists); err != nil {
+			t, err := readTaskRun(tx, task)
+			if err != nil {
 				return err
 			}
-			if exists {
-				return fmt.Errorf("이미 착륙한 Task: %s", task)
+			if t != nil {
+				return t.Finished(task)
 			}
 			return fmt.Errorf("없는 Task: %s", task)
 		}

@@ -1,11 +1,32 @@
 BEGIN IMMEDIATE;
 
+CREATE TABLE IF NOT EXISTS item_lifetimes (
+    id TEXT PRIMARY KEY NOT NULL,
+    created_at TEXT NOT NULL,
+    opened_at TEXT NOT NULL,
+    archived_at TEXT,
+    pack_hash TEXT,
+    repo TEXT,
+    title TEXT,
+    status TEXT
+);
+
+CREATE TABLE IF NOT EXISTS item_sequences (
+    prefix TEXT PRIMARY KEY,
+    last_number INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS archive_settings (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+    days INTEGER NOT NULL CHECK(days>0)
+);
+
 CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY NOT NULL,
     repo TEXT NOT NULL,
     base TEXT NOT NULL,
     spec TEXT NOT NULL,
-    origin_conversation TEXT REFERENCES conversations(id),
+    origin_conversation TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL,
     origin_words TEXT,
     run_dir TEXT,
     snapshot_ref TEXT,
@@ -19,7 +40,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY NOT NULL,
     repo TEXT NOT NULL,
-    task_id TEXT REFERENCES tasks(id),
+    task_id TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL,
     title TEXT NOT NULL,
     created_at TEXT NOT NULL,
     active_at TEXT NOT NULL,
@@ -80,7 +101,7 @@ CREATE TABLE IF NOT EXISTS pieces (
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id TEXT NOT NULL REFERENCES tasks(id),
     round INTEGER,
     piece_id TEXT,
@@ -96,11 +117,12 @@ CREATE TABLE IF NOT EXISTS handoffs (
     round INTEGER NOT NULL,
     facts TEXT NOT NULL,
     interpretation TEXT NOT NULL,
-    PRIMARY KEY (task_id, round),
+    PRIMARY KEY (task_id),
     FOREIGN KEY (task_id, round) REFERENCES rounds(task_id, number)
 );
 
 CREATE TABLE IF NOT EXISTS decisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL CHECK (kind IN ('decision','intervention','landing','stop')),
     task_id TEXT NOT NULL REFERENCES tasks(id),
     round INTEGER,
@@ -113,7 +135,7 @@ CREATE TABLE IF NOT EXISTS decisions (
 );
 
 CREATE TABLE IF NOT EXISTS events (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id TEXT REFERENCES tasks(id),
     conversation_id TEXT REFERENCES conversations(id),
     data TEXT,
@@ -160,7 +182,7 @@ CREATE INDEX IF NOT EXISTS task_usage ON usage(task_id);
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id TEXT NOT NULL REFERENCES tasks(id),
-    conversation_id TEXT REFERENCES conversations(id),
+    conversation_id TEXT REFERENCES item_lifetimes(id) ON DELETE SET NULL,
     body TEXT NOT NULL,
     recorded_at TEXT NOT NULL,
     delivered_at TEXT
@@ -174,16 +196,6 @@ CREATE TABLE IF NOT EXISTS acceptance (
     file_hashes TEXT NOT NULL,
     snapshot TEXT NOT NULL,
     pinned_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS verdicts (
-    task_id TEXT NOT NULL,
-    round INTEGER NOT NULL,
-    snapshot TEXT NOT NULL,
-    verdict TEXT NOT NULL,
-    recorded_at TEXT NOT NULL,
-    PRIMARY KEY (task_id, round),
-    FOREIGN KEY (task_id, round) REFERENCES rounds(task_id, number)
 );
 
 CREATE TABLE IF NOT EXISTS landings (
@@ -220,7 +232,6 @@ CREATE TABLE IF NOT EXISTS models (
     configured INTEGER NOT NULL,
     efforts TEXT,
     service_tiers TEXT,
-    queried_at TEXT NOT NULL,
     PRIMARY KEY (provider, model)
 );
 
@@ -229,5 +240,31 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
     origin TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+CREATE TRIGGER IF NOT EXISTS task_progress AFTER INSERT ON events WHEN new.task_id IS NOT NULL
+BEGIN
+    UPDATE item_lifetimes SET opened_at=max(opened_at,new.recorded_at) WHERE id=new.task_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS word_sent AFTER INSERT ON human_words
+BEGIN
+    UPDATE item_lifetimes SET opened_at=max(opened_at,new.recorded_at) WHERE id=new.conversation_id;
+END;
+
+CREATE VIEW IF NOT EXISTS task_list AS
+SELECT t.id,t.origin_conversation,t.status,t.end_reason,t.repo,t.base,t.run_dir,t.spec->>'title' AS title,
+       i.created_at,i.opened_at,0 AS archived
+FROM tasks t JOIN item_lifetimes i USING(id)
+UNION ALL
+SELECT id,NULL,status,NULL,repo,'',NULL,title,created_at,opened_at,1
+FROM item_lifetimes WHERE archived_at IS NOT NULL AND id LIKE 'T-%';
+
+CREATE VIEW IF NOT EXISTS conversation_list AS
+SELECT c.id,c.repo,c.task_id,c.title,c.created_at,c.active_at,c.seen_at,c.mode,c.model,c.dir,
+       i.opened_at,NULL AS archived_status,0 AS archived
+FROM conversations c JOIN item_lifetimes i USING(id)
+UNION ALL
+SELECT id,repo,NULL,title,created_at,opened_at,'','','{}','',opened_at,status,1
+FROM item_lifetimes WHERE archived_at IS NOT NULL AND id LIKE 'C-%';
 
 COMMIT;

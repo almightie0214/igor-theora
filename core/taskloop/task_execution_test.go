@@ -170,6 +170,10 @@ func TestTaskRepeatedFailureStops(t *testing.T) {
 	if got := f.result(); got.Reason != "no_progress" {
 		t.Fatalf("termination: %s %s", got.Reason, got.Detail)
 	}
+	checkFinishedFiles(t, f.result().Dir)
+	if err := f.run(); err == nil || !strings.Contains(err.Error(), "무진전으로 끝난") {
+		t.Fatalf("run after giving up: %v", err)
+	}
 }
 
 // Behavior 34: a failure to save work stops subsequent work and the run command reports the cause.

@@ -3,6 +3,7 @@ package sandbox
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 // Match the model's excerpt budget, including the marker and any hint.
 const shellOutputLimit = 8 << 10
+const shellLogLimit = 1 << 20
 
 type shellOutput struct {
 	mu         sync.Mutex
@@ -24,10 +26,11 @@ type shellOutput struct {
 }
 
 type outputWindow struct {
-	size uint64
-	data []byte // contiguous until overflow, then the first and last 4 KiB
-	path string
-	err  error
+	size    uint64
+	data    []byte // contiguous until overflow, then the first and last 4 KiB
+	path    string
+	limited bool
+	err     error
 }
 
 func (b *shellOutput) Write(p []byte) (int, error) {
@@ -35,14 +38,16 @@ func (b *shellOutput) Write(p []byte) (int, error) {
 	defer b.mu.Unlock()
 	w := &b.window
 	n := len(p)
+	before := w.size
 	w.size += uint64(n)
 	if w.size > shellOutputLimit && b.outputFile == "" && w.err == nil {
 		if b.file == nil {
 			w.err = b.startFile()
 		}
-		if w.err == nil {
-			_, w.err = b.file.Write(p)
+		if w.err == nil && before < shellLogLimit {
+			_, w.err = b.file.Write(p[:min(uint64(n), shellLogLimit-before)])
 		}
+		w.limited = w.size > shellLogLimit
 	}
 
 	fill := min(n, shellOutputLimit-len(w.data))
@@ -85,7 +90,13 @@ func (b *shellOutput) count() uint64 { b.mu.Lock(); defer b.mu.Unlock(); return 
 
 func (b *shellOutput) closeFile() {
 	if b.file != nil {
-		b.window.err = cmp.Or(b.window.err, b.file.Close())
+		w := &b.window
+		if w.limited && w.err == nil {
+			const marker = "\n[... omitted ...]\n"
+			tail := w.data[shellOutputLimit/2:]
+			_, w.err = b.file.WriteAt(append([]byte(marker), tail...), int64(shellLogLimit-len(marker)-len(tail)))
+		}
+		w.err = errors.Join(w.err, b.file.Close())
 		b.file = nil
 	}
 }
@@ -137,6 +148,9 @@ func (w outputWindow) marker() string {
 	}
 	if w.path == "" {
 		return prefix + "full output not saved: output fit before network hint" + end
+	}
+	if w.limited {
+		return prefix + "head and tail in " + w.path + end
 	}
 	return prefix + "full output in " + w.path + end
 }

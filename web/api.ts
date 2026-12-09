@@ -14,6 +14,7 @@ export interface UsageTotals {
 }
 
 export interface Task {
+  archived?: boolean
   origin_conversation?: string
   id: string
   title: string
@@ -98,7 +99,7 @@ export const endReason = (code: string) => endReasons[code] || code
 export const isRunning = (task: Task) => ['running', 'landing'].includes(task.display_status)
 export const isStopped = (task: Task) => task.display_status === '끊김' ||
   (task.display_status === 'stopped' && task.end_reason !== 'passed')
-export const canStart = (task: Task) => task.display_status === 'waiting' || isStopped(task)
+export const canStart = (task: Task) => !task.archived && task.end_reason !== 'no_progress' && (task.display_status === 'waiting' || isStopped(task))
 export const conversationPath = (id: string) => '/c/' + encodeURIComponent(id)
 export const conversationEndpoint = (id: string) => '/api/conversations/' + encodeURIComponent(id)
 export const taskPath = (id: string, conversation?: string) => (conversation ? conversationPath(conversation) : '') + '/task/' + encodeURIComponent(id)

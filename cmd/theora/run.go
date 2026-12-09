@@ -28,8 +28,8 @@ func (a *consoleAPI) startDetached(ctx context.Context, id string) error {
 	if task == nil {
 		return &apiError{404, "없는 Task: " + id}
 	}
-	if task.EndReason == "passed" {
-		return &apiError{409, "이미 착륙한 Task: " + id}
+	if err := task.Finished(id); err != nil {
+		return &apiError{409, err.Error()}
 	}
 	running, err := a.db.Running(id)
 	if err != nil {

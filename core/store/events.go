@@ -35,7 +35,7 @@ func (s *Store) events(where string, args ...any) ([]Event, error) {
 }
 func (s *Store) LastEventID() (int64, error) {
 	var id int64
-	err := s.db.QueryRow("SELECT coalesce(max(id),0) FROM events").Scan(&id)
+	err := s.db.QueryRow("SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='events'),0)").Scan(&id)
 	return id, err
 }
 

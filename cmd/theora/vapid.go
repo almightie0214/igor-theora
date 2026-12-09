@@ -92,7 +92,11 @@ func createVAPID(path string) (vapidKey, error) {
 	if err != nil {
 		return vapidKey{}, err
 	}
-	return vapidKey{key, saved.Public}, fileio.WriteNewFile(path, data, 0600)
+	created, err := fileio.WriteNewFile(path, data, 0600)
+	if err == nil && !created {
+		return vapidKey{}, os.ErrExist
+	}
+	return vapidKey{key, saved.Public}, err
 }
 
 func (k vapidKey) authorization(audience, origin string) (string, error) {

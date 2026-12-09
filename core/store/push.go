@@ -30,7 +30,7 @@ type PushCursor struct {
 
 func (s *Store) PushTip() (PushCursor, error) {
 	var c PushCursor
-	err := s.db.QueryRow("SELECT (SELECT coalesce(max(rowid),0) FROM decisions), (SELECT coalesce(max(id),0) FROM events)").Scan(&c.decision, &c.event)
+	err := s.db.QueryRow("SELECT (SELECT coalesce(max(seq),0) FROM sqlite_sequence WHERE name='decisions'), (SELECT coalesce(max(seq),0) FROM sqlite_sequence WHERE name='events')").Scan(&c.decision, &c.event)
 	return c, err
 }
 
@@ -40,6 +40,6 @@ func (s *Store) PushAfter(after PushCursor) (PushCursor, bool, error) {
 	err := s.db.QueryRow(`SELECT d,e,
         EXISTS(SELECT 1 FROM decisions WHERE rowid>?1 AND kind IN ('landing','stop')) OR
         EXISTS(SELECT 1 FROM events WHERE id>?2 AND kind='permission' AND role='ask' AND conversation_id IS NOT NULL)
-        FROM (SELECT coalesce(max(rowid),0) d FROM decisions), (SELECT coalesce(max(id),0) e FROM events)`, after.decision, after.event).Scan(&c.decision, &c.event, &send)
+        FROM (SELECT coalesce(max(seq),0) d FROM sqlite_sequence WHERE name='decisions'), (SELECT coalesce(max(seq),0) e FROM sqlite_sequence WHERE name='events')`, after.decision, after.event).Scan(&c.decision, &c.event, &send)
 	return c, send, err
 }

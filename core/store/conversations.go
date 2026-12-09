@@ -16,14 +16,17 @@ import (
 )
 
 type Conversation struct {
-	ID        string `json:"id"`
-	Repo      string `json:"repo"`
-	Task      string `json:"task,omitempty"`
-	Title     string `json:"title"`
-	CreatedAt string `json:"created_at"`
-	ActiveAt  string `json:"active_at"`
-	SeenAt    string `json:"seen_at"`
-	Mode      string `json:"mode"`
+	SessionActive bool   `json:"session_active,omitzero"`
+	Archived      bool   `json:"archived,omitzero"`
+	OpenedAt      string `json:"opened_at"`
+	ID            string `json:"id"`
+	Repo          string `json:"repo"`
+	Task          string `json:"task,omitempty"`
+	Title         string `json:"title"`
+	CreatedAt     string `json:"created_at"`
+	ActiveAt      string `json:"active_at"`
+	SeenAt        string `json:"seen_at"`
+	Mode          string `json:"mode"`
 	// Model answers this conversation; the console changes it per conversation.
 	Model  config.Target `json:"model"`
 	Dir    string        `json:"-"`
@@ -67,12 +70,14 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 				return errors.New("Task 프로젝트가 다름")
 			}
 		}
-		if err := tx.QueryRow("SELECT 'C-' || (coalesce(max(cast(substr(id,3) as integer)),0)+1) FROM conversations").Scan(&c.ID); err != nil {
+		c.CreatedAt = stamp()
+		var err error
+		c.ID, err = nextItem(tx, "C-", c.CreatedAt)
+		if err != nil {
 			return err
 		}
 		c.Dir = filepath.Join(parentDir, c.ID)
-		c.CreatedAt = stamp()
-		c.ActiveAt, c.SeenAt = c.CreatedAt, c.CreatedAt
+		c.ActiveAt, c.SeenAt, c.OpenedAt = c.CreatedAt, c.CreatedAt, c.CreatedAt
 		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir) VALUES(?,?,nullif(?,''),?,?,'',?,?,?,?)`, c.ID, c.Repo, task, c.Title, c.CreatedAt, c.SeenAt, mode, jsonText{model}, c.Dir); err != nil {
 			return err
 		}
@@ -93,15 +98,15 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 }
 
 const conversationColumns = `SELECT c.id,repo,coalesce(task_id,''),title,created_at,active_at,seen_at,mode,model,dir,
- coalesce((SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'preparing'),
+ coalesce(c.archived_status,(SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'preparing'),
  coalesce((SELECT CASE WHEN role='error' THEN summary END FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),''),
  coalesce((SELECT role='assistant' AND recorded_at>c.seen_at FROM events WHERE conversation_id=c.id AND kind='turn' AND role IN ('assistant','human') ORDER BY id DESC LIMIT 1),0),
- (SELECT ` + usageTotals + ` FROM usage WHERE conversation_id=c.id) FROM conversations c`
+ (SELECT ` + usageTotals + ` FROM usage WHERE conversation_id=c.id),opened_at,archived FROM conversation_list c`
 
 func readConversations(db queryer, query, key string) ([]Conversation, error) {
 	return readRows(db, conversationColumns+query, func(r *sql.Rows, c *Conversation) error {
 		var model []byte
-		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.Unread, &c.Usage); err != nil {
+		if err := r.Scan(&c.ID, &c.Repo, &c.Task, &c.Title, &c.CreatedAt, &c.ActiveAt, &c.SeenAt, &c.Mode, &model, &c.Dir, &c.Status, &c.Error, &c.Unread, &c.Usage, &c.OpenedAt, &c.Archived); err != nil {
 			return err
 		}
 		return json.Unmarshal(model, &c.Model)
@@ -110,7 +115,7 @@ func readConversations(db queryer, query, key string) ([]Conversation, error) {
 
 // ConversationRepos lists every repository a conversation has opened, once each.
 func (s *Store) ConversationRepos() ([]string, error) {
-	return readRows(s.db, "SELECT DISTINCT repo FROM conversations", func(r *sql.Rows, repo *string) error { return r.Scan(repo) })
+	return readRows(s.db, "SELECT DISTINCT repo FROM conversation_list", func(r *sql.Rows, repo *string) error { return r.Scan(repo) })
 }
 
 func (s *Store) Conversations(project string) ([]Conversation, error) {
@@ -130,7 +135,7 @@ func quiet(c Conversation) int {
 	return 1
 }
 func (s *Store) Conversation(id string) (Conversation, error) {
-	rows, err := readConversations(s.db, " WHERE id=?", id)
+	rows, err := readConversations(s.db, " WHERE id=? AND NOT archived", id)
 	if err == nil && len(rows) == 0 {
 		err = sql.ErrNoRows
 	}

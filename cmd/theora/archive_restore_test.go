@@ -1,0 +1,131 @@
+package main_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/internal/testdir"
+)
+
+// Opening a packed item restores its conversation, session records and Git history.
+// A damaged item stays archived while other items remain accessible.
+func TestConsoleOpenArchive(t *testing.T) {
+	t.Parallel()
+	t.Run("resume after reopening", checkArchivedResume)
+	j := consoleNewJob(t)
+	j.finish()
+	model := testdir.ModelServer(t, func(*http.Request, codex.Request) (codex.Response, error) { return testdir.Text("Edition ready."), nil })
+	c := startConsole(t, j.home, j.profile, model)
+	path, attached := archiveChat(t, c, j.repo)
+	task := "/api/tasks/" + j.id
+	session := j.session(c, "implementer") + "/transcript"
+	patch := task + "/diff?file=edition.txt"
+	before := c.call("GET", session, nil, 200)
+	originalPatch := c.call("GET", patch, nil, 200)
+	image := c.call("GET", attached, nil, 200)
+	c.stop()
+	c = startConsole(t, j.home, j.profile, model)
+	c.call("POST", path+"/archive", nil, 200)
+	c.call("POST", task+"/archive", nil, 200)
+	chatPack := oneArchivePath(t, j.home, "archive", "*", filepath.Base(path)+".tar.gz")
+	taskPack := oneArchivePath(t, j.home, "archive", "*", j.id+".tar.gz")
+	data, err := os.ReadFile(chatPack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(chatPack, data[:len(data)/2], 0600); err != nil {
+		t.Fatal(err)
+	}
+	failure := c.call("GET", path, nil, 500)
+	if !strings.Contains(string(failure), "되살리기 실패") {
+		t.Fatalf("missing restore error: %s", failure)
+	}
+	repo := oneArchivePath(t, j.home, "projects", "*", "internal.git")
+	listRefs := func() string {
+		t.Helper()
+		refs, err := testdir.Git(repo, "for-each-ref", "--format=%(refname)", "refs/theora/"+j.id+"/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(refs)
+	}
+	if got := listRefs(); got != "" {
+		t.Fatalf("archived refs remain: %s", got)
+	}
+	c.call("GET", task, nil, 200)
+	if listRefs() == "" || !bytes.Equal(before, c.call("GET", session, nil, 200)) || !bytes.Equal(originalPatch, c.call("GET", patch, nil, 200)) {
+		t.Fatal("restored session, ref or patch changed")
+	}
+	if err = os.WriteFile(chatPack, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	view := c.view(path)
+	if len(view.Items) < 2 || view.Items[len(view.Items)-1].Text != "Edition ready." || !bytes.Equal(image, c.call("GET", attached, nil, 200)) {
+		t.Fatal("restored words, reply or attachment changed")
+	}
+	for _, pack := range []string{chatPack, taskPack} {
+		if _, err = os.Stat(pack); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("pack after restore %s: %v", pack, err)
+		}
+	}
+}
+func checkArchivedResume(t *testing.T) {
+	j := consoleNewJob(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	j.onPlan = func(context.Context) error { cancel(); return context.Canceled }
+	if err := taskRunner(t, j.home, j.profile, j.id, j.answer)(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("interrupt run: %v", err)
+	}
+	c := startConsole(t, j.home, j.profile, "")
+	path := "/api/tasks/" + j.id
+	c.call("POST", path+"/archive", nil, 200)
+	c.call("GET", path, nil, 200)
+	j.onPlan = nil
+	j.finish()
+	if !bytes.Contains(c.call("GET", path, nil, 200), []byte(`"end_reason":"passed"`)) {
+		t.Fatal("reopened Task did not land")
+	}
+}
+
+func oneArchivePath(t *testing.T, parts ...string) string {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(parts...))
+	if err != nil || len(paths) != 1 {
+		t.Fatalf("expected one file for %v: %v (%v)", parts, paths, err)
+	}
+	return paths[0]
+}
+func archiveChat(t *testing.T, c *testConsole, repo string) (string, string) {
+	t.Helper()
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var created struct{ ID string }
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	events := c.events(ctx, "")
+	data := c.call("POST", "/api/conversations", map[string]any{"repo": repo, "text": "Read the attached edition", "images": []codex.Image{{Mime: "image/png", Data: png}}}, 200)
+	if err = json.Unmarshal(data, &created); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/conversations/" + created.ID
+	c.waitReply(events, path, "Edition ready.")
+	for _, item := range c.view(path).Items {
+		if len(item.Images) > 0 {
+			return path, item.Images[0]
+		}
+	}
+	t.Fatal("missing image")
+	return "", ""
+}

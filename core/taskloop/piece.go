@@ -127,11 +127,6 @@ func (r *run) implement(p *piece) {
 }
 
 func (r *run) workPiece(p *piece, report *pieceReport, findings []session.Finding, notice session.Message) (res session.Result, err error) {
-	w, err := r.startWorker(r.ctx, r.work, r.cache, false)
-	if err != nil {
-		return res, err
-	}
-	defer func() { err = errors.Join(err, w.Close()) }()
 	contract := implementerContract
 	if p.Acceptance {
 		contract += "\n\n" + acceptanceContract
@@ -139,7 +134,7 @@ func (r *run) workPiece(p *piece, report *pieceReport, findings []session.Findin
 	ask := harnessTool("ask", "Ask the orchestrator and wait for an answer.", []string{"question"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.ask(ctx, p, a.values["question"]) })
 	brief := "# Piece " + p.ID + "\n" + p.Description + r.mcpWarnings
 	s := session.Session{Role: "implementer", WorkDir: r.work, Provider: r.opts.roles.Implementer, Contract: contract, TaskBrief: r.task.brief(), AgentsMD: r.agents, ClaudeMD: r.claude, Brief: brief,
-		Tools: session.Tools{Executor: w, Findings: findings, MCPProgress: r.mcpProgress, Acceptance: p.Acceptance, Harness: []session.HarnessTool{ask}}}
+		Tools: session.Tools{Findings: findings, MCPProgress: r.mcpProgress, Acceptance: p.Acceptance, Harness: []session.HarnessTool{ask}}}
 	checkpoint, err := r.pieceSession(p.ID, report, notice, &s)
 	if err != nil {
 		return res, err
@@ -149,7 +144,7 @@ func (r *run) workPiece(p *piece, report *pieceReport, findings []session.Findin
 	}
 	for {
 		s.Tools.MCP = r.liveMCP()
-		res, err = r.session(r.ctx, p.ID, s, report, checkpoint)
+		res, err = r.implementerSession(p.ID, s, report, checkpoint)
 		checkpoint = store.Checkpoint{}
 		s.Inbox = nil
 		if err != nil || res.Reason != session.ContextFull {

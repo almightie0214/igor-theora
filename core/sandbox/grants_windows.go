@@ -45,9 +45,12 @@ func ForgetUnder(ctx context.Context, dirs ...string) error {
 	if err != nil || len(bases) == 0 {
 		return err
 	}
-	return forgetWhere(ctx, func(path string) bool {
+	if err := forgetWhere(ctx, func(path string) bool {
 		return slices.ContainsFunc(bases, func(base string) bool { return underRoot(path, base) })
-	})
+	}); err != nil {
+		return fmt.Errorf("srt 쓰기 권한 %q: %w", dirs, err)
+	}
+	return nil
 }
 
 // Forget removes the kept write grants of exactly dirs, leaving grants below them.
@@ -56,13 +59,16 @@ func Forget(ctx context.Context, dirs ...string) error {
 	if err != nil || len(bases) == 0 {
 		return err
 	}
-	return forgetWhere(ctx, func(path string) bool { return slices.Contains(bases, path) })
+	if err := forgetWhere(ctx, func(path string) bool { return slices.Contains(bases, path) }); err != nil {
+		return fmt.Errorf("srt 쓰기 권한 %q: %w", dirs, err)
+	}
+	return nil
 }
 
-// ForgetStale removes, in one srt-win status, the kept write grants of exactly dirs
-// and those whose folder no longer exists. Its cost follows the kept grants, not dirs.
-func ForgetStale(ctx context.Context, dirs ...string) error {
-	bases, err := roots(dirs)
+// ForgetStale releases this console's conversation grants and grants on its
+// vanished Task folders. Detached Task processes may still use existing folders.
+func ForgetStale(ctx context.Context, home string, repos ...string) error {
+	bases, err := roots(repos)
 	if err != nil {
 		return err
 	}
@@ -70,18 +76,23 @@ func ForgetStale(ctx context.Context, dirs ...string) error {
 	for _, base := range bases {
 		set[base] = true
 	}
+	boxes := normalizedRoot(filepath.Join(home, "sandbox"))
+	work := normalizedRoot(filepath.Join(home, "theora-work"))
 	err = forgetWhere(ctx, func(path string) bool {
-		if set[path] {
+		if set[path] || underRoot(path, boxes) {
 			return true
+		}
+		if !underRoot(path, work) {
+			return false
 		}
 		_, err := os.Lstat(path)
 		return errors.Is(err, fs.ErrNotExist)
 	})
 	// Without srt installed no grant can exist.
-	if errors.Is(err, exec.ErrNotFound) {
-		return nil
+	if err != nil && !errors.Is(err, exec.ErrNotFound) {
+		return fmt.Errorf("srt 쓰기 권한 (%s, 저장소 %q): %w", home, repos, err)
 	}
-	return err
+	return nil
 }
 
 func roots(dirs []string) ([]string, error) {
@@ -154,8 +165,8 @@ func forgetRoots(ctx context.Context, exe string, roots []string) error {
 	}
 	for _, result := range results {
 		if result.Status != "removed" && result.Status != "absent" {
-			return fmt.Errorf("srt-win acl forget %q: %s: %s%s", result.Path, result.Status, stderr, out)
+			err = errors.Join(err, fmt.Errorf("srt-win acl forget %q: %s", result.Path, result.Status))
 		}
 	}
-	return nil
+	return err
 }

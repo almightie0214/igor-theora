@@ -49,9 +49,7 @@ func (r *run) forgetWorkspaceGrants(ctx context.Context, workspace string) error
 	if err := sandbox.ForgetUnder(ctx, dirs...); err != nil {
 		d := r.newDecision("decision", "harness", "srt 기록 정리", "srt 기록 정리 실패", err.Error())
 		r.notifyDecision(d)
-		if recordErr := r.opts.Store.Decision(r.task.ID, store.Decision(d)); recordErr != nil {
-			return errors.Join(err, recordErr)
-		}
+		return errors.Join(err, r.opts.Store.Decision(r.task.ID, store.Decision(d)))
 	}
 	return nil
 }

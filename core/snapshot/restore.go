@@ -140,7 +140,7 @@ func (r *Repo) restoreFiles(ctx context.Context, files, target map[string]entry)
 	return err
 }
 
-func restoreBlob(r *bufio.Reader, dest string, e entry) error {
+func restoreBlob(r *bufio.Reader, dest string, e entry) (err error) {
 	header, err := r.ReadString('\n')
 	if err != nil {
 		return err
@@ -158,7 +158,13 @@ func restoreBlob(r *bufio.Reader, dest string, e entry) error {
 		return err
 	}
 	temp := f.Name()
-	defer os.Remove(temp)
+	defer func() {
+		if err != nil {
+			if rm := os.Remove(temp); rm != nil && !errors.Is(rm, os.ErrNotExist) {
+				err = errors.Join(err, rm)
+			}
+		}
+	}()
 	if e.mode == "120000" {
 		if err := f.Close(); err != nil {
 			return err

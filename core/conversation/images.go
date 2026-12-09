@@ -47,21 +47,29 @@ func saveImages(dir string, names []string, images []codex.Image) error {
 	}
 	for i, name := range names {
 		if err := root.WriteFile(filepath.Join("images", name), images[i].Data, 0600); err != nil {
-			discardImages(dir, names[:i+1])
-			return err
+			return errors.Join(err, discardImages(dir, names[:i+1]))
 		}
 	}
 	return nil
 }
-func discardImages(dir string, names []string) {
+func discardImages(dir string, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
 	root, err := os.OpenRoot(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return
+		return err
 	}
 	defer root.Close()
 	for _, name := range names {
-		_ = root.Remove(filepath.Join("images", name))
+		if rm := root.Remove(filepath.Join("images", name)); rm != nil && !errors.Is(rm, os.ErrNotExist) {
+			err = errors.Join(err, rm)
+		}
 	}
+	return err
 }
 func readImage(dir, name string) (codex.Image, error) {
 	if !filepath.IsLocal(name) || filepath.Base(name) != name {

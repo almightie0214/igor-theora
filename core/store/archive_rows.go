@@ -1,0 +1,214 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+)
+
+type itemTable struct{ name, owner string }
+
+func itemTables(id string) []itemTable {
+	if strings.HasPrefix(id, "C-") {
+		return []itemTable{{"conversations", "id"}, {"human_words", "conversation_id"}, {"todos", "conversation_id"}, {"events", "conversation_id"}, {"usage", "conversation_id"}}
+	}
+	return []itemTable{{"tasks", "id"}, {"rounds", "task_id"}, {"pieces", "task_id"}, {"sessions", "task_id"}, {"handoffs", "task_id"},
+		{"decisions", "task_id"}, {"events", "task_id"}, {"usage", "task_id"}, {"messages", "task_id"}, {"acceptance", "task_id"}, {"landings", "task_id"}}
+}
+
+type archiveRow struct {
+	Table  string         `json:"table"`
+	Values map[string]any `json:"values"`
+}
+
+type archiveRows struct {
+	tx *sql.Tx
+	id string
+}
+
+type countedWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countedWriter) Write(data []byte) (int, error) {
+	n, err := c.w.Write(data)
+	c.n += int64(n)
+	return n, err
+}
+
+func (a archiveRows) WriteTo(w io.Writer) (int64, error) {
+	out := countedWriter{w: w}
+	enc := json.NewEncoder(&out)
+	for _, table := range itemTables(a.id) {
+		if err := a.exportTable(table, enc); err != nil {
+			return out.n, fmt.Errorf("%s: %w", table.name, err)
+		}
+	}
+	return out.n, nil
+}
+
+func (a archiveRows) exportTable(t itemTable, enc *json.Encoder) error {
+	rows, err := a.tx.Query("SELECT * FROM "+t.name+" WHERE "+t.owner+"=? ORDER BY rowid", a.id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	names, err := rows.Columns()
+	if err != nil {
+		return err
+	}
+	values, ptrs := make([]any, len(names)), make([]any, len(names))
+	for i := range values {
+		ptrs[i] = &values[i]
+	}
+	for rows.Next() {
+		if err := rows.Scan(ptrs...); err != nil {
+			return err
+		}
+		row := archiveRow{Table: t.name, Values: make(map[string]any, len(names))}
+		for i, name := range names {
+			row.Values[name] = values[i]
+		}
+		if err := enc.Encode(row); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+type archiveSnapshot struct {
+	db     *sql.DB
+	item   ArchiveItem
+	digest []byte
+}
+
+// Keep the read transaction only while streaming the database rows. Compression,
+// git and filesystem verification can take much longer than this snapshot.
+func (a *archiveSnapshot) WriteTo(w io.Writer) (int64, error) {
+	tx, err := a.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if err := unchangedItem(tx, a.item); err != nil {
+		return 0, err
+	}
+	hash := sha256.New()
+	n, err := (archiveRows{tx, a.item.ID}).WriteTo(io.MultiWriter(w, hash))
+	if err == nil {
+		a.digest = hash.Sum(nil)
+	}
+	return n, err
+}
+
+func unchangedItem(tx *sql.Tx, item ArchiveItem) error {
+	var current ArchiveItem
+	if err := scanItem(tx.QueryRow(retentionSQL+" WHERE i.id=?", item.ID), &current); err != nil {
+		return err
+	}
+	if current.ArchivedAt != "" || current != item {
+		return fmt.Errorf("%s 보관 중 상태가 바뀜", item.ID)
+	}
+	return nil
+}
+
+func (s *Store) ArchiveRows(item ArchiveItem, save func(io.WriterTo) (string, error)) error {
+	snapshot := archiveSnapshot{db: s.db, item: item}
+	packHash, err := save(&snapshot)
+	if err != nil {
+		return err
+	}
+	return s.write(func(tx *sql.Tx) error {
+		if err := unchangedItem(tx, item); err != nil {
+			return err
+		}
+		// A read receipt, pending word edit or another writer may have changed
+		// rows without changing the item's last-opened time.
+		hash := sha256.New()
+		if _, err := (archiveRows{tx, item.ID}).WriteTo(hash); err != nil {
+			return err
+		}
+		if !bytes.Equal(hash.Sum(nil), snapshot.digest) {
+			return fmt.Errorf("%s 보관 중 자료가 바뀜", item.ID)
+		}
+		for _, t := range slices.Backward(itemTables(item.ID)) {
+			if _, err := tx.Exec("DELETE FROM "+t.name+" WHERE "+t.owner+"=?", item.ID); err != nil {
+				return err
+			}
+		}
+		return changedOne(tx.Exec("UPDATE item_lifetimes SET archived_at=?,pack_hash=?,repo=?,title=?,status=? WHERE id=?", stamp(), packHash, item.Repo, item.Title, item.Status, item.ID))
+	})
+}
+
+func (s *Store) RestoreRows(id string, in io.Reader) error {
+	return s.write(func(tx *sql.Tx) error {
+		if err := changedOne(tx.Exec("UPDATE item_lifetimes SET archived_at=NULL,pack_hash=NULL,opened_at=?,repo=NULL,title=NULL,status=NULL WHERE id=?", stamp(), id)); err != nil {
+			return err
+		}
+		dec := json.NewDecoder(in)
+		dec.UseNumber()
+		tables := itemTables(id)
+		columns := make(map[string][]string)
+		hasRoot := false
+		for {
+			var row archiveRow
+			err := dec.Decode(&row)
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				return err
+			}
+			index := slices.IndexFunc(tables, func(t itemTable) bool { return t.name == row.Table })
+			if index < 0 || row.Values[tables[index].owner] != id {
+				return fmt.Errorf("%s 보관 자료의 소속이 다름: %s", id, row.Table)
+			}
+			if err := restoreRow(tx, row, columns); err != nil {
+				return fmt.Errorf("%s: %w", row.Table, err)
+			}
+			hasRoot = hasRoot || index == 0
+		}
+		if !hasRoot {
+			return fmt.Errorf("%s 보관 파일에 본문 행이 없음", id)
+		}
+		return nil
+	})
+}
+
+func restoreRow(tx *sql.Tx, row archiveRow, columns map[string][]string) error {
+	cols := columns[row.Table]
+	if cols == nil {
+		var err error
+		cols, err = readRows(tx, "SELECT name FROM pragma_table_info(?) ORDER BY cid", func(r *sql.Rows, v *string) error { return r.Scan(v) }, row.Table)
+		if err != nil {
+			return err
+		}
+		columns[row.Table] = cols
+	}
+	if len(row.Values) != len(cols) {
+		return errors.New("보관된 열의 수가 다름")
+	}
+	args := make([]any, len(cols))
+	marks := make([]string, len(cols))
+	for i, name := range cols {
+		value, ok := row.Values[name]
+		if !ok {
+			return fmt.Errorf("보관 파일에 %s 열이 없음", name)
+		}
+		args[i], marks[i] = value, "?"
+		// The linked item may have been permanently deleted since this archive was written.
+		if name == "origin_conversation" || (row.Table == "messages" && name == "conversation_id") || (row.Table == "conversations" && name == "task_id") {
+			marks[i] = "(SELECT id FROM item_lifetimes WHERE id=?)"
+		}
+	}
+	_, err := tx.Exec("INSERT INTO "+row.Table+" VALUES("+strings.Join(marks, ",")+")", args...)
+	return err
+}

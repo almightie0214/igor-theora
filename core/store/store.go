@@ -76,7 +76,7 @@ func OpenExisting(home string) (*Store, error) {
 
 func connect(dir, mode string) (*sql.DB, error) {
 	path := filepath.ToSlash(filepath.Join(dir, "theora.sqlite3"))
-	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(path, "/"), RawQuery: "mode=" + mode + "&_txlock=immediate&_busy_timeout=5000&_foreign_keys=on"}
+	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(path, "/"), RawQuery: "mode=" + mode + "&_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=foreign_keys(on)"}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil, err

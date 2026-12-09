@@ -58,12 +58,15 @@ func (e *Engine) held(c store.Conversation) func(store.HumanWord) bool {
 	return func(w store.HumanWord) bool { return turn || stopped && w.Delivery == "later" }
 }
 
+func (e *Engine) Active(id string) bool { e.mu.Lock(); defer e.mu.Unlock(); return e.active[id] != nil }
+
 func (e *Engine) snapshot(c *store.Conversation) (*Pending, string) {
 	e.mu.Lock()
 	l := e.active[c.ID]
 	e.mu.Unlock()
+	c.SessionActive = l != nil
 	if l == nil {
-		if c.Status == "working" || c.Status == "permission" || c.Status == "preparing" {
+		if !c.Archived && (c.Status == "working" || c.Status == "permission" || c.Status == "preparing") {
 			c.Status = "idle"
 		}
 		return nil, ""

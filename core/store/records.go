@@ -7,7 +7,7 @@ import (
 )
 
 const upsertHandoff = `INSERT INTO handoffs(task_id, round, facts, interpretation) VALUES(?, ?, ?, ?)
-	ON CONFLICT(task_id, round) DO UPDATE SET facts=excluded.facts, interpretation=excluded.interpretation`
+	ON CONFLICT(task_id) DO UPDATE SET round=excluded.round, facts=excluded.facts, interpretation=excluded.interpretation`
 
 func (s *Store) Handoff(task string, round int, facts any, interpretation string) error {
 	return changedOne(s.exec(upsertHandoff, task, round, jsonText{facts}, interpretation))

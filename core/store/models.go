@@ -39,13 +39,11 @@ func (s *Store) SaveModels(ctx context.Context, provider string, models map[stri
 		return err
 	}
 	defer tx.Rollback()
-	// queried_at is NOT NULL in the schema; nothing reads it.
-	now := stamp()
 	for model, info := range models {
-		_, err := tx.ExecContext(ctx, `INSERT INTO models(provider, model, context_window, configured, efforts, service_tiers, queried_at)
- VALUES (?, ?, ?, ?, nullif(?, 'null'), nullif(?, 'null'), ?)
+		_, err := tx.ExecContext(ctx, `INSERT INTO models(provider, model, context_window, configured, efforts, service_tiers)
+ VALUES (?, ?, ?, ?, nullif(?, 'null'), nullif(?, 'null'))
  ON CONFLICT(provider, model) DO UPDATE SET context_window=excluded.context_window, configured=excluded.configured, efforts=excluded.efforts,
- service_tiers=excluded.service_tiers, queried_at=excluded.queried_at`, provider, model, info.Window, info.Configured, jsonText{info.Efforts}, jsonText{info.ServiceTiers}, now)
+ service_tiers=excluded.service_tiers`, provider, model, info.Window, info.Configured, jsonText{info.Efforts}, jsonText{info.ServiceTiers})
 		if err != nil {
 			return err
 		}

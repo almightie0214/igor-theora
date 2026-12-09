@@ -244,7 +244,12 @@ func (r *Repo) writeTree(ctx context.Context, layers ...map[string]entry) (tree 
 	return strings.TrimSpace(string(out)), err
 }
 
-func (r *Repo) ExportDiff(ctx context.Context, base, candidate string) (Diff, error) {
+func (r *Repo) ExportDiff(ctx context.Context, base, candidate string) (result Diff, err error) {
+	release, err := r.HoldObjects(ctx)
+	if err != nil {
+		return Diff{}, err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 	from, err := r.exportTree(ctx, base)
 	if err != nil {
 		return Diff{}, err

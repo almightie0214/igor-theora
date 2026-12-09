@@ -87,7 +87,11 @@ func (l *live) recordItem(ev session.Event) error {
 		}
 		paths := []string{}
 		for line := range strings.SplitSeq(item.Output, "\n") {
-			if _, s, ok := strings.Cut(line, "; full output in "); ok {
+			_, s, ok := strings.Cut(line, "; full output in ")
+			if !ok {
+				_, s, ok = strings.Cut(line, "; head and tail in ")
+			}
+			if ok {
 				if path, ok := strings.CutSuffix(s, " ...]"); ok {
 					paths = append(paths, path)
 				}

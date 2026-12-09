@@ -148,6 +148,11 @@ func (r *Repo) initStore(ctx context.Context) error {
 }
 
 func (r *Repo) publishStore(ctx context.Context) (err error) {
+	release, err := r.HoldObjects(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 	parent := filepath.Dir(r.dir)
 	if err := os.MkdirAll(parent, 0700); err != nil {
 		return err
@@ -170,7 +175,11 @@ func (r *Repo) publishStore(ctx context.Context) (err error) {
 	if entries, err := os.ReadDir(r.dir); err == nil && len(entries) == 0 {
 		// Remove only an empty directory. If another publisher won,
 		// the rename below finds its nonempty store and validates it.
-		_ = os.Remove(r.dir)
+		if err := os.Remove(r.dir); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if _, ready := os.Lstat(filepath.Join(r.dir, "snapshot-empty-config")); ready != nil {
+				return err
+			}
+		}
 	}
 	if err := os.Rename(tmp, r.dir); err != nil {
 		// Another initializer may already have published its complete store.

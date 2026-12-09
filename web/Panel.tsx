@@ -83,15 +83,17 @@ interface PanelProps {
   close: () => void
   connectionError: string
   refresh: () => void
+  archive: () => Promise<void>
 }
 
-export function Panel({ detail, route, version, navigate, close, connectionError, refresh, tasks, chooseTask }: PanelProps) {
+export function Panel({ detail, route, version, navigate, close, connectionError, refresh, tasks, chooseTask, archive }: PanelProps) {
   const task = detail.summary
   const path = taskPath(task.id,route.conversation)
   const active = isRunning(task)
   const elapsed = task.started_at && (active || task.ended_at) && <Elapsed start={task.started_at} end={task.ended_at}/>
   const used = hasTokens(task.usage)
   const [confirm, setConfirm] = useState(false)
+  const [archiving, setArchiving] = useState(false)
   const [sending, setSending] = useState<{action: 'run'|'stop'; ended: string | null}>()
   const [actionError, setActionError] = useState<{stage: string; text: string}>()
   const mounted = useRef(false)
@@ -143,7 +145,13 @@ export function Panel({ detail, route, version, navigate, close, connectionError
     <div className="phead"><Picker task={task} tasks={tasks} choose={chooseTask}/>
       {(sending || active || canStart(task)) && <IconButton name={sending ? 'later' : active ? 'stop' : 'play'}
         label={sending ? (sending.action === 'run' ? '시작 중' : '멈추는 중') : active ? '멈춤…' : '시작'}
-        disabled={!!sending} onClick={() => active ? setConfirm(true) : changeRun('run')}/>}
+        disabled={!!sending || archiving} onClick={() => active ? setConfirm(true) : changeRun('run')}/>}
+      {!active && !sending && <IconButton name="inbox" label="Task 보관" disabled={archiving} onClick={async () => {
+        setArchiving(true)
+        try { await archive() }
+        catch (e) { setActionError({stage:'보관', text:errorText(e)}) }
+        finally { setArchiving(false) }
+      }}/>}
       <IconButton name="close" label="패널 닫기" onClick={close} /></div>
     <PanelTabs selected={selected} choose={choose}>
       {(task.round > 0 || elapsed || used) && <div className="meta task-meta">

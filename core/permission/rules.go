@@ -55,7 +55,7 @@ func Load(home, profile string) (*Rules, error) {
 		return nil, err
 	}
 	r := &Rules{file: filepath.Join(home, "config", "permissions.json"), profile: profile, lockPaths: make(map[string]string)}
-	targets := []string{filepath.Join(home, "config", "console-token"), filepath.Join(secrets, "**"), "~/.codex/auth.json", "~/.claude/.credentials.json"}
+	targets := []string{filepath.Join(home, "archive", "**"), filepath.Join(home, "config", "console-token"), filepath.Join(secrets, "**"), "~/.codex/auth.json", "~/.claude/.credentials.json"}
 	for _, name := range config.ProfileSecrets {
 		targets = append(targets, "~/"+name+"/**") // ** also matches the path itself, so files work too
 	}
@@ -110,13 +110,13 @@ func (r *Rules) loadFile(home string) error {
 		if err != nil {
 			return err
 		}
-		err = fileio.WriteNewFile(r.file, bytes, 0600)
-		if err == nil {
+		created, writeErr := fileio.WriteNewFile(r.file, bytes, 0600)
+		if writeErr != nil {
+			return writeErr
+		}
+		if created {
 			r.entries = append(r.entries, base...)
 			return nil
-		}
-		if !errors.Is(err, os.ErrExist) {
-			return err
 		}
 		data, err = fileio.ReadFile(r.file)
 	}

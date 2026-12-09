@@ -50,8 +50,13 @@ func (a *consoleAPI) routes() http.Handler {
 		"POST /api/push/subscribe":                      a.subscribePush,
 		"POST /api/push/unsubscribe":                    a.unsubscribePush,
 		"GET /api/projects":                             func(*http.Request) (any, error) { return a.db.Projects() },
-		"GET /api/tasks":                                func(*http.Request) (any, error) { return a.db.Tasks() },
-		"GET /api/tasks/{id}":                           func(r *http.Request) (any, error) { return a.db.ConsoleDetail(r.Context(), r.PathValue("id")) },
+		"GET /api/tasks":                                a.listTasks,
+		"GET /api/tasks/{id}":                           a.open(func(r *http.Request) (any, error) { return a.db.ConsoleDetail(r.Context(), r.PathValue("id")) }),
+		"POST /api/tasks/{id}/archive":                  a.archiveRequest,
+		"POST /api/conversations/{id}/archive":          a.archiveRequest,
+		"GET /api/archives":                             a.archives,
+		"PUT /api/archives/settings":                    a.archiveSettings,
+		"POST /api/archives/delete":                     a.deleteArchives,
 		"GET /api/tasks/{id}/sessions/{sid}/transcript": a.transcript,
 		"GET /api/tasks/{id}/sessions/{sid}/reports":    a.reports,
 		"GET /api/tasks/{id}/diff":                      a.diff,
@@ -91,6 +96,9 @@ func (a *consoleAPI) health(*http.Request) (any, error) {
 	data := map[string]any{"ok": err == nil}
 	a.mu.Lock()
 	data["last_push_failure"] = a.lastPushFailure
+	if cleanErr := errors.Join(a.startCleanupErr, a.retentionErr); cleanErr != nil {
+		data["cleanup_error"] = cleanErr.Error()
+	}
 	a.mu.Unlock()
 	if err != nil {
 		data["notification_error"] = err.Error()

@@ -17,18 +17,18 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (r *run) resolveWorktree(ctx context.Context, actual, tree string, paths []string) (string, error) {
+func (r *run) resolveWorktree(ctx context.Context, actual, tree string, paths []string) (resolved string, err error) {
 	root := filepath.Dir(r.work)
 	dir, err := os.MkdirTemp(root, "conflict-")
 	if err != nil {
 		return "", err
 	}
-	defer fileio.RemoveAll(dir)
+	defer func() { err = errors.Join(err, fileio.RemoveAll(dir)) }()
 	cache, err := os.MkdirTemp(root, "conflict-cache-")
 	if err != nil {
 		return "", err
 	}
-	defer fileio.RemoveAll(cache)
+	defer func() { err = errors.Join(err, fileio.RemoveAll(cache)) }()
 	index := filepath.Join(r.dir, "conflict-index")
 	env := r.copyEnv(index)
 	if _, err = userGit(ctx, actual, env, nil, "read-tree", tree); err != nil {
@@ -56,7 +56,7 @@ func (r *run) resolveWorktree(ctx context.Context, actual, tree string, paths []
 	if err != nil {
 		return "", err
 	}
-	defer fileio.RemoveAll(safe)
+	defer func() { err = errors.Join(err, fileio.RemoveAll(safe)) }()
 	s, err := snapshot.Open(ctx, dir, r.storeDir(), r.ref+"-resolution", nil)
 	if err != nil {
 		return "", err
@@ -105,7 +105,7 @@ func (r *run) conflictSessions(ctx context.Context, dir, cache string, paths, de
 }
 
 func (r *run) conflictSession(ctx context.Context, dir, cache string, p session.Provider, paths, deny []string) (res session.Result, err error) {
-	w, err := r.workerWithDeny(ctx, dir, cache, false, deny)
+	w, err := r.workerWithDeny(ctx, dir, cache, filepath.Join(cache, "state"), false, deny)
 	if err != nil {
 		return res, err
 	}

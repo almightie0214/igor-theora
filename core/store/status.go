@@ -8,6 +8,9 @@ import (
 )
 
 type TaskSummary struct {
+	Archived   bool        `json:"archived,omitzero"`
+	OpenedAt   string      `json:"opened_at"`
+	CreatedAt  string      `json:"created_at"`
 	Origin     string      `json:"origin_conversation,omitempty"`
 	ID         string      `json:"id"`
 	Status     string      `json:"status"`
@@ -29,33 +32,46 @@ type TaskSummary struct {
 }
 
 func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary, error) {
-	return readRows(db, `SELECT id,coalesce(origin_conversation,''),status,coalesce(end_reason,''),repo,base,coalesce(run_dir,''),
+	tasks, err := readRows(db, `SELECT id,coalesce(origin_conversation,''),status,coalesce(end_reason,''),repo,base,coalesce(run_dir,''),
 		(SELECT coalesce(max(number),0) FROM rounds WHERE task_id=t.id),
 		`+taskTotals+`,
 		(SELECT count(*) FROM decisions WHERE task_id=t.id AND notified=0)
-		 ,coalesce(spec->>'title',''),
+		 ,coalesce(t.title,''),
  (SELECT nullif(choice,'reset') FROM decisions WHERE task_id=t.id AND kind='intervention' ORDER BY rowid DESC LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary='등록함' ORDER BY id LIMIT 1),
  (SELECT started_at FROM rounds WHERE task_id=t.id ORDER BY number LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary=t.end_reason ORDER BY id DESC LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id ORDER BY sequence DESC LIMIT 1),
  (SELECT reason FROM decisions WHERE task_id=t.id AND kind='stop' AND t.status='stopped' ORDER BY rowid DESC LIMIT 1)
- FROM tasks t `+clause, func(r *sql.Rows, t *TaskSummary) error {
-		if err := r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop); err != nil {
-			return err
-		}
-		running, err := s.Running(t.ID)
-		t.Display = t.Status
-		switch {
-		case t.Reason == "passed":
-			t.Display = "stopped"
-		case running && t.Status != "landing":
-			t.Display = "running"
-		case !running && (t.Status == "running" || t.Status == "landing"):
-			t.Display = "끊김"
-		}
-		return err
+,t.created_at,t.opened_at,t.archived FROM task_list t `+clause, func(r *sql.Rows, t *TaskSummary) error {
+		return r.Scan(&t.ID, &t.Origin, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Dir, &t.Round, &t.Usage, &t.Unseen, &t.Title, &t.Stage, &t.Registered, &t.Started, &t.Ended, &t.LastEvent, &t.Stop, &t.CreatedAt, &t.OpenedAt, &t.Archived)
 	}, args...)
+	if err != nil {
+		return nil, err
+	}
+	for i := range tasks {
+		if err := s.taskDisplay(&tasks[i]); err != nil {
+			return nil, err
+		}
+	}
+	return tasks, nil
+}
+
+func (s *Store) taskDisplay(t *TaskSummary) error {
+	t.Display = t.Status
+	if t.Archived {
+		return nil
+	}
+	running, err := s.Running(t.ID)
+	switch {
+	case t.Reason == "passed":
+		t.Display = "stopped"
+	case running && t.Status != "landing":
+		t.Display = "running"
+	case !running && (t.Status == "running" || t.Status == "landing"):
+		t.Display = "끊김"
+	}
+	return err
 }
 
 func (s *Store) Tasks() ([]TaskSummary, error) { return s.summaries(s.db, "ORDER BY id") }
@@ -101,7 +117,7 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 		return d, err
 	}
 	defer tx.Rollback()
-	tasks, err := s.summaries(tx, "WHERE id=?", id)
+	tasks, err := s.summaries(tx, "WHERE id=? AND NOT archived", id)
 	if err != nil {
 		return d, err
 	}

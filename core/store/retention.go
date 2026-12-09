@@ -1,0 +1,81 @@
+package store
+
+import (
+	"database/sql"
+	"fmt"
+)
+
+type ArchiveItem struct {
+	ID, Repo, Title, Status, CreatedAt, OpenedAt, ArchivedAt string
+	PackHash, Dir                                            string
+}
+
+func nextItem(tx *sql.Tx, prefix, at string) (string, error) {
+	var id string
+	if err := tx.QueryRow(`INSERT INTO item_sequences VALUES(?,1) ON CONFLICT(prefix)
+		DO UPDATE SET last_number=last_number+1 RETURNING prefix||last_number`, prefix).Scan(&id); err != nil {
+		return "", err
+	}
+	_, err := tx.Exec("INSERT INTO item_lifetimes(id,created_at,opened_at) VALUES(?,?,?)", id, at, at)
+	return id, err
+}
+
+const retentionSQL = `SELECT i.id,coalesce(i.repo,t.repo,c.repo),coalesce(i.title,t.spec->>'title',c.title,''),
+ coalesce(i.status,t.status,(SELECT role FROM events WHERE conversation_id=c.id AND kind='status' ORDER BY id DESC LIMIT 1),'idle'),
+ i.created_at,i.opened_at,coalesce(i.archived_at,''),coalesce(i.pack_hash,''),coalesce(t.run_dir,c.dir,'')
+ FROM item_lifetimes i LEFT JOIN tasks t ON t.id=i.id LEFT JOIN conversations c ON c.id=i.id`
+
+func scanItem(row interface{ Scan(...any) error }, item *ArchiveItem) error {
+	return row.Scan(&item.ID, &item.Repo, &item.Title, &item.Status, &item.CreatedAt, &item.OpenedAt, &item.ArchivedAt, &item.PackHash, &item.Dir)
+}
+
+func (s *Store) RetentionItems() ([]ArchiveItem, error) {
+	return readRows(s.db, retentionSQL+" ORDER BY i.id", func(r *sql.Rows, item *ArchiveItem) error { return scanItem(r, item) })
+}
+
+func (s *Store) ArchiveItem(id string) (ArchiveItem, error) {
+	var item ArchiveItem
+	err := scanItem(s.db.QueryRow(retentionSQL+" WHERE i.id=?", id), &item)
+	return item, err
+}
+
+func (s *Store) TouchItem(id string) error {
+	return changedOne(s.exec("UPDATE item_lifetimes SET opened_at=? WHERE id=? AND archived_at IS NULL", stamp(), id))
+}
+
+func (s *Store) DeleteArchived(id string) error {
+	return s.write(func(tx *sql.Tx) error {
+		if err := s.removeArchivedTaskLock(tx, id); err != nil {
+			return err
+		}
+		return changedOne(tx.Exec("DELETE FROM item_lifetimes WHERE id=? AND archived_at IS NOT NULL", id))
+	})
+}
+
+func (s *Store) ArchiveDays() (int, error) {
+	var days int
+	err := s.db.QueryRow("SELECT coalesce((SELECT days FROM archive_settings),0)").Scan(&days)
+	return days, err
+}
+
+func (s *Store) SetArchiveDays(days int) error {
+	if days == 0 {
+		_, err := s.exec("DELETE FROM archive_settings")
+		return err
+	}
+	_, err := s.exec("INSERT INTO archive_settings VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET days=excluded.days", days)
+	return err
+}
+
+// SQLite reuses checkpointed frames while a console connection stays open. Reclaim
+// the high-water allocation at maintenance time without capping the writer.
+func (s *Store) Checkpoint() error {
+	var busy, frames, copied int
+	if err := s.db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &copied); err != nil {
+		return err
+	}
+	if busy != 0 {
+		return fmt.Errorf("WAL 정리 대기: 전체 %d프레임 중 %d개 반영", frames, copied)
+	}
+	return nil
+}

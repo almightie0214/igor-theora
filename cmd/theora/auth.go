@@ -28,15 +28,14 @@ func consoleToken(home string) (string, error) {
 		var secret [32]byte
 		rand.Read(secret[:])
 		token := hex.EncodeToString(secret[:])
-		err = fileio.WriteNewFile(path, []byte(token), 0600)
-		if err == nil {
+		created, writeErr := fileio.WriteNewFile(path, []byte(token), 0600)
+		if writeErr != nil {
+			return "", writeErr
+		}
+		if created {
 			return token, nil
 		}
-		writeErr := err
 		data, err = fileio.ReadFile(path)
-		if err != nil {
-			return "", errors.Join(writeErr, err)
-		}
 	}
 	if err != nil {
 		return "", err

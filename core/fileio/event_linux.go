@@ -24,6 +24,14 @@ func eventPath(home, purpose, task string) string {
 	return filepath.Join(home, "data", fmt.Sprintf("event-%x", key[:16]))
 }
 
+func RemoveEvent(home, purpose, task string) error {
+	err := os.Remove(eventPath(home, purpose, task))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 func CreateEvent(home, purpose, task string, exclusive bool) (*Event, error) {
 	path := eventPath(home, purpose, task)
 	if err := unix.Mkfifo(path, 0600); err != nil && !errors.Is(err, unix.EEXIST) {

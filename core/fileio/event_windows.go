@@ -34,6 +34,9 @@ func eventName(home, purpose, task string) (*uint16, error) {
 
 type Event struct{ handle windows.Handle }
 
+// Windows drops the named kernel event with its final handle.
+func RemoveEvent(home, purpose, task string) error { return nil }
+
 func CreateEvent(home, purpose, task string, exclusive bool) (*Event, error) {
 	name, err := eventName(home, purpose, task)
 	if err != nil {
