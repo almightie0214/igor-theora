@@ -15,7 +15,7 @@ function Specification({p}: {p: Pending}) {
   const spec = p.spec!
   const words = p.human_words
   const rows = [
-    ['바라는 결과',spec.outcome],
+    ['제목',spec.title], ['바라는 결과',spec.outcome],
     ['완료 기준',spec.criteria.map((c,i) => <div key={i}>{c.text} <span className="tag">{c.verify === 'auto' ? '자동 검사' : '리뷰'}</span></div>)],
     ['범위 밖',spec.out_of_scope?.join('\n') || '없음'],['제약',spec.constraints?.join('\n') || '없음'],
     ...(spec.design?.length ? [['설계서',spec.design.join('\n')] as const] : []),

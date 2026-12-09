@@ -84,7 +84,7 @@ func newTask(t *testing.T) *taskFixture {
 			t.Error(err)
 		}
 	})
-	f.task = taskloop.Task{Repo: filepath.Join(f.root, "project"), Base: "main", Outcome: "Publish the requested document", Criteria: []gate.Criterion{{Text: "The requested document is present", Verify: "review"}}}
+	f.task = taskloop.Task{Repo: filepath.Join(f.root, "project"), Base: "main", Title: "Publish the document", Outcome: "Publish the requested document", Criteria: []gate.Criterion{{Text: "The requested document is present", Verify: "review"}}}
 	f.gitAt(f.root, "clone", "--local", template, f.task.Repo)
 	f.git("remote", "remove", "origin")
 	f.opts = taskloop.Options{Home: home, Profile: profile, Store: db, WorkerExe: workerPath, Progress: &f.log,

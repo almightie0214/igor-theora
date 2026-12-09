@@ -138,7 +138,7 @@ func (r *run) workPiece(p *piece, report *pieceReport, findings []session.Findin
 	}
 	ask := harnessTool("ask", "Ask the orchestrator and wait for an answer.", []string{"question"}, nil, func(ctx context.Context, a toolArgs) toolResult { return r.ask(ctx, p, a.values["question"]) })
 	brief := "# Piece " + p.ID + "\n" + p.Description + r.mcpWarnings
-	s := session.Session{Role: "implementer", Provider: r.opts.roles.Implementer, Contract: contract, TaskBrief: r.task.brief(), AgentsMD: r.agents, ClaudeMD: r.claude, Brief: brief,
+	s := session.Session{Role: "implementer", WorkDir: r.work, Provider: r.opts.roles.Implementer, Contract: contract, TaskBrief: r.task.brief(), AgentsMD: r.agents, ClaudeMD: r.claude, Brief: brief,
 		Tools: session.Tools{Executor: w, Findings: findings, MCPProgress: r.mcpProgress, Acceptance: p.Acceptance, Harness: []session.HarnessTool{ask}}}
 	checkpoint, err := r.pieceSession(p.ID, report, notice, &s)
 	if err != nil {

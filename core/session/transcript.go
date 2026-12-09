@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -13,6 +14,7 @@ import (
 
 // Only offsets stay resident after a turn leaves the live tail.
 type transcript struct {
+	compact    int
 	lastNotice int   // Highest numbered harness message already written.
 	historyEnd int64 // End of the history section committed by the last memory record.
 	file       *os.File
@@ -20,8 +22,10 @@ type transcript struct {
 	err        error
 }
 type entry[T any] struct {
+	At          string      `json:"at"`
 	ID          int         `json:"id"`
 	Source      string      `json:"source"`
+	Cut         bool        `json:"cut,omitzero"`
 	Seq         int         `json:"seq,omitzero"`
 	ReviewTurn  string      `json:"review_turn,omitempty"`
 	Instruction string      `json:"instruction,omitempty"`
@@ -37,13 +41,13 @@ func (t *transcript) add(source string, item any, work *WorkFact) int {
 }
 
 func (t *transcript) writeEntry(row entry[any]) int {
-	row.ID = len(t.ends)
-	return t.write(row)
+	return t.write(exchangeRow[any]{entry: row})
 }
 
 type exchangeRow[T any] struct {
 	entry[T]
-	Exchange          T              `json:"exchange"`
+	Exchange          T              `json:"exchange,omitempty"`
+	CompactPercent    int            `json:"compact_percent,omitzero"`
 	Memo              bool           `json:"memo,omitzero"`
 	Error             string         `json:"error,omitempty"`
 	ReasoningAccounts map[int]string `json:"reasoning_accounts,omitempty"`
@@ -51,7 +55,10 @@ type exchangeRow[T any] struct {
 
 // Provider envelopes are archived alongside items, but recall only reads items.
 func (t *transcript) exchange(source string, value any, memo bool, err error) {
-	line := exchangeRow[any]{entry: entry[any]{ID: len(t.ends), Source: source}, Exchange: value, Memo: memo}
+	line := exchangeRow[any]{entry: entry[any]{Source: source}, Exchange: value, Memo: memo}
+	if source == "model_request" && !memo {
+		line.CompactPercent = t.compact
+	}
 	if resp, ok := value.(*codex.Response); ok && !memo {
 		for i, item := range resp.Items {
 			if item.ReasoningAccount != "" {
@@ -68,7 +75,9 @@ func (t *transcript) exchange(source string, value any, memo bool, err error) {
 	t.write(line)
 }
 
-func (t *transcript) write(value any) int {
+func (t *transcript) write(value exchangeRow[any]) int {
+	value.ID = len(t.ends)
+	value.At = time.Now().UTC().Format(time.RFC3339Nano)
 	if t.err != nil {
 		return 0
 	}

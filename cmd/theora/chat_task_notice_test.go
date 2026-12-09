@@ -71,7 +71,7 @@ func TestChatTaskNotice(t *testing.T) {
 	provider := make(chatProvider)
 	s := chatStart(t, repo, provider.chatServe)
 	s.sendMessage(s.path, "Register the cover Task and write a handover note.")
-	register := testdir.Call("task_add", "base", "main", "outcome", "Produce a cover",
+	register := testdir.Call("task_add", "title", "Book cover", "base", "main", "outcome", "Produce a cover",
 		"criteria", []map[string]string{{"text": "The cover is ready", "verify": "review"}},
 		"out_of_scope", []string{"Printing"})
 	write := testdir.Call("write", "path", "handover.txt", "content", "Cover commissioned.")

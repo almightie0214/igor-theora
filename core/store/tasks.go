@@ -35,10 +35,10 @@ func changedOne(result sql.Result, err error) error {
 }
 
 func (s *Store) StartTask(id, dir, ref, workspace string) error {
-	return s.updateEvent(id, 0, "", "task_status", "running", "UPDATE tasks SET run_dir=?,snapshot_ref=?,workspace=?,status='running' WHERE id=? AND status='waiting'", dir, ref, workspace, id)
+	return s.updateEvent(id, 0, "", "task_status", "running", "UPDATE tasks SET run_dir=?,snapshot_ref=?,workspace=?,status='running',end_reason=NULL WHERE id=? AND run_dir IS NULL", dir, ref, workspace, id)
 }
 
-func (s *Store) StopTask(id, reason, detail string) error {
+func (s *Store) StopTask(id, reason, detail, providerDetail string) error {
 	var roundErr error
 	err := s.write(func(tx *sql.Tx) error {
 		_, roundErr = tx.Exec("UPDATE rounds SET ended_at=? WHERE task_id=? AND ended_at IS NULL", stamp(), id)
@@ -51,6 +51,9 @@ func (s *Store) StopTask(id, reason, detail string) error {
 		}
 		if reason != "passed" {
 			d := Decision{Kind: "stop", Actor: "harness", Situation: "Task 끝남", Choice: reason, Reason: detail, RecordedAt: stamp()}
+			if providerDetail != "" {
+				d.Actor, d.Situation = "provider", providerDetail
+			}
 			if err := tx.QueryRow("SELECT coalesce(max(number),0) FROM rounds WHERE task_id=?", id).Scan(&d.Round); err != nil {
 				return err
 			}

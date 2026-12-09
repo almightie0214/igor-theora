@@ -1,9 +1,10 @@
 import { Fragment, useMemo, useState } from 'react'
 import { taskEndpoint } from './api'
 import { CopyButton, Icon } from './icons'
+import { rowTime } from './detail'
 import { useRead } from './useRead'
 
-type Counts = { path: string; added: number | null; deleted: number | null }
+type Counts = { at: string; path: string; added: number | null; deleted: number | null }
 type Comparison = { base: string; end: string; files: Counts[] }
 
 // Group adjacent lines so a large added file does not create a DOM node per line.
@@ -52,7 +53,7 @@ function Files({ diff, path }: { diff: Comparison; path: string }) {
     {diff.files.map(f => {
       const open = file === f.path
       return <Fragment key={f.path}><div className="dfile"><button aria-expanded={open} title={f.path}
-        onClick={() => setFile(open ? '' : f.path)}><Icon name={open ? 'down' : 'chev'}/><span className="p">{f.path}</span>
+        onClick={() => setFile(open ? '' : f.path)}><Icon name={open ? 'down' : 'chev'}/><span className="p">{f.path}</span><time dateTime={f.at} title={f.at}>{rowTime(f.at)}</time>
         {f.added === null ? <span className="dim">이진</span> : <><span className="plus">+{f.added}</span><span className="minus">−{f.deleted}</span></>}</button>
         {open && <CopyButton text={f.path} label="경로 복사"/>}</div>
         {open && <>

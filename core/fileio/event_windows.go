@@ -59,6 +59,9 @@ func OpenEventSender(home, purpose, task string) (*Event, error) {
 		return nil, err
 	}
 	h, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

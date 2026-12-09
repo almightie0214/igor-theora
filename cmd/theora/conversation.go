@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -24,9 +23,9 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (a *consoleAPI) openConversations(ctx context.Context, exe string) {
-	opts := conversation.Options{Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(exe), workerName), Delta: a.publishDelta,
-		RunTask:  func(id string) error { return a.startDetached(exe, id) },
+func (a *consoleAPI) openConversations(ctx context.Context) {
+	opts := conversation.Options{Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta,
+		RunTask:  a.startDetached,
 		StopTask: func(id string) error { return signalStop(a.home, id) },
 		TaskStatus: func(ctx context.Context, id string) (string, error) {
 			var args []string
@@ -61,38 +60,6 @@ func (a *consoleAPI) loadConversationRoles() {
 	}
 	a.conversations.SetProviders(chat, reader, judge, err)
 }
-func (a *consoleAPI) startDetached(exe, id string) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.starting[id] {
-		return errors.New("Task가 이미 실행 중")
-	}
-	dir := filepath.Join(a.home, "data", "run-logs")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(filepath.Join(dir, id+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	cmd := exec.Command(exe, "run", id)
-	cmd.Stdout, cmd.Stderr = f, f
-	cmd.Env = append(os.Environ(), "THEORA_HOME="+a.home)
-	detach(cmd)
-	if err = cmd.Start(); err != nil {
-		return err
-	}
-	a.starting[id] = true
-	go func() {
-		cmd.Wait()
-		a.mu.Lock()
-		delete(a.starting, id)
-		a.mu.Unlock()
-	}()
-	return nil
-}
-
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
 		"GET /api/projects/branch":                       projectBranch,

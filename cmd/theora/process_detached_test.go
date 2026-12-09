@@ -69,7 +69,7 @@ func processDetachedModel(t *testing.T, started chan<- struct{}, release <-chan 
 					return testdir.Text("The task was registered."), nil
 				}
 			}
-			return reply(call("task_add", "base", "main", "outcome", "Publish the note", "criteria", []map[string]string{{"text": "The note is ready", "verify": "review"}}, "out_of_scope", []string{"Other files"})), nil
+			return reply(call("task_add", "title", "Edition note", "base", "main", "outcome", "Publish the note", "criteria", []map[string]string{{"text": "The note is ready", "verify": "review"}}, "out_of_scope", []string{"Other files"})), nil
 		case testdir.HasTool(q, "spawn"):
 			select {
 			case started <- struct{}{}:

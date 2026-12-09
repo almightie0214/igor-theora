@@ -117,9 +117,7 @@ func (s *Store) Origin(task string) (*TaskOrigin, error) {
 	return taskOrigin(tx, task)
 }
 func (s *Store) ConversationTasks(id string) ([]TaskSummary, error) {
-	return readRows(s.db, `SELECT id,status,coalesce(end_reason,''),repo,base,coalesce(spec->>'outcome','') FROM tasks WHERE origin_conversation=?1 OR id=(SELECT task_id FROM conversations WHERE id=?1) ORDER BY rowid`, func(r *sql.Rows, t *TaskSummary) error {
-		return r.Scan(&t.ID, &t.Status, &t.Reason, &t.Repo, &t.Base, &t.Title)
-	}, id)
+	return s.summaries(s.db, "WHERE origin_conversation=?1 OR id=(SELECT task_id FROM conversations WHERE id=?1) ORDER BY rowid", id)
 }
 
 type Todo struct {

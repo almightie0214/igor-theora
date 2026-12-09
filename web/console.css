@@ -43,7 +43,10 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .kbd{font:11px var(--mono);color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px}
 .cnt{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:var(--on-accent);font-size:11px;line-height:18px;text-align:center;font-weight:600}
 .shead{font-size:12px;color:var(--muted);padding:10px 8px 2px;display:flex;justify-content:space-between;align-items:center}
-.sub{font-size:12px;color:var(--muted);padding:0 8px 4px 32px;margin-top:-2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task-id{width:var(--task-id-width);flex:none;font:12px var(--mono);color:var(--muted)}
+.task-actions{display:inline-flex;align-items:center}
+.batch-tasks{list-style:none;margin:8px 0;padding:0;max-height:55vh;overflow:auto}
+.batch-tasks li{padding:4px 0;overflow-wrap:anywhere}
 .sfoot{margin-top:auto;border-top:1px solid var(--line);padding-top:6px}
 .sfoot .line{display:flex;align-items:center;gap:4px}
 .proj{display:flex;align-items:center;gap:4px;height:32px}
@@ -98,11 +101,11 @@ option{background:var(--raised);color:var(--ink)}
 .tpick{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;white-space:nowrap}
 .tpick .id{font:12px var(--mono);color:var(--muted);flex:none}
 .tpick .tt{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.ptabs{display:flex;gap:2px;padding:0 8px;height:40px;align-items:center;border-bottom:1px solid var(--line);flex:none}
-.ptab{height:28px;min-width:28px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer;font-size:13px}
+.ptabs{container:task-tabs / inline-size;display:flex;gap:2px;padding:0 8px;height:40px;align-items:center;border-bottom:1px solid var(--line);flex:none}
+.ptab{white-space:nowrap;height:28px;min-width:28px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer;font-size:13px}
 .ptab:hover{background:var(--hover);color:var(--ink)}
-.ptab[aria-selected=true]{background:var(--sel);color:var(--ink);padding:0 10px 0 8px;font-weight:500}
-.ptab .lb{display:none} .ptab[aria-selected=true] .lb{display:inline}
+.ptab[aria-selected=true]{background:var(--sel);color:var(--ink)}
+@container task-tabs (max-width: 40rem){.ptab > svg{display:none}}
 .ptabs .meta{margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .pbody{flex:1;overflow:auto;padding:12px 14px 24px;min-height:0}
 .menu{position:absolute;z-index:5;padding:4px;display:none;animation:fade var(--t-base);min-width:200px}

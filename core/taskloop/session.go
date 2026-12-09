@@ -15,7 +15,7 @@ import (
 )
 
 func (r *run) event(piece, role, kind, summary, path string) error {
-	return r.opts.Store.Event(r.task.ID, r.round, piece, role, kind, strings.Join(strings.Fields(summary), " "), path)
+	return r.opts.Store.Event(r.task.ID, r.round, piece, role, kind, strings.Join(strings.Fields(summary), " "), path, nil)
 }
 func (r *run) gateSession(ctx context.Context, role string, s session.Session) (session.Result, error) {
 	s.Role, s.Provider = role, r.opts.roles.Reviewer
@@ -167,6 +167,9 @@ func (r *run) recordEvent(piece, role, path string, e session.Event) error {
 	if e.MCP != nil {
 		return r.recordMCP(piece, role, path, *e.MCP)
 	}
+	if e.Response != nil {
+		return r.recordResponse(piece, role, path, e)
+	}
 	kind, summary := eventSummary(e)
 	if e.Memo {
 		kind = "memo_" + kind
@@ -209,7 +212,10 @@ func (p usageProvider) record(round int, resp codex.Response, err error) error {
 		return p.run.opts.Store.Usage(p.run.task.ID, round, p.piece, p.role, p.sessionID, provider, model, account, u)
 	}
 	for _, t := range resp.Tried {
-		if err := write(t.Provider, t.Model, t.Account, t.Usage); err != nil {
+		if t.Usage == nil {
+			continue
+		}
+		if err := write(t.Provider, t.Model, t.Account, *t.Usage); err != nil {
 			return err
 		}
 	}
@@ -223,8 +229,6 @@ func eventSummary(e session.Event) (kind, summary string) {
 	switch {
 	case e.Request != nil:
 		return "model_request", fmt.Sprintf("%d items, %d tools", len(e.Request.Items), len(e.Request.Tools))
-	case e.Response != nil:
-		return "model_response", fmt.Sprintf("%s/%s %s, %d items", e.Response.Provider, e.Response.Model, e.Response.Status, len(e.Response.Items))
 	case e.Compaction != nil:
 		return "compaction", fmt.Sprintf("%d input tokens, items %d-%d", e.Compaction.InputTokens, e.Compaction.First, e.Compaction.Last)
 	case e.Window != nil:

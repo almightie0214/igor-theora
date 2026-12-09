@@ -1,12 +1,10 @@
 package session
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -15,183 +13,146 @@ type Transcript struct {
 	Head struct {
 		ContractBytes int `json:"contract_bytes"`
 		ToolBytes     int `json:"tool_bytes"`
-		ToolCount     int `json:"tool_count"`
 		InputBytes    int `json:"input_bytes"`
 	} `json:"head"`
-	Segments []transcriptSegment `json:"segments"`
-	Tail     []tailItem          `json:"tail"`
-	Commands []shellCommand      `json:"commands"`
+	ContextTokens *int           `json:"context_tokens"`
+	ContextWindow int            `json:"context_window"`
+	MemoBytes     int            `json:"memo_bytes"`
+	TailBytes     int            `json:"tail_bytes"`
+	CompactedAt   string         `json:"compacted_at,omitempty"`
+	CompactLimit  int            `json:"compact_limit"`
+	Commands      []shellCommand `json:"commands"`
 }
 
-type transcriptSegment struct {
-	First      int      `json:"first_id"`
-	Last       int      `json:"last_id"`
-	RecordedAt *string  `json:"recorded_at"`
-	Changed    []string `json:"changed_files"`
-	Reads      int      `json:"read_files"`
-	Commands   int      `json:"commands"`
-	Failed     int      `json:"failed"`
-	Stopped    int      `json:"stopped"`
-	Memo       workMemo `json:"memo"`
-	Dropped    []int    `json:"dropped_ids"`
-	MemoError  string   `json:"memo_error,omitempty"`
-}
-type tailItem struct {
-	ID      int    `json:"id"`
-	Kind    string `json:"kind"`
-	Summary string `json:"summary"`
-}
+type itemSize struct{ id, bytes int }
 
 type inspection struct {
 	Transcript
-	taskBriefSeen bool
-	failed        bool
-	work          []WorkFact
-	requested     map[string]int
-	background    map[uint64]int
-	polls         map[string]uint64
+	briefBytes, compact int
+	tail                []itemSize
+	instructions        map[int]int
+	requested           map[string]int
+	background          map[uint64]int
+	polls               map[string]uint64
 }
 
-// ReadTranscript reads complete JSONL records, retaining only console facts.
-func ReadTranscript(ctx context.Context, path string) (Transcript, error) {
-	s := inspection{requested: map[string]int{}, background: map[uint64]int{}, polls: map[string]uint64{}}
-	s.Tail = []tailItem{}
-	s.Commands = []shellCommand{}
-	s.Segments = []transcriptSegment{}
+type inspectionRow struct {
+	entry[json.RawMessage]
+	Memo           bool
+	Error          string
+	CompactPercent int `json:"compact_percent"`
+	Exchange       struct{ Usage codex.Usage }
+}
+
+// Each model response precedes its individual items, even after a failed call.
+func inspectRows(ctx context.Context, path string, visit func(inspectionRow) error) error {
+	failed := false
 	for line, err := range transcriptLines(ctx, path) {
 		if err != nil {
-			return Transcript{}, err
+			return err
 		}
-		if err := s.line(line); err != nil {
-			return Transcript{}, err
+		var row inspectionRow
+		if err := json.Unmarshal(line, &row); err != nil {
+			return err
 		}
-	}
-	return s.Transcript, nil
-}
-
-func (s *inspection) line(line []byte) error {
-	var row struct {
-		entry[json.RawMessage]
-		Memo  bool
-		Error string
-	}
-	if err := json.Unmarshal(line, &row); err != nil {
-		return err
-	}
-	if row.Source == "model_response" {
-		if !row.Memo {
-			s.failed = row.Error != ""
+		if row.Source == "model_response" && !row.Memo {
+			failed = row.Error != ""
 		}
-	} else if err := s.consume(row.entry); err != nil {
-		return err
+		if row.Source == "model" && failed {
+			continue
+		}
+		if err := visit(row); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func (s *inspection) consume(row entry[json.RawMessage]) error {
+func ReadTranscript(ctx context.Context, path string, ended bool) (Transcript, error) {
+	s := inspection{instructions: map[int]int{}, requested: map[string]int{}, background: map[uint64]int{}, polls: map[string]uint64{}}
+	s.Commands = []shellCommand{}
+	err := inspectRows(ctx, path, s.consume)
+	for _, item := range s.tail {
+		s.TailBytes += item.bytes
+	}
+	s.CompactLimit = compactLimit(s.ContextWindow, s.compact)
+	if ended {
+		for i := range s.Commands {
+			c := &s.Commands[i]
+			c.Cut = c.Exit == nil && c.NotRun == "" && c.Stopped == ""
+		}
+	}
+	return s.Transcript, err
+}
+
+func (s *inspection) consume(row inspectionRow) error {
 	switch row.Source {
+	case "model_response":
+		if !row.Memo && row.Error == "" {
+			u := row.Exchange.Usage
+			s.ContextTokens = nil
+			if u.Known.Input || u.Input != 0 {
+				s.ContextTokens = new(u.Input)
+			}
+		}
+		return nil
+	case "model_request":
+		if !row.Memo {
+			s.compact = row.CompactPercent
+		}
+		return nil
+	case "window", "overflow_window":
+		return json.Unmarshal(row.Item, &s.ContextWindow)
 	case "instructions":
-		var v string
-		if err := json.Unmarshal(row.Item, &v); err != nil {
+		var text string
+		if err := json.Unmarshal(row.Item, &text); err != nil {
 			return err
 		}
-		s.Head.ContractBytes = len(v)
+		s.Head.ContractBytes += len(text)
 		return nil
 	case "tool":
-		s.Head.ToolCount++
 		s.Head.ToolBytes += len(row.Item)
 		return nil
-	case "memory":
-		if row.Segment == nil {
-			return errors.New("missing compaction data")
-		}
-		s.segment(*row.Segment)
-		return nil
-	case "head", "task_brief", "model", "tool_output", "harness", "human", "status":
+	case "task_brief", "project_instructions", "head", "model", "tool_output", "harness", "human", "status", "memory":
 	default:
 		return nil
 	}
 	return s.consumeItem(row)
 }
-func (s *inspection) consumeItem(row entry[json.RawMessage]) error {
+
+func (s *inspection) consumeItem(row inspectionRow) error {
 	var item codex.Item
 	if err := json.Unmarshal(row.Item, &item); err != nil {
 		return err
 	}
 	switch row.Source {
 	case "task_brief":
-		if s.taskBriefSeen {
-			s.Tail = append(s.Tail, tailItem{row.ID, "message", "변경한 Task 명세"})
-			return nil
-		}
-		s.taskBriefSeen = true
-		fallthrough
+		s.Head.InputBytes += len(item.Text) - s.briefBytes
+		s.briefBytes = len(item.Text)
+	case "project_instructions":
+		s.Head.ContractBytes += len(item.Text)
 	case "head":
 		s.Head.InputBytes += len(item.Text)
-	default:
-		if row.Source == "model" && s.failed {
-			return nil
+	case "memory":
+		if row.Segment == nil {
+			return errors.New("missing compaction data")
 		}
-		s.shellItem(row, item)
-		if row.Work != nil {
-			s.work = append(s.work, *row.Work)
-		}
-		if row.Source != "status" {
-			v := cmp.Or(item.Name, item.Text, item.Output, item.Kind)
-			first, _, _ := strings.Cut(v, "\n")
-			for i := range first {
-				if i >= 240 {
-					first = first[:i] + "…"
-					break
-				}
+		s.CompactedAt = row.At
+		s.MemoBytes = len(item.Text)
+		for _, d := range row.Segment.Instructions {
+			if d.Status == "유효" {
+				s.MemoBytes += s.instructions[d.ID]
 			}
-			s.Tail = append(s.Tail, tailItem{row.ID, item.Kind, strings.Clone(first)})
+		}
+		s.tail = slices.DeleteFunc(s.tail, func(t itemSize) bool { return t.id <= row.Segment.Last })
+	default:
+		s.shellItem(row.entry, item)
+		if row.Source != "status" {
+			s.tail = append(s.tail, itemSize{row.ID, len(row.Item) + len(row.Usage)})
+			if row.Instruction != "" {
+				s.instructions[row.ID] = len(item.Text) + len(item.Output)
+			}
 		}
 	}
 	return nil
-}
-
-func (s *inspection) segment(seg segment) {
-	v := transcriptSegment{Changed: []string{}, First: seg.First, Last: seg.Last, Memo: seg.Note, MemoError: seg.MemoError, Dropped: seg.Dropped}
-	var facts []WorkFact
-	for _, f := range s.work {
-		if (f.Item >= seg.First && f.Item <= seg.Last) || slices.Contains(seg.BackgroundIDs, f.Item) {
-			facts = append(facts, f)
-		}
-	}
-	v.summarize(facts)
-	s.Segments = append(s.Segments, v)
-	s.Tail = slices.DeleteFunc(s.Tail, func(t tailItem) bool { return t.ID <= seg.Last })
-	s.work = slices.DeleteFunc(s.work, func(f WorkFact) bool { return f.Item <= seg.Last && f.Background == 0 })
-}
-func (v *transcriptSegment) summarize(facts []WorkFact) {
-	read := map[string]bool{}
-	// A poll or completion supersedes the earlier state of a background command.
-	last := map[uint64]int{}
-	for _, f := range facts {
-		if f.Background != 0 {
-			last[f.Background] = f.Item
-		}
-	}
-	for _, f := range facts {
-		if f.Background != 0 && last[f.Background] != f.Item {
-			continue
-		}
-		switch f.Action {
-		case "read":
-			read[f.Path] = true
-		case "changed":
-			if !slices.Contains(v.Changed, f.Path) {
-				v.Changed = append(v.Changed, f.Path)
-			}
-		case "shell":
-			v.Commands++
-			if f.Stopped != "" {
-				v.Stopped++
-			} else if f.Error != "" || (f.Exit != nil && *f.Exit != 0) {
-				v.Failed++
-			}
-		}
-	}
-	v.Reads = len(read)
 }

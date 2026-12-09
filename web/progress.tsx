@@ -1,9 +1,9 @@
 import { TokenUsage } from './TokenUsage'
-import type { ShellCommand } from './transcript'
+import { commandResult, matches, type ShellCommand } from './transcript'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Findings } from './Reviews'
 import { CopyButton, Icon, IconButton } from './icons'
-import { endReason, errorText, isRunning, isStopped, request, taskEndpoint } from './api'
+import { endReason, errorText, isRunning, isStopped, request, taskEndpoint, type Decision } from './api'
 import { byteSize, DecisionAge, Elapsed, duration, stageNames, timeOf, type Check, type Detail, type Landing, type Piece, type Round, type Verdict } from './detail'
 
 const signals: Record<string, string> = {
@@ -41,6 +41,11 @@ function LandingStatus({ landing }: { landing: Landing }) {
   </>
 }
 
+export function DecisionReason({ decision }: { decision: Decision }) {
+  return decision.provider_detail ? <details className="provider-detail"><summary>{decision.reason}</summary>
+    <pre className="tail">{decision.provider_detail}</pre></details> : <span className="r">{decision.reason}</span>
+}
+
 function Now({ detail }: { detail: Detail }) {
   const { summary: task, coordinator, decisions, rounds, landing } = detail
   const stopped = isStopped(task)
@@ -54,7 +59,7 @@ function Now({ detail }: { detail: Detail }) {
   const phoneLine = [signalText && '무진전 신호 · ' + signalText,
     coordinator && '조율자 세션 ' + coordinator.id, coordinator?.last_tool?.name,
     coordinator?.context_usage != null && Math.round(coordinator.context_usage * 100) + '%'].filter(Boolean).join(' · ')
-  const stopReason = decisions.findLast(decision => decision.kind === 'stop')?.reason
+  const stop = task.display_status === 'stopped' && decisions.findLast(decision => decision.kind === 'stop')
   const lastDecision = decisions.findLast(decision => decision.actor === 'orchestrator')
   const stages = ['feedback', stage === 'piece_fix' ? 'piece_fix' : 'new_session', 'split', 'stop']
   const stageIndex = stages.indexOf(stage ?? '')
@@ -67,7 +72,7 @@ function Now({ detail }: { detail: Detail }) {
         <span key={key} className={stage === key ? 'here' : ''}>
           {stage === key && <i className={'dot ' + (key === 'stop' ? 'err' : 'warn')} />}{stageNames[key]}</span>)}</div>
 </div>
-    {stopped && stopReason && <div className="nowrow"><span className="source-text">{stopReason}</span></div>}
+    {stopped && stop && <div className="nowrow source-text"><DecisionReason decision={stop}/></div>}
     {!stopped && <>
       {signalText && <div className="nowrow now-desktop">
         <Pill tone="warn">무진전 · {signalText}</Pill>
@@ -98,7 +103,7 @@ function LastFailure({ task, sessions }: { task: string; sessions: string }) {
       for (const id of sessions.split(',')) {
         const transcript = await request<{ commands: ShellCommand[] }>(
           taskEndpoint(task) + '/sessions/' + id + '/transcript', undefined, abort.signal)
-        const failed = transcript.commands.findLast(c => c.stopped || (c.exit_code != null && c.exit_code !== 0))
+        const failed = transcript.commands.findLast(c => matches('실패', c))
         if (failed) {
           if (!abort.signal.aborted) setCommand(failed)
           return
@@ -112,7 +117,7 @@ function LastFailure({ task, sessions }: { task: string; sessions: string }) {
   }, [task, sessions])
   if (error) return <div className="interp">출력 기록 · {error}</div>
   if (!command) return null
-  return <><pre className="tail">{'$ ' + command.command + '   '}<span className="e">{command.stopped || 'exit ' + command.exit_code}</span>
+  return <><pre className="tail">{'$ ' + command.command + '   '}<span className="e">{commandResult(command)}</span>
     {command.output_tail.length > 0 && '\n' + command.output_tail.join('\n')}</pre>
     {command.output_files?.map((file, index) => <OutputPath key={index} path={file.path} bytes={file.bytes} />)}</>
 }
@@ -128,8 +133,7 @@ function Pieces({ detail, pieces, live, navigate, path: taskURL }: { detail: Det
       const tone = failed ? 'err' : piece.status === 'done' ? 'ring ok' : piece.status === 'running' && live ? 'run pulse' : piece.status === 'asking' ? 'warn' : 'ring neu'
       const elapsed = piece.started_at && (piece.ended_at || live) && <Elapsed start={piece.started_at} end={piece.ended_at} />
       const command = piece.last_command?.summary || piece.commands?.at(-1)?.command
-      const hasFailedCommand = piece.commands?.some(c => c.stopped || (c.exit_code != null && c.exit_code !== 0))
-      const sessions = failed && hasFailedCommand ? detail.sessions.filter(s => s.role === 'implementer' && s.piece === piece.id)
+      const sessions = failed ? detail.sessions.filter(s => s.role === 'implementer' && s.piece === piece.id)
         .map(s => s.id).reverse().join(',') : ''
       const path = taskURL + '/piece/' + encodeURIComponent(piece.id)
       return <Fragment key={piece.id}><tr className="piece-row" onClick={() => navigate(path)}><td className="c-dot"><i className={'dot ' + tone} title={label} /></td>
@@ -214,7 +218,8 @@ function RoundCard({ detail, round, pieces, live, stopReason, navigate, returnPi
 
 export function Progress({ detail, navigate, returnPiece, path }: { detail: Detail } & PieceNavigation) {
   const { rounds, acceptance, landing, summary: task } = detail
-  const stopReason = detail.decisions.findLast(d => d.kind === 'stop')?.reason || task.end_reason
+  const stopReason = task.display_status === '끊김' ? task.display_status :
+    detail.decisions.findLast(d => d.kind === 'stop')?.reason || task.end_reason
   const baseline = detail.baseline?.failures ?? []
   const measuring = isRunning(task) && detail.baseline?.complete === false
   const unusable = baseline.filter(c => c.observed_failures?.includes("cmd:" + c.command)).length
@@ -229,6 +234,9 @@ export function Progress({ detail, navigate, returnPiece, path }: { detail: Deta
     else byRound.set(piece.round, [piece])
   }
   return <><Now detail={detail} />
+    {detail.provider_switches.map(event => <div className="ev" key={event.id}>
+      <time className="tm" dateTime={event.recorded_at}>{timeOf(event.recorded_at)}</time>
+      <span className="source-text">{event.summary}</span></div>)}
     {(baseline.length > 0 || measuring) && <div className="land" title={baseline.map(c => c.observed_failures?.join(', ')).join('\n')}>{measuring && 'base 검사 중'}{baseline.length > 0 && (measuring ? ' · ' : '') + `원래 코드에서 실패한 검사 ${baseline.length}개`}{unusable > 0 && ` · 판정 제외 ${unusable}개`}</div>}
     {rounds.toReversed().map(round => <RoundCard path={path} key={round.number + ':' + (round.ended_at ?? task.display_status)} detail={detail} round={round} navigate={navigate} returnPiece={returnPiece} live={isRunning(task)}
       stopReason={round.number === task.round && isStopped(task) ? stopReason : ''} pieces={byRound.get(round.number) ?? []} />)}

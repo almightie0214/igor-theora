@@ -1,5 +1,5 @@
 export function readRoute(path = location.pathname, search = location.search, state = history.state) {
-  const match = /^(?:\/c\/([^/]+))?(?:\/task\/([^/]+)(?:\/(record|log|context|changes)|\/piece\/([^/]+)(?:\/(changes|context))?)?)?\/?$/.exec(path)
+  const match = /^(?:\/c\/([^/]+))?(?:\/task\/([^/]+)(?:\/(record|log|context|report|changes)|\/piece\/([^/]+)(?:\/(changes|context|report))?)?)?\/?$/.exec(path)
   const decode = (s?: string) => decodeURIComponent(s || '')
   let conversation = '', id = '', piece = ''
   try { [conversation,id,piece] = [match?.[1],match?.[2],match?.[4]].map(decode) } catch { /* Invalid escape. */ }

@@ -45,7 +45,7 @@ func (l *live) reviewDesign(ctx context.Context, a *taskArgs, p *Pending) error 
 	for i, word := range words {
 		a.Words[i], bodies[i] = word.Seq, word.Body
 	}
-	spec := map[string]any{"outcome": a.Outcome, "criteria": a.Criteria, "out_of_scope": a.OutOfScope, "constraints": a.Constraints, "human_words": bodies}
+	spec := map[string]any{"title": a.Title, "outcome": a.Outcome, "criteria": a.Criteria, "out_of_scope": a.OutOfScope, "constraints": a.Constraints, "human_words": bodies}
 	if len(a.Design) > 0 {
 		spec["design"] = a.StoredSpec().Design
 	}

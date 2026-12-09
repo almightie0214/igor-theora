@@ -33,13 +33,15 @@ func taskSetup(t *testing.T) taskProject {
 	return p
 }
 
+const indexTitle = "색인 발행"
+
 func (p taskProject) spec(criterion, verify string, design ...string) {
 	p.t.Helper()
 	c := map[string]string{"text": criterion}
 	if verify != "" {
 		c["verify"] = verify
 	}
-	spec := map[string]any{"repo": p.repo, "base": "main", "outcome": "Publish the index", "criteria": []any{c}, "design": design}
+	spec := map[string]any{"repo": p.repo, "base": "main", "title": indexTitle, "outcome": "Publish the index", "criteria": []any{c}, "design": design}
 	testdir.WriteJSON(p.t, p.path, spec)
 }
 
@@ -107,6 +109,48 @@ func TestTaskRegisterFile(t *testing.T) {
 	out, err := p.command("task", "add", p.path)
 	if err == nil || !strings.Contains(out, "verify") {
 		t.Fatalf("missing verification: %s (%v)", out, err)
+	}
+	spec := map[string]any{"repo": p.repo, "base": "main", "outcome": "Publish the index", "criteria": []map[string]string{{"text": "The index is complete", "verify": "review"}}}
+	for _, title := range []string{"", " ", "First\nSecond", strings.Repeat("한", 81)} {
+		if title != "" {
+			spec["title"] = title
+		}
+		testdir.WriteJSON(t, p.path, spec)
+		out, err := p.command("task", "add", p.path)
+		if err == nil || !strings.Contains(out, "title") {
+			t.Fatalf("title %q: %s (%v)", title, out, err)
+		}
+	}
+}
+
+func TestTaskTitleAcrossConsoleAndStatus(t *testing.T) {
+	t.Parallel()
+	p := taskSetup(t)
+	id := p.add()
+	if err := p.run(t.Context(), id, taskFinish); err != nil {
+		t.Fatal(err)
+	}
+	c := startConsole(t, p.home, p.profile, "")
+	var list []struct{ ID, Title string }
+	var detail struct{ Summary struct{ ID, Title string } }
+	var inbox []struct {
+		Task  string
+		Title string `json:"task_title"`
+	}
+	var usage struct{ Rows []struct{ ID, Title string } }
+	c.get("/api/tasks", &list)
+	c.get("/api/tasks/"+id, &detail)
+	c.get("/api/inbox", &inbox)
+	c.get("/api/usage", &usage)
+	if len(list) != 1 || list[0].ID != id || list[0].Title != indexTitle || detail.Summary != list[0] ||
+		len(inbox) == 0 || inbox[0].Task != id || inbox[0].Title != indexTitle ||
+		len(usage.Rows) != 1 || usage.Rows[0] != list[0] {
+		t.Fatalf("titles: list=%v detail=%v inbox=%v usage=%v", list, detail, inbox, usage)
+	}
+	for _, out := range []string{p.ok("status"), p.ok("status", id)} {
+		if !strings.Contains(out, indexTitle) {
+			t.Fatalf("missing title in status: %s", out)
+		}
 	}
 }
 

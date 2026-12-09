@@ -29,7 +29,11 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
 .shead.section { padding-top: 14px; font-size: 13px; font-weight: 600; color: var(--soft) }
 .group-name { padding-top: 4px }
 /* muted text on a selected row drops below 4.5:1 in light mode */
-.srow.cur :is(.r, .tagcli), .tline[aria-current=true] .when { color: var(--soft) }
+.srow.cur .r, .tline[aria-current=true] .when { color: var(--soft) }
+@media (max-width:759px) {
+  .task-scroll .srow {height:auto;padding-block:6px}
+  .task-scroll .srow .t {white-space:normal;overflow:visible;overflow-wrap:anywhere}
+}
 .find-item { display: flex; gap: 12px; justify-content: space-between; width: 100%; min-width: 0 }
 .find-item > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
 .menu-sep { height: 1px; background: var(--line); margin: 4px 0 }

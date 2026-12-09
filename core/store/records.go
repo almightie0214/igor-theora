@@ -29,7 +29,11 @@ func (d Decision) insert(tx *sql.Tx, task string) error {
 	if err := changedOne(tx.Exec(insertDecision, task, d.Kind, d.Round, d.Actor, d.Situation, d.Choice, d.Reason, d.RecordedAt)); err != nil {
 		return err
 	}
-	if err := harnessEvent(tx, task, d.Round, "", "decision", d.Situation+" → "+d.Choice); err != nil {
+	summary := d.Situation + " → " + d.Choice
+	if d.Actor == "provider" {
+		summary = d.Reason + " → " + d.Choice
+	}
+	if err := harnessEvent(tx, task, d.Round, "", "decision", summary); err != nil {
 		return err
 	}
 	if d.Kind != "landing" && d.Kind != "stop" {
@@ -50,8 +54,11 @@ func (d Decision) insert(tx *sql.Tx, task string) error {
 	return nil
 }
 
-func (s *Store) Event(task string, round int, piece, role, kind, summary, transcript string) error {
-	return changedOne(s.exec(insertEvent, task, round, piece, role, kind, summary, transcript, stamp()))
+func (s *Store) Event(task string, round int, piece, role, kind, summary, transcript string, data any) error {
+	if data != nil {
+		data = jsonText{data}
+	}
+	return changedOne(s.exec(insertEvent, task, round, piece, role, kind, summary, transcript, stamp(), data))
 }
 
 func (s *Store) Usage(task string, round int, piece, role string, sessionID int64, provider, model, account string, usage codex.Usage) error {

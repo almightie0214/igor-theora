@@ -11,8 +11,11 @@ import (
 )
 
 type Tried struct {
-	Provider, Model, Account, ErrorCode string
-	Usage                               Usage
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Account  string `json:"account"`
+	Usage    *Usage `json:"usage,omitempty"`
+	FailureDetail
 }
 
 type Destination struct{ Provider, Model, Account string }

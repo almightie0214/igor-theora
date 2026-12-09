@@ -73,7 +73,7 @@ func taskStopApprovedRun(t *testing.T, c *testConsole, id string, events <-chan 
 
 func taskApprovedRunStarted(c *testConsole, task store.TaskSummary, working bool) bool {
 	c.t.Helper()
-	if task.Title != "Publish the index" {
+	if task.Title != "Index publication" {
 		c.t.Fatalf("unexpected linked Task %s: %q", task.ID, task.Title)
 	}
 	switch task.Status {

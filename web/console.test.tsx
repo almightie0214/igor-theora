@@ -73,25 +73,55 @@ it('behavior 84: the shell permission card shows the working directory and suppl
 it('behavior 85: the registration card expands the project contract before approval', async () => {
   const contract = 'Keep the seed catalog sorted.'
   await open(conversation({pending: {id: 'register', tool: 'task_add', action: 'register', target: 'seed catalog', summary: '',
-    rule: null, spec: {outcome: 'sort the catalog', criteria: [{text: 'sorted', verify: 'review'}], base: 'main', out_of_scope: [], constraints: []},
+    rule: null, spec: {title: 'Seed catalog', outcome: 'sort the catalog', criteria: [{text: 'sorted', verify: 'review'}], base: 'main', out_of_scope: [], constraints: []},
     contract_name: 'AGENTS.md', contract_text: contract}}))
   ;(await element('summary', 'AGENTS.md')).click()
   await element('details[open]', contract)
+  await element('td', 'Seed catalog')
 })
 
-it('behavior 86: filtering the Task log to failures hides successful commands', async () => {
-  const path = taskDetails({sessions: [{id: 4, role: 'implementer', piece: 'sorting', started_at: stamp, ended_at: stamp,
-    context_tokens: null, context_window: null, context_usage: null, usage}]})
-  reply('/api/tasks/' + task.id + '/sessions/4/transcript', {commands:
-    ['go build', 'go test'].map((command, index) => ({id: index + 1, command, exit_code: index, stopped: '', output_bytes: 0, output_tail: []}))})
+const worker = {id: 4, role: 'implementer', piece: 'sorting', started_at: stamp, ended_at: stamp,
+  usage}
+const sessionAPI = '/api/tasks/' + task.id + '/sessions/'
+
+it('명령 결과 한 칸에 상태를 표시하고 실패한 호출의 이유를 펼친다', async () => {
+  const path = taskDetails({sessions: [worker, {...worker, id: 5, ended_at: null}]})
+  const reason = '작업 폴더에 접근할 수 없음'
+  const today = new Date()
+  today.setHours(9, 8, 7, 0)
+  const commands = [
+    {command: 'go build', exit_code: 0}, {command: 'go test', exit_code: 7},
+    {command: 'list source', not_run: reason, output_tail: [reason]},
+    {command: 'get version', cut: true}, {command: 'count files', stopped: 'timeout', stop_text: '명령 시간 한도'},
+    {command: 'print date', at: '', exit_code: 0},
+  ].map((c, id) => ({id: id + 1, at: stamp, stopped: '', exit_code: null, output_tail: [], ...c}))
+  reply(sessionAPI + '4/transcript', {commands})
+  reply(sessionAPI + '5/transcript', {commands: [{id: 1, command: 'serve files', at: today.toISOString(), exit_code: null, stopped: '', output_tail: []}]})
   await open(path + '/log')
-  await element('[role="tabpanel"]', 'go build')
-  await element('[role="tabpanel"]', 'go test')
+  for (const [command, result] of [['go build',''], ['go test','7'], ['list source','안 돌림'],
+    ['get version','결과 없음'], ['count files','시간 초과']]) {
+    const row = await element('.command-table tr', command)
+    const cells = row.querySelectorAll('td')
+    expect(cells).toHaveLength(3)
+    expect(cells[0].querySelector('time')?.dateTime).toBe(stamp)
+    expect(cells[0].textContent).toMatch(/^\d{1,2}\/\d{1,2} \d{2}:\d{2}$/)
+    expect(cells[2].textContent?.trim()).toBe(result)
+  }
+  const live = await element('.command-table tr', 'serve files')
+  expect(live.querySelector('time')?.textContent).toBe('09:08:07')
+  expect(live.lastElementChild?.textContent).toBe('도는 중')
+  expect((await element('.command-table tr', 'print date')).querySelector('td')?.textContent).toBe('')
+  ;(await element('.command-table button', 'list source')).click()
+  await element('.command-table td.expand', reason)
+  ;(await element('.command-table button', 'get version')).click()
+  await element('.command-table td.expand', '명령 결과가 기록되지 않았습니다')
+  ;(await element('.command-table button', 'count files')).click()
+  await element('.command-table td.expand', '명령 시간 한도')
   ;(await element('[role="tabpanel"] button', '실패')).click()
   await element('button[aria-pressed="true"]', '실패')
-  const log = document.querySelector('[role="tabpanel"]')?.textContent
-  expect(log).toContain('go test')
+  const log = document.querySelector('.command-table')?.textContent
   expect(log).not.toContain('go build')
+  for (const name of ['get version', 'list source', 'go test', 'count files']) expect(log).toContain(name)
 })
 
 it('behavior 87: opening and reopening a piece URL selects that piece and its requested tab', async () => {
@@ -99,12 +129,13 @@ it('behavior 87: opening and reopening a piece URL selects that piece and its re
     start_snapshot: null, end_snapshot: null, report: null, commands: null, started_at: stamp, ended_at: stamp,
     context_usage: null, last_command: null}]})
   const address = path + '/piece/labels/changes'
-  reply('/api/tasks/' + task.id + '/diff?piece=labels', {base: 'aaa', end: 'bbb', files: [{path: 'basil.txt', added: 1, deleted: 0}]})
+  reply('/api/tasks/' + task.id + '/diff?piece=labels', {base: 'aaa', end: 'bbb', files: [{path: 'basil.txt', at: stamp, added: 1, deleted: 0}]})
   async function check(url: string) {
     await open(url)
     await element('aside', 'Garden labels')
     expect((await element('[role="tab"][aria-selected="true"]')).getAttribute('aria-label')).toBe('변경')
     await element('[role="tabpanel"]', 'basil.txt')
+    expect((await element('[role="tabpanel"] time')).getAttribute('datetime')).toBe(stamp)
   }
   await check(address)
   await check(location.pathname)
@@ -124,4 +155,162 @@ it('behavior 88: a hidden tab pauses updates and shows current work upon return'
   hidden = false
   document.dispatchEvent(new Event('visibilitychange'))
   await element('main p', 'Harvest ready')
+})
+
+it('고른 세션의 말과 끝 보고를 시각순으로 읽는다', async () => {
+  const path = taskDetails({sessions: [worker, {...worker, id: 5, role: 'reviewer', piece: null}]})
+  reply(sessionAPI + '4/reports', [{at: stamp, text: 'Sorting pages', final: false},
+    {at: '2026-12-01T12:01:00Z', text: 'Index complete', final: true}])
+  reply(sessionAPI + '5/reports', [{at: '', text: 'Binding edition', final: false}])
+  await open(path + '/report?session=4')
+  const panel = await element('[role="tabpanel"]', 'Index complete')
+  expect(panel.textContent!.indexOf('Sorting pages')).toBeLessThan(panel.textContent!.indexOf('Index complete'))
+  expect(Array.from(panel.querySelectorAll('time'), t => t.dateTime)).toEqual([stamp, '2026-12-01T12:01:00Z'])
+  await element('[role="tabpanel"] strong, [role="tabpanel"] b', 'Index complete')
+  ;(await element('[role="tabpanel"] button', '리뷰어')).click()
+  await element('[role="tabpanel"]', 'Binding edition')
+  expect(panel.textContent).not.toContain('Sorting pages')
+  ;(await button('컨텍스트')).click()
+  await element('button[aria-pressed="true"]', '리뷰어')
+  ;(await button('보고')).click()
+  await element('[role="tabpanel"]', 'Binding edition')
+})
+
+it('컨텍스트에서 사용량과 항목별 토큰 추정치를 읽는다', async () => {
+  const path = taskDetails({sessions: [worker]})
+  reply(sessionAPI + '4/transcript', {head: {contract_bytes: 20, tool_bytes: 10, input_bytes: 30},
+    context_tokens: 400, context_window: 1000, memo_bytes: 20, tail_bytes: 20, compact_limit: 800, compacted_at: stamp, commands: []})
+  await open(path + '/context')
+  const panel = await element('[role="tabpanel"]', '남은 공간')
+  for (const text of ['계약', '도구 정의', '첫 입력', '압축 메모', '대화 원문', '자동 압축 여유분', '40%', '압축됨']) {
+    expect(panel.textContent).toContain(text)
+  }
+  expect(panel.textContent).toMatch(/약\s*120/)
+  expect(panel.querySelector('[role="progressbar"], progress, .bar')).toBeTruthy()
+  expect(panel.textContent).not.toMatch(/고정 머리|압축 구간|원문 꼬리/)
+  expect(panel.querySelector('details')).toBeNull()
+})
+
+it('사이드바 Task마다 번호와 제목, 오른쪽 글, 상태 점 하나를 보인다', async () => {
+  const running = {...task, id: 'T-8', display_status: 'running', round: 2, intervention_stage: 'feedback'}
+  const stopped = {...task, id: 'T-9', display_status: 'stopped', end_reason: 'error', ended_at: stamp}
+  reply('/api/tasks', [running, stopped])
+  conversation()
+  await open('/')
+  const row = await element('nav button', running.id)
+  expect(Array.from(row.children, node => node.textContent)).toEqual([running.id, running.title, '회차 2', ''])
+  expect(row.querySelectorAll('.dot')).toHaveLength(1)
+  expect(row.lastElementChild?.matches('.dot.warn')).toBe(true)
+  const ended = await element('nav button', stopped.id)
+  expect(ended.children).toHaveLength(4)
+  expect(ended.children[2].textContent).toMatch(/방금|분|시간|일/)
+  expect((await element('nav button', 'Spring planting')).lastElementChild?.matches('.dot')).toBe(true)
+})
+
+it('사용자 멈춤과 계정 전환을 진행 화면에서 오류 띠 없이 읽는다', async () => {
+  const switched = '계정 A → 계정 B · 계정 한도에 도달함'
+  const path = taskDetails({summary: {...task, status: 'running', display_status: 'running'},
+    provider_switches: [{id: 21, recorded_at: stamp, summary: switched}]})
+  await open(path)
+  await element('[role="tabpanel"]', switched)
+  expect(document.querySelector('aside [role="alert"]')).toBeNull()
+  taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'canceled'},
+    decisions: [{id: 22, task: task.id, round: 1, kind: 'stop', actor: 'harness', choice: 'canceled',
+      reason: '사용자가 실행을 멈춤', recorded_at: stamp, situation: '', read: false}]})
+  await open(path)
+  await element('[role="tabpanel"]', '사용자가 실행을 멈춤')
+  expect(document.querySelector('aside [role="alert"]')).toBeNull()
+})
+
+it('provider 때문에 멈추면 멈춤 기록에서 뜻과 할 일을 읽고 원문을 펼친다', async () => {
+  const raw = 'HTTP 401: expired token from the provider'
+  const reason = '인증 만료 · 다시 로그인 필요'
+  const path = taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'error'},
+    decisions: [{id: 1, task: task.id, round: 1, kind: 'stop', actor: 'provider', choice: 'error',
+      reason, provider_detail: raw, recorded_at: stamp, situation: '', read: false}]})
+  await open(path + '/record')
+  const summary = await element('summary', reason)
+  expect(summary.closest('details')?.open).toBe(false)
+  summary.click()
+  await element('details[open] pre', raw)
+})
+
+it('Task 머리에서 대기와 멈춤은 바로 시작하고 실행 중에는 확인 후 멈춘다', async () => {
+  const path = taskDetails()
+  const api = '/api/tasks/' + task.id
+  const run = vi.fn(() => {
+    taskDetails({summary: {...task, status: 'running', display_status: 'running'}})
+    sendEvent('task_status', {task: task.id})
+    return Response.json({ok: true})
+  })
+  const stop = vi.fn(() => {
+    taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'canceled'}})
+    sendEvent('task_status', {task: task.id})
+    return Response.json({ok: true})
+  })
+  reply(api + '/run', run)
+  reply(api + '/stop', stop)
+  await open(path)
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    ;(await button('시작')).click()
+    const control = await button('멈춤…')
+    expect(run).toHaveBeenCalledTimes(attempt)
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({method: 'POST'}))
+    expect(document.querySelector('aside [aria-label="시작"]')).toBeNull()
+    control.click()
+    await element('[role="alertdialog"], [role="dialog"]', task.id)
+    expect(stop).toHaveBeenCalledTimes(attempt - 1)
+    ;(await button('멈춤')).click()
+    await button('시작')
+    expect(stop).toHaveBeenCalledTimes(attempt)
+  }
+  taskDetails({summary: {...task, status: 'stopped', display_status: 'stopped', end_reason: 'passed'}})
+  await open(path)
+  await element('aside [role="tablist"]')
+  expect(document.querySelector('aside [aria-label="시작"], aside [aria-label="멈춤…"]')).toBeNull()
+})
+
+it('프로젝트 전체 시작과 정지는 확인한 Task만 처리하고 실패 이유를 해당 줄에 남긴다', async () => {
+  const other = {...task, id: 'T-18', title: '다른 프로젝트', repo: '/elsewhere'}
+  const retry = {...task, id: 'T-13', title: '멈춘 Task', status: 'stopped', display_status: 'stopped', end_reason: 'canceled'}
+  const active = {...task, id: 'T-14', title: '실행 중 Task', status: 'running', display_status: 'running'}
+  const passed = {...retry, id: 'T-15', title: '착륙한 Task', end_reason: 'passed'}
+  const rows = [task, retry, active, passed, other].map(row => ({...row}))
+  const update = () => reply('/api/tasks', rows)
+  update()
+  const requests: string[] = []
+  for (const row of rows) for (const action of ['run', 'stop']) {
+    const path = '/api/tasks/' + row.id + '/' + action
+    reply(path, (options: RequestInit) => {
+      requests.push(options.method + ' ' + path)
+      if (row.id === retry.id) return Response.json({error: '저장소를 열 수 없음'}, {status: 409})
+      row.display_status = row.status = action === 'run' ? 'running' : 'stopped'
+      update()
+      sendEvent('task_status', {task: row.id})
+      return Response.json({ok: true})
+    })
+  }
+  await open('/')
+  await element('nav button', task.title)
+  expect(document.querySelector('nav [aria-label="전체 시작"], nav [aria-label="전체 정지"]')).toBeNull()
+  const project = await element('select[aria-label="프로젝트 고르기"]') as HTMLSelectElement
+  project.value = task.repo
+  project.dispatchEvent(new Event('change', {bubbles: true}))
+  ;(await button('전체 시작')).click()
+  let dialog = await element('dialog', retry.id)
+  expect(dialog.textContent).toContain(task.title)
+  expect(dialog.textContent).not.toMatch(/실행 중 Task|다른 프로젝트|착륙한 Task/)
+  expect(requests).toHaveLength(0)
+  ;(await element('dialog button', '전체 시작')).click()
+  const error = await element('dialog li [role="alert"]', '저장소를 열 수 없음')
+  expect(error.closest('li')?.textContent).toContain(retry.id)
+  expect(requests.toSorted()).toEqual([task.id, retry.id].map(id => 'POST /api/tasks/' + id + '/run').toSorted())
+  ;(await button('닫기')).click()
+  await element('nav button[title="' + task.id + ' ' + task.title + '"]', '회차')
+  ;(await button('전체 정지')).click()
+  dialog = await element('dialog', active.id)
+  expect(dialog.textContent).toContain(task.id)
+  expect(dialog.textContent).not.toContain(retry.id)
+  ;(await element('dialog button', '전체 정지')).click()
+  await vi.waitFor(() => expect(requests.slice(2).toSorted()).toEqual([task.id, active.id].map(id => 'POST /api/tasks/' + id + '/stop').toSorted()))
 })

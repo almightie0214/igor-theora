@@ -74,11 +74,11 @@ func (l *live) tools() []session.HarnessTool {
 	str := map[string]string{"type": "string"}
 	withID := map[string]any{"id": str}
 	criterion := object(map[string]any{"text": str, "verify": map[string]any{"type": "string", "enum": []string{"auto", "review"}}}, "text", "verify")
-	props := map[string]any{"outcome": str, "base": str, "criteria": array(criterion), "human_words": array(map[string]string{"type": "integer"})}
+	props := map[string]any{"title": map[string]any{"type": "string", "maxLength": 80, "description": "한 줄 제목"}, "outcome": str, "base": str, "criteria": array(criterion), "human_words": array(map[string]string{"type": "integer"})}
 	for _, k := range []string{"out_of_scope", "constraints", "deny_read", "exclude", "design"} {
 		props[k] = array(str)
 	}
-	ts := []session.HarnessTool{harness("task_add", "확인한 명세와 사람 원문으로 Task를 등록하고 실행한다.", props, []string{"outcome", "base", "criteria", "out_of_scope"}, l.addTask)}
+	ts := []session.HarnessTool{harness("task_add", "확인한 명세와 사람 원문으로 Task를 등록하고 실행한다.", props, []string{"title", "outcome", "base", "criteria", "out_of_scope"}, l.addTask)}
 	todo := object(map[string]any{"body": str, "status": map[string]any{"type": "string", "enum": []string{"todo", "doing", "done"}}, "source_seq": map[string]string{"type": "integer"}}, "body", "status")
 	for _, t := range []struct {
 		name, description string
@@ -94,7 +94,7 @@ func (l *live) tools() []session.HarnessTool {
 		{"task_stop", "실행 중인 Task를 멈춘다.", withID, []string{"id"}, func(_ context.Context, a toolArgs) (string, error) {
 			return "멈춤 신호를 보냄", l.StopTask(a.ID)
 		}},
-		{"task_run", "멈춘 Task를 다시 실행한다.", withID, []string{"id"}, func(_ context.Context, a toolArgs) (string, error) { return "실행 시작", l.startTask(a.ID) }},
+		{"task_run", "멈춘 Task를 다시 실행한다.", withID, []string{"id"}, func(ctx context.Context, a toolArgs) (string, error) { return "실행 시작", l.RunTask(ctx, a.ID) }},
 	} {
 		ts = append(ts, harness(t.name, t.description, t.props, t.required, func(ctx context.Context, raw json.RawMessage) (string, error) {
 			var a toolArgs
@@ -116,7 +116,7 @@ func (l *live) searchFiles(ctx context.Context, a toolArgs) (string, error) {
 		return out == "", err
 	})
 }
-func (l *live) addTask(_ context.Context, _ json.RawMessage) (string, error) {
+func (l *live) addTask(ctx context.Context, _ json.RawMessage) (string, error) {
 	a := l.approvedTask
 	l.approvedTask = nil
 	if a == nil {
@@ -126,30 +126,10 @@ func (l *live) addTask(_ context.Context, _ json.RawMessage) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err = l.startTask(id); err != nil {
+	if err = l.RunTask(ctx, id); err != nil {
 		return "", fmt.Errorf("%s 등록, 실행 실패: %w", id, err)
 	}
 	return id + " 등록, 실행 시작", nil
-}
-func (l *live) startTask(id string) error {
-	task, err := l.Store.TaskRun(id)
-	if err != nil {
-		return err
-	}
-	if task == nil {
-		return fmt.Errorf("없는 Task: %s", id)
-	}
-	if task.EndReason == "passed" {
-		return errors.New("이미 착륙한 Task")
-	}
-	running, err := l.Store.Running(id)
-	if err != nil {
-		return err
-	}
-	if running {
-		return fmt.Errorf("Task %s 이미 도는 중", id)
-	}
-	return l.RunTask(id)
 }
 func (l *live) tell(_ context.Context, a toolArgs) (string, error) {
 	if strings.TrimSpace(a.Text) == "" {

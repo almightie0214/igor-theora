@@ -62,7 +62,8 @@ type segment struct {
 	MemoError                string
 }
 
-func (s *conversation) limit() int { return s.window/100*s.Compact + s.window%100*s.Compact/100 }
+func compactLimit(window, percent int) int { return window/100*percent + window%100*percent/100 }
+func (s *conversation) limit() int         { return compactLimit(s.window, s.Compact) }
 
 func (s *conversation) prepare(ctx context.Context) error {
 	if s.Role == "reader" {
@@ -89,14 +90,14 @@ func (s *conversation) prepare(ctx context.Context) error {
 
 // On explicit overflow, fold completed turns or earlier tool exchanges while
 // retaining the current task. A review never needs a new conversation ID.
-func (s *conversation) compactReview(ctx context.Context) error {
+func (s *conversation) compactReview(ctx context.Context, cause error) error {
 	start, _ := slices.BinarySearch(s.ids, s.reviewStart)
 	if start > 0 {
 		// Everything before this turn can be folded as a complete exchange.
 		s.recent = start
 	}
 	if s.recent == 0 {
-		return fmt.Errorf("리뷰 자료가 모델의 맥락 창을 넘습니다: %w", codex.ErrContextOverflow)
+		return fmt.Errorf("리뷰 자료가 모델의 맥락 창을 넘습니다: %w", cause)
 	}
 	s.input = max(s.input, s.limit()+1)
 	return s.replace(ctx)

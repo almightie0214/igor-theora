@@ -21,6 +21,7 @@ type Task struct {
 	ID          string           `json:"-"`
 	Repo        string           `json:"repo"`
 	Base        string           `json:"base"`
+	Title       string           `json:"title"`
 	Outcome     string           `json:"outcome"`
 	Criteria    []gate.Criterion `json:"criteria"`
 	OutOfScope  []string         `json:"out_of_scope"`
@@ -131,6 +132,9 @@ func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error)) e
 }
 
 func (g Task) validate() error {
+	if strings.TrimSpace(g.Title) == "" || strings.ContainsAny(g.Title, "\r\n\u0085\u2028\u2029") || utf8.RuneCountInString(g.Title) > 80 {
+		return errors.New("title에 80자 이내의 한 줄 제목이 필요함")
+	}
 	if strings.TrimSpace(g.Repo) == "" || strings.TrimSpace(g.Base) == "" || strings.TrimSpace(g.Outcome) == "" {
 		return errors.New("Task requires nonempty repo, base and outcome")
 	}
@@ -154,7 +158,7 @@ func (g Task) needsAcceptance() bool {
 }
 
 func (g Task) brief() string {
-	return g.designBrief() + "# Task\n" + jsonText(map[string]any{"outcome": g.Outcome, "criteria": g.Criteria, "out_of_scope": g.OutOfScope, "constraints": g.Constraints})
+	return g.designBrief() + "# Task\n" + jsonText(map[string]any{"title": g.Title, "outcome": g.Outcome, "criteria": g.Criteria, "out_of_scope": g.OutOfScope, "constraints": g.Constraints})
 }
 
 func (g Task) designBrief() string {

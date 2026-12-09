@@ -108,9 +108,9 @@ func callSummary(call codex.Item) string {
 			return "web_read " + u.Hostname()
 		}
 	}
-	var a struct{ Path, Command, Pattern, ID, Outcome json.RawMessage }
+	var a struct{ Path, Command, Pattern, ID, Title json.RawMessage }
 	_ = json.Unmarshal([]byte(call.Arguments), &a)
-	data := cmp.Or(string(a.Command), string(a.Path), string(a.Pattern), string(a.ID), string(a.Outcome))
+	data := cmp.Or(string(a.Command), string(a.Path), string(a.Pattern), string(a.ID), string(a.Title))
 	var s string
 	if json.Unmarshal([]byte(data), &s) != nil {
 		s = data

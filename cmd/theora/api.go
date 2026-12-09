@@ -4,16 +4,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-
-	"github.com/almightie0214/igor-theora/core/session"
-	"github.com/almightie0214/igor-theora/core/snapshot"
 )
 
 type apiError struct {
@@ -50,19 +45,21 @@ func (a *consoleAPI) routes() http.Handler {
 	mux := http.NewServeMux()
 	a.conversationRoutes(mux)
 	routes := map[string]endpoint{
-		"GET /api/health":                                a.health,
-		"GET /api/push/key":                              a.pushKey,
-		"POST /api/push/subscribe":                       a.subscribePush,
-		"POST /api/push/unsubscribe":                     a.unsubscribePush,
-		"GET /api/projects":                              func(*http.Request) (any, error) { return a.db.Projects() },
-		"GET /api/tasks":                                 a.tasks,
-		"GET /api/tasks/{id}":                            a.detail,
-		"GET /api/tasks/{id}/sessions/{sid}/transcript":  a.transcript,
-		"GET /api/tasks/{id}/sessions/{sid}/entries/{n}": a.entry,
-		"GET /api/tasks/{id}/sessions/{sid}/head":        a.head,
-		"GET /api/tasks/{id}/diff":                       a.diff,
-		"GET /api/inbox":                                 a.inbox,
-		"POST /api/inbox/read":                           a.read,
+		"GET /api/health":                               a.health,
+		"GET /api/push/key":                             a.pushKey,
+		"POST /api/push/subscribe":                      a.subscribePush,
+		"POST /api/push/unsubscribe":                    a.unsubscribePush,
+		"GET /api/projects":                             func(*http.Request) (any, error) { return a.db.Projects() },
+		"GET /api/tasks":                                func(*http.Request) (any, error) { return a.db.Tasks() },
+		"GET /api/tasks/{id}":                           func(r *http.Request) (any, error) { return a.db.ConsoleDetail(r.Context(), r.PathValue("id")) },
+		"GET /api/tasks/{id}/sessions/{sid}/transcript": a.transcript,
+		"GET /api/tasks/{id}/sessions/{sid}/reports":    a.reports,
+		"GET /api/tasks/{id}/diff":                      a.diff,
+		"GET /api/inbox":                                a.inbox,
+		"POST /api/inbox/read":                          a.read,
+		"POST /api/tasks/{id}/run": func(r *http.Request) (any, error) {
+			return map[string]bool{"ok": true}, a.startDetached(r.Context(), r.PathValue("id"))
+		},
 		"POST /api/tasks/{id}/stop": func(r *http.Request) (any, error) {
 			return map[string]bool{"ok": true}, signalStop(a.home, r.PathValue("id"))
 		},
@@ -99,121 +96,6 @@ func (a *consoleAPI) health(*http.Request) (any, error) {
 		data["notification_error"] = err.Error()
 	}
 	return data, nil
-}
-func (a *consoleAPI) tasks(r *http.Request) (any, error) {
-	list, err := a.db.Tasks()
-	if err != nil {
-		return nil, err
-	}
-	for i := range list {
-		v := &list[i]
-		v.Display, err = displayStatus(a.db, v.ID, v.Status)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return list, nil
-}
-func (a *consoleAPI) detail(r *http.Request) (any, error) {
-	d, err := a.db.ConsoleDetail(r.Context(), r.PathValue("id"))
-	if err != nil {
-		return nil, err
-	}
-	d.Summary.Display, err = displayStatus(a.db, d.Summary.ID, d.Summary.Status)
-	return d, err
-}
-func (a *consoleAPI) sessionPath(r *http.Request) (string, error) {
-	id, err := strconv.ParseInt(r.PathValue("sid"), 10, 64)
-	if err != nil {
-		return "", &apiError{404, "없는 세션"}
-	}
-	return a.db.TranscriptPath(r.PathValue("id"), id)
-}
-
-func (a *consoleAPI) head(r *http.Request) (any, error) {
-	path, err := a.sessionPath(r)
-	if err != nil {
-		return nil, err
-	}
-	return session.ReadHead(r.Context(), path)
-}
-
-func (a *consoleAPI) entry(r *http.Request) (any, error) {
-	n, err := strconv.Atoi(r.PathValue("n"))
-	if err != nil || n < 1 {
-		return nil, &apiError{404, "없는 항목"}
-	}
-	path, err := a.sessionPath(r)
-	if err != nil {
-		return nil, err
-	}
-	return session.ReadEntry(r.Context(), path, n)
-}
-
-func (a *consoleAPI) transcript(r *http.Request) (any, error) {
-	task := r.PathValue("id")
-	path, err := a.sessionPath(r)
-	if err != nil {
-		return nil, err
-	}
-	view, err := session.ReadTranscript(r.Context(), path)
-	if err != nil {
-		return nil, err
-	}
-	events, err := a.db.TranscriptEvents(task, path)
-	if err != nil {
-		return nil, err
-	}
-	for i := range view.Segments {
-		v := &view.Segments[i]
-		key := fmt.Sprintf("%d-%d", v.First, v.Last)
-		if at := events.Compactions[key]; len(at) > 0 {
-			v.RecordedAt = &at[0]
-			events.Compactions[key] = at[1:]
-		}
-	}
-	for i := range view.Commands {
-		c := &view.Commands[i]
-		if ids := events.ShellCalls[c.CallID]; len(ids) > 0 {
-			c.EventID = ids[0]
-			events.ShellCalls[c.CallID] = ids[1:]
-		}
-	}
-	return view, nil
-}
-func (a *consoleAPI) diff(r *http.Request) (any, error) {
-	query := r.URL.Query()
-	piece := query.Get("piece")
-	if query.Has("piece") && piece == "" {
-		return nil, &apiError{404, "없는 조각"}
-	}
-	span, err := a.db.DiffRange(r.PathValue("id"), piece)
-	if err != nil {
-		return nil, err
-	}
-	file := query.Get("file")
-	if file != "" && (!filepath.IsLocal(file) || file == "." || filepath.ToSlash(filepath.Clean(file)) != file) {
-		return nil, &apiError{400, "올바르지 않은 파일 경로"}
-	}
-	var result snapshot.Comparison
-	if span.Base != "" && span.End != "" {
-		dir := filepath.Join(filepath.Dir(filepath.Dir(span.RunDir)), "internal.git")
-		result, err = snapshot.Compare(r.Context(), dir, span.Base, span.End, file)
-		if err != nil {
-			return nil, err
-		}
-	}
-	out := map[string]any{"base": span.Base, "end": span.End}
-	if file != "" {
-		out["patch"] = result.Patch
-		out["truncated"] = result.Truncated
-	} else {
-		if result.Files == nil {
-			result.Files = []snapshot.FileCount{}
-		}
-		out["files"] = result.Files
-	}
-	return out, nil
 }
 func cursor(value string) (int64, error) {
 	n, err := strconv.ParseInt(value, 10, 64)

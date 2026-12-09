@@ -3,7 +3,6 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
-	"strings"
 	"time"
 )
 
@@ -63,7 +62,7 @@ type UsageReport struct {
 
 const usageReportQuery = `WITH filtered AS (
  SELECT iif(u.task_id IS NULL,'conversation','task') kind, coalesce(u.task_id,u.conversation_id) id,
- coalesce(t.repo,c.repo) repo,coalesce(json_extract(t.spec,'$.outcome'),c.title,'') title,
+ coalesce(t.repo,c.repo) repo,coalesce(t.spec->>'title',c.title,'') title,
  u.role,u.provider,u.model,u.account,u.input,u.cached_input,u.output,u.recorded_at
  FROM usage u LEFT JOIN tasks t ON t.id=u.task_id LEFT JOIN conversations c ON c.id=u.conversation_id
  WHERE (?1='' OR coalesce(t.repo,c.repo)=?1) AND u.recorded_at>=?2
@@ -90,8 +89,6 @@ func (s *Store) UsageReport(project string, since time.Time) (UsageReport, error
 		var details string
 		err := r.Scan(&u.Kind, &u.ID, &u.Title, &u.Repo, &u.Usage, &u.LastAt, &details, &report.Total)
 		u.Details = json.RawMessage(details)
-		u.Title, _, _ = strings.Cut(u.Title, "\n")
-		u.Title = strings.TrimSuffix(u.Title, "\r")
 		return err
 	}, project, start)
 	report.Rows = rows

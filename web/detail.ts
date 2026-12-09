@@ -97,9 +97,6 @@ export interface Session {
   piece: string | null
   started_at: string
   ended_at: string | null
-  context_tokens: number | null
-  context_window: number | null
-  context_usage: number | null
   usage: UsageTotals
 }
 
@@ -116,7 +113,7 @@ export interface Detail {
   coordinator: { id: number; context_usage: number | null; last_tool: { name: string; recorded_at: string } | null } | null
   acceptance: { snapshot: string; command: string; pinned_at: string } | null
   landing: Landing | null
-  provider_error: { session: number; recorded_at: string; summary: string } | null
+  provider_switches: { id: number; recorded_at: string; summary: string }[]
 }
 
 const compactNumber = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
@@ -133,6 +130,23 @@ export function duration(milliseconds: number) {
 }
 
 const shortTime = new Intl.DateTimeFormat('ko-KR', { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })
+export function relative(at: string | null) {
+  if (!at) return ''
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60000))
+  if (!minutes) return '방금'
+  if (minutes < 60) return minutes + '분'
+  if (minutes < 1440) return Math.floor(minutes / 60) + '시간'
+  return Math.floor(minutes / 1440) + '일'
+}
+
+export function rowTime(at: string) {
+  if (!at) return ''
+  const date = new Date(at)
+  const hhmm = shortTime.format(date)
+  return date.toDateString() === new Date().toDateString() ? hhmm + ':' + String(date.getSeconds()).padStart(2, '0') :
+    (date.getMonth() + 1) + '/' + date.getDate() + ' ' + hhmm
+}
+
 export const timeOf = (stamp: string) => shortTime.format(new Date(stamp))
 
 export const stageNames: Record<string, string> = {feedback: '피드백 강화', new_session: '새 세션', piece_fix: '담당 조각 재수정', split: '분할', stop: '멈춤'}

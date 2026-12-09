@@ -1,13 +1,12 @@
 package main_test
 
 import (
-	"bytes"
 	"context"
-	"errors"
+	"encoding/json"
 	"net/http"
-	"os/exec"
-	"sync"
+	"os"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -35,35 +34,67 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 	defer cancel()
 	events := c.events(ctx, "")
 	path := "/api/tasks/" + id
-	cmd := childCLI(t, home, profile, model, "run", id)
-	var output bytes.Buffer
-	cmd.Stderr = &output
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	wait := sync.OnceValue(cmd.Wait)
-	t.Cleanup(func() {
-		if err := wait(); err != nil {
-			if _, ok := errors.AsType[*exec.ExitError](err); !ok {
-				t.Error(err)
-			}
+	for range 2 {
+		attach := watchRun(t, c.pid)
+		c.call("POST", path+"/run", nil, 200)
+		receive(t, started, events, "running Task's provider request")
+		exited := attach()
+		if exited == nil {
+			t.Fatal("no running harness")
 		}
-		if t.Failed() {
-			t.Log(output.String())
-		}
-	})
-	receive(t, started, events, "running Task's provider request")
-	c.call("POST", path+"/stop", nil, 200)
-	waitConsole(t, events, "Task to stop", func() bool {
+		c.call("POST", path+"/run", nil, 409)
 		var detail store.ConsoleDetail
 		c.get(path, &detail)
-		if detail.Summary.Status != "stopped" {
-			return false
+		if detail.Summary.Display != "running" {
+			t.Fatalf("live task: %+v", detail.Summary)
 		}
-		if detail.Summary.Reason != "canceled" {
-			t.Fatalf("stop reason: %s", detail.Summary.Reason)
+		c.call("POST", path+"/stop", nil, 200)
+		waitCtx, stopWait := context.WithTimeout(ctx, 30*time.Second)
+		waitTaskStatus(t, waitCtx, events, id, "canceled")
+		stopWait()
+		c.get(path, &detail)
+		if detail.Summary.Display != "stopped" || detail.Summary.Reason != "canceled" {
+			t.Fatalf("stopped task: %+v", detail.Summary)
 		}
-		return true
-	})
-	wait()
+		waitEvent(t, exited, events, "stopped harness to exit")
+		var stop struct {
+			Kind, Actor    string
+			ProviderDetail string `json:"provider_detail"`
+		}
+		if len(detail.Decisions) == 0 {
+			t.Fatal("no stop record")
+		}
+		if err := json.Unmarshal(detail.Decisions[len(detail.Decisions)-1], &stop); err != nil {
+			t.Fatal(err)
+		}
+		if stop.Kind != "stop" || stop.Actor != "harness" || stop.ProviderDetail != "" {
+			t.Fatalf("user stop recorded as provider failure: %+v", stop)
+		}
+	}
+}
+
+func TestConsoleRunStartupFailure(t *testing.T) {
+	t.Parallel()
+	j := consoleNewJob(t)
+	away := j.repo + "-moved"
+	if err := os.Rename(j.repo, away); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Rename(away, j.repo); err != nil {
+			t.Error(err)
+		}
+	}()
+	c := startConsole(t, j.home, j.profile, "")
+	path := "/api/tasks/" + j.id
+	why := c.call("POST", path+"/run", nil, 409)
+	var detail store.ConsoleDetail
+	c.get(path, &detail)
+	var body struct{ Error string }
+	if err := json.Unmarshal(why, &body); err != nil {
+		t.Fatal(err)
+	}
+	if detail.Summary.Display != "stopped" || detail.Summary.Stop == nil || body.Error == "" || body.Error != *detail.Summary.Stop {
+		t.Fatalf("start failure: %s, %+v", why, detail.Summary)
+	}
 }

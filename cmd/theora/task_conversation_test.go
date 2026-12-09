@@ -11,7 +11,7 @@ import (
 )
 
 func taskProposal() codex.Response {
-	return testdir.CallReply("task_add", "base", "main", "outcome", "Publish the index", "criteria", []map[string]string{{"text": "The index is complete", "verify": "review"}}, "out_of_scope", []string{"Editing chapters"})
+	return testdir.CallReply("task_add", "title", "Index publication", "base", "main", "outcome", "Publish the index", "criteria", []map[string]string{{"text": "The index is complete", "verify": "review"}}, "out_of_scope", []string{"Editing chapters"})
 }
 
 // Behavior 19: asking for work with an incomplete specification brings a question about the missing criterion before approval.

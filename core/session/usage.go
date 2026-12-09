@@ -14,7 +14,9 @@ type usageTotal struct {
 
 func (total *usageTotal) observe(resp codex.Response, failed bool) {
 	for _, tried := range resp.Tried {
-		total.add(tried.Usage)
+		if tried.Usage != nil {
+			total.add(*tried.Usage)
+		}
 	}
 	// Some providers return only Tried when every attempt failed.
 	if len(resp.Tried) == 0 || !failed || resp.Status != "" || resp.Usage != (codex.Usage{}) {

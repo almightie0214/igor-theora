@@ -93,7 +93,7 @@ func (e *Engine) List(project string) ([]ListEntry, error) {
 			entry.PermissionID = pending.ID
 			target := pending.Target
 			if pending.Spec != nil {
-				target = pending.Spec.Outcome
+				target = pending.Spec.Title
 			}
 			entry.PermissionSummary = pending.Tool + " " + short(target)
 		}

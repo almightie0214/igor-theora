@@ -16,7 +16,9 @@
 .pbody .gate .c-result { width: 6em; }
 .pbody tr.open .check-toggle { white-space: normal; overflow-wrap: anywhere; }
 .pbody .expand .chips { margin-bottom: 6px; }
-.pbody .ev .txt { min-width: 0; }
+.pbody .ev .txt, .provider-detail { min-width: 0; }
+.provider-detail summary { cursor: pointer; list-style: none; }
+.provider-detail summary::-webkit-details-marker { display: none; }
 .tpick { min-width: 0; }
 .stop-dialog.astryx-dialog {
   background: var(--raised); color: var(--ink); border: 1px solid var(--line);

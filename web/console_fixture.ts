@@ -18,7 +18,7 @@ export const usage = {new_input: 0, cached_input: 0, output: 0, cache_percent: n
 const repo = '/orchard'
 // Supply the waiting Task shown in both the sidebar and the detail panel.
 export const task: Task = {id: 'T-12', title: 'Harvest report', repo, base: 'main', status: 'waiting', display_status: 'waiting',
-  end_reason: '', round: 0, intervention_stage: null, usage, unread: 0, started_at: null, ended_at: null, last_event_at: null, stop_reason: null}
+  end_reason: '', round: 0, intervention_stage: null, usage, unread: 0, registered_at: stamp, started_at: null, ended_at: null, last_event_at: null, stop_reason: null}
 let replies: Map<string, unknown>
 
 // Serve a conversation, its list entry and its read receipt, and return its browser address.
@@ -35,7 +35,7 @@ export function conversation(fields: Partial<View> = {}) {
 // Serve a Task in both the sidebar and its detail panel, and return its browser address.
 export function taskDetails(fields: Partial<Detail> = {}) {
   const detail: Detail = {summary: task, roles: [], rounds: [], pieces: [], sessions: [], decisions: [], origin: null,
-    messages: [], coordinator: null, acceptance: null, landing: null, provider_error: null, ...fields}
+    messages: [], coordinator: null, acceptance: null, landing: null, provider_switches: [], ...fields}
   replies.set('/api/tasks', [detail.summary])
   replies.set('/api/tasks/' + detail.summary.id, detail)
   return '/task/' + detail.summary.id
@@ -97,10 +97,12 @@ beforeEach(() => {
     ['/api/conversations/models', {models: [], default: null}], ['/api/permissions', {mode: 'default', rules: []}],
   ])
   vi.stubGlobal('EventSource', ConsoleEvents)
-  vi.stubGlobal('fetch', async (path: string) => {
+  vi.stubGlobal('fetch', async (path: string, options: RequestInit) => {
     const url = new URL(path, location.href)
     const key = replies.has(url.pathname + url.search) ? url.pathname + url.search : url.pathname
-    return replies.has(key) ? Response.json(replies.get(key)) : Response.json({error: 'Missing fixture for ' + path}, {status: 404})
+    const value = replies.get(key)
+    if (typeof value === 'function') return value(options)
+    return replies.has(key) ? Response.json(value) : Response.json({error: 'Missing fixture for ' + path}, {status: 404})
   })
 })
 afterEach(() => {

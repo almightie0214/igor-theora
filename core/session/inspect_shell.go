@@ -1,17 +1,21 @@
 package session
 
 import (
+	"cmp"
 	"encoding/json"
 	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
 type shellCommand struct {
-	CallID      string       `json:"-"`
-	EventID     int64        `json:"event_id,omitzero"`
+	At          string       `json:"at"`
+	NotRun      string       `json:"not_run,omitempty"`
+	Cut         bool         `json:"cut,omitzero"`
+	StopText    string       `json:"stop_text,omitempty"`
 	ID          int          `json:"id"`
 	Command     string       `json:"command"`
 	Exit        *int         `json:"exit_code"`
@@ -28,7 +32,7 @@ type outputFile struct {
 
 func (s *inspection) shellItem(row entry[json.RawMessage], item codex.Item) {
 	if item.Kind == "function_call" {
-		s.shellCall(row.ID, item)
+		s.shellCall(row.ID, row.At, item)
 		return
 	}
 	bg := s.polls[item.CallID]
@@ -38,7 +42,7 @@ func (s *inspection) shellItem(row entry[json.RawMessage], item codex.Item) {
 	f := row.Work
 	if f != nil && f.Action == "shell" {
 		bg = f.Background
-	} else if bg == 0 || item.Kind != "function_call_output" {
+	} else if item.Kind != "function_call_output" {
 		return
 	}
 	index, ok := s.requested[item.CallID]
@@ -47,27 +51,42 @@ func (s *inspection) shellItem(row entry[json.RawMessage], item codex.Item) {
 		index, ok = s.background[bg]
 	}
 	if !ok {
-		if f == nil {
-			return
-		}
-		index = len(s.Commands)
-		s.Commands = append(s.Commands, shellCommand{CallID: item.CallID, Tail: []string{}, ID: row.ID, Command: f.Command})
+		return
 	}
 	if bg != 0 {
 		s.background[bg] = index
 	}
-	c := &s.Commands[index]
+	s.Commands[index].result(row, item, bg)
+}
+
+func (c *shellCommand) result(row entry[json.RawMessage], item codex.Item, bg uint64) {
+	f := row.Work
+	if row.Cut {
+		c.Cut = true
+		c.addOutput(cmp.Or(item.Output, item.Text))
+		return
+	}
+	if bg == 0 && (f == nil || f.Exit == nil && f.Error != "") {
+		first, _, _ := strings.Cut(item.Output, "\n")
+		c.NotRun = strings.TrimPrefix(first, "error: ")
+		c.addOutput(item.Output)
+		return
+	}
 	if f != nil {
-		c.Exit, c.Stopped = f.Exit, f.Stopped
+		c.Exit, c.Stopped, c.StopText = f.Exit, f.Stopped, sandbox.StopText(f.Stopped)
 	}
 	c.collectOutput(item, row)
 }
-func (s *inspection) shellCall(id int, item codex.Item) {
+func (s *inspection) shellCall(id int, at string, item codex.Item) {
 	if item.Name == "shell" {
-		if args, err := shell.parse(item.Arguments); err == nil {
-			s.requested[item.CallID] = len(s.Commands)
-			s.Commands = append(s.Commands, shellCommand{CallID: item.CallID, Tail: []string{}, ID: id, Command: args.text["command"]})
+		var args struct{ Command string }
+		_ = json.Unmarshal([]byte(item.Arguments), &args)
+		command := args.Command
+		if command == "" {
+			command = "shell"
 		}
+		s.requested[item.CallID] = len(s.Commands)
+		s.Commands = append(s.Commands, shellCommand{At: at, Tail: []string{}, ID: id, Command: command})
 		return
 	}
 	if item.Name == "shell_output" {

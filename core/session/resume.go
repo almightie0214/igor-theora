@@ -33,7 +33,7 @@ func (s *conversation) open(mcpWarnings string) error {
 	if err != nil {
 		return err
 	}
-	s.log = transcript{file: f, ends: []int64{0}}
+	s.log = transcript{file: f, compact: s.Compact, ends: []int64{0}}
 	s.background = make(map[uint64]WorkFact)
 	s.backgroundIDs = make(map[uint64]uint64)
 	if s.Resume {
@@ -47,18 +47,7 @@ func (s *conversation) open(mcpWarnings string) error {
 			s.Brief += "\n" + mcpWarnings
 		}
 		s.started = time.Now()
-		s.head = s.initialRequest()
-		s.log.add("instructions", s.head.Instructions, nil)
-		for _, tool := range s.head.Tools {
-			s.log.add("tool", tool, nil)
-		}
-		for i, item := range s.head.Items {
-			source := "head"
-			if i == 0 && s.TaskBrief != "" {
-				source = "task_brief"
-			}
-			s.log.add(source, item, nil)
-		}
+		s.writeHead()
 		s.log.add("session", sessionHeader{s.head.RunID, s.Role, s.Tools.Acceptance, s.started}, nil)
 		err = s.log.err
 	}
@@ -143,10 +132,20 @@ func (r *replay) restoreTaskBrief() {
 	}
 }
 
-func (r *replay) read(row transcriptRow) error {
+func (r *replay) rememberBackground(row transcriptRow) {
 	if row.Work != nil && row.Work.Background != 0 {
-		r.backgroundIDs[row.Work.Background] = 0
+		bg := row.Work.Background
+		r.backgroundIDs[bg] = 0
+		if row.Work.Exit != nil || row.Cut {
+			delete(r.background, bg)
+		} else {
+			r.background[bg] = *row.Work
+		}
 	}
+}
+
+func (r *replay) read(row transcriptRow) error {
+	r.rememberBackground(row)
 	switch row.Source {
 	case "instructions":
 		return json.Unmarshal(row.Item, &r.head.Instructions)
@@ -275,7 +274,7 @@ func (r *replay) readItem(row transcriptRow) error {
 	case "task_brief":
 		r.taskBrief = item.Text
 		return nil
-	case "head":
+	case "head", "project_instructions":
 		r.head.Items = append(r.head.Items, item)
 		return nil
 	case "memory":
@@ -358,6 +357,13 @@ func (r *replay) recoverReview(call codex.Item) (bool, error) {
 }
 
 func (r *replay) finish() {
+	// The replacement worker cannot recover jobs still pending in the previous worker.
+	for bg, fact := range r.background {
+		fact.Item = len(r.log.ends)
+		item := message(fmt.Sprintf("백그라운드 명령 %d의 결과를 기록하기 전에 세션이 끊겼습니다.", bg))
+		r.log.writeEntry(entry[any]{Source: "status", Item: item, Work: &fact, Cut: true})
+		delete(r.background, bg)
+	}
 	for _, item := range r.remaining {
 		r.appendItem("model", item, nil)
 		r.publishText(r.ids[len(r.ids)-1], item)
@@ -374,7 +380,8 @@ func (r *replay) finish() {
 				out.Output = "error: " + err.Error()
 			}
 		}
-		r.appendItem("tool_output", out, nil)
+		id := r.log.writeEntry(entry[any]{Source: "tool_output", Item: out, Cut: call.Name == "shell"})
+		r.appendTail(id, out, "")
 		r.record(Event{Item: &out})
 	}
 	for _, item := range r.images {
