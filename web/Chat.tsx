@@ -26,15 +26,58 @@ function Tell({item,conversation,archived,changed,refresh}: {item:Item; conversa
     {tell.withdrawn ? '거둠' : tell.delivered_at ? timeOf(tell.delivered_at)+' 전해짐' : <>아직 전해지지 않음 · 조율자 다음 요청 때 들어감 <Withdraw task={tell.task!} id={tell.message_id!} refresh={refresh}/></>}
     {read?.error && <span role="alert">{read.error}</span>}</div>
 }
-function Tools({calls}: {calls: ToolCall[]}) {
-  const counts = new Map<string,number>()
-  for (const c of calls) counts.set(toolName(c.name),(counts.get(toolName(c.name)) || 0)+1)
-  const failed = (c: ToolCall) => !!c.exit_code || / · error:|사람이 멈춤|거부됨/.test(c.summary)
-  return <details className="toolgroup"><summary className="toolsum"><Icon name="chev" className="chev"/>도구 {calls.length}번
-    {Array.from(counts,([name,n]) => ' · '+name+' '+n)}{calls.some(failed) && <b className="failure"> · 오류</b>}</summary>
-    {calls.map((c,i) => <div className="tool-call" key={i}><b>{toolName(c.name)}</b> <code>{c.summary.replace(/^\S+\s*/, '')}</code>
-      {c.exit_code != null && !c.summary.includes('(종료 ') && <> · 종료 {c.exit_code}</>}
-      {c.paths?.map((path,j) => <OutputPath key={j} path={path}/>)}</div>)}</details>
+type DisplayCall = ToolCall & {answers?: Answer[]}
+type DisplayItem = Omit<Item,'calls'> & {calls?: DisplayCall[]}
+
+function foldTools(items: Item[], answerRows: Map<string,number>): DisplayItem[] {
+  // Calls run serially. Only fold an answer once its result is on the loaded pages.
+  const lastTool = items.findLast(it => it.kind === 'tools')?.id ?? 0
+  const shown: DisplayItem[] = []
+  let answers: Answer[] = [], first: Item | undefined
+  for (const it of items) {
+    const data = it.data
+    if (it.kind === 'permission' && data && (answerRows.get(data.id) ?? Infinity) < lastTool) {
+      first ??= it
+      if ('decision' in data) answers.push(data)
+      continue
+    }
+    if (it.kind === 'tools' && it.calls?.length) {
+      const calls: DisplayCall[] = [...it.calls]
+      if (answers.length) calls[0] = {...calls[0], answers}
+      const prev = shown.at(-1)
+      if (prev?.kind === 'tools' && prev.calls) prev.calls.push(...calls)
+      else shown.push({...it, id: first?.id ?? it.id, recorded_at: first?.recorded_at ?? it.recorded_at, calls})
+      answers = []
+      first = undefined
+    } else shown.push(it)
+  }
+  return shown
+}
+
+function Tools({calls}: {calls: DisplayCall[]}) {
+  const rows = calls.map(c => {
+    const summary = c.summary.slice(c.name.length)
+    const resultAt = c.exit_code == null ? summary.search(/ · (?:error:|found=(?:true|false)$)/) : summary.lastIndexOf(` (종료 ${c.exit_code})`)
+    const target = (resultAt < 0 ? summary : summary.slice(0, resultAt)).trimStart()
+    const result = resultAt < 0 ? '' : summary.slice(resultAt)
+    const error = result.startsWith(' · error:')
+    const refused = c.answers?.some(a => a.decision === 'deny')
+    const denied = refused || /^ · error: (사람이 거부함|권한 규칙으로 거부됨)/.test(result)
+    const redundant = refused && result.startsWith(' · error: 사람이 거부함')
+    const detail = c.exit_code != null || redundant ? target : summary.trimStart()
+    return {call: c, target, detail, denied, failed: !denied && (!!c.exit_code || error)}
+  })
+  const first = rows[0]
+  if (!first) return null
+  const denied = rows.filter(r => r.denied).length, failed = rows.filter(r => r.failed).length
+  return <details className="toolgroup"><summary className="toolsum"><Icon name="chev" className="chev"/>
+    <span>{toolName(first.call.name)}</span> {first.target && <code>{first.target}</code>}
+    {rows.length > 1 && <span> · 외 {rows.length-1}</span>}
+    {!!denied && <b className="failure"> · 거부 {denied}</b>}{!!failed && <b className="failure"> · 오류 {failed}</b>}</summary>
+    {rows.map(({call:c, detail},i) => <div className="tool-call" key={i}><b>{toolName(c.name)}</b> {detail && <code>{detail}</code>}
+      {!!c.exit_code && <> · 종료 {c.exit_code}</>}
+      {c.paths?.map((path,j) => <OutputPath key={j} path={path}/>)}
+      {c.answers?.map(a => <span key={a.id}>{a.reason && ' · '+a.reason} · {decisions[a.decision] || a.decision}</span>)}</div>)}</details>
 }
 function taskStatus(t: Task) {
   if (t.archived) return '보관됨'
@@ -70,11 +113,12 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
   useEffect(() => () => abort.current.abort(),[])
   const items = [...older.filter(i => i.id < (view.items[0]?.id ?? Infinity)),...view.items]
   const asks = new Map<string,Pending>()
-  const answers = new Set<string>()
-  for (const {data} of items) {
+  const answerRows = new Map<string,number>()
+  for (const {id, data} of items) {
     if (data && 'tool' in data) asks.set(data.id,data)
-    else if (data && 'decision' in data) answers.add(data.id)
+    else if (data && 'decision' in data) answerRows.set(data.id,id)
   }
+  const shown = foldTools(items,answerRows)
   const lastPage = useRef(view.items)
   useLayoutEffect(() => {
     const first = view.items[0]?.id
@@ -103,7 +147,8 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
     const box = chat.current, mark = position.current
     if (!box) return
     if (mark) {
-      const node = document.getElementById('item-'+mark.id)
+      const group = shown.findLast(it => it.id <= mark.id)
+      const node = group && document.getElementById('item-'+group.id)
       if (node) box.scrollTop += node.getBoundingClientRect().top - mark.top
       position.current = undefined
     } else if (bottom.current) box.scrollTop = box.scrollHeight
@@ -116,7 +161,7 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
     if (node) {node.scrollIntoView({block:'center'}); bottom.current=false; jumped.current=anchor}
     else if (more && !error) void previous()
   },[anchor,view,older,end,error])
-  function content(it: Item, sent = false) {
+  function content(it: DisplayItem, sent = false) {
     const t = tasks.find(t => t.id === it.task)
     switch (it.kind) {
       case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title="전달 전"/>}<div>{it.text}
@@ -131,10 +176,11 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
       case 'permission': {
         if (it.data && 'decision' in it.data) {
           const a: Answer = it.data, p = asks.get(a.id)
-          return <div className="permission-line">{p ? <>{toolName(p.tool)} <code>{p.target}</code></> : it.text} · {decisions[a.decision] || a.decision} {timeOf(it.recorded_at)} {a.reason}</div>
+          return <div className="permission-line">{p ? <>{toolName(p.tool)} <code>{p.target}</code></> : it.text} · {decisions[a.decision] || a.decision}
+            <time>{timeOf(it.recorded_at)}</time>{a.reason && <span className="reason">{a.reason}</span>}</div>
         }
         if (view.pending && it.data?.id === view.pending.id) return <Permission key={view.pending.id} p={view.pending} conversation={view.id} repo={view.repo} mode={view.mode} refresh={refresh}/>
-        if (answers.has(it.data?.id || '')) return null
+        if (answerRows.has(it.data?.id || '')) return null
         return <div className="permission-line">{it.text} · {timeOf(it.recorded_at)}</div>
       }
       default: return <div>{it.text}</div>
@@ -142,7 +188,7 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
   }
   return <div className="chat" ref={chat} onScroll={() => {const box = chat.current!; bottom.current=box.scrollHeight-box.clientHeight-box.scrollTop < 24; if (box.scrollTop < 48) void previous()}}>
     <div>{error && <button className="btn" onClick={previous}>{error} · 다시 읽기</button>}
-    {items.map((it,i) => <div key={it.id} id={'item-'+it.id}>{(!i || dayLabel(it.recorded_at) !== dayLabel(items[i-1].recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>}{content(it)}</div>)}
+    {shown.map((it,i) => <div key={it.id} id={'item-'+it.id}>{(!i || dayLabel(it.recorded_at) !== dayLabel(shown[i-1].recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>}{content(it)}</div>)}
     {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,true)}</div>)}
     {stream ? <div className="msg"><Markdown text={stream}/></div> : (view.status === 'working' || view.status === 'preparing') && <div className="working"><i className="dot run pulse"/>{view.status === 'preparing' ? '준비 중' : '작업 중'}</div>}
     {view.pending && !asks.has(view.pending.id) && <Permission key={view.pending.id} p={view.pending} conversation={view.id} repo={view.repo} mode={view.mode} refresh={refresh}/>}

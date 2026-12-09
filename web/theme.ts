@@ -30,6 +30,7 @@ export const theme = defineTheme({
     '--font-family-body': 'var(--sans)',
     '--font-family-heading': 'var(--sans)',
     '--font-family-code': 'var(--mono)',
+    '--text-body-leading': '1.5',
     '--size-element-sm': '28px',
     '--size-element-md': '32px',
     '--duration-fast-min': 'var(--t-fast)',

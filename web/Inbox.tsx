@@ -97,7 +97,7 @@ function PushSettings() {
   }
 
   return <Popover label="알림 설정" closeButtonLabel="알림 설정 닫기" alignment="end"
-    width={268} padding={3} isOpen={open} onOpenChange={setOpen} content={
+    padding={3} isOpen={open} onOpenChange={setOpen} content={
       <div className="notice-settings">
         <Switch label="착륙·멈춤·허락 기다림 시스템 알림" labelPosition="start" labelSpacing="spread"
           width="100%" value={enabled && !unavailable} isDisabled={!!unavailable || saving || checking}
