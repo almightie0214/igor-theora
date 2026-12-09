@@ -51,6 +51,10 @@ jobs:
           $npmPrefix = npm.cmd prefix -g
           $npmPrefix >> $env:GITHUB_PATH
           & (Join-Path $npmPrefix 'srt.cmd') windows-install --allow-loopback
+      # The sandbox runs uv-managed Python from the user profile; tests copy a real one.
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install uv Python
+        run: uv python install 3.13
       - run: go build ./...
       - run: go vet ./...
       - run: go run ./cmd/structurecheck -root .
