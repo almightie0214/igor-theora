@@ -94,7 +94,7 @@ func TestSRTTaskDefinitionProgress(t *testing.T) {
 			t.Fatal(context.Cause(idle), output())
 		}
 		lines := output()
-		for _, stage := range []string{"정의 확인 echo prepare", "base 검사 echo ready", "조각 진행 [0-9]+", "검사 echo ready", "최종 리뷰 [0-9]+", "착륙"} {
+		for _, stage := range []string{"정의 확인 echo prepare", "조각 진행 [0-9]+", "검사 echo ready", "최종 리뷰 [0-9]+", "착륙"} {
 			if !regexp.MustCompile(`(?m)^\d\d:\d\d:\d\d ` + stage + `\r?$`).MatchString(lines) {
 				t.Errorf("missing %s in %s", stage, lines)
 			}

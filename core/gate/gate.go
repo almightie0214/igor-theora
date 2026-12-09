@@ -32,7 +32,6 @@ type Input struct {
 	PreviousTimes    *CheckTimes
 	PreviousFindings []session.Finding
 	PieceReports     string
-	Baseline         []CheckResult
 }
 
 type Criterion struct {
@@ -71,16 +70,14 @@ type ReviewResult struct {
 	Reason   string            `json:"reason,omitempty"`
 }
 type Verdict struct {
-	Comparison
-	BaseChecks []CheckResult `json:"base_checks,omitempty"`
-	Snapshot   string
-	Checks     []CheckResult
-	Skipped    []string // checks whose paths no changed file is under
-	Flags      []Flag
-	Review     ReviewResult
-	Times      CheckTimes `json:"current_check_times"`
-	Pass       bool
-	Reason     string
+	Snapshot string
+	Checks   []CheckResult
+	Skipped  []string // checks whose paths no changed file is under
+	Flags    []Flag
+	Review   ReviewResult
+	Times    CheckTimes `json:"current_check_times"`
+	Pass     bool
+	Reason   string
 }
 
 func Run(ctx context.Context, in Input, deps Deps) (Verdict, error) {
@@ -125,17 +122,6 @@ func (d Deps) withCheckout(ctx context.Context, base string, checkout, run func(
 	return run(dir)
 }
 
-func MeasureBase(ctx context.Context, base string, def Definition, d Deps) ([]CheckResult, error) {
-	defer d.EnterCheck("")()
-	d.Repo = d.Repo.ForRun()
-	checks, _ := def.plan(nil, true)
-	var v Verdict
-	err := d.withSnapshot(ctx, base, base, func(dir string) error {
-		return d.check(ctx, dir, checks, measureBase, &v)
-	})
-	return v.Checks, err
-}
-
 // CheckAcceptance runs the proposed tests without carrying earlier pieces'
 // implementation into the checkout. Their expected failure stays in the report.
 func CheckAcceptance(ctx context.Context, base, start, end, command string, def Definition, d Deps) ([]CheckResult, string, error) {
@@ -155,7 +141,6 @@ func verify(ctx context.Context, in Input, d Deps) (v Verdict, err error) {
 	defer d.EnterCheck("")()
 	d.Repo = d.Repo.ForRun()
 	v.Snapshot = in.Candidate
-	v.setBaseline(in.Baseline)
 	err = d.withSnapshot(ctx, in.Base, in.Candidate, func(dir string) error {
 		return d.verifyCandidate(ctx, dir, in, &v)
 	})
@@ -167,7 +152,7 @@ func (d Deps) verifyCandidate(ctx context.Context, dir string, in Input, v *Verd
 	if err != nil {
 		return err
 	}
-	checks, skipped := in.Definition.plan(diff.Changes, false)
+	checks, skipped := in.Definition.plan(diff.Changes)
 	v.Skipped = skipped
 	if in.Acceptance != nil {
 		checks = append(checks, CheckResult{Stage: "acceptance", Command: in.Acceptance.Command})
@@ -175,7 +160,6 @@ func (d Deps) verifyCandidate(ctx context.Context, dir string, in Input, v *Verd
 	if err = d.check(ctx, dir, checks, judgeCandidate, v); err != nil {
 		return err
 	}
-	v.recordFixes()
 	def := in.Definition
 	if in.Acceptance != nil {
 		def.Checks = append(slices.Clone(def.Checks), Check{Run: in.Acceptance.Command})
@@ -189,7 +173,6 @@ func (d Deps) verifyCandidate(ctx context.Context, dir string, in Input, v *Verd
 		}
 		v.Flags = append(v.Flags, flags...)
 		for _, f := range flags {
-			v.NewFailures = append(v.NewFailures, "acceptance:"+f.Path)
 			v.Reason = cmp.Or(v.Reason, f.Path+" · "+f.Detail)
 		}
 	}
@@ -250,8 +233,7 @@ func (d Deps) withWorker(ctx context.Context, dir string, readOnly bool, run fun
 type checkPurpose int
 
 const (
-	measureBase checkPurpose = iota
-	judgeCandidate
+	judgeCandidate checkPurpose = iota
 	beforePin
 )
 
@@ -264,8 +246,7 @@ func (d Deps) check(ctx context.Context, dir string, checks []CheckResult, purpo
 			}
 			switch purpose {
 			case judgeCandidate:
-				v.compareCheck(&c)
-				if len(c.NewFailures) > 0 {
+				if len(c.Keys) > 0 {
 					v.Reason = cmp.Or(v.Reason, fmt.Sprintf("%s failed: %s (%s)", c.Stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)))
 				}
 			case beforePin:

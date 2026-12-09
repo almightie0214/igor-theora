@@ -199,15 +199,32 @@ type usageProvider struct {
 }
 
 func (p usageProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
-	p.run.mu.Lock()
-	round := p.run.round
-	p.run.mu.Unlock()
+	round, err := p.run.callRound(p.piece)
+	if err != nil {
+		p.run.abort(err)
+		return codex.Response{}, err
+	}
 	resp, err := p.Provider.Complete(ctx, req)
 	if writeErr := p.record(round, resp, err); writeErr != nil {
 		p.run.abort(writeErr)
 		return resp, errors.Join(err, writeErr)
 	}
 	return resp, err
+}
+
+func (r *run) callRound(id string) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if id != "" {
+		p := r.findLocked(id)
+		if p.Rounds[len(p.Rounds)-1] != r.round {
+			if err := r.opts.Store.JoinPieceRound(r.task.ID, id, r.round); err != nil {
+				return 0, err
+			}
+			p.Rounds = append(p.Rounds, r.round)
+		}
+	}
+	return r.round, nil
 }
 
 func (p usageProvider) record(round int, resp codex.Response, err error) error {

@@ -3,12 +3,15 @@ package main_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"unsafe"
 
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 	"golang.org/x/sys/windows"
 )
 
@@ -34,6 +37,30 @@ func runPID(t *testing.T, parent int) int {
 		t.Fatal(err)
 	}
 	return 0
+}
+
+// A detached test runner may have inherited an ignored Ctrl-C from its launcher.
+func enableTerminalInterrupt() {
+	windows.NewLazySystemDLL("kernel32.dll").NewProc("SetConsoleCtrlHandler").Call(0, 0)
+}
+
+// Send Ctrl-C only to the detached harness's private console.
+func interruptRun(t *testing.T, pid int) error {
+	const send = `$ErrorActionPreference = "Stop"
+Add-Type -Name Terminal -Namespace Test -MemberDefinition '
+[DllImport("kernel32.dll")] public static extern bool FreeConsole();
+[DllImport("kernel32.dll")] public static extern bool AttachConsole(uint pid);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr handler, bool ignore);
+[DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint signal, uint group);'
+[Test.Terminal]::FreeConsole() | Out-Null
+if (!([Test.Terminal]::AttachConsole(%d) -and [Test.Terminal]::SetConsoleCtrlHandler([IntPtr]::Zero,$true) -and [Test.Terminal]::GenerateConsoleCtrlEvent(0,0))) { exit 1 }`
+	script := filepath.Join(testdir.New(t), "interrupt.ps1")
+	testdir.Write(t, script, fmt.Sprintf(send, pid))
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: %s", err, out)
+	}
+	return nil
 }
 
 func waitHandle(handle uintptr) error {

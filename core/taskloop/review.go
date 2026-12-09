@@ -147,6 +147,7 @@ func (r *run) applyReviewLocked(p *piece, rev pieceReview) toolResult {
 	p.Status = status
 	p.Report = &report
 	if len(rev.Findings) > 0 {
+		p.addRound(r.round)
 		p.Report, p.prior = nil, report
 		r.pending = slices.DeleteFunc(r.pending, func(e pieceEvent) bool { return e.piece == p.ID })
 		r.workers.Go(func() { r.implement(p) })

@@ -46,6 +46,10 @@ func runPID(t *testing.T, parent int) int {
 	return 0
 }
 
+func enableTerminalInterrupt() {}
+
+func interruptRun(_ *testing.T, pid int) error { return unix.Kill(pid, unix.SIGINT) }
+
 func waitHandle(handle uintptr) error {
 	for {
 		_, err := unix.Poll([]unix.PollFd{{Fd: int32(handle), Events: unix.POLLIN}}, -1)

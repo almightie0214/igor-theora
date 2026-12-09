@@ -18,10 +18,18 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	home, profile := testdir.Home(t)
-	id := registerTask(t, home, profile, projectRepo(t), "Publish the note", "The note is ready")
+	repo := projectRepo(t)
+	id := registerTask(t, home, profile, repo, "Publish the note", "The note is ready")
 	configureModel(t, home, profile)
 	started := make(chan struct{}, 1)
-	model := testdir.ModelServer(t, func(r *http.Request, _ codex.Request) (codex.Response, error) {
+	const why = "표지를 먼저 확인하려고 멈춰 주세요."
+	model := testdir.ModelServer(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
+		if testdir.HasTool(q, "task_stop") {
+			if testdir.LastItem(q).Kind == "function_call_output" {
+				return testdir.Text("멈췄습니다."), nil
+			}
+			return testdir.CallReply("task_stop", "id", id, "reason", why), nil
+		}
 		select {
 		case started <- struct{}{}:
 		default:
@@ -34,7 +42,12 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 	defer cancel()
 	events := c.events(ctx, "")
 	path := "/api/tasks/" + id
-	for range 2 {
+	for _, want := range []store.StopRequest{
+		{By: "person", Where: "콘솔 멈춤 단추", Why: "사람이 멈춤"},
+		{By: "person", Where: "theora run 터미널 Ctrl-C", Why: "사람이 멈춤"},
+		{By: "conversation", Where: "대화 도우미", Why: why},
+	} {
+		t.Log(want.Where)
 		attach := watchRun(t, c.pid)
 		c.call("POST", path+"/run", nil, 200)
 		receive(t, started, events, "running Task's provider request")
@@ -48,7 +61,21 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 		if detail.Summary.Display != "running" {
 			t.Fatalf("live task: %+v", detail.Summary)
 		}
-		c.call("POST", path+"/stop", nil, 200)
+		switch want.Where {
+		case "콘솔 멈춤 단추":
+			c.call("POST", path+"/stop", nil, 200)
+		case "theora run 터미널 Ctrl-C":
+			pid := runPID(t, c.pid)
+			if pid == 0 {
+				t.Fatal("no terminal process")
+			}
+			if err := interruptRun(t, pid); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			s := &chatSession{testConsole: c, events: c.events(ctx, ""), path: c.createConversation(repo, why)}
+			c.call("POST", s.chatAskPath("task_stop"), map[string]string{"decision": "allow_once"}, 200)
+		}
 		waitCtx, stopWait := context.WithTimeout(ctx, 30*time.Second)
 		waitTaskStatus(t, waitCtx, events, id, "canceled")
 		stopWait()
@@ -57,19 +84,24 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 			t.Fatalf("stopped task: %+v", detail.Summary)
 		}
 		waitEvent(t, exited, events, "stopped harness to exit")
-		var stop struct {
-			Kind, Actor    string
-			ProviderDetail string `json:"provider_detail"`
-		}
-		if len(detail.Decisions) == 0 {
-			t.Fatal("no stop record")
-		}
-		if err := json.Unmarshal(detail.Decisions[len(detail.Decisions)-1], &stop); err != nil {
-			t.Fatal(err)
-		}
-		if stop.Kind != "stop" || stop.Actor != "harness" || stop.ProviderDetail != "" {
-			t.Fatalf("user stop recorded as provider failure: %+v", stop)
-		}
+		checkStop(t, detail, want)
+	}
+}
+
+func checkStop(t *testing.T, detail store.ConsoleDetail, want store.StopRequest) {
+	t.Helper()
+	var stop struct {
+		Kind, Actor, Situation, Reason, Choice string
+		ProviderDetail                         string `json:"provider_detail"`
+	}
+	if len(detail.Decisions) == 0 {
+		t.Fatal("no stop record")
+	}
+	if err := json.Unmarshal(detail.Decisions[len(detail.Decisions)-1], &stop); err != nil {
+		t.Fatal(err)
+	}
+	if stop.Kind != "stop" || stop.Actor != want.By || stop.Situation != want.Where || stop.Reason != want.Why || stop.Choice != "canceled" || stop.ProviderDetail != "" {
+		t.Fatalf("user stop recorded as provider failure: %+v", stop)
 	}
 }
 

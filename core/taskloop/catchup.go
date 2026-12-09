@@ -64,7 +64,6 @@ func (r *run) snapshotCommit(ctx context.Context, oid string, original string) (
 
 func (r *run) catchUp(ctx context.Context, h baseHeads) ([]string, error) {
 	defer r.enterStage("따라잡기", 0, "")()
-	r.cancelBaseline()
 	candidate, err := r.store.Snapshot(ctx)
 	if err != nil {
 		return nil, err
@@ -123,24 +122,15 @@ func (r *run) catchUp(ctx context.Context, h baseHeads) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	r.baseline = nil
 	r.base, r.parent, r.heads, r.generated = base, parent, h, generated
 	r.gateConflict = slices.Contains(r.conflicts, gate.Filename)
 	r.resolvedGate = nil
-	return r.conflicts, r.pinCatchUp(ctx, full)
-}
-
-func (r *run) pinCatchUp(ctx context.Context, full string) error {
 	record := r.checkoutRecord()
 	record.Pending = full
-	if err := r.opts.Store.SaveCheckout(r.task.ID, record, nil); err != nil {
-		return err
+	if err = r.opts.Store.SaveCheckout(r.task.ID, record, nil); err != nil {
+		return nil, err
 	}
-	if err := r.applyCatchUp(ctx, full); err != nil {
-		return err
-	}
-	r.startBaseline()
-	return nil
+	return r.conflicts, r.applyCatchUp(ctx, full)
 }
 
 func (r *run) applyCatchUp(ctx context.Context, id string) error {

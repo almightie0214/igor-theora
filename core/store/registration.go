@@ -17,12 +17,19 @@ import (
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
-func (s *Store) LockTask(id string) (func() error, error) {
+func (s *Store) StartTask(id string) (func() error, error) {
 	release, acquired, err := s.TryLockTask(id)
-	if err == nil && !acquired {
-		err = fmt.Errorf("Task %s 이미 도는 중", id)
+	if err != nil {
+		return nil, err
 	}
-	return release, err
+	if !acquired {
+		return nil, fmt.Errorf("Task %s 이미 도는 중", id)
+	}
+	// Clear stale requests before this run opens its stop event.
+	if _, err := s.exec("UPDATE tasks SET stop_request=NULL WHERE id=? AND stop_request IS NOT NULL", id); err != nil {
+		return nil, errors.Join(err, release())
+	}
+	return release, nil
 }
 
 func (s *Store) TryLockTask(id string) (func() error, bool, error) {

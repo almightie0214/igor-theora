@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { conversationEndpoint, endReason, errorText, isRunning, isStopped, request, taskEndpoint, type Task } from './api'
 import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall, type View } from './conversation'
-import { dayLabel, stageNames, timeOf, type Detail } from './detail'
+import { dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { OutputPath } from './progress'
@@ -91,12 +91,12 @@ function taskStatus(t: Task) {
 function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) => void}) {
   const detail = useRead<Detail>(task && !task.archived ? taskEndpoint(task.id)+'?refresh=1' : '', task?.last_event_at || 0)
   const landing = item.text?.startsWith(task?.id+' 착륙') && detail?.data?.landing
-  const failed = detail?.data?.rounds.findLast(r => r.verdict?.new_failures?.length)
-  const keys = failed?.verdict?.new_failures
+  const failed = detail?.data?.rounds.findLast(r => r.verdict?.Checks?.some(c => c.failure_keys?.length))
+  const keys = failed?.verdict?.Checks?.flatMap(c => c.failure_keys || [])
   const summary = landing ? [task?.id+' 착륙',landing.base_branch+' '+landing.commit_hash.slice(0,7),landing.push_result,'회차 '+landing.round].join(' · ') : item.text
   return <details className="notice"><summary><i className={'dot '+(landing ? 'ok' : task ? taskDot(task) : 'neu')}/> {summary} · {timeOf(item.recorded_at)}</summary>
     <div>{item.text}{landing && ' · '+landing.worktree_action}</div>
-    {!!keys?.length && <div>마지막 새 실패 키 · {Array.from(new Set(keys)).join(' · ')}</div>}
+    {!!keys?.length && <div>마지막 검사에서 실패한 항목 · {Array.from(new Set(keys), failureName).join(' · ')}</div>}
     {task && <button className="btn" onClick={() => open(task.id)}>패널에서 보기</button>}</details>
 }
 const decisions: Record<string,string> = {allow_once:'이번만 허용됨',deny:'거부됨',rule:'규칙으로 허용됨',canceled:'취소됨',words:'말을 보냄으로 거부됨'}

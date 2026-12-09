@@ -88,14 +88,15 @@ func (d Definition) commands() []string {
 	return commands
 }
 
-// plan preserves definition positions even when a path filter skips a duplicate command.
-func (d Definition) plan(changes []snapshot.Change, all bool) (run []CheckResult, skipped []string) {
+// plan keeps the checks without paths and those covering a changed file,
+// under either name of a rename. The rest are skipped.
+func (d Definition) plan(changes []snapshot.Change) (run []CheckResult, skipped []string) {
 	run = d.preparePlan()
-	for i, c := range d.Checks {
-		if all || len(c.Paths) == 0 || slices.ContainsFunc(changes, func(ch snapshot.Change) bool {
+	for _, c := range d.Checks {
+		if len(c.Paths) == 0 || slices.ContainsFunc(changes, func(ch snapshot.Change) bool {
 			return c.covers(ch.Path) || (ch.OldPath != "" && c.covers(ch.OldPath))
 		}) {
-			run = append(run, CheckResult{Stage: "checks", Index: i, Command: c.Run})
+			run = append(run, CheckResult{Stage: "checks", Command: c.Run})
 		} else {
 			skipped = append(skipped, c.Run)
 		}
@@ -104,8 +105,8 @@ func (d Definition) plan(changes []snapshot.Change, all bool) (run []CheckResult
 }
 
 func (d Definition) preparePlan() (run []CheckResult) {
-	for i, cmd := range d.Prepare {
-		run = append(run, CheckResult{Stage: "prepare", Index: i, Command: cmd})
+	for _, cmd := range d.Prepare {
+		run = append(run, CheckResult{Stage: "prepare", Command: cmd})
 	}
 	return run
 }

@@ -22,10 +22,7 @@ func (r *run) gateDeps(checkLabel, stageName string) gate.Deps {
 		EnterCheck: func(command string) func() { return r.enterStage(stageName, 0, command) },
 		RecordCheck: func(c gate.CheckResult) error {
 			stage := checkLabel + " · " + c.Stage
-			r.mu.Lock()
-			err := r.event("", "harness", "check", fmt.Sprintf("%s: %s (%s)", stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)), c.Output)
-			r.mu.Unlock()
-			if err != nil {
+			if err := r.event("", "harness", "check", fmt.Sprintf("%s: %s (%s)", stage, c.Command, sandbox.Outcome(c.Exit, c.Stopped)), c.Output); err != nil {
 				return err
 			}
 			return r.stalled(stage+" 검사", c.Command, c.Stopped)
@@ -82,7 +79,7 @@ func (r *run) recordDefinition(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	d := r.newDecision("decision", "harness", "base에 gate 정의가 없음", "gate 정의 생성 "+r.parent+" "+strings.TrimSpace(string(data)), "정의의 형식·경로와 깨끗한 base의 prepare를 확인하고 고정함")
+	d := r.newDecision("decision", "harness", "base에 gate 정의가 없음", "gate 정의 생성 "+r.parent+" "+strings.TrimSpace(string(data)), "깨끗한 base에서 prepare를 확인하고 고정함")
 	if err = r.opts.Store.SaveCheckout(r.task.ID, r.checkoutRecord(), new(store.Decision(d))); err != nil {
 		return err
 	}

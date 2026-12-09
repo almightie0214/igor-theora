@@ -18,15 +18,13 @@ import (
 )
 
 type CheckResult struct {
-	Index           int           `json:"index"`
-	NewFailures     []string      `json:"new_failures,omitempty"`
 	Stage           string        `json:"stage"`
 	Command         string        `json:"command"`
 	Exit            int           `json:"exit"`
 	Stopped         string        `json:"stopped,omitempty"`
 	Elapsed         time.Duration `json:"elapsed_ns"`
 	Tail            string        `json:"tail"`
-	Keys            []string      `json:"observed_failures,omitempty"`
+	Keys            []string      `json:"failure_keys,omitempty"`
 	Output          string        `json:"output_file,omitempty"`
 	goPackageResult bool
 }
@@ -46,7 +44,7 @@ func (c CheckResult) pinFailure() string {
 		return "인수 테스트 명령이 끝까지 실행되지 않았습니다: " + c.Stopped
 	case c.Exit == 0:
 		return "기능이 없는 base에서 인수 테스트가 이미 통과했습니다."
-	case c.goPackageResult && c.commandFailure():
+	case c.goPackageResult && slices.Contains(c.Keys, "cmd:"+c.Command):
 		return "Go 패키지 결과에 테스트 단위 실패가 없고 명령 단위로 실패했습니다."
 	}
 	return ""
@@ -93,8 +91,7 @@ func (d Deps) command(ctx context.Context, w Worker, cache string, c CheckResult
 	if err != nil {
 		return c, err
 	}
-	// Cancellation ends this measurement. The worker can report it as a stopped
-	// command with a nil error, including for commands it never started.
+	// A canceled worker can report a stopped command even when it never started.
 	if err := ctx.Err(); err != nil {
 		return c, err
 	}

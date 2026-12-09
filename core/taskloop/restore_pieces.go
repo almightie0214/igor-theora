@@ -19,7 +19,7 @@ func (r *run) restorePieces() (active []*piece, err error) {
 		}
 	}
 	for _, row := range r.saved.Pieces {
-		p := &piece{ID: row.ID, Round: row.Round, Description: row.Description, Acceptance: row.Acceptance, Start: row.Start, Status: row.Status}
+		p := &piece{ID: row.ID, Rounds: row.Rounds, Description: row.Description, Acceptance: row.Acceptance, Start: row.Start, Status: row.Status}
 		r.pieces = append(r.pieces, p)
 		switch p.Status {
 		case "running", "asking", "canceled":
@@ -46,9 +46,6 @@ func (r *run) restoreActive(p *piece, row store.SavedPiece) error {
 		}
 	}
 	p.Status = "running"
-	if err := r.opts.Store.RestartPiece(r.task.ID, p.ID); err != nil {
-		return err
-	}
 	checkpoint, err := r.checkpoint(p.ID, "implementer")
 	if err != nil {
 		return err

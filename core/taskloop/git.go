@@ -123,9 +123,6 @@ func (r *run) prepare(ctx context.Context) error {
 
 func (r *run) restoreGate(ctx context.Context, pinned checkout) error {
 	r.gateConflict, r.resolvedGate = pinned.GateConflict, pinned.ResolvedGate
-	if pinned.Baseline != nil && pinned.Baseline.Base == r.base {
-		r.baseline = pinned.Baseline
-	}
 	if pinned.Pending != "" {
 		if err := r.applyCatchUp(ctx, pinned.Pending); err != nil {
 			return err
@@ -148,7 +145,6 @@ func (r *run) storeDir() string  { return filepath.Join(r.project, "internal.git
 func (r *run) exportDir() string { return filepath.Join(r.dir, "export") }
 
 type checkout struct {
-	Baseline     *baseline `json:",omitempty"`
 	Pending      string
 	Conflicts    []string
 	GateConflict bool
@@ -232,5 +228,5 @@ func (r *run) prepareTree(ctx context.Context, root *os.Root, pinned checkout) e
 }
 
 func (r *run) checkoutRecord() checkout {
-	return checkout{Baseline: r.baseline, Conflicts: r.conflicts, GateConflict: r.gateConflict, ResolvedGate: r.resolvedGate, Parent: r.parent, Base: r.base, Local: r.localFiles, Heads: r.heads, Generated: r.generated}
+	return checkout{Conflicts: r.conflicts, GateConflict: r.gateConflict, ResolvedGate: r.resolvedGate, Parent: r.parent, Base: r.base, Local: r.localFiles, Heads: r.heads, Generated: r.generated}
 }

@@ -19,7 +19,7 @@ func itemTables(id string) []itemTable {
 	if strings.HasPrefix(id, "C-") {
 		return []itemTable{{"conversations", "id"}, {"human_words", "conversation_id"}, {"todos", "conversation_id"}, {"events", "conversation_id"}, {"usage", "conversation_id"}}
 	}
-	return []itemTable{{"tasks", "id"}, {"rounds", "task_id"}, {"pieces", "task_id"}, {"sessions", "task_id"}, {"handoffs", "task_id"},
+	return []itemTable{{"tasks", "id"}, {"rounds", "task_id"}, {"pieces", "task_id"}, {"piece_rounds", "task_id"}, {"sessions", "task_id"}, {"handoffs", "task_id"},
 		{"decisions", "task_id"}, {"events", "task_id"}, {"usage", "task_id"}, {"messages", "task_id"}, {"acceptance", "task_id"}, {"landings", "task_id"}}
 }
 

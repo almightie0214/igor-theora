@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AlertDialog } from '@astryxdesign/core/AlertDialog'
-import { canStart, errorText, isRunning, request, roleName, taskEndpoint, taskPath, type Decision } from './api'
+import { canStart, endReason, errorText, isRunning, request, roleName, taskEndpoint, taskPath, type Decision } from './api'
 import { hasTokens, TokenUsage } from './TokenUsage'
 import { Clock, Elapsed, timeOf, type Detail } from './detail'
 import { Picker } from './Todos'
@@ -43,7 +43,7 @@ export function ErrorBand({ stage, text }: { stage: string; text: string }) {
     <CopyButton text={text} label="진단 복사" /></div>
 }
 
-const actors: Record<string, string> = {orchestrator: roleName('orchestrator'), harness: '하네스', provider: '모델 제공자'}
+const actors: Record<string, string> = {orchestrator: roleName('orchestrator'), harness: '하네스', person: '사람', conversation: '대화 도우미', provider: '모델 제공자'}
 const kinds = {
   decision: ['결정', 'info'], intervention: ['개입', 'warn'], stop: ['멈춤', 'err'], landing: ['착륙', 'ok'],
 }
@@ -65,7 +65,7 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
       <time className="tm" dateTime={time} title={time}>{timeOf(time)}</time>
       <span className="who"><i className={'dot ' + tone} /><b>{decision ?
         (actors[decision.actor] || decision.actor) : '전해진 말'}</b>{kind}</span>
-      <div className="txt source-text">{decision ? <>{decision.choice}
+      <div className="txt source-text">{decision ? <>{decision.kind === 'stop' ? endReason(decision.choice) : decision.choice}
         <DecisionReason decision={decision}/></> : <>{message?.body} {message?.conversation_id && <a href={conversationPath(message.conversation_id)}>{message.conversation_title || message.conversation_id}</a>}</>}</div></div>
   })}
     {detail.pieces.map(p => !!p.report?.reviews?.length && <details key={p.id} className="blk"><summary>{p.id} · {p.description} · 리뷰 {p.report.reviews.length}회</summary>

@@ -16,7 +16,7 @@ func (r *run) register() error {
 	g, db := r.task, r.opts.Store
 	workspace := filepath.Base(filepath.Dir(r.work))
 	if r.previous == nil {
-		return db.StartTask(g.ID, r.dir, r.ref, workspace)
+		return db.RegisterRun(g.ID, r.dir, r.ref, workspace)
 	}
 	if !filepath.IsLocal(r.previous.Workspace) || filepath.Base(r.previous.Workspace) != r.previous.Workspace || r.previous.Workspace == "." {
 		return errors.New("invalid saved workspace")
@@ -64,6 +64,10 @@ func (r *run) startRounds() error {
 	}
 	var ids []string
 	for _, p := range active {
+		if err := r.opts.Store.RestartPiece(r.task.ID, p.ID); err != nil {
+			return err
+		}
+		p.addRound(r.round)
 		ids = append(ids, p.ID)
 	}
 	r.notice = fmt.Sprintf("하네스가 다시 시작됐습니다. 작업 영역을 스냅샷 %s로 복원했습니다. 이어 간 조각 %v. 개입 단계를 처음으로 돌렸습니다 (반복 0).", r.current, ids) + r.notice

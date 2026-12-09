@@ -25,12 +25,10 @@ func main() {
 	}
 	flag.Parse()
 	args := flag.Args()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	home, profile, err := Locate(args)
 	if err == nil {
-		err = Command(ctx, args, home, profile, nil, os.Stdout)
+		err = Command(context.Background(), args, home, profile, nil, os.Stdout)
 	}
-	stop()
 	if err == flag.ErrHelp {
 		flag.Usage()
 		os.Exit(2)
@@ -59,6 +57,22 @@ func Command(ctx context.Context, args []string, home, profile string, client *h
 	if err := checkArgs(args); err != nil {
 		return err
 	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	interrupt := make(chan os.Signal, 1)
+	signal.Notify(interrupt, os.Interrupt)
+	go func() {
+		select {
+		case <-interrupt:
+			if args[0] == "run" {
+				cancel(store.StopRequest{By: "person", Where: "theora run 터미널 Ctrl-C", Why: "사람이 멈춤"})
+			} else {
+				cancel(context.Canceled)
+			}
+		case <-ctx.Done():
+		}
+	}()
+	defer signal.Stop(interrupt)
+	defer cancel(nil)
 	if args[0] == "login" {
 		return login(ctx, profile, args[1])
 	}

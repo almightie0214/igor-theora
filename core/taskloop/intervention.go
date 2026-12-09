@@ -18,14 +18,14 @@ type intervention struct {
 const noProgressDetail = "분할 뒤에도 무진전이 이어져 Task를 멈춤"
 
 func (h *roundVerdict) compare(history []roundVerdict, repeats int) {
-	slices.Sort(h.NewFailures)
-	h.NewFailures = slices.Compact(h.NewFailures)
+	slices.Sort(h.FailureKeys)
+	h.FailureKeys = slices.Compact(h.FailureKeys)
 	if h.Pass || len(history) == 0 {
 		return
 	}
 	last := len(history) - 1
 	prev := history[last]
-	if len(h.NewFailures) > 0 && slices.Equal(h.NewFailures, prev.NewFailures) {
+	if len(h.FailureKeys) > 0 && slices.Equal(h.FailureKeys, prev.FailureKeys) {
 		h.Signals = append(h.Signals, "same_failure")
 	}
 	if h.tree == prev.tree {
@@ -43,7 +43,7 @@ func (h *roundVerdict) compare(history []roundVerdict, repeats int) {
 type attempt struct {
 	Round       int               `json:"round"`
 	Snapshot    string            `json:"snapshot"`
-	NewFailures []string          `json:"new_failures"`
+	FailureKeys []string          `json:"failure_keys"`
 	Review      gate.ReviewResult `json:"review"`
 	Pieces      []*piece          `json:"pieces"`
 }
@@ -51,11 +51,13 @@ type attempt struct {
 func (r *run) attemptsLocked(history []roundVerdict) []attempt {
 	pieces := make(map[int][]*piece)
 	for _, p := range r.pieces {
-		pieces[p.Round] = append(pieces[p.Round], p)
+		for _, n := range p.Rounds {
+			pieces[n] = append(pieces[n], p)
+		}
 	}
 	attempts := make([]attempt, 0, len(history))
 	for _, w := range history {
-		attempts = append(attempts, attempt{w.Round, w.Snapshot, w.NewFailures, w.Review, pieces[w.Round]})
+		attempts = append(attempts, attempt{w.Round, w.Snapshot, w.FailureKeys, w.Review, pieces[w.Round]})
 	}
 	return attempts
 }
