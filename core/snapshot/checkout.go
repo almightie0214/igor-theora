@@ -2,6 +2,7 @@ package snapshot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -9,7 +10,12 @@ import (
 )
 
 // CheckoutExport writes one snapshot's export files to a single-commit checkout.
-func (r *Repo) CheckoutExport(ctx context.Context, id, dir string) error {
+func (r *Repo) CheckoutExport(ctx context.Context, id, dir string) (err error) {
+	release, err := r.HoldObjects(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 	tree, err := r.exportTree(ctx, id)
 	if err != nil {
 		return err
@@ -18,7 +24,12 @@ func (r *Repo) CheckoutExport(ctx context.Context, id, dir string) error {
 }
 
 // CheckoutChanges overlays only the piece's changed export files onto base.
-func (r *Repo) CheckoutChanges(ctx context.Context, base, start, end, dir string) error {
+func (r *Repo) CheckoutChanges(ctx context.Context, base, start, end, dir string) (err error) {
+	release, err := r.HoldObjects(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 	if base == start {
 		return r.CheckoutExport(ctx, end, dir)
 	}

@@ -115,7 +115,7 @@ func (c *shellCommand) collectOutput(item codex.Item, row entry[json.RawMessage]
 	c.addOutput(stderr)
 }
 
-var outputMarker = regexp.MustCompile(`\n\[\.\.\. truncated: ([0-9]+) bytes; (full output in |full output not saved: )([^\r\n]+) \.\.\.\]\n`)
+var outputMarker = regexp.MustCompile(`\n\[\.\.\. truncated: ([0-9]+) bytes; (full output in |head and tail in |full output not saved: )([^\r\n]+) \.\.\.\]\n`)
 
 func (c *shellCommand) addOutput(data string) {
 	if data == "" {
@@ -127,7 +127,7 @@ func (c *shellCommand) addOutput(data string) {
 		if err == nil {
 			size = n
 			c.Truncated = true
-			if data[m[4]:m[5]] == "full output in " {
+			if strings.HasSuffix(data[m[4]:m[5]], " in ") {
 				c.Files = append(c.Files, outputFile{strings.Clone(data[m[6]:m[7]]), n})
 			}
 			data = data[m[1]:]

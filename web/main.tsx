@@ -22,6 +22,7 @@ import { Panel, ErrorBand } from './Panel'
 import { PermissionSettings } from './PermissionSettings'
 import { ModelSettings } from './ModelSettings'
 import { Usage } from './Usage'
+import { ArchiveSettings } from './ArchiveSettings'
 import { Inbox } from './Inbox'
 import { TokenUsage } from './TokenUsage'
 import type { Detail } from './detail'
@@ -33,7 +34,7 @@ const Find = lazy(() => import('./Find'))
 
 function App() {
   const [route, setRoute] = useState(() => readRoute())
-  const settingsPage = route.models ? '모델' : route.usage ? '사용량' : route.permissions ? '권한' : ''
+  const settingsPage = route.models ? '모델' : route.usage ? '사용량' : route.archives ? '보관 정리' : route.permissions ? '권한' : ''
   const [project, setProject] = useState('')
   const [draftRepo,setDraftRepo] = useState(() => readPreference('theora.project') || '')
   function chooseRepo(repo:string) {setDraftRepo(repo); savePreference('theora.project',repo)}
@@ -48,6 +49,7 @@ function App() {
     return value === 'light' || value === 'dark' ? value : 'system'
   })
   const [resetVersion, setResetVersion] = useState(0)
+  const [archiveVersion, setArchiveVersion] = useState(0)
   const [version, setVersion] = useState(0)
   const [detailVersion, setDetailVersion] = useState(0)
   const [connection, setConnection] = useState({state: 'connecting', missed: 0})
@@ -68,13 +70,18 @@ function App() {
     }
     return data
   },[])
-  const chat = useRead<View>(route.conversation ? conversationEndpoint(route.conversation) : '',chatVersion,readChat)
-  const view = chat?.data
+  const chat = useRead<View>(route.conversation ? conversationEndpoint(route.conversation) : '',chatVersion,readChat,true)
+  const view = chat?.error ? undefined : chat?.data
   const openTask = route.panel !== false && !route.todos ? route.id : ''
   const currentTask = useRef(openTask)
   useLayoutEffect(() => { currentTask.current = openTask }, [openTask])
   const refresh = () => setVersion(v => v + 1)
   const refreshDetail = () => setDetailVersion(v => v + 1)
+  const refreshArchives = () => {
+    refresh()
+    setListVersion(v => v+1)
+    setArchiveVersion(v => v+1)
+  }
   useEffect(() => connectEvents({
     currentTask: () => currentTask.current,
     currentConversation: () => currentChat.current,
@@ -89,7 +96,7 @@ function App() {
       setLive(prev => ({id,text:streamText(prev.id === id ? prev.text : '',delta)}))
     },
     refreshState: refresh,
-    settings: refresh,
+    settings: () => {refreshArchives(); refreshChat(); refreshDetail()},
     refreshDetail,
     reset: () => { setResetVersion(v => v + 1); refresh(); refreshDetail(); refreshChat(); setListVersion(v=>v+1) },
     connection: (state, missed = 0) => {if (state !== 'open') recoverStream.current=true; setConnection({state, missed})},
@@ -130,16 +137,17 @@ function App() {
   const repos = [...new Set([...allTasks.map(t => t.repo), ...(allConversations?.data || convList).map(c => c.repo)])].sort()
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
   const accounts = useRead<Account[]>('/api/accounts', version)
+  const health = useRead<{cleanup_error?: string}>('/api/health', resetVersion+archiveVersion)
   const listedState = allTasks.find(t => t.id === openTask)?.display_status
-  const detail = useRead<Detail>(openTask ? taskEndpoint(openTask) : '', JSON.stringify([detailVersion, listedState]))
+  const detail = useRead<Detail>(openTask ? taskEndpoint(openTask) : '', JSON.stringify([detailVersion, listedState]), undefined, true)
   const lastDetail = useRef<Detail | undefined>(undefined)
   useLayoutEffect(() => { if (detail?.data) lastDetail.current = detail.data }, [detail?.data])
-  const panelDetail = detail?.data || (lastDetail.current?.summary.id === route.id ? lastDetail.current : undefined)
+  const panelDetail = detail?.error ? undefined : detail?.data || (lastDetail.current?.summary.id === route.id ? lastDetail.current : undefined)
   const selected = detail?.data?.summary || allTasks.find(t => t.id === route.id)
   const scoped = project ? allTasks.filter(t => t.repo === project) : allTasks
-  const unread = scoped.reduce((n, t) => n + t.unread, 0)
+  const unread = scoped.reduce((n, t) => n + (t.unread || 0), 0)
   useEffect(() => {
-    const count = allTasks.reduce((n, t) => n + t.unread, 0)
+    const count = allTasks.reduce((n, t) => n + (t.unread || 0), 0)
     document.title = [(allConversations?.data || convList).some(c => c.status === 'permission') && '!', allTasks.some(isRunning) && '●', count > 0 && '(' + count + ')', 'Theora'].filter(Boolean).join(' ')
   }, [tasks?.data,conversations?.data,allConversations?.data])
   const phone = viewWidth < 760
@@ -160,11 +168,13 @@ function App() {
   }
   useEffect(() => {
     const origin = !route.conversation && selected?.origin_conversation
-    let path = origin ? conversationPath(origin)+location.pathname+location.search+location.hash : ''
-    if (!path && !phone && view && !route.id && !location.hash && route.panel === undefined && !route.todos && chatTasks.length)
-      path = taskPath((chatTasks.find(isRunning) || chatTasks.at(-1))!.id,view.id)
+    const linkedChat = origin && (allConversations?.data || convList).find(c => c.id === origin)
+    let path = linkedChat && !linkedChat.archived ? conversationPath(linkedChat.id)+location.pathname+location.search+location.hash : ''
+    const defaultTask = chatTasks.find(isRunning) || chatTasks.findLast(t => !t.archived)
+    if (!path && !phone && view && !route.id && !location.hash && route.panel === undefined && !route.todos && defaultTask)
+      path = taskPath(defaultTask.id,view.id)
     if (path) {history.replaceState(history.state,'',path); setRoute(readRoute())}
-  },[view,selected,route,phone])
+  },[view,selected,route,phone,conversations?.data,allConversations?.data])
   const [seenError,setSeenError] = useState('')
   useEffect(() => {
     if (!view || document.hidden || phone && (panelOpen || drawer)) return
@@ -229,6 +239,22 @@ function App() {
   const repoName = projects?.data?.find(p => p.repo === repo)?.name || repo.split(/[\\/]/).pop()
   const chatTitle = view?.title || route.conversation || (route.id ? route.id+' '+(selected?.title || '') : '새 대화')
   const refreshAll = () => {refresh(); refreshChat(); refreshDetail(); setListVersion(v=>v+1)}
+  async function archive(kind: 'task' | 'conversation', id: string) {
+    await request((kind === 'task' ? taskEndpoint(id) : conversationEndpoint(id)) + '/archive', {})
+    const current = readRoute()
+    if ((kind === 'task' ? current.id : current.conversation) === id) navigate('/')
+    refreshArchives()
+  }
+  const [chatArchiving, setChatArchiving] = useState(false)
+  const [archiveError, setArchiveError] = useState({id:'', text:''})
+  async function archiveChat(id: string) {
+    setChatArchiving(true)
+    setArchiveError({id, text:''})
+    try { await archive('conversation', id) }
+    catch (e) { setArchiveError({id, text:errorText(e)}) }
+    finally { setChatArchiving(false) }
+  }
+  const cleanupError = health?.data?.cleanup_error && <ErrorBand stage="자료 정리" text={health.data.cleanup_error}/>
   return <InternationalizationProvider locale="ko-KR" messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}>
     <div className={['frame', panelOpen ? '' : 'closed', sideVisible ? '' : 'side-hidden', overlaySide ? 'overlay-side' : '', dragging ? 'dragging' : ''].join(' ')}
       style={{'--sw': sidebarWidth + 'px', '--pw': width + 'px'} as CSSProperties}>
@@ -242,23 +268,29 @@ function App() {
       </div>
       {settingsPage ? <main className="main" inert={overlaySide && drawer}>
         <header className="head">{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}<h1>{settingsPage}</h1></header>
+        {cleanupError}
         {projects?.error && <div className="banner err" role="alert">{projects.error}</div>}
-        {route.models ? <ModelSettings version={version} refresh={refresh}/> : route.usage ?
+        {route.archives ? <ArchiveSettings version={resetVersion+archiveVersion} refresh={refreshArchives}/> :
+          route.models ? <ModelSettings version={version} refresh={refresh}/> : route.usage ?
           <Usage accounts={accounts?.data} accountError={accounts?.error} project={project} version={version+listVersion} refresh={refresh} navigate={navigate}/> :
           <PermissionSettings projects={projects?.data || []}/>}
       </main> : !route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
         <header className={phone ? 'ptop' : 'head'}>{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}
           {!phone && repoName && <span className="crumb">{repoName}</span>}<h1 className="ttl">{chatTitle}</h1>
           <div className="meta">{view && !phone && <>{chatTasks.length > 0 && <span>Task {chatTasks.length}개</span>}<TokenUsage usage={view.usage}/></>}
+            {view && !view.session_active && !['working','preparing','permission'].includes(view.status) && <IconButton name="inbox" label="대화 보관" disabled={chatArchiving} onClick={() => archiveChat(view.id)}/>}
             {(phone || route.id || route.conversation) && <IconButton name="panel" label={panelOpen ? '패널 닫기' : '패널 열기'} aria-expanded={panelOpen} onClick={togglePanel}/>}</div>
         </header>
+        {cleanupError}
+        {archiveError.id === route.conversation && archiveError.text && <ErrorBand stage="보관" text={archiveError.text}/>}
         {(error || detail?.error || seenError) && <div className="banner err" role="alert">{error || detail?.error || seenError}</div>}
         {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !route.todos ? route.id : ''} open={chooseTask}
           stream={live.id === view.id ? live.text : view.stream} refresh={refreshAll} anchor={location.hash}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage="대화" text={view.error || '대화 오류'}/></div></div>}
-        {(!route.conversation || view) && (!route.id || selected || view) && <Composer key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
+        {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
           projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll}/>}
       </main> : <div className="main" inert={overlaySide && drawer}>
+        {cleanupError}
         {error && <div className="banner err" role="alert">{error}</div>}
         <Inbox project={project} version={version} resetVersion={resetVersion} unread={unread} navigate={navigate} connectionError={connectionError} refresh={refresh} openSidebar={openSidebar}/>
       </div>}
@@ -276,7 +308,7 @@ function App() {
           }}/>}
         {(panelOpen || panelMounted) && (route.todos || !route.id ? <><header className="phead"><Picker tasks={chatTasks} choose={chooseTask}/><IconButton name="close" label="패널 닫기" onClick={togglePanel}/></header>
           <Todos key={view?.id} id={view?.id || ''} items={view?.todos || []} refresh={refreshAll} jump={seq => navigate(conversationPath(route.conversation)+'#word-'+seq,{panel:false})}/></> : panelDetail ? <Panel key={route.id} tasks={chatTasks} chooseTask={chooseTask} detail={panelDetail} route={route} version={detailVersion}
-          navigate={navigate}
+          navigate={navigate} archive={() => archive('task',route.id)}
           close={togglePanel} connectionError={connectionError} refresh={refreshAll}/> :
           <header className="phead"><span className="panel-load" role="status">{detail?.error || 'Task를 읽는 중…'}</span><IconButton name="close" label="패널 닫기" onClick={togglePanel}/></header>)}
       </aside>}

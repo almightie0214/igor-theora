@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -30,20 +32,28 @@ func WriteFile(path string, data []byte, mode os.FileMode) error {
 	return writeFile(path, data, mode, Rename)
 }
 
-// WriteNewFile publishes complete contents only if path does not already exist.
-func WriteNewFile(path string, data []byte, mode os.FileMode) error {
-	return writeFile(path, data, mode, os.Link)
+// WriteNewFile reports whether it published the file. Losing a creation race
+// is normal, but a failure to remove the unpublished temporary file is an error.
+func WriteNewFile(path string, data []byte, mode os.FileMode) (created bool, err error) {
+	err = writeFile(path, data, mode, func(temp, dest string) error {
+		linkErr := os.Link(temp, dest)
+		if errors.Is(linkErr, os.ErrExist) {
+			return nil
+		}
+		created = linkErr == nil
+		return linkErr
+	})
+	return created, err
 }
 
 func writeFile(path string, data []byte, mode os.FileMode, publish func(string, string) error) (err error) {
-	f, err := os.CreateTemp(filepath.Dir(path), ".fileio-*")
+	f, err := os.CreateTemp(filepath.Dir(path), ".fileio-"+strconv.Itoa(os.Getpid())+"-*")
 	if err != nil {
 		return err
 	}
 	defer func() {
 		removeErr := retry(func() error { return os.Remove(f.Name()) })
-		// Once published, a held handle on the final name must not turn success into failure.
-		if err != nil && removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+		if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
 			err = errors.Join(err, removeErr)
 		}
 	}()
@@ -61,6 +71,70 @@ func writeFile(path string, data []byte, mode os.FileMode, publish func(string, 
 		return err
 	}
 	return publish(f.Name(), path)
+}
+
+// SweepHomeWrites only visits harness-owned settings and archive directories.
+func SweepHomeWrites(home string) error {
+	configErr := sweepWrites(filepath.Join(home, "config"))
+	archive := filepath.Join(home, "archive")
+	info, err := os.Lstat(archive)
+	if errors.Is(err, os.ErrNotExist) {
+		return configErr
+	}
+	if err != nil {
+		return errors.Join(configErr, err)
+	}
+	if !info.IsDir() {
+		return errors.Join(configErr, &os.PathError{Op: "read directory", Path: archive, Err: fs.ErrInvalid})
+	}
+	projects, err := os.ReadDir(archive)
+	for _, project := range projects {
+		if project.IsDir() {
+			err = errors.Join(err, sweepWrites(filepath.Join(archive, project.Name())))
+		}
+	}
+	return errors.Join(configErr, err)
+}
+
+// sweepWrites reclaims unpublished atomic writes of processes that have exited.
+func sweepWrites(dir string) error {
+	info, statErr := os.Lstat(dir)
+	if errors.Is(statErr, os.ErrNotExist) {
+		return nil
+	}
+	if statErr != nil {
+		return statErr
+	}
+	if !info.IsDir() {
+		return &os.PathError{Op: "read directory", Path: dir, Err: fs.ErrInvalid}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	files, err := fs.ReadDir(root.FS(), ".")
+	for _, entry := range files {
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		name := entry.Name()
+		suffix, ok := strings.CutPrefix(name, ".fileio-")
+		owner, _, found := strings.Cut(suffix, "-")
+		pid, parseErr := strconv.ParseInt(owner, 10, 32)
+		if !ok || !found || parseErr != nil || pid < 1 {
+			continue
+		}
+		gone, check := writerGone(int(pid))
+		if check != nil {
+			err = errors.Join(err, &os.PathError{Op: "check writer", Path: filepath.Join(dir, name), Err: check})
+		} else if gone {
+			if rm := root.Remove(name); rm != nil && !errors.Is(rm, os.ErrNotExist) {
+				err = errors.Join(err, rm)
+			}
+		}
+	}
+	return err
 }
 
 func retry(operation func() error) error {

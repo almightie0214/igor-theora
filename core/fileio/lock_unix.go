@@ -9,8 +9,12 @@ import (
 	"syscall"
 )
 
-func tryLockFile(lock *os.File) (bool, error) {
-	err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+func tryLockFile(lock *os.File, exclusive bool) (bool, error) {
+	flags := syscall.LOCK_SH
+	if exclusive {
+		flags = syscall.LOCK_EX
+	}
+	err := syscall.Flock(int(lock.Fd()), flags|syscall.LOCK_NB)
 	runtime.KeepAlive(lock)
 	// EAGAIN is the same errno as EWOULDBLOCK here.
 	if errors.Is(err, syscall.EWOULDBLOCK) {

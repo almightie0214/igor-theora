@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,12 +18,65 @@ import (
 )
 
 func (s *Store) LockTask(id string) (func() error, error) {
-	name := fmt.Sprintf("%x.lock", sha256.Sum256([]byte(id)))
-	release, acquired, err := fileio.TryLockFile(filepath.Join(s.home, "data", "task-locks", name))
+	release, acquired, err := s.TryLockTask(id)
 	if err == nil && !acquired {
 		err = fmt.Errorf("Task %s 이미 도는 중", id)
 	}
 	return release, err
+}
+
+func (s *Store) TryLockTask(id string) (func() error, bool, error) {
+	// The writer reservation keeps a new opener from racing the removal of the
+	// old lock inode. Only an item with a live Task row may create that inode.
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, false, err
+	}
+	defer tx.Rollback()
+	var exists bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?)", id).Scan(&exists); err != nil {
+		return nil, false, err
+	}
+	if !exists {
+		return nil, false, fmt.Errorf("없는 Task: %s", id)
+	}
+	release, ok, err := fileio.TryLockFile(s.taskLockPath(id))
+	if !ok {
+		return nil, false, err
+	}
+	return func() error { return errors.Join(release(), s.CleanArchivedTaskLock(id)) }, true, nil
+}
+
+func (s *Store) taskLockPath(id string) string {
+	name := fmt.Sprintf("%x.lock", sha256.Sum256([]byte(id)))
+	return filepath.Join(s.home, "data", "task-locks", name)
+}
+
+func (s *Store) CleanArchivedTaskLock(id string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	return s.removeArchivedTaskLock(tx, id)
+}
+
+func (s *Store) removeArchivedTaskLock(tx *sql.Tx, id string) error {
+	if !strings.HasPrefix(id, "T-") {
+		return nil
+	}
+	var archived bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM item_lifetimes WHERE id=? AND archived_at IS NOT NULL)", id).Scan(&archived); err != nil {
+		return err
+	}
+	if !archived {
+		return nil
+	}
+	err := os.Remove(s.taskLockPath(id))
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	return errors.Join(err, fileio.RemoveEvent(s.home, "stop", id))
 }
 
 func (s *Store) Running(id string) (bool, error) {
@@ -56,8 +111,8 @@ func (s *Store) UpdateTask(id, repo, base string, spec any) (string, error) {
 	if old == nil {
 		return "", fmt.Errorf("없는 Task: %s", id)
 	}
-	if old.EndReason == "passed" {
-		return "", fmt.Errorf("이미 착륙한 Task: %s", id)
+	if err := old.Finished(id); err != nil {
+		return "", err
 	}
 	diffs, err := specChanges(old.Spec, data)
 	if err != nil || diffs == "" {
@@ -91,11 +146,12 @@ func (s *Store) AddTask(repo, base string, spec any) (string, error) {
 }
 
 func addTask(tx *sql.Tx, repo, base string, spec any, conversation string, words []int) (string, error) {
-	var id string
-	err := tx.QueryRow(`INSERT INTO tasks(id,repo,base,spec,status,origin_conversation,origin_words)
-		SELECT 'T-' || (coalesce(max(CAST(substr(id,3) AS INTEGER)),0)+1),?,?,?,'waiting',nullif(?,''),nullif(?,'null')
-		FROM tasks WHERE id GLOB 'T-[0-9]*' AND substr(id,3) NOT GLOB '*[^0-9]*'
-		RETURNING id`, repo, base, jsonText{spec}, conversation, jsonText{words}).Scan(&id)
+	id, err := nextItem(tx, "T-", stamp())
+	if err != nil {
+		return "", err
+	}
+	_, err = tx.Exec(`INSERT INTO tasks(id,repo,base,spec,status,origin_conversation,origin_words)
+	VALUES(?,?,?,?,'waiting',nullif(?,''),nullif(?,'null'))`, id, repo, base, jsonText{spec}, conversation, jsonText{words})
 	if err != nil {
 		return "", err
 	}

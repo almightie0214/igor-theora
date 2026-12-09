@@ -17,7 +17,7 @@ type Project struct {
 }
 
 func (s *Store) Projects() ([]Project, error) {
-	return readRows(s.db, "SELECT repo FROM tasks UNION SELECT repo FROM conversations ORDER BY repo", func(r *sql.Rows, p *Project) error {
+	return readRows(s.db, "SELECT repo FROM tasks UNION SELECT repo FROM conversations UNION SELECT repo FROM item_lifetimes WHERE archived_at IS NOT NULL ORDER BY repo", func(r *sql.Rows, p *Project) error {
 		err := r.Scan(&p.Repo)
 		p.Name = filepath.Base(p.Repo)
 		return err
@@ -88,7 +88,7 @@ func (s *Store) ConsoleDetail(ctx context.Context, id string) (ConsoleDetail, er
 		return d, err
 	}
 	defer tx.Rollback()
-	tasks, err := s.summaries(tx, "WHERE id=?", id)
+	tasks, err := s.summaries(tx, "WHERE id=? AND NOT archived", id)
 	if err != nil {
 		return d, err
 	}

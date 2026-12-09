@@ -62,8 +62,7 @@ type folderBackup struct {
 	excludes       []string
 }
 
-func (r *run) capture(ctx context.Context, dir string) (folderBackup, error) {
-	var b folderBackup
+func (r *run) capture(ctx context.Context, dir string) (b folderBackup, err error) {
 	excludes, err := ignoredFolders(ctx, dir)
 	if err != nil {
 		return b, err
@@ -89,6 +88,11 @@ func (r *run) capture(ctx context.Context, dir string) (folderBackup, error) {
 	if err != nil {
 		return b, err
 	}
+	release, err := b.repo.HoldObjects(ctx)
+	if err != nil {
+		return b, err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 	if len(index) == 40 {
 		if err = r.git.fetch(ctx, r.storeDir(), r.exportDir(), index); err != nil {
 			return b, err
@@ -111,12 +115,12 @@ func (r *run) capture(ctx context.Context, dir string) (folderBackup, error) {
 	return b, err
 }
 
-func (r *run) copyIndexSnapshot(ctx context.Context, oid string) (string, error) {
+func (r *run) copyIndexSnapshot(ctx context.Context, oid string) (id string, err error) {
 	tmp, err := os.MkdirTemp(r.dir, "index-copy-")
 	if err != nil {
 		return "", err
 	}
-	defer fileio.RemoveAll(tmp)
+	defer func() { err = errors.Join(err, fileio.RemoveAll(tmp)) }()
 	if err = r.git.copyBase(ctx, tmp, r.exportDir(), oid); err != nil {
 		return "", err
 	}
@@ -172,12 +176,12 @@ func (r *run) treeInCopy(ctx context.Context, dir, copyDir, indexFile, seed stri
 	return strings.TrimSpace(string(out)), err
 }
 
-func (r *run) reapply(ctx context.Context, dir, old string, b folderBackup, dirty bool) (bool, string, error) {
+func (r *run) reapply(ctx context.Context, dir, old string, b folderBackup, dirty bool) (retry bool, result string, err error) {
 	tmp, err := os.MkdirTemp(r.dir, "reapply-")
 	if err != nil {
 		return false, "", err
 	}
-	defer fileio.RemoveAll(tmp)
+	defer func() { err = errors.Join(err, fileio.RemoveAll(tmp)) }()
 	shadow := filepath.Join(tmp, "files")
 	if err = os.Mkdir(shadow, 0700); err != nil {
 		return false, "", err

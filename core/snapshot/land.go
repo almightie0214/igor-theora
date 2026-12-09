@@ -17,7 +17,12 @@ import (
 )
 
 // Land writes a commit in the private base repository and transfers its objects.
-func (r *Repo) Land(ctx context.Context, id, targetRepo, base, message string, parents ...string) (string, error) {
+func (r *Repo) Land(ctx context.Context, id, targetRepo, base, message string, parents ...string) (commit string, err error) {
+	release, err := r.HoldObjects(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 	if r.ignoreDir == "" {
 		return "", errors.New("export base is not set")
 	}
@@ -25,7 +30,7 @@ func (r *Repo) Land(ctx context.Context, id, targetRepo, base, message string, p
 	if err != nil {
 		return "", err
 	}
-	defer fileio.RemoveAll(tmp)
+	defer func() { err = errors.Join(err, fileio.RemoveAll(tmp)) }()
 	work := filepath.Join(tmp, "tree")
 	if err = os.Mkdir(work, 0700); err != nil {
 		return "", err
@@ -99,7 +104,12 @@ func commitExport(local func(...string) (string, error), base, message string, p
 }
 
 // MergeExport overlays a projected merge onto the full candidate snapshot.
-func (r *Repo) MergeExport(ctx context.Context, candidate, merged string) (string, error) {
+func (r *Repo) MergeExport(ctx context.Context, candidate, merged string) (result string, err error) {
+	release, err := r.HoldObjects(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 	r = r.ForRun() // the candidate tree is listed once for both uses below
 	files, err := r.tree(ctx, candidate)
 	if err != nil {

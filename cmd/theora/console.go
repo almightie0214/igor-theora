@@ -17,24 +17,29 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/snapshot"
 	"github.com/almightie0214/igor-theora/core/store"
+	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
 type consoleAPI struct {
-	conversations          *conversation.Engine
-	streams                map[chan string]bool
-	starting               map[string]bool
-	db                     *store.Store
-	addr, home, executable string
-	profile                string
-	mu                     sync.Mutex
-	changed                chan struct{}
-	waitErr                error
-	client                 *http.Client
-	providerClient         *http.Client
-	rolesMu                sync.Mutex
-	accountsMu             sync.Mutex
-	lastPushFailure        *pushFailure
+	conversations                 *conversation.Engine
+	streams                       map[chan string]bool
+	starting                      map[string]bool
+	db                            *store.Store
+	addr, home, executable        string
+	profile                       string
+	mu                            sync.Mutex
+	changed                       chan struct{}
+	waitErr                       error
+	client                        *http.Client
+	providerClient                *http.Client
+	retaining                     map[string]chan struct{}
+	archivePolicyMu               sync.Mutex
+	startCleanupErr, retentionErr error
+	rolesMu                       sync.Mutex
+	accountsMu                    sync.Mutex
+	lastPushFailure               *pushFailure
 }
 
 func console(ctx context.Context, home, profile string, args []string, client *http.Client, stderr io.Writer) error {
@@ -68,13 +73,14 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// The console lock is held, so no session of this home runs yet.
-	swept := conversation.Sweep(ctx, home, db)
-	handler, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client)
+	swept := errors.Join(fileio.SweepHomeWrites(home), conversation.Sweep(ctx, home, db), taskloop.Sweep(ctx, home, db), snapshot.Sweep(ctx, filepath.Join(home, "projects")))
+	serving := make(chan struct{})
+	handler, token, closeAPI, err := consoleHandler(ctx, db, home, profile, actual, exe, client, swept, serving)
 	if err != nil {
 		return err
 	}
 	defer closeAPI()
-	server := http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	server := http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { close(serving); return ctx }}
 	var wg sync.WaitGroup
 	wg.Go(func() { <-ctx.Done(); server.Close() })
 	fmt.Fprintf(stderr, "console: http://%s/login?token=%s\nTailscale serve 주소 뒤에 /login?token=%s을 붙여 여세요\n", actual, token, token)
@@ -92,7 +98,7 @@ func console(ctx context.Context, home, profile string, args []string, client *h
 }
 
 // consoleHandler binds the API to one home, user profile and listener. Close it before its store.
-func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, executable string, client *http.Client) (http.Handler, string, func(), error) {
+func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, executable string, client *http.Client, swept error, serving <-chan struct{}) (http.Handler, string, func(), error) {
 	token, err := consoleToken(home)
 	if err != nil {
 		return nil, "", nil, err
@@ -108,7 +114,16 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	api := &consoleAPI{db: db, home: home, executable: executable, profile: profile, addr: addr, changed: make(chan struct{}), streams: map[chan string]bool{}, client: &pushClient, providerClient: client, starting: make(map[string]bool)}
 	ctx, cancel := context.WithCancel(ctx)
 	api.openConversations(ctx)
+	api.startCleanupErr = swept
+	api.retaining = make(map[string]chan struct{})
 	var wg sync.WaitGroup
+	wg.Go(func() {
+		select {
+		case <-serving:
+			api.daily(ctx)
+		case <-ctx.Done():
+		}
+	})
 	wg.Go(func() { api.watch(ctx, cursor) })
 	return api.authorize(token, api.routes()), token, func() { cancel(); api.conversations.Close(); wg.Wait() }, nil
 }

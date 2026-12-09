@@ -4,11 +4,23 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 )
 
 type TaskRun struct {
 	Status, Dir, Ref, Workspace, EndReason, SpecNotice string
 	Spec, Checkout                                     json.RawMessage
+}
+
+// Finished reports why this Task can no longer be changed or resumed.
+func (g *TaskRun) Finished(id string) error {
+	switch g.EndReason {
+	case "passed":
+		return fmt.Errorf("이미 착륙한 Task: %s", id)
+	case "no_progress":
+		return fmt.Errorf("무진전으로 끝난 Task: %s", id)
+	}
+	return nil
 }
 
 func (s *Store) TaskRun(id string) (*TaskRun, error) {
@@ -106,7 +118,7 @@ func (s *Store) History(task string) (History, error) {
 		return h, err
 	}
 	var facts, hashes []byte
-	err = s.db.QueryRow(`SELECT facts,interpretation FROM handoffs WHERE task_id=? ORDER BY round DESC LIMIT 1`, task).Scan(&facts, &h.Interpretation)
+	err = s.db.QueryRow(`SELECT facts,interpretation FROM handoffs WHERE task_id=?`, task).Scan(&facts, &h.Interpretation)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return h, err
 	}

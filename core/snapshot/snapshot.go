@@ -164,7 +164,12 @@ func (inv *inventory) scanFile(path, name string, d fs.DirEntry, restoring bool,
 // directories have no Git representation. Identical consecutive trees share an ID.
 // Once the export base is set, paths its ignore rules skip are not recorded,
 // except copied local files and files tracked in the base.
-func (r *Repo) Snapshot(ctx context.Context) (string, error) {
+func (r *Repo) Snapshot(ctx context.Context) (result string, err error) {
+	release, err := r.HoldObjects(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, release()) }()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 

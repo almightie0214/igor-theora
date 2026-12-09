@@ -3,6 +3,7 @@ package taskloop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"os"
@@ -34,12 +35,12 @@ func (r *run) comparison(ctx context.Context, h baseHeads) (string, []string, er
 	return oid, paths, err
 }
 
-func (r *run) snapshotCommit(ctx context.Context, oid string, original string) (string, error) {
+func (r *run) snapshotCommit(ctx context.Context, oid string, original string) (id string, err error) {
 	dir, err := os.MkdirTemp(r.dir, "comparison-")
 	if err != nil {
 		return "", err
 	}
-	defer fileio.RemoveAll(dir)
+	defer func() { err = errors.Join(err, fileio.RemoveAll(dir)) }()
 	if err = r.git.copyBase(ctx, dir, r.exportDir(), oid); err != nil {
 		return "", err
 	}

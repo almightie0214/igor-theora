@@ -3,8 +3,11 @@ package conversation
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/sandbox"
@@ -36,6 +39,9 @@ func (x *executor) openBox() (err error) {
 		return nil
 	}
 	l := x.l
+	if err := fileio.EnsurePrivateDirectory(filepath.Join(l.Home, "archive")); err != nil {
+		return err
+	}
 	l.settings.Lock()
 	rules, err := l.loadRules()
 	var denyRead, denyWrite []string
@@ -82,8 +88,7 @@ func (x *executor) closeBox() {
 	}
 	box, dir, l := x.box, x.dir, x.l
 	l.wg.Go(func() {
-		box.Close()
-		l.leftover(l.dropBox(context.WithoutCancel(x.life), l.c.Repo, dir))
+		l.leftover(errors.Join(box.Close(), l.dropBox(context.WithoutCancel(x.life), l.c.Repo, dir)))
 	})
 }
 
@@ -168,18 +173,56 @@ func (l *live) leftover(err error) {
 		return
 	}
 	line := "세션 정리 실패: " + err.Error()
-	_ = l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]string{"text": line}) // nowhere left to report a failed record
+	if record := l.Store.ConversationEvent(l.c.ID, "notice", "turn", line, map[string]string{"text": line}); record != nil {
+		fmt.Fprintln(os.Stderr, line, record)
+	}
 }
 
 // Sweep clears what sessions that ended with the last console left behind, before any
 // session starts: sandbox and worker folders, the repository grants only conversation
 // sandboxes make, then srt write grants on missing folders.
 func Sweep(ctx context.Context, home string, db *store.Store) error {
-	workers, err := filepath.Glob(filepath.Join(home, "projects", "*", "conversations", "*", "workers"))
-	errs := []error{err, fileio.RemoveAll(filepath.Join(home, "sandbox"))}
-	for _, dir := range workers {
-		errs = append(errs, fileio.RemoveAll(dir))
+	boxes := filepath.Join(home, "sandbox")
+	err := fileio.RemoveAll(boxes)
+	err = errors.Join(err, sweepWorkers(filepath.Join(home, "projects")))
+	repos, query := db.ConversationRepos()
+	return errors.Join(err, query, sandbox.ForgetStale(ctx, home, repos...))
+}
+
+func sweepWorkers(root string) error {
+	info, err := os.Lstat(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	repos, err := db.ConversationRepos()
-	return errors.Join(append(errs, err, sandbox.ForgetStale(ctx, repos...))...)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("잘못된 프로젝트 폴더: %s", root)
+	}
+	// Walk only projects/<project>/conversations/<id>. Glob would suppress
+	// permission errors, and a linked intermediate directory must not be followed.
+	walk := fs.WalkDir(os.DirFS(root), ".", func(path string, d fs.DirEntry, readErr error) error {
+		if readErr != nil {
+			if !errors.Is(readErr, os.ErrNotExist) {
+				err = errors.Join(err, fmt.Errorf("%s: %w", root, readErr))
+			}
+			return nil
+		}
+		if !d.IsDir() || path == "." {
+			return nil
+		}
+		switch strings.Count(path, "/") {
+		case 1:
+			if d.Name() != "conversations" {
+				return fs.SkipDir
+			}
+		case 2:
+			dir := filepath.Join(root, filepath.FromSlash(path))
+			err = errors.Join(err, fileio.RemoveAll(filepath.Join(dir, "workers")), fileio.RemoveAll(filepath.Join(dir, "readers")))
+			return fs.SkipDir
+		}
+		return nil
+	})
+	return errors.Join(err, walk)
 }

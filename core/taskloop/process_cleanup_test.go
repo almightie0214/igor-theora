@@ -18,9 +18,32 @@ func TestSRTProcessTaskCleanup(t *testing.T) {
 		f.opts.StartWorker = nil
 		f.finish()
 		processCheckWorkspace(t, f)
+		checkFinishedFiles(t, f.result().Dir)
 		// testdir.SRT checks and reclaims any grants left by this run.
 	})
 	processGrantFailureCase(t)
+}
+
+func checkFinishedFiles(t *testing.T, dir string) {
+	t.Helper()
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var transcripts int
+	for _, file := range files {
+		name := file.Name()
+		if strings.HasPrefix(name, "transcript-") && strings.HasSuffix(name, ".jsonl") {
+			transcripts++
+			continue
+		}
+		if name != "result.json" && !strings.HasSuffix(name, ".history.md") {
+			t.Errorf("execution file left after Task finished: %s", filepath.Join(dir, name))
+		}
+	}
+	if transcripts == 0 {
+		t.Error("finished Task lost its session transcripts")
+	}
 }
 
 func processCheckWorkspace(t *testing.T, f *taskFixture) {

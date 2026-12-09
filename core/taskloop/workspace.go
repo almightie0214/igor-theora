@@ -22,6 +22,6 @@ func workspaceDir(home string) (string, error) {
 			return "", fmt.Errorf("workspace parent %s must be a directory", parent)
 		}
 	}
-	dir := filepath.Join(parent, rand.Text())
-	return dir, createWorkspaceDirectory(dir, false)
+	// Record the name under the Task lock before creating this directory.
+	return filepath.Join(parent, rand.Text()), nil
 }

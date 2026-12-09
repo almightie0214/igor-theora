@@ -1,0 +1,327 @@
+package main_test
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/internal/testdir"
+)
+
+func policyDB(t *testing.T, home string) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(home, "data", "theora.sqlite3")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return db
+}
+
+func policyAge(t *testing.T, db *sql.DB, column, id string, days int) {
+	t.Helper()
+	res, err := db.Exec("UPDATE item_lifetimes SET "+column+"=? WHERE id=?", time.Now().UTC().Add(-24*time.Hour*time.Duration(days)).Format(time.RFC3339Nano), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		t.Fatalf("age %s: %d, %v", id, n, err)
+	}
+}
+
+func checkArchivePacks(t *testing.T, home string, ids ...string) {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(home, "archive", "*", "*.tar.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, path := range paths {
+		names = append(names, filepath.Base(path))
+	}
+	var want []string
+	for _, id := range ids {
+		want = append(want, id+".tar.gz")
+	}
+	slices.Sort(want)
+	slices.Sort(names)
+	if !slices.Equal(names, want) {
+		t.Fatalf("archive packs: %v, want %v", names, want)
+	}
+}
+
+func policyRows(t *testing.T, db *sql.DB, query string, args ...any) int {
+	t.Helper()
+	var count int
+	if err := db.QueryRow(query, args...).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	return count
+}
+
+// A console restart archives both kinds of inactive items, preserving a running Task and recently opened items.
+func TestConsoleArchivesInactiveItems(t *testing.T) {
+	t.Parallel()
+	j := consoleNewJob(t)
+	j.finish()
+	second := consoleAddJob(t, j.home, j.profile, j.repo)
+	second.work = []codex.Item{testdir.Call("write", "path", "second.txt", "content", "Second edition")}
+	second.finish()
+	active := consoleAddJob(t, j.home, j.profile, j.repo)
+	recent := registerTask(t, j.home, j.profile, j.repo, "Recent task", "Recent task is retained")
+	model := testdir.ModelServer(t, func(*http.Request, codex.Request) (codex.Response, error) { return testdir.Text("Edition ready."), nil })
+	c := startConsole(t, j.home, j.profile, model)
+	path, _ := archiveChat(t, c, j.repo)
+	chat := filepath.Base(path)
+	other := c.createConversation(j.repo, "Keep this conversation open")
+	c.call("POST", path+"/archive", nil, http.StatusConflict)
+	c.stop()
+	holdPolicyTask(t, active)
+	db := policyDB(t, j.home)
+	for _, id := range []string{chat, j.id, second.id, active.id} {
+		policyAge(t, db, "opened_at", id, 8)
+	}
+	repo := oneArchivePath(t, j.home, "projects", "*", "internal.git")
+	for _, id := range []string{j.id, second.id} {
+		if taskRefs(t, repo, id) == "" {
+			t.Fatalf("missing fixture refs for %s", id)
+		}
+	}
+	trace := filepath.Join(testdir.New(t), "archive-trace.jsonl")
+	if _, err := testdir.Git(repo, "config", "--file", filepath.Join(repo, "snapshot-empty-config"), "trace2.eventTarget", filepath.ToSlash(trace)); err != nil {
+		t.Fatal(err)
+	}
+	c = restartDuringArchive(t, j, model, repo, other, recent)
+	for _, id := range []string{j.id, second.id} {
+		if refs := taskRefs(t, repo, id); refs != "" {
+			t.Fatalf("%s still has refs after archive: %s", id, refs)
+		}
+	}
+	checkArchiveGitCalls(t, trace, 2)
+	checkArchivePacks(t, j.home, j.id, second.id, chat)
+	checkPolicyList(t, c, "/api/tasks", map[string]bool{j.id: true, second.id: true, active.id: false, recent: false})
+	checkPolicyList(t, c, "/api/conversations", map[string]bool{chat: true, filepath.Base(other): false})
+	for _, pattern := range []string{filepath.Join("runs", j.id+"-*"), filepath.Join("conversations", chat)} {
+		files, err := filepath.Glob(filepath.Join(j.home, "projects", "*", pattern))
+		if err != nil || len(files) != 0 {
+			t.Fatalf("live files left: %v, %v", files, err)
+		}
+	}
+	if n := policyRows(t, db, `SELECT (SELECT count(*) FROM conversations WHERE id=?1)+(SELECT count(*) FROM tasks WHERE id=?2)
+	+(SELECT count(*) FROM human_words WHERE conversation_id=?1)+(SELECT count(*) FROM sessions WHERE task_id=?2)
+	+(SELECT count(*) FROM events WHERE conversation_id=?1 OR task_id=?2)`, chat, j.id); n != 0 {
+		t.Fatalf("%d live records left", n)
+	}
+}
+
+func taskRefs(t *testing.T, repo, id string) string {
+	t.Helper()
+	refs, err := testdir.Git(repo, "for-each-ref", "--format=%(refname)", "refs/theora/"+id+"/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return refs
+}
+
+// Hold the project's snapshot lock across startup and unrelated detail and message requests.
+func restartDuringArchive(t *testing.T, j *consoleJob, model, repo, chat, task string) *testConsole {
+	t.Helper()
+	release, err := fileio.LockFile(t.Context(), filepath.Join(filepath.Dir(repo), "objects.lock"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock := sync.OnceFunc(func() {
+		if err := release(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	defer unlock()
+	c := startConsole(t, j.home, j.profile, model)
+	c.client.Timeout = 10 * time.Second
+	c.call("GET", "/api/tasks/"+task, nil, 200)
+	c.call("GET", chat, nil, 200)
+	c.sendMessage(chat, "Continue while archiving")
+	c.client.Timeout = 0
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	events := c.events(ctx, "")
+	unlock()
+	for receive(t, events, nil, "archive settings notification").Kind != "settings" {
+	}
+	return c
+}
+
+func checkArchiveGitCalls(t *testing.T, trace string, tasks int) {
+	t.Helper()
+	data, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prunes, updates := 0, 0
+	for line := range strings.Lines(string(data)) {
+		var record struct {
+			Event string
+			Argv  []string
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatal(err)
+		}
+		args := record.Argv
+		if record.Event != "start" || len(args) < 2 {
+			continue
+		}
+		switch {
+		case slices.Equal(args[len(args)-2:], []string{"gc", "--prune=now"}):
+			prunes++
+		case slices.Equal(args[len(args)-2:], []string{"update-ref", "--stdin"}):
+			updates++
+		}
+	}
+	if prunes != 1 || updates != tasks {
+		t.Fatalf("archiving %d Tasks: got %d update-ref --stdin and %d gc --prune=now", tasks, updates, prunes)
+	}
+	t.Logf("%d Tasks: %d update-ref --stdin, %d gc --prune=now", tasks, updates, prunes)
+}
+
+func waitArchiveResults(t *testing.T, c *testConsole, done func() bool) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	waitConsole(t, c.events(ctx, ""), "archive sweep", done)
+}
+
+func holdPolicyTask(t *testing.T, j *consoleJob) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	entered, done := make(chan struct{}, 1), make(chan error, 1)
+	j.onPlan = func(req context.Context) error {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		<-req.Done()
+		return req.Err()
+	}
+	run := taskRunner(t, j.home, j.profile, j.id, j.answer)
+	go func() { done <- run(ctx) }()
+	select {
+	case <-entered:
+	case err := <-done:
+		cancel()
+		t.Fatalf("Task stopped before planning: %v", err)
+	case <-time.After(30 * time.Second):
+		cancel()
+		t.Fatal("Task did not start planning")
+	}
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Errorf("stopped Task: %v", err)
+		}
+	})
+}
+
+func checkPolicyList(t *testing.T, c *testConsole, url string, want map[string]bool) {
+	t.Helper()
+	var rows []struct {
+		ID, Title, Repo, Status string
+		CreatedAt               string `json:"created_at"`
+		OpenedAt                string `json:"opened_at"`
+		Archived                bool
+	}
+	c.get(url, &rows)
+	if len(rows) != len(want) {
+		t.Fatalf("%s: %v; want %v", url, rows, want)
+	}
+	for _, row := range rows {
+		archived, ok := want[row.ID]
+		if !ok || archived != row.Archived || row.Repo == "" || row.Title == "" || row.Status == "" || row.CreatedAt == "" || row.OpenedAt == "" {
+			t.Errorf("unexpected item in %s: %+v", url, row)
+		}
+	}
+}
+
+// Archive age starts at packing. The default keeps old packs through a restart.
+func TestConsoleArchiveExpiry(t *testing.T) {
+	t.Parallel()
+	home, profile := configuredHome(t)
+	repo := projectRepo(t)
+	var ids []string
+	for range 5 {
+		ids = append(ids, registerTask(t, home, profile, repo, "Edition note", "The note is ready"))
+	}
+	c := startConsole(t, home, profile, "")
+	db := policyDB(t, home)
+	for _, id := range ids {
+		c.call("POST", "/api/tasks/"+id+"/archive", nil, 200)
+	}
+	policyAge(t, db, "archived_at", ids[0], 8)
+	policyAge(t, db, "archived_at", ids[1], 3)
+	c.stop()
+	c = startConsole(t, home, profile, "")
+	var settings struct {
+		Days  int
+		Items []struct {
+			ID   string
+			Size int64
+		}
+	}
+	c.get("/api/archives", &settings)
+	if settings.Days != 0 || len(settings.Items) != 5 {
+		t.Fatalf("default archive settings: %+v", settings)
+	}
+	for _, item := range settings.Items {
+		if item.Size <= 0 {
+			t.Fatalf("empty archive size for %s", item.ID)
+		}
+	}
+	checkArchivePacks(t, home, ids...)
+	c.call("PUT", "/api/archives/settings", map[string]int{"days": 7}, 200)
+	checkArchivePacks(t, home, ids[1:]...)
+	checkPolicyList(t, c, "/api/tasks", map[string]bool{ids[1]: true, ids[2]: true, ids[3]: true, ids[4]: true})
+	policyAge(t, db, "archived_at", ids[1], 8)
+	c.stop()
+	c = startConsole(t, home, profile, "")
+	waitArchiveResults(t, c, func() bool {
+		var state struct{ Items []struct{ ID string } }
+		c.get("/api/archives", &state)
+		return len(state.Items) == 3
+	})
+	checkArchivePacks(t, home, ids[2:]...)
+	c.get("/api/archives", &settings)
+	if settings.Days != 7 {
+		t.Fatalf("saved archive age: %d", settings.Days)
+	}
+	c.call("POST", "/api/archives/delete", map[string][]string{"ids": {ids[2]}}, 200)
+	checkArchivePacks(t, home, ids[3:]...)
+	checkPolicyList(t, c, "/api/tasks", map[string]bool{ids[3]: true, ids[4]: true})
+	c.call("POST", "/api/archives/delete", map[string]bool{"all": true}, 200)
+	checkArchivePacks(t, home)
+	checkPolicyList(t, c, "/api/tasks", nil)
+	// A stale command cannot create a fresh lock for a deleted item.
+	if err := childCLI(t, home, profile, "", "run", ids[0]).Run(); err == nil {
+		t.Fatal("deleted Task ran")
+	}
+	if locks, err := filepath.Glob(filepath.Join(home, "data", "task-locks", "*.lock")); err != nil || len(locks) != 0 {
+		t.Fatalf("deleted Task locks: %v, %v", locks, err)
+	}
+	if n := policyRows(t, db, "SELECT count(*) FROM item_lifetimes"); n != 0 {
+		t.Fatalf("remaining list rows: %d", n)
+	}
+}

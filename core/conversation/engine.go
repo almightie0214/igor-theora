@@ -158,7 +158,7 @@ func (e *Engine) Create(ctx context.Context, repo, task, mode string, model conf
 	if err == nil {
 		e.startLocked(c, branch)
 	} else if c.Dir != "" {
-		discardImages(c.Dir, w.Images)
+		err = errors.Join(err, discardImages(c.Dir, w.Images))
 	}
 	return c, err
 }
@@ -185,8 +185,7 @@ func (e *Engine) Send(id, text string, images []codex.Image, later bool) error {
 		return err
 	}
 	if _, err := e.Store.AddHumanWord(id, w); err != nil {
-		discardImages(c.Dir, w.Images)
-		return err
+		return errors.Join(err, discardImages(c.Dir, w.Images))
 	}
 	e.wakeLocked(c)
 	return nil
@@ -279,8 +278,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 		return errors.Join(err, fileio.RemoveAll(workers))
 	}
 	defer func() {
-		worker.Close()
-		l.leftover(fileio.RemoveAll(workers))
+		l.leftover(errors.Join(worker.Close(), fileio.RemoveAll(workers)))
 	}()
 	l.exec = &executor{Worker: worker, l: l, life: ctx, notes: map[uint64]string{}}
 	defer l.exec.closeBox()

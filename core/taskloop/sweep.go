@@ -1,0 +1,119 @@
+package taskloop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+// Sweep runs with the console lock. Detached Task processes can still own workspaces.
+func Sweep(ctx context.Context, home string, db *store.Store) error {
+	parent := filepath.Join(home, "theora-work")
+	// List before reading ownership. Every live workspace has a registered owner
+	// before its directory appears, and each new run gets a fresh random name.
+	entries, err := readRunDirectory(home, parent)
+	tasks, query := db.RunFolders()
+	if query != nil {
+		return errors.Join(err, query)
+	}
+	active := make(map[string]bool)
+	for _, task := range tasks {
+		release, held, lockErr := db.TryLockTask(task.ID)
+		if !held {
+			active[task.Workspace] = true
+			err = errors.Join(err, lockErr)
+			continue
+		}
+		err = errors.Join(err, sweepTask(home, task), release())
+	}
+	var stale []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if active[name] {
+			continue
+		}
+		path := filepath.Join(parent, name)
+		stale = append(stale, path)
+		err = errors.Join(err, fileio.RemoveAll(path))
+	}
+	if len(stale) > 0 {
+		err = errors.Join(err, sandbox.ForgetUnder(ctx, stale...))
+	}
+	return err
+}
+
+func sweepTask(home string, task store.RunFolders) error {
+	// The specification can move to a new repository after this run was recorded.
+	root := filepath.Join(home, "projects")
+	rel, err := filepath.Rel(root, task.Run)
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if err != nil || !filepath.IsLocal(rel) || len(parts) != 3 || parts[1] != "runs" || !strings.HasPrefix(parts[2], task.ID+"-") {
+		return fmt.Errorf("잘못된 Task 실행 경로: %s", task.Run)
+	}
+	entries, err := readRunDirectory(home, task.Run)
+	if err != nil {
+		return err
+	}
+	return removeRunFiles(task.Run, entries, task.Reason == "passed" || task.Reason == "no_progress")
+}
+
+func readRunDirectory(home, dir string) ([]os.DirEntry, error) {
+	real, err := filepath.EvalSymlinks(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	base, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		return nil, err
+	}
+	rel, err := filepath.Rel(home, dir)
+	if err != nil || !filepath.IsLocal(rel) || fileio.NormalizedPath(real) != fileio.NormalizedPath(filepath.Join(base, rel)) {
+		return nil, fmt.Errorf("잘못된 정리 경로: %s", dir)
+	}
+	return os.ReadDir(dir)
+}
+
+func cleanRunFiles(dir string, finished bool) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return removeRunFiles(dir, entries, finished)
+}
+
+func removeRunFiles(dir string, entries []os.DirEntry, finished bool) (err error) {
+	for _, entry := range entries {
+		name := entry.Name()
+		if finished {
+			if name == "result.json" || strings.HasPrefix(name, "transcript-") && (strings.HasSuffix(name, ".jsonl") || strings.HasSuffix(name, ".history.md")) {
+				continue
+			}
+		} else if !temporaryRunFile(name) {
+			continue
+		}
+		err = errors.Join(err, fileio.RemoveAll(filepath.Join(dir, name)))
+	}
+	return err
+}
+
+func temporaryRunFile(name string) bool {
+	for _, prefix := range []string{"landing-", "resolved-", "comparison-", "reapply-", "index-copy-", ".fileio-"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return name == "conflict-index"
+}

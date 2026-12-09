@@ -314,3 +314,79 @@ it('프로젝트 전체 시작과 정지는 확인한 Task만 처리하고 실�
   ;(await element('dialog button', '전체 정지')).click()
   await vi.waitFor(() => expect(requests.slice(2).toSorted()).toEqual([task.id, active.id].map(id => 'POST /api/tasks/' + id + '/stop').toSorted()))
 })
+
+it('대화와 Task를 바로 보관하고 세션이나 Task가 실행 중이면 보관 단추를 숨긴다', async () => {
+  const chat = conversation()
+  reply('/api/conversations/spring/archive', () => {
+    reply('/api/conversations', [{id: 'spring', title: 'Spring planting', repo: task.repo, archived: true}])
+    return Response.json({ok: true})
+  })
+  await open(chat)
+  ;(await button('대화 보관')).click()
+  await element('nav button', 'Spring planting보관됨')
+  expect(location.pathname).toBe('/')
+  await open(conversation({session_active: true}))
+  await element('main h1', 'Spring planting')
+  expect(document.querySelector('[aria-label="대화 보관"]')).toBeNull()
+
+  const path = taskDetails()
+  reply('/api/tasks/' + task.id + '/archive', () => {
+    reply('/api/tasks', [{...task, archived: true}])
+    return Response.json({ok: true})
+  })
+  await open(path)
+  ;(await button('Task 보관')).click()
+  await element('nav button', task.title+'보관됨')
+  expect(location.pathname).toBe('/')
+  await open(taskDetails({summary: {...task, status: 'running', display_status: 'running'}}))
+  await button('멈춤…')
+  expect(document.querySelector('[aria-label="Task 보관"]')).toBeNull()
+})
+
+it('설정에서 보관본을 골라 지우거나 모두 지우기 전에 확인한다', async () => {
+  const items = [task.id, 'spring'].map((id, index) => ({
+    id, kind: index ? 'conversation' : 'task', title: index ? 'Spring planting' : task.title,
+    project: task.repo, size: 512, archived_at: stamp,
+  }))
+  let stored = items
+  let days = 0
+  const deletes: unknown[] = []
+  reply('/api/archives', () => Response.json({items: stored, days}))
+  reply('/api/tasks', () => Response.json(stored.some(i => i.id === task.id) ? [{...task, archived:true}] : []))
+  reply('/api/conversations', () => Response.json(stored.filter(i => i.kind === 'conversation').map(i => ({...i, repo:i.project, archived:true}))))
+  reply('/api/archives/settings', (options: RequestInit) => {
+    days = JSON.parse(String(options.body)).days
+    return Response.json({ok:true})
+  })
+  reply('/api/archives/delete', (options: RequestInit) => {
+    const body = JSON.parse(String(options.body))
+    deletes.push(body)
+    stored = body.all ? [] : stored.filter(row => !body.ids.includes(row.id))
+    return Response.json({ok: true})
+  })
+  await open('/')
+  ;(await button('설정')).click()
+  ;(await button('보관 정리')).click()
+  await element('main', '2건 · 1KB')
+  ;(await button('골라 지우기')).click()
+  ;(await element('dialog label', task.title)).click()
+  ;(await button('선택한 1건 지우기')).click()
+  expect(deletes).toEqual([{ids: [task.id]}])
+  await element('main', '1건 · 512B')
+  expect(document.querySelector('nav')?.textContent).not.toContain(task.title)
+  ;(await button('모두 지우기')).click()
+  ;(await button('취소')).click()
+  expect(deletes).toHaveLength(1)
+  ;(await button('모두 지우기')).click()
+  ;(await button('1건 모두 지우기')).click()
+  await vi.waitFor(() => expect(document.querySelector('main')?.textContent).not.toContain('모두 지우기'))
+  expect(deletes).toEqual([{ids: [task.id]}, {all: true}])
+  expect(document.querySelector('nav')?.textContent).not.toContain('Spring planting')
+  const toggle = await element('input[aria-label="자동 정리"]') as HTMLInputElement
+  expect(toggle.checked).toBe(false)
+  toggle.click()
+  ;(await button('저장')).click()
+  await vi.waitFor(() => expect(days).toBe(30))
+  await open('/settings/archives')
+  expect((await element('input[aria-label="보관 일수"]') as HTMLInputElement).value).toBe('30')
+})

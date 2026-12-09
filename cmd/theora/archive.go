@@ -1,0 +1,301 @@
+package main
+
+import (
+	"archive/tar"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/snapshot"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+// The paused run may depend on an unpublished generated gate or merged base.
+// Save its reachable Git history, so resuming does not require the old checkout.
+func (p archivePaths) addExport(ctx context.Context, t *tar.Writer, rel string) error {
+	dir := filepath.Join(p.project, rel, "export")
+	if err := plainDirectories(p.project, filepath.Join(dir, ".git")); err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	bundle := filepath.Join(p.stage, "export.bundle")
+	if err := archiveGit(ctx, dir, "bundle", "create", bundle, "--all", "HEAD"); err != nil {
+		return err
+	}
+	if err := archiveGit(ctx, dir, "bundle", "verify", bundle); err != nil {
+		return err
+	}
+	return tarFile(t, bundle, filepath.ToSlash(filepath.Join(rel, "export.bundle")))
+}
+func archiveGit(ctx context.Context, dir string, args ...string) error {
+	exe, err := gitops.Executable()
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, exe, append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "protocol.file.allow=always"}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_TERMINAL_PROMPT=0"}
+	for _, k := range []string{"PATH", "SystemRoot", "WINDIR"} {
+		if v, ok := os.LookupEnv(k); ok {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return gitops.CommandError(args, err, out)
+	}
+	return nil
+}
+
+func (p archivePaths) save(ctx context.Context, db *store.Store, item store.ArchiveItem, deferPrune bool) (err error) {
+	dirs, err := p.sources()
+	if err != nil {
+		return err
+	}
+	if err = p.resetStage(); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, fileio.RemoveAll(p.stage)) }()
+	if err = os.WriteFile(filepath.Join(p.stage, "project.key"), []byte(filepath.Base(p.project)), 0600); err != nil {
+		return err
+	}
+	resumable := false
+	if p.isTask() {
+		run, e := db.TaskRun(p.id)
+		if e != nil {
+			return e
+		}
+		resumable = run != nil && run.EndReason != "passed" && run.EndReason != "no_progress"
+		if err = snapshot.BundleTask(ctx, filepath.Join(p.project, "internal.git"), p.id, filepath.Join(p.stage, "refs.bundle")); err != nil {
+			return err
+		}
+	}
+	err = db.ArchiveRows(item, func(rows io.WriterTo) (string, error) {
+		f, err := os.Create(filepath.Join(p.stage, "rows.jsonl"))
+		if err != nil {
+			return "", err
+		}
+		_, err = rows.WriteTo(f)
+		if err = errors.Join(err, f.Close()); err != nil {
+			return "", err
+		}
+		digest, err := p.writePack(ctx, dirs, resumable)
+		if err != nil {
+			return "", err
+		}
+		return digest, p.markCleanup()
+	})
+	if err != nil {
+		state, readErr := db.ArchiveItem(p.id)
+		if readErr == nil && state.ArchivedAt == "" {
+			return errors.Join(err, removeFile(p.pack+".cleanup"), removeFile(p.pack))
+		}
+		return errors.Join(err, readErr)
+	}
+	return p.cleanup(ctx, deferPrune)
+}
+
+func (p archivePaths) resetStage() error {
+	if err := fileio.RemoveAll(p.stage); err != nil {
+		return err
+	}
+	return os.MkdirAll(p.stage, 0700)
+}
+func (p archivePaths) markCleanup() error {
+	return fileio.WriteFile(p.pack+".cleanup", []byte(filepath.Base(p.project)), 0600)
+}
+func removeFile(path string) error {
+	err := os.Remove(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+func (p archivePaths) cleanup(ctx context.Context, deferPrune bool) error {
+	if err := p.readProject(p.pack + ".cleanup"); err != nil {
+		return err
+	}
+	if _, err := os.Stat(p.pack); err != nil {
+		return err
+	}
+	dirs, err := p.sources()
+	if err != nil {
+		return err
+	}
+	for _, rel := range dirs {
+		if err = fileio.RemoveAll(filepath.Join(p.project, rel)); err != nil {
+			return err
+		}
+	}
+	if p.isTask() {
+		if err = snapshot.RemoveTaskRefs(ctx, filepath.Join(p.project, "internal.git"), p.id, deferPrune); err != nil {
+			return err
+		}
+	}
+	return removeFile(p.pack + ".cleanup")
+}
+
+func (p archivePaths) restore(ctx context.Context, db *store.Store, digest string) (err error) {
+	if err = p.resetStage(); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, fileio.RemoveAll(p.stage)) }()
+	verified, err := p.verified(digest)
+	if err != nil {
+		return err
+	}
+	if err = errors.Join(p.unpack(verified), verified.Close()); err != nil {
+		return err
+	}
+	if err = p.readProject(filepath.Join(p.stage, "project.key")); err != nil {
+		return err
+	}
+	rows, err := os.Open(filepath.Join(p.stage, "rows.jsonl"))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if err = p.markCleanup(); err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			state, readErr := db.ArchiveItem(p.id)
+			if readErr == nil && state.ArchivedAt != "" {
+				err = errors.Join(err, p.cleanup(context.WithoutCancel(ctx), false))
+			}
+			err = errors.Join(err, readErr)
+		}
+	}()
+	if err = p.restoreFiles(ctx); err != nil {
+		return err
+	}
+	bundle := filepath.Join(p.stage, "refs.bundle")
+	if _, err = os.Stat(bundle); err == nil {
+		if err = snapshot.RestoreTaskRefs(ctx, filepath.Join(p.project, "internal.git"), p.id, bundle); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err = db.RestoreRows(p.id, rows); err != nil {
+		return err
+	}
+	return errors.Join(removeFile(p.pack+".cleanup"), removeFile(p.pack))
+}
+
+func (p archivePaths) restoreFiles(ctx context.Context) error {
+	base := "conversations"
+	if p.isTask() {
+		base = "runs"
+	}
+	dirs, err := os.ReadDir(filepath.Join(p.stage, base))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, dir := range dirs {
+		source := filepath.Join(p.stage, base, dir.Name())
+		if p.isTask() {
+			if err := restoreExport(ctx, source); err != nil {
+				return err
+			}
+		}
+		dest := filepath.Join(p.project, base, dir.Name())
+		if err = os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+			return err
+		}
+		// Only an archived row can reach here. Debris from interrupted restorations is disposable.
+		if err = fileio.RemoveAll(dest); err != nil {
+			return err
+		}
+		if err = fileio.Rename(source, dest); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func restoreExport(ctx context.Context, dir string) error {
+	bundle := filepath.Join(dir, "export.bundle")
+	if _, err := os.Stat(bundle); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if err := archiveGit(ctx, dir, "clone", "--no-checkout", "--no-local", "--", bundle, "export"); err != nil {
+		return err
+	}
+	export := filepath.Join(dir, "export")
+	if err := archiveGit(ctx, export, "fetch", "--no-tags", "--", bundle, "HEAD"); err != nil {
+		return err
+	}
+	if err := archiveGit(ctx, export, "checkout", "--detach", "FETCH_HEAD"); err != nil {
+		return err
+	}
+	if err := archiveGit(ctx, export, "remote", "remove", "origin"); err != nil {
+		return err
+	}
+	if err := archiveGit(ctx, export, "fetch", "--no-tags", "--no-write-fetch-head", "--", bundle, "+refs/*:refs/*"); err != nil {
+		return err
+	}
+	return removeFile(bundle)
+}
+
+func (p archivePaths) discard(db *store.Store) error {
+	dead := p.pack + ".delete"
+	if err := fileio.Rename(p.pack, dead); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := db.DeleteArchived(p.id); err != nil {
+		return errors.Join(err, fileio.Rename(dead, p.pack))
+	}
+	return removeFile(dead)
+}
+
+var errActive = errors.New("실행 중인 항목은 보관할 수 없습니다")
+
+func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, deferPrune bool) (err error) {
+	p, err := itemPaths(a.home, item)
+	if err != nil {
+		return err
+	}
+	if p.isTask() {
+		release, ok, e := a.db.TryLockTask(p.id)
+		if e != nil {
+			return e
+		}
+		if !ok {
+			return errActive
+		}
+		defer func() { err = errors.Join(err, release()) }()
+	} else if a.conversations.Active(p.id) {
+		return errActive
+	}
+	if item.ArchivedAt != "" {
+		return fmt.Errorf("%s 이미 보관됨", p.id)
+	}
+	if err = fileio.EnsurePrivateDirectory(filepath.Join(a.home, "archive")); err != nil {
+		return err
+	}
+	return p.save(ctx, a.db, item, deferPrune)
+}
+
+func archiveKind(id string) string {
+	if strings.HasPrefix(id, "C-") {
+		return "conversation"
+	}
+	return "task"
+}

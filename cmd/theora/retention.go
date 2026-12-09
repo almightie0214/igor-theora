@@ -1,0 +1,355 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/snapshot"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type archivedEntry struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Project    string `json:"project"`
+	Kind       string `json:"kind"`
+	Size       int64  `json:"size"`
+	ArchivedAt string `json:"archived_at"`
+}
+
+// Wait only for operations on the same item. The entry lives as long as its owner.
+func (a *consoleAPI) lockItem(id string) func() {
+	a.mu.Lock()
+	for a.retaining[id] != nil {
+		done := a.retaining[id]
+		a.mu.Unlock()
+		<-done
+		a.mu.Lock()
+	}
+	done := make(chan struct{})
+	a.retaining[id] = done
+	a.mu.Unlock()
+	return func() { a.mu.Lock(); delete(a.retaining, id); close(done); a.mu.Unlock() }
+}
+
+func (a *consoleAPI) archives(r *http.Request) (any, error) {
+	days, err := a.db.ArchiveDays()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := a.db.RetentionItems()
+	if err != nil {
+		return nil, err
+	}
+	items := []archivedEntry{}
+	for _, row := range rows {
+		if row.ArchivedAt == "" {
+			continue
+		}
+		p, err := itemPaths(a.home, row)
+		if err != nil {
+			return nil, err
+		}
+		var size int64
+		if info, err := os.Stat(p.pack); err == nil {
+			size = info.Size()
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		items = append(items, archivedEntry{row.ID, row.Title, row.Repo, archiveKind(row.ID), size, row.ArchivedAt})
+	}
+	return map[string]any{"items": items, "days": days}, nil
+}
+
+func (a *consoleAPI) archiveRequest(r *http.Request) (any, error) {
+	unlock := a.lockItem(r.PathValue("id"))
+	defer unlock()
+	item, err := a.db.ArchiveItem(r.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/tasks/") != (archiveKind(item.ID) == "task") {
+		return nil, sql.ErrNoRows
+	}
+	err = a.archiveItem(r.Context(), item, false)
+	a.settingsChanged()
+	if errors.Is(err, errActive) {
+		return nil, &apiError{409, err.Error()}
+	}
+	return okResult(err)
+}
+
+// Called with the item locked through the subsequent detail read or message write.
+func (a *consoleAPI) openItem(r *http.Request) error {
+	item, err := a.db.ArchiveItem(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/tasks/") != (archiveKind(item.ID) == "task") {
+		return sql.ErrNoRows
+	}
+	refresh := r.URL.Query().Get("refresh") == "1"
+	if item.ArchivedAt == "" {
+		if refresh || r.Method != http.MethodGet {
+			return nil
+		}
+		return a.db.TouchItem(item.ID)
+	}
+	if refresh {
+		return &apiError{409, "보관된 항목"}
+	}
+	p, err := itemPaths(a.home, item)
+	if err != nil {
+		return err
+	}
+	if err = p.restore(r.Context(), a.db, item.PackHash); err != nil {
+		return fmt.Errorf("%s 되살리기 실패: %w", item.ID, err)
+	}
+	a.settingsChanged()
+	return nil
+}
+func (a *consoleAPI) open(fn endpoint) endpoint {
+	return func(r *http.Request) (any, error) {
+		unlock := a.lockItem(r.PathValue("id"))
+		defer unlock()
+		if err := a.openItem(r); err != nil {
+			return nil, err
+		}
+		return fn(r)
+	}
+}
+func (a *consoleAPI) archiveSettings(r *http.Request) (any, error) {
+	var body struct {
+		Days *int `json:"days"`
+	}
+	if err := decode(r, &body, 1024); err != nil {
+		return nil, err
+	}
+	if body.Days == nil || *body.Days < 0 {
+		return nil, &apiError{400, "0 이상의 보관 일수가 필요합니다"}
+	}
+	a.archivePolicyMu.Lock()
+	err := a.db.SetArchiveDays(*body.Days)
+	a.archivePolicyMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	defer a.settingsChanged()
+	return okResult(a.sweepItems(r.Context(), false))
+}
+
+func (a *consoleAPI) deleteArchives(r *http.Request) (any, error) {
+	var body struct {
+		IDs []string `json:"ids"`
+		All bool     `json:"all"`
+	}
+	if err := decode(r, &body, 1<<20); err != nil {
+		return nil, err
+	}
+	if body.All == (len(body.IDs) > 0) {
+		return nil, &apiError{400, "지울 항목 또는 전체를 지정하세요"}
+	}
+	items, err := a.db.RetentionItems()
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, item := range items {
+		if item.ArchivedAt != "" && (body.All || slices.Contains(body.IDs, item.ID)) {
+			errs = append(errs, a.deleteArchive(r.Context(), item))
+		}
+	}
+	a.settingsChanged()
+	return okResult(errors.Join(errs...))
+}
+
+func (a *consoleAPI) deleteArchive(ctx context.Context, selected store.ArchiveItem) error {
+	unlock := a.lockItem(selected.ID)
+	defer unlock()
+	item, err := a.db.ArchiveItem(selected.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if item.ArchivedAt != selected.ArchivedAt {
+		return nil
+	}
+	p, err := itemPaths(a.home, item)
+	if err != nil {
+		return err
+	}
+	if err = p.reconcile(ctx, item, false); err != nil {
+		return err
+	}
+	return p.discard(a.db)
+}
+
+// SQLite chooses the authoritative side of an interrupted publish, restore or deletion.
+func (p archivePaths) reconcile(ctx context.Context, item store.ArchiveItem, deferPrune bool) error {
+	if err := fileio.RemoveAll(p.stage); err != nil {
+		return err
+	}
+	if item.ArchivedAt == "" {
+		return errors.Join(removeFile(p.pack), removeFile(p.pack+".cleanup"))
+	}
+	if _, err := os.Stat(p.pack + ".delete"); err == nil {
+		if err = fileio.Rename(p.pack+".delete", p.pack); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if _, err := os.Stat(p.pack + ".cleanup"); err == nil {
+		verified, err := p.verified(item.PackHash)
+		if err != nil {
+			return err
+		}
+		if err = verified.Close(); err != nil {
+			return err
+		}
+		return p.cleanup(ctx, deferPrune)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+func (a *consoleAPI) sweepOne(ctx context.Context, id string, sweep bool) error {
+	unlock := a.lockItem(id)
+	defer unlock()
+	item, err := a.db.ArchiveItem(id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	p, err := itemPaths(a.home, item)
+	if err != nil {
+		return err
+	}
+	if sweep || item.ArchivedAt != "" {
+		if err = p.reconcile(ctx, item, sweep); err != nil {
+			return err
+		}
+	}
+	if item.ArchivedAt != "" {
+		if sweep && p.isTask() {
+			if err := a.db.CleanArchivedTaskLock(item.ID); err != nil {
+				return err
+			}
+		}
+		return a.expire(p, item.ArchivedAt)
+	}
+	opened, err := time.Parse(time.RFC3339Nano, item.OpenedAt)
+	if err != nil {
+		return err
+	}
+	if sweep && time.Since(opened) >= 7*24*time.Hour {
+		err = a.archiveItem(ctx, item, true)
+		if errors.Is(err, errActive) {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+func (a *consoleAPI) expire(p archivePaths, at string) error {
+	a.archivePolicyMu.Lock()
+	defer a.archivePolicyMu.Unlock()
+	days, err := a.db.ArchiveDays()
+	if err != nil {
+		return err
+	}
+	if days == 0 {
+		return nil
+	}
+	archived, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		return err
+	}
+	if int(time.Since(archived)/(24*time.Hour)) >= days {
+		return p.discard(a.db)
+	}
+	return nil
+}
+func (a *consoleAPI) sweepItems(ctx context.Context, sweep bool) error {
+	items, err := a.db.RetentionItems()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, item := range items {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !sweep && item.ArchivedAt == "" {
+			continue
+		}
+		if err := a.sweepOne(ctx, item.ID, sweep); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", item.ID, err))
+		}
+	}
+	if sweep {
+		errs = append(errs, a.sweepDeleted(), snapshot.PrunePending(ctx, filepath.Join(a.home, "projects")), a.db.Checkpoint())
+	}
+	return errors.Join(errs...)
+}
+func (a *consoleAPI) sweepDeleted() error {
+	root := filepath.Join(a.home, "archive")
+	if err := plainDirectories(a.home, root); err != nil {
+		return err
+	}
+	projects, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, project := range projects {
+		if !project.IsDir() {
+			continue
+		}
+		dir := filepath.Join(root, project.Name())
+		entries, err := os.ReadDir(dir)
+		errs = append(errs, err)
+		for _, entry := range entries {
+			id, ok := strings.CutSuffix(entry.Name(), ".tar.gz.delete")
+			if !ok || !itemID.MatchString(id) {
+				continue
+			}
+			_, err := a.db.ArchiveItem(id)
+			if errors.Is(err, sql.ErrNoRows) {
+				err = removeFile(filepath.Join(dir, entry.Name()))
+			}
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+func (a *consoleAPI) daily(ctx context.Context) {
+	for ctx.Err() == nil {
+		err := a.sweepItems(ctx, true)
+		a.mu.Lock()
+		a.retentionErr = err
+		a.mu.Unlock()
+		a.settingsChanged()
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(24 * time.Hour):
+		}
+	}
+}

@@ -19,7 +19,7 @@ export function Withdraw({task,id,refresh}: {task: string; id: number; refresh: 
 }
 function Tell({item,conversation,archived,changed,refresh}: {item:Item; conversation:string; archived:boolean; changed:string; refresh:()=>void}) {
   // Earlier pages stay in place while queued messages can still be delivered or withdrawn.
-  const path = archived && !item.delivered_at && !item.withdrawn ? conversationEndpoint(conversation)+'?before='+(item.id+1)+'&limit=1' : ''
+  const path = archived && !item.delivered_at && !item.withdrawn ? conversationEndpoint(conversation)+'?before='+(item.id+1)+'&limit=1&refresh=1' : ''
   const read = useRead<View>(path,changed)
   const tell = read?.data?.items.find(row => row.id === item.id) || item
   return <div className="tell"><Icon name="arrow"/><b>{tell.task}</b> 조율자에게 전함 · <i className={'dot neu s6 '+(tell.delivered_at ? '' : 'ring')}/>
@@ -37,13 +37,14 @@ function Tools({calls}: {calls: ToolCall[]}) {
       {c.paths?.map((path,j) => <OutputPath key={j} path={path}/>)}</div>)}</details>
 }
 function taskStatus(t: Task) {
+  if (t.archived) return '보관됨'
   if (isStopped(t)) return ['멈춤',t.stop_reason || endReason(t.end_reason),'회차 '+t.round].filter(Boolean).join(' · ')
   if (t.end_reason === 'passed') return '착륙 · 회차 '+t.round
   if (!isRunning(t)) return '대기'
   return ['진행 중','회차 '+t.round, stageNames[t.intervention_stage || ''] || t.intervention_stage].filter(Boolean).join(' · ')
 }
 function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) => void}) {
-  const detail = useRead<Detail>(task ? taskEndpoint(task.id) : '', task?.last_event_at || 0)
+  const detail = useRead<Detail>(task && !task.archived ? taskEndpoint(task.id)+'?refresh=1' : '', task?.last_event_at || 0)
   const landing = item.text?.startsWith(task?.id+' 착륙') && detail?.data?.landing
   const failed = detail?.data?.rounds.findLast(r => r.verdict?.new_failures?.length)
   const keys = failed?.verdict?.new_failures

@@ -28,13 +28,15 @@ export function Sidebar(props: Props) {
     document.addEventListener('keydown', escape)
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape) }
   }, [settings])
-  const landed = tasks.filter(t => t.display_status === 'stopped' && t.end_reason === 'passed')
+  const liveTasks = tasks.filter(t => !t.archived)
+  const landed = liveTasks.filter(t => t.display_status === 'stopped' && t.end_reason === 'passed')
     .sort((a,b) => (b.ended_at || '').localeCompare(a.ended_at || '')).slice(0, 5)
   const groups = [
-    {name: '멈춤', items: tasks.filter(isStopped)},
-    {name: '진행 중', items: tasks.filter(isRunning)},
-    {name: '대기', items: tasks.filter(t => t.display_status === 'waiting')},
+    {name: '멈춤', items: liveTasks.filter(isStopped)},
+    {name: '진행 중', items: liveTasks.filter(isRunning)},
+    {name: '대기', items: liveTasks.filter(t => t.display_status === 'waiting')},
     {name: '최근 착륙', items: landed},
+    {name: '보관', items: tasks.filter(t => t.archived)},
   ].filter(g => g.items.length)
   // An account whose quota is unknown shows nothing; the link then reads 사용량.
   const shown = props.accounts.flatMap(a => {
@@ -60,7 +62,7 @@ export function Sidebar(props: Props) {
         {g.items.map(t => <button key={t.id} className={'srow ' + (t.id === current ? 'cur' : '')} title={t.id + ' ' + t.title}
             aria-current={t.id === current ? 'page' : undefined} onClick={() => navigate(taskPath(t.id,t.origin_conversation))}>
             <span className="task-id">{t.id}</span><span className="t">{t.title}</span>
-            <span className="r">{isRunning(t) ? '회차 ' + t.round : relative(t.display_status === 'waiting' ? t.registered_at : t.ended_at || t.last_event_at)}</span>
+            <span className="r">{t.archived ? '보관됨' : isRunning(t) ? '회차 ' + t.round : relative(t.display_status === 'waiting' ? t.registered_at : t.ended_at || t.last_event_at)}</span>
             <span className={'dot ' + taskDot(t)} title={isRunning(t) && t.intervention_stage ? '무진전 신호' : g.name}/>
           </button>)}
       </Fragment>)}
@@ -69,7 +71,7 @@ export function Sidebar(props: Props) {
         const [dot, label] = c.status === 'working' ? ['run pulse','답하는 중'] : c.status === 'preparing' ? ['run pulse','준비 중'] : c.status === 'permission' ? ['warn','허락 기다림'] :
           c.status === 'error' ? ['err','오류'] : c.unread ? ['ok','새 답'] : ['ring neu',relative(c.active_at)]
         return <button key={c.id} className={'srow ' + (props.conversation === c.id ? 'cur' : '')} onClick={() => navigate(conversationPath(c.id))}>
-          <span className="t">{c.title || c.id}</span><span className="r">{label}</span><span className={'dot ' + dot}/></button>
+          <span className="t">{c.title || c.id}</span><span className="r">{c.archived ? '보관됨' : label}</span><span className={'dot ' + dot}/></button>
       })}
     </div>
     <div className="sfoot"><div className="line">
@@ -77,7 +79,7 @@ export function Sidebar(props: Props) {
       <IconButton name="gear" label="설정" aria-expanded={settings} onClick={() => setSettings(!settings)}/>
     </div>
     {settings && <div className="menu on card theme-menu" aria-label="설정">
-      {([['권한','lock','/settings/permissions'],['모델','context','/settings/models'],['사용량','progress','/usage']] as const).map(([label,icon,path]) =>
+      {([['권한','lock','/settings/permissions'],['모델','context','/settings/models'],['사용량','progress','/usage'],['보관 정리','inbox','/settings/archives']] as const).map(([label,icon,path]) =>
         <button key={path} aria-current={props.settingsPage === label ? 'page' : undefined} onClick={() => { setSettings(false); navigate(path) }}><Icon name={icon}/>{label}</button>)}
       <div className="menu-sep" role="separator"/>
       {(['light','dark','system'] as const).map((mode, i) => <button key={mode} aria-pressed={mode === props.mode} onClick={() => { props.setMode(mode); setSettings(false) }}>
