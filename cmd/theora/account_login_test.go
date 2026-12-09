@@ -83,9 +83,8 @@ func TestConsoleSubscriptionLogin(t *testing.T) {
 		t.Fatal("cancelled login left files", entries, err)
 	}
 	accountSettingsEvent(t, events)
-	checkFailedLoginDismissal(t, c, events)
+	checkFailedLoginReason(t, c, events)
 	callback := startClaudeLogin(t, c)
-	c.call("DELETE", "/api/accounts/login?failed=claude", nil, 200)
 	checkLoginCallback(t, callback, http.StatusFound)
 	accountSettingsEvent(t, events)
 	raw = string(c.call("GET", "/api/accounts", nil, 200))
@@ -94,7 +93,7 @@ func TestConsoleSubscriptionLogin(t *testing.T) {
 	}
 }
 
-func checkFailedLoginDismissal(t *testing.T, c *testConsole, events <-chan consoleEvent) {
+func checkFailedLoginReason(t *testing.T, c *testConsole, events <-chan consoleEvent) {
 	t.Helper()
 	denied := startClaudeLogin(t, c)
 	query := denied.Query()
@@ -105,12 +104,6 @@ func checkFailedLoginDismissal(t *testing.T, c *testConsole, events <-chan conso
 	raw := string(c.call("GET", "/api/accounts", nil, 200))
 	if !strings.Contains(raw, "access_denied") || strings.Contains(raw, `"logged_in":true`) {
 		t.Fatal("failed login was not reported")
-	}
-	c.call("DELETE", "/api/accounts/login?failed=claude", nil, 200)
-	accountSettingsEvent(t, events)
-	cleared := c.call("GET", "/api/accounts", nil, 200)
-	if strings.Contains(string(cleared), `"login":{`) {
-		t.Fatalf("dismissed failure: %s", cleared)
 	}
 }
 

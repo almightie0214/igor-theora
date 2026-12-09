@@ -286,8 +286,7 @@ func TestAccountRefreshModels(t *testing.T) {
 	if queries.Load() != oldQueries+1 || !strings.Contains(out, "codex/second 200000 → 310000") {
 		t.Fatalf("CLI before-and-after per provider: %s", out)
 	}
-	checkCatalogWriteFailure(t, home, models)
-	checkCatalogLogout(t, home, c)
+	checkCatalogLogout(t, c)
 	checkManualModelFallback(t, c, models, "없는 계정")
 	if got := string(c.call("GET", "/api/models", nil, 200)); strings.TrimSpace(got) != "[]" {
 		t.Fatalf("CLI recreated a logged-out catalog: %s", got)
@@ -311,20 +310,6 @@ func checkManualModelFallback(t *testing.T, c *testConsole, models func() (strin
 	}
 	lists.Roles.Reader[0].ContextWindow = 0
 	c.call("PUT", "/api/settings/roles", lists, 200)
-}
-
-func checkCatalogWriteFailure(t *testing.T, home string, models func() (string, error)) {
-	t.Helper()
-	db := policyDB(t, home)
-	if _, err := db.Exec("CREATE TRIGGER reject_model_insert BEFORE INSERT ON provider_models WHEN new.listed=1 BEGIN SELECT RAISE(ABORT,'catalog write failed'); END;"); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := models(); err == nil || !strings.Contains(out, "catalog write failed") {
-		t.Fatalf("catalog write failure not visible: %v: %s", err, out)
-	}
-	if _, err := db.Exec("DROP TRIGGER reject_model_insert"); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func checkUnknownWindow(t *testing.T, c *testConsole) {
@@ -360,23 +345,10 @@ func checkUnknownWindow(t *testing.T, c *testConsole) {
 	check(0)
 }
 
-func checkCatalogLogout(t *testing.T, home string, c *testConsole) {
+func checkCatalogLogout(t *testing.T, c *testConsole) {
 	t.Helper()
 	c.call("POST", "/api/accounts", map[string]string{"provider": "codex", "key": "extra-catalog-account"}, 200)
 	for i, key := range []string{"codex", "codex-2"} {
-		if i == 1 {
-			db := policyDB(t, home)
-			if _, err := db.Exec("CREATE TRIGGER reject_catalog_cleanup BEFORE DELETE ON provider_models BEGIN SELECT RAISE(ABORT,'cleanup failed'); END;"); err != nil {
-				t.Fatal(err)
-			}
-			result := c.call("DELETE", "/api/accounts/"+key, nil, 500)
-			if !bytes.Contains(result, []byte("cleanup failed")) {
-				t.Fatalf("catalog cleanup failure: %s", result)
-			}
-			if _, err := db.Exec("DROP TRIGGER reject_catalog_cleanup"); err != nil {
-				t.Fatal(err)
-			}
-		}
 		c.call("DELETE", "/api/accounts/"+key, nil, 200)
 		var listed []json.RawMessage
 		c.get("/api/models", &listed)

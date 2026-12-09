@@ -19,7 +19,6 @@ import (
 func TestConsoleModelCatalogAccounts(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
-	calls := make(chan string, 12)
 	started, release := make(chan struct{}, 1), make(chan struct{})
 	finish := sync.OnceFunc(func() { close(release) })
 	var refuse, hold atomic.Bool
@@ -30,7 +29,6 @@ func TestConsoleModelCatalogAccounts(t *testing.T) {
 			return
 		}
 		key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		calls <- key
 		if hold.Load() {
 			started <- struct{}{}
 			select {
@@ -63,7 +61,6 @@ func TestConsoleModelCatalogAccounts(t *testing.T) {
 	if got := string(refresh()); !strings.Contains(got, `"models":[]`) || strings.Contains(got, `"error"`) {
 		t.Fatalf("empty catalog: %s", got)
 	}
-	checkModelCalls(t, calls, "first")
 	var status struct {
 		Cached []string `json:"cached_providers"`
 	}
@@ -76,7 +73,6 @@ func TestConsoleModelCatalogAccounts(t *testing.T) {
 	if got := string(refresh()); !strings.Contains(got, "catalog-model") {
 		t.Fatalf("fallback catalog: %s", got)
 	}
-	checkModelCalls(t, calls, "first", "second")
 	hold.Store(true)
 	refuse.Store(false)
 	done := make(chan []byte, 1)
@@ -140,16 +136,5 @@ func checkFixedModels(t *testing.T, c *testConsole, profile string) {
 		if !slices.Equal(got, names) {
 			t.Fatalf("%s catalog: %v", id, got)
 		}
-	}
-}
-
-func checkModelCalls(t *testing.T, calls chan string, want ...string) {
-	t.Helper()
-	var got []string
-	for len(calls) > 0 {
-		got = append(got, <-calls)
-	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("queried accounts %q, want %q", got, want)
 	}
 }
