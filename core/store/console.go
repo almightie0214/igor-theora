@@ -29,18 +29,19 @@ const decisionJSON = `json_object('id',d.rowid,'kind',d.kind,'task',d.task_id,'r
  'recorded_at',d.recorded_at,'read',json(iif(d.notified,'true','false')))`
 
 const taskDecisions = "SELECT " + decisionJSON + " FROM decisions d WHERE task_id=? ORDER BY rowid"
+const inboxKind = "kind IN ('intervention','landing','stop')"
 const taskMessages = `SELECT json_object('id',id,'conversation_id',conversation_id,'conversation_title',(SELECT title FROM conversations WHERE id=messages.conversation_id),'body',body,'recorded_at',recorded_at,'delivered_at',delivered_at) FROM messages WHERE task_id=? ORDER BY id`
 
 func (s *Store) Inbox(project string, unread bool, before int64) ([]json.RawMessage, error) {
 	return jsonRows(s.db, `SELECT json_set(`+decisionJSON+`,'$.origin_conversation',t.origin_conversation,'$.task_title',t.spec->>'title') FROM decisions d JOIN tasks t ON t.id=d.task_id
- WHERE (?1='' OR t.repo=?1) AND (NOT ?2 OR d.notified=0) AND (?3=0 OR d.rowid<?3) ORDER BY d.rowid DESC LIMIT 200`, project, unread, before)
+ WHERE `+inboxKind+` AND (?1='' OR t.repo=?1) AND (NOT ?2 OR d.notified=0) AND (?3=0 OR d.rowid<?3) ORDER BY d.rowid DESC LIMIT 200`, project, unread, before)
 }
 func (s *Store) ReadInbox(ids []int64, all bool, project string) error {
 	if all {
-		_, err := s.exec("UPDATE decisions SET notified=1 WHERE notified=0 AND (?1='' OR task_id IN (SELECT id FROM tasks WHERE repo=?1))", project)
+		_, err := s.exec("UPDATE decisions SET notified=1 WHERE "+inboxKind+" AND notified=0 AND (?1='' OR task_id IN (SELECT id FROM tasks WHERE repo=?1))", project)
 		return err
 	}
-	_, err := s.exec("UPDATE decisions SET notified=1 WHERE rowid IN (SELECT value FROM json_each(?))", jsonText{ids})
+	_, err := s.exec("UPDATE decisions SET notified=1 WHERE "+inboxKind+" AND rowid IN (SELECT value FROM json_each(?))", jsonText{ids})
 	return err
 }
 

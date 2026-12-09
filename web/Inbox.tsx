@@ -9,13 +9,13 @@ import './inbox.css';
 
 const categories = {
   all: { label: '전체', dot: '' },
-  decision: { label: '결정', dot: 'info' },
   intervention: { label: '개입', dot: 'warn' },
   landing: { label: '착륙', dot: 'ok' },
   stop: { label: '멈춤', dot: 'err' },
   unread: { label: '안 읽음', dot: '' },
 } as const;
 type Filter = keyof typeof categories;
+type InboxNotice = Decision & { kind: Exclude<Decision['kind'], 'decision'> };
 const filters = Object.keys(categories) as Filter[];
 const time = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
@@ -124,7 +124,7 @@ interface InboxProps {
 interface Page {
   version: number;
   depth: number;
-  rows: Decision[];
+  rows: InboxNotice[];
   more: boolean;
 }
 
@@ -168,7 +168,7 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
             const query = new URLSearchParams();
             if (project) query.set('project', project);
             if (rows.length) query.set('before', String(rows[rows.length - 1].id));
-            const batch = await request<Decision[]>('/api/inbox?' + query, undefined, controller.signal);
+            const batch = await request<InboxNotice[]>('/api/inbox?' + query, undefined, controller.signal);
             rows.push(...batch);
             more = batch.length === 200;
             count++;
@@ -209,9 +209,9 @@ function ProjectInbox({ project, version, resetVersion, unread, navigate, connec
     }
   }
 
-  const counts = { all: page.rows.length, decision: 0, intervention: 0, landing: 0, stop: 0, unread };
+  const counts = { all: page.rows.length, intervention: 0, landing: 0, stop: 0, unread };
   for (const row of page.rows) counts[row.kind]++;
-  const groups = new Map<string, Decision[]>();
+  const groups = new Map<string, InboxNotice[]>();
   for (const row of page.rows) {
     const matches = filter === 'all' || filter === row.kind ||
       (filter === 'unread' && (!row.read || expanded === row.id));

@@ -1,11 +1,15 @@
 package main_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -13,16 +17,17 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func consoleChoice(choice string) codex.Item {
-	return testdir.Call("decide", "situation", "Editing the note", "choice", choice, "reason", "Match the house style")
+const editionChoice = "Use the short title"
+
+func consoleChoice() codex.Item {
+	return testdir.Call("decide", "situation", "Editing the note", "choice", editionChoice, "reason", "Match the house style")
 }
 
-// Behavior 73: a decision loses its new marker after status displays it, and keeps it when the output pipe closes first.
+// Behavior 73: only news gets a new marker, and only successful status output consumes it.
 func TestConsoleStatusReadsDecisions(t *testing.T) {
 	t.Parallel()
 	j := consoleNewJob(t)
-	const choice = "Use the short title"
-	j.plan = []codex.Item{consoleChoice(choice)}
+	j.plan = []codex.Item{consoleChoice()}
 	j.finish()
 	reader, writer, err := os.Pipe()
 	if err != nil {
@@ -46,25 +51,25 @@ func TestConsoleStatusReadsDecisions(t *testing.T) {
 		if err != nil {
 			t.Fatalf("status: %v: %s", err, out)
 		}
-		found := false
+		var decision, landing bool
 		for line := range strings.SplitSeq(string(out), "\n") {
-			if strings.Contains(line, choice) {
-				found = true
-				if strings.Contains(line, "[새]") != wantNew {
-					t.Fatalf("want new=%v for %q", wantNew, line)
-				}
+			if strings.Contains(line, editionChoice) {
+				decision = !strings.Contains(line, "[새]")
+			}
+			if strings.Contains(line, "착륙 →") {
+				landing = strings.Contains(line, "[새]") == wantNew
 			}
 		}
-		if !found {
-			t.Fatalf("decision %q missing from status", choice)
+		if !decision || !landing {
+			t.Fatalf("expected only landing to have new=%v: %s", wantNew, out)
 		}
 	}
 }
 
 type consoleNotice struct {
-	ID           int64
-	Task, Choice string
-	Read         bool
+	ID                 int64
+	Task, Kind, Choice string
+	Read               bool
 }
 
 func consoleInbox(c *testConsole, query string) []consoleNotice {
@@ -74,64 +79,122 @@ func consoleInbox(c *testConsole, query string) []consoleNotice {
 	return notices
 }
 
-// Behavior 74: paging through a project's inbox reveals its earlier decisions.
-func TestConsoleProjectInboxHistory(t *testing.T) {
-	t.Parallel()
-	j := consoleNewJob(t)
-	const earlier = "Keep the original title"
-	j.plan = append(j.plan, consoleChoice(earlier))
-	for i := range 200 {
-		j.plan = append(j.plan, consoleChoice(fmt.Sprintf("Approve section %d", i+1)))
-	}
-	j.finish()
-	other := consoleAddJob(t, j.home, j.profile, projectRepo(t))
-	other.finish()
-	c := startConsole(t, j.home, j.profile, "")
-	project := "?project=" + url.QueryEscape(fileio.NormalizedPath(j.repo))
-	page := consoleInbox(c, project)
-	if len(page) == 0 || slices.ContainsFunc(page, func(n consoleNotice) bool { return n.Choice == earlier }) {
-		t.Fatal("expected the original title decision on an older page")
-	}
-	check := func(page []consoleNotice) {
-		t.Helper()
-		for _, n := range page {
-			if n.Task != j.id {
-				t.Fatalf("another project's notification: %+v", n)
-			}
+func consoleRecords(c *testConsole, id string) []consoleNotice {
+	var d struct{ Decisions []consoleNotice }
+	c.get("/api/tasks/"+id, &d)
+	return d.Decisions
+}
+
+// Stop at the next model request so the counts can be observed before the first stop notice.
+func stopAfterDecision(t *testing.T, j *consoleJob, c *testConsole) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	run := taskRunner(t, j.home, j.profile, j.id, func(r *http.Request, q codex.Request) (codex.Response, error) {
+		if !testdir.HasTool(q, "decide") {
+			return j.answer(r, q)
 		}
-	}
-	check(page)
-	older := consoleInbox(c, fmt.Sprintf("%s&before=%d", project, page[len(page)-1].ID))
-	check(older)
-	if !slices.ContainsFunc(older, func(n consoleNotice) bool { return n.Choice == earlier }) {
-		t.Fatalf("original decision missing: %+v", older)
+		if !slices.ContainsFunc(q.Items, func(i codex.Item) bool { return i.Name == "decide" }) {
+			return testdir.Reply(consoleChoice()), nil
+		}
+		<-r.Context().Done()
+		return codex.Response{}, r.Context().Err()
+	})
+	events := c.events(ctx, "")
+	result := make(chan error, 1)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	wg.Go(func() { result <- run(ctx) })
+	waitConsole(t, events, editionChoice, func() bool {
+		return slices.ContainsFunc(consoleRecords(c, j.id), func(n consoleNotice) bool { return n.Choice == editionChoice })
+	})
+
+	// Behavior K3: a decision alone adds no news to the sidebar count or status list.
+	t.Run("decision-only counts", func(t *testing.T) {
+		var tasks []struct {
+			ID     string
+			Unread *int
+		}
+		c.get("/api/tasks", &tasks)
+		if len(tasks) != 1 || tasks[0].ID != j.id || tasks[0].Unread == nil || *tasks[0].Unread != 0 {
+			t.Fatalf("unread after decide: %+v", tasks)
+		}
+		out, err := childCLI(t, j.home, j.profile, "", "status").CombinedOutput()
+		if err != nil || !slices.ContainsFunc(strings.Split(string(out), "\n"), func(line string) bool {
+			return strings.HasPrefix(line, j.id+" ") && strings.HasSuffix(strings.TrimSpace(line), "새 소식 0")
+		}) {
+			t.Fatalf("status after decide: %s (%v)", out, err)
+		}
+	})
+	c.call("POST", "/api/tasks/"+j.id+"/stop", nil, http.StatusOK)
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("stop: %v", err)
 	}
 }
 
-// Behavior 75: marking an inbox notification as read clears its unread marker.
-func TestConsoleInboxReadMarker(t *testing.T) {
+func TestConsoleInbox(t *testing.T) {
 	t.Parallel()
 	j := consoleNewJob(t)
-	const first, second = "Keep the preface", "Keep the glossary"
-	j.plan = []codex.Item{consoleChoice(first), consoleChoice(second)}
-	j.finish()
 	c := startConsole(t, j.home, j.profile, "")
-	choice := func(page []consoleNotice, text string) consoleNotice {
-		t.Helper()
-		for _, n := range page {
-			if n.Choice == text {
-				return n
+	stopAfterDecision(t, j, c)
+	j.finish()
+
+	// Behavior K1: the inbox shows intervention, landing and stop, excluding ordinary decisions.
+	t.Run("inbox news", func(t *testing.T) {
+		news := consoleInbox(c, "")
+		var kinds []string
+		for _, n := range news {
+			kinds = append(kinds, n.Kind)
+		}
+		slices.Sort(kinds)
+		if !slices.Equal(slices.Compact(kinds), []string{"intervention", "landing", "stop"}) {
+			t.Fatalf("inbox after resuming and landing: %+v", news)
+		}
+	})
+
+	// Behavior K2: the Task record retains the coordinator's choice alongside all three news kinds.
+	t.Run("task record", func(t *testing.T) {
+		seen := map[string]bool{}
+		for _, n := range consoleRecords(c, j.id) {
+			if n.Kind != "decision" || n.Choice == editionChoice {
+				seen[n.Kind] = true
 			}
 		}
-		t.Fatalf("missing inbox decision %q", text)
-		return consoleNotice{}
-	}
-	before := consoleInbox(c, "?unread=1")
-	n := choice(before, first)
-	choice(before, second)
-	c.call("POST", "/api/inbox/read", map[string]any{"ids": []int64{n.ID}}, 200)
-	after := consoleInbox(c, "")
-	if !choice(after, first).Read || choice(after, second).Read {
-		t.Fatalf("individual read markers: %+v", after)
-	}
+		for _, kind := range []string{"decision", "intervention", "landing", "stop"} {
+			if !seen[kind] {
+				t.Errorf("missing %s in the Task record", kind)
+			}
+		}
+	})
+
+	// Behavior 74: the project filter and the before cursor select only that project's older news.
+	t.Run("project history", func(t *testing.T) {
+		other := consoleAddJob(t, j.home, j.profile, projectRepo(t))
+		other.finish()
+		project := "?project=" + url.QueryEscape(fileio.NormalizedPath(j.repo))
+		page := consoleInbox(c, project)
+		if len(page) < 2 || slices.ContainsFunc(page, func(n consoleNotice) bool { return n.Task != j.id }) {
+			t.Fatalf("project news: %+v", page)
+		}
+		older := consoleInbox(c, fmt.Sprintf("%s&before=%d", project, page[0].ID))
+		if !slices.Equal(older, page[1:]) {
+			t.Fatalf("news before %d: %+v", page[0].ID, older)
+		}
+	})
+
+	// Behavior 75: reading one notification keeps the rest unread.
+	t.Run("read one", func(t *testing.T) {
+		before := consoleInbox(c, "?unread=1")
+		if len(before) < 2 {
+			t.Fatalf("expected multiple unread notifications: %+v", before)
+		}
+		c.call("POST", "/api/inbox/read", map[string]any{"ids": []int64{before[0].ID}}, http.StatusOK)
+		if after := consoleInbox(c, "?unread=1"); !slices.Equal(after, before[1:]) {
+			t.Fatalf("unread news after reading %d: %+v", before[0].ID, after)
+		}
+		before[0].Read = true
+		if all := consoleInbox(c, ""); !slices.Equal(all, before) {
+			t.Fatalf("individual read markers: %+v", all)
+		}
+	})
 }
