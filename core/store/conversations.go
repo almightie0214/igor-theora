@@ -78,7 +78,7 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 		}
 		c.Dir = filepath.Join(parentDir, c.ID)
 		c.ActiveAt, c.SeenAt, c.OpenedAt = c.CreatedAt, c.CreatedAt, c.CreatedAt
-		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir) VALUES(?,?,nullif(?,''),?,?,'',?,?,?,?)`, c.ID, c.Repo, task, c.Title, c.CreatedAt, c.SeenAt, mode, jsonText{model}, c.Dir); err != nil {
+		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir) VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?)`, c.ID, c.Repo, task, c.Title, c.CreatedAt, c.ActiveAt, c.SeenAt, mode, jsonText{model}, c.Dir); err != nil {
 			return err
 		}
 		if _, err := addWord(tx, c.ID, first, c.CreatedAt); err != nil {
