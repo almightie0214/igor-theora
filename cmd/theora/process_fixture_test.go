@@ -110,6 +110,17 @@ func childCLI(t *testing.T, home, profile, modelURL string, args ...string) *exe
 	return cmd
 }
 
+// runTaskCLI runs the command with an isolated model endpoint and real worker.
+func runTaskCLI(t *testing.T, home, profile, id string, answer testdir.Answer) error {
+	t.Helper()
+	model := testdir.ModelServer(t, answer)
+	out, err := childCLI(t, home, profile, model, "run", id).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, out)
+	}
+	return nil
+}
+
 // addTaskCLI registers a specification file and returns the task number printed to the terminal.
 func addTaskCLI(t *testing.T, home, profile, path string) string {
 	t.Helper()

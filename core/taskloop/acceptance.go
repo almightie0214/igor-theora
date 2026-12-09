@@ -16,7 +16,7 @@ func (r *run) inspectAcceptance(p *piece, report *pieceReport, command string) (
 		report.Detail = "바뀐 파일이 없어 인수 테스트를 고정하지 않았습니다."
 		return rev, nil
 	}
-	checks, why, err := gate.CheckAcceptance(r.ctx, r.base, p.Start, end, command, r.definition, r.gateDeps("인수 테스트 고정 전 확인"))
+	checks, why, err := gate.CheckAcceptance(r.ctx, r.base, p.Start, end, command, r.definition, r.gateDeps("인수 테스트 고정 전 확인", "검사"))
 	if err != nil {
 		return rev, err
 	}

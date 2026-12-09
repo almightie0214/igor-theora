@@ -81,7 +81,7 @@ func (r *Role) modelInfo(ctx context.Context, provider, model string, refresh bo
 }
 
 func (pool *accounts) fetchModels(ctx context.Context, t config.Target) (map[string]codex.Model, error) {
-	order, err := readOrder(pool.dir)
+	order, _, err := readOrder(pool.dir)
 	if err != nil {
 		return nil, err
 	}

@@ -35,7 +35,8 @@ func loadVAPID(profile string) (vapidKey, error) {
 		return vapidKey{}, err
 	}
 	path := filepath.Join(dir, "console-vapid.json")
-	data, err := fileio.ReadFile(path)
+	var saved keyFile
+	_, err = fileio.ReadJSON(path, &saved, false)
 	if errors.Is(err, os.ErrNotExist) {
 		if err := fileio.EnsurePrivateDirectory(dir); err != nil {
 			return vapidKey{}, err
@@ -45,31 +46,27 @@ func loadVAPID(profile string) (vapidKey, error) {
 			return key, err
 		}
 		// Another console sharing this profile published its key first.
-		data, err = fileio.ReadFile(path)
+		_, err = fileio.ReadJSON(path, &saved, false)
 		if err != nil {
 			return vapidKey{}, err
 		}
 	} else if err != nil {
 		return vapidKey{}, err
 	}
-	var saved keyFile
-	if err := json.Unmarshal(data, &saved); err != nil {
-		return vapidKey{}, err
-	}
 	scalar, err := rawURL.DecodeString(saved.Private)
 	if err != nil {
-		return vapidKey{}, err
+		return vapidKey{}, fmt.Errorf("%s: %w", path, err)
 	}
 	key, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), scalar)
 	if err != nil {
-		return vapidKey{}, err
+		return vapidKey{}, fmt.Errorf("%s: %w", path, err)
 	}
 	public, err := key.PublicKey.Bytes()
 	if err != nil {
 		return vapidKey{}, err
 	}
 	if rawURL.EncodeToString(public) != saved.Public {
-		return vapidKey{}, errors.New("VAPID 공개 키가 개인 키와 일치하지 않음")
+		return vapidKey{}, fmt.Errorf("%s: VAPID 공개 키가 개인 키와 일치하지 않음", path)
 	}
 	return vapidKey{key, saved.Public}, nil
 }

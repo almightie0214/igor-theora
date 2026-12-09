@@ -119,6 +119,7 @@ func (r *run) catchAndJudge(ctx context.Context, reason string) toolResult {
 	return r.judge(ctx, reason)
 }
 func (r *run) landLocked(ctx context.Context) (again bool, err error) {
+	defer r.enterStage("착륙", 0, "")()
 	key, err := ProjectKey(r.task.Repo)
 	if err != nil {
 		return false, err

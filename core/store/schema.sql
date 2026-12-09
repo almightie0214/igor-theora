@@ -33,9 +33,14 @@ CREATE TABLE IF NOT EXISTS tasks (
     checkout TEXT,
     spec_notice TEXT NOT NULL DEFAULT '',
     workspace TEXT,
+    stage_name TEXT,
+    stage_started_at TEXT,
+    stage_session_id INTEGER,
+    stage_check TEXT,
     status TEXT NOT NULL,
     end_reason TEXT
 );
+CREATE INDEX IF NOT EXISTS active_task_stages ON tasks(id,stage_started_at) WHERE stage_started_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY NOT NULL,

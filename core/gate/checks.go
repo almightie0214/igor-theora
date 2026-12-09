@@ -75,6 +75,7 @@ func checkTimes(results []CheckResult) (times CheckTimes) {
 // Keep the original file handle across execution. Never reopen a pathname
 // supplied or potentially replaced by the sandbox with harness privileges.
 func (d Deps) command(ctx context.Context, w Worker, cache string, c CheckResult, keepOutput bool) (CheckResult, error) {
+	defer d.EnterCheck(c.Command)()
 	name := "check-" + rand.Text() + ".log"
 	root, err := os.OpenRoot(d.Workspace)
 	if err != nil {

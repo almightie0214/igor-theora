@@ -1,7 +1,6 @@
 package lang
 
 import (
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -13,18 +12,15 @@ import (
 
 func Read(home string) string {
 	path := filepath.Join(home, "config", "language.json")
-	data, err := fileio.ReadFile(path)
-	if os.IsNotExist(err) {
-		return "ko"
-	}
 	var value struct {
 		Language string `json:"language"`
 	}
-	if err == nil {
-		err = json.Unmarshal(data, &value)
+	_, err := fileio.ReadJSON(path, &value, false)
+	if os.IsNotExist(err) {
+		return "ko"
 	}
 	if err == nil && !valid(value.Language) {
-		err = fmt.Errorf("unknown language %q", value.Language)
+		err = fmt.Errorf("%s: unknown language %q", path, value.Language)
 	}
 	if err != nil {
 		slog.Warn("invalid language setting", "path", path, "error", err)

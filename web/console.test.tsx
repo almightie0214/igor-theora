@@ -231,8 +231,10 @@ it('behavior 88: a hidden tab pauses updates and shows current work upon return'
   await element('main p', 'Harvest ready')
 })
 
-it('고른 세션의 말과 끝 보고를 시각순으로 읽는다', async () => {
-  const path = taskDetails({sessions: [worker, {...worker, id: 5, role: 'reviewer', piece: null}]})
+it('Behavior H6: 세션을 역할과 조각으로 골라 보고와 컨텍스트를 읽는다', async () => {
+  const path = taskDetails({sessions: [worker, {...worker, id: 5, role: 'reviewer', piece: null},
+    {...worker, id: 6, role: 'gate-init', piece: null}, {...worker, id: 7, role: 'reviewer', piece: 'A2'},
+    {...worker, id: 8, role: 'gate-init', piece: null}, {...worker, id: 9, role: 'orchestrator', piece: null}]})
   reply(sessionAPI + '4/reports', [{at: stamp, text: 'Sorting pages', final: false},
     {at: '2026-12-01T12:01:00Z', text: 'Index complete', final: true}])
   reply(sessionAPI + '5/reports', [{at: '', text: 'Binding edition', final: false}])
@@ -241,13 +243,48 @@ it('고른 세션의 말과 끝 보고를 시각순으로 읽는다', async () =
   expect(panel.textContent!.indexOf('Sorting pages')).toBeLessThan(panel.textContent!.indexOf('Index complete'))
   expect(Array.from(panel.querySelectorAll('time'), t => t.dateTime)).toEqual([stamp, '2026-12-01T12:01:00Z'])
   await element('[role="tabpanel"] strong, [role="tabpanel"] b', 'Index complete')
-  ;(await element('[role="tabpanel"] button', '리뷰어')).click()
+  ;(await button('세션 고르기')).click()
+  const picker = await element('dialog', '최종 리뷰')
+  for (const label of ['검사 정의 · 세션 6', '검사 정의 · 세션 8', '리뷰 · 조각 A2', '조율자', worker.piece]) {
+    expect(picker.textContent).toContain(label)
+  }
+  ;(await button('최종 리뷰')).click()
   await element('[role="tabpanel"]', 'Binding edition')
   expect(panel.textContent).not.toContain('Sorting pages')
   ;(await button('컨텍스트')).click()
-  await element('button[aria-pressed="true"]', '리뷰어')
+  await element('[role="tabpanel"] button', '최종 리뷰')
   ;(await button('보고')).click()
   await element('[role="tabpanel"]', 'Binding edition')
+})
+
+it('Behavior H4: 지금 단계를 누르면 그 세션의 컨텍스트가 열린다', async () => {
+  const definition = {...worker, id: 11, role: 'gate-init', piece: null}
+  const summary = {...task, status: 'running', display_status: 'running'}
+  const path = taskDetails({summary, sessions: [definition, worker],
+    stage: {name: '검사 정의 생성', started_at: new Date(Date.now()-3000).toISOString(), session_id: definition.id,
+      check_name: null, last_tool: {name: 'read', recorded_at: stamp}, context_usage: 0.25}})
+  reply(sessionAPI + '11/transcript', {head: {contract_bytes: 1, tool_bytes: 0, input_bytes: 1},
+    context_tokens: 250, context_window: 1000, memo_bytes: 0, tail_bytes: 0, compact_limit: 800, compacted_at: null, commands: []})
+  for (const width of [1440, 390]) {
+    setWidth(width)
+    await open(path)
+    const stage = await element('.now button', '검사 정의 생성')
+    expect(stage.textContent).toMatch(/검사 정의 생성\s*·\s*\d+초/)
+    expect(stage.textContent).toContain('read')
+    expect(stage.textContent).toContain('25%')
+    stage.click()
+    await element('[role="tabpanel"]', '250 / 1,000')
+    expect(location.pathname + location.search).toBe(path + '/context?session=11')
+    await open(path + '/context')
+    await element('[role="tabpanel"]', '250 / 1,000')
+  }
+  await open(path)
+  await element('.now button', '검사 정의 생성')
+  taskDetails({summary, sessions: [definition, worker], stage: {name: '검사', started_at: new Date().toISOString(),
+    session_id: null, check_name: 'go test ./...', last_tool: null, context_usage: null}})
+  sendEvent('task_stage', {task: task.id})
+  await element('.now', 'go test ./...')
+  expect(document.querySelector('.now button')).toBeNull()
 })
 
 it('컨텍스트에서 사용량과 항목별 토큰 추정치를 읽는다', async () => {

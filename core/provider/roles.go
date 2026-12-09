@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -40,11 +41,8 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 	if states == nil {
 		return Roles{}, fmt.Errorf("provider account state store is required")
 	}
-	configured, err := config.ReadRoles(home)
+	configured, err := ReadCheckedRoles(home)
 	if err != nil {
-		return Roles{}, err
-	}
-	if err := CheckRoles(configured); err != nil {
 		return Roles{}, err
 	}
 	if client == nil {
@@ -76,6 +74,17 @@ func Load(home, profile string, progress io.Writer, client *http.Client, states 
 		Reviewer: bind("reviewer", configured.Reviewer), Assistant: bind("assistant", configured.Assistant), Reader: bind("reader", configured.Reader),
 		judge: bind("judge", configured.Judge), pool: pool,
 	}, nil
+}
+
+func ReadCheckedRoles(home string) (config.Roles, error) {
+	roles, err := config.ReadRoles(home)
+	if err != nil {
+		return roles, err
+	}
+	if err := CheckRoles(roles); err != nil {
+		return roles, fmt.Errorf("%s: %w", filepath.Join(home, "config", "theora.json"), err)
+	}
+	return roles, nil
 }
 
 func CheckRoles(roles config.Roles) error {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 
@@ -16,39 +17,31 @@ import (
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
-func (e *Engine) consoleSettings() (map[string]json.RawMessage, error) {
-	data, err := fileio.ReadFile(filepath.Join(e.Home, "config", "console.json"))
-	v := map[string]json.RawMessage{}
-	if errors.Is(err, os.ErrNotExist) {
-		return v, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err = json.Unmarshal(data, &v); err != nil {
-		return nil, err
-	}
-	if v == nil {
-		return nil, errors.New("console.json에 객체가 필요함")
-	}
-	return v, nil
-}
 func (e *Engine) defaultMode() (string, error) {
 	e.settings.Lock()
 	defer e.settings.Unlock()
-	settings, err := e.consoleSettings()
+	path := filepath.Join(e.Home, "config", "console.json")
+	var settings map[string]json.RawMessage
+	data, err := fileio.ReadJSON(path, &settings, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return "default", nil
+	}
 	if err != nil {
 		return "", err
+	}
+	if settings == nil {
+		return "", fmt.Errorf("%s: console.json에 객체가 필요함", path)
 	}
 	var mode string
 	if raw := settings["permission_mode"]; raw != nil {
 		if err := json.Unmarshal(raw, &mode); err != nil {
-			return "", err
+			start := maps.Collect(fileio.JSONMemberOffsets(data))["permission_mode"]
+			return "", fmt.Errorf("%s: %w", fileio.JSONLocation(path, data, start, err), err)
 		}
 	}
 	mode = cmp.Or(mode, "default")
 	if !permission.ValidMode(mode) {
-		return "", errors.New("알 수 없는 기본 권한 모드")
+		return "", fmt.Errorf("%s: 알 수 없는 기본 권한 모드", path)
 	}
 	return mode, nil
 }
@@ -87,9 +80,15 @@ func (e *Engine) SetDefaultMode(mode string) error {
 	}
 	e.settings.Lock()
 	defer e.settings.Unlock()
-	settings, err := e.consoleSettings()
-	if err != nil {
+	dir := filepath.Join(e.Home, "config")
+	path := filepath.Join(dir, "console.json")
+	settings := map[string]json.RawMessage{}
+	_, err := fileio.ReadJSON(path, &settings, false)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
+	}
+	if settings == nil {
+		return fmt.Errorf("%s: console.json에 객체가 필요함", path)
 	}
 	if settings["permission_mode"], err = json.Marshal(mode); err != nil {
 		return err
@@ -98,11 +97,10 @@ func (e *Engine) SetDefaultMode(mode string) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(e.Home, "config")
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	return fileio.WriteFile(filepath.Join(dir, "console.json"), append(data, '\n'), 0600)
+	return fileio.WriteFile(path, append(data, '\n'), 0600)
 }
 
 // chatModel reads the conversation's model at each call, so a change applies to the next call.

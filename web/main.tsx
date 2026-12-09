@@ -14,7 +14,7 @@ import { Composer } from './Composer'
 import { Picker, Todos } from './Todos'
 import type { Conversation, View } from './conversation'
 import { readRoute } from './route'
-import { errorText, loginMessage, needsLogin, onLoginRequired, type Account, type Project, type Task, conversationEndpoint, conversationPath, request, taskPath, isRunning, taskEndpoint } from './api'
+import { errorText, loginMessage, needsLogin, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme, type Mode } from './theme'
 import { connectEvents, streamText } from './events'
 import { Sidebar } from './Sidebar'
@@ -136,7 +136,7 @@ function App() {
   const convList = conversations?.data || []
   const repos = [...new Set([...allTasks.map(t => t.repo), ...(allConversations?.data || convList).map(c => c.repo)])].sort()
   const projects = useRead<Project[]>('/api/projects', JSON.stringify([resetVersion, repos]))
-  const accounts = useRead<Account[]>('/api/accounts', version)
+  const accounts = useRead<AccountList>('/api/accounts', version)
   const health = useRead<{cleanup_error?: string}>('/api/health', resetVersion+archiveVersion)
   const listedState = allTasks.find(t => t.id === openTask)?.display_status
   const detail = useRead<Detail>(openTask ? taskEndpoint(openTask) : '', JSON.stringify([detailVersion, listedState]), undefined, true)
@@ -260,7 +260,7 @@ function App() {
       style={{'--sw': sidebarWidth + 'px', '--pw': width + 'px'} as CSSProperties}>
       {overlaySide && drawer && <div className="drawer-shade" onClick={() => setDrawer(false)}/>}
       <div className="side-wrap" inert={!sideVisible}>
-        <Sidebar conversations={convList} conversation={route.conversation} inbox={route.inbox} settingsPage={settingsPage} project={project} projects={projects?.data || []} tasks={scoped} accounts={accounts?.data || []}
+        <Sidebar conversations={convList} conversation={route.conversation} inbox={route.inbox} settingsPage={settingsPage} project={project} projects={projects?.data || []} tasks={scoped} accounts={accounts?.data?.accounts || []}
           current={route.id} unread={unread} online={online} connection={status}
           selectProject={repo => { setProject(repo); if (repo) chooseRepo(repo); if (repo && repo !== (view?.repo || selected?.repo) && !route.inbox && !settingsPage) navigate('/') }}
           navigate={navigate} collapse={() => overlaySide ? setDrawer(false) : setCollapsed(true)}
@@ -272,7 +272,7 @@ function App() {
         {projects?.error && <div className="banner err" role="alert">{projects.error}</div>}
         {route.archives ? <ArchiveSettings version={resetVersion+archiveVersion} refresh={refreshArchives}/> :
           route.models ? <ModelSettings version={version} refresh={refresh}/> : route.usage ?
-          <Usage accounts={accounts?.data} accountError={accounts?.error} project={project} version={version+listVersion} refresh={refresh} navigate={navigate}/> :
+          <Usage accounts={accounts?.data?.accounts} accountError={accounts?.error || accounts?.data?.order_error} project={project} version={version+listVersion} refresh={refresh} navigate={navigate}/> :
           <PermissionSettings projects={projects?.data || []}/>}
       </main> : !route.inbox ? <main className="main" inert={overlaySide && drawer || phone && panelOpen}>
         <header className={phone ? 'ptop' : 'head'}>{!sideVisible && <IconButton name="side" label="옆 막대 열기" onClick={openSidebar}/>}

@@ -35,7 +35,7 @@ export function conversation(fields: Partial<View> = {}) {
 // Serve a Task in both the sidebar and its detail panel, and return its browser address.
 export function taskDetails(fields: Partial<Detail> = {}) {
   const detail: Detail = {summary: task, roles: [], rounds: [], pieces: [], sessions: [], decisions: [], origin: null,
-    messages: [], coordinator: null, acceptance: null, landing: null, provider_switches: [], ...fields}
+    messages: [], stage: null, acceptance: null, landing: null, provider_switches: [], ...fields}
   replies.set('/api/tasks', [detail.summary])
   replies.set('/api/tasks/' + detail.summary.id, detail)
   return '/task/' + detail.summary.id
@@ -92,7 +92,7 @@ const browser = (window as unknown as {happyDOM: {setViewport(size: {width: numb
 beforeEach(() => {
   browser.setViewport({width: 1440})
   replies = new Map<string, unknown>([
-    ['/api/tasks', []], ['/api/conversations', []], ['/api/accounts', []], ['/api/health', {ok:true}],
+    ['/api/tasks', []], ['/api/conversations', []], ['/api/accounts', {accounts: []}], ['/api/health', {ok:true}],
     ['/api/projects', [{repo, name: 'Orchard'}]], ['/api/projects/branch', {branch: 'main'}],
     ['/api/conversations/models', {models: [], default: null}], ['/api/permissions', {mode: 'default', rules: []}],
   ])

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"iter"
 	"os"
 	"path/filepath"
@@ -48,18 +49,18 @@ func ReadRoles(home string) (Roles, error) {
 	var settings struct {
 		Roles struct {
 			Roles
-			Judge json.RawMessage `json:"judge"`
+			Judge *[]Target `json:"judge"`
 		} `json:"roles"`
 	}
-	data, err := fileio.ReadFile(filepath.Join(home, "config", "theora.json"))
-	if err == nil {
-		err = json.Unmarshal(data, &settings)
-	}
+	// A missing list gets defaults; an explicit null or empty list disables it.
+	settings.Roles.Judge = new([]Target)
+	_, err := fileio.ReadJSON(filepath.Join(home, "config", "theora.json"), &settings, false)
 	roles := settings.Roles.Roles
-	if raw := settings.Roles.Judge; raw == nil {
-		roles.Judge = []Target{{Provider: "typesafe", Model: "jev-preview"}, {Provider: "claude", Model: "claude-sonnet-5-5", Effort: "low"}}
-	} else if err == nil {
-		err = json.Unmarshal(raw, &roles.Judge)
+	if judge := settings.Roles.Judge; judge != nil {
+		roles.Judge = *judge
+		if roles.Judge == nil {
+			roles.Judge = []Target{{Provider: "typesafe", Model: "jev-preview"}, {Provider: "claude", Model: "claude-sonnet-5-5", Effort: "low"}}
+		}
 	}
 	return roles, err
 }
@@ -72,11 +73,11 @@ func SaveRoles(home string, roles Roles) error {
 	path := filepath.Join(dir, "theora.json")
 	// Raw members keep unrelated settings, including large number literals, as written.
 	doc := map[string]any{}
-	data, err := fileio.ReadFile(path)
+	var raw map[string]json.RawMessage
+	_, err := fileio.ReadJSON(path, &raw, false)
 	if err == nil {
-		var raw map[string]json.RawMessage
-		if json.Unmarshal(data, &raw) != nil || raw == nil {
-			return errors.New("theora.json must be a JSON object")
+		if raw == nil {
+			return fmt.Errorf("%s: theora.json must be a JSON object", path)
 		}
 		for k, v := range raw {
 			doc[k] = v

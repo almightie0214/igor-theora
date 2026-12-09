@@ -92,7 +92,7 @@ func authenticate(ctx context.Context, p codex.Provider, path string, in io.Read
 }
 
 func register(ctx context.Context, dir, provider, temp string, auth *codex.Auth) error {
-	order, err := readOrder(dir)
+	order, _, err := readOrder(dir)
 	if err != nil {
 		return err
 	}

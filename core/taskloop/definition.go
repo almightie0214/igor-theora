@@ -15,10 +15,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (r *run) gateDeps(checkLabel string) gate.Deps {
+func (r *run) gateDeps(checkLabel, stageName string) gate.Deps {
 	return gate.Deps{
 		Repo: r.store, Workspace: filepath.Dir(r.work), RunDir: r.dir, Stall: r.opts.stall,
 		Start: r.startWorker, Session: r.gateSession, Network: r.networkFacts,
+		EnterCheck: func(command string) func() { return r.enterStage(stageName, 0, command) },
 		RecordCheck: func(c gate.CheckResult) error {
 			stage := checkLabel + " · " + c.Stage
 			r.mu.Lock()
@@ -57,7 +58,7 @@ func (r *run) prepareDefinition(ctx context.Context) error {
 			return r.recordDefinition(ctx)
 		}
 	}
-	def, err := gate.Generate(ctx, r.work, r.base, r.gateDeps("gate 정의 확인"))
+	def, err := gate.Generate(ctx, r.work, r.base, r.gateDeps("gate 정의 확인", "정의 확인"))
 	if err != nil {
 		return err
 	}
@@ -77,7 +78,7 @@ func (r *run) recordDefinition(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	r.definition, err = gate.ParseDefinition(data)
+	r.definition, err = gate.ParseDefinition(r.parent[:7]+":"+gate.Filename, data)
 	if err != nil {
 		return err
 	}
@@ -135,13 +136,13 @@ func (r *run) adoptDefinition(ctx context.Context, parent string) error {
 
 func (r *run) loadDefinition(ctx context.Context, entry string) error {
 	if !strings.HasPrefix(entry, "100") {
-		return fmt.Errorf("%s must be a regular file", gate.Filename)
+		return fmt.Errorf("%s:%s must be a regular file", r.parent[:7], gate.Filename)
 	}
 	data, err := r.git.run(ctx, r.exportDir(), nil, "cat-file", "blob", r.parent+":"+gate.Filename)
 	if err != nil {
 		return err
 	}
-	r.definition, err = gate.ParseDefinition(data)
+	r.definition, err = gate.ParseDefinition(r.parent[:7]+":"+gate.Filename, data)
 	if err != nil {
 		return err
 	}

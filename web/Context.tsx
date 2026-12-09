@@ -1,6 +1,7 @@
 import { roleName } from './api'
 import { TokenUsage } from './TokenUsage'
-import { useContext } from 'react'
+import { useContext, useState } from 'react'
+import { Modal } from './Modal'
 import { Clock, relative, type Session } from './detail'
 import { sessionPath, type Transcript } from './transcript'
 import { useRead } from './useRead'
@@ -54,9 +55,25 @@ export function Context({ task, s, version }: { task: string; s: Session; versio
 }
 
 export function SessionPicker({ sessions, selected, choose }: { sessions: Session[]; selected?: Session; choose: (id: number) => void }) {
+  const [open, setOpen] = useState(false)
+  if (!selected) return null
+  const counts = new Map<string, number>()
+  for (const s of sessions) {
+    const name = roleName(s.role, s.piece)
+    counts.set(name, (counts.get(name) ?? 0) + 1)
+  }
+  const label = (s: Session) => {
+    const name = roleName(s.role, s.piece)
+    return counts.get(name)! > 1 ? name + ' · 세션 ' + s.id : name
+  }
+  if (sessions.length === 1) return <div className="filters">{label(selected)}</div>
   return <div className="filters">
-    {sessions.toSorted((a, b) => Number(b.role === 'orchestrator') - Number(a.role === 'orchestrator')).map(s => <button className={'fchip' + (selected?.id === s.id ? ' cur' : '')} aria-pressed={selected?.id === s.id}
-      key={s.id} onClick={() => choose(s.id)}>{s.role === 'implementer' && s.piece ? s.piece : roleName(s.role) + ' ' + s.id}
-      {s.role === 'implementer' && s.piece && sessions.some(other => other.id !== s.id && other.piece === s.piece) && ' · 세션 ' + s.id}</button>)}
-</div>
+    <button className="fchip" aria-label="세션 고르기" aria-haspopup="dialog" onClick={() => setOpen(true)}>{label(selected)}</button>
+    {open && <Modal title="세션 고르기" close={() => setOpen(false)}><div className="session-options">
+      {sessions.map(s => <button key={s.id} aria-pressed={selected.id === s.id} onClick={() => {
+        setOpen(false)
+        choose(s.id)
+      }}>{label(s)}</button>)}
+    </div></Modal>}
+  </div>
 }

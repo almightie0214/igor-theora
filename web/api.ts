@@ -1,9 +1,13 @@
 const roleNames: Record<string, string> = {
   orchestrator: '조율자', implementer: '구현자', reviewer: '리뷰어', assistant: '대화', reader: '읽기',
-  judge: '판정', 'design-review': '설계 판정', 'gate-init': '검사 정의 생성',
+  judge: '판정', 'design-review': '설계 판정', 'gate-init': '검사 정의',
 }
 
-export const roleName = (role: string) => Object.hasOwn(roleNames, role) ? roleNames[role] : '기타 역할'
+export function roleName(role: string, piece?: string | null) {
+  if (role === 'reviewer' && piece !== undefined) return piece ? '리뷰 · 조각 ' + piece : '최종 리뷰'
+  if (role === 'implementer' && piece) return piece
+  return Object.hasOwn(roleNames, role) ? roleNames[role] : '기타 역할'
+}
 
 export interface UsageTotals {
   new_input: number
@@ -59,9 +63,11 @@ export interface Account {
   plan?: string
   credits?: string
   credit_state?: string
-  state?: { rejected_status?: number }
+  rejection?: { reason: string; status?: number }
   windows?: { label: string; remaining_percent: number | null; resets_at: string | null; severity?: string }[]
 }
+
+export interface AccountList { accounts: Account[]; order_error?: string }
 
 export const loginMessage = '콘솔 토큰이 없습니다 · theora console이 출력한 주소로 다시 여세요'
 let loginRequired = false

@@ -110,6 +110,12 @@ func TestTaskRegisterFile(t *testing.T) {
 	if err == nil || !strings.Contains(out, "verify") {
 		t.Fatalf("missing verification: %s (%v)", out, err)
 	}
+	// Behavior H2: the registration command locates a malformed specification.
+	testdir.Write(t, p.path, "{\n  \"title\": !\n}")
+	out, err = p.command("task", "add", p.path)
+	if err == nil || !strings.Contains(out, p.path+":2:12:") {
+		t.Fatalf("malformed specification: %s (%v)", out, err)
+	}
 	spec := map[string]any{"repo": p.repo, "base": "main", "outcome": "Publish the index", "criteria": []map[string]string{{"text": "The index is complete", "verify": "review"}}}
 	for _, title := range []string{"", " ", "First\nSecond", strings.Repeat("한", 81)} {
 		if title != "" {
@@ -279,8 +285,8 @@ func TestTaskWithdrawInstruction(t *testing.T) {
 }
 
 // Behavior 102: all four roles receive the complete design saved at registration, and an unreadable design path prevents registration.
-func TestTaskRegisteredDesign(t *testing.T) {
-	t.Parallel()
+func TestSRTTaskRegisteredDesign(t *testing.T) {
+	testdir.SRT(t)
 	p := taskSetup(t)
 	const design = "Index requirements\n\nEvery chapter appears.\nKeep the page numbers.\n"
 	const file = "index-design.md"
@@ -293,7 +299,7 @@ func TestTaskRegisteredDesign(t *testing.T) {
 	testdir.Write(t, filepath.Join(p.repo, file), "Superseded after registration.")
 	var mu sync.Mutex
 	seen := map[string]bool{}
-	err := p.run(t.Context(), id, func(r *http.Request, q codex.Request) (codex.Response, error) {
+	err := runTaskCLI(t, p.home, p.profile, id, func(r *http.Request, q codex.Request) (codex.Response, error) {
 		role := "final reviewer"
 		switch {
 		case testdir.HasTool(q, "spawn"):
@@ -324,5 +330,20 @@ func TestTaskRegisteredDesign(t *testing.T) {
 		if !seen[role] {
 			t.Errorf("design never reached %s", role)
 		}
+	}
+	// Behavior H6: every review session appears with its actual target in the Task detail.
+	c := startConsole(t, p.home, p.profile, "")
+	var detail struct {
+		Sessions []struct{ Role, Piece string }
+	}
+	c.get("/api/tasks/"+id, &detail)
+	var reviews []string
+	for _, s := range detail.Sessions {
+		if s.Role == "reviewer" {
+			reviews = append(reviews, s.Piece)
+		}
+	}
+	if !slices.Equal(reviews, []string{"p1", ""}) {
+		t.Fatalf("review sessions by piece: %+v", detail.Sessions)
 	}
 }

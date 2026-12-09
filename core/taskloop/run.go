@@ -59,6 +59,7 @@ func (p *progressWriter) Write(data []byte) (int, error) {
 }
 
 type run struct {
+	stages                         taskStages
 	network                        taskNetwork
 	mcp                            map[string]config.MCPServer // replaced, never mutated: sessions keep the map they started with
 	mcpDropped                     map[string]bool
@@ -220,7 +221,6 @@ func (r *run) execute(ctx context.Context) (result Result, err error) {
 	if err := createWorkspaceDirectory(workspace, false); err != nil {
 		return result, err
 	}
-	fmt.Fprintf(r.opts.Progress, "workspace %s\n", workspace)
 	r.ctx, r.cancel = context.WithCancel(ctx)
 	defer func() {
 		r.cancel()

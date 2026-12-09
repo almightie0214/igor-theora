@@ -18,36 +18,38 @@ type AccountInfo struct {
 	Provider string `json:"provider"`
 	Key      string `json:"key"`
 	Email    string `json:"email"`
+	Revision string `json:"-"`
 }
 
 var ErrNoAccount = errors.New("없는 계정")
 
-func eachAccount(dir string, visit func(string, accountFile)) error {
-	order, err := readOrder(dir)
+func eachAccount(dir string, visit func(string, accountFile)) (string, error) {
+	order, warning, err := readOrder(dir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	for _, p := range codex.Providers {
 		files, _, err := accountFiles(dir, p.ID, order)
 		if err != nil {
-			return err
+			return "", err
 		}
 		for _, file := range files {
 			visit(p.ID, file)
 		}
 	}
-	return nil
+	return warning, nil
 }
 
-func Accounts(dir string) ([]AccountInfo, error) {
+func Accounts(dir string) ([]AccountInfo, string, error) {
 	list := []AccountInfo{}
-	err := eachAccount(dir, func(provider string, file accountFile) {
+	warning, err := eachAccount(dir, func(provider string, file accountFile) {
 		info := AccountInfo{Provider: provider, Key: file.key}
 		auth, err := file.auth(provider)
 		if errors.Is(err, codex.ErrNotLoggedIn) {
 			return
 		}
 		if err == nil {
+			info.Revision = auth.Revision()
 			info.Email = auth.Email
 			if len(auth.ServiceAccount) > 0 {
 				var service struct {
@@ -59,7 +61,7 @@ func Accounts(dir string) ([]AccountInfo, error) {
 		}
 		list = append(list, info)
 	})
-	return list, err
+	return list, warning, err
 }
 
 func (file accountFile) auth(provider string) (*codex.Auth, error) {
@@ -109,7 +111,7 @@ func Logout(ctx context.Context, dir, key string) (id string, err error) {
 }
 
 func removeAccount(dir, base, provider, key string) error {
-	order, err := readOrder(dir)
+	order, _, err := readOrder(dir)
 	if err != nil {
 		return err
 	}
@@ -144,7 +146,7 @@ func RefreshQuotas(ctx context.Context, dir string, client *http.Client, states 
 		client = codex.NewHTTPClient(120 * time.Second)
 	}
 	failures := map[string]string{}
-	err := eachAccount(dir, func(provider string, file accountFile) {
+	_, err := eachAccount(dir, func(provider string, file accountFile) {
 		if err := refreshQuota(ctx, provider, file, client, states); err != nil {
 			failures[file.key] = err.Error()
 		}
@@ -168,9 +170,9 @@ func refreshQuota(ctx context.Context, provider string, file accountFile, client
 		// Transport errors and response bodies may contain credentials.
 		return errors.New("한도·잔액을 조회할 수 없습니다")
 	}
-	saved, state, _ := states.Load(provider, file.key)
+	saved, _, _ := states.Load(provider, file.key)
 	codex.MergeQuota(&saved, q)
-	if err := states.Save(provider, file.key, saved, state); err != nil {
+	if err := states.Save(provider, file.key, saved, nil); err != nil {
 		return errors.New("한도·잔액을 저장할 수 없습니다")
 	}
 	return nil

@@ -227,7 +227,7 @@ func (a *consoleAPI) chatModels(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	accounts, err := provider.Accounts(dir)
+	accounts, _, err := provider.Accounts(dir)
 	if err != nil {
 		return nil, err
 	}

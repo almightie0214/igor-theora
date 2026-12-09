@@ -63,6 +63,29 @@ func TestAccountStatusWithoutTaskDB(t *testing.T) {
 	}
 }
 
+// Behavior H3: a malformed order is reported alongside the numerically sorted accounts.
+func TestAccountOrderError(t *testing.T) {
+	t.Parallel()
+	home, profile := configuredHome(t)
+	dir := filepath.Join(profile, ".theora", "secrets")
+	testdir.Write(t, filepath.Join(dir, "codex-auth-2.json"), `{"provider":"codex","api_key":"second"}`)
+	path := filepath.Join(dir, "accounts.json")
+	testdir.Write(t, path, "{\n !")
+	c := startConsole(t, home, profile, "")
+	var list struct {
+		Accounts []struct{ Account string }
+		Error    string `json:"order_error"`
+	}
+	c.get("/api/accounts", &list)
+	if len(list.Accounts) < 2 || list.Accounts[0].Account != "codex" || list.Accounts[1].Account != "codex-2" || !strings.Contains(list.Error, path+":2:2:") {
+		t.Fatalf("accounts: %+v", list)
+	}
+	out, err := childCLI(t, home, profile, "", "status").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), list.Error) || !strings.Contains(string(out), "codex-2") {
+		t.Fatalf("status: %v: %s", err, out)
+	}
+}
+
 // Behavior 59: refreshing quotas shows each account's remaining allowance and reports individual failures.
 func TestAccountRefreshQuotas(t *testing.T) {
 	t.Parallel()
@@ -121,14 +144,16 @@ func TestAccountRefreshQuotas(t *testing.T) {
 
 func accountWantQuota(t *testing.T, c *testConsole, account string, remaining float64, credits string) {
 	t.Helper()
-	var accounts []struct {
-		Account, Credits string
-		Windows          []struct {
-			Remaining float64 `json:"remaining_percent"`
+	var list struct {
+		Accounts []struct {
+			Account, Credits string
+			Windows          []struct {
+				Remaining float64 `json:"remaining_percent"`
+			}
 		}
 	}
-	c.get("/api/accounts", &accounts)
-	for _, a := range accounts {
+	c.get("/api/accounts", &list)
+	for _, a := range list.Accounts {
 		if a.Account == account && a.Credits == credits {
 			for _, w := range a.Windows {
 				if w.Remaining == remaining {
@@ -137,7 +162,7 @@ func accountWantQuota(t *testing.T, c *testConsole, account string, remaining fl
 			}
 		}
 	}
-	t.Fatalf("expected %g%% and %s credits for %s, got %+v", remaining, credits, account, accounts)
+	t.Fatalf("expected %g%% and %s credits for %s, got %+v", remaining, credits, account, list.Accounts)
 }
 
 // Behavior 60: refreshing configured models shows available options and identifies a model that dropped its configured effort.

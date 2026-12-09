@@ -94,11 +94,8 @@ func finishAttemptMetadata(result Response, err error, sent authValues, seen *Qu
 		total.Windows = append([]QuotaWindow(nil), seen.Windows...)
 		result.Quota = &total
 	}
-	if err == nil && result.Status == "failed" {
-		var rejected *ErrProviderRejected
-		if errors.As(FailedResponseError(result), &rejected) {
-			result.AuthRevision = sent.revision()
-		}
+	if err == nil {
+		result.AuthRevision = sent.revision()
 	}
 	return result, authRejection(err, sent)
 }

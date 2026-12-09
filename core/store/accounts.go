@@ -13,7 +13,7 @@ type AccountSnapshot struct {
 	Plan        string          `json:"plan"`
 	Credits     string          `json:"credits"`
 	CreditState string          `json:"credit_state"`
-	State       provider.State  `json:"state"`
+	State       provider.State  `json:"-"`
 	Windows     []AccountWindow `json:"windows"`
 }
 
@@ -43,4 +43,18 @@ func (s *Store) Accounts() ([]AccountSnapshot, error) {
 func (s *Store) DeleteAccount(provider, account string) error {
 	_, err := s.exec("DELETE FROM accounts WHERE provider=? AND account=?", provider, account)
 	return err
+}
+
+// Compare the revision in SQL: another process may already have rejected a newer login.
+func (s *Store) ClearRejection(provider, account, revision string) error {
+	res, err := s.db.Exec(`UPDATE accounts SET state='{}' WHERE provider=? AND account=? AND state<>'{}'
+		AND coalesce(state->>'rejected_revision','')=?`, provider, account, revision)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n == 0 {
+		return err
+	}
+	return s.written(nil)
 }

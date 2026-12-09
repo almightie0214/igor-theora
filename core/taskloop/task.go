@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -61,25 +59,16 @@ func (g *Task) restoreSpec(data json.RawMessage) error {
 
 func Load(path string) (Task, error) {
 	var g Task
-	f, err := os.Open(path)
-	if err != nil {
+	if _, err := fileio.ReadJSON(path, &g, true); err != nil {
 		return g, err
-	}
-	defer f.Close()
-	d := json.NewDecoder(f)
-	d.DisallowUnknownFields()
-	if err := d.Decode(&g); err != nil {
-		return g, err
-	}
-	if err := d.Decode(new(any)); err != io.EOF {
-		return g, errors.New("expected one Task JSON object")
 	}
 	if err := g.validate(); err != nil {
-		return g, err
+		return g, fmt.Errorf("%s: %w", path, err)
 	}
 	if !filepath.IsAbs(g.Repo) {
 		g.Repo = filepath.Join(filepath.Dir(path), g.Repo)
 	}
+	var err error
 	g.Repo, err = filepath.Abs(g.Repo)
 	return g, err
 }

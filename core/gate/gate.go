@@ -62,6 +62,7 @@ type Deps struct {
 	Stall             time.Duration
 	Start             func(ctx context.Context, dir, cache string, readOnly bool) (Worker, error)
 	RecordCheck       func(CheckResult) error
+	EnterCheck        func(command string) func()
 	Session           func(context.Context, string, session.Session) (session.Result, error)
 }
 
@@ -125,6 +126,7 @@ func (d Deps) withCheckout(ctx context.Context, base string, checkout, run func(
 }
 
 func MeasureBase(ctx context.Context, base string, def Definition, d Deps) ([]CheckResult, error) {
+	defer d.EnterCheck("")()
 	d.Repo = d.Repo.ForRun()
 	checks, _ := def.plan(nil, true)
 	var v Verdict
@@ -137,6 +139,7 @@ func MeasureBase(ctx context.Context, base string, def Definition, d Deps) ([]Ch
 // CheckAcceptance runs the proposed tests without carrying earlier pieces'
 // implementation into the checkout. Their expected failure stays in the report.
 func CheckAcceptance(ctx context.Context, base, start, end, command string, def Definition, d Deps) ([]CheckResult, string, error) {
+	defer d.EnterCheck("")()
 	d.Repo = d.Repo.ForRun()
 	checks := append(def.preparePlan(), CheckResult{Stage: "acceptance", Command: command})
 	var v Verdict
@@ -149,6 +152,7 @@ func CheckAcceptance(ctx context.Context, base, start, end, command string, def 
 }
 
 func verify(ctx context.Context, in Input, d Deps) (v Verdict, err error) {
+	defer d.EnterCheck("")()
 	d.Repo = d.Repo.ForRun()
 	v.Snapshot = in.Candidate
 	v.setBaseline(in.Baseline)
