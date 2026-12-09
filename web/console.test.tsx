@@ -2,6 +2,14 @@ import { expect, it, vi } from 'vitest'
 import type { Item } from './conversation'
 import { button, conversation, element, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage } from './console_fixture'
 
+it('behavior K4: the inbox offers all, intervention, landing, stop and unread filters', async () => {
+  reply('/api/inbox', [])
+  await open('/inbox')
+  const filters = await element('[role="group"][aria-label="알림 거르기"]')
+  expect(Array.from(filters.querySelectorAll('button'), b => b.textContent?.trim())).toEqual(
+    ['전체0', '개입0', '착륙0', '멈춤0', '안 읽음0'])
+})
+
 it('behavior 79: the selected theme is visible when the console reopens', async () => {
   await open('/')
   ;(await button('설정')).click()

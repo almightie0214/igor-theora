@@ -35,7 +35,7 @@ func (s *Store) summaries(db queryer, clause string, args ...any) ([]TaskSummary
 	tasks, err := readRows(db, `SELECT id,coalesce(origin_conversation,''),status,coalesce(end_reason,''),repo,base,coalesce(run_dir,''),
 		(SELECT coalesce(max(number),0) FROM rounds WHERE task_id=t.id),
 		`+taskTotals+`,
-		(SELECT count(*) FROM decisions WHERE task_id=t.id AND notified=0)
+		(SELECT count(*) FROM decisions WHERE task_id=t.id AND `+inboxKind+` AND notified=0)
 		 ,coalesce(t.title,''),
  (SELECT nullif(choice,'reset') FROM decisions WHERE task_id=t.id AND kind='intervention' ORDER BY rowid DESC LIMIT 1),
  (SELECT recorded_at FROM events WHERE task_id=t.id AND kind='task_status' AND summary='등록함' ORDER BY id LIMIT 1),
@@ -138,7 +138,7 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 	if err != nil {
 		return d, err
 	}
-	d.Decisions, err = readRows(tx, `SELECT rowid,notified=0,coalesce(round,0),recorded_at,kind,actor,situation,choice,reason
+	d.Decisions, err = readRows(tx, `SELECT rowid,`+inboxKind+` AND notified=0,coalesce(round,0),recorded_at,kind,actor,situation,choice,reason
 		FROM decisions WHERE task_id=? ORDER BY rowid`, func(r *sql.Rows, v *DecisionStatus) error {
 		return r.Scan(&v.ID, &v.New, &v.Round, &v.RecordedAt, &v.Kind, &v.Actor, &v.Situation, &v.Choice, &v.Reason)
 	}, id)
@@ -169,6 +169,6 @@ func (s *Store) Detail(ctx context.Context, id string) (TaskDetail, error) {
 }
 
 func (s *Store) NotifyDecisions(task string, through int64) error {
-	_, err := s.exec("UPDATE decisions SET notified=1 WHERE task_id=? AND rowid<=? AND notified=0", task, through)
+	_, err := s.exec("UPDATE decisions SET notified=1 WHERE task_id=? AND rowid<=? AND "+inboxKind+" AND notified=0", task, through)
 	return err
 }
