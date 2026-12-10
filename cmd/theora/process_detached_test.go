@@ -55,24 +55,10 @@ func TestSRTProcessDetachedTask(t *testing.T) {
 
 func processDetachedModel(t *testing.T, started chan<- struct{}, release <-chan struct{}, progress chan<- struct{}) string {
 	t.Helper()
-	return testdir.ModelServer(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
-		select {
-		case progress <- struct{}{}:
-		default:
-		}
-		call := testdir.Call
-		reply := testdir.Reply
-		switch {
-		case testdir.HasTool(q, "verdict"):
-			return reply(call("verdict", "missing", []string{})), nil
-		case testdir.HasTool(q, "task_add"):
-			for _, item := range q.Items {
-				if item.Kind == "function_call_output" {
-					return testdir.Text("The task was registered."), nil
-				}
-			}
-			return reply(call("task_add", "title", "Edition note", "base", "main", "outcome", "Publish the note", "criteria", []map[string]string{{"text": "The note is ready", "verify": "review"}}, "out_of_scope", []string{"Other files"})), nil
-		case testdir.HasTool(q, "spawn"):
+	call, reply := testdir.Call, testdir.Reply
+	model := testdir.ByModel(map[string]testdir.Answer{
+		"chat": testdir.Turns(reply(call("task_add", "title", "Edition note", "base", "main", "outcome", "Publish the note", "criteria", []map[string]string{{"text": "The note is ready", "verify": "review"}}, "out_of_scope", []string{"Other files"})), testdir.Text("The task was registered.")),
+		"planner": testdir.Steps(func(r *http.Request, _ codex.Request) (codex.Response, error) {
 			select {
 			case started <- struct{}{}:
 			default:
@@ -83,10 +69,15 @@ func processDetachedModel(t *testing.T, started chan<- struct{}, release <-chan 
 				return codex.Response{}, r.Context().Err()
 			}
 			return reply(call("spawn", "description", "write the note"), call("wait"), call("propose_done", "reason", "note ready")), nil
-		case testdir.HasTool(q, "write"):
-			return reply(call("write", "path", "note.txt", "content", "Finished after closing the console."), call("report", "status", "done", "summary", "note ready")), nil
+		}),
+		"author": testdir.Turns(reply(call("write", "path", "note.txt", "content", "Finished after closing the console."), call("report", "status", "done", "summary", "note ready"))),
+		"review": testdir.Turns(testdir.CallReply("verdict", "missing", []string{}), testdir.NoFindings()),
+	})
+	return testdir.ModelServer(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
+		select {
+		case progress <- struct{}{}:
 		default:
-			return testdir.NoFindings(), nil
 		}
+		return model(r, q)
 	})
 }

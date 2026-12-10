@@ -38,12 +38,13 @@ func accountVertexCredential(t *testing.T) any {
 }
 
 const accountBook = "The Silver Orchard"
+const accountTitle = "The title is " + accountBook + "."
 
-func accountBookAnswer(output string) string {
-	if strings.Contains(output, accountBook) {
-		return "The title is " + accountBook + "."
+func checkAccountBook(t *testing.T, output string) {
+	t.Helper()
+	if !strings.Contains(output, accountBook) {
+		t.Errorf("provider did not receive the book title: %s", output)
 	}
-	return "I could not read the title."
 }
 
 // Behavior 63: each of the seven selected providers receives a conversation's tool result and completes its answer.
@@ -68,6 +69,7 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 			}
 			repo := projectRepo(t)
 			testdir.Write(t, filepath.Join(repo, "title.txt"), accountBook)
+			next := testdir.Sequence(false, true)
 			model := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
 				if tc.provider == "vertex" && r.Host == "oauth2.googleapis.com" && r.URL.Path == "/token" {
 					io.WriteString(w, `{"access_token":"fixture-vertex","expires_in":3600,"token_type":"Bearer"}`)
@@ -81,16 +83,21 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 					http.NotFound(w, r)
 					return
 				}
+				final, ok := next()
+				if !ok {
+					http.Error(w, "unexpected additional fixture request", http.StatusBadRequest)
+					return
+				}
 				w.Header().Set("Content-Type", "text/event-stream")
 				switch tc.provider {
 				case "claude":
-					accountMessages(w, r)
+					accountMessages(t, w, r, final)
 				case "hive":
-					accountCompletions(w, r)
+					accountCompletions(t, w, r, final)
 				case "vertex":
-					accountGemini(w, r)
+					accountGemini(t, w, r, final)
 				default:
-					accountResponses(t, w, r)
+					accountResponses(t, w, r, final)
 				}
 			})
 			c := startConsole(t, home, profile, model)
@@ -102,54 +109,58 @@ func TestSRTAccountProviderToolReply(t *testing.T) {
 			}
 			events := c.events(t.Context(), "")
 			path := c.createConversation(repo, "Read title.txt and tell me the title.")
-			c.waitReply(events, path, "The title is "+accountBook+".")
+			c.waitReply(events, path, accountTitle)
 		})
 	}
 }
 
-func accountResponses(t *testing.T, w http.ResponseWriter, r *http.Request) {
-	req, err := testdir.ReadModelRequest(r)
-	if err != nil {
-		http.Error(w, err.Error(), 400)
-		return
-	}
-	for _, item := range req.Items {
-		if item.Kind == "function_call_output" && item.CallID == "lookup" {
-			testdir.WriteModelResponse(t, w, testdir.Text(accountBookAnswer(item.Output)))
+func accountResponses(t *testing.T, w http.ResponseWriter, r *http.Request, final bool) {
+	if final {
+		req, err := testdir.ReadModelRequest(r)
+		if err != nil {
+			http.Error(w, err.Error(), 400)
 			return
 		}
+		checkAccountBook(t, testdir.ToolOutput(req, "lookup"))
+		testdir.WriteModelResponse(t, w, testdir.Text(accountTitle))
+		return
 	}
 	call := testdir.Call("read", "path", "title.txt")
 	call.CallID = "lookup"
 	testdir.WriteModelResponse(t, w, testdir.Reply(call))
 }
 
-func accountMessages(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Messages []struct {
-			Role    string
-			Content []struct {
-				Type    string
-				ID      string `json:"tool_use_id"`
-				Content string
-			}
-		}
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), 400)
-		return
-	}
+func accountMessages(t *testing.T, w http.ResponseWriter, r *http.Request, final bool) {
 	event := func(name, data string) { fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, data) }
-	for _, message := range req.Messages {
-		for _, block := range message.Content {
-			if message.Role == "user" && block.Type == "tool_result" && block.ID == "lookup" {
-				event("content_block_start", fmt.Sprintf(`{"index":0,"content_block":{"type":"text","text":%q}}`, accountBookAnswer(block.Content)))
-				event("content_block_stop", `{"index":0}`)
-				event("message_delta", `{"delta":{"stop_reason":"end_turn"}}`)
-				event("message_stop", "{}")
-				return
+	if final {
+		var req struct {
+			Messages []struct {
+				Role    string
+				Content []struct {
+					Type    string
+					ID      string "json:\"tool_use_id\""
+					Content string
+				}
 			}
 		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		var output string
+		for _, message := range req.Messages {
+			for _, block := range message.Content {
+				if message.Role == "user" && block.Type == "tool_result" && block.ID == "lookup" {
+					output = block.Content
+				}
+			}
+		}
+		checkAccountBook(t, output)
+		event("content_block_start", fmt.Sprintf("{\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":%q}}", accountTitle))
+		event("content_block_stop", "{\"index\":0}")
+		event("message_delta", "{\"delta\":{\"stop_reason\":\"end_turn\"}}")
+		event("message_stop", "{}")
+		return
 	}
 	event("content_block_start", `{"index":0,"content_block":{"type":"tool_use","id":"lookup","name":"read","input":{}}}`)
 	event("content_block_delta", `{"index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"title.txt\"}"}}`)
@@ -158,57 +169,64 @@ func accountMessages(w http.ResponseWriter, r *http.Request) {
 	event("message_stop", "{}")
 }
 
-func accountCompletions(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Messages []struct {
-			Role    string
-			ID      string `json:"tool_call_id"`
-			Content json.RawMessage
-		}
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), 400)
-		return
-	}
-	delta := `{"tool_calls":[{"index":0,"id":"lookup","type":"function","function":{"name":"read","arguments":"{\"path\":\"title.txt\"}"}}]}`
+func accountCompletions(t *testing.T, w http.ResponseWriter, r *http.Request, final bool) {
+	delta := "{\"tool_calls\":[{\"index\":0,\"id\":\"lookup\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"title.txt\\\"}\"}}]}"
 	reason := "tool_calls"
-	for _, message := range req.Messages {
-		if message.Role == "tool" && message.ID == "lookup" {
-			var output string
-			if err := json.Unmarshal(message.Content, &output); err != nil {
-				http.Error(w, err.Error(), 400)
-				return
+	if final {
+		var req struct {
+			Messages []struct {
+				Role    string
+				ID      string "json:\"tool_call_id\""
+				Content json.RawMessage
 			}
-			delta = fmt.Sprintf(`{"content":%q}`, accountBookAnswer(output))
-			reason = "stop"
 		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		var output string
+		for _, message := range req.Messages {
+			if message.Role == "tool" && message.ID == "lookup" {
+				if err := json.Unmarshal(message.Content, &output); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+		checkAccountBook(t, output)
+		delta = fmt.Sprintf("{\"content\":%q}", accountTitle)
+		reason = "stop"
 	}
 	fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":%s,\"finish_reason\":%q}]}\n\ndata: [DONE]\n\n", delta, reason)
 }
 
-func accountGemini(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Contents []struct {
-			Role  string
-			Parts []struct {
-				FunctionResponse struct {
-					Name     string
-					Response struct{ Output string }
+func accountGemini(t *testing.T, w http.ResponseWriter, r *http.Request, final bool) {
+	part := "{\"functionCall\":{\"name\":\"read\",\"args\":{\"path\":\"title.txt\"}}}"
+	if final {
+		var req struct {
+			Contents []struct {
+				Role  string
+				Parts []struct {
+					FunctionResponse struct {
+						Name     string
+						Response struct{ Output string }
+					}
 				}
 			}
 		}
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), 400)
-		return
-	}
-	part := `{"functionCall":{"name":"read","args":{"path":"title.txt"}}}`
-	for _, content := range req.Contents {
-		for _, p := range content.Parts {
-			if content.Role == "user" && p.FunctionResponse.Name == "read" {
-				part = fmt.Sprintf(`{"text":%q}`, accountBookAnswer(p.FunctionResponse.Response.Output))
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		var output string
+		for _, content := range req.Contents {
+			for _, p := range content.Parts {
+				if content.Role == "user" && p.FunctionResponse.Name == "read" {
+					output = p.FunctionResponse.Response.Output
+				}
 			}
 		}
+		checkAccountBook(t, output)
+		part = fmt.Sprintf("{\"text\":%q}", accountTitle)
 	}
 	fmt.Fprintf(w, "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[%s]},\"finishReason\":\"STOP\"}]}\n\n", part)
 }

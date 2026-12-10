@@ -2,7 +2,6 @@ package main_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -28,21 +27,6 @@ func chatQuote(fact, source string) codex.Response {
 	return testdir.CallReply("result", "found", true, "quotes", []map[string]string{{"text": fact, "source": source}})
 }
 
-func chatCite(output string) codex.Response {
-	_, data, _ := strings.Cut(output, "\n")
-	var result struct {
-		Quotes []struct{ Text, Source string }
-		Items  []string
-	}
-	if json.Unmarshal([]byte(data), &result) == nil {
-		if len(result.Quotes) > 0 {
-			return testdir.Text(result.Quotes[0].Text + " (" + result.Quotes[0].Source + ")")
-		}
-		return testdir.Text(strings.Join(result.Items, " "))
-	}
-	return testdir.Text(output)
-}
-
 // Behavior 10: web search answers cite the source and explain when the reader does not support search.
 func TestSRTChatWebSearch(t *testing.T) {
 	t.Parallel()
@@ -51,24 +35,25 @@ func TestSRTChatWebSearch(t *testing.T) {
 	const fact = "The print run was 240."
 	const q = "Search for the edition size."
 	const retry = "Search for a newer edition."
-	s := chatStart(t, projectRepo(t), func(_ *http.Request, req codex.Request) (codex.Response, error) {
-		last := testdir.LastItem(req)
-		if req.Model == "reader" {
-			if !slices.ContainsFunc(req.Tools, func(tool codex.ToolSpec) bool { return tool.Builtin == "web_search" }) || !strings.Contains(last.Text, "print run") {
-				return testdir.CallReply("result", "found", false), nil
+	search := func(question string) codex.Item {
+		return testdir.Call("web_search", "query", "print run", "question", question)
+	}
+	first, second := search(q), search(retry)
+	citation := fact + " (" + source + ")"
+	const unsupported = "검색이 없는 provider: claude"
+	hit := codex.Item{Kind: "web_search_call", Raw: json.RawMessage("{\"type\":\"web_search_call\",\"status\":\"completed\",\"action\":{\"type\":\"search\",\"sources\":[{\"url\":\"https://press.example/editions\"}]}}")}
+	readerResult := chatQuote(fact, source)
+	readerResult.Items = append([]codex.Item{hit}, readerResult.Items...)
+	s := chatStart(t, projectRepo(t), testdir.ByModel(map[string]testdir.Answer{
+		"chat": testdir.Steps(testdir.Fixed(testdir.Text("Ready.")), testdir.Fixed(testdir.Reply(first)),
+			chatToolReply(t, first.CallID, testdir.Text(citation), fact, source), testdir.Fixed(testdir.Reply(second)),
+			chatToolReply(t, second.CallID, testdir.Text(unsupported), "검색", "없는", "claude")),
+		"reader": testdir.Steps(testdir.Check(readerResult, func(req codex.Request) {
+			if !slices.ContainsFunc(req.Tools, func(tool codex.ToolSpec) bool { return tool.Builtin == "web_search" }) || !testdir.ContainsText(req, "print run") {
+				t.Errorf("reader did not receive the search tool and query: %+v", req)
 			}
-			hit := codex.Item{Kind: "web_search_call", Raw: json.RawMessage(`{"type":"web_search_call","status":"completed","action":{"type":"search","sources":[{"url":"https://press.example/editions"}]}}`)}
-			return testdir.Reply(hit, testdir.Call("result", "found", true, "quotes", []map[string]string{{"text": fact, "source": source}})), nil
-		}
-		switch {
-		case last.Text == q || last.Text == retry:
-			return testdir.CallReply("web_search", "query", "print run", "question", last.Text), nil
-		case last.Kind == "function_call_output":
-			return chatCite(last.Output), nil
-		default:
-			return testdir.Text("Ready."), nil
-		}
-	})
+		})),
+	}))
 	s.chatReader("codex")
 	s.sendMessage(s.path, q)
 	s.chatAnswer(q, fact, source)
@@ -91,33 +76,26 @@ func TestSRTChatReadWebPage(t *testing.T) {
 		http.Redirect(w, r, strings.Replace(source, "127.0.0.1", "localhost", 1), http.StatusFound)
 	})
 	ask := func(url string) string { return "When do the doors open? " + url }
-	s := chatStart(t, projectRepo(t), func(_ *http.Request, req codex.Request) (codex.Response, error) {
-		last := testdir.LastItem(req)
-		if req.Model == "reader" {
-			if last.Kind == "function_call_output" {
-				if strings.Contains(last.Output, "다른 사이트") {
-					return testdir.CallReply("result", "found", false, "items", []string{"Cross-site redirect: hours unavailable."}), nil
-				}
-				if strings.Contains(last.Output, fact) {
-					return chatQuote(fact, source), nil
-				}
-				return testdir.CallReply("result", "found", false), nil
+	read := func(url string) codex.Item { return testdir.Call("web_read", "url", url, "question", "Opening time?") }
+	first, second := read(source), read(moved)
+	fetch, redirect := testdir.Call("fetch", "url", source), testdir.Call("fetch", "url", moved)
+	citation := fact + " (" + source + ")"
+	const unavailable = "Cross-site redirect: hours unavailable."
+	brief := func(url string, tool codex.Item) testdir.Answer {
+		return testdir.Check(testdir.Reply(tool), func(req codex.Request) {
+			input, err := testdir.JSONInput[struct{ URL string }](req)
+			if err != nil || input.URL != url {
+				t.Errorf("reader URL = %q, want %q: %v", input.URL, url, err)
 			}
-			var brief struct{ URL string }
-			if err := json.Unmarshal([]byte(last.Text), &brief); err != nil {
-				return codex.Response{}, fmt.Errorf("reader brief: %w", err)
-			}
-			return testdir.CallReply("fetch", "url", brief.URL), nil
-		}
-		switch last.Text {
-		case ask(source), ask(moved):
-			return testdir.CallReply("web_read", "url", strings.TrimPrefix(last.Text, "When do the doors open? "), "question", "Opening time?"), nil
-		}
-		if last.Kind == "function_call_output" {
-			return chatCite(last.Output), nil
-		}
-		return testdir.Text("Ready."), nil
-	})
+		})
+	}
+	s := chatStart(t, projectRepo(t), testdir.ByModel(map[string]testdir.Answer{
+		"chat": testdir.Steps(testdir.Fixed(testdir.Text("Ready.")), testdir.Fixed(testdir.Reply(first)),
+			chatToolReply(t, first.CallID, testdir.Text(citation), fact, source), testdir.Fixed(testdir.Reply(second)),
+			chatToolReply(t, second.CallID, testdir.Text(unavailable), unavailable)),
+		"reader": testdir.Steps(brief(source, fetch), chatToolReply(t, fetch.CallID, chatQuote(fact, source), fact),
+			brief(moved, redirect), chatToolReply(t, redirect.CallID, testdir.CallReply("result", "found", false, "items", []string{unavailable}), "다른 사이트")),
+	}))
 	s.chatReader("codex")
 	s.call("POST", "/api/permissions", map[string]string{"action": "web", "target": "127.0.0.1", "effect": "allow"}, 200)
 	s.sendMessage(s.path, ask(source))

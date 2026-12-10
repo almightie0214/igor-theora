@@ -70,16 +70,17 @@ func TestProcessResumeDraft(t *testing.T) {
 	ctx, interrupt := context.WithCancel(t.Context())
 	defer interrupt()
 	f.coord = turns(respond(call("spawn", "description", "finish the draft"), call("wait")), respond(call("wait"), call("propose_done", "reason", "draft complete")))
-	f.impl = func(r *http.Request, q codex.Request) (codex.Response, error) {
-		for _, item := range q.Items {
-			if item.Kind == "function_call_output" {
-				interrupt()
-				<-r.Context().Done()
-				return codex.Response{}, r.Context().Err()
+	draft := write("chapter.txt", "First paragraph.\nDraft ending.")
+	f.impl = testdir.Steps(testdir.Fixed(respond(draft)),
+		func(r *http.Request, q codex.Request) (codex.Response, error) {
+			if testdir.ToolOutput(q, draft.CallID) == "" {
+				t.Error("implementer was interrupted before receiving the draft write result")
 			}
-		}
-		return respond(write("chapter.txt", "First paragraph.\nDraft ending.")), nil
-	}
+			interrupt()
+			<-r.Context().Done()
+			return codex.Response{}, r.Context().Err()
+		},
+	)
 	if err := taskloop.Run(ctx, f.task.ID, f.opts); ctx.Err() == nil {
 		t.Fatalf("run ended before interruption: %v", err)
 	}

@@ -2,10 +2,8 @@ package main_test
 
 import (
 	"fmt"
-	"net/http"
-	"slices"
-	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
@@ -17,44 +15,25 @@ type sandboxChat struct {
 	home, profile, repo, path string
 	mode                      string
 	eventsCh                  <-chan consoleEvent
+	provider                  chatProvider
 }
 
-// The provider relays the tool's actual output in its reply to each request.
-func sandboxConsole(t *testing.T, actions map[string]func(codex.Request) codex.Item) *sandboxChat {
+func sandboxConsole(t *testing.T) *sandboxChat {
 	t.Helper()
-	return actionConsole(t, sandboxModel(actions), nil)
-}
-
-func sandboxModel(actions map[string]func(codex.Request) codex.Item) testdir.Answer {
-	return func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		reply := "Ready."
-		subject := ""
-		var result *string
-		for _, item := range slices.Backward(q.Items) {
-			if result == nil && item.Kind == "function_call_output" {
-				result = &item.Output
-			}
-			if act, ok := actions[item.Text]; ok && item.Role == "user" {
-				subject = item.Text
-				if result == nil {
-					return testdir.Reply(act(q)), nil
-				}
-				reply = *result
-				break
-			}
-		}
-		return testdir.Text(subject + " " + reply), nil
-	}
-}
-
-func sandboxCall(name string, fields ...any) func(codex.Request) codex.Item {
-	return func(codex.Request) codex.Item { return testdir.Call(name, fields...) }
+	return actionConsole(t, nil)
 }
 
 func (c *sandboxChat) sandboxOpen() {
 	c.t.Helper()
 	c.path = c.createConversationWithMode(c.repo, "Hello", c.mode)
-	c.sandboxWait("conversation ready", func(v conversation.View) bool { return v.Status == "idle" })
+	s := chatSession{testConsole: c.testConsole, events: c.eventsCh, path: c.path}
+	s.chatReady(c.provider)
+}
+
+func (c *sandboxChat) sandboxSend(word string, response codex.Response) {
+	c.t.Helper()
+	c.sendMessage(c.path, word)
+	receive(c.t, c.provider, c.eventsCh, word).reply <- response
 }
 
 func (c *sandboxChat) sandboxWait(what string, check func(conversation.View) bool) {
@@ -65,22 +44,27 @@ func (c *sandboxChat) sandboxWait(what string, check func(conversation.View) boo
 	})
 }
 
-func (c *sandboxChat) sandboxReply(word string) string {
+func (c *sandboxChat) sandboxResult(word string) string {
 	c.t.Helper()
-	var result string
-	c.sandboxWait("reply to "+word, func(v conversation.View) bool {
-		for _, item := range v.Items {
-			if text, ok := strings.CutPrefix(item.Text, word+" "); ok && item.Kind == "assistant" {
-				result = text
-				return true
+	for {
+		if p := c.view(c.path).Pending; p != nil {
+			c.t.Fatalf("%s needs permission: %s %s", word, p.Target, p.Reason)
+		}
+		select {
+		case req := <-c.provider:
+			out := testdir.ToolOutput(req.input, "")
+			req.reply <- testdir.Text(word + " finished.")
+			s := chatSession{testConsole: c.testConsole, events: c.eventsCh, path: c.path}
+			s.chatFinish(word)
+			return out
+		case _, ok := <-c.eventsCh:
+			if !ok {
+				c.t.Fatalf("event stream closed while waiting for tool result for %s", word)
 			}
+		case <-time.After(30 * time.Second):
+			c.t.Fatalf("no progress waiting for tool result for %s", word)
 		}
-		if v.Pending != nil {
-			c.t.Fatalf("%s needs permission: %s %s", word, v.Pending.Target, v.Pending.Reason)
-		}
-		return false
-	})
-	return result
+	}
 }
 
 func (c *sandboxChat) sandboxPending() conversation.Pending {

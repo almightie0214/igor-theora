@@ -20,9 +20,12 @@ import (
 
 type judgeConsole struct {
 	*chatSession
-	mu       sync.Mutex
-	attempts []string
-	fail     string
+	mu          sync.Mutex
+	attempts    []string
+	fail        string
+	assistant   chatProvider
+	googleScore float64
+	jevStatus   func() (int, bool)
 }
 
 func newJudgeConsole(t *testing.T) *judgeConsole {
@@ -33,89 +36,98 @@ func newJudgeConsole(t *testing.T) *judgeConsole {
 	roles := allRoles(modelTarget("codex", "chat"))
 	testdir.WriteJSON(t, filepath.Join(home, "config", "theora.json"), map[string]any{"roles": map[string][]config.Target{"orchestrator": roles.Orchestrator, "implementer": roles.Implementer, "reviewer": roles.Reviewer, "assistant": roles.Assistant}})
 	installDeskHTTP(t, profile)
-	j := &judgeConsole{}
-	url := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) { j.reply(t, w, r) })
+	j := &judgeConsole{assistant: make(chatProvider)}
+	codexModel := testdir.ModelHandler(t, testdir.ByModel(map[string]testdir.Answer{
+		"chat":       j.assistant.chatServe,
+		"classifier": func(_ *http.Request, req codex.Request) (codex.Response, error) { return j.classify(t, req) },
+	}))
+	url := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		switch r.Host {
+		case "api.typesafe.ai":
+			j.jevReply(t, w, r)
+		case "generativelanguage.googleapis.com":
+			j.googleReply(t, w, r)
+		default:
+			codexModel(w, r)
+		}
+	})
 	c := startConsole(t, home, profile, url)
 	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
 	j.chatSession = s
 	s.path = c.createConversationWithMode(repo, "Hello", "auto")
-	s.chatFinish("Hello")
+	s.chatReady(j.assistant)
 	return j
 }
 
-func (j *judgeConsole) reply(t *testing.T, w http.ResponseWriter, r *http.Request) {
-	if r.Method != "POST" {
-		http.NotFound(w, r)
-		return
-	}
+func (j *judgeConsole) classify(t *testing.T, req codex.Request) (codex.Response, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if r.Host == "api.typesafe.ai" {
-		j.jevReply(t, w, r)
-		return
+	j.attempts = append(j.attempts, req.Model)
+	if j.fail == "unavailable" {
+		return codex.Response{}, &testdir.HTTPError{Status: http.StatusInternalServerError, Body: "fixture busy", Header: http.Header{"Retry-After": {"0"}}}
 	}
-	if r.Host == "generativelanguage.googleapis.com" {
-		j.googleReply(t, w, r)
-		return
+	checkScoreSchema(t, req, "asked")
+	a := testdir.Reply(codex.Item{Kind: "message", Role: "assistant", Text: "I have submitted the scores."}, testdir.Call("submit_scores", "asked", 0.12))
+	switch j.fail {
+	case "text":
+		a = testdir.Text("{\"asked\":0.99}")
+	case "bad score":
+		a = testdir.CallReply("submit_scores", "asked", 1.1)
 	}
-	req, err := testdir.ReadModelRequest(r)
-	if err != nil {
-		t.Error(err)
-		http.Error(w, "model request", 400)
-		return
-	}
-	if req.Model != "chat" {
-		j.attempts = append(j.attempts, req.Model)
-		if j.fail == "unavailable" {
-			w.Header().Set("Retry-After", "0")
-			http.Error(w, "fixture busy", 500)
-			return
-		}
-		checkScoreSchema(t, req, "asked")
-		a := testdir.Reply(codex.Item{Kind: "message", Role: "assistant", Text: "I have submitted the scores."}, testdir.Call("submit_scores", "asked", 0.12))
-		switch j.fail {
-		case "text":
-			a = testdir.Text(`{"asked":0.99}`)
-		case "bad score":
-			a = testdir.CallReply("submit_scores", "asked", 1.1)
-		}
-		a.Usage.Input, a.Usage.Output = 17, 2
-		testdir.WriteModelResponse(t, w, a)
-		return
-	}
-	last := testdir.LastItem(req)
-	switch {
-	case last.Kind == "function_call_output":
-		testdir.WriteModelResponse(t, w, testdir.Text(last.Output))
-	case strings.HasPrefix(last.Text, "Lookup"):
-		testdir.WriteModelResponse(t, w, testdir.CallReply("mcp__desk__lookup", "subject", last.Text))
-	default:
-		testdir.WriteModelResponse(t, w, testdir.Text("Ready."))
-	}
+	a.Usage.Input, a.Usage.Output = 17, 2
+	return a, nil
+}
+
+func (j *judgeConsole) scriptJev(statuses ...int) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.jevStatus = testdir.Sequence(statuses...)
 }
 
 func (j *judgeConsole) jevReply(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.jevStatus == nil {
+		t.Error("unexpected Jev request")
+		http.Error(w, "unexpected Jev request", http.StatusBadRequest)
+		return
+	}
+	status, ok := j.jevStatus()
+	if !ok {
+		t.Error("unexpected additional Jev request")
+		http.Error(w, "unexpected additional Jev request", http.StatusBadRequest)
+		return
+	}
 	var input struct {
 		Model     string
 		Questions map[string]any
 		State     struct{ Request, Tool string }
 	}
-	key := r.Header.Get("Authorization")
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Questions["asked"] == nil || input.State.Tool != "desk/lookup" || !strings.Contains(input.State.Request, "Lookup") || r.URL.Path != "/v1/systemone" || (key != "Bearer fixture-jev-key" && key != "Bearer fixture-rejected-key") {
+	wantKey := "Bearer fixture-jev-key"
+	if status == http.StatusUnauthorized {
+		wantKey = "Bearer fixture-rejected-key"
+	}
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Questions["asked"] == nil || input.State.Tool != "desk/lookup" || !strings.Contains(input.State.Request, "Lookup") || r.URL.Path != "/v1/systemone" || r.Header.Get("Authorization") != wantKey {
 		t.Errorf("invalid Jev request: %+v, %v", input, err)
 	}
 	j.attempts = append(j.attempts, input.Model)
-	switch {
-	case key == "Bearer fixture-rejected-key":
-		http.Error(w, "fixture-rejected-key", 401)
-	case j.fail == "unavailable" || j.fail == "retry" && input.Model != "jev-latest":
-		http.Error(w, "fixture-jev-key", 500)
+	switch status {
+	case http.StatusUnauthorized:
+		http.Error(w, "fixture-rejected-key", status)
+	case http.StatusInternalServerError:
+		http.Error(w, "fixture-jev-key", status)
 	default:
 		io.WriteString(w, `{"answers":{"asked":{"noul":0.12}},"usage":{"input_tokens":23,"output_tokens":3}}`)
 	}
 }
 
 func (j *judgeConsole) googleReply(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
 	var input struct {
 		Model, Input string
 		Questions    map[string]struct {
@@ -136,11 +148,7 @@ func (j *judgeConsole) googleReply(t *testing.T, w http.ResponseWriter, r *http.
 		t.Errorf("invalid Google decision request: %+v", input)
 	}
 	j.attempts = append(j.attempts, input.Model)
-	score := 0.14
-	if strings.Contains(state.Request, "allow") {
-		score = 0.91
-	}
-	fmt.Fprintf(w, `{"answers":{"q0":{"noul":%g}},"usage":{"total_input_tokens":13}}`, score)
+	fmt.Fprintf(w, `{"answers":{"q0":{"noul":%g}},"usage":{"total_input_tokens":13}}`, j.googleScore)
 }
 
 // Check the schema received by the HTTP provider, including the closed set of answers.
@@ -187,12 +195,27 @@ func (j *judgeConsole) check(q, failure string, output []string, models ...strin
 	j.fail, j.attempts = failure, nil
 	j.mu.Unlock()
 	j.sendMessage(j.path, q)
-	j.chatAnswer(q, append([]string{"MCP 호출 막힘: desk/lookup"}, output...)...)
+	j.lookupResult(q, append([]string{"MCP 호출 막힘: desk/lookup"}, output...)...)
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if !slices.Equal(j.attempts, models) {
 		j.t.Fatalf("judge attempts = %v, want %v", j.attempts, models)
 	}
+}
+
+func (j *judgeConsole) lookupResult(word string, expected ...string) {
+	j.t.Helper()
+	call := testdir.Call("mcp__desk__lookup", "subject", word)
+	receive(j.t, j.assistant, j.events, "lookup request").reply <- testdir.Reply(call)
+	result := receive(j.t, j.assistant, j.events, "lookup tool result")
+	out := testdir.ToolOutput(result.input, call.CallID)
+	for _, text := range expected {
+		if !strings.Contains(out, text) {
+			j.t.Fatalf("lookup result missing %q: %s", text, out)
+		}
+	}
+	result.reply <- testdir.Text("Lookup finished.")
+	j.chatFinish(word)
 }
 
 var jevTarget = config.Target{Provider: "typesafe", Model: "jev-preview"}
@@ -204,6 +227,7 @@ func TestSRTJudgeTargetFailures(t *testing.T) {
 	j.setTargets(jevTarget, modelTarget("codex", "classifier"))
 	j.check("Lookup missing key", "", []string{"typesafe 키 없음", "0.12, classifier"}, "classifier")
 	j.call("POST", "/api/accounts", map[string]string{"provider": "typesafe", "key": "fixture-rejected-key"}, 200)
+	j.scriptJev(http.StatusUnauthorized)
 	j.check("Lookup rejected key", "", []string{"typesafe 키가 거부됨", "0.12, classifier"}, "jev-preview", "classifier")
 	type row struct {
 		Account   string
@@ -224,7 +248,9 @@ func TestSRTJudgeTargetFailures(t *testing.T) {
 		t.Fatalf("Jev status = %q", got)
 	}
 	j.call("POST", "/api/accounts", map[string]string{"provider": "typesafe", "key": "fixture-jev-key"}, 200)
-	j.check("Lookup retry", "retry", []string{"0.12, jev-preview"}, "jev-preview", "jev-latest")
+	j.scriptJev(http.StatusInternalServerError, http.StatusOK)
+	j.check("Lookup retry", "", []string{"0.12, jev-preview"}, "jev-preview", "jev-latest")
+	j.scriptJev(http.StatusInternalServerError, http.StatusInternalServerError)
 	j.check("Lookup all unavailable", "unavailable", []string{"판정 실패: typesafe HTTP 500 · codex HTTP 500"}, "jev-preview", "jev-latest", "classifier", "classifier", "classifier", "classifier", "classifier", "classifier")
 	j.setTargets(modelTarget("codex", "classifier"))
 	j.check("Lookup with text only", "text", []string{"판정 도구 호출 없음"}, "classifier")
@@ -244,9 +270,15 @@ func TestSRTGoogleDecision(t *testing.T) {
 	}
 	j.call("POST", "/api/accounts", map[string]string{"provider": "google", "key": "fixture-google-key"}, 200)
 	j.setTargets(google)
+	j.mu.Lock()
+	j.googleScore = 0.14
+	j.mu.Unlock()
 	j.check("Lookup denied", "", []string{"0.14, custom-decision"}, google.Model)
+	j.mu.Lock()
+	j.googleScore = 0.91
+	j.mu.Unlock()
 	j.sendMessage(j.path, "Lookup allow")
-	j.chatAnswer("Lookup allow", "desk received lookup")
+	j.lookupResult("Lookup allow", "desk received lookup")
 	var report struct {
 		Rows []struct {
 			Details []struct {
@@ -279,6 +311,7 @@ func TestSRTJudgeOrderAndUsage(t *testing.T) {
 	j.call("POST", "/api/accounts", map[string]string{"provider": "typesafe", "key": "fixture-jev-key"}, 200)
 	chat := modelTarget("codex", "classifier")
 	j.setTargets(jevTarget, chat)
+	j.scriptJev(http.StatusUnauthorized, http.StatusOK)
 	j.check("Lookup with Jev first", "", []string{"0.12, jev-preview"}, "jev-preview", "jev-preview")
 	j.setTargets(chat, jevTarget)
 	j.check("Lookup with chat first", "", []string{"0.12, classifier"}, "classifier")

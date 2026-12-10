@@ -113,32 +113,28 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 	if runtime.GOOS == "windows" {
 		read, boxed = "(type meeting.txt)", `cmd /c "echo %TEMP%>session-temp.txt"`
 	}
-	hostPath := make(chan string, 1)
-	model := testdir.ModelServer(t, func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		for _, i := range q.Items {
-			if _, tail, ok := strings.Cut(i.Output, "head and tail in "); ok {
-				path, _, _ := strings.Cut(tail, " ...]")
-				data, err := os.ReadFile(path)
-				if err != nil || len(data) > 1<<20 || !strings.HasPrefix(string(data), "First note.") || !strings.Contains(string(data[max(0, len(data)-40):]), "Final note.") {
-					t.Errorf("overflow log %s: %d bytes: %v", path, len(data), err)
-				}
-				select {
-				case hostPath <- filepath.Dir(path):
-				default:
-				}
-				return testdir.Text("Saved the session paths."), nil
-			}
-			if i.Kind == "function_call_output" && strings.Contains(i.Output, "error:") {
-				return testdir.Text(i.Output), nil
-			}
-		}
-		return testdir.Reply(testdir.Call("shell", "command", read), testdir.Call("shell", "command", boxed)), nil
-	})
+	var hostPath string
+	host, sandbox := testdir.Call("shell", "command", read), testdir.Call("shell", "command", boxed)
+	provider := make(chatProvider)
+	model := testdir.ModelServer(t, provider.chatServe)
 	c := startConsole(t, home, profile, model)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	events := c.events(ctx, "")
 	path := c.createConversationWithMode(repo, "Read the meeting notes and record the session temporary folder.", "auto")
+	receive(t, provider, events, "session command request").reply <- testdir.Reply(host, sandbox)
+	result := receive(t, provider, events, "session command results")
+	out := testdir.ToolOutput(result.input, host.CallID)
+	_, tail, ok := strings.Cut(out, "head and tail in ")
+	if !ok {
+		t.Fatalf("missing overflow link: %s", out)
+	}
+	hostPath, _, _ = strings.Cut(tail, " ...]")
+	log, err := os.ReadFile(hostPath)
+	if err != nil || len(log) > 1<<20 || !strings.HasPrefix(string(log), "First note.") || !strings.Contains(string(log[max(0, len(log)-40):]), "Final note.") {
+		t.Fatalf("overflow log %s: %d bytes: %v", hostPath, len(log), err)
+	}
+	result.reply <- testdir.Text("Saved the session paths.")
 	waitConsole(t, events, "session commands", func() bool {
 		v := c.view(path)
 		if v.Pending != nil {
@@ -150,7 +146,7 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 	if err != nil {
 		t.Fatal(err)
 	}
-	box, worker := strings.TrimSpace(string(data)), receive(t, hostPath, events, "host worker output")
+	box, worker := strings.TrimSpace(string(data)), filepath.Dir(hostPath)
 	for _, dir := range []string{box, worker} {
 		rel, err := filepath.Rel(home, dir)
 		if err != nil || !filepath.IsLocal(rel) || rel == "." {
@@ -171,12 +167,10 @@ func TestSRTProcessRestartQuestion(t *testing.T) {
 	provider := make(chatProvider)
 	model := testdir.ModelServer(t, provider.chatServe)
 	repo := projectRepo(t)
-	s := chatOpen(t, home, profile, repo, func(r *http.Request, req codex.Request) (codex.Response, error) {
-		if testdir.LastItem(req).Text == "Rejected request" {
+	s := chatOpen(t, home, profile, repo, testdir.Steps(testdir.Fixed(testdir.Text("Ready.")),
+		func(*http.Request, codex.Request) (codex.Response, error) {
 			return codex.Response{}, &testdir.HTTPError{Status: 400, Body: "invalid request"}
-		}
-		return provider.chatServe(r, req)
-	})
+		}, provider.chatServe))
 	failed := s.createConversation(repo, "Rejected request")
 	waitConsole(t, s.events, "conversation error", func() bool {
 		var v conversation.View
@@ -213,7 +207,7 @@ func TestSRTProcessRestartQuestion(t *testing.T) {
 	}
 	c.sendMessage(s.path, "Choose again.")
 	next := receive(t, provider, events, "resumed turn")
-	if !testdir.ContainsText(next.input, "error: 하네스가 다시 시작되어 이 호출의 결과를 알 수 없다.") {
+	if !strings.Contains(testdir.ToolOutput(next.input, ""), "error: 하네스가 다시 시작되어 이 호출의 결과를 알 수 없다.") {
 		t.Fatal("missing restart tool result")
 	}
 	next.reply <- testdir.Text("OK.")

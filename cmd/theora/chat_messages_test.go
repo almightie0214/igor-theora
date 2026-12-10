@@ -6,7 +6,6 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -27,25 +26,41 @@ type chatSession struct {
 	path   string
 }
 
-func chatOpen(t *testing.T, home, profile, repo string, answer testdir.Answer) *chatSession {
+func chatConnect(t *testing.T, home, profile, repo string, answer testdir.Answer) *chatSession {
 	t.Helper()
 	c := startConsole(t, home, profile, testdir.ModelServer(t, answer))
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	s := &chatSession{testConsole: c, events: c.events(ctx, "")}
 	s.path = c.createConversation(repo, "Hello")
+	return s
+}
+
+func chatOpen(t *testing.T, home, profile, repo string, answer testdir.Answer) *chatSession {
+	t.Helper()
+	s := chatConnect(t, home, profile, repo, answer)
 	s.chatFinish("Hello")
 	return s
+}
+
+func chatControlled(t *testing.T, repo string, provider chatProvider) *chatSession {
+	t.Helper()
+	home, profile := configuredHome(t)
+	s := chatConnect(t, home, profile, repo, provider.chatServe)
+	s.chatReady(provider)
+	return s
+}
+
+func (s *chatSession) chatReady(provider chatProvider) {
+	s.t.Helper()
+	receive(s.t, provider, s.events, "opening request").reply <- testdir.Text("Ready.")
+	s.chatFinish("Hello")
 }
 
 func chatStart(t *testing.T, repo string, answer testdir.Answer) *chatSession {
 	t.Helper()
 	home, profile := configuredHome(t)
 	return chatOpen(t, home, profile, repo, answer)
-}
-
-func chatEcho(_ *http.Request, req codex.Request) (codex.Response, error) {
-	return testdir.Text("Received: " + testdir.LastItem(req).Text), nil
 }
 
 func (s *chatSession) chatFinish(question string) conversation.View {
@@ -127,17 +142,20 @@ func TestSRTChatImageQuestion(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	pic := chatPicture(t)
-	s := chatStart(t, projectRepo(t), func(_ *http.Request, req codex.Request) (codex.Response, error) {
-		for _, img := range testdir.LastItem(req).Images {
-			p, err := png.Decode(bytes.NewReader(img.Data))
-			if err == nil && color.RGBAModel.Convert(p.At(0, 0)) == (color.RGBA{R: 255, A: 255}) {
-				return testdir.Text("It is red."), nil
-			}
-		}
-		return testdir.Text("No color recognized."), nil
-	})
+	provider := make(chatProvider)
+	s := chatControlled(t, projectRepo(t), provider)
 	const q = "What color is the pixel?"
 	s.chatPicture(q, pic, 200)
+	req := receive(t, provider, s.events, "image question")
+	if !slices.ContainsFunc(req.input.Items, func(item codex.Item) bool {
+		return item.Role == "user" && item.Text == q && slices.ContainsFunc(item.Images, func(img codex.Image) bool {
+			p, err := png.Decode(bytes.NewReader(img.Data))
+			return err == nil && color.RGBAModel.Convert(p.At(0, 0)) == (color.RGBA{R: 255, A: 255})
+		})
+	}) {
+		t.Fatal("the model did not receive the red pixel")
+	}
+	req.reply <- testdir.Text("It is red.")
 	s.chatAnswer(q, "red")
 	var large bytes.Buffer
 	encoder := png.Encoder{CompressionLevel: png.NoCompression}
@@ -151,7 +169,7 @@ func TestSRTChatImageQuestion(t *testing.T) {
 func TestSRTChatEditTodos(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
-	s := chatStart(t, projectRepo(t), chatEcho)
+	s := chatStart(t, projectRepo(t), testdir.Fixed(testdir.Text("Ready.")))
 	put := func(items ...map[string]string) { s.call("PUT", s.path+"/todos", map[string]any{"items": items}, 200) }
 	put(map[string]string{"body": "Read the brief", "status": "todo"})
 	put(map[string]string{"body": "Read the brief", "status": "done"}, map[string]string{"body": "Draw the cover", "status": "doing"})
@@ -166,8 +184,14 @@ func TestSRTChatReopenHistory(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	repo := projectRepo(t)
-	s := chatStart(t, repo, chatEcho)
 	const q = "Can we use a linen cover?"
+	const reply = "Received: " + q
+	s := chatStart(t, repo, testdir.Steps(testdir.Fixed(testdir.Text("Ready.")),
+		testdir.Check(testdir.Text(reply), func(req codex.Request) {
+			if !testdir.HasMessage(req, "user", q) {
+				t.Error("the model did not receive the original question")
+			}
+		}), testdir.Fixed(testdir.Text("A new conversation."))))
 	s.sendMessage(s.path, q)
 	s.chatFinish(q)
 	original := s.path
@@ -176,7 +200,7 @@ func TestSRTChatReopenHistory(t *testing.T) {
 	s.path = original
 	items := s.view(s.path).Items
 	human := slices.IndexFunc(items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == q })
-	if human < 0 || !slices.ContainsFunc(items[human+1:], func(i conversation.Item) bool { return i.Kind == "assistant" && i.Text == "Received: "+q }) {
+	if human < 0 || !slices.ContainsFunc(items[human+1:], func(i conversation.Item) bool { return i.Kind == "assistant" && i.Text == reply }) {
 		t.Fatalf("missing exchange in %+v", items)
 	}
 }
@@ -185,7 +209,7 @@ func TestSRTChatReopenHistory(t *testing.T) {
 func TestSRTChatOpenOriginalImage(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
-	s := chatStart(t, projectRepo(t), chatEcho)
+	s := chatStart(t, projectRepo(t), testdir.Fixed(testdir.Text("Ready.")))
 	pic := chatPicture(t)
 	const q = "Keep this swatch."
 	s.chatPicture(q, pic, 200)
@@ -204,7 +228,7 @@ func TestSRTChatOpenOriginalImage(t *testing.T) {
 func TestSRTChatMarkRead(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
-	s := chatStart(t, projectRepo(t), chatEcho)
+	s := chatStart(t, projectRepo(t), testdir.Fixed(testdir.Text("Ready.")))
 	seen := func() { s.call("POST", s.path+"/seen", nil, 200) }
 	unread := func() bool {
 		var list []conversation.ListEntry
@@ -228,4 +252,16 @@ func TestSRTChatMarkRead(t *testing.T) {
 	if unread() {
 		t.Fatal("conversation still marked unread")
 	}
+}
+
+func chatToolReply(t *testing.T, callID string, reply codex.Response, words ...string) testdir.Answer {
+	t.Helper()
+	return testdir.Check(reply, func(q codex.Request) {
+		out := testdir.ToolOutput(q, callID)
+		for _, word := range words {
+			if !strings.Contains(out, word) {
+				t.Errorf("tool result missing %q: %s", word, out)
+			}
+		}
+	})
 }

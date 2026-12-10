@@ -1,7 +1,6 @@
 package taskloop_test
 
 import (
-	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -46,15 +45,19 @@ lines.on("line", line => {
 	testdir.WriteMCPServers(t, f.opts.Profile, servers)
 	closed := call("mcp__closed__lookup")
 	open := call("mcp__open__lookup")
-	deliver := sandboxDeliver(open)
-	f.impl = func(r *http.Request, q codex.Request) (codex.Response, error) {
-		for _, item := range q.Items {
-			if item.CallID == closed.CallID && item.Kind == "function_call_output" {
-				return deliver(r, q)
+	f.impl = testdir.Steps(
+		testdir.Fixed(respond(closed)),
+		testdir.Check(respond(open), func(q codex.Request) {
+			if testdir.ToolOutput(q, closed.CallID) == "" {
+				t.Error("missing closed MCP result")
 			}
-		}
-		return respond(closed), nil
-	}
+		}),
+		testdir.Check(respond(write("document.txt", "Blue edition"), done()), func(q codex.Request) {
+			if out := testdir.ToolOutput(q, open.CallID); !strings.Contains(out, "Blue edition") {
+				t.Errorf("MCP result: %q", out)
+			}
+		}),
+	)
 	f.finish()
 	if got := f.file("document.txt"); !strings.Contains(got, "Blue edition") {
 		t.Errorf("MCP document: %q", got)

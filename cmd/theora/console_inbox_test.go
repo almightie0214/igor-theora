@@ -89,16 +89,14 @@ func consoleRecords(c *testConsole, id string) []consoleNotice {
 func stopAfterDecision(t *testing.T, j *consoleJob, c *testConsole) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	run := taskRunner(t, j.home, j.profile, j.id, func(r *http.Request, q codex.Request) (codex.Response, error) {
-		if !testdir.HasTool(q, "decide") {
-			return j.answer(r, q)
-		}
-		if !slices.ContainsFunc(q.Items, func(i codex.Item) bool { return i.Name == "decide" }) {
-			return testdir.Reply(consoleChoice()), nil
-		}
-		<-r.Context().Done()
-		return codex.Response{}, r.Context().Err()
-	})
+	answers := j.answers()
+	answers["planner"] = testdir.Steps(testdir.Fixed(testdir.Reply(consoleChoice())),
+		func(r *http.Request, _ codex.Request) (codex.Response, error) {
+			<-r.Context().Done()
+			return codex.Response{}, r.Context().Err()
+		},
+	)
+	run := taskRunner(t, j.home, j.profile, j.id, testdir.ByModel(answers))
 	events := c.events(ctx, "")
 	result := make(chan error, 1)
 	var wg sync.WaitGroup

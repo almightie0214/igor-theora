@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -105,10 +104,9 @@ func TestSRTTaskDefinitionProgress(t *testing.T) {
 func heldDefinition(t *testing.T) (string, <-chan struct{}, func()) {
 	t.Helper()
 	request, release := make(chan struct{}), make(chan struct{})
-	model := testdir.ModelServer(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
-		if !strings.Contains(q.Instructions, "theora.gate.json을 작성") {
-			return taskFinish(r, q)
-		}
+	answers := taskAnswers()
+	author := answers["author"]
+	answers["author"] = testdir.Steps(func(r *http.Request, _ codex.Request) (codex.Response, error) {
 		select {
 		case <-request:
 			return codex.Response{}, &testdir.HTTPError{Status: 400, Body: "unexpected second proposal"}
@@ -121,6 +119,6 @@ func heldDefinition(t *testing.T) (string, <-chan struct{}, func()) {
 			return codex.Response{}, r.Context().Err()
 		}
 		return testdir.CallReply("report", "status", "done", "summary", `{"prepare":["echo prepare"],"checks":[{"run":"echo ready"}]}`), nil
-	})
-	return model, request, sync.OnceFunc(func() { close(release) })
+	}, author)
+	return testdir.ModelServer(t, testdir.ByModel(answers)), request, sync.OnceFunc(func() { close(release) })
 }

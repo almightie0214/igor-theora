@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,21 +20,19 @@ func TestSRTChatFindPhrase(t *testing.T) {
 	repo := projectRepo(t)
 	testdir.Write(t, filepath.Join(repo, "notes", "release.txt"), "The proof uses spruce ink.")
 	const q = "Where is spruce ink mentioned?"
-	s := chatStart(t, repo, func(_ *http.Request, req codex.Request) (codex.Response, error) {
-		last := testdir.LastItem(req)
-		if last.Text == q {
-			return testdir.CallReply("search", "pattern", "spruce ink"), nil
-		}
-		if last.Kind == "function_call_output" {
-			for line := range strings.SplitSeq(last.Output, "\n") {
+	search := testdir.Call("search", "pattern", "spruce ink")
+	s := chatStart(t, repo, testdir.Steps(testdir.Fixed(testdir.Text("Ready.")),
+		testdir.Fixed(testdir.Reply(search)),
+		testdir.Check(testdir.Text("Look in notes/release.txt"), func(req codex.Request) {
+			out := testdir.ToolOutput(req, search.CallID)
+			for line := range strings.SplitSeq(out, "\n") {
 				path, _, ok := strings.Cut(line, ":")
-				if ok && strings.Contains(line, "spruce ink") {
-					return testdir.Text("Look in " + path), nil
+				if ok && path == "notes/release.txt" && strings.Contains(line, "spruce ink") {
+					return
 				}
 			}
-		}
-		return testdir.Text("No match."), nil
-	})
+			t.Errorf("missing matching path and phrase: %s", out)
+		})))
 	s.sendMessage(s.path, q)
 	s.chatAnswer(q, "notes/release.txt")
 }
@@ -47,7 +46,7 @@ func TestSRTChatEditFile(t *testing.T) {
 	path := filepath.Join(repo, name)
 	testdir.Write(t, path, "blue cover")
 	provider := make(chatProvider)
-	s := chatStart(t, repo, provider.chatServe)
+	s := chatControlled(t, repo, provider)
 	s.call("PUT", s.path+"/mode", map[string]string{"mode": "edit"}, 200)
 	edit := func(old, next string) codex.Response {
 		return testdir.CallReply("edit", "path", name, "old", old, "new", next)
@@ -71,11 +70,10 @@ func TestSRTChatEditFile(t *testing.T) {
 	testdir.Write(t, path, "hand-painted cover")
 	pending.reply <- edit("green", "yellow")
 	result := receive(t, provider, s.events, "conversation request")
-	if strings.Contains(testdir.LastItem(result.input).Output, "error:") {
-		result.reply <- testdir.Text("The edit failed.")
-	} else {
-		result.reply <- testdir.Text("Done.")
+	if out := testdir.ToolOutput(result.input, ""); !strings.Contains(out, "error:") {
+		t.Fatalf("stale edit result: %s", out)
 	}
+	result.reply <- testdir.Text("The edit failed.")
 	s.chatAnswer(second, "failed")
 	checkFile("hand-painted cover")
 }
@@ -101,25 +99,20 @@ func TestSRTChatRecallAfterCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	review := "Review the accumulated proofs.\n" + strings.Repeat("One linen cover and two folded sheets per copy.\n", 180)
-	s := chatOpen(t, home, profile, projectRepo(t), func(_ *http.Request, req codex.Request) (codex.Response, error) {
-		last := testdir.LastItem(req)
-		switch {
-		case strings.Contains(last.Text, "작업 메모를 JSON") && testdir.HasMessage(req, "user", rule):
-			return testdir.Text(`{"plan":"","remaining":[],"findings":[],"blockers":[],"discarded":[],"decisions":["Proof signatures use violet ink."],"title":"Proofs","decision":"Ink selected","history":"The editor chose a signature ink.","instructions":[]}`), nil
-		case last.Text == review:
-			res := testdir.Text("Review complete.")
-			res.Usage.Input = 1850
-			return res, nil
-		case last.Text == question:
-			for _, item := range req.Items {
-				if strings.Contains(item.Text, remembered) {
-					return testdir.Text("Use violet."), nil
-				}
+	reviewed := testdir.Text("Review complete.")
+	reviewed.Usage.Input = 1850
+	s := chatOpen(t, home, profile, projectRepo(t), testdir.Steps(
+		testdir.Fixed(testdir.Text("Understood.")), testdir.Fixed(testdir.Text("Understood.")), testdir.Fixed(reviewed),
+		testdir.Check(testdir.Text("{\"plan\":\"\",\"remaining\":[],\"findings\":[],\"blockers\":[],\"discarded\":[],\"decisions\":[\"Proof signatures use violet ink.\"],\"title\":\"Proofs\",\"decision\":\"Ink selected\",\"history\":\"The editor chose a signature ink.\",\"instructions\":[]}"), func(req codex.Request) {
+			if !testdir.ContainsText(req, "작업 메모를 JSON") || !testdir.HasMessage(req, "user", rule) {
+				t.Error("compaction did not receive the earlier instruction")
 			}
-			return testdir.Text("No signature decision available."), nil
-		}
-		return testdir.Text("Understood."), nil
-	})
+		}),
+		testdir.Check(testdir.Text("Use violet."), func(req codex.Request) {
+			if !slices.ContainsFunc(req.Items, func(item codex.Item) bool { return strings.Contains(item.Text, remembered) }) {
+				t.Error("the compacted request lost the signature preference")
+			}
+		})))
 	s.sendMessage(s.path, rule)
 	s.chatFinish(rule)
 	s.sendMessage(s.path, review)
@@ -138,29 +131,28 @@ func TestSRTChatRememberPreference(t *testing.T) {
 	const paper = "Use paper covers."
 	const remember = "Remember the project preference: "
 	const question = "What covers do we prefer here?"
-	s := chatStart(t, repo, func(_ *http.Request, req codex.Request) (codex.Response, error) {
-		last := testdir.LastItem(req)
-		if preference, ok := strings.CutPrefix(last.Text, remember); ok {
+	home, profile := configuredHome(t)
+	remembered := func(preference string) testdir.Answer {
+		return func(_ *http.Request, req codex.Request) (codex.Response, error) {
 			for _, item := range req.Items {
 				for line := range strings.SplitSeq(item.Text, "\n") {
-					if path, ok := strings.CutPrefix(line, "프로젝트 기억 경로 "); ok {
+					if path, ok := strings.CutPrefix(line, "프로젝트 기억 경로 "); ok && path != "" {
 						return testdir.CallReply("write", "path", path, "content", preference), nil
 					}
 				}
 			}
+			t.Errorf("request to remember %q omitted the project memory path", preference)
+			return codex.Response{}, &testdir.HTTPError{Status: http.StatusBadRequest, Body: "missing project memory path"}
 		}
-		if last.Text == question {
-			for _, item := range req.Items {
-				if strings.Contains(item.Text, paper) {
-					return testdir.Text("Paper covers."), nil
-				}
-				if strings.Contains(item.Text, linen) {
-					return testdir.Text("Linen covers."), nil
-				}
+	}
+	s := chatOpen(t, home, profile, repo, testdir.Steps(
+		testdir.Fixed(testdir.Text("Ready.")), remembered(linen), testdir.Fixed(testdir.Text("Ready.")),
+		remembered(paper), testdir.Fixed(testdir.Text("Ready.")),
+		testdir.Check(testdir.Text("Linen covers."), func(req codex.Request) {
+			if !testdir.ContainsText(req, linen) || testdir.ContainsText(req, paper) {
+				t.Error("new conversation did not receive its own project preference")
 			}
-		}
-		return testdir.Text("Ready."), nil
-	})
+		})))
 	approve := func() {
 		waitConsole(t, s.events, "permission to update memory", func() bool {
 			p := s.view(s.path).Pending

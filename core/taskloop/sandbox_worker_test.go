@@ -1,7 +1,6 @@
 package taskloop_test
 
 import (
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,18 +9,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
-
-// The implementer copies the tool's answer into the document the Task delivers.
-func sandboxDeliver(request codex.Item) testdir.Answer {
-	return func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		for _, item := range q.Items {
-			if item.Kind == "function_call_output" && item.CallID == request.CallID {
-				return respond(write("document.txt", item.Output), done()), nil
-			}
-		}
-		return respond(request), nil
-	}
-}
 
 // Behavior 51: a Task cannot read a protected project file and reports the reason if isolation cannot be verified at startup.
 func TestSRTSandboxTaskProtection(t *testing.T) {
@@ -33,12 +20,16 @@ func TestSRTSandboxTaskProtection(t *testing.T) {
 	secret := filepath.Join(folder, "note.txt")
 	testdir.Write(t, secret, "private example")
 	f.task.DenyRead = []string{folder}
-	f.impl = sandboxDeliver(call("read", "path", secret))
+	read := call("read", "path", secret)
+	f.impl = testdir.Steps(testdir.Fixed(respond(read)),
+		testdir.Check(respond(write("document.txt", "Protected read refused."), done()), func(q codex.Request) {
+			got := testdir.ToolOutput(q, read.CallID)
+			if !strings.HasPrefix(got, "error:") || !strings.Contains(got, "note.txt") || strings.Contains(got, "private example") {
+				t.Errorf("protected read: %q", got)
+			}
+		}),
+	)
 	f.finish()
-	got := f.file("document.txt")
-	if !strings.HasPrefix(got, "error:") || !strings.Contains(got, "note.txt") || strings.Contains(got, "private example") {
-		t.Fatalf("protected read: %q", got)
-	}
 
 	bad := newTask(t)
 	bad.opts.StartWorker = nil
@@ -70,21 +61,14 @@ console.log("Finished reading");`)
 	f.git("commit", "-m", "Add a reader")
 	active := call("shell", "command", "node progress.cjs")
 	idle := call("shell", "command", `node -e "setInterval(() => {}, 60000)"`, "timeout_seconds", 15)
-	f.impl = func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		var output []string
-		for _, item := range q.Items {
-			if item.Kind == "function_call_output" && (item.CallID == active.CallID || item.CallID == idle.CallID) {
-				output = append(output, item.Output)
+	f.impl = testdir.Steps(testdir.Fixed(respond(active, idle)),
+		testdir.Check(respond(write("document.txt", "Progress checked."), done()), func(q codex.Request) {
+			running := testdir.ToolOutput(q, active.CallID)
+			stopped := testdir.ToolOutput(q, idle.CallID)
+			if !strings.Contains(running, "Finished reading") || !strings.Contains(running, "exit_code=0") || !strings.Contains(stopped, "stopped=stalled") {
+				t.Errorf("command results: active %s, idle %s", running, stopped)
 			}
-		}
-		if len(output) == 0 {
-			return respond(active, idle), nil
-		}
-		return respond(write("document.txt", strings.Join(output, "\n")), done()), nil
-	}
+		}),
+	)
 	f.finish()
-	got := f.file("document.txt")
-	if !strings.Contains(got, "Finished reading") || !strings.Contains(got, "exit_code=0") || !strings.Contains(got, "stopped=stalled") {
-		t.Errorf("command results: %s", got)
-	}
 }

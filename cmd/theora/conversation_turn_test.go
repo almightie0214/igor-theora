@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -18,7 +17,7 @@ func TestSRTConversationRestoreTurn(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	outside := filepath.Join(testdir.New(t), "outside")
-	c := sandboxConsole(t, map[string]func(codex.Request) codex.Item{"Change checkout": sandboxCall("shell", "command", "node change.cjs")})
+	c := sandboxConsole(t)
 	defer c.sandboxRestartForCleanup()
 	initial, err := testdir.Git(c.repo, "rev-parse", "HEAD")
 	if err != nil {
@@ -37,8 +36,8 @@ try {fs.writeFileSync(%s,'changed')} catch(e) { console.log('outside: '+e.code) 
 `, strconv.Quote(outside)))
 	c.mode = "auto"
 	c.sandboxOpen()
-	c.sendMessage(c.path, "Change checkout")
-	reply := c.sandboxReply("Change checkout")
+	c.sandboxSend("Change checkout", testdir.CallReply("shell", "command", "node change.cjs"))
+	reply := c.sandboxResult("Change checkout")
 	if !strings.Contains(reply, "outside: EACCES") && !strings.Contains(reply, "outside: EPERM") && !strings.Contains(reply, "outside: EROFS") {
 		t.Fatalf("outside write reason: %s", reply)
 	}
@@ -83,12 +82,12 @@ func restorableWord(t *testing.T, c *sandboxChat, text string) int {
 func TestSRTConversationDeleteTurnBackups(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
-	c := sandboxConsole(t, map[string]func(codex.Request) codex.Item{"Change note": sandboxCall("write", "path", "note", "content", "after")})
+	c := sandboxConsole(t)
 	c.mode = "auto"
 	testdir.Write(t, filepath.Join(c.repo, "note"), "before")
 	c.sandboxOpen()
-	c.sendMessage(c.path, "Change note")
-	c.sandboxReply("Change note")
+	c.sandboxSend("Change note", testdir.CallReply("write", "path", "note", "content", "after"))
+	c.sandboxResult("Change note")
 	seq := restorableWord(t, c, "Change note")
 	c.stop()
 	console := startConsole(t, c.home, c.profile, "")

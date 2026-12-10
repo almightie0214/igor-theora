@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -64,15 +63,12 @@ func (p taskProject) ok(args ...string) string {
 	return out
 }
 
-func taskFinish(_ *http.Request, q codex.Request) (codex.Response, error) {
-	call, reply := testdir.Call, testdir.Reply
-	switch {
-	case testdir.HasTool(q, "spawn"):
-		return reply(call("spawn", "description", "Write the index"), call("wait"), call("propose_done", "reason", "index ready")), nil
-	case testdir.HasTool(q, "write"):
-		return reply(call("write", "path", "index.txt", "content", "Contents"), call("report", "status", "done", "summary", "index complete")), nil
-	default:
-		return testdir.NoFindings(), nil
+func taskAnswers() map[string]testdir.Answer {
+	call := testdir.Call
+	return map[string]testdir.Answer{
+		"planner": testdir.Turns(testdir.Reply(call("spawn", "description", "Write the index"), call("wait"), call("propose_done", "reason", "index ready"))),
+		"author":  testdir.Turns(testdir.Reply(call("write", "path", "index.txt", "content", "Contents"), call("report", "status", "done", "summary", "index complete"))),
+		"review":  testdir.Fixed(testdir.NoFindings()),
 	}
 }
 
@@ -133,7 +129,7 @@ func TestTaskTitleAcrossConsoleAndStatus(t *testing.T) {
 	t.Parallel()
 	p := taskSetup(t)
 	id := p.add()
-	if err := p.run(t.Context(), id, taskFinish); err != nil {
+	if err := p.run(t.Context(), id, testdir.ByModel(taskAnswers())); err != nil {
 		t.Fatal(err)
 	}
 	c := startConsole(t, p.home, p.profile, "")
@@ -215,28 +211,26 @@ func TestTaskTellCoordinator(t *testing.T) {
 	if status := p.ok("status", id); !strings.Contains(status, queued) {
 		t.Fatalf("pending instruction: %s", status)
 	}
-	var received atomic.Bool
-	err := p.run(t.Context(), id, func(r *http.Request, q codex.Request) (codex.Response, error) {
-		if !testdir.HasTool(q, "spawn") {
-			return taskFinish(r, q)
-		}
-		if !testdir.ContainsText(q, queued) {
-			return codex.Response{}, &testdir.HTTPError{Status: 400, Body: "missing queued instruction"}
-		}
-		if testdir.ContainsText(q, live) {
-			received.Store(true)
-			return taskFinish(r, q)
-		}
-		if slices.ContainsFunc(q.Items, func(i codex.Item) bool { return i.Name == "handoff" }) {
-			return codex.Response{}, &testdir.HTTPError{Status: 400, Body: "missing live instruction"}
-		}
-		if out, err := p.command("tell", id, live); err != nil {
-			t.Errorf("tell: %s (%v)", out, err)
-		}
-		return testdir.CallReply("handoff", "interpretation", "Preparing the index"), nil
-	})
-	if err != nil || !received.Load() {
-		t.Fatalf("coordinator received live instruction: %t (%v)", received.Load(), err)
+	answers := taskAnswers()
+	finish := answers["planner"]
+	answers["planner"] = testdir.Steps(
+		testdir.Check(testdir.CallReply("handoff", "interpretation", "Preparing the index"), func(q codex.Request) {
+			if !testdir.ContainsText(q, queued) || testdir.ContainsText(q, live) {
+				t.Error("first coordinator request did not receive the queued instruction alone")
+			}
+			if out, err := p.command("tell", id, live); err != nil {
+				t.Errorf("tell: %s (%v)", out, err)
+			}
+		}),
+		func(r *http.Request, q codex.Request) (codex.Response, error) {
+			if !testdir.ContainsText(q, queued) || !testdir.ContainsText(q, live) {
+				t.Error("next coordinator request did not receive both instructions")
+			}
+			return finish(r, q)
+		},
+	)
+	if err := p.run(t.Context(), id, testdir.ByModel(answers)); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -276,7 +270,7 @@ func TestTaskWithdrawInstruction(t *testing.T) {
 			t.Fatal("withdrawn instruction is still listed")
 		}
 	}
-	if err := p.run(t.Context(), id, taskFinish); err != nil {
+	if err := p.run(t.Context(), id, testdir.ByModel(taskAnswers())); err != nil {
 		t.Fatal(err)
 	}
 	if out := c.call("DELETE", paths[deliver], nil, 400); !bytes.Contains(out, []byte("전해")) {
@@ -297,37 +291,28 @@ func TestSRTTaskRegisteredDesign(t *testing.T) {
 	testdir.Write(t, filepath.Join(p.repo, file), design)
 	id := p.add()
 	testdir.Write(t, filepath.Join(p.repo, file), "Superseded after registration.")
-	var mu sync.Mutex
-	seen := map[string]bool{}
-	err := runTaskCLI(t, p.home, p.profile, id, func(r *http.Request, q codex.Request) (codex.Response, error) {
-		role := "final reviewer"
-		switch {
-		case testdir.HasTool(q, "spawn"):
-			role = "coordinator"
-		case testdir.HasTool(q, "write"):
-			role = "implementer"
-		case testdir.ContainsText(q, "# Piece "):
-			role = "piece reviewer"
+	answers := taskAnswers()
+	call := testdir.Call
+	answers["planner"] = testdir.Turns(testdir.Reply(call("spawn", "description", "Write the index"), call("wait"), call("review", "piece", "p1", "focus", "Check the chapter list"), call("propose_done", "reason", "index ready")))
+	var seen sync.Map
+	checkDesign := func(role string, answer testdir.Answer) testdir.Answer {
+		return func(r *http.Request, q codex.Request) (codex.Response, error) {
+			seen.Store(role, true)
+			if !testdir.ContainsText(q, design) || testdir.ContainsText(q, "Superseded after registration.") {
+				t.Errorf("%s received the wrong design", role)
+			}
+			return answer(r, q)
 		}
-		mu.Lock()
-		seen[role] = true
-		mu.Unlock()
-		if !testdir.ContainsText(q, design) || testdir.ContainsText(q, "Superseded after registration.") {
-			t.Errorf("%s received the wrong design", role)
-		}
-		if role == "coordinator" {
-			call := testdir.Call
-			return testdir.Reply(call("spawn", "description", "Write the index"), call("wait"), call("review", "piece", "p1", "focus", "Check the chapter list"), call("propose_done", "reason", "index ready")), nil
-		}
-		return taskFinish(r, q)
-	})
-	if err != nil {
+	}
+	answers["planner"] = checkDesign("coordinator", answers["planner"])
+	answers["author"] = checkDesign("implementer", answers["author"])
+	review := answers["review"]
+	answers["review"] = testdir.Steps(checkDesign("piece reviewer", review), checkDesign("final reviewer", review))
+	if err := runTaskCLI(t, p.home, p.profile, id, testdir.ByModel(answers)); err != nil {
 		t.Fatal(err)
 	}
-	mu.Lock()
-	defer mu.Unlock()
 	for _, role := range []string{"coordinator", "implementer", "piece reviewer", "final reviewer"} {
-		if !seen[role] {
+		if _, ok := seen.Load(role); !ok {
 			t.Errorf("design never reached %s", role)
 		}
 	}

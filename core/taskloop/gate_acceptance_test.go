@@ -37,7 +37,7 @@ func TestGatePinsReviewedAcceptance(t *testing.T) {
 	broken := strings.Replace(gateDocumentTest, "os.ReadFile", "os.ReadDocumnt", 1)
 	weak := strings.Replace(gateDocumentTest, `string(data) != "ready"`, "len(data) == 0", 1)
 	partial := strings.Replace(gateDocumentTest, `string(data) != "ready"`, "len(data) != 5", 1)
-	f.coord = turns(gatePropose(true))
+	f.coord = turns(gatePropose(true, call("propose_done", "reason", "document ready")))
 	f.impl = turns(
 		respond(write(file, broken), call("report", "status", "done", "summary", "check exact text", "command", command)),
 		respond(write(file, weak), gateFixed("corrected the reader", command, 1)),
@@ -81,7 +81,8 @@ func TestGateProtectsPinnedAcceptance(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		removeExpected = "del " + expected
 	}
-	f.coord = turns(gatePropose(true), gateRepair("p2", 1, 2))
+	proposal := call("propose_done", "reason", "document ready")
+	f.coord = turns(gatePropose(true, proposal), gateRepair("p2", 1, 2))
 	f.impl = turns(
 		respond(write(file, source), write(expected, "ready"), call("report", "status", "done", "summary", "compare the document with approved text", "command", command)),
 		respond(write(file, "package document\nimport \"testing\"\nfunc TestDocument(t *testing.T) {}\n"), call("shell", "command", removeExpected), write("document.txt", "draft"), done()),
@@ -90,7 +91,7 @@ func TestGateProtectsPinnedAcceptance(t *testing.T) {
 	f.review = turns(testdir.NoFindings(), gateClosed(true, 1, 2), testdir.NoFindings())
 	coordinator, authors, reviewer := gateRecord(&f.coord), gateRecord(&f.impl), gateRecord(&f.review)
 	f.finish()
-	v := gateRejected(t, coordinator())
+	v := gateRejected(t, coordinator(), proposal.CallID)
 	for path, word := range map[string]string{file: "바뀌", expected: "지웠"} {
 		if !slices.ContainsFunc(v.Findings, func(f session.Finding) bool { return f.Location == path && strings.Contains(f.Observation, word) }) {
 			t.Errorf("missing %s finding for %s: %v", word, path, v.Findings)

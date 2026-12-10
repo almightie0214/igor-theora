@@ -1,7 +1,6 @@
 package main_test
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -77,19 +76,14 @@ func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 	testdir.Write(t, filepath.Join(repo, "AGENTS.md"), contract)
 	testdir.Write(t, filepath.Join(repo, draft), "before")
 
-	provider := make(chatProvider)
-	model := testdir.ModelServer(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
-		if testdir.HasTool(q, "verdict") {
-			if testdir.ContainsText(q, "Cross-project index") {
-				return provider.chatServe(r, q)
-			}
-			return testdir.CallReply("verdict", "missing", []string{}), nil
-		}
-		if testdir.HasTool(q, "task_add") {
-			return provider.chatServe(r, q)
-		}
-		return codex.Response{}, &testdir.HTTPError{Status: http.StatusBadRequest, Body: "fixture stops after Task registration"}
-	})
+	provider, reviewer := make(chatProvider), make(chatProvider)
+	model := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{
+		"chat":   provider.chatServe,
+		"review": reviewer.chatServe,
+		"planner": func(*http.Request, codex.Request) (codex.Response, error) {
+			return codex.Response{}, &testdir.HTTPError{Status: http.StatusBadRequest, Body: "fixture stops after Task registration"}
+		},
+	}))
 	c := startConsole(t, home, profile, model)
 	var project struct{ Branch string }
 	c.get("/api/projects/branch?repo="+url.QueryEscape(repo), &project)
@@ -99,7 +93,7 @@ func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 	events := c.events(t.Context(), "")
 	path := c.createConversationWithMode(repo, "Hello", "full")
 	s := &chatSession{testConsole: c, events: events, path: path}
-	s.chatFinish("Hello")
+	s.chatReady(provider)
 
 	const edit = "Revise this draft and add a second file."
 	c.sendMessage(path, edit)
@@ -115,11 +109,10 @@ func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 	req.reply <- testdir.Reply(changes...)
 	result := receive(t, provider, events, "file tool results")
 	for _, change := range changes {
-		if !slices.ContainsFunc(result.input.Items, func(i codex.Item) bool {
-			line, _, _ := strings.Cut(i.Output, "\n")
-			return i.Kind == "function_call_output" && i.CallID == change.CallID && line == "ok"
-		}) {
-			t.Fatalf("%s failed: %s", change.Name, testdir.LastItem(result.input).Output)
+		out := testdir.ToolOutput(result.input, change.CallID)
+		line, _, _ := strings.Cut(out, "\n")
+		if line != "ok" {
+			t.Fatalf("%s failed: %s", change.Name, out)
 		}
 	}
 	result.reply <- testdir.Text("Draft revised.")
@@ -147,7 +140,7 @@ func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 		t.Fatalf("created file after restore: %v", err)
 	}
 
-	chat := repoInitChat{s, provider, repo, contract}
+	chat := repoInitChat{s, provider, reviewer, repo, contract}
 	chat.checkRefusals(config)
 	chat.checkApproval()
 	chat.checkChangedContract()
@@ -210,7 +203,7 @@ func (c repoInitChat) checkOtherRepoRefusals(req chatRequest, start, file, home 
 	} {
 		req.reply <- proposeOtherRepo(failure.repo)
 		req = receive(t, c.provider, c.events, failure.message)
-		if out := lastToolOutput(req.input); !strings.HasPrefix(out, "error: ") || !strings.Contains(out, failure.message) {
+		if out := testdir.ToolOutput(req.input, ""); !strings.HasPrefix(out, "error: ") || !strings.Contains(out, failure.message) {
 			t.Fatalf("registration for %q: %q", failure.repo, out)
 		}
 	}
@@ -221,12 +214,13 @@ func (c repoInitChat) approveOtherRepo(req chatRequest, given, repo, word string
 	t := c.t
 	t.Helper()
 	req.reply <- proposeOtherRepo(given)
-	judge := receive(t, c.provider, c.events, "design review for "+given)
-	var brief struct {
-		Words []string `json:"human_words"`
+	judge := receive(t, c.reviewer, c.events, "design review for "+given)
+	type designBrief struct {
+		Words []string "json:\"human_words\""
 	}
-	if !testdir.HasTool(judge.input, "verdict") || json.Unmarshal([]byte(testdir.LastItem(judge.input).Text), &brief) != nil || !slices.Equal(brief.Words, []string{word}) {
-		t.Fatalf("design review for %s: %+v", given, judge.input.Items)
+	brief, err := testdir.JSONInput[designBrief](judge.input)
+	if !testdir.HasTool(judge.input, "verdict") || err != nil || !slices.Equal(brief.Words, []string{word}) {
+		t.Fatalf("design review for %s: %+v (%v)", given, judge.input.Items, err)
 	}
 	judge.reply <- testdir.CallReply("verdict", "missing", []string{})
 	ask := taskApprovalCard(c.testConsole, c.events, c.path, "Contract "+filepath.Base(repo))
@@ -240,7 +234,7 @@ func (c repoInitChat) approveOtherRepo(req chatRequest, given, repo, word string
 	}
 	c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
 	req = receive(t, c.provider, c.events, "registration output for "+given)
-	out := lastToolOutput(req.input)
+	out := testdir.ToolOutput(req.input, "")
 	id, _, _ := strings.Cut(out, " ")
 	if !strings.HasPrefix(id, "T-") || !strings.Contains(out, id+" 등록, 실행 시작") {
 		t.Fatalf("registration for %s: %q", given, out)
@@ -285,8 +279,8 @@ const repoInitIdentity = "[user]\n\tname = Fixture\n\temail = fixture@localhost\
 
 type repoInitChat struct {
 	*chatSession
-	provider       chatProvider
-	repo, contract string
+	provider, reviewer chatProvider
+	repo, contract     string
 }
 
 func (c repoInitChat) checkPlain() {
@@ -308,24 +302,14 @@ func (c repoInitChat) git(args ...string) string {
 	return out
 }
 
-// A notice from a registered Task may follow the tool output, so the last item is not always it.
-func lastToolOutput(q codex.Request) string {
-	for i := len(q.Items) - 1; i >= 0; i-- {
-		if q.Items[i].Kind == "function_call_output" {
-			return q.Items[i].Output
-		}
-	}
-	return ""
-}
-
 func (c repoInitChat) resultFor(want string) string {
 	c.t.Helper()
 	r := receive(c.t, c.provider, c.events, want)
-	out := lastToolOutput(r.input)
+	out := testdir.ToolOutput(r.input, "")
 	if !strings.Contains(out, want) {
 		c.t.Fatalf("tool output = %q, want %q", out, want)
 	}
-	r.reply <- testdir.Text(out)
+	r.reply <- testdir.Text("Registration request handled.")
 	return out
 }
 
@@ -338,6 +322,7 @@ func (c repoInitChat) propose(word string) {
 
 func (c repoInitChat) ask() string {
 	c.t.Helper()
+	receive(c.t, c.reviewer, c.events, "design review").reply <- testdir.CallReply("verdict", "missing", []string{})
 	return taskApprovalCard(c.testConsole, c.events, c.path, c.contract)
 }
 
@@ -356,9 +341,7 @@ func (c repoInitChat) checkRefusals(config string) {
 	const words = "Keep the folder as it is."
 	c.sendMessage(c.path, words)
 	r := receive(t, c.provider, c.events, words)
-	if !testdir.ContainsText(r.input, words) || !slices.ContainsFunc(r.input.Items, func(item codex.Item) bool {
-		return strings.Contains(item.Output, "사람이 허락하지 않고 말을 보냄")
-	}) {
+	if !testdir.HasMessage(r.input, "user", words) || !strings.Contains(testdir.ToolOutput(r.input, ""), "사람이 허락하지 않고 말을 보냄") {
 		t.Fatal("a message should close the card and explain the refusal to the assistant")
 	}
 	r.reply <- testdir.Text("Keeping this folder as it is.")
@@ -434,7 +417,7 @@ func (c repoInitChat) checkApproval() {
 	c.checkPreview()
 	c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
 	result := receive(t, c.provider, c.events, "registration output")
-	if out := lastToolOutput(result.input); !strings.Contains(out, "등록, 실행 시작") {
+	if out := testdir.ToolOutput(result.input, ""); !strings.Contains(out, "등록, 실행 시작") {
 		t.Fatalf("registration output: %s", out)
 	}
 	result.reply <- testdir.CallReply("write", "path", "README.md", "content", "after registration")
@@ -520,7 +503,7 @@ func (c repoInitChat) checkChangedContract() {
 	testdir.Write(t, contractFile, contents)
 	path := c.createConversationWithMode(c.repo, "Hello", "full")
 	c.chatSession = &chatSession{testConsole: c.testConsole, events: c.events, path: path}
-	c.chatFinish("Hello")
+	c.chatReady(c.provider)
 	const register = "Register using this project's contract."
 	c.propose(register)
 	ask := c.ask()

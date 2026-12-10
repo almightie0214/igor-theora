@@ -23,7 +23,7 @@ func TestGateContinuesFinalReview(t *testing.T) {
 	f.task.ID = ""
 	f.task.Outcome = "Publish the release document"
 	f.task.Criteria[0].Text = "The document announces the release date"
-	f.coord = turns(gatePropose(false), gateRepair("p1", 8))
+	f.coord = turns(gatePropose(false, call("propose_done", "reason", "document ready")), gateRepair("p1", 8))
 	f.impl = turns(respond(write("document.txt", "Release pending"), done()),
 		respond(write("document.txt", "Release on 2 May"), gateFixed("included the release date", "", 8)))
 	const observation = "the release date is missing"
