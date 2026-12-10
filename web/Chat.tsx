@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { conversationEndpoint, endReason, errorText, isRunning, isStopped, request, taskEndpoint, type Task } from './api'
 import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall, type View } from './conversation'
 import { dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
@@ -102,7 +102,10 @@ function Notice({item,task,open}: {item: Item; task?: Task; open: (id:string) =>
 }
 const decisions: Record<string,string> = {allow_once:'이번만 허용됨',deny:'거부됨',rule:'규칙으로 허용됨',canceled:'취소됨',words:'말을 보냄으로 거부됨'}
 
-export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
+export type CardContent = {id: string; title: string; body: ReactNode}
+export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard: (id: string) => void}
+
+export function Chat({view,tasks,current,open,stream,refresh,anchor,setCard,openCard}: CardPanelProps & {
   view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: string; refresh: () => void; anchor: string
 }) {
   const [older,setOlder] = useState<Item[]>([])
@@ -166,8 +169,8 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
   },[anchor,view,older,end,error])
   function pendingCard(p: Pending) {
     return p.kind === 'question'
-      ? <QuestionCard key={p.id} p={p} conversation={view.id} refresh={refresh}/>
-      : <Permission key={p.id} p={p} conversation={view.id} repo={view.repo} mode={view.mode} refresh={refresh}/>
+      ? <QuestionCard key={p.id} p={p} conversation={view.id} refresh={refresh} setCard={setCard} openCard={openCard}/>
+      : <Permission key={p.id} p={p} conversation={view.id} repo={view.repo} mode={view.mode} refresh={refresh} setCard={setCard} openCard={openCard}/>
   }
   function content(it: DisplayItem, sent = false) {
     const t = tasks.find(t => t.id === it.task)

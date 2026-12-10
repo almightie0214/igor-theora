@@ -108,6 +108,7 @@ option{background:var(--raised);color:var(--ink)}
 @container task-tabs (max-width: 40rem){.ptab > svg{display:none}}
 .ptabs .meta{margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .pbody{flex:1;overflow:auto;padding:12px 14px 24px;min-height:0}
+.route-panel:not([hidden]){display:contents}
 .menu{position:absolute;z-index:5;padding:4px;display:none;animation:fade var(--t-base);min-width:200px}
 .menu.on{display:block}
 .menu button{display:flex;width:100%;height:32px;align-items:center;gap:8px;padding:0 10px;border:0;border-radius:6px;background:transparent;cursor:pointer;font-size:13px;color:var(--ink);text-align:left;white-space:nowrap}

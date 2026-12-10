@@ -35,7 +35,7 @@ func (l *live) questionTool() session.HarnessTool {
 	options["minItems"], options["maxItems"] = 2, 4
 	questions := array(object(map[string]any{"question": text(300), "header": text(12), "multiSelect": map[string]string{"type": "boolean"}, "options": options}, "question", "header", "options"))
 	questions["minItems"], questions["maxItems"] = 1, 4
-	tool := harness("ask_human", "사람이 정해야 하는 것을 카드로 묻고 답을 기다린다. 사람은 늘 직접 쓸 수 있으니 '기타'는 넣지 않는다. 추천하는 것은 맨 앞에 두고 이름 끝에 '(추천)'을 붙인다.", map[string]any{"questions": questions}, []string{"questions"}, l.askHuman)
+	tool := harness("ask_human", "사람이 정해야 하는 것을 카드로 묻고 답을 기다린다. 사람은 늘 직접 쓸 수 있으니 '기타'는 넣지 않는다. 추천하는 것은 맨 앞에 두고 이름 끝에 '(추천)'을 붙인다. 선택지의 preview는 마크다운 해석 없이 고정폭 글자로 그대로 보인다.", map[string]any{"questions": questions}, []string{"questions"}, l.askHuman)
 	tool.Verbatim = true
 	return tool
 }

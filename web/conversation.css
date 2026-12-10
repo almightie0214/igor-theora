@@ -47,7 +47,7 @@
 @keyframes pulse{50%{opacity:.3}}
 .ctx{width:100%;border:0;background:transparent;text-align:left;cursor:pointer}
 .ctx:disabled{cursor:default;opacity:1}
-.msg.me>div,.input-error,.permit td{white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.me>div,.input-error{white-space:pre-wrap;overflow-wrap:anywhere}
 .chat{overflow-anchor:none}
 .chat,.empty{overscroll-behavior:contain}
 .empty{overflow:auto}
@@ -103,8 +103,10 @@ fieldset.permit-fields{border:0;margin:0;padding:0}
 .permit{font-size:13px;margin:10px 0;overflow-wrap:anywhere}
 .permit h3{font-size:14px;font-weight:600;margin:0 0 4px}
 .permit pre{white-space:pre-wrap}
-.permit th{width:32%;white-space:normal}
-.permit td{white-space:pre-wrap;padding:4px}
+.registration-outcome{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.registration-spec{overflow-wrap:anywhere}
+.registration-spec p{margin:0 0 6px}
+.registration-why{margin:12px 0 8px;color:var(--soft)}
 .permit fieldset{border:0;margin:0;padding:0}
 .permit-actions,.permit-fields{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
 .task-picker{position:relative;flex:1;min-width:0}
@@ -145,32 +147,26 @@ fieldset.permit-fields{border:0;margin:0;padding:0}
 .question-card fieldset{min-width:0;border:0;padding:0;margin:0}
 .question-header,.question-choice small{font-size:12px;color:var(--muted)}
 .question-block>p{margin:0 0 4px;font-size:14px}
-.question-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.question-row{display:flex;border-radius:8px}
+.question-row{display:flex;align-items:center;border-radius:8px}
 .question-row:hover{background:var(--hover)}
 .question-row.selected{background:var(--sel)}
-.question-choice,.question-eye{border:0;color:inherit;background:transparent;cursor:pointer;font:inherit}
+.question-choice{border:0;color:inherit;background:transparent;cursor:pointer;font:inherit}
 .question-choice{display:grid;grid-template-columns:18px minmax(0,1fr);gap:2px 6px;flex:1;min-width:0;padding:6px 8px;text-align:left;border-radius:8px}
 .question-choice span{color:var(--accent-fg);font-weight:700}
 .question-choice b{font-weight:600}
 .question-choice b:last-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .question-choice small{grid-column:2}
-.question-eye{display:none}
-.question-preview{height:196px;overflow:auto;background:var(--recess);border-radius:8px;padding:8px 10px;font-size:12px}
-.question-preview .markdown pre{margin:0;padding:0}
+.choice-preview{margin:0;padding-bottom:12px;overflow-x:auto;white-space:pre;font:13px/1.6 var(--mono)}
 .question-actions{display:flex;justify-content:flex-end;margin-top:8px}
-dialog:has(.question-preview,.question-write){--astryx-dialog-padding-block-start:12px;--astryx-dialog-padding-block-end:12px;--astryx-dialog-padding-inline:14px}
-dialog:has(.question-preview,.question-write)::backdrop{background:rgb(0 0 0 / 35%)}
-dialog:has(.question-preview,.question-write) .modal-head{height:28px;margin-bottom:8px}
+dialog:has(.question-write){--astryx-dialog-padding-block-start:12px;--astryx-dialog-padding-block-end:12px;--astryx-dialog-padding-inline:14px}
+dialog:has(.question-write)::backdrop{background:rgb(0 0 0 / 35%)}
+dialog:has(.question-write) .modal-head{height:28px;margin-bottom:8px}
 .question-write{display:block;width:100%;min-height:80px;resize:vertical;font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:6px}
 .question-line{font-size:13px;color:var(--soft);margin:8px 0;overflow-wrap:anywhere}
 .question-line summary{list-style:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 .question-line summary::-webkit-details-marker{display:none}
 @media(max-width:767.98px){
   .question-card{margin-inline:4px}
-  .question-split{display:block}
-  .question-split>.question-preview{display:none}
-  .question-choice,.question-eye{min-height:44px}
-  .question-eye{display:grid;place-items:center;width:44px;color:var(--muted)}
+  .question-choice{min-height:44px}
 }
 .turn-restore{padding:3px 0;border:0;background:none;color:inherit;text-decoration:underline;text-underline-offset:.18em;font:inherit;font-size:.85em;cursor:pointer}

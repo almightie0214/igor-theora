@@ -15,8 +15,8 @@ details.blk{border:1px solid var(--line);border-radius:10px;margin:6px 0;backgro
 .blkbody { overflow-wrap: anywhere }
 .blkbody.origin { padding-left: 10px }
 .blkbody .sect:first-child { margin-top: 2px }
-.blk summary b, .piece-title { font-weight: 600 }
-.piece-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.blk summary b, .piece-title, .card-title { font-weight: 600 }
+.piece-title, .card-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .filter-note { margin-left: auto; align-self: center }
 .dfile > button:first-child { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; text-align: left; height: 100%; cursor: pointer; background: transparent; border: none; padding: 0 }
 .dfile:hover, .piece-row:hover, .piece-back:hover { background: var(--hover); cursor: pointer }
@@ -31,7 +31,7 @@ pre.tail .e { color: var(--err) }
 .piece-link { color: inherit; text-decoration: none }
 .piece-cover { display: flex; flex: 1; flex-direction: column; min-height: 0; animation: piece-enter var(--t-slow) ease-out }
 @keyframes piece-enter { from { opacity: 0; transform: translateX(12px) } }
-.piece-title { flex: 1 }
+.piece-title, .card-title { flex: 1 }
 .piece-back { display: flex; align-items: center; gap: 4px; min-height: 28px; border: 0; padding: 0 6px; color: var(--soft); background: transparent; border-radius: 6px; cursor: pointer }
 .piece-report { margin: 0; padding: 6px 14px; max-height: 20vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere }
 .review-findings { margin: 6px 0; padding-inline-start: 2.4em; white-space: pre-wrap; overflow-wrap: anywhere }
