@@ -36,17 +36,7 @@ func (l *live) record(ev session.Event) {
 			l.cancel(err)
 		}
 	case ev.Idle:
-		l.mu.Lock()
-		l.stream.Reset()
-		l.idle, l.stopped = true, ev.Interrupted
-		if l.pending == nil {
-			l.status("idle", "기다림")
-		}
-		l.mu.Unlock()
-		select {
-		case l.wake <- struct{}{}:
-		default:
-		}
+		l.recordIdle(ev.Interrupted)
 	case ev.Request != nil && !ev.Memo:
 		l.mu.Lock()
 		l.stream.Reset()
@@ -60,6 +50,22 @@ func (l *live) record(ev session.Event) {
 		}
 	}
 }
+
+func (l *live) recordIdle(interrupted bool) {
+	l.exec.closeBox(false)
+	l.mu.Lock()
+	l.stream.Reset()
+	l.idle, l.stopped = true, interrupted
+	if l.pending == nil {
+		l.status("idle", "기다림")
+	}
+	l.mu.Unlock()
+	select {
+	case l.wake <- struct{}{}:
+	default:
+	}
+}
+
 func (l *live) recordHuman(word session.Message, newTurn bool) {
 	l.mu.Lock()
 	if newTurn || l.turnSeq == 0 {
@@ -116,8 +122,17 @@ func (l *live) recordTool(ev session.Event) error {
 		first, _, _ := strings.Cut(item.Output, "\n")
 		line += " · " + first
 	}
+	data := map[string]any{"name": call.Name, "summary": line, "exit_code": exit, "paths": outputPaths(item.Output)}
+	if l.judgeChanged {
+		data["judge_denials"] = l.judgeDenials
+		l.judgeChanged = false
+	}
+	return l.Store.ConversationEvent(l.c.ID, "tool", "turn", line, data)
+}
+
+func outputPaths(output string) []string {
 	paths := []string{}
-	for line := range strings.SplitSeq(item.Output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		_, s, ok := strings.Cut(line, "; full output in ")
 		if !ok {
 			_, s, ok = strings.Cut(line, "; head and tail in ")
@@ -128,7 +143,7 @@ func (l *live) recordTool(ev session.Event) error {
 			}
 		}
 	}
-	return l.Store.ConversationEvent(l.c.ID, "tool", "turn", line, map[string]any{"name": call.Name, "summary": line, "exit_code": exit, "paths": paths})
+	return paths
 }
 func callSummary(call codex.Item) string {
 	if call.Name == "web_read" || call.Name == "web_search" {

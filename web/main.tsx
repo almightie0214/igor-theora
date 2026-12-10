@@ -303,7 +303,7 @@ function App() {
         {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !route.todos ? route.id : ''} open={chooseTask}
           stream={live.id === view.id ? live.text : view.stream} refresh={refreshAll} anchor={location.hash}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage="대화" text={view.error || '대화 오류'}/></div></div>}
-        {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
+        {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
           projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll}/>}
       </main> : <div className="main" inert={overlaySide && drawer}>
         {cleanupError}

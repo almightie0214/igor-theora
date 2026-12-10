@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     created_at TEXT NOT NULL,
     active_at TEXT NOT NULL,
     seen_at TEXT NOT NULL,
-    mode TEXT NOT NULL CHECK(mode IN ('default','edit','auto')),
+    mode TEXT NOT NULL CHECK(mode IN ('default','edit','auto','full')),
     model TEXT NOT NULL CHECK(json_valid(model)),
     dir TEXT NOT NULL,
     registered_through INTEGER NOT NULL DEFAULT 0,

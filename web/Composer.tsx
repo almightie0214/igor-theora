@@ -35,8 +35,8 @@ function WaitingWord({word,conversation,refresh,fail}: {word: Waiting; conversat
         onClick={() => {if (word.delivery !== value) void change(value)}}>{label}</button>)}</span>
     <IconButton name="undo" label="거두기" disabled={busy} onClick={() => void change('withdrawn')}/></div>
 }
-export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,version}: {
-  view?: View; cli?: Task; version:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
+export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,version,listVersion}: {
+  view?: View; cli?: Task; version:number; listVersion:number; project: string; selectRepo: (repo:string) => void; projects: Project[]; navigate: (path: string) => void; refresh: () => void
 }) {
   const [text,setText] = useState('')
   const [images,setImages] = useState<Attachment[]>([])
@@ -47,10 +47,9 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
   const repo = cli?.repo || project
   const branch = useRead<{branch:string}>(!view && repo ? '/api/projects/branch?repo='+encodeURIComponent(repo) : '',0)
   const [modeBusy,setModeBusy] = useState(false)
-  const [defaultsVersion,setDefaultsVersion] = useState(0)
-  const defaults = useRead<{mode:Mode}>(view ? '' : '/api/permissions',defaultsVersion)
+  const nextMode = useRead<{mode:Mode}>(view ? '' : '/api/conversations/next-mode',version+listVersion)
   const [chosen,setChosen] = useState<Mode>()
-  const mode = view?.mode || chosen || defaults?.data?.mode || 'default'
+  const mode = view?.mode || chosen || nextMode?.data?.mode || 'default'
   const models = useChatModels(version)
   const [pick,setPick] = useState<Target>()
   const first = models?.data?.models[0]
@@ -69,22 +68,23 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
     setImages(prev => [...prev,...results.flatMap(r => r.status === 'fulfilled' ? [r.value] : [])])
   }
   async function send(later = false) {
-    if (busy || modeBusy || !view && !defaults?.data || reading || !text.trim() && !images.length) return
+    if (busy || modeBusy || !view && !chosen && !nextMode?.data || reading || !text.trim() && !images.length) return
     setBusy(true); setError('')
     const word = {text,images:images.map(i => ({mime:i.mime,data:i.url.slice(i.url.indexOf(',')+1)}))}
     try {
       if (view) await request(conversationEndpoint(view.id)+'/messages',{...word,later})
       else {
-        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode:chosen || defaults?.data?.mode,model,...word})
+        const c = await request<Conversation>('/api/conversations',{repo,task:cli?.id || '',mode,model,...word})
         if (alive.current) navigate(cli ? taskPath(cli.id,c.id) : conversationPath(c.id))
       }
       setText(''); setImages([]); refresh()
-    } catch (err) {setError(errorText(err)); if (!view) {setChosen(undefined); setDefaultsVersion(v => v+1)}}
+    } catch (err) {setError(errorText(err))}
     finally {setBusy(false)}
   }
   async function changeMode(value: Mode) {
+    if (!view) {setChosen(value); return}
     setModeBusy(true); setError('')
-    try {await request((view ? conversationEndpoint(view.id) : '/api/conversations')+'/mode',{mode:value},undefined,'PUT'); setChosen(value); refresh()}
+    try {await request(conversationEndpoint(view.id)+'/mode',{mode:value},undefined,'PUT'); refresh()}
     catch (err) {setError(errorText(err))}
     finally {setModeBusy(false)}
   }
@@ -127,6 +127,6 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
       <FolderPick repo={repo} pick={select}/></div></Modal>}</>
   return <div className={view ? 'ccol' : 'empty'}><div>{!view && <><h2>{cli ? cli.id+'에 대해 물어보세요' : '무엇을 할까요?'}</h2>
     {cli && <p className="lead">이 Task는 CLI로 등록해서 붙은 대화가 없습니다. 여기서 말하면 이 Task에 붙은 대화가 시작됩니다.</p>}</>}
-    {box}{!view && projectLine}{defaults?.error && <div role="alert">{defaults.error}</div>}{error && <div role="alert" className="input-error">{error}</div>}
+    {box}{!view && projectLine}{!chosen && nextMode?.error && <div role="alert">{nextMode.error}</div>}{error && <div role="alert" className="input-error">{error}</div>}
   </div></div>
 }

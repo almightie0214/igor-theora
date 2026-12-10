@@ -17,7 +17,7 @@ import (
 
 var imageFormats = map[string]string{".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".gif": "gif", ".webp": "webp"}
 
-func (s *conversation) read(path string) (string, *Report) {
+func (s *conversation) read(path string) (text string, failed bool) {
 	format := imageFormats[strings.ToLower(filepath.Ext(path))]
 	var limit int64
 	if format != "" {
@@ -25,16 +25,16 @@ func (s *conversation) read(path string) (string, *Report) {
 	}
 	data, err := s.Tools.Executor.ReadFile(path, limit)
 	if err != nil {
-		return "error: " + err.Error(), nil
+		return "error: " + err.Error(), true
 	}
 	s.work = &WorkFact{Action: "read", Path: path}
 	if format == "" {
-		return string(data), nil
+		return string(data), false
 	}
 	if err := s.addImage(path, format, data); err != nil {
-		return "error: " + err.Error(), nil
+		return "error: " + err.Error(), true
 	}
-	return path, nil
+	return path, false
 }
 
 const maxImageBytes = 5 << 20

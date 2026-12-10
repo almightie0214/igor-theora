@@ -109,9 +109,9 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 	// The host worker publishes a link to long output. The sandbox shell reports
 	// its temporary folder. Neither path has to be inferred from the home layout.
 	testdir.Write(t, filepath.Join(repo, "meeting.txt"), "First note.\n"+strings.Repeat("Meeting notes.\n", 80000)+"Final note.\n")
-	read, boxed := "cat meeting.txt", `sh -c 'echo "$TMPDIR" > session-temp.txt'`
+	read, boxed := "(cat meeting.txt)", `sh -c 'echo "$TMPDIR" > session-temp.txt'`
 	if runtime.GOOS == "windows" {
-		read, boxed = "type meeting.txt", `cmd /c "echo %TEMP%>session-temp.txt"`
+		read, boxed = "(type meeting.txt)", `cmd /c "echo %TEMP%>session-temp.txt"`
 	}
 	hostPath := make(chan string, 1)
 	model := testdir.ModelServer(t, func(_ *http.Request, q codex.Request) (codex.Response, error) {
@@ -135,11 +135,10 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 		return testdir.Reply(testdir.Call("shell", "command", read), testdir.Call("shell", "command", boxed)), nil
 	})
 	c := startConsole(t, home, profile, model)
-	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "auto"}, 200)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	events := c.events(ctx, "")
-	path := c.createConversation(repo, "Read the meeting notes and record the session temporary folder.")
+	path := c.createConversationWithMode(repo, "Read the meeting notes and record the session temporary folder.", "auto")
 	waitConsole(t, events, "session commands", func() bool {
 		v := c.view(path)
 		if v.Pending != nil {

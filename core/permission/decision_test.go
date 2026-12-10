@@ -37,10 +37,13 @@ func TestPermissionDecisions(t *testing.T) {
 		{"default", "read", protected, "deny"},
 		{"edit", "write", "draft.txt", "allow"},
 		{"edit", "write", filepath.Dir(project), "ask"},
-		{"auto", "write", filepath.Dir(project), "ask"},
+		{"auto", "write", filepath.Dir(project), "judge"},
+		{"full", "write", filepath.Dir(project), "judge"},
+		{"full", "write", "draft.txt", "allow"},
+		{"full", "write", protected, "deny"},
 		{"auto", "read", filepath.Join(profile, ".theora", "secrets", "sample.json"), "deny"},
 		{"auto", "write", filepath.Join(home, "config", "console-token"), "deny"},
-		{"auto", "write", ".git/config", "ask"},
+		{"full", "write", ".git/config", "ask"},
 		{"auto", "write", ".git/hooks/example", "ask"},
 	}
 	link := filepath.Join(project, "alias")

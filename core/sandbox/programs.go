@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const ShellAdvice = "셸은 기본으로 샌드박스에서 실행한다. 작업 파일은 저장소 안에만 쓸 수 있다. 네트워크는 웹 규칙과 판정을 거치며 프록시를 거치지 않는 SSH·직접 TCP 연결은 막힌다. Windows 샌드박스에서는 Python 임시 폴더 만들기가 거부되며 Schannel 기반 HTTPS를 사용할 수 없다. 필요하면 호스트 실행을 요청한다."
+const ShellAdvice = "셸은 기본으로 샌드박스에서 실행한다. 격리 안에서는 작업 파일을 프로젝트 안에 쓸 수 있다. 네트워크는 웹 규칙과 판정을 거치며 프록시를 거치지 않는 SSH·직접 TCP 연결은 막힌다. Windows 샌드박스에서는 Python 임시 폴더 만들기가 거부되며 Schannel 기반 HTTPS를 사용할 수 없다. 필요하면 호스트 실행을 요청한다."
 
 func (p *Policy) profilePrograms(profile string, secrets []string) (string, error) {
 	protected := slices.Concat(secrets, p.Private, []string{filepath.Join(profile, ".theora")})

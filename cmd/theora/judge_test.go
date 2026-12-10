@@ -36,10 +36,9 @@ func newJudgeConsole(t *testing.T) *judgeConsole {
 	j := &judgeConsole{}
 	url := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) { j.reply(t, w, r) })
 	c := startConsole(t, home, profile, url)
-	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "auto"}, 200)
 	s := &chatSession{testConsole: c, events: c.events(t.Context(), "")}
 	j.chatSession = s
-	s.path = c.createConversation(repo, "Hello")
+	s.path = c.createConversationWithMode(repo, "Hello", "auto")
 	s.chatFinish("Hello")
 	return j
 }

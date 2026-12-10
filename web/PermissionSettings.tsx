@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { AlertDialog } from '@astryxdesign/core/AlertDialog'
 import { errorText, request, type Project } from './api'
-import { modes, type Mode, type Rule } from './conversation'
+import type { Rule } from './conversation'
 import { IconButton } from './icons'
 import { useRead } from './useRead'
 import './permissions.css'
@@ -16,7 +16,7 @@ const actions: Record<string, [string, string]> = {
 const effects: Record<string, [string, string]> = {allow: ['허용', 'ok'], deny: ['거부', 'err'], ask: ['묻기', 'warn']}
 const groups = ['잠금', '사용자', '기본']
 const groupOf = (r: Rule) => r.locked ? '잠금' : r.default ? '기본' : '사용자'
-type Settings = {mode: Mode; rules: Rule[]; invalid?: {entry:number;raw:unknown;reason:string}[]}
+type Settings = {rules: Rule[]; invalid?: {entry:number;raw:unknown;reason:string}[]}
 
 function allowedEffects(action: string) {
   return Object.entries(effects).filter(([effect]) => action === 'mcp' ? effect === 'deny' : action !== 'write' || effect !== 'allow')
@@ -52,12 +52,6 @@ export function PermissionSettings({projects}: {projects: Project[]}) {
   return <div className="col rules-page">
     {result?.error && <p className="banner err" role="alert">{result.error}</p>}
     {!data ? !result?.error && <p role="status">권한을 읽는 중…</p> : <>
-      <label className="mode-choice">새 대화의 권한 모드
-        <select value={data.mode} disabled={busy} onChange={e => save('/api/conversations/mode', {mode:e.target.value}, 'PUT')}>
-          {Object.entries(modes).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </label>
-      {error.method === 'PUT' && <p className="banner err" role="alert">{error.message}</p>}
       <h2>권한 규칙</h2>
       <table className="rules-table" aria-label="권한 규칙"><colgroup><col className="c-action"/><col/><col className="c-effect"/><col className="c-scope"/><col className="c-end"/></colgroup>
       {groups.map(group => {

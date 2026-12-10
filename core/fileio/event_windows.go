@@ -14,7 +14,7 @@ import (
 
 // NormalizedPath identifies an absolute Windows path without resolving links.
 func NormalizedPath(abs string) string {
-	return strings.TrimRight(strings.ToLower(filepath.FromSlash(filepath.Clean(abs))), "\\")
+	return strings.ToLower(filepath.Clean(abs))
 }
 
 // eventName scopes kernel objects to the same normalized Windows home.

@@ -28,6 +28,9 @@ func validateBase(ctx context.Context, g Task) error {
 		return err
 	}
 	if _, err := userGit(ctx, g.Repo, nil, nil, "show-ref", "--verify", "--quiet", ref); err != nil {
+		if gitops.NotRepository(err) {
+			return fmt.Errorf("Git 저장소가 아니어서 Task를 등록할 수 없음 (%s): %w", g.Repo, err)
+		}
 		return fmt.Errorf("로컬 base 브랜치 %q: %w", g.Base, err)
 	}
 	return nil

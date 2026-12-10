@@ -1,106 +1,38 @@
 package conversation
 
 import (
-	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
-	"os"
-	"path/filepath"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/session"
 )
 
-func (e *Engine) defaultMode() (string, error) {
-	e.settings.Lock()
-	defer e.settings.Unlock()
-	path := filepath.Join(e.Home, "config", "console.json")
-	var settings map[string]json.RawMessage
-	data, err := fileio.ReadJSON(path, &settings, false)
-	if errors.Is(err, os.ErrNotExist) {
-		return "default", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	if settings == nil {
-		return "", fmt.Errorf("%s: console.json에 객체가 필요함", path)
-	}
-	var mode string
-	if raw := settings["permission_mode"]; raw != nil {
-		if err := json.Unmarshal(raw, &mode); err != nil {
-			start := maps.Collect(fileio.JSONMemberOffsets(data))["permission_mode"]
-			return "", fmt.Errorf("%s: %w", fileio.JSONLocation(path, data, start, err), err)
-		}
-	}
-	mode = cmp.Or(mode, "default")
-	if !permission.ValidMode(mode) {
-		return "", fmt.Errorf("%s: 알 수 없는 기본 권한 모드", path)
-	}
-	return mode, nil
-}
-
-// SetMode changes one conversation's mode and makes it the default for new conversations.
+// SetMode changes one conversation's mode.
 func (e *Engine) SetMode(id, mode string) error {
 	if !permission.ValidMode(mode) {
 		return errors.New("알 수 없는 권한 모드")
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if l := e.active[id]; l != nil {
+	l := e.active[id]
+	if l != nil {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 	}
-	c, err := e.Store.Conversation(id)
-	if err != nil {
+	if err := e.Store.SetConversationMode(id, mode); err != nil {
 		return err
 	}
-	if err = e.Store.SetConversationMode(id, mode); err != nil {
-		return err
-	}
-	if err = e.SetDefaultMode(mode); err != nil {
-		return errors.Join(err, e.Store.SetConversationMode(id, c.Mode))
-	}
-	if l := e.active[id]; l != nil {
+	if l != nil {
+		if l.mode == "full" && mode != "full" && l.exec != nil {
+			l.exec.prepareBoxLocked()
+		}
 		l.mode = mode
 	}
 	return nil
-}
-
-// SetDefaultMode saves the mode new conversations start with.
-func (e *Engine) SetDefaultMode(mode string) error {
-	if !permission.ValidMode(mode) {
-		return errors.New("알 수 없는 권한 모드")
-	}
-	e.settings.Lock()
-	defer e.settings.Unlock()
-	dir := filepath.Join(e.Home, "config")
-	path := filepath.Join(dir, "console.json")
-	settings := map[string]json.RawMessage{}
-	_, err := fileio.ReadJSON(path, &settings, false)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if settings == nil {
-		return fmt.Errorf("%s: console.json에 객체가 필요함", path)
-	}
-	if settings["permission_mode"], err = json.Marshal(mode); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	return fileio.WriteFile(path, append(data, '\n'), 0600)
 }
 
 // chatModel reads the conversation's model at each call, so a change applies to the next call.
@@ -208,17 +140,13 @@ func (e *Engine) changeRule(edit func(*permission.Rules) error) error {
 	return nil
 }
 func (e *Engine) Permissions() (any, error) {
-	mode, err := e.defaultMode()
-	if err != nil {
-		return nil, err
-	}
 	e.settings.Lock()
 	defer e.settings.Unlock()
 	r, err := e.loadRules()
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"mode": mode, "rules": r.List(), "invalid": r.Invalid}, nil
+	return map[string]any{"rules": r.List(), "invalid": r.Invalid}, nil
 }
 func (e *Engine) AddRule(rule permission.Rule) error {
 	return e.changeRule(func(r *permission.Rules) error { return r.Add(rule) })

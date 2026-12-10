@@ -109,7 +109,11 @@ func searchFiles(ctx context.Context, root string, visit func(string) error) err
 	for dir := root; ; dir = filepath.Dir(dir) {
 		_, err := os.Lstat(filepath.Join(dir, ".git"))
 		if err == nil {
-			return searchGitFiles(ctx, root, visit)
+			err := searchGitFiles(ctx, root, visit)
+			if !gitops.NotRepository(err) || dir == root {
+				return err
+			}
+			break
 		}
 		if !errors.Is(err, os.ErrNotExist) {
 			return err

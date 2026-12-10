@@ -51,8 +51,7 @@ func TestSRTProfilePrograms(t *testing.T) {
 	api := startConsole(t, home, profile, model)
 	c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: repo, eventsCh: api.events(t.Context(), "")}
 	defer c.sandboxRestartForCleanup()
-	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "auto"}, 200)
-	c.path = c.createConversation(repo, "Programs")
+	c.path = c.createConversationWithMode(repo, "Programs", "auto")
 	out := c.sandboxReply("Programs")
 	if count := strings.Count(out, "샌드박스 읽기 허락에서 제외한 프로필 폴더"); count != 1 || !strings.HasPrefix(out, "샌드박스 읽기 허락에서 제외한 프로필 폴더") {
 		t.Fatalf("sandbox notice repeated %d times: %s", count, out)

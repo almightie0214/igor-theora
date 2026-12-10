@@ -32,6 +32,17 @@ func accountSettingsEvent(t *testing.T, events <-chan consoleEvent) consoleEvent
 	}
 }
 
+// The console also notifies for its own background work, so wait for the state, not for one event.
+func accountsAfterSettings(t *testing.T, c *testConsole, events <-chan consoleEvent, want func(string) bool) {
+	t.Helper()
+	for {
+		accountSettingsEvent(t, events)
+		if want(string(c.call("GET", "/api/accounts", nil, 200))) {
+			return
+		}
+	}
+}
+
 func subscriptionServer(t *testing.T) string {
 	t.Helper()
 	return testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
@@ -86,11 +97,9 @@ func TestConsoleSubscriptionLogin(t *testing.T) {
 	checkFailedLoginReason(t, c, events)
 	callback := startClaudeLogin(t, c)
 	checkLoginCallback(t, callback, http.StatusFound)
-	accountSettingsEvent(t, events)
-	raw = string(c.call("GET", "/api/accounts", nil, 200))
-	if !strings.Contains(raw, `"email":"member@example.org"`) || !strings.Contains(raw, `"kind":"subscription"`) || strings.Contains(raw, `"login":{`) {
-		t.Fatal("subscription login did not register the account")
-	}
+	accountsAfterSettings(t, c, events, func(raw string) bool {
+		return strings.Contains(raw, `"email":"member@example.org"`) && strings.Contains(raw, `"kind":"subscription"`) && !strings.Contains(raw, `"login":{`)
+	})
 }
 
 func checkFailedLoginReason(t *testing.T, c *testConsole, events <-chan consoleEvent) {
@@ -100,11 +109,9 @@ func checkFailedLoginReason(t *testing.T, c *testConsole, events <-chan consoleE
 	query.Set("error", "access_denied")
 	denied.RawQuery = query.Encode()
 	checkLoginCallback(t, denied, http.StatusBadRequest)
-	accountSettingsEvent(t, events)
-	raw := string(c.call("GET", "/api/accounts", nil, 200))
-	if !strings.Contains(raw, "access_denied") || strings.Contains(raw, `"logged_in":true`) {
-		t.Fatal("failed login was not reported")
-	}
+	accountsAfterSettings(t, c, events, func(raw string) bool {
+		return strings.Contains(raw, "access_denied") && !strings.Contains(raw, `"logged_in":true`)
+	})
 }
 
 func startClaudeLogin(t *testing.T, c *testConsole) *url.URL {

@@ -43,7 +43,7 @@ type Session struct {
 	IndexedThrough            int64 // Last assistant text offset already indexed by the caller.
 	Inbox                     <-chan Message
 	Interrupt                 <-chan struct{}
-	Permit                    func(context.Context, codex.Item) (string, error)
+	Permit                    func(context.Context, codex.Item, func(string) (string, bool)) (string, error)
 	BeforeReceive             func() ([]Message, error)
 	// Select the assistant provider and external reader at the beginning of a turn.
 	BeginAssistantTurn func(*Session) error
@@ -108,9 +108,6 @@ func (s Session) validateInput() error {
 func Run(ctx context.Context, spec Session) (Result, error) {
 	if err := spec.validateInput(); err != nil {
 		return Result{Reason: Failed}, err
-	}
-	if spec.Contract != "" {
-		spec.Contract += "\n\n하네스는 턴마다 마지막 도구 출력 끝에 사용량 줄(`usage:` 입력 토큰/창 크기, 압축 한도 대비 %, 세션 누적 토큰과 캐시 비중, 경과 시간)을 붙인다. 원문 그대로 반환하는 도구 출력에는 이 줄이 없다."
 	}
 	s := conversation{Session: spec}
 	s.Compact = cmp.Or(s.Compact, config.DefaultCompact)
@@ -462,10 +459,14 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (
 	return nil, "", nil
 }
 
+func (s *conversation) instructions() string {
+	return s.Contract + "\n\n하네스는 턴마다 마지막 도구 출력 끝에 사용량 줄(`usage:` 입력 토큰/창 크기, 압축 한도 대비 %, 세션 누적 토큰과 캐시 비중, 경과 시간)을 붙인다. 원문 그대로 반환하는 도구 출력에는 이 줄이 없다."
+}
+
 func (s *conversation) writeHead() {
 	s.head = codex.Request{
 		RunID:        rand.Text(),
-		Instructions: s.Contract, Tools: s.toolSpecs(),
+		Instructions: s.instructions(), Tools: s.toolSpecs(),
 	}
 	s.log.add("instructions", s.head.Instructions, nil)
 	for _, tool := range s.head.Tools {

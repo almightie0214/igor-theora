@@ -16,35 +16,72 @@ import (
 
 const boxed = 1 << 62 // marks a background command that runs in the sandbox
 
+type boxStartup struct {
+	ready  chan struct{}
+	worker *sandbox.Worker
+	dir    string
+	err    error
+}
+
 // Each tool call selects its worker only after permission succeeds.
 type executor struct {
 	*sandbox.Worker
 	l             *live
 	life          context.Context
-	ready         chan struct{}
-	startErr      error
+	callCtx       context.Context
 	selected, box *sandbox.Worker
-	dir           string
+	start         *boxStartup // guarded by live.mu; result is published by closing ready
 	network       sandbox.NetworkMemory
+	nextBoxID     uint64
+	boxJobs       map[uint64]uint64
 }
 
-func (x *executor) selectBox(ctx context.Context) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-x.ready:
+func (x *executor) prepareBoxLocked() *boxStartup {
+	if x.start == nil {
+		start := &boxStartup{ready: make(chan struct{})}
+		x.start = start
+		go func() {
+			start.err = x.openBox(start)
+			close(start.ready)
+		}()
 	}
-	if x.startErr != nil {
-		return fmt.Errorf("샌드박스를 띄우지 못함: %w", x.startErr)
-	}
-	if err := x.l.backupTurn(ctx); err != nil {
+	return x.start
+}
+
+func (x *executor) selectWorker(ctx context.Context, mode string, host bool) error {
+	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if mode == "full" {
+		x.closeBox(false)
+	}
+	if mode == "full" || host {
+		x.selected = x.Worker
+		return nil
+	}
+	if x.box == nil {
+		x.l.mu.Lock()
+		start := x.prepareBoxLocked()
+		x.l.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-start.ready:
+		}
+		if start.err != nil {
+			x.l.mu.Lock()
+			x.start = nil
+			x.l.mu.Unlock()
+			return fmt.Errorf("샌드박스를 띄우지 못함: %w", start.err)
+		}
+		x.box = start.worker
+		x.boxJobs = make(map[uint64]uint64)
 	}
 	x.selected = x.box
 	return nil
 }
 
-func (x *executor) openBox() (err error) {
+func (x *executor) openBox(start *boxStartup) (err error) {
 	l := x.l
 	if err := fileio.EnsurePrivateDirectory(filepath.Join(l.Home, "archive")); err != nil {
 		return err
@@ -97,15 +134,32 @@ func (x *executor) openBox() (err error) {
 	if err != nil {
 		return err
 	}
-	x.box, x.dir = box, dir
+	start.worker, start.dir = box, dir
 	return nil
 }
 
-func (x *executor) closeBox() {
-	<-x.ready
-	if x.box != nil {
-		x.l.leftover(errors.Join(x.box.Close(), x.l.dropBox(context.WithoutCancel(x.life), x.l.c.Repo, x.dir)))
+// Between tool calls and turns only full mode retires the sandbox. Session
+// shutdown also detaches the executor so a concurrent mode change cannot reopen it.
+func (x *executor) closeBox(ending bool) {
+	l := x.l
+	l.mu.Lock()
+	if !ending && l.mode != "full" {
+		l.mu.Unlock()
+		return
 	}
+	if ending {
+		l.exec = nil
+	}
+	start := x.start
+	x.start = nil
+	l.mu.Unlock()
+	if start != nil {
+		<-start.ready
+		if start.worker != nil {
+			l.leftover(errors.Join(start.worker.Close(), l.dropBox(context.WithoutCancel(x.life), l.c.Repo, start.dir)))
+		}
+	}
+	x.box, x.boxJobs = nil, nil
 }
 
 func (e *Engine) holdRepo(repo string) {
@@ -128,12 +182,18 @@ func (e *Engine) dropBox(ctx context.Context, repo, dir string) error {
 	return errors.Join(err, sandbox.Forget(ctx, repo))
 }
 
-func (x *executor) WriteFile(path string, data []byte) error { return x.selected.WriteFile(path, data) }
+func (x *executor) WriteFile(path string, data []byte) error {
+	return x.writeTurnFile(path, func(dest string) error { return x.selected.WriteFile(dest, data) })
+}
+
 func (x *executor) Edit(path, old, replacement string) error {
-	return x.selected.Edit(path, old, replacement)
+	return x.writeTurnFile(path, func(dest string) error { return x.selected.Edit(dest, old, replacement) })
 }
 
 func (x *executor) Run(ctx context.Context, c sandbox.Command) (sandbox.Result, error) {
+	if err := x.l.backupTurn(ctx); err != nil {
+		return sandbox.Result{}, err
+	}
 	res, err := x.selected.Run(ctx, c)
 	if x.selected != x.Worker {
 		x.addBoxNote(&res)
@@ -151,43 +211,56 @@ func (x *executor) addBoxNote(res *sandbox.Result) {
 }
 
 func (x *executor) Background(c sandbox.Command) (uint64, error) {
+	if err := x.l.backupTurn(x.callCtx); err != nil {
+		return 0, err
+	}
 	id, err := x.selected.Background(c)
 	if err == nil && x.selected != x.Worker {
-		id |= boxed
+		x.nextBoxID++
+		x.boxJobs[x.nextBoxID|boxed] = id
+		id = x.nextBoxID | boxed
 	}
 	return id, err
 }
 
-func (x *executor) boxReady() bool {
-	select {
-	case <-x.ready:
-		return x.box != nil
-	default:
-		return false
-	}
-}
+var errBoxJob = errors.New("샌드박스 명령이 이미 끝났거나 작업기가 닫힘")
 
 func (x *executor) Output(id uint64) (sandbox.Result, bool, error) {
-	if id&boxed == 0 || !x.boxReady() {
+	if id&boxed == 0 {
 		return x.Worker.Output(id)
 	}
-	res, done, err := x.box.Output(id &^ boxed)
+	job, ok := x.boxJobs[id]
+	if !ok {
+		return sandbox.Result{}, true, errBoxJob
+	}
+	res, done, err := x.box.Output(job)
+	if done {
+		delete(x.boxJobs, id)
+	}
 	x.addBoxNote(&res)
 	return res, done, err
 }
 
 func (x *executor) Stop(id uint64) error {
-	if id&boxed == 0 || !x.boxReady() {
+	if id&boxed == 0 {
 		return x.Worker.Stop(id)
 	}
-	return x.box.Stop(id &^ boxed)
+	job, ok := x.boxJobs[id]
+	if !ok {
+		return errBoxJob
+	}
+	return x.box.Stop(job)
 }
 
 func (x *executor) Status(id uint64) (sandbox.Result, bool, error) {
-	if id&boxed == 0 || !x.boxReady() {
+	if id&boxed == 0 {
 		return x.Worker.Status(id)
 	}
-	return x.box.Status(id &^ boxed)
+	job, ok := x.boxJobs[id]
+	if !ok {
+		return sandbox.Result{}, true, errBoxJob
+	}
+	return x.box.Status(job)
 }
 
 // leftover shows the conversation what its ended session could not clean up.
