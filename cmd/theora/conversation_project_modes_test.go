@@ -1,13 +1,14 @@
 package main_test
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -64,14 +65,26 @@ func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 	home, profile := configuredHome(t)
 	base := testdir.New(t)
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.ToSlash(base))
+	config := filepath.Join(base, "git-config")
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	testdir.Write(t, config, repoInitIdentity)
 	repo := filepath.Join(base, "plain-folder")
-	const contract = "Use the project draft."
+	const contract = "Use the project draft.\r\nKeep the index ordered."
 	const draft, added = "README.md", "Main.java"
 	testdir.Write(t, filepath.Join(repo, "AGENTS.md"), contract)
 	testdir.Write(t, filepath.Join(repo, draft), "before")
 
 	provider := make(chatProvider)
-	c := startConsole(t, home, profile, testdir.ModelServer(t, provider.chatServe))
+	model := testdir.ModelServer(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
+		if testdir.HasTool(q, "verdict") {
+			return testdir.CallReply("verdict", "missing", []string{}), nil
+		}
+		if testdir.HasTool(q, "task_add") {
+			return provider.chatServe(r, q)
+		}
+		return codex.Response{}, &testdir.HTTPError{Status: http.StatusBadRequest, Body: "fixture stops after Task registration"}
+	})
+	c := startConsole(t, home, profile, model)
 	var project struct{ Branch string }
 	c.get("/api/projects/branch?repo="+url.QueryEscape(repo), &project)
 	if project.Branch != "" {
@@ -128,19 +141,260 @@ func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 		t.Fatalf("created file after restore: %v", err)
 	}
 
-	const register = "Register the index publication as a Task."
-	c.sendMessage(path, register)
-	receive(t, provider, events, register).reply <- taskProposal()
-	refused := receive(t, provider, events, "Task registration refusal")
-	out := testdir.LastItem(refused.input)
-	if out.Kind != "function_call_output" || !strings.HasPrefix(out.Output, "error: Git 저장소가 아니어서 Task를 등록할 수 없음") {
-		t.Fatalf("Task registration result: %s", out.Output)
+	chat := repoInitChat{s, provider, repo, contract}
+	chat.checkRefusals(config)
+	chat.checkApproval()
+	chat.checkChangedContract()
+}
+
+const repoInitBranch = "publication"
+const repoInitIdentity = "[user]\n\tname = Fixture\n\temail = fixture@localhost\n[core]\n\tautocrlf = true\n"
+
+type repoInitChat struct {
+	*chatSession
+	provider       chatProvider
+	repo, contract string
+}
+
+func (c repoInitChat) checkPlain() {
+	c.t.Helper()
+	if _, err := os.Lstat(filepath.Join(c.repo, ".git")); !errors.Is(err, os.ErrNotExist) {
+		c.t.Fatalf("project .git before approval: %v", err)
 	}
-	refused.reply <- testdir.Text(out.Output)
-	s.chatFinish(register)
-	var tasks []json.RawMessage
-	c.get("/api/tasks", &tasks)
-	if len(tasks) != 0 {
-		t.Fatalf("registered %d Tasks in a folder without Git", len(tasks))
+	if tasks := c.view(c.path).Tasks; len(tasks) != 0 {
+		c.t.Fatalf("registered Tasks without approval: %+v", tasks)
+	}
+}
+
+func (c repoInitChat) git(args ...string) string {
+	c.t.Helper()
+	out, err := testdir.Git(c.repo, args...)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return out
+}
+
+func (c repoInitChat) resultFor(want string) string {
+	c.t.Helper()
+	r := receive(c.t, c.provider, c.events, want)
+	out := testdir.LastItem(r.input).Output
+	if !strings.Contains(out, want) {
+		c.t.Fatalf("tool output = %q, want %q", out, want)
+	}
+	r.reply <- testdir.Text(out)
+	return out
+}
+
+func (c repoInitChat) propose(word string) {
+	c.t.Helper()
+	c.sendMessage(c.path, word)
+	receive(c.t, c.provider, c.events, word).reply <- testdir.CallReply("task_add", "title", "Index publication", "base", repoInitBranch,
+		"outcome", "Publish the index", "criteria", []map[string]string{{"text": "The index is complete", "verify": "review"}}, "out_of_scope", []string{"Editing chapters"})
+}
+
+func (c repoInitChat) ask() string {
+	c.t.Helper()
+	return taskApprovalCard(c.testConsole, c.events, c.path, c.contract)
+}
+
+func (c repoInitChat) checkRefusals(config string) {
+	t := c.t
+	t.Helper()
+	const deny = "Propose the registration for my review."
+	c.propose(deny)
+	c.call("POST", c.ask(), map[string]string{"decision": "deny"}, 200)
+	c.resultFor("error: 사람이 거부함")
+	c.chatFinish(deny)
+	c.checkPlain()
+
+	c.propose("Ask me about a new repository.")
+	c.ask()
+	const words = "Keep the folder as it is."
+	c.sendMessage(c.path, words)
+	r := receive(t, c.provider, c.events, words)
+	if !testdir.ContainsText(r.input, words) || !slices.ContainsFunc(r.input.Items, func(item codex.Item) bool {
+		return strings.Contains(item.Output, "사람이 허락하지 않고 말을 보냄")
+	}) {
+		t.Fatal("a message should close the card and explain the refusal to the assistant")
+	}
+	r.reply <- testdir.Text("Keeping this folder as it is.")
+	c.chatFinish(words)
+	c.checkPlain()
+
+	const nested = "Check whether the folder contains another repository."
+	deep := filepath.Join(c.repo, "a", "deep", ".git")
+	testdir.Write(t, filepath.Join(deep, "HEAD"), "deep")
+	marker := filepath.Join(c.repo, "z", ".git")
+	testdir.Write(t, marker, "gitdir: ../elsewhere")
+	c.propose(nested)
+	if out := c.resultFor("error: 안에 git 저장소가 있어 여기에 저장소를 만들 수 없음 (예: z)"); strings.Contains(out, "deep") {
+		t.Fatalf("more than the first repository reported: %s", out)
+	}
+	c.chatFinish(nested)
+	c.checkPlain()
+	for _, file := range []string{marker, filepath.Join(deep, "HEAD"), deep} {
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const missingName = "Check my Git author settings."
+	testdir.Write(t, config, "[user]\n\temail = fixture@localhost\n")
+	c.propose(missingName)
+	c.resultFor("git config --global user.name")
+	c.chatFinish(missingName)
+	c.checkPlain()
+	testdir.Write(t, config, repoInitIdentity)
+
+	const broken = "Try registering with an invalid Git commit setting."
+	c.propose(broken)
+	ask := c.ask()
+	testdir.Write(t, config, repoInitIdentity+"[commit]\n\tcleanup = invalid\n")
+	c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
+	c.resultFor("Invalid cleanup mode")
+	c.chatFinish(broken)
+	c.checkPlain()
+	testdir.Write(t, config, repoInitIdentity)
+}
+
+func (c repoInitChat) linkOutsideRepo() {
+	t := c.t
+	t.Helper()
+	link := filepath.Join(c.repo, "linked-project")
+	other := testdir.New(t)
+	testdir.Write(t, filepath.Join(other, ".git", "HEAD"), "linked repository")
+	if runtime.GOOS == "windows" {
+		if out, err := exec.Command("cmd", "/d", "/c", "mklink", "/J", link, other).CombinedOutput(); err != nil {
+			t.Fatalf("junction: %s: %v", out, err)
+		}
+	} else if err := os.Symlink(other, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(link); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func (c repoInitChat) checkApproval() {
+	t := c.t
+	t.Helper()
+	c.linkOutsideRepo()
+	testdir.Write(t, filepath.Join(c.repo, ".gitignore"), "ignored.bin\n")
+	testdir.Write(t, filepath.Join(c.repo, "ignored.bin"), strings.Repeat("x", 1000000))
+	const register = "Register the index publication as a Task."
+	c.propose(register)
+	ask := c.ask()
+	c.checkPlain()
+	c.checkPreview()
+	c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
+	result := receive(t, c.provider, c.events, "registration output")
+	if out := testdir.LastItem(result.input).Output; !strings.Contains(out, "등록, 실행 시작") {
+		t.Fatalf("registration output: %s", out)
+	}
+	result.reply <- testdir.CallReply("write", "path", "README.md", "content", "after registration")
+	c.resultFor("ok")
+	view := c.chatFinish(register)
+	if len(view.Tasks) != 1 || view.Tasks[0].Base != repoInitBranch {
+		t.Fatalf("registered Tasks: %+v", view.Tasks)
+	}
+	c.checkFirstCommit()
+	c.checkRestore(register)
+}
+
+func (c repoInitChat) checkPreview() {
+	c.t.Helper()
+	files, size := 4, 1000000+len(c.contract)+len("before")+len("ignored.bin\n")
+	stage := "폴더의 파일을 첫 커밋으로 담음 · .gitignore가 빼는 파일은 담지 않음"
+	if runtime.GOOS == "windows" {
+		stage += " · 정션 1개는 담지 않음"
+	} else {
+		target, err := os.Readlink(filepath.Join(c.repo, "linked-project"))
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		files++
+		size += len(target)
+	}
+	setup := c.view(c.path).Pending.RepoInit
+	if setup == nil || !strings.EqualFold(setup.Folder, c.repo) || setup.Files != files || setup.Bytes != int64(size) ||
+		!slices.Equal(setup.Steps, []string{"이 폴더에 git 저장소를 만듦 (git init, 브랜치 publication)", stage, "원격은 만들지 않음 · push하지 않음"}) {
+		c.t.Fatalf("repository preview: %+v", setup)
+	}
+}
+
+func (c repoInitChat) checkFirstCommit() {
+	c.t.Helper()
+	files := ".gitignore\nAGENTS.md\nREADME.md"
+	if runtime.GOOS != "windows" {
+		files += "\nlinked-project"
+		if !strings.HasPrefix(c.git("ls-tree", "HEAD", "linked-project"), "120000 blob ") {
+			c.t.Fatal("first commit did not preserve the symbolic link")
+		}
+	}
+	var project struct{ Branch string }
+	c.get("/api/projects/branch?repo="+url.QueryEscape(c.repo), &project)
+	if project.Branch != repoInitBranch || c.git("branch", "--show-current") != repoInitBranch || c.git("remote") != "" ||
+		c.git("rev-list", "--count", "HEAD") != "1" || c.git("ls-tree", "-r", "--name-only", "HEAD") != files ||
+		c.git("show", "HEAD:AGENTS.md") != strings.ReplaceAll(c.contract, "\r\n", "\n") ||
+		c.git("show", "HEAD:README.md") != "before" {
+		c.t.Fatalf("first commit or branch is incorrect: %+v", project)
+	}
+}
+
+func (c repoInitChat) checkRestore(register string) {
+	t := c.t
+	t.Helper()
+	const next = "Edit again after the repository was made."
+	c.sendMessage(c.path, next)
+	receive(t, c.provider, c.events, next).reply <- testdir.CallReply("write", "path", "README.md", "content", "next turn")
+	c.resultFor("ok")
+	view := c.chatFinish(next)
+	for _, turn := range []struct {
+		word, content string
+		files         bool
+	}{{next, "after registration", false}, {register, "before", true}} {
+		i := slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == turn.word })
+		if i < 0 || !view.Items[i].Restorable || view.Items[i].FileRestore != turn.files {
+			t.Fatalf("wrong restore action for %q", turn.word)
+		}
+		c.call("POST", fmt.Sprintf("%s/turns/%d/restore", c.path, view.Items[i].Seq), nil, 200)
+		data, err := os.ReadFile(filepath.Join(c.repo, "README.md"))
+		if err != nil || string(data) != turn.content || c.git("branch", "--show-current") != repoInitBranch {
+			t.Fatalf("restored %q with the approved repository: %q (%v)", turn.word, data, err)
+		}
+	}
+}
+
+func (c repoInitChat) checkChangedContract() {
+	t := c.t
+	t.Helper()
+	c.repo += "-contract"
+	contractFile := filepath.Join(c.repo, "CLAUDE.md")
+	contents := c.contract + strings.Repeat("x", 16<<10)
+	testdir.Write(t, contractFile, contents)
+	path := c.createConversationWithMode(c.repo, "Hello", "full")
+	c.chatSession = &chatSession{testConsole: c.testConsole, events: c.events, path: path}
+	c.chatFinish("Hello")
+	const register = "Register using this project's contract."
+	c.propose(register)
+	ask := c.ask()
+	c.checkPlain()
+	testdir.Write(t, contractFile, contents+" revised")
+	c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
+	c.resultFor("승인 대기 중 폴더의 프로젝트 계약이 바뀜")
+	c.chatFinish(register)
+	c.checkPlain()
+
+	const ignored = "Try registering with the contract excluded."
+	testdir.Write(t, filepath.Join(c.repo, ".gitignore"), "*\n")
+	c.propose(ignored)
+	c.call("POST", c.ask(), map[string]string{"decision": "allow_once"}, 200)
+	c.resultFor("첫 커밋에 프로젝트 계약 파일이 없음 (CLAUDE.md)")
+	view := c.chatFinish(ignored)
+	if len(view.Tasks) != 0 || c.git("ls-tree", "--name-only", "HEAD") != "" {
+		t.Fatalf("an ignored contract should leave the empty first commit and no Task: %+v", view.Tasks)
 	}
 }

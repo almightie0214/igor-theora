@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { conversationEndpoint, errorText, request } from './api'
 import { modes, toolName, type Mode, type Pending } from './conversation'
 import { Modal } from './Modal'
+import { byteSize } from './detail'
 
 function ruleTarget(p: Pending) {
   if (p.action === 'read') {
@@ -49,9 +50,16 @@ export function Permission({p, conversation, repo, mode, refresh}: {p: Pending; 
     {p.dir && <div>작업 폴더 <code>{p.dir}</code></div>}
     {p.env && Object.keys(p.env).length > 0 && <pre aria-label="모델이 준 환경 변수">{Object.entries(p.env).map(([name,value]) => `${name}=${value}`).join('\n')}</pre>}
     {p.action !== 'shell' && (p.summary.length > 90 ? <details><summary>인자 요약</summary><pre>{p.summary}</pre></details> : <pre>{p.summary}</pre>)}
+    {p.repo_init && <>
+      <div>git 저장소가 아님 · <code>{p.repo_init.folder}</code></div>
+      <div>폴더 안 파일 {p.repo_init.files.toLocaleString('ko-KR')}개 · {byteSize(p.repo_init.bytes)}</div>
+      <div>등록하면</div>
+      {p.repo_init.steps.map((step, i) => <div key={step}>{i + 1}. {step}</div>)}
+      <div>하지 않음 · 전역 git 설정 변경, 폴더 밖 쓰기</div>
+    </>}
     {p.spec && <Specification p={p}/>}
     <fieldset disabled={busy}><div className="permit-actions">
-      <button className="btn" onClick={() => reply('allow_once')}>{p.tool === 'task_add' ? '등록' : '이번만 허용'}</button>
+      <button className="btn" onClick={() => reply('allow_once')}>{p.repo_init ? '저장소 만들고 등록' : p.tool === 'task_add' ? '등록' : '이번만 허용'}</button>
       <button className="btn" onClick={() => setForm('deny')}>거부…</button>
       {!['shell','mcp','write'].includes(p.action) && p.tool !== 'task_add' && !p.reason && !p.rule?.locked && <button className="btn" onClick={() => setForm('rule')}>규칙으로 허용…</button>}
     </div></fieldset>

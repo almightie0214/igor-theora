@@ -115,7 +115,13 @@ export interface Detail {
 const compactNumber = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 export const compact = (n: number) => compactNumber.format(n).toLowerCase()
 
-export const byteSize = (n: number) => n < 1024 ? n + 'B' : +(n / 1024).toFixed(1) + 'KB'
+export function byteSize(bytes: number) {
+  for (const unit of ['B', 'KB', 'MB']) {
+    if (bytes < 1024) return +bytes.toFixed(1) + unit
+    bytes /= 1024
+  }
+  return +bytes.toFixed(1) + 'GB'
+}
 
 export function duration(milliseconds: number) {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000))

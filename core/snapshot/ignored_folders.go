@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -80,7 +81,11 @@ func backupChildren(root *os.File, parents []string, ignored, indexed, pruned ma
 			if pruned[fileio.NormalizedPath(name)] {
 				continue
 			}
-			if ignored[parent] && !indexed[fileio.NormalizedPath(name)] {
+			junction, err := fileio.IsJunction(filepath.Join(root.Name(), parent), d)
+			if err != nil {
+				return nil, nil, err
+			}
+			if junction || ignored[parent] && !indexed[fileio.NormalizedPath(name)] {
 				excluded = append(excluded, name)
 				continue
 			}

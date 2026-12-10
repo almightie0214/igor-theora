@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/taskloop"
 )
 
 func target(call codex.Item, p *Pending) (string, string, error) {
@@ -116,27 +118,101 @@ func (l *live) permitTask(ctx context.Context, p Pending, args json.RawMessage) 
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}
-	if err := a.Prepare(ctx, func(path string) ([]byte, error) {
-		return l.readDesign(ctx, path)
-	}); err != nil {
+	if err := l.previewTask(ctx, &p, &a); err != nil {
 		return "error: " + err.Error(), nil
 	}
-	if err := l.reviewDesign(ctx, &a, &p); err != nil {
-		return "error: " + err.Error(), nil
-	}
-	p.Spec, p.Words = &a.Task, a.Words
 	if out, err := l.permitCall(ctx, p); out != "" || err != nil {
 		return out, err
 	}
-	name, blob, err := contractEntry(ctx, a.Repo, a.Base)
-	if err != nil {
+	if err := l.confirmTaskContract(ctx, p, a.Task); err != nil {
 		return "error: " + err.Error(), nil
-	}
-	if name != p.ContractName || blob != p.contractBlob {
-		return "error: 승인 대기 중 base의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록", nil
 	}
 	l.approvedTask = &a
 	return "", nil
+}
+
+func (l *live) previewTask(ctx context.Context, p *Pending, a *taskArgs) error {
+	branch, err := l.ProjectBranch(ctx, a.Repo)
+	if err != nil {
+		return err
+	}
+	if branch == "" {
+		protected, err := l.protectedTurnPaths()
+		if err != nil {
+			return err
+		}
+		if len(protected) != 0 {
+			return errors.New("프로젝트 안에 보호 경로가 있어 저장소를 만들 수 없음 (예: " + protected[0] + ")")
+		}
+		p.RepoInit, err = a.PlanRepoInit(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	if err := a.Prepare(ctx, func(path string) ([]byte, error) { return l.readDesign(ctx, path) }, p.RepoInit != nil); err != nil {
+		return err
+	}
+	if err := p.loadTaskContract(ctx, a.Task); err != nil {
+		return err
+	}
+	if err := l.reviewDesign(ctx, a); err != nil {
+		return err
+	}
+	p.Spec, p.Words = &a.Task, a.Words
+	return nil
+}
+
+func (p *Pending) loadTaskContract(ctx context.Context, a taskloop.Task) error {
+	var err error
+	if p.RepoInit != nil {
+		p.ContractName, p.ContractText, p.contractID, err = localContract(a.Repo)
+	} else {
+		p.ContractName, p.contractID, err = contractEntry(ctx, a.Repo, a.Base, contractNames...)
+		if err == nil && p.ContractName != "" {
+			p.ContractText, err = contractPreview(ctx, a.Repo, p.contractID)
+		}
+	}
+	if err == nil && p.ContractName == "" {
+		location, action := "base "+a.Base, "AGENTS.md로 base에 커밋한 뒤"
+		if p.RepoInit != nil {
+			location, action = "폴더 루트", "AGENTS.md로 폴더 루트에 작성한 뒤"
+		}
+		err = fmt.Errorf("%s에 프로젝트 계약(AGENTS.md 또는 CLAUDE.md)이 없음. 사람과 계약(언어, 구조, 빌드·검사 명령, 코드 스타일, 관례)을 정해 %s 다시 등록", location, action)
+	}
+	return err
+}
+
+func (l *live) confirmTaskContract(ctx context.Context, p Pending, a taskloop.Task) error {
+	if p.RepoInit != nil {
+		name, _, id, err := localContract(a.Repo)
+		if err != nil {
+			return err
+		}
+		if name != p.ContractName || id != p.contractID {
+			return errors.New("승인 대기 중 폴더의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록")
+		}
+		if err := l.backupTurn(ctx); err != nil {
+			return err
+		}
+		l.projects.Lock()
+		defer l.projects.Unlock()
+		if err := p.RepoInit.Create(ctx); err != nil {
+			return err
+		}
+		name, _, err = contractEntry(ctx, a.Repo, a.Base, p.ContractName)
+		if err == nil && name == "" {
+			return fmt.Errorf("첫 커밋에 프로젝트 계약 파일이 없음 (%s). Git 제외 규칙을 확인하고 계약을 커밋한 뒤 다시 등록", p.ContractName)
+		}
+		return err
+	}
+	name, id, err := contractEntry(ctx, a.Repo, a.Base, contractNames...)
+	if err != nil {
+		return err
+	}
+	if name != p.ContractName || id != p.contractID {
+		return errors.New("승인 대기 중 base의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록")
+	}
+	return nil
 }
 
 func (l *live) readDesign(ctx context.Context, path string) ([]byte, error) {

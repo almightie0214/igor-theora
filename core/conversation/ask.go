@@ -10,23 +10,24 @@ import (
 )
 
 type Pending struct {
-	Host         bool              `json:"host,omitzero"`
-	Kind         string            `json:"kind"`
-	Questions    []Question        `json:"questions,omitempty"`
-	ID           string            `json:"id"`
-	Action       string            `json:"action"`
-	Target       string            `json:"target"`
-	Rule         *permission.Rule  `json:"rule"`
-	Tool         string            `json:"tool"`
-	Summary      string            `json:"summary"`
-	Reason       string            `json:"reason,omitempty"`
-	Env          map[string]string `json:"env,omitempty"`
-	Dir          string            `json:"dir,omitempty"`
-	Spec         *taskloop.Task    `json:"spec,omitempty"`
-	Words        []int             `json:"human_words,omitempty"`
-	ContractName string            `json:"contract_name,omitempty"`
-	ContractText string            `json:"contract_text,omitempty"`
-	contractBlob string
+	Host         bool               `json:"host,omitzero"`
+	Kind         string             `json:"kind"`
+	Questions    []Question         `json:"questions,omitempty"`
+	ID           string             `json:"id"`
+	Action       string             `json:"action"`
+	Target       string             `json:"target"`
+	Rule         *permission.Rule   `json:"rule"`
+	Tool         string             `json:"tool"`
+	Summary      string             `json:"summary"`
+	Reason       string             `json:"reason,omitempty"`
+	Env          map[string]string  `json:"env,omitempty"`
+	Dir          string             `json:"dir,omitempty"`
+	Spec         *taskloop.Task     `json:"spec,omitempty"`
+	Words        []int              `json:"human_words,omitempty"`
+	ContractName string             `json:"contract_name,omitempty"`
+	ContractText string             `json:"contract_text,omitempty"`
+	RepoInit     *taskloop.RepoInit `json:"repo_init,omitempty"`
+	contractID   string
 }
 type Answer struct {
 	Answers  map[string][]string `json:"answers,omitempty"`

@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/fileio"
 	"io"
 	"maps"
 	"os"
@@ -18,6 +17,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
@@ -129,6 +129,7 @@ func resolveRepo(workDir, gitDir string) (*Repo, error) {
 }
 
 func (r *Repo) initStore(ctx context.Context) error {
+	r.setEnv()
 	marker := filepath.Join(r.dir, "snapshot-empty-config")
 	info, err := os.Lstat(marker)
 	if errors.Is(err, os.ErrNotExist) {
@@ -143,51 +144,27 @@ func (r *Repo) initStore(ctx context.Context) error {
 	if !info.Mode().IsRegular() || info.Size() != 0 {
 		return errors.New("invalid snapshot store configuration")
 	}
-	r.setEnv()
 	return nil
 }
 
 func (r *Repo) publishStore(ctx context.Context) (err error) {
-	release, err := r.HoldObjects(ctx)
+	release, err := r.lockObjects(ctx, true)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, release()) }()
-	parent := filepath.Dir(r.dir)
-	if err := os.MkdirAll(parent, 0700); err != nil {
+	marker := filepath.Join(r.dir, "snapshot-empty-config")
+	if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	tmp, err := os.MkdirTemp(parent, ".snapshot-")
-	if err != nil {
+	// A conversation may already have file-only turn manifests in this directory.
+	if err := os.MkdirAll(r.dir, 0700); err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, fileio.RemoveAll(tmp)) }()
-	staged := *r
-	staged.dir = tmp
-	staged.setEnv()
-	if err := os.WriteFile(filepath.Join(tmp, "snapshot-empty-config"), nil, 0600); err != nil {
+	if _, err := r.output(ctx, "init", "--bare", "--template=", "--object-format=sha1", "--initial-branch=main"); err != nil {
 		return err
 	}
-	if _, err := staged.output(ctx, "init", "--bare", "--template=", "--object-format=sha1", "--initial-branch=main"); err != nil {
-		return err
-	}
-	// Windows cannot replace even an empty directory with a directory rename.
-	if entries, err := os.ReadDir(r.dir); err == nil && len(entries) == 0 {
-		// Remove only an empty directory. If another publisher won,
-		// the rename below finds its nonempty store and validates it.
-		if err := os.Remove(r.dir); err != nil && !errors.Is(err, os.ErrNotExist) {
-			if _, ready := os.Lstat(filepath.Join(r.dir, "snapshot-empty-config")); ready != nil {
-				return err
-			}
-		}
-	}
-	if err := os.Rename(tmp, r.dir); err != nil {
-		// Another initializer may already have published its complete store.
-		if _, existing := os.Lstat(filepath.Join(r.dir, "snapshot-empty-config")); existing != nil {
-			return err
-		}
-	}
-	return nil
+	return fileio.WriteFile(marker, nil, 0600)
 }
 
 func (r *Repo) setEnv() {

@@ -28,6 +28,7 @@ export interface Pending {
   spec?: {title: string; outcome: string; criteria: {text: string; verify: string}[]; out_of_scope: string[]; constraints: string[]; base: string; design?: string[]}
   human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string
   contract_name?: string; contract_text?: string
+  repo_init?: {folder: string; files: number; bytes: number; steps: string[]}
 }
 export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number}
 export interface ToolCall {name: string; summary: string; exit_code: number | null; paths: string[]}

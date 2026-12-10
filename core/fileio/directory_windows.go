@@ -2,6 +2,7 @@ package fileio
 
 import (
 	"os"
+	"path/filepath"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -32,3 +33,21 @@ func CreateDirectory(dir, extra string) error {
 }
 
 func createPrivateDirectory(dir string) error { return CreateDirectory(dir, "") }
+
+// Git for Windows traverses mount points but records symbolic links as links.
+func IsJunction(parent string, entry os.DirEntry) (bool, error) {
+	if entry.Type()&(os.ModeIrregular|os.ModeSymlink) == 0 {
+		return false, nil
+	}
+	path := filepath.Join(parent, entry.Name())
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return false, err
+	}
+	var data windows.Win32finddata
+	h, err := windows.FindFirstFile(p, &data)
+	if err != nil {
+		return false, &os.PathError{Op: "stat", Path: path, Err: err}
+	}
+	return data.Reserved0 == windows.IO_REPARSE_TAG_MOUNT_POINT, windows.FindClose(h)
+}
