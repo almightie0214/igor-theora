@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
-import type { Item } from './conversation'
-import { button, conversation, element, moveDownAndBack, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage } from './console_fixture'
+import type { Item, Pending } from './conversation'
+import { button, conversation, element, moveDownAndBack, open, reply, sendEvent, setWidth, stamp, task, taskDetails, usage, visible } from './console_fixture'
 
 it('모델 창에서 대상을 골라 추가하고 같은 모델을 쓰는 모든 역할의 컨텍스트를 지정한다', async () => {
   const base = {provider:'codex', model:'orchard', effort:'low'}
@@ -369,39 +369,149 @@ it('behavior 84: the shell permission card shows the working directory and suppl
 })
 
 const catalogRepo = '/orchard/seed-catalog'
+const registration: Pending = {id:'register', kind:'permission', tool:'task_add', action:'theora', target:'task_add', summary:'catalog arguments',
+  reason:'등록 승인 필요', rule:{action:'theora', target:'task_add', effect:'ask', locked:true}, dir:'/working', human_words:[2,5],
+  spec:{repo:task.repo, title:'Seed catalog', outcome:'sort the catalog\nby season', base:'main',
+    criteria:[{text:'sorted',verify:'auto'}, {text:'legible',verify:'review'}], out_of_scope:['fruit prices'], constraints:['offline'], design:['design.md']},
+  contract_name:'AGENTS.md', contract_text:'Keep the seed catalog sorted.', gate_text:'{"checks":[{"run":"npm test"}]}'}
 it.each([
   [task.repo, undefined, ''], [catalogRepo, undefined, ''], [catalogRepo, 38, '38B'], [catalogRepo, 4096, '4KB'],
   [catalogRepo, 59_454_259, '56.7MB'], [catalogRepo, 1.5 * 1024 ** 3, '1.5GB'],
 ] as const)('behavior 85: the registration card shows what approval does (%s, %s bytes)', async (repo, bytes, size) => {
   const newRepo = bytes !== undefined
-  const contract = 'Keep the seed catalog sorted.'
-  const gate = '{"checks":[{"run":"npm test"}]}'
   const steps = ['이 폴더에 git 저장소를 만듦 (git init, 브랜치 main)', '폴더의 파일을 첫 커밋으로 담음 · .gitignore가 빼는 파일은 담지 않음 · 정션 1개는 담지 않음', '원격은 만들지 않음 · push하지 않음']
-  await open(conversation({pending: {id: 'register', kind: 'permission', tool: 'task_add', action: 'register', target: 'seed catalog', summary: '',
-    rule: null, spec: {repo, title: 'Seed catalog', outcome: 'sort the catalog', criteria: [{text: 'sorted', verify: 'review'}], base: 'main', out_of_scope: [], constraints: []},
-    ...(newRepo ? {repo_init: {folder: repo, files: 1234, bytes, steps}} : {}),
-    contract_name: 'AGENTS.md', contract_text: contract, gate_text: gate}}))
-  ;(await element('summary', 'AGENTS.md')).click()
-  await element('details[open]', contract)
-  const card = (await element('td', 'Seed catalog')).closest('table')!
-  const showProject = !newRepo && repo !== task.repo
-  expect([...card.querySelectorAll('th')].map(th => th.textContent)).toEqual([
-    ...(showProject ? ['프로젝트'] : []), '제목','바라는 결과','완료 기준','base','프로젝트 계약','검사 정의',
-  ])
-  const gateSummary = await element('summary', 'theora.gate.json')
-  expect(gateSummary.closest('details')?.hasAttribute('open')).toBe(false)
-  gateSummary.click()
-  await element('details[open] pre', gate)
-  if (showProject) expect(card.querySelector('tr:first-child td code')?.textContent).toBe(repo)
-  const permission = card.closest('.permit')!
-  expect([...permission.querySelectorAll('button')].map(button => button.textContent)).toEqual([newRepo ? '저장소 만들고 등록' : '등록', '거부…'])
+  const spec = {...registration.spec!, repo}
+  const contract = newRepo ? '' : registration.contract_text!
+  await open(conversation({pending:{...registration, spec, contract_text:contract, repo_init:newRepo ? {folder:repo, files:1234, bytes, steps} : undefined}}))
+  const card = await element('.permit')
+  const approve = newRepo ? '저장소 만들고 등록' : '등록'
+  expect(card.querySelector('h3')?.textContent?.trim()).toBe(spec.title)
+  expect(card.querySelector('[title]')?.getAttribute('title')).toBe(spec.outcome)
+  expect(card.textContent?.trim()).toBe(spec.title + spec.outcome + approve + '거부…패널에서 보기')
+  expect([...card.querySelectorAll('button')].map(b => b.textContent)).toEqual([approve,'거부…','패널에서 보기'])
+  await visible('aside .phead',spec.title)
+  expect(document.querySelectorAll('aside button[aria-label="패널 닫기"]')).toHaveLength(1)
+  const panel = await visible('aside .pbody','완료 기준')
+  for (const value of [spec.outcome,'sorted 자동 검사','legible 리뷰','범위 밖','fruit prices','제약','offline','설계서','design.md',
+    'base','main','근거 사람 원문 순번','2, 5','등록 승인 필요','theora task_add 묻기 규칙','작업 폴더 /working','catalog arguments']) {
+    expect(panel.textContent).toContain(value)
+  }
+  if (repo !== task.repo) expect(panel.textContent).toContain(repo)
+  else expect(panel.textContent).not.toContain(repo)
+  for (const [file, text] of [['AGENTS.md',contract],['theora.gate.json',registration.gate_text!]]) {
+    const summary = await visible('aside details:not([open]) summary',file)
+    summary.click()
+    await visible('aside details[open] summary',file)
+    expect(summary.parentElement!.querySelector('pre')!.textContent).toBe(text)
+  }
   if (newRepo) {
     for (const line of ['git 저장소가 아님 · /orchard/seed-catalog', `폴더 안 파일 1,234개 · ${size}`, '등록하면', ...steps.map((step, i) => `${i + 1}. ${step}`), '하지 않음 · 전역 git 설정 변경, 폴더 밖 쓰기']) {
-      expect([...permission.children].find(el => el.textContent === line)?.compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(panel.textContent).toContain(line)
     }
   } else {
-    expect(permission.textContent).not.toContain('git 저장소가 아님')
+    expect(panel.textContent).not.toContain('git 저장소가 아님')
   }
+  const post = vi.fn((_options: RequestInit) => Response.json({ok:true}))
+  reply('/api/conversations/spring/asks/register',post)
+  const deny = !newRepo && repo !== task.repo
+  if (deny) {
+    ;(await button('거부…')).click()
+    const input = await element('input[aria-label="거부 이유"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'다음에 등록')
+    input.dispatchEvent(new Event('input',{bubbles:true}))
+    ;(await button('거부 보내기')).click()
+  } else (await button(approve)).click()
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual(deny ? {decision:'deny',reason:'다음에 등록'} : {decision:'allow_once'})
+})
+
+it('등록 명세를 닫거나 다른 것을 고른 상태를 대화마다 유지하고 답한 뒤 보던 Task로 돌아간다', async () => {
+  const linked = {...task, origin_conversation:'spring'}
+  const fields = {tasks:[linked], items:[{id:1,kind:'task',task:task.id,recorded_at:stamp}]}
+  const cardShown = (title = 'Seed catalog') => document.querySelector('aside:not([inert])')?.querySelector('.phead')?.textContent?.includes(title)
+  const taskPage = conversation({...fields, pending:registration}) + taskDetails({summary:linked})
+  await open(taskPage)
+  await visible('aside .phead','Seed catalog')
+  ;(await element('nav button',task.id)).click()
+  await visible('aside .ptabs')
+  expect(cardShown()).toBeFalsy()
+  ;(await button('패널에서 보기')).click()
+  await visible('aside .phead','Seed catalog')
+  ;(await element('.tline',task.id)).click()
+  await visible('aside .ptabs')
+  ;(await button('패널에서 보기')).click()
+  await visible('aside .phead','Seed catalog')
+  reply('/api/conversations/spring/asks/register', () => {conversation(fields); return Response.json({ok:true})})
+  ;(await button('등록')).click()
+  await visible('aside .ptabs')
+  expect(document.querySelector('.permit')).toBeNull()
+  ;(await element('aside button[aria-label="패널 닫기"]')).click()
+  expect((await element('aside[inert]')).querySelector('.ptabs')).not.toBeNull()
+
+  const autumn = {...registration, id:'register-autumn', spec:{...registration.spec!, title:'Cider press'}}
+  conversation({id:'autumn', title:'Autumn harvest', pending:autumn})
+  conversation({...fields, pending:registration})
+  await open(taskPage)
+  await visible('aside .phead','Seed catalog')
+  ;(await element('main button[aria-label="패널 닫기"]')).click()
+  expect((await element('aside[inert]')).querySelector('.phead')?.textContent).toContain('Seed catalog')
+  history.back()
+  await visible('aside .ptabs')
+  expect(cardShown()).toBeFalsy()
+  conversation({...fields, pending:registration, title:'다시 읽은 대화'})
+  sendEvent('permission',{conversation:'spring'})
+  await element('main h1','다시 읽은 대화')
+  expect(cardShown()).toBeFalsy()
+  ;(await element('nav button','Autumn harvest')).click()
+  await visible('aside .phead','Cider press')
+  ;(await element('aside button[aria-label="패널 닫기"]')).click()
+  await element('aside[inert]')
+  ;(await button('패널 열기')).click()
+  await visible('aside .phead','Cider press')
+  ;(await element('aside button[aria-label="패널 닫기"]')).click()
+  await element('aside[inert]')
+  ;(await element('nav button','다시 읽은 대화')).click()
+  await element('.permit','Seed catalog')
+  await visible('aside .ptabs')
+  expect(cardShown()).toBeFalsy()
+  ;(await button('패널에서 보기')).click()
+  await visible('aside .phead','Seed catalog')
+
+  conversation(fields)
+  await open(taskPage)
+  ;(await visible('[role="tab"]','기록')).click()
+  await visible('[role="tab"][aria-selected="true"]','기록')
+  conversation({...fields, pending:registration})
+  sendEvent('permission',{conversation:'spring'})
+  await visible('aside .phead','Seed catalog')
+  history.back()
+  await visible('[role="tab"][aria-selected="true"]','진행')
+  expect(cardShown()).toBeFalsy()
+  history.forward()
+  await visible('[role="tab"][aria-selected="true"]','기록')
+  expect(cardShown()).toBeFalsy()
+
+  setWidth(400)
+  await open(conversation({pending:registration}))
+  await element('.permit')
+  expect(document.querySelector('aside:not([inert])')).toBeNull()
+  const opener = await button('패널에서 보기')
+  opener.focus()
+  const entries = history.length
+  opener.click()
+  await visible('aside.sheet .phead','Seed catalog')
+  expect(history.length).toBe(entries + 1)
+  expect(document.activeElement).toBe(document.querySelector('aside.sheet .phead button[aria-label="패널 닫기"]'))
+  history.back()
+  await element('aside.sheet[inert]')
+  expect(location.pathname).toBe('/c/spring')
+  expect(document.activeElement).toBe(opener)
+  history.forward()
+  await visible('aside.sheet .phead','Seed catalog')
+  expect(document.activeElement).toBe(document.querySelector('aside.sheet .phead button[aria-label="패널 닫기"]'))
+  ;(await element('aside.sheet .phead button[aria-label="패널 닫기"]')).click()
+  await element('aside.sheet[inert]')
+  expect(document.activeElement).toBe(opener)
 })
 
 const worker = {id: 4, role: 'implementer', piece: 'sorting', started_at: stamp, ended_at: stamp,
@@ -676,6 +786,7 @@ it('Behavior D2: choosing options and writing an answer posts the card, then its
   reply('/api/conversations/spring/asks/print', post)
   await open(conversation({items:[ask], status:'asking', ask_kind:'question', pending}))
   const card = await element('.question-card')
+  expect(document.querySelector('aside:not([inert])')).toBeNull()
   await element('nav button', '답 기다림')
   await vi.waitFor(() => expect(document.title).toContain('!'))
   expect(card.querySelector('h3')?.textContent).toContain('1/3')
@@ -732,6 +843,111 @@ it('Behavior D2: choosing options and writing an answer posts the card, then its
   const single = await element('.question-card')
   expect(single.querySelector('h3')?.textContent?.trim()).toBe('표지')
   expect(single.textContent).not.toMatch(/이전|다음/)
+})
+
+it('미리보기가 있는 질문은 가리킨 선택지의 미리보기를 패널에 그대로 보이고, 닫은 뒤에는 눈 단추로 연다', async () => {
+  const art = (name: string) => `┌────────┐\n│  ${name}   a  b │\n└────────┘`
+  const questions = [
+    {header:'배치', question:'어떤 배치?', multiSelect:true, options:[{label:'위', description:'위쪽', preview:art('위')},
+      {label:'아래', description:'아래쪽', preview:art('아래')}, {label:'없음', description:'그림 없음'}]},
+    {header:'색', question:'어떤 색?', options:[{label:'파랑', description:'푸른색'}, {label:'초록', description:'초록색'}]},
+    {header:'폭', question:'어떤 폭?', options:[{label:'좁게', description:'360', preview:art('좁게')}, {label:'넓게', description:'760', preview:art('넓게')}]},
+  ]
+  const pending = {id:'layout', kind:'question' as const, tool:'ask_human', summary:'배치 · 색 · 폭', questions, rule:null, action:'', target:''}
+  const ask: Item = {id:1, kind:'question', recorded_at:stamp, data:pending}
+  const post = vi.fn((_options: RequestInit) => Response.json({ok:true}))
+  reply('/api/conversations/spring/asks/layout', post)
+  const shows = async (label: string) => {
+    const pre = await element('aside:not([inert]) pre', art(label))
+    expect(pre.textContent).toBe(art(label))
+    expect(pre.closest('aside')?.querySelector('.phead')?.textContent).toBe(label)
+  }
+  const closed = async () => {
+    await element('aside[inert]')
+    expect(document.querySelector('aside:not([inert])')).toBeNull()
+  }
+  await open(conversation({items:[ask], status:'asking', ask_kind:'question', pending}))
+  const card = await element('.question-card')
+  await shows('위')
+  expect(card.textContent).not.toContain('┌')
+  const entries = history.length
+  ;(await button('아래 미리보기')).click()
+  await shows('아래')
+  expect(history.length).toBe(entries)
+  const up = await element('.question-choice','위쪽')
+  const down = await element('.question-choice','아래쪽')
+  const plain = await element('.question-choice','그림 없음')
+  up.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}))
+  await shows('위')
+  up.dispatchEvent(new MouseEvent('mouseout',{bubbles:true,relatedTarget:down}))
+  down.dispatchEvent(new MouseEvent('mouseover',{bubbles:true,relatedTarget:up}))
+  await shows('아래')
+  down.dispatchEvent(new MouseEvent('mouseout',{bubbles:true,relatedTarget:plain}))
+  plain.dispatchEvent(new MouseEvent('mouseover',{bubbles:true,relatedTarget:down}))
+  plain.click()
+  await element('.question-choice[aria-pressed=true]','그림 없음')
+  await shows('아래')
+  ;(await button('다음')).click()
+  await element('.question-card h3','2/3')
+  await closed()
+  ;(await button('패널 열기')).click()
+  await element('aside:not([inert])')
+  ;(await element('aside button[aria-label="패널 닫기"]')).click()
+  await closed()
+  ;(await element('.question-choice','파랑')).click()
+  await element('.question-card h3','3/3')
+  await closed()
+  ;(await button('좁게 미리보기')).click()
+  await shows('좁게')
+  const wide = await element('.question-choice','넓게')
+  wide.focus()
+  await shows('넓게')
+  wide.click()
+  await element('.question-choice[aria-pressed=true]','넓게')
+  ;(await button('이전')).click()
+  await element('.question-card h3','2/3')
+  await closed()
+  ;(await button('다음')).click()
+  await element('.question-card h3','3/3')
+  await shows('넓게')
+  ;(await element('aside button[aria-label="패널 닫기"]')).click()
+  await closed()
+  ;(await button('이전')).click()
+  await element('.question-card h3','2/3')
+  ;(await button('다음')).click()
+  await element('.question-card h3','3/3')
+  await closed()
+  ;(await button('좁게 미리보기')).click()
+  await shows('좁게')
+  ;(await button('보내기')).click()
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({decision:'answer',answers:{'어떤 배치?':['없음'],'어떤 색?':['파랑'],'어떤 폭?':['넓게']}})
+  conversation({items:[ask, {id:2, kind:'question', recorded_at:stamp, data:{id:'layout',decision:'answer',answers:{}}}]})
+  sendEvent('question', {conversation:'spring',role:'answer'})
+  await element('.question-line')
+  await closed()
+
+  conversation({id:'autumn', title:'Autumn harvest'})
+  conversation({items:[ask], status:'asking', ask_kind:'question', pending})
+  await open('/c/spring')
+  await shows('위')
+  ;(await element('.question-choice','아래쪽')).click()
+  ;(await button('다음')).click()
+  await element('.question-card h3','2/3')
+  ;(await element('nav button','Autumn harvest')).click()
+  await element('main h1','Autumn harvest')
+  ;(await element('nav button','Spring planting')).click()
+  await element('.question-card h3','1/3')
+  await closed()
+  ;(await button('위 미리보기')).click()
+  await shows('위')
+
+  setWidth(400)
+  await open(conversation({items:[ask], status:'asking', ask_kind:'question', pending}))
+  await element('.question-card')
+  expect(document.querySelector('aside:not([inert])')).toBeNull()
+  ;(await button('아래 미리보기')).click()
+  await element('aside.sheet:not([inert]) pre', art('아래'))
 })
 
 it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용한다', async () => {

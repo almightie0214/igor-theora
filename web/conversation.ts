@@ -25,7 +25,8 @@ export interface Question {
 export interface Pending {
   kind: AskKind; questions?: Question[]
   id: string; action: string; target: string; tool: string; rule: Rule | null; summary: string
-  spec?: {repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[]; out_of_scope: string[]; constraints: string[]; base: string; design?: string[]}
+  // Go sends an empty list as null.
+  spec?: {repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[] | null; out_of_scope: string[] | null; constraints: string[] | null; base: string; design?: string[] | null}
   human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string
   contract_name?: string; contract_text?: string; gate_text?: string
   repo_init?: {folder: string; files: number; bytes: number; steps: string[]}

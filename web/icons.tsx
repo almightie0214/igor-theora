@@ -1,4 +1,4 @@
-import { useState, type ButtonHTMLAttributes } from 'react'
+import { useState, type ButtonHTMLAttributes, type Ref } from 'react'
 import { IconButton as AstryxIconButton } from '@astryxdesign/core/IconButton'
 
 const shapes = {
@@ -43,6 +43,7 @@ export function Icon({name, className = ''}: {name: keyof typeof shapes; classNa
 type IconProps = Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'aria-expanded' | 'aria-pressed' | 'className' | 'aria-controls'> & {
   disabled?: boolean
   title?: string
+  ref?: Ref<HTMLButtonElement>
   name: keyof typeof shapes
   label: string
 }

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { InternationalizationProvider } from '@astryxdesign/core/i18n'
 import koKR from '@astryxdesign/core/locales/ko-KR.generated.js'
@@ -10,7 +10,7 @@ import './console.css'
 import './layout.css'
 import './settings-layout.css'
 import './conversation.css'
-import { Chat } from './Chat'
+import { Chat, type CardContent } from './Chat'
 import { Composer } from './Composer'
 import { Picker, Todos } from './Todos'
 import type { Conversation, View } from './conversation'
@@ -33,6 +33,8 @@ import { panelWidth, readPreference, savePreference } from './layout'
 import { useRead } from './useRead'
 
 const Find = lazy(() => import('./Find'))
+// While the panel slides shut it keeps showing what it showed when it was last open.
+const Keep = memo(({children}: {open: boolean; children: ReactNode}) => children, (_, next) => !next.open)
 
 function App() {
   const [route, setRoute] = useState(() => readRoute())
@@ -109,18 +111,15 @@ function App() {
     connection: (state, missed = 0) => {if (state !== 'open') recoverStream.current=true; setConnection({state, missed})},
   }), [])
   useEffect(() => {
-    function pop() { setRoute(readRoute()); setDrawer(false); setFinding(false) }
     function resize() { setViewWidth(window.innerWidth) }
     function key(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault(); setFinding(v => !v); setDrawer(false)
       } else if (e.key === 'Escape') setDrawer(false)
     }
-    window.addEventListener('popstate', pop)
     window.addEventListener('resize', resize)
     window.addEventListener('keydown', key)
     return () => {
-      window.removeEventListener('popstate', pop)
       window.removeEventListener('resize', resize)
       window.removeEventListener('keydown', key)
     }
@@ -159,19 +158,54 @@ function App() {
   }, [tasks?.data,conversations?.data,allConversations?.data])
   const phone = viewWidth < 760
   const chatTasks = view ? view.tasks.map(t => allTasks.find(row => row.id === t.id) || t) : selected ? [selected] : []
-  const panelOpen = !settingsPage && route.panel !== false && (!!route.id || route.todos || !phone && !!view?.todos.length && !chatTasks.length)
-  function navigate(path: string, state: {panel?:boolean; todos?:boolean} = {}) {
-    if (location.pathname + location.search + location.hash !== path || history.state?.panel !== state.panel || history.state?.todos !== state.todos)
-      history.pushState(state,'',path)
-    setRoute(readRoute()); setDrawer(false)
+  const [card, setCard] = useState<CardContent>()
+  // Cards the person moved away from. In memory only and never pruned: a handful of short ids per page session.
+  const [dismissed, setDismissed] = useState(() => new Set<string>())
+  const cardOpen = !!card && (route.card === card.id || !phone && !dismissed.has(card.id))
+  const routeOpen = !settingsPage && route.panel !== false && (!!route.id || route.todos || !phone && !!view?.todos.length && !chatTasks.length)
+  const panelOpen = cardOpen || routeOpen
+  const waiting = view?.pending?.id
+  // Every route change by the person passes here: moving to any entry that does not open the waiting card dismisses it,
+  // whether or not the card has content to show at that moment.
+  function applyRoute() {
+    const next = readRoute()
+    if (waiting && next.card !== waiting) setDismissed(prev => new Set(prev).add(waiting))
+    setRoute(next); setDrawer(false)
   }
+  useEffect(() => {
+    function pop() { applyRoute(); setFinding(false) }
+    window.addEventListener('popstate', pop)
+    return () => window.removeEventListener('popstate', pop)
+  }, [waiting])
+  function navigate(path: string, state: {panel?:boolean; todos?:boolean; card?:string} = {}) {
+    const previous = history.state
+    if (location.pathname + location.search + location.hash !== path || previous?.panel !== state.panel || previous?.todos !== state.todos || previous?.card !== state.card)
+      history.pushState(state,'',path)
+    applyRoute()
+  }
+  const opener = useRef<HTMLElement | null>(null)
+  const cardClose = useRef<HTMLButtonElement>(null)
+  function openCard(id: string) {
+    if (cardOpen && card.id === id) return
+    if (phone) opener.current = document.activeElement as HTMLElement
+    navigate(location.pathname + location.search + location.hash, {panel:route.panel, todos:route.todos, card:id})
+  }
+  // A phone sheet makes the conversation inert: while the card sheet is open focus is in it, and when it closes focus
+  // returns to the button that opened it. Leaving phone width forgets that button.
+  useLayoutEffect(() => {
+    if (!phone) opener.current = null
+    else if (cardOpen) cardClose.current?.focus()
+    else opener.current?.focus()
+  }, [cardOpen, phone])
   function chooseTask(id: string) {
     if (id) navigate(taskPath(id,route.conversation))
     else navigate(route.conversation ? conversationPath(route.conversation) : route.id ? taskPath(route.id) : '/', {panel:true,todos:true})
   }
   function togglePanel() {
+    const id = route.id || chatTasks.find(isRunning)?.id || chatTasks.at(-1)?.id || ''
     if (panelOpen) navigate(route.conversation ? conversationPath(route.conversation) : location.pathname, {panel:false})
-    else chooseTask(route.id || chatTasks.find(isRunning)?.id || chatTasks.at(-1)?.id || '')
+    else if (!id && card && !view?.todos.length) openCard(card.id)
+    else chooseTask(id)
   }
   useEffect(() => {
     const origin = !route.conversation && selected?.origin_conversation
@@ -262,6 +296,12 @@ function App() {
     finally { setChatArchiving(false) }
   }
   const cleanupError = health?.data?.cleanup_error && <ErrorBand stage="자료 정리" text={health.data.cleanup_error}/>
+  const closePanel = <IconButton name="close" label="패널 닫기" onClick={togglePanel}/>
+  const routePanel = route.todos || !route.id ? <><header className="phead"><Picker tasks={chatTasks} choose={chooseTask}/>{closePanel}</header>
+      <Todos key={view?.id} id={view?.id || ''} items={view?.todos || []} refresh={refreshAll} jump={seq => navigate(conversationPath(route.conversation)+'#word-'+seq,{panel:false})}/></> :
+    panelDetail ? <Panel key={route.id} tasks={chatTasks} chooseTask={chooseTask} detail={panelDetail} route={route} version={detailVersion}
+      navigate={navigate} archive={() => archive('task',route.id)} close={togglePanel} connectionError={connectionError} refresh={refreshAll}/> :
+    <header className="phead"><span className="panel-load" role="status">{detail?.error || 'Task를 읽는 중…'}</span>{closePanel}</header>
   return <InternationalizationProvider locale="ko-KR" messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}>
     <div className={['frame', panelOpen ? '' : 'closed', sideVisible ? '' : 'side-hidden', overlaySide ? 'overlay-side' : '', dragging ? 'dragging' : ''].join(' ')}
       style={{'--sw': sidebarWidth + 'px', '--pw': width + 'px'} as CSSProperties}>
@@ -300,7 +340,8 @@ function App() {
         {cleanupError}
         {archiveError.id === route.conversation && archiveError.text && <ErrorBand stage="보관" text={archiveError.text}/>}
         {(error || detail?.error || seenError) && <div className="banner err" role="alert">{error || detail?.error || seenError}</div>}
-        {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !route.todos ? route.id : ''} open={chooseTask}
+        {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen && !route.todos ? route.id : ''} open={chooseTask}
+          setCard={setCard} openCard={openCard}
           stream={live.id === view.id ? live.text : view.stream} refresh={refreshAll} anchor={location.hash}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage="대화" text={view.error || '대화 오류'}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
@@ -310,7 +351,7 @@ function App() {
         {error && <div className="banner err" role="alert">{error}</div>}
         <Inbox project={project} version={version} resetVersion={resetVersion} unread={unread} navigate={navigate} connectionError={connectionError} refresh={refresh} openSidebar={openSidebar}/>
       </div>}
-      {!route.inbox && !settingsPage && <aside className={phone ? 'panel sheet' : 'panel'} aria-label="Task 패널" inert={!panelOpen || overlaySide && drawer}>
+      {!route.inbox && !settingsPage && <aside className={phone ? 'panel sheet' : 'panel'} aria-label="패널" inert={!panelOpen || overlaySide && drawer}>
         <div className="grab"/>
         {panelOpen && !phone && <div className="grip" role="separator" aria-label="패널 폭 (끌거나 ←/→)" aria-orientation="vertical"
           aria-valuemin={360} aria-valuemax={panelWidth(760, viewWidth, sidebarWidth)} aria-valuenow={width} tabIndex={0}
@@ -322,11 +363,13 @@ function App() {
             e.currentTarget.setPointerCapture(e.pointerId)
             setDragging(true)
           }}/>}
-        {(panelOpen || panelMounted) && (route.todos || !route.id ? <><header className="phead"><Picker tasks={chatTasks} choose={chooseTask}/><IconButton name="close" label="패널 닫기" onClick={togglePanel}/></header>
-          <Todos key={view?.id} id={view?.id || ''} items={view?.todos || []} refresh={refreshAll} jump={seq => navigate(conversationPath(route.conversation)+'#word-'+seq,{panel:false})}/></> : panelDetail ? <Panel key={route.id} tasks={chatTasks} chooseTask={chooseTask} detail={panelDetail} route={route} version={detailVersion}
-          navigate={navigate} archive={() => archive('task',route.id)}
-          close={togglePanel} connectionError={connectionError} refresh={refreshAll}/> :
-          <header className="phead"><span className="panel-load" role="status">{detail?.error || 'Task를 읽는 중…'}</span><IconButton name="close" label="패널 닫기" onClick={togglePanel}/></header>)}
+        {(panelOpen || panelMounted) && <Keep open={panelOpen}>
+          {cardOpen && <><header className="phead"><b className="card-title">{card.title}</b>
+            <IconButton ref={cardClose} name="close" label="패널 닫기" onClick={togglePanel}/></header>
+            <div className="pbody" key={card.id}>{card.body}</div></>}
+          {/* The route's panel stays mounted under the card view so its state survives. */}
+          {routeOpen && <div className="route-panel" hidden={cardOpen}>{routePanel}</div>}
+        </Keep>}
       </aside>}
       {finding && <Suspense fallback={null}><Find conversations={convList} tasks={scoped} current={route.id} close={() => setFinding(false)} navigate={navigate}/></Suspense>}
     </div>

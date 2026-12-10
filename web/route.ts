@@ -10,5 +10,6 @@ export function readRoute(path = location.pathname, search = location.search, st
   const section = /^\/settings\/([^/]+)\/?$/.exec(path)?.[1] || ''
   return {conversation, id, piece, settings: isSection(section) ? section : undefined,
     inbox: path === '/inbox' || path === '/inbox/', tab: match?.[3] || match?.[5] || (piece ? 'log' : 'progress'),
-    session: new URLSearchParams(search).get('session'), panel: state?.panel as boolean | undefined, todos: Boolean(state?.todos)}
+    session: new URLSearchParams(search).get('session'), panel: state?.panel as boolean | undefined, todos: Boolean(state?.todos),
+    card: state?.card as string | undefined}
 }

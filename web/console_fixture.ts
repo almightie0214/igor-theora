@@ -21,12 +21,13 @@ export const task: Task = {id: 'T-12', title: 'Harvest report', repo, base: 'mai
   end_reason: '', round: 0, intervention_stage: null, usage, unread: 0, registered_at: stamp, started_at: null, ended_at: null, last_event_at: null, stop_reason: null}
 let replies: Map<string, unknown>
 
-// Serve a conversation, its list entry and its read receipt, and return its browser address.
+// Serve a conversation, its list entry beside other served conversations and its read receipt, and return its browser address.
 export function conversation(fields: Partial<View> = {}) {
   const view: View = {id: 'spring', title: 'Spring planting', repo, status: 'idle', active_at: stamp, usage, unread: false,
     mode: 'default', model: {provider: 'codex', model: 'fixture', effort: 'medium'}, tasks: [], items: [], todos: [],
     sent: [], waiting: [], stream: '', pending: null, ...fields}
-  replies.set('/api/conversations', [view])
+  const listed = replies.get('/api/conversations')
+  replies.set('/api/conversations', [view, ...(Array.isArray(listed) ? listed.filter((c: View) => c.id !== view.id) : [])])
   replies.set('/api/conversations/' + view.id, view)
   replies.set('/api/conversations/' + view.id + '/seen', {})
   return '/c/' + view.id
@@ -71,6 +72,11 @@ function find<T>(read: () => T | undefined | null, description: string): Promise
 // Find rendered content by selector and optional visible text.
 export function element(selector: string, text = '') {
   return find(() => Array.from(document.querySelectorAll<HTMLElement>(selector)).find(node => node.textContent?.includes(text)), selector + ' ' + text)
+}
+// Find rendered content the person can see: outside inert and hidden parts of the page.
+export function visible(selector: string, text = '') {
+  return find(() => Array.from(document.querySelectorAll<HTMLElement>(selector)).find(node =>
+    !node.closest('[inert],[hidden]') && node.textContent?.includes(text)), 'visible ' + selector + ' ' + text)
 }
 // Find a console action by its visible or accessible label.
 export function button(label: string) {
