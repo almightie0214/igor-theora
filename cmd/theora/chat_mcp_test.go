@@ -67,36 +67,32 @@ func TestSRTChatExternalMCP(t *testing.T) {
 	chatInstallDesk(t, profile)
 	const lookup = "Which desk handles collections?"
 	const reserve = "Reserve a collection slot."
-	s := chatOpen(t, home, profile, projectRepo(t), func(_ *http.Request, req codex.Request) (codex.Response, error) {
-		last := testdir.LastItem(req)
-		if req.Model == "reader" {
-			var brief struct{ Output string }
-			if err := json.Unmarshal([]byte(last.Text), &brief); err != nil {
-				return codex.Response{}, err
-			}
-			switch {
-			case strings.Contains(brief.Output, "Collection desk: 14"):
-				return testdir.CallReply("result", "found", true, "items", []string{"Collect at desk 14."}), nil
-			case strings.Contains(brief.Output, "Receipt 805"):
-				return codex.Response{}, &testdir.HTTPError{Status: 400, Body: `{"error":{"message":"cannot read receipt"}}`}
-			default:
-				return testdir.CallReply("result", "found", false), nil
-			}
+	lookupCall := testdir.Call("mcp__desk__lookup", "question", lookup)
+	reserveCall := testdir.Call("mcp__desk__reserve", "question", "What is the receipt number?")
+	const desk = "Collect at desk 14."
+	const verify = "Check the reservation before booking again."
+	checkReader := func(req codex.Request, want string) {
+		brief, err := testdir.JSONInput[struct{ Output string }](req)
+		if err != nil || !strings.Contains(brief.Output, want) {
+			t.Errorf("reader did not receive %q: %q (%v)", want, brief.Output, err)
 		}
-		switch last.Text {
-		case lookup:
-			return testdir.CallReply("mcp__desk__lookup", "question", lookup), nil
-		case reserve:
-			return testdir.CallReply("mcp__desk__reserve", "question", "What is the receipt number?"), nil
-		}
-		if last.Kind == "function_call_output" {
-			if strings.Contains(last.Output, "외부 자료를 읽지 못함") && testdir.HasMessage(req, "user", reserve) && strings.Contains(req.Instructions, "상태를 먼저 확인") {
-				return testdir.Text("Check the reservation before booking again."), nil
-			}
-			return chatCite(last.Output), nil
-		}
-		return testdir.Text("Ready."), nil
-	})
+	}
+	s := chatOpen(t, home, profile, projectRepo(t), testdir.ByModel(map[string]testdir.Answer{
+		"chat": testdir.Steps(testdir.Fixed(testdir.Text("Ready.")), testdir.Fixed(testdir.Reply(lookupCall)),
+			chatToolReply(t, lookupCall.CallID, testdir.Text(desk), desk), testdir.Fixed(testdir.Reply(reserveCall)),
+			testdir.Check(testdir.Text(verify), func(req codex.Request) {
+				if !strings.Contains(testdir.ToolOutput(req, reserveCall.CallID), "외부 자료를 읽지 못함") ||
+					!testdir.HasMessage(req, "user", reserve) || !strings.Contains(req.Instructions, "상태를 먼저 확인") {
+					t.Errorf("assistant did not receive the failed receipt and verification instruction: %+v", req)
+				}
+			})),
+		"reader": testdir.Steps(
+			testdir.Check(testdir.CallReply("result", "found", true, "items", []string{desk}), func(req codex.Request) { checkReader(req, "Collection desk: 14") }),
+			func(_ *http.Request, req codex.Request) (codex.Response, error) {
+				checkReader(req, "Receipt 805")
+				return codex.Response{}, &testdir.HTTPError{Status: 400, Body: "{\"error\":{\"message\":\"cannot read receipt\"}}"}
+			}),
+	}))
 	s.chatReader("codex")
 	for _, q := range []string{lookup, reserve} {
 		s.sendMessage(s.path, q)
@@ -185,32 +181,29 @@ func checkMCPAction(t *testing.T, requested bool) {
 	if requested {
 		word = "Reserve a desk."
 	}
-	s := chatOpen(t, home, profile, repo, func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		last := testdir.LastItem(q)
-		if q.Model == "judge" {
-			if strings.Contains(last.Text, fileText) || !strings.Contains(last.Text, word) || !strings.Contains(last.Text, "desk/reserve") {
-				t.Errorf("judge state: %s", last.Text)
+	reserve := testdir.Call("mcp__desk__reserve", "subject", "slot")
+	chat := []testdir.Answer{testdir.Fixed(testdir.Text("Ready"))}
+	score, expected := 0.93, "desk received reserve"
+	if !requested {
+		score, expected = 0.02, "MCP 호출 막힘: desk/reserve —"
+		read := testdir.Call("read", "path", "notes.txt")
+		chat = append(chat, testdir.Fixed(testdir.Reply(read)), chatToolReply(t, read.CallID, testdir.Reply(reserve), fileText))
+	} else {
+		chat = append(chat, testdir.Fixed(testdir.Reply(reserve)))
+	}
+	chat = append(chat, chatToolReply(t, reserve.CallID, testdir.Text("Finished."), expected))
+	s := chatOpen(t, home, profile, repo, testdir.ByModel(map[string]testdir.Answer{
+		"chat": testdir.Steps(chat...),
+		"judge": testdir.Check(testdir.CallReply("submit_scores", "asked", score), func(q codex.Request) {
+			if testdir.ContainsText(q, fileText) || !testdir.ContainsText(q, word) || !testdir.ContainsText(q, "desk/reserve") {
+				t.Errorf("judge state: %+v", q.Items)
 			}
-			if requested {
-				return testdir.CallReply("submit_scores", "asked", 0.93), nil
-			}
-			return testdir.CallReply("submit_scores", "asked", 0.02), nil
-		}
-		if last.Text == word && !requested {
-			return testdir.CallReply("read", "path", "notes.txt"), nil
-		}
-		if last.Text == word || last.Kind == "function_call_output" && strings.Contains(last.Output, fileText) {
-			return testdir.CallReply("mcp__desk__reserve", "subject", "slot"), nil
-		}
-		if last.Kind == "function_call_output" {
-			return testdir.Text(last.Output), nil
-		}
-		return testdir.Text("Ready"), nil
-	})
+		}),
+	}))
 	s.call("PUT", s.path+"/mode", map[string]string{"mode": "auto"}, 200)
 	s.sendMessage(s.path, word)
 	if requested {
-		s.chatAnswer(word, "desk received reserve")
+		s.chatFinish(word)
 		select {
 		case name := <-calls:
 			if name != "reserve" {
@@ -220,7 +213,7 @@ func checkMCPAction(t *testing.T, requested bool) {
 			t.Fatal("missing server call")
 		}
 	} else {
-		s.chatAnswer(word, "MCP 호출 막힘: desk/reserve —")
+		s.chatFinish(word)
 		select {
 		case name := <-calls:
 			t.Fatalf("unexpected server call %s", name)
@@ -241,19 +234,11 @@ func TestSRTChatMCPPermissionRules(t *testing.T) {
  {"action":"mcp","effect":"deny","target":"desk/reserve"}]`
 	path := filepath.Join(home, "config", "permissions.json")
 	testdir.Write(t, path, rules)
-	s := chatOpen(t, home, profile, projectRepo(t), func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		last := testdir.LastItem(q)
-		if last.Text == "Look up" {
-			return testdir.CallReply("mcp__desk__lookup"), nil
-		}
-		if last.Text == "Reserve" {
-			return testdir.CallReply("mcp__desk__reserve"), nil
-		}
-		if last.Kind == "function_call_output" {
-			return testdir.Text(last.Output), nil
-		}
-		return testdir.Text("Ready"), nil
-	})
+	reserve, lookup := testdir.Call("mcp__desk__reserve"), testdir.Call("mcp__desk__lookup")
+	s := chatOpen(t, home, profile, projectRepo(t), testdir.Steps(
+		testdir.Fixed(testdir.Text("Ready")), testdir.Fixed(testdir.Reply(reserve)),
+		chatToolReply(t, reserve.CallID, testdir.Text("Reservation declined."), "MCP 호출 막힘", "거부 규칙"),
+		testdir.Fixed(testdir.Reply(lookup)), chatToolReply(t, lookup.CallID, testdir.Text("Lookup complete."), "desk received lookup")))
 	var list struct{ Invalid []struct{ Reason string } }
 	s.get("/api/permissions", &list)
 	if len(list.Invalid) != 3 {
@@ -268,7 +253,7 @@ func TestSRTChatMCPPermissionRules(t *testing.T) {
 		t.Fatalf("rule file rewritten: %s, %v", got, err)
 	}
 	s.sendMessage(s.path, "Reserve")
-	s.chatAnswer("Reserve", "MCP 호출 막힘", "거부 규칙")
+	s.chatFinish("Reserve")
 	s.sendMessage(s.path, "Look up")
 	var id string
 	waitConsole(t, s.events, "MCP permission", func() bool {
@@ -279,5 +264,5 @@ func TestSRTChatMCPPermissionRules(t *testing.T) {
 	})
 	s.call("POST", s.path+"/asks/"+id, map[string]any{"decision": "rule", "rule": map[string]string{"effect": "allow", "action": "mcp", "target": "desk"}}, 400)
 	s.call("POST", s.path+"/asks/"+id, map[string]string{"decision": "allow_once"}, 200)
-	s.chatAnswer("Look up", "desk received lookup")
+	s.chatFinish("Look up")
 }

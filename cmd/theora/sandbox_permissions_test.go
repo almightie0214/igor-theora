@@ -9,17 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func sandboxWrites(words ...string) map[string]func(codex.Request) codex.Item {
-	actions := map[string]func(codex.Request) codex.Item{}
-	for _, word := range words {
-		actions[word] = sandboxCall("write", "path", "note.txt", "content", word)
-	}
-	return actions
+func (c *sandboxChat) sandboxWrite(word string) {
+	c.t.Helper()
+	c.sandboxSend(word, testdir.CallReply("write", "path", "note.txt", "content", word))
 }
 
 func (c *sandboxChat) sandboxNote(want string) {
@@ -38,7 +34,7 @@ func TestSRTSandboxEditRules(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	otherRepo := projectRepo(t)
-	c := sandboxConsole(t, sandboxWrites("Try writing", "Write again"))
+	c := sandboxConsole(t)
 	c.mode = "edit"
 	c.sandboxOpen()
 	first := permission.Rule{Project: c.repo, Action: "write", Target: "draft.txt", Effect: "deny"}
@@ -55,23 +51,23 @@ func TestSRTSandboxEditRules(t *testing.T) {
 	slot := fmt.Sprintf("/api/permissions/%d", index)
 	c.call("DELETE", slot, first, 200)
 	c.call("DELETE", slot, first, 400)
-	c.sendMessage(c.path, "Try writing")
-	if got := c.sandboxReply("Try writing"); !strings.Contains(got, "거부") {
+	c.sandboxWrite("Try writing")
+	if got := c.sandboxResult("Try writing"); !strings.Contains(got, "거부") {
 		t.Fatalf("write result: %s", got)
 	}
 	c.sandboxNote("")
 	other := *c
 	other.repo = otherRepo
 	other.sandboxOpen()
-	other.sendMessage(other.path, "Try writing")
-	if out := other.sandboxReply("Try writing"); strings.HasPrefix(out, "error:") {
+	other.sandboxWrite("Try writing")
+	if out := other.sandboxResult("Try writing"); strings.HasPrefix(out, "error:") {
 		t.Fatal(out)
 	}
 	other.sandboxNote("Try writing")
 
 	c.call("DELETE", slot, second, 200)
-	c.sendMessage(c.path, "Write again")
-	c.sandboxReply("Write again")
+	c.sandboxWrite("Write again")
+	c.sandboxResult("Write again")
 	c.sandboxNote("Write again")
 }
 
@@ -79,17 +75,17 @@ func TestSRTSandboxEditRules(t *testing.T) {
 func TestSRTSandboxLiveMode(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
-	c := sandboxConsole(t, sandboxWrites("First edit", "Next edit"))
+	c := sandboxConsole(t)
 	c.sandboxOpen()
 	path := c.path + "/mode"
 	c.call("PUT", path, map[string]string{"mode": "edit"}, 200)
-	c.sendMessage(c.path, "First edit")
-	c.sandboxReply("First edit")
+	c.sandboxWrite("First edit")
+	c.sandboxResult("First edit")
 	c.sandboxNote("First edit")
 	c.call("PUT", path, map[string]string{"mode": "default"}, 200)
-	c.sendMessage(c.path, "Next edit")
+	c.sandboxWrite("Next edit")
 	c.sandboxAnswer(c.sandboxPending(), "deny")
-	c.sandboxReply("Next edit")
+	c.sandboxResult("Next edit")
 	c.sandboxNote("First edit")
 }
 
@@ -97,18 +93,18 @@ func TestSRTSandboxLiveMode(t *testing.T) {
 func TestSRTSandboxPermissionAnswer(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
-	c := sandboxConsole(t, sandboxWrites("Allowed edit", "Refused edit", "Restricted edit"))
+	c := sandboxConsole(t)
 	c.sandboxOpen()
 	for _, tc := range []struct{ word, decision string }{
 		{"Allowed edit", "allow_once"}, {"Refused edit", "deny"}, {"Restricted edit", "allow_once"},
 	} {
-		c.sendMessage(c.path, tc.word)
+		c.sandboxWrite(tc.word)
 		p := c.sandboxPending()
 		if tc.word == "Restricted edit" {
 			c.call("POST", "/api/permissions", permission.Rule{Project: c.repo, Action: "write", Target: "note.txt", Effect: "deny"}, 200)
 		}
 		c.sandboxAnswer(p, tc.decision)
-		c.sandboxReply(tc.word)
+		c.sandboxResult(tc.word)
 		c.sandboxNote("Allowed edit")
 	}
 }

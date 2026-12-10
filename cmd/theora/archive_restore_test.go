@@ -83,7 +83,7 @@ func checkArchivedResume(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	j.onPlan = func(context.Context) error { cancel(); return context.Canceled }
-	if err := taskRunner(t, j.home, j.profile, j.id, j.answer)(ctx); !errors.Is(err, context.Canceled) {
+	if err := taskRunner(t, j.home, j.profile, j.id, j.answer())(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("interrupt run: %v", err)
 	}
 	c := startConsole(t, j.home, j.profile, "")

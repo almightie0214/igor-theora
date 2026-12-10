@@ -2,7 +2,6 @@ package main_test
 
 import (
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,24 +34,24 @@ func TestSRTProfilePrograms(t *testing.T) {
 	t.Setenv("PATH", strings.Join([]string{bin, filepath.Join(profile, ".theora"), os.Getenv("PATH")}, string(os.PathListSeparator)))
 	repo, other := projectRepo(t), projectRepo(t)
 	line := fmt.Sprintf(`locate-fixture.exe locate-fixture.exe && "%s" -S -c "print('python in fixture')" && git -C "%s" log -1 --format=%%s`, py, other)
-	model := testdir.ModelServer(t, func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		var outputs []string
-		for _, item := range q.Items {
-			if item.Kind == "function_call_output" {
-				outputs = append(outputs, item.Output)
-			}
-		}
-		if len(outputs) > 0 {
-			return testdir.Text("Programs " + strings.Join(outputs, "\n")), nil
-		}
-		return testdir.Reply(testdir.Call("shell", "command", line), testdir.Call("shell", "command", "echo second-result"),
-			testdir.Call("shell", "command", "echo background", "background", true), testdir.Call("shell_output", "id", 1)), nil
-	})
+	provider := make(chatProvider)
+	model := testdir.ModelServer(t, provider.chatServe)
+	calls := []codex.Item{testdir.Call("shell", "command", line), testdir.Call("shell", "command", "echo second-result"),
+		testdir.Call("shell", "command", "echo background", "background", true), testdir.Call("shell_output", "id", 1)}
 	api := startConsole(t, home, profile, model)
-	c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: repo, eventsCh: api.events(t.Context(), "")}
+	c := &sandboxChat{testConsole: api, home: home, profile: profile, repo: repo, eventsCh: api.events(t.Context(), ""), provider: provider}
 	defer c.sandboxRestartForCleanup()
 	c.path = c.createConversationWithMode(repo, "Programs", "auto")
-	out := c.sandboxReply("Programs")
+	receive(t, provider, c.eventsCh, "program request").reply <- testdir.Reply(calls...)
+	result := receive(t, provider, c.eventsCh, "program results")
+	var outputs []string
+	for _, call := range calls {
+		outputs = append(outputs, testdir.ToolOutput(result.input, call.CallID))
+	}
+	out := strings.Join(outputs, "\n")
+	result.reply <- testdir.Text("Programs finished.")
+	s := chatSession{testConsole: api, events: c.eventsCh, path: c.path}
+	s.chatFinish("Programs")
 	if count := strings.Count(out, "샌드박스 읽기 허락에서 제외한 프로필 폴더"); count != 1 || !strings.HasPrefix(out, "샌드박스 읽기 허락에서 제외한 프로필 폴더") {
 		t.Fatalf("sandbox notice repeated %d times: %s", count, out)
 	}

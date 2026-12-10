@@ -41,34 +41,38 @@ func consoleNewJob(t *testing.T) *consoleJob {
 	return consoleAddJob(t, home, profile, projectRepo(t))
 }
 
-func (j *consoleJob) answer(r *http.Request, req codex.Request) (codex.Response, error) {
-	for _, tool := range req.Tools {
-		switch tool.Name {
-		case "spawn":
+func (j *consoleJob) answers() map[string]testdir.Answer {
+	plan := append(slices.Clone(j.plan),
+		testdir.Call("spawn", "description", "Write the edition note"),
+		testdir.Call("wait"),
+		testdir.Call("propose_done", "reason", "edition ready"))
+	planner := testdir.Turns(testdir.Reply(plan...))
+	return map[string]testdir.Answer{
+		"planner": func(r *http.Request, q codex.Request) (codex.Response, error) {
 			if j.onPlan != nil {
 				if err := j.onPlan(r.Context()); err != nil {
 					return codex.Response{}, err
 				}
 			}
-			items := append(slices.Clone(j.plan),
-				testdir.Call("spawn", "description", "Write the edition note"),
-				testdir.Call("wait"),
-				testdir.Call("propose_done", "reason", "edition ready"))
-			return testdir.Reply(items...), nil
-		case "write":
-			items := append(slices.Clone(j.work),
-				testdir.Call("write", "path", "edition.txt", "content", "First edition\n"),
-				testdir.Call("report", "status", "done", "summary", "edition ready"))
-			items = append(items, j.afterReport...)
-			return testdir.Reply(items...), nil
-		}
+			return planner(r, q)
+		},
+		"author": testdir.Turns(j.workReply()),
+		"review": testdir.Fixed(testdir.NoFindings()),
 	}
-	return testdir.NoFindings(), nil
 }
+
+func (j *consoleJob) workReply() codex.Response {
+	work := append(slices.Clone(j.work),
+		testdir.Call("write", "path", "edition.txt", "content", "First edition\n"),
+		testdir.Call("report", "status", "done", "summary", "edition ready"))
+	return testdir.Reply(append(work, j.afterReport...)...)
+}
+
+func (j *consoleJob) answer() testdir.Answer { return testdir.ByModel(j.answers()) }
 
 func (j *consoleJob) finish() {
 	j.t.Helper()
-	if err := taskRunner(j.t, j.home, j.profile, j.id, j.answer)(j.t.Context()); err != nil {
+	if err := taskRunner(j.t, j.home, j.profile, j.id, j.answer())(j.t.Context()); err != nil {
 		j.t.Fatal(err)
 	}
 }
@@ -126,7 +130,7 @@ func checkConsoleTaskStates(t *testing.T, reason string) {
 			return ctx.Err()
 		}
 	}
-	run := taskRunner(j.t, j.home, j.profile, j.id, j.answer)
+	run := taskRunner(j.t, j.home, j.profile, j.id, j.answer())
 	events := c.events(t.Context(), "")
 	ctx, cancel := testdir.IdleContext(t.Context(), events, 30*time.Second)
 	var wg sync.WaitGroup
@@ -206,35 +210,37 @@ func TestSRTTaskNetwork(t *testing.T) {
 	const projectInstructions = "# CLAUDE.md\nCheck the project files."
 	var contractBytes atomic.Int64
 	firstRun := make(chan *os.Process, 1)
-	var planned atomic.Bool
-	model := testdir.ModelServer(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
-		if testdir.HasTool(q, "spawn") && planned.Swap(true) {
-			return testdir.Reply(testdir.Call("wait"), testdir.Call("propose_done", "reason", "edition ready")), nil
+	answers := j.answers()
+	answers["planner"] = testdir.Steps(answers["planner"], testdir.Fixed(testdir.Reply(testdir.Call("wait"), testdir.Call("propose_done", "reason", "edition ready"))))
+	answers["classifier"] = network.scores(t)
+	networkCall := testdir.Call("shell", "command", networkCommand)
+	checkContract := func(q codex.Request) {
+		if !testdir.ContainsText(q, projectInstructions) {
+			t.Error("missing project instructions")
 		}
-		if testdir.HasTool(q, "submit_scores") {
-			return network.score(t, q)
-		}
-		if testdir.HasTool(q, "write") {
-			if !testdir.ContainsText(q, projectInstructions) {
-				t.Error("missing project instructions")
+		contractBytes.Store(int64(len(q.Instructions) + len(projectInstructions)))
+	}
+	author := answers["author"]
+	answers["author"] = testdir.Steps(
+		testdir.Check(testdir.Reply(networkCall), checkContract),
+		func(_ *http.Request, q codex.Request) (codex.Response, error) {
+			checkContract(q)
+			if testdir.ToolOutput(q, networkCall.CallID) == "" {
+				t.Error("missing first network command result before interruption")
 			}
-			contractBytes.Store(int64(len(q.Instructions) + len(projectInstructions)))
-			if !slices.ContainsFunc(q.Items, func(item codex.Item) bool { return item.Kind == "function_call_output" }) {
-				return testdir.CallReply("shell", "command", networkCommand), nil
+			// The provider has received the first command result, so its log is on disk.
+			if err := (<-firstRun).Kill(); err != nil {
+				t.Error(err)
 			}
-			select {
-			case process := <-firstRun:
-				// The provider has received the first command result, so its log is on disk.
-				if err := process.Kill(); err != nil {
-					t.Error(err)
-				}
-				return codex.Response{}, context.Canceled
-			default:
-			}
-		}
-		network.review(t, j, q)
-		return j.answer(r, q)
-	})
+			return codex.Response{}, context.Canceled
+		},
+		func(r *http.Request, q codex.Request) (codex.Response, error) {
+			checkContract(q)
+			return author(r, q)
+		},
+	)
+	answers["review"] = testdir.Check(testdir.NoFindings(), func(q codex.Request) { network.review(t, j, q) })
+	model := testdir.ModelServer(t, testdir.ByModel(answers))
 	run := childCLI(t, j.home, j.profile, model, "run", j.id)
 	var diagnostic strings.Builder
 	run.Stderr = &diagnostic
@@ -315,19 +321,26 @@ func TestConsoleFilePatch(t *testing.T) {
 		j.plan = append(j.plan, testdir.Call("spawn", "description", description), testdir.Call("wait"))
 	}
 	large := "Edition appendix\n" + strings.Repeat("A line in the appendix.\n", 14000) + "End of appendix\n"
-	j.onPlan = func(context.Context) error {
+	author := sync.OnceValue(func() testdir.Answer {
 		work, err := filepath.Glob(filepath.Join(j.home, "theora-work", "*", "work"))
 		if err != nil || len(work) != 1 {
-			return fmt.Errorf("expected one fixture workspace, found %v: %v", work, err)
+			t.Errorf("expected one fixture workspace, found %v: %v", work, err)
+			return func(*http.Request, codex.Request) (codex.Response, error) {
+				return codex.Response{}, &testdir.HTTPError{Status: http.StatusBadRequest, Body: "workspace unavailable"}
+			}
 		}
 		j.work = []codex.Item{
 			testdir.Call("write", "path", filepath.Join(work[0], "appendix.txt"), "content", large),
 			testdir.Call("shell", "command", "echo preface > preface.txt"),
 			testdir.Call("shell", "command", "echo chapter >> chapter.txt"),
 		}
-		return nil
+		return testdir.Turns(j.workReply(), j.workReply(), j.workReply())
+	})
+	answers := j.answers()
+	answers["author"] = func(r *http.Request, q codex.Request) (codex.Response, error) { return author()(r, q) }
+	if err := taskRunner(t, j.home, j.profile, j.id, testdir.ByModel(answers))(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	j.finish()
 	c := startConsole(t, j.home, j.profile, "")
 	var listing struct {
 		Files []struct {
@@ -404,51 +417,38 @@ func TestConsolePieceActivityAcrossRounds(t *testing.T) {
 	j := consoleNewJob(t)
 	c := startConsole(t, j.home, j.profile, "")
 	const note = "판본 날짜를 넣어 주세요."
-	var writes, reviews, plans atomic.Int32
 	started, release := make(chan struct{}), make(chan struct{})
-	run := taskRunner(t, j.home, j.profile, j.id, func(r *http.Request, q codex.Request) (codex.Response, error) {
-		call := testdir.Call
-		switch {
-		case testdir.HasTool(q, "spawn"):
-			if plans.Add(1) == 1 {
-				return testdir.Reply(call("spawn", "description", "판본 안내 작성"), call("wait"), call("spawn", "description", "파일 목록 작성"), call("wait"), call("propose_done", "reason", "안내 작성")), nil
-			}
-			return testdir.Reply(call("review", "piece", "p2", "focus", "목록 확인"), call("fix", "piece", "p1", "findings", []int{1}), call("wait"), call("propose_done", "reason", "날짜 확인")), nil
-		case testdir.ContainsText(q, "# Piece p2"):
-			res := testdir.NoFindings()
-			if testdir.HasTool(q, "write") {
-				res = testdir.Reply(call("write", "path", "files.txt", "content", "edition.txt"), call("report", "status", "done", "summary", "파일 목록"))
-			}
-			res.Usage = codex.Usage{Input: 45, CachedInput: 5}
-			return res, nil
-		case testdir.HasTool(q, "write"):
-			var res codex.Response
-			switch writes.Add(1) {
-			case 1:
-				res = testdir.Reply(call("write", "path", "edition.txt", "content", "초판"), call("report", "status", "done", "summary", "초판 안내"))
-			case 2:
-				res = testdir.CallReply("write", "path", "edition.txt", "content", "12월 9일 초판")
-			case 3:
+	call := testdir.Call
+	withUsage := func(res codex.Response, input, cached, output int) codex.Response {
+		res.Usage = codex.Usage{Input: input, CachedInput: cached, Output: output}
+		return res
+	}
+	run := taskRunner(t, j.home, j.profile, j.id, testdir.ByModel(map[string]testdir.Answer{
+		"planner": testdir.Turns(
+			testdir.Reply(call("spawn", "description", "판본 안내 작성"), call("wait"), call("spawn", "description", "파일 목록 작성"), call("wait"), call("propose_done", "reason", "안내 작성")),
+			testdir.Reply(call("review", "piece", "p2", "focus", "목록 확인"), call("fix", "piece", "p1", "findings", []int{1}), call("wait"), call("propose_done", "reason", "날짜 확인")),
+		),
+		"author": testdir.Steps(
+			testdir.Fixed(withUsage(testdir.Reply(call("write", "path", "edition.txt", "content", "초판"), call("report", "status", "done", "summary", "초판 안내")), 100, 20, 12)),
+			testdir.Fixed(withUsage(testdir.Reply(call("write", "path", "files.txt", "content", "edition.txt"), call("report", "status", "done", "summary", "파일 목록")), 45, 5, 0)),
+			testdir.Fixed(withUsage(testdir.CallReply("write", "path", "edition.txt", "content", "12월 9일 초판"), 200, 20, 12)),
+			func(r *http.Request, _ codex.Request) (codex.Response, error) {
 				close(started)
 				select {
 				case <-release:
 				case <-r.Context().Done():
 					return codex.Response{}, r.Context().Err()
 				}
-				res = testdir.CallReply("report", "status", "done", "summary", "날짜 추가", "dispositions", []session.Disposition{{Number: 1, Action: "fixed", Cause: "날짜 누락", Reason: "안내에 날짜를 적음"}})
-			default:
-				return codex.Response{}, fmt.Errorf("unexpected revision request")
-			}
-			res.Usage = codex.Usage{Input: 100 * int(writes.Load()), CachedInput: 20, Output: 12}
-			return res, nil
-		case testdir.ContainsText(q, "# 원인 확인"):
-			return testdir.CallReply("report", "checks", []session.CauseCheck{{Number: 1, Closed: true, Reason: "날짜 확인"}}), nil
-		case reviews.Add(1) == 1:
-			return testdir.CallReply("report", "findings", []session.Finding{{Number: 1, Location: "edition.txt", Observation: note, Expected: "날짜 포함"}}), nil
-		default:
-			return testdir.NoFindings(), nil
-		}
-	})
+				return withUsage(testdir.CallReply("report", "status", "done", "summary", "날짜 추가", "dispositions", []session.Disposition{{Number: 1, Action: "fixed", Cause: "날짜 누락", Reason: "안내에 날짜를 적음"}}), 300, 20, 12), nil
+			},
+		),
+		"review": testdir.Turns(
+			testdir.CallReply("report", "findings", []session.Finding{{Number: 1, Location: "edition.txt", Observation: note, Expected: "날짜 포함"}}),
+			withUsage(testdir.NoFindings(), 45, 5, 0),
+			testdir.CallReply("report", "checks", []session.CauseCheck{{Number: 1, Closed: true, Reason: "날짜 확인"}}),
+			testdir.NoFindings(),
+		),
+	}))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	var workers sync.WaitGroup

@@ -37,17 +37,15 @@ func TestSRTAccountLogin(t *testing.T) {
 		t.Fatalf("login: %v: %s", err, out)
 	}
 	const second = "coral-fixture-second"
-	model := testdir.ModelServer(t, func(r *http.Request, _ codex.Request) (codex.Response, error) {
-		if r.Host == "inference.coralbricks.ai" {
-			switch r.Header.Get("Authorization") {
-			case "Bearer " + key:
-				return testdir.Text("First account replied."), nil
-			case "Bearer " + second:
-				return testdir.Text("Second account replied."), nil
+	reply := func(account, text string) testdir.Answer {
+		return func(r *http.Request, _ codex.Request) (codex.Response, error) {
+			if r.Host != "inference.coralbricks.ai" || r.Header.Get("Authorization") != "Bearer "+account {
+				t.Error("Coral request used the wrong host or account")
 			}
+			return testdir.Text(text), nil
 		}
-		return codex.Response{}, &testdir.HTTPError{Status: 401}
-	})
+	}
+	model := testdir.ModelServer(t, testdir.Steps(reply(key, "First account replied."), reply(second, "Second account replied.")))
 	repo := projectRepo(t)
 	c := startConsole(t, home, profile, model)
 	events := c.events(t.Context(), "")
@@ -240,6 +238,8 @@ func TestAccountRefreshModels(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
 	roles := allRoles(modelTarget("codex", "chat"))
+	// The catalog refresh deduplicates a target shared by the required roles.
+	roles.Orchestrator, roles.Implementer, roles.Reviewer = roles.Assistant, roles.Assistant, roles.Assistant
 	roles.Reader = []config.Target{{Provider: "codex", Model: "second", Effort: "low"}}
 	writeSettings(t, home, roles)
 	testdir.WriteJSON(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), accountOAuth("codex"))

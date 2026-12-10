@@ -2,10 +2,8 @@ package taskloop_test
 
 import (
 	"encoding/json"
-	"net/http"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -27,31 +25,25 @@ func TestTaskPieceReviewHistory(t *testing.T) {
 	check := session.CauseCheck{Number: 1, Closed: true, Reason: evidence}
 	f.coord = turns(respond(call("spawn", "description", "Write the opening chapter"), call("wait"), call("review", "piece", "p1", "focus", first), call("wait"), call("review", "piece", "p1", "focus", again), call("propose_done", "reason", "chapter reviewed")))
 	f.impl = turns(respond(write("document.txt", "Opening paragraph."), done()), respond(write("document.txt", "# Chapter one\nOpening paragraph."), call("report", "status", "done", "summary", "Restored heading", "dispositions", []session.Disposition{fix})))
-	var checked, reviewed atomic.Bool
-	f.review = func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		if !testdir.ContainsText(q, "# Piece ") {
-			return testdir.NoFindings(), nil
-		}
-		// A previous tool call is part of the conversation, even when the new prompt summarizes the same finding.
-		earlierReport := func(text string) bool {
-			return slices.ContainsFunc(q.Items, func(i codex.Item) bool { return i.Name == "report" && strings.Contains(i.Arguments, text) })
-		}
-		switch {
-		case testdir.ContainsText(q, again):
-			reviewed.Store(earlierReport(issue) && earlierReport(evidence))
-			return testdir.NoFindings(), nil
-		case testdir.ContainsText(q, "# 원인 확인"):
-			checked.Store(earlierReport(issue))
-			return respond(call("report", "checks", []session.CauseCheck{check})), nil
-		case testdir.ContainsText(q, first):
-			return respond(call("report", "findings", []session.Finding{finding})), nil
-		}
-		return taskUnexpected(q)
+	checkHistory := func(prompt string, reply codex.Response, reports ...string) testdir.Answer {
+		return testdir.Check(reply, func(q codex.Request) {
+			if !testdir.ContainsText(q, prompt) || !testdir.ContainsText(q, "# Piece ") {
+				t.Errorf("review did not receive %q for the piece", prompt)
+			}
+			for _, text := range reports {
+				if !slices.ContainsFunc(q.Items, func(i codex.Item) bool { return i.Name == "report" && strings.Contains(i.Arguments, text) }) {
+					t.Errorf("review did not retain the previous report %q", text)
+				}
+			}
+		})
 	}
+	f.review = testdir.Steps(
+		checkHistory(first, respond(call("report", "findings", []session.Finding{finding}))),
+		checkHistory("# 원인 확인", respond(call("report", "checks", []session.CauseCheck{check})), issue),
+		checkHistory(again, testdir.NoFindings(), issue, evidence),
+		testdir.Fixed(testdir.NoFindings()),
+	)
 	f.finish()
-	if !checked.Load() || !reviewed.Load() {
-		t.Errorf("previous review conversation available for cause check: %t, re-review: %t", checked.Load(), reviewed.Load())
-	}
 	taskCheckReviewRecord(t, f, "Write the opening chapter", finding, fix)
 }
 

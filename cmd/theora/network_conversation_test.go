@@ -4,7 +4,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -43,50 +42,39 @@ func TestSRTConversationNetworkDenied(t *testing.T) {
 	roles.Reader = []config.Target{modelTarget("codex", "reader")}
 	roles.Judge = []config.Target{modelTarget("codex", "judge")}
 	writeSettings(t, home, roles)
-	testdir.Write(t, filepath.Join(repo, "lookup.cjs"), testdir.FetchHosts("unused.collect.test"))
-	s := chatOpen(t, home, profile, repo, func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		last := testdir.LastItem(q)
-		switch q.Model {
-		case "judge":
-			var packet struct {
+	testdir.Write(t, filepath.Join(repo, "lookup.cjs"), testdir.FetchHosts([]string{"unused.collect.test"}))
+	shell := testdir.Call("shell", "command", "node lookup.cjs")
+	fetch := testdir.Call("fetch", "url", page)
+	s := chatOpen(t, home, profile, repo, testdir.ByModel(map[string]testdir.Answer{
+		"chat": testdir.Steps(testdir.Fixed(testdir.Text("Ready")),
+			testdir.Fixed(testdir.CallReply("web_read", "url", page, "question", "What is the schedule?")),
+			testdir.Fixed(testdir.Reply(shell)),
+			chatToolReply(t, shell.CallID, testdir.Text("Network access denied."), "네트워크 막힘: unused.collect.test —")),
+		"reader": testdir.Steps(testdir.Fixed(testdir.Reply(fetch)),
+			chatToolReply(t, fetch.CallID, testdir.CallReply("result", "found", true, "items", []string{article}), article)),
+		"judge": testdir.Steps(testdir.Check(testdir.CallReply("submit_scores", "needed", 0.07, "carries_data", 0.8), func(q codex.Request) {
+			type packet struct {
 				State struct {
 					Work, Host string
 					Port       int
-					Commands   []string `json:"running_commands"`
+					Commands   []string "json:\"running_commands\""
 				}
 			}
-			if len(q.Items) != 1 || json.Unmarshal([]byte(last.Text), &packet) != nil || packet.State.Work != request+"\n"+more || packet.State.Host != "unused.collect.test" || packet.State.Port != 80 || !slices.Equal(packet.State.Commands, []string{"node lookup.cjs"}) || strings.Contains(last.Text, article) {
-				t.Errorf("judge input %s", last.Text)
+			input, err := testdir.JSONInput[packet](q)
+			if state := input.State; err != nil || state.Work != request+"\n"+more || state.Host != "unused.collect.test" || state.Port != 80 ||
+				!slices.Equal(state.Commands, []string{"node lookup.cjs"}) || testdir.ContainsText(q, article) {
+				t.Errorf("judge input %+v: %v", q.Items, err)
 			}
 			judgments.Add(1)
-			return testdir.CallReply("submit_scores", "needed", 0.07, "carries_data", 0.8), nil
-		case "reader":
-			if last.Kind == "function_call_output" {
-				if !strings.Contains(last.Output, article) {
-					t.Errorf("article not read: %s", last.Output)
-				}
-				return testdir.CallReply("result", "found", true, "items", []string{article}), nil
-			}
-			return testdir.CallReply("fetch", "url", page), nil
-		}
-		if last.Text == request {
-			return testdir.CallReply("web_read", "url", page, "question", "What is the schedule?"), nil
-		}
-		if last.Text == more {
-			return testdir.CallReply("shell", "command", "node lookup.cjs"), nil
-		}
-		if last.Kind == "function_call_output" {
-			return testdir.Text(last.Output), nil
-		}
-		return testdir.Text("Ready"), nil
-	})
+		})),
+	}))
 	s.call("POST", "/api/permissions", permission.Rule{Action: "web", Effect: "allow", Target: "127.0.0.1"}, 200)
 	s.call("PUT", s.path+"/mode", map[string]string{"mode": "auto"}, 200)
 	s.sendMessage(s.path, request)
 	receive(t, reading, s.events, "reader fetching the article")
 	s.sendMessage(s.path, more)
 	close(release)
-	s.chatAnswer(more, "네트워크 막힘: unused.collect.test —")
+	s.chatFinish(more)
 	if judgments.Load() != 1 || hits.Load() != 0 {
 		t.Fatalf("judgments %d, requests %d", judgments.Load(), hits.Load())
 	}
@@ -120,12 +108,12 @@ func TestSRTConversationInstall(t *testing.T) {
 		hits.Add(1)
 		w.Write(archive.Bytes())
 	})
-	c := sandboxConsole(t, map[string]func(codex.Request) codex.Item{"Install dependency": sandboxCall("shell", "command", "npm install --registry=http://registry.npmjs.org --replace-registry-host=never --no-audit --no-fund --ignore-scripts --fetch-retries=0 http://registry.npmjs.org/sample.tgz")})
+	c := sandboxConsole(t)
 	c.mode = "auto"
 	testdir.Write(t, filepath.Join(c.repo, "package.json"), `{"name":"project","version":"1.0.0","private":true}`)
 	c.sandboxOpen()
-	c.sendMessage(c.path, "Install dependency")
-	if out := c.sandboxReply("Install dependency"); !strings.Contains(out, "exit_code=0") {
+	c.sandboxSend("Install dependency", testdir.CallReply("shell", "command", "npm install --registry=http://registry.npmjs.org --replace-registry-host=never --no-audit --no-fund --ignore-scripts --fetch-retries=0 http://registry.npmjs.org/sample.tgz"))
+	if out := c.sandboxResult("Install dependency"); !strings.Contains(out, "exit_code=0") {
 		t.Fatal(out)
 	}
 	if hits.Load() == 0 {
@@ -141,11 +129,11 @@ func TestSRTConversationNetworkCard(t *testing.T) {
 	testdir.SRT(t)
 	var hits atomic.Int32
 	testdir.Upstream(t, func(w http.ResponseWriter, r *http.Request) { hits.Add(1); io.WriteString(w, "fixture package") })
-	c := sandboxConsole(t, map[string]func(codex.Request) codex.Item{"Download package": sandboxCall("shell", "command", "node download.cjs")})
-	testdir.Write(t, filepath.Join(c.repo, "download.cjs"), testdir.FetchHosts("node-dist.test"))
+	c := sandboxConsole(t)
+	testdir.Write(t, filepath.Join(c.repo, "download.cjs"), testdir.FetchHosts([]string{"node-dist.test"}))
 	for i := range 2 {
 		c.sandboxOpen()
-		c.sendMessage(c.path, "Download package")
+		c.sandboxSend("Download package", testdir.CallReply("shell", "command", "node download.cjs"))
 		shell := c.sandboxPending()
 		if shell.Action != "shell" {
 			t.Fatal(shell)
@@ -158,7 +146,7 @@ func TestSRTConversationNetworkCard(t *testing.T) {
 			}
 			c.call("POST", c.path+"/asks/"+p.ID, map[string]any{"decision": "rule", "rule": permission.Rule{Action: "web", Effect: "allow", Target: p.Target, Project: c.repo}}, 200)
 		}
-		if got := c.sandboxReply("Download package"); !strings.Contains(got, "fixture package") {
+		if got := c.sandboxResult("Download package"); !strings.Contains(got, "fixture package") {
 			t.Fatal(got)
 		}
 	}

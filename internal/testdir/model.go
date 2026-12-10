@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -39,7 +40,13 @@ func Model(t *testing.T, answer Answer) *http.Client {
 // ModelServer exposes the same provider to a child CLI process.
 func ModelServer(t *testing.T, answer Answer) string {
 	t.Helper()
-	return Server(t, func(w http.ResponseWriter, r *http.Request) {
+	return Server(t, ModelHandler(t, answer))
+}
+
+// ModelHandler serves a Responses fixture alongside other provider protocols.
+func ModelHandler(t *testing.T, answer Answer) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.NotFound(w, r)
 			return
@@ -64,7 +71,7 @@ func ModelServer(t *testing.T, answer Answer) string {
 			panic(http.ErrAbortHandler)
 		}
 		WriteModelResponse(t, w, res)
-	})
+	}
 }
 
 // ReadModelRequest decodes a Responses request and leaves the raw JSON readable from its body.
@@ -159,4 +166,61 @@ func Server(t *testing.T, handler http.HandlerFunc) string {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	return server.URL
+}
+
+// Fixed always returns the same response.
+func Fixed(reply codex.Response) Answer {
+	return func(*http.Request, codex.Request) (codex.Response, error) { return reply, nil }
+}
+
+// Turns serves a finite list of responses in order.
+func Turns(replies ...codex.Response) Answer {
+	steps := make([]Answer, len(replies))
+	for i, reply := range replies {
+		steps[i] = Fixed(reply)
+	}
+	return Steps(steps...)
+}
+
+// Steps serves ordered responses that may also check input or simulate HTTP errors.
+func Steps(steps ...Answer) Answer {
+	next := Sequence(steps...)
+	return func(r *http.Request, q codex.Request) (codex.Response, error) {
+		step, ok := next()
+		if !ok {
+			return codex.Response{}, &HTTPError{Status: http.StatusBadRequest, Body: "{\"error\":{\"message\":\"unexpected additional fixture request\"}}"}
+		}
+		return step(r, q)
+	}
+}
+
+// Sequence hands out each scripted step once, in arrival order.
+func Sequence[T any](steps ...T) func() (T, bool) {
+	var index atomic.Int64
+	return func() (T, bool) {
+		n := int(index.Add(1)) - 1
+		if n >= len(steps) {
+			var zero T
+			return zero, false
+		}
+		return steps[n], true
+	}
+}
+
+// ByModel routes a request to the script for the configured model.
+func ByModel(answers map[string]Answer) Answer {
+	return func(r *http.Request, q codex.Request) (codex.Response, error) {
+		if answer := answers[q.Model]; answer != nil {
+			return answer(r, q)
+		}
+		return codex.Response{}, &HTTPError{Status: http.StatusBadRequest, Body: fmt.Sprintf("unexpected model %q", q.Model)}
+	}
+}
+
+// Check verifies input at the provider boundary before returning the fixed reply.
+func Check(reply codex.Response, check func(codex.Request)) Answer {
+	return func(_ *http.Request, q codex.Request) (codex.Response, error) {
+		check(q)
+		return reply, nil
+	}
 }

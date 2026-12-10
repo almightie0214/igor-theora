@@ -2,7 +2,6 @@ package taskloop_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,10 +15,6 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func taskUnexpected(q codex.Request) (codex.Response, error) {
-	return codex.Response{}, &testdir.HTTPError{Status: 400, Body: fmt.Sprintf("unexpected request to %s", q.Model)}
-}
-
 // Behavior 28: an implementer completes the file with the earlier correction after its context fills.
 func TestTaskImplementerKeepsCorrection(t *testing.T) {
 	t.Parallel()
@@ -30,25 +25,27 @@ func TestTaskImplementerKeepsCorrection(t *testing.T) {
 		call("answer", "piece", "p1", "text", correction), call("wait"),
 		call("propose_done", "reason", "cover finished"),
 	))
-	f.impl = func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		last := testdir.LastItem(q)
-		switch {
-		case strings.Contains(last.Text, "작업 메모를 JSON"):
-			memo := `{"plan":"finish the cover","remaining":[],"findings":[],"blockers":[],"discarded":[],"decisions":[],"title":"cover","decision":"","history":"","instructions":[]}`
-			return respond(codex.Item{Kind: "message", Role: "assistant", Text: memo}), nil
-		case testdir.ContainsText(q, "# 작업 메모"):
+	read := respond(call("read", "path", "base.txt"))
+	read.Usage.Input = 990
+	memo := "{\"plan\":\"finish the cover\",\"remaining\":[],\"findings\":[],\"blockers\":[],\"discarded\":[],\"decisions\":[],\"title\":\"cover\",\"decision\":\"\",\"history\":\"\",\"instructions\":[]}"
+	f.impl = testdir.Steps(
+		testdir.Fixed(respond(write("cover.txt", "First edition\nCover: blue"), call("ask", "question", "Which color should replace blue?"))),
+		testdir.Check(read, func(q codex.Request) {
 			if !testdir.ContainsText(q, correction) {
-				return taskUnexpected(q)
+				t.Error("implementer did not receive the correction")
 			}
-			return respond(call("edit", "path", "cover.txt", "old", "blue", "new", "saffron"), done()), nil
-		case testdir.ContainsText(q, correction):
-			res := respond(call("read", "path", "base.txt"))
-			res.Usage.Input = 990
-			return res, nil
-		default:
-			return respond(write("cover.txt", "First edition\nCover: blue"), call("ask", "question", "Which color should replace blue?")), nil
-		}
-	}
+		}),
+		testdir.Check(testdir.Text(memo), func(q codex.Request) {
+			if !testdir.ContainsText(q, "작업 메모를 JSON") {
+				t.Error("missing compaction request")
+			}
+		}),
+		testdir.Check(respond(call("edit", "path", "cover.txt", "old", "blue", "new", "saffron"), done()), func(q codex.Request) {
+			if !testdir.ContainsText(q, "# 작업 메모") || !testdir.ContainsText(q, correction) {
+				t.Error("compacted request did not retain the memo and correction")
+			}
+		}),
+	)
 	f.finish()
 	if got := f.file("cover.txt"); got != "First edition\nCover: saffron" {
 		t.Fatalf("cover: %q", got)
@@ -60,23 +57,29 @@ func TestTaskCoordinatorHandoff(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
 	f.task.Outcome = "Publish the indigo edition."
-	f.coord = func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		switch {
-		case slices.ContainsFunc(q.Items, func(i codex.Item) bool { return i.Kind == "function_call" && i.Name == "wait" }):
-			return codex.Response{}, &testdir.HTTPError{Status: 400, Body: `{"error":{"code":"context_length_exceeded","message":"context window full"}}`}
-		case testdir.ContainsText(q, "Which edition") && testdir.ContainsText(q, f.task.Outcome):
-			return respond(call("answer", "piece", "p1", "text", "Finish in indigo."), call("wait"), call("propose_done", "reason", "edition ready")), nil
-		case !testdir.ContainsText(q, "Which edition"):
-			return respond(call("spawn", "description", "Write the edition label"), call("wait")), nil
-		}
-		return taskUnexpected(q)
-	}
-	f.impl = func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		if testdir.ContainsText(q, "Finish in indigo.") {
-			return respond(write("edition.txt", "indigo"), done()), nil
-		}
-		return respond(call("ask", "question", "Which edition should I write?")), nil
-	}
+	wait := call("wait")
+	f.coord = testdir.Steps(
+		testdir.Fixed(respond(call("spawn", "description", "Write the edition label"), wait)),
+		func(_ *http.Request, q codex.Request) (codex.Response, error) {
+			if testdir.ToolOutput(q, wait.CallID) == "" {
+				t.Error("missing first wait result")
+			}
+			return codex.Response{}, &testdir.HTTPError{Status: 400, Body: "{\"error\":{\"code\":\"context_length_exceeded\",\"message\":\"context window full\"}}"}
+		},
+		testdir.Check(respond(call("answer", "piece", "p1", "text", "Finish in indigo."), call("wait"), call("propose_done", "reason", "edition ready")), func(q codex.Request) {
+			if !testdir.ContainsText(q, "Which edition") || !testdir.ContainsText(q, f.task.Outcome) {
+				t.Error("replacement coordinator did not receive the pending question and original outcome")
+			}
+		}),
+	)
+	f.impl = testdir.Steps(
+		testdir.Fixed(respond(call("ask", "question", "Which edition should I write?"))),
+		testdir.Check(respond(write("edition.txt", "indigo"), done()), func(q codex.Request) {
+			if !testdir.ContainsText(q, "Finish in indigo.") {
+				t.Error("implementer did not receive the answer")
+			}
+		}),
+	)
 	f.finish()
 	if got := f.file("edition.txt"); got != "indigo" {
 		t.Fatalf("edition: %q", got)
@@ -118,35 +121,43 @@ func TestTaskRollback(t *testing.T) {
 	f := newTask(t)
 	f.impl = turns(respond(write("chapter.txt", "keep this version"), done()), respond(write("chapter.txt", "failed attempt"), call("ask", "question", "Keep experimenting?")), respond(done()))
 	const choose = "select the earlier draft"
-	first := turns(respond(call("spawn", "description", "Draft the chapter"), call("wait"), call("spawn", "description", "Try another ending"), call("wait")))
-	f.coord = func(r *http.Request, q codex.Request) (codex.Response, error) {
-		var snapshot string
-		for _, item := range q.Items {
-			if item.Kind != "function_call_output" {
-				continue
-			}
-			var p struct {
+	var snapshot string
+	var refused codex.Item
+	firstWait := call("wait")
+	f.coord = testdir.Steps(
+		testdir.Fixed(respond(call("spawn", "description", "Draft the chapter"), firstWait)),
+		func(_ *http.Request, q codex.Request) (codex.Response, error) {
+			var event struct {
 				Piece  string
 				Report struct {
-					End string `json:"end_snapshot"`
+					EndSnapshot string `json:"end_snapshot"`
 				}
 			}
-			if json.NewDecoder(strings.NewReader(item.Output)).Decode(&p) == nil && p.Piece == "p1" && p.Report.End != "" {
-				snapshot = p.Report.End
+			out := testdir.ToolOutput(q, firstWait.CallID)
+			if err := json.NewDecoder(strings.NewReader(out)).Decode(&event); err != nil || event.Piece != "p1" || len(event.Report.EndSnapshot) != 40 {
+				t.Errorf("expected p1 end_snapshot in first wait result: %q (%v)", out, err)
+				return codex.Response{}, &testdir.HTTPError{Status: http.StatusBadRequest, Body: "missing p1 snapshot in first wait result"}
 			}
-		}
-		switch {
-		case snapshot == "":
-			return first(r, q)
-		case slices.ContainsFunc(q.Items, func(i codex.Item) bool { return i.Name == "answer" && strings.Contains(i.Arguments, choose) }):
-			return respond(call("rollback", "snapshot", snapshot), call("propose_done", "reason", "earlier draft restored")), nil
-		case testdir.ContainsText(q, "active pieces"):
+			snapshot = event.Report.EndSnapshot
+			refused = call("rollback", "snapshot", snapshot)
+			return respond(call("spawn", "description", "Try another ending"), call("wait")), nil
+		},
+		func(_ *http.Request, q codex.Request) (codex.Response, error) {
+			if !testdir.ContainsText(q, "Keep experimenting?") {
+				t.Error("missing active piece question")
+			}
+			return respond(refused), nil
+		},
+		func(_ *http.Request, q codex.Request) (codex.Response, error) {
+			if !strings.Contains(testdir.ToolOutput(q, refused.CallID), "active pieces") {
+				t.Error("rollback was not refused while the piece was active")
+			}
 			return respond(call("answer", "piece", "p2", "text", choose), call("wait")), nil
-		case testdir.ContainsText(q, "Keep experimenting?") && !slices.ContainsFunc(q.Items, func(i codex.Item) bool { return i.Name == "rollback" }):
-			return respond(call("rollback", "snapshot", snapshot)), nil
-		}
-		return taskUnexpected(q)
-	}
+		},
+		func(_ *http.Request, _ codex.Request) (codex.Response, error) {
+			return respond(call("rollback", "snapshot", snapshot), call("propose_done", "reason", "earlier draft restored")), nil
+		},
+	)
 	f.finish()
 	if got := f.file("chapter.txt"); got != "keep this version" {
 		t.Fatalf("restored chapter: %q", got)
@@ -157,12 +168,11 @@ func TestTaskRollback(t *testing.T) {
 func TestTaskRepeatedFailureStops(t *testing.T) {
 	t.Parallel()
 	f := newTask(t)
-	f.coord = func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		if !testdir.ContainsText(q, "draft") {
-			return respond(call("spawn", "description", "write draft"), call("wait"), call("propose_done", "reason", "draft ready")), nil
-		}
-		return respond(call("propose_done", "reason", "same draft")), nil
+	proposals := []codex.Response{respond(call("spawn", "description", "write draft"), call("wait"), call("propose_done", "reason", "draft ready"))}
+	for range 6 {
+		proposals = append(proposals, respond(call("propose_done", "reason", "same draft")))
 	}
+	f.coord = turns(proposals...)
 	gateBase(f, gate.Definition{Prepare: []string{}, Checks: []gate.Check{{Run: "git show HEAD:bibliography.txt"}}}, nil)
 	received := gateRecord(&f.coord)
 	f.finish()
@@ -198,15 +208,15 @@ func TestTaskRecordingFailureStops(t *testing.T) {
 	const next = "Prepare the release notes"
 	f.coord = turns(respond(call("spawn", "description", "Draft the chapter"), call("wait"),
 		call("decide", "situation", "Chapter recorded", "choice", next, "reason", "Ready to publish")))
-	f.impl = func(_ *http.Request, q codex.Request) (codex.Response, error) {
+	f.impl = func(_ *http.Request, _ codex.Request) (codex.Response, error) {
 		ref, err := testdir.Git(archive, "for-each-ref", "--format=%(refname)", "refs/theora/"+f.task.ID+"/*/snapshots")
 		if err != nil || !strings.HasPrefix(ref, "refs/theora/") || strings.ContainsAny(ref, "\r\n") {
 			t.Errorf("snapshot to lock: %q (%v)", ref, err)
-			return taskUnexpected(q)
+			return codex.Response{}, &testdir.HTTPError{Status: http.StatusBadRequest, Body: "fixture could not prepare the snapshot operation"}
 		}
 		if err := os.WriteFile(filepath.Join(archive, filepath.FromSlash(ref)+".lock"), nil, 0600); err != nil {
 			t.Error(err)
-			return taskUnexpected(q)
+			return codex.Response{}, &testdir.HTTPError{Status: http.StatusBadRequest, Body: "fixture could not prepare the snapshot operation"}
 		}
 		return respond(write("chapter.txt", "first edit"), write("followup.txt", "later edit"), done()), nil
 	}

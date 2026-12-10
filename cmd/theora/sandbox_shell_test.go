@@ -25,62 +25,51 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 		read = "type "
 	}
 	readFiles := `cd "notes dir" && ` + read + "first.txt second.txt"
-	var readSecret string
-	c := actionConsole(t, sandboxModel(map[string]func(codex.Request) codex.Item{
-		"Run first":  sandboxCall("shell", "command", command, "env", map[string]string{"EXAMPLE": "first"}),
-		"Run second": sandboxCall("shell", "command", command, "env", map[string]string{"EXAMPLE": "second"}),
-		"Hook files": sandboxCall("shell", "command", readFiles),
-		"Hook secret": func(codex.Request) codex.Item {
-			return testdir.Call("shell", "command", readSecret)
-		},
-		"Read":  sandboxCall("shell", "command", "echo read-only"),
-		"Write": sandboxCall("shell", "command", "echo changed > note.txt"),
-	}), func(q codex.Request) codex.Response {
+	risk := testdir.Check(riskScores(0.1, 0.1, 0.1), func(q codex.Request) {
 		state := actionState(t, q)
-		if state.Command == readFiles || state.Command == readSecret {
-			t.Errorf("read hook called the judge: %s", state.Command)
+		checkScoreSchema(t, q, "asked", "critical", "export", "loss", "system")
+		if state.Command != command || state.Project == "" {
+			t.Errorf("automatic review state: %+v", state)
 		}
-		if state.Project != "" {
-			checkScoreSchema(t, q, "asked", "critical", "export", "loss", "system")
-			return riskScores(0.1, 0.1, 0.1)
-		}
-		checkScoreSchema(t, q, "read_only")
-		if len(state.Conversation) != 0 || state.Dir == "" {
-			t.Errorf("read-only state: %+v", state)
-		}
-		score := 0.45
-		if state.Command == "echo read-only" {
-			score = 0.95
-		}
-		return scoreReply("read_only", score)
 	})
+	readOnly := func(want string, score float64) testdir.Answer {
+		return testdir.Check(scoreReply("read_only", score), func(q codex.Request) {
+			state := actionState(t, q)
+			checkScoreSchema(t, q, "read_only")
+			if state.Command != want || len(state.Conversation) != 0 || state.Dir == "" {
+				t.Errorf("read-only state: %+v", state)
+			}
+		})
+	}
+	const readCommand, writeCommand = "echo read-only", "echo changed > note.txt"
+	c := actionConsole(t, testdir.Steps(readOnly(readCommand, 0.95), readOnly(writeCommand, 0.45), risk))
 	testdir.Write(t, filepath.Join(c.repo, "notes dir", "first.txt"), "error: ordinary file text")
 	testdir.Write(t, filepath.Join(c.repo, "notes dir", "second.txt"), "second note")
 	secret := filepath.Join(c.profile, ".theora", "secrets", "locked.txt")
 	testdir.Write(t, secret, "secret fixture")
-	readSecret = read + `"` + secret + `" && ` + read + "CLAUDE.md"
+	readSecret := read + `"` + secret + `" && ` + read + "CLAUDE.md"
 	c.sandboxOpen()
-	checkShellReadHook(t, c, readFiles)
+	checkShellReadHook(t, c, readFiles, readSecret)
 	for i, mode := range []string{"auto", "edit"} {
 		c.call("PUT", c.path+"/mode", map[string]string{"mode": mode}, 200)
 		word := []string{"first", "second"}[i]
-		c.sendMessage(c.path, "Run "+word)
-		if out := c.sandboxReply("Run " + word); !strings.Contains(out, "("+word+")") || !strings.Contains(out, "exit_code=0") {
+		c.sandboxSend("Run "+word, testdir.CallReply("shell", "command", command, "env", map[string]string{"EXAMPLE": word}))
+		if out := c.sandboxResult("Run " + word); !strings.Contains(out, "("+word+")") || !strings.Contains(out, "exit_code=0") {
 			t.Fatal(out)
 		}
 	}
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "default"}, 200)
-	c.sendMessage(c.path, "Read")
-	if out := c.sandboxReply("Read"); !strings.Contains(out, "read-only") || !strings.Contains(out, "exit_code=0") {
+	c.sandboxSend("Read", testdir.CallReply("shell", "command", readCommand))
+	if out := c.sandboxResult("Read"); !strings.Contains(out, "read-only") || !strings.Contains(out, "exit_code=0") {
 		t.Fatal(out)
 	}
-	c.sendMessage(c.path, "Write")
+	c.sandboxSend("Write", testdir.CallReply("shell", "command", writeCommand))
 	p := c.sandboxPending()
 	if p.Host || !strings.Contains(p.Reason, "읽기 전용으로 판정되지 않음") {
 		t.Fatal(p)
 	}
 	c.sandboxAnswer(p, "deny")
-	c.sandboxReply("Write")
+	c.sandboxResult("Write")
 	c.sandboxNote("")
 
 	boxes := filepath.Join(c.home, "sandbox")
@@ -88,21 +77,22 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 		t.Fatalf("expected an open sandbox: %v %v", entries, err)
 	}
 	c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
-	c.sendMessage(c.path, "Run first")
+	c.sandboxSend("Run first", testdir.CallReply("shell", "command", command, "env", map[string]string{"EXAMPLE": "first"}))
+	c.sandboxResult("Run first")
 	c.sandboxWait("full shell finished and sandbox closed", func(v conversation.View) bool {
 		entries, err := os.ReadDir(boxes)
 		return v.Status == "idle" && err == nil && len(entries) == 0
 	})
 }
 
-func checkShellReadHook(t *testing.T, c *sandboxChat, readFiles string) {
+func checkShellReadHook(t *testing.T, c *sandboxChat, readFiles, readSecret string) {
 	t.Helper()
-	c.sendMessage(c.path, "Hook files")
-	if out := c.sandboxReply("Hook files"); !strings.HasPrefix(out, "`read` 도구로 읽음. 다음부터 `read` 도구를 직접 사용하세요.\nerror: ordinary file text\nsecond note") {
+	c.sandboxSend("Hook files", testdir.CallReply("shell", "command", readFiles))
+	if out := c.sandboxResult("Hook files"); !strings.HasPrefix(out, "`read` 도구로 읽음. 다음부터 `read` 도구를 직접 사용하세요.\nerror: ordinary file text\nsecond note") {
 		t.Fatal(out)
 	}
-	c.sendMessage(c.path, "Hook secret")
-	if out := c.sandboxReply("Hook secret"); !strings.Contains(out, "error: 권한 규칙으로 거부됨") ||
+	c.sandboxSend("Hook secret", testdir.CallReply("shell", "command", readSecret))
+	if out := c.sandboxResult("Hook secret"); !strings.Contains(out, "error: 권한 규칙으로 거부됨") ||
 		strings.Contains(out, "secret fixture") || strings.Contains(out, "Check the project files.") {
 		t.Fatal(out)
 	}
@@ -121,17 +111,22 @@ func checkShellReadHook(t *testing.T, c *sandboxChat, readFiles string) {
 func TestSRTHostAndOutsideWrite(t *testing.T) {
 	testdir.SRT(t)
 	marker := filepath.Join(testdir.New(t), "outside.txt")
-	actions := map[string]func(codex.Request) codex.Item{}
-	c := sandboxConsole(t, actions)
+	c := sandboxConsole(t)
 	memo := filepath.Join(c.home, "memory", "user.md")
 	testdir.Write(t, memo, "before")
-	actions["Host command"] = sandboxCall("shell", "command", "echo host > outside.txt", "host", true, "dir", filepath.Dir(marker), "env", map[string]string{"EXAMPLE": "ok"})
-	actions["Write outside"] = sandboxCall("write", "path", marker, "content", "outside")
-	actions["Edit memory"] = sandboxCall("edit", "path", memo, "old", "before", "new", "after")
+	outside := func() codex.Response { return testdir.CallReply("write", "path", marker, "content", "outside") }
 	c.mode = "edit"
 	c.sandboxOpen()
-	for _, word := range []string{"Host command", "Write outside", "Edit memory"} {
-		c.sendMessage(c.path, word)
+	for _, turn := range []struct {
+		word  string
+		reply codex.Response
+	}{
+		{"Host command", testdir.CallReply("shell", "command", "echo host > outside.txt", "host", true, "dir", filepath.Dir(marker), "env", map[string]string{"EXAMPLE": "ok"})},
+		{"Write outside", outside()},
+		{"Edit memory", testdir.CallReply("edit", "path", memo, "old", "before", "new", "after")},
+	} {
+		word := turn.word
+		c.sandboxSend(word, turn.reply)
 		p := c.sandboxPending()
 		if word == "Host command" && (!p.Host || p.Env["EXAMPLE"] != "ok" || p.Dir != filepath.Dir(marker) || !strings.Contains(p.Reason, "샌드박스 밖")) {
 			t.Fatal(p)
@@ -139,7 +134,7 @@ func TestSRTHostAndOutsideWrite(t *testing.T) {
 		target := map[string]string{"effect": "allow", "action": p.Action, "target": p.Target}
 		c.call("POST", c.path+"/asks/"+p.ID, map[string]any{"decision": "rule", "rule": target}, 400)
 		c.sandboxAnswer(p, "deny")
-		c.sandboxReply(word)
+		c.sandboxResult(word)
 	}
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("outside write: %v", err)
@@ -147,8 +142,9 @@ func TestSRTHostAndOutsideWrite(t *testing.T) {
 	if data, err := os.ReadFile(memo); err != nil || string(data) != "before" {
 		t.Errorf("memory = %s, %v", data, err)
 	}
-	c.sendMessage(c.path, "Write outside")
+	c.sandboxSend("Write outside", outside())
 	c.sandboxAnswer(c.sandboxPending(), "allow_once")
+	c.sandboxResult("Write outside")
 	c.sandboxWait("authorized outside write", func(v conversation.View) bool {
 		data, _ := os.ReadFile(marker)
 		return v.Status == "idle" && string(data) == "outside"

@@ -18,9 +18,6 @@ type chatRequest struct {
 type chatProvider chan chatRequest
 
 func (p chatProvider) chatServe(r *http.Request, req codex.Request) (codex.Response, error) {
-	if testdir.LastItem(req).Text == "Hello" {
-		return testdir.Text("Ready."), nil
-	}
 	call := chatRequest{input: req, reply: make(chan codex.Response, 1)}
 	select {
 	case p <- call:
@@ -62,7 +59,7 @@ func TestSRTChatChooseDelivery(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	provider := make(chatProvider)
-	s := chatStart(t, projectRepo(t), provider.chatServe)
+	s := chatControlled(t, projectRepo(t), provider)
 	s.sendMessage(s.path, "Read the project contract.")
 	working := receive(t, provider, s.events, "conversation request")
 	const now = "Check the title as you read."
@@ -98,7 +95,7 @@ func TestSRTChatWithdrawWord(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	provider := make(chatProvider)
-	s := chatStart(t, projectRepo(t), provider.chatServe)
+	s := chatControlled(t, projectRepo(t), provider)
 	s.sendMessage(s.path, "Read this draft.")
 	working := receive(t, provider, s.events, "conversation request")
 	const withdrawn = "Discard the entire draft."
@@ -119,7 +116,7 @@ func TestSRTChatInterruptReply(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	provider := make(chatProvider)
-	s := chatStart(t, projectRepo(t), provider.chatServe)
+	s := chatControlled(t, projectRepo(t), provider)
 	s.sendMessage(s.path, "Draft a long reply.")
 	receive(t, provider, s.events, "conversation request")
 	s.chatInterrupt()

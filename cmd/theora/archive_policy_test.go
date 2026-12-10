@@ -219,7 +219,7 @@ func holdPolicyTask(t *testing.T, j *consoleJob) {
 		<-req.Done()
 		return req.Err()
 	}
-	run := taskRunner(t, j.home, j.profile, j.id, j.answer)
+	run := taskRunner(t, j.home, j.profile, j.id, j.answer())
 	go func() { done <- run(ctx) }()
 	select {
 	case <-entered:

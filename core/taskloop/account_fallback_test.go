@@ -22,24 +22,30 @@ func TestAccountTaskQuotaFallback(t *testing.T) {
 			t.Parallel()
 			f := newTask(t)
 			testdir.Write(t, filepath.Join(f.opts.Profile, ".theora", "secrets", "codex-auth-2.json"), `{"provider":"codex","api_key":"second-fixture"}`)
-			f.impl = func(r *http.Request, req codex.Request) (codex.Response, error) {
-				var readBase bool
-				for _, item := range req.Items {
-					if item.Kind == "function_call_output" && strings.Contains(item.Output, "base\n") {
-						readBase = true
+			read := call("read", "path", "base.txt")
+			quota := func(want string) testdir.Answer {
+				return func(r *http.Request, q codex.Request) (codex.Response, error) {
+					if r.Header.Get("Authorization") != want || !strings.Contains(testdir.ToolOutput(q, read.CallID), "base\n") {
+						t.Error("quota response was not preceded by the read on the expected account")
 					}
+					return codex.Response{}, &testdir.HTTPError{Status: 429, Body: "{\"error\":{\"type\":\"usage_limit_reached\"}}"}
 				}
-				if r.Header.Get("Authorization") != "Bearer second-fixture" && !readBase {
-					return respond(call("read", "path", "base.txt")), nil
-				}
-				if exhausted || r.Header.Get("Authorization") != "Bearer second-fixture" {
-					return codex.Response{}, &testdir.HTTPError{Status: 429, Body: `{"error":{"type":"usage_limit_reached"}}`}
-				}
-				if !readBase {
-					return codex.Response{}, &testdir.HTTPError{Status: 400, Body: "missing previous read result"}
-				}
-				return respond(write("document.txt", "Completed by the second account."), done()), nil
 			}
+			second := testdir.Check(respond(write("document.txt", "Completed by the second account."), done()), func(q codex.Request) {
+				if !strings.Contains(testdir.ToolOutput(q, read.CallID), "base\n") {
+					t.Error("second account lost the read result")
+				}
+			})
+			var fallback testdir.Answer = func(r *http.Request, q codex.Request) (codex.Response, error) {
+				if r.Header.Get("Authorization") != "Bearer second-fixture" {
+					t.Error("fallback did not use the second account")
+				}
+				return second(r, q)
+			}
+			if exhausted {
+				fallback = quota("Bearer second-fixture")
+			}
+			f.impl = testdir.Steps(testdir.Fixed(respond(read)), quota("Bearer sk-fictional-test-account"), fallback)
 			if exhausted {
 				err := f.run()
 				if err == nil {

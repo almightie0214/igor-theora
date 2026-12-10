@@ -15,9 +15,9 @@ func Upstream(t *testing.T, handler http.HandlerFunc) {
 	t.Setenv("NO_PROXY", "localhost,127.0.0.1")
 }
 
-// FetchHosts returns a Node program which concurrently requests /sample at each host through srt.
-func FetchHosts(hosts ...string) string {
-	list, _ := json.Marshal(hosts)
+// FetchHosts returns a Node program which requests /sample concurrently within each host group through srt.
+func FetchHosts(groups ...[]string) string {
+	list, _ := json.Marshal(groups)
 	return `const http = require('node:http');
 const proxy = new URL(process.env.HTTP_PROXY || process.env.http_proxy);
 function get(host) {
@@ -32,5 +32,10 @@ function get(host) {
     }).on('error', reject);
   });
 }
-Promise.all(` + string(list) + `.map(get)).then(results => console.log(results.join('|')));`
+async function main() {
+  const results = [];
+  for (const group of ` + string(list) + `) results.push(...await Promise.all(group.map(get)));
+  console.log(results.join('|'));
+}
+main();`
 }

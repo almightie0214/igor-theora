@@ -14,25 +14,6 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-func taskApprovalModel(r *http.Request, q codex.Request, working *atomic.Bool) (codex.Response, error) {
-	if testdir.HasTool(q, "verdict") {
-		return testdir.CallReply("verdict", "missing", []string{}), nil
-	}
-	if !testdir.HasTool(q, "task_add") {
-		if testdir.HasTool(q, "write") {
-			// The implementer asks for work after its sandbox has started.
-			working.Store(true)
-		}
-		return taskFinish(r, q)
-	}
-	last := testdir.LastItem(q)
-	if last.Kind == "function_call_output" {
-		// Relay the registration result the assistant actually received.
-		return testdir.Text(last.Output), nil
-	}
-	return taskProposal(), nil
-}
-
 func taskApprovalCard(c *testConsole, events <-chan consoleEvent, path, contract string) string {
 	c.t.Helper()
 	var id string
@@ -100,9 +81,19 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 	home, profile := configuredHome(t)
 	repo := projectRepo(t)
 	var working atomic.Bool
-	model := testdir.ModelServer(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
-		return taskApprovalModel(r, q, &working)
-	})
+	answers := taskAnswers()
+	author, review := answers["author"], answers["review"]
+	answers["author"] = func(r *http.Request, q codex.Request) (codex.Response, error) {
+		// The implementer asks for work after its sandbox has started.
+		working.Store(true)
+		return author(r, q)
+	}
+	verdict := testdir.Fixed(testdir.CallReply("verdict", "missing", []string{}))
+	answers["review"] = testdir.Steps(verdict, verdict, review)
+	answers["chat"] = testdir.Steps(testdir.Fixed(taskProposal()),
+		chatToolReply(t, "", testdir.Text("계약을 다시 확인해 주세요."), "계약", "확인"),
+		testdir.Fixed(taskProposal()), chatToolReply(t, "", testdir.Text("Task registered."), "등록, 실행 시작"))
+	model := testdir.ModelServer(t, testdir.ByModel(answers))
 	c := startConsole(t, home, profile, model)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

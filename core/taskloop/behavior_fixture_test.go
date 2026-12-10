@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -93,20 +92,12 @@ func newTask(t *testing.T) *taskFixture {
 	testdir.Write(t, filepath.Join(profile, ".theora", "secrets", "codex-auth.json"), `{"provider":"codex","api_key":"sk-fictional-test-account"}`)
 	f.coord = turns(respond(call("spawn", "description", "write the document"), call("wait"), call("propose_done", "reason", "document ready")))
 	f.impl = turns(respond(write("document.txt", "ready"), done()))
-	f.review = func(*http.Request, codex.Request) (codex.Response, error) {
-		return testdir.NoFindings(), nil
-	}
-	f.opts.Client = testdir.Model(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
-		switch q.Model {
-		case "planner":
-			return f.coord(r, q)
-		case "author":
-			return f.impl(r, q)
-		case "review":
-			return f.review(r, q)
-		}
-		return codex.Response{}, fmt.Errorf("unexpected model %q", q.Model)
-	})
+	f.review = testdir.Fixed(testdir.NoFindings())
+	f.opts.Client = testdir.Model(t, testdir.ByModel(map[string]testdir.Answer{
+		"planner": func(r *http.Request, q codex.Request) (codex.Response, error) { return f.coord(r, q) },
+		"author":  func(r *http.Request, q codex.Request) (codex.Response, error) { return f.impl(r, q) },
+		"review":  func(r *http.Request, q codex.Request) (codex.Response, error) { return f.review(r, q) },
+	}))
 	return f
 }
 
@@ -204,14 +195,4 @@ func write(path, content string) codex.Item { return call("write", "path", path,
 // done reports completion of an implementation piece.
 func done() codex.Item { return call("report", "status", "done", "summary", "document ready") }
 
-// turns serves a finite sequence of model responses and refuses unexpected further requests.
-func turns(replies ...codex.Response) testdir.Answer {
-	var index atomic.Int64
-	return func(_ *http.Request, _ codex.Request) (codex.Response, error) {
-		n := int(index.Add(1)) - 1
-		if n >= len(replies) {
-			return codex.Response{}, &testdir.HTTPError{Status: 400, Body: `{"error":{"message":"unexpected additional fixture request"}}`}
-		}
-		return replies[n], nil
-	}
-}
+var turns = testdir.Turns

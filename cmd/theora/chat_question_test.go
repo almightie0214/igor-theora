@@ -35,7 +35,7 @@ func (s *chatSession) modelCall(provider chatProvider, call codex.Item) {
 func openQuestion(t *testing.T) (*chatSession, chatProvider, string) {
 	t.Helper()
 	provider := make(chatProvider)
-	s := chatStart(t, projectRepo(t), provider.chatServe)
+	s := chatControlled(t, projectRepo(t), provider)
 	s.modelCall(provider, testdir.Call("ask_human", "questions", cardQuestions()))
 	return s, provider, s.chatAskPath("ask_human")
 }
@@ -92,8 +92,8 @@ func TestSRTChatAnswerQuestion(t *testing.T) {
 	s.call("POST", path, conversation.Answer{Decision: "answer", Answers: answers}, 200)
 	next := receive(t, provider, s.events, "answered request")
 	want := "사람의 답:\n- \"어떤 표지로 할까요?\" = \"파랑\"\n- \"무엇을 인쇄할까요?\" = \"지도, 목차, 직접 씀: 색인도 한 장\""
-	if testdir.LastItem(next.input).Output != want {
-		t.Fatal(testdir.LastItem(next.input))
+	if testdir.ToolOutput(next.input, "") != want {
+		t.Fatal(testdir.ToolOutput(next.input, ""))
 	}
 	next.reply <- testdir.Text("인쇄하겠습니다.")
 	s.waitReply(s.events, s.path, "인쇄하겠습니다.")
@@ -128,7 +128,7 @@ func TestSRTChatInvalidQuestion(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	provider := make(chatProvider)
-	s := chatStart(t, projectRepo(t), provider.chatServe)
+	s := chatControlled(t, projectRepo(t), provider)
 	s.sendMessage(s.path, "Prepare questions.")
 	req := receive(t, provider, s.events, "model request")
 	for _, tc := range []struct {
@@ -180,7 +180,7 @@ func TestSRTChatInvalidQuestion(t *testing.T) {
 		req.reply <- testdir.CallReply("ask_human", "questions", tc.change(cardQuestions()))
 		req = receive(t, provider, s.events, tc.name)
 		v := s.view(s.path)
-		if !strings.HasPrefix(testdir.LastItem(req.input).Output, "error: ") || v.Pending != nil || slices.ContainsFunc(v.Items, func(i conversation.Item) bool { return i.Kind == "question" }) {
+		if !strings.HasPrefix(testdir.ToolOutput(req.input, ""), "error: ") || v.Pending != nil || slices.ContainsFunc(v.Items, func(i conversation.Item) bool { return i.Kind == "question" }) {
 			t.Fatal(tc.name)
 		}
 	}
@@ -195,7 +195,7 @@ func TestSRTChatImmediateWordsCloseCard(t *testing.T) {
 		t.Run(tool, func(t *testing.T) {
 			repo := projectRepo(t)
 			provider := make(chatProvider)
-			s := chatStart(t, repo, provider.chatServe)
+			s := chatControlled(t, repo, provider)
 			call := testdir.Call("ask_human", "questions", cardQuestions())
 			kind, output := "question", "사람이 고르지 않고 말을 보냄. 바로 뒤의 사람 말을 답으로 읽는다."
 			if tool != "ask_human" {
@@ -221,7 +221,7 @@ func TestSRTChatImmediateWordsCloseCard(t *testing.T) {
 				s.chatQueue("Change plans.", false)
 			}
 			next := receive(t, provider, s.events, "next request after words")
-			if !testdir.ContainsText(next.input, output) || !testdir.HasMessage(next.input, "user", "Change plans.") {
+			if !strings.Contains(testdir.ToolOutput(next.input, ""), output) || !testdir.HasMessage(next.input, "user", "Change plans.") {
 				t.Fatalf("%s: wrong tool result or missing words", tool)
 			}
 			v := s.view(s.path)
@@ -254,7 +254,7 @@ func TestSRTChatDeferredWordsKeepCard(t *testing.T) {
 		{testdir.Call("write", "path", "note.txt", "content", "note"), "permission", "write 권한 묻기"},
 	} {
 		provider := make(chatProvider)
-		s := chatStart(t, projectRepo(t), provider.chatServe)
+		s := chatControlled(t, projectRepo(t), provider)
 		s.modelCall(provider, tc.call)
 		path := s.chatAskPath(tc.call.Name)
 		s.chatQueue("Afterwards.", true)
@@ -281,7 +281,7 @@ func TestSRTChatStopQuestion(t *testing.T) {
 	askEvent(t, v, "question", filepath.Base(path), "canceled")
 	s.sendMessage(s.path, "Start again.")
 	next := receive(t, provider, s.events, "next turn")
-	if !testdir.ContainsText(next.input, "error: 사람이 멈춤") {
+	if !strings.Contains(testdir.ToolOutput(next.input, ""), "error: 사람이 멈춤") {
 		t.Fatal("missing interrupted tool result")
 	}
 	next.reply <- testdir.Text("OK.")

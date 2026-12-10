@@ -2,9 +2,7 @@ package taskloop_test
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -41,16 +38,8 @@ func TestPiecesFinishTogether(t *testing.T) {
 	f := newTask(t)
 	origin := f.remote()
 	f.coord = turns(respond(call("spawn", "description", "write chapter one"), call("spawn", "description", "write chapter two"), call("wait"), call("wait"), call("propose_done", "reason", "both chapters ready")))
-	f.impl = func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		for _, part := range []string{"one", "two"} {
-			for _, item := range q.Items {
-				if strings.Contains(item.Text, "write chapter "+part) {
-					return respond(write(part+".txt", "chapter "+part), done()), nil
-				}
-			}
-		}
-		return codex.Response{}, errors.New("unknown chapter")
-	}
+	// Both pieces are in flight. Each response contributes one independent file.
+	f.impl = turns(respond(write("one.txt", "chapter one"), done()), respond(write("two.txt", "chapter two"), done()))
 	f.finish()
 	landed := f.result().Commit
 	if head := f.gitAt(origin, "rev-parse", "refs/heads/"+f.task.Base); landed == "" || head != landed {
@@ -166,13 +155,7 @@ func TestProjectReceivesGateDefinition(t *testing.T) {
 	f.git("rm", "theora.gate.json")
 	f.git("commit", "-m", "remove gate")
 	def := call("report", "status", "done", "summary", `{"prepare":[],"checks":[{"run":"echo reviewed","paths":["."]}]}`)
-	impl := f.impl
-	f.impl = func(r *http.Request, q codex.Request) (codex.Response, error) {
-		if strings.Contains(q.Instructions, "gate") && strings.Contains(q.Instructions, "paths") {
-			return respond(def), nil
-		}
-		return impl(r, q)
-	}
+	f.impl = testdir.Steps(testdir.Fixed(respond(def)), f.impl)
 	f.finish()
 	var definition struct{ Checks []struct{ Run string } }
 	if err := json.Unmarshal([]byte(f.git("show", "main:theora.gate.json")), &definition); err != nil {

@@ -70,14 +70,18 @@ func TestSRTChatTaskNotice(t *testing.T) {
 		t.Fatal(err)
 	}
 	provider := make(chatProvider)
-	s := chatStart(t, projectRepo(t), provider.chatServe)
+	home, profile := configuredHome(t)
+	s := chatConnect(t, home, profile, projectRepo(t), testdir.ByModel(map[string]testdir.Answer{
+		"chat":   provider.chatServe,
+		"review": testdir.Turns(testdir.CallReply("verdict", "missing", []string{})),
+	}))
+	s.chatReady(provider)
 	s.sendMessage(s.path, "Register the cover Task and write a handover note.")
 	register := testdir.Call("task_add", "title", "Book cover", "repo", repo, "base", "main", "outcome", "Produce a cover",
 		"criteria", []map[string]string{{"text": "The cover is ready", "verify": "review"}},
 		"out_of_scope", []string{"Printing"})
 	write := testdir.Call("write", "path", "handover.txt", "content", "Cover commissioned.")
 	receive(t, provider, s.events, "conversation request").reply <- testdir.Reply(register, write)
-	receive(t, provider, s.events, "conversation request").reply <- testdir.CallReply("verdict", "missing", []string{})
 	allow := map[string]string{"decision": "allow_once"}
 	s.call("POST", s.chatAskPath("task_add"), allow, 200)
 	notice := s.chatStopNotice()

@@ -53,7 +53,15 @@ func HasMessage(q codex.Request, role, text string) bool {
 	return slices.ContainsFunc(q.Items, func(i codex.Item) bool { return i.Role == role && i.Text == text })
 }
 
-func LastItem(q codex.Request) codex.Item { return q.Items[len(q.Items)-1] }
+// ToolOutput finds the output for callID, or the latest tool output when callID is empty.
+func ToolOutput(q codex.Request, callID string) string {
+	for _, item := range slices.Backward(q.Items) {
+		if item.Kind == "function_call_output" && (callID == "" || item.CallID == callID) {
+			return item.Output
+		}
+	}
+	return ""
+}
 
 func HostWorker(ctx context.Context, exe, dir string, _ sandbox.Policy, env sandbox.Env) (taskloop.Worker, error) {
 	return sandbox.StartHost(ctx, exe, dir, env.State)
@@ -64,3 +72,14 @@ func CallReply(name string, fields ...any) codex.Response {
 }
 
 func NoFindings() codex.Response { return CallReply("report", "findings", []any{}) }
+
+// JSONInput decodes a JSON object sent as a user message.
+func JSONInput[T any](q codex.Request) (T, error) {
+	for _, item := range q.Items {
+		var value T
+		if item.Role == "user" && strings.HasPrefix(strings.TrimSpace(item.Text), "{") && json.Unmarshal([]byte(item.Text), &value) == nil {
+			return value, nil
+		}
+	}
+	return *new(T), fmt.Errorf("no JSON input in %v", q.Items)
+}

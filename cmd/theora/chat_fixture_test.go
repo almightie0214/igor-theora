@@ -70,8 +70,12 @@ func writeSettings(t *testing.T, home string, roles config.Roles) {
 }
 
 func allRoles(target config.Target) config.Roles {
-	one := []config.Target{target}
-	return config.Roles{Orchestrator: one, Implementer: one, Reviewer: one, Assistant: one}
+	planner, author, review := target, target, target
+	planner.Model, author.Model, review.Model = "planner", "author", "review"
+	return config.Roles{
+		Orchestrator: []config.Target{planner}, Implementer: []config.Target{author},
+		Reviewer: []config.Target{review}, Assistant: []config.Target{target},
+	}
 }
 
 func configuredHome(t *testing.T) (string, string) {

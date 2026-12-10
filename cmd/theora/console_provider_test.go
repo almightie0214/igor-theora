@@ -28,12 +28,13 @@ func TestSRTConsoleProviderStop(t *testing.T) {
 	testdir.Write(t, filepath.Join(j.profile, ".theora", "secrets", "codex-auth-2.json"), `{"provider":"codex","api_key":"second-key"}`)
 	next := consoleAddJob(t, j.home, j.profile, j.repo)
 	var used atomic.Bool
+	answer := next.answer()
 	if err := runTaskCLI(t, j.home, j.profile, next.id, func(r *http.Request, req codex.Request) (codex.Response, error) {
 		if r.Header.Get("Authorization") != "Bearer second-key" {
 			t.Error("called the rejected account")
 		}
 		used.Store(true)
-		return next.answer(r, req)
+		return answer(r, req)
 	}); err != nil || !used.Load() {
 		t.Fatalf("next account: used %v, error %v", used.Load(), err)
 	}
@@ -104,12 +105,13 @@ func TestSRTConsoleProviderNewCredential(t *testing.T) {
 	testdir.Write(t, path, `{"provider":"codex","api_key":"updated-key"}`)
 	next := consoleAddJob(t, j.home, j.profile, j.repo)
 	var used atomic.Bool
+	answer := next.answer()
 	if err := runTaskCLI(t, j.home, j.profile, next.id, func(r *http.Request, req codex.Request) (codex.Response, error) {
 		if r.Header.Get("Authorization") != "Bearer updated-key" {
 			t.Error("did not use updated key")
 		}
 		used.Store(true)
-		return next.answer(r, req)
+		return answer(r, req)
 	}); err != nil || !used.Load() {
 		t.Fatalf("updated key: used %v, error %v", used.Load(), err)
 	}
@@ -124,12 +126,20 @@ func TestConsoleProviderSwitch(t *testing.T) {
 	t.Parallel()
 	j := consoleNewJob(t)
 	testdir.Write(t, filepath.Join(j.profile, ".theora", "secrets", "codex-auth-2.json"), `{"provider":"codex","api_key":"second-key"}`)
-	run := taskRunner(t, j.home, j.profile, j.id, func(r *http.Request, req codex.Request) (codex.Response, error) {
-		if testdir.HasTool(req, "spawn") && r.Header.Get("Authorization") != "Bearer second-key" {
-			return codex.Response{}, &testdir.HTTPError{Status: 429, Body: `{"error":{"type":"usage_limit_reached"}}`}
+	answers := j.answers()
+	plan := answers["planner"]
+	answers["planner"] = testdir.Steps(func(r *http.Request, _ codex.Request) (codex.Response, error) {
+		if r.Header.Get("Authorization") != "Bearer fixture" {
+			t.Error("first attempt used the wrong account")
 		}
-		return j.answer(r, req)
+		return codex.Response{}, &testdir.HTTPError{Status: 429, Body: "{\"error\":{\"type\":\"usage_limit_reached\"}}"}
+	}, func(r *http.Request, req codex.Request) (codex.Response, error) {
+		if r.Header.Get("Authorization") != "Bearer second-key" {
+			t.Error("second attempt used the wrong account")
+		}
+		return plan(r, req)
 	})
+	run := taskRunner(t, j.home, j.profile, j.id, testdir.ByModel(answers))
 	if err := run(t.Context()); err != nil {
 		t.Fatal(err)
 	}

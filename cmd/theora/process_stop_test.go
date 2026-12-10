@@ -23,20 +23,17 @@ func TestSRTProcessConsoleStop(t *testing.T) {
 	configureModel(t, home, profile)
 	started := make(chan struct{}, 1)
 	const why = "표지를 먼저 확인하려고 멈춰 주세요."
-	model := testdir.ModelServer(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
-		if testdir.HasTool(q, "task_stop") {
-			if testdir.LastItem(q).Kind == "function_call_output" {
-				return testdir.Text("멈췄습니다."), nil
+	model := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{
+		"chat": testdir.Turns(testdir.CallReply("task_stop", "id", id, "reason", why), testdir.Text("멈췄습니다.")),
+		"planner": func(r *http.Request, _ codex.Request) (codex.Response, error) {
+			select {
+			case started <- struct{}{}:
+			default:
 			}
-			return testdir.CallReply("task_stop", "id", id, "reason", why), nil
-		}
-		select {
-		case started <- struct{}{}:
-		default:
-		}
-		<-r.Context().Done()
-		return codex.Response{}, r.Context().Err()
-	})
+			<-r.Context().Done()
+			return codex.Response{}, r.Context().Err()
+		},
+	}))
 	c := startConsole(t, home, profile, model)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

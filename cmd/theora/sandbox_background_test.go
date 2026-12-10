@@ -6,17 +6,18 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 // The job announces its output, then holds a connection open for its lifetime.
-func sandboxBackground(t *testing.T, question, tool string) (*sandboxChat, int) {
+// This conversation starts one background job, which is exposed as job 1.
+const previewJob = 1
+
+func sandboxBackground(t *testing.T) (*sandboxChat, int) {
 	t.Helper()
 	ready := make(chan string, 1)
 	callback := testdir.Server(t, func(_ http.ResponseWriter, r *http.Request) {
@@ -32,28 +33,15 @@ func sandboxBackground(t *testing.T, question, tool string) (*sandboxChat, int) 
 		// Let the worker reap the preview process directly when its job stops.
 		command = "exec " + command
 	}
-	actions := map[string]func(codex.Request) codex.Item{
-		start: sandboxCall("shell", "command", command, "background", true, "host", true),
-	}
-	actions[question] = func(q codex.Request) codex.Item {
-		for _, item := range slices.Backward(q.Items) {
-			var id uint64
-			if item.Kind == "function_call_output" {
-				if _, err := fmt.Sscanf(item.Output, "id=%d", &id); err == nil {
-					return testdir.Call(tool, "id", id)
-				}
-			}
-		}
-		return codex.Item{Kind: "message", Role: "assistant", Text: "Missing preview job ID"}
-	}
-	c := sandboxConsole(t, actions)
+	c := sandboxConsole(t)
 	testdir.Write(t, filepath.Join(c.repo, "preview.cjs"), fmt.Sprintf(`process.stdout.write("Preview ready\n", () => {
   require("node:http").get(%q + "?pid=" + process.pid);
 });`, callback))
 	c.sandboxOpen()
-	c.sendMessage(c.path, start)
+	c.sandboxSend(start, testdir.CallReply("shell", "command", command, "background", true, "host", true))
 	c.sandboxAnswer(c.sandboxPending(), "allow_once")
-	if got := c.sandboxReply(start); !strings.HasPrefix(got, "id=") {
+	got := c.sandboxResult(start)
+	if line, _, _ := strings.Cut(got, "\n"); line != fmt.Sprintf("id=%d", previewJob) {
 		t.Fatalf("starting preview: %s", got)
 	}
 	rawPID := receive(t, ready, c.eventsCh, "preview startup")
@@ -69,9 +57,9 @@ func TestSRTSandboxBackgroundOutput(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	const question = "Show preview progress"
-	c, _ := sandboxBackground(t, question, "shell_output")
-	c.sendMessage(c.path, question)
-	if got := c.sandboxReply(question); !strings.Contains(got, "Preview ready") || !strings.Contains(got, "running") {
+	c, _ := sandboxBackground(t)
+	c.sandboxSend(question, testdir.CallReply("shell_output", "id", previewJob))
+	if got := c.sandboxResult(question); !strings.Contains(got, "Preview ready") || !strings.Contains(got, "running") {
 		t.Fatalf("preview output: %s", got)
 	}
 }
@@ -81,9 +69,9 @@ func TestSRTSandboxStopBackground(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	const question = "Stop the preview"
-	c, pid := sandboxBackground(t, question, "shell_stop")
-	c.sendMessage(c.path, question)
-	if got := c.sandboxReply(question); strings.Contains(got, "error:") {
+	c, pid := sandboxBackground(t)
+	c.sandboxSend(question, testdir.CallReply("shell_stop", "id", previewJob))
+	if got := c.sandboxResult(question); strings.Contains(got, "error:") {
 		t.Fatal(got)
 	}
 	const check = `try { process.kill(Number(process.argv[1]), 0); process.exitCode = 1 }

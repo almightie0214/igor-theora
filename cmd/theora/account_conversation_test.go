@@ -1,8 +1,6 @@
 package main_test
 
 import (
-	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -15,22 +13,16 @@ func TestSRTAccountRoleModelOrder(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	home, profile := configuredHome(t)
-	model := testdir.ModelServer(t, func(_ *http.Request, req codex.Request) (codex.Response, error) {
-		if req.Model != "chat" {
-			return testdir.CallReply("result", "found", true, "title", req.Model), nil
-		}
-		for _, item := range req.Items {
-			if item.Kind == "function_call_output" {
-				for _, name := range []string{"reader-a", "reader-b"} {
-					if strings.Contains(item.Output, name) {
-						return testdir.Text(name), nil
-					}
-				}
-				return testdir.Text("No reader result: " + item.Output), nil
-			}
-		}
-		return testdir.CallReply("web_search", "query", "library hours", "question", "When does the library open?"), nil
-	})
+	ask := func() codex.Item {
+		return testdir.Call("web_search", "query", "library hours", "question", "When does the library open?")
+	}
+	first, second := ask(), ask()
+	model := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{
+		"chat": testdir.Steps(testdir.Fixed(testdir.Reply(first)), chatToolReply(t, first.CallID, testdir.Text("reader-a"), "reader-a"),
+			testdir.Fixed(testdir.Reply(second)), chatToolReply(t, second.CallID, testdir.Text("reader-b"), "reader-b")),
+		"reader-a": testdir.Turns(testdir.CallReply("result", "found", true, "title", "reader-a")),
+		"reader-b": testdir.Turns(testdir.CallReply("result", "found", true, "title", "reader-b")),
+	}))
 	repo := projectRepo(t)
 	c := startConsole(t, home, profile, model)
 	events := c.events(t.Context(), "")
@@ -55,12 +47,14 @@ func TestSRTAccountConversationModel(t *testing.T) {
 	roles.Implementer = []config.Target{modelTarget("codex", "other")}
 	writeSettings(t, home, roles)
 	const question = "Which model received this message?"
-	model := testdir.ModelServer(t, func(_ *http.Request, req codex.Request) (codex.Response, error) {
-		if testdir.HasMessage(req, "user", question) {
-			return testdir.Text("Received by " + req.Model), nil
-		}
-		return testdir.Text("Hello from " + req.Model), nil
-	})
+	model := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{
+		"chat": testdir.Turns(testdir.Text("Hello from chat")),
+		"other": testdir.Steps(testdir.Check(testdir.Text("Received by other"), func(req codex.Request) {
+			if !testdir.HasMessage(req, "user", question) {
+				t.Error("selected model did not receive the question")
+			}
+		})),
+	}))
 	repo := projectRepo(t)
 	c := startConsole(t, home, profile, model)
 	events := c.events(t.Context(), "")

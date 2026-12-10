@@ -28,7 +28,8 @@ func TestGateCandidateChecks(t *testing.T) {
 	}}, map[string]string{
 		"prepare.txt": "enabled", "docs/guide.txt": "old guide", "other.txt": "unchanged",
 	})
-	f.coord = turns(gatePropose(false), gateRepair("p1", 1))
+	proposal := call("propose_done", "reason", "document ready")
+	f.coord = turns(gatePropose(false, proposal), gateRepair("p1", 1))
 	f.impl = turns(
 		respond(write("docs/guide.txt", "published guide"), write("prepare.txt", "disabled"), done()),
 		respond(write("prepare.txt", "enabled"), gateFixed("restored the preparation setting", "", 1)),
@@ -36,7 +37,7 @@ func TestGateCandidateChecks(t *testing.T) {
 	f.review = turns(gateClosed(true, 1), testdir.NoFindings())
 	coordinator, reviewer := gateRecord(&f.coord), gateRecord(&f.review)
 	f.finish()
-	v := gateRejected(t, coordinator())
+	v := gateRejected(t, coordinator(), proposal.CallID)
 	if !slices.Equal(v.FailureKeys, []string{"cmd:" + prepare}) || !strings.HasPrefix(v.Reason, "prepare failed: "+prepare+" (") {
 		t.Fatalf("preparation verdict: %s, failure keys %v", v.Reason, v.FailureKeys)
 	}
@@ -76,12 +77,12 @@ func gateRecord(role *testdir.Answer) func() []codex.Request {
 	}
 }
 
-func gatePropose(acceptance bool) codex.Response {
+func gatePropose(acceptance bool, proposal codex.Item) codex.Response {
 	var jobs []codex.Item
 	if acceptance {
 		jobs = append(jobs, call("spawn", "description", "verify the published document", "acceptance", true), call("wait"))
 	}
-	return respond(append(jobs, call("spawn", "description", "publish the document"), call("wait"), call("propose_done", "reason", "document ready"))...)
+	return respond(append(jobs, call("spawn", "description", "publish the document"), call("wait"), proposal)...)
 }
 
 func gateRepair(piece string, numbers ...int) codex.Response {
@@ -115,14 +116,12 @@ type gateCandidateVerdict struct {
 	Findings    []session.Finding
 }
 
-func gateRejected(t *testing.T, requests []codex.Request) gateCandidateVerdict {
+func gateRejected(t *testing.T, requests []codex.Request, callID string) gateCandidateVerdict {
 	t.Helper()
 	for _, q := range requests {
-		for _, item := range q.Items {
-			var v gateCandidateVerdict
-			if json.NewDecoder(strings.NewReader(item.Output)).Decode(&v) == nil && v.Pass != nil && !*v.Pass && v.Reason != "" {
-				return v
-			}
+		var v gateCandidateVerdict
+		if json.NewDecoder(strings.NewReader(testdir.ToolOutput(q, callID))).Decode(&v) == nil && v.Pass != nil && !*v.Pass && v.Reason != "" {
+			return v
 		}
 	}
 	t.Fatal("coordinator did not receive the rejected candidate verdict")

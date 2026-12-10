@@ -2,7 +2,6 @@ package main_test
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -20,17 +19,10 @@ func TestSRTTaskMissingCriterionQuestion(t *testing.T) {
 	testdir.SRT(t)
 	p := taskSetup(t)
 	const question = "Which chapters must the index include?"
-	model := testdir.ModelServer(t, func(_ *http.Request, q codex.Request) (codex.Response, error) {
-		if testdir.HasTool(q, "verdict") {
-			return testdir.CallReply("verdict", "missing", []string{"1. " + question}), nil
-		}
-		for _, i := range q.Items {
-			if i.Kind == "function_call_output" && strings.Contains(i.Output, question) {
-				return testdir.Text(question), nil
-			}
-		}
-		return taskProposal(), nil
-	})
+	model := testdir.ModelServer(t, testdir.ByModel(map[string]testdir.Answer{
+		"chat":   testdir.Steps(testdir.Fixed(taskProposal()), chatToolReply(t, "", testdir.Text(question), question)),
+		"review": testdir.Turns(testdir.CallReply("verdict", "missing", []string{"1. " + question})),
+	}))
 	c := startConsole(t, p.home, p.profile, model)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

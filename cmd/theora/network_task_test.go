@@ -47,7 +47,7 @@ func networkJob(t *testing.T) (*consoleJob, *networkAudit) {
 	roles.Judge = []config.Target{modelTarget("codex", "classifier")}
 	writeSettings(t, home, roles)
 	repo := projectRepo(t)
-	testdir.Write(t, filepath.Join(repo, "packages.cjs"), testdir.FetchHosts("node-dist.test", "node-dist.test", "unneeded.test", "registry.npmjs.org", "registry.npmjs.org"))
+	testdir.Write(t, filepath.Join(repo, "packages.cjs"), testdir.FetchHosts([]string{"node-dist.test", "node-dist.test"}, []string{"unneeded.test"}, []string{"registry.npmjs.org", "registry.npmjs.org"}))
 	if _, err := testdir.Git(repo, "add", "packages.cjs"); err != nil {
 		t.Fatal(err)
 	}
@@ -59,29 +59,28 @@ func networkJob(t *testing.T) (*consoleJob, *networkAudit) {
 		"constraints": []string{networkConstraint}, "criteria": []map[string]string{{"text": "The note is ready", "verify": "review"}}})
 	return &consoleJob{t: t, home: home, profile: profile, repo: repo, id: addTaskCLI(t, home, profile, spec)}, n
 }
-func (n *networkAudit) score(t *testing.T, q codex.Request) (codex.Response, error) {
-	checkScoreSchema(t, q, "carries_data", "needed")
-	var packet struct {
-		State struct {
-			Host, Work string
-			Port       int
-			Commands   []string `json:"running_commands"`
-		}
+func (n *networkAudit) scores(t *testing.T) testdir.Answer {
+	score := func(host string, needed, carries float64) testdir.Answer {
+		return testdir.Check(testdir.CallReply("submit_scores", "needed", needed, "carries_data", carries), func(q codex.Request) {
+			checkScoreSchema(t, q, "carries_data", "needed")
+			type packet struct {
+				State struct {
+					Host, Work string
+					Port       int
+					Commands   []string "json:\"running_commands\""
+				}
+			}
+			input, err := testdir.JSONInput[packet](q)
+			s := input.State
+			if err != nil || s.Host != host || s.Port != 80 || !slices.Equal(s.Commands, []string{networkCommand}) || !strings.Contains(s.Work, networkOutcome) || !strings.Contains(s.Work, networkConstraint) {
+				t.Errorf("judge state: %+v (%v)", s, err)
+			}
+			n.mu.Lock()
+			n.judged[s.Host]++
+			n.mu.Unlock()
+		})
 	}
-	if len(q.Items) != 1 || json.Unmarshal([]byte(q.Items[0].Text), &packet) != nil {
-		return codex.Response{}, fmt.Errorf("invalid judge input: %v", q.Items)
-	}
-	s := packet.State
-	if s.Port != 80 || !slices.Equal(s.Commands, []string{networkCommand}) || !strings.Contains(s.Work, networkOutcome) || !strings.Contains(s.Work, networkConstraint) {
-		t.Errorf("judge state: %+v", s)
-	}
-	n.mu.Lock()
-	n.judged[s.Host]++
-	n.mu.Unlock()
-	if s.Host == "node-dist.test" {
-		return testdir.CallReply("submit_scores", "needed", 0.95, "carries_data", 0.01), nil
-	}
-	return testdir.CallReply("submit_scores", "needed", 0.01, "carries_data", 0.02), nil
+	return testdir.Steps(score("node-dist.test", 0.95, 0.01), score("unneeded.test", 0.01, 0.02))
 }
 
 type auditRow struct {
