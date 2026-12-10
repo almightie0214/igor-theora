@@ -133,13 +133,17 @@ func (s scores) valid(q map[string]question) bool {
 
 func threshold(t config.Target, mcp bool) float64 {
 	if th := t.Thresholds; th != nil {
-		v := th.Net
 		if mcp {
-			v = th.MCP
+			return scoreThreshold(th.MCP)
 		}
-		if v != nil {
-			return *v
-		}
+		return scoreThreshold(th.Net)
+	}
+	return scoreThreshold(nil)
+}
+
+func scoreThreshold(v *float64) float64 {
+	if v != nil {
+		return *v
 	}
 	return 0.7
 }

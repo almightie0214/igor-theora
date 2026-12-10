@@ -134,7 +134,13 @@ func (s *conversation) execute(ctx context.Context, call codex.Item) (ToolResult
 		}
 		// MCP checks the arguments delivered to the server after extracting the reader question.
 		if !strings.HasPrefix(call.Name, "mcp__") {
-			out, err := s.Permit(ctx, call)
+			var read func(string) (string, bool)
+			if call.Name == "shell" {
+				if _, err := s.builtinArgs(call); err == nil {
+					read = s.read
+				}
+			}
+			out, err := s.Permit(ctx, call, read)
 			if out != "" || err != nil {
 				return ToolResult{Text: out}, nil, err
 			}

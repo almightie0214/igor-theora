@@ -137,7 +137,7 @@ func validThresholds(role string, th *config.Thresholds) bool {
 	if th == nil {
 		return true
 	}
-	for _, v := range []*float64{th.Net, th.MCP} {
+	for _, v := range []*float64{th.Net, th.MCP, th.ReadOnly, th.Risk, th.Asked} {
 		if v != nil && (*v < 0 || *v > 1) {
 			return false
 		}

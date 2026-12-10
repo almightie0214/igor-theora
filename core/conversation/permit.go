@@ -12,6 +12,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/permission"
+	"github.com/almightie0214/igor-theora/core/sandbox"
 )
 
 func target(call codex.Item, p *Pending) (string, string, error) {
@@ -54,7 +55,7 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 	}
 	return "theora", call.Name, nil
 }
-func (l *live) permit(ctx context.Context, call codex.Item) (string, error) {
+func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (string, bool)) (string, error) {
 	p := Pending{ID: rand.Text(), Tool: call.Name, Summary: short(call.Arguments)}
 	l.exec.selected = nil
 	l.exec.callCtx = ctx
@@ -69,6 +70,22 @@ func (l *live) permit(ctx context.Context, call codex.Item) (string, error) {
 	p.Action, p.Target = action, t
 	if action == "shell" {
 		p.Dir = shellDirectory(l.c.Repo, p.Dir)
+		if read != nil {
+			out, err := readShell(t, sandbox.ShellName, p.Dir, func(path string) (string, bool, error) {
+				r := Pending{ID: rand.Text(), Action: "read", Tool: "read", Target: path, Summary: short(path)}
+				if out, err := l.permitCall(ctx, r); out != "" || err != nil {
+					return out, true, err
+				}
+				if err := ctx.Err(); err != nil {
+					return "", true, err
+				}
+				out, failed := read(path)
+				return out, failed, nil
+			})
+			if out != "" || err != nil {
+				return out, err
+			}
+		}
 	}
 	if call.Name == "task_add" {
 		return l.permitTask(ctx, p, json.RawMessage(call.Arguments))

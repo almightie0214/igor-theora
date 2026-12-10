@@ -17,7 +17,7 @@ func (c *mcpServer) harness(s *conversation, name string, spec codex.ToolSpec) (
 		if s.Role != "assistant" {
 			return "", nil
 		}
-		return s.Permit(ctx, codex.Item{Name: spec.Name, Arguments: string(args)})
+		return s.Permit(ctx, codex.Item{Name: spec.Name, Arguments: string(args)}, nil)
 	}
 	if !c.external {
 		return HarnessTool{ToolSpec: spec, Run: func(ctx context.Context, args json.RawMessage) (ToolResult, error) {

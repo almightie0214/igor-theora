@@ -23,8 +23,11 @@ type Target struct {
 }
 
 type Thresholds struct {
-	Net *float64 `json:"net,omitempty"`
-	MCP *float64 `json:"mcp,omitempty"`
+	Net      *float64 `json:"net,omitempty"`
+	MCP      *float64 `json:"mcp,omitempty"`
+	ReadOnly *float64 `json:"read_only,omitempty"`
+	Risk     *float64 `json:"risk,omitempty"`
+	Asked    *float64 `json:"asked,omitempty"`
 }
 
 type Roles struct {

@@ -43,7 +43,7 @@ type Session struct {
 	IndexedThrough            int64 // Last assistant text offset already indexed by the caller.
 	Inbox                     <-chan Message
 	Interrupt                 <-chan struct{}
-	Permit                    func(context.Context, codex.Item) (string, error)
+	Permit                    func(context.Context, codex.Item, func(string) (string, bool)) (string, error)
 	BeforeReceive             func() ([]Message, error)
 	// Select the assistant provider and external reader at the beginning of a turn.
 	BeginAssistantTurn func(*Session) error

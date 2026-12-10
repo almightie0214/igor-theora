@@ -1,9 +1,12 @@
 package judge
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 type Word struct {
@@ -40,7 +43,8 @@ func (c Checker) ReadOnly(ctx context.Context, action Action) (bool, string) {
 		return false, detail
 	}
 	score := *values["read_only"]
-	if score >= threshold(target, false) {
+	th := cmp.Or(target.Thresholds, &config.Thresholds{})
+	if score >= scoreThreshold(th.ReadOnly) {
 		return true, ""
 	}
 	return false, fmt.Sprintf("읽기 전용으로 판정되지 않음 (%.2f, %s)%s", score, target.Model, detail)
@@ -51,7 +55,8 @@ func (c Checker) ReviewAction(ctx context.Context, action Action) (effect, reaso
 	if values == nil {
 		return "ask", detail
 	}
-	risk := threshold(target, false)
+	th := cmp.Or(target.Thresholds, &config.Thresholds{})
+	risk := scoreThreshold(th.Risk)
 	if score := *values["critical"]; score >= risk {
 		return "ask", fmt.Sprintf("치명적인 작업으로 판정됨 (%.2f, %s)%s", score, target.Model, detail)
 	}
@@ -64,7 +69,7 @@ func (c Checker) ReviewAction(ctx context.Context, action Action) (effect, reaso
 		}
 	}
 	asked := *values["asked"]
-	if len(risks) == 0 || asked >= threshold(target, true) {
+	if len(risks) == 0 || asked >= scoreThreshold(th.Asked) {
 		return "allow", ""
 	}
 	return "deny", fmt.Sprintf("%s · 사람이 이 행동을 시킨 것으로 판정되지 않음 (%.2f, %s)%s",

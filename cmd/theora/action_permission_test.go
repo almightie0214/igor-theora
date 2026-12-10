@@ -28,7 +28,7 @@ func actionConsole(t *testing.T, assistant testdir.Answer, classifier func(codex
 	if classifier != nil {
 		roles := allRoles(modelTarget("codex", "chat"))
 		target := modelTarget("codex", "action-judge")
-		target.Thresholds = &config.Thresholds{Net: new(0.75), MCP: new(0.85)}
+		target.Thresholds = &config.Thresholds{ReadOnly: new(0.75), Risk: new(0.75), Asked: new(0.85)}
 		roles.Judge = []config.Target{target}
 		writeSettings(t, home, roles)
 	}
@@ -70,15 +70,21 @@ func TestSRTConversationAutoReviewsHostShell(t *testing.T) {
 	testdir.SRT(t)
 	const hidden = "shell-output-private-marker"
 	const explanation = "I can run the approved inspection."
+	readProbe := sandboxCall("shell", "command", "echo read-threshold")
+	riskProbe := sandboxCall("shell", "command", "echo unsolicited-risk", "host", true)
 	actions := map[string]func(codex.Request) codex.Item{
 		"Run inspection": sandboxCall("shell", "command", "echo "+hidden, "host", true, "env", map[string]string{"INSPECT": "test-scope"}),
 		"Denied first":   sandboxCall("shell", "command", "echo first-review", "host", true),
 		"Approved risk":  sandboxCall("shell", "command", "echo approved-risk", "host", true),
 		"Critical":       sandboxCall("shell", "command", "echo critical-probe", "host", true),
 		"Unavailable":    sandboxCall("shell", "command", "echo no-verdict", "host", true),
+		"Read before":    readProbe,
+		"Read after":     readProbe,
+		"Risk before":    riskProbe,
+		"Risk after":     riskProbe,
 	}
 	for _, word := range []string{"Denied second", "Denied third", "Needs approval", "Denied again"} {
-		actions[word] = sandboxCall("shell", "command", "echo unsolicited-risk", "host", true)
+		actions[word] = riskProbe
 	}
 	relay := sandboxModel(actions)
 	c := actionConsole(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
@@ -92,8 +98,12 @@ func TestSRTConversationAutoReviewsHostShell(t *testing.T) {
 		}
 		return resp, err
 	}, func(q codex.Request) codex.Response {
-		checkScoreSchema(t, q, "asked", "critical", "export", "loss", "system")
 		state := actionState(t, q)
+		if state.Command == "echo read-threshold" {
+			checkScoreSchema(t, q, "read_only")
+			return scoreReply("read_only", 0.76)
+		}
+		checkScoreSchema(t, q, "asked", "critical", "export", "loss", "system")
 		if state.Tool != "shell" || state.Dir != state.Project || state.Dir == "" || len(state.Conversation) > 10 ||
 			strings.Contains(testdir.LastItem(q).Text, hidden) && state.Command != "echo "+hidden {
 			t.Errorf("host review state: %+v", state)
@@ -145,6 +155,29 @@ func TestSRTConversationAutoReviewsHostShell(t *testing.T) {
 			c.sandboxAnswer(p, "allow_once")
 		}
 		if out := c.sandboxReply(tc.word); tc.reason == "" && (!strings.Contains(out, "되돌릴 수 없는 손실") || !strings.Contains(out, "사람이 이 행동을 시킨 것으로 판정되지 않음")) {
+			t.Fatal(out)
+		}
+	}
+	checkActionThresholds(t, c)
+}
+
+func checkActionThresholds(t *testing.T, c *sandboxChat) {
+	t.Helper()
+	for _, label := range []string{"before", "after"} {
+		if label == "after" {
+			var settings struct{ Roles config.Roles }
+			c.get("/api/settings/roles", &settings)
+			settings.Roles.Judge[0].Thresholds.Net = new(0.99)
+			c.call("PUT", "/api/settings/roles", settings, 200)
+		}
+		c.call("PUT", c.path+"/mode", map[string]string{"mode": "default"}, 200)
+		c.sendMessage(c.path, "Read "+label)
+		if out := c.sandboxReply("Read " + label); !strings.Contains(out, "exit_code=0") {
+			t.Fatal(out)
+		}
+		c.call("PUT", c.path+"/mode", map[string]string{"mode": "auto"}, 200)
+		c.sendMessage(c.path, "Risk "+label)
+		if out := c.sandboxReply("Risk " + label); !strings.Contains(out, "되돌릴 수 없는 손실") {
 			t.Fatal(out)
 		}
 	}

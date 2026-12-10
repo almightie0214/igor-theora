@@ -190,7 +190,8 @@ func (s *conversation) builtin(ctx context.Context, call codex.Item) (string, *R
 		}
 		return text, nil
 	case "read":
-		return s.read(a.text["path"])
+		text, _ := s.read(a.text["path"])
+		return text, nil
 	case "write":
 		err = e.WriteFile(a.text["path"], []byte(a.text["content"]))
 	case "edit":

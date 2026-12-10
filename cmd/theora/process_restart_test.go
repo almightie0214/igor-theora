@@ -109,9 +109,9 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 	// The host worker publishes a link to long output. The sandbox shell reports
 	// its temporary folder. Neither path has to be inferred from the home layout.
 	testdir.Write(t, filepath.Join(repo, "meeting.txt"), "First note.\n"+strings.Repeat("Meeting notes.\n", 80000)+"Final note.\n")
-	read, boxed := "cat meeting.txt", `sh -c 'echo "$TMPDIR" > session-temp.txt'`
+	read, boxed := "(cat meeting.txt)", `sh -c 'echo "$TMPDIR" > session-temp.txt'`
 	if runtime.GOOS == "windows" {
-		read, boxed = "type meeting.txt", `cmd /c "echo %TEMP%>session-temp.txt"`
+		read, boxed = "(type meeting.txt)", `cmd /c "echo %TEMP%>session-temp.txt"`
 	}
 	hostPath := make(chan string, 1)
 	model := testdir.ModelServer(t, func(_ *http.Request, q codex.Request) (codex.Response, error) {
