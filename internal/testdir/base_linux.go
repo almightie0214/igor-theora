@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -24,7 +25,7 @@ func waitHomeProcesses(t *testing.T, home string) {
 	t.Helper()
 	marker := []byte("THEORA_HOME=" + home + "\x00")
 	for {
-		running := homeProcesses(marker)
+		running, commands := homeProcesses(marker)
 		if len(running) == 0 {
 			return
 		}
@@ -38,20 +39,20 @@ func waitHomeProcesses(t *testing.T, home string) {
 			continue
 		}
 		if err != nil || n == 0 {
-			t.Errorf("%d processes still use %s and none exited for 30s: %v", len(running), home, err)
+			t.Errorf("%d processes still use %s and none exited for 30s: %v\n%s", len(running), home, err, strings.Join(commands, "\n"))
 			return
 		}
 	}
 }
 
 // homeProcesses opens a handle on every other live process whose environment has the marker.
-// A process that cannot be read belongs to another account or has just ended.
-func homeProcesses(marker []byte) []unix.PollFd {
+// A process that cannot be read belongs to another account or has just ended. The command
+// lines name the leftovers when the wait gives up.
+func homeProcesses(marker []byte) (running []unix.PollFd, commands []string) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	var running []unix.PollFd
 	for _, entry := range entries {
 		pid, err := strconv.Atoi(entry.Name())
 		if err != nil || pid == os.Getpid() {
@@ -63,7 +64,9 @@ func homeProcesses(marker []byte) []unix.PollFd {
 		}
 		if fd, err := unix.PidfdOpen(pid, 0); err == nil {
 			running = append(running, unix.PollFd{Fd: int32(fd), Events: unix.POLLIN})
+			command, _ := os.ReadFile("/proc/" + entry.Name() + "/cmdline")
+			commands = append(commands, entry.Name()+" "+string(bytes.ReplaceAll(command, []byte{0}, []byte{32})))
 		}
 	}
-	return running
+	return running, commands
 }

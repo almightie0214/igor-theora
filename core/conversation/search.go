@@ -140,7 +140,7 @@ func searchFiles(ctx context.Context, root string, visit func(string) error) err
 }
 
 func searchGitFiles(ctx context.Context, root string, visit func(string) error) error {
-	cmd, err := projectGit(ctx, root, "-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "--deduplicate", "-z")
+	cmd, err := gitops.ProjectCommand(ctx, root, "-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "--deduplicate", "-z")
 	if err != nil {
 		return err
 	}

@@ -21,16 +21,6 @@ gate는 바뀐 파일이 paths 아래에 있는 검사만 돌린다(skipped_chec
 표시가 붙은 의존성·빌드 스크립트 변경과 연결된 호스트는 Task 원문이나 결정 기록에 근거가 있어야 하며, 근거가 없으면 blocked로 판정한다.
 ` + FindingContract
 
-func (d Deps) readSession(ctx context.Context, dir, role string, s session.Session) (res session.Result, err error) {
-	err = d.withWorker(ctx, dir, true, func(w Worker, _ string) error {
-		s.Tools.Executor = w
-		var e error
-		res, e = d.Session(ctx, role, s)
-		return e
-	})
-	return res, err
-}
-
 func (d Deps) review(ctx context.Context, dir string, in Input, patch []byte, v Verdict) (ReviewResult, error) {
 	type acceptanceTest struct {
 		Command string   `json:"command"`
@@ -67,7 +57,13 @@ func (d Deps) review(ctx context.Context, dir string, in Input, patch []byte, v 
 	s := session.Session{Contract: reviewContract + "\n최종 리뷰의 reraises는 previous_findings의 번호를 가리킨다.", TaskBrief: in.TaskBrief,
 		ReviewTurn: in.Base + "/" + in.Candidate, ReviewPrompt: "# Task and gate evidence\n" + string(facts) + "\n\n# Base to candidate diff\n" + string(patch),
 		Tools: session.Tools{Review: true, Findings: in.PreviousFindings}}
-	res, err := d.readSession(ctx, dir, "reviewer", s)
+	var res session.Result
+	err = d.withWorker(ctx, dir, true, func(w Worker, _ string) error {
+		s.Tools.Executor = w
+		var err error
+		res, err = d.Session(ctx, s)
+		return err
+	})
 	if err != nil {
 		return ReviewResult{}, err
 	}

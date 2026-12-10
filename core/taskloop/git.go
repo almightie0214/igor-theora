@@ -95,7 +95,7 @@ func (r *run) prepare(ctx context.Context) error {
 	}
 	g.env = append(g.env, "GIT_ATTR_SOURCE="+emptyTree)
 	r.git = g
-	r.heads, r.generated = pinned.Heads, pinned.Generated
+	r.heads = pinned.Heads
 	r.conflicts = pinned.Conflicts
 	if err := r.pinBase(ctx, g, pinned.Parent); err != nil {
 		return err
@@ -138,7 +138,14 @@ func (r *run) restoreGate(ctx context.Context, pinned checkout) error {
 		r.definition = *r.resolvedGate
 		return nil
 	}
-	return r.prepareDefinition(ctx)
+	digest, err := r.loadDefinition(ctx, r.parent, false)
+	if err != nil || pinned.Base != "" {
+		return err
+	}
+	if err = r.verifyDefinition(ctx, digest); err != nil {
+		return err
+	}
+	return r.opts.Store.SaveCheckout(r.task.ID, r.checkoutRecord())
 }
 
 func (r *run) storeDir() string  { return filepath.Join(r.project, "internal.git") }
@@ -152,25 +159,14 @@ type checkout struct {
 	Parent, Base string
 	Local        []string
 	Heads        baseHeads
-	Generated    bool
 }
 
 func (r *run) pinBase(ctx context.Context, g localGit, parent string) error {
 	dir := r.exportDir()
 	if parent != "" {
 		r.parent = parent
-		if r.saved.Round == 0 {
-			return nil
-		} // Preserve an interrupted gate-definition commit until it is recorded.
 		_, err := g.run(ctx, dir, nil, "checkout", "--force", "--detach", parent, "--")
 		return err
-	}
-	if r.previous != nil {
-		if head, err := g.value(ctx, dir, "rev-parse", "--verify", "HEAD^{commit}"); err == nil {
-			r.parent = head
-			r.heads.Local = r.parent
-			return nil
-		}
 	}
 	var err error
 	r.parent, err = g.value(ctx, r.task.Repo, "rev-parse", "--verify", "--end-of-options", "refs/heads/"+r.task.Base)
@@ -181,7 +177,7 @@ func (r *run) pinBase(ctx context.Context, g localGit, parent string) error {
 	if err := g.copyBase(ctx, dir, r.task.Repo, r.parent); err != nil {
 		return err
 	}
-	_, err = g.run(ctx, dir, nil, "checkout", "--detach", r.parent, "--")
+	_, err = g.run(ctx, dir, nil, "checkout", "--force", "--detach", r.parent, "--")
 	return err
 }
 
@@ -228,5 +224,5 @@ func (r *run) prepareTree(ctx context.Context, root *os.Root, pinned checkout) e
 }
 
 func (r *run) checkoutRecord() checkout {
-	return checkout{Conflicts: r.conflicts, GateConflict: r.gateConflict, ResolvedGate: r.resolvedGate, Parent: r.parent, Base: r.base, Local: r.localFiles, Heads: r.heads, Generated: r.generated}
+	return checkout{Conflicts: r.conflicts, GateConflict: r.gateConflict, ResolvedGate: r.resolvedGate, Parent: r.parent, Base: r.base, Local: r.localFiles, Heads: r.heads}
 }

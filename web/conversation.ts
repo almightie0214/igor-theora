@@ -27,7 +27,7 @@ export interface Pending {
   id: string; action: string; target: string; tool: string; rule: Rule | null; summary: string
   spec?: {repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[]; out_of_scope: string[]; constraints: string[]; base: string; design?: string[]}
   human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string
-  contract_name?: string; contract_text?: string
+  contract_name?: string; contract_text?: string; gate_text?: string
   repo_init?: {folder: string; files: number; bytes: number; steps: string[]}
 }
 export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number}

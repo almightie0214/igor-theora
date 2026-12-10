@@ -141,6 +141,14 @@ func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 	}
 
 	chat := repoInitChat{s, provider, reviewer, repo, contract}
+	const missing = "Try registering before the gate definition exists."
+	chat.propose(missing)
+	if out := chat.resultFor("폴더 루트에 검사 정의"); !strings.Contains(out, "검사를 직접 돌려 확인하지 않아도 된다") {
+		t.Fatal(out)
+	}
+	chat.chatFinish(missing)
+	chat.checkPlain()
+	testdir.Write(t, filepath.Join(repo, "theora.gate.json"), plainGate)
 	chat.checkRefusals(config)
 	chat.checkApproval()
 	chat.checkChangedContract()
@@ -154,10 +162,10 @@ func (c repoInitChat) checkOtherRepositories(base, home string) {
 	a, b, plain := filepath.Join(start, "A"), filepath.Join(start, "B"), filepath.Join(start, "C")
 	sub := filepath.Join(b, "chapters")
 	testdir.Write(t, filepath.Join(plain, "AGENTS.md"), "Contract C")
-	testdir.Write(t, filepath.Join(plain, "theora.gate.json"), `{"checks":[]}`)
+	testdir.Write(t, filepath.Join(plain, "theora.gate.json"), plainGate)
 	bSource := filepath.Join(base, "b-source")
 	for _, seed := range []struct{ repo, contract string }{{a, "Contract A"}, {bSource, "Contract B"}} {
-		files := map[string]string{"AGENTS.md": seed.contract, "theora.gate.json": `{"checks":[]}`, "chapters/intro.md": "Introduction"}
+		files := map[string]string{"AGENTS.md": seed.contract, "theora.gate.json": plainGate, "chapters/intro.md": "Introduction"}
 		if err := testdir.Seed(seed.repo, files); err != nil {
 			t.Fatal(err)
 		}
@@ -274,6 +282,7 @@ func (c repoInitChat) checkRegisteredRepositories(view conversation.View, start 
 	}
 }
 
+const plainGate = `{"checks":[{"run":"echo ready"}]}`
 const repoInitBranch = "publication"
 const repoInitIdentity = "[user]\n\tname = Fixture\n\temail = fixture@localhost\n[core]\n\tautocrlf = true\n"
 
@@ -432,7 +441,7 @@ func (c repoInitChat) checkApproval() {
 
 func (c repoInitChat) checkPreview() {
 	c.t.Helper()
-	files, size := 4, 1000000+len(c.contract)+len("before")+len("ignored.bin\n")
+	files, size := 5, 1000000+len(c.contract)+len("before")+len("ignored.bin\n")+len(plainGate)
 	stage := "폴더의 파일을 첫 커밋으로 담음 · .gitignore가 빼는 파일은 담지 않음"
 	if runtime.GOOS == "windows" {
 		stage += " · 정션 1개는 담지 않음"
@@ -463,7 +472,8 @@ func (c repoInitChat) checkFirstCommit() {
 	var project struct{ Branch string }
 	c.get("/api/projects/branch?repo="+url.QueryEscape(c.repo), &project)
 	if project.Branch != repoInitBranch || c.git("branch", "--show-current") != repoInitBranch || c.git("remote") != "" ||
-		c.git("rev-list", "--count", "HEAD") != "1" || c.git("ls-tree", "-r", "--name-only", "HEAD") != files ||
+		c.git("rev-list", "--count", "HEAD") != "1" || c.git("ls-tree", "-r", "--name-only", "HEAD") != files+"\ntheora.gate.json" ||
+		c.git("show", "HEAD:theora.gate.json") != plainGate ||
 		c.git("show", "HEAD:AGENTS.md") != strings.ReplaceAll(c.contract, "\r\n", "\n") ||
 		c.git("show", "HEAD:README.md") != "before" {
 		c.t.Fatalf("first commit or branch is incorrect: %+v", project)
@@ -501,6 +511,7 @@ func (c repoInitChat) checkChangedContract() {
 	contractFile := filepath.Join(c.repo, "CLAUDE.md")
 	contents := c.contract + strings.Repeat("x", 16<<10)
 	testdir.Write(t, contractFile, contents)
+	testdir.Write(t, filepath.Join(c.repo, "theora.gate.json"), plainGate)
 	path := c.createConversationWithMode(c.repo, "Hello", "full")
 	c.chatSession = &chatSession{testConsole: c.testConsole, events: c.events, path: path}
 	c.chatReady(c.provider)

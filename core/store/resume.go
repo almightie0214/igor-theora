@@ -50,21 +50,8 @@ func readTaskRun(tx *sql.Tx, id string) (*TaskRun, error) {
 	return &g, err
 }
 
-func (s *Store) SaveCheckout(id string, checkout any, decision *Decision) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := changedOne(tx.Exec("UPDATE tasks SET checkout=? WHERE id=?", jsonText{checkout}, id)); err != nil {
-		return err
-	}
-	if decision != nil {
-		if err := decision.insert(tx, id); err != nil {
-			return err
-		}
-	}
-	return s.commit(tx)
+func (s *Store) SaveCheckout(id string, checkout any) error {
+	return changedOne(s.exec("UPDATE tasks SET checkout=? WHERE id=?", jsonText{checkout}, id))
 }
 
 func (s *Store) ResumeTask(id, workspace string, reset Decision) error {

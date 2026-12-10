@@ -25,6 +25,7 @@ type Pending struct {
 	Spec         *taskloop.Task     `json:"spec,omitempty"`
 	Words        []int              `json:"human_words,omitempty"`
 	ContractName string             `json:"contract_name,omitempty"`
+	GateText     string             `json:"gate_text,omitempty"`
 	ContractText string             `json:"contract_text,omitempty"`
 	RepoInit     *taskloop.RepoInit `json:"repo_init,omitempty"`
 	contractID   string

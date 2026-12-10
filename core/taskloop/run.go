@@ -77,7 +77,6 @@ type run struct {
 	localFiles                     []string
 	parent, base, current          string
 	heads                          baseHeads
-	generated                      bool
 	landing                        store.Landing
 	landingErr                     error
 	agents, claude                 string

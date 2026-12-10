@@ -1,10 +1,8 @@
 package taskloop_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -55,6 +53,16 @@ func TestPiecesFinishTogether(t *testing.T) {
 // Behavior 35: a rejected push is checked against the new remote base before landing.
 func TestLandingOnAdvancedRemote(t *testing.T) {
 	t.Parallel()
+	for _, name := range []string{"updated definition", "removed definition"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			checkAdvancedRemote(t, name == "removed definition")
+		})
+	}
+}
+
+func checkAdvancedRemote(t *testing.T, removeDefinition bool) {
+	t.Helper()
 	f := newTask(t)
 	origin := f.remote()
 	peer := filepath.Join(f.root, "peer")
@@ -66,7 +74,11 @@ func TestLandingOnAdvancedRemote(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		check = fmt.Sprintf("if exist peer.txt if exist document.txt echo checked > \"%s\"", verified)
 	}
-	testdir.WriteJSON(t, filepath.Join(peer, "theora.gate.json"), map[string]any{"checks": []any{map[string]string{"run": check}}})
+	if removeDefinition {
+		f.gitAt(peer, "rm", "theora.gate.json")
+	} else {
+		testdir.WriteJSON(t, filepath.Join(peer, "theora.gate.json"), map[string]any{"checks": []any{map[string]string{"run": check}}})
+	}
 	f.gitAt(peer, "add", ".")
 	f.gitAt(peer, "commit", "-m", "peer change")
 	ahead := f.gitAt(peer, "rev-parse", "HEAD")
@@ -81,6 +93,15 @@ func TestLandingOnAdvancedRemote(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.git("config", "core.hooksPath", hooks)
+	if removeDefinition {
+		if err := f.run(); err == nil || !strings.Contains(err.Error(), "base에 검사 정의가 없음") || f.result().Reason != "error" {
+			t.Fatalf("removed definition should stop catch-up: %v\n%s", err, f.log.String())
+		}
+		if head := f.gitAt(origin, "rev-parse", "main"); head != ahead {
+			t.Fatalf("Task published over the advanced base: %s", head)
+		}
+		return
+	}
 	f.finish()
 	commit := f.result().Commit
 	if commit == "" || f.gitAt(origin, "rev-parse", "main") != commit || f.gitAt(origin, "rev-parse", "main^") != ahead || f.gitAt(origin, "show", "main:document.txt") != "ready" {
@@ -145,34 +166,6 @@ func TestLandingAfterWriteAccessReturns(t *testing.T) {
 	f.finish()
 	if remote := f.gitAt(origin, "rev-parse", "main"); remote != candidate {
 		t.Fatalf("remote %s, pending commit %s", remote, candidate)
-	}
-}
-
-// Behavior 38: a Task generates and lands a usable gate definition when the project has none.
-func TestProjectReceivesGateDefinition(t *testing.T) {
-	t.Parallel()
-	f := newTask(t)
-	f.git("rm", "theora.gate.json")
-	f.git("commit", "-m", "remove gate")
-	def := call("report", "status", "done", "summary", `{"prepare":[],"checks":[{"run":"echo reviewed","paths":["."]}]}`)
-	f.impl = testdir.Steps(testdir.Fixed(respond(def)), f.impl)
-	f.finish()
-	var definition struct{ Checks []struct{ Run string } }
-	if err := json.Unmarshal([]byte(f.git("show", "main:theora.gate.json")), &definition); err != nil {
-		t.Fatal(err)
-	}
-	if len(definition.Checks) == 0 {
-		t.Fatal("landed definition has no checks")
-	}
-	command := definition.Checks[0].Run
-	shell, option := "sh", "-c"
-	if runtime.GOOS == "windows" {
-		shell, option = "cmd.exe", "/c"
-	}
-	check := exec.CommandContext(t.Context(), shell, option, command)
-	check.Dir = f.task.Repo
-	if output, err := check.CombinedOutput(); err != nil || strings.TrimSpace(string(output)) != "reviewed" {
-		t.Fatalf("landed check %q: %s (%v)", command, output, err)
 	}
 }
 

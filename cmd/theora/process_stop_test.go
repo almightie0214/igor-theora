@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,6 +105,18 @@ func checkStop(t *testing.T, detail store.ConsoleDetail, want store.StopRequest)
 
 func TestConsoleRunStartupFailure(t *testing.T) {
 	t.Parallel()
+	t.Run("missing definition at run", func(t *testing.T) {
+		j := consoleNewJob(t)
+		for _, args := range [][]string{{"rm", "theora.gate.json"}, {"commit", "-m", "Remove the definition after registration"}} {
+			if _, err := testdir.Git(j.repo, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, err := childCLI(t, j.home, j.profile, "", "run", j.id).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "base에 검사 정의가 없음") {
+			t.Fatalf("waiting task without base definition: %s (%v)", out, err)
+		}
+	})
 	j := consoleNewJob(t)
 	away := j.repo + "-moved"
 	if err := os.Rename(j.repo, away); err != nil {
