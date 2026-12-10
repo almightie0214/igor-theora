@@ -5,7 +5,8 @@ import { hasTokens, TokenUsage } from './TokenUsage'
 import { Clock, Elapsed, timeOf, type Detail } from './detail'
 import { Picker } from './Todos'
 import { Withdraw } from './Chat'
-import { conversationPath, type Task } from './api'
+import { conversationEndpoint, conversationPath, type Task } from './api'
+import { ImageViewer } from './ImageViewer'
 import { CopyButton, IconButton } from './icons'
 import { DecisionReason, Progress } from './progress'
 import { PanelTabs } from './PanelTabs'
@@ -58,7 +59,7 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
   entries.sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
   return <>{detail.origin && <details className="blk" open><summary>사람 원문(참고, 완료 기준은 명세가 정본)</summary>
     <div className="blkbody origin">{detail.origin.words.map(w => <div key={w.seq} className="source-text"><a href={conversationPath(detail.origin!.conversation_id)+'#word-'+w.seq}>원문 {w.seq} · {timeOf(w.recorded_at)}</a> {w.body}
-      {w.images?.map(name => <a key={name} target="_blank" rel="noopener noreferrer" href={'/api/conversations/'+encodeURIComponent(detail.origin!.conversation_id)+'/images/'+encodeURIComponent(name)}> {name}</a>)}</div>)}</div></details>}
+      {!!w.images?.length && <ImageViewer namesOnly images={w.images.map(name => ({name,url:conversationEndpoint(detail.origin!.conversation_id)+'/images/'+encodeURIComponent(name)}))}/>}</div>)}</div></details>}
     {entries.map(({ time, key, decision, message }) => {
     const [kind, tone] = decision ? kinds[decision.kind] : ['tell', 'info']
     return <div className={'ev' + (decision ? '' : ' me')} key={key}>

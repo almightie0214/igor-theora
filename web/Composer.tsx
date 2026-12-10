@@ -4,6 +4,7 @@ import { modeHelp, modes, type Mode, type Conversation, type View, type Waiting 
 import { ChatModel, effortFor, useChatModels, type Target } from './ChatModel'
 import { FolderPick } from './FolderPick'
 import { IconButton } from './icons'
+import { ImageViewer } from './ImageViewer'
 import { Modal } from './Modal'
 import { useRead } from './useRead'
 
@@ -99,26 +100,24 @@ export function Composer({view,cli,project,projects,selectRepo,navigate,refresh,
   const filled = !!text.trim() || images.length > 0
   // A touch keyboard's Enter is a line break; the buttons send.
   const touch = matchMedia('(pointer: coarse)').matches
-  const hint = working ? 'Enter 바로 전달 · Ctrl+Enter 끝나면 전달 · Shift+Enter 줄바꿈' :
-    view ? 'Enter 보내기 · Shift+Enter 줄바꿈 · Task에 할 말이면 대화가 조율자에게 전함' :
-    cli ? 'Enter 보내기 · Task에 할 말이면 대화가 조율자에게 전함' : 'Enter 보내기 · Shift+Enter 줄바꿈'
+  const sendLabel = working ? '바로 전달' : '보내기'
   const box = <>{!!view?.waiting.length && <div className="waiting" role="list" aria-label="전달 대기">
     {view.waiting.map(w => <div role="listitem" key={w.seq}><WaitingWord word={w} conversation={view.id} refresh={refresh} fail={setError}/></div>)}</div>}
     <div className="cbox" onDragOver={e => e.preventDefault()} onDrop={e => {e.preventDefault(); if (!busy) void attachments(Array.from(e.dataTransfer.files))}}>
-    {!!images.length && <div className="thumbs">{images.map((img,i) => <span key={i}><img src={img.url} alt={img.name}/>
-      <IconButton name="close" label={img.name+' 빼기'} onClick={() => {if (!busy) setImages(images.filter((_,j) => j !== i))}}/></span>)}</div>}
-    <textarea aria-label="메시지" disabled={busy} placeholder={view ? '메시지 · Task에 전할 말도 여기에' : cli ? '예: p2가 왜 오래 걸려?' : '설계, 질문, Task 등록'}
+    {!!images.length && <ImageViewer images={images} remove={i => {if (!busy) setImages(images.filter((_,j) => j !== i))}}/>}
+    <textarea aria-label="메시지" disabled={busy} placeholder={view || cli ? '메시지 · Task에 전할 말도 여기에' : '설계, 질문, Task 등록'}
       value={text} onChange={e => setText(e.target.value)} onPaste={e => {if (e.clipboardData.files.length) {e.preventDefault(); void attachments(Array.from(e.clipboardData.files))}}}
       onKeyDown={e => {if (e.key === 'Enter' && !touch && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {e.preventDefault(); void send(working && (e.ctrlKey || e.metaKey))}}}/>
     <div className="row"><select aria-label="권한 모드" title={modeHelp[mode]} value={mode} disabled={modeBusy || busy} onChange={e => void changeMode(e.target.value as Mode)}>
       {Object.entries(modes).map(([value,label]) => <option value={value} key={value}>{label}</option>)}</select>
       <ChatModel value={model} models={models?.data?.models || []} disabled={modeBusy || busy} save={value => void changeModel(value)}/>
-      <span className="hint" title={hint}>{hint}</span><input type="file" hidden multiple accept={accepted.join(',')} ref={input}
+      <input type="file" hidden multiple accept={accepted.join(',')} ref={input}
         onChange={e => {void attachments(Array.from(e.target.files || [])); e.target.value=''}}/>
-      <IconButton name="clip" label="이미지 붙이기" onClick={() => {if (!busy) input.current?.click()}}/>
+      <IconButton name="clip" className="attach" label="이미지 붙이기" onClick={() => {if (!busy) input.current?.click()}}/>
       {working && <IconButton name="stop" label="응답 멈춤" onClick={() => request(conversationEndpoint(view!.id)+'/interrupt',{}).then(refresh).catch(err => setError(errorText(err)))}/>}
-      {working && filled && <IconButton name="later" label="끝나면 전달" onClick={() => void send(true)}/>}
-      {(!working || filled) && <IconButton name="send" className="send" label={working ? '바로 전달' : '보내기'} onClick={() => void send()}/>}
+      {working && filled && <IconButton name="later" label="끝나면 전달" title={touch ? undefined : '끝나면 전달 · '+(/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl')+'+Enter'} onClick={() => void send(true)}/>}
+      {(!working || filled) && <IconButton name="send" className="send" label={sendLabel}
+        title={touch ? undefined : sendLabel+(working ? ' · Enter' : ' · Enter · Shift+Enter 줄바꿈')} onClick={() => void send()}/>}
     </div></div></>
   const projectLine = <><button className="ctx" aria-haspopup="dialog" disabled={!!cli} onClick={() => setChoosing(true)}>
     <b>{repo.split(/[\\/]/).pop() || '프로젝트 고르기'}</b>{branch?.data?.branch && <><span>·</span><span>⎇ {branch.data.branch}</span></>}<span className="p">{repo}</span></button>

@@ -239,6 +239,74 @@ it('behavior 83: an answer renders tables, code and links while script markup re
   expect(lists[1].getAttribute('start')).toBe('3')
 })
 
+it('대화 말풍선과 Task 기록에서 같은 원문의 이미지를 열고 넘겨 본다', async () => {
+  const names = ['표지.png','지도.png']
+  const images = names.map(name => '/api/conversations/spring/images/'+encodeURIComponent(name))
+  taskDetails({origin:{conversation_id:'spring', words:[{seq:1, body:'인쇄 원고', recorded_at:stamp, images:names}]}})
+  await open(conversation({tasks:[task], items:[{id:1, kind:'human', seq:1, text:'인쇄 원고', recorded_at:stamp, images}]}))
+  const bubble = await element('#word-1','인쇄 원고')
+  expect(bubble.querySelector('a[target="_blank"]')).toBeNull()
+  const first = bubble.querySelector('button')!
+  first.click()
+  const viewer = await element('dialog[aria-label="이미지 보기"]')
+  expect(viewer.querySelector('img')?.getAttribute('src')).toBe(images[0])
+  ;(await button('다음 이미지')).click()
+  await element('dialog img[alt="붙인 이미지 2"]')
+  expect(viewer.querySelector('img')?.getAttribute('src')).toBe(images[1])
+  for (const [key, alt] of [['ArrowLeft','붙인 이미지 1'],['ArrowRight','붙인 이미지 2']]) {
+    viewer.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}))
+    await element('dialog img[alt="'+alt+'"]')
+  }
+  viewer.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))
+  await vi.waitFor(() => expect(viewer.isConnected).toBe(false))
+  ;(await element('[role="tab"]','기록')).click()
+  const original = await element('.origin','인쇄 원고')
+  expect(original.querySelector('a[target="_blank"]')).toBeNull()
+  ;(await button('지도.png')).click()
+  const dialog = await element('dialog[aria-label="이미지 보기"]')
+  expect(dialog.querySelector('img')?.getAttribute('src')).toBe(images[1])
+  ;(await button('이전 이미지')).click()
+  await element('dialog img[alt="표지.png"]')
+  for (const type of ['pointerdown','pointerup']) dialog.dispatchEvent(new PointerEvent(type,{bubbles:true}))
+  dialog.click()
+  await vi.waitFor(() => expect(dialog.isConnected).toBe(false))
+})
+
+it('작업 중 붙인 이미지를 확인하고 하나를 빼고 나머지를 끝나면 전달한다', async () => {
+  const post = vi.fn((_req:RequestInit) => Response.json({ok:true}))
+  reply('/api/conversations/spring/messages',post)
+  await open(conversation({status:'working'}))
+  const files = new DataTransfer()
+  for (const name of ['표지','지도']) files.items.add(new File([name],name+'.png',{type:'image/png'}))
+  const input = await element('input[type=file]') as HTMLInputElement
+  input.files = files.files
+  input.dispatchEvent(new Event('change',{bubbles:true}))
+  const thumb = await element('button img[alt="지도.png"]')
+  thumb.closest('button')!.click()
+  const dialog = await element('dialog[aria-label="이미지 보기"]')
+  expect(dialog.querySelector('img')?.getAttribute('src')).toBe(thumb.getAttribute('src'))
+  ;(await button('닫기')).click()
+  await vi.waitFor(() => expect(document.querySelector('dialog')).toBeNull())
+  ;(await button('표지.png 빼기')).click()
+  await vi.waitFor(() => expect(document.querySelector('img[alt="표지.png"]')).toBeNull())
+  expect(document.querySelector('dialog')).toBeNull()
+  ;(await element('button img[alt="지도.png"]')).closest('button')!.click()
+  const single = await element('dialog[aria-label="이미지 보기"]')
+  expect(single.querySelectorAll('button')).toHaveLength(1)
+  ;(await button('닫기')).click()
+  const now = await button('바로 전달'), later = await button('끝나면 전달')
+  expect(now.getAttribute('aria-label')).toBe('바로 전달')
+  expect(now.title).toBe('바로 전달 · Enter')
+  expect(later.getAttribute('aria-label')).toBe('끝나면 전달')
+  expect(later.title).toBe('끝나면 전달 · Ctrl+Enter')
+  expect(later.parentElement?.textContent).not.toContain('Enter')
+  later.click()
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({
+    text:'', later:true, images:[{mime:'image/png',data:thumb.getAttribute('src')!.split(',')[1]}],
+  })
+})
+
 const seedCommand = 'sort seeds.txt'
 const seedRequest = {id: 'sort-seeds', kind: 'permission' as const, tool: 'shell', action: 'shell', target: seedCommand, summary: '', rule: null}
 const seedAsk: Item = {id: 3, kind: 'permission', data: seedRequest, recorded_at: stamp}
@@ -595,8 +663,9 @@ it('Behavior D2: choosing options and writing an answer posts the card, then its
   const questions = [
     {header:'표지', question:'어떤 표지?', options:[{label:'파랑', description:'푸른색'}, {label:'초록', description:'초록색'}]},
     {header:'인쇄', question:'무엇을 인쇄?', multiSelect:true, options:[{label:'지도', description:'지도 한 장'}, {label:'목차', description:'목차 한 장'}]},
+    {header:'용지', question:'어떤 용지?', options:[{label:'모조지', description:'무광'}, {label:'아트지', description:'유광'}]},
   ]
-  const pending = {id:'print', kind:'question' as const, tool:'ask_human', summary:'표지 · 인쇄', questions, rule:null, action:'', target:''}
+  const pending = {id:'print', kind:'question' as const, tool:'ask_human', summary:'표지 · 인쇄 · 용지', questions, rule:null, action:'', target:''}
   const ask: Item = {id:1, kind:'question', recorded_at:stamp, data:pending}
   const post = vi.fn((_options: RequestInit) => Response.json({ok:true}))
   reply('/api/conversations/spring/asks/print', post)
@@ -604,30 +673,60 @@ it('Behavior D2: choosing options and writing an answer posts the card, then its
   const card = await element('.question-card')
   await element('nav button', '답 기다림')
   await vi.waitFor(() => expect(document.title).toContain('!'))
-  const send = card.querySelector<HTMLButtonElement>('.question-actions button')!
-  expect(send.disabled).toBe(true)
-  ;(await element('.question-choice','파랑')).click()
+  expect(card.querySelector('h3')?.textContent).toContain('1/3')
+  expect(card.textContent).not.toMatch(/보내기|이전|무엇을 인쇄/)
+  expect((await button('다음')).disabled).toBe(true)
+  const blue = await element('.question-choice','파랑')
+  blue.focus()
+  blue.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}))
+  await element('.question-card h3','2/3')
+  expect(document.activeElement).toBe(card.querySelector('fieldset'))
+  ;(await element('.question-choice','지도')).dispatchEvent(new MouseEvent('click',{bubbles:true,detail:2}))
+  expect(card.querySelector('[aria-pressed=true]')).toBeNull()
+  expect((await button('다음')).disabled).toBe(true)
+  const back = await button('이전')
+  back.focus()
+  back.click()
+  await element('.question-choice[aria-pressed=true]','파랑')
+  expect(document.activeElement).toBe(card.querySelector('fieldset'))
+  ;(await button('다음')).click()
+  await element('.question-card h3','2/3')
   ;(await element('.question-choice','지도')).click()
-  ;(await element('.question-choice','목차')).click()
-  card.querySelectorAll('.question-block')[1].querySelector<HTMLButtonElement>('.question-row:last-child button')!.click()
+  ;(await button('이전')).click()
+  await element('.question-choice[aria-pressed=true]','파랑')
+  ;(await button('직접 쓰기')).click()
   const input = await element('dialog textarea') as HTMLTextAreaElement
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '색인')
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '빨강')
   input.dispatchEvent(new Event('input', {bubbles:true}))
   ;(await element('dialog button:not(:disabled)', '확인')).click()
-  await element('.question-choice','색인')
+  await element('.question-choice[aria-pressed=true]','지도')
+  expect(document.activeElement).toBe(card.querySelector('fieldset'))
+  ;(await element('.question-choice','목차')).click()
+  ;(await button('다음')).click()
+  await element('.question-card h3','3/3')
+  const send = await button('보내기')
+  expect(send.disabled).toBe(true)
+  ;(await element('.question-choice','모조지')).click()
+  await element('.question-choice[aria-pressed=true]','모조지')
+  expect(send.disabled).toBe(false)
+  expect(post).not.toHaveBeenCalled()
   send.click()
-  const answers = {'어떤 표지?':['파랑'], '무엇을 인쇄?':['지도','목차','색인']}
+  const answers = {'어떤 표지?':['빨강'], '무엇을 인쇄?':['지도','목차'], '어떤 용지?':['모조지']}
   await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
   const [options] = post.mock.calls[0]
   expect(options.method).toBe('POST')
   expect(JSON.parse(String(options.body))).toEqual({decision:'answer',answers})
   conversation({items:[ask, {id:2, kind:'question', recorded_at:stamp, data:{id:'print',decision:'answer',answers}}]})
   sendEvent('question', {conversation:'spring',role:'answer'})
-  const summary = await element('.question-line summary', '표지 파랑 · 인쇄 지도, 목차, 색인 ·')
+  const summary = await element('.question-line summary', '표지 빨강 · 인쇄 지도, 목차 · 용지 모조지 ·')
   expect(document.querySelector('.question-card, .question-line[open]')).toBeNull()
   summary.click()
-  await element('.question-line[open]', '어떤 표지? — 파랑')
-  expect(summary.parentElement?.textContent).not.toContain('초록')
+  await element('.question-line[open]', '어떤 표지? — 빨강')
+  expect(summary.parentElement?.textContent).not.toContain('파랑')
+  await open(conversation({status:'asking', pending:{...pending, summary:'표지', questions:questions.slice(0,1)}}))
+  const single = await element('.question-card')
+  expect(single.querySelector('h3')?.textContent?.trim()).toBe('표지')
+  expect(single.textContent).not.toMatch(/이전|다음/)
 })
 
 it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용한다', async () => {
@@ -654,7 +753,11 @@ it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용�
   const input = await element('textarea[aria-label="메시지"]') as HTMLTextAreaElement
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '파일을 확인해 줘')
   input.dispatchEvent(new Event('input', {bubbles:true}))
-  ;(await button('보내기')).click()
+  const send = await button('보내기')
+  expect(send.getAttribute('aria-label')).toBe('보내기')
+  expect(send.title).toBe('보내기 · Enter · Shift+Enter 줄바꿈')
+  expect(select.parentElement?.textContent).not.toMatch(/Enter|조율자에게 전함/)
+  send.click()
   await vi.waitFor(() => expect(location.pathname).toBe('/c/spring'))
   const posted = create.mock.calls.find(([req]) => req.method === 'POST')?.[0].body
   expect(JSON.parse(String(posted))).toMatchObject({mode:'full', repo:'/notes', model, text:'파일을 확인해 줘'})
