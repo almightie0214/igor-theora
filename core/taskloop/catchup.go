@@ -2,14 +2,12 @@ package taskloop
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/snapshot"
@@ -78,8 +76,7 @@ func (r *run) catchUp(ctx context.Context, h baseHeads) ([]string, error) {
 	if _, err = r.git.run(ctx, dir, nil, "checkout", "--force", "--detach", parent, "--"); err != nil {
 		return nil, err
 	}
-	parent, generated, err := r.catchDefinition(ctx, parent, h, paths)
-	if err != nil {
+	if _, err = r.loadDefinition(ctx, parent, slices.Contains(paths, gate.Filename)); err != nil {
 		return nil, err
 	}
 	// The export checkout now holds the new base and its ignore rules.
@@ -122,12 +119,12 @@ func (r *run) catchUp(ctx context.Context, h baseHeads) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	r.base, r.parent, r.heads, r.generated = base, parent, h, generated
+	r.base, r.parent, r.heads = base, parent, h
 	r.gateConflict = slices.Contains(r.conflicts, gate.Filename)
 	r.resolvedGate = nil
 	record := r.checkoutRecord()
 	record.Pending = full
-	if err = r.opts.Store.SaveCheckout(r.task.ID, record, nil); err != nil {
+	if err = r.opts.Store.SaveCheckout(r.task.ID, record); err != nil {
 		return nil, err
 	}
 	return r.conflicts, r.applyCatchUp(ctx, full)
@@ -142,57 +139,7 @@ func (r *run) applyCatchUp(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return r.opts.Store.SaveCheckout(r.task.ID, r.checkoutRecord(), nil)
-}
-
-func (r *run) catchDefinition(ctx context.Context, parent string, h baseHeads, conflicts []string) (string, bool, error) {
-	dir := r.exportDir()
-	entry, err := r.git.value(ctx, dir, "ls-tree", parent, "--", gate.Filename)
-	if err != nil {
-		return "", false, err
-	}
-	if entry != "" {
-		if slices.Contains(conflicts, gate.Filename) {
-			return parent, false, nil
-		}
-		if !strings.HasPrefix(entry, "100") {
-			return "", false, fmt.Errorf("%s:%s must be a regular file", parent[:7], gate.Filename)
-		}
-		data, err := r.git.run(ctx, dir, nil, "cat-file", "blob", parent+":"+gate.Filename)
-		if err == nil {
-			r.definition, err = gate.ParseDefinition(parent[:7]+":"+gate.Filename, data)
-		}
-		return parent, false, err
-	}
-	if !r.generated {
-		base, err := r.snapshotCommit(ctx, parent, r.base)
-		if err != nil {
-			return "", false, err
-		}
-		r.definition, err = gate.Generate(ctx, r.work, base, r.gateDeps("gate 정의 확인", "정의 확인"))
-		if err != nil {
-			return "", false, err
-		}
-	}
-	data, err := json.MarshalIndent(r.definition, "", "  ")
-	if err != nil {
-		return "", false, err
-	}
-	if err = os.WriteFile(filepath.Join(dir, gate.Filename), append(data, '\n'), 0600); err != nil {
-		return "", false, err
-	}
-	if _, err = r.git.run(ctx, dir, nil, "add", "-f", "--", gate.Filename); err != nil {
-		return "", false, err
-	}
-	tree, err := r.git.value(ctx, dir, "write-tree")
-	if err != nil {
-		return "", false, err
-	}
-	oid, err := r.git.commitTree(ctx, dir, tree, "Theora: gate 정의 생성", h.parents()...)
-	if err == nil {
-		_, err = r.git.run(ctx, dir, nil, "checkout", "--detach", oid, "--")
-	}
-	return oid, true, err
+	return r.opts.Store.SaveCheckout(r.task.ID, r.checkoutRecord())
 }
 
 func removeCopied(dir string, paths []string) error {

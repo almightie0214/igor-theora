@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -64,9 +65,10 @@ func TestSRTChatTaskNotice(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	repo := projectRepo(t)
-	// The detached Task stops during preparation, before it needs a sandbox worker.
-	testdir.Write(t, filepath.Join(repo, "theora.gate.json"), `{"checks":[]}`)
-	if _, err := testdir.Git(repo, "commit", "-am", "Remove all checks"); err != nil {
+	// The definition is valid for registration, but the detached Task will fail its first check.
+	const command = "echo cover-check-tail && git show HEAD:cover-missing.txt"
+	testdir.Write(t, filepath.Join(repo, "theora.gate.json"), `{"checks":[{"run":"`+command+`"}]}`)
+	if _, err := testdir.Git(repo, "commit", "-am", "Require a missing cover"); err != nil {
 		t.Fatal(err)
 	}
 	provider := make(chatProvider)
@@ -85,6 +87,15 @@ func TestSRTChatTaskNotice(t *testing.T) {
 	allow := map[string]string{"decision": "allow_once"}
 	s.call("POST", s.chatAskPath("task_add"), allow, 200)
 	notice := s.chatStopNotice()
+	if !strings.Contains(notice, command) || !strings.Contains(notice, "fatal:") {
+		t.Fatalf("stop notice lacked command or output: %s", notice)
+	}
+	tasks := s.view(s.path).Tasks
+	var detail store.ConsoleDetail
+	s.get("/api/tasks/"+tasks[0].ID, &detail)
+	if detail.Summary.Stop == nil || !strings.Contains(*detail.Summary.Stop, "fatal:") || len(detail.Sessions) != 0 {
+		t.Fatalf("expected a stop before any Task session: %+v", detail)
+	}
 	const followup = "What happened to the cover Task?"
 	s.chatAskPath("write")
 	s.sendMessage(s.path, followup)

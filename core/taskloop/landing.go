@@ -3,9 +3,7 @@ package taskloop
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -104,34 +102,21 @@ func (r *run) catchAndJudge(ctx context.Context, reason string) toolResult {
 	}
 	if len(r.conflicts) > 0 {
 		r.conflicts = nil
-		if err = r.opts.Store.SaveCheckout(r.task.ID, r.checkoutRecord(), nil); err != nil {
+		if err = r.opts.Store.SaveCheckout(r.task.ID, r.checkoutRecord()); err != nil {
 			return output("", err)
 		}
 	}
 	return r.judge(ctx, reason)
 }
+
 func (r *run) landLocked(ctx context.Context) (again bool, err error) {
 	defer r.enterStage("착륙", 0, "")()
-	key, err := ProjectKey(r.task.Repo)
+	release, err := r.lockProjectFile(ctx, "landing.lock")
 	if err != nil {
 		return false, err
 	}
-	path := filepath.Join(r.opts.Home, "projects", key, "landing.lock")
-	for {
-		release, ok, err := fileio.TryLockFile(path)
-		if err != nil {
-			return false, err
-		}
-		if ok {
-			again, err := r.land(ctx)
-			return again, errors.Join(err, release())
-		}
-		select {
-		case <-ctx.Done():
-			return false, ctx.Err()
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
+	defer func() { err = errors.Join(err, release()) }()
+	return r.land(ctx)
 }
 func (r *run) saveLanding() error {
 	return r.opts.Store.SaveLanding(r.task.ID, fileio.NormalizedPath(r.task.Repo), r.task.Base, r.round, r.landing, nil)
@@ -263,11 +248,7 @@ func (r *run) finishLanding(ctx context.Context, t targetBase, localDone bool) e
 }
 
 func (r *run) makeLanding(ctx context.Context) error {
-	parents := r.heads.parents()
-	if r.generated {
-		parents = []string{r.parent}
-	}
-	oid, err := r.store.Land(ctx, r.current, r.task.Repo, r.parent, "Theora: "+r.task.ID, parents...)
+	oid, err := r.store.Land(ctx, r.current, r.task.Repo, r.parent, "Theora: "+r.task.ID, r.heads.parents()...)
 	if err != nil {
 		return err
 	}

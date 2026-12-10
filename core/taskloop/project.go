@@ -1,6 +1,7 @@
 package taskloop
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -38,4 +39,12 @@ func projectDir(home, key string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(projects, key), nil
+}
+
+func (r *run) lockProjectFile(ctx context.Context, name string) (func() error, error) {
+	key, err := ProjectKey(r.task.Repo)
+	if err != nil {
+		return nil, err
+	}
+	return fileio.LockFile(ctx, filepath.Join(r.opts.Home, "projects", key, name), true)
 }

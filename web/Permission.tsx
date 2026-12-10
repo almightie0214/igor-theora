@@ -24,6 +24,7 @@ function Specification({p, repo}: {p: Pending; repo: string}) {
     ['base',spec.base],
     ...(words?.length ? [['근거 사람 원문 순번',words.join(', ')] as const] : []),
     ['프로젝트 계약',<details><summary>{p.contract_name}</summary><pre>{p.contract_text}</pre></details>],
+    ['검사 정의',<details><summary>theora.gate.json</summary><pre>{p.gate_text}</pre></details>],
   ] as const
   return <table><tbody>{rows.map(([label,value]) => <tr key={label}><th>{label}</th><td>{value}</td></tr>)}</tbody></table>
 }
