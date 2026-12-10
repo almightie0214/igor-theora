@@ -77,7 +77,7 @@ func TestLandingOnAdvancedRemote(t *testing.T) {
 	}
 	hook := filepath.Join(hooks, "pre-push")
 	guard := fmt.Sprintf("#!/bin/sh\nif test \"$(git --git-dir=\"$2\" rev-parse main)\" = \"$(git --git-dir=\"$2\" rev-parse next)\"; then test -f '%s'; else git --git-dir=\"$2\" update-ref refs/heads/main refs/heads/next; fi\n", strings.ReplaceAll(filepath.ToSlash(verified), "'", "'\\''"))
-	if err := os.WriteFile(hook, []byte(guard), 0700); err != nil {
+	if err := testdir.WriteProgram(hook, []byte(guard)); err != nil {
 		t.Fatal(err)
 	}
 	f.git("config", "core.hooksPath", hooks)

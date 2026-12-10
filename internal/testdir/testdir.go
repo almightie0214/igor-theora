@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/config"
@@ -136,6 +137,15 @@ func RemoveInstallation(dir string) error {
 		return cleanErr
 	}
 	return os.Remove(dir)
+}
+
+// WriteProgram writes a file that the test will run. A child forked while the file is open
+// for writing keeps it open until it execs, and Linux refuses to run a file that is open for
+// writing ("text file busy"), so no child of this process starts during the write.
+func WriteProgram(path string, data []byte) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return os.WriteFile(path, data, 0700)
 }
 
 // CleanupBinary unlinks a test-built program before its containing directory is removed.
