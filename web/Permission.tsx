@@ -11,10 +11,11 @@ function ruleTarget(p: Pending) {
   }
   return p.target
 }
-function Specification({p}: {p: Pending}) {
+function Specification({p, repo}: {p: Pending; repo: string}) {
   const spec = p.spec!
   const words = p.human_words
   const rows = [
+    ...(!p.repo_init && spec.repo !== repo ? [['프로젝트',<code>{spec.repo}</code>] as const] : []),
     ['제목',spec.title], ['바라는 결과',spec.outcome],
     ['완료 기준',spec.criteria.map((c,i) => <div key={i}>{c.text} <span className="tag">{c.verify === 'auto' ? '자동 검사' : '리뷰'}</span></div>)],
     ...(spec.out_of_scope?.length ? [['범위 밖',spec.out_of_scope.join('\n')] as const] : []),
@@ -57,7 +58,7 @@ export function Permission({p, conversation, repo, mode, refresh}: {p: Pending; 
       {p.repo_init.steps.map((step, i) => <div key={step}>{i + 1}. {step}</div>)}
       <div>하지 않음 · 전역 git 설정 변경, 폴더 밖 쓰기</div>
     </>}
-    {p.spec && <Specification p={p}/>}
+    {p.spec && <Specification p={p} repo={repo}/>}
     <fieldset disabled={busy}><div className="permit-actions">
       <button className="btn" onClick={() => reply('allow_once')}>{p.repo_init ? '저장소 만들고 등록' : p.tool === 'task_add' ? '등록' : '이번만 허용'}</button>
       <button className="btn" onClick={() => setForm('deny')}>거부…</button>

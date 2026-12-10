@@ -25,7 +25,7 @@ export interface Question {
 export interface Pending {
   kind: AskKind; questions?: Question[]
   id: string; action: string; target: string; tool: string; rule: Rule | null; summary: string
-  spec?: {title: string; outcome: string; criteria: {text: string; verify: string}[]; out_of_scope: string[]; constraints: string[]; base: string; design?: string[]}
+  spec?: {repo: string; title: string; outcome: string; criteria: {text: string; verify: string}[]; out_of_scope: string[]; constraints: string[]; base: string; design?: string[]}
   human_words?: number[]; reason?: string; env?: Record<string,string>; dir?: string
   contract_name?: string; contract_text?: string
   repo_init?: {folder: string; files: number; bytes: number; steps: string[]}

@@ -20,15 +20,11 @@ type taskArgs struct {
 	Words []int `json:"human_words"`
 }
 
-func parseTask(repo string, raw json.RawMessage) (taskArgs, error) {
+func parseTask(raw json.RawMessage) (taskArgs, error) {
 	var a taskArgs
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	err := d.Decode(&a)
-	if a.Repo != "" {
-		return a, errors.New("Task 저장소는 대화 프로젝트를 따름")
-	}
-	a.Repo = repo
 	return a, err
 }
 
@@ -75,6 +71,7 @@ func (l *live) tools() []session.HarnessTool {
 	withID := map[string]any{"id": str}
 	criterion := object(map[string]any{"text": str, "verify": map[string]any{"type": "string", "enum": []string{"auto", "review"}}}, "text", "verify")
 	props := map[string]any{"title": map[string]any{"type": "string", "maxLength": 80, "description": "한 줄 제목"}, "outcome": str, "base": str, "criteria": array(criterion), "human_words": array(map[string]string{"type": "integer"})}
+	props["repo"] = map[string]string{"type": "string", "description": "Task를 등록할 프로젝트의 폴더. 생략하면 대화의 시작 폴더다. 그 폴더가 속한 git 저장소에 등록한다. 상대 경로는 시작 폴더 기준이다."}
 	for _, k := range []string{"out_of_scope", "constraints", "deny_read", "design"} {
 		props[k] = array(str)
 	}

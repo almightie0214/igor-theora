@@ -6,10 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
-
-	"github.com/almightie0214/igor-theora/core/fileio"
 )
 
 type TaskOrigin struct {
@@ -23,9 +20,16 @@ const settledThrough = `coalesce((SELECT min(seq)-1 FROM human_words WHERE conve
  (SELECT coalesce(max(seq),0) FROM human_words WHERE conversation_id=?1))`
 const unregistered = "WHERE conversation_id=?1 AND delivery='delivered' AND seq>(SELECT registered_through FROM conversations WHERE id=?1) AND seq<=" + settledThrough
 
-// UnregisteredWords uses the same cursor advanced by AddConversationTask.
-func (s *Store) UnregisteredWords(id string) ([]HumanWord, error) {
-	return readRows(s.db, wordColumns+unregistered+" ORDER BY seq", readWord, id)
+func (s *Store) RegistrationWords(id string) ([]HumanWord, error) {
+	words, err := readRows(s.db, wordColumns+unregistered+" ORDER BY seq", readWord, id)
+	if err != nil || len(words) != 0 {
+		return words, err
+	}
+	// The last registration's approval card retains its word numbers even after the Task is archived.
+	return readRows(s.db, wordColumns+`WHERE conversation_id=?1 AND seq IN (SELECT value FROM json_each((
+ SELECT data->>'human_words' FROM events WHERE conversation_id=?1 AND role='ask' AND kind='permission' AND data->>'tool'='task_add'
+ AND id<(SELECT max(id) FROM events WHERE conversation_id=?1 AND role='task' AND kind='turn')
+ ORDER BY id DESC LIMIT 1))) ORDER BY seq`, readWord, id)
 }
 
 // TaskRecord reads the model-facing summaries without materializing command logs or gate output.
@@ -54,37 +58,22 @@ func (s *Store) TaskRecord(ctx context.Context, id string) (map[string]any, erro
 	return result, nil
 }
 
-func (s *Store) AddConversationTask(id, repo, base string, spec any, seq []int) (string, error) {
+func (s *Store) AddConversationTask(id, repo, base string, spec any, words []int) (string, error) {
 	var task string
 	err := s.write(func(tx *sql.Tx) error {
 		var latest int
-		var project string
-		if err := tx.QueryRow(`SELECT repo,`+settledThrough+` FROM conversations WHERE id=?1`, id).Scan(&project, &latest); err != nil {
+		if err := tx.QueryRow(`SELECT `+settledThrough+` FROM conversations WHERE id=?1`, id).Scan(&latest); err != nil {
 			return err
 		}
-		if project != fileio.NormalizedPath(repo) {
-			return errors.New("Task 프로젝트가 다름")
+		var received int
+		if err := tx.QueryRow("SELECT count(*) FROM human_words WHERE conversation_id=? AND delivery='delivered' AND seq IN (SELECT value FROM json_each(?))", id, jsonText{words}).Scan(&received); err != nil {
+			return err
 		}
-		words := slices.Clone(seq)
-		if seq == nil {
-			rows, err := readRows(tx, "SELECT seq FROM human_words "+unregistered+" ORDER BY seq", func(r *sql.Rows, n *int) error { return r.Scan(n) }, id)
-			if err != nil {
-				return err
-			}
-			words = rows
-		} else {
-			slices.Sort(words)
-			words = slices.Compact(words)
-			var received int
-			if err := tx.QueryRow("SELECT count(*) FROM human_words WHERE conversation_id=? AND delivery='delivered' AND seq IN (SELECT value FROM json_each(?))", id, jsonText{words}).Scan(&received); err != nil {
-				return err
-			}
-			if received != len(words) {
-				return errors.New("도우미가 받지 않은 사람 원문 순번")
-			}
+		if received != len(words) {
+			return errors.New("도우미가 받지 않은 사람 원문 순번")
 		}
 		var err error
-		task, err = addTask(tx, project, base, spec, id, words)
+		task, err = addTask(tx, repo, base, spec, id, words)
 		if err != nil {
 			return err
 		}
