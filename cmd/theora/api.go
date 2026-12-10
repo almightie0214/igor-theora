@@ -72,6 +72,7 @@ func (a *consoleAPI) routes() http.Handler {
 		},
 		"GET /api/settings/roles":        a.roleSettings,
 		"PUT /api/settings/roles":        a.saveRoles,
+		"PUT /api/settings/chat-models":  a.saveChatModels,
 		"GET /api/accounts":              a.listAccounts,
 		"POST /api/accounts":             a.registerAccount,
 		"POST /api/accounts/login":       a.startLogin,

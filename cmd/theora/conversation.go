@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -11,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -223,52 +221,6 @@ func (a *consoleAPI) chatTarget(t config.Target) (config.Target, error) {
 	return t, nil
 }
 
-type chatModel struct {
-	Provider string   `json:"provider"`
-	Model    string   `json:"model"`
-	Efforts  []string `json:"efforts"`
-}
-
-// chatModels lists the models of logged-in providers whose efforts are known, and the default.
-func (a *consoleAPI) chatModels(r *http.Request) (any, error) {
-	dir, err := config.SecretsDir(a.profile)
-	if err != nil {
-		return nil, err
-	}
-	accounts, _, err := provider.Accounts(dir)
-	if err != nil {
-		return nil, err
-	}
-	def, err := a.chatTarget(config.Target{})
-	if err != nil {
-		return nil, err
-	}
-	models := []chatModel{}
-	seen := map[string]bool{}
-	for _, account := range accounts {
-		if account.AuthError != "" || seen[account.Provider] {
-			continue
-		}
-		seen[account.Provider] = true
-		known, err := a.db.LoadModels(r.Context(), account.Provider)
-		if err != nil {
-			return nil, err
-		}
-		for name, info := range known {
-			if info.Window > 0 && len(info.Efforts) > 0 {
-				models = append(models, chatModel{account.Provider, name, info.Efforts})
-			}
-		}
-	}
-	slices.SortFunc(models, func(x, y chatModel) int {
-		return cmp.Or(cmp.Compare(x.Provider, y.Provider), cmp.Compare(x.Model, y.Model))
-	})
-	result := map[string]any{"models": models, "default": nil}
-	if def.Model != "" {
-		result["default"] = def
-	}
-	return result, nil
-}
 func (a *consoleAPI) changeTodos(r *http.Request) (any, error) {
 	var b struct{ Items []store.Todo }
 	if err := decode(r, &b, 4<<20); err != nil {

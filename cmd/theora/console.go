@@ -43,6 +43,10 @@ type consoleAPI struct {
 	archivePolicyMu               sync.Mutex
 	startCleanupErr, retentionErr error
 	rolesMu                       sync.Mutex
+	wg                            sync.WaitGroup
+	catalogMu                     sync.Mutex
+	catalogJobs                   map[string]*catalogJob
+	catalogProblems               map[string]catalogProblem
 	accountsMu                    sync.Mutex
 	lastPushFailure               *pushFailure
 }
@@ -125,16 +129,24 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 	}
 	api.startCleanupErr = swept
 	api.retaining = make(map[string]chan struct{})
-	var wg sync.WaitGroup
-	wg.Go(func() {
+	api.catalogJobs = make(map[string]*catalogJob)
+	api.catalogProblems = make(map[string]catalogProblem)
+	api.wg.Go(func() {
 		select {
 		case <-serving:
 			api.daily(ctx)
 		case <-ctx.Done():
 		}
 	})
-	wg.Go(func() { api.watch(ctx, cursor) })
-	return api.authorize(token, api.routes()), token, func() { cancel(); api.stopLogin(); api.conversations.Close(); wg.Wait() }, nil
+	api.wg.Go(func() { api.watch(ctx, cursor) })
+	return api.authorize(token, api.routes()), token, func() {
+		api.catalogMu.Lock()
+		cancel()
+		api.catalogMu.Unlock()
+		api.stopLogin()
+		api.conversations.Close()
+		api.wg.Wait()
+	}, nil
 }
 
 // Serialize address publication with competing startups. This byte is beyond the address.

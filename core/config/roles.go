@@ -8,6 +8,7 @@ import (
 	"iter"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 )
@@ -69,6 +70,42 @@ func ReadRoles(home string) (Roles, error) {
 }
 
 func SaveRoles(home string, roles Roles) error {
+	return saveSetting(home, "roles", roles)
+}
+
+type ModelName struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+func ReadChatModels(home string, roles Roles) ([]ModelName, error) {
+	var settings struct {
+		Models []ModelName `json:"chat_models"`
+	}
+	_, err := fileio.ReadJSON(filepath.Join(home, "config", "theora.json"), &settings, false)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if settings.Models != nil {
+		return settings.Models, nil
+	}
+	var models []ModelName
+	for _, targets := range roles.All() {
+		for _, target := range targets {
+			name := ModelName{target.Provider, target.Model}
+			if !slices.Contains(models, name) {
+				models = append(models, name)
+			}
+		}
+	}
+	return models, nil
+}
+
+func SaveChatModels(home string, models []ModelName) error {
+	return saveSetting(home, "chat_models", models)
+}
+
+func saveSetting(home, key string, value any) error {
 	dir := filepath.Join(home, "config")
 	if err := fileio.EnsurePrivateDirectory(dir); err != nil {
 		return err
@@ -88,7 +125,7 @@ func SaveRoles(home string, roles Roles) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	doc["roles"] = roles
+	doc[key] = value
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)
 	enc.SetEscapeHTML(false)
