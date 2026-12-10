@@ -210,7 +210,7 @@ func (c repoInitChat) checkOtherRepoRefusals(req chatRequest, start, file, home 
 	} {
 		req.reply <- proposeOtherRepo(failure.repo)
 		req = receive(t, c.provider, c.events, failure.message)
-		if out := testdir.LastItem(req.input).Output; !strings.HasPrefix(out, "error: ") || !strings.Contains(out, failure.message) {
+		if out := lastToolOutput(req.input); !strings.HasPrefix(out, "error: ") || !strings.Contains(out, failure.message) {
 			t.Fatalf("registration for %q: %q", failure.repo, out)
 		}
 	}
@@ -240,7 +240,7 @@ func (c repoInitChat) approveOtherRepo(req chatRequest, given, repo, word string
 	}
 	c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
 	req = receive(t, c.provider, c.events, "registration output for "+given)
-	out := testdir.LastItem(req.input).Output
+	out := lastToolOutput(req.input)
 	id, _, _ := strings.Cut(out, " ")
 	if !strings.HasPrefix(id, "T-") || !strings.Contains(out, id+" 등록, 실행 시작") {
 		t.Fatalf("registration for %s: %q", given, out)
@@ -308,10 +308,20 @@ func (c repoInitChat) git(args ...string) string {
 	return out
 }
 
+// A notice from a registered Task may follow the tool output, so the last item is not always it.
+func lastToolOutput(q codex.Request) string {
+	for i := len(q.Items) - 1; i >= 0; i-- {
+		if q.Items[i].Kind == "function_call_output" {
+			return q.Items[i].Output
+		}
+	}
+	return ""
+}
+
 func (c repoInitChat) resultFor(want string) string {
 	c.t.Helper()
 	r := receive(c.t, c.provider, c.events, want)
-	out := testdir.LastItem(r.input).Output
+	out := lastToolOutput(r.input)
 	if !strings.Contains(out, want) {
 		c.t.Fatalf("tool output = %q, want %q", out, want)
 	}
@@ -424,7 +434,7 @@ func (c repoInitChat) checkApproval() {
 	c.checkPreview()
 	c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
 	result := receive(t, c.provider, c.events, "registration output")
-	if out := testdir.LastItem(result.input).Output; !strings.Contains(out, "등록, 실행 시작") {
+	if out := lastToolOutput(result.input); !strings.Contains(out, "등록, 실행 시작") {
 		t.Fatalf("registration output: %s", out)
 	}
 	result.reply <- testdir.CallReply("write", "path", "README.md", "content", "after registration")
