@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -93,6 +94,7 @@ func (p taskProject) pause(id string, during func()) {
 func TestTaskRegisterFile(t *testing.T) {
 	t.Parallel()
 	p := taskSetup(t)
+	p.rejectMissingGate()
 	id := p.add()
 	if !regexp.MustCompile(`^T-[1-9][0-9]*$`).MatchString(id) {
 		t.Fatalf("registration number %q", id)
@@ -122,6 +124,34 @@ func TestTaskRegisterFile(t *testing.T) {
 		if err == nil || !strings.Contains(out, "title") {
 			t.Fatalf("title %q: %s (%v)", title, out, err)
 		}
+	}
+}
+
+func (p taskProject) rejectMissingGate() {
+	t := p.t
+	t.Helper()
+	definition := filepath.Join(p.repo, "theora.gate.json")
+	contents, err := os.ReadFile(definition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testdir.Git(p.repo, "rm", "theora.gate.json"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testdir.Git(p.repo, "commit", "-m", "Remove the gate definition"); err != nil {
+		t.Fatal(err)
+	}
+	p.spec("The index is complete", "review")
+	testdir.Write(t, definition, string(contents))
+	out, err := p.command("task", "add", p.path)
+	if err == nil || !strings.Contains(out, "theora.gate.json") || !strings.Contains(out, "검사를 직접 돌려 확인하지 않아도 된다") {
+		t.Fatalf("missing base definition: %s (%v)", out, err)
+	}
+	if _, err := testdir.Git(p.repo, "add", "theora.gate.json"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testdir.Git(p.repo, "commit", "-m", "Restore the gate definition"); err != nil {
+		t.Fatal(err)
 	}
 }
 

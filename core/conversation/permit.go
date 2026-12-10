@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/taskloop"
@@ -165,6 +166,9 @@ func (l *live) previewTask(ctx context.Context, p *Pending, a *taskArgs) error {
 	if err := p.loadTaskContract(ctx, a.Task); err != nil {
 		return err
 	}
+	if err := p.loadTaskDefinition(ctx, a.Task); err != nil {
+		return err
+	}
 	if err := l.reviewDesign(ctx, a); err != nil {
 		return err
 	}
@@ -177,7 +181,7 @@ func (p *Pending) loadTaskContract(ctx context.Context, a taskloop.Task) error {
 	if p.RepoInit != nil {
 		p.ContractName, p.ContractText, p.contractID, err = localContract(a.Repo)
 	} else {
-		p.ContractName, p.contractID, err = contractEntry(ctx, a.Repo, a.Base, contractNames...)
+		p.ContractName, p.contractID, err = gitops.RegularTreeFile(ctx, a.Repo, "refs/heads/"+a.Base, contractNames...)
 		if err == nil && p.ContractName != "" {
 			p.ContractText, err = contractPreview(ctx, a.Repo, p.contractID)
 		}
@@ -192,6 +196,24 @@ func (p *Pending) loadTaskContract(ctx context.Context, a taskloop.Task) error {
 	return err
 }
 
+func (p *Pending) loadTaskDefinition(ctx context.Context, a taskloop.Task) error {
+	var err error
+	p.GateText, err = a.ReadGateDefinition(ctx, p.RepoInit != nil)
+	return err
+}
+
+func (p Pending) confirmTaskDefinition(ctx context.Context, a taskloop.Task) error {
+	text, err := a.ReadGateDefinition(ctx, p.RepoInit != nil)
+	if err != nil || text != p.GateText {
+		const message = "승인 대기 중 검사 정의가 바뀜. 확인한 뒤 다시 등록"
+		if err != nil {
+			return fmt.Errorf("%s: %w", message, err)
+		}
+		return errors.New(message)
+	}
+	return nil
+}
+
 func (l *live) confirmTaskContract(ctx context.Context, p Pending, a taskloop.Task) error {
 	if p.RepoInit != nil {
 		name, _, id, err := localContract(a.Repo)
@@ -200,6 +222,9 @@ func (l *live) confirmTaskContract(ctx context.Context, p Pending, a taskloop.Ta
 		}
 		if name != p.ContractName || id != p.contractID {
 			return errors.New("승인 대기 중 폴더의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록")
+		}
+		if err := p.confirmTaskDefinition(ctx, a); err != nil {
+			return err
 		}
 		if a.Repo == l.c.Repo {
 			if err := l.backupTurn(ctx); err != nil {
@@ -211,20 +236,24 @@ func (l *live) confirmTaskContract(ctx context.Context, p Pending, a taskloop.Ta
 		if err := p.RepoInit.Create(ctx); err != nil {
 			return err
 		}
-		name, _, err = contractEntry(ctx, a.Repo, a.Base, p.ContractName)
+		name, _, err = gitops.RegularTreeFile(ctx, a.Repo, "refs/heads/"+a.Base, p.ContractName)
 		if err == nil && name == "" {
 			return fmt.Errorf("첫 커밋에 프로젝트 계약 파일이 없음 (%s). Git 제외 규칙을 확인하고 계약을 커밋한 뒤 다시 등록", p.ContractName)
 		}
+		if err != nil {
+			return err
+		}
+		_, err = a.ReadGateDefinition(ctx, false)
 		return err
 	}
-	name, id, err := contractEntry(ctx, a.Repo, a.Base, contractNames...)
+	name, id, err := gitops.RegularTreeFile(ctx, a.Repo, "refs/heads/"+a.Base, contractNames...)
 	if err != nil {
 		return err
 	}
 	if name != p.ContractName || id != p.contractID {
 		return errors.New("승인 대기 중 base의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록")
 	}
-	return nil
+	return p.confirmTaskDefinition(ctx, a)
 }
 
 func (l *live) readDesign(ctx context.Context, path string) ([]byte, error) {

@@ -375,18 +375,23 @@ it.each([
 ] as const)('behavior 85: the registration card shows what approval does (%s, %s bytes)', async (repo, bytes, size) => {
   const newRepo = bytes !== undefined
   const contract = 'Keep the seed catalog sorted.'
+  const gate = '{"checks":[{"run":"npm test"}]}'
   const steps = ['이 폴더에 git 저장소를 만듦 (git init, 브랜치 main)', '폴더의 파일을 첫 커밋으로 담음 · .gitignore가 빼는 파일은 담지 않음 · 정션 1개는 담지 않음', '원격은 만들지 않음 · push하지 않음']
   await open(conversation({pending: {id: 'register', kind: 'permission', tool: 'task_add', action: 'register', target: 'seed catalog', summary: '',
     rule: null, spec: {repo, title: 'Seed catalog', outcome: 'sort the catalog', criteria: [{text: 'sorted', verify: 'review'}], base: 'main', out_of_scope: [], constraints: []},
     ...(newRepo ? {repo_init: {folder: repo, files: 1234, bytes, steps}} : {}),
-    contract_name: 'AGENTS.md', contract_text: contract}}))
+    contract_name: 'AGENTS.md', contract_text: contract, gate_text: gate}}))
   ;(await element('summary', 'AGENTS.md')).click()
   await element('details[open]', contract)
   const card = (await element('td', 'Seed catalog')).closest('table')!
   const showProject = !newRepo && repo !== task.repo
   expect([...card.querySelectorAll('th')].map(th => th.textContent)).toEqual([
-    ...(showProject ? ['프로젝트'] : []), '제목','바라는 결과','완료 기준','base','프로젝트 계약',
+    ...(showProject ? ['프로젝트'] : []), '제목','바라는 결과','완료 기준','base','프로젝트 계약','검사 정의',
   ])
+  const gateSummary = await element('summary', 'theora.gate.json')
+  expect(gateSummary.closest('details')?.hasAttribute('open')).toBe(false)
+  gateSummary.click()
+  await element('details[open] pre', gate)
   if (showProject) expect(card.querySelector('tr:first-child td code')?.textContent).toBe(repo)
   const permission = card.closest('.permit')!
   expect([...permission.querySelectorAll('button')].map(button => button.textContent)).toEqual([newRepo ? '저장소 만들고 등록' : '등록', '거부…'])
@@ -490,8 +495,7 @@ it('behavior 88: a hidden tab pauses updates and shows current work upon return'
 
 it('Behavior H6: 세션을 역할과 조각으로 골라 보고와 컨텍스트를 읽는다', async () => {
   const path = taskDetails({sessions: [worker, {...worker, id: 5, role: 'reviewer', piece: null},
-    {...worker, id: 6, role: 'gate-init', piece: null}, {...worker, id: 7, role: 'reviewer', piece: 'A2'},
-    {...worker, id: 8, role: 'gate-init', piece: null}, {...worker, id: 9, role: 'orchestrator', piece: null}]})
+    {...worker, id: 7, role: 'reviewer', piece: 'A2'}, {...worker, id: 9, role: 'orchestrator', piece: null}]})
   reply(sessionAPI + '4/reports', [{at: stamp, text: 'Sorting pages', final: false},
     {at: '2026-12-01T12:01:00Z', text: 'Index complete', final: true}])
   reply(sessionAPI + '5/reports', [{at: '', text: 'Binding edition', final: false}])
@@ -502,7 +506,7 @@ it('Behavior H6: 세션을 역할과 조각으로 골라 보고와 컨텍스트�
   await element('[role="tabpanel"] strong, [role="tabpanel"] b', 'Index complete')
   ;(await button('세션 고르기')).click()
   const picker = await element('dialog', '최종 리뷰')
-  for (const label of ['검사 정의 · 세션 6', '검사 정의 · 세션 8', '리뷰 · 조각 A2', '조율자', worker.piece]) {
+  for (const label of ['리뷰 · 조각 A2', '조율자', worker.piece]) {
     expect(picker.textContent).toContain(label)
   }
   ;(await button('최종 리뷰')).click()
@@ -515,18 +519,18 @@ it('Behavior H6: 세션을 역할과 조각으로 골라 보고와 컨텍스트�
 })
 
 it('Behavior H4: 지금 단계를 누르면 그 세션의 컨텍스트가 열린다', async () => {
-  const definition = {...worker, id: 11, role: 'gate-init', piece: null}
+  const planner = {...worker, id: 11, role: 'orchestrator', piece: null}
   const summary = {...task, status: 'running', display_status: 'running'}
-  const path = taskDetails({summary, sessions: [definition, worker],
-    stage: {name: '검사 정의 생성', started_at: new Date(Date.now()-3000).toISOString(), session_id: definition.id,
+  const path = taskDetails({summary, sessions: [planner, worker],
+    stage: {name: '조각 진행', started_at: new Date(Date.now()-3000).toISOString(), session_id: planner.id,
       check_name: null, last_tool: {name: 'read', recorded_at: stamp}, context_usage: 0.25}})
   reply(sessionAPI + '11/transcript', {head: {contract_bytes: 1, tool_bytes: 0, input_bytes: 1},
     context_tokens: 250, context_window: 1000, memo_bytes: 0, tail_bytes: 0, compact_limit: 800, compacted_at: null, commands: []})
   for (const width of [1440, 390]) {
     setWidth(width)
     await open(path)
-    const stage = await element('.now button', '검사 정의 생성')
-    expect(stage.textContent).toMatch(/검사 정의 생성\s*·\s*\d+초/)
+    const stage = await element('.now button', '조각 진행')
+    expect(stage.textContent).toMatch(/조각 진행\s*·\s*\d+초/)
     expect(stage.textContent).toContain('read')
     expect(stage.textContent).toContain('25%')
     stage.click()
@@ -536,11 +540,12 @@ it('Behavior H4: 지금 단계를 누르면 그 세션의 컨텍스트가 열린
     await element('[role="tabpanel"]', '250 / 1,000')
   }
   await open(path)
-  await element('.now button', '검사 정의 생성')
-  taskDetails({summary, sessions: [definition, worker], stage: {name: '검사', started_at: new Date().toISOString(),
+  await element('.now button', '조각 진행')
+  taskDetails({summary, sessions: [], stage: {name: '검사 정의 확인', started_at: new Date().toISOString(),
     session_id: null, check_name: 'go test ./...', last_tool: null, context_usage: null}})
   sendEvent('task_stage', {task: task.id})
-  await element('.now', 'go test ./...')
+  const stage = await element('.now', 'go test ./...')
+  expect(stage.textContent).toContain('검사 정의 확인')
   expect(document.querySelector('.now button')).toBeNull()
 })
 

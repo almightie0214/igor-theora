@@ -3,6 +3,7 @@ package main_test
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	cli "github.com/almightie0214/igor-theora/cmd/theora"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -220,7 +222,51 @@ func launchConsole(t *testing.T, home, profile, model string, diagnostics chan<-
 		t.Fatal(err)
 	}
 	resp.Body.Close()
+	// Registered last, so it runs while the console and the fixture provider still answer.
+	t.Cleanup(c.stopTasks)
 	return c
+}
+
+// stopTasks stops the Tasks still running when the test ends. Their runs are detached, so
+// they would outlive the console and the fixture provider. A test that stopped its console
+// itself has no one to ask.
+func (c *testConsole) stopTasks() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	request := func(method, path string) (*http.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, method, c.base+path, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Origin", c.base)
+		return c.client.Do(req)
+	}
+	resp, err := request("GET", "/api/tasks")
+	if err != nil {
+		return
+	}
+	var tasks []store.TaskSummary
+	err = json.NewDecoder(resp.Body).Decode(&tasks)
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != http.StatusOK {
+		c.t.Errorf("list Tasks to stop: %s: %v", resp.Status, err)
+		return
+	}
+	for _, task := range tasks {
+		if task.Display != "running" && task.Display != "landing" {
+			continue
+		}
+		resp, err := request("POST", "/api/tasks/"+task.ID+"/stop")
+		if err != nil {
+			c.t.Errorf("stop %s: %v", task.ID, err)
+			continue
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusConflict {
+			c.t.Errorf("stop %s: %s: %s", task.ID, resp.Status, body)
+		}
+	}
 }
 
 func receive[T any](t *testing.T, ch <-chan T, events <-chan consoleEvent, what string) T {

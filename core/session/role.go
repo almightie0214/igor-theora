@@ -58,7 +58,7 @@ func (tools Tools) forRole(role string) ([]tool, error) {
 			reporting.optional = append(reporting.optional, "command")
 		}
 		builtins = append(slices.Clip(implementerTools), reporting)
-	case "reviewer", "gate-init":
+	case "reviewer":
 		foreground := shell
 		foreground.optional = []string{"dir", "env", "timeout_seconds"}
 		reporting := report

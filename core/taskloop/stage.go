@@ -59,8 +59,6 @@ func (r *run) enterStage(name string, sessionID int64, check string) func() {
 
 func sessionStage(s session.Session, piece string) string {
 	switch s.Role {
-	case "gate-init":
-		return "검사 정의 생성"
 	case "orchestrator":
 		return "조각 진행"
 	case "reviewer":

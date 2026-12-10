@@ -22,8 +22,8 @@ func taskApprovalCard(c *testConsole, events <-chan consoleEvent, path, contract
 		if p == nil {
 			return false
 		}
-		if p.Tool != "task_add" || !strings.Contains(p.ContractText, contract) {
-			c.t.Fatalf("unexpected approval card: %s %q", p.Tool, p.ContractText)
+		if p.Tool != "task_add" || !strings.Contains(p.ContractText, contract) || !strings.Contains(p.GateText, `"checks"`) {
+			c.t.Fatalf("unexpected approval card: %s %q %q", p.Tool, p.ContractText, p.GateText)
 		}
 		id = p.ID
 		return true
@@ -89,16 +89,21 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 		return author(r, q)
 	}
 	verdict := testdir.Fixed(testdir.CallReply("verdict", "missing", []string{}))
-	answers["review"] = testdir.Steps(verdict, verdict, review)
-	answers["chat"] = testdir.Steps(testdir.Fixed(taskProposal()),
+	answers["review"] = testdir.Steps(verdict, verdict, verdict, review)
+	answers["chat"] = testdir.Steps(
+		testdir.Fixed(taskProposal()), chatToolReply(t, "", testdir.Text("검사 정의 파일이 필요합니다."), "theora.gate.json", `"prepare"`, "검사를 직접 돌려 확인하지 않아도 된다"),
+		testdir.Fixed(taskProposal()), chatToolReply(t, "", testdir.Text("검사 정의 형식이 잘못됐습니다."), "검사 정의 형식 오류"),
+		testdir.Fixed(taskProposal()), chatToolReply(t, "", testdir.Text("검사 경로가 없습니다."), "검사 경로", "untracked.txt"),
+		testdir.Fixed(taskProposal()),
 		chatToolReply(t, "", testdir.Text("계약을 다시 확인해 주세요."), "계약", "확인"),
+		testdir.Fixed(taskProposal()), chatToolReply(t, "", testdir.Text("검사 정의를 다시 확인해 주세요."), "승인 대기 중 검사 정의가 바뀜", "확인한 뒤 다시 등록"),
 		testdir.Fixed(taskProposal()), chatToolReply(t, "", testdir.Text("Task registered."), "등록, 실행 시작"))
 	model := testdir.ModelServer(t, testdir.ByModel(answers))
 	c := startConsole(t, home, profile, model)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	events := c.events(ctx, "")
-	path := c.createConversation(repo, "Prepare and publish the index.")
+	path, setDefinition := checkTaskGateRegistration(t, c, events, repo)
 	approve := map[string]string{"decision": "allow_once"}
 	first := taskApprovalCard(c, events, path, "Check the project files.")
 	const revised = "Check every chapter title against the index."
@@ -132,11 +137,67 @@ func TestSRTTaskApproveSpec(t *testing.T) {
 		return false
 	})
 	c.sendMessage(path, "Register the index specification under the revised contract.")
-	c.call("POST", taskApprovalCard(c, events, path, revised), approve, http.StatusOK)
+	second := taskApprovalCard(c, events, path, revised)
+	setDefinition(`{"checks":[{"run":"echo revised"}]}`)
+	c.call("POST", second, approve, http.StatusOK)
+	checkRejectedTask(t, c, events, path, "검사 정의를 다시 확인해 주세요.")
+	c.sendMessage(path, "Register after reviewing the revised definition.")
+	last := taskApprovalCard(c, events, path, revised)
+	if p := c.view(path).Pending; p == nil || !strings.Contains(p.GateText, "echo revised") {
+		t.Fatalf("registration card did not show the revised definition: %+v", p)
+	}
+	c.call("POST", last, approve, http.StatusOK)
 	waitConsole(t, events, "the linked Task to execute the approved specification", func() bool {
 		for _, task := range c.view(path).Tasks {
 			runID = task.ID
 			return taskApprovedRunStarted(c, task, working.Load())
+		}
+		return false
+	})
+}
+
+func checkTaskGateRegistration(t *testing.T, c *testConsole, events <-chan consoleEvent, repo string) (string, func(string)) {
+	t.Helper()
+	gatePath := filepath.Join(repo, "theora.gate.json")
+	git := func(args ...string) {
+		t.Helper()
+		if _, err := testdir.Git(repo, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("rm", "theora.gate.json")
+	git("commit", "-m", "Remove the definition")
+	path := c.createConversation(repo, "Prepare and publish the index.")
+	setDefinition := func(contents string) {
+		t.Helper()
+		testdir.Write(t, gatePath, contents)
+		git("add", "theora.gate.json")
+		git("commit", "-m", "Update the definition")
+	}
+	checkRejectedTask(t, c, events, path, "검사 정의 파일이 필요합니다.")
+	setDefinition(`{"checks":[]}`)
+	c.sendMessage(path, "Try registering with the first definition.")
+	checkRejectedTask(t, c, events, path, "검사 정의 형식이 잘못됐습니다.")
+	setDefinition(`{"checks":[{"run":"echo ready","paths":["untracked.txt"]}]}`)
+	testdir.Write(t, filepath.Join(repo, "untracked.txt"), "not in base")
+	c.sendMessage(path, "Try registering with the scoped definition.")
+	checkRejectedTask(t, c, events, path, "검사 경로가 없습니다.")
+	setDefinition(`{"checks":[{"run":"echo ready","paths":["CLAUDE.md"]}]}`)
+	c.sendMessage(path, "Register with the corrected definition.")
+	return path, setDefinition
+}
+
+func checkRejectedTask(t *testing.T, c *testConsole, events <-chan consoleEvent, path, reply string) {
+	t.Helper()
+	waitConsole(t, events, reply, func() bool {
+		v := c.view(path)
+		if len(v.Tasks) != 0 || v.Pending != nil {
+			t.Fatalf("rejected registration opened a card or registered: %+v", v)
+		}
+		for _, item := range v.Items {
+			if item.Kind == "assistant" && strings.Contains(item.Text, reply) {
+				return v.Status == "idle"
+			}
 		}
 		return false
 	})

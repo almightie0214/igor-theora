@@ -17,13 +17,9 @@ import (
 func (r *run) event(piece, role, kind, summary, path string) error {
 	return r.opts.Store.Event(r.task.ID, r.round, piece, role, kind, strings.Join(strings.Fields(summary), " "), path, nil)
 }
-func (r *run) gateSession(ctx context.Context, role string, s session.Session) (session.Result, error) {
-	s.Role, s.Provider = role, r.opts.roles.Reviewer
-	if role == "gate-init" {
-		s.Provider = r.opts.roles.Implementer
-	} else {
-		s.ReviewTurn = fmt.Sprintf("%d/%s", r.round, s.ReviewTurn)
-	}
+func (r *run) gateSession(ctx context.Context, s session.Session) (session.Result, error) {
+	s.Role, s.Provider = "reviewer", r.opts.roles.Reviewer
+	s.ReviewTurn = fmt.Sprintf("%d/%s", r.round, s.ReviewTurn)
 	return r.readSession(ctx, "", s)
 }
 

@@ -173,7 +173,8 @@ func TestTaskRepeatedFailureStops(t *testing.T) {
 		proposals = append(proposals, respond(call("propose_done", "reason", "same draft")))
 	}
 	f.coord = turns(proposals...)
-	gateBase(f, gate.Definition{Prepare: []string{}, Checks: []gate.Check{{Run: "git show HEAD:bibliography.txt"}}}, nil)
+	gateBase(f, gate.Definition{Prepare: []string{}, Checks: []gate.Check{{Run: "git grep -q ready HEAD -- bibliography.txt"}}}, map[string]string{"bibliography.txt": "ready"})
+	f.impl = turns(respond(write("bibliography.txt", "draft"), done()))
 	received := gateRecord(&f.coord)
 	f.finish()
 	if got := f.result(); got.Reason != "no_progress" {

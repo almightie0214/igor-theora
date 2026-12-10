@@ -25,6 +25,16 @@ func (s *Store) Decision(task string, d Decision) error {
 	return s.write(func(tx *sql.Tx) error { return d.insert(tx, task) })
 }
 
+func (s *Store) GateDefinitionPassed(repo, digest string) (bool, error) {
+	var passed bool
+	err := s.db.QueryRow(`SELECT EXISTS(
+		SELECT 1 FROM tasks t JOIN decisions d ON d.task_id=t.id
+		WHERE t.repo=? AND d.kind='decision' AND d.actor='harness'
+			AND d.situation='검사 정의 확인' AND d.choice=?
+	)`, repo, "통과 "+digest).Scan(&passed)
+	return passed, err
+}
+
 func (d Decision) insert(tx *sql.Tx, task string) error {
 	if err := changedOne(tx.Exec(insertDecision, task, d.Kind, d.Round, d.Actor, d.Situation, d.Choice, d.Reason, d.RecordedAt)); err != nil {
 		return err

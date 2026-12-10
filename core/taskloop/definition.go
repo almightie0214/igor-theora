@@ -2,17 +2,15 @@ package taskloop
 
 import (
 	"context"
-	"encoding/json"
+	"crypto/sha256"
+	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/sandbox"
-	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (r *run) gateDeps(checkLabel, stageName string) gate.Deps {
@@ -30,121 +28,53 @@ func (r *run) gateDeps(checkLabel, stageName string) gate.Deps {
 	}
 }
 
-func (r *run) prepareDefinition(ctx context.Context) error {
+const definitionStage = "검사 정의 확인"
+
+func (r *run) loadDefinition(ctx context.Context, parent string, conflict bool) (string, error) {
 	dir := r.exportDir()
-	row, err := r.git.run(ctx, dir, nil, "ls-tree", r.parent, "--", gate.Filename)
+	entry, err := r.git.value(ctx, dir, "ls-tree", parent, "--", gate.Filename)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if len(row) != 0 {
-		return r.loadDefinition(ctx, string(row))
+	if entry == "" {
+		return "", errors.New("base에 검사 정의가 없음")
 	}
-	// Pin the pre-generation checkout too: the gate-init session can stop.
-	if err := r.opts.Store.SaveCheckout(r.task.ID, r.checkoutRecord(), nil); err != nil {
-		return err
+	if conflict {
+		return "", nil
 	}
-	if r.previous != nil {
-		id, err := r.git.value(ctx, dir, "rev-parse", "HEAD")
-		if err != nil {
-			return err
-		}
-		if id != r.parent {
-			if err = r.adoptDefinition(ctx, id); err != nil {
-				return err
-			}
-			return r.recordDefinition(ctx)
-		}
-	}
-	def, err := gate.Generate(ctx, r.work, r.base, r.gateDeps("gate 정의 확인", "정의 확인"))
-	if err != nil {
-		return err
-	}
-	r.definition = def
-	data, err := json.MarshalIndent(def, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err = r.commitDefinition(ctx, append(data, '\n')); err != nil {
-		return err
-	}
-	return r.recordDefinition(ctx)
-}
-
-func (r *run) recordDefinition(ctx context.Context) error {
-	data, err := r.git.run(ctx, r.exportDir(), nil, "cat-file", "blob", r.parent+":"+gate.Filename)
-	if err != nil {
-		return err
-	}
-	r.definition, err = gate.ParseDefinition(r.parent[:7]+":"+gate.Filename, data)
-	if err != nil {
-		return err
-	}
-	d := r.newDecision("decision", "harness", "base에 gate 정의가 없음", "gate 정의 생성 "+r.parent+" "+strings.TrimSpace(string(data)), "깨끗한 base에서 prepare를 확인하고 고정함")
-	if err = r.opts.Store.SaveCheckout(r.task.ID, r.checkoutRecord(), new(store.Decision(d))); err != nil {
-		return err
-	}
-	r.decisions = append(r.decisions, d)
-	r.notifyDecision(d)
-	return nil
-}
-
-func (r *run) commitDefinition(ctx context.Context, data []byte) error {
-	dir := r.exportDir()
-	if err := fileio.WriteFile(filepath.Join(dir, gate.Filename), data, 0600); err != nil {
-		return err
-	}
-	if _, err := r.git.run(ctx, dir, nil, "add", "-f", "--", gate.Filename); err != nil {
-		return err
-	}
-	if _, err := r.git.run(ctx, dir, nil, "commit", "-m", "Theora: gate 정의 생성"); err != nil {
-		return err
-	}
-	head, err := r.git.value(ctx, dir, "rev-parse", "HEAD")
-	if err != nil {
-		return err
-	}
-	return r.adoptDefinition(ctx, head)
-}
-
-func (r *run) adoptDefinition(ctx context.Context, parent string) error {
-	dir := r.exportDir()
-	if err := r.git.fetch(ctx, r.work, dir, parent); err != nil {
-		return err
-	}
-	if _, err := r.git.run(ctx, r.work, nil, "checkout", "--force", "--detach", parent, "--"); err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(r.work)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	if _, err = r.checkoutPaths(root); err != nil {
-		return err
-	}
-	r.localFiles = slices.DeleteFunc(r.localFiles, func(name string) bool { return fileio.NormalizedPath(name) == gate.Filename })
-	r.store.SetExportBase(dir, r.localFiles)
-	r.generated = true
-	r.parent = parent
-	r.base, err = r.store.Snapshot(ctx)
-	r.current = r.base
-	return err
-}
-
-func (r *run) loadDefinition(ctx context.Context, entry string) error {
 	if !strings.HasPrefix(entry, "100") {
-		return fmt.Errorf("%s:%s must be a regular file", r.parent[:7], gate.Filename)
+		return "", fmt.Errorf("%s의 %s 파일은 일반 파일이어야 함", parent[:7], gate.Filename)
 	}
-	data, err := r.git.run(ctx, r.exportDir(), nil, "cat-file", "blob", r.parent+":"+gate.Filename)
+	data, err := r.git.run(ctx, dir, nil, "cat-file", "blob", parent+":"+gate.Filename)
+	if err != nil {
+		return "", err
+	}
+	r.definition, err = gate.ParseDefinition(parent[:7]+":"+gate.Filename, data)
+	if err != nil {
+		return "", fmt.Errorf("검사 정의 형식 오류: %w", err)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
+}
+
+func (r *run) verifyDefinition(ctx context.Context, digest string) (err error) {
+	db := r.opts.Store
+	repo := fileio.NormalizedPath(r.task.Repo)
+	passed, err := db.GateDefinitionPassed(repo, digest)
+	if err != nil || passed {
+		return err
+	}
+	defer r.enterStage(definitionStage, 0, "")()
+	release, err := r.lockProjectFile(ctx, "definition.lock")
 	if err != nil {
 		return err
 	}
-	r.definition, err = gate.ParseDefinition(r.parent[:7]+":"+gate.Filename, data)
-	if err != nil {
+	defer func() { err = errors.Join(err, release()) }()
+	passed, err = db.GateDefinitionPassed(repo, digest)
+	if err != nil || passed {
 		return err
 	}
-	if r.previous != nil && len(r.previous.Checkout) > 0 {
-		return nil
+	if err := gate.VerifyDefinition(ctx, r.base, r.definition, r.gateDeps(definitionStage, definitionStage)); err != nil {
+		return err
 	}
-	return r.opts.Store.SaveCheckout(r.task.ID, r.checkoutRecord(), nil)
+	return r.decide("decision", "harness", definitionStage, "통과 "+digest, "깨끗한 base 사본에서 준비 명령과 모든 검사를 통과함")
 }

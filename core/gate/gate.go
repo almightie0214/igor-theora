@@ -62,7 +62,7 @@ type Deps struct {
 	Start             func(ctx context.Context, dir, cache string, readOnly bool) (Worker, error)
 	RecordCheck       func(CheckResult) error
 	EnterCheck        func(command string) func()
-	Session           func(context.Context, string, session.Session) (session.Result, error)
+	Session           func(context.Context, session.Session) (session.Result, error)
 }
 
 type ReviewResult struct {
@@ -135,6 +135,23 @@ func CheckAcceptance(ctx context.Context, base, start, end, command string, def 
 		return d.check(ctx, dir, checks, beforePin, &v)
 	})
 	return v.Checks, v.Reason, err
+}
+
+// VerifyDefinition runs every configured check against a clean base.
+func VerifyDefinition(ctx context.Context, base string, def Definition, d Deps) error {
+	d.Repo = d.Repo.ForRun()
+	checks := def.preparePlan()
+	for _, c := range def.Checks {
+		checks = append(checks, CheckResult{Stage: "checks", Command: c.Run})
+	}
+	var v Verdict
+	err := d.withSnapshot(ctx, base, base, func(dir string) error {
+		return d.check(ctx, dir, checks, verifyBase, &v)
+	})
+	if v.Reason != "" {
+		return errors.Join(errors.New(v.Reason), err)
+	}
+	return err
 }
 
 func verify(ctx context.Context, in Input, d Deps) (v Verdict, err error) {
@@ -235,6 +252,7 @@ type checkPurpose int
 const (
 	judgeCandidate checkPurpose = iota
 	beforePin
+	verifyBase
 )
 
 func (d Deps) check(ctx context.Context, dir string, checks []CheckResult, purpose checkPurpose, v *Verdict) error {
@@ -251,6 +269,10 @@ func (d Deps) check(ctx context.Context, dir string, checks []CheckResult, purpo
 				}
 			case beforePin:
 				v.Reason = c.pinFailure()
+			case verifyBase:
+				if v.Reason == "" && (c.Exit != 0 || c.Stopped != "") {
+					v.Reason = fmt.Sprintf("검사 정의 확인 실패: %s (%s)\n%s", c.Command, sandbox.Outcome(c.Exit, c.Stopped), c.Tail)
+				}
 			}
 			if err := d.RecordCheck(c); err != nil {
 				return err
