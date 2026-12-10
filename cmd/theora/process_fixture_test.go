@@ -261,9 +261,10 @@ func (c *testConsole) stopTasks() {
 			c.t.Errorf("stop %s: %v", task.ID, err)
 			continue
 		}
+		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusConflict {
-			c.t.Errorf("stop %s: %s", task.ID, resp.Status)
+			c.t.Errorf("stop %s: %s: %s", task.ID, resp.Status, body)
 		}
 	}
 }

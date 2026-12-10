@@ -88,7 +88,9 @@ func (e *Event) Signal() error {
 			}
 		}
 	})
-	if errors.Is(writeErr, unix.EAGAIN) {
+	// EPIPE: the receiver ended after this sender opened. It records its own end, and the
+	// Windows event cannot observe this either, so the signal counts as sent.
+	if errors.Is(writeErr, unix.EAGAIN) || errors.Is(writeErr, unix.EPIPE) {
 		writeErr = nil
 	}
 	return errors.Join(err, writeErr)
