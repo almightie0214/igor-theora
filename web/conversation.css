@@ -16,7 +16,9 @@
 .tline{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 6px 0 10px;margin:0 0 14px;border:1px solid var(--line);border-radius:8px;background:var(--raised);font-size:13px;color:var(--soft);cursor:pointer;text-align:left;white-space:nowrap}
 .tline:hover{background:var(--hover)}
 .tline b{color:var(--ink);font-weight:600;flex:none}
-.tline .tt{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.tline .tt{display:flex;min-width:0;flex:1}
+.tline .tt>span{overflow:hidden;text-overflow:ellipsis}
+.tline .task-project{flex:none;max-width:75%;white-space:pre}
 .tline .st{flex:none;color:var(--soft)}
 .tline .when{flex:none;color:var(--muted);font-size:12px}
 .tline svg.i{color:var(--muted)}

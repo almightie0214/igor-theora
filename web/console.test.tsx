@@ -300,18 +300,26 @@ it('behavior 84: the shell permission card shows the working directory and suppl
   expect(card.textContent).toContain('이번만 허용')
 })
 
-it.each([[undefined, ''], [38, '38B'], [4096, '4KB'], [59_454_259, '56.7MB'], [1.5 * 1024 ** 3, '1.5GB']] as const)('behavior 85: the registration card shows what approval does (%s bytes)', async (bytes, size) => {
+const catalogRepo = '/orchard/seed-catalog'
+it.each([
+  [task.repo, undefined, ''], [catalogRepo, undefined, ''], [catalogRepo, 38, '38B'], [catalogRepo, 4096, '4KB'],
+  [catalogRepo, 59_454_259, '56.7MB'], [catalogRepo, 1.5 * 1024 ** 3, '1.5GB'],
+] as const)('behavior 85: the registration card shows what approval does (%s, %s bytes)', async (repo, bytes, size) => {
   const newRepo = bytes !== undefined
   const contract = 'Keep the seed catalog sorted.'
   const steps = ['이 폴더에 git 저장소를 만듦 (git init, 브랜치 main)', '폴더의 파일을 첫 커밋으로 담음 · .gitignore가 빼는 파일은 담지 않음 · 정션 1개는 담지 않음', '원격은 만들지 않음 · push하지 않음']
   await open(conversation({pending: {id: 'register', kind: 'permission', tool: 'task_add', action: 'register', target: 'seed catalog', summary: '',
-    rule: null, spec: {title: 'Seed catalog', outcome: 'sort the catalog', criteria: [{text: 'sorted', verify: 'review'}], base: 'main', out_of_scope: [], constraints: []},
-    ...(newRepo ? {repo_init: {folder: '/orchard/seed-catalog', files: 1234, bytes, steps}} : {}),
+    rule: null, spec: {repo, title: 'Seed catalog', outcome: 'sort the catalog', criteria: [{text: 'sorted', verify: 'review'}], base: 'main', out_of_scope: [], constraints: []},
+    ...(newRepo ? {repo_init: {folder: repo, files: 1234, bytes, steps}} : {}),
     contract_name: 'AGENTS.md', contract_text: contract}}))
   ;(await element('summary', 'AGENTS.md')).click()
   await element('details[open]', contract)
   const card = (await element('td', 'Seed catalog')).closest('table')!
-  expect([...card.querySelectorAll('th')].map(th => th.textContent)).toEqual(['제목','바라는 결과','완료 기준','base','프로젝트 계약'])
+  const showProject = !newRepo && repo !== task.repo
+  expect([...card.querySelectorAll('th')].map(th => th.textContent)).toEqual([
+    ...(showProject ? ['프로젝트'] : []), '제목','바라는 결과','완료 기준','base','프로젝트 계약',
+  ])
+  if (showProject) expect(card.querySelector('tr:first-child td code')?.textContent).toBe(repo)
   const permission = card.closest('.permit')!
   expect([...permission.querySelectorAll('button')].map(button => button.textContent)).toEqual([newRepo ? '저장소 만들고 등록' : '등록', '거부…'])
   if (newRepo) {
@@ -483,11 +491,14 @@ it('컨텍스트에서 사용량과 항목별 토큰 추정치를 읽는다', as
   expect(panel.querySelector('details')).toBeNull()
 })
 
-it('사이드바 Task마다 번호와 제목, 오른쪽 글, 상태 점 하나를 보인다', async () => {
+it('사이드바에는 Task 상태를, 대화에는 다른 프로젝트 Task의 폴더도 보인다', async () => {
   const running = {...task, id: 'T-8', display_status: 'running', round: 2, intervention_stage: 'feedback'}
   const stopped = {...task, id: 'T-9', display_status: 'stopped', end_reason: 'error', ended_at: stamp}
-  reply('/api/tasks', [running, stopped])
-  conversation()
+  const other = {...task, id: 'T-10', title: 'Seed labels', repo: String.raw`I:\projects\seed-catalog`}
+  reply('/api/tasks', [running, stopped, other])
+  const chat = conversation({tasks: [running, other], items: [running, other].map((t, i) => ({
+    id: i + 1, kind: 'task', task: t.id, recorded_at: stamp,
+  }))})
   await open('/')
   const row = await element('nav button', running.id)
   expect(Array.from(row.children, node => node.textContent)).toEqual([running.id, running.title, '회차 2', ''])
@@ -497,6 +508,11 @@ it('사이드바 Task마다 번호와 제목, 오른쪽 글, 상태 점 하나�
   expect(ended.children).toHaveLength(4)
   expect(ended.children[2].textContent).toMatch(/방금|분|시간|일/)
   expect((await element('nav button', 'Spring planting')).lastElementChild?.matches('.dot')).toBe(true)
+  await open(chat)
+  await element('.tline .tt', other.title)
+  expect([...document.querySelectorAll('.tline .tt')].map(line => line.textContent)).toEqual([
+    running.title, other.title + ' · seed-catalog',
+  ])
 })
 
 it('대화와 Task를 바로 보관하고 세션이나 Task가 실행 중이면 보관 단추를 숨긴다', async () => {

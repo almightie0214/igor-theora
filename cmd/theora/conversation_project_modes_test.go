@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/conversation"
+	"github.com/almightie0214/igor-theora/core/fileio"
+	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
@@ -64,7 +67,7 @@ func TestSRTConversationInheritsLatestMode(t *testing.T) {
 func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 	home, profile := configuredHome(t)
 	base := testdir.New(t)
-	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.ToSlash(base))
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.ToSlash(base)+string(os.PathListSeparator)+filepath.ToSlash(filepath.Dir(home)))
 	config := filepath.Join(base, "git-config")
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	testdir.Write(t, config, repoInitIdentity)
@@ -77,6 +80,9 @@ func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 	provider := make(chatProvider)
 	model := testdir.ModelServer(t, func(r *http.Request, q codex.Request) (codex.Response, error) {
 		if testdir.HasTool(q, "verdict") {
+			if testdir.ContainsText(q, "Cross-project index") {
+				return provider.chatServe(r, q)
+			}
 			return testdir.CallReply("verdict", "missing", []string{}), nil
 		}
 		if testdir.HasTool(q, "task_add") {
@@ -145,6 +151,133 @@ func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 	chat.checkRefusals(config)
 	chat.checkApproval()
 	chat.checkChangedContract()
+	chat.checkOtherRepositories(base, home)
+}
+
+func (c repoInitChat) checkOtherRepositories(base, home string) {
+	t := c.t
+	t.Helper()
+	start := fileio.NormalizedPath(filepath.Join(base, "projects"))
+	a, b, plain := filepath.Join(start, "A"), filepath.Join(start, "B"), filepath.Join(start, "C")
+	sub := filepath.Join(b, "chapters")
+	testdir.Write(t, filepath.Join(plain, "AGENTS.md"), "Contract C")
+	testdir.Write(t, filepath.Join(plain, "theora.gate.json"), `{"checks":[]}`)
+	bSource := filepath.Join(base, "b-source")
+	for _, seed := range []struct{ repo, contract string }{{a, "Contract A"}, {bSource, "Contract B"}} {
+		files := map[string]string{"AGENTS.md": seed.contract, "theora.gate.json": `{"checks":[]}`, "chapters/intro.md": "Introduction"}
+		if err := testdir.Seed(seed.repo, files); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := testdir.Git(bSource, "worktree", "add", "--detach", b, "main"); err != nil {
+		t.Fatal(err)
+	}
+	const word = "Register the index in all three projects."
+	c.path = c.createConversationWithMode(start, word, "full")
+	req := receive(t, c.provider, c.events, word)
+	req = c.checkOtherRepoRefusals(req, start, filepath.Join(sub, "intro.md"), home)
+	repos := []string{a, b, plain}
+	var ids []string
+	for i, given := range []string{"A", sub, "C"} {
+		var id string
+		req, id = c.approveOtherRepo(req, given, repos[i], word, given == "C")
+		ids = append(ids, id)
+	}
+	req.reply <- testdir.Text("Registered the index in all three projects.")
+	c.checkRegisteredRepositories(c.chatFinish(word), start, repos, ids)
+	if out, err := testdir.Git(plain, "show", "HEAD:AGENTS.md"); err != nil || out != "Contract C" {
+		t.Fatalf("first commit in %s: %q (%v)", plain, out, err)
+	}
+}
+
+func proposeOtherRepo(repo string) codex.Response {
+	args := []any{"title", "Cross-project index", "base", "main", "outcome", "Publish the index",
+		"criteria", []map[string]string{{"text": "The index is complete", "verify": "review"}}, "out_of_scope", []string{"Editing chapters"}}
+	if repo != "" {
+		args = append(args, "repo", repo, "deny_read", []string{"private"})
+	}
+	return testdir.CallReply("task_add", args...)
+}
+
+func (c repoInitChat) checkOtherRepoRefusals(req chatRequest, start, file, home string) chatRequest {
+	t := c.t
+	t.Helper()
+	for _, failure := range []struct{ repo, message string }{
+		{"", "안에 git 저장소가 있어 여기에 저장소를 만들 수 없음 (예: A)"},
+		{"missing", filepath.Join(start, "missing")},
+		{file, "프로젝트 폴더가 아님: " + file},
+		{home, "보호 경로"},
+	} {
+		req.reply <- proposeOtherRepo(failure.repo)
+		req = receive(t, c.provider, c.events, failure.message)
+		if out := lastToolOutput(req.input); !strings.HasPrefix(out, "error: ") || !strings.Contains(out, failure.message) {
+			t.Fatalf("registration for %q: %q", failure.repo, out)
+		}
+	}
+	return req
+}
+
+func (c repoInitChat) approveOtherRepo(req chatRequest, given, repo, word string, init bool) (chatRequest, string) {
+	t := c.t
+	t.Helper()
+	req.reply <- proposeOtherRepo(given)
+	judge := receive(t, c.provider, c.events, "design review for "+given)
+	var brief struct {
+		Words []string `json:"human_words"`
+	}
+	if !testdir.HasTool(judge.input, "verdict") || json.Unmarshal([]byte(testdir.LastItem(judge.input).Text), &brief) != nil || !slices.Equal(brief.Words, []string{word}) {
+		t.Fatalf("design review for %s: %+v", given, judge.input.Items)
+	}
+	judge.reply <- testdir.CallReply("verdict", "missing", []string{})
+	ask := taskApprovalCard(c.testConsole, c.events, c.path, "Contract "+filepath.Base(repo))
+	repo = fileio.NormalizedPath(repo)
+	p := c.view(c.path).Pending
+	if p.Spec == nil || p.Spec.Repo != repo || !slices.Equal(p.Spec.DenyRead, []string{filepath.Join(repo, "private")}) {
+		t.Fatalf("registration card for %s: %+v", given, p.Spec)
+	}
+	if init != (p.RepoInit != nil) || p.RepoInit != nil && p.RepoInit.Folder != repo {
+		t.Fatalf("repository initialization for %s: %+v", given, p.RepoInit)
+	}
+	c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
+	req = receive(t, c.provider, c.events, "registration output for "+given)
+	out := lastToolOutput(req.input)
+	id, _, _ := strings.Cut(out, " ")
+	if !strings.HasPrefix(id, "T-") || !strings.Contains(out, id+" 등록, 실행 시작") {
+		t.Fatalf("registration for %s: %q", given, out)
+	}
+	c.checkRegisteredOrigin(id, repo, brief.Words[0])
+	return req, id
+}
+
+func (c repoInitChat) checkRegisteredOrigin(id, repo, word string) {
+	c.t.Helper()
+	var detail store.ConsoleDetail
+	c.get("/api/tasks/"+id, &detail)
+	if detail.Summary.Repo != repo || detail.Origin == nil ||
+		c.path != "/api/conversations/"+detail.Origin.Conversation ||
+		len(detail.Origin.Words) != 1 || detail.Origin.Words[0].Body != word || detail.Origin.Words[0].Seq != 1 {
+		c.t.Fatalf("registered repository or origin for %s: %s, %+v", repo, detail.Summary.Repo, detail.Origin)
+	}
+}
+
+func (c repoInitChat) checkRegisteredRepositories(view conversation.View, start string, repos, ids []string) {
+	t := c.t
+	t.Helper()
+	if view.Repo != start || len(view.Tasks) != len(ids) {
+		t.Fatalf("reopened conversation: %s, %+v", view.Repo, view.Tasks)
+	}
+	var projects []store.Project
+	c.get("/api/projects", &projects)
+	for i, repo := range repos {
+		repo = fileio.NormalizedPath(repo)
+		if !slices.ContainsFunc(view.Tasks, func(task store.TaskSummary) bool { return task.ID == ids[i] && task.Repo == repo }) ||
+			!slices.ContainsFunc(projects, func(p store.Project) bool { return p.Repo == repo }) {
+			t.Fatalf("missing %s in conversation or project list", repo)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(start, ".git")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("start folder .git: %v", err)
+	}
 }
 
 const repoInitBranch = "publication"
@@ -175,10 +308,20 @@ func (c repoInitChat) git(args ...string) string {
 	return out
 }
 
+// A notice from a registered Task may follow the tool output, so the last item is not always it.
+func lastToolOutput(q codex.Request) string {
+	for i := len(q.Items) - 1; i >= 0; i-- {
+		if q.Items[i].Kind == "function_call_output" {
+			return q.Items[i].Output
+		}
+	}
+	return ""
+}
+
 func (c repoInitChat) resultFor(want string) string {
 	c.t.Helper()
 	r := receive(c.t, c.provider, c.events, want)
-	out := testdir.LastItem(r.input).Output
+	out := lastToolOutput(r.input)
 	if !strings.Contains(out, want) {
 		c.t.Fatalf("tool output = %q, want %q", out, want)
 	}
@@ -291,7 +434,7 @@ func (c repoInitChat) checkApproval() {
 	c.checkPreview()
 	c.call("POST", ask, map[string]string{"decision": "allow_once"}, 200)
 	result := receive(t, c.provider, c.events, "registration output")
-	if out := testdir.LastItem(result.input).Output; !strings.Contains(out, "등록, 실행 시작") {
+	if out := lastToolOutput(result.input); !strings.Contains(out, "등록, 실행 시작") {
 		t.Fatalf("registration output: %s", out)
 	}
 	result.reply <- testdir.CallReply("write", "path", "README.md", "content", "after registration")

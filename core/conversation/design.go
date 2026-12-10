@@ -57,7 +57,7 @@ func (l *live) reviewDesign(ctx context.Context, a *taskArgs) error {
 
 func (l *live) designWords(seq []int) ([]store.HumanWord, error) {
 	if len(seq) == 0 {
-		return l.Store.UnregisteredWords(l.c.ID)
+		return l.Store.RegistrationWords(l.c.ID)
 	}
 	slices.Sort(seq)
 	var words []store.HumanWord

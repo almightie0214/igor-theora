@@ -114,7 +114,7 @@ func shellDirectory(project, dir string) string {
 
 func (l *live) permitTask(ctx context.Context, p Pending, args json.RawMessage) (string, error) {
 	l.approvedTask = nil
-	a, err := parseTask(l.c.Repo, args)
+	a, err := parseTask(args)
 	if err != nil {
 		return "error: " + err.Error(), nil
 	}
@@ -132,12 +132,22 @@ func (l *live) permitTask(ctx context.Context, p Pending, args json.RawMessage) 
 }
 
 func (l *live) previewTask(ctx context.Context, p *Pending, a *taskArgs) error {
-	branch, err := l.ProjectBranch(ctx, a.Repo)
+	path := cmp.Or(a.Repo, l.c.Repo)
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(l.c.Repo, path)
+	}
+	root, branch, err := l.resolveProject(ctx, path)
 	if err != nil {
 		return err
 	}
+	a.Repo = root
+	for i, path := range a.DenyRead {
+		if !filepath.IsAbs(path) {
+			a.DenyRead[i] = filepath.Join(root, path)
+		}
+	}
 	if branch == "" {
-		protected, err := l.protectedTurnPaths()
+		protected, err := l.protectedPaths(root)
 		if err != nil {
 			return err
 		}
@@ -191,8 +201,10 @@ func (l *live) confirmTaskContract(ctx context.Context, p Pending, a taskloop.Ta
 		if name != p.ContractName || id != p.contractID {
 			return errors.New("승인 대기 중 폴더의 프로젝트 계약이 바뀜. 확인한 뒤 다시 등록")
 		}
-		if err := l.backupTurn(ctx); err != nil {
-			return err
+		if a.Repo == l.c.Repo {
+			if err := l.backupTurn(ctx); err != nil {
+				return err
+			}
 		}
 		l.projects.Lock()
 		defer l.projects.Unlock()

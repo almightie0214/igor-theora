@@ -77,7 +77,7 @@ func (l *live) backupTurn(ctx context.Context) error {
 }
 
 func (l *live) captureTurn(ctx context.Context, seq int) error {
-	protect, err := l.protectedTurnPaths()
+	protect, err := l.protectedPaths(l.c.Repo)
 	if err != nil {
 		return err
 	}
@@ -105,8 +105,8 @@ func (l *live) captureTurn(ctx context.Context, seq int) error {
 	return fileio.WriteFile(dest, data, 0600)
 }
 
-func (l *live) protectedTurnPaths() ([]string, error) {
-	work, err := gitops.PhysicalPath(l.c.Repo)
+func (l *live) protectedPaths(repo string) ([]string, error) {
+	work, err := gitops.PhysicalPath(repo)
 	if err != nil {
 		return nil, err
 	}
