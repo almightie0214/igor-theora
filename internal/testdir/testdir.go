@@ -78,6 +78,8 @@ func New(t *testing.T) string {
 func Home(t *testing.T) (home, profile string) {
 	t.Helper()
 	home, profile = New(t), New(t)
+	// Registered after the removals above, so it runs before them.
+	t.Cleanup(func() { waitHomeProcesses(t, home) })
 	if _, err := taskloop.PrepareHome(home); err != nil {
 		t.Fatal(err)
 	}
