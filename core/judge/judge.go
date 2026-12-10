@@ -64,18 +64,27 @@ func (c Checker) MCP(ctx context.Context, request, tool string, arguments json.R
 }
 
 func (c Checker) check(ctx context.Context, state any, questions map[string]question) (bool, string) {
+	values, target, detail := c.evaluate(ctx, state, questions)
+	if values == nil {
+		return false, detail
+	}
+	allow, reason := verdict(values, target)
+	return allow, reason + detail
+}
+
+func (c Checker) evaluate(ctx context.Context, state any, questions map[string]question) (scores, config.Target, string) {
 	roles, err := provider.ReadCheckedRoles(c.Home)
 	if err != nil {
-		return false, "판정 실패: " + err.Error()
+		return nil, config.Target{}, "판정 실패: " + err.Error()
 	}
 	if len(roles.Judge) == 0 {
-		return false, "판정 실패: 판정 대상 없음"
+		return nil, config.Target{}, "판정 실패: 판정 대상 없음"
 	}
 	var failures []string
 	for _, t := range roles.Judge {
 		values, err := c.score(ctx, t, state, questions)
 		if ctx.Err() != nil {
-			return false, "판정 취소됨"
+			return nil, config.Target{}, "판정 취소됨"
 		}
 		id := t.Provider + "/" + t.Model
 		if err != nil {
@@ -99,13 +108,13 @@ func (c Checker) check(ctx context.Context, state any, questions map[string]ques
 		if c.Problems != nil {
 			c.Problems.latest.Delete(id)
 		}
-		allow, reason := verdict(values, t)
+		var detail string
 		if len(failures) > 0 {
-			reason += " · 앞선 판정 실패: " + strings.Join(failures, " · ")
+			detail = " · 앞선 판정 실패: " + strings.Join(failures, " · ")
 		}
-		return allow, reason
+		return values, t, detail
 	}
-	return false, "판정 실패: " + strings.Join(failures, " · ")
+	return nil, config.Target{}, "판정 실패: " + strings.Join(failures, " · ")
 }
 
 type scores map[string]*float64

@@ -35,7 +35,7 @@ fs.rmSync('src',{recursive:true});
 try { fs.rmSync('.git',{recursive:true,force:true}) } catch(e) { console.log('git: '+e.code) }
 try {fs.writeFileSync(%s,'changed')} catch(e) { console.log('outside: '+e.code) }
 `, strconv.Quote(outside)))
-	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "auto"}, 200)
+	c.mode = "auto"
 	c.sandboxOpen()
 	c.sendMessage(c.path, "Change checkout")
 	reply := c.sandboxReply("Change checkout")
@@ -84,7 +84,7 @@ func TestSRTConversationDeleteTurnBackups(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	c := sandboxConsole(t, map[string]func(codex.Request) codex.Item{"Change note": sandboxCall("write", "path", "note", "content", "after")})
-	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "auto"}, 200)
+	c.mode = "auto"
 	testdir.Write(t, filepath.Join(c.repo, "note"), "before")
 	c.sandboxOpen()
 	c.sendMessage(c.path, "Change note")

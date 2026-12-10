@@ -53,7 +53,7 @@ func (p *webPage) check(u *url.URL) error {
 	if domain != p.site {
 		return errors.New("처음 주소와 다른 사이트")
 	}
-	d, _, err := p.live.decision(Pending{Action: "web", Target: host})
+	d, err := p.live.decision(Pending{Action: "web", Target: host}, p.live.currentMode())
 	if err != nil {
 		return err
 	}

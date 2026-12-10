@@ -17,13 +17,20 @@ import (
 	"github.com/almightie0214/igor-theora/core/lang"
 )
 
-func (e *Engine) repository(ctx context.Context, path string) (string, string, error) {
+func (e *Engine) resolveProject(ctx context.Context, path string) (string, string, error) {
 	if strings.TrimSpace(path) == "" {
 		return "", "", errors.New("프로젝트 폴더를 지정하세요")
 	}
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return "", "", err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", "", err
+	}
+	if !info.IsDir() {
+		return "", "", fmt.Errorf("프로젝트 폴더가 아님: %s", path)
 	}
 	e.projects.Lock()
 	defer e.projects.Unlock()
@@ -43,6 +50,14 @@ func (e *Engine) repository(ctx context.Context, path string) (string, string, e
 	}
 	out, err := cmd.Output()
 	if err != nil {
+		if gitops.NotRepository(err) {
+			if _, markerErr := os.Lstat(filepath.Join(path, ".git")); errors.Is(markerErr, os.ErrNotExist) {
+				return key, "", nil
+			}
+		}
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+			err = gitops.CommandError(cmd.Args[1:], err, exit.Stderr)
+		}
 		return "", "", fmt.Errorf("Git 작업 폴더를 확인할 수 없음 (%s): %w", path, err)
 	}
 	root, head, ok := strings.Cut(strings.TrimSpace(string(out)), "\n")
@@ -58,6 +73,11 @@ func (e *Engine) repository(ctx context.Context, path string) (string, string, e
 	return key, branch, err
 }
 
+func (e *Engine) ProjectBranch(ctx context.Context, path string) (string, error) {
+	_, branch, err := e.resolveProject(ctx, path)
+	return branch, err
+}
+
 func projectGit(ctx context.Context, repo string, args ...string) (*exec.Cmd, error) {
 	exe, err := gitops.Executable()
 	if err != nil {
@@ -65,7 +85,11 @@ func projectGit(ctx context.Context, repo string, args ...string) (*exec.Cmd, er
 	}
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = repo
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(s string) bool { return strings.HasPrefix(strings.ToUpper(s), "GIT_") })
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(s string) bool {
+		key, _, _ := strings.Cut(strings.ToUpper(s), "=")
+		return strings.HasPrefix(key, "GIT_") && key != "GIT_CEILING_DIRECTORIES"
+	})
+	cmd.Env = append(cmd.Env, "LC_ALL=C")
 	return cmd, nil
 }
 
@@ -118,6 +142,9 @@ func currentBranch(head string) (string, error) {
 	}
 	branch := strings.TrimSpace(string(data))
 	if ref, ok := strings.CutPrefix(branch, "ref: refs/heads/"); ok {
+		if ref == "" {
+			return "", errors.New("Git HEAD 형식 오류")
+		}
 		branch = ref
 	} else {
 		if len(branch) != 40 && len(branch) != 64 {
@@ -138,7 +165,11 @@ func (l *live) firstInput(branch string) (brief, agents, claude string, err erro
 	}
 	parent := filepath.Dir(filepath.Dir(c.Dir))
 	var b strings.Builder
-	fmt.Fprintf(&b, "프로젝트 %s\n경로 %s\n브랜치 %s\n언어 %s\n", filepath.Base(c.Repo), c.Repo, branch, lang.Read(home))
+	fmt.Fprintf(&b, "프로젝트 %s\n경로 %s\n", filepath.Base(c.Repo), c.Repo)
+	if branch != "" {
+		fmt.Fprintf(&b, "브랜치 %s\n", branch)
+	}
+	fmt.Fprintf(&b, "언어 %s\n", lang.Read(home))
 	if c.Task != "" {
 		fmt.Fprintf(&b, "연결된 Task %s\n", c.Task)
 	}

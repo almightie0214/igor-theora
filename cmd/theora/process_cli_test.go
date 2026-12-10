@@ -113,7 +113,7 @@ func TestProcessConsoleLogin(t *testing.T) {
 	home, profile := testdir.Home(t)
 	c := startConsole(t, home, profile, "")
 	c.get("/api/tasks", new([]any))
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, c.base+"/api/conversations/mode", strings.NewReader(`{"mode":"auto"}`))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, c.base+"/api/conversations", strings.NewReader(`{"mode":"auto"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

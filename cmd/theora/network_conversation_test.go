@@ -121,7 +121,7 @@ func TestSRTConversationInstall(t *testing.T) {
 		w.Write(archive.Bytes())
 	})
 	c := sandboxConsole(t, map[string]func(codex.Request) codex.Item{"Install dependency": sandboxCall("shell", "command", "npm install --registry=http://registry.npmjs.org --replace-registry-host=never --no-audit --no-fund --ignore-scripts --fetch-retries=0 http://registry.npmjs.org/sample.tgz")})
-	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "auto"}, 200)
+	c.mode = "auto"
 	testdir.Write(t, filepath.Join(c.repo, "package.json"), `{"name":"project","version":"1.0.0","private":true}`)
 	c.sandboxOpen()
 	c.sendMessage(c.path, "Install dependency")

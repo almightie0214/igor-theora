@@ -19,7 +19,6 @@ type Folder struct {
 type FolderList struct {
 	Path    string   `json:"path"`
 	Parent  string   `json:"parent"`
-	Git     bool     `json:"git"`
 	Folders []Folder `json:"folders"`
 }
 
@@ -50,7 +49,7 @@ func (e *Engine) Folders(path string) (FolderList, error) {
 	if err != nil {
 		return FolderList{}, err
 	}
-	list := FolderList{Path: path, Folders: []Folder{}, Git: isGit(path)}
+	list := FolderList{Path: path, Folders: []Folder{}}
 	if parent := filepath.Dir(path); parent != path {
 		list.Parent = parent
 	}

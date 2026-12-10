@@ -94,7 +94,7 @@ beforeEach(() => {
   replies = new Map<string, unknown>([
     ['/api/tasks', []], ['/api/conversations', []], ['/api/accounts', {accounts: []}], ['/api/health', {ok:true}],
     ['/api/projects', [{repo, name: 'Orchard'}]], ['/api/projects/branch', {branch: 'main'}],
-    ['/api/conversations/models', {models: [], default: null}], ['/api/permissions', {mode: 'default', rules: []}],
+    ['/api/conversations/models', {models: [], default: null}], ['/api/conversations/next-mode', {mode: 'default'}], ['/api/permissions', {rules: []}],
   ])
   vi.stubGlobal('EventSource', ConsoleEvents)
   vi.stubGlobal('fetch', async (path: string, options: RequestInit) => {

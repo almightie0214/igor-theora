@@ -83,6 +83,10 @@ func (s *conversation) assistantTurn(ctx context.Context) (Result, error) {
 		if err := s.BeginAssistantTurn(&s.Session); err != nil {
 			return failed(ctx, err)
 		}
+		if next := s.instructions(); s.Contract != "" && s.head.Instructions != next {
+			s.head.Instructions = next
+			s.log.add("instructions", next, nil)
+		}
 	}
 	turn, cancel := context.WithCancelCause(ctx)
 	done := make(chan struct{})

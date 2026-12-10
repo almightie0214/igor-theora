@@ -28,6 +28,29 @@ func (s *Store) ConversationEvents(id string, before int64, limit int) ([]Event,
 	return s.events("conversation_id=?1 AND kind IN ('turn','permission','question') AND (?2=0 OR id<?2) ORDER BY id DESC LIMIT ?3", id, before, limit)
 }
 
+// Keep the last five human words and the final visible reply between each pair.
+func (s *Store) RecentConversationWords(id string) ([]Event, error) {
+	return s.events(`id IN (
+		WITH humans AS (
+			SELECT id FROM events WHERE conversation_id=?1 AND kind='turn' AND role='human' ORDER BY id DESC LIMIT 5
+		), pairs AS (
+			SELECT id, lead(id) OVER (ORDER BY id) AS next_id FROM humans
+		)
+		SELECT id FROM humans UNION ALL
+		SELECT (SELECT max(e.id) FROM events e WHERE e.conversation_id=?1 AND e.kind='turn'
+			AND e.role='assistant' AND e.id>pairs.id AND e.id<pairs.next_id)
+		FROM pairs WHERE next_id IS NOT NULL
+	) ORDER BY id`, id)
+}
+
+func (s *Store) LastActionDenials(id string) (int, error) {
+	var denials int
+	err := s.db.QueryRow(`SELECT coalesce((SELECT data->>'judge_denials' FROM events
+		WHERE conversation_id=? AND role='tool' AND kind='turn' AND data->>'judge_denials' IS NOT NULL
+		ORDER BY id DESC LIMIT 1),0)`, id).Scan(&denials)
+	return denials, err
+}
+
 func (s *Store) events(where string, args ...any) ([]Event, error) {
 	return readRows(s.db, "SELECT id,coalesce(task_id,''),coalesce(conversation_id,''),round,piece_id,role,kind,summary,recorded_at,cast(data as blob) FROM events WHERE "+where, func(r *sql.Rows, e *Event) error {
 		return r.Scan(&e.ID, &e.Task, &e.Conversation, &e.Round, &e.Piece, &e.Role, &e.Kind, &e.Summary, &e.RecordedAt, (*[]byte)(&e.Data))

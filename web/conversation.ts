@@ -2,8 +2,13 @@ import type { UsageTotals } from './api'
 import { isRunning, isStopped, type Task } from './api'
 import type { Target } from './ChatModel'
 
-export const modes = {default: '묻기', edit: '편집 자동', auto: '모두 자동'}
-export const modeHelp: Record<Mode,string> = {default: '읽기 말고는 규칙에 없으면 묻습니다', edit: '프로젝트 안 편집과 샌드박스 셸은 묻지 않습니다', auto: '목록 밖 접속과 MCP 호출은 설정한 모델이 판정합니다'}
+export const modes = {default: '묻기', edit: '편집 자동', auto: '모두 자동', full: '전체 권한'}
+export const modeHelp: Record<Mode,string> = {
+  default: '읽기 전용으로 판정된 셸은 격리 안에서 바로 실행합니다. 파일 수정, 그 밖의 셸 명령과 격리 밖 실행은 묻습니다.',
+  edit: '프로젝트 안 편집과 격리 안 셸은 바로 실행합니다. 프로젝트 밖 쓰기와 격리 밖 실행은 묻습니다.',
+  auto: '프로젝트 안 편집과 격리 안 셸은 바로 실행합니다. 프로젝트 밖 쓰기, 격리 밖 실행, 목록 밖 접속과 MCP 호출은 판정 모델이 확인합니다.',
+  full: '격리 없이 사용자 권한으로 실행합니다. 프로젝트 안 편집은 바로 하고 셸과 프로젝트 밖 쓰기는 판정 모델이 확인합니다.',
+}
 export type Mode = keyof typeof modes
 export interface Conversation {
   ask_id?: string; ask_kind?: AskKind; ask_summary?: string
@@ -27,7 +32,7 @@ export interface Pending {
 export interface Answer {id: string; decision: string; reason?: string; answers?: Record<string,string[]>; seq?: number}
 export interface ToolCall {name: string; summary: string; exit_code: number | null; paths: string[]}
 export interface Item {
-  restorable?: boolean
+  restorable?: boolean; file_restore?: boolean
   id: number; kind: string; text?: string; seq?: number; images?: string[]; task?: string; recorded_at: string
   message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
 }

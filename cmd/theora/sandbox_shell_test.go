@@ -13,16 +13,33 @@ import (
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
-// Behavior F13: edit and automatic mode run shell syntax and model-supplied variables in the sandbox.
+// Behavior F13: automatic modes run sandboxed shell commands, and default uses the read-only verdict.
 func TestSRTSandboxConversationShell(t *testing.T) {
 	testdir.SRT(t)
 	command := "printf '(%s)' \"$EXAMPLE\""
 	if runtime.GOOS == "windows" {
 		command = "echo (%EXAMPLE%)"
 	}
-	c := sandboxConsole(t, map[string]func(codex.Request) codex.Item{
+	c := actionConsole(t, sandboxModel(map[string]func(codex.Request) codex.Item{
 		"Run first":  sandboxCall("shell", "command", command, "env", map[string]string{"EXAMPLE": "first"}),
 		"Run second": sandboxCall("shell", "command", command, "env", map[string]string{"EXAMPLE": "second"}),
+		"Read":       sandboxCall("shell", "command", "echo read-only"),
+		"Write":      sandboxCall("shell", "command", "echo changed > note.txt"),
+	}), func(q codex.Request) codex.Response {
+		state := actionState(t, q)
+		if state.Project != "" {
+			checkScoreSchema(t, q, "asked", "critical", "export", "loss", "system")
+			return riskScores(0.1, 0.1, 0.1)
+		}
+		checkScoreSchema(t, q, "read_only")
+		if len(state.Conversation) != 0 || state.Dir == "" {
+			t.Errorf("read-only state: %+v", state)
+		}
+		score := 0.45
+		if state.Command == "echo read-only" {
+			score = 0.95
+		}
+		return scoreReply("read_only", score)
 	})
 	c.sandboxOpen()
 	for i, mode := range []string{"auto", "edit"} {
@@ -33,9 +50,33 @@ func TestSRTSandboxConversationShell(t *testing.T) {
 			t.Fatal(out)
 		}
 	}
+	c.call("PUT", c.path+"/mode", map[string]string{"mode": "default"}, 200)
+	c.sendMessage(c.path, "Read")
+	if out := c.sandboxReply("Read"); !strings.Contains(out, "read-only") || !strings.Contains(out, "exit_code=0") {
+		t.Fatal(out)
+	}
+	c.sendMessage(c.path, "Write")
+	p := c.sandboxPending()
+	if p.Host || !strings.Contains(p.Reason, "읽기 전용으로 판정되지 않음") {
+		t.Fatal(p)
+	}
+	c.sandboxAnswer(p, "deny")
+	c.sandboxReply("Write")
+	c.sandboxNote("")
+
+	boxes := filepath.Join(c.home, "sandbox")
+	if entries, err := os.ReadDir(boxes); err != nil || len(entries) != 1 {
+		t.Fatalf("expected an open sandbox: %v %v", entries, err)
+	}
+	c.call("PUT", c.path+"/mode", map[string]string{"mode": "full"}, 200)
+	c.sendMessage(c.path, "Run first")
+	c.sandboxWait("full shell finished and sandbox closed", func(v conversation.View) bool {
+		entries, err := os.ReadDir(boxes)
+		return v.Status == "idle" && err == nil && len(entries) == 0
+	})
 }
 
-// Behavior F12: host execution, memory edits and outside writes each require one explicit approval.
+// Behavior F12: edit mode asks once for host execution, memory edits and outside writes.
 func TestSRTHostAndOutsideWrite(t *testing.T) {
 	testdir.SRT(t)
 	marker := filepath.Join(testdir.New(t), "outside.txt")
@@ -46,7 +87,7 @@ func TestSRTHostAndOutsideWrite(t *testing.T) {
 	actions["Host command"] = sandboxCall("shell", "command", "echo host > outside.txt", "host", true, "dir", filepath.Dir(marker), "env", map[string]string{"EXAMPLE": "ok"})
 	actions["Write outside"] = sandboxCall("write", "path", marker, "content", "outside")
 	actions["Edit memory"] = sandboxCall("edit", "path", memo, "old", "before", "new", "after")
-	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "auto"}, 200)
+	c.mode = "edit"
 	c.sandboxOpen()
 	for _, word := range []string{"Host command", "Write outside", "Edit memory"} {
 		c.sendMessage(c.path, word)

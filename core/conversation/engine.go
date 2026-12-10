@@ -56,10 +56,13 @@ type Engine struct {
 	boxes                   map[string]int // open conversation sandboxes per repository
 }
 type live struct {
-	turnSeq   int
-	turnTexts []string
-	backedUp  int
-	done      chan struct{}
+	turnSeq      int
+	turnTexts    []string
+	backedUp     int
+	fileTurn     bool
+	judgeDenials int
+	judgeChanged bool
+	done         chan struct{}
 	*Engine
 	reader          session.Provider
 	c               store.Conversation
@@ -81,7 +84,7 @@ type live struct {
 	idle, stopped bool
 	taken         []session.Message
 
-	exec *executor // set before the session starts
+	exec *executor // published and retired under live.mu
 }
 
 func (e *Engine) SetProviders(chat func(config.Target) session.Provider, reader, design session.Provider, checker judge.Checker, err error) {
@@ -112,6 +115,11 @@ func (l *live) beginTurn(s *session.Session) error {
 		return errors.New("대화 모델 없음: 입력창 아래에서 모델을 고르세요")
 	}
 	s.Provider, l.reader = chatModel{l}, e.readerModel
+	advice := sandbox.ShellAdvice
+	if l.mode == "full" {
+		advice = "전체 권한 모드다. 셸과 write·edit는 격리 없이 사용자 권한으로 실행한다. 셸과 프로젝트 밖 쓰기는 판정 모델의 검토를 거친다."
+	}
+	s.Contract = contract + "\n" + advice
 	s.Tools.ExternalMCP = nil
 	if l.reader != nil {
 		s.Tools.ExternalMCP = l.externalMCP
@@ -133,7 +141,7 @@ func (e *Engine) Close() {
 	e.wg.Wait()
 }
 
-// Create starts a conversation in mode, or in the saved default when mode is empty.
+// Create starts a conversation in mode, or inherits the last conversation's mode.
 func (e *Engine) Create(ctx context.Context, repo, task, mode string, model config.Target, text string, images []codex.Image) (store.Conversation, error) {
 	if err := checkModel(model); err != nil {
 		return store.Conversation{}, err
@@ -142,7 +150,7 @@ func (e *Engine) Create(ctx context.Context, repo, task, mode string, model conf
 	if err != nil {
 		return store.Conversation{}, err
 	}
-	root, branch, err := e.repository(ctx, repo)
+	root, branch, err := e.resolveProject(ctx, repo)
 	if err != nil {
 		return store.Conversation{}, err
 	}
@@ -150,15 +158,8 @@ func (e *Engine) Create(ctx context.Context, repo, task, mode string, model conf
 	if err != nil {
 		return store.Conversation{}, err
 	}
-	if mode == "" {
-		mode, err = e.defaultMode()
-	} else if !permission.ValidMode(mode) {
-		err = errors.New("알 수 없는 권한 모드")
-	} else {
-		err = e.SetDefaultMode(mode)
-	}
-	if err != nil {
-		return store.Conversation{}, err
+	if mode != "" && !permission.ValidMode(mode) {
+		return store.Conversation{}, errors.New("알 수 없는 권한 모드")
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -276,7 +277,7 @@ func (l *live) status(state, summary string) {
 
 func (l *live) run(ctx context.Context, branch string) error {
 	l.status("preparing", "준비 중")
-	spec := session.Session{Contract: contract + "\n" + sandbox.ShellAdvice, Role: "assistant", Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
+	spec := session.Session{Role: "assistant", Profile: l.Profile, Transcript: filepath.Join(l.c.Dir, "transcript.jsonl"),
 		Permit: l.permit, Interrupt: l.interrupt, Record: l.record, BeforeReceive: l.beforeReceive, BeginAssistantTurn: l.beginTurn}
 	if err := l.beginTurn(&spec); err != nil {
 		return err
@@ -301,10 +302,15 @@ func (l *live) run(ctx context.Context, branch string) error {
 	defer func() {
 		l.leftover(errors.Join(worker.Close(), fileio.RemoveAll(workers)))
 	}()
-	l.exec = &executor{Worker: worker, l: l, life: ctx, ready: make(chan struct{})}
-	go func() { defer close(l.exec.ready); l.exec.startErr = l.exec.openBox() }()
-	defer l.exec.closeBox()
-	if err := l.configure(ctx, branch, l.exec, &spec); err != nil {
+	x := &executor{Worker: worker, l: l, life: ctx}
+	l.mu.Lock()
+	l.exec = x
+	if l.mode != "full" {
+		x.prepareBoxLocked()
+	}
+	l.mu.Unlock()
+	defer x.closeBox(true)
+	if err := l.configure(ctx, branch, x, &spec); err != nil {
 		return err
 	}
 	life := ctx
@@ -333,10 +339,13 @@ func (l *live) configure(ctx context.Context, branch string, worker *executor, s
 		if err != nil {
 			return err
 		}
-	}
-	if !s.Resume {
+		l.judgeDenials, err = l.Store.LastActionDenials(l.c.ID)
+		if err != nil {
+			return err
+		}
+	} else {
 		if branch == "" {
-			_, branch, err = l.repository(ctx, l.c.Repo)
+			_, branch, err = l.resolveProject(ctx, l.c.Repo)
 			if err != nil {
 				return err
 			}

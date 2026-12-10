@@ -27,12 +27,20 @@ func turnPath(dir string, seq int) string {
 	return filepath.Join(dir, "turns.git", "turns", strconv.Itoa(seq)+".json")
 }
 
-func hasTurn(dir string, seq int) (bool, error) {
-	_, err := os.Stat(turnPath(dir, seq))
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+func turnBackupPath(dir string, seq int) (string, bool, error) {
+	path := turnPath(dir, seq)
+	for _, files := range []bool{false, true} {
+		p := path
+		if files {
+			p = fileTurnPath(dir, seq)
+		}
+		if _, err := os.Stat(p); err == nil {
+			return p, files, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", false, err
+		}
 	}
-	return err == nil, err
+	return "", false, nil
 }
 
 func (l *live) backupTurn(ctx context.Context) error {
@@ -45,16 +53,26 @@ func (l *live) backupTurn(ctx context.Context) error {
 	if l.backedUp == seq {
 		return nil
 	}
-	exists, err := hasTurn(l.c.Dir, seq)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	path, files, err := turnBackupPath(l.c.Dir, seq)
 	if err != nil {
 		return err
 	}
-	if !exists {
-		if err := l.captureTurn(ctx, seq); err != nil {
-			return fmt.Errorf("턴 백업 실패: %w", err)
+	if path == "" {
+		root, branch, err := l.resolveProject(ctx, l.c.Repo)
+		if err != nil {
+			return err
+		}
+		files = branch == "" || root != l.c.Repo
+		if !files {
+			if err := l.captureTurn(ctx, seq); err != nil {
+				return fmt.Errorf("턴 백업 실패: %w", err)
+			}
 		}
 	}
-	l.backedUp = seq
+	l.backedUp, l.fileTurn = seq, files
 	return nil
 }
 
@@ -129,13 +147,12 @@ func (e *Engine) RestoreTurn(ctx context.Context, id string, seq int) error {
 	if err != nil {
 		return err
 	}
-	data, err := fileio.ReadFile(turnPath(c.Dir, seq))
+	path, files, err := turnBackupPath(c.Dir, seq)
 	if err != nil {
 		return err
 	}
-	var turn snapshot.Turn
-	if err := json.Unmarshal(data, &turn); err != nil {
-		return err
+	if path == "" {
+		return os.ErrNotExist
 	}
 	e.mu.Lock()
 	l := e.active[id]
@@ -152,6 +169,17 @@ func (e *Engine) RestoreTurn(ctx context.Context, id string, seq int) error {
 	}
 	e.projects.Lock()
 	defer e.projects.Unlock()
+	if files {
+		return e.restoreFileTurn(c.Repo, path)
+	}
+	data, err := fileio.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var turn snapshot.Turn
+	if err := json.Unmarshal(data, &turn); err != nil {
+		return err
+	}
 	r, err := snapshot.Open(ctx, c.Repo, filepath.Join(c.Dir, "turns.git"), "refs/snapshots/"+strconv.Itoa(seq), turn.Excludes)
 	if err != nil {
 		return err

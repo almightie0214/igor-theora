@@ -135,11 +135,10 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 		return testdir.Reply(testdir.Call("shell", "command", read), testdir.Call("shell", "command", boxed)), nil
 	})
 	c := startConsole(t, home, profile, model)
-	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "auto"}, 200)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	events := c.events(ctx, "")
-	path := c.createConversation(repo, "Read the meeting notes and record the session temporary folder.")
+	path := c.createConversationWithMode(repo, "Read the meeting notes and record the session temporary folder.", "auto")
 	waitConsole(t, events, "session commands", func() bool {
 		v := c.view(path)
 		if v.Pending != nil {

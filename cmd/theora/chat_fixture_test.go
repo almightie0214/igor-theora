@@ -43,8 +43,17 @@ func projectRepo(t *testing.T) string {
 // createConversation opens a conversation with its first message and returns its detail endpoint.
 func (c *testConsole) createConversation(repo, text string) string {
 	c.t.Helper()
+	return c.createConversationWithMode(repo, text, "")
+}
+
+func (c *testConsole) createConversationWithMode(repo, text, mode string) string {
+	c.t.Helper()
 	var created struct{ ID string }
-	data := c.call("POST", "/api/conversations", map[string]string{"repo": repo, "text": text}, 200)
+	word := map[string]string{"repo": repo, "text": text}
+	if mode != "" {
+		word["mode"] = mode
+	}
+	data := c.call("POST", "/api/conversations", word, 200)
 	if err := json.Unmarshal(data, &created); err != nil || created.ID == "" {
 		c.t.Fatalf("create conversation: %s: %v", data, err)
 	}

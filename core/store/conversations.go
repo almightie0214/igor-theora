@@ -46,6 +46,15 @@ type HumanWord struct {
 	RecordedAt string   `json:"recorded_at"`
 }
 
+// Conversation numbers increase on creation, even if the wall clock changes.
+const nextConversationMode = "SELECT coalesce((SELECT mode FROM conversations ORDER BY length(id) DESC,id DESC LIMIT 1),'default')"
+
+func (s *Store) NextConversationMode() (string, error) {
+	var mode string
+	err := s.db.QueryRow(nextConversationMode).Scan(&mode)
+	return mode, err
+}
+
 func (s *Store) CreateConversation(repo, task, parentDir, mode string, model config.Target, first HumanWord, prepare func(dir string) error) (Conversation, error) {
 	var c Conversation
 	if strings.TrimSpace(first.Body) == "" && len(first.Images) == 0 {
@@ -61,6 +70,11 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 	runes := []rune(strings.TrimSuffix(title, "\r"))
 	c.Title = string(runes[:min(40, len(runes))])
 	err = s.write(func(tx *sql.Tx) error {
+		if mode == "" {
+			if err := tx.QueryRow(nextConversationMode).Scan(&c.Mode); err != nil {
+				return err
+			}
+		}
 		if task != "" {
 			var taskRepo string
 			if err := tx.QueryRow("SELECT repo FROM tasks WHERE id=?", task).Scan(&taskRepo); err != nil {
@@ -78,7 +92,7 @@ func (s *Store) CreateConversation(repo, task, parentDir, mode string, model con
 		}
 		c.Dir = filepath.Join(parentDir, c.ID)
 		c.ActiveAt, c.SeenAt, c.OpenedAt = c.CreatedAt, c.CreatedAt, c.CreatedAt
-		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir) VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?)`, c.ID, c.Repo, task, c.Title, c.CreatedAt, c.ActiveAt, c.SeenAt, mode, jsonText{model}, c.Dir); err != nil {
+		if _, err := tx.Exec(`INSERT INTO conversations(id,repo,task_id,title,created_at,active_at,seen_at,mode,model,dir) VALUES(?,?,nullif(?,''),?,?,?,?,?,?,?)`, c.ID, c.Repo, task, c.Title, c.CreatedAt, c.ActiveAt, c.SeenAt, c.Mode, jsonText{model}, c.Dir); err != nil {
 			return err
 		}
 		if _, err := addWord(tx, c.ID, first, c.CreatedAt); err != nil {

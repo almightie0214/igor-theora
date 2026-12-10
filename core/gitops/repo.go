@@ -1,10 +1,17 @@
 package gitops
 
 import (
+	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"sync"
 )
+
+func NotRepository(err error) bool {
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	return ok && exit.ExitCode() == 128 && strings.HasPrefix(string(exit.Stderr), "fatal: not a git repository (or any")
+}
 
 // CommandError names the Git subcommand without logging its arguments.
 // Of the global options we pass, -c and -C take a separate value.

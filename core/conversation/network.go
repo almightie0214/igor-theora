@@ -42,9 +42,7 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 	}
 	l := x.l
 	allow, reason := x.network.Decide(ctx, host, port, func() (bool, string) {
-		l.mu.Lock()
-		mode := l.mode
-		l.mu.Unlock()
+		mode := l.currentMode()
 		if mode == "auto" {
 			checker := l.actionJudge()
 			return checker.Network(ctx, l.turnWork(), commands, host, port)
@@ -66,7 +64,8 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 }
 
 func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (string, error) {
-	d, mode, err := l.decision(p)
+	mode := l.currentMode()
+	d, err := l.decision(p, mode)
 	if err != nil {
 		return "", err
 	}
@@ -74,7 +73,7 @@ func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (
 	if d.Effect == "deny" {
 		return blocked + "거부 규칙 mcp " + d.Rule.Target, nil
 	}
-	if mode != "auto" {
+	if mode != "auto" && mode != "full" {
 		p.Kind = "permission"
 		out, err := l.ask(ctx, &p)
 		if errors.Is(err, errWords) {
@@ -89,7 +88,7 @@ func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (
 			return blocked + reason, nil
 		}
 	}
-	d, _, err = l.decision(p)
+	d, err = l.decision(p, mode)
 	if err == nil && d.Effect == "deny" {
 		return blocked + "거부 규칙 mcp " + d.Rule.Target, nil
 	}

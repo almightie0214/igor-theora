@@ -5,7 +5,9 @@ import (
 	"strings"
 )
 
-func ValidMode(mode string) bool { return mode == "default" || mode == "edit" || mode == "auto" }
+func ValidMode(mode string) bool {
+	return mode == "default" || mode == "edit" || mode == "auto" || mode == "full"
+}
 
 func priority(effect string) int {
 	switch effect {
@@ -72,8 +74,12 @@ func (r *Rules) Decide(project, mode, action, target string) Decision {
 		return Decision{Effect: "deny"}
 	}
 	d := r.decide(mode, q)
+	d.Path = q.actual
 	if action == "write" && d.Effect != "deny" && r.outsideProject(q) {
 		d.Effect, d.Outside = "ask", true
+		if d.Rule == nil && q.reason == "" && (mode == "auto" || mode == "full") {
+			d.Effect = "judge"
+		}
 		if d.Reason == "" {
 			d.Reason = "저장소 밖 쓰기"
 		}
@@ -117,7 +123,7 @@ func (r *Rules) decide(mode string, q request) Decision {
 }
 
 func modeDecision(mode string, q request) Decision {
-	if mode == "auto" || q.action == "read" || mode == "edit" && q.action == "write" && within(q.project, q.actual) {
+	if mode == "auto" || mode == "full" || q.action == "read" || mode == "edit" && q.action == "write" && within(q.project, q.actual) {
 		return Decision{Effect: "allow"}
 	}
 	return Decision{Effect: "ask"}

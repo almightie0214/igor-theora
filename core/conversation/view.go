@@ -15,19 +15,20 @@ import (
 )
 
 type Item struct {
-	Restorable bool              `json:"restorable,omitzero"`
-	ID         int64             `json:"id"`
-	Kind       string            `json:"kind"`
-	Text       string            `json:"text,omitempty"`
-	Images     []string          `json:"images,omitempty"`
-	Seq        int               `json:"seq,omitzero"`
-	RecordedAt string            `json:"recorded_at"`
-	Data       json.RawMessage   `json:"data,omitempty"`
-	Task       string            `json:"task,omitempty"`
-	MessageID  int64             `json:"message_id,omitzero"`
-	Delivered  *string           `json:"delivered_at"`
-	Withdrawn  bool              `json:"withdrawn,omitzero"`
-	Calls      []json.RawMessage `json:"calls,omitempty"`
+	Restorable  bool              `json:"restorable,omitzero"`
+	FileRestore bool              `json:"file_restore,omitzero"`
+	ID          int64             `json:"id"`
+	Kind        string            `json:"kind"`
+	Text        string            `json:"text,omitempty"`
+	Images      []string          `json:"images,omitempty"`
+	Seq         int               `json:"seq,omitzero"`
+	RecordedAt  string            `json:"recorded_at"`
+	Data        json.RawMessage   `json:"data,omitempty"`
+	Task        string            `json:"task,omitempty"`
+	MessageID   int64             `json:"message_id,omitzero"`
+	Delivered   *string           `json:"delivered_at"`
+	Withdrawn   bool              `json:"withdrawn,omitzero"`
+	Calls       []json.RawMessage `json:"calls,omitempty"`
 }
 type View struct {
 	store.Conversation
@@ -208,7 +209,8 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		if err != nil {
 			return it, err
 		}
-		it.Restorable, err = hasTurn(c.Dir, w.Seq)
+		path, files, err := turnBackupPath(c.Dir, w.Seq)
+		it.Restorable, it.FileRestore = path != "", files
 		return humanItem(c.ID, w, it), err
 	case "assistant":
 		msg, err := session.ReadItemAt(ctx, filepath.Join(c.Dir, "transcript.jsonl"), data.Offset)

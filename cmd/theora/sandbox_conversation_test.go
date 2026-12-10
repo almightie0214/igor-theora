@@ -15,13 +15,18 @@ import (
 type sandboxChat struct {
 	*testConsole
 	home, profile, repo, path string
+	mode                      string
 	eventsCh                  <-chan consoleEvent
 }
 
 // The provider relays the tool's actual output in its reply to each request.
 func sandboxConsole(t *testing.T, actions map[string]func(codex.Request) codex.Item) *sandboxChat {
 	t.Helper()
-	model := testdir.ModelServer(t, func(_ *http.Request, q codex.Request) (codex.Response, error) {
+	return actionConsole(t, sandboxModel(actions), nil)
+}
+
+func sandboxModel(actions map[string]func(codex.Request) codex.Item) testdir.Answer {
+	return func(_ *http.Request, q codex.Request) (codex.Response, error) {
 		reply := "Ready."
 		subject := ""
 		var result *string
@@ -39,11 +44,7 @@ func sandboxConsole(t *testing.T, actions map[string]func(codex.Request) codex.I
 			}
 		}
 		return testdir.Text(subject + " " + reply), nil
-	})
-	home, profile := configuredHome(t)
-	repo := projectRepo(t)
-	c := startConsole(t, home, profile, model)
-	return &sandboxChat{testConsole: c, home: home, profile: profile, repo: repo, eventsCh: c.events(t.Context(), "")}
+	}
 }
 
 func sandboxCall(name string, fields ...any) func(codex.Request) codex.Item {
@@ -52,7 +53,7 @@ func sandboxCall(name string, fields ...any) func(codex.Request) codex.Item {
 
 func (c *sandboxChat) sandboxOpen() {
 	c.t.Helper()
-	c.path = c.createConversation(c.repo, "Hello")
+	c.path = c.createConversationWithMode(c.repo, "Hello", c.mode)
 	c.sandboxWait("conversation ready", func(v conversation.View) bool { return v.Status == "idle" })
 }
 

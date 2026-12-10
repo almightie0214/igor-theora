@@ -602,12 +602,42 @@ it('Behavior D2: choosing options and writing an answer posts the card, then its
   expect(summary.parentElement?.textContent).not.toContain('초록')
 })
 
+it('새 대화에서 전체 권한을 고르면 그 대화를 만들 때 적용한다', async () => {
+  const model = {provider:'codex', model:'fixture', effort:'medium'}
+  reply('/api/conversations/models', {models:[], default:model})
+  reply('/api/conversations/next-mode', {mode:'edit'})
+  reply('/api/projects/branch', {branch:''})
+  reply('/api/folders', {path:'/', parent:'', folders:[{name:'notes', path:'/notes'}]})
+  const create = vi.fn((req:RequestInit) => {
+    if (req.method !== 'POST') return Response.json([])
+    conversation({mode:'full', repo:'/notes'})
+    return Response.json({id:'spring'})
+  })
+  reply('/api/conversations', create)
+  await open('/')
+  const select = await element('select[aria-label="권한 모드"]') as HTMLSelectElement
+  await vi.waitFor(() => expect(select.value).toBe('edit'))
+  expect(Array.from(select.options).find(option => option.value === 'full')?.text).toBe('전체 권한')
+  ;(await element('button.ctx')).click()
+  ;(await button('notes 고르기')).click()
+  select.value = 'full'
+  select.dispatchEvent(new Event('change', {bubbles:true}))
+  await vi.waitFor(() => expect(select.title).toContain('격리 없이 사용자 권한으로 실행'))
+  const input = await element('textarea[aria-label="메시지"]') as HTMLTextAreaElement
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, '파일을 확인해 줘')
+  input.dispatchEvent(new Event('input', {bubbles:true}))
+  ;(await button('보내기')).click()
+  await vi.waitFor(() => expect(location.pathname).toBe('/c/spring'))
+  const posted = create.mock.calls.find(([req]) => req.method === 'POST')?.[0].body
+  expect(JSON.parse(String(posted))).toMatchObject({mode:'full', repo:'/notes', model, text:'파일을 확인해 줘'})
+})
+
 it('Behavior F9: the MCP card allows one call and permission settings explain rejected file entries', async () => {
   await open(conversation({status:'asking', pending:{id:'lookup',kind:'permission',action:'mcp',tool:'mcp__desk__lookup',target:'desk/lookup',rule:null,summary:'{}'}}))
   const card = await element('section[aria-labelledby]', 'desk/lookup')
   expect(card.textContent).toContain('이번만 허용')
   expect(card.textContent).not.toContain('규칙으로 허용')
-  reply('/api/permissions', {mode:'default', rules:[], invalid:[
+  reply('/api/permissions', {rules:[], invalid:[
     {entry:1,raw:{action:'mcp',target:'desk',effect:'allow'},reason:'MCP는 거부 규칙만 저장할 수 있습니다'},
     {entry:2,raw:{action:'write',target:'**',effect:'allow'},reason:'쓰기 허용은 저장할 수 없습니다'},
   ]})

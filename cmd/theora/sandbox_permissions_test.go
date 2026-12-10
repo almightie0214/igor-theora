@@ -3,7 +3,6 @@ package main_test
 import (
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/internal/testdir"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
-	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/permission"
+	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 func sandboxWrites(words ...string) map[string]func(codex.Request) codex.Item {
@@ -34,27 +33,13 @@ func (c *sandboxChat) sandboxNote(want string) {
 	}
 }
 
-// Behavior 46: changing the default permission mode opens new conversations in that mode.
-func TestSRTSandboxDefaultMode(t *testing.T) {
-	t.Parallel()
-	testdir.SRT(t)
-	c := sandboxConsole(t, nil)
-	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "edit"}, 200)
-	c.sandboxOpen()
-	var view conversation.View
-	c.get(c.path, &view)
-	if view.Mode != "edit" {
-		t.Errorf("new conversation mode = %q", view.Mode)
-	}
-}
-
 // Behavior 47: edited rules govern the next matching request and a stale deletion is refused.
 func TestSRTSandboxEditRules(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	otherRepo := projectRepo(t)
 	c := sandboxConsole(t, sandboxWrites("Try writing", "Write again"))
-	c.call("PUT", "/api/conversations/mode", map[string]string{"mode": "edit"}, 200)
+	c.mode = "edit"
 	c.sandboxOpen()
 	first := permission.Rule{Project: c.repo, Action: "write", Target: "draft.txt", Effect: "deny"}
 	second := permission.Rule{Project: c.repo, Action: "write", Target: "note.txt", Effect: "deny"}
@@ -90,7 +75,7 @@ func TestSRTSandboxEditRules(t *testing.T) {
 	c.sandboxNote("Write again")
 }
 
-// Behavior 48: changing a live conversation's mode affects its next tool request and a failed save preserves the previous mode.
+// Behavior 48: changing a live conversation's mode affects its next tool request.
 func TestSRTSandboxLiveMode(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -101,22 +86,11 @@ func TestSRTSandboxLiveMode(t *testing.T) {
 	c.sendMessage(c.path, "First edit")
 	c.sandboxReply("First edit")
 	c.sandboxNote("First edit")
-	settings := filepath.Join(c.home, "config", "console.json")
-	if err := os.Remove(settings); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(settings, 0700); err != nil {
-		t.Fatal(err)
-	}
-	c.call("PUT", path, map[string]string{"mode": "default"}, 400)
-	var view conversation.View
-	c.get(c.path, &view)
-	if view.Mode != "edit" {
-		t.Fatalf("mode after failed save = %s", view.Mode)
-	}
+	c.call("PUT", path, map[string]string{"mode": "default"}, 200)
 	c.sendMessage(c.path, "Next edit")
+	c.sandboxAnswer(c.sandboxPending(), "deny")
 	c.sandboxReply("Next edit")
-	c.sandboxNote("Next edit")
+	c.sandboxNote("First edit")
 }
 
 // Behavior 49: permission answers control file writes and an intervening deny rule still blocks an approved write.

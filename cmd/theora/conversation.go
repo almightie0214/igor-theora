@@ -72,8 +72,8 @@ func (a *consoleAPI) loadConversationRoles() error {
 }
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
-		"GET /api/projects/branch":                         projectBranch,
-		"PUT /api/conversations/mode":                      a.changeMode,
+		"GET /api/projects/branch":                         a.projectBranch,
+		"GET /api/conversations/next-mode":                 a.nextMode,
 		"GET /api/conversations":                           a.listConversations,
 		"GET /api/conversations/models":                    a.chatModels,
 		"PUT /api/conversations/{id}/model":                a.changeModel,
@@ -181,10 +181,15 @@ func (a *consoleAPI) changeMode(r *http.Request) (any, error) {
 	if err := decode(r, &b, 1024); err != nil {
 		return nil, err
 	}
-	if r.PathValue("id") == "" {
-		return okResult(a.conversations.SetDefaultMode(b.Mode))
+	if err := a.conversations.SetMode(r.PathValue("id"), b.Mode); err != nil {
+		return okResult(err)
 	}
-	return okResult(a.conversations.SetMode(r.PathValue("id"), b.Mode))
+	a.settingsChanged()
+	return okResult(nil)
+}
+func (a *consoleAPI) nextMode(*http.Request) (any, error) {
+	mode, err := a.db.NextConversationMode()
+	return map[string]string{"mode": mode}, err
 }
 func (a *consoleAPI) folders(r *http.Request) (any, error) {
 	list, err := a.conversations.Folders(r.URL.Query().Get("path"))

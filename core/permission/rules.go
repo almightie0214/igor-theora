@@ -28,6 +28,7 @@ type Decision struct {
 	Rule    *Rule  `json:"rule,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	Outside bool   `json:"-"`
+	Path    string `json:"-"`
 }
 
 func (r *Rule) decision() Decision {
@@ -78,6 +79,8 @@ func Load(home, profile string) (*Rules, error) {
 			r.entries = append(r.entries, Rule{Action: action, Target: target, Effect: "deny", Locked: true})
 		}
 	}
+	// Turn manifests are authority for a later restore, so tools cannot edit them.
+	r.entries = append(r.entries, Rule{Action: "write", Target: filepath.Join(home, "projects", "*", "conversations", "*", "turns.git", "**"), Effect: "deny", Locked: true})
 	r.entries = append(r.entries, Rule{Action: "theora", Target: "task_add", Effect: "ask", Locked: true})
 	for _, target := range []string{"**/.git", "**/.git/**/config", "**/.git/**/config.worktree", "**/.git/**/hooks/**"} {
 		r.entries = append(r.entries, Rule{Action: "write", Target: target, Effect: "ask", Locked: true})

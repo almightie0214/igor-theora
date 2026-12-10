@@ -203,7 +203,7 @@ func (r *replay) bind(data json.RawMessage) error {
 		}
 		r.head.Tools = r.toolSpecs()
 		if r.Contract != "" {
-			r.head.Instructions = r.Contract
+			r.head.Instructions = r.instructions()
 		}
 		return nil
 	}
