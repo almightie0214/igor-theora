@@ -92,7 +92,7 @@ func copyExecutable(source, destination string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(destination, data, 0700)
+	return testdir.WriteProgram(destination, data)
 }
 
 // childCLI prepares a real command with an isolated home, profile, and optional fixture provider.
