@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { conversationEndpoint, errorText, request } from './api'
 import type { Answer, Pending, Question } from './conversation'
 import { timeOf } from './detail'
@@ -11,6 +12,7 @@ function Preview({text}: {text: string}) {
 }
 
 function Choices({q, values, change}: {q: Question; values: string[]; change: (values: string[]) => void}) {
+  const clickedHere = useRef(false)
   const [hover, setHover] = useState<string>()
   const [focus, setFocus] = useState<string>()
   const [draft, setDraft] = useState<string>()
@@ -33,7 +35,12 @@ function Choices({q, values, change}: {q: Question; values: string[]; change: (v
     return <div key={key} className={'question-row' + (checked ? ' selected' : '')}
       onMouseEnter={() => setHover(key)} onMouseLeave={() => setHover(undefined)}
       onFocus={() => setFocus(key)} onBlur={() => setFocus(undefined)}>
-      <button className="question-choice" aria-pressed={checked} onClick={action}>
+      <button className="question-choice" aria-pressed={checked} onClick={event => {
+        // A double click's second click lands on the next question drawn in the same place.
+        if (event.detail > 1 && (!q.multiSelect || !clickedHere.current)) return
+        clickedHere.current = true
+        action()
+      }}>
         <span aria-hidden="true">{checked && '✓'}</span><b title={label}>{label}</b>
         {option && <small>{option.description}</small>}
       </button>
@@ -59,9 +66,17 @@ function Choices({q, values, change}: {q: Question; values: string[]; change: (v
 
 export function QuestionCard({p, conversation, refresh}: {p: Pending; conversation: string; refresh: () => void}) {
   const questions = p.questions!
+  const [step, setStep] = useState(0)
+  const fieldset = useRef<HTMLFieldSetElement>(null)
+  const current = questions[step]
+  const last = step === questions.length - 1
   const [answers, setAnswers] = useState(new Map<string,string[]>())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  function goTo(next: number) {
+    flushSync(() => setStep(next))
+    fieldset.current?.focus()
+  }
   async function send() {
     setBusy(true)
     setError('')
@@ -71,11 +86,17 @@ export function QuestionCard({p, conversation, refresh}: {p: Pending; conversati
     } catch (err) { setError(errorText(err)); setBusy(false) }
   }
   return <section className="card question-card" aria-labelledby={'ask-'+p.id}>
-    <h3 id={'ask-'+p.id}><i className="dot warn"/> {p.summary}</h3>
-    <fieldset disabled={busy}>
-      {questions.map(q => <Choices key={q.question} q={q} values={answers.get(q.question) || []}
-        change={values => setAnswers(prev => new Map(prev).set(q.question, values))}/>)}
-      <div className="question-actions"><button className="btn" disabled={questions.some(q => !answers.get(q.question)?.length)} onClick={send}>보내기</button></div>
+    <h3 id={'ask-'+p.id}><i className="dot warn"/> {p.summary} {questions.length > 1 && <span className="dim">{step+1}/{questions.length}</span>}</h3>
+    <fieldset ref={fieldset} tabIndex={-1} disabled={busy}>
+      <Choices key={current.question} q={current} values={answers.get(current.question) || []} change={values => {
+        setAnswers(prev => new Map(prev).set(current.question, values))
+        if (!current.multiSelect && values.length && !last) goTo(step+1)
+      }}/>
+      <div className="question-actions">
+        {step > 0 && <button className="btn" onClick={() => goTo(step-1)}>이전</button>}
+        {last ? <button className="btn" disabled={questions.some(q => !answers.get(q.question)?.length)} onClick={send}>보내기</button>
+          : <button className="btn" disabled={!answers.get(current.question)?.length} onClick={() => goTo(step+1)}>다음</button>}
+      </div>
     </fieldset>
     {error && <div role="alert">{error}</div>}
   </section>

@@ -42,12 +42,13 @@ export function Icon({name, className = ''}: {name: keyof typeof shapes; classNa
 
 type IconProps = Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'aria-expanded' | 'aria-pressed' | 'className' | 'aria-controls'> & {
   disabled?: boolean
+  title?: string
   name: keyof typeof shapes
   label: string
 }
 
-export function IconButton({name, label, disabled, className = '', ...props}: IconProps) {
-  return <AstryxIconButton {...props} isDisabled={disabled} {...{title: label}} className={'ib ' + className} label={label}
+export function IconButton({name, label, title = label, disabled, className = '', ...props}: IconProps) {
+  return <AstryxIconButton {...props} isDisabled={disabled} {...{title}} className={'ib ' + className} label={label}
     size="sm" variant="ghost" icon={<Icon name={name}/>} />
 }
 

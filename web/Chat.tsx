@@ -3,6 +3,7 @@ import { conversationEndpoint, endReason, errorText, isRunning, isStopped, reque
 import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall, type View } from './conversation'
 import { dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
 import { Icon } from './icons'
+import { ImageViewer } from './ImageViewer'
 import { Markdown } from './Markdown'
 import { OutputPath } from './progress'
 import { QuestionCard, QuestionLine } from './Question'
@@ -172,7 +173,8 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor}: {
     const t = tasks.find(t => t.id === it.task)
     switch (it.kind) {
       case 'human': return <div className="msg me" id={'word-'+it.seq}>{sent && <i className="dot neu s6 ring" title="전달 전"/>}<div>{it.text}
-        {it.images?.map(url => <a key={url} href={url} target="_blank" rel="noopener noreferrer"><img className="attached" src={url} alt="붙인 이미지"/></a>)}{it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>
+        {!!it.images?.length && <ImageViewer images={it.images.map((url,i) => ({url,name:'붙인 이미지 '+(i+1)}))}/>}
+        {it.restorable && <RestoreTurn conversation={view.id} seq={it.seq!} files={it.file_restore} refresh={refresh}/>}</div></div>
       case 'assistant': return <div className="msg"><Markdown text={it.text || ''}/></div>
       case 'tools': return <Tools calls={it.calls || []}/>
       case 'task': return <button className="tline" onClick={() => open(it.task!)} aria-current={current === it.task || undefined} title={t ? t.title+' · '+taskStatus(t) : it.task}>
