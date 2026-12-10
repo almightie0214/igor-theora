@@ -19,18 +19,9 @@ import (
 //go:embed design.md
 var designContract string
 
-func (l *live) reviewDesign(ctx context.Context, a *taskArgs, p *Pending) error {
+func (l *live) reviewDesign(ctx context.Context, a *taskArgs) error {
 	if !slices.ContainsFunc(a.OutOfScope, func(s string) bool { return strings.TrimSpace(s) != "" }) {
 		return errors.New("out_of_scope에 하지 않을 일을 하나 이상 적어야 함")
-	}
-	name, blob, err := contractEntry(ctx, a.Repo, a.Base)
-	if err != nil {
-		return err
-	}
-	p.ContractName, p.contractBlob = name, blob
-	p.ContractText, err = contractPreview(ctx, a.Repo, blob)
-	if err != nil {
-		return err
 	}
 	judge := l.judge()
 	if judge == nil {

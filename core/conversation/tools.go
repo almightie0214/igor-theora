@@ -79,7 +79,7 @@ func (l *live) tools() []session.HarnessTool {
 		props[k] = array(str)
 	}
 	props["exclude"] = map[string]any{"type": "array", "items": str, "description": "작업 폴더 맨 위부터의 경로. `.gitignore`가 무시하는 경로는 이미 빠지므로 적지 않는다."}
-	ts := []session.HarnessTool{l.questionTool(), harness("task_add", "확인한 명세와 사람 원문으로 Task를 등록하고 실행한다.", props, []string{"title", "outcome", "base", "criteria", "out_of_scope"}, l.addTask)}
+	ts := []session.HarnessTool{l.questionTool(), harness("task_add", "확인한 명세와 사람 원문으로 Task를 등록하고 실행한다.\nGit 저장소가 아니면 base는 만들 브랜치 이름(보통 main)이다.", props, []string{"title", "outcome", "base", "criteria", "out_of_scope"}, l.addTask)}
 	todo := object(map[string]any{"body": str, "status": map[string]any{"type": "string", "enum": []string{"todo", "doing", "done"}}, "source_seq": map[string]string{"type": "integer"}}, "body", "status")
 	for _, t := range []struct {
 		name, description string

@@ -74,7 +74,7 @@ func Load(path string) (Task, error) {
 }
 
 func Add(ctx context.Context, g *Task, db *store.Store) (string, error) {
-	if err := g.Prepare(ctx, fileio.ReadFile); err != nil {
+	if err := g.Prepare(ctx, fileio.ReadFile, false); err != nil {
 		return "", err
 	}
 	repo := fileio.NormalizedPath(g.Repo)
@@ -89,7 +89,7 @@ func Add(ctx context.Context, g *Task, db *store.Store) (string, error) {
 	return "등록", nil
 }
 
-func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error)) error {
+func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error), newRepo bool) error {
 	if err := g.validate(); err != nil {
 		return err
 	}
@@ -98,7 +98,12 @@ func (g *Task) Prepare(ctx context.Context, read func(string) ([]byte, error)) e
 	if err != nil {
 		return err
 	}
-	if err := validateBase(ctx, *g); err != nil {
+	if newRepo {
+		_, err = userGit(ctx, g.Repo, nil, nil, "check-ref-format", "--branch", g.Base)
+	} else {
+		err = validateBase(ctx, *g)
+	}
+	if err != nil {
 		return err
 	}
 	var files []designFile

@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -93,8 +94,10 @@ func projectGit(ctx context.Context, repo string, args ...string) (*exec.Cmd, er
 	return cmd, nil
 }
 
-func contractEntry(ctx context.Context, repo, base string) (name, blob string, err error) {
-	cmd, err := projectGit(ctx, repo, "ls-tree", "refs/heads/"+base, "--", "AGENTS.md", "CLAUDE.md")
+var contractNames = []string{"AGENTS.md", "CLAUDE.md"}
+
+func contractEntry(ctx context.Context, repo, base string, names ...string) (name, blob string, err error) {
+	cmd, err := projectGit(ctx, repo, append([]string{"ls-tree", "refs/heads/" + base, "--"}, names...)...)
 	if err != nil {
 		return "", "", err
 	}
@@ -109,11 +112,32 @@ func contractEntry(ctx context.Context, repo, base string) (name, blob string, e
 			return fields[3], fields[2], nil
 		}
 	}
-	return "", "", fmt.Errorf("base %s에 프로젝트 계약(AGENTS.md 또는 CLAUDE.md)이 없음. 사람과 계약(언어, 구조, 빌드·검사 명령, 코드 스타일, 관례)을 정해 AGENTS.md로 base에 커밋한 뒤 다시 등록", base)
+	return "", "", nil
+}
+
+func localContract(repo string) (name, text, digest string, err error) {
+	for _, name := range contractNames {
+		path := filepath.Join(repo, name)
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
+			continue
+		}
+		if err != nil {
+			return "", "", "", err
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return "", "", "", err
+		}
+		h := sha256.New()
+		text, err := readContractPreview(io.TeeReader(f, h))
+		_, restErr := io.Copy(h, f)
+		return name, text, hex.EncodeToString(h.Sum(nil)), errors.Join(err, restErr, f.Close())
+	}
+	return "", "", "", nil
 }
 
 func contractPreview(ctx context.Context, repo, blob string) (string, error) {
-	const limit = 16 << 10
 	cmd, err := projectGit(ctx, repo, "cat-file", "blob", blob)
 	if err != nil {
 		return "", err
@@ -125,9 +149,15 @@ func contractPreview(ctx context.Context, repo, blob string) (string, error) {
 	if err := cmd.Start(); err != nil {
 		return "", err
 	}
-	data, err := io.ReadAll(io.LimitReader(stdout, limit+1))
+	text, err := readContractPreview(stdout)
 	_, drainErr := io.Copy(io.Discard, stdout)
-	if err := errors.Join(err, drainErr, cmd.Wait()); err != nil {
+	return text, errors.Join(err, drainErr, cmd.Wait())
+}
+
+func readContractPreview(r io.Reader) (string, error) {
+	const limit = 16 << 10
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
 		return "", err
 	}
 	if len(data) > limit {
