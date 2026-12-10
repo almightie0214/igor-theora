@@ -26,6 +26,11 @@
 .model-option:disabled { color:var(--muted); opacity:.6; cursor:default }
 .model-option span { margin-left:auto; color:var(--muted); font-size:12px }
 .model-error { margin:2px 0 4px; font-size:12px; color:var(--err); overflow-wrap:anywhere }
+.chat-model-provider + .chat-model-provider { margin-top:8px }
+.chat-model-provider .ib { opacity:1 }
+.chat-model-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%, 14rem),1fr)); gap:0 12px }
+.chat-model-grid label { font-size:13px; overflow-wrap:anywhere }
+.chat-model-grid input { flex:none }
 @container settings-pane (width < 640px) {
   .model-row {display:grid; grid-template-columns:20px 14px minmax(0,1fr) auto; gap:0 8px; height:auto}
   .model-row > :is(.s-grip,.model-order,.model-pick,.s-hide) {grid-row:1}

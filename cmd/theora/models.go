@@ -58,16 +58,74 @@ func (a *consoleAPI) refreshModels(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	failure := provider.RefreshCatalog(r.Context(), dir, p, a.providerClient, a.db)
+	accounts, _, err := provider.Accounts(dir)
+	if err != nil {
+		return nil, err
+	}
+	a.catalogMu.Lock()
+	job := a.startCatalog(dir, p, catalogRevisions(accounts, p.ID))
+	a.catalogMu.Unlock()
+	select {
+	case <-job.done:
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
 	rows, err := a.listedModels(r.Context(), []string{body.Provider})
 	if err != nil {
 		return nil, err
 	}
 	result := map[string]any{"models": rows}
-	if failure != nil {
-		result["error"] = failure.Error()
-	} else {
-		a.settingsChanged()
+	if job.err != nil {
+		result["error"] = job.err.Error()
 	}
 	return result, nil
+}
+
+type catalogJob struct {
+	done chan struct{}
+	err  error
+}
+
+type accountRevision struct{ key, revision string }
+
+type catalogProblem struct {
+	reason   string
+	accounts []accountRevision
+}
+
+func catalogRevisions(accounts []provider.AccountInfo, id string) []accountRevision {
+	var revisions []accountRevision
+	for _, a := range accounts {
+		if a.Provider == id {
+			revisions = append(revisions, accountRevision{a.Key, a.Revision})
+		}
+	}
+	return revisions
+}
+
+// The caller holds catalogMu. Both the picker and automatic discovery share the result.
+func (a *consoleAPI) startCatalog(dir string, p codex.Provider, accounts []accountRevision) *catalogJob {
+	if job := a.catalogJobs[p.ID]; job != nil {
+		return job
+	}
+	job := &catalogJob{done: make(chan struct{})}
+	if job.err = a.ctx.Err(); job.err != nil {
+		close(job.done)
+		return job
+	}
+	a.catalogJobs[p.ID] = job
+	a.wg.Go(func() {
+		job.err = provider.RefreshCatalog(a.ctx, dir, p, a.providerClient, a.db)
+		a.catalogMu.Lock()
+		delete(a.catalogJobs, p.ID)
+		if job.err != nil {
+			a.catalogProblems[p.ID] = catalogProblem{job.err.Error(), accounts}
+		} else {
+			delete(a.catalogProblems, p.ID)
+		}
+		close(job.done)
+		a.catalogMu.Unlock()
+		a.settingsChanged()
+	})
+	return job
 }

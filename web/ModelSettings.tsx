@@ -3,6 +3,7 @@ import { errorText, request, roleName, type AccountList, type AccountProvider } 
 import { IconButton } from './icons'
 import { useRead } from './useRead'
 import { OrderHandle, reordered } from './SettingsControls'
+import { ChatModelSettings } from './ChatModelSettings'
 import { ContextDialog, ModelPicker, providerWindow, sameModel, shortWindow, type Model, type Target } from './ModelPicker'
 import './models.css'
 
@@ -145,6 +146,7 @@ export function ModelSettings({version, refresh, accounts}: {version: number; re
         problems={settings.judge_problems} error={errors[role]} edit={(kind,original) => setEditing({kind,role,original})}
         change={fn => save(role,all => ({...all,[role]:fn(all[role])}))}/>)}
       <p className="s-note">다음 Task부터 적용 · 대화는 다음 턴부터 · 판정은 다음 호출부터</p>
+      <ChatModelSettings version={version} providers={providers} refresh={refresh}/>
       {editing?.kind === 'model' && <ModelPicker title={roleName(editing.role)+' 모델'} original={editing.original}
         providers={providers.filter(p => (!p.judge_only || editing.role === 'judge') && accounts?.accounts.some(a => a.provider === p.id && a.logged_in))}
         targets={displayed[editing.role]} models={catalog?.data} cached={catalog?.error && !catalog.data ? [] : settings.cached_providers || []}
