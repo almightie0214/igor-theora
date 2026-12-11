@@ -19,6 +19,7 @@ import (
 )
 
 // Behavior 99: restarting the console clears the old session's folders and write grants, and reports a locked file while remaining available.
+// A console that ends normally clears them itself, and ending its sessions is no cleanup failure.
 func TestSRTProcessConsoleCleanup(t *testing.T) {
 	t.Parallel()
 	t.Run("finished Task", func(t *testing.T) {
@@ -38,6 +39,7 @@ func TestSRTProcessConsoleCleanup(t *testing.T) {
 		}
 	})
 	t.Run("previous session", func(t *testing.T) { t.Parallel(); processRestartSession(t, false) })
+	t.Run("ended console", func(t *testing.T) { t.Parallel(); processEndedSession(t) })
 	if runtime.GOOS == "windows" {
 		t.Run("locked file", func(t *testing.T) { t.Parallel(); processRestartSession(t, true) })
 	}
@@ -49,7 +51,7 @@ func processRestartSession(t *testing.T, locked bool) {
 	repo := projectRepo(t)
 	testdir.SRT(t)
 	configureModel(t, home, profile)
-	c, box, worker := processSessionFolders(t, home, profile, repo)
+	c, _, box, worker := processSessionFolders(t, home, profile, repo)
 	marker := filepath.Join(box, "unfinished-note.txt")
 	if locked {
 		file, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
@@ -104,7 +106,27 @@ func processRestartSession(t *testing.T, locked bool) {
 	}
 }
 
-func processSessionFolders(t *testing.T, home, profile, repo string) (*testConsole, string, string) {
+func processEndedSession(t *testing.T) {
+	home, profile := testdir.Home(t)
+	repo := projectRepo(t)
+	testdir.SRT(t)
+	configureModel(t, home, profile)
+	c, path, box, worker := processSessionFolders(t, home, profile, repo)
+	c.quit()
+	for _, dir := range []string{worker, box} {
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("session folder after the console ended: %s: %v", dir, err)
+		}
+	}
+	restarted := startConsole(t, home, profile, "")
+	for _, it := range restarted.view(path).Items {
+		if it.Kind == "notice" {
+			t.Errorf("notice after the console ended: %s", it.Text)
+		}
+	}
+}
+
+func processSessionFolders(t *testing.T, home, profile, repo string) (*testConsole, string, string, string) {
 	t.Helper()
 	// The host worker publishes a link to long output. The sandbox shell reports
 	// its temporary folder. Neither path has to be inferred from the home layout.
@@ -156,7 +178,7 @@ func processSessionFolders(t *testing.T, home, profile, repo string) (*testConso
 			t.Fatal(err)
 		}
 	}
-	return c, box, worker
+	return c, path, box, worker
 }
 
 // Behavior D8: killing the console leaves an unanswered question and the next console records idle.
