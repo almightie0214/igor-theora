@@ -148,5 +148,5 @@ func (a *consoleAPI) mcpCallbackPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	io.WriteString(w, `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MCP `+
-		title+`</title><main><h1>`+title+`</h1><p>`+html.EscapeString(text)+`</p></main></html>`)
+		title+`</title><main><h1>`+title+`</h1><p>`+html.EscapeString(text)+`</p><p><a href="/settings/mcp">MCP 설정으로</a></p></main></html>`)
 }

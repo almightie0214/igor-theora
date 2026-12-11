@@ -1,4 +1,4 @@
-export const sections = {accounts:'계정', models:'모델', permissions:'권한', archives:'보관 정리', usage:'사용량', look:'화면'} as const
+export const sections = {accounts:'계정', models:'모델', permissions:'권한', mcp:'MCP', archives:'보관 정리', usage:'사용량', look:'화면'} as const
 export type Section = keyof typeof sections
 export const isSection = (s: string | null): s is Section => !!s && Object.hasOwn(sections,s)
 /** A conversation view the panel shows instead of a Task. */

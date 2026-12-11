@@ -29,6 +29,7 @@ import { ModelSettings } from './ModelSettings'
 import { Accounts } from './Accounts'
 import { Usage } from './Usage'
 import { ArchiveSettings } from './ArchiveSettings'
+import { McpSettings } from './McpSettings'
 import { Inbox } from './Inbox'
 import { TokenUsage } from './TokenUsage'
 import type { Detail } from './detail'
@@ -63,6 +64,7 @@ function App() {
   })
   const [resetVersion, setResetVersion] = useState(0)
   const [archiveVersion, setArchiveVersion] = useState(0)
+  const [settingsVersion, setSettingsVersion] = useState(0)
   const [version, setVersion] = useState(0)
   const [detailVersion, setDetailVersion] = useState(0)
   const [connection, setConnection] = useState({state: 'connecting', missed: 0})
@@ -109,7 +111,7 @@ function App() {
       setLive(prev => ({id,text:streamText(prev.id === id ? prev.text : '',delta)}))
     },
     refreshState: refresh,
-    settings: () => {refreshArchives(); refreshChat(); refreshDetail()},
+    settings: () => {refreshArchives(); setSettingsVersion(v => v + 1); refreshChat(); refreshDetail()},
     refreshDetail,
     reset: () => { setResetVersion(v => v + 1); refresh(); refreshDetail(); refreshChat(); setListVersion(v=>v+1) },
     connection: (state, missed = 0) => {if (state !== 'open') recoverStream.current=true; setConnection({state, missed})},
@@ -366,6 +368,7 @@ function App() {
               settingsPage === 'usage' ? <Usage project={project} version={version+listVersion} navigate={navigate}/> :
               settingsPage === 'archives' ? <ArchiveSettings version={resetVersion+archiveVersion} refresh={refreshArchives}/> :
               settingsPage === 'permissions' ? <PermissionSettings projects={projects?.data || []}/> :
+              settingsPage === 'mcp' ? <McpSettings version={settingsVersion}/> :
               <><div className="s-head"><h2>화면</h2></div><div className="s-seg" role="group" aria-label="테마">
                 {(['light','dark','system'] as const).map((value,i) => <button key={value} aria-pressed={mode === value}
                   onClick={() => {setMode(value); savePreference('theora.theme',value)}}>{['라이트','다크','시스템'][i]}</button>)}</div></>}

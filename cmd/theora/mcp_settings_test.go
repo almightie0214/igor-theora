@@ -99,7 +99,7 @@ func TestConsoleMCPSettings(t *testing.T) {
 	if r := rows["gh"]; r.State != "idle" || r.Env["GH_TOKEN"] != "••••" {
 		t.Fatalf("gh row: %+v", r)
 	}
-	if r := rows["broken"]; r.State != "err" || !strings.Contains(r.Detail, "comand") {
+	if r := rows["broken"]; r.State != "err" || r.Detail != "mcp.json 1번째 항목 · 알 수 없는 칸 comand · command 또는 url이 있어야 함" {
 		t.Fatalf("broken row: %+v", r)
 	}
 
@@ -116,15 +116,16 @@ func TestConsoleMCPSettings(t *testing.T) {
 			Server        struct{ URL string }
 		}
 	}
-	pasted := `{"mcpServers":{"github":{"command":"npx","args":["x"]},"linear":{"type":"http","url":"https://mcp.linear.app/mcp"},"notes":{"type":"http"}}}`
+	pasted := `{"mcpServers":{"linear":{"type":"http","url":"https://mcp.linear.app/mcp"},"github":{"command":"npx","args":["x"]},"notes":{"type":"http"}}}`
 	if err := json.Unmarshal(c.call("POST", "/api/mcp/import", map[string]string{"text": pasted}, 200), &preview); err != nil {
 		t.Fatal(err)
 	}
-	problems := map[string]string{}
+	problems, order := map[string]string{}, ""
 	for _, s := range preview.Servers {
 		problems[s.Name] = s.Problem
+		order += s.Name + " "
 	}
-	if len(preview.Servers) != 3 || problems["github"] != "이름 겹침" || problems["linear"] != "" || preview.Servers[1].Server.URL == "" || problems["notes"] != "url 없음" {
+	if order != "linear github notes " || problems["github"] != "이름 겹침" || problems["linear"] != "" || preview.Servers[0].Server.URL == "" || problems["notes"] != "url 없음" {
 		t.Fatalf("preview: %+v", preview)
 	}
 	c.call("POST", "/api/mcp/import", map[string]string{"text": "{"}, 400)

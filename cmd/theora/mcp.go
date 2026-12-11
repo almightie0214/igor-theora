@@ -58,9 +58,11 @@ func (a *consoleAPI) listMCP(*http.Request) (any, error) {
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
 		list.Servers = append(list.Servers, a.mcpRow(name, servers[name]))
 	}
+	// Rows name the file the way the person knows it; the folder is always the profile's secrets.
+	dir, _ := config.SecretsDir(a.profile)
 	for _, name := range slices.Sorted(maps.Keys(invalid)) {
 		if name != "mcp.json" {
-			list.Servers = append(list.Servers, mcpRow{Name: name, State: "err", Detail: invalid[name]})
+			list.Servers = append(list.Servers, mcpRow{Name: name, State: "err", Detail: strings.Replace(invalid[name], filepath.Join(dir, "mcp.json"), "mcp.json", 1)})
 		}
 	}
 	return list, nil
@@ -331,11 +333,11 @@ func (a *consoleAPI) importMCP(r *http.Request) (any, error) {
 	if json.Unmarshal([]byte(body.Text), &top) != nil {
 		return nil, &apiError{400, "JSON을 읽을 수 없음"}
 	}
-	entries := top
+	entries, raw := top, []byte(body.Text)
 	for _, key := range []string{"mcpServers", "servers"} {
 		if top[key] != nil {
-			entries = nil
-			if json.Unmarshal(top[key], &entries) != nil {
+			entries, raw = nil, top[key]
+			if json.Unmarshal(raw, &entries) != nil {
 				return nil, &apiError{400, "JSON을 읽을 수 없음"}
 			}
 			break
@@ -343,7 +345,10 @@ func (a *consoleAPI) importMCP(r *http.Request) (any, error) {
 	}
 	saved, invalid := config.LoadMCP(a.profile)
 	rows := []mcpImport{}
-	for _, name := range slices.Sorted(maps.Keys(entries)) {
+	for name := range fileio.JSONMemberOffsets(raw) {
+		if slices.ContainsFunc(rows, func(r mcpImport) bool { return r.Name == name }) {
+			continue
+		}
 		row := mcpImport{Name: name}
 		row.Server, row.Problem = pasted(entries[name])
 		_, dup := saved[name]

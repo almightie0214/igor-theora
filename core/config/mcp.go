@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/url"
 	"os"
@@ -38,7 +39,10 @@ func ValidateMCP(name string, s MCPServer) error {
 
 func (s MCPServer) validate() error {
 	if (len(s.Command) > 0) == (s.URL != "") {
-		return errors.New("command 또는 url 중 하나만 있어야 함")
+		if len(s.Command) > 0 {
+			return errors.New("command와 url 중 하나만 있어야 함")
+		}
+		return errors.New("command 또는 url이 있어야 함")
 	}
 	if len(s.Command) > 0 && strings.TrimSpace(s.Command[0]) == "" {
 		return errors.New("명령이 비었음")
@@ -78,18 +82,25 @@ func LoadMCP(profile string) (map[string]MCPServer, map[string]string) {
 	if err != nil || file == nil {
 		return nil, map[string]string{"mcp.json": fileio.JSONLocation(path, data, 0, err) + ": JSON을 읽을 수 없음"}
 	}
-	var offsets map[string]int64
+	order := serverOrder(data)
 	for _, name := range slices.Sorted(maps.Keys(file.Servers)) {
 		var s MCPServer
+		var problems []string
 		if !serverName.MatchString(name) {
-			errs[name] = path + ": 이름은 소문자·숫자·- 1–16자"
-		} else if err := decodeServer(file.Servers[name], &s); err != nil {
-			if offsets == nil {
-				offsets = serverOffsets(data)
+			problems = append(problems, "이름은 소문자·숫자·- 1–16자")
+		}
+		// An unknown key still decodes the other keys, so their problems are named too.
+		err := decodeServer(file.Servers[name], &s)
+		if err != nil {
+			problems = append(problems, fieldError(err))
+		}
+		if _, typed := errors.AsType[*json.UnmarshalTypeError](err); !typed {
+			if err := s.validate(); err != nil {
+				problems = append(problems, err.Error())
 			}
-			errs[name] = fileio.JSONLocation(path, data, offsets[name], err) + ": " + fieldError(err)
-		} else if err := s.validate(); err != nil {
-			errs[name] = path + ": " + err.Error()
+		}
+		if len(problems) > 0 {
+			errs[name] = fmt.Sprintf("%s %d번째 항목 · %s", path, order[name], strings.Join(problems, " · "))
 		} else if s.Login, err = readMCPLogin(profile, name, s); err != nil {
 			errs[name] = err.Error()
 		} else {
@@ -113,14 +124,19 @@ func fieldError(err error) string {
 	return "MCP 서버 칸의 형식이 틀림"
 }
 
-func serverOffsets(data []byte) map[string]int64 {
-	offsets := map[string]int64{}
+// serverOrder numbers the server entries as they are written in the file.
+func serverOrder(data []byte) map[string]int {
+	var order map[string]int
 	for key, object := range fileio.JSONMemberOffsets(data) {
+		// The last "servers" key wins, as it does when decoding.
 		if strings.EqualFold(key, "servers") {
-			for server, value := range fileio.JSONMemberOffsets(data[object:]) {
-				offsets[server] = object + value
+			order = map[string]int{}
+			for server := range fileio.JSONMemberOffsets(data[object:]) {
+				if order[server] == 0 {
+					order[server] = len(order) + 1
+				}
 			}
 		}
 	}
-	return offsets
+	return order
 }

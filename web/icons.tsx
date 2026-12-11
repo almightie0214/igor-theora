@@ -24,6 +24,7 @@ const shapes = {
   side: <><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></>,
   close: <><path d="M4 4l8 8M12 4l-8 8"/></>,
   search: <><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></>,
+  login: <><path d="M9.5 2.5H12a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H9.5"/><path d="M2.5 8h7M6.5 5l3 3-3 3"/></>,
   lock: <><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></>,
   trash: <><path d="M2 4.5h12M6 4.5V3h4v1.5M4 4.5l.6 9h6.8l.6-9M7 7v4M9 7v4"/></>,
   gear: <><path d="M2.5 4.5h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.75" fill="currentColor"/><circle cx="10.5" cy="11.5" r="1.75" fill="currentColor"/></>,
