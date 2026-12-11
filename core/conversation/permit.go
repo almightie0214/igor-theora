@@ -113,6 +113,7 @@ var askTools = map[string]string{
 	"network": "네트워크", "web_read": "웹 읽기", "web_search": "웹 검색", "mcp": "MCP",
 	"task_add": "Task 등록", "task_run": "Task 다시 실행", "task_stop": "Task 멈춤", "task_status": "Task 상태 보기",
 	"task_record": "Task 기록 읽기", "tell": "Task에 말 전하기", "todo": "할 일 목록 바꾸기",
+	"canvas_put": "캔버스에 넣을 파일 읽기",
 }
 
 // askLabels name the harness tools' arguments on a permission card, in the
@@ -121,6 +122,7 @@ var askLabels = []struct{ key, label string }{
 	{"path", "경로"}, {"url", "주소"}, {"query", "검색어"}, {"question", "질문"},
 	{"pattern", "찾을 정규식"}, {"glob", "파일 범위"}, {"reason", "이유"}, {"text", "전할 말"},
 	{"old", "바꿀 부분"}, {"new", "바꿀 내용"}, {"content", "내용"}, {"items", "할 일"},
+	{"name", "캔버스 화면 이름"},
 }
 
 // describe fills a permission ask's Name, which its card, record, conversation
