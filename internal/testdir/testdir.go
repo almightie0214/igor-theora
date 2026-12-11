@@ -2,11 +2,13 @@
 package testdir
 
 import (
+	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -48,12 +50,52 @@ var baseDir = sync.OnceValues(func() (string, error) {
 	return root, err
 })
 
+// owner names this test process in its scratch directories. It is random rather than
+// the PID: a sandbox's own PID namespace repeats PIDs and hides the processes outside it.
+var owner = strings.ToLower(rand.Text()[:16])
+
 // The prefix associates sandbox grants with the test process that owns their directories.
-var scratchPrefix = "test-" + strconv.Itoa(os.Getpid()) + "-"
+var scratchPrefix = "test-" + owner + "-"
+
+// sweptBase gives the scratch base when it is the repository's own, the one place where
+// test processes clear what others left; the profile Temp is shared with other programs.
+func sweptBase() (string, bool, error) {
+	root, err := baseDir()
+	if err != nil {
+		return "", false, err
+	}
+	repo, err := repoBase()
+	return root, err == nil && repo == root, err
+}
+
+func ownerLockPath(root, owner string) string { return filepath.Join(root, "test-"+owner+".lock") }
+
+// heldLock keeps this process's lock referenced: an unreachable lock file would be
+// closed by its finalizer, releasing the lock while the process still runs.
+var heldLock func() error
+
+// ownerLock takes, before this process makes its first directory, the lock that marks
+// its directories as in use. The process keeps it until it ends; the OS releases it
+// then, even on a kill, and a later test process removes the file (leftovers).
+var ownerLock = sync.OnceValue(func() error {
+	root, swept, err := sweptBase()
+	if err != nil || !swept {
+		return err
+	}
+	var ok bool
+	heldLock, ok, err = fileio.TryLockFile(ownerLockPath(root, owner))
+	if err == nil && !ok {
+		err = fmt.Errorf("시험 폴더 잠금을 다른 프로세스가 쥐고 있음: %s", ownerLockPath(root, owner))
+	}
+	return err
+})
 
 // Temp creates a scratch directory that its caller must remove, including on test failure.
 func Temp() (string, error) {
 	root, err := baseDir()
+	if err == nil {
+		err = ownerLock()
+	}
 	if err != nil {
 		return "", err
 	}
@@ -61,31 +103,54 @@ func Temp() (string, error) {
 }
 
 // leftovers removes, once per test process, the scratch directories of test processes
-// that ended without their cleanups (a run stopped or killed midway). Only the
-// repository's own scratch base is swept; the profile Temp is shared with other programs.
+// that ended without their cleanups (a run stopped or killed midway). A process owns its
+// directories while it holds its lock file, so only those whose lock can be taken go.
+// One process sweeps at a time: Windows cannot open a file another is removing.
 var leftovers = sync.OnceValue(func() error {
-	root, err := baseDir()
+	root, swept, err := sweptBase()
+	if err != nil || !swept {
+		return err
+	}
+	// Like other lock files, it stays: waiting processes must all lock the same file.
+	release, err := fileio.LockFile(context.Background(), filepath.Join(root, "testdir-sweep.lock"), true)
 	if err != nil {
 		return err
 	}
-	if repo, err := repoBase(); err != nil || repo != root {
-		return err
-	}
 	entries, err := os.ReadDir(root)
+	errs := []error{err}
+	seen := map[string]bool{owner: true}
+	for _, e := range entries {
+		rest, ok := strings.CutPrefix(e.Name(), "test-")
+		other, _, folder := strings.Cut(rest, "-")
+		if !folder {
+			other, ok = strings.CutSuffix(rest, ".lock")
+		}
+		if ok && other != "" && !seen[other] {
+			seen[other] = true
+			errs = append(errs, removeOwner(root, other, entries))
+		}
+	}
+	return errors.Join(append(errs, release())...)
+})
+
+// removeOwner removes another test process's directories and lock file if that process
+// has ended, which taking its lock shows.
+func removeOwner(root, other string, entries []os.DirEntry) error {
+	lock := ownerLockPath(root, other)
+	release, ok, err := fileio.TryLockFile(lock)
+	if err != nil || !ok {
+		return err // still running
+	}
 	var errs []error
 	for _, e := range entries {
-		owner, ok := strings.CutPrefix(e.Name(), "test-")
-		owner, _, ok2 := strings.Cut(owner, "-")
-		pid, convErr := strconv.Atoi(owner)
-		if !ok || !ok2 || convErr != nil || pid == os.Getpid() || processAlive(pid) {
-			continue
-		}
-		if err := fileio.RemoveAll(filepath.Join(root, e.Name())); err != nil {
-			errs = append(errs, err)
+		if strings.HasPrefix(e.Name(), "test-"+other+"-") {
+			errs = append(errs, fileio.RemoveAll(filepath.Join(root, e.Name())))
 		}
 	}
-	return errors.Join(append(errs, err)...)
-})
+	// Windows removes a file only once nobody holds it open.
+	errs = append(errs, release(), os.Remove(lock))
+	return errors.Join(errs...)
+}
 
 var reportLeftovers sync.Once
 

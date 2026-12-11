@@ -508,7 +508,9 @@ func (c repoInitChat) checkApproval() {
 	if out := testdir.ToolOutput(result.input, ""); !strings.Contains(out, "등록, 실행 시작") {
 		t.Fatalf("registration output: %s", out)
 	}
-	result.reply <- testdir.CallReply("write", "path", "README.md", "content", "after registration")
+	// The turn also rewrites a file .gitignore names; Git backups still record it.
+	result.reply <- testdir.Reply(testdir.Call("write", "path", "README.md", "content", "after registration"),
+		testdir.Call("write", "path", "ignored.bin", "content", "rewritten"))
 	c.resultFor("ok")
 	view := c.chatFinish(register)
 	if len(view.Tasks) != 1 || view.Tasks[0].Base != repoInitBranch {
@@ -573,9 +575,11 @@ func (c repoInitChat) checkRestore(register string) {
 	seq := func(word string) int {
 		return view.Items[slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == word })].Seq
 	}
-	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq(register)), seq(register), seq(next), "README.md +1 -1")
+	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq(register)), seq(register), seq(next), "README.md +1 -1", "ignored.bin +1 -1")
 	checkPatch(t, c.testConsole, c.path, strconv.Itoa(seq(register)), "README.md", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+after registration\n\\ No newline at end of file\n")
 	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq(next)), seq(next), 0, "README.md +1 -1")
+	first := view.Items[slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Restorable })].Seq
+	checkChanges(t, c.testConsole, c.path, "all", first, 0, "README.md +1 -1", "empty.txt +1 -0", "ignored.bin +1 -1")
 	checkPatch(t, c.testConsole, c.path, "all", "README.md", "@@ -1,1 +1,1 @@\n-before\n\\ No newline at end of file\n+next turn\n\\ No newline at end of file\n")
 	for _, turn := range []struct {
 		word, content string

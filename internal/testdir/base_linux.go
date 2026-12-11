@@ -14,12 +14,6 @@ import (
 // readOnlyFilesystem identifies read-only mounts as unsuitable for test homes.
 func readOnlyFilesystem(err error) bool { return errors.Is(err, unix.EROFS) }
 
-// processAlive reports whether a process with this ID exists, also one of another account.
-func processAlive(pid int) bool {
-	err := unix.Kill(pid, 0)
-	return err == nil || errors.Is(err, unix.EPERM)
-}
-
 // profileTemp returns the user's temporary directory on Linux.
 func profileTemp() (string, error) { return os.TempDir(), nil }
 
