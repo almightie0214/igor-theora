@@ -75,7 +75,11 @@ func (a *consoleAPI) authorize(token string, next http.Handler) http.Handler {
 			respond(w, nil, &apiError{403, "허용되지 않은 요청 출처"})
 			return
 		}
-		if r.URL.Path == "/login" && r.Method == http.MethodGet {
+		if r.URL.Path == mcpCallback && r.Method == http.MethodGet {
+			// The redirect comes from the authorization server's site; mcpCallbackPage checks its state.
+			next.ServeHTTP(w, r)
+			return
+		} else if r.URL.Path == "/login" && r.Method == http.MethodGet {
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			w.Header().Set("Cache-Control", "no-store")
 			if matches(r.URL.Query().Get("token")) {

@@ -83,13 +83,21 @@ func (a *consoleAPI) routes() http.Handler {
 		"GET /api/usage":                 a.usageReport,
 		"GET /api/models":                a.models,
 		"POST /api/models/refresh":       a.refreshModels,
+		"GET /api/mcp":                   a.listMCP,
+		"PUT /api/mcp/{name}":            a.saveMCP,
+		"DELETE /api/mcp/{name}":         a.deleteMCP,
+		"POST /api/mcp/test":             a.testMCP,
+		"POST /api/mcp/import":           a.importMCP,
+		"POST /api/mcp/{name}/login":     a.loginMCP,
+		"DELETE /api/mcp/{name}/login":   a.cancelLoginMCP,
 	}
 	for path, fn := range routes {
 		mux.HandleFunc(path, jsonHandler(fn))
 	}
 	mux.HandleFunc("GET /api/events", a.events)
+	mux.HandleFunc("GET "+mcpCallback, a.mcpCallbackPage)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet && !strings.HasPrefix(r.URL.Path, "/api/") {
+		if r.Method == http.MethodGet && !strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != mcpCallback {
 			serveConsoleFile(w, r)
 			return
 		}

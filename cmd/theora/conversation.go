@@ -87,6 +87,19 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 			f, err := a.conversations.File(r.PathValue("id"), r.URL.Query().Get("path"))
 			return f, clientError(err)
 		}),
+		"GET /api/conversations/{id}/canvas": a.look(func(r *http.Request) (any, error) {
+			frames, err := a.conversations.Canvas(r.PathValue("id"))
+			return map[string]any{"frames": frames}, err
+		}),
+		"GET /api/conversations/{id}/visuals/{event}": a.look(func(r *http.Request) (any, error) {
+			event, err := strconv.ParseInt(r.PathValue("event"), 10, 64)
+			if err != nil {
+				return nil, &apiError{400, "그림 번호가 숫자가 아님"}
+			}
+			return a.conversations.Visual(r.Context(), r.PathValue("id"), event)
+		}),
+		"POST /api/conversations/{id}/canvas":              a.look(a.putCanvas),
+		"POST /api/conversations/{id}/canvas/save":         a.look(a.saveCanvas),
 		"POST /api/conversations/{id}/turns/{seq}/restore": a.open(a.restoreTurn),
 		"POST /api/conversations/{id}/messages":            a.open(a.sendWord),
 		"PUT /api/conversations/{id}/words/{seq}":          a.open(a.changeDelivery),
@@ -149,11 +162,13 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	return c, clientError(err)
 }
 
-// lineComment is a comment the person left on one line of the file or change view.
-type lineComment struct {
-	Path string `json:"path"`
-	Line int    `json:"line"`
-	Turn string `json:"turn"` // set for the change view: a turn number or "all"
+// panelComment is a comment the person left in the panel: on one line of the file or
+// change view, or on a canvas frame (Canvas names it; Path and Line are then empty).
+type panelComment struct {
+	Canvas string `json:"canvas"`
+	Path   string `json:"path"`
+	Line   int    `json:"line"`
+	Turn   string `json:"turn"` // set for the change view: a turn number or "all"
 	// Deleted marks a line the change removed; Line is then its number before the change.
 	Deleted bool   `json:"deleted"`
 	Quote   string `json:"quote"`
@@ -161,7 +176,10 @@ type lineComment struct {
 }
 
 // String is the comment as the assistant reads it, the one place its form is written.
-func (c lineComment) String() string {
+func (c panelComment) String() string {
+	if c.Canvas != "" {
+		return "[댓글] 캔버스 " + c.Canvas + "\n" + strings.TrimSpace(c.Text)
+	}
 	var where []string
 	switch c.Turn {
 	case "":
@@ -183,8 +201,8 @@ func (c lineComment) String() string {
 func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	var b struct {
 		wordBody
-		Later    bool          `json:"later"`
-		Comments []lineComment `json:"comments"`
+		Later    bool           `json:"later"`
+		Comments []panelComment `json:"comments"`
 	}
 	if err := decode(r, &b, 80<<20); err != nil {
 		return nil, err
@@ -192,8 +210,8 @@ func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	// The comments go ahead of the words, in the form the assistant reads.
 	var blocks []string
 	for _, c := range b.Comments {
-		if c.Path == "" || c.Line < 1 || strings.TrimSpace(c.Text) == "" {
-			return nil, &apiError{400, "댓글에는 파일, 줄, 내용이 필요함"}
+		if (c.Canvas == "") == (c.Path == "" || c.Line < 1) || strings.TrimSpace(c.Text) == "" {
+			return nil, &apiError{400, "댓글에는 파일과 줄 또는 캔버스 화면, 그리고 내용이 필요함"}
 		}
 		blocks = append(blocks, c.String())
 	}
@@ -361,4 +379,28 @@ func (a *consoleAPI) conversationImage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Length", strconv.Itoa(len(img.Data)))
 	w.Write(img.Data)
+}
+
+// putCanvas places a drawing from the chat, named by its event id, on the canvas; the same title replaces that frame.
+func (a *consoleAPI) putCanvas(r *http.Request) (any, error) {
+	var b struct{ Visual int64 }
+	if err := decode(r, &b, 1<<10); err != nil {
+		return nil, err
+	}
+	return okResult(a.conversations.PutVisual(r.Context(), r.PathValue("id"), b.Visual))
+}
+
+// saveCanvas copies frames into a folder of the project the person chose. Files already
+// there are reported and kept unless the person chose to overwrite them.
+func (a *consoleAPI) saveCanvas(r *http.Request) (any, error) {
+	var b struct {
+		Folder    string
+		Names     []string
+		Overwrite bool
+	}
+	if err := decode(r, &b, 1<<20); err != nil {
+		return nil, err
+	}
+	out, err := a.conversations.SaveCanvas(r.PathValue("id"), b.Folder, b.Names, b.Overwrite)
+	return out, clientError(err)
 }

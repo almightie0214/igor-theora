@@ -90,7 +90,7 @@ func (h mcpHTTP) RoundTrip(req *http.Request) (*http.Response, error) {
 	if h.token != "" {
 		req.Header.Set("Authorization", "Bearer "+h.token)
 	}
-	res, err := http.DefaultTransport.RoundTrip(req)
+	res, err := config.MCPClient.Transport.RoundTrip(req)
 	if err == nil {
 		h.watch.progress("")
 		res.Body = mcpReader{ReadCloser: res.Body, watch: h.watch}
@@ -105,10 +105,14 @@ func (c *mcpServer) transport(server config.MCPServer, e Executor) (mcp.Transpor
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
 		// FormatOutput needs the entire result before it can archive the original.
-		return &mcp.StreamableClientTransport{
+		t := &mcp.StreamableClientTransport{
 			Endpoint: server.URL, HTTPClient: client, DisableStandaloneSSE: true,
 			MaxRetries: -1, MaxEventSize: -1,
-		}, nil
+		}
+		if server.Token == "" {
+			t.OAuthHandler = savedLogin{server.Login}
+		}
+		return t, nil
 	}
 	p, path, err := e.Spawn(server.Command, server.Env, "mcp-"+c.name+"-stderr.log", c.stderr.write)
 	c.stderr.announce(path)

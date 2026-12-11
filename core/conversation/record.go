@@ -86,7 +86,7 @@ func (l *live) recordItem(ev session.Event) error {
 		l.mu.Unlock()
 		return err
 	case "function_call":
-		l.lastCall = *item
+		l.lastCall, l.lastCallOffset = *item, ev.Offset
 	case "function_call_output":
 		return l.recordTool(ev)
 	}
@@ -126,11 +126,25 @@ func (l *live) recordTool(ev session.Event) error {
 		line += " · " + first
 	}
 	data := map[string]any{"name": call.Name, "summary": line, "exit_code": exit, "paths": outputPaths(item.Output)}
+	if visual, ok := l.visual(item); ok {
+		data["visual"] = visual
+	}
 	if l.judgeChanged {
 		data["judge_denials"] = l.judgeDenials
 		l.judgeChanged = false
 	}
 	return l.Store.ConversationEvent(l.c.ID, "tool", "turn", line, data)
+}
+
+// visual names the drawing of a show_visual call that succeeded: its title, and the call's
+// transcript position, from which the console reads the markup.
+func (l *live) visual(output *codex.Item) (map[string]any, bool) {
+	var args struct{ Title string }
+	if l.lastCall.CallID != output.CallID || l.lastCall.Name != "show_visual" || strings.HasPrefix(output.Output, "error:") ||
+		json.Unmarshal([]byte(l.lastCall.Arguments), &args) != nil {
+		return nil, false
+	}
+	return map[string]any{"title": args.Title, "offset": l.lastCallOffset}, true
 }
 
 func outputPaths(output string) []string {

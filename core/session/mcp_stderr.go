@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -61,15 +62,22 @@ func (l *mcpStderr) started() {
 	l.progressLine = bytes.Buffer{}
 }
 
-func (l *mcpStderr) diagnostic() string {
+func (l *mcpStderr) lines() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.path == "" {
-		return ""
-	}
-	lines := append([]string{"stderr: " + l.path}, l.completed...)
+	lines := slices.Clone(l.completed)
 	if len(l.current) > 0 {
 		lines = append(lines, string(l.current))
 	}
-	return strings.Join(lines, "\n")
+	return lines
+}
+
+func (l *mcpStderr) diagnostic() string {
+	l.mu.Lock()
+	path := l.path
+	l.mu.Unlock()
+	if path == "" {
+		return ""
+	}
+	return strings.Join(append([]string{"stderr: " + path}, l.lines()...), "\n")
 }

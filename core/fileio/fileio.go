@@ -75,7 +75,7 @@ func writeFile(path string, data []byte, mode os.FileMode, publish func(string, 
 
 // SweepHomeWrites only visits harness-owned settings and archive directories.
 func SweepHomeWrites(home string) error {
-	configErr := sweepWrites(filepath.Join(home, "config"))
+	configErr := SweepWrites(filepath.Join(home, "config"))
 	archive := filepath.Join(home, "archive")
 	info, err := os.Lstat(archive)
 	if errors.Is(err, os.ErrNotExist) {
@@ -90,14 +90,14 @@ func SweepHomeWrites(home string) error {
 	projects, err := os.ReadDir(archive)
 	for _, project := range projects {
 		if project.IsDir() {
-			err = errors.Join(err, sweepWrites(filepath.Join(archive, project.Name())))
+			err = errors.Join(err, SweepWrites(filepath.Join(archive, project.Name())))
 		}
 	}
 	return errors.Join(configErr, err)
 }
 
 // sweepWrites reclaims unpublished atomic writes of processes that have exited.
-func sweepWrites(dir string) error {
+func SweepWrites(dir string) error {
 	info, statErr := os.Lstat(dir)
 	if errors.Is(statErr, os.ErrNotExist) {
 		return nil

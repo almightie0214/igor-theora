@@ -108,11 +108,26 @@ func TestProcessConsoleAddress(t *testing.T) {
 }
 
 // Behavior 93: the login link authenticates a client and the console rejects a change requested from another origin.
+// No console page lets a frame load a URL, so a drawing (a srcdoc frame) cannot move itself to another site.
 func TestProcessConsoleLogin(t *testing.T) {
 	t.Parallel()
 	home, profile := testdir.Home(t)
 	c := startConsole(t, home, profile, "")
 	c.get("/api/tasks", new([]any))
+	for _, page := range []struct {
+		client *http.Client
+		path   string
+		status int
+	}{{c.client, "/", http.StatusOK}, {c.client, "/c/spring/panel/canvas", http.StatusOK}, {http.DefaultClient, "/", http.StatusUnauthorized}} {
+		resp, err := page.client.Get(c.base + page.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != page.status || resp.Header.Get("Content-Security-Policy") != "frame-src 'none'" {
+			t.Errorf("%s: %s, Content-Security-Policy %q", page.path, resp.Status, resp.Header.Get("Content-Security-Policy"))
+		}
+	}
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, c.base+"/api/conversations", strings.NewReader(`{"mode":"auto"}`))
 	if err != nil {
 		t.Fatal(err)

@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons'
 
-/** A comment on one line of the file or change view, sent ahead of the next words. turn is '' in the file view;
- * deleted marks a line the change removed, numbered as it was before the change. */
-export interface LineComment { path: string; line: number; turn: string; deleted?: boolean; quote: string; text: string }
+/** A comment left in the panel, sent ahead of the next words: on one line of the file or change view, or on a
+ * canvas frame (canvas names it; path and line are then empty). turn is '' in the file view; deleted marks a
+ * line the change removed, numbered as it was before the change. */
+export interface PanelComment { path: string; line: number; turn: string; deleted?: boolean; quote: string; text: string; canvas?: string }
 /** The line a comment or a link points at: its number on one side of a change. */
 export interface LineHit { line: number; deleted?: boolean }
-export const commentKey = (c: {path: string; line: number; turn: string; deleted?: boolean}) => [c.turn, c.path, c.line, c.deleted ? 'd' : ''].join('\n')
-export type AddComment = (comment: LineComment) => void
+export const commentKey = (c: {path: string; line: number; turn: string; deleted?: boolean; canvas?: string}) => [c.turn, c.path, c.line, c.deleted ? 'd' : '', c.canvas ?? ''].join('\n')
+export type AddComment = (comment: PanelComment) => void
 
 /** One shown line: n is the line number a comment refers to; kind a/d marks added and deleted lines, h a hunk header. */
 export interface CodeLine { n: number; kind: '' | 'a' | 'd' | 'h'; text: string }

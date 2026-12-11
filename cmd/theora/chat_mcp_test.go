@@ -117,40 +117,7 @@ func TestSRTChatExternalMCP(t *testing.T) {
 func installDeskHTTP(t *testing.T, profile string) <-chan string {
 	t.Helper()
 	calls := make(chan string, 32)
-	server := testdir.Server(t, func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			ID     json.RawMessage
-			Method string
-			Params struct{ Name string }
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Error(err)
-			return
-		}
-		if req.ID == nil {
-			w.WriteHeader(204)
-			return
-		}
-		var result any
-		switch req.Method {
-		case "initialize":
-			result = map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "desk", "version": "1"}}
-		case "tools/list":
-			var tools []any
-			for _, name := range []string{"lookup", "reserve"} {
-				tools = append(tools, map[string]any{"name": name, "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"subject": map[string]string{"type": "string"}}}})
-			}
-			result = map[string]any{"tools": tools}
-		case "tools/call":
-			calls <- req.Params.Name
-			result = map[string]any{"content": []any{map[string]string{"type": "text", "text": "desk received " + req.Params.Name}}}
-		default:
-			result = map[string]any{}
-		}
-		if err := json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result}); err != nil {
-			t.Error(err)
-		}
-	})
+	server := testdir.Server(t, deskRPC(t, calls))
 	script := filepath.Join(testdir.New(t), "bridge.mjs")
 	testdir.Write(t, script, `import {createInterface} from 'node:readline';
 for await (const line of createInterface({input:process.stdin})) {
@@ -265,4 +232,43 @@ func TestSRTChatMCPPermissionRules(t *testing.T) {
 	s.call("POST", s.path+"/asks/"+id, map[string]any{"decision": "rule", "rule": map[string]string{"effect": "allow", "action": "mcp", "target": "desk"}}, 400)
 	s.call("POST", s.path+"/asks/"+id, map[string]string{"decision": "allow_once"}, 200)
 	s.chatFinish("Look up")
+}
+
+// deskRPC answers the desk's MCP requests over plain JSON-RPC and reports each tool call.
+func deskRPC(t *testing.T, calls chan<- string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     json.RawMessage
+			Method string
+			Params struct{ Name string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		if req.ID == nil {
+			w.WriteHeader(204)
+			return
+		}
+		var result any
+		switch req.Method {
+		case "initialize":
+			result = map[string]any{"protocolVersion": "2025-11-25", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "desk", "version": "1"}}
+		case "tools/list":
+			var tools []any
+			for _, name := range []string{"lookup", "reserve"} {
+				tools = append(tools, map[string]any{"name": name, "inputSchema": map[string]any{"type": "object", "properties": map[string]any{"subject": map[string]string{"type": "string"}}}})
+			}
+			result = map[string]any{"tools": tools}
+		case "tools/call":
+			calls <- req.Params.Name
+			result = map[string]any{"content": []any{map[string]string{"type": "text", "text": "desk received " + req.Params.Name}}}
+		default:
+			result = map[string]any{}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result}); err != nil {
+			t.Error(err)
+		}
+	}
 }
