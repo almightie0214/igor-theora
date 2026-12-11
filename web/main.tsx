@@ -15,6 +15,7 @@ import { Composer } from './Composer'
 import { Todos } from './Todos'
 import { fileChoice, panelChoices, taskChoice, viewChoice, ViewPicker, type PanelChoice } from './ViewPicker'
 import { FileView } from './FileView'
+import { AgentPanel } from './Agents'
 import { ConversationChanges } from './Changes'
 import { commentKey, type LineComment } from './Code'
 import { writes, type Conversation, type View } from './conversation'
@@ -327,13 +328,21 @@ function App() {
   }
   const cleanupError = health?.data?.cleanup_error && <ErrorBand stage="자료 정리" text={health.data.cleanup_error}/>
   const closePanel = <IconButton name="close" label="패널 닫기" onClick={togglePanel}/>
-  const choices = panelChoices(!!view?.turns.length, !!view?.todos.length, chatTasks, opened[conv] || [])
+  const choices = panelChoices(!!conv, !!view?.turns.length, !!view?.todos.length, chatTasks, opened[conv] || [])
   const picker = (current: PanelChoice) => <ViewPicker current={current} groups={choices} choose={chooseView}/>
   const head = (current: PanelChoice, extra?: ReactNode) => <header className="phead">{picker(current)}{extra}{closePanel}</header>
   // A file or the changes are read again only when the conversation may have changed files:
   // a tool call that can write, a turn ending, or the turn backups changing (a restore).
   const filesVersion = JSON.stringify([view?.items.findLast(i => i.calls?.some(c => writes(c.name)))?.id, view?.status, view?.turns.length, view?.turns.at(-1)?.seq])
-  const routePanel = route.view === 'file' ? <>{head(fileChoice(route.file), <CopyButton text={route.file} label="경로 복사"/>)}
+  // The agent graph moves the chat: to its end, or to the tool call a reading model served. A phone sheet closes to show it.
+  function toChat(call?: number) {
+    navigate(location.pathname + location.search + (call ? '#call-' + call : ''), {panel: phone ? false : history.state?.panel})
+    const box = document.querySelector('.chat')
+    if (!call && box) box.scrollTop = box.scrollHeight
+  }
+  const routePanel = route.view === 'agents' ? <>{head(viewChoice('agents'))}
+      {view && <AgentPanel view={view} version={chatVersion + '/' + version} compact={phone} chat={toChat} go={path => navigate(path)}/>}</> :
+    route.view === 'file' ? <>{head(fileChoice(route.file), <CopyButton text={route.file} label="경로 복사"/>)}
       <FileView key={route.file} conversation={conv} path={route.file} line={route.line} version={filesVersion} commented={commented} add={addComment}/></> :
     route.view === 'changes' ? <>{head(viewChoice('changes'))}
       <ConversationChanges conversation={conv} turns={view?.turns || []} turn={route.turn} file={route.file} hit={{line: route.line, deleted: route.old}} version={filesVersion}

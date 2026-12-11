@@ -18,7 +18,7 @@ import { ReviewHistory } from './Reviews'
 import './panel.css'
 import './inspection.css'
 
-function VisibleClock({ active, children }: { active: boolean; children: ReactNode }) {
+export function VisibleClock({ active, children }: { active: boolean; children: ReactNode }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (!active) return

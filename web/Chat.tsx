@@ -170,13 +170,25 @@ export function Chat({view,tasks,current,open,openFile,stream,refresh,anchor,set
     } else if (bottom.current) box.scrollTop = box.scrollHeight
   },[view,stream,older])
   const jumped = useRef('')
+  // #word-<seq> is a human word; #call-<event> is a tool call, shown in its turn's opened tool list.
   useEffect(() => {
-    if (!/^#word-\d+$/.test(anchor)) { jumped.current=''; return }
+    const call = /^#call-(\d+)$/.exec(anchor)
+    if (!call && !/^#word-\d+$/.test(anchor)) { jumped.current=''; return }
     if (jumped.current === anchor) return
-    const node = document.getElementById(anchor.slice(1))
-    if (node) {node.scrollIntoView({block:'center'}); bottom.current=false; jumped.current=anchor}
+    let id = anchor.slice(1)
+    if (call) {
+      const target = Number(call[1])
+      const group = items[0]?.id <= target ? shown.findLast(it => it.kind === 'tools' && it.id <= target) : undefined
+      if (group && !opened.includes(group.turn!)) { setOpened([...opened, group.turn!]); return }
+      id = group ? 'item-' + group.id : ''
+    }
+    const node = id && document.getElementById(id)
+    if (node) {
+      node.scrollIntoView({block:'center'}); bottom.current=false; jumped.current=anchor
+      if (call) { node.classList.add('jump'); setTimeout(() => node.classList.remove('jump'), 1200) }
+    }
     else if (more && !error) void previous()
-  },[anchor,view,older,end,error])
+  },[anchor,view,older,end,error,opened])
   function pendingCard(p: Pending) {
     return p.kind === 'question'
       ? <QuestionCard key={p.id} p={p} conversation={view.id} refresh={refresh} setCard={setCard} openCard={openCard}/>

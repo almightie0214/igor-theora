@@ -1,0 +1,24 @@
+/* §7 agent graph: absolute cards over one SVG of elbow edges. */
+.graph{position:relative}
+.graph svg.edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.edges path{fill:none;stroke:var(--line-strong);stroke-width:1.25}
+.edges path.flow{stroke:var(--accent-fg);stroke-dasharray:4 4;animation:flow 1s linear infinite}
+.edges path.dimL{opacity:.45}
+@keyframes flow{to{stroke-dashoffset:-8}}
+@media (prefers-reduced-motion:reduce){.edges path.flow{animation:none}}
+.gnode{position:absolute;display:flex;align-items:center;gap:8px;padding:0 10px 0 8px;background:var(--raised);border:1px solid var(--line);border-radius:10px;color:var(--ink);transition:background-color var(--t-fast);outline-offset:2px}
+.gnode[role=button]{cursor:pointer}
+.gnode[role=button]:hover{background:color-mix(in oklab,var(--raised),var(--ink) 7%);transition:none}
+.gnode.run{border-color:color-mix(in oklab,var(--accent-fg) 45%,transparent)}
+.gnode.done{opacity:.55}
+.gnode .mi{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font:700 10px var(--mono);flex:none;color:#fff;background:var(--k)}
+.gnode .tx{flex:1;min-width:0;display:grid;line-height:1.35}
+.gnode .tx b{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gnode .tx span{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gnode .st{font-size:12px;color:var(--soft);display:flex;gap:5px;align-items:center;flex:none;white-space:nowrap}
+.gnode .ck{color:var(--ok);font-weight:700}
+.gexp{position:absolute;width:20px;height:20px;border-radius:10px;border:0;padding:0;background:var(--bg);color:var(--soft);cursor:pointer;display:grid;place-items:center;box-shadow:0 0 0 1px var(--line-strong);z-index:1}
+.gexp:hover{background:var(--hover);color:var(--ink)}
+.gexp svg.i{width:12px;height:12px;stroke-width:2}
+/* A chat row the graph jumped to. */
+.jump{background:var(--sel);border-radius:8px;transition:background-color var(--t-slow)}

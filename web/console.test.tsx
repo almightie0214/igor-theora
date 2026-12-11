@@ -337,12 +337,12 @@ it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을
   sendEvent('delta', {conversation: 'spring', text: 'Still writing'})
   await new Promise(resolve => setTimeout(resolve, 50))
   expect(jumps).toBe(0)
-  // The chosen view is in the address: reloading shows the same file, and the menu lists the changes view and the file.
+  // The chosen view is in the address: reloading shows the same file, and the menu lists the graph, the changes view and the file.
   await open(location.pathname + location.search)
   await element('.code .l.hit', 'two')
   ;(await button('보기 고르기: web/Panel.tsx')).click()
   const menu = await element('[role=menu][aria-label="패널 보기"]')
-  expect([...menu.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).toEqual(['변경', 'web/Panel.tsx'])
+  expect([...menu.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).toEqual(['관계도', '변경', 'web/Panel.tsx'])
   reply('/api/conversations/spring/diff?turn=all', {from: 1, to: 0, files: [{path: 'web/Panel.tsx', added: 1, deleted: 1}]})
   reply('/api/conversations/spring/diff?turn=all&file=web%2FPanel.tsx', {patch: '@@ -2,1 +2,1 @@\n-  old\n+two\n', truncated: false})
   ;(await element('[role=menuitem]', '변경')).click()
@@ -370,6 +370,41 @@ it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을
   expect(JSON.parse(String(post.mock.calls[1][0].body)).comments).toEqual(
     [{path: 'web/Panel.tsx', line: 2, turn: 'all', deleted: true, quote: '  old', text: 'Keep old.'}])
   await vi.waitFor(() => expect(document.querySelector('.cchip')).toBeNull())
+})
+
+it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·Task·조각을 카드로 잇고, 카드를 누르면 그 자리로 간다', async () => {
+  const running = {...task, status: 'running', display_status: 'running', round: 2, started_at: stamp}
+  const landed = {...task, id: 'T-11', title: 'Shell output', status: 'stopped', display_status: 'stopped', end_reason: 'passed', round: 1, started_at: stamp, ended_at: stamp}
+  const session = (id: number, role: string, piece: string | null, model: string, ended_at: string | null = null) =>
+    ({id, role, piece, started_at: stamp, ended_at, provider: 'claude', model})
+  const path = conversation({tasks: [running, landed], items: [
+    {id: 1, kind: 'human', seq: 1, text: 'Read the page.', recorded_at: stamp},
+    {id: 5, kind: 'tools', recorded_at: stamp, calls: [{name: 'web_read', summary: 'web_read https://example.test', exit_code: null, paths: []}]},
+    {id: 6, kind: 'assistant', text: 'Read it.', recorded_at: stamp}]})
+  reply('/api/conversations/spring/agents', {
+    roles: [{role: 'assistant', provider: 'claude', model: 'claude-opus-5-5', calls: 3, last_at: stamp, call: null},
+      {role: 'reader', provider: 'claude', model: 'claude-haiku-5', calls: 9, last_at: stamp, call: 5}],
+    background: [{command: 'npm run dev', started_at: stamp, exit_code: 0}],
+    tasks: [{...running, sessions: [session(1, 'orchestrator', null, 'claude-opus-5-5'), session(2, 'implementer', 'p1', 'gpt-6.2-astra')],
+      pieces: [{id: 'p1', status: 'running', reviews: 0}]},
+    {...landed, sessions: [session(3, 'orchestrator', null, 'claude-opus-5-5', stamp)], pieces: []}]})
+  await open(path + '/panel/agents')
+  const names = () => [...document.querySelectorAll('.gnode .tx b')].map(b => b.textContent)
+  await element('.gnode', 'p1 · 구현자')
+  // The ended Task starts folded; the running one shows its coordinator and piece.
+  expect(names()).toEqual(['대화 도우미', 'npm run dev', '읽는 모델', 'T-12 Harvest report', '조율자', 'p1 · 구현자', 'T-11 Shell output'])
+  expect((await element('.gnode', '대화 도우미')).textContent).toContain('claude-opus-5-5 · 묻기')
+  expect((await element('.gnode', 'p1 · 구현자')).textContent).toContain('gpt-6.2-astra · 리뷰 0')
+  expect((await element('.gnode', 'npm run dev')).getAttribute('role')).toBeNull()
+  ;(await button('T-11 펼치기')).click()
+  await vi.waitFor(() => expect(names().filter(n => n === '조율자')).toHaveLength(2))
+  // The reading model opens the turn's tool list at the call it served.
+  ;(await element('.gnode[role=button]', '읽는 모델')).click()
+  expect(location.hash).toBe('#call-5')
+  await element('.tool-call', 'example.test')
+  await vi.waitFor(() => expect(document.getElementById('item-5')?.classList.contains('jump')).toBe(true))
+  ;(await element('.gnode[role=button]', 'p1 · 구현자')).click()
+  expect(location.pathname).toBe('/c/spring/task/T-12/piece/p1')
 })
 
 const seedCommand = 'sort seeds.txt'
