@@ -6,11 +6,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
@@ -70,14 +72,19 @@ func (a *consoleAPI) loadConversationRoles() error {
 }
 func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 	for route, fn := range map[string]endpoint{
-		"GET /api/projects/branch":                         a.projectBranch,
-		"GET /api/conversations/next-mode":                 a.nextMode,
-		"GET /api/conversations":                           a.listConversations,
-		"GET /api/conversations/models":                    a.chatModels,
-		"PUT /api/conversations/{id}/model":                a.changeModel,
-		"GET /api/folders":                                 a.folders,
-		"POST /api/conversations":                          a.createConversation,
-		"GET /api/conversations/{id}":                      a.open(a.conversationView),
+		"GET /api/projects/branch":          a.projectBranch,
+		"GET /api/conversations/next-mode":  a.nextMode,
+		"GET /api/conversations":            a.listConversations,
+		"GET /api/conversations/models":     a.chatModels,
+		"PUT /api/conversations/{id}/model": a.changeModel,
+		"GET /api/folders":                  a.folders,
+		"POST /api/conversations":           a.createConversation,
+		"GET /api/conversations/{id}":       a.open(a.conversationView),
+		"GET /api/conversations/{id}/diff":  a.open(a.conversationDiff),
+		"GET /api/conversations/{id}/file": a.open(func(r *http.Request) (any, error) {
+			f, err := a.conversations.File(r.PathValue("id"), r.URL.Query().Get("path"))
+			return f, clientError(err)
+		}),
 		"POST /api/conversations/{id}/turns/{seq}/restore": a.open(a.restoreTurn),
 		"POST /api/conversations/{id}/messages":            a.open(a.sendWord),
 		"PUT /api/conversations/{id}/words/{seq}":          a.open(a.changeDelivery),
@@ -139,15 +146,54 @@ func (a *consoleAPI) createConversation(r *http.Request) (any, error) {
 	}
 	return c, clientError(err)
 }
+
+// lineComment is a comment the person left on one line of the file or change view.
+type lineComment struct {
+	Path  string `json:"path"`
+	Line  int    `json:"line"`
+	Turn  string `json:"turn"` // set for the change view: a turn number or "all"
+	Quote string `json:"quote"`
+	Text  string `json:"text"`
+}
+
 func (a *consoleAPI) sendWord(r *http.Request) (any, error) {
 	var b struct {
 		wordBody
-		Later bool `json:"later"`
+		Later    bool          `json:"later"`
+		Comments []lineComment `json:"comments"`
 	}
 	if err := decode(r, &b, 80<<20); err != nil {
 		return nil, err
 	}
-	return okResult(a.conversations.Send(r.PathValue("id"), b.Text, b.Images, b.Later))
+	// The comments go ahead of the words, in the form the assistant reads.
+	var blocks []string
+	for _, c := range b.Comments {
+		if c.Path == "" || c.Line < 1 || strings.TrimSpace(c.Text) == "" {
+			return nil, &apiError{400, "댓글에는 파일, 줄, 내용이 필요함"}
+		}
+		head := fmt.Sprintf("[댓글] %s:%d", c.Path, c.Line)
+		switch c.Turn {
+		case "":
+		case "all":
+			head += " (변경 대화 전체)"
+		default:
+			head += " (변경 턴 " + c.Turn + ")"
+		}
+		blocks = append(blocks, head+"\n> "+strings.TrimSpace(c.Quote)+"\n"+strings.TrimSpace(c.Text))
+	}
+	if strings.TrimSpace(b.Text) != "" {
+		blocks = append(blocks, b.Text)
+	}
+	return okResult(a.conversations.Send(r.PathValue("id"), strings.Join(blocks, "\n\n"), b.Images, b.Later))
+}
+func (a *consoleAPI) conversationDiff(r *http.Request) (any, error) {
+	q := r.URL.Query()
+	turn := q.Get("turn")
+	if turn == "" {
+		return nil, &apiError{400, "turn이 필요함(턴 번호 또는 all)"}
+	}
+	changes, err := a.conversations.Changes(r.Context(), r.PathValue("id"), turn, q.Get("file"))
+	return changes, clientError(err)
 }
 func (a *consoleAPI) restoreTurn(r *http.Request) (any, error) {
 	seq, err := strconv.Atoi(r.PathValue("seq"))

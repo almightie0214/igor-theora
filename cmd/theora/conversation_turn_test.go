@@ -3,6 +3,7 @@ package main_test
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -101,6 +102,34 @@ func longRefs(t *testing.T, c *sandboxChat, commit string) (long, longer string)
 	return ref("refs/long", size), ref("refs/longer", size+2*room)
 }
 
+// checkChanges reads the conversation's change view: the range it compared and each file's line counts.
+func checkChanges(t *testing.T, c *testConsole, path, turn string, from, to int, want ...string) {
+	t.Helper()
+	var got conversation.Changes
+	c.get(path+"/diff?turn="+turn, &got)
+	var files []string
+	for _, f := range got.Files {
+		files = append(files, fmt.Sprintf("%s +%d -%d", f.Path, *f.Added, *f.Deleted))
+	}
+	if got.From != from || got.To != to || !slices.Equal(files, want) {
+		t.Fatalf("changes of %s: %d→%d %q, want %d→%d %q", turn, got.From, got.To, files, from, to, want)
+	}
+	var v conversation.View
+	c.get(path, &v)
+	if !slices.ContainsFunc(v.Turns, func(s conversation.TurnStart) bool { return s.Seq == from && s.At != "" }) {
+		t.Fatalf("turn %d missing from the conversation's changed turns: %+v", from, v.Turns)
+	}
+}
+
+func checkPatch(t *testing.T, c *testConsole, path, turn, file, want string) {
+	t.Helper()
+	var got conversation.Changes
+	c.get(path+"/diff?turn="+turn+"&file="+url.QueryEscape(file), &got)
+	if got.Patch != want || got.Truncated {
+		t.Fatalf("patch of %s in %s = %q, want %q", file, turn, got.Patch, want)
+	}
+}
+
 func restorableWord(t *testing.T, c *sandboxChat, text string) int {
 	t.Helper()
 	for _, item := range c.view(c.path).Items {
@@ -113,7 +142,9 @@ func restorableWord(t *testing.T, c *sandboxChat, text string) int {
 }
 
 // Behavior F11: archiving and reopening preserve turn backups; deleting the archive removes them.
-func TestSRTConversationDeleteTurnBackups(t *testing.T) {
+// Behavior: the change view shows each turn and the whole conversation from the turn backups
+// of a Git project; archiving keeps the backups and deleting the archive removes them.
+func TestSRTConversationTurnBackups(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
 	c := sandboxConsole(t)
@@ -123,6 +154,13 @@ func TestSRTConversationDeleteTurnBackups(t *testing.T) {
 	c.sandboxSend("Change note", testdir.CallReply("write", "path", "note", "content", "after"))
 	c.sandboxResult("Change note")
 	seq := restorableWord(t, c, "Change note")
+	c.sandboxSend("Add extra", testdir.CallReply("write", "path", "extra", "content", "one\ntwo"))
+	c.sandboxResult("Add extra")
+	next := restorableWord(t, c, "Add extra")
+	checkChanges(t, c.testConsole, c.path, strconv.Itoa(seq), seq, next, "note +1 -1")
+	checkChanges(t, c.testConsole, c.path, strconv.Itoa(next), next, 0, "extra +2 -0")
+	checkChanges(t, c.testConsole, c.path, "all", seq, 0, "extra +2 -0", "note +1 -1")
+	checkPatch(t, c.testConsole, c.path, strconv.Itoa(seq), "note", "@@ -1,1 +1,1 @@\n-before\n+after\n")
 	c.stop()
 	console := startConsole(t, c.home, c.profile, "")
 	id := filepath.Base(c.path)

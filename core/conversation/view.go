@@ -37,6 +37,8 @@ type View struct {
 	Pending *Pending            `json:"pending"`
 	Stream  string              `json:"stream"`
 	Todos   []store.Todo        `json:"todos"`
+	// Turns lists the turns that changed files, for the conversation's change view.
+	Turns []TurnStart `json:"turns"`
 	// Waiting holds words not yet received that still have a choice of when they go.
 	// Sent holds the rest, which the session takes as soon as it can. Both join Items when delivered.
 	Waiting []store.HumanWord `json:"waiting"`
@@ -128,6 +130,9 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	}
 	v.Todos, err = e.Store.Todos(id)
 	if err != nil {
+		return v, err
+	}
+	if v.Turns, err = e.turnStarts(c); err != nil {
 		return v, err
 	}
 	words, err := e.Store.PendingWords(id, true)

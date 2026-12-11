@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -140,7 +141,9 @@ func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 	}
 	check(draft, "after")
 	check(added, "new file")
-	c.call("POST", fmt.Sprintf("%s/turns/%d/restore", path, view.Items[i].Seq), nil, 200)
+	first := view.Items[i].Seq
+	commentAndCompare(s, provider, draft, added, first)
+	c.call("POST", fmt.Sprintf("%s/turns/%d/restore", path, first), nil, 200)
 	check(draft, "before")
 	if _, err := os.Stat(filepath.Join(repo, added)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("created file after restore: %v", err)
@@ -159,6 +162,31 @@ func TestConversationRestoresFilesWithoutGit(t *testing.T) {
 	chat.checkApproval()
 	chat.checkChangedContract()
 	chat.checkOtherRepositories(base, home)
+}
+
+// commentAndCompare sends a line comment with the next words, then reads the change view of
+// both turns and of the whole conversation in a folder without Git.
+func commentAndCompare(s *chatSession, provider chatProvider, draft, added string, first int) {
+	t, c, path, events := s.t, s.testConsole, s.path, s.events
+	t.Helper()
+	// A line comment goes ahead of the words it was sent with, quoting its line.
+	const finish = "Finish the draft."
+	comment := map[string]any{"path": draft, "line": 1, "turn": strconv.Itoa(first), "quote": "after", "text": "Make it final."}
+	c.call("POST", path+"/messages", map[string]any{"text": finish, "comments": []any{comment}}, 200)
+	sent := fmt.Sprintf("[댓글] %s:1 (변경 턴 %d)\n> after\nMake it final.\n\n%s", draft, first, finish)
+	req := receive(t, provider, events, finish)
+	if !testdir.ContainsText(req.input, sent) {
+		t.Fatalf("assistant request without the comment: %+v", req.input.Items)
+	}
+	req.reply <- testdir.CallReply("write", "path", draft, "content", "final")
+	receive(t, provider, events, "final write result").reply <- testdir.Text("Draft final.")
+	view := s.chatFinish(sent)
+	second := view.Items[slices.IndexFunc(view.Items, func(i conversation.Item) bool { return i.Kind == "human" && i.Text == sent })].Seq
+	checkChanges(t, c, path, strconv.Itoa(first), first, second, added+" +1 -0", draft+" +1 -1")
+	checkChanges(t, c, path, strconv.Itoa(second), second, 0, draft+" +1 -1")
+	checkChanges(t, c, path, "all", first, 0, added+" +1 -0", draft+" +1 -1")
+	checkPatch(t, c, path, strconv.Itoa(first), draft, "@@ -1,1 +1,1 @@\n-before\n+after\n")
+	checkPatch(t, c, path, "all", draft, "@@ -1,1 +1,1 @@\n-before\n+final\n")
 }
 
 func (c repoInitChat) checkOtherRepositories(base, home string) {
