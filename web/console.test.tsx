@@ -429,10 +429,20 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   const socket = ConsoleSocket.opened[0]
   socket.receive(new TextEncoder().encode('VITE ready in 412 ms\r\n'))
   await element('.term .xterm-rows', 'VITE ready in 412 ms')
-  socket.receive(JSON.stringify({end: '끝남 · 종료 코드 0'}))
+  // A dropped connection attaches again and the output the console kept replaces the screen.
+  socket.drop()
+  await element('.term .xterm-rows', '다시 연결하는 중')
+  await vi.waitFor(() => expect(ConsoleSocket.opened).toHaveLength(2))
+  const again = ConsoleSocket.opened[1]
+  again.receive(new TextEncoder().encode('VITE ready in 412 ms\r\nready for requests\r\n'))
+  await element('.term .xterm-rows', 'ready for requests')
+  const rows = (await element('.term .xterm-rows')).textContent!
+  expect(rows.split('VITE ready in 412 ms')).toHaveLength(2)
+  expect(rows).not.toContain('다시 연결하는 중')
+  again.receive(JSON.stringify({end: '끝남 · 종료 코드 0'}))
   await element('.term .xterm-rows', '[끝남 · 종료 코드 0]')
   expect((await element('.term[role=textbox]')).getAttribute('aria-readonly')).toBe('true')
-  expect(socket.sent).toEqual([])
+  expect([...socket.sent, ...again.sent]).toEqual([])
   expect(terminals.mock.calls.every(([options]) => options?.method !== 'POST')).toBe(true)
 })
 

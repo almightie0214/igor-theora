@@ -8,7 +8,7 @@ import { Icon, IconButton } from './icons'
 import { useRead } from './useRead'
 import './terminal.css'
 
-interface Shell { n: number; name: string }
+interface Shell { n: number; name: string; end?: string }
 interface Job { n: number; command: string; ended_at?: string; exit_code: number; stopped?: string }
 /** GET /api/conversations/{id}/terminals */
 interface Terminals { tabs: Shell[]; background: Job[] }
@@ -47,14 +47,20 @@ function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: 
     term.current = screen
     const recolor = new MutationObserver(() => { screen.options.theme = themeOf(host) })
     recolor.observe(document.documentElement, {attributes: true, attributeFilter: ['class']})
-    let socket: WebSocket, stopped = false, ended = false
+    let socket: WebSocket, stopped = false, ended = false, retry = 0, delay = 250
     const open = () => socket?.readyState === WebSocket.OPEN
-    send.current = data => { if (open()) socket.send(new TextEncoder().encode(data)) }
+    send.current = data => {
+      if (!open()) return
+      // The console reads a message of at most 1 MiB; a long paste goes in pieces.
+      const bytes = new TextEncoder().encode(data)
+      for (let i = 0; i < bytes.length; i += 64 << 10) socket.send(bytes.subarray(i, i + (64 << 10)))
+    }
     const connect = () => {
       let first = true
+      clearTimeout(retry)
       socket = new WebSocket(location.origin.replace(/^http/, 'ws') + url)
       socket.binaryType = 'arraybuffer'
-      socket.onopen = () => { if (!readOnly) socket.send(JSON.stringify({cols: screen.cols, rows: screen.rows})) }
+      socket.onopen = () => { delay = 250; if (!readOnly) socket.send(JSON.stringify({cols: screen.cols, rows: screen.rows})) }
       socket.onmessage = e => {
         if (typeof e.data === 'string') {
           ended = true
@@ -67,11 +73,17 @@ function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: 
       }
       socket.onclose = e => {
         if (stopped || ended) return
-        if (e.code === 1013) connect() // fell behind the output: read the kept output again
-        else screen.write('\r\n\x1b[2m[연결 끊김' + (e.reason ? ': ' + e.reason : e.code === 1006 ? '' : ' ' + e.code) + ']\x1b[0m\r\n')
+        if (e.code === 1013) return connect() // fell behind the output: read the kept output again
+        // A phone drops its connection while asleep. The shell still runs until it ends: attach
+        // again, waiting longer each time, and read the output the console kept.
+        if (delay === 250) screen.write('\r\n\x1b[2m[연결 끊김' + (e.reason ? ': ' + e.reason : e.code === 1006 ? '' : ' ' + e.code) + ' · 다시 연결하는 중]\x1b[0m\r\n')
+        retry = window.setTimeout(connect, delay)
+        delay = Math.min(delay * 2, 10000)
       }
     }
     connect()
+    const shown = () => { if (document.visibilityState === 'visible' && !stopped && !ended && socket.readyState === WebSocket.CLOSED) connect() }
+    document.addEventListener('visibilitychange', shown)
     const typed = screen.onData(data => {
       // The phone's Ctrl key applies to the next letter typed.
       if (ctrlNext.current && data.length === 1) {
@@ -88,6 +100,8 @@ function Screen({url, readOnly, phone}: {url: string; readOnly: boolean; phone: 
     if (!readOnly && !phone) screen.focus()
     return () => {
       stopped = true
+      clearTimeout(retry)
+      document.removeEventListener('visibilitychange', shown)
       socket.close()
       sized.disconnect()
       recolor.disconnect()
@@ -145,7 +159,7 @@ export function TerminalView({conversation, version, choice, choose, phone}: {co
     {choice.job > 0 && list?.data && !job && <ErrorBand stage="터미널" text="이 백그라운드 명령의 출력이 더는 없음: 세션이 끝났거나 오래된 명령"/>}
     <div className="ttabs" role="tablist" aria-label="터미널 탭">
       {shells.map(s => <span key={'s' + s.n} className={'ttab' + (s === shell ? ' sel' : '')}>
-        <button role="tab" aria-selected={s === shell} title={s.name} onClick={() => choose({shell: s.n, job: 0})}>{s.name}</button>
+        <button role="tab" aria-selected={s === shell} title={s.end ? s.name + ' · ' + s.end : s.name} onClick={() => choose({shell: s.n, job: 0})}>{s.name}</button>
         <button className="x" title="탭 닫기" aria-label={s.name + ' 탭 닫기'} onClick={() => void close(s.n)}><Icon name="close"/></button></span>)}
       {jobs.map(j => {
         const state = !j.ended_at ? 'run pulse' : j.exit_code || j.stopped ? 'err' : 'ok'

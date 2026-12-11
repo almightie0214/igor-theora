@@ -149,9 +149,7 @@ func consoleHandler(ctx context.Context, db *store.Store, home, profile, addr, e
 		cancel()
 		api.catalogMu.Unlock()
 		api.stopLogin()
-		if err := api.conversations.Close(); err != nil {
-			fmt.Fprintln(os.Stderr, "터미널 셸 정리 실패:", err)
-		}
+		api.conversations.Close()
 		api.wg.Wait()
 	}, nil
 }

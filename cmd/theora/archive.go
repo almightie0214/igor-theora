@@ -294,7 +294,9 @@ func (a *consoleAPI) archiveItem(ctx context.Context, item store.ArchiveItem, de
 		return err
 	}
 	// An archived conversation keeps no shell; the item lock keeps new tabs from opening.
-	return a.conversations.CloseTerminals(p.id)
+	// The archive stands if a shell is not cleaned up; that shows as the conversation's notice.
+	a.conversations.CloseTerminals(p.id)
+	return nil
 }
 
 func archiveKind(id string) string {

@@ -90,6 +90,7 @@ type live struct {
 	lastCall        codex.Item
 	lastCallOffset  int64
 	approvedTask    *taskArgs
+	judgedTerminal  *terminalCheck
 	mode            string
 	model           config.Target // guarded by Engine.mu
 	posted          bool
@@ -151,15 +152,14 @@ func New(ctx context.Context, options Options) (*Engine, error) {
 		terms: terminals{tabs: map[string][]*TerminalTab{}, last: map[string]int{}}}, nil
 }
 
-// Close ends every session and shell tab. It reports shells it could not end.
-func (e *Engine) Close() error {
+// Close ends every session and shell tab.
+func (e *Engine) Close() {
 	e.mu.Lock()
 	e.cancel()
 	e.mu.Unlock()
 	// OpenTerminal checks the engine's end under the lock CloseTerminals takes.
-	err := e.CloseTerminals("")
+	e.CloseTerminals("")
 	e.wg.Wait()
-	return err
 }
 
 // Create starts a conversation in mode, or inherits the last conversation's mode.

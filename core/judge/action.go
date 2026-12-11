@@ -15,14 +15,16 @@ type Word struct {
 }
 
 type Action struct {
-	Tool         string            `json:"tool"`
-	Dir          string            `json:"dir"`
-	Command      string            `json:"command,omitempty"`
-	Env          map[string]string `json:"env,omitempty"`
-	Path         string            `json:"path,omitempty"`
-	Project      string            `json:"project,omitempty"`
-	Exists       *bool             `json:"exists,omitempty"`
-	Conversation []Word            `json:"conversation,omitempty"`
+	Tool    string            `json:"tool"`
+	Dir     string            `json:"dir"`
+	Command string            `json:"command,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	Path    string            `json:"path,omitempty"`
+	Project string            `json:"project,omitempty"`
+	// Terminal says that Command is typed into a person's shell as it stands, and shows its screen.
+	Terminal     string `json:"terminal,omitempty"`
+	Exists       *bool  `json:"exists,omitempty"`
+	Conversation []Word `json:"conversation,omitempty"`
 }
 
 var readOnlyQuestions = map[string]question{

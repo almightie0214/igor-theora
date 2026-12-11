@@ -2,13 +2,18 @@ package sandbox
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
+	"sync"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
 type terminalSys struct {
+	// mu keeps Resize and State off handles the shell's end or Close has closed: they are 0 then.
+	mu           sync.Mutex
 	console, job windows.Handle
 	in, out      *os.File
 }
@@ -61,9 +66,12 @@ func StartTerminal(_, dir string, cols, rows int) (*Terminal, error) {
 		windows.GetExitCodeProcess(info.Process, &code)
 		windows.CloseHandle(info.Process)
 		t.exit = int(code)
+		t.mu.Lock()
 		windows.TerminateJobObject(t.job, 1)
 		// Closing the console ends its host, so reading the output reaches its end.
 		windows.ClosePseudoConsole(t.console)
+		t.console = 0
+		t.mu.Unlock()
 		close(t.done)
 	}()
 	return t, nil
@@ -76,16 +84,39 @@ func size(cols, rows int) windows.Coord {
 func (t *Terminal) Read(p []byte) (int, error)  { return t.out.Read(p) }
 func (t *Terminal) Write(p []byte) (int, error) { return t.in.Write(p) }
 func (t *Terminal) Resize(cols, rows int) error {
-	select {
-	case <-t.done:
-		return nil
-	default:
-		return windows.ResizePseudoConsole(t.console, size(cols, rows))
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.console == 0 {
+		return nil // the shell ended
 	}
+	return windows.ResizePseudoConsole(t.console, size(cols, rows))
+}
+
+// State returns "" for the shell's folder, which Windows does not tell another process, when
+// the shell runs alone. A process the shell started may run in front or behind; which one
+// the job does not say, so any of them makes the terminal busy.
+func (t *Terminal) State() (string, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.job == 0 {
+		return "", errors.New("셸이 끝남")
+	}
+	var a accounting
+	if err := windows.QueryInformationJobObject(t.job, windows.JobObjectBasicAndIoAccountingInformation, uintptr(unsafe.Pointer(&a)), uint32(unsafe.Sizeof(a)), nil); err != nil {
+		return "", err
+	}
+	if a.active > 1 {
+		return "", fmt.Errorf("%w: 셸이 띄운 프로세스 %d개 (앞에서 도는지 뒤에서 도는지 가릴 수 없어 입력하지 않음)", ErrTerminalBusy, a.active-1)
+	}
+	return "", nil
 }
 
 func (t *Terminal) release() error {
 	err := windows.TerminateJobObject(t.job, 1)
 	<-t.done
-	return errors.Join(err, windows.CloseHandle(t.job), t.in.Close(), t.out.Close())
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	err = errors.Join(err, windows.CloseHandle(t.job), t.in.Close(), t.out.Close())
+	t.job = 0
+	return err
 }

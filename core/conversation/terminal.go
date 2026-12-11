@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
@@ -35,9 +37,8 @@ func (s *Screen) write(p []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.tail = append(s.tail, p...)
-	// Trimming only past twice the limit keeps writes cheap.
-	if len(s.tail) > 2*screenKeep {
-		s.tail = slices.Clone(s.tail[len(s.tail)-screenKeep:])
+	if over := len(s.tail) - screenKeep; over > 0 {
+		s.tail = s.tail[:copy(s.tail, s.tail[over:])]
 	}
 	for ch := range s.watchers {
 		select {
@@ -92,16 +93,77 @@ func (s *Screen) Watch() (past []byte, next <-chan []byte, stop func()) {
 func (s *Screen) Ended() string { s.mu.Lock(); defer s.mu.Unlock(); return s.end }
 
 // TerminalTab is a person's shell in the conversation's terminal view. Its number stays
-// unique in the conversation for the console's life.
+// unique in the conversation for the console's life. A tab whose shell ended stays, with
+// why, until the person closes it.
 type TerminalTab struct {
 	N       int    `json:"n"`
 	Name    string `json:"name"`
 	*Screen `json:"-"`
 	term    *sandbox.Terminal
+	mu      sync.Mutex // orders typing: the person's input and the assistant's lines
+	typed   bool       // the person typed after the last line they ended
+	gen     uint64     // counts the person's typing
 }
 
-func (t *TerminalTab) Input(p []byte) error        { _, err := t.term.Write(p); return err }
+func (t *TerminalTab) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]any{"n": t.N, "name": t.Name, "end": t.Ended()})
+}
+
+// terminalReports are what a terminal answers by itself (cursor position, device
+// attributes, focus, colors), not keys a person pressed.
+var terminalReports = regexp.MustCompile(`\x1b\[[0-9;?>]*[Rcn]|\x1b\[[IO]|\x1b\][0-9]+;[^\x07\x1b]*(\x07|\x1b\\)`)
+
+// Input types what the person typed on their page. Enter and Ctrl+C end a line.
+func (t *TerminalTab) Input(p []byte) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if keys := terminalReports.ReplaceAll(p, nil); len(keys) > 0 {
+		t.gen++
+		end := bytes.LastIndexAny(keys, "\r\n\x03")
+		t.typed = end < len(keys)-1
+	}
+	_, err := t.term.Write(p)
+	return err
+}
+
 func (t *TerminalTab) Resize(cols, rows int) error { return t.term.Resize(cols, rows) }
+
+// ready says where the shell is when a line typed now goes to the shell and only it,
+// and the count of the person's typing that stays while that holds.
+func (t *TerminalTab) ready() (dir string, gen uint64, err error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if why := t.Ended(); why != "" {
+		return "", 0, errors.New("탭의 셸이 끝남: " + why)
+	}
+	if t.typed {
+		return "", 0, errors.New("사람이 입력 중인 줄이 있음: 사람이 그 줄을 끝낸 뒤 다시 시도한다")
+	}
+	dir, err = t.term.State()
+	return dir, t.gen, err
+}
+
+// run types the assistant's line if the person typed nothing since gen and the shell still
+// has the terminal.
+func (t *TerminalTab) run(ctx context.Context, line string, gen uint64) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.gen != gen {
+		return errors.New("판정 뒤 사람이 탭에 입력함: 다시 시도한다")
+	}
+	if _, err := t.term.State(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	// ponytail: a write the turn gave up on ends when the terminal closes.
+	go func() { _, err := t.term.Write([]byte(line + "\r")); done <- err }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
 
 // terminals holds every conversation's open shell tabs, in opening order.
 type terminals struct {
@@ -152,9 +214,6 @@ func (e *Engine) OpenTerminal(id string, cols, rows int) (*TerminalTab, error) {
 			why += " · 종료 코드 " + strconv.Itoa(code)
 		}
 		tab.finish(why)
-		e.terms.mu.Lock()
-		e.terms.tabs[id] = slices.DeleteFunc(e.terms.tabs[id], func(t *TerminalTab) bool { return t == tab })
-		e.terms.mu.Unlock()
 		e.terminalsChanged(id)
 	}()
 	return tab, nil
@@ -182,30 +241,56 @@ func (e *Engine) Terminal(id string, n int) (*TerminalTab, error) {
 	return nil, fmt.Errorf("터미널 탭 %d 없음. 열린 탭: %s", n, strings.Join(names, ", "))
 }
 
-// CloseTerminal ends a shell tab: the shell and every process it started.
+// CloseTerminal ends a shell tab: the shell and every process it started, and removes it.
 func (e *Engine) CloseTerminal(id string, n int) error {
-	tab, err := e.Terminal(id, n)
-	if err != nil {
+	e.terms.mu.Lock()
+	tabs := e.terms.tabs[id]
+	i := slices.IndexFunc(tabs, func(t *TerminalTab) bool { return t.N == n })
+	if i < 0 {
+		e.terms.mu.Unlock()
+		_, err := e.Terminal(id, n)
 		return err
 	}
-	return tab.term.Close()
+	tab := tabs[i]
+	e.terms.tabs[id] = slices.Delete(slices.Clone(tabs), i, i+1)
+	e.terms.mu.Unlock()
+	e.terminalsChanged(id)
+	return terminalClose(tab)
 }
 
-// CloseTerminals ends all of a conversation's shell tabs, or every conversation's for id "".
-func (e *Engine) CloseTerminals(id string) error {
+// CloseTerminals ends and removes all of a conversation's shell tabs, or every
+// conversation's for id "". What a shell left behind shows in its conversation and on the
+// console's error output.
+func (e *Engine) CloseTerminals(id string) {
 	e.terms.mu.Lock()
-	var tabs []*TerminalTab
+	closing := map[string][]*TerminalTab{}
 	for c, list := range e.terms.tabs {
 		if id == "" || c == id {
-			tabs = append(tabs, list...)
+			closing[c] = list
+			delete(e.terms.tabs, c)
 		}
 	}
 	e.terms.mu.Unlock()
-	var err error
-	for _, t := range tabs {
-		err = errors.Join(err, t.term.Close())
+	for c, tabs := range closing {
+		var err error
+		for _, t := range tabs {
+			err = errors.Join(err, terminalClose(t))
+		}
+		if err != nil {
+			line := "터미널 셸 정리 실패: " + err.Error()
+			fmt.Fprintln(os.Stderr, c, line)
+			if record := e.Store.ConversationEvent(c, "notice", "turn", line, map[string]string{"text": line}); record != nil {
+				fmt.Fprintln(os.Stderr, c, line, record)
+			}
+		}
 	}
-	return err
+}
+
+func terminalClose(t *TerminalTab) error {
+	if err := t.term.Close(); err != nil {
+		return fmt.Errorf("탭 %d %s: %w", t.N, t.Name, err)
+	}
+	return nil
 }
 
 func (e *Engine) terminalsChanged(id string) {
@@ -247,6 +332,50 @@ func lastLines(text string, n int) string {
 // terminalQuiet is how long a terminal_run waits for more output before it answers.
 const terminalQuiet = time.Second
 
+// terminalCheck is the tab state a terminal command was judged in.
+type terminalCheck struct {
+	tab     *TerminalTab
+	gen     uint64
+	command string
+}
+
+// powershellPrompt is PowerShell's default prompt, the folder Windows tells only the screen.
+var powershellPrompt = regexp.MustCompile(`(?m)^PS (.+)>\z`)
+
+// terminalAsk fills a terminal command's ask with its tab as it stands: the line runs in
+// the person's shell, in its folder and its state, only when the shell alone reads it.
+func (l *live) terminalAsk(p *Pending, arguments string) error {
+	l.judgedTerminal = nil
+	var a struct {
+		Tab     int
+		Command string
+	}
+	if err := json.Unmarshal([]byte(arguments), &a); err != nil {
+		return err
+	}
+	// Tab completes, arrows recall history, Ctrl keys edit: what runs would not be what was judged.
+	if strings.IndexFunc(a.Command, unicode.IsControl) >= 0 {
+		return errors.New("명령에 제어 문자(줄바꿈, 탭, Esc, Ctrl 키 등)가 있음: 한 줄의 글자만 입력한다")
+	}
+	tab, err := l.Terminal(l.c.ID, a.Tab)
+	if err != nil {
+		return err
+	}
+	dir, gen, err := tab.ready()
+	if err != nil {
+		return err
+	}
+	past, _, stop := tab.Watch()
+	stop()
+	p.Screen = lastLines(plainText(past), 15)
+	if m := powershellPrompt.FindStringSubmatch(p.Screen); dir == "" && m != nil {
+		dir = m[1]
+	}
+	p.Dir = cmp.Or(dir, "알 수 없음")
+	l.judgedTerminal = &terminalCheck{tab, gen, a.Command}
+	return nil
+}
+
 // terminalTools read the person's terminal tabs and type into them.
 func (l *live) terminalTools() []session.HarnessTool {
 	var a struct {
@@ -273,21 +402,20 @@ func (l *live) terminalTools() []session.HarnessTool {
 				stop()
 				return lastLines(plainText(past), max(1, a.Lines)), nil
 			}),
-		harness("terminal_run", "사람의 터미널 탭에 명령 한 줄을 입력한다. 샌드박스 밖 셸이라 격리 밖 실행과 같은 권한 확인을 거친다. 출력이 1초 멈출 때까지 기다려 그 사이 출력을 돌려준다. 이어지는 출력은 terminal_read로 읽는다.",
+		harness("terminal_run", "사람의 터미널 탭에 명령 한 줄을 입력한다. 그 셸의 지금 폴더와 상태에서 돌고, 샌드박스 밖이라 격리 밖 실행과 같은 권한 확인을 거친다. 사람이 줄을 치는 중이거나 셸 말고 다른 프로그램이 돌면 입력하지 않는다. 출력이 1초 멈출 때까지 기다려 그 사이 출력을 돌려준다. 이어지는 출력은 terminal_read로 읽는다.",
 			map[string]any{"tab": integer, "command": map[string]string{"type": "string"}}, []string{"tab", "command"}, func(ctx context.Context, raw json.RawMessage) (string, error) {
 				if err := parse(raw); err != nil {
 					return "", err
 				}
-				if strings.ContainsAny(a.Command, "\r\n") {
-					return "", errors.New("명령은 한 줄이어야 함")
+				judged := l.judgedTerminal
+				l.judgedTerminal = nil
+				if judged == nil || judged.tab.N != a.Tab || judged.command != a.Command {
+					return "", errors.New("판정한 터미널 입력이 없음")
 				}
-				tab, err := l.Terminal(l.c.ID, a.Tab)
-				if err != nil {
-					return "", err
-				}
+				tab := judged.tab
 				_, next, stop := tab.Watch()
 				defer stop()
-				if err := tab.Input([]byte(a.Command + "\r")); err != nil {
+				if err := tab.run(ctx, a.Command, judged.gen); err != nil {
 					return "", err
 				}
 				var out []byte

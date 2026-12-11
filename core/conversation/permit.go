@@ -62,7 +62,7 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 }
 
 // shellAsk fills a shell call's ask. The person's terminal runs outside the sandbox,
-// so a terminal command is judged as a host shell.
+// so a terminal command is judged as a host shell; terminalAsk gives its folder.
 func shellAsk(tool, dir string, host bool, env json.RawMessage, p *Pending) error {
 	p.Dir, p.Host = dir, host || tool == "terminal_run"
 	if env == nil {
@@ -84,10 +84,14 @@ func (l *live) permit(ctx context.Context, call codex.Item, read func(string) (s
 		return "", nil
 	}
 	p.Action, p.Target = action, t
-	if action == "shell" {
+	if call.Name == "terminal_run" {
+		if err := l.terminalAsk(&p, call.Arguments); err != nil {
+			return "error: " + err.Error(), nil
+		}
+	}
+	if call.Name == "shell" {
 		p.Dir = shellDirectory(l.c.Repo, p.Dir)
-		// A terminal command is typed into the person's shell, never answered by reading.
-		if read != nil && call.Name == "shell" {
+		if read != nil {
 			out, err := readShell(t, sandbox.ShellName, p.Dir, func(path string) (string, bool, error) {
 				r := Pending{ID: rand.Text(), Action: "read", Tool: "read", Target: path, Summary: short(path)}
 				if out, err := l.permitCall(ctx, r); out != "" || err != nil {

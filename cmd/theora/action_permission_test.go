@@ -38,10 +38,10 @@ func actionConsole(t *testing.T, classifier testdir.Answer, prepare ...func(repo
 }
 
 type actionJudgeState struct {
-	Tool, Command, Dir, Path, Project string
-	Env                               map[string]string
-	Exists                            *bool
-	Conversation                      []struct{ Role, Text string }
+	Tool, Command, Dir, Path, Project, Terminal string
+	Env                                         map[string]string
+	Exists                                      *bool
+	Conversation                                []struct{ Role, Text string }
 }
 
 func actionState(t *testing.T, q codex.Request) actionJudgeState {

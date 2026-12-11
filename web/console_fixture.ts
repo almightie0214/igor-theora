@@ -60,6 +60,7 @@ class ConsoleEvents extends EventTarget {
 export class ConsoleSocket extends EventTarget {
   static opened: ConsoleSocket[] = []
   static readonly OPEN = 1
+  static readonly CLOSED = 3
   readyState = 0
   binaryType = 'blob'
   sent: unknown[] = []
@@ -73,6 +74,8 @@ export class ConsoleSocket extends EventTarget {
   }
   send(data: unknown) { this.sent.push(data) }
   close() { this.readyState = 3 }
+  /** The connection drops without the console ending the stream, as a phone's does while asleep. */
+  drop() { this.readyState = 3; this.onclose?.(new CloseEvent('close', {code: 1006})) }
   /** The console sends output bytes, or its {"end"} message. */
   receive(data: string | Uint8Array) { this.onmessage?.(new MessageEvent('message', {data: typeof data === 'string' ? data : data.buffer})) }
 }

@@ -16,7 +16,8 @@ function Why({p, mode}: {p: Pending; mode: Mode}) {
   return <>
     {p.reason && <div>{p.reason}</div>}
     {p.rule ? <div>{ruleActions[p.rule.action][0]} <code>{p.rule.target}</code> 묻기 규칙</div> : !p.reason && <div>규칙에 없음 · {modes[mode]} 모드</div>}
-    {p.dir && <div>작업 폴더 <code>{p.dir}</code></div>}
+    {p.dir && <div>{p.tool === 'terminal_run' ? '셸의 지금 폴더' : '작업 폴더'} <code>{p.dir}</code></div>}
+    {p.screen && <details><summary>터미널 화면 끝</summary><pre>{p.screen}</pre></details>}
     {p.env && Object.keys(p.env).length > 0 && <pre aria-label="모델이 준 환경 변수">{Object.entries(p.env).map(([name,value]) => `${name}=${value}`).join('\n')}</pre>}
   </>
 }
