@@ -118,8 +118,8 @@ export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard
 /** What a drawing in the chat can do: open big in the panel, or go on the canvas. */
 export interface VisualActions { open: (v: Visual) => void; toCanvas: (v: Visual) => void }
 
-export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anchor,setCard,openCard}: CardPanelProps & {
-  openFile?: (path: string, line?: number) => void; visual?: VisualActions; view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: string; refresh: () => void; anchor: string
+export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anchor,jump=0,setCard,openCard}: CardPanelProps & {
+  openFile?: (path: string, line?: number) => void; visual?: VisualActions; view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: string; refresh: () => void; anchor: string; jump?: number
 }) {
   const [older,setOlder] = useState<Item[]>([])
   const [end,setEnd] = useState(false)
@@ -175,10 +175,12 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
   },[view,stream,older])
   const jumped = useRef('')
   // #word-<seq> is a human word; #call-<event> is a tool call, shown in its turn's opened tool list.
+  // A new jump count moves to the same anchor again.
   useEffect(() => {
+    const key = anchor + '/' + jump
     const call = /^#call-(\d+)$/.exec(anchor)
     if (!call && !/^#word-\d+$/.test(anchor)) { jumped.current=''; return }
-    if (jumped.current === anchor) return
+    if (jumped.current === key) return
     let id = anchor.slice(1)
     if (call) {
       const target = Number(call[1])
@@ -188,11 +190,11 @@ export function Chat({view,tasks,current,open,openFile,visual,stream,refresh,anc
     }
     const node = id && document.getElementById(id)
     if (node) {
-      node.scrollIntoView({block:'center'}); bottom.current=false; jumped.current=anchor
+      node.scrollIntoView({block:'center'}); bottom.current=false; jumped.current=key
       if (call) { node.classList.add('jump'); setTimeout(() => node.classList.remove('jump'), 1200) }
     }
     else if (more && !error) void previous()
-  },[anchor,view,older,end,error,opened])
+  },[anchor,jump,view,older,end,error,opened])
   function pendingCard(p: Pending) {
     return p.kind === 'question'
       ? <QuestionCard key={p.id} p={p} conversation={view.id} refresh={refresh} setCard={setCard} openCard={openCard}/>

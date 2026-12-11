@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -13,12 +14,24 @@ import (
 	"github.com/almightie0214/igor-theora/core/permission"
 )
 
-func (l *live) actionJudge() judge.Checker {
+// actionJudge serves a tool call when call is set; a connection's ruling belongs to no call.
+func (l *live) actionJudge(call bool) judge.Checker {
 	l.Engine.mu.Lock()
 	checker := l.checker
 	l.Engine.mu.Unlock()
-	checker.Usage = func(response codex.Response) error { return l.Store.ConversationUsage(l.c.ID, "judge", response) }
+	checker.Usage = func(response codex.Response) error {
+		if call {
+			l.serve("judge")
+		}
+		return l.Store.ConversationUsage(l.c.ID, "judge", response)
+	}
 	return checker
+}
+
+func (l *live) serve(role string) {
+	if !slices.Contains(l.served, role) {
+		l.served = append(l.served, role)
+	}
 }
 
 func (x *executor) networkRule(host string) (bool, string, bool) {
@@ -44,7 +57,7 @@ func (x *executor) decideNetwork(ctx context.Context, host string, port int, com
 	allow, reason := x.network.Decide(ctx, host, port, func() (bool, string) {
 		mode := l.currentMode()
 		if mode == "auto" {
-			checker := l.actionJudge()
+			checker := l.actionJudge(false)
 			return checker.Network(ctx, l.turnWork(), commands, host, port)
 		}
 		p := Pending{Kind: "permission", ID: rand.Text(), Action: "web", Tool: "network", Target: host, Summary: fmt.Sprintf("%s:%d\n%s", host, port, strings.Join(commands, "\n"))}
@@ -83,7 +96,7 @@ func (l *live) permitMCP(ctx context.Context, p Pending, args json.RawMessage) (
 			return out, err
 		}
 	} else {
-		checker := l.actionJudge()
+		checker := l.actionJudge(true)
 		if ok, reason := checker.MCP(ctx, l.turnWork(), p.Target, args); !ok {
 			return blocked + reason, nil
 		}

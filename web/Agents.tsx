@@ -10,14 +10,14 @@ import './agents.css'
 interface RoleModel { role: string; provider: string; model: string; calls: number; last_at: string; call: number | null }
 interface AgentSession { id: number; role: string; piece: string | null; started_at: string; ended_at: string | null; provider: string; model: string }
 interface AgentTask extends Task { sessions: AgentSession[]; pieces: {id: string; status: string; reviews: number}[] }
-interface Job { command: string; started_at: string; ended_at?: string; exit_code: number; stopped?: string; error?: string }
+interface Job { command: string; started_at: string; ended_at?: string; exit_code: number; stopped?: string }
 /** GET /api/conversations/{id}/agents */
 export interface Agents { roles: RoleModel[]; tasks: AgentTask[]; background: Job[] }
 
 type State = 'run' | 'done' | 'fail' | ''
 interface Node {
   key: string; mark: [string, string]; name: string; sub: ReactNode; state: State; word: string
-  go?: () => void; hint?: string; kids: Node[]; fold?: boolean
+  go?: () => void; hint?: string; kids: Node[]; fold?: boolean // fold: a Task, its sessions behind +/−
 }
 
 const brands: [string, string, string][] = [['opus', 'O', '#c96442'], ['sonnet', 'S', '#a8573c'], ['haiku', 'H', '#b8664a'], ['gpt', 'G', '#10a37f']]
@@ -34,9 +34,9 @@ function tree(view: View, data: Agents, open: (id: string) => boolean, chat: (ca
   const node = (n: Partial<Node> & Pick<Node, 'key' | 'name' | 'sub'>): Node =>
     ({mark: ['?', '#55555e'], state: '', word: words[n.state || ''], kids: [], ...n})
   const jobs = data.background.map((j, i) => {
-    const state: State = !j.ended_at ? 'run' : j.exit_code || j.stopped || j.error ? 'fail' : 'done'
+    const state: State = !j.ended_at ? 'run' : j.exit_code || j.stopped ? 'fail' : 'done'
     return node({key: 'bg' + i, mark: ['>_', '#55555e'], name: j.command, sub: <Elapsed start={j.started_at} end={j.ended_at ?? null}/>, state,
-      word: state === 'fail' && !j.stopped ? (j.error ? '오류' : 'exit ' + j.exit_code) : words[state]})
+      word: state === 'fail' && !j.stopped ? 'exit ' + j.exit_code : words[state]})
   })
   const readers = readerOrder.flatMap(role => data.roles.filter(r => r.role === role)).map(r => node({key: 'role-' + r.role, mark: mark(r.model),
     name: roleNames[r.role] ?? roleName(r.role), sub: r.model + ' · ' + timeOf(r.last_at), word: r.calls + '회',
@@ -104,7 +104,7 @@ export function AgentGraph({view, data, compact, chat, go}: {view: View; data: A
       const n = m.n, x = X(m), y = Y(m), unfolded = n.fold && open(n.key)
       const stat = n.state === 'run' ? <i className="dot run"/> : n.state === 'done' ? <span className="ck">✓</span> : n.state === 'fail' ? <i className="dot err"/> : null
       return <Fragment key={n.key}>
-        <div className={'gnode ' + n.state} style={{left: x, top: y, width: W, height: H}} title={n.hint}
+        <div className={'gnode ' + n.state + (n.fold ? ' tk' : '')} style={{left: x, top: y, width: W, height: H}} title={n.hint}
           {...n.go && {role: 'button', tabIndex: 0, onClick: n.go, 'aria-label': [n.name, typeof n.sub === 'string' && n.sub, n.word, n.hint].filter(Boolean).join(' · '),
             onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); n.go!() } }}}>
           <span className="mi" style={{'--k': n.mark[1]} as CSSProperties}>{n.mark[0]}</span>

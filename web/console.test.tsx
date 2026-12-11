@@ -381,13 +381,17 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
     {id: 1, kind: 'human', seq: 1, text: 'Read the page.', recorded_at: stamp},
     {id: 5, kind: 'tools', recorded_at: stamp, calls: [{name: 'web_read', summary: 'web_read https://example.test', exit_code: null, paths: []}]},
     {id: 6, kind: 'assistant', text: 'Read it.', recorded_at: stamp}]})
-  reply('/api/conversations/spring/agents', {
+  const graph = {
     roles: [{role: 'assistant', provider: 'claude', model: 'claude-opus-5-5', calls: 3, last_at: stamp, call: null},
       {role: 'reader', provider: 'claude', model: 'claude-haiku-5', calls: 9, last_at: stamp, call: 5}],
     background: [{command: 'npm run dev', started_at: stamp, exit_code: 0}],
     tasks: [{...running, sessions: [session(1, 'orchestrator', null, 'claude-opus-5-5'), session(2, 'implementer', 'p1', 'gpt-6.2-astra')],
       pieces: [{id: 'p1', status: 'running', reviews: 0}]},
-    {...landed, sessions: [session(3, 'orchestrator', null, 'claude-opus-5-5', stamp)], pieces: []}]})
+    {...landed, sessions: [session(3, 'orchestrator', null, 'claude-opus-5-5', stamp)], pieces: []}]}
+  const agents = vi.fn(() => Response.json(graph))
+  reply('/api/conversations/spring/agents', agents)
+  const taskList = vi.fn(() => Response.json([]))
+  reply('/api/tasks', taskList)
   await open(path + '/panel/agents')
   const names = () => [...document.querySelectorAll('.gnode .tx b')].map(b => b.textContent)
   await element('.gnode', 'p1 · 구현자')
@@ -396,6 +400,16 @@ it('관계도는 대화 도우미에서 백그라운드 명령·읽는 모델·T
   expect((await element('.gnode', '대화 도우미')).textContent).toContain('claude-opus-5-5 · 묻기')
   expect((await element('.gnode', 'p1 · 구현자')).textContent).toContain('gpt-6.2-astra · 리뷰 0')
   expect((await element('.gnode', 'npm run dev')).getAttribute('role')).toBeNull()
+  // The graph reads again for its own Tasks' sessions and its own background commands, not for another Task.
+  const reads = agents.mock.calls.length, lists = taskList.mock.calls.length
+  sendEvent('session', {task: 'T-99'})
+  sendEvent('task_status', {task: 'T-99'})
+  await vi.waitFor(() => expect(taskList.mock.calls.length).toBeGreaterThan(lists))
+  expect(agents).toHaveBeenCalledTimes(reads)
+  sendEvent('session', {task: 'T-12'})
+  await vi.waitFor(() => expect(agents).toHaveBeenCalledTimes(reads + 1))
+  sendEvent('background', {conversation: 'spring'})
+  await vi.waitFor(() => expect(agents).toHaveBeenCalledTimes(reads + 2))
   ;(await button('T-11 펼치기')).click()
   await vi.waitFor(() => expect(names().filter(n => n === '조율자')).toHaveLength(2))
   // The reading model opens the turn's tool list at the call it served.

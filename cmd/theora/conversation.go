@@ -20,13 +20,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/judge"
 	"github.com/almightie0214/igor-theora/core/permission"
 	"github.com/almightie0214/igor-theora/core/provider"
-	"github.com/almightie0214/igor-theora/core/sandbox"
 	"github.com/almightie0214/igor-theora/core/session"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (a *consoleAPI) openConversations(ctx context.Context) error {
-	opts := conversation.Options{Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta,
+	opts := conversation.Options{Home: a.home, Profile: a.profile, Store: a.db, Worker: filepath.Join(filepath.Dir(a.executable), workerName), Delta: a.publishDelta, JobsChanged: a.publishJobs,
 		RunTask: a.startDetached,
 		StopTask: func(id, reason string) error {
 			return a.signalStop(id, store.StopRequest{By: "conversation", Where: "대화 도우미", Why: reason})
@@ -240,7 +239,7 @@ func (a *consoleAPI) conversationAgents(r *http.Request) (any, error) {
 	}
 	return struct {
 		store.ConversationAgents
-		Background []sandbox.Job `json:"background"`
+		Background []conversation.Job `json:"background"`
 	}{agents, a.conversations.Background(id)}, nil
 }
 func (a *consoleAPI) restoreTurn(r *http.Request) (any, error) {

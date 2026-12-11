@@ -21,6 +21,8 @@ type Hooks = {
   stream?(delta?: Delta): void
   currentTask(): string
   refreshState(taskIds: Set<string>): void
+  /** Tasks whose sessions, pieces or status changed, and whether the current conversation's background commands did. */
+  agents?(taskIds: Set<string>, background: boolean): void
   refreshDetail(): void
   reset(): void
   connection(state: 'connecting' | 'open' | 'error', missed?: number): void
@@ -39,6 +41,8 @@ export function connectEvents(hooks: Hooks) {
   let dirtyTask = ''
   let dirtyState = new Set<string>()
   let conversations = new Set<string>()
+  let agentTasks = new Set<string>()
+  let background = false
   let resetPending = false
 
   function schedule() {
@@ -59,6 +63,11 @@ export function connectEvents(hooks: Hooks) {
     if (conversations.size) {
       hooks.conversations?.(conversations)
       conversations = new Set()
+    }
+    if (agentTasks.size || background) {
+      hooks.agents?.(agentTasks, background)
+      agentTasks = new Set()
+      background = false
     }
     if (resetPending) {
       resetPending = false
@@ -123,6 +132,13 @@ export function connectEvents(hooks: Hooks) {
         hooks.settings?.()
         return
       }
+      if (event.type === 'background') {
+        if (JSON.parse(event.data).conversation === hooks.currentConversation?.()) {
+          background = true
+          schedule()
+        }
+        return
+      }
       if (event.type === 'delta') {
         const delta: Delta = JSON.parse(event.data)
         if (delta.conversation === hooks.currentConversation?.()) hooks.stream?.(delta)
@@ -151,11 +167,12 @@ export function connectEvents(hooks: Hooks) {
         }
         if (event.type === 'message') conversations.add(hooks.currentConversation?.() || '')
         if (stateKinds.includes(event.type)) dirtyState.add(task)
+        if (task && (event.type === 'session' || stateKinds.includes(event.type))) agentTasks.add(task)
         if (task === hooks.currentTask()) dirtyTask = task
       }
-      if (conversations.size || resetPending || dirtyState.size || missed || (dirtyTask && detailTimer === undefined)) schedule()
+      if (conversations.size || agentTasks.size || resetPending || dirtyState.size || missed || (dirtyTask && detailTimer === undefined)) schedule()
     }
-    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'delta', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
+    for (const kind of [...stateKinds, ...detailKinds, 'settings', 'delta', 'background', 'session', 'turn', 'permission', 'question', 'status', 'todo', 'reset', 'ready']) {
       source.addEventListener(kind, receive as EventListener)
     }
     schedule()

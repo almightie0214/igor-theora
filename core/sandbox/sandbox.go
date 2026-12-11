@@ -104,6 +104,7 @@ type Worker struct {
 	mu       sync.Mutex
 	pending  map[uint64]chan response
 	broken   error
+	finished func(uint64, Result) // set by OnFinish
 }
 
 //go:embed launch.mjs

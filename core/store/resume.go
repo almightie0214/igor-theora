@@ -177,7 +177,12 @@ func (s *Store) LastSession(task, piece, role string) (Checkpoint, error) {
 	return c, err
 }
 func (s *Store) ReopenSession(id int64) error {
-	return changedOne(s.exec("UPDATE sessions SET ended_at=NULL,end_reason=NULL WHERE id=?", id))
+	return s.write(func(tx *sql.Tx) error {
+		if err := changedOne(tx.Exec("UPDATE sessions SET ended_at=NULL,end_reason=NULL WHERE id=?", id)); err != nil {
+			return err
+		}
+		return sessionEvent(tx, id, "다시 엶")
+	})
 }
 
 func (s *Store) RestartPiece(task, id string) error {

@@ -95,6 +95,8 @@ func (l *live) recordItem(ev session.Event) error {
 
 func (l *live) recordTool(ev session.Event) error {
 	item := ev.Item
+	served := l.served
+	l.served = nil
 	call := l.lastCall
 	if call.CallID != item.CallID {
 		call = codex.Item{Name: item.Name, CallID: item.CallID}
@@ -128,6 +130,9 @@ func (l *live) recordTool(ev session.Event) error {
 	data := map[string]any{"name": call.Name, "summary": line, "exit_code": exit, "paths": outputPaths(item.Output)}
 	if visual, ok := l.visual(item); ok {
 		data["visual"] = visual
+	}
+	if len(served) > 0 {
+		data["served"] = served
 	}
 	if l.judgeChanged {
 		data["judge_denials"] = l.judgeDenials

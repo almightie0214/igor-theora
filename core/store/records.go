@@ -71,8 +71,18 @@ func (s *Store) Event(task string, round int, piece, role, kind, summary, transc
 	return changedOne(s.exec(insertEvent, task, round, piece, role, kind, summary, transcript, stamp(), data))
 }
 
+// Usage records a Task session's answer. The session's first answer names its model, so it is also an event.
 func (s *Store) Usage(task string, round int, piece, role string, sessionID int64, provider, model, account string, usage codex.Usage) error {
-	return changedOne(insertUsage(s.exec, task, "", &round, piece, role, sessionID, provider, model, account, usage))
+	return s.write(func(tx *sql.Tx) error {
+		if err := changedOne(insertUsage(tx.Exec, task, "", &round, piece, role, sessionID, provider, model, account, usage)); err != nil || sessionID == 0 {
+			return err
+		}
+		var rows int
+		if err := tx.QueryRow("SELECT count(*) FROM (SELECT 1 FROM usage WHERE session_id=? LIMIT 2)", sessionID).Scan(&rows); err != nil || rows > 1 {
+			return err
+		}
+		return sessionEvent(tx, sessionID, "모델 "+model)
+	})
 }
 
 // A row belongs to a task or a conversation; the other is left empty.

@@ -63,7 +63,9 @@ func TestSRTConversationInheritsLatestMode(t *testing.T) {
 	nextMode("full")
 }
 
-func TestConversationRestoresFilesWithoutGit(t *testing.T) {
+func TestSRTConversationRestoresFilesWithoutGit(t *testing.T) {
+	// The registered Task runs its checks in srt.
+	testdir.SRT(t)
 	home, profile := configuredHome(t)
 	base := testdir.New(t)
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.ToSlash(base)+string(os.PathListSeparator)+filepath.ToSlash(filepath.Dir(home)))
@@ -503,6 +505,11 @@ func (c repoInitChat) checkApproval() {
 	view := c.chatFinish(register)
 	if len(view.Tasks) != 1 || view.Tasks[0].Base != repoInitBranch {
 		t.Fatalf("registered Tasks: %+v", view.Tasks)
+	}
+	var g agentGraph
+	c.get(c.path+"/agents", &g)
+	if len(g.Tasks) != 1 || g.Tasks[0].ID != view.Tasks[0].ID {
+		t.Fatalf("agent graph Tasks of the registering conversation: %+v", g.Tasks)
 	}
 	c.checkFirstCommit()
 	c.checkRestore(register)

@@ -5,16 +5,52 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
-	"github.com/almightie0214/igor-theora/core/sandbox"
+	"github.com/almightie0214/igor-theora/core/conversation"
 	"github.com/almightie0214/igor-theora/core/store"
 	"github.com/almightie0214/igor-theora/internal/testdir"
 )
 
 type agentGraph struct {
 	store.ConversationAgents
-	Background []sandbox.Job
+	Background []conversation.Job
+}
+
+// nextEvent returns the next event of kind whose data contains want; it fails only when no event arrives for 30 s.
+func nextEvent(t *testing.T, events <-chan consoleEvent, kind, want string) consoleEvent {
+	t.Helper()
+	for {
+		select {
+		case e, ok := <-events:
+			if !ok {
+				t.Fatalf("event stream closed waiting for %s %s", kind, want)
+			}
+			if e.Kind == kind && strings.Contains(e.Data, want) {
+				return e
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatalf("no event while waiting for %s %s", kind, want)
+		}
+	}
+}
+
+// checkSessionEvents waits until each session change the graph shows reached the console's events.
+func checkSessionEvents(t *testing.T, events <-chan consoleEvent, task store.AgentTask) {
+	t.Helper()
+	missing := map[string]bool{}
+	for _, s := range task.Sessions {
+		missing[s.Role+" 시작"], missing[s.Role+" 모델 "+s.Model], missing[s.Role+" 끝 "+*s.EndReason] = true, true, true
+	}
+	for len(missing) > 0 {
+		var e store.Event
+		if err := json.Unmarshal([]byte(nextEvent(t, events, "session", `"task":"`+task.ID+`"`).Data), &e); err != nil {
+			t.Fatal(err)
+		}
+		delete(missing, e.Summary)
+	}
 }
 
 // Behavior 103: after a conversation's Task runs its pieces, the agent graph names each
@@ -63,4 +99,5 @@ func TestConversationAgentGraph(t *testing.T) {
 	if !slices.Equal(sessions, want) {
 		t.Fatalf("sessions %q, want %q", sessions, want)
 	}
+	checkSessionEvents(t, events, task)
 }

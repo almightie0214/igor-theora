@@ -31,6 +31,7 @@ type Options struct {
 	Profile      string // the user profile: its secrets stay out of reach, ~ in paths names it
 	Store        *store.Store
 	Delta        func(id string, d codex.StreamEvent)
+	JobsChanged  func(id string) // a background command of the conversation started or ended
 	TaskStatus   func(context.Context, string) (string, error)
 	RunTask      func(context.Context, string) error
 	StopTask     func(id, reason string) error
@@ -69,6 +70,7 @@ type live struct {
 	fileTurn     bool
 	judgeDenials int
 	judgeChanged bool
+	served       []string // roles whose model served the running tool call, recorded with its output
 	done         chan struct{}
 	*Engine
 	reader          session.Provider
@@ -311,6 +313,7 @@ func (l *live) run(ctx context.Context, branch string) error {
 		l.leftover(errors.Join(worker.Close(), fileio.RemoveAll(workers)))
 	}()
 	x := &executor{Worker: worker, l: l, life: ctx}
+	x.watchJobs(worker)
 	l.mu.Lock()
 	l.exec = x
 	if l.mode != "full" {

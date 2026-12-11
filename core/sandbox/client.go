@@ -5,11 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
-	"slices"
 	"strings"
-	"time"
 )
 
 func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
@@ -30,11 +27,14 @@ func (w *Worker) receive(dec *json.Decoder, reader *os.File) {
 		}
 		if c := w.commands[res.Finished]; c != nil {
 			c.active = false
-			c.end(res)
 		}
+		finished := w.finished
 		ch := w.pending[res.ID]
 		delete(w.pending, res.ID)
 		w.mu.Unlock()
+		if res.Finished != 0 && finished != nil {
+			finished(res.Finished, res.Result)
+		}
 		if ch != nil {
 			ch <- res
 		}
@@ -49,10 +49,8 @@ func (w *Worker) send(req request) (<-chan response, error) {
 		return nil, err
 	}
 	switch req.Op {
-	case "run":
+	case "run", "background":
 		w.commands[req.ID] = &runningCommand{line: req.Line, active: true}
-	case "background":
-		w.commands[req.ID] = &runningCommand{line: req.Line, active: true, background: true, started: time.Now()}
 	case "spawn":
 		w.commands[req.ID] = &runningCommand{line: strings.Join(req.Argv, " "), active: true}
 	}
@@ -77,10 +75,6 @@ func (w *Worker) reply(ch <-chan response) (response, error) {
 	}
 	if res.Error != "" {
 		w.commandResult(res.ID, &res.Result, true)
-		// A background command that failed to start never ran.
-		w.mu.Lock()
-		delete(w.commands, res.ID)
-		w.mu.Unlock()
 		return res, errors.New(res.Error)
 	}
 	return res, nil
@@ -113,28 +107,12 @@ func (w *Worker) Run(ctx context.Context, c Command) (Result, bool, error) {
 	return res.Result, res.Done, err
 }
 
-// Job is a background command as the worker last reported it.
-type Job struct {
-	Command   string    `json:"command"`
-	StartedAt time.Time `json:"started_at"`
-	EndedAt   time.Time `json:"ended_at,omitzero"`
-	Exit      int       `json:"exit_code"`
-	Stopped   string    `json:"stopped,omitempty"`
-	Error     string    `json:"error,omitempty"`
-}
-
-// Jobs lists the background commands started on this worker, oldest first.
-// ponytail: ended commands stay until the worker closes; prune them if a session starts thousands.
-func (w *Worker) Jobs() []Job {
+// OnFinish has f called with each background command's id and end, as the worker reports it.
+// Spawned processes report their end with an empty result.
+func (w *Worker) OnFinish(f func(id uint64, end Result)) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
-	jobs := []Job{}
-	for _, id := range slices.Sorted(maps.Keys(w.commands)) {
-		if c := w.commands[id]; c.background {
-			jobs = append(jobs, Job{Command: c.line, StartedAt: c.started, EndedAt: c.ended, Exit: c.exit, Stopped: c.stopped, Error: c.err})
-		}
-	}
-	return jobs
+	w.finished = f
+	w.mu.Unlock()
 }
 
 func (w *Worker) Background(c Command) (uint64, error) {
@@ -153,22 +131,8 @@ func (w *Worker) Output(id uint64) (Result, bool, error) {
 }
 
 func (w *Worker) Stop(id uint64) error {
-	res, err := w.call(request{Op: "stop", Target: id})
-	if err == nil {
-		w.mu.Lock()
-		if c := w.commands[id]; c != nil {
-			c.end(res)
-		}
-		w.mu.Unlock()
-	}
+	_, err := w.call(request{Op: "stop", Target: id})
 	return err
-}
-
-// end records a background command's end once, from its finish notice or its stop reply.
-func (c *runningCommand) end(res response) {
-	if c.background && c.ended.IsZero() {
-		c.ended, c.exit, c.stopped, c.err = time.Now(), res.Exit, res.Stopped, res.Error
-	}
 }
 
 // Status observes a background command without draining its pending output.

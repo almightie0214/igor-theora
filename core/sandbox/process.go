@@ -140,9 +140,6 @@ func (p *process) status() (response, error) {
 	return r, err
 }
 
-// result is how an ended command ended, without its output.
-func (p *process) result() Result { return Result{Exit: p.exit, Stopped: p.stopped, Note: p.note} }
-
 func (p *process) output() (response, error) {
 	r, err := p.status()
 	var a, b bool

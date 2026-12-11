@@ -125,6 +125,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     checkpoint_path TEXT NOT NULL
 );
 
+CREATE INDEX IF NOT EXISTS task_sessions ON sessions(task_id);
+
 CREATE TABLE IF NOT EXISTS handoffs (
     task_id TEXT NOT NULL,
     round INTEGER NOT NULL,

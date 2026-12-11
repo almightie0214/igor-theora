@@ -234,9 +234,26 @@ func (s *Store) StartSession(task, piece, role, dir string) (Checkpoint, error) 
 	if err := changedOne(tx.Exec("UPDATE sessions SET checkpoint_path=? WHERE id=?", c.Path, id)); err != nil {
 		return c, err
 	}
+	if err := sessionEvent(tx, id, "시작"); err != nil {
+		return c, err
+	}
 	return c, s.commit(tx)
 }
 
 func (s *Store) EndSession(id int64, reason string) error {
-	return changedOne(s.exec(`UPDATE sessions SET ended_at=?, end_reason=? WHERE id=?`, stamp(), reason, id))
+	return s.write(func(tx *sql.Tx) error {
+		if err := changedOne(tx.Exec(`UPDATE sessions SET ended_at=?, end_reason=? WHERE id=?`, stamp(), reason, id)); err != nil {
+			return err
+		}
+		return sessionEvent(tx, id, "끝 "+reason)
+	})
+}
+
+// sessionEvent records a session's change among its Task's events, which the console streams.
+func sessionEvent(tx *sql.Tx, id int64, change string) error {
+	var task, piece, role string
+	if err := tx.QueryRow("SELECT task_id,coalesce(piece_id,''),role FROM sessions WHERE id=?", id).Scan(&task, &piece, &role); err != nil {
+		return err
+	}
+	return harnessEvent(tx, task, 0, piece, "session", role+" "+change)
 }

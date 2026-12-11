@@ -47,7 +47,7 @@ func (l *live) judgeAction(ctx context.Context, p Pending, d permission.Decision
 	if p.Action == "shell" {
 		action.Command, action.Env = p.Target, p.Env
 	}
-	checker := l.actionJudge()
+	checker := l.actionJudge(true)
 	if d.Effect == "read_only" {
 		if ok, reason := checker.ReadOnly(ctx, action); !ok {
 			return "ask", reason

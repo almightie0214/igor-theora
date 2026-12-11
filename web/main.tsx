@@ -93,6 +93,11 @@ function App() {
   const openTask = route.panel !== false ? route.id : ''
   const currentTask = useRef(openTask)
   useLayoutEffect(() => { currentTask.current = openTask }, [openTask])
+  // The agent graph reads again only for this conversation's own events and those of its Tasks.
+  const [agentsVersion, setAgentsVersion] = useState(0)
+  const [jump, setJump] = useState(0)
+  const chatTaskIds = useRef<string[]>([])
+  useLayoutEffect(() => { chatTaskIds.current = view?.tasks.map(t => t.id) || [] }, [view])
   const refresh = () => setVersion(v => v + 1)
   const refreshDetail = () => setDetailVersion(v => v + 1)
   const refreshArchives = () => {
@@ -114,6 +119,7 @@ function App() {
       setLive(prev => ({id,text:streamText(prev.id === id ? prev.text : '',delta)}))
     },
     refreshState: refresh,
+    agents: (tasks, background) => { if (background || chatTaskIds.current.some(id => tasks.has(id))) setAgentsVersion(v => v + 1) },
     settings: () => {refreshArchives(); setSettingsVersion(v => v + 1); refreshChat(); refreshDetail()},
     refreshDetail,
     reset: () => { setResetVersion(v => v + 1); refresh(); refreshDetail(); refreshChat(); setListVersion(v=>v+1) },
@@ -359,12 +365,13 @@ function App() {
   const canvasVersion = view?.canvas.rev ?? 0
   // The agent graph moves the chat: to its end, or to the tool call a reading model served. A phone sheet closes to show it.
   function toChat(call?: number) {
+    if (call) setJump(j => j + 1)
     navigate(location.pathname + location.search + (call ? '#call-' + call : ''), {panel: phone ? false : history.state?.panel})
     const box = document.querySelector('.chat')
     if (!call && box) box.scrollTop = box.scrollHeight
   }
   const routePanel = route.view === 'agents' ? <>{head(viewChoice('agents'))}
-      {view && <AgentPanel view={view} version={chatVersion + '/' + version} compact={phone} chat={toChat} go={path => navigate(path)}/>}</> :
+      {view && <AgentPanel view={view} version={chatVersion + '/' + agentsVersion} compact={phone} chat={toChat} go={path => navigate(path)}/>}</> :
     route.view === 'canvas' ? <Canvas key={conv} conversation={conv} version={canvasVersion} frame={route.frame} add={addComment}
       head={extra => head(viewChoice('canvas'), extra)}/> :
     route.view === 'visual' ? <VisualView key={route.visual} conversation={conv} id={route.visual}
@@ -421,7 +428,7 @@ function App() {
         {(error || detail?.error || seenError) && <div className="banner err" role="alert">{error || detail?.error || seenError}</div>}
         {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
           setCard={setCard} openCard={openCard}
-          stream={live.id === view.id ? live.text : view.stream} refresh={refreshAll} anchor={location.hash}/>}
+          stream={live.id === view.id ? live.text : view.stream} refresh={refreshAll} anchor={location.hash} jump={jump}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage="대화" text={view.error || '대화 오류'}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
           comments={chatComments} setComments={setChatComments} openComment={openComment}

@@ -17,6 +17,12 @@ func (a *consoleAPI) publishDelta(id string, ev codex.StreamEvent) {
 	a.publish("event: delta\ndata: " + string(data) + "\n\n")
 }
 
+// publishJobs tells the conversation's agent graph that a background command started or ended.
+func (a *consoleAPI) publishJobs(id string) {
+	data, _ := json.Marshal(map[string]string{"conversation": id})
+	a.publish("event: background\ndata: " + string(data) + "\n\n")
+}
+
 func (a *consoleAPI) settingsChanged() {
 	a.publish("event: settings\ndata: {}\n\n")
 }

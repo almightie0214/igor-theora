@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/fileio"
@@ -36,6 +35,7 @@ type executor struct {
 	network       sandbox.NetworkMemory
 	nextBoxID     uint64
 	boxJobs       map[uint64]uint64
+	jobs          []*Job // guarded by live.mu
 }
 
 func (x *executor) prepareBoxLocked() *boxStartup {
@@ -76,9 +76,8 @@ func (x *executor) selectWorker(ctx context.Context, mode string, host bool) err
 			x.l.mu.Unlock()
 			return fmt.Errorf("샌드박스를 띄우지 못함: %w", start.err)
 		}
-		x.l.mu.Lock()
 		x.box = start.worker
-		x.l.mu.Unlock()
+		x.watchJobs(x.box)
 		x.boxJobs = make(map[uint64]uint64)
 	}
 	x.selected = x.box
@@ -157,36 +156,12 @@ func (x *executor) closeBox(ending bool) {
 	if start != nil {
 		<-start.ready
 		if start.worker != nil {
+			// A closed worker reports no more ends.
+			x.endJobs(start.worker, 0, sandbox.Result{Stopped: "closed"})
 			l.leftover(errors.Join(start.worker.Close(), l.dropBox(context.WithoutCancel(x.life), l.c.Repo, start.dir)))
 		}
 	}
-	l.mu.Lock()
-	x.box = nil
-	l.mu.Unlock()
-	x.boxJobs = nil
-}
-
-// Background lists the background commands of the conversation's open session, on the
-// host and in its sandbox, oldest first. A conversation without a session has none.
-func (e *Engine) Background(id string) []sandbox.Job {
-	e.mu.Lock()
-	l := e.active[id]
-	e.mu.Unlock()
-	if l == nil {
-		return []sandbox.Job{}
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	x := l.exec
-	if x == nil {
-		return []sandbox.Job{}
-	}
-	jobs := x.Worker.Jobs()
-	if x.box != nil {
-		jobs = append(jobs, x.box.Jobs()...)
-	}
-	slices.SortFunc(jobs, func(a, b sandbox.Job) int { return a.StartedAt.Compare(b.StartedAt) })
-	return jobs
+	x.box, x.boxJobs = nil, nil
 }
 
 // protectRepo fills the project's Git folders with placeholders and returns the
@@ -279,6 +254,9 @@ func (x *executor) Background(c sandbox.Command) (uint64, error) {
 		return 0, err
 	}
 	id, err := x.selected.Background(c)
+	if err == nil {
+		x.startJob(x.selected, id, c.Line)
+	}
 	if err == nil && x.selected != x.Worker {
 		x.nextBoxID++
 		x.boxJobs[x.nextBoxID|boxed] = id
