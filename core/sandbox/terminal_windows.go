@@ -13,9 +13,14 @@ type terminalSys struct {
 	in, out      *os.File
 }
 
+// KeepTerminal is only for Linux: here the job ends what the shell leaves.
+func KeepTerminal(string) (int, error) {
+	return 0, errors.New("Windows 터미널은 job이 셸의 프로세스를 정리한다")
+}
+
 // StartTerminal runs PowerShell 7 if it is installed, else Windows PowerShell, on a
 // pseudo console in a job that kills what is left when the shell or this process ends.
-func StartTerminal(dir string, cols, rows int) (*Terminal, error) {
+func StartTerminal(_, dir string, cols, rows int) (*Terminal, error) {
 	shell := "powershell.exe"
 	if path, err := exec.LookPath("pwsh.exe"); err == nil {
 		shell = path

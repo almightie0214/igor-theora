@@ -116,7 +116,7 @@ func (e *Engine) OpenTerminal(id string, cols, rows int) (*TerminalTab, error) {
 	if err != nil {
 		return nil, err
 	}
-	term, err := sandbox.StartTerminal(c.Repo, cols, rows)
+	term, err := sandbox.StartTerminal(e.Worker, c.Repo, cols, rows)
 	if err != nil {
 		return nil, fmt.Errorf("셸을 띄우지 못함: %w", err)
 	}

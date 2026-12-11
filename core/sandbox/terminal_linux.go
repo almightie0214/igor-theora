@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 
@@ -18,11 +19,11 @@ type terminalSys struct {
 	pid int
 }
 
-// StartTerminal runs $SHELL as the leader of a new session on a pseudo terminal. If this
-// process dies, closing the terminal hangs the shell up and it hangs up its jobs.
-func StartTerminal(dir string, cols, rows int) (*Terminal, error) {
+// StartTerminal runs $SHELL on a pseudo terminal under worker's KeepTerminal, the leader
+// of a new session.
+func StartTerminal(worker, dir string, cols, rows int) (*Terminal, error) {
 	shell := cmp.Or(os.Getenv("SHELL"), "/bin/sh")
-	cmd := exec.Command(shell)
+	cmd := exec.Command(worker, "terminal", shell)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 	f, err := pty.StartWithSize(cmd, winsize(cols, rows))
@@ -31,8 +32,9 @@ func StartTerminal(dir string, cols, rows int) (*Terminal, error) {
 	}
 	// pty leaves its file blocking, and closing a blocking file does not end a read in
 	// progress. A process that left the session can hold the terminal open, so read a
-	// non-blocking copy that Close always interrupts.
-	fd, err := unix.Dup(int(f.Fd()))
+	// non-blocking copy that Close always interrupts. The copy is close-on-exec like the
+	// original: a child that held it would keep the terminal from hanging up when this process dies.
+	fd, err := unix.FcntlInt(f.Fd(), unix.F_DUPFD_CLOEXEC, 0)
 	if err == nil {
 		err = unix.SetNonblock(fd, true)
 	}
@@ -53,6 +55,31 @@ func StartTerminal(dir string, cols, rows int) (*Terminal, error) {
 		close(t.done)
 	}()
 	return t, nil
+}
+
+// KeepTerminal runs shell on this process's terminal and, when the shell ends or the
+// terminal hangs up because the console died, kills the rest of the session. Shells such
+// as dash do not pass a hangup on to their jobs. It returns the shell's exit code.
+func KeepTerminal(shell string) (int, error) {
+	hangup := make(chan os.Signal, 1)
+	signal.Notify(hangup, unix.SIGHUP)
+	cmd := exec.Command(shell)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	ended := make(chan struct{})
+	go func() {
+		cmd.Wait()
+		close(ended)
+	}()
+	select {
+	case <-hangup:
+	case <-ended:
+	}
+	err := killSession(os.Getpid())
+	<-ended
+	return cmd.ProcessState.ExitCode(), err
 }
 
 func winsize(cols, rows int) *pty.Winsize {
@@ -84,6 +111,7 @@ func (t *Terminal) release() error {
 // killSession kills every live process of session sid, the shell's jobs in their own
 // process groups too, until a pass finds none it has not killed: a killed process can no
 // longer fork, so its children all show by then. A process that started its own session left it.
+// The caller, the session's leader in KeepTerminal, is spared.
 func killSession(sid int) error {
 	killed := map[int]bool{}
 	for {
@@ -103,7 +131,7 @@ func killSession(sid int) error {
 			}
 			// After "pid (name)" come state, parent, group and session.
 			fields := bytes.Fields(stat[bytes.LastIndexByte(stat, ')')+1:])
-			if killed[pid] || len(fields) < 4 || string(fields[0]) == "Z" || string(fields[3]) != strconv.Itoa(sid) {
+			if killed[pid] || pid == os.Getpid() || len(fields) < 4 || string(fields[0]) == "Z" || string(fields[3]) != strconv.Itoa(sid) {
 				continue
 			}
 			if err := unix.Kill(pid, unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) {
