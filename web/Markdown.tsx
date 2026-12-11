@@ -1,10 +1,38 @@
-import { createElement, Fragment, type ReactNode } from 'react'
+import { createContext, createElement, Fragment, useContext, type ReactNode } from 'react'
+
+/** Opens a file the text names in the panel; absent where there is no conversation to read it through. */
+export const OpenFile = createContext<((path: string, line?: number) => void) | undefined>(undefined)
+// A path with a folder (web/Panel.tsx, C:\x\y.go, /tmp/a.txt), or a bare file name followed by its line (main.go:12).
+const pathPattern = String.raw`((?:[A-Za-z]:[\\/]|/)?(?:[\w.-]+[\\/])+[\w.-]*\w\.[A-Za-z0-9]+|[\w.-]*\w\.[A-Za-z0-9]+(?=:\d))(?::(\d+))?`
+const paths = new RegExp(String.raw`(?<![\w./\\:-])` + pathPattern + String.raw`(?![\w/\\])`, 'g')
+const wholePath = new RegExp('^' + pathPattern + '$')
+
+export function FileLink({path, line}: {path: string; line?: number}) {
+  const open = useContext(OpenFile)
+  const label = path + (line ? ':' + line : '')
+  return open ? <button className="flink" title="패널에서 보기" onClick={() => open(path, line)}>{label}</button> : <code>{label}</code>
+}
+function Paths({text}: {text: string}) {
+  const open = useContext(OpenFile)
+  if (!open) return text
+  const out: ReactNode[] = []
+  let last = 0
+  for (const m of text.matchAll(paths)) {
+    out.push(text.slice(last, m.index), <FileLink key={m.index} path={m[1]} line={Number(m[2]) || undefined}/>)
+    last = m.index + m[0].length
+  }
+  return <>{out}{text.slice(last)}</>
+}
+function Code({text}: {text: string}) {
+  const m = wholePath.exec(text)
+  return m ? <FileLink path={m[1]} line={Number(m[2]) || undefined}/> : <code>{text}</code>
+}
 
 function inline(text: string): ReactNode[] {
   const tokens = /(`[^`\n]+`|\[[^\]\n]+\]\([^\s)]+\)|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_)/g
   return text.split(tokens).map((part, i) => {
-    if (i % 2 === 0) return part
-    if (part.startsWith('`')) return <code key={i}>{part.slice(1,-1)}</code>
+    if (i % 2 === 0) return <Paths key={i} text={part}/>
+    if (part.startsWith('`')) return <Code key={i} text={part.slice(1,-1)}/>
     if (part.startsWith('[')) {
       const split = part.indexOf('](')
       const label = part.slice(1,split), href = part.slice(split + 2,-1)

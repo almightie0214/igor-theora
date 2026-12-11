@@ -1,22 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { OrderHandle, reordered } from './SettingsControls'
-import { conversationEndpoint, errorText, request, type Task } from './api'
-import { taskDot, type Todo } from './conversation'
-
-export function Picker({task,tasks,choose}: {task?: Task; tasks: Task[]; choose:(id:string) => void}) {
-  const [show,setShow] = useState(false)
-  useEffect(() => {
-    if (!show) return
-    const outside = (e: PointerEvent) => {if (!(e.target instanceof Element && e.target.closest('.task-picker'))) setShow(false)}
-    const escape = (e: KeyboardEvent) => {if (e.key === 'Escape') setShow(false)}
-    document.addEventListener('pointerdown',outside); document.addEventListener('keydown',escape)
-    return () => {document.removeEventListener('pointerdown',outside); document.removeEventListener('keydown',escape)}
-  },[show])
-  return <div className="task-picker"><button className="tpick" aria-expanded={show} onClick={() => setShow(!show)}>
-    {task && <><i className={'dot '+taskDot(task)}/><span className="id">{task.id}</span></>}<span className="tt">{task?.title || '할 일'}</span></button>
-    {show && <div className="menu on card">{[undefined,...tasks].map(t => <button key={t?.id || 'todos'} onClick={() => {setShow(false); choose(t?.id || '')}}>
-      {t && <><i className={'dot '+taskDot(t)}/>{t.id} </>}{t?.title || '할 일'}</button>)}</div>}</div>
-}
+import { conversationEndpoint, errorText, request } from './api'
+import type { Todo } from './conversation'
 
 export function Todos({id,items,refresh,jump}: {id:string; items:Todo[]; refresh:()=>void; jump:(seq:number)=>void}) {
   const [draft,setDraft] = useState(items)

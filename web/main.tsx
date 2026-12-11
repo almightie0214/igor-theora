@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { InternationalizationProvider } from '@astryxdesign/core/i18n'
 import koKR from '@astryxdesign/core/locales/ko-KR.generated.js'
@@ -12,10 +12,14 @@ import './settings-layout.css'
 import './conversation.css'
 import { Chat, type CardContent } from './Chat'
 import { Composer } from './Composer'
-import { Picker, Todos } from './Todos'
+import { Todos } from './Todos'
+import { fileChoice, panelChoices, taskChoice, viewChoice, ViewPicker, type PanelChoice } from './ViewPicker'
+import { FileView } from './FileView'
+import { ConversationChanges } from './Changes'
+import { commentKey, type LineComment } from './Code'
 import type { Conversation, View } from './conversation'
 import { readRoute, sections } from './route'
-import { errorText, loginMessage, needsLogin, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, request, taskPath, isRunning, taskEndpoint } from './api'
+import { errorText, loginMessage, needsLogin, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
 import { theme, type Mode } from './theme'
 import { connectEvents, streamText } from './events'
 import { Sidebar } from './Sidebar'
@@ -28,7 +32,7 @@ import { ArchiveSettings } from './ArchiveSettings'
 import { Inbox } from './Inbox'
 import { TokenUsage } from './TokenUsage'
 import type { Detail } from './detail'
-import { IconButton } from './icons'
+import { CopyButton, IconButton } from './icons'
 import { panelWidth, readPreference, savePreference } from './layout'
 import { useRead } from './useRead'
 
@@ -81,7 +85,7 @@ function App() {
   },[])
   const chat = useRead<View>(route.conversation ? conversationEndpoint(route.conversation) : '',chatVersion,readChat,true)
   const view = chat?.error ? undefined : chat?.data
-  const openTask = route.panel !== false && !route.todos ? route.id : ''
+  const openTask = route.panel !== false ? route.id : ''
   const currentTask = useRef(openTask)
   useLayoutEffect(() => { currentTask.current = openTask }, [openTask])
   const refresh = () => setVersion(v => v + 1)
@@ -162,7 +166,7 @@ function App() {
   // Cards the person moved away from. In memory only and never pruned: a handful of short ids per page session.
   const [dismissed, setDismissed] = useState(() => new Set<string>())
   const cardOpen = !!card && (route.card === card.id || !phone && !dismissed.has(card.id))
-  const routeOpen = !settingsPage && route.panel !== false && (!!route.id || route.todos || !phone && !!view?.todos.length && !chatTasks.length)
+  const routeOpen = !settingsPage && route.panel !== false && (!!route.id || !!route.view || !phone && !!view?.todos.length && !chatTasks.length)
   const panelOpen = cardOpen || routeOpen
   const waiting = view?.pending?.id
   // Every route change by the person passes here: moving to any entry that does not open the waiting card dismisses it,
@@ -177,9 +181,9 @@ function App() {
     window.addEventListener('popstate', pop)
     return () => window.removeEventListener('popstate', pop)
   }, [waiting])
-  function navigate(path: string, state: {panel?:boolean; todos?:boolean; card?:string} = {}) {
+  function navigate(path: string, state: {panel?:boolean; card?:string} = {}) {
     const previous = history.state
-    if (location.pathname + location.search + location.hash !== path || previous?.panel !== state.panel || previous?.todos !== state.todos || previous?.card !== state.card)
+    if (location.pathname + location.search + location.hash !== path || previous?.panel !== state.panel || previous?.card !== state.card)
       history.pushState(state,'',path)
     applyRoute()
   }
@@ -188,7 +192,7 @@ function App() {
   function openCard(id: string) {
     if (cardOpen && card.id === id) return
     if (phone) opener.current = document.activeElement as HTMLElement
-    navigate(location.pathname + location.search + location.hash, {panel:route.panel, todos:route.todos, card:id})
+    navigate(location.pathname + location.search + location.hash, {panel:route.panel, card:id})
   }
   // A phone sheet makes the conversation inert: while the card sheet is open focus is in it, and when it closes focus
   // returns to the button that opened it. Leaving phone width forgets that button.
@@ -197,22 +201,48 @@ function App() {
     else if (cardOpen) cardClose.current?.focus()
     else opener.current?.focus()
   }, [cardOpen, phone])
+  const conv = route.conversation
   function chooseTask(id: string) {
-    if (id) navigate(taskPath(id,route.conversation))
-    else navigate(route.conversation ? conversationPath(route.conversation) : route.id ? taskPath(route.id) : '/', {panel:true,todos:true})
+    navigate(id ? taskPath(id,conv) : panelPath(conv,'todos'))
+  }
+  // key: a view name, task:<id> or file:<path>, as ViewPicker gives it.
+  function chooseView(key: string) {
+    if (key.startsWith('task:')) chooseTask(key.slice(5))
+    else if (key.startsWith('file:')) openFile(key.slice(5))
+    else navigate(panelPath(conv,key))
+  }
+  function openFile(path: string, line = 0) { navigate(panelPath(conv,'file',{path,line})) }
+  function openComment(c: LineComment) {
+    if (c.turn) navigate(panelPath(conv,'changes',{turn:c.turn === 'all' ? '' : c.turn,path:c.path,line:c.line}))
+    else openFile(c.path,c.line)
   }
   function togglePanel() {
     const id = route.id || chatTasks.find(isRunning)?.id || chatTasks.at(-1)?.id || ''
-    if (panelOpen) navigate(route.conversation ? conversationPath(route.conversation) : location.pathname, {panel:false})
+    const here = location.pathname + location.search
+    // A view closes in place so opening the panel again shows it; a Task closes to the conversation.
+    if (panelOpen) navigate(route.view ? here : conv ? conversationPath(conv) : location.pathname, {panel:false})
+    else if (route.view) navigate(here, {panel:true})
     else if (!id && card && !view?.todos.length) openCard(card.id)
     else chooseTask(id)
   }
+  // Files opened from the chat, per conversation, while this tab lives.
+  const [opened, setOpened] = useState<Record<string,string[]>>({})
+  useEffect(() => {
+    const file = route.view === 'file' && route.file
+    if (file) setOpened(prev => prev[conv]?.includes(file) ? prev : {...prev, [conv]: [...prev[conv] || [], file]})
+  }, [conv, route.view, route.file])
+  // Line comments wait above the composer until the next words carry them; kept per conversation like the draft.
+  const [comments, setComments] = useState<Record<string,LineComment[]>>({})
+  const chatComments = comments[conv] || []
+  const commented = useMemo(() => new Set(chatComments.map(commentKey)), [chatComments])
+  const setChatComments = (change: (list: LineComment[]) => LineComment[]) => setComments(prev => ({...prev, [conv]: change(prev[conv] || [])}))
+  const addComment = (c: LineComment) => setChatComments(list => [...list, c])
   useEffect(() => {
     const origin = !route.conversation && selected?.origin_conversation
     const linkedChat = origin && (allConversations?.data || convList).find(c => c.id === origin)
     let path = linkedChat && !linkedChat.archived ? conversationPath(linkedChat.id)+location.pathname+location.search+location.hash : ''
     const defaultTask = chatTasks.find(isRunning) || chatTasks.findLast(t => !t.archived)
-    if (!path && !phone && view && !route.id && !location.hash && route.panel === undefined && !route.todos && defaultTask)
+    if (!path && !phone && view && !route.id && !location.hash && route.panel === undefined && !route.view && defaultTask)
       path = taskPath(defaultTask.id,view.id)
     if (path) {history.replaceState(history.state,'',path); setRoute(readRoute())}
   },[view,selected,route,phone,conversations?.data,allConversations?.data])
@@ -297,9 +327,19 @@ function App() {
   }
   const cleanupError = health?.data?.cleanup_error && <ErrorBand stage="자료 정리" text={health.data.cleanup_error}/>
   const closePanel = <IconButton name="close" label="패널 닫기" onClick={togglePanel}/>
-  const routePanel = route.todos || !route.id ? <><header className="phead"><Picker tasks={chatTasks} choose={chooseTask}/>{closePanel}</header>
+  const choices = panelChoices(!!view?.turns.length, !!view?.todos.length, chatTasks, opened[conv] || [])
+  const picker = (current: PanelChoice) => <ViewPicker current={current} groups={choices} choose={chooseView}/>
+  const head = (current: PanelChoice, extra?: ReactNode) => <header className="phead">{picker(current)}{extra}{closePanel}</header>
+  // A file or the changes follow the conversation's own events: a tool call that writes moves them.
+  const filesVersion = JSON.stringify([view?.items.at(-1)?.id, view?.status])
+  const routePanel = route.view === 'file' ? <>{head(fileChoice(route.file), <CopyButton text={route.file} label="경로 복사"/>)}
+      <FileView key={route.file} conversation={conv} path={route.file} line={route.line} version={filesVersion} commented={commented} add={addComment}/></> :
+    route.view === 'changes' ? <>{head(viewChoice('changes'))}
+      <ConversationChanges conversation={conv} turns={view?.turns || []} turn={route.turn} file={route.file} line={route.line} version={filesVersion}
+        choose={turn => navigate(panelPath(conv,'changes',{turn:turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment}/></> :
+    route.view === 'todos' || !route.id ? <>{head(viewChoice('todos'))}
       <Todos key={view?.id} id={view?.id || ''} items={view?.todos || []} refresh={refreshAll} jump={seq => navigate(conversationPath(route.conversation)+'#word-'+seq,{panel:false})}/></> :
-    panelDetail ? <Panel key={route.id} tasks={chatTasks} chooseTask={chooseTask} detail={panelDetail} route={route} version={detailVersion}
+    panelDetail ? <Panel key={route.id} picker={picker(taskChoice(panelDetail.summary))} detail={panelDetail} route={route} version={detailVersion}
       navigate={navigate} archive={() => archive('task',route.id)} close={togglePanel} connectionError={connectionError} refresh={refreshAll}/> :
     <header className="phead"><span className="panel-load" role="status">{detail?.error || 'Task를 읽는 중…'}</span>{closePanel}</header>
   return <InternationalizationProvider locale="ko-KR" messages={{'ko-KR': koKR}}><Theme theme={theme} mode={mode}>
@@ -340,11 +380,12 @@ function App() {
         {cleanupError}
         {archiveError.id === route.conversation && archiveError.text && <ErrorBand stage="보관" text={archiveError.text}/>}
         {(error || detail?.error || seenError) && <div className="banner err" role="alert">{error || detail?.error || seenError}</div>}
-        {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen && !route.todos ? route.id : ''} open={chooseTask}
+        {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} open={chooseTask}
           setCard={setCard} openCard={openCard}
           stream={live.id === view.id ? live.text : view.stream} refresh={refreshAll} anchor={location.hash}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage="대화" text={view.error || '대화 오류'}/></div></div>}
         {(!route.conversation || view) && (!route.id || selected && !selected.archived || view) && <Composer version={version} listVersion={listVersion} key={view?.id || selected?.id || 'new'} view={view} cli={view ? undefined : selected}
+          comments={chatComments} setComments={setChatComments} openComment={openComment}
           projects={projects?.data || []} project={repo} selectRepo={chosen => {chooseRepo(chosen); if (project) setProject(chosen)}} navigate={navigate} refresh={refreshAll}/>}
       </main> : <div className="main" inert={overlaySide && drawer}>
         {cleanupError}

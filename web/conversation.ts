@@ -39,8 +39,10 @@ export interface Item {
   message_id?: number; delivered_at?: string; withdrawn?: boolean; calls?: ToolCall[]; data?: Pending | Answer
 }
 export interface Todo {body: string; status: 'todo' | 'doing' | 'done'; source_seq?: number}
+/** A turn that changed files; its backup holds them as they were before. */
+export interface TurnStart {seq: number; at: string}
 export interface View extends Conversation {
-  items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: string
+  items: Item[]; tasks: Task[]; todos: Todo[]; pending: Pending | null; stream: string; turns: TurnStart[]
   /** waiting: words that can still go now or at the turn's end. sent: words the session takes as soon as it can. */
   waiting: Waiting[]; sent: Item[]
 }

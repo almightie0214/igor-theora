@@ -1,0 +1,67 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Icon } from './icons'
+
+/** A comment on one line of the file or change view, sent ahead of the next words. turn is '' in the file view. */
+export interface LineComment { path: string; line: number; turn: string; quote: string; text: string }
+export const commentKey = (c: {path: string; line: number; turn: string}) => c.turn + '\n' + c.path + '\n' + c.line
+export type AddComment = (comment: LineComment) => void
+
+/** One shown line: n is the line number a comment refers to; kind a/d marks added and deleted lines, h a hunk header. */
+export interface CodeLine { n: number; kind: '' | 'a' | 'd' | 'h'; text: string }
+
+// ponytail: one small tokenizer for every language (comments, strings, tags, keywords, numbers); a grammar per language if colouring needs more.
+const tokens = /(\/\/.*$|<!--.*?-->)|('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)|(<\/?[A-Za-z][\w.-]*)|\b(import|from|export|function|const|let|var|return|if|else|type|interface|new|await|async|try|catch|for|of|in|range|true|false|null|nil|package|func|struct|class|def|switch|case|default|break|continue|go|defer)\b|\b(\d+(?:\.\d+)?)\b/g
+const tokenClass = ['tc', 'ts', 'tg', 'tk', 'tn']
+function highlight(text: string): ReactNode[] {
+  const out: ReactNode[] = []
+  let last = 0
+  for (const m of text.matchAll(tokens)) {
+    if (m.index > last) out.push(text.slice(last, m.index))
+    const group = m.slice(1).findIndex(Boolean)
+    out.push(<span key={m.index} className={tokenClass[group]}>{m[0]}</span>)
+    last = m.index + m[0].length
+  }
+  if (last < text.length) out.push(text.slice(last))
+  return out
+}
+
+const signs = {'': ' ', a: '+', d: '−', h: ''}
+
+export function CodeLines({path, turn, lines, hit, commented, add, label}: {
+  path: string; turn: string; lines: CodeLine[]; hit: number; commented: Set<string>; add: AddComment; label: string
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState<{line: CodeLine; top: number}>()
+  const [text, setText] = useState('')
+  useLayoutEffect(() => {
+    // Scroll the panel body only: scrollIntoView would also move the page and the phone sheet.
+    const row = hit ? box.current?.querySelector<HTMLElement>('.l.hit') : null
+    const body = row?.closest<HTMLElement>('.pbody')
+    if (row && body) body.scrollTop = row.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - body.clientHeight / 2
+  }, [hit, lines])
+  function start(line: CodeLine, row: HTMLElement) {
+    const body = row.closest('.pbody')!
+    setOpen({line, top: row.getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop + 2})
+    setText('')
+  }
+  function save() {
+    if (open && text.trim()) add({path, line: open.line.n, turn, quote: open.line.text, text: text.trim()})
+    setOpen(undefined)
+  }
+  return <>
+    <div className="code" role="region" aria-label={label} ref={box}><div className="rows">{lines.map((l, i) => l.kind === 'h'
+      ? <div className="h" key={i}>{l.text}</div>
+      : <div key={i} className={['l', l.kind, l.n === hit ? 'hit' : '', commented.has(commentKey({path, line: l.n, turn})) ? 'hasc' : ''].join(' ')}>
+        <button className="cadd" title="이 줄에 댓글" aria-label={path + ' ' + l.n + '줄에 댓글'} onClick={e => start(l, e.currentTarget.parentElement!)}><Icon name="plus"/></button>
+        <span className="n">{l.n}</span><span>{signs[l.kind]}</span><span>{highlight(l.text)}</span></div>)}</div></div>
+    {open && <div className="cbubble" style={{top: open.top}} role="group" aria-label={path + ':' + open.line.n + ' 댓글'}>
+      <textarea aria-label="댓글" placeholder="댓글" autoFocus value={text} onChange={e => setText(e.target.value)}
+        onKeyDown={e => {
+          if (e.key === 'Escape') setOpen(undefined)
+          else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); save() }
+        }}/>
+      <div className="row"><span className="dim">{path}:{open.line.n}</span>
+        <button className="btn" onClick={() => setOpen(undefined)}>취소</button>
+        <button className="btn primary" disabled={!text.trim()} onClick={save}>댓글</button></div></div>}
+  </>
+}

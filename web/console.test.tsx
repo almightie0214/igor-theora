@@ -308,6 +308,47 @@ it('작업 중 붙인 이미지를 확인하고 하나를 빼고 나머지를 �
   })
 })
 
+function write(input: HTMLTextAreaElement, text: string) {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, text)
+  input.dispatchEvent(new Event('input', {bubbles:true}))
+}
+
+it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을 칩으로 모았다가 다음 말과 함께 보낸다', async () => {
+  await open(conversation({turns: [{seq: 1, at: stamp}], items: [
+    {id: 1, kind: 'human', seq: 1, text: 'Rename the label.', recorded_at: stamp},
+    {id: 2, kind: 'tools', recorded_at: stamp, calls: [{name: 'edit', summary: 'edit web/Panel.tsx', exit_code: null, paths: []}]},
+    {id: 3, kind: 'assistant', text: 'The label is at `web/Panel.tsx:2` now.', recorded_at: stamp},
+  ]}))
+  reply('/api/conversations/spring/file', {path: 'web/Panel.tsx', text: 'one\ntwo\nthree\n', size: 14, truncated: false})
+  ;(await element('.msg .flink', 'web/Panel.tsx:2')).click()
+  expect(location.pathname + location.search).toBe('/c/spring/panel/file?path=web%2FPanel.tsx&line=2')
+  expect((await element('.code .l.hit')).textContent).toContain('two')
+  // The chosen view is in the address: reloading shows the same file, and the menu lists the changes view and the file.
+  await open(location.pathname + location.search)
+  await element('.code .l.hit', 'two')
+  ;(await button('보기 고르기: web/Panel.tsx')).click()
+  const menu = await element('[role=menu][aria-label="패널 보기"]')
+  expect([...menu.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).toEqual(['변경', 'web/Panel.tsx'])
+  reply('/api/conversations/spring/diff?turn=all', {from: 1, to: 0, files: [{path: 'web/Panel.tsx', added: 1, deleted: 1}]})
+  reply('/api/conversations/spring/diff?turn=all&file=web%2FPanel.tsx', {patch: '@@ -2,1 +2,1 @@\n-old\n+two\n', truncated: false})
+  ;(await element('[role=menuitem]', '변경')).click()
+  ;(await element('.dfile button', 'web/Panel.tsx')).click()
+  ;(await element('.code .l.a')).querySelector('button')!.click()
+  const box = await element('.cbubble textarea') as HTMLTextAreaElement
+  write(box, 'Say two.')
+  box.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
+  const chip = await element('.cchip', 'web/Panel.tsx:2')
+  expect(chip.textContent).toContain('Say two.')
+  const post = vi.fn((_req: RequestInit) => Response.json({ok: true}))
+  reply('/api/conversations/spring/messages', post)
+  write(await element('textarea[aria-label="메시지"]') as HTMLTextAreaElement, 'Go on.')
+  ;(await button('보내기')).click()
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(post.mock.calls[0][0].body))).toEqual({text: 'Go on.', images: [], later: false,
+    comments: [{path: 'web/Panel.tsx', line: 2, turn: 'all', quote: 'two', text: 'Say two.'}]})
+  await vi.waitFor(() => expect(document.querySelector('.cchip')).toBeNull())
+})
+
 const seedCommand = 'sort seeds.txt'
 const seedRequest = {id: 'sort-seeds', kind: 'permission' as const, tool: 'shell', action: 'shell', target: seedCommand, summary: '', rule: null}
 const seedAsk: Item = {id: 3, kind: 'permission', data: seedRequest, recorded_at: stamp}

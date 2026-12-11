@@ -71,7 +71,7 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans) }
   @keyframes sheet-enter { from { transform: translateY(100%) } }
 }
 @media (pointer: coarse), (max-width: 759.98px) {
-  .frame .ib, .frame :is(.srow,.tpick,.btn,.ptab,.fchip,.proj,.pick,.pick select,.menu button,summary) { min-height: 44px }
+  .frame .ib, .frame :is(.srow,.tpick,.btn,.ptab,.fchip,.proj,.pick,.pick select,.menu button,summary,.qbtn,.cchip,.cchip .go) { min-height: 44px }
   .frame .ib, .frame .ptab { min-width: 44px }
   .frame .proj, .frame .head, .frame .ptabs, .frame .phead { height: auto; min-height: 48px }
 }

@@ -119,3 +119,7 @@ export const conversationPath = (id: string) => '/c/' + encodeURIComponent(id)
 export const conversationEndpoint = (id: string) => '/api/conversations/' + encodeURIComponent(id)
 export const taskPath = (id: string, conversation?: string) => (conversation ? conversationPath(conversation) : '') + '/task/' + encodeURIComponent(id)
 export const taskEndpoint = (id: string) => '/api/tasks/' + encodeURIComponent(id)
+export const panelPath = (conversation: string, view: string, query: Record<string, string | number> = {}) => {
+  const search = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== '' && v !== 0).map(([k, v]) => [k, String(v)])).toString()
+  return conversationPath(conversation) + '/panel/' + view + (search ? '?' + search : '')
+}

@@ -3,9 +3,8 @@ import { AlertDialog } from '@astryxdesign/core/AlertDialog'
 import { canStart, endReason, errorText, isRunning, request, roleName, taskEndpoint, taskPath, type Decision } from './api'
 import { hasTokens, TokenUsage } from './TokenUsage'
 import { Clock, Elapsed, timeOf, type Detail } from './detail'
-import { Picker } from './Todos'
 import { Withdraw } from './Chat'
-import { conversationEndpoint, conversationPath, type Task } from './api'
+import { conversationEndpoint, conversationPath } from './api'
 import { ImageViewer } from './ImageViewer'
 import { CopyButton, IconButton } from './icons'
 import { DecisionReason, Progress } from './progress'
@@ -77,7 +76,7 @@ function RecordTab({ detail, refresh }: { detail: Detail; refresh: () => void })
 
 interface PanelProps {
   detail: Detail
-  tasks: Task[]; chooseTask: (id:string) => void
+  picker: ReactNode
   route: { conversation:string; tab: string; piece: string; session: string | null }
   version: number
   navigate: (path: string) => void
@@ -87,7 +86,7 @@ interface PanelProps {
   archive: () => Promise<void>
 }
 
-export function Panel({ detail, route, version, navigate, close, connectionError, refresh, tasks, chooseTask, archive }: PanelProps) {
+export function Panel({ detail, route, version, navigate, close, connectionError, refresh, picker, archive }: PanelProps) {
   const task = detail.summary
   const path = taskPath(task.id,route.conversation)
   const active = isRunning(task)
@@ -142,7 +141,7 @@ export function Panel({ detail, route, version, navigate, close, connectionError
   if (route.piece) return <VisibleClock active={active}><PieceView key={route.piece} {...{detail, piece, sessions, current, selected, version, choose, chooseSession}}
     back={() => navigate(path)}/></VisibleClock>
   return <VisibleClock active={active}>
-    <div className="phead"><Picker task={task} tasks={tasks} choose={chooseTask}/>
+    <div className="phead">{picker}
       {(sending || active || canStart(task)) && <IconButton name={sending ? 'later' : active ? 'stop' : 'play'}
         label={sending ? (sending.action === 'run' ? '시작 중' : '멈추는 중') : active ? '멈춤…' : '시작'}
         disabled={!!sending || archiving} onClick={() => active ? setConfirm(true) : changeRun('run')}/>}

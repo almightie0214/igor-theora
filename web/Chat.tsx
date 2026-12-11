@@ -4,7 +4,7 @@ import { taskDot, toolName, type Answer, type Item, type Pending, type ToolCall,
 import { dayLabel, failureName, stageNames, timeOf, type Detail } from './detail'
 import { Icon } from './icons'
 import { ImageViewer } from './ImageViewer'
-import { Markdown } from './Markdown'
+import { FileLink, Markdown, OpenFile } from './Markdown'
 import { OutputPath } from './progress'
 import { QuestionCard, QuestionLine } from './Question'
 import { RestoreTurn } from './RestoreTurn'
@@ -82,8 +82,10 @@ function callParts(c: DisplayCall) {
 }
 function Calls({calls}: {calls: DisplayCall[]}) {
   return <>{calls.map((c,i) => {
-    const {detail, whole} = callParts(c)
-    return <div className="tool-call" key={i}><b>{toolName(c.name)}</b> {detail && <code>{detail}</code>}
+    const {target, detail, whole} = callParts(c)
+    // A file tool's target is the path it read or wrote.
+    const file = ['read','write','edit'].includes(c.name) && target && !target.endsWith('…')
+    return <div className="tool-call" key={i}><b>{toolName(c.name)}</b> {file ? <><FileLink path={target}/>{detail.slice(target.length)}</> : detail && <code>{detail}</code>}
       {!!c.exit_code && !whole && <> · 종료 {c.exit_code}</>}
       {c.paths?.map((path,j) => <OutputPath key={j} path={path}/>)}
       {c.answers?.map(a => <span key={a.id}>{a.reason && ' · '+a.reason} · {decisions[a.decision] || a.decision}</span>)}</div>
@@ -112,8 +114,8 @@ const decisions: Record<string,string> = {allow_once:'이번만 허용됨',deny:
 export type CardContent = {id: string; title: string; body: ReactNode}
 export type CardPanelProps = {setCard: (content?: CardContent) => void; openCard: (id: string) => void}
 
-export function Chat({view,tasks,current,open,stream,refresh,anchor,setCard,openCard}: CardPanelProps & {
-  view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: string; refresh: () => void; anchor: string
+export function Chat({view,tasks,current,open,openFile,stream,refresh,anchor,setCard,openCard}: CardPanelProps & {
+  openFile?: (path: string, line?: number) => void; view: View; tasks: Task[]; current: string; open: (id:string) => void; stream: string; refresh: () => void; anchor: string
 }) {
   const [older,setOlder] = useState<Item[]>([])
   const [end,setEnd] = useState(false)
@@ -219,11 +221,11 @@ export function Chat({view,tasks,current,open,stream,refresh,anchor,setCard,open
       default: return <div>{it.text}</div>
     }
   }
-  return <div className="chat" ref={chat} onScroll={() => {const box = chat.current!; bottom.current=box.scrollHeight-box.clientHeight-box.scrollTop < 24; if (box.scrollTop < 48) void previous()}}>
+  return <OpenFile.Provider value={openFile}><div className="chat" ref={chat} onScroll={() => {const box = chat.current!; bottom.current=box.scrollHeight-box.clientHeight-box.scrollTop < 24; if (box.scrollTop < 48) void previous()}}>
     <div>{error && <button className="btn" onClick={previous}>{error} · 다시 읽기</button>}
     {shown.map((it,i) => <div key={it.work ? 'work-'+it.id : it.id} id={'item-'+(it.work ? 'work-' : '')+it.id}>{(!i || dayLabel(it.recorded_at) !== dayLabel(shown[i-1].recorded_at)) && <div className="dayl">{dayLabel(it.recorded_at)}</div>}{content(it)}</div>)}
     {view.sent.map(it => <div key={'sent-'+it.seq}>{content(it,true)}</div>)}
     {stream ? <div className="msg"><Markdown text={stream}/></div> : (view.status === 'working' || view.status === 'preparing') && <div className="working"><i className="dot run pulse"/>{view.status === 'preparing' ? '준비 중' : '작업 중'}</div>}
     {view.pending && !asks.has(view.pending.id) && pendingCard(view.pending)}
-    </div></div>
+    </div></div></OpenFile.Provider>
 }
