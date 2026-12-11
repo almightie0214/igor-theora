@@ -218,7 +218,7 @@ func prepareRun(ctx context.Context, id string, opts Options, previous *store.Ta
 func (r *run) execute(ctx context.Context) (result Result, err error) {
 	result.Dir = r.dir
 	workspace := filepath.Dir(r.work)
-	if err := createWorkspaceDirectory(workspace, false); err != nil {
+	if err := os.Mkdir(workspace, 0700); err != nil {
 		return result, err
 	}
 	r.ctx, r.cancel = context.WithCancel(ctx)

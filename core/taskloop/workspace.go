@@ -10,7 +10,7 @@ import (
 
 func workspaceDir(home string) (string, error) {
 	parent := filepath.Join(home, "theora-work")
-	if err := createWorkspaceDirectory(parent, true); err != nil {
+	if err := os.Mkdir(parent, 0700); err != nil {
 		if !errors.Is(err, os.ErrExist) {
 			return "", err
 		}

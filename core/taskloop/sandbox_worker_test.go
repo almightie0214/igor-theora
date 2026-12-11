@@ -11,7 +11,8 @@ import (
 )
 
 // Behavior 51: a Task cannot read a protected project file and reports the reason if isolation cannot be verified at startup.
-// Git in the sandbox sees a project file whose path is longer in the Task's folder than Windows allows by default.
+// Git in the sandbox sees a project file whose path is longer in the Task's folder than Windows allows by default,
+// and Node can list every ancestor of the Task's folder.
 func TestSRTSandboxTaskProtection(t *testing.T) {
 	t.Parallel()
 	testdir.SRT(t)
@@ -27,11 +28,16 @@ func TestSRTSandboxTaskProtection(t *testing.T) {
 	f.git("commit", "-m", "long base", "--", long)
 	read := call("read", "path", secret)
 	status := call("shell", "command", "git rev-parse --show-toplevel && git add -A && git status --porcelain")
-	f.impl = testdir.Steps(testdir.Fixed(respond(read, write(long, "long change\n"), status)),
+	// Build tools such as esbuild open every ancestor of the folder they resolve from with generic read and list it.
+	ancestors := call("shell", "command", `node -e "const fs=require('fs'),p=require('path');let d=process.cwd();for(;;){fs.closeSync(fs.openSync(d,'r'));fs.readdirSync(d);const u=p.dirname(d);if(u===d)break;d=u}console.log('listed ancestors')"`)
+	f.impl = testdir.Steps(testdir.Fixed(respond(read, write(long, "long change\n"), status, ancestors)),
 		testdir.Check(respond(write("document.txt", "Protected read refused."), done()), func(q codex.Request) {
 			got := testdir.ToolOutput(q, read.CallID)
 			if !strings.HasPrefix(got, "error:") || !strings.Contains(got, "note.txt") || strings.Contains(got, "private example") {
 				t.Errorf("protected read: %q", got)
+			}
+			if got := testdir.ToolOutput(q, ancestors.CallID); !strings.Contains(got, "listed ancestors") {
+				t.Errorf("listing the Task folder's ancestors: %s", got)
 			}
 			checkLongStatus(t, testdir.ToolOutput(q, status.CallID), long)
 		}),
