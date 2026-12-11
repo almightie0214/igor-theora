@@ -105,7 +105,65 @@ func (l *live) tools() []session.HarnessTool {
 			return t.run(ctx, a)
 		}))
 	}
+	ts = append(ts, l.visualTools()...)
 	return append(ts, l.webTool("web_read", "url", "주소와 질문을 읽는 모델에 보내 자료를 읽는다."), l.webTool("web_search", "query", "검색어와 질문으로 외부 자료를 찾는다."))
+}
+
+// visualTools draw in the chat and on the conversation's canvas. A drawing is HTML (SVG
+// goes inside it) rendered in an isolated frame: no network, no console access.
+func (l *live) visualTools() []session.HarnessTool {
+	str := map[string]string{"type": "string"}
+	var a struct{ Title, Name, HTML, Path string }
+	parse := func(raw json.RawMessage) error {
+		a.Title, a.Name, a.HTML, a.Path = "", "", "", ""
+		return json.Unmarshal(raw, &a)
+	}
+	return []session.HarnessTool{
+		harness("show_visual", "채팅 안에 그림을 보인다. title은 120자 이하 한 줄이다. html은 문서 조각(SVG 포함)이며 외부 주소·네트워크를 쓸 수 없다. 색은 var(--ink), var(--muted), var(--accent), var(--ok), var(--err), var(--line), var(--bg)를 쓴다.",
+			map[string]any{"title": str, "html": str}, []string{"title", "html"}, func(_ context.Context, raw json.RawMessage) (string, error) {
+				if err := parse(raw); err != nil {
+					return "", err
+				}
+				// The title becomes the frame's name when the person puts the drawing on the canvas.
+				if _, err := frameName(a.Title); err != nil {
+					return "", fmt.Errorf("title은 캔버스에 넣을 때 화면 이름이 됨: %w", err)
+				}
+				if strings.TrimSpace(a.HTML) == "" {
+					return "", errors.New("html이 필요함")
+				}
+				if len(a.HTML) > canvasLimit {
+					return "", errors.New("html은 4MiB 이하여야 함")
+				}
+				return "채팅에 그림을 보임", nil
+			}),
+		harness("canvas_put", "대화 캔버스에 화면 하나를 넣는다. 같은 이름이면 그 화면을 고친다. html 또는 path(html·svg·png 파일) 중 하나를 준다. 저장된 파일 경로를 돌려주며 read로 다시 읽을 수 있다.",
+			map[string]any{"name": str, "html": str, "path": str}, []string{"name"}, func(_ context.Context, raw json.RawMessage) (string, error) {
+				if err := parse(raw); err != nil {
+					return "", err
+				}
+				kind, data := "html", []byte(a.HTML)
+				switch {
+				case (a.HTML == "") == (a.Path == ""):
+					return "", errors.New("html과 path 중 하나만 줌")
+				case a.Path != "":
+					var err error
+					if kind, data, err = canvasSource(l.c.Repo, l.Profile, a.Path); err != nil {
+						return "", err
+					}
+				}
+				path, err := l.PutCanvas(l.c.ID, a.Name, kind, data)
+				if err != nil {
+					return "", err
+				}
+				return "캔버스에 넣음: " + path, nil
+			}),
+		harness("canvas_remove", "대화 캔버스에서 화면 하나를 뺀다.", map[string]any{"name": str}, []string{"name"}, func(_ context.Context, raw json.RawMessage) (string, error) {
+			if err := parse(raw); err != nil {
+				return "", err
+			}
+			return "캔버스에서 뺌", l.RemoveCanvas(l.c.ID, a.Name)
+		}),
+	}
 }
 func (l *live) todo(_ context.Context, a toolArgs) (string, error) {
 	return "할 일 목록을 저장함", l.Store.SetTodos(l.c.ID, a.Items, false)

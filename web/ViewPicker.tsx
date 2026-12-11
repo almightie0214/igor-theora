@@ -4,21 +4,25 @@ import { taskDot } from './conversation'
 import { Icon } from './icons'
 import { useMenu } from './menu'
 
-/** What the panel can show for this conversation. key: changes, todos, task:<id> or file:<path>. */
+/** What the panel can show for this conversation. key: changes, canvas, todos, task:<id>, file:<path> or visual:<id>. */
 export interface PanelChoice { key: string; label: ReactNode; name: string }
 
-const viewNames = {changes: '변경', todos: '할 일'}
+const viewNames = {changes: '변경', canvas: '캔버스', todos: '할 일'}
+const viewIcons = {changes: 'changes', canvas: 'canvas', todos: 'todo'} as const
 export const viewChoice = (key: keyof typeof viewNames): PanelChoice =>
-  ({key, name: viewNames[key], label: <><Icon name={key === 'todos' ? 'todo' : 'changes'}/><span className="tt">{viewNames[key]}</span></>})
+  ({key, name: viewNames[key], label: <><Icon name={viewIcons[key]}/><span className="tt">{viewNames[key]}</span></>})
 export const taskChoice = (t: Task): PanelChoice =>
   ({key: 'task:' + t.id, name: t.id + ' ' + t.title, label: <><i className={'dot ' + taskDot(t)}/><span className="id">{t.id}</span><span className="tt">{t.title}</span></>})
 export const fileChoice = (path: string): PanelChoice =>
   ({key: 'file:' + path, name: path, label: <><Icon name="file"/><span className="tt mono">{path}</span></>})
 
-/** The conversation's views that have something to show, its Tasks, then the files opened in this tab. */
-export function panelChoices(changed: boolean, todos: boolean, tasks: Task[], files: string[]) {
-  return [[...changed ? [viewChoice('changes')] : [], ...todos ? [viewChoice('todos')] : []],
-    tasks.map(taskChoice), files.map(fileChoice)].filter(group => group.length)
+export const visualChoice = (v: {id: number; title: string}): PanelChoice =>
+  ({key: 'visual:' + v.id, name: v.title, label: <><Icon name="expand"/><span className="tt">{v.title}</span></>})
+
+/** The conversation's views that have something to show, its Tasks, then the files and drawings opened in this tab. */
+export function panelChoices(changed: boolean, canvas: boolean, todos: boolean, tasks: Task[], files: string[], visuals: {id: number; title: string}[]) {
+  return [[...changed ? [viewChoice('changes')] : [], ...canvas ? [viewChoice('canvas')] : [], ...todos ? [viewChoice('todos')] : []],
+    tasks.map(taskChoice), [...files.map(fileChoice), ...visuals.map(visualChoice)]].filter(group => group.length)
 }
 
 export function ViewPicker({current, groups, choose}: {current: PanelChoice; groups: PanelChoice[][]; choose: (key: string) => void}) {

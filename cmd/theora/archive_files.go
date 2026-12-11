@@ -124,7 +124,7 @@ func (p archivePaths) allowed(name string) bool {
 		return len(parts) > 3
 	case "transcript.jsonl", "transcript.history.md":
 		return len(parts) == 3
-	case "images":
+	case "images", "canvas":
 		return len(parts) == 4
 	}
 	return false
@@ -163,8 +163,10 @@ func (p archivePaths) addSource(t *tar.Writer, rel string) error {
 		return err
 	}
 	if !p.isTask() {
-		if err := plainDirectories(dir, filepath.Join(dir, "images")); err != nil {
-			return err
+		for _, sub := range []string{"images", "canvas"} {
+			if err := plainDirectories(dir, filepath.Join(dir, sub)); err != nil {
+				return err
+			}
 		}
 	}
 	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -180,7 +182,7 @@ func (p archivePaths) addSource(t *tar.Writer, rel string) error {
 		}
 		if d.IsDir() {
 			if path != dir {
-				if p.isTask() || local != filepath.Join(rel, "images") && local != filepath.Join(rel, "turns.git") && !strings.HasPrefix(local, filepath.Join(rel, "turns.git")+string(filepath.Separator)) {
+				if p.isTask() || local != filepath.Join(rel, "images") && local != filepath.Join(rel, "canvas") && local != filepath.Join(rel, "turns.git") && !strings.HasPrefix(local, filepath.Join(rel, "turns.git")+string(filepath.Separator)) {
 					return filepath.SkipDir
 				}
 				return nil

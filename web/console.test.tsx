@@ -372,6 +372,88 @@ it('답에 나온 파일:줄을 패널에서 열고, 변경 줄에 단 댓글을
   await vi.waitFor(() => expect(document.querySelector('.cchip')).toBeNull())
 })
 
+const chart = '<svg viewBox="0 0 10 10"><rect width="5" height="5" fill="var(--ok)"/></svg>'
+
+it('채팅의 그림을 크게 보거나 캔버스에 넣은 뒤 캔버스 화면에 단 댓글을 다음 말과 보내고 프로젝트에 저장한다', async () => {
+  const drawing = vi.fn(() => Response.json({id: 2, title: '턴별 바뀐 줄', html: chart}))
+  reply('/api/conversations/spring/visuals/2', drawing)
+  await open(conversation({canvas: {frames: 1, rev: 1}, items: [
+    {id: 1, kind: 'human', seq: 1, text: 'Draw the turns.', recorded_at: stamp},
+    {id: 2, kind: 'tools', recorded_at: stamp, calls: [{name: 'show_visual', summary: 'show_visual 턴별 바뀐 줄', exit_code: null, paths: [], visual: {id: 2, title: '턴별 바뀐 줄'}}]},
+    {id: 3, kind: 'assistant', text: 'Turn 3 changed most.', recorded_at: stamp},
+  ]}))
+  expect((await element('.chat figure.vis .vh')).textContent).toBe('턴별 바뀐 줄')
+
+  ;(await button('크게')).click()
+  expect(location.pathname + location.search).toBe('/c/spring/panel/visual?id=2')
+  await element('.panel .pbody iframe.rend')
+  await element('.chat figure.vis iframe.rend')
+  // The drawing's markup is read once, however many places draw it.
+  expect(drawing).toHaveBeenCalledOnce()
+  ;(await button('보기 고르기: 턴별 바뀐 줄')).click()
+  const menu = await element('[role=menu][aria-label="패널 보기"]')
+  expect([...menu.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).toEqual(['캔버스', '턴별 바뀐 줄'])
+
+  const frames = [{name: '관계도 초안', file: '관계도-초안.html', kind: 'html', x: 0, y: 0, w: 420, h: 280, html: '<p>draft</p>'},
+    {name: '턴별 바뀐 줄', file: '턴별-바뀐-줄.html', kind: 'html', x: 480, y: 0, w: 420, h: 280, html: chart},
+    {name: '참고 사진', file: '참고-사진.png', kind: 'png', x: 0, y: 350, w: 420, h: 280, error: '화면 파일을 읽지 못함: gone'}]
+  const put = vi.fn((_req: RequestInit) => Response.json({ok: true}))
+  reply('/api/conversations/spring/canvas', (req: RequestInit) => req?.method === 'POST' ? put(req) : Response.json({frames}))
+  ;(await element('.chat figure.vis button[aria-label="캔버스에 넣기"]')).click()
+  await vi.waitFor(() => expect(put).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(put.mock.calls[0][0].body))).toEqual({visual: 2})
+  await vi.waitFor(() => expect(location.pathname).toBe('/c/spring/panel/canvas'))
+  expect(new URLSearchParams(location.search).get('frame')).toBe('턴별 바뀐 줄')
+  expect([...document.querySelectorAll('.board .cframe .cn')].map(n => n.textContent)).toEqual(['관계도 초안', '턴별 바뀐 줄', '참고 사진'])
+  expect((await element('.cframe.sel .cn')).textContent).toBe('턴별 바뀐 줄')
+  // A frame whose file is gone shows why; the others still draw.
+  expect((await element('.cframe[data-frame="참고 사진"] [role=alert]')).textContent).toContain('gone')
+  expect(document.querySelectorAll('.board iframe.rend')).toHaveLength(2)
+
+  ;(await button('턴별 바뀐 줄에 댓글')).click()
+  const box = await element('.board .cbubble textarea') as HTMLTextAreaElement
+  write(box, 'Thicker bars.')
+  box.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))
+  expect((await element('.cchip', '캔버스 턴별 바뀐 줄')).textContent).toContain('Thicker bars.')
+  const sent = vi.fn((_req: RequestInit) => Response.json({ok: true}))
+  reply('/api/conversations/spring/messages', sent)
+  write(await element('textarea[aria-label="메시지"]') as HTMLTextAreaElement, 'Go on.')
+  ;(await button('보내기')).click()
+  await vi.waitFor(() => expect(sent).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(sent.mock.calls[0][0].body)).comments).toEqual([{canvas: '턴별 바뀐 줄', path: '', line: 0, turn: '', quote: '', text: 'Thicker bars.'}])
+
+  // A file already in the project is kept and shown; overwriting it is the person's choice.
+  const save = vi.fn((req: RequestInit) => Response.json(JSON.parse(String(req.body)).overwrite
+    ? {saved: ['C:\\repo\\docs\\design\\턴별-바뀐-줄.html'], existing: []}
+    : {saved: ['C:\\repo\\docs\\design\\관계도-초안.html'], existing: ['C:\\repo\\docs\\design\\턴별-바뀐-줄.html']}))
+  reply('/api/conversations/spring/canvas/save', save)
+  ;(await button('프로젝트에 저장')).click()
+  expect((await element('dialog .plist')).textContent).toBe('docs/design/턴별-바뀐-줄.html')
+  ;(await element('dialog .s-seg button', '전체')).click()
+  await vi.waitFor(() => expect([...document.querySelectorAll('dialog .plist > div')].map(n => n.textContent)).toEqual(
+    ['docs/design/관계도-초안.html', 'docs/design/턴별-바뀐-줄.html', 'docs/design/참고-사진.png']))
+  ;(await element('dialog footer button', '저장')).click()
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce())
+  expect(JSON.parse(String(save.mock.calls[0][0].body))).toEqual({folder: 'docs/design/', names: ['관계도 초안', '턴별 바뀐 줄', '참고 사진'], overwrite: false})
+  expect((await element('dialog .plist > div', '이미 있음')).textContent).toBe('docs/design/턴별-바뀐-줄.html · 이미 있음')
+  ;(await element('dialog footer button', '덮어쓰기')).click()
+  await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+  expect(JSON.parse(String(save.mock.calls[1][0].body))).toEqual({folder: 'docs/design/', names: ['턴별 바뀐 줄'], overwrite: true})
+  await vi.waitFor(() => expect(document.querySelector('dialog[open]')).toBeNull())
+})
+
+it('HTML 파일은 렌더러로 그린 화면으로 열고 아이콘 하나로 원문과 오간다', async () => {
+  reply('/api/conversations/spring/file', {path: 'docs/sketch.html', text: '<p>Sketch</p>\n', size: 14, truncated: false})
+  await open(conversation() + '/panel/file?path=docs%2Fsketch.html')
+  const frame = await element('.panel .pbody.flush iframe.rend') as HTMLIFrameElement
+  expect(frame.getAttribute('srcdoc')).toContain('<p>Sketch</p>')
+  ;(await button('원문 보기')).click()
+  await element('.code .l', '<p>Sketch</p>')
+  expect(document.querySelector('.panel iframe.rend')).toBeNull()
+  ;(await button('그린 화면 보기')).click()
+  await element('.panel iframe.rend')
+})
+
 const seedCommand = 'sort seeds.txt'
 const seedRequest = {id: 'sort-seeds', kind: 'permission' as const, tool: 'shell', action: 'shell', target: seedCommand, name: '셸 ' + seedCommand, summary: '', rule: null}
 const seedAsk: Item = {id: 3, kind: 'permission', data: seedRequest, recorded_at: stamp}

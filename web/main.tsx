@@ -10,13 +10,15 @@ import './console.css'
 import './layout.css'
 import './settings-layout.css'
 import './conversation.css'
-import { Chat, type CardContent } from './Chat'
+import { Chat, type CardContent, type VisualActions } from './Chat'
 import { Composer } from './Composer'
 import { Todos } from './Todos'
-import { fileChoice, panelChoices, taskChoice, viewChoice, ViewPicker, type PanelChoice } from './ViewPicker'
+import { fileChoice, panelChoices, taskChoice, viewChoice, visualChoice, ViewPicker, type PanelChoice } from './ViewPicker'
+import { Canvas } from './Canvas'
+import { VisualView, type Visual } from './Render'
 import { FileView } from './FileView'
 import { ConversationChanges } from './Changes'
-import { commentKey, type LineComment } from './Code'
+import { commentKey, type PanelComment } from './Code'
 import { writes, type Conversation, type View } from './conversation'
 import { readRoute, sections } from './route'
 import { errorText, loginMessage, needsLogin, onLoginRequired, type AccountList, type Project, type Task, conversationEndpoint, conversationPath, panelPath, request, taskPath, isRunning, taskEndpoint } from './api'
@@ -210,11 +212,13 @@ function App() {
   // key: a view name, task:<id> or file:<path>, as ViewPicker gives it.
   function chooseView(key: string) {
     if (key.startsWith('task:')) chooseTask(key.slice(5))
+    else if (key.startsWith('visual:')) navigate(panelPath(conv,'visual',{id:key.slice(7)}))
     else if (key.startsWith('file:')) openFile(key.slice(5))
     else navigate(panelPath(conv,key))
   }
   function openFile(path: string, line = 0) { navigate(panelPath(conv,'file',{path,line})) }
-  function openComment(c: LineComment) {
+  function openComment(c: PanelComment) {
+    if (c.canvas) return navigate(panelPath(conv,'canvas',{frame:c.canvas}))
     if (c.turn) navigate(panelPath(conv,'changes',{turn:c.turn === 'all' ? '' : c.turn,path:c.path,line:c.line,old:c.deleted ? 1 : 0}))
     else openFile(c.path,c.line)
   }
@@ -233,12 +237,27 @@ function App() {
     const file = route.view === 'file' && route.file
     if (file) setOpened(prev => prev[conv]?.includes(file) ? prev : {...prev, [conv]: [...prev[conv] || [], file]})
   }, [conv, route.view, route.file])
+  // Drawings opened big, per conversation, while this tab lives.
+  const [visuals, setVisuals] = useState<Record<string,Visual[]>>({})
+  const [canvasError, setCanvasError] = useState('')
+  const visualActions: VisualActions = {
+    open: v => {
+      setVisuals(prev => prev[conv]?.some(o => o.id === v.id) ? prev : {...prev, [conv]: [...prev[conv] || [], v]})
+      navigate(panelPath(conv,'visual',{id:v.id}))
+    },
+    toCanvas: async v => {
+      setCanvasError('')
+      try { await request(conversationEndpoint(conv)+'/canvas',{visual:v.id}) }
+      catch (err) { setCanvasError(errorText(err)); return }
+      navigate(panelPath(conv,'canvas',{frame:v.title.trim()}))
+    },
+  }
   // Line comments wait above the composer until the next words carry them; kept per conversation like the draft.
-  const [comments, setComments] = useState<Record<string,LineComment[]>>({})
+  const [comments, setComments] = useState<Record<string,PanelComment[]>>({})
   const chatComments = comments[conv] || []
   const commented = useMemo(() => new Set(chatComments.map(commentKey)), [chatComments])
-  const setChatComments = (change: (list: LineComment[]) => LineComment[]) => setComments(prev => ({...prev, [conv]: change(prev[conv] || [])}))
-  const addComment = (c: LineComment) => setChatComments(list => [...list, c])
+  const setChatComments = (change: (list: PanelComment[]) => PanelComment[]) => setComments(prev => ({...prev, [conv]: change(prev[conv] || [])}))
+  const addComment = (c: PanelComment) => setChatComments(list => [...list, c])
   useEffect(() => {
     const origin = !route.conversation && selected?.origin_conversation
     const linkedChat = origin && (allConversations?.data || convList).find(c => c.id === origin)
@@ -329,14 +348,20 @@ function App() {
   }
   const cleanupError = health?.data?.cleanup_error && <ErrorBand stage="자료 정리" text={health.data.cleanup_error}/>
   const closePanel = <IconButton name="close" label="패널 닫기" onClick={togglePanel}/>
-  const choices = panelChoices(!!view?.turns.length, !!view?.todos.length, chatTasks, opened[conv] || [])
+  const choices = panelChoices(!!view?.turns.length, !!view?.canvas.frames, !!view?.todos.length, chatTasks, opened[conv] || [], visuals[conv] || [])
   const picker = (current: PanelChoice) => <ViewPicker current={current} groups={choices} choose={chooseView}/>
   const head = (current: PanelChoice, extra?: ReactNode) => <header className="phead">{picker(current)}{extra}{closePanel}</header>
   // A file or the changes are read again only when the conversation may have changed files:
   // a tool call that can write, a turn ending, or the turn backups changing (a restore).
   const filesVersion = JSON.stringify([view?.items.findLast(i => i.calls?.some(c => writes(c.name)))?.id, view?.status, view?.turns.length, view?.turns.at(-1)?.seq])
-  const routePanel = route.view === 'file' ? <>{head(fileChoice(route.file), <CopyButton text={route.file} label="경로 복사"/>)}
-      <FileView key={route.file} conversation={conv} path={route.file} line={route.line} version={filesVersion} commented={commented} add={addComment}/></> :
+  // The canvas is read again whenever its board changes, here or in another tab.
+  const canvasVersion = view?.canvas.rev ?? 0
+  const routePanel = route.view === 'canvas' ? <Canvas key={conv} conversation={conv} version={canvasVersion} frame={route.frame} add={addComment}
+      head={extra => head(viewChoice('canvas'), extra)}/> :
+    route.view === 'visual' ? <VisualView key={route.visual} conversation={conv} id={route.visual}
+      head={(title, extra) => head(visualChoice({id: route.visual, title}), extra)} toCanvas={visualActions.toCanvas}/> :
+    route.view === 'file' ? <FileView key={route.file} conversation={conv} path={route.file} line={route.line} version={filesVersion} commented={commented} add={addComment}
+      head={extra => head(fileChoice(route.file), <>{extra}<CopyButton text={route.file} label="경로 복사"/></>)}/> :
     route.view === 'changes' ? <>{head(viewChoice('changes'))}
       <ConversationChanges conversation={conv} turns={view?.turns || []} turn={route.turn} file={route.file} hit={{line: route.line, deleted: route.old}} version={filesVersion}
         choose={turn => navigate(panelPath(conv,'changes',{turn:turn === 'all' ? '' : turn}))} openFile={openFile} commented={commented} add={addComment}/></> :
@@ -383,8 +408,9 @@ function App() {
         </header>
         {cleanupError}
         {archiveError.id === route.conversation && archiveError.text && <ErrorBand stage="보관" text={archiveError.text}/>}
+        {canvasError && <ErrorBand stage="캔버스에 넣기" text={canvasError}/>}
         {(error || detail?.error || seenError) && <div className="banner err" role="alert">{error || detail?.error || seenError}</div>}
-        {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} open={chooseTask}
+        {view && <Chat key={'chat-'+view.id} view={view} tasks={chatTasks} current={panelOpen && !cardOpen ? route.id : ''} openFile={conv ? openFile : undefined} visual={conv ? visualActions : undefined} open={chooseTask}
           setCard={setCard} openCard={openCard}
           stream={live.id === view.id ? live.text : view.stream} refresh={refreshAll} anchor={location.hash}/>}
         {view?.status === 'error' && <div className="ccol err-col"><div><ErrorBand stage="대화" text={view.error || '대화 오류'}/></div></div>}

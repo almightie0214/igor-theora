@@ -62,16 +62,17 @@ type Event struct {
 	// Interrupted marks an Idle that follows a turn the human stopped.
 	Interrupted bool
 	Delta       *codex.StreamEvent
-	Offset      int64
-	MCP         *MCPStatus
-	Memo        bool
-	Window      *WindowChange
-	Compaction  *Compaction
-	Request     *codex.Request
-	Response    *codex.Response
-	Item        *codex.Item
-	Work        *WorkFact
-	Err         error
+	// Offset is the transcript position of an assistant message or a function call.
+	Offset     int64
+	MCP        *MCPStatus
+	Memo       bool
+	Window     *WindowChange
+	Compaction *Compaction
+	Request    *codex.Request
+	Response   *codex.Response
+	Item       *codex.Item
+	Work       *WorkFact
+	Err        error
 }
 
 type Reason string
@@ -199,7 +200,7 @@ func (s *conversation) run(ctx context.Context) (Result, error) {
 		if s.log.err != nil {
 			return failed(ctx, s.log.err)
 		}
-		report, reason, err := s.applyResponse(ctx, resp)
+		report, reason, err := s.applyResponse(ctx, resp, ids)
 		if reason != "" {
 			return Result{Reason: reason, Report: report}, err
 		}
@@ -411,7 +412,8 @@ func (s *conversation) refresh(ctx context.Context, resp codex.Response) bool {
 	return true
 }
 
-func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (*Report, Reason, error) {
+// ids are the transcript lines recordModel gave resp.Items, so a call event carries its offset.
+func (s *conversation) applyResponse(ctx context.Context, resp codex.Response, ids []int) (*Report, Reason, error) {
 	lastCall := -1
 	for i, item := range slices.Backward(resp.Items) {
 		if item.Kind == "function_call" {
@@ -431,7 +433,7 @@ func (s *conversation) applyResponse(ctx context.Context, resp codex.Response) (
 			continue
 		}
 		s.idle = 0
-		s.record(Event{Item: &call})
+		s.record(Event{Item: &call, Offset: s.log.ends[ids[i]-1]})
 		if ctx.Err() != nil {
 			return nil, Canceled, ctx.Err()
 		}
