@@ -86,7 +86,7 @@ func (l *live) recordItem(ev session.Event) error {
 		l.mu.Unlock()
 		return err
 	case "function_call":
-		l.lastCall = *item
+		l.lastCall, l.lastCallOffset = *item, ev.Offset
 	case "function_call_output":
 		return l.recordTool(ev)
 	}
@@ -126,6 +126,10 @@ func (l *live) recordTool(ev session.Event) error {
 		line += " · " + first
 	}
 	data := map[string]any{"name": call.Name, "summary": line, "exit_code": exit, "paths": outputPaths(item.Output)}
+	if call.Name == "show_visual" && !strings.HasPrefix(item.Output, "error:") && l.lastCall.CallID == item.CallID {
+		// The chat draws the call's own arguments, read back from the transcript.
+		data["offset"] = l.lastCallOffset
+	}
 	if l.judgeChanged {
 		data["judge_denials"] = l.judgeDenials
 		l.judgeChanged = false

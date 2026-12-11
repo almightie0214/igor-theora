@@ -58,6 +58,8 @@ type Engine struct {
 	// stats keeps one *snapshot.StatCache per project for the change view's work tree
 	// scans; it lives with the engine and holds a size, time and ID per file.
 	stats sync.Map
+	// canvasMu orders reads and changes of every conversation's canvas board.
+	canvasMu sync.Mutex
 }
 type live struct {
 	turnSeq      int
@@ -78,6 +80,7 @@ type live struct {
 	stream          strings.Builder
 	cancel          context.CancelCauseFunc
 	lastCall        codex.Item
+	lastCallOffset  int64
 	approvedTask    *taskArgs
 	mode            string
 	model           config.Target // guarded by Engine.mu

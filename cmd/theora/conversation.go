@@ -85,6 +85,12 @@ func (a *consoleAPI) conversationRoutes(mux *http.ServeMux) {
 			f, err := a.conversations.File(r.PathValue("id"), r.URL.Query().Get("path"))
 			return f, clientError(err)
 		}),
+		"GET /api/conversations/{id}/canvas": a.look(func(r *http.Request) (any, error) {
+			frames, err := a.conversations.Canvas(r.PathValue("id"))
+			return map[string]any{"frames": frames}, err
+		}),
+		"POST /api/conversations/{id}/canvas":              a.look(a.putCanvas),
+		"POST /api/conversations/{id}/canvas/save":         a.look(a.saveCanvas),
 		"POST /api/conversations/{id}/turns/{seq}/restore": a.open(a.restoreTurn),
 		"POST /api/conversations/{id}/messages":            a.open(a.sendWord),
 		"PUT /api/conversations/{id}/words/{seq}":          a.open(a.changeDelivery),
@@ -345,4 +351,27 @@ func (a *consoleAPI) conversationImage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Length", strconv.Itoa(len(img.Data)))
 	w.Write(img.Data)
+}
+
+// putCanvas places a drawing from the chat on the canvas; the same name replaces that frame.
+func (a *consoleAPI) putCanvas(r *http.Request) (any, error) {
+	var b struct{ Name, HTML string }
+	if err := decode(r, &b, 8<<20); err != nil {
+		return nil, err
+	}
+	_, err := a.conversations.PutCanvas(r.PathValue("id"), b.Name, "html", []byte(b.HTML))
+	return okResult(err)
+}
+
+// saveCanvas copies frames into a folder of the project the person chose.
+func (a *consoleAPI) saveCanvas(r *http.Request) (any, error) {
+	var b struct {
+		Folder string
+		Names  []string
+	}
+	if err := decode(r, &b, 1<<20); err != nil {
+		return nil, err
+	}
+	saved, err := a.conversations.SaveCanvas(r.PathValue("id"), b.Folder, b.Names)
+	return map[string]any{"saved": saved}, clientError(err)
 }

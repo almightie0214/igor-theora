@@ -44,8 +44,13 @@ func target(call codex.Item, p *Pending) (string, string, error) {
 			}
 		}
 		return "shell", a.Command, nil
-	case "shell_output", "shell_stop", "recall", "ask_human":
+	case "shell_output", "shell_stop", "recall", "ask_human", "show_visual", "canvas_remove":
 		return "", "", nil
+	case "canvas_put":
+		if a.Path == "" {
+			return "", "", nil
+		}
+		return "read", a.Path, nil
 	case "web_search":
 		return "web", call.Name, nil
 	case "web_read":

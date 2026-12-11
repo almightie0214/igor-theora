@@ -39,6 +39,8 @@ type View struct {
 	Todos   []store.Todo        `json:"todos"`
 	// Turns lists the turns that changed files, for the conversation's change view.
 	Turns []TurnStart `json:"turns"`
+	// Canvas counts the frames on the conversation's canvas.
+	Canvas int `json:"canvas"`
 	// Waiting holds words not yet received that still have a choice of when they go.
 	// Sent holds the rest, which the session takes as soon as it can. Both join Items when delivered.
 	Waiting []store.HumanWord `json:"waiting"`
@@ -135,6 +137,9 @@ func (e *Engine) View(ctx context.Context, id string, before int64, limit int) (
 	if v.Turns, err = e.turnStarts(c); err != nil {
 		return v, err
 	}
+	if v.Canvas, err = canvasFrames(c.Dir); err != nil {
+		return v, err
+	}
 	words, err := e.Store.PendingWords(id, true)
 	if err != nil {
 		return v, err
@@ -162,7 +167,9 @@ func (e *Engine) page(ctx context.Context, c store.Conversation, before int64, l
 		for _, row := range rows {
 			before = row.ID
 			if row.Role == "tool" && len(out) > 0 && out[len(out)-1].Kind == "tools" {
-				out[len(out)-1].addCall(row)
+				if err := e.addCall(ctx, c, &out[len(out)-1], row); err != nil {
+					return nil, err
+				}
 				continue
 			}
 			if len(out) >= limit {
@@ -186,9 +193,39 @@ func chronological(items []Item) []Item {
 	}
 	return items
 }
-func (it *Item) addCall(row store.Event) {
+
+// addCall adds a tool call to its item. A show_visual call carries its drawing, read
+// from the call's arguments in the transcript rather than stored again.
+func (e *Engine) addCall(ctx context.Context, c store.Conversation, it *Item, row store.Event) error {
 	it.ID = row.ID
-	it.Calls = append(it.Calls, row.Data)
+	data := row.Data
+	var call struct {
+		Name   string
+		Offset *int64
+	}
+	if err := json.Unmarshal(data, &call); err != nil {
+		return err
+	}
+	if call.Name == "show_visual" && call.Offset != nil {
+		item, err := session.ReadItemAt(ctx, filepath.Join(c.Dir, "transcript.jsonl"), *call.Offset)
+		if err != nil {
+			return err
+		}
+		var fields map[string]json.RawMessage
+		var visual struct{ Title, HTML string }
+		if err = json.Unmarshal(data, &fields); err == nil {
+			err = json.Unmarshal([]byte(item.Arguments), &visual)
+		}
+		if err != nil {
+			return err
+		}
+		fields["visual"], _ = json.Marshal(map[string]string{"title": visual.Title, "html": visual.HTML})
+		if data, err = json.Marshal(fields); err != nil {
+			return err
+		}
+	}
+	it.Calls = append(it.Calls, data)
+	return nil
 }
 func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Event) (Item, error) {
 	it := Item{ID: event.ID, Kind: event.Role, RecordedAt: event.RecordedAt}
@@ -240,7 +277,7 @@ func (e *Engine) item(ctx context.Context, c store.Conversation, event store.Eve
 		it.Text = data.Text
 	case "tool":
 		it.Kind = "tools"
-		it.addCall(event)
+		return it, e.addCall(ctx, c, &it, event)
 	default:
 		it.Text = event.Summary
 	}
