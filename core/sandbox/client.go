@@ -115,12 +115,20 @@ func (w *Worker) OnFinish(f func(id uint64, end Result)) {
 	w.mu.Unlock()
 }
 
-func (w *Worker) Background(c Command) (uint64, error) {
-	res, err := w.call(request{Op: "background", Command: c})
-	if err != nil {
-		return 0, err
+func (w *Worker) Background(c Command) (uint64, error) { return w.StartBackground(c, nil) }
+
+// StartBackground starts c. started, when set, receives the command's id before the request
+// goes out, so an owner that records commands has it before the worker can report its end.
+func (w *Worker) StartBackground(c Command, started func(id uint64)) (uint64, error) {
+	id := w.next.Add(1)
+	if started != nil {
+		started(id)
 	}
-	return res.ID, nil
+	ch, err := w.send(request{ID: id, Op: "background", Command: c})
+	if err == nil {
+		_, err = w.reply(ch)
+	}
+	return id, err
 }
 
 // Output consumes new output. The final read releases the command ID.

@@ -253,11 +253,14 @@ func (x *executor) Background(c sandbox.Command) (uint64, error) {
 	if err := x.l.backupTurn(x.callCtx); err != nil {
 		return 0, err
 	}
-	id, err := x.selected.Background(c)
-	if err == nil {
-		x.startJob(x.selected, id, c.Line)
+	worker := x.selected
+	id, err := worker.StartBackground(c, func(id uint64) { x.startJob(worker, id, c.Line) })
+	if err != nil {
+		// It never started, so it never ends.
+		x.dropJob(worker, id)
+		return 0, err
 	}
-	if err == nil && x.selected != x.Worker {
+	if x.selected != x.Worker {
 		x.nextBoxID++
 		x.boxJobs[x.nextBoxID|boxed] = id
 		id = x.nextBoxID | boxed

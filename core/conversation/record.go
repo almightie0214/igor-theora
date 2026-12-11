@@ -86,7 +86,8 @@ func (l *live) recordItem(ev session.Event) error {
 		l.mu.Unlock()
 		return err
 	case "function_call":
-		l.lastCall, l.lastCallOffset = *item, ev.Offset
+		// Each call is recorded as it starts; a call that ended without output leaves no roles behind.
+		l.lastCall, l.lastCallOffset, l.served = *item, ev.Offset, nil
 	case "function_call_output":
 		return l.recordTool(ev)
 	}
@@ -96,7 +97,6 @@ func (l *live) recordItem(ev session.Event) error {
 func (l *live) recordTool(ev session.Event) error {
 	item := ev.Item
 	served := l.served
-	l.served = nil
 	call := l.lastCall
 	if call.CallID != item.CallID {
 		call = codex.Item{Name: item.Name, CallID: item.CallID}

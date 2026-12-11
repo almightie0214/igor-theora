@@ -28,6 +28,13 @@ func (x *executor) startJob(w *sandbox.Worker, id uint64, line string) {
 	x.l.jobsChanged()
 }
 
+func (x *executor) dropJob(w *sandbox.Worker, id uint64) {
+	x.l.mu.Lock()
+	x.jobs = slices.DeleteFunc(x.jobs, func(j *Job) bool { return j.worker == w && j.id == id })
+	x.l.mu.Unlock()
+	x.l.jobsChanged()
+}
+
 func (x *executor) watchJobs(w *sandbox.Worker) {
 	w.OnFinish(func(id uint64, end sandbox.Result) { x.endJobs(w, id, end) })
 }
